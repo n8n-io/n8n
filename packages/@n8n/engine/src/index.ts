@@ -32,7 +32,9 @@ export type {
 	CancelExecutionResponse,
 	EngineErrorResponse,
 	ExecutionSnapshot,
+	ExecutionProgressSnapshot,
 	StepDetail,
+	StepProgressDetail,
 	SubExecutionDetail,
 } from './server';
 export type {
@@ -125,6 +127,7 @@ export type {
 	StepExecutionRequest,
 	StepInputSources,
 	StepExecutionResult,
+	StepJournalAppender,
 	SubExecutionDeclaration,
 	SubExecutionMode,
 } from './dependencies';
@@ -140,6 +143,7 @@ export type {
 export type {
 	ExecutionEnqueuedEvent,
 	OrchestrationMessage,
+	RoundRecordedEvent,
 	StepSettledEvent,
 	StepMessage,
 	StepReadyEvent,
@@ -178,7 +182,9 @@ export type {
 	ExecutionStore,
 	ExecutionView,
 	NewExecutionRecord,
+	NewSpawnedSteps,
 	NewStepRecord,
+	RoundRecord,
 	ErrorSourceLink,
 	ParentLink,
 	InvalidParentLinkReason,
@@ -202,7 +208,11 @@ export type {
 	WaitDeclaration,
 	WorkflowDocument,
 	ActionDeclaration,
+	ActionInput,
+	ActionOutcome,
 	ActionsDeclaration,
+	Continuation,
+	ContinuationRound,
 } from './execution';
 
 export { retentionPolicyFromHours } from './retention';

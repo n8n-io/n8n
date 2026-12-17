@@ -53,12 +53,27 @@ const canDeleteSession = ref(true);
 const canExecute = ref(true);
 const stopSession = vi.hoisted(() => vi.fn());
 const sendSession = vi.fn();
+const evalsEnabled = ref(false);
+const goldCaseState = ref<'gold' | 'rejected' | 'empty'>('empty');
+const goldCasesLoad = vi.fn().mockResolvedValue(undefined);
+const goldCasesSetState = vi.fn().mockResolvedValue(undefined);
+
 const instanceAiReady = ref(true);
 
 vi.mock('@/features/ai/instanceAi/composables/useInstanceAiAvailability', () => ({
 	useInstanceAiReady: () => computed(() => instanceAiReady.value),
 }));
 
+vi.mock('@/features/agents/composables/useAgentsModelComparisonFlag', () => ({
+	useAgentsModelComparisonFlag: () => evalsEnabled,
+}));
+vi.mock('@/features/agents/agentGoldCases.store', () => ({
+	useAgentGoldCasesStore: () => ({
+		stateFor: () => goldCaseState.value,
+		load: goldCasesLoad,
+		setState: goldCasesSetState,
+	}),
+}));
 vi.mock('@n8n/composables/useClipboard', () => ({ useClipboard: () => ({ copy: clipboardCopy }) }));
 vi.mock('@n8n/composables/useToast', () => ({ useToast: () => ({ showError, showMessage }) }));
 vi.mock('../composables/useAgentPermissions', () => ({
@@ -543,5 +558,91 @@ describe('AgentSessionTimelineView', () => {
 			name: AGENT_SESSION_DETAIL_VIEW,
 			params: { projectId: 'p1', agentId: 'a1', threadId: 'thread-c' },
 		});
+	});
+});
+
+describe('AgentSessionTimelineView gold case toggle', () => {
+	async function renderLoaded(executions: Array<{ id: string; status: string }> = []) {
+		const wrapper = shallowMount(AgentSessionTimelineView);
+		await flushPromises();
+		wrapper.findComponent(AgentSessionTimelinePanel).vm.$emit('loaded', {
+			thread: sessionThread('thread-a'),
+			executions,
+		});
+		await nextTick();
+		return wrapper;
+	}
+
+	beforeEach(() => {
+		setActivePinia(createPinia());
+		routeParams.threadId = 'thread-a';
+		canDeleteSession.value = true;
+		evalsEnabled.value = true;
+		goldCaseState.value = 'empty';
+		goldCasesLoad.mockReset().mockResolvedValue(undefined);
+		goldCasesSetState.mockReset().mockResolvedValue(undefined);
+	});
+
+	afterEach(() => {
+		evalsEnabled.value = false;
+		vi.clearAllMocks();
+	});
+
+	it('gives the header the gold case state of a finished session and loads the gold cases', async () => {
+		const wrapper = await renderLoaded([{ id: 'e1', status: 'success' }]);
+
+		expect(wrapper.getComponent(AgentSessionTimelineHeader).props('goldCaseState')).toBe('empty');
+		expect(goldCasesLoad).toHaveBeenCalledWith('p1', 'a1');
+	});
+
+	it('gives the header no gold case state when the evals flag is off', async () => {
+		evalsEnabled.value = false;
+
+		const wrapper = await renderLoaded([{ id: 'e1', status: 'success' }]);
+
+		expect(wrapper.getComponent(AgentSessionTimelineHeader).props('goldCaseState')).toBeUndefined();
+		expect(goldCasesLoad).not.toHaveBeenCalled();
+	});
+
+	it('gives the header no gold case state without the permission to update the agent', async () => {
+		canDeleteSession.value = false;
+
+		const wrapper = await renderLoaded([{ id: 'e1', status: 'success' }]);
+
+		expect(wrapper.getComponent(AgentSessionTimelineHeader).props('goldCaseState')).toBeUndefined();
+	});
+
+	it('gives the header no gold case state for a failed session', async () => {
+		const wrapper = await renderLoaded([
+			{ id: 'e1', status: 'success' },
+			{ id: 'e2', status: 'error' },
+		]);
+
+		expect(wrapper.getComponent(AgentSessionTimelineHeader).props('goldCaseState')).toBeUndefined();
+	});
+
+	it('marks the session as a gold case on a toggle, and removes a gold case on the next one', async () => {
+		const wrapper = await renderLoaded([{ id: 'e1', status: 'success' }]);
+		const header = wrapper.getComponent(AgentSessionTimelineHeader);
+
+		header.vm.$emit('gold-case-toggle');
+		await flushPromises();
+		expect(goldCasesSetState).toHaveBeenLastCalledWith('p1', 'a1', 'thread-a', 'gold');
+
+		goldCaseState.value = 'gold';
+		header.vm.$emit('gold-case-toggle');
+		await flushPromises();
+		expect(goldCasesSetState).toHaveBeenLastCalledWith('p1', 'a1', 'thread-a', 'rejected');
+	});
+
+	it('shows the error when the server refuses the change', async () => {
+		const error = new Error('A failed session cannot be a gold case.');
+		goldCasesSetState.mockRejectedValue(error);
+		const wrapper = await renderLoaded([{ id: 'e1', status: 'success' }]);
+
+		wrapper.getComponent(AgentSessionTimelineHeader).vm.$emit('gold-case-toggle');
+		await flushPromises();
+
+		expect(showError).toHaveBeenCalledWith(error, expect.any(String));
 	});
 });

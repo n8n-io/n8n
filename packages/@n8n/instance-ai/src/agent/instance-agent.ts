@@ -224,6 +224,9 @@ export async function createInstanceAgent(
 			preferenceSavingEnabled: Boolean(context.aiPreferenceService),
 			skillManagementEnabled: Boolean(context.skillService),
 			customMcpServersEnabled: Boolean(context.customMcpServerService),
+			mcpRegistryEnabled:
+				orchestratorDomainTools.has(DOMAIN_TOOL_IDS.MCP_SERVERS) &&
+				allOrchestratorTools.has(DOMAIN_TOOL_IDS.MCP_SERVERS),
 			agentArchiveEnabled:
 				orchestratorDomainTools.has(DOMAIN_TOOL_IDS.ARCHIVE_AGENT) &&
 				allOrchestratorTools.has(DOMAIN_TOOL_IDS.ARCHIVE_AGENT),
@@ -241,6 +244,7 @@ export async function createInstanceAgent(
 				orchestrationContext?.workspace && orchestrationContext.workspaceRoot
 					? orchestrationContext.workspaceRoot
 					: undefined,
+			sandboxNetworkAccessDisabled: orchestrationContext?.sandboxNetworkAccessDisabled,
 		},
 	);
 

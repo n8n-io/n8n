@@ -2,13 +2,18 @@
 /* eslint-disable @typescript-eslint/no-require-imports */
 import { createHash } from 'node:crypto';
 
-import { AZURE_FOUNDRY_ANTHROPIC_PREFIX, splitModelId } from '@n8n/ai-utilities/agent-config';
+import {
+	AZURE_FOUNDRY_ANTHROPIC_PREFIX,
+	isAzureFoundryAnthropicModel,
+	splitModelId,
+} from '@n8n/ai-utilities/agent-config';
 import {
 	AZURE_AI_FOUNDRY_AUDIENCE,
 	ensureUrlPathSuffix,
 	getAzureFoundryOrigin,
 	isOpenAiCustomEndpoint,
 } from '@n8n/ai-utilities/model-discovery';
+import { isModelUsageCredential, type ModelUsageCredential } from '@n8n/ai-utilities/model-usage';
 import { isAwsBedrockAnthropicModel } from '@n8n/api-types';
 import type { ClientOAuth2Options } from '@n8n/client-oauth2';
 import { isRecord } from '@n8n/utils/is-record';
@@ -18,6 +23,7 @@ import type * as Undici from 'undici';
 
 import { createGoogleVertexModel, parseGoogleVertexAuthOptions } from './google-vertex';
 import { loadAi } from './lazy-ai';
+import { withModelUsageReporting } from './model-usage-middleware';
 import type { NativeToolDeferral } from './native-tool-deferral';
 import { anthropicToolDeferral } from './native-tool-deferral/anthropic';
 import { openAiToolDeferral } from './native-tool-deferral/openai';
@@ -37,7 +43,7 @@ import {
 import type { BuiltTelemetry } from '../../types/telemetry';
 import { traceModelRequests } from '../telemetry/model-request-tracing';
 import type { ModelConfig } from '../../types/sdk/agent';
-import { getModelIdString } from '../../utils/model';
+import { getCatalogModelId, getModelIdString } from '../../utils/model';
 import { resolveDefaultMaxOutputTokens } from './provider-quirks';
 
 /**
@@ -439,34 +445,25 @@ function getConfigBaseUrl(model: unknown): string | undefined {
 }
 
 /**
- * Whether the model calls Anthropic's own API. A pre-built model hides its base
- * URL, and n8n builds one only for a proxy, so it counts as not official.
- */
-export function usesOfficialAnthropicApi(model: ModelConfig): boolean {
-	if (isLanguageModel(model)) return false;
-	const baseURL = getConfigBaseUrl(model);
-	if (baseURL === undefined) return true;
-	return URL.canParse(baseURL) && new URL(baseURL).origin === 'https://api.anthropic.com';
-}
-
-/**
  * Whether a model on the `anthropic` provider has a name that is not a Claude
  * model id, for example a gateway alias, and no default limit in the runtime.
  * The Anthropic SDK gives such a name an output limit of 4096 tokens. It reads
  * a name with `claude-` in it (case-sensitive) as a Claude model, and uses the
  * limit of that model family. Claude on Bedrock counts too: the Bedrock SDK
- * sends a fixed thinking budget plus 4096 tokens, or no limit.
+ * sends a fixed thinking budget plus 4096 tokens, or no limit. A Claude
+ * deployment on Foundry counts when the SDK gets neither its served model nor
+ * a deployment name with `claude-` in it.
  */
 export function usesAnthropicSdkOutputLimit(model: ModelConfig): boolean {
 	const modelId = getModelIdString(model);
 	return (
 		isAwsBedrockAnthropicModel(modelId) ||
+		(isAzureFoundryAnthropicModel(modelId) && !getCatalogModelId(model).includes('claude-')) ||
 		(modelId.startsWith('anthropic/') &&
 			!modelId.includes('claude-') &&
 			resolveDefaultMaxOutputTokens(modelId) === undefined)
 	);
 }
-
 /** Whether a model accepts the stable and volatile prompt sections as separate system messages. */
 export function supportsSplitSystemMessages(model: ModelConfig): boolean {
 	const modelId = getModelIdString(model);
@@ -841,7 +838,8 @@ const LANGUAGE_PROVIDERS: ProviderRegistry = {
 				...creds,
 				// An empty key stops the SDK from reading AWS_BEARER_TOKEN_BEDROCK from the process env.
 				apiKey: '',
-				// An empty base URL means the regional endpoint that the SDK builds from the region.
+				// With an empty base URL, the SDK reads `AWS_ENDPOINT_URL_BEDROCK_RUNTIME` and
+				// `AWS_ENDPOINT_URL` from the process env, then builds the regional endpoint.
 				baseURL: creds.baseURL || undefined,
 				fetch,
 			})(model);
@@ -871,7 +869,8 @@ export function createModel(
 	telemetry?: BuiltTelemetry,
 ): LanguageModel {
 	if (isLanguageModel(config)) {
-		return config;
+		// `LanguageModel` also types model ID strings. Only model objects are wrapped.
+		return typeof config === 'string' ? config : withModelUsageReporting(config);
 	}
 
 	const rawId = typeof config === 'string' ? config : config.id;
@@ -895,9 +894,16 @@ export function createModel(
 
 	// Collect credential fields: strip `id`, pass the rest to Zod validation.
 	let credFields: Record<string, unknown> = {};
+	let modelUsageCredential: ModelUsageCredential | undefined;
 	if (typeof config !== 'string') {
-		const { id: _id, ...rest } = config;
+		const { id: _id, modelUsageCredential: credential, ...rest } = config;
 		credFields = rest;
+		// Set by the host for model usage records. It is not a field of the provider.
+		if (isModelUsageCredential(credential)) {
+			// Copy only the known field, so nothing else in the value can reach a usage record.
+			modelUsageCredential =
+				'id' in credential ? { id: credential.id } : { managedBy: credential.managedBy };
+		}
 	}
 	// Host configs (e.g. Instance AI's `{ id, url }` for OpenAI-compatible
 	// endpoints) spell the base URL as `url`; the provider schemas only know
@@ -928,7 +934,14 @@ export function createModel(
 		? traceModelRequests(transport ?? globalFetch, telemetry, provider, modelName)
 		: transport;
 	// Type cast: the registry guarantees the schema and builder are aligned per provider.
-	return (entry.build as EntryBuilder<typeof provider>)(parsed.data, modelName, resolvedFetch);
+	const model = (entry.build as EntryBuilder<typeof provider>)(
+		parsed.data,
+		modelName,
+		resolvedFetch,
+	);
+	return typeof model === 'string'
+		? model
+		: withModelUsageReporting(model, provider, modelUsageCredential, rawId);
 }
 
 /**

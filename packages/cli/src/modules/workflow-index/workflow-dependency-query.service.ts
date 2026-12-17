@@ -1,4 +1,5 @@
 import type {
+	AgentCallerWorkflowsResponse,
 	DependenciesBatchResponse,
 	DependencyCountsBatchResponse,
 	DependencyResourceType,
@@ -699,6 +700,31 @@ export class WorkflowDependencyQueryService {
 	}
 
 	/**
+	 * Workflows of the agent's project that call the agent through a Message an Agent
+	 * node, limited to the workflows the user can read.
+	 */
+	async getWorkflowsCallingAgent(
+		user: User,
+		agentId: string,
+		projectId: string,
+	): Promise<AgentCallerWorkflowsResponse> {
+		const callers = await this.dependencyRepository.findWorkflowsCallingAgent(
+			agentId,
+			projectId,
+			{},
+		);
+		const accessible = new Set(
+			await this.filterByAccess(
+				callers.map((caller) => caller.workflowId),
+				'workflow',
+				user,
+			),
+		);
+		const workflows = callers.filter((caller) => accessible.has(caller.workflowId));
+		return { workflows, inaccessibleCount: callers.length - workflows.length };
+	}
+
+	/**
 	 * Filter a list of resource IDs to only those the user has access to.
 	 */
 	private async filterByAccess(
@@ -772,7 +798,7 @@ function tableNameKey(projectId: string, lowerCaseName: string) {
  * the most recently updated table, as the node does at run time.
  */
 function indexTablesByName(
-	tables: Array<{ id: string; name: string; projectId: string; updatedAt: Date }>,
+	tables: { id: string; name: string; projectId: string; updatedAt: Date }[],
 ) {
 	const newest = new Map<string, { id: string; updatedAt: Date }>();
 	for (const table of tables) {

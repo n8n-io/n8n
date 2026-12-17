@@ -12,8 +12,10 @@ import {
 	N8nTooltip,
 	type EmptyStateIconCards,
 } from '@n8n/design-system';
+import { useTelemetry } from '@n8n/composables/useTelemetry';
 import { useI18n } from '@n8n/i18n';
 import { useRootStore } from '@n8n/stores/useRootStore';
+import { TELEMETRY_EVENT } from '@n8n/telemetry';
 import { computed, ref } from 'vue';
 import { useRouter } from 'vue-router';
 
@@ -34,6 +36,7 @@ const emit = defineEmits<{ reload: [] }>();
 const i18n = useI18n();
 const router = useRouter();
 const rootStore = useRootStore();
+const telemetry = useTelemetry();
 
 const dialogOpen = ref(false);
 
@@ -53,6 +56,13 @@ const withoutPolicy = computed(() => projects.filter((project) => !project.hasPo
 const canAdd = computed(() => withoutPolicy.value.length > 0);
 
 function openProjectPolicy(projectId: string) {
+	telemetry.track(
+		TELEMETRY_EVENT.TYPE_AVAILABILITY_POLICIES.USER_OPENED_PROJECT_TYPE_AVAILABILITY_POLICY,
+		{
+			project_id: projectId,
+			source: 'card',
+		},
+	);
 	void router.push({ name: PROJECT_POLICY_VIEW, params: { teamProjectId: projectId } });
 }
 </script>

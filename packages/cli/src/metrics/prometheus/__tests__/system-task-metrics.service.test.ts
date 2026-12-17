@@ -139,7 +139,6 @@ describe('PrometheusSystemTaskMetricsService', () => {
 			]);
 			expect(names(ctorByType.Counter)).toEqual([
 				'myapp_system_task_runs_skipped_total',
-				'myapp_system_task_provision_check_failures_total',
 				'myapp_system_task_retries_total',
 			]);
 			expect(names(ctorByType.Gauge)).toEqual([
@@ -169,7 +168,6 @@ describe('PrometheusSystemTaskMetricsService', () => {
 				n8n_system_task_run_duration_seconds: ['task', 'mode', 'result'],
 				n8n_system_task_fire_lag_seconds: ['task'],
 				n8n_system_task_runs_skipped_total: ['task', 'reason'],
-				n8n_system_task_provision_check_failures_total: ['task'],
 				n8n_system_task_retries_total: ['task'],
 				n8n_system_task_last_success_timestamp_seconds: ['task', 'mode'],
 				n8n_system_task_runs_in_flight: ['task', 'mode'],
@@ -204,7 +202,6 @@ describe('PrometheusSystemTaskMetricsService', () => {
 				'system-task-run-settled',
 				'system-task-run-skipped',
 				'system-task-scheduling-failed',
-				'system-task-provision-check-failed',
 				'system-task-retry-scheduled',
 				'system-task-next-run-planned',
 				'system-task-fired',
@@ -358,7 +355,7 @@ describe('PrometheusSystemTaskMetricsService', () => {
 			handler('system-task-routed')({ name: 'sweep', mode: 'instance_timer' });
 
 			expect(metric('system_task_retries_total').value({ task: 'sweep' })).toBe(0);
-			for (const reason of ['overlap', 'provisioned_elsewhere', 'aborted', 'coalesced']) {
+			for (const reason of ['overlap', 'coalesced']) {
 				expect(metric('system_task_runs_skipped_total').value({ task: 'sweep', reason })).toBe(0);
 			}
 		});
@@ -719,16 +716,6 @@ describe('PrometheusSystemTaskMetricsService', () => {
 				{ task: 'prune' },
 				NOW.getTime() / 1000 + 1.5,
 			);
-		});
-
-		it('counts a failed provision check', () => {
-			service.init();
-
-			handler('system-task-provision-check-failed')({ name: 'prune' });
-
-			expect(metric('system_task_provision_check_failures_total').inc).toHaveBeenCalledWith({
-				task: 'prune',
-			});
 		});
 
 		it('counts a scheduled retry', () => {

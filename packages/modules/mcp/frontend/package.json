@@ -1,6 +1,6 @@
 {
   "name": "@n8n/frontend-module-mcp",
-  "version": "1.6.0",
+  "version": "1.7.0",
   "type": "module",
   "main": "src/index.ts",
   "exports": {
@@ -9,7 +9,7 @@
   },
   "scripts": {
     "clean": "rimraf .turbo",
-    "typecheck": "vue-tsc --noEmit && tsc --noEmit -p tsconfig.vite.json",
+    "typecheck": "vize check -c vize-check.config.mjs && tsc --noEmit -p tsconfig.vite.json",
     "test": "vitest run",
     "test:changed": "janitor test-scoped",
     "test:dev": "vitest",
@@ -49,13 +49,11 @@
     "@n8n/playwright-janitor": "workspace:*",
     "@n8n/stylelint-config": "workspace:*",
     "@n8n/typescript-config": "workspace:*",
-    "@n8n/vitest-config": "workspace:*",
     "@pinia/testing": "catalog:frontend",
     "@testing-library/jest-dom": "catalog:frontend",
     "@testing-library/user-event": "catalog:frontend",
     "@testing-library/vue": "catalog:frontend",
     "@types/lodash": "catalog:",
-    "@vitejs/plugin-vue": "catalog:frontend",
     "@vitest/coverage-v8": "catalog:",
     "jsdom": "catalog:",
     "oxlint": "catalog:",
@@ -67,8 +65,7 @@
     "vite-svg-loader": "catalog:frontend",
     "vitest": "catalog:",
     "vitest-mock-extended": "catalog:",
-    "vize": "catalog:",
-    "vue-tsc": "catalog:frontend"
+    "vize": "catalog:"
   },
   "license": "LicenseRef-n8n-sustainable-use"
 }

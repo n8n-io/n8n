@@ -59,11 +59,10 @@ const projectIdField = z
 	);
 
 const serverIdField = z
-	.string()
-	.uuid()
+	.guid()
 	.describe('Server ID from list_custom_mcp_servers or create_custom_mcp_server');
 
-const toolIdField = z.string().uuid().describe('Tool ID from get_custom_mcp_server');
+const toolIdField = z.guid().describe('Tool ID from get_custom_mcp_server');
 
 const listServersInput = {
 	projectId: z
@@ -79,8 +78,7 @@ const getServerInput = {
 	serverId: serverIdField,
 	projectId: projectIdField,
 	toolId: z
-		.string()
-		.uuid()
+		.guid()
 		.optional()
 		.describe(
 			'Optional tool ID from this server. When set, returns full details for that tool (source name, trigger inputs and settings, output fields, or node configuration).',
@@ -129,8 +127,7 @@ const listCandidatesInput = {
 	projectId: projectIdField,
 	kind: z
 		.enum(['workflow', 'agent'])
-		.optional()
-		.default('workflow')
+		.prefault('workflow')
 		.describe('Candidate type to list: workflow (default) or agent'),
 	query: z
 		.string()
@@ -141,13 +138,11 @@ const listCandidatesInput = {
 		.int()
 		.min(1)
 		.max(CANDIDATE_LIMIT_MAX)
-		.optional()
-		.default(CANDIDATE_LIMIT_DEFAULT)
+		.prefault(CANDIDATE_LIMIT_DEFAULT)
 		.describe(`Maximum candidates to return (default ${CANDIDATE_LIMIT_DEFAULT})`),
 	includeUnusable: z
 		.boolean()
-		.optional()
-		.default(false)
+		.prefault(false)
 		.describe(
 			'When true, includes items that cannot be added (or are already added) along with their reason.',
 		),
@@ -172,15 +167,14 @@ const addWorkflowToolsInput = {
 		.optional()
 		.describe('Optional tool description for AI clients. Only allowed when adding one workflow.'),
 	inputDescriptions: z
-		.record(mcpServerToolInputDescriptionSchema)
+		.record(z.string(), mcpServerToolInputDescriptionSchema)
 		.optional()
 		.describe(
 			'Optional map of trigger input name to description. Only allowed when adding one workflow.',
 		),
 	allowDraft: z
 		.boolean()
-		.optional()
-		.default(false)
+		.prefault(false)
 		.describe(
 			'When true, allows adding an unpublished workflow that has a valid trigger (it remains broken until published). Defaults to false.',
 		),
@@ -200,8 +194,7 @@ const addAgentToolInput = {
 		.describe('Optional tool description for AI clients'),
 	allowDraft: z
 		.boolean()
-		.optional()
-		.default(false)
+		.prefault(false)
 		.describe(
 			'When true, allows adding an unpublished agent (it remains broken until published). Defaults to false.',
 		),
@@ -920,6 +913,8 @@ export class McpCustomServerToolsService {
 
 	private formatServer(server: McpServerResponse) {
 		const baseUrl = this.urlService.getInstanceBaseUrl().replace(/\/+$/, '');
+		// The URL serves the published slug. A draft URL change waits for the publish.
+		const liveSlug = encodeURIComponent(server.publishedSlug ?? server.slug);
 		return {
 			id: server.id,
 			projectId: server.projectId,
@@ -928,8 +923,8 @@ export class McpCustomServerToolsService {
 			name: server.name,
 			slug: server.slug,
 			description: server.description,
-			serverUrl: `${baseUrl}/mcp-servers/${encodeURIComponent(server.slug)}`,
-			shareUrl: `${baseUrl}/mcp-share/${encodeURIComponent(server.slug)}`,
+			serverUrl: `${baseUrl}/mcp-servers/${liveSlug}`,
+			shareUrl: `${baseUrl}/mcp-share/${liveSlug}`,
 			editorUrl: `${baseUrl}/projects/${encodeURIComponent(server.projectId)}/mcp-servers/${encodeURIComponent(server.id)}`,
 			createdAt: server.createdAt,
 			updatedAt: server.updatedAt,

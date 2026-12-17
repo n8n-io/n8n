@@ -12,7 +12,7 @@ import { setActivePinia } from 'pinia';
 import { beforeEach, describe, vi } from 'vitest';
 import { defineComponent, h, ref, toValue } from 'vue';
 import { useExpressionEditor } from './useExpressionEditor';
-import { createRunExecutionData, Expression } from 'n8n-workflow';
+import { createRunExecutionData, Expression, ExpressionEngineError } from 'n8n-workflow';
 import * as completionUtils from '../plugins/codemirror/completions/utils';
 
 vi.mock('@/app/composables/useAutocompleteTelemetry', () => ({
@@ -401,6 +401,123 @@ describe('useExpressionEditor', () => {
 						resolved: '[undefined]',
 						state: 'invalid',
 						to: 16,
+					},
+				]);
+			});
+		});
+	});
+
+	describe('expression engine unavailable', () => {
+		test('shows a non-error preview not available state when no engine can evaluate', async () => {
+			const engineError = new ExpressionEngineError({ reason: 'not_started' });
+			mockResolveExpression().mockRejectedValueOnce(engineError);
+
+			const {
+				expressionEditor: { segments },
+			} = await renderExpressionEditor({
+				editorValue: '{{ (() => 1)() }}',
+				extensions: [n8nLang()],
+			});
+
+			await waitFor(() => {
+				expect(toValue(segments.resolvable)).toEqual([
+					{
+						error: engineError,
+						from: 0,
+						kind: 'resolvable',
+						resolvable: '{{ (() => 1)() }}',
+						resolved: '[Preview not available]',
+						state: 'pending',
+						to: 17,
+					},
+				]);
+			});
+		});
+
+		test('keeps valid segments alongside unavailable ones in a mixed expression', async () => {
+			const engineError = new ExpressionEngineError({ reason: 'not_started' });
+			mockResolveExpression().mockResolvedValueOnce('Ada').mockRejectedValueOnce(engineError);
+
+			const {
+				expressionEditor: { segments },
+			} = await renderExpressionEditor({
+				editorValue: '{{ $json.name }} {{ (() => 1)() }}',
+				extensions: [n8nLang()],
+			});
+
+			await waitFor(() => {
+				expect(toValue(segments.resolvable)).toEqual([
+					{
+						error: null,
+						from: 0,
+						kind: 'resolvable',
+						resolvable: '{{ $json.name }}',
+						resolved: 'Ada',
+						state: 'valid',
+						to: 16,
+					},
+					{
+						error: engineError,
+						from: 17,
+						kind: 'resolvable',
+						resolvable: '{{ (() => 1)() }}',
+						resolved: '[Preview not available]',
+						state: 'pending',
+						to: 34,
+					},
+				]);
+			});
+		});
+
+		test('shows preview not available in the credential modal when standalone evaluation has no engine', async () => {
+			const engineError = new ExpressionEngineError({ reason: 'not_started' });
+			vi.spyOn(Expression, 'withStandaloneResolver').mockRejectedValueOnce(engineError);
+			vi.spyOn(completionUtils, 'isCredentialsModalOpen').mockReturnValueOnce(true);
+
+			const {
+				expressionEditor: { segments },
+			} = await renderExpressionEditor({
+				editorValue: '{{ (() => 1)() }}',
+				extensions: [n8nLang()],
+			});
+
+			await waitFor(() => {
+				expect(toValue(segments.resolvable)).toEqual([
+					{
+						error: engineError,
+						from: 0,
+						kind: 'resolvable',
+						resolvable: '{{ (() => 1)() }}',
+						resolved: '[Preview not available]',
+						state: 'pending',
+						to: 17,
+					},
+				]);
+			});
+		});
+
+		test('keeps standalone engine evaluation failures on the invalid error path in the credential modal', async () => {
+			const engineError = new ExpressionEngineError({ cause: new Error('timeout') });
+			vi.spyOn(Expression, 'withStandaloneResolver').mockRejectedValueOnce(engineError);
+			vi.spyOn(completionUtils, 'isCredentialsModalOpen').mockReturnValueOnce(true);
+
+			const {
+				expressionEditor: { segments },
+			} = await renderExpressionEditor({
+				editorValue: '{{ (() => { while (true) {} })() }}',
+				extensions: [n8nLang()],
+			});
+
+			await waitFor(() => {
+				expect(toValue(segments.resolvable)).toEqual([
+					{
+						error: engineError,
+						from: 0,
+						kind: 'resolvable',
+						resolvable: '{{ (() => { while (true) {} })() }}',
+						resolved: '[The expression engine did not complete the evaluation]',
+						state: 'invalid',
+						to: 35,
 					},
 				]);
 			});

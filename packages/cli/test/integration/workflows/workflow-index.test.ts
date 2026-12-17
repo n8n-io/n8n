@@ -298,6 +298,31 @@ describe('WorkflowIndexService Integration', () => {
 			return deps.filter((d) => d.dependencyType === type).map((d) => d.dependencyKey);
 		}
 
+		it('replaces version 3 data table IDs that contain a table name on startup', async () => {
+			const workflow = await createWorkflow({
+				nodes: [
+					{
+						id: 'node-1',
+						name: 'Data Table',
+						type: 'n8n-nodes-base.dataTable',
+						typeVersion: 1,
+						position: [0, 0],
+						parameters: { dataTableId: { __rl: true, mode: 'name', value: 'Orders' } },
+					},
+				],
+			});
+			await workflowDependencyRawRepo.update(
+				{ workflowId: workflow.id },
+				{ indexVersionId: 3, dependencyType: 'dataTableId', dependencyKey: 'Orders' },
+			);
+
+			await workflowIndexService.buildIndex();
+
+			const deps = await workflowDependencyRawRepo.findBy({ workflowId: workflow.id });
+			expect(getDependencyKeys(deps, 'dataTableName')).toEqual(['orders']);
+			expect(getDependencyKeys(deps, 'dataTableId')).toEqual([]);
+		});
+
 		it('should use published version nodes (not draft) during batch re-indexing', async () => {
 			// 1. Create a workflow, publish it, then modify the draft
 			const publishedNodes = [httpRequestNode, webhookNode];

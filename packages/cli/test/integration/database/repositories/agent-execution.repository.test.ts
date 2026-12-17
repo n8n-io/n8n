@@ -35,7 +35,7 @@ import { jsonParse } from 'n8n-workflow';
 import { createRequire } from 'node:module';
 import { v4 as uuid } from 'uuid';
 import { mock } from 'vitest-mock-extended';
-import { z } from 'zod';
+import { z } from 'zod/v3';
 
 import { createAgent, ensureInstanceAgent } from '@test-integration/db/agents';
 
@@ -45,6 +45,7 @@ import type { AgentGoalBasedTelemetryService } from '@/modules/agents/agent-goal
 import type { Publisher } from '@n8n/backend-services';
 import type { ExternalHooks } from '@/external-hooks';
 import { AgentAttentionFlagRepository } from '@/modules/agents/repositories/agent-attention-flag.repository';
+import { AgentBackgroundJob } from '@/modules/agents/entities/agent-background-job.entity';
 import { AgentBackgroundJobRepository } from '@/modules/agents/repositories/agent-background-job.repository';
 import { AgentBackgroundJobService } from '@/modules/agents/background/agent-background-job.service';
 import { SubAgentBackgroundRunner } from '@/modules/agents/background/sub-agent-background-runner';
@@ -259,6 +260,7 @@ describe('AgentExecutionRepository', () => {
 			mock<AgentExecutionMetrics>(),
 			mock<AgentGoalBasedTelemetryService>(),
 			mock<AgentTraceCollectionService>(),
+			mock<EventService>(),
 		);
 		const queueUpdates = mock<AgentExecutionUpdateBroadcaster>();
 		const settingsService = new AgentsSettingsService(
@@ -452,7 +454,7 @@ describe('AgentExecutionRepository', () => {
 
 		afterEach(async () => {
 			vi.restoreAllMocks();
-			await Container.get(AgentBackgroundJobRepository).delete({});
+			await Container.get(DataSource).getRepository(AgentBackgroundJob).delete({});
 		});
 
 		async function startBackgroundChild(gates = 1) {
@@ -561,6 +563,8 @@ describe('AgentExecutionRepository', () => {
 					Container.get(AgentMessageRepository),
 					Container.get(AgentPlanRepository),
 					mock<AgentFileBridge>(),
+					mock<EventService>(),
+					new SystemAgentRegistry(),
 				);
 				const runner = new SubAgentBackgroundRunner(
 					new SubAgentRunner(
@@ -599,18 +603,20 @@ describe('AgentExecutionRepository', () => {
 			);
 			if (receipt.status !== 'started') throw new Error('Expected a started child');
 			const readApproval = async () => {
-				const job = await jobs.findOneByOrFail({ id: receipt.jobId });
-				const approval = await main.service.getApproval(job);
+				const job = await Container.get(DataSource)
+					.getRepository(AgentBackgroundJob)
+					.findOneByOrFail({ id: receipt.jobId });
+				const approval = await main.service.getOpenSuspension(job);
 				if (!approval) throw new Error('Expected a pending approval');
 				return { job, approval };
 			};
 			// spawn returns before the child suspends. Read the job row before the
 			// wake assertion so a failed child is distinct from a late wake.
 			const deadline = Date.now() + childSettleTimeoutMs;
-			let suspendedJob = await jobs.findById(receipt.jobId);
+			let suspendedJob = await jobs.findById(receipt.jobId, {});
 			while (suspendedJob?.status === 'running' && Date.now() < deadline) {
 				await new Promise((resolve) => setTimeout(resolve, 50));
-				suspendedJob = await jobs.findById(receipt.jobId);
+				suspendedJob = await jobs.findById(receipt.jobId, {});
 			}
 			const jobState = [
 				`status=${suspendedJob?.status ?? 'missing'}`,
@@ -630,7 +636,7 @@ describe('AgentExecutionRepository', () => {
 					{ cause: error },
 				);
 			}
-			expect(await jobs.findById(receipt.jobId)).toMatchObject({
+			expect(await jobs.findById(receipt.jobId, {})).toMatchObject({
 				status: 'suspended',
 				error: null,
 			});
@@ -667,7 +673,7 @@ describe('AgentExecutionRepository', () => {
 				});
 
 				// Recover the window after checkpoint persistence and before the job was parked.
-				await jobs.resumeIfSuspended(job.id, new Date(Date.now() - 1));
+				await jobs.resumeIfSuspended(job.id, new Date(Date.now() - 1), {});
 				const recovered = fixture.createMain();
 				await recovered.service.reconcile();
 				const current = await fixture.readApproval();
@@ -680,7 +686,7 @@ describe('AgentExecutionRepository', () => {
 				);
 				await vi.waitFor(
 					async () =>
-						expect(await jobs.findById(job.id)).toMatchObject({
+						expect(await jobs.findById(job.id, {})).toMatchObject({
 							status: 'completed',
 							childThreadId: job.childThreadId,
 						}),
@@ -737,8 +743,8 @@ describe('AgentExecutionRepository', () => {
 					{ status: 'suspended', timeoutAt: job.timeoutAt },
 				),
 			).toBe(false);
-			await jobs.markApprovalDelivered(job.id, approval.runId, approval.serializedState);
-			expect((await jobs.findById(job.id))?.notifiedAt).toBeNull();
+			await jobs.markApprovalDelivered(job.id, approval.runId, approval.serializedState, {});
+			expect((await jobs.findById(job.id, {}))?.notifiedAt).toBeNull();
 			await expect(
 				runner.resume(
 					next.job,
@@ -753,7 +759,7 @@ describe('AgentExecutionRepository', () => {
 				context,
 			);
 			await vi.waitFor(
-				async () => expect(await jobs.findById(job.id)).toMatchObject({ status: 'completed' }),
+				async () => expect(await jobs.findById(job.id, {})).toMatchObject({ status: 'completed' }),
 				{ timeout: childSettleTimeoutMs },
 			);
 			expect(fixture.action).toHaveBeenCalledTimes(2);
@@ -766,7 +772,7 @@ describe('AgentExecutionRepository', () => {
 			await expect(
 				runner.resume(job, { token: approval.token, resumeData: { approved: true } }, context),
 			).rejects.toThrow('Database unavailable');
-			expect(await jobs.findById(job.id)).toMatchObject({ status: 'suspended', error: null });
+			expect(await jobs.findById(job.id, {})).toMatchObject({ status: 'suspended', error: null });
 			expect(action).not.toHaveBeenCalled();
 			const runs = await repository.findByThreadIdOrdered(job.childThreadId!);
 			expect(runs).toHaveLength(2);
@@ -787,7 +793,7 @@ describe('AgentExecutionRepository', () => {
 				context,
 			);
 			await vi.waitFor(
-				async () => expect(await jobs.findById(job.id)).toMatchObject({ status: 'completed' }),
+				async () => expect(await jobs.findById(job.id, {})).toMatchObject({ status: 'completed' }),
 				{ timeout: childSettleTimeoutMs },
 			);
 			expect(action).toHaveBeenCalledOnce();
@@ -826,7 +832,7 @@ describe('AgentExecutionRepository', () => {
 				await expire(runId, owner);
 			});
 			await service.cancel(job.parentThreadId, job.id);
-			expect(await jobs.findById(job.id)).toMatchObject({ status: 'cancelled' });
+			expect(await jobs.findById(job.id, {})).toMatchObject({ status: 'cancelled' });
 			expect(await checkpoints.findByRunId(approval.runId)).toMatchObject({ expired: false });
 			await createMain().service.reconcile();
 			for (const runId of [approval.runId, childRunId]) {
@@ -837,18 +843,19 @@ describe('AgentExecutionRepository', () => {
 		it.each(['cancel', 'expire', 'cancel parent'] as const)(
 			'clears a pending child approval on %s',
 			async (reason) => {
-				const { job, approval, runner, service, context, jobs, action, wake } =
+				const { job, approval, runner, service, context, action, wake } =
 					await startBackgroundChild();
+				const jobTable = Container.get(DataSource).getRepository(AgentBackgroundJob);
 				wake.requestWake.mockClear();
 				if (reason === 'expire') {
-					await jobs.update(job.id, { timeoutAt: new Date(Date.now() - 1) });
+					await jobTable.update(job.id, { timeoutAt: new Date(Date.now() - 1) });
 					await service.reconcile();
 				} else if (reason === 'cancel parent') {
 					await service.cancelForParent(agentId, job.parentThreadId, job.parentResourceId);
 				} else {
 					await service.cancel(job.parentThreadId, job.id);
 				}
-				const ended = await jobs.findOneByOrFail({ id: job.id });
+				const ended = await jobTable.findOneByOrFail({ id: job.id });
 				expect(ended.status).toBe(reason === 'expire' ? 'failed' : 'cancelled');
 				if (reason === 'expire') {
 					expect(ended.error).toBe('Approval expired');
@@ -2965,6 +2972,7 @@ describe('AgentExecutionRepository', () => {
 				registry.register({
 					agentId: systemAgentId,
 					name: 'Test System Agent',
+					visibility: 'user',
 					authorizeUser: async () => true,
 					authorize: async () => true,
 					prepareTurn: vi.fn(),
@@ -3154,6 +3162,7 @@ describe('AgentExecutionRepository', () => {
 			registry.register({
 				agentId: systemAgentId,
 				name: 'Test System Agent',
+				visibility: 'user',
 				authorizeUser: async () => true,
 				authorize: async () => true,
 				prepareTurn: vi.fn(),

@@ -1,7 +1,11 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import type { IRestApiContext } from '@n8n/rest-api-client';
 import { makeRestApiRequest } from '@n8n/rest-api-client';
-import { fetchAssistantUsage, fetchAssistantUsageUsers } from '../assistantUsage.api';
+import {
+	fetchAssistantUsage,
+	fetchAssistantUsageProjects,
+	fetchAssistantUsageUsers,
+} from '../assistantUsage.api';
 
 vi.mock('@n8n/rest-api-client', async (importOriginal) => ({
 	...(await importOriginal()),
@@ -50,5 +54,22 @@ describe('assistantUsage.api', () => {
 			'/assistant/usage/users',
 			expect.objectContaining({ sortBy: 'tokens:desc' }),
 		);
+	});
+
+	it('asks for the projects without a project, and sends the page and the sort', async () => {
+		await fetchAssistantUsageProjects(context, {
+			...range,
+			skip: 10,
+			take: 10,
+			sortBy: 'messages:asc',
+		});
+
+		expect(makeRestApiRequest).toHaveBeenCalledWith(context, 'GET', '/assistant/usage/projects', {
+			startDate: '2026-11-01T00:00:00.000Z',
+			endDate: '2026-11-30T23:59:59.999Z',
+			skip: 10,
+			take: 10,
+			sortBy: 'messages:asc',
+		});
 	});
 });

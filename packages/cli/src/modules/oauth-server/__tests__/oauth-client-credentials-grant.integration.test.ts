@@ -2,6 +2,7 @@ import { Logger } from '@n8n/backend-common';
 import { CacheService, EventService, type OAuthDiscoveryClient } from '@n8n/backend-services';
 import { testDb } from '@n8n/backend-test-utils';
 import { type ServiceAccount, UserRepository } from '@n8n/db';
+import type { ModuleInterface } from '@n8n/decorators';
 import { Container } from '@n8n/di';
 import { LocalAuthorizationServer } from '@n8n/inbound-auth';
 import { DataSource, type Repository } from '@n8n/typeorm';
@@ -22,6 +23,8 @@ import { AccessToken } from '../database/entities/oauth-access-token.entity';
 import { OAuthClientCredential } from '../database/entities/oauth-client-credential.entity';
 import { OAuthClient } from '../database/entities/oauth-client.entity';
 import { RefreshToken } from '../database/entities/oauth-refresh-token.entity';
+import { OAuthServerModule } from '../oauth-server.module';
+import { OAuthTokenService } from '../oauth-token.service';
 
 /**
  * The client-credentials grant, from the token request to the use of the token. Nothing is mocked
@@ -256,6 +259,10 @@ describe('with the feature flag on', () => {
 					aud: resource,
 					jti: expect.any(String),
 				});
+				// The stored expiry follows the `exp` claim. The two read the clock one after the other.
+				const stored = await accessTokens.findOneByOrFail({ token: response.body.access_token });
+				const expiry = claimsOf(response.body.access_token).exp! * 1000;
+				expect(Math.abs(Number(stored.expiresAt) - expiry)).toBeLessThan(5_000);
 			},
 		);
 
@@ -616,6 +623,334 @@ describe('with the feature flag on', () => {
 			expect(response.statusCode).toBe(400);
 			expect(response.body.error).toBe('invalid_scope');
 			expect(await accessTokens.count()).toBe(0);
+		});
+	});
+
+	describe('a token that is already issued', () => {
+		const tokenOf = async (secret: string): Promise<string> =>
+			(await login(client.id, secret)).body.access_token;
+
+		test('stops when its credential is revoked, and the token of another credential keeps working', async () => {
+			const [first] = await credentials.findBy({ clientId: client.id });
+			await createCredential(OTHER_SECRET);
+			const ofFirst = await tokenOf(SECRET);
+			const ofSecond = await tokenOf(OTHER_SECRET);
+			expect((await probePublicApi(ofFirst)).statusCode).toBe(200);
+			expect((await probePublicApi(ofSecond)).statusCode).toBe(200);
+
+			await credentials.update({ id: first.id }, { revokedAt: new Date() });
+
+			expect((await probePublicApi(ofFirst)).statusCode).toBe(401);
+			expect((await probePublicApi(ofSecond)).statusCode).toBe(200);
+		});
+
+		// Dynamic credentials verify a token without the pipeline of the surfaces.
+		test('stops for the verifier of dynamic credentials when its credential is revoked', async () => {
+			const token = await tokenOf(SECRET);
+			const verify = async () =>
+				await Container.get(OAuthTokenService).verifyOAuthAccessToken(
+					token,
+					publicApi.getResourceUrl(),
+				);
+			expect((await verify()).user?.id).toBe(account.id);
+
+			await credentials.update({ clientId: client.id }, { revokedAt: new Date() });
+
+			expect((await verify()).context?.reason).toBe('token_not_found_in_db');
+		});
+
+		test('stops when its account is disabled', async () => {
+			const token = await tokenOf(SECRET);
+			expect((await probePublicApi(token)).statusCode).toBe(200);
+
+			await Container.get(UserRepository).update({ id: account.id }, { disabled: true });
+
+			expect((await probePublicApi(token)).statusCode).toBe(401);
+		});
+	});
+
+	describe('the audit events', () => {
+		const SUCCEEDED = 'service-account-login-succeeded';
+		const FAILED = 'service-account-login-failed';
+
+		const eventService = () => Container.get(EventService);
+
+		/** The payloads of one event. The name is a plain string: an unknown event must not match. */
+		const emitted = (name: string) =>
+			vi
+				.mocked(eventService().emit)
+				.mock.calls.filter(([event]) => (event as string) === name)
+				.map(([, payload]) => payload);
+
+		beforeEach(() => {
+			vi.spyOn(eventService(), 'emit');
+		});
+
+		afterEach(() => {
+			vi.restoreAllMocks();
+		});
+
+		describe('of a request that uses the token', () => {
+			const CREATED = 'workflow-created';
+
+			const createWorkflow = async (token: string) =>
+				await testServer
+					.publicApiAgentWithoutApiKey()
+					.set('Authorization', `Bearer ${token}`)
+					.post('/workflows')
+					.send({ name: 'Deploy', nodes: [], connections: {}, settings: { executionOrder: 'v1' } });
+
+			const loginIdsOf = (name: string) =>
+				emitted(name).map((payload) => (payload as { loginId?: string }).loginId);
+
+			const loginsOf = (name: string) =>
+				emitted(name).map((payload) => {
+					const { loginId, loginSourceId } = payload as {
+						loginId?: string;
+						loginSourceId?: string;
+					};
+					return { loginId, loginSourceId };
+				});
+
+			test('name the login and its trusted source as the login event names them', async () => {
+				const { body } = await login(client.id, SECRET);
+
+				expect((await createWorkflow(body.access_token)).statusCode).toBe(200);
+
+				const expected = {
+					loginId: claimsOf(body.access_token).jti,
+					loginSourceId: 'n8n-internal',
+				};
+				expect(loginsOf(SUCCEEDED)).toEqual([expected]);
+				expect(loginsOf(CREATED)).toEqual([expected]);
+			});
+
+			test('name the login with the id of the token, the same for each request', async () => {
+				const { body } = await login(client.id, SECRET);
+				const tokenId = claimsOf(body.access_token).jti;
+
+				expect((await createWorkflow(body.access_token)).statusCode).toBe(200);
+				expect((await createWorkflow(body.access_token)).statusCode).toBe(200);
+
+				expect(loginIdsOf(SUCCEEDED)).toEqual([tokenId]);
+				expect(loginIdsOf(CREATED)).toEqual([tokenId, tokenId]);
+			});
+
+			test('name a different login for the token of a second login', async () => {
+				const first = (await login(client.id, SECRET)).body.access_token;
+				const second = (await login(client.id, SECRET)).body.access_token;
+
+				expect((await createWorkflow(first)).statusCode).toBe(200);
+				expect((await createWorkflow(second)).statusCode).toBe(200);
+
+				const [firstLogin, secondLogin] = loginIdsOf(CREATED);
+				expect(firstLogin).toBe(claimsOf(first).jti);
+				expect(secondLogin).toBe(claimsOf(second).jti);
+				expect(firstLogin).not.toBe(secondLogin);
+			});
+		});
+
+		describe('of a request that a surface admits', () => {
+			const ACCEPTED = 'service-account-request-accepted';
+
+			test.each<
+				[surface: string, resourceOf: () => string, probe: typeof probePublicApi, status: number]
+			>([
+				['public-api', () => publicApi.getResourceUrl(), probePublicApi, 200],
+				['instance-mcp', () => mcp.getResourceUrl(), probeMcp, 405],
+			])(
+				'name the service account and the surface %s',
+				async (surface, resourceOf, probe, status) => {
+					const { body } = await login(client.id, SECRET, { resource: resourceOf() });
+
+					expect((await probe(body.access_token)).statusCode).toBe(status);
+
+					expect(emitted(ACCEPTED)).toEqual([{ serviceAccountId: account.id, surface }]);
+				},
+			);
+
+			test('record nothing for the surface that refuses the token', async () => {
+				const { body } = await login(client.id, SECRET, { resource: publicApi.getResourceUrl() });
+
+				expect((await probeMcp(body.access_token)).statusCode).toBe(401);
+				expect((await probePublicApi(body.access_token)).statusCode).toBe(200);
+
+				// One event only: the MCP server refused the token, the Public API admitted it.
+				expect(emitted(ACCEPTED)).toEqual([
+					{ serviceAccountId: account.id, surface: 'public-api' },
+				]);
+			});
+
+			test('name the caller as a service account on the Public API call event', async () => {
+				const { body } = await login(client.id, SECRET);
+
+				expect((await probePublicApi(body.access_token)).statusCode).toBe(200);
+
+				// The event fires after the response is sent.
+				await vi.waitFor(() =>
+					expect(emitted('public-api-invoked')).toEqual([
+						expect.objectContaining({ userId: account.id, userKind: 'service' }),
+					]),
+				);
+			});
+		});
+
+		test('record a successful login with the client, the credential, the login id and the resource', async () => {
+			const [credential] = await credentials.findBy({ clientId: client.id });
+
+			const { body } = await login(client.id, SECRET);
+
+			expect(emitted(SUCCEEDED)).toEqual([
+				expect.objectContaining({
+					serviceAccountId: account.id,
+					clientId: client.id,
+					credentialId: credential.id,
+					loginId: claimsOf(body.access_token).jti,
+					resource: publicApi.getResourceUrl(),
+					surface: 'public-api',
+					clientIp: expect.any(String),
+				}),
+			]);
+			expect(emitted(FAILED)).toEqual([]);
+		});
+
+		test.each<[reason: string, attempt: () => Promise<unknown>]>([
+			['wrong-secret', async () => await login(client.id, 'not-the-secret')],
+			[
+				'credential-revoked',
+				async () => {
+					await credentials.update({ clientId: client.id }, { revokedAt: new Date() });
+					return await login(client.id, SECRET);
+				},
+			],
+			[
+				'credential-expired',
+				async () => {
+					await credentials.update(
+						{ clientId: client.id },
+						{ expiresAt: new Date(Date.now() - 1000) },
+					);
+					return await login(client.id, SECRET);
+				},
+			],
+			[
+				'account-disabled',
+				async () => {
+					await Container.get(UserRepository).update({ id: account.id }, { disabled: true });
+					return await login(client.id, SECRET);
+				},
+			],
+			[
+				'invalid-target',
+				async () => await login(client.id, SECRET, { resource: 'https://unknown.example/api/v1' }),
+			],
+			[
+				'invalid-scope',
+				async () =>
+					await login(client.id, SECRET, { resource: mcp.getResourceUrl(), scope: 'not:a-scope' }),
+			],
+			[
+				'grant-not-allowed',
+				async () => {
+					await clients.update({ id: client.id }, { grantTypes: ['authorization_code'] });
+					return await login(client.id, SECRET);
+				},
+			],
+		])('record a failed login with the client and the reason %s', async (reason, attempt) => {
+			await attempt();
+
+			expect(emitted(FAILED)).toEqual([
+				expect.objectContaining({
+					serviceAccountId: account.id,
+					clientId: client.id,
+					reason,
+					clientIp: expect.any(String),
+				}),
+			]);
+			expect(emitted(SUCCEEDED)).toEqual([]);
+		});
+
+		test('record nothing for a client id that no service account owns', async () => {
+			const registered = await clients.save(
+				clients.create({
+					id: uuidv7(),
+					name: 'Registered client',
+					redirectUris: ['https://example.com/callback'],
+					grantTypes: ['client_credentials'],
+					tokenEndpointAuthMethod: 'client_secret_basic',
+					clientSecret: SECRET,
+					clientSecretExpiresAt: null,
+					isFirstParty: false,
+					serviceAccountId: null,
+				}),
+			);
+
+			await login('no-such-client', SECRET);
+			await login(registered.id, SECRET);
+
+			expect(emitted(FAILED)).toEqual([]);
+			expect(emitted(SUCCEEDED)).toEqual([]);
+		});
+
+		test('hold no secret and no token', async () => {
+			const { body } = await login(client.id, SECRET);
+			await login(client.id, 'not-the-secret');
+
+			const payloads = [...emitted(SUCCEEDED), ...emitted(FAILED)];
+			expect(payloads).toHaveLength(2);
+			const text = JSON.stringify(payloads);
+			expect(text).not.toContain(SECRET);
+			expect(text).not.toContain('not-the-secret');
+			expect(text).not.toContain(body.access_token);
+		});
+	});
+
+	describe('the cleanup of expired tokens', () => {
+		const HOUR = 60 * 60 * 1000;
+
+		/** Runs the system tasks that the module registers, one time, as the scheduler does. */
+		const runCleanup = async () => {
+			const module: ModuleInterface = new OAuthServerModule();
+			const taskClasses = (await module.systemTasks?.()) ?? [];
+			for (const taskClass of taskClasses) {
+				await Container.get(taskClass).run(new AbortController().signal);
+			}
+		};
+
+		const advance = (milliseconds: number) => vi.setSystemTime(Date.now() + milliseconds);
+
+		beforeEach(() => {
+			// A whole second: the `exp` claim of a token has no milliseconds.
+			vi.useFakeTimers({ toFake: ['Date'], now: Math.floor(Date.now() / 1000) * 1000 });
+		});
+
+		afterEach(() => {
+			vi.useRealTimers();
+		});
+
+		test('removes the token of an earlier login and keeps the token of the last login working', async () => {
+			await login(client.id, SECRET);
+			advance(2 * HOUR + 1000);
+			const last: string = (await login(client.id, SECRET)).body.access_token;
+
+			await runCleanup();
+
+			expect((await probePublicApi(last)).statusCode).toBe(200);
+			expect((await accessTokens.find()).map(({ token }) => token)).toEqual([last]);
+		});
+
+		test('holds a constant number of tokens for an account that logs in every hour', async () => {
+			const stored: number[] = [];
+
+			for (let round = 0; round < 6; round++) {
+				await login(client.id, SECRET);
+				advance(HOUR / 2);
+				await runCleanup();
+				stored.push(await accessTokens.count());
+				advance(HOUR / 2);
+			}
+
+			expect(stored).toEqual([1, 2, 2, 2, 2, 2]);
 		});
 	});
 

@@ -1,8 +1,18 @@
 import { mkdirSync, rmSync } from 'node:fs';
 import { afterEach, describe, expect, it } from 'vitest';
 
-import { parseTopology, saveTopology, servicePort } from '../src/config/env-yaml';
-import { envsDir, EnvPaths } from '../src/config/paths';
+import {
+	MAX_SLOT,
+	MAX_WEBHOOKS,
+	parseTopology,
+	requiredServices,
+	saveTopology,
+	servicePort,
+	servicePorts,
+	SHARED_POSTGRES_PORT,
+	SHARED_REDIS_PORT,
+} from '../src/config/env-yaml';
+import { envsDir } from '../src/config/paths';
 import { PRESETS } from '../src/config/presets';
 import { resolveProcessEnv } from '../src/env/resolve';
 import { envPaths } from '../src/environment';
@@ -39,7 +49,7 @@ describe('port slots', () => {
 		expect(servicePort(topology, 'postgres')).toBe(5434);
 		expect(servicePort(topology, 'redis')).toBe(6381);
 
-		const env = resolveProcessEnv({ topology, paths: new EnvPaths('/tmp/s') }, main).env;
+		const env = resolveProcessEnv({ topology, paths: envPaths('s') }, main).env;
 		expect(env).toMatchObject({
 			N8N_PORT: '7678',
 			DB_POSTGRESDB_PORT: '5434',
@@ -49,6 +59,57 @@ describe('port slots', () => {
 			services: Record<string, { ports: string[] }>;
 		};
 		expect(services.postgres.ports).toEqual(['127.0.0.1:5434:5432']);
+	});
+
+	it('should give every slot its own ports, below the ephemeral range and away from common ports and the shared services', () => {
+		const avoid = [3306, 5000, 5173, 7000, 8080, 9229];
+		const owner = new Map<number, number | string>([
+			[SHARED_POSTGRES_PORT, 'shared'],
+			[SHARED_REDIS_PORT, 'shared'],
+		]);
+		for (let slot = 0; slot <= MAX_SLOT; slot++) {
+			const topology = parseTopology({
+				name: 's',
+				db: 'postgres',
+				queue: true,
+				mains: 10,
+				workers: 10,
+				webhooks: MAX_WEBHOOKS,
+				engine: 'remote',
+				mail: 'mailpit',
+				tunnel: 'cloudflare',
+				slot,
+			});
+			const ports = [
+				...processComponents(topology).flatMap(({ ports: { base, ...block } }) =>
+					Object.values(block),
+				),
+				...requiredServices(topology).flatMap((service) => servicePorts(topology, service)),
+			];
+			expect(requiredServices(topology)).toEqual(['postgres', 'redis', 'tunnel', 'mailpit']);
+			for (const port of ports) {
+				expect(port).toBeGreaterThanOrEqual(1024);
+				expect(port).toBeLessThanOrEqual(32767);
+				expect(avoid).not.toContain(port);
+				expect(owner.get(port), `port ${port} of slot ${slot}`).toBeUndefined();
+				owner.set(port, slot);
+			}
+		}
+	});
+
+	it('should put the webhook ports of the second row below the next slot', () => {
+		const topology = parseTopology({
+			name: 's',
+			db: 'postgres',
+			queue: true,
+			webhooks: MAX_WEBHOOKS,
+			slot: 25,
+		});
+		const webhooks = processComponents(topology).filter((p) => p.role === 'webhook');
+		expect(webhooks.map((p) => p.ports.http)).toEqual([6660, 6670]);
+		expect(Math.max(...webhooks.map((p) => p.ports.controlPlane))).toBeLessThan(
+			processComponents(parseTopology({ name: 's', slot: 1 }))[0].ports.base,
+		);
 	});
 
 	it('should keep the default ports in slot 0', () => {
@@ -63,7 +124,8 @@ describe('port slots', () => {
 		expect(freeSlot('a')).toBe(0);
 		expect(parseSlot('auto', 'new')).toBe(2);
 		expect(parseSlot('4', 'new')).toBe(4);
-		expect(() => parseSlot('10', 'new')).toThrow('Invalid slot');
+		expect(parseSlot('49', 'new')).toBe(49);
+		expect(() => parseSlot('50', 'new')).toThrow('Invalid slot');
 		expect(() => parseSlot('', 'new')).toThrow('Invalid slot');
 	});
 });

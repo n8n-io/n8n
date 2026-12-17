@@ -3,11 +3,11 @@ import '@n8n/backend-services';
 import type {
 	ExecutionLimitAssignmentsUpdatedEvent,
 	ExecutionLimitPolicySavedEvent,
-	RecordedExecutionLimitChange,
+	RecordedExecutionLimitAuditEntry,
 } from './execution-limits.types';
 
 export interface ExecutionLimitsEventMap {
-	'execution-limit-updated': RecordedExecutionLimitChange;
+	'execution-limit-audit-recorded': RecordedExecutionLimitAuditEntry;
 	'execution-limit-policy-saved': ExecutionLimitPolicySavedEvent;
 	'execution-limit-policy-assignments-updated': ExecutionLimitAssignmentsUpdatedEvent;
 }

@@ -1,3 +1,4 @@
+import { getGoogleVertexUnderlyingProvider, splitModelId } from '@n8n/ai-utilities/agent-config';
 import { isAwsBedrockAnthropicModel } from '@n8n/api-types';
 import { isRecord } from '@n8n/utils/is-record';
 
@@ -6,11 +7,13 @@ import type {
 	AnthropicThinkingConfig,
 	GoogleThinkingConfig,
 	JSONObject,
+	ModelConfig,
 	OpenAIReasoningEffort,
 	OpenAIThinkingConfig,
 	ThinkingConfig,
 	XaiThinkingConfig,
 } from '../../types';
+import { getModelIdString } from '../../utils/model';
 
 export interface ProviderQuirks {
 	/**
@@ -44,18 +47,13 @@ export interface ProviderQuirks {
 	thinkingToProviderOptions?: (
 		thinking: ThinkingConfig,
 		modelId: string,
-		endpoint: ThinkingEndpoint,
 	) => Record<string, Record<string, unknown>>;
-}
-
-/** Where the model's requests go, for options that only the provider's own API accepts. */
-export interface ThinkingEndpoint {
-	/** The model calls the provider's own API, not a proxy, gateway, or custom base URL. */
-	isOfficialApi: boolean;
+	/** Default providerOptions for background side calls (observation, reflection, consolidation, titles). */
+	backgroundCallProviderOptions?: (modelId: string) => Record<string, JSONObject> | undefined;
 }
 
 /**
- * Shared Anthropic Messages thinking mapping (also used by Vertex Anthropic).
+ * Shared Anthropic Messages thinking mapping (also used by Vertex Anthropic and Bedrock).
  * `blockBinding` applies to the adaptive shape only: the budget shape does not accept it.
  */
 function anthropicThinkingToProviderOptions(
@@ -85,6 +83,24 @@ function anthropicThinkingToProviderOptions(
 			...(effort !== undefined ? { effort } : {}),
 		},
 	};
+}
+
+/**
+ * Claude 5+ model ids (family name, then major version 5 or later). These models
+ * think by default. Custom aliases such as `claude-team-memory` do not match,
+ * because the model they serve may not accept `effort`.
+ */
+const ANTHROPIC_DEFAULT_THINKING = /claude-[a-z]+-(?:[5-9]|\d{2})/;
+
+/**
+ * Shared Anthropic Messages background-call effort cap (also used by Vertex Anthropic).
+ * Sending only `effort: 'low'` lowers the default thinking depth without turning thinking on.
+ */
+function anthropicBackgroundCallProviderOptions(
+	modelId: string,
+): Record<string, JSONObject> | undefined {
+	if (!ANTHROPIC_DEFAULT_THINKING.test(modelId)) return undefined;
+	return { anthropic: { effort: 'low' } };
 }
 
 /** Anthropic model families that take the adaptive thinking API. */
@@ -165,22 +181,24 @@ export const PROVIDER_QUIRKS: Partial<Record<ProviderId, ProviderQuirks>> = {
 		// QUIRK(anthropic): Anthropic binds signed thinking to the content before
 		// it. The runtime rewrites that content on purpose (mid-run observation,
 		// deferred tool and skill instructions), so ask Anthropic to drop stale
-		// thinking blocks instead of rejecting the request. Only Anthropic's own
-		// API accepts `block_binding`: proxies that forward to Vertex reject it.
-		thinkingToProviderOptions: (thinking, modelId, { isOfficialApi }) =>
-			anthropicThinkingToProviderOptions(
-				thinking,
-				modelId,
-				isOfficialApi ? { prefixMismatchBehavior: 'drop_block' } : undefined,
-			),
+		// thinking blocks instead of rejecting the request.
+		thinkingToProviderOptions: (thinking, modelId) =>
+			anthropicThinkingToProviderOptions(thinking, modelId, {
+				prefixMismatchBehavior: 'drop_block',
+			}),
+		backgroundCallProviderOptions: anthropicBackgroundCallProviderOptions,
 	},
 	// Vertex Claude uses AnthropicLanguageModel under the hood — providerOptions
 	// stay under the `anthropic` namespace even though the model id prefix differs.
+	// Vertex accepts `thinking-binding-controls-2026-08-01` via the `anthropic-beta` header.
 	'google-vertex-anthropic': {
 		providerOptionsNamespace: 'anthropic',
 		toolProviderOptionDefaults: { eagerInputStreaming: false },
 		thinkingToProviderOptions: (thinking, modelId) =>
-			anthropicThinkingToProviderOptions(thinking, modelId),
+			anthropicThinkingToProviderOptions(thinking, modelId, {
+				prefixMismatchBehavior: 'drop_block',
+			}),
+		backgroundCallProviderOptions: anthropicBackgroundCallProviderOptions,
 	},
 	'aws-bedrock': {
 		providerOptionsNamespace: 'amazonBedrock',
@@ -265,6 +283,21 @@ export function getProviderQuirks(providerId: string): ProviderQuirks {
 	return PROVIDER_QUIRKS[providerId as ProviderId] ?? {};
 }
 
+/** Resolve the quirks entry for a model, unwrapping Google Vertex to its underlying API. */
+export function getModelProviderQuirks(model: ModelConfig): ProviderQuirks {
+	const { provider, model: modelName } = splitModelId(getModelIdString(model));
+	const sdk =
+		typeof model === 'object' && 'sdk' in model && typeof model.sdk === 'string'
+			? model.sdk
+			: undefined;
+	// `googleVertex` is the AI SDK provider prefix of a pre-built Vertex model.
+	const quirksProvider =
+		provider === 'google-vertex' || provider === 'googleVertex'
+			? getGoogleVertexUnderlyingProvider(modelName, sdk)
+			: provider;
+	return getProviderQuirks(quirksProvider);
+}
+
 /**
  * Default completion-token cap for reasoning-heavy models whose providers
  * otherwise apply a much lower fallback.
@@ -333,6 +366,13 @@ export function fitThinkingBudgetIntoOutputLimit(
 		};
 	}
 	return { maxOutputTokens: limit, providerOptions };
+}
+
+/** Resolve providerOptions for background LLM calls via the model's registered provider quirks. */
+export function resolveBackgroundCallProviderOptions(
+	model: ModelConfig,
+): Record<string, JSONObject> | undefined {
+	return getModelProviderQuirks(model).backgroundCallProviderOptions?.(getModelIdString(model));
 }
 
 /** Merge every registered tool providerOptions default under its provider namespace; explicit tool values win. */

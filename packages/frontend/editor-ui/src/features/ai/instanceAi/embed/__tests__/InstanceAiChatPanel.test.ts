@@ -4,7 +4,11 @@ import { createTestingPinia } from '@pinia/testing';
 import { setActivePinia } from 'pinia';
 import { fireEvent } from '@testing-library/vue';
 import { flushPromises, mount } from '@vue/test-utils';
-import type { InstanceAiHandoffContext, SystemAgentThreadSummary } from '@n8n/api-types';
+import {
+	INSTANCE_AI_SANDBOX_FILES_FLAG,
+	type InstanceAiHandoffContext,
+	type SystemAgentThreadSummary,
+} from '@n8n/api-types';
 
 import { mockedStore } from '@/__tests__/utils';
 import { createComponentRenderer } from '@/__tests__/render';
@@ -23,6 +27,7 @@ import {
 } from '../../__tests__/createThreadComponentRenderer';
 import { useSettingsStore } from '@n8n/stores/settings.store';
 import { usePushConnectionStore } from '@/app/stores/pushConnection.store';
+import { usePostHog } from '@/app/stores/posthog.store';
 import { USER_TYPED_MESSAGE } from '../../prefills';
 import {
 	clearPendingComposerDraft,
@@ -132,7 +137,16 @@ const agentApplyHandoffMock = vi.hoisted(() => vi.fn());
 
 const AssistantAgentPanelThreadStub = defineComponent({
 	name: 'AssistantAgentPanelThread',
-	props: ['threadId', 'subject', 'newSession', 'beforeSend', 'visible', 'placeholderPreview'],
+	props: [
+		'threadId',
+		'subject',
+		'newSession',
+		'beforeSend',
+		'visible',
+		'placeholderPreview',
+		'centerEmptyState',
+		'showArtifactsPanel',
+	],
 	emits: ['content-change', 'session-created'],
 	methods: {
 		focus: vi.fn(),
@@ -165,6 +179,7 @@ function mountPanel(props: {
 	beforeNewThread?: () => Promise<void>;
 	visible?: boolean;
 	closable?: boolean;
+	centerEmptyState?: boolean;
 }) {
 	return mount(InstanceAiChatPanel, { props, global: { stubs: panelStubs } });
 }
@@ -1254,7 +1269,6 @@ describe('InstanceAiChatPanel', () => {
 		beforeEach(() => {
 			const settingsStore = mockedStore(useInstanceAiSettingsStore);
 			settingsStore.isAssistantAgentEnabled = true;
-			settingsStore.newThreadsUseAssistantAgent = true;
 			// The current runtime knows only its own threads.
 			store.getThreadMetadata.mockImplementation(
 				(threadId) => store.threads.find(({ id }) => id === threadId)?.metadata,
@@ -1297,6 +1311,54 @@ describe('InstanceAiChatPanel', () => {
 			expect(wrapper.find('[data-test-id="conversation-stub"]').exists()).toBe(false);
 		});
 
+		it.each([true, false])(
+			'passes the host centered empty state choice (%s) to the thread',
+			async (centerEmptyState) => {
+				const wrapper = mountPanel({ subject, launch, centerEmptyState });
+				await vi.waitFor(() => expect(wrapper.emitted('update:threadId')).toBeTruthy());
+				await wrapper.setProps({ threadId: 'thread-2' });
+				await flushPromises();
+
+				expect(wrapper.getComponent(AssistantAgentPanelThreadStub).props('centerEmptyState')).toBe(
+					centerEmptyState,
+				);
+			},
+		);
+
+		it('hides the artifacts panel toggle when the panel has no content', async () => {
+			const wrapper = mountPanel({ subject, launch });
+			await vi.waitFor(() => expect(wrapper.emitted('update:threadId')).toBeTruthy());
+			await wrapper.setProps({ threadId: 'thread-2' });
+			await flushPromises();
+
+			expect(
+				wrapper.find('[data-test-id="instance-ai-embed-artifacts-panel-toggle"]').exists(),
+			).toBe(false);
+		});
+
+		it('opens and closes the artifacts panel from the header', async () => {
+			vi.spyOn(usePostHog(), 'isFeatureEnabled').mockImplementation(
+				(flag) => flag === INSTANCE_AI_SANDBOX_FILES_FLAG,
+			);
+			const wrapper = mountPanel({ subject, launch });
+			await vi.waitFor(() => expect(wrapper.emitted('update:threadId')).toBeTruthy());
+			await wrapper.setProps({ threadId: 'thread-2' });
+			await flushPromises();
+
+			const toggle = () => wrapper.get('[data-test-id="instance-ai-embed-artifacts-panel-toggle"]');
+			const thread = () => wrapper.getComponent(AssistantAgentPanelThreadStub);
+			expect(toggle().attributes('aria-expanded')).toBe('false');
+			expect(thread().props('showArtifactsPanel')).toBe(false);
+
+			await toggle().trigger('click');
+			expect(toggle().attributes('aria-expanded')).toBe('true');
+			expect(thread().props('showArtifactsPanel')).toBe(true);
+
+			await toggle().trigger('click');
+			expect(toggle().attributes('aria-expanded')).toBe('false');
+			expect(thread().props('showArtifactsPanel')).toBe(false);
+		});
+
 		it('opens a new thread in the full view as new, with the agent as its subject', async () => {
 			const wrapper = mountPanel({ subject, launch });
 			await vi.waitFor(() => expect(wrapper.emitted('update:threadId')).toBeTruthy());
@@ -1322,8 +1384,8 @@ describe('InstanceAiChatPanel', () => {
 			expect(getAssistantAgentLaunch('thread-2')).toBeUndefined();
 		});
 
-		it('starts a new thread on the current runtime for a user outside the rollout', async () => {
-			mockedStore(useInstanceAiSettingsStore).newThreadsUseAssistantAgent = false;
+		it('starts a legacy thread when the Assistant agent is disabled', async () => {
+			mockedStore(useInstanceAiSettingsStore).isAssistantAgentEnabled = false;
 
 			const wrapper = mountPanel({ subject, launch });
 			await vi.waitFor(() => expect(wrapper.emitted('update:threadId')).toBeTruthy());
@@ -1331,6 +1393,9 @@ describe('InstanceAiChatPanel', () => {
 			await flushPromises();
 
 			expect(wrapper.find('[data-test-id="agent-thread-stub"]').exists()).toBe(false);
+			expect(
+				wrapper.find('[data-test-id="instance-ai-embed-artifacts-panel-toggle"]').exists(),
+			).toBe(false);
 			await wrapper.getComponent(InstanceAiConversationStub).props('beforeSend')();
 			expect(store.syncThread).toHaveBeenCalledWith('thread-2', 'p1', launch);
 			wrapper.unmount();

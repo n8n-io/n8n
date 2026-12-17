@@ -142,6 +142,21 @@ describe('cleanStoredUserMessage', () => {
 		expect(cleanStoredUserMessage(stored)).toBeNull();
 	});
 
+	it('hides the whole background tasks follow-up message', () => {
+		const stored = [
+			'<background-tasks-ended>',
+			'Background tasks that ended. This is an automated report, not a message from the user.',
+			'<task taskId="task_1" status="completed">',
+			'Title: Find the price',
+			wrapUntrustedData('$20 a month', 'background-task'),
+			'</task>',
+			'</background-tasks-ended>',
+			'',
+			AUTO_FOLLOW_UP_MESSAGE,
+		].join('\n');
+		expect(cleanStoredUserMessage(stored)).toBeNull();
+	});
+
 	it('strips <workflow-verification-follow-up> block', () => {
 		const stored =
 			'<workflow-verification-follow-up>\n{"workItemId":"wi-1"}\n</workflow-verification-follow-up>\n\nUser reply';

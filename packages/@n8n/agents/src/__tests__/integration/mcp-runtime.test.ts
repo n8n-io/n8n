@@ -3,7 +3,7 @@
  * Covers LLM-facing MCP behavior in the Agent builder/runtime.
  */
 import { afterAll, beforeAll, expect, it } from 'vitest';
-import { z } from 'zod';
+import { z } from 'zod/v3';
 
 import {
 	describeIf,

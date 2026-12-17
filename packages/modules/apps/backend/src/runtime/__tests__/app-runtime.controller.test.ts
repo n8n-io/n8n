@@ -291,7 +291,7 @@ describe('AppRuntimeController', () => {
 
 			await controller.prepare(req, response(), vi.fn());
 
-			expect(versions.findVersionById).toHaveBeenCalledWith(PUBLISHED_ID);
+			expect(versions.findVersionById).toHaveBeenCalledWith(PUBLISHED_ID, {});
 			expect(req.appRuntime?.bindings).toEqual(bindings);
 			expect(preview.admit).not.toHaveBeenCalled();
 		});
@@ -326,7 +326,7 @@ describe('AppRuntimeController', () => {
 
 			expect(next).toHaveBeenCalled();
 			expect(auth.admit).not.toHaveBeenCalled();
-			expect(versions.findVersionById).toHaveBeenCalledWith(DRAFT_ID);
+			expect(versions.findVersionById).toHaveBeenCalledWith(DRAFT_ID, {});
 			expect(req.appRuntime?.bindings).toEqual(draftBindings);
 			expect(req.appRuntime).toMatchObject({ versionId: DRAFT_ID, isPreview: true });
 			expect(req.appRuntime?.user).toEqual(editor);

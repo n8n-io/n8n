@@ -1,4 +1,5 @@
 import { Logger, ModuleRegistry } from '@n8n/backend-common';
+import { EventService, TelemetryProxy } from '@n8n/backend-services';
 import { mockLogger } from '@n8n/backend-test-utils';
 import { AgentsConfig } from '@n8n/config';
 import { ControllerRegistryMetadata } from '@n8n/decorators';
@@ -20,27 +21,41 @@ const FLAG = 'N8N_ENV_FEAT_SERVICE_ACCOUNTS';
 describe('ServiceAccountsModule', () => {
 	const registry = mock<ModuleRegistry>();
 	const logger = mockLogger();
+	const telemetry = mock<TelemetryProxy>();
+
+	/** What the management service sends when an admin disables an account. */
+	const disableAnAccount = () =>
+		Container.get(EventService).emit('service-account-disabled', {
+			user: { id: 'admin-id' },
+			serviceAccountId: 'account-id',
+			serviceAccountName: 'Deploy bot',
+		});
 
 	beforeAll(() => {
 		Container.set(ModuleRegistry, registry);
 		Container.set(Logger, logger);
+		Container.set(TelemetryProxy, telemetry);
 	});
 
 	beforeEach(() => {
 		vi.clearAllMocks();
 		registry.isActive.mockReturnValue(true);
+		// Listeners stay on the event service, so each case gets its own.
+		Container.set(EventService, new EventService());
 	});
 
 	afterEach(() => {
 		vi.unstubAllEnvs();
 	});
 
-	it('does not register the API with the flag off', async () => {
+	it('does not register the API or its telemetry with the flag off', async () => {
 		vi.stubEnv(FLAG, '');
 
 		await new ServiceAccountsModule().init();
+		disableAnAccount();
 
 		expect(loadController).not.toHaveBeenCalled();
+		expect(telemetry.track).not.toHaveBeenCalled();
 	});
 
 	it('does not register the API with the flag off, even with the agents switch on', async () => {
@@ -53,25 +68,29 @@ describe('ServiceAccountsModule', () => {
 		Container.get(AgentsConfig).serviceAccountsEnabled = false;
 	});
 
-	it('does not register the API when the OAuth server module is not active', async () => {
+	it('does not register the API or its telemetry when the OAuth server module is not active', async () => {
 		vi.stubEnv(FLAG, 'true');
 		registry.isActive.mockImplementation((name) => name !== 'oauth-server');
 
 		await new ServiceAccountsModule().init();
+		disableAnAccount();
 
 		expect(loadController).not.toHaveBeenCalled();
+		expect(telemetry.track).not.toHaveBeenCalled();
 		expect(logger.warn).toHaveBeenCalledWith(
 			expect.stringContaining('service accounts API is off'),
 			{ missing: ['oauth-server'] },
 		);
 	});
 
-	it('registers the API with the flag on', async () => {
+	it('registers the API and its telemetry with the flag on', async () => {
 		vi.stubEnv(FLAG, 'true');
 
 		await new ServiceAccountsModule().init();
+		disableAnAccount();
 
 		expect(loadController).toHaveBeenCalledTimes(1);
+		expect(telemetry.track).toHaveBeenCalledTimes(1);
 	});
 });
 
@@ -99,6 +118,13 @@ describe('ServiceAccountsController route access scopes', () => {
 			create: { skipAuth: false, scope: 'serviceAccount:create', globalOnly: true },
 			list: { skipAuth: false, scope: 'serviceAccount:list', globalOnly: true },
 			get: { skipAuth: false, scope: 'serviceAccount:read', globalOnly: true },
+			update: { skipAuth: false, scope: 'serviceAccount:update', globalOnly: true },
+			disable: { skipAuth: false, scope: 'serviceAccount:update', globalOnly: true },
+			enable: { skipAuth: false, scope: 'serviceAccount:update', globalOnly: true },
+			delete: { skipAuth: false, scope: 'serviceAccount:delete', globalOnly: true },
+			listCredentials: { skipAuth: false, scope: 'serviceAccount:read', globalOnly: true },
+			createCredential: { skipAuth: false, scope: 'serviceAccount:update', globalOnly: true },
+			revokeCredential: { skipAuth: false, scope: 'serviceAccount:update', globalOnly: true },
 		});
 	});
 });

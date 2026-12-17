@@ -5,7 +5,7 @@
 // Validates and normalizes arguments into a typed CliArgs interface.
 // ---------------------------------------------------------------------------
 
-import { z } from 'zod';
+import { z } from 'zod/v3';
 
 import { DEFAULT_MCP_BUILD_TIMEOUT_MS, isolatedClaudeAuthError } from './mcp-builder';
 import { ASSISTANT_RUNTIMES, type AssistantRuntime } from '../clients/assistant-agents-api';
@@ -112,7 +112,8 @@ export interface CliArgs {
 	 *  verifier model (N8N_INSTANCE_AI_MODEL). */
 	buildModel: string;
 	/** Working directory for the `claude` build subprocess (`--build-via-mcp`); loads
-	 *  that project's Claude config/skills. Defaults to the subprocess default. */
+	 *  that project's Claude config/skills. When omitted, each build runs isolated
+	 *  with an empty temp cwd and config dir. */
 	buildCwd?: string;
 	/** Retries per workflow when `claude` returns no WORKFLOW_ID (`--build-via-mcp`). */
 	buildMaxAttempts: number;

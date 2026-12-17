@@ -1,3 +1,4 @@
+import { UserError } from '@n8n/errors';
 import { mock } from 'vitest-mock-extended';
 
 import type { CredentialTypes } from '@/credential-types';
@@ -255,7 +256,9 @@ describe('PackageDirectoryInventoryReader', () => {
 					'projects/b/workflows/y/workflow.json': workflow('w1'),
 				}),
 			),
-		).rejects.toThrow('Package contains a duplicate workflow id: w1');
+		).rejects.toThrow(
+			'Package contains a duplicate workflow id: w1. The files at projects/a/workflows/x/workflow.json and projects/b/workflows/y/workflow.json both use it.',
+		);
 		await expect(
 			reader.read(
 				sourceOf({
@@ -264,7 +267,9 @@ describe('PackageDirectoryInventoryReader', () => {
 					'data-tables/y/data-table.json': dataTable('dt1'),
 				}),
 			),
-		).rejects.toThrow('Package contains a duplicate data table id: dt1');
+		).rejects.toThrow(
+			'Package contains a duplicate data table id: dt1. The files at data-tables/y/data-table.json and projects/a/data-tables/x/data-table.json both use it.',
+		);
 		const withColumnId = (id: string) => ({
 			...dataTable(id),
 			columns: [{ id: 'col1', name: 'email', type: 'string', index: 0 }],
@@ -276,7 +281,24 @@ describe('PackageDirectoryInventoryReader', () => {
 					'data-tables/y/data-table.json': withColumnId('dt2'),
 				}),
 			),
-		).rejects.toThrow('Package contains a duplicate data table column id: col1');
+		).rejects.toThrow(
+			'Package contains a duplicate data table column id: col1. The files at data-tables/x/data-table.json and data-tables/y/data-table.json both use it.',
+		);
+		await expect(
+			reader.read(
+				sourceOf({
+					'data-tables/x/data-table.json': {
+						...dataTable('dt1'),
+						columns: [
+							{ id: 'col1', name: 'email', type: 'string', index: 0 },
+							{ id: 'col1', name: 'phone', type: 'string', index: 1 },
+						],
+					},
+				}),
+			),
+		).rejects.toThrow(
+			'Package contains a duplicate data table column id: col1. The file at data-tables/x/data-table.json uses it more than once.',
+		);
 	});
 
 	it('rejects the same variable name twice in one scope but allows it in different scopes', async () => {
@@ -293,7 +315,9 @@ describe('PackageDirectoryInventoryReader', () => {
 		await expect(reader.read(sourceOf(shared))).resolves.toHaveProperty('variables.length', 4);
 		await expect(
 			reader.read(sourceOf({ ...shared, 'variables/y/variable.json': variable('REGION') })),
-		).rejects.toThrow('Package contains a duplicate variable name in one scope: /REGION');
+		).rejects.toThrow(
+			'Package contains a duplicate variable name in one scope: /REGION. The files at variables/x/variable.json and variables/y/variable.json both use it.',
+		);
 	});
 
 	it('reads a top-level tag file with includeTags', async () => {
@@ -336,7 +360,9 @@ describe('PackageDirectoryInventoryReader', () => {
 				}),
 				{ includeTags: true },
 			),
-		).rejects.toThrow('Package contains a duplicate tag id: t1');
+		).rejects.toThrow(
+			'Package contains a duplicate tag id: t1. The files at tags/a/tag.json and tags/b/tag.json both use it.',
+		);
 	});
 
 	it('rejects a tag file inside a project directory', async () => {
@@ -378,5 +404,21 @@ describe('PackageDirectoryInventoryReader', () => {
 				}),
 			),
 		).rejects.toThrow(`Package workflow file at projects/a/workflows/x/workflow.json ${message}`);
+	});
+
+	it('rejects a credential file nested too deeply and names the file', async () => {
+		// JSON.stringify overflows at this depth too, so build the file text directly.
+		const depth = 20_000;
+		const data = `${'{"nested":'.repeat(depth)}"x"${'}'.repeat(depth)}`;
+		const path = 'credentials/deep-c1/credential.json';
+
+		const read = reader.read(
+			sourceOf({ [path]: `{"id":"c1","name":"Deep","type":"githubApi","data":{"deep":${data}}}` }),
+		);
+
+		await expect(read).rejects.toThrow(UserError);
+		await expect(read).rejects.toThrow(
+			`Package credential file at ${path} is nested too deeply to read.`,
+		);
 	});
 });

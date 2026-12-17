@@ -78,6 +78,12 @@ test.describe(
 				runWorkflow: 'require_approval',
 				updateWorkflow: 'require_approval',
 			});
+			// These tests check the approval card. In Auto, the automatic check can approve the action.
+			await api.setInstanceAiApprovalMode('manual');
+		});
+
+		test.afterEach(async ({ api }) => {
+			await api.setInstanceAiApprovalMode('auto');
 		});
 
 		test('should list archived workflows and restore one via Instance AI', async ({
@@ -113,7 +119,7 @@ test.describe(
 				await n8n.navigate.toInstanceAi();
 				await n8n.instanceAi.sendMessage(prompt);
 				await n8n.instanceAi.waitForResponseComplete();
-				await expect(n8n.instanceAi.getAssistantMessageText(/restored/i)).toBeVisible();
+				await expect(n8n.instanceAi.getAssistantAnswerText(/restored/i)).toBeVisible();
 				await expect
 					.poll(async () => {
 						const restoredWorkflow = (await n8n.api.workflows.getWorkflow(

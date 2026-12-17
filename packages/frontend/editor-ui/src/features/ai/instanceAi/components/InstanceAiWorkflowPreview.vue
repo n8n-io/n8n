@@ -156,6 +156,7 @@ const settingsStore = useInstanceAiSettingsStore();
 // passed to the canvas host, which opens/seeds them directly (no refetch).
 const handoff = thread.consumePendingHandoff(props.workflowId);
 const initialWorkflow = handoff?.workflow;
+const initialWorkflowSaved = handoff?.workflowSaved === true;
 const initialExecution = handoff?.execution;
 
 // Per-editor host overrides for the embedded editor. Instance AI supersedes the
@@ -216,6 +217,7 @@ provide(InstanceAiEditorCapabilityKey, instanceAiCapability);
 			:workflow-id="workflowId"
 			:refresh-key="refreshKey"
 			:initial-workflow="initialWorkflow"
+			:initial-workflow-saved="initialWorkflowSaved"
 			:initial-execution="initialExecution"
 			@workflow-loaded="handleWorkflowLoaded"
 		/>

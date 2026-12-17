@@ -10,6 +10,20 @@ import { computed } from 'vue';
 import userEvent from '@testing-library/user-event';
 import { useSettingsStore } from '@n8n/stores/settings.store';
 import { mockedStore } from '@/__tests__/utils';
+import { setSelfHealingAvailability } from '@/features/shared/selfHealing/selfHealing.test.utils';
+import {
+	clearSelfHealingStatusCache,
+	useSelfHealingStatus,
+} from '@/features/shared/selfHealing/useSelfHealingStatus';
+
+const { getExecutionSelfHealingStatuses } = vi.hoisted(() => ({
+	getExecutionSelfHealingStatuses: vi.fn(),
+}));
+
+vi.mock('@/features/shared/selfHealing/selfHealing.api', () => ({
+	getWorkflowSelfHealingStatuses: vi.fn(),
+	getExecutionSelfHealingStatuses,
+}));
 
 vi.mock('vue-router', () => ({
 	useRoute: () => ({
@@ -58,6 +72,7 @@ const renderComponent = createComponentRenderer(WorkflowExecutionsCard, {
 describe('WorkflowExecutionsCard', () => {
 	beforeEach(() => {
 		setActivePinia(createTestingPinia({ initialState }));
+		clearSelfHealingStatusCache();
 	});
 
 	test.each([
@@ -365,6 +380,32 @@ describe('WorkflowExecutionsCard', () => {
 
 			expect(queryByTestId('execution-engine-badge')).not.toBeInTheDocument();
 		});
+	});
+
+	test('labels the self-healing badge by the result outcome', async () => {
+		setSelfHealingAvailability();
+		getExecutionSelfHealingStatuses.mockResolvedValue({
+			'1': { resultId: 'res-1', projectId: 'proj-1', workflowId: 'wf-1', outcome: 'fix_ready' },
+			'2': { resultId: 'res-2', projectId: 'proj-1', workflowId: 'wf-1', outcome: 'needs_you' },
+		});
+		await useSelfHealingStatus().fetchExecutionStatuses(['1', '2', '3']);
+		const renderCard = (id: string) =>
+			renderComponent({
+				props: {
+					execution: { id, mode: 'trigger', status: 'error' } as ExecutionSummary,
+					workflowPermissions: {},
+				},
+			});
+
+		const fixReady = renderCard('1');
+		expect(fixReady.getByTestId('execution-self-healing-badge')).toHaveTextContent('Fix ready');
+		fixReady.unmount();
+		const needsYou = renderCard('2');
+		expect(needsYou.getByTestId('execution-self-healing-badge')).toHaveTextContent(
+			'Needs attention',
+		);
+		needsYou.unmount();
+		expect(renderCard('3').queryByTestId('execution-self-healing-badge')).not.toBeInTheDocument();
 	});
 
 	test('displays the local time zone label in the execution start timestamp', () => {

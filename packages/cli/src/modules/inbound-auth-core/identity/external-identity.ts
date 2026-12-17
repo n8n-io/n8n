@@ -1,6 +1,9 @@
 import type { Logger } from '@n8n/backend-common';
 import type { ClaimMapping, ExternalIdentity, Result } from '@n8n/inbound-auth';
 import { Expression, ExpressionEngineError, type StandaloneResolver } from 'n8n-workflow';
+import type { PrincipalType } from '@n8n/permissions';
+
+const INVALID_KIND_DETAIL = 'claimMapping.kind did not yield person or service';
 
 async function readClaim(
 	claims: Readonly<Record<string, unknown>>,
@@ -26,12 +29,45 @@ async function readClaim(
 	}
 }
 
+function ownString(claims: Readonly<Record<string, unknown>>, name: string): string | undefined {
+	const value = Object.hasOwn(claims, name) ? claims[name] : undefined;
+	return typeof value === 'string' && value !== '' ? value : undefined;
+}
+
+/** Positive signals only: a token is a person unless the issuer marks it as a client. */
+function detectKind(claims: Readonly<Record<string, unknown>>): PrincipalType {
+	if (ownString(claims, 'gty') === 'client-credentials') return 'service';
+	if (ownString(claims, 'idtyp') === 'app') return 'service';
+	const sub = ownString(claims, 'sub');
+	if (sub === undefined) return 'person';
+	// RFC 9068 section 2.2: without a resource owner, `sub` names the client.
+	const clientId = ownString(claims, 'client_id');
+	if (clientId !== undefined && (sub === clientId || sub === `${clientId}@clients`))
+		return 'service';
+	// An absent `uid` only narrows the match on `cid`. It is never a signal alone.
+	if (sub === ownString(claims, 'cid') && !Object.hasOwn(claims, 'uid')) return 'service';
+	return 'person';
+}
+
 function nonEmptyStringExact(value: unknown): string | undefined {
 	return typeof value === 'string' && value.trim() !== '' ? value : undefined;
 }
 
 function nonEmptyString(value: unknown): string | undefined {
 	return nonEmptyStringExact(value)?.trim();
+}
+
+const MAX_SUB_IDENTITY_LENGTH = 255;
+const CONTROL_CHARACTER = /\p{Cc}/u;
+
+// Audit shows the value as the token holds it, so an unusable value is dropped, not repaired.
+function toSubIdentity(value: unknown): string | undefined {
+	const subIdentity = nonEmptyStringExact(value);
+	if (subIdentity === undefined) return undefined;
+	if (subIdentity.length > MAX_SUB_IDENTITY_LENGTH || CONTROL_CHARACTER.test(subIdentity)) {
+		return undefined;
+	}
+	return subIdentity;
 }
 
 function toScopes(value: unknown): string[] {
@@ -69,6 +105,7 @@ async function translateClaimsWith(
 	claims: Readonly<Record<string, unknown>>,
 	mapping: ClaimMapping,
 	logger: Logger,
+	readKind: boolean,
 ): Promise<Result<ExternalIdentity>> {
 	const subject = nonEmptyStringExact(
 		Object.hasOwn(claims, mapping.subject) ? claims[mapping.subject] : undefined,
@@ -80,6 +117,12 @@ async function translateClaimsWith(
 		};
 	}
 
+	// A source that was cached before the mapping had this field has no claim name to read.
+	const subIdentity =
+		typeof mapping.subIdentity === 'string' && Object.hasOwn(claims, mapping.subIdentity)
+			? toSubIdentity(claims[mapping.subIdentity])
+			: undefined;
+
 	const read = async (source: string) => await readClaim(claims, source, logger, resolve);
 	const email = nonEmptyString(await read(mapping.email))?.toLowerCase();
 
@@ -89,16 +132,27 @@ async function translateClaimsWith(
 		: undefined;
 	const authTime = toAuthTime(claims['auth_time']);
 
+	let kind: PrincipalType | undefined;
+	if (readKind) {
+		const value = mapping.kind === undefined ? detectKind(claims) : await read(mapping.kind);
+		if (value !== 'person' && value !== 'service') {
+			return { ok: false, reason: 'invalid-kind', detail: INVALID_KIND_DETAIL };
+		}
+		kind = value;
+	}
+
 	const assurance = acr || amr || authTime ? { acr, amr, authTime } : undefined;
 
 	return {
 		ok: true,
 		value: {
 			subject,
+			...(kind !== undefined && { kind }),
 			email,
 			emailVerified: toVerified(await read(mapping.emailVerified)),
 			displayName: nonEmptyString(await read(mapping.displayName)),
 			clientId: nonEmptyString(await read(mapping.clientId)),
+			subIdentity,
 			scopes: toScopes(await read(mapping.scopes)),
 			assurance,
 			raw: claims,
@@ -110,8 +164,9 @@ export async function translateClaims(
 	claims: Readonly<Record<string, unknown>>,
 	mapping: ClaimMapping,
 	logger: Logger,
+	readKind: boolean,
 ): Promise<Result<ExternalIdentity>> {
 	return await Expression.withStandaloneResolver(
-		async (resolve) => await translateClaimsWith(resolve, claims, mapping, logger),
+		async (resolve) => await translateClaimsWith(resolve, claims, mapping, logger, readKind),
 	);
 }

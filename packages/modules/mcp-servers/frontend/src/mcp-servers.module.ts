@@ -141,7 +141,7 @@ export const McpServersModule = defineFrontendModule({
 					return i18n.baseText('mcpServers.tab');
 				},
 				value: MCP_SERVERS_LIST_VIEW,
-				preview: true,
+				hasPreviewBadge: true,
 				// The shell adds module tabs after its own tabs. Without "Agents", the tab goes last.
 				insertAfter: AGENTS_LIST_VIEW,
 				to: { name: MCP_SERVERS_LIST_VIEW },
@@ -154,7 +154,7 @@ export const McpServersModule = defineFrontendModule({
 					return i18n.baseText('mcpServers.tab');
 				},
 				value: PROJECT_MCP_SERVERS,
-				preview: true,
+				hasPreviewBadge: true,
 				insertAfter: PROJECT_AGENTS,
 				dynamicRoute: { name: PROJECT_MCP_SERVERS, includeProjectId: true },
 				available: (projectId) =>

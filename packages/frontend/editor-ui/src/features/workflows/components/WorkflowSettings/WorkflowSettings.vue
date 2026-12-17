@@ -29,8 +29,8 @@ import { EXECUTION_LOGIC_V2_EXPERIMENT } from '@/app/constants/experiments';
 import {
 	N8nBadge,
 	N8nButton,
-	N8nCombobox2,
-	N8nCombobox2Item,
+	N8nCombobox,
+	N8nComboboxItem,
 	N8nDialog,
 	N8nDialogBody,
 	N8nDialogFooter,
@@ -97,6 +97,8 @@ import {
 	hasBlockingGroup,
 } from '@n8n/frontend-module-engine-v2';
 import { useOpenEngineV2Findings } from '@/app/composables/useOpenEngineV2Findings';
+import { useSelfHealingEntry } from '@/features/shared/selfHealing/useSelfHealingEntry';
+import { useSelfHealingStatus } from '@/features/shared/selfHealing/useSelfHealingStatus';
 
 const i18n = useI18n();
 const externalHooks = useExternalHooks();
@@ -374,6 +376,48 @@ const projectPermissions = computed(() => {
 
 	return getResourcePermissions(project?.scopes);
 });
+
+const selfHealingEntry = useSelfHealingEntry();
+const selfHealingStatus = useSelfHealingStatus();
+const selfHealingProjectId = computed(() => workflowDocumentStore.value.homeProject?.id);
+const selfHealingWorkflowStatus = computed(() =>
+	selfHealingStatus.getWorkflowStatus(workflowId.value),
+);
+// Hidden until the status loads, so the link never offers a duplicate configuration.
+// A configuration cannot select an archived workflow.
+const isSelfHealingRowVisible = computed(
+	() =>
+		!workflowDocumentStore.value.isArchived &&
+		selfHealingWorkflowStatus.value !== undefined &&
+		selfHealingEntry.canConfigure(selfHealingProjectId.value),
+);
+// Set for an enabled or a paused configuration that selects the workflow.
+const selfHealingConfigurationId = computed(
+	() => selfHealingWorkflowStatus.value?.configurationId ?? null,
+);
+const selfHealingLinkLocation = computed(() =>
+	selfHealingConfigurationId.value === null
+		? selfHealingEntry.getNewConfigurationLocation(selfHealingProjectId.value, {
+				scope: 'selected',
+				workflowIds: [workflowId.value],
+			})
+		: selfHealingEntry.getConfigurationLocation(
+				selfHealingProjectId.value,
+				selfHealingConfigurationId.value,
+			),
+);
+
+function onSelfHealingLinkClick() {
+	selfHealingEntry.trackEntry({
+		source: 'workflow_settings',
+		action:
+			selfHealingConfigurationId.value === null ? 'create_configuration' : 'edit_configuration',
+		projectId: selfHealingProjectId.value,
+		workflowId: workflowId.value,
+		configurationId: selfHealingConfigurationId.value ?? undefined,
+	});
+	closeDialog();
+}
 
 const isDataRedactionLicensed = computed(
 	() => settingsStore.isEnterpriseFeatureEnabled[EnterpriseEditionFeature.DataRedaction],
@@ -1140,6 +1184,7 @@ const saveSettings = async (): Promise<boolean> => {
 		workflow_id: workflowDocumentStore.value.workflowId,
 		// null and undefined values are removed from the object, but we need the keys to be there
 		time_saved: workflowSettings.value.timeSavedPerExecution ?? '',
+		time_saved_mode: workflowSettings.value.timeSavedMode ?? 'fixed',
 		error_workflow: data.settings.errorWorkflow ?? '',
 	});
 
@@ -1243,6 +1288,7 @@ onMounted(async () => {
 			loadSaveManualOptions(),
 			loadTimezones(),
 			loadWorkflowCallerPolicyOptions(),
+			selfHealingStatus.fetchWorkflowStatuses([workflowId.value]),
 		];
 
 		if (isCredentialResolverEnabled.value && canListCredentialResolvers) {
@@ -1494,7 +1540,7 @@ onBeforeUnmount(() => {
 								</template>
 								<template #action>
 									<div :class="$style.control" class="ignore-key-press-canvas">
-										<N8nCombobox2
+										<N8nCombobox
 											v-model="workflowSettings.errorWorkflow"
 											size="medium"
 											clearable
@@ -1522,7 +1568,36 @@ onBeforeUnmount(() => {
 													/>
 												</N8nTooltip>
 											</template>
-										</N8nCombobox2>
+										</N8nCombobox>
+									</div>
+								</template>
+							</N8nSettingsRow>
+							<N8nSettingsRow
+								v-if="isSelfHealingRowVisible"
+								v-bind="rowProps"
+								data-test-id="workflow-settings-self-healing"
+							>
+								<template #info>
+									<WorkflowSettingsRowTitle
+										:title="i18n.baseText('workflowSettings.selfHealing')"
+									/>
+								</template>
+								<template #action>
+									<div :class="$style.control">
+										<N8nLink
+											v-if="selfHealingLinkLocation"
+											:to="selfHealingLinkLocation"
+											theme="text"
+											data-test-id="workflow-settings-self-healing-link"
+											data-attr="workflow-settings-self-healing-link"
+											@click="onSelfHealingLinkClick"
+										>
+											{{
+												selfHealingConfigurationId === null
+													? i18n.baseText('workflowSettings.selfHealing.addConfiguration')
+													: i18n.baseText('workflowSettings.selfHealing.editConfiguration')
+											}}
+										</N8nLink>
 									</div>
 								</template>
 							</N8nSettingsRow>
@@ -1542,7 +1617,7 @@ onBeforeUnmount(() => {
 										:class="[$style.control, $style['credential-resolver-container']]"
 										class="ignore-key-press-canvas"
 									>
-										<N8nCombobox2
+										<N8nCombobox
 											ref="credentialResolverField"
 											:key="credentialResolverFieldKey"
 											v-model="selectedResolverId"
@@ -1562,7 +1637,7 @@ onBeforeUnmount(() => {
 											<template #item="{ item }">
 												<!-- Reka reads the filter text of an item only on mount. Remount the create
 										item for each search, so its keyword matches the search and it stays visible. -->
-												<N8nCombobox2Item
+												<N8nComboboxItem
 													v-if="item.value === CREATE_CREDENTIAL_RESOLVER"
 													:key="credentialResolverSearchTerm"
 													v-bind="item"
@@ -1573,10 +1648,10 @@ onBeforeUnmount(() => {
 															{{ item.label }}
 														</span>
 													</template>
-												</N8nCombobox2Item>
-												<N8nCombobox2Item v-else v-bind="item" />
+												</N8nComboboxItem>
+												<N8nComboboxItem v-else v-bind="item" />
 											</template>
-										</N8nCombobox2>
+										</N8nCombobox>
 										<N8nIconButton
 											v-if="isSelectedResolverEditable && canUpdateCredentialResolver"
 											variant="ghost"
@@ -1599,7 +1674,7 @@ onBeforeUnmount(() => {
 								</template>
 								<template #action>
 									<div :class="$style.control" class="ignore-key-press-canvas">
-										<N8nCombobox2
+										<N8nCombobox
 											v-model="workflowSettings.timezone"
 											:items="timezones"
 											:placeholder="i18n.baseText('workflowSettings.timezone.placeholder')"

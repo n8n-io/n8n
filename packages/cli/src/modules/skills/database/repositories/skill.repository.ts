@@ -512,11 +512,37 @@ export class SkillRepository {
 		options: SkillFileReadOptions = {},
 	): Promise<Map<string, ResolvedSkillRow>> {
 		if (versionIds.length === 0) return new Map();
-		const versions = await this.table.managerFor(ctx).find(SkillVersion, {
-			where: { id: In(unique(versionIds)) },
-		});
+		const manager = this.table.managerFor(ctx);
+		const versions = await inChunks(
+			versionIds,
+			async (ids) => await manager.find(SkillVersion, { where: { id: In(ids) } }),
+		);
 		const rows = await this.resolve(versions, ctx, options);
 		return new Map(rows.map((row) => [row.version.id, row]));
+	}
+
+	/** Match retained identities, or native UUIDs on a return transfer, within one Skill. */
+	async findImportSnapshots(
+		skillId: string,
+		originVersionIds: string[],
+		ctx: OperationContext = {},
+	): Promise<Array<Pick<SkillVersion, 'id' | 'originVersionId' | 'version' | 'contentHash'>>> {
+		return await inChunks(
+			originVersionIds,
+			async (ids) =>
+				await this.table
+					.managerFor(ctx)
+					.createQueryBuilder(SkillVersion, 'snapshot')
+					.select([
+						'snapshot.id',
+						'snapshot.originVersionId',
+						'snapshot.version',
+						'snapshot.contentHash',
+					])
+					.where('snapshot.skillId = :skillId', { skillId })
+					.andWhere('COALESCE(snapshot.originVersionId, snapshot.id) IN (:...ids)', { ids })
+					.getMany(),
+		);
 	}
 
 	/** The next version number of a skill: the highest version plus one, or 1. */
@@ -541,6 +567,7 @@ export class SkillRepository {
 		},
 		content: SkillContent,
 		ctx: OperationContext = {},
+		metadata?: Pick<SkillVersion, 'originVersionId' | 'versionNote'>,
 	): Promise<string> {
 		return await this.table.runInTransaction(ctx, async (manager) => {
 			await manager.insert(Skill, {
@@ -550,7 +577,7 @@ export class SkillRepository {
 				createdById: skill.createdById,
 			});
 			const { id, createdById, sourceRevision = null } = skill;
-			return await insertVersion(manager, id, 1, content, createdById, sourceRevision);
+			return await insertVersion(manager, id, 1, content, createdById, sourceRevision, metadata);
 		});
 	}
 
@@ -562,6 +589,7 @@ export class SkillRepository {
 		createdById: string | null,
 		ctx: OperationContext = {},
 		sourceRevision: string | null = null,
+		metadata?: Pick<SkillVersion, 'originVersionId' | 'versionNote'>,
 	): Promise<string> {
 		return await this.table.runInTransaction(ctx, async (manager) => {
 			const id = await insertVersion(
@@ -571,6 +599,7 @@ export class SkillRepository {
 				content,
 				createdById,
 				sourceRevision,
+				metadata,
 			);
 			await manager.update(Skill, { id: skillId }, { updatedAt: new Date() });
 			return id;
@@ -842,6 +871,10 @@ async function insertVersion(
 	content: SkillContent,
 	createdById: string | null,
 	sourceRevision: string | null,
+	metadata: Pick<SkillVersion, 'originVersionId' | 'versionNote'> = {
+		originVersionId: null,
+		versionNote: null,
+	},
 ): Promise<string> {
 	const id = randomUUID();
 	// `save`, not `insert`: the partial-entity type of `insert` rejects free-form JSON.
@@ -857,6 +890,7 @@ async function insertVersion(
 			contentHash: skillContentHash(content),
 			createdById,
 			sourceRevision,
+			...metadata,
 		}),
 	);
 	await insertFiles(manager, id, content.files);

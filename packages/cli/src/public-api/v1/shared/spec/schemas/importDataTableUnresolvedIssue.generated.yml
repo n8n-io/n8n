@@ -1,0 +1,104 @@
+type: object
+properties:
+  type:
+    type: string
+    enum:
+      - data-table-unresolved
+  kind:
+    type: string
+    enum:
+      - missing
+      - id-conflict
+      - name-conflict
+      - schema-incompatible
+      - module-disabled
+      - permission-denied
+      - column-id-conflict
+  sourceId:
+    type: string
+    description: Absent for import-wide failures (`module-disabled`, `permission-denied`).
+  name:
+    type: string
+  existingProjectId:
+    type: string
+    description: 'For `id-conflict`: the project owning the conflicting target table.'
+  missingColumns:
+    type: array
+    items:
+      type: string
+    description: 'For `schema-incompatible`: package columns absent from the target table.'
+  typeMismatches:
+    type: array
+    items:
+      type: object
+      properties:
+        column:
+          type: string
+        expectedType:
+          type: string
+        actualType:
+          type: string
+      required:
+        - column
+        - expectedType
+        - actualType
+    description: 'For `schema-incompatible`: package columns whose target type differs.'
+  extraColumns:
+    type: array
+    items:
+      type: string
+    description: 'For `schema-incompatible` under the `fail` policy: target columns not in the package schema.'
+  overwriteChanges:
+    type: array
+    items:
+      oneOf:
+        - $ref: importDataTableAddColumnOperation.generated.yml
+        - $ref: importDataTableRemoveColumnOperation.generated.yml
+        - $ref: importDataTableChangeColumnTypeOperation.generated.yml
+        - $ref: importDataTableRenameColumnOperation.generated.yml
+        - $ref: importDataTableReorderColumnsOperation.generated.yml
+        - $ref: importDataTableRenameTableOperation.generated.yml
+      discriminator:
+        propertyName: kind
+        mapping:
+          add-column: importDataTableAddColumnOperation.generated.yml
+          remove-column: importDataTableRemoveColumnOperation.generated.yml
+          change-column-type: importDataTableChangeColumnTypeOperation.generated.yml
+          rename-column: importDataTableRenameColumnOperation.generated.yml
+          reorder-columns: importDataTableReorderColumnsOperation.generated.yml
+          rename-table: importDataTableRenameTableOperation.generated.yml
+      description: A single change `dataTableSchemaConflictPolicy=overwrite` would make (or made) to a matched target table's schema. `destructive` operations remove the values in a column.
+      type: object
+    description: 'For `schema-incompatible`: the changes `overwrite` would make to the target table.'
+  missingScope:
+    type: string
+    enum:
+      - dataTable:create
+      - dataTable:update
+    description: 'For `permission-denied`: the project scope the user lacks.'
+  conflictingTableId:
+    type: string
+    description: 'For `name-conflict`: the other table that holds or claims the name.'
+  currentName:
+    type: string
+    description: "For a rename `name-conflict`: the matched table's current name."
+  column:
+    type: object
+    properties:
+      id:
+        type: string
+      name:
+        type: string
+    required:
+      - id
+      - name
+    description: 'For `column-id-conflict`: the package column whose id a column of another table already uses. The import endpoints do not return this. They fail with an error.'
+  usedBy:
+    type: array
+    items:
+      $ref: packageRequirementConsumer.generated.yml
+required:
+  - type
+  - kind
+  - usedBy
+description: A data table referenced by the package's workflows that could not be resolved against the target project — under `dataTableMissingMode=must-preexist` or `dataTableSchemaConflictPolicy`, or because the data table module is disabled on this instance, or the caller lacks the scope the resolution needs.

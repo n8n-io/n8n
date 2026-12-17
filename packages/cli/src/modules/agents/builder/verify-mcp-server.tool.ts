@@ -98,10 +98,10 @@ const verifyMcpServerInputSchema = z.object({
 		.refine((name) => name.trim().length > 0, 'MCP server name cannot be blank')
 		.describe('User-facing server name'),
 	url: z.string().min(1).describe('Endpoint URL'),
-	transport: z.enum(['sse', 'streamableHttp']).default('streamableHttp'),
+	transport: z.enum(['sse', 'streamableHttp']).prefault('streamableHttp'),
 	authentication: z
 		.union([McpAuthenticationSchemaTypes, McpOAuth2CredentialTypeSchema])
-		.default('none'),
+		.prefault('none'),
 	credential: z
 		.string()
 		.optional()

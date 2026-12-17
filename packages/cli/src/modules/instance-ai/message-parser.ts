@@ -7,7 +7,7 @@ import type {
 	InstanceAiFileAttachment,
 } from '@n8n/api-types';
 import type { AgentTreeSnapshot } from '@n8n/instance-ai';
-import { z } from 'zod';
+import { z } from 'zod/v3';
 
 import {
 	cleanStoredUserMessage,

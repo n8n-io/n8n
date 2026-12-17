@@ -32,7 +32,7 @@ import {
 import { checkAiGatewayEligibility } from '@/services/ai-gateway-eligibility';
 import { OwnershipService } from '@/services/ownership.service';
 import { UrlService } from '@n8n/backend-services';
-import { z } from 'zod';
+import { z } from 'zod/v3';
 
 // A malformed optional field is dropped, so that the balance still loads.
 const walletResponseSchema = z.object({
@@ -49,12 +49,19 @@ interface GatewayTokenResponse {
 }
 
 /** Who a request made on a user's behalf is for. The gateway bills and attributes it by this. */
-export interface AiGatewayRequestAttribution {
-	/** The Instance AI thread that owns the task. */
-	instanceAiThreadId: string;
-	/** An Instance AI background task. The gateway bills these requests to Assistant credits. */
-	instanceAiTaskId: string;
-}
+export type AiGatewayRequestAttribution =
+	| {
+			/** The Instance AI thread that owns the task. */
+			instanceAiThreadId: string;
+			/** An Instance AI background task. The gateway bills these requests to Assistant credits. */
+			instanceAiTaskId: string;
+	  }
+	| {
+			/** The agent that the request is for. */
+			agentId: string;
+			/** The project of the agent. An instance agent has none. */
+			projectId?: string;
+	  };
 
 /** A gateway response with a status that is not 2xx. */
 export interface AiGatewayErrorResponse {

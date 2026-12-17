@@ -135,7 +135,6 @@ const getItemClasses = (item: ActionDropdownItem<T>): Record<string, boolean> =>
 				<N8nIconButton
 					v-else
 					variant="ghost"
-					:class="$style.activator"
 					:size="activatorSize"
 					:icon-size="activatorIconSize"
 					:icon="activatorIcon"
@@ -206,12 +205,6 @@ const getItemClasses = (item: ActionDropdownItem<T>): Record<string, boolean> =>
 <style lang="scss" module>
 .actionDropdownContainer {
 	display: inline-block;
-}
-
-.activator {
-	&:hover {
-		background-color: var(--color--background);
-	}
 }
 
 .itemContainer {
