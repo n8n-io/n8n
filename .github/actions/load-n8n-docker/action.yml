@@ -78,3 +78,7 @@ runs:
           exit 1
         fi
         for f in "${files[@]}"; do docker load -i "$f"; done
+
+    - name: Use stack templates from the image cache
+      shell: bash
+      run: echo 'N8N_STACK_TEMPLATE_DIR=/tmp/n8n-images/stack-templates' >> "$GITHUB_ENV"

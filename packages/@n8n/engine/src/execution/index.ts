@@ -11,8 +11,12 @@ export type {
 export { isLiveExecutionStatus, STEP_KINDS, stepKeyId } from './execution.types';
 export type {
 	ActionDeclaration,
+	ActionInput,
+	ActionOutcome,
 	ActionsDeclaration,
 	CallerContext,
+	Continuation,
+	ContinuationRound,
 	SubExecutionOutcome,
 	SubExecutionResult,
 	SubExecutionResumeCause,
@@ -65,7 +69,10 @@ export type {
 	DueStep,
 	NewSpawnedSteps,
 	NewStepRecord,
+	RoundProgress,
 	RoundRecord,
+	NumberedRoundRecord,
+	SpawnedStepOutcome,
 	StaleQueuedStep,
 	StaleRunningStep,
 	StaleSettledStep,

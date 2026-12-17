@@ -140,28 +140,22 @@ export function useAgentKnowledge(deps: UseAgentKnowledgeDeps) {
 		}
 	}
 
-	/** The file viewer asks for its own confirmation, so it passes `confirmed`. */
-	async function deleteFile(
-		file: AgentFileDto,
-		{ confirmed = false }: { confirmed?: boolean } = {},
-	) {
+	async function deleteFile(file: AgentFileDto) {
 		if (deletingAgentFileId.value !== null) return;
 
 		// The confirmation stays open when the route changes, so delete from the agent that the user saw.
 		const targetProjectId = deps.projectId.value;
 		const targetAgentId = deps.agentId.value;
-		const confirmation = confirmed
-			? MODAL_CONFIRM
-			: await openAgentConfirmationModal({
-					title: locale.baseText('agents.builder.files.deleteModal.title', {
-						interpolate: { name: file.fileName },
-					}),
-					description: locale.baseText('agents.builder.files.deleteModal.description', {
-						interpolate: { name: file.fileName },
-					}),
-					confirmButtonText: locale.baseText('agents.builder.files.deleteModal.button.delete'),
-					cancelButtonText: locale.baseText('generic.cancel'),
-				});
+		const confirmation = await openAgentConfirmationModal({
+			title: locale.baseText('agents.builder.files.deleteModal.title', {
+				interpolate: { name: file.fileName },
+			}),
+			description: locale.baseText('agents.builder.files.deleteModal.description', {
+				interpolate: { name: file.fileName },
+			}),
+			confirmButtonText: locale.baseText('agents.builder.files.deleteModal.button.delete'),
+			cancelButtonText: locale.baseText('generic.cancel'),
+		});
 		if (confirmation !== MODAL_CONFIRM) return;
 
 		deletingAgentFileId.value = file.id;

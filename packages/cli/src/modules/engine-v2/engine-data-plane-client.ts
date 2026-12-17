@@ -22,7 +22,7 @@ import type {
 import { mintIdentityToken, parseApprovalCallback } from '@n8n/engine';
 import { InstanceSettings } from 'n8n-core';
 import { OperationalError } from '@n8n/errors';
-import { z } from 'zod';
+import { z } from 'zod/v3';
 
 import type { ExecutionIdV2 } from '@/executions/execution-id';
 import {

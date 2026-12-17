@@ -113,7 +113,7 @@ export const AgentHitlOptionsQuerySchema = z.object({
 	credentialId: z.string().min(1),
 	field: z.enum(['guild', 'recipient']),
 	guildId: z.string().regex(/^\d+$/).optional(),
-	query: z.string().max(200).default(''),
+	query: z.string().max(200).prefault(''),
 	cursor: z.string().max(2048).optional(),
 });
 export type AgentHitlOptionsQuery = z.infer<typeof AgentHitlOptionsQuerySchema>;

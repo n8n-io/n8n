@@ -7,18 +7,17 @@ import {
 	type PromotionReviewDetailsRequestDto,
 	type PromotionReviewOutcome,
 	type PromotionReviewWarning,
+	type SerializedCredential,
 } from '@n8n/api-types';
 import type { User } from '@n8n/db';
 import { accountSummary } from '@n8n/db';
 import { Service } from '@n8n/di';
-import { BadRequestError, NotFoundError } from '@n8n/errors';
+import { Logger } from '@n8n/backend-common';
+import { BadRequestError, NotFoundError, UserError } from '@n8n/errors';
 import { hasGlobalScope } from '@n8n/permissions';
 
-import { gitBlobSha } from '@/modules/n8n-packages/io/hashing-package-writer';
-import { MANIFEST_FILE } from '@/modules/n8n-packages/spec/constants';
 import type { PackageManifest } from '@/modules/n8n-packages/spec/manifest.schema';
 
-import { PACKAGE_SUBFOLDER } from './constants';
 import type { PromotionEnvironment } from './database/entities/promotion-environment.entity';
 import type { PromotionReview } from './database/entities/promotion-review.entity';
 import {
@@ -28,22 +27,25 @@ import {
 } from './git-hosts/gitlab-merge-request.client';
 import type { GitLabMergeRequest, MergeRequestRef } from './git-hosts/gitlab-merge-request.types';
 import { PromoteDependencyCheckService } from './promote-dependency-check.service';
-import { toDetail, unreadableCredentialKeys, type DetailSide } from './promotion-change.service';
+import {
+	branchDetailSide,
+	derivedCredentials,
+	toDetail,
+	unreadableCredentialKeys,
+} from './promotion-change.service';
 import {
 	buildPreview,
 	indexProjects,
-	parsePackageManifest,
 	resourceKey,
 	scopeManifestToProject,
 	type PreviewSide,
+	type SideResource,
 } from './promotion-preview';
 import { PromotionReviewCommitsMissingError } from './promotion-review-commits-missing.error';
 import { PromotionReviewHostResolver } from './promotion-review-host.resolver';
 import { PromotionReviewInboxService } from './promotion-review-inbox.service';
 import { PromotionsService } from './promotions.service';
 import type { PackageCommit } from './promotions.types';
-
-const MANIFEST_PATH = `${PACKAGE_SUBFOLDER}/${MANIFEST_FILE}`;
 
 type ReviewSide = { side: PreviewSide; manifestUnreadable: boolean };
 
@@ -67,7 +69,10 @@ export class PromotionReviewChangesService {
 		private readonly mergeRequests: GitLabMergeRequestClient,
 		private readonly promotionsService: PromotionsService,
 		private readonly dependencyCheck: PromoteDependencyCheckService,
-	) {}
+		private readonly logger: Logger,
+	) {
+		this.logger = this.logger.scoped('promotions');
+	}
 
 	/** Reads the head from the host, so the summary shows the review as it is now. */
 	async getChanges(user: User, reviewId: string): Promise<PromotionReviewChanges> {
@@ -100,7 +105,10 @@ export class PromotionReviewChangesService {
 				missingDependencies: [],
 			};
 		}
-		const [base, head] = [await readSide(commits.baseline), await readSide(commits.head)];
+		// A project review reads the whole package too: its workflows can use credentials that the
+		// directory of another project holds. One side at a time keeps one uncached package in memory.
+		const base = await this.readSide(reviewId, 'baseline', commits.baseline);
+		const head = sameCommit(commits) ? base : await this.readSide(reviewId, 'head', commits.head);
 		const commitShas = {
 			baselineCommitSha: commits.baseline.commitSha,
 			headCommitSha: commits.head.commitSha,
@@ -109,7 +117,7 @@ export class PromotionReviewChangesService {
 		const warnings: PromotionReviewWarning[] = [];
 		if (base.manifestUnreadable) warnings.push('baselineManifestUnreadable');
 		if (head.manifestUnreadable) warnings.push('headManifestUnreadable');
-		// Without a manifest, every resource of the other side looks added or deleted.
+		// Without a package, every resource of the other side looks added or deleted.
 		if (warnings.length > 0) {
 			return { ...commitShas, resources: [], dependencies: [], warnings, missingDependencies: [] };
 		}
@@ -164,8 +172,42 @@ export class PromotionReviewChangesService {
 			manifest: review.projectId ? scopeManifestToProject(head, review.projectId) : head,
 			projectIds: reviewProjectIds(review, head),
 			branchManifest: head,
+			branchIsReviewHead: true,
 		});
 		return missingDependencies;
+	}
+
+	/**
+	 * A commit before the first promotion has no package. A damaged file gives a warning, and the
+	 * log names the file. A package over the import limits fails the call.
+	 */
+	private async readSide(
+		reviewId: string,
+		side: 'baseline' | 'head',
+		commit: PackageCommit,
+	): Promise<ReviewSide> {
+		const readManifest = async () => {
+			try {
+				return { manifest: (await commit.readPackage())?.manifest ?? null, unreadable: false };
+			} catch (error) {
+				if (!(error instanceof UserError)) throw error;
+				this.logger.warn('Could not read the package of a promotion review', {
+					reviewId,
+					side,
+					commitSha: commit.commitSha,
+					error: error.message,
+				});
+				return { manifest: null, unreadable: true };
+			}
+		};
+		const [blobByPath, { manifest, unreadable }] = await Promise.all([
+			commit.listFiles(),
+			readManifest(),
+		]);
+		return {
+			side: { manifest, blobByPath, ownedCredentials: true },
+			manifestUnreadable: unreadable,
+		};
 	}
 
 	/** Reads both sides at the commits of the summary, without the host. */
@@ -180,8 +222,11 @@ export class PromotionReviewChangesService {
 			headCommitSha,
 			baseline: { commitSha: baselineCommitSha },
 		});
-		const baseManifest = await readManifest(commits.baseline);
-		const headManifest = await readManifest(commits.head);
+		// A damaged file fails the call with a 400 that names the file.
+		const basePackage = await commits.baseline.readPackage();
+		const headPackage = sameCommit(commits) ? basePackage : await commits.head.readPackage();
+		const baseManifest = basePackage?.manifest ?? null;
+		const headManifest = headPackage?.manifest ?? null;
 		const projectIds = reviewProjectIds(target.review, baseManifest, headManifest);
 		const baseIndex = indexProjects(
 			{ manifest: baseManifest, blobByPath: new Map(), ownedCredentials: true },
@@ -193,13 +238,17 @@ export class PromotionReviewChangesService {
 		);
 		const hiddenKeys = await unreadableCredentialKeys(user, keys, headIndex, baseIndex);
 		const readableKeys = keys.filter((key) => !hiddenKeys.has(key));
-		const baseContents = await commits.baseline.readFiles(
-			readableKeys.flatMap((key) => baseIndex.get(key)?.path ?? []),
-		);
-		const headContents = await commits.head.readFiles(
-			readableKeys.flatMap((key) => headIndex.get(key)?.path ?? []),
-		);
+		const [baseContents, headContents] = await Promise.all([
+			commits.baseline.readFiles(readableKeys.flatMap((key) => baseIndex.get(key)?.path ?? [])),
+			commits.head.readFiles(readableKeys.flatMap((key) => headIndex.get(key)?.path ?? [])),
+		]);
 		const canSeeVariableValues = hasGlobalScope(user, 'variable:list');
+		const baseCredentials = derivedCredentials(basePackage);
+		const headCredentials = derivedCredentials(headPackage);
+		const credentialOf = (
+			resource: SideResource | undefined,
+			credentials: ReadonlyMap<string, SerializedCredential>,
+		) => (resource?.type === 'credential' ? credentials.get(resource.id) : undefined);
 
 		const details = readableKeys.flatMap((key): PromotionResourceDetail[] => {
 			const before = baseIndex.get(key);
@@ -210,8 +259,14 @@ export class PromotionReviewChangesService {
 				toDetail({
 					key,
 					type: resource.type,
-					before: detailSide(before && baseContents.get(before.path)),
-					after: detailSide(after && headContents.get(after.path)),
+					before: branchDetailSide(
+						before && baseContents.get(before.path),
+						credentialOf(before, baseCredentials),
+					),
+					after: branchDetailSide(
+						after && headContents.get(after.path),
+						credentialOf(after, headCredentials),
+					),
 					hideVariableValues: resource.type === 'variable' && !canSeeVariableValues,
 				}),
 			];
@@ -326,20 +381,6 @@ function newestBranchName({ runs }: PromotionReview): string | null {
 	return details.success ? details.data.branchName : null;
 }
 
-async function readManifest(commit: PackageCommit): Promise<PackageManifest | null> {
-	return parsePackageManifest((await commit.readFiles([MANIFEST_PATH])).get(MANIFEST_PATH));
-}
-
-async function readSide(commit: PackageCommit): Promise<ReviewSide> {
-	const blobByPath = await commit.listFiles();
-	const manifest = await readManifest(commit);
-	// A commit before the first promotion has no package, so it has no manifest either.
-	return {
-		side: { manifest, blobByPath, ownedCredentials: true },
-		manifestUnreadable: !manifest && blobByPath.size > 0,
-	};
-}
-
 /**
  * A project review shows only its project. In a repository that several projects share, the
  * other projects are not the approver's to see, and the target branch can hold their newer changes.
@@ -358,8 +399,6 @@ function projectIdsOf(...manifests: Array<PackageManifest | null>): string[] {
 	];
 }
 
-function detailSide(content: string | undefined): DetailSide {
-	return content === undefined
-		? { content: null, blobSha: null }
-		: { content, blobSha: gitBlobSha(content) };
+function sameCommit(commits: { baseline: PackageCommit; head: PackageCommit }): boolean {
+	return commits.baseline.commitSha === commits.head.commitSha;
 }

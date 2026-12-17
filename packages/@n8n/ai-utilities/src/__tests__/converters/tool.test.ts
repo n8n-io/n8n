@@ -1,6 +1,6 @@
 import type { JSONSchema7 } from 'json-schema';
 import type { Mock } from 'vitest';
-import { z } from 'zod';
+import { z } from 'zod/v3';
 
 import { fromLcTool, getParametersJsonSchema } from '../../converters/tool';
 

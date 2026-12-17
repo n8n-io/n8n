@@ -3,7 +3,7 @@ import type { BuilderCredentialService } from '../../builder-session';
 import { TELEMETRY_EVENT } from '@n8n/telemetry';
 import type { Mock } from 'vitest';
 import { mock } from 'vitest-mock-extended';
-import type { z } from 'zod';
+import type { z } from 'zod/v3';
 
 import { buildFinishSetupTool } from '../finish-setup.tool';
 

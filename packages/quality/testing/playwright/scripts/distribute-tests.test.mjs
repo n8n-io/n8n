@@ -243,8 +243,24 @@ describe('Shard matrix from one Playwright list pass', () => {
 	afterEach(() => {
 		process.argv = originalArgv;
 		vi.doUnmock('../janitor.config.mjs');
+		vi.unstubAllEnvs();
 		vi.restoreAllMocks();
 		rmSync(tempDir, { recursive: true, force: true });
+	});
+
+	it('uses fresh durations for packing and keeps saved timings for missing specs', async () => {
+		vi.stubEnv('PLAYWRIGHT_LIVE_METRICS', join(tempDir, 'live.json'));
+		writeFileSync(
+			join(tempDir, 'live.json'),
+			JSON.stringify({ specs: { 'tests/e2e/z-proxy.spec.ts': { avgDuration: 120_000 } } }),
+		);
+
+		const matrix = await matrixFor(['--include-metadata'], DISCOVERED);
+		expect(matrix.map(({ specs, testTime }) => [specs, testTime])).toEqual([
+			['tests/e2e/z-proxy.spec.ts', 120_000],
+			['tests/e2e/m-slow.spec.ts', 90_000],
+			['tests/e2e/a-vault.spec.ts', 60_000],
+		]);
 	});
 
 	it('packs the runnable e2e specs by duration, then by path, with their images', async () => {

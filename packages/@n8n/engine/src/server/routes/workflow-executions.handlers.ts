@@ -1,5 +1,5 @@
 import type { Request, RequestHandler, Response } from 'express';
-import { z } from 'zod';
+import { z } from 'zod/v3';
 
 import {
 	ExecutionNotFoundError,

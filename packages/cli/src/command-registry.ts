@@ -5,7 +5,7 @@ import glob from 'fast-glob';
 import { access } from 'node:fs/promises';
 import path from 'node:path';
 import picocolors from 'picocolors';
-import { z, ZodError } from 'zod';
+import { z, ZodError } from 'zod/v3';
 
 import './zod-alias-support';
 import { packagedModules } from './modules/modules.manifest';

@@ -189,11 +189,9 @@ describe('WorkflowSettings rows', () => {
 			return row;
 		}
 
-		// Only the divider of the row itself, not one in a nested row.
+		// The group draws the divider below a row, unless the row sets `data-divider="none"`.
 		function hasDivider(row: HTMLElement): boolean {
-			return Array.from(row.children).some(
-				(child) => child.getAttribute('data-test-id') === 'settings-row-divider',
-			);
+			return row.getAttribute('data-divider') !== 'none';
 		}
 
 		it.each([

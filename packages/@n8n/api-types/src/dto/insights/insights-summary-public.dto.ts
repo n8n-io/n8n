@@ -22,8 +22,7 @@ export class InsightsSummaryPublicDto extends Z.class({
 
 // `{ offset: true }` matches the legacy `format: date-time` check. `.datetime()` only checks the
 // pattern, so an impossible offset such as `+99:99` passes it; the refine rejects those values.
-const dateTimeQuerySchema = z
-	.string()
+const dateTimeQuerySchema = z.iso
 	.datetime({ offset: true })
 	.refine((value) => !Number.isNaN(Date.parse(value)), 'Invalid datetime');
 

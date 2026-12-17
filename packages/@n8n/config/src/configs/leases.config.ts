@@ -73,10 +73,16 @@ export class LeasesConfig {
 	runtimeBackoffSeconds: number = 5;
 
 	/**
-	 * How long a lease whose data changed or that is no longer wanted stays with its current holder before another instance may take it over, in seconds, as a whole number from 1 to 2147483. It must be at least three times the longest renewal wait, which is `N8N_LEASES_RENEW_SECONDS` times one plus `N8N_LEASES_RENEW_JITTER_RATIO`, plus `N8N_LEASES_HELD_CHECK_TIMEOUT_MS` in seconds, plus `N8N_LEASES_MARGIN_SECONDS`. With the default values, that's 26 seconds. It must also be at least `N8N_LEASES_LEASE_SECONDS`. n8n checks this rule when you enable the `durable-leases` module (`N8N_ENABLED_MODULES=durable-leases`) and doesn't start if the values break it.
+	 * How long a lease whose data changed or that is no longer wanted stays with its current holder before another instance may take it over, in seconds, as a whole number from 1 to 2147483. It must be at least three times the longest renewal wait, which is `N8N_LEASES_RENEW_SECONDS` times one plus `N8N_LEASES_RENEW_JITTER_RATIO`, plus `N8N_LEASES_HELD_CHECK_TIMEOUT_MS` in seconds, plus `N8N_LEASES_MARGIN_SECONDS`. With the default values, that's 26 seconds. It must also be at least `N8N_LEASES_LEASE_SECONDS` and at least `N8N_LEASES_DISARM_GRACE_SECONDS`. n8n checks these rules when you enable the `durable-leases` module (`N8N_ENABLED_MODULES=durable-leases`) and doesn't start if the values break them.
 	 */
 	@Env('N8N_LEASES_HANDOVER_SECONDS', leaseSecondsSchema)
 	handoverSeconds: number = 30;
+
+	/**
+	 * How long a lease holder may keep running after its lease ends before n8n logs a warning, in seconds, as a whole number from 1 to 2147483. It must be at most `N8N_LEASES_HANDOVER_SECONDS`. n8n checks this rule when you enable the `durable-leases` module (`N8N_ENABLED_MODULES=durable-leases`) and doesn't start if the values break it.
+	 */
+	@Env('N8N_LEASES_DISARM_GRACE_SECONDS', leaseSecondsSchema)
+	disarmGraceSeconds: number = 10;
 
 	/**
 	 * How long one sync round of a lease kind may hold that kind's sync lock before another round may take it, in seconds, as a whole number from 1 to 2147483.

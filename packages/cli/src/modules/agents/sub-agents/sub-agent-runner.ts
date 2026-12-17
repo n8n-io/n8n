@@ -10,6 +10,7 @@ import {
 	type BuiltTelemetry,
 	type CredentialProvider,
 	type DelegateSubAgentCancelRequest,
+	type AgentInputBoundary,
 	type DelegateSubAgentResumeRequest,
 	type GenerateResult,
 	type EpisodicScopeDecision,
@@ -33,6 +34,12 @@ import type {
 	SubAgentSource,
 	SubAgentSpawnRequest,
 } from '@n8n/api-types';
+import {
+	enrichModelCallContext,
+	getModelCallContext,
+	runWithModelCallContext,
+	type ModelCallContext,
+} from '@n8n/ai-utilities/model-usage';
 import { Logger } from '@n8n/backend-common';
 import { AiConfig } from '@n8n/config';
 import type { OperationContext, User } from '@n8n/db';
@@ -62,7 +69,10 @@ import { BACKGROUND_SUB_AGENT_METADATA_KEY } from '../background/sub-agent-backg
 import type { IntegrationMessageContext } from '../integrations/integration-tool-types';
 import { AgentTurnExecutionService } from '../agent-turn-execution.service';
 import { AgentToolApprovalService } from '../agent-tool-approval.service';
-import type { AgentRuntimeInstrumentation } from '../evaluation/agent-evaluation.contracts';
+import type {
+	AgentRuntimeInstrumentation,
+	AgentSubAgentUsageReport,
+} from '../evaluation/agent-evaluation.contracts';
 import {
 	decodeAgentSandboxHostMetadata,
 	encodeAgentSandboxHostMetadata,
@@ -343,7 +353,22 @@ export class SubAgentRunner {
 		return { runtimeSource, agentServiceAccountId, resolvedConfig, model };
 	}
 
+	/** Runs the sub-agent in a copy of the parent's model call scope, so the parent's never changes. */
 	private async executeForeground(
+		operation: ForegroundOperation,
+		context: SubAgentRunContext,
+	): Promise<SubAgentRunResult> {
+		const parentScope = getModelCallContext() ?? {
+			callerType: 'agent',
+			agentId: context.parentAgentId,
+		};
+		return await runWithModelCallContext(
+			parentScope,
+			async () => await this.runForeground(operation, context),
+		);
+	}
+
+	private async runForeground(
 		operation: ForegroundOperation,
 		context: SubAgentRunContext,
 	): Promise<SubAgentRunResult> {
@@ -414,12 +439,23 @@ export class SubAgentRunner {
 		context.abortSignal?.throwIfAborted();
 		const admission = await this.turnExecutionService.startExecution(recording, recorder.startedAt);
 		const { executionId } = admission;
+		enrichModelCallContext(
+			subAgentCallFields(getModelCallContext(), {
+				ofSystemAgent: systemAgent !== undefined,
+				agentId: recording.agentId,
+				projectId: context.projectId,
+				threadId,
+				executionId,
+				userId: context.user?.id,
+			}),
+		);
 		let executionStarted = false;
 		let executionError: unknown;
 		let runId: string | undefined;
 		let agent: BuiltAgent | undefined;
 		let finish: FinishUsage | undefined;
 		let activeRun: ActiveRun | undefined;
+		const reportSubAgentUsage = subAgentUsageReporter(context, runtimeSource.source, this.logger);
 
 		try {
 			context.abortSignal?.throwIfAborted();
@@ -443,6 +479,7 @@ export class SubAgentRunner {
 				rootSessionCapUsd: context.rootSessionCapUsd,
 				budgetForwarded: context.budgetForwarded,
 				user: context.user,
+				parentThreadId: operation.request.parentThreadId,
 				instrumentation: context.instrumentation,
 				...(sandboxPrincipalHash !== undefined ? { sandboxPrincipalHash } : {}),
 				...(context.parentWorkspaceHandle !== undefined
@@ -484,11 +521,16 @@ export class SubAgentRunner {
 					: {}),
 				...(forwardBudgetNotice !== undefined ? { onNotice: forwardBudgetNotice } : {}),
 			};
+			const { getPendingInputMessages } = reconstructed;
 			const executionOptions = withToolGuardrails(
 				withBudgetGuardrail(
 					{
 						approvalContext: await this.toolApprovalService.createContext(
-							recording,
+							{
+								...recording,
+								// Keep a "for session" answer in the thread that the user sees, for the next sub-agent run.
+								...(systemAgent && context.rootSessionId && { threadId: context.rootSessionId }),
+							},
 							reconstructed.toolRegistry,
 						),
 						...(context.abortSignal !== undefined ? { abortSignal: context.abortSignal } : {}),
@@ -497,18 +539,16 @@ export class SubAgentRunner {
 						...modelStreamStallOptions(this.aiConfig),
 						executionCounter: context.executionCounter,
 						shouldPause: context.shouldPause,
+						...(getPendingInputMessages && {
+							onInputBoundary: async (boundary: AgentInputBoundary) =>
+								await getPendingInputMessages(threadId, boundary),
+						}),
 						onThreadTitle: this.turnExecutionService.threadTitleHandler(recording),
-						...(executionLinks !== undefined
-							? {
-									onSideCallUsage: (report: SideCallUsageReport) =>
-										this.usageRelay.reportDelegatedSideCall({
-											...report,
-											executionId,
-											threadId,
-											parentExecutionId: executionLinks.parentExecutionId,
-										}),
-								}
-							: {}),
+						...this.sideCallUsageOption(
+							executionLinks,
+							{ executionId, threadId },
+							reportSubAgentUsage,
+						),
 					},
 					budgetInput,
 				),
@@ -688,6 +728,12 @@ export class SubAgentRunner {
 					finish,
 					status: usageStatus,
 				});
+				if (finish) {
+					reportSubAgentUsage?.({
+						...(finish.model !== null ? { model: finish.model } : {}),
+						usage: finish.usage,
+					});
+				}
 				await agent?.close().catch((error) => {
 					this.logger.warn(`Failed to close subagent after ${operation.type}`, {
 						taskPath: operation.taskPath,
@@ -733,6 +779,30 @@ export class SubAgentRunner {
 		if (!run || !usedWorkspace(recorder.getMessageRecord().timeline)) return;
 		const workspace = run.getWorkspace();
 		if (workspace) await this.sandboxFiles.syncOutputs(workspace, scope);
+	}
+
+	/**
+	 * The side-call callback: to the system agent of the turn that delegated
+	 * the run (with a parent link), and to the instrumentation's usage hook.
+	 */
+	private sideCallUsageOption(
+		executionLinks: AgentExecutionLinks | undefined,
+		execution: { executionId: string; threadId: string },
+		reportSubAgentUsage: SubAgentUsageReporter | undefined,
+	): { onSideCallUsage?: (report: SideCallUsageReport) => void } {
+		if (!executionLinks && !reportSubAgentUsage) return {};
+		return {
+			onSideCallUsage: (report) => {
+				if (executionLinks) {
+					this.usageRelay.reportDelegatedSideCall({
+						...report,
+						...execution,
+						parentExecutionId: executionLinks.parentExecutionId,
+					});
+				}
+				reportSubAgentUsage?.(sideCallUsagePart(report));
+			},
+		};
 	}
 
 	/**
@@ -812,6 +882,35 @@ export class SubAgentRunner {
 }
 
 /**
+ * What a sub-agent adds to the model call scope that it copies from its parent: its own agent,
+ * thread and execution. A sub-agent of a system agent keeps the caller of its parent, such as the
+ * n8n Assistant. Inside a workflow, the execution stays the workflow's, which the sub-agent shares.
+ */
+function subAgentCallFields(
+	parentScope: ModelCallContext | undefined,
+	child: {
+		ofSystemAgent: boolean;
+		agentId: string;
+		projectId: string;
+		threadId: string;
+		executionId: string;
+		userId: string | undefined;
+	},
+): Partial<ModelCallContext> {
+	const fields: Partial<ModelCallContext> = {
+		projectId: child.projectId,
+		threadId: child.threadId,
+		userId: child.userId,
+	};
+	if (!child.ofSystemAgent) {
+		fields.callerType = 'agent';
+		fields.agentId = child.agentId;
+	}
+	if (parentScope?.workflowId === undefined) fields.executionId = child.executionId;
+	return fields;
+}
+
+/**
  * Lazy resolution avoids a circular DI dependency: AgentRuntimeReconstructionService
  * injects SubAgentRunner into the delegate tool, while this runner needs
  * reconstruction only when a configured sub-agent run starts.
@@ -857,6 +956,12 @@ async function consumeAgentStream(
 	let finish: FinishUsage | undefined;
 
 	for await (const value of streamAgentChunks(resultStream.stream)) {
+		// The runtime waits at each input boundary until the consumer acknowledges it.
+		if (value.type === 'input-boundary') {
+			value.acknowledge();
+			continue;
+		}
+		if (value.type === 'input') continue;
 		recorder.record(value);
 		if (value.type === 'error') executionError = value.error;
 		// Recorded before the record is read, so the label reaches the child's
@@ -925,6 +1030,7 @@ function createHostMetadata(
 					resumeContext: createResumeContext(runtimeSource.source),
 					runtimeSnapshot: JSON.stringify(runtimeSource),
 					difficulty: context.selfDelegationDifficulty,
+					rootSessionCapUsd: context.rootSessionCapUsd,
 					sharedWorkspace: context.parentWorkspaceHandle !== undefined,
 					...(context.parentWorkspaceHandle !== undefined
 						? { sharedWorkspaceEgress: context.parentWorkspaceHandle.egressEnabled }
@@ -1025,4 +1131,38 @@ function createAssistantMessages(text: string): AgentMessage[] {
 			content: [{ type: 'text', text }],
 		},
 	];
+}
+
+type SubAgentUsagePart = Omit<AgentSubAgentUsageReport, 'subAgentId' | 'subAgentName' | 'mode'>;
+type SubAgentUsageReporter = (part: SubAgentUsagePart) => void;
+
+/** Reports a model call of this child to the instrumentation, when it listens. Never throws. */
+function subAgentUsageReporter(
+	context: SubAgentRunContext,
+	source: { sourceId: string; config: { name: string } },
+	logger: Logger,
+): SubAgentUsageReporter | undefined {
+	const onSubAgentUsage = context.instrumentation?.onSubAgentUsage;
+	if (!onSubAgentUsage) return undefined;
+	const identity = {
+		subAgentId: source.sourceId,
+		subAgentName: source.config.name,
+		mode: context.backgroundJobId ? ('background' as const) : ('delegated' as const),
+	};
+	return (part) => {
+		try {
+			onSubAgentUsage({ ...identity, ...part });
+		} catch (error) {
+			logger.warn('Failed to report sub-agent usage to the instrumentation', { error });
+		}
+	};
+}
+
+function sideCallUsagePart(report: SideCallUsageReport): SubAgentUsagePart {
+	return {
+		task: report.task,
+		model: report.model,
+		usage: { ...report.usage, ...(report.cost !== undefined ? { cost: report.cost } : {}) },
+		reportId: report.reportId,
+	};
 }

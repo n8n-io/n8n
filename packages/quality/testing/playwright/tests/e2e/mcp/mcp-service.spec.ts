@@ -251,7 +251,7 @@ test.describe(
 				expect(result.workflow.nodes).toBeDefined();
 				expect(result.workflow.connections).toBeDefined();
 				expect(result.workflow.settings).toBeDefined();
-				expect(result.workflow.scopes).toBeDefined();
+				expect('scopes' in result.workflow).toBe(false);
 				expect(typeof result.workflow.canExecute).toBe('boolean');
 			});
 
