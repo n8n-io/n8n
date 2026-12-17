@@ -45,6 +45,8 @@ export interface ConformanceCase {
 	method: string;
 	url: string | ((context: CaseContext) => string | Promise<string>);
 	headers?: Record<string, string>;
+	/** Headers that read the memo, for example a token that an earlier case got. */
+	headersOf?: (memo: Record<string, unknown>) => Record<string, string>;
 	body?: unknown;
 	/** A body that reads the memo. */
 	bodyOf?: (memo: Record<string, unknown>) => unknown;
@@ -84,7 +86,8 @@ export interface GoldenFile {
 		masking: string;
 	};
 	services: string[];
-	modes: Record<ConformanceMode, RecordedReply[]>;
+	/** The modes of the provider (see `ProviderConformance.modes`). */
+	modes: Partial<Record<ConformanceMode, RecordedReply[]>>;
 }
 
 /** A known difference from the golden file that is accepted, with the reason. */
@@ -103,6 +106,15 @@ export interface ProviderConformance {
 	services: string[];
 	cases: ConformanceCase[];
 	allowed: AllowedDifference[];
+	/**
+	 * The modes to record and compare. Omit for both. Use `['seeded']` when the reference Gym
+	 * mints a credential of the service only after its seed.
+	 */
+	modes?: readonly ConformanceMode[];
+}
+
+export function modesOf(provider: ProviderConformance): readonly ConformanceMode[] {
+	return provider.modes ?? CONFORMANCE_MODES;
 }
 
 const VOLATILE = [
@@ -207,8 +219,11 @@ export async function runConformance(
 		}
 		const auth: Record<string, Record<string, string>> = {};
 		const handlers: Record<string, ReturnType<ConformanceTenant['requestHandler']>> = {};
+		// A case can read the credential of a service, for example to refresh its token.
+		const memo: Record<string, unknown> = {};
 		for (const service of provider.services) {
 			const credential = await tenant.mintCredential(service);
+			memo[`credential.${service}`] = credential;
 			// A Google credential of the reference Gym has no `token`, only an OAuth `access_token`.
 			const token = credential.token ?? credential.access_token;
 			const header = typeof credential.header === 'string' ? credential.header : 'authorization';
@@ -216,7 +231,6 @@ export async function runConformance(
 			auth[service] = { [header]: `${prefix}${String(token)}` };
 			handlers[service] = tenant.requestHandler({ services: [service] });
 		}
-		const memo: Record<string, unknown> = {};
 		const replies: RecordedReply[] = [];
 		for (const call of provider.cases) {
 			const handler = handlers[call.service];
@@ -230,7 +244,11 @@ export async function runConformance(
 				reply = await handler({
 					method: call.method,
 					url,
-					headers: { ...(call.noAuth ? {} : auth[call.service]), ...call.headers },
+					headers: {
+						...(call.noAuth ? {} : auth[call.service]),
+						...call.headersOf?.(memo),
+						...call.headers,
+					},
 					body: call.bodyOf ? call.bodyOf(memo) : call.body,
 				});
 			} catch {
@@ -280,7 +298,7 @@ const ABSENT = '(absent)';
 /** Compares the replies of this Gym with the golden replies, path by path. */
 export function compareWithGolden(
 	golden: GoldenFile,
-	actual: Record<ConformanceMode, RecordedReply[]>,
+	actual: Partial<Record<ConformanceMode, RecordedReply[]>>,
 	allowed: AllowedDifference[],
 ): ConformanceResult {
 	const unexplained = allowed.find((entry) => entry.reason.trim() === '');
@@ -298,9 +316,12 @@ export function compareWithGolden(
 	};
 	const used = new Map<AllowedDifference, Set<string>>();
 	for (const mode of CONFORMANCE_MODES) {
-		const mine = new Map(actual[mode].map((reply) => [reply.name, reply]));
-		const names = new Set([...golden.modes[mode].map((reply) => reply.name), ...mine.keys()]);
-		const theirs = new Map(golden.modes[mode].map((reply) => [reply.name, reply]));
+		// A mode that neither side ran is not compared. A mode that one side lacks shows as missing calls.
+		if (!golden.modes[mode] && !actual[mode]) continue;
+		const goldenReplies = golden.modes[mode] ?? [];
+		const mine = new Map((actual[mode] ?? []).map((reply) => [reply.name, reply]));
+		const names = new Set([...goldenReplies.map((reply) => reply.name), ...mine.keys()]);
+		const theirs = new Map(goldenReplies.map((reply) => [reply.name, reply]));
 		for (const name of names) {
 			result.calls++;
 			const want = theirs.get(name);

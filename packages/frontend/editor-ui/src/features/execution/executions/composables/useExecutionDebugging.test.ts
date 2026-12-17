@@ -1,30 +1,42 @@
 import { createTestingPinia } from '@pinia/testing';
+import { createMemoryHistory, createRouter } from 'vue-router';
+import {
+	createTestNode,
+	createTestTaskData,
+	createTestWorkflowExecutionResponse,
+} from '@/__tests__/mocks';
 import { mockedStore } from '@/__tests__/utils';
 import { useWorkflowsStore } from '@/app/stores/workflows.store';
 import { useUIStore } from '@/app/stores/ui.store';
 import { useExecutionDebugging } from './useExecutionDebugging';
 import type { INodeUi } from '@/Interface';
 import type { IExecutionResponse } from '../executions.types';
-import { useToast } from '@n8n/composables/useToast';
+import { setNotify } from '@n8n/composables/useToast';
 import type { useWorkflowDocumentStore } from '@/app/stores/workflowDocument.store';
 import { useAiSimulatedExecutionsStore } from '@/app/stores/aiSimulatedExecutions.store';
 import { useWorkflowExecutionStateStore } from '@/app/stores/workflowExecutionState.store';
-import { TRIMMED_TASK_DATA_CONNECTIONS_KEY } from 'n8n-workflow';
+import { createRunExecutionData, TRIMMED_TASK_DATA_CONNECTIONS_KEY } from 'n8n-workflow';
 import { MODAL_CONFIRM } from '@/app/constants';
 import { VIEWS } from '@n8n/frontend-constants/views';
 
-vi.mock('@n8n/composables/useToast', () => {
-	const showToast = vi.fn();
-	return {
-		useToast: () => ({
-			showToast,
-		}),
-	};
+const router = createRouter({
+	history: createMemoryHistory(),
+	routes: [
+		{
+			path: '/workflow/:workflowId/debug/:executionId',
+			name: VIEWS.EXECUTION_DEBUG,
+			component: {},
+		},
+		{
+			path: '/workflow/:workflowId/executions/:executionId',
+			name: VIEWS.EXECUTION_PREVIEW,
+			component: {},
+		},
+	],
 });
 
-const { mockConfirm, mockRouterPush, mockWorkflowDocumentStore } = vi.hoisted(() => ({
+const { mockConfirm, mockWorkflowDocumentStore } = vi.hoisted(() => ({
 	mockConfirm: vi.fn(),
-	mockRouterPush: vi.fn(),
 	mockWorkflowDocumentStore: {
 		documentId: 'test-id@latest',
 		workflowId: 'test-workflow',
@@ -53,17 +65,18 @@ vi.mock('@/app/composables/useMessage', () => ({
 
 vi.mock('vue-router', async (importOriginal) => ({
 	...(await importOriginal<typeof import('vue-router')>()),
-	useRouter: () => ({ push: mockRouterPush }),
+	useRouter: () => router,
 }));
 
 let executionDebugging: ReturnType<typeof useExecutionDebugging>;
-let toast: ReturnType<typeof useToast>;
+let notifications: Array<Record<string, unknown>>;
 let executionStateStore: ReturnType<typeof useWorkflowExecutionStateStore>;
 
 describe('useExecutionDebugging()', () => {
-	beforeEach(() => {
+	beforeEach(async () => {
 		vi.clearAllMocks();
-		createTestingPinia();
+		createTestingPinia({ stubActions: false });
+		await router.push('/workflow/test-workflow/debug/1');
 
 		mockWorkflowDocumentStore.allNodes = [];
 		mockWorkflowDocumentStore.getParentNodes.mockReturnValue([]);
@@ -73,7 +86,11 @@ describe('useExecutionDebugging()', () => {
 		const workflowStore = mockedStore(useWorkflowsStore);
 		workflowStore.setWorkflowId('test-workflow');
 
-		toast = useToast();
+		notifications = [];
+		setNotify((notification) => {
+			notifications.push(notification);
+			return undefined;
+		});
 
 		// Production resolves the execution-state store by the injected document
 		// store's `documentId` ('test-id@latest' on the mock above).
@@ -235,59 +252,49 @@ describe('useExecutionDebugging()', () => {
 		]);
 	});
 
-	it('should show missing nodes warning toast', async () => {
-		const mockExecution = {
-			data: {
-				resultData: {
-					runData: {
-						testNode: [
-							{
-								data: {},
-							},
-						],
-					},
-				},
-			},
-		} as unknown as IExecutionResponse;
-
-		const workflowStore = mockedStore(useWorkflowsStore);
-		mockWorkflowDocumentStore.allNodes = [{ name: 'testNode2' }] as INodeUi[];
-		workflowStore.getExecution.mockResolvedValueOnce(mockExecution);
-
-		const setWorkflowExecutionData = vi.spyOn(executionStateStore, 'setWorkflowExecutionData');
-
-		await executionDebugging.applyExecutionData('1');
-
-		expect(setWorkflowExecutionData).toHaveBeenCalledWith(mockExecution);
-		expect(toast.showToast).toHaveBeenCalledWith(expect.objectContaining({ type: 'info' }));
-		expect(toast.showToast).toHaveBeenCalledWith(expect.objectContaining({ type: 'warning' }));
-	});
-
-	it('should applyExecutionData', async () => {
-		const mockExecution = {
-			data: {
-				resultData: {
-					runData: {
-						testNode: [
-							{
-								data: {},
-							},
-						],
-					},
-				},
-			},
-		} as unknown as IExecutionResponse;
-
-		const workflowStore = mockedStore(useWorkflowsStore);
-		mockWorkflowDocumentStore.allNodes = [{ name: 'testNode' }] as INodeUi[];
-		workflowStore.getExecution.mockResolvedValueOnce(mockExecution);
-
-		const setWorkflowExecutionData = vi.spyOn(executionStateStore, 'setWorkflowExecutionData');
+	it.each([
+		{
+			scenario: 'warns when a pinned node was deleted',
+			nodes: ['Trigger'],
+			warnings: [{ type: 'warning', title: "Some execution data wasn't imported" }],
+		},
+		{
+			scenario: 'warns when an unpinned node was deleted',
+			nodes: ['HTTP Request'],
+			warnings: [{ type: 'warning', title: "Some execution data wasn't imported" }],
+		},
+		{
+			scenario: 'shows no warning when all executed nodes still exist',
+			nodes: ['Trigger', 'HTTP Request'],
+			warnings: [],
+		},
+	])('keeps the execution open for debugging and $scenario', async ({ nodes, warnings }) => {
+		mockWorkflowDocumentStore.allNodes = nodes.map((name) => createTestNode({ name }));
+		const pinnedOutput = [{ json: { id: 42 } }];
+		const runData = {
+			Trigger: [createTestTaskData()],
+			'HTTP Request': [createTestTaskData({ data: { main: [pinnedOutput] } })],
+		};
+		const execution = createTestWorkflowExecutionResponse({
+			id: '1',
+			status: 'success',
+			data: createRunExecutionData({
+				resultData: { runData, pinData: { 'HTTP Request': pinnedOutput } },
+			}),
+		});
+		mockedStore(useWorkflowsStore).getExecution.mockResolvedValueOnce(execution);
 
 		await executionDebugging.applyExecutionData('1');
 
-		expect(setWorkflowExecutionData).toHaveBeenCalledWith(mockExecution);
-		expect(toast.showToast).toHaveBeenCalledTimes(1);
+		expect(executionStateStore.activeExecution).toMatchObject({
+			id: '1',
+			data: { resultData: { runData } },
+		});
+		expect(router.currentRoute.value.path).toBe('/workflow/test-workflow/debug/1');
+		expect(notifications).toMatchObject([
+			{ type: 'info', title: 'Execution data imported' },
+			...warnings,
+		]);
 	});
 
 	it('should mark workflow as dirty after pinning imported execution data', async () => {
@@ -483,16 +490,13 @@ describe('useExecutionDebugging()', () => {
 
 			expect(mockWorkflowDocumentStore.pinNodeData).not.toHaveBeenCalled();
 			expect(uiStore.markStateDirty).not.toHaveBeenCalled();
-			expect(toast.showToast).not.toHaveBeenCalledWith(
+			expect(notifications).not.toContainEqual(
 				expect.objectContaining({ title: 'Execution data imported' }),
 			);
-			expect(toast.showToast).toHaveBeenCalledWith(
+			expect(notifications).toContainEqual(
 				expect.objectContaining({ title: 'Execution data not imported', type: 'warning' }),
 			);
-			expect(mockRouterPush).toHaveBeenCalledWith({
-				name: VIEWS.EXECUTION_PREVIEW,
-				params: { workflowId: 'test-workflow', executionId: '1' },
-			});
+			expect(router.currentRoute.value.path).toBe('/workflow/test-workflow/executions/1');
 		});
 
 		it('should not request the data again when it is not redacted', async () => {

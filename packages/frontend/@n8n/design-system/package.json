@@ -45,8 +45,7 @@
     "clean": "rimraf dist .turbo",
     "build": "vite build",
     "build:unchecked": "pnpm run build",
-    "typecheck": "vue-tsc --noEmit",
-    "typecheck:watch": "vue-tsc --watch --noEmit",
+    "typecheck": "vize check -c vize-check.config.mjs",
     "test": "vitest run",
     "test:changed": "janitor test-scoped",
     "test:dev": "vitest",
@@ -97,8 +96,7 @@
     "vitest": "catalog:",
     "vize": "catalog:",
     "vue": "catalog:frontend",
-    "vue-router": "catalog:frontend",
-    "vue-tsc": "catalog:frontend"
+    "vue-router": "catalog:frontend"
   },
   "dependencies": {
     "@internationalized/date": "catalog:frontend",

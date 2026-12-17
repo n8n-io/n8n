@@ -459,6 +459,7 @@ export class TelemetryEventRelay extends EventRelay {
 			'mcp-server-created': (event) => this.mcpServerCreated(event),
 			'mcp-server-updated': (event) => this.mcpServerUpdated(event),
 			'mcp-server-url-changed': (event) => this.mcpServerUrlChanged(event),
+			'mcp-server-published': (event) => this.mcpServerPublished(event),
 			'mcp-server-deleted': (event) => this.mcpServerDeleted(event),
 			'mcp-server-tool-added': (event) => this.mcpServerToolAdded(event),
 			'mcp-server-tool-updated': (event) => this.mcpServerToolUpdated(event),
@@ -466,6 +467,7 @@ export class TelemetryEventRelay extends EventRelay {
 			'mcp-server-builder-action-failed': (event) => this.mcpServerBuilderActionFailed(event),
 			'mcp-server-tool-called': (event) => this.mcpServerToolCalled(event),
 			'mcp-server-skill-read': (event) => this.mcpServerSkillRead(event),
+			'mcp-server-file-read': (event) => this.mcpServerFileRead(event),
 			'mcp-server-agent-run-stopped': (event) => this.mcpServerAgentRunStopped(event),
 			'mcp-server-client-initialized': (event) => this.mcpServerClientInitialized(event),
 			'mcp-server-connected': (event) => this.mcpServerConnected(event),
@@ -738,6 +740,30 @@ export class TelemetryEventRelay extends EventRelay {
 		});
 	}
 
+	private mcpServerPublished({
+		serverId,
+		projectId,
+		userId,
+		versionNumber,
+		capabilityCount,
+		changedCapabilityCount,
+		firstPublish,
+		source,
+		threadId,
+	}: RelayEventMap['mcp-server-published']) {
+		this.telemetry.track(TELEMETRY_EVENT.CUSTOM_MCP_SERVERS.USER_PUBLISHED_CUSTOM_MCP_SERVER, {
+			server_id: serverId,
+			project_id: projectId,
+			user_id: userId,
+			version_number: versionNumber,
+			capability_count: capabilityCount,
+			changed_capability_count: changedCapabilityCount,
+			first_publish: firstPublish,
+			source,
+			thread_id: threadId,
+		});
+	}
+
 	private mcpServerUrlChanged({
 		serverId,
 		userId,
@@ -911,6 +937,24 @@ export class TelemetryEventRelay extends EventRelay {
 			client_brand: getMcpClientBrand(clientName),
 			client_type: getMcpClientType(clientName),
 			skill_id: skillId,
+		});
+	}
+
+	private mcpServerFileRead({
+		serverId,
+		userId,
+		clientName,
+		fileId,
+		via,
+	}: RelayEventMap['mcp-server-file-read']) {
+		this.telemetry.track(TELEMETRY_EVENT.CUSTOM_MCP_SERVERS.USER_READ_CUSTOM_MCP_SERVER_FILE, {
+			server_id: serverId,
+			user_id: userId,
+			client_name: clientName,
+			client_brand: getMcpClientBrand(clientName),
+			client_type: getMcpClientType(clientName),
+			file_id: fileId,
+			via,
 		});
 	}
 
@@ -1636,6 +1680,7 @@ export class TelemetryEventRelay extends EventRelay {
 
 	private publicApiInvoked({
 		userId,
+		userKind,
 		route,
 		result,
 		apiVersion,
@@ -1644,6 +1689,7 @@ export class TelemetryEventRelay extends EventRelay {
 	}: RelayEventMap['public-api-invoked']) {
 		this.telemetry.trackPublicApiInvocation({
 			user_id: userId,
+			user_kind: userKind,
 			route,
 			result,
 			api_version: apiVersion,
@@ -2383,6 +2429,11 @@ export class TelemetryEventRelay extends EventRelay {
 			agents_created: counts.agents.created,
 			agents_updated: counts.agents.updated,
 			agents_skipped: counts.agents.skipped,
+			skills_created: counts.skills?.created ?? 0,
+			skills_updated: counts.skills?.updated ?? 0,
+			skills_unchanged: counts.skills?.unchanged ?? 0,
+			skills_skipped: counts.skills?.skipped ?? 0,
+			skills_deleted: counts.skills?.deleted ?? 0,
 			workflow_id_policy: options.workflowIdPolicy,
 			credential_matching_mode: options.credentialMatchingMode,
 			credential_missing_mode: options.credentialMissingMode,

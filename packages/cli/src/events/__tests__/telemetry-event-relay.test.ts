@@ -2171,6 +2171,7 @@ describe('TelemetryEventRelay', () => {
 		it('should buffer on `public-api-invoked` event', () => {
 			const event: RelayEventMap['public-api-invoked'] = {
 				userId: 'user123',
+				userKind: 'person',
 				route: 'GET /workflows',
 				result: '2xx',
 				apiVersion: 'v1',
@@ -2182,6 +2183,7 @@ describe('TelemetryEventRelay', () => {
 
 			expect(telemetry.trackPublicApiInvocation).toHaveBeenCalledWith({
 				user_id: 'user123',
+				user_kind: 'person',
 				route: 'GET /workflows',
 				result: '2xx',
 				api_version: 'v1',
@@ -2189,6 +2191,27 @@ describe('TelemetryEventRelay', () => {
 				user_agent: 'n8n-cli',
 			});
 		});
+
+		it.each(['service', 'person'] as const)(
+			'should pass on the kind of a %s caller on `public-api-invoked` event',
+			(userKind) => {
+				const event: RelayEventMap['public-api-invoked'] = {
+					userId: 'user123',
+					userKind,
+					route: 'GET /workflows',
+					result: '2xx',
+					apiVersion: 'v1',
+					userAgent: 'n8n-cli',
+					client: 'editor_ui',
+				};
+
+				eventService.emit('public-api-invoked', event);
+
+				expect(telemetry.trackPublicApiInvocation).toHaveBeenCalledWith(
+					expect.objectContaining({ user_id: 'user123', user_kind: userKind }),
+				);
+			},
+		);
 
 		it('should buffer on `internal-api-invoked` event', () => {
 			const event: RelayEventMap['internal-api-invoked'] = {
@@ -4338,6 +4361,7 @@ describe('TelemetryEventRelay', () => {
 						skipped: 9,
 						requirements: 10,
 					},
+					skills: { created: 12, updated: 13, unchanged: 14, skipped: 15, deleted: 16 },
 				},
 			};
 
@@ -4352,6 +4376,11 @@ describe('TelemetryEventRelay', () => {
 				agents_created: 1,
 				agents_updated: 1,
 				agents_skipped: 1,
+				skills_created: 12,
+				skills_updated: 13,
+				skills_unchanged: 14,
+				skills_skipped: 15,
+				skills_deleted: 16,
 				workflow_id_policy: 'source',
 				credential_matching_mode: 'id-only',
 				credential_missing_mode: 'must-preexist',
@@ -8019,6 +8048,29 @@ describe('TelemetryEventRelay', () => {
 			);
 		});
 
+		it('tracks a file read with client brand, type, and how it was read', () => {
+			mcpEventService.emit('mcp-server-file-read', {
+				serverId: 'server-1',
+				userId: 'user-1',
+				clientName: 'Claude Code',
+				fileId: 'file-1',
+				via: 'tool',
+			});
+
+			expect(telemetry.track).toHaveBeenCalledExactlyOnceWith(
+				TELEMETRY_EVENT.CUSTOM_MCP_SERVERS.USER_READ_CUSTOM_MCP_SERVER_FILE,
+				{
+					server_id: 'server-1',
+					user_id: 'user-1',
+					client_name: 'Claude Code',
+					client_brand: 'claude',
+					client_type: 'cli',
+					file_id: 'file-1',
+					via: 'tool',
+				},
+			);
+		});
+
 		it('tracks a new connection with is_creator, client brand, and client type', () => {
 			mcpEventService.emit('mcp-server-connected', {
 				serverId: 'server-1',
@@ -8168,6 +8220,34 @@ describe('TelemetryEventRelay', () => {
 					restored_user_id: 'user-2',
 					source: 'assistant',
 					thread_id: 'thread-1',
+				},
+			);
+		});
+
+		it('tracks a publish with the version and the capability counts', () => {
+			mcpEventService.emit('mcp-server-published', {
+				serverId: 'server-1',
+				projectId: 'project-1',
+				userId: 'user-1',
+				versionNumber: 4,
+				capabilityCount: 6,
+				changedCapabilityCount: 2,
+				firstPublish: false,
+				source: 'ui',
+			});
+
+			expect(telemetry.track).toHaveBeenCalledExactlyOnceWith(
+				TELEMETRY_EVENT.CUSTOM_MCP_SERVERS.USER_PUBLISHED_CUSTOM_MCP_SERVER,
+				{
+					server_id: 'server-1',
+					project_id: 'project-1',
+					user_id: 'user-1',
+					version_number: 4,
+					capability_count: 6,
+					changed_capability_count: 2,
+					first_publish: false,
+					source: 'ui',
+					thread_id: undefined,
 				},
 			);
 		});

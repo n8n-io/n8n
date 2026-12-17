@@ -428,6 +428,72 @@ describe('WorkflowIndexService', () => {
 			);
 		});
 
+		it('should add the called agentId to the nodeType row of each Message an Agent node', async () => {
+			mockWorkflowDependencyRepository.updateDependenciesForWorkflow.mockResolvedValue(true);
+
+			const workflow = createWorkflow([
+				createNode({
+					id: 'node-1',
+					type: 'n8n-nodes-base.messageAnAgent',
+					parameters: { agentSource: 'referenced', agentId: { mode: 'list', value: 'agent-1' } },
+				}),
+				createNode({
+					id: 'node-2',
+					type: 'n8n-nodes-base.messageAnAgentTool',
+					parameters: { agentId: { mode: 'id', value: 'agent-1' } },
+				}),
+			]);
+
+			await service.updateIndexForDraft(workflow);
+
+			const [, updates] =
+				mockWorkflowDependencyRepository.updateDependenciesForWorkflow.mock.calls[0];
+			expect(updates.dependencies).toEqual([
+				expect.objectContaining({
+					dependencyType: 'nodeType',
+					dependencyKey: 'n8n-nodes-base.messageAnAgent',
+					dependencyInfo: { nodeId: 'node-1', nodeVersion: 1, agentId: 'agent-1' },
+				}),
+				expect.objectContaining({
+					dependencyType: 'nodeType',
+					dependencyKey: 'n8n-nodes-base.messageAnAgentTool',
+					dependencyInfo: { nodeId: 'node-2', nodeVersion: 1, agentId: 'agent-1' },
+				}),
+			]);
+		});
+
+		it('should not add agentId for inline agents, expressions or empty ids', async () => {
+			mockWorkflowDependencyRepository.updateDependenciesForWorkflow.mockResolvedValue(true);
+
+			const workflow = createWorkflow([
+				createNode({
+					id: 'node-1',
+					type: 'n8n-nodes-base.messageAnAgent',
+					parameters: { agentSource: 'inline', agentId: { mode: 'id', value: 'agent-1' } },
+				}),
+				createNode({
+					id: 'node-2',
+					type: 'n8n-nodes-base.messageAnAgent',
+					parameters: { agentId: { mode: 'id', value: '={{ $json.agentId }}' } },
+				}),
+				createNode({
+					id: 'node-3',
+					type: 'n8n-nodes-base.messageAnAgent',
+					parameters: { agentId: { mode: 'list', value: '' } },
+				}),
+			]);
+
+			await service.updateIndexForDraft(workflow);
+
+			const [, updates] =
+				mockWorkflowDependencyRepository.updateDependenciesForWorkflow.mock.calls[0];
+			expect(updates.dependencies.map((dep) => dep.dependencyInfo)).toEqual([
+				{ nodeId: 'node-1', nodeVersion: 1 },
+				{ nodeId: 'node-2', nodeVersion: 1 },
+				{ nodeId: 'node-3', nodeVersion: 1 },
+			]);
+		});
+
 		it('should handle multiple credentials on a single node', async () => {
 			mockWorkflowDependencyRepository.updateDependenciesForWorkflow.mockResolvedValue(true);
 

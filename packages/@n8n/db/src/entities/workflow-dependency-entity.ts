@@ -16,9 +16,11 @@ import type { WorkflowEntity } from './workflow-entity';
 // start then reindexes every workflow whose rows carry an older version.
 // Version 2: the indexer records `workflowCall` rows for sub-workflow tool and
 // retriever nodes, not only for the Execute Sub-workflow node.
-// Version 3: the `credentialId` rows of a disabled node carry `disabled: true`
+// Version 3: `nodeType` rows for Message an Agent nodes carry the called
+// `agentId` in `dependencyInfo`.
+// Version 4: the `credentialId` rows of a disabled node carry `disabled: true`
 // in `dependencyInfo`.
-export const WORKFLOW_DEPENDENCY_INDEX_VERSION = 3;
+export const WORKFLOW_DEPENDENCY_INDEX_VERSION = 4;
 
 /** The `dependencyInfo` of a `credentialId` row. */
 export type CredentialDependencyInfo = {

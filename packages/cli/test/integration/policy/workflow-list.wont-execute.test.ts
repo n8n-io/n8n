@@ -426,11 +426,11 @@ describe('GET /workflows with the missing credential filter', () => {
 			owner,
 		);
 		await indexVersion(workflow, null, 'credentialId', ['deleted-credential-id']);
-		// Version 2 is the last index version without the `disabled` flag. A literal, not the
+		// Version 3 is the last index version without the `disabled` flag. A literal, not the
 		// constant minus 1, so this test fails if the version bump is reverted.
 		await Container.get(DataSource)
 			.getRepository(WorkflowDependency)
-			.update({ workflowId: workflow.id }, { indexVersionId: 2 });
+			.update({ workflowId: workflow.id }, { indexVersionId: 3 });
 		expect(await listWontExecute(missingCredential)).toEqual({ ids: [workflow.id], count: 1 });
 
 		await Container.get(WorkflowIndexService).buildIndex();
