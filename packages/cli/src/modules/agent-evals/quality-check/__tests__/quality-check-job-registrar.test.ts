@@ -77,7 +77,7 @@ describe('QualityCheckJobRegistrar', () => {
 						firstRunAt: expect.any(Date),
 					},
 				],
-				misfirePolicy: ScheduledJobMisfirePolicy.Skip,
+				misfirePolicy: ScheduledJobMisfirePolicy.Coalesce,
 			});
 		});
 

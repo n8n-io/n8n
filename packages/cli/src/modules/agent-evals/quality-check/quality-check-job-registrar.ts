@@ -19,7 +19,8 @@ import { QualityCheckScheduleRepository } from '../repositories/quality-check-sc
 /**
  * Keeps the durable check job of an agent in step with its schedule row: one job for a weekly or
  * monthly schedule, no job for a disabled one or no row. Reconciles are plain database writes, so any
- * main can apply one. A missed check is skipped, not run late.
+ * main can apply one. Missed checks (n8n was down) run once, late: a monthly check would
+ * otherwise wait a month.
  */
 @Service()
 export class QualityCheckJobRegistrar {
@@ -60,7 +61,7 @@ export class QualityCheckJobRegistrar {
 					firstRunAt: computeFirstRunAt(definition, new Date()),
 				},
 			],
-			misfirePolicy: ScheduledJobMisfirePolicy.Skip,
+			misfirePolicy: ScheduledJobMisfirePolicy.Coalesce,
 		});
 	}
 
