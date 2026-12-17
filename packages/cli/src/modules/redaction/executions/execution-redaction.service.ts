@@ -4,7 +4,7 @@ import {
 	type ExecutionRedaction,
 	type ExecutionRedactionOptions,
 	type RedactableExecution,
-	loginIdOf,
+	loginOf,
 } from '@n8n/backend-services';
 import { isEntityNotFoundError, type Project, WorkflowRepository, type User } from '@n8n/db';
 import { Service } from '@n8n/di';
@@ -164,7 +164,7 @@ export class ExecutionRedactionService implements ExecutionRedaction {
 						workflowId: execution.workflowId,
 						ipAddress: options.ipAddress ?? '',
 						userAgent: options.userAgent ?? '',
-						loginId: loginIdOf(options.ctx),
+						...loginOf(options.ctx),
 						redactionPolicy: this.resolvePolicy(execution),
 						rejectionReason: 'Not the executing user of a private-credential execution',
 					});
@@ -177,7 +177,7 @@ export class ExecutionRedactionService implements ExecutionRedaction {
 						workflowId: execution.workflowId,
 						ipAddress: options.ipAddress ?? '',
 						userAgent: options.userAgent ?? '',
-						loginId: loginIdOf(options.ctx),
+						...loginOf(options.ctx),
 						redactionPolicy: this.resolvePolicy(execution),
 						rejectionReason: 'User cannot use a credential referenced by this execution',
 					});
@@ -198,7 +198,7 @@ export class ExecutionRedactionService implements ExecutionRedaction {
 						workflowId: execution.workflowId,
 						ipAddress: options.ipAddress ?? '',
 						userAgent: options.userAgent ?? '',
-						loginId: loginIdOf(options.ctx),
+						...loginOf(options.ctx),
 						redactionPolicy: this.resolvePolicy(execution),
 						rejectionReason: 'User cannot reveal an execution that used a deleted credential',
 					});
@@ -222,7 +222,7 @@ export class ExecutionRedactionService implements ExecutionRedaction {
 						workflowId: execution.workflowId,
 						ipAddress: options.ipAddress ?? '',
 						userAgent: options.userAgent ?? '',
-						loginId: loginIdOf(options.ctx),
+						...loginOf(options.ctx),
 						redactionPolicy: this.resolvePolicy(execution),
 						rejectionReason: 'User lacks execution:reveal scope for this workflow',
 					});
@@ -318,7 +318,7 @@ export class ExecutionRedactionService implements ExecutionRedaction {
 					workflowId: execution.workflowId,
 					ipAddress: options.ipAddress ?? '',
 					userAgent: options.userAgent ?? '',
-					loginId: loginIdOf(options.ctx),
+					...loginOf(options.ctx),
 					redactionPolicy: this.resolvePolicy(execution),
 				});
 			}

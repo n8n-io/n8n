@@ -21,10 +21,20 @@ import { useAgentN8nChatThreadsStore } from '../n8nChatThreads.store';
 import AgentN8nChatView from '../AgentN8nChatView.vue';
 
 const getN8nChatAgentMock = vi.fn();
+const getSessionFilesMock = vi.fn();
 vi.mock('../../composables/useAgentApi', async (importOriginal) => {
 	const actual = await importOriginal<typeof import('../../composables/useAgentApi')>();
-	return { ...actual, getN8nChatAgent: (...args: unknown[]) => getN8nChatAgentMock(...args) };
+	return {
+		...actual,
+		getN8nChatAgent: (...args: unknown[]) => getN8nChatAgentMock(...args),
+		getSessionFiles: (...args: unknown[]) => getSessionFilesMock(...args),
+	};
 });
+
+const sessionFilesFlag = ref(false);
+vi.mock('../../composables/useAgentSandboxFilesFlag', () => ({
+	useAgentSandboxFilesFlag: () => sessionFilesFlag,
+}));
 
 // `useProjectsStore` calls `useRoute()` in its own setup to watch for a `projectId`
 // param on whatever route is active. This view no longer carries one, but the
@@ -400,6 +410,53 @@ describe('AgentN8nChatView', () => {
 		await flushPromises();
 
 		expect(showErrorMock).not.toHaveBeenCalled();
+	});
+
+	describe('session files', () => {
+		beforeEach(() => {
+			sessionFilesFlag.value = true;
+			getSessionFilesMock.mockResolvedValue({ files: [] });
+		});
+
+		afterEach(() => {
+			sessionFilesFlag.value = false;
+		});
+
+		it('waits for the new agent before it loads files after a switch to another project agent', async () => {
+			const wrapper = renderView({ agentThreadId: 'thread-1' });
+			await flushPromises();
+			expect(getSessionFilesMock).toHaveBeenLastCalledWith(
+				expect.anything(),
+				'project-1',
+				'agent-1',
+				'thread-1',
+				'n8n-chat',
+			);
+
+			const otherAgent = createDeferredPromise<AgentN8nChatAgentDetails>();
+			getN8nChatAgentMock.mockReturnValueOnce(otherAgent.promise);
+			getSessionFilesMock.mockClear();
+			await wrapper.setProps({ agentId: 'agent-2', agentThreadId: 'thread-2' });
+			await flushPromises();
+
+			expect(getSessionFilesMock).not.toHaveBeenCalled();
+
+			otherAgent.resolve({
+				...agentItem,
+				id: 'agent-2',
+				project: { id: 'project-2', name: 'Sales' },
+			});
+			await flushPromises();
+
+			expect(getSessionFilesMock).toHaveBeenCalledTimes(1);
+			expect(getSessionFilesMock).toHaveBeenCalledWith(
+				expect.anything(),
+				'project-2',
+				'agent-2',
+				'thread-2',
+				'n8n-chat',
+			);
+		});
 	});
 
 	it('fetches the new agent and clears the unavailable state when agentId changes after a 404', async () => {

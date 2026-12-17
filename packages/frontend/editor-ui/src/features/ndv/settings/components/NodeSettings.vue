@@ -64,6 +64,7 @@ import {
 import { mapLegacyConnectionToCanvasConnection } from '@/features/workflows/canvas/canvas.utils';
 import { useTelemetry } from '@n8n/composables/useTelemetry';
 import { TELEMETRY_EVENT } from '@n8n/telemetry';
+import { mapCurlParametersForNode } from '@/app/utils/curlImport.utils';
 import { importCurlEventBus } from '@/app/event-bus';
 import { ndvEventBus } from '@/features/ndv/shared/ndv.eventBus';
 import NodeStorageLimitCallout from '@/features/core/dataTable/components/NodeStorageLimitCallout.vue';
@@ -640,10 +641,12 @@ const valueChanged = (parameterData: IUpdateInformation) => {
 
 const setHttpNodeParameters = (parameters: CurlToJSONResponse) => {
 	try {
+		const nextParameters = mapCurlParametersForNode(parameters, node.value);
+
 		valueChanged({
 			node: node.value?.name,
 			name: 'parameters',
-			value: parameters as unknown as INodeParameters,
+			value: nextParameters as unknown as INodeParameters,
 		});
 	} catch (error) {
 		console.error('Failed to apply cURL parameters to node:', error);

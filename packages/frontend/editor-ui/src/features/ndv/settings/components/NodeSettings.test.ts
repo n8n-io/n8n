@@ -963,7 +963,8 @@ describe('NodeSettings', () => {
 			expect(node?.parameters.mode).toBe('fast');
 
 			const banner = getByTestId('node-version-change-banner');
-			expect(banner).toHaveTextContent('Updated to version 2.1. All parameters are set.');
+			expect(banner).toHaveTextContent('Updated to version 2.1');
+			expect(banner).toHaveTextContent('All parameters are set.');
 			expect(banner.querySelector('details')).toBeNull();
 		});
 
@@ -1218,9 +1219,8 @@ describe('NodeSettings', () => {
 				const { getByTestId, findByText } = await renderAndUpdate();
 
 				const banner = getByTestId('node-version-change-banner');
-				expect(banner).toHaveTextContent(
-					'Updated to version 2. Set the highlighted parameters below.',
-				);
+				expect(banner).toHaveTextContent('Updated to version 2');
+				expect(banner).toHaveTextContent('Set the highlighted parameters below.');
 				const [defaultsRow] = within(getByTestId('node-version-change-defaults')).getAllByRole(
 					'listitem',
 				);

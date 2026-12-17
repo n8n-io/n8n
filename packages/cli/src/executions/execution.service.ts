@@ -5,7 +5,7 @@ import {
 	EventService,
 	ExecutionRedactionServiceProxy,
 	WorkflowVersionedSettingsService,
-	loginIdOf,
+	loginOf,
 } from '@n8n/backend-services';
 import { GlobalConfig } from '@n8n/config';
 import type {
@@ -477,7 +477,7 @@ export class ExecutionService {
 			projectId,
 			projectName,
 			source: 'user-retry',
-			loginId: loginIdOf(ctx),
+			...loginOf(ctx),
 		});
 
 		const summary: RetriedExecution = {

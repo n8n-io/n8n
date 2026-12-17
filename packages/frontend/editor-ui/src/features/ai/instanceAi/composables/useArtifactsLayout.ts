@@ -1,6 +1,6 @@
 import { useI18n } from '@n8n/i18n';
 import { onClickOutside, useLocalStorage } from '@vueuse/core';
-import { computed, ref, watch, type Ref, type ShallowRef } from 'vue';
+import { computed, ref, watch, type Ref } from 'vue';
 
 import { LOCAL_STORAGE_INSTANCE_AI_CHAT_PANEL_WIDTH_RATIO } from '@/app/constants';
 
@@ -29,7 +29,7 @@ interface UseArtifactsPanelToggleOptions {
 	canRevealOverPreview?: boolean;
 	/** Hides the panel without changing the user's choice, for example during onboarding. */
 	isHidden?: () => boolean;
-	panelSlot: Readonly<ShallowRef<HTMLElement | null>>;
+	panelSlot: Readonly<Ref<HTMLElement | null>>;
 	/** The panel toggle button. A click on it does not count as a click outside the panel. */
 	toggleSelector: string;
 }

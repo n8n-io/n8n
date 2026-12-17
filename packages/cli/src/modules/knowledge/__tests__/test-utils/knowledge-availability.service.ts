@@ -1,10 +1,12 @@
 import { KNOWLEDGE_COLLECTIONS_FLAG } from '@n8n/api-types';
 import type { ModuleRegistry } from '@n8n/backend-common';
+import { mockLogger } from '@n8n/backend-test-utils';
 import type { PostHogClient } from '@n8n/backend-services';
 import { mock } from 'vitest-mock-extended';
 
 import type { SandboxSettingsService } from '@/services/sandbox-settings.service';
 
+import type { KnowledgeCollectionsSettingsService } from '../../collections/knowledge-collections-settings.service';
 import { KnowledgeAvailabilityService } from '../../knowledge-availability.service';
 import { KnowledgeCollectionUsageProxy } from '../../knowledge-collection-usage-proxy';
 import type { KnowledgeConfig } from '../../knowledge.config';
@@ -21,6 +23,7 @@ export function makeKnowledgeAvailabilityService({
 	collectionsOverride = false,
 	isAgentsEnabled = true,
 	isAgentsActive = true,
+	collectionsSwitch = true,
 }: {
 	isSandboxEnabled?: boolean;
 	isKnowledgeActive?: boolean;
@@ -32,6 +35,8 @@ export function makeKnowledgeAvailabilityService({
 	isAgentsEnabled?: boolean | (() => Promise<boolean>);
 	/** Whether the agents module registered its collection usage. */
 	isAgentsActive?: boolean;
+	/** The admin collections switch. */
+	collectionsSwitch?: boolean;
 } = {}): KnowledgeAvailabilityService {
 	const collectionUsage = new KnowledgeCollectionUsageProxy();
 	if (isAgentsActive) {
@@ -52,5 +57,7 @@ export function makeKnowledgeAvailabilityService({
 		}),
 		mock<KnowledgeConfig>({ collectionsEnabled: collectionsOverride }),
 		collectionUsage,
+		mock<KnowledgeCollectionsSettingsService>({ isEnabled: async () => collectionsSwitch }),
+		mockLogger(),
 	);
 }

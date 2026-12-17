@@ -1717,6 +1717,15 @@ export const AGENTS_TELEMETRY = defineTelemetryEvents({
 			push_ref: pushRef,
 		}),
 	},
+	USER_TOGGLED_KNOWLEDGE_COLLECTIONS: {
+		name: 'User toggled knowledge collections',
+		description:
+			'An admin turned the collections switch on or off in Settings > Context > Collections. Reports the resulting state.',
+		properties: z.object({
+			state: z.boolean().describe('Resulting state of the switch, not the prior one'),
+			push_ref: pushRef,
+		}),
+	},
 	USER_STARTED_CREATING_KNOWLEDGE_COLLECTION: {
 		name: 'User started creating knowledge collection',
 		description: 'The user opened the form to create a knowledge collection.',
@@ -1805,11 +1814,13 @@ export const AGENTS_TELEMETRY = defineTelemetryEvents({
 	USER_OPENED_KNOWLEDGE_FILE: {
 		name: 'User opened knowledge file',
 		description:
-			'The text of a knowledge file showed in the file viewer, from the knowledge tab of an agent or from the page of a collection. Sent once each time the viewer opens, when the text first loads. Not sent when the text does not load.',
+			'The text of a knowledge file showed in the file viewer, from the knowledge tab of an agent, from the page of a collection, or from the page of a custom MCP server. Sent once each time the viewer opens, when the text first loads. Not sent when the text does not load.',
 		properties: z.object({
 			source: z
-				.enum(['agent', 'collection'])
-				.describe('agent: a file of one agent. collection: a file of a collection.'),
+				.enum(['agent', 'collection', 'mcp_server'])
+				.describe(
+					'agent: a file of one agent. collection: a file of a collection. mcp_server: a file of a custom MCP server.',
+				),
 			file_type: z.enum(['csv', 'markdown', 'pdf', 'txt', 'other']),
 			truncated: z
 				.boolean()

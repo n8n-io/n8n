@@ -1,5 +1,5 @@
 import { LicenseState, Logger } from '@n8n/backend-common';
-import { EventService, loginIdOf } from '@n8n/backend-services';
+import { EventService, loginOf } from '@n8n/backend-services';
 import { AuthStrategyRegistry } from '@n8n/backend-services/auth';
 import { N8N_CLIENT_HEADER, UNLIMITED_LICENSE_QUOTA } from '@n8n/constants';
 import type { BooleanLicenseFeature } from '@n8n/constants';
@@ -351,14 +351,16 @@ export class PublicApiControllerRegistry {
 			// Handlers read it from the request, so each route does not resolve the header again.
 			(req as PublicApiRequest).publicApiClient = publicApiClient;
 
-			const userId = (req as AuthenticatedRequest).user?.id;
-			if (userId) {
+			const user = (req as AuthenticatedRequest).user;
+			if (user?.id) {
+				const { id: userId, kind: userKind } = user;
 				this.lastActiveAtService.updateLastActiveIfStale(userId).catch(() => undefined);
 
 				// Invocation event must be emitted after the response is sent, so that the event's result matches the actual response.
 				res.once('finish', () => {
 					this.eventService.emit('public-api-invoked', {
 						userId,
+						userKind,
 						route: routeName,
 						apiVersion,
 						userAgent: req.headers['user-agent'],
@@ -447,11 +449,11 @@ export class PublicApiControllerRegistry {
 		statusCode: 401 | 403,
 	) {
 		const { user, tokenGrant, ctx } = req as AuthenticatedRequest;
-		const loginId = loginIdOf(ctx);
+		const login = loginOf(ctx);
 		this.eventService.emit('auth-request-rejected', {
 			...(user && { user }),
 			...(tokenGrant?.apiKeyId !== undefined && { apiKeyId: tokenGrant.apiKeyId }),
-			...(loginId !== undefined && { loginId }),
+			...(login.loginId !== undefined && login),
 			method: gate.method,
 			endpoint: gate.endpoint,
 			reason,

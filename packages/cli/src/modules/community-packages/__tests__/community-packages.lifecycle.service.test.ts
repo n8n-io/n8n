@@ -14,6 +14,8 @@ import { CredentialTypeConflictError } from '@/errors/response-errors/credential
 import { IncompatibleNodesApiVersionError } from '@/errors/response-errors/incompatible-nodes-api-version.error';
 import { BadRequestError } from '@n8n/errors';
 
+import type { LoadNodesAndCredentials } from '@/load-nodes-and-credentials';
+
 import type { CommunityNodeTypesService } from '../community-node-types.service';
 import type { CommunityPackagesConfig } from '../community-packages.config';
 import { CommunityPackagesLifecycleService } from '../community-packages.lifecycle.service';
@@ -49,6 +51,7 @@ describe('CommunityPackagesLifecycleService', () => {
 	});
 
 	const installedTypeRestrictions = mock<InstalledTypeRestrictionsProxy>();
+	const loadNodesAndCredentials = mock<LoadNodesAndCredentials>();
 
 	const lifecycle = new CommunityPackagesLifecycleService(
 		logger,
@@ -60,6 +63,7 @@ describe('CommunityPackagesLifecycleService', () => {
 		communityPackagesConfig,
 		instanceSettingsLoaderConfig,
 		installedTypeRestrictions,
+		loadNodesAndCredentials,
 	);
 
 	const user = { id: 'user123' };
@@ -366,12 +370,16 @@ describe('CommunityPackagesLifecycleService', () => {
 			],
 		};
 
-		it('evaluates the node types of the installed package', async () => {
+		it('evaluates the node types and credential types of the installed package', async () => {
 			const restrictions = {
 				nodeTypes: [
 					{ type: 'n8n-nodes-test.alpha', blockedOn: 'instance' as const, optInAvailable: false },
 				],
+				credentialTypes: [
+					{ type: 'testApi', blockedOn: 'projects' as const, optInAvailable: false },
+				],
 			};
+			loadNodesAndCredentials.getPackageCredentialTypes.mockReturnValue(['testApi']);
 			installedTypeRestrictions.describeRestrictions.mockResolvedValue(restrictions);
 
 			await expect(lifecycle.describePolicyRestrictions(installedPackage)).resolves.toBe(
@@ -379,7 +387,11 @@ describe('CommunityPackagesLifecycleService', () => {
 			);
 			expect(installedTypeRestrictions.describeRestrictions).toHaveBeenCalledWith({
 				nodeTypes: ['n8n-nodes-test.alpha', 'n8n-nodes-test.beta'],
+				credentialTypes: ['testApi'],
 			});
+			expect(loadNodesAndCredentials.getPackageCredentialTypes).toHaveBeenCalledWith(
+				'n8n-nodes-test',
+			);
 		});
 
 		it('returns undefined when no policy was evaluated', async () => {

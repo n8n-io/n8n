@@ -9,7 +9,7 @@ import {
 	type ProjectExecutionUsageDto,
 	type ProjectExecutionUsagePage,
 } from '@n8n/api-types';
-import { loginIdOf } from '@n8n/backend-services';
+import { loginOf } from '@n8n/backend-services';
 import { LICENSE_FEATURES } from '@n8n/constants';
 import type { AuthenticatedRequest } from '@n8n/db';
 import {
@@ -87,7 +87,7 @@ export class ExecutionLimitsController {
 	): Promise<InstanceExecutionLimitDto> {
 		return await this.executionLimitsService.updateInstanceLimits(
 			{ periodUnit: dto.periodUnit, maxExecutions: dto.maxExecutions },
-			{ userId: req.user.id, loginId: loginIdOf(req.ctx), publicApi: false },
+			{ userId: req.user.id, loginId: loginOf(req.ctx).loginId, publicApi: false },
 		);
 	}
 }

@@ -4,6 +4,8 @@ import { workflowIdLocator } from '../shared/WorkflowLocator';
 
 type Fields = Record<string, Partial<INodeProperties>>;
 
+const REQUEST_BODY = 'body';
+
 const projectRoleField: Partial<INodeProperties> = {
 	displayName: 'Role Name or ID',
 	type: 'options',
@@ -13,11 +15,21 @@ const projectRoleField: Partial<INodeProperties> = {
 		'Choose from the list, or specify an ID using an <a href="https://docs.n8n.io/code/expressions/">expression</a>',
 };
 
+const globalRoleField: Partial<INodeProperties> = {
+	displayName: 'Role Name or ID',
+	type: 'options',
+	typeOptions: { loadOptionsMethod: 'getGlobalRoles' },
+	default: 'global:member',
+	description:
+		'Choose from the list, or specify an ID using an <a href="https://docs.n8n.io/code/expressions/">expression</a>',
+};
+
 interface Overrides {
 	'*'?: { fields: Fields };
 	[operationId: string]:
 		| {
 				exclude?: string;
+				summary?: string;
 				flatten?: string;
 				pagination?: 'offset';
 				eslintDisable?: string[];
@@ -124,7 +136,7 @@ export const overrides = {
 	},
 	updateExecutionTags: {
 		fields: {
-			body: {
+			[REQUEST_BODY]: {
 				displayName: 'Tags',
 				hint: 'Replaces all tags of the execution, for example [{"id": "2tUt1wbLX592XDdX"}]',
 			},
@@ -134,6 +146,7 @@ export const overrides = {
 	assignExecutionLimitPolicyProjects: { exclude: 'Not reviewed yet' },
 	createExecutionLimitPolicy: { exclude: 'Not reviewed yet' },
 	deleteExecutionLimitPolicy: { exclude: 'Not reviewed yet' },
+	deleteExecutionLimitScopePolicy: { exclude: 'Not reviewed yet' },
 	deleteProjectExecutionLimit: { exclude: 'Not reviewed yet' },
 	duplicateExecutionLimitPolicy: { exclude: 'Not reviewed yet' },
 	getExecutionLimitPolicy: { exclude: 'Not reviewed yet' },
@@ -271,11 +284,26 @@ export const overrides = {
 
 	getTags: { default: true },
 
-	changeRole: { exclude: 'Not reviewed yet' },
-	createUser: { exclude: 'Not reviewed yet' },
-	deleteUser: { exclude: 'Not reviewed yet' },
-	getUser: { default: true },
-	getUsers: { exclude: 'Not reviewed yet' },
+	changeRole: { fields: { newRoleName: globalRoleField } },
+	createUser: {
+		summary: 'Create a user',
+		flatten: REQUEST_BODY,
+		fields: {
+			email: {
+				placeholder: 'name@email.com',
+				hint: 'If a user with this email already exists, the node returns no item for it',
+			},
+			role: globalRoleField,
+		},
+	},
+	deleteUser: {
+		fields: {
+			userId: {
+				hint: 'Without a transfer ID in the options, n8n also deletes the workflows and credentials of the user',
+			},
+		},
+	},
+	getUsers: { default: true },
 
 	getVariables: { default: true, fields: { state: { default: 'empty' } } },
 
