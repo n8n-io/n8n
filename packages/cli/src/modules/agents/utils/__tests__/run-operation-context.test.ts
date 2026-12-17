@@ -1,7 +1,13 @@
 import type { OperationContext, User } from '@n8n/db';
 import { mock } from 'vitest-mock-extended';
 
-import { createRunOperationContext, getRunOperationContext } from '../run-operation-context';
+import type { Principal } from '@n8n/permissions';
+
+import {
+	createRunOperationContext,
+	getRunOperationContext,
+	withAgentAccount,
+} from '../run-operation-context';
 
 describe('createRunOperationContext', () => {
 	it('keeps the base ctx and adds the person who asked', () => {
@@ -20,6 +26,23 @@ describe('createRunOperationContext', () => {
 		const base = {};
 
 		expect(createRunOperationContext(undefined, base)).toBe(base);
+	});
+});
+
+describe('withAgentAccount', () => {
+	it('names the agent account as the subject and keeps the person who asked', () => {
+		const requester = { id: 'user-1', type: 'person' } as unknown as Principal;
+		const agentAccount = { id: 'account-1', type: 'service' } as unknown as Principal;
+		const base: OperationContext = { requester };
+
+		const ctx = withAgentAccount(base, agentAccount);
+
+		expect(ctx).toEqual({
+			requester,
+			security: { subject: agentAccount, authMethod: 'agent-run' },
+		});
+		expect(ctx.security?.actor).toBeUndefined();
+		expect(base.security).toBeUndefined();
 	});
 });
 

@@ -56,12 +56,12 @@ responses:
                     example: john.doe@company.com
                   inviteAcceptUrl:
                     type: string
-                    description: Link the invited user can open to finish setting up the account. Present only when the instance does not send invite emails.
                     readOnly: true
+                    description: Link the invited user can open to finish setting up the account. Present only when the instance does not send invite emails.
                   emailSent:
                     type: boolean
-                    description: Whether the invite email was sent to the user.
                     readOnly: true
+                    description: Whether the invite email was sent to the user.
                   role:
                     type: string
                     readOnly: true
@@ -73,8 +73,8 @@ responses:
                   - role
               error:
                 type: string
-                description: The reason the invite failed for this user. Empty when the invite succeeded.
                 readOnly: true
+                description: The reason the invite failed for this user. Empty when the invite succeeded.
             required:
               - user
   '400':

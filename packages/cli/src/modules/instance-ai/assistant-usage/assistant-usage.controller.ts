@@ -1,6 +1,8 @@
 import {
+	AssistantUsageProjectsQueryDto,
 	AssistantUsageQueryDto,
 	AssistantUsageUsersQueryDto,
+	type AssistantUsageProjectsResponse,
 	type AssistantUsageResponse,
 	type AssistantUsageUsersResponse,
 } from '@n8n/api-types';
@@ -59,6 +61,18 @@ export class AssistantUsageController {
 	): Promise<AssistantUsageUsersResponse> {
 		this.assertAllowedRange(query);
 		return await this.usageService.getUsers(query);
+	}
+
+	@Get('/projects')
+	@GlobalScope('instanceAi:viewUsage')
+	@Licensed('feat:insights:viewDashboard')
+	async getProjects(
+		_req: AuthenticatedRequest,
+		_res: Response,
+		@Query query: AssistantUsageProjectsQueryDto,
+	): Promise<AssistantUsageProjectsResponse> {
+		this.assertAllowedRange(query);
+		return await this.usageService.getProjects(query);
 	}
 
 	private assertAllowedRange(range: { startDate: Date; endDate: Date }) {

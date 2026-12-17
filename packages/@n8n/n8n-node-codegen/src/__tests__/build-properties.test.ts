@@ -1,13 +1,18 @@
 import type { INodeProperties, INodePropertyOptions } from 'n8n-workflow';
 
-import { buildProperties } from '../build-properties';
+import { buildProperties, renderNodeFiles } from '../build-properties';
 import { N8N_NODE_CONFIG } from '../n8n-node.config';
-import type { OperationRow } from '../types';
+import type { ApiParameter, OperationRow } from '../types';
 import { asDefault, getTag, getWorkflow, parameter, row, workflowId } from './fixtures';
 
 const PARSED_JSON = '={{ typeof $value === "string" ? $value.parseJson() : $value }}';
 
 const build = (...rows: OperationRow[]) => buildProperties(rows, N8N_NODE_CONFIG.spec);
+
+const offsetPaginated = (parameters: ApiParameter[]): OperationRow => ({
+	...row('listFolders', { parameters }),
+	pagination: 'offset',
+});
 
 const named = (properties: INodeProperties[], name: string) =>
 	properties.find((property) => property.name === name);
@@ -127,6 +132,25 @@ describe('buildProperties', () => {
 		});
 	});
 
+	it('should send a header field in Options as a request header with the header name', () => {
+		const properties = build(
+			row('createWorkflow', {
+				method: 'POST',
+				parameters: [
+					parameter('idempotencyKey', { location: 'header', property: 'Idempotency-Key' }),
+				],
+			}),
+		);
+
+		expect(named(properties, 'options')?.options).toEqual([
+			expect.objectContaining({
+				name: 'idempotencyKey',
+				type: 'string',
+				routing: { request: { headers: { 'Idempotency-Key': '={{ $value || undefined }}' } } },
+			}),
+		]);
+	});
+
 	it('should send a request body that is not an object as the whole body', () => {
 		const properties = build(
 			row('updateWorkflowTags', {
@@ -145,6 +169,123 @@ describe('buildProperties', () => {
 			type: 'json',
 			default: '[]',
 			routing: { request: { body: PARSED_JSON } },
+		});
+	});
+
+	it('should start the body as a list when the fields go to the first list element', () => {
+		const properties = build(
+			row('createUser', {
+				method: 'POST',
+				apiPath: '/users',
+				parameters: [
+					parameter('email', { location: 'body', property: '[0].email', required: true }),
+					parameter('role', { location: 'body', property: '[0].role' }),
+				],
+			}),
+		);
+
+		expect(choicesOf(named(properties, 'operation'))[0].routing?.request).toEqual({
+			method: 'POST',
+			url: '/users',
+			body: [],
+		});
+		expect(named(properties, 'email')?.routing).toEqual({
+			send: { type: 'body', property: '[0].email' },
+		});
+	});
+
+	describe('a body with variants', () => {
+		const ofVariant = (values: string[]) => ({ property: 'type', values });
+		const unionRow = () =>
+			row('createDestination', {
+				method: 'POST',
+				parameters: [
+					parameter('type', {
+						location: 'body',
+						required: true,
+						schema: { type: 'string', enum: ['webhook', 'sentry'], default: 'webhook' },
+					}),
+					parameter('url', { location: 'body', required: true, variantOf: ofVariant(['webhook']) }),
+					parameter('method', { location: 'body', variantOf: ofVariant(['webhook']) }),
+					parameter('label', { location: 'body' }),
+					parameter('dsn', { location: 'body', required: true, variantOf: ofVariant(['sentry']) }),
+				],
+			});
+		const showOf = (property?: INodeProperties) => {
+			const { resource, operation, ...rest } = property?.displayOptions?.show ?? {};
+			return rest;
+		};
+
+		it('should give the discriminator a dropdown of the variants with the first one as default', () => {
+			const type = named(build(unionRow()), 'type');
+
+			expect(type).toMatchObject({ type: 'options', required: true, default: 'webhook' });
+			expect(choicesOf(type).map((choice) => choice.value)).toEqual(['sentry', 'webhook']);
+			expect(type?.routing).toEqual({ send: { type: 'body', property: 'type' } });
+		});
+
+		it('should show the required fields of a variant only for that variant', () => {
+			const properties = build(unionRow());
+
+			expect(showOf(named(properties, 'url'))).toEqual({ type: ['webhook'] });
+			expect(showOf(named(properties, 'dsn'))).toEqual({ type: ['sentry'] });
+			expect(named(properties, 'url')?.required).toBe(true);
+		});
+
+		it('should give each variant an Options collection with its own and the shared optional fields', () => {
+			const collections = build(unionRow()).filter((property) => property.name === 'options');
+
+			expect(
+				collections.map((collection) => ({
+					show: showOf(collection),
+					options: (collection.options as INodeProperties[]).map((option) => option.name),
+				})),
+			).toEqual([
+				{ show: { type: ['webhook'] }, options: ['label', 'method'] },
+				{ show: { type: ['sentry'] }, options: ['label'] },
+			]);
+		});
+
+		it('should give variants with the same optional fields one Options collection for every variant', () => {
+			const collections = build(
+				row('createDestination', {
+					method: 'POST',
+					parameters: [
+						parameter('type', {
+							location: 'body',
+							required: true,
+							schema: { type: 'string', enum: ['webhook', 'sentry'], default: 'webhook' },
+						}),
+						parameter('url', {
+							location: 'body',
+							required: true,
+							variantOf: ofVariant(['webhook']),
+						}),
+						parameter('label', { location: 'body' }),
+					],
+				}),
+			).filter((property) => property.name === 'options');
+
+			expect(collections).toHaveLength(1);
+			expect(showOf(collections[0])).toEqual({});
+		});
+
+		it('should give no Options collection to a variant without optional fields', () => {
+			const collections = build(
+				row('createDestination', {
+					method: 'POST',
+					parameters: [
+						parameter('type', {
+							location: 'body',
+							required: true,
+							schema: { type: 'string', enum: ['webhook', 'sentry'], default: 'webhook' },
+						}),
+						parameter('method', { location: 'body', variantOf: ofVariant(['webhook']) }),
+					],
+				}),
+			).filter((property) => property.name === 'options');
+
+			expect(collections.map(showOf)).toEqual([{ type: ['webhook'] }]);
 		});
 	});
 
@@ -216,6 +357,55 @@ describe('buildProperties', () => {
 				displayOptions: { show: expect.objectContaining({ returnAll: [false] }) },
 			}),
 		]);
+	});
+
+	it('should give an operation with offset pagination Return All that pages with skip and take, a number Limit from 1 that sends a string take, and no skip field', () => {
+		const [, operation, returnAll, limit, collection] = build(
+			offsetPaginated([parameter('skip'), parameter('take'), parameter('sortBy')]),
+		);
+
+		expect(choicesOf(operation)[0].routing?.output).toEqual({
+			postReceive: [{ type: 'rootProperty', properties: { property: 'data' } }],
+		});
+		expect(returnAll).toMatchObject({ name: 'returnAll', type: 'boolean', default: false });
+		expect(returnAll.routing).toEqual({
+			send: { paginate: '={{ $value }}' },
+			operations: {
+				pagination: {
+					type: 'offset',
+					properties: {
+						limitParameter: 'take',
+						offsetParameter: 'skip',
+						pageSize: 100,
+						type: 'query',
+					},
+				},
+			},
+		});
+		expect(limit).toMatchObject({
+			displayName: 'Limit',
+			name: 'take',
+			type: 'number',
+			default: 1,
+			description: 'Max number of results to return',
+			typeOptions: { minValue: 1 },
+			routing: { send: { type: 'query', property: 'take' } },
+			displayOptions: { show: { returnAll: [false] } },
+		});
+		expect(collection.options).toEqual([expect.objectContaining({ name: 'sortBy' })]);
+	});
+
+	it('should ask for pages of the take maximum when it is below 100', () => {
+		const [, , returnAll] = build(
+			offsetPaginated([
+				parameter('skip'),
+				parameter('take', { schema: { type: 'integer', maximum: 50 } }),
+			]),
+		);
+
+		expect(returnAll.routing?.operations?.pagination).toMatchObject({
+			properties: { pageSize: 50 },
+		});
 	});
 
 	it('should give each schema type a node field', () => {
@@ -494,6 +684,59 @@ describe('buildProperties', () => {
 				type: 'resourceLocator',
 				routing: { send: { type: 'query', property: 'workflowId' } },
 			}),
+		]);
+	});
+});
+
+describe('renderNodeFiles', () => {
+	const files = renderNodeFiles(
+		buildProperties([getTag], N8N_NODE_CONFIG.spec),
+		['agent', 'tag'],
+		'properties.generated.ts',
+		[getTag],
+	);
+
+	it('should write the entry file and a file for each given resource', () => {
+		expect([...files.keys()]).toEqual([
+			'properties.generated.ts',
+			'agent.generated.ts',
+			'tag.generated.ts',
+		]);
+	});
+
+	it('should write no properties in the file of a resource without operations in the node', () => {
+		expect(files.get('agent.generated.ts')).toBe(
+			"import type { INodeProperties } from 'n8n-workflow';\n\nexport const properties: INodeProperties[] = [];\n",
+		);
+	});
+
+	it('should disable the lint rules of the operations of a resource once at the top of its file', () => {
+		const rows: OperationRow[] = [
+			{
+				...getTag,
+				eslintDisable: [
+					'n8n-nodes-base/node-param-placeholder-miscased-id',
+					'n8n-nodes-base/node-param-description-miscased-id',
+				],
+			},
+			{
+				...row('deleteTag'),
+				resource: getTag.resource,
+				eslintDisable: ['n8n-nodes-base/node-param-description-miscased-id'],
+			},
+			row('getWorkflow'),
+		];
+		const firstLines = [
+			...renderNodeFiles(build(...rows), ['tag', 'workflow'], 'properties.generated.ts', rows),
+		].map(([name, text]) => [name, text.split('\n')[0]]);
+
+		expect(firstLines).toEqual([
+			['properties.generated.ts', "import type { INodeProperties } from 'n8n-workflow';"],
+			[
+				'tag.generated.ts',
+				'/* eslint-disable n8n-nodes-base/node-param-description-miscased-id, n8n-nodes-base/node-param-placeholder-miscased-id */',
+			],
+			['workflow.generated.ts', "import type { INodeProperties } from 'n8n-workflow';"],
 		]);
 	});
 });

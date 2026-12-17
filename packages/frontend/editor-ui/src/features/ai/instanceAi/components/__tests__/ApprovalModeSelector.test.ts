@@ -18,11 +18,11 @@ vi.mock('@n8n/composables/useTelemetry', () => ({
 
 const renderComponent = createComponentRenderer(ApprovalModeSelector);
 
-function setup(state: { approvalMode: 'manual' | 'auto'; approvalModesAvailable: boolean }) {
+function setup(state: { approvalMode: 'manual' | 'auto'; preferencesLoaded: boolean }) {
 	const pinia = createTestingPinia();
 	const store = mockedStore(useInstanceAiSettingsStore);
 	store.approvalMode = state.approvalMode;
-	store.approvalModesAvailable = state.approvalModesAvailable;
+	store.preferencesLoaded = state.preferencesLoaded;
 	store.setApprovalMode.mockResolvedValue(true);
 	return { pinia, store };
 }
@@ -32,8 +32,8 @@ describe('ApprovalModeSelector', () => {
 		vi.clearAllMocks();
 	});
 
-	it('renders nothing while approval modes are not available', () => {
-		const { pinia } = setup({ approvalMode: 'manual', approvalModesAvailable: false });
+	it('renders nothing until the preferences load', () => {
+		const { pinia } = setup({ approvalMode: 'manual', preferencesLoaded: false });
 
 		const { queryByTestId } = renderComponent({ pinia });
 
@@ -41,7 +41,7 @@ describe('ApprovalModeSelector', () => {
 	});
 
 	it('loads the preferences when it mounts', () => {
-		const { pinia, store } = setup({ approvalMode: 'manual', approvalModesAvailable: false });
+		const { pinia, store } = setup({ approvalMode: 'manual', preferencesLoaded: false });
 
 		renderComponent({ pinia });
 
@@ -49,7 +49,7 @@ describe('ApprovalModeSelector', () => {
 	});
 
 	it('shows the current mode on a button whose name starts with the visible text', () => {
-		const { pinia } = setup({ approvalMode: 'auto', approvalModesAvailable: true });
+		const { pinia } = setup({ approvalMode: 'auto', preferencesLoaded: true });
 
 		const { getByRole } = renderComponent({ pinia });
 
@@ -59,7 +59,7 @@ describe('ApprovalModeSelector', () => {
 	});
 
 	it('marks the current mode in the menu', async () => {
-		const { pinia } = setup({ approvalMode: 'manual', approvalModesAvailable: true });
+		const { pinia } = setup({ approvalMode: 'manual', preferencesLoaded: true });
 		const { getByRole } = renderComponent({ pinia });
 
 		await userEvent.click(getByRole('button', { name: /approval mode/ }));
@@ -75,7 +75,7 @@ describe('ApprovalModeSelector', () => {
 	});
 
 	it('shows the check only on the current mode', async () => {
-		const { pinia } = setup({ approvalMode: 'auto', approvalModesAvailable: true });
+		const { pinia } = setup({ approvalMode: 'auto', preferencesLoaded: true });
 		const { getByRole } = renderComponent({ pinia });
 
 		await userEvent.click(getByRole('button', { name: /approval mode/ }));
@@ -87,7 +87,7 @@ describe('ApprovalModeSelector', () => {
 	});
 
 	it('saves a new mode and tracks the change', async () => {
-		const { pinia, store } = setup({ approvalMode: 'manual', approvalModesAvailable: true });
+		const { pinia, store } = setup({ approvalMode: 'manual', preferencesLoaded: true });
 		const { getByRole } = renderComponent({ pinia, props: { threadId: 'thread-1' } });
 
 		await userEvent.click(getByRole('button', { name: /approval mode/ }));
@@ -102,7 +102,7 @@ describe('ApprovalModeSelector', () => {
 	});
 
 	it('picks a mode with the keyboard', async () => {
-		const { pinia, store } = setup({ approvalMode: 'manual', approvalModesAvailable: true });
+		const { pinia, store } = setup({ approvalMode: 'manual', preferencesLoaded: true });
 		const { getByRole } = renderComponent({ pinia });
 
 		getByRole('button', { name: /approval mode/ }).focus();
@@ -117,7 +117,7 @@ describe('ApprovalModeSelector', () => {
 	});
 
 	it('does not track a change that failed to save', async () => {
-		const { pinia, store } = setup({ approvalMode: 'manual', approvalModesAvailable: true });
+		const { pinia, store } = setup({ approvalMode: 'manual', preferencesLoaded: true });
 		store.setApprovalMode.mockResolvedValue(false);
 		const { getByRole } = renderComponent({ pinia });
 

@@ -31,6 +31,8 @@ on:
         type: number
         default: 20
 
+permissions: {}
+
 jobs:
   verify:
     runs-on: ubuntu-latest

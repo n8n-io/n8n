@@ -1,8 +1,10 @@
 /* eslint-disable import-x/no-extraneous-dependencies, @typescript-eslint/no-unsafe-assignment -- test-only patterns: @vue/test-utils is a transitive devDep, mock reads */
 import { describe, it, expect, vi } from 'vitest';
 import { mount } from '@vue/test-utils';
+import { computed } from 'vue';
 import type { TimelineItem } from '../session-timeline.types';
 import SessionTimelineRow from '../components/SessionTimelineRow.vue';
+import { SESSION_TIMELINE_FIX_ERRORS_KEY } from '@/features/agents/components/agentChatInjectionKeys';
 
 vi.mock('vue-router', () => ({
 	useRouter: () => ({ resolve: () => ({ href: '/wf/1' }) }),
@@ -176,6 +178,65 @@ describe('SessionTimelineRow', () => {
 		const wrapper = await renderComponent(item({ kind: 'tool', toolSuccess: undefined }));
 		expect(wrapper.find('[data-icon="circle-alert"][data-color="danger"]').exists()).toBe(false);
 	});
+
+	it.each([
+		{
+			label: 'a failed execution',
+			row: { kind: 'execution-error', executionStatus: 'error' },
+			shown: true,
+		},
+		{ label: 'a successful tool call', row: { kind: 'tool', toolSuccess: true }, shown: false },
+		{ label: 'a skill', row: { kind: 'skill', skillName: 'Triage' }, shown: false },
+		{ label: 'a user message', row: { kind: 'user', content: 'hello' }, shown: false },
+	] as const)('shows the Fix with Assistant button for $label: $shown', ({ row, shown }) => {
+		const wrapper = mount(SessionTimelineRow, {
+			props: { item: item(row), selected: false },
+			global: {
+				stubs: STUBS,
+				provide: {
+					[SESSION_TIMELINE_FIX_ERRORS_KEY as symbol]: {
+						isAvailable: computed(() => true),
+						fixErrors: vi.fn(),
+					},
+				},
+			},
+		});
+
+		expect(wrapper.find('[data-test-id="timeline-execution-error-fix"]').exists()).toBe(shown);
+	});
+
+	it.each([
+		{ toolSuccess: false, available: true, shown: true },
+		{ toolSuccess: false, available: false, shown: false },
+		{ toolSuccess: true, available: true, shown: false },
+	])(
+		'shows the expanded capability action with toolSuccess=$toolSuccess and Assistant availability=$available: $shown',
+		async ({ toolSuccess, available, shown }) => {
+			const fixErrors = vi.fn();
+			const wrapper = mount(SessionTimelineRow, {
+				props: { item: item({ toolSuccess }), selected: false },
+				global: {
+					stubs: STUBS,
+					provide: {
+						[SESSION_TIMELINE_FIX_ERRORS_KEY as symbol]: {
+							isAvailable: computed(() => available),
+							fixErrors,
+						},
+					},
+				},
+			});
+			const selector = '[data-test-id="timeline-capability-error-fix"]';
+
+			expect(wrapper.find(selector).exists()).toBe(false);
+			await wrapper.get('button[aria-expanded]').trigger('click');
+			const button = wrapper.find(selector);
+			expect(button.exists()).toBe(shown);
+			if (shown) {
+				await button.trigger('click');
+				expect(fixErrors).toHaveBeenCalledOnce();
+			}
+		},
+	);
 
 	it('does not render the failure icon for non-tool kinds', async () => {
 		const wrapper = await renderComponent(item({ kind: 'user', toolSuccess: false }));

@@ -10,6 +10,9 @@ const NPM_REGISTRY = 'https://registry.npmjs.org';
 const DEFAULT_CONCURRENCY = 8;
 const DEFAULT_RETRIES = 2;
 const DEFAULT_RETRY_DELAY_MS = 1000;
+const STAGED_CONFLICT_MAX_ATTEMPTS = 5;
+const STAGED_CONFLICT_BASE_DELAY_MS = 60_000;
+const STAGED_CONFLICT_PHRASE = 'cannot publish over previously staged version';
 const RUNTIME_DEPENDENCY_SECTIONS = ['dependencies', 'peerDependencies', 'optionalDependencies'];
 
 /**
@@ -184,6 +187,95 @@ export function buildPnpmPublishArgs(publishedPackages, extraArgs) {
 	];
 }
 
+/**
+ * Detect npm's 409 staged-version conflict in pnpm output, tolerating ANSI
+ * escapes and pnpm's wrapped error box characters.
+ *
+ * @param {string} output
+ * @returns {boolean}
+ */
+export function isStagedVersionConflictOutput(output) {
+	const normalized = output
+		// biome-ignore lint/suspicious/noControlCharactersInRegex: strip ANSI escape codes
+		.replace(/\u001b\[[0-9;]*m/g, '')
+		.replace(/[│×]/g, ' ')
+		.replace(/\s+/g, ' ')
+		.toLowerCase();
+	return normalized.includes(STAGED_CONFLICT_PHRASE);
+}
+
+/**
+ * Spawn pnpm publish while streaming output to the parent stdio and capturing
+ * it so callers can inspect errors.
+ *
+ * @param {string} pnpmBin
+ * @param {string[]} args
+ * @returns {Promise<{ exitCode: number, output: string }>}
+ */
+function runPnpmPublishOnce(pnpmBin, args) {
+	return new Promise((resolve, reject) => {
+		const child = spawn(pnpmBin, args, { stdio: ['inherit', 'pipe', 'pipe'] });
+		let output = '';
+
+		child.stdout.on('data', (chunk) => {
+			process.stdout.write(chunk);
+			output += chunk.toString('utf8');
+		});
+		child.stderr.on('data', (chunk) => {
+			process.stderr.write(chunk);
+			output += chunk.toString('utf8');
+		});
+		child.on('error', reject);
+		child.on('close', (code, signal) => {
+			if (signal) reject(new Error(`pnpm publish terminated by signal ${signal}`));
+			else resolve({ exitCode: code ?? 1, output });
+		});
+	});
+}
+
+/**
+ * Run pnpm publish and retry with linear backoff when npm rejects a package
+ * with 409 "Cannot publish over previously staged version" during its
+ * publish-time scan window.
+ *
+ * @param {string} pnpmBin
+ * @param {string[]} args
+ * @param {{
+ *   maxAttempts?: number,
+ *   baseDelayMs?: number,
+ *   runOnce?: (bin: string, cliArgs: string[]) => Promise<{ exitCode: number, output: string }>,
+ *   sleep?: (ms: number) => Promise<void>,
+ * }} [options]
+ * @returns {Promise<number>}
+ */
+export async function runPnpmPublishWithRetry(
+	pnpmBin,
+	args,
+	{
+		maxAttempts = STAGED_CONFLICT_MAX_ATTEMPTS,
+		baseDelayMs = STAGED_CONFLICT_BASE_DELAY_MS,
+		runOnce = runPnpmPublishOnce,
+		sleep = delay,
+	} = {},
+) {
+	for (let attempt = 1; attempt <= maxAttempts; attempt++) {
+		const { exitCode, output } = await runOnce(pnpmBin, args);
+		if (exitCode === 0) return 0;
+
+		if (!isStagedVersionConflictOutput(output) || attempt >= maxAttempts) {
+			return exitCode;
+		}
+
+		const waitMs = baseDelayMs * attempt;
+		console.warn(
+			`npm returned 409 "previously staged version" (attempt ${attempt}/${maxAttempts}). Waiting ${Math.round(waitMs / 1000)}s for registry metadata to catch up before retrying...`,
+		);
+		await sleep(waitMs);
+	}
+
+	return 1;
+}
+
 async function main() {
 	const rawArgs = process.argv.slice(2);
 	const checkOnly = rawArgs.includes('--check-only');
@@ -220,14 +312,7 @@ async function main() {
 	const pnpmBin = pnpmHomeBin && existsSync(pnpmHomeBin) ? pnpmHomeBin : 'pnpm';
 	const args = buildPnpmPublishArgs(published, extraArgs);
 
-	const exitCode = await new Promise((resolve, reject) => {
-		const child = spawn(pnpmBin, args, { stdio: 'inherit' });
-		child.on('error', reject);
-		child.on('close', (code, signal) => {
-			if (signal) reject(new Error(`pnpm publish terminated by signal ${signal}`));
-			else resolve(code ?? 1);
-		});
-	});
+	const exitCode = await runPnpmPublishWithRetry(pnpmBin, args);
 
 	if (exitCode !== 0) {
 		process.exit(exitCode);

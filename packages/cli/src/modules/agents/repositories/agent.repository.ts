@@ -30,6 +30,8 @@ import { DataSource, In, IsNull, Not, type SelectQueryBuilder } from '@n8n/typeo
 import { randomUUID } from 'node:crypto';
 import type { QueryDeepPartialEntity } from '@n8n/typeorm/query-builder/QueryPartialEntity';
 
+import { AgentKnowledgeDependency } from '@/modules/knowledge/entities';
+
 import {
 	Agent,
 	isProjectAgent,
@@ -62,6 +64,12 @@ const projectScope = 'project' as const;
 const projectScopeSql = "agent.scope = 'project'";
 /** The same filter for UPDATE builders, which have no `agent` alias. */
 const projectScopeUpdateSql = "scope = 'project'";
+
+export interface AgentVectorStoreCount {
+	agentId: string;
+	published: boolean;
+	vectorStoreCount: number;
+}
 
 export interface PublishedAgentVectorStores {
 	agentId: string;
@@ -165,14 +173,18 @@ export class AgentRepository extends BaseRepository<Agent> {
 		});
 	}
 
-	async lockForVersionCapture(id: string, ctx: OperationContext): Promise<Agent | null> {
-		const manager = this.managerFor(ctx);
-		const agent = await manager.findOne(Agent, {
+	async lockForEdit(id: string, ctx: OperationContext): Promise<Agent | null> {
+		return await this.managerFor(ctx).findOne(Agent, {
 			where: { id, scope: projectScope },
 			...(this.manager.connection.options.type === 'postgres'
 				? { lock: { mode: 'pessimistic_write' as const } }
 				: {}),
 		});
+	}
+
+	async lockForVersionCapture(id: string, ctx: OperationContext): Promise<Agent | null> {
+		const manager = this.managerFor(ctx);
+		const agent = await this.lockForEdit(id, ctx);
 
 		if (agent && !agent.versionId) {
 			agent.versionId = randomUUID();
@@ -190,8 +202,8 @@ export class AgentRepository extends BaseRepository<Agent> {
 		return await this.managerFor(ctx).existsBy(Agent, { id, revision });
 	}
 
-	async findByProjectId(projectId: string): Promise<ProjectAgent[]> {
-		const agents = await this.find({
+	async findByProjectId(projectId: string, ctx: OperationContext = {}): Promise<ProjectAgent[]> {
+		const agents = await this.managerFor(ctx).find(Agent, {
 			where: { projectId, scope: projectScope },
 			relations: { activeVersion: true },
 			order: { updatedAt: 'DESC' },
@@ -345,8 +357,8 @@ export class AgentRepository extends BaseRepository<Agent> {
 
 		query.leftJoinAndSelect('agent.tags', 'tags');
 
-		// Only cross-project consumers (MCP settings) label each agent by its home
-		// project; the overview lists don't read it, so they skip the extra join.
+		// Cross-project consumers label each agent by its home project. Project-specific
+		// lists do not read it, so they skip the extra join.
 		if (withProject) {
 			query.leftJoinAndSelect('agent.project', 'project');
 		}
@@ -646,9 +658,13 @@ export class AgentRepository extends BaseRepository<Agent> {
 	 * published snapshot (or `null`) in a single query, which is what the publish button uses
 	 * to compute its state (published vs. unpublished, has changes vs. up to date).
 	 */
-	async findByIdAndProjectId(id: string, projectId: string): Promise<ProjectAgent | null> {
+	async findByIdAndProjectId(
+		id: string,
+		projectId: string,
+		ctx: OperationContext = {},
+	): Promise<ProjectAgent | null> {
 		return projectAgentOrNull(
-			await this.findOne({
+			await this.managerFor(ctx).findOne(Agent, {
 				where: { id, projectId, scope: projectScope },
 				relations: { activeVersion: true, tags: true },
 			}),
@@ -907,14 +923,73 @@ export class AgentRepository extends BaseRepository<Agent> {
 
 	async findSummariesByIds(
 		ids: string[],
+		{ includeArchived = true }: { includeArchived?: boolean } = {},
 	): Promise<Array<ProjectScoped<Pick<Agent, 'id' | 'name' | 'projectId'>>>> {
 		if (ids.length === 0) return [];
 
 		const agents = await this.find({
 			select: ['id', 'name', 'projectId'],
-			where: { id: In(ids), scope: projectScope },
+			where: {
+				id: In(ids),
+				scope: projectScope,
+				...(includeArchived ? {} : { isArchived: false }),
+			},
 		});
 		return agents.filter(isProjectAgent);
+	}
+
+	/**
+	 * Unarchived agents per knowledge collection.
+	 * A collection that no unarchived agent uses has no entry in the map.
+	 */
+	async countUnarchivedByKnowledgeCollection(
+		collectionIds: string[],
+	): Promise<Map<string, number>> {
+		const counts = await this.countUnarchivedAndPublishedByKnowledgeCollection(collectionIds);
+
+		return new Map([...counts].map(([collectionId, { agentCount }]) => [collectionId, agentCount]));
+	}
+
+	/**
+	 * Unarchived agents and, of these, published agents per knowledge collection.
+	 * A collection that no unarchived agent uses has no entry in the map.
+	 */
+	async countUnarchivedAndPublishedByKnowledgeCollection(
+		collectionIds: string[],
+	): Promise<Map<string, { agentCount: number; publishedAgentCount: number }>> {
+		if (collectionIds.length === 0) {
+			return new Map();
+		}
+
+		const rows = await this.manager
+			.createQueryBuilder(AgentKnowledgeDependency, 'dependency')
+			.innerJoin(Agent, 'agent', 'agent.id = dependency.agentId')
+			.select('dependency.knowledgeCollectionId', 'collectionId')
+			.addSelect('COUNT(*)', 'agentCount')
+			.addSelect(
+				'SUM(CASE WHEN agent.activeVersionId IS NOT NULL THEN 1 ELSE 0 END)',
+				'publishedAgentCount',
+			)
+			.where('dependency.knowledgeCollectionId IN (:...collectionIds)', { collectionIds })
+			.andWhere('agent.isArchived = :isArchived', { isArchived: false })
+			.andWhere(projectScopeSql)
+			.groupBy('dependency.knowledgeCollectionId')
+			.getRawMany<{
+				collectionId: string;
+				agentCount: number | string;
+				publishedAgentCount: number | string | null;
+			}>();
+
+		// PostgreSQL returns COUNT and SUM as strings.
+		return new Map(
+			rows.map((row) => [
+				row.collectionId,
+				{
+					agentCount: Number(row.agentCount),
+					publishedAgentCount: Number(row.publishedAgentCount ?? 0),
+				},
+			]),
+		);
 	}
 
 	async findByIdInProjects(id: string, projectIds: string[]): Promise<ProjectAgent | null> {
@@ -1315,6 +1390,24 @@ export class AgentRepository extends BaseRepository<Agent> {
 		await this.serviceAccountRepository.rename(previous.identityId, name, ctx);
 	}
 
+	/** The project agents among `ids`, archived agents included. */
+	async findNamesAndProjectsByIds(
+		ids: string[],
+		ctx: OperationContext,
+	): Promise<Array<ProjectScoped<Pick<Agent, 'id' | 'name' | 'projectId' | 'isArchived'>>>> {
+		const agents: Array<Pick<Agent, 'id' | 'name' | 'projectId' | 'isArchived'>> = [];
+		// In batches: a collection can have more agents than SQLite allows bound parameters.
+		for (const chunk of chunkIds([...new Set(ids)])) {
+			agents.push(
+				...(await this.managerFor(ctx).find(Agent, {
+					where: { id: In(chunk) },
+					select: ['id', 'name', 'projectId', 'isArchived'],
+				})),
+			);
+		}
+		return agents.filter(isProjectAgent);
+	}
+
 	/** The project of each agent, to send an update push to the right project. */
 	async findProjectIdsByIds(
 		ids: string[],
@@ -1374,6 +1467,47 @@ export class AgentRepository extends BaseRepository<Agent> {
 				(vectorStore) => vectorStore.provider,
 			),
 		}));
+	}
+
+	/**
+	 * Returns up to `limit` unarchived project agents, sorted by id.
+	 * A published agent counts the vector stores of its published version. An unpublished agent counts those of its draft.
+	 * To read the next page, pass the last `agentId` of this page as `afterId`.
+	 */
+	async findUnarchivedVectorStoreCountsPage(
+		afterId: string | null,
+		limit: number,
+	): Promise<AgentVectorStoreCount[]> {
+		const query = this.createQueryBuilder('agent')
+			.leftJoin('agent.activeVersion', 'activeVersion')
+			.select([
+				'agent.id',
+				'agent.activeVersionId',
+				'agent.schema',
+				'activeVersion.versionId',
+				'activeVersion.schema',
+			])
+			.where(projectScopeSql)
+			.andWhere('agent.isArchived = :isArchived', { isArchived: false })
+			.orderBy('agent.id', 'ASC')
+			.limit(limit);
+
+		if (afterId) {
+			query.andWhere('agent.id > :afterId', { afterId });
+		}
+
+		const agents = await query.getMany();
+
+		return agents.map((agent) => {
+			const published = agent.activeVersionId !== null && agent.activeVersionId !== undefined;
+			const schema = published ? agent.activeVersion?.schema : agent.schema;
+
+			return {
+				agentId: agent.id,
+				published,
+				vectorStoreCount: schema?.vectorStores?.length ?? 0,
+			};
+		});
 	}
 }
 

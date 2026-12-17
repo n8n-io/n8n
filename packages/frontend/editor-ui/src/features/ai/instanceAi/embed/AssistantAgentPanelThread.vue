@@ -72,6 +72,12 @@ import {
 	formatAgentPreviewContextLabel,
 } from '../instanceAi.handoffContext';
 import { useInstanceAiSettingsStore } from '../instanceAiSettings.store';
+import { useAssistantSandboxFilesFlag } from '../composables/useAssistantSandboxFilesFlag';
+import {
+	provideAssistantSessionFiles,
+	useAssistantSessionFiles,
+} from '@/features/ai/instanceAi/composables/useAssistantSessionFiles';
+import InstanceAiArtifactsPanel from '@/features/ai/instanceAi/components/InstanceAiArtifactsPanel.vue';
 import { resolveAuthorship } from '../prefills';
 import { useBuiltWorkflowViewedTelemetry } from '@/features/ai/instanceAi/useBuiltWorkflowViewedTelemetry';
 
@@ -86,8 +92,12 @@ const props = withDefaults(
 		visible?: boolean;
 		composerHeight?: string;
 		beforeSend?: () => Promise<void>;
+		/** Centers the empty state and the composer until the new thread gets its first message. */
+		centerEmptyState?: boolean;
+		/** Shows the artifacts panel over the chat. */
+		showArtifactsPanel?: boolean;
 	}>(),
-	{ visible: true },
+	{ visible: true, centerEmptyState: false, showArtifactsPanel: false },
 );
 
 const emit = defineEmits<{
@@ -108,6 +118,7 @@ provide(ASSISTANT_AGENT_THREAD_ID, props.threadId);
 provide(ASSISTANT_AGENT_PROJECT_ID, props.subject.projectId);
 
 const i18n = useI18n();
+const sessionFilesEnabled = useAssistantSandboxFilesFlag();
 const rootStore = useRootStore();
 const settingsStore = useInstanceAiSettingsStore();
 const threadsStore = useAssistantAgentThreadsStore();
@@ -253,6 +264,15 @@ const thread = useAssistantArtifactThread({
 	},
 });
 provideArtifactThread(thread);
+provideAssistantSessionFiles(
+	useAssistantSessionFiles({
+		projectId: () => props.subject.projectId,
+		threadId: () => props.threadId,
+		enabled: sessionFilesEnabled,
+		isNewSession,
+		isStreaming: () => panel.value?.isStreaming ?? false,
+	}),
+);
 useBuiltWorkflowViewedTelemetry({
 	threadId: props.threadId,
 	artifactTurns: () => thread.artifactTurns,
@@ -292,7 +312,12 @@ provide(
 	}),
 );
 
+const hasTasks = computed(() => (thread.currentTasks?.tasks.length ?? 0) > 0);
+const artifactsPanelSlot = useTemplateRef<HTMLElement>('artifactsPanelSlot');
+
 defineExpose({
+	hasTasks,
+	artifactsPanelSlot,
 	focus: () => panel.value?.focusInput(),
 	isDirty: () => panel.value?.isDirty() ?? false,
 	applyHandoff(context: InstanceAiHandoffContext, initialDraft?: PendingComposerDraft) {
@@ -317,76 +342,117 @@ defineExpose({
 </script>
 
 <template>
-	<AgentChatPanel
-		ref="panel"
-		:project-id="props.subject.projectId"
-		:agent-id="ASSISTANT_AGENT_ID"
-		mode="inline"
-		:continue-session-id="props.threadId"
-		:new-session="isNewSession"
-		:agent-config="agentConfig"
-		empty-state-icon="n8n-assistant"
-		:accepted-mime-types="ASSISTANT_AGENT_ACCEPTED_MIME_TYPES"
-		agent-status="production"
-		:connected-triggers="[]"
-		channel="system"
-		:client-context="clientContext"
-		:interaction-extensions="interactionExtensions"
-		:steer-open-cards="false"
-		:before-send="props.beforeSend"
-		:placeholder="props.placeholder"
-		:placeholder-preview="props.placeholderPreview"
-		:visible="props.visible"
-		autofocus
-		:composer-height="props.composerHeight"
-		:max-length="EXTENDED_PROMPT_MAX_LENGTH"
-		data-test-id="instance-ai-embed-assistant-agent-thread"
-		@content-change="emit('content-change', $event)"
-		@session-created="onSessionCreated"
-		@message-sending="onMessageSending"
-		@stream-event="turnTelemetry.handleStreamEvent"
-		@draft-cleared="onDraftCleared"
-		@message-accepted="onMessageAccepted"
-		@update:streaming="onStreamingChange"
-	>
-		<template v-if="slots.empty" #empty-state>
-			<div :class="$style.emptyState">
-				<slot name="empty" />
-			</div>
-		</template>
-		<template #message-actions="{ executionId }">
-			<N8nChatRating
-				v-if="feedback.isRateable(executionId)"
-				:rating="feedback.ratingOf(executionId)"
-				@rate="feedback.rate(executionId, $event)"
-			/>
-		</template>
-		<template v-if="handoffChip" #composer-attachments>
-			<InstanceAiResourceChip
-				:label="handoffChip.label"
-				:icon="handoffChip.icon"
-				:remove-label="i18n.baseText('generic.close')"
-				test-id="instance-ai-handoff-context-chip"
-				remove-test-id="instance-ai-handoff-context-chip-dismiss"
-				removable
-				@remove="dismissHandoff"
-			/>
-		</template>
-		<template v-if="slots['composer-header']" #composer-header>
-			<slot name="composer-header" />
-		</template>
-		<template #footer-start>
-			<ApprovalModeSelector :thread-id="props.threadId" />
-		</template>
-		<template v-if="slots['composer-footer']" #composer-footer>
-			<slot name="composer-footer" />
-		</template>
-	</AgentChatPanel>
+	<div :class="$style.thread">
+		<AgentChatPanel
+			ref="panel"
+			:class="$style.chat"
+			:project-id="props.subject.projectId"
+			:agent-id="ASSISTANT_AGENT_ID"
+			mode="inline"
+			:continue-session-id="props.threadId"
+			:new-session="isNewSession"
+			:center-empty-state="props.centerEmptyState"
+			:animate-composer-move="props.centerEmptyState"
+			:agent-config="agentConfig"
+			empty-state-icon="n8n-assistant"
+			:accepted-mime-types="ASSISTANT_AGENT_ACCEPTED_MIME_TYPES"
+			agent-status="production"
+			:connected-triggers="[]"
+			channel="system"
+			:client-context="clientContext"
+			:interaction-extensions="interactionExtensions"
+			:steer-open-cards="false"
+			:before-send="props.beforeSend"
+			:placeholder="props.placeholder"
+			:placeholder-preview="props.placeholderPreview"
+			:visible="props.visible"
+			autofocus
+			:composer-height="props.composerHeight"
+			:max-length="EXTENDED_PROMPT_MAX_LENGTH"
+			data-test-id="instance-ai-embed-assistant-agent-thread"
+			@content-change="emit('content-change', $event)"
+			@session-created="onSessionCreated"
+			@message-sending="onMessageSending"
+			@stream-event="turnTelemetry.handleStreamEvent"
+			@draft-cleared="onDraftCleared"
+			@message-accepted="onMessageAccepted"
+			@update:streaming="onStreamingChange"
+		>
+			<template v-if="slots.empty" #empty-state>
+				<div :class="$style.emptyState">
+					<slot name="empty" />
+				</div>
+			</template>
+			<template #message-actions="{ executionId }">
+				<N8nChatRating
+					v-if="feedback.isRateable(executionId)"
+					:rating="feedback.ratingOf(executionId)"
+					@rate="feedback.rate(executionId, $event)"
+				/>
+			</template>
+			<template v-if="handoffChip" #composer-attachments>
+				<InstanceAiResourceChip
+					:label="handoffChip.label"
+					:icon="handoffChip.icon"
+					:remove-label="i18n.baseText('generic.close')"
+					test-id="instance-ai-handoff-context-chip"
+					remove-test-id="instance-ai-handoff-context-chip-dismiss"
+					removable
+					@remove="dismissHandoff"
+				/>
+			</template>
+			<template v-if="slots['composer-header']" #composer-header>
+				<slot name="composer-header" />
+			</template>
+			<template #footer-start>
+				<ApprovalModeSelector :thread-id="props.threadId" />
+			</template>
+			<template v-if="slots['composer-footer']" #composer-footer>
+				<slot name="composer-footer" />
+			</template>
+		</AgentChatPanel>
+		<div
+			v-if="props.showArtifactsPanel"
+			ref="artifactsPanelSlot"
+			:class="$style.artifactsPanelSlot"
+			data-test-id="instance-ai-embed-artifacts-panel"
+		>
+			<InstanceAiArtifactsPanel hide-artifacts />
+		</div>
+	</div>
 </template>
 
 <style lang="scss" module>
-/* Matches the message list padding of `InstanceAiConversation`. */
+.thread {
+	position: relative;
+	display: flex;
+	min-width: 0;
+	min-height: 0;
+}
+
+.chat {
+	flex: 1;
+	min-width: 0;
+}
+
+/* Floats over the chat, as the narrow layout of the full Assistant view does. */
+.artifactsPanelSlot {
+	position: absolute;
+	top: 0;
+	right: 0;
+	z-index: 4;
+	display: flex;
+	max-height: calc(100% - var(--spacing--sm));
+	overflow: hidden;
+	/* Keeps the transparent right padding of the panel off the chat scrollbar. */
+	clip-path: inset(0 var(--spacing--2xs) 0 0);
+}
+
+/* Matches the conversation column width and `InstanceAiConversation` message list padding. */
 .emptyState {
+	width: 100%;
+	max-width: var(--agent-chat-max-width, 800px);
+	margin: 0 auto;
 	padding: var(--spacing--sm) var(--spacing--lg);
 }
 </style>

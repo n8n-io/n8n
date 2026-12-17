@@ -11,7 +11,7 @@ import type { RunnableConfig } from '@langchain/core/runnables';
 import type { StructuredTool } from '@langchain/core/tools';
 import { interrupt } from '@langchain/langgraph';
 import { createAgent } from 'langchain';
-import { z } from 'zod';
+import { z } from 'zod/v3';
 
 import { buildPlannerPrompt, buildPlannerContext } from '@/prompts';
 import type { DiscoveryContext } from '@/types/discovery-types';

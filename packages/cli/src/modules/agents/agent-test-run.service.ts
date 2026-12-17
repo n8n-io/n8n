@@ -7,6 +7,7 @@ import {
 import type { ApprovalSuspendPayload } from '@n8n/agents/tool';
 import {
 	N8N_CHAT_INTEGRATION_TYPE,
+	unwrapToolCatalogCall,
 	type AgentChatMode,
 	type ToolCallSimulation,
 } from '@n8n/api-types';
@@ -49,7 +50,7 @@ export type PrepareDraftRunResult =
 
 interface DraftRunState {
 	response: string;
-	toolCallInputs: Map<string, unknown>;
+	toolCallInputs: Map<string, { toolName: string; input: unknown }>;
 	simulatedToolCalls: SimulatedToolCall[];
 	localToolCalls: LocalToolCall[];
 	suspensions: AgentTestRunSuspension[];
@@ -103,7 +104,7 @@ export interface ResumePreparedDraftRunInput
 }
 
 type ExecuteDraftRunInput = PrepareDraftRunInput &
-	Pick<ExecuteForChatConfig, 'message' | 'user' | 'source' | 'abortSignal'> &
+	Pick<ExecuteForChatConfig, 'message' | 'user' | 'source' | 'abortSignal' | 'modelOverride'> &
 	Pick<ExecutePreparedDraftRunInput, 'chatMode'>;
 
 interface ResumeDraftRunInput
@@ -592,15 +593,16 @@ export class AgentTestRunService {
 		const simulation = session.takeDecision(chunk.toolCallId);
 		// Only the session knows which calls were local: a call with no decision may have sent nothing.
 		const local = session.takeLocalCall(chunk.toolCallId);
+		const recorded = state.toolCallInputs.get(chunk.toolCallId);
+		const toolName = recorded?.toolName ?? chunk.toolName;
 		if (!simulation) {
-			if (local)
-				state.localToolCalls.push({ toolCallId: chunk.toolCallId, toolName: chunk.toolName });
+			if (local) state.localToolCalls.push({ toolCallId: chunk.toolCallId, toolName });
 			return chunk;
 		}
-		const input = state.toolCallInputs.get(chunk.toolCallId);
+		const input = recorded?.input;
 		state.simulatedToolCalls.push({
 			toolCallId: chunk.toolCallId,
-			toolName: chunk.toolName,
+			toolName,
 			...simulation,
 			...(input !== undefined ? { input } : {}),
 		});
@@ -632,7 +634,8 @@ export class AgentTestRunService {
 		}
 		if (state.errorChunk) return;
 		if (chunk.type === 'tool-call') {
-			state.toolCallInputs.set(chunk.toolCallId, chunk.input);
+			const { toolName, args } = unwrapToolCatalogCall(chunk.toolName, chunk.input);
+			state.toolCallInputs.set(chunk.toolCallId, { toolName, input: args });
 		} else if (chunk.type === 'text-delta') {
 			state.response += chunk.delta;
 		} else if (chunk.type === 'finish' && chunk.finishReason === 'max-iterations') {

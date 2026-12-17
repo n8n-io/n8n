@@ -9,6 +9,9 @@ concurrency:
   group: ci-${{ github.event.pull_request.number || github.event.merge_group.head_sha || github.ref }}
   cancel-in-progress: true
 
+permissions:
+  contents: read
+
 jobs:
   # Skip all CI on upper-stack draft PRs (draft targeting a non-trunk/non-release branch)
   # unless opted in with `run-ci`. Runs automatically when promoted to master or marked ready.
@@ -60,6 +63,7 @@ jobs:
       engine_e2e: ${{ fromJSON(steps.ci-filter.outputs.results)['engine-e2e'] == true }}
       engine_parity: ${{ fromJSON(steps.ci-filter.outputs.results)['engine-parity'] == true }}
       instance_ai_workflow_eval: ${{ fromJSON(steps.ci-filter.outputs.results)['instance-ai-workflow-eval'] == true }}
+      visual: ${{ fromJSON(steps.ci-filter.outputs.results).visual == true }}
       commit_sha: ${{ steps.commit-sha.outputs.sha }}
       affected_base: ${{ steps.affected-base.outputs.sha }}
       affected_head: ${{ steps.affected-base.outputs.head }}
@@ -71,7 +75,7 @@ jobs:
       lockfile_impact: ${{ steps.affected-packages.outputs.lockfile-impact }}
       changed_files: ${{ steps.ci-filter.outputs.changed-files }}
     steps:
-      - uses: useblacksmith/checkout@bcec731f1eb1367240608d1c889a75b96db6ec53 # v1.5.0
+      - uses: useblacksmith/checkout@75c49b6ed30ce59336e9252425796cfcfac155f8 # v1.8.3
         with:
           # Use merge_group SHA when in merge queue, otherwise PR merge ref
           ref: ${{ github.event_name == 'merge_group' && github.event.merge_group.head_sha || format('refs/pull/{0}/merge', github.event.pull_request.number) }}
@@ -94,7 +98,7 @@ jobs:
           github-token: ${{ secrets.GITHUB_TOKEN }}
 
       - name: Check for relevant changes
-        uses: ./.github/actions/ci-filter
+        uses: n8n-io/github-actions/ci-filter@d3c50566b35c87930e92b7070b406eec0e1a4824 # v1.0.0
         id: ci-filter
         with:
           mode: filter
@@ -123,7 +127,7 @@ jobs:
           } >> "$GITHUB_STEP_SUMMARY"
 
       - name: Setup and Build
-        if: fromJSON(steps.ci-filter.outputs.results).ci || fromJSON(steps.ci-filter.outputs.results).e2e
+        if: fromJSON(steps.ci-filter.outputs.results).ci || fromJSON(steps.ci-filter.outputs.results).unit || fromJSON(steps.ci-filter.outputs.results).e2e
         uses: ./.github/actions/setup-nodejs
         with:
           build-command: ${{ fromJSON(steps.ci-filter.outputs.results).ci && 'pnpm build' || 'pnpm turbo run build build:test-tooling --filter=@n8n/playwright-janitor --filter=@n8n/workflow-sdk...' }}
@@ -152,8 +156,6 @@ jobs:
           MERGE_BASE: ${{ steps.ci-filter.outputs.diff-base }}
         run: |
           JANITOR=packages/quality/testing/janitor/dist/cli.js
-          # Without a built janitor (a workflow-only PR skips the build), report no
-          # signal: every package then treats a lockfile change as a full run.
           LOCKFILE_IMPACT=$(node "$JANITOR" lockfile-impact "--base=$MERGE_BASE" || echo ALL)
           echo "Lockfile impact: $LOCKFILE_IMPACT"
           echo "lockfile-impact=$LOCKFILE_IMPACT" >> "$GITHUB_OUTPUT"
@@ -169,7 +171,7 @@ jobs:
     permissions:
       contents: read
     steps:
-      - uses: useblacksmith/checkout@bcec731f1eb1367240608d1c889a75b96db6ec53 # v1.5.0
+      - uses: useblacksmith/checkout@75c49b6ed30ce59336e9252425796cfcfac155f8 # v1.8.3
         with:
           ref: ${{ github.event_name == 'merge_group' && github.event.merge_group.head_sha || format('refs/pull/{0}/merge', github.event.pull_request.number) }}
 
@@ -219,7 +221,7 @@ jobs:
       TURBO_SCM_BASE: ${{ needs.install-and-build.outputs.affected_base }}
       TURBO_SCM_HEAD: ${{ needs.install-and-build.outputs.affected_head || 'HEAD' }}
     steps:
-      - uses: useblacksmith/checkout@bcec731f1eb1367240608d1c889a75b96db6ec53 # v1.5.0
+      - uses: useblacksmith/checkout@75c49b6ed30ce59336e9252425796cfcfac155f8 # v1.8.3
         with:
           ref: ${{ needs.install-and-build.outputs.commit_sha }}
 
@@ -260,7 +262,7 @@ jobs:
     runs-on: blacksmith-4vcpu-bmi-n8n
     needs: [install-and-build, format-check]
     steps:
-      - uses: useblacksmith/checkout@bcec731f1eb1367240608d1c889a75b96db6ec53 # v1.5.0
+      - uses: useblacksmith/checkout@75c49b6ed30ce59336e9252425796cfcfac155f8 # v1.8.3
         with:
           ref: ${{ needs.install-and-build.outputs.commit_sha }}
 
@@ -295,7 +297,7 @@ jobs:
       matrix: ${{ steps.generate-matrix.outputs.matrix }}
       skip_tests: ${{ steps.generate-matrix.outputs.skip-tests }}
     steps:
-      - uses: useblacksmith/checkout@bcec731f1eb1367240608d1c889a75b96db6ec53 # v1.5.0
+      - uses: useblacksmith/checkout@75c49b6ed30ce59336e9252425796cfcfac155f8 # v1.8.3
         with:
           ref: ${{ needs.install-and-build.outputs.commit_sha }}
           fetch-depth: 1
@@ -322,6 +324,20 @@ jobs:
       # Line-level selection reads the commit the impact map was built from.
       - name: Fetch impact map commit
         run: node packages/quality/testing/playwright/scripts/fetch-impact-map-commit.mjs
+
+      # One paginated read for the whole matrix. Only this step needs the API key.
+      - name: Refresh multi-main spec durations
+        if: github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository
+        env:
+          CURRENTS_API_KEY: ${{ secrets.CURRENTS_API_KEY }}
+        run: |
+          if [ -z "$CURRENTS_API_KEY" ]; then exit 0; fi
+          metrics="$RUNNER_TEMP/multi-main-durations.json"
+          if node packages/quality/testing/playwright/scripts/fetch-currents-metrics.mjs --project=nHHLA5 --live-output="$metrics"; then
+            echo "PLAYWRIGHT_LIVE_METRICS=$metrics" >> "$GITHUB_ENV"
+          else
+            echo '::warning::Could not refresh Currents durations. Using the checked-in timings.'
+          fi
 
       - name: Generate shard matrix
         id: generate-matrix
@@ -400,6 +416,24 @@ jobs:
     with:
       ref: ${{ needs.install-and-build.outputs.commit_sha }}
 
+  # Design-system screenshots, compared with the base branch tip. `base-ref` is
+  # `lockfile_base`, because `affected_base` is an earlier PR commit on an
+  # incremental run. Not required yet: Part B3 (CAP-746) adds it to
+  # `required-checks` once the check has proved itself.
+  visual-tests:
+    name: Visual tests
+    needs: [install-and-build, format-check]
+    if: needs.install-and-build.outputs.visual == 'true'
+    permissions:
+      contents: read
+      pull-requests: read
+      actions: read
+      issues: read
+    uses: ./.github/workflows/test-visual-reusable.yml
+    with:
+      ref: ${{ needs.install-and-build.outputs.commit_sha }}
+      base-ref: ${{ needs.install-and-build.outputs.lockfile_base }}
+
   # Boots the editor-ui against the Vite dev server and fails on any console
   # or page error during load. Catches regressions in dev-mode module
   # resolution (missing Vite alias, broken workspace package interop) that
@@ -454,6 +488,9 @@ jobs:
     name: Security Checks
     needs: [install-and-build, format-check]
     if: needs.install-and-build.outputs.workflows == 'true'
+    permissions:
+      contents: read
+      security-events: write
     uses: ./.github/workflows/sec-ci-reusable.yml
     with:
       ref: ${{ needs.install-and-build.outputs.commit_sha }}
@@ -489,6 +526,9 @@ jobs:
       needs.install-and-build.result == 'success' &&
       needs.format-check.result == 'success' &&
       needs.install-and-build.outputs.instance_ai_workflow_eval == 'true'
+    permissions:
+      contents: read
+      pull-requests: write
     uses: ./.github/workflows/test-evals-discovery.yml
     with:
       branch: ${{ needs.install-and-build.outputs.commit_sha }}
@@ -517,21 +557,33 @@ jobs:
         workflow-scripts,
         validate-sbom,
       ]
-    if: always() && needs.pr-policy.result != 'skipped'
+    if: always() && (github.event_name == 'merge_group' || needs.pr-policy.result != 'skipped')
     runs-on: ubuntu-slim
     steps:
-      - name: Checkout CI filter
-        if: needs.pr-policy.outputs.skip-ci != 'true'
-        uses: useblacksmith/checkout@bcec731f1eb1367240608d1c889a75b96db6ec53 # v1.5.0
-        with:
-          sparse-checkout: .github/actions/ci-filter
-          sparse-checkout-cone-mode: false
       - name: Validate required checks
         if: needs.pr-policy.outputs.skip-ci != 'true'
-        uses: ./.github/actions/ci-filter
+        uses: n8n-io/github-actions/ci-filter@d3c50566b35c87930e92b7070b406eec0e1a4824 # v1.0.0
         with:
           mode: validate
           job-results: ${{ toJSON(needs) }}
+      - name: Check required merge queue jobs
+        if: >-
+          github.event_name == 'merge_group' && (
+            needs.pr-policy.result != 'success' ||
+            needs.install-and-build.result != 'success' ||
+            needs.format-check.result != 'success' ||
+            (needs.install-and-build.outputs.unit != 'false' && needs.unit-test.result != 'success') ||
+            (needs.install-and-build.outputs.ci != 'false' && needs.typecheck.result != 'success') ||
+            (needs.install-and-build.outputs.ci != 'false' && needs.lint.result != 'success') ||
+            (needs.install-and-build.outputs.packaging != 'false' && needs.check-packaging.result != 'success') ||
+            (needs.install-and-build.outputs.frontend_declarations != 'false' && needs.frontend-declarations.result != 'success') ||
+            (needs.install-and-build.outputs.db != 'false' && needs.db-tests.result != 'success') ||
+            (needs.install-and-build.outputs.workflows != 'false' && needs.security-checks.result != 'success') ||
+            (needs.install-and-build.outputs.workflow_scripts != 'false' && needs.workflow-scripts.result != 'success') ||
+            (needs.install-and-build.outputs.sbom != 'false' && needs.validate-sbom.result != 'success'))
+        run: |
+          echo '::error::A required merge queue job did not succeed. Check the job results and the change filter.'
+          exit 1
       - name: Pass automated release PR
         if: needs.pr-policy.outputs.skip-ci == 'true'
         run: echo 'CI is not required for automated release PRs.'
@@ -570,6 +622,7 @@ jobs:
   cleanup-docker-image:
     name: Cleanup Docker image
     needs: [prepare-docker, e2e-performance, required-checks]
+    permissions: {}
     if: |
       always() &&
       needs.prepare-docker.result == 'success' &&
@@ -595,6 +648,8 @@ jobs:
     # Only post when the perf suite actually measured this PR, otherwise the
     # comment fires on trivial PRs and flags master drift/noise that isn't theirs.
     if: always() && needs.e2e-performance.result == 'success'
+    permissions:
+      pull-requests: write
     uses: ./.github/workflows/util-qa-metrics-comment-reusable.yml
     with:
       metrics: memory-heap-used-baseline,memory-rss-baseline,instance-ai-heap-used-baseline,instance-ai-rss-baseline,agents-heap-used-baseline,agents-rss-baseline,docker-image-size-n8n,docker-image-size-runners,canvas-cold-load-S-ms,canvas-cold-load-M-ms,canvas-cold-load-L-ms,canvas-server-heap-M-mb,canvas-server-heap-L-mb,canvas-browser-heap-M-mb,canvas-browser-heap-L-mb,canvas-pan-frame-p95-M-ms,canvas-pan-frame-p95-L-ms,canvas-tidy-up-M-ms,canvas-tidy-up-L-ms,canvas-exec-heavy-M-ms,canvas-exec-heavy-L-ms

@@ -12,10 +12,10 @@ import ProjectIcon from '@/features/collaboration/projects/components/ProjectIco
 import { DEFAULT_PROJECT_ICON } from '@/features/collaboration/projects/projects.constants';
 import { useProjectsStore } from '@/features/collaboration/projects/projects.store';
 import { splitName } from '@/features/collaboration/projects/projects.utils';
-import { useCollectionPermissions } from '@/features/settings/context/composables/useCollectionPermissions';
+import { useCollectionPermissions } from '@/features/shared/knowledge/useCollectionPermissions';
 
 type HomeProject = KnowledgeCollectionDto['homeProject'];
-type CollectionAction = 'edit' | 'delete';
+type CollectionAction = 'edit' | 'move' | 'delete';
 
 const PERSONAL_ICON: IconOrEmoji = { type: 'icon', value: 'user' };
 
@@ -29,6 +29,7 @@ const props = defineProps<{
 const emit = defineEmits<{
 	open: [collection: KnowledgeCollectionDto];
 	edit: [collection: KnowledgeCollectionDto];
+	move: [collection: KnowledgeCollectionDto];
 	delete: [collection: KnowledgeCollectionDto];
 }>();
 
@@ -38,6 +39,7 @@ const { canChange } = useCollectionPermissions();
 
 const rowActions = computed<Array<ActionDropdownItem<CollectionAction>>>(() => [
 	{ id: 'edit', label: i18n.baseText('settings.context.collections.actions.edit') },
+	{ id: 'move', label: i18n.baseText('settings.context.collections.actions.move') },
 	{
 		id: 'delete',
 		label: i18n.baseText('settings.context.collections.actions.delete'),
@@ -48,6 +50,8 @@ const rowActions = computed<Array<ActionDropdownItem<CollectionAction>>>(() => [
 function onAction(collection: KnowledgeCollectionDto, action: CollectionAction) {
 	if (action === 'edit') {
 		emit('edit', collection);
+	} else if (action === 'move') {
+		emit('move', collection);
 	} else {
 		emit('delete', collection);
 	}
@@ -235,6 +239,8 @@ const headers = computed<Array<TableHeader<KnowledgeCollectionDto>>>(() => [
 </template>
 
 <style lang="scss" module>
+@use '@n8n/design-system/css/mixins/utils';
+
 .collection {
 	display: flex;
 	flex-direction: column;
@@ -246,6 +252,7 @@ const headers = computed<Array<TableHeader<KnowledgeCollectionDto>>>(() => [
 .open {
 	align-self: flex-start;
 	max-width: 100%;
+	@include utils.utils-ellipsis;
 	padding: 0;
 	border: none;
 	background: none;

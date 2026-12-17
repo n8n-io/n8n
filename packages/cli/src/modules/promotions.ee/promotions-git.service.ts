@@ -61,7 +61,8 @@ type PromotionGitPaths = {
 	trashFolder: string;
 };
 
-type GitOperation = {
+/** The repository, checkout and branch that one Git call works on. */
+export type GitOperation = {
 	remoteUrl: string;
 	credentials: PromotionGitCredentials;
 	paths: PromotionGitPaths;
@@ -445,14 +446,34 @@ export class PromotionsGitService {
 
 	/**
 	 * Reset the checkout to the latest base branch before one promotion. Returns the commit it
-	 * reset to, so later reads of the base need no second fetch.
+	 * reset to, so later reads of the base need no second fetch. With `createBaseOnEmptyRemote`, a
+	 * remote with no refs at all first gets the base branch with one empty commit by that author.
 	 */
-	async prepareCheckoutForPromotion(operation: GitOperation): Promise<{ commitSha: string }> {
+	async prepareCheckoutForPromotion(
+		operation: GitOperation,
+		{
+			createBaseOnEmptyRemote,
+		}: {
+			createBaseOnEmptyRemote?: CreateBaseOnEmptyRemote;
+		} = {},
+	): Promise<{ commitSha: string }> {
 		const { remoteUrl, credentials, paths, branchName, environmentId } = operation;
 		try {
 			return await this.lockCheckout(paths.repositoryFolder, environmentId, async () => {
 				return await this.withGit(
-					{ remoteUrl, credentials, repoDir: paths.repositoryFolder, sshDir: paths.sshDir },
+					{
+						remoteUrl,
+						credentials,
+						repoDir: paths.repositoryFolder,
+						sshDir: paths.sshDir,
+						// Process-local identity, so a concurrent op can't change repo-wide config.
+						config: createBaseOnEmptyRemote
+							? [
+									`user.name=${createBaseOnEmptyRemote.author.name}`,
+									`user.email=${createBaseOnEmptyRemote.author.email}`,
+								]
+							: [],
+					},
 					async (git) => {
 						const branchRefs = await git.listRemote([
 							'--heads',
@@ -460,7 +481,11 @@ export class PromotionsGitService {
 							`refs/heads/${branchName}`,
 						]);
 						if (!branchRefs.trim()) {
-							throw new PromotionRemoteBranchMissingError(branchName);
+							// With other refs on the remote, n8n does not guess where the base branch starts.
+							if (!createBaseOnEmptyRemote || (await git.listRemote(['origin'])).trim()) {
+								throw new PromotionRemoteBranchMissingError(branchName);
+							}
+							await this.pushEmptyBaseBranch(git, branchName, createBaseOnEmptyRemote);
 						}
 
 						await git.fetch(
@@ -512,6 +537,23 @@ export class PromotionsGitService {
 		} catch (error) {
 			throw this.mapGitError(error, { environmentId, branchName });
 		}
+	}
+
+	/** Pushes one empty commit as the base branch of a remote that has no refs. */
+	private async pushEmptyBaseBranch(
+		git: SimpleGit,
+		branchName: string,
+		{ beforePush }: CreateBaseOnEmptyRemote,
+	) {
+		// An empty tree, so a review diff shows the whole package as added.
+		await git.raw(['read-tree', '--empty']);
+		const tree = (await git.raw(['write-tree'])).trim();
+		const commit = (
+			await git.raw(['commit-tree', tree, '-m', 'Create the base branch for n8n promotions'])
+		).trim();
+		beforePush();
+		// Without force, so a base branch that appeared meanwhile is never overwritten.
+		await git.push('origin', `${commit}:refs/heads/${branchName}`);
 	}
 
 	/** Stages the package, including removed files, and commits it. */
@@ -1067,6 +1109,12 @@ export class PromotionsGitService {
 	}
 }
 
+type CreateBaseOnEmptyRemote = {
+	author: { name: string; email: string };
+	/** Runs just before the push of the base branch. A throw stops the push. */
+	beforePush: () => void;
+};
+
 const GIT_FAILURE_MESSAGE =
 	'Could not complete the Git operation. If it keeps failing, check the n8n server logs.';
 
@@ -1336,7 +1384,10 @@ function parseTreeEntries(output: string, directory: string): TreeEntry[] {
 		});
 }
 
-/** The package import limits, with the same messages as `DirectoryPackageReader`. */
+/**
+ * The package import limits, with the messages of `DirectoryPackageReader`. A message here also
+ * names the path, so a person can find the file to repair on the branch.
+ */
 function assertWithinLimits(entries: TreeEntry[], limits: TreeReadLimits) {
 	if (entries.length > limits.maxEntries) {
 		throw new BadRequestError('Package contains too many entries');
@@ -1344,7 +1395,9 @@ function assertWithinLimits(entries: TreeEntry[], limits: TreeReadLimits) {
 	let totalBytes = 0;
 	for (const { path: entryPath, size } of entries) {
 		if (entryPath.length > limits.maxPathLength) {
-			throw new BadRequestError('Package entry path exceeds the maximum allowed length');
+			throw new BadRequestError(
+				`Package entry path "${entryPath}" exceeds the maximum allowed length`,
+			);
 		}
 		if (size > limits.maxEntryBytes) {
 			throw new BadRequestError(

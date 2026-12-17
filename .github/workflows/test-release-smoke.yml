@@ -49,19 +49,22 @@ permissions:
 concurrency:
   group: >-
     release-smoke-${{
-      github.event_name == 'workflow_run'
-      && contains(github.workflow_ref, '/.github/workflows/test-release-smoke.yml@')
-      && inputs.channel == ''
-      && (
-        github.repository == 'n8n-io/n8n'
-        && github.event.workflow_run.conclusion == 'success'
-        && github.event.workflow_run.head_branch == 'master'
-        && github.event.workflow_run.name == 'Docker: Build and Push'
-        && github.event.workflow_run.event == 'schedule'
-        && 'master'
-        || format('skip-{0}', github.run_id)
+      !contains(github.workflow_ref, '/.github/workflows/test-release-smoke.yml@')
+      && format('{0}-{1}', inputs.channel || 'master', github.run_id)
+      || (
+        github.event_name == 'workflow_run'
+        && inputs.channel == ''
+        && (
+          github.repository == 'n8n-io/n8n'
+          && github.event.workflow_run.conclusion == 'success'
+          && github.event.workflow_run.head_branch == 'master'
+          && github.event.workflow_run.name == 'Docker: Build and Push'
+          && github.event.workflow_run.event == 'schedule'
+          && 'master'
+          || format('skip-{0}', github.run_id)
+        )
+        || (inputs.channel || 'master')
       )
-      || (inputs.channel || 'master')
     }}
   cancel-in-progress: false
 
@@ -299,7 +302,7 @@ jobs:
       CURRENTS_CI_BUILD_ID: ${{ github.repository }}-${{ github.run_id }}-${{ github.run_attempt }}
     steps:
       - name: Checkout
-        uses: useblacksmith/checkout@bcec731f1eb1367240608d1c889a75b96db6ec53 # v1.5.0
+        uses: useblacksmith/checkout@75c49b6ed30ce59336e9252425796cfcfac155f8 # v1.8.3
         with:
           fetch-depth: 1
           persist-credentials: false
@@ -610,7 +613,7 @@ jobs:
       CURRENTS_CI_BUILD_ID: ${{ github.repository }}-${{ github.run_id }}-${{ github.run_attempt }}
     steps:
       - name: Checkout
-        uses: useblacksmith/checkout@bcec731f1eb1367240608d1c889a75b96db6ec53 # v1.5.0
+        uses: useblacksmith/checkout@75c49b6ed30ce59336e9252425796cfcfac155f8 # v1.8.3
         with:
           fetch-depth: 1
           persist-credentials: false

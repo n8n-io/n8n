@@ -72,10 +72,6 @@ export class FloatingUiHelper {
 		}
 	}
 
-	getVisiblePopoverMenuItem(name?: GetByRoleName, options: GetByRoleOptionsWithoutName = {}) {
-		return this.visiblePopoverRole('menuitem', name, options);
-	}
-
 	getVisiblePopoverOption(name?: GetByRoleName, options: GetByRoleOptionsWithoutName = {}) {
 		return this.visiblePopoverRole('option', name, options);
 	}

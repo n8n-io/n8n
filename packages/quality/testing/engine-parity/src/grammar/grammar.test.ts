@@ -5,6 +5,7 @@ import { describe, expect, it } from 'vitest';
 import { toSdkCode } from '../compile/to-sdk';
 import { generatedCaseArb, parityCaseArb } from './arbitrary';
 import { getEntry, outputCount } from './catalog';
+import { blockSize, lowerBlock, newLowerState } from './combinators';
 import type { Block } from './combinators';
 import type { ParityCase } from './ir';
 import { ruleSets } from './rules';
@@ -47,28 +48,49 @@ function referencedNodes(params: unknown): string[] {
 
 describe('grammar', () => {
 	it('gives the same workflow JSON for the same seed', () => {
-		const first = sample('smoke', 7, 20).map((parityCase) => JSON.stringify(parityCase.workflow));
-		const second = sample('smoke', 7, 20).map((parityCase) => JSON.stringify(parityCase.workflow));
+		const first = sample('branching', 7, 20).map((parityCase) =>
+			JSON.stringify(parityCase.workflow),
+		);
+		const second = sample('branching', 7, 20).map((parityCase) =>
+			JSON.stringify(parityCase.workflow),
+		);
 
 		expect(second).toEqual(first);
 	});
 
-	it.each(['smoke'])('makes eligible workflows with valid ports for the "%s" rule set', (name) => {
-		const cases = sample(name);
-		// The combinators make every shape eligible, so one rejected case is a bug.
-		const rejected = cases
-			.map((parityCase) => checkEngineV2Eligibility(parityCase.workflow))
-			.filter((result) => !result.eligible);
+	it.each(['smoke', 'branching'])(
+		'makes eligible workflows with valid ports for the "%s" rule set',
+		(name) => {
+			const cases = sample(name);
+			// The combinators make every shape eligible, so one rejected case is a bug.
+			const rejected = cases
+				.map((parityCase) => checkEngineV2Eligibility(parityCase.workflow))
+				.filter((result) => !result.eligible);
 
-		expect(cases.every(portsInRange)).toBe(true);
-		expect(rejected).toEqual([]);
-	});
+			expect(cases.every(portsInRange)).toBe(true);
+			expect(rejected).toEqual([]);
+		},
+	);
 
 	it('keeps each case within the node limit', () => {
 		const { limits } = ruleSets.smoke;
 		for (const parityCase of sample('smoke')) {
 			expect(parityCase.workflow.nodes.length).toBeLessThanOrEqual(limits.nodes);
 		}
+	});
+
+	it('counts only the Switch arms that get an output', () => {
+		const arm: Block = { kind: 'node', node: { catalogId: 'noOp', params: {} } };
+		const block: Block = {
+			kind: 'switch',
+			node: { catalogId: 'switch.expression', params: { numberOutputs: 2 } },
+			cases: [arm, arm, arm, arm],
+		};
+		const state = newLowerState();
+		lowerBlock(block, { ends: [], upstream: [] }, state);
+
+		expect(blockSize(block)).toBe(3);
+		expect(blockSize(block)).toBe(state.nodes.length);
 	});
 
 	it('uses only the nodes that the rules allow', () => {
@@ -134,7 +156,7 @@ describe('grammar', () => {
 	});
 
 	it('makes cases that the SDK can print as code', () => {
-		for (const parityCase of sample('smoke', 3, 20)) {
+		for (const parityCase of sample('branching', 3, 20)) {
 			expect(toSdkCode(parityCase.ir)).toContain("workflow('parity'");
 		}
 	});

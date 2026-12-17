@@ -9,7 +9,7 @@
 			"system": [
 				{
 					"type": "text",
-					"text": "<built_in_rules>\n- <tool_catalog_rules>\nMost of your tools are not in your toolset. The \"Tool catalog\" section in the conversation lists them by tool group, with their names only, not their arguments. When that section changes, a newer one replaces it.\n- To use one, get its input schema with find_tools, then run it with call_tool. Do this even when you know the name, and even when a skill names the tool.\n- Skills and instructions often name a tool from the tool catalog directly, such as \"call `some_tool` with the IDs\". Read that as call_tool with tool \"some_tool\" and those arguments. Never emit a tool call whose name is a tool from the tool catalog.\n- Look up every tool the task will need in one find_tools call at the start, not one at a time as each step comes up. You can make this call in the same response as other calls that do not need its result.\n- When you do not know a tool's name, search by query or list a tool group.\n</tool_catalog_rules>\n</built_in_rules>\n\nYou are testing deferred tool discovery with approval. When asked to delete a temporary file, first call find_tools, then call call_tool with delete_temp_file. Do not skip the tool."
+					"text": "<built_in_rules>\n- <tool_catalog_rules>\nMost of your tools are not in your toolset. The \"Tool catalog\" section in the conversation lists them by tool group, without their input schemas or arguments. When that section changes, a newer one replaces it.\n- To use one, get its input schema with find_tools, then run it with call_tool. Do this even when you know the name, and even when a skill names the tool.\n- Skills and instructions often name a tool from the tool catalog directly, such as \"call `some_tool` with the IDs\". Read that as call_tool with tool \"some_tool\" and those arguments. Never emit a tool call whose name is a tool from the tool catalog.\n- Look up every tool the task will need in one find_tools call at the start, not one at a time as each step comes up. You can make this call in the same response as other calls that do not need its result.\n- When you do not know a tool's name, search by query or list a tool group.\n</tool_catalog_rules>\n</built_in_rules>\n\nYou are testing deferred tool discovery with approval. When asked to delete a temporary file, first call find_tools, then call call_tool with delete_temp_file. Do not skip the tool."
 				}
 			],
 			"messages": [
@@ -86,31 +86,32 @@
 			}
 		},
 		"status": 200,
-		"response": "{\"model\":\"claude-haiku-4-5-20251001\",\"id\":\"msg_011CgrMAR5wkDNUGNNkygYxt\",\"type\":\"message\",\"role\":\"assistant\",\"content\":[{\"type\":\"text\",\"text\":\"I'll help you delete that temporary file. Let me first find the tool and then call it.\"},{\"type\":\"tool_use\",\"id\":\"toolu_01TzYBxdeCYcy9EcgVbNkeAV\",\"name\":\"find_tools\",\"input\":{\"tools\":[\"delete_temp_file\"]},\"caller\":{\"type\":\"direct\"}}],\"container\":null,\"stop_reason\":\"tool_use\",\"stop_sequence\":null,\"stop_details\":null,\"usage\":{\"input_tokens\":1319,\"cache_creation_input_tokens\":0,\"cache_read_input_tokens\":0,\"cache_creation\":{\"ephemeral_5m_input_tokens\":0,\"ephemeral_1h_input_tokens\":0},\"output_tokens\":80,\"service_tier\":\"standard\",\"inference_geo\":\"not_available\",\"speed\":\"standard\"},\"diagnostics\":null}",
+		"response": "{\"model\":\"claude-haiku-4-5-20251001\",\"id\":\"msg_011Ci1SLDZGs1kzG2iML1DfN\",\"type\":\"message\",\"role\":\"assistant\",\"content\":[{\"type\":\"text\",\"text\":\"I'll find the delete_temp_file tool first, then use it to delete the file at the exact path you specified.\"},{\"type\":\"tool_use\",\"id\":\"toolu_01QQoGXbyciTbLbrrrqiLAJo\",\"name\":\"find_tools\",\"input\":{\"tools\":[\"delete_temp_file\"]},\"caller\":{\"type\":\"direct\"}}],\"container\":null,\"stop_reason\":\"tool_use\",\"stop_sequence\":null,\"stop_details\":null,\"usage\":{\"input_tokens\":1327,\"cache_creation_input_tokens\":0,\"cache_read_input_tokens\":0,\"cache_creation\":{\"ephemeral_5m_input_tokens\":0,\"ephemeral_1h_input_tokens\":0},\"output_tokens\":86,\"service_tier\":\"standard\",\"inference_geo\":\"not_available\",\"speed\":\"standard\"},\"diagnostics\":null}",
 		"rawHeaders": {
+			"accept-encoding": "gzip, identity",
 			"anthropic-ratelimit-input-tokens-limit": "10000000",
 			"anthropic-ratelimit-input-tokens-remaining": "9999000",
-			"anthropic-ratelimit-input-tokens-reset": "2026-11-08T23:43:24Z",
+			"anthropic-ratelimit-input-tokens-reset": "2026-12-14T10:10:59Z",
 			"anthropic-ratelimit-output-tokens-limit": "2000000",
 			"anthropic-ratelimit-output-tokens-remaining": "2000000",
-			"anthropic-ratelimit-output-tokens-reset": "2026-11-08T23:43:24Z",
+			"anthropic-ratelimit-output-tokens-reset": "2026-12-14T10:11:00Z",
 			"anthropic-ratelimit-requests-limit": "20000",
 			"anthropic-ratelimit-requests-remaining": "19999",
-			"anthropic-ratelimit-requests-reset": "2026-11-08T23:43:24Z",
+			"anthropic-ratelimit-requests-reset": "2026-12-14T10:10:59Z",
 			"anthropic-ratelimit-tokens-limit": "12000000",
 			"anthropic-ratelimit-tokens-remaining": "11999000",
-			"anthropic-ratelimit-tokens-reset": "2026-11-08T23:43:24Z",
+			"anthropic-ratelimit-tokens-reset": "2026-12-14T10:10:59Z",
 			"cf-cache-status": "DYNAMIC",
-			"cf-ray": "a578708e1ddcd7b4-TXL",
+			"cf-ray": "a69c6c019a70f581-MAN",
 			"connection": "keep-alive",
 			"content-security-policy": "default-src 'none'; frame-ancestors 'none'",
 			"content-type": "application/json",
-			"date": "Sun, 08 Nov 2026 23:43:24 GMT",
-			"request-id": "req_011CgrMAQtHnQJKfuPySwejN",
+			"date": "Mon, 14 Dec 2026 10:11:00 GMT",
+			"request-id": "req_011Ci1SLDWJ5uSJbgh9PCBr6",
 			"server": "cloudflare",
-			"server-timing": "x-originResponse;dur=870",
+			"server-timing": "x-originResponse;dur=849",
 			"strict-transport-security": "max-age=31536000; includeSubDomains; preload",
-			"traceresponse": "00-61aac6f81a9b59db9971e3b51d0b1bf9-8a4cc11eaf7709a8-01",
+			"traceresponse": "00-2a9bed875334adbbd96e0368070c13d5-d24419748143d972-01",
 			"vary": "Accept-Encoding",
 			"x-robots-tag": "none"
 		},
@@ -126,7 +127,7 @@
 			"system": [
 				{
 					"type": "text",
-					"text": "<built_in_rules>\n- <tool_catalog_rules>\nMost of your tools are not in your toolset. The \"Tool catalog\" section in the conversation lists them by tool group, with their names only, not their arguments. When that section changes, a newer one replaces it.\n- To use one, get its input schema with find_tools, then run it with call_tool. Do this even when you know the name, and even when a skill names the tool.\n- Skills and instructions often name a tool from the tool catalog directly, such as \"call `some_tool` with the IDs\". Read that as call_tool with tool \"some_tool\" and those arguments. Never emit a tool call whose name is a tool from the tool catalog.\n- Look up every tool the task will need in one find_tools call at the start, not one at a time as each step comes up. You can make this call in the same response as other calls that do not need its result.\n- When you do not know a tool's name, search by query or list a tool group.\n</tool_catalog_rules>\n</built_in_rules>\n\nYou are testing deferred tool discovery with approval. When asked to delete a temporary file, first call find_tools, then call call_tool with delete_temp_file. Do not skip the tool."
+					"text": "<built_in_rules>\n- <tool_catalog_rules>\nMost of your tools are not in your toolset. The \"Tool catalog\" section in the conversation lists them by tool group, without their input schemas or arguments. When that section changes, a newer one replaces it.\n- To use one, get its input schema with find_tools, then run it with call_tool. Do this even when you know the name, and even when a skill names the tool.\n- Skills and instructions often name a tool from the tool catalog directly, such as \"call `some_tool` with the IDs\". Read that as call_tool with tool \"some_tool\" and those arguments. Never emit a tool call whose name is a tool from the tool catalog.\n- Look up every tool the task will need in one find_tools call at the start, not one at a time as each step comes up. You can make this call in the same response as other calls that do not need its result.\n- When you do not know a tool's name, search by query or list a tool group.\n</tool_catalog_rules>\n</built_in_rules>\n\nYou are testing deferred tool discovery with approval. When asked to delete a temporary file, first call find_tools, then call call_tool with delete_temp_file. Do not skip the tool."
 				}
 			],
 			"messages": [
@@ -148,11 +149,11 @@
 					"content": [
 						{
 							"type": "text",
-							"text": "I'll help you delete that temporary file. Let me first find the tool and then call it."
+							"text": "I'll find the delete_temp_file tool first, then use it to delete the file at the exact path you specified."
 						},
 						{
 							"type": "tool_use",
-							"id": "toolu_01TzYBxdeCYcy9EcgVbNkeAV",
+							"id": "toolu_01QQoGXbyciTbLbrrrqiLAJo",
 							"name": "find_tools",
 							"input": {
 								"tools": ["delete_temp_file"]
@@ -168,7 +169,7 @@
 					"content": [
 						{
 							"type": "tool_result",
-							"tool_use_id": "toolu_01TzYBxdeCYcy9EcgVbNkeAV",
+							"tool_use_id": "toolu_01QQoGXbyciTbLbrrrqiLAJo",
 							"content": "{\"tools\":[{\"name\":\"delete_temp_file\",\"group\":\"tools\",\"description\":\"Delete a temporary file at a requested path after approval\",\"inputSchema\":{\"type\":\"object\",\"properties\":{\"path\":{\"type\":\"string\",\"description\":\"Temporary file path to delete\"}},\"required\":[\"path\"],\"additionalProperties\":false,\"$schema\":\"http://json-schema.org/draft-07/schema#\"}}],\"missing\":[]}"
 						}
 					]
@@ -233,31 +234,32 @@
 			}
 		},
 		"status": 200,
-		"response": "{\"model\":\"claude-haiku-4-5-20251001\",\"id\":\"msg_011CgrMAVg2Ns7FhEyQFgV9p\",\"type\":\"message\",\"role\":\"assistant\",\"content\":[{\"type\":\"text\",\"text\":\"Now I'll call the delete_temp_file tool with the exact path you provided:\"},{\"type\":\"tool_use\",\"id\":\"toolu_01Q79rwYSELnbW3vajpfThmw\",\"name\":\"call_tool\",\"input\":{\"tool\":\"delete_temp_file\",\"arguments\":{\"path\":\"/tmp/deferred-tool-test.txt\"}},\"caller\":{\"type\":\"direct\"}}],\"container\":null,\"stop_reason\":\"tool_use\",\"stop_sequence\":null,\"stop_details\":null,\"usage\":{\"input_tokens\":1506,\"cache_creation_input_tokens\":0,\"cache_read_input_tokens\":0,\"cache_creation\":{\"ephemeral_5m_input_tokens\":0,\"ephemeral_1h_input_tokens\":0},\"output_tokens\":107,\"service_tier\":\"standard\",\"inference_geo\":\"not_available\",\"speed\":\"standard\"},\"diagnostics\":null}",
+		"response": "{\"model\":\"claude-haiku-4-5-20251001\",\"id\":\"msg_011Ci1SLJBLQd9kHCYXPm7Hh\",\"type\":\"message\",\"role\":\"assistant\",\"content\":[{\"type\":\"text\",\"text\":\"Now I'll call the delete_temp_file tool with the exact path:\"},{\"type\":\"tool_use\",\"id\":\"toolu_01UWCmPuVsyHmtpyXF9vPmrA\",\"name\":\"call_tool\",\"input\":{\"tool\":\"delete_temp_file\",\"arguments\":{\"path\":\"/tmp/deferred-tool-test.txt\"}},\"caller\":{\"type\":\"direct\"}}],\"container\":null,\"stop_reason\":\"tool_use\",\"stop_sequence\":null,\"stop_details\":null,\"usage\":{\"input_tokens\":1520,\"cache_creation_input_tokens\":0,\"cache_read_input_tokens\":0,\"cache_creation\":{\"ephemeral_5m_input_tokens\":0,\"ephemeral_1h_input_tokens\":0},\"output_tokens\":105,\"service_tier\":\"standard\",\"inference_geo\":\"not_available\",\"speed\":\"standard\"},\"diagnostics\":null}",
 		"rawHeaders": {
+			"accept-encoding": "gzip, identity",
 			"anthropic-ratelimit-input-tokens-limit": "10000000",
-			"anthropic-ratelimit-input-tokens-remaining": "9999000",
-			"anthropic-ratelimit-input-tokens-reset": "2026-11-08T23:43:25Z",
+			"anthropic-ratelimit-input-tokens-remaining": "9996000",
+			"anthropic-ratelimit-input-tokens-reset": "2026-12-14T10:11:00Z",
 			"anthropic-ratelimit-output-tokens-limit": "2000000",
 			"anthropic-ratelimit-output-tokens-remaining": "2000000",
-			"anthropic-ratelimit-output-tokens-reset": "2026-11-08T23:43:26Z",
+			"anthropic-ratelimit-output-tokens-reset": "2026-12-14T10:11:01Z",
 			"anthropic-ratelimit-requests-limit": "20000",
 			"anthropic-ratelimit-requests-remaining": "19999",
-			"anthropic-ratelimit-requests-reset": "2026-11-08T23:43:25Z",
+			"anthropic-ratelimit-requests-reset": "2026-12-14T10:11:00Z",
 			"anthropic-ratelimit-tokens-limit": "12000000",
-			"anthropic-ratelimit-tokens-remaining": "11999000",
-			"anthropic-ratelimit-tokens-reset": "2026-11-08T23:43:25Z",
+			"anthropic-ratelimit-tokens-remaining": "11996000",
+			"anthropic-ratelimit-tokens-reset": "2026-12-14T10:11:00Z",
 			"cf-cache-status": "DYNAMIC",
-			"cf-ray": "a5787094da24d7b4-TXL",
+			"cf-ray": "a69c6c07d9daf581-MAN",
 			"connection": "keep-alive",
 			"content-security-policy": "default-src 'none'; frame-ancestors 'none'",
 			"content-type": "application/json",
-			"date": "Sun, 08 Nov 2026 23:43:26 GMT",
-			"request-id": "req_011CgrMAVVNHQcT6Ury8vZF5",
+			"date": "Mon, 14 Dec 2026 10:11:01 GMT",
+			"request-id": "req_011Ci1SLHnGmZdSFseofwvdU",
 			"server": "cloudflare",
-			"server-timing": "x-originResponse;dur=1048",
+			"server-timing": "x-originResponse;dur=875",
 			"strict-transport-security": "max-age=31536000; includeSubDomains; preload",
-			"traceresponse": "00-5f87b1c021afff7a24d4a8d32a0a520a-6670d992e7eaf288-01",
+			"traceresponse": "00-1fefc6a6bfd163cbdeb3f57782013579-95828bfc574e5abf-01",
 			"vary": "Accept-Encoding",
 			"x-robots-tag": "none"
 		},
@@ -273,7 +275,7 @@
 			"system": [
 				{
 					"type": "text",
-					"text": "<built_in_rules>\n- <tool_catalog_rules>\nMost of your tools are not in your toolset. The \"Tool catalog\" section in the conversation lists them by tool group, with their names only, not their arguments. When that section changes, a newer one replaces it.\n- To use one, get its input schema with find_tools, then run it with call_tool. Do this even when you know the name, and even when a skill names the tool.\n- Skills and instructions often name a tool from the tool catalog directly, such as \"call `some_tool` with the IDs\". Read that as call_tool with tool \"some_tool\" and those arguments. Never emit a tool call whose name is a tool from the tool catalog.\n- Look up every tool the task will need in one find_tools call at the start, not one at a time as each step comes up. You can make this call in the same response as other calls that do not need its result.\n- When you do not know a tool's name, search by query or list a tool group.\n</tool_catalog_rules>\n</built_in_rules>\n\nYou are testing deferred tool discovery with approval. When asked to delete a temporary file, first call find_tools, then call call_tool with delete_temp_file. Do not skip the tool."
+					"text": "<built_in_rules>\n- <tool_catalog_rules>\nMost of your tools are not in your toolset. The \"Tool catalog\" section in the conversation lists them by tool group, without their input schemas or arguments. When that section changes, a newer one replaces it.\n- To use one, get its input schema with find_tools, then run it with call_tool. Do this even when you know the name, and even when a skill names the tool.\n- Skills and instructions often name a tool from the tool catalog directly, such as \"call `some_tool` with the IDs\". Read that as call_tool with tool \"some_tool\" and those arguments. Never emit a tool call whose name is a tool from the tool catalog.\n- Look up every tool the task will need in one find_tools call at the start, not one at a time as each step comes up. You can make this call in the same response as other calls that do not need its result.\n- When you do not know a tool's name, search by query or list a tool group.\n</tool_catalog_rules>\n</built_in_rules>\n\nYou are testing deferred tool discovery with approval. When asked to delete a temporary file, first call find_tools, then call call_tool with delete_temp_file. Do not skip the tool."
 				}
 			],
 			"messages": [
@@ -295,11 +297,11 @@
 					"content": [
 						{
 							"type": "text",
-							"text": "I'll help you delete that temporary file. Let me first find the tool and then call it."
+							"text": "I'll find the delete_temp_file tool first, then use it to delete the file at the exact path you specified."
 						},
 						{
 							"type": "tool_use",
-							"id": "toolu_01TzYBxdeCYcy9EcgVbNkeAV",
+							"id": "toolu_01QQoGXbyciTbLbrrrqiLAJo",
 							"name": "find_tools",
 							"input": {
 								"tools": ["delete_temp_file"]
@@ -315,7 +317,7 @@
 					"content": [
 						{
 							"type": "tool_result",
-							"tool_use_id": "toolu_01TzYBxdeCYcy9EcgVbNkeAV",
+							"tool_use_id": "toolu_01QQoGXbyciTbLbrrrqiLAJo",
 							"content": "{\"tools\":[{\"name\":\"delete_temp_file\",\"group\":\"tools\",\"description\":\"Delete a temporary file at a requested path after approval\",\"inputSchema\":{\"type\":\"object\",\"properties\":{\"path\":{\"type\":\"string\",\"description\":\"Temporary file path to delete\"}},\"required\":[\"path\"],\"additionalProperties\":false,\"$schema\":\"http://json-schema.org/draft-07/schema#\"}}],\"missing\":[]}"
 						}
 					]
@@ -325,11 +327,11 @@
 					"content": [
 						{
 							"type": "text",
-							"text": "Now I'll call the delete_temp_file tool with the exact path you provided:"
+							"text": "Now I'll call the delete_temp_file tool with the exact path:"
 						},
 						{
 							"type": "tool_use",
-							"id": "toolu_01Q79rwYSELnbW3vajpfThmw",
+							"id": "toolu_01UWCmPuVsyHmtpyXF9vPmrA",
 							"name": "call_tool",
 							"input": {
 								"tool": "delete_temp_file",
@@ -348,7 +350,7 @@
 					"content": [
 						{
 							"type": "tool_result",
-							"tool_use_id": "toolu_01Q79rwYSELnbW3vajpfThmw",
+							"tool_use_id": "toolu_01UWCmPuVsyHmtpyXF9vPmrA",
 							"content": "{\"deleted\":true,\"path\":\"/tmp/deferred-tool-test.txt\"}"
 						}
 					]
@@ -413,31 +415,32 @@
 			}
 		},
 		"status": 200,
-		"response": "{\"model\":\"claude-haiku-4-5-20251001\",\"id\":\"msg_011CgrMAb5y2YRppFZYxw6dQ\",\"type\":\"message\",\"role\":\"assistant\",\"content\":[{\"type\":\"text\",\"text\":\"Done! The temporary file at `/tmp/deferred-tool-test.txt` has been successfully deleted.\"}],\"container\":null,\"stop_reason\":\"end_turn\",\"stop_sequence\":null,\"stop_details\":null,\"usage\":{\"input_tokens\":1644,\"cache_creation_input_tokens\":0,\"cache_read_input_tokens\":0,\"cache_creation\":{\"ephemeral_5m_input_tokens\":0,\"ephemeral_1h_input_tokens\":0},\"output_tokens\":26,\"service_tier\":\"standard\",\"inference_geo\":\"not_available\",\"speed\":\"standard\"},\"diagnostics\":null}",
+		"response": "{\"model\":\"claude-haiku-4-5-20251001\",\"id\":\"msg_011Ci1SLNLN3rtFqjkXpecrg\",\"type\":\"message\",\"role\":\"assistant\",\"content\":[{\"type\":\"text\",\"text\":\"Done! I've successfully deleted the temporary file at `/tmp/deferred-tool-test.txt`. The tool confirmed the deletion was successful.\"}],\"container\":null,\"stop_reason\":\"end_turn\",\"stop_sequence\":null,\"stop_details\":null,\"usage\":{\"input_tokens\":1656,\"cache_creation_input_tokens\":0,\"cache_read_input_tokens\":0,\"cache_creation\":{\"ephemeral_5m_input_tokens\":0,\"ephemeral_1h_input_tokens\":0},\"output_tokens\":33,\"service_tier\":\"standard\",\"inference_geo\":\"not_available\",\"speed\":\"standard\"},\"diagnostics\":null}",
 		"rawHeaders": {
+			"accept-encoding": "gzip, identity",
 			"anthropic-ratelimit-input-tokens-limit": "10000000",
 			"anthropic-ratelimit-input-tokens-remaining": "9999000",
-			"anthropic-ratelimit-input-tokens-reset": "2026-11-08T23:43:26Z",
+			"anthropic-ratelimit-input-tokens-reset": "2026-12-14T10:11:01Z",
 			"anthropic-ratelimit-output-tokens-limit": "2000000",
 			"anthropic-ratelimit-output-tokens-remaining": "2000000",
-			"anthropic-ratelimit-output-tokens-reset": "2026-11-08T23:43:26Z",
+			"anthropic-ratelimit-output-tokens-reset": "2026-12-14T10:11:02Z",
 			"anthropic-ratelimit-requests-limit": "20000",
 			"anthropic-ratelimit-requests-remaining": "19999",
-			"anthropic-ratelimit-requests-reset": "2026-11-08T23:43:26Z",
+			"anthropic-ratelimit-requests-reset": "2026-12-14T10:11:01Z",
 			"anthropic-ratelimit-tokens-limit": "12000000",
 			"anthropic-ratelimit-tokens-remaining": "11999000",
-			"anthropic-ratelimit-tokens-reset": "2026-11-08T23:43:26Z",
+			"anthropic-ratelimit-tokens-reset": "2026-12-14T10:11:01Z",
 			"cf-cache-status": "DYNAMIC",
-			"cf-ray": "a578709cc81ed7b4-TXL",
+			"cf-ray": "a69c6c0e6a22f581-MAN",
 			"connection": "keep-alive",
 			"content-security-policy": "default-src 'none'; frame-ancestors 'none'",
 			"content-type": "application/json",
-			"date": "Sun, 08 Nov 2026 23:43:26 GMT",
-			"request-id": "req_011CgrMAau3qW5c18p6ZCo4e",
+			"date": "Mon, 14 Dec 2026 10:11:02 GMT",
+			"request-id": "req_011Ci1SLNGtmzdQoGqdPwDKM",
 			"server": "cloudflare",
-			"server-timing": "x-originResponse;dur=555",
+			"server-timing": "x-originResponse;dur=643",
 			"strict-transport-security": "max-age=31536000; includeSubDomains; preload",
-			"traceresponse": "00-8623f95e0cc5d2b37ddf5767d8aa7911-a3afe4fbdb1781ea-01",
+			"traceresponse": "00-345a80bea94306acf4e7a76dfe563bf3-acbda5834e483ecd-01",
 			"vary": "Accept-Encoding",
 			"x-robots-tag": "none"
 		},

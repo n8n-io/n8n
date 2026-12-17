@@ -36,7 +36,10 @@ export const retriedExecutionPublicSchema = z.object({
 	workflowData: objectGuardSchema<Record<string, unknown>>()
 		.optional()
 		.openapi(retriedExecutionWorkflowDataOpenApi),
-	customData: z.record(z.string()).optional().openapi(retriedExecutionCustomDataOpenApi),
+	customData: z
+		.record(z.string(), z.string())
+		.optional()
+		.openapi(retriedExecutionCustomDataOpenApi),
 	annotation: executionAnnotationPublicSchema.optional().openapi(retriedExecutionAnnotationOpenApi),
 	storedAt: executionPublicSchema.shape.storedAt,
 });

@@ -6,8 +6,6 @@ import type { PackageRequirements } from '@/modules/n8n-packages/spec/requiremen
 
 import {
 	checkPromoteDependencies,
-	confirmedMissingRows,
-	markRequirementRows,
 	type DependencyOwner,
 	type PromoteDependencyFacts,
 } from '../promote-dependency-check';
@@ -57,6 +55,8 @@ function check(over: Partial<PromoteDependencyFacts>) {
 		readableCredentialIds: new Set(),
 		readableWorkflowIds: new Set(),
 		variables: [],
+		credentialNames: new Map(),
+		workflowNames: new Map(),
 		...over,
 	});
 }
@@ -319,6 +319,56 @@ describe('checkPromoteDependencies', () => {
 		});
 	});
 
+	describe('a dependency that moved to a personal project', () => {
+		const manifest = exportOf({ credentials: [credentialRow], workflows: [workflowRow] });
+		// The branch still holds both dependencies in the team project that owned them before.
+		const branchManifest = manifestOf({
+			projects: [BETA],
+			credentials: [{ id: 'C', name: 'CRM key', target: `${BETA.target}/credentials/crm-key-C` }],
+			workflows: [
+				{
+					id: 'sub',
+					name: 'Notify',
+					target: `${BETA.target}/workflows/notify-sub`,
+					isArchived: false,
+				},
+			],
+		});
+		const owners = {
+			credentialOwners: new Map([['C', PERSONAL_OWNER]]),
+			workflowOwners: new Map([['sub', PERSONAL_OWNER]]),
+		};
+
+		it('does not list a dependency that the review head holds', () => {
+			const result = check({ manifest, branchManifest, branchIsReviewHead: true, ...owners });
+
+			expect(result.missingDependencies).toEqual([]);
+		});
+
+		it('lists a dependency that the branch holds before a Promote', () => {
+			const result = check({ manifest, branchManifest, ...owners });
+
+			expect(result.missingDependencies).toMatchObject([
+				{ kind: 'credential', id: 'C', group: 'personal', reason: 'personal-project' },
+				{ kind: 'workflow', id: 'sub', group: 'personal', reason: 'personal-project' },
+			]);
+		});
+
+		it('lists a dependency that the review head does not hold', () => {
+			const result = check({
+				manifest,
+				branchManifest: manifestOf({ projects: [BETA] }),
+				branchIsReviewHead: true,
+				...owners,
+			});
+
+			expect(result.missingDependencies).toMatchObject([
+				{ kind: 'credential', id: 'C', group: 'personal' },
+				{ kind: 'workflow', id: 'sub', group: 'personal' },
+			]);
+		});
+	});
+
 	describe('variables', () => {
 		const manifest = exportOf({ variables: [{ name: 'region', usedBy: usedBy('wf') }] });
 
@@ -474,95 +524,92 @@ describe('checkPromoteDependencies', () => {
 		expect(result.warnings.map(({ id }) => id)).toEqual(['gone1', 'gone2']);
 		expect(reversed).toEqual(result);
 	});
-});
 
-describe('markRequirementRows', () => {
-	const otherCredentialRow = { ...credentialRow, id: 'C2', name: 'Own key' };
-	const brokenRow = { id: 'gone', usedBy: usedBy('wf') };
-	const variableRow = { name: 'region', usedBy: usedBy('wf') };
-	const manifest = exportOf({
-		credentials: [credentialRow, otherCredentialRow, { ...credentialRow, id: 'deleted' }],
-		workflows: [workflowRow, brokenRow],
-		variables: [variableRow],
-	});
-	const lists = check({
-		manifest,
-		existingCredentialIds: new Set(['C', 'C2']),
-		credentialOwners: new Map([
-			['C', BETA_OWNER],
-			['C2', { id: 'A', type: 'team', name: 'Alpha' }],
-		]),
-		workflowOwners: new Map([['sub', PERSONAL_OWNER]]),
-	});
-
-	it('marks the row of each confirmed entry and of each credential or workflow warning', () => {
-		const { requirements } = markRequirementRows(manifest, lists);
-
-		expect(requirements?.credentials).toEqual([
-			{ ...credentialRow, reason: 'confirmed-missing' },
-			otherCredentialRow,
-			{ ...credentialRow, id: 'deleted', reason: 'missing-on-source' },
-		]);
-		expect(requirements?.workflows).toEqual([
-			{ ...workflowRow, reason: 'confirmed-missing' },
-			{ ...brokenRow, reason: 'missing-on-source' },
-		]);
-	});
-
-	it('gives no reason to the row of a variable warning', () => {
-		expect(lists.warnings.map(({ kind }) => kind)).toContain('variable');
-
-		expect(markRequirementRows(manifest, lists).requirements?.variables).toEqual([variableRow]);
-	});
-
-	it('returns the same manifest when the lists are empty', () => {
-		expect(markRequirementRows(manifest, { missingDependencies: [], warnings: [] })).toBe(manifest);
-	});
-
-	it('does not mark a credential row with the id of a workflow entry', () => {
-		const sameId = exportOf({
-			credentials: [{ ...credentialRow, id: 'sub' }],
-			workflows: [workflowRow],
-		});
-		const result = check({
-			manifest: sameId,
-			existingCredentialIds: new Set(['sub']),
+	describe('dependency names', () => {
+		const { name: _credentialName, ...unnamedCredential } = credentialRow;
+		const { name: _workflowName, ...unnamedWorkflow } = workflowRow;
+		const owners = {
+			credentialOwners: new Map([['C', PERSONAL_OWNER]]),
 			workflowOwners: new Map([['sub', PERSONAL_OWNER]]),
+			readableCredentialIds: new Set(['C']),
+			readableWorkflowIds: new Set(['sub']),
+		};
+		const localNames = {
+			credentialNames: new Map([['C', 'CRM key here']]),
+			workflowNames: new Map([['sub', 'Notify here']]),
+		};
+		const namesOf = (result: ReturnType<typeof check>) =>
+			result.missingDependencies.map(({ id, name }) => [id, name]);
+
+		it('takes the name on this instance over the name in the package', () => {
+			const result = check({
+				manifest: exportOf({ credentials: [credentialRow], workflows: [workflowRow] }),
+				...owners,
+				...localNames,
+			});
+
+			expect(namesOf(result)).toEqual([
+				['C', 'CRM key here'],
+				['sub', 'Notify here'],
+			]);
 		});
 
-		const { requirements } = markRequirementRows(sameId, result);
+		it('keeps the name in the package for a dependency that the user cannot read', () => {
+			const result = check({
+				manifest: exportOf({ credentials: [credentialRow], workflows: [workflowRow] }),
+				...owners,
+				...localNames,
+				readableCredentialIds: new Set(),
+				readableWorkflowIds: new Set(),
+			});
 
-		expect(requirements?.credentials).toEqual([{ ...credentialRow, id: 'sub' }]);
-		expect(requirements?.workflows).toEqual([{ ...workflowRow, reason: 'confirmed-missing' }]);
-	});
-});
-
-describe('confirmedMissingRows', () => {
-	it('keeps only the credential and workflow rows that a Promote confirmed', () => {
-		const confirmedCredential = { ...credentialRow, reason: 'confirmed-missing' as const };
-		const confirmedWorkflow = { ...workflowRow, reason: 'confirmed-missing' as const };
-		const manifest = exportOf({
-			credentials: [confirmedCredential, { ...credentialRow, id: 'C2' }],
-			workflows: [
-				confirmedWorkflow,
-				{ id: 'gone', reason: 'missing-on-source', usedBy: usedBy('wf') },
-			],
-			variables: [{ name: 'region', usedBy: usedBy('wf') }],
+			expect(namesOf(result)).toEqual([
+				['C', 'CRM key'],
+				['sub', 'Notify'],
+			]);
 		});
 
-		const kept = confirmedMissingRows(manifest);
+		it('keeps the name in the package when the user can open the owner project only', () => {
+			const result = check({
+				manifest: exportOf({ credentials: [credentialRow], workflows: [workflowRow] }),
+				...localNames,
+				credentialOwners: new Map([['C', BETA_OWNER]]),
+				workflowOwners: new Map([['sub', BETA_OWNER]]),
+				readableProjectIds: new Set(['B']),
+			});
 
-		expect(kept.requirements).toEqual({
-			credentials: [confirmedCredential],
-			workflows: [confirmedWorkflow],
+			expect(namesOf(result)).toEqual([
+				['C', 'CRM key'],
+				['sub', 'Notify'],
+			]);
+			expect(result.missingDependencies).toMatchObject([
+				{ group: 'other-project', accessible: true },
+				{ group: 'other-project', accessible: true },
+			]);
 		});
-		expect(kept.workflows).toEqual(manifest.workflows);
-	});
 
-	it('keeps no row of a manifest without requirements', () => {
-		expect(confirmedMissingRows(exportOf({})).requirements).toEqual({
-			credentials: [],
-			workflows: [],
+		it('takes the name in the package when this instance has none', () => {
+			const result = check({
+				manifest: exportOf({ credentials: [credentialRow], workflows: [workflowRow] }),
+				...owners,
+			});
+
+			expect(namesOf(result)).toEqual([
+				['C', 'CRM key'],
+				['sub', 'Notify'],
+			]);
+		});
+
+		it('takes the id when neither names it', () => {
+			const result = check({
+				manifest: exportOf({ credentials: [unnamedCredential], workflows: [unnamedWorkflow] }),
+				...owners,
+			});
+
+			expect(namesOf(result)).toEqual([
+				['C', 'C'],
+				['sub', 'sub'],
+			]);
 		});
 	});
 });

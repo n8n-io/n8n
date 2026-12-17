@@ -31,6 +31,11 @@ const DEFAULT_STATE: UsageState = {
 		license: {
 			planId: '',
 			planName: DEFAULT_PLAN_NAME,
+			expiresAt: null,
+			lastRenewalAttemptAt: null,
+			lastRenewalSuccessAt: null,
+			lastRenewalError: null,
+			renewalFailingSince: null,
 		},
 	},
 };
@@ -44,6 +49,9 @@ export const useUsageStore = defineStore('usage', () => {
 
 	const planName = computed(() => state.data.license.planName || DEFAULT_PLAN_NAME);
 	const planId = computed(() => state.data.license.planId);
+	const expiresAt = computed(() => state.data.license.expiresAt ?? null);
+	// The server sets this on each failed background renewal and clears it on success.
+	const renewalFailingSince = computed(() => state.data.license.renewalFailingSince ?? null);
 	const activeWorkflowTriggersLimit = computed(() => state.data.usage.activeWorkflowTriggers.limit);
 	const activeWorkflowTriggersCount = computed(() => state.data.usage.activeWorkflowTriggers.value);
 	const workflowsWithEvaluationsLimit = computed(
@@ -118,6 +126,8 @@ export const useUsageStore = defineStore('usage', () => {
 		hasLoadedLicense,
 		planName,
 		planId,
+		expiresAt,
+		renewalFailingSince,
 		activeWorkflowTriggersLimit,
 		activeWorkflowTriggersCount,
 		workflowsWithEvaluationsLimit,

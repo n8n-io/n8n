@@ -4,7 +4,7 @@ exports[`knowledge retrieval tools contract > exposes the same tools, in the sam
 [
   {
     "approval": undefined,
-    "description": "List the knowledge files of this agent by filename pattern: \`*\` for every file, \`*.pdf\` for a type, \`*handbook*\` for a name fragment. Call it first to find candidate files, then pass the returned \`file\` values to search_text or read_file. Returns metadata only, paged with \`limit\` and \`offset\` while \`hasMore\` is true.",
+    "description": "List the knowledge files of this agent by filename pattern: \`*\` for every file, \`*.pdf\` for a type, \`*handbook*\` for a name fragment. Call it first to find candidate files, then pass the returned \`file\` values to search_text or read_file. Returns metadata only, paged with \`limit\` and \`offset\` while \`hasMore\` is true. In a reply, name a file by its \`displayName\` as plain text, never as a link.",
     "inputSchema": {
       "$schema": "http://json-schema.org/draft-07/schema#",
       "additionalProperties": false,
@@ -438,7 +438,7 @@ exports[`knowledge retrieval tools contract > with knowledge collections on > ex
 [
   {
     "approval": undefined,
-    "description": "List the knowledge files of this agent by filename pattern: \`*\` for every file, \`*.pdf\` for a type, \`*handbook*\` for a name fragment. Call it first to find candidate files, then pass the returned \`file\` values to search_text or read_file. Returns metadata only, paged with \`limit\` and \`offset\` while \`hasMore\` is true. A file of a knowledge collection has the file value \`<collection>/<name>\`, and \`<collection>/*\` lists one collection. The first page also lists every collection under \`collections\`, with its directory, name, description and file count: use them to pick the collection a question needs.",
+    "description": "List the knowledge files of this agent by filename pattern: \`*\` for every file, \`*.pdf\` for a type, \`*handbook*\` for a name fragment. Call it first to find candidate files, then pass the returned \`file\` values to search_text or read_file. Returns metadata only, paged with \`limit\` and \`offset\` while \`hasMore\` is true. In a reply, name a file by its \`displayName\` as plain text, never as a link. A file of a knowledge collection has the file value \`<collection>/<name>\`, and \`<collection>/*\` lists one collection. The first page also lists every collection under \`collections\`, with its directory, name, description and file count: use them to pick the collection a question needs.",
     "inputSchema": {
       "$schema": "http://json-schema.org/draft-07/schema#",
       "additionalProperties": false,

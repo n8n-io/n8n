@@ -17,7 +17,7 @@ import type { INode, IRunExecutionData, IWorkflowBase, WorkflowExecuteMode } fro
 
 import { createExecution } from '@test-integration/db/executions';
 import { createMember, createOwner } from '@test-integration/db/users';
-import { setupTestServer } from '@test-integration/utils';
+import { initNodeTypes, setupTestServer } from '@test-integration/utils';
 
 // Only the instance-ai module loads here, so the agents tables the Assistant agent needs are missing.
 Container.get(InstanceAiConfig).assistantAgentEnabled = false;
@@ -88,6 +88,8 @@ async function fetchCandidates(user: User) {
 }
 
 beforeAll(async () => {
+	// The real Schedule Trigger, Set and Manual Trigger nodes, for the Publish node checks.
+	await initNodeTypes();
 	member = await createMember();
 	otherMember = await createMember();
 	instanceOwner = await createOwner();

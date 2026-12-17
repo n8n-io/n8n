@@ -25,6 +25,7 @@ import { getConnectedTools } from '@utils/helpers';
 import { createCredentialGateTool } from './CredentialGateTool';
 import { McpServer, MCP_LIST_TOOLS_REQUEST_MARKER } from './McpServer';
 import { MessageParser } from './protocol/MessageParser';
+import { MCP_RELAY_KEYS, type McpToolRefusalRelayMarker } from './protocol/types';
 import type { CompressionResponse } from './transport';
 
 /**
@@ -353,19 +354,28 @@ export class McpTrigger extends Node {
 					// before executing: a not-ready gate makes the CallTool handler return the
 					// connection links instead of running the workflow.
 					let gateResult: CredentialCheckResult | undefined;
+					let checkAdmission: typeof context.checkExecutionAdmission | undefined;
 					if (MessageParser.isToolCall(req.rawBody.toString())) {
 						gateResult = credentialStatus;
+						checkAdmission = async () => await context.checkExecutionAdmission();
 					}
 
-					const { wasToolCall, toolCallInfo, messageId, relaySessionId, needsListToolsRelay } =
-						await mcpServer.handlePostMessage(
-							req,
-							resp,
-							connectedTools,
-							serverName,
-							gateResult,
-							instructions,
-						);
+					const {
+						wasToolCall,
+						toolCallInfo,
+						messageId,
+						relaySessionId,
+						needsListToolsRelay,
+						refusalMessage,
+					} = await mcpServer.handlePostMessage(
+						req,
+						resp,
+						connectedTools,
+						serverName,
+						gateResult,
+						instructions,
+						checkAdmission,
+					);
 
 					if (wasToolCall) {
 						const workflowData = {
@@ -380,12 +390,19 @@ export class McpTrigger extends Node {
 						};
 					}
 
-					if (needsListToolsRelay && relaySessionId && messageId) {
+					const refusalMarker = refusalMessage
+						? ({
+								_mcpToolRefusal: true,
+								message: refusalMessage,
+							} satisfies McpToolRefusalRelayMarker)
+						: undefined;
+					const relayMarker = needsListToolsRelay ? MCP_LIST_TOOLS_REQUEST_MARKER : refusalMarker;
+					if (relayMarker && relaySessionId && messageId) {
 						const workflowData = {
-							mcpListToolsRelay: {
+							[needsListToolsRelay ? MCP_RELAY_KEYS.listTools : MCP_RELAY_KEYS.toolRefusal]: {
 								sessionId: relaySessionId,
 								messageId,
-								marker: MCP_LIST_TOOLS_REQUEST_MARKER,
+								marker: relayMarker,
 							},
 						};
 						return {

@@ -2,7 +2,6 @@ import {
 	PaginationDto,
 	PutInstanceExecutionLimitDto,
 	toExecutionUsage,
-	toInstanceExecutionLimit,
 	toProjectExecutionUsage,
 	toProjectExecutionUsageListItem,
 	type ExecutionUsageDto,
@@ -10,7 +9,7 @@ import {
 	type ProjectExecutionUsageDto,
 	type ProjectExecutionUsagePage,
 } from '@n8n/api-types';
-import { loginIdOf } from '@n8n/backend-services';
+import { loginOf } from '@n8n/backend-services';
 import { LICENSE_FEATURES } from '@n8n/constants';
 import type { AuthenticatedRequest } from '@n8n/db';
 import {
@@ -35,7 +34,7 @@ export class ExecutionLimitsController {
 	@Licensed(LICENSE_FEATURES.EXECUTION_LIMITS)
 	@GlobalScope('executionLimit:read')
 	async getInstanceLimit(): Promise<InstanceExecutionLimitDto> {
-		return toInstanceExecutionLimit(await this.executionLimitsService.getSettings());
+		return await this.executionLimitsService.getInstanceLimits();
 	}
 
 	@Get('/instance/usage')
@@ -86,14 +85,9 @@ export class ExecutionLimitsController {
 		_res: unknown,
 		@Body dto: PutInstanceExecutionLimitDto,
 	): Promise<InstanceExecutionLimitDto> {
-		const saved = await this.executionLimitsService.updateSettings(
-			{
-				periodUnit: dto.periodUnit,
-				instanceMaxExecutions: dto.maxExecutions,
-			},
-			{ userId: req.user.id, loginId: loginIdOf(req.ctx), publicApi: false },
+		return await this.executionLimitsService.updateInstanceLimits(
+			{ periodUnit: dto.periodUnit, maxExecutions: dto.maxExecutions },
+			{ userId: req.user.id, loginId: loginOf(req.ctx).loginId, publicApi: false },
 		);
-
-		return toInstanceExecutionLimit(saved);
 	}
 }

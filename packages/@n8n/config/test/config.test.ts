@@ -64,7 +64,10 @@ describe('GlobalConfig', () => {
 			oauthCimdEnabled: false,
 			oauthClientMetadataUrl: '',
 		},
-		defaultLocale: 'en',
+		localization: {
+			defaultLocale: 'en',
+			localesDir: '',
+		},
 		hideUsagePage: false,
 		deployment: {
 			type: 'default',
@@ -274,6 +277,7 @@ describe('GlobalConfig', () => {
 			groupsWithTriggersEnabled: false,
 			groupsWithManyBoundariesEnabled: false,
 			leasedTriggerNodeTypes: [],
+			allowCustomIds: false,
 		},
 		endpoints: {
 			metrics: {
@@ -315,6 +319,7 @@ describe('GlobalConfig', () => {
 				workflowPublicationMetricInterval: 60,
 				includeExecutionLedgerMetrics: false,
 				includeExecutionLimitsMetrics: false,
+				includeLeaseMetrics: false,
 			},
 			additionalNonUIRoutes: '',
 			agentWebhook: 'agent-webhook',
@@ -371,7 +376,7 @@ describe('GlobalConfig', () => {
 		instanceAi: {
 			workflowSuggestionsEnabled: true,
 			assistantAgentEnabled: true,
-			model: 'anthropic/claude-opus-5-5',
+			model: 'anthropic/claude-sonnet-5-5',
 			modelUrl: '',
 			modelRequestLabels: false,
 			modelApiKey: '',
@@ -380,7 +385,20 @@ describe('GlobalConfig', () => {
 			vertexProjectId: '',
 			vertexLocation: '',
 			vertexServiceAccountJson: '',
+			bedrockRegion: '',
+			bedrockAccessKeyId: '',
+			bedrockSecretAccessKey: '',
+			bedrockSessionToken: '',
+			bedrockRoleArn: '',
+			bedrockExternalId: '',
+			bedrockRoleSessionName: 'n8n-session',
+			bedrockEndpoint: '',
+			foundryTenantId: '',
+			foundryClientId: '',
+			foundryClientSecret: '',
 			mcpServers: '',
+			mcpAccessEnabled: true,
+			permissions: '',
 			browserUseEnabled: true,
 			cloudBrowserEnabled: true,
 			observerMessageTokens: 30_000,
@@ -388,6 +406,7 @@ describe('GlobalConfig', () => {
 			approvalJudgeModel: '',
 			midRunObservation: true,
 			sandboxEnabled: false,
+			sandboxEgressEnabled: true,
 			sandboxProvider: 'n8n-sandbox',
 			sandboxImage: 'daytonaio/sandbox:0.5.0',
 			sandboxSnapshot: '',
@@ -396,9 +415,10 @@ describe('GlobalConfig', () => {
 			n8nSandboxServiceUrl: '',
 			n8nSandboxServiceApiKey: '',
 			sandboxTimeout: 300000,
-			sandboxNamePrefix: '',
 			sandboxEphemeral: false,
 			sandboxSharedVolumeEnabled: false,
+			sandboxSharedVolumeAutoProvisioning: false,
+			sandboxSharedVolumeAutoProvisioningLocation: '',
 			evalInstance: false,
 			sandboxAutoStopMinutes: 15,
 			sandboxAutoArchiveMinutes: 60,
@@ -497,6 +517,8 @@ describe('GlobalConfig', () => {
 				apiKey: '',
 				scope: 'execution',
 				taskTimeoutSeconds: 60,
+				volumePublisherApiKey: '',
+				jsRuntimeVolumeUrl: '',
 			},
 		},
 		sentry: {
@@ -556,8 +578,7 @@ describe('GlobalConfig', () => {
 			taskTimeoutSeconds: 300,
 			misfireGraceSeconds: 60,
 			durableCursorsEnabled: true,
-			enabledForSystemTasks: true,
-			enabledForAgentTasks: false,
+			enabledForAgentTasks: true,
 			ownerReconciliationEnabled: true,
 			ownerReconciliationIntervalSeconds: 900,
 			ownerReconciliationTimeoutSeconds: 300,
@@ -576,6 +597,11 @@ describe('GlobalConfig', () => {
 			heldLeaseCheckTimeoutMs: 4500,
 			backoffBaseSeconds: 5,
 			backoffMaxSeconds: 300,
+			runtimeBackoffSeconds: 5,
+			handoverSeconds: 30,
+			disarmGraceSeconds: 10,
+			syncLockSeconds: 30,
+			fullPassSeconds: 300,
 		},
 		evaluation: {
 			collectionsEnabled: false,
@@ -1322,6 +1348,11 @@ describe('GlobalConfig', () => {
 			['N8N_LEASES_CLAIM_BATCH', 'claimBatch', 25, 1000],
 			['N8N_LEASES_BACKOFF_BASE_SECONDS', 'backoffBaseSeconds', 5, 2_147_483],
 			['N8N_LEASES_BACKOFF_MAX_SECONDS', 'backoffMaxSeconds', 300, 2_147_483],
+			['N8N_LEASES_RUNTIME_BACKOFF_SECONDS', 'runtimeBackoffSeconds', 5, 2_147_483],
+			['N8N_LEASES_HANDOVER_SECONDS', 'handoverSeconds', 30, 2_147_483],
+			['N8N_LEASES_DISARM_GRACE_SECONDS', 'disarmGraceSeconds', 10, 2_147_483],
+			['N8N_LEASES_SYNC_LOCK_SECONDS', 'syncLockSeconds', 30, 2_147_483],
+			['N8N_LEASES_FULL_PASS_SECONDS', 'fullPassSeconds', 300, 2_147_483],
 		] as const;
 
 		describe.each(settings)('%s', (envName, key, defaultValue, bound) => {
@@ -1414,7 +1445,7 @@ describe('GlobalConfig', () => {
 			expect(globalConfig.taskRunners.mode).toEqual('internal');
 			expect(consoleWarnMock).toHaveBeenCalledWith(
 				expect.stringContaining(
-					"Invalid value for N8N_RUNNERS_MODE - Invalid enum value. Expected 'internal' | 'external', received 'non-existing-mode'. Falling back to default value.",
+					'Invalid value for N8N_RUNNERS_MODE - Invalid option: expected one of "internal"|"external". Falling back to default value.',
 				),
 			);
 

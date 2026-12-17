@@ -30,8 +30,6 @@ import {
 	Query,
 	RestController,
 } from '@n8n/decorators';
-import { scrubSecretsInText } from '@n8n/utils/scrub-secrets';
-import { redactDeep } from '@n8n/utils/redaction/redact-text';
 import type { Response } from 'express';
 import { randomUUID } from 'node:crypto';
 
@@ -39,6 +37,7 @@ import { AgentGoalBasedTelemetryService } from './agent-goal-based-telemetry.ser
 import { AgentPlanService } from './agent-plan.service';
 import { presentPlan } from './plans/agent-plan-tools';
 import { AgentTaskCancellationService } from './agent-task-cancellation.service';
+import { AgentTaskService } from './agent-task.service';
 import { CredentialsService } from '@/credentials/credentials.service';
 import { BadRequestError, NotFoundError } from '@n8n/errors';
 
@@ -63,6 +62,7 @@ import { AgentTestRunService } from './agent-test-run.service';
 import { AgentTestScenariosService } from './agent-test-scenarios.service';
 import { AgentsService } from './agents.service';
 import { AgentBackgroundJobService } from './background/agent-background-job.service';
+import { toBackgroundJobsResponse } from './background/background-jobs-response';
 import { N8NCheckpointStorage } from './integrations/n8n-checkpoint-storage';
 import {
 	draftChatMemoryResourceId,
@@ -95,6 +95,7 @@ export class AgentChatController {
 		private readonly plans: AgentPlanService,
 		private readonly goalBasedTelemetry: AgentGoalBasedTelemetryService,
 		private readonly agentTestScenariosService: AgentTestScenariosService,
+		private readonly agentTaskService: AgentTaskService,
 	) {}
 
 	private async requireProductionChat(agentId: string, projectId: string): Promise<void> {
@@ -266,7 +267,7 @@ export class AgentChatController {
 	) {
 		const { projectId } = req.params;
 		// The text-or-attachment invariant is enforced by the DTO schema.
-		const { message, sessionId, messageId, newSession, attachments, mode } = payload;
+		const { message, sessionId, messageId, newSession, attachments, mode, testTaskId } = payload;
 
 		const credentialProvider = new AgentsCredentialProvider(
 			this.credentialsService,
@@ -302,6 +303,10 @@ export class AgentChatController {
 			}
 			const threadId = prepared.sessionId;
 			const resourceId = draftChatMemoryResourceId(req.user.id);
+			// Throws when the task is not on this agent. The relay reports it on the stream.
+			const turnMessage = testTaskId
+				? await this.agentTaskService.buildTaskTestMessage(agentId, testTaskId, message)
+				: message;
 			return {
 				agentId,
 				projectId,
@@ -310,7 +315,8 @@ export class AgentChatController {
 				source: 'chat',
 				payload: {
 					kind: 'preview',
-					message,
+					message: turnMessage,
+					...(testTaskId ? { taskId: testTaskId } : {}),
 					messageId,
 					...(mode ? { mode } : {}),
 					attachments: await this.chatRelay.storeChatAttachments({
@@ -692,7 +698,7 @@ export class AgentChatController {
 		await this.requireProductionThread(threadId, projectId, agentId, req.user.id);
 
 		const jobs = await this.backgroundJobService.listCurrentGroupForThread(agentId, threadId);
-		return this.mapBackgroundJobsToDto(jobs);
+		return toBackgroundJobsResponse(jobs);
 	}
 
 	@Post('/:agentId/n8n-chat/:threadId/background-tasks/stop')
@@ -716,7 +722,7 @@ export class AgentChatController {
 			productionChatMemoryResourceId(req.user.id),
 		);
 		const jobs = await this.backgroundJobService.listCurrentGroupForThread(agentId, threadId);
-		return this.mapBackgroundJobsToDto(jobs);
+		return toBackgroundJobsResponse(jobs);
 	}
 
 	@Post('/:agentId/n8n-chat/:threadId/background-tasks/resume')
@@ -889,53 +895,7 @@ export class AgentChatController {
 			includePaused: true,
 		});
 
-		return this.mapBackgroundJobsToDto(jobs);
-	}
-
-	private mapBackgroundJobsToDto(
-		jobs: Awaited<ReturnType<AgentBackgroundJobService['listCurrentGroupForThread']>>,
-	): AgentBackgroundJobsResponse {
-		return {
-			pendingTaskIds: jobs
-				.filter(
-					(job) =>
-						job.status !== 'running' &&
-						job.status !== 'suspended' &&
-						job.status !== 'paused' &&
-						!job.notifiedAt,
-				)
-				.map((job) => job.id),
-			tasks: jobs.map((job) => ({
-				id: job.id,
-				title: scrubSecretsInText(job.title),
-				kind: job.kind,
-				status: job.status,
-				...(job.planId && job.planTaskId
-					? { planTask: { planId: job.planId, planTaskId: job.planTaskId } }
-					: {}),
-				...(job.pauseRequestId ? { pauseRequested: true } : {}),
-				...(job.approval
-					? {
-							approval: {
-								...job.approval,
-								suspendPayload: redactDeep(job.approval.suspendPayload, {
-									redactSensitiveKeys: true,
-								}).value,
-							},
-						}
-					: {}),
-				startedAt: job.createdAt.toISOString(),
-				...(job.settledAt ? { settledAt: job.settledAt.toISOString() } : {}),
-				...(job.files?.length
-					? {
-							files: job.files.map((file) => ({
-								...file,
-								fileName: scrubSecretsInText(file.fileName),
-							})),
-						}
-					: {}),
-			})),
-		};
+		return toBackgroundJobsResponse(jobs);
 	}
 
 	private async requireTaskThread(
@@ -1157,7 +1117,10 @@ export class AgentChatController {
 			req.user.id,
 		);
 		if (!history && !checkpoint) throw new NotFoundError(`Thread "${threadId}" not found`);
-		return threadMessagesResponse(history, isOlderChatHistoryPage(page) ? null : checkpoint);
+		return {
+			...threadMessagesResponse(history, isOlderChatHistoryPage(page) ? null : checkpoint),
+			...(thread?.testTaskId ? { testTaskId: thread.testTaskId } : {}),
+		};
 	}
 
 	@Get('/:agentId/chat/messages')

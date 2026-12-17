@@ -17,7 +17,7 @@ import {
 } from 'n8n-workflow';
 import { isRecord } from '@n8n/utils/is-record';
 import { UserError } from '@n8n/errors';
-import { z } from 'zod';
+import { z } from 'zod/v3';
 
 export const AGENT_CHANNEL_APPROVAL_NODE_TYPE = 'n8n-nodes-base.agentChannelApproval';
 
@@ -111,6 +111,7 @@ export interface ChannelHitlOptionsContext {
 	credential: Record<string, unknown>;
 	httpClient: HttpRequestClient;
 	query: AgentHitlOptionsQuery;
+	purpose?: 'approval' | 'chat-access';
 }
 
 export const APPROVAL_DESTINATION_PAGE_SIZE = 20;

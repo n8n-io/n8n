@@ -1,11 +1,12 @@
 import type { DatabaseConfig } from '@n8n/config';
 import { QueryFailedError } from '@n8n/typeorm';
 import type { DataSource, EntityManager } from '@n8n/typeorm';
-import { OperationalError } from '@n8n/errors';
+import { OperationalError, UnexpectedError } from '@n8n/errors';
 import { mock } from 'vitest-mock-extended';
 
 import { DbLockUnavailableError } from '../db-lock-unavailable.error';
 import { DbLockService } from '../db-lock.service';
+import { Transaction } from '../transaction';
 import { TypeOrmTransaction } from '../typeorm-transaction';
 
 describe('DbLockService', () => {
@@ -204,6 +205,88 @@ describe('DbLockService', () => {
 			await expect(service.withLockContext(1001, fn)).resolves.toBe('result');
 			expect(fn).toHaveBeenCalledWith({
 				trx: expect.any(TypeOrmTransaction) as TypeOrmTransaction,
+			});
+		});
+	});
+
+	describe('lockInTransaction', () => {
+		class OtherTransaction extends Transaction {}
+
+		it('locks on the caller transaction on Postgres and opens no transaction of its own', async () => {
+			databaseConfig.type = 'postgresdb';
+
+			await service.lockInTransaction(1001, { trx: new TypeOrmTransaction(mockTx) });
+
+			expect(mockTx.query).toHaveBeenCalledWith('SELECT pg_advisory_xact_lock($1)', [1001]);
+			expect(transactionMock).not.toHaveBeenCalled();
+		});
+
+		it('turns a Postgres lock timeout into an OperationalError with no wait time in the message, and keeps the cause', async () => {
+			databaseConfig.type = 'postgresdb';
+			const timeoutError = new QueryFailedError(
+				'SELECT pg_advisory_xact_lock($1)',
+				[1001],
+				new Error('canceling statement due to lock timeout'),
+			);
+			mockTx.query.mockRejectedValueOnce(timeoutError);
+
+			const locking = service.lockInTransaction(1001, { trx: new TypeOrmTransaction(mockTx) });
+
+			await expect(locking).rejects.toBeInstanceOf(OperationalError);
+			await expect(locking).rejects.toThrow(/^Timed out waiting for DbLock 1001$/);
+			await expect(locking).rejects.toHaveProperty('cause', timeoutError);
+		});
+
+		it('rethrows a Postgres error that is not a lock timeout unchanged', async () => {
+			databaseConfig.type = 'postgresdb';
+			const otherError = new QueryFailedError(
+				'SELECT pg_advisory_xact_lock($1)',
+				[1001],
+				new Error('deadlock detected'),
+			);
+			mockTx.query.mockRejectedValueOnce(otherError);
+
+			await expect(
+				service.lockInTransaction(1001, { trx: new TypeOrmTransaction(mockTx) }),
+			).rejects.toBe(otherError);
+		});
+
+		it('runs no query and opens no transaction on SQLite', async () => {
+			databaseConfig.type = 'sqlite';
+
+			await service.lockInTransaction(1001, { trx: new TypeOrmTransaction(mockTx) });
+
+			expect(mockTx.query).not.toHaveBeenCalled();
+			expect(transactionMock).not.toHaveBeenCalled();
+		});
+
+		describe.each(['postgresdb', 'sqlite'] as const)('on %s', (type) => {
+			beforeEach(() => {
+				databaseConfig.type = type;
+			});
+
+			it.each([
+				[
+					'a context with no transaction',
+					{},
+					'DbLockService.lockInTransaction requires an active transaction',
+				],
+				[
+					'a read-only transaction',
+					{ trx: new TypeOrmTransaction(mockTx, undefined, true) },
+					'Cannot acquire a lock inside a read-only transaction',
+				],
+				[
+					'a transaction that the TypeORM runner did not create',
+					{ trx: new OtherTransaction() },
+					'Transaction was not created by the TypeORM runner',
+				],
+			])('rejects %s and runs no query', async (_, ctx, message) => {
+				const locking = service.lockInTransaction(1001, ctx);
+
+				await expect(locking).rejects.toBeInstanceOf(UnexpectedError);
+				await expect(locking).rejects.toThrow(message);
+				expect(mockTx.query).not.toHaveBeenCalled();
 			});
 		});
 	});

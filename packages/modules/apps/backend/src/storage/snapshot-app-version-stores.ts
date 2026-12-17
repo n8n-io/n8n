@@ -110,7 +110,7 @@ export class SnapshotAppSourceVersionStore extends AppSourceVersionStore {
 	}
 
 	private async readSourceArchive(versionId: string): Promise<Buffer> {
-		const version = await this.versions.findVersionById(versionId);
+		const version = await this.versions.findVersionById(versionId, {});
 		if (!version) throw new NotFoundError('App version not found.');
 		return await this.artifacts.read(version.sourceArtifactId);
 	}
@@ -166,7 +166,7 @@ export class SnapshotAppBuildResultStore extends AppBuildResultStore {
 	}
 
 	async readBundle(versionId: string): Promise<AppFiles> {
-		const version = await this.versions.findVersionById(versionId);
+		const version = await this.versions.findVersionById(versionId, {});
 		if (!version) throw new NotFoundError('App version not found.');
 		if (version.bundleArtifactId === null) throw new NotFoundError('App bundle not found.');
 		return await this.archives.unpack(await this.artifacts.read(version.bundleArtifactId), true);

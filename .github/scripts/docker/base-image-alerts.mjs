@@ -6,7 +6,7 @@
  * An alert tells the Security team that the refresh needs a person: a
  * publisher check failed, a publish time stays missing, a version update is
  * necessary, a finding stays fixable for 7 days without a new digest, a
- * manual run skipped the 24-hour gate, a refresh PR has failed checks, the
+ * manual run skipped the 72-hour gate, a refresh PR has failed checks, the
  * daily, the review, the Node or the rebuild PR stays open for 48 hours, a
  * chain stops for 48 hours after master published its images, or a newer Node
  * version waits for 3 days (48 hours for a security release) because a Node
@@ -27,7 +27,7 @@ import { parseArgs } from 'node:util';
 import { pathToFileURL } from 'node:url';
 
 import { readNodeVersion } from '../resolve-node-version.mjs';
-import { readPin } from './base-image-candidates.mjs';
+import { NODE_PINS, UPSTREAM_GATE_HOURS, readPin } from './base-image-candidates.mjs';
 import { READY_LINE } from './base-image-pin-pr.mjs';
 import {
 	CHAIN,
@@ -68,13 +68,6 @@ export const branchOf = (result) =>
 /** The run summary lists all the findings. An alert lists the first ones. */
 const MAX_LISTED = 10;
 
-/**
- * PYTHON_IMAGE only feeds the runners image, which runs `apk upgrade` at build
- * time. So a finding there that has a fix is already fixed in the release image.
- * The scan reads only OS packages, so a version update does not remove more.
- */
-const UPGRADED_AT_BUILD = new Set(['PYTHON_IMAGE']);
-
 const digestOf = (ref) => ref.split('@')[1].slice(0, 'sha256:'.length + 12);
 
 const unique = (findings) => [
@@ -86,10 +79,7 @@ const unique = (findings) => [
  * starts with its Node version.
  */
 export const NODE_VERSION_PINS = [
-	'DHI_REF',
-	'DEBIAN_DHI_REF',
-	'BUILDER_IMAGE',
-	'DEBIAN_BUILDER_IMAGE',
+	...NODE_PINS,
 	'RUNTIME_IMAGE',
 	'DEBIAN_RUNTIME_IMAGE',
 	'N8N_BUILDER_IMAGE',
@@ -191,11 +181,9 @@ export function planAlerts(
 
 		if (result.status === 'ready' && result.gateSkipped && manual) {
 			alerts.push(
-				`\`${source}\`: a manual run${actor ? ` by @${actor}` : ''} skipped the 24-hour gate for \`${digestOf(result.newest)}…\`. The pin is in the ${result.group === 'node' ? 'Node' : 'review'} PR.`,
+				`\`${source}\`: a manual run${actor ? ` by @${actor}` : ''} skipped the ${UPSTREAM_GATE_HOURS}-hour gate for \`${digestOf(result.newest)}…\`. The pin is in the ${result.group === 'node' ? 'Node' : 'review'} PR.`,
 			);
 		}
-
-		if (UPGRADED_AT_BUILD.has(source)) continue;
 
 		if (
 			result.status === 'version-update' &&

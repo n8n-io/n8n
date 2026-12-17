@@ -19,6 +19,7 @@ const testServer = utils.setupTestServer({
 });
 
 const NEW_PROJECTS = '/execution-limits/scopes/newProjects';
+const PERSONAL_PROJECTS = '/execution-limits/scopes/personalProjects';
 
 const policyTable = () =>
 	Container.get(DataSource).getRepository<{ id: string; name: string | null }>(
@@ -63,27 +64,33 @@ afterEach(async () => {
 });
 
 describe('Public API /api/v1/execution-limits/scopes/:scope', () => {
-	test('returns no policy for a scope that has none', async () => {
-		const response = await agent().get(NEW_PROJECTS);
+	test.each([NEW_PROJECTS, PERSONAL_PROJECTS])(
+		'returns no policy for %s when it has none',
+		async (scopePath) => {
+			const response = await agent().get(scopePath);
 
-		expect(response.statusCode).toBe(200);
-		expect(response.body).toEqual({ policyId: null, policyName: null });
-	});
+			expect(response.statusCode).toBe(200);
+			expect(response.body).toEqual({ policyId: null, policyName: null });
+		},
+	);
 
-	test('assigns a named policy to the scope, then removes it with null', async () => {
-		const policyId = await createPolicy('Standard');
-		const expected = { policyId, policyName: 'Standard' };
+	test.each([NEW_PROJECTS, PERSONAL_PROJECTS])(
+		'assigns a named policy to %s, then removes it with null',
+		async (scopePath) => {
+			const policyId = await createPolicy('Standard');
+			const expected = { policyId, policyName: 'Standard' };
 
-		const assigned = await agent().put(NEW_PROJECTS).send({ policyId });
-		expect(assigned.statusCode).toBe(200);
-		expect(assigned.body).toEqual(expected);
-		expect((await agent().get(NEW_PROJECTS)).body).toEqual(expected);
+			const assigned = await agent().put(scopePath).send({ policyId });
+			expect(assigned.statusCode).toBe(200);
+			expect(assigned.body).toEqual(expected);
+			expect((await agent().get(scopePath)).body).toEqual(expected);
 
-		const removed = await agent().put(NEW_PROJECTS).send({ policyId: null });
-		expect(removed.statusCode).toBe(200);
-		expect(removed.body).toEqual({ policyId: null, policyName: null });
-		expect((await agent().get(NEW_PROJECTS)).body).toEqual({ policyId: null, policyName: null });
-	});
+			const removed = await agent().put(scopePath).send({ policyId: null });
+			expect(removed.statusCode).toBe(200);
+			expect(removed.body).toEqual({ policyId: null, policyName: null });
+			expect((await agent().get(scopePath)).body).toEqual({ policyId: null, policyName: null });
+		},
+	);
 
 	test('gives the scope policy to a new team project and keeps the policy of an existing project', async () => {
 		const existing = await createTeamProject();
@@ -100,7 +107,7 @@ describe('Public API /api/v1/execution-limits/scopes/:scope', () => {
 		expect(await policyIdsOf(existing.id)).toEqual([oldId]);
 	});
 
-	test.each(['instance', 'personalProjects', 'unknown'])(
+	test.each(['instance', 'unknown'])(
 		'rejects the %s scope with 400 on read and write',
 		async (scope) => {
 			const policyId = await createPolicy();

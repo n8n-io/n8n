@@ -4,7 +4,7 @@ import {
 	CredentialRestrictionsProviderProxy,
 	CredentialsFinderService,
 	EventService,
-	loginIdOf,
+	loginOf,
 	RoleService,
 } from '@n8n/backend-services';
 import { Time } from '@n8n/constants';
@@ -1198,7 +1198,7 @@ export class CredentialsService {
 			credentialDescriptionLength: savedDescription?.length ?? 0,
 			isDynamic: credential.isResolvable,
 			descriptionOnly: true,
-			loginId: loginIdOf(ctx),
+			...loginOf(ctx),
 		});
 	}
 
@@ -1607,7 +1607,7 @@ export class CredentialsService {
 			credentialId: credential.id,
 			credentialName: credential.name,
 			projectId,
-			loginId: loginIdOf(ctx),
+			...loginOf(ctx),
 		});
 
 		if (credential.isResolvable) {
