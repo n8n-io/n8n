@@ -1,4 +1,14 @@
-import { ref, reactive, computed, watch, onScopeDispose, shallowRef, toRaw, type Ref } from 'vue';
+import {
+	ref,
+	reactive,
+	computed,
+	readonly,
+	watch,
+	onScopeDispose,
+	shallowRef,
+	toRaw,
+	type Ref,
+} from 'vue';
 import { useDocumentVisibility } from '@vueuse/core';
 import { usePushConnectionStore } from '@/app/stores/pushConnection.store';
 import { TIME } from '@/app/constants/durations';
@@ -70,9 +80,10 @@ import {
 } from '@/features/ai/shared/agentsChat/toolCatalogCall';
 import { addReplyAttachments } from '@/features/ai/shared/agentsChat/replyFiles';
 import { isBudgetStopCode, type BudgetNoticeCode } from '../utils/budget-config';
+import { parseModelGuardrailStop } from '../utils/guardrail-stop';
 import { isFailedDelegateOutput } from '../utils/delegate-tool';
 import { useAgentExecutionUpdates } from './useAgentExecutionUpdates';
-import type { AgentUsageUpdate } from '../types';
+import type { AgentScheduleTest, AgentUsageUpdate } from '../types';
 
 export interface FatalAgentError {
 	message: string;
@@ -204,6 +215,16 @@ export function useAgentChatStream(params: UseAgentChatStreamParams) {
 		string,
 		Map<string, { notices: NonNullable<ChatMessage['budgetNotices']>; source: ChatMessage }>
 	>();
+	/**
+	 * Model-guardrail stops from streams that just ended, bucketed by target,
+	 * then keyed by execution id (or message id before `done`). History stores
+	 * the code on the turn, so a refresh carries only this bucket. It must not
+	 * copy a stop from an older turn that the newest page no longer holds.
+	 */
+	const pendingGuardrailStops = new Map<
+		string,
+		Map<string, { code: string; source: ChatMessage }>
+	>();
 	let queueVersion = 0;
 	let submissionVersion = 0;
 	const activeExecutionId = ref<string | null>(null);
@@ -228,6 +249,8 @@ export function useAgentChatStream(params: UseAgentChatStreamParams) {
 	const isLoadingHistory = ref(false);
 	/** Cursor of the next older page of the thread. `null` when no older turns exist. */
 	const olderMessagesCursor = ref<string | null>(null);
+	/** The task that this session tests. A schedule test runs once and takes no further messages. */
+	const sessionTestTaskId = ref<string>();
 	/** Whether `messages` starts with turns from older pages, which a refresh must keep. */
 	let hasLoadedOlderPages = false;
 	/** Stops a second load of the same page while one runs. */
@@ -277,8 +300,13 @@ export function useAgentChatStream(params: UseAgentChatStreamParams) {
 	 */
 	const warnings = ref<AgentChatWarning[]>([]);
 	const dismissedWarningKeys = new Set<string>();
+	const modelCheckStage = ref<'input' | 'output' | null>(null);
 
-	const messagingState = computed<'idle' | 'waitingFirstChunk' | 'receiving'>(() => {
+	const messagingState = computed<
+		'idle' | 'waitingFirstChunk' | 'receiving' | 'checkingInput' | 'checkingOutput'
+	>(() => {
+		if (modelCheckStage.value === 'input') return 'checkingInput';
+		if (modelCheckStage.value === 'output') return 'checkingOutput';
 		if (!isStreaming.value && !earlySend.value) return 'idle';
 		const lastMsg = messages.value[messages.value.length - 1];
 		if (!lastMsg || lastMsg.role === CHAT_MESSAGE_ROLE.USER) return 'waitingFirstChunk';
@@ -304,6 +332,7 @@ export function useAgentChatStream(params: UseAgentChatStreamParams) {
 			let openSuspensions: AgentBuilderOpenSuspension[] = [];
 			let runningExecutionId: string | null | undefined;
 			let nextCursor: string | null = null;
+			let testTaskId: string | undefined;
 			if (continueId) {
 				const envelope = await getChatMessages(
 					rootStore.restApiContext,
@@ -317,6 +346,7 @@ export function useAgentChatStream(params: UseAgentChatStreamParams) {
 				openSuspensions = envelope.openSuspensions;
 				runningExecutionId = envelope.activeExecutionId;
 				nextCursor = envelope.nextCursor ?? null;
+				testTaskId = envelope.testTaskId;
 			} else if (!capabilities.value.previewHistory) {
 				// A fresh n8n Chat has no default thread to fall back to (unlike the
 				// builder's single test chat) — nothing to load until the first
@@ -335,15 +365,19 @@ export function useAgentChatStream(params: UseAgentChatStreamParams) {
 			}
 			if (!isCurrent()) return false;
 			if (continueId) acknowledgeSessionCreation(continueId);
+			// A session never stops being a schedule test. The target watcher clears the mark.
+			if (testTaskId) sessionTestTaskId.value = testTaskId;
 			retryCount = 0;
 			clearTimeout(retryTimer);
 			if (!isStreamOpen.value && streamAtStart === streamVersion) {
-				const history = restoreBudgetNotices(
-					restoreGuardrailNotices(
-						applyOpenSuspensions(
-							convertDbMessages(dbMessages, extensions),
-							openSuspensions,
-							extensions,
+				const history = restoreGuardrailStops(
+					restoreBudgetNotices(
+						restoreGuardrailNotices(
+							applyOpenSuspensions(
+								convertDbMessages(dbMessages, extensions),
+								openSuspensions,
+								extensions,
+							),
 						),
 					),
 				);
@@ -750,6 +784,7 @@ export function useAgentChatStream(params: UseAgentChatStreamParams) {
 		queueVersion++;
 		activeExecutionId.value = null;
 		acceptedSessionId.value = undefined;
+		sessionTestTaskId.value = undefined;
 		isRecovering.value = true;
 		isCancelling.value = false;
 		stopTargetId = undefined;
@@ -1002,6 +1037,61 @@ export function useAgentChatStream(params: UseAgentChatStreamParams) {
 			restored.splice(anchor === -1 ? restored.length : anchor + 1, 0, {
 				...source,
 				budgetNotices: notices,
+			});
+		}
+		return restored;
+	}
+
+	/**
+	 * Record a model-guardrail stop from the live stream. The next history
+	 * read for this target consumes it.
+	 */
+	function rememberGuardrailStop(session: StreamSession, message: ChatMessage, code: string): void {
+		const key = session.executionId ?? message.id;
+		let forTarget = pendingGuardrailStops.get(session.target);
+		if (!forTarget) {
+			forTarget = new Map();
+			pendingGuardrailStops.set(session.target, forTarget);
+		}
+		forTarget.set(key, { code, source: message });
+	}
+
+	/**
+	 * A model-guardrail stop is attached to the live bubble, then history
+	 * replaces the transcript. Carry that live code onto the replacement turn,
+	 * or keep the live bubble when the turn persisted no assistant text yet.
+	 * A code already on the replacement (from history) wins. Stops that history
+	 * already returned stay on their own turns. This read does not copy them.
+	 */
+	function restoreGuardrailStops(next: ChatMessage[]): ChatMessage[] {
+		const forTarget = pendingGuardrailStops.get(targetKey());
+		if (!forTarget || forTarget.size === 0) return next;
+		// Consume this target's bucket once. A later refresh must not insert
+		// the stop after newer turns push it off the newest page.
+		pendingGuardrailStops.delete(targetKey());
+
+		const pending = new Map(forTarget);
+		const restored = next.map((message) => ({ ...message }));
+		for (let index = restored.length - 1; index >= 0; index--) {
+			const message = restored[index];
+			if (message.role !== CHAT_MESSAGE_ROLE.ASSISTANT || message.executionId === undefined) {
+				continue;
+			}
+			const entry = pending.get(message.executionId);
+			if (!entry) continue;
+			if (!message.guardrailStopCode) message.guardrailStopCode = entry.code;
+			pending.delete(message.executionId);
+		}
+
+		for (const entry of pending.values()) {
+			const source = entry.source;
+			const anchor =
+				source.executionId === undefined
+					? -1
+					: restored.findLastIndex((message) => message.executionId === source.executionId);
+			restored.splice(anchor === -1 ? restored.length : anchor + 1, 0, {
+				...source,
+				guardrailStopCode: entry.code,
 			});
 		}
 		return restored;
@@ -1331,6 +1421,7 @@ export function useAgentChatStream(params: UseAgentChatStreamParams) {
 				streamVersion++;
 				fatalError.value = null;
 				warnings.value = [];
+				modelCheckStage.value = null;
 				if (session.userMessage) {
 					const started = messages.value.some(
 						(message) =>
@@ -1375,6 +1466,18 @@ export function useAgentChatStream(params: UseAgentChatStreamParams) {
 				if (!session.stopReport && !(session.current && holdsOnlyHostEvents(session.current))) {
 					session.current = undefined;
 				}
+				break;
+			case 'model-input-check-start':
+				modelCheckStage.value = 'input';
+				break;
+			case 'model-input-check-end':
+				if (modelCheckStage.value === 'input') modelCheckStage.value = null;
+				break;
+			case 'model-output-check-start':
+				modelCheckStage.value = 'output';
+				break;
+			case 'model-output-check-end':
+				if (modelCheckStage.value === 'output') modelCheckStage.value = null;
 				break;
 			case 'text-start':
 			case 'text-end':
@@ -1609,9 +1712,16 @@ export function useAgentChatStream(params: UseAgentChatStreamParams) {
 					const notice = createStoppedMessage(session.executionId);
 					if (!messages.value.some(({ id }) => id === notice.id)) messages.value.push(notice);
 				}
-				if (!params.budgetCards || event.finishReason !== 'guardrail') break;
+				if (event.finishReason !== 'guardrail') break;
 				const code = event.guardrail?.code;
-				if (code !== undefined && isBudgetStopCode(code)) attachBudgetNotice(session, code);
+				if (code !== undefined && parseModelGuardrailStop(code)) {
+					// A stop before any text still needs a bubble so the callout has a place.
+					const message = ensureCurrent(session);
+					message.guardrailStopCode = code;
+					rememberGuardrailStop(session, message, code);
+				} else if (params.budgetCards && code !== undefined && isBudgetStopCode(code)) {
+					attachBudgetNotice(session, code);
+				}
 				break;
 			}
 			case 'budget-notice': {
@@ -1701,6 +1811,16 @@ export function useAgentChatStream(params: UseAgentChatStreamParams) {
 							if (!entry) continue;
 							forTarget.delete(msg.id);
 							forTarget.set(event.executionId, entry);
+						}
+					}
+					// Stops attached before `accepted` are keyed by message id.
+					const guardrailStops = pendingGuardrailStops.get(session.target);
+					if (guardrailStops) {
+						for (const msg of session.minted) {
+							const entry = guardrailStops.get(msg.id);
+							if (!entry) continue;
+							guardrailStops.delete(msg.id);
+							guardrailStops.set(event.executionId, entry);
 						}
 					}
 				}
@@ -1808,6 +1928,7 @@ export function useAgentChatStream(params: UseAgentChatStreamParams) {
 	}
 
 	function finalizeStream(session: StreamSession): void {
+		if (abortController.value === session.controller) modelCheckStage.value = null;
 		settleOpenReasoning(session);
 		for (const msg of session.minted) {
 			if (msg.status === CHAT_MESSAGE_STATUS.STREAMING) msg.status = CHAT_MESSAGE_STATUS.SUCCESS;
@@ -1953,6 +2074,7 @@ export function useAgentChatStream(params: UseAgentChatStreamParams) {
 		onAccepted?: (queueId?: string) => void,
 		userMessage?: ChatMessage,
 		clientContext?: Record<string, unknown>,
+		scheduleTest?: AgentScheduleTest,
 	) {
 		const target = targetKey();
 		const baseUrl = agentChatBaseUrl(
@@ -1970,10 +2092,21 @@ export function useAgentChatStream(params: UseAgentChatStreamParams) {
 			channel.value === 'system' && (!sessionId || newSession)
 				? `${baseUrl}?projectId=${encodeURIComponent(params.projectId.value)}`
 				: baseUrl;
+		let accepted = onAccepted;
 		if (sessionId) {
 			body.sessionId = sessionId;
 			body.messageId = userMessage?.id;
 			if (newSession) body.newSession = true;
+			// The server accepts a task test only as the first message of a new session.
+			if (newSession && scheduleTest) {
+				body.testTaskId = scheduleTest.taskId;
+				// Lock the session only once the server takes the test. The pending
+				// prompt is consumed at the same time, so it cannot move to a new session.
+				accepted = (queueId) => {
+					if (target === targetKey()) sessionTestTaskId.value = scheduleTest.taskId;
+					onAccepted?.(queueId);
+				};
+			}
 		}
 		if (channel.value === 'chat' && params.chatMode?.value) {
 			body.mode = params.chatMode.value;
@@ -1994,7 +2127,7 @@ export function useAgentChatStream(params: UseAgentChatStreamParams) {
 			);
 		}
 		if (disposed || target !== targetKey()) return { outcome: 'aborted' };
-		const result = await postAndConsume(url, body, onAccepted, userMessage);
+		const result = await postAndConsume(url, body, accepted, userMessage);
 		if (
 			newSession &&
 			params.newSession?.value === true &&
@@ -2169,13 +2302,15 @@ export function useAgentChatStream(params: UseAgentChatStreamParams) {
 
 	/**
 	 * `clientContext` is per-message context that a system agent's provider reads.
-	 * The request body carries it only when it is set.
+	 * The request body carries it only when it is set. `scheduleTest` makes the first
+	 * message of a new Preview session a test of that schedule.
 	 */
 	async function sendMessage(
 		text: string,
 		files?: File[],
 		onAccepted?: (queueId?: string) => void,
 		clientContext?: Record<string, unknown>,
+		scheduleTest?: AgentScheduleTest,
 	): Promise<'sent' | 'busy'> {
 		const trimmed = text.trim();
 		if ((!trimmed && !files?.length) || isSubmitting.value || isLoadingHistory.value) return 'busy';
@@ -2221,6 +2356,7 @@ export function useAgentChatStream(params: UseAgentChatStreamParams) {
 				},
 				userMessage,
 				clientContext,
+				scheduleTest,
 			)
 				.then(({ outcome }) => {
 					detached = outcome === 'detached';
@@ -2361,6 +2497,7 @@ export function useAgentChatStream(params: UseAgentChatStreamParams) {
 
 	return {
 		capabilities,
+		sessionTestTaskId: readonly(sessionTestTaskId),
 		queuedMessages,
 		canSteer,
 		steeringQueueIds,

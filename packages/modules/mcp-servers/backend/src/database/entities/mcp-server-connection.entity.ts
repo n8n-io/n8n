@@ -1,8 +1,8 @@
-import { DateTimeColumn, dbNowLiteral, dbType } from '@n8n/db';
+import { DateTimeColumn, dbTxNowLiteral, dbType } from '@n8n/db';
 import { BaseEntity, Column, Entity, Index, PrimaryColumn } from '@n8n/typeorm';
 
 // The migration has the same default. Without it on the entity, TypeORM inserts NULL on SQLite.
-const DB_NOW = dbNowLiteral(dbType === 'postgresdb');
+const DB_NOW = dbTxNowLiteral(dbType === 'postgresdb');
 
 /** One AI client of one person on one server. */
 @Entity({ name: 'mcp_server_connection' })

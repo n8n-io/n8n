@@ -167,25 +167,19 @@ janitor rules --verbose
 
 The JSON output is useful for AI agents that need to understand the rules before writing code.
 
-### Test Discovery & Orchestration
+### Test Discovery
 
-Discover test specs via AST analysis and distribute them across CI shards:
+Discover test specs via AST analysis:
 
 ```bash
 # Discover specs and worker requirements (JSON output)
 janitor discover
-
-# Distribute specs across shards (JSON output)
-janitor orchestrate --shards=14
-
-# Get specs for a single shard (0-indexed)
-janitor orchestrate --shards=14 --shard-index=0
-
-# Only include specs affected by git changes
-janitor orchestrate --shards=14 --impact
 ```
 
 Discovery detects `test.fixme()` and `test.skip()` via AST. It excludes fully skipped specs. It resolves worker requirements from `test.use()`.
+
+The janitor does not distribute specs across CI shards. See the
+[orchestration guide](../playwright/docs/ORCHESTRATION.md).
 
 ### Workspace-Wide CI Test Scoping
 

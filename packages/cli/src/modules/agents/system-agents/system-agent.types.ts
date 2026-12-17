@@ -4,6 +4,7 @@ import type {
 	CheckpointStore,
 	ExecutionOptions,
 	JSONObject,
+	ModelConfig,
 	ObservationLogObserverMemory,
 	ResumeOptions,
 	RunOptions,
@@ -12,12 +13,18 @@ import type {
 	TokenUsage,
 	Workspace,
 } from '@n8n/agents';
-import type { AgentToolOutputFile, AgentToolSkippedFile } from '@n8n/api-types';
+import type { AgentToolOutputFile, AgentToolSkippedFile, StoredAgentConfig } from '@n8n/api-types';
 import type { User } from '@n8n/db';
 import type { IBinaryData } from 'n8n-workflow';
 
 import type { ImportedSandboxFile } from '../agent-sandbox-files.service';
 import type { AgentTurnRequest } from '../agent-turn-execution.service';
+import type { BackgroundJobReceipt } from '../background/agent-background-job.service';
+import type {
+	CloudBrowserRequestAttribution,
+	CloudBrowserSiteApprovalPolicy,
+} from '../cloud-browser/cloud-browser-session-provider';
+import type { AgentBackgroundJob } from '../entities/agent-background-job.entity';
 import type { AgentExecutionThread } from '../entities/agent-execution-thread.entity';
 import type { ToolRegistry } from '../tool-registry';
 import type { StoredAttachmentRef } from '../types/agent-chat-attachment';
@@ -34,6 +41,15 @@ import type {
 } from './system-agent-host-events';
 
 export type { AgentHostInstruction as SystemAgentHostInstruction } from '../types/agent-host-instruction';
+
+/** The thread of a system-agent turn, as the provider hooks receive it. */
+export type { AgentExecutionThread as SystemAgentThread } from '../entities/agent-execution-thread.entity';
+
+/** Who pays for a cloud browser session. See `cloudBrowserSessionAttribution`. */
+export type { CloudBrowserRequestAttribution as SystemAgentCloudBrowserAttribution } from '../cloud-browser/cloud-browser-session-provider';
+
+/** How the cloud browser handles site approval. See `cloudBrowserSiteApprovalPolicy`. */
+export type { CloudBrowserSiteApprovalPolicy as SystemAgentCloudBrowserSiteApprovalPolicy } from '../cloud-browser/cloud-browser-session-provider';
 
 /** The stream chunks that a system-agent provider sees through `onChunk`. */
 export type { AgentExecutionStreamChunk, SteeredMessageEvent } from '../types/agent-steering';
@@ -117,9 +133,32 @@ interface SystemAgentTurnBase<TLease> {
 	): Promise<SystemAgentStoredWorkflowFile | SystemAgentSkippedFile | undefined>;
 	/**
 	 * The sandbox files of project agents, for this turn. It is set only when
-	 * the sandbox files flag is on.
+	 * `usesSandboxFiles` of the provider gives `true`.
 	 */
 	sandboxFiles?: SystemAgentSandboxFiles;
+	/**
+	 * Whether this turn can run a cloud browser: the provider has the hook
+	 * {@link SystemAgentProvider.isCloudBrowserEnabled} and this instance
+	 * supports the cloud browser. The hook then decides if it is on.
+	 */
+	cloudBrowserSupported: boolean;
+	/**
+	 * Starts a background job that runs a sub-agent of this agent. The
+	 * sub-agent must be one of the `subAgents` of the provider. The job
+	 * continues after the turn ends.
+	 */
+	startBackgroundJob(request: SystemAgentBackgroundJobRequest): Promise<BackgroundJobReceipt>;
+	/**
+	 * The background jobs of the thread that have not ended: running, waiting for the user, or paused.
+	 * Empty when the jobs cannot be read.
+	 */
+	listRunningBackgroundJobs(): Promise<SystemAgentRunningBackgroundJob[]>;
+}
+
+/** A background job of the thread that has not ended. */
+export interface SystemAgentRunningBackgroundJob {
+	id: string;
+	title: string;
 }
 
 /** The sandbox files feature of project agents, as a system-agent turn uses it. */
@@ -411,8 +450,16 @@ export interface SystemAgentWorkspaceSource<TLease = unknown> {
  * runtime floor (see `canUseSystemAgent`).
  */
 export interface SystemAgentProvider<TLease = unknown> {
+	/** Only user-facing providers offer chat routes. Both kinds still check execution access. */
+	readonly visibility: 'user' | 'internal';
 	readonly agentId: string;
 	readonly name: string;
+	/**
+	 * Sub-agents that this agent starts as background jobs, and the only ones it can start.
+	 * Each is an instance agent: its row is made when its first job starts, and the runtime
+	 * builds it from `config`.
+	 */
+	readonly subAgents?: ReadonlyArray<{ id: string; name: string; config: StoredAgentConfig }>;
 	/** The sandbox workspace source. Without a source, the turns of the agent have no sandbox. */
 	readonly workspace?: SystemAgentWorkspaceSource<TLease>;
 	/**
@@ -434,6 +481,13 @@ export interface SystemAgentProvider<TLease = unknown> {
 	 * its own `telemetry` in the run options replaces these spans.
 	 */
 	recordsTraceContent?(): boolean;
+	/**
+	 * Whether the turns get the sandbox files of project agents: copy thread
+	 * files into the sandbox, store its output files and list the thread files.
+	 * The runtime asks before each turn, so a provider can read a feature flag.
+	 * Without it, the turns get no sandbox files.
+	 */
+	usesSandboxFiles?(): Promise<boolean>;
 	prepareTurn(turn: SystemAgentTurn<TLease>): Promise<SystemAgentTurnHandle>;
 	/**
 	 * The user-facing text and code of an error that `prepareTurn` threw. The
@@ -488,6 +542,57 @@ export interface SystemAgentProvider<TLease = unknown> {
 	 */
 	onUserStoppedTurn?(scope: SystemAgentUserStopScope): void | Promise<void>;
 	/**
+	 * Whether the cloud browser is enabled for `agentId`. `agentId` can be this
+	 * agent or one of its sub-agents. Without this hook, or when it fails, the
+	 * run gets no browser tools.
+	 */
+	isCloudBrowserEnabled?(agentId: string): boolean | Promise<boolean>;
+	/**
+	 * The site approval policy of the cloud browser of `agentId`. Read at each browser call.
+	 * Without this hook, it is "require_approval".
+	 */
+	cloudBrowserSiteApprovalPolicy?(
+		agentId: string,
+	): CloudBrowserSiteApprovalPolicy | Promise<CloudBrowserSiteApprovalPolicy>;
+	/**
+	 * Who pays for a cloud browser session that `agentId` opens. `agentId` can be
+	 * this agent or one of its sub-agents. Return `undefined` to bill the agent, as
+	 * for a project agent. An error stops the session from opening.
+	 */
+	cloudBrowserSessionAttribution?(scope: {
+		agentId: string;
+		/** The thread of the run that opens the session. */
+		threadId: string;
+		/** The thread of the turn that delegated the run, when a turn delegated it. */
+		parentThreadId?: string;
+	}): CloudBrowserRequestAttribution | undefined;
+	/**
+	 * Returns the model that a sub-agent of this agent runs on.
+	 *
+	 * The config of such a sub-agent has no model. The runtime calls this hook
+	 * each time it builds the sub-agent: at the start of a run and after each
+	 * pause. A sub-agent run fails when the provider does not have this hook.
+	 */
+	resolveSubAgentModel?(scope: {
+		user: User;
+		/** The thread of the turn that delegated the run. */
+		threadId: string;
+	}): Promise<SystemAgentSubAgentModel>;
+	/**
+	 * Returns the message that tells this agent that its background jobs
+	 * ended. The runtime queues it as a hidden message on the thread, and the
+	 * agent answers it in a normal turn.
+	 *
+	 * Return `undefined` to send no message. An error keeps the results, and
+	 * the runtime calls the hook again later. An agent without this hook gets
+	 * the message that project agents get.
+	 */
+	formatBackgroundJobsMessage?(scope: {
+		user: User;
+		thread: AgentExecutionThread;
+		jobs: SystemAgentEndedBackgroundJob[];
+	}): string | undefined | Promise<string | undefined>;
+	/**
 	 * Called once for each execution of a run that a turn of this agent
 	 * delegated, foreground or background, after the runner tries to store
 	 * the execution record. The report is sent even when storing fails, so the
@@ -510,6 +615,40 @@ export interface SystemAgentProvider<TLease = unknown> {
 		report: SystemAgentDelegatedSideCallUsageReport,
 		scope: { thread: AgentExecutionThread },
 	): void | Promise<void>;
+}
+
+export interface SystemAgentBackgroundJobRequest {
+	/** The id of the agent row of the sub-agent. */
+	subAgentId: string;
+	/** A short name for the job. The chat shows it. */
+	title: string;
+	goal: string;
+	context?: string;
+}
+
+/** A background job that ended: it completed, failed, timed out or was cancelled. */
+export type SystemAgentEndedBackgroundJob = Pick<
+	AgentBackgroundJob,
+	| 'id'
+	| 'title'
+	| 'status'
+	| 'subAgentId'
+	| 'result'
+	| 'error'
+	| 'files'
+	| 'skippedFiles'
+	| 'createdAt'
+	| 'settledAt'
+>;
+
+/** The model that the sub-agents of a system agent run on. */
+export interface SystemAgentSubAgentModel {
+	model: ModelConfig;
+	/**
+	 * The model as `provider/model-name`. The runtime reads capabilities from
+	 * it, such as prompt caching and the file types that the model accepts.
+	 */
+	modelId: string;
 }
 
 /** The usage of one execution of a delegated run. */

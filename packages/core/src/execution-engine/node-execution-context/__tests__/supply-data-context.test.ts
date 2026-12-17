@@ -106,6 +106,15 @@ describe('SupplyDataContext', () => {
 		runExecutionData,
 	});
 
+	describe('getModelUsageContext', () => {
+		it('describes this node for the records of its model calls', () => {
+			expect(supplyDataContext.getModelUsageContext()).toMatchObject({
+				callerType: 'node',
+				nodeName: 'Test Node',
+			});
+		});
+	});
+
 	describe('getInputData', () => {
 		const inputIndex = 0;
 

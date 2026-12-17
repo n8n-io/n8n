@@ -1,6 +1,11 @@
-import { isSafeObjectKey, type RedactionFloor } from '@n8n/api-types';
+import {
+	isGeneratedWorkflowId,
+	isValidSourceWorkflowId,
+	type RedactionFloor,
+} from '@n8n/api-types';
 import { LicenseState, Logger } from '@n8n/backend-common';
 import { EventService, CredentialsFinderService, loginIdOf } from '@n8n/backend-services';
+import { WorkflowsConfig } from '@n8n/config';
 import type { EntityManager, User, Project, Folder, OperationContext } from '@n8n/db';
 import {
 	ProjectRepository,
@@ -85,6 +90,7 @@ export class WorkflowCreationService {
 		private readonly nodeGroupRulesFlagGate: NodeGroupRulesFlagGate,
 		private readonly deprecatedNodesValidationService: DeprecatedNodesValidationService,
 		private readonly workflowEngineDefaults: WorkflowEngineDefaults,
+		private readonly workflowsConfig: WorkflowsConfig,
 	) {}
 
 	/**
@@ -103,12 +109,13 @@ export class WorkflowCreationService {
 					credentialIds,
 					user,
 					scopes,
-					{ ignoreGlobalOverride: true },
+					{ ignoreGlobalOverride: true, excludeSeeOnlyRoles: true },
 				)
 			: await this.credentialsFinderService.findCredentialIdsWithScopeForUser(
 					credentialIds,
 					user,
 					scopes,
+					{ excludeSeeOnlyRoles: true },
 				);
 	}
 
@@ -187,6 +194,20 @@ export class WorkflowCreationService {
 		};
 	}
 
+	private assertPresetIdAllowed(id: string, source: WorkflowActionSource) {
+		// A package import keeps the id of the source instance, which can be a legacy or UUID id.
+		if (source === 'import' || this.workflowsConfig.allowCustomIds) {
+			if (!isValidSourceWorkflowId(id)) throw new BadRequestError('Invalid workflow id');
+			return;
+		}
+
+		if (!isGeneratedWorkflowId(id)) {
+			throw new BadRequestError(
+				'Custom workflow ids are disabled. Remove the id, or set N8N_WORKFLOWS_ALLOW_CUSTOM_IDS=true.',
+			);
+		}
+	}
+
 	async createWorkflow(
 		user: User,
 		newWorkflow: WorkflowEntity,
@@ -222,10 +243,7 @@ export class WorkflowCreationService {
 			batchContext,
 		} = options;
 
-		// Callers can preset the id, so every create path applies the REST workflow id rule.
-		if (newWorkflow.id && !isSafeObjectKey(newWorkflow.id)) {
-			throw new BadRequestError('Invalid workflow id');
-		}
+		if (newWorkflow.id) this.assertPresetIdAllowed(newWorkflow.id, source);
 
 		// Ensure workflow is created as inactive
 		// oxlint-disable-next-line typescript/no-deprecated

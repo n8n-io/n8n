@@ -20,7 +20,7 @@ export const filterValidator = z
 				return dataTableFilterSchema.parse(parsed);
 			} catch (e) {
 				ctx.addIssue({
-					code: z.ZodIssueCode.custom,
+					code: 'custom',
 					message: 'Invalid filter fields',
 					path: ['filter'],
 				});
@@ -28,13 +28,14 @@ export const filterValidator = z
 			}
 		} catch (e) {
 			ctx.addIssue({
-				code: z.ZodIssueCode.custom,
+				code: 'custom',
 				message: 'Invalid filter format',
 				path: ['filter'],
 			});
 			return z.NEVER;
 		}
-	});
+	})
+	.optional();
 
 export const sortByValidator = z
 	.string()
@@ -44,7 +45,7 @@ export const sortByValidator = z
 
 		if (!val.includes(':')) {
 			ctx.addIssue({
-				code: z.ZodIssueCode.custom,
+				code: 'custom',
 				message: 'Invalid sort format, expected <columnName>:<asc/desc>',
 			});
 			return z.NEVER;
@@ -56,9 +57,9 @@ export const sortByValidator = z
 			column = dataTableColumnNameSchema.parse(column);
 		} catch (e) {
 			const errorMessage =
-				e instanceof z.ZodError ? e.errors[0]?.message : 'Invalid sort columnName';
+				e instanceof z.ZodError ? e.issues[0]?.message : 'Invalid sort columnName';
 			ctx.addIssue({
-				code: z.ZodIssueCode.custom,
+				code: 'custom',
 				message: errorMessage,
 			});
 			return z.NEVER;
@@ -67,14 +68,15 @@ export const sortByValidator = z
 		direction = direction?.toUpperCase();
 		if (direction !== 'ASC' && direction !== 'DESC') {
 			ctx.addIssue({
-				code: z.ZodIssueCode.custom,
+				code: 'custom',
 				message: 'Invalid sort direction',
 			});
 
 			return z.NEVER;
 		}
 		return [column, direction] as const;
-	});
+	})
+	.optional();
 
 export class ListDataTableContentQueryDto extends Z.class({
 	take: paginationSchema.take.optional(),

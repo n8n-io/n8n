@@ -1,5 +1,7 @@
 import {
 	promotionRequireApprovalSchema,
+	toPromotionReviewPolicy,
+	type PromotionReviewPolicy,
 	type PromotionSettings,
 	type UpdatePromotionSettingsDto,
 } from '@n8n/api-types';
@@ -59,9 +61,6 @@ const readRequireApproval = (value: string | undefined) => {
 /** Reviews stay on without a stored row, so environments keep their review setting. */
 const readReviewsEnabled = (value: string | undefined) => value !== 'false';
 
-/** How the instance settings change the review setting of a Promote environment. */
-export type PromotionReviewPolicy = 'off' | 'perEnvironment' | 'alwaysRequired';
-
 @Service()
 export class PromotionSettingsService {
 	constructor(
@@ -93,10 +92,10 @@ export class PromotionSettingsService {
 			REQUIRE_APPROVAL_KEY,
 		]);
 		const valueOf = (key: string) => rows.find((r) => r.key === key)?.value;
-		if (!readReviewsEnabled(valueOf(REVIEWS_ENABLED_KEY))) return 'off';
-		return readRequireApproval(valueOf(REQUIRE_APPROVAL_KEY)) === 'alwaysRequired'
-			? 'alwaysRequired'
-			: 'perEnvironment';
+		return toPromotionReviewPolicy({
+			reviewsEnabled: readReviewsEnabled(valueOf(REVIEWS_ENABLED_KEY)),
+			requireApproval: readRequireApproval(valueOf(REQUIRE_APPROVAL_KEY)),
+		});
 	}
 
 	async update(

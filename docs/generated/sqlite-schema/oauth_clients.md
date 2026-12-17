@@ -96,6 +96,8 @@ erDiagram
 }
 "oauth_access_tokens" {
   varchar clientId FK
+  VARCHAR credentialId FK
+  BIGINT expiresAt
   VARCHAR resource
   varchar token PK
   varchar userId FK

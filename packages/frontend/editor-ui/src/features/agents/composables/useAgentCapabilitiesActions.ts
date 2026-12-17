@@ -15,13 +15,12 @@ import {
 	type SkillTelemetryContext,
 	type SkillDetail,
 	type SkillVersionDetail,
-	type SkillListItem,
 	type SkillNewNameQueryDto,
 } from '@n8n/api-types';
 import { useUIStore } from '@/app/stores/ui.store';
 import { useNodeTypesStore } from '@/app/stores/nodeTypes.store';
 import { AI_MCP_TOOL_NODE_TYPE } from '@/app/constants/nodeTypes';
-import { createAgentSkill, getSkillDetail, getNewSkillName } from './useAgentApi';
+import { createAgentSkill, getSkillDetail, getNewSkillName, updateAgentSkill } from './useAgentApi';
 import { isPersistedSave, type AutosaveResult } from './useAgentConfigAutosave';
 import { useAgentProjectBreadcrumb } from './useAgentProjectBreadcrumb';
 import { mcpServerToNode } from './useMcpServerAdapter';
@@ -35,7 +34,11 @@ import { hitlConfigurationUpdates, hitlToolKey } from '../utils/hitlConfiguratio
 import { withToolGuardrails } from '../utils/guardrails';
 import { useAgentApprovalDestinationsEnabled } from './useAgentApprovalDestinationsEnabled';
 import type { ToolOpenTarget, ToolPickerMode } from '../components/AgentCapabilitiesSection.types';
-import type { AgentSkillConfirmResult } from '../components/AgentSkillModal.vue';
+import type {
+	AgentSkillConfirmResult,
+	AgentSkillMoveResult,
+	AttachableSkill,
+} from '../components/AgentSkillModal.vue';
 import type { ToolGuardrailsWiring } from '../components/AgentToolGuardrailsSection.vue';
 import type {
 	AgentResource,
@@ -212,6 +215,7 @@ export function useAgentCapabilitiesActions(deps: UseAgentCapabilitiesActionsDep
 			getApprovalContext: () =>
 				isCurrent() && approvalDestinationsEnabled.value ? hitlContext() : undefined,
 			getProjectId: () => (isCurrent() ? projectId.value : undefined),
+			getAgentId: () => (isCurrent() ? agentId.value : undefined),
 			onUpdateGuardrails: (tools: AgentToolGuardrailConfig[]) => {
 				if (!isCurrent()) return;
 				if (canEditAgent && !canEditAgent.value) return;
@@ -562,6 +566,7 @@ export function useAgentCapabilitiesActions(deps: UseAgentCapabilitiesActionsDep
 					if (agentId.value !== targetAgentId) return;
 					onRemoveSkill(skillId);
 				},
+				onMove: async (destination: string) => await moveSkill(id, destination, targetAgentId),
 				onConfirm: async ({
 					id: skillId,
 					skill: updatedSkill,
@@ -605,6 +610,46 @@ export function useAgentCapabilitiesActions(deps: UseAgentCapabilitiesActionsDep
 				},
 			},
 		});
+	}
+
+	/**
+	 * Moves a skill to another "available to" target without a save of its content, so the
+	 * editor keeps its unsaved edits. The skills module checks the move rules.
+	 */
+	async function moveSkill(
+		skillId: string,
+		destination: string,
+		targetAgentId: string | undefined,
+	): Promise<AgentSkillMoveResult> {
+		if (localSkills || !targetAgentId || agentId.value !== targetAgentId) return { moved: false };
+		if (destination !== 'project' && destination !== 'instance') return { moved: false };
+		try {
+			await updateAgentSkill(
+				rootStore.restApiContext,
+				projectId.value,
+				targetAgentId,
+				skillId,
+				{},
+				undefined,
+				destination,
+			);
+		} catch (error) {
+			if (isSkillNameTakenError(error)) {
+				const label =
+					destination === 'instance'
+						? locale.baseText('agents.builder.skills.availableTo.instance')
+						: (projectName.value ?? locale.baseText('agents.builder.skills.availableTo.project'));
+				return {
+					moved: false,
+					reason: locale.baseText('settings.context.skills.moveSkill.nameTaken', {
+						interpolate: { destination: label },
+					}),
+				};
+			}
+			showError(error, locale.baseText('agents.builder.skills.move.error'));
+			return { moved: false };
+		}
+		return { moved: true };
 	}
 
 	/** Names the skill modal validates against: every applied skill except the one being edited. */
@@ -715,7 +760,7 @@ export function useAgentCapabilitiesActions(deps: UseAgentCapabilitiesActionsDep
 					if (!isCurrentTarget()) return;
 					onRemoveSkill(skillId);
 				},
-				onAttach: async (librarySkill: SkillListItem) =>
+				onAttach: async (librarySkill: AttachableSkill) =>
 					await attachSkillRef(
 						isCurrentTarget,
 						async () => await getSkillDetail(rootStore.restApiContext, librarySkill.id),

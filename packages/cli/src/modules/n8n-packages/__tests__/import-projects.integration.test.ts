@@ -700,6 +700,45 @@ describe('project shell import', () => {
 		]);
 	});
 
+	it('rejects an invalid workflow id at plan time, before it writes anything', async () => {
+		const packageBuffer = await buildEntityPackageBuffer({
+			projects: [
+				{
+					target: 'projects/team-ligo',
+					project: serializedProject({ id: 'P1', name: 'team-ligo' }),
+				},
+			],
+			folders: [
+				{
+					target: 'projects/team-ligo/folders/in_progress',
+					folder: serializedFolder({ id: 'IP', name: 'in_progress' }),
+				},
+			],
+			workflows: [
+				{
+					target: 'projects/team-ligo/folders/in_progress/workflows/triage',
+					workflow: serializedWorkflow({ id: '-bad', name: 'triage' }),
+				},
+			],
+		});
+
+		await expect(
+			Container.get(N8nPackagesService).planPackage(
+				importPackageRequest({ user: owner, packageBuffer, conflictPolicy: 'new-version' }),
+				new TarPackageReader(packageBuffer, Container.get(PackageImportConfig)),
+				'check',
+			),
+		).rejects.toThrow('Invalid workflow ids in package: -bad');
+
+		await expect(importProjects(owner, packageBuffer)).rejects.toThrow(
+			'Invalid workflow ids in package: -bad',
+		);
+
+		expect(await findProject('P1')).toBeNull();
+		expect(await findFolder('IP')).toBeNull();
+		expect(await findWorkflow('-bad')).toBeNull();
+	});
+
 	it('recreates the project folder tree and places nested workflows into the project scope', async () => {
 		const packageBuffer = await buildEntityPackageBuffer({
 			projects: [

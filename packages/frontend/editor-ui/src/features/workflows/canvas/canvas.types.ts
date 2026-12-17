@@ -129,9 +129,12 @@ export type CanvasNodeAgentRender = {
 	}>;
 };
 
-export interface CanvasNodeData {
+// A type alias, not an interface: Vue Flow node data must be assignable to `Record<string, unknown>`
+export type CanvasNodeData = {
 	id: INodeUi['id'];
 	name: INodeUi['name'];
+	/** The text under the node. Vue Flow 2 has no node `label`, so it is part of the data. */
+	label: string;
 	subtitle: string;
 	type: INodeUi['type'];
 	typeVersion: INodeUi['typeVersion'];
@@ -163,7 +166,7 @@ export interface CanvasNodeData {
 		| CanvasNodeAddNodesRender
 		| CanvasNodeChoicePromptRender
 		| CanvasNodeAgentRender;
-}
+};
 
 export type CanvasNode = Node<CanvasNodeData>;
 
@@ -213,14 +216,14 @@ export interface NodeExecutionSnapshot {
 	iterations: number;
 }
 
-export interface CanvasGroupNodeData {
+export type CanvasGroupNodeData = {
 	group: IWorkflowGroup;
 	nodesRect: { x: number; y: number; width: number; height: number };
 	isCollapsed: boolean;
 	isEmptyGroup?: boolean;
 	executionStatus?: GroupExecutionStatus;
 	allNodesDisabled?: boolean;
-}
+};
 
 export type CanvasGroupNode = Node<CanvasGroupNodeData>;
 
@@ -236,14 +239,23 @@ export function isCanvasGroupNode(node: { type?: string }): boolean {
 	return node.type === CANVAS_NODE_GROUP_TYPE;
 }
 
-export interface CanvasConnectionData {
+/**
+ * The two ends of a connection. Vue Flow 2 always gives both handle ids, but n8n also builds
+ * connections that leave them out, so here they are optional.
+ */
+export type CanvasConnectionEndpoints = Omit<Connection, 'sourceHandle' | 'targetHandle'> & {
+	sourceHandle?: string | null;
+	targetHandle?: string | null;
+};
+
+export type CanvasConnectionData = {
 	source: CanvasConnectionPort;
 	target: CanvasConnectionPort;
 	status?: 'success' | 'error' | 'pinned' | 'running';
 	maxConnections?: number;
 	// Real workflow endpoints behind this collapsed-group edge, one per merged connection.
-	canonicals?: Connection[];
-}
+	canonicals?: CanvasConnectionEndpoints[];
+};
 
 export type CanvasConnection = DefaultEdge<CanvasConnectionData>;
 
@@ -303,7 +315,7 @@ export type CanvasEventBusEvents = {
 export interface CanvasNodeInjectionData {
 	id: Ref<string>;
 	data: Ref<CanvasNodeData>;
-	label: Ref<NodeProps['label']>;
+	label: Ref<string>;
 	selected: Ref<NodeProps['selected']>;
 	readOnly: Ref<boolean>;
 	eventBus: Ref<EventBus<CanvasNodeEventBusEvents>>;

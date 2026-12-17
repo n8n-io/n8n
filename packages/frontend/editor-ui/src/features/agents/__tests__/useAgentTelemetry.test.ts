@@ -455,4 +455,26 @@ describe('useAgentTelemetry', () => {
 			{ agent_id: 'ag-1', item_name: itemName, push_ref: 'session-xyz' },
 		);
 	});
+
+	it.each([false, true])(
+		'trackGeneratedTestScenarios tracks is_regenerate=%s with agent_id and push_ref',
+		(isRegenerate) => {
+			useAgentTelemetry().trackGeneratedTestScenarios({ agentId: 'ag-1', isRegenerate });
+			expect(trackMock).toHaveBeenCalledExactlyOnceWith(
+				TELEMETRY_EVENT.AGENTS.USER_GENERATED_TEST_SCENARIOS,
+				{ agent_id: 'ag-1', is_regenerate: isRegenerate, push_ref: 'session-xyz' },
+			);
+		},
+	);
+
+	it.each([0, 2])(
+		'trackSelectedTestScenario tracks scenario_index=%i with agent_id and push_ref',
+		(scenarioIndex) => {
+			useAgentTelemetry().trackSelectedTestScenario({ agentId: 'ag-1', scenarioIndex });
+			expect(trackMock).toHaveBeenCalledExactlyOnceWith(
+				TELEMETRY_EVENT.AGENTS.USER_SELECTED_TEST_SCENARIO,
+				{ agent_id: 'ag-1', scenario_index: scenarioIndex, push_ref: 'session-xyz' },
+			);
+		},
+	);
 });

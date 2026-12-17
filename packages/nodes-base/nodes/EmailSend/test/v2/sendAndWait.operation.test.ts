@@ -1,6 +1,10 @@
 import type { MockProxy } from 'vitest-mock-extended';
 import { mock } from 'vitest-mock-extended';
-import { SEND_AND_WAIT_OPERATION, type IExecuteFunctions } from 'n8n-workflow';
+import {
+	SEND_AND_WAIT_OPERATION,
+	type IExecuteFunctions,
+	type NodeEgressFilter,
+} from 'n8n-workflow';
 
 import { EmailSendV2, versionDescription } from '../../v2/EmailSendV2.node';
 import * as utils from '../../v2/utils';
@@ -19,10 +23,13 @@ vi.mock('../../v2/utils', async () => {
 describe('Test EmailSendV2, email => sendAndWait', () => {
 	let emailSendV2: EmailSendV2;
 	let mockExecuteFunctions: MockProxy<IExecuteFunctions>;
+	const egressFilter = mock<NodeEgressFilter>();
 
 	beforeEach(() => {
 		emailSendV2 = new EmailSendV2(versionDescription);
-		mockExecuteFunctions = mock<IExecuteFunctions>();
+		mockExecuteFunctions = mock<IExecuteFunctions>({
+			helpers: { getSecureEgressFilter: () => egressFilter },
+		});
 	});
 
 	afterEach(() => {
@@ -58,7 +65,7 @@ describe('Test EmailSendV2, email => sendAndWait', () => {
 		const result = await emailSendV2.execute.call(mockExecuteFunctions);
 
 		expect(result).toEqual([items]);
-		expect(utils.configureTransport).toHaveBeenCalledWith({}, {});
+		expect(utils.configureTransport).toHaveBeenCalledWith({}, {}, egressFilter);
 		expect(mockExecuteFunctions.putExecutionToWait).toHaveBeenCalledTimes(1);
 
 		expect(transporter.sendMail).toHaveBeenCalledWith({

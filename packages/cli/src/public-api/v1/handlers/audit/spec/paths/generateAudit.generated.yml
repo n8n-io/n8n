@@ -66,71 +66,17 @@ responses:
                             type: array
                             items:
                               oneOf:
-                                - type: object
-                                  properties:
-                                    kind:
-                                      type: string
-                                      enum:
-                                        - node
-                                    workflowId:
-                                      type: string
-                                    workflowName:
-                                      type: string
-                                    nodeId:
-                                      type: string
-                                    nodeName:
-                                      type: string
-                                    nodeType:
-                                      type: string
-                                  required:
-                                    - kind
-                                    - workflowId
-                                    - workflowName
-                                    - nodeId
-                                    - nodeName
-                                    - nodeType
-                                - type: object
-                                  properties:
-                                    kind:
-                                      type: string
-                                      enum:
-                                        - credential
-                                    id:
-                                      type: string
-                                    name:
-                                      type: string
-                                  required:
-                                    - kind
-                                    - id
-                                    - name
-                                - type: object
-                                  properties:
-                                    kind:
-                                      type: string
-                                      enum:
-                                        - community
-                                    nodeType:
-                                      type: string
-                                    packageUrl:
-                                      type: string
-                                  required:
-                                    - kind
-                                    - nodeType
-                                    - packageUrl
-                                - type: object
-                                  properties:
-                                    kind:
-                                      type: string
-                                      enum:
-                                        - custom
-                                    nodeType:
-                                      type: string
-                                    filePath:
-                                      type: string
-                                  required:
-                                    - kind
-                                    - nodeType
-                                    - filePath
+                                - $ref: ../../../../shared/spec/schemas/auditNodeRiskLocation.generated.yml
+                                - $ref: ../../../../shared/spec/schemas/auditCredentialRiskLocation.generated.yml
+                                - $ref: ../../../../shared/spec/schemas/auditCommunityNodeRiskLocation.generated.yml
+                                - $ref: ../../../../shared/spec/schemas/auditCustomNodeRiskLocation.generated.yml
+                              discriminator:
+                                propertyName: kind
+                                mapping:
+                                  node: ../../../../shared/spec/schemas/auditNodeRiskLocation.generated.yml
+                                  credential: ../../../../shared/spec/schemas/auditCredentialRiskLocation.generated.yml
+                                  community: ../../../../shared/spec/schemas/auditCommunityNodeRiskLocation.generated.yml
+                                  custom: ../../../../shared/spec/schemas/auditCustomNodeRiskLocation.generated.yml
                               type: object
                           settings:
                             type: object
@@ -182,71 +128,17 @@ responses:
                             type: array
                             items:
                               oneOf:
-                                - type: object
-                                  properties:
-                                    kind:
-                                      type: string
-                                      enum:
-                                        - node
-                                    workflowId:
-                                      type: string
-                                    workflowName:
-                                      type: string
-                                    nodeId:
-                                      type: string
-                                    nodeName:
-                                      type: string
-                                    nodeType:
-                                      type: string
-                                  required:
-                                    - kind
-                                    - workflowId
-                                    - workflowName
-                                    - nodeId
-                                    - nodeName
-                                    - nodeType
-                                - type: object
-                                  properties:
-                                    kind:
-                                      type: string
-                                      enum:
-                                        - credential
-                                    id:
-                                      type: string
-                                    name:
-                                      type: string
-                                  required:
-                                    - kind
-                                    - id
-                                    - name
-                                - type: object
-                                  properties:
-                                    kind:
-                                      type: string
-                                      enum:
-                                        - community
-                                    nodeType:
-                                      type: string
-                                    packageUrl:
-                                      type: string
-                                  required:
-                                    - kind
-                                    - nodeType
-                                    - packageUrl
-                                - type: object
-                                  properties:
-                                    kind:
-                                      type: string
-                                      enum:
-                                        - custom
-                                    nodeType:
-                                      type: string
-                                    filePath:
-                                      type: string
-                                  required:
-                                    - kind
-                                    - nodeType
-                                    - filePath
+                                - $ref: ../../../../shared/spec/schemas/auditNodeRiskLocation.generated.yml
+                                - $ref: ../../../../shared/spec/schemas/auditCredentialRiskLocation.generated.yml
+                                - $ref: ../../../../shared/spec/schemas/auditCommunityNodeRiskLocation.generated.yml
+                                - $ref: ../../../../shared/spec/schemas/auditCustomNodeRiskLocation.generated.yml
+                              discriminator:
+                                propertyName: kind
+                                mapping:
+                                  node: ../../../../shared/spec/schemas/auditNodeRiskLocation.generated.yml
+                                  credential: ../../../../shared/spec/schemas/auditCredentialRiskLocation.generated.yml
+                                  community: ../../../../shared/spec/schemas/auditCommunityNodeRiskLocation.generated.yml
+                                  custom: ../../../../shared/spec/schemas/auditCustomNodeRiskLocation.generated.yml
                               type: object
                           settings:
                             type: object
@@ -301,71 +193,17 @@ responses:
                             type: array
                             items:
                               oneOf:
-                                - type: object
-                                  properties:
-                                    kind:
-                                      type: string
-                                      enum:
-                                        - node
-                                    workflowId:
-                                      type: string
-                                    workflowName:
-                                      type: string
-                                    nodeId:
-                                      type: string
-                                    nodeName:
-                                      type: string
-                                    nodeType:
-                                      type: string
-                                  required:
-                                    - kind
-                                    - workflowId
-                                    - workflowName
-                                    - nodeId
-                                    - nodeName
-                                    - nodeType
-                                - type: object
-                                  properties:
-                                    kind:
-                                      type: string
-                                      enum:
-                                        - credential
-                                    id:
-                                      type: string
-                                    name:
-                                      type: string
-                                  required:
-                                    - kind
-                                    - id
-                                    - name
-                                - type: object
-                                  properties:
-                                    kind:
-                                      type: string
-                                      enum:
-                                        - community
-                                    nodeType:
-                                      type: string
-                                    packageUrl:
-                                      type: string
-                                  required:
-                                    - kind
-                                    - nodeType
-                                    - packageUrl
-                                - type: object
-                                  properties:
-                                    kind:
-                                      type: string
-                                      enum:
-                                        - custom
-                                    nodeType:
-                                      type: string
-                                    filePath:
-                                      type: string
-                                  required:
-                                    - kind
-                                    - nodeType
-                                    - filePath
+                                - $ref: ../../../../shared/spec/schemas/auditNodeRiskLocation.generated.yml
+                                - $ref: ../../../../shared/spec/schemas/auditCredentialRiskLocation.generated.yml
+                                - $ref: ../../../../shared/spec/schemas/auditCommunityNodeRiskLocation.generated.yml
+                                - $ref: ../../../../shared/spec/schemas/auditCustomNodeRiskLocation.generated.yml
+                              discriminator:
+                                propertyName: kind
+                                mapping:
+                                  node: ../../../../shared/spec/schemas/auditNodeRiskLocation.generated.yml
+                                  credential: ../../../../shared/spec/schemas/auditCredentialRiskLocation.generated.yml
+                                  community: ../../../../shared/spec/schemas/auditCommunityNodeRiskLocation.generated.yml
+                                  custom: ../../../../shared/spec/schemas/auditCustomNodeRiskLocation.generated.yml
                               type: object
                           settings:
                             type: object
@@ -420,71 +258,17 @@ responses:
                             type: array
                             items:
                               oneOf:
-                                - type: object
-                                  properties:
-                                    kind:
-                                      type: string
-                                      enum:
-                                        - node
-                                    workflowId:
-                                      type: string
-                                    workflowName:
-                                      type: string
-                                    nodeId:
-                                      type: string
-                                    nodeName:
-                                      type: string
-                                    nodeType:
-                                      type: string
-                                  required:
-                                    - kind
-                                    - workflowId
-                                    - workflowName
-                                    - nodeId
-                                    - nodeName
-                                    - nodeType
-                                - type: object
-                                  properties:
-                                    kind:
-                                      type: string
-                                      enum:
-                                        - credential
-                                    id:
-                                      type: string
-                                    name:
-                                      type: string
-                                  required:
-                                    - kind
-                                    - id
-                                    - name
-                                - type: object
-                                  properties:
-                                    kind:
-                                      type: string
-                                      enum:
-                                        - community
-                                    nodeType:
-                                      type: string
-                                    packageUrl:
-                                      type: string
-                                  required:
-                                    - kind
-                                    - nodeType
-                                    - packageUrl
-                                - type: object
-                                  properties:
-                                    kind:
-                                      type: string
-                                      enum:
-                                        - custom
-                                    nodeType:
-                                      type: string
-                                    filePath:
-                                      type: string
-                                  required:
-                                    - kind
-                                    - nodeType
-                                    - filePath
+                                - $ref: ../../../../shared/spec/schemas/auditNodeRiskLocation.generated.yml
+                                - $ref: ../../../../shared/spec/schemas/auditCredentialRiskLocation.generated.yml
+                                - $ref: ../../../../shared/spec/schemas/auditCommunityNodeRiskLocation.generated.yml
+                                - $ref: ../../../../shared/spec/schemas/auditCustomNodeRiskLocation.generated.yml
+                              discriminator:
+                                propertyName: kind
+                                mapping:
+                                  node: ../../../../shared/spec/schemas/auditNodeRiskLocation.generated.yml
+                                  credential: ../../../../shared/spec/schemas/auditCredentialRiskLocation.generated.yml
+                                  community: ../../../../shared/spec/schemas/auditCommunityNodeRiskLocation.generated.yml
+                                  custom: ../../../../shared/spec/schemas/auditCustomNodeRiskLocation.generated.yml
                               type: object
                           settings:
                             type: object
@@ -536,71 +320,17 @@ responses:
                             type: array
                             items:
                               oneOf:
-                                - type: object
-                                  properties:
-                                    kind:
-                                      type: string
-                                      enum:
-                                        - node
-                                    workflowId:
-                                      type: string
-                                    workflowName:
-                                      type: string
-                                    nodeId:
-                                      type: string
-                                    nodeName:
-                                      type: string
-                                    nodeType:
-                                      type: string
-                                  required:
-                                    - kind
-                                    - workflowId
-                                    - workflowName
-                                    - nodeId
-                                    - nodeName
-                                    - nodeType
-                                - type: object
-                                  properties:
-                                    kind:
-                                      type: string
-                                      enum:
-                                        - credential
-                                    id:
-                                      type: string
-                                    name:
-                                      type: string
-                                  required:
-                                    - kind
-                                    - id
-                                    - name
-                                - type: object
-                                  properties:
-                                    kind:
-                                      type: string
-                                      enum:
-                                        - community
-                                    nodeType:
-                                      type: string
-                                    packageUrl:
-                                      type: string
-                                  required:
-                                    - kind
-                                    - nodeType
-                                    - packageUrl
-                                - type: object
-                                  properties:
-                                    kind:
-                                      type: string
-                                      enum:
-                                        - custom
-                                    nodeType:
-                                      type: string
-                                    filePath:
-                                      type: string
-                                  required:
-                                    - kind
-                                    - nodeType
-                                    - filePath
+                                - $ref: ../../../../shared/spec/schemas/auditNodeRiskLocation.generated.yml
+                                - $ref: ../../../../shared/spec/schemas/auditCredentialRiskLocation.generated.yml
+                                - $ref: ../../../../shared/spec/schemas/auditCommunityNodeRiskLocation.generated.yml
+                                - $ref: ../../../../shared/spec/schemas/auditCustomNodeRiskLocation.generated.yml
+                              discriminator:
+                                propertyName: kind
+                                mapping:
+                                  node: ../../../../shared/spec/schemas/auditNodeRiskLocation.generated.yml
+                                  credential: ../../../../shared/spec/schemas/auditCredentialRiskLocation.generated.yml
+                                  community: ../../../../shared/spec/schemas/auditCommunityNodeRiskLocation.generated.yml
+                                  custom: ../../../../shared/spec/schemas/auditCustomNodeRiskLocation.generated.yml
                               type: object
                           settings:
                             type: object

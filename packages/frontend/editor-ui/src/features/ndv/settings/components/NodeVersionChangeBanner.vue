@@ -1,14 +1,13 @@
 <script setup lang="ts">
 import { computed } from 'vue';
 import { I18nT } from 'vue-i18n';
-import isEmpty from 'lodash/isEmpty';
 import {
 	NodeHelpers,
 	type INodeProperties,
 	type INodeTypeDescription,
 	type NodeParameterValueType,
 } from 'n8n-workflow';
-import { N8nCallout, N8nIcon, N8nInlineAskAssistantButton } from '@n8n/design-system';
+import { N8nButton, N8nCallout, N8nIcon, N8nInlineAskAssistantButton } from '@n8n/design-system';
 import { useI18n } from '@n8n/i18n';
 import { useSettingsStore } from '@n8n/stores/settings.store';
 import { useInstanceAiReady } from '@/features/ai/instanceAi/composables/useInstanceAiAvailability';
@@ -17,19 +16,23 @@ import { useEditorContext } from '@/app/composables/useEditorContext';
 import { useInstanceAiEditorCapability } from '@/app/composables/useInstanceAiEditorCapability';
 import { useNodeTypesStore } from '@/app/stores/nodeTypes.store';
 import { MASK } from '@/app/utils/maskSecret';
-import { getInactiveCredentials } from '@/app/utils/nodeTypesUtils';
 import type { NodeVersionChange } from '@/features/ndv/shared/ndv.types';
 import {
 	buildVersionChangeAssistantMessage,
 	collectPasswordNames,
 	formatVersionChangeValue,
+	getUnusedDroppedCredentials,
+	getVisibleSetAside,
 } from '@/features/ndv/settings/nodeVersionPicker.utils';
 
 const props = defineProps<{
 	node: INodeUi;
 	nodeType: INodeTypeDescription;
 	change: NodeVersionChange;
+	canUndo?: boolean;
 }>();
+
+const emit = defineEmits<{ undo: [] }>();
 
 const i18n = useI18n();
 const nodeTypesStore = useNodeTypesStore();
@@ -66,13 +69,11 @@ const needsAttentionLabels = computed(() => [
 ]);
 
 // The entry stays on the node, so the line clears when the node uses the type again.
-const unusedCredentials = computed(() => {
-	const inactive = getInactiveCredentials(props.node, props.nodeType);
-
-	return props.change.droppedCredentials
-		.filter((type) => inactive.includes(type))
-		.map((type) => ({ type, name: props.node.credentials?.[type]?.name ?? type }));
-});
+const unusedCredentials = computed(() =>
+	getUnusedDroppedCredentials(props.node, props.nodeType, props.change.droppedCredentials).map(
+		(type) => ({ type, name: props.node.credentials?.[type]?.name ?? type }),
+	),
+);
 
 const isDanger = computed(() => hasIssues.value || unusedCredentials.value.length > 0);
 
@@ -96,13 +97,6 @@ function format(
 	return formatVersionChangeValue(value, path, properties, passwordNames);
 }
 
-// An empty value gives the user nothing to set again, so the banner leaves it out.
-const isBlank = (value: NodeParameterValueType) =>
-	value === '' ||
-	value === null ||
-	value === undefined ||
-	(typeof value === 'object' && isEmpty(value));
-
 const setAsideRows = computed(() => {
 	// A parameter that is a password in either version is masked.
 	const passwordNames = collectPasswordNames([
@@ -110,15 +104,13 @@ const setAsideRows = computed(() => {
 		...props.nodeType.properties,
 	]);
 
-	return props.change.setAside
-		.filter(({ value }) => !isBlank(value))
-		.map(({ name, path, displayName, value }) => ({
-			name,
-			// Two nested values can share a label, so a nested row shows its full name.
-			label: path.length === 1 ? displayName : name,
-			// Without the old description, the password parameters are unknown.
-			value: oldType.value ? format(value, path, oldProperties.value, passwordNames) : MASK,
-		}));
+	return getVisibleSetAside(props.change.setAside).map(({ name, path, displayName, value }) => ({
+		name,
+		// Two nested values can share a label, so a nested row shows its full name.
+		label: path.length === 1 ? displayName : name,
+		// Without the old description, the password parameters are unknown.
+		value: oldType.value ? format(value, path, oldProperties.value, passwordNames) : MASK,
+	}));
 });
 
 // The button helps with a field that needs a value and with values that did not carry over.
@@ -197,15 +189,24 @@ const headlineKey = computed(() => {
 					<div>
 						{{ i18n.baseText(headlineKey, { interpolate: { version: String(node.typeVersion) } }) }}
 					</div>
-					<div
-						v-if="canFixWithAssistant"
-						:class="$style.actions"
-						data-test-id="node-version-change-fix-with-assistant"
-					>
-						<N8nInlineAskAssistantButton
-							:label="i18n.baseText('nodeSettings.versionChange.fixWithAssistant')"
-							@click="onFixWithAssistantClick"
-						/>
+					<div v-if="canUndo || canFixWithAssistant" :class="$style.actions">
+						<N8nButton
+							v-if="canUndo"
+							variant="outline"
+							size="xsmall"
+							:aria-label="i18n.baseText('nodeSettings.versionChange.undoAriaLabel')"
+							data-test-id="node-version-change-undo"
+							@click="emit('undo')"
+						>
+							<N8nIcon icon="undo-2" size="xsmall" />
+							{{ i18n.baseText('nodeSettings.versionChange.undo') }}
+						</N8nButton>
+						<div v-if="canFixWithAssistant" data-test-id="node-version-change-fix-with-assistant">
+							<N8nInlineAskAssistantButton
+								:label="i18n.baseText('nodeSettings.versionChange.fixWithAssistant')"
+								@click="onFixWithAssistantClick"
+							/>
+						</div>
 					</div>
 				</div>
 
@@ -355,6 +356,7 @@ const headlineKey = computed(() => {
 .body {
 	display: flex;
 	flex-direction: column;
+	flex: 1;
 	gap: var(--spacing--3xs);
 	min-width: 0;
 	line-height: var(--line-height--md);

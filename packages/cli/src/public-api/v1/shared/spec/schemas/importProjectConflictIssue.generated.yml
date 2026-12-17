@@ -1,0 +1,26 @@
+type: object
+properties:
+  type:
+    type: string
+    enum:
+      - project-conflict
+  kind:
+    type: string
+    enum:
+      - fail-policy
+      - not-team
+      - update-forbidden
+      - create-forbidden
+      - license
+    description: '`fail-policy`: the project exists and `projectConflictPolicy` is `fail`. The import endpoints return only this kind. They report the other kinds as a 403 error: `not-team` (the id belongs to a personal project), `update-forbidden`, `create-forbidden`, and `license` (the license does not allow team projects).'
+  sourceProjectId:
+    type: string
+  name:
+    type: string
+    description: The project's name as it appears in the package.
+required:
+  - type
+  - kind
+  - sourceProjectId
+  - name
+description: A project defined by the package that already exists on this instance, under `projectConflictPolicy=fail`.

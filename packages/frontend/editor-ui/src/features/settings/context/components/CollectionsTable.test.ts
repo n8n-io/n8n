@@ -38,7 +38,7 @@ async function openActions(row: HTMLElement) {
 	await userEvent.click(within(row).getByTestId('collection-row-actions').querySelector('button')!);
 }
 
-function menuItem(action: 'edit' | 'delete') {
+function menuItem(action: 'edit' | 'move' | 'delete') {
 	return document.querySelector(`[data-test-id="action-${action}"]`);
 }
 
@@ -208,13 +208,13 @@ describe('CollectionsTable', () => {
 			homeProject: { id: 'team-viewer', name: 'Viewers only', type: 'team' },
 		});
 
-		it('offers Edit and Delete on a row the user can change', async () => {
+		it('offers Edit, Move and Delete on a row the user can change', async () => {
 			const { getByTestId } = render([editable]);
 
 			await openActions(getByTestId('collections-table'));
 
 			await waitFor(() => expect(menuItem('edit')).toBeInTheDocument());
-			expect(menuLabels()).toEqual(['Edit', 'Delete']);
+			expect(menuLabels()).toEqual(['Edit', 'Move', 'Delete']);
 		});
 
 		it('shows no menu on a row of a project where the user is a viewer', () => {
@@ -274,7 +274,7 @@ describe('CollectionsTable', () => {
 			expect(queryByTestId('collection-row-actions')).toBeNull();
 		});
 
-		it('emits edit and delete with the collection of the row', async () => {
+		it('emits edit, move and delete with the collection of the row', async () => {
 			const { getByTestId, emitted } = render([editable]);
 
 			await openActions(getByTestId('collections-table'));
@@ -282,10 +282,15 @@ describe('CollectionsTable', () => {
 			await userEvent.click(menuItem('edit')!);
 
 			await openActions(getByTestId('collections-table'));
+			await waitFor(() => expect(menuItem('move')).toBeInTheDocument());
+			await userEvent.click(menuItem('move')!);
+
+			await openActions(getByTestId('collections-table'));
 			await waitFor(() => expect(menuItem('delete')).toBeInTheDocument());
 			await userEvent.click(menuItem('delete')!);
 
 			expect(emitted('edit')).toEqual([[editable]]);
+			expect(emitted('move')).toEqual([[editable]]);
 			expect(emitted('delete')).toEqual([[editable]]);
 		});
 

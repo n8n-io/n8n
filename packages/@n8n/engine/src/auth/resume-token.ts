@@ -2,7 +2,7 @@ import { createHmac, timingSafeEqual } from 'node:crypto';
 
 import { UUID_V7_PATTERN } from '@n8n/constants';
 import { APPROVAL_CALLBACK_PREFIX, decodeStepId, encodeStepId } from '@n8n/utils/approval-callback';
-import { z } from 'zod';
+import { z } from 'zod/v3';
 
 import {
 	MIN_SECRET_LENGTH,

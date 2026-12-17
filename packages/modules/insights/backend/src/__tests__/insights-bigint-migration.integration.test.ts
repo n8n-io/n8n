@@ -3,10 +3,10 @@ import { Container } from '@n8n/di';
 import { DataSource } from '@n8n/typeorm';
 import { DateTime } from 'luxon';
 
+import { InsightsByPeriod } from '../insights-by-period.entity';
 import { InsightsRaw } from '../insights-raw.entity';
 
 import { createRawInsightsEvent, createRawInsightsEvents } from '../testing/db-utils';
-import { InsightsByPeriodRepository } from '../insights-by-period.repository';
 import { InsightsCompactionService } from '../insights-compaction.service';
 
 beforeAll(async () => {
@@ -78,7 +78,7 @@ describe('BigInt migration validation', () => {
 			// ARRANGE
 			const insightsCompactionService = Container.get(InsightsCompactionService);
 			const insightsRawRepository = Container.get(DataSource).getRepository(InsightsRaw);
-			const insightsByPeriodRepository = Container.get(InsightsByPeriodRepository);
+			const insightsByPeriodRepository = Container.get(DataSource).getRepository(InsightsByPeriod);
 
 			const project = await createTeamProject();
 			const workflow = await createWorkflow({}, project);
@@ -119,7 +119,7 @@ describe('BigInt migration validation', () => {
 			// ARRANGE
 			const insightsCompactionService = Container.get(InsightsCompactionService);
 			const insightsRawRepository = Container.get(DataSource).getRepository(InsightsRaw);
-			const insightsByPeriodRepository = Container.get(InsightsByPeriodRepository);
+			const insightsByPeriodRepository = Container.get(DataSource).getRepository(InsightsByPeriod);
 
 			const project = await createTeamProject();
 			const workflow = await createWorkflow({}, project);
@@ -241,7 +241,7 @@ describe('BigInt migration validation', () => {
 			// ARRANGE
 			const insightsCompactionService = Container.get(InsightsCompactionService);
 			const insightsRawRepository = Container.get(DataSource).getRepository(InsightsRaw);
-			const insightsByPeriodRepository = Container.get(InsightsByPeriodRepository);
+			const insightsByPeriodRepository = Container.get(DataSource).getRepository(InsightsByPeriod);
 
 			const project = await createTeamProject();
 			const workflow = await createWorkflow({}, project);
@@ -313,7 +313,7 @@ describe('BigInt migration validation', () => {
 			// ARRANGE
 			const insightsCompactionService = Container.get(InsightsCompactionService);
 			const insightsRawRepository = Container.get(DataSource).getRepository(InsightsRaw);
-			const insightsByPeriodRepository = Container.get(InsightsByPeriodRepository);
+			const insightsByPeriodRepository = Container.get(DataSource).getRepository(InsightsByPeriod);
 
 			const project = await createTeamProject();
 			const workflow = await createWorkflow({}, project);

@@ -11,7 +11,7 @@ import {
 import { kebabCase } from 'change-case';
 import get from 'lodash/get';
 import { isDeepStrictEqual } from 'node:util';
-import type { ZodIssue } from 'zod';
+import type { z } from 'zod';
 
 import type { SkillContent } from './skill-content-hash';
 import { extractSkillLinks, linkReviewReason } from './skill-link-review-policy';
@@ -121,7 +121,7 @@ const TEXT_FIELDS: Record<string, SkillScanLimitField> = {
 function limitOf(
 	content: SkillContent,
 	input: object,
-	issue: ZodIssue,
+	issue: z.core.$ZodIssue,
 ): SkillScanLimit | undefined {
 	const [field, , part] = issue.path;
 	if (issue.code === 'custom') {
@@ -148,7 +148,7 @@ function limitOf(
 }
 
 /** The schema has no message of its own for an empty text, so the finding names the field. */
-function emptyDetail(issue: ZodIssue): string | undefined {
+function emptyDetail(issue: z.core.$ZodIssue): string | undefined {
 	if (issue.code !== 'too_small') return undefined;
 	const [field, , part] = issue.path;
 	if (field === 'name') return 'The name is empty.';
@@ -472,7 +472,7 @@ function stringsIn(value: unknown): string[] {
 }
 
 /** Issues under `references` name the file. Every other field is in SKILL.md. */
-function fileOfIssue(content: SkillContent, path: Array<string | number>): string {
+function fileOfIssue(content: SkillContent, path: readonly PropertyKey[]): string {
 	const [field, index] = path;
 	if (field === 'references' && typeof index === 'number') {
 		return content.files[index]?.path ?? SKILL_MD;

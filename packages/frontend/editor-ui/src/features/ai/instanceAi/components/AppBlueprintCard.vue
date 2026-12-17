@@ -158,14 +158,13 @@ function cancel() {
 			</N8nText>
 		</div>
 
-		<div :class="$style.instructions">
+		<div v-if="!readOnly" :class="$style.instructions">
 			<N8nInput
 				v-model="additionalInstructions"
 				type="textarea"
 				size="medium"
 				:rows="2"
 				:maxlength="2000"
-				:disabled="readOnly"
 				:placeholder="i18n.baseText('instanceAi.appBlueprint.instructionsPlaceholder')"
 				data-test-id="instance-ai-app-blueprint-instructions"
 			/>

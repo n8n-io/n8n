@@ -12,7 +12,7 @@ import {
 } from '@n8n/api-types';
 import { isRecord } from '@n8n/utils/is-record';
 import { toJsonValue, type JSONValue } from '@n8n/utils/json/to-json-value';
-import type { z } from 'zod';
+import type { z } from 'zod/v3';
 
 import type { ChangeDataTablesInput, DataTableChange } from './change-data-tables.schema';
 import { WRITE_ACTION_SCHEMAS } from './write-action-schemas';

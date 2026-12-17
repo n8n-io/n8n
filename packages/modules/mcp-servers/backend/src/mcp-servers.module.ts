@@ -50,8 +50,12 @@ export class McpServersModule implements ModuleInterface {
 		// A plan change can flip the default of the switch, so servers in use stay on first.
 		this.unsubscribeLicenseRefresh = Container.get(LicenseState).onCertRefresh(() => {
 			void (async () => {
-				await Container.get(McpServersSettingsService).keepEnabledIfInUse();
-				await Container.get(McpServersSettingsController).refreshModuleSettings();
+				try {
+					await Container.get(McpServersSettingsService).keepEnabledIfInUse();
+				} finally {
+					// Refresh also on failure, so the editor matches the default the switch fell back to.
+					await Container.get(McpServersSettingsController).refreshModuleSettings();
+				}
 			})().catch((error: unknown) =>
 				Container.get(Logger).warn('Failed to apply the license change to custom MCP servers', {
 					error,

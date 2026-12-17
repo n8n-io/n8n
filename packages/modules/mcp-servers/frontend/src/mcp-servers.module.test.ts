@@ -119,16 +119,16 @@ describe('McpServersModule', () => {
 	});
 
 	describe('tabs', () => {
-		it('puts the "MCP" tab after "Agents", with a "Preview" tag', () => {
+		it('puts the "MCP" tab after "Agents" with a Preview badge', () => {
 			expect(overviewTab).toMatchObject({
 				label: 'MCP',
-				preview: true,
+				hasPreviewBadge: true,
 				insertAfter: AGENTS_LIST_VIEW,
 				to: { name: MCP_SERVERS_LIST_VIEW },
 			});
 			expect(projectTab).toMatchObject({
 				label: 'MCP',
-				preview: true,
+				hasPreviewBadge: true,
 				insertAfter: PROJECT_AGENTS,
 				dynamicRoute: { name: PROJECT_MCP_SERVERS, includeProjectId: true },
 			});

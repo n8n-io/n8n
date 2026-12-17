@@ -2,7 +2,8 @@ import { renderComponent } from '@/__tests__/render';
 import LogsOverviewPanel from './LogsOverviewPanel.vue';
 import { setActivePinia } from 'pinia';
 import { createTestingPinia, type TestingPinia } from '@pinia/testing';
-import { mockedStore } from '@/__tests__/utils';
+import { mockedStore, waitAllPromises } from '@/__tests__/utils';
+import { onTestFinished } from 'vitest';
 import { useWorkflowsStore } from '@/app/stores/workflows.store';
 import { createRouter, createWebHistory } from 'vue-router';
 import { h } from 'vue';
@@ -339,5 +340,71 @@ describe('LogsOverviewPanel', () => {
 				expect.objectContaining({ destinationNode: { nodeName: 'AI Agent', mode: 'inclusive' } }),
 			),
 		);
+	});
+
+	describe('focus of the selected row', () => {
+		function focusOutsideElement(html: string) {
+			const host = document.createElement('div');
+			host.innerHTML = html;
+			document.body.appendChild(host);
+			onTestFinished(() => host.remove());
+
+			const element = host.firstElementChild as HTMLElement;
+			element.focus();
+			expect(document.activeElement).toBe(element);
+
+			return element;
+		}
+
+		async function selectFirstRow(popOutDocument?: Document) {
+			const logs = createLogTree(createTestWorkflowObject(aiChatWorkflow), aiChatExecutionResponse);
+			const rendered = render({
+				isOpen: true,
+				entries: logs,
+				flatLogEntries: flattenLogEntries(logs, {}),
+			});
+
+			await rendered.findAllByRole('treeitem');
+			// Like the pop-out logs window: the panel moves into the body of another document
+			popOutDocument?.body.appendChild(rendered.container);
+			// Like the end of a run: the panel selects a row on its own
+			await rendered.rerender({ selected: logs[0] });
+			await waitAllPromises();
+
+			return rendered;
+		}
+
+		it.each([
+			['a textarea', '<textarea></textarea>'],
+			['a rich text editor', '<div contenteditable="true" tabindex="0"></div>'],
+		])('keeps focus in %s outside the panel', async (_, html) => {
+			const composer = focusOutsideElement(html);
+
+			await selectFirstRow();
+
+			expect(document.activeElement).toBe(composer);
+		});
+
+		it('moves focus to the selected row when no text field has focus', async () => {
+			focusOutsideElement('<button>Other</button>');
+
+			const rendered = await selectFirstRow();
+
+			expect(document.activeElement).toBe(rendered.getAllByRole('treeitem')[0]);
+		});
+
+		it('moves focus to the selected row in the pop-out window when a text field has focus in the main window', async () => {
+			focusOutsideElement('<textarea></textarea>');
+			const popOut = document.createElement('iframe');
+			document.body.appendChild(popOut);
+			onTestFinished(() => popOut.remove());
+			const popOutDocument = popOut.contentDocument as Document;
+
+			await selectFirstRow(popOutDocument);
+
+			expect(popOutDocument.activeElement).toBe(
+				within(popOutDocument.body).getAllByRole('treeitem')[0],
+			);
+		});
 	});
 });
