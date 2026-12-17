@@ -154,6 +154,9 @@ export abstract class SkillSourceClient {
 	/** A link to the stored revision, without a remote request. */
 	revisionUrl?(locator: SkillSourceLocator, revision: string): string;
 
+	/** Read a public catalog file at its reviewed revision without fetching the whole source. */
+	readPublicFile?(url: string, revision: string, path: string): Promise<string>;
+
 	/** Optional details of the stored revision. Failure must not prevent review or accept. */
 	describeRevision?(
 		locator: SkillSourceLocator,
@@ -227,4 +230,30 @@ export function skillSourcePathsOverlap(first = '', second = ''): boolean {
 		first.startsWith(`${second}/`) ||
 		second.startsWith(`${first}/`)
 	);
+}
+
+/**
+ * Picks the source that blocks a target scope among overlapping candidates. Global takes
+ * precedence over the target scope, exact path matches win over ancestor/descendant overlaps,
+ * and ties break deterministically by path and id.
+ */
+export function findBlockingSkillSource<
+	T extends { id: string; projectId: string | null; path: string },
+>(
+	requestedPath: string,
+	projectId: string | null,
+	overlapping: readonly T[],
+): { source: T; overlap: boolean } | undefined {
+	const inGlobal = overlapping.filter((candidate) => candidate.projectId === null);
+	const inScope =
+		inGlobal.length > 0
+			? inGlobal
+			: overlapping.filter((candidate) => candidate.projectId === projectId);
+	if (inScope.length === 0) return undefined;
+	const exact = inScope.find((candidate) => candidate.path === requestedPath);
+	if (exact) return { source: exact, overlap: false };
+	const [first] = [...inScope].sort(
+		(a, b) => a.path.localeCompare(b.path) || a.id.localeCompare(b.id),
+	);
+	return { source: first, overlap: true };
 }

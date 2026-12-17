@@ -53,6 +53,8 @@ import type {
  * renders it calls that capability with `{ provide: true }` in the same component.
  * `save-button` is the save button of the shell's editors, with its saving and saved states. It
  * takes `SlotSaveButtonProps` and emits `click`.
+ * `assistant-usage` is the n8n Assistant usage of the instance: filters, totals, charts and users.
+ * It loads the usage itself. Render it only when the `assistantUsageAvailable` capability is true.
  */
 export type ModuleComponentSlot =
 	| 'project-filter'
@@ -70,7 +72,8 @@ export type ModuleComponentSlot =
 	| 'tools-connection-modal'
 	| 'node-tool-settings'
 	| 'parameter-input-list'
-	| 'save-button';
+	| 'save-button'
+	| 'assistant-usage';
 
 /**
  * The `v-model` value of the `project-filter` slot. `null` means "all projects".
@@ -254,6 +257,11 @@ export type SlotResourcesListLayoutProps<ResourceType> = {
 	uiConfig?: { searchEnabled: boolean; showFiltersDropdown: boolean; sortEnabled: boolean };
 	tabKey?: SlotResourcesListTabKey;
 	persistKeyExclusions?: string[];
+	/**
+	 * Filters that a callout on the page explains. When these are the only applied filters,
+	 * the list does not show its "may be hidden" tip.
+	 */
+	filtersExplainedByCallout?: string[];
 };
 
 export type SlotAgentModalMultiStepProps = {
@@ -271,6 +279,11 @@ export type SlotAgentModalMultiStepProps = {
 	headerDivider?: boolean;
 	headerDividerTone?: 'default' | 'warning';
 	bodyFlush?: boolean;
+	/**
+	 * Whether the body scrolls. Absent: the body scrolls on all steps but the picker steps.
+	 * Set it to false when the content has its own scrolling panes, such as a sidebar.
+	 */
+	bodyScrollable?: boolean;
 	fixedSize?: boolean;
 	stableHeight?: boolean;
 	busy?: boolean;

@@ -1,7 +1,9 @@
 import userEvent from '@testing-library/user-event';
-import { fireEvent, render } from '@testing-library/vue';
+import { fireEvent, render, waitFor, within } from '@testing-library/vue';
+import { h } from 'vue';
 
 import N8nTabs from './Tabs.vue';
+import source from './Tabs.vue?raw';
 
 const options = [
 	{ value: 'first', label: 'First' },
@@ -197,23 +199,103 @@ describe('N8nTabs', () => {
 		expect(queryByRole('button')).not.toBeInTheDocument();
 	});
 
-	it.each([
-		{ value: 'plain', label: 'Plain', tag: 'New' },
-		{ value: 'route', label: 'Route', tag: 'New', to: '/workflows' },
-	])('renders the $value tab label as a badge', function testTabBadge(option) {
-		const { getByText, container } = render(N8nTabs, {
-			props: { modelValue: option.value, options: [option] },
-			global: {
-				stubs: {
-					RouterLink: { template: '<a><slot /></a>' },
-				},
+	it('renders leading and trailing slots for each tab and keeps notification dots', () => {
+		const { getByTestId } = render(N8nTabs, {
+			props: {
+				options: [
+					{ value: 'first', label: 'First', notification: true },
+					{ value: 'second', label: 'Second' },
+				],
+			},
+			slots: {
+				leading: ({ option }: { option: { value: string } }) =>
+					h('span', { 'data-test-id': `${option.value}-leading` }, 'Leading'),
+				trailing: ({ option }: { option: { value: string } }) =>
+					h('span', { 'data-test-id': `${option.value}-trailing` }, 'Trailing'),
 			},
 		});
 
-		const badge = getByText('New').closest('.n8n-badge');
-		expect(badge).toBeVisible();
-		expect(badge?.tagName).toBe('SPAN');
-		expect(container.querySelector('.n8n-tag')).not.toBeInTheDocument();
+		const firstTab = within(getByTestId('tab-first'));
+		const secondTab = within(getByTestId('tab-second'));
+
+		expect(firstTab.getByTestId('first-leading')).toBeVisible();
+		expect(firstTab.getByText('First')).toBeVisible();
+		expect(firstTab.getByTestId('first-trailing')).toBeVisible();
+		expect(firstTab.getByTestId('tab-notification')).toBeInTheDocument();
+		expect(secondTab.getByTestId('second-leading')).toBeVisible();
+		expect(secondTab.getByTestId('second-trailing')).toBeVisible();
+		expect(secondTab.queryByTestId('tab-notification')).not.toBeInTheDocument();
+	});
+
+	it('allows CSS custom property overrides and keeps the current defaults', () => {
+		for (const declaration of [
+			'min-height: var(--n8n-tabs--height, var(--height--md));',
+			'min-height: var(--n8n-tabs--height, var(--height--sm));',
+			'min-height: var(--n8n-tabs--height, var(--height--lg));',
+			'padding: var(--n8n-tabs--tab--padding, 0 var(--spacing--sm));',
+			'padding: var(--n8n-tabs--tab--padding, 0 var(--spacing--xs));',
+			'padding: var(--n8n-tabs--tab--padding, 0 var(--spacing--md));',
+			'gap: var(--n8n-tabs--tab--gap, var(--spacing--4xs));',
+			'font-size: var(--n8n-tabs--font-size, var(--font-size--sm));',
+			'font-size: var(--n8n-tabs--font-size, var(--font-size--2xs));',
+			'font-size: var(--n8n-tabs--font-size, var(--font-size--md));',
+			'color: var(--n8n-tabs--tab--color, var(--text-color--subtle));',
+			'color: var(--n8n-tabs--tab--color--hover, var(--color--primary));',
+			'color: var(--n8n-tabs--tab--color--active, var(--color--primary));',
+			'color: var(--n8n-tabs--tab--color--hover, var(--text-color));',
+			'color: var(--n8n-tabs--tab--color--active, var(--text-color));',
+			'height: var(--n8n-tabs--indicator--width, 2px);',
+			'var(--n8n-tabs--indicator--duration, var(--duration--snappy))',
+			'var(--n8n-tabs--indicator--easing, var(--easing--ease-in-out))',
+			'background: var(--n8n-tabs--arrow-buttons--color, transparent);',
+			'background-color: var(--n8n-tabs--notification--color, var(--background--brand));',
+		]) {
+			expect(source).toContain(declaration);
+		}
+	});
+
+	it('remounts the active indicator when an observed tab item resizes', async () => {
+		const observers: Array<{
+			onResize: ResizeObserverCallback;
+			observedElements: Element[];
+		}> = [];
+		vi.spyOn(window, 'ResizeObserver').mockImplementation(function MockResizeObserver(
+			this: ResizeObserver,
+			onResize,
+		) {
+			const observedElements: Element[] = [];
+			observers.push({ onResize, observedElements });
+			this.observe = vi.fn((element) => observedElements.push(element));
+			this.unobserve = vi.fn();
+			this.disconnect = vi.fn();
+		});
+
+		const { getByRole, getByTestId } = render(N8nTabs, {
+			props: { defaultValue: 'first', options: [{ value: 'first', label: 'First' }] },
+			slots: {
+				trailing: () => h('span', 'Count'),
+			},
+		});
+		const tabItem = getByTestId('tab-first');
+		const tabList = getByRole('tablist');
+		expect(getByRole('tab', { name: /First/ })).toHaveAttribute('data-state', 'active');
+		const indicatorBeforeResize = await waitFor(() => {
+			const indicator = tabList.lastElementChild;
+			expect(indicator).toHaveClass('indicator');
+			return indicator;
+		});
+
+		const tabItemObserver = observers.find(({ observedElements }) =>
+			observedElements.includes(tabItem),
+		);
+		if (!tabItemObserver) throw new Error('No ResizeObserver watches the tab item');
+
+		tabItemObserver.onResize(
+			[{ target: tabItem } as unknown as ResizeObserverEntry],
+			{} as ResizeObserver,
+		);
+
+		await waitFor(() => expect(tabList.lastElementChild).not.toBe(indicatorBeforeResize));
 	});
 
 	it('emits update:modelValue when an enabled tab is clicked', async () => {

@@ -3,12 +3,19 @@ import { frontendConfig } from '@n8n/eslint-config/frontend';
 
 export default defineConfig(
 	{
-		ignores: ['vite.config.mts', 'vitest.config.mts', 'dist/**'],
+		ignores: ['vite.config.mts', 'vitest.config.mts', 'vize-check.config.mjs', 'dist/**'],
 	},
 	frontendConfig,
 	{
 		rules: {
 			'unicorn/filename-case': ['error', { case: 'kebabCase' }],
+		},
+	},
+	{
+		files: ['src/apps/**/*', 'src/components/**/*', 'src/composables/**/*', 'src/i18n/**/*'],
+		rules: {
+			// Browser UI modules are bundled into static HTML at build time via vite-plugin-singlefile.
+			'import-x/no-extraneous-dependencies': ['error', { devDependencies: true }],
 		},
 	},
 	{

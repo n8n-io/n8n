@@ -49,7 +49,7 @@ export const projectMemberListFieldDocs = {
 export const addProjectMembersFieldDocs = {
 	relations: { description: 'A list of userIds and roles to add to the project.' },
 	userId: {
-		description: 'The unique identifier of the user.',
+		description: 'The unique identifier of the user',
 		example: '91765f0d-3b29-45df-adb9-35b23937eb92',
 	},
 	role: { description: 'The role assigned to the user in the project.', example: 'project:viewer' },

@@ -25,7 +25,7 @@ export function registerAgentUsageProvider(): void {
 			}
 
 			if (resourceType === 'workflow') {
-				const dependencies = await workflowDependencyRepository.findByWorkflowIds(resourceIds);
+				const dependencies = await workflowDependencyRepository.findByWorkflowIds(resourceIds, {});
 				return dependencies.map(({ agentId, workflowId }) => ({
 					agentId,
 					resourceId: workflowId,

@@ -14,7 +14,7 @@ import type { RefusalReason } from '@n8n/inbound-auth';
 import { lazyImport } from '@n8n/utils/lazy-import';
 import type { Request, Response } from 'express';
 
-import type { McpServer } from '../database/entities/mcp-server.entity';
+import type { McpServerRecord } from '../database/repositories/mcp-server.repository';
 import { McpServersConfig } from '../mcp-servers.config';
 import { McpServerConnectionRecorder } from '../services/mcp-server-connection-recorder.service';
 import {
@@ -151,6 +151,8 @@ export class McpServerRuntimeController {
 				{ legacy: 'stateless', onerror: (error) => this.logError(error) },
 			);
 			await toNodeHandler(handler)(req, res, req.body);
+			// The same rule as the instance MCP: a request that the server served is a use.
+			if (res.statusCode < 400) this.runtime.recordClientUse(server, req, admitted.context);
 			const outcome = responseOutcome(res.statusCode, rpc);
 			recordMetric(outcome, server.id, rpcCodeOf(rpc.errorCode));
 			if (outcome === 'ok') {
@@ -189,7 +191,7 @@ export class McpServerRuntimeController {
 	}
 
 	/** The connection row only informs the builder. A failed write must not fail the request. */
-	private async recordUse(server: McpServer, caller: McpServerCaller) {
+	private async recordUse(server: McpServerRecord, caller: McpServerCaller) {
 		if (!caller.clientId) return;
 		try {
 			await this.connections.recordUse(server, caller.userId, caller.clientId);
@@ -200,7 +202,7 @@ export class McpServerRuntimeController {
 		}
 	}
 
-	private async trackInitialize(server: McpServer, caller: McpServerCaller, body: unknown) {
+	private async trackInitialize(server: McpServerRecord, caller: McpServerCaller, body: unknown) {
 		try {
 			await this.runtime.trackInitialize(server, caller, body);
 		} catch (error) {

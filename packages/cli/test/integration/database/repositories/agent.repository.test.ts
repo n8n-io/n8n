@@ -1,4 +1,3 @@
-import type { AgentsConfig } from '@n8n/config';
 import type { FolderService } from '@/services/folder.service';
 import { N8N_CHAT_INTEGRATION_TYPE } from '@n8n/api-types';
 import type { AgentIntegrationConfig, AgentJsonConfig } from '@n8n/api-types';
@@ -230,7 +229,6 @@ describe('AgentRepository', () => {
 				mock<FolderService>(),
 				mock(),
 				Container.get(AgentServiceAccountService),
-				mock<AgentsConfig>({ allowReportingTraces: false }),
 				mock<AgentSkillVersionTelemetryService>(),
 			);
 			const person = Object.assign(new Person(), { firstName: 'Test', lastName: 'User' });

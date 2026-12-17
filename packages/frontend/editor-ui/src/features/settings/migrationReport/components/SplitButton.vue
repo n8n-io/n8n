@@ -1,5 +1,11 @@
 <script lang="ts" setup>
-import { N8nActionToggle, N8nButton, N8nIconButton } from '@n8n/design-system';
+import { computed } from 'vue';
+import {
+	N8nActionDropdown,
+	N8nButton,
+	N8nIconButton,
+	type ActionDropdownItem,
+} from '@n8n/design-system';
 
 type Action = {
 	label: string;
@@ -19,12 +25,20 @@ type Props = {
 
 defineOptions({ inheritAttrs: false });
 
-defineProps<Props>();
+const props = defineProps<Props>();
 
 const emit = defineEmits<{
 	click: [];
 	action: [value: string];
 }>();
+
+const dropdownItems = computed<Array<ActionDropdownItem<string>>>(() =>
+	props.actions.map((action) => ({
+		id: action.value,
+		label: action.label,
+		disabled: action.disabled,
+	})),
+);
 </script>
 
 <template>
@@ -37,21 +51,23 @@ const emit = defineEmits<{
 			v-bind="$attrs"
 			@click="emit('click')"
 		/>
-		<N8nActionToggle
-			:actions="actions"
+		<N8nActionDropdown
+			:items="dropdownItems"
 			:disabled="disabled"
 			placement="bottom-end"
-			@action="emit('action', $event)"
+			@select="emit('action', $event)"
 		>
-			<N8nIconButton
-				variant="outline"
-				icon="chevron-down"
-				:aria-label="toggleLabel"
-				:disabled="disabled"
-				:class="$style.toggle"
-				data-test-id="split-button-toggle"
-			/>
-		</N8nActionToggle>
+			<template #activator>
+				<N8nIconButton
+					variant="outline"
+					icon="chevron-down"
+					:aria-label="toggleLabel"
+					:disabled="disabled"
+					:class="$style.toggle"
+					data-test-id="split-button-toggle"
+				/>
+			</template>
+		</N8nActionDropdown>
 	</div>
 </template>
 

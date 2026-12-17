@@ -187,7 +187,7 @@ defineExpose({
 			</template>
 			<template #header>
 				<div :class="$style.name">
-					<N8nText tag="h2" size="small" bold>{{ folder.name }}</N8nText>
+					<N8nText tag="h2" step="sm" bold>{{ folder.name }}</N8nText>
 				</div>
 			</template>
 			<template #footer>

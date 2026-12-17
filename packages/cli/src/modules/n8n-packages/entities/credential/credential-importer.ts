@@ -1,5 +1,5 @@
 import type { SerializedCredential } from '@n8n/api-types';
-import { CredentialsFinderService, EventService, loginIdOf } from '@n8n/backend-services';
+import { CredentialsFinderService, EventService, loginOf } from '@n8n/backend-services';
 import type { CredentialsEntity, OperationContext, User } from '@n8n/db';
 import { Service } from '@n8n/di';
 import { NotFoundError, UnprocessableRequestError, UnexpectedError } from '@n8n/errors';
@@ -229,7 +229,8 @@ export class CredentialImporter {
 
 	/**
 	 * Compares each matched credential in the update scope that has a package file with its
-	 * stored state. A match the user cannot update is `forbidden` instead, and is not read.
+	 * stored state. A match the user cannot update is not read. It is `forbidden` unless the
+	 * package would leave it unchanged.
 	 * Decrypted values stay in this method: the plan keeps only ids and the package payload.
 	 */
 	private async planUpdates(
@@ -292,11 +293,6 @@ export class CredentialImporter {
 		const forbidden: CredentialMatch[] = [];
 
 		for (const { match, packageCredential, destination, ownerProjectId } of inScope) {
-			if (!updatableIds.has(match.targetId)) {
-				forbidden.push(match);
-				continue;
-			}
-
 			const applied = this.withoutSettings(packageCredential, destination.type);
 			const candidate: CredentialUpdateCandidate = {
 				...match,
@@ -306,6 +302,21 @@ export class CredentialImporter {
 				...(applied.data !== undefined ? { data: applied.data } : {}),
 				...(applied.description !== undefined ? { description: applied.description } : {}),
 			};
+
+			if (!updatableIds.has(match.targetId)) {
+				// Without data the comparison reads no stored secret, so an unchanged credential
+				// needs no update scope. With data it would decrypt, so it stays forbidden.
+				const unchanged =
+					applied.data === undefined &&
+					!credentialDiffers(
+						{ name: destination.name, description: destination.description, data: {} },
+						applied,
+					);
+				if (unchanged) candidates.push(candidate);
+				else forbidden.push(match);
+				continue;
+			}
+
 			candidates.push(candidate);
 
 			const differs = credentialDiffers(
@@ -523,7 +534,7 @@ export class CredentialImporter {
 			supportsManagedAuth: this.credentialsOverwrites.supportsManagedAuth(saved.type),
 			usesManagedAuth: this.credentialsOverwrites.usesManagedAuth(saved.type, data),
 			managedAppVersion: this.credentialsOverwrites.getManagedAppVersion(saved.type, data),
-			loginId: loginIdOf(ctx),
+			...loginOf(ctx),
 		});
 	}
 

@@ -32,7 +32,7 @@ export async function buildAgentLibraryBundle({ silent = false } = {}) {
 	// SDKs, database drivers, etc., none of which are usable inside the isolate.
 	const shim = `
 		const { Tool } = require('${agentsSrcDir}sdk/tool');
-		const zod = require('zod');
+		const zod = require('zod/v3');
 
 		globalThis.__modules = {
 			'@n8n/agents': { Tool },

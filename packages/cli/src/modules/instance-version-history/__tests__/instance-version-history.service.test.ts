@@ -28,9 +28,8 @@ describe('InstanceVersionHistoryService', () => {
 
 	describe('init', () => {
 		it('should record current version when cache is empty', async () => {
-			repository.find.mockResolvedValue([]);
-			repository.create.mockImplementation((data) => data as never);
-			repository.save.mockImplementation(
+			repository.listOldestFirst.mockResolvedValue([]);
+			repository.recordVersion.mockImplementation(
 				async (data) =>
 					({
 						...data,
@@ -42,17 +41,14 @@ describe('InstanceVersionHistoryService', () => {
 			service = createService();
 			await service.init();
 
-			expect(repository.save).toHaveBeenCalledWith(
-				expect.objectContaining({ major: 2, minor: 5, patch: 0 }),
-			);
+			expect(repository.recordVersion).toHaveBeenCalledWith({ major: 2, minor: 5, patch: 0 }, {});
 		});
 
 		it('should record current version when it differs from newest', async () => {
-			repository.find.mockResolvedValue([
+			repository.listOldestFirst.mockResolvedValue([
 				{ id: 1, major: 2, minor: 4, patch: 0, createdAt: new Date('2025-01-01') },
 			] as never);
-			repository.create.mockImplementation((data) => data as never);
-			repository.save.mockImplementation(
+			repository.recordVersion.mockImplementation(
 				async (data) =>
 					({
 						...data,
@@ -64,20 +60,18 @@ describe('InstanceVersionHistoryService', () => {
 			service = createService();
 			await service.init();
 
-			expect(repository.save).toHaveBeenCalledWith(
-				expect.objectContaining({ major: 2, minor: 5, patch: 0 }),
-			);
+			expect(repository.recordVersion).toHaveBeenCalledWith({ major: 2, minor: 5, patch: 0 }, {});
 		});
 
 		it('should not record when current version matches newest', async () => {
-			repository.find.mockResolvedValue([
+			repository.listOldestFirst.mockResolvedValue([
 				{ id: 1, major: 2, minor: 5, patch: 0, createdAt: new Date('2025-01-01') },
 			] as never);
 
 			service = createService();
 			await service.init();
 
-			expect(repository.save).not.toHaveBeenCalled();
+			expect(repository.recordVersion).not.toHaveBeenCalled();
 		});
 
 		it('should skip init when not leader', async () => {
@@ -85,8 +79,8 @@ describe('InstanceVersionHistoryService', () => {
 			service = createService();
 			await service.init();
 
-			expect(repository.find).not.toHaveBeenCalled();
-			expect(repository.save).not.toHaveBeenCalled();
+			expect(repository.listOldestFirst).not.toHaveBeenCalled();
+			expect(repository.recordVersion).not.toHaveBeenCalled();
 		});
 
 		it('should skip init when not retries is 0', async () => {
@@ -94,14 +88,14 @@ describe('InstanceVersionHistoryService', () => {
 			service = createService();
 			await service.init(0);
 
-			expect(repository.find).not.toHaveBeenCalled();
-			expect(repository.save).not.toHaveBeenCalled();
+			expect(repository.listOldestFirst).not.toHaveBeenCalled();
+			expect(repository.recordVersion).not.toHaveBeenCalled();
 		});
 	});
 
 	describe('getMinVersionSince', () => {
 		beforeEach(() => {
-			repository.find.mockResolvedValue([
+			repository.listOldestFirst.mockResolvedValue([
 				{ id: 1, major: 2, minor: 3, patch: 4, createdAt: new Date('2025-01-01') },
 				{ id: 2, major: 2, minor: 2, patch: 0, createdAt: new Date('2025-01-02') },
 				{ id: 3, major: 2, minor: 5, patch: 0, createdAt: new Date('2025-01-03') },
@@ -134,7 +128,7 @@ describe('InstanceVersionHistoryService', () => {
 	describe('getDateSinceContinuouslyAtLeastVersion', () => {
 		beforeEach(() => {
 			// Simulates: upgrade to 2.3.4, downgrade to 2.2.0, upgrade to 2.5.0 (current)
-			repository.find.mockResolvedValue([
+			repository.listOldestFirst.mockResolvedValue([
 				{ id: 1, major: 2, minor: 3, patch: 4, createdAt: new Date('2025-01-01') },
 				{ id: 2, major: 2, minor: 2, patch: 0, createdAt: new Date('2025-01-02') },
 				{ id: 3, major: 2, minor: 5, patch: 0, createdAt: new Date('2025-01-03') },
@@ -174,7 +168,7 @@ describe('InstanceVersionHistoryService', () => {
 
 	describe('getCurrentVersionDate', () => {
 		it('should return newest entry', async () => {
-			repository.find.mockResolvedValue([
+			repository.listOldestFirst.mockResolvedValue([
 				{ id: 1, major: 2, minor: 4, patch: 0, createdAt: new Date('2025-01-01') },
 				{ id: 2, major: 2, minor: 5, patch: 0, createdAt: new Date('2025-01-02') },
 			] as never);
@@ -193,7 +187,7 @@ describe('InstanceVersionHistoryService', () => {
 		});
 
 		it('should return undefined when cache is empty', async () => {
-			repository.find.mockResolvedValue([]);
+			repository.listOldestFirst.mockResolvedValue([]);
 
 			service = createService();
 			const result = await service.getCurrentVersionDate();
@@ -204,7 +198,7 @@ describe('InstanceVersionHistoryService', () => {
 	describe('getFirstAdoptionDate', () => {
 		beforeEach(() => {
 			// 2.3.4 -> 2.2.0 (downgrade) -> 2.3.5 -> 2.5.0 (current)
-			repository.find.mockResolvedValue([
+			repository.listOldestFirst.mockResolvedValue([
 				{ id: 1, major: 2, minor: 3, patch: 4, createdAt: new Date('2025-01-01') },
 				{ id: 2, major: 2, minor: 2, patch: 0, createdAt: new Date('2025-01-02') },
 				{ id: 3, major: 2, minor: 3, patch: 5, createdAt: new Date('2025-01-03') },
@@ -232,7 +226,7 @@ describe('InstanceVersionHistoryService', () => {
 
 	describe('lazy cache loading', () => {
 		it('should load cache from repository on first query when not initialized via init', async () => {
-			repository.find.mockResolvedValue([
+			repository.listOldestFirst.mockResolvedValue([
 				{ id: 1, major: 2, minor: 3, patch: 0, createdAt: new Date('2025-01-01') },
 			] as never);
 
@@ -240,7 +234,7 @@ describe('InstanceVersionHistoryService', () => {
 			// No init() call - query methods lazily load cache via getCache()
 			const result = await service.getMinVersionSince(new Date('2025-01-01'));
 
-			expect(repository.find).toHaveBeenCalledWith({ order: { createdAt: 'ASC' } });
+			expect(repository.listOldestFirst).toHaveBeenCalledWith({});
 			expect(result).toEqual({ major: 2, minor: 3, patch: 0 });
 		});
 	});

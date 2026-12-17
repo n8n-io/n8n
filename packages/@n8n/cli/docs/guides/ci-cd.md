@@ -45,6 +45,7 @@ Set these in your CI environment:
 |----------|-------------|
 | `N8N_URL` | Your n8n instance URL |
 | `N8N_API_KEY` | API key with appropriate permissions |
+| `N8N_PUBLIC_API_ENDPOINT` | Optional. Public API path of the instance, if it is not the default `api` |
 
 ## Common CI/CD tasks
 

@@ -27,13 +27,13 @@ const STATUS_NO_RETRY = [
  */
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 export const n8nDefaultFailedAttemptHandler = (error: any) => {
-	// Ollama uses status_code. Both status checks below need the standard field.
+	// Ollama uses status_code, the Mistral SDK uses statusCode. Both status checks below need the standard field.
 	if (
 		isRecord(error) &&
 		(error.status === undefined || error.status === null) &&
-		typeof error.status_code === 'number'
+		(typeof error.status_code === 'number' || typeof error.statusCode === 'number')
 	) {
-		error.status = error.status_code;
+		error.status = error.status_code ?? error.statusCode;
 	}
 
 	if (

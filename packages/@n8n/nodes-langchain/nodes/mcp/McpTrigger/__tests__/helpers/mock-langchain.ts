@@ -1,6 +1,6 @@
 import type { Tool } from '@langchain/core/tools';
 import type { Mocked } from 'vitest';
-import { z } from 'zod';
+import { z } from 'zod/v3';
 
 /**
  * Creates a mock Tool for testing

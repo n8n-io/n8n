@@ -117,7 +117,7 @@ function formatDisplayOptionsRequirements(displayOptions: DisplayOptions): strin
 
 export type ResolveSchemaConfig = {
 	parameters: Record<string, unknown>;
-	schema: z.ZodTypeAny;
+	schema: z.ZodType;
 	required: boolean;
 	displayOptions: DisplayOptions;
 	/** Default values for properties referenced in displayOptions (used when property is not set) */
@@ -126,7 +126,7 @@ export type ResolveSchemaConfig = {
 	isToolNode?: boolean;
 };
 
-export type ResolveSchemaFn = (config: ResolveSchemaConfig) => z.ZodTypeAny;
+export type ResolveSchemaFn = (config: ResolveSchemaConfig) => z.ZodType;
 
 /**
  * Check if a field should be visible based on displayOptions and current parameter values.
@@ -154,7 +154,7 @@ export function resolveSchema({
 	displayOptions,
 	defaults = {},
 	isToolNode,
-}: ResolveSchemaConfig): z.ZodTypeAny {
+}: ResolveSchemaConfig): z.ZodType {
 	const context: DisplayOptionsContext = { parameters, defaults, isToolNode };
 	const isVisible = matchesDisplayOptionsCore(context, displayOptions);
 
@@ -163,16 +163,19 @@ export function resolveSchema({
 	} else {
 		// Use z.any().refine() instead of z.undefined() to provide a descriptive error message
 		const requirements = formatDisplayOptionsRequirements(displayOptions);
-		return z.any().refine((val) => val === undefined, {
-			message: requirements
-				? `This field is only allowed when: ${requirements}`
-				: 'This field is not applicable for the current configuration',
-		});
+		return z
+			.any()
+			.optional()
+			.refine((val) => val === undefined, {
+				message: requirements
+					? `This field is only allowed when: ${requirements}`
+					: 'This field is not applicable for the current configuration',
+			});
 	}
 }
 
 export type ResolveOneOfSchemasVariant = {
-	schema: z.ZodTypeAny;
+	schema: z.ZodType;
 	required: boolean;
 	displayOptions: DisplayOptions;
 	defaults?: Record<string, unknown>;
@@ -185,7 +188,7 @@ export type ResolveOneOfSchemasConfig = {
 	isToolNode?: boolean;
 };
 
-export type ResolveOneOfSchemasFn = (config: ResolveOneOfSchemasConfig) => z.ZodTypeAny;
+export type ResolveOneOfSchemasFn = (config: ResolveOneOfSchemasConfig) => z.ZodType;
 
 /**
  * Pick the first variant whose displayOptions match the current parameters and
@@ -204,7 +207,7 @@ export function resolveOneOfSchemas({
 	variants,
 	defaults = {},
 	isToolNode,
-}: ResolveOneOfSchemasConfig): z.ZodTypeAny {
+}: ResolveOneOfSchemasConfig): z.ZodType {
 	for (const variant of variants) {
 		const context: DisplayOptionsContext = {
 			parameters,
@@ -222,5 +225,8 @@ export function resolveOneOfSchemas({
 	const message = requirementParts.length
 		? `This field is only allowed when one of: ${requirementParts.map((r) => `(${r})`).join(' or ')}`
 		: 'This field is not applicable for the current configuration';
-	return z.any().refine((val) => val === undefined, { message });
+	return z
+		.any()
+		.optional()
+		.refine((val) => val === undefined, { message });
 }

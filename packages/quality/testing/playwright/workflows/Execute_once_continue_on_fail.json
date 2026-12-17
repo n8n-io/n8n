@@ -1,0 +1,97 @@
+{
+	"name": "Execute once continue on fail",
+	"nodes": [
+		{
+			"parameters": {},
+			"id": "7c2e4f51-3b8d-4a2a-9f64-1d5bae3f8c01",
+			"name": "When clicking ‘Execute workflow’",
+			"type": "n8n-nodes-base.manualTrigger",
+			"typeVersion": 1,
+			"position": [0, 300]
+		},
+		{
+			"parameters": {
+				"assignments": {
+					"assignments": [
+						{
+							"id": "d3f9b621-5e7c-4b4a-8c28-6f1a3d9e2b01",
+							"name": "list",
+							"value": "={{ [1, 2, 3] }}",
+							"type": "array"
+						}
+					]
+				},
+				"options": {}
+			},
+			"id": "7c2e4f51-3b8d-4a2a-9f64-1d5bae3f8c02",
+			"name": "Seed",
+			"type": "n8n-nodes-base.set",
+			"typeVersion": 3.3,
+			"position": [220, 300]
+		},
+		{
+			"parameters": {
+				"fieldToSplitOut": "list",
+				"options": {}
+			},
+			"id": "7c2e4f51-3b8d-4a2a-9f64-1d5bae3f8c03",
+			"name": "Items",
+			"type": "n8n-nodes-base.splitOut",
+			"typeVersion": 1,
+			"position": [440, 300]
+		},
+		{
+			"parameters": {
+				"fieldToSplitOut": "a,b",
+				"options": {
+					"destinationFieldName": "x"
+				}
+			},
+			"id": "7c2e4f51-3b8d-4a2a-9f64-1d5bae3f8c04",
+			"name": "Fails",
+			"type": "n8n-nodes-base.splitOut",
+			"typeVersion": 1,
+			"position": [660, 300],
+			"executeOnce": true,
+			"onError": "continueRegularOutput"
+		},
+		{
+			"parameters": {
+				"assignments": {
+					"assignments": [
+						{
+							"id": "d3f9b621-5e7c-4b4a-8c28-6f1a3d9e2b02",
+							"name": "seen",
+							"value": "={{ $json.list }}",
+							"type": "number"
+						}
+					]
+				},
+				"options": {}
+			},
+			"id": "7c2e4f51-3b8d-4a2a-9f64-1d5bae3f8c05",
+			"name": "After",
+			"type": "n8n-nodes-base.set",
+			"typeVersion": 3.3,
+			"position": [880, 300]
+		}
+	],
+	"connections": {
+		"When clicking ‘Execute workflow’": {
+			"main": [[{ "node": "Seed", "type": "main", "index": 0 }]]
+		},
+		"Seed": {
+			"main": [[{ "node": "Items", "type": "main", "index": 0 }]]
+		},
+		"Items": {
+			"main": [[{ "node": "Fails", "type": "main", "index": 0 }]]
+		},
+		"Fails": {
+			"main": [[{ "node": "After", "type": "main", "index": 0 }]]
+		}
+	},
+	"settings": {
+		"executionOrder": "v1"
+	},
+	"pinData": {}
+}

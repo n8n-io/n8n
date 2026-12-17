@@ -41,6 +41,20 @@ export class OAuthServerModule implements ModuleInterface {
 			await import('./oauth-clients.controller.js');
 		}
 
+		// Main and webhook processes admit requests at the surfaces, so both count the usage
+		// of service accounts. A worker admits none.
+		if (instanceType === 'main' || instanceType === 'webhook') {
+			// The module resolves the service on purpose, so the flusher is registered even if the relay changes.
+			const { ServiceAccountUsageTelemetryService } = await import(
+				'./service-account-usage-telemetry.service.js'
+			);
+			const { ServiceAccountUsageTelemetryEventRelay } = await import(
+				'./service-account-usage-telemetry.event-relay.js'
+			);
+			Container.get(ServiceAccountUsageTelemetryService);
+			Container.get(ServiceAccountUsageTelemetryEventRelay).init();
+		}
+
 		// Main and webhook processes mint access tokens (Form and Chat flows mint
 		// on webhook processes), so they load the private signing key. Workers only
 		// verify, and load the public keys on first use.
@@ -83,6 +97,11 @@ export class OAuthServerModule implements ModuleInterface {
 		await Container.get(LocalAuthorizationServerProxy).registerProvider(
 			Container.get(OAuthServerLocalAuthorizationServer),
 		);
+	}
+
+	async systemTasks() {
+		const { ExpiredTokenCleanupTask } = await import('./expired-token-cleanup.task.js');
+		return [ExpiredTokenCleanupTask];
 	}
 
 	async entities() {

@@ -16,9 +16,12 @@ export {
 export { generateNanoId } from '@n8n/utils/generate-nano-id';
 export { chunkIds } from './utils/chunk-ids';
 export {
-	dbNowLiteral,
-	dbNowPlusMsLiteral,
+	dbTxNowLiteral,
+	dbTxNowPlusMsLiteral,
+	dbClockNowLiteral,
+	dbClockNowPlusMsLiteral,
 	parseDbTime,
+	toSqliteDbTime,
 } from './utils/dialect-time';
 export { toDialectQuery } from './utils/dialect-sql';
 export { escapeLike, LIKE_ESCAPE_CLAUSE } from './utils/escape-like';

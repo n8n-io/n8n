@@ -1,4 +1,4 @@
-import { FsByteStore, SkippedEntryDeletionError } from '@n8n/blob-storage';
+import { FsByteStore, SkippedEntryDeletionError, type ByteStore } from '@n8n/blob-storage';
 import type { BinaryDataRepository } from '@n8n/db';
 import type { ErrorReporter, StorageConfig } from 'n8n-core';
 import { UnexpectedError } from '@n8n/errors';
@@ -142,6 +142,60 @@ describe('KnowledgeFileStore', () => {
 		await expect(
 			store.readAsBuffer({ storedAt: 's3', storageKey: 'agents/a/knowledge-files/f/content' }),
 		).rejects.toThrow(UnexpectedError);
+	});
+
+	describe('readHead', () => {
+		it('reads the first bytes of a file on disk, or the whole of a short one', async () => {
+			const stored = await store.write(
+				{ agentId: 'agent-1', fileId: 'file-5' },
+				Buffer.from('0123456789', 'utf-8'),
+				{ mimeType: 'text/plain' },
+			);
+
+			await expect(store.readHead(stored, 4)).resolves.toEqual(Buffer.from('0123'));
+			await expect(store.readHead(stored, 50)).resolves.toEqual(Buffer.from('0123456789'));
+			await expect(
+				store.readHead(
+					{ storedAt: 'fs', storageKey: 'agents/a/knowledge-files/missing/content' },
+					4,
+				),
+			).resolves.toBeNull();
+		});
+
+		it('stops reading a remote file after the first bytes', async () => {
+			store = makeStore('s3');
+			const chunkSize = 1024;
+			let chunksRead = 0;
+			const remote = mock<ByteStore>();
+			remote.readStream.mockImplementation(async () =>
+				Readable.from(
+					(function* () {
+						for (let index = 0; index < 100; index++) {
+							chunksRead++;
+							yield Buffer.alloc(chunkSize, index);
+						}
+					})(),
+				),
+			);
+			store.registerByteStore('s3', remote);
+
+			const head = await store.readHead({ storedAt: 's3', storageKey: 'key' }, chunkSize * 2 + 1);
+
+			expect(head?.byteLength).toBe(chunkSize * 2 + 1);
+			expect(head?.at(-1)).toBe(2);
+			expect(chunksRead).toBeLessThan(10);
+		});
+
+		it('asks the database for the first bytes of a file stored there', async () => {
+			store = makeStore('db');
+			binaryDataRepository.findContentHeadByFileId.mockResolvedValue(Buffer.from('0123'));
+
+			await expect(store.readHead({ storedAt: 'db', storageKey: 'row-1' }, 4)).resolves.toEqual(
+				Buffer.from('0123'),
+			);
+			expect(binaryDataRepository.findContentHeadByFileId).toHaveBeenCalledWith('row-1', 4);
+			expect(binaryDataRepository.findContentByFileId).not.toHaveBeenCalled();
+		});
 	});
 
 	it('deletes registered blobs and reports unregistered locations without throwing', async () => {

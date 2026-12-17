@@ -61,7 +61,7 @@ export class PrometheusSystemTaskMetricsService implements PrometheusMetricsColl
 
 		const runsSkipped = new promClient.Counter({
 			name: `${prefix}system_task_runs_skipped_total`,
-			help: 'Total number of timer-driven system task occurrences that did not run on this instance, by task and reason (overlap, provisioned_elsewhere, aborted, coalesced).',
+			help: 'Total number of timer-driven system task occurrences that did not run on this instance, by task and reason (overlap, coalesced).',
 			labelNames: ['task', 'reason'],
 		});
 
@@ -118,12 +118,6 @@ export class PrometheusSystemTaskMetricsService implements PrometheusMetricsColl
 			help: '1 while a system task is scheduled to run, 0 once it stopped being scheduled, by task and mode: the schedule of a leader_timer or instance_timer task could not be planned on this instance, or no runnable job is stored for a durable task.',
 			labelNames: ['task', 'mode'],
 			collect: collectDurableJobs,
-		});
-
-		const provisionCheckFailures = new promClient.Counter({
-			name: `${prefix}system_task_provision_check_failures_total`,
-			help: 'Total number of times the check for the durable job of a system task failed, so the task ran on the leader timer anyway, by task.',
-			labelNames: ['task'],
 		});
 
 		const retries = new promClient.Counter({
@@ -218,10 +212,6 @@ export class PrometheusSystemTaskMetricsService implements PrometheusMetricsColl
 			// The next-run series is left as it stood: a due time that stops advancing
 			// is what makes a timer that no longer plans visible to an alert.
 			scheduled.set({ task: name, mode }, 0);
-		});
-
-		this.eventService.on('system-task-provision-check-failed', ({ name }) => {
-			provisionCheckFailures.inc({ task: name });
 		});
 
 		this.eventService.on('system-task-retry-scheduled', ({ name }) => {

@@ -34,7 +34,7 @@ function createFactory(fields: FactoryFields): AssistantTurnEnvironmentFactory {
 	);
 }
 
-function createSetupFactory() {
+function createSetupFactory(promptVersion?: string) {
 	// A plain object, so the test can see which optional hooks the factory sets.
 	const createContext = vi.fn(
 		(): InstanceAiContext => ({
@@ -44,7 +44,7 @@ function createSetupFactory() {
 	);
 	const fields = {
 		logger: { warn: vi.fn(), debug: vi.fn() },
-		instanceAiConfig: {},
+		instanceAiConfig: { promptVersion },
 		aiConfig: {},
 		oauth2CallbackUrl: 'http://localhost/rest/oauth2-credential/callback',
 		defaultTimeZone: 'UTC',
@@ -55,17 +55,15 @@ function createSetupFactory() {
 				configEvalsEnabled: false,
 				conversationHistoryEnabled: false,
 				draftWorkflowPreviewEnabled: false,
-				conciseStyleEnabled: false,
 				setupPanelEnabled: false,
 				setupPanelVariant: 'control',
 				folderExplorationEnabled: false,
-				credentialDescriptionsEnabled: false,
-				approvalModesEnabled: false,
 				instanceContextEnabled: false,
 				nodeUsageEnabled: false,
 				preferencesNoteVariant: undefined as string | undefined,
 				skillSourcesEnabled: undefined as boolean | undefined,
 				workflowsInSkillsEnabled: undefined as boolean | undefined,
+				nodeVersionChangesEnabled: undefined as boolean | undefined,
 			})),
 		},
 		settingsService: {
@@ -75,6 +73,7 @@ function createSetupFactory() {
 			})),
 			getPermissions: vi.fn(() => ({})),
 			getCloudBrowserSavedLoginPolicy: vi.fn(() => ({ mode: 'all', sites: [] as string[] })),
+			getTrustedDomains: vi.fn((): ReadonlySet<string> => new Set(['docs.example.com'])),
 			getSandboxStatus: vi.fn(() => ({ workflowBuilderAvailable: true })),
 			isMcpAccessEnabled: vi.fn(() => false),
 		},
@@ -163,19 +162,49 @@ describe('AssistantTurnEnvironmentFactory', () => {
 			abortSignal: new AbortController().signal,
 		};
 
+		it.each(['', '   ', undefined, ' default@1\n'])(
+			'uses the default without fallback for %p',
+			async (pin) => {
+				const { factory } = createSetupFactory(pin);
+				const environment = await factory.create(params, createRuntime());
+				const configuration = environment.orchestrationContext.promptConfiguration;
+				expect(configuration?.version).toBe('default@1');
+				expect(configuration?.fallbackFrom).toBeUndefined();
+			},
+		);
+
+		it('falls back and warns on each turn for an unavailable operator pin', async () => {
+			const { factory, fields } = createSetupFactory(' missing@1 ');
+
+			for (const runId of ['run-1', 'run-2']) {
+				const environment = await factory.create({ ...params, runId }, createRuntime());
+				expect(environment.orchestrationContext.promptConfiguration).toMatchObject({
+					version: 'default@1',
+					fallbackFrom: 'missing@1',
+				});
+			}
+
+			expect(fields.logger.warn).toHaveBeenCalledTimes(2);
+			expect(fields.logger.warn).toHaveBeenCalledWith(
+				expect.stringContaining('N8N_INSTANCE_AI_PROMPT_VERSION'),
+				{ requestedVersion: 'missing@1', fallbackVersion: 'default@1' },
+			);
+		});
+
 		it('reads and stores the turn settings through the runtime', async () => {
 			const { factory } = createSetupFactory();
 			const runtime = createRuntime();
-			vi.mocked(runtime.turnState.getPromptVersion).mockReturnValue('concise@1');
+			vi.mocked(runtime.turnState.getPromptVersion).mockReturnValue('retired@1');
 
 			const environment = await factory.create(params, runtime);
 
 			expect(runtime.turnState.setSetupPanelEnabled).toHaveBeenCalledWith(false);
 			expect(runtime.turnState.setPromptConfiguration).toHaveBeenCalledWith(
-				expect.objectContaining({ version: 'concise@1' }),
+				expect.objectContaining({ version: 'default@1' }),
 			);
 			expect(environment.orchestrationContext.promptConfiguration).toMatchObject({
-				version: 'concise@1',
+				version: 'default@1',
+				fallbackFrom: 'retired@1',
 			});
 		});
 
@@ -238,6 +267,16 @@ describe('AssistantTurnEnvironmentFactory', () => {
 			expect(runtime.sessionGrants.load).toHaveBeenCalledTimes(1);
 			expect(context.sessionApprovedToolKeys).toEqual(new Set(['tool:run']));
 			expect(runtime.onDomainAccessTracker).toHaveBeenCalledWith(context.domainAccessTracker);
+		});
+
+		it('trusts only the domains from the settings in the domain access tracker', async () => {
+			const { factory } = createSetupFactory();
+
+			const { context } = await factory.create(params, createRuntime());
+
+			expect(context.domainAccessTracker?.isHostAllowed('api.docs.example.com')).toBe(true);
+			// On the built-in list, but not in the settings.
+			expect(context.domainAccessTracker?.isHostAllowed('docs.n8n.io')).toBe(false);
 		});
 
 		it('bills helper usage and gives its tokens to the runtime', async () => {
@@ -441,7 +480,7 @@ describe('AssistantTurnEnvironmentFactory', () => {
 					async () => ({ enabled: sandboxEnabled, provider: 'local' }) as unknown as SandboxConfig,
 				);
 
-				const { context } = await factory.create(params, runtime);
+				const { context, orchestrationContext } = await factory.create(params, runtime);
 
 				expect(fields.skillsService.loadSkills).toHaveBeenCalledWith(
 					expect.objectContaining({ appBuildingEnabled: expected }),
@@ -449,6 +488,7 @@ describe('AssistantTurnEnvironmentFactory', () => {
 				);
 				expect(context.appService !== undefined).toBe(expected);
 				expect(context.workspace !== undefined).toBe(expected);
+				expect(orchestrationContext.sandboxNetworkAccessDisabled).toBe(false);
 			},
 		);
 
@@ -469,6 +509,28 @@ describe('AssistantTurnEnvironmentFactory', () => {
 				expect(context.workspaceRoot).toBe('/home/user/workspace');
 				expect(context.fallbackWorkspaceRoot).toBe('/home/daytona/workspace');
 				expect(orchestrationContext.workspaceRoot).toBe('/home/user/workspace');
+			},
+		);
+
+		it.each([
+			{ egress: undefined, expected: false },
+			{ egress: 'public', expected: false },
+			{ egress: 'none', expected: true },
+		])(
+			'tells the prompt whether the sandbox has network access (egress: $egress)',
+			async ({ egress, expected }) => {
+				const { factory, fields } = createSetupFactory();
+				fields.settingsService.getSandboxStatus.mockReturnValue({
+					workflowBuilderAvailable: true,
+				});
+				const runtime = createRuntime();
+				runtime.sandbox.resolveConfig = vi.fn(
+					async () => ({ enabled: true, provider: 'daytona', egress }) as unknown as SandboxConfig,
+				);
+
+				const { orchestrationContext } = await factory.create(params, runtime);
+
+				expect(orchestrationContext.sandboxNetworkAccessDisabled).toBe(expected);
 			},
 		);
 
@@ -493,18 +555,6 @@ describe('AssistantTurnEnvironmentFactory', () => {
 
 			expect(workflowTasks).not.toBeInstanceOf(WorkflowTaskCoordinator);
 			expect(runtime.syncWorkflowTasks).toHaveBeenCalledTimes(1);
-		});
-
-		it('keeps Manual mode and the MCP settings as they are while approval modes are off', async () => {
-			const { factory, fields } = createSetupFactory();
-
-			const { context } = await factory.create(params, createRuntime());
-
-			// The context is a deep mock, so check that the mode was never set.
-			expect(Object.keys(context)).not.toContain('approvalMode');
-			expect(context.enforceAdminMcpPermissions).toBe(false);
-			expect(fields.approvalModeService.resolveMode).toHaveBeenCalledWith(user, false);
-			expect(fields.approvalReviewerFactory.create).not.toHaveBeenCalled();
 		});
 
 		it.each(['control', 'variant'])(
@@ -538,17 +588,39 @@ describe('AssistantTurnEnvironmentFactory', () => {
 			);
 		});
 
-		it('keeps the MCP settings of a user who picked Manual', async () => {
+		it('passes the node version changes gate of the turn to the tool context', async () => {
 			const { factory, fields } = createSetupFactory();
 			fields.adapterService.resolveExperimentGates.mockResolvedValue({
 				...(await fields.adapterService.resolveExperimentGates()),
-				approvalModesEnabled: true,
+				nodeVersionChangesEnabled: true,
 			});
+
+			await factory.create(params, createRuntime());
+
+			expect(fields.adapterService.createContext).toHaveBeenCalledWith(
+				user,
+				expect.objectContaining({ nodeVersionChangesEnabled: true }),
+			);
+		});
+
+		it('passes on whether the chat shows the node version change list', async () => {
+			const { factory, fields } = createSetupFactory();
+
+			await factory.create({ ...params, nodeVersionChangesShownInChat: true }, createRuntime());
+
+			expect(fields.adapterService.createContext).toHaveBeenCalledWith(
+				user,
+				expect.objectContaining({ nodeVersionChangesShownInChat: true }),
+			);
+		});
+
+		it('keeps the MCP settings of a user who picked Manual', async () => {
+			const { factory, fields } = createSetupFactory();
 			fields.approvalModeService.resolveMode.mockReturnValue('manual');
 
 			const { context } = await factory.create(params, createRuntime());
 
-			expect(fields.approvalModeService.resolveMode).toHaveBeenCalledWith(user, true);
+			expect(fields.approvalModeService.resolveMode).toHaveBeenCalledWith(user);
 			expect(context.approvalMode).toBe('manual');
 			expect(context.enforceAdminMcpPermissions).toBe(false);
 			expect(fields.approvalReviewerFactory.create).not.toHaveBeenCalled();
@@ -556,10 +628,6 @@ describe('AssistantTurnEnvironmentFactory', () => {
 
 		it('creates the Auto mode reviewer for a user in Auto mode', async () => {
 			const { factory, fields } = createSetupFactory();
-			fields.adapterService.resolveExperimentGates.mockResolvedValue({
-				...(await fields.adapterService.resolveExperimentGates()),
-				approvalModesEnabled: true,
-			});
 			fields.approvalModeService.resolveMode.mockReturnValue('auto');
 			const runtime = createRuntime({ recordModelUsage: vi.fn(), recordAutoApproval: vi.fn() });
 
@@ -602,10 +670,6 @@ describe('AssistantTurnEnvironmentFactory', () => {
 
 		it('creates the Auto mode reviewer in a thread that builds an agent', async () => {
 			const { factory, fields } = createSetupFactory();
-			fields.adapterService.resolveExperimentGates.mockResolvedValue({
-				...(await fields.adapterService.resolveExperimentGates()),
-				approvalModesEnabled: true,
-			});
 			fields.approvalModeService.resolveMode.mockReturnValue('auto');
 			const runtime = createRuntime({
 				memory: mock<AssistantTurnRuntime['memory']>({
@@ -750,6 +814,36 @@ describe('AssistantTurnEnvironmentFactory', () => {
 			});
 
 			await expect(factory.assertAssistantCreditsAvailable(user)).resolves.toBeUndefined();
+		});
+	});
+
+	describe('resolveSubAgentModel', () => {
+		it('stops before it resolves a model when the balance is used up', async () => {
+			const modelService = {
+				getCredits: vi.fn(async () => ({ creditsQuota: 800, creditsClaimed: 800 })),
+				resolveAgentModelConfig: vi.fn(),
+			};
+			const factory = createFactory({ modelService, logger: { debug: vi.fn() } });
+
+			await expect(factory.resolveSubAgentModel(user, 'thread-1')).rejects.toBeInstanceOf(
+				QuotaExhaustedStreamError,
+			);
+			expect(modelService.resolveAgentModelConfig).not.toHaveBeenCalled();
+		});
+
+		it('gives the main model, labeled with the thread, while credits are left', async () => {
+			const modelService = {
+				getCredits: vi.fn(async () => ({ creditsQuota: 800, creditsClaimed: 10 })),
+				resolveAgentModelConfig: vi.fn(async () => 'anthropic/claude-sonnet'),
+			};
+			const factory = createFactory({ modelService, logger: { debug: vi.fn() } });
+
+			await expect(factory.resolveSubAgentModel(user, 'thread-1')).resolves.toBe(
+				'anthropic/claude-sonnet',
+			);
+			expect(modelService.resolveAgentModelConfig).toHaveBeenCalledWith(user, {
+				threadId: 'thread-1',
+			});
 		});
 	});
 

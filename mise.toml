@@ -5,7 +5,7 @@
 [tools]
 # Exact patch version stays synced with NODE_VERSION in docker/docker-bake.hcl
 # (updated by base-image-pin-pr.mjs and verified by resolve-node-version.test.mjs).
-node = "26.13.1"
+node = "26.15.0"
 pnpm = "12.4.2"
 actionlint = "1.7.12"
 
@@ -60,6 +60,7 @@ run = "pnpm knip"
 description = "Lint GitHub Actions workflows and run workflow-validation tests"
 run = [
   'actionlint -ignore "invalid activity type \"destroyed\" for \"merge_group\""',
+  "pnpm install-workflow-scripts --frozen-lockfile",
   "node --test .github/scripts/workflow-validation.test.mjs",
 ]
 
@@ -68,7 +69,6 @@ description = "Run fast repository and agent-config hygiene checks"
 run = [
   "pnpm check:skill-links",
   "pnpm check:dependencies",
-  "pnpm check:cubic-config",
 ]
 
 [tasks.smoke]
@@ -87,9 +87,13 @@ env = { NODE_OPTIONS = "--max-old-space-size=6144" }
 description = "Serve n8n in the foreground on $PORT with one-click preview sign-in"
 run = """
 export N8N_PORT="${PORT:-3000}"
-export N8N_HOST="0.0.0.0"
-export WEBHOOK_URL="${PREVIEW_URL:-http://localhost:${PORT:-3000}}"
-if [ -z "${PREVIEW_URL:-}" ]; then
+export N8N_USER_FOLDER="$PWD/.tmp/preview"
+export WEBHOOK_URL="${PREVIEW_URL:-http://localhost:${N8N_PORT}}"
+# Set PREVIEW_URL only for an access-controlled preview.
+if [ -n "${PREVIEW_URL:-}" ]; then
+  export N8N_LISTEN_ADDRESS="0.0.0.0"
+else
+  export N8N_LISTEN_ADDRESS="127.0.0.1"
   export N8N_SECURE_COOKIE="${N8N_SECURE_COOKIE:-false}"
 fi
 export EXTERNAL_HOOK_FILES="$PWD/.devcontainer/preview/preview-signin-hook.cjs"
@@ -106,9 +110,9 @@ run = '''
 PORT="${PORT:-3000}"
 curl -fsS "http://127.0.0.1:${PORT}/healthz/readiness" > /dev/null
 SHOW_SETUP=$(curl -fsS "http://127.0.0.1:${PORT}/rest/settings" | node -e "const d = JSON.parse(require('fs').readFileSync(0,'utf8')); process.stdout.write(String(d?.data?.userManagement?.showSetupOnFirstLoad ?? ''));")
-if [ "$SHOW_SETUP" = "true" ]; then
-  node -e "process.stdout.write(JSON.stringify({ email: process.env.PREVIEW_OWNER_EMAIL || 'preview@n8n.io', firstName: 'Preview', lastName: 'User', password: process.env.PREVIEW_OWNER_PASSWORD || 'PreviewInstance1' }))" \
-    | curl -fsS -X POST "http://127.0.0.1:${PORT}/rest/owner/setup" \
-      -H 'content-type: application/json' --data-binary @- > /dev/null
-fi
+if [ "$SHOW_SETUP" = "false" ]; then exit 0; fi
+[ "$SHOW_SETUP" = "true" ] || exit 1
+node -e "process.stdout.write(JSON.stringify({ email: process.env.PREVIEW_OWNER_EMAIL || 'preview@n8n.io', firstName: 'Preview', lastName: 'User', password: process.env.PREVIEW_OWNER_PASSWORD || 'PreviewInstance1' }))" \
+  | curl -fsS -X POST "http://127.0.0.1:${PORT}/rest/owner/setup" \
+    -H 'content-type: application/json' --data-binary @- > /dev/null
 '''

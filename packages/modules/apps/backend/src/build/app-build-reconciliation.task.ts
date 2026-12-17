@@ -24,6 +24,7 @@ export class AppBuildReconciliationTask implements SystemTask {
 		await this.versions.failInterruptedBuilds(
 			new Date(now - this.config.buildStartTimeoutMs),
 			new Date(now - this.config.buildTimeoutMs),
+			{},
 		);
 	}
 }
