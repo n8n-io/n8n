@@ -73,8 +73,8 @@ const projectChange = ref<{
 }>();
 const instanceEnvironmentNames = ref<Partial<Record<PromotionDirection, string>>>({});
 type ApplyPackageProjects = PromotionApplyPackageProjectListPublicDto['data'];
-/** One repository read per Apply environment until the table reloads. A failed read is retried. */
-let applyReads = new Map<string, Promise<ApplyPackageProjects>>();
+/** The repository read of the open Apply picker. Each open reads again; a search or a pick reuses it. */
+const applyReads = new Map<string, Promise<ApplyPackageProjects>>();
 const removal = ref<PromotionEnvironmentSummary>();
 let dialogTriggerEnvironmentId: string | undefined;
 const applyLinkingId = ref<string>();
@@ -121,7 +121,6 @@ async function load() {
 		instanceEnvironmentNames.value = Object.fromEntries(
 			instanceEnvironments.map(({ direction: value, name }) => [value, name]),
 		);
-		applyReads = new Map();
 		loadError.value = false;
 	} catch (error) {
 		loadError.value = true;
@@ -196,14 +195,13 @@ const withTakenReason =
 		disabledReason: takenReason(environment, project),
 	});
 
-function readApplyPackage(environment: PromotionEnvironmentSummary) {
+function readApplyPackage(environment: PromotionEnvironmentSummary, fresh: boolean) {
 	let read = applyReads.get(environment.id);
-	if (!read) {
+	if (fresh || !read) {
 		read = fetchPromotionApplyPackageProjects(rootStore.publicApiContext, environment.id).then(
 			({ data }) => data,
 		);
 		applyReads.set(environment.id, read);
-		read.catch(() => applyReads.delete(environment.id));
 	}
 	return read;
 }
@@ -234,7 +232,7 @@ async function fetchProjects(
 	if (environment.projects.length) return matches(environment.projects);
 	let packaged: ApplyPackageProjects;
 	try {
-		packaged = await readApplyPackage(environment);
+		packaged = await readApplyPackage(environment, !search && skip === 0);
 	} catch {
 		return {
 			items: [],
@@ -265,9 +263,23 @@ async function onProjectChange(
 	dialogTriggerEnvironmentId = environment.id;
 	const from = environment.projects[0];
 	if (!from && project && environment.direction === 'apply') {
-		const packaged = (await readApplyPackage(environment)).find(({ id }) => id === project.id);
+		let packaged: ApplyPackageProjects[number] | undefined;
+		try {
+			packaged = (await readApplyPackage(environment, false)).find(({ id }) => id === project.id);
+		} catch (error) {
+			toast.showError(
+				error,
+				i18n.baseText('settings.promotions.projectEnvironments.addProject.toast.error', {
+					interpolate: { project: project.name },
+				}),
+			);
+			await focusPicker();
+			return;
+		}
 		if (packaged?.missing) {
-			pendingLink.value = { environment, project };
+			// The missing projects dialog creates the project with every field from the repository.
+			const { missing, ...full } = packaged;
+			pendingLink.value = { environment, project: full };
 			missingDialogOpen.value = true;
 			return;
 		}

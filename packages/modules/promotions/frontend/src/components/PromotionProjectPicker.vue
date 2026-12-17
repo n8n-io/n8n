@@ -6,6 +6,8 @@ import {
 	N8nText,
 	type DropdownMenuItemProps,
 } from '@n8n/design-system';
+import { getDebounceTime } from '@n8n/composables/useDebounce';
+import { DEBOUNCE_TIME } from '@n8n/frontend-constants/durations';
 import { useI18n } from '@n8n/i18n';
 import { computed, ref } from 'vue';
 
@@ -78,6 +80,7 @@ async function load(append: boolean) {
 		message.value = page.message;
 	} catch {
 		if (current !== request) return;
+		if (!append) projects.value = [];
 		total.value = projects.value.length;
 		message.value = i18n.baseText('settings.promotions.projectEnvironments.project.error.projects');
 	} finally {
@@ -97,6 +100,8 @@ async function onOpen(value: boolean) {
 }
 
 async function onSearch(term: string) {
+	// The menu clears its search when it closes. A closed list needs no new page.
+	if (!open.value) return;
 	search.value = term.trim();
 	await load(false);
 }
@@ -123,7 +128,7 @@ function onSelect(id: string) {
 		:items="items"
 		searchable
 		:search-placeholder="i18n.baseText('settings.promotions.projectEnvironments.project.search')"
-		:search-debounce="300"
+		:search-debounce="getDebounceTime(DEBOUNCE_TIME.INPUT.SEARCH)"
 		:loading="loading"
 		:has-more="projects.length < total"
 		:loading-more="loadingMore"

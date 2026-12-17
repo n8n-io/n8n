@@ -86,7 +86,7 @@ describe('PromotionProjectChangeDialog', () => {
 			const element = await dialog();
 
 			expect(within(element).getByRole('heading')).toHaveTextContent(title);
-			expect(element).toHaveTextContent(text);
+			expect(within(element).getByText(text)).toBeVisible();
 			expect(api.unlinkProjectFromPromotionEnvironment).not.toHaveBeenCalled();
 			expect(api.linkProjectToPromotionEnvironment).not.toHaveBeenCalled();
 		},

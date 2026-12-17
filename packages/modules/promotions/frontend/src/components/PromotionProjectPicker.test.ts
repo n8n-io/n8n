@@ -31,6 +31,10 @@ describe('PromotionProjectPicker', () => {
 		Element.prototype.scrollIntoView = vi.fn();
 	});
 
+	afterEach(() => {
+		vi.unstubAllGlobals();
+	});
+
 	it('names the current project of the environment for screen readers', () => {
 		renderPicker({ props: { project: billing, fetchPage: vi.fn() } });
 		expect(
@@ -154,7 +158,21 @@ describe('PromotionProjectPicker', () => {
 		await waitFor(() =>
 			expect(itemNames(menu)).toEqual(['No project selected', 'Billing', 'Finance']),
 		);
-		vi.unstubAllGlobals();
+	});
+
+	it('shows no match of an earlier search when a search fails', async () => {
+		const fetchPage = vi.fn(async (search: string) => {
+			if (search === 'x') throw new Error('Network error');
+			return page([billing, finance]);
+		});
+		renderPicker({ props: { fetchPage } });
+		const menu = await openPicker();
+		await within(menu).findByRole('menuitem', { name: 'Finance' });
+
+		await userEvent.type(within(menu).getByPlaceholderText('Search projects'), 'x');
+
+		expect(await within(menu).findByTestId('promotion-project-picker-message')).toBeVisible();
+		expect(within(menu).queryByRole('menuitem', { name: 'Finance' })).not.toBeInTheDocument();
 	});
 
 	it('says that the projects could not load, next to the option to remove the project', async () => {

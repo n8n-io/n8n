@@ -107,7 +107,13 @@ const packageProjects = (...data: Array<typeof returns & { missing: boolean }>) 
 	git: { branchName: 'main', commitSha: 'a'.repeat(40) },
 	data,
 });
-const repositoryProject = (missing: boolean) => packageProjects({ ...returns, missing });
+const returnsDetails = {
+	icon: { type: 'icon' as const, value: 'box' },
+	description: 'Returns team',
+	customTelemetryTags: [{ key: 'team', value: 'returns' }],
+};
+const repositoryProject = (missing: boolean) =>
+	packageProjects({ ...returns, ...returnsDetails, missing });
 
 const teamProject = (id: string, name: string) => ({ id, name }) as ProjectListItem;
 const teamProjects = [
@@ -191,7 +197,7 @@ describe('PromotionProjectEnvironmentsView', () => {
 			...settingsStore.settings,
 			inbox: { enabled: true, availableTypes: [], failedTypes: [] },
 		};
-		api.fetchPromotionEnvironments.mockResolvedValue(environments);
+		serve(environments);
 		projectsApi.searchProjects.mockResolvedValue({ count: 4, data: teamProjects });
 		capabilityRegistry.provide(capabilities.projectContext, mock<ProjectContext>());
 	});
@@ -622,6 +628,21 @@ describe('PromotionProjectEnvironmentsView', () => {
 				);
 			});
 
+			it('reads the repository again each time the admin opens the picker', async () => {
+				api.fetchPromotionApplyPackageProjects
+					.mockResolvedValueOnce(packageProjects())
+					.mockResolvedValueOnce(repositoryProject(false));
+				renderView();
+
+				let menu = await openPicker('Spare');
+				await within(menu).findByTestId('promotion-project-picker-message');
+				await userEvent.keyboard('{Escape}');
+				menu = await openPicker('Spare');
+
+				expect(await within(menu).findByRole('menuitem', { name: 'Returns' })).toBeVisible();
+				expect(api.fetchPromotionApplyPackageProjects).toHaveBeenCalledTimes(2);
+			});
+
 			it('offers only the current project when the environment has one', async () => {
 				renderView();
 
@@ -696,7 +717,10 @@ describe('PromotionProjectEnvironmentsView', () => {
 				expect(
 					await within(spareRow()).findByRole('button', { name: 'Returns, project of Spare' }),
 				).toBeInTheDocument();
-				expect(projectsApi.createPublicProject).toHaveBeenCalledWith(expect.anything(), returns);
+				expect(projectsApi.createPublicProject).toHaveBeenCalledWith(expect.anything(), {
+					...returns,
+					...returnsDetails,
+				});
 				expect(api.linkProjectToPromotionEnvironment).toHaveBeenCalledWith(
 					expect.anything(),
 					spare.id,
