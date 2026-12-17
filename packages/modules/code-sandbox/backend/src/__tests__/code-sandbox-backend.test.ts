@@ -67,6 +67,17 @@ describe('CodeSandboxBackend', () => {
 		);
 	});
 
+	it('runs the task of a globally unique execution id in a scope that says so', async () => {
+		await backend.runTask({ ...newRequest(), hasGloballyUniqueExecutionId: true });
+
+		expect(scopeClient.runTask.mock.calls[0][0]).toEqual({
+			value: 'e:42',
+			singleUse: false,
+			executionId: '42',
+			hasGloballyUniqueExecutionId: true,
+		});
+	});
+
 	it('writes the console entries of the task to the node console', async () => {
 		const entries = [["'hello'"], ["'count'", '2']];
 		scopeClient.runTask.mockResolvedValue({
