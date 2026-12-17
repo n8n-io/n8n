@@ -170,9 +170,15 @@ describe('update-workflow MCP tool', () => {
 			if (type === '@n8n/n8n-nodes-langchain.agentTool') {
 				return { description: { group: ['transform'], outputs: [NodeConnectionTypes.AiTool] } };
 			}
-			// The group validator resolves trigger-ness via description.group; an
-			// empty (non-trigger) group keeps that check from crashing on `undefined`.
-			return { description: { group: ['transform'] } };
+			// Group validation reads the node group. Layout also needs the node's ports.
+			return {
+				description: {
+					group: ['transform'],
+					properties: [],
+					inputs: [NodeConnectionTypes.Main],
+					outputs: [NodeConnectionTypes.Main],
+				},
+			};
 		}) as typeof nodeTypes.getByNameAndVersion);
 		collaborationService = mockInstance(CollaborationService, {
 			ensureWorkflowEditable: vi.fn().mockResolvedValue(undefined),
@@ -538,6 +544,51 @@ describe('update-workflow MCP tool', () => {
 			expect(result.isError).toBeUndefined();
 			const saved = updateMock.mock.calls[0][1] as WorkflowEntity;
 			expect(saved.nodeGroups).toEqual([{ id: 'g1', name: 'Group', nodeIds: ['a', 'b'] }]);
+		});
+
+		// CONTEXT-761: collapsed groups are wider than the nodes they replace.
+		test('leaves room for adjacent groups on an automatically laid out canvas', async () => {
+			const existing = buildExistingWorkflow();
+			existing.nodes[1].position = [224, 0];
+			findWorkflowMock.mockResolvedValue(existing);
+
+			await callHandler({
+				workflowId: 'wf-1',
+				operations: [
+					{
+						type: 'setNodeGroups',
+						nodeGroups: [
+							{ name: 'First', nodeNames: ['A'] },
+							{ name: 'Second', nodeNames: ['B'] },
+						],
+					},
+				],
+			});
+
+			const saved = updateMock.mock.calls[0][1] as WorkflowEntity;
+			const [[x1, y1], [x2, y2]] = saved.nodes.map((node) => node.position);
+			expect(y1).toBe(y2);
+			expect(x2 - x1).toBeGreaterThan(400);
+		});
+
+		test.each([
+			{ layout: 'custom', x: 200, moves: [] },
+			{
+				layout: 'explicitly requested',
+				x: 224,
+				moves: [{ type: 'setNodePosition', nodeName: 'B', position: [224, 0] }],
+			},
+		])('keeps the $layout position when adding a group', async ({ x, moves }) => {
+			await callHandler({
+				workflowId: 'wf-1',
+				operations: [...moves, ...addGroupInput.operations],
+			});
+
+			const saved = updateMock.mock.calls[0][1] as WorkflowEntity;
+			expect(saved.nodes.map((node) => node.position)).toEqual([
+				[0, 0],
+				[x, 0],
+			]);
 		});
 
 		test('applies addNodeGroup end-to-end', async () => {

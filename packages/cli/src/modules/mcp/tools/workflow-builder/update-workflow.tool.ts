@@ -12,7 +12,10 @@ import { hasGlobalScope } from '@n8n/permissions';
 import {
 	connectRequiredSubnodeInputs,
 	describeAddedSubnodeConnection,
+	resolveNodePorts,
+	workflow as workflowBuilder,
 	type ClearedSubnodeInput,
+	type NodeJSON,
 } from '@n8n/workflow-sdk';
 import isEqual from 'lodash/isEqual';
 import { UnrecognizedNodeTypeError } from 'n8n-core';
@@ -848,6 +851,31 @@ function resolveNodeGroupViolations(
 	};
 }
 
+/** Reserve space for collapsed groups only if the canvas still matches the SDK layout. */
+async function layoutUpdatedGroups(
+	{ name, nodes, connections, nodeGroups }: ApplyOperationsSuccess['workflow'],
+	previousGroups: WorkflowEntity['nodeGroups'],
+	nodeTypes: INodeTypes,
+) {
+	const nodePorts = await resolveNodePorts({ name, nodes, connections }, nodeTypes);
+	// The SDK treats any saved position as fixed. Omit positions on the layout copy.
+	const unpositioned = nodes.map(({ position: _position, ...node }) => node as NodeJSON);
+	const layout = (groups: typeof nodeGroups) => {
+		const json = workflowBuilder
+			.fromJSON({ name, nodes: unpositioned, connections, nodeGroups: groups })
+			.toJSON({ tidyUp: true, nodePorts });
+		return new Map(json.nodes.map((node) => [node.name, node.position]));
+	};
+
+	const previous = layout(previousGroups);
+	if (nodes.some((node) => !isEqual(node.position, previous.get(node.name)))) return;
+
+	const updated = layout(nodeGroups);
+	for (const node of nodes) {
+		node.position = updated.get(node.name) ?? node.position;
+	}
+}
+
 /**
  * Assembles the entity handed to `WorkflowService.update`. Every conditional
  * spread below is load-bearing: an omitted key means "leave what is stored
@@ -1354,6 +1382,18 @@ export const createUpdateWorkflowTool = (
 					},
 					settingsGuardDependencies,
 				);
+
+				if (
+					result.nodeGroupsChanged &&
+					result.workflow.nodeGroups?.length &&
+					!strictOperations.some((op) => op.type === 'setNodePosition')
+				) {
+					try {
+						await layoutUpdatedGroups(result.workflow, existingWorkflow.nodeGroups, nodeTypes);
+					} catch (error) {
+						logger.debug('Could not lay out updated groups. Keeping node positions.', { error });
+					}
+				}
 
 				const workflowUpdateData = buildWorkflowUpdateEntity({
 					workflow: result.workflow,
