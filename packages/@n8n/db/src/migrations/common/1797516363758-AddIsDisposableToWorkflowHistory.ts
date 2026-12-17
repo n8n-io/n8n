@@ -4,7 +4,7 @@ const COLUMN_COMMENT =
 	'True for a version that a tool saved and no person has kept since, by naming it. Pruning and compaction may remove it even if it has a name';
 
 /** Raw `ALTER TABLE ADD COLUMN`: the DSL recreates the table on SQLite, and the table has incoming CASCADE keys. */
-export class AddIsDisposableToWorkflowHistory1797501257536 implements ReversibleMigration {
+export class AddIsDisposableToWorkflowHistory1797516363758 implements ReversibleMigration {
 	async up({ escape, runQuery, isPostgres, tablePrefix }: MigrationContext) {
 		const tableName = escape.tableName('workflow_history');
 		const columnName = escape.columnName('isDisposable');

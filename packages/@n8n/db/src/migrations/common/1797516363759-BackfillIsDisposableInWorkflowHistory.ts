@@ -24,7 +24,7 @@ function versionIdsWithinByteBudget(rows: SizedVersion[]): string[] {
  * Flags each MCP version that has no write after its insert, in chunks that commit alone on SQLite.
  * The filter on `isDisposable` lets a restart after a stop skip the rows that are done.
  */
-export class BackfillIsDisposableInWorkflowHistory1797501257836 implements ReversibleMigration {
+export class BackfillIsDisposableInWorkflowHistory1797516363759 implements ReversibleMigration {
 	transaction = false;
 
 	async up({ escape, runQuery, logger, migrationName, isSqlite }: MigrationContext) {
