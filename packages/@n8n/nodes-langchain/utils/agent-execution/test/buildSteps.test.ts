@@ -2224,6 +2224,35 @@ describe('buildSteps', () => {
 				{ type: 'tool_use', id: 'call_1', name: 'Calculator', input: { expression: '2+2' } },
 			]);
 		});
+
+		it('should deduplicate repeated action responses with the same toolCallId in a batch', () => {
+			const sharedThinking = {
+				thinkingContent: '',
+				thinkingType: 'thinking' as const,
+				thinkingSignature: 'turn_signature_retry',
+			};
+			const duplicatedResponse = buildToolResponse(
+				'Calculator',
+				'call_dup_1',
+				{ expression: '2+2' },
+				sharedThinking,
+				{ result: '4' },
+			);
+			const response: EngineResponse<RequestResponseMetadata> = {
+				actionResponses: [duplicatedResponse, duplicatedResponse],
+				metadata: {},
+			};
+
+			const result = buildSteps(response, itemIndex);
+
+			expect(result).toHaveLength(1);
+			expect(result[0].action.toolCallId).toBe('call_dup_1');
+			expect(result[0].action.messageLog).toHaveLength(1);
+			expect(result[0].action.messageLog![0].content).toEqual([
+				{ type: 'thinking', thinking: '', signature: 'turn_signature_retry' },
+				{ type: 'tool_use', id: 'call_dup_1', name: 'Calculator', input: { expression: '2+2' } },
+			]);
+		});
 	});
 
 	describe('Anthropic thinking block tool arguments', () => {
