@@ -9,7 +9,10 @@ import { MAX_RESULT_BYTES } from './task-result';
 import { validateCodeSandboxConfig } from './validate-code-sandbox-config';
 
 /** The part of the module that deletes the code sandbox groups of executions that stop. */
-export type CodeSandboxGroupDeletes = Pick<ScopeClient, 'closeGloballyUniqueExecutionGroup'>;
+export type CodeSandboxGroupDeletes = Pick<
+	ScopeClient,
+	'closeGloballyUniqueExecutionGroup' | 'waitForLastGroupDeletes'
+>;
 
 /**
  * Runs code tasks on the sandbox service. n8n starts either this module or
@@ -17,6 +20,9 @@ export type CodeSandboxGroupDeletes = Pick<ScopeClient, 'closeGloballyUniqueExec
  */
 @Service()
 export class CodeSandboxModule {
+	/** The part that deletes groups. It is set when that part starts. */
+	private groupDeletes?: CodeSandboxGroupDeletes;
+
 	constructor(
 		private readonly logger: Logger,
 		private readonly config: CodeSandboxConfig,
@@ -42,7 +48,16 @@ export class CodeSandboxModule {
 	 */
 	startGroupDeletes(): CodeSandboxGroupDeletes {
 		validateCodeSandboxConfig(this.config);
+		this.groupDeletes = Container.get(ScopeClient);
 
-		return Container.get(ScopeClient);
+		return this.groupDeletes;
+	}
+
+	/**
+	 * Waits for the last deletes of groups, as `GroupDeleteSender.waitForUnfinishedDeletes`
+	 * does. When the part that deletes groups did not start, it does nothing. Never rejects.
+	 */
+	async waitForLastGroupDeletes(): Promise<void> {
+		await this.groupDeletes?.waitForLastGroupDeletes();
 	}
 }

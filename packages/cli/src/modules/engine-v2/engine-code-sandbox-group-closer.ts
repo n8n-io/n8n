@@ -21,7 +21,10 @@ function executionStopOf(event: LifecycleEvent): ExecutionStop | undefined {
 	}
 }
 
-/** Closes the code sandbox group of each engine v2 execution that stops in this process. */
+/**
+ * Closes the code sandbox group of each engine v2 execution that stops in this process. Its
+ * stop waits for the last deletes, and it still closes groups after that.
+ */
 class CodeSandboxGroupClosePublisher implements LifecycleEventPublisher {
 	constructor(private readonly groupDeletes: CodeSandboxGroupDeletes) {}
 
@@ -33,7 +36,9 @@ class CodeSandboxGroupClosePublisher implements LifecycleEventPublisher {
 		}
 	}
 
-	async stop(): Promise<void> {}
+	async stop(): Promise<void> {
+		await this.groupDeletes.waitForLastGroupDeletes();
+	}
 }
 
 /** Builds the lifecycle event publisher that closes the code sandbox groups of engine v2 executions. */

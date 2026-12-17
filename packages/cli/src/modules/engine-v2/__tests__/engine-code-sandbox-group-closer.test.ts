@@ -2,6 +2,7 @@ import { CodeSandboxModule } from '@n8n/backend-module-code-sandbox';
 import { mockInstance } from '@n8n/backend-test-utils';
 import type { CodeExecutionConfig } from '@n8n/config';
 import type { LifecycleEvent } from '@n8n/engine';
+import { createDeferredPromise } from '@n8n/utils/promise/deferred-promise';
 import { mock } from 'vitest-mock-extended';
 
 import { EngineCodeSandboxGroupCloser } from '../engine-code-sandbox-group-closer';
@@ -20,7 +21,10 @@ const completed: LifecycleEvent = { type: 'execution:completed', ...executionFie
 
 describe('EngineCodeSandboxGroupCloser', () => {
 	const codeSandboxModule = mockInstance(CodeSandboxModule);
-	const groupDeletes = { closeGloballyUniqueExecutionGroup: vi.fn() };
+	const groupDeletes = {
+		closeGloballyUniqueExecutionGroup: vi.fn(),
+		waitForLastGroupDeletes: vi.fn(),
+	};
 
 	const newCloser = (backend: CodeExecutionConfig['backend']) =>
 		new EngineCodeSandboxGroupCloser(mock<CodeExecutionConfig>({ backend }));
@@ -89,6 +93,27 @@ describe('EngineCodeSandboxGroupCloser', () => {
 		await publish(event);
 
 		expect(groupDeletes.closeGloballyUniqueExecutionGroup).not.toHaveBeenCalled();
+	});
+
+	it('waits for the last group deletes when the publisher stops, and closes groups after that', async () => {
+		const lastGroupDeletes = createDeferredPromise();
+		groupDeletes.waitForLastGroupDeletes.mockReturnValueOnce(lastGroupDeletes.promise);
+		const publisher = await newCloser('sandbox').createPublisher();
+		const stopped = vi.fn();
+
+		const stop = publisher?.stop().then(stopped);
+		await Promise.resolve();
+		expect(stopped).not.toHaveBeenCalled();
+
+		lastGroupDeletes.resolve();
+		await stop;
+		expect(stopped).toHaveBeenCalledOnce();
+
+		publisher?.publish(completed);
+		expect(groupDeletes.closeGloballyUniqueExecutionGroup).toHaveBeenCalledExactlyOnceWith(
+			executionId,
+			'ended',
+		);
 	});
 
 	it('starts nothing and gives no publisher when the code backend is not the sandbox service', async () => {

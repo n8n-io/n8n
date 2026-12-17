@@ -2,6 +2,8 @@ import { Logger } from '@n8n/backend-common';
 import { CodeSandboxConfig } from '@n8n/config';
 import { Time } from '@n8n/constants';
 import { Service } from '@n8n/di';
+import { OperationalError } from '@n8n/errors';
+import { withTimeout } from '@n8n/utils/promise/with-timeout';
 
 import { CodeSandboxClient } from './code-sandbox-client';
 
@@ -18,6 +20,12 @@ const MAX_RUNNING_DELETES = 20;
 const MAX_WAITING_DELETES = 10_000;
 /** The max time of one delete request, with the retries of the sandbox client. */
 const DELETE_TIMEOUT_MS = 30 * Time.seconds.toMilliseconds;
+/**
+ * The max time of the wait for the last deletes. It is short against the time that n8n gives
+ * to its stop. A delete of an execution that ended answers only after the sandbox service
+ * deleted the sandboxes, so it can take longer.
+ */
+const LAST_DELETES_TIMEOUT_MS = 5 * Time.seconds.toMilliseconds;
 
 interface GroupDelete {
 	group: string;
@@ -64,6 +72,34 @@ export class GroupDeleteSender {
 			gracePeriodSeconds: gracePeriodSecondsOf(stop, this.config.taskTimeoutSeconds),
 		});
 		this.startWaitingDeletes();
+	}
+
+	/**
+	 * Waits for the deletes that are not finished, for at most `LAST_DELETES_TIMEOUT_MS`. The
+	 * deletes that are not finished at that time are only logged. Never rejects. After the call,
+	 * the sender still takes groups.
+	 */
+	async waitForUnfinishedDeletes(): Promise<void> {
+		try {
+			await withTimeout(
+				this.allDeletesFinished(),
+				LAST_DELETES_TIMEOUT_MS,
+				() => new OperationalError('The last code sandbox group deletes timed out'),
+			);
+		} catch (error) {
+			this.logger.warn('Stopped the wait for the last code sandbox group deletes', {
+				runningDeletes: this.runningDeletes.size,
+				waitingDeletes: this.waitingDeletes.length,
+				error,
+			});
+		}
+	}
+
+	/** Resolves when no delete runs. A delete that waits starts when a request ends, so then no delete waits. */
+	private async allDeletesFinished(): Promise<void> {
+		while (this.runningDeletes.size > 0) {
+			await Promise.all(this.runningDeletes);
+		}
 	}
 
 	/** Drops the deletes that wait when their number is at the max, so that the memory use has a limit. */

@@ -399,6 +399,20 @@ describe('ScopeClient', () => {
 			expect(groupDeleteSender.send).toHaveBeenCalledExactlyOnceWith(createdGroup(), 'ended');
 		});
 
+		it('waits for the last group deletes of the sender', async () => {
+			const lastDeletes = deferred<undefined>();
+			groupDeleteSender.waitForUnfinishedDeletes.mockReturnValue(lastDeletes.promise);
+			const finished = vi.fn();
+
+			const wait = scopeClient.waitForLastGroupDeletes().then(finished);
+			await Promise.resolve();
+			expect(finished).not.toHaveBeenCalled();
+
+			lastDeletes.resolve(undefined);
+			await wait;
+			expect(finished).toHaveBeenCalledOnce();
+		});
+
 		it('deletes the group of a task that failed before a sandbox existed', async () => {
 			client.getOrCreateSandbox.mockRejectedValue(new SandboxServiceError('unavailable', 503));
 			await expect(scopeClient.runTask(executionScope, options, task)).rejects.toThrow();

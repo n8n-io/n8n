@@ -108,6 +108,26 @@ describe('CodeSandboxModule', () => {
 			expect(() => module.startGroupDeletes()).toThrow('Sandbox service URL is not configured');
 		});
 
+		it('waits for the last group deletes of the part that started', async () => {
+			const scopeClient = mock<ScopeClient>();
+			Container.set(ScopeClient, scopeClient);
+			const module = new CodeSandboxModule(mockLogger(), mock<CodeSandboxConfig>(validSettings));
+			module.startGroupDeletes();
+
+			await module.waitForLastGroupDeletes();
+
+			expect(scopeClient.waitForLastGroupDeletes).toHaveBeenCalledOnce();
+		});
+
+		it('waits for nothing, and builds nothing, when no part started', async () => {
+			const get = vi.spyOn(Container, 'get');
+			const module = new CodeSandboxModule(mockLogger(), mock<CodeSandboxConfig>(validSettings));
+
+			await expect(module.waitForLastGroupDeletes()).resolves.toBeUndefined();
+
+			expect(get).not.toHaveBeenCalled();
+		});
+
 		it('deletes the group of a globally unique execution id', () => {
 			const client = mock<CodeSandboxClient>();
 			client.deleteGroup.mockResolvedValue();
