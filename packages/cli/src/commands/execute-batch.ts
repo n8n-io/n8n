@@ -14,7 +14,7 @@ import { sep } from 'path';
 import { z } from 'zod';
 
 import { ActiveExecutions } from '@/active-executions';
-import { isPolicyCheckFailure } from '@/policy/policy-check-failed.error';
+import { isPolicyError, logPolicyCheckFailure } from '@/policy/policy-error';
 import { isPolicyRefusal } from '@/policy/policy-violation.error';
 import { OwnershipService } from '@/services/ownership.service';
 import { findCliWorkflowStart } from '@/utils';
@@ -529,16 +529,6 @@ export class ExecuteBatch extends BaseCommand<z.infer<typeof flagsSchema>> {
 		}
 	}
 
-	private handlePolicyError(error: unknown): boolean {
-		if (isPolicyCheckFailure(error)) {
-			this.logger.error(
-				`Correlation IDs of the failed policy checks: ${error.meta.correlationIds.join(', ')}`,
-			);
-			return true;
-		}
-		return isPolicyRefusal(error);
-	}
-
 	async startThread(workflowData: IWorkflowBase): Promise<BatchExecutionOutcome> {
 		// This will be the object returned by the promise.
 		// It will be updated according to execution progress below.
@@ -637,7 +627,8 @@ export class ExecuteBatch extends BaseCommand<z.infer<typeof flagsSchema>> {
 
 					const resultError = data.data.resultData.error;
 					if (resultError) {
-						refused = this.handlePolicyError(resultError);
+						logPolicyCheckFailure(resultError, this.logger);
+						refused = isPolicyError(resultError);
 						executionResult.error = resultError.description || resultError.message;
 						if (data.data.resultData.lastNodeExecuted !== undefined) {
 							executionResult.error += ` on node ${data.data.resultData.lastNodeExecuted}`;
@@ -807,7 +798,8 @@ export class ExecuteBatch extends BaseCommand<z.infer<typeof flagsSchema>> {
 					}
 				}
 			} catch (e) {
-				refused = this.handlePolicyError(e);
+				logPolicyCheckFailure(e, this.logger);
+				refused = isPolicyError(e);
 				if (!isPolicyRefusal(e)) {
 					this.errorReporter.error(e, { extra: { workflowId: workflowData.id } });
 				}
