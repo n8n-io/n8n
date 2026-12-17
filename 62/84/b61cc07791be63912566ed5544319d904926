@@ -1,0 +1,19 @@
+packages/nodes-base/credentials/common/azure-managed-identity.ts
+  s_979579b45cd5ed::t_fe194c274bd180 1,11-14
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "6284b61cc07791be63912566ed5544319d904926",
+  "prompts": {},
+  "sessions": {
+    "s_979579b45cd5ed": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "d46085c7-21f2-43a2-b653-130250f1ca8d",
+        "model": "claude-fable-5-2"
+      },
+      "human_author": "Csaba Tuncsik <csaba.tuncsik@gmail.com>"
+    }
+  }
+}
