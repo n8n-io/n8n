@@ -1,0 +1,187 @@
+import { createComponentRenderer } from '@n8n/frontend-test-utils';
+import { createTestingPinia } from '@pinia/testing';
+import { screen, waitFor, within } from '@testing-library/vue';
+import userEvent from '@testing-library/user-event';
+
+import PromotionProjectPicker, { type PromotionProjectPage } from './PromotionProjectPicker.vue';
+
+const billing = { id: 'project-billing', name: 'Billing' };
+const finance = { id: 'project-finance', name: 'Finance' };
+const marketing = { id: 'project-marketing', name: 'Marketing' };
+
+const page = (items: PromotionProjectPage['items'], total = items.length) => ({ items, total });
+
+const renderPicker = createComponentRenderer(PromotionProjectPicker, {
+	pinia: createTestingPinia(),
+	props: { environmentName: 'Shared staging' },
+});
+
+const openPicker = async (name: RegExp | string = /project of Shared staging/) => {
+	await userEvent.click(screen.getByRole('button', { name }));
+	return await screen.findByRole('menu');
+};
+
+const itemNames = (menu: HTMLElement) =>
+	within(menu)
+		.getAllByRole('menuitem')
+		.map((item) => item.textContent?.trim());
+
+describe('PromotionProjectPicker', () => {
+	beforeAll(() => {
+		Element.prototype.scrollIntoView = vi.fn();
+	});
+
+	it('names the current project of the environment for screen readers', () => {
+		renderPicker({ props: { project: billing, fetchPage: vi.fn() } });
+		expect(
+			screen.getByRole('button', { name: 'Billing, project of Shared staging' }),
+		).toBeVisible();
+	});
+
+	it('names the empty state of an environment without a project for screen readers', () => {
+		renderPicker({ props: { fetchPage: vi.fn() } });
+		expect(
+			screen.getByRole('button', { name: 'No project selected, project of Shared staging' }),
+		).toBeVisible();
+	});
+
+	it('lists no project first, then the current project with a check, then the others', async () => {
+		const fetchPage = vi.fn().mockResolvedValue(page([finance, billing, marketing]));
+		renderPicker({ props: { project: billing, fetchPage } });
+
+		const menu = await openPicker();
+
+		await waitFor(() =>
+			expect(itemNames(menu)).toEqual(['No project selected', 'Billing', 'Finance', 'Marketing']),
+		);
+		expect(within(menu).getByRole('menuitem', { name: 'Billing' }).querySelector('svg')).not.toBe(
+			null,
+		);
+	});
+
+	it.each([
+		{ current: billing, picked: 'Billing' },
+		{ current: undefined, picked: 'No project selected' },
+	])(
+		'emits nothing when the admin picks $picked, the value that the row already has',
+		async ({ current, picked }) => {
+			const fetchPage = vi.fn().mockResolvedValue(page([billing, finance]));
+			const { emitted } = renderPicker({ props: { project: current, fetchPage } });
+
+			await userEvent.click(
+				await within(await openPicker()).findByRole('menuitem', { name: picked }),
+			);
+
+			expect(emitted('select')).toBeUndefined();
+		},
+	);
+
+	it('emits the picked project, and no project when the admin removes the current one', async () => {
+		const fetchPage = vi.fn().mockResolvedValue(page([billing, finance]));
+		const { emitted } = renderPicker({ props: { project: billing, fetchPage } });
+
+		await userEvent.click(
+			await within(await openPicker()).findByRole('menuitem', { name: 'Finance' }),
+		);
+		await userEvent.click(
+			within(await openPicker()).getByRole('menuitem', { name: 'No project selected' }),
+		);
+
+		expect(emitted('select')).toEqual([[finance], [undefined]]);
+	});
+
+	it('disables a taken project and emits nothing for it', async () => {
+		const fetchPage = vi
+			.fn()
+			.mockResolvedValue(
+				page([{ ...finance, disabledReason: 'Finance already promotes to Orders production.' }]),
+			);
+		const { emitted } = renderPicker({ props: { fetchPage } });
+
+		const item = await within(await openPicker()).findByRole('menuitem', { name: 'Finance' });
+		expect(item).toHaveAttribute('data-disabled');
+		await userEvent.click(item);
+
+		expect(emitted('select')).toBeUndefined();
+	});
+
+	it('shows only the matches of the latest search, also when an older answer comes later', async () => {
+		let answerOldSearch: (value: PromotionProjectPage) => void = () => {};
+		const fetchPage = vi.fn(async (search: string) => {
+			if (search === 'f')
+				return await new Promise<PromotionProjectPage>((resolve) => (answerOldSearch = resolve));
+			return page(search ? [marketing] : [billing, finance, marketing]);
+		});
+		renderPicker({ props: { fetchPage } });
+		const menu = await openPicker();
+		const search = within(menu).getByPlaceholderText('Search projects');
+
+		await userEvent.type(search, 'f');
+		await waitFor(() => expect(fetchPage).toHaveBeenLastCalledWith('f', 0));
+		await userEvent.type(search, 'm');
+		await waitFor(() => expect(fetchPage).toHaveBeenLastCalledWith('fm', 0));
+		await waitFor(() => expect(itemNames(menu)).toEqual(['Marketing']));
+		answerOldSearch(page([finance]));
+
+		await new Promise((resolve) => setTimeout(resolve, 0));
+		expect(itemNames(menu)).toEqual(['Marketing']);
+	});
+
+	it('loads the next page after the projects that the list shows', async () => {
+		// jsdom has no IntersectionObserver. This one reports the end of the list as visible.
+		vi.stubGlobal(
+			'IntersectionObserver',
+			class {
+				constructor(private readonly report: IntersectionObserverCallback) {}
+				observe() {
+					this.report(
+						[{ isIntersecting: true } as IntersectionObserverEntry],
+						this as unknown as IntersectionObserver,
+					);
+				}
+				disconnect() {}
+			},
+		);
+		const fetchPage = vi
+			.fn()
+			.mockResolvedValueOnce(page([billing], 2))
+			.mockResolvedValueOnce(page([finance], 2));
+		renderPicker({ props: { fetchPage } });
+
+		const menu = await openPicker();
+		await waitFor(() => expect(fetchPage).toHaveBeenCalledWith('', 1));
+
+		await waitFor(() =>
+			expect(itemNames(menu)).toEqual(['No project selected', 'Billing', 'Finance']),
+		);
+		vi.unstubAllGlobals();
+	});
+
+	it('says that the projects could not load, next to the option to remove the project', async () => {
+		const fetchPage = vi.fn().mockRejectedValue(new Error('Network error'));
+		renderPicker({ props: { project: billing, fetchPage } });
+
+		const menu = await openPicker();
+
+		expect(await within(menu).findByTestId('promotion-project-picker-message')).toHaveTextContent(
+			"Couldn't load the projects. Close the list and try again.",
+		);
+		expect(itemNames(menu)).toEqual(['No project selected', 'Billing']);
+	});
+
+	it('shows the reason of the page when it offers no project', async () => {
+		const fetchPage = vi.fn().mockResolvedValue({
+			items: [],
+			total: 0,
+			message: 'This repository holds several projects.',
+		});
+		renderPicker({ props: { fetchPage } });
+
+		const menu = await openPicker();
+
+		expect(await within(menu).findByTestId('promotion-project-picker-message')).toHaveTextContent(
+			'This repository holds several projects.',
+		);
+		expect(itemNames(menu)).toEqual(['No project selected']);
+	});
+});
