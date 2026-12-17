@@ -1132,6 +1132,8 @@ export {
 	MODEL_COMPARISON_MIN_REPEATS,
 	StartModelComparisonDto,
 	ReplayModelComparisonDto,
+	DismissModelDto,
+	UndoModelDismissalDto,
 	modelComparisonStatusSchema,
 	modelComparisonRunStatusSchema,
 	modelComparisonRunVerdictSchema,
@@ -1152,6 +1154,9 @@ export type {
 	ModelComparisonCaseRow,
 	ModelComparisonReport,
 	ModelComparisonSummary,
+	PublishDecision,
+	ModelDismissal,
+	QualityDecisions,
 } from './schemas/agent-model-comparison.schema';
 
 export {
