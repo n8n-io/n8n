@@ -3,6 +3,7 @@ import { createComponentRenderer, waitAllPromises } from '@n8n/frontend-test-uti
 import { useSettingsStore } from '@n8n/stores/settings.store';
 import { fireEvent, waitFor } from '@testing-library/vue';
 import { createPinia, setActivePinia } from 'pinia';
+import { defineComponent } from 'vue';
 
 import { getModelUsageCalls, getModelUsageSummary } from '../model-usage.api';
 import ModelUsageView from './ModelUsageView.vue';
@@ -10,6 +11,11 @@ import ModelUsageView from './ModelUsageView.vue';
 vi.mock('../model-usage.api', () => ({
 	getModelUsageSummary: vi.fn(),
 	getModelUsageCalls: vi.fn(),
+}));
+
+// Chart.js needs a canvas.
+vi.mock('@n8n/design-system/charts', () => ({
+	Bar: defineComponent({ props: ['data', 'options'], setup: () => () => null }),
 }));
 
 vi.mock('@n8n/composables/useToast', () => {
@@ -58,6 +64,8 @@ describe('ModelUsageView', () => {
 		expect(getByRole('heading', { name: 'AI usage' })).toBeInTheDocument();
 		expect(requestedDays()).toBe(30);
 		expect(getByTestId('model-usage-summary')).toBeInTheDocument();
+		expect(getByTestId('model-usage-chart')).toBeInTheDocument();
+		expect(getByTestId('model-usage-top')).toBeInTheDocument();
 		expect(getByTestId('model-usage-calls')).toBeInTheDocument();
 		expect(queryByTestId('model-usage-no-prices')).not.toBeInTheDocument();
 	});
@@ -80,11 +88,13 @@ describe('ModelUsageView', () => {
 
 	it('says costs are not known yet when no call has a price', async () => {
 		vi.mocked(getModelUsageSummary).mockResolvedValue(summary(3, 3));
-		const { getByTestId } = renderView();
+		const { getByTestId, queryByTestId } = renderView();
 		await waitAllPromises();
 
 		expect(getByTestId('model-usage-no-prices')).toBeInTheDocument();
 		expect(getByTestId('model-usage-summary-cost')).toHaveTextContent('Unknown');
+		// Every bar would be $0, which looks like no cost.
+		expect(queryByTestId('model-usage-chart')).not.toBeInTheDocument();
 	});
 
 	it('offers a retry when the page cannot load, and loads again on retry', async () => {

@@ -39,3 +39,14 @@ export function formatDateTime(isoDate: string): string {
 export function formatSeconds(milliseconds: number): string {
 	return `${countFormat.format(Math.round(milliseconds / 100) / 10)} s`;
 }
+
+const utcDayFormat = new Intl.DateTimeFormat(undefined, {
+	month: 'short',
+	day: 'numeric',
+	timeZone: 'UTC',
+});
+
+/** A UTC day, `YYYY-MM-DD`, as the server groups the calls. */
+export function formatUtcDay(isoDay: string): string {
+	return utcDayFormat.format(new Date(`${isoDay}T00:00:00Z`));
+}

@@ -18,7 +18,9 @@ import { useSettingsStore } from '@n8n/stores/settings.store';
 import { computed, onMounted, ref } from 'vue';
 
 import ModelUsageCallsTable from '../components/ModelUsageCallsTable.vue';
+import ModelUsageSpendChart from '../components/ModelUsageSpendChart.vue';
 import ModelUsageSummary from '../components/ModelUsageSummary.vue';
+import ModelUsageTopSpenders from '../components/ModelUsageTopSpenders.vue';
 import { DEFAULT_RANGE_DAYS, MODEL_USAGE_MODULE_ID, RANGE_DAYS } from '../model-usage.constants';
 import { type CallsPage, useModelUsageStore } from '../model-usage.store';
 
@@ -156,6 +158,17 @@ onMounted(() => {
 					<N8nCallout v-if="noPrices" theme="info" data-test-id="model-usage-no-prices">
 						{{ i18n.baseText('modelUsage.noPrices') }}
 					</N8nCallout>
+					<!-- Without prices every bar would be $0, which looks like no cost. The notice above says why. -->
+					<ModelUsageSpendChart
+						v-else-if="store.summary"
+						:days="store.summary.daily"
+						:refreshing="store.loading"
+					/>
+					<ModelUsageTopSpenders
+						v-if="store.summary"
+						:top="store.summary.top"
+						:refreshing="store.loading"
+					/>
 					<section :class="$style.section">
 						<N8nText step="md" bold>{{ i18n.baseText('modelUsage.calls.title') }}</N8nText>
 						<ModelUsageCallsTable
