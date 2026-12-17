@@ -8,6 +8,7 @@ import { createUser } from './fixtures/users';
 
 import { DataTableRowsRepository } from '../data-table-rows.repository';
 import { DataTableSizeValidator } from '../data-table-size-validator.service';
+import { DataTableStorageService } from '../data-table-storage.service';
 import { DataTableRepository } from '../data-table.repository';
 import { DataTableService } from '../data-table.service';
 import { DataTableValidationError } from '../errors/data-table-validation.error';
@@ -36,10 +37,12 @@ afterAll(async () => {
 describe('Data Table Size Tests', () => {
 	let dataTableService: DataTableService;
 	let dataTableRepository: DataTableRepository;
+	let dataTableStorageService: DataTableStorageService;
 
 	beforeAll(() => {
 		dataTableService = Container.get(DataTableService);
 		dataTableRepository = Container.get(DataTableRepository);
+		dataTableStorageService = Container.get(DataTableStorageService);
 	});
 
 	let project1: Project;
@@ -62,7 +65,7 @@ describe('Data Table Size Tests', () => {
 			});
 
 			const mockFindDataTablesSize = vi
-				.spyOn(dataTableRepository, 'findDataTablesSize')
+				.spyOn(dataTableStorageService, 'findDataTablesSize')
 				.mockResolvedValue({ totalBytes: maxSize + 1, dataTables: {} });
 
 			// ACT & ASSERT
@@ -88,7 +91,7 @@ describe('Data Table Size Tests', () => {
 
 			// Now mock the size check to be over limit
 			const mockFindDataTablesSize = vi
-				.spyOn(dataTableRepository, 'findDataTablesSize')
+				.spyOn(dataTableStorageService, 'findDataTablesSize')
 				.mockResolvedValue({ totalBytes: maxSize + 1, dataTables: {} });
 
 			// ACT & ASSERT
@@ -117,7 +120,7 @@ describe('Data Table Size Tests', () => {
 			});
 
 			const mockFindDataTablesSize = vi
-				.spyOn(dataTableRepository, 'findDataTablesSize')
+				.spyOn(dataTableStorageService, 'findDataTablesSize')
 				.mockResolvedValue({ totalBytes: maxSize + 1, dataTables: {} });
 
 			// ACT & ASSERT
@@ -337,7 +340,7 @@ describe('Data Table Size Tests', () => {
 
 			await dataTableService.insertRows(dataTable.id, project1.id, [{ data: 'test' }]);
 
-			const mockFindDataTablesSize = vi.spyOn(dataTableRepository, 'findDataTablesSize');
+			const mockFindDataTablesSize = vi.spyOn(dataTableStorageService, 'findDataTablesSize');
 
 			// ACT & ASSERT
 			// First call - regular user sees no data tables (filtered from global cache)
@@ -368,7 +371,7 @@ describe('Data Table Size Tests', () => {
 			await dataTableService.insertRows(dataTable.id, project1.id, [{ data: 'test' }]);
 
 			const mockGetCachedSizeData = vi.spyOn(dataTableSizeValidator, 'getCachedSizeData');
-			const mockFindDataTablesSize = vi.spyOn(dataTableRepository, 'findDataTablesSize');
+			const mockFindDataTablesSize = vi.spyOn(dataTableStorageService, 'findDataTablesSize');
 
 			// ACT
 			// Fetch data (uses global cache)
@@ -400,7 +403,7 @@ describe('Data Table Size Tests', () => {
 			});
 
 			const mockReset = vi.spyOn(dataTableSizeValidator, 'reset');
-			const mockFindDataTablesSize = vi.spyOn(dataTableRepository, 'findDataTablesSize');
+			const mockFindDataTablesSize = vi.spyOn(dataTableStorageService, 'findDataTablesSize');
 
 			// ACT & ASSERT
 			const result1 = await dataTableService.getDataTablesSize(owner);
@@ -484,7 +487,7 @@ describe('Data Table Size Tests', () => {
 
 		async function measure(scanThreshold: number) {
 			config.warningThreshold = scanThreshold;
-			return await dataTableRepository.findDataTablesSize();
+			return await dataTableStorageService.findDataTablesSize();
 		}
 
 		describe.runIf(dbType === 'postgresdb')('on Postgres', () => {

@@ -5,8 +5,7 @@ import {
 } from '@n8n/api-types';
 import { Logger } from '@n8n/backend-common';
 import { GlobalConfig } from '@n8n/config';
-import { Time } from '@n8n/constants';
-import { parseListQuerySortBy, Project, TransactionRunner, withTransaction } from '@n8n/db';
+import { parseListQuerySortBy, Project, withTransaction } from '@n8n/db';
 import { Service } from '@n8n/di';
 import { DataSource, EntityManager, In, Repository, SelectQueryBuilder } from '@n8n/typeorm';
 import { DATA_TABLE_SYSTEM_COLUMNS, DATA_TABLE_SYSTEM_TESTING_COLUMN } from 'n8n-workflow';
@@ -14,43 +13,21 @@ import { UnexpectedError } from '@n8n/errors';
 import type { DataTableInfo } from 'n8n-workflow';
 
 import { DataTableColumn } from './data-table-column.entity';
-import { DataTableRowsRepository } from './data-table-rows.repository';
 import { DataTableDDLService } from './persistence/data-table-ddl';
 import { DataTable } from './data-table.entity';
-import type {
-	DataTablesStorageData,
-	DataTableStorageMeasurement,
-	DataTableUserTableName,
-} from './data-table.types';
+import type { DataTableUserTableName } from './data-table.types';
 import { DataTableNameConflictError } from './errors/data-table-name-conflict.error';
 import { DataTableSystemColumnNameConflictError } from './errors/data-table-system-column-name-conflict.error';
 import { DataTableValidationError } from './errors/data-table-validation.error';
-import {
-	getPostgresErrorCode,
-	isValidColumnName,
-	POSTGRES_QUERY_CANCELED,
-	toTableId,
-	toTableName,
-} from './utils/sql-utils';
-import { getStorageWarningThreshold } from './utils/storage-quota';
-
-const USED_STORAGE_SCAN_TIMEOUT_MS = 2 * Time.seconds.toMilliseconds;
-const USED_STORAGE_SCAN_PAUSE_AFTER_TIMEOUT_MS = 10 * Time.minutes.toMilliseconds;
-const USED_STORAGE_SCAN_RETRY_AFTER_DELETE_ROWS_MS = 1 * Time.minutes.toMilliseconds;
+import { isValidColumnName, toTableId, toTableName } from './utils/sql-utils';
 
 @Service()
 export class DataTableRepository extends Repository<DataTable> {
-	private usedStorageScanPausedAt = 0;
-
-	private usedStorageScanPausedUntil = 0;
-
 	constructor(
 		dataSource: DataSource,
 		private ddlService: DataTableDDLService,
 		private readonly globalConfig: GlobalConfig,
 		private readonly logger: Logger,
-		private readonly dataTableRowsRepository: DataTableRowsRepository,
-		private readonly transactionRunner: TransactionRunner,
 	) {
 		super(DataTable, dataSource.manager);
 	}
@@ -381,104 +358,18 @@ export class DataTableRepository extends Repository<DataTable> {
 	private parseSize = (bytes: number | string | null): number =>
 		bytes === null ? 0 : typeof bytes === 'string' ? parseInt(bytes, 10) : bytes;
 
-	async findDataTablesSize(): Promise<DataTablesStorageData> {
-		const { sizeMap, measurement, scanDurationMs } = await this.measureStorage();
-		const totalBytes = sumSizes(sizeMap);
-
-		const query = this.createQueryBuilder('dt')
+	async findWithProjectNames(): Promise<Array<Omit<DataTableInfo, 'sizeBytes'>>> {
+		const dataTables = await this.createQueryBuilder('dt')
 			.leftJoinAndSelect('dt.project', 'p')
-			.select(['dt.id', 'dt.name', 'p.id', 'p.name']);
+			.select(['dt.id', 'dt.name', 'p.id', 'p.name'])
+			.getMany();
 
-		const dataTablesWithProjects = await query.getMany();
-
-		// Combine size data with metadata
-		const dataTables: Record<string, DataTableInfo> = {};
-
-		for (const dt of dataTablesWithProjects) {
-			const sizeBytes = sizeMap.get(dt.id) ?? 0;
-			dataTables[dt.id] = {
-				id: dt.id,
-				name: dt.name,
-				projectId: dt.project.id,
-				projectName: dt.project.name,
-				sizeBytes,
-			};
-		}
-
-		return {
-			totalBytes,
-			dataTables,
-			measurement,
-			scanDurationMs,
-		};
-	}
-
-	/**
-	 * The allocated storage is never smaller than the used storage. Under the warning
-	 * threshold it proves that the quota is not reached, so the full scan runs only above it.
-	 */
-	private async measureStorage(): Promise<{
-		sizeMap: Map<string, number>;
-		measurement: DataTableStorageMeasurement;
-		scanDurationMs?: number;
-	}> {
-		const allocated = await this.getAllocatedStorageMap();
-
-		if (
-			this.globalConfig.database.type !== 'postgresdb' ||
-			sumSizes(allocated) < getStorageWarningThreshold(this.globalConfig.dataTable) ||
-			Date.now() < this.usedStorageScanPausedUntil
-		) {
-			return { sizeMap: allocated, measurement: 'allocated' };
-		}
-
-		const scanStartedAt = Date.now();
-		const used = await this.scanUsedStorage([...allocated.keys()]);
-		return used
-			? { sizeMap: used, measurement: 'used', scanDurationMs: Date.now() - scanStartedAt }
-			: { sizeMap: allocated, measurement: 'allocated' };
-	}
-
-	/**
-	 * Clear and delete table make the table files smaller, so the next scan is fast. After
-	 * deleting rows the scan reads the same pages, so it retries at most once per minute.
-	 */
-	endUsedStorageScanPause(cause: 'delete-rows' | 'clear-or-delete-table') {
-		if (
-			cause === 'clear-or-delete-table' ||
-			Date.now() - this.usedStorageScanPausedAt >= USED_STORAGE_SCAN_RETRY_AFTER_DELETE_ROWS_MS
-		) {
-			this.usedStorageScanPausedUntil = 0;
-		}
-	}
-
-	private async scanUsedStorage(dataTableIds: string[]): Promise<Map<string, number> | null> {
-		try {
-			return await this.transactionRunner.run(
-				{},
-				async (ctx) =>
-					await this.dataTableRowsRepository.measureUsedStorage(
-						dataTableIds,
-						USED_STORAGE_SCAN_TIMEOUT_MS,
-						ctx,
-					),
-			);
-		} catch (error) {
-			if (getPostgresErrorCode(error) === POSTGRES_QUERY_CANCELED) {
-				// A scan that timed out will most likely time out again on the next writes.
-				this.usedStorageScanPausedAt = Date.now();
-				this.usedStorageScanPausedUntil =
-					this.usedStorageScanPausedAt + USED_STORAGE_SCAN_PAUSE_AFTER_TIMEOUT_MS;
-				this.logger.warn('Data table used storage scan timed out, using allocated storage', {
-					pausedForMs: USED_STORAGE_SCAN_PAUSE_AFTER_TIMEOUT_MS,
-				});
-			} else {
-				this.logger.warn('Data table used storage scan failed, using allocated storage', {
-					error,
-				});
-			}
-			return null;
-		}
+		return dataTables.map((dt) => ({
+			id: dt.id,
+			name: dt.name,
+			projectId: dt.project.id,
+			projectName: dt.project.name,
+		}));
 	}
 
 	private getAllocatedStorageQuery() {
@@ -519,7 +410,7 @@ export class DataTableRepository extends Repository<DataTable> {
 		return sql;
 	}
 
-	private async getAllocatedStorageMap(): Promise<Map<string, number>> {
+	async findAllocatedStorage(): Promise<Map<string, number>> {
 		const sql = this.getAllocatedStorageQuery();
 		const sizeMap = new Map<string, number>();
 		if (sql === '') return sizeMap;
@@ -539,8 +430,4 @@ export class DataTableRepository extends Repository<DataTable> {
 
 		return sizeMap;
 	}
-}
-
-function sumSizes(sizeMap: Map<string, number>): number {
-	return Array.from(sizeMap.values()).reduce((sum, size) => sum + size, 0);
 }

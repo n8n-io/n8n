@@ -51,6 +51,7 @@ import { DataTableColumnRepository } from './data-table-column.repository';
 import { DataTableCsvImportService } from './data-table-csv-import.service';
 import { DataTableRowsRepository, type CsvExportSnapshot } from './data-table-rows.repository';
 import { DataTableSizeValidator } from './data-table-size-validator.service';
+import { DataTableStorageService } from './data-table-storage.service';
 import type { DataTable } from './data-table.entity';
 import { DataTableRepository } from './data-table.repository';
 import { columnTypeToFieldType } from './data-table.types';
@@ -103,6 +104,7 @@ export class DataTableService {
 		private readonly projectScopeService: ProjectScopeService,
 		private readonly moduleRegistry: ModuleRegistry,
 		private readonly transactionRunner: TransactionRunner,
+		private readonly dataTableStorageService: DataTableStorageService,
 	) {
 		this.logger = this.logger.scoped('data-table');
 	}
@@ -316,7 +318,7 @@ export class DataTableService {
 		await this.validateDataTableExists(dataTableId, projectId);
 
 		const remainingBytes = await this.dataTableSizeValidator.getRemainingStorageBytes(
-			async () => await this.dataTableRepository.findDataTablesSize(),
+			async () => await this.dataTableStorageService.findDataTablesSize(),
 		);
 
 		const { insertedRowCount, estimatedBytes } = await this.transactionRunner.run(
@@ -1050,7 +1052,7 @@ export class DataTableService {
 	}
 
 	private onStorageFreed(cause: 'delete-rows' | 'clear-or-delete-table') {
-		this.dataTableRepository.endUsedStorageScanPause(cause);
+		this.dataTableStorageService.endUsedStorageScanPause(cause);
 		if (cause === 'delete-rows') {
 			this.dataTableSizeValidator.recordRowsDeleted();
 		} else {
@@ -1060,13 +1062,13 @@ export class DataTableService {
 
 	private async validateDataTableSize() {
 		await this.dataTableSizeValidator.validateSize(
-			async () => await this.dataTableRepository.findDataTablesSize(),
+			async () => await this.dataTableStorageService.findDataTablesSize(),
 		);
 	}
 
 	async getDataTablesSize(user: User): Promise<DataTablesSizeResult> {
 		const allSizeData = await this.dataTableSizeValidator.getCachedSizeData(
-			async () => await this.dataTableRepository.findDataTablesSize(),
+			async () => await this.dataTableStorageService.findDataTablesSize(),
 		);
 
 		let dataTables: DataTableInfoById;
@@ -1104,7 +1106,7 @@ export class DataTableService {
 		if (dataTableIds.length === 0) return new Map();
 
 		const sizeData = await this.dataTableSizeValidator.getCachedSizeData(
-			async () => await this.dataTableRepository.findDataTablesSize(),
+			async () => await this.dataTableStorageService.findDataTablesSize(),
 		);
 
 		return new Map(dataTableIds.map((id) => [id, sizeData.dataTables[id]?.sizeBytes ?? 0]));
