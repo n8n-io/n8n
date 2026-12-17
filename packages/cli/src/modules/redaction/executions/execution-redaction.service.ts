@@ -276,6 +276,7 @@ export class ExecutionRedactionService implements ExecutionRedaction {
 				inaccessibleCredentialIds,
 				enforceDeletedCredentialRedaction,
 				redactedBySubWorkflow: this.isRedactedBySubWorkflow(execution),
+				knownValues: options.knownValues,
 				memo: new Map(),
 			};
 			const pipeline = this.buildPipeline(execution, context, policyAllowsReveal);

@@ -63,9 +63,32 @@ const customTelemetryTagsSchema = z
 		{ message: 'Duplicate keys are not allowed in custom span attributes' },
 	);
 
+const redactionRuleSchema = z
+	.object({
+		name: z.string().max(100).optional(),
+		kind: z.enum(['fieldName', 'pattern']),
+		value: z.string().trim().min(1).max(200),
+	})
+	.refine(
+		({ kind, value }) => {
+			if (kind !== 'pattern') return true;
+			try {
+				return !new RegExp(value).test('');
+			} catch {
+				return false;
+			}
+		},
+		{
+			message:
+				'Redaction pattern must be a valid regular expression that does not match empty text',
+		},
+	);
+
 export const workflowSettingsSchema: z.ZodType<IWorkflowSettings | null> = z
 	.object({
 		customTelemetryTags: customTelemetryTagsSchema.optional(),
+		redactionRules: z.array(redactionRuleSchema).max(50).optional(),
+		redactionRulesManual: z.boolean().optional(),
 	})
 	.loose()
 	.nullable();

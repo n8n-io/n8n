@@ -14,6 +14,9 @@ export type ExecutionRedactionOptions = {
 	keepOriginal?: boolean;
 	/** Operation context of the request, for the audit events. */
 	ctx?: OperationContext;
+	/** Values that workflow redaction rules already marked in earlier nodes of the
+	 *  same run. The live push passes one set per execution and it grows per node. */
+	knownValues?: Set<string>;
 } & Pick<ExecutionRedactionQueryDto, 'redactExecutionData'>;
 
 export interface ExecutionRedaction {

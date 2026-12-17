@@ -32,6 +32,8 @@ export interface RedactionContext {
 	 *  channels its sub-workflows reported do. Drives the
 	 *  `sub_workflow_redaction_policy` redaction reason. */
 	readonly redactedBySubWorkflow: boolean;
+	/** See `ExecutionRedactionOptions.knownValues`. */
+	readonly knownValues?: Set<string>;
 	/** Generic memo store — strategies may cache intermediate results here
 	 *  to avoid redundant computation across requiresRedaction/apply calls.
 	 *  Keyed by strategy name. */
