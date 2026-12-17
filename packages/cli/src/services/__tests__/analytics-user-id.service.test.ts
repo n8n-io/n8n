@@ -5,6 +5,8 @@ import type { Person, PersonRepository } from '@n8n/db';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { mock } from 'vitest-mock-extended';
 
+import type { InstanceSettings } from 'n8n-core';
+
 import type { ExternalHooks } from '@/external-hooks';
 
 import { AnalyticsUserIdService, type AnalyticsUserIdPerson } from '../analytics-user-id.service';
@@ -20,8 +22,9 @@ describe('AnalyticsUserIdService', () => {
 	const postHog = mock<PostHogClient>();
 	const globalConfig = mock<GlobalConfig>({
 		deployment: { type: 'default' },
-		diagnostics: { enabled: true },
+		diagnostics: { enabled: true, posthogConfig: { projectMode: 'dual' } },
 	});
+	const instanceSettings = mock<InstanceSettings>({ isLeader: true });
 	const person: AnalyticsUserIdPerson = {
 		id: 'u1',
 		email: 'Ada@Example.com',
@@ -36,6 +39,7 @@ describe('AnalyticsUserIdService', () => {
 			externalHooks,
 			personRepository,
 			postHog,
+			instanceSettings,
 		);
 
 	const dashboardAnswers = (distinctId: string | null | undefined) => {
@@ -175,11 +179,36 @@ describe('AnalyticsUserIdService', () => {
 			expect(personRepository.recordAnalyticsUserIdCheck).not.toHaveBeenCalled();
 		});
 
-		it('asks nothing and mints nothing outside a current-user call', async () => {
+		it('asks the dashboard outside a current-user call when no id is stored', async () => {
 			dashboardAnswers(DASHBOARD_ID);
 
-			expect(await build().resolve(person, { isCurrentUserCall: false })).toBeNull();
+			expect(await build().resolve(person, { isCurrentUserCall: false })).toBe(DASHBOARD_ID);
+			expect(personRepository.replaceAnalyticsUserId).toHaveBeenCalledWith('u1', DASHBOARD_ID);
+		});
+
+		it('does not recheck a stored id outside a current-user call', async () => {
+			dashboardAnswers(DASHBOARD_ID);
+
+			expect(
+				await build().resolve(
+					{ ...person, analyticsUserId: MINTED_ID },
+					{ isCurrentUserCall: false },
+				),
+			).toBe(MINTED_ID);
 			expect(externalHooks.run).not.toHaveBeenCalled();
+		});
+
+		it('waits an hour before an event asks again after no answer', async () => {
+			dashboardAnswers(undefined);
+			const service = build();
+
+			expect(await service.resolve(person, { isCurrentUserCall: false })).toBeNull();
+			expect(await service.resolve(person, { isCurrentUserCall: false })).toBeNull();
+			expect(externalHooks.run).toHaveBeenCalledTimes(1);
+
+			// A current-user call still asks.
+			await service.resolve(person, { isCurrentUserCall: true });
+			expect(externalHooks.run).toHaveBeenCalledTimes(2);
 		});
 
 		it('never asks again for an id that the dashboard decided', async () => {
@@ -213,6 +242,67 @@ describe('AnalyticsUserIdService', () => {
 
 			expect(await build().resolve(stale, { isCurrentUserCall: true })).toBe(MINTED_ID);
 			expect(externalHooks.run).toHaveBeenCalledTimes(1);
+		});
+	});
+
+	describe('backfill', () => {
+		const batchAnswers = (distinctIds: Record<string, string | null> | undefined) => {
+			externalHooks.hasHook.mockReturnValue(true);
+			externalHooks.run.mockImplementation(async (_name, args) => {
+				const context = (args as [{ distinctIds?: Record<string, string | null> }])[0];
+				if (distinctIds) context.distinctIds = distinctIds;
+			});
+		};
+
+		beforeEach(() => {
+			globalConfig.deployment.type = 'cloud';
+			globalConfig.diagnostics.posthogConfig.projectMode = 'dual';
+			instanceSettings.isLeader = true;
+			personRepository.findWithoutAnalyticsUserId.mockResolvedValue([
+				{ id: 'u1', email: 'Ada@Example.com' },
+				{ id: 'u2', email: 'bob@example.com' },
+				{ id: 'u3', email: 'eve@example.com' },
+			]);
+		});
+
+		it('stores dashboard ids, mints for non-members, and skips emails with no answer', async () => {
+			batchAnswers({ 'ada@example.com': DASHBOARD_ID, 'bob@example.com': null });
+
+			await build().backfill();
+
+			expect(externalHooks.run).toHaveBeenCalledWith('analytics.resolveDistinctIds', [
+				expect.objectContaining({
+					emails: ['ada@example.com', 'bob@example.com', 'eve@example.com'],
+				}),
+			]);
+			expect(personRepository.replaceAnalyticsUserId).toHaveBeenCalledWith('u1', DASHBOARD_ID);
+			expect(personRepository.setAnalyticsUserIdIfUnset).toHaveBeenCalledTimes(1);
+			expect(personRepository.setAnalyticsUserIdIfUnset).toHaveBeenCalledWith(
+				'u2',
+				expect.stringMatching(UUID_V7),
+			);
+		});
+
+		it('changes nothing when the dashboard does not answer', async () => {
+			batchAnswers(undefined);
+
+			await build().backfill();
+
+			expect(personRepository.replaceAnalyticsUserId).not.toHaveBeenCalled();
+			expect(personRepository.setAnalyticsUserIdIfUnset).not.toHaveBeenCalled();
+		});
+
+		it.each([
+			['legacy mode', () => (globalConfig.diagnostics.posthogConfig.projectMode = 'legacy')],
+			['self-hosted', () => (globalConfig.deployment.type = 'default')],
+			['a follower main', () => (instanceSettings.isLeader = false)],
+		])('does nothing in %s', async (_name, arrange) => {
+			batchAnswers({ 'ada@example.com': DASHBOARD_ID });
+			arrange();
+
+			await build().backfill();
+
+			expect(personRepository.findWithoutAnalyticsUserId).not.toHaveBeenCalled();
 		});
 	});
 

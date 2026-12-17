@@ -282,6 +282,15 @@ export class PersonRepository {
 		}
 	}
 
+	/** The persons that have an email but no analytics user id yet, for the startup backfill. */
+	async findWithoutAnalyticsUserId(): Promise<Array<Pick<Person, 'id' | 'email'>>> {
+		return await this.table.find({
+			select: ['id', 'email'],
+			where: { analyticsUserId: IsNull(), email: Not(IsNull()) },
+			order: { createdAt: 'ASC' },
+		});
+	}
+
 	/** Records when the dashboard last decided the analytics user id, in the user settings. */
 	async recordAnalyticsUserIdCheck(
 		personId: string,

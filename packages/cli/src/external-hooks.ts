@@ -89,6 +89,15 @@ type ExternalHooksMap = {
 	 */
 	'analytics.resolveDistinctId': [context: { email: string; distinctId?: string | null }];
 
+	/**
+	 * Cloud only. The batch form of `analytics.resolveDistinctId`, for the startup
+	 * backfill. The hook sets `distinctIds` to a map from each email to the id or
+	 * `null`. It leaves `distinctIds` undefined when it has no answer.
+	 */
+	'analytics.resolveDistinctIds': [
+		context: { emails: string[]; distinctIds?: Record<string, string | null> },
+	];
+
 	'credentials.create': [encryptedData: ICredentialsDb];
 	'credentials.update': [newCredentialData: ICredentialsDb];
 	'credentials.delete': [credentialId: string];

@@ -2346,6 +2346,12 @@ export class TelemetryEventRelay extends EventRelay {
 			traits: instanceGroupFacts,
 			postHog: { userId: instanceOwnerId, traits: instanceGroupFacts },
 		});
+		// The backfill runs first, so that the group write has the owner's id.
+		try {
+			await this.analyticsUserIdService.backfill();
+		} catch {
+			// Telemetry must never break startup.
+		}
 		await this.groupIdentifyInNewProject(instanceOwnerId);
 
 		this.telemetry.identify(info);
@@ -2447,7 +2453,6 @@ export class TelemetryEventRelay extends EventRelay {
 	) {
 		if (!ownerId) return;
 		try {
-			// On cloud only a current-user resolve stores an id, and owner setup is one.
 			const analyticsUserId = isOwnerSetup
 				? await this.analyticsUserIdService.resolveCurrentUser(ownerId)
 				: await this.analyticsUserIdService.distinctIdForUser(ownerId);
