@@ -6,6 +6,7 @@ import { createPinia, setActivePinia } from 'pinia';
 import { defineComponent, type PropType } from 'vue';
 
 import { getModelUsageCalls, getModelUsageSummary } from '../model-usage.api';
+import { useModelUsageStore } from '../model-usage.store';
 import ModelUsageView from './ModelUsageView.vue';
 
 vi.mock('../model-usage.api', () => ({
@@ -133,12 +134,24 @@ describe('ModelUsageView', () => {
 		[31, ['Last 7 days', 'Last 30 days']],
 		[365, ['Last 7 days', 'Last 30 days', 'Last 90 days', 'Last 365 days']],
 		[3, ['Last 3 days']],
+		[1, ['Last 1 day']],
 	])('offers only ranges within a retention of %i days', async (retentionDays, labels) => {
 		const { getByTestId } = renderView(retentionDays);
 		await waitAllPromises();
 
 		const options = Array.from(getByTestId('model-usage-range').querySelectorAll('option'));
 		expect(options.map((option) => option.textContent?.trim())).toEqual(labels);
+	});
+
+	it('starts with the range of the last visit', async () => {
+		const pinia = createPinia();
+		setActivePinia(pinia);
+		useSettingsStore().moduleSettings = { 'model-usage': { enabled: true, retentionDays: 365 } };
+		useModelUsageStore().rangeDays = 90;
+		render({ pinia });
+		await waitAllPromises();
+
+		expect(requestedDays()).toBe(90);
 	});
 
 	it('loads another range when the user picks it', async () => {

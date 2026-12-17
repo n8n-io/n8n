@@ -83,9 +83,12 @@ export const useModelUsageStore = defineStore('modelUsage', () => {
 		calls.value = callsResult.value;
 	}
 
-	/** Loads a page of calls of the loaded range, with `change` merged into the current page. */
+	/**
+	 * Loads a page of calls of the loaded range, with `change` merged into the current page. While a
+	 * new range loads, it does nothing: the new range starts on its first page anyway.
+	 */
 	async function loadCalls(change: Partial<CallsPage> = {}) {
-		if (!range.value) return;
+		if (!range.value || loading.value) return;
 		callsPage.value = { ...callsPage.value, ...change };
 		const request = ++callsRequest;
 		callsLoading.value = true;

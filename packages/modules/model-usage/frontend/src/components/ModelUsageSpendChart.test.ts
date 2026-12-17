@@ -39,20 +39,41 @@ describe('ModelUsageSpendChart', () => {
 		charts.length = 0;
 	});
 
-	it('draws the estimated cost of each UTC day', () => {
+	it('draws the estimated cost of each UTC day of the range, also the days without calls', () => {
 		render({
 			pinia: createPinia(),
-			props: { days: [day('2026-12-15', 2, 1.5), day('2026-12-16', 1, 0.25)] },
+			props: {
+				days: [day('2026-12-14', 2, 1.5), day('2026-12-16', 1, 0.25)],
+				range: { from: '2026-12-13T12:00:00.000Z', to: '2026-12-16T12:00:00.000Z' },
+			},
 		});
 
 		const [chart] = charts;
 		// Formatted in UTC, so a browser west of UTC still shows the day of the server.
-		expect(chart.data.labels).toEqual(['Dec 15', 'Dec 16']);
-		expect(chart.data.datasets[0].data).toEqual([1.5, 0.25]);
+		expect(chart.data.labels).toEqual(['Dec 13', 'Dec 14', 'Dec 15', 'Dec 16']);
+		expect(chart.data.datasets[0].data).toEqual([0, 1.5, 0, 0.25]);
+	});
+
+	it('ends the range on the day before `to` when `to` is a midnight', () => {
+		render({
+			pinia: createPinia(),
+			props: {
+				days: [],
+				range: { from: '2026-12-14T00:00:00.000Z', to: '2026-12-16T00:00:00.000Z' },
+			},
+		});
+
+		expect(charts[0].data.labels).toEqual(['Dec 14', 'Dec 15']);
 	});
 
 	it('shows the cost, the calls and the calls without a price of a day in its tooltip', () => {
-		render({ pinia: createPinia(), props: { days: [day('2026-12-15', 3, 1.5, 1)] } });
+		render({
+			pinia: createPinia(),
+			props: {
+				days: [day('2026-12-15', 3, 1.5, 1)],
+				range: { from: '2026-12-15T00:00:00.000Z', to: '2026-12-16T00:00:00.000Z' },
+			},
+		});
 
 		const callbacks = charts[0].options.plugins?.tooltip?.callbacks;
 		const item = { raw: 1.5, dataIndex: 0 } as TooltipItem<'bar'>;

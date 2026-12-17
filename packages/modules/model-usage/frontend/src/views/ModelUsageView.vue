@@ -44,13 +44,20 @@ const rangeItems = computed(
 	(): Array<SelectOptionBase<number>> =>
 		rangeDays.value.map((days) => ({
 			value: days,
-			label: i18n.baseText('modelUsage.range.lastDays', { interpolate: { count: String(days) } }),
+			label: i18n.baseText('modelUsage.range.lastDays', {
+				adjustToNumber: days,
+				interpolate: { count: String(days) },
+			}),
 		})),
 );
 
-/** The default range, or the longest one that the retention allows when it is shorter. */
+/**
+ * The range of the last visit, else the default range, else the longest range that the retention
+ * allows when it is shorter.
+ */
 function initialRangeDays(): number {
 	const allowed = rangeDays.value;
+	if (allowed.includes(store.rangeDays)) return store.rangeDays;
 	return allowed.includes(DEFAULT_RANGE_DAYS)
 		? DEFAULT_RANGE_DAYS
 		: (allowed.findLast((days) => days < DEFAULT_RANGE_DAYS) ?? allowed[0]);
@@ -145,8 +152,9 @@ onMounted(() => {
 					</N8nCallout>
 					<!-- Without prices every bar would be $0, which looks like no cost. The notice above says why. -->
 					<ModelUsageSpendChart
-						v-else-if="store.summary"
+						v-else-if="store.summary && store.range"
 						:days="store.summary.daily"
+						:range="store.range"
 						:refreshing="store.loading"
 					/>
 					<ModelUsageTopSpenders

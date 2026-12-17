@@ -114,6 +114,27 @@ describe('useModelUsageStore', () => {
 		expect(store.summary?.totals.calls).toBe(30);
 	});
 
+	it('does nothing for a page of calls while a new range loads', async () => {
+		const store = useModelUsageStore();
+		await store.loadRange(7);
+		const newer = deferred<ModelUsageSummaryResponse>();
+		vi.mocked(getModelUsageSummary).mockReturnValueOnce(newer.promise);
+		vi.mocked(getModelUsageCalls).mockClear();
+
+		const loading = store.loadRange(30);
+		await store.loadCalls({ skip: 25 });
+		newer.resolve(summary(30));
+		await loading;
+
+		// Only the first page of the new range, which `loadRange` asked for.
+		expect(getModelUsageCalls).toHaveBeenCalledTimes(1);
+		expect(getModelUsageCalls).toHaveBeenCalledWith(
+			expect.anything(),
+			expect.objectContaining({ skip: 0, from: '2026-11-17T12:00:00.000Z' }),
+		);
+		expect(store.callsPage.skip).toBe(0);
+	});
+
 	it('does nothing for a page of calls before a range is loaded', async () => {
 		await useModelUsageStore().loadCalls({ skip: 25 });
 

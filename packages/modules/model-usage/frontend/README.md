@@ -3,6 +3,31 @@
 Frontend feature module. Consumed from source by the editor-ui shell through
 `src/app/modules.manifest.ts`; there is no build step and no `dist`.
 
+## Page
+
+The **AI usage** settings page, in the AI section. It shows the model calls that the backend
+module `model-usage` records, for a range of the last 7, 30, 90 or 365 days:
+
+- The totals: the estimated cost, the calls, the input tokens and the output tokens.
+- The estimated cost of each UTC day of the range.
+- The five most expensive workflows, agents, users, credentials and models.
+- One page of the calls, with the source, the model, the user, the tokens, the duration and the
+  cost.
+
+Access:
+
+- The page and its menu entry show only when the module is active and the module settings say
+  that calls are recorded (`enabled`).
+- The user needs the `modelUsage:read` scope. Only the owner and admins have it.
+- The page offers only the ranges within the retention period (`retentionDays`). The server
+  refuses longer ranges.
+
+A call links to its source: the workflow, the agent session (else the agent), or the n8n Assistant
+session. An Assistant session gets a link only for the user of the call, because only that user
+can open it. A call without a price shows the cost "Unknown", and the totals leave it out.
+
+## Development
+
 Read the full guide at `packages/@n8n/module-cli/frontend-module-guide.md`. It gives the
 descriptor contract, the registration points and the known problems. This README gives a
 summary only.
@@ -22,15 +47,16 @@ yet. Turbo builds them first; the bare pnpm form does not.
 
 - Depend on foundation and platform packages only (`@n8n/design-system`,
   `@n8n/stores`, `@n8n/composables`, `@n8n/i18n`, `@n8n/rest-api-client`,
-  `@n8n/api-types`, `@n8n/permissions`, `n8n-workflow`,
-  `@n8n/frontend-module-sdk`). Never import another
+  `@n8n/api-types`, `@n8n/frontend-constants`, `@n8n/frontend-module-sdk`).
+  The chart also uses `chart.js` through the design-system charts, and `@vueuse/core`
+  to read the color tokens. Never import another
   `@n8n/frontend-module-*`, and never import `@/…` from the shell.
 - `@n8n/stores` and `@n8n/composables` are **subpath-only** — import
   `@n8n/stores/settings.store`, not `@n8n/stores`.
 - The no-cross-module rule is currently a convention: the shared tsconfig base
   omits sibling modules from `paths`, which blocks an accidental import but not
   a deliberate one (declaring the dependency makes it typecheck clean). No
-  rule enforces it yet. CAT-3692 tracks the Oxlint rule that will.
+  rule enforces it yet.
 
 ## Adding UI
 

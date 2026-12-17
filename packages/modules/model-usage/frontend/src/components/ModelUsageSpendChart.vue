@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import type { ModelUsageDay } from '@n8n/api-types';
+import type { ModelUsageDay, ModelUsageRangeQueryDto } from '@n8n/api-types';
 import { N8nCard, N8nText } from '@n8n/design-system';
 import { Bar } from '@n8n/design-system/charts';
 import { useI18n } from '@n8n/i18n';
@@ -9,9 +9,11 @@ import { computed } from 'vue';
 
 import { formatCount, formatUsd, formatUtcDay } from '../model-usage.format';
 
-/** The estimated cost of each UTC day with calls. */
+/** The estimated cost of each UTC day of the range. */
 const props = defineProps<{
+	/** The days with calls. The server leaves out the days without calls. */
 	days: ModelUsageDay[];
+	range: ModelUsageRangeQueryDto;
 	/** Dims the chart while newer data loads. */
 	refreshing?: boolean;
 }>();
@@ -27,12 +29,38 @@ const colorSurface = useCssVar('--background--surface', document.body);
 // The brand color, as a chart with one series has no other color to tell apart.
 const colorBar = useCssVar('--background--brand', document.body);
 
+const DAY_MS = 24 * 60 * 60 * 1000;
+
+/** Each UTC day that the range touches, so a day without calls shows as a gap and not as no day. */
+const series = computed((): ModelUsageDay[] => {
+	const byDate = new Map(props.days.map((day) => [day.date, day]));
+	// `to` is excluded, so the last day is the day of the millisecond before it.
+	const first = Date.parse(props.range.from.slice(0, 10));
+	const last = Date.parse(new Date(Date.parse(props.range.to) - 1).toISOString().slice(0, 10));
+	const result: ModelUsageDay[] = [];
+	for (let time = first; time <= last; time += DAY_MS) {
+		const date = new Date(time).toISOString().slice(0, 10);
+		result.push(
+			byDate.get(date) ?? {
+				date,
+				calls: 0,
+				unpricedCalls: 0,
+				inputTokens: 0,
+				outputTokens: 0,
+				cacheReadTokens: 0,
+				costUsd: 0,
+			},
+		);
+	}
+	return result;
+});
+
 const data = computed<ChartData<'bar'>>(() => ({
-	labels: props.days.map((day) => formatUtcDay(day.date)),
+	labels: series.value.map((day) => formatUtcDay(day.date)),
 	datasets: [
 		{
 			label: i18n.baseText('modelUsage.chart.cost'),
-			data: props.days.map((day) => day.costUsd),
+			data: series.value.map((day) => day.costUsd),
 			backgroundColor: colorBar.value,
 			borderRadius: 4,
 			maxBarThickness: 32,
@@ -56,7 +84,7 @@ const options = computed<ChartOptions<'bar'>>(() => ({
 			callbacks: {
 				label: (item: TooltipItem<'bar'>) => formatUsd(Number(item.raw)),
 				afterLabel: (item: TooltipItem<'bar'>) => {
-					const day = props.days[item.dataIndex];
+					const day = series.value[item.dataIndex];
 					if (!day) return [];
 					const lines = [
 						i18n.baseText('modelUsage.chart.calls', {
@@ -106,7 +134,8 @@ const options = computed<ChartOptions<'bar'>>(() => ({
 			{{ i18n.baseText('modelUsage.chart.title') }}
 		</N8nText>
 		<N8nText step="xs" color="text-light">{{ i18n.baseText('modelUsage.chart.utcDays') }}</N8nText>
-		<div :class="$style.chart">
+		<!-- A canvas has no text, so screen readers get the title. The tooltips give the values. -->
+		<div :class="$style.chart" role="img" :aria-label="i18n.baseText('modelUsage.chart.title')">
 			<Bar :data="data" :options="options" />
 		</div>
 	</N8nCard>
