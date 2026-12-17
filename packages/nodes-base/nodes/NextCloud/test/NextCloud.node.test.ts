@@ -1098,7 +1098,7 @@ describe('NextCloud Node', () => {
 			);
 		});
 
-		describe('share request fails with an HTTP error', () => {
+		describe('share request fails', () => {
 			const parameters = {
 				resource: 'file',
 				operation: 'share',
@@ -1128,12 +1128,26 @@ describe('NextCloud Node', () => {
 				{ name: 'a 401', statusCode: 401, body: ocsUnauthorisedResponse },
 				{ name: 'a 503', statusCode: 503, body: ocsMaintenanceResponse },
 				{ name: 'an empty OCS message', statusCode: 404, body: ocsEmptyMessageErrorResponse },
-				{ name: 'a body that is not OCS XML', statusCode: 502, body: '<html>Bad Gateway</html>' },
+				{ name: 'a body that is not OCS XML', statusCode: 404, body: '<html>Not Found</html>' },
+				{ name: 'a body that is not XML', statusCode: 400, body: 'Bad Request' },
 			])('keeps the n8n error for $name', async ({ statusCode, body }) => {
 				const { executeFunctions, requestWithAuthentication } = buildExecuteFunctions({
 					parameters,
 				});
 				const error = httpError(executeFunctions.getNode(), statusCode, body);
+				requestWithAuthentication.mockRejectedValue(error);
+
+				await expect(executeNode(executeFunctions)).rejects.toBe(error);
+			});
+
+			it('keeps the n8n error when Nextcloud cannot be reached', async () => {
+				const { executeFunctions, requestWithAuthentication } = buildExecuteFunctions({
+					parameters,
+				});
+				const error = new NodeApiError(
+					executeFunctions.getNode(),
+					new Error('connect ECONNREFUSED') as unknown as JsonObject,
+				);
 				requestWithAuthentication.mockRejectedValue(error);
 
 				await expect(executeNode(executeFunctions)).rejects.toBe(error);
