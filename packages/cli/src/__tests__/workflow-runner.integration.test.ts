@@ -1812,6 +1812,35 @@ describe('enqueueExecution', () => {
 		);
 	});
 
+	it('enqueues the job only after workflowExecuteBefore has finished', async () => {
+		vi.spyOn(runner, 'processError').mockResolvedValue();
+		let startHookDone = false;
+		vi.spyOn(ExecutionLifecycleHooks, 'getLifecycleHooksForScalingMain').mockReturnValueOnce(
+			mock<core.ExecutionLifecycleHooks>({
+				runHook: vi.fn(async () => {
+					await new Promise(setImmediate);
+					startHookDone = true;
+				}),
+			}),
+		);
+		let startHookDoneAtEnqueue: boolean | undefined;
+		addJob.mockImplementationOnce(async () => {
+			startHookDoneAtEnqueue = startHookDone;
+			throw new Error('stop for test purposes');
+		});
+		const data = mock<IWorkflowExecutionDataProcess>({
+			workflowData: { nodes: [], staticData: {} },
+			executionData: undefined,
+		});
+
+		// @ts-expect-error Private method
+		await expect(runner.enqueueExecution('1', 'workflow-xyz', data)).rejects.toThrow(
+			'stop for test purposes',
+		);
+
+		expect(startHookDoneAtEnqueue).toBe(true);
+	});
+
 	describe('when the start fails on main', () => {
 		const runHook = vi.fn().mockResolvedValue(undefined);
 		const data = mock<IWorkflowExecutionDataProcess>({
