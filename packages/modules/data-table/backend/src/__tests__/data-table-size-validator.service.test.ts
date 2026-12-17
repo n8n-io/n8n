@@ -222,6 +222,65 @@ describe('DataTableSizeValidator', () => {
 		});
 	});
 
+	describe('recordGrowth', () => {
+		const MB = 1024 * 1024;
+		const time1 = new Date('2024-01-01T00:00:00Z');
+		const time2 = new Date('2024-01-01T00:00:00.500Z');
+
+		const sizeData = (totalBytes: number, measurement: 'allocated' | 'used') => ({
+			totalBytes,
+			measurement,
+			dataTables: {
+				dt1: { id: 'dt1', name: 'Table', projectId: 'p1', projectName: 'P', sizeBytes: totalBytes },
+			},
+		});
+
+		it('measures again after a write when the cache holds allocated storage', async () => {
+			fetchSizeFn
+				.mockResolvedValueOnce(sizeData(50 * MB, 'allocated'))
+				.mockResolvedValueOnce(sizeData(51 * MB, 'allocated'));
+			await validator.getCachedSizeData(fetchSizeFn, time1);
+
+			validator.recordGrowth('dt1', 1 * MB);
+
+			await expect(validator.getCachedSizeData(fetchSizeFn, time2)).resolves.toMatchObject({
+				totalBytes: 51 * MB,
+			});
+			expect(fetchSizeFn).toHaveBeenCalledTimes(2);
+		});
+
+		it('adds the estimate to cached used storage, so fast writes cannot pass the limit', async () => {
+			fetchSizeFn.mockResolvedValueOnce(sizeData(95 * MB, 'used'));
+			await validator.validateSize(fetchSizeFn, time1);
+
+			validator.recordGrowth('dt1', 3 * MB);
+			await expect(validator.validateSize(fetchSizeFn, time2)).resolves.toBeUndefined();
+			validator.recordGrowth('dt1', 2 * MB);
+
+			await expect(validator.validateSize(fetchSizeFn, time2)).rejects.toThrow(
+				'Data table size limit exceeded: 100MB used, limit is 100MB',
+			);
+			await expect(validator.getCachedSizeData(fetchSizeFn, time2)).resolves.toMatchObject({
+				totalBytes: 100 * MB,
+				dataTables: { dt1: { sizeBytes: 100 * MB } },
+			});
+			expect(fetchSizeFn).toHaveBeenCalledTimes(1);
+		});
+
+		it('replaces the estimate with the next scan after the cache duration', async () => {
+			fetchSizeFn
+				.mockResolvedValueOnce(sizeData(95 * MB, 'used'))
+				.mockResolvedValueOnce(sizeData(96 * MB, 'used'));
+			await validator.getCachedSizeData(fetchSizeFn, time1);
+			validator.recordGrowth('dt1', 3 * MB);
+
+			const afterCacheDuration = new Date('2024-01-01T00:00:01.001Z');
+			await expect(
+				validator.getCachedSizeData(fetchSizeFn, afterCacheDuration),
+			).resolves.toMatchObject({ totalBytes: 96 * MB });
+		});
+	});
+
 	describe('edge case: DB becomes full after initial check', () => {
 		it('should correctly handle DB becoming full between cached checks', async () => {
 			// This test verifies that the validator maintains consistency within cache windows.

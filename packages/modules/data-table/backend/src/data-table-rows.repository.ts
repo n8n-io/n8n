@@ -37,9 +37,11 @@ import {
 	escapeLikeSpecials,
 	extractInsertedIds,
 	extractReturningData,
+	getPostgresErrorCode,
 	isValidColumnName,
 	normalizeRows,
 	normalizeValueForDatabase,
+	POSTGRES_LOCK_NOT_AVAILABLE,
 	quoteIdentifier,
 	toSqliteGlobFromPercent,
 	toTableName,
@@ -47,6 +49,8 @@ import {
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 type QueryBuilder = SelectQueryBuilder<any>;
+
+const CLEAR_ROWS_LOCK_TIMEOUT_MS = 500;
 
 /**
  * Converts filter conditions to SQL WHERE clauses with parameters.
@@ -342,7 +346,7 @@ export class DataTableRowsRepository {
 		columns: DataTableColumn[],
 		returnData?: T,
 		trx?: EntityManager,
-	): Promise<T extends true ? DataTableRowReturn[] : true>;
+	): Promise<T extends true ? DataTableRowReturn[] : { affectedCount: number }>;
 	async updateRows(
 		dataTableId: string,
 		data: Record<string, DataTableColumnJsType | null>,
@@ -385,7 +389,7 @@ export class DataTableRowsRepository {
 			const result = await query.execute();
 
 			if (!returnData) {
-				return true;
+				return { affectedCount: result.affected ?? 0 };
 			}
 
 			if (useReturning) {
@@ -532,9 +536,80 @@ export class DataTableRowsRepository {
 		// oxlint-disable-next-line typescript/no-deprecated
 		return await withTransaction(this.dataSource.manager, trx, async (em) => {
 			const table = toTableName(dataTableId);
+
+			// DELETE leaves the disk space allocated. TRUNCATE gives it back at once.
+			if (this.dataSource.options.type === 'postgres') {
+				const truncated = await this.truncateRows(table, em);
+				if (truncated) return truncated;
+			}
+
 			const result = await em.createQueryBuilder().delete().from(table).execute();
 			return { deletedCount: result.affected ?? 0 };
 		});
+	}
+
+	/**
+	 * Returns null when another transaction holds the table for longer than the lock timeout.
+	 * A long wait for the exclusive lock would block every read that queues behind it.
+	 */
+	private async truncateRows(
+		table: DataTableUserTableName,
+		em: EntityManager,
+	): Promise<{ deletedCount: number } | null> {
+		const quotedTable = quoteIdentifier(table, 'postgres');
+		const savepoint = 'data_table_clear_rows';
+
+		// A failed statement aborts the caller's transaction. The savepoint keeps it usable
+		// for the DELETE fallback.
+		await em.query(`SAVEPOINT ${savepoint}`);
+		try {
+			const [{ lock_timeout: previousLockTimeout }]: Array<{ lock_timeout: string }> =
+				await em.query("SELECT current_setting('lock_timeout') AS lock_timeout");
+			await em.query(`SET LOCAL lock_timeout = ${CLEAR_ROWS_LOCK_TIMEOUT_MS}`);
+			// TRUNCATE does not return a row count, so lock before counting to keep the count exact.
+			await em.query(`LOCK TABLE ${quotedTable} IN ACCESS EXCLUSIVE MODE`);
+			const [{ count }]: Array<{ count: number | string }> = await em.query(
+				`SELECT COUNT(*) AS count FROM ${quotedTable}`,
+			);
+			await em.query(`TRUNCATE TABLE ${quotedTable}`);
+			await em.query("SELECT set_config('lock_timeout', $1, true)", [previousLockTimeout]);
+			await em.query(`RELEASE SAVEPOINT ${savepoint}`);
+			return { deletedCount: Number(count) };
+		} catch (error) {
+			await em.query(`ROLLBACK TO SAVEPOINT ${savepoint}`);
+			if (getPostgresErrorCode(error) === POSTGRES_LOCK_NOT_AVAILABLE) return null;
+			throw error;
+		}
+	}
+
+	/**
+	 * Postgres only. Reads every row of the given data tables, so the caller must keep
+	 * the timeout short and fall back when the scan fails.
+	 */
+	async measureUsedStorage(
+		dataTableIds: string[],
+		timeoutMs: number,
+		ctx: OperationContext,
+	): Promise<Map<string, number>> {
+		const sizes = new Map<string, number>();
+		if (dataTableIds.length === 0) return sizes;
+
+		const toLiteral = (value: string) => `'${value.replace(/'/g, "''")}'`;
+		const selects = dataTableIds.map((id) => {
+			const quotedTable = quoteIdentifier(toTableName(id), 'postgres');
+			return `SELECT ${toLiteral(id)} AS data_table_id,
+				(SELECT COALESCE(SUM(pg_column_size(t.*)), 0) FROM ${quotedTable} AS t)
+				+ pg_indexes_size(${toLiteral(quotedTable)}::regclass) AS table_bytes`;
+		});
+
+		const em = this.table.managerFor(ctx);
+		await em.query(`SET LOCAL statement_timeout = ${Number(timeoutMs)}`);
+		const rows: Array<{ data_table_id: string; table_bytes: number | string }> = await em.query(
+			selects.join('\nUNION ALL\n'),
+		);
+
+		for (const row of rows) sizes.set(row.data_table_id, Number(row.table_bytes));
+		return sizes;
 	}
 
 	private async getAffectedRowsForUpdate<T extends boolean>(

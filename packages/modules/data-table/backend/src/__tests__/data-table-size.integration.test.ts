@@ -2,13 +2,16 @@ import { createTeamProject, linkUserToProject, testDb, testModules } from '@n8n/
 import { GlobalConfig } from '@n8n/config';
 import { GLOBAL_MEMBER_ROLE, GLOBAL_OWNER_ROLE, type Project, type User } from '@n8n/db';
 import { Container } from '@n8n/di';
+import { randomBytes } from 'node:crypto';
 
 import { createUser } from './fixtures/users';
 
+import { DataTableRowsRepository } from '../data-table-rows.repository';
 import { DataTableSizeValidator } from '../data-table-size-validator.service';
 import { DataTableRepository } from '../data-table.repository';
 import { DataTableService } from '../data-table.service';
 import { DataTableValidationError } from '../errors/data-table-validation.error';
+import { toTableName } from '../utils/sql-utils';
 
 beforeAll(async () => {
 	await testModules.loadModules(['data-table'], {
@@ -444,6 +447,182 @@ describe('Data Table Size Tests', () => {
 			// Cleanup
 			mockReset.mockRestore();
 			mockFindDataTablesSize.mockRestore();
+		});
+	});
+
+	describe('storage after deleting rows', () => {
+		const dbType = Container.get(GlobalConfig).database.type;
+		const config = Container.get(GlobalConfig).dataTable;
+		const originalConfig = { ...config };
+		const ALWAYS_SCAN = 0;
+		const NEVER_SCAN = Number.MAX_SAFE_INTEGER;
+
+		const ROW_COUNT = 2000;
+		const deleteOldestHalf = { columnName: 'n', condition: 'lte', value: ROW_COUNT / 2 } as const;
+
+		afterEach(() => {
+			Object.assign(config, originalConfig);
+			vi.restoreAllMocks();
+		});
+
+		async function createTableWithRows(name: string) {
+			const { id } = await dataTableService.createDataTable(project1.id, {
+				name,
+				columns: [
+					{ name: 'n', type: 'number' },
+					{ name: 'text', type: 'string' },
+				],
+			});
+			const rows = Array.from({ length: ROW_COUNT }, (_, i) => ({
+				n: i + 1,
+				text: randomBytes(500).toString('hex'),
+			}));
+			await dataTableService.insertRows(id, project1.id, rows);
+			return id;
+		}
+
+		async function measure(scanThreshold: number) {
+			config.warningThreshold = scanThreshold;
+			return await dataTableRepository.findDataTablesSize();
+		}
+
+		describe.runIf(dbType === 'postgresdb')('on Postgres', () => {
+			it('reports less used storage after deleting rows, while the allocated storage stays', async () => {
+				const id = await createTableWithRows('delete-rows');
+				const allocatedBefore = await measure(NEVER_SCAN);
+				const usedBefore = await measure(ALWAYS_SCAN);
+
+				await dataTableService.deleteRows(id, project1.id, {
+					filter: { type: 'and', filters: [deleteOldestHalf] },
+				});
+
+				const allocatedAfter = await measure(NEVER_SCAN);
+				const usedAfter = await measure(ALWAYS_SCAN);
+				expect(allocatedBefore.measurement).toBe('allocated');
+				expect(usedAfter.measurement).toBe('used');
+				expect(allocatedAfter.totalBytes).toBe(allocatedBefore.totalBytes);
+				expect(usedAfter.totalBytes).toBeLessThan(usedBefore.totalBytes * 0.6);
+				expect(usedAfter.dataTables[id].sizeBytes).toBe(usedAfter.totalBytes);
+			});
+
+			it('accepts inserts again after rows are deleted at the limit', async () => {
+				const id = await createTableWithRows('at-limit');
+				config.maxSize = (await measure(ALWAYS_SCAN)).totalBytes;
+				config.warningThreshold = ALWAYS_SCAN;
+				Container.get(DataTableSizeValidator).reset();
+
+				await expect(
+					dataTableService.insertRows(id, project1.id, [{ n: 0, text: 'blocked' }]),
+				).rejects.toThrow(DataTableValidationError);
+
+				await dataTableService.deleteRows(id, project1.id, {
+					filter: { type: 'and', filters: [deleteOldestHalf] },
+				});
+
+				await expect(
+					dataTableService.insertRows(id, project1.id, [{ n: 0, text: 'accepted' }]),
+				).resolves.toEqual({ success: true, insertedRows: 1 });
+			});
+
+			it('counts values stored outside the row and the index of an empty table', async () => {
+				const { id: emptyId } = await dataTableService.createDataTable(project1.id, {
+					name: 'empty',
+					columns: [{ name: 'text', type: 'string' }],
+				});
+				const { id: largeValueId } = await dataTableService.createDataTable(project1.id, {
+					name: 'large-value',
+					columns: [{ name: 'text', type: 'string' }],
+				});
+				await dataTableService.insertRows(largeValueId, project1.id, [
+					{ text: randomBytes(100_000).toString('base64') },
+				]);
+
+				const used = await measure(ALWAYS_SCAN);
+
+				expect(used.measurement).toBe('used');
+				expect(used.dataTables[emptyId].sizeBytes).toBeGreaterThanOrEqual(8192);
+				expect(used.dataTables[largeValueId].sizeBytes).toBeGreaterThan(100_000);
+			});
+
+			it('uses allocated storage under the warning threshold', async () => {
+				await createTableWithRows('under-threshold');
+				const scan = vi.spyOn(Container.get(DataTableRowsRepository), 'measureUsedStorage');
+
+				const result = await measure(NEVER_SCAN);
+
+				expect(result.measurement).toBe('allocated');
+				expect(scan).not.toHaveBeenCalled();
+			});
+
+			it('uses allocated storage for 10 minutes after the scan times out', async () => {
+				await createTableWithRows('scan-timeout');
+				// Starts at the epoch, so the pause has ended for the tests that follow.
+				const now = vi.spyOn(Date, 'now').mockReturnValue(0);
+				const scan = vi
+					.spyOn(Container.get(DataTableRowsRepository), 'measureUsedStorage')
+					.mockRejectedValueOnce(
+						Object.assign(new Error('canceling statement due to statement timeout'), {
+							driverError: { code: '57014' },
+						}),
+					);
+
+				expect((await measure(ALWAYS_SCAN)).measurement).toBe('allocated');
+				now.mockReturnValue(10 * 60 * 1000 - 1);
+				expect((await measure(ALWAYS_SCAN)).measurement).toBe('allocated');
+				now.mockReturnValue(10 * 60 * 1000);
+				expect((await measure(ALWAYS_SCAN)).measurement).toBe('used');
+				expect(scan).toHaveBeenCalledTimes(2);
+			});
+
+			it('clears a table by giving its storage back and keeps the row ids going', async () => {
+				const id = await createTableWithRows('clear');
+				const allocatedBefore = await measure(NEVER_SCAN);
+
+				await expect(dataTableService.clearRows(id, project1.id)).resolves.toEqual({
+					deletedCount: ROW_COUNT,
+				});
+
+				const allocatedAfter = await measure(NEVER_SCAN);
+				expect(allocatedAfter.totalBytes).toBeLessThan(allocatedBefore.totalBytes / 10);
+				await expect(
+					dataTableService.insertRows(id, project1.id, [{ n: 1, text: 'new' }], 'id'),
+				).resolves.toEqual([{ id: ROW_COUNT + 1 }]);
+			});
+
+			it('clears a table with DELETE when another transaction holds it', async () => {
+				const id = await createTableWithRows('clear-locked');
+				const otherTransaction = dataTableRepository.manager.connection.createQueryRunner();
+				await otherTransaction.connect();
+				await otherTransaction.startTransaction();
+				const schema = Container.get(GlobalConfig).database.postgresdb.schema;
+				await otherTransaction.query(`SELECT 1 FROM "${schema}"."${toTableName(id)}" LIMIT 1`);
+
+				try {
+					await expect(dataTableService.clearRows(id, project1.id)).resolves.toEqual({
+						deletedCount: ROW_COUNT,
+					});
+				} finally {
+					await otherTransaction.commitTransaction();
+					await otherTransaction.release();
+				}
+
+				const { count } = await dataTableService.getManyRowsAndCount(id, project1.id, {});
+				expect(count).toBe(0);
+			});
+		});
+
+		describe.runIf(dbType === 'sqlite')('on SQLite', () => {
+			it('reports less storage after deleting rows', async () => {
+				const id = await createTableWithRows('delete-rows');
+				const before = await measure(ALWAYS_SCAN);
+
+				await dataTableService.deleteRows(id, project1.id, {
+					filter: { type: 'and', filters: [deleteOldestHalf] },
+				});
+
+				const after = await measure(ALWAYS_SCAN);
+				expect(after.totalBytes).toBeLessThan(before.totalBytes * 0.6);
+			});
 		});
 	});
 });

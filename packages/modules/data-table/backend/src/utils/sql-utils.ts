@@ -381,3 +381,11 @@ export function toTableName(dataTableId: string): DataTableUserTableName {
 export function toTableId(tableName: DataTableUserTableName) {
 	return tableName.replace(/.*data_table_user_/, '');
 }
+
+export const POSTGRES_QUERY_CANCELED = '57014';
+export const POSTGRES_LOCK_NOT_AVAILABLE = '55P03';
+
+export function getPostgresErrorCode(error: unknown): string | undefined {
+	const driverError = (error as { driverError?: { code?: unknown } } | null)?.driverError;
+	return typeof driverError?.code === 'string' ? driverError.code : undefined;
+}

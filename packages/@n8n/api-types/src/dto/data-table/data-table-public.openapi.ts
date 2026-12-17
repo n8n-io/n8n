@@ -12,8 +12,8 @@ export const dataTableFieldDocs = {
 	sizeBytes: {
 		type: 'integer',
 		description:
-			'Physical storage in bytes, including indexes and internal overhead. Not reduced ' +
-			'immediately by row deletion, and may be a few seconds stale.',
+			'Storage in bytes that the rows and indexes of the table use. Deleting rows reduces it. ' +
+			'The value may be a few seconds stale.',
 	},
 } as const satisfies Record<string, ZodOpenAPIMetadata>;
 

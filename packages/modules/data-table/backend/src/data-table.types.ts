@@ -1,6 +1,13 @@
-import type { FieldTypeMap } from 'n8n-workflow';
+import type { DataTablesSizeData, FieldTypeMap } from 'n8n-workflow';
 
 export type DataTableUserTableName = `${string}data_table_user_${string}`;
+
+/** `allocated`: the disk space of the tables. `used`: the live rows and their indexes. */
+export type DataTableStorageMeasurement = 'allocated' | 'used';
+
+export type DataTablesStorageData = DataTablesSizeData & {
+	measurement?: DataTableStorageMeasurement;
+};
 
 export const columnTypeToFieldType: Record<string, keyof FieldTypeMap> = {
 	// eslint-disable-next-line id-denylist

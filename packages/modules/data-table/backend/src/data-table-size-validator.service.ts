@@ -6,13 +6,15 @@ import { DataTableSizeStatus, DataTablesSizeData } from 'n8n-workflow';
 
 import './data-table-events';
 
+import type { DataTablesStorageData } from './data-table.types';
 import { DataTableValidationError } from './errors/data-table-validation.error';
+import { getStorageWarningThreshold } from './utils/storage-quota';
 
 @Service()
 export class DataTableSizeValidator {
 	private lastCheck: Date | undefined;
-	private cachedSizeData: DataTablesSizeData | undefined;
-	private pendingCheck: Promise<DataTablesSizeData> | null = null;
+	private cachedSizeData: DataTablesStorageData | undefined;
+	private pendingCheck: Promise<DataTablesStorageData> | null = null;
 
 	constructor(
 		private readonly globalConfig: GlobalConfig,
@@ -32,7 +34,7 @@ export class DataTableSizeValidator {
 	}
 
 	async getCachedSizeData(
-		fetchSizeDataFn: () => Promise<DataTablesSizeData>,
+		fetchSizeDataFn: () => Promise<DataTablesStorageData>,
 		now = new Date(),
 	): Promise<DataTablesSizeData> {
 		// If there's a pending check, wait for it to complete
@@ -80,9 +82,7 @@ export class DataTableSizeValidator {
 	}
 
 	sizeToState(sizeBytes: number): DataTableSizeStatus {
-		const warningThreshold =
-			this.globalConfig.dataTable.warningThreshold ??
-			Math.floor(0.8 * this.globalConfig.dataTable.maxSize);
+		const warningThreshold = getStorageWarningThreshold(this.globalConfig.dataTable);
 
 		if (sizeBytes >= this.globalConfig.dataTable.maxSize) {
 			return 'error';
@@ -95,6 +95,32 @@ export class DataTableSizeValidator {
 	async getSizeStatus(fetchSizeFn: () => Promise<DataTablesSizeData>, now = new Date()) {
 		const size = await this.getCachedSizeData(fetchSizeFn, now);
 		return this.sizeToState(size.totalBytes);
+	}
+
+	/**
+	 * Call after a write that can add data. A new measurement is cheap for allocated
+	 * storage, but for used storage it is a full scan, so the estimate is added to the
+	 * cached size instead. The next scan replaces the estimate with the real size.
+	 */
+	recordGrowth(dataTableId: string, estimatedBytes: number) {
+		const cached = this.cachedSizeData;
+
+		if (cached?.measurement !== 'used') {
+			this.reset();
+			return;
+		}
+
+		const table = cached.dataTables[dataTableId];
+		this.cachedSizeData = {
+			...cached,
+			totalBytes: cached.totalBytes + estimatedBytes,
+			dataTables: table
+				? {
+						...cached.dataTables,
+						[dataTableId]: { ...table, sizeBytes: table.sizeBytes + estimatedBytes },
+					}
+				: cached.dataTables,
+		};
 	}
 
 	reset() {

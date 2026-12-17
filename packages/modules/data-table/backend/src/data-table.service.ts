@@ -319,37 +319,40 @@ export class DataTableService {
 			async () => await this.dataTableRepository.findDataTablesSize(),
 		);
 
-		const insertedRowCount = await this.transactionRunner.run({}, async (ctx) => {
-			const columns = await this.dataTableColumnRepository.getColumnsInContext(dataTableId, ctx);
-			let estimatedBytes = 0;
-			let insertedRows = 0;
+		const { insertedRowCount, estimatedBytes } = await this.transactionRunner.run(
+			{},
+			async (ctx) => {
+				const columns = await this.dataTableColumnRepository.getColumnsInContext(dataTableId, ctx);
+				let estimatedBytes = 0;
+				let insertedRows = 0;
 
-			for await (const rowsBatch of rowBatches) {
-				const transformedRows = this.validateAndTransformRows(rowsBatch, columns);
+				for await (const rowsBatch of rowBatches) {
+					const transformedRows = this.validateAndTransformRows(rowsBatch, columns);
 
-				estimatedBytes += this.estimateRowsSize(transformedRows);
-				if (estimatedBytes > remainingBytes) {
-					throw new DataTableValidationError(
-						'Data table size limit exceeded: this file is too large for the remaining storage. No rows were imported.',
+					estimatedBytes += this.estimateRowsSize(transformedRows);
+					if (estimatedBytes > remainingBytes) {
+						throw new DataTableValidationError(
+							'Data table size limit exceeded: this file is too large for the remaining storage. No rows were imported.',
+						);
+					}
+
+					const result = await this.dataTableRowsRepository.insertRowsInContext(
+						dataTableId,
+						transformedRows,
+						columns,
+						'count',
+						ctx,
 					);
+
+					insertedRows += result.insertedRows;
 				}
 
-				const result = await this.dataTableRowsRepository.insertRowsInContext(
-					dataTableId,
-					transformedRows,
-					columns,
-					'count',
-					ctx,
-				);
-
-				insertedRows += result.insertedRows;
-			}
-
-			return insertedRows;
-		});
+				return { insertedRowCount: insertedRows, estimatedBytes };
+			},
+		);
 
 		if (insertedRowCount > 0) {
-			this.dataTableSizeValidator.reset();
+			this.dataTableSizeValidator.recordGrowth(dataTableId, estimatedBytes);
 
 			await this.dataTableRepository.touchUpdatedAt(dataTableId);
 		}
@@ -552,20 +555,23 @@ export class DataTableService {
 		await this.validateDataTableSize();
 		await this.validateDataTableExists(dataTableId, projectId);
 
-		const result = await this.dataTableColumnRepository.manager.transaction(async (trx) => {
-			const columns = await this.dataTableColumnRepository.getColumns(dataTableId, trx);
-			const transformedRows = this.validateAndTransformRows(rows, columns);
+		const { result, estimatedBytes } = await this.dataTableColumnRepository.manager.transaction(
+			async (trx) => {
+				const columns = await this.dataTableColumnRepository.getColumns(dataTableId, trx);
+				const transformedRows = this.validateAndTransformRows(rows, columns);
 
-			return await this.dataTableRowsRepository.insertRows(
-				dataTableId,
-				transformedRows,
-				columns,
-				returnType,
-				trx,
-			);
-		});
+				const inserted = await this.dataTableRowsRepository.insertRows(
+					dataTableId,
+					transformedRows,
+					columns,
+					returnType,
+					trx,
+				);
+				return { result: inserted, estimatedBytes: this.estimateRowsSize(transformedRows) };
+			},
+		);
 
-		this.dataTableSizeValidator.reset();
+		this.dataTableSizeValidator.recordGrowth(dataTableId, estimatedBytes);
 
 		await this.dataTableRepository.touchUpdatedAt(dataTableId);
 
@@ -610,6 +616,7 @@ export class DataTableService {
 		await this.validateDataTableSize();
 		await this.validateDataTableExists(dataTableId, projectId);
 
+		let estimatedBytes = 0;
 		const result = await this.dataTableColumnRepository.manager.transaction(async (trx) => {
 			const columns = await this.dataTableColumnRepository.getColumns(dataTableId, trx);
 			const { data, filter } = this.validateAndTransformUpdateParams(dto, columns);
@@ -634,6 +641,7 @@ export class DataTableService {
 			);
 
 			if (updated.length > 0) {
+				estimatedBytes = updated.length * estimateSingleRowSize(data);
 				return returnData ? updated : true;
 			}
 
@@ -645,11 +653,12 @@ export class DataTableService {
 				returnData ? 'all' : 'id',
 				trx,
 			);
+			estimatedBytes = estimateSingleRowSize(data);
 			return returnData ? inserted : true;
 		});
 
 		if (!dryRun) {
-			this.dataTableSizeValidator.reset();
+			this.dataTableSizeValidator.recordGrowth(dataTableId, estimatedBytes);
 
 			await this.dataTableRepository.touchUpdatedAt(dataTableId);
 		}
@@ -718,6 +727,7 @@ export class DataTableService {
 		await this.validateDataTableSize();
 		await this.validateDataTableExists(dataTableId, projectId);
 
+		let estimatedBytes = 0;
 		const result = await this.dataTableColumnRepository.manager.transaction(async (trx) => {
 			const columns = await this.dataTableColumnRepository.getColumns(dataTableId, trx);
 			const { data, filter } = this.validateAndTransformUpdateParams(dto, columns);
@@ -732,18 +742,34 @@ export class DataTableService {
 				);
 			}
 
-			return await this.dataTableRowsRepository.updateRows(
+			// Counts the full new row and not the change, so the estimate errs towards refusing writes early.
+			if (returnData) {
+				const updated = await this.dataTableRowsRepository.updateRows(
+					dataTableId,
+					data,
+					filter,
+					columns,
+					true,
+					trx,
+				);
+				estimatedBytes = updated.length * estimateSingleRowSize(data);
+				return updated;
+			}
+
+			const { affectedCount } = await this.dataTableRowsRepository.updateRows(
 				dataTableId,
 				data,
 				filter,
 				columns,
-				returnData,
+				false,
 				trx,
 			);
+			estimatedBytes = affectedCount * estimateSingleRowSize(data);
+			return true as const;
 		});
 
 		if (!dryRun) {
-			this.dataTableSizeValidator.reset();
+			this.dataTableSizeValidator.recordGrowth(dataTableId, estimatedBytes);
 
 			await this.dataTableRepository.touchUpdatedAt(dataTableId);
 		}

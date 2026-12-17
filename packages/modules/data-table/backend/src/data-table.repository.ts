@@ -5,29 +5,49 @@ import {
 } from '@n8n/api-types';
 import { Logger } from '@n8n/backend-common';
 import { GlobalConfig } from '@n8n/config';
-import { parseListQuerySortBy, Project, withTransaction } from '@n8n/db';
+import { Time } from '@n8n/constants';
+import { parseListQuerySortBy, Project, TransactionRunner, withTransaction } from '@n8n/db';
 import { Service } from '@n8n/di';
 import { DataSource, EntityManager, In, Repository, SelectQueryBuilder } from '@n8n/typeorm';
 import { DATA_TABLE_SYSTEM_COLUMNS, DATA_TABLE_SYSTEM_TESTING_COLUMN } from 'n8n-workflow';
 import { UnexpectedError } from '@n8n/errors';
-import type { DataTableInfo, DataTablesSizeData } from 'n8n-workflow';
+import type { DataTableInfo } from 'n8n-workflow';
 
 import { DataTableColumn } from './data-table-column.entity';
+import { DataTableRowsRepository } from './data-table-rows.repository';
 import { DataTableDDLService } from './persistence/data-table-ddl';
 import { DataTable } from './data-table.entity';
-import { DataTableUserTableName } from './data-table.types';
+import type {
+	DataTablesStorageData,
+	DataTableStorageMeasurement,
+	DataTableUserTableName,
+} from './data-table.types';
 import { DataTableNameConflictError } from './errors/data-table-name-conflict.error';
 import { DataTableSystemColumnNameConflictError } from './errors/data-table-system-column-name-conflict.error';
 import { DataTableValidationError } from './errors/data-table-validation.error';
-import { isValidColumnName, toTableId, toTableName } from './utils/sql-utils';
+import {
+	getPostgresErrorCode,
+	isValidColumnName,
+	POSTGRES_QUERY_CANCELED,
+	toTableId,
+	toTableName,
+} from './utils/sql-utils';
+import { getStorageWarningThreshold } from './utils/storage-quota';
+
+const USED_STORAGE_SCAN_TIMEOUT_MS = 2 * Time.seconds.toMilliseconds;
+const USED_STORAGE_SCAN_PAUSE_AFTER_TIMEOUT_MS = 10 * Time.minutes.toMilliseconds;
 
 @Service()
 export class DataTableRepository extends Repository<DataTable> {
+	private usedStorageScanPausedUntil = 0;
+
 	constructor(
 		dataSource: DataSource,
 		private ddlService: DataTableDDLService,
 		private readonly globalConfig: GlobalConfig,
 		private readonly logger: Logger,
+		private readonly dataTableRowsRepository: DataTableRowsRepository,
+		private readonly transactionRunner: TransactionRunner,
 	) {
 		super(DataTable, dataSource.manager);
 	}
@@ -309,9 +329,10 @@ export class DataTableRepository extends Repository<DataTable> {
 		} else if (['createdAt', 'updatedAt'].includes(field)) {
 			query.orderBy(`dataTable.${field}`, direction);
 		} else if (field === 'size') {
+			// Sorts by allocated storage: the used storage needs a full scan, too slow for each list request.
 			query
 				.leftJoin(
-					`(${this.getDataTableSizeQuery()})`,
+					`(${this.getAllocatedStorageQuery()})`,
 					'size_data',
 					`size_data.table_name = '${toTableName('')}' || dataTable.id`,
 				)
@@ -357,11 +378,9 @@ export class DataTableRepository extends Repository<DataTable> {
 	private parseSize = (bytes: number | string | null): number =>
 		bytes === null ? 0 : typeof bytes === 'string' ? parseInt(bytes, 10) : bytes;
 
-	async findDataTablesSize(): Promise<DataTablesSizeData> {
-		const sizeMap = await this.getAllDataTablesSizeMap();
-
-		// Calculate total bytes for the whole instance
-		const totalBytes = Array.from(sizeMap.values()).reduce((sum, size) => sum + size, 0);
+	async findDataTablesSize(): Promise<DataTablesStorageData> {
+		const { sizeMap, measurement } = await this.measureStorage();
+		const totalBytes = sumSizes(sizeMap);
 
 		const query = this.createQueryBuilder('dt')
 			.leftJoinAndSelect('dt.project', 'p')
@@ -386,10 +405,62 @@ export class DataTableRepository extends Repository<DataTable> {
 		return {
 			totalBytes,
 			dataTables,
+			measurement,
 		};
 	}
 
-	private getDataTableSizeQuery() {
+	/**
+	 * The allocated storage is never smaller than the used storage. Under the warning
+	 * threshold it proves that the quota is not reached, so the full scan runs only above it.
+	 */
+	private async measureStorage(): Promise<{
+		sizeMap: Map<string, number>;
+		measurement: DataTableStorageMeasurement;
+	}> {
+		const allocated = await this.getAllocatedStorageMap();
+
+		if (
+			this.globalConfig.database.type !== 'postgresdb' ||
+			sumSizes(allocated) < getStorageWarningThreshold(this.globalConfig.dataTable) ||
+			Date.now() < this.usedStorageScanPausedUntil
+		) {
+			return { sizeMap: allocated, measurement: 'allocated' };
+		}
+
+		const used = await this.scanUsedStorage([...allocated.keys()]);
+		return used
+			? { sizeMap: used, measurement: 'used' }
+			: { sizeMap: allocated, measurement: 'allocated' };
+	}
+
+	private async scanUsedStorage(dataTableIds: string[]): Promise<Map<string, number> | null> {
+		try {
+			return await this.transactionRunner.run(
+				{},
+				async (ctx) =>
+					await this.dataTableRowsRepository.measureUsedStorage(
+						dataTableIds,
+						USED_STORAGE_SCAN_TIMEOUT_MS,
+						ctx,
+					),
+			);
+		} catch (error) {
+			if (getPostgresErrorCode(error) === POSTGRES_QUERY_CANCELED) {
+				// A scan that timed out will most likely time out again on the next writes.
+				this.usedStorageScanPausedUntil = Date.now() + USED_STORAGE_SCAN_PAUSE_AFTER_TIMEOUT_MS;
+				this.logger.warn('Data table used storage scan timed out, using allocated storage', {
+					pausedForMs: USED_STORAGE_SCAN_PAUSE_AFTER_TIMEOUT_MS,
+				});
+			} else {
+				this.logger.warn('Data table used storage scan failed, using allocated storage', {
+					error,
+				});
+			}
+			return null;
+		}
+	}
+
+	private getAllocatedStorageQuery() {
 		const dbType = this.globalConfig.database.type;
 		const tablePattern = toTableName('%');
 
@@ -427,8 +498,8 @@ export class DataTableRepository extends Repository<DataTable> {
 		return sql;
 	}
 
-	private async getAllDataTablesSizeMap(): Promise<Map<string, number>> {
-		const sql = this.getDataTableSizeQuery();
+	private async getAllocatedStorageMap(): Promise<Map<string, number>> {
+		const sql = this.getAllocatedStorageQuery();
 		const sizeMap = new Map<string, number>();
 		if (sql === '') return sizeMap;
 
@@ -447,4 +518,8 @@ export class DataTableRepository extends Repository<DataTable> {
 
 		return sizeMap;
 	}
+}
+
+function sumSizes(sizeMap: Map<string, number>): number {
+	return Array.from(sizeMap.values()).reduce((sum, size) => sum + size, 0);
 }
