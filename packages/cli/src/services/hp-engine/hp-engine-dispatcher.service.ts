@@ -192,6 +192,7 @@ export class HpEngineDispatcher {
 		await this.client.waitExecution(executionId, timeoutMs);
 		const record = await this.client.getExecution(executionId);
 		if (!record) return undefined;
+		if (this.client.fromRemoteWorkflowId(record.workflowId) === null) return undefined;
 
 		return {
 			mode: executionMode,
@@ -215,12 +216,14 @@ export class HpEngineDispatcher {
 	): Promise<IExecutionResponse | IExecutionBase | undefined> {
 		const record = await this.client.getExecution(executionId);
 		if (!record) return undefined;
-		if (!workflowIds.includes(record.workflowId)) return undefined;
+
+		const localWorkflowId = this.client.fromRemoteWorkflowId(record.workflowId);
+		if (!localWorkflowId || !workflowIds.includes(localWorkflowId)) return undefined;
 
 		const startedAt = new Date(record.startedAtMs);
 		const base: IExecutionBase = {
 			id: record.executionId,
-			workflowId: record.workflowId,
+			workflowId: localWorkflowId,
 			mode: toN8nMode(record.mode),
 			status: toN8nStatus(record.status),
 			// oxlint-disable-next-line typescript/no-deprecated -- Preserve n8n execution response format.
@@ -236,8 +239,8 @@ export class HpEngineDispatcher {
 		}
 
 		const workflowSnapshot = this.workflowSnapshots.get(executionId) ?? {
-			id: record.workflowId,
-			name: record.workflowId,
+			id: localWorkflowId,
+			name: localWorkflowId,
 			active: true,
 			isArchived: false,
 			nodes: [],

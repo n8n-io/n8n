@@ -255,4 +255,12 @@ export class EngineConfig {
 	 */
 	@Env('N8N_HP_ENGINE_TIMEOUT_MS', positiveIntSchema.max(2147483647))
 	hpEngineTimeoutMs: number = 15_000;
+
+	/**
+	 * Tenant identifier sent in the `X-Tenant-Id` header on requests to the external
+	 * HP Engine (`wfrt-rs`) server. Set a distinct value for each n8n instance that
+	 * shares one `wfrt-rs` server.
+	 */
+	@Env('N8N_HP_ENGINE_TENANT_ID')
+	hpEngineTenantId: string = '';
 }
