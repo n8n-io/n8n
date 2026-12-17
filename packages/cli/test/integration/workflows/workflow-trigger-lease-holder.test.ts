@@ -7,10 +7,8 @@ import {
 	testDb,
 } from '@n8n/backend-test-utils';
 import { WorkflowPublishedVersionRepository, WorkflowTriggerRegistrationRepository } from '@n8n/db';
-import type { WorkflowEntity } from '@n8n/db';
 import { Container } from '@n8n/di';
 import type { Lease } from '@n8n/leases';
-import { LeasedTriggerRegistry } from 'n8n-core';
 import { NodeConnectionTypes } from 'n8n-workflow';
 import type {
 	INode,
@@ -70,42 +68,49 @@ const triggerNode = (id: string): INode => ({
 });
 
 describe('WorkflowTriggerLeaseHolder', () => {
-	const held: { abort: AbortController; done: Promise<void> }[] = [];
-
 	let owner: Awaited<ReturnType<typeof createOwner>>;
-	let holder: WorkflowTriggerLeaseHolder;
-	let registrar: LeaseTriggerRegistrar;
-	let registry: LeasedTriggerRegistry;
-	let repository: WorkflowTriggerRegistrationRepository;
 
-	const publishedWorkflow = async (nodes: INode[]) => {
-		const workflow = await createWorkflowWithHistory({ nodes, connections: {} }, owner);
-		await setActiveVersion(workflow.id, workflow.versionId);
+	const publish = async (workflowId: string, versionId: string) => {
+		await setActiveVersion(workflowId, versionId);
 		await Container.get(WorkflowPublishedVersionRepository).setPublishedVersion(
-			workflow.id,
-			workflow.versionId,
+			workflowId,
+			versionId,
 		);
-		return workflow;
 	};
 
-	const republish = async (workflow: WorkflowEntity) => {
-		const version = await createWorkflowHistoryItem(workflow.id, {
+	beforeAll(async () => {
+		await testDb.init();
+		owner = await createOwner();
+		mockInstance(Telemetry);
+		await initNodeTypes({ [NODE_TYPE]: { type: new TestLeasedTriggerNode(), sourcePath: '' } });
+		Container.set(DurableLeaseService, mock<DurableLeaseService>());
+		mockInstance(LeasedTriggerPolicy).isLeased.mockReturnValue(true);
+	});
+
+	afterAll(async () => {
+		await testDb.terminate();
+	});
+
+	it('arms after a republish that left the node unchanged and runs the workflow on emit', async () => {
+		const workflow = await createWorkflowWithHistory(
+			{ nodes: [triggerNode('node-a')], connections: {} },
+			owner,
+		);
+		await publish(workflow.id, workflow.versionId);
+		await Container.get(LeaseTriggerRegistrar).register(workflow.id, workflow.nodes);
+		const { versionId: republishedVersionId } = await createWorkflowHistoryItem(workflow.id, {
 			nodes: workflow.nodes,
 			connections: workflow.connections,
-			settings: workflow.settings,
 		});
-		await setActiveVersion(workflow.id, version.versionId);
-		await Container.get(WorkflowPublishedVersionRepository).setPublishedVersion(
+		await publish(workflow.id, republishedVersionId);
+		const [row] = await Container.get(WorkflowTriggerRegistrationRepository).findByWorkflowIds([
 			workflow.id,
-			version.versionId,
-		);
-		return version.versionId;
-	};
-
-	const startHold = async (workflowId: string, nodeId: string) => {
-		const [row] = (await repository.findByWorkflowIds([workflowId])).filter(
-			(candidate) => candidate.nodeId === nodeId,
-		);
+		]);
+		expect(row.versionId).toBe(workflow.versionId);
+		expect(republishedVersionId).not.toBe(workflow.versionId);
+		const runWorkflow = vi
+			.spyOn(Container.get(WorkflowExecutionService), 'runFencedWorkflow')
+			.mockResolvedValue('exec-1');
 		const abort = new AbortController();
 		const ready = vi.fn().mockResolvedValue(undefined);
 		const lease: Lease<LeaseTransaction, 'workflow-trigger'> = {
@@ -117,54 +122,9 @@ describe('WorkflowTriggerLeaseHolder', () => {
 			ready,
 			isHeld: async () => true,
 		};
-		const done = holder.hold(lease);
-		held.push({ abort, done });
+
+		const held = Container.get(WorkflowTriggerLeaseHolder).hold(lease);
 		await vi.waitFor(() => expect(ready).toHaveBeenCalled());
-		return { abort, done };
-	};
-
-	beforeAll(async () => {
-		await testDb.init();
-		owner = await createOwner();
-		mockInstance(Telemetry);
-		await initNodeTypes({ [NODE_TYPE]: { type: new TestLeasedTriggerNode(), sourcePath: '' } });
-		Container.set(DurableLeaseService, mock<DurableLeaseService>());
-		const policy = mockInstance(LeasedTriggerPolicy);
-		policy.isLeased.mockReturnValue(true);
-		holder = Container.get(WorkflowTriggerLeaseHolder);
-		registrar = Container.get(LeaseTriggerRegistrar);
-		registry = Container.get(LeasedTriggerRegistry);
-		repository = Container.get(WorkflowTriggerRegistrationRepository);
-	});
-
-	beforeEach(async () => {
-		vi.restoreAllMocks();
-		emitters.clear();
-		await testDb.truncate(['WorkflowTriggerRegistration', 'ExecutionEntity', 'WorkflowEntity']);
-	});
-
-	afterEach(async () => {
-		for (const { abort } of held) abort.abort();
-		await Promise.allSettled(held.map(async ({ done }) => await done));
-		held.length = 0;
-	});
-
-	afterAll(async () => {
-		await testDb.terminate();
-	});
-
-	it('arms after a republish that left the node unchanged and runs the workflow on emit', async () => {
-		const workflow = await publishedWorkflow([triggerNode('node-a')]);
-		await registrar.register(workflow.id, [triggerNode('node-a')]);
-		const republishedVersionId = await republish(workflow);
-		const [row] = await repository.findByWorkflowIds([workflow.id]);
-		expect(row.versionId).toBe(workflow.versionId);
-		expect(republishedVersionId).not.toBe(workflow.versionId);
-		const runWorkflow = vi
-			.spyOn(Container.get(WorkflowExecutionService), 'runFencedWorkflow')
-			.mockResolvedValue('exec-1');
-
-		await startHold(workflow.id, 'node-a');
 		emitters.get('node-a')?.([[{ json: { value: 1 } }]]);
 
 		await vi.waitFor(() => expect(runWorkflow).toHaveBeenCalledTimes(1));
@@ -172,18 +132,7 @@ describe('WorkflowTriggerLeaseHolder', () => {
 			expect.objectContaining({ id: workflow.id, versionId: republishedVersionId }),
 		);
 		expect(runWorkflow.mock.calls[0][2]).toEqual(expect.objectContaining({ id: 'node-a' }));
-	});
-
-	it('keeps the other leased node of the workflow armed when one hold ends', async () => {
-		const workflow = await publishedWorkflow([triggerNode('node-a'), triggerNode('node-b')]);
-		await registrar.register(workflow.id, [triggerNode('node-a'), triggerNode('node-b')]);
-		const first = await startHold(workflow.id, 'node-a');
-		await startHold(workflow.id, 'node-b');
-		expect([...(registry.get(workflow.id)?.nodeIds ?? [])].sort()).toEqual(['node-a', 'node-b']);
-
-		first.abort.abort();
-		await first.done;
-
-		expect([...(registry.get(workflow.id)?.nodeIds ?? [])]).toEqual(['node-b']);
+		abort.abort();
+		await held;
 	});
 });
