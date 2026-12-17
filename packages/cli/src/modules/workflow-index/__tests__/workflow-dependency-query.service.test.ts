@@ -106,6 +106,7 @@ describe('WorkflowDependencyQueryService', () => {
 
 			const result = await service.getResourceDependencies(['cred-1'], 'credential', user);
 
+			expect(dataTableRepository.findSummariesByIds).not.toHaveBeenCalled();
 			expect(workflowRepository.find).toHaveBeenCalledWith(
 				expect.objectContaining({ relations: { shared: { project: true } } }),
 			);
@@ -380,8 +381,8 @@ describe('WorkflowDependencyQueryService', () => {
 					publishedVersionId: null,
 				},
 			]);
-			sharedWorkflowRepository.findOwnerProjectsByWorkflowIds.mockResolvedValue(
-				new Map([['wf-1', mock({ id: 'project-1' })]]),
+			sharedWorkflowRepository.findOwnerProjectsByWorkflowIds.mockImplementation(async (ids) =>
+				ids.includes('wf-1') ? new Map([['wf-1', mock({ id: 'project-1' })]]) : new Map(),
 			);
 			dataTableRepository.find.mockResolvedValue([
 				mock({ id: 'dt-1', name: 'Orders', projectId: 'project-1' }),
@@ -398,6 +399,21 @@ describe('WorkflowDependencyQueryService', () => {
 				dependencies: [{ id: 'dt-1', name: 'Orders', type: 'dataTableId', projectId: 'project-1' }],
 				inaccessibleCount: 0,
 			});
+		});
+
+		it('keeps ID references when the same workflow also selects a table by name', async () => {
+			workflowFinderService.findWorkflowIdsWithScopeForUser.mockResolvedValue(new Set(['wf-1']));
+			dependencyRepository.findDependenciesForResources.mockResolvedValue([
+				mock({ workflowId: 'wf-1', dependencyType: 'dataTableId', dependencyKey: 'dt-4' }),
+				mock({ workflowId: 'wf-1', dependencyType: 'dataTableName', dependencyKey: 'orders' }),
+			]);
+			sharedWorkflowRepository.findOwnerProjectsByWorkflowIds.mockResolvedValue(
+				new Map([['wf-1', mock({ id: 'project-1' })]]),
+			);
+
+			const result = await service.getDependencyCounts(['wf-1'], 'workflow', user);
+
+			expect(result['wf-1'].dataTableId).toBe(2);
 		});
 
 		it('drops a name when the workflow has no owner project', async () => {
@@ -455,8 +471,21 @@ describe('WorkflowDependencyQueryService', () => {
 				expect(result['dt-2'].workflowParent).toBe(0);
 			});
 
+			it('skips the case variant lookup when no workflow references the name', async () => {
+				requestTables(['dt-1']);
+				dependencyRepository.findDataTableNameDependencies.mockResolvedValue([]);
+
+				const result = await service.getDependencyCounts(['dt-1'], 'dataTable', user);
+
+				expect(result).toEqual({});
+				expect(dataTableRepository.findSummariesByProjectIdsAndNames).not.toHaveBeenCalled();
+			});
+
 			it('does not count the workflow for an older table whose name differs only in case', async () => {
 				requestTables(['dt-3']);
+				dataTableRepository.findSummariesByProjectIdsAndNames.mockResolvedValue(
+					[...tablesNamedOrders].reverse(),
+				);
 
 				const result = await service.getDependencyCounts(['dt-3'], 'dataTable', user);
 
