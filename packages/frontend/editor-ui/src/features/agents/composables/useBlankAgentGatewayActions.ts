@@ -57,9 +57,10 @@ export function useBlankAgentGatewayActions(options: UseBlankAgentGatewayActions
 
 	watch(
 		isCandidate,
-		async (candidate) => {
+		(candidate) => {
 			if (!candidate) return;
-			await Promise.all([loadActions(), aiGatewayStore.fetchWallet()]);
+			if (adoptionNudgesStore.shouldShowNudges) void loadActions();
+			void aiGatewayStore.fetchWallet();
 		},
 		{ immediate: true },
 	);
@@ -76,7 +77,7 @@ export function useBlankAgentGatewayActions(options: UseBlankAgentGatewayActions
 
 	// Counts the control group too, which gets no card.
 	watch(
-		() => applicableChips.value.length > 0,
+		() => isCandidate.value && (aiGatewayStore.balance ?? 0) > 0,
 		(applies) => {
 			if (applies) adoptionNudgesStore.trackExposure('blank_agent');
 		},
