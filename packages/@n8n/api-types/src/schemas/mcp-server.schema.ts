@@ -355,15 +355,44 @@ export const mcpServerPublishStateSchema = z.object({
 });
 export type McpServerPublishState = z.infer<typeof mcpServerPublishStateSchema>;
 
+const eventFilterName = z.string().regex(/^[a-zA-Z_][a-zA-Z0-9_-]{0,63}$/);
+const eventFilter = z
+	.strictObject({
+		name: eventFilterName,
+		type: z.enum(['string', 'number', 'boolean']),
+		allowedValues: z
+			.array(z.union([z.string().min(1).max(128), z.number()]))
+			.min(1)
+			.max(20)
+			.optional(),
+	})
+	.refine(
+		({ type, allowedValues }) =>
+			!allowedValues ||
+			(new Set(allowedValues).size === allowedValues.length &&
+				allowedValues.every((value) => typeof value === type)),
+	);
+export type McpServerEventFilter = z.infer<typeof eventFilter>;
+
+/** A field name on its own is an unrestricted string filter. */
+export function normalizeMcpServerEventFilter(
+	filter: string | McpServerEventFilter,
+): McpServerEventFilter {
+	return typeof filter === 'string' ? { name: filter, type: 'string' } : filter;
+}
+
 /** The ID of an event stays the same across versions, also when its name changes. */
 export const mcpServerEventDefinitionSchema = z.object({
 	id: z.uuid(),
 	name: z.string().regex(/^[a-zA-Z0-9_.-]{1,64}$/),
 	description: z.string().max(500),
 	filters: z
-		.array(z.string().regex(/^[a-zA-Z_][a-zA-Z0-9_-]{0,63}$/))
+		.array(z.union([eventFilterName, eventFilter]))
 		.max(10)
-		.refine((keys) => new Set(keys).size === keys.length, 'Filter keys must be unique.'),
+		.refine((filters) => {
+			const names = filters.map((filter) => normalizeMcpServerEventFilter(filter).name);
+			return new Set(names).size === names.length;
+		}, 'Filter keys must be unique.'),
 });
 export type McpServerEventDefinition = z.infer<typeof mcpServerEventDefinitionSchema>;
 

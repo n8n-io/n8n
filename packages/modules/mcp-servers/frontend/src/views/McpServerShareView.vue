@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import {
 	mcpServerSlugSchema,
+	normalizeMcpServerEventFilter,
 	type McpServerShare,
 	type McpServerShareClickClient,
 	type McpServerShareClickMethod,
@@ -216,7 +217,11 @@ function onPublicClick(payload: {
 							<N8nText v-if="event.filters.length" size="small" color="text-light">
 								{{
 									i18n.baseText('mcpServers.share.events.filters', {
-										interpolate: { fields: event.filters.join(', ') },
+										interpolate: {
+											fields: event.filters
+												.map((filter) => normalizeMcpServerEventFilter(filter).name)
+												.join(', '),
+										},
 									})
 								}}
 							</N8nText>

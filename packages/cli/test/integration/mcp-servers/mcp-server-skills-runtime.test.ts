@@ -1,6 +1,10 @@
 import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/streamableHttp.js';
-import { CUSTOM_MCP_SERVERS_FLAG, CUSTOM_MCP_SERVERS_FLAG_VARIANT } from '@n8n/api-types';
+import {
+	CUSTOM_MCP_SERVERS_FLAG,
+	CUSTOM_MCP_SERVERS_FLAG_VARIANT,
+	type McpServerEventDefinition,
+} from '@n8n/api-types';
 import { Logger, ModuleRegistry } from '@n8n/backend-common';
 import {
 	clearMcpServerTables,
@@ -234,7 +238,7 @@ describe('Events of a custom MCP server', () => {
 	const poll = async (params: Record<string, unknown>) =>
 		await modernRequest(member, 'events/poll', { name, ...params }, extension);
 
-	async function publishEvent() {
+	async function publishEvent(filters: McpServerEventDefinition['filters'] = ['severity']) {
 		const admin = await createMember();
 		await linkUserToProject(admin, project, 'project:admin');
 		const agent = testServer.authAgentFor(admin);
@@ -244,7 +248,7 @@ describe('Events of a custom MCP server', () => {
 			.patch(path)
 			.send({
 				draftVersionId: current.body.data.draftVersionId,
-				events: [{ name, description: 'An incident opened', filters: ['severity'] }],
+				events: [{ name, description: 'An incident opened', filters }],
 			})
 			.expect(200);
 		await agent
@@ -293,6 +297,63 @@ describe('Events of a custom MCP server', () => {
 		});
 	});
 
+	it('matches any listed value per field and requires all fields to match without coercion', async () => {
+		await publishEvent([
+			{ name: 'severity', type: 'string', allowedValues: ['critical', 'high', 'warning'] },
+			'service',
+			{ name: 'production', type: 'boolean' },
+			{ name: 'retries', type: 'number', allowedValues: [0, 3] },
+		]);
+		const provider = Container.get(ModuleRegistry).context.get('mcp-servers')
+			?.mcpEventsProvider as McpEventsProvider;
+		const listed = await modernRequest(member, 'events/list', {}, extension);
+		const severity = { type: 'string', enum: ['critical', 'high', 'warning'] };
+		expect(listed.result).toMatchObject({
+			events: [
+				{
+					inputSchema: {
+						properties: { severity: { anyOf: [severity, { type: 'array', items: severity }] } },
+					},
+				},
+			],
+		});
+		const args = {
+			severity: ['high', 'critical'],
+			service: ['checkout', 'payments'],
+			production: false,
+			retries: 0,
+		};
+		const start = await poll({ arguments: args });
+		expect(start.result?.cursor).toEqual(expect.any(String));
+		const first = { severity: 'high', service: 'checkout', production: false, retries: 0 };
+		const last = { ...first, severity: 'critical', service: 'payments' };
+		for (const data of [
+			first,
+			{ ...first, production: 'false' },
+			{ ...first, retries: '0' },
+			{ ...first, severity: 'warning' },
+			{ ...first, service: 'other' },
+			last,
+		]) {
+			await provider.send(
+				mock<Workflow>({ id: 'wf' }),
+				{ serverId, eventName: name, data },
+				{ projectId: project.id },
+			);
+		}
+		const page = await poll({ arguments: args, cursor: start.result?.cursor });
+		expect(page.result).toMatchObject({ events: [{ data: first }, { data: last }] });
+		for (const invalid of [
+			{ severity: ['high', 'urgent'] },
+			{ service: [] },
+			{ production: 'false' },
+			{ retries: [0, '3'] },
+			{ retries: 1 },
+		]) {
+			expect((await poll({ arguments: invalid })).error?.code).toBe(-32602);
+		}
+	});
+
 	it('rejects an unknown filter, definition, or cursor rather than widening a subscription', async () => {
 		await publishEvent();
 		expect((await poll({ arguments: { typo: 'critical' } })).error?.code).toBe(-32602);
@@ -317,7 +378,14 @@ describe('Events of a custom MCP server', () => {
 					delivery: ['poll'],
 					inputSchema: {
 						type: 'object',
-						properties: { severity: { type: 'string' } },
+						properties: {
+							severity: {
+								anyOf: [
+									{ type: 'string' },
+									{ type: 'array', items: { type: 'string' }, minItems: 1, maxItems: 20 },
+								],
+							},
+						},
 						additionalProperties: false,
 					},
 					payloadSchema: { type: 'object' },

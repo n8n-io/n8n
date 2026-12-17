@@ -68,7 +68,22 @@ describe('MCP server DTOs', () => {
 			expect(update([]).data?.events).toEqual([]);
 		});
 
+		it('accepts typed filters alongside simple string fields', () => {
+			const filters = [
+				'order_id',
+				{ name: 'region', type: 'string', allowedValues: ['EU', 'US'] },
+				{ name: 'retryCount', type: 'number', allowedValues: [0, 1] },
+				{ name: 'paid', type: 'boolean' },
+			];
+			expect(update([{ ...event, filters }]).data?.events).toEqual([{ ...event, filters }]);
+		});
+
 		it.each([
+			{ filters: ['team', { name: 'team', type: 'string' }] },
+			{ filters: [{ name: 'region', type: 'string', allowedValues: ['EU', 'EU'] }] },
+			{ filters: [{ name: 'region', type: 'string', allowedValues: [] }] },
+			{ filters: [{ name: 'paid', type: 'boolean', allowedValues: ['true'] }] },
+			{ filters: [{ name: 'count', type: 'number', allowedValues: ['1'] }] },
 			{ name: '' },
 			{ name: 'new order' },
 			{ name: 'a'.repeat(65) },

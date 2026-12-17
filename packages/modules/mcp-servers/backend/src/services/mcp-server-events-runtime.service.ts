@@ -1,4 +1,4 @@
-import type { McpServerEventDefinition } from '@n8n/api-types';
+import { normalizeMcpServerEventFilter, type McpServerEventDefinition } from '@n8n/api-types';
 import { Service } from '@n8n/di';
 import { z } from 'zod/v3';
 
@@ -9,13 +9,26 @@ export const EVENTS_EXTENSION_ID = 'io.modelcontextprotocol/events';
 const NEXT_POLL_MS = 30_000;
 // Bound both the scan for a sparse filter and the size of a response with 64 KiB payloads.
 const PAGE_SIZE = 32;
+const MAX_FILTER_VALUES = 20;
+const scalar = z.union([z.string(), z.number().finite(), z.boolean()]);
 const pollParams = z.object({
 	name: z.string().min(1).max(64),
-	arguments: z.record(z.string()).nullish(),
+	arguments: z.record(z.union([scalar, z.array(scalar).min(1).max(MAX_FILTER_VALUES)])).nullish(),
 	cursor: z.string().max(64).nullish(),
 	maxEvents: z.number().int().positive().nullish(),
 	maxAgeMs: z.number().int().positive().nullish(),
 });
+
+function filterProperties(filters: McpServerEventDefinition['filters']) {
+	return Object.fromEntries(
+		filters.map((filter) => {
+			const { name, type, allowedValues } = normalizeMcpServerEventFilter(filter);
+			const item = { type, ...(allowedValues && { enum: allowedValues }) };
+			const list = { type: 'array', items: item, minItems: 1, maxItems: MAX_FILTER_VALUES };
+			return [name, { anyOf: [item, list] }];
+		}),
+	);
+}
 
 type Sdk = typeof import('@modelcontextprotocol/server');
 // Only the low-level server accepts extension methods.
@@ -34,7 +47,7 @@ export class McpServerEventsRuntime {
 				delivery: ['poll'],
 				inputSchema: {
 					type: 'object',
-					properties: Object.fromEntries(filters.map((key) => [key, { type: 'string' }])),
+					properties: filterProperties(filters),
 					additionalProperties: false,
 				},
 				payloadSchema: { type: 'object' },
@@ -46,10 +59,24 @@ export class McpServerEventsRuntime {
 			if (!definition) {
 				throw new sdk.ProtocolError(-32023, 'Unknown event.', { kind: 'event' });
 			}
-			const filters = Object.entries(params.arguments ?? {});
-			if (filters.some(([key]) => !definition.filters.includes(key))) {
-				throw new sdk.ProtocolError(sdk.ProtocolErrorCode.InvalidParams, 'Unknown event filter.');
-			}
+			const fields = definition.filters.map(normalizeMcpServerEventFilter);
+			const filters = Object.entries(params.arguments ?? {}).map(([key, input]) => {
+				const field = fields.find(({ name }) => name === key);
+				if (!field) {
+					throw new sdk.ProtocolError(sdk.ProtocolErrorCode.InvalidParams, 'Unknown event filter.');
+				}
+				const values = Array.isArray(input) ? input : [input];
+				const allowed = field.allowedValues && new Set<unknown>(field.allowedValues);
+				if (
+					values.some((value) => typeof value !== field.type || (allowed && !allowed.has(value)))
+				) {
+					throw new sdk.ProtocolError(
+						sdk.ProtocolErrorCode.InvalidParams,
+						`Invalid value for filter ${key}.`,
+					);
+				}
+				return { key, values: new Set<unknown>(values) };
+			});
 			const { id, name } = definition;
 			// A new subscription starts at the current position, even if the log is empty.
 			if (params.cursor === undefined || params.cursor === null) {
@@ -79,7 +106,9 @@ export class McpServerEventsRuntime {
 				position = row.id;
 				scanned++;
 				if (
-					!filters.every(([key, value]) => Object.hasOwn(row.data, key) && row.data[key] === value)
+					!filters.every(
+						({ key, values }) => Object.hasOwn(row.data, key) && values.has(row.data[key]),
+					)
 				)
 					continue;
 				if (row.createdAt.getTime() < oldest) {

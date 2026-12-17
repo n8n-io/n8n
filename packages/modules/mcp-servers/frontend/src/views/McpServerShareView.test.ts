@@ -141,13 +141,18 @@ describe('McpServerShareView', () => {
 				...detailShare,
 				tools: [],
 				events: [
-					{ id: 'e1', name: 'order.created', description: 'New order', filters: ['region'] },
+					{
+						id: 'e1',
+						name: 'order.created',
+						description: 'New order',
+						filters: ['region', { name: 'priority', type: 'number', allowedValues: [1, 2] }],
+					},
 				],
 			});
 			await renderPage();
 			expect(screen.getByText('order.created')).toBeInTheDocument();
 			expect(screen.getByText('New order')).toBeInTheDocument();
-			expect(screen.getByText('Filters: region')).toBeInTheDocument();
+			expect(screen.getByText('Filters: region, priority')).toBeInTheDocument();
 			expect(screen.queryByTestId('mcp-share-tools')).not.toBeInTheDocument();
 		});
 
