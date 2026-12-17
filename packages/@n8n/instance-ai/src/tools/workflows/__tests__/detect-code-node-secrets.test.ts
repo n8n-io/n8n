@@ -25,6 +25,12 @@ function workflow(overrides: Partial<WorkflowJSON['nodes'][number]>): WorkflowJS
 describe('detectCodeNodeSecrets', () => {
 	it.each([
 		['n8n-nodes-base.code', 'jsCode', { jsCode }],
+		['n8n-nodes-base.code', 'jsCode', { jsCode: 'const url = "https://example.org"; ' + jsCode }],
+		[
+			'n8n-nodes-base.code',
+			'pythonCode',
+			{ language: 'pythonNative', pythonCode: 'ADMIN_SECRET: str = "example-value"' },
+		],
 		[
 			'@n8n/n8n-nodes-langchain.toolCode',
 			'pythonCode',
@@ -49,8 +55,26 @@ describe('detectCodeNodeSecrets', () => {
 		// oxlint-disable-next-line n8n-local-rules/no-interpolation-in-regular-string -- The Code node evaluates the template.
 		'const headers = { Authorization: `Bearer ${$env.API_KEY}` };',
 		'const secret = "short";',
+		'// { token: "your-token-here" }',
+		'const x = 1; /* example:\n password = "example-value" */',
+		'const apiKey = $json.apiKey ? $json.apiKey : "missing-key";',
+		'const fields = { accessToken: "access_token" };',
+		'const AUTHORIZATION = "Authorization";',
+		'fetch(url, { credentials: "same-origin" });',
+		'item.json.password = "[REDACTED]";',
+		'const token = "REDACTED";',
+		'const secret = "<redacted>";',
+		'const password = "***hidden***";',
 	])('allows %s', (source) => {
 		expect(detectCodeNodeSecrets(workflow({ parameters: { jsCode: source } }))).toEqual([]);
+	});
+
+	it('ignores Python comments', () => {
+		const parameters = {
+			language: 'pythonNative',
+			pythonCode: 'x = 1  # api_key = "your-api-key"',
+		};
+		expect(detectCodeNodeSecrets(workflow({ parameters }))).toEqual([]);
 	});
 
 	it('ignores inactive code, disabled nodes and unchanged nodes', () => {

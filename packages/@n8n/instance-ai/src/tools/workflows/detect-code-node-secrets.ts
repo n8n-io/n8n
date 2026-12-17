@@ -7,15 +7,37 @@ import type { ValidationWarning } from './workflow-validation-warnings';
 
 // The text scrubber also matches runtime reads. Only check quoted literal assignments here.
 const ASSIGNMENT =
-	/(?<![\w.-])(?<nameQuote>["']?)(?<name>[\w.-]+)\k<nameQuote>\s*[:=]\s*(?<quote>["'`])(?<value>(?:(?:Bearer|Basic|Token) +)?(?:(?!\k<quote>)[^\s{}]){8,})\k<quote>/gi;
+	/(?<![\w.-])(?<nameQuote>["']?)(?<name>[\w.-]+)\k<nameQuote>\s*(?<operator>:|(?::\s*str\s*)?=)\s*(?<quote>["'`])(?<value>(?:(?:Bearer|Basic|Token) +)?(?:(?!\k<quote>)[^\s{}]){8,})\k<quote>/gi;
 const SECRET_NAME = new RegExp(`(?:^|[._-])(?:${SECRET_KEYS}|access[_-]?key|secret[_-]?key)$`, 'i');
+const MASK = /^(?:(.)\1+|redacted|\[redacted\]|<redacted>|\*+(?:hidden|masked|redacted)\*+)$/i;
 
-function hasInlineCredential(code: string): boolean {
+// Match strings first so that comment markers in URLs and other literals stay intact.
+const STRING = /(["'`])(?:\\[\s\S]|(?!\1)[^\\])*\1/;
+const JS_COMMENT = /\/\/[^\r\n]*|\/\*[\s\S]*?\*\//;
+const PYTHON_COMMENT = /#[^\r\n]*/;
+
+function fieldName(name: string): string {
+	return name.replace(/[_-]/g, '').toLowerCase();
+}
+
+function hasInlineCredential(source: string, python: boolean): boolean {
+	const comment = python ? PYTHON_COMMENT : JS_COMMENT;
+	const tokens = new RegExp(`${STRING.source}|${comment.source}`, 'g');
+	const code = source.replace(tokens, (token, quote: string | undefined) => (quote ? token : ' '));
 	for (const match of code.matchAll(ASSIGNMENT)) {
-		const { name, value } = match.groups ?? {};
-		if (!name || !value || /^(.)\1+$/.test(value)) continue;
+		const { name, operator, value } = match.groups ?? {};
+		if (!name || !value || MASK.test(value)) continue;
 		const normalized = name.replace(/([a-z0-9])([A-Z])/g, '$1_$2');
-		if (SECRET_NAME.test(normalized)) return true;
+		if (!SECRET_NAME.test(normalized)) continue;
+		// A colon after an expression can also introduce a ternary fallback.
+		if (operator === ':') {
+			const before = code.slice(0, match.index).trimEnd().at(-1);
+			if (before !== '{' && before !== ',') continue;
+		}
+		const field = name.slice(name.lastIndexOf('.') + 1);
+		if (fieldName(field) === fieldName(value)) continue;
+		if (field === 'credentials' && value === 'same-origin') continue;
+		return true;
 	}
 	return false;
 }
@@ -46,7 +68,8 @@ export function detectCodeNodeSecrets(
 		const parameterPath = activeCodeField(node);
 		if (!parameterPath) continue;
 		const code = node.parameters?.[parameterPath];
-		if (typeof code !== 'string' || !hasInlineCredential(code)) continue;
+		if (typeof code !== 'string' || !hasInlineCredential(code, parameterPath === 'pythonCode'))
+			continue;
 		warnings.push({
 			code: 'HARDCODED_CREDENTIALS',
 			nodeName: node.name,
