@@ -1,0 +1,53 @@
+packages/@n8n/cli/docs/commands/promotions.md
+  s_513d987fc734d4::t_22f3e856424d7f 1279-1281,1295
+packages/modules/roles/frontend/src/project/ProjectRoleView.vue
+  s_513d987fc734d4::t_1c1181d1af63b7 146-154
+packages/@n8n/permissions/src/roles/__tests__/promotion-scope.test.ts
+  ai_agent 11,15,25-26
+packages/cli/test/integration/promotion-review-inbox.test.ts
+  s_513d987fc734d4::t_3a7462a9cc0e3c 9
+packages/@n8n/api-types/src/dto/promotions/__tests__/promotion-settings.dto.test.ts
+  ai_agent 11-16
+packages/@n8n/cli/package.json
+  s_513d987fc734d4::t_22f3e856424d7f 73
+packages/@n8n/permissions/src/roles/scopes/project-scopes.ee.ts
+  s_513d987fc734d4::t_f3658bd86a9aa3 109,270
+packages/@n8n/cli/src/commands/promotion-settings/update.ts
+  s_513d987fc734d4::t_093b380d199ef4 6,27
+packages/@n8n/cli/src/__tests__/promotion-command-wiring.test.ts
+  s_513d987fc734d4::t_093b380d199ef4 239
+packages/cli/src/public-api/v1/handlers/promotions/spec/paths/getPromotionSettings.generated.yml
+  ai_agent 8
+packages/cli/src/modules/promotions.ee/promotion-settings.service.ts
+  s_513d987fc734d4::t_16c7fa853058bc 8
+  ai_agent 22
+packages/@n8n/cli/src/commands/promotion-settings/get.ts
+  ai_agent 4
+packages/modules/roles/frontend/src/project/ProjectRoleView.test.ts
+  s_513d987fc734d4::t_0cc0158f3199a8 718-755
+packages/cli/src/public-api/v1/handlers/promotions/spec/paths/updatePromotionSettings.generated.yml
+  ai_agent 8
+packages/cli/src/public-api/v1/controllers/promotions.public.controller.ts
+  s_513d987fc734d4::t_37e34e8b2da4ec 112
+  s_513d987fc734d4::t_b8c28a4a5c25fa 128
+packages/@n8n/api-types/src/dto/promotions/promotion-settings.dto.ts
+  s_513d987fc734d4::t_16c7fa853058bc 39
+packages/cli/test/integration/public-api/promotions.test.ts
+  s_513d987fc734d4::t_99ee4cc29bdb11 138-139,276,286,289-299,301-302,304-305,308,339,344,351,355
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.5.2",
+  "base_commit_sha": "63da75de18426b1080ff65551c017fa31b474cbe",
+  "prompts": {},
+  "sessions": {
+    "s_513d987fc734d4": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "26b0bbb0-fa07-4461-b056-1cf757649c22",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Sandra Zollner <sandra.zollner@n8n.io>"
+    }
+  }
+}
