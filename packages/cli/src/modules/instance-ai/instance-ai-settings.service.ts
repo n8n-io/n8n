@@ -442,8 +442,11 @@ export class InstanceAiSettingsService {
 	/** The saved on/off choice. Unset means the env var or the license plan decides. */
 	private enabled?: boolean;
 
-	/** Per-action HITL permissions: the saved ones, with the env var's values over them. */
-	private permissions: InstanceAiPermissions;
+	private savedPermissions: Partial<InstanceAiPermissions> = {};
+
+	private get permissions(): InstanceAiPermissions {
+		return this.withEnvironmentPermissions(this.savedPermissions);
+	}
 
 	/** Approval settings from `N8N_INSTANCE_AI_PERMISSIONS`. They win over saved values. */
 	private readonly environmentPermissions: Partial<InstanceAiPermissions>;
@@ -501,7 +504,6 @@ export class InstanceAiSettingsService {
 		const { permissions, invalidEntries } = parseEnvironmentPermissions(this.config.permissions);
 		this.environmentPermissions = permissions;
 		this.invalidEnvironmentPermissions = invalidEntries;
-		this.permissions = { ...DEFAULT_INSTANCE_AI_PERMISSIONS, ...permissions };
 	}
 
 	/** Whether this instance is running on the cloud platform. */
@@ -2347,7 +2349,11 @@ export class InstanceAiSettingsService {
 
 	/** The saved permissions with their defaults, and the env var's values over them. */
 	private withEnvironmentPermissions(saved: Partial<InstanceAiPermissions>): InstanceAiPermissions {
-		return { ...resolveInstanceAiPermissions(saved), ...this.environmentPermissions };
+		const resolved = resolveInstanceAiPermissions(saved);
+		if (saved.webSearch === undefined && this.environmentSearchProvider === 'native') {
+			resolved.webSearch = 'always_allow';
+		}
+		return { ...resolved, ...this.environmentPermissions };
 	}
 
 	/**
@@ -2639,9 +2645,7 @@ export class InstanceAiSettingsService {
 	private applyAdminSettings(persisted: PersistedAdminSettings): void {
 		const c = this.config;
 		if (persisted.enabled !== undefined) this.enabled = persisted.enabled;
-		if (persisted.permissions) {
-			this.permissions = this.withEnvironmentPermissions(persisted.permissions);
-		}
+		this.savedPermissions = persisted.permissions ?? {};
 		for (const key of ENV_BACKED_ADMIN_SWITCHES) {
 			const value = persisted[key];
 			if (value !== undefined && !this.isEnvManagedSetting(key)) c[key] = value;
@@ -2692,17 +2696,21 @@ export class InstanceAiSettingsService {
 		base: PersistedAdminSettings,
 		update: PersistedAdminSettings,
 	): PersistedAdminSettings {
-		return {
-			...base,
-			...update,
-			// Save the full set: a partial set would let `executeNode` follow a blocked `runWorkflow`.
-			permissions: update.permissions
-				? {
-						...resolveInstanceAiPermissions(base.permissions ?? {}),
-						...update.permissions,
-					}
-				: base.permissions,
+		if (!update.permissions) return { ...base, ...update, permissions: base.permissions };
+		// Resolve executeNode before applying a change to runWorkflow.
+		const permissions: Partial<InstanceAiPermissions> = {
+			...resolveInstanceAiPermissions(base.permissions ?? {}),
+			...update.permissions,
 		};
+		// An unrelated edit must not save a default that depends on the search provider.
+		if (
+			this.environmentSearchProvider === 'native' &&
+			base.permissions?.webSearch === undefined &&
+			update.permissions.webSearch === undefined
+		) {
+			delete permissions.webSearch;
+		}
+		return { ...base, ...update, permissions };
 	}
 
 	private async readPersistedAdminSettings(): Promise<PersistedAdminSettings> {

@@ -1833,7 +1833,8 @@ const stepLede = computed(() => {
 							{{ i18n.baseText('instanceAi.onboarding.done.title') }}
 						</N8nDialogTitle>
 						<div v-if="!composeFastPath" :class="$style.summary">
-							<button
+							<component
+								:is="item.locked ? 'div' : 'button'"
 								v-for="item in [
 									{
 										id: 'model' as const,
@@ -1850,16 +1851,16 @@ const stepLede = computed(() => {
 									{
 										id: 'search' as const,
 										label: i18n.baseText('instanceAi.onboarding.search.label'),
-										description: i18n.baseText('instanceAi.onboarding.search.description'),
+										description: searchEnvManaged
+											? i18n.baseText('instanceAi.onboarding.env.title')
+											: i18n.baseText('instanceAi.onboarding.search.description'),
 										value: props.searchValue,
 										locked: searchEnvManaged,
 									},
 								]"
 								:key="item.id"
-								type="button"
 								:class="$style.summaryRow"
-								:disabled="item.locked"
-								@click="emit('edit', item.id)"
+								v-bind="item.locked ? {} : { type: 'button', onClick: () => emit('edit', item.id) }"
 							>
 								<span :class="$style.summaryCopy">
 									<N8nText bold>{{ item.label }}</N8nText>
@@ -1869,7 +1870,7 @@ const stepLede = computed(() => {
 									{{ item.value }}
 								</N8nText>
 								<N8nIcon v-if="!item.locked" icon="chevron-right" size="small" color="text-light" />
-							</button>
+							</component>
 						</div>
 						<N8nText size="small" color="text-light" align="center">
 							{{ i18n.baseText('instanceAi.onboarding.done.footnote') }}
@@ -2158,11 +2159,10 @@ const stepLede = computed(() => {
 	color: var(--text-color);
 	font: inherit;
 	text-align: left;
-	cursor: pointer;
 }
 
-.summaryRow:disabled {
-	cursor: default;
+.summaryRow:enabled {
+	cursor: pointer;
 }
 
 .summaryRow:first-child {

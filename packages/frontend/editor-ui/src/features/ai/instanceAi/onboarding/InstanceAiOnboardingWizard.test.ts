@@ -1742,9 +1742,8 @@ describe('InstanceAiOnboardingWizard', () => {
 		const { pinia } = setupStore({ searchEnvConfigured: true });
 		const { findByText } = renderWizard({ pinia, props: { step: 'done' } });
 
-		expect(
-			(await findByText('instanceAi.onboarding.search.label')).closest('button'),
-		).toBeDisabled();
+		expect((await findByText('instanceAi.onboarding.search.label')).closest('button')).toBeNull();
+		expect(await findByText('instanceAi.onboarding.env.title')).toBeVisible();
 	});
 
 	it('opens summary rows for editing and completes from the done step', async () => {
