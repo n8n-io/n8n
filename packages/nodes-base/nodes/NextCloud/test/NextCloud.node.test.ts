@@ -72,6 +72,17 @@ const ocsShareNotFoundResponse = `<?xml version="1.0"?>
 </ocs>
 `;
 
+const ocsAlreadySharedResponse = `<?xml version="1.0"?>
+<ocs>
+ <meta>
+  <status>failure</status>
+  <statuscode>403</statuscode>
+  <message>Sharing Preexisting conditions.pdf failed, because this item is already shared with the account bob</message>
+ </meta>
+ <data/>
+</ocs>
+`;
+
 const ocsUnauthorisedResponse = `<?xml version="1.0"?>
 <ocs>
  <meta>
@@ -1107,22 +1118,39 @@ describe('NextCloud Node', () => {
 				options: {},
 			};
 
-			it('shows the Nextcloud message and keeps the HTTP code', async () => {
-				const { executeFunctions, requestWithAuthentication } = buildExecuteFunctions({
-					parameters,
-				});
-				requestWithAuthentication.mockRejectedValue(
-					httpError(executeFunctions.getNode(), 404, ocsShareNotFoundResponse),
-				);
-
-				const promise = executeNode(executeFunctions);
-				await expect(promise).rejects.toThrow(NodeApiError);
-				await expect(promise).rejects.toMatchObject({
+			it.each([
+				{
+					name: 'a path that does not exist',
+					statusCode: 404,
+					body: ocsShareNotFoundResponse,
 					message: 'Wrong path, file/folder does not exist',
-					httpCode: '404',
-					description: undefined,
-				});
-			});
+				},
+				{
+					name: 'a message that contains EEXIST',
+					statusCode: 403,
+					body: ocsAlreadySharedResponse,
+					message:
+						'Sharing Preexisting conditions.pdf failed, because this item is already shared with the account bob',
+				},
+			])(
+				'shows the Nextcloud message and keeps the HTTP code for $name',
+				async ({ statusCode, body, message }) => {
+					const { executeFunctions, requestWithAuthentication } = buildExecuteFunctions({
+						parameters,
+					});
+					requestWithAuthentication.mockRejectedValue(
+						httpError(executeFunctions.getNode(), statusCode, body),
+					);
+
+					const promise = executeNode(executeFunctions);
+					await expect(promise).rejects.toThrow(NodeApiError);
+					await expect(promise).rejects.toMatchObject({
+						message,
+						httpCode: String(statusCode),
+						description: undefined,
+					});
+				},
+			);
 
 			it.each([
 				{ name: 'a 401', statusCode: 401, body: ocsUnauthorisedResponse },

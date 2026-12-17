@@ -229,7 +229,10 @@ export function ocsError(
 		typeof meta.message === 'string' && meta.message !== ''
 			? meta.message
 			: `Nextcloud rejected the request (OCS status code ${String(meta.statuscode)})`;
-	return new NodeApiError(node, { message }, { message, httpCode });
+	const error = new NodeApiError(node, { message }, { message, httpCode });
+	// NodeApiError replaces a message that contains an error code, such as EEXIST in "Preexisting"
+	error.message = message;
+	return error;
 }
 
 async function readOcsMeta(xml: string): Promise<Record<string, unknown> | undefined> {
@@ -242,7 +245,7 @@ async function readOcsMeta(xml: string): Promise<Record<string, unknown> | undef
 	return isRecord(ocs) && isRecord(ocs.meta) ? ocs.meta : undefined;
 }
 
-// For a 401 or 5xx, Nextcloud sends only a fixed text, so keep the n8n message
+// For a 401 or 5xx, the Nextcloud text is mostly fixed, so keep the n8n message
 async function withOcsMessage(node: INode, error: unknown): Promise<unknown> {
 	if (
 		!(error instanceof NodeApiError) ||
