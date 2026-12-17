@@ -18,8 +18,6 @@ const aiPreferenceWriteScope: Partial<INodeProperties> = {
 	noDataExpression: true,
 };
 
-const aiPreferenceScopeFilter: Partial<INodeProperties> = { default: 'project' };
-
 interface Overrides {
 	'*'?: { fields: Fields };
 	[operationId: string]:
@@ -63,7 +61,7 @@ export const overrides = {
 	updateAgent: { exclude: 'Not reviewed yet' },
 
 	createAiPreference: { fields: { scope: aiPreferenceWriteScope } },
-	listAiPreferences: { default: true, fields: { scope: aiPreferenceScopeFilter } },
+	listAiPreferences: { default: true, fields: { scope: { default: 'project' } } },
 	updateAiPreference: { fields: { scope: aiPreferenceWriteScope } },
 
 	generateAudit: {
