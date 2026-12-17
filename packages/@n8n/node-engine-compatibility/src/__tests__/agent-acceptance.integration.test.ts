@@ -135,6 +135,8 @@ const OPENAI_CREDENTIALS: INodeCredentials = { openAiApi: { id: 'openai', name: 
 
 const OPENAI_ANSWER = 'The answer is 4.';
 
+const OPENAI_NO_RESULT_ANSWER = 'The Calculator did not return 4.';
+
 /** An AI Agent with the real OpenAI Chat Model and the Calculator tool. */
 const openAiAgentV1Workflow = () =>
 	v1Workflow(
@@ -167,13 +169,41 @@ const openAiAgentV1Workflow = () =>
 	);
 
 /**
- * The mock OpenAI chat completions API. It asks for one Calculator call, and gives the
- * final answer when the request contains the result of that call.
+ * Tells if the content of a `tool` message is the Calculator result for 2+2. Engine v1
+ * sends the tool output as it is. Engine v2 sends the tool items as a JSON array.
  */
-function openAiChatCompletion(body: { messages: Array<{ role: string }> }) {
-	const hasToolResult = body.messages.some((message) => message.role === 'tool');
+function isCalculatorResult(content: unknown): boolean {
+	if (typeof content !== 'string') return false;
+	if (content.trim() === '4') return true;
+	try {
+		const parsed: unknown = JSON.parse(content);
+		return (
+			Array.isArray(parsed) &&
+			parsed.some(
+				(item: unknown) =>
+					typeof item === 'object' &&
+					item !== null &&
+					String((item as { response?: unknown }).response) === '4',
+			)
+		);
+	} catch {
+		return false;
+	}
+}
+
+/**
+ * The mock OpenAI chat completions API. It asks for one Calculator call. It gives the
+ * final answer only when the request contains the Calculator result 4, and a different
+ * answer for all other tool results (for example, an error).
+ */
+function openAiChatCompletion(body: { messages: Array<{ role: string; content?: unknown }> }) {
+	const toolResult = body.messages.find((message) => message.role === 'tool');
+	const hasToolResult = toolResult !== undefined;
 	const message = hasToolResult
-		? { role: 'assistant', content: OPENAI_ANSWER }
+		? {
+				role: 'assistant',
+				content: isCalculatorResult(toolResult.content) ? OPENAI_ANSWER : OPENAI_NO_RESULT_ANSWER,
+			}
 		: {
 				role: 'assistant',
 				content: null,
