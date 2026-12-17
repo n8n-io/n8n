@@ -1051,7 +1051,11 @@ export class DataTableService {
 
 	private onStorageFreed(cause: 'delete-rows' | 'clear-or-delete-table') {
 		this.dataTableRepository.endUsedStorageScanPause(cause);
-		this.dataTableSizeValidator.reset();
+		if (cause === 'delete-rows') {
+			this.dataTableSizeValidator.recordRowsDeleted();
+		} else {
+			this.dataTableSizeValidator.reset();
+		}
 	}
 
 	private async validateDataTableSize() {

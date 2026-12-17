@@ -382,7 +382,7 @@ export class DataTableRepository extends Repository<DataTable> {
 		bytes === null ? 0 : typeof bytes === 'string' ? parseInt(bytes, 10) : bytes;
 
 	async findDataTablesSize(): Promise<DataTablesStorageData> {
-		const { sizeMap, measurement } = await this.measureStorage();
+		const { sizeMap, measurement, scanDurationMs } = await this.measureStorage();
 		const totalBytes = sumSizes(sizeMap);
 
 		const query = this.createQueryBuilder('dt')
@@ -409,6 +409,7 @@ export class DataTableRepository extends Repository<DataTable> {
 			totalBytes,
 			dataTables,
 			measurement,
+			scanDurationMs,
 		};
 	}
 
@@ -419,6 +420,7 @@ export class DataTableRepository extends Repository<DataTable> {
 	private async measureStorage(): Promise<{
 		sizeMap: Map<string, number>;
 		measurement: DataTableStorageMeasurement;
+		scanDurationMs?: number;
 	}> {
 		const allocated = await this.getAllocatedStorageMap();
 
@@ -430,9 +432,10 @@ export class DataTableRepository extends Repository<DataTable> {
 			return { sizeMap: allocated, measurement: 'allocated' };
 		}
 
+		const scanStartedAt = Date.now();
 		const used = await this.scanUsedStorage([...allocated.keys()]);
 		return used
-			? { sizeMap: used, measurement: 'used' }
+			? { sizeMap: used, measurement: 'used', scanDurationMs: Date.now() - scanStartedAt }
 			: { sizeMap: allocated, measurement: 'allocated' };
 	}
 

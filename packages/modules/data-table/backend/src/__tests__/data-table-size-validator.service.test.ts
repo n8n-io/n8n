@@ -281,6 +281,42 @@ describe('DataTableSizeValidator', () => {
 		});
 	});
 
+	describe('recordRowsDeleted', () => {
+		const time1 = new Date('2024-01-01T00:00:00Z');
+		const time2 = new Date('2024-01-01T00:00:00.500Z');
+
+		it.each([
+			['keeps a cached used storage scan', 'used', 1],
+			['measures again when the cache holds allocated storage', 'allocated', 2],
+		] as const)('%s', async (_, measurement, expectedFetches) => {
+			fetchSizeFn.mockResolvedValue({ totalBytes: 50, dataTables: {}, measurement });
+			await validator.getCachedSizeData(fetchSizeFn, time1);
+
+			validator.recordRowsDeleted();
+			await validator.getCachedSizeData(fetchSizeFn, time2);
+
+			expect(fetchSizeFn).toHaveBeenCalledTimes(expectedFetches);
+		});
+	});
+
+	describe('time between used storage scans', () => {
+		it('waits 20 times the last scan duration when that is longer than the cache duration', async () => {
+			fetchSizeFn.mockResolvedValue({
+				totalBytes: 50,
+				dataTables: {},
+				measurement: 'used',
+				scanDurationMs: 100,
+			});
+			await validator.getCachedSizeData(fetchSizeFn, new Date('2024-01-01T00:00:00Z'));
+
+			await validator.getCachedSizeData(fetchSizeFn, new Date('2024-01-01T00:00:01.999Z'));
+			expect(fetchSizeFn).toHaveBeenCalledTimes(1);
+
+			await validator.getCachedSizeData(fetchSizeFn, new Date('2024-01-01T00:00:02Z'));
+			expect(fetchSizeFn).toHaveBeenCalledTimes(2);
+		});
+	});
+
 	describe('edge case: DB becomes full after initial check', () => {
 		it('should correctly handle DB becoming full between cached checks', async () => {
 			// This test verifies that the validator maintains consistency within cache windows.

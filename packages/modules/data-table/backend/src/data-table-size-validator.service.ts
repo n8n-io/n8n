@@ -22,15 +22,14 @@ export class DataTableSizeValidator {
 	) {}
 
 	private shouldRefresh(now: Date): boolean {
-		if (
-			!this.lastCheck ||
-			!this.cachedSizeData ||
-			now.getTime() - this.lastCheck.getTime() >= this.globalConfig.dataTable.sizeCheckCacheDuration
-		) {
-			return true;
-		}
+		if (!this.lastCheck || !this.cachedSizeData) return true;
 
-		return false;
+		// Keeps slow used storage scans to at most 5% of the time of each process.
+		const cacheDuration = Math.max(
+			this.globalConfig.dataTable.sizeCheckCacheDuration,
+			20 * (this.cachedSizeData.scanDurationMs ?? 0),
+		);
+		return now.getTime() - this.lastCheck.getTime() >= cacheDuration;
 	}
 
 	async getCachedSizeData(
@@ -121,6 +120,15 @@ export class DataTableSizeValidator {
 					}
 				: cached.dataTables,
 		};
+	}
+
+	/**
+	 * Keeps a cached used storage scan: the value is then too high, which is safe, and the next
+	 * scan picks up the freed space. A workflow that deletes and inserts for each item would
+	 * otherwise start one full scan per item.
+	 */
+	recordRowsDeleted() {
+		if (this.cachedSizeData?.measurement !== 'used') this.reset();
 	}
 
 	reset() {

@@ -7,6 +7,8 @@ export type DataTableStorageMeasurement = 'allocated' | 'used';
 
 export type DataTablesStorageData = DataTablesSizeData & {
 	measurement?: DataTableStorageMeasurement;
+	/** Duration of the used storage scan, when one ran. */
+	scanDurationMs?: number;
 };
 
 export const columnTypeToFieldType: Record<string, keyof FieldTypeMap> = {

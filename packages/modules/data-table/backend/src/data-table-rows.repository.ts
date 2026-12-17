@@ -52,6 +52,9 @@ type QueryBuilder = SelectQueryBuilder<any>;
 
 const CLEAR_ROWS_LOCK_TIMEOUT_MS = 500;
 
+// The fixed tuple header of a Postgres row, without its null bitmap.
+const ESTIMATED_POSTGRES_ROW_HEADER_BYTES = 24;
+
 /**
  * Converts filter conditions to SQL WHERE clauses with parameters.
  *
@@ -594,16 +597,34 @@ export class DataTableRowsRepository {
 		const sizes = new Map<string, number>();
 		if (dataTableIds.length === 0) return sizes;
 
+		const em = this.table.managerFor(ctx);
+		await em.query(`SET LOCAL statement_timeout = ${Number(timeoutMs)}`);
+
+		const columnNames = new Map<string, string[]>(
+			dataTableIds.map((id) => [id, [...DATA_TABLE_SYSTEM_COLUMNS]]),
+		);
+		const columns = await em.find(DataTableColumn, {
+			select: { dataTableId: true, name: true },
+			where: { dataTableId: In(dataTableIds) },
+		});
+		for (const column of columns) columnNames.get(column.dataTableId)?.push(column.name);
+
 		const toLiteral = (value: string) => `'${value.replace(/'/g, "''")}'`;
 		const selects = dataTableIds.map((id) => {
 			const quotedTable = quoteIdentifier(toTableName(id), 'postgres');
+			// Per column, pg_column_size reads the stored size of a TOAST value without fetching
+			// it. On the whole row it would fetch every TOAST value.
+			const rowBytes = [
+				`${ESTIMATED_POSTGRES_ROW_HEADER_BYTES}`,
+				...(columnNames.get(id) ?? []).map(
+					(name) => `COALESCE(pg_column_size(t.${quoteIdentifier(name, 'postgres')}), 0)`,
+				),
+			].join(' + ');
 			return `SELECT ${toLiteral(id)} AS data_table_id,
-				(SELECT COALESCE(SUM(pg_column_size(t.*)), 0) FROM ${quotedTable} AS t)
+				(SELECT COALESCE(SUM(${rowBytes}), 0) FROM ${quotedTable} AS t)
 				+ pg_indexes_size(${toLiteral(quotedTable)}::regclass) AS table_bytes`;
 		});
 
-		const em = this.table.managerFor(ctx);
-		await em.query(`SET LOCAL statement_timeout = ${Number(timeoutMs)}`);
 		const rows: Array<{ data_table_id: string; table_bytes: number | string }> = await em.query(
 			selects.join('\nUNION ALL\n'),
 		);

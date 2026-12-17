@@ -463,6 +463,7 @@ describe('Data Table Size Tests', () => {
 		afterEach(() => {
 			Object.assign(config, originalConfig);
 			vi.restoreAllMocks();
+			vi.useRealTimers();
 		});
 
 		async function createTableWithRows(name: string) {
@@ -505,23 +506,24 @@ describe('Data Table Size Tests', () => {
 				expect(usedAfter.dataTables[id].sizeBytes).toBe(usedAfter.totalBytes);
 			});
 
-			it('accepts inserts again after rows are deleted at the limit', async () => {
+			it('accepts inserts again at the next scan after rows are deleted at the limit', async () => {
 				const id = await createTableWithRows('at-limit');
 				config.maxSize = (await measure(ALWAYS_SCAN)).totalBytes;
 				config.warningThreshold = ALWAYS_SCAN;
 				Container.get(DataTableSizeValidator).reset();
+				vi.useFakeTimers({ toFake: ['Date'] });
+				vi.setSystemTime(new Date('2026-01-01T00:00:00Z'));
+				const insertRow = async () =>
+					await dataTableService.insertRows(id, project1.id, [{ n: 0, text: 'new' }]);
 
-				await expect(
-					dataTableService.insertRows(id, project1.id, [{ n: 0, text: 'blocked' }]),
-				).rejects.toThrow(DataTableValidationError);
-
+				await expect(insertRow()).rejects.toThrow(DataTableValidationError);
 				await dataTableService.deleteRows(id, project1.id, {
 					filter: { type: 'and', filters: [deleteOldestHalf] },
 				});
+				await expect(insertRow()).rejects.toThrow(DataTableValidationError);
 
-				await expect(
-					dataTableService.insertRows(id, project1.id, [{ n: 0, text: 'accepted' }]),
-				).resolves.toEqual({ success: true, insertedRows: 1 });
+				vi.setSystemTime(new Date('2026-01-01T00:00:05Z'));
+				await expect(insertRow()).resolves.toEqual({ success: true, insertedRows: 1 });
 			});
 
 			it('counts values stored outside the row and the index of an empty table', async () => {
