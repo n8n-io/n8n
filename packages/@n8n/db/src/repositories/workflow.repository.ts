@@ -773,7 +773,10 @@ export class WorkflowRepository extends BaseRepository<WorkflowEntity> {
 		});
 	}
 
-	async findByIds(workflowIds: string[], { fields }: { fields?: string[] } = {}) {
+	async findByIds(
+		workflowIds: string[],
+		{ fields, ctx = {} }: { fields?: string[]; ctx?: OperationContext } = {},
+	) {
 		if (workflowIds.length === 0) {
 			return [];
 		}
@@ -788,7 +791,8 @@ export class WorkflowRepository extends BaseRepository<WorkflowEntity> {
 				options.select = [...new Set(['id', ...fields])] as FindOptionsSelect<WorkflowEntity>;
 			}
 
-			for (const workflow of await this.find(options)) workflows.set(workflow.id, workflow);
+			for (const workflow of await this.managerFor(ctx).find(WorkflowEntity, options))
+				workflows.set(workflow.id, workflow);
 		}
 
 		return [...workflows.values()];
@@ -847,14 +851,14 @@ export class WorkflowRepository extends BaseRepository<WorkflowEntity> {
 	async findOneByAgentToolReference(
 		projectId: string,
 		reference: { workflowId?: string; workflowName: string },
-		options: { withActiveVersion?: boolean } = {},
+		options: { withActiveVersion?: boolean; ctx?: OperationContext } = {},
 	) {
 		const workflowWhere: FindOptionsWhere<WorkflowEntity> =
 			reference.workflowId !== undefined
 				? { id: reference.workflowId }
 				: { name: reference.workflowName };
 
-		return await this.findOne({
+		return await this.managerFor(options.ctx ?? {}).findOne(WorkflowEntity, {
 			where: { ...workflowWhere, shared: { projectId } },
 			relations: options.withActiveVersion ? ['shared', 'activeVersion'] : ['shared'],
 		});

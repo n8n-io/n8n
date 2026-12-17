@@ -24,6 +24,7 @@ export { UpdateMcpServerNodeToolDto } from './mcp-server/update-mcp-server-node-
 export { BlockMcpServerUserDto } from './mcp-server/block-mcp-server-user.dto';
 export { TrackMcpServerShareClickDto } from './mcp-server/track-mcp-server-share-click.dto';
 export { McpServersSettingsDto } from './mcp-server/mcp-servers-settings.dto';
+export { PublishMcpServerDto } from './mcp-server/publish-mcp-server.dto';
 export {
 	ListMcpServerToolCallsDto,
 	MCP_SERVER_TOOL_CALLS_DEFAULT_LIMIT,

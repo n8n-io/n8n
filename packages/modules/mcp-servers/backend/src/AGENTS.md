@@ -8,6 +8,7 @@ Read the [modules AGENTS.md](../../../AGENTS.md) and the
 
 - The five tables: `mcp_server`, `mcp_server_tool`, `mcp_server_tool_call`, `mcp_server_connection`, and `mcp_server_block`.
 - The REST routes for builders, overview listing, share pages, connections, blocks, and tool call logs.
+- The versions of each server: every save writes a draft version, and a publish (`McpServerPublishService`) makes the draft the next numbered version that the server URL serves. The changeset route compares the draft with the published version by the stable tool `key`.
 - The stateless MCP runtime endpoint (`/mcp-servers/:slug`) and its per-server concurrency cap.
 - The OAuth protected resource resolver for AI client sign-in (`McpServerProtectedResource`).
 

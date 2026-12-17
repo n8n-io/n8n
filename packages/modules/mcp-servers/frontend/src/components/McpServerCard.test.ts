@@ -20,8 +20,15 @@ const server: McpServerListItem = {
 	project: { name: 'Marketing', type: 'team' },
 	name: 'Sales tools',
 	slug: 'sales-tools',
+	publishedSlug: 'sales-tools',
 	description: 'Pipeline numbers for the sales team',
 	draftVersionId: '0198a7a4-0000-7000-8000-00000000d1af',
+	publishState: {
+		status: 'published',
+		hasPendingChanges: false,
+		publishedVersionNumber: 2,
+		draftVersionId: '0198a7a4-0000-7000-8000-00000000d1af',
+	},
 	createdAt: '2026-11-24T10:00:00.000Z',
 	updatedAt: '2026-11-24T10:00:00.000Z',
 	toolCount: 1,
@@ -33,7 +40,7 @@ const blank = { render: () => null };
 const renderComponent = createComponentRenderer(McpServerCard);
 
 /** A real router, so a click that reaches the card link really changes the route. */
-async function render() {
+async function render(overrides: Partial<McpServerListItem> = {}) {
 	const router = createRouter({
 		history: createMemoryHistory(),
 		routes: [
@@ -50,7 +57,7 @@ async function render() {
 	await router.isReady();
 	renderComponent({
 		props: {
-			server,
+			server: { ...server, ...overrides },
 			to: { name: MCP_SERVER_VIEW, params: { projectId: 'project-1', serverId: SERVER_ID } },
 		},
 		// The shared renderer stubs `RouterLink`. This test needs the real link.
@@ -101,5 +108,37 @@ describe('McpServerCard', () => {
 
 		expect(windowOpenSpy).toHaveBeenCalledWith('/workflow/wf-1', '_blank', 'noopener,noreferrer');
 		expect(router.currentRoute.value.path).toBe(LIST_PATH);
+	});
+
+	it.each<[string, McpServerListItem['publishState'], string | null]>([
+		[
+			'"Published" for a server with no pending changes',
+			{ ...server.publishState, status: 'published', hasPendingChanges: false },
+			'Published',
+		],
+		[
+			'"Changes to publish" for a server with pending changes',
+			{ ...server.publishState, status: 'published', hasPendingChanges: true },
+			'Changes to publish',
+		],
+		[
+			'no badge for a server that was never published',
+			{
+				...server.publishState,
+				status: 'unpublished',
+				hasPendingChanges: true,
+				publishedVersionNumber: null,
+			},
+			null,
+		],
+	])('shows %s', async (_case, publishState, label) => {
+		await render({ publishState });
+
+		const badge = screen.queryByTestId('mcp-server-card-publish-badge');
+		if (label === null) {
+			expect(badge).not.toBeInTheDocument();
+		} else {
+			expect(badge).toHaveTextContent(label);
+		}
 	});
 });

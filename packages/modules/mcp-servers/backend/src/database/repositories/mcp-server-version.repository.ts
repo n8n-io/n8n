@@ -18,6 +18,9 @@ export type NewMcpServerVersion = Pick<
 	'serverId' | 'name' | 'slug' | 'description' | 'createdById'
 >;
 
+/** The label of a version: the version name and the description of the publish dialog. */
+export type McpServerVersionLabel = { labelName: string; labelDescription: string | null };
+
 /** The versions of servers and their publish events. */
 @Service()
 export class McpServerVersionRepository {
@@ -76,6 +79,16 @@ export class McpServerVersionRepository {
 		// eslint-disable-next-line id-denylist -- the version number of the spec
 		await manager.update(McpServerVersion, unnumbered, { number: next });
 		return next;
+	}
+
+	/** Sets the label of a version: the version name and the description of the publish dialog. */
+	async setLabel(
+		serverId: string,
+		versionId: string,
+		label: McpServerVersionLabel,
+		ctx: OperationContext = {},
+	): Promise<void> {
+		await this.table.managerFor(ctx).update(McpServerVersion, { id: versionId, serverId }, label);
 	}
 
 	async insertPublishEvent(
