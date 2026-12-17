@@ -100,11 +100,7 @@ describe('ExecutionService', () => {
 		engineDataPlane,
 		new WorkflowVersionedSettingsService(moduleRegistry),
 		executionCancelService,
-<<<<<<< HEAD
-=======
-		mock(),
 		agentRunAttribution,
->>>>>>> b13b4aa34 (feat(editor): Show which agent ran a workflow on the execution page (#46107))
 	);
 
 	beforeEach(() => {
@@ -427,11 +423,7 @@ describe('ExecutionService', () => {
 				mock(),
 				new WorkflowVersionedSettingsService(moduleRegistry),
 				executionCancelService,
-<<<<<<< HEAD
-=======
-				mock(),
 				agentRunAttribution,
->>>>>>> b13b4aa34 (feat(editor): Show which agent ran a workflow on the execution page (#46107))
 			);
 
 			const mockUser = mock<User>({ id: 'user-1' });
@@ -517,11 +509,7 @@ describe('ExecutionService', () => {
 				mock(),
 				new WorkflowVersionedSettingsService(moduleRegistry),
 				executionCancelService,
-<<<<<<< HEAD
-=======
-				binaryDataAccessService,
 				agentRunAttribution,
->>>>>>> b13b4aa34 (feat(editor): Show which agent ran a workflow on the execution page (#46107))
 			);
 
 			workflowRunner.run.mockResolvedValue('retried-123');

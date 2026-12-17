@@ -1160,43 +1160,5 @@ export {
 	type ExecutionLimitPeriodUnit,
 	type ExecutionLimitSettings,
 } from './schemas/execution-limit-settings.schema';
-<<<<<<< HEAD
-=======
-
-export {
-	AGENT_SAFE_TESTING_FLAG,
-	AGENT_TEST_CHAT_SIMULATOR_FLAG,
-	testChatSimulatorSchema,
-	type TestChatSimulator,
-	toolCallRouteSchema,
-	toolCallReasonSchema,
-	toolCallEvidenceSchema,
-	toolCallSimulationSchema,
-	agentChatModeSchema,
-	type AgentChatMode,
-	toolTestKindSchema,
-	toolTestCapabilitySchema,
-	AGENT_TEST_RUN_MAX_HELD_ACTIONS,
-	agentTestRunCommitRequestSchema,
-	agentTestRunCommitActionStatusSchema,
-	agentTestRunCommitActionResultSchema,
-	agentTestRunCommitResponseSchema,
-} from './schemas/agent-safe-testing.schema';
-export type {
-	ToolCallRoute,
-	ToolCallReason,
-	ToolCallEvidence,
-	ToolCallSimulation,
-	ToolTestability,
-	ToolTestKind,
-	ToolTestCapability,
-	AgentTestRunResetResponse,
-	AgentTestRunToolsResponse,
-	AgentTestRunCommitRequest,
-	AgentTestRunCommitActionStatus,
-	AgentTestRunCommitActionResult,
-	AgentTestRunCommitResponse,
-} from './schemas/agent-safe-testing.schema';
 
 export type { ExecutionAgentRun } from './execution-agent-run';
->>>>>>> b13b4aa34 (feat(editor): Show which agent ran a workflow on the execution page (#46107))
