@@ -33,6 +33,7 @@ import type {
 import { McpServerDraftsService } from './mcp-server-drafts.service';
 import { McpServerProtectedResource } from './mcp-server-protected-resource.service';
 import { McpServerPublishService } from './mcp-server-publish.service';
+import { McpServerToolsService } from './mcp-server-tools.service';
 
 function toResponse(server: McpServerRecord, project: McpServerProject): McpServerResponse {
 	return {
@@ -72,6 +73,7 @@ export class McpServersService {
 		private readonly drafts: McpServerDraftsService,
 		private readonly publishing: McpServerPublishService,
 		private readonly files: McpServerFilePort,
+		private readonly toolsService: McpServerToolsService,
 	) {}
 
 	async create(
@@ -134,6 +136,33 @@ export class McpServersService {
 		actor: McpServerActor,
 	): Promise<McpServerResponse> {
 		return await this.withProject(await this.publishing.publish(projectId, serverId, dto, actor));
+	}
+
+	async restoreVersion(
+		projectId: string,
+		serverId: string,
+		versionId: string,
+		draftVersionId: string,
+		user: User,
+	): Promise<McpServerResponse> {
+		if (
+			!this.isServerId(serverId) ||
+			!mcpServerSchema.shape.draftVersionId.safeParse(versionId).success
+		) {
+			throw new McpServerNotFoundError();
+		}
+		await this.toolsService.assertCanRestoreAgents(user, {
+			projectId,
+			serverId,
+			versionId,
+			draftVersionId,
+		});
+		const { server } = await this.drafts.save(projectId, serverId, {
+			userId: user.id,
+			seenDraftVersionId: draftVersionId,
+			restoreVersionId: versionId,
+		});
+		return await this.withProject(server);
 	}
 
 	async update(
@@ -263,7 +292,7 @@ export class McpServersService {
 		}
 	}
 
-	private async find(projectId: string, serverId: string): Promise<McpServerRecord> {
+	async find(projectId: string, serverId: string): Promise<McpServerRecord> {
 		const server = this.isServerId(serverId)
 			? await this.servers.findInProject(projectId, serverId)
 			: null;

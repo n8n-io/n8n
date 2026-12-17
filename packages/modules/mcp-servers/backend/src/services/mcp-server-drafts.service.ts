@@ -31,6 +31,8 @@ export type McpServerDraftSave = {
 	/** The slug that the client last saw. A save refuses a draft whose slug changed since. */
 	expectedSlug?: string;
 	userId: string | null;
+	/** Restore the fields and tools of this version instead of copying the current draft. */
+	restoreVersionId?: string;
 	/** Changes of the server fields. Fields that are left out keep the value of the old draft. */
 	changes?: Partial<Pick<McpServerVersion, 'name' | 'slug' | 'description'>>;
 };
@@ -121,7 +123,13 @@ export class McpServerDraftsService {
 	async save<T = undefined>(
 		projectId: string,
 		serverId: string,
-		{ seenDraftVersionId, expectedSlug, userId, changes = {} }: McpServerDraftSave,
+		{
+			seenDraftVersionId,
+			expectedSlug,
+			userId,
+			changes = {},
+			restoreVersionId,
+		}: McpServerDraftSave,
 		apply?: (draft: McpServerDraft) => Promise<T>,
 	): Promise<McpServerDraftSaveResult<T>> {
 		const saved = await this.txRunner.run({}, async (ctx) => {
@@ -135,19 +143,28 @@ export class McpServerDraftsService {
 				throw new McpServerUrlChangedError();
 			}
 
-			const slug = changes.slug ?? previous.slug;
+			const source = restoreVersionId
+				? await this.versions.findInServer(serverId, restoreVersionId, ctx)
+				: previous;
+			if (!source) throw new McpServerNotFoundError();
+			const slug = changes.slug ?? source.slug;
 			if (slug !== previous.slug) await this.servers.reserveSlug(serverId, slug, ctx);
 			const version = await this.versions.insert(
 				{
 					serverId,
-					name: changes.name ?? previous.name,
+					name: changes.name ?? source.name,
 					slug,
-					description: changes.description ?? previous.description,
+					description: changes.description ?? source.description,
 					createdById: userId,
 				},
 				ctx,
 			);
-			await this.tools.copyVersion(serverId, previous.draftVersionId, version.id, ctx);
+			await this.tools.copyVersion(
+				serverId,
+				restoreVersionId ?? previous.draftVersionId,
+				version.id,
+				ctx,
+			);
 			const result = apply
 				? await apply({ serverId, versionId: version.id, previous, ctx })
 				: (undefined as T);

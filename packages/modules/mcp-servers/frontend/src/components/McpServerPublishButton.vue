@@ -11,7 +11,7 @@ import { useI18n } from '@n8n/i18n';
 import { computed } from 'vue';
 
 // The look of AgentPublishButton in the agent builder. A module cannot import the editor, so
-// this file repeats it. Revert, Unpublish, and the version history come with later changes.
+// this file repeats it.
 const props = withDefaults(
 	defineProps<{
 		publishState: McpServerPublishState;
@@ -23,6 +23,7 @@ const props = withDefaults(
 
 const emit = defineEmits<{
 	publish: [];
+	history: [tab: 'versions' | 'timeline'];
 }>();
 
 const i18n = useI18n();
@@ -44,7 +45,7 @@ const label = computed(() =>
 	),
 );
 
-type MenuAction = 'publish';
+type MenuAction = 'publish' | 'versions' | 'timeline';
 
 const menuItems = computed<Array<ActionDropdownItem<MenuAction>>>(() => [
 	{
@@ -53,6 +54,8 @@ const menuItems = computed<Array<ActionDropdownItem<MenuAction>>>(() => [
 		disabled: disabled.value,
 		testId: 'mcp-server-publish-menu-publish',
 	},
+	{ id: 'versions', label: i18n.baseText('menuActions.versionHistory') },
+	{ id: 'timeline', label: i18n.baseText('workflowHistory.action.viewTimeline') },
 ]);
 
 function onPublish() {
@@ -62,6 +65,7 @@ function onPublish() {
 
 function onMenu(action: MenuAction) {
 	if (action === 'publish') onPublish();
+	else emit('history', action);
 }
 </script>
 
