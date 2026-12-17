@@ -848,7 +848,7 @@ defineExpose({ open: openPicker });
 						:gateway-balance="props.gatewayBalance"
 						:can-create-credential="props.canCreateCredential"
 						@select-credential="(provider, id) => emit('selectCredential', provider, id)"
-						@create-credential="startCredential(undefined, 'list')"
+						@create-credential="(provider) => startCredential(provider, 'list')"
 					/>
 				</div>
 

@@ -2,7 +2,8 @@
 /**
  * The Providers menu of the model picker. Each provider has a checkbox that
  * shows or hides its models, and a sub-menu that selects the credential which
- * pays for its calls. The last row starts a new credential.
+ * pays for its calls, or creates one for that provider. The last row connects
+ * another provider.
  */
 import {
 	N8nBadge,
@@ -49,7 +50,8 @@ const hiddenProviders = defineModel<AgentModelProvider[]>({ required: true });
 
 const emit = defineEmits<{
 	selectCredential: [provider: AgentModelProvider, credentialId: string];
-	createCredential: [];
+	/** `provider` is set when the user starts from the credentials of one provider. */
+	createCredential: [provider?: AgentModelProvider];
 }>();
 
 const i18n = useI18n();
@@ -83,16 +85,29 @@ const providerItems = computed<Item[]>(() =>
 				credentialType,
 				description: credentials.find((credential) => credential.id === selectedId)?.name,
 			},
-			children: credentials.map<Item>((credential) => ({
-				id: `${provider}${SEPARATOR}${credential.id}`,
-				label: credential.name,
-				checked: credential.id === selectedId,
-				keepOpen: true,
-				data: {
-					credentialType: credential.id === AI_GATEWAY_MANAGED_TAG ? undefined : credentialType,
-					balance: credential.id === AI_GATEWAY_MANAGED_TAG ? props.gatewayBalance : undefined,
-				},
-			})),
+			children: [
+				...credentials.map<Item>((credential) => ({
+					id: `${provider}${SEPARATOR}${credential.id}`,
+					label: credential.name,
+					checked: credential.id === selectedId,
+					keepOpen: true,
+					data: {
+						credentialType: credential.id === AI_GATEWAY_MANAGED_TAG ? undefined : credentialType,
+						balance: credential.id === AI_GATEWAY_MANAGED_TAG ? props.gatewayBalance : undefined,
+					},
+				})),
+				...(props.canCreateCredential
+					? [
+							{
+								id: `${provider}${SEPARATOR}${CREATE_ID}`,
+								label: i18n.baseText('agents.modelSelector.configureCredentials'),
+								divided: true,
+								// The credential step takes focus, so the menu must not give it back to its button.
+								suppressCloseAutoFocus: true,
+							},
+						]
+					: []),
+			],
 		};
 	}),
 );
@@ -128,7 +143,14 @@ function onSelect(id: string) {
 	}
 	const [provider, credentialId] = id.split(SEPARATOR);
 	const match = props.providers.find((candidate) => candidate.provider === provider);
-	if (match && credentialId) emit('selectCredential', match.provider, credentialId);
+	if (!match || !credentialId) return;
+	if (credentialId === CREATE_ID) emit('createCredential', match.provider);
+	else emit('selectCredential', match.provider, credentialId);
+}
+
+/** The last row of the menu and of each provider's credentials. */
+function isCreateItem(id: string) {
+	return id === CREATE_ID || id.endsWith(`${SEPARATOR}${CREATE_ID}`);
 }
 
 /** The row opens its credentials, so its checkbox takes the click that shows or hides the provider. */
@@ -183,8 +205,9 @@ function onCheckboxClick(event: MouseEvent, item: Item) {
 				/>
 				<N8nIcon
 					v-else-if="!item.checkbox"
-					:icon="item.id === CREATE_ID ? 'plus' : 'wallet'"
+					:icon="isCreateItem(item.id) ? 'plus' : 'wallet'"
 					color="text-light"
+					:class="$style.glyph"
 				/>
 			</span>
 		</template>
@@ -245,6 +268,12 @@ function onCheckboxClick(event: MouseEvent, item: Item) {
 
 .checkbox {
 	display: flex;
+}
+
+/* Pads the 14px icon to the 18px width of a credential logo, so the labels line up. */
+.glyph {
+	box-sizing: content-box;
+	padding-inline: var(--spacing--5xs);
 }
 
 .tickSpace {
