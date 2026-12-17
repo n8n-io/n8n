@@ -608,6 +608,26 @@ describe('AgentModelPicker', () => {
 		expect(await within(dialog).findByTestId('credential-form')).toHaveTextContent('openai');
 	});
 
+	it('should go back to the models from a credential form that the Providers menu opens', async () => {
+		const user = userEvent.setup();
+		renderComponent({
+			props: { models, selected: null, providers, canCreateCredential: true },
+		});
+
+		await user.click(screen.getByTestId('agent-model-picker-trigger'));
+		const dialog = await screen.findByRole('dialog');
+		await user.click(within(dialog).getByTestId('agent-model-picker-providers'));
+		(await screen.findByRole('menuitem', { name: /^OpenAI/ })).focus();
+		await user.keyboard('{ArrowRight}');
+		await user.click(await screen.findByRole('menuitem', { name: /Create credential/ }));
+		await within(dialog).findByTestId('credential-form');
+		await user.click(within(dialog).getByTestId('agent-modal-back'));
+
+		// The user did not see the provider choice, so Back skips it.
+		expect(within(dialog).queryByTestId('agent-model-picker-provider-search')).toBeNull();
+		expect(within(dialog).getAllByTestId('agent-model-picker-row').length).toBeGreaterThan(0);
+	});
+
 	it('should not offer to create a credential in the credentials of a provider without permission', async () => {
 		const user = userEvent.setup();
 		renderComponent({ props: { models, selected: null, providers } });
