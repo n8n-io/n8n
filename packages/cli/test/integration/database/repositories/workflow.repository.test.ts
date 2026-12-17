@@ -1,4 +1,5 @@
 import {
+	createTeamProject,
 	createWorkflowWithHistory,
 	createActiveWorkflow,
 	createWorkflow,
@@ -8,6 +9,8 @@ import {
 } from '@n8n/backend-test-utils';
 import {
 	DataSource,
+	DbConnectionOptions,
+	SharedWorkflow,
 	WorkflowRepository,
 	WorkflowDependency,
 	WorkflowDependencyRepository,
@@ -669,6 +672,56 @@ describe('WorkflowRepository', () => {
 			// ASSERT
 			//
 			expect(workflows).toHaveLength(0);
+		});
+	});
+
+	describe.runIf(process.env.DB_TYPE === 'postgresdb')('unpublishVersionOwnedBy', () => {
+		it('keeps the version published when another transaction moves the workflow away and commits', async () => {
+			const projectA = await createTeamProject();
+			const projectB = await createTeamProject();
+			const workflow = await createActiveWorkflow({}, projectB);
+			const moveDataSource = new DataSource(Container.get(DbConnectionOptions).getOptions());
+			await moveDataSource.initialize();
+			const sharedTable = moveDataSource
+				.getMetadata(SharedWorkflow)
+				.tablePath.split('.')
+				.map((part) => `"${part}"`)
+				.join('.');
+			const otherMove = moveDataSource.createQueryRunner();
+			await otherMove.startTransaction();
+			await otherMove.query(
+				`UPDATE ${sharedTable} SET "projectId" = $1 WHERE "workflowId" = $2 AND "role" = 'workflow:owner'`,
+				[projectA.id, workflow.id],
+			);
+
+			let settled = false;
+			const unpublished = Container.get(WorkflowRepository)
+				.unpublishVersionOwnedBy(
+					workflow.id,
+					workflow.activeVersionId!,
+					projectB.id,
+					workflow.updatedAt,
+					{},
+				)
+				.finally(() => {
+					settled = true;
+				});
+			let waitingLocks = 0;
+			for (let attempt = 0; !settled && waitingLocks === 0 && attempt < 100; attempt++) {
+				await new Promise((resolve) => setTimeout(resolve, 50));
+				const [row]: Array<{ count: number }> = await otherMove.query(
+					'SELECT count(*)::int AS count FROM pg_locks WHERE NOT granted AND database = (SELECT oid FROM pg_database WHERE datname = current_database())',
+				);
+				waitingLocks = row.count;
+			}
+			await otherMove.commitTransaction();
+			await otherMove.release();
+			await moveDataSource.destroy();
+
+			expect({
+				unpublished: await unpublished,
+				activeVersionId: (await getWorkflowById(workflow.id))?.activeVersionId,
+			}).toEqual({ unpublished: false, activeVersionId: workflow.activeVersionId });
 		});
 	});
 

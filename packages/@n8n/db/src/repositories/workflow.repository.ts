@@ -450,6 +450,46 @@ export class WorkflowRepository extends BaseRepository<WorkflowEntity> {
 		return count > 0;
 	}
 
+	async moveToFolder(id: string, folderId: string | null, ctx: OperationContext): Promise<void> {
+		await this.managerFor(ctx).update(
+			WorkflowEntity,
+			{ id },
+			{ parentFolder: folderId === null ? null : { id: folderId } },
+		);
+	}
+
+	/** Clears the active version only while it is `versionId` and `projectId` owns the workflow, and returns whether it did. */
+	async unpublishVersionOwnedBy(
+		workflowId: string,
+		versionId: string,
+		projectId: string,
+		updatedAt: Date,
+		ctx: OperationContext,
+	): Promise<boolean> {
+		const manager = this.managerFor(ctx);
+		const ownerQuery = manager
+			.createQueryBuilder()
+			.subQuery()
+			.select('shared.workflowId')
+			.from(SharedWorkflow, 'shared')
+			.where('shared.role = :ownerRole')
+			.andWhere('shared.projectId = :projectId');
+		// On Postgres the owner row lock waits for an open move of the workflow and then reads its result.
+		const ownedByProject =
+			this.globalConfig.database.type === 'postgresdb'
+				? ownerQuery.setLock('pessimistic_read').getQuery()
+				: ownerQuery.getQuery();
+		const { affected } = await manager
+			.createQueryBuilder()
+			.update(WorkflowEntity)
+			// oxlint-disable-next-line typescript/no-deprecated -- Keep the legacy active column in sync with publication state.
+			.set({ active: false, activeVersionId: null, updatedAt })
+			.where({ id: workflowId, activeVersionId: versionId })
+			.andWhere(`id IN ${ownedByProject}`, { ownerRole: 'workflow:owner', projectId })
+			.execute();
+		return (affected ?? 0) > 0;
+	}
+
 	async updateContent(
 		id: string,
 		content: QueryDeepPartialEntity<WorkflowEntity>,
@@ -843,6 +883,21 @@ export class WorkflowRepository extends BaseRepository<WorkflowEntity> {
 					{ shared: { project: true } },
 				)),
 			);
+		}
+
+		return workflows;
+	}
+
+	/** Only the published workflows among `workflowIds`, with their active version. */
+	async findWithActiveVersionByIds(workflowIds: string[]): Promise<WorkflowEntity[]> {
+		const workflows: WorkflowEntity[] = [];
+
+		for (const chunk of chunkIds(workflowIds)) {
+			const published = await this.find({
+				where: { id: In(chunk), activeVersionId: Not(IsNull()) },
+				relations: { activeVersion: true },
+			});
+			workflows.push(...published);
 		}
 
 		return workflows;

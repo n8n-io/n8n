@@ -10,12 +10,14 @@ import {
 	mockInstance,
 	createActiveWorkflow,
 } from '@n8n/backend-test-utils';
+import { WorkflowsConfig } from '@n8n/config';
 import type { Project, User } from '@n8n/db';
 import { FolderRepository, ProjectRepository, WorkflowRepository } from '@n8n/db';
 import { Container } from '@n8n/di';
 import type { ProjectRole } from '@n8n/permissions';
 import { PROJECT_EDITOR_ROLE_SLUG, PROJECT_VIEWER_ROLE_SLUG } from '@n8n/permissions';
 import { DateTime } from 'luxon';
+import { onTestFinished } from 'vitest';
 import { PROJECT_ROOT } from 'n8n-workflow';
 import { UnexpectedError } from '@n8n/errors';
 
@@ -2708,10 +2710,17 @@ describe('PUT /projects/:projectId/folders/:folderId/transfer', () => {
 		);
 	});
 
-	test('moves the folder and reports a workflow whose republish fails for an unknown reason', async () => {
+	test('without the publication service, moves the folder and reports a workflow whose republish fails for an unknown reason', async () => {
 		//
 		// ARRANGE
 		//
+
+		const workflowsConfig = Container.get(WorkflowsConfig);
+		const useWorkflowPublicationService = workflowsConfig.useWorkflowPublicationService;
+		workflowsConfig.useWorkflowPublicationService = false;
+		onTestFinished(() => {
+			workflowsConfig.useWorkflowPublicationService = useWorkflowPublicationService;
+		});
 
 		const sourceProject = await createTeamProject('source project', member);
 		const destinationProject = await createTeamProject('Team Project', member);

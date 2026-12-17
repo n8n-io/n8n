@@ -2381,15 +2381,9 @@ describe('WorkflowService', () => {
 			workflowFinderServiceMock.findWorkflowForUser.mockResolvedValue(workflow);
 
 			const trx = mock<EntityManager>();
-			const managerMock = mock<EntityManager>();
-			(managerMock.transaction as unknown as Mock).mockImplementation(
-				async (runInTransaction: (entityManager: EntityManager) => Promise<unknown>) =>
-					await runInTransaction(trx),
+			workflowRepositoryMock.runInTransaction.mockImplementation(
+				async (ctx, runInTransaction) => await runInTransaction(trx, ctx),
 			);
-			Object.defineProperty(workflowRepositoryMock, 'manager', {
-				value: managerMock,
-				configurable: true,
-			});
 
 			const user = mock<User>({ id: 'user-1' });
 

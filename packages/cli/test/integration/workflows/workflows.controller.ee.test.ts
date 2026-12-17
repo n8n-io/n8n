@@ -30,7 +30,9 @@ import {
 	CredentialsRepository,
 	GLOBAL_MEMBER_ROLE,
 } from '@n8n/db';
+import { WorkflowsConfig } from '@n8n/config';
 import { Container } from '@n8n/di';
+import { onTestFinished } from 'vitest';
 import type { ProjectRole } from '@n8n/permissions';
 import { PERSONAL_SPACE_SHARING_SETTING } from '@n8n/permissions';
 import { WorkflowActivationError, calculateWorkflowChecksum, type INode } from 'n8n-workflow';
@@ -62,6 +64,16 @@ import {
 import type { SaveCredentialFunction, SuperAgentTest } from '../shared/types';
 import * as utils from '../shared/utils/';
 import { makeWorkflow } from '../shared/utils/';
+
+/** Runs the current test on the main-side publication path. */
+function withoutPublicationService(): void {
+	const workflowsConfig = Container.get(WorkflowsConfig);
+	const useWorkflowPublicationService = workflowsConfig.useWorkflowPublicationService;
+	workflowsConfig.useWorkflowPublicationService = false;
+	onTestFinished(() => {
+		workflowsConfig.useWorkflowPublicationService = useWorkflowPublicationService;
+	});
+}
 
 let owner: Person;
 let admin: Person;
@@ -2515,10 +2527,11 @@ describe('PUT /:workflowId/transfer', () => {
 		},
 	);
 
-	test('removes and re-adds the workflow from the active workflow manager during the transfer', async () => {
+	test('without the publication service, removes and re-adds the workflow from the active workflow manager during the transfer', async () => {
 		//
 		// ARRANGE
 		//
+		withoutPublicationService();
 		const destinationProject = await createTeamProject('Team Project', member);
 
 		const workflow = await createActiveWorkflow({}, member);
@@ -2638,10 +2651,11 @@ describe('PUT /:workflowId/transfer', () => {
 			.expect(400);
 	});
 
-	test('deactivates the workflow if it cannot be added to the active workflow manager again and returns the WorkflowActivationError as data', async () => {
+	test('without the publication service, deactivates the workflow if it cannot be added to the active workflow manager again and returns the WorkflowActivationError as data', async () => {
 		//
 		// ARRANGE
 		//
+		withoutPublicationService();
 		const destinationProject = await createTeamProject('Team Project', member);
 
 		const workflow = await createActiveWorkflow({}, member);
@@ -3011,10 +3025,11 @@ describe('PUT /:workflowId/transfer', () => {
 		]);
 	});
 
-	test('moves and unpublishes the workflow when its republish fails for an unknown reason', async () => {
+	test('without the publication service, moves and unpublishes the workflow when its republish fails for an unknown reason', async () => {
 		//
 		// ARRANGE
 		//
+		withoutPublicationService();
 		const destinationProject = await createTeamProject('Team Project', member);
 
 		const workflow = await createActiveWorkflow({}, member);

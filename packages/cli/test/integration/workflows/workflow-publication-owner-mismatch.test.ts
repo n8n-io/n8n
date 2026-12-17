@@ -453,11 +453,11 @@ describe('owner mismatch on the leader (integration)', () => {
 		expect(await retryDelay(workflow.id)).toBe(FIRST_RETRY_DELAY_SECONDS);
 	});
 
-	test('a failed delete of the retry note leaves the column of the old owner', async () => {
+	test('a failed carry-over of the retry note leaves the column of the old owner', async () => {
 		const oldOwner = await createTeamProject();
 		const newOwner = await createTeamProject();
 		const workflow = await movedWorkflow(oldOwner, newOwner, [triggerNode('a')]);
-		vi.spyOn(retryStateRepository, 'clearRetrySuppression').mockRejectedValueOnce(
+		vi.spyOn(retryStateRepository, 'carryOverToNewOwner').mockRejectedValueOnce(
 			new Error('connection lost'),
 		);
 
