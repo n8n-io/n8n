@@ -39,6 +39,21 @@ describe('parseN8nChatActionInput', () => {
 			parseN8nChatActionInput({ action: 'respond', input: { message: { text: 'plain' } } }),
 		).toBeUndefined();
 	});
+
+	it('rejects a select option whose value is empty', () => {
+		expect(
+			parseN8nChatActionInput({
+				action: 'respond',
+				input: {
+					message: {
+						card: {
+							components: [{ type: 'select', options: [{ label: 'None', value: '' }] }],
+						},
+					},
+				},
+			}),
+		).toBeUndefined();
+	});
 });
 
 describe('parseIntegrationActionCard', () => {
