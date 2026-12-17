@@ -27,10 +27,12 @@ describe('PrometheusAgentQueueMetricsService', () => {
 		bridge.record({ type: 'turn-started', location: 'worker' });
 		bridge.record({ type: 'fallback', path: 'request' });
 		bridge.record({ type: 'relay-dropped', channel: 'stream' });
+		bridge.record({ type: 'turn-timed-out' });
 
 		expect(await valueOf('n8n_agent_turns_started_total', { location: 'worker' })).toBe(2);
 		expect(await valueOf('n8n_agent_turn_fallbacks_total', { path: 'request' })).toBe(1);
 		expect(await valueOf('n8n_agent_relays_dropped_total', { channel: 'stream' })).toBe(1);
+		expect(await valueOf('n8n_agent_turns_timed_out_total')).toBe(1);
 	});
 
 	it('reads the gauges at scrape time', async () => {

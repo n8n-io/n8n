@@ -6,7 +6,8 @@ export type AgentTurnLocation = 'main' | 'worker';
 export type AgentQueueMetricEvent =
 	| { type: 'turn-started'; location: AgentTurnLocation }
 	| { type: 'fallback'; path: 'queued-message' | 'request' }
-	| { type: 'relay-dropped'; channel: 'execution-update' | 'agent-update' | 'stream' };
+	| { type: 'relay-dropped'; channel: 'execution-update' | 'agent-update' | 'stream' }
+	| { type: 'turn-timed-out' };
 
 export interface AgentQueueGauges {
 	/** Agent turns that run in this process now. */
