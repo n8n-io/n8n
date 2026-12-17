@@ -23,7 +23,7 @@ In [queue mode](../how-n8n-runs.md#workers), workers can run agent turns as well
 
 An agent turn inside a workflow, such as a Message an Agent node, runs where the workflow execution runs.
 
-A worker with the setting advertises that it runs agent turns once it pulls jobs. When no worker advertises it, or a main does not have the setting, that main runs every turn itself. So during a rollout, a main and its workers that differ in the setting never leave turns waiting: the turns run on mains.
+A worker with the setting advertises that it runs agent turns once it pulls jobs. When no worker advertises it, or a main does not have the setting, that main runs every turn itself. During a rollout, a main and its workers that differ in the setting never leave turns waiting: the turns run on mains.
 
 The limits, the busy rejections and the metrics below apply with or without the setting.
 
