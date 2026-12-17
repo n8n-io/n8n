@@ -17,7 +17,12 @@ const TOKENS_PER_PRICE = 1_000_000;
 /** The price of an Ollama model depends on the server that runs it. */
 const UNPRICED_PROVIDERS = new Set(['ollama']);
 
-/** Dated model names, such as `gpt-4o-2024-08-06`, `claude-haiku-4-5-20251001` or `claude-opus-4@20250514`. */
+/**
+ * Dated model names, such as `gpt-4o-2024-08-06`, `claude-haiku-4-5-20251001` or
+ * `claude-opus-4@20250514`. A dated model that models.dev does not list gets the price of the
+ * model without the date. For an old snapshot that price can be wrong: `gpt-4o-2024-05-13` cost
+ * more than `gpt-4o`.
+ */
 const DATE_SUFFIX = /(?:-\d{4}-\d{2}-\d{2}|-\d{8}|@\d{8})$/;
 
 /** Bedrock inference profiles, such as `us.anthropic.claude-sonnet-4-5-20250929-v1:0`. */
@@ -31,8 +36,8 @@ type PriceTable = Map<string, Map<string, ModelPrices>>;
  * source until the n8n model catalog replaces it. models.dev has no long-context prices and no
  * unit prices, and it has no prices for deprecated models.
  *
- * It loads in the background, at the first lookup and then once a day. A failed load keeps the
- * last good prices and tries again an hour later.
+ * It loads in the background, at the first lookup and then once a day. A failed load, or a
+ * response without prices, keeps the last good prices and tries again an hour later.
  */
 @Service()
 export class ModelsDevPriceSource implements PriceSource {
@@ -55,7 +60,7 @@ export class ModelsDevPriceSource implements PriceSource {
 	}
 
 	lookup({ provider, model }: PriceLookup): ModelPrices | undefined {
-		void this.loadIfDue();
+		this.startLoadIfDue();
 
 		if (UNPRICED_PROVIDERS.has(provider)) return undefined;
 		const models = this.table?.get(provider);
@@ -69,19 +74,23 @@ export class ModelsDevPriceSource implements PriceSource {
 	}
 
 	revision(): string | undefined {
-		void this.loadIfDue();
+		this.startLoadIfDue();
 
 		return this.fingerprint;
 	}
 
 	/** Starts a load when it is due, and waits for the load that runs. It never throws. */
 	async loadIfDue(): Promise<void> {
-		if (!this.loading && Date.now() >= this.nextLoadAt) {
-			this.loading = this.load().finally(() => {
-				this.loading = undefined;
-			});
-		}
+		this.startLoadIfDue();
 		await this.loading;
+	}
+
+	/** Without a promise for each lookup: the collector looks up each call. */
+	private startLoadIfDue() {
+		if (this.loading || Date.now() < this.nextLoadAt) return;
+		this.loading = this.load().finally(() => {
+			this.loading = undefined;
+		});
 	}
 
 	private async load() {
@@ -92,16 +101,22 @@ export class ModelsDevPriceSource implements PriceSource {
 				signal: AbortSignal.timeout(LOAD_TIMEOUT_MS),
 			});
 
-			this.table = toPriceTable(catalog);
+			const table = toPriceTable(catalog);
+			// A response without prices, such as after a change of its format, must not remove
+			// the last good prices.
+			if (table.size === 0) throw new Error('The response of models.dev has no model prices');
+
+			this.table = table;
 			this.fingerprint = fingerprintOf(this.table);
 			this.nextLoadAt = Date.now() + RELOAD_INTERVAL_MS;
 			this.loadFailing = false;
 		} catch (error) {
 			this.nextLoadAt = Date.now() + RETRY_INTERVAL_MS;
 			if (!this.loadFailing) {
-				this.logger.warn('Could not load model prices from models.dev, retrying later', {
-					error,
-				});
+				this.logger.warn(
+					'Could not load model prices from models.dev. Model calls are stored without a cost until a load works',
+					{ error },
+				);
 			}
 			this.loadFailing = true;
 		}
@@ -120,11 +135,20 @@ function toPriceTable(catalog: ProviderCatalog): PriceTable {
 	for (const [providerId, provider] of Object.entries(catalog)) {
 		const models = new Map<string, ModelPrices>();
 		for (const [modelId, model] of Object.entries(provider.models)) {
-			if (model.cost) models.set(modelId, toPricesPerToken(model.cost));
+			if (model.cost && isUsableCost(model.cost)) {
+				models.set(modelId, toPricesPerToken(model.cost));
+			}
 		}
 		if (models.size > 0) table.set(providerId, models);
 	}
 	return table;
+}
+
+/** A negative price is an error in the data, so the model stays without a price. */
+function isUsableCost({ input, output, cacheRead = 0, cacheWrite = 0 }: ModelCost): boolean {
+	return [input, output, cacheRead, cacheWrite].every(
+		(price) => Number.isFinite(price) && price >= 0,
+	);
 }
 
 function toPricesPerToken(cost: ModelCost): ModelPrices {

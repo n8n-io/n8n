@@ -217,4 +217,27 @@ describe('ModelsDevPriceSource', () => {
 		expect(fetch).toHaveBeenCalledTimes(3);
 		expect(logger.warn).toHaveBeenCalledTimes(1);
 	});
+
+	it('keeps the last good prices when a response has no prices', async () => {
+		vi.useFakeTimers({ toFake: ['Date'] });
+		const fetch = vi.fn(respondWith(modelsDevResponse()));
+		const { source, logger } = createSource(fetch);
+		await source.loadIfDue();
+		const revision = source.revision();
+
+		fetch.mockImplementation(respondWith({}));
+		vi.advanceTimersByTime(DAY_MS);
+		await source.loadIfDue();
+
+		expect(source.revision()).toBe(revision);
+		expect(source.lookup(call('openai', 'gpt-4o'))).toBeDefined();
+		expect(logger.warn).toHaveBeenCalledTimes(1);
+	});
+
+	it('gives no prices for a model with a negative price', async () => {
+		const response = modelsDevResponse();
+		response.openai.models['gpt-4o'].cost.input = -1;
+
+		expect((await loadedSource(response)).lookup(call('openai', 'gpt-4o'))).toBeUndefined();
+	});
 });

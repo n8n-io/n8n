@@ -8,6 +8,9 @@ import { ModelUsageRepricingTask } from '../model-usage-repricing.task';
 import type { ModelUsagePricing } from '../pricing/model-usage-pricing.service';
 import type { ModelUsageRepricer } from '../pricing/model-usage-repricer.service';
 
+const MINUTE_MS = 60 * 1000;
+const DAY_MS = 24 * 60 * MINUTE_MS;
+
 describe('ModelUsageRepricingTask', () => {
 	const now = new Date('2026-12-11T10:00:00.000Z');
 	const databaseConfig = mock<DatabaseConfig>({
@@ -64,33 +67,57 @@ describe('ModelUsageRepricingTask', () => {
 		expect(repricer.reprice).not.toHaveBeenCalled();
 	});
 
-	it('runs once for each revision of the prices', async () => {
-		await run();
-		await run();
-		expect(repricer.reprice).toHaveBeenCalledTimes(1);
+	/** The start of the range that each run read. */
+	const rangeStarts = () => repricer.reprice.mock.calls.map(([{ since }]) => since.toISOString());
 
-		pricing.revision.mockReturnValue('revision-2');
+	it('with the same prices, reads only the calls since the last complete run, minus one hour', async () => {
 		await run();
+		vi.advanceTimersByTime(15 * MINUTE_MS);
 		await run();
-		expect(repricer.reprice).toHaveBeenCalledTimes(2);
+		vi.advanceTimersByTime(15 * MINUTE_MS);
+		await run();
+
+		expect(rangeStarts()).toEqual([
+			'2026-11-11T10:00:00.000Z',
+			'2026-12-11T09:00:00.000Z',
+			'2026-12-11T09:15:00.000Z',
+		]);
 	});
 
-	it('runs again for the same revision after a run that did not read all calls', async () => {
+	it('with new prices, reads all calls within the retention period again', async () => {
+		await run();
+		vi.advanceTimersByTime(15 * MINUTE_MS);
+		pricing.revision.mockReturnValue('revision-2');
+		await run();
+
+		expect(rangeStarts()).toEqual(['2026-11-11T10:00:00.000Z', '2026-11-11T10:15:00.000Z']);
+	});
+
+	it('never reads calls older than the retention period', async () => {
+		await run();
+		vi.advanceTimersByTime(40 * DAY_MS);
+		await run();
+
+		expect(rangeStarts()[1]).toBe('2026-12-21T10:00:00.000Z');
+	});
+
+	it('reads the same range again after a run that did not read all calls', async () => {
 		repricer.reprice.mockResolvedValueOnce({ priced: 1000, complete: false });
 
 		await run();
-		await run();
+		vi.advanceTimersByTime(15 * MINUTE_MS);
 		await run();
 
-		expect(repricer.reprice).toHaveBeenCalledTimes(2);
+		expect(rangeStarts()).toEqual(['2026-11-11T10:00:00.000Z', '2026-11-11T10:15:00.000Z']);
 	});
 
-	it('runs again for the same revision after a run that failed', async () => {
+	it('reads the same range again after a run that failed', async () => {
 		repricer.reprice.mockRejectedValueOnce(new Error('database down'));
 
 		await expect(run()).rejects.toThrow('database down');
+		vi.advanceTimersByTime(15 * MINUTE_MS);
 		await run();
 
-		expect(repricer.reprice).toHaveBeenCalledTimes(2);
+		expect(rangeStarts()).toEqual(['2026-11-11T10:00:00.000Z', '2026-11-11T10:15:00.000Z']);
 	});
 });

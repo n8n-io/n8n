@@ -14,9 +14,15 @@ import { ModelUsagePricing } from './pricing/model-usage-pricing.service';
 import { ModelUsageRepricer } from './pricing/model-usage-repricer.service';
 
 /**
- * Prices the calls without a price within the retention period, once for each revision of the
- * prices. A call has no price when no prices were loaded yet or the source did not know its
- * model. One run covers the rows of all processes, so it runs once for the cluster.
+ * How long after it finishes a call can be written: the collector writes in batches, and waits
+ * after a database error.
+ */
+const LATE_WRITE_MARGIN_MS = Time.hours.toMilliseconds;
+
+/**
+ * Prices the calls without a price. A call has no price when the process that stored it had no
+ * prices loaded yet, or when the source does not know its model. One run covers the rows of all
+ * processes, so it runs once for the cluster.
  */
 @SystemTask()
 export class ModelUsageRepricingTask implements SystemTask {
@@ -36,11 +42,8 @@ export class ModelUsageRepricingTask implements SystemTask {
 		},
 	});
 
-	/**
-	 * The revision of the last run that read all calls. The calls of unknown models are not read
-	 * again until the prices change.
-	 */
-	private repricedRevision: string | undefined;
+	/** The last run that read all calls in its range. */
+	private lastCompleteRun: { revision: string; startedAt: number } | undefined;
 
 	constructor(
 		private readonly config: ModelUsageConfig,
@@ -54,15 +57,27 @@ export class ModelUsageRepricingTask implements SystemTask {
 
 	async run(signal: AbortSignal): Promise<void> {
 		const revision = this.pricing.revision();
-		if (revision === undefined || revision === this.repricedRevision) return;
+		if (revision === undefined) return;
 
-		const since = new Date(Date.now() - this.config.retentionDays * Time.days.toMilliseconds);
+		const startedAt = Date.now();
+		const since = new Date(this.rangeStart(revision, startedAt));
 		const { priced, complete } = await this.repricer.reprice({ since, signal });
-		// A run that stopped early, or failed, runs again at the next occurrence.
-		if (complete) this.repricedRevision = revision;
+		// A run that stopped early, or failed, leaves the range of the next run as it is.
+		if (complete) this.lastCompleteRun = { revision, startedAt };
 
 		if (priced > 0) {
 			this.logger.debug('Priced model usage rows that had no price', { priced, revision });
 		}
+	}
+
+	/**
+	 * New prices can price every call within the retention period. With the same prices, only the
+	 * calls stored since the last complete run can get a price: those of another process that had
+	 * no prices loaded yet. So the calls of unknown models are not read again and again.
+	 */
+	private rangeStart(revision: string, now: number): number {
+		const retentionStart = now - this.config.retentionDays * Time.days.toMilliseconds;
+		if (this.lastCompleteRun?.revision !== revision) return retentionStart;
+		return Math.max(retentionStart, this.lastCompleteRun.startedAt - LATE_WRITE_MARGIN_MS);
 	}
 }

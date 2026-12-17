@@ -34,16 +34,21 @@ source behind the `PriceSource` interface. `ModelUsagePricing` chooses the sourc
 always models.dev.
 
 - The models.dev source loads in the background at the first lookup and then once a day. A lookup
-  never waits for a load. A failed load keeps the last good prices and tries again an hour later.
+  never waits for a load. A failed load, or a response without prices, keeps the last good prices
+  and tries again an hour later. A model with a negative price is not priced.
 - A call gets `estimatedCostUsd = NULL` when no prices are loaded yet or the source does not know
   its model. `ollama` is never priced, because its price depends on the server.
 - Batch discounts are not priced. A call paid with Gateway credits gets the same price as other
   calls.
 
-The `model-usage-repricing` system task prices the calls without a price within the retention
-period. It runs every 15 minutes, once for the cluster, and reads the calls only when the prices
-changed since its last complete run. It reads 1,000 calls at a time in call ID order. It runs only
-with `N8N_MODEL_USAGE_ENABLED` on. Calls that already have a price are not priced again.
+The `model-usage-repricing` system task prices the calls without a price. It runs every 15
+minutes, once for the cluster, and reads 1,000 calls at a time in call ID order. It runs only with
+`N8N_MODEL_USAGE_ENABLED` on.
+
+- After the prices change, it reads every call without a price within the retention period.
+- With the same prices, it reads only the calls since its last complete run, minus one hour. Each
+  process loads its own prices, so a worker can store calls before its prices load.
+- Calls that already have a price are not priced again.
 
 ## Settings
 
