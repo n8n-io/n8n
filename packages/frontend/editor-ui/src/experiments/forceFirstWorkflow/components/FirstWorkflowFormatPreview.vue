@@ -44,12 +44,12 @@ defineProps<{ format: DigestFormat }>();
 	flex: none;
 	flex-direction: column;
 	justify-content: center;
-	gap: var(--spacing--3xs);
-	width: 44px;
-	height: 44px;
-	padding: 0 var(--spacing--2xs);
-	background: var(--color--background--light-1);
-	border-radius: var(--radius);
+	gap: var(--spacing--5xs);
+	width: var(--height--md);
+	height: var(--height--md);
+	padding: 0 var(--spacing--3xs);
+	background: var(--background--subtle);
+	border-radius: var(--radius--xs);
 }
 
 .line {
@@ -60,35 +60,35 @@ defineProps<{ format: DigestFormat }>();
 
 .dot {
 	flex: none;
-	width: 5px;
-	height: 5px;
+	width: var(--spacing--4xs);
+	height: var(--spacing--4xs);
 	border-radius: var(--radius--full);
-	background: var(--color--text--tint-1);
+	background: var(--icon-color);
 }
 
 .dotPrimary {
-	background: var(--color--primary);
+	background: var(--icon-color--strong);
 }
 
 .dotSecondary {
-	background: var(--color--secondary);
+	background: var(--icon-color);
 }
 
 .dotMuted {
-	background: var(--color--foreground--shade-1);
+	background: var(--icon-color--subtle);
 }
 
 .bar {
 	flex: 1;
-	height: 3px;
+	height: var(--spacing--5xs);
 	border-radius: var(--radius);
-	background: var(--color--foreground--shade-1);
+	background: var(--icon-color--subtle);
 }
 
 .block {
-	height: 3px;
+	height: var(--spacing--5xs);
 	border-radius: var(--radius);
-	background: var(--color--foreground--shade-1);
+	background: var(--icon-color--subtle);
 }
 
 .short {

@@ -1,6 +1,6 @@
 <script lang="ts" setup>
 import { computed } from 'vue';
-import { N8nButton, N8nText } from '@n8n/design-system';
+import { N8nButton, N8nIcon, N8nText } from '@n8n/design-system';
 import { useI18n } from '@n8n/i18n';
 import NodeIcon from '@/app/components/NodeIcon.vue';
 import { useNodeTypesStore } from '@/app/stores/nodeTypes.store';
@@ -15,6 +15,8 @@ const props = defineProps<{
 	service: DigestProvider | 'slack';
 	isConnecting: boolean;
 	hasFailed: boolean;
+	/** The name of the connected account. The block then shows the connection as done. */
+	connectedAs?: string;
 }>();
 
 const emit = defineEmits<{ connect: [] }>();
@@ -22,7 +24,6 @@ const emit = defineEmits<{ connect: [] }>();
 const i18n = useI18n();
 const nodeTypesStore = useNodeTypesStore();
 
-const isSlack = computed(() => props.service === 'slack');
 const nodeType = computed(() =>
 	props.service === 'slack' ? SLACK_NODE_TYPE : MAILBOX_NODE_TYPE[props.service],
 );
@@ -33,6 +34,14 @@ const serviceName = computed(() => {
 	const option = PROVIDER_OPTIONS.find((candidate) => candidate.value === props.service);
 	return option ? i18n.baseText(option.labelKey) : '';
 });
+// The block says why it needs the account, so the chat needs no separate line for it.
+const prompt = computed(() =>
+	props.service === 'slack'
+		? i18n.baseText('experiments.forceFirstWorkflow.connect.promptSlack')
+		: i18n.baseText('experiments.forceFirstWorkflow.connect.prompt', {
+				interpolate: { provider: serviceName.value },
+			}),
+);
 const buttonKey = computed(() => {
 	if (props.service === 'slack') return 'experiments.forceFirstWorkflow.connect.buttonSlack';
 	return props.service === 'gmail'
@@ -43,25 +52,20 @@ const buttonKey = computed(() => {
 
 <template>
 	<section :class="$style.card" data-test-id="first-workflow-connect">
-		<header :class="$style.header">
-			<span :class="$style.iconTile" aria-hidden="true">
-				<NodeIcon :node-type="nodeTypesStore.getNodeType(nodeType)" :size="28" />
+		<p :class="$style.prompt">{{ prompt }}</p>
+
+		<div v-if="connectedAs" :class="$style.done" data-test-id="first-workflow-connect-done">
+			<NodeIcon :node-type="nodeTypesStore.getNodeType(nodeType)" :size="16" />
+			<span :class="$style.account">{{ connectedAs }}</span>
+			<span :class="$style.status">
+				<N8nIcon icon="circle-check" size="small" />
+				{{ i18n.baseText('experiments.forceFirstWorkflow.connect.done') }}
 			</span>
-			<span :class="$style.text">
-				<N8nText bold>{{ serviceName }}</N8nText>
-				<N8nText size="small" color="text-light">
-					{{
-						i18n.baseText(
-							isSlack
-								? 'experiments.forceFirstWorkflow.connect.reasonSlack'
-								: 'experiments.forceFirstWorkflow.connect.reason',
-						)
-					}}
-				</N8nText>
-			</span>
-		</header>
+		</div>
 
 		<N8nButton
+			v-else
+			variant="outline"
 			size="large"
 			:loading="isConnecting"
 			:class="$style.connect"
@@ -69,10 +73,14 @@ const buttonKey = computed(() => {
 			data-test-id="first-workflow-connect-button"
 			data-attr="first-workflow-connect-button"
 			@click="emit('connect')"
-		/>
+		>
+			<template #icon>
+				<NodeIcon :node-type="nodeTypesStore.getNodeType(nodeType)" :size="16" />
+			</template>
+		</N8nButton>
 
 		<N8nText
-			v-if="hasFailed"
+			v-if="hasFailed && !connectedAs"
 			size="small"
 			color="danger"
 			data-test-id="first-workflow-connect-error"
@@ -89,42 +97,65 @@ const buttonKey = computed(() => {
 </template>
 
 <style lang="scss" module>
+// Like the questions, space above the block separates it from the step before.
 .card {
 	display: flex;
 	flex-direction: column;
-	gap: var(--spacing--sm);
-	padding: var(--spacing--sm);
-	background: var(--color--background--light-3);
-	border: var(--border);
-	border-radius: var(--radius--lg);
-	box-shadow: var(--shadow--light);
+	gap: var(--spacing--xs);
+	padding-top: var(--spacing--md);
+
+	@media (prefers-reduced-motion: no-preference) {
+		animation: rise var(--duration--base) var(--easing--ease-out) both;
+	}
 }
 
-.header {
+@keyframes rise {
+	from {
+		opacity: 0;
+		transform: translateY(var(--spacing--2xs));
+	}
+}
+
+// The line reads like the question titles above it.
+.prompt {
+	margin: 0;
+	font-size: var(--font-size--sm);
+	font-weight: var(--font-weight--medium);
+	line-height: var(--line-height--lg);
+	color: var(--text-color);
+}
+
+// After the connection, the button turns into one quiet row with the account and its status.
+.done {
 	display: flex;
 	align-items: center;
-	gap: var(--spacing--xs);
+	gap: var(--spacing--2xs);
+	min-height: var(--height--lg);
+	padding: 0 var(--spacing--sm);
+	font-size: var(--font-size--sm);
+	border: var(--border);
+	border-radius: var(--radius--full);
 }
 
-.iconTile {
-	display: flex;
+.account {
+	flex: 1;
+	min-width: 0;
+	overflow: hidden;
+	text-overflow: ellipsis;
+	white-space: nowrap;
+}
+
+.status {
+	display: inline-flex;
 	flex: none;
 	align-items: center;
-	justify-content: center;
-	width: 44px;
-	height: 44px;
-	background: var(--color--background--light-1);
-	border-radius: var(--radius);
-}
-
-.text {
-	display: flex;
-	flex-direction: column;
-	gap: var(--spacing--5xs);
+	gap: var(--spacing--4xs);
+	font-size: var(--font-size--xs);
+	font-weight: var(--font-weight--medium);
+	color: var(--text-color--success);
 }
 
 .connect {
 	width: 100%;
-	border-radius: var(--radius--full);
 }
 </style>

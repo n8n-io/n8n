@@ -148,20 +148,16 @@ onMounted(load);
 </template>
 
 <style lang="scss" module>
+// Like the questions, space above the block separates it from the step before.
 .card {
 	display: flex;
 	flex-direction: column;
 	gap: var(--spacing--sm);
-	padding: var(--spacing--sm);
-	background: var(--color--background--light-3);
-	border: var(--border);
-	border-radius: var(--radius--lg);
-	box-shadow: var(--shadow--light);
+	padding-top: var(--spacing--md);
 }
 
 .confirm {
 	width: 100%;
-	border-radius: var(--radius--full);
 }
 
 .skip {

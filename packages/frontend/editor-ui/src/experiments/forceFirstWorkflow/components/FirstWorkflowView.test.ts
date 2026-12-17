@@ -105,16 +105,23 @@ async function pick({ getByTestId }: View, option: string, nextStep: string) {
 	await waitFor(() => expect(getByTestId(nextStep)).toBeInTheDocument());
 }
 
+/** Answers the format. The schedule question has no cadence at first, and the times show after one. */
+async function pickFormat(view: View, option: string) {
+	await pick(view, option, 'first-workflow-repeat-every-day');
+	await pick(view, 'first-workflow-repeat-every-day', 'first-workflow-time-8-0');
+}
+
 /** Answers the three questions, and reaches the mailbox step. */
 async function answerTheQuestions(view: View) {
-	await pick(view, 'first-workflow-option-priority', 'first-workflow-time-8-0');
+	await pickFormat(view, 'first-workflow-option-priority');
 	await pick(view, 'first-workflow-time-8-0', 'first-workflow-option-gmail');
 	await pick(view, 'first-workflow-option-gmail', 'first-workflow-connect');
 }
 
 /** Connects the account that the card asks for, and arrives at the next step. */
 async function connect(view: View, nextStep: string) {
-	await fireEvent.click(view.getByTestId('first-workflow-connect-button'));
+	// The chat shows its items one at a time, so the button can come a moment later.
+	await fireEvent.click(await view.findByTestId('first-workflow-connect-button'));
 	await waitFor(() => expect(view.getByTestId(nextStep)).toBeInTheDocument());
 }
 
@@ -205,7 +212,7 @@ describe('FirstWorkflowView', () => {
 			const view = renderView();
 
 			expect(view.getByText('How should your summary look?')).toBeInTheDocument();
-			await pick(view, 'first-workflow-option-priority', 'first-workflow-time-8-0');
+			await pickFormat(view, 'first-workflow-option-priority');
 			expect(view.getByText('When should it run?')).toBeInTheDocument();
 			await pick(view, 'first-workflow-time-8-0', 'first-workflow-option-gmail');
 
@@ -226,7 +233,7 @@ describe('FirstWorkflowView', () => {
 			const view = renderView();
 
 			// The format adds the list of emails, the AI step that writes the digest, and the email.
-			await pick(view, 'first-workflow-option-priority', 'first-workflow-time-8-0');
+			await pickFormat(view, 'first-workflow-option-priority');
 			await waitFor(() =>
 				expect(lastSavedNodeTypes(view)).toEqual([
 					'n8n-nodes-base.set',
@@ -262,7 +269,7 @@ describe('FirstWorkflowView', () => {
 		it('add no AI step for the bullet list', async () => {
 			const view = renderView();
 
-			await pick(view, 'first-workflow-option-bullets', 'first-workflow-time-8-0');
+			await pickFormat(view, 'first-workflow-option-bullets');
 
 			await waitFor(() =>
 				expect(lastSavedNodeTypes(view)).toEqual(['n8n-nodes-base.set', 'n8n-nodes-base.gmail']),
@@ -276,47 +283,34 @@ describe('FirstWorkflowView', () => {
 			expect(view.getByTestId('first-workflow-question')).toBeInTheDocument();
 		});
 
-		it('go back to the question before, and show it as it was answered', async () => {
+		it('lets the user change an answer of an earlier question in the chat', async () => {
 			const view = renderView();
-			await pick(view, 'first-workflow-option-bullets', 'first-workflow-time-8-0');
+			await pickFormat(view, 'first-workflow-option-bullets');
 
-			await fireEvent.click(view.getByTestId('first-workflow-previous'));
+			await fireEvent.click(view.getByTestId('first-workflow-option-priority'));
 
-			await waitFor(() =>
-				expect(view.getByTestId('first-workflow-option-bullets')).toHaveAttribute(
-					'aria-pressed',
-					'true',
-				),
+			await waitFor(() => expect(lastSavedNodeTypes(view)).toContain(AI_NODE_TYPE));
+			expect(view.getByTestId('first-workflow-option-priority')).toHaveAttribute(
+				'aria-pressed',
+				'true',
 			);
-			expect(view.queryByTestId('first-workflow-previous')).not.toBeInTheDocument();
+			expect(view.getByTestId('first-workflow-option-bullets')).toHaveAttribute(
+				'aria-pressed',
+				'false',
+			);
 		});
 
-		it('put the answers in the chat', async () => {
+		it('keep the answers in the chat, with the choice highlighted', async () => {
 			const view = renderView();
 			await answerTheQuestions(view);
 
-			expect(view.getByText('8:00 AM, Every day')).toBeInTheDocument();
-			expect(view.getAllByText('Gmail').length).toBeGreaterThan(0);
-			expect(view.getByText('Grouped by priority')).toBeInTheDocument();
-		});
-	});
-
-	describe('the dots', () => {
-		const stepLabel = (view: View, label: string) =>
-			expect(view.getByRole('navigation', { name: label })).toBeInTheDocument();
-
-		it('follow the flow, from the questions to the publish', async () => {
-			const view = renderView();
-			stepLabel(view, 'Step 1 of 4: Questions');
-
-			await answerTheQuestions(view);
-			stepLabel(view, 'Step 2 of 4: Connect');
-
-			await connect(view, 'first-workflow-test-button');
-			await waitFor(() => stepLabel(view, 'Step 3 of 4: Test'));
-
-			await runTestWith(view, 'canvas-test-passed');
-			await waitFor(() => stepLabel(view, 'Step 4 of 4: Publish'));
+			for (const choice of [
+				'first-workflow-option-priority',
+				'first-workflow-time-8-0',
+				'first-workflow-option-gmail',
+			]) {
+				expect(view.getByTestId(choice)).toHaveAttribute('aria-pressed', 'true');
+			}
 		});
 	});
 
@@ -358,7 +352,6 @@ describe('FirstWorkflowView', () => {
 			const view = renderView();
 			await answerTheQuestions(view);
 
-			// The connect card is gone once the mailbox is connected, so the only text left is the user's message.
 			await connect(view, 'first-workflow-test-button');
 
 			expect(createAndAuthorize).toHaveBeenCalledWith(
@@ -366,49 +359,47 @@ describe('FirstWorkflowView', () => {
 				'n8n-nodes-base.gmail',
 				expect.anything(),
 			);
-			expect(view.getByText('Continue with Google')).toBeInTheDocument();
+			// The connection shows as done in place, with the name of the account.
+			expect(view.getByTestId('first-workflow-connect-done')).toHaveTextContent('Account');
+			expect(view.queryByTestId('first-workflow-connect-button')).not.toBeInTheDocument();
 		});
 
 		it('does not ask for the mailbox again when the user changes an answer after connecting', async () => {
 			const view = renderView();
 			await reachTheTest(view);
 
-			await fireEvent.click(view.getByTestId('first-workflow-edit'));
-			await pick(view, 'first-workflow-option-gmail', 'first-workflow-test-button');
+			await fireEvent.click(view.getByTestId('first-workflow-option-gmail'));
+			await waitFor(() =>
+				expect(view.getByTestId('first-workflow-test-button')).toBeInTheDocument(),
+			);
 
-			expect(view.queryByTestId('first-workflow-connect')).not.toBeInTheDocument();
+			expect(view.queryByTestId('first-workflow-connect-button')).not.toBeInTheDocument();
 			expect(createAndAuthorize).toHaveBeenCalledTimes(1);
 		});
 
-		it('goes back to the last question', async () => {
+		it('keeps the question of the email in the chat, with the answer chosen', async () => {
 			const view = renderView();
 			await answerTheQuestions(view);
 
-			await fireEvent.click(view.getByTestId('first-workflow-back'));
-
-			await waitFor(() =>
-				expect(view.getByTestId('first-workflow-option-gmail')).toBeInTheDocument(),
-			);
-			expect(view.queryByTestId('first-workflow-connect')).not.toBeInTheDocument();
-			// The answer from before is still chosen.
 			expect(view.getByTestId('first-workflow-option-gmail')).toHaveAttribute(
 				'aria-pressed',
 				'true',
 			);
+			expect(view.getByTestId('first-workflow-connect')).toBeInTheDocument();
 		});
 	});
 
 	describe('the test step', () => {
-		it('offers to test and to edit, and not yet to publish', async () => {
+		it('offers to test, and not yet to publish', async () => {
 			const view = renderView();
 			await reachTheTest(view);
 
 			expect(view.getByTestId('first-workflow-test-button')).toHaveTextContent('Test workflow');
-			expect(view.getByTestId('first-workflow-edit')).toBeInTheDocument();
+			expect(view.queryByTestId('first-workflow-edit')).not.toBeInTheDocument();
 			expect(view.queryByTestId('first-workflow-publish')).not.toBeInTheDocument();
 		});
 
-		it('offers Publish and Edit after a passed test, and no second test', async () => {
+		it('offers Publish after a passed test, and no second test', async () => {
 			const view = renderView();
 			await reachTheTest(view);
 
@@ -416,21 +407,24 @@ describe('FirstWorkflowView', () => {
 
 			await waitFor(() => expect(view.getByTestId('first-workflow-publish')).toBeInTheDocument());
 			expect(view.getByTestId('first-workflow-publish')).toHaveTextContent('Publish');
-			expect(view.getByTestId('first-workflow-edit')).toBeInTheDocument();
 			expect(view.queryByTestId('first-workflow-test-button')).not.toBeInTheDocument();
-			// The test button is gone, so this is the user's message in the chat.
-			expect(view.getByText('Test workflow')).toBeInTheDocument();
 		});
 
-		it('offers only Edit after a failed test', async () => {
+		it('offers no action after a failed test, and tests again when the user changes an answer', async () => {
 			const view = renderView();
 			await reachTheTest(view);
 
 			await runTestWith(view, 'canvas-test-failed');
 
-			await waitFor(() => expect(view.getByTestId('first-workflow-edit')).toBeInTheDocument());
-			expect(view.queryByTestId('first-workflow-test-button')).not.toBeInTheDocument();
+			await waitFor(() =>
+				expect(view.queryByTestId('first-workflow-test-button')).not.toBeInTheDocument(),
+			);
 			expect(view.queryByTestId('first-workflow-publish')).not.toBeInTheDocument();
+
+			await fireEvent.click(view.getByTestId('first-workflow-option-gmail'));
+			await waitFor(() =>
+				expect(view.getByTestId('first-workflow-test-button')).toBeInTheDocument(),
+			);
 		});
 
 		it('runs the publish of the canvas', async () => {
@@ -444,20 +438,18 @@ describe('FirstWorkflowView', () => {
 			expect(emit).toHaveBeenCalledWith('publishWorkflow');
 		});
 
-		it('goes back to the last question with Edit, and connects and tests again afterwards', async () => {
+		it('asks for a new test when the user changes an answer after a passed test', async () => {
 			const view = renderView();
 			await reachTheTest(view);
 			await runTestWith(view, 'canvas-test-passed');
+			await view.findByTestId('first-workflow-publish');
 
-			await fireEvent.click(await view.findByTestId('first-workflow-edit'));
-
-			await waitFor(() =>
-				expect(view.getByTestId('first-workflow-option-gmail')).toBeInTheDocument(),
-			);
-			expect(view.queryByTestId('first-workflow-publish')).not.toBeInTheDocument();
+			await fireEvent.click(view.getByTestId('first-workflow-option-gmail'));
 
 			// The mailbox is connected already, so the test comes next.
-			await pick(view, 'first-workflow-option-gmail', 'first-workflow-test-button');
+			await waitFor(() =>
+				expect(view.getByTestId('first-workflow-test-button')).toBeInTheDocument(),
+			);
 			expect(view.queryByTestId('first-workflow-publish')).not.toBeInTheDocument();
 		});
 	});
@@ -489,7 +481,7 @@ describe('FirstWorkflowView', () => {
 			const view = renderView();
 			await reachTheLivePage(view);
 			await fireEvent.click(view.getByTestId('first-workflow-add-slack'));
-			await waitFor(() => expect(view.getByTestId('first-workflow-connect')).toBeInTheDocument());
+			await view.findByTestId('first-workflow-connect-button');
 
 			await connect(view, 'first-workflow-slack-kind');
 			await fireEvent.click(view.getByTestId('first-workflow-slack-kind-skip'));
@@ -507,7 +499,7 @@ describe('FirstWorkflowView', () => {
 			const view = renderView();
 			await reachTheLivePage(view);
 			await fireEvent.click(view.getByTestId('first-workflow-add-slack'));
-			await waitFor(() => expect(view.getByTestId('first-workflow-connect')).toBeInTheDocument());
+			await view.findByTestId('first-workflow-connect-button');
 			await connect(view, 'first-workflow-slack-kind');
 			await fireEvent.click(view.getByTestId('first-workflow-slack-kind-skip'));
 			await waitFor(() =>
@@ -528,9 +520,9 @@ describe('FirstWorkflowView', () => {
 			const view = renderView();
 			await reachTheLivePage(view);
 			await fireEvent.click(view.getByTestId('first-workflow-add-slack'));
-			await waitFor(() => expect(view.getByTestId('first-workflow-connect')).toBeInTheDocument());
+			await view.findByTestId('first-workflow-connect-button');
 
-			await fireEvent.click(view.getByTestId('first-workflow-back'));
+			await fireEvent.click(await view.findByTestId('first-workflow-back'));
 
 			await waitFor(() => expect(view.getByTestId('first-workflow-published')).toBeInTheDocument());
 			expect(view.getByTestId('first-workflow-add-slack')).toBeInTheDocument();

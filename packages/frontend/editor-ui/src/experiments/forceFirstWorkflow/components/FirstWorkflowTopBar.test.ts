@@ -16,9 +16,11 @@ describe('FirstWorkflowTopBar', () => {
 		expect(emitted('skip')).toHaveLength(1);
 	});
 
-	it('offers no skip once the flow is done', () => {
-		const { queryByTestId } = renderComponent({ props: { showSkip: false } });
+	// The button stays in the layout, so the bar keeps its height and the page does not move.
+	it('hides the skip from the user and from the keyboard once the flow is done', () => {
+		const { getByTestId } = renderComponent({ props: { showSkip: false } });
 
-		expect(queryByTestId('first-workflow-skip')).not.toBeInTheDocument();
+		expect(getByTestId('first-workflow-skip')).toHaveAttribute('aria-hidden', 'true');
+		expect(getByTestId('first-workflow-skip')).toHaveAttribute('tabindex', '-1');
 	});
 });

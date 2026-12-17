@@ -27,15 +27,18 @@ describe('FirstWorkflowConnectCard', () => {
 		const { getByTestId, getByText } = renderCard(provider);
 
 		expect(getByTestId('first-workflow-connect-button')).toHaveTextContent(button);
-		expect(getByText(name)).toBeInTheDocument();
-		expect(getByText('So I can read your unread emails.')).toBeInTheDocument();
+		expect(
+			getByText(`Connect ${name} so the workflow can read your unread emails`),
+		).toBeInTheDocument();
 	});
 
 	it('offers to connect Slack for the destination', () => {
 		const { getByTestId, getByText } = renderCard('slack');
 
 		expect(getByTestId('first-workflow-connect-button')).toHaveTextContent('Continue with Slack');
-		expect(getByText('So I can post your digest.')).toBeInTheDocument();
+		expect(
+			getByText('Connect Slack so the workflow can post your digest there'),
+		).toBeInTheDocument();
 	});
 
 	it('asks to connect', async () => {

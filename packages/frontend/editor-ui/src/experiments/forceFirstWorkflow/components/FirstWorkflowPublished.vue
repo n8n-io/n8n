@@ -40,35 +40,22 @@ const i18n = useI18n();
 			</section>
 
 			<div :class="$style.cards">
-				<article v-if="!hasSlack" :class="$style.card">
-					<span :class="$style.suggested">
-						{{ i18n.baseText('experiments.forceFirstWorkflow.published.suggested') }}
-					</span>
-					<N8nText tag="h2" bold>
-						{{ i18n.baseText('experiments.forceFirstWorkflow.published.slack.title') }}
-					</N8nText>
-					<N8nButton
-						size="large"
-						:label="i18n.baseText('experiments.forceFirstWorkflow.published.slack.cta')"
-						data-test-id="first-workflow-add-slack"
-						data-attr="first-workflow-add-slack"
-						@click="emit('addSlack')"
-					/>
-				</article>
-
-				<article :class="$style.card">
-					<N8nText tag="h2" bold>
-						{{ i18n.baseText('experiments.forceFirstWorkflow.published.new.title') }}
-					</N8nText>
-					<N8nButton
-						variant="outline"
-						size="large"
-						:label="i18n.baseText('experiments.forceFirstWorkflow.published.new.cta')"
-						data-test-id="first-workflow-start-new"
-						data-attr="first-workflow-start-new"
-						@click="emit('startNew')"
-					/>
-				</article>
+				<N8nButton
+					v-if="!hasSlack"
+					size="large"
+					:label="i18n.baseText('experiments.forceFirstWorkflow.published.slack.cta')"
+					data-test-id="first-workflow-add-slack"
+					data-attr="first-workflow-add-slack"
+					@click="emit('addSlack')"
+				/>
+				<N8nButton
+					:variant="hasSlack ? 'solid' : 'ghost'"
+					size="large"
+					:label="i18n.baseText('experiments.forceFirstWorkflow.published.new.cta')"
+					data-test-id="first-workflow-start-new"
+					data-attr="first-workflow-start-new"
+					@click="emit('startNew')"
+				/>
 			</div>
 		</div>
 	</div>
@@ -119,7 +106,8 @@ const i18n = useI18n();
 .page {
 	display: flex;
 	flex: 1;
-	flex-direction: column-reverse;
+	flex-direction: column;
+	justify-content: center;
 	min-height: 0;
 	overflow: hidden auto;
 }
@@ -153,9 +141,9 @@ const i18n = useI18n();
 	position: absolute;
 	inset: 0;
 	border: 2px solid var(--background--brand);
-	border-radius: 50%;
+	border-radius: var(--radius--full);
 	opacity: 0;
-	animation: ring-out 1.4s var(--easing--ease-out) 0.3s 1 both;
+	animation: ring-out var(--duration--slowest) var(--easing--ease-out) 0.3s 1 both;
 }
 
 .check {
@@ -165,8 +153,8 @@ const i18n = useI18n();
 	align-items: center;
 	justify-content: center;
 	background: var(--background--brand);
-	border-radius: 50%;
-	animation: pop 0.5s var(--easing--ease-out) both;
+	border-radius: var(--radius--full);
+	animation: pop var(--duration--base) var(--easing--ease-out) both;
 }
 
 .mark {
@@ -181,54 +169,31 @@ const i18n = useI18n();
 .tick {
 	stroke-dasharray: 20;
 	stroke-dashoffset: 20;
-	animation: draw 0.4s var(--easing--ease-out) 0.35s forwards;
+	animation: draw var(--duration--base) var(--easing--ease-out) 0.35s forwards;
 }
 
 .headline {
 	text-wrap: balance;
-	animation: fade-up 0.5s var(--easing--ease-out) 0.15s both;
+	animation: fade-up var(--duration--base) var(--easing--ease-out) 0.15s both;
 }
 
 .next {
 	margin: 0;
-	animation: fade-up 0.5s var(--easing--ease-out) 0.25s both;
+	animation: fade-up var(--duration--base) var(--easing--ease-out) 0.25s both;
 }
 
 .cards {
 	display: grid;
-	gap: var(--spacing--sm);
-	animation: fade-up 0.5s var(--easing--ease-out) 0.35s both;
-}
-
-.card {
-	position: relative;
-	display: flex;
-	flex-direction: column;
-	gap: var(--spacing--sm);
-	padding: var(--spacing--md);
-	background: var(--background--surface);
-	border: var(--border);
-	border-radius: var(--radius--lg);
-
-	h2 {
-		margin: 0;
-	}
+	gap: var(--spacing--2xs);
+	width: 100%;
+	max-width: 20rem;
+	margin: 0 auto;
 
 	button {
 		width: 100%;
 	}
-}
 
-.suggested {
-	position: absolute;
-	top: var(--spacing--sm);
-	right: var(--spacing--sm);
-	padding: var(--spacing--5xs) var(--spacing--2xs);
-	font-size: var(--font-size--3xs);
-	font-weight: var(--font-weight--bold);
-	color: var(--text-color--subtle);
-	background: var(--background--subtle);
-	border-radius: var(--radius);
+	animation: fade-up var(--duration--base) var(--easing--ease-out) 0.35s both;
 }
 
 @media (prefers-reduced-motion: reduce) {

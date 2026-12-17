@@ -12,6 +12,7 @@ function renderCard(props: {
 	questionId: QuestionId;
 	answers?: Partial<Record<QuestionId, QuestionAnswer>>;
 	canGoBack?: boolean;
+	active?: boolean;
 }) {
 	return renderComponent({
 		props: { answers: {}, ...props },
@@ -46,8 +47,8 @@ describe('FirstWorkflowQuestions', () => {
 		expect(emitted('answer')).toEqual([[{ id: 'provider', value: 'outlook' }]]);
 	});
 
-	it('answers with the key of the option', async () => {
-		const { emitted } = renderCard({ questionId: 'format' });
+	it('answers with the key of the option, for the question that the user answers now', async () => {
+		const { emitted } = renderCard({ questionId: 'format', active: true });
 		vi.spyOn(HTMLElement.prototype, 'getClientRects').mockReturnValue([
 			{},
 		] as unknown as DOMRectList);
@@ -96,9 +97,10 @@ describe('FirstWorkflowQuestions', () => {
 	});
 
 	describe('the schedule', () => {
-		it('answers with the time that the user picks, every day by default', async () => {
+		it('answers with the time that the user picks after the cadence', async () => {
 			const { getByTestId, emitted } = renderCard({ questionId: 'schedule' });
 
+			await fireEvent.click(getByTestId('first-workflow-repeat-every-day'));
 			await fireEvent.click(getByTestId('first-workflow-time-18-0'));
 
 			await waitFor(answered(emitted));
@@ -119,8 +121,16 @@ describe('FirstWorkflowQuestions', () => {
 			]);
 		});
 
-		it('offers only the set times, and no field for another time', () => {
+		it('shows no time until the user has chosen the cadence', () => {
+			const { getByTestId, queryByTestId } = renderCard({ questionId: 'schedule' });
+
+			expect(getByTestId('first-workflow-repeat-every-day')).toBeInTheDocument();
+			expect(queryByTestId('first-workflow-time-8-0')).not.toBeInTheDocument();
+		});
+
+		it('offers only the set times, and no field for another time', async () => {
 			const { getByTestId, queryByTestId, queryByText } = renderCard({ questionId: 'schedule' });
+			await fireEvent.click(getByTestId('first-workflow-repeat-every-day'));
 
 			expect(getByTestId('first-workflow-time-6-0')).toBeInTheDocument();
 			expect(getByTestId('first-workflow-time-18-0')).toBeInTheDocument();

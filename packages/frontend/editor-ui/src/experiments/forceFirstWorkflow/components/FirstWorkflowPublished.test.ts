@@ -26,9 +26,8 @@ describe('FirstWorkflowPublished', () => {
 	it('offers to integrate Slack and to start something new', async () => {
 		const { getByTestId, getByText, emitted } = renderPage();
 
-		expect(getByText('Integrate with Slack')).toBeInTheDocument();
-		expect(getByText('Suggested')).toBeInTheDocument();
-		expect(getByText('Start something new')).toBeInTheDocument();
+		expect(getByText('Send my digest to Slack')).toBeInTheDocument();
+		expect(getByText('Build your next workflow')).toBeInTheDocument();
 
 		await fireEvent.click(getByTestId('first-workflow-add-slack'));
 		await fireEvent.click(getByTestId('first-workflow-start-new'));
