@@ -8,13 +8,14 @@ import { WorkflowProjectService } from '@n8n/backend-services';
 import { DbLock, DbLockService } from '@n8n/db';
 import { Service } from '@n8n/di';
 import { UserError } from '@n8n/errors';
-import type {
-	McpEventSendInput,
-	McpEventSendResult,
-	McpEventServerOption,
-	McpEventsProvider,
-	McpEventTypeOption,
-	Workflow,
+import {
+	jsonParse,
+	type McpEventSendInput,
+	type McpEventSendResult,
+	type McpEventServerOption,
+	type McpEventsProvider,
+	type McpEventTypeOption,
+	type Workflow,
 } from 'n8n-workflow';
 import { z } from 'zod';
 
@@ -26,13 +27,17 @@ const MAX_PAYLOAD_BYTES = 64 * 1024;
 const payloadSchema = z.record(z.string(), z.json());
 
 function parsePayload(value: unknown) {
+	let json: string;
 	let data;
 	try {
-		data = payloadSchema.parse(value);
+		// The log stores JSON. As in JSON, a field with no value is left out, for example when
+		// an expression reads a field that the input item does not have.
+		json = JSON.stringify(value);
+		data = payloadSchema.parse(jsonParse(json));
 	} catch {
 		throw new UserError('The payload of an MCP event must be a JSON object.');
 	}
-	if (Buffer.byteLength(JSON.stringify(data)) > MAX_PAYLOAD_BYTES) {
+	if (Buffer.byteLength(json) > MAX_PAYLOAD_BYTES) {
 		throw new UserError('The payload of an MCP event cannot exceed 64 KiB.');
 	}
 	return data;

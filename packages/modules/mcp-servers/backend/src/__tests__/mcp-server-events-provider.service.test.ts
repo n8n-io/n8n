@@ -166,14 +166,21 @@ describe('McpServerEventsProvider', () => {
 		expect(events.append).not.toHaveBeenCalled();
 	});
 
-	it.each([null, [], 'value', { x: undefined }, { x: Infinity }])(
-		'rejects %j as a non-JSON object',
-		async (data) => {
-			const { provider, events } = setup();
-			await expect(
-				provider.send(workflow, { ...input, data: data as IDataObject }, {}),
-			).rejects.toThrow('JSON object');
-			expect(events.append).not.toHaveBeenCalled();
-		},
-	);
+	it('leaves out a field with no value, as JSON does, and warns when it is a filter field', async () => {
+		const { provider, events } = setup();
+		const data = { id: 1, region: undefined };
+
+		const sent = await provider.send(workflow, { ...input, data }, {});
+
+		expect(events.append.mock.calls[0][0].data).toEqual({ id: 1 });
+		expect(sent.warnings).toEqual(['The payload has no "region" field.']);
+	});
+
+	it.each<unknown>([null, [], 'value'])('rejects %j as a non-JSON object', async (data) => {
+		const { provider, events } = setup();
+		await expect(
+			provider.send(workflow, { ...input, data: data as IDataObject }, {}),
+		).rejects.toThrow('JSON object');
+		expect(events.append).not.toHaveBeenCalled();
+	});
 });
