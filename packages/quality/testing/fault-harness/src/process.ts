@@ -74,6 +74,13 @@ export async function waitForExit(
 	return undefined;
 }
 
+/** When the container's process last exited, on the Docker host's clock, which the container logs also use. */
+export async function finishedAt(container: Container): Promise<number> {
+	return Date.parse(
+		await docker('inspect', '--format', '{{.State.FinishedAt}}', container.getId()),
+	);
+}
+
 const MAX_LOG_BYTES = 256 * 1024 * 1024;
 
 export async function logs(container: Container): Promise<string> {
@@ -163,4 +170,17 @@ export async function waitForLog(
 		if (onAbort) abort?.removeEventListener('abort', onAbort);
 		for (const follower of followers) follower.kill();
 	}
+}
+
+/** Milliseconds from `from` until a line with the snippet appears, or undefined at the timeout. */
+export async function msUntilLog(
+	containers: Container[],
+	snippet: string,
+	timeoutMs: number,
+	from: () => number,
+): Promise<number | undefined> {
+	return await waitForLog(containers, snippet, timeoutMs).then(
+		({ at }) => at - from(),
+		() => undefined,
+	);
 }
