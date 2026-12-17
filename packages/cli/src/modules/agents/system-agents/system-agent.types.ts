@@ -316,10 +316,9 @@ export interface SystemAgentTurnHandle {
 	 */
 	withTurnContext?: <T>(run: () => Promise<T>) => Promise<T>;
 	/**
-	 * The workflow execution that the turn works on, for its model calls. Give both fields: a
-	 * workflow ID in the model usage scope means that its execution ID is of that workflow. The
-	 * runtime adds them to the scope of the turn, which `withTurnContext` cannot reach: the
-	 * runtime opens that scope inside it.
+	 * The workflow execution that the turn works on, for its model calls. The runtime adds it to
+	 * the scope of the turn, which `withTurnContext` cannot reach: the runtime opens that scope
+	 * inside it.
 	 */
 	modelCallContext?: Required<Pick<ModelCallContext, 'workflowId' | 'executionId'>>;
 	/**
