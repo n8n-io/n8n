@@ -74,16 +74,12 @@ export async function getGoogleAccessToken(
 		| ICredentialTestFunctions
 		| IPollFunctions,
 	credentials: IDataObject,
-	service: GoogleServiceAccount | undefined,
-	scopeOverride?: string[],
+	service: GoogleServiceAccount,
+	scopeOverride?: readonly string[],
 ): Promise<IDataObject> {
 	//https://developers.google.com/identity/protocols/oauth2/service-account#httprest
 
-	const scopes = scopeOverride ?? (service ? googleServiceAccountScopes[service] : []);
-
-	if (scopes.length === 0) {
-		throw new Error('At least one scope is required to generate a Google access token.');
-	}
+	const scopes = scopeOverride ?? googleServiceAccountScopes[service];
 
 	const privateKey = formatPemBlock(credentials.privateKey as string);
 	credentials.email = ((credentials.email as string) || '').trim();

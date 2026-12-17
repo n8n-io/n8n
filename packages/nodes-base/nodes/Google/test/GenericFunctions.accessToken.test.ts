@@ -33,15 +33,25 @@ describe('getGoogleAccessToken', () => {
 		expect(signOptions.header).not.toHaveProperty('kid');
 	});
 
-	it('throws when neither service nor scopeOverride is provided', async () => {
+	it('signs the scope override instead of the service scopes for the delegated user', async () => {
 		const ctx = mock<IExecuteFunctions>();
+		ctx.helpers = { request: vi.fn().mockResolvedValue({ access_token: 'token' }) } as any;
+
 		const credentials: IDataObject = {
 			email: 'svc@project.iam.gserviceaccount.com',
 			privateKey: '-----BEGIN PRIVATE KEY-----\nkey\n-----END PRIVATE KEY-----',
+			delegatedEmail: 'user@example.com',
 		};
 
-		await expect(getGoogleAccessToken.call(ctx, credentials, undefined)).rejects.toThrow(
-			'At least one scope is required to generate a Google access token.',
-		);
+		await getGoogleAccessToken.call(ctx, credentials, 'sheetV2', [
+			'https://www.googleapis.com/auth/calendar.readonly',
+			'https://www.googleapis.com/auth/gmail.readonly',
+		]);
+
+		expect(mockedSign.mock.calls[0][0]).toMatchObject({
+			sub: 'user@example.com',
+			scope:
+				'https://www.googleapis.com/auth/calendar.readonly https://www.googleapis.com/auth/gmail.readonly',
+		});
 	});
 });

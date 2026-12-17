@@ -10,7 +10,7 @@ import type {
 } from 'n8n-workflow';
 
 import { regions } from './common/google/regions';
-import { formatGoogleScopesForJwt, parseGoogleScopes } from './common/google/scopes';
+import { parseGoogleScopes } from './common/google/scopes';
 import { getTokenRequestClient, TOKEN_REQUEST_TIMEOUT } from './common/token-request';
 
 export class GoogleApi implements ICredentialType {
@@ -132,11 +132,11 @@ export class GoogleApi implements ICredentialType {
 		);
 		if (parsedScopes.length === 0) {
 			throw new UserError(
-				'Add at least one scope in the "Scope(s)" field to use this credential with the HTTP Request node.',
+				'Add at least one scope in the "Scope(s)" field, or turn off "Set up for use in HTTP Request node".',
 			);
 		}
 
-		const scopes = formatGoogleScopesForJwt(parsedScopes);
+		const scopes = parsedScopes.join(' ');
 
 		const now = moment().unix();
 

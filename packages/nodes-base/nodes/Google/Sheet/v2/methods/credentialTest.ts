@@ -1,10 +1,10 @@
+import { parseGoogleScopes } from '@credentials/common/google/scopes';
 import type {
 	ICredentialsDecrypted,
 	ICredentialTestFunctions,
 	INodeCredentialTestResult,
 } from 'n8n-workflow';
 
-import { parseGoogleScopes } from '../../../../../credentials/common/google/scopes';
 import { getGoogleAccessToken, googleServiceAccountScopes } from '../../../GenericFunctions';
 
 export async function googleApiCredentialTest(
@@ -13,16 +13,14 @@ export async function googleApiCredentialTest(
 ): Promise<INodeCredentialTestResult> {
 	const data = credential.data ?? {};
 
-	// With impersonation, Google checks domain-wide delegation against the requested scopes.
-	const isHttpNodeCredential = data.httpNode === true;
-	const rawScopes = typeof data.scopes === 'string' ? data.scopes : '';
-	const parsedScopes = isHttpNodeCredential ? parseGoogleScopes(rawScopes) : [];
-	const scopeOverride = parsedScopes.length > 0 ? parsedScopes : undefined;
-
-	const service = scopeOverride ? undefined : 'sheetV2';
+	// This test runs for every googleApi credential. Only HTTP Request setups have their own scopes.
+	const configuredScopes =
+		data.httpNode === true && typeof data.scopes === 'string' ? parseGoogleScopes(data.scopes) : [];
+	const scopes =
+		configuredScopes.length > 0 ? configuredScopes : googleServiceAccountScopes.sheetV2;
 
 	try {
-		const tokenRequest = await getGoogleAccessToken.call(this, data, service, scopeOverride);
+		const tokenRequest = await getGoogleAccessToken.call(this, data, 'sheetV2', scopes);
 		if (!tokenRequest.access_token) {
 			return {
 				status: 'Error',
@@ -30,10 +28,9 @@ export async function googleApiCredentialTest(
 			};
 		}
 	} catch (err) {
-		const attemptedScopes = (scopeOverride ?? googleServiceAccountScopes.sheetV2).join(', ');
 		return {
 			status: 'Error',
-			message: `Private key validation failed: ${err.message} (requested scopes: ${attemptedScopes})`,
+			message: `Could not get an access token: ${err.message} (requested scopes: ${scopes.join(', ')})`,
 		};
 	}
 

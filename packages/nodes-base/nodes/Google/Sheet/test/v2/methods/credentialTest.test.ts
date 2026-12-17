@@ -1,7 +1,7 @@
 import { mock } from 'vitest-mock-extended';
 import type { ICredentialsDecrypted, ICredentialTestFunctions } from 'n8n-workflow';
 
-import { getGoogleAccessToken } from '../../../../GenericFunctions';
+import { getGoogleAccessToken, googleServiceAccountScopes } from '../../../../GenericFunctions';
 import { googleApiCredentialTest } from '../../../v2/methods/credentialTest';
 
 vi.mock('../../../../GenericFunctions', async (importOriginal) => ({
@@ -46,20 +46,19 @@ describe('googleApiCredentialTest', () => {
 		expect(result).toEqual({
 			status: 'Error',
 			message:
-				'Private key validation failed: invalid key (requested scopes: https://www.googleapis.com/auth/drive.file, https://www.googleapis.com/auth/spreadsheets, https://www.googleapis.com/auth/drive.metadata)',
+				'Could not get an access token: invalid key (requested scopes: https://www.googleapis.com/auth/drive.file, https://www.googleapis.com/auth/spreadsheets, https://www.googleapis.com/auth/drive.metadata)',
 		});
 	});
 
-	it('should request the narrower sheetV2 service scope, not sheetV2Trigger, when not an HTTP Request node credential', async () => {
+	it('should request the narrower sheetV2 scopes, not sheetV2Trigger, when not an HTTP Request node credential', async () => {
 		vi.mocked(getGoogleAccessToken).mockResolvedValue({ access_token: 'a-token' });
 
 		await googleApiCredentialTest.call(testFunctions, credential);
 
-		expect(getGoogleAccessToken).toHaveBeenCalledWith(credential.data, 'sheetV2', undefined);
-		expect(getGoogleAccessToken).not.toHaveBeenCalledWith(
-			expect.anything(),
-			'sheetV2Trigger',
-			expect.anything(),
+		expect(getGoogleAccessToken).toHaveBeenCalledWith(
+			credential.data,
+			'sheetV2',
+			googleServiceAccountScopes.sheetV2,
 		);
 	});
 
@@ -78,14 +77,9 @@ describe('googleApiCredentialTest', () => {
 
 			await googleApiCredentialTest.call(testFunctions, httpNodeCredential);
 
-			expect(getGoogleAccessToken).toHaveBeenCalledWith(httpNodeCredential.data, undefined, [
+			expect(getGoogleAccessToken).toHaveBeenCalledWith(httpNodeCredential.data, 'sheetV2', [
 				'https://www.googleapis.com/auth/calendar.readonly',
 			]);
-			expect(getGoogleAccessToken).not.toHaveBeenCalledWith(
-				expect.anything(),
-				'sheetV2',
-				expect.anything(),
-			);
 		});
 
 		it('should split multiple scopes on commas, whitespace, newlines, and escaped newlines', async () => {
@@ -102,7 +96,7 @@ describe('googleApiCredentialTest', () => {
 
 			expect(getGoogleAccessToken).toHaveBeenCalledWith(
 				credentialWithMultipleScopes.data,
-				undefined,
+				'sheetV2',
 				[
 					'https://www.googleapis.com/auth/calendar.readonly',
 					'https://www.googleapis.com/auth/gmail.readonly',
@@ -122,7 +116,7 @@ describe('googleApiCredentialTest', () => {
 			expect(getGoogleAccessToken).toHaveBeenCalledWith(
 				credentialWithNoScopes.data,
 				'sheetV2',
-				undefined,
+				googleServiceAccountScopes.sheetV2,
 			);
 		});
 
@@ -134,7 +128,7 @@ describe('googleApiCredentialTest', () => {
 			expect(result).toEqual({
 				status: 'Error',
 				message:
-					'Private key validation failed: unauthorized_client (requested scopes: https://www.googleapis.com/auth/calendar.readonly)',
+					'Could not get an access token: unauthorized_client (requested scopes: https://www.googleapis.com/auth/calendar.readonly)',
 			});
 		});
 	});
