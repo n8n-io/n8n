@@ -103,6 +103,18 @@ describe('ModelUsageRepricer', () => {
 		expect(result).toEqual({ priced: REPRICE_PAGE_SIZE, complete: false, lastCallId: 'call-0999' });
 	});
 
+	it('reports the last call ID of each full page as it goes', async () => {
+		repository.findUnpriced
+			.mockResolvedValueOnce(page(0, REPRICE_PAGE_SIZE))
+			.mockResolvedValueOnce(page(REPRICE_PAGE_SIZE, REPRICE_PAGE_SIZE))
+			.mockRejectedValueOnce(new Error('database down'));
+		const onPage = vi.fn();
+
+		await expect(repricer.reprice({ since, onPage })).rejects.toThrow('database down');
+
+		expect(onPage.mock.calls).toEqual([['call-0999'], ['call-1999']]);
+	});
+
 	it('starts after the given call ID, to continue a run that stopped', async () => {
 		await repricer.reprice({ since, afterCallId: 'call-0999' });
 

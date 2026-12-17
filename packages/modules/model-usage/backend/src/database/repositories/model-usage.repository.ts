@@ -23,7 +23,7 @@ import { ModelUsageEntity } from '../entities/model-usage.entity';
 const INSERT_CHUNK_SIZE = 500;
 
 /** Rows in one price update: three parameters for each row. */
-const SET_PRICES_CHUNK_SIZE = 200;
+export const SET_PRICES_CHUNK_SIZE = 200;
 
 type RequiredColumns = 'callId' | 'finishedAt' | 'callerType' | 'provider' | 'model';
 

@@ -11,7 +11,7 @@ import {
 
 import { ModelUsageConfig } from './model-usage.config';
 import { ModelUsagePricing } from './pricing/model-usage-pricing.service';
-import { ModelUsageRepricer } from './pricing/model-usage-repricer.service';
+import { ModelUsageRepricer, STATEMENTS_PER_PAGE } from './pricing/model-usage-repricer.service';
 
 /**
  * A call can be written up to this long after it finished: the collector writes in batches and
@@ -34,9 +34,9 @@ export class ModelUsageRepricingTask implements SystemTask {
 		scheduler: {
 			retryOnFailure: true,
 			// The run stops between pages when it is aborted, so it must outlast one page: a
-			// select and an update, each limited by the statement timeout.
+			// select and an update for each chunk of its prices, each limited by the statement timeout.
 			timeoutSeconds: timeoutAfterLimit(
-				2 * statementTimeoutSeconds(this.databaseConfig),
+				STATEMENTS_PER_PAGE * statementTimeoutSeconds(this.databaseConfig),
 				5 * Time.minutes.toSeconds,
 			),
 		},
@@ -74,16 +74,18 @@ export class ModelUsageRepricingTask implements SystemTask {
 		}
 		const pass = this.pass;
 
-		const { priced, complete, lastCallId } = await this.repricer.reprice({
+		const { priced, complete } = await this.repricer.reprice({
 			since: pass.since,
 			afterCallId: pass.lastCallId,
 			signal,
+			// Kept after each page, so a run that fails later continues after it.
+			onPage: (lastCallId) => {
+				pass.lastCallId = lastCallId;
+			},
 		});
 		if (complete) {
 			this.lastCompletePass = { revision, startedAt: pass.startedAt };
 			this.pass = undefined;
-		} else {
-			pass.lastCallId = lastCallId;
 		}
 
 		if (priced > 0) {

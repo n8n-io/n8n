@@ -3,10 +3,14 @@ import { Service } from '@n8n/di';
 import {
 	type CallPrice,
 	ModelUsageRepository,
+	SET_PRICES_CHUNK_SIZE,
 } from '../database/repositories/model-usage.repository';
 import { ModelUsagePricing } from './model-usage-pricing.service';
 
 export const REPRICE_PAGE_SIZE = 1000;
+
+/** The statements of one page: a select, and an update for each chunk of its prices. */
+export const STATEMENTS_PER_PAGE = 1 + Math.ceil(REPRICE_PAGE_SIZE / SET_PRICES_CHUNK_SIZE);
 
 /** Gives a cost to the stored calls that have no price, from the prices that are loaded now. */
 @Service()
@@ -19,14 +23,21 @@ export class ModelUsageRepricer {
 	/**
 	 * Prices the calls without a price that finished at or after `since`, one page at a time in
 	 * call ID order, after `afterCallId` when it is set. It stops between pages when `signal`
-	 * aborts. Returns how many calls it priced, whether it read all of them, and the last call ID
-	 * that it read, to continue a run that stopped.
+	 * aborts. After each full page, it gives `onPage` the last call ID that it read, so a caller can
+	 * continue after it also when a later page fails. Returns how many calls it priced, whether it
+	 * read all of them, and the last call ID that it read.
 	 */
 	async reprice({
 		since,
 		afterCallId,
 		signal,
-	}: { since: Date; afterCallId?: string; signal?: AbortSignal }) {
+		onPage,
+	}: {
+		since: Date;
+		afterCallId?: string;
+		signal?: AbortSignal;
+		onPage?: (lastCallId: string) => void;
+	}) {
 		let priced = 0;
 		let lastCallId = afterCallId;
 
@@ -41,6 +52,7 @@ export class ModelUsageRepricer {
 			if (page.length < REPRICE_PAGE_SIZE) return { priced, complete: true, lastCallId: undefined };
 			// Calls that stay without a price are behind the cursor, so a page never repeats.
 			lastCallId = page[page.length - 1].callId;
+			onPage?.(lastCallId);
 		}
 		return { priced, complete: false, lastCallId };
 	}

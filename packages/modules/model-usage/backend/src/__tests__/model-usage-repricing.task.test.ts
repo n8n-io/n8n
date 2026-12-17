@@ -44,8 +44,9 @@ describe('ModelUsageRepricingTask', () => {
 		expect(task.schedule).toEqual({ kind: 'interval', intervalSeconds: 15 * 60 });
 		expect(task.target.scope).toBe('cluster');
 		expect(task.target.scheduler.retryOnFailure).toBe(true);
-		// Two statements of 60 seconds each (a select and an update), plus a margin of 5 minutes.
-		expect(task.target.scheduler.timeoutSeconds).toBe(7 * Time.minutes.toSeconds);
+		// Six statements of 60 seconds each (a select and an update for each 200 of the 1,000 rows of
+		// a page), plus a margin of 5 minutes.
+		expect(task.target.scheduler.timeoutSeconds).toBe(11 * Time.minutes.toSeconds);
 	});
 
 	it('prices the calls without a price within the retention period', async () => {
@@ -55,7 +56,9 @@ describe('ModelUsageRepricingTask', () => {
 
 		expect(repricer.reprice).toHaveBeenCalledExactlyOnceWith({
 			since: new Date('2026-11-11T10:00:00.000Z'),
+			afterCallId: undefined,
 			signal,
+			onPage: expect.any(Function),
 		});
 	});
 
@@ -108,12 +111,15 @@ describe('ModelUsageRepricingTask', () => {
 			afterCallId,
 		]);
 
-	it('continues a pass after the last call ID of a run that stopped early', async () => {
-		repricer.reprice.mockResolvedValueOnce({
-			priced: 1000,
-			complete: false,
-			lastCallId: 'call-0999',
+	/** A run that reads one full page and then stops, as the real repricer reports it. */
+	const stopAfterOnePage = () =>
+		repricer.reprice.mockImplementationOnce(async ({ onPage }) => {
+			onPage?.('call-0999');
+			return { priced: 1000, complete: false, lastCallId: 'call-0999' };
 		});
+
+	it('continues a pass after the last call ID of a run that stopped early', async () => {
+		stopAfterOnePage();
 
 		await run();
 		vi.advanceTimersByTime(15 * MINUTE_MS);
@@ -142,12 +148,24 @@ describe('ModelUsageRepricingTask', () => {
 		]);
 	});
 
-	it('starts a new pass when the prices change while a pass is not complete', async () => {
-		repricer.reprice.mockResolvedValueOnce({
-			priced: 1000,
-			complete: false,
-			lastCallId: 'call-0999',
+	it('continues a pass after the last page that a failed run read', async () => {
+		repricer.reprice.mockImplementationOnce(async ({ onPage }) => {
+			onPage?.('call-0999');
+			throw new Error('database down');
 		});
+
+		await expect(run()).rejects.toThrow('database down');
+		vi.advanceTimersByTime(15 * MINUTE_MS);
+		await run();
+
+		expect(runs()).toEqual([
+			['2026-11-11T10:00:00.000Z', undefined],
+			['2026-11-11T10:00:00.000Z', 'call-0999'],
+		]);
+	});
+
+	it('starts a new pass when the prices change while a pass is not complete', async () => {
+		stopAfterOnePage();
 
 		await run();
 		vi.advanceTimersByTime(15 * MINUTE_MS);
