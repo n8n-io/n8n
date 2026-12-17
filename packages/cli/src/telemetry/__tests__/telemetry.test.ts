@@ -1515,8 +1515,8 @@ describe('Telemetry', () => {
 			spyTrack.mockImplementation((event: string | { name: string }) =>
 				flushOrder.push(typeof event === 'string' ? event : event.name),
 			);
-			telemetry.addBufferFlusher((reason) => flushOrder.push(`first flusher ${reason}`));
-			telemetry.addBufferFlusher((reason) => flushOrder.push(`second flusher ${reason}`));
+			telemetry.addBufferFlusher(() => flushOrder.push('first flusher'));
+			telemetry.addBufferFlusher(() => flushOrder.push('second flusher'));
 			telemetry.trackWorkflowExecution({ workflow_id: '1', is_manual: true, success: true });
 			telemetry.trackPublicApiInvocation({
 				user_id: 'user1',
@@ -1530,8 +1530,8 @@ describe('Telemetry', () => {
 
 			expect(flushOrder).toEqual([
 				'Workflow execution count',
-				'first flusher scheduled',
-				'second flusher scheduled',
+				'first flusher',
+				'second flusher',
 				'Public API usage',
 			]);
 		});
@@ -1633,30 +1633,29 @@ describe('Telemetry', () => {
 		});
 
 		test.each(['scheduled', 'shutdown'] as const)(
-			'should mark each buffered event and each added flusher with the reason %s',
+			'should mark the workflow execution count with the reason %s',
 			(reason) => {
-				const flusher = vi.fn();
-				telemetry.addBufferFlusher(flusher);
 				telemetry.trackWorkflowExecution({ workflow_id: '1', is_manual: true, success: true });
-				telemetry.trackPublicApiInvocation({
-					user_id: 'user1',
-					route: 'GET /workflows',
-					result: '2xx',
-					api_version: 'v1',
-					client: 'other',
-				});
-				telemetry.trackInternalApiInvocation({ route: 'GET /rest/workflows', client: 'editor_ui' });
 
 				telemetry.flushBuffers(reason);
 
-				expect(spyTrack.mock.calls.map(([, properties]) => properties.flush_reason)).toEqual([
-					reason,
-					reason,
-					reason,
-				]);
-				expect(flusher).toHaveBeenCalledExactlyOnceWith(reason);
+				expect(spyTrack).toHaveBeenCalledExactlyOnceWith(
+					'Workflow execution count',
+					expect.objectContaining({ flush_reason: reason }),
+				);
 			},
 		);
+
+		test('should mark the workflow execution count as scheduled when no reason is given', () => {
+			telemetry.trackWorkflowExecution({ workflow_id: '1', is_manual: true, success: true });
+
+			telemetry.flushBuffers();
+
+			expect(spyTrack).toHaveBeenCalledExactlyOnceWith(
+				'Workflow execution count',
+				expect.objectContaining({ flush_reason: 'scheduled' }),
+			);
+		});
 	});
 
 	describe('isEnabled', () => {
@@ -1674,8 +1673,6 @@ describe('Telemetry', () => {
 
 	describe('stopTracking', () => {
 		test('should send the buffered events before it drains the queue', async () => {
-			const flusher = vi.fn();
-			telemetry.addBufferFlusher(flusher);
 			telemetry.trackPublicApiInvocation({
 				user_id: 'user1',
 				route: 'GET /workflows',
@@ -1688,13 +1685,23 @@ describe('Telemetry', () => {
 
 			expect(spyTrack).toHaveBeenCalledWith(
 				TELEMETRY_EVENT.PUBLIC_API.PUBLIC_API_USAGE,
-				expect.objectContaining({ user_id: 'user1', total_calls: 1, flush_reason: 'shutdown' }),
+				expect.objectContaining({ user_id: 'user1', total_calls: 1 }),
 			);
-			expect(flusher).toHaveBeenCalledExactlyOnceWith('shutdown');
 			expect(mockRudderStack.track.mock.invocationCallOrder.at(-1)).toBeLessThan(
 				mockRudderStack.flush.mock.invocationCallOrder.at(-1)!,
 			);
 			expect(telemetry.getPublicApiInvocationsBuffer()).toEqual({});
+		});
+
+		test('should mark the workflow execution count as sent at shutdown', async () => {
+			telemetry.trackWorkflowExecution({ workflow_id: '1', is_manual: true, success: true });
+
+			await telemetry.stopTracking();
+
+			expect(spyTrack).toHaveBeenCalledWith(
+				'Workflow execution count',
+				expect.objectContaining({ flush_reason: 'shutdown' }),
+			);
 		});
 	});
 });

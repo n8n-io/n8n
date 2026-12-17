@@ -1,7 +1,7 @@
 import { TelemetryProxy } from '@n8n/backend-services';
 import { Service } from '@n8n/di';
 import type { SurfaceId } from '@n8n/inbound-auth';
-import { TELEMETRY_EVENT, type TelemetryFlushReason } from '@n8n/telemetry';
+import { TELEMETRY_EVENT } from '@n8n/telemetry';
 
 import type { ServiceAccountLoginFailureReason } from '@/events/maps/relay.event-map';
 
@@ -20,7 +20,7 @@ export class ServiceAccountUsageTelemetryService {
 	private usage = new Map<string, ServiceAccountUsage>();
 
 	constructor(private readonly telemetry: TelemetryProxy) {
-		telemetry.addBufferFlusher((reason) => this.flush(reason));
+		telemetry.addBufferFlusher(() => this.flush());
 	}
 
 	recordLogin(serviceAccountId: string, surface: SurfaceId): void {
@@ -39,14 +39,13 @@ export class ServiceAccountUsageTelemetryService {
 		usage.failedLogins[reason] = (usage.failedLogins[reason] ?? 0) + 1;
 	}
 
-	flush(reason: TelemetryFlushReason = 'scheduled'): void {
+	flush(): void {
 		const pending = this.usage;
 		this.usage = new Map();
 
 		for (const [serviceAccountId, { logins, loginsBySurface, failedLogins }] of pending) {
 			this.telemetry.track(TELEMETRY_EVENT.SERVICE_ACCOUNTS.SERVICE_ACCOUNT_USAGE, {
 				service_account_id: serviceAccountId,
-				flush_reason: reason,
 				logins,
 				logins_by_surface: JSON.stringify(loginsBySurface),
 				failed_logins: JSON.stringify(failedLogins),
