@@ -439,31 +439,23 @@ describe('AgentSessionsListView', () => {
 			expect(examples.load).not.toHaveBeenCalled();
 		});
 
-		it('hides replays until the filter shows them', async () => {
-			const wrapper = await mountView({
-				threads: [
-					makeThread({ id: 'chat', title: 'Refund question' }),
-					makeThread({ id: 'replay', title: 'Replay: openai/gpt-5.4-mini #1' }),
-				],
-			});
-			expect(titles(wrapper)).toEqual(['Refund question']);
+		it('asks the server for the replays when the filter shows them', async () => {
+			const wrapper = await mountView({ threads: [makeThread({ title: 'Refund question' })] });
 
 			wrapper.getComponent({ name: 'AgentSessionsFilter' }).vm.$emit('update:showReplays', true);
 			await flushPromises();
 
-			expect(titles(wrapper)).toEqual(['Refund question', 'Replay: openai/gpt-5.4-mini #1']);
+			expect(setFilters).toHaveBeenCalledWith(
+				'project-1',
+				'agent-1',
+				expect.objectContaining({ showReplays: true }),
+			);
 		});
 
-		it('hides no replay and offers no replay switch without the comparison flag', async () => {
+		it('offers no replay switch without the comparison flag', async () => {
 			examples.enabled.value = false;
-			const wrapper = await mountView({
-				threads: [
-					makeThread({ id: 'chat', title: 'Refund question' }),
-					makeThread({ id: 'replay', title: 'Replay: openai/gpt-5.4-mini #1' }),
-				],
-			});
+			const wrapper = await mountView({ threads: [makeThread({ title: 'Refund question' })] });
 
-			expect(titles(wrapper)).toEqual(['Refund question', 'Replay: openai/gpt-5.4-mini #1']);
 			expect(wrapper.getComponent({ name: 'AgentSessionsFilter' }).props('offerReplays')).toBe(
 				false,
 			);

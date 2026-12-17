@@ -27,6 +27,7 @@ import {
 	STOP_TIMEOUT_MS,
 } from './constants';
 import { modelKeyOf } from './model-key';
+import { ReplaySessions } from './replay-sessions';
 import { assertAgentInProject } from '../agent-access';
 import { GoldCaseConversationRunner } from '../gold-case/gold-case-conversation.service';
 import {
@@ -99,6 +100,7 @@ export class ModelComparisonRunner {
 		private readonly budget: ComparisonBudget,
 		private readonly agents: AgentRepository,
 		private readonly txRunner: TransactionRunner,
+		private readonly replaySessions: ReplaySessions,
 	) {}
 
 	/**
@@ -136,8 +138,8 @@ export class ModelComparisonRunner {
 
 	/**
 	 * Takes the place of one more job for this agent. The checks and the reservation have no `await`
-	 * between them, so two requests on this instance cannot both pass. Two mains can: each checks the
-	 * database before the other one writes its row.
+	 * between them, so two requests on this instance cannot both pass. Across mains, the database claim
+	 * (`createIfIdle`, `claimForReplay`) holds the lock of the agent.
 	 */
 	private async withSlot<T>(agentId: string, admit: () => Promise<T>): Promise<T> {
 		if (this.starting.has(agentId)) throw this.agentBusy();
@@ -170,7 +172,8 @@ export class ModelComparisonRunner {
 		await this.sweepStale();
 		if (await this.comparisons.hasUnfinished(agentId)) throw this.agentBusy();
 		const plan = await this.planner.plan(user, projectId, agentId, input, { resolveGoals: false });
-		const comparison = await this.comparisons.create({
+		// The check above fails fast. This one holds the lock of the agent, so two mains cannot both start.
+		const comparison = await this.comparisons.createIfIdle({
 			agentId,
 			createdBy: user.id,
 			baseline: plan.baseline,
@@ -178,6 +181,7 @@ export class ModelComparisonRunner {
 			repeats: plan.repeats,
 			skipped: [],
 		});
+		if (!comparison) throw this.agentBusy();
 		const controller = new AbortController();
 		const done = this.runJob({
 			comparisonId: comparison.id,
@@ -205,8 +209,9 @@ export class ModelComparisonRunner {
 		if (await this.comparisons.hasUnfinished(agentId)) throw this.agentBusy();
 		const comparison = await this.comparisons.find(agentId, comparisonId);
 		if (!comparison) throw new NotFoundError(`Comparison "${comparisonId}" not found`);
-		// The claim comes before the checks below, which await. A second replay of this comparison, also
-		// from another main, then fails here and cannot share the budget or delete the runs of this one.
+		// The claim comes before the checks below, which await. It holds the lock of the agent, so a second
+		// replay or start of this agent, also on another main, fails and cannot share the budget or
+		// delete the runs of this one.
 		if (!(await this.comparisons.claimForReplay(agentId, comparisonId))) throw this.agentBusy();
 
 		let plan: ComparisonPlan;
@@ -437,16 +442,24 @@ export class ModelComparisonRunner {
 			// The old runs stay until here, so a replay that fails before has not lost them.
 			if (cases.length === 0 && !signal.aborted) throw noCaseToReplay(skipped);
 			const plan = { ...job.plan, cases };
+			const caseIds = new Set(cases.map(({ goldCaseId }) => goldCaseId));
+			const replaced = signal.aborted
+				? []
+				: (await this.runs.listByComparison(comparisonId)).filter(
+						(row) => !row.isBaseline && row.goldCaseId !== null && caseIds.has(row.goldCaseId),
+					);
 			const rows = signal.aborted
 				? []
 				: await this.txRunner.run({}, async (ctx) => {
-						await this.runs.deleteCandidateRuns(
-							comparisonId,
-							cases.map(({ goldCaseId }) => goldCaseId),
-							ctx,
-						);
+						await this.runs.deleteCandidateRuns(comparisonId, [...caseIds], ctx);
 						return await this.runs.insertMany(this.runRows(comparisonId, plan, true), ctx);
 					});
+			// After the commit: the old runs no longer point at their sessions.
+			await this.replaySessions.delete(
+				projectId,
+				agentId,
+				replaced.map(({ sessionId }) => sessionId),
+			);
 			for (const planned of plan.cases) {
 				if (signal.aborted || job.budgetUsedUp) break;
 				const limit = pLimit(MAX_PARALLEL_RUNS);
@@ -567,9 +580,10 @@ export class ModelComparisonRunner {
 						await this.runs.update(row.id, { sessionId });
 						await this.beginReads(guardRunId, mode, recordingId);
 					},
+					// The Sessions list leaves the replay out from its first turn on.
+					afterFirstTurn: async (sessionId) => await this.labelSession(job, row, sessionId),
 				},
 			);
-			await this.labelSession(job, row, conversation.sessionId);
 			if (signal.aborted) {
 				await this.runs.update(row.id, {
 					status: 'cancelled',
@@ -684,11 +698,13 @@ export class ModelComparisonRunner {
 	}
 
 	/**
-	 * A replay is a real session, so it shows in the Sessions list like a preview chat. The label tells
-	 * it apart. A title that the user sets is kept over a generated one, so this holds in either order.
+	 * A replay is a real session. The mark lets the Sessions list leave it out, and the label tells it
+	 * apart when the builder shows replays. A title that the user sets is kept over a generated one, so
+	 * this holds in either order.
 	 */
 	private async labelSession(job: Job, row: RunRow, sessionId: string): Promise<void> {
 		try {
+			await this.threads.markReplay(sessionId);
 			await this.threads.renameOwned(
 				job.agentId,
 				job.user.id,

@@ -35,6 +35,7 @@ import {
 	STOP_TIMEOUT_MS,
 } from '../constants';
 import { ModelComparisonRunner, NO_RECORDING_REASON } from '../model-comparison-runner.service';
+import type { ReplaySessions } from '../replay-sessions';
 
 const { mcpEndRun, httpEndRun } = vi.hoisted(() => ({ mcpEndRun: vi.fn(), httpEndRun: vi.fn() }));
 
@@ -88,6 +89,7 @@ describe('ModelComparisonRunner', () => {
 	const agents = mock<AgentRepository>();
 	const txContext = { tx: 'replay' } as unknown as OperationContext;
 	const txRunner = mock<TransactionRunner>();
+	const replaySessions = mock<ReplaySessions>();
 	const logger = mock<Logger>();
 	const conversationRun = vi.fn<GoldCaseConversationRunner['run']>();
 	const conversation = { run: conversationRun } as unknown as GoldCaseConversationRunner;
@@ -116,6 +118,7 @@ describe('ModelComparisonRunner', () => {
 			budget,
 			agents,
 			txRunner,
+			replaySessions,
 		));
 
 	const start = async (models = [CANDIDATE]) =>
@@ -145,6 +148,7 @@ describe('ModelComparisonRunner', () => {
 		outcome = () => ({});
 
 		threads.renameOwned.mockResolvedValue(true);
+		threads.markReplay.mockResolvedValue(true);
 		agents.existsByIdAndProjectId.mockResolvedValue(true);
 		txRunner.run.mockImplementation(async (_ctx, work) => await work(txContext));
 		mcpEndRun.mockReset().mockResolvedValue(undefined);
@@ -156,7 +160,7 @@ describe('ModelComparisonRunner', () => {
 			cases,
 			skipped: [],
 		}));
-		comparisons.create.mockResolvedValue({ id: 'cmp-1' } as ComparisonRow);
+		comparisons.createIfIdle.mockResolvedValue({ id: 'cmp-1' } as ComparisonRow);
 		budget.isUsedUp.mockResolvedValue(false);
 		comparisons.update.mockResolvedValue();
 		comparisons.touch.mockResolvedValue();
@@ -200,6 +204,7 @@ describe('ModelComparisonRunner', () => {
 			events.push(`start:${index}`);
 			await options?.beforeFirstTurn?.(sessionId);
 			await behavior(index, sessionId, options);
+			await options?.afterFirstTurn?.(sessionId);
 			events.push(`end:${index}`);
 			return {
 				sessionId,
@@ -231,6 +236,18 @@ describe('ModelComparisonRunner', () => {
 			expect.any(String),
 			{},
 		);
+	});
+
+	it('marks each replay session as a replay once its first turn has ended', async () => {
+		await start();
+		await finished();
+
+		expect(threads.markReplay.mock.calls.map(([threadId]) => threadId).sort()).toEqual([
+			'session-0',
+			'session-1',
+			'session-2',
+			'session-3',
+		]);
 	});
 
 	it('stores the session of a run before its first turn, so the report can show it live', async () => {
@@ -303,7 +320,7 @@ describe('ModelComparisonRunner', () => {
 		await start();
 		await finished();
 
-		expect(comparisons.create).toHaveBeenCalledWith({
+		expect(comparisons.createIfIdle).toHaveBeenCalledWith({
 			agentId: 'agent-1',
 			createdBy: 'user-1',
 			baseline: BASELINE,
@@ -341,7 +358,7 @@ describe('ModelComparisonRunner', () => {
 		await start();
 		await finished();
 
-		expect(comparisons.create).toHaveBeenCalledWith(expect.objectContaining({ skipped: [] }));
+		expect(comparisons.createIfIdle).toHaveBeenCalledWith(expect.objectContaining({ skipped: [] }));
 		expect(planner.resolveGoals).toHaveBeenCalledWith(user, 'project-1', 'agent-1', [
 			kept,
 			missing,
@@ -421,13 +438,22 @@ describe('ModelComparisonRunner', () => {
 					return await start();
 				})(),
 			).rejects.toThrow('Wait for it to end or cancel it.');
-			expect(comparisons.create).toHaveBeenCalledTimes(1);
+			expect(comparisons.createIfIdle).toHaveBeenCalledTimes(1);
 			expect(comparisons.hasUnfinished).toHaveBeenCalledWith('agent-1');
 
 			release();
 			await finished();
-			comparisons.create.mockResolvedValue({ id: 'cmp-2' } as ComparisonRow);
+			comparisons.createIfIdle.mockResolvedValue({ id: 'cmp-2' } as ComparisonRow);
 			expect(await start()).toEqual({ id: 'cmp-2' });
+		});
+
+		it('refuses a start when the locked check finds a comparison of another main, and keeps no slot', async () => {
+			comparisons.createIfIdle.mockResolvedValueOnce(null);
+
+			await expect(start()).rejects.toBeInstanceOf(ConflictError);
+
+			comparisons.createIfIdle.mockResolvedValueOnce({ id: 'cmp-9' } as ComparisonRow);
+			expect(await start()).toEqual({ id: 'cmp-9' });
 		});
 
 		it('ends the comparisons with no heartbeat before it checks the agent', async () => {
@@ -444,14 +470,16 @@ describe('ModelComparisonRunner', () => {
 
 			expect(first.status).toBe('fulfilled');
 			expect(second).toMatchObject({ status: 'rejected', reason: expect.any(ConflictError) });
-			expect(comparisons.create).toHaveBeenCalledTimes(1);
+			expect(comparisons.createIfIdle).toHaveBeenCalledTimes(1);
 			await finished();
 		});
 
 		it('counts the starts that are still checked against MAX_RUNNING_COMPARISONS', async () => {
 			const release = hold();
 			let next = 0;
-			comparisons.create.mockImplementation(async () => ({ id: `cmp-${next++}` }) as ComparisonRow);
+			comparisons.createIfIdle.mockImplementation(
+				async () => ({ id: `cmp-${next++}` }) as ComparisonRow,
+			);
 
 			const results = await Promise.allSettled(
 				Array.from(
@@ -462,18 +490,20 @@ describe('ModelComparisonRunner', () => {
 			);
 
 			expect(results.filter(({ status }) => status === 'rejected')).toHaveLength(1);
-			expect(comparisons.create).toHaveBeenCalledTimes(MAX_RUNNING_COMPARISONS);
+			expect(comparisons.createIfIdle).toHaveBeenCalledTimes(MAX_RUNNING_COMPARISONS);
 			release();
 		});
 
 		it('refuses a comparison when MAX_RUNNING_COMPARISONS jobs run on this instance', async () => {
 			const release = hold();
 			let next = 0;
-			comparisons.create.mockImplementation(async () => ({ id: `cmp-${next++}` }) as ComparisonRow);
+			comparisons.createIfIdle.mockImplementation(
+				async () => ({ id: `cmp-${next++}` }) as ComparisonRow,
+			);
 			for (let index = 0; index < MAX_RUNNING_COMPARISONS; index++) await start();
 
 			await expect(start()).rejects.toThrow('Too many model comparisons are running.');
-			expect(comparisons.create).toHaveBeenCalledTimes(MAX_RUNNING_COMPARISONS);
+			expect(comparisons.createIfIdle).toHaveBeenCalledTimes(MAX_RUNNING_COMPARISONS);
 			release();
 		});
 	});
@@ -482,7 +512,7 @@ describe('ModelComparisonRunner', () => {
 		planner.plan.mockRejectedValue(new BadRequestError('The guard is off.'));
 
 		await expect(start()).rejects.toThrow('The guard is off.');
-		expect(comparisons.create).not.toHaveBeenCalled();
+		expect(comparisons.createIfIdle).not.toHaveBeenCalled();
 	});
 
 	it('finishes the first baseline run of a case before any other run of that case starts', async () => {
@@ -1084,6 +1114,7 @@ describe('ModelComparisonRunner', () => {
 				goldCaseId,
 				isBaseline,
 				status: 'completed',
+				sessionId: `old-session-${goldCaseId}-${isBaseline}`,
 			}) as RunRow;
 
 		const replay = async (goldCaseIds?: string[]) =>
@@ -1127,6 +1158,31 @@ describe('ModelComparisonRunner', () => {
 			expect(replayStore.loadRecording).toHaveBeenCalledWith('cmp-1:case-1');
 			// The claim set it to `running`.
 			expect(comparisonStatuses()).toEqual(['completed']);
+		});
+
+		it('deletes the sessions of the replaced runs after the new runs are stored', async () => {
+			runs.listByComparison.mockResolvedValue([
+				stored('case-1', true),
+				stored('case-1', false),
+				stored('case-2', false),
+			]);
+			const order: string[] = [];
+			runs.insertMany.mockImplementation(async () => {
+				order.push('insert');
+				return [];
+			});
+			replaySessions.delete.mockImplementation(async () => {
+				order.push('sessions');
+			});
+
+			await replay(['case-1']);
+			await finished();
+
+			// The baseline session and the session of the case that is not replayed stay.
+			expect(replaySessions.delete).toHaveBeenCalledWith('project-1', 'agent-1', [
+				'old-session-case-1-false',
+			]);
+			expect(order).toEqual(['insert', 'sessions']);
 		});
 
 		it('replays only the examples that were asked for', async () => {
@@ -1239,6 +1295,7 @@ describe('ModelComparisonRunner', () => {
 			expect(comparisonStatuses()).toEqual(['failed']);
 			expect(runs.deleteCandidateRuns).not.toHaveBeenCalled();
 			expect(runs.insertMany).not.toHaveBeenCalled();
+			expect(replaySessions.delete).not.toHaveBeenCalled();
 		});
 
 		it('fails the comparison when the new runs cannot be stored, and runs nothing', async () => {
@@ -1250,6 +1307,8 @@ describe('ModelComparisonRunner', () => {
 			expect(comparisonStatuses()).toEqual(['failed']);
 			expect(runs.deleteCandidateRuns).toHaveBeenCalledWith('cmp-1', ['case-1'], txContext);
 			expect(conversationRun).not.toHaveBeenCalled();
+			// The transaction rolled back, so the old runs still point at their sessions.
+			expect(replaySessions.delete).not.toHaveBeenCalled();
 		});
 
 		it('ends the comparison as cancelled when it is cancelled during the replay', async () => {

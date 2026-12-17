@@ -279,6 +279,39 @@ describe('ModelComparisonRepository', () => {
 		expect(await repo().hasUnfinished(agent.id)).toBe(false);
 	});
 
+	it('creates a comparison only when the agent has no unfinished one', async () => {
+		const { owner, agent, other } = await setup();
+		const input = (agentId: string) => ({
+			agentId,
+			createdBy: owner.id,
+			baseline,
+			models: [candidate],
+			repeats: 1,
+			skipped: [],
+		});
+
+		const first = await repo().createIfIdle(input(agent.id));
+		expect(first?.status).toBe('queued');
+		expect(await repo().createIfIdle(input(agent.id))).toBeNull();
+		// Another agent is not busy.
+		expect(await repo().createIfIdle(input(other.id))).not.toBeNull();
+
+		await repo().update(first!.id, { status: 'completed' });
+		expect(await repo().createIfIdle(input(agent.id))).not.toBeNull();
+	});
+
+	it('claims no comparison for a replay while another comparison of the agent is unfinished', async () => {
+		const { owner, agent } = await setup();
+		const finished = await create(agent.id, owner.id);
+		await repo().update(finished.id, { status: 'completed' });
+		const running = await create(agent.id, owner.id);
+
+		expect(await repo().claimForReplay(agent.id, finished.id)).toBe(false);
+
+		await repo().update(running.id, { status: 'cancelled' });
+		expect(await repo().claimForReplay(agent.id, finished.id)).toBe(true);
+	});
+
 	it('claims only a finished comparison of the agent for a replay, once', async () => {
 		const { owner, agent, other } = await setup();
 		const created = await create(agent.id, owner.id);

@@ -116,42 +116,33 @@ async function toggleExample(thread: AgentExecutionThread) {
 	}
 }
 
-// Comparisons replay chats as "Replay: <model> #n". They are not chats of users, so the list hides
-// them until the builder asks for them in the filter. Only comparisons make replays, so the list
-// hides nothing (and the filter has no switch) when comparisons are off.
-// TODO: match on a replay field of the sessions API once it has one, not on the title.
-const showReplays = ref(false);
-const isReplay = (thread: AgentExecutionThread) =>
-	isComparisonFlagEnabled.value && Boolean(thread.title?.startsWith('Replay: '));
+// Comparisons replay chats. They are not chats of users, so the server leaves them out until the
+// builder asks for them in the filter.
+const showReplays = computed({
+	get: () => Boolean(sessionsStore.filters.showReplays),
+	set: (value: boolean) => {
+		void onFiltersChange({ ...sessionsStore.filters, showReplays: value });
+	},
+});
 const isExample = (thread: AgentExecutionThread) =>
 	exampleEnabled.value && goldCasesStore.stateFor(thread.id) === 'gold';
 
 type SessionsView = 'all' | 'examples';
 const view = ref<SessionsView>('all');
-const shownThreads = computed(() =>
-	sessionsStore.threads.filter((thread) => showReplays.value || !isReplay(thread)),
-);
 const visibleThreads = computed(() =>
-	view.value === 'examples' ? shownThreads.value.filter(isExample) : shownThreads.value,
+	view.value === 'examples' ? sessionsStore.threads.filter(isExample) : sessionsStore.threads,
 );
-const replayIds = computed(
-	() => new Set(sessionsStore.threads.filter(isReplay).map(({ id }) => id)),
-);
-const exampleCount = computed(
-	() =>
-		goldCasesStore.goldCases.filter(
-			({ threadId }) => showReplays.value || !replayIds.value.has(threadId),
-		).length,
-);
+// A replay cannot be a gold case, so every example is a session that the list can show.
+const exampleCount = computed(() => goldCasesStore.goldCases.length);
 const viewOptions = computed(() => [
 	{ label: i18n.baseText('agentSessions.chips.all'), value: 'all' as const },
 	{ label: i18n.baseText('agentSessions.chips.examples'), value: 'examples' as const },
 ]);
 const viewCount = (value: SessionsView) =>
-	value === 'examples' ? exampleCount.value : shownThreads.value.length;
+	value === 'examples' ? exampleCount.value : sessionsStore.threads.length;
 
-// Hidden replays and the Examples view can leave few rows on the loaded pages. Load more pages
-// until the list has some rows, or every example is loaded, up to a limit.
+// The Examples view can leave few rows on the loaded pages. Load more pages until the list has
+// some rows, or every example is loaded, up to a limit.
 const MIN_VISIBLE_ROWS = 10;
 const MAX_FILL_PAGES = 20;
 let fillPages = 0;

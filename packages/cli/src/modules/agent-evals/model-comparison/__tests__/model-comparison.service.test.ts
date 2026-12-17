@@ -13,6 +13,7 @@ import type {
 } from '../../repositories/model-comparison-run.repository';
 import type { ReadableSessions } from '../../gold-case/readable-sessions';
 import type { GoldCaseRepository } from '../../repositories/gold-case.repository';
+import type { ReplaySessions } from '../replay-sessions';
 import { ModelComparisonService } from '../model-comparison.service';
 import type { ModelComparisonRunner } from '../model-comparison-runner.service';
 
@@ -62,8 +63,17 @@ describe('ModelComparisonService', () => {
 	const agents = mock<AgentRepository>();
 	const readableSessions = mock<ReadableSessions>();
 	const goldCases = mock<GoldCaseRepository>();
+	const replaySessions = mock<ReplaySessions>();
 	const service = () =>
-		new ModelComparisonService(comparisons, runs, runner, agents, readableSessions, goldCases);
+		new ModelComparisonService(
+			comparisons,
+			runs,
+			runner,
+			agents,
+			readableSessions,
+			goldCases,
+			replaySessions,
+		);
 
 	beforeEach(() => {
 		vi.clearAllMocks();
@@ -203,6 +213,30 @@ describe('ModelComparisonService', () => {
 
 			expect(runner.stop).toHaveBeenCalledWith('agent-1', 'cmp-1');
 			expect(comparisons.remove).toHaveBeenCalledWith('agent-1', 'cmp-1');
+		});
+
+		it('deletes the replay sessions of the runs after the comparison', async () => {
+			comparisons.find.mockResolvedValue(comparison('cmp-1', { status: 'completed' }));
+			runs.listByComparison.mockResolvedValue([
+				{ ...run('r1', 'completed'), sessionId: 'session-1' } as RunRow,
+				{ ...run('r2', 'cancelled'), sessionId: null } as RunRow,
+			]);
+			const order: string[] = [];
+			comparisons.remove.mockImplementation(async () => {
+				order.push('remove');
+				return true;
+			});
+			replaySessions.delete.mockImplementation(async () => {
+				order.push('sessions');
+			});
+
+			await service().remove('project-1', 'agent-1', 'cmp-1');
+
+			expect(replaySessions.delete).toHaveBeenCalledWith('project-1', 'agent-1', [
+				'session-1',
+				null,
+			]);
+			expect(order).toEqual(['remove', 'sessions']);
 		});
 
 		it('refuses a comparison that is still running after the stop, and removes nothing', async () => {

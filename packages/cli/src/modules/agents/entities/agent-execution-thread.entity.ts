@@ -33,6 +33,14 @@ export class AgentExecutionThread extends WithTimestampsAndStringId {
 	})
 	testChat: boolean;
 
+	/** A session that a model comparison replayed. The Sessions list can leave it out. */
+	@Column({
+		type: 'boolean',
+		default: false,
+		comment: 'True for a session that a model comparison replayed.',
+	})
+	isReplay: boolean;
+
 	@ManyToOne(() => User, { nullable: true, onDelete: 'SET NULL' })
 	@JoinColumn({ name: 'ownerId', foreignKeyConstraintName: 'FK_agent_execution_threads_owner' })
 	owner: Relation<User> | null;

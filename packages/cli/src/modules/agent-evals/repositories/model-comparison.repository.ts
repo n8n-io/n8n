@@ -1,8 +1,10 @@
 import type { ModelComparisonStatus, ModelRef, SkippedCase } from '@n8n/api-types';
 import { BaseRepository, TransactionRunner, type OperationContext } from '@n8n/db';
 import { Service } from '@n8n/di';
-import { DataSource, In, LessThan, Not } from '@n8n/typeorm';
+import { DataSource, In, LessThan, Not, type EntityManager } from '@n8n/typeorm';
 import { validate as isUuid, v7 as uuidv7 } from 'uuid';
+
+import { Agent } from '@/modules/agents/entities/agent.entity';
 
 import { AgentModelComparison } from '../entities/agent-model-comparison.entity';
 import { AgentModelComparisonRun } from '../entities/agent-model-comparison-run.entity';
@@ -125,20 +127,75 @@ export class ModelComparisonRepository {
 	}
 
 	/**
-	 * Sets a finished comparison of the agent back to `running` for a replay, in one conditional update.
-	 * `false` when the comparison is unfinished: another replay or job has it. The heartbeat is written
-	 * too, so that a sweep does not end the comparison before its job starts.
+	 * Stores a new `queued` comparison when the agent has no unfinished one. `null` when it has one.
+	 * The check and the insert hold the lock of the agent, so two mains cannot both start one.
+	 */
+	async createIfIdle(
+		input: NewComparison,
+		ctx: OperationContext = {},
+	): Promise<ComparisonRow | null> {
+		const id = uuidv7();
+		const created = await this.withAgentLock(input.agentId, ctx, async (manager) => {
+			if (await this.isBusy(manager, input.agentId)) return false;
+			await manager.insert(AgentModelComparison, {
+				id,
+				...input,
+				status: 'queued',
+				error: null,
+				startedAt: null,
+				finishedAt: null,
+			});
+			return true;
+		});
+		if (!created) return null;
+		return await this.table.managerFor(ctx).findOneByOrFail(AgentModelComparison, { id });
+	}
+
+	/**
+	 * Sets a finished comparison of the agent back to `running` for a replay. `false` when the agent has
+	 * an unfinished comparison: another replay or job runs. The check and the update hold the lock of
+	 * the agent, so two mains cannot both claim one. The heartbeat is written too, so that a sweep does
+	 * not end the comparison before its job starts.
 	 */
 	async claimForReplay(agentId: string, id: string, ctx: OperationContext = {}): Promise<boolean> {
-		const now = new Date();
-		const result = await this.table
-			.managerFor(ctx)
-			.update(
+		return await this.withAgentLock(agentId, ctx, async (manager) => {
+			if (await this.isBusy(manager, agentId)) return false;
+			const now = new Date();
+			const result = await manager.update(
 				AgentModelComparison,
 				{ id, agentId, status: Not(In(UNFINISHED)) },
 				{ status: 'running', error: null, startedAt: now, finishedAt: null, updatedAt: now },
 			);
-		return (result.affected ?? 0) > 0;
+			return (result.affected ?? 0) > 0;
+		});
+	}
+
+	/**
+	 * Runs `work` in a transaction that locks the row of the agent on Postgres. A second main waits for
+	 * the lock, and then reads what the first one wrote. SQLite runs on one main, where one write
+	 * transaction runs at a time.
+	 */
+	private async withAgentLock<T>(
+		agentId: string,
+		ctx: OperationContext,
+		work: (manager: EntityManager) => Promise<T>,
+	): Promise<T> {
+		return await this.table.runInTransaction(ctx, async (manager) => {
+			if (manager.connection.options.type === 'postgres') {
+				await manager.findOne(Agent, {
+					select: { id: true },
+					where: { id: agentId },
+					lock: { mode: 'pessimistic_write' },
+				});
+			}
+			return await work(manager);
+		});
+	}
+
+	private async isBusy(manager: EntityManager, agentId: string): Promise<boolean> {
+		return await manager.exists(AgentModelComparison, {
+			where: { agentId, status: In(UNFINISHED) },
+		});
 	}
 
 	/** The runs and the recordings go with it (foreign key cascade). */
