@@ -1,5 +1,6 @@
 import { createServer, type Server } from 'node:http';
 import { connect, type AddressInfo, type Socket } from 'node:net';
+import { EnvHttpProxyAgent } from 'undici';
 
 import { createEnvProxyFetch } from '../env-proxy-fetch';
 
@@ -102,4 +103,36 @@ describe('createEnvProxyFetch', () => {
 			await expect(proxyFetch!(`${targetUrl}/api.json`)).rejects.toThrow();
 		},
 	);
+
+	it('closes the old dispatcher when the proxy settings change and lets its request finish', async () => {
+		const close = vi.spyOn(EnvHttpProxyAgent.prototype, 'close');
+		let releaseResponse!: () => void;
+		const responseHeld = new Promise<void>((resolve) => (releaseResponse = resolve));
+		target.removeAllListeners('request');
+		target.on('request', (_req, res) => {
+			void responseHeld.then(() => res.end('slow-target'));
+		});
+		let requestReceived!: () => void;
+		const requestSeen = new Promise<void>((resolve) => (requestReceived = resolve));
+		target.once('request', () => requestReceived());
+
+		vi.stubEnv('HTTP_PROXY', proxyUrl);
+		const oldFetch = createEnvProxyFetch();
+		const inFlight = oldFetch(`${targetUrl}/api.json`);
+		await requestSeen;
+		close.mockClear();
+
+		vi.stubEnv('NO_PROXY', 'example.com');
+		createEnvProxyFetch();
+
+		// The inner agents share the same close(), and close() calls itself once more with a
+		// callback. Count each closed EnvHttpProxyAgent once.
+		const closedAgents = new Set(
+			close.mock.contexts.filter((agent) => agent instanceof EnvHttpProxyAgent),
+		);
+		expect(closedAgents.size).toBe(1);
+		releaseResponse();
+		const response = await inFlight;
+		expect(await response.text()).toBe('slow-target');
+	});
 });

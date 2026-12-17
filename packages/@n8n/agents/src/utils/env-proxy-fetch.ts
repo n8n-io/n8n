@@ -36,6 +36,8 @@ export function createEnvProxyFetch(): FetchFn {
 	}
 
 	if (cachedDispatcher?.envKey !== envKey) {
+		// close() lets requests that already started finish. Its result is not needed here.
+		void cachedDispatcher?.dispatcher.close().catch(() => {});
 		cachedDispatcher = undefined;
 		try {
 			// eslint-disable-next-line n8n-local-rules/no-uncentralized-http -- standalone SDK cannot depend on @n8n/backend-network. This applies the same env proxy rules as the backend transport, for calls where the caller gave no fetch.
