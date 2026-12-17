@@ -1,0 +1,53 @@
+packages/nodes-base/nodes/N8n/v2/generated/properties.generated.ts
+  ai_agent 60-62,67-69
+packages/cli/src/public-api/v1/handlers/tags/spec/paths/deleteTag.generated.yml
+  ai_agent 6,14
+packages/nodes-base/nodes/N8n/v2/generated/variable.generated.ts
+  ai_agent 3-428
+packages/nodes-base/nodes/N8n/test/v2/node/variable.test.ts
+  s_675791f624d3a3::t_abfb2b28e0db69 1-14
+packages/cli/src/public-api/v1/handlers/variables/spec/paths/deleteVariable.generated.yml
+  ai_agent 14-15
+packages/nodes-base/nodes/N8n/v2/generated/tag.generated.ts
+  ai_agent 3-285
+packages/cli/src/public-api/v1/handlers/tags/spec/paths/getTag.generated.yml
+  ai_agent 4,6,14
+packages/cli/src/public-api/v1/controllers/tags.public.controller.ts
+  s_675791f624d3a3::t_a8710f97cdd9f1 98,158
+  s_675791f624d3a3::t_b7461c51cbaa1b 97
+packages/cli/src/public-api/v1/handlers/variables/spec/paths/getVariables.generated.yml
+  ai_agent 15,24
+packages/@n8n/api-types/src/schemas/public-api-path-params.schema.ts
+  s_675791f624d3a3::t_b7461c51cbaa1b 32,83
+packages/nodes-base/nodes/N8n/v2/overrides.ts
+  s_675791f624d3a3::t_6ea6e7d1d9fcba 261
+  s_675791f624d3a3::t_774143bb78c201 269
+packages/cli/src/public-api/v1/controllers/variables.public.controller.ts
+  s_675791f624d3a3::t_f428877941632c 127,150
+  s_675791f624d3a3::t_b7461c51cbaa1b 109,120,137,148
+packages/@n8n/api-types/src/dto/variables/list-variables-query.dto.ts
+  s_675791f624d3a3::t_b7461c51cbaa1b 12-13,16-17,19
+  s_675791f624d3a3::t_8517e15633e286 14-15
+packages/cli/src/public-api/v1/handlers/tags/spec/paths/updateTag.generated.yml
+  ai_agent 14
+packages/cli/src/public-api/v1/openapi.decorator-routes.generated.yml
+  ai_agent 544
+packages/cli/src/public-api/v1/handlers/variables/spec/paths/updateVariable.generated.yml
+  ai_agent 14-15
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.5.2",
+  "base_commit_sha": "3d7a42d7aa75924fd8c3e6ccae282120d5a8d92e",
+  "prompts": {},
+  "sessions": {
+    "s_675791f624d3a3": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "9bf9b127-2941-4900-b08b-ab463b677808",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Dmitrii Kulikov <dmitrii.kulikov@n8n.io>"
+    }
+  }
+}

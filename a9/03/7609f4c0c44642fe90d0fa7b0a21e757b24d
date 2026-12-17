@@ -1,0 +1,35 @@
+packages/modules/type-availability-policies/frontend/src/type-availability-policies.constants.ts
+  s_b8b70532fa106e::t_b29e24c59a233a 8-10
+packages/modules/type-availability-policies/frontend/src/transfer-preview/TransferPolicyWarning.test.ts
+  s_b8b70532fa106e::t_330d6354e8c339 201-262
+packages/modules/type-availability-policies/frontend/src/transfer-preview/useTransferPreview.ts
+  s_b8b70532fa106e::t_9b3199bf4d4289 73
+  s_b8b70532fa106e::t_b29e24c59a233a 1-2,11,24-25,62,69-72,74-75
+packages/frontend/editor-ui/src/app/composables/useUnpublishedByMoveToast.test.ts
+  s_b8b70532fa106e::t_7c7f1838941b9a 85-97,167-189
+packages/frontend/@n8n/i18n/src/locales/en.json
+  s_b8b70532fa106e::t_28d63537eb80f1 3954-3957
+packages/frontend/editor-ui/src/app/composables/useUnpublishedByMoveToast.ts
+  s_b8b70532fa106e::t_19d08a9ce3c135 9-12,25-50,63-64,66,85,89-95
+packages/modules/type-availability-policies/frontend/src/transfer-preview/useTransferPreview.test.ts
+  s_b8b70532fa106e::t_330d6354e8c339 14,24,58,71-75,81-87,130-160
+packages/modules/type-availability-policies/frontend/src/transfer-preview/TransferPolicyWarning.vue
+  s_b8b70532fa106e::t_bca3022f9ecf83 25-34,79-80,94,107-114,117-119,122-127,138
+  s_b8b70532fa106e::t_6f60776740b82a 36-37,120-121,128
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.5.2",
+  "base_commit_sha": "a9037609f4c0c44642fe90d0fa7b0a21e757b24d",
+  "prompts": {},
+  "sessions": {
+    "s_b8b70532fa106e": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "73d536cb-9801-442e-94e5-ecba4fe7dff6",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Jan K. <jan.kalkan@n8n.io>"
+    }
+  }
+}

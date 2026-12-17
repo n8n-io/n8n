@@ -1,0 +1,68 @@
+packages/cli/eslint.config.mjs
+  h_23d60aac2fe72e 385
+packages/cli/oxlint.config.mts
+  h_23d60aac2fe72e 379
+packages/cli/src/modules/agents/agent-execution-orchestrator.service.ts
+  h_23d60aac2fe72e 303,310-311,312-313,1536-1537,1540,2644
+packages/cli/src/modules/agents/agents.module.ts
+  h_23d60aac2fe72e 75,247-255,256-259,260-266,270
+packages/cli/src/modules/agents/background/__tests__/agent-wake.service.test.ts
+  h_23d60aac2fe72e 190,205-207,217-219,235,251,263
+packages/cli/src/modules/agents/scheduling/__tests__/agent-wakeup-timer-task-handler.test.ts
+  h_23d60aac2fe72e 1-68
+packages/cli/src/modules/agents/scheduling/__tests__/agent-wakeup-timer.service.test.ts
+  h_23d60aac2fe72e 1-2,4-431,432-437,438-444,445,446-562,563,564-578,579,580-583,584,585-607,608,609-616,617,618-621,622-624,625-627,628-662,681-682
+packages/cli/src/modules/agents/scheduling/agent-wakeup-timer-task-handler.ts
+  h_23d60aac2fe72e 1-14,15-17,18-56
+packages/cli/src/modules/agents/scheduling/agent-wakeup-timer.service.ts
+  h_23d60aac2fe72e 1-18,19,20-65,66-69,70-87,88,89-99,102-104,105-113,114-115,116,117-207,208-215,216,217-220,221-227,228,229-244,245,246-250,251,252-253,254,255-257,258,259-275,276-296,288,291,297,298,299,300,301-303,304-306,307-314,315-321,322-328,329,330-332,333-338,339-343,344,345-349,350,351,352-353,354,355,356,357,358-359,360,361,362-364,365-366,367-402,403-404,405,406,407-435,436,437-440,441,442,443-444,445-447,448-450,451-467,468-471,472-474,475-480,480-482,483-486,487,488-492,493-500,501,502,503-516,517-520,521-522,523-524,525-542,543-565,567-569,571-573,575-580,581,582-584,585-587,588-590,591,592-593,594-598,599,600,601,602-605,606-610,611-624,625-627,628,629,630-631,632-637,638,639-640,641,642-648,649-656,657-658,659-662,663-673,674-679,680-701,702-706,707,708,709-711,712,713,714-724,725-728,729,730-732,733-740,741,742,743-744,745-760,761-772,773-787,788-790,791-793,794-796,797,798,799,800-803,804,805-809,810,811-815,816,817-822,823,824-826,827-830,831-835,836-843,836-837,844-847,848-853,854,855-860,861,862-869,870,871,872,872-874,875-876
+packages/cli/src/modules/agents/repositories/agent-wakeup-timer.repository.ts
+  h_23d60aac2fe72e 268-300,370
+packages/cli/src/modules/agents/__tests__/agent-project-cleanup.service.test.ts
+  h_23d60aac2fe72e 18,31,45,118
+packages/cli/src/modules/agents/__tests__/agent-publish.service.test.ts
+  h_23d60aac2fe72e 37,130,163,171,235
+packages/cli/src/modules/agents/__tests__/agent-session-stop.service.test.ts
+  h_23d60aac2fe72e 12,30,42,230-266
+packages/cli/src/modules/agents/__tests__/agent-wakeups.controller.test.ts
+  h_23d60aac2fe72e 1-354
+packages/cli/src/modules/agents/__tests__/agents-service-reconstruct-gating.test.ts
+  h_23d60aac2fe72e 44,1355,1501
+packages/cli/src/modules/agents/agent-chat.controller.ts
+  h_23d60aac2fe72e 73-76,103,106-115,715-735,758-762,931-939,941-963
+packages/cli/src/modules/agents/agent-execution.service.ts
+  h_23d60aac2fe72e 11,87-88,164-165,185,245,858-860,862,868,877,1090-1107,1115-1125,1131-1138,1150-1151,1174-1178,1181-1205
+packages/cli/src/modules/agents/agent-project-cleanup.service.ts
+  h_23d60aac2fe72e 18,35,81-89
+packages/cli/src/modules/agents/agent-publish.service.ts
+  h_23d60aac2fe72e 376-382,928-941
+packages/cli/src/modules/agents/agent-runtime-reconstruction.service.ts
+  h_23d60aac2fe72e 1912-1923
+packages/cli/src/modules/agents/agent-session-stop.service.ts
+  h_23d60aac2fe72e 17,33,54-67,87-94,100-111,133-143,160-162
+packages/cli/src/modules/agents/agent-wakeups.controller.ts
+  h_23d60aac2fe72e 1-254
+packages/cli/src/modules/agents/agents.service.ts
+  h_23d60aac2fe72e 1106-1107,1286-1299
+packages/cli/src/modules/agents/background/background-jobs-response.ts
+  h_23d60aac2fe72e 1,10,13
+packages/cli/src/modules/agents/scheduling/__tests__/wakeup-timer-tools.test.ts
+  h_23d60aac2fe72e 1-265
+packages/cli/src/modules/agents/scheduling/wakeup-timer-tools.ts
+  h_23d60aac2fe72e 1-195
+packages/cli/src/modules/agents/system-agents/system-agent-chat.controller.ts
+  h_23d60aac2fe72e 48-51,82,85-94,394-416,431-435,449-453
+packages/cli/src/modules/agents/utils/thread-detail-response.ts
+  h_23d60aac2fe72e 12,28-29
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "85aaee8526418e5e04b39f8af4473406fc5f8303",
+  "prompts": {},
+  "humans": {
+    "h_23d60aac2fe72e": {
+      "author": "Michael Drury <michael.drury@n8n.io>"
+    }
+  }
+}

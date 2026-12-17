@@ -1,0 +1,27 @@
+packages/@n8n/instance-ai/src/tools/mcp-servers.tool.ts
+  s_d02c13eaafe5f0::t_1ea8087418ab63 239-240
+  s_d02c13eaafe5f0::t_91e15584efbdd1 211-219,222-229
+  s_d02c13eaafe5f0::t_4e330a9a341623 193
+packages/@n8n/instance-ai/src/tools/mcp-servers.tool.test.ts
+  s_d02c13eaafe5f0::t_705ba21916ddca 515-535
+  s_d02c13eaafe5f0::t_aa332e2f738564 498-500
+packages/@n8n/agents/src/runtime/__tests__/agent-runtime.test.ts
+  s_d02c13eaafe5f0::t_b3aeec650045aa 1695
+  s_d02c13eaafe5f0::t_e2cac74cdba140 1648
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "d73b540274fa6e702cdaf94902776f558fed9637",
+  "prompts": {},
+  "sessions": {
+    "s_d02c13eaafe5f0": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "79d11ea0-22f8-4b34-8dd6-0656e397cf23",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "r00gm <raul00gm@gmail.com>"
+    }
+  }
+}

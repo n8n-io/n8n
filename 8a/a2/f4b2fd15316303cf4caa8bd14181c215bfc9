@@ -1,0 +1,22 @@
+packages/@n8n/nodes-langchain/nodes/mcp/shared/__test__/utils.test.ts
+  s_979579b45cd5ed::t_cdbb607cc8dddf 6
+  s_979579b45cd5ed::t_7b1dd45d9603ce 435
+packages/@n8n/nodes-langchain/nodes/mcp/shared/__test__/descriptions.test.ts
+  s_979579b45cd5ed::t_2429ddebb38cae 10-12
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "8aa2f4b2fd15316303cf4caa8bd14181c215bfc9",
+  "prompts": {},
+  "sessions": {
+    "s_979579b45cd5ed": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "d46085c7-21f2-43a2-b653-130250f1ca8d",
+        "model": "claude-fable-5-2"
+      },
+      "human_author": "Csaba Tuncsik <csaba.tuncsik@gmail.com>"
+    }
+  }
+}

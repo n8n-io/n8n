@@ -1,0 +1,33 @@
+packages/nodes-base/nodes/MySql/test/v1/GenericFunctions.test.ts
+  s_df9d0677515cac::t_06f33cc3944cd6 102,105-106
+packages/nodes-base/nodes/MySql/test/v1/executeQuery.unreadableQueryText.test.ts
+  s_df9d0677515cac::t_48a7d0ccd53817 4,6,28,61,94
+packages/nodes-base/nodes/MySql/test/v2/operations.test.ts
+  s_df9d0677515cac::t_9656156e78cdb8 215
+packages/nodes-base/nodes/MySql/test/v2/runQueries.test.ts
+  s_df9d0677515cac::t_1cc3412a9abfe0 100,107-108,117,127-129,249-250,287-288,303,322,342-343,470,490-491,503-504,510,567-568,574,628,641,651-652,664-670,677-678,689-695,702-703,718-719,735,749-752,764-765,770,881,936-937,960-961,1180-1181,1221,1266-1267
+packages/nodes-base/nodes/MySql/test/v2/transport.test.ts
+  s_df9d0677515cac::t_c8b2aa37cd9094 2,24-25,73-74
+packages/nodes-base/nodes/MySql/test/v2/utils.test.ts
+  s_df9d0677515cac::t_0e2e41e20cf93b 2
+packages/nodes-base/nodes/MySql/v2/helpers/interfaces.ts
+  s_df9d0677515cac::t_e93ded73291716 6
+packages/nodes-base/nodes/MySql/v2/helpers/utils.ts
+  s_df9d0677515cac::t_702f341064683f 15,593,650,673,710,740
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "0d588118b51f2450dde2da4a672e23931a45e424",
+  "prompts": {},
+  "sessions": {
+    "s_df9d0677515cac": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "f96c3e71-a4dc-45bc-a669-f01f4a4014f7",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Csaba Tuncsik <csaba.tuncsik@gmail.com>"
+    }
+  }
+}

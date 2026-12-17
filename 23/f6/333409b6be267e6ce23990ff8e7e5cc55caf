@@ -1,0 +1,25 @@
+packages/frontend/editor-ui/src/features/ai/instanceAi/onboarding/InstanceAiOnboardingWizard.test.ts
+  s_31a86019c1f08b::t_70d17dac51384b 1488-1505
+  s_31a86019c1f08b::t_199f37cffb3b77 6-7
+  s_31a86019c1f08b::t_95774d3077040a 1551,1553,1569-1570
+  s_31a86019c1f08b::t_264980173a0259 1588,1596,1599
+  s_31a86019c1f08b::t_e1145a04549a04 1568
+packages/frontend/editor-ui/src/features/ai/instanceAi/onboarding/InstanceAiOnboardingWizard.vue
+  s_31a86019c1f08b::t_469c17fa4c7993 933-934,959,971,975,993,1018-1023
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "23f6333409b6be267e6ce23990ff8e7e5cc55caf",
+  "prompts": {},
+  "sessions": {
+    "s_31a86019c1f08b": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "bb41ae0b-07ef-4349-aeac-eb559fea6b94",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "r00gm <raul00gm@gmail.com>"
+    }
+  }
+}

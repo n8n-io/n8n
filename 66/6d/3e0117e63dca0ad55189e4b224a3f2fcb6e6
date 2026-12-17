@@ -1,0 +1,16 @@
+packages/@n8n/db/src/repositories/workflow-dependency.repository.ts
+  h_f8b427917eda26 123-125
+packages/cli/test/integration/database/repositories/workflow-dependency.repository.test.ts
+  h_f8b427917eda26 443,446,455-463
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "666d3e0117e63dca0ad55189e4b224a3f2fcb6e6",
+  "prompts": {},
+  "humans": {
+    "h_f8b427917eda26": {
+      "author": "heymynameisrob <robhough180@gmail.com>"
+    }
+  }
+}

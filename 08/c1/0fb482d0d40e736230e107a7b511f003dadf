@@ -1,0 +1,18 @@
+packages/frontend/editor-ui/src/features/agents/components/SessionTimelineRow.vue
+  h_23d60aac2fe72e 6,27
+packages/frontend/editor-ui/src/features/agents/components/SessionTimelineTable.vue
+  h_23d60aac2fe72e 14,27
+packages/frontend/editor-ui/src/features/agents/components/timeline-items/SessionWakeupItem.vue
+  h_23d60aac2fe72e 18,28
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "08c10fb482d0d40e736230e107a7b511f003dadf",
+  "prompts": {},
+  "humans": {
+    "h_23d60aac2fe72e": {
+      "author": "Michael Drury <michael.drury@n8n.io>"
+    }
+  }
+}

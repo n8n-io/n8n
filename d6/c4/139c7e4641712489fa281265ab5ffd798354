@@ -1,0 +1,14 @@
+packages/frontend/editor-ui/src/features/agents/components/AgentIdentityHeader.vue
+  h_23d60aac2fe72e 66,99-100,105,121-122,195-196,203
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "d6c4139c7e4641712489fa281265ab5ffd798354",
+  "prompts": {},
+  "humans": {
+    "h_23d60aac2fe72e": {
+      "author": "Michael Drury <michael.drury@n8n.io>"
+    }
+  }
+}

@@ -1,0 +1,19 @@
+packages/frontend/@n8n/design-system/src/components/N8nEmptyState/EmptyState.stories.ts
+  s_9f089a44dd8b78::t_cf18beeb8efc98 76-78
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "36c6c373651b7e695d4ec9b7e6c918709e8cdbd3",
+  "prompts": {},
+  "sessions": {
+    "s_9f089a44dd8b78": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "cad3adc4-9d16-47eb-94dc-41abefb76a3f",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "alex <alex@n8n.io>"
+    }
+  }
+}

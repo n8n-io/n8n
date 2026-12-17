@@ -1,0 +1,18 @@
+packages/frontend/editor-ui/src/app/constants/injectionKeys.ts
+  h_f8b427917eda26 146-156
+packages/frontend/editor-ui/src/features/execution/executions/components/workflow/ExecutionPreviewDialog.vue
+  h_f8b427917eda26 17,55-56
+packages/frontend/editor-ui/src/features/shared/contextMenu/components/ContextMenu.vue
+  h_f8b427917eda26 8-9,31,85,93
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "4bb703c33aee7cb33c43b4d833765895f07e48ee",
+  "prompts": {},
+  "humans": {
+    "h_f8b427917eda26": {
+      "author": "heymynameisrob <robhough180@gmail.com>"
+    }
+  }
+}

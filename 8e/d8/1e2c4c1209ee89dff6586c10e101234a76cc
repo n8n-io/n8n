@@ -1,0 +1,26 @@
+packages/frontend/@n8n/design-system/src/components/N8nItem/Item.test.ts
+  h_23d60aac2fe72e 76-79,83-94
+packages/frontend/@n8n/design-system/src/components/N8nItem/Item.types.ts
+  h_23d60aac2fe72e 13-15,61,65-70
+packages/frontend/@n8n/design-system/src/components/N8nItem/Item.vue
+  h_23d60aac2fe72e 17,34-39,71,223,231-244
+packages/frontend/@n8n/design-system/src/components/N8nItem/index.ts
+  h_23d60aac2fe72e 14
+packages/frontend/@n8n/design-system/src/components/index.ts
+  h_23d60aac2fe72e 122
+packages/frontend/editor-ui/src/features/agents/components/AgentCapabilitiesSubSection.vue
+  h_23d60aac2fe72e 39-40,87
+packages/frontend/editor-ui/src/features/agents/components/AgentWebSearchSection.vue
+  h_23d60aac2fe72e 341,344-345
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "8ed81e2c4c1209ee89dff6586c10e101234a76cc",
+  "prompts": {},
+  "humans": {
+    "h_23d60aac2fe72e": {
+      "author": "Michael Drury <michael.drury@n8n.io>"
+    }
+  }
+}

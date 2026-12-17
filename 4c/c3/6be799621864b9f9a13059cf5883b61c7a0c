@@ -1,0 +1,19 @@
+packages/cli/src/modules/promotions.ee/__tests__/project-apply-environment-link.integration.test.ts
+  s_ec13910ebe4a55::t_04ee9e6551d1a5 27,109-110,112,123,144-154,179-189,217
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.5.2",
+  "base_commit_sha": "4cc36be799621864b9f9a13059cf5883b61c7a0c",
+  "prompts": {},
+  "sessions": {
+    "s_ec13910ebe4a55": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "dac1219c-6b6e-4f4d-bd2e-b2f12d0c20c2",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Jan K. <jan.kalkan@n8n.io>"
+    }
+  }
+}

@@ -1,0 +1,58 @@
+packages/nodes-base/nodes/N8n/v2/generated/user.generated.ts
+  ai_agent 18-70,81-140,143-302,353-460
+packages/@n8n/n8n-node-codegen/src/__tests__/build-properties.test.ts
+  s_1631be89100ae0::t_f0afcbd24f968b 175-196
+packages/@n8n/n8n-node-codegen/src/overrides.ts
+  s_1631be89100ae0::t_5b1d29af69e730 9
+packages/@n8n/n8n-node-codegen/src/build-properties.ts
+  s_1631be89100ae0::t_f0afcbd24f968b 179-181,187,193
+packages/@n8n/n8n-node-codegen/src/spec/read-spec.ts
+  s_1631be89100ae0::t_7a1ccc67dca495 18-19,204
+packages/nodes-base/nodes/N8n/test/shared/Roles.test.ts
+  s_1631be89100ae0::t_f0afcbd24f968b 5,87-124
+packages/@n8n/n8n-node-codegen/src/resolve-operations.ts
+  s_1631be89100ae0::t_306170ee5872aa 182,190
+  s_1631be89100ae0::t_f0afcbd24f968b 33-34,39-40
+packages/nodes-base/nodes/N8n/test/v2/node/user.test.ts
+  s_1631be89100ae0::t_f0afcbd24f968b 1-27
+packages/nodes-base/nodes/N8n/v2/N8nV2.node.ts
+  s_1631be89100ae0::t_f0afcbd24f968b 10,30
+packages/@n8n/api-types/src/schemas/public-api-path-params.schema.ts
+  s_1631be89100ae0::t_f0afcbd24f968b 44
+packages/nodes-base/nodes/N8n/v2/overrides.ts
+  s_1631be89100ae0::t_c4be4160fb9aad 7-8,289
+  s_1631be89100ae0::t_f0afcbd24f968b 18-26,286-287,290-299
+  s_1631be89100ae0::t_306170ee5872aa 32,288
+  s_1631be89100ae0::t_8fd1249d80f096 139
+packages/@n8n/n8n-node-codegen/README.md
+  s_1631be89100ae0::t_ecfd3edd19c8f4 310
+  s_1631be89100ae0::t_327f9ee49dc7f2 42-44
+  s_1631be89100ae0::t_f0afcbd24f968b 120-124
+  s_1631be89100ae0::t_cfabb68c15ecf7 311-313
+packages/cli/src/public-api/v1/handlers/users/spec/paths/changeRole.generated.yml
+  ai_agent 14
+packages/@n8n/n8n-node-codegen/src/__tests__/resolve-operations.test.ts
+  s_1631be89100ae0::t_f0afcbd24f968b 213-255,320-322,327,336
+  s_1631be89100ae0::t_327f9ee49dc7f2 2
+  s_1631be89100ae0::t_027695bb7016e6 100-119
+packages/nodes-base/nodes/N8n/shared/Roles.ts
+  s_1631be89100ae0::t_f0afcbd24f968b 3-5,8,10,24-29,31,35-46,48,50,56-58,63-77
+packages/cli/src/public-api/v1/handlers/users/spec/paths/deleteUser.generated.yml
+  ai_agent 14
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.5.2",
+  "base_commit_sha": "1fb411a19e0de1f975c59b3ca586cff05fb7ff10",
+  "prompts": {},
+  "sessions": {
+    "s_1631be89100ae0": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "426d24fe-f606-4122-a60d-0e451e4ad647",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Dmitrii Kulikov <dmitrii.kulikov@n8n.io>"
+    }
+  }
+}

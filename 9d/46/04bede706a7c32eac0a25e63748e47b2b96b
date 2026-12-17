@@ -1,0 +1,73 @@
+packages/cli/test/integration/modules/runtime-credentials.integration.test.ts
+  s_37ab15aa25e58f::t_2a22cf8de977c4 405
+  s_37ab15aa25e58f::t_84f8e8b0f2d70f 14-17,20,24,26-28,31,34,41-42,45,48,50,122-195,199-200,253-275,279-280,317-319,321-322,343,358-404,406-438
+packages/core/src/execution-engine/node-execution-context/utils/request-helpers/authentication.ts
+  s_37ab15aa25e58f::t_b23531140125dc 8,65-77,164,215,272,351
+packages/@n8n/backend-services/src/services/__tests__/runtime-credential-proxy.service.test.ts
+  s_37ab15aa25e58f::t_2795c6bb019c34 23-40,44
+  s_37ab15aa25e58f::t_802b400afded60 57,61
+packages/@n8n/backend-services/src/services/runtime-credential-proxy.service.ts
+  s_37ab15aa25e58f::t_b472de99ce8b8a 2,10-14,34-43
+  s_37ab15aa25e58f::t_1abe5093faf091 44
+packages/cli/src/modules/engine-v2/__tests__/engine-additional-data.test.ts
+  s_37ab15aa25e58f::t_607dbd53b8e4e6 226
+packages/cli/src/credentials-helper.ts
+  s_37ab15aa25e58f::t_222e5faf451f1b 14
+  s_37ab15aa25e58f::t_b472de99ce8b8a 147,159
+packages/cli/src/modules/engine-v2/engine-additional-data.ts
+  s_37ab15aa25e58f::t_b472de99ce8b8a 157
+packages/cli/src/workflow-execute-additional-data.ts
+  s_37ab15aa25e58f::t_b472de99ce8b8a 1168-1174
+packages/cli/src/modules/runtime-credentials/runtime-credentials.service.ts
+  s_37ab15aa25e58f::t_b472de99ce8b8a 49-52,85
+packages/cli/src/modules/runtime-credentials/__tests__/runtime-credentials.service.test.ts
+  s_37ab15aa25e58f::t_2868ba8cd5eb2a 53-63
+packages/workflow/src/interfaces.ts
+  s_37ab15aa25e58f::t_2a22cf8de977c4 389
+  s_37ab15aa25e58f::t_b472de99ce8b8a 305,376-384,390,1468,1555,4261-4265
+packages/cli/src/modules/runtime-credentials/README.md
+  s_37ab15aa25e58f::t_2a22cf8de977c4 28,33,86,95-97
+  s_37ab15aa25e58f::t_b1c3a0b7ea6980 1-27,29-32,34-85,87-94,98-101
+packages/cli/src/__tests__/credentials-helper.test.ts
+  s_37ab15aa25e58f::t_1958704a89c622 1361-1381,1383-1407
+  s_37ab15aa25e58f::t_f3d1cfe47ac8df 14
+  s_37ab15aa25e58f::t_c31d656148a31d 1382
+packages/core/src/execution-engine/node-execution-context/utils/request-helpers/__tests__/authentication.test.ts
+  s_37ab15aa25e58f::t_76691973d3abf7 8
+  s_37ab15aa25e58f::t_a402f2e6677423 461-494,523-538
+  s_37ab15aa25e58f::t_2a22cf8de977c4 495-522
+  s_37ab15aa25e58f::t_b6944f84d4b8c9 582-606
+packages/core/src/execution-engine/node-execution-context/base-execute-context.ts
+  s_37ab15aa25e58f::t_b472de99ce8b8a 180-183
+packages/core/src/execution-engine/node-execution-context/utils/request-helpers/__tests__/pre-authentication-refresh.test.ts
+  s_37ab15aa25e58f::t_36f4b6a073a6ce 109
+packages/workflow/src/execution-context.ts
+  s_37ab15aa25e58f::t_2a22cf8de977c4 35-37
+packages/core/src/execution-engine/node-execution-context/__tests__/shared-tests.ts
+  s_37ab15aa25e58f::t_8fa996e467e7ca 81-94
+packages/cli/src/modules/runtime-credentials/__tests__/runtime-credentials-access.service.test.ts
+  s_37ab15aa25e58f::t_2a22cf8de977c4 129-139,152
+  s_37ab15aa25e58f::t_db83f997c3bdee 81-128,140-151,153-186
+  s_37ab15aa25e58f::t_3b5278cbf11b07 19-20
+  s_37ab15aa25e58f::t_e4e7968bdb52b2 6
+packages/cli/src/modules/runtime-credentials/runtime-credentials-access.service.ts
+  s_37ab15aa25e58f::t_2a22cf8de977c4 5,27-29,46
+  s_37ab15aa25e58f::t_b472de99ce8b8a 2,4,9-10,13-21,40-45,47-75
+  s_37ab15aa25e58f::t_b91cc0bd9e2dad 76
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "9d4604bede706a7c32eac0a25e63748e47b2b96b",
+  "prompts": {},
+  "sessions": {
+    "s_37ab15aa25e58f": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "b6e942c6-fa8d-4979-9547-59fb66aca344",
+        "model": "claude-fable-5-2"
+      },
+      "human_author": "Andreas Fitzek <andreas.fitzek@n8n.io>"
+    }
+  }
+}

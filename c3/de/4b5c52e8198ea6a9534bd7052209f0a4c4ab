@@ -1,0 +1,32 @@
+packages/nodes-base/nodes/MySql/v2/helpers/utils.ts
+  s_df9d0677515cac::t_75bff5611d092f 391-439,444-445,447
+  s_df9d0677515cac::t_c66ae17f8885a8 440-443,446,448-449,456
+packages/nodes-base/nodes/MySql/test/v2/listSearch.test.ts
+  s_df9d0677515cac::t_5c3c5cb4e6d565 210-218
+packages/nodes-base/nodes/MySql/test/v2/runQueries.test.ts
+  s_df9d0677515cac::t_bb127821288281 955-959
+  s_df9d0677515cac::t_0ce101efc4865e 919-921
+  s_df9d0677515cac::t_66d2b45a74a2df 877,879-884,925-931,933-943,946,948,950-951,953,960,962,964,967-978,980-986,989-991,993-996
+  s_df9d0677515cac::t_721cbffd0f79c6 944-945,947
+  s_df9d0677515cac::t_3be02c103a0f78 878,885-918,922-924,932,949,952,954,961,963,965-966,979,987-988,992
+packages/nodes-base/nodes/MySql/test/v1/executeQuery.unreadableQueryText.test.ts
+  s_df9d0677515cac::t_42cf446a47b2cf 86
+packages/nodes-base/nodes/MySql/v2/methods/listSearch.ts
+  s_df9d0677515cac::t_fa3a36761d7f1b 9-10,17,21
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "c3de4b5c52e8198ea6a9534bd7052209f0a4c4ab",
+  "prompts": {},
+  "sessions": {
+    "s_df9d0677515cac": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "f96c3e71-a4dc-45bc-a669-f01f4a4014f7",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Csaba Tuncsik <csaba.tuncsik@gmail.com>"
+    }
+  }
+}

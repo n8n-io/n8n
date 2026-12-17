@@ -1,0 +1,22 @@
+packages/frontend/editor-ui/src/features/ai/instanceAi/__tests__/useCanvasPreview.test.ts
+  s_8d0a532e94352c::t_a4d176512a9bd2 1300
+  s_8d0a532e94352c::t_d31dac6363da4c 1293,1310-1313,1318
+packages/frontend/editor-ui/src/features/ai/instanceAi/canvasPreview.utils.ts
+  s_8d0a532e94352c::t_fdbc7c085fe1cf 161-162
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "30e6fbb7635041ed3410c6a6b161d8c9cccd86d7",
+  "prompts": {},
+  "sessions": {
+    "s_8d0a532e94352c": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "4e00e303-0f4e-4469-86eb-d9112cbc59a6",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "r00gm <raul00gm@gmail.com>"
+    }
+  }
+}

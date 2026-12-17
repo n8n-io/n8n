@@ -1,0 +1,29 @@
+packages/@n8n/expression-runtime/src/bridge/isolated-vm-bridge.ts
+  s_f36837ca9ec2dc::t_0b1edc55f3d84b 40-50,53-56
+  s_f36837ca9ec2dc::t_ae06cba96b8509 365-366
+  s_f36837ca9ec2dc::t_a437fd72a7a96e 337
+  s_f36837ca9ec2dc::t_fb2a5ca91c0f03 387
+  s_f36837ca9ec2dc::t_ce094ed38695cc 350-352
+  s_f36837ca9ec2dc::t_a5f685a21fee7a 22
+  s_f36837ca9ec2dc::t_e11f745e95486e 51-52
+packages/@n8n/expression-runtime/src/bridge/__tests__/isolated-vm-bridge.test.ts
+  s_f36837ca9ec2dc::t_ebcb6990120919 188-208,213-225,231-297
+  s_f36837ca9ec2dc::t_84e9d3a2363914 209-212
+  s_f36837ca9ec2dc::t_d078ac539d9ade 226-230
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.5.2",
+  "base_commit_sha": "f070e1d693e3c3543bdff1b836881627d848913c",
+  "prompts": {},
+  "sessions": {
+    "s_f36837ca9ec2dc": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "91881129-4a14-4621-9ad8-a125e707b477",
+        "model": "claude-fable-5-2"
+      },
+      "human_author": "Lorent Lempereur <lorent.lempereur@n8n.io>"
+    }
+  }
+}

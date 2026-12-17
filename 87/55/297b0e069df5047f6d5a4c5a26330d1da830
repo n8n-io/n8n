@@ -1,0 +1,36 @@
+packages/frontend/@n8n/i18n/src/locales/en.json
+  h_f8b427917eda26 9998-9999
+packages/frontend/editor-ui/src/features/agents/components/AgentChatPanel.vue
+  h_f8b427917eda26 2352
+packages/frontend/editor-ui/src/features/ai/instanceAi/InstanceAiThreadView.vue
+  h_f8b427917eda26 974
+packages/frontend/editor-ui/src/features/ai/instanceAi/__tests__/InstanceAiArtifactsPanel.test.ts
+  h_f8b427917eda26 8-9,11,61-82,104-227
+packages/frontend/editor-ui/src/features/ai/instanceAi/assistantAgent/AssistantAgentThreadView.vue
+  h_f8b427917eda26 200-203,628-636,1284
+packages/frontend/editor-ui/src/features/ai/instanceAi/components/InstanceAiArtifactsPanel.vue
+  h_f8b427917eda26 10,13-14,32-39,176-235,390,449-511,591-593,607
+packages/frontend/editor-ui/src/features/ai/instanceAi/composables/__tests__/useAssistantSessionFiles.test.ts
+  h_f8b427917eda26 1-4,6,8-18,27-49,51-62,65-70,72-74,77-79,81-96,99-102,104-105,108-116,118-126
+packages/frontend/editor-ui/src/features/ai/instanceAi/composables/useAssistantSessionFiles.ts
+  h_f8b427917eda26 2-13,15-16,18-22,24,26-27,29-30,33-35,38-50,52-61,63-83,85-94,96-102,104-110
+packages/frontend/editor-ui/src/features/ai/instanceAi/embed/AssistantAgentPanelThread.vue
+  h_f8b427917eda26 76-80,97-98,100,267-275,340-416,420-442
+packages/frontend/editor-ui/src/features/ai/instanceAi/embed/InstanceAiChatPanel.vue
+  h_f8b427917eda26 5-8,727-742,846-862,929
+packages/frontend/editor-ui/src/features/ai/instanceAi/embed/__tests__/AssistantAgentPanelThread.test.ts
+  h_f8b427917eda26 83-90,166-168,170,172-174
+packages/frontend/editor-ui/src/features/ai/instanceAi/embed/__tests__/InstanceAiChatPanel.test.ts
+  h_f8b427917eda26 143,1323-1342,1377-1379
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "8755297b0e069df5047f6d5a4c5a26330d1da830",
+  "prompts": {},
+  "humans": {
+    "h_f8b427917eda26": {
+      "author": "heymynameisrob <robhough180@gmail.com>"
+    }
+  }
+}

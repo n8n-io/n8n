@@ -1,0 +1,30 @@
+packages/cli/src/modules/oauth-server/__tests__/oauth-token.service.test.ts
+  s_f7d80d012b5c29::t_ccd701d5b30ac7 270-273
+  s_f7d80d012b5c29::t_850c37f982fe4a 209-212,214,237-238,291,327-328
+packages/cli/src/modules/oauth-server/__tests__/expired-token-cleanup.task.test.ts
+  s_4f8332eb120f3a::t_e3cbd8f7fb5707 78-80,86-87
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "8a1d8211c92526910c4dba834d890f7dce7d368c",
+  "prompts": {},
+  "sessions": {
+    "s_4f8332eb120f3a": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "941149f6-633b-4fcc-9219-19ee3c724a97",
+        "model": "claude-fable-5-2"
+      },
+      "human_author": "Andreas Fitzek <andreas.fitzek@n8n.io>"
+    },
+    "s_f7d80d012b5c29": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "608316a4-ce89-4ff4-a3ba-79f99d8c2d5d",
+        "model": "claude-fable-5-2"
+      },
+      "human_author": "Andreas Fitzek <andreas.fitzek@n8n.io>"
+    }
+  }
+}

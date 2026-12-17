@@ -1,0 +1,48 @@
+packages/quality/testing/engine-parity/README.md
+  h_8fb27e0cdf6d1e 64-65,71-74
+packages/quality/testing/engine-parity/src/parity.test.ts
+  h_8fb27e0cdf6d1e 1-10,11-15,16-17,18-35,36-45
+packages/quality/testing/engine-parity/src/parity.ts
+  h_8fb27e0cdf6d1e 87-94,106-111
+packages/quality/testing/engine-parity/src/grammar/grammar.test.ts
+  h_8fb27e0cdf6d1e 51-68,187-197
+packages/quality/testing/engine-parity/src/runners/code-runner.test.ts
+  h_8fb27e0cdf6d1e 1-48
+packages/quality/testing/engine-parity/src/runners/code-runner.ts
+  h_8fb27e0cdf6d1e 73-79
+packages/quality/testing/engine-parity/src/grammar/catalog/code.ts
+  h_8fb27e0cdf6d1e 23
+packages/quality/testing/engine-parity/src/grammar/expressions.ts
+  h_8fb27e0cdf6d1e 45-48,57,88,91,97-99,102-104
+packages/quality/testing/engine-parity/src/runners/v2-runner.ts
+  h_8fb27e0cdf6d1e 158
+packages/quality/testing/engine-parity/package.json
+  h_8fb27e0cdf6d1e 21
+packages/quality/testing/engine-parity/src/oracle/known-divergences.test.ts
+  h_8fb27e0cdf6d1e 1-25,26-31,32-42,43,44-52,53-89,90-127
+packages/quality/testing/engine-parity/src/oracle/known-divergences.ts
+  h_8fb27e0cdf6d1e 1,2-3,16-18,19,20-23,24,25,26-40,41-56,59,60-76,77-81,82,83-91,92,93-99,105,108
+packages/quality/testing/engine-parity/src/report/coverage.test.ts
+  h_8fb27e0cdf6d1e 1-16
+packages/quality/testing/engine-parity/src/report/coverage.ts
+  h_8fb27e0cdf6d1e 50-54
+packages/quality/testing/engine-parity/src/runners/additional-data.ts
+  h_8fb27e0cdf6d1e 24
+packages/quality/testing/engine-parity/src/runners/v1-runner.test.ts
+  h_8fb27e0cdf6d1e 4,78-122
+packages/quality/testing/engine-parity/src/runners/v1-runner.ts
+  h_8fb27e0cdf6d1e 1-2,8,10,13-19,28-54,116,135,138,145,155,169,176,184-186,188,190-191
+pnpm-lock.yaml
+  h_8fb27e0cdf6d1e 11102-11104
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "e93af875d46c28384a4f07fbda364dc6dd7a6e6a",
+  "prompts": {},
+  "humans": {
+    "h_8fb27e0cdf6d1e": {
+      "author": "Tomi Turtiainen <10324676+tomi@users.noreply.github.com>"
+    }
+  }
+}

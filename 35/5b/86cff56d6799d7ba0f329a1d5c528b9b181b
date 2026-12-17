@@ -1,0 +1,22 @@
+packages/frontend/editor-ui/src/features/integrations/sourceControl.ee/components/SourceControlPullModal.test.ts
+  s_9a8df139854a30::t_97a5e903bb8f01 936
+packages/frontend/editor-ui/src/features/integrations/sourceControl.ee/components/SourceControlPullModal.vue
+  s_9a8df139854a30::t_3655ac785a22f0 94-107,109,111,135,225
+  s_9a8df139854a30::t_7a515cc382c3cb 110
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "355b86cff56d6799d7ba0f329a1d5c528b9b181b",
+  "prompts": {},
+  "sessions": {
+    "s_9a8df139854a30": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a27971-7a77-77e1-a2ca-48df57e75c2d",
+        "model": "gpt-6.2-sol"
+      },
+      "human_author": "kgrhartlage <kai.hartlage@n8n.io>"
+    }
+  }
+}

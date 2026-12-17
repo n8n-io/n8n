@@ -1,0 +1,20 @@
+packages/frontend/editor-ui/src/features/workflows/canvas/composables/useCanvasTraversal.test.ts
+  s_d9e592db67e1bf::t_a50510b812ef81 197
+  s_d9e592db67e1bf::t_0f97d09d7dfeab 198-202
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "c4dbff3515685e040cf4ecb67a3735ab45e36cda",
+  "prompts": {},
+  "sessions": {
+    "s_d9e592db67e1bf": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "7c539e14-95a1-417b-9d46-4bb591154f9d",
+        "model": "claude-fable-5-2"
+      },
+      "human_author": "alex <alex@n8n.io>"
+    }
+  }
+}

@@ -1,0 +1,22 @@
+packages/@n8n/agents/src/context-cues/provider.ts
+  s_21ba2d9a9647a9::t_f8e6515964ac40 101,106
+packages/@n8n/agents/src/context-cues/__tests__/provider.test.ts
+  s_21ba2d9a9647a9::t_1f76268b4719dc 131-134
+  s_21ba2d9a9647a9::t_6ee2658f36ef38 130
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "8acc23a5f2a5fd7f3453c547e58dd445a73dfb83",
+  "prompts": {},
+  "sessions": {
+    "s_21ba2d9a9647a9": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "872b51f5-675f-4762-a878-dfecaca50eb9",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Csaba Tuncsik <csaba.tuncsik@gmail.com>"
+    }
+  }
+}

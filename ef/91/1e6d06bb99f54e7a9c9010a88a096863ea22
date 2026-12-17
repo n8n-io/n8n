@@ -1,0 +1,28 @@
+packages/quality/testing/engine-parity/README.md
+  h_8fb27e0cdf6d1e 60-62
+packages/quality/testing/engine-parity/src/compile/to-sdk.ts
+  h_8fb27e0cdf6d1e 47,81
+packages/quality/testing/engine-parity/src/grammar/arbitrary.ts
+  h_8fb27e0cdf6d1e 104-112,168
+packages/quality/testing/engine-parity/src/grammar/combinators.ts
+  h_8fb27e0cdf6d1e 28-30,42,72-78,87,155-165,186-187
+packages/quality/testing/engine-parity/src/grammar/grammar.test.ts
+  h_8fb27e0cdf6d1e 20-21
+packages/quality/testing/engine-parity/src/grammar/ir.ts
+  h_8fb27e0cdf6d1e 4-12,22
+packages/quality/testing/engine-parity/src/grammar/rules.ts
+  h_8fb27e0cdf6d1e 24-25,56,77-83
+pnpm-lock.yaml
+  h_8fb27e0cdf6d1e 808
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "ef911e6d06bb99f54e7a9c9010a88a096863ea22",
+  "prompts": {},
+  "humans": {
+    "h_8fb27e0cdf6d1e": {
+      "author": "Tomi Turtiainen <10324676+tomi@users.noreply.github.com>"
+    }
+  }
+}

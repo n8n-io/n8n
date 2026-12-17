@@ -1,0 +1,19 @@
+packages/@n8n/n8n-node-codegen/README.md
+  s_8828d6858526d8::t_efff8cc1527a6c 176-181,296-298
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.5.2",
+  "base_commit_sha": "024bc82da8aeaedf677dcd57deb7215775a6026e",
+  "prompts": {},
+  "sessions": {
+    "s_8828d6858526d8": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "5330a5ed-bbdf-42bc-b8ab-0c36d1b99b30",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Dmitrii Kulikov <dmitrii.kulikov@n8n.io>"
+    }
+  }
+}

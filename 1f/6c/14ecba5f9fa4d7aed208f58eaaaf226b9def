@@ -1,0 +1,40 @@
+packages/quality/testing/playwright/services/api-helper.ts
+  s_1f69244fdaddd0::t_ce5f8553d5b48c 38,97,133
+packages/quality/testing/playwright/scripts/distribution-images.mjs
+  s_1f69244fdaddd0::t_f2fe3971167f56 13
+packages/quality/testing/playwright/tests/e2e/inbound-auth/fixtures.ts
+  s_1f69244fdaddd0::t_9f12bc82e31ca3 322-339,341-345
+  s_1f69244fdaddd0::t_ce5f8553d5b48c 276,318,320-321,353,358
+packages/quality/testing/playwright/services/service-account-api-helper.ts
+  s_1f69244fdaddd0::t_60e0f6da744062 1-75
+packages/quality/testing/playwright/fixtures/capabilities.ts
+  s_1f69244fdaddd0::t_e26db9a219d3c1 53-54,56-62
+  s_1f69244fdaddd0::t_abb1f6f87891f8 55
+packages/quality/testing/playwright/services/project-api-helper.ts
+  s_1f69244fdaddd0::t_ce5f8553d5b48c 124-143
+packages/quality/testing/playwright/tests/e2e/service-accounts/fixtures.ts
+  s_1f69244fdaddd0::t_7eb65834f6320c 18-21,84
+  s_1f69244fdaddd0::t_75b39119755935 35
+  s_1f69244fdaddd0::t_cc053c406d59cb 1-17,22-34,36-83,85-172
+packages/quality/testing/playwright/tests/e2e/service-accounts/service-account-surfaces.spec.ts
+  s_1f69244fdaddd0::t_7eb65834f6320c 21,25,27-30,36,38
+  s_1f69244fdaddd0::t_117d5557cc2ff9 1-20,22-24,26,31-35,37,39-270
+packages/quality/testing/playwright/services/public-api-helper.ts
+  s_1f69244fdaddd0::t_ce5f8553d5b48c 148-161
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "1f6c14ecba5f9fa4d7aed208f58eaaaf226b9def",
+  "prompts": {},
+  "sessions": {
+    "s_1f69244fdaddd0": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "91ed4983-2691-4680-a55c-bfe5680ff70f",
+        "model": "claude-fable-5-2"
+      },
+      "human_author": "Andreas Fitzek <andreas.fitzek@n8n.io>"
+    }
+  }
+}

@@ -1,0 +1,28 @@
+packages/nodes-base/nodes/MySql/v2/helpers/utils.ts
+  s_df9d0677515cac::t_a375189524ceb9 569-572,574
+  s_df9d0677515cac::t_12754c36245436 746-747
+  s_df9d0677515cac::t_6a08e71dcdd5c5 639
+  s_df9d0677515cac::t_bbdcc8b1bbf337 748-750
+packages/nodes-base/nodes/MySql/test/v2/runQueries.test.ts
+  s_df9d0677515cac::t_9fd25db7ba6a50 136
+  s_df9d0677515cac::t_53070fbe3122cc 419-444
+  s_df9d0677515cac::t_502b58a35b2b3b 93-135,445
+packages/nodes-base/nodes/MySql/test/v1/executeQuery.unreadableQueryText.test.ts
+  s_df9d0677515cac::t_5fac094f40843d 21-38,57-58,85-105
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "1bf718594283132642d797eee50b19006a9c38f8",
+  "prompts": {},
+  "sessions": {
+    "s_df9d0677515cac": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "f96c3e71-a4dc-45bc-a669-f01f4a4014f7",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Csaba Tuncsik <csaba.tuncsik@gmail.com>"
+    }
+  }
+}
