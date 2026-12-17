@@ -198,8 +198,8 @@ listenForModalChanges({
 		if ([CREDENTIAL_SELECT_MODAL_KEY, CREDENTIAL_EDIT_MODAL_KEY].includes(modalName as string)) {
 			void router.replace({ params: { credentialId: '' }, query: route.query });
 		}
-		if (modalName === CREDENTIAL_EDIT_MODAL_KEY && credentialsStore.pendingOAuthRefresh) {
-			credentialsStore.pendingOAuthRefresh = false;
+		if (modalName === CREDENTIAL_EDIT_MODAL_KEY && credentialsStore.pendingListRefresh) {
+			credentialsStore.pendingListRefresh = false;
 			refreshCredentials();
 		}
 	},

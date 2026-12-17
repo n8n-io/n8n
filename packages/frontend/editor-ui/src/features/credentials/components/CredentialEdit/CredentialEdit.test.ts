@@ -1753,6 +1753,17 @@ describe('CredentialEdit', () => {
 					sharedWithProjects: [{ id: 'project-2', name: 'Acme team', type: 'team' }],
 				});
 			});
+
+			test('flags the credentials list for a refresh after a save', async () => {
+				const { credentialsStore, view, save } = setupCustomOAuthCredential({ withNode: false });
+				await retry(() => expect(credentialsStore.getCredentialData).toHaveBeenCalled());
+				expect(credentialsStore.pendingListRefresh).toBe(false);
+
+				await userEvent.click(await view.findByTestId('select-managed-oauth-auth'));
+				await save();
+
+				await waitFor(() => expect(credentialsStore.pendingListRefresh).toBe(true));
+			});
 		});
 	});
 
