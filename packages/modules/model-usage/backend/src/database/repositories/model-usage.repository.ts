@@ -202,18 +202,19 @@ export class ModelUsageRepository {
 		ctx: OperationContext,
 	): Promise<UnpricedRow[]> {
 		return await this.table.managerFor(ctx).find(ModelUsageEntity, {
-			select: {
-				callId: true,
-				provider: true,
-				model: true,
-				finishedAt: true,
-				inputTokens: true,
-				outputTokens: true,
-				cacheReadTokens: true,
-				cacheWriteTokens: true,
-				cacheWriteLongTtlTokens: true,
-				units: true,
-			},
+			// A list, not an object: in the object form, the JSON column `units` takes a nested select.
+			select: [
+				'callId',
+				'provider',
+				'model',
+				'finishedAt',
+				'inputTokens',
+				'outputTokens',
+				'cacheReadTokens',
+				'cacheWriteTokens',
+				'cacheWriteLongTtlTokens',
+				'units',
+			],
 			// `IsNull()` is a literal `IS NULL`, not a parameter, so the partial index on calls
 			// without a price serves this query in call ID order.
 			where: {
