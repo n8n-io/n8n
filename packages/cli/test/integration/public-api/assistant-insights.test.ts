@@ -3,7 +3,7 @@ import { InstanceAiConfig } from '@n8n/config';
 import type { Project, User } from '@n8n/db';
 import { Container } from '@n8n/di';
 import { DataSource } from '@n8n/typeorm';
-import { DateTime } from 'luxon';
+import { DateTime, Settings } from 'luxon';
 
 import {
 	createAdminWithApiKey,
@@ -83,6 +83,22 @@ describe.each(insights)('GET %s range and license', (endpoint) => {
 			.query({ startDate: range.endDate, endDate: range.startDate })
 			.expect(400);
 	});
+});
+
+it('keeps the default range within seven licensed days after the spring clock change', async () => {
+	const previousZone = Settings.defaultZone;
+	try {
+		Settings.defaultZone = 'Europe/Berlin';
+		vi.useFakeTimers({ toFake: ['Date'] });
+		vi.setSystemTime(new Date('2026-03-30T00:30:00+02:00'));
+		testServer.license.setQuota('quota:insights:maxHistoryDays', 7);
+
+		await testServer.publicApiAgentFor(owner).get(summary).expect(200);
+	} finally {
+		testServer.license.setQuota('quota:insights:maxHistoryDays', 30);
+		vi.useRealTimers();
+		Settings.defaultZone = previousZone;
+	}
 });
 
 it('rejects credit requests when the AI proxy is not available', async () => {

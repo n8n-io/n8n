@@ -158,7 +158,7 @@ export class AssistantInsightsPublicController {
 		const endDate = query.endDate ? new Date(query.endDate) : new Date();
 		const startDate = query.startDate
 			? new Date(query.startDate)
-			: DateTime.fromJSDate(endDate, { zone: 'utc' }).minus({ days: 7 }).toJSDate();
+			: DateTime.fromJSDate(endDate).minus({ days: 7 }).toJSDate();
 		const range = { startDate, endDate };
 		assertAssistantUsageRange(range, this.licenseState);
 		return { service: Container.get(AssistantUsageService), range };
