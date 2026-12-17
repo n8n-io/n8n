@@ -83,6 +83,7 @@ describe('WorkflowService', () => {
 			getWorkflowsAndFoldersWithCountWithSharingSubquery: Mock;
 			findCallableSubworkflows: Mock;
 			countWithSharingSubquery: Mock;
+			findIdsInQuery: Mock<WorkflowRepository['findIdsInQuery']>;
 		}>;
 		let roleServiceMock: MockProxy<RoleService>;
 		let webhookServiceMock: MockProxy<WebhookService>;
@@ -529,6 +530,113 @@ describe('WorkflowService', () => {
 					expect.anything(),
 					{ filter: filter.filter, workflowIdsIn: missingQuery },
 				);
+			});
+
+			test('tags each listed workflow with the causes that block it', async () => {
+				const filter = { filter: { executionBlockedBy: ['restrictedNode', 'missingCredential'] } };
+				executionBlockedWorkflowsProviderMock.findExecutionBlockedWorkflowIds.mockResolvedValue({
+					anyCause: { query: 'SELECT 1 UNION ALL SELECT 3', parameters: {} },
+					byCause: { restrictedNode: nodeQuery, missingCredential: missingQuery },
+				});
+				workflowRepositoryMock.getManyAndCountWithSharingSubquery.mockResolvedValue({
+					workflows: [{ id: 'wf-1' }, { id: 'wf-2' }],
+					count: 2,
+				});
+				workflowRepositoryMock.findIdsInQuery.mockImplementation(async (_ids, idsQuery) =>
+					idsQuery === nodeQuery ? ['wf-1'] : ['wf-1', 'wf-2'],
+				);
+
+				const { workflows } = await workflowService.getMany(mock<User>(), filter);
+
+				expect(workflows).toEqual([
+					{ id: 'wf-1', executionBlockedBy: ['restrictedNode', 'missingCredential'] },
+					{ id: 'wf-2', executionBlockedBy: ['missingCredential'] },
+				]);
+				expect(workflowRepositoryMock.findIdsInQuery).toHaveBeenCalledWith(
+					['wf-1', 'wf-2'],
+					nodeQuery,
+				);
+				expect(
+					executionBlockedWorkflowsProviderMock.findExecutionBlockedWorkflowIds,
+				).toHaveBeenCalledTimes(1);
+			});
+
+			test('gives the only matchable cause to each listed workflow without a query', async () => {
+				const filter = { filter: { executionBlockedBy: ['restrictedNode', 'missingCredential'] } };
+				executionBlockedWorkflowsProviderMock.findExecutionBlockedWorkflowIds.mockResolvedValue({
+					anyCause: missingQuery,
+					byCause: { restrictedNode: null, missingCredential: missingQuery },
+				});
+				workflowRepositoryMock.getManyAndCountWithSharingSubquery.mockResolvedValue({
+					workflows: [{ id: 'wf-1' }],
+					count: 1,
+				});
+
+				const { workflows } = await workflowService.getMany(mock<User>(), filter);
+
+				expect(workflows).toEqual([{ id: 'wf-1', executionBlockedBy: ['missingCredential'] }]);
+				expect(workflowRepositoryMock.findIdsInQuery).not.toHaveBeenCalled();
+			});
+
+			test('tags only the workflow rows when the list includes folders', async () => {
+				executionBlockedWorkflowsProviderMock.findExecutionBlockedWorkflowIds.mockResolvedValue({
+					anyCause: nodeQuery,
+					byCause: { restrictedNode: nodeQuery },
+				});
+				const folder = { id: 'folder-1', resource: 'folder' };
+				workflowRepositoryMock.getWorkflowsAndFoldersWithCountWithSharingSubquery.mockResolvedValue(
+					[[folder, { id: 'wf-1', resource: 'workflow' }], 2],
+				);
+
+				const { workflows } = await workflowService.getMany(mock<User>(), restrictedNodeFilter, {
+					includeFolders: true,
+				});
+
+				expect(workflows.find((w) => w.id === 'folder-1')).not.toHaveProperty('executionBlockedBy');
+				expect(workflows.find((w) => w.id === 'wf-1')).toMatchObject({
+					executionBlockedBy: ['restrictedNode'],
+				});
+			});
+
+			test('does not tag the workflows without the filter', async () => {
+				workflowRepositoryMock.getManyAndCountWithSharingSubquery.mockResolvedValue({
+					workflows: [{ id: 'wf-1' }],
+					count: 1,
+				});
+
+				const { workflows } = await workflowService.getMany(mock<User>(), {});
+
+				expect(workflows[0]).not.toHaveProperty('executionBlockedBy');
+				expect(workflowRepositoryMock.findIdsInQuery).not.toHaveBeenCalled();
+			});
+
+			test.each([
+				{
+					name: 'no selected cause can match',
+					byCause: { restrictedNode: null, restrictedCredential: null },
+					listed: [{ id: 'wf-1' }],
+				},
+				{
+					name: 'the page is empty',
+					byCause: { restrictedNode: nodeQuery, missingCredential: missingQuery },
+					listed: [],
+				},
+			])('tags nothing and runs no id query when $name', async ({ byCause, listed }) => {
+				executionBlockedWorkflowsProviderMock.findExecutionBlockedWorkflowIds.mockResolvedValue({
+					anyCause: null,
+					byCause,
+				});
+				workflowRepositoryMock.getManyAndCountWithSharingSubquery.mockResolvedValue({
+					workflows: listed,
+					count: listed.length,
+				});
+
+				const { workflows } = await workflowService.getMany(mock<User>(), {
+					filter: { executionBlockedBy: Object.keys(byCause) },
+				});
+
+				for (const workflow of workflows) expect(workflow).not.toHaveProperty('executionBlockedBy');
+				expect(workflowRepositoryMock.findIdsInQuery).not.toHaveBeenCalled();
 			});
 
 			test('does not filter the list when no known cause is selected', async () => {

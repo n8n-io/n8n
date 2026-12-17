@@ -6,6 +6,7 @@ import type {
 	IUserManagementSettings,
 	IVersionNotificationSettings,
 	Role,
+	WorkflowExecutionBlockCause,
 	WorkflowListPublicationStatus,
 } from '@n8n/api-types';
 import type { ILogInStatus } from '@/features/settings/users/users.types';
@@ -289,6 +290,7 @@ export type WorkflowResource = BaseResource & {
 	settings?: Partial<IWorkflowSettings>;
 	hasResolvableCredentials?: boolean;
 	publicationStatus?: WorkflowListPublicationStatus;
+	executionBlockedBy?: WorkflowExecutionBlockCause[];
 };
 
 export type VariableResource = BaseResource & {
@@ -349,6 +351,8 @@ export type WorkflowListItem = Omit<
 	description?: string;
 	hasResolvableCredentials?: boolean;
 	publicationStatus?: WorkflowListPublicationStatus;
+	/** Set only when the list request has the "Won't execute" filter. */
+	executionBlockedBy?: WorkflowExecutionBlockCause[];
 };
 
 export type WorkflowListResource = WorkflowListItem | FolderListItem;

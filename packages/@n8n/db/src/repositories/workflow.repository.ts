@@ -250,6 +250,25 @@ export class WorkflowRepository extends BaseRepository<WorkflowEntity> {
 		return availability;
 	}
 
+	/**
+	 * The ids of `workflowIds` that `idsQuery` also selects. No sharing joins: the caller passes
+	 * only ids that the user can already see.
+	 */
+	async findIdsInQuery(workflowIds: string[], idsQuery: WorkflowIdsQuery): Promise<string[]> {
+		const ids: string[] = [];
+
+		for (const chunk of chunkIds(workflowIds)) {
+			const qb = this.createQueryBuilder('workflow')
+				.select('workflow.id', 'id')
+				.where('workflow.id IN (:...pageWorkflowIds)', { pageWorkflowIds: chunk });
+			this.applyWorkflowIdsInFilter(qb, idsQuery);
+			const rows = await qb.getRawMany<{ id: string }>();
+			ids.push(...rows.map((row) => row.id));
+		}
+
+		return ids;
+	}
+
 	/** `tags` and `shared` come back as JSON arrays in the same statement instead of joined. */
 	async get(
 		where: FindOptionsWhere<WorkflowEntity>,

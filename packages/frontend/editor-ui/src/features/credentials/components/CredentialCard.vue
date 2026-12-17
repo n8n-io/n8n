@@ -282,7 +282,7 @@ function moveResource() {
 				<N8nBadge v-if="readOnly" class="ml-3xs" variant="outline">
 					{{ locale.baseText('credentials.item.readonly') }}
 				</N8nBadge>
-				<N8nBadge v-if="needsSetup" class="ml-3xs" variant="warning">
+				<N8nBadge v-if="needsSetup" class="ml-3xs" variant="warning" size="xxsmall">
 					{{ locale.baseText('credentials.item.needsSetup') }}
 				</N8nBadge>
 				<!-- The card stays clickable, so a press on the badge must not open it. -->
