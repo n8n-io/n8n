@@ -464,7 +464,21 @@ export function convertDbMessages(
 			...(Number.isFinite(createdAt) && { createdAt }),
 		};
 		setMessageInteractives(chatMessage, interactives);
-		result.push(chatMessage);
+		// The live stream drops a reply bubble that got nothing before its error, so
+		// the error sits under the prompt. An empty bubble here would move it down.
+		const emptyFailedReply =
+			Boolean(msg.executionError) &&
+			role === CHAT_MESSAGE_ROLE.ASSISTANT &&
+			!chatMessage.stopReport &&
+			!chatMessage.guardrailStopCode &&
+			!text &&
+			!thinking &&
+			thinkingSegments.length === 0 &&
+			toolCalls.length === 0 &&
+			attachments.length === 0 &&
+			interactives.length === 0 &&
+			hostEvents.length === 0;
+		if (!emptyFailedReply) result.push(chatMessage);
 
 		// A turn that ended in an error carries the recorded run error — render
 		// it as its own error bubble, mirroring what the live stream showed.

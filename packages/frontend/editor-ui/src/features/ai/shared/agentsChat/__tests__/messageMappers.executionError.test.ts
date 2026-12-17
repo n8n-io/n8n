@@ -67,8 +67,16 @@ describe('convertDbMessages — execution errors', () => {
 
 		const messages = convertDbMessages(dbMessages);
 
-		const errorBubble = messages.find((m) => m.content === 'fetch failed');
-		expect(errorBubble).toMatchObject({ role: 'assistant', status: 'error', errorNotice: true });
+		// Only the error bubble, as the live stream shows it: an empty reply bubble
+		// above it would move the error down after the reload.
+		expect(messages).toHaveLength(1);
+		expect(messages[0]).toMatchObject({
+			role: 'assistant',
+			content: 'fetch failed',
+			status: 'error',
+			errorNotice: true,
+			executionId: 'exec-1',
+		});
 	});
 
 	it('adds no error bubble to successful turns', () => {
