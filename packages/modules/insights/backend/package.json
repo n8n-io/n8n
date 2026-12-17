@@ -1,6 +1,6 @@
 {
   "name": "@n8n/backend-module-insights",
-  "version": "0.8.13",
+  "version": "0.8.14",
   "main": "dist/index.js",
   "module": "dist/index.js",
   "types": "dist/index.d.ts",

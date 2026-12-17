@@ -1,6 +1,6 @@
 {
   "name": "@n8n/frontend-module-self-healing",
-  "version": "0.6.13",
+  "version": "0.6.14",
   "type": "module",
   "main": "src/index.ts",
   "exports": {
