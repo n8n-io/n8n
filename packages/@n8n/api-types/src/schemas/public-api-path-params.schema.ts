@@ -41,7 +41,7 @@ export const userIdentifierParamSchema = z
 export const userUuidParamSchema = z
 	.string()
 	.refine((value) => validator.isUUID(value), { message: 'must be a valid ID' })
-	.openapi({ param: { description: 'The ID of the user.' } });
+	.openapi({ param: { description: 'The ID of the user' } });
 export const aiPreferenceIdParamSchema = z
 	.string()
 	.refine((value) => validator.isUUID(value), { message: 'must be a valid ID' })

@@ -609,7 +609,12 @@ describe('PublicApiControllerRegistry', () => {
 			vi.mocked(userHasScopes).mockResolvedValue(false);
 			authStrategyRegistry.authenticate.mockImplementation(async (req: AuthenticatedRequest) => {
 				req.user = authenticatedUser;
-				req.ctx = { security: mock<SecurityContext>({ subIdentityId: 'token-1' }) };
+				req.ctx = {
+					security: mock<SecurityContext>({
+						subIdentityId: 'token-1',
+						subjectClaim: { sourceId: 'source-1', issuer: 'https://idp.example', subject: 'bot' },
+					}),
+				};
 				return { authenticated: true };
 			});
 			registerScopedRoute();
@@ -618,7 +623,12 @@ describe('PublicApiControllerRegistry', () => {
 
 			expect(eventService.emit).toHaveBeenCalledWith(
 				'auth-request-rejected',
-				expect.objectContaining({ reason: 'scope', statusCode: 403, loginId: 'token-1' }),
+				expect.objectContaining({
+					reason: 'scope',
+					statusCode: 403,
+					loginId: 'token-1',
+					loginSourceId: 'source-1',
+				}),
 			);
 		});
 
@@ -633,6 +643,7 @@ describe('PublicApiControllerRegistry', () => {
 			);
 			expect(rejected).toBeDefined();
 			expect(rejected?.[1]).not.toHaveProperty('loginId');
+			expect(rejected?.[1]).not.toHaveProperty('loginSourceId');
 		});
 
 		it('hands the parsed value to the handler when the scope check passes', async () => {

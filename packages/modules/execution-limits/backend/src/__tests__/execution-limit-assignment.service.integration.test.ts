@@ -1422,12 +1422,18 @@ describe('ExecutionLimitAssignmentService', () => {
 			expect(await scopePolicy()).toEqual([]);
 		});
 
-		it('returns the id and name of the policy it assigns', async () => {
-			const policyId = await insertPolicy({ name: 'Standard' });
+		it('returns the id, name, period and maximum of the policy it assigns', async () => {
+			const policyId = await insertPolicy({
+				name: 'Standard',
+				periodUnit: 'week',
+				maxExecutions: 7,
+			});
 
 			expect(await assignmentService.assignPolicyToScope(policyId, 'newProjects', ACTOR)).toEqual({
 				id: policyId,
 				name: 'Standard',
+				periodUnit: 'week',
+				maxExecutions: 7,
 			});
 		});
 
@@ -1447,14 +1453,20 @@ describe('ExecutionLimitAssignmentService', () => {
 			expect(await scopePolicy()).toEqual([]);
 		});
 
-		it('reads the id and name of the scope policy, and null when the scope has none', async () => {
-			const policyId = await insertPolicy({ name: 'Standard' });
+		it('reads the scope policy with its period and maximum, and null when the scope has none', async () => {
+			const policyId = await insertPolicy({
+				name: 'Standard',
+				periodUnit: 'day',
+				maxExecutions: null,
+			});
 
 			expect(await assignmentService.getScopePolicy('newProjects')).toBeNull();
 			await assignmentService.assignPolicyToScope(policyId, 'newProjects', ACTOR);
 			expect(await assignmentService.getScopePolicy('newProjects')).toEqual({
 				id: policyId,
 				name: 'Standard',
+				periodUnit: 'day',
+				maxExecutions: null,
 			});
 		});
 
