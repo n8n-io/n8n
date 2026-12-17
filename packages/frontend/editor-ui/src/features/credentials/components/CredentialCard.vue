@@ -31,7 +31,7 @@ import type { Project } from '@n8n/rest-api-client';
 import { useContactAdminDialog } from '../composables/useContactAdminDialog';
 
 import {
-	N8nActionToggle,
+	N8nActionDropdown,
 	N8nBadge,
 	N8nButton,
 	N8nCard,
@@ -125,7 +125,7 @@ const actions = computed(() => {
 	const items = [
 		{
 			label: locale.baseText('credentials.item.open'),
-			value: CREDENTIAL_LIST_ITEM_ACTIONS.OPEN,
+			id: CREDENTIAL_LIST_ITEM_ACTIONS.OPEN,
 		},
 	];
 
@@ -137,21 +137,21 @@ const actions = computed(() => {
 	) {
 		items.push({
 			label: locale.baseText('credentials.item.delete'),
-			value: CREDENTIAL_LIST_ITEM_ACTIONS.DELETE,
+			id: CREDENTIAL_LIST_ITEM_ACTIONS.DELETE,
 		});
 	}
 
 	if (credentialPermissions.value.move && projectsStore.isTeamProjectFeatureEnabled) {
 		items.push({
 			label: locale.baseText('credentials.item.move'),
-			value: CREDENTIAL_LIST_ITEM_ACTIONS.MOVE,
+			id: CREDENTIAL_LIST_ITEM_ACTIONS.MOVE,
 		});
 	}
 
 	if (isPrivateCredentialsEnabled.value && props.data.isResolvable && props.data.connectedByMe) {
 		items.push({
 			label: locale.baseText('credentials.item.disconnect'),
-			value: CREDENTIAL_LIST_ITEM_ACTIONS.DISCONNECT,
+			id: CREDENTIAL_LIST_ITEM_ACTIONS.DISCONNECT,
 		});
 	}
 
@@ -391,12 +391,9 @@ function moveResource() {
 						{{ locale.baseText('credentials.item.connect') }}
 					</N8nButton>
 				</N8nTooltip>
-				<N8nActionToggle
-					data-test-id="credential-card-actions"
-					:actions="actions"
-					theme="dark"
-					@action="onAction"
-				/>
+				<span data-test-id="credential-card-actions">
+					<N8nActionDropdown :items="actions" placement="bottom-end" @select="onAction" />
+				</span>
 			</div>
 		</template>
 	</N8nCard>

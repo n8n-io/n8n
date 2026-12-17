@@ -3,8 +3,11 @@ import ProjectCardBadge from '@/features/collaboration/projects/components/Proje
 import { useLoadingService } from '@/app/composables/useLoadingService';
 import { useTelemetry } from '@n8n/composables/useTelemetry';
 import { useToast } from '@n8n/composables/useToast';
-import { VIEWS } from '@/app/constants';
-import { SOURCE_CONTROL_PUSH_MODAL_KEY } from '../sourceControl.constants';
+import { VIEWS } from '@n8n/frontend-constants/views';
+import {
+	SOURCE_CONTROL_DIALOG_Z_INDEX,
+	SOURCE_CONTROL_PUSH_MODAL_KEY,
+} from '../sourceControl.constants';
 import type { WorkflowResource } from '@/Interface';
 import { useProjectsStore } from '@/features/collaboration/projects/projects.store';
 import { useSettingsStore } from '@n8n/stores/settings.store';
@@ -938,6 +941,7 @@ onMounted(async () => {
 		size="2xlarge"
 		:container-class="$style.fixedHeight"
 		:data-test-id="`${SOURCE_CONTROL_PUSH_MODAL_KEY}-modal`"
+		:z-index="SOURCE_CONTROL_DIALOG_Z_INDEX"
 		@update:open="onDialogOpenUpdate"
 	>
 		<N8nDialogHeader :class="$style.dialogHeader">

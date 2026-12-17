@@ -371,18 +371,6 @@ function onInputNodeChange(value: string) {
 	emit('changeInputNode', value, index);
 }
 
-function onConnectionHelpClick() {
-	if (activeNode.value) {
-		telemetry.track('User clicked ndv link', {
-			node_type: activeNode.value.type,
-			workflow_id: workflowId.value,
-			push_ref: props.pushRef,
-			pane: 'input',
-			type: 'not-connected-help',
-		});
-	}
-}
-
 function activatePane() {
 	emit('activatePane');
 }
@@ -566,19 +554,6 @@ function handleChangeCollapsingColumn(columnName: string | null) {
 				<NDVEmptyState :title="i18n.baseText('ndv.input.notConnected.title')">
 					<template #icon>
 						<WireMeUp />
-					</template>
-					<template #description>
-						<I18nT tag="span" keypath="ndv.input.notConnected.description" scope="global">
-							<template #link>
-								<a
-									href="https://docs.n8n.io/workflows/components/connections/"
-									target="_blank"
-									@click="onConnectionHelpClick"
-								>
-									{{ i18n.baseText('ndv.input.notConnected.learnMore') }}
-								</a>
-							</template>
-						</I18nT>
 					</template>
 				</NDVEmptyState>
 			</div>

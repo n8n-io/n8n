@@ -1,7 +1,7 @@
 import { z } from 'zod/v4';
 
 import { defineTelemetryEvents } from '../define';
-import { assistantRuntimeSchema, publicApiClientSchema } from '../schemas';
+import { assistantRuntimeSchema, publicApiFields } from '../schemas';
 import { setupItemProperties, setupTelemetryProperties } from '../setup-properties';
 
 // Experiment cleanup (P-GROX-1813 unpublished workflows reminder)
@@ -24,6 +24,21 @@ const unpublishedWorkflowsReminderTreatmentProperties = {
 	// eslint-disable-next-line @typescript-eslint/naming-convention -- PostHog feature property
 	'$feature/160_unpublished_workflows_reminder': unpublishedWorkflowsReminderTreatmentVariant,
 };
+// EOF Experiment cleanup
+
+// Experiment cleanup (P-GROX-1969 trigger picker schedule first)
+const triggerPickerScheduleFirstVariant = z
+	.enum(['control', 'variant'])
+	.describe('Variant of the 167_trigger_picker_schedule_first feature flag');
+// EOF Experiment cleanup
+
+// Experiment cleanup (169_clarify_publishing)
+const clarifyPublishingVariant = z
+	.enum(['control', 'variant-a', 'variant-b'])
+	.describe('Variant of the 169_clarify_publishing feature flag');
+const clarifyPublishingVariantA = z
+	.enum(['variant-a'])
+	.describe('The variant of the 169_clarify_publishing feature flag that shows the button');
 // EOF Experiment cleanup
 
 export const WORKFLOW_TELEMETRY = defineTelemetryEvents({
@@ -70,6 +85,16 @@ export const WORKFLOW_TELEMETRY = defineTelemetryEvents({
 					'instance_ai',
 				])
 				.optional(),
+		}),
+	},
+	USER_OPENED_WORKFLOW_EXECUTIONS_MENU: {
+		name: 'User opened workflow executions menu',
+		description: 'The user opened the executions menu in the workflow header.',
+		properties: z.object({
+			workflow_id: z.string(),
+			execution_count: z
+				.number()
+				.describe('Number of executions loaded in the menu when the user opened it'),
 		}),
 	},
 	// Experiment cleanup: remove with emptyCanvasGroups (121_empty_canvas_groups).
@@ -128,8 +153,7 @@ export const WORKFLOW_TELEMETRY = defineTelemetryEvents({
 		properties: z.object({
 			user_id: z.string(),
 			workflow_id: z.string(),
-			public_api: z.boolean(),
-			public_api_client: publicApiClientSchema.optional(),
+			...publicApiFields.shape,
 			source: z.enum(['ui', 'api', 'n8n-mcp', 'n8n-ai', 'import', 'review-approval', 'cli']),
 			private_credentials_count: z.number(),
 			private_credential_types: z.array(z.string()),
@@ -205,6 +229,27 @@ export const WORKFLOW_TELEMETRY = defineTelemetryEvents({
 			workflow_id: z.string(),
 			node_count: z.number().describe('Number of nodes selected once the selection settled'),
 			push_ref: z.string().describe('Editor session ref, to join with other canvas events'),
+		}),
+	},
+	INSTANCE_IMPORTED_WORKFLOW: {
+		name: 'Instance imported workflow',
+		description:
+			'A source control pull or a CLI import wrote one workflow. Fires once for each imported workflow, and not for workflows that a policy blocked. These imports do not fire `User saved workflow`.',
+		properties: z.object({
+			user_id: z.string(),
+			workflow_id: z.string(),
+			source: z.enum(['source-control', 'cli']),
+			time_saved_mode: z
+				.enum(['fixed', 'dynamic'])
+				.describe('How time saved is counted. Workflows without a mode count as fixed'),
+			time_saved_per_execution: z
+				.number()
+				.optional()
+				.describe('Fixed minutes saved for each execution. Absent when not set'),
+			time_saved_node_count: z.number().describe('Enabled Track Time Saved nodes'),
+			time_saved_node_modes: z
+				.object({ once: z.number(), per_item: z.number() })
+				.describe('Enabled Track Time Saved nodes, by calculation mode'),
 		}),
 	},
 	NODE_IDS_HEALED: {
@@ -306,4 +351,87 @@ export const WORKFLOW_TELEMETRY = defineTelemetryEvents({
 		}),
 	},
 	// EOF Experiment cleanup
+	// Experiment cleanup (P-GROX-1969 trigger picker schedule first)
+	TRIGGER_PICKER_SCHEDULE_FIRST_EXPOSED: {
+		name: 'Trigger picker schedule first exposed',
+		description:
+			'Fires in every variant, including control, when the user opens the trigger list of the node creator. In the variant, the list shows On a schedule first, On app event second and Trigger manually third. Fires once per page load.',
+		properties: z.object({
+			variant: triggerPickerScheduleFirstVariant,
+			// eslint-disable-next-line @typescript-eslint/naming-convention -- PostHog feature property
+			'$feature/167_trigger_picker_schedule_first': triggerPickerScheduleFirstVariant,
+		}),
+	},
+	// EOF Experiment cleanup
+	// Experiment cleanup (169_clarify_publishing)
+	CLARIFY_PUBLISHING_EXPOSED: {
+		name: 'Clarify publishing exposed',
+		description:
+			'A user in the clarify publishing experiment met the exposure criteria: the workflow in the editor can be published now, was never published, and had a successful full manual run by the user in this page load. Fires at most once in a page load, for every arm at the same moment: `control`, `variant-a` and `variant-b`. Use it as the exposure of the experiment. Only `variant-a` shows a change at that moment (the highlighted Publish button, the message next to it and the Publish workflow button on the success toast). `variant-b` shows Turn on, Turn off and On on every surface, whatever the state of the workflow, so its exposure does not depend on what the user sees.',
+		properties: z.object({
+			criteria: z.enum(['first_publish']).describe("The exposure criteria. Always 'first_publish'"),
+			workflow_id: z.string().describe('The workflow that met the criteria'),
+			variant: clarifyPublishingVariant,
+			// eslint-disable-next-line @typescript-eslint/naming-convention -- PostHog feature property
+			'$feature/169_clarify_publishing': clarifyPublishingVariant,
+		}),
+	},
+	USER_CLICKED_SUCCESS_TOAST_PUBLISH_WORKFLOW: {
+		name: 'User clicked publish workflow CTA on success toast',
+		description:
+			'The user clicked the Publish workflow button on the success toast of a manual run. Only `variant-a` of the clarify publishing experiment shows the button. The click starts the publish flow of the editor header. It does not mean that the workflow was published.',
+		properties: z.object({
+			workflow_id: z.string(),
+			variant: clarifyPublishingVariantA,
+			// eslint-disable-next-line @typescript-eslint/naming-convention -- PostHog feature property
+			'$feature/169_clarify_publishing': clarifyPublishingVariantA,
+		}),
+	},
+	// EOF Experiment cleanup
+	USER_CHANGED_NODE_VERSION: {
+		name: 'User changed node version',
+		description:
+			'The user confirmed a version change in the node version picker and the editor applied it to the node. Fires once per applied change, before the follow-up save. Does not fire for undo or redo.',
+		properties: z.object({
+			workflow_id: z.string(),
+			push_ref: z.string().describe('Editor session ref, to join with other canvas events'),
+			node_id: z.string().describe('Id of the node whose version changed'),
+			node_type: z
+				.string()
+				.describe('Full node type name as stored, including community node names'),
+			from_version: z.number().describe('Node type version before the change'),
+			to_version: z.number().describe('Node type version after the change'),
+			set_aside_count: z
+				.number()
+				.describe('Non-blank parameter values that did not carry over to the new version'),
+			changed_default_count: z
+				.number()
+				.describe('Parameters whose default differs in the new version'),
+			removed_connection_count: z
+				.number()
+				.describe('Connections removed because the new version has no matching port'),
+			credential_dropped: z
+				.boolean()
+				.describe(
+					"Whether a credential on the node is unused by the new version with the node's current authentication, at apply time",
+				),
+		}),
+	},
+	USER_UNDID_NODE_VERSION_CHANGE: {
+		name: 'User undid node version change',
+		description:
+			'The user clicked Undo in the version change banner and the node went back to its previous version. Does not fire for Ctrl+Z (which reports `User hit undo`) or when the revert is skipped. The banner Undo also reports `User hit undo`. Fires once per banner Undo, including after a redo, so it is not bounded by `User changed node version`.',
+		properties: z.object({
+			workflow_id: z.string(),
+			push_ref: z.string().describe('Editor session ref, to join with other canvas events'),
+			node_id: z.string().describe('Id of the node whose version changed'),
+			node_type: z
+				.string()
+				.describe('Full node type name as stored, including community node names'),
+			from_version: z
+				.number()
+				.describe('Version the node went back to; same orientation as the change being undone'),
+			to_version: z.number().describe('Version the node was on before the undo'),
+		}),
+	},
 });

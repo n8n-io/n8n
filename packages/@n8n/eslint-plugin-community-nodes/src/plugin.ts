@@ -22,7 +22,6 @@ const configs = {
 		rules: {
 			'@n8n/community-nodes/ai-node-package-json': 'error',
 			'@n8n/community-nodes/class-name-matches-filename': 'error',
-			'@n8n/community-nodes/codex-node-name': 'warn',
 			'@n8n/community-nodes/no-restricted-globals': 'error',
 			'@n8n/community-nodes/no-restricted-imports': 'error',
 			'@n8n/community-nodes/credential-password-field': 'error',
@@ -67,6 +66,7 @@ const configs = {
 			'@n8n/community-nodes/require-node-description-fields': 'error',
 			'@n8n/community-nodes/require-version': 'error',
 			'@n8n/community-nodes/valid-author': 'error',
+			'@n8n/community-nodes/valid-codex-file': 'warn',
 			'@n8n/community-nodes/valid-credential-references': 'error',
 			'@n8n/community-nodes/valid-description': 'error',
 			'@n8n/community-nodes/valid-node-categories': 'error',
@@ -84,7 +84,6 @@ const configs = {
 		rules: {
 			'@n8n/community-nodes/ai-node-package-json': 'error',
 			'@n8n/community-nodes/class-name-matches-filename': 'error',
-			'@n8n/community-nodes/codex-node-name': 'warn',
 			'@n8n/community-nodes/credential-password-field': 'error',
 			'@n8n/community-nodes/credential-unnecessary-password': 'warn',
 			'@n8n/community-nodes/n8n-object-validation': 'error',
@@ -127,6 +126,7 @@ const configs = {
 			'@n8n/community-nodes/require-node-description-fields': 'error',
 			'@n8n/community-nodes/require-version': 'error',
 			'@n8n/community-nodes/valid-author': 'error',
+			'@n8n/community-nodes/valid-codex-file': 'warn',
 			'@n8n/community-nodes/valid-credential-references': 'error',
 			'@n8n/community-nodes/valid-description': 'error',
 			'@n8n/community-nodes/valid-node-categories': 'error',

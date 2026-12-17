@@ -28,7 +28,7 @@ const modeOptions = computed<ModeSelectItem[]>(() => [
 		description: i18n.baseText(
 			'aiAssistant.builder.planMode.selector.build.description' as BaseTextKey,
 		),
-		icon: 'box',
+		icon: { type: 'icon', value: 'box' },
 	},
 	{
 		value: 'plan',
@@ -36,7 +36,7 @@ const modeOptions = computed<ModeSelectItem[]>(() => [
 		description: i18n.baseText(
 			'aiAssistant.builder.planMode.selector.plan.description' as BaseTextKey,
 		),
-		icon: 'scroll-text',
+		icon: { type: 'icon', value: 'scroll-text' },
 	},
 ]);
 

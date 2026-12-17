@@ -321,7 +321,7 @@ describe('McpSettingsController', () => {
 
 			expect(result.success).toBe(false);
 			if (!result.success) {
-				expect(result.error.errors[0].message).toBe(
+				expect(result.error.issues[0].message).toBe(
 					'Provide at least one of mcpAccessEnabled, autoExposeNewWorkflows or preferencesEnabled',
 				);
 			}

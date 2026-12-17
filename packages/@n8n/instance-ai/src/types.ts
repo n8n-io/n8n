@@ -79,7 +79,7 @@ import type {
 	NodeConnectionType,
 	WorkflowEngineType,
 } from 'n8n-workflow';
-import type { z } from 'zod';
+import type { z } from 'zod/v3';
 
 // Service interfaces — dependency inversion so the package stays decoupled from n8n internals.
 // The backend module provides concrete implementations via InstanceAiAdapterService.
@@ -976,6 +976,8 @@ export interface CredentialFieldInfo {
 	type: string;
 	required: boolean;
 	description?: string;
+	password?: boolean;
+	redactJsonLeaves?: boolean;
 }
 
 export interface McpRegistryServerSummary {
@@ -1137,6 +1139,12 @@ export interface UnavailableLocatorValue {
 	currentValue: string;
 }
 
+export interface RestrictedNodeMatch {
+	name: string;
+	displayName: string;
+	reason: string;
+}
+
 export interface InstanceAiNodeService {
 	listAvailable(options?: { query?: string; gatewayCreditsOnly?: boolean }): Promise<NodeSummary[]>;
 	getDescription(
@@ -1144,6 +1152,8 @@ export interface InstanceAiNodeService {
 		version?: number,
 		options?: { includeGatewayMetadata?: boolean },
 	): Promise<NodeDescription>;
+	/** Only for explaining policy restrictions in explicit name searches. */
+	listRestrictedNodes?(): Promise<RestrictedNodeMatch[]>;
 	/** Return all node types with the richer fields needed by NodeSearchEngine. */
 	listSearchable(): Promise<SearchableNodeDescription[]>;
 	/** Return the TypeScript type definition for a node, resolved by the host n8n instance. */
@@ -1162,7 +1172,7 @@ export interface InstanceAiNodeService {
 		builderHint?: string;
 		/** The node type is retired. It still works, but it shouldn't be used anymore at anything new. */
 		deprecated?: boolean;
-		/** Set when the node cannot run on this instance, because the feature it needs is off. */
+		/** Set when a disabled module or a policy makes this node unavailable. */
 		unavailable?: string;
 		aiGateway?: AiGatewayNodeMeta;
 		webhooks?: unknown[];
@@ -1458,6 +1468,8 @@ export interface InstanceAiAppService {
 	): Promise<AppBuildResponse>;
 	/** The bindings of the draft version, with the TypeScript declarations that describe them. */
 	getBindings(appId: string): Promise<AppBindingsResponse & { types: string }>;
+	/** Checks that the user can bind the resource, and returns its name. Null when it is missing. */
+	describeBinding(binding: AppBinding): Promise<{ name: string } | null>;
 	/** Saves the full binding list as a new version on top of `baseVersionId`. */
 	setBindings(
 		appId: string,
@@ -2110,6 +2122,17 @@ export interface InstanceAiContext {
 	 * and rows carry `folder`. Absent or false keeps the pre-feature shape.
 	 */
 	folderExplorationEnabled?: boolean;
+	/**
+	 * Per-run gate of the node version change list, resolved by the host from the node version
+	 * picker flag. When true, a save that changes a node version returns the list. Absent or
+	 * false keeps the save result without it.
+	 */
+	nodeVersionChangesEnabled?: boolean;
+	/**
+	 * True when the chat of the run shows the node version change list under the save step.
+	 * Only then does the save result tell the model not to repeat the list.
+	 */
+	nodeVersionChangesShownInChat?: boolean;
 	/** True while the thread runs the host-seeded onboarding flow. Presence gates `leave-onboarding`. */
 	onboardingThread?: boolean;
 	/**
@@ -2196,7 +2219,7 @@ export interface InstanceAiContext {
 	 * when the review approves it. Absent means Manual mode.
 	 */
 	approvalReviewer?: InstanceAiApprovalReviewer;
-	/** The approval mode of this run. Absent while approval modes are off. */
+	/** The approval mode of this run. Absent for a run that is not a chat turn. */
 	approvalMode?: InstanceAiApprovalMode;
 	/**
 	 * When true, a user's MCP tool permissions can only make the admin's
@@ -2499,8 +2522,20 @@ export type GoogleVertexModelConfig = { kind: 'google-vertex' } & Omit<
 	'sdk'
 >;
 
+/** Amazon Bedrock. Exactly one of the static keys or `credentialProvider` is set. */
+export type AwsBedrockModelConfig = { kind: 'aws-bedrock' } & Extract<
+	NativeModelConfig,
+	{ id: `aws-bedrock/${string}` }
+>;
+
+/** A Microsoft Foundry deployment. A Claude deployment has an `anthropic/` prefix in the id. */
+export type AzureOpenAiModelConfig = { kind: 'azure-openai' } & Extract<
+	NativeModelConfig,
+	{ id: `azure-openai/${string}` }
+>;
+
 /** Model identifier: plain string for built-in providers, object for OpenAI-compatible endpoints,
- *  Google Vertex models, or a pre-built LanguageModel instance (e.g. from @ai-sdk/anthropic with a custom baseURL).
+ *  Google Vertex models, Amazon Bedrock, Microsoft Foundry, or a pre-built LanguageModel instance (e.g. from @ai-sdk/anthropic with a custom baseURL).
  *
  *  Object configs carry a `kind` tag, so code never infers the variant from its fields.
  *  The LanguageModel variant exists for proxy routes that need a provider-native transport. */
@@ -2509,6 +2544,8 @@ export type ModelConfig =
 	| EndpointModelConfig
 	| VertexAnthropicModelConfig
 	| GoogleVertexModelConfig
+	| AwsBedrockModelConfig
+	| AzureOpenAiModelConfig
 	| NativeLanguageModelConfig;
 
 /** Configuration for routing requests through an AI service proxy (LangSmith tracing, Brave Search, etc.). */
@@ -2737,6 +2774,8 @@ export interface OrchestrationContext {
 	workspace?: Workspace;
 	/** Absolute or host-relative sandbox workspace root for `<workspace_root>` paths in prompts. */
 	workspaceRoot?: string;
+	/** The sandbox workspace has no outbound network access. */
+	sandboxNetworkAccessDisabled?: boolean;
 	/** Directories containing node type definition files (.ts) for materializing into sandbox */
 	nodeDefinitionDirs?: string[];
 	/** The current user message being processed — needed because memory history only

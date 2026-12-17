@@ -4,7 +4,7 @@
  * sub-agents panel) used to roll their own and drifted on naming + edge cases.
  */
 
-import { AGENT_MODEL_STRING_REGEX } from '@n8n/api-types';
+import { isAgentModelString } from '@n8n/api-types';
 
 export interface ParsedModel {
 	provider: string;
@@ -13,7 +13,7 @@ export interface ParsedModel {
 
 /** Split `"<provider>/<name>"` on the first `/`. Returns null when malformed. */
 export function parseModelString(model: string): ParsedModel | null {
-	if (!AGENT_MODEL_STRING_REGEX.test(model)) return null;
+	if (!isAgentModelString(model)) return null;
 	const slashIndex = model.indexOf('/');
 	return { provider: model.slice(0, slashIndex), name: model.slice(slashIndex + 1) };
 }

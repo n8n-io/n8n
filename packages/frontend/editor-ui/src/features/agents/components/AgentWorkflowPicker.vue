@@ -6,7 +6,7 @@
  * holds it, so an edit keeps its target.
  */
 import dateformat from 'dateformat';
-import { N8nIconButton, N8nInput, N8nText } from '@n8n/design-system';
+import { N8nIcon, N8nIconButton, N8nInput, N8nText } from '@n8n/design-system';
 import { N8nOption, N8nSelect } from '@n8n/design-system/legacy';
 import { useI18n } from '@n8n/i18n';
 import { computed, onMounted, ref } from 'vue';
@@ -17,8 +17,10 @@ import {
 	getGuardrailCheckWorkflowIncompatibilityReason,
 } from '@n8n/api-types';
 
-import { VIEWS } from '@/app/constants';
+import { VIEWS } from '@n8n/frontend-constants/views';
 import { useAgentToolCatalog } from '../composables/useAgentToolCatalog';
+import { useCanCreateAgentWorkflow } from '../composables/useCanCreateAgentWorkflow';
+import { useCreateAgentSampleWorkflow } from '../composables/useCreateAgentSampleWorkflow';
 
 const props = withDefaults(
 	defineProps<{
@@ -32,12 +34,19 @@ const props = withDefaults(
 	{ projectId: undefined, disabled: false, forGuardrailCheck: false },
 );
 
-const emit = defineEmits<{ 'update:modelValue': [value: string] }>();
+const emit = defineEmits<{
+	'update:modelValue': [value: string];
+	/** A new workflow was created from the dropdown and selected. */
+	created: [workflowId: string];
+}>();
 
 const i18n = useI18n();
 const router = useRouter();
 const { availableWorkflows, projectWorkflows, loadWorkflows } = useAgentToolCatalog();
+const canCreateWorkflow = useCanCreateAgentWorkflow(() => props.projectId);
+const { isCreating, createAndOpenWorkflow } = useCreateAgentSampleWorkflow();
 
+const selectRef = ref<InstanceType<typeof N8nSelect> | null>(null);
 const isLoading = ref(true);
 const mode = ref<'list' | 'id'>('list');
 const enteredId = ref('');
@@ -105,6 +114,27 @@ function handleEnterWorkflowId(id: string) {
 	if (known) emit('update:modelValue', known.id);
 }
 
+function closeSelect() {
+	selectRef.value?.innerSelect?.handleClose();
+	selectRef.value?.blur();
+}
+
+/** Same flow as creating a workflow tool: sample sub-workflow, then open it in a new tab. */
+async function handleCreateWorkflow() {
+	const projectId = props.projectId;
+	if (!projectId || !canCreateWorkflow.value || isCreating.value || props.disabled) return;
+
+	closeSelect();
+	const workflow = await createAndOpenWorkflow(projectId, (created) =>
+		emit('update:modelValue', created.id),
+	);
+	if (!workflow) return;
+
+	emit('created', workflow.id);
+	// Reload so the new workflow shows its name instead of its id.
+	await loadWorkflows(projectId);
+}
+
 function openWorkflow() {
 	if (!props.modelValue) return;
 	const { href } = router.resolve({
@@ -131,6 +161,7 @@ function openWorkflow() {
 
 			<N8nSelect
 				v-if="mode === 'list'"
+				ref="selectRef"
 				:model-value="modelValue"
 				:class="$style.controlInput"
 				filterable
@@ -160,6 +191,24 @@ function openWorkflow() {
 						</N8nText>
 					</div>
 				</N8nOption>
+				<template v-if="canCreateWorkflow" #footer>
+					<button
+						type="button"
+						:class="$style.createWorkflow"
+						:disabled="isCreating || disabled"
+						:aria-busy="isCreating"
+						data-testid="agent-workflow-picker-create"
+						data-attr="agent-workflow-picker-create"
+						@click="handleCreateWorkflow"
+					>
+						<N8nIcon
+							:icon="isCreating ? 'loader-circle' : 'plus'"
+							:spin="isCreating"
+							size="medium"
+						/>
+						{{ i18n.baseText('generic.create.workflow') }}
+					</button>
+				</template>
 			</N8nSelect>
 			<N8nInput
 				v-else
@@ -226,6 +275,39 @@ function openWorkflow() {
 		line-height: var(--line-height--md);
 		padding-top: var(--spacing--2xs);
 		padding-bottom: var(--spacing--2xs);
+	}
+}
+
+/* Mirrors a regular select option: same width, padding, font, and hover color. */
+.createWorkflow {
+	display: flex;
+	align-items: center;
+	gap: var(--spacing--3xs);
+	width: 100%;
+	margin: 0;
+	padding: var(--spacing--2xs) var(--spacing--md);
+	font-size: var(--font-size--sm);
+	line-height: var(--line-height--md);
+	text-align: left;
+	white-space: nowrap;
+	overflow: hidden;
+	text-overflow: ellipsis;
+	background-color: transparent;
+	color: var(--color--text--shade-1);
+	border: 0;
+	border-radius: 0;
+
+	&:not([disabled]) {
+		cursor: pointer;
+
+		&:hover {
+			background-color: var(--color--background);
+		}
+	}
+
+	&[disabled] {
+		opacity: 0.5;
+		cursor: not-allowed;
 	}
 }
 

@@ -19,7 +19,10 @@ export type CredentialTypeAvailability = {
 	optInAvailable?: boolean;
 };
 
-/** Response of `GET /projects/:projectId/available-credential-types`. */
+/**
+ * Response of `GET /projects/:projectId/available-credential-types` and
+ * `GET /workflows/:workflowId/available-credential-types`.
+ */
 export type AvailableCredentialTypesResponse = CredentialTypeAvailability[];
 
 export type CredentialRestriction =

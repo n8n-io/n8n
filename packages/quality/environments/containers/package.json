@@ -6,6 +6,7 @@
   "main": "index.ts",
   "scripts": {
     "stack": "tsx ./n8n-start-stack.ts",
+    "stack:prepare": "tsx ./prepare-stack-templates.ts",
     "stack:help": "tsx ./n8n-start-stack.ts --help",
     "stack:sqlite": "TESTCONTAINERS_REUSE_ENABLE=true npm run stack",
     "stack:postgres": "TESTCONTAINERS_REUSE_ENABLE=true npm run stack -- --postgres",
@@ -52,6 +53,7 @@
   "devDependencies": {
     "@n8n/eslint-config": "workspace:*",
     "@n8n/oxlint-config": "workspace:*",
+    "@n8n/typescript-config": "workspace:*",
     "oxlint": "catalog:",
     "oxlint-tsgolint": "catalog:",
     "tsx": "catalog:",

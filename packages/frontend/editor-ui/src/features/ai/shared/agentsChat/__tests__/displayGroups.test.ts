@@ -58,6 +58,26 @@ describe('shared agents chat display groups', () => {
 		]);
 	});
 
+	it('keeps a model guardrail stop from a tool-only folded message on the group', () => {
+		const messages: AgentsChatMessage[] = [
+			{ id: 'u1', role: 'user', content: 'start' },
+			{
+				id: 'a1',
+				role: 'assistant',
+				content: '',
+				toolCalls: [{ tool: 'search', toolCallId: 'tc1', state: 'done' }],
+				guardrailStopCode: 'guardrail.pii.pii_1',
+			},
+		];
+
+		const groups = buildDisplayGroups(messages);
+
+		expect(groups[1].kind).toBe('toolRun');
+		if (groups[1].kind === 'toolRun') {
+			expect(groups[1].guardrailStopCode).toBe('guardrail.pii.pii_1');
+		}
+	});
+
 	it('keeps budget notices from a tool-only folded message on the group', () => {
 		const messages: AgentsChatMessage[] = [
 			{ id: 'u1', role: 'user', content: 'start' },

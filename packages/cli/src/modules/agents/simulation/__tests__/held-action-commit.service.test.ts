@@ -203,6 +203,41 @@ describe('HeldActionCommitService', () => {
 		expect(runtimeCache.getRuntime).toHaveBeenCalledTimes(1);
 	});
 
+	it('runs only the requested actions and keeps the others on hold for a later run', async () => {
+		const { session } = createSimulatedSession();
+		const realSlack = vi.fn().mockResolvedValue({ ok: true });
+		const realGmail = vi.fn().mockResolvedValue({ sent: true });
+
+		await captureHeldWrite(session, 'slack_post_message', 'tc-1', { text: 'Hello' }, vi.fn());
+		await captureHeldWrite(session, 'gmail_send_email', 'tc-2', { to: 'a@b.com' }, vi.fn());
+
+		const simulationSessions = mock<SimulationSessionService>();
+		simulationSessions.getSession.mockResolvedValue(session);
+		const { runtimeCache } = makeRuntime([
+			{ name: 'slack_post_message', description: 'Slack', handler: realSlack },
+			{ name: 'gmail_send_email', description: 'Gmail', handler: realGmail },
+		]);
+		const service = new HeldActionCommitService(mock<Logger>(), simulationSessions, runtimeCache);
+		const request = { agentId: 'agent-1', projectId: 'project-1', user, testChatId: 'chat-1' };
+
+		const first = await service.commitHeldActions({ ...request, actionIds: ['tc-2'] });
+
+		expect(first.results).toEqual([
+			{ actionId: 'tc-2', toolName: 'gmail_send_email', status: 'done' },
+		]);
+		expect(realGmail).toHaveBeenCalledTimes(1);
+		expect(realSlack).not.toHaveBeenCalled();
+		expect(session.getHeldAction('tc-1')?.committedAt).toBeUndefined();
+
+		const second = await service.commitHeldActions({ ...request, actionIds: ['tc-1'] });
+
+		expect(second.results).toEqual([
+			{ actionId: 'tc-1', toolName: 'slack_post_message', status: 'done' },
+		]);
+		expect(realSlack).toHaveBeenCalledTimes(1);
+		expect(realGmail).toHaveBeenCalledTimes(1);
+	});
+
 	it('prevents double execution when duplicate actionIds arrive in the same request or concurrently', async () => {
 		const { session } = createSimulatedSession();
 		let releaseTool!: () => void;

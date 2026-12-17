@@ -8,11 +8,15 @@ import { Container } from '@n8n/di';
 import { mock } from 'vitest-mock-extended';
 
 import { AgentEvaluationService } from '@/modules/agents/evaluation/agent-evaluation.service';
-import type { AgentEvaluationPreparation } from '@/modules/agents/evaluation/agent-evaluation.contracts';
+import type {
+	AgentEvaluationPreparation,
+	AgentSubAgentUsageReport,
+} from '@/modules/agents/evaluation/agent-evaluation.contracts';
 
 import { EvalAgentExecutionService } from '../agent-execution.service';
 import { generateAgentScenarioSeed } from '../agent-scenario-seed';
 import { createLlmMockHandler } from '../mock-handler';
+import { asStreamingAgent } from './streaming-agent.fixture';
 
 vi.mock('@/modules/agents/evaluation/agent-evaluation.service', () => ({
 	AgentEvaluationService: class AgentEvaluationService {},
@@ -109,22 +113,30 @@ describe('EvalAgentExecutionService with memory', () => {
 			buildRuntime,
 		};
 		agentEvaluation.prepare.mockResolvedValue({ preparation });
+		agentEvaluation.evalBackgroundJobs.mockResolvedValue({
+			running: 0,
+			awaitingApproval: 0,
+			unreceived: [],
+		});
 		generate = vi.fn();
 		approve = vi.fn();
 		close = vi.fn();
 		waitForBackgroundTasks = vi.fn().mockResolvedValue(undefined);
 		observers = [];
 		buildRuntime.mockImplementation(async () => ({
-			generate,
-			approve,
-			close,
-			waitForBackgroundTasks,
-			memoryTaskObserver: (
-				observer: (event: MemoryTaskEvent) => void,
-				options?: { includeEpisodic?: boolean },
-			) => {
-				if (options?.includeEpisodic) observers.push(observer);
-			},
+			agent: asStreamingAgent({
+				generate,
+				approve,
+				close,
+				waitForBackgroundTasks,
+				memoryTaskObserver: (
+					observer: (event: MemoryTaskEvent) => void,
+					options?: { includeEpisodic?: boolean },
+				) => {
+					if (options?.includeEpisodic) observers.push(observer);
+				},
+			}),
+			runOptions: <T>(options: T) => options,
 		}));
 		agentEvaluation.pendingMemoryCandidateCount.mockResolvedValue(0);
 		agentEvaluation.readStoredMemory.mockResolvedValue({ observations: [], episodicEntries: [] });
@@ -220,6 +232,52 @@ describe('EvalAgentExecutionService with memory', () => {
 			runId: 'run-1',
 			persistence: { threadId: THREAD_A, resourceId: 'user-a' },
 		});
+	});
+
+	it('ends the turn timing before the background memory tasks settle', async () => {
+		vi.useFakeTimers({ toFake: ['Date'] });
+		const start = Date.parse('2026-12-15T10:00:00.000Z');
+		vi.setSystemTime(start);
+		generate.mockImplementationOnce(async () => {
+			vi.setSystemTime(start + 800);
+			return reply('Noted.');
+		});
+		waitForBackgroundTasks.mockImplementation(async () => {
+			vi.setSystemTime(start + 9_000);
+		});
+
+		try {
+			const result = await buildService().executeWithLlmMock('agent-1', user, {
+				...turn(THREAD_A, 'user-a', 'Hi'),
+				awaitMemory: true,
+			});
+
+			expect(waitForBackgroundTasks).toHaveBeenCalled();
+			expect(result.turnTimings).toEqual([
+				expect.objectContaining({ startedAt: '2026-12-15T10:00:00.000Z', endMs: 800 }),
+			]);
+		} finally {
+			vi.useRealTimers();
+		}
+	});
+
+	it('keeps the usage of a turn whose memory check fails after the reply', async () => {
+		generate.mockResolvedValueOnce(
+			reply('Noted.', {
+				usage: { promptTokens: 120, completionTokens: 12, totalTokens: 132, cost: 0.4 },
+			}),
+		);
+		agentEvaluation.pendingMemoryCandidateCount.mockRejectedValueOnce(new Error('db down'));
+
+		const result = await buildService().executeWithLlmMock('agent-1', user, {
+			...turn(THREAD_A, 'user-a', 'Hi'),
+			awaitMemory: true,
+		});
+
+		const usage = { inputTokens: 120, outputTokens: 12, costUsd: 0.4 };
+		expect(result.success).toBe(false);
+		expect(result.usage).toEqual(usage);
+		expect(result.turnTimings).toEqual([expect.objectContaining({ usage })]);
 	});
 
 	it('responds only after the background memory tasks of the turn settle with awaitMemory', async () => {
@@ -335,6 +393,57 @@ describe('EvalAgentExecutionService with memory', () => {
 			pendingCandidates: 0,
 			tasks: [{ taskKind: 'episodic', outcome: 'completed' }],
 		});
+	});
+
+	it('keeps the side-call and sub-agent usage of a turn whose Agent run fails', async () => {
+		generate.mockImplementationOnce(
+			async (_input: unknown, options: { onSideCallUsage: (r: SideCallUsageReport) => void }) => {
+				options.onSideCallUsage({
+					task: 'title',
+					model: 'anthropic/claude-haiku-5-5',
+					usage: { promptTokens: 40, completionTokens: 6, totalTokens: 46 },
+					cost: 0.0001,
+					reportId: 'r1',
+				});
+				const instrumentation = buildRuntime.mock.calls[0][0] as {
+					onSubAgentUsage: (report: AgentSubAgentUsageReport) => void;
+				};
+				instrumentation.onSubAgentUsage({
+					subAgentId: 'agent-2',
+					subAgentName: 'Researcher',
+					mode: 'delegated',
+					usage: { promptTokens: 500, completionTokens: 50, totalTokens: 550, cost: 0.2 },
+				});
+				throw new Error('provider down');
+			},
+		);
+
+		const result = await buildService().executeWithLlmMock(
+			'agent-1',
+			user,
+			turn(THREAD_A, 'user-a', 'Hi'),
+		);
+
+		const subAgentCall = {
+			agent: 'agent-2',
+			agentName: 'Researcher',
+			mode: 'delegated',
+			usage: { inputTokens: 500, outputTokens: 50, costUsd: 0.2 },
+		};
+		expect(result.success).toBe(false);
+		expect(result.sideCallUsage).toEqual([
+			{
+				task: 'title',
+				model: 'anthropic/claude-haiku-5-5',
+				inputTokens: 40,
+				outputTokens: 6,
+				cost: 0.0001,
+			},
+		]);
+		expect(result.subAgentUsage).toEqual([subAgentCall]);
+		expect(result.turnTimings).toEqual([
+			expect.objectContaining({ subAgentUsage: [subAgentCall] }),
+		]);
 	});
 
 	it('records side-call usage reported during the turn', async () => {

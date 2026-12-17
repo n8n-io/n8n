@@ -1,6 +1,7 @@
 import { within, waitFor } from '@testing-library/dom';
 import userEvent from '@testing-library/user-event';
 import { createComponentRenderer } from '@/__tests__/render';
+import { APP_Z_INDEXES } from '@n8n/frontend-constants/z-indexes';
 import SourceControlPushModal from './SourceControlPushModal.vue';
 import { createTestingPinia } from '@pinia/testing';
 import { createEventBus } from '@n8n/utils/event-bus';
@@ -9,7 +10,7 @@ import type { SourceControlledFile } from '@n8n/api-types';
 import { ResponseError } from '@n8n/rest-api-client';
 import { useSourceControlStore } from '../sourceControl.store';
 import { mockedStore } from '@/__tests__/utils';
-import { VIEWS } from '@/app/constants';
+import { VIEWS } from '@n8n/frontend-constants/views';
 import { useTelemetry } from '@n8n/composables/useTelemetry';
 import { useProjectsStore } from '@/features/collaboration/projects/projects.store';
 import type { ProjectListItem } from '@/features/collaboration/projects/projects.types';
@@ -127,10 +128,10 @@ const renderModal = createComponentRenderer(SourceControlPushModal, {
 			DynamicScroller: DynamicScrollerStub,
 			DynamicScrollerItem: DynamicScrollerItemStub,
 			Dialog: {
-				props: ['open'],
+				props: ['open', 'zIndex'],
 				emits: ['update:open'],
 				template:
-					'<div role="dialog" :data-open="String(open === true)"><button type="button" data-test-id="stub-dialog-request-close" @click="$emit(\'update:open\', false)"></button><slot /></div>',
+					'<div role="dialog" :data-open="String(open === true)" :data-z-index="zIndex"><button type="button" data-test-id="stub-dialog-request-close" @click="$emit(\'update:open\', false)"></button><slot /></div>',
 			},
 			DialogHeader: { template: '<div><slot /></div>' },
 			DialogTitle: { template: '<h2><slot /></h2>' },
@@ -1963,6 +1964,29 @@ describe('SourceControlPushModal', () => {
 		beforeEach(() => {
 			settingsStore.settings.enterprise.workflowDiffs = true;
 			vi.clearAllMocks();
+		});
+
+		it('should render below the workflow diff overlay so the diff opens on top', async () => {
+			const status: SourceControlledFile[] = [
+				{
+					id: 'workflow-1',
+					name: 'Modified workflow',
+					type: 'workflow',
+					status: 'modified',
+					location: 'local',
+					conflict: false,
+					file: '/workflow-1.json',
+					updatedAt: '2024-09-20T10:31:40.000Z',
+				},
+			];
+			sourceControlStore.getAggregatedStatus.mockResolvedValue(status);
+
+			const { getByRole } = renderModal({ pinia, props: { data: { eventBus, status } } });
+
+			const defaultDialogOverlayZIndex = APP_Z_INDEXES.DIALOGS - 1;
+			await waitFor(() => {
+				expect(Number(getByRole('dialog').dataset.zIndex)).toBeLessThan(defaultDialogOverlayZIndex);
+			});
 		});
 
 		it('should set workflowStatus url param when diff button is clicked for created workflow', async () => {

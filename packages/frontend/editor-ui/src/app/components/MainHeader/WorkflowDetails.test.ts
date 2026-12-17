@@ -2,12 +2,8 @@ import WorkflowDetails from '@/app/components/MainHeader/WorkflowDetails.vue';
 import { createComponentRenderer } from '@/__tests__/render';
 import { type MockedStore, mockedStore } from '@/__tests__/utils';
 import { createTestWorkflow } from '@/__tests__/mocks';
-import {
-	EnterpriseEditionFeature,
-	MODAL_CONFIRM,
-	VIEWS,
-	WORKFLOW_SHARE_MODAL_KEY,
-} from '@/app/constants';
+import { EnterpriseEditionFeature, MODAL_CONFIRM, WORKFLOW_SHARE_MODAL_KEY } from '@/app/constants';
+import { VIEWS } from '@n8n/frontend-constants/views';
 import { STORES } from '@n8n/stores';
 import { setActivePinia } from 'pinia';
 import { createTestingPinia } from '@pinia/testing';
@@ -270,6 +266,37 @@ describe('WorkflowDetails', () => {
 		const workflowNameInput = getByTestId('inline-edit-input');
 
 		expect(workflowNameInput).toHaveValue('Test Workflow');
+	});
+
+	describe('executions menu', () => {
+		const executionsMenuStub = {
+			WorkflowExecutionsMenu: {
+				props: ['workflowId', 'workflowPermissions'],
+				template:
+					'<div data-test-id="workflow-executions-menu-stub" :data-workflow-id="workflowId" />',
+			},
+		};
+
+		it('does not show the executions menu by default', () => {
+			const { queryByTestId } = renderComponent({
+				props: { ...defaultProps },
+				global: { stubs: executionsMenuStub },
+			});
+
+			expect(queryByTestId('workflow-executions-menu-stub')).not.toBeInTheDocument();
+		});
+
+		it('shows the executions menu for the workflow with show-executions-menu', () => {
+			const { getByTestId } = renderComponent({
+				props: { ...defaultProps, showExecutionsMenu: true },
+				global: { stubs: executionsMenuStub },
+			});
+
+			expect(getByTestId('workflow-executions-menu-stub')).toHaveAttribute(
+				'data-workflow-id',
+				workflow.id,
+			);
+		});
 	});
 
 	it('opens share modal on share button click', async () => {

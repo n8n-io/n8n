@@ -1,6 +1,6 @@
 <script lang="ts" setup>
 import NodeIcon from '@/app/components/NodeIcon.vue';
-import { VIEWS } from '@/app/constants/navigation';
+import { VIEWS } from '@n8n/frontend-constants/views';
 import { useNodeTypesStore } from '@/app/stores/nodeTypes.store';
 import { formatTimelineTime } from '../../utils/timeline-time';
 import {
@@ -35,6 +35,7 @@ import { formatToolNameForDisplay, resolveToolNameForDisplay } from '../../utils
 import AgentChatGuardrailStopCallout from '../AgentChatGuardrailStopCallout.vue';
 import AgentChatMessageAttachments from '../AgentChatMessageAttachments.vue';
 import SessionTimelinePill from '../SessionTimelinePill.vue';
+import SessionFixWithAssistantButton from './SessionFixWithAssistantButton.vue';
 
 const props = defineProps<{
 	item: TimelineItem;
@@ -209,6 +210,11 @@ const { isOpen } = useTimelineItemExpansion({
 						<N8nCallout theme="danger" :class="$style.errorCallout">
 							{{ error }}
 						</N8nCallout>
+						<SessionFixWithAssistantButton
+							:class="$style.fixButton"
+							data-test-id="timeline-capability-error-fix"
+							data-attr="timeline-capability-error-fix"
+						/>
 					</N8nAiActivityStepResultSection>
 					<N8nAiActivityStepResultSection
 						v-if="item.toolOutput !== undefined && !error"
@@ -340,5 +346,9 @@ const { isOpen } = useTimelineItemExpansion({
 	margin-top: var(--spacing--xs);
 	overflow-wrap: anywhere;
 	word-break: break-word;
+}
+
+.fixButton {
+	align-self: flex-start;
 }
 </style>

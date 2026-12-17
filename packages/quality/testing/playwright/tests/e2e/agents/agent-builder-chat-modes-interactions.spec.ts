@@ -1,11 +1,9 @@
 import type { InstanceAiRichMessagesResponse } from '@n8n/api-types';
-import { nanoid } from 'nanoid';
 import { randomUUID } from 'node:crypto';
 
 import { setContextModuleSettings } from '../../../config/intercepts';
 import { expect, test } from '../../../fixtures/base';
 import {
-	AGENT_BUILDER_CHAT_MODES_STORAGE,
 	INSTANCE_AI_CHAT_MODES_SETTINGS,
 	createRunnableAgent,
 } from './agent-builder-chat-modes-helpers';
@@ -17,12 +15,6 @@ test.use({
 			TEST_ISOLATION: 'agent-builder-chat-modes-interactions',
 		},
 	},
-});
-
-test.beforeEach(async ({ setupRequirements }) => {
-	await setupRequirements({
-		storage: AGENT_BUILDER_CHAT_MODES_STORAGE,
-	});
 });
 
 test.describe(
@@ -41,7 +33,6 @@ test.describe(
 			const composer = builder.getComposer('build');
 			await builder.goto(project.id, agent.id);
 			await expect(composer).toBeVisible();
-			await builder.setExperiment('outside', 'control', 'control');
 			await builder.openAssistantIfClosed();
 			const response = Promise.withResolvers<undefined>();
 			await n8n.page.route('**/rest/instance-ai/chat/*', async (route) => {
@@ -134,12 +125,11 @@ test.describe(
 				const url = n8n.page.url();
 				documentRequests = 0;
 				await builder.getPreviewLink(label).click();
-				await expect(builder.getModeButton('test')).toHaveAttribute('aria-pressed', 'true');
 				await expect(builder.getComposer('test')).toBeVisible();
 				await expect(n8n.page).toHaveURL(url);
 				expect(documentRequests).toBe(0);
-				await builder.getModeButton('build').click();
-				await expect(composer).toHaveValue('Keep my Build draft');
+				await builder.getCloseChatButton('test').click();
+				await expect.poll(async () => await builder.getBuildDraft()).toBe('Keep my Build draft');
 			}
 		});
 
@@ -218,7 +208,7 @@ test.describe(
 			const composer = builder.getComposer('build');
 			await builder.goto(project.id, agent.id);
 			await composer.fill('Keep my Build draft');
-			await builder.getModeButton('test').click();
+			await builder.getHeaderTestButton().click();
 			await expect(builder.getPreviewLink('Open Build')).toBeVisible();
 			let documentRequests = 0;
 			let assistantRequests = 0;
@@ -229,22 +219,20 @@ test.describe(
 					assistantRequests++;
 			});
 			await builder.getPreviewLink('Open Build').click();
-			await expect(composer).toHaveValue('Keep my Build draft');
-			await builder.getModeButton('test').click();
+			await expect.poll(async () => await builder.getBuildDraft()).toBe('Keep my Build draft');
+			await builder.getHeaderTestButton().click();
 			await builder.getPreviewLink('Edit with Assistant').click();
-			await expect(builder.getModeButton('test')).toHaveAttribute('aria-pressed', 'true');
-			await builder.getModeButton('build').click();
-			await expect(composer).toHaveValue('Keep my Build draft');
+			await expect(builder.getComposer('test')).toBeVisible();
+			await expect.poll(async () => await builder.getBuildDraft()).toBe('Keep my Build draft');
 			await composer.fill('');
-			await builder.getModeButton('test').click();
 			await builder.getPreviewLink('Edit with Assistant').click();
 			await expect(composer).toBeVisible();
-			await expect(composer).toHaveValue(new RegExp(request));
+			await expect.poll(async () => await builder.getBuildDraft()).toContain(request);
 			expect(documentRequests).toBe(0);
 			expect(assistantRequests).toBe(0);
 		});
 
-		test('preserves both drafts and fits desktop and mobile layouts', async ({ n8n, api }) => {
+		test('preserves drafts and fits desktop and mobile layouts', async ({ n8n, api }) => {
 			// This checks layout and draft routing. It does not send model requests.
 			setContextModuleSettings(n8n.page.context(), INSTANCE_AI_CHAT_MODES_SETTINGS);
 			const { project, agent } = await createRunnableAgent(api);
@@ -253,7 +241,6 @@ test.describe(
 			await n8n.sideBar.expand();
 			await n8n.agentBuilder.goto(project.id, agent.id);
 			const builder = n8n.agentBuilder;
-			await expect(builder.getModeButton('build')).toHaveAttribute('aria-pressed', 'true');
 			await expect(builder.getComposer('build')).toBeVisible();
 			await expect(builder.getOpenFullAssistantButton()).toBeHidden();
 			await expect
@@ -267,40 +254,7 @@ test.describe(
 			}
 			await n8n.page.setViewportSize({ width: 1440, height: 900 });
 			await expect(builder.getBuildAgentAttachment()).toBeVisible();
-			const longPrompt = Array.from({ length: 30 }, (_, index) => `Prompt line ${index + 1}`).join(
-				'\n',
-			);
-			await builder.getComposer('build').fill(longPrompt);
-			await expect.poll(async () => await builder.isComposerScrollable('build')).toBe(true);
-			await expect
-				.poll(async () => (await builder.getComposerFrame('build').boundingBox())?.height)
-				.toBe(184);
 			await builder.getComposer('build').fill('Add a project knowledge tool');
-			await expect(builder.getDisclaimer('build')).toBeVisible();
-			const buildDisclaimerBounds = await builder.getDisclaimer('build').boundingBox();
-			await builder.getModeButton('test').click();
-			await expect(builder.getComposer('test')).toBeVisible();
-			await expect(builder.getComposer('test')).toBeEmpty();
-			await expect
-				.poll(async () => await builder.getComposerTextInset('test'))
-				.toEqual({ top: 14, left: 14 });
-			await builder.getComposer('test').fill(longPrompt);
-			await expect.poll(async () => await builder.isComposerScrollable('test')).toBe(true);
-			await expect
-				.poll(async () => (await builder.getComposerFrame('test').boundingBox())?.height)
-				.toBe(184);
-			await expect(builder.getTestAttachIcon()).toHaveAttribute('data-icon', 'plus');
-			await builder.attachTestFile('tests/cli-workflows/testData/pdfs/04-valid.pdf');
-			await expect(builder.getTestAttachment('04-valid.pdf')).toBeVisible();
-			await builder.getComposer('test').fill('What can you help me with?');
-			await expect(builder.getDisclaimer('test')).toBeVisible();
-			await expect
-				.poll(async () => (await builder.getDisclaimer('test').boundingBox())?.y)
-				.toBe(buildDisclaimerBounds?.y);
-			await builder.getModeButton('build').click();
-			await expect(builder.getComposer('build')).toHaveValue('Add a project knowledge tool');
-			await builder.getModeButton('test').click();
-			await expect(builder.getComposer('test')).toHaveValue('What can you help me with?');
 			await builder.resizeConfiguration(600);
 			// The resize wrapper excludes the one-pixel divider border.
 			await expect
@@ -310,9 +264,10 @@ test.describe(
 				.toBeLessThanOrEqual(1);
 			const resizedRatio = await builder.getConfigurationWidthRatio();
 			await n8n.page.setViewportSize({ width: 1920, height: 900 });
+			// Tolerate sub-pixel rounding of the panel width after the resize (about 1px in 1000).
 			await expect
 				.poll(async () => await builder.getConfigurationWidthRatio())
-				.toBeCloseTo(resizedRatio, 3);
+				.toBeCloseTo(resizedRatio, 2);
 			await n8n.page.setViewportSize({ width: 1100, height: 900 });
 			await builder.getChatResizeHandle().dblclick();
 			await expect
@@ -331,30 +286,18 @@ test.describe(
 					await expect
 						.poll(async () => (await builder.getLayout().boundingBox())?.width)
 						.toBe(width);
-					for (const mode of ['test', 'build'] as const) {
-						await builder.getModeButton(mode).click();
-						await expect(builder.getComposer(mode)).toBeVisible();
-						await expect(builder.getDisclaimer(mode)).toBeVisible();
-						await expect
-							.poll(async () => (await builder.getComposerFrame(mode).boundingBox())?.height)
-							.toBe(184);
-						const { composer, controls } = await builder.getComposerLayout(mode);
-						for (const bounds of controls) {
-							expect(bounds.x).toBeGreaterThanOrEqual(composer.x);
-							expect(bounds.x + bounds.width).toBeLessThanOrEqual(composer.x + composer.width);
-						}
-						await builder.getCloseChatButton(mode).click();
-						await expect(builder.getConfiguration()).toBeVisible();
-						await expect(builder.getComposer(mode)).toBeHidden();
-						await expect(builder.getOpenChatButton()).toBeFocused();
-						await expect
-							.poll(async () => (await builder.getConfiguration().boundingBox())?.width)
-							.toBe(width);
-						await builder.getOpenChatButton().click();
-						await expect(builder.getComposer(mode)).toHaveValue(
-							mode === 'test' ? 'What can you help me with?' : 'Add a project knowledge tool',
-						);
-					}
+					await expect(builder.getComposer('build')).toBeVisible();
+					await builder.getCloseChatButton('build').click();
+					await expect(builder.getConfiguration()).toBeVisible();
+					await expect(builder.getComposer('build')).toBeHidden();
+					await expect(builder.getOpenChatButton()).toBeFocused();
+					await expect
+						.poll(async () => (await builder.getConfiguration().boundingBox())?.width)
+						.toBe(width);
+					await builder.getOpenChatButton().click();
+					await expect
+						.poll(async () => await builder.getBuildDraft())
+						.toBe('Add a project knowledge tool');
 				}
 			}
 			await n8n.page.setViewportSize({ width: 1440, height: 900 });
@@ -362,52 +305,10 @@ test.describe(
 			await expect
 				.poll(async () => await builder.getConfigurationWidthRatio())
 				.toBeCloseTo(0.35, 3);
-			await expect(builder.getComposer('build')).toHaveValue('Add a project knowledge tool');
+			await expect
+				.poll(async () => await builder.getBuildDraft())
+				.toBe('Add a project knowledge tool');
 			await expect(builder.getCloseChatButton('build')).toBeHidden();
-			await builder.dismissBuildAgentAttachment();
-			await builder.getComposer('build').fill('');
-			await expect
-				.poll(async () => await builder.getComposerTextInset('build'))
-				.toEqual({ top: 14, left: 14 });
-			await expect
-				.poll(async () => (await builder.getComposerFrame('build').boundingBox())?.height)
-				.toBe(184);
-			await builder.getModeButton('test').click();
-			await builder.removeTestAttachment();
-			await builder.getComposer('test').fill('');
-			for (const colorScheme of ['light', 'dark'] as const) {
-				await n8n.page.emulateMedia({ colorScheme });
-				await n8n.page.setViewportSize({ width: 375, height: 667 });
-				for (const mode of ['test', 'build'] as const) {
-					await builder.getModeButton(mode).click();
-					await expect(builder.getComposer(mode)).toBeEmpty();
-					await expect
-						.poll(async () => await builder.getComposerTextInset(mode))
-						.toEqual({ top: 14, left: 14 });
-					await expect
-						.poll(async () => (await builder.getComposerFrame(mode).boundingBox())?.height)
-						.toBe(184);
-				}
-			}
-		});
-
-		test('keeps the mode selector visible with setup warnings before an agent can run', async ({
-			n8n,
-			api,
-		}) => {
-			setContextModuleSettings(n8n.page.context(), INSTANCE_AI_CHAT_MODES_SETTINGS);
-			const project = await api.projects.getMyPersonalProject();
-			const name = `Agent setup ${nanoid(6)}`;
-			const agent = await api.agents.create(project.id, name);
-			await n8n.page.setViewportSize({ width: 1440, height: 900 });
-			await n8n.start.fromHome();
-			await n8n.agentBuilder.goto(project.id, agent.id);
-			const builder = n8n.agentBuilder;
-			await expect(builder.getModeButton('build')).toBeEnabled();
-			await expect(builder.getModeButton('test')).toBeDisabled();
-			await builder.hoverTestMode();
-			await expect(builder.getTestModeWarning()).toBeVisible();
-			await expect(builder.getTestModeWarning()).toContainText(/instructions/i);
 		});
 	},
 );

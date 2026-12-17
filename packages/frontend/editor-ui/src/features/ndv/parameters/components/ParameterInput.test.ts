@@ -40,8 +40,13 @@ import type {
 import { mock } from 'vitest-mock-extended';
 import { ExpressionLocalResolveContextSymbol } from '@/app/constants';
 import { parameterInputRegistry } from '@n8n/frontend-module-sdk';
+import { captureMessage } from '@sentry/vue';
 import type { PropType } from 'vue';
 import type { EventBus } from '@n8n/utils/event-bus';
+
+vi.mock('@sentry/vue', () => ({
+	captureMessage: vi.fn(),
+}));
 
 function getNdvStateMock(): Partial<ReturnType<typeof useNDVStore>> {
 	return {
@@ -2254,6 +2259,53 @@ describe('ParameterInput.vue', () => {
 			await nextTick();
 
 			expect(getByTestId('contributed-input')).toBeInTheDocument();
+		});
+	});
+
+	describe('invalid parameter options reporting', () => {
+		test('should report only safe node metadata and parameter name without node payload or options', async () => {
+			mockNdvState.activeNode = {
+				id: 'node-1',
+				name: 'Customer Secret Node',
+				parameters: { apiKey: 'sk-secret-value', email: 'jane@example.com' },
+				position: [0, 0],
+				type: 'n8n-nodes-base.httpRequest',
+				typeVersion: 4.2,
+			};
+
+			const { rerender } = renderComponent({
+				props: {
+					path: 'operation',
+					parameter: {
+						displayName: 'Operation',
+						name: 'operation',
+						type: 'options',
+						default: 'get',
+						options: [{ name: 'Get', value: 'get' }],
+					},
+					modelValue: 'get',
+				},
+			});
+
+			await rerender({
+				parameter: {
+					displayName: 'Operation',
+					name: 'operation',
+					type: 'options',
+					default: 'get',
+					options: [{ name: 'Broken', value: undefined as unknown as string }],
+				},
+			});
+			await nextTick();
+
+			expect(captureMessage).toHaveBeenCalledWith('Invalid parameter options', {
+				level: 'error',
+				extra: {
+					nodeType: 'n8n-nodes-base.httpRequest',
+					typeVersion: 4.2,
+					parameter: 'operation',
+				},
+			});
 		});
 	});
 });

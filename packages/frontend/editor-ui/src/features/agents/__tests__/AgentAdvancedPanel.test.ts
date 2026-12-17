@@ -39,7 +39,7 @@ const settingsStoreState = vi.hoisted(() => ({
 
 vi.mock('../composables/useModelCatalog', () => ({
 	useModelCatalog: () => ({
-		catalog: modelCatalog,
+		getModelInfo: (provider: string, model: string) => modelCatalog.value[provider]?.models[model],
 		ensureLoaded: ensureLoadedMock,
 	}),
 }));
@@ -130,6 +130,19 @@ const globalStubs = {
 		emits: ['update:modelValue'],
 		template:
 			'<select v-bind="$attrs" :value="modelValue" :disabled="disabled" @change="$emit(\'update:modelValue\', $event.target.value)"><slot /><slot name="footer" /></select>',
+	},
+	N8nSelect2: {
+		props: ['modelValue', 'disabled', 'items'],
+		emits: ['update:modelValue'],
+		template:
+			'<select v-bind="$attrs" :value="modelValue" :disabled="disabled" @change="$emit(\'update:modelValue\', $event.target.value)" />',
+	},
+	// Select.vue registers as Select. Stub that name so tests do not mount the real control.
+	Select: {
+		props: ['modelValue', 'disabled', 'items'],
+		emits: ['update:modelValue'],
+		template:
+			'<select v-bind="$attrs" :value="modelValue" :disabled="disabled" @change="$emit(\'update:modelValue\', $event.target.value)" />',
 	},
 	N8nTooltip: {
 		props: ['disabled', 'content'],

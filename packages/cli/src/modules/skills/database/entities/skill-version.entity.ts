@@ -1,3 +1,4 @@
+import type { SkillVersionNote } from '@n8n/api-types';
 import { JsonColumn, WithTimestamps } from '@n8n/db';
 import { Check, Column, Entity, Index, PrimaryColumn } from '@n8n/typeorm';
 
@@ -6,11 +7,6 @@ import { Check, Column, Entity, Index, PrimaryColumn } from '@n8n/typeorm';
  * stored as given. The standard allows objects and lists, so values are not narrowed.
  */
 export type SkillFrontmatter = Record<string, unknown>;
-
-export type SkillVersionNote = {
-	user?: string;
-	system?: { type: 'imported' } | { type: 'import-kept-current'; previousVersion: number };
-};
 
 /**
  * One saved version of a skill. A Save that changes the content adds the next number;

@@ -1,5 +1,5 @@
 import { LicenseState, Logger } from '@n8n/backend-common';
-import { EventService } from '@n8n/backend-services';
+import { EventService, loginOf } from '@n8n/backend-services';
 import { AuthStrategyRegistry } from '@n8n/backend-services/auth';
 import { N8N_CLIENT_HEADER, UNLIMITED_LICENSE_QUOTA } from '@n8n/constants';
 import type { BooleanLicenseFeature } from '@n8n/constants';
@@ -55,6 +55,7 @@ import {
 } from '@/public-api/public-api-controller.utils';
 import { sendPublicApiErrorResponse } from '@/public-api/v1/public-api-error-response';
 import { LastActiveAtService } from '@/services/last-active-at.service';
+import { parseRequestInput } from '@/utils/parse-request-input';
 
 /** The route a gate guards, as the `auth-request-rejected` event names it. */
 type GateTarget = { method: string; endpoint: string };
@@ -185,13 +186,13 @@ export class PublicApiControllerRegistry {
 					const isBodyArg = arg.type === 'body' && bodyArg;
 					const input = isBodyArg ? bodyArg.handler.readInput(req) : req[arg.type];
 
-					const output = arg.dto.safeParse(input);
+					const output = parseRequestInput(arg.dto, input);
 					if (output.success) {
 						args.push(output.data);
 					} else {
 						const message = isBodyArg
-							? bodyArg.handler.formatValidationError(output.error)
-							: formatValidationError(arg.type, output.error);
+							? bodyArg.handler.formatValidationError(output.error, input)
+							: formatValidationError(arg.type, output.error, input);
 						throw new BadRequestError(message);
 					}
 				}
@@ -231,6 +232,10 @@ export class PublicApiControllerRegistry {
 			const endpoint = toEndpointPath(apiVersion, prefix, route.path);
 			// Names the route in the `auth-request-rejected` event: the pattern, never a resolved path.
 			const gate: GateTarget = { method: route.method.toUpperCase(), endpoint };
+
+			if (route.enabledWhen) {
+				middlewares.push(this.createEnabledWhenMiddleware(route.enabledWhen));
+			}
 
 			if (route.deprecated) {
 				middlewares.push(this.createDeprecationMiddleware(route.deprecated));
@@ -346,14 +351,16 @@ export class PublicApiControllerRegistry {
 			// Handlers read it from the request, so each route does not resolve the header again.
 			(req as PublicApiRequest).publicApiClient = publicApiClient;
 
-			const userId = (req as AuthenticatedRequest).user?.id;
-			if (userId) {
+			const user = (req as AuthenticatedRequest).user;
+			if (user?.id) {
+				const { id: userId, kind: userKind } = user;
 				this.lastActiveAtService.updateLastActiveIfStale(userId).catch(() => undefined);
 
 				// Invocation event must be emitted after the response is sent, so that the event's result matches the actual response.
 				res.once('finish', () => {
 					this.eventService.emit('public-api-invoked', {
 						userId,
+						userKind,
 						route: routeName,
 						apiVersion,
 						userAgent: req.headers['user-agent'],
@@ -371,6 +378,16 @@ export class PublicApiControllerRegistry {
 	 * Sets the RFC 9745 `Deprecation` header. The wire format (`@<unix-seconds>`) is built here, so
 	 * call sites pass a `Date`. `since` is fixed per route, so the header is the same on every request.
 	 */
+	private createEnabledWhenMiddleware(isEnabled: () => boolean): RequestHandler {
+		return (_req, res, next) => {
+			if (isEnabled()) {
+				next();
+				return;
+			}
+			res.status(404).json({ message: 'not found' });
+		};
+	}
+
 	private createDeprecationMiddleware({ since }: DeprecationInfo): RequestHandler {
 		const deprecation = `@${Math.floor(since.getTime() / 1000)}`;
 
@@ -431,10 +448,12 @@ export class PublicApiControllerRegistry {
 		reason: AuthRequestRejectionReason,
 		statusCode: 401 | 403,
 	) {
-		const { user, tokenGrant } = req as AuthenticatedRequest;
+		const { user, tokenGrant, ctx } = req as AuthenticatedRequest;
+		const login = loginOf(ctx);
 		this.eventService.emit('auth-request-rejected', {
 			...(user && { user }),
 			...(tokenGrant?.apiKeyId !== undefined && { apiKeyId: tokenGrant.apiKeyId }),
+			...(login.loginId !== undefined && login),
 			method: gate.method,
 			endpoint: gate.endpoint,
 			reason,

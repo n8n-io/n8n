@@ -14,7 +14,7 @@ import {
 	NodeTypesProxy,
 	PostHogClient,
 	TelemetryProxy,
-	loginIdOf,
+	loginOf,
 } from '@n8n/backend-services';
 import { ExecutionsConfig, GlobalConfig, WorkflowsConfig } from '@n8n/config';
 import { type OperationContext, ProjectRepository, SharedWorkflowRepository, User } from '@n8n/db';
@@ -36,7 +36,6 @@ import {
 	type INode,
 	type IRun,
 } from 'n8n-workflow';
-import type z from 'zod';
 
 import { ActiveExecutions } from '@/active-executions';
 import { CollaborationService } from '@/collaboration/collaboration.service';
@@ -73,6 +72,7 @@ import {
 	MCP_EMPTY_PREFERENCES_NOTE_FLAG,
 	MCP_GET_MIGRATION_REPORT_TOOL_NAME,
 	MCP_GET_USER_PREFERENCES_TOOL_NAME,
+	MCP_MINIFIED_INSTRUCTIONS_FLAG,
 	MCP_PREVIEW_RENDER_REQUESTED_EVENT,
 	MCP_SKILLS_EXTENSION_FLAG,
 	USER_CALLED_MCP_TOOL_EVENT,
@@ -92,6 +92,7 @@ import type {
 	RegisterToolFn,
 	ToolDefinition,
 	ToolHandlerResult,
+	ToolShape,
 } from './mcp.types';
 import { shapeToStandardSchema } from './tool-schema.util';
 import { createCreateFolderTool } from './tools/create-folder.tool';
@@ -118,6 +119,7 @@ import {
 	type TrackFormToolCall,
 	type WorkflowForm,
 } from './tools/workflow-form.tool';
+import { createHttpPolicyReader } from './tools/credential-utils';
 import { getMcpWorkflow } from './tools/workflow-validation.utils';
 import { createGetExecutionTool } from './tools/get-execution.tool';
 import {
@@ -191,6 +193,7 @@ export type McpFeatureFlags = {
 	instanceContextEnabled: boolean;
 	skillsExtensionEnabled?: boolean;
 	preferencesNoteVariant?: string;
+	minifiedInstructionsVariant?: string;
 };
 
 type McpAppTelemetryResolution = {
@@ -322,12 +325,15 @@ export class McpService {
 	async resolveFeatureFlags(user: User): Promise<McpFeatureFlags> {
 		const flags = await this.postHogClient.getFeatureFlags(user).catch((): FeatureFlags => ({}));
 		const preferencesNoteFlag = flags[MCP_EMPTY_PREFERENCES_NOTE_FLAG];
+		const minifiedInstructionsFlag = flags[MCP_MINIFIED_INSTRUCTIONS_FLAG];
 
 		return {
 			instanceContextEnabled: true,
 			skillsExtensionEnabled: flags[MCP_SKILLS_EXTENSION_FLAG] === true,
 			preferencesNoteVariant:
 				typeof preferencesNoteFlag === 'string' ? preferencesNoteFlag : 'unassigned',
+			minifiedInstructionsVariant:
+				typeof minifiedInstructionsFlag === 'string' ? minifiedInstructionsFlag : 'unassigned',
 		};
 	}
 
@@ -395,7 +401,7 @@ export class McpService {
 		const caller = auth?.caller;
 		const telemetryCaller = caller?.authType === 'api_key' ? { authType: caller.authType } : caller;
 		// EOF Experiment cleanup
-		return (tool: ToolDefinition<z.ZodRawShape, ToolHandlerResult>) => {
+		return (tool: ToolDefinition<ToolShape, ToolHandlerResult>) => {
 			// `ToolHandler` is a union of 1- and 2-arity signatures, so we invoke it
 			// through a generic callable and narrow the result back to a tool result.
 			const invoke = tool.handler as (...handlerArgs: unknown[]) => Promise<ToolHandlerResult>;
@@ -447,7 +453,7 @@ export class McpService {
 						// Experiment cleanup (123_surface_mcp_to_claude_trial_users): restore ...auth?.caller after removing apiKeyId from McpCallerAuth.
 						...telemetryCaller,
 						clientName: clientInfo?.name,
-						loginId: loginIdOf(ctx),
+						...loginOf(ctx),
 					});
 					return result;
 				} catch (error) {
@@ -460,7 +466,7 @@ export class McpService {
 						// Experiment cleanup (123_surface_mcp_to_claude_trial_users): restore ...auth?.caller after removing apiKeyId from McpCallerAuth.
 						...telemetryCaller,
 						clientName: clientInfo?.name,
-						loginId: loginIdOf(ctx),
+						...loginOf(ctx),
 					});
 					throw error;
 				}
@@ -575,6 +581,7 @@ export class McpService {
 						? (MIGRATION_REPORT_TARGET_VERSION ?? undefined)
 						: undefined,
 					isCustomMcpServersEnabled: customMcpServersInstructionsEnabled,
+					useMinifiedInstructions: featureFlags.minifiedInstructionsVariant === 'variant',
 				}),
 			},
 		);
@@ -726,6 +733,7 @@ export class McpService {
 			this.telemetry,
 			this,
 			this.logger,
+			allowedToolNames?.has('get_workflow_execution') ?? true,
 		);
 		registerIfAllowed(testWorkflowTool);
 
@@ -1120,11 +1128,19 @@ export class McpService {
 				? this.mcpConfig.maxWorkflowCodeLength
 				: MAX_WORKFLOW_CODE_LENGTH;
 
+		const readCredential = createHttpPolicyReader(
+			user,
+			allowedToolNames,
+			this.credentialsService,
+			this.credentialsFinderService,
+		);
+
 		const validateTool = createValidateWorkflowCodeTool(
 			user,
 			this.telemetry,
 			this.nodeTypes,
 			maxWorkflowCodeLength,
+			readCredential,
 		);
 		registerIfAllowed(validateTool);
 
@@ -1144,6 +1160,7 @@ export class McpService {
 			this.aiGatewayService,
 			{
 				...uninstalledNodeOptions,
+				readCredential,
 				maxWorkflowCodeLength,
 			},
 			this.logger,
@@ -1254,6 +1271,7 @@ export class McpService {
 			this.aiGatewayService,
 			{
 				...uninstalledNodeOptions,
+				readCredential,
 				readMigrationFindings,
 			},
 			this.logger,

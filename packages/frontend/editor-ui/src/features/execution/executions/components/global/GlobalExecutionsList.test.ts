@@ -4,7 +4,7 @@ import { createTestingPinia } from '@pinia/testing';
 import userEvent from '@testing-library/user-event';
 import { faker } from '@faker-js/faker';
 import { STORES } from '@n8n/stores';
-import { VIEWS } from '@/app/constants';
+import { VIEWS } from '@n8n/frontend-constants/views';
 import ExecutionsList from './GlobalExecutionsList.vue';
 import { randomInt, type ExecutionSummary } from 'n8n-workflow';
 import type { MockedStore } from '@/__tests__/utils';
@@ -16,13 +16,60 @@ import {
 } from '@/__tests__/utils';
 import { createComponentRenderer } from '@/__tests__/render';
 import { waitFor } from '@testing-library/vue';
+import { ref } from 'vue';
 import { useSettingsStore } from '@n8n/stores/settings.store';
 import { useExecutionsStore } from '../../executions.store';
 import type { ExecutionFilterType, ExecutionSummaryWithScopes } from '../../executions.types';
+import { useWorkflowsListStore } from '@/app/stores/workflowsList.store';
+import { useProjectsStore } from '@/features/collaboration/projects/projects.store';
+import type { ProjectListItem } from '@/features/collaboration/projects/projects.types';
+import type { IWorkflowDb } from '@/Interface';
+import { TELEMETRY_EVENT } from '@n8n/telemetry';
+import { useRouter, type Router } from 'vue-router';
+import { setSelfHealingAvailability } from '@/features/shared/selfHealing/selfHealing.test.utils';
+import { clearSelfHealingStatusCache } from '@/features/shared/selfHealing/useSelfHealingStatus';
 
-vi.mock('vue-router', () => ({
+const assistantReady = ref(true);
+const { startThread, showOpenFailed, getWorkflow, track, push, getExecutionSelfHealingStatuses } =
+	vi.hoisted(() => ({
+		startThread: vi.fn(),
+		showOpenFailed: vi.fn(),
+		getWorkflow: vi.fn(),
+		track: vi.fn(),
+		push: vi.fn(),
+		getExecutionSelfHealingStatuses: vi.fn(),
+	}));
+
+vi.mock('@/features/shared/selfHealing/selfHealing.api', () => ({
+	getWorkflowSelfHealingStatuses: vi.fn(),
+	getExecutionSelfHealingStatuses,
+}));
+
+vi.mock('@/features/ai/instanceAi/composables/useInstanceAiAvailability', () => ({
+	useInstanceAiReady: () => assistantReady,
+}));
+
+vi.mock('@/features/ai/instanceAi/composables/useInstanceAiHandoff', async (importOriginal) => ({
+	...(await importOriginal<
+		typeof import('@/features/ai/instanceAi/composables/useInstanceAiHandoff')
+	>()),
+	useInstanceAiHandoff: () => ({ startThread, showOpenFailed }),
+}));
+
+vi.mock('@/app/api/workflows', async (importOriginal) => ({
+	...(await importOriginal<typeof import('@/app/api/workflows')>()),
+	getWorkflow,
+}));
+
+vi.mock('@n8n/composables/useTelemetry', () => ({
+	useTelemetry: () => ({ track }),
+}));
+
+vi.mock('vue-router', async (importOriginal) => ({
+	...(await importOriginal<typeof import('vue-router')>()),
 	useRoute: vi.fn().mockReturnValue({
 		name: VIEWS.WORKFLOW_EXECUTIONS,
+		params: {},
 	}),
 	useRouter: vi.fn(),
 	RouterLink: vi.fn(),
@@ -223,6 +270,198 @@ describe('GlobalExecutionsList', () => {
 
 		expect(queryAllByText(/Retry of/).length).toBe(retryOf.length);
 		expect(queryAllByText(/Success retry/).length).toBe(retrySuccessId.length);
+	});
+
+	describe('Fix with Assistant', () => {
+		const failedExecution = {
+			id: 'exec-1',
+			workflowId: 'wf-1',
+			workflowName: 'Invoice sync',
+			status: 'error',
+			mode: 'trigger',
+			createdAt: new Date('2026-12-01'),
+			startedAt: new Date('2026-12-01'),
+			stoppedAt: new Date('2026-12-01'),
+		} as ExecutionSummaryWithScopes;
+
+		const renderAndOpenMenu = async () => {
+			const result = renderComponent({
+				props: { executions: [failedExecution], filters: {} as ExecutionFilterType },
+			});
+			await userEvent.click(result.getByTestId('execution-actions-menu'));
+			return result;
+		};
+
+		// Without the sharing license, the workflow response has no home project, only the shares.
+		const unlicensedWorkflow = async () => ({
+			shared: [{ role: 'workflow:owner', project: { id: 'proj-archived' } }],
+		});
+		const notFound = async () => {
+			throw new Error('Not found');
+		};
+
+		beforeEach(() => {
+			assistantReady.value = true;
+			startThread.mockClear();
+			showOpenFailed.mockClear();
+			track.mockClear();
+		});
+
+		it.each([
+			[
+				'the home project when you are a member of it',
+				{ homeProject: { id: 'proj-team' }, sharedWithProjects: [{ id: 'proj-mine' }] },
+				notFound,
+				['proj-team', 'proj-mine'],
+				'proj-team',
+			],
+			[
+				'your project when the workflow is shared with you',
+				{ homeProject: { id: 'proj-owner' }, sharedWithProjects: [{ id: 'proj-mine' }] },
+				notFound,
+				['proj-mine'],
+				'proj-mine',
+			],
+			[
+				'the home project when you are not a member of a project of the workflow',
+				{ homeProject: { id: 'proj-team' } },
+				notFound,
+				[],
+				'proj-team',
+			],
+			[
+				'the project of a workflow that is not cached',
+				undefined,
+				unlicensedWorkflow,
+				[],
+				'proj-archived',
+			],
+		])(
+			'asks the Assistant to fix the execution in %s',
+			async (_, cached, fetch, myProjectIds, projectId) => {
+				mockedStore(useWorkflowsListStore).getWorkflowById.mockReturnValue(
+					cached as IWorkflowDb | undefined,
+				);
+				getWorkflow.mockImplementation(fetch);
+				mockedStore(useProjectsStore).myProjects = myProjectIds.map(
+					(id) => ({ id }) as ProjectListItem,
+				);
+				const { getByTestId } = await renderAndOpenMenu();
+
+				await userEvent.click(getByTestId('execution-fix-with-assistant-dropdown-item'));
+
+				await waitFor(() =>
+					expect(startThread).toHaveBeenCalledWith(
+						projectId,
+						'The execution failed. Look into what went wrong and help me fix it.',
+						{ kind: 'prefill', prefillType: 'handoff_execution_error' },
+						{
+							source: 'executions_list',
+							origin: 'internal',
+							sourceContext: { workflowId: 'wf-1', executionId: 'exec-1' },
+						},
+						[{ type: 'workflow', id: 'wf-1', name: 'Invoice sync', executionId: 'exec-1' }],
+					),
+				);
+			},
+		);
+
+		it('counts the click and shows an error when the workflow does not load', async () => {
+			mockedStore(useWorkflowsListStore).getWorkflowById.mockReturnValue(undefined);
+			getWorkflow.mockImplementation(notFound);
+			const { getByTestId } = await renderAndOpenMenu();
+
+			await userEvent.click(getByTestId('execution-fix-with-assistant-dropdown-item'));
+			await waitAllPromises();
+
+			expect(track).toHaveBeenCalledWith(
+				TELEMETRY_EVENT.INSTANCE_AI.USER_CLICKED_FIX_WITH_ASSISTANT,
+				{ source: 'executions_list', workflow_id: 'wf-1', execution_id: 'exec-1' },
+			);
+			expect(showOpenFailed).toHaveBeenCalledTimes(1);
+			expect(startThread).not.toHaveBeenCalled();
+		});
+
+		it('is not offered when the Assistant is not ready', async () => {
+			assistantReady.value = false;
+			const { getByTestId, queryByTestId } = await renderAndOpenMenu();
+
+			expect(getByTestId('execution-delete-dropdown-item')).toBeInTheDocument();
+			expect(queryByTestId('execution-fix-with-assistant-dropdown-item')).not.toBeInTheDocument();
+		});
+	});
+
+	describe('Self-healing fixes', () => {
+		const execution = (id: string, status: ExecutionSummary['status']) =>
+			({
+				id,
+				workflowId: 'wf-1',
+				workflowName: 'Invoice sync',
+				status,
+				mode: 'trigger',
+				createdAt: new Date('2026-12-01'),
+				startedAt: new Date('2026-12-01'),
+				stoppedAt: new Date('2026-12-01'),
+			}) as ExecutionSummaryWithScopes;
+
+		beforeEach(() => {
+			clearSelfHealingStatusCache();
+			setSelfHealingAvailability();
+			track.mockClear();
+			push.mockClear();
+			vi.mocked(useRouter).mockReturnValue({ push } as unknown as Router);
+			getExecutionSelfHealingStatuses.mockReset().mockResolvedValue({
+				'exec-fixed': {
+					resultId: 'res-1',
+					projectId: 'proj-1',
+					workflowId: 'wf-1',
+					outcome: 'fix_ready',
+				},
+			});
+		});
+
+		afterEach(() => {
+			setSelfHealingAvailability({ setting: false });
+		});
+
+		it('marks the failed execution that has a fix and opens the fix in the Inbox', async () => {
+			const { getAllByTestId, getByTestId } = renderComponent({
+				props: {
+					executions: [
+						execution('exec-fixed', 'error'),
+						execution('exec-crashed', 'crashed'),
+						execution('exec-ok', 'success'),
+					],
+					filters: {} as ExecutionFilterType,
+				},
+			});
+
+			await waitFor(() => expect(getAllByTestId('execution-self-healing-badge')).toHaveLength(1));
+			expect(getExecutionSelfHealingStatuses).toHaveBeenCalledWith(expect.anything(), [
+				'exec-fixed',
+				'exec-crashed',
+			]);
+
+			await userEvent.click(getAllByTestId('execution-actions-menu')[0]);
+			await userEvent.click(getByTestId('execution-view-fix-dropdown-item'));
+
+			expect(track).toHaveBeenCalledWith(
+				TELEMETRY_EVENT.SELF_HEALING.USER_CLICKED_SELF_HEALING_ENTRY_POINT,
+				{
+					source: 'executions_list_menu',
+					action: 'view_fix',
+					project_id: 'proj-1',
+					workflow_id: 'wf-1',
+					execution_id: 'exec-fixed',
+					result_id: 'res-1',
+				},
+			);
+			expect(push).toHaveBeenCalledWith({
+				name: 'InboxAssistantResult',
+				params: { resultId: 'res-1' },
+				query: { projectId: 'proj-1', workflowId: 'wf-1' },
+			});
+		});
 	});
 
 	it('should render concurrent executions header if the feature is enabled', async () => {

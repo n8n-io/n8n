@@ -30,9 +30,7 @@ describe('FoldStepRegistry', () => {
 		registry.register(insights);
 
 		expect(registry.get('insights')).toBe(insights);
-		expect(registry.has('insights')).toBe(true);
 		expect(registry.get('missing')).toBeUndefined();
-		expect(registry.has('missing')).toBe(false);
 	});
 
 	it.each(['Insights', '1step', 'a-b', 'a"; DROP', 'a'.repeat(49), ''])(

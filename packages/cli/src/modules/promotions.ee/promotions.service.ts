@@ -16,6 +16,7 @@ import {
 	type PromotionDirection,
 	type PromotionMissingDependency,
 	type PromotionMissingProjectListPublicDto,
+	type PromotionApplyPackageProjectListPublicDto,
 	type PromotionPreviewCheck,
 	type PromotionPreview,
 	type PromotionPromoteCheck,
@@ -31,24 +32,24 @@ import {
 	type User,
 } from '@n8n/db';
 import { Service } from '@n8n/di';
-import { isRecord } from '@n8n/utils/is-record';
-import { cp, mkdir, mkdtemp, rename, rm, stat, writeFile } from 'node:fs/promises';
+import { cp, mkdir, mkdtemp, rename, rm, stat } from 'node:fs/promises';
 import path from 'node:path';
-import { jsonParse } from 'n8n-workflow';
-import { z } from 'zod';
-
-import { BadRequestError, ConflictError, ForbiddenError, NotFoundError } from '@n8n/errors';
 
 import {
-	PackageDirectoryInventoryReader,
-	type PackageDirectoryInventory,
-} from '@/modules/n8n-packages/io/directory/package-directory-inventory-reader';
-import { formatEntityFile } from '@/modules/n8n-packages/io/entity-file-format';
+	BadRequestError,
+	ConflictError,
+	ForbiddenError,
+	InternalServerError,
+	LockedError,
+	NotFoundError,
+	ServiceUnavailableError,
+} from '@n8n/errors';
+
+import type { PackageDirectoryInventory } from '@/modules/n8n-packages';
 import type { PackageImportPlan } from '@/modules/n8n-packages/engine/project-package-importer';
 import { PackageImportConfig } from '@/modules/n8n-packages/n8n-packages.config';
 import { N8nPackagesService } from '@/modules/n8n-packages/n8n-packages.service';
 import { MANIFEST_FILE } from '@/modules/n8n-packages/spec/constants';
-import { manifestEntrySchema } from '@/modules/n8n-packages/spec/manifest.schema';
 import type { PackageManifest } from '@/modules/n8n-packages/spec/manifest.schema';
 import {
 	ExportDependencyPolicy,
@@ -60,15 +61,21 @@ import { ProjectService } from '@/services/project.service.ee';
 import type { PublicApiCaller } from '@/public-api/public-api-client';
 
 import { BASE_BRANCH_DIRECTORIES, parseBaseBranchFiles } from './base-branch-files';
-import { projectHolding } from './branch-placement';
 import { crossProjectMoves, describePromotedMoves } from './cross-project-moves';
-import { GIT_DEFAULT_COMMIT_EMAIL, GIT_DEFAULT_COMMIT_NAME, PACKAGE_SUBFOLDER } from './constants';
+import {
+	GIT_DEFAULT_COMMIT_EMAIL,
+	GIT_DEFAULT_COMMIT_NAME,
+	NO_APPLY_PACKAGE_MESSAGE,
+	PACKAGE_MANIFEST_PATH,
+	PACKAGE_SUBFOLDER,
+} from './constants';
 import { readLeftoverManifest } from './import-manifest-bridge';
-import { markRequirementRows } from './promote-dependency-check';
 import {
 	appendMissingDependencies,
 	buildInstancePromotionCommitMessage,
+	buildProjectRemovalCommitMessage,
 	buildSelectionPromotionCommitMessage,
+	type NamedRef,
 } from './promotion-commit-message';
 import type { RelayEventMap } from '@/events/maps/relay.event-map';
 import { credentialsLeftUnresolved, stopsApply, type ApplyConfirmations } from './apply-preview';
@@ -76,11 +83,17 @@ import {
 	applySelectionRequest,
 	ApplyPreviewService,
 	instanceApplyRequest,
+	withCreatableExpressions,
+	withoutMovesBetweenProjectsWithOwnEnvironment,
 } from './apply-preview.service';
 import { PromotionCredentialSelectionService } from './promotion-credential-selection.service';
 import { PromotePreviewService } from './promote-preview.service';
 import { previewEnvironment, previewSource } from './promotion-preview';
-import { GitCommitPackageReader } from './git-commit-package-reader';
+import {
+	DerivedPackageReader,
+	type CommitPackageFiles,
+	type DerivedPackage,
+} from './derived-package';
 import {
 	exportInstancePackage,
 	instancePromotionExportRequest,
@@ -98,7 +111,11 @@ import { PromotionRunRepository } from './database/repositories/promotion-run.re
 import { PromotionReviewsService } from './promotion-reviews.service';
 import { observePromotion, type ObservedOperation } from './promotion-telemetry';
 import { PromotionWorkingDirectoryService } from './promotion-working-directory.service';
-import { PromotionsGitService } from './promotions-git.service';
+import { PromotionsGitService, type GitOperation } from './promotions-git.service';
+import {
+	PromotionPushRejectedError,
+	PromotionRemoteBranchMissingError,
+} from './promotions-git.error';
 import { PromotionsWorkflowsMovedCrossProjectError } from './promotions-selective-push.error';
 import {
 	buildCacheDescriptor,
@@ -121,6 +138,29 @@ import {
 
 type ProjectReconciliationResult = { deletedProjectIds: string[] };
 
+type ProjectRemoval = { instanceEnvironmentId: string; commitSha: string };
+
+const PROJECT_LINK_PUSH_REJECTED_MESSAGE =
+	'The Git host rejected the push. To link a project, n8n commits directly to the base branch of the instance Promote environment. Check the branch protection and push rules of this branch on the Git host, and allow the provider credentials to push to it.';
+
+const PROJECT_LINK_LOCKED_MESSAGE =
+	"Another promotion operation is running for the instance Promote environment. n8n didn't link the project. Try again when the operation finishes.";
+
+const PROJECT_LINK_LOCK_LOST_AFTER_PUSH_MESSAGE =
+	"n8n removed the project from the default Promote environment, but didn't save the link, because it couldn't confirm that no other operation is running. Link the project again.";
+
+const PROJECT_LINK_FAILED_AFTER_PUSH_MESSAGE =
+	"n8n pushed the commit that removes the project from the default Promote environment, but couldn't save the link. Link the project again.";
+
+const APPLY_LINK_LOCKED_MESSAGE =
+	"Another promotion operation is running for the default Apply environment. n8n didn't link the project. Try again when the operation finishes.";
+
+const REPOSITORY_HOLDS_NO_PROJECT_MESSAGE =
+	'This repository holds no project yet. Promote the project from the source instance first.';
+
+const REPOSITORY_HOLDS_SEVERAL_PROJECTS_MESSAGE =
+	'This repository holds several projects. A project Apply environment needs a repository with one project.';
+
 type PushedPromotion = {
 	commitSha: string;
 	counts: PromotedResult['counts'];
@@ -130,22 +170,19 @@ type PushedPromotion = {
 };
 
 type ApplyHead = {
-	operation: Omit<Parameters<PromotionsGitService['listBranchTree']>[0], 'pathspecs'>;
+	operation: GitOperation;
 	identity: { environmentId: string; git: { commitSha: string; branchName: string } };
 };
 
 type ApplyTip = {
 	status: 'current';
 	identity: ApplyHead['identity'];
-	files: Map<string, Buffer>;
+	files: CommitPackageFiles;
 };
 
 type SourceChangedResult = Extract<ApplyPackageResultDto, { status: 'source-changed' }>;
 
 type PreviewChangedResult = Extract<ApplyPackageResultDto, { status: 'preview-changed' }>;
-
-const NO_APPLY_PACKAGE_MESSAGE =
-	'The remote branch has no exported package to import. Promote to it first.';
 
 /**
  * Runs the package operations against a resolved configuration. Every entry point
@@ -169,7 +206,7 @@ export class PromotionsService {
 		private readonly n8nPackagesService: N8nPackagesService,
 		private readonly applyPreviewService: ApplyPreviewService,
 		private readonly promotePreviewService: PromotePreviewService,
-		private readonly inventoryReader: PackageDirectoryInventoryReader,
+		private readonly derivedPackageReader: DerivedPackageReader,
 		private readonly packageImportConfig: PackageImportConfig,
 		private readonly runRepository: PromotionRunRepository,
 		private readonly reviewsService: PromotionReviewsService,
@@ -273,7 +310,7 @@ export class PromotionsService {
 
 		const branchName = checkoutBranchName(input.config);
 		const credentials = await this.credentialsFor(input);
-		const target = await this.prepareTargetBranch(input, branchName, credentials);
+		const target = await this.prepareTargetBranch(input, branchName, credentials, actor, signal);
 		const targetBranchName = target?.targetBranchName;
 		const { repositoryFolder } = this.workingDirectory.paths(input.environmentId);
 		const packageFolder = path.join(repositoryFolder, PACKAGE_SUBFOLDER);
@@ -323,10 +360,6 @@ export class PromotionsService {
 			}
 			const refusal = this.refuseUnconfirmed(input, check, request.confirmMissingDependencies);
 			if (refusal) return refusal;
-			const manifest = markRequirementRows(exportResult.manifest, check);
-			if (manifest !== exportResult.manifest) {
-				await writeFile(path.join(stagingFolder, MANIFEST_FILE), formatEntityFile(manifest));
-			}
 
 			// The lease can expire during the long export. Check before the package changes,
 			// because another operation can own the folder after that.
@@ -392,6 +425,142 @@ export class PromotionsService {
 				reviewProjectId: null,
 			})),
 		};
+	}
+
+	/**
+	 * Runs inside the caller's lock of the project environment. Holds the default Promote environment
+	 * lock, when it exists, so an instance Promote cannot write the folder back before the link is
+	 * saved. The commit goes to the base branch whatever the review settings say.
+	 */
+	async moveProjectToProjectEnvironment<T>(
+		project: NamedRef,
+		actor: User,
+		steps: {
+			checkBeforeMove: (current: PromotionOperationInput) => Promise<void>;
+			saveLink: (instanceSignal?: AbortSignal) => Promise<T>;
+		},
+	): Promise<{ result: T; removal: ProjectRemoval | null }> {
+		const input = await this.resolver.resolveInstanceEnvironment('promote');
+		if (!input) return { result: await steps.saveLink(), removal: null };
+
+		try {
+			return await this.withEnvironmentLock(
+				input,
+				async () => await this.resolver.resolveForEnvironment(input.environmentId, 'promote'),
+				async (current, signal) => {
+					await steps.checkBeforeMove(current);
+					return await this.pushRemovalAndSaveLink(current, project, actor, signal, steps.saveLink);
+				},
+			);
+		} catch (error) {
+			if (error instanceof LockedError) throw new LockedError(PROJECT_LINK_LOCKED_MESSAGE);
+			throw error;
+		}
+	}
+
+	private async pushRemovalAndSaveLink<T>(
+		current: PromotionOperationInput,
+		project: NamedRef,
+		actor: User,
+		signal: AbortSignal,
+		saveLink: (instanceSignal: AbortSignal) => Promise<T>,
+	): Promise<{ result: T; removal: ProjectRemoval | null }> {
+		const removal = await this.commitProjectRemoval(current, project, actor, signal);
+		try {
+			// After a lost lease an instance Promote can write the folder back, so do not link.
+			throwIfLockLost(signal);
+			return { result: await saveLink(signal), removal };
+		} catch (error) {
+			if (!removal) throw error;
+			this.logger.error('Failed to save the project link after the project removal was pushed', {
+				...removal,
+				projectId: project.id,
+				userId: actor.id,
+				error,
+			});
+			if (error instanceof PromotionLockLostError) {
+				throw new ServiceUnavailableError(PROJECT_LINK_LOCK_LOST_AFTER_PUSH_MESSAGE);
+			}
+			throw new InternalServerError(PROJECT_LINK_FAILED_AFTER_PUSH_MESSAGE, error);
+		}
+	}
+
+	/** The default Apply lock stops an Apply of the default environment that already started from importing the project. */
+	async requireSingleRepositoryProject<T>(
+		environmentId: string,
+		projectId: string,
+		signal: AbortSignal,
+		saveLink: (instanceSignal?: AbortSignal) => Promise<T>,
+	): Promise<T> {
+		const input = await this.resolver.resolveForEnvironment(environmentId, 'apply');
+		const { project } = await this.findSingleRepositoryProject(async () => {
+			await this.ensureCheckout(input, signal);
+			return input;
+		});
+		if (project.id !== projectId) {
+			throw new BadRequestError(`This repository holds another project: "${project.name}".`);
+		}
+
+		const instance = await this.resolver.resolveInstanceEnvironment('apply');
+		if (!instance) return await saveLink();
+		try {
+			return await this.environmentLock.run(instance.environmentId, saveLink);
+		} catch (error) {
+			if (error instanceof LockedError) throw new LockedError(APPLY_LINK_LOCKED_MESSAGE);
+			throw error;
+		}
+	}
+
+	/** Null when the base branch does not exist yet or does not hold the project. */
+	private async commitProjectRemoval(
+		input: PromotionOperationInput,
+		project: NamedRef,
+		actor: User,
+		signal: AbortSignal,
+	): Promise<ProjectRemoval | null> {
+		const checkout = {
+			remoteUrl: repositoryUrl(input),
+			credentials: await this.credentialsFor(input),
+			paths: this.workingDirectory.paths(input.environmentId),
+			branchName: checkoutBranchName(input.config),
+			environmentId: input.environmentId,
+		};
+		try {
+			await this.ensureCheckout(input, signal);
+			await this.gitService.prepareCheckoutForPromotion(checkout);
+		} catch (error) {
+			if (error instanceof PromotionRemoteBranchMissingError) return null;
+			throw error;
+		}
+
+		const packageFolder = path.join(checkout.paths.repositoryFolder, PACKAGE_SUBFOLDER);
+		const removed = await this.workingCopy.removeProjectFolder(packageFolder, project.id, () =>
+			throwIfLockLost(signal),
+		);
+		if (!removed) return null;
+
+		try {
+			const { commitSha } = await this.gitService.commitAndPush({
+				...checkout,
+				author: this.commitAuthor(actor),
+				commitMessage: buildProjectRemovalCommitMessage(project),
+				force: false,
+				stagePathspec: PACKAGE_SUBFOLDER,
+				onCheckoutRestored: async () => {},
+				beforePush: () => throwIfLockLost(signal),
+			});
+			return { instanceEnvironmentId: input.environmentId, commitSha };
+		} catch (error) {
+			if (error instanceof PromotionPushRejectedError) {
+				throw new PromotionPushRejectedError(
+					PROJECT_LINK_PUSH_REJECTED_MESSAGE,
+					undefined,
+					undefined,
+					error,
+				);
+			}
+			throw error;
+		}
 	}
 
 	private promotePreviewChanged(
@@ -544,9 +713,6 @@ export class PromotionsService {
 		movedTo: ReadonlyMap<string, string>,
 		signal: AbortSignal,
 	): Promise<PromotePackageResultDto> {
-		// NOTE: This assertion needs adjusting once we add full support for project-scoped promotions.
-		this.assertInstanceScope(input, 'Promote');
-
 		this.workingCopy.validateSelection(selection);
 		const project = await this.assertTeamProject(selection.projectId);
 		await this.ensureCheckout(input, signal);
@@ -555,8 +721,9 @@ export class PromotionsService {
 		const credentials = await this.credentialsFor(input);
 		// A branched environment resets the checkout to the latest base here, so the
 		// selection applies on top of it and pushes to a fresh promotion branch.
-		const targetBranchName = (await this.prepareTargetBranch(input, branchName, credentials))
-			?.targetBranchName;
+		const targetBranchName = (
+			await this.prepareTargetBranch(input, branchName, credentials, actor, signal)
+		)?.targetBranchName;
 
 		const { repositoryFolder } = this.workingDirectory.paths(input.environmentId);
 		const packageFolder = path.join(repositoryFolder, PACKAGE_SUBFOLDER);
@@ -568,7 +735,7 @@ export class PromotionsService {
 				paths: this.workingDirectory.paths(input.environmentId),
 				branchName,
 				environmentId: input.environmentId,
-				pathspec: `${PACKAGE_SUBFOLDER}/${MANIFEST_FILE}`,
+				pathspec: PACKAGE_MANIFEST_PATH,
 			}))
 		) {
 			// The commit holds a manifest the checkout lost. A push would drop branch content or metadata.
@@ -630,7 +797,7 @@ export class PromotionsService {
 			});
 			const refusal = this.refuseUnconfirmed(input, check, request.confirmMissingDependencies);
 			if (refusal) return refusal;
-			const staging = markRequirementRows(exported, check);
+			const staging = exported;
 
 			// The lease can expire during the long export. Check before the package changes,
 			// because another operation can own the folder after that.
@@ -964,7 +1131,7 @@ export class PromotionsService {
 		commitSha: string;
 		source: PromotionPreview['source'];
 		environment: PromotionPreview['environment'];
-		files: Map<string, Buffer>;
+		files: CommitPackageFiles;
 	}> {
 		const resolve = async () => {
 			const resolved = await this.resolver.resolveForEnvironment(environmentId, 'apply');
@@ -987,12 +1154,27 @@ export class PromotionsService {
 		commitSha: string,
 		filePaths: readonly string[],
 	): Promise<Map<string, string>> {
-		const resolve = async () => {
+		const resolve = this.instanceApplyChangesResolver(environmentId);
+		return await this.readFilesAtCommit(await resolve(), resolve, commitSha, filePaths);
+	}
+
+	/** Resolves the instance environment for a read of its Apply changes. */
+	private instanceApplyChangesResolver(environmentId: string) {
+		return async () => {
 			const resolved = await this.resolver.resolveForEnvironment(environmentId, 'apply');
 			this.assertInstanceScope(resolved, 'Reading Apply changes');
 			return resolved;
 		};
-		return await this.readFilesAtCommit(await resolve(), resolve, commitSha, filePaths);
+	}
+
+	/** The whole package at a commit of the whole-instance Apply preview, for its details. */
+	async readInstanceApplyPackageAtCommit(
+		environmentId: string,
+		commitSha: string,
+	): Promise<DerivedPackage | null> {
+		const resolve = this.instanceApplyChangesResolver(environmentId);
+		const operation = await this.operationAtCommit(await resolve(), resolve, commitSha);
+		return await this.readPackageAtCommit(operation, commitSha);
 	}
 
 	async applyProjectSelection(
@@ -1129,19 +1311,10 @@ export class PromotionsService {
 	async readApplyPackageAtCommit(
 		projectId: string,
 		commitSha: string,
-	): Promise<Map<string, Buffer>> {
+	): Promise<CommitPackageFiles> {
 		const resolve = async () => await this.resolver.resolveForProject(projectId, 'apply');
 		const input = await this.ensureCheckoutForRead(await resolve(), resolve);
-		return await this.gitService.readTreeAtCommit({
-			remoteUrl: repositoryUrl(input),
-			credentials: await this.credentialsFor(input),
-			paths: this.workingDirectory.paths(input.environmentId),
-			branchName: checkoutBranchName(input.config),
-			environmentId: input.environmentId,
-			commitSha,
-			directory: PACKAGE_SUBFOLDER,
-			limits: this.packageImportConfig,
-		});
+		return await this.readPackageFiles(await this.gitOperation(input), commitSha);
 	}
 
 	private async applySelectionFromSource(
@@ -1223,8 +1396,7 @@ export class PromotionsService {
 		);
 		if (previewChanged) return previewChanged;
 
-		const reader = new GitCommitPackageReader(files);
-		const inventory = await this.inventoryReader.read(reader);
+		const { reader, inventory } = await this.derivedPackageReader.readCommit(files);
 		const moves = await this.applyPreviewService.findCrossProjectMoves(inventory, projectId);
 		const selection = await this.classifyApplySelection(
 			actor,
@@ -1247,10 +1419,13 @@ export class PromotionsService {
 		// every selection, so the user moves it back first.
 		const requestedWorkflowIds = new Set(requested.workflowIds);
 		const check = blockingCheck(
-			await this.applyPreviewService.check(checkedPlan, inventory, selection, {
-				...moves,
-				workflows: moves.workflows.filter(({ id }) => requestedWorkflowIds.has(id)),
-			}),
+			await withCreatableExpressions(
+				actor,
+				await this.applyPreviewService.check(checkedPlan, inventory, selection, {
+					...moves,
+					workflows: moves.workflows.filter(({ id }) => requestedWorkflowIds.has(id)),
+				}),
+			),
 		);
 		if (this.isBlocked(check, confirmations, identity)) {
 			return { status: 'blocked', ...identity, check };
@@ -1330,6 +1505,8 @@ export class PromotionsService {
 	): Promise<ApplyPackageResultDto> {
 		this.assertInstanceScope(input, 'Apply');
 		await this.ensureCheckout(input, signal);
+		const projectIdsWithOwnEnvironment =
+			await this.resolver.findProjectIdsWithOwnEnvironment('apply');
 
 		const tip = await this.readApplyTip(input, expectedSource);
 		if (tip.status === 'source-changed') return tip;
@@ -1339,18 +1516,33 @@ export class PromotionsService {
 		const previewChanged = await this.previewChanged(
 			identity,
 			expectedPreviewRevision,
-			async () => await this.applyPreviewService.buildInstance({ user: actor, files }),
+			async () =>
+				await this.applyPreviewService.buildInstance({
+					user: actor,
+					files,
+					projectIdsWithOwnEnvironment,
+				}),
 		);
 		if (previewChanged) return previewChanged;
 
-		const reader = new GitCommitPackageReader(files);
-		const inventory = await this.inventoryReader.read(reader);
-		const moves = await this.applyPreviewService.findCrossProjectMoves(inventory);
-		const request = { ...instanceApplyRequest(actor, publicApi, confirmDestructiveChanges), ctx };
+		const { reader, inventory } = await this.derivedPackageReader.readCommit(files);
+		const moves = withoutMovesBetweenProjectsWithOwnEnvironment(
+			await this.applyPreviewService.findCrossProjectMoves(inventory),
+			projectIdsWithOwnEnvironment,
+		);
+		const request = {
+			...instanceApplyRequest(
+				actor,
+				publicApi,
+				projectIdsWithOwnEnvironment,
+				confirmDestructiveChanges,
+			),
+			ctx,
+		};
 		const checkedPlan = await this.n8nPackagesService.planPackage(request, reader, 'enforce');
 		const check = blockingCheck(
 			await this.applyPreviewService.check(checkedPlan, inventory, undefined, moves),
-			await this.applyPreviewService.projectDeletions(inventory),
+			await this.applyPreviewService.projectDeletions(inventory, projectIdsWithOwnEnvironment),
 		);
 		const confirmations = {
 			destructiveChanges: confirmDestructiveChanges,
@@ -1406,24 +1598,77 @@ export class PromotionsService {
 	 */
 	async listMissingProjects(environmentId: string): Promise<PromotionMissingProjectListPublicDto> {
 		const resolve = async () => await this.resolver.resolveForEnvironment(environmentId, 'apply');
-		// A new project has no environment link, so its project Apply reads the instance environment.
-		const resolved = await resolve();
-		this.assertInstanceScope(resolved, 'Listing missing projects');
-		const input = await this.ensureCheckoutForRead(resolved, resolve);
+		const input = await this.ensureCheckoutForRead(await resolve(), resolve);
 
-		const head = await this.fetchApplyHead(input);
-		const files = head && (await this.readApplyTree(head));
-		if (!head || !files?.size) return { environmentId, git: null, data: [] };
+		const read = await this.readPackageProjects(await this.fetchApplyHead(input));
+		if (!read) return { environmentId, git: null, data: [] };
 
-		// Read projects the way Apply does, so the list matches what the project Apply finds.
-		const { projects } = await this.inventoryReader.read(new GitCommitPackageReader(files));
-		const existing = await this.projectRepository.findTypesByIds(projects.map(({ id }) => id));
-		const existingIds = new Set(existing.map(({ id }) => id));
-		const data = projects
+		const existingIds = await this.existingProjectIds(read.projects);
+		const data = read.projects
 			.filter(({ id }) => !existingIds.has(id))
 			.map(({ path: _path, ...project }) => project)
 			.sort((a, b) => a.name.localeCompare(b.name) || a.id.localeCompare(b.id));
-		return { environmentId, git: head.identity.git, data };
+		return { environmentId, git: read.git, data };
+	}
+
+	async listPackageProjects(
+		environmentId: string,
+	): Promise<PromotionApplyPackageProjectListPublicDto> {
+		const resolve = async () => await this.resolver.resolveForEnvironment(environmentId, 'apply');
+		const resolved = await resolve();
+		const read = await this.readRepositoryProjects(
+			async () => await this.ensureCheckoutForRead(resolved, resolve),
+		);
+		if (!read) return { environmentId, git: null, data: [] };
+
+		const existingIds = await this.existingProjectIds(read.projects);
+		const data = read.projects
+			.map(({ path: _path, ...project }) => ({ ...project, missing: !existingIds.has(project.id) }))
+			.sort((a, b) => a.name.localeCompare(b.name) || a.id.localeCompare(b.id));
+		return { environmentId, git: read.git, data };
+	}
+
+	private async findSingleRepositoryProject(prepare: () => Promise<PromotionOperationInput>) {
+		const read = await this.readRepositoryProjects(prepare);
+		if (!read?.projects.length) throw new BadRequestError(REPOSITORY_HOLDS_NO_PROJECT_MESSAGE);
+		if (read.projects.length > 1) {
+			throw new BadRequestError(REPOSITORY_HOLDS_SEVERAL_PROJECTS_MESSAGE);
+		}
+		const [{ path: _path, ...project }] = read.projects;
+		return { git: read.git, project };
+	}
+
+	private async readRepositoryProjects(prepare: () => Promise<PromotionOperationInput>) {
+		let input: PromotionOperationInput;
+		try {
+			input = await prepare();
+		} catch (error) {
+			if (error instanceof PromotionRemoteBranchMissingError) return null;
+			throw error;
+		}
+		let head: ApplyHead | null;
+		try {
+			head = await this.fetchApplyHead(input);
+		} catch (error) {
+			// With a checkout, a branch removed from the remote fails the fetch like any Git error.
+			if (await this.gitService.hasRemoteBranch(await this.gitOperation(input))) {
+				throw error;
+			}
+			return null;
+		}
+		return await this.readPackageProjects(head);
+	}
+
+	private async readPackageProjects(head: ApplyHead | null) {
+		const branch =
+			head && (await this.readPackageAtCommit(head.operation, head.identity.git.commitSha));
+		if (!head || !branch) return null;
+		return { git: head.identity.git, projects: branch.inventory.projects };
+	}
+
+	private async existingProjectIds(projects: Array<{ id: string }>): Promise<Set<string>> {
+		const existing = await this.projectRepository.findTypesByIds(projects.map(({ id }) => id));
+		return new Set(existing.map(({ id }) => id));
 	}
 
 	/**
@@ -1460,8 +1705,8 @@ export class PromotionsService {
 			return { status: 'source-changed', ...identity };
 		}
 
-		const files = await this.readApplyTree(head);
-		if (files.size === 0) throw new BadRequestError(NO_APPLY_PACKAGE_MESSAGE);
+		const files = await this.readPackageFiles(head.operation, identity.git.commitSha);
+		if (files.files.size === 0) throw new BadRequestError(NO_APPLY_PACKAGE_MESSAGE);
 		return { status: 'current', identity, files };
 	}
 
@@ -1482,17 +1727,11 @@ export class PromotionsService {
 
 	/** Fetches the Apply branch tip. `null` when the remote has no commits yet. */
 	private async fetchApplyHead(input: PromotionOperationInput): Promise<ApplyHead | null> {
-		const branchName = checkoutBranchName(input.config);
-		const operation = {
-			remoteUrl: repositoryUrl(input),
-			credentials: await this.credentialsFor(input),
-			paths: this.workingDirectory.paths(input.environmentId),
-			branchName,
-			environmentId: input.environmentId,
-		};
+		const operation = await this.gitOperation(input);
+		const { branchName } = operation;
 		const { commitSha } = await this.gitService.listBranchTree({
 			...operation,
-			pathspecs: [`${PACKAGE_SUBFOLDER}/${MANIFEST_FILE}`],
+			pathspecs: [PACKAGE_MANIFEST_PATH],
 		});
 		if (commitSha === null) return null;
 		return {
@@ -1501,13 +1740,33 @@ export class PromotionsService {
 		};
 	}
 
-	private async readApplyTree({ operation, identity }: ApplyHead): Promise<Map<string, Buffer>> {
-		return await this.gitService.readTreeAtCommit({
+	/**
+	 * The package derived from the files of a commit, with the import limits. Every promotion read
+	 * of a branch uses it, so the previews, a review and Apply see the same package. `null` when
+	 * the commit holds no package.
+	 */
+	private async readPackageAtCommit(
+		operation: GitOperation,
+		commitSha: string,
+	): Promise<DerivedPackage | null> {
+		return await this.derivedPackageReader.readAtCommit(
+			commitSha,
+			async () => (await this.readPackageFiles(operation, commitSha)).files,
+		);
+	}
+
+	/** The package files at a commit, with the import limits. */
+	private async readPackageFiles(
+		operation: GitOperation,
+		commitSha: string,
+	): Promise<CommitPackageFiles> {
+		const files = await this.gitService.readTreeAtCommit({
 			...operation,
-			commitSha: identity.git.commitSha,
+			commitSha,
 			directory: PACKAGE_SUBFOLDER,
 			limits: this.packageImportConfig,
 		});
+		return { commitSha, files };
 	}
 
 	/**
@@ -1572,7 +1831,6 @@ export class PromotionsService {
 	): Promise<BranchPackage> {
 		const paths = this.workingDirectory.paths(input.environmentId);
 		const branchName = checkoutBranchName(input.config);
-		const manifestPath = `${PACKAGE_SUBFOLDER}/${MANIFEST_FILE}`;
 		const { commitSha, lsTreeOutput } = await this.gitService.listBranchTree({
 			remoteUrl: repositoryUrl(input),
 			credentials: await this.credentialsFor(input),
@@ -1581,7 +1839,7 @@ export class PromotionsService {
 			environmentId: input.environmentId,
 			pathspecs: [
 				...BASE_BRANCH_DIRECTORIES.map((directory) => `${PACKAGE_SUBFOLDER}/${directory}/`),
-				manifestPath,
+				PACKAGE_MANIFEST_PATH,
 			],
 		});
 
@@ -1592,12 +1850,12 @@ export class PromotionsService {
 			commitSha,
 			// The parser skips the manifest, which sits at the package root.
 			files: parseBaseBranchFiles(lsTreeOutput, { exportRoot: PACKAGE_SUBFOLDER, projectId }),
-			hasManifest: lsTreeOutput.split('\0').some((record) => record.endsWith(`\t${manifestPath}`)),
+			hasManifest: lsTreeOutput
+				.split('\0')
+				.some((record) => record.endsWith(`\t${PACKAGE_MANIFEST_PATH}`)),
 			readFiles: async (filePaths) => {
 				if (commitSha === null) {
-					throw new BadRequestError(
-						'The remote branch has no exported package to import. Promote to it first.',
-					);
+					throw new BadRequestError(NO_APPLY_PACKAGE_MESSAGE);
 				}
 				return await this.gitService.readFilesAtCommit({
 					paths,
@@ -1626,25 +1884,48 @@ export class PromotionsService {
 		return await this.readFilesAtCommit(await resolve(), resolve, commitSha, filePaths);
 	}
 
+	/** The whole package at a commit of a project preview, for its details. */
+	async readBranchPackageAtCommit(
+		projectId: string,
+		direction: PromotionDirection,
+		commitSha: string,
+	): Promise<DerivedPackage | null> {
+		const resolve = async () => await this.resolver.resolveForProject(projectId, direction);
+		const operation = await this.operationAtCommit(await resolve(), resolve, commitSha);
+		return await this.readPackageAtCommit(operation, commitSha);
+	}
+
 	private async readFilesAtCommit(
 		resolved: PromotionOperationInput,
 		resolveAgain: () => Promise<PromotionOperationInput>,
 		commitSha: string,
 		filePaths: readonly string[],
 	): Promise<Map<string, string>> {
+		const operation = await this.operationAtCommit(resolved, resolveAgain, commitSha);
+		return await this.readExistingFiles({ ...operation, commitSha }, filePaths);
+	}
+
+	/** Fetches the commit into the checkout when it is missing, and returns the Git operation. */
+	private async operationAtCommit(
+		resolved: PromotionOperationInput,
+		resolveAgain: () => Promise<PromotionOperationInput>,
+		commitSha: string,
+	): Promise<GitOperation> {
 		const input = await this.ensureCheckoutForRead(resolved, resolveAgain);
-		const operation = {
+		const operation = await this.gitOperation(input);
+		await this.gitService.ensureCommit({ ...operation, commitSha });
+		return operation;
+	}
+
+	/** The Git operation on the checkout branch of an environment. */
+	private async gitOperation(input: PromotionOperationInput): Promise<GitOperation> {
+		return {
 			paths: this.workingDirectory.paths(input.environmentId),
 			branchName: checkoutBranchName(input.config),
 			environmentId: input.environmentId,
-		};
-		await this.gitService.ensureCommit({
-			...operation,
 			remoteUrl: repositoryUrl(input),
 			credentials: await this.credentialsFor(input),
-			commitSha,
-		});
-		return await this.readExistingFiles({ ...operation, commitSha }, filePaths);
+		};
 	}
 
 	/**
@@ -1661,16 +1942,10 @@ export class PromotionsService {
 	): Promise<{ baseline: PackageCommit; head: PackageCommit }> {
 		const resolve = async () => await this.resolver.resolveForEnvironment(environmentId, 'promote');
 		const input = await this.ensureCheckoutForRead(await resolve(), resolve);
-		const operation = {
-			paths: this.workingDirectory.paths(input.environmentId),
-			branchName: checkoutBranchName(input.config),
-			environmentId: input.environmentId,
-		};
+		const operation = await this.gitOperation(input);
 		const { baselineCommitSha } = await this.gitService.fetchReviewCommits({
 			...operation,
 			...request,
-			remoteUrl: repositoryUrl(input),
-			credentials: await this.credentialsFor(input),
 		});
 		const atCommit = (commitSha: string): PackageCommit => ({
 			commitSha,
@@ -1682,6 +1957,7 @@ export class PromotionsService {
 				}),
 			readFiles: async (filePaths) =>
 				await this.readExistingFiles({ ...operation, commitSha }, filePaths),
+			readPackage: async () => await this.readPackageAtCommit(operation, commitSha),
 		});
 		return { baseline: atCommit(baselineCommitSha), head: atCommit(request.headCommitSha) };
 	}
@@ -1710,6 +1986,8 @@ export class PromotionsService {
 		input: PromotionOperationInput,
 		branchName: string,
 		credentials: PromotionGitCredentials,
+		actor: User,
+		signal: AbortSignal,
 	): Promise<{ targetBranchName?: string; baseCommitSha: string } | undefined> {
 		if (input.config.direction !== 'promote') return undefined;
 		const checkout = {
@@ -1731,7 +2009,12 @@ export class PromotionsService {
 		}
 		const targetBranchName = buildPromotionBranchName(new Date());
 		await this.gitService.validateBranchName(targetBranchName);
-		const { commitSha } = await this.gitService.prepareCheckoutForPromotion(checkout);
+		const { commitSha } = await this.gitService.prepareCheckoutForPromotion(checkout, {
+			createBaseOnEmptyRemote: {
+				author: this.commitAuthor(actor),
+				beforePush: () => throwIfLockLost(signal),
+			},
+		});
 		return { targetBranchName, baseCommitSha: commitSha };
 	}
 
@@ -1750,28 +2033,30 @@ export class PromotionsService {
 		credentials: PromotionGitCredentials,
 		baseCommitSha?: string,
 	): Promise<void> {
-		const manifest = await this.readRemoteManifest(input, branchName, credentials, baseCommitSha);
-		if (manifest === null) return;
-		const branch = readBranchPlacements(manifest, BRANCH_MANIFEST_PATH);
-		if (branch.workflows.length === 0 && branch.folders.length === 0) return;
+		const branch = await this.readRemotePackage(input, branchName, credentials, baseCommitSha);
+		if (branch === null) return;
+		const { inventory } = branch;
+		if (inventory.workflows.length === 0 && inventory.folders.length === 0) return;
 
 		const [owners, folders, existingProjects] = await Promise.all([
 			this.sharedWorkflowRepository.findOwnerProjectsByWorkflowIds(
-				branch.workflows.map(({ id }) => id),
+				inventory.workflows.map(({ id }) => id),
 			),
-			this.folderService.getFoldersByIds(branch.folders.map(({ folder }) => folder.id)),
-			this.projectRepository.findTypesByIds(branch.projects.map(({ id }) => id)),
+			this.folderService.getFoldersByIds(inventory.folders.map(({ folder }) => folder.id)),
+			this.projectRepository.findTypesByIds(inventory.projects.map(({ id }) => id)),
 		]);
-		const droppedWorkflows = branch.workflows.filter(({ id }) => {
+		const droppedWorkflows = inventory.workflows.filter(({ id }) => {
 			const owner = owners.get(id);
 			return owner !== undefined && owner.type !== 'team';
 		});
 		if (droppedWorkflows.length > 0) {
-			throw new BadRequestError(describeWorkflowsMovedToPersonalProjects(droppedWorkflows));
+			throw new BadRequestError(
+				describeWorkflowsMovedToPersonalProjects(droppedWorkflows, inventory.projects),
+			);
 		}
 
 		const moves = crossProjectMoves({
-			inventory: branch,
+			inventory,
 			owners,
 			folderHomes: new Map(folders.map(({ id, homeProject }) => [id, homeProject])),
 			existingProjectIds: new Set(existingProjects.map(({ id }) => id)),
@@ -1790,49 +2075,39 @@ export class PromotionsService {
 	}
 
 	/**
-	 * The branch manifest at the remote head, not the checkout on disk, which can be behind the
-	 * remote. It does not apply the import limits, which a promote never needed. `null` when the
-	 * branch holds nothing to check: the remote doesn't hold the branch (the push creates it), the
-	 * remote is empty, or the branch has no package. Any other read failure throws, so a transient
-	 * error never skips the check. With `knownHead`, a commit just fetched from the remote, it
-	 * reads that commit and skips a second fetch.
+	 * The whole package at the remote head, not the checkout on disk, which can be behind the
+	 * remote. Git checks the import limits before it reads the files. If a package file is damaged,
+	 * validation stops Promote and names the file. `null` when the branch holds nothing to check: the remote doesn't hold the branch
+	 * (the push creates it), the remote is empty, or the branch has no package. Any other read
+	 * failure throws, so a transient error never skips the check. With `knownHead`, a commit just
+	 * fetched from the remote, it reads that commit and skips a second fetch.
 	 */
-	private async readRemoteManifest(
+	private async readRemotePackage(
 		input: PromotionOperationInput,
 		branchName: string,
 		credentials: PromotionGitCredentials,
 		knownHead?: string,
-	): Promise<string | null> {
-		const paths = this.workingDirectory.paths(input.environmentId);
-		const local = { paths, branchName, environmentId: input.environmentId };
-		const commitSha =
-			knownHead ??
-			(await this.fetchManifestHead({ ...local, remoteUrl: repositoryUrl(input), credentials }));
+	): Promise<DerivedPackage | null> {
+		const operation: GitOperation = {
+			paths: this.workingDirectory.paths(input.environmentId),
+			branchName,
+			environmentId: input.environmentId,
+			remoteUrl: repositoryUrl(input),
+			credentials,
+		};
+		const commitSha = knownHead ?? (await this.fetchRemoteHead(operation));
 		if (commitSha === null) return null;
-
-		const present = await this.gitService.findPathsAtCommit({
-			...local,
-			commitSha,
-			filePaths: [BRANCH_MANIFEST_PATH],
-		});
-		if (!present.has(BRANCH_MANIFEST_PATH)) return null;
-
-		const files = await this.gitService.readFilesAtCommit({
-			...local,
-			commitSha,
-			filePaths: [BRANCH_MANIFEST_PATH],
-		});
-		return files.get(BRANCH_MANIFEST_PATH) ?? '';
+		return await this.readPackageAtCommit(operation, commitSha);
 	}
 
 	/** Fetches the branch and returns its head, or `null` when there is no branch or commit yet. */
-	private async fetchManifestHead(
+	private async fetchRemoteHead(
 		operation: Parameters<PromotionsGitService['hasRemoteBranch']>[0],
 	): Promise<string | null> {
 		try {
 			const head = await this.gitService.listBranchTree({
 				...operation,
-				pathspecs: [BRANCH_MANIFEST_PATH],
+				pathspecs: [PACKAGE_MANIFEST_PATH],
 			});
 			return head.commitSha;
 		} catch (error) {
@@ -1842,8 +2117,7 @@ export class PromotionsService {
 	}
 
 	/**
-	 * Project environments can be configured and resolved, but running a package
-	 * operation on one is not implemented. The current export and import cover the
+	 * Only a project Promote runs on a project environment. The other package operations cover the
 	 * whole instance, so this rejects before any export, import, or Git write.
 	 */
 	private assertInstanceScope(input: PromotionOperationInput, operation: string) {
@@ -1975,11 +2249,19 @@ export class PromotionsService {
 			(projectId) => confirmed.has(projectId) && !imported.has(projectId),
 		);
 
+		const deletedProjectIds: string[] = [];
 		for (const projectId of removedProjectIds) {
+			// Read for each project: a project can get its own Apply environment while another one is deleted.
+			const withOwnEnvironment = await this.resolver.findProjectIdsWithOwnEnvironment('apply');
+			if (withOwnEnvironment.has(projectId)) {
+				this.logger.info('Apply kept a project that got its own Apply environment', { projectId });
+				continue;
+			}
 			await this.projectService.deleteProject(actor, projectId, { publicApi }, ctx);
+			deletedProjectIds.push(projectId);
 		}
 
-		return { deletedProjectIds: removedProjectIds };
+		return { deletedProjectIds };
 	}
 
 	private commitAuthor(user: User): { name: string; email: string } {
@@ -2131,70 +2413,17 @@ function appliedOutcome(
 	};
 }
 
-const BRANCH_MANIFEST_PATH = `${PACKAGE_SUBFOLDER}/${MANIFEST_FILE}`;
-
 /** Leaves out the personal project's name: it holds the owner's email, and error text reaches the UI and telemetry. */
-function describeWorkflowsMovedToPersonalProjects(moved: BranchPlacements['workflows']): string {
+function describeWorkflowsMovedToPersonalProjects(
+	moved: ReadonlyArray<{ id: string; name: string; projectId: string }>,
+	projects: ReadonlyArray<{ id: string; name: string }>,
+): string {
+	const projectNames = new Map(projects.map(({ id, name }) => [id, name]));
 	const items = moved.map(
-		({ id, name, projectName }) =>
-			`"${name}" (${id}) is in a personal project here and in team project "${projectName}" on the branch`,
+		({ id, name, projectId }) =>
+			`"${name}" (${id}) is in a personal project here and in team project "${projectNames.get(projectId) ?? projectId}" on the branch`,
 	);
 	return `A promotion does not include personal projects, so these workflows would be deleted on the destination: ${items.join('; ')}. Move them back to the team project the branch holds them in, then promote again.`;
-}
-
-/** The parts of `manifest.json` that promote checks. The export leaves out an empty list. */
-const branchPlacementsSchema = z.object({
-	projects: z.array(manifestEntrySchema).optional(),
-	workflows: z.array(manifestEntrySchema).optional(),
-	folders: z.array(manifestEntrySchema).optional(),
-});
-
-type BranchPlacements = {
-	projects: Array<{ id: string; name: string }>;
-	workflows: Array<{ id: string; name: string; projectId: string; projectName: string }>;
-	folders: Array<{ projectId: string; folder: { id: string; name: string } }>;
-};
-
-/**
- * The team project of every workflow and folder that the branch manifest lists. It fails closed
- * and names the broken entry: skipping it could hide a workflow that Apply would delete.
- */
-function readBranchPlacements(raw: string | undefined, manifestPath: string): BranchPlacements {
-	let json: unknown;
-	try {
-		json = raw === undefined ? undefined : jsonParse(raw);
-	} catch {
-		json = undefined;
-	}
-	const parsed = branchPlacementsSchema.safeParse(json);
-	if (!parsed.success) {
-		const [key, index] = parsed.error.issues[0]?.path ?? [];
-		const list = typeof key === 'string' && isRecord(json) ? json[key] : undefined;
-		const entry: unknown =
-			Array.isArray(list) && typeof index === 'number' ? list[index] : undefined;
-		const id = isRecord(entry) && typeof entry.id === 'string' ? ` (id "${entry.id}")` : '';
-		const part =
-			typeof key === 'string' && typeof index === 'number'
-				? `Entry ${index + 1} of "${key}" in "${manifestPath}"`
-				: `"${manifestPath}"`;
-		throw new BadRequestError(
-			`${part} on the branch is not readable${id}, so promote can't check it for workflows and folders that moved between projects. Fix the file on the branch, then promote again.`,
-		);
-	}
-
-	const { projects = [], workflows = [], folders = [] } = parsed.data;
-	// An entry outside every project directory has no project to compare, so it is left out.
-	return {
-		projects: projects.map(({ id, name }) => ({ id, name })),
-		workflows: workflows.flatMap(({ id, name, target }) => {
-			const project = projectHolding(projects, target);
-			return project ? [{ id, name, projectId: project.id, projectName: project.name }] : [];
-		}),
-		folders: folders.flatMap(({ id, name, target }) => {
-			const project = projectHolding(projects, target);
-			return project ? [{ projectId: project.id, folder: { id, name } }] : [];
-		}),
-	};
 }
 
 /**

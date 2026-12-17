@@ -5,6 +5,7 @@
  */
 export type Provider =
 	| 'anthropic'
+	| 'aws-bedrock'
 	| 'cerebras'
 	| 'custom'
 	| 'deepinfra'
@@ -14,6 +15,7 @@ export type Provider =
 	| 'groq'
 	| 'mistral'
 	| 'openai'
+	| 'ollama'
 	| 'openrouter'
 	| 'perplexity'
 	| 'vercel'
@@ -103,8 +105,9 @@ export interface XaiThinkingConfig {
  * Resolve thinking config type from provider.
  * Known providers get their specific config; unknown providers default
  * to OpenAI-style (reasoningEffort) since most providers follow that API.
+ * Bedrock takes the Anthropic config, which applies to its Claude models only.
  */
-export type ThinkingConfigFor<P> = P extends 'anthropic' | 'google-vertex-anthropic'
+export type ThinkingConfigFor<P> = P extends 'anthropic' | 'aws-bedrock' | 'google-vertex-anthropic'
 	? AnthropicThinkingConfig
 	: P extends 'google'
 		? GoogleThinkingConfig

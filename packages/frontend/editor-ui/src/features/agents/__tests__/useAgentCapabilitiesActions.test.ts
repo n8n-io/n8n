@@ -13,7 +13,12 @@ import {
 	AGENT_TOOL_CONFIG_MODAL_KEY,
 } from '../constants';
 import { useAgentCapabilitiesActions } from '../composables/useAgentCapabilitiesActions';
-import { createAgentSkill, getSkillDetail, getNewSkillName } from '../composables/useAgentApi';
+import {
+	createAgentSkill,
+	getSkillDetail,
+	getNewSkillName,
+	updateAgentSkill,
+} from '../composables/useAgentApi';
 import {
 	SKILL_NAME_TAKEN_MESSAGE,
 	type AgentToolGuardrailConfig,
@@ -30,6 +35,7 @@ import type {
 	AgentJsonToolRef,
 	AgentResource,
 	AgentSkill,
+	WorkflowToolRef,
 } from '../types';
 
 vi.mock('@n8n/i18n', () => ({
@@ -52,6 +58,7 @@ vi.mock('../composables/useAgentApi', () => ({
 	createAgentSkill: vi.fn(),
 	getSkillDetail: vi.fn(),
 	getNewSkillName: vi.fn(),
+	updateAgentSkill: vi.fn(),
 }));
 
 const { hasScopeSpy } = vi.hoisted(() => ({
@@ -125,6 +132,8 @@ type ToolsModalData = {
 	tools: NonNullable<AgentJsonConfig['tools']>;
 	supportsToolApproval?: boolean;
 	approvalContext?: AgentHitlContext;
+	takeWorkflowToolDraft: () => { original?: WorkflowToolRef; draft: WorkflowToolRef } | undefined;
+	onWorkflowPublishHelpAccepted: (draft: WorkflowToolRef, original?: WorkflowToolRef) => void;
 	onConfirm: (payload: {
 		tools?: AgentJsonConfig['tools'];
 		mcpServers?: AgentJsonMcpServerConfig[];
@@ -135,6 +144,79 @@ type ToolsModalData = {
 describe('useAgentCapabilitiesActions — tools modal host seam', () => {
 	beforeEach(() => {
 		vi.clearAllMocks();
+	});
+
+	const workflowTool: WorkflowToolRef = {
+		type: 'workflow',
+		workflow: 'Send report',
+		workflowId: 'wf-1',
+	};
+	const workflowToolDraft: WorkflowToolRef = {
+		...workflowTool,
+		name: 'Send weekly report',
+		description: 'Use for weekly reports.',
+		allOutputs: true,
+		requireApproval: true,
+	};
+
+	it('restores a workflow draft once in Add workflow after opening Add tool', () => {
+		const { uiStore, actions, scheduleConfigUpdate } = setup();
+		const modalData = () =>
+			uiStore.modalsById[AGENT_TOOLS_MODAL_KEY].data as unknown as ToolsModalData;
+
+		actions.onOpenAddToolModal('workflows');
+		modalData().onWorkflowPublishHelpAccepted(workflowToolDraft);
+		uiStore.closeModal(AGENT_TOOLS_MODAL_KEY);
+
+		actions.onOpenAddToolModal();
+		expect(modalData().takeWorkflowToolDraft()).toBeUndefined();
+		uiStore.closeModal(AGENT_TOOLS_MODAL_KEY);
+
+		actions.onOpenAddToolModal('workflows');
+		expect(modalData().takeWorkflowToolDraft()).toEqual({ draft: workflowToolDraft });
+		expect(modalData().takeWorkflowToolDraft()).toBeUndefined();
+		expect(scheduleConfigUpdate).not.toHaveBeenCalled();
+	});
+
+	it('restores the edits when the same configured workflow tool is reopened', () => {
+		const { uiStore, actions, localConfig, scheduleConfigUpdate } = setup();
+		const otherTool = { ...workflowTool, workflowId: 'wf-2', name: 'Other tool' };
+		localConfig.value = makeConfig({ tools: [workflowTool, otherTool] });
+		const modalData = () =>
+			uiStore.modalsById[AGENT_TOOL_CONFIG_MODAL_KEY].data as unknown as {
+				draftToolRef?: WorkflowToolRef;
+				onWorkflowPublishHelpAccepted: (draft: WorkflowToolRef) => void;
+				onConfirm: (tool: WorkflowToolRef) => void;
+			};
+
+		actions.onOpenToolFromList(0);
+		modalData().onWorkflowPublishHelpAccepted(workflowToolDraft);
+		uiStore.closeModal(AGENT_TOOL_CONFIG_MODAL_KEY);
+
+		actions.onOpenToolFromList(1);
+		expect(modalData().draftToolRef).toBeUndefined();
+		uiStore.closeModal(AGENT_TOOL_CONFIG_MODAL_KEY);
+
+		actions.onOpenToolFromList(0);
+		expect(modalData().draftToolRef).toEqual(workflowToolDraft);
+		expect(scheduleConfigUpdate).not.toHaveBeenCalled();
+		modalData().onConfirm(workflowToolDraft);
+		expect(scheduleConfigUpdate).toHaveBeenCalledWith({ tools: [workflowToolDraft, otherTool] });
+	});
+
+	it('discards workflow tool drafts when switching Agents', () => {
+		const agentId = ref('first-agent');
+		const { uiStore, actions } = setup({ agentId });
+		const modalData = () =>
+			uiStore.modalsById[AGENT_TOOLS_MODAL_KEY].data as unknown as ToolsModalData;
+
+		actions.onOpenAddToolModal('workflows');
+		modalData().onWorkflowPublishHelpAccepted(workflowToolDraft);
+		uiStore.closeModal(AGENT_TOOLS_MODAL_KEY);
+		agentId.value = 'second-agent';
+
+		actions.onOpenAddToolModal('workflows');
+		expect(modalData().takeWorkflowToolDraft()).toBeUndefined();
 	});
 
 	it('routes an MCP-server confirm from the tools modal into the config update', () => {
@@ -707,6 +789,7 @@ type SkillModalData = {
 	}) => unknown;
 	onAttach?: (skill: SkillListItem) => Promise<void>;
 	onRemove?: (skillId: string) => void;
+	onMove?: (destination: string) => Promise<unknown>;
 };
 
 describe('useAgentCapabilitiesActions — localSkills host seam', () => {
@@ -1240,6 +1323,54 @@ describe('useAgentCapabilitiesActions — skill refs', () => {
 		},
 	);
 
+	describe('move from the editor', () => {
+		function openSaved() {
+			const result = setupHub();
+			result.actions.onOpenSkillFromList('tone');
+			const data = result.uiStore.modalsById[AGENT_SKILL_MODAL_KEY]
+				.data as unknown as SkillModalData;
+			return { ...result, data };
+		}
+
+		it('changes only the target, without the skill content', async () => {
+			vi.mocked(updateAgentSkill).mockResolvedValue({} as never);
+			const { data } = openSaved();
+
+			await expect(data.onMove?.('instance')).resolves.toEqual({ moved: true });
+			expect(updateAgentSkill).toHaveBeenCalledWith(
+				expect.anything(),
+				'project-1',
+				'agent-1',
+				'tone',
+				{},
+				undefined,
+				'instance',
+			);
+		});
+
+		it('gives the reason when the destination already has the name', async () => {
+			vi.mocked(updateAgentSkill).mockRejectedValue(
+				new ResponseError(SKILL_NAME_TAKEN_MESSAGE, { httpStatusCode: 409 }),
+			);
+			const { data } = openSaved();
+
+			await expect(data.onMove?.('instance')).resolves.toEqual({
+				moved: false,
+				reason: 'settings.context.skills.moveSkill.nameTaken',
+			});
+			expect(showErrorSpy).not.toHaveBeenCalled();
+		});
+
+		it('reports another failure and does not move', async () => {
+			const error = new Error('boom');
+			vi.mocked(updateAgentSkill).mockRejectedValue(error);
+			const { data } = openSaved();
+
+			await expect(data.onMove?.('project')).resolves.toEqual({ moved: false });
+			expect(showErrorSpy).toHaveBeenCalledWith(error, 'agents.builder.skills.move.error');
+		});
+	});
+
 	it('keeps the modal open with the error on the name when the name is taken', async () => {
 		vi.mocked(createAgentSkill).mockRejectedValue(
 			new ResponseError(SKILL_NAME_TAKEN_MESSAGE, { httpStatusCode: 409 }),
@@ -1479,6 +1610,7 @@ describe('useAgentCapabilitiesActions — skill refs', () => {
 			version: 1,
 			createdBy: null,
 			createdAt: '2026-10-20T00:00:00.000Z',
+			versionNote: null,
 			skill: older,
 		});
 		await flushPromises();
@@ -1561,6 +1693,7 @@ describe('useAgentCapabilitiesActions — skill refs', () => {
 				version: 1,
 				createdBy: null,
 				createdAt: '2026-10-20T00:00:00.000Z',
+				versionNote: null,
 				skill: { ...supportTone, instructions: 'Be brief.' },
 			});
 			await flushPromises();
@@ -1622,6 +1755,7 @@ describe('useAgentCapabilitiesActions — skill refs', () => {
 				version: 1,
 				createdBy: null,
 				createdAt: '2026-10-20T00:00:00.000Z',
+				versionNote: null,
 				skill: { ...supportTone, instructions: 'Be brief.' },
 			});
 			await flushPromises();
@@ -1649,6 +1783,7 @@ describe('useAgentCapabilitiesActions — skill refs', () => {
 				version: 1,
 				createdBy: null,
 				createdAt: '2026-10-20T00:00:00.000Z',
+				versionNote: null,
 				skill: { ...supportTone, instructions: 'Be brief.' },
 			});
 			await flushPromises();

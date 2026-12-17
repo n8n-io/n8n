@@ -1,5 +1,6 @@
 import { describe, expect } from 'vitest';
 import userEvent from '@testing-library/user-event';
+import { within } from '@testing-library/vue';
 import { faker } from '@faker-js/faker';
 import { createRouter, createWebHistory, RouterLink } from 'vue-router';
 import { randomInt, type ExecutionSummary, type AnnotationVote } from 'n8n-workflow';
@@ -7,7 +8,9 @@ import { useSettingsStore } from '@n8n/stores/settings.store';
 import { useUIStore } from '@/app/stores/ui.store';
 import { DEBUG_PAYWALL_MODAL_KEY } from '@/features/execution/executions/executions.constants';
 import WorkflowExecutionsPreview from './WorkflowExecutionsPreview.vue';
-import { EnterpriseEditionFeature, VIEWS } from '@/app/constants';
+import { EnterpriseEditionFeature } from '@/app/constants';
+import { VIEWS } from '@n8n/frontend-constants/views';
+import { AGENT_BUILDER_VIEW } from '@/features/agents/constants';
 import { WorkflowIdKey } from '@/app/constants/injectionKeys';
 import { useWorkflowsListStore } from '@/app/stores/workflowsList.store';
 import { useSourceControlStore } from '@/features/integrations/sourceControl.ee/sourceControl.store';
@@ -19,10 +22,44 @@ import type { ExecutionSummaryWithScopes, IExecutionResponse } from '../../execu
 import { createComponentRenderer } from '@/__tests__/render';
 import { createTestingPinia } from '@pinia/testing';
 import { mockedStore } from '@/__tests__/utils';
-import type { FrontendSettings } from '@n8n/api-types';
+import type { ExecutionAgentRun, FrontendSettings } from '@n8n/api-types';
 import { STORES } from '@n8n/stores';
 import { nextTick, computed, ref } from 'vue';
 import type { WorkflowVersion } from '@n8n/rest-api-client/api/workflowHistory';
+import { TELEMETRY_EVENT } from '@n8n/telemetry';
+import { waitFor } from '@testing-library/vue';
+import { setSelfHealingAvailability } from '@/features/shared/selfHealing/selfHealing.test.utils';
+import {
+	clearSelfHealingStatusCache,
+	useSelfHealingStatus,
+} from '@/features/shared/selfHealing/useSelfHealingStatus';
+
+const assistantReady = ref(true);
+const { startThread, track, getExecutionSelfHealingStatuses } = vi.hoisted(() => ({
+	startThread: vi.fn(),
+	track: vi.fn(),
+	getExecutionSelfHealingStatuses: vi.fn(),
+}));
+
+vi.mock('@/features/ai/instanceAi/composables/useInstanceAiAvailability', () => ({
+	useInstanceAiReady: () => assistantReady,
+}));
+
+vi.mock('@/features/ai/instanceAi/composables/useInstanceAiHandoff', async (importOriginal) => ({
+	...(await importOriginal<
+		typeof import('@/features/ai/instanceAi/composables/useInstanceAiHandoff')
+	>()),
+	useInstanceAiHandoff: () => ({ startThread, showOpenFailed: vi.fn() }),
+}));
+
+vi.mock('@n8n/composables/useTelemetry', () => ({
+	useTelemetry: () => ({ track }),
+}));
+
+vi.mock('@/features/shared/selfHealing/selfHealing.api', () => ({
+	getWorkflowSelfHealingStatuses: vi.fn(),
+	getExecutionSelfHealingStatuses,
+}));
 
 const showMessage = vi.fn();
 const showError = vi.fn();
@@ -57,6 +94,16 @@ const routes = [
 	{
 		path: '/workflow/:workflowId/history/:versionId?',
 		name: VIEWS.WORKFLOW_HISTORY,
+		component: { template: '<div></div>' },
+	},
+	{
+		path: '/inbox/assistant-results/:resultId',
+		name: 'InboxAssistantResult',
+		component: { template: '<div></div>' },
+	},
+	{
+		path: '/projects/:projectId/agents/:agentId',
+		name: AGENT_BUILDER_VIEW,
 		component: { template: '<div></div>' },
 	},
 ];
@@ -760,6 +807,230 @@ describe('WorkflowExecutionsPreview.vue', () => {
 			await userEvent.click(getByTestId('execution-debug-button'));
 
 			expect(router.currentRoute.value.path).toBe(debugPath);
+		});
+	});
+
+	describe('execution start timestamp time zone', () => {
+		beforeEach(() => {
+			vi.stubEnv('TZ', 'Europe/Berlin');
+			vi.useFakeTimers({
+				now: new Date('2026-10-27T12:00:00.000Z'),
+				toFake: ['Date'],
+			});
+		});
+
+		afterEach(() => {
+			vi.useRealTimers();
+			vi.unstubAllEnvs();
+		});
+
+		it('renders the execution header start time with the local time zone label and run duration', () => {
+			const { getByTestId } = renderComponent({
+				props: {
+					execution: {
+						...executionData,
+						status: 'error',
+						createdAt: new Date('2026-10-27T10:20:28.000Z'),
+						startedAt: new Date('2026-10-27T10:20:28.000Z'),
+						stoppedAt: new Date('2026-10-27T10:23:12.000Z'),
+					},
+				},
+			});
+
+			expect(getByTestId('execution-time').textContent?.trim()).toBe('Oct 27, 11:20:28 GMT+1');
+			expect(getByTestId('execution-preview-label').textContent?.trim()).toBe('Error');
+			expect(getByTestId('execution-preview-id').textContent).toContain('2m 44s');
+		});
+	});
+	describe('fix actions', () => {
+		const failedExecution = {
+			...executionData,
+			id: 'exec-1',
+			workflowId: 'wf-1',
+			workflowName: 'Invoice sync',
+			status: 'error',
+		} as ExecutionSummary;
+
+		beforeEach(() => {
+			clearSelfHealingStatusCache();
+			setSelfHealingAvailability();
+			assistantReady.value = true;
+			startThread.mockClear();
+			track.mockClear();
+			getExecutionSelfHealingStatuses.mockReset().mockResolvedValue({});
+			mockedStore(useWorkflowsListStore).getWorkflowById.mockReturnValue({
+				homeProject: { id: 'proj-team' },
+			} as IWorkflowDb);
+		});
+
+		it('replaces Fix with Assistant with View fix when a fix is ready', async () => {
+			getExecutionSelfHealingStatuses.mockResolvedValue({
+				'exec-1': {
+					resultId: 'res-1',
+					projectId: 'proj-1',
+					workflowId: 'wf-1',
+					outcome: 'fix_ready',
+				},
+			});
+			await useSelfHealingStatus().fetchExecutionStatuses(['exec-1']);
+			await router.push('/');
+			const { getByTestId, queryByTestId } = renderComponent({
+				props: { execution: failedExecution },
+			});
+
+			expect(queryByTestId('execution-preview-fix-with-assistant-button')).not.toBeInTheDocument();
+
+			await userEvent.click(getByTestId('execution-preview-view-fix-button'));
+
+			await waitFor(() =>
+				expect(router.currentRoute.value.fullPath).toBe(
+					'/inbox/assistant-results/res-1?projectId=proj-1&workflowId=wf-1',
+				),
+			);
+			expect(track).toHaveBeenCalledWith(
+				TELEMETRY_EVENT.SELF_HEALING.USER_CLICKED_SELF_HEALING_ENTRY_POINT,
+				{
+					source: 'execution_preview_header',
+					action: 'view_fix',
+					project_id: 'proj-1',
+					workflow_id: 'wf-1',
+					execution_id: 'exec-1',
+					result_id: 'res-1',
+				},
+			);
+		});
+
+		it('asks the Assistant to fix a failed execution that has no fix', async () => {
+			await useSelfHealingStatus().fetchExecutionStatuses(['exec-1']);
+			const { getByTestId, queryByTestId } = renderComponent({
+				props: { execution: failedExecution },
+			});
+
+			expect(queryByTestId('execution-preview-view-fix-button')).not.toBeInTheDocument();
+
+			await userEvent.click(getByTestId('execution-preview-fix-with-assistant-button'));
+
+			await waitFor(() =>
+				expect(startThread).toHaveBeenCalledWith(
+					'proj-team',
+					'The execution failed. Look into what went wrong and help me fix it.',
+					{ kind: 'prefill', prefillType: 'handoff_execution_error' },
+					{
+						source: 'execution_preview',
+						origin: 'internal',
+						sourceContext: { workflowId: 'wf-1', executionId: 'exec-1' },
+					},
+					[{ type: 'workflow', id: 'wf-1', name: 'Invoice sync', executionId: 'exec-1' }],
+				),
+			);
+		});
+
+		it.each([
+			['the execution succeeded', 'success', true],
+			['the Assistant is not ready', 'error', false],
+		] as const)('offers no fix action when %s', (_, status, ready) => {
+			assistantReady.value = ready;
+			const { queryByTestId } = renderComponent({
+				props: { execution: { ...failedExecution, status } },
+			});
+
+			expect(queryByTestId('execution-preview-fix-with-assistant-button')).not.toBeInTheDocument();
+			expect(queryByTestId('execution-preview-view-fix-button')).not.toBeInTheDocument();
+		});
+	});
+
+	describe('agent run', () => {
+		const previewPath = `/workflow/${executionData.workflowId}/executions/${executionData.id}`;
+
+		const seedAgentRun = (agentRun?: ExecutionAgentRun) => {
+			useExecutionDataStore(createExecutionDataId(executionData.id)).setExecution({
+				id: executionData.id,
+				data: { resultData: { runData: {} } },
+				agentRun,
+			} as unknown as IExecutionResponse);
+		};
+
+		beforeEach(async () => {
+			createTestingPinia({ stubActions: false });
+			await router.push(previewPath);
+		});
+
+		it('links to the agent when the viewer can open it', () => {
+			seedAgentRun({
+				status: 'found',
+				agentId: 'agent-1',
+				projectId: 'project-1',
+				name: 'Support Agent',
+				canOpen: true,
+			});
+
+			const { getByTestId } = renderComponent({ props: { execution: executionData } });
+
+			const row = getByTestId('execution-preview-agent-run');
+			expect(row).toHaveTextContent('Started by Support Agent');
+			expect(within(row).getByRole('link', { name: 'Support Agent' })).toHaveAttribute(
+				'href',
+				'/projects/project-1/agents/agent-1',
+			);
+		});
+
+		it('shows the agent name without a link when the viewer cannot open it', () => {
+			seedAgentRun({
+				status: 'found',
+				agentId: 'agent-1',
+				projectId: 'project-1',
+				name: 'Support Agent',
+				canOpen: false,
+			});
+
+			const { getByTestId } = renderComponent({ props: { execution: executionData } });
+
+			const row = getByTestId('execution-preview-agent-run');
+			expect(row).toHaveTextContent('Started by Support Agent');
+			expect(within(row).queryByRole('link')).not.toBeInTheDocument();
+		});
+
+		it('shows "Started by a deleted agent" when the agent no longer exists', () => {
+			seedAgentRun({ status: 'deleted' });
+
+			const { getByTestId } = renderComponent({ props: { execution: executionData } });
+
+			const row = getByTestId('execution-preview-agent-run');
+			expect(row).toHaveTextContent('Started by a deleted agent');
+			expect(within(row).queryByRole('link')).not.toBeInTheDocument();
+		});
+
+		it.each([
+			[
+				'a found agent',
+				{
+					status: 'found' as const,
+					agentId: 'agent-1',
+					projectId: 'project-1',
+					name: 'Support Agent',
+					canOpen: false,
+				},
+				'Started by Support Agent for Alice Ng',
+			],
+			[
+				'a deleted agent',
+				{ status: 'deleted' as const },
+				'Started by a deleted agent for Alice Ng',
+			],
+		])('names the person who asked %s', (_case, agentRun, text) => {
+			seedAgentRun({ ...agentRun, requestedBy: { name: 'Alice Ng' } });
+
+			const { getByTestId } = renderComponent({ props: { execution: executionData } });
+
+			expect(getByTestId('execution-preview-agent-run')).toHaveTextContent(text);
+		});
+
+		it('shows nothing when no agent started the execution', () => {
+			seedAgentRun(undefined);
+
+			const { queryByTestId } = renderComponent({ props: { execution: executionData } });
+
+			expect(queryByTestId('execution-preview-agent-run')).not.toBeInTheDocument();
 		});
 	});
 });

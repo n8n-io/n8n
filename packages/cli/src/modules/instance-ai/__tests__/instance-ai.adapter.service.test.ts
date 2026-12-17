@@ -70,17 +70,15 @@ import {
 	AI_GATEWAY_MANAGED_TAG,
 	CONFIG_EVALUATIONS_FLAG,
 	INSTANCE_AI_CONVERSATION_HISTORY_FLAG,
-	INSTANCE_AI_APPROVAL_MODES_FLAG,
 	INSTANCE_AI_EMPTY_PREFERENCES_NOTE_FLAG,
 	UNPUBLISHED_WORKFLOWS_REMINDER_FLAG,
 	INSTANCE_AI_NODE_USAGE_FLAG,
+	NODE_VERSION_PICKER_FLAG,
 	INSTANCE_AI_CONVERSATION_HISTORY_ENABLED_VARIANT,
 	INSTANCE_AI_DRAFT_WORKFLOW_PREVIEW_FLAG,
 	INSTANCE_AI_DRAFT_WORKFLOW_PREVIEW_ENABLED_VARIANT,
 	INSTANCE_AI_SETUP_PANEL_FLAG,
 	INSTANCE_AI_SETUP_PANEL_ENABLED_VARIANT,
-	INSTANCE_AI_CONCISE_STYLE_FLAG,
-	INSTANCE_AI_CONCISE_STYLE_ENABLED_VARIANT,
 	CONFIG_EVALUATIONS_ENABLED_VARIANT,
 	type AppResponse,
 } from '@n8n/api-types';
@@ -2019,6 +2017,7 @@ import {
 	AiPreferenceScopeFullError,
 	type AiPreferenceService,
 	ExecutionRedactionServiceProxy,
+	RestrictedNodeTypesProviderProxy,
 	WorkflowPublishGuardProxy,
 	WorkflowVersionedSettingsService,
 } from '@n8n/backend-services';
@@ -2055,10 +2054,12 @@ import type {
 	OrchestrationContext,
 } from '@n8n/instance-ai';
 
+import { trace } from '@opentelemetry/api';
+import { OtelTestProvider } from '@/modules/otel/__tests__/support/otel-test-provider';
 import { InstanceAiAdapterService } from '../instance-ai.adapter.service';
 import { InstanceAiBuilderDelegateAdapterService } from '../instance-ai-builder-delegate.adapter';
 import { InstanceAiSkillsAdapterService } from '../instance-ai-skills.adapter';
-import { SkillsGate, SkillSyncFlagGate, WorkflowsInSkillsFlagGate } from '@/modules/skills';
+import { SkillsGate, SkillSyncGate, WorkflowsInSkillsFlagGate } from '@/modules/skills';
 import { mockInstance } from '@n8n/backend-test-utils';
 import { AiPreferenceSettingsService } from '@/services/ai-preference-settings.service';
 import { WorkflowEngineDefaults } from '@/workflows/workflow-engine-defaults';
@@ -2105,9 +2106,11 @@ function createNodeAdapterServiceForTests(
 	const loadNodesAndCredentials = options?.loadNodesAndCredentials ?? {};
 
 	const service = new InstanceAiAdapterService(
-		{ error: vi.fn(), scoped: vi.fn().mockReturnThis() } as unknown as ConstructorParameters<
-			typeof InstanceAiAdapterService
-		>[0],
+		{
+			error: vi.fn(),
+			warn: vi.fn(),
+			scoped: vi.fn().mockReturnThis(),
+		} as unknown as ConstructorParameters<typeof InstanceAiAdapterService>[0],
 		globalConfigStub(),
 		{} as unknown as ConstructorParameters<typeof InstanceAiAdapterService>[2],
 		{} as unknown as ConstructorParameters<typeof InstanceAiAdapterService>[3],
@@ -2214,6 +2217,34 @@ describe('createContext models', () => {
 		const context = service.createContext(mockUser, { modelId: 'openai/gpt-6.1-sol' });
 
 		expect(context).not.toHaveProperty('utilityModelId');
+	});
+});
+
+describe('createContext node version changes gate', () => {
+	it('puts an open gate on the context', () => {
+		const { service, mockUser } = createNodeAdapterServiceForTests([]);
+
+		const context = service.createContext(mockUser, { nodeVersionChangesEnabled: true });
+
+		expect(context.nodeVersionChangesEnabled).toBe(true);
+	});
+
+	it('leaves a closed gate off the context', () => {
+		const { service, mockUser } = createNodeAdapterServiceForTests([]);
+
+		const context = service.createContext(mockUser, { nodeVersionChangesEnabled: false });
+
+		expect(context).not.toHaveProperty('nodeVersionChangesEnabled');
+	});
+
+	it('puts on the context that the chat shows the list, and leaves it off otherwise', () => {
+		const { service, mockUser } = createNodeAdapterServiceForTests([]);
+
+		expect(
+			service.createContext(mockUser, { nodeVersionChangesShownInChat: true })
+				.nodeVersionChangesShownInChat,
+		).toBe(true);
+		expect(service.createContext(mockUser, {})).not.toHaveProperty('nodeVersionChangesShownInChat');
 	});
 });
 
@@ -2527,6 +2558,75 @@ describe('createNodeAdapter', () => {
 		afterEach(() => {
 			Container.get(ModuleRegistry).settings.delete('agents');
 			vi.restoreAllMocks();
+		});
+
+		it('keeps project restrictions out of the shared node catalog', async () => {
+			const { service, mockUser } = createNodeAdapterServiceForTests(gatedNodes);
+			const restricted = service.createContext(mockUser, { projectId: 'restricted' }).nodeService;
+			const open = service.createContext(mockUser, { projectId: 'open' }).nodeService;
+			activeModules = ['agents'];
+			const reason = 'Node type "n8n-nodes-base.set" is blocked by a project policy';
+			vi.spyOn(
+				Container.get(RestrictedNodeTypesProviderProxy),
+				'getNodeTypeRestrictions',
+			).mockImplementation(async (projectId, names) =>
+				projectId === 'restricted' && names.includes('n8n-nodes-base.set')
+					? new Map([['n8n-nodes-base.set', reason]])
+					: new Map(),
+			);
+
+			expect((await restricted.listSearchable()).map((n) => n.name)).toEqual([
+				'n8n-nodes-base.messageAnAgent',
+			]);
+			expect((await restricted.listAvailable()).map((n) => n.name)).toEqual([
+				'n8n-nodes-base.messageAnAgent',
+			]);
+			expect((await restricted.getDescription('n8n-nodes-base.set')).unavailable).toBe(reason);
+			expect((await restricted.getNodeTypeDefinition?.('n8n-nodes-base.set'))?.unavailable).toBe(
+				reason,
+			);
+			expect((await open.listSearchable()).map((n) => n.name)).toContain('n8n-nodes-base.set');
+		});
+
+		it('reports each policy restriction once and omits nodes from disabled modules', async () => {
+			const { nodeService } = createNodeAdapterServiceForTests([
+				...gatedNodes,
+				{ ...gatedNodes[1], version: 2 },
+			]);
+			vi.spyOn(
+				Container.get(RestrictedNodeTypesProviderProxy),
+				'getNodeTypeRestrictions',
+			).mockResolvedValue(
+				new Map([
+					['n8n-nodes-base.set', 'Blocked by a project policy'],
+					['n8n-nodes-base.messageAnAgent', 'Blocked by an instance policy'],
+				]),
+			);
+
+			expect(await nodeService.listRestrictedNodes?.()).toEqual([
+				{
+					name: 'n8n-nodes-base.set',
+					displayName: 'Edit Fields',
+					reason: 'Blocked by a project policy',
+				},
+			]);
+		});
+
+		it('keeps node search working when the policy read fails, and reads again next time', async () => {
+			const { service, mockUser } = createNodeAdapterServiceForTests(gatedNodes);
+			const nodeService = service.createContext(mockUser, { projectId: 'restricted' }).nodeService;
+			activeModules = ['agents'];
+			const reason = 'Node type "n8n-nodes-base.set" is blocked by a project policy';
+			vi.spyOn(Container.get(RestrictedNodeTypesProviderProxy), 'getNodeTypeRestrictions')
+				.mockRejectedValueOnce(new Error('policy read failed'))
+				.mockResolvedValue(new Map([['n8n-nodes-base.set', reason]]));
+
+			expect((await nodeService.listSearchable()).map((n) => n.name)).toContain(
+				'n8n-nodes-base.set',
+			);
+			expect((await nodeService.listSearchable()).map((n) => n.name)).not.toContain(
+				'n8n-nodes-base.set',
+			);
 		});
 
 		it('offers Message an Agent while agents are enabled', async () => {
@@ -3215,6 +3315,7 @@ function createWorkflowAdapterForTests(overrides?: {
 	};
 	const mockWorkflowHistoryService = {
 		getVersion: vi.fn(),
+		updateVersionForUser: vi.fn(),
 	};
 	const mockEnterpriseWorkflowService = {
 		preventTampering: vi.fn(async (data: unknown) => data),
@@ -4720,6 +4821,7 @@ describe('createWorkflowAdapter', () => {
 		expect(mockWorkflowService.update).not.toHaveBeenCalled();
 		expect(mockWorkflowService.archive).toHaveBeenCalledWith(mockUser, 'wf-new', {
 			skipArchived: true,
+			source: 'n8n-ai',
 		});
 	});
 
@@ -4749,6 +4851,7 @@ describe('createWorkflowAdapter', () => {
 
 		expect(mockWorkflowService.archive).toHaveBeenCalledWith(mockUser, 'wf-new', {
 			skipArchived: true,
+			source: 'n8n-ai',
 		});
 		expect(mockAiBuilderTemporaryWorkflowRepository.unmark).toHaveBeenCalledWith('wf-new');
 	});
@@ -4773,6 +4876,7 @@ describe('createWorkflowAdapter', () => {
 		expect(mockWorkflowService.update).not.toHaveBeenCalled();
 		expect(mockWorkflowService.archive).toHaveBeenCalledWith(mockUser, 'wf-new', {
 			skipArchived: true,
+			source: 'n8n-ai',
 		});
 		expect(mockAiBuilderTemporaryWorkflowRepository.unmark).toHaveBeenCalledWith('wf-new');
 	});
@@ -5293,7 +5397,7 @@ describe('createWorkflowAdapter', () => {
 		expect(mockWorkflowService.archive).toHaveBeenCalledWith(
 			expect.objectContaining({ id: 'user-1' }),
 			'wf-new',
-			{ skipArchived: true },
+			{ skipArchived: true, source: 'n8n-ai' },
 		);
 		expect(mockAiBuilderTemporaryWorkflowRepository.unmark).toHaveBeenCalledWith('wf-new');
 	});
@@ -5359,6 +5463,7 @@ describe('createWorkflowAdapter', () => {
 			expect(mockWorkflowService.update).not.toHaveBeenCalled();
 			expect(mockWorkflowService.archive).toHaveBeenCalledWith(mockUser, 'wf-new', {
 				skipArchived: true,
+				source: 'n8n-ai',
 			});
 		});
 
@@ -5389,7 +5494,19 @@ describe('createWorkflowAdapter', () => {
 		});
 	});
 
-	it('unarchives a workflow', async () => {
+	it('archives a workflow as the Assistant', async () => {
+		const { adapter, mockWorkflowService } = createWorkflowAdapterForTests();
+
+		await adapter.archive('wf-1');
+
+		expect(mockWorkflowService.archive).toHaveBeenCalledWith(
+			expect.objectContaining({ id: 'user-1' }),
+			'wf-1',
+			{ skipArchived: true, source: 'n8n-ai' },
+		);
+	});
+
+	it('unarchives a workflow as the Assistant', async () => {
 		const { adapter, mockWorkflowService } = createWorkflowAdapterForTests();
 
 		await adapter.unarchive('wf-1');
@@ -5397,6 +5514,7 @@ describe('createWorkflowAdapter', () => {
 		expect(mockWorkflowService.unarchive).toHaveBeenCalledWith(
 			expect.objectContaining({ id: 'user-1' }),
 			'wf-1',
+			{ source: 'n8n-ai' },
 		);
 	});
 
@@ -5737,6 +5855,22 @@ describe('license-gated features', () => {
 			const { adapter } = createWorkflowAdapterForTests({ namedVersionsLicensed: false });
 
 			expect(adapter.updateVersion).toBeUndefined();
+		});
+
+		it('names the version as the Assistant', async () => {
+			const { adapter, mockWorkflowHistoryService, mockUser } = createWorkflowAdapterForTests({
+				namedVersionsLicensed: true,
+			});
+
+			await adapter.updateVersion?.('wf-1', 'v1', { name: 'Release' });
+
+			expect(mockWorkflowHistoryService.updateVersionForUser).toHaveBeenCalledWith(
+				mockUser,
+				'wf-1',
+				'v1',
+				{ name: 'Release' },
+				'n8n-ai',
+			);
 		});
 	});
 
@@ -6283,9 +6417,42 @@ function createRunAdapterForTests(
 	};
 }
 
+/** Runs `fn` inside an active tool call span and returns that span once it ends. */
+async function runInToolCallSpan(fn: () => Promise<unknown>) {
+	const otel = OtelTestProvider.create({ withContextManager: true });
+	try {
+		await trace.getTracer('test').startActiveSpan('execute_tool run_workflow', async (span) => {
+			try {
+				await fn();
+			} finally {
+				span.end();
+			}
+		});
+		const [span] = otel.getFinishedSpans();
+		return span;
+	} finally {
+		await otel.shutdown();
+	}
+}
+
 describe('createExecutionAdapter run()', () => {
 	beforeEach(() => {
 		vi.clearAllMocks();
+	});
+
+	it('links the started execution to the active tool call span', async () => {
+		const { adapter } = createRunAdapterForTests(
+			{ id: 'wf-1', name: 'My workflow', nodes: [] },
+			{ execution: makeExecution({ status: 'success' }) },
+		);
+
+		const span = await runInToolCallSpan(async () => await adapter.run('wf-1'));
+
+		expect(span.attributes).toMatchObject({
+			'n8n.execution.id': 'exec-1',
+			'n8n.workflow.id': 'wf-1',
+		});
+		expect(span.events.map(({ name }) => name)).toEqual(['workflow execution started']);
 	});
 
 	it('names the trigger whose output the caller injected', async () => {
@@ -8585,6 +8752,18 @@ describe('createExecutionAdapter on engine v2', () => {
 			expect(auditCalls).toHaveLength(1);
 		});
 
+		it('links the engine v2 execution to the active tool call span', async () => {
+			const { adapter } = createV2Harness();
+
+			const span = await runInToolCallSpan(async () => await adapter.run('wf-1'));
+
+			expect(span.attributes).toMatchObject({
+				'n8n.execution.id': V2_ID,
+				'n8n.workflow.id': 'wf-1',
+			});
+			expect(span.events.map(({ name }) => name)).toEqual(['workflow execution started']);
+		});
+
 		it('waits for the end of the run without polling, and reads the result from the data plane', async () => {
 			const { adapter, reader, engineV2Runs, mockActiveExecutions, mockExecutionPersistence } =
 				createV2Harness({
@@ -9047,10 +9226,20 @@ describe('createExecutionAdapter on engine v2', () => {
 						finished: true,
 						createdAt: new Date('2026-01-01T00:00:00Z'),
 						startedAt: new Date('2026-01-01T00:00:00Z'),
+						stoppedAt: new Date('2026-01-01T00:01:00Z'),
+					},
+					{
+						id: 'exec-running',
+						workflowId: 'wf-1',
+						status: 'running',
+						mode: 'manual',
+						createdAt: new Date('2026-01-01T00:00:00Z'),
+						startedAt: new Date('2026-01-01T00:00:00Z'),
+						stoppedAt: null as never,
 					},
 				],
 				nextCursor: null,
-				count: 1,
+				count: 2,
 				estimated: false,
 			});
 
@@ -9060,7 +9249,14 @@ describe('createExecutionAdapter on engine v2', () => {
 				expect.objectContaining({ workflowId: 'wf-1', range: { limit: 5 } }),
 			);
 			expect(executions).toEqual([
-				expect.objectContaining({ id: V2_ID, workflowName: 'My workflow', status: 'success' }),
+				expect.objectContaining({
+					id: V2_ID,
+					workflowName: 'My workflow',
+					status: 'success',
+					startedAt: '2026-01-01T00:00:00.000Z',
+					finishedAt: '2026-01-01T00:01:00.000Z',
+				}),
+				expect.objectContaining({ id: 'exec-running', finishedAt: undefined }),
 			]);
 			expect(mockExecutionRepository.findManyByRangeQuery).not.toHaveBeenCalled();
 		});
@@ -9374,12 +9570,16 @@ describe('resolveExperimentGates', () => {
 		const getFeatureFlags = vi.fn().mockResolvedValue(flags);
 		getFeatureFlagForInstance.mockReset();
 		// One stub for every token: the PostHog client, the module registry, and the flag gate.
-		vi.spyOn(Container, 'get').mockReturnValue({
-			getFeatureFlags,
-			getFeatureFlagForInstance,
-			isActive: () => true,
-			isEnabled: vi.fn().mockResolvedValue(customMcpServers),
-		});
+		vi.spyOn(Container, 'get').mockImplementation((token: unknown) =>
+			token === SkillSyncGate
+				? { isEnabled: false }
+				: {
+						getFeatureFlags,
+						getFeatureFlagForInstance,
+						isActive: () => true,
+						isEnabled: vi.fn().mockResolvedValue(customMcpServers),
+					},
+		);
 		return getFeatureFlags;
 	}
 
@@ -9391,10 +9591,9 @@ describe('resolveExperimentGates', () => {
 		[CONFIG_EVALUATIONS_FLAG]: CONFIG_EVALUATIONS_ENABLED_VARIANT,
 		[INSTANCE_AI_CONVERSATION_HISTORY_FLAG]: INSTANCE_AI_CONVERSATION_HISTORY_ENABLED_VARIANT,
 		[INSTANCE_AI_DRAFT_WORKFLOW_PREVIEW_FLAG]: INSTANCE_AI_DRAFT_WORKFLOW_PREVIEW_ENABLED_VARIANT,
-		[INSTANCE_AI_CONCISE_STYLE_FLAG]: INSTANCE_AI_CONCISE_STYLE_ENABLED_VARIANT,
 		[INSTANCE_AI_SETUP_PANEL_FLAG]: INSTANCE_AI_SETUP_PANEL_ENABLED_VARIANT,
 		[INSTANCE_AI_NODE_USAGE_FLAG]: true,
-		[INSTANCE_AI_APPROVAL_MODES_FLAG]: true,
+		[NODE_VERSION_PICKER_FLAG]: true,
 	};
 
 	it('resolves per-user gates with one user flag fetch', async () => {
@@ -9404,12 +9603,11 @@ describe('resolveExperimentGates', () => {
 			configEvalsEnabled: true,
 			conversationHistoryEnabled: true,
 			draftWorkflowPreviewEnabled: true,
-			conciseStyleEnabled: true,
 			setupPanelEnabled: true,
 			setupPanelVariant: 'variant',
 			nodeUsageEnabled: true,
 			folderExplorationEnabled: true,
-			approvalModesEnabled: true,
+			nodeVersionChangesEnabled: true,
 			instanceContextEnabled: true,
 			assistantSkillsEnabled: true,
 			customMcpServersEnabled: false,
@@ -9419,26 +9617,21 @@ describe('resolveExperimentGates', () => {
 		expect(getFeatureFlagForInstance).not.toHaveBeenCalled();
 	});
 
-	it.each([true, false])(
-		'reads skill sources %s from the Skill Sync gate, with the flags of the turn',
-		async (enabled) => {
-			const flags = { [INSTANCE_AI_NODE_USAGE_FLAG]: true };
-			const getFeatureFlags = vi.fn().mockResolvedValue(flags);
-			getFeatureFlagForInstance.mockReset().mockResolvedValue(false);
-			const isEnabledForFlags = vi.fn().mockReturnValue(enabled);
-			vi.spyOn(Container, 'get').mockImplementation((token: unknown) =>
-				token === SkillSyncFlagGate
-					? { isEnabledForFlags }
-					: { getFeatureFlags, getFeatureFlagForInstance },
-			);
+	it.each([true, false])('reads skill sources %s from the Skill Sync gate', async (enabled) => {
+		const flags = { [INSTANCE_AI_NODE_USAGE_FLAG]: true };
+		const getFeatureFlags = vi.fn().mockResolvedValue(flags);
+		getFeatureFlagForInstance.mockReset().mockResolvedValue(false);
+		vi.spyOn(Container, 'get').mockImplementation((token: unknown) =>
+			token === SkillSyncGate
+				? { isEnabled: enabled }
+				: { getFeatureFlags, getFeatureFlagForInstance },
+		);
 
-			const gates = await createAdapter().resolveExperimentGates(user);
+		const gates = await createAdapter().resolveExperimentGates(user);
 
-			expect(isEnabledForFlags).toHaveBeenCalledWith(flags);
-			expect(gates.skillSourcesEnabled).toBe(enabled ? true : undefined);
-			expect(getFeatureFlags).toHaveBeenCalledTimes(1);
-		},
-	);
+		expect(gates.skillSourcesEnabled).toBe(enabled ? true : undefined);
+		expect(getFeatureFlags).toHaveBeenCalledTimes(1);
+	});
 
 	it.each([true, false])('reads workflows in skills %s from its flag gate', async (enabled) => {
 		const getFeatureFlags = vi.fn().mockResolvedValue({});
@@ -9447,7 +9640,7 @@ describe('resolveExperimentGates', () => {
 		vi.spyOn(Container, 'get').mockImplementation((token: unknown) =>
 			token === WorkflowsInSkillsFlagGate
 				? { isEnabled }
-				: { getFeatureFlags, getFeatureFlagForInstance, isEnabledForFlags: () => false },
+				: { getFeatureFlags, getFeatureFlagForInstance, isEnabled: false },
 		);
 
 		const gates = await createAdapter().resolveExperimentGates(user);
@@ -9493,7 +9686,6 @@ describe('resolveExperimentGates', () => {
 			[CONFIG_EVALUATIONS_FLAG]: 'control',
 			[INSTANCE_AI_CONVERSATION_HISTORY_FLAG]: 'control',
 			[INSTANCE_AI_DRAFT_WORKFLOW_PREVIEW_FLAG]: 'control',
-			[INSTANCE_AI_CONCISE_STYLE_FLAG]: 'control',
 			[INSTANCE_AI_SETUP_PANEL_FLAG]: 'control',
 			[INSTANCE_AI_NODE_USAGE_FLAG]: false,
 		});
@@ -9502,12 +9694,10 @@ describe('resolveExperimentGates', () => {
 			configEvalsEnabled: false,
 			conversationHistoryEnabled: false,
 			draftWorkflowPreviewEnabled: false,
-			conciseStyleEnabled: false,
 			setupPanelEnabled: false,
 			setupPanelVariant: 'control',
 			nodeUsageEnabled: false,
 			folderExplorationEnabled: true,
-			approvalModesEnabled: false,
 			instanceContextEnabled: true,
 			assistantSkillsEnabled: true,
 			customMcpServersEnabled: false,
@@ -9525,17 +9715,6 @@ describe('resolveExperimentGates', () => {
 			expect(gates).not.toHaveProperty('setupPanelVariant');
 		},
 	);
-
-	// Regression guard for the shipped bug: the flag is multivariate, so a
-	// boolean `true` is not a value PostHog can return for it. Reading it as one
-	// left the gate shut at every rollout percentage.
-	it('does not open the concise style gate on a boolean true', async () => {
-		stubContainer({ ...allEnabled, [INSTANCE_AI_CONCISE_STYLE_FLAG]: true });
-
-		await expect(createAdapter().resolveExperimentGates(user)).resolves.toMatchObject({
-			conciseStyleEnabled: false,
-		});
-	});
 
 	it.each([
 		[true, true],
@@ -9561,12 +9740,12 @@ describe('resolveExperimentGates', () => {
 		});
 	});
 
-	it('opens the approval modes gate only on a boolean true', async () => {
-		stubContainer({ ...allEnabled, [INSTANCE_AI_APPROVAL_MODES_FLAG]: 'variant' });
+	it('opens the node version changes gate only on a boolean true', async () => {
+		stubContainer({ ...allEnabled, [NODE_VERSION_PICKER_FLAG]: 'variant' });
 
-		await expect(createAdapter().resolveExperimentGates(user)).resolves.toMatchObject({
-			approvalModesEnabled: false,
-		});
+		await expect(createAdapter().resolveExperimentGates(user)).resolves.not.toHaveProperty(
+			'nodeVersionChangesEnabled',
+		);
 	});
 
 	it('fails experiment gates closed when no flags resolve', async () => {
@@ -9576,11 +9755,9 @@ describe('resolveExperimentGates', () => {
 			configEvalsEnabled: false,
 			conversationHistoryEnabled: false,
 			draftWorkflowPreviewEnabled: false,
-			conciseStyleEnabled: false,
 			setupPanelEnabled: false,
 			nodeUsageEnabled: false,
 			folderExplorationEnabled: true,
-			approvalModesEnabled: false,
 			instanceContextEnabled: true,
 			assistantSkillsEnabled: true,
 			customMcpServersEnabled: false,
@@ -9595,11 +9772,9 @@ describe('resolveExperimentGates', () => {
 			configEvalsEnabled: false,
 			conversationHistoryEnabled: false,
 			draftWorkflowPreviewEnabled: false,
-			conciseStyleEnabled: false,
 			setupPanelEnabled: false,
 			nodeUsageEnabled: false,
 			folderExplorationEnabled: true,
-			approvalModesEnabled: false,
 			instanceContextEnabled: true,
 			assistantSkillsEnabled: true,
 			customMcpServersEnabled: false,
@@ -10546,6 +10721,80 @@ describe('createCredentialAdapter', () => {
 		});
 	});
 
+	describe('getCredentialFields', () => {
+		it('marks the fields that hold a secret', async () => {
+			const { credentialService } = createNodeAdapterServiceForTests([], {
+				loadNodesAndCredentials: {
+					getCredential: () => ({
+						type: {
+							name: 'httpHeaderAuth',
+							properties: [
+								{ name: 'name', displayName: 'Name', type: 'string' },
+								{
+									name: 'value',
+									displayName: 'Value',
+									type: 'string',
+									typeOptions: { password: true },
+								},
+							],
+						},
+					}),
+					knownCredentials: { httpHeaderAuth: {} },
+				},
+			});
+
+			expect(await credentialService.getCredentialFields!('httpHeaderAuth')).toEqual([
+				{
+					name: 'name',
+					displayName: 'Name',
+					type: 'string',
+					required: false,
+					description: undefined,
+				},
+				{
+					name: 'value',
+					displayName: 'Value',
+					type: 'string',
+					required: false,
+					description: undefined,
+					password: true,
+				},
+			]);
+		});
+
+		it('marks a json field whose values n8n hides', async () => {
+			const { credentialService } = createNodeAdapterServiceForTests([], {
+				loadNodesAndCredentials: {
+					getCredential: () => ({
+						type: {
+							name: 'httpCustomAuth',
+							properties: [
+								{
+									name: 'json',
+									displayName: 'JSON',
+									type: 'json',
+									typeOptions: { redactJsonLeaves: true },
+								},
+							],
+						},
+					}),
+					knownCredentials: { httpCustomAuth: {} },
+				},
+			});
+
+			expect(await credentialService.getCredentialFields!('httpCustomAuth')).toEqual([
+				{
+					name: 'json',
+					displayName: 'JSON',
+					type: 'json',
+					required: false,
+					description: undefined,
+					redactJsonLeaves: true,
+				},
+			]);
+		});
+	});
+
 	describe('getCredentialFillState', () => {
 		/** An adapter over a credential type declaring `properties` and holding `data`. */
 		const adapterFor = (
@@ -10692,7 +10941,7 @@ describe('createCredentialAdapter', () => {
 			// xAiApi takes its host from the default of the property its test URL names.
 			const types: Record<string, Record<string, unknown>> = {
 				xAiApi: {
-					displayName: 'xAi',
+					displayName: 'xAI',
 					authenticate: { type: 'generic', properties: {} },
 					properties: [{ name: 'url', default: 'https://api.x.ai/v1' }],
 					test: { request: { baseURL: '={{ $credentials.url }}', url: '/models' } },
@@ -11311,6 +11560,27 @@ describe('createContext: appService', () => {
 		expect(result).toMatchObject({ versionId: 'v2', types: '// Generated by n8n' });
 	});
 
+	it('describes a binding as the acting user with the update scope', async () => {
+		const { bindings } = mockAppsModule(true);
+		const { context, mockUser } = createDataTableAdapterForTests({ projectId: 'project-1' });
+		const workflow = { key: 'submit', kind: 'workflow' as const, workflowId: 'w1' };
+		bindings.describeBinding.mockResolvedValue({
+			...workflow,
+			name: 'Submit form',
+			published: true,
+			input: {},
+			output: {},
+		});
+
+		const result = await context.appService?.describeBinding(workflow);
+
+		expect(mockedUserHasScopes).toHaveBeenCalledWith(mockUser, ['app:update'], false, {
+			projectId: 'project-1',
+		});
+		expect(bindings.describeBinding).toHaveBeenCalledWith(mockUser, 'project-1', workflow);
+		expect(result).toEqual({ name: 'Submit form' });
+	});
+
 	it.each([
 		{ name: 'duplicate keys', baseVersionId: null, keys: ['submit', 'submit'] },
 		{ name: 'an invalid base version', baseVersionId: 'v1', keys: ['submit'] },
@@ -11334,10 +11604,15 @@ describe('createContext: appService', () => {
 			projectId: 'project-1',
 			branchReadOnly: true,
 		});
+		const workflow = { key: 'submit', kind: 'workflow' as const, workflowId: 'w1' };
 
+		await expect(context.appService?.describeBinding(workflow)).rejects.toThrow(
+			'Cannot modify apps on a protected instance.',
+		);
 		await expect(context.appService?.setBindings(APP_ID, null, [])).rejects.toThrow(
 			'Cannot modify apps on a protected instance.',
 		);
+		expect(bindings.describeBinding).not.toHaveBeenCalled();
 		expect(bindings.setBindings).not.toHaveBeenCalled();
 	});
 

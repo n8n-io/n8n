@@ -10,7 +10,7 @@
   },
   "scripts": {
     "clean": "rimraf .turbo",
-    "typecheck": "vue-tsc --noEmit",
+    "typecheck": "vize check -c vize-check.config.mjs",
     "test": "vitest run",
     "test:dev": "vitest",
     "lint": "oxlint src --quiet",
@@ -23,7 +23,7 @@
     "@n8n/design-system": "workspace:*",
     "@n8n/i18n": "workspace:*",
     "@n8n/vitest-config": "workspace:*",
-    "@pinia/testing": "^0.1.6",
+    "@pinia/testing": "catalog:frontend",
     "@testing-library/vue": "catalog:frontend",
     "lodash": "catalog:",
     "pinia": "catalog:frontend",
@@ -44,7 +44,7 @@
     "unplugin-icons": "catalog:frontend",
     "vite": "catalog:",
     "vite-svg-loader": "catalog:frontend",
-    "vue-tsc": "catalog:frontend"
+    "vize": "catalog:"
   },
   "license": "LicenseRef-n8n-sustainable-use"
 }

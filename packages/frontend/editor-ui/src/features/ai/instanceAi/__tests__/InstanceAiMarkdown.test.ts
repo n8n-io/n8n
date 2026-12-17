@@ -100,6 +100,30 @@ describe('InstanceAiMarkdown with the shared renderer', () => {
 		expect(openAgentChatPreview).not.toHaveBeenCalled();
 	});
 
+	it.each([
+		'/projects/project-1/agents/agent-1/preview',
+		'/projects/project-1/agents/agent-1?openPreview=true',
+	])('renders agent Preview links as Test in standalone AIA conversations for %s', async (href) => {
+		const openAgentChatPreview = vi.fn(() => true);
+		const { container } = renderComponent({
+			props: { content: `Try it in [Preview](${href}).` },
+			global: {
+				provide: {
+					openAgentChatPreview,
+				},
+			},
+		});
+		await flushPromises();
+		const link = container.querySelector('a');
+		expect(link?.textContent).toBe('Test');
+		expect(container.textContent).toContain('Try it in Test.');
+
+		const event = new MouseEvent('click', { cancelable: true, button: 0 });
+		link?.dispatchEvent(event);
+		expect(openAgentChatPreview).toHaveBeenCalledExactlyOnceWith('agent-1', 'project-1');
+		expect(event.defaultPrevented).toBe(true);
+	});
+
 	it('passes the artifact Preview target to the shared resource link', async () => {
 		const openAgentChatPreview = vi.fn(() => true);
 		const { container } = renderComponent({
@@ -340,6 +364,7 @@ describe('InstanceAiMarkdown with the shared renderer', () => {
 			).querySelector('a');
 			if (!link) throw new Error('expected Preview anchor');
 
+			expect(link.textContent).toBe('Test');
 			expect(link.getAttribute('href')).toBe(
 				`${base}projects/project-1/agents/agent-1?openPreview=true`,
 			);

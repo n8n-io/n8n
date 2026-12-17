@@ -1,4 +1,4 @@
-import { computed, ref, shallowRef, toValue, type MaybeRefOrGetter } from 'vue';
+import { computed, ref, shallowRef, toValue, watch, type MaybeRefOrGetter } from 'vue';
 import { isTerminalExecutionStatus } from 'n8n-workflow';
 import type { IWorkflowDb } from '@/Interface';
 import type { IExecutionResponse } from '@/features/execution/executions/executions.types';
@@ -36,10 +36,16 @@ import {
 	releaseWorkflowErrorNudge,
 	useWorkflowErrorNudge,
 } from '@/features/ai/instanceAi/workflowErrorNudge/composables/useWorkflowErrorNudge';
+import { useSelfHealingStatus } from '@/features/shared/selfHealing/useSelfHealingStatus';
 import { useLogsStore } from '@/app/stores/logs.store';
+
+/** Surface that shows the preview, sent as `source` in the open telemetry event. */
+export type ExecutionPreviewSource = 'assistant_artifact';
 
 export interface UseExecutionPreviewDocumentOptions {
 	executionId: MaybeRefOrGetter<string>;
+	/** Omit for the executions tab. */
+	source?: ExecutionPreviewSource;
 }
 
 /**
@@ -58,6 +64,7 @@ export function useExecutionPreviewDocument(options: UseExecutionPreviewDocument
 	const i18n = useI18n();
 	const toast = useToast();
 	const { triggerOnWorkflowError } = useWorkflowErrorNudge();
+	const { getExecutionStatus } = useSelfHealingStatus();
 	const telemetry = useTelemetry();
 	const externalHooks = useExternalHooks();
 	const workflowsStore = useWorkflowsStore();
@@ -96,6 +103,8 @@ export function useExecutionPreviewDocument(options: UseExecutionPreviewDocument
 
 	/** The error toast this preview showed last. */
 	let executionErrorToast: NotificationHandle | undefined;
+
+	let pendingExecutionErrorToast: (() => void) | undefined;
 
 	/**
 	 * Marks an execution as most-recently-used. `Set` preserves insertion order
@@ -170,7 +179,17 @@ export function useExecutionPreviewDocument(options: UseExecutionPreviewDocument
 		return snapshot && isTerminalExecutionStatus(snapshot.status) ? snapshot : null;
 	}
 
-	function showExecutionErrorToast(
+	function queueExecutionErrorToast(
+		executionId: string,
+		workflowId: string,
+		title: string,
+		message: Parameters<typeof toast.showMessage>[0]['message'],
+	) {
+		pendingExecutionErrorToast = () =>
+			openExecutionErrorToast(executionId, workflowId, title, message);
+	}
+
+	function openExecutionErrorToast(
 		executionId: string,
 		workflowId: string,
 		title: string,
@@ -184,7 +203,24 @@ export function useExecutionPreviewDocument(options: UseExecutionPreviewDocument
 			customClass: WORKFLOW_ERROR_NUDGE_TOAST_CUSTOM_CLASS,
 			onClose: () => releaseWorkflowErrorNudge(executionId),
 		});
-		triggerOnWorkflowError(executionId, workflowId, { reopen: true });
+		if (!getExecutionStatus(executionId)) {
+			triggerOnWorkflowError(executionId, workflowId, { reopen: true });
+		}
+	}
+
+	// A self-healing result replaces "Fix with n8n Assistant", so the preview header shows "View fix".
+	// The status can load after the toast, so withdraw the nudge then too, but only this execution's.
+	watch(
+		() => getExecutionStatus(toValue(options.executionId)),
+		(status) => {
+			if (status) releaseWorkflowErrorNudge(toValue(options.executionId));
+		},
+	);
+
+	function showExecutionErrorToast() {
+		const show = pendingExecutionErrorToast;
+		pendingExecutionErrorToast = undefined;
+		show?.();
 	}
 
 	async function load(): Promise<void> {
@@ -195,6 +231,7 @@ export function useExecutionPreviewDocument(options: UseExecutionPreviewDocument
 		loadError.value = null;
 		dismissWorkflowErrorNudge();
 		executionErrorToast?.close();
+		pendingExecutionErrorToast = undefined;
 
 		try {
 			const data =
@@ -213,21 +250,21 @@ export function useExecutionPreviewDocument(options: UseExecutionPreviewDocument
 			// the iframe loaded it: openExecution() for node-level errors, and
 			// NodeView's `open:execution` handler for workflow-level errors on
 			// unfinished executions (crashed / out-of-memory). The native preview no
-			// longer drives the canvas event bus, so we toast both here.
+			// longer drives the canvas event bus, so we queue a toast for both here.
 			const resultData = data.data?.resultData;
 			if (data.status === 'error' && resultData?.error) {
 				const { title, message } = getExecutionErrorToastConfiguration({
 					error: resultData.error,
 					lastNodeExecuted: resultData.lastNodeExecuted,
 				});
-				showExecutionErrorToast(executionId, data.workflowData.id, title, message);
+				queueExecutionErrorToast(executionId, data.workflowData.id, title, message);
 			} else if (!data.finished && resultData?.error) {
 				// Skip when a node already captured the error — it shows on the node.
 				const nodeErrorFound = Object.values(resultData.runData ?? {}).some((tasks) =>
 					tasks.some((task) => task.error),
 				);
 				if (!nodeErrorFound) {
-					showExecutionErrorToast(
+					queueExecutionErrorToast(
 						executionId,
 						data.workflowData.id,
 						i18n.baseText('nodeView.showError.workflowError'),
@@ -291,6 +328,7 @@ export function useExecutionPreviewDocument(options: UseExecutionPreviewDocument
 				workflow_id: data.workflowData.id,
 				execution_mode: data.mode,
 				execution_finished: data.finished,
+				...(options.source ? { source: options.source } : {}),
 			});
 		} catch (error) {
 			if (requestId === latestLoadRequestId) {
@@ -331,6 +369,11 @@ export function useExecutionPreviewDocument(options: UseExecutionPreviewDocument
 	function dispose() {
 		latestLoadRequestId += 1;
 
+		// The toast has no duration, so it would stay after the preview closes.
+		executionErrorToast?.close();
+		executionErrorToast = undefined;
+		pendingExecutionErrorToast = undefined;
+
 		// Every preview document shares the executions-tab workflow id. Use the
 		// tracked id rather than `documentStore.value` — the latter is nulled by a
 		// failed load, which would otherwise skip releasing the retained stores.
@@ -369,6 +412,7 @@ export function useExecutionPreviewDocument(options: UseExecutionPreviewDocument
 		loadError,
 		isProductionExecutionPreview,
 		load,
+		showExecutionErrorToast,
 		dispose,
 	};
 }

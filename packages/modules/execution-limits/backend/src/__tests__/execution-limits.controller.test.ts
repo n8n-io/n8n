@@ -23,8 +23,18 @@ describe('ExecutionLimitsController route metadata', () => {
 			'getInstanceLimit',
 			'getInstanceUsage',
 			'getProjectUsage',
+			'listProjectUsage',
 			'putInstanceLimit',
 		]);
+	});
+
+	it('registers the project usage list before any /projects/:projectId route that would match it', () => {
+		const paths = routeCases.map(({ route }) => route.path);
+		const listIndex = paths.indexOf('/projects/usage');
+		const firstMatchingIndex = paths.findIndex((path) => /^\/projects\/:[^/]+$/.test(path));
+
+		expect(listIndex).toBeGreaterThanOrEqual(0);
+		expect(firstMatchingIndex === -1 || listIndex < firstMatchingIndex).toBe(true);
 	});
 
 	it.each(routeCases)(
@@ -57,20 +67,6 @@ describe('ExecutionLimitsController handlers', () => {
 
 	beforeEach(() => {
 		vi.clearAllMocks();
-	});
-
-	it('getInstanceLimit maps instanceMaxExecutions to maxExecutions', async () => {
-		service.getSettings.mockResolvedValue({
-			periodUnit: 'month',
-			instanceMaxExecutions: 100_000,
-			defaultProjectMaxExecutions: 10_000,
-		});
-
-		expect(await controller.getInstanceLimit()).toEqual({
-			periodUnit: 'month',
-			maxExecutions: 100_000,
-			defaultProjectMaxExecutions: 10_000,
-		});
 	});
 
 	it('getInstanceUsage maps the usage and the limit to the usage DTO', async () => {
@@ -127,6 +123,7 @@ describe('ExecutionLimitsController handlers', () => {
 				maxExecutions: 50,
 				workflowExecutions: 30,
 				remaining: 20,
+				source: 'policy',
 				policyId: 'policy-1',
 				policyName: 'Team',
 			},
@@ -134,12 +131,41 @@ describe('ExecutionLimitsController handlers', () => {
 		expect(service.getProjectUsage).toHaveBeenCalledExactlyOnceWith('p1');
 	});
 
-	it('putInstanceLimit forwards fields, user id and loginId from request context', async () => {
-		service.updateSettings.mockResolvedValue({
-			periodUnit: 'week',
-			instanceMaxExecutions: 500,
-			defaultProjectMaxExecutions: 100,
+	it('listProjectUsage passes skip and take as offset and limit, and returns the count and the items', async () => {
+		service.listProjectUsage.mockResolvedValue({
+			items: [
+				{
+					projectId: 'p1',
+					usage: projectUsage('p1', 30),
+					limits: { periodUnit: 'week', maxExecutions: null, policy: { id: 'own', name: null } },
+				},
+			],
+			count: 3,
 		});
+
+		const result = await controller.listProjectUsage(mock<AuthenticatedRequest>(), undefined, {
+			skip: 2,
+			take: 1,
+		});
+
+		expect(service.listProjectUsage).toHaveBeenCalledExactlyOnceWith({ offset: 2, limit: 1 });
+		expect(result).toEqual({
+			count: 3,
+			data: [
+				expect.objectContaining({
+					projectId: 'p1',
+					maxExecutions: null,
+					remaining: null,
+					source: 'project',
+					policyId: null,
+					policyName: null,
+				}),
+			],
+		});
+	});
+
+	it('putInstanceLimit forwards fields, user id and loginId from request context', async () => {
+		service.updateInstanceLimits.mockResolvedValue({ periodUnit: 'week', maxExecutions: 500 });
 		const req = mock<AuthenticatedRequest>({
 			user: mock<User>({ id: 'user-1' }),
 			ctx: {
@@ -151,24 +177,17 @@ describe('ExecutionLimitsController handlers', () => {
 		const dto = {
 			periodUnit: 'week',
 			maxExecutions: 500,
-			defaultProjectMaxExecutions: 100,
 		} as PutInstanceExecutionLimitDto;
 
 		const result = await controller.putInstanceLimit(req, undefined, dto);
 
-		expect(service.updateSettings).toHaveBeenCalledWith(
-			{
-				periodUnit: 'week',
-				instanceMaxExecutions: 500,
-				defaultProjectMaxExecutions: 100,
-			},
-			'user-1',
-			'login-1',
+		expect(service.updateInstanceLimits).toHaveBeenCalledWith(
+			{ periodUnit: 'week', maxExecutions: 500 },
+			{ userId: 'user-1', loginId: 'login-1', publicApi: false },
 		);
 		expect(result).toEqual({
 			periodUnit: 'week',
 			maxExecutions: 500,
-			defaultProjectMaxExecutions: 100,
 		});
 	});
 });

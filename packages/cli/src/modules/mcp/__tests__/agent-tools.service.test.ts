@@ -1,5 +1,6 @@
 import type { AgentDefinitionService } from '@/modules/agents/agent-definition.service';
 import { zodToJsonSchema } from '@n8n/ai-utilities/json-schema';
+import { z } from 'zod';
 import { APPROVAL_RESUME_SCHEMA } from '@n8n/agents/tool';
 import type { AgentJsonConfig, AgentPublishHistoryItemDto } from '@n8n/api-types';
 import {
@@ -14,6 +15,7 @@ import { mockInstance, mockLogger } from '@n8n/backend-test-utils';
 import { OutboundHttp } from '@n8n/backend-network';
 import {
 	GLOBAL_MEMBER_ROLE,
+	type CredentialsRepository,
 	type OperationContext,
 	User,
 	type WorkflowRepository,
@@ -105,7 +107,11 @@ type ToolResult = {
 };
 
 type RegisteredTool = {
-	config: { description?: string; annotations?: Record<string, unknown> };
+	config: {
+		description?: string;
+		annotations?: Record<string, unknown>;
+		inputSchema?: z.ZodType | z.ZodRawShape;
+	};
 	handler: (input: Record<string, unknown>, extra: { signal: AbortSignal }) => Promise<ToolResult>;
 };
 
@@ -257,6 +263,7 @@ describe('McpAgentToolsService', () => {
 			// Experiment cleanup (123_surface_mcp_to_claude_trial_users)
 			mock<EventService>(),
 			// EOF Experiment cleanup
+			mock<CredentialsRepository>(),
 		);
 		const localCredentialsService = mock<CredentialsService>();
 		const workflowRepository = mock<WorkflowRepository>();
@@ -1307,6 +1314,25 @@ describe('McpAgentToolsService', () => {
 	});
 
 	describe('call_agent', () => {
+		it('validates an approval request and builds its JSON Schema, as the MCP SDK does', () => {
+			const shape = tools.get('call_agent')?.config.inputSchema;
+			expect(shape).toBeDefined();
+			if (!shape) return;
+			const schema = shape instanceof z.ZodType ? shape : z.object(shape);
+
+			const result = schema.safeParse({
+				agentId: 'agent-1',
+				request: {
+					type: 'approval',
+					approved: true,
+					continuation: { runId: 'run-1', toolCallId: 'call-1', sessionId: 's-1', response: 'Ok' },
+				},
+			});
+
+			expect(result.success).toBe(true);
+			expect(() => z.toJSONSchema(schema, { io: 'input' })).not.toThrow();
+		});
+
 		it('starts a new session when the sessionId is not found', async () => {
 			userHasScopesMock.mockImplementation(async (_user, scopes) =>
 				scopes.includes('agent:execute'),
@@ -2076,7 +2102,7 @@ describe('McpAgentToolsService', () => {
 	});
 
 	describe('discover_agent_assets', () => {
-		it('returns a provider summary for kind=models without a provider', async () => {
+		it('lists Ollama as a provider that needs a credential, without a static model count', async () => {
 			outboundHttp.transport.mockReturnValue({ asCustomFetch: () => vi.fn() } as never);
 			const result = await callTool('discover_agent_assets', {
 				projectId: 'project-1',
@@ -2087,8 +2113,16 @@ describe('McpAgentToolsService', () => {
 				ok: true,
 				kind: 'models',
 				data: {
-					providers: [{ provider: 'openai', name: 'OpenAI', modelCount: 2 }],
-					hint: expect.stringContaining('provider'),
+					providers: [
+						{ provider: 'openai', name: 'OpenAI', modelCount: 2 },
+						{
+							provider: 'ollama',
+							name: 'Ollama',
+							requiresCredential: true,
+							credentialType: 'ollamaApi',
+						},
+					],
+					hint: expect.stringContaining('list_credentials'),
 				},
 			});
 		});

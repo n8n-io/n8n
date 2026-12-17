@@ -1,5 +1,6 @@
 import type { Logger } from '@n8n/backend-common';
-import type { EventService, Jwk, OAuthDiscoveryClient } from '@n8n/backend-services';
+import type { OutboundHttp } from '@n8n/backend-network';
+import { OAuthDiscoveryClient, type EventService, type Jwk } from '@n8n/backend-services';
 import {
 	migrateToLatest,
 	trustedSourceConfigSchemaFor,
@@ -8,6 +9,7 @@ import {
 	type ManagedBy,
 	type TrustedSource,
 } from '@n8n/inbound-auth';
+import { generateKeyPairSync } from 'node:crypto';
 import { mock } from 'vitest-mock-extended';
 
 import {
@@ -79,6 +81,23 @@ function source(overrides: SourceOverrides = {}): TrustedSource {
 	};
 }
 
+/** A source that the SAML settings save created: it verifies no token. */
+function samlSource(): TrustedSource {
+	return {
+		...source(),
+		type: 'saml',
+		config: migrateToLatest(
+			trustedSourceConfigSchemaFor('admin').parse({
+				version: 3,
+				authentication: { type: 'saml' },
+				surfaces: { 'sso-login': {} },
+				'sso-login': { saml: { enabled: true, metadata: '<md:EntityDescriptor/>' } },
+			}),
+			{ managedBy: 'admin' },
+		),
+	};
+}
+
 /** The third argument of the single `recordDiscovery` call. */
 function recorded() {
 	expect(store.recordDiscovery).toHaveBeenCalledTimes(1);
@@ -142,6 +161,19 @@ describe('TrustedSourceDiscoveryService', () => {
 						{ kind: 'jwks', fetchedAt: NOW.toISOString(), url: `${issuer}/oidc/keys`, keys },
 					],
 				},
+				status: 'healthy',
+				lastError: null,
+			});
+		});
+
+		it('marks a source of the SAML type healthy without a request, because it has nothing to discover', async () => {
+			await refresh(samlSource());
+
+			expect(client.fetchOpenIdConfiguration).not.toHaveBeenCalled();
+			expect(client.fetchOAuth2ServerMetadata).not.toHaveBeenCalled();
+			expect(client.fetchJwks).not.toHaveBeenCalled();
+			expect(recorded()).toEqual({
+				metadata: { version: 1, documents: [] },
 				status: 'healthy',
 				lastError: null,
 			});
@@ -332,6 +364,308 @@ describe('TrustedSourceDiscoveryService', () => {
 		});
 	});
 
+	// The real client, with one fake fetch for each transport: the tests see which network rules
+	// each URL was fetched with.
+	describe('network rules', () => {
+		const ssoIssuer = 'http://idp.internal:8080/realms/n8n';
+		const ssoEndpoint = `${ssoIssuer}/.well-known/openid-configuration`;
+		const ssoCerts = `${ssoIssuer}/certs`;
+		// Real key material: the client checks each key with `createPublicKey`.
+		const jwk = {
+			...generateKeyPairSync('rsa', { modulusLength: 2048 }).publicKey.export({ format: 'jwk' }),
+			kid: 'k1',
+			alg: 'RS256',
+		};
+
+		/** The body that each URL answers. Any other URL answers 404. */
+		const network = new Map<string, unknown>();
+		const serve = (url: string, body: unknown) => network.set(new URL(url).href, body);
+		const urlOf = (input: RequestInfo | URL) =>
+			input instanceof Request ? input.url : input.toString();
+		const answer = async (input: RequestInfo | URL) => {
+			const body = network.get(new URL(urlOf(input)).href);
+			return body === undefined ? new Response(null, { status: 404 }) : Response.json(body);
+		};
+		const strictFetch = vi.fn<typeof globalThis.fetch>();
+		const ssoFetch = vi.fn<typeof globalThis.fetch>();
+		const requested = (fetch: typeof strictFetch) =>
+			fetch.mock.calls.map(([input]) => urlOf(input));
+		const outboundHttp = mock<OutboundHttp>();
+
+		const refresh = async (src: TrustedSource) => {
+			store.getById.mockResolvedValue(src);
+			await service.refresh(src.id);
+		};
+		const kinds = () => recorded().metadata?.documents.map((document) => document.kind);
+
+		/** A source that the OIDC settings save wrote. The trusted-sources API cannot write one. */
+		function ssoSource({
+			discoveryEndpoint,
+			discovery,
+			...overrides
+		}: Partial<Omit<TrustedSource, 'config'>> & {
+			discoveryEndpoint: string;
+			discovery?: Record<string, unknown>;
+		}): TrustedSource {
+			return {
+				...source(overrides),
+				config: migrateToLatest(
+					trustedSourceConfigSchemaFor('admin').parse({
+						version: 3,
+						authentication: { type: 'oauth2', ...(discovery && { discovery }) },
+						surfaces: { 'sso-login': { audiences: ['sso-client'] } },
+						'sso-login': {
+							oidc: {
+								enabled: true,
+								discoveryEndpoint,
+								clientId: 'sso-client',
+								clientSecret: 'sso-secret',
+							},
+						},
+					}),
+					{ managedBy: 'admin' },
+				),
+			};
+		}
+
+		beforeEach(() => {
+			network.clear();
+			strictFetch.mockImplementation(answer);
+			ssoFetch.mockImplementation(answer);
+			outboundHttp.transport.mockImplementation((options) => {
+				const policy = options?.useDefaultSsrfPolicy;
+				const fetch =
+					policy === 'enforced' ? strictFetch : policy === 'unsafe' ? ssoFetch : undefined;
+				if (!fetch) throw new Error(`Unexpected SSRF policy "${policy}"`);
+				return { asCustomFetch: () => fetch, getDispatcher: vi.fn(), getNodeAgent: vi.fn() };
+			});
+			service = new TrustedSourceDiscoveryService(
+				logger,
+				store,
+				new OAuthDiscoveryClient(outboundHttp),
+				localServer,
+				eventService,
+			);
+		});
+
+		it('makes a source with an internal http SSO provider healthy through the SSO transport', async () => {
+			const document = {
+				issuer: ssoIssuer,
+				jwks_uri: ssoCerts,
+				authorization_endpoint: `${ssoIssuer}/auth`,
+				token_endpoint: `${ssoIssuer}/token`,
+			};
+			serve(ssoEndpoint, document);
+			serve(ssoCerts, { keys: [jwk] });
+
+			// Auto mode, as the SSO save writes it for an http provider.
+			await refresh(ssoSource({ issuer: ssoIssuer, discoveryEndpoint: ssoEndpoint }));
+
+			expect(requested(ssoFetch)).toEqual([ssoEndpoint, ssoCerts]);
+			expect(requested(strictFetch)).toEqual([]);
+			expect(recorded()).toEqual({
+				metadata: {
+					version: 1,
+					documents: [
+						{ kind: 'openid-configuration', fetchedAt: NOW.toISOString(), document },
+						{ kind: 'jwks', fetchedAt: NOW.toISOString(), url: ssoCerts, keys: [jwk] },
+					],
+				},
+				status: 'healthy',
+				lastError: null,
+			});
+		});
+
+		it('fetches a stored metadata URL that is the SSO endpoint only once, through the SSO transport', async () => {
+			// The SSO save keeps the endpoint as entered and writes the metadata URL normalized.
+			const endpoint = 'https://IdP.example/.well-known/openid-configuration';
+			serve(endpoint, { issuer, jwks_uri: `${issuer}/certs` });
+			serve(`${issuer}/certs`, { keys: [jwk] });
+
+			await refresh(
+				ssoSource({
+					discoveryEndpoint: endpoint,
+					discovery: {
+						mode: 'manual',
+						metadataUrl: 'https://idp.example/.well-known/openid-configuration',
+					},
+				}),
+			);
+
+			expect(requested(ssoFetch)).toEqual([endpoint, 'https://idp.example/certs']);
+			expect(requested(strictFetch)).toEqual([]);
+			expect(recorded()).toMatchObject({ status: 'healthy', lastError: null });
+			expect(kinds()).toEqual(['openid-configuration', 'jwks']);
+		});
+
+		it('fetches the metadata URL from the API through the strict transport and takes the keys only from the SSO document', async () => {
+			const endpoint = `${issuer}/.well-known/openid-configuration`;
+			const ssoDocument = { issuer, jwks_uri: `${issuer}/sso-keys` };
+			const apiDocument = { issuer, jwks_uri: `${issuer}/api-document-keys` };
+			serve(endpoint, ssoDocument);
+			serve(`${issuer}/api-metadata`, apiDocument);
+			serve(`${issuer}/sso-keys`, { keys: [jwk] });
+			serve(`${issuer}/api-keys`, { keys: [jwk] });
+
+			await refresh(
+				ssoSource({
+					discoveryEndpoint: endpoint,
+					discovery: {
+						mode: 'manual',
+						metadataUrl: `${issuer}/api-metadata`,
+						jwksUri: `${issuer}/api-keys`,
+					},
+				}),
+			);
+
+			expect(requested(strictFetch)).toEqual([`${issuer}/api-metadata`]);
+			expect(requested(ssoFetch)).toEqual([endpoint, `${issuer}/sso-keys`]);
+			expect(recorded()).toEqual({
+				metadata: {
+					version: 1,
+					documents: [
+						{ kind: 'openid-configuration', fetchedAt: NOW.toISOString(), document: ssoDocument },
+						{
+							kind: 'oauth2-authorization-server',
+							fetchedAt: NOW.toISOString(),
+							document: apiDocument,
+						},
+						{ kind: 'jwks', fetchedAt: NOW.toISOString(), url: `${issuer}/sso-keys`, keys: [jwk] },
+					],
+				},
+				status: 'healthy',
+				lastError: null,
+			});
+		});
+
+		it('records an error when the SSO document names no JWKS, also when the API names one', async () => {
+			const endpoint = `${issuer}/.well-known/openid-configuration`;
+			serve(endpoint, { issuer });
+			serve(`${issuer}/api-metadata`, { issuer, jwks_uri: `${issuer}/api-document-keys` });
+			serve(`${issuer}/api-document-keys`, { keys: [jwk] });
+			serve(`${issuer}/api-keys`, { keys: [jwk] });
+
+			await refresh(
+				ssoSource({
+					discoveryEndpoint: endpoint,
+					discovery: {
+						mode: 'manual',
+						metadataUrl: `${issuer}/api-metadata`,
+						jwksUri: `${issuer}/api-keys`,
+					},
+				}),
+			);
+
+			expect(recorded()).toEqual({
+				status: 'error',
+				lastError: `Issuer "${issuer}" has no jwks_uri`,
+			});
+			expect(requested(strictFetch)).toEqual([`${issuer}/api-metadata`]);
+			expect(requested(ssoFetch)).toEqual([endpoint]);
+		});
+
+		it('refuses an http metadata URL on a source with the SSO login', async () => {
+			const endpoint = `${issuer}/.well-known/openid-configuration`;
+			serve(endpoint, { issuer, jwks_uri: `${issuer}/certs` });
+			serve(`${issuer}/certs`, { keys: [jwk] });
+			const src = ssoSource({ discoveryEndpoint: endpoint });
+			const { authentication } = src.config;
+			if (authentication.type !== 'oauth2') throw new Error('expected an oauth2 source');
+			// The API schema refuses this URL. The client refuses it too, for a row written another way.
+			const withHttpUrl: TrustedSource = {
+				...src,
+				config: {
+					...src.config,
+					authentication: {
+						...authentication,
+						discovery: { mode: 'manual', metadataUrl: `${ssoIssuer}/api-metadata` },
+					},
+				},
+			};
+
+			await refresh(withHttpUrl);
+
+			expect(recorded()).toEqual({
+				status: 'error',
+				lastError: `Metadata URL "${ssoIssuer}/api-metadata" must use https`,
+			});
+			expect(requested(strictFetch)).toEqual([]);
+			expect(requested(ssoFetch)).toEqual([endpoint]);
+		});
+
+		it('refuses a metadata URL from the API on a source whose SSO provider has an http issuer', async () => {
+			serve(ssoEndpoint, { issuer: ssoIssuer, jwks_uri: ssoCerts });
+			serve(ssoCerts, { keys: [jwk] });
+
+			await refresh(
+				ssoSource({
+					issuer: ssoIssuer,
+					discoveryEndpoint: ssoEndpoint,
+					discovery: { mode: 'manual', metadataUrl: 'https://idp.example/api-metadata' },
+				}),
+			);
+
+			// The strict rules check the issuer too, so only the SSO document is fetched.
+			expect(recorded()).toEqual({
+				status: 'error',
+				lastError: `Issuer "${ssoIssuer}" must use https`,
+			});
+			expect(requested(strictFetch)).toEqual([]);
+			expect(requested(ssoFetch)).toEqual([ssoEndpoint]);
+		});
+
+		it('sends every request of a source without the SSO login through the strict transport', async () => {
+			serve(`${issuer}/.well-known/openid-configuration`, { issuer, jwks_uri: `${issuer}/keys` });
+			serve(`${issuer}/keys`, { keys: [jwk] });
+
+			await refresh(source());
+
+			expect(requested(strictFetch)).toEqual([
+				`${issuer}/.well-known/openid-configuration`,
+				`${issuer}/.well-known/oauth-authorization-server`,
+				`${issuer}/keys`,
+			]);
+			expect(requested(ssoFetch)).toEqual([]);
+			expect(recorded()).toMatchObject({ status: 'healthy', lastError: null });
+		});
+
+		it('refuses the http issuer of a source without the SSO login', async () => {
+			await refresh(source({ issuer: ssoIssuer }));
+
+			expect(recorded()).toEqual({
+				status: 'error',
+				lastError: `Issuer "${ssoIssuer}" must use https`,
+			});
+			expect(requested(strictFetch)).toEqual([]);
+			expect(requested(ssoFetch)).toEqual([]);
+		});
+
+		it('records an error when the SSO document names another issuer', async () => {
+			serve(ssoEndpoint, { issuer: 'http://idp.internal:8080/realms/other', jwks_uri: ssoCerts });
+			serve(ssoCerts, { keys: [jwk] });
+
+			await refresh(ssoSource({ issuer: ssoIssuer, discoveryEndpoint: ssoEndpoint }));
+
+			expect(recorded()).toEqual({
+				status: 'error',
+				lastError: `Metadata from "${ssoEndpoint}" names issuer "http://idp.internal:8080/realms/other", expected "${ssoIssuer}"`,
+			});
+			expect(requested(ssoFetch)).toEqual([ssoEndpoint]);
+			expect(requested(strictFetch)).toEqual([]);
+		});
+
+		it('records an error when the SSO endpoint offers no document', async () => {
+			await refresh(ssoSource({ issuer: ssoIssuer, discoveryEndpoint: ssoEndpoint }));
+
+			expect(recorded()).toEqual({
+				status: 'error',
+				lastError: `Discovery endpoint "${ssoEndpoint}" offers no document`,
+			});
+			expect(requested(ssoFetch)).toEqual([ssoEndpoint]);
+			expect(requested(strictFetch)).toEqual([]);
+		});
+	});
+
 	describe('healthy event', () => {
 		const refresh = async (src: TrustedSource) => {
 			store.getById.mockResolvedValue(src);
@@ -365,11 +699,23 @@ describe('TrustedSourceDiscoveryService', () => {
 				arrange: () => source({ status: 'healthy' }),
 			},
 			{
-				when: 'discovery fails',
+				when: 'discovery fails again for a source in error',
 				recorded: 'error',
 				arrange: () => {
 					client.fetchJwks.mockRejectedValue(new Error('JWKS unreachable'));
-					return source();
+					return source({ status: 'error' });
+				},
+			},
+			{
+				when: 'discovery fails for a system-managed source',
+				recorded: 'error',
+				arrange: () => {
+					localServer.getMetadata.mockRejectedValue(new Error('No local authorization server'));
+					return source({
+						managedBy: 'system',
+						status: 'healthy',
+						authentication: { keys: { kind: 'local-keystore' } },
+					});
 				},
 			},
 			{
@@ -379,6 +725,11 @@ describe('TrustedSourceDiscoveryService', () => {
 					store.recordDiscovery.mockResolvedValue(false);
 					return source();
 				},
+			},
+			{
+				when: 'the source is of the SAML type',
+				recorded: 'healthy',
+				arrange: samlSource,
 			},
 			{
 				when: 'the source is system-managed',
@@ -456,6 +807,62 @@ describe('TrustedSourceDiscoveryService', () => {
 				'Could not write the discovery result of a trusted source',
 				{ id: src.id, error },
 			);
+			expect(eventService.emit).not.toHaveBeenCalled();
+		});
+	});
+
+	describe('unhealthy event', () => {
+		const refresh = async (src: TrustedSource) => {
+			store.getById.mockResolvedValue(src);
+			await service.refresh(src.id);
+		};
+
+		it.each(['unchecked', 'healthy'] as const)(
+			'emits trusted-source-unhealthy once when a %s admin source fails discovery',
+			async (status) => {
+				client.fetchJwks.mockRejectedValue(new Error('JWKS at "x" has no usable signing keys'));
+				const src = source({ status });
+
+				await refresh(src);
+
+				expect(eventService.emit).toHaveBeenCalledTimes(1);
+				expect(eventService.emit).toHaveBeenCalledWith('trusted-source-unhealthy', {
+					sourceId: src.id,
+					reason: 'invalid_metadata',
+				});
+			},
+		);
+
+		it('names a failed request as the reason', async () => {
+			client.fetchOpenIdConfiguration.mockRejectedValue(
+				new Error(
+					'Request to "https://idp.example/.well-known/openid-configuration" failed: ECONNREFUSED',
+				),
+			);
+			const src = source({ status: 'healthy' });
+
+			await refresh(src);
+
+			expect(eventService.emit).toHaveBeenCalledWith('trusted-source-unhealthy', {
+				sourceId: src.id,
+				reason: 'request_failed',
+			});
+		});
+
+		it('keeps the reason out of the discovery result that the store records', async () => {
+			client.fetchJwks.mockRejectedValue(new Error('JWKS unreachable'));
+
+			await refresh(source());
+
+			expect(recorded()).toEqual({ status: 'error', lastError: 'JWKS unreachable' });
+		});
+
+		it('emits nothing when the lease was lost before the error was written', async () => {
+			client.fetchJwks.mockRejectedValue(new Error('JWKS unreachable'));
+			store.recordDiscovery.mockResolvedValue(false);
+
+			await refresh(source({ status: 'healthy' }));
+
 			expect(eventService.emit).not.toHaveBeenCalled();
 		});
 	});

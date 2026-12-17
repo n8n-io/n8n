@@ -1,6 +1,6 @@
 import { Config, Env, ExecutionsConfig, readEnvValue } from '@n8n/config';
 import { createHash } from 'node:crypto';
-import { z } from 'zod';
+import { z } from 'zod/v3';
 
 import { InstanceSettings, type DeploymentStateRepo } from '@/instance-settings';
 import { StorageConfig } from '@/storage.config';
