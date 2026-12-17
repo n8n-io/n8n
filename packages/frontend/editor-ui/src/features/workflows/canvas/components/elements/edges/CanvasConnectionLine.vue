@@ -6,8 +6,10 @@ import { computed, onMounted, ref, useCssModule } from 'vue';
 import { getEdgeRenderData } from './utils';
 import { useCanvas } from '../../../composables/useCanvas';
 import { NodeConnectionTypes } from 'n8n-workflow';
-import { parseCanvasConnectionHandleString } from '../../../canvas.utils';
-import { getHandleEdgePosition } from '@/features/workflows/canvas/canvas.utils';
+import {
+	getHandleEdgePosition,
+	parseCanvasConnectionHandleString,
+} from '@/features/workflows/canvas/canvas.utils';
 
 const props = defineProps<ConnectionLineProps>();
 
