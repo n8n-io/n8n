@@ -1,0 +1,20 @@
+scripts/i18n/extract-node-translations/README.md
+  s_7a3145f219cab7::t_4c59e1b0a9b58a 36
+  s_7a3145f219cab7::t_7305da65f09840 26-27,33
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "d7b9450a3eb8410fcc69cdfd796b3253a6a06b59",
+  "prompts": {},
+  "sessions": {
+    "s_7a3145f219cab7": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "b0460607-f54b-4bb5-9909-ae40619fd996",
+        "model": "claude-sonnet-5-5"
+      },
+      "human_author": "Sam Wooler <swooler592@gmail.com>"
+    }
+  }
+}
