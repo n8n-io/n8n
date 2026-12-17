@@ -265,7 +265,7 @@ describe('PromotionProjectEnvironmentsView', () => {
 			'Add a project environment to give team projects their own repository and branch.',
 		);
 		await userEvent.click(within(empty).getByRole('button', { name: 'Add project environment' }));
-		await userEvent.click(await screen.findByRole('menuitem', { name: 'Apply' }));
+		await userEvent.click(await screen.findByRole('menuitem', { name: /^Apply/ }));
 
 		expect(push).toHaveBeenCalledWith({
 			name: PROMOTIONS_PROJECT_ENVIRONMENT_ADD_VIEW,
@@ -298,7 +298,7 @@ describe('PromotionProjectEnvironmentsView', () => {
 		renderView();
 
 		await userEvent.click(await screen.findByRole('button', { name: 'Add project environment' }));
-		await userEvent.click(await screen.findByRole('menuitem', { name: 'Promote' }));
+		await userEvent.click(await screen.findByRole('menuitem', { name: /^Promote/ }));
 		expect(push).toHaveBeenCalledWith({
 			name: PROMOTIONS_PROJECT_ENVIRONMENT_ADD_VIEW,
 			params: { direction: 'promote' },
