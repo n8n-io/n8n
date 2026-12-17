@@ -128,6 +128,9 @@ function setup(options: { worker?: boolean } = {}) {
 		planService,
 		systemAgents,
 		systemAgentExecution,
+		mock(),
+		mock({ dispatchEnabled: false }),
+		mock(),
 	);
 
 	return {

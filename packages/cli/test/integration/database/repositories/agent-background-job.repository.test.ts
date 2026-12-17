@@ -1322,6 +1322,9 @@ describe('AgentBackgroundJobRepository', () => {
 			mock<AgentPlanService>(),
 			new SystemAgentRegistry(),
 			mock<SystemAgentExecutionService>(),
+			mock(),
+			mock({ dispatchEnabled: false }),
+			mock(),
 		);
 
 		await wakeService.attemptWake('thread-1');
@@ -1410,6 +1413,9 @@ describe('AgentBackgroundJobRepository', () => {
 				planService,
 				new SystemAgentRegistry(),
 				mock<SystemAgentExecutionService>(),
+				mock(),
+				mock({ dispatchEnabled: false }),
+				mock(),
 			);
 			Container.set(AgentWakeService, wakeService);
 
