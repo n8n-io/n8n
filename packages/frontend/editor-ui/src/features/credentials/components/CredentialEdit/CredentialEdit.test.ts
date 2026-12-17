@@ -1953,6 +1953,42 @@ describe('CredentialEdit', () => {
 			return { credentialsStore, pinia, uiStore };
 		};
 
+		// IAM-1939: A user can click outside the dialog to dismiss a password manager popup.
+		test('does not discard an unsaved token when the user clicks the dialog overlay', async () => {
+			const { pinia, uiStore } = setupNewCredential({
+				name: 'testApi',
+				displayName: 'Test API',
+				properties: [
+					{
+						name: 'accessToken',
+						displayName: 'Access Token',
+						type: 'string',
+						typeOptions: { password: true },
+						placeholder: 'Enter token',
+						default: '',
+						required: true,
+					},
+				],
+			});
+			const view = renderComponent({
+				props: { activeId: 'testApi', modalName: CREDENTIAL_EDIT_MODAL_KEY, mode: 'new' },
+				pinia,
+			});
+			const save = await view.findByRole('button', { name: 'Save' });
+			expect(save).toBeDisabled();
+			await userEvent.type(await view.findByPlaceholderText('Enter token'), 'draft-token');
+			await waitFor(() => expect(save).toBeEnabled());
+
+			const overlay = document.querySelector('[data-dialog-overlay]');
+			if (!overlay) throw new Error('Dialog overlay was not rendered');
+			await confirmMock.withImplementation(
+				async () => 'confirm', // Keep editing if prompted.
+				() => userEvent.click(overlay),
+			);
+
+			expect(uiStore.closeModal).not.toHaveBeenCalledWith(CREDENTIAL_EDIT_MODAL_KEY);
+		});
+
 		it.each([
 			{ agentUi: true, accepted: true },
 			{ agentUi: true, accepted: false },
