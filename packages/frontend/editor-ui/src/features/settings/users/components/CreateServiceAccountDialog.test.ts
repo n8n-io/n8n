@@ -6,10 +6,17 @@ import CreateServiceAccountDialog from '@/features/settings/users/components/Cre
 
 const api = vi.hoisted(() => ({
 	createServiceAccount: vi.fn(),
+	createServiceAccountCredential: vi.fn(),
 }));
 vi.mock('@n8n/rest-api-client', async (importOriginal) => ({
 	...(await importOriginal<object>()),
 	...api,
+}));
+
+const router = vi.hoisted(() => ({ push: vi.fn() }));
+vi.mock('vue-router', async (importOriginal) => ({
+	...(await importOriginal<typeof import('vue-router')>()),
+	useRouter: () => router,
 }));
 
 // N8nDialog teleports out of the tree (Reka UI's DialogPortal), so replace it with an inline
@@ -74,17 +81,24 @@ describe('CreateServiceAccountDialog', () => {
 		expect(screen.queryByTestId('service-account-name-error')).not.toBeInTheDocument();
 	});
 
-	it('creates the account, closes and tells the list to reload', async () => {
+	it('creates the account without a secret, and opens its page', async () => {
 		const { emitted } = renderComponent();
 
 		await fillAndSubmit();
 
-		await waitFor(() => expect(emitted().created).toHaveLength(1));
+		await waitFor(() =>
+			expect(router.push).toHaveBeenCalledWith({
+				name: 'ServiceAccountSettings',
+				params: { serviceAccountId: 'sa-1' },
+			}),
+		);
 		expect(api.createServiceAccount).toHaveBeenCalledWith(expect.anything(), {
 			name: 'Deploy bot',
 			description: undefined,
 			role: 'global:member',
 		});
+		// The admin generates the secret on the page of the account.
+		expect(api.createServiceAccountCredential).not.toHaveBeenCalled();
 		expect(toast.showToast).toHaveBeenCalledWith(
 			expect.objectContaining({ title: 'Service account created', message: 'Deploy bot' }),
 		);
@@ -113,6 +127,7 @@ describe('CreateServiceAccountDialog', () => {
 				'Couldn’t create the service account',
 			),
 		);
+		expect(router.push).not.toHaveBeenCalled();
 		expect(emitted().created).toBeUndefined();
 		expect(emitted()['update:open']).toBeUndefined();
 	});

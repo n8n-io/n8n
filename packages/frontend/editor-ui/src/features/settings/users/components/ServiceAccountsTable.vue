@@ -2,12 +2,14 @@
 import { computed } from 'vue';
 import dateformat from 'dateformat';
 import type { ServiceAccountResponse } from '@n8n/api-types';
-import { N8nBadge, N8nIcon, N8nText } from '@n8n/design-system';
+import { N8nBadge, N8nIcon, N8nLink, N8nText } from '@n8n/design-system';
 import { N8nDataTableServer } from '@n8n/design-system/legacy';
 import type { TableHeader, TableOptions } from '@n8n/design-system/legacy';
+import { VIEWS } from '@n8n/frontend-constants/views';
 import { useI18n } from '@n8n/i18n';
 import TimeAgo from '@/app/components/TimeAgo.vue';
 import { useServiceAccountRoles } from '@/features/settings/users/composables/useServiceAccountRoles';
+import { SERVICE_ACCOUNT_ROUTE_PARAM } from '@/features/settings/users/users.constants';
 
 const props = defineProps<{
 	items: ServiceAccountResponse[];
@@ -17,6 +19,7 @@ const props = defineProps<{
 
 const emit = defineEmits<{
 	'update:options': [payload: TableOptions];
+	open: [account: ServiceAccountResponse];
 }>();
 
 const tableOptions = defineModel<TableOptions>('tableOptions', {
@@ -64,8 +67,10 @@ const headers = computed<Array<TableHeader<ServiceAccountResponse>>>(() => [
 		:items="props.items"
 		:items-length="props.count"
 		:loading="props.loading"
+		:row-props="{ class: $style.row }"
 		data-test-id="service-accounts-table"
 		@update:options="emit('update:options', $event)"
+		@click:row="(_: Event, { item }: { item: ServiceAccountResponse }) => emit('open', item)"
 	>
 		<template #[`item.name`]="{ item }">
 			<div :class="$style.account">
@@ -74,7 +79,17 @@ const headers = computed<Array<TableHeader<ServiceAccountResponse>>>(() => [
 				</span>
 				<div :class="$style.name">
 					<div :class="$style.title">
-						<N8nText color="text-dark" data-test-id="service-account-name">{{ item.name }}</N8nText>
+						<!-- A real link, so that the keyboard and Cmd, Ctrl or middle click open the account too. -->
+						<N8nLink
+							:to="{
+								name: VIEWS.SERVICE_ACCOUNT_SETTINGS,
+								params: { [SERVICE_ACCOUNT_ROUTE_PARAM]: item.id },
+							}"
+							theme="text"
+							data-test-id="service-account-name"
+							@click.stop
+							>{{ item.name }}</N8nLink
+						>
 						<N8nBadge
 							v-if="item.disabled"
 							variant="outline"
@@ -107,6 +122,10 @@ const headers = computed<Array<TableHeader<ServiceAccountResponse>>>(() => [
 
 <style lang="scss" module>
 @use '@n8n/design-system/css/mixins/utils';
+
+.row {
+	cursor: pointer;
+}
 
 .account {
 	display: flex;

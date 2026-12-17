@@ -1,5 +1,6 @@
 import { createTestingPinia } from '@pinia/testing';
 import { screen } from '@testing-library/vue';
+import userEvent from '@testing-library/user-event';
 import type { ServiceAccountResponse } from '@n8n/api-types';
 import { createComponentRenderer } from '@/__tests__/render';
 import ServiceAccountsTable from '@/features/settings/users/components/ServiceAccountsTable.vue';
@@ -54,5 +55,19 @@ describe('ServiceAccountsTable', () => {
 		});
 
 		expect(screen.getByTestId('service-account-last-used')).not.toHaveTextContent('Never');
+	});
+
+	it('opens an account when its row is clicked', async () => {
+		const { emitted } = renderComponent({ props: { items: [account()], count: 1 } });
+
+		await userEvent.click(screen.getByText('Member'));
+
+		expect(emitted().open).toEqual([[expect.objectContaining({ id: 'sa-1' })]]);
+	});
+
+	it('makes the name a link, so that the keyboard and a new tab work too', () => {
+		renderComponent({ props: { items: [account()], count: 1 } });
+
+		expect(screen.getByTestId('service-account-name').closest('a')).not.toBeNull();
 	});
 });

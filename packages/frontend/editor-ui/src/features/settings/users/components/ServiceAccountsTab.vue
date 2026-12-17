@@ -1,17 +1,20 @@
 <script lang="ts" setup>
 import { computed, onMounted, ref } from 'vue';
 import { useDebounceFn } from '@vueuse/core';
-import type { ServiceAccountListResponse } from '@n8n/api-types';
+import type { ServiceAccountListResponse, ServiceAccountResponse } from '@n8n/api-types';
 import { getDebounceTime } from '@n8n/composables/useDebounce';
 import { useLatestFetch } from '@n8n/composables/useLatestFetch';
 import { useToast } from '@n8n/composables/useToast';
 import { N8nButton, N8nEmptyState, N8nIcon, N8nInput, N8nText } from '@n8n/design-system';
 import type { TableOptions } from '@n8n/design-system/legacy';
 import { DEBOUNCE_TIME } from '@n8n/frontend-constants/durations';
+import { VIEWS } from '@n8n/frontend-constants/views';
 import { useI18n } from '@n8n/i18n';
+import { useRouter } from 'vue-router';
 import { getServiceAccounts } from '@n8n/rest-api-client';
 import { useRolesStore } from '@n8n/stores/roles.store';
 import { useRootStore } from '@n8n/stores/useRootStore';
+import { SERVICE_ACCOUNT_ROUTE_PARAM } from '@/features/settings/users/users.constants';
 import CreateServiceAccountDialog from '@/features/settings/users/components/CreateServiceAccountDialog.vue';
 import ServiceAccountsTable from '@/features/settings/users/components/ServiceAccountsTable.vue';
 
@@ -21,6 +24,7 @@ const emit = defineEmits<{
 }>();
 
 const i18n = useI18n();
+const router = useRouter();
 const rootStore = useRootStore();
 const rolesStore = useRolesStore();
 const { showError } = useToast();
@@ -102,6 +106,13 @@ async function loadRoles() {
 	}
 }
 
+async function onOpen(account: ServiceAccountResponse) {
+	await router.push({
+		name: VIEWS.SERVICE_ACCOUNT_SETTINGS,
+		params: { [SERVICE_ACCOUNT_ROUTE_PARAM]: account.id },
+	});
+}
+
 onMounted(async () => {
 	// The role column and the role picker show the names of custom roles.
 	if (!rolesStore.roles.global.length) void loadRoles();
@@ -156,6 +167,7 @@ onMounted(async () => {
 				:count="list.count"
 				:loading="loading"
 				@update:options="load"
+				@open="onOpen"
 			/>
 		</template>
 		<CreateServiceAccountDialog v-model:open="createOpen" @created="onCreated" />
