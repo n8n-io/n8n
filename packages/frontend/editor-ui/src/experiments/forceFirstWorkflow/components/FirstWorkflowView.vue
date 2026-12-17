@@ -31,6 +31,7 @@ import {
 	type QuestionAnswer,
 	type QuestionId,
 } from '@/experiments/forceFirstWorkflow/questions';
+import { DEFAULT_NODE_SIZE } from '@/app/utils/nodeViewUtils';
 import { useSkipPublishModal } from '@/experiments/forceFirstWorkflow/composables/useSkipPublishModal';
 import { useForceFirstWorkflowStore } from '@/experiments/forceFirstWorkflow/stores/forceFirstWorkflow.store';
 import {
@@ -266,15 +267,33 @@ async function skip() {
 	await leave();
 }
 
+let shownNodeIds = new Set<string>();
+
 /** Puts the saved nodes into the open document. The canvas then follows without a reload. */
 function showLatestWorkflow() {
 	if (!isCanvasLoaded.value || !workflowId.value || !latestWorkflow.value) return;
 
+	const { nodes, connections } = latestWorkflow.value;
 	const workflowDocument = useWorkflowDocumentStore(createWorkflowDocumentId(workflowId.value));
-	workflowDocument.setNodes(latestWorkflow.value.nodes);
-	workflowDocument.setConnections(latestWorkflow.value.connections);
-	// A new node can land outside the view, so the canvas fits all of them again.
-	canvasEventBus.emit('fitView:onNodesInit');
+	workflowDocument.setNodes(nodes);
+	workflowDocument.setConnections(connections);
+
+	const nodeIds = new Set(nodes.map((node) => node.id));
+	const hasNewNode = [...nodeIds].some((id) => !shownNodeIds.has(id));
+	shownNodeIds = nodeIds;
+
+	if (hasNewNode) {
+		// The canvas can fit its nodes only after it has measured them, and a fit right after the
+		// nodes change uses the old sizes. With the connections set on init, the canvas waits until
+		// all its nodes have a size, and then it fits them.
+		canvasEventBus.emit('setConnections:onNodesInit', connections);
+		canvasEventBus.emit('fitView:onNodesInit');
+		return;
+	}
+
+	// The canvas reports its nodes as measured only when a node is new. Without a new node, all of
+	// them have a size already, and the canvas has them after the next frame.
+	requestAnimationFrame(() => canvasEventBus.emit('fitView'));
 }
 
 // The canvas loads the version saved when it opened. Answers saved while it loaded come in here.
@@ -337,13 +356,12 @@ const questionBlocks = computed(() => {
 	});
 });
 
-// The chat follows what the flow adds at the bottom. The first fill jumps, so the page does not
-// open with an animation.
 // The canvas fills the page, and the chat sits on top of it. The canvas fits its nodes to the whole
 // page, so the nodes move into the part that the chat does not cover. The page keeps its dotted
 // background, and the nodes shrink when that part is too narrow for them.
-// The fit leaves about 20% of the width free on each side, so the nodes fill 60% of it.
-const FIT_WIDTH_SHARE = 0.6;
+// The padding of the fit in `Canvas.vue`. The nodes then take at most 1 / (1 + padding) of the width.
+const FIT_PADDING = 0.2;
+// How much of the free part the nodes fill, so they keep some space at the sides.
 const FIT_FILL_SHARE = 0.9;
 
 const canvasArea = useTemplateRef<HTMLElement>('canvasArea');
@@ -353,11 +371,20 @@ const { right: chatRight } = useElementBounding(chatCard);
 // On a small screen the chat is a sheet below the canvas, and the canvas ends above it.
 const isChatBesideCanvas = useMediaQuery('(min-width: 48rem)');
 
+// The width of the nodes on the canvas at a zoom of 1, from the nodes that the canvas shows.
+const graphWidth = computed(() => {
+	const positions = (latestWorkflow.value?.nodes ?? []).map((node) => node.position[0]);
+	if (positions.length === 0) return 0;
+	return Math.max(...positions) - Math.min(...positions) + DEFAULT_NODE_SIZE[0];
+});
+
 const canvasShiftStyle = computed(() => {
 	if (!isChatBesideCanvas.value || !canvasWidth.value) return undefined;
 
 	const freeWidth = canvasWidth.value - chatRight.value;
-	const scale = Math.min(1, (freeWidth * FIT_FILL_SHARE) / (canvasWidth.value * FIT_WIDTH_SHARE));
+	// A wide graph gets a lower zoom from the fit, so it never fills more than this.
+	const fittedWidth = Math.min(graphWidth.value, canvasWidth.value / (1 + FIT_PADDING));
+	const scale = fittedWidth > 0 ? Math.min(1, (freeWidth * FIT_FILL_SHARE) / fittedWidth) : 1;
 	// The pane scales from its top left corner. The nodes stay at the centre of the free part.
 	const shiftX = (canvasWidth.value * (1 - scale)) / 2 + chatRight.value / 2;
 	const shiftY = (canvasHeight.value * (1 - scale)) / 2;
@@ -369,6 +396,8 @@ const canvasShiftStyle = computed(() => {
 	};
 });
 
+// The chat follows what the flow adds at the bottom. The first fill jumps, so the page does not
+// open with an animation.
 const scrollArea = useTemplateRef<HTMLElement>('scrollArea');
 const conversationBody = useTemplateRef<HTMLElement>('conversationBody');
 let lastConversationHeight = 0;
