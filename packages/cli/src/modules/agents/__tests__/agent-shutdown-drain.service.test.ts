@@ -3,24 +3,33 @@ import type { GlobalConfig } from '@n8n/config';
 import { mock } from 'vitest-mock-extended';
 
 import type { AgentExecutionService } from '../agent-execution.service';
-import { AgentShutdownDrain } from '../agent-shutdown-drain.service';
+import { AgentShutdownDrain, BACKGROUND_JOB_SHUTDOWN_ERROR } from '../agent-shutdown-drain.service';
+import type { AgentBackgroundJobService } from '../background/agent-background-job.service';
 import { testCluster } from './test-utils/cluster';
 
 describe('AgentShutdownDrain', () => {
 	const globalConfig = mock<GlobalConfig>({ generic: { gracefulShutdownTimeout: 10 } });
 	const budgetMs = 10_000 * AgentShutdownDrain.DRAIN_BUDGET_RATIO;
 
-	const setup = (localIds: () => string[], instanceType: 'main' | 'worker' = 'main') => {
+	const setup = (
+		localIds: () => string[],
+		backgroundRuns: () => number = () => 0,
+		instanceType: 'main' | 'worker' = 'main',
+	) => {
 		const executionService = mock<AgentExecutionService>();
 		executionService.localExecutionIds.mockImplementation(localIds);
 		executionService.interruptLocalExecutions.mockResolvedValue(1);
+		const backgroundJobs = mock<AgentBackgroundJobService>();
+		Object.defineProperty(backgroundJobs, 'localRunCount', { get: backgroundRuns });
+		backgroundJobs.stopLocalRuns.mockResolvedValue(1);
 		const drain = new AgentShutdownDrain(
 			mockLogger(),
 			globalConfig,
 			executionService,
 			testCluster({ queue: true, instanceType }),
+			backgroundJobs,
 		);
-		return { drain, executionService };
+		return { drain, executionService, backgroundJobs };
 	};
 
 	beforeEach(() => vi.useFakeTimers());
@@ -62,12 +71,51 @@ describe('AgentShutdownDrain', () => {
 	});
 
 	it('leaves the turns of workflow jobs on a worker to the job drain', async () => {
-		const { drain, executionService } = setup(() => ['execution-1'], 'worker');
+		const { drain, executionService } = setup(() => ['execution-1'], undefined, 'worker');
 
 		await drain.drain();
 
 		// A running job may still start a turn, and the job wait lets turns finish.
 		expect(executionService.beginShutdown).not.toHaveBeenCalled();
 		expect(executionService.interruptLocalExecutions).not.toHaveBeenCalled();
+	});
+
+	it('waits for background sub-agents that run without a turn of their own', async () => {
+		let jobs = 1;
+		const { drain, backgroundJobs } = setup(
+			() => [],
+			() => jobs,
+		);
+
+		const done = drain.drain();
+		await vi.advanceTimersByTimeAsync(1_000);
+		jobs = 0;
+		await vi.advanceTimersByTimeAsync(AgentShutdownDrain.POLL_INTERVAL_MS);
+		await done;
+
+		expect(backgroundJobs.stopLocalRuns).not.toHaveBeenCalled();
+	});
+
+	it('fails the background jobs, then interrupts the turns, that do not finish in time', async () => {
+		const order: string[] = [];
+		const { drain, executionService, backgroundJobs } = setup(
+			() => ['execution-1'],
+			() => 1,
+		);
+		backgroundJobs.stopLocalRuns.mockImplementation(async () => {
+			order.push('jobs');
+			return 1;
+		});
+		executionService.interruptLocalExecutions.mockImplementation(async () => {
+			order.push('turns');
+			return 1;
+		});
+
+		const done = drain.drain();
+		await vi.advanceTimersByTimeAsync(budgetMs);
+		await done;
+
+		expect(backgroundJobs.stopLocalRuns).toHaveBeenCalledWith(BACKGROUND_JOB_SHUTDOWN_ERROR);
+		expect(order).toEqual(['jobs', 'turns']);
 	});
 });
