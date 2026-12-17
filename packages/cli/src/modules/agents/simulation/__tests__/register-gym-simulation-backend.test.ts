@@ -1,16 +1,18 @@
-import { AgentsConfig } from '@n8n/config';
 import { Container } from '@n8n/di';
+import { InstanceSettings } from 'n8n-core';
 import { mock } from 'vitest-mock-extended';
 
+import { AgentSimulationGymProvider } from '../gym/agent-simulation-gym';
 import { GymSimulationBackend } from '../gym/gym-simulation-backend';
 import { registerGymSimulationBackend } from '../gym/register-gym-simulation-backend';
+import { TsAiGym } from '../gym/ts-ai-gym';
 import { SimulationBackendRegistry } from '../simulation-backend-registry';
 import type { SimulationBackend } from '../tool-simulation.contracts';
 
 const llmMock = mock<SimulationBackend>({ id: 'llm-mock' });
 
-function setup(simulationBackend: AgentsConfig['simulationBackend']) {
-	Container.set(AgentsConfig, { simulationBackend } as AgentsConfig);
+function setup(instanceType: InstanceSettings['instanceType']) {
+	Container.set(InstanceSettings, mock<InstanceSettings>({ instanceType }));
 	const registry = new SimulationBackendRegistry();
 	Container.set(SimulationBackendRegistry, registry);
 	registry.register(llmMock);
@@ -20,19 +22,28 @@ function setup(simulationBackend: AgentsConfig['simulationBackend']) {
 describe('registerGymSimulationBackend', () => {
 	afterEach(() => Container.reset());
 
-	it('keeps the LLM mock by default', () => {
-		const registry = setup('llm-mock');
+	it('registers the Gym next to the LLM mock', () => {
+		const registry = setup('main');
 
 		registerGymSimulationBackend();
 
-		expect(registry.get()).toBe(llmMock);
+		expect(registry.get('llm-mock')).toBe(llmMock);
+		expect(registry.get('shared-simulation-layer')).toBeInstanceOf(GymSimulationBackend);
 	});
 
-	it('replaces the LLM mock when the Gym is selected', () => {
-		const registry = setup('gym');
+	it('binds the TypeScript AI Gym on a main', () => {
+		setup('main');
 
 		registerGymSimulationBackend();
 
-		expect(registry.get()).toBeInstanceOf(GymSimulationBackend);
+		expect(Container.get(AgentSimulationGymProvider).get()).toBeInstanceOf(TsAiGym);
+	});
+
+	it('binds no Gym on a worker', () => {
+		setup('worker');
+
+		registerGymSimulationBackend();
+
+		expect(Container.get(AgentSimulationGymProvider).get()).toBeUndefined();
 	});
 });

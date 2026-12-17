@@ -2,14 +2,19 @@ import type { EventService } from '@n8n/backend-services';
 import { mock } from 'vitest-mock-extended';
 
 import type { McpServerConnection } from '../database/entities/mcp-server-connection.entity';
-import type { McpServer } from '../database/entities/mcp-server.entity';
+import type { McpServerRecord } from '../database/repositories/mcp-server.repository';
 import type { McpServerConnectionRepository } from '../database/repositories/mcp-server-connection.repository';
 import { McpServerConnectionRecorder } from '../services/mcp-server-connection-recorder.service';
 import { mockMcpServerPorts } from './test-utils/ports';
 
 const NOW = new Date('2026-11-25T12:00:00.000Z');
-const server = mock<McpServer>({ id: 'server-1', slug: 'sales-tools' });
-const key = { serverId: 'server-1', userId: 'user-1', oauthClientId: 'client-1' };
+const server = mock<McpServerRecord>({ id: 'server-1', slug: 'sales-tools' });
+const key = {
+	serverId: 'server-1',
+	userId: 'user-1',
+	oauthClientId: 'client-1',
+	target: 'published' as const,
+};
 
 function setup({
 	existing = null,
@@ -67,7 +72,7 @@ describe('McpServerConnectionRecorder', () => {
 
 		it('sets isCreator to true when the connecting person created the server', async () => {
 			const { recorder, events } = setup({ name: 'Claude Code' });
-			const ownServer = mock<McpServer>({
+			const ownServer = mock<McpServerRecord>({
 				id: 'server-1',
 				slug: 'sales-tools',
 				createdById: 'user-1',

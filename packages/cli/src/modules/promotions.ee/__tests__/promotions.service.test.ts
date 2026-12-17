@@ -1374,6 +1374,9 @@ describe('PromotionsService', () => {
 					environmentId: ENVIRONMENT_ID,
 					credentials: { authType: 'ssh-key', privateKey: 'PRIV' },
 				}),
+				{
+					createBaseOnEmptyRemote: { author: expect.any(Object), beforePush: expect.any(Function) },
+				},
 			);
 			expect(gitService.commitAndPush).toHaveBeenCalledWith(
 				expect.objectContaining({ targetBranchName, force: false }),
@@ -1778,6 +1781,9 @@ describe('PromotionsService', () => {
 			expect(gitService.validateBranchName).toHaveBeenCalledWith(targetBranchName);
 			expect(gitService.prepareCheckoutForPromotion).toHaveBeenCalledWith(
 				expect.objectContaining({ branchName: 'staging', environmentId: ENVIRONMENT_ID }),
+				{
+					createBaseOnEmptyRemote: { author: expect.any(Object), beforePush: expect.any(Function) },
+				},
 			);
 			expect(invalidateDescriptor).toHaveBeenCalledWith(ENVIRONMENT_ID);
 			expect(gitService.commitAndPush).toHaveBeenCalledWith(

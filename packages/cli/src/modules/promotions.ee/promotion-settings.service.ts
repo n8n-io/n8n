@@ -5,7 +5,7 @@ import {
 	type PromotionSettings,
 	type UpdatePromotionSettingsDto,
 } from '@n8n/api-types';
-import { EventService, loginIdOf, RoleService } from '@n8n/backend-services';
+import { EventService, loginOf, RoleService } from '@n8n/backend-services';
 import { type OperationContext, SettingsRepository, TransactionRunner } from '@n8n/db';
 import { Service } from '@n8n/di';
 import { ConflictError } from '@n8n/errors';
@@ -195,14 +195,14 @@ export class PromotionSettingsService {
 
 		const { id, email, firstName, lastName, role } = actor;
 		const user = { id, email, firstName, lastName, role };
-		const loginId = loginIdOf(ctx);
+		const login = loginOf(ctx);
 
 		for (const setting of changed) {
 			this.eventService.emit('instance-policies-updated', {
 				user,
 				settingName: POLICY_SETTING_NAMES[setting],
 				value: after[setting],
-				loginId,
+				...login,
 			});
 		}
 
@@ -210,7 +210,7 @@ export class PromotionSettingsService {
 			user,
 			before: Object.fromEntries(changed.map((s) => [s, before[s]])),
 			after: Object.fromEntries(changed.map((s) => [s, after[s]])),
-			loginId,
+			...login,
 		});
 	}
 }

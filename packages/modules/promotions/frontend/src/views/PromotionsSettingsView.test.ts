@@ -498,6 +498,21 @@ describe('PromotionsSettingsView', () => {
 
 		expect(environmentsSettings.setProtected).toHaveBeenCalledWith(false);
 		expect(toggle).not.toBeChecked();
+		expect(showMessage).toHaveBeenCalledWith({
+			title: 'Instance protection turned off',
+			message: 'Users can edit workflows and agents again.',
+			type: 'success',
+		});
+
+		await userEvent.click(toggle);
+
+		expect(environmentsSettings.setProtected).toHaveBeenLastCalledWith(true);
+		expect(toggle).toBeChecked();
+		expect(showMessage).toHaveBeenLastCalledWith({
+			title: 'Instance protected',
+			message: 'No one can edit workflows or agents on this instance.',
+			type: 'success',
+		});
 	});
 
 	it('keeps the protection state when saving fails', async () => {
@@ -512,6 +527,7 @@ describe('PromotionsSettingsView', () => {
 
 		expect(environmentsSettings.setProtected).toHaveBeenCalled();
 		expect(toggle).toBeChecked();
+		expect(showMessage).not.toHaveBeenCalled();
 	});
 
 	describe('project environments setting', () => {
@@ -530,7 +546,7 @@ describe('PromotionsSettingsView', () => {
 			useSettingsStore().moduleSettings = { promotions: { projectEnvironmentsAvailable: true } };
 		});
 
-		it('turns project environments on for a user who manages environments', async () => {
+		it('toggles project environments from the setting title and description', async () => {
 			useRBACStore().setGlobalScopes([
 				...PROMOTIONS_SETTINGS_SCOPES,
 				'promotions:manageEnvironments',
@@ -544,12 +560,15 @@ describe('PromotionsSettingsView', () => {
 			const toggle = await screen.findByRole('switch', { name: 'Project environments' });
 			await waitFor(() => expect(toggle).toBeEnabled());
 			expect(toggle).not.toBeChecked();
-			await userEvent.click(toggle);
+			await userEvent.click(screen.getByText('Project environments'));
 
 			expect(updatePromotionSettings).toHaveBeenCalledWith(expect.anything(), {
 				projectEnvironments: true,
 			});
 			await waitFor(() => expect(toggle).toBeChecked());
+
+			await userEvent.click(screen.getByText('Let projects connect their own environments.'));
+			await waitFor(() => expect(toggle).not.toBeChecked());
 		});
 
 		it('shows the Project environments row only while project environments are on, and opens the page from it', async () => {

@@ -703,6 +703,28 @@ describe('with the feature flag on', () => {
 			const loginIdsOf = (name: string) =>
 				emitted(name).map((payload) => (payload as { loginId?: string }).loginId);
 
+			const loginsOf = (name: string) =>
+				emitted(name).map((payload) => {
+					const { loginId, loginSourceId } = payload as {
+						loginId?: string;
+						loginSourceId?: string;
+					};
+					return { loginId, loginSourceId };
+				});
+
+			test('name the login and its trusted source as the login event names them', async () => {
+				const { body } = await login(client.id, SECRET);
+
+				expect((await createWorkflow(body.access_token)).statusCode).toBe(200);
+
+				const expected = {
+					loginId: claimsOf(body.access_token).jti,
+					loginSourceId: 'n8n-internal',
+				};
+				expect(loginsOf(SUCCEEDED)).toEqual([expected]);
+				expect(loginsOf(CREATED)).toEqual([expected]);
+			});
+
 			test('name the login with the id of the token, the same for each request', async () => {
 				const { body } = await login(client.id, SECRET);
 				const tokenId = claimsOf(body.access_token).jti;

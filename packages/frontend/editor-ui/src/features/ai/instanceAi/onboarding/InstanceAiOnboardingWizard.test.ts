@@ -365,13 +365,13 @@ describe('InstanceAiOnboardingWizard', () => {
 		await openMenu(await findByTestId('assistant-model-provider'));
 		await chooseOption('OpenAI');
 		await openMenu(await findByTestId('assistant-model-name'));
-		await chooseOption('gpt-6-astra');
+		await chooseOption('gpt-6.3-astra');
 
 		store.$patch({
 			modelCatalog: {
 				anthropic: [],
 				openai: [
-					{ id: 'gpt-6-astra', name: 'GPT-6 Astra' },
+					{ id: 'gpt-6.3-astra', name: 'GPT-6.3 Astra' },
 					{ id: 'gpt-dynamic', name: 'GPT Dynamic' },
 				],
 				openrouter: [],
@@ -382,7 +382,7 @@ describe('InstanceAiOnboardingWizard', () => {
 
 		await waitFor(() =>
 			expect(store.verifyModel).toHaveBeenCalledWith(
-				expect.objectContaining({ modelName: 'gpt-6-astra' }),
+				expect.objectContaining({ modelName: 'gpt-6.3-astra' }),
 			),
 		);
 	});
@@ -772,6 +772,7 @@ describe('InstanceAiOnboardingWizard', () => {
 			await openMenu(screen.getByTestId('n8n-agent-model-provider-select'));
 			await chooseOption('OpenAI');
 			expect(name).toHaveValue('OpenAI');
+			expect(screen.getByText('instanceAi.onboarding.model.openaiHint')).toBeVisible();
 			await fireEvent.update(inputFor(screen.getByTestId('n8n-agent-model-api-key-input')), 'key');
 			const save = screen.getByTestId('n8n-agent-model-dialog-save');
 			expect(save).toHaveTextContent('instanceAi.modelConnections.action.add');
@@ -794,12 +795,12 @@ describe('InstanceAiOnboardingWizard', () => {
 				data: { apiKey: 'key' },
 			};
 			await waitFor(() =>
-				expect(store.verifyModel).toHaveBeenCalledWith({ connection, modelName: 'gpt-6.1-sol' }),
+				expect(store.verifyModel).toHaveBeenCalledWith({ connection, modelName: 'gpt-6.2-sol' }),
 			);
 			await waitFor(() =>
 				expect(store.setField).toHaveBeenCalledWith('modelConnection', connection),
 			);
-			expect(store.setField).toHaveBeenCalledWith('modelName', 'gpt-6.1-sol');
+			expect(store.setField).toHaveBeenCalledWith('modelName', 'gpt-6.2-sol');
 			expect(store.setField).toHaveBeenCalledWith('modelApiFormat', 'auto');
 		});
 
