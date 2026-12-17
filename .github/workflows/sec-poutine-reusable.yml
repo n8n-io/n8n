@@ -20,7 +20,7 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - name: Checkout repository
-        uses: useblacksmith/checkout@41cdeedae8edb2e684ba22896a5fd2a3cb85db6b # v1
+        uses: useblacksmith/checkout@75c49b6ed30ce59336e9252425796cfcfac155f8 # v1.8.3
         with:
           ref: ${{ inputs.ref }}
 
@@ -37,8 +37,17 @@ jobs:
           fi
           echo "No error-level findings detected"
 
+      # GitHub Code Scanning rejects SARIF results with an empty artifact URI
+      # (such as repo-level note findings from github_action_from_unverified_creator_used).
+      - name: Filter SARIF results without artifact locations
+        if: github.repository == 'n8n-io/n8n' && github.event_name != 'merge_group'
+        run: |
+          jq '.runs[].results |= map(select((.locations[0].physicalLocation.artifactLocation.uri // "") != ""))' results.sarif > results.filtered.sarif
+          mv results.filtered.sarif results.sarif
+
+      # Skip upload on merge_group because GitHub can delete the ephemeral queue ref during the run.
       - name: Upload SARIF results
         uses: github/codeql-action/upload-sarif@48ab28a6f5dbc2a99bf1e0131198dd8f1df78169 # v3.28.0
-        if: github.repository == 'n8n-io/n8n'
+        if: github.repository == 'n8n-io/n8n' && github.event_name != 'merge_group'
         with:
           sarif_file: results.sarif

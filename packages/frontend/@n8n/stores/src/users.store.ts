@@ -1,4 +1,7 @@
 import {
+	type ChangeEmailRequestDto,
+	type ChangeEmailResponse,
+	type ConfirmEmailChangeRequestDto,
 	type LoginRequestDto,
 	type PasswordUpdateRequestDto,
 	type SettingsUpdateRequestDto,
@@ -9,16 +12,18 @@ import {
 	type UsersListFilterDto,
 } from '@n8n/api-types';
 import { BROWSER_ID_STORAGE_KEY } from '@n8n/constants';
+import { PERSONALIZATION_MODAL_KEY } from '@n8n/frontend-constants/users';
 import type { AssignableGlobalRole } from '@n8n/permissions';
+import { ResponseError } from '@n8n/rest-api-client';
 import * as cloudApi from '@n8n/rest-api-client/api/cloudPlans';
 import * as mfaApi from '@n8n/rest-api-client/api/mfa';
+import * as ssoApi from '@n8n/rest-api-client/api/sso';
 import type {
 	UpdateGlobalRolePayload,
 	IUserResponse,
 	IUser,
 	CurrentUserResponse,
 	IPersonalizationLatestVersion,
-	IPersonalizationSurveyVersions,
 } from '@n8n/rest-api-client/api/users';
 import * as usersApi from '@n8n/rest-api-client/api/users';
 import { useAsyncState } from '@vueuse/core';
@@ -27,30 +32,20 @@ import { computed, ref } from 'vue';
 
 import { STORES } from './constants';
 import * as invitationsApi from './invitation.api';
-import type { ModalOpeners } from './modalOpeners';
+import { useModalsStore } from './modals.store';
 import * as onboardingApi from './onboarding.api';
 import { useSettingsStore } from './settings.store';
 import { useRootStore } from './useRootStore';
-
-/**
- * Registration key of the app's personalization modal, passed to the injected
- * modal opener. Mirrors `PERSONALIZATION_MODAL_KEY` in editor-ui's
- * `users.constants`; kept as a literal so the store carries no `@/app` import.
- */
-const PERSONALIZATION_MODAL_KEY = 'personalization';
-
-/**
- * Resolves a user's personalization-survey answers to recommended node types.
- * Injected by the app (see `app/init.ts`) so the store avoids importing the
- * node-type constants that the real implementation depends on.
- */
-type PersonalizedNodeTypesResolver = (answers: IPersonalizationSurveyVersions) => string[];
 
 const _isPendingUser = (user: IUserResponse | null) => !!user?.isPending;
 const _isInstanceOwner = (user: IUserResponse | null) => user?.role === ROLE.Owner;
 const _isDefaultUser = (user: IUserResponse | null) =>
 	_isInstanceOwner(user) && _isPendingUser(user);
 const _isAdmin = (user: IUserResponse | null) => user?.role === ROLE.Admin;
+
+// A 401 means the session was already dead server-side; any other error must still propagate.
+const _isSessionAlreadyInvalid = (error: unknown) =>
+	error instanceof ResponseError && error.httpStatusCode === 401;
 
 export type LoginHook = (user: CurrentUserResponse) => void | Promise<void>;
 type LogoutHook = () => void | Promise<void>;
@@ -64,26 +59,6 @@ export const useUsersStore = defineStore(STORES.USERS, () => {
 	const loginHooks = ref<LoginHook[]>([]);
 	const logoutHooks = ref<LogoutHook[]>([]);
 
-	// Modal-open actions, registered at app bootstrap (see app/init.ts). Until then
-	// they no-op — warning in dev — so the store never reaches into `ui.store`. Shares
-	// the `ModalOpeners` contract with the other decoupled stores; this store currently
-	// uses only `openModal`.
-	const warnModalOpenerMissing = (action: string) => {
-		if (import.meta.env.DEV) {
-			console.warn(
-				`[users.store] ${action} called before modal openers were registered; ignoring. Call registerModalOpeners() at app bootstrap.`,
-			);
-		}
-	};
-	const modalOpeners = ref<ModalOpeners>({
-		openModal: (name) => warnModalOpenerMissing(`openModal(${String(name)})`),
-		openModalWithData: (payload) =>
-			warnModalOpenerMissing(`openModalWithData(${String(payload.name)})`),
-	});
-	const registerModalOpeners = (openers: ModalOpeners) => {
-		modalOpeners.value = openers;
-	};
-
 	// App-provided capabilities, registered at bootstrap (see app/init.ts) so the store
 	// carries no `@/app` dependency. Both fall back to safe no-ops before registration.
 
@@ -94,16 +69,11 @@ export const useUsersStore = defineStore(STORES.USERS, () => {
 		canListUsers.value = resolvers.listUsers;
 	};
 
-	// Maps a user's personalization-survey answers to recommended node types.
-	const nodeTypesResolver = ref<PersonalizedNodeTypesResolver>(() => []);
-	const setNodeTypesResolver = (resolver: PersonalizedNodeTypesResolver) => {
-		nodeTypesResolver.value = resolver;
-	};
-
 	// Stores
 
 	const rootStore = useRootStore();
 	const settingsStore = useSettingsStore();
+	const modalsStore = useModalsStore();
 
 	// Computed
 
@@ -153,19 +123,6 @@ export const useUsersStore = defineStore(STORES.USERS, () => {
 			currentUser.value.settings.dismissedCallouts[callout] = true;
 		}
 	};
-
-	const personalizedNodeTypes = computed(() => {
-		const user = currentUser.value;
-		if (!user) {
-			return [];
-		}
-
-		const answers = user.personalizationAnswers;
-		if (!answers) {
-			return [];
-		}
-		return nodeTypesResolver.value(answers);
-	});
 
 	const usersLimitNotReached = computed(
 		(): boolean => userQuota.value === -1 || userQuota.value > allUsers.value.length,
@@ -272,8 +229,29 @@ export const useUsersStore = defineStore(STORES.USERS, () => {
 		logoutHooks.value.push(hook);
 	};
 
-	const logout = async () => {
-		await usersApi.logout(rootStore.restApiContext);
+	const standardLogout = async () => {
+		try {
+			await usersApi.logout(rootStore.restApiContext);
+		} catch (error) {
+			if (!_isSessionAlreadyInvalid(error)) throw error;
+		}
+	};
+
+	const logout = async (options?: { viaOidc?: boolean }) => {
+		let redirectUrl: string | null = null;
+
+		if (options?.viaOidc) {
+			try {
+				({ redirectUrl } = await ssoApi.oidcLogout(rootStore.restApiContext));
+			} catch {
+				// The OIDC logout endpoint may be unavailable (e.g. the license
+				// lapsed since login). Fall back to the standard logout so the
+				// n8n session is terminated in any case.
+				await standardLogout();
+			}
+		} else {
+			await standardLogout();
+		}
 
 		unsetCurrentUser();
 
@@ -286,6 +264,8 @@ export const useUsersStore = defineStore(STORES.USERS, () => {
 		}
 
 		localStorage.removeItem(BROWSER_ID_STORAGE_KEY);
+
+		return { redirectUrl };
 	};
 
 	const createOwner = async (params: {
@@ -340,18 +320,35 @@ export const useUsersStore = defineStore(STORES.USERS, () => {
 			return;
 		}
 
-		return await updateUser({
-			email: currentUser.value.email as string,
-			...params,
-		});
+		return await updateUser(params);
+	};
+
+	const requestEmailChange = async (
+		params: ChangeEmailRequestDto,
+	): Promise<ChangeEmailResponse> => {
+		const result = await usersApi.requestEmailChange(rootStore.restApiContext, params);
+		// Without email delivery the backend applies the change at once, so sync the store.
+		if (result.status === 'changed') {
+			addUsers([result.user]);
+		}
+		return result;
+	};
+
+	const resolveEmailChangeToken = async (params: { token: string }) => {
+		return await usersApi.resolveEmailChangeToken(rootStore.restApiContext, params);
+	};
+
+	const confirmEmailChange = async (params: ConfirmEmailChangeRequestDto) => {
+		await usersApi.confirmEmailChange(rootStore.restApiContext, params);
 	};
 
 	const updateUserSettings = async (settings: UserSelfSettingsUpdateRequestDto) => {
+		const userId = currentUser.value?.id;
 		const updatedSettings = await usersApi.updateCurrentUserSettings(
 			rootStore.restApiContext,
 			settings,
 		);
-		if (currentUser.value) {
+		if (currentUser.value && currentUser.value.id === userId) {
 			currentUser.value.settings = updatedSettings;
 			addUsers([currentUser.value]);
 		}
@@ -376,7 +373,7 @@ export const useUsersStore = defineStore(STORES.USERS, () => {
 		filter,
 	}: { take?: number; skip?: number; filter?: UsersListFilterDto['filter'] } = {}) => {
 		if (!canListUsers.value()) {
-			return;
+			return [];
 		}
 
 		const { items } = await usersApi.getUsers(rootStore.restApiContext, {
@@ -385,6 +382,7 @@ export const useUsersStore = defineStore(STORES.USERS, () => {
 			filter,
 		});
 		addUsers(items);
+		return items.map((item) => usersById.value[item.id]);
 	};
 
 	const inviteUsers = async (params: Array<{ email: string; role: AssignableGlobalRole }>) => {
@@ -420,12 +418,12 @@ export const useUsersStore = defineStore(STORES.USERS, () => {
 		setPersonalizationAnswers(results);
 	};
 
-	// Synchronous: after the `ui.store` modal decoupling this only fires the injected
-	// opener. All call sites invoke it fire-and-forget (`void ...`).
+	// Synchronous: it only opens a modal. All call sites invoke it fire-and-forget
+	// (`void ...`).
 	const showPersonalizationSurvey = () => {
 		const surveyEnabled = settingsStore.isPersonalizationSurveyEnabled;
 		if (surveyEnabled && currentUser.value && !currentUser.value.personalizationAnswers) {
-			modalOpeners.value.openModal(PERSONALIZATION_MODAL_KEY);
+			modalsStore.openModal(PERSONALIZATION_MODAL_KEY);
 		}
 	};
 
@@ -511,7 +509,6 @@ export const useUsersStore = defineStore(STORES.USERS, () => {
 		isAdminOrOwner,
 		mfaEnabled,
 		globalRoleName,
-		personalizedNodeTypes,
 		userClaimedAiCredits,
 		isEasyAIWorkflowOnboardingDone,
 		canUserUpdateVersion,
@@ -524,9 +521,7 @@ export const useUsersStore = defineStore(STORES.USERS, () => {
 		logout,
 		registerLoginHook,
 		registerLogoutHook,
-		registerModalOpeners,
 		setPermissionsResolvers,
-		setNodeTypesResolver,
 		createOwner,
 		validateSignupToken,
 		acceptInvitation,
@@ -535,6 +530,9 @@ export const useUsersStore = defineStore(STORES.USERS, () => {
 		changePassword,
 		updateUser,
 		updateUserName,
+		requestEmailChange,
+		resolveEmailChangeToken,
+		confirmEmailChange,
 		updateUserSettings,
 		updateOtherUserSettings,
 		updateCurrentUserPassword,

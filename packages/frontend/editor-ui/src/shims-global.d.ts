@@ -1,5 +1,4 @@
 /// <reference types="vite/client" />
-/// <reference types="vite-plugin-comlink/client" />
 /// <reference types="wa-sqlite/src/types" />
 
 import 'vue-router';
@@ -11,7 +10,7 @@ import type { Plugin as PrettierPlugin } from 'prettier';
 import type { I18nClass } from '@n8n/i18n';
 import type { Route, Router, RouteLocation } from 'vue-router';
 import type { Telemetry } from '@/app/plugins/telemetry';
-import type { VIEWS } from '@/app/constants';
+import type { VIEWS } from '@n8n/frontend-constants/views';
 import type { IPermissions } from '@/Interface';
 import type { MiddlewareOptions, RouterMiddlewareType } from '@/app/types/router';
 
@@ -50,6 +49,8 @@ declare global {
 	interface Window {
 		BASE_PATH: string;
 		REST_ENDPOINT: string;
+		/** Public settings that the backend embeds in the page. See `EMBEDDED_SETTINGS_GLOBAL`. */
+		__n8nSettings?: FrontendSettings;
 		n8nExternalHooks?: PartialDeep<ExternalHooks>;
 		preventNodeViewBeforeUnload?: boolean;
 		maxPinnedDataSize?: number;

@@ -9,7 +9,7 @@
 !compiled/**
 !THIRD_PARTY_LICENSES.md
 
-# === runners image (docker/images/runners/Dockerfile + Dockerfile.distroless) ===
+# === runners images (docker/images/runners/Dockerfile) ===
 !dist
 !dist/task-runner-javascript
 !dist/task-runner-javascript/**
@@ -18,15 +18,32 @@
 !packages/@n8n/task-runner-python
 !packages/@n8n/task-runner-python/**
 
+# Host-only metrics and pnpm install timestamps change on every deployment.
+# Keep the runner's .pnpm/lock.yaml: pnpm add needs it in derived images.
+compiled/build-manifest.json
+compiled/node_modules/.modules.yaml
+dist/task-runner-javascript/build-manifest.json
+dist/task-runner-javascript/node_modules/.modules.yaml
+
+# Do not ship the nested source archive or runner compiler state.
+**/node_modules/isolated-vm/isolated-vm-*.tgz
+dist/task-runner-javascript/**/*.tsbuildinfo
+
 # === Docker build files (entrypoints, configs) ===
 !docker
 !docker/images
 !docker/images/n8n
 !docker/images/n8n/docker-entrypoint.sh
+!docker/images/n8n/npm-compat
+!docker/images/n8n/npm-compat/**
+!docker/images/node-pc
+!docker/images/node-pc/check-v8-patches.js
+!docker/images/node-pc/patches
+!docker/images/node-pc/patches/**
 !docker/images/runners
 !docker/images/runners/n8n-task-runners.json
 
-# === benchmark image (packages/@n8n/benchmark/Dockerfile) ===
+# === benchmark image (packages/quality/efficiency/scale/benchmark/Dockerfile) ===
 !package.json
 !pnpm-lock.yaml
 !pnpm-workspace.yaml
@@ -34,8 +51,10 @@
 !patches/**
 !scripts
 !scripts/**
-!packages/@n8n/benchmark
-!packages/@n8n/benchmark/**
+!packages/quality
+!packages/quality/efficiency
+!packages/quality/efficiency/scale
+!packages/quality/efficiency/scale/benchmark
+!packages/quality/efficiency/scale/benchmark/**
 !packages/@n8n/typescript-config
 !packages/@n8n/typescript-config/**
-

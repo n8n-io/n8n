@@ -11,15 +11,17 @@ import { useI18n } from '@n8n/i18n';
 import type { IUser } from 'n8n-workflow';
 
 import {
-	N8nActionToggle,
+	N8nActionDropdown,
 	N8nButton,
 	N8nIcon,
 	N8nLink,
 	N8nText,
 	N8nTooltip,
+	type ActionDropdownItem,
 } from '@n8n/design-system';
 import { formatTimestamp, getVersionLabel } from '@/features/workflows/workflowHistory/utils';
 import type { WorkflowHistoryAction } from '@/features/workflows/workflowHistory/types';
+import WorkflowVersionEngineBadge from './WorkflowVersionEngineBadge.vue';
 import omit from 'lodash/omit';
 
 const i18n = useI18n();
@@ -31,6 +33,7 @@ const props = defineProps<{
 	isPublished?: boolean;
 	isListLoading?: boolean;
 	isFirstItemShown?: boolean;
+	pendingVersionId?: string | null;
 }>();
 
 const emit = defineEmits<{
@@ -94,7 +97,7 @@ const toggleDescription = () => {
 	isDescriptionExpanded.value = !isDescriptionExpanded.value;
 };
 
-const actions = computed(() => {
+const actions = computed<Array<ActionDropdownItem<string>>>(() => {
 	let filteredActions = props.actions;
 
 	if (props.isFirstItemShown) {
@@ -107,8 +110,20 @@ const actions = computed(() => {
 		filteredActions = filteredActions.filter((action) => action.value !== 'unpublish');
 	}
 
-	return filteredActions;
+	return filteredActions.map((action) => ({
+		id: action.value,
+		label: action.label,
+		disabled: action.disabled,
+		divided: action.divided,
+		tooltip: action.tooltip,
+		trailingIcon: action.type === 'external-link' ? 'external-link' : undefined,
+	}));
 });
+
+const isLoading = computed(
+	() =>
+		Boolean(props.pendingVersionId) && props.pendingVersionId === props.workflowVersion?.versionId,
+);
 
 const onAction = (value: string) => {
 	if (!props.workflowVersion) {
@@ -148,9 +163,15 @@ watch(
 						<template #content>
 							{{ formattedCreatedAt }}
 						</template>
-						<N8nText :class="$style.mainLine" bold color="text-dark">{{
-							versionNameDisplay
-						}}</N8nText>
+						<div :class="$style.titleRow">
+							<N8nText :class="$style.mainLine" bold color="text-dark">{{
+								versionNameDisplay
+							}}</N8nText>
+							<WorkflowVersionEngineBadge
+								:settings="props.workflowVersion.settings"
+								size="xxsmall"
+							/>
+						</div>
 					</N8nTooltip>
 					<N8nText v-if="description" size="small" color="text-base">
 						{{ displayDescription }}
@@ -163,24 +184,34 @@ watch(
 						</N8nLink>
 					</N8nText>
 				</div>
-				<N8nActionToggle
-					:class="$style.actions"
-					:actions="actions"
-					placement="bottom-end"
-					data-test-id="workflow-history-content-actions"
-					@action="onAction"
-				>
-					<N8nButton variant="subtle" size="large" data-test-id="action-toggle-button">
-						{{ i18n.baseText('workflowHistory.content.actions') }}
-						<N8nIcon class="ml-3xs" icon="chevron-down" size="small" />
-					</N8nButton>
-				</N8nActionToggle>
+				<div :class="$style.actions" data-test-id="workflow-history-content-actions">
+					<N8nActionDropdown
+						:items="actions"
+						placement="bottom-end"
+						:modal="false"
+						@select="onAction"
+					>
+						<template #activator>
+							<N8nButton
+								variant="outline"
+								size="large"
+								:loading="isLoading"
+								data-test-id="action-toggle-button"
+							>
+								{{ i18n.baseText('workflowHistory.content.actions') }}
+								<N8nIcon class="ml-3xs" icon="chevron-down" size="small" />
+							</N8nButton>
+						</template>
+					</N8nActionDropdown>
+				</div>
 			</div>
 		</div>
 	</div>
 </template>
 
 <style module lang="scss">
+@use '@n8n/design-system/css/mixins/utils';
+
 .content {
 	position: absolute;
 	display: block;
@@ -220,9 +251,16 @@ $descriptionBoxMaxWidth: 330px;
 	background-color: var(--color--background--light-3);
 }
 
+.titleRow {
+	display: flex;
+	align-items: center;
+	gap: var(--spacing--2xs);
+	min-width: 0;
+}
+
 .mainLine {
 	display: block;
-	@include mixins.utils-ellipsis;
+	@include utils.utils-ellipsis;
 	cursor: default;
 }
 

@@ -1,5 +1,6 @@
 <script setup lang="ts">
-import { NODE_CREATOR_OPEN_SOURCES, VIEWS } from '@/app/constants';
+import { NODE_CREATOR_OPEN_SOURCES } from '@/app/constants';
+import { VIEWS } from '@n8n/frontend-constants/views';
 import { nodeViewEventBus } from '@/app/event-bus';
 import {
 	isExtraTemplateLinksExperimentEnabled,
@@ -7,7 +8,7 @@ import {
 	trackTemplatesClick,
 } from '@/experiments/utils';
 import { useNodeCreatorStore } from '@/features/shared/nodeCreator/nodeCreator.store';
-import { useSettingsStore } from '@/app/stores/settings.store';
+import { useSettingsStore } from '@n8n/stores/settings.store';
 import { useTemplatesStore } from '@/features/workflows/templates/templates.store';
 import { useI18n } from '@n8n/i18n';
 import { computed, onBeforeUnmount, onMounted, ref } from 'vue';

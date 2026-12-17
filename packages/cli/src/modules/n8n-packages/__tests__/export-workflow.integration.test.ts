@@ -1,16 +1,21 @@
+import { EventService } from '@n8n/backend-services';
 import {
 	createTeamProject,
 	createWorkflow,
+	createWorkflowWithHistory,
 	linkUserToProject,
+	setActiveVersion,
 	shareWorkflowWithUsers,
 	testDb,
 	testModules,
 } from '@n8n/backend-test-utils';
-import type { User } from '@n8n/db';
+import type { OperationContext, User } from '@n8n/db';
 import { ProjectRepository, WorkflowRepository } from '@n8n/db';
 import { Container } from '@n8n/di';
+import type { SecurityContext } from '@n8n/permissions';
+import { jsonParse, type INode } from 'n8n-workflow';
+import { mock } from 'vitest-mock-extended';
 
-import { EventService } from '@/events/event.service';
 import type { RelayEventMap } from '@/events/maps/relay.event-map';
 import { createMember, createOwner } from '@test-integration/db/users';
 import { saveCredential } from '@test-integration/db/credentials';
@@ -19,10 +24,15 @@ import { PackageExportBlockedError } from '../entities/package-export.errors';
 import { N8nPackagesService } from '../n8n-packages.service';
 import { FORMAT_VERSION } from '../spec/constants';
 import { readExport } from './utils/tar-support';
+import type { UnpackedEntry } from './utils/tar-support';
 import {
+	buildVersionedWorkflow,
 	buildWorkflowCallingSubWorkflow,
 	buildWorkflowReferencingCredential,
 	buildWorkflowUsingErrorWorkflow,
+	credentialNode,
+	executeWorkflowNode,
+	noOpNode,
 } from './utils/test-builders';
 
 beforeAll(async () => {
@@ -35,8 +45,36 @@ afterAll(async () => {
 });
 
 beforeEach(async () => {
-	await testDb.truncate(['WorkflowEntity', 'SharedWorkflow', 'ProjectRelation', 'Project']);
+	// WorkflowEntity first: its activeVersionId points at WorkflowHistory.
+	await testDb.truncate([
+		'WorkflowEntity',
+		'WorkflowHistory',
+		'SharedWorkflow',
+		'ProjectRelation',
+		'Project',
+	]);
 });
+
+function workflowFile(entries: UnpackedEntry[], target: string) {
+	const file = entries.find((entry) => entry.name === `${target}/workflow.json`);
+	if (!file) throw new Error(`missing ${target}/workflow.json`);
+	return file.content.toString();
+}
+
+function workflowJson(entries: UnpackedEntry[], target: string) {
+	return jsonParse<Record<string, unknown>>(workflowFile(entries, target));
+}
+
+function workflowMetadataJson(entries: UnpackedEntry[], target: string) {
+	const file = entries.find((entry) => entry.name === `${target}/workflow-metadata.json`);
+	if (!file) throw new Error(`missing ${target}/workflow-metadata.json`);
+	return jsonParse<{ versionId: string; publishedVersionId: string | null }>(
+		file.content.toString(),
+	);
+}
+
+const nodeNames = (workflow: Record<string, unknown>) =>
+	(workflow.nodes as INode[]).map((node) => node.name);
 
 describe('workflow package export', () => {
 	let service: N8nPackagesService;
@@ -77,12 +115,12 @@ describe('workflow package export', () => {
 			expect(entries[0].name).toBe('manifest.json');
 			expect(manifest).toMatchObject({
 				packageFormatVersion: FORMAT_VERSION,
-				exportedAt: expect.any(String),
 				sourceN8nVersion: expect.any(String),
 				sourceId: expect.any(String),
 			});
+			expect(manifest).not.toHaveProperty('exportedAt');
 			expect(manifest.workflows).toEqual([
-				{ id: workflow.id, name: 'My Workflow', target: expect.any(String) },
+				{ id: workflow.id, name: 'My Workflow', target: expect.any(String), isArchived: false },
 			]);
 
 			const workflowFile = entries.find(
@@ -92,6 +130,63 @@ describe('workflow package export', () => {
 			const serialized = JSON.parse(workflowFile!.content.toString());
 			expect(serialized.id).toBe(workflow.id);
 			expect(serialized.nodes).toHaveLength(1);
+		});
+
+		it('writes the version ids beside the workflow, and the archived flag inside it', async () => {
+			const owner = await createOwner();
+			const project = await createTeamProject('Project A', owner);
+			const workflow = await createWorkflow({ name: 'My Workflow' }, project);
+
+			const { manifest, entries } = await exportSingleWorkflow(owner, workflow.id);
+			const target = manifest.workflows![0].target;
+
+			expect(workflowJson(entries, target)).not.toHaveProperty('versionId');
+			expect(workflowJson(entries, target)).not.toHaveProperty('publishedVersionId');
+			expect(workflowJson(entries, target).isArchived).toBe(false);
+			expect(workflowMetadataJson(entries, target)).toEqual({
+				versionId: workflow.versionId,
+				publishedVersionId: null,
+			});
+		});
+
+		it('emits the same workflow.json after the workflow is published', async () => {
+			const owner = await createOwner();
+			const project = await createTeamProject('Project A', owner);
+			const workflow = await createWorkflowWithHistory({ name: 'My Workflow' }, project);
+
+			const before = await exportSingleWorkflow(owner, workflow.id);
+			const target = before.manifest.workflows![0].target;
+
+			await setActiveVersion(workflow.id, workflow.versionId);
+			const after = await exportSingleWorkflow(owner, workflow.id);
+
+			expect(workflowFile(after.entries, target)).toBe(workflowFile(before.entries, target));
+			expect(workflowMetadataJson(after.entries, target)).toEqual({
+				versionId: workflow.versionId,
+				publishedVersionId: workflow.versionId,
+			});
+		});
+
+		it('exports an explicitly listed archived workflow under the default', async () => {
+			const owner = await createOwner();
+			const project = await createTeamProject('Project A', owner);
+			const workflow = await createWorkflow(
+				{ name: 'Archived Workflow', nodes: [], connections: {} },
+				project,
+			);
+			await Container.get(WorkflowRepository).update(workflow.id, { isArchived: true });
+
+			const exported = await service.exportPackage({ user: owner, workflowIds: [workflow.id] });
+			const exportedPackage = await readExport(exported.stream);
+
+			expect(exportedPackage.manifest.workflows).toEqual([
+				{ id: workflow.id, name: workflow.name, target: expect.any(String), isArchived: true },
+			]);
+			const content = workflowJson(
+				exportedPackage.entries,
+				exportedPackage.manifest.workflows![0].target,
+			);
+			expect(content.isArchived).toBe(true);
 		});
 
 		it('writes each workflow under a distinct slugged target', async () => {
@@ -160,9 +255,16 @@ describe('workflow package export', () => {
 					{
 						type: 'n8n-nodes-base.manualTrigger',
 						typeVersion: 1,
-						usedByWorkflows: [wfA.id, wfB.id],
+						usedBy: [
+							{ kind: 'workflow', id: wfA.id },
+							{ kind: 'workflow', id: wfB.id },
+						],
 					},
-					{ type: 'n8n-nodes-base.set', typeVersion: 3.4, usedByWorkflows: [wfB.id] },
+					{
+						type: 'n8n-nodes-base.set',
+						typeVersion: 3.4,
+						usedBy: [{ kind: 'workflow', id: wfB.id }],
+					},
 				],
 			});
 		});
@@ -235,8 +337,16 @@ describe('workflow package export', () => {
 			expect(manifest.requirements?.workflows).toHaveLength(2);
 			expect(manifest.requirements?.workflows).toEqual(
 				expect.arrayContaining([
-					{ id: workflowB.id, name: workflowB.name, usedByWorkflows: [workflowA.id] },
-					{ id: workflowC.id, name: workflowC.name, usedByWorkflows: [workflowB.id] },
+					{
+						id: workflowB.id,
+						name: workflowB.name,
+						usedBy: [{ kind: 'workflow', id: workflowA.id }],
+					},
+					{
+						id: workflowC.id,
+						name: workflowC.name,
+						usedBy: [{ kind: 'workflow', id: workflowB.id }],
+					},
 				]),
 			);
 		});
@@ -281,12 +391,14 @@ describe('workflow package export', () => {
 			const { manifest } = await readExport(stream);
 
 			expect(manifest.requirements).toEqual({
-				workflows: [{ id: child.id, name: child.name, usedByWorkflows: [parent.id] }],
+				workflows: [
+					{ id: child.id, name: child.name, usedBy: [{ kind: 'workflow', id: parent.id }] },
+				],
 				nodeTypes: [
 					{
 						type: 'n8n-nodes-base.executeWorkflow',
 						typeVersion: 1,
-						usedByWorkflows: [parent.id],
+						usedBy: [{ kind: 'workflow', id: parent.id }],
 					},
 				],
 			});
@@ -333,12 +445,14 @@ describe('workflow package export', () => {
 			const { manifest } = await readExport(stream);
 
 			expect(manifest.requirements).toEqual({
-				workflows: [{ id: child.id, name: child.name, usedByWorkflows: [parent.id] }],
+				workflows: [
+					{ id: child.id, name: child.name, usedBy: [{ kind: 'workflow', id: parent.id }] },
+				],
 				nodeTypes: [
 					{
 						type: '@n8n/n8n-nodes-langchain.toolWorkflow',
 						typeVersion: 2.2,
-						usedByWorkflows: [parent.id],
+						usedBy: [{ kind: 'workflow', id: parent.id }],
 					},
 				],
 			});
@@ -371,7 +485,13 @@ describe('workflow package export', () => {
 			const { manifest } = await readExport(stream);
 
 			expect(manifest.requirements).toEqual({
-				workflows: [{ id: errorHandler.id, name: errorHandler.name, usedByWorkflows: [parent.id] }],
+				workflows: [
+					{
+						id: errorHandler.id,
+						name: errorHandler.name,
+						usedBy: [{ kind: 'workflow', id: parent.id }],
+					},
+				],
 			});
 		});
 
@@ -398,17 +518,21 @@ describe('workflow package export', () => {
 				workflowIds: [parentA.id, parentB.id, child.id],
 			});
 			const { manifest } = await readExport(stream);
-			const expectedUsedByWorkflows = manifest
+			const expectedUsedBy = manifest
 				.workflows!.map(({ id }) => id)
-				.filter((id) => id === parentA.id || id === parentB.id);
+				.filter((id) => id === parentA.id || id === parentB.id)
+				.map((id) => ({ kind: 'workflow', id }));
 
 			expect(manifest.requirements).toEqual({
-				workflows: [{ id: child.id, name: child.name, usedByWorkflows: expectedUsedByWorkflows }],
+				workflows: [{ id: child.id, name: child.name, usedBy: expectedUsedBy }],
 				nodeTypes: [
 					{
 						type: 'n8n-nodes-base.executeWorkflow',
 						typeVersion: 1,
-						usedByWorkflows: [parentA.id, parentB.id],
+						usedBy: [
+							{ kind: 'workflow', id: parentA.id },
+							{ kind: 'workflow', id: parentB.id },
+						],
 					},
 				],
 			});
@@ -428,26 +552,9 @@ describe('workflow package export', () => {
 				service.exportPackage({
 					user: owner,
 					workflowIds: [parent.id],
-					missingWorkflowDependencyPolicy: 'fail',
+					dependencyPolicy: 'fail',
 				}),
 			).rejects.toThrow(PackageExportBlockedError);
-		});
-
-		it('rejects reference-only static sub-workflow dependency policy', async () => {
-			const owner = await createOwner();
-			const project = await createTeamProject('Project A', owner);
-			const workflow = await createWorkflow(
-				{ name: 'Parent', nodes: [], connections: {} },
-				project,
-			);
-
-			await expect(
-				service.exportPackage({
-					user: owner,
-					workflowIds: [workflow.id],
-					missingWorkflowDependencyPolicy: 'reference-only',
-				}),
-			).rejects.toThrow('Reference-only static sub-workflow dependencies are not supported');
 		});
 
 		it('auto-includes transitive static sub-workflows and their requirements', async () => {
@@ -476,7 +583,7 @@ describe('workflow package export', () => {
 			const { stream } = await service.exportPackage({
 				user: owner,
 				workflowIds: [workflowA.id],
-				missingWorkflowDependencyPolicy: 'include-in-package',
+				dependencyPolicy: 'include-in-package',
 			});
 			const { manifest, entries } = await readExport(stream);
 
@@ -492,13 +599,44 @@ describe('workflow package export', () => {
 					id: credential.id,
 					name: credential.name,
 					type: 'httpHeaderAuth',
-					usedByWorkflows: [workflowC.id],
+					usedBy: [{ kind: 'workflow', id: workflowC.id }],
 				},
 			]);
 			expect(manifest.requirements?.workflows).toEqual([
-				{ id: workflowB.id, name: workflowB.name, usedByWorkflows: [workflowA.id] },
-				{ id: workflowC.id, name: workflowC.name, usedByWorkflows: [workflowB.id] },
+				{
+					id: workflowB.id,
+					name: workflowB.name,
+					usedBy: [{ kind: 'workflow', id: workflowA.id }],
+				},
+				{
+					id: workflowC.id,
+					name: workflowC.name,
+					usedBy: [{ kind: 'workflow', id: workflowB.id }],
+				},
 			]);
+		});
+
+		it('adds the login of the operation context to the export event', async () => {
+			const owner = await createOwner();
+			const workflow = await createWorkflow({ name: 'Login', nodes: [], connections: {} }, owner);
+			const emitSpy = vi.spyOn(Container.get(EventService), 'emit');
+			const ctx: OperationContext = {
+				security: mock<SecurityContext>({ subIdentityId: 'login-1' }),
+			};
+
+			try {
+				await service.exportPackage({ user: owner, ctx, workflowIds: [workflow.id] });
+
+				const exportedEvents = emitSpy.mock.calls.filter(
+					([name]) => name === 'n8n-package-exported',
+				);
+				expect(exportedEvents).toHaveLength(1);
+				expect((exportedEvents[0][1] as RelayEventMap['n8n-package-exported']).loginId).toBe(
+					'login-1',
+				);
+			} finally {
+				emitSpy.mockRestore();
+			}
 		});
 
 		it('emits all exported workflow IDs when static sub-workflows are auto-included', async () => {
@@ -516,7 +654,7 @@ describe('workflow package export', () => {
 				await service.exportPackage({
 					user: owner,
 					workflowIds: [parent.id],
-					missingWorkflowDependencyPolicy: 'include-in-package',
+					dependencyPolicy: 'include-in-package',
 				});
 
 				const exportedEvents = emitSpy.mock.calls.filter(
@@ -557,7 +695,7 @@ describe('workflow package export', () => {
 			const { stream } = await service.exportPackage({
 				user: owner,
 				workflowIds: [workflowA.id],
-				missingWorkflowDependencyPolicy: 'include-in-package',
+				dependencyPolicy: 'include-in-package',
 			});
 			const { manifest, entries } = await readExport(stream);
 
@@ -601,8 +739,460 @@ describe('workflow package export', () => {
 				[workflowA.id, workflowB.id].sort(),
 			);
 			expect(manifest.requirements?.workflows).toEqual([
-				{ id: workflowB.id, name: workflowB.name, usedByWorkflows: [workflowA.id] },
-				{ id: workflowA.id, name: workflowA.name, usedByWorkflows: [workflowB.id] },
+				{
+					id: workflowB.id,
+					name: workflowB.name,
+					usedBy: [{ kind: 'workflow', id: workflowA.id }],
+				},
+				{
+					id: workflowA.id,
+					name: workflowA.name,
+					usedBy: [{ kind: 'workflow', id: workflowB.id }],
+				},
+			]);
+		});
+	});
+
+	describe('reference-only missing dependency policy', () => {
+		async function exportReferenceOnly(user: User, workflowIds: string[]) {
+			const { stream } = await service.exportPackage({
+				user,
+				workflowIds,
+				dependencyPolicy: 'reference-only',
+			});
+			return await readExport(stream);
+		}
+
+		it('lists a missing sub-workflow as a requirement instead of failing', async () => {
+			const owner = await createOwner();
+			const project = await createTeamProject('Project A', owner);
+			const child = await createWorkflow({ name: 'Child', nodes: [], connections: {} }, project);
+			const parent = await buildWorkflowCallingSubWorkflow({
+				name: 'Parent',
+				project,
+				subWorkflowId: child.id,
+			});
+
+			const { manifest, entries } = await exportReferenceOnly(owner, [parent.id]);
+
+			expect(manifest.workflows).toEqual([
+				{ id: parent.id, name: 'Parent', target: expect.any(String), isArchived: false },
+			]);
+			expect(manifest.requirements?.workflows).toEqual([
+				{ id: child.id, name: child.name, usedBy: [{ kind: 'workflow', id: parent.id }] },
+			]);
+			// Only the parent's workflow.json travels; the referenced child stays out.
+			expect(entries.filter((e) => e.name.endsWith('/workflow.json'))).toHaveLength(1);
+		});
+
+		it('does not bundle or require credentials used only by a referenced sub-workflow', async () => {
+			const owner = await createOwner();
+			const project = await createTeamProject('Project A', owner);
+			const credential = await saveCredential(
+				{ name: 'Child API', type: 'httpHeaderAuth', data: { name: 'X-Auth', value: 'secret' } },
+				{ project, role: 'credential:owner' },
+			);
+			const child = await buildWorkflowReferencingCredential({
+				name: 'Child',
+				project,
+				credential,
+			});
+			const parent = await buildWorkflowCallingSubWorkflow({
+				name: 'Parent',
+				project,
+				subWorkflowId: child.id,
+			});
+
+			const { manifest, entries } = await exportReferenceOnly(owner, [parent.id]);
+
+			expect(manifest.credentials).toBeUndefined();
+			expect(manifest.requirements?.credentials).toBeUndefined();
+			expect(entries.some((e) => e.name.includes('credential'))).toBe(false);
+			expect(manifest.requirements?.workflows).toEqual([
+				{ id: child.id, name: child.name, usedBy: [{ kind: 'workflow', id: parent.id }] },
+			]);
+		});
+
+		it('keeps a credential shared with a referenced sub-workflow, attributed to the exported workflow only', async () => {
+			const owner = await createOwner();
+			const project = await createTeamProject('Project A', owner);
+			const credential = await saveCredential(
+				{ name: 'Shared API', type: 'httpHeaderAuth', data: { name: 'X-Auth', value: 'secret' } },
+				{ project, role: 'credential:owner' },
+			);
+			const child = await buildWorkflowReferencingCredential({
+				name: 'Child',
+				project,
+				credential,
+			});
+			const parent = await createWorkflow(
+				{
+					name: 'Parent',
+					nodes: [
+						executeWorkflowNode(child.id),
+						{
+							id: 'http',
+							name: 'HTTP',
+							type: 'n8n-nodes-base.httpRequest',
+							typeVersion: 1,
+							position: [200, 0],
+							parameters: {},
+							credentials: {
+								[credential.type]: { id: credential.id, name: credential.name },
+							},
+						},
+					],
+					connections: {},
+				},
+				project,
+			);
+
+			const { manifest } = await exportReferenceOnly(owner, [parent.id]);
+
+			expect(manifest.requirements?.credentials).toEqual([
+				{
+					id: credential.id,
+					name: credential.name,
+					type: credential.type,
+					usedBy: [{ kind: 'workflow', id: parent.id }],
+				},
+			]);
+			expect(manifest.requirements?.workflows).toEqual([
+				{ id: child.id, name: child.name, usedBy: [{ kind: 'workflow', id: parent.id }] },
+			]);
+		});
+
+		it('references a self-calling sub-workflow once and exports the requested workflow normally', async () => {
+			const owner = await createOwner();
+			const project = await createTeamProject('Project A', owner);
+			const brie = await createWorkflow({ name: 'BRIE', nodes: [], connections: {} }, project);
+			brie.nodes = [executeWorkflowNode(brie.id)];
+			await Container.get(WorkflowRepository).save(brie);
+			const cheddar = await buildWorkflowCallingSubWorkflow({
+				name: 'CHEDDAR',
+				project,
+				subWorkflowId: brie.id,
+			});
+
+			const { manifest, entries } = await exportReferenceOnly(owner, [cheddar.id]);
+
+			expect(manifest.workflows).toEqual([
+				{ id: cheddar.id, name: 'CHEDDAR', target: expect.any(String), isArchived: false },
+			]);
+			expect(manifest.requirements?.workflows).toEqual([
+				{ id: brie.id, name: 'BRIE', usedBy: [{ kind: 'workflow', id: cheddar.id }] },
+			]);
+			expect(entries.filter((e) => e.name.endsWith('/workflow.json'))).toHaveLength(1);
+		});
+
+		it('lists only direct references, not the referenced workflows own dependencies', async () => {
+			const owner = await createOwner();
+			const project = await createTeamProject('Project A', owner);
+			const workflowC = await createWorkflow(
+				{ name: 'Workflow C', nodes: [], connections: {} },
+				project,
+			);
+			const workflowB = await buildWorkflowCallingSubWorkflow({
+				name: 'Workflow B',
+				project,
+				subWorkflowId: workflowC.id,
+			});
+			const workflowA = await buildWorkflowCallingSubWorkflow({
+				name: 'Workflow A',
+				project,
+				subWorkflowId: workflowB.id,
+			});
+
+			const { manifest } = await exportReferenceOnly(owner, [workflowA.id]);
+
+			expect(manifest.requirements?.workflows).toEqual([
+				{
+					id: workflowB.id,
+					name: workflowB.name,
+					usedBy: [{ kind: 'workflow', id: workflowA.id }],
+				},
+			]);
+		});
+
+		it('omits the name when the referenced workflow is not accessible to the exporting user', async () => {
+			const owner = await createOwner();
+			const ownerProject = await createTeamProject('Owner Project', owner);
+			const foreignWorkflow = await createWorkflow(
+				{ name: 'Foreign', nodes: [], connections: {} },
+				ownerProject,
+			);
+			const member = await createMember();
+			const memberPersonal = await Container.get(ProjectRepository).getPersonalProjectForUserOrFail(
+				member.id,
+			);
+			const parent = await buildWorkflowCallingSubWorkflow({
+				name: 'Parent',
+				project: memberPersonal,
+				subWorkflowId: foreignWorkflow.id,
+			});
+
+			const { manifest } = await exportReferenceOnly(member, [parent.id]);
+
+			expect(manifest.requirements?.workflows).toEqual([
+				{ id: foreignWorkflow.id, usedBy: [{ kind: 'workflow', id: parent.id }] },
+			]);
+			expect(manifest.requirements?.workflows?.[0]).not.toHaveProperty('name');
+		});
+
+		it('still lists references that are satisfied inside the package', async () => {
+			const owner = await createOwner();
+			const project = await createTeamProject('Project A', owner);
+			const child = await createWorkflow({ name: 'Child', nodes: [], connections: {} }, project);
+			const parent = await buildWorkflowCallingSubWorkflow({
+				name: 'Parent',
+				project,
+				subWorkflowId: child.id,
+			});
+
+			const { manifest, entries } = await exportReferenceOnly(owner, [parent.id, child.id]);
+
+			expect(manifest.workflows!.map(({ id }) => id).sort()).toEqual([parent.id, child.id].sort());
+			expect(entries.filter((e) => e.name.endsWith('/workflow.json'))).toHaveLength(2);
+			expect(manifest.requirements?.workflows).toEqual([
+				{ id: child.id, name: child.name, usedBy: [{ kind: 'workflow', id: parent.id }] },
+			]);
+		});
+
+		it('lists a missing error workflow as a requirement instead of failing', async () => {
+			const owner = await createOwner();
+			const project = await createTeamProject('Project A', owner);
+			const errorHandler = await createWorkflow(
+				{ name: 'Error Handler', nodes: [], connections: {} },
+				project,
+			);
+			const parent = await buildWorkflowUsingErrorWorkflow({
+				name: 'Parent',
+				project,
+				errorWorkflowId: errorHandler.id,
+			});
+
+			const { manifest } = await exportReferenceOnly(owner, [parent.id]);
+
+			expect(manifest.workflows).toEqual([
+				{ id: parent.id, name: 'Parent', target: expect.any(String), isArchived: false },
+			]);
+			expect(manifest.requirements?.workflows).toEqual([
+				{
+					id: errorHandler.id,
+					name: errorHandler.name,
+					usedBy: [{ kind: 'workflow', id: parent.id }],
+				},
+			]);
+		});
+	});
+
+	describe('workflow version policy', () => {
+		it.each(['latest', 'published-strict'] as const)(
+			'exports a single-version workflow under %s',
+			async (versionPolicy) => {
+				const owner = await createOwner();
+				const project = await createTeamProject('Project A', owner);
+				const { workflow } = await buildVersionedWorkflow({
+					name: 'Single version',
+					project,
+					versions: [[noOpNode('v1')]],
+					publishedVersion: 0,
+				});
+
+				const { stream } = await service.exportPackage({
+					user: owner,
+					workflowIds: [workflow.id],
+					versionPolicy,
+				});
+				const { manifest, entries } = await readExport(stream);
+
+				expect(manifest.workflows).toHaveLength(1);
+				expect(nodeNames(workflowJson(entries, manifest.workflows![0].target))).toEqual(['v1']);
+			},
+		);
+
+		it('exports the latest version by default even when an older version is published', async () => {
+			const owner = await createOwner();
+			const project = await createTeamProject('Project A', owner);
+			const { workflow, versionIds } = await buildVersionedWorkflow({
+				name: 'Published but edited',
+				project,
+				versions: [[noOpNode('v1')], [noOpNode('v2')], [noOpNode('v3')]],
+				publishedVersion: 1,
+			});
+
+			const { stream } = await service.exportPackage({ user: owner, workflowIds: [workflow.id] });
+			const { manifest, entries } = await readExport(stream);
+
+			const target = manifest.workflows![0].target;
+			const exported = workflowJson(entries, target);
+			expect(nodeNames(exported)).toEqual(['v3']);
+			// The metadata file still names the live version, which this package does not carry.
+			expect(workflowMetadataJson(entries, target)).toEqual({
+				versionId: versionIds[2],
+				publishedVersionId: versionIds[1],
+			});
+		});
+
+		it('exports the published version rather than the draft', async () => {
+			const owner = await createOwner();
+			const project = await createTeamProject('Project A', owner);
+			const { workflow, versionIds } = await buildVersionedWorkflow({
+				name: 'Published but edited',
+				project,
+				versions: [[noOpNode('v1')], [noOpNode('v2')], [noOpNode('v3')]],
+				publishedVersion: 0,
+				settings: { executionOrder: 'v1', timezone: 'Europe/Berlin' },
+			});
+
+			const { stream } = await service.exportPackage({
+				user: owner,
+				workflowIds: [workflow.id],
+				versionPolicy: 'published-strict',
+			});
+			const { manifest, entries } = await readExport(stream);
+
+			const target = manifest.workflows![0].target;
+			const exported = workflowJson(entries, target);
+			expect(nodeNames(exported)).toEqual(['v1']);
+			expect(workflowMetadataJson(entries, target)).toEqual({
+				versionId: versionIds[0],
+				publishedVersionId: versionIds[0],
+			});
+			// Workflow history carries no settings, so they always come from the draft.
+			expect(exported.settings).toEqual({ executionOrder: 'v1', timezone: 'Europe/Berlin' });
+		});
+
+		it('aborts under published-strict when a workflow has no published version', async () => {
+			const owner = await createOwner();
+			const project = await createTeamProject('Project A', owner);
+			const { workflow } = await buildVersionedWorkflow({
+				name: 'Never published',
+				project,
+				versions: [[noOpNode('v1')], [noOpNode('v2')]],
+			});
+
+			await expect(
+				service.exportPackage({
+					user: owner,
+					workflowIds: [workflow.id],
+					versionPolicy: 'published-strict',
+				}),
+			).rejects.toThrow('1 workflow(s) have no published version. Export aborted.');
+		});
+
+		it('falls back to the draft for unpublished workflows under prefer-published', async () => {
+			const owner = await createOwner();
+			const project = await createTeamProject('Project A', owner);
+			const { workflow: published } = await buildVersionedWorkflow({
+				name: 'Published',
+				project,
+				versions: [[noOpNode('published-v1')], [noOpNode('published-v2')]],
+				publishedVersion: 0,
+			});
+			const { workflow: unpublished } = await buildVersionedWorkflow({
+				name: 'Never published',
+				project,
+				versions: [[noOpNode('draft-v1')], [noOpNode('draft-v2')]],
+			});
+
+			const { stream } = await service.exportPackage({
+				user: owner,
+				workflowIds: [published.id, unpublished.id],
+				versionPolicy: 'prefer-published',
+			});
+			const { manifest, entries } = await readExport(stream);
+
+			expect(manifest.workflows).toHaveLength(2);
+			expect(
+				manifest.workflows!.map(({ target }) => nodeNames(workflowJson(entries, target))),
+			).toEqual([['published-v1'], ['draft-v2']]);
+		});
+
+		it('leaves unpublished workflows out of the package under ignore-unpublished', async () => {
+			const owner = await createOwner();
+			const project = await createTeamProject('Project A', owner);
+			const { workflow: published } = await buildVersionedWorkflow({
+				name: 'Published',
+				project,
+				versions: [[noOpNode('published-v1')], [noOpNode('published-v2')]],
+				publishedVersion: 0,
+			});
+			const { workflow: unpublished } = await buildVersionedWorkflow({
+				name: 'Never published',
+				project,
+				versions: [[noOpNode('draft-v1')]],
+			});
+
+			const { stream } = await service.exportPackage({
+				user: owner,
+				workflowIds: [published.id, unpublished.id],
+				versionPolicy: 'ignore-unpublished',
+			});
+			const { manifest, entries } = await readExport(stream);
+
+			expect(manifest.workflows!.map(({ id }) => id)).toEqual([published.id]);
+			expect(entries.filter((e) => e.name.endsWith('/workflow.json'))).toHaveLength(1);
+		});
+
+		it('names the unpublished sub-workflow when auto-include meets ignore-unpublished', async () => {
+			const owner = await createOwner();
+			const project = await createTeamProject('Project A', owner);
+			const { workflow: child } = await buildVersionedWorkflow({
+				name: 'Unpublished helper',
+				project,
+				versions: [[noOpNode('child-v1')]],
+			});
+			const { workflow: parent } = await buildVersionedWorkflow({
+				name: 'Published caller',
+				project,
+				versions: [[executeWorkflowNode(child.id)]],
+				publishedVersion: 0,
+			});
+
+			await expect(
+				service.exportPackage({
+					user: owner,
+					workflowIds: [parent.id],
+					versionPolicy: 'ignore-unpublished',
+					dependencyPolicy: 'include-in-package',
+				}),
+			).rejects.toThrow('1 sub-workflow dependency has no published version. Export aborted.');
+		});
+
+		it('bundles the credentials the exported version references, not the draft ones', async () => {
+			const owner = await createOwner();
+			const project = await createTeamProject('Project A', owner);
+			const publishedCredential = await saveCredential(
+				{ name: 'Published cred', type: 'httpHeaderAuth', data: { name: 'X', value: 'y' } },
+				{ project, role: 'credential:owner' },
+			);
+			const draftCredential = await saveCredential(
+				{ name: 'Draft cred', type: 'httpHeaderAuth', data: { name: 'X', value: 'y' } },
+				{ project, role: 'credential:owner' },
+			);
+			const { workflow } = await buildVersionedWorkflow({
+				name: 'Swapped credential',
+				project,
+				versions: [[credentialNode(publishedCredential)], [credentialNode(draftCredential)]],
+				publishedVersion: 0,
+			});
+
+			const { stream } = await service.exportPackage({
+				user: owner,
+				workflowIds: [workflow.id],
+				versionPolicy: 'published-strict',
+			});
+			const { manifest } = await readExport(stream);
+
+			expect(manifest.credentials!.map(({ id }) => id)).toEqual([publishedCredential.id]);
+			expect(manifest.requirements?.credentials).toEqual([
+				{
+					id: publishedCredential.id,
+					name: publishedCredential.name,
+					type: 'httpHeaderAuth',
+					usedBy: [{ kind: 'workflow', id: workflow.id }],
+				},
 			]);
 		});
 	});

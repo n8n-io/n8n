@@ -11,11 +11,21 @@ import { describe, it, expect } from 'vitest';
  * SDK silently falls back to the host credential chain). The scan is structural and
  * fails closed: anything it cannot statically verify is reported as an issue rather
  * than silently passing, so a future client added in a scanned dir is caught.
+ *
+ * SDK `*Command` constructions are exempt: they are request payloads sent through an
+ * already-credentialed client and accept no credentials. The exemption is not trusted
+ * by name alone — every skipped construction is recorded and a companion test imports
+ * the class from its real `@aws-sdk` module and asserts it is not client-shaped.
+ *
+ * Bedrock clients carry a second requirement: an explicit `authSchemePreference`. Their SDK
+ * offers both SigV4 and bearer auth, and without the key it reads the preference from the
+ * process environment rather than from the credentials the caller passed in.
  */
 
 const AWS_SDK_MODULE = /^@aws-sdk\//;
 const FROM_TEMPORARY_CREDENTIALS = 'fromTemporaryCredentials';
 const CREDENTIAL_PROVIDERS_MODULE = '@aws-sdk/credential-providers';
+const BEDROCK_CLIENT_MODULE = /^@aws-sdk\/client-bedrock/;
 
 // The AWS node/credential surface. Forward-looking dirs (no AWS client today) are
 // included so a future construction is caught automatically; each is existsSync-guarded.
@@ -30,6 +40,11 @@ const SCAN_DIRS = [
 // The chat and embeddings nodes share one construction site (createBedrockRuntimeClient).
 const MIN_EXPECTED_CLIENT_CONSTRUCTIONS = 1;
 
+// Bump when more command constructions are added to the scanned surface. Keeping this
+// at the real count ensures the runtime proof below never passes vacuously.
+// BedrockInvokeModelEmbeddings constructs InvokeModelCommand.
+const MIN_EXPECTED_COMMAND_CONSTRUCTIONS = 1;
+
 interface ImportBinding {
 	module: string;
 	isAwsSdk: boolean;
@@ -37,11 +52,20 @@ interface ImportBinding {
 	importedName: string;
 }
 
+interface SkippedCommandConstruction {
+	/** Exported class name in the source module (alias-resolved, so `import { X as y }` records `X`). */
+	importedName: string;
+	module: string;
+	file: string;
+}
+
 export interface ScanResult {
 	/** Number of `new <awsSdkClient>(...)` constructions found on the scanned surface. */
 	clientConstructionCount: number;
 	/** Human-readable description of each statically-unverifiable or missing-key finding. */
 	issues: string[];
+	/** `*Command` constructions exempted from the credentials check, for the runtime proof. */
+	skippedCommands: SkippedCommandConstruction[];
 }
 
 // Phase-0 scope is presence-only: a `credentials` / `masterCredentials` key must be
@@ -132,29 +156,65 @@ function buildDeclarationIndex(ast: TSESTree.Program): DeclarationIndex {
 }
 
 /**
- * Resolves whether the object the construction config resolves to statically carries a
- * `credentials` key. Verification is construction-time, not whole-file: the config must be
- * an inline object literal or a same-file variable whose initializer is an object literal.
+ * Resolves whether the object the construction config resolves to statically carries the
+ * given key. Verification is construction-time, not whole-file: the config must be an
+ * inline object literal or a same-file variable whose initializer is an object literal.
  * A post-construction `cfg.credentials = ...` assignment is deliberately NOT accepted —
  * accepting it (scope/order-blind) would let an unrelated assignment mask a genuinely
  * missing key. All real sites use a `{ region, credentials }` initializer, so this holds.
  */
-function configHasCredentials(
+function configHasKey(
 	arg: TSESTree.CallExpressionArgument,
+	keyName: string,
 	declarations: DeclarationIndex,
 ): boolean {
 	if (arg.type === AST_NODE_TYPES.ObjectExpression) {
-		return hasObjectKey(arg, 'credentials');
+		return hasObjectKey(arg, keyName);
 	}
 
 	if (arg.type === AST_NODE_TYPES.Identifier) {
 		const init = declarations.initializers.get(arg.name);
 		if (init?.type === AST_NODE_TYPES.ObjectExpression) {
-			return hasObjectKey(init, 'credentials');
+			return hasObjectKey(init, keyName);
 		}
 	}
 
 	return false;
+}
+
+// `authSchemePreference` must resolve to exactly `['sigv4']`. Presence alone would let
+// `['httpBearerAuth']` through, which is the selection this scan exists to prevent.
+function configPinsSigv4(
+	arg: TSESTree.CallExpressionArgument,
+	declarations: DeclarationIndex,
+): boolean {
+	const object =
+		arg.type === AST_NODE_TYPES.ObjectExpression
+			? arg
+			: arg.type === AST_NODE_TYPES.Identifier
+				? declarations.initializers.get(arg.name)
+				: undefined;
+	if (object?.type !== AST_NODE_TYPES.ObjectExpression) return false;
+
+	const property = object.properties.find(
+		(prop) =>
+			prop.type === AST_NODE_TYPES.Property &&
+			prop.key.type === AST_NODE_TYPES.Identifier &&
+			prop.key.name === 'authSchemePreference',
+	);
+	if (property?.type !== AST_NODE_TYPES.Property) return false;
+
+	const value =
+		property.value.type === AST_NODE_TYPES.Identifier
+			? declarations.initializers.get(property.value.name)
+			: property.value;
+	if (value?.type !== AST_NODE_TYPES.ArrayExpression) return false;
+
+	return (
+		value.elements.length === 1 &&
+		value.elements[0]?.type === AST_NODE_TYPES.Literal &&
+		value.elements[0].value === 'sigv4'
+	);
 }
 
 export function scanSourceForAwsCredentialIssues(
@@ -166,6 +226,7 @@ export function scanSourceForAwsCredentialIssues(
 	const declarations = buildDeclarationIndex(ast);
 
 	const issues: string[] = [];
+	const skippedCommands: SkippedCommandConstruction[] = [];
 	let clientConstructionCount = 0;
 
 	simpleTraverse(ast, {
@@ -173,19 +234,39 @@ export function scanSourceForAwsCredentialIssues(
 			// `new <awsSdkClient>(config)` must receive explicit `credentials`. Covers a bare
 			// `new STSClient(...)` and namespace-member `new ns.STSClient(...)` where `ns` is an
 			// `@aws-sdk/*` namespace import; the latter would otherwise slip the net as a
-			// credential-less client.
+			// credential-less client. `*Command` constructions (matched on the alias-resolved
+			// exported name, so a `Command`-named local alias of a client cannot dodge the check)
+			// are recorded for the runtime proof instead of being verified.
 			if (node.type === AST_NODE_TYPES.NewExpression) {
-				const clientName = resolveAwsClientName(node.callee, imports);
-				if (clientName) {
+				const construction = resolveAwsSdkConstruction(node.callee, imports);
+				if (construction?.importedName.endsWith('Command')) {
+					skippedCommands.push({
+						importedName: construction.importedName,
+						module: construction.module,
+						file: filename,
+					});
+				} else if (construction) {
 					clientConstructionCount += 1;
 					const [arg] = node.arguments;
 
 					if (!arg) {
-						issues.push(`new ${clientName}() constructed without a config argument in ${filename}`);
-					} else if (!configHasCredentials(arg, declarations)) {
 						issues.push(
-							`cannot statically verify credentials for new ${clientName}(${describeArg(arg)}) in ${filename}`,
+							`new ${construction.displayName}() constructed without a config argument in ${filename}`,
 						);
+					} else {
+						if (!configHasKey(arg, 'credentials', declarations)) {
+							issues.push(
+								`cannot statically verify credentials for new ${construction.displayName}(${describeArg(arg)}) in ${filename}`,
+							);
+						}
+						if (
+							BEDROCK_CLIENT_MODULE.test(construction.module) &&
+							!configPinsSigv4(arg, declarations)
+						) {
+							issues.push(
+								`cannot statically verify authSchemePreference is ['sigv4'] for new ${construction.displayName}(${describeArg(arg)}) in ${filename}`,
+							);
+						}
 					}
 				}
 			}
@@ -211,20 +292,34 @@ export function scanSourceForAwsCredentialIssues(
 		},
 	});
 
-	return { clientConstructionCount, issues };
+	return { clientConstructionCount, issues, skippedCommands };
+}
+
+interface AwsSdkConstruction {
+	/** As written at the call site (local alias or `ns.Member`), for issue messages. */
+	displayName: string;
+	/** Exported name in the source module, for classification and runtime lookup. */
+	importedName: string;
+	module: string;
 }
 
 /**
- * Returns the display name of the AWS SDK client a `new` callee resolves to, or undefined.
- * Handles an Identifier bound to an `@aws-sdk/*` import and a `ns.Client` member where `ns`
+ * Resolves the AWS SDK class a `new` callee constructs, or undefined for non-SDK callees.
+ * Handles an Identifier bound to an `@aws-sdk/*` import and a `ns.Member` member where `ns`
  * is an `@aws-sdk/*` namespace import.
  */
-function resolveAwsClientName(
+function resolveAwsSdkConstruction(
 	callee: TSESTree.Expression,
 	imports: Map<string, ImportBinding>,
-): string | undefined {
+): AwsSdkConstruction | undefined {
 	if (callee.type === AST_NODE_TYPES.Identifier) {
-		return imports.get(callee.name)?.isAwsSdk ? callee.name : undefined;
+		const binding = imports.get(callee.name);
+		if (!binding?.isAwsSdk) return undefined;
+		return {
+			displayName: callee.name,
+			importedName: binding.importedName,
+			module: binding.module,
+		};
 	}
 
 	if (
@@ -235,7 +330,11 @@ function resolveAwsClientName(
 	) {
 		const binding = imports.get(callee.object.name);
 		if (binding?.isAwsSdk && binding.importedName === '*') {
-			return `${callee.object.name}.${callee.property.name}`;
+			return {
+				displayName: `${callee.object.name}.${callee.property.name}`,
+				importedName: callee.property.name,
+				module: binding.module,
+			};
 		}
 	}
 
@@ -298,7 +397,7 @@ function collectTsFiles(dir: string): string[] {
 }
 
 function scanSurface(): ScanResult {
-	const aggregate: ScanResult = { clientConstructionCount: 0, issues: [] };
+	const aggregate: ScanResult = { clientConstructionCount: 0, issues: [], skippedCommands: [] };
 
 	for (const dir of SCAN_DIRS) {
 		if (!existsSync(dir)) continue;
@@ -306,6 +405,7 @@ function scanSurface(): ScanResult {
 			const result = scanSourceForAwsCredentialIssues(readFileSync(file, 'utf8'), file);
 			aggregate.clientConstructionCount += result.clientConstructionCount;
 			aggregate.issues = aggregate.issues.concat(result.issues);
+			aggregate.skippedCommands = aggregate.skippedCommands.concat(result.skippedCommands);
 		}
 	}
 
@@ -321,14 +421,39 @@ describe('AWS SDK client credentials guardrail (real surface)', () => {
 		);
 	});
 
-	it('constructs every AWS SDK client with explicit credentials and masterCredentials', () => {
+	it('constructs every AWS SDK client with explicit credentials, masterCredentials and auth scheme', () => {
 		expect(result.issues).toEqual([]);
+	});
+
+	it('finds at least the known AWS SDK command constructions', () => {
+		expect(result.skippedCommands.length).toBeGreaterThanOrEqual(
+			MIN_EXPECTED_COMMAND_CONSTRUCTIONS,
+		);
+	});
+
+	it('proves every exempted command construction is a request class, not a client', async () => {
+		for (const skipped of result.skippedCommands) {
+			const module = (await import(skipped.module)) as Record<string, unknown>;
+			const constructor = module[skipped.importedName];
+			// Fail closed: the exempted name must exist in its module and must not be
+			// client-shaped (SDK clients expose `send` on the prototype; commands do not).
+			expect(
+				constructor,
+				`${skipped.module} does not export ${skipped.importedName} (${skipped.file})`,
+			).toBeTypeOf('function');
+			const prototype = (constructor as { prototype?: object }).prototype ?? {};
+			expect(
+				'send' in prototype,
+				`${skipped.importedName} is client-shaped and must not be exempted from the credentials check (${skipped.file})`,
+			).toBe(false);
+		}
 	});
 });
 
 describe('scanSourceForAwsCredentialIssues controls', () => {
 	const stsImport = "import { STSClient } from '@aws-sdk/client-sts';";
 	const stsNamespaceImport = "import * as sts from '@aws-sdk/client-sts';";
+	const bedrockImport = "import { BedrockRuntimeClient } from '@aws-sdk/client-bedrock-runtime';";
 
 	it('(a) flags an inline client config missing credentials', () => {
 		const result = scanSourceForAwsCredentialIssues(
@@ -421,5 +546,70 @@ describe('scanSourceForAwsCredentialIssues controls', () => {
 		expect(result.issues[0]).toContain(
 			'cannot statically verify credentials for new STSClient(cfg)',
 		);
+	});
+
+	it('(j) skips but records command constructions (bare, aliased, namespace-member)', () => {
+		const result = scanSourceForAwsCredentialIssues(
+			"import { InvokeModelCommand, ConverseCommand as cc } from '@aws-sdk/client-bedrock-runtime';\n" +
+				"import * as bedrock from '@aws-sdk/client-bedrock-runtime';\n" +
+				"const a = new InvokeModelCommand({ modelId: 'm' });\n" +
+				'const b = new cc({});\n' +
+				"const c = new bedrock.InvokeModelCommand({ modelId: 'm' });",
+		);
+		expect(result.clientConstructionCount).toBe(0);
+		expect(result.issues).toEqual([]);
+		expect(result.skippedCommands.map((s) => s.importedName)).toEqual([
+			'InvokeModelCommand',
+			'ConverseCommand',
+			'InvokeModelCommand',
+		]);
+		expect(result.skippedCommands[0].module).toBe('@aws-sdk/client-bedrock-runtime');
+	});
+
+	it('(l) flags a bedrock client config missing authSchemePreference', () => {
+		const result = scanSourceForAwsCredentialIssues(
+			`${bedrockImport}\nconst credentials = {};\nconst c = new BedrockRuntimeClient({ region: 'us-east-1', credentials });`,
+		);
+		expect(result.clientConstructionCount).toBe(1);
+		expect(result.issues).toHaveLength(1);
+		expect(result.issues[0]).toContain(
+			"cannot statically verify authSchemePreference is ['sigv4'] for new BedrockRuntimeClient",
+		);
+	});
+
+	it('(n) flags a bedrock client config that prefers bearer auth', () => {
+		const result = scanSourceForAwsCredentialIssues(
+			`${bedrockImport}\nconst credentials = {};\nconst cfg = { region: 'us-east-1', credentials, authSchemePreference: ['httpBearerAuth'] };\nconst c = new BedrockRuntimeClient(cfg);`,
+		);
+		expect(result.issues[0]).toContain(
+			"cannot statically verify authSchemePreference is ['sigv4'] for new BedrockRuntimeClient",
+		);
+	});
+
+	it('(o) flags a bedrock client config that lists sigv4 alongside another scheme', () => {
+		const result = scanSourceForAwsCredentialIssues(
+			`${bedrockImport}\nconst credentials = {};\nconst cfg = { region: 'us-east-1', credentials, authSchemePreference: ['sigv4', 'httpBearerAuth'] };\nconst c = new BedrockRuntimeClient(cfg);`,
+		);
+		expect(result.issues[0]).toContain(
+			"cannot statically verify authSchemePreference is ['sigv4'] for new BedrockRuntimeClient",
+		);
+	});
+
+	it('(m) accepts a bedrock client config carrying credentials and authSchemePreference', () => {
+		const result = scanSourceForAwsCredentialIssues(
+			`${bedrockImport}\nconst credentials = {};\nconst cfg = { region: 'us-east-1', credentials, authSchemePreference: ['sigv4'] };\nconst c = new BedrockRuntimeClient(cfg);`,
+		);
+		expect(result.clientConstructionCount).toBe(1);
+		expect(result.issues).toEqual([]);
+	});
+
+	it('(k) does not exempt a client aliased to a Command-like local name', () => {
+		const result = scanSourceForAwsCredentialIssues(
+			"import { STSClient as FooCommand } from '@aws-sdk/client-sts';\nconst c = new FooCommand({ region: 'us-east-1' });",
+		);
+		expect(result.clientConstructionCount).toBe(1);
+		expect(result.skippedCommands).toEqual([]);
+		expect(result.issues).toHaveLength(1);
+		expect(result.issues[0]).toContain('cannot statically verify credentials for new FooCommand');
 	});
 });

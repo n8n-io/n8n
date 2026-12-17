@@ -89,13 +89,15 @@ export function syncLiveRunFromStatus(
 export function shouldRearmRunAfterConfirm(payload: InstanceAiConfirmRequest): boolean {
 	switch (payload.kind) {
 		case 'approval':
+		case 'credentialDestination':
 			return payload.approved === true;
 		case 'credentialSelection':
 		case 'domainAccessApprove':
 		case 'resourceDecision':
 		case 'questions':
 		case 'setupWorkflowApply':
-		case 'setupWorkflowTestTrigger':
+		case 'mcpConnect':
+		case 'appBlueprint':
 			return true;
 		default:
 			return false;

@@ -5,36 +5,47 @@ import { GlobalConfig } from '@n8n/config';
 import {
 	AuthIdentity,
 	AuthIdentityRepository,
+	type AuthProviderType,
+	isPerson,
 	isValidEmail,
 	GLOBAL_MEMBER_ROLE,
+	type Person,
+	PersonRepository,
 	SettingsRepository,
-	type User,
+	TransactionRunner,
 	UserRepository,
 } from '@n8n/db';
 import { OnPubSubEvent } from '@n8n/decorators';
 import { Container, Service } from '@n8n/di';
+import { isRecord } from '@n8n/utils/is-record';
 import { randomUUID } from 'crypto';
 import { Cipher, InstanceSettings } from 'n8n-core';
-import { jsonParse, UserError } from 'n8n-workflow';
+import { jsonParse } from 'n8n-workflow';
 import type * as openidClientTypes from 'openid-client';
 import { inspect } from 'util';
 
-import { BadRequestError } from '@/errors/response-errors/bad-request.error';
-import { ForbiddenError } from '@/errors/response-errors/forbidden.error';
-import { InternalServerError } from '@/errors/response-errors/internal-server.error';
+import { BadRequestError, ForbiddenError, UserError } from '@n8n/errors';
 import { buildOidcClaimsContext } from '@/modules/provisioning.ee/claims-context.builder';
 import { ProvisioningService } from '@/modules/provisioning.ee/provisioning.service.ee';
-import { JwtService } from '@/services/jwt.service';
-import { UrlService } from '@/services/url.service';
+import { JwtService, UrlService } from '@n8n/backend-services';
 import {
+	applyAuthenticationMethod,
+	assertAuthenticationMethodCanBeEnabled,
+	emitSsoLoginDisabled,
 	getCurrentAuthenticationMethod,
-	isEmailCurrentAuthenticationMethod,
 	isOidcCurrentAuthenticationMethod,
 	reloadAuthenticationMethod,
+	saveAuthenticationMethod,
 	setCurrentAuthenticationMethod,
 } from '@/sso.ee/sso-helpers';
 
-import { OIDC_CLIENT_SECRET_REDACTED_VALUE, OIDC_PREFERENCES_DB_KEY } from './constants';
+import {
+	OIDC_CLIENT_SECRET_REDACTED_VALUE,
+	OIDC_ID_TOKEN_PURPOSE,
+	OIDC_PREFERENCES_DB_KEY,
+} from './constants';
+import { parseStoredOidcSettings, type StoredOidcSettings } from './oidc-settings';
+import { OidcTrustedSourceSyncService } from './oidc-trusted-source-sync.service';
 
 const DEFAULT_OIDC_CONFIG: OidcConfigDto = {
 	clientId: '',
@@ -44,6 +55,7 @@ const DEFAULT_OIDC_CONFIG: OidcConfigDto = {
 	prompt: 'select_account',
 	authenticationContextClassReference: [],
 	additionalScopes: '',
+	rpInitiatedLogoutEnabled: false,
 };
 
 type OidcRuntimeConfig = Pick<
@@ -54,6 +66,8 @@ type OidcRuntimeConfig = Pick<
 	| 'prompt'
 	| 'authenticationContextClassReference'
 	| 'additionalScopes'
+	| 'emailVerifiedRequired'
+	| 'rpInitiatedLogoutEnabled'
 > & {
 	discoveryEndpoint: URL;
 };
@@ -100,6 +114,9 @@ export class OidcService {
 		private readonly instanceSettings: InstanceSettings,
 		private readonly provisioningService: ProvisioningService,
 		private readonly outboundHttp: OutboundHttp,
+		private readonly personRepository: PersonRepository,
+		private readonly transactionRunner: TransactionRunner,
+		private readonly trustedSourceSync: OidcTrustedSourceSyncService,
 	) {}
 
 	async init() {
@@ -109,6 +126,20 @@ export class OidcService {
 		if (this.oidcConfig.loginEnabled) {
 			await this.loadOpenIdClient();
 		}
+		// Not awaited: the login still reads the settings row, so the start does not wait for it.
+		void this.trustedSourceSync.syncOnStartup({
+			readSettings: async () => await this.readStoredSettings(),
+			discoverIssuer: async (settings) => await this.discoverIssuer(settings),
+		});
+	}
+
+	private async discoverIssuer(settings: OidcConfigDto): Promise<string> {
+		const configuration = await this.createProxyAwareConfiguration(
+			new URL(settings.discoveryEndpoint),
+			settings.clientId,
+			settings.clientSecret,
+		);
+		return configuration.serverMetadata().issuer;
 	}
 
 	private async loadOpenIdClient() {
@@ -129,25 +160,34 @@ export class OidcService {
 		};
 	}
 
-	generateState(testMode = false) {
+	/**
+	 * The signed state also carries the in-app destination the user asked for
+	 * before the login, so the callback can send them there instead of `/`.
+	 */
+	generateState(testMode = false, redirectUrl?: string) {
 		const state = `n8n_state:${randomUUID()}`;
 		const payload: Record<string, unknown> = { state };
 		if (testMode) {
 			payload.testMode = true;
 		}
+		if (redirectUrl && redirectUrl !== '/') {
+			payload.redirectUrl = redirectUrl;
+		}
 		return {
-			signed: this.jwtService.sign(payload, { expiresIn: '15m' }),
+			signed: this.jwtService.sign('oidcState', payload, { expiresIn: '15m' }),
 			plaintext: state,
 		};
 	}
 
-	verifyState(signedState: string): { state: string; testMode?: boolean } {
+	verifyState(signedState: string): { state: string; testMode?: boolean; redirectUrl?: string } {
 		let state: string;
 		let testMode: boolean | undefined;
+		let redirectUrl: unknown;
 		try {
-			const decodedState = this.jwtService.verify(signedState);
+			const decodedState = this.jwtService.verify('oidcState', signedState);
 			state = decodedState?.state;
 			testMode = decodedState?.testMode;
+			redirectUrl = decodedState?.redirectUrl;
 		} catch (error) {
 			this.logger.error('Failed to verify state', { error });
 			throw new BadRequestError('Invalid state');
@@ -173,13 +213,17 @@ export class OidcService {
 			this.logger.error('Provided state is not formatted correctly');
 			throw new BadRequestError('Invalid state');
 		}
-		return { state, testMode };
+		return {
+			state,
+			testMode,
+			...(typeof redirectUrl === 'string' && { redirectUrl }),
+		};
 	}
 
 	generateNonce() {
 		const nonce = `n8n_nonce:${randomUUID()}`;
 		return {
-			signed: this.jwtService.sign({ nonce }, { expiresIn: '15m' }),
+			signed: this.jwtService.sign('oidcNonce', { nonce }, { expiresIn: '15m' }),
 			plaintext: nonce,
 		};
 	}
@@ -187,7 +231,7 @@ export class OidcService {
 	verifyNonce(signedNonce: string) {
 		let nonce: string;
 		try {
-			const decodedNonce = this.jwtService.verify(signedNonce);
+			const decodedNonce = this.jwtService.verify('oidcNonce', signedNonce);
 			nonce = decodedNonce?.nonce;
 		} catch (error) {
 			this.logger.error('Failed to verify nonce', { error });
@@ -217,11 +261,20 @@ export class OidcService {
 		return nonce;
 	}
 
-	async generateLoginUrl(): Promise<{ url: URL; state: string; nonce: string }> {
+	assertOidcLoginEnabled(): void {
+		if (!this.oidcConfig.loginEnabled || !isOidcCurrentAuthenticationMethod()) {
+			throw new ForbiddenError('OIDC login is not enabled');
+		}
+	}
+
+	async generateLoginUrl(
+		redirectUrl?: string,
+	): Promise<{ url: URL; state: string; nonce: string }> {
+		this.assertOidcLoginEnabled();
 		await this.loadOpenIdClient();
 		const configuration = await this.getOidcConfiguration();
 
-		const state = this.generateState();
+		const state = this.generateState(false, redirectUrl);
 		const nonce = this.generateNonce();
 
 		const prompt = this.oidcConfig.prompt;
@@ -255,7 +308,17 @@ export class OidcService {
 		return { url: authorizationURL, state: state.signed, nonce: nonce.signed };
 	}
 
-	async loginUser(callbackUrl: URL, storedState: string, storedNonce: string): Promise<User> {
+	/**
+	 * Completes the authorization code flow and resolves the n8n user. Also
+	 * returns the raw ID token so the controller can persist it for OIDC
+	 * RP-Initiated Logout (`id_token_hint`).
+	 */
+	async loginUser(
+		callbackUrl: URL,
+		storedState: string,
+		storedNonce: string,
+	): Promise<{ user: Person; idToken?: string }> {
+		this.assertOidcLoginEnabled();
 		await this.loadOpenIdClient();
 		const configuration = await this.getOidcConfiguration();
 
@@ -287,11 +350,9 @@ export class OidcService {
 
 		let userInfo;
 		try {
-			userInfo = await this.openidClient.fetchUserInfo(
-				configuration,
-				tokens.access_token,
-				claims.sub,
-			);
+			userInfo = configuration.serverMetadata().userinfo_endpoint
+				? await this.openidClient.fetchUserInfo(configuration, tokens.access_token, claims.sub)
+				: claims;
 		} catch (error) {
 			this.logger.error('Failed to fetch user info', { cause: safeStringify(error) });
 			throw new BadRequestError('Invalid token');
@@ -301,9 +362,12 @@ export class OidcService {
 			throw new BadRequestError('An email is required');
 		}
 
-		if (!isValidEmail(userInfo.email)) {
+		if (typeof userInfo.email !== 'string' || !isValidEmail(userInfo.email)) {
 			throw new BadRequestError('Invalid email format');
 		}
+		const email = userInfo.email;
+
+		await this.assertProvisioningLoginAllowed(claims, userInfo);
 
 		const openidUser = await this.authIdentityRepository.findOne({
 			where: { providerId: claims.sub, providerType: 'oidc' },
@@ -315,21 +379,22 @@ export class OidcService {
 		});
 
 		if (openidUser) {
-			await this.applySsoProvisioning(
-				openidUser.user,
-				claims as Record<string, unknown>,
-				userInfo as Record<string, unknown>,
-			);
+			if (!isPerson(openidUser.user)) {
+				throw new ForbiddenError('A service account cannot log in with OIDC');
+			}
 
-			return openidUser.user;
+			await this.applySsoProvisioning(openidUser.user, claims, userInfo);
+
+			return { user: openidUser.user, idToken: tokens.id_token };
 		}
 
-		const foundUser = await this.userRepository.findOne({
-			where: { email: userInfo.email },
-			relations: ['authIdentities', 'role'],
-		});
+		const foundPerson = await this.personRepository.findByEmailWithAuthIdentities(email);
 
-		if (foundUser) {
+		if (foundPerson) {
+			// Linking to an existing account uses the email as the key, so only do it
+			// when the IdP says the email is verified.
+			this.assertEmailVerified(userInfo.email_verified);
+
 			this.logger.debug(
 				`OIDC login: User with email ${userInfo.email} already exists, linking OIDC identity.`,
 			);
@@ -337,25 +402,21 @@ export class OidcService {
 			const id = this.authIdentityRepository.create({
 				providerId: claims.sub,
 				providerType: 'oidc',
-				userId: foundUser.id,
+				userId: foundPerson.id,
 			});
 
 			await this.authIdentityRepository.save(id);
-			await this.applySsoProvisioning(
-				foundUser,
-				claims as Record<string, unknown>,
-				userInfo as Record<string, unknown>,
-			);
+			await this.applySsoProvisioning(foundPerson, claims, userInfo);
 
-			return foundUser;
+			return { user: foundPerson, idToken: tokens.id_token };
 		}
 
 		const user = await this.userRepository.manager.transaction(async (trx) => {
-			const { user: newUser } = await this.userRepository.createUserWithProject(
+			const { user: newUser } = await this.personRepository.createPersonWithProject(
 				{
-					firstName: userInfo.given_name,
-					lastName: userInfo.family_name,
-					email: userInfo.email,
+					firstName: typeof userInfo.given_name === 'string' ? userInfo.given_name : undefined,
+					lastName: typeof userInfo.family_name === 'string' ? userInfo.family_name : undefined,
+					email,
 					authIdentities: [],
 					role: GLOBAL_MEMBER_ROLE,
 					password: 'no password set',
@@ -374,13 +435,87 @@ export class OidcService {
 			return newUser;
 		});
 
-		await this.applySsoProvisioning(
-			user,
-			claims as Record<string, unknown>,
-			userInfo as Record<string, unknown>,
-		);
+		await this.applySsoProvisioning(user, claims, userInfo);
 
-		return user;
+		return { user, idToken: tokens.id_token };
+	}
+
+	/**
+	 * Encrypts the OIDC ID token with the instance encryption key so it can
+	 * be stored in an httpOnly cookie without exposing its claims.
+	 */
+	async encryptIdToken(idToken: string): Promise<string> {
+		return await this.cipher.encryptV2({ purpose: OIDC_ID_TOKEN_PURPOSE, idToken });
+	}
+
+	/**
+	 * Decrypts a previously stored OIDC ID token. Returns `undefined` when
+	 * the value cannot be decrypted (e.g. tampered cookie or rotated
+	 * encryption key) or was not created by {@link encryptIdToken}, in which
+	 * case sign-out degrades to a local logout.
+	 */
+	async decryptIdToken(encryptedIdToken: string): Promise<string | undefined> {
+		try {
+			const stored = jsonParse<unknown>(await this.cipher.decryptV2(encryptedIdToken), {
+				fallbackValue: null,
+			});
+			if (
+				isRecord(stored) &&
+				stored.purpose === OIDC_ID_TOKEN_PURPOSE &&
+				typeof stored.idToken === 'string' &&
+				stored.idToken !== ''
+			) {
+				return stored.idToken;
+			}
+			this.logger.warn('The stored OIDC ID token has an unexpected format');
+			return undefined;
+		} catch (error) {
+			this.logger.warn('Failed to decrypt the stored OIDC ID token', {
+				cause: safeStringify(error),
+			});
+			return undefined;
+		}
+	}
+
+	/**
+	 * Builds the OIDC RP-Initiated Logout URL from the provider's discovered
+	 * metadata, including the `id_token_hint` required by the specification.
+	 * Returns `undefined` when the provider does not advertise an
+	 * `end_session_endpoint`, in which case sign-out is local to n8n only.
+	 */
+	async generateEndSessionUrl(idToken: string): Promise<URL | undefined> {
+		// RP-Initiated Logout is opt-in: when disabled, sign-out stays local to n8n.
+		if (!this.oidcConfig.rpInitiatedLogoutEnabled) {
+			return undefined;
+		}
+
+		await this.loadOpenIdClient();
+		const configuration = await this.getOidcConfiguration();
+
+		if (!configuration.serverMetadata().end_session_endpoint) {
+			this.logger.debug(
+				'The OIDC provider does not advertise an end_session_endpoint, skipping RP-initiated logout',
+			);
+			return undefined;
+		}
+
+		return this.openidClient.buildEndSessionUrl(configuration, {
+			id_token_hint: idToken,
+			post_logout_redirect_uri: `${this.urlService.getInstanceBaseUrl()}/signin`,
+		});
+	}
+
+	/**
+	 * Throws if the email is not verified. By default only an explicit `false` is
+	 * rejected; `emailVerifiedRequired` also rejects an absent claim.
+	 */
+	private assertEmailVerified(emailVerified: unknown): void {
+		const isVerified = emailVerified === true || emailVerified === 'true';
+		const isExplicitlyUnverified = emailVerified === false || emailVerified === 'false';
+
+		if (isExplicitlyUnverified || (this.oidcConfig.emailVerifiedRequired && !isVerified)) {
+			throw new BadRequestError('Email address is not verified by the identity provider');
+		}
 	}
 
 	async generateTestLoginUrl(): Promise<{ url: URL; state: string; nonce: string }> {
@@ -465,11 +600,9 @@ export class OidcService {
 
 		let userInfo;
 		try {
-			userInfo = await this.openidClient.fetchUserInfo(
-				configuration,
-				tokens.access_token,
-				claims.sub,
-			);
+			userInfo = configuration.serverMetadata().userinfo_endpoint
+				? await this.openidClient.fetchUserInfo(configuration, tokens.access_token, claims.sub)
+				: claims;
 		} catch (error) {
 			this.logger.error('Failed to fetch user info', { cause: safeStringify(error) });
 			throw new BadRequestError('Invalid token');
@@ -503,30 +636,44 @@ export class OidcService {
 	}
 
 	private async applySsoProvisioning(
-		user: User,
+		person: Person,
 		claims: Record<string, unknown>,
 		userInfo: Record<string, unknown>,
 	) {
 		if (await this.provisioningService.isExpressionMappingEnabled()) {
 			const context = buildOidcClaimsContext(claims, userInfo);
-			await this.provisioningService.provisionExpressionMappedRolesForUser(user, context);
+			await this.provisioningService.provisionExpressionMappedRolesForUser(person, context);
 			return;
 		}
 
 		const provisioningConfig = await this.provisioningService.getConfig();
 		const projectRoleMapping = claims[provisioningConfig.scopesProjectsRolesClaimName];
 		const instanceRole = claims[provisioningConfig.scopesInstanceRoleClaimName];
-		if (instanceRole) {
-			await this.provisioningService.provisionInstanceRoleForUser(user, instanceRole);
-		}
+		// Called even when the claim is missing so the configured default condition applies
+		await this.provisioningService.provisionInstanceRoleForUser(person, instanceRole);
 		if (projectRoleMapping) {
-			await this.provisioningService.provisionProjectRolesForUser(user.id, projectRoleMapping);
+			await this.provisioningService.provisionProjectRolesForUser(person.id, projectRoleMapping);
 		}
+	}
+
+	/**
+	 * Denies the login (before any account is created or session issued) when
+	 * role mapping resolves to Block access.
+	 */
+	private async assertProvisioningLoginAllowed(
+		claims: Record<string, unknown>,
+		userInfo: Record<string, unknown>,
+	) {
+		const provisioningConfig = await this.provisioningService.getConfig();
+		await this.provisioningService.assertSsoLoginAllowed(
+			buildOidcClaimsContext(claims, userInfo),
+			claims[provisioningConfig.scopesInstanceRoleClaimName],
+		);
 	}
 
 	private async broadcastReloadOIDCConfigurationCommand(): Promise<void> {
 		if (this.instanceSettings.isMultiMain) {
-			const { Publisher } = await import('@/scaling/pubsub/publisher.service.js');
+			const { Publisher } = await import('@n8n/backend-services');
 			await Container.get(Publisher).publishCommand({ command: 'reload-oidc-config' });
 		}
 	}
@@ -555,7 +702,7 @@ export class OidcService {
 
 			this.logger.debug(`OIDC login is now ${isOidcLoginEnabled ? 'enabled' : 'disabled'}.`);
 
-			Container.get(GlobalConfig).sso.oidc.loginEnabled = isOidcLoginEnabled;
+			this.globalConfig.sso.oidc.loginEnabled = isOidcLoginEnabled;
 		} catch (error) {
 			this.logger.error('OIDC configuration changed, failed to reload OIDC configuration', {
 				error,
@@ -598,6 +745,15 @@ export class OidcService {
 		return undefined;
 	}
 
+	/** The stored settings for the trusted-source sync, or why they cannot be used. */
+	private async readStoredSettings(): Promise<StoredOidcSettings> {
+		const row = await this.settingsRepository.findByKey(OIDC_PREFERENCES_DB_KEY);
+		return await parseStoredOidcSettings(
+			row?.value,
+			async (secret) => await this.cipher.decryptV2(secret),
+		);
+	}
+
 	async loadConfig(decryptSecret = false): Promise<OidcRuntimeConfig> {
 		const currentConfig = await this.loadConfigurationFromDatabase(decryptSecret);
 
@@ -609,14 +765,8 @@ export class OidcService {
 	}
 
 	async updateConfig(newConfig: OidcConfigDto) {
-		const isEnablingOidcWhileOtherSsoProtocolIsAlreadyEnabled =
-			newConfig.loginEnabled &&
-			!isEmailCurrentAuthenticationMethod() &&
-			!isOidcCurrentAuthenticationMethod();
-		if (isEnablingOidcWhileOtherSsoProtocolIsAlreadyEnabled) {
-			throw new InternalServerError(
-				`Cannot switch OIDC login enabled state when an authentication method other than email or OIDC is active (current: ${getCurrentAuthenticationMethod()})`,
-			);
+		if (newConfig.loginEnabled) {
+			assertAuthenticationMethodCanBeEnabled('oidc');
 		}
 
 		let discoveryEndpoint: URL;
@@ -630,6 +780,9 @@ export class OidcService {
 		if (newConfig.clientSecret === OIDC_CLIENT_SECRET_REDACTED_VALUE) {
 			newConfig.clientSecret = this.oidcConfig.clientSecret;
 		}
+		// Discovery makes network calls, so it runs before the transaction opens.
+		const store = this.trustedSourceSync.storeForWrite();
+		let issuer = '';
 		try {
 			const discoveredMetadata = await this.createProxyAwareConfiguration(
 				discoveryEndpoint,
@@ -638,17 +791,31 @@ export class OidcService {
 			);
 			// TODO: validate Metadata against features
 			this.logger.debug(`Discovered OIDC metadata: ${JSON.stringify(discoveredMetadata)}`);
+			// The provider names its own issuer; a URL-derived guess can differ from the `iss` claim.
+			if (store) issuer = discoveredMetadata.serverMetadata().issuer;
 		} catch (error) {
 			this.logger.error('Failed to discover OIDC metadata', { error });
 			throw new UserError('Failed to discover OIDC metadata, based on the provided configuration');
 		}
-		await this.settingsRepository.save({
-			key: OIDC_PREFERENCES_DB_KEY,
-			value: JSON.stringify({
-				...newConfig,
-				clientSecret: await this.cipher.encryptV2(newConfig.clientSecret),
-			}),
-			loadOnStartup: true,
+
+		const currentAuthenticationMethod = getCurrentAuthenticationMethod();
+		const authenticationMethod = this.authenticationMethodFor(
+			newConfig.loginEnabled,
+			currentAuthenticationMethod,
+		);
+
+		// One transaction: a failed write leaves the settings and the method as they were.
+		await this.transactionRunner.run({}, async (ctx) => {
+			await this.settingsRepository.upsertByKey(
+				OIDC_PREFERENCES_DB_KEY,
+				JSON.stringify({
+					...newConfig,
+					clientSecret: await this.cipher.encryptV2(newConfig.clientSecret),
+				}),
+				true,
+				ctx,
+			);
+			await saveAuthenticationMethod(authenticationMethod, ctx);
 		});
 
 		// TODO: Discuss this in product
@@ -656,6 +823,7 @@ export class OidcService {
 		// 	 await this.deleteAllOidcIdentities();
 		// }
 
+		// In-memory state changes only after the commit.
 		this.oidcConfig = {
 			...newConfig,
 			discoveryEndpoint,
@@ -665,27 +833,39 @@ export class OidcService {
 			`OIDC login is now ${this.oidcConfig.loginEnabled ? 'enabled' : 'disabled'}.`,
 		);
 
-		await this.setOidcLoginEnabled(this.oidcConfig.loginEnabled);
+		this.globalConfig.sso.oidc.loginEnabled = newConfig.loginEnabled;
+		applyAuthenticationMethod(authenticationMethod);
+		if (!newConfig.loginEnabled && currentAuthenticationMethod === 'oidc') {
+			await emitSsoLoginDisabled('oidc');
+		}
+
+		// Before the broadcast, so a pub/sub failure cannot skip it. It logs its own failures.
+		if (store) await this.trustedSourceSync.store(store, issuer, newConfig);
 
 		await this.broadcastReloadOIDCConfigurationCommand();
+	}
+
+	/** SSO methods switch only to email; turning OIDC off while another method is active keeps it. */
+	private authenticationMethodFor(
+		enabled: boolean,
+		currentAuthenticationMethod: AuthProviderType,
+	): AuthProviderType {
+		if (enabled) {
+			assertAuthenticationMethodCanBeEnabled('oidc');
+			return 'oidc';
+		}
+		return currentAuthenticationMethod === 'oidc' ? 'email' : currentAuthenticationMethod;
 	}
 
 	private async setOidcLoginEnabled(enabled: boolean): Promise<void> {
 		const currentAuthenticationMethod = getCurrentAuthenticationMethod();
 
-		const isEnablingOidcWhileOtherSsoProtocolIsAlreadyEnabled =
-			enabled && !isEmailCurrentAuthenticationMethod() && !isOidcCurrentAuthenticationMethod();
-		if (isEnablingOidcWhileOtherSsoProtocolIsAlreadyEnabled) {
-			throw new InternalServerError(
-				`Cannot switch OIDC login enabled state when an authentication method other than email or OIDC is active (current: ${currentAuthenticationMethod})`,
-			);
-		}
+		this.globalConfig.sso.oidc.loginEnabled = enabled;
+		await setCurrentAuthenticationMethod(
+			this.authenticationMethodFor(enabled, currentAuthenticationMethod),
+		);
 
-		const targetAuthenticationMethod =
-			!enabled && currentAuthenticationMethod === 'oidc' ? 'email' : currentAuthenticationMethod;
-
-		Container.get(GlobalConfig).sso.oidc.loginEnabled = enabled;
-		await setCurrentAuthenticationMethod(enabled ? 'oidc' : targetAuthenticationMethod);
+		if (!enabled && currentAuthenticationMethod === 'oidc') await emitSsoLoginDisabled('oidc');
 	}
 
 	private cachedOidcConfiguration:
@@ -711,7 +891,7 @@ export class OidcService {
 				// token/userinfo endpoints reached with the same `customFetch`) is
 				// admin-configured and may legitimately point at an internal IdP, so enabling
 				// SSRF protection here would block valid internal setups
-				ssrf: 'disabled',
+				useDefaultSsrfPolicy: 'unsafe',
 				// `proxy` defaults = `'env'`
 			})
 			.asCustomFetch() as unknown as openidClientTypes.CustomFetch;
@@ -742,15 +922,25 @@ export class OidcService {
 			this.oidcConfig.clientId !== this.cachedOidcConfiguration.clientId ||
 			this.oidcConfig.clientSecret !== this.cachedOidcConfiguration.clientSecret
 		) {
-			this.cachedOidcConfiguration = {
+			const configPromise = this.createProxyAwareConfiguration(
+				this.oidcConfig.discoveryEndpoint,
+				this.oidcConfig.clientId,
+				this.oidcConfig.clientSecret,
+			);
+
+			const cacheEntry = {
 				...this.oidcConfig,
-				configuration: this.createProxyAwareConfiguration(
-					this.oidcConfig.discoveryEndpoint,
-					this.oidcConfig.clientId,
-					this.oidcConfig.clientSecret,
-				),
+				configuration: configPromise,
 				validTill: new Date(Date.now() + 60 * 60 * 1000), // Cache for 1 hour
 			};
+
+			this.cachedOidcConfiguration = cacheEntry;
+
+			configPromise.catch(() => {
+				if (this.cachedOidcConfiguration === cacheEntry) {
+					this.cachedOidcConfiguration = undefined;
+				}
+			});
 		}
 
 		return await this.cachedOidcConfiguration.configuration;

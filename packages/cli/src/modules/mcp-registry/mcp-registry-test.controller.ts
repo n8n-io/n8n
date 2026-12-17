@@ -1,8 +1,7 @@
 import { Post, RestController } from '@n8n/decorators';
 
-import { ForbiddenError } from '@/errors/response-errors/forbidden.error';
+import { ForbiddenError } from '@n8n/errors';
 
-import { McpRegistryServerEntity } from './registry/mcp-registry-server.entity';
 import { McpRegistryServerRepository } from './registry/mcp-registry-server.repository';
 import { McpRegistryService } from './registry/mcp-registry.service';
 import { toEntity } from './registry/mcp-registry.types';
@@ -10,7 +9,7 @@ import { notionMockServer, linearMockServer } from './registry/mock-servers';
 
 /**
  * Test-only endpoints for seeding MCP registry data in E2E tests.
- * Only registered when E2E_TESTS is set.
+ * Only registered when E2E_TESTS is set; callers must be authenticated.
  */
 @RestController('/mcp-registry')
 export class McpRegistryTestController {
@@ -19,17 +18,14 @@ export class McpRegistryTestController {
 		private readonly service: McpRegistryService,
 	) {}
 
-	@Post('/test/seed', { skipAuth: true })
+	@Post('/test/seed')
 	async seed() {
 		this.assertE2ETestsEnabled();
 
 		const entities = [notionMockServer, linearMockServer].map(toEntity);
 
 		// Replace rather than upsert to keep test seeds deterministic.
-		await this.repository.manager.transaction(async (manager) => {
-			await manager.createQueryBuilder().delete().from(McpRegistryServerEntity).execute();
-			await manager.insert(McpRegistryServerEntity, entities);
-		});
+		await this.repository.replaceAll(entities, {});
 		await this.service.handleReloadMcpRegistry();
 
 		return { ok: true, count: entities.length };

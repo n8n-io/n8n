@@ -1,12 +1,15 @@
 <script lang="ts" setup>
-import SelectedItemsInfo from '@/app/components/common/SelectedItemsInfo.vue';
 import { useMessage } from '@/app/composables/useMessage';
 import { usePageRedirectionHelper } from '@/app/composables/usePageRedirectionHelper';
-import { useTelemetry } from '@/app/composables/useTelemetry';
-import { useToast } from '@/app/composables/useToast';
+import { useTelemetry } from '@n8n/composables/useTelemetry';
+import { useToast } from '@n8n/composables/useToast';
 import { EnterpriseEditionFeature, MODAL_CONFIRM } from '@/app/constants';
-import { useSettingsStore } from '@/app/stores/settings.store';
+import { useSettingsStore } from '@n8n/stores/settings.store';
 import { useWorkflowsListStore } from '@/app/stores/workflowsList.store';
+import { useInstanceAiReady } from '@/features/ai/instanceAi/composables/useInstanceAiAvailability';
+import { useFixExecutionWithAssistant } from '@/features/execution/executions/composables/useFixExecutionWithAssistant';
+import { useSelfHealingEntry } from '@/features/shared/selfHealing/useSelfHealingEntry';
+import { useSelfHealingStatus } from '@/features/shared/selfHealing/useSelfHealingStatus';
 import type { IWorkflowDb } from '@/Interface';
 import { useI18n } from '@n8n/i18n';
 import type { PermissionsRecord } from '@n8n/permissions';
@@ -16,13 +19,24 @@ import type { ExecutionSummary } from 'n8n-workflow';
 import { computed, ref, useTemplateRef, watch, type ComponentPublicInstance } from 'vue';
 import { useExecutionsStore } from '../../executions.store';
 import type { ExecutionFilterType, ExecutionSummaryWithScopes } from '../../executions.types';
-import { executionRetryMessage } from '../../executions.utils';
+import {
+	executionRetryMessage,
+	isFailedExecutionStatus,
+} from '@/features/execution/executions/executions.utils';
 import ConcurrentExecutionsHeader from '../ConcurrentExecutionsHeader.vue';
 import ExecutionsFilter from '../ExecutionsFilter.vue';
 import ExecutionStopAllText from '../ExecutionStopAllText.vue';
+import ExecutionsSelfHealingButton from './ExecutionsSelfHealingButton.vue';
 import GlobalExecutionsListItem from './GlobalExecutionsListItem.vue';
 
-import { N8nButton, N8nCheckbox, N8nTableBase } from '@n8n/design-system';
+import {
+	N8nButton,
+	N8nCallout,
+	N8nCheckbox,
+	N8nSelectedItemsInfo,
+	N8nSwitch,
+	N8nTableBase,
+} from '@n8n/design-system';
 import { ElSkeletonItem } from 'element-plus';
 
 const props = withDefaults(
@@ -49,6 +63,10 @@ const workflowsListStore = useWorkflowsListStore();
 const executionsStore = useExecutionsStore();
 const settingsStore = useSettingsStore();
 const pageRedirectionHelper = usePageRedirectionHelper();
+const assistantReady = useInstanceAiReady();
+const { fixWithAssistant } = useFixExecutionWithAssistant('executions_list');
+const { openInboxFix } = useSelfHealingEntry();
+const { fetchExecutionStatuses, getExecutionStatus } = useSelfHealingStatus();
 
 const autoRefresh = computed({
 	get: () => executionsStore.autoRefresh,
@@ -72,6 +90,16 @@ const selectedCount = computed(() => {
 
 	return Object.keys(selectedItems.value).length;
 });
+
+// Offer to extend the selection beyond the loaded rows only when more executions exist.
+// `total` can be an estimate on large instances, so the cursor-based `hasMoreExecutions` decides.
+const showSelectAllExisting = computed(
+	() =>
+		allVisibleSelected.value &&
+		!allExistingSelected.value &&
+		props.total > 0 &&
+		executionsStore.hasMoreExecutions,
+);
 
 const workflows = computed<IWorkflowDb[]>(() => {
 	return [
@@ -103,6 +131,19 @@ watch(
 	},
 );
 
+// Fixes exist only for failed executions, so only their statuses are fetched.
+watch(
+	() =>
+		props.executions
+			.filter(({ status }) => isFailedExecutionStatus(status))
+			.map(({ id }) => id)
+			.join(),
+	(ids) => {
+		if (ids) void fetchExecutionStatuses(ids.split(','));
+	},
+	{ immediate: true },
+);
+
 watch(
 	() => executionsStore.loading,
 	(isLoading, wasLoading) => {
@@ -112,10 +153,10 @@ watch(
 	},
 );
 
-function handleCheckAllExistingChange() {
-	allExistingSelected.value = !allExistingSelected.value;
-	allVisibleSelected.value = !allExistingSelected.value;
-	handleCheckAllVisibleChange();
+function handleSelectAllExisting() {
+	allExistingSelected.value = true;
+	allVisibleSelected.value = true;
+	selectAllVisibleExecutions();
 }
 
 function handleCheckAllVisibleChange() {
@@ -150,6 +191,9 @@ async function handleDeleteSelected() {
 		i18n.baseText('executionsList.confirmMessage.message', {
 			interpolate: { count: selectedCount.value.toString() },
 		}),
+		allExistingSelected.value &&
+			executionsStore.hasMoreExecutions &&
+			i18n.baseText('executionsList.confirmMessage.includesNotLoaded'),
 	]
 		.filter(Boolean)
 		.join(' ');
@@ -213,6 +257,12 @@ function getExecutionWorkflowPermissions(
 	return getResourcePermissions(execution.scopes).workflow;
 }
 
+function getExecutionPermissions(
+	execution: ExecutionSummaryWithScopes,
+): PermissionsRecord['execution'] {
+	return getResourcePermissions(execution.scopes).execution;
+}
+
 function getWorkflowName(workflowId: string): string | undefined {
 	return workflows.value.find((data: IWorkflowDb) => data.id === workflowId)?.name;
 }
@@ -220,6 +270,9 @@ function getWorkflowName(workflowId: string): string | undefined {
 const loadMoreRef = useTemplateRef<ComponentPublicInstance>('loadMoreButton');
 useIntersectionObserver(loadMoreRef, ([entry]) => {
 	if (!entry?.isIntersecting) return;
+	// A viewport taller than one page keeps the anchor in view, so without this the
+	// observer would chain a page for every response that lands.
+	if (executionsStore.loading) return;
 	void loadMore();
 });
 
@@ -228,10 +281,8 @@ async function loadMore() {
 		return;
 	}
 
-	const lastItem = props.executions.at(-1);
-
 	try {
-		await executionsStore.fetchExecutions(executionsStore.executionsFilters, lastItem?.id);
+		await executionsStore.loadMoreExecutions();
 	} catch (error) {
 		toast.showError(error, i18n.baseText('executionsList.showError.loadMore.title'));
 	}
@@ -247,7 +298,12 @@ function adjustSelectionAfterMoreItemsLoaded() {
 	if (allExistingSelected.value) {
 		allVisibleSelected.value = true;
 		selectAllVisibleExecutions();
+		return;
 	}
+	// Newly loaded rows are not selected, so the header checkbox must not stay ticked.
+	allVisibleSelected.value =
+		props.executions.length > 0 &&
+		props.executions.every((execution) => selectedItems.value[execution.id]);
 }
 
 async function retrySavedExecution(execution: ExecutionSummary) {
@@ -261,7 +317,7 @@ async function retryOriginalExecution(execution: ExecutionSummary) {
 async function retryExecution(execution: ExecutionSummary, loadWorkflow?: boolean) {
 	try {
 		const retriedExecution = await executionsStore.retryExecution(execution.id, loadWorkflow);
-		const retryMessage = executionRetryMessage(retriedExecution.status);
+		const retryMessage = executionRetryMessage(retriedExecution);
 
 		if (retryMessage) {
 			toast.showMessage(retryMessage);
@@ -274,6 +330,15 @@ async function retryExecution(execution: ExecutionSummary, loadWorkflow?: boolea
 		workflow_id: '',
 		execution_id: execution.id,
 		retry_type: loadWorkflow ? 'current' : 'original',
+	});
+}
+
+async function viewFix(execution: ExecutionSummary) {
+	await openInboxFix({
+		source: 'executions_list_menu',
+		target: getExecutionStatus(execution.id),
+		workflowId: execution.workflowId,
+		executionId: execution.id,
 	});
 }
 
@@ -354,44 +419,36 @@ const goToUpgrade = () => {
 				:is-initial-load="!executionsStore.initialLoadComplete"
 				@go-to-upgrade="goToUpgrade"
 			/>
-			<N8nCheckbox
+			<N8nSwitch
 				v-else
 				v-model="autoRefresh"
-				data-test-id="execution-auto-refresh-checkbox"
+				data-test-id="execution-auto-refresh-switch"
 				:label="i18n.baseText('executionsList.autoRefresh')"
 				@update:model-value="onAutoRefreshToggle"
 			/>
 			<div :class="$style.execHeaderRight">
 				<ExecutionStopAllText :executions="props.executions" />
+				<ExecutionsSelfHealingButton />
 				<ExecutionsFilter
+					:initial-filters="props.filters"
 					:workflows="workflows"
 					class="execFilter"
 					@filter-changed="onFilterChanged"
 				/>
 			</div>
 		</div>
+		<N8nCallout
+			v-if="executionsStore.filtersExcludeEngineV2"
+			class="mb-xs"
+			theme="info"
+			role="status"
+		>
+			{{ i18n.baseText('executionsFilter.engine.v2Excluded') }}
+		</N8nCallout>
 		<div :class="$style.execList">
 			<div :class="$style.execTable">
 				<N8nTableBase>
 					<thead>
-						<tr v-if="allVisibleSelected && total > 0">
-							<th style="width: 50px">
-								<N8nCheckbox
-									:model-value="allExistingSelected"
-									data-test-id="select-all-executions-checkbox"
-									class="mb-0"
-									@update:model-value="handleCheckAllExistingChange"
-								/>
-							</th>
-							<th colspan="8">
-								{{
-									i18n.baseText('executionsList.selectAll', {
-										adjustToNumber: total,
-										interpolate: { count: `${total}` },
-									})
-								}}
-							</th>
-						</tr>
 						<tr>
 							<th style="width: 50px">
 								<N8nCheckbox
@@ -427,15 +484,20 @@ const goToUpgrade = () => {
 							:execution="execution"
 							:workflow-name="getExecutionWorkflowName(execution)"
 							:workflow-permissions="getExecutionWorkflowPermissions(execution)"
+							:execution-permissions="getExecutionPermissions(execution)"
 							:selected="selectedItems[execution.id] || allExistingSelected"
 							:concurrency-cap="settingsStore.concurrency"
 							:is-cloud-deployment="settingsStore.isCloudDeployment"
+							:can-fix-with-assistant="assistantReady"
+							:fix-outcome="getExecutionStatus(execution.id)?.outcome"
 							data-test-id="global-execution-list-item"
 							@stop="stopExecution"
 							@delete="deleteExecution"
 							@select="toggleSelectExecution"
 							@retry-saved="retrySavedExecution"
 							@retry-original="retryOriginalExecution"
+							@fix-with-assistant="fixWithAssistant"
+							@view-fix="viewFix"
 							@go-to-upgrade="goToUpgrade"
 						/>
 						<template v-if="isInitialLoad && executionsStore.loading && !executions.length">
@@ -471,16 +533,36 @@ const goToUpgrade = () => {
 					</tbody>
 				</N8nTableBase>
 			</div>
-			<SelectedItemsInfo
+			<N8nSelectedItemsInfo
 				:selected-count="selectedCount"
 				@delete-selected="handleDeleteSelected"
 				@clear-selection="handleClearSelection"
-			/>
+			>
+				<template #actions>
+					<N8nButton
+						v-if="showSelectAllExisting"
+						variant="outline"
+						data-test-id="select-all-executions-button"
+						:label="
+							i18n.baseText('executionsList.selectAll', { interpolate: { count: `${total}` } })
+						"
+						@click="handleSelectAllExisting"
+					/>
+					<N8nButton
+						variant="solid"
+						data-test-id="delete-selected-button"
+						:label="i18n.baseText('generic.delete')"
+						@click="handleDeleteSelected"
+					/>
+				</template>
+			</N8nSelectedItemsInfo>
 		</div>
 	</div>
 </template>
 
 <style module lang="scss">
+@use '@n8n/design-system/css/mixins/breakpoints';
+
 .execListWrapper {
 	padding: var(--spacing--lg) var(--spacing--2xl);
 	display: flex;
@@ -488,6 +570,10 @@ const goToUpgrade = () => {
 	overflow: hidden;
 	width: 100%;
 	max-width: var(--content-container--width);
+
+	@include breakpoints.breakpoint('sm-and-down') {
+		padding: var(--spacing--sm) var(--spacing--sm) 0;
+	}
 }
 
 .execList {

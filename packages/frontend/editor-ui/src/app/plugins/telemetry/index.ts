@@ -13,14 +13,17 @@ import {
 	SLACK_NODE_TYPE,
 	TELEGRAM_NODE_TYPE,
 } from '@/app/constants';
+// `registries/telemetryRegistry`, not `useTelemetry`: the latter is mocked in
+// ~100 test files, and a partial mock factory there would starve this module's
+// imports.
 import {
 	setTelemetry,
 	TelemetryKey,
 	type Telemetry,
 	type TelemetryIdentifyOptions,
-} from '@n8n/composables/useTelemetry';
+} from '@n8n/composables/registries/telemetryRegistry';
 import { useRootStore } from '@n8n/stores/useRootStore';
-import { useSettingsStore } from '@/app/stores/settings.store';
+import { useSettingsStore } from '@n8n/stores/settings.store';
 import { useUIStore } from '@/app/stores/ui.store';
 import { usePostHog } from '@/app/stores/posthog.store';
 
@@ -30,7 +33,10 @@ const POSTHOG_BLACKLISTED_EVENT_NAMES = new Set(
 
 // `Telemetry` is the shared contract; consumers annotate with it. The concrete
 // implementation below is registered as the app's instance at bootstrap.
-export type { Telemetry, TelemetryIdentifyOptions } from '@n8n/composables/useTelemetry';
+export type {
+	Telemetry,
+	TelemetryIdentifyOptions,
+} from '@n8n/composables/registries/telemetryRegistry';
 
 export class TelemetryService implements Telemetry {
 	private pageEventQueue: Array<{ route: RouteLocation }>;
@@ -78,13 +84,16 @@ export class TelemetryService implements Telemetry {
 
 	identify({ instanceId, userId, versionCli, projectId, userRole }: TelemetryIdentifyOptions) {
 		const settingsStore = useSettingsStore();
+		const installId = settingsStore.settings?.installId;
 		const traits: {
 			instance_id: string;
+			install_id?: string;
 			version_cli?: string;
 			user_cloud_id?: string;
 			user_role?: string;
 		} = {
 			instance_id: instanceId,
+			...(installId && { install_id: installId }),
 			version_cli: versionCli,
 			user_role: userRole,
 		};
@@ -121,9 +130,11 @@ export class TelemetryService implements Telemetry {
 		if (!this.rudderStack) return;
 
 		const posthogSessionId = window.posthog?.get_session_id?.();
+		const installId = useSettingsStore().settings?.installId;
 
 		const updatedProperties = {
 			...properties,
+			...(installId && { install_id: installId }),
 			version_cli: useRootStore().versionCli,
 			posthog_session_id: posthogSessionId,
 		};
@@ -180,34 +191,6 @@ export class TelemetryService implements Telemetry {
 		queue.forEach(({ route }) => {
 			this.page(route);
 		});
-	}
-
-	trackAskAI(event: string, ndvPushRef: string, properties: IDataObject = {}) {
-		if (this.rudderStack) {
-			properties.session_id = useRootStore().pushRef;
-			properties.ndv_session_id = ndvPushRef;
-
-			switch (event) {
-				case 'askAi.generationFinished':
-					this.track('Ai code generation finished', properties);
-				default:
-					break;
-			}
-		}
-	}
-
-	trackAiTransform(event: string, ndvPushRef: string, properties: IDataObject = {}) {
-		if (this.rudderStack) {
-			properties.session_id = useRootStore().pushRef;
-			properties.ndv_session_id = ndvPushRef;
-
-			switch (event) {
-				case 'generationFinished':
-					this.track('Ai Transform code generation finished', properties);
-				default:
-					break;
-			}
-		}
 	}
 
 	// We currently do not support tracking directly from within node implementation

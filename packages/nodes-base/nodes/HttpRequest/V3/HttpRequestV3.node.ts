@@ -21,13 +21,16 @@ import {
 	NodeApiError,
 	NodeConnectionTypes,
 	NodeOperationError,
+	getMcpAuthHeaders,
 	jsonParse,
 	removeCircularRefs,
-	sleep,
 	setSafeObjectProperty,
+	sleepUnlessExecutionCancelled,
+	throwIfExecutionCancelled,
 } from 'n8n-workflow';
 import type { Readable } from 'stream';
 
+import { applyTemplatedAuth } from '@utils/templated-auth';
 import { keysToLowercase } from '@utils/utilities';
 
 import { mainProperties } from './Description';
@@ -37,8 +40,10 @@ import {
 	getAllowedDomains,
 	getOAuth2AdditionalParameters,
 	getSecrets,
+	isStream,
 	prepareRequestBody,
 	reduceAsync,
+	removeRequestOptions,
 	replaceNullValues,
 	sanitizeUiMessage,
 	setAgentOptions,
@@ -46,10 +51,12 @@ import {
 } from '../GenericFunctions';
 import { setFilename } from './utils/binaryData';
 import { mimeTypeFromResponse } from './utils/parse';
+import { getResponseForContext } from './utils/response-context';
 import { configureResponseOptimizer } from '../shared/optimizeResponse';
 
 import { binaryToStringWithEncodingDetection } from './utils/buffer-decoding';
 import { createErrorDetails } from './utils/error-details';
+import { combineBaseUrlAndPath } from './utils/url';
 
 function toText<T>(data: T) {
 	if (typeof data === 'object' && data !== null) {
@@ -66,17 +73,20 @@ function isPaginationRequestType(value: string): value is 'body' | 'headers' | '
 	return value === 'body' || value === 'headers' || value === 'qs';
 }
 
+const methodsWithoutBody = ['HEAD', 'OPTIONS', 'TRACE'];
+
 export class HttpRequestV3 implements INodeType {
 	description: INodeTypeDescription;
 
 	constructor(baseDescription: INodeTypeBaseDescription) {
 		this.description = {
 			...baseDescription,
-			subtitle: '={{$parameter["method"] + ": " + $parameter["url"]}}',
-			version: [3, 4, 4.1, 4.2, 4.3, 4.4, 4.5],
+			subtitle:
+				'={{$parameter["method"] + ": " + ($parameter["url"] || ($parameter["baseUrl"] || "") + ($parameter["path"] || ""))}}',
+			version: [3, 4, 4.1, 4.2, 4.3, 4.4, 4.5, 4.6],
+			iconColor: 'blue',
 			defaults: {
 				name: 'HTTP Request',
-				color: '#0004F5',
 			},
 			inputs: [NodeConnectionTypes.Main],
 			outputs: [NodeConnectionTypes.Main],
@@ -123,8 +133,10 @@ export class HttpRequestV3 implements INodeType {
 		let httpBearerAuth;
 		let httpDigestAuth;
 		let httpHeaderAuth;
+		let httpMultipleHeadersAuth;
 		let httpQueryAuth;
 		let httpCustomAuth;
+		let httpTemplatedCustomAuth;
 		let oAuth1Api;
 		let oAuth2Api;
 		let sslCertificates;
@@ -193,12 +205,24 @@ export class HttpRequestV3 implements INodeType {
 					} else if (genericCredentialType === 'httpHeaderAuth') {
 						httpHeaderAuth = await this.getCredentials('httpHeaderAuth', itemIndex);
 						allowedDomains = getAllowedDomains(this.getNode(), httpHeaderAuth);
+					} else if (genericCredentialType === 'httpMultipleHeadersAuth') {
+						httpMultipleHeadersAuth = await this.getCredentials(
+							'httpMultipleHeadersAuth',
+							itemIndex,
+						);
+						allowedDomains = getAllowedDomains(this.getNode(), httpMultipleHeadersAuth);
 					} else if (genericCredentialType === 'httpQueryAuth') {
 						httpQueryAuth = await this.getCredentials('httpQueryAuth', itemIndex);
 						allowedDomains = getAllowedDomains(this.getNode(), httpQueryAuth);
 					} else if (genericCredentialType === 'httpCustomAuth') {
 						httpCustomAuth = await this.getCredentials('httpCustomAuth', itemIndex);
 						allowedDomains = getAllowedDomains(this.getNode(), httpCustomAuth);
+					} else if (genericCredentialType === 'httpTemplatedCustomAuth') {
+						httpTemplatedCustomAuth = await this.getCredentials(
+							'httpTemplatedCustomAuth',
+							itemIndex,
+						);
+						allowedDomains = getAllowedDomains(this.getNode(), httpTemplatedCustomAuth);
 					} else if (genericCredentialType === 'oAuth1Api') {
 						oAuth1Api = await this.getCredentials('oAuth1Api', itemIndex);
 						allowedDomains = getAllowedDomains(this.getNode(), oAuth1Api);
@@ -220,27 +244,36 @@ export class HttpRequestV3 implements INodeType {
 					}
 				}
 
-				let url = this.getNodeParameter('url', itemIndex);
+				const isToolWithSplitUrl = nodeVersion >= 4.6 && this.getNode().type.endsWith('Tool');
+				let url: string;
 
-				if (typeof url !== 'string') {
-					const actualType = url === null ? 'null' : typeof url;
-					throw new NodeOperationError(
-						this.getNode(),
-						`URL parameter must be a string, got ${actualType}`,
-					);
-				}
+				if (isToolWithSplitUrl) {
+					const baseUrl = this.getNodeParameter('baseUrl', itemIndex);
+					const path = this.getNodeParameter('path', itemIndex, '');
+					url = combineBaseUrlAndPath(this.getNode(), baseUrl, path);
+				} else {
+					const rawUrl = this.getNodeParameter('url', itemIndex);
 
-				url = url.trim();
+					if (typeof rawUrl !== 'string') {
+						const actualType = rawUrl === null ? 'null' : typeof rawUrl;
+						throw new NodeOperationError(
+							this.getNode(),
+							`URL parameter must be a string, got ${actualType}`,
+						);
+					}
 
-				if (!url) {
-					throw new NodeOperationError(this.getNode(), 'URL parameter cannot be empty');
-				}
+					url = rawUrl.trim();
 
-				if (!url.startsWith('http://') && !url.startsWith('https://')) {
-					throw new NodeOperationError(
-						this.getNode(),
-						`Invalid URL: ${url}. URL must start with "http" or "https".`,
-					);
+					if (!url) {
+						throw new NodeOperationError(this.getNode(), 'URL parameter cannot be empty');
+					}
+
+					if (!url.startsWith('http://') && !url.startsWith('https://')) {
+						throw new NodeOperationError(
+							this.getNode(),
+							`Invalid URL: ${url}. URL must start with "http" or "https".`,
+						);
+					}
 				}
 
 				const provideSslCertificates = this.getNodeParameter(
@@ -332,9 +365,12 @@ export class HttpRequestV3 implements INodeType {
 				const batchSize = batching?.batch?.batchSize > 0 ? batching?.batch?.batchSize : 1;
 				const batchInterval = batching?.batch.batchInterval;
 
+				// Stop sending requests when the execution is cancelled
+				throwIfExecutionCancelled(this);
+
 				if (itemIndex > 0 && batchSize >= 0 && batchInterval > 0) {
 					if (itemIndex % batchSize === 0) {
-						await sleep(batchInterval);
+						await sleepUnlessExecutionCancelled(this, batchInterval);
 					}
 				}
 
@@ -447,7 +483,7 @@ export class HttpRequestV3 implements INodeType {
 				}
 
 				// Change the way data get send in case a different content-type than JSON got selected
-				if (sendBody && ['PATCH', 'POST', 'PUT', 'GET'].includes(requestMethod)) {
+				if (sendBody && !methodsWithoutBody.includes(requestMethod)) {
 					if (bodyContentType === 'multipart-form-data') {
 						requestOptions.formData = requestOptions.body as IDataObject;
 						delete requestOptions.body;
@@ -529,6 +565,8 @@ export class HttpRequestV3 implements INodeType {
 					requestOptions.useStream = true;
 				} else if (bodyContentType === 'raw') {
 					requestOptions.json = false;
+					// The response arrives as a stream. The paginated helper reads it for paginated requests.
+					// The response loop below reads it for json and text formats.
 					requestOptions.useStream = true;
 				} else {
 					requestOptions.json = true;
@@ -568,6 +606,11 @@ export class HttpRequestV3 implements INodeType {
 					requestOptions.headers![httpHeaderAuth.name as string] = httpHeaderAuth.value;
 					authDataKeys.headers = [httpHeaderAuth.name as string];
 				}
+				if (httpMultipleHeadersAuth !== undefined) {
+					const headers = getMcpAuthHeaders('multipleHeadersAuth', httpMultipleHeadersAuth);
+					requestOptions.headers = { ...requestOptions.headers, ...headers };
+					authDataKeys.headers = Object.keys(headers);
+				}
 				if (httpQueryAuth !== undefined) {
 					if (!requestOptions.qs) {
 						requestOptions.qs = {};
@@ -600,6 +643,18 @@ export class HttpRequestV3 implements INodeType {
 					if (customAuth.qs) {
 						requestOptions.qs = { ...requestOptions.qs, ...customAuth.qs };
 						authDataKeys.qs = Object.keys(customAuth.qs);
+					}
+				}
+				if (httpTemplatedCustomAuth !== undefined) {
+					const templatedAuth = applyTemplatedAuth(httpTemplatedCustomAuth, requestOptions);
+					if (templatedAuth.headers) {
+						authDataKeys.headers = Object.keys(templatedAuth.headers);
+					}
+					if (templatedAuth.body) {
+						authDataKeys.body = Object.keys(templatedAuth.body);
+					}
+					if (templatedAuth.qs) {
+						authDataKeys.qs = Object.keys(templatedAuth.qs);
 					}
 				}
 
@@ -719,6 +774,10 @@ export class HttpRequestV3 implements INodeType {
 					}
 
 					const sanitizedRequest = sanitizeUiMessage(requestOptions, authDataKeys);
+					const credentialType = nodeCredentialType ?? genericCredentialType;
+					const additionalOAuth2Options = credentialType
+						? getOAuth2AdditionalParameters(credentialType)
+						: undefined;
 
 					const requestPromise = this.helpers.requestWithAuthenticationPaginated
 						.call(
@@ -726,8 +785,8 @@ export class HttpRequestV3 implements INodeType {
 							requestOptions,
 							itemIndex,
 							paginationData,
-							nodeCredentialType ?? genericCredentialType,
-							undefined,
+							credentialType,
+							additionalOAuth2Options && { oauth2: additionalOAuth2Options },
 							sanitizedRequest,
 						)
 						.catch((error) => {
@@ -784,7 +843,8 @@ export class HttpRequestV3 implements INodeType {
 					requestPromises.push(requestWithAuthentication);
 				}
 			} catch (error) {
-				if (!this.continueOnFail()) throw error;
+				// A cancelled execution must not continue with the next items
+				if (this.getExecutionCancelSignal()?.aborted || !this.continueOnFail()) throw error;
 
 				requestPromises.push(Promise.reject(error).catch(() => {}));
 
@@ -874,6 +934,7 @@ export class HttpRequestV3 implements INodeType {
 
 						throw error;
 					} else {
+						removeRequestOptions(responseData.reason);
 						removeCircularRefs(responseData.reason as JsonObject);
 						// Return the actual reason as error
 						returnItems.push({
@@ -920,18 +981,6 @@ export class HttpRequestV3 implements INodeType {
 				for (let [index, response] of Object.entries(responses)) {
 					if (response?.request?.constructor.name === 'ClientRequest') delete response.request;
 
-					if (this.getMode() === 'manual' && index === '0') {
-						// For manual executions save the first response in the context
-						// so that we can use it in the frontend and so make it easier for
-						// the users to create the required pagination expressions
-						const nodeContext = this.getContext('node');
-						if (pagination && pagination.paginationMode !== 'off') {
-							nodeContext.response = responseData.value[0];
-						} else {
-							nodeContext.response = responseData.value;
-						}
-					}
-
 					const responseContentType = response.headers['content-type'] ?? '';
 					if (autoDetectResponseFormat) {
 						if (responseContentType.includes('application/json')) {
@@ -970,6 +1019,26 @@ export class HttpRequestV3 implements INodeType {
 							}
 						}
 					}
+
+					// A raw request body streams the response for every format. Read the stream unless
+					// the response is a file. The pagination helper has already read its own stream.
+					if (responseFormat !== 'file' && isStream(response.body)) {
+						response.body = await binaryToStringWithEncodingDetection(
+							response.body as Readable,
+							responseContentType,
+							this.helpers,
+						);
+					}
+
+					if (this.getMode() === 'manual' && index === '0') {
+						// For manual executions save the first response in the context
+						// so that we can use it in the frontend and so make it easier for
+						// the users to create the required pagination expressions.
+						// Save a plain copy after the body is resolved. The execution stores
+						// the context, so it must not hold a response stream.
+						this.getContext('node').response = getResponseForContext(response);
+					}
+
 					// This is a no-op outside of tool usage
 					const optimizeResponse = configureResponseOptimizer(this, itemIndex);
 

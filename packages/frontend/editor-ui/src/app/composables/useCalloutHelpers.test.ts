@@ -2,7 +2,7 @@ import { useCalloutHelpers } from '@/app/composables/useCalloutHelpers';
 import { updateCurrentUserSettings } from '@n8n/rest-api-client/api/users';
 import { createTestingPinia } from '@pinia/testing';
 import { SampleTemplates } from '@/features/workflows/templates/utils/workflowSamples';
-import { VIEWS } from '@/app/constants';
+import { VIEWS } from '@n8n/frontend-constants/views';
 
 const mocks = vi.hoisted(() => ({
 	resolve: vi.fn(),
@@ -22,11 +22,11 @@ vi.mock('vue-router', () => ({
 	RouterLink: vi.fn(),
 }));
 
-vi.mock('@/app/composables/useTelemetry', () => ({
+vi.mock('@n8n/composables/useTelemetry', () => ({
 	useTelemetry: () => ({ track: mocks.track }),
 }));
 
-vi.mock('@/features/settings/users/users.store', () => ({
+vi.mock('@n8n/stores/users.store', () => ({
 	useUsersStore: () => ({
 		isCalloutDismissed: mocks.isCalloutDismissed,
 		setCalloutDismissed: mocks.setCalloutDismissed,
@@ -96,7 +96,6 @@ describe('useCalloutHelpers()', () => {
 			openSampleWorkflowTemplate(SampleTemplates.RagStarterTemplate, {
 				telemetry: {
 					source: 'nodeCreator',
-					section: 'testSection',
 				},
 			});
 

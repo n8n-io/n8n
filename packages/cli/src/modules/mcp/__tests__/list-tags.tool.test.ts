@@ -1,9 +1,9 @@
+import { TelemetryProxy } from '@n8n/backend-services';
 import { mockInstance } from '@n8n/backend-test-utils';
 import type { ITagWithCountDb } from '@n8n/db';
 import { User } from '@n8n/db';
 
 import { TagService } from '@/services/tag.service';
-import { Telemetry } from '@/telemetry';
 
 import { createListTagsTool, listTags } from '../tools/list-tags.tool';
 
@@ -38,7 +38,7 @@ describe('list-tags MCP tool', () => {
 						totalCount: opts.totalCount ?? tagsOrError.length,
 					});
 		const tagService = mockInstance(TagService, { listWithUsageCount });
-		const telemetry = mockInstance(Telemetry, { track: vi.fn() });
+		const telemetry = mockInstance(TelemetryProxy, { track: vi.fn() });
 		return { tagService, telemetry };
 	};
 
@@ -48,7 +48,7 @@ describe('list-tags MCP tool', () => {
 
 			const tool = createListTagsTool(user, tagService, telemetry);
 
-			expect(tool.name).toBe('list_tags');
+			expect(tool.name).toBe('list_workflow_tags');
 			expect(tool.config.description).toEqual(expect.any(String));
 			expect(tool.config.inputSchema).toBeDefined();
 			expect(tool.config.outputSchema).toBeDefined();
@@ -120,7 +120,7 @@ describe('list-tags MCP tool', () => {
 			expect(telemetry.track).toHaveBeenCalledWith(
 				expect.any(String),
 				expect.objectContaining({
-					tool_name: 'list_tags',
+					tool_name: 'list_workflow_tags',
 					user_id: 'user-1',
 					results: { success: true, data: { count: 1 } },
 				}),
@@ -138,7 +138,7 @@ describe('list-tags MCP tool', () => {
 			expect(telemetry.track).toHaveBeenCalledWith(
 				expect.any(String),
 				expect.objectContaining({
-					tool_name: 'list_tags',
+					tool_name: 'list_workflow_tags',
 					results: { success: false, error: 'boom' },
 				}),
 			);

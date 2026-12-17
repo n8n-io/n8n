@@ -6,11 +6,14 @@ import {
 	DirectedGraph,
 	filterDisabledNodes,
 	recreateNodeExecutionStack,
+	StorageConfig,
 	WorkflowExecute,
 	rewireGraph,
 } from 'n8n-core';
-import { NodeHelpers, UserError, createRunExecutionData } from 'n8n-workflow';
+import { NodeHelpers, createRunExecutionData, isTriggerNodeType } from 'n8n-workflow';
+import { UserError } from '@n8n/errors';
 import type {
+	ExecutionStorageLocation,
 	IExecuteData,
 	IPinData,
 	IRun,
@@ -24,7 +27,10 @@ import type PCancelable from 'p-cancelable';
 
 @Service()
 export class ManualExecutionService {
-	constructor(private readonly logger: Logger) {}
+	constructor(
+		private readonly logger: Logger,
+		private readonly storageConfig: StorageConfig,
+	) {}
 
 	getExecutionStartNode(data: IWorkflowExecutionDataProcess, workflow: Workflow) {
 		let startNode;
@@ -52,6 +58,8 @@ export class ManualExecutionService {
 		additionalData: IWorkflowExecuteAdditionalData,
 		executionId: string,
 		pinData?: IPinData,
+		storedAt: ExecutionStorageLocation = this.storageConfig.modeTag,
+		resumeToken?: string,
 	): PCancelable<IRun> {
 		if (data.triggerToStartFrom?.data && data.startNodes?.length) {
 			this.logger.debug(
@@ -81,7 +89,14 @@ export class ManualExecutionService {
 				waitingExecutionSource = recreatedStack.waitingExecutionSource;
 			}
 
+			const triggerNodeType = workflow.getNode(data.triggerToStartFrom.name)?.type;
 			const executionData = createRunExecutionData({
+				binaryDataAccess: data.binaryDataAccess,
+				startData: {
+					destinationNode: data.destinationNode,
+					triggerNodeType:
+						triggerNodeType && isTriggerNodeType(triggerNodeType) ? triggerNodeType : null,
+				},
 				resultData: {
 					runData,
 					pinData,
@@ -91,16 +106,14 @@ export class ManualExecutionService {
 					waitingExecution,
 					waitingExecutionSource,
 				},
+				resumeToken,
 			});
-
-			if (data.destinationNode) {
-				executionData.startData = { destinationNode: data.destinationNode };
-			}
 
 			const workflowExecute = new WorkflowExecute(
 				additionalData,
 				data.executionMode,
 				executionData,
+				storedAt,
 			);
 			return workflowExecute.processRunExecutionData(workflow);
 		} else if (data.runData === undefined || data.executionMode === 'evaluation') {
@@ -168,7 +181,12 @@ export class ManualExecutionService {
 			}
 
 			// Can execute without webhook so go on
-			const workflowExecute = new WorkflowExecute(additionalData, data.executionMode);
+			const workflowExecute = new WorkflowExecute(
+				additionalData,
+				data.executionMode,
+				createRunExecutionData({ binaryDataAccess: data.binaryDataAccess, resumeToken }),
+				storedAt,
+			);
 			return workflowExecute.run({
 				workflow,
 				startNode,
@@ -186,7 +204,12 @@ export class ManualExecutionService {
 			// Partial Execution
 			this.logger.debug(`Execution ID ${executionId} is a partial execution.`, { executionId });
 			// Execute only the nodes between start and destination nodes
-			const workflowExecute = new WorkflowExecute(additionalData, data.executionMode);
+			const workflowExecute = new WorkflowExecute(
+				additionalData,
+				data.executionMode,
+				createRunExecutionData({ binaryDataAccess: data.binaryDataAccess, resumeToken }),
+				storedAt,
+			);
 
 			return workflowExecute.runPartialWorkflow2(
 				workflow,

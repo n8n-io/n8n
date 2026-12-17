@@ -1,10 +1,68 @@
 import type { FrontendSettings } from '@n8n/api-types';
+import { EMBEDDED_SETTINGS_GLOBAL } from '@n8n/constants';
 import { i18n } from '@n8n/i18n';
 import { createPinia, setActivePinia } from 'pinia';
 import type { MockInstance } from 'vitest';
 import { mock } from 'vitest-mock-extended';
 
 import { useSettingsStore } from './settings.store';
+
+it.each([
+	{ activeModules: ['engine-v2'], expected: true },
+	{ activeModules: ['data-table'], expected: false },
+])(
+	'gates engine v2 on its module (activeModules=$activeModules)',
+	({ activeModules, expected }) => {
+		setActivePinia(createPinia());
+		const store = useSettingsStore();
+		store.settings.activeModules = activeModules;
+
+		expect(store.isEngineV2Enabled).toBe(expected);
+	},
+);
+
+it('keeps engine v2 off before the settings load', () => {
+	setActivePinia(createPinia());
+
+	expect(useSettingsStore().isEngineV2Enabled).toBe(false);
+});
+
+it.each([
+	{ active: true, enabled: true, expected: true },
+	{ active: true, enabled: undefined, expected: true },
+	{ active: true, enabled: false, expected: false },
+	{ active: false, enabled: true, expected: false },
+])(
+	'gates Agents and its features (active=$active, enabled=$enabled)',
+	({ active, enabled, expected }) => {
+		setActivePinia(createPinia());
+		const store = useSettingsStore();
+		store.settings.activeModules = active ? ['agents'] : [];
+		store.moduleSettings.agents = {
+			enabled,
+			modules: ['tasks'],
+			knowledgeBaseEnabled: true,
+			proxyEnabled: false,
+		};
+
+		expect(store.isAgentsEnabled).toBe(expected);
+		expect(store.isAgentModuleActive('tasks')).toBe(expected);
+		expect(store.isAgentsKnowledgeBaseFeatureEnabled).toBe(expected);
+	},
+);
+
+it.each(['approval', 'human-review'])('enables approval with the %s module token', (token) => {
+	setActivePinia(createPinia());
+	const store = useSettingsStore();
+	store.settings.activeModules = ['agents'];
+	store.moduleSettings.agents = {
+		modules: [token],
+		knowledgeBaseEnabled: true,
+		proxyEnabled: false,
+	};
+
+	expect(store.isAgentModuleActive('approval')).toBe(true);
+});
 
 const mockRootStore = {
 	restApiContext: {},
@@ -23,6 +81,7 @@ const mockRootStore = {
 	setExecutionTimeout: vi.fn(),
 	setMaxExecutionTimeout: vi.fn(),
 	setInstanceId: vi.fn(),
+	setPublicApiPath: vi.fn(),
 	setOauthCallbackUrls: vi.fn(),
 	setJwksUri: vi.fn(),
 	setN8nMetadata: vi.fn(),
@@ -73,12 +132,114 @@ const mockSettings = mock<FrontendSettings>({
 	telemetry: {
 		enabled: false,
 	},
+	publicApi: {
+		enabled: true,
+		latestVersion: 1,
+		path: 'api',
+		swaggerUi: { enabled: true },
+	},
 });
+
+const publicSettingsResponse = {
+	settingsMode: 'public',
+	defaultLocale: 'en',
+	userManagement: {
+		authenticationMethod: 'email',
+		showSetupOnFirstLoad: false,
+		smtpSetup: false,
+		passwordMinLength: 8,
+	},
+	sso: {
+		saml: { loginEnabled: false },
+		ldap: { loginEnabled: false, loginLabel: '' },
+		oidc: { loginEnabled: false, loginUrl: '' },
+	},
+	authCookie: { secure: true },
+	previewMode: false,
+	enterprise: { saml: true, ldap: true, oidc: true },
+	communityNodesEnabled: true,
+} as unknown as FrontendSettings;
 
 describe('settings.store', () => {
 	beforeEach(() => {
 		vi.clearAllMocks();
 		setActivePinia(createPinia());
+	});
+
+	describe('setWorkflowReviewsPolicy', () => {
+		beforeEach(() => {
+			const store = useSettingsStore();
+			store.settings.activeModules = ['inbox', 'workflow-reviews'];
+			store.settings.enterprise = { ...mockSettings.enterprise, workflowReviews: true };
+			store.settings.inbox = { enabled: false, availableTypes: [], failedTypes: [] };
+		});
+
+		it.each(['availableTypes', 'failedTypes'] as const)(
+			'preserves Assistant %s when Reviews are enabled and disabled',
+			(sourceStatus) => {
+				const store = useSettingsStore();
+				store.settings.inbox = {
+					enabled: true,
+					availableTypes: [],
+					failedTypes: ['workflow_review'],
+				};
+				store.settings.inbox[sourceStatus].push('self_healing_result');
+
+				store.setWorkflowReviewsPolicy({ enabled: true });
+				expect(store.settings.inbox.availableTypes).toContain('workflow_review');
+				expect(store.settings.inbox.failedTypes).not.toContain('workflow_review');
+				expect(store.settings.inbox[sourceStatus]).toContain('self_healing_result');
+
+				store.setWorkflowReviewsPolicy({ enabled: false });
+				expect(store.settings.inbox).toEqual({
+					enabled: true,
+					availableTypes: [],
+					failedTypes: [],
+					[sourceStatus]: ['self_healing_result'],
+				});
+			},
+		);
+
+		it('disables Inbox when its last source is disabled', () => {
+			const store = useSettingsStore();
+			store.setWorkflowReviewsPolicy({ enabled: true });
+			expect(store.settings.inbox?.enabled).toBe(true);
+
+			store.setWorkflowReviewsPolicy({ enabled: false });
+
+			expect(store.settings.inbox).toEqual({
+				enabled: false,
+				availableTypes: [],
+				failedTypes: [],
+			});
+		});
+
+		it.each([
+			{ licensed: false, activeModules: ['inbox', 'workflow-reviews'] },
+			{ licensed: true, activeModules: ['inbox'] },
+			{ licensed: true, activeModules: ['workflow-reviews'] },
+		])('keeps license and module gates: %j', ({ licensed, activeModules }) => {
+			const store = useSettingsStore();
+			store.settings.enterprise.workflowReviews = licensed;
+			store.settings.activeModules = activeModules;
+
+			store.setWorkflowReviewsPolicy({ enabled: true });
+
+			expect(store.settings.inbox).toEqual({
+				enabled: false,
+				availableTypes: [],
+				failedTypes: [],
+			});
+		});
+
+		it('does not invent Inbox settings when they are absent', () => {
+			const store = useSettingsStore();
+			delete store.settings.inbox;
+
+			store.setWorkflowReviewsPolicy({ enabled: true });
+
+			expect(store.settings.inbox).toBeUndefined();
+		});
 	});
 
 	describe('isAutosaveEnabled', () => {
@@ -116,6 +277,24 @@ describe('settings.store', () => {
 			await settingsStore.getSettings();
 
 			expect(settingsStore.isAutosaveEnabled).toBe(true);
+		});
+	});
+
+	describe('isEnterprisePlan', () => {
+		it.each([
+			{ planName: 'Enterprise', expected: true },
+			{ planName: 'Business', expected: false },
+			{ planName: undefined, expected: false },
+		])('returns $expected for plan $planName', async ({ planName, expected }) => {
+			getSettings.mockResolvedValueOnce({
+				...mockSettings,
+				license: { planName } as FrontendSettings['license'],
+			});
+
+			const settingsStore = useSettingsStore();
+			await settingsStore.getSettings();
+
+			expect(settingsStore.isEnterprisePlan).toBe(expected);
 		});
 	});
 
@@ -169,6 +348,46 @@ describe('settings.store', () => {
 		});
 	});
 
+	describe('isServiceAccountsEnabled', () => {
+		it.each([true, false])('should return %s when the backend sends %s', async (enabled) => {
+			getSettings.mockResolvedValueOnce({
+				...mockSettings,
+				serviceAccounts: { enabled },
+			});
+
+			const settingsStore = useSettingsStore();
+			await settingsStore.getSettings();
+
+			expect(settingsStore.isServiceAccountsEnabled).toBe(enabled);
+		});
+
+		it('should return false when serviceAccounts is missing', async () => {
+			getSettings.mockResolvedValueOnce({
+				...mockSettings,
+				serviceAccounts: undefined,
+			});
+
+			const settingsStore = useSettingsStore();
+			await settingsStore.getSettings();
+
+			expect(settingsStore.isServiceAccountsEnabled).toBe(false);
+		});
+
+		// The backend computes the value; a raw env flag must not turn the UI on by itself.
+		it('should ignore the raw env feature flag', async () => {
+			getSettings.mockResolvedValueOnce({
+				...mockSettings,
+				serviceAccounts: { enabled: false },
+				envFeatureFlags: { N8N_ENV_FEAT_SERVICE_ACCOUNTS: '1' },
+			});
+
+			const settingsStore = useSettingsStore();
+			await settingsStore.getSettings();
+
+			expect(settingsStore.isServiceAccountsEnabled).toBe(false);
+		});
+	});
+
 	describe('insecure connection warning', () => {
 		let writeSpy: MockInstance<(...text: string[]) => void>;
 
@@ -216,6 +435,150 @@ describe('settings.store', () => {
 			await useSettingsStore().getSettings();
 
 			expect(writeSpy).not.toHaveBeenCalled();
+		});
+	});
+
+	describe('embedded settings', () => {
+		const embeddedSettings = () =>
+			({
+				...structuredClone(publicSettingsResponse),
+				defaultLocale: 'de',
+				authCookie: { secure: false },
+				activeModules: ['data-table', 'insights'],
+			}) as FrontendSettings;
+
+		afterEach(() => {
+			delete window[EMBEDDED_SETTINGS_GLOBAL];
+			vi.unstubAllGlobals();
+			vi.restoreAllMocks();
+			// Drop queued one-time results, so a failed case cannot leak them into later cases
+			getSettings.mockReset();
+			mockRootStore.setDefaultLocale.mockReset();
+		});
+
+		it('should apply the embedded settings without a request', async () => {
+			window[EMBEDDED_SETTINGS_GLOBAL] = embeddedSettings();
+			const settingsStore = useSettingsStore();
+
+			expect(settingsStore.applyEmbeddedSettings()).toBe(true);
+
+			expect(getSettings).not.toHaveBeenCalled();
+			expect(settingsStore.isModuleActive('data-table')).toBe(true);
+			expect(settingsStore.isModuleActive('agents')).toBe(false);
+			expect(mockRootStore.setDefaultLocale).toHaveBeenCalledWith('de');
+
+			await settingsStore.initialize();
+
+			expect(getSettings).not.toHaveBeenCalled();
+		});
+
+		it('should end in the same state as a fetched public payload', async () => {
+			window[EMBEDDED_SETTINGS_GLOBAL] = {
+				...embeddedSettings(),
+				mfa: { enabled: true, enforced: true },
+			};
+			const embeddedStore = useSettingsStore();
+			embeddedStore.applyEmbeddedSettings();
+			await embeddedStore.initialize();
+
+			setActivePinia(createPinia());
+			getSettings.mockResolvedValueOnce({
+				...embeddedSettings(),
+				mfa: { enabled: true, enforced: true },
+			});
+			const fetchedStore = useSettingsStore();
+			await fetchedStore.initialize();
+
+			expect(embeddedStore.settings).toEqual(fetchedStore.settings);
+			expect(embeddedStore.userManagement).toEqual(fetchedStore.userManagement);
+			expect(embeddedStore.isMFAEnforced).toBe(true);
+			expect(fetchedStore.isMFAEnforced).toBe(true);
+		});
+
+		it('should fetch the settings when the page has none', async () => {
+			getSettings.mockResolvedValueOnce(embeddedSettings());
+			const settingsStore = useSettingsStore();
+
+			expect(settingsStore.applyEmbeddedSettings()).toBe(false);
+			await settingsStore.initialize();
+
+			expect(getSettings).toHaveBeenCalledTimes(1);
+			expect(settingsStore.isModuleActive('data-table')).toBe(true);
+		});
+
+		it('should fetch the settings when the embedded settings cannot be applied', async () => {
+			const consoleWarn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+			mockRootStore.setDefaultLocale.mockImplementationOnce(() => {
+				throw new Error('Unexpected settings shape');
+			});
+			window[EMBEDDED_SETTINGS_GLOBAL] = embeddedSettings();
+			getSettings.mockResolvedValueOnce(embeddedSettings());
+			const settingsStore = useSettingsStore();
+
+			expect(settingsStore.applyEmbeddedSettings()).toBe(false);
+			await settingsStore.initialize();
+
+			expect(consoleWarn).toHaveBeenCalledTimes(1);
+			expect(getSettings).toHaveBeenCalledTimes(1);
+			expect(settingsStore.isModuleActive('data-table')).toBe(true);
+		});
+
+		it('should still fetch the settings in preview mode', async () => {
+			window[EMBEDDED_SETTINGS_GLOBAL] = { ...embeddedSettings(), previewMode: true };
+			getSettings.mockResolvedValueOnce({ ...embeddedSettings(), previewMode: true });
+			const settingsStore = useSettingsStore();
+
+			expect(settingsStore.applyEmbeddedSettings()).toBe(true);
+			await settingsStore.initialize();
+
+			expect(getSettings).toHaveBeenCalledTimes(1);
+		});
+
+		it('should show the insecure connection warning only once initialize runs, in a later task', async () => {
+			const writeSpy = vi.spyOn(document, 'write').mockImplementation(() => {});
+			vi.stubGlobal('location', { protocol: 'http:', hostname: '192.168.1.10' });
+			window[EMBEDDED_SETTINGS_GLOBAL] = { ...embeddedSettings(), authCookie: { secure: true } };
+			const settingsStore = useSettingsStore();
+
+			settingsStore.applyEmbeddedSettings();
+			expect(writeSpy).not.toHaveBeenCalled();
+
+			const initializing = settingsStore.initialize();
+			await Promise.resolve();
+			expect(writeSpy).not.toHaveBeenCalled();
+
+			await initializing;
+			expect(writeSpy).toHaveBeenCalledTimes(1);
+			expect(writeSpy.mock.calls[0][0]).toContain(
+				i18n.baseText('settings.authCookie.insecureConnection.title'),
+			);
+			expect(getSettings).not.toHaveBeenCalled();
+		});
+	});
+
+	describe('reading every getter at once', () => {
+		it('should not throw before settings have been fetched', () => {
+			const settingsStore = useSettingsStore();
+
+			expect(() => ({ ...settingsStore })).not.toThrow();
+		});
+
+		it('should not throw after reset', async () => {
+			getSettings.mockResolvedValueOnce(mockSettings);
+			const settingsStore = useSettingsStore();
+			await settingsStore.getSettings();
+
+			settingsStore.reset();
+
+			expect(() => ({ ...settingsStore })).not.toThrow();
+		});
+
+		it('should not throw for public settings', async () => {
+			getSettings.mockResolvedValueOnce(publicSettingsResponse);
+			const settingsStore = useSettingsStore();
+			await settingsStore.getSettings();
+
+			expect(() => ({ ...settingsStore })).not.toThrow();
 		});
 	});
 
@@ -291,9 +654,25 @@ describe('settings.store', () => {
 				expect(mockRootStore.setMaxExecutionTimeout).not.toHaveBeenCalled();
 				expect(mockRootStore.setN8nMetadata).not.toHaveBeenCalled();
 				expect(mockRootStore.setBinaryDataMode).not.toHaveBeenCalled();
+				expect(mockRootStore.setPublicApiPath).not.toHaveBeenCalled();
 
 				// side effects
 				expect(sessionStarted).not.toHaveBeenCalled();
+			});
+
+			it('should expose license- and security-derived getters without throwing when the public response omits them', async () => {
+				getSettings.mockResolvedValueOnce(publicSettingsResponse);
+				const settingsStore = useSettingsStore();
+
+				await settingsStore.getSettings();
+
+				expect(settingsStore.planName).toBe('Community');
+				expect(settingsStore.isCommunityPlan).toBe(true);
+				expect(settingsStore.consumerId).toBeUndefined();
+				expect(settingsStore.security).toEqual({
+					blockFileAccessToN8nFiles: undefined,
+					secureCookie: true,
+				});
 			});
 
 			it('should store full settings if settingsMode is not "minimal"', async () => {
@@ -330,6 +709,9 @@ describe('settings.store', () => {
 				expect(mockRootStore.setN8nMetadata).toHaveBeenCalled();
 				expect(mockRootStore.setDefaultLocale).toHaveBeenCalled();
 				expect(mockRootStore.setBinaryDataMode).toHaveBeenCalled();
+				expect(mockRootStore.setPublicApiPath).toHaveBeenCalledWith(
+					`${mockSettings.publicApi.path}/v${mockSettings.publicApi.latestVersion}`,
+				);
 
 				// side effects
 				expect(sessionStarted).toHaveBeenCalled();

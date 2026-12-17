@@ -1,4 +1,4 @@
-import { z } from 'zod';
+import { z } from 'zod/v3';
 
 import type * as AgentRuntimeModule from '../../runtime/loop/agent-runtime';
 import { RECALL_MEMORY_TOOL_NAME } from '../../runtime/memory/episodic-memory';
@@ -12,7 +12,7 @@ import {
 	createDelegateSubAgentTool,
 } from '../../runtime/tools/delegate-sub-agent-tool';
 import { WRITE_TODOS_TOOL_NAME } from '../../runtime/tools/write-todos-tool';
-import type { BuiltProviderTool, BuiltTool } from '../../types';
+import type { BuiltProviderTool, BuiltTool, NativeToolDeferralConfig } from '../../types';
 import type { BuiltTelemetry } from '../../types/telemetry';
 import { Agent, filterInlineSubAgentTools } from '../agent';
 
@@ -35,6 +35,51 @@ function makeGenerateSuccess(): Record<string, unknown> {
 	};
 }
 
+function chunksFromGenerateResult(result: Record<string, unknown>): unknown[] {
+	const chunks: unknown[] = [];
+	const messages = result.messages as
+		| Array<{ content?: Array<{ type: string; text?: string }> }>
+		| undefined;
+	for (const message of messages ?? []) {
+		for (const part of message.content ?? []) {
+			if (part.type === 'text' && part.text) {
+				chunks.push({ type: 'text-delta', id: 't-1', delta: part.text });
+			}
+		}
+	}
+	for (const suspension of (result.pendingSuspend as Array<Record<string, unknown>> | undefined) ??
+		[]) {
+		chunks.push({
+			type: 'tool-call-suspended',
+			runId: suspension.runId,
+			toolCallId: suspension.toolCallId,
+			toolName: suspension.toolName,
+			input: suspension.input,
+			suspendPayload: suspension.suspendPayload,
+		});
+	}
+	if (result.error !== undefined) {
+		chunks.push({ type: 'error', error: result.error });
+	}
+	chunks.push({
+		type: 'finish',
+		finishReason: result.finishReason ?? 'stop',
+		...(result.usage !== undefined ? { usage: result.usage } : {}),
+		...(result.model !== undefined ? { model: result.model } : {}),
+		...(result.structuredOutput !== undefined ? { structuredOutput: result.structuredOutput } : {}),
+	});
+	return chunks;
+}
+
+function readableFromChunks(chunks: unknown[]): ReadableStream<unknown> {
+	return new ReadableStream({
+		start(controller) {
+			for (const chunk of chunks) controller.enqueue(chunk);
+			controller.close();
+		},
+	});
+}
+
 vi.mock('../../runtime/loop/agent-runtime', async (importOriginal) => {
 	const actual = await importOriginal<typeof AgentRuntimeModule>();
 	return {
@@ -47,6 +92,20 @@ vi.mock('../../runtime/loop/agent-runtime', async (importOriginal) => {
 			async generate(_prompt: string, options?: Record<string, unknown>) {
 				runtimeGenerateOptions.push(options ?? {});
 				return await Promise.resolve(runtimeGenerateResults.shift() ?? makeGenerateSuccess());
+			}
+
+			async stream(_prompt: string, options?: Record<string, unknown>) {
+				runtimeGenerateOptions.push(options ?? {});
+				const result = runtimeGenerateResults.shift() ?? makeGenerateSuccess();
+				return await Promise.resolve({
+					runId: (result.runId as string | undefined) ?? 'child-run',
+					stream: readableFromChunks(chunksFromGenerateResult(result)),
+					getState: () => ({
+						status: 'success',
+						messageList: { messages: [], historyIds: [], inputIds: [], responseIds: [] },
+						pendingToolCalls: {},
+					}),
+				});
 			}
 
 			async dispose() {
@@ -88,6 +147,7 @@ type AgentWithInlineRunner = {
 };
 
 function createInlineRunner(options: {
+	nativeToolDeferral?: NativeToolDeferralConfig;
 	tools?: BuiltTool[];
 	telemetry?: BuiltTelemetry;
 	inlineSubAgentBlockedTools?: string[];
@@ -95,6 +155,7 @@ function createInlineRunner(options: {
 	resolveInlineSubAgentProviderTools?: InlineSubAgentProviderToolsResolver;
 }) {
 	const agent = new Agent('parent');
+	if (options.nativeToolDeferral) agent.nativeToolDeferral(options.nativeToolDeferral);
 	return (agent as unknown as AgentWithInlineRunner).createInlineSubAgentRunner({
 		deferredTools: [],
 		modelConfig: 'openai/gpt-4o-mini',
@@ -217,6 +278,7 @@ describe('inline sub-agent tool filtering', () => {
 
 		const runner = createInlineRunner({
 			inlineSubAgentModelsByDifficulty: { medium: 'anthropic/claude-sonnet-4-6' },
+			nativeToolDeferral: { eagerToolNames: ['lookup'] },
 			resolveInlineSubAgentProviderTools,
 		});
 
@@ -231,6 +293,7 @@ describe('inline sub-agent tool filtering', () => {
 
 		expect(runtimeConfigs).toHaveLength(1);
 		expect(runtimeConfigs[0]?.model).toBe('anthropic/claude-sonnet-4-6');
+		expect(runtimeConfigs[0]?.nativeToolDeferral).toEqual({ eagerToolNames: ['lookup'] });
 		expect(providerToolNames(runtimeConfigs[0])).toEqual(['anthropic.web_search_20250305']);
 		expect(resolveInlineSubAgentProviderTools).toHaveBeenCalledWith('anthropic/claude-sonnet-4-6');
 	});
@@ -238,7 +301,7 @@ describe('inline sub-agent tool filtering', () => {
 	it('omits resolver provider tools when the matching provider tool is blocked', async () => {
 		const runner = createInlineRunner({
 			inlineSubAgentBlockedTools: ['anthropic.web_search_20250305'],
-			inlineSubAgentModelsByDifficulty: { high: 'anthropic/claude-sonnet-4-5' },
+			inlineSubAgentModelsByDifficulty: { high: 'anthropic/claude-sonnet-5-5' },
 			resolveInlineSubAgentProviderTools: () => [anthropicWebSearchProviderTool],
 		});
 
@@ -263,7 +326,7 @@ describe('inline sub-agent tool filtering', () => {
 			deferredTools: [],
 			modelConfig: 'openai/gpt-4o-mini',
 			tools: [makeTool('lookup')],
-			inlineSubAgentModelsByDifficulty: { high: 'anthropic/claude-sonnet-4-5' },
+			inlineSubAgentModelsByDifficulty: { high: 'anthropic/claude-sonnet-5-5' },
 		});
 
 		await runner({
@@ -276,7 +339,7 @@ describe('inline sub-agent tool filtering', () => {
 		});
 
 		expect(runtimeConfigs).toHaveLength(1);
-		expect(runtimeConfigs[0]?.model).toBe('anthropic/claude-sonnet-4-5');
+		expect(runtimeConfigs[0]?.model).toBe('anthropic/claude-sonnet-5-5');
 		expect(runtimeConfigs[0]?.thinking).toBeUndefined();
 	});
 
@@ -304,6 +367,52 @@ describe('inline sub-agent tool filtering', () => {
 		expect(runtimeConfigs[0]?.thinking).toEqual(thinking);
 	});
 
+	it('inherits generic reasoning when difficulty selects a different provider', async () => {
+		const agent = new Agent('parent').model('openai', 'gpt-4o-mini').reasoning('high');
+		const runner = (agent as unknown as AgentWithInlineRunner).createInlineSubAgentRunner({
+			deferredTools: [],
+			modelConfig: 'openai/gpt-4o-mini',
+			tools: [makeTool('lookup')],
+			inlineSubAgentModelsByDifficulty: { high: 'anthropic/claude-sonnet-5-5' },
+		});
+
+		await runner({
+			subAgentId: INLINE_SUB_AGENT_ID,
+			taskName: 'research',
+			goal: 'Find the answer',
+			taskPath: '/root/research',
+			childCount: 0,
+			difficulty: 'high',
+		});
+
+		expect(runtimeConfigs).toHaveLength(1);
+		expect(runtimeConfigs[0]?.model).toBe('anthropic/claude-sonnet-5-5');
+		expect(runtimeConfigs[0]?.reasoning).toBe('high');
+	});
+
+	it('keeps parent reasoning when difficulty keeps the same provider', async () => {
+		const agent = new Agent('parent').model('openai', 'gpt-4o-mini').reasoning('low');
+		const runner = (agent as unknown as AgentWithInlineRunner).createInlineSubAgentRunner({
+			deferredTools: [],
+			modelConfig: 'openai/gpt-4o-mini',
+			tools: [makeTool('lookup')],
+			inlineSubAgentModelsByDifficulty: { high: 'openai/o3-mini' },
+		});
+
+		await runner({
+			subAgentId: INLINE_SUB_AGENT_ID,
+			taskName: 'research',
+			goal: 'Find the answer',
+			taskPath: '/root/research',
+			childCount: 0,
+			difficulty: 'high',
+		});
+
+		expect(runtimeConfigs).toHaveLength(1);
+		expect(runtimeConfigs[0]?.model).toBe('openai/o3-mini');
+		expect(runtimeConfigs[0]?.reasoning).toBe('low');
+	});
+
 	it('includes selected child model in failed inline child output when runtime result omits it', async () => {
 		runtimeGenerateResults.push({
 			runId: 'child-run',
@@ -311,9 +420,14 @@ describe('inline sub-agent tool filtering', () => {
 			error: 'model failed',
 			messages: [],
 			usage: {},
+			getState: () => ({
+				status: 'failed',
+				messageList: { messages: [], historyIds: [], inputIds: [], responseIds: [] },
+				pendingToolCalls: {},
+			}),
 		});
 		const runner = createInlineRunner({
-			inlineSubAgentModelsByDifficulty: { high: 'anthropic/claude-sonnet-4-5' },
+			inlineSubAgentModelsByDifficulty: { high: 'anthropic/claude-sonnet-5-5' },
 		});
 
 		const output = await runner({
@@ -327,7 +441,7 @@ describe('inline sub-agent tool filtering', () => {
 
 		expect(output).toMatchObject({
 			status: 'failed',
-			model: 'anthropic/claude-sonnet-4-5',
+			model: 'anthropic/claude-sonnet-5-5',
 			error: 'model failed',
 		});
 	});
@@ -341,7 +455,7 @@ describe('inline sub-agent tool filtering', () => {
 			.instructions('Help')
 			.tool(
 				createDelegateSubAgentTool({
-					inlineSubAgentModelsByDifficulty: { high: 'anthropic/claude-sonnet-4-5' },
+					inlineSubAgentModelsByDifficulty: { high: 'anthropic/claude-sonnet-5-5' },
 					resolveInlineSubAgentProviderTools,
 				}),
 			);
@@ -364,7 +478,7 @@ describe('inline sub-agent tool filtering', () => {
 		);
 
 		expect(runtimeConfigs).toHaveLength(2);
-		expect(resolveInlineSubAgentProviderTools).toHaveBeenCalledWith('anthropic/claude-sonnet-4-5');
+		expect(resolveInlineSubAgentProviderTools).toHaveBeenCalledWith('anthropic/claude-sonnet-5-5');
 		expect(providerToolNames(runtimeConfigs[1])).toEqual(['anthropic.web_search_20250305']);
 	});
 
@@ -455,6 +569,45 @@ describe('inline sub-agent transport inheritance', () => {
 		expect(runtimeConfigs[0].modelFetch).toBe(parentFetch);
 	});
 
+	it('passes the parent tool call interceptor to inline child runtimes', async () => {
+		const interceptor = vi.fn();
+		const agent = new Agent('parent');
+		agent.toolCallInterceptor(interceptor as never);
+		const runInline = (agent as unknown as AgentWithInlineRunner).createInlineSubAgentRunner({
+			deferredTools: [],
+			modelConfig: 'openai/gpt-4o-mini',
+			tools: [makeTool('lookup')],
+		});
+
+		await runInline({
+			subAgentId: INLINE_SUB_AGENT_ID,
+			taskName: 'research',
+			goal: 'Find the answer',
+			taskPath: ['research'],
+		} as unknown as DelegateSubAgentRequest);
+
+		expect(runtimeConfigs[0].toolCallInterceptor).toBe(interceptor);
+	});
+
+	it('names inline child runtimes after the parent functionId', async () => {
+		const agent = new Agent('parent');
+		agent.functionId('feature.orchestrator');
+		const runInline = (agent as unknown as AgentWithInlineRunner).createInlineSubAgentRunner({
+			deferredTools: [],
+			modelConfig: 'openai/gpt-4o-mini',
+			tools: [makeTool('lookup')],
+		});
+
+		await runInline({
+			subAgentId: INLINE_SUB_AGENT_ID,
+			taskName: 'research',
+			goal: 'Find the answer',
+			taskPath: ['research'],
+		} as unknown as DelegateSubAgentRequest);
+
+		expect(runtimeConfigs[0].functionId).toBe('feature.orchestrator.subagent');
+	});
+
 	it('leaves modelFetch unset on child runtimes when the parent has none', async () => {
 		const runInline = createInlineRunner({});
 
@@ -467,5 +620,6 @@ describe('inline sub-agent transport inheritance', () => {
 
 		expect(runtimeConfigs).toHaveLength(1);
 		expect('modelFetch' in runtimeConfigs[0]).toBe(false);
+		expect('functionId' in runtimeConfigs[0]).toBe(false);
 	});
 });

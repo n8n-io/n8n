@@ -1,3 +1,4 @@
+import { Tournament } from '@n8n/tournament';
 import isObject from 'lodash/isObject';
 import set from 'lodash/set';
 import { DateTime, Duration, Interval } from 'luxon';
@@ -40,6 +41,7 @@ import { isErrorLike } from './errors/error-like';
 import { ExecutionError } from './errors/execution-error';
 import { makeSerializable } from './errors/serializable-error';
 import { TimeoutError } from './errors/timeout-error';
+import { freezeGlobals } from './prototype-hardening';
 import type { RequireResolver } from './require-resolver';
 import { createRequireResolver } from './require-resolver';
 import { DataRequestResponseReconstruct } from '../data-request/data-request-response-reconstruct';
@@ -88,10 +90,6 @@ export interface JsTaskData {
 	additionalData: PartialAdditionalData;
 }
 
-type GlobalFunctionWithPrototype = ((...args: unknown[]) => unknown) & {
-	prototype?: object;
-};
-
 type CustomConsole = {
 	log: (...args: unknown[]) => void;
 };
@@ -137,6 +135,9 @@ export class JsTaskRunner extends TaskRunner {
 			...config.baseRunnerConfig,
 		});
 		const { jsRunnerConfig } = config;
+
+		// The data proxy evaluates a node parameter that holds an expression.
+		Expression.registerLegacyEvaluator(Tournament);
 
 		const parseModuleAllowList = (moduleList: string) =>
 			moduleList === '*'
@@ -187,20 +188,14 @@ export class JsTaskRunner extends TaskRunner {
 
 		// Overwrite unsafe Buffer allocations on the real constructor
 		const safeAlloc = Buffer.alloc.bind(Buffer);
-		Buffer.allocUnsafe = safeAlloc as typeof Buffer.allocUnsafe;
-		Buffer.allocUnsafeSlow = safeAlloc as typeof Buffer.allocUnsafeSlow;
+		Buffer.allocUnsafe = safeAlloc;
+		Buffer.allocUnsafeSlow = safeAlloc;
+		// Disable the shared buffer pool so small buffers get their own backing memory.
+		// Use defineProperty so the value is read-only: sandboxed code must not re-enable the pool.
+		Object.defineProperty(Buffer, 'poolSize', { value: 0, writable: false, configurable: false });
 
-		// Freeze globals, except in tests because Vitest needs to be able to mutate prototypes
 		if (process.env.NODE_ENV !== 'test') {
-			Object.getOwnPropertyNames(globalThis)
-				.map((name) => Reflect.get(globalThis, name) as unknown)
-				.filter((value): value is GlobalFunctionWithPrototype => typeof value === 'function')
-				.forEach((fn) => {
-					if (typeof fn.prototype === 'object') Object.freeze(fn.prototype);
-					Object.freeze(fn);
-				});
-
-			[Reflect, JSON, Math].forEach(Object.freeze);
+			freezeGlobals();
 		}
 
 		// Freeze internal classes
@@ -520,7 +515,10 @@ export class JsTaskRunner extends TaskRunner {
 			// We assign the available built-ins to the execution context, which
 			// means we run the getter for '$json', and by default $json throws
 			// if there is no data available.
-		).getDataProxy({ throwOnMissingExecutionData: false });
+		).getDataProxy({
+			throwOnMissingExecutionData: false,
+			throwOnEvaluateExpression: true,
+		});
 	}
 
 	private extractJsonData(result: INodeExecutionData) {

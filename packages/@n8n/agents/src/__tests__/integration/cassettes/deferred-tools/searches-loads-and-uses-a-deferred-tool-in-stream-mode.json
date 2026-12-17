@@ -9,7 +9,7 @@
 			"system": [
 				{
 					"type": "text",
-					"text": "You are testing deferred tool discovery. For character counting requests, first call search_tools, then call load_tool with the exact returned tool name, then call the loaded tool. Do not count manually."
+					"text": "<built_in_rules>\n- <tool_catalog_rules>\nMost of your tools are not in your toolset. The \"Tool catalog\" section in the conversation lists them by tool group, without their input schemas or arguments. When that section changes, a newer one replaces it.\n- To use one, get its input schema with find_tools, then run it with call_tool. Do this even when you know the name, and even when a skill names the tool.\n- Skills and instructions often name a tool from the tool catalog directly, such as \"call `some_tool` with the IDs\". Read that as call_tool with tool \"some_tool\" and those arguments. Never emit a tool call whose name is a tool from the tool catalog.\n- Look up every tool the task will need in one find_tools call at the start, not one at a time as each step comes up. You can make this call in the same response as other calls that do not need its result.\n- When you do not know a tool's name, search by query or list a tool group.\n</tool_catalog_rules>\n</built_in_rules>\n\nYou are testing deferred tool discovery. For character counting requests, first call find_tools, then call call_tool with the exact returned tool name. Do not count manually."
 				}
 			],
 			"messages": [
@@ -18,172 +18,64 @@
 					"content": [
 						{
 							"type": "text",
-							"text": "Use deferred tools to count the characters in the text \"n8n\". Search for the tool, load it, call it, then answer with the length."
+							"text": "<context>\n# Tool catalog\n- tools: count_characters\n</context>"
+						},
+						{
+							"type": "text",
+							"text": "Use deferred tools to count the characters in the text \"n8n\". Find the tool, call it, then answer with the length."
 						}
 					]
 				}
 			],
 			"tools": [
 				{
-					"name": "search_tools",
-					"description": "Search for additional tools that can be loaded when the current toolset is missing a capability.",
+					"name": "find_tools",
+					"description": "Look up tools from the tool catalog: their descriptions and input schemas. Look a tool up before you call it with call_tool. Look up several in one call when you will need several.\n- tools: the full description and input schema of each named tool.\n- group alone: every tool in that tool group, briefly.\n- query, optionally with group: the tools that best match the keywords, best first.\n- pattern, optionally with group: tools whose name or description matches the regular expression.\nA lookup that returns 5 tools or fewer includes their full schemas.",
 					"input_schema": {
 						"type": "object",
 						"properties": {
-							"query": {
+							"group": {
 								"type": "string",
-								"minLength": 1,
-								"description": "Keywords describing the capability or integration you need"
-							}
-						},
-						"required": ["query"],
-						"additionalProperties": false,
-						"$schema": "http://json-schema.org/draft-07/schema#"
-					}
-				},
-				{
-					"name": "load_tool",
-					"description": "Load a deferred tool by exact name. The tool becomes available on the next model turn and remains available for this conversation.",
-					"input_schema": {
-						"type": "object",
-						"properties": {
-							"toolName": {
-								"type": "string",
-								"minLength": 1,
-								"description": "Exact tool name returned by search_tools"
-							}
-						},
-						"required": ["toolName"],
-						"additionalProperties": false,
-						"$schema": "http://json-schema.org/draft-07/schema#"
-					}
-				}
-			],
-			"tool_choice": {
-				"type": "auto"
-			},
-			"stream": true
-		},
-		"status": 200,
-		"response": [
-			"1f8b0800000000000013cd564b6fd34010bef757ace6c2c5a9e2d2a2d637244022840b978a12b49aaca7f192cdaebb8fd010f9bfa3b5e3244ed214a452ea8be579ec7cdf3c3c4b73d23e6333720e27c49d47eb4f72f498b125f845499041470949fb0dd9126626270519088521a75e81721a7ae7bd8bde59ffec22edf7534840e6f10c37e1fdf4bdbc7af7d30fc7e74edf205dbf0dc54d21e690ec448204ac515180ce49e751c7b0c2684fda43f6ed7b02ce9b925b426734643a28b51239ba0ba4057584397994cab5b2d0a297ba0c9e7b3325ed20bb4c5f27205014c48525f4d268deb5e8b77a4b983fa46b7d63002a0b9a9145c52f66fbf61b6d5aec6aab044cf01d780938b27329887b4916328889c9d1e631c7fa966ce4cd276420036d3cc7394a8563455055ac3a39a1a6d4ab34f2b132627ab8e0074cea1839dd3744b7f591e7cacfd37d34ac5f1940c59a6713bb947ab2138c4114c243f872521e8fe3ab4d3af81a4917d7da6c85eee32ba55841aa640b139830417be60b62a2408bc293754cea96c2b3a36323d0977a042c38a9272ca75bb29672e68d51ee940dc9b319b1ba326cbc608ed08a225ade1acb7043a2211615d1f3745d9223fd60cac7dac1945b7c1e3bee6fdb2b3dd25ec6281e1cb5ff94f81d783f1d86e1d7c1fcc3d597417af3e9d79bcf83703dc74b4840e32cfa35d9e175eeea4065f0902dab38b14ac5515a87c8a525e1e3c03c65d1d3fda237e3fec319bd362ed17a89aa166ec6e73fa3588ee00e5e403602d9c508323682d8db8ff7f133c1da1eb20da897814d4f465035a09e6adad303dcdadbc141561d256cb1e8ecefedc9fec32d5efdbb35bebb77cff796c0e642b49fbe6d1dacdc7e036c6fc6e665090000"
-		],
-		"rawHeaders": {
-			"anthropic-ratelimit-input-tokens-limit": "10000000",
-			"anthropic-ratelimit-input-tokens-remaining": "10000000",
-			"anthropic-ratelimit-input-tokens-reset": "2026-07-03T09:47:11Z",
-			"anthropic-ratelimit-output-tokens-limit": "2000000",
-			"anthropic-ratelimit-output-tokens-remaining": "2000000",
-			"anthropic-ratelimit-output-tokens-reset": "2026-07-03T09:47:11Z",
-			"anthropic-ratelimit-requests-limit": "20000",
-			"anthropic-ratelimit-requests-remaining": "19999",
-			"anthropic-ratelimit-requests-reset": "2026-07-03T09:47:11Z",
-			"anthropic-ratelimit-tokens-limit": "12000000",
-			"anthropic-ratelimit-tokens-remaining": "12000000",
-			"anthropic-ratelimit-tokens-reset": "2026-07-03T09:47:11Z",
-			"cache-control": "no-cache",
-			"cf-cache-status": "DYNAMIC",
-			"cf-ray": "a154f7a28c5f3ec1-VIE",
-			"connection": "keep-alive",
-			"content-encoding": "gzip",
-			"content-security-policy": "default-src 'none'; frame-ancestors 'none'",
-			"content-type": "text/event-stream; charset=utf-8",
-			"date": "Fri, 03 Jul 2026 09:47:11 GMT",
-			"request-id": "req_011CceurkzBqScYMufvkZd3N",
-			"server": "cloudflare",
-			"strict-transport-security": "max-age=31536000; includeSubDomains; preload",
-			"traceresponse": "00-514d19fce61da56c2ca1addbad738b34-6cb9357f426719c8-01",
-			"transfer-encoding": "chunked",
-			"vary": "Accept-Encoding",
-			"x-robots-tag": "none"
-		},
-		"responseIsBinary": false
-	},
-	{
-		"scope": "https://api.anthropic.com:443",
-		"method": "POST",
-		"path": "/v1/messages",
-		"body": {
-			"model": "claude-haiku-4-5",
-			"max_tokens": 64000,
-			"system": [
-				{
-					"type": "text",
-					"text": "You are testing deferred tool discovery. For character counting requests, first call search_tools, then call load_tool with the exact returned tool name, then call the loaded tool. Do not count manually."
-				}
-			],
-			"messages": [
-				{
-					"role": "user",
-					"content": [
-						{
-							"type": "text",
-							"text": "Use deferred tools to count the characters in the text \"n8n\". Search for the tool, load it, call it, then answer with the length."
-						}
-					]
-				},
-				{
-					"role": "assistant",
-					"content": [
-						{
-							"type": "text",
-							"text": "I'll help you count the characters in \"n8n\" using deferred tools. Let me start by searching for a character counting tool."
-						},
-						{
-							"type": "tool_use",
-							"id": "toolu_01LuLYJvF9RJ1ZKz6MJuWva8",
-							"name": "search_tools",
-							"input": {
-								"query": "character counting"
+								"description": "A tool group, as the tool catalog lists it"
 							},
-							"caller": {
-								"type": "direct"
-							}
-						}
-					]
-				},
-				{
-					"role": "user",
-					"content": [
-						{
-							"type": "tool_result",
-							"tool_use_id": "toolu_01LuLYJvF9RJ1ZKz6MJuWva8",
-							"content": "{\"results\":[{\"name\":\"count_characters\",\"description\":\"Count the characters in a text string\",\"loaded\":false}]}"
-						}
-					]
-				}
-			],
-			"tools": [
-				{
-					"name": "search_tools",
-					"description": "Search for additional tools that can be loaded when the current toolset is missing a capability.",
-					"input_schema": {
-						"type": "object",
-						"properties": {
+							"tools": {
+								"type": "array",
+								"items": {
+									"type": "string"
+								},
+								"description": "Tool names to get in full, with their input schemas. Name every tool you will need in one lookup."
+							},
 							"query": {
 								"type": "string",
-								"minLength": 1,
-								"description": "Keywords describing the capability or integration you need"
+								"description": "Keywords for what you want to do, matched against names and descriptions"
+							},
+							"pattern": {
+								"type": "string",
+								"description": "Regular expression matched against tool names and descriptions"
 							}
 						},
-						"required": ["query"],
 						"additionalProperties": false,
 						"$schema": "http://json-schema.org/draft-07/schema#"
 					}
 				},
 				{
-					"name": "load_tool",
-					"description": "Load a deferred tool by exact name. The tool becomes available on the next model turn and remains available for this conversation.",
+					"name": "call_tool",
+					"description": "Run a tool from the tool catalog. Get its input schema with find_tools first. Pass its input as arguments, with the argument names and types the schema gives.",
 					"input_schema": {
 						"type": "object",
 						"properties": {
-							"toolName": {
+							"tool": {
 								"type": "string",
 								"minLength": 1,
-								"description": "Exact tool name returned by search_tools"
+								"description": "The tool's name, as the tool catalog lists it"
+							},
+							"arguments": {
+								"type": "object",
+								"additionalProperties": {},
+								"description": "The tool's input as an object that matches its input schema. Pass arrays and objects as JSON values, not as strings."
 							}
 						},
-						"required": ["toolName"],
+						"required": ["tool"],
 						"additionalProperties": false,
 						"$schema": "http://json-schema.org/draft-07/schema#"
 					}
@@ -196,33 +88,35 @@
 		},
 		"status": 200,
 		"response": [
-			"1f8b0800000000000013cd564d6fdb300cbdf757683c3b45dc2d19e2db86751f18500c4bb10e5806419598d8ab2cb9129da50bfcdf0739716b2769da022b325f0c9194f8f82852c4391a4a588ede8b19724fc2d191122412b604ba291012e828216ad6902c21b70a352420b52815f652915d95bd57bd41efa47f3288fbfd1822c85438c3cf783f7e930efdf4faf2dd7b399e5e94f3c528a5b7379f21daf0041138ab8340789f791226b895d6101a82e4c7cf083cd9823b14de1a484ca9f55ae4f1ba4423b123544822d3be91950dfacc142571b257683c24a3978308a4902972e95050660def5af41bbd43a1eed3357b83032c52ccd109cd07f9b6fd9d364e37b55504b6a4b6288ec0a39b67123965e82081408c124e058ecd145d889bcfd04202c6121773916971a911aa8aadbeeae80857095f93c92fb59557bbd3bec3a4f6a470b10ab7ad0fd1aef7112e8261fd4b00aa8edf2233b30d470c8210eec3a65093d88fad36e9605b49ba986ecdd6c83e84444143cd3e7a9e0dc20bf6894d6d6914a314d904a42d0d71990a2724a1f3136064ad3e6667f637d3482c47a6ad502ca363a8f6a4d3160f65d3162db48c3d8285a75f9278cf25b156f3d263d31fc2bae4fdf8dbf8fbcd47f9f5e2cf6c787a2ec7a3e9e9f0cbf9102230220ffb42f43c18d75e8a92205956a1f4b40e35717bbeca1c4ababbf9ff3ec5f1768a5735fccb5b736b5c084799d0b5b0a986ff07ce7252137f26729c74b01d1857c2d6600e8ca3aec88d9c1d1852e80f2b440706d26a52153cfcc03cad23c5db6c3753c8cef03a4a6885d39913da5de791d342f57ce3c2c6fbfe7a50edbe6677e3d736876d1d34fbfe029eb0b497d4090000"
+			"1f8b0800000000000013cd564b6fdb300cbef75708bcece21471d2a09d6f7b017b14c386618fb62904556262ad8ae45a74da2ef07f1fe424aded26d97a68d25c029194bf8f9f089238454b099ba0f7628cdc93c8694f0912099b01dd660809349c102dcf90cc60e2141a48401a5128eca4425f169d83cea0d3ebf60671b71b43045a856ff831efc6f11b1d7ffbf4a737cd0e5f1d7e3d3d1e9dbcebffcc206a214104b933c120bcd79e840db0d259424b909c9dcf0f425bcc21b1853111787219cf5178671b268f57055a890da34212daf8a5ad58a6a36d5610277789d64312f7e39711482153e4324741da59de0ce92efd390ab5ceb7bc1b10304b7182b9307c3079187fef8dd3b6b78cc0155437f523f0984fb5444e3a2801412a25721554b723cc43e27c8c0e12b08eb8980a6dc4850902fb0c51d5af9411282dc6d679d272214dc9182bf7f6705e248b07e017c6c9cbd5a5b222a4e2a2f0662e48dd1ff458dc23bc0981d55f02d0c4cdb41db780180423ace3a6d090d8ccad0a69709b5b9a9ceec216cc3ebc3086a568b24071ebe8ecd6154cbac212a314994c452e2461ee2bc16abfed33d3960ddbefb6256c7b6487b07f2fc1f6933f46621364239d7b62236d55eb3db6cf289407396798b02a1cec6e9e86151edbb5b98be2a4fd8df98799f0af4ee6b21aeea6341edf17e30d7dd139c383888b311ace05efc63fdef70f64effaf3ebdbebab2f1fdf9e9e5c0fbe1ffe8208ac98847ba1087908f6154c561024b3320c2463c2a4b803503a4749503e5903891fbed17cb0fdf6cede056722272d4c65ac06c08e09cc863057af7c3ea20c21616743906e416ac7740a4b5ca6e23929b4661aee9ad610cecbf515fdd8e613afcb6db9a6afccaae1845a168dbdb9de6ffe7b7b6eade2e513eed3ad05f8a857aec87f95a0751f3cac8ebfe1f46865060d0000"
 		],
 		"rawHeaders": {
+			"accept-encoding": "gzip, identity",
 			"anthropic-ratelimit-input-tokens-limit": "10000000",
 			"anthropic-ratelimit-input-tokens-remaining": "9999000",
-			"anthropic-ratelimit-input-tokens-reset": "2026-07-03T09:47:12Z",
+			"anthropic-ratelimit-input-tokens-reset": "2026-12-14T10:10:56Z",
 			"anthropic-ratelimit-output-tokens-limit": "2000000",
 			"anthropic-ratelimit-output-tokens-remaining": "2000000",
-			"anthropic-ratelimit-output-tokens-reset": "2026-07-03T09:47:12Z",
+			"anthropic-ratelimit-output-tokens-reset": "2026-12-14T10:10:56Z",
 			"anthropic-ratelimit-requests-limit": "20000",
 			"anthropic-ratelimit-requests-remaining": "19999",
-			"anthropic-ratelimit-requests-reset": "2026-07-03T09:47:12Z",
+			"anthropic-ratelimit-requests-reset": "2026-12-14T10:10:56Z",
 			"anthropic-ratelimit-tokens-limit": "12000000",
 			"anthropic-ratelimit-tokens-remaining": "11999000",
-			"anthropic-ratelimit-tokens-reset": "2026-07-03T09:47:12Z",
+			"anthropic-ratelimit-tokens-reset": "2026-12-14T10:10:56Z",
 			"cache-control": "no-cache",
 			"cf-cache-status": "DYNAMIC",
-			"cf-ray": "a154f7aa1d553ec1-VIE",
+			"cf-ray": "a69c6bedd817f581-MAN",
 			"connection": "keep-alive",
 			"content-encoding": "gzip",
 			"content-security-policy": "default-src 'none'; frame-ancestors 'none'",
 			"content-type": "text/event-stream; charset=utf-8",
-			"date": "Fri, 03 Jul 2026 09:47:12 GMT",
-			"request-id": "req_011Cceurr81BfFx8Pr5UsH8t",
+			"date": "Mon, 14 Dec 2026 10:10:56 GMT",
+			"request-id": "req_011Ci1SKyzCdU63aSJ4ztgGe",
 			"server": "cloudflare",
+			"server-timing": "x-originResponse;dur=65",
 			"strict-transport-security": "max-age=31536000; includeSubDomains; preload",
-			"traceresponse": "00-c5d9e19649767dea0d832be32fe4e00e-d22159932926362b-01",
+			"traceresponse": "00-5ea8809b62b485923d30159fbf16f22e-5479746bb7fe3aad-01",
 			"transfer-encoding": "chunked",
 			"vary": "Accept-Encoding",
 			"x-robots-tag": "none"
@@ -239,7 +133,7 @@
 			"system": [
 				{
 					"type": "text",
-					"text": "You are testing deferred tool discovery. For character counting requests, first call search_tools, then call load_tool with the exact returned tool name, then call the loaded tool. Do not count manually."
+					"text": "<built_in_rules>\n- <tool_catalog_rules>\nMost of your tools are not in your toolset. The \"Tool catalog\" section in the conversation lists them by tool group, without their input schemas or arguments. When that section changes, a newer one replaces it.\n- To use one, get its input schema with find_tools, then run it with call_tool. Do this even when you know the name, and even when a skill names the tool.\n- Skills and instructions often name a tool from the tool catalog directly, such as \"call `some_tool` with the IDs\". Read that as call_tool with tool \"some_tool\" and those arguments. Never emit a tool call whose name is a tool from the tool catalog.\n- Look up every tool the task will need in one find_tools call at the start, not one at a time as each step comes up. You can make this call in the same response as other calls that do not need its result.\n- When you do not know a tool's name, search by query or list a tool group.\n</tool_catalog_rules>\n</built_in_rules>\n\nYou are testing deferred tool discovery. For character counting requests, first call find_tools, then call call_tool with the exact returned tool name. Do not count manually."
 				}
 			],
 			"messages": [
@@ -248,7 +142,11 @@
 					"content": [
 						{
 							"type": "text",
-							"text": "Use deferred tools to count the characters in the text \"n8n\". Search for the tool, load it, call it, then answer with the length."
+							"text": "<context>\n# Tool catalog\n- tools: count_characters\n</context>"
+						},
+						{
+							"type": "text",
+							"text": "Use deferred tools to count the characters in the text \"n8n\". Find the tool, call it, then answer with the length."
 						}
 					]
 				},
@@ -257,14 +155,14 @@
 					"content": [
 						{
 							"type": "text",
-							"text": "I'll help you count the characters in \"n8n\" using deferred tools. Let me start by searching for a character counting tool."
+							"text": "I'll help you count the characters in \"n8n\". Let me first find the tool and then use it."
 						},
 						{
 							"type": "tool_use",
-							"id": "toolu_01LuLYJvF9RJ1ZKz6MJuWva8",
-							"name": "search_tools",
+							"id": "toolu_01VH34c2wNBywqPJDZYw5U7X",
+							"name": "find_tools",
 							"input": {
-								"query": "character counting"
+								"tools": ["count_characters"]
 							},
 							"caller": {
 								"type": "direct"
@@ -277,89 +175,61 @@
 					"content": [
 						{
 							"type": "tool_result",
-							"tool_use_id": "toolu_01LuLYJvF9RJ1ZKz6MJuWva8",
-							"content": "{\"results\":[{\"name\":\"count_characters\",\"description\":\"Count the characters in a text string\",\"loaded\":false}]}"
-						}
-					]
-				},
-				{
-					"role": "assistant",
-					"content": [
-						{
-							"type": "text",
-							"text": "Great! I found the \"count_characters\" tool. Now let me load it."
-						},
-						{
-							"type": "tool_use",
-							"id": "toolu_01VSXyHcRWzg6ETcS9fE6PT6",
-							"name": "load_tool",
-							"input": {
-								"toolName": "count_characters"
-							},
-							"caller": {
-								"type": "direct"
-							}
-						}
-					]
-				},
-				{
-					"role": "user",
-					"content": [
-						{
-							"type": "tool_result",
-							"tool_use_id": "toolu_01VSXyHcRWzg6ETcS9fE6PT6",
-							"content": "{\"status\":\"loaded\",\"toolName\":\"count_characters\",\"tool\":{\"name\":\"count_characters\",\"description\":\"Count the characters in a text string\",\"loaded\":true},\"message\":\"Tool \\\"count_characters\\\" is loaded and will be available on the next model turn.\"}"
+							"tool_use_id": "toolu_01VH34c2wNBywqPJDZYw5U7X",
+							"content": "{\"tools\":[{\"name\":\"count_characters\",\"group\":\"tools\",\"description\":\"Count the characters in a text string\",\"inputSchema\":{\"type\":\"object\",\"properties\":{\"text\":{\"type\":\"string\",\"description\":\"Text to count\"}},\"required\":[\"text\"],\"additionalProperties\":false,\"$schema\":\"http://json-schema.org/draft-07/schema#\"}}],\"missing\":[]}"
 						}
 					]
 				}
 			],
 			"tools": [
 				{
-					"name": "search_tools",
-					"description": "Search for additional tools that can be loaded when the current toolset is missing a capability.",
+					"name": "find_tools",
+					"description": "Look up tools from the tool catalog: their descriptions and input schemas. Look a tool up before you call it with call_tool. Look up several in one call when you will need several.\n- tools: the full description and input schema of each named tool.\n- group alone: every tool in that tool group, briefly.\n- query, optionally with group: the tools that best match the keywords, best first.\n- pattern, optionally with group: tools whose name or description matches the regular expression.\nA lookup that returns 5 tools or fewer includes their full schemas.",
 					"input_schema": {
 						"type": "object",
 						"properties": {
+							"group": {
+								"type": "string",
+								"description": "A tool group, as the tool catalog lists it"
+							},
+							"tools": {
+								"type": "array",
+								"items": {
+									"type": "string"
+								},
+								"description": "Tool names to get in full, with their input schemas. Name every tool you will need in one lookup."
+							},
 							"query": {
 								"type": "string",
-								"minLength": 1,
-								"description": "Keywords describing the capability or integration you need"
+								"description": "Keywords for what you want to do, matched against names and descriptions"
+							},
+							"pattern": {
+								"type": "string",
+								"description": "Regular expression matched against tool names and descriptions"
 							}
 						},
-						"required": ["query"],
 						"additionalProperties": false,
 						"$schema": "http://json-schema.org/draft-07/schema#"
 					}
 				},
 				{
-					"name": "load_tool",
-					"description": "Load a deferred tool by exact name. The tool becomes available on the next model turn and remains available for this conversation.",
+					"name": "call_tool",
+					"description": "Run a tool from the tool catalog. Get its input schema with find_tools first. Pass its input as arguments, with the argument names and types the schema gives.",
 					"input_schema": {
 						"type": "object",
 						"properties": {
-							"toolName": {
+							"tool": {
 								"type": "string",
 								"minLength": 1,
-								"description": "Exact tool name returned by search_tools"
+								"description": "The tool's name, as the tool catalog lists it"
+							},
+							"arguments": {
+								"type": "object",
+								"additionalProperties": {},
+								"description": "The tool's input as an object that matches its input schema. Pass arrays and objects as JSON values, not as strings."
 							}
 						},
-						"required": ["toolName"],
-						"additionalProperties": false,
-						"$schema": "http://json-schema.org/draft-07/schema#"
-					}
-				},
-				{
-					"name": "count_characters",
-					"description": "Count the characters in a text string",
-					"input_schema": {
-						"type": "object",
-						"properties": {
-							"text": {
-								"type": "string",
-								"description": "Text to count"
-							}
-						},
-						"required": ["text"],
+						"required": ["tool"],
 						"additionalProperties": false,
 						"$schema": "http://json-schema.org/draft-07/schema#"
 					}
@@ -372,33 +242,35 @@
 		},
 		"status": 200,
 		"response": [
-			"1f8b0800000000000013c555516fd330107edfaf88ee8597143565832e8f888118d234101a12145957e768cc5c3bb3cfdb5095ff8e9c366bd2761ba04ee425caddd9df7777dfe5e89a0ce7c99cbcc71909cfe8f8a040c63c5900ffaa0872e839216dbf215fc0dc16a42107a931143428515d86c1e1e068301a8e8eb2e13083145411eff03331cc8e2f4e3e7c7efdf5931dd1b83cad6ecbb31b3c1c43ba81042938aba301bd579ed14458690d9361c8bf7d4fc1b3ad8423f4d6406e82d62b93a7ab404652cf5810a3d2beb58596bd325560c1f6928c873ccb5e8e5390284b12d211b2b246f44386addf1116f7f9dab31181aa92e6e4508ba3f976fcda9b959bde3a051bb86b1aa7e0c95d2b49821539c82156a64057c4229b1fe462e2624616723096055ea3d238d504759dc4a73e38a065bf57b514536de5e5eeaeef0869700aba5d26dbf5c75c57e7986e6360f3ca0196c85dec4a99d9065802d108f7f12b48333eccaf09e9f15b5afabceec256ecceec4df2fe99d68944ad132e29d1160b2a12b656276ce1e1ba3d19af44da60b821244b7428999c4f94492660c66602cf779475b35fb67aaca3b6ea107becbabf5548f68042acd522786aff0df13b8861f6e5cd099d4cc3db2c1c8ececf2f8e4f3f5ec9d3779082c1f9122f1816eb8234605560c817751c3eade354dcc114ca91e4a8fdfdf52fdbeedf726e7f7a6bee822b74ac5037c6ee0cec594cff446631694436813c8aa94fedffb38be2aed7a4f6a5ee6cf3ba76a5ed4cabe7844e1abda5d395f11fae9efa0977cfc6b278f5a2ded5d4f52adf2e60d707dbb2f80d2421c0152a080000"
+			"1f8b0800000000000013cd974b6fdb300cc7effd14062fbb3840dc367bf8361418b0b5eb61033a14f320b0326b6b552457a2db6e81bf7b21e7513b491f7b34a92f8148dafce91f8994e88a0ca7d198bcc782846774bc9323631a4d807f550429f49c10cfc7904e606c73d29082d458e73428515dd483fdc168b03bdc1d25c3610231a83c7cc317629824072af97a343ab93cff561fd6bfdf9cbe3e197db1102f6582189cd5c180de2bcf68425a690d936148bfff980e501972909a5aeb183cdb4a38426f4dcfe4e9b22623a967cc8951693fb7d5f3e92853d52cd85e90f19026a3e1300689b224211d212b6b443f64e17784f97dbef9bb210355258dc9a116a3f16afc9d372997bd4d0cb6e61e5f0c9edc959224580525204895a3cb83eae69c5c98b828c8420ac6b2c02b541acf7410d8574479f79526865c6161ac672567d234cdce0e4d57c84c7d71a6adbc58bf4ed684b42039dd4cd5e8fa8318b3f7986e4260fb930234517497b652a658ca134130c27d683969c687d1da901edad4d2475a84cdc08eed75606b9f8d278f3ebed23a92a8f58c61f3045c52c4d6eae85a71b950627b2874c35106a643b27190b72683f4d145114ace637bc5569de48f4ee8cfb75ff2c0f6b3568bdad3bc5487711d8af5dec1c9a7d3bdf2e0d89fbe979f8b5d2c3f1c1e410c06c76d3ed45a84e0364b5533a493266ecda1182dbe9f2b4792a1f9dfeb3659fd8fa625f3a7b766115ca16385ba35ceaa4bf7d932ce246be5cea65c5b8649a30ca4ad673b6acb302c64890ee1de16b4210ec9e47c06cf53effe8a288e324057d4d06c9b644c86fd532ae08678a2b09d42657e019b29833403131ac44b51a769fa47ab7f6b52496f42f32bc2daa9f49cd041ef9dd9bb7de8c927f7a56b40f38c67f9a5c3f7bbfd666d1bb9bb2cadead9f5c14a1fba05d32acb1b8b0d0000"
 		],
 		"rawHeaders": {
+			"accept-encoding": "gzip, identity",
 			"anthropic-ratelimit-input-tokens-limit": "10000000",
 			"anthropic-ratelimit-input-tokens-remaining": "9999000",
-			"anthropic-ratelimit-input-tokens-reset": "2026-07-03T09:47:13Z",
+			"anthropic-ratelimit-input-tokens-reset": "2026-12-14T10:10:57Z",
 			"anthropic-ratelimit-output-tokens-limit": "2000000",
 			"anthropic-ratelimit-output-tokens-remaining": "2000000",
-			"anthropic-ratelimit-output-tokens-reset": "2026-07-03T09:47:13Z",
+			"anthropic-ratelimit-output-tokens-reset": "2026-12-14T10:10:57Z",
 			"anthropic-ratelimit-requests-limit": "20000",
 			"anthropic-ratelimit-requests-remaining": "19999",
-			"anthropic-ratelimit-requests-reset": "2026-07-03T09:47:13Z",
+			"anthropic-ratelimit-requests-reset": "2026-12-14T10:10:57Z",
 			"anthropic-ratelimit-tokens-limit": "12000000",
 			"anthropic-ratelimit-tokens-remaining": "11999000",
-			"anthropic-ratelimit-tokens-reset": "2026-07-03T09:47:13Z",
+			"anthropic-ratelimit-tokens-reset": "2026-12-14T10:10:57Z",
 			"cache-control": "no-cache",
 			"cf-cache-status": "DYNAMIC",
-			"cf-ray": "a154f7b0a8e03ec1-VIE",
+			"cf-ray": "a69c6bf5dca0f581-MAN",
 			"connection": "keep-alive",
 			"content-encoding": "gzip",
 			"content-security-policy": "default-src 'none'; frame-ancestors 'none'",
 			"content-type": "text/event-stream; charset=utf-8",
-			"date": "Fri, 03 Jul 2026 09:47:13 GMT",
-			"request-id": "req_011CceurvcdHmZBMrTrm6HEw",
+			"date": "Mon, 14 Dec 2026 10:10:58 GMT",
+			"request-id": "req_011Ci1SL5T7jPYaD4Su5UQXu",
 			"server": "cloudflare",
+			"server-timing": "x-originResponse;dur=63",
 			"strict-transport-security": "max-age=31536000; includeSubDomains; preload",
-			"traceresponse": "00-4a959235b1c2f49267291aff7890ebf6-d6004d2d28bd4f26-01",
+			"traceresponse": "00-2346e9b204de598b4ba49faa341fdd61-09f5e4dae97ebbbf-01",
 			"transfer-encoding": "chunked",
 			"vary": "Accept-Encoding",
 			"x-robots-tag": "none"
@@ -415,7 +287,7 @@
 			"system": [
 				{
 					"type": "text",
-					"text": "You are testing deferred tool discovery. For character counting requests, first call search_tools, then call load_tool with the exact returned tool name, then call the loaded tool. Do not count manually."
+					"text": "<built_in_rules>\n- <tool_catalog_rules>\nMost of your tools are not in your toolset. The \"Tool catalog\" section in the conversation lists them by tool group, without their input schemas or arguments. When that section changes, a newer one replaces it.\n- To use one, get its input schema with find_tools, then run it with call_tool. Do this even when you know the name, and even when a skill names the tool.\n- Skills and instructions often name a tool from the tool catalog directly, such as \"call `some_tool` with the IDs\". Read that as call_tool with tool \"some_tool\" and those arguments. Never emit a tool call whose name is a tool from the tool catalog.\n- Look up every tool the task will need in one find_tools call at the start, not one at a time as each step comes up. You can make this call in the same response as other calls that do not need its result.\n- When you do not know a tool's name, search by query or list a tool group.\n</tool_catalog_rules>\n</built_in_rules>\n\nYou are testing deferred tool discovery. For character counting requests, first call find_tools, then call call_tool with the exact returned tool name. Do not count manually."
 				}
 			],
 			"messages": [
@@ -424,7 +296,11 @@
 					"content": [
 						{
 							"type": "text",
-							"text": "Use deferred tools to count the characters in the text \"n8n\". Search for the tool, load it, call it, then answer with the length."
+							"text": "<context>\n# Tool catalog\n- tools: count_characters\n</context>"
+						},
+						{
+							"type": "text",
+							"text": "Use deferred tools to count the characters in the text \"n8n\". Find the tool, call it, then answer with the length."
 						}
 					]
 				},
@@ -433,14 +309,14 @@
 					"content": [
 						{
 							"type": "text",
-							"text": "I'll help you count the characters in \"n8n\" using deferred tools. Let me start by searching for a character counting tool."
+							"text": "I'll help you count the characters in \"n8n\". Let me first find the tool and then use it."
 						},
 						{
 							"type": "tool_use",
-							"id": "toolu_01LuLYJvF9RJ1ZKz6MJuWva8",
-							"name": "search_tools",
+							"id": "toolu_01VH34c2wNBywqPJDZYw5U7X",
+							"name": "find_tools",
 							"input": {
-								"query": "character counting"
+								"tools": ["count_characters"]
 							},
 							"caller": {
 								"type": "direct"
@@ -453,8 +329,8 @@
 					"content": [
 						{
 							"type": "tool_result",
-							"tool_use_id": "toolu_01LuLYJvF9RJ1ZKz6MJuWva8",
-							"content": "{\"results\":[{\"name\":\"count_characters\",\"description\":\"Count the characters in a text string\",\"loaded\":false}]}"
+							"tool_use_id": "toolu_01VH34c2wNBywqPJDZYw5U7X",
+							"content": "{\"tools\":[{\"name\":\"count_characters\",\"group\":\"tools\",\"description\":\"Count the characters in a text string\",\"inputSchema\":{\"type\":\"object\",\"properties\":{\"text\":{\"type\":\"string\",\"description\":\"Text to count\"}},\"required\":[\"text\"],\"additionalProperties\":false,\"$schema\":\"http://json-schema.org/draft-07/schema#\"}}],\"missing\":[]}"
 						}
 					]
 				},
@@ -463,14 +339,17 @@
 					"content": [
 						{
 							"type": "text",
-							"text": "Great! I found the \"count_characters\" tool. Now let me load it."
+							"text": "Now I'll call the tool with the text \"n8n\":"
 						},
 						{
 							"type": "tool_use",
-							"id": "toolu_01VSXyHcRWzg6ETcS9fE6PT6",
-							"name": "load_tool",
+							"id": "toolu_0113CVJY3hCNsYAcMg2ahFKL",
+							"name": "call_tool",
 							"input": {
-								"toolName": "count_characters"
+								"tool": "count_characters",
+								"arguments": {
+									"text": "n8n"
+								}
 							},
 							"caller": {
 								"type": "direct"
@@ -483,37 +362,7 @@
 					"content": [
 						{
 							"type": "tool_result",
-							"tool_use_id": "toolu_01VSXyHcRWzg6ETcS9fE6PT6",
-							"content": "{\"status\":\"loaded\",\"toolName\":\"count_characters\",\"tool\":{\"name\":\"count_characters\",\"description\":\"Count the characters in a text string\",\"loaded\":true},\"message\":\"Tool \\\"count_characters\\\" is loaded and will be available on the next model turn.\"}"
-						}
-					]
-				},
-				{
-					"role": "assistant",
-					"content": [
-						{
-							"type": "text",
-							"text": "Now I'll call the loaded tool to count the characters in \"n8n\"."
-						},
-						{
-							"type": "tool_use",
-							"id": "toolu_01WDEeEbuF1u42PPV9JQqcJG",
-							"name": "count_characters",
-							"input": {
-								"text": "n8n"
-							},
-							"caller": {
-								"type": "direct"
-							}
-						}
-					]
-				},
-				{
-					"role": "user",
-					"content": [
-						{
-							"type": "tool_result",
-							"tool_use_id": "toolu_01WDEeEbuF1u42PPV9JQqcJG",
+							"tool_use_id": "toolu_0113CVJY3hCNsYAcMg2ahFKL",
 							"content": "{\"length\":3}"
 						}
 					]
@@ -521,51 +370,53 @@
 			],
 			"tools": [
 				{
-					"name": "search_tools",
-					"description": "Search for additional tools that can be loaded when the current toolset is missing a capability.",
+					"name": "find_tools",
+					"description": "Look up tools from the tool catalog: their descriptions and input schemas. Look a tool up before you call it with call_tool. Look up several in one call when you will need several.\n- tools: the full description and input schema of each named tool.\n- group alone: every tool in that tool group, briefly.\n- query, optionally with group: the tools that best match the keywords, best first.\n- pattern, optionally with group: tools whose name or description matches the regular expression.\nA lookup that returns 5 tools or fewer includes their full schemas.",
 					"input_schema": {
 						"type": "object",
 						"properties": {
+							"group": {
+								"type": "string",
+								"description": "A tool group, as the tool catalog lists it"
+							},
+							"tools": {
+								"type": "array",
+								"items": {
+									"type": "string"
+								},
+								"description": "Tool names to get in full, with their input schemas. Name every tool you will need in one lookup."
+							},
 							"query": {
 								"type": "string",
-								"minLength": 1,
-								"description": "Keywords describing the capability or integration you need"
+								"description": "Keywords for what you want to do, matched against names and descriptions"
+							},
+							"pattern": {
+								"type": "string",
+								"description": "Regular expression matched against tool names and descriptions"
 							}
 						},
-						"required": ["query"],
 						"additionalProperties": false,
 						"$schema": "http://json-schema.org/draft-07/schema#"
 					}
 				},
 				{
-					"name": "load_tool",
-					"description": "Load a deferred tool by exact name. The tool becomes available on the next model turn and remains available for this conversation.",
+					"name": "call_tool",
+					"description": "Run a tool from the tool catalog. Get its input schema with find_tools first. Pass its input as arguments, with the argument names and types the schema gives.",
 					"input_schema": {
 						"type": "object",
 						"properties": {
-							"toolName": {
+							"tool": {
 								"type": "string",
 								"minLength": 1,
-								"description": "Exact tool name returned by search_tools"
+								"description": "The tool's name, as the tool catalog lists it"
+							},
+							"arguments": {
+								"type": "object",
+								"additionalProperties": {},
+								"description": "The tool's input as an object that matches its input schema. Pass arrays and objects as JSON values, not as strings."
 							}
 						},
-						"required": ["toolName"],
-						"additionalProperties": false,
-						"$schema": "http://json-schema.org/draft-07/schema#"
-					}
-				},
-				{
-					"name": "count_characters",
-					"description": "Count the characters in a text string",
-					"input_schema": {
-						"type": "object",
-						"properties": {
-							"text": {
-								"type": "string",
-								"description": "Text to count"
-							}
-						},
-						"required": ["text"],
+						"required": ["tool"],
 						"additionalProperties": false,
 						"$schema": "http://json-schema.org/draft-07/schema#"
 					}
@@ -578,33 +429,35 @@
 		},
 		"status": 200,
 		"response": [
-			"1f8b0800000000000013b5544d8fd33010bdf7575873ac52941422c0e745e280901601075864cdc6b38d55d70ef6a42d5ae5bf23b7cd36e9c7c26573b1f2de38efbd194d684d8ea558518cb8201519034f34324af108fca72190302221ebdf413ec2ca6bb220a1b2d86a9ad56896edeccdac9ccdf37959e4790119189dbe11172a2f6ee2c7cda772f363f9e11b6e6f37dfd75fd6abdbcf909d284106c1db04608c2632ba245b79c7e418e4cf5f1944f68d0a84d13b90aeb5f60045fadd92ab68046a623436f658dbbb37ae6959b15f928b208b79f936830aab9a541508d978a7c62579cf07427d8debef26056a6a5a5140abcad579fd912dea53b6cbc0b73cf29741a4b036152936144042ea8cc6a05393dd0385145c2dc88304e759e11a8dc57b4bd075e2f8749309eda77ee8a8bab7be5a5e9efd85929d9aa6ed3ef2904f890ff798b6a9707748806ea0da18b73891119040b8e64c93657cded9ae64e46c8f8c1d3d951d7c7dad0986ad79a63b2fe641a453dc817be7ee60278ac645319dbe16558d012ba610a753619cb0e4165cbf82eefa087df3af09fa66607114b8dff38b5147240ca28d3611c869c56d70f0dffbd8bde0429e6ed0fbee6ccac79fdb79eb861cec2efd058e578bd42f050000"
+			"1f8b0800000000000013bd54c16edb300cbde72b0c1e0367b0d2a5287cdb76dd61c0765b078195385b882279121d7428fcef8392b8b3dc64c50e8d2fb6f828f1f1997ab427c775b1a318b1211919032f3432d6c513f0ef8ea0860c84725c43fd043bafc9420dca62af69d5a2d9f6abf7abcd6a5dad37a2aa049460743a2336b212e293115f3f7f68f59dd05f6ecc5af7be751fa19c55821282b72980319ac8e85259e51d9363a8bfff382ed0380a50bbdeda1222fb4e06c2e85d168af4ab27a7280b6a6234368eb17e6cc7b8ae67c97e4b2e422d6e45558242d5925481908d77324f79c603a1be848d7b5305ea5ada51402b37bb97f97f51d1ced1a104dff334b42e2152d81b45924d520292541a834eaabb9f1452e3b2210f3538cf12f7682c3ed82470ec88f474cb508236d8381fd9a8933443317d86c5828ee372fa15f2c17ab53d3f3467520eac343d1ea599e24999d33ea6c7947878d50039830985ceb86656b38014844b343559c67fd33ca464348f919cde73da89e4b7968ac3e7f0ba566f46a2b80777e72614aecee01e8ad3ad8c238debabb05c662373750237856a31a0620a71b97c97cfefe50be4bbd7ee8fef265c5e1e387af4d9c63210268d64a609e4b4e43e38f80feb9cf9f0f086663a733f713b5c54e19ca0530ce6a6f207e31e9e0b07070000"
 		],
 		"rawHeaders": {
+			"accept-encoding": "gzip, identity",
 			"anthropic-ratelimit-input-tokens-limit": "10000000",
 			"anthropic-ratelimit-input-tokens-remaining": "9999000",
-			"anthropic-ratelimit-input-tokens-reset": "2026-07-03T09:47:14Z",
+			"anthropic-ratelimit-input-tokens-reset": "2026-12-14T10:10:58Z",
 			"anthropic-ratelimit-output-tokens-limit": "2000000",
 			"anthropic-ratelimit-output-tokens-remaining": "2000000",
-			"anthropic-ratelimit-output-tokens-reset": "2026-07-03T09:47:14Z",
+			"anthropic-ratelimit-output-tokens-reset": "2026-12-14T10:10:58Z",
 			"anthropic-ratelimit-requests-limit": "20000",
 			"anthropic-ratelimit-requests-remaining": "19999",
-			"anthropic-ratelimit-requests-reset": "2026-07-03T09:47:14Z",
+			"anthropic-ratelimit-requests-reset": "2026-12-14T10:10:58Z",
 			"anthropic-ratelimit-tokens-limit": "12000000",
 			"anthropic-ratelimit-tokens-remaining": "11999000",
-			"anthropic-ratelimit-tokens-reset": "2026-07-03T09:47:14Z",
+			"anthropic-ratelimit-tokens-reset": "2026-12-14T10:10:58Z",
 			"cache-control": "no-cache",
 			"cf-cache-status": "DYNAMIC",
-			"cf-ray": "a154f7b6baf73ec1-VIE",
+			"cf-ray": "a69c6bfd7802f581-MAN",
 			"connection": "keep-alive",
 			"content-encoding": "gzip",
 			"content-security-policy": "default-src 'none'; frame-ancestors 'none'",
 			"content-type": "text/event-stream; charset=utf-8",
-			"date": "Fri, 03 Jul 2026 09:47:15 GMT",
-			"request-id": "req_011CceurzwKrkaUB7bQH8wLF",
+			"date": "Mon, 14 Dec 2026 10:10:59 GMT",
+			"request-id": "req_011Ci1SLAf9VieggEUZMwoa2",
 			"server": "cloudflare",
+			"server-timing": "x-originResponse;dur=62",
 			"strict-transport-security": "max-age=31536000; includeSubDomains; preload",
-			"traceresponse": "00-25bd1d0ae35afc7ca760f1ef839c2610-5efb93333f97d57f-01",
+			"traceresponse": "00-933f22dd15ba6a5a83386107a1c487eb-8dcd774dace61841-01",
 			"transfer-encoding": "chunked",
 			"vary": "Accept-Encoding",
 			"x-robots-tag": "none"

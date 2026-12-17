@@ -1,4 +1,5 @@
 import { TSESTree } from '@typescript-eslint/utils';
+import { split } from 'change-case';
 
 import { findObjectProperty, getBooleanLiteralValue } from './ast-utils.js';
 
@@ -9,6 +10,7 @@ const SENSITIVE_PATTERNS = [
 	'cert',
 	'passphrase',
 	'apikey',
+	'accesskey',
 	'secretkey',
 	'privatekey',
 	'authkey',
@@ -16,25 +18,31 @@ const SENSITIVE_PATTERNS = [
 
 const NON_SENSITIVE_PATTERNS = ['url', 'pub', 'id'];
 
-/** Whether the field name contains any marker that suggests it may hold a secret. */
-export function containsSensitivePattern(name: string): boolean {
-	const lowerName = name.toLowerCase();
-	return SENSITIVE_PATTERNS.some((pattern) => lowerName.includes(pattern));
-}
-
 /**
- * Whether the field name should be treated as sensitive (and therefore masked).
- * A name that contains a non-sensitive marker (URL, ID, public) is never treated
- * as sensitive, even if it also contains a sensitive one.
+ * Whether a name looks like it holds a secret. A name is sensitive when it
+ * contains a sensitive pattern (or a caller-supplied `extra` one) and none of
+ * the `exclusions` within a word. Exclusions win. Under the default set,
+ * `tokenUrl` and `secretId` are not sensitive even though they contain `token`/`secret`.
+ *
+ * - Credential-field masking uses the default exclusions (a field named
+ *   `tokenUrl` is a URL, not a secret to mask).
+ * - Pass `exclusions: []` to match on the raw patterns alone, e.g. when a
+ *   second gate (like a value heuristic) already guards against false positives.
+ * - Pass `extra` to add caller-specific patterns without widening the shared set.
  */
-export function isSensitiveFieldName(name: string): boolean {
-	const lowerName = name.toLowerCase();
+export function isSensitiveName(
+	name: string,
+	options: { extra?: string[]; exclusions?: string[] } = {},
+): boolean {
+	const { extra = [], exclusions = NON_SENSITIVE_PATTERNS } = options;
+	const words = split(name).map((word) => word.toLowerCase());
 
-	if (NON_SENSITIVE_PATTERNS.some((pattern) => lowerName.includes(pattern))) {
+	if (exclusions.some((pattern) => words.some((word) => word.includes(pattern)))) {
 		return false;
 	}
 
-	return containsSensitivePattern(name);
+	const normalizedName = words.join('');
+	return [...SENSITIVE_PATTERNS, ...extra].some((pattern) => normalizedName.includes(pattern));
 }
 
 /** Whether the credential field element sets `typeOptions: { password: true }`. */

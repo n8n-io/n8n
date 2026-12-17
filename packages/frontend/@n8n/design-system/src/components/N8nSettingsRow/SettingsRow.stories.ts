@@ -2,6 +2,7 @@ import type { Meta, StoryObj } from '@storybook/vue3-vite';
 import { ref } from 'vue';
 
 import N8nSettingsRow from './SettingsRow.vue';
+import N8nBadge from '../N8nBadge';
 import N8nButton from '../N8nButton';
 import N8nIcon from '../N8nIcon';
 import N8nInput from '../N8nInput';
@@ -11,7 +12,7 @@ import N8nSwitch from '../N8nSwitch';
 import N8nText from '../N8nText';
 
 const meta = {
-	title: 'Instance Settings/Settings Row',
+	title: 'Areas/Settings/SettingsRow',
 	component: N8nSettingsRow,
 	argTypes: {
 		layout: { control: 'select', options: ['horizontal', 'vertical', 'custom'] },
@@ -30,6 +31,7 @@ const meta = {
 		collapseLabel: { control: 'text' },
 		hoverable: { control: 'boolean' },
 		clickable: { control: 'boolean' },
+		disabled: { control: 'boolean' },
 		revealActionsOnHover: { control: 'boolean' },
 	},
 	parameters: {
@@ -48,7 +50,7 @@ type Story = StoryObj<typeof meta>;
 const card = (inner: string) =>
 	`<div style="max-width: 45rem;"><N8nSettingsRowGroup>${inner}</N8nSettingsRowGroup></div>`;
 
-export const Horizontal: Story = {
+export const Default: Story = {
 	render: (args) => ({
 		components: { N8nSettingsRow, N8nSettingsRowGroup, N8nButton },
 		setup: () => ({ args }),
@@ -63,6 +65,31 @@ export const Horizontal: Story = {
 		description: 'Last changed 4 months ago.',
 		layout: 'horizontal',
 	},
+};
+
+export const Variants: Story = {
+	render: () => ({
+		components: { N8nSettingsRow, N8nSettingsRowGroup, N8nButton, N8nInput, N8nText },
+		template: `
+			<div style="display: flex; flex-direction: column; gap: 24px; max-width: 45rem;">
+				<N8nSettingsRowGroup>
+					<N8nSettingsRow layout="horizontal" title="Horizontal" description="Label and action sit side by side.">
+						<template #action><N8nButton variant="outline" size="medium" label="Edit" /></template>
+					</N8nSettingsRow>
+				</N8nSettingsRowGroup>
+				<N8nSettingsRowGroup>
+					<N8nSettingsRow layout="vertical" title="Vertical" description="The action uses the full row width.">
+						<template #action><N8nInput placeholder="https://example.com/webhook" /></template>
+					</N8nSettingsRow>
+				</N8nSettingsRowGroup>
+				<N8nSettingsRowGroup>
+					<N8nSettingsRow layout="custom">
+						<N8nText>Custom layout renders the default slot at full width.</N8nText>
+					</N8nSettingsRow>
+				</N8nSettingsRowGroup>
+			</div>
+		`,
+	}),
 };
 
 export const Vertical: Story = {
@@ -253,7 +280,7 @@ export const ActionMaxWidth: Story = {
 				action-max-width="5%"
 			>
 				<template #action>
-					<N8nButton style="width: 100%" variant="outline" size="medium" icon-only icon="ellipsis-vertical" aria-label="More" />
+					<N8nButton style="width: 100%" variant="outline" size="medium" icon-only icon="ellipsis" aria-label="More" />
 				</template>
 			</N8nSettingsRow>
 			<N8nSettingsRow
@@ -464,5 +491,22 @@ export const RevealActionsOnHover: Story = {
 	args: {
 		title: 'Chrome 138 on macOS',
 		description: 'Gdynia, Poland · active now. Hover (or focus) to reveal the action.',
+	},
+};
+
+export const Disabled: Story = {
+	render: (args) => ({
+		components: { N8nSettingsRow, N8nSettingsRowGroup, N8nBadge, N8nIcon },
+		setup: () => ({ args }),
+		template: card(`
+			<N8nSettingsRow v-bind="args" clickable disabled>
+				<template #visual><N8nIcon icon="git-branch" size="xlarge" /></template>
+				<template #action><N8nBadge variant="filled">Coming soon</N8nBadge></template>
+			</N8nSettingsRow>
+		`),
+	}),
+	args: {
+		title: 'GitHub',
+		description: 'Connect a GitHub repository.',
 	},
 };

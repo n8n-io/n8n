@@ -3,8 +3,8 @@ import { DynamicStructuredTool, DynamicTool } from '@langchain/core/tools';
 import { StructuredOutputParser } from '@langchain/classic/output_parsers';
 import type { ISupplyDataFunctions, IDataObject } from 'n8n-workflow';
 import { NodeConnectionTypes, jsonParse, NodeOperationError } from 'n8n-workflow';
-import type { ZodTypeAny } from 'zod';
-import { ZodBoolean, ZodNullable, ZodNumber, ZodObject, ZodOptional } from 'zod';
+import type { ZodTypeAny } from 'zod/v3';
+import { ZodBoolean, ZodNullable, ZodNumber, ZodObject, ZodOptional } from 'zod/v3';
 
 import type { ZodObjectAny } from '../types/types';
 
@@ -105,10 +105,12 @@ export class N8nTool extends DynamicStructuredTool<ZodObjectAny> {
 			}
 		};
 
-		return new DynamicTool({
+		const dynamicTool = new DynamicTool({
 			name,
 			description: prepareFallbackToolDescription(description, schema),
 			func: wrappedFunc,
 		});
+		dynamicTool.metadata = this.metadata;
+		return dynamicTool;
 	}
 }

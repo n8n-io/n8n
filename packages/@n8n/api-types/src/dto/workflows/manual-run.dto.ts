@@ -60,6 +60,14 @@ export type ManualRunPayload =
 	| FullManualExecutionFromUnknownTriggerPayload
 	| PartialManualExecutionToDestinationPayload;
 
+export type ManualRunResponse =
+	| { executionId: string }
+	| {
+			waitingForWebhook: true;
+			/** Test URLs of the Form Triggers the backend registered for this run. */
+			formTestUrls: string[];
+	  };
+
 // Payloads with neither a trigger nor a destination fit none of the cases.
 const missingStartConditionSchema = z.custom<never>(() => false, {
 	message:
@@ -83,7 +91,7 @@ function schemaFor(data: unknown) {
 // call `safeParse` manually instead of using `@Body` (TypeScript reflection
 // doesn't work without a class anyway).
 export const ManualRunDto = {
-	safeParse(data: unknown): z.SafeParseReturnType<unknown, ManualRunPayload> {
+	safeParse(data: unknown): z.ZodSafeParseResult<ManualRunPayload> {
 		return schemaFor(data).safeParse(data);
 	},
 };

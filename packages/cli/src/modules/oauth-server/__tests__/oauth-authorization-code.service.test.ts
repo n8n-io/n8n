@@ -29,7 +29,7 @@ describe('OAuthAuthorizationCodeService', () => {
 			const state = 'state-xyz';
 			const resource = 'https://n8n.example.com/mcp-server/http';
 
-			authorizationCodeRepository.insert.mockResolvedValue(mock());
+			authorizationCodeRepository.insertCode.mockResolvedValue(undefined);
 
 			const result = await service.createAuthorizationCode(
 				clientId,
@@ -42,23 +42,26 @@ describe('OAuthAuthorizationCodeService', () => {
 			);
 
 			expect(result).toHaveLength(64); // 32 bytes hex = 64 characters
-			expect(authorizationCodeRepository.insert).toHaveBeenCalledWith({
-				code: result,
-				clientId,
-				userId,
-				redirectUri,
-				codeChallenge,
-				codeChallengeMethod: 'S256',
-				state,
-				resource,
-				scope: ['workflow:read'],
-				expiresAt: expect.any(Number),
-				used: false,
-			});
+			expect(authorizationCodeRepository.insertCode).toHaveBeenCalledWith(
+				{
+					code: result,
+					clientId,
+					userId,
+					redirectUri,
+					codeChallenge,
+					codeChallengeMethod: 'S256',
+					state,
+					resource,
+					scope: ['workflow:read'],
+					expiresAt: expect.any(Number),
+					used: false,
+				},
+				{},
+			);
 		});
 
 		it('should handle null state', async () => {
-			authorizationCodeRepository.insert.mockResolvedValue(mock());
+			authorizationCodeRepository.insertCode.mockResolvedValue(undefined);
 
 			await service.createAuthorizationCode(
 				'client-123',
@@ -68,11 +71,12 @@ describe('OAuthAuthorizationCodeService', () => {
 				null,
 			);
 
-			expect(authorizationCodeRepository.insert).toHaveBeenCalledWith(
+			expect(authorizationCodeRepository.insertCode).toHaveBeenCalledWith(
 				expect.objectContaining({
 					state: null,
 					resource: null,
 				}),
+				{},
 			);
 		});
 	});
@@ -86,21 +90,20 @@ describe('OAuthAuthorizationCodeService', () => {
 				used: false,
 			});
 
-			authorizationCodeRepository.findOne.mockResolvedValue(authRecord);
+			authorizationCodeRepository.findByCodeAndClient.mockResolvedValue(authRecord);
 
 			const result = await service.findAndValidateAuthorizationCode('code-123', 'client-123');
 
 			expect(result).toEqual(authRecord);
-			expect(authorizationCodeRepository.findOne).toHaveBeenCalledWith({
-				where: {
-					code: 'code-123',
-					clientId: 'client-123',
-				},
-			});
+			expect(authorizationCodeRepository.findByCodeAndClient).toHaveBeenCalledWith(
+				'code-123',
+				'client-123',
+				{},
+			);
 		});
 
 		it('should throw error when authorization code not found', async () => {
-			authorizationCodeRepository.findOne.mockResolvedValue(null);
+			authorizationCodeRepository.findByCodeAndClient.mockResolvedValue(null);
 
 			await expect(
 				service.findAndValidateAuthorizationCode('invalid-code', 'client-123'),
@@ -114,14 +117,14 @@ describe('OAuthAuthorizationCodeService', () => {
 				expiresAt: Date.now() - 1000, // Expired
 			});
 
-			authorizationCodeRepository.findOne.mockResolvedValue(authRecord);
-			authorizationCodeRepository.remove.mockResolvedValue(authRecord);
+			authorizationCodeRepository.findByCodeAndClient.mockResolvedValue(authRecord);
+			authorizationCodeRepository.removeCode.mockResolvedValue(undefined);
 
 			await expect(
 				service.findAndValidateAuthorizationCode('code-123', 'client-123'),
 			).rejects.toThrow(InvalidGrantError);
 
-			expect(authorizationCodeRepository.remove).toHaveBeenCalledWith(authRecord);
+			expect(authorizationCodeRepository.removeCode).toHaveBeenCalledWith(authRecord, {});
 		});
 	});
 
@@ -135,8 +138,8 @@ describe('OAuthAuthorizationCodeService', () => {
 				redirectUri: 'https://example.com/callback',
 			});
 
-			authorizationCodeRepository.findOne.mockResolvedValue(authRecord);
-			authorizationCodeRepository.update.mockResolvedValue({ affected: 1 } as any);
+			authorizationCodeRepository.findByCodeAndClient.mockResolvedValue(authRecord);
+			authorizationCodeRepository.markAsUsed.mockResolvedValue(true);
 
 			const result = await service.validateAndConsumeAuthorizationCode(
 				'code-123',
@@ -146,10 +149,7 @@ describe('OAuthAuthorizationCodeService', () => {
 
 			expect(result).toEqual(authRecord);
 			expect(authRecord.used).toBe(true);
-			expect(authorizationCodeRepository.update).toHaveBeenCalledWith(
-				{ code: 'code-123', used: false },
-				{ used: true },
-			);
+			expect(authorizationCodeRepository.markAsUsed).toHaveBeenCalledWith('code-123', {});
 		});
 
 		it('should throw error when code already used (atomic update fails)', async () => {
@@ -161,8 +161,8 @@ describe('OAuthAuthorizationCodeService', () => {
 				redirectUri: 'https://example.com/callback',
 			});
 
-			authorizationCodeRepository.findOne.mockResolvedValue(authRecord);
-			authorizationCodeRepository.update.mockResolvedValue({ affected: 0 } as any);
+			authorizationCodeRepository.findByCodeAndClient.mockResolvedValue(authRecord);
+			authorizationCodeRepository.markAsUsed.mockResolvedValue(false);
 
 			await expect(
 				service.validateAndConsumeAuthorizationCode('code-123', 'client-123'),
@@ -178,7 +178,7 @@ describe('OAuthAuthorizationCodeService', () => {
 				redirectUri: 'https://example.com/callback',
 			});
 
-			authorizationCodeRepository.findOne.mockResolvedValue(authRecord);
+			authorizationCodeRepository.findByCodeAndClient.mockResolvedValue(authRecord);
 
 			await expect(
 				service.validateAndConsumeAuthorizationCode(
@@ -198,16 +198,13 @@ describe('OAuthAuthorizationCodeService', () => {
 				redirectUri: 'https://example.com/callback',
 			});
 
-			authorizationCodeRepository.findOne.mockResolvedValue(authRecord);
-			authorizationCodeRepository.update.mockResolvedValue({ affected: 1 } as any);
+			authorizationCodeRepository.findByCodeAndClient.mockResolvedValue(authRecord);
+			authorizationCodeRepository.markAsUsed.mockResolvedValue(true);
 
 			const result = await service.validateAndConsumeAuthorizationCode('code-123', 'client-123');
 
 			expect(result).toEqual(authRecord);
-			expect(authorizationCodeRepository.update).toHaveBeenCalledWith(
-				{ code: 'code-123', used: false },
-				{ used: true },
-			);
+			expect(authorizationCodeRepository.markAsUsed).toHaveBeenCalledWith('code-123', {});
 		});
 	});
 
@@ -220,7 +217,7 @@ describe('OAuthAuthorizationCodeService', () => {
 				codeChallenge: 'challenge-abc',
 			});
 
-			authorizationCodeRepository.findOne.mockResolvedValue(authRecord);
+			authorizationCodeRepository.findUnusedByCodeAndClient.mockResolvedValue(authRecord);
 
 			const result = await service.getCodeChallenge('code-123', 'client-123');
 
@@ -228,7 +225,7 @@ describe('OAuthAuthorizationCodeService', () => {
 		});
 
 		it('should throw error when code invalid', async () => {
-			authorizationCodeRepository.findOne.mockResolvedValue(null);
+			authorizationCodeRepository.findUnusedByCodeAndClient.mockResolvedValue(null);
 
 			await expect(service.getCodeChallenge('invalid-code', 'client-123')).rejects.toThrow(
 				InvalidGrantError,
@@ -236,14 +233,16 @@ describe('OAuthAuthorizationCodeService', () => {
 		});
 
 		it('should not leak PKCE challenge for a consumed code', async () => {
-			authorizationCodeRepository.findOne.mockResolvedValue(null);
+			authorizationCodeRepository.findUnusedByCodeAndClient.mockResolvedValue(null);
 
 			await expect(service.getCodeChallenge('code-123', 'client-123')).rejects.toThrow(
 				InvalidGrantError,
 			);
-			expect(authorizationCodeRepository.findOne).toHaveBeenCalledWith({
-				where: { code: 'code-123', clientId: 'client-123', used: false },
-			});
+			expect(authorizationCodeRepository.findUnusedByCodeAndClient).toHaveBeenCalledWith(
+				'code-123',
+				'client-123',
+				{},
+			);
 		});
 	});
 });

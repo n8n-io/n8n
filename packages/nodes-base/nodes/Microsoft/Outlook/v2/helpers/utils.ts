@@ -1,3 +1,5 @@
+import { escapeODataValue, toODataDateTimeLiteral } from '@utils/query-escaping';
+import { DateTime, IANAZone } from 'luxon';
 import type {
 	IDataObject,
 	IExecuteFunctions,
@@ -7,7 +9,8 @@ import type {
 	IPollFunctions,
 	JsonObject,
 } from 'n8n-workflow';
-import { jsonParse, NodeApiError, UserError } from 'n8n-workflow';
+import { jsonParse, NodeApiError, NodeOperationError } from 'n8n-workflow';
+import { UserError } from '@n8n/errors';
 
 import { validateUserTargetId, type UserTargetMessages } from '../../../GenericFunctions';
 
@@ -275,6 +278,59 @@ export function prepareEventFields(fields: IDataObject): IDataObject {
 	return result;
 }
 
+export function prepareAllDayRange(
+	node: INode,
+	itemIndex: number,
+	start: string,
+	end: string,
+	timeZone: string,
+): { start: string; end: string } {
+	// isValidZone also accepts numeric offsets such as '+03:00'. Graph needs a zone name,
+	// and every IANA zone name starts with a letter.
+	if (!IANAZone.isValidZone(timeZone) || !/^[A-Za-z]/.test(timeZone)) {
+		throw new NodeOperationError(node, 'Timezone is not valid for an all-day event', {
+			itemIndex,
+			description: 'Use an IANA time zone, for example Europe/Berlin.',
+		});
+	}
+
+	// Before node version 2.2, the node ignored the End of an all-day event (End = Start + 1 day).
+	// An End that is not valid still throws in these versions.
+	const fromVersion22 = node.typeVersion >= 2.2;
+	// Graph accepts only 4-digit years. luxon writes other years with a sign, for example
+	// +010000-01-01, and these do not sort correctly as strings.
+	const isDate = (date: string | null): date is string => /^\d{4}-/.test(date ?? '');
+	// luxon reads a time with no date (for example 10:30, 1230Z or 1230+0100) as that time today.
+	// From version 2.2, a Start or End with no date is not valid. To find these values, parse
+	// only the part before the T as a date. From an expression, the value can be a luxon
+	// DateTime or a number, not a string.
+	const hasDate = (value: string) =>
+		DateTime.fromISO(`${String(value).split(/t/i, 1)[0]}T00`).isValid;
+	const startDay = DateTime.fromISO(start, { zone: timeZone }).startOf('day');
+	const startDate = fromVersion22 && !hasDate(start) ? null : startDay.toISODate();
+	let endDate =
+		fromVersion22 && !hasDate(end)
+			? null
+			: DateTime.fromISO(end, { zone: timeZone }).startOf('day').toISODate();
+
+	// Compare the calendar dates, not the instants. Where midnight occurs two times
+	// (America/Havana, 2026-11-01), two startOf('day') values of the same date are different.
+	if (isDate(startDate) && isDate(endDate) && (!fromVersion22 || endDate <= startDate)) {
+		endDate = startDay.plus({ days: 1 }).toISODate();
+	}
+
+	if (!isDate(startDate) || !isDate(endDate)) {
+		throw new NodeOperationError(node, 'Start or End is not valid for an all-day event', {
+			itemIndex,
+			description: 'Use ISO 8601 dates, for example 2026-12-20.',
+		});
+	}
+
+	// Do not use toFormat with HH:mm:ss. Where local midnight does not exist (DST gap, for
+	// example America/Santiago, 2026-09-06), startOf('day') gives 01:00.
+	return { start: `${startDate}T00:00:00`, end: `${endDate}T00:00:00` };
+}
+
 export function prepareFilterString(filters: IDataObject) {
 	const selectedFilters = filters.filters as IDataObject;
 	const filterString: string[] = [];
@@ -282,7 +338,7 @@ export function prepareFilterString(filters: IDataObject) {
 	if (selectedFilters.foldersToInclude) {
 		const folders = (selectedFilters.foldersToInclude as string[])
 			.filter((folder) => folder !== '')
-			.map((folder) => `parentFolderId eq '${folder}'`)
+			.map((folder) => `parentFolderId eq '${escapeODataValue(folder)}'`)
 			.join(' or ');
 
 		filterString.push(`(${folders})`);
@@ -290,19 +346,31 @@ export function prepareFilterString(filters: IDataObject) {
 
 	if (selectedFilters.foldersToExclude) {
 		for (const folder of selectedFilters.foldersToExclude as string[]) {
-			filterString.push(`parentFolderId ne '${folder}'`);
+			filterString.push(`parentFolderId ne '${escapeODataValue(folder)}'`);
 		}
 	}
 
 	if (selectedFilters.sender) {
-		const sender = selectedFilters.sender as string;
+		const sender = escapeODataValue(selectedFilters.sender);
 		const byMailAddress = `from/emailAddress/address eq '${sender}'`;
 		const byName = `from/emailAddress/name eq '${sender}'`;
 		filterString.push(`(${byMailAddress} or ${byName})`);
 	}
 
 	if (selectedFilters.hasAttachments) {
-		filterString.push(`hasAttachments eq ${selectedFilters.hasAttachments}`);
+		// A `boolean` parameter is a UI control, not a runtime guarantee: an
+		// expression can resolve one to any value. The guard above took every falsy
+		// value, so only `true` and a string remain to check.
+		const raw = selectedFilters.hasAttachments;
+		const hasAttachments = typeof raw === 'string' ? raw.toLowerCase() : raw;
+
+		if (hasAttachments !== true && hasAttachments !== 'true' && hasAttachments !== 'false') {
+			throw new UserError("'Has Attachments' must be true or false", {
+				description: 'Set it to true or false, or leave the filter unset.',
+			});
+		}
+
+		filterString.push(`hasAttachments eq ${hasAttachments !== 'false'}`);
 	}
 
 	if (selectedFilters.readStatus && selectedFilters.readStatus !== 'both') {
@@ -310,11 +378,16 @@ export function prepareFilterString(filters: IDataObject) {
 	}
 
 	if (selectedFilters.receivedAfter) {
-		filterString.push(`receivedDateTime ge ${selectedFilters.receivedAfter}`);
+		const receivedAfter = toODataDateTimeLiteral('Received After', selectedFilters.receivedAfter);
+		filterString.push(`receivedDateTime ge ${receivedAfter}`);
 	}
 
 	if (selectedFilters.receivedBefore) {
-		filterString.push(`receivedDateTime le ${selectedFilters.receivedBefore}`);
+		const receivedBefore = toODataDateTimeLiteral(
+			'Received Before',
+			selectedFilters.receivedBefore,
+		);
+		filterString.push(`receivedDateTime le ${receivedBefore}`);
 	}
 
 	if (selectedFilters.custom) {

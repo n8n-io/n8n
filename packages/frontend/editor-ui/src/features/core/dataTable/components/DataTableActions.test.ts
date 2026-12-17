@@ -24,11 +24,18 @@ const mockToast = {
 
 const mockDeleteDataTable = vi.fn();
 
+const mockDataTablePermissions = {
+	delete: true,
+	update: true,
+	readRow: true,
+	writeRow: true,
+};
+
 vi.mock('@/app/composables/useMessage', () => ({
 	useMessage: () => mockMessage,
 }));
 
-vi.mock('@/app/composables/useToast', () => ({
+vi.mock('@n8n/composables/useToast', () => ({
 	useToast: () => mockToast,
 }));
 
@@ -36,10 +43,7 @@ vi.mock('@/features/core/dataTable/dataTable.store', () => ({
 	useDataTableStore: () => ({
 		deleteDataTable: mockDeleteDataTable,
 		projectPermissions: {
-			dataTable: {
-				delete: true,
-				update: true,
-			},
+			dataTable: mockDataTablePermissions,
 		},
 	}),
 }));
@@ -75,7 +79,7 @@ const mockDataTable: DataTable = {
 const renderComponent = createComponentRenderer(DataTableActions, {
 	props: {
 		dataTable: mockDataTable,
-		isReadOnly: false,
+		schemaReadOnly: false,
 		location: 'breadcrumbs',
 	},
 });
@@ -96,19 +100,23 @@ describe('DataTableActions', () => {
 		uiStore = mockedStore(useUIStore);
 		dataTableStore.deleteDataTable.mockResolvedValue(true);
 		mockMessage.confirm.mockResolvedValue(MODAL_CONFIRM);
+		mockDataTablePermissions.delete = true;
+		mockDataTablePermissions.update = true;
+		mockDataTablePermissions.readRow = true;
+		mockDataTablePermissions.writeRow = true;
 	});
 
-	it('should render N8nActionToggle with correct props', () => {
+	it('should render N8nActionDropdown with correct props', () => {
 		const { getByTestId } = renderComponent();
 
 		const actionToggle = getByTestId('data-table-card-actions');
 		expect(actionToggle).toBeInTheDocument();
 	});
 
-	it('should render actions when read-only', () => {
+	it('should render actions when the table structure is locked', () => {
 		const { getByTestId } = renderComponent({
 			props: {
-				isReadOnly: true,
+				schemaReadOnly: true,
 			},
 		});
 
@@ -116,11 +124,44 @@ describe('DataTableActions', () => {
 		expect(actionToggle).toBeInTheDocument();
 	});
 
-	it('should emit rename event when rename action is triggered', async () => {
-		const { getByTestId, emitted } = renderComponent();
+	it('should keep row actions and disable rename and delete when the table structure is locked', async () => {
+		const { getByTestId } = renderComponent({
+			props: {
+				schemaReadOnly: true,
+			},
+		});
 
 		await openActionsDropdown(getByTestId);
-		expect(getByTestId('action-toggle-dropdown')).toBeInTheDocument();
+
+		expect(getByTestId(`action-${DATA_TABLE_CARD_ACTIONS.IMPORT_CSV}`)).not.toHaveAttribute(
+			'data-disabled',
+		);
+		expect(getByTestId(`action-${DATA_TABLE_CARD_ACTIONS.RENAME}`)).toHaveAttribute(
+			'data-disabled',
+		);
+		expect(getByTestId(`action-${DATA_TABLE_CARD_ACTIONS.DELETE}`)).toHaveAttribute(
+			'data-disabled',
+		);
+	});
+
+	it('should enable rename and delete when the table structure is not locked', async () => {
+		const { getByTestId } = renderComponent();
+
+		await openActionsDropdown(getByTestId);
+
+		expect(getByTestId(`action-${DATA_TABLE_CARD_ACTIONS.RENAME}`)).not.toHaveAttribute(
+			'data-disabled',
+		);
+		expect(getByTestId(`action-${DATA_TABLE_CARD_ACTIONS.DELETE}`)).not.toHaveAttribute(
+			'data-disabled',
+		);
+	});
+
+	it('should emit rename event when rename action is triggered', async () => {
+		const { getByRole, getByTestId, emitted } = renderComponent();
+
+		await openActionsDropdown(getByTestId);
+		expect(getByRole('menu')).toBeInTheDocument();
 
 		// Click on the rename action
 		await userEvent.click(getByTestId(`action-${DATA_TABLE_CARD_ACTIONS.RENAME}`));
@@ -135,10 +176,10 @@ describe('DataTableActions', () => {
 	});
 
 	it('should show confirmation dialog when delete action is triggered', async () => {
-		const { getByTestId } = renderComponent();
+		const { getByRole, getByTestId } = renderComponent();
 
 		await openActionsDropdown(getByTestId);
-		expect(getByTestId('action-toggle-dropdown')).toBeInTheDocument();
+		expect(getByRole('menu')).toBeInTheDocument();
 
 		// Click on the delete action
 		await userEvent.click(getByTestId(`action-${DATA_TABLE_CARD_ACTIONS.DELETE}`));
@@ -154,10 +195,10 @@ describe('DataTableActions', () => {
 	});
 
 	it('should call delete when confirmed and emit onDeleted', async () => {
-		const { getByTestId, emitted } = renderComponent();
+		const { getByRole, getByTestId, emitted } = renderComponent();
 
 		await openActionsDropdown(getByTestId);
-		expect(getByTestId('action-toggle-dropdown')).toBeInTheDocument();
+		expect(getByRole('menu')).toBeInTheDocument();
 
 		// Click on the delete action
 		await userEvent.click(getByTestId(`action-${DATA_TABLE_CARD_ACTIONS.DELETE}`));
@@ -169,10 +210,10 @@ describe('DataTableActions', () => {
 	it('should not delete when confirmation is cancelled', async () => {
 		mockMessage.confirm.mockResolvedValue('cancel');
 
-		const { getByTestId, emitted } = renderComponent();
+		const { getByRole, getByTestId, emitted } = renderComponent();
 
 		await openActionsDropdown(getByTestId);
-		expect(getByTestId('action-toggle-dropdown')).toBeInTheDocument();
+		expect(getByRole('menu')).toBeInTheDocument();
 
 		// Click on the delete action
 		await userEvent.click(getByTestId(`action-${DATA_TABLE_CARD_ACTIONS.DELETE}`));
@@ -184,10 +225,10 @@ describe('DataTableActions', () => {
 	it('should show error when delete fails', async () => {
 		mockDeleteDataTable.mockResolvedValue(false);
 
-		const { getByTestId } = renderComponent();
+		const { getByRole, getByTestId } = renderComponent();
 
 		await openActionsDropdown(getByTestId);
-		expect(getByTestId('action-toggle-dropdown')).toBeInTheDocument();
+		expect(getByRole('menu')).toBeInTheDocument();
 
 		// Click on the delete action
 		await userEvent.click(getByTestId(`action-${DATA_TABLE_CARD_ACTIONS.DELETE}`));
@@ -202,10 +243,10 @@ describe('DataTableActions', () => {
 		const deleteError = new Error('Delete failed');
 		mockDeleteDataTable.mockRejectedValue(deleteError);
 
-		const { getByTestId } = renderComponent();
+		const { getByRole, getByTestId } = renderComponent();
 
 		await openActionsDropdown(getByTestId);
-		expect(getByTestId('action-toggle-dropdown')).toBeInTheDocument();
+		expect(getByRole('menu')).toBeInTheDocument();
 
 		// Click on the delete action
 		await userEvent.click(getByTestId(`action-${DATA_TABLE_CARD_ACTIONS.DELETE}`));
@@ -221,7 +262,7 @@ describe('DataTableActions', () => {
 			const { getByTestId } = renderComponent({
 				props: {
 					dataTable: mockDataTable,
-					isReadOnly: false,
+					schemaReadOnly: false,
 					location: 'card',
 				},
 			});
@@ -234,6 +275,23 @@ describe('DataTableActions', () => {
 			);
 		});
 
+		it('should not open modal when user lacks dataTable:readRow permission', async () => {
+			mockDataTablePermissions.readRow = false;
+
+			const { getByTestId } = renderComponent({
+				props: {
+					dataTable: mockDataTable,
+					schemaReadOnly: false,
+					location: 'card',
+				},
+			});
+
+			await openActionsDropdown(getByTestId);
+			await userEvent.click(getByTestId(`action-${DATA_TABLE_CARD_ACTIONS.DOWNLOAD_CSV}`));
+
+			expect(uiStore.openModal).not.toHaveBeenCalled();
+		});
+
 		it('should use different modal keys for different data tables', async () => {
 			const anotherDataTable: DataTable = {
 				...mockDataTable,
@@ -244,7 +302,7 @@ describe('DataTableActions', () => {
 			const { getByTestId, unmount } = renderComponent({
 				props: {
 					dataTable: mockDataTable,
-					isReadOnly: false,
+					schemaReadOnly: false,
 					location: 'card',
 				},
 			});
@@ -257,7 +315,7 @@ describe('DataTableActions', () => {
 			const { getByTestId: getByTestId2 } = renderComponent({
 				props: {
 					dataTable: anotherDataTable,
-					isReadOnly: false,
+					schemaReadOnly: false,
 					location: 'card',
 				},
 			});
@@ -273,32 +331,32 @@ describe('DataTableActions', () => {
 
 	describe('rename action visibility', () => {
 		it('should show rename action when location is breadcrumbs', async () => {
-			const { getByTestId, queryByTestId } = renderComponent({
+			const { getByRole, getByTestId, queryByTestId } = renderComponent({
 				props: {
 					dataTable: mockDataTable,
-					isReadOnly: false,
+					schemaReadOnly: false,
 					location: 'breadcrumbs',
 				},
 			});
 
 			await openActionsDropdown(getByTestId);
-			expect(getByTestId('action-toggle-dropdown')).toBeInTheDocument();
+			expect(getByRole('menu')).toBeInTheDocument();
 
 			// Check that rename action is present
 			expect(queryByTestId(`action-${DATA_TABLE_CARD_ACTIONS.RENAME}`)).toBeInTheDocument();
 		});
 
 		it('should not show rename action when location is card', async () => {
-			const { getByTestId, queryByTestId } = renderComponent({
+			const { getByRole, getByTestId, queryByTestId } = renderComponent({
 				props: {
 					dataTable: mockDataTable,
-					isReadOnly: false,
+					schemaReadOnly: false,
 					location: 'card',
 				},
 			});
 
 			await openActionsDropdown(getByTestId);
-			expect(getByTestId('action-toggle-dropdown')).toBeInTheDocument();
+			expect(getByRole('menu')).toBeInTheDocument();
 
 			// Check that rename action is NOT present
 			expect(queryByTestId(`action-${DATA_TABLE_CARD_ACTIONS.RENAME}`)).not.toBeInTheDocument();

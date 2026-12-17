@@ -12,7 +12,7 @@ import {
 } from '../__tests__/fixtures-download';
 import type { WorkflowJSON } from '../types/base';
 import { foldLegacyErrorConnections, normalizeConnections } from '../types/base';
-import { validateWorkflow } from '../validation';
+import { validateWorkflow, validateWorkflowBuilder } from '../validation';
 import {
 	escapeNewlinesInExpressionStrings,
 	isPlaceholderValue,
@@ -28,6 +28,11 @@ interface ExpectedError {
 	nodeName?: string;
 }
 
+interface ExpectedLintIssue {
+	code: string;
+	nodeName?: string;
+}
+
 interface TestWorkflow {
 	id: string;
 	name: string;
@@ -39,6 +44,11 @@ interface TestWorkflow {
 	expectedValidationWarnings?: ExpectedWarning[];
 	/** Errors expected from WorkflowBuilder.validate() (plugin validator pipeline). */
 	expectedBuilderErrors?: ExpectedError[];
+	/**
+	 * When present (including `[]`), codegen source is linted via
+	 * `validateWorkflowBuilder({ lint: true })` and must match exactly.
+	 */
+	expectedLintIssues?: ExpectedLintIssue[];
 }
 
 function loadWorkflowsFromDir(dir: string, workflows: TestWorkflow[]): void {
@@ -59,6 +69,7 @@ function loadWorkflowsFromDir(dir: string, workflows: TestWorkflow[]): void {
 			expectedErrors?: ExpectedError[];
 			expectedValidationWarnings?: ExpectedWarning[];
 			expectedBuilderErrors?: ExpectedError[];
+			expectedLintIssues?: ExpectedLintIssue[];
 		}>;
 	};
 
@@ -78,25 +89,22 @@ function loadWorkflowsFromDir(dir: string, workflows: TestWorkflow[]): void {
 				expectedErrors: entry.expectedErrors,
 				expectedValidationWarnings: entry.expectedValidationWarnings,
 				expectedBuilderErrors: entry.expectedBuilderErrors,
+				expectedLintIssues: entry.expectedLintIssues,
 			});
 		}
 	}
 }
 
-function loadTestWorkflows(): TestWorkflow[] {
-	const workflows: TestWorkflow[] = [];
-
-	// Load committed workflows first (always available)
-	loadWorkflowsFromDir(COMMITTED_FIXTURES_DIR, workflows);
-
-	// Load downloaded workflows
-	loadWorkflowsFromDir(DOWNLOADED_FIXTURES_DIR, workflows);
-
-	return workflows;
+function loadWorkflows(dir: string): TestWorkflow[] {
+	const loaded: TestWorkflow[] = [];
+	loadWorkflowsFromDir(dir, loaded);
+	return loaded;
 }
 
-// Load workflows at file parse time for individual test generation
-const workflows = loadTestWorkflows();
+// Load workflows at file parse time for individual test generation. The real
+// workflows come from the zip that the Vitest global setup extracts.
+const realWorkflows = loadWorkflows(DOWNLOADED_FIXTURES_DIR);
+const workflows = [...loadWorkflows(COMMITTED_FIXTURES_DIR), ...realWorkflows];
 
 describe('parseWorkflowCode', () => {
 	it('should parse a simple generated workflow back to JSON', () => {
@@ -194,6 +202,12 @@ describe('parseWorkflowCode', () => {
 					notesInFlow: true,
 					notes: 'Keep execution settings',
 					extendsCredential: 'notionApi',
+					customTelemetryTags: {
+						tag: [
+							{ key: 'team', value: 'growth' },
+							{ key: "owner's rota", value: 'week — 42' },
+						],
+					},
 				},
 				{
 					id: 'success-id',
@@ -244,6 +258,12 @@ describe('parseWorkflowCode', () => {
 				notesInFlow: true,
 				notes: 'Keep execution settings',
 				extendsCredential: 'notionApi',
+				customTelemetryTags: {
+					tag: [
+						{ key: 'team', value: 'growth' },
+						{ key: "owner's rota", value: 'week — 42' },
+					],
+				},
 			}),
 		);
 	});
@@ -2599,13 +2619,13 @@ describe('Codegen Roundtrip with Real Workflows', () => {
 		}
 	}, 60_000);
 
-	if (workflows.length === 0) {
-		it('should have fixtures available (run tests again after download)', () => {
-			// This test only runs if no workflows were loaded at parse time
-			// After beforeAll downloads them, re-running tests should work
-			expect(workflows.length).toBeGreaterThan(0);
-		});
-	} else {
+	// The per-workflow tests are generated at collection time. If the zip is not
+	// extracted before collection, they silently do not exist.
+	it('loads the real workflow fixtures before test collection', () => {
+		expect(realWorkflows.length).toBeGreaterThan(0);
+	});
+
+	if (workflows.length > 0) {
 		describe('generateWorkflowCode -> parseWorkflowCode roundtrip', () => {
 			// Helper to check if an object looks like a resource locator
 			const isResourceLocatorLike = (obj: unknown): obj is Record<string, unknown> => {
@@ -2905,6 +2925,44 @@ describe('Committed workflows — builder validator errors', () => {
 
 				expect(actualErrors).toEqual(expected);
 				expect(result.valid).toBe(false);
+			});
+		});
+	}
+});
+
+describe('Committed workflows — source lint via validateWorkflowBuilder', () => {
+	const normalizeLint = (issue: ExpectedLintIssue): string =>
+		`${issue.code}:${issue.nodeName ?? ''}`;
+
+	const workflowsWithLintExpectations = workflows.filter((w) => w.expectedLintIssues !== undefined);
+
+	if (workflowsWithLintExpectations.length === 0) {
+		it('has at least one fixture with expectedLintIssues declared', () => {
+			expect(workflowsWithLintExpectations.length).toBeGreaterThan(0);
+		});
+	} else {
+		workflowsWithLintExpectations.forEach(({ id, name, json, expectedLintIssues }) => {
+			it(`emits expected lint issues for workflow ${id}: "${name}"`, () => {
+				const code = generateWorkflowCode(json);
+				const builder = parseWorkflowCodeToBuilder(code);
+				const result = validateWorkflowBuilder(builder, {
+					lint: true,
+					source: code,
+					allowDisconnectedNodes: true,
+				});
+
+				const actual: ExpectedLintIssue[] = result.lint
+					.map((issue) => ({ code: issue.code, nodeName: issue.nodeName }))
+					.sort((a, b) => normalizeLint(a).localeCompare(normalizeLint(b)));
+
+				const expected = (expectedLintIssues ?? [])
+					.slice()
+					.sort((a, b) => normalizeLint(a).localeCompare(normalizeLint(b)));
+
+				expect(actual).toEqual(expected);
+				// Lint findings are informational — they must not block ok.
+				expect(result.ok).toBe(true);
+				expect(result.lint.every((issue) => issue.severity === 'informational')).toBe(true);
 			});
 		});
 	}

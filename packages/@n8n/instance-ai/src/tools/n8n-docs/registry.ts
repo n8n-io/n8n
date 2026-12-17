@@ -1,4 +1,5 @@
 import { isAbortError } from '@n8n/agents';
+import { getErrorMessage } from '@n8n/utils/errors/get-error-message';
 
 import type { Logger } from '../../logger';
 import { sanitizeWebContent, wrapUntrustedData } from '../web-research/sanitize-web-content';
@@ -9,6 +10,12 @@ export const N8N_DOCS_REGISTRY_URL = `${N8N_DOCS_ORIGIN}/llms.txt`;
 const REGISTRY_CACHE_TTL_MS = 5 * 60 * 1000;
 const FETCH_TIMEOUT_MS = 10_000;
 const REGISTRY_MAX_BYTES = 1_000_000;
+/** The site's index links to sub-indexes (`…/llms.txt`), for example the node and credential pages. */
+const MAX_INDEX_FILES = 20;
+/** One deadline for all sub-indexes, so a chain of slow levels cannot add up. */
+const SUB_INDEXES_TIMEOUT_MS = 30_000;
+/** A load that missed a sub-index is tried again after this long, not after the full cache time. */
+const INCOMPLETE_REGISTRY_RETRY_MS = 30_000;
 
 export interface N8nDocsRegistryEntry {
 	title: string;
@@ -26,6 +33,8 @@ export interface N8nDocsDocument extends N8nDocsRegistryEntry {
 export interface ParsedN8nDocsRegistry {
 	entries: N8nDocsRegistryEntry[];
 	byUrl: Map<string, N8nDocsRegistryEntry>;
+	/** Sub-indexes on docs.n8n.io that this index links to. */
+	indexUrls: string[];
 	fetchedAt: string;
 }
 
@@ -41,13 +50,23 @@ interface FetchTextResult {
 	truncated: boolean;
 }
 
+interface LoadedN8nDocsRegistry {
+	registry: ParsedN8nDocsRegistry;
+	/** False when a sub-index failed to load or was left out by the file limit. */
+	complete: boolean;
+}
+
 export interface N8nDocsRegistryContext {
 	logger?: Pick<Logger, 'warn' | 'debug'>;
 }
 
 let registryCache: ParsedN8nDocsRegistry | undefined;
 let registryFetchedAtMs = 0;
-let registryFetchPromise: Promise<ParsedN8nDocsRegistry> | undefined;
+let registryFetchPromise: Promise<LoadedN8nDocsRegistry> | undefined;
+/** The last load missed a sub-index, so the cached registry can lack pages or be out of date. */
+let registryIncomplete = false;
+const INCOMPLETE_REGISTRY_HINT =
+	'Some n8n docs indexes failed to load, so pages can be missing or out of date.';
 
 function parseDocsUrl(rawUrl: string): URL | undefined {
 	let parsed: URL;
@@ -62,10 +81,6 @@ function parseDocsUrl(rawUrl: string): URL | undefined {
 	parsed.hash = '';
 	parsed.search = '';
 	return parsed;
-}
-
-export function getFetchErrorMessage(error: unknown): string {
-	return error instanceof Error ? error.message : String(error);
 }
 
 export function normalizeDocsUrl(rawUrl: string): string | undefined {
@@ -142,6 +157,7 @@ export function parseN8nDocsRegistry(
 	fetchedAt: string,
 ): ParsedN8nDocsRegistry {
 	const entries: N8nDocsRegistryEntry[] = [];
+	const indexUrls: string[] = [];
 	let section = '';
 
 	for (const line of registryText.split(/\r?\n/)) {
@@ -151,8 +167,14 @@ export function parseN8nDocsRegistry(
 			continue;
 		}
 
-		const match = /^-\s+\[([^\]]+)]\((https:\/\/docs\.n8n\.io\/[^)]+)\)/.exec(line);
+		// Pages nest under their parent page as indented list items.
+		const match = /^\s*-\s+\[([^\]]+)]\((https:\/\/docs\.n8n\.io\/[^)]+)\)/.exec(line);
 		if (!match?.[1] || !match[2]) continue;
+		const indexUrl = parseDocsUrl(match[2]);
+		if (indexUrl?.pathname.endsWith('/llms.txt')) {
+			indexUrls.push(indexUrl.toString());
+			continue;
+		}
 		const normalizedUrl = normalizeDocsUrl(match[2]);
 		if (!normalizedUrl) continue;
 		const url = new URL(normalizedUrl);
@@ -167,6 +189,7 @@ export function parseN8nDocsRegistry(
 	return {
 		entries,
 		byUrl: new Map(entries.map((entry) => [entry.url, entry])),
+		indexUrls,
 		fetchedAt,
 	};
 }
@@ -214,20 +237,71 @@ async function fetchText(
 	};
 }
 
-async function fetchRegistry(abortSignal?: AbortSignal): Promise<ParsedN8nDocsRegistry> {
-	const fetchedAt = new Date().toISOString();
-	const response = await fetchText(N8N_DOCS_REGISTRY_URL, {
+async function fetchIndex(url: string, fetchedAt: string, abortSignal?: AbortSignal) {
+	const response = await fetchText(url, {
 		maxLength: REGISTRY_MAX_BYTES,
 		maxBytes: REGISTRY_MAX_BYTES,
 		abortSignal,
 	});
-	const registry = parseN8nDocsRegistry(response.text, fetchedAt);
+	return { ...parseN8nDocsRegistry(response.text, fetchedAt), truncated: response.truncated };
+}
+
+async function fetchRegistry(abortSignal?: AbortSignal): Promise<LoadedN8nDocsRegistry> {
+	const fetchedAt = new Date().toISOString();
+	const root = await fetchIndex(N8N_DOCS_REGISTRY_URL, fetchedAt, abortSignal);
+	const byUrl = new Map(root.byUrl);
+	const seen = new Set([N8N_DOCS_REGISTRY_URL]);
+	let pending = root.indexUrls;
+	// An index cut off at the size limit is missing the pages past the cut.
+	let complete = !root.truncated;
+	const deadline = AbortSignal.timeout(SUB_INDEXES_TIMEOUT_MS);
+	const subIndexSignal = abortSignal ? AbortSignal.any([deadline, abortSignal]) : deadline;
+	// Load the sub-indexes one level at a time. A sub-index that fails leaves out its pages and the indexes under it.
+	while (pending.length > 0 && seen.size < MAX_INDEX_FILES) {
+		const unseen = [...new Set(pending)].filter((url) => !seen.has(url));
+		const level = unseen.slice(0, MAX_INDEX_FILES - seen.size);
+		if (level.length < unseen.length) complete = false;
+		for (const url of level) seen.add(url);
+		const results = await Promise.allSettled(
+			level.map(async (url) => await fetchIndex(url, fetchedAt, subIndexSignal)),
+		);
+		if (abortSignal?.aborted) throw abortSignal.reason;
+		pending = [];
+		for (const result of results) {
+			if (result.status !== 'fulfilled') {
+				complete = false;
+				continue;
+			}
+			if (result.value.truncated) complete = false;
+			for (const entry of result.value.entries) {
+				if (!byUrl.has(entry.url)) byUrl.set(entry.url, entry);
+			}
+			pending.push(...result.value.indexUrls);
+		}
+	}
+	// The file limit ended the loop with sub-indexes still to read.
+	if (pending.some((url) => !seen.has(url))) complete = false;
+	// An incomplete load keeps the pages that an earlier load found and this one did not.
+	if (!complete && registryCache) {
+		for (const [url, entry] of registryCache.byUrl) {
+			if (!byUrl.has(url)) byUrl.set(url, entry);
+		}
+	}
+	const registry: ParsedN8nDocsRegistry = {
+		entries: [...byUrl.values()],
+		byUrl,
+		indexUrls: [],
+		fetchedAt,
+	};
 	if (registry.entries.length === 0) {
 		throw new Error('n8n docs registry was empty');
 	}
+	registryIncomplete = !complete;
+	// An incomplete load is tried again sooner, but not on every call while a sub-index stays down.
+	registryFetchedAtMs =
+		Date.now() - (complete ? 0 : REGISTRY_CACHE_TTL_MS - INCOMPLETE_REGISTRY_RETRY_MS);
 	registryCache = registry;
-	registryFetchedAtMs = Date.now();
-	return registry;
+	return { registry, complete };
 }
 
 export async function getN8nDocsRegistry(
@@ -236,21 +310,26 @@ export async function getN8nDocsRegistry(
 ): Promise<N8nDocsRegistryResult> {
 	const now = Date.now();
 	if (registryCache && now - registryFetchedAtMs < REGISTRY_CACHE_TTL_MS) {
-		return { registry: registryCache };
+		return {
+			registry: registryCache,
+			hint: registryIncomplete ? INCOMPLETE_REGISTRY_HINT : undefined,
+		};
 	}
 
 	try {
 		// Don't share an in-flight registry fetch across abortable callers — a
 		// cancelled run would abort a shared promise used by other runs.
-		const registry = abortSignal
+		const { registry, complete } = abortSignal
 			? await fetchRegistry(abortSignal)
 			: await (registryFetchPromise ??= fetchRegistry());
-		return { registry };
+		if (complete) return { registry };
+		context.logger?.warn('Failed to fetch some n8n docs indexes');
+		return { registry, hint: INCOMPLETE_REGISTRY_HINT };
 	} catch (error) {
 		if (isAbortError(error) || abortSignal?.aborted) {
 			throw error;
 		}
-		const message = getFetchErrorMessage(error);
+		const message = getErrorMessage(error);
 		context.logger?.warn('Failed to fetch n8n docs registry', { error: message });
 		if (registryCache) {
 			return {
@@ -288,4 +367,5 @@ export function resetN8nDocsRegistryCacheForTests(): void {
 	registryCache = undefined;
 	registryFetchedAtMs = 0;
 	registryFetchPromise = undefined;
+	registryIncomplete = false;
 }

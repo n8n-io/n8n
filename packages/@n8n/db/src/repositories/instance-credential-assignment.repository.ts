@@ -4,11 +4,12 @@ import { DataSource, In, QueryFailedError, type EntityManager } from '@n8n/typeo
 import { CredentialsEntity, InstanceCredentialAssignment } from '../entities';
 import { BaseRepository } from './base-repository';
 import type { OperationContext } from '../services/transaction';
+import { TransactionRunner } from '../services/transaction';
 
 @Service()
 export class InstanceCredentialAssignmentRepository extends BaseRepository<InstanceCredentialAssignment> {
-	constructor(dataSource: DataSource) {
-		super(InstanceCredentialAssignment, dataSource.manager);
+	constructor(dataSource: DataSource, transactionRunner: TransactionRunner) {
+		super(InstanceCredentialAssignment, dataSource.manager, transactionRunner);
 	}
 
 	async findAvailableCredentials(
@@ -23,6 +24,14 @@ export class InstanceCredentialAssignmentRepository extends BaseRepository<Insta
 			},
 			order: { name: 'ASC' },
 		});
+	}
+
+	async findAvailableCredential(
+		credentialId: string,
+		credentialTypes: readonly string[],
+		ctx: OperationContext = {},
+	): Promise<CredentialsEntity | null> {
+		return await this.findCredential(credentialId, credentialTypes, this.managerFor(ctx));
 	}
 
 	async assignCredential(

@@ -42,6 +42,7 @@ const PUBLIC_GOOGLE_OAUTH_URL =
 const PUBLIC_MICROSOFT_CREDENTIALS_URL =
 	'https://docs.n8n.io/integrations/builtin/credentials/microsoft/';
 const PUBLIC_FIGMA_CREDENTIALS_URL = 'https://docs.n8n.io/integrations/builtin/credentials/figma/';
+const PUBLIC_SLACK_CREDENTIALS_URL = 'https://docs.n8n.io/integrations/builtin/credentials/slack/';
 const PUBLIC_CREATE_EDIT_URL =
 	'https://docs.n8n.io/build/understand-workflows/create-and-edit-credentials/';
 
@@ -128,6 +129,306 @@ describe('n8n-docs tool', () => {
 		expect(registry.byUrl.get(FIGMA_CREDENTIALS_URL)?.title).toBe('Figma credentials');
 	});
 
+	describe('nested indexes', () => {
+		const ROOT_INDEX = `# n8n Docs
+
+## Get started
+
+- [Build your first workflow](https://docs.n8n.io/build-your-first-workflow.md)
+  - [Create and edit credentials](https://docs.n8n.io/build/understand-workflows/create-and-edit-credentials.md)
+- [Nodes](https://docs.n8n.io/integrations/llms.txt)
+- [Elsewhere](https://example.com/llms.txt)
+`;
+		const NODES_INDEX_URL = 'https://docs.n8n.io/integrations/llms.txt';
+		const APP_NODES_INDEX_URL = 'https://docs.n8n.io/integrations/builtin/app-nodes/llms.txt';
+		const KAFKA_NODE_URL =
+			'https://docs.n8n.io/integrations/builtin/app-nodes/n8n-nodes-base.kafka.md';
+		const NODES_INDEX = `# Nodes
+
+## Pages
+
+- [Built-in nodes](https://docs.n8n.io/integrations/builtin.md)
+  - [Pages under App nodes](${APP_NODES_INDEX_URL})
+`;
+		const APP_NODES_INDEX = `# App nodes
+
+## Pages
+
+- [Kafka](${KAFKA_NODE_URL})
+`;
+
+		it('keeps indented entries and lists sub-indexes apart from pages', () => {
+			const registry = parseN8nDocsRegistry(ROOT_INDEX, '2026-12-14T08:00:00.000Z');
+
+			expect(registry.entries.map(({ title }) => title)).toEqual([
+				'Build your first workflow',
+				'Create and edit credentials',
+			]);
+			expect(registry.indexUrls).toEqual([NODES_INDEX_URL]);
+		});
+
+		it('lookup finds a node page listed in a nested index', async () => {
+			const fetchMock = stubFetchWithMap({
+				[N8N_DOCS_REGISTRY_URL]: ROOT_INDEX,
+				[NODES_INDEX_URL]: NODES_INDEX,
+				[APP_NODES_INDEX_URL]: APP_NODES_INDEX,
+				[KAFKA_NODE_URL]: '# Kafka\n\n## Kafka node version 2\n\nAcks waits for all replicas.',
+			});
+			const tool = createN8nDocsTool(createMockContext());
+
+			const result = await executeTool<N8nDocsToolResult>(tool, {
+				action: 'lookup',
+				intent: 'node-help',
+				nodeType: 'n8n-nodes-base.kafka',
+				maxPages: 1,
+			});
+
+			expect(result.documents?.[0].url).toBe(
+				'https://docs.n8n.io/integrations/builtin/app-nodes/n8n-nodes-base.kafka/',
+			);
+			expect(result.documents?.[0].content).toContain('Kafka node version 2');
+			expect(fetchMock).not.toHaveBeenCalledWith('https://example.com/llms.txt', expect.anything());
+		});
+
+		it('keeps a complete cached index when a nested index fails on refresh', async () => {
+			vi.useFakeTimers();
+			vi.setSystemTime(new Date('2026-12-14T08:00:00.000Z'));
+			const complete: Record<string, string> = {
+				[N8N_DOCS_REGISTRY_URL]: ROOT_INDEX,
+				[NODES_INDEX_URL]: NODES_INDEX,
+				[APP_NODES_INDEX_URL]: APP_NODES_INDEX,
+			};
+			stubFetchWithMap(complete);
+			const tool = createN8nDocsTool(createMockContext());
+			await executeTool<N8nDocsToolResult>(tool, { action: 'search', query: 'kafka' });
+
+			vi.setSystemTime(new Date('2026-12-14T08:06:00.000Z'));
+			const fetchMock = stubFetchWithMap({ [N8N_DOCS_REGISTRY_URL]: ROOT_INDEX });
+			const result = await executeTool<N8nDocsToolResult>(tool, {
+				action: 'search',
+				nodeType: 'n8n-nodes-base.kafka',
+			});
+
+			expect(result.matches?.[0].url).toBe(
+				'https://docs.n8n.io/integrations/builtin/app-nodes/n8n-nodes-base.kafka/',
+			);
+			expect(result.hint).toContain('failed to load');
+
+			// The failed refresh is not repeated on the next call.
+			const fetchesAfterRefresh = fetchMock.mock.calls.length;
+			const cached = await executeTool<N8nDocsToolResult>(tool, {
+				action: 'search',
+				query: 'kafka',
+			});
+			expect(fetchMock).toHaveBeenCalledTimes(fetchesAfterRefresh);
+			expect(cached.hint).toContain('failed to load');
+		});
+
+		it('reads an index once when sub-indexes link back to each other', async () => {
+			const fetchMock = stubFetchWithMap({
+				[N8N_DOCS_REGISTRY_URL]: ROOT_INDEX,
+				[NODES_INDEX_URL]: `${NODES_INDEX}- [Root](${N8N_DOCS_REGISTRY_URL})\n- [Nodes](${NODES_INDEX_URL})\n`,
+				[APP_NODES_INDEX_URL]: `${APP_NODES_INDEX}- [Nodes](${NODES_INDEX_URL})\n`,
+			});
+			const tool = createN8nDocsTool(createMockContext());
+
+			const result = await executeTool<N8nDocsToolResult>(tool, {
+				action: 'search',
+				nodeType: 'n8n-nodes-base.kafka',
+			});
+
+			expect(fetchMock).toHaveBeenCalledTimes(3);
+			expect(result.hint).toBeUndefined();
+		});
+
+		it('says the index is incomplete when a sub-index is cut off at the size limit', async () => {
+			stubFetchWithMap({
+				[N8N_DOCS_REGISTRY_URL]: ROOT_INDEX,
+				[NODES_INDEX_URL]: `- [Built-in nodes](https://docs.n8n.io/integrations/builtin.md)\n${' '.repeat(1_000_000)}`,
+			});
+			const tool = createN8nDocsTool(createMockContext());
+
+			const result = await executeTool<N8nDocsToolResult>(tool, {
+				action: 'search',
+				query: 'built-in nodes',
+			});
+
+			expect(result.matches?.[0].title).toBe('Built-in nodes');
+			expect(result.hint).toContain('failed to load');
+		});
+
+		it('loads the index again soon after a nested index failed on the first load', async () => {
+			vi.useFakeTimers();
+			vi.setSystemTime(new Date('2026-12-14T08:00:00.000Z'));
+			stubFetchWithMap({ [N8N_DOCS_REGISTRY_URL]: ROOT_INDEX });
+			const tool = createN8nDocsTool(createMockContext());
+			await executeTool<N8nDocsToolResult>(tool, { action: 'search', query: 'kafka' });
+
+			vi.setSystemTime(new Date('2026-12-14T08:01:00.000Z'));
+			stubFetchWithMap({
+				[N8N_DOCS_REGISTRY_URL]: ROOT_INDEX,
+				[NODES_INDEX_URL]: NODES_INDEX,
+				[APP_NODES_INDEX_URL]: APP_NODES_INDEX,
+			});
+			const result = await executeTool<N8nDocsToolResult>(tool, {
+				action: 'search',
+				nodeType: 'n8n-nodes-base.kafka',
+			});
+
+			expect(result.matches?.[0].url).toBe(
+				'https://docs.n8n.io/integrations/builtin/app-nodes/n8n-nodes-base.kafka/',
+			);
+		});
+
+		it('keeps earlier pages when an incomplete refresh finds new ones', async () => {
+			vi.useFakeTimers();
+			vi.setSystemTime(new Date('2026-12-14T08:00:00.000Z'));
+			stubFetchWithMap({
+				[N8N_DOCS_REGISTRY_URL]: ROOT_INDEX,
+				[NODES_INDEX_URL]: NODES_INDEX,
+				[APP_NODES_INDEX_URL]: APP_NODES_INDEX,
+			});
+			const tool = createN8nDocsTool(createMockContext());
+			await executeTool<N8nDocsToolResult>(tool, { action: 'search', query: 'kafka' });
+
+			vi.setSystemTime(new Date('2026-12-14T08:06:00.000Z'));
+			stubFetchWithMap({
+				[N8N_DOCS_REGISTRY_URL]: `${ROOT_INDEX}- [New page one](https://docs.n8n.io/new-page-one.md)\n- [New page two](https://docs.n8n.io/new-page-two.md)\n`,
+			});
+			const result = await executeTool<N8nDocsToolResult>(tool, {
+				action: 'search',
+				nodeType: 'n8n-nodes-base.kafka',
+			});
+			const added = await executeTool<N8nDocsToolResult>(tool, {
+				action: 'search',
+				query: 'new page one',
+			});
+
+			expect(result.matches?.[0].url).toBe(
+				'https://docs.n8n.io/integrations/builtin/app-nodes/n8n-nodes-base.kafka/',
+			);
+			expect(added.matches?.[0].title).toBe('New page one');
+		});
+
+		it('says the index is incomplete when it links to more sub-indexes than it reads', async () => {
+			const subIndexUrls = Array.from(
+				{ length: 25 },
+				(_, index) => `https://docs.n8n.io/section-${index}/llms.txt`,
+			);
+			stubFetchWithMap({
+				[N8N_DOCS_REGISTRY_URL]: subIndexUrls
+					.map((url, index) => `- [Section ${index}](${url})`)
+					.join('\n'),
+				...Object.fromEntries(
+					subIndexUrls.map((url, index) => [
+						url,
+						`- [Page ${index}](https://docs.n8n.io/section-${index}/page.md)`,
+					]),
+				),
+			});
+			const tool = createN8nDocsTool(createMockContext());
+
+			const result = await executeTool<N8nDocsToolResult>(tool, {
+				action: 'search',
+				query: 'page',
+			});
+
+			expect(result.hint).toContain('Some n8n docs indexes failed to load');
+		});
+
+		it('keeps the pages it has when a nested index fails to load', async () => {
+			stubFetchWithMap({ [N8N_DOCS_REGISTRY_URL]: ROOT_INDEX });
+			const tool = createN8nDocsTool(createMockContext());
+
+			const result = await executeTool<N8nDocsToolResult>(tool, {
+				action: 'search',
+				query: 'create and edit credentials',
+			});
+
+			expect(result.error).toBeUndefined();
+			expect(result.matches?.[0].title).toBe('Create and edit credentials');
+		});
+	});
+
+	it.each([
+		['n8n-nodes-base.if', '/integrations/builtin/core-nodes/n8n-nodes-base.if.md'],
+		[
+			'n8n-nodes-base.httpRequest',
+			'/integrations/builtin/core-nodes/n8n-nodes-base.httprequest.md',
+		],
+		[
+			'@n8n/n8n-nodes-langchain.agent',
+			'/integrations/builtin/cluster-nodes/root-nodes/n8n-nodes-langchain.agent.md',
+		],
+	])('ranks the node page of %s first', (nodeType, expectedPath) => {
+		const registry = parseN8nDocsRegistry(
+			[
+				'- [AWS Certificate Manager](https://docs.n8n.io/integrations/builtin/app-nodes/n8n-nodes-base.awscertificatemanager.md)',
+				'- [Notification](https://docs.n8n.io/integrations/builtin/app-nodes/n8n-nodes-base.notification.md)',
+				'- [If](https://docs.n8n.io/integrations/builtin/core-nodes/n8n-nodes-base.if.md)',
+				'- [HTTP Request](https://docs.n8n.io/integrations/builtin/core-nodes/n8n-nodes-base.httprequest.md)',
+				'- [HTTP Request credentials](https://docs.n8n.io/integrations/builtin/credentials/httprequest.md)',
+				'- [AI Agent](https://docs.n8n.io/integrations/builtin/cluster-nodes/root-nodes/n8n-nodes-langchain.agent.md)',
+				'- [Tools Agent](https://docs.n8n.io/integrations/builtin/cluster-nodes/root-nodes/n8n-nodes-langchain.agent/tools-agent.md)',
+			].join('\n'),
+			'2026-12-14T08:00:00.000Z',
+		);
+
+		const [top] = rankN8nDocsEntries(registry.entries, { intent: 'node-help', nodeType });
+
+		expect(top.path).toBe(expectedPath);
+	});
+
+	it('gives no node page bonus to a credential page that a bare node name matches', () => {
+		const registry = parseN8nDocsRegistry(
+			'- [Slack credentials](https://docs.n8n.io/integrations/builtin/credentials/slack.md)',
+			'2026-12-14T08:00:00.000Z',
+		);
+
+		const [top] = rankN8nDocsEntries(registry.entries, { intent: 'node-help', nodeType: 'slack' });
+
+		expect(top.reason).not.toContain('node page match');
+	});
+
+	it.each([
+		['a credential type', { credentialType: 'slackOAuth2Api' }],
+		[
+			'a documentation URL',
+			{ documentationUrl: 'https://docs.n8n.io/integrations/builtin/credentials/slack/' },
+		],
+		['the credential setup intent', { intent: 'credential-setup' as const }],
+	])('gives no node page bonus when the lookup comes with %s', (_name, extra) => {
+		const registry = parseN8nDocsRegistry(
+			'- [Slack](https://docs.n8n.io/integrations/builtin/app-nodes/n8n-nodes-base.slack.md)',
+			'2026-12-14T08:00:00.000Z',
+		);
+
+		const [top] = rankN8nDocsEntries(registry.entries, {
+			nodeType: 'n8n-nodes-base.slack',
+			...extra,
+		});
+
+		expect(top.reason).not.toContain('node page match');
+	});
+
+	it('ranks the credential page first when a node type comes with a credential type', () => {
+		const registry = parseN8nDocsRegistry(
+			[
+				'- [Slack](https://docs.n8n.io/integrations/builtin/app-nodes/n8n-nodes-base.slack.md)',
+				'- [Slack credentials](https://docs.n8n.io/integrations/builtin/credentials/slack.md)',
+			].join('\n'),
+			'2026-12-14T08:00:00.000Z',
+		);
+
+		const [top] = rankN8nDocsEntries(registry.entries, {
+			nodeType: 'n8n-nodes-base.slack',
+			credentialType: 'slackOAuth2Api',
+			documentationUrl: 'https://docs.n8n.io/integrations/builtin/credentials/slack/',
+		});
+
+		expect(top.path).toBe('/integrations/builtin/credentials/slack.md');
+	});
+
 	it('normalizes docs URLs to markdown registry URLs', () => {
 		expect(
 			normalizeDocsUrl(
@@ -155,7 +456,7 @@ describe('n8n-docs tool', () => {
 		const matches = rankN8nDocsEntries(registry.entries, {
 			query: 'How do I set up Gmail OAuth2 API credentials?',
 			intent: 'credential-setup',
-			credentialType: 'gmailOAuth2Api',
+			credentialType: 'gmailOAuth2',
 			credentialDisplayName: 'Gmail OAuth2 API',
 			nodeType: 'n8n-nodes-base.gmail',
 		});
@@ -197,7 +498,7 @@ describe('n8n-docs tool', () => {
 			action: 'lookup',
 			query: 'How do I set up Gmail OAuth2 API credentials?',
 			intent: 'credential-setup',
-			credentialType: 'gmailOAuth2Api',
+			credentialType: 'gmailOAuth2',
 			credentialDisplayName: 'Gmail OAuth2 API',
 			oauthRedirectUrl: 'http://localhost:5678/rest/oauth2-credential/callback',
 		});
@@ -212,6 +513,127 @@ describe('n8n-docs tool', () => {
 		expect(result.documents?.[0].content).toContain('<untrusted_data');
 		expect(result.documents?.[0].content).toContain(`source="${PUBLIC_GOOGLE_OAUTH_URL}"`);
 		expect(result.documents?.[0].content).toContain('OAuth Redirect URL');
+	});
+
+	// Without this the model has to chain `search_credential_types` to fetch
+	// the URL itself, and when it skips that step ranking falls back to query tokens,
+	// lands on the wrong pages, and the answer comes from memory (AGENT-743).
+	describe('resolving documentationUrl from the credential type', () => {
+		const contextWithDocsUrl = (getDocumentationUrl: ReturnType<typeof vi.fn>) => ({
+			...createMockContext(),
+			credentialService: {
+				getDocumentationUrl,
+			} as unknown as InstanceAiContext['credentialService'],
+		});
+
+		// `slackOAuth2Api` tokenizes to slack/oauth2/api, and on this fixture `oauth2`
+		// ranks "Google: OAuth2 single service" top — so the resolved URL, worth +500,
+		// is the only thing that promotes the Slack page. The paired negative control
+		// below keeps that discriminating: assert the ranking REASON, because a content
+		// assertion alone also passes when the wrongly-ranked page merely fails to fetch.
+		const scopeLookup = {
+			action: 'lookup',
+			query: 'which scopes for message search',
+			intent: 'credential-setup',
+			credentialType: 'slackOAuth2Api',
+		};
+
+		const stubAllCandidatePages = () =>
+			stubFetchWithMap({
+				[N8N_DOCS_REGISTRY_URL]: REGISTRY,
+				[SLACK_CREDENTIALS_URL]:
+					'# Slack credentials\n\nsearch:read.public, search:read.private, search:read.im, search:read.mpim. search:read is deprecated by Slack.',
+				[GOOGLE_OAUTH_URL]: '# Google: OAuth2 single service\n\nGoogle OAuth setup.',
+				[CREATE_EDIT_URL]: '# Create and edit credentials\n\nCredential setup guidance.',
+			});
+
+		it('reads the credential type own docs page when no URL was passed', async () => {
+			stubAllCandidatePages();
+			const getDocumentationUrl = vi
+				.fn()
+				.mockResolvedValue('https://docs.n8n.io/integrations/builtin/credentials/slack/');
+			const tool = createN8nDocsTool(contextWithDocsUrl(getDocumentationUrl));
+
+			const result = await executeTool<N8nDocsToolResult>(tool, scopeLookup);
+
+			expect(getDocumentationUrl).toHaveBeenCalledWith('slackOAuth2Api');
+			expect(result.matches?.[0].reason).toContain('documentation URL match');
+			expect(result.matches?.[0].url).toBe(PUBLIC_SLACK_CREDENTIALS_URL);
+			expect(result.documents?.[0].content).toContain('search:read.public');
+		});
+
+		// Negative control for the test above: same input, nothing to resolve. Without
+		// the resolution the Slack page is not even the top match, which is what makes
+		// the assertions above evidence that resolution did the work.
+		it('ranks a different page top when there is no URL to resolve', async () => {
+			stubAllCandidatePages();
+			const tool = createN8nDocsTool(contextWithDocsUrl(vi.fn().mockResolvedValue(null)));
+
+			const result = await executeTool<N8nDocsToolResult>(tool, scopeLookup);
+
+			expect(result.matches?.[0].reason).not.toContain('documentation URL match');
+			expect(result.matches?.[0].url).not.toBe(PUBLIC_SLACK_CREDENTIALS_URL);
+		});
+
+		it('leaves an explicitly passed URL alone', async () => {
+			stubFetchWithMap({
+				[N8N_DOCS_REGISTRY_URL]: REGISTRY,
+				[FIGMA_CREDENTIALS_URL]: '# Figma credentials\n\nFigma setup.',
+				[CREATE_EDIT_URL]: '# Create and edit credentials\n\nCredential setup guidance.',
+			});
+			const getDocumentationUrl = vi.fn();
+			const tool = createN8nDocsTool(contextWithDocsUrl(getDocumentationUrl));
+
+			const result = await executeTool<N8nDocsToolResult>(tool, {
+				action: 'lookup',
+				intent: 'credential-setup',
+				credentialType: 'figmaApi',
+				documentationUrl: PUBLIC_FIGMA_CREDENTIALS_URL,
+			});
+
+			expect(getDocumentationUrl).not.toHaveBeenCalled();
+			expect(result.documents?.[0].url).toBe(PUBLIC_FIGMA_CREDENTIALS_URL);
+		});
+
+		// An unknown type resolves to null; the lookup must still answer on query tokens.
+		it('still returns results when the type has no docs page', async () => {
+			stubFetchWithMap({
+				[N8N_DOCS_REGISTRY_URL]: REGISTRY,
+				[SLACK_CREDENTIALS_URL]: '# Slack credentials\n\nSlack setup.',
+				[CREATE_EDIT_URL]: '# Create and edit credentials\n\nCredential setup guidance.',
+			});
+			const getDocumentationUrl = vi.fn().mockResolvedValue(null);
+			const tool = createN8nDocsTool(contextWithDocsUrl(getDocumentationUrl));
+
+			const result = await executeTool<N8nDocsToolResult>(tool, {
+				action: 'lookup',
+				query: 'slack credentials',
+				intent: 'credential-setup',
+				credentialType: 'notARealType',
+			});
+
+			expect(getDocumentationUrl).toHaveBeenCalledWith('notARealType');
+			expect(result.documents?.length).toBeGreaterThan(0);
+		});
+
+		// The tool is also constructed without a credential service (e.g. sub-agents).
+		it('works when no credential service is available', async () => {
+			stubFetchWithMap({
+				[N8N_DOCS_REGISTRY_URL]: REGISTRY,
+				[SLACK_CREDENTIALS_URL]: '# Slack credentials\n\nSlack setup.',
+				[CREATE_EDIT_URL]: '# Create and edit credentials\n\nCredential setup guidance.',
+			});
+			const tool = createN8nDocsTool(createMockContext());
+
+			const result = await executeTool<N8nDocsToolResult>(tool, {
+				action: 'lookup',
+				query: 'slack credentials',
+				intent: 'credential-setup',
+				credentialType: 'slackOAuth2Api',
+			});
+
+			expect(result.documents?.length).toBeGreaterThan(0);
+		});
 	});
 
 	it('lookup derives the query from credential context when query is omitted', async () => {

@@ -13,8 +13,10 @@ import {
 	getGroupTiming,
 	getSubtreeTotalConsumedTokens,
 	hasSubExecution,
+	isEmptyGroupLog,
 } from '@/features/execution/logs/logs.utils';
 import { useTimestamp } from '@vueuse/core';
+import { shouldIgnoreCanvasShortcut } from '@/features/workflows/canvas/canvas.utils';
 import {
 	type LatestNodeInfo,
 	type LogEntry,
@@ -22,7 +24,14 @@ import {
 	isNodeLog,
 } from '@/features/execution/logs/logs.types';
 
-import { N8nButton, N8nIcon, N8nIconButton, N8nText, N8nTooltip } from '@n8n/design-system';
+import {
+	N8nBadge,
+	N8nButton,
+	N8nIcon,
+	N8nIconButton,
+	N8nText,
+	N8nTooltip,
+} from '@n8n/design-system';
 import AnimatedSpinner from '@/app/components/AnimatedSpinner.vue';
 const props = defineProps<{
 	data: LogEntry;
@@ -48,6 +57,7 @@ const now = useTimestamp({ interval: 1000 });
 const nodeTypeStore = useNodeTypesStore();
 const nodeData = computed(() => (isNodeLog(props.data) ? props.data : undefined));
 const groupData = computed(() => (isGroupLog(props.data) ? props.data : undefined));
+const isEmptyGroup = computed(() => isEmptyGroupLog(props.data));
 const runData = computed(() => nodeData.value?.runData);
 const type = computed(() =>
 	nodeData.value ? nodeTypeStore.getNodeType(nodeData.value.node.type) : null,
@@ -128,7 +138,9 @@ const subtreeConsumedTokens = computed(() =>
 	props.shouldShowTokenCountColumn ? getSubtreeTotalConsumedTokens(props.data, false) : undefined,
 );
 
-const hasChildren = computed(() => props.data.children.length > 0 || hasSubExecution(props.data));
+const hasChildren = computed(
+	() => !isEmptyGroup.value && (props.data.children.length > 0 || hasSubExecution(props.data)),
+);
 
 const indents = computed(() => {
 	const ret: Array<{ straight: boolean; curved: boolean }> = [];
@@ -152,13 +164,12 @@ watch(
 	(isSelected) => {
 		void nextTick(() => {
 			if (isSelected) {
-				// Don't steal focus if the chat input is currently focused
-				const activeElement = document.activeElement;
-				const isChatInputFocused =
-					activeElement?.getAttribute('data-test-id') === 'chat-input' ||
-					activeElement?.closest('[data-test-id="canvas-chat"]') !== null;
+				// Do not take focus from an element that uses its own keys (a text field, a dialog,
+				// the canvas chat). If the row takes focus, the next Enter opens the NDV.
+				// Read the document of the row, because the pop-out logs window has a different document.
+				const activeElement = container.value?.ownerDocument.activeElement;
 
-				if (!isChatInputFocused) {
+				if (!activeElement || !shouldIgnoreCanvasShortcut(activeElement)) {
 					container.value?.focus();
 				}
 			}
@@ -173,7 +184,7 @@ watch(
 		ref="containerRef"
 		role="treeitem"
 		tabindex="-1"
-		:aria-expanded="props.data.children.length > 0 && props.expanded"
+		:aria-expanded="isEmptyGroup ? undefined : props.data.children.length > 0 && props.expanded"
 		:aria-selected="props.isSelected"
 		:class="{
 			[$style.container]: true,
@@ -200,6 +211,15 @@ watch(
 			:is-error="isError"
 			:is-deleted="latestInfo?.deleted ?? false"
 		/>
+		<N8nBadge
+			v-if="isEmptyGroup"
+			theme="tertiary"
+			size="xsmall"
+			:class="$style.emptyGroupBadge"
+			data-test-id="logs-empty-group-badge"
+		>
+			{{ locale.baseText('logs.overview.body.emptyGroup') }}
+		</N8nBadge>
 		<N8nText v-if="!isCompact" tag="div" color="text-light" size="small" :class="$style.timeTook">
 			<I18nT v-if="timeText !== undefined" :keypath="statusTextKeyPath" scope="global">
 				<template #status>
@@ -259,6 +279,7 @@ watch(
 					visibility: props.data.isSubExecution ? 'hidden' : undefined,
 				}"
 				:disabled="props.latestInfo?.deleted"
+				focusable-when-disabled
 				:class="$style.openNdvButton"
 				:aria-label="locale.baseText('logs.overview.body.open')"
 				@click.stop="emit('openNdv')"
@@ -284,6 +305,7 @@ watch(
 				:aria-label="locale.baseText('logs.overview.body.run')"
 				:class="[$style.partialExecutionButton, indents.length > 0 ? $style.unavailable : '']"
 				:disabled="props.latestInfo?.deleted || props.latestInfo?.disabled"
+				focusable-when-disabled
 				@click.stop="emit('triggerPartialExecution')"
 			/>
 		</N8nTooltip>
@@ -400,6 +422,12 @@ watch(
 /* Groups have no icon, so inset the label to match where node labels start */
 .groupName {
 	padding-inline-start: var(--spacing--2xs);
+}
+
+.emptyGroupBadge {
+	flex-grow: 0;
+	flex-shrink: 0;
+	padding: 0 var(--spacing--4xs);
 }
 
 .timeTook {

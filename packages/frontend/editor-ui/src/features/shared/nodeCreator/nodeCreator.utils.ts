@@ -1,6 +1,7 @@
 import type {
 	ActionCreateElement,
 	ActionTypeDescription,
+	CommandCreateElement,
 	INodeCreateElement,
 	LinkCreateElement,
 	NodeCreateElement,
@@ -16,11 +17,8 @@ import {
 	AI_CATEGORY_HUMAN_IN_THE_LOOP,
 	AI_CATEGORY_MCP_NODES,
 	AI_CATEGORY_OTHER_TOOLS,
-	AI_CATEGORY_ROOT_NODES,
 	AI_CATEGORY_VECTOR_STORES,
 	AI_SUBCATEGORY,
-	AI_TRANSFORM_NODE_TYPE,
-	BETA_NODES,
 	CORE_NODES_CATEGORY,
 	DEFAULT_SUBCATEGORY,
 	DISCORD_NODE_TYPE,
@@ -42,15 +40,29 @@ import type { NodeViewItemSection } from './views/viewsData';
 
 import { stripToolSuffix, useAiGatewayStore } from '@/app/stores/aiGateway.store';
 import { useNodeTypesStore } from '@/app/stores/nodeTypes.store';
-import { useSettingsStore } from '@/app/stores/settings.store';
+import {
+	getNodeTypeRestriction,
+	type TypeRestriction,
+} from '@n8n/frontend-module-type-availability-policies';
+import { useSettingsStore } from '@n8n/stores/settings.store';
 import type { NodeIconSource } from '@/app/utils/nodeIcon';
+import { getN8nAgentsNodeName } from '@/experiments/inlineAgents/useInlineAgentsExperiment';
 import { SampleTemplates } from '@/features/workflows/templates/utils/workflowSamples';
-import type { IconName } from '@n8n/design-system/components/N8nIcon/icons';
+import type { IconName } from '@n8n/design-system';
 import type { INodeOutputConfiguration, NodeConnectionType } from 'n8n-workflow';
 import { NodeConnectionTypes, SEND_AND_WAIT_OPERATION } from 'n8n-workflow';
 import type { CommunityNodeDetails, ViewStack } from './composables/useViewStacks';
 
 const COMMUNITY_NODE_TYPE_PREVIEW_TOKEN = '-preview';
+
+const NODE_CREATOR_COMMAND_SEARCH_KEYS = [
+	{ key: 'properties.title', weight: 1.3 },
+	{ key: 'properties.description', weight: 0.8 },
+];
+
+function isCommandCreateElement(item: { type: string }): item is CommandCreateElement {
+	return item.type === 'command';
+}
 
 export function transformNodeType(
 	node: SimplifiedNodeType,
@@ -71,6 +83,18 @@ export function transformNodeType(
 	return type === 'action'
 		? (createElement as ActionCreateElement)
 		: (createElement as NodeCreateElement);
+}
+
+/**
+ * Build one search collection from raw nodes and executable commands.
+ * The additional items can be raw view definitions or existing create elements;
+ * navigation views are intentionally excluded in both cases.
+ */
+export function getNodeCreatorSearchItems(
+	nodes: SimplifiedNodeType[],
+	items: ReadonlyArray<{ type: string }>,
+): INodeCreateElement[] {
+	return [...nodes.map((node) => transformNodeType(node)), ...items.filter(isCommandCreateElement)];
 }
 
 export function subcategorizeItems(items: SimplifiedNodeType[]) {
@@ -163,7 +187,7 @@ export function matchesAliasForConnectBoost(query: string, aliases: string[]): b
 /**
  * Whether the node is eligible for n8n Connect (AI Gateway)
  */
-function isAiGatewayEligibleNode(nodeName: string): boolean {
+export function isAiGatewayEligibleNode(nodeName: string): boolean {
 	if (!useSettingsStore().isAiGatewayEnabled) return false;
 
 	const aiGatewayStore = useAiGatewayStore();
@@ -225,25 +249,35 @@ export function searchNodes(
 	items: INodeCreateElement[],
 	additionalFactors = {},
 ) {
-	const askAiEnabled = useSettingsStore().isAskAiEnabled;
-	if (!askAiEnabled) {
-		items = items.filter((item) => item.key !== AI_TRANSFORM_NODE_TYPE);
-	}
-
 	const trimmedFilter = removeTrailingTrigger(searchFilter).toLowerCase();
 
 	// We have a snapshot of this call in sublimeSearch.test.ts to assert practical order for some cases
 	// Please update the snapshots per the README next to the snapshots if you modify items significantly.
-	const searchResults = sublimeSearch<INodeCreateElement>(trimmedFilter, items) || [];
+	const searchResultsByKey = new Map<string, { score: number; item: INodeCreateElement }>();
+	const searchResults = [
+		...sublimeSearch<INodeCreateElement>(trimmedFilter, items),
+		...sublimeSearch<INodeCreateElement>(
+			trimmedFilter,
+			items.filter((item) => item.type === 'command'),
+			NODE_CREATOR_COMMAND_SEARCH_KEYS,
+		),
+	];
+
+	for (const result of searchResults) {
+		const existingResult = searchResultsByKey.get(result.item.key);
+		if (!existingResult || result.score > existingResult.score) {
+			searchResultsByKey.set(result.item.key, result);
+		}
+	}
 
 	// Any alias-prefix match is also a fuzzy match, so scanning the results
 	// (instead of all items) can never miss a boostable node.
 	const aiGatewayBoost = getAiGatewaySearchBoosts(
 		trimmedFilter,
-		searchResults.map(({ item }) => item),
+		[...searchResultsByKey.values()].map(({ item }) => item),
 	);
 
-	const reRankedResults = reRankSearchResults(searchResults, {
+	const reRankedResults = reRankSearchResults([...searchResultsByKey.values()], {
 		...additionalFactors,
 		aiGatewayBoost,
 		messageAnAgentBoost: { [MESSAGE_AN_AGENT_NODE_TYPE]: MESSAGE_AN_AGENT_SEARCH_BOOST },
@@ -255,6 +289,72 @@ export function searchNodes(
 export function flattenCreateElements(items: INodeCreateElement[]): INodeCreateElement[] {
 	return items.map((item) => (item.type === 'section' ? item.children : item)).flat();
 }
+/**
+ * Restriction lookups for node creator items. The policy module composes the answer for a
+ * credential-only node from HTTP Request and the credential type it wraps.
+ */
+export function getNodeItemRestriction(nodeTypeName: string): TypeRestriction | undefined {
+	return getNodeTypeRestriction(nodeTypeName) ?? undefined;
+}
+
+export function isNodeItemRestricted(nodeTypeName: string): boolean {
+	return getNodeItemRestriction(nodeTypeName) !== undefined;
+}
+
+/**
+ * A trigger row drops "Trigger" from its name only when it is the app's one row. A restricted
+ * trigger, or one kept apart from its restricted app node, needs the full name to tell them apart.
+ */
+export function keepsFullTriggerName(nodeTypeName: string): boolean {
+	return (
+		isNodeItemRestricted(nodeTypeName) || isNodeItemRestricted(nodeTypeName.replace('Trigger', ''))
+	);
+}
+
+type IsRestricted = (nodeTypeName: string) => boolean;
+
+export function withoutRestrictedNodes(
+	items: INodeCreateElement[],
+	isRestricted: IsRestricted,
+): INodeCreateElement[] {
+	return items.flatMap((item): INodeCreateElement[] => {
+		if (item.type === 'node' && isRestricted(item.key)) return [];
+		if (item.type === 'section') {
+			const children = withoutRestrictedNodes(item.children, isRestricted);
+			return children.length > 0 ? [{ ...item, children }] : [];
+		}
+		return [item];
+	});
+}
+
+/**
+ * Keep restricted nodes, but after the usable nodes of their level. Both partitions keep their
+ * rank order. Sections stay in place and sink their own children.
+ */
+export function sinkRestrictedNodesLast(
+	items: INodeCreateElement[],
+	isRestricted: IsRestricted,
+): INodeCreateElement[] {
+	const isRestrictedNode = (item: INodeCreateElement) =>
+		item.type === 'node' && isRestricted(item.key);
+	const sinkAvailable = (part: INodeCreateElement[]) =>
+		part
+			.filter((item) => !isRestrictedNode(item))
+			.map((item) =>
+				item.type === 'section'
+					? { ...item, children: sinkRestrictedNodesLast(item.children, isRestricted) }
+					: item,
+			);
+	// A row after a trailing section renders under that section's header.
+	const headEnd = items.findLastIndex((item) => item.type !== 'section') + 1;
+	const head = items.slice(0, headEnd);
+	return [
+		...sinkAvailable(head),
+		...head.filter(isRestrictedNode),
+		...sinkAvailable(items.slice(headEnd)),
+	];
+}
+
 export function isAINode(node: INodeCreateElement) {
 	const isNode = node.type === 'node';
 	if (!isNode) return false;
@@ -440,12 +540,11 @@ export function extractAiGatewaySection(
 function applyNodeTags(element: INodeCreateElement): INodeCreateElement {
 	if (element.type !== 'node') return element;
 
-	const aiSubcategories = element.properties.codex?.subcategories?.[AI_SUBCATEGORY] ?? [];
-	if (
-		aiSubcategories.includes(AI_CATEGORY_MCP_NODES) &&
-		!aiSubcategories.includes(AI_CATEGORY_ROOT_NODES)
-	) {
-		element.properties.isNew = true;
+	// Every creator list flows through here, so this also renames the item
+	// (and the panel title derived from it) for the inline agents experiment.
+	const agentsNodeName = getN8nAgentsNodeName(element.properties.name);
+	if (agentsNodeName) {
+		element.properties.displayName = agentsNodeName;
 	}
 
 	if (element.properties.tag) return element;
@@ -460,16 +559,12 @@ function applyNodeTags(element: INodeCreateElement): INodeCreateElement {
 			type: 'info',
 			text: i18n.baseText('generic.recommended'),
 		};
-	} else if (BETA_NODES.includes(element.properties.name)) {
-		element.properties.tag = {
-			type: 'info',
-			text: i18n.baseText('generic.betaProper'),
-		};
 	} else if (isAiGatewayEligibleNode(element.properties.name)) {
-		element.properties.tag = {
-			text: i18n.baseText('generic.freeCredits'),
-			pill: true,
-		};
+		const creditsLabelKey = useAiGatewayStore().creditsLabelKey;
+		element.properties.tag =
+			creditsLabelKey === 'generic.freeCredits'
+				? { text: i18n.baseText(creditsLabelKey), pill: true }
+				: { text: i18n.baseText(creditsLabelKey), pill: true, type: 'info' };
 	}
 
 	return element;
@@ -477,10 +572,16 @@ function applyNodeTags(element: INodeCreateElement): INodeCreateElement {
 
 export function finalizeItems(items: INodeCreateElement[]): INodeCreateElement[] {
 	return items
-		.map((item) => ({
-			...item,
-			uuid: `${item.key}-${uuidv4()}`,
-		}))
+		.map((item) =>
+			item.type !== 'node'
+				? { ...item, uuid: `${item.key}-${uuidv4()}` }
+				: {
+						...item,
+						uuid: `${item.key}-${uuidv4()}`,
+						// Clone so applyNodeTags cannot stamp a stale credits tag onto baselineItems.
+						properties: { ...item.properties },
+					},
+		)
 		.map(applyNodeTags);
 }
 

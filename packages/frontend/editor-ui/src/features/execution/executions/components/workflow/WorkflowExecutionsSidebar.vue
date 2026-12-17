@@ -5,8 +5,10 @@ import type { RouteLocationNormalizedLoaded } from 'vue-router';
 import { useRoute, useRouter } from 'vue-router';
 import WorkflowExecutionsCard from './WorkflowExecutionsCard.vue';
 import WorkflowExecutionsInfoAccordion from './WorkflowExecutionsInfoAccordion.vue';
+import WorkflowExecutionsLastRunInfo from './WorkflowExecutionsLastRunInfo.vue';
+import WorkflowExecutionsSelfHealingPrompt from './WorkflowExecutionsSelfHealingPrompt.vue';
 import ExecutionsFilter from '../ExecutionsFilter.vue';
-import { VIEWS } from '@/app/constants';
+import { VIEWS } from '@n8n/frontend-constants/views';
 import type { ExecutionSummary } from 'n8n-workflow';
 import { useExecutionsStore } from '../../executions.store';
 import type { IWorkflowDb } from '@/Interface';
@@ -14,13 +16,16 @@ import type { ExecutionFilterType } from '../../executions.types';
 import { isComponentPublicInstance } from '@/app/utils/typeGuards';
 import { getResourcePermissions } from '@n8n/permissions';
 import { useI18n } from '@n8n/i18n';
-import { useSettingsStore } from '@/app/stores/settings.store';
+import { useSettingsStore } from '@n8n/stores/settings.store';
 import ConcurrentExecutionsHeader from '../ConcurrentExecutionsHeader.vue';
 import ExecutionStopAllText from '../ExecutionStopAllText.vue';
 import { usePageRedirectionHelper } from '@/app/composables/usePageRedirectionHelper';
 import { useIntersectionObserver } from '@/app/composables/useIntersectionObserver';
+import { useSelfHealingStatus } from '@/features/shared/selfHealing/useSelfHealingStatus';
+import { isFailedExecutionStatus } from '@/features/execution/executions/executions.utils';
 
-import { N8nCheckbox, N8nHeading, N8nLoading, N8nText } from '@n8n/design-system';
+import { N8nCallout, N8nSwitch, N8nText } from '@n8n/design-system';
+import { N8nLoading } from '@n8n/design-system/legacy';
 type AutoScrollDeps = { activeExecutionSet: boolean; cardsMounted: boolean; scroll: boolean };
 
 const props = defineProps<{
@@ -47,6 +52,7 @@ const i18n = useI18n();
 const executionsStore = useExecutionsStore();
 const settingsStore = useSettingsStore();
 const pageRedirectionHelper = usePageRedirectionHelper();
+const { fetchExecutionStatuses } = useSelfHealingStatus();
 
 const autoScrollDeps = ref<AutoScrollDeps>({
 	activeExecutionSet: false,
@@ -74,6 +80,23 @@ watch(
 		}
 	},
 	{ immediate: true, flush: 'post' },
+);
+
+// Fixes exist only for failed executions, so only their statuses are fetched.
+const failedExecutionIds = computed(() =>
+	[props.temporaryExecution, ...props.executions]
+		.filter((execution): execution is ExecutionSummary =>
+			execution ? isFailedExecutionStatus(execution.status) : false,
+		)
+		.map(({ id }) => id),
+);
+
+watch(
+	() => failedExecutionIds.value.join(),
+	(ids) => {
+		if (ids) void fetchExecutionStatuses(ids.split(','));
+	},
+	{ immediate: true },
 );
 
 const workflowPermissions = computed(() => getResourcePermissions(props.workflow?.scopes).workflow);
@@ -172,9 +195,12 @@ const goToUpgrade = () => {
 <template>
 	<div :class="['executions-sidebar', $style.container]" data-test-id="executions-sidebar">
 		<div :class="$style.heading">
-			<N8nHeading tag="h2" size="medium" color="text-dark">
-				{{ i18n.baseText('generic.executions') }}
-			</N8nHeading>
+			<div :class="$style.title">
+				<N8nText tag="h2" step="md" color="text-dark">
+					{{ i18n.baseText('generic.executions') }}
+				</N8nText>
+				<WorkflowExecutionsLastRunInfo />
+			</div>
 
 			<ConcurrentExecutionsHeader
 				v-if="showConcurrencyHeader"
@@ -188,19 +214,32 @@ const goToUpgrade = () => {
 			<ExecutionStopAllText :executions="props.executions" />
 		</div>
 		<div :class="$style.controls">
-			<N8nCheckbox
+			<N8nSwitch
 				v-model="executionsStore.autoRefresh"
-				data-test-id="auto-refresh-checkbox"
+				data-test-id="auto-refresh-switch"
 				:label="i18n.baseText('executionsList.autoRefresh')"
 				@update:model-value="onAutoRefreshChange"
 			/>
 			<ExecutionsFilter
+				:initial-filters="executionsStore.filters"
 				popover-side="right"
 				popover-align="start"
 				:workflow-id="props.workflow?.id"
 				@filter-changed="onFilterChanged"
 			/>
 		</div>
+		<N8nCallout
+			v-if="executionsStore.filtersExcludeEngineV2"
+			:class="$style.filterNote"
+			theme="info"
+			role="status"
+		>
+			{{ i18n.baseText('executionsFilter.engine.v2Excluded') }}
+		</N8nCallout>
+		<WorkflowExecutionsSelfHealingPrompt
+			v-if="workflow && failedExecutionIds.length > 0"
+			:workflow="workflow"
+		/>
 		<div
 			ref="executionListRef"
 			:class="$style.executionList"
@@ -276,12 +315,23 @@ const goToUpgrade = () => {
 	padding-right: var(--spacing--md);
 }
 
+.title {
+	display: flex;
+	align-items: center;
+	gap: var(--spacing--3xs);
+}
+
 .controls {
 	display: flex;
 	align-items: center;
 	justify-content: space-between;
 	padding-top: var(--spacing--sm);
 	padding-right: var(--spacing--md);
+}
+
+.filterNote {
+	margin-block: var(--spacing--2xs) var(--spacing--xs);
+	margin-inline: 0 var(--spacing--md);
 }
 
 .executionList {
@@ -301,7 +351,7 @@ const goToUpgrade = () => {
 	}
 
 	// Lower first execution card so fader is not visible when not scrolled
-	& > div:first-child {
+	& > div:first-child:not(.noResultsContainer) {
 		margin-top: 3px;
 	}
 }
@@ -322,7 +372,10 @@ const goToUpgrade = () => {
 
 .noResultsContainer {
 	width: 100%;
-	margin-top: var(--spacing--2xl);
+	height: 100%;
+	display: flex;
+	align-items: center;
+	justify-content: center;
 	text-align: center;
 }
 

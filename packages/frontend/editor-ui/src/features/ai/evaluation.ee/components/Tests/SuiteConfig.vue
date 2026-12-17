@@ -3,14 +3,8 @@ import { computed, watch } from 'vue';
 import { storeToRefs } from 'pinia';
 import { useDebounceFn } from '@vueuse/core';
 import { useI18n } from '@n8n/i18n';
-import {
-	N8nActionDropdown,
-	N8nButton,
-	N8nInput,
-	N8nOption,
-	N8nSelect,
-	N8nText,
-} from '@n8n/design-system';
+import { N8nActionDropdown, N8nButton, N8nInput, N8nText } from '@n8n/design-system';
+import { N8nOption, N8nSelect } from '@n8n/design-system/legacy';
 
 import { getDebounceTime } from '@n8n/composables/useDebounce';
 import { DEBOUNCE_TIME } from '@/app/constants';
@@ -73,14 +67,15 @@ function onSelectNode(name: string) {
 }
 
 // Persist suite-config edits (node + metrics) with a debounced, silent save.
-const persist = useDebounceFn(
-	() => void saveConfig({ silent: true }),
-	getDebounceTime(DEBOUNCE_TIME.API.AUTOSAVE),
-);
+const persist = useDebounceFn(() => {
+	void saveConfig({ silent: true });
+}, getDebounceTime(DEBOUNCE_TIME.API.AUTOSAVE));
 
 watch(
 	[aiNodeName, selectedMetricKeys, customChecks, judgeSelectionByMetric],
-	() => void persist(),
+	() => {
+		void persist();
+	},
 	{
 		deep: true,
 	},
@@ -121,7 +116,7 @@ watch(
 			<N8nButton
 				v-for="metric in selectedCannedMetrics"
 				:key="metric.key"
-				variant="subtle"
+				variant="outline"
 				size="small"
 				icon="x"
 				:aria-label="locale.baseText('evaluations.tests.detail.removeMetric')"

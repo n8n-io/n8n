@@ -1,28 +1,41 @@
-import type { Mock, Mocked } from 'vitest';
+import type { Mock, MockInstance, Mocked } from 'vitest';
 import type { SamlPreferences } from '@n8n/api-types';
 import type { HttpRequestClient, OutboundHttp } from '@n8n/backend-network';
 import { mockInstance, mockLogger } from '@n8n/backend-test-utils';
 import type { GlobalConfig } from '@n8n/config';
-import { SettingsRepository } from '@n8n/db';
-import type { UserRepository, Settings, User } from '@n8n/db';
+import type { ModuleRegistry } from '@n8n/backend-common';
+import { Person, ServiceAccount, SettingsRepository } from '@n8n/db';
+import type { AuthIdentity, AuthIdentityRepository, PersonRepository, Settings } from '@n8n/db';
 import { Container } from '@n8n/di';
+import { migrateToLatest, trustedSourceConfigSchemaFor } from '@n8n/inbound-auth';
+import type { TrustedSource } from '@n8n/inbound-auth';
 import type express from 'express';
-import { mock } from 'vitest-mock-extended';
+import { mock, type MockProxy } from 'vitest-mock-extended';
 import type { Cipher, InstanceSettings } from 'n8n-core';
 import { CREDENTIAL_BLANKING_VALUE } from 'n8n-workflow';
 import type { IdentityProviderInstance, ServiceProviderInstance } from 'samlify';
+import type { BindingContext } from 'samlify/types/src/entity';
 
-import { BadRequestError } from '@/errors/response-errors/bad-request.error';
+import config from '@/config';
+import { BadRequestError, ForbiddenError } from '@n8n/errors';
+import { TrustedSourceDbStore } from '@/modules/inbound-auth-core/trusted-source.store';
 import type { ProvisioningService } from '@/modules/provisioning.ee/provisioning.service.ee';
-import { Publisher } from '@/scaling/pubsub/publisher.service';
-import type { CacheService } from '@/services/cache/cache.service';
-import type { UrlService } from '@/services/url.service';
+import { Publisher, UrlService } from '@n8n/backend-services';
+import type { CacheService, EventService } from '@n8n/backend-services';
 import * as ssoHelpers from '@/sso.ee/sso-helpers';
 
 import { SAML_PREFERENCES_DB_KEY } from '../constants';
 import { InvalidSamlMetadataUrlError } from '../errors/invalid-saml-metadata-url.error';
 import { InvalidSamlMetadataError } from '../errors/invalid-saml-metadata.error';
+import { SamlEmailNotVerifiedError } from '../errors/saml-email-not-verified.error';
+import { SamlLoginDisabledError } from '../errors/saml-login-disabled.error';
+import { SamlResponseRejectedError } from '../errors/saml-response-rejected.error';
 import * as samlHelpers from '../saml-helpers';
+import { fromSamlSettings } from '../saml-trusted-source';
+import type {
+	SamlStartupSyncOutcome,
+	SamlTrustedSourceSyncService,
+} from '../saml-trusted-source-sync.service';
 import { SamlValidator } from '../saml-validator';
 import { SamlService } from '../saml.service.ee';
 
@@ -155,16 +168,44 @@ import {
 	RSA_TEST_PRIVATE_KEY,
 } from './saml-signing-test-fixtures';
 
+/** The SAML settings of a trusted source. They differ from the settings of the instance. */
+const sourceSettings: SamlPreferences & { metadata: string } = {
+	metadata: '<md:EntityDescriptor entityID="https://idp.example.com"/>',
+	mapping: {
+		email: 'mail',
+		firstName: 'givenName',
+		lastName: 'sn',
+		userPrincipalName: 'upn',
+	},
+	loginEnabled: true,
+	ignoreSSL: false,
+	loginBinding: 'redirect',
+	acsBinding: 'post',
+	authnRequestsSigned: false,
+	wantAssertionsSigned: true,
+	wantMessageSigned: true,
+	signatureConfig: {
+		prefix: 'ds',
+		location: { reference: '/samlp:Response/saml:Issuer', action: 'after' },
+	},
+	relayState: '',
+};
+
 describe('SamlService', () => {
 	let samlService: SamlService;
 	let settingsRepository: SettingsRepository;
 	let instanceSettings: InstanceSettings;
 	let globalConfig: GlobalConfig;
-	let userRepository: UserRepository;
+	let personRepository: PersonRepository;
+	let authIdentityRepository: MockProxy<AuthIdentityRepository>;
 	let provisioningService: ProvisioningService;
 	let cipher: Cipher;
 	let cacheService: Mocked<CacheService>;
 	let outboundHttp: Mocked<OutboundHttp>;
+	let urlService: MockProxy<UrlService>;
+	let eventService: MockProxy<EventService>;
+	let moduleRegistry: MockProxy<ModuleRegistry>;
+	let trustedSourceSync: MockProxy<SamlTrustedSourceSyncService>;
 	let httpRequest: Mock;
 	const validator = new SamlValidator(mock());
 	const logger = mockLogger();
@@ -208,9 +249,12 @@ describe('SamlService', () => {
 			isMultiMain: true,
 		});
 		provisioningService = mock<ProvisioningService>();
-		userRepository = mock<UserRepository>();
+		personRepository = mock<PersonRepository>();
+		authIdentityRepository = mock<AuthIdentityRepository>();
+		authIdentityRepository.findByProviderIdWithUser.mockResolvedValue(null);
 		globalConfig = mock<GlobalConfig>({
 			sso: { saml: { loginEnabled: false } },
+			endpoints: { rest: 'rest' },
 		});
 		provisioningService = mock<ProvisioningService>();
 		cipher = mock<Cipher>();
@@ -222,23 +266,37 @@ describe('SamlService', () => {
 		httpRequest = vi.fn();
 		outboundHttp = mock<OutboundHttp>();
 		outboundHttp.requests.mockReturnValue(mock<HttpRequestClient>({ request: httpRequest }));
+		urlService = mock<UrlService>({ getInstanceBaseUrl: () => 'http://localhost:5678' });
+		eventService = mock<EventService>();
+		moduleRegistry = mock<ModuleRegistry>();
+		moduleRegistry.isActive.mockReturnValue(false);
+		// The trusted-source write has its own unit and integration tests.
+		trustedSourceSync = mock<SamlTrustedSourceSyncService>();
+		trustedSourceSync.syncOnStartup.mockResolvedValue({ status: 'unchanged' });
 
 		vi.spyOn(ssoHelpers, 'reloadAuthenticationMethod').mockImplementation(
 			async () => await Promise.resolve(),
 		);
 		vi.spyOn(ssoHelpers, 'isSamlLoginEnabled').mockReturnValue(true);
+		// The tests share the authentication method, so a test can turn SAML
+		// off. The event reads other services from the container.
+		vi.spyOn(ssoHelpers, 'emitSsoLoginDisabled').mockResolvedValue();
 
 		samlService = new SamlService(
 			logger,
-			mock<UrlService>(),
+			urlService,
 			validator,
-			userRepository,
+			personRepository,
 			settingsRepository,
 			instanceSettings,
 			provisioningService,
 			cipher,
 			cacheService,
 			outboundHttp,
+			authIdentityRepository,
+			eventService,
+			moduleRegistry,
+			trustedSourceSync,
 		);
 		// Mock GlobalConfig container access
 		Container.set(require('@n8n/config').GlobalConfig, globalConfig);
@@ -277,6 +335,228 @@ describe('SamlService', () => {
 		});
 	});
 
+	describe('a login that the trusted source decides', () => {
+		/** SAML is on, the module is active, and the store gives the source of `settings`. */
+		const arrangeSource = (settings?: SamlPreferences & { metadata: string }) => {
+			vi.spyOn(ssoHelpers, 'isSamlLicensedAndEnabled').mockReturnValue(true);
+			moduleRegistry.isActive.mockImplementation((name) => name === 'inbound-auth-core');
+			const config = settings
+				? migrateToLatest(trustedSourceConfigSchemaFor('admin').parse(fromSamlSettings(settings)), {
+						managedBy: 'admin',
+					})
+				: undefined;
+			const store = mock<TrustedSourceDbStore>();
+			store.findSsoLoginSource.mockImplementation(async (protocol) =>
+				config && protocol === 'saml' ? ({ config } as TrustedSource) : undefined,
+			);
+			Container.set(TrustedSourceDbStore, store);
+		};
+
+		/** A start of this instance whose start-up step gives `outcome`. Call after `arrangeSource`. */
+		const startWith = async (outcome: SamlStartupSyncOutcome) => {
+			// Only the outcome of the step counts here, so the start loads no settings.
+			const licensed = vi.spyOn(ssoHelpers, 'isSamlLicensedAndEnabled').mockReturnValue(false);
+			vi.spyOn(samlService, 'loadFromDbAndApplySamlPreferences').mockResolvedValue(undefined);
+			trustedSourceSync.syncOnStartup.mockResolvedValue(outcome);
+			await samlService.init();
+			licensed.mockReturnValue(true);
+		};
+
+		describe('getTrustedSourceLoginSettings', () => {
+			it('gives no settings after a start that could not bring the source in line, so the login reads the settings as before', async () => {
+				// A source that refuses the login: the start left it out of date.
+				arrangeSource({ ...sourceSettings, loginEnabled: false });
+				await startWith({ status: 'failed', reason: 'write_failed' });
+
+				await expect(samlService.getTrustedSourceLoginSettings()).resolves.toBeUndefined();
+
+				expect(Container.get(TrustedSourceDbStore).findSsoLoginSource).not.toHaveBeenCalled();
+				expect(logger.warn).toHaveBeenCalledWith(
+					'Until the next start, a SAML login that the trusted source decides reads the SAML settings, as before',
+				);
+			});
+
+			it('refuses the login after such a start when SAML login is off on this instance', async () => {
+				arrangeSource(sourceSettings);
+				await startWith({ status: 'failed', reason: 'not_valid_trusted_source' });
+				vi.spyOn(ssoHelpers, 'isSamlLicensedAndEnabled').mockReturnValue(false);
+
+				await expect(samlService.getTrustedSourceLoginSettings()).rejects.toThrow(
+					SamlLoginDisabledError,
+				);
+			});
+
+			it('reads the source again after a start that brought it in line', async () => {
+				arrangeSource(sourceSettings);
+				await startWith({ status: 'failed', reason: 'write_failed' });
+				await startWith({ status: 'updated' });
+
+				await expect(samlService.getTrustedSourceLoginSettings()).resolves.toMatchObject({
+					loginEnabled: true,
+				});
+			});
+
+			it('reads the source after a start that left it to a save on another main instance', async () => {
+				arrangeSource(sourceSettings);
+				await startWith({ status: 'superseded' });
+
+				await expect(samlService.getTrustedSourceLoginSettings()).resolves.toMatchObject({
+					loginEnabled: true,
+				});
+			});
+
+			it('gives the settings of the source that holds the SAML login', async () => {
+				arrangeSource(sourceSettings);
+
+				const settings = await samlService.getTrustedSourceLoginSettings();
+
+				expect(settings).toMatchObject({
+					metadata: '<md:EntityDescriptor entityID="https://idp.example.com"/>',
+					mapping: {
+						email: 'mail',
+						firstName: 'givenName',
+						lastName: 'sn',
+						userPrincipalName: 'upn',
+					},
+					loginEnabled: true,
+				});
+				expect(logger.warn).not.toHaveBeenCalled();
+			});
+
+			it.each([
+				{
+					name: 'SAML login is off on this instance',
+					arrange: () => {
+						arrangeSource(sourceSettings);
+						vi.spyOn(ssoHelpers, 'isSamlLicensedAndEnabled').mockReturnValue(false);
+					},
+					log: 'SAML login response refused: SAML login is off on this instance',
+				},
+				{
+					name: 'the inbound-auth-core module is not active',
+					arrange: () => {
+						arrangeSource(sourceSettings);
+						moduleRegistry.isActive.mockReturnValue(false);
+					},
+					log: 'SAML login response refused: the inbound-auth-core module is not active',
+				},
+				{
+					name: 'no source holds the SAML login',
+					arrange: () => arrangeSource(undefined),
+					log: 'SAML login response refused: no single trusted source holds the SAML login',
+				},
+				{
+					name: 'the SAML login of the source is off',
+					arrange: () => arrangeSource({ ...sourceSettings, loginEnabled: false }),
+					log: 'SAML login response refused: the SAML login of the trusted source is off',
+				},
+			])('refuses the login and logs the cause when $name', async ({ arrange, log }) => {
+				arrange();
+
+				await expect(samlService.getTrustedSourceLoginSettings()).rejects.toThrow(
+					SamlLoginDisabledError,
+				);
+				expect(logger.warn).toHaveBeenCalledWith(log);
+			});
+		});
+
+		describe('handleSamlLoginThroughTrustedSource', () => {
+			it('reads the login response with the settings of the source', async () => {
+				arrangeSource(sourceSettings);
+				const user = Object.assign(new Person(), { id: '123', email: 'foo@bar.com' });
+				const getAttributes = vi
+					.spyOn(samlService, 'getAttributesFromLoginResponse')
+					.mockResolvedValue({
+						mapped: {
+							email: 'foo@bar.com',
+							firstName: '',
+							lastName: '',
+							userPrincipalName: 'foo@bar.com',
+						},
+						raw: {},
+					});
+				authIdentityRepository.findByProviderIdWithUser.mockResolvedValue(
+					mock<AuthIdentity>({ user }),
+				);
+				const req = mock<express.Request>();
+
+				const loginResult = await samlService.handleSamlLoginThroughTrustedSource(req, 'post');
+
+				expect(loginResult.authenticatedUser).toMatchObject({ id: '123', email: 'foo@bar.com' });
+				expect(loginResult.ssoLoginPath).toBe('trusted-source');
+				expect(getAttributes).toHaveBeenCalledWith(
+					req,
+					'post',
+					undefined,
+					expect.objectContaining({
+						metadata: '<md:EntityDescriptor entityID="https://idp.example.com"/>',
+						loginEnabled: true,
+					}),
+				);
+			});
+
+			it('does not read the login response when the source refuses the login', async () => {
+				arrangeSource({ ...sourceSettings, loginEnabled: false });
+				const getAttributes = vi.spyOn(samlService, 'getAttributesFromLoginResponse');
+
+				await expect(
+					samlService.handleSamlLoginThroughTrustedSource(mock<express.Request>(), 'post'),
+				).rejects.toThrow(SamlLoginDisabledError);
+
+				expect(getAttributes).not.toHaveBeenCalled();
+				expect(authIdentityRepository.findByProviderIdWithUser).not.toHaveBeenCalled();
+			});
+
+			it('reads the login response with the settings of this instance after a start that could not bring the source in line', async () => {
+				arrangeSource({ ...sourceSettings, loginEnabled: false });
+				await startWith({ status: 'failed', reason: 'not_valid_trusted_source' });
+				const user = Object.assign(new Person(), { id: '123', email: 'foo@bar.com' });
+				const getAttributes = vi
+					.spyOn(samlService, 'getAttributesFromLoginResponse')
+					.mockResolvedValue({
+						mapped: {
+							email: 'foo@bar.com',
+							firstName: '',
+							lastName: '',
+							userPrincipalName: 'foo@bar.com',
+						},
+						raw: {},
+					});
+				authIdentityRepository.findByProviderIdWithUser.mockResolvedValue(
+					mock<AuthIdentity>({ user }),
+				);
+				const req = mock<express.Request>();
+
+				const loginResult = await samlService.handleSamlLoginThroughTrustedSource(req, 'post');
+
+				expect(loginResult.authenticatedUser).toMatchObject({ id: '123', email: 'foo@bar.com' });
+				expect(loginResult.ssoLoginPath).toBe('settings-fallback');
+				// No settings of a source: the login reads the SAML settings, as with the flag off.
+				expect(getAttributes).toHaveBeenCalledWith(req, 'post', undefined, undefined);
+			});
+		});
+	});
+
+	describe('getLoginRequestUrl', () => {
+		it('passes each relay state with its request and uses the instance URL by default', async () => {
+			const idp = mock<IdentityProviderInstance>();
+			const sp = mock<ServiceProviderInstance>();
+			sp.createLoginRequest.mockReturnValue(mock<BindingContext>());
+			vi.spyOn(samlService, 'getIdentityProviderInstance').mockReturnValue(idp);
+			vi.spyOn(samlService, 'getServiceProviderInstance').mockReturnValue(sp);
+
+			await samlService.getLoginRequestUrl('http://localhost:5678/first', 'redirect');
+			await samlService.getLoginRequestUrl(undefined, 'post');
+
+			expect(sp.createLoginRequest).toHaveBeenNthCalledWith(1, idp, 'redirect', {
+				relayState: 'http://localhost:5678/first',
+			});
+			expect(sp.createLoginRequest).toHaveBeenNthCalledWith(2, idp, 'post', {
+				relayState: 'http://localhost:5678',
+			});
+		});
+	});
+
 	describe('getAttributesFromLoginResponse', () => {
 		test('throws when any attribute is missing', async () => {
 			// ARRANGE
@@ -311,9 +591,8 @@ describe('SamlService', () => {
 		});
 
 		test('returns the attributes when they are present', async () => {
-			vi.spyOn(samlService, 'getIdentityProviderInstance').mockReturnValue(
-				mock<IdentityProviderInstance>(),
-			);
+			const storedIdp = mock<IdentityProviderInstance>();
+			vi.spyOn(samlService, 'getIdentityProviderInstance').mockReturnValue(storedIdp);
 			const serviceProviderInstance = mock<ServiceProviderInstance>();
 			serviceProviderInstance.parseLoginResponse.mockResolvedValue({
 				samlContent: '',
@@ -349,6 +628,69 @@ describe('SamlService', () => {
 					n8nProjectRoles: ['projectRole1', 'projectRole2'],
 				},
 				raw: { email: 'test@test.com', role: 'admin' },
+			});
+			// No source decides this login: the identity provider of the settings checks the response.
+			expect(serviceProviderInstance.parseLoginResponse.mock.calls[0][0]).toBe(storedIdp);
+		});
+
+		describe('when samlify rejects the response', () => {
+			const rejectWith = (rejection: unknown) => {
+				Container.set(UrlService, urlService);
+				vi.spyOn(samlService, 'getIdentityProviderInstance').mockReturnValue(
+					mock<IdentityProviderInstance>(),
+				);
+				const serviceProviderInstance = mock<ServiceProviderInstance>();
+				serviceProviderInstance.parseLoginResponse.mockRejectedValue(rejection);
+				vi.spyOn(samlService, 'getServiceProviderInstance').mockReturnValue(
+					serviceProviderInstance,
+				);
+			};
+
+			test.each([
+				{ kind: 'a string', rejection: 'ERR_AUDIENCE_MISMATCH' },
+				{ kind: 'an Error', rejection: new Error('ERR_AUDIENCE_MISMATCH') },
+			])('logs the reason and the expected values for $kind', async ({ rejection }) => {
+				rejectWith(rejection);
+
+				await expect(
+					samlService.getAttributesFromLoginResponse(mock<express.Request>(), 'post'),
+				).rejects.toThrowError(
+					'SAML Authentication failed. Could not parse SAML response. ERR_AUDIENCE_MISMATCH',
+				);
+				expect(logger.warn).toHaveBeenCalledWith(
+					'SAML response was rejected (ERR_AUDIENCE_MISMATCH). n8n expects Entity ID http://localhost:5678/rest/sso/saml/metadata and ACS URL http://localhost:5678/rest/sso/saml/acs',
+					{
+						reason: 'ERR_AUDIENCE_MISMATCH',
+						expectedEntityId: 'http://localhost:5678/rest/sso/saml/metadata',
+						expectedAcsUrl: 'http://localhost:5678/rest/sso/saml/acs',
+					},
+				);
+			});
+
+			test('names the category of the rejection on the error', async () => {
+				rejectWith('ERR_AUDIENCE_MISMATCH');
+
+				const error = await samlService
+					.getAttributesFromLoginResponse(mock<express.Request>(), 'post')
+					.catch((e: unknown) => e);
+
+				expect(error).toBeInstanceOf(SamlResponseRejectedError);
+				expect(error).toMatchObject({ category: 'invalid_audience_or_issuer' });
+			});
+
+			test('logs a long reason on one line and shortens it', async () => {
+				const reason = `invalid signature\nfor uri #${'a'.repeat(500)}`;
+				rejectWith(new Error(reason));
+
+				await expect(
+					samlService.getAttributesFromLoginResponse(mock<express.Request>(), 'post'),
+				).rejects.toThrowError(reason);
+				const [message, metadata] = vi.mocked(logger.warn).mock.calls[0];
+				expect(message).not.toContain('\n');
+				expect(metadata).toMatchObject({
+					reason: expect.stringMatching(/^invalid signature for uri #a+\.\.\.$/),
+				});
+				expect((metadata as { reason: string }).reason).toHaveLength(203);
 			});
 		});
 	});
@@ -416,9 +758,134 @@ describe('SamlService', () => {
 			// ASSERT
 			expect(samlService.reset).toHaveBeenCalledTimes(0);
 		});
+
+		test('checks the trusted source against the settings that the start loaded', async () => {
+			// ARRANGE
+			settingsRepository.findOne = vi.fn().mockResolvedValue(mockConfigFromDB);
+
+			// ACT
+			await samlService.init();
+
+			// ASSERT
+			expect(trustedSourceSync.syncOnStartup).toHaveBeenCalledTimes(1);
+			const [{ settings, entityIdOf }] = trustedSourceSync.syncOnStartup.mock.calls[0];
+			expect(settings).toMatchObject({
+				metadata: mockSamlConfig.metadata,
+				loginLabel: 'SAML',
+				relayState: 'http://localhost:5678',
+			});
+			// The entity ID comes from the metadata that the step asks about.
+			await expect(entityIdOf(mockSamlConfig.metadata)).resolves.toBe(
+				'https://saml.example.com/entityid',
+			);
+		});
+
+		test('gives the step a check that the settings row still holds what the start loaded', async () => {
+			// ARRANGE
+			settingsRepository.findOne = vi.fn().mockResolvedValue(mockConfigFromDB);
+			await samlService.init();
+			const [{ settingsUnchanged }] = trustedSourceSync.syncOnStartup.mock.calls[0];
+			const savedOnAnotherMain = {
+				...mockConfigFromDB,
+				value: JSON.stringify({ ...mockSamlConfig, loginLabel: 'Saved on another main' }),
+			};
+
+			// ACT & ASSERT
+			await expect(settingsUnchanged()).resolves.toBe(true);
+			expect(settingsRepository.findOne).toHaveBeenLastCalledWith({
+				where: { key: SAML_PREFERENCES_DB_KEY },
+			});
+			vi.mocked(settingsRepository.findOne).mockResolvedValue(savedOnAnotherMain);
+			await expect(settingsUnchanged()).resolves.toBe(false);
+			// A reload reads the new row. The check still compares with the row that the start read.
+			await samlService.loadFromDbAndApplySamlPreferences(false);
+			await expect(settingsUnchanged()).resolves.toBe(false);
+		});
+
+		test('gives the step a check that sees settings saved after a start without settings', async () => {
+			// ARRANGE
+			settingsRepository.findOne = vi.fn().mockResolvedValue(null);
+			await samlService.init();
+			const [{ settingsUnchanged }] = trustedSourceSync.syncOnStartup.mock.calls[0];
+
+			// ACT & ASSERT
+			await expect(settingsUnchanged()).resolves.toBe(true);
+			vi.mocked(settingsRepository.findOne).mockResolvedValue(mockConfigFromDB);
+			await expect(settingsUnchanged()).resolves.toBe(false);
+		});
+
+		test('does not check the trusted source after a reset', async () => {
+			// ARRANGE
+			vi.spyOn(samlService, 'loadFromDbAndApplySamlPreferences').mockRejectedValue(
+				new SyntaxError(),
+			);
+
+			// ACT
+			await samlService.init();
+
+			// ASSERT
+			expect(trustedSourceSync.remove).toHaveBeenCalledTimes(1);
+			expect(trustedSourceSync.syncOnStartup).not.toHaveBeenCalled();
+		});
 	});
 
 	describe('handleSamlLogin', () => {
+		it('should deny the login without creating an account when role mapping blocks access', async () => {
+			const samlAttributes = {
+				email: 'foo@bar.com',
+				firstName: '',
+				lastName: '',
+				userPrincipalName: 'foo@bar.com',
+				n8nInstanceRole: 'global:unknown',
+			};
+			vi.spyOn(samlService, 'getAttributesFromLoginResponse').mockResolvedValue({
+				mapped: samlAttributes,
+				raw: { groups: ['contractors'] },
+			});
+			provisioningService.assertSsoLoginAllowed = vi
+				.fn()
+				.mockRejectedValue(new ForbiddenError('Access denied by SSO role mapping configuration'));
+			const createUserSpy = vi.spyOn(samlHelpers, 'createUserFromSamlAttributes');
+
+			await expect(samlService.handleSamlLogin(mock<express.Request>(), 'post')).rejects.toThrow(
+				ForbiddenError,
+			);
+
+			expect(provisioningService.assertSsoLoginAllowed).toHaveBeenCalledWith(
+				expect.objectContaining({
+					$provider: 'saml',
+					$claims: { groups: ['contractors'] },
+				}),
+				'global:unknown',
+			);
+			// Denied before any account lookup, creation, or provisioning
+			expect(personRepository.findByEmailWithAuthIdentities).not.toHaveBeenCalled();
+			expect(createUserSpy).not.toHaveBeenCalled();
+			expect(provisioningService.provisionInstanceRoleForUser).not.toHaveBeenCalled();
+		});
+
+		it('rejects a service account linked to the SAML identity', async () => {
+			vi.spyOn(samlService, 'getAttributesFromLoginResponse').mockResolvedValue({
+				mapped: {
+					email: 'foo@bar.com',
+					firstName: '',
+					lastName: '',
+					userPrincipalName: 'foo@bar.com',
+				},
+				raw: {},
+			});
+			authIdentityRepository.findByProviderIdWithUser.mockResolvedValue(
+				mock<AuthIdentity>({
+					user: Object.assign(new ServiceAccount(), { id: 'sa-1', email: 'foo@bar.com' }),
+				}),
+			);
+
+			await expect(samlService.handleSamlLogin(mock<express.Request>(), 'post')).rejects.toThrow(
+				ForbiddenError,
+			);
+			expect(provisioningService.provisionInstanceRoleForUser).not.toHaveBeenCalled();
+		});
+
 		it('throws error for invalid email', async () => {
 			vi.spyOn(samlService, 'getAttributesFromLoginResponse').mockResolvedValue({
 				mapped: { email: 'invalid', firstName: '', lastName: '', userPrincipalName: '' },
@@ -438,26 +905,189 @@ describe('SamlService', () => {
 				lastName: '',
 				userPrincipalName: 'foo@bar.com',
 			};
-			const mockUser = {
+			const mockUser = Object.assign(new Person(), {
 				id: '123',
 				email: samlAttributes.email,
 				authIdentities: [
 					{ providerType: 'saml', providerId: samlAttributes.userPrincipalName } as any,
 				],
-			} as any;
+			});
 			vi.spyOn(samlService, 'getAttributesFromLoginResponse').mockResolvedValue({
 				mapped: samlAttributes,
 				raw: {},
 			});
-			vi.mocked(userRepository.findOne).mockResolvedValue(mockUser);
+			authIdentityRepository.findByProviderIdWithUser.mockResolvedValue({
+				user: mockUser,
+			} as any);
 
 			const loginResult = await samlService.handleSamlLogin(mock<express.Request>(), 'post');
 
+			expect(authIdentityRepository.findByProviderIdWithUser).toHaveBeenCalledWith(
+				samlAttributes.userPrincipalName,
+				'saml',
+			);
+			expect(personRepository.findByEmailWithAuthIdentities).not.toHaveBeenCalled();
 			expect(loginResult).toEqual({
 				authenticatedUser: mockUser,
 				attributes: samlAttributes,
 				rawAttributes: {},
 				onboardingRequired: false,
+			});
+		});
+
+		describe('identity hit whose user has another email', () => {
+			const identityUser = Object.assign(new Person(), {
+				id: '123',
+				email: 'foo@bar.com',
+				authIdentities: [],
+			});
+			let updateUserSpy: MockInstance<typeof samlHelpers.updateUserFromSamlAttributes>;
+
+			const loginWithEmail = async (email: string) => {
+				vi.spyOn(samlService, 'getAttributesFromLoginResponse').mockResolvedValue({
+					mapped: { email, firstName: 'Foo', lastName: 'Bar', userPrincipalName: 'foo-upn' },
+					raw: {},
+				});
+				return await samlService.handleSamlLogin(mock<express.Request>(), 'post');
+			};
+
+			beforeEach(() => {
+				authIdentityRepository.findByProviderIdWithUser.mockResolvedValue({
+					user: identityUser,
+				} as any);
+				updateUserSpy = vi.spyOn(samlHelpers, 'updateUserFromSamlAttributes');
+			});
+
+			it('still resolves the user by the identity and reports the email conflict', async () => {
+				const loginResult = await loginWithEmail('Other@bar.com');
+
+				expect(loginResult.authenticatedUser).toBe(identityUser);
+				expect(personRepository.findByEmailWithAuthIdentities).not.toHaveBeenCalled();
+				expect(updateUserSpy).not.toHaveBeenCalled();
+				expect(provisioningService.provisionInstanceRoleForUser).toHaveBeenCalledWith(
+					identityUser,
+					undefined,
+				);
+				expect(logger.warn).toHaveBeenCalledWith(expect.any(String), {
+					userId: '123',
+					providerId: 'foo-upn',
+				});
+				expect(eventService.emit).toHaveBeenCalledWith('user-login-email-conflict', {
+					user: identityUser,
+					authenticationMethod: 'saml',
+					assertedEmail: 'other@bar.com',
+				});
+			});
+
+			it('does not report a conflict when the emails differ only in case', async () => {
+				const loginResult = await loginWithEmail('Foo@Bar.com');
+
+				expect(loginResult.authenticatedUser).toBe(identityUser);
+				expect(logger.warn).not.toHaveBeenCalled();
+				expect(eventService.emit).not.toHaveBeenCalled();
+			});
+		});
+
+		describe('linking an existing user by email', () => {
+			const samlAttributes = {
+				email: 'foo@bar.com',
+				firstName: 'Foo',
+				lastName: 'Bar',
+				userPrincipalName: 'foo-upn',
+			};
+			const existingUser = { id: '123', email: 'foo@bar.com', authIdentities: [] } as any;
+			let updateUserSpy: MockInstance<typeof samlHelpers.updateUserFromSamlAttributes>;
+			let createUserSpy: MockInstance<typeof samlHelpers.createUserFromSamlAttributes>;
+
+			const setEmailVerifiedRequired = () => {
+				type PrivatePrefs = { _samlPreferences: SamlPreferences };
+				(samlService as unknown as PrivatePrefs)._samlPreferences.emailVerifiedRequired = true;
+			};
+
+			const loginWith = async (emailVerified?: string) => {
+				vi.spyOn(samlService, 'getAttributesFromLoginResponse').mockResolvedValue({
+					mapped: { ...samlAttributes, emailVerified },
+					raw: {},
+				});
+				return await samlService.handleSamlLogin(mock<express.Request>(), 'post');
+			};
+
+			beforeEach(() => {
+				vi.mocked(personRepository.findByEmailWithAuthIdentities).mockResolvedValue(existingUser);
+				updateUserSpy = vi
+					.spyOn(samlHelpers, 'updateUserFromSamlAttributes')
+					.mockResolvedValue(existingUser);
+				createUserSpy = vi.spyOn(samlHelpers, 'createUserFromSamlAttributes');
+			});
+
+			it('links the user when the response carries no verification attribute', async () => {
+				const loginResult = await loginWith(undefined);
+
+				expect(loginResult.authenticatedUser).toBe(existingUser);
+				expect(updateUserSpy).toHaveBeenCalledWith(
+					existingUser,
+					expect.objectContaining(samlAttributes),
+				);
+			});
+
+			it('does not link the user when the identity provider marks the email as not verified', async () => {
+				await expect(loginWith('false')).rejects.toThrow(SamlEmailNotVerifiedError);
+
+				expect(updateUserSpy).not.toHaveBeenCalled();
+				expect(createUserSpy).not.toHaveBeenCalled();
+				expect(provisioningService.provisionInstanceRoleForUser).not.toHaveBeenCalled();
+			});
+
+			it('does not link the user when verification is required and the attribute is absent', async () => {
+				setEmailVerifiedRequired();
+
+				await expect(loginWith(undefined)).rejects.toThrow(
+					'Email address is not verified by the identity provider',
+				);
+
+				expect(updateUserSpy).not.toHaveBeenCalled();
+			});
+
+			it('does not link the user when verification is required and the value is unknown', async () => {
+				setEmailVerifiedRequired();
+
+				await expect(loginWith('maybe')).rejects.toThrow(SamlEmailNotVerifiedError);
+
+				expect(updateUserSpy).not.toHaveBeenCalled();
+			});
+
+			it('links the user when verification is required and the identity provider verified the email', async () => {
+				setEmailVerifiedRequired();
+
+				const loginResult = await loginWith(' True ');
+
+				expect(loginResult.authenticatedUser).toBe(existingUser);
+				expect(updateUserSpy).toHaveBeenCalled();
+			});
+
+			it('does not link a user that already has another SAML identity when verification is required', async () => {
+				setEmailVerifiedRequired();
+				vi.mocked(personRepository.findByEmailWithAuthIdentities).mockResolvedValue({
+					...existingUser,
+					authIdentities: [{ providerType: 'saml', providerId: 'another-upn' }],
+				} as any);
+
+				await expect(loginWith(undefined)).rejects.toThrow(SamlEmailNotVerifiedError);
+
+				expect(updateUserSpy).not.toHaveBeenCalled();
+			});
+
+			it('still creates a new user when verification is required and no user has the email', async () => {
+				setEmailVerifiedRequired();
+				vi.mocked(personRepository.findByEmailWithAuthIdentities).mockResolvedValue(null);
+				vi.spyOn(ssoHelpers, 'isSsoJustInTimeProvisioningEnabled').mockReturnValue(true);
+				const newUser = { id: '456', firstName: 'Foo', lastName: 'Bar' } as any;
+				createUserSpy.mockResolvedValue(newUser);
+
+				const loginResult = await loginWith(undefined);
+
+				expect(loginResult.authenticatedUser).toBe(newUser);
+				expect(updateUserSpy).not.toHaveBeenCalled();
 			});
 		});
 
@@ -477,7 +1107,7 @@ describe('SamlService', () => {
 				mapped: samlAttributes,
 				raw: {},
 			});
-			vi.mocked(userRepository.findOne).mockResolvedValue(mockUser);
+			vi.mocked(personRepository.findByEmailWithAuthIdentities).mockResolvedValue(mockUser);
 			vi.spyOn(samlHelpers, 'updateUserFromSamlAttributes').mockResolvedValue(mockUser);
 
 			const loginResult = await samlService.handleSamlLogin(mock<express.Request>(), 'post');
@@ -502,7 +1132,7 @@ describe('SamlService', () => {
 				mapped: samlAttributes,
 				raw: {},
 			});
-			vi.mocked(userRepository.findOne).mockResolvedValue(null);
+			vi.mocked(personRepository.findByEmailWithAuthIdentities).mockResolvedValue(null);
 			vi.spyOn(ssoHelpers, 'isSsoJustInTimeProvisioningEnabled').mockReturnValue(false);
 
 			const loginResult = await samlService.handleSamlLogin(mock<express.Request>(), 'post');
@@ -522,22 +1152,22 @@ describe('SamlService', () => {
 				lastName: '',
 				userPrincipalName: 'foo@bar.com',
 			};
-			const mockUser = mock<User>();
-			mockUser.firstName = '';
-			mockUser.lastName = '';
+			const mockPerson = mock<Person>();
+			mockPerson.firstName = '';
+			mockPerson.lastName = '';
 
 			vi.spyOn(samlService, 'getAttributesFromLoginResponse').mockResolvedValue({
 				mapped: samlAttributes,
 				raw: {},
 			});
-			vi.mocked(userRepository.findOne).mockResolvedValue(null);
-			vi.spyOn(samlHelpers, 'createUserFromSamlAttributes').mockResolvedValue(mockUser);
+			vi.mocked(personRepository.findByEmailWithAuthIdentities).mockResolvedValue(null);
+			vi.spyOn(samlHelpers, 'createUserFromSamlAttributes').mockResolvedValue(mockPerson);
 			vi.spyOn(ssoHelpers, 'isSsoJustInTimeProvisioningEnabled').mockReturnValue(true);
 
 			const loginResult = await samlService.handleSamlLogin(mock<express.Request>(), 'post');
 
 			expect(loginResult).toEqual({
-				authenticatedUser: mockUser,
+				authenticatedUser: mockPerson,
 				attributes: samlAttributes,
 				rawAttributes: {},
 				onboardingRequired: true,
@@ -551,22 +1181,22 @@ describe('SamlService', () => {
 				lastName: 'Doe',
 				userPrincipalName: 'newuser@bar.com',
 			};
-			const mockUser = mock<User>();
-			mockUser.firstName = 'Jane';
-			mockUser.lastName = 'Doe';
+			const mockPerson = mock<Person>();
+			mockPerson.firstName = 'Jane';
+			mockPerson.lastName = 'Doe';
 
 			vi.spyOn(samlService, 'getAttributesFromLoginResponse').mockResolvedValue({
 				mapped: samlAttributes,
 				raw: {},
 			});
-			vi.mocked(userRepository.findOne).mockResolvedValue(null);
-			vi.spyOn(samlHelpers, 'createUserFromSamlAttributes').mockResolvedValue(mockUser);
+			vi.mocked(personRepository.findByEmailWithAuthIdentities).mockResolvedValue(null);
+			vi.spyOn(samlHelpers, 'createUserFromSamlAttributes').mockResolvedValue(mockPerson);
 			vi.spyOn(ssoHelpers, 'isSsoJustInTimeProvisioningEnabled').mockReturnValue(true);
 
 			const loginResult = await samlService.handleSamlLogin(mock<express.Request>(), 'post');
 
 			expect(loginResult).toEqual({
-				authenticatedUser: mockUser,
+				authenticatedUser: mockPerson,
 				attributes: samlAttributes,
 				rawAttributes: {},
 				onboardingRequired: false,
@@ -582,18 +1212,20 @@ describe('SamlService', () => {
 				n8nInstanceRole: 'global:admin',
 				n8nProjectRoles: ['rgjhURvl0rnEQL3v:viewer', 'ussa2R6P7aDtuRaZ:viewer'],
 			};
-			const mockUser = {
+			const mockUser = Object.assign(new Person(), {
 				id: '123',
 				email: samlAttributes.email,
 				authIdentities: [
 					{ providerType: 'saml', providerId: samlAttributes.userPrincipalName } as any,
 				],
-			} as any;
+			});
 			vi.spyOn(samlService, 'getAttributesFromLoginResponse').mockResolvedValue({
 				mapped: samlAttributes,
 				raw: {},
 			});
-			vi.mocked(userRepository.findOne).mockResolvedValue(mockUser);
+			authIdentityRepository.findByProviderIdWithUser.mockResolvedValue({
+				user: mockUser,
+			} as any);
 
 			await samlService.handleSamlLogin(mock<express.Request>(), 'post');
 
@@ -615,13 +1247,13 @@ describe('SamlService', () => {
 				userPrincipalName: 'foo@bar.com',
 			};
 			const rawAttributes = { email: 'foo@bar.com', department: 'engineering', role: 'admin' };
-			const mockUser = {
+			const mockUser = Object.assign(new Person(), {
 				id: '123',
 				email: samlAttributes.email,
 				authIdentities: [
 					{ providerType: 'saml', providerId: samlAttributes.userPrincipalName } as any,
 				],
-			} as any;
+			});
 
 			provisioningService.isExpressionMappingEnabled = vi.fn().mockResolvedValue(true);
 			provisioningService.provisionExpressionMappedRolesForUser = vi
@@ -631,7 +1263,9 @@ describe('SamlService', () => {
 				mapped: samlAttributes,
 				raw: rawAttributes,
 			});
-			vi.mocked(userRepository.findOne).mockResolvedValue(mockUser);
+			authIdentityRepository.findByProviderIdWithUser.mockResolvedValue({
+				user: mockUser,
+			} as any);
 
 			await samlService.handleSamlLogin(mock<express.Request>(), 'post');
 
@@ -651,20 +1285,22 @@ describe('SamlService', () => {
 				userPrincipalName: 'foo@bar.com',
 				n8nInstanceRole: 'global:admin',
 			};
-			const mockUser = {
+			const mockUser = Object.assign(new Person(), {
 				id: '123',
 				email: samlAttributes.email,
 				authIdentities: [
 					{ providerType: 'saml', providerId: samlAttributes.userPrincipalName } as any,
 				],
-			} as any;
+			});
 
 			provisioningService.isExpressionMappingEnabled = vi.fn().mockResolvedValue(false);
 			vi.spyOn(samlService, 'getAttributesFromLoginResponse').mockResolvedValue({
 				mapped: samlAttributes,
 				raw: {},
 			});
-			vi.mocked(userRepository.findOne).mockResolvedValue(mockUser);
+			authIdentityRepository.findByProviderIdWithUser.mockResolvedValue({
+				user: mockUser,
+			} as any);
 
 			await samlService.handleSamlLogin(mock<express.Request>(), 'post');
 
@@ -1492,6 +2128,36 @@ describe('SamlService', () => {
 			expect(samlService.loadFromDbAndApplySamlPreferences).toHaveBeenCalledTimes(2);
 		});
 
+		// The main that turned SAML login off emitted the event. This main only
+		// follows the saved state.
+		test('does not emit sso-login-disabled when it applies SAML login off from another main', async () => {
+			const authenticationMethod = 'userManagement.authenticationMethod';
+			const previousMethod = config.getEnv(authenticationMethod);
+			config.set(authenticationMethod, 'saml');
+			settingsRepository.findOne = vi.fn().mockResolvedValue({
+				...mockConfigFromDB,
+				value: JSON.stringify({ ...mockSamlConfig, loginEnabled: false }),
+			});
+			vi.mocked(ssoHelpers.reloadAuthenticationMethod).mockImplementation(async () => {
+				config.set(authenticationMethod, 'email');
+			});
+			vi.spyOn(ssoHelpers, 'setCurrentAuthenticationMethod').mockResolvedValue();
+			vi.spyOn(samlService, 'loadSamlify').mockResolvedValue(undefined);
+			vi.spyOn(samlService, 'getIdentityProviderInstance').mockReturnValue(
+				mock<IdentityProviderInstance>(),
+			);
+
+			try {
+				await samlService.reload();
+
+				expect(logger.error).not.toHaveBeenCalled();
+				expect(config.getEnv(authenticationMethod)).toBe('email');
+				expect(ssoHelpers.emitSsoLoginDisabled).not.toHaveBeenCalled();
+			} finally {
+				config.set(authenticationMethod, previousMethod);
+			}
+		});
+
 		test('should update GlobalConfig with login status', async () => {
 			vi.spyOn(samlService, 'loadFromDbAndApplySamlPreferences').mockResolvedValue(
 				mockSamlConfig as SamlPreferences,
@@ -1579,7 +2245,7 @@ describe('SamlService', () => {
 
 			expect(result).toBe(validMetadataXml);
 			// The metadata URL is admin-configured, so SSRF protection is disabled.
-			expect(outboundHttp.requests).toHaveBeenCalledWith({ ssrf: 'disabled' });
+			expect(outboundHttp.requests).toHaveBeenCalledWith({ useDefaultSsrfPolicy: 'unsafe' });
 			expect(httpRequest).toHaveBeenCalledWith({
 				url: metadataUrl,
 				method: 'GET',
@@ -1691,6 +2357,101 @@ describe('SamlService', () => {
 				body: req.body,
 				query: req.query,
 			});
+		});
+	});
+
+	describe('getAttributesFromLoginResponse with the settings of a trusted source', () => {
+		const req = { body: {}, query: {} } as express.Request;
+		let createFromMetadata: MockInstance;
+		let serviceProviderInstance: MockProxy<ServiceProviderInstance>;
+		let mapAttributes: MockInstance;
+
+		beforeEach(() => {
+			// The identity provider is its metadata, so an assertion can tell two of them apart.
+			createFromMetadata = vi
+				// eslint-disable-next-line @typescript-eslint/no-explicit-any
+				.spyOn(samlService as any, 'createIdentityProviderFromMetadata')
+				.mockImplementation(async (metadata) => ({ metadata }));
+			serviceProviderInstance = mock<ServiceProviderInstance>();
+			serviceProviderInstance.parseLoginResponse.mockResolvedValue({
+				samlContent: '',
+				extract: {},
+			});
+			vi.spyOn(samlService, 'getServiceProviderInstance').mockReturnValue(serviceProviderInstance);
+			mapAttributes = vi
+				.spyOn(samlHelpers, 'getMappedSamlAttributesFromFlowResult')
+				.mockReturnValue({
+					attributes: {
+						email: 'test@test.com',
+						firstName: 'test',
+						lastName: 'test',
+						userPrincipalName: 'test',
+					},
+					missingAttributes: [],
+					rawAttributes: {},
+				});
+		});
+
+		test('checks the response with the identity provider and the mapping of the source', async () => {
+			const getStoredIdp = vi.spyOn(samlService, 'getIdentityProviderInstance');
+
+			await samlService.getAttributesFromLoginResponse(req, 'post', undefined, sourceSettings);
+
+			expect(getStoredIdp).not.toHaveBeenCalled();
+			expect(serviceProviderInstance.parseLoginResponse).toHaveBeenCalledWith(
+				{ metadata: '<md:EntityDescriptor entityID="https://idp.example.com"/>' },
+				'post',
+				{ body: {}, query: {} },
+			);
+			expect(mapAttributes.mock.calls[0][1]).toEqual({
+				email: 'mail',
+				firstName: 'givenName',
+				lastName: 'sn',
+				userPrincipalName: 'upn',
+			});
+		});
+
+		test('builds the identity provider of the source again only when its metadata changes', async () => {
+			const rotated = { ...sourceSettings, metadata: '<EntityDescriptor rotated/>' };
+
+			await samlService.getAttributesFromLoginResponse(req, 'post', undefined, sourceSettings);
+			await samlService.getAttributesFromLoginResponse(req, 'post', undefined, sourceSettings);
+			await samlService.getAttributesFromLoginResponse(req, 'post', undefined, rotated);
+
+			expect(createFromMetadata.mock.calls).toEqual([
+				['<md:EntityDescriptor entityID="https://idp.example.com"/>'],
+				['<EntityDescriptor rotated/>'],
+			]);
+			expect(serviceProviderInstance.parseLoginResponse).toHaveBeenLastCalledWith(
+				{ metadata: '<EntityDescriptor rotated/>' },
+				'post',
+				{ body: {}, query: {} },
+			);
+		});
+
+		test('refuses the response when the source has no metadata', async () => {
+			Container.set(UrlService, urlService);
+
+			await expect(
+				samlService.getAttributesFromLoginResponse(req, 'post', undefined, {
+					...sourceSettings,
+					metadata: undefined,
+				}),
+			).rejects.toThrow('Invalid SAML metadata: the trusted source has no metadata');
+
+			expect(serviceProviderInstance.parseLoginResponse).not.toHaveBeenCalled();
+		});
+
+		test('refuses the response when the source has no attribute mapping', async () => {
+			// The settings of this instance have a mapping. The login must not use it.
+			await expect(
+				samlService.getAttributesFromLoginResponse(req, 'post', undefined, {
+					...sourceSettings,
+					mapping: undefined,
+				}),
+			).rejects.toThrow('Error fetching SAML Attributes, no Attribute mapping set');
+
+			expect(serviceProviderInstance.parseLoginResponse).not.toHaveBeenCalled();
 		});
 	});
 });

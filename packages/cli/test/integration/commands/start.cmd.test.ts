@@ -24,11 +24,11 @@ import type { INode } from 'n8n-workflow';
 import { ActiveExecutions } from '@/active-executions';
 import { ActiveWorkflowManager } from '@/active-workflow-manager';
 import { Start } from '@/commands/start';
-import { ExecutionService } from '@/executions/execution.service';
+import { CrashLoopRecovery } from '@/crash-loop/crash-loop-recovery';
+import { EnqueuedExecutionRecoveryService } from '@/executions/enqueued-execution-recovery.service';
 import { ExternalHooks } from '@/external-hooks';
-import { N8NCheckpointStorage } from '@/modules/agents/integrations/n8n-checkpoint-storage';
 import { Push } from '@/push';
-import { PubSubEventBus } from '@/scaling/pubsub/pubsub.eventbus';
+import { PubSubEventBus } from '@n8n/backend-services';
 import { DurableScheduler } from '@/scheduling/durable-scheduler';
 import { Server } from '@/server';
 import { OwnershipService } from '@/services/ownership.service';
@@ -55,9 +55,12 @@ mockInstance(ExternalHooks);
 mockInstance(ExecutionsPruningService);
 mockInstance(WorkflowHistoryCompactionService);
 mockInstance(WorkflowStatisticsRollupService);
-mockInstance(N8NCheckpointStorage);
 mockInstance(DurableScheduler);
-mockInstance(ExecutionService).findAllEnqueuedExecutions.mockResolvedValue([]);
+mockInstance(CrashLoopRecovery);
+// Also proves `run()`'s dynamic `.js` import resolves to the same module as this
+// static one - otherwise the mock would silently not apply and the real recovery
+// would query the test DB.
+const enqueuedExecutionRecovery = mockInstance(EnqueuedExecutionRecoveryService);
 
 beforeAll(async () => {
 	await testDb.init();
@@ -80,15 +83,11 @@ afterAll(async () => {
 	const { WorkflowPublicationOutboxConsumer } = await import(
 		'@/workflows/publication/workflow-publication-outbox-consumer.js'
 	);
-	const { WorkflowPublicationOutboxCleanupService } = await import(
-		'@/workflows/publication/workflow-publication-outbox-cleanup.service.js'
-	);
 	const { WorkflowPublicationReconciler } = await import(
 		'@/workflows/publication/workflow-publication-reconciler.service.js'
 	);
 	Container.get(WorkflowPublicationOutboxConsumer).stopPolling();
-	Container.get(WorkflowPublicationOutboxCleanupService).stopCleanup();
-	Container.get(WorkflowPublicationReconciler).stopReconciler();
+	Container.get(WorkflowPublicationReconciler).shutdown();
 	await Container.get(ActiveWorkflowManager).removeAll();
 	await testDb.terminate();
 });
@@ -116,6 +115,7 @@ describe('Start.run() with workflow publication service', () => {
 		// imports — or none at all — leaves the event without a listener).
 		expect(hasWakeUpHandler()).toBe(true);
 		expect(Container.get(PubSubEventBus).listenerCount('workflow-publish-wake-up')).toBe(1);
+		expect(enqueuedExecutionRecovery.recoverEnqueuedExecutions).toHaveBeenCalled();
 
 		// An active, published workflow whose trigger is not yet registered in
 		// memory — the state a wake-up drain must reconcile.
@@ -136,7 +136,7 @@ describe('Start.run() with workflow publication service', () => {
 		);
 
 		const outboxRepository = Container.get(WorkflowPublicationOutboxRepository);
-		await outboxRepository.enqueue(workflow.id, workflow.versionId);
+		await outboxRepository.enqueue(workflow.id, workflow.versionId, 'publish');
 
 		// What a follower's publish triggers on this (leader) instance via Redis.
 		// Re-emitted per retry: a wake-up that lands while a previous drain is

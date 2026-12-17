@@ -4,12 +4,12 @@ import { useRootStore } from '@n8n/stores/useRootStore';
 import { createPinia, setActivePinia } from 'pinia';
 import * as dataTableApi from '@/features/core/dataTable/dataTable.api';
 import { useProjectsStore } from '@/features/collaboration/projects/projects.store';
-import { useSettingsStore } from '@/app/stores/settings.store';
+import { useSettingsStore } from '@n8n/stores/settings.store';
 import type { DataTable } from '@/features/core/dataTable/dataTable.types';
 import { hasPermission } from '@/app/utils/rbac/permissions';
 
 vi.mock('@/features/collaboration/projects/projects.store');
-vi.mock('@/app/stores/settings.store');
+vi.mock('@n8n/stores/settings.store');
 vi.mock('@/app/utils/rbac/permissions', () => ({ hasPermission: vi.fn(() => true) }));
 
 function createTable(data: Partial<DataTable>) {
@@ -716,6 +716,23 @@ describe('dataTable.store', () => {
 		});
 	});
 
+	describe('insertRow', () => {
+		it('should insert a row with the given data', async () => {
+			const mockRow = { id: 1, name: 'Given' };
+			vi.spyOn(dataTableApi, 'insertDataTableRowApi').mockResolvedValue([mockRow]);
+
+			const result = await dataTableStore.insertRow('dt-1', 'p1', { name: 'Given' });
+
+			expect(dataTableApi.insertDataTableRowApi).toHaveBeenCalledWith(
+				rootStore.restApiContext,
+				'dt-1',
+				{ name: 'Given' },
+				'p1',
+			);
+			expect(result).toBe(mockRow);
+		});
+	});
+
 	describe('updateRow', () => {
 		it('should update row data', async () => {
 			vi.spyOn(dataTableApi, 'updateDataTableRowsApi').mockResolvedValue(true);
@@ -750,6 +767,47 @@ describe('dataTable.store', () => {
 				rowIds,
 				projectId,
 			);
+		});
+	});
+
+	describe('downloadDataTableCsv', () => {
+		it('downloads the server Blob with its filename', async () => {
+			const blob = new Blob(['\uFEFFid,name'], { type: 'text/csv;charset=utf-8' });
+			vi.spyOn(dataTableApi, 'downloadDataTableCsvApi').mockResolvedValue({
+				blob,
+				filename: 'Täble.csv',
+			});
+			const createObjectURL = vi.spyOn(URL, 'createObjectURL').mockReturnValue('blob:csv');
+			const revokeObjectURL = vi.spyOn(URL, 'revokeObjectURL').mockImplementation(() => {});
+			const anchor = document.createElement('a');
+			vi.spyOn(document, 'createElement').mockReturnValue(anchor);
+			const click = vi.spyOn(anchor, 'click').mockImplementation(() => {});
+
+			await dataTableStore.downloadDataTableCsv('table-1', 'project-1', false);
+
+			expect(dataTableApi.downloadDataTableCsvApi).toHaveBeenCalledWith(
+				rootStore.restApiContext,
+				'table-1',
+				'project-1',
+				false,
+			);
+			expect(createObjectURL).toHaveBeenCalledWith(blob);
+			expect(click).toHaveBeenCalledOnce();
+			expect(anchor.href).toBe('blob:csv');
+			expect(anchor.download).toBe('Täble.csv');
+			expect(revokeObjectURL).toHaveBeenCalledWith('blob:csv');
+		});
+
+		it('does not start a download when the request fails', async () => {
+			vi.spyOn(dataTableApi, 'downloadDataTableCsvApi').mockRejectedValue(
+				new Error('download failed'),
+			);
+			const createObjectURL = vi.spyOn(URL, 'createObjectURL');
+
+			await expect(dataTableStore.downloadDataTableCsv('table-1', 'project-1')).rejects.toThrow(
+				'download failed',
+			);
+			expect(createObjectURL).not.toHaveBeenCalled();
 		});
 	});
 

@@ -6,13 +6,13 @@
  * LangSmith, and verifies the full pipeline works end-to-end.
  *
  * Pipeline under test:
- *   Agent.generate() → AI SDK (generateText with experimental_telemetry)
+ *   Agent.generate() → AI SDK (generateText with telemetry)
  *     → OTel spans with ai.operationId → LangSmithOTLPSpanProcessor
  *     → LangSmithOTLPTraceExporter → HTTP POST → captured by local server
  */
 import * as http from 'node:http';
 import { afterAll, afterEach, beforeAll, expect, it } from 'vitest';
-import { z } from 'zod';
+import { z } from 'zod/v3';
 
 import { describeIf, getModel } from './helpers';
 import { Agent, LangSmithTelemetry, type Telemetry, type BuiltTelemetry, Tool } from '../../index';
@@ -176,7 +176,7 @@ describe('Telemetry → LangSmith integration', () => {
 				onStart: () => {
 					hookEvents.push('start');
 				},
-				onFinish: () => {
+				onEnd: () => {
 					hookEvents.push('finish');
 				},
 			})

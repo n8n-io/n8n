@@ -15,8 +15,8 @@ import { agentSkillSchema } from './agent-skill.schema';
  * context.
  */
 const InlineAgentToolConfigSchema = z.discriminatedUnion('type', [
-	WorkflowToolJsonConfigSchema.omit({ requireApproval: true }).strict(),
-	NodeToolJsonConfigSchema.omit({ requireApproval: true }).strict(),
+	WorkflowToolJsonConfigSchema.omit({ requireApproval: true, approvalRoute: true }).strict(),
+	NodeToolJsonConfigSchema.omit({ requireApproval: true, approvalRoute: true }).strict(),
 ]);
 
 /**
@@ -35,7 +35,16 @@ const InlineSkillIdSchema = z
 		message: 'Reserved skill id',
 	});
 
-const InlineAgentSkillBodiesSchema = z.record(InlineSkillIdSchema, agentSkillSchema);
+// zod 4 `z.record` drops an own `__proto__` key without checking it, so the key schema above never
+// sees it. Reject it on the raw input instead.
+const InlineAgentSkillBodiesSchema = z
+	.custom<unknown>(
+		(value) => !(typeof value === 'object' && value !== null && Object.hasOwn(value, '__proto__')),
+		{
+			message: 'Reserved skill id',
+		},
+	)
+	.pipe(z.record(InlineSkillIdSchema, agentSkillSchema));
 
 /**
  * The subset of AgentJsonConfig an inline agent may define. Strict on purpose:
@@ -56,7 +65,16 @@ export const InlineAgentJsonConfigSchema = AgentJsonConfigBaseSchema.pick({
 		// don't support — same reason the tool variants above omit
 		// `requireApproval`.
 		mcpServers: AgentJsonConfigBaseSchema.shape.mcpServers.refine(
-			(servers) => (servers ?? []).every((server) => server.approval === undefined),
+			(servers) =>
+				(servers ?? []).every((server) => {
+					const permissions = server.toolPermissions;
+					return (
+						permissions === undefined ||
+						(permissions.categories.read !== 'require_approval' &&
+							permissions.categories.write !== 'require_approval' &&
+							!Object.values(permissions.tools ?? {}).includes('require_approval'))
+					);
+				}),
 			{ message: 'MCP tool approval is not available for inline agents' },
 		),
 	})
@@ -88,7 +106,7 @@ function assertSkillRefIntegrity(
 	for (const [index, ref] of (value.config.skills ?? []).entries()) {
 		if (!Object.hasOwn(bodies, ref.id)) {
 			ctx.addIssue({
-				code: z.ZodIssueCode.custom,
+				code: 'custom',
 				message: `Skill "${ref.id}" is referenced in config.skills but has no body in skills`,
 				path: ['config', 'skills', index, 'id'],
 			});
@@ -98,7 +116,7 @@ function assertSkillRefIntegrity(
 		const existingId = idsByName.get(name.toLowerCase());
 		if (existingId !== undefined) {
 			ctx.addIssue({
-				code: z.ZodIssueCode.custom,
+				code: 'custom',
 				message: `Skill "${ref.id}" has the same name as skill "${existingId}" ("${name}")`,
 				path: ['skills', ref.id, 'name'],
 			});

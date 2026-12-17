@@ -1,6 +1,9 @@
 import { Logger, TypedEmitter } from '@n8n/backend-common';
+import { EventService, ExecutionLedger, toWorkflowStatisticsCount } from '@n8n/backend-services';
 import { DatabaseConfig } from '@n8n/config';
+import type { CrashedExecution } from '@n8n/db';
 import {
+	isPerson,
 	SettingsRepository,
 	StatisticsNames,
 	WorkflowRepository,
@@ -9,7 +12,6 @@ import {
 import { Service } from '@n8n/di';
 import { ensureError } from '@n8n/utils/errors/ensure-error';
 import {
-	isCompletedExecutionStatus,
 	type ExecutionStatus,
 	type INode,
 	type IRun,
@@ -18,74 +20,14 @@ import {
 	type WorkflowExecutionSource,
 } from 'n8n-workflow';
 
-import { EventService } from '@/events/event.service';
 import { UserService } from '@/services/user.service';
 
 import { OwnershipService } from './ownership.service';
 
-const isStatusRootExecution = {
-	success: true,
-	crashed: true,
-	error: true,
-
-	canceled: false,
-	new: false,
-	running: false,
-	unknown: false,
-	waiting: false,
-} satisfies Record<ExecutionStatus, boolean>;
-
-const isModeRootExecution = {
-	cli: true,
-	retry: true,
-	trigger: true,
-	webhook: true,
-	evaluation: true,
-
-	// sub workflows
-	integrated: false,
-
-	// error workflows
-	error: false,
-
-	internal: false,
-
-	manual: false,
-
-	// n8n Chat hub messages
-	chat: false,
-
-	// Agent executions
-	agent: false,
-} satisfies Record<WorkflowExecuteMode, boolean>;
-
-function getStatisticsNameForCompletedRun(
-	runData: IRun,
-	source?: WorkflowExecutionSource,
-): StatisticsNames | null {
-	const isChatExecution = runData.mode === 'chat';
-	if (isChatExecution || !isCompletedExecutionStatus(runData.status)) {
-		return null;
-	}
-
-	// Instance AI verification runs mimic the trigger's execution mode, but they
-	// are test runs on the user's behalf — count them as manual so they never
-	// land in production stats or fire first-production milestones.
-	const isManualExecution = runData.mode === 'manual' || source === 'instance_ai';
-	if (isManualExecution) {
-		return runData.status === 'success'
-			? StatisticsNames.manualSuccess
-			: StatisticsNames.manualError;
-	}
-
-	return runData.status === 'success'
-		? StatisticsNames.productionSuccess
-		: StatisticsNames.productionError;
-}
-
-function isRootExecutionForRun(runData: IRun): boolean {
-	return isModeRootExecution[runData.mode] && isStatusRootExecution[runData.status];
-}
+type CompletedRunOutcome = {
+	mode: WorkflowExecuteMode;
+	status: ExecutionStatus;
+};
 
 type WorkflowStatisticsEvents = {
 	nodeFetchedData: { workflowId: string; node: INode; source?: WorkflowExecutionSource };
@@ -94,6 +36,7 @@ type WorkflowStatisticsEvents = {
 		fullRunData: IRun;
 		source?: WorkflowExecutionSource;
 	};
+	executionsCrashed: { executions: CrashedExecution[] };
 };
 
 @Service()
@@ -107,6 +50,7 @@ export class WorkflowStatisticsService extends TypedEmitter<WorkflowStatisticsEv
 		private readonly settingsRepository: SettingsRepository,
 		private readonly workflowRepository: WorkflowRepository,
 		private readonly databaseConfig: DatabaseConfig,
+		private readonly executionLedger: ExecutionLedger,
 	) {
 		super({ captureRejections: true });
 		if ('SKIP_STATISTICS_EVENTS' in process.env) return;
@@ -120,6 +64,18 @@ export class WorkflowStatisticsService extends TypedEmitter<WorkflowStatisticsEv
 			async ({ workflowData, fullRunData, source }) =>
 				await this.workflowExecutionCompleted(workflowData, fullRunData, source),
 		);
+		this.on('executionsCrashed', async ({ executions }) => {
+			// Record one at a time, to keep a large sweep within the database connection pool.
+			for (const { workflowId, workflowName, mode, startedAt } of executions) {
+				await this.recordExecutionOutcome({
+					workflowId,
+					workflowName,
+					mode,
+					status: 'crashed',
+					startedAt,
+				});
+			}
+		});
 	}
 
 	async workflowExecutionCompleted(
@@ -127,15 +83,68 @@ export class WorkflowStatisticsService extends TypedEmitter<WorkflowStatisticsEv
 		runData: IRun,
 		source?: WorkflowExecutionSource,
 	): Promise<void> {
-		const statisticsName = getStatisticsNameForCompletedRun(runData, source);
-
-		// Instance AI runs mimic trigger modes but are not root production runs.
-		const isRoot = source !== 'instance_ai' && isRootExecutionForRun(runData);
-
-		if (!statisticsName) return;
+		const counted = toWorkflowStatisticsCount(runData, source);
+		if (!counted) return;
 
 		const workflowId = workflowData.id;
 		if (!workflowId) return;
+
+		await this.recordCompletedRun({
+			statisticsName: counted.name,
+			workflowId,
+			workflowName: workflowData.name,
+			isRoot: counted.isRoot,
+			firstEventMs: runData.startedAt.getTime(),
+		});
+	}
+
+	private async recordExecutionOutcome({
+		workflowId,
+		workflowName,
+		mode,
+		status,
+		startedAt,
+	}: {
+		workflowId: string;
+		workflowName?: string;
+		startedAt: Date | null;
+	} & CompletedRunOutcome): Promise<void> {
+		// Contain every failure: this runs from an emitter listener that captures
+		// rejections and has no `error` handler, so a rejection would end the process.
+		try {
+			const counted = toWorkflowStatisticsCount({ mode, status, startedAt });
+			if (!counted) return;
+
+			await this.recordCompletedRun({
+				statisticsName: counted.name,
+				workflowId,
+				workflowName,
+				isRoot: counted.isRoot,
+				firstEventMs: Date.now(),
+			});
+		} catch (error) {
+			this.logger.error('Failed to record the outcome of an execution', {
+				workflowId,
+				error: ensureError(error),
+			});
+		}
+	}
+
+	private async recordCompletedRun({
+		statisticsName,
+		workflowId,
+		workflowName,
+		isRoot,
+		firstEventMs,
+	}: {
+		statisticsName: StatisticsNames;
+		workflowId: string;
+		workflowName?: string;
+		isRoot: boolean;
+		firstEventMs: number;
+	}): Promise<void> {
+		// With the ledger on, its fold step writes these counters. Both writers would count twice.
+		if (this.executionLedger.isEnabled) return;
 
 		let upsertResult: Awaited<ReturnType<WorkflowStatisticsRepository['upsertWorkflowStatistics']>>;
 
@@ -145,12 +154,7 @@ export class WorkflowStatisticsService extends TypedEmitter<WorkflowStatisticsEv
 			 * whereas in SQLite we upsert directly.
 			 */
 			if (this.databaseConfig.type === 'postgresdb') {
-				await this.repository.appendIncrement(
-					statisticsName,
-					workflowId,
-					isRoot,
-					workflowData.name,
-				);
+				await this.repository.appendIncrement(statisticsName, workflowId, isRoot, workflowName);
 				return;
 			}
 
@@ -158,7 +162,7 @@ export class WorkflowStatisticsService extends TypedEmitter<WorkflowStatisticsEv
 				statisticsName,
 				workflowId,
 				isRoot,
-				workflowData.name,
+				workflowName,
 			);
 		} catch (error) {
 			this.logger.error('Failed to record workflow statistic', { error: ensureError(error) });
@@ -171,8 +175,8 @@ export class WorkflowStatisticsService extends TypedEmitter<WorkflowStatisticsEv
 			await this.emitFirstOccurrenceEvent(
 				statisticsName,
 				workflowId,
-				workflowData.name ?? null,
-				runData.startedAt.getTime(),
+				workflowName ?? null,
+				firstEventMs,
 			);
 		} catch (error) {
 			this.logger.debug('Failed to emit workflow statistics milestone', {
@@ -213,7 +217,7 @@ export class WorkflowStatisticsService extends TypedEmitter<WorkflowStatisticsEv
 			const owner = await this.ownershipService.getPersonalProjectOwnerCached(project.id);
 			userId = owner?.id ?? null;
 
-			if (owner && !owner.settings?.userActivated) {
+			if (owner && isPerson(owner) && !owner.settings?.userActivated) {
 				await this.userService.updateSettings(owner.id, {
 					firstSuccessfulWorkflowId: workflowId,
 					userActivated: true,
@@ -254,16 +258,18 @@ export class WorkflowStatisticsService extends TypedEmitter<WorkflowStatisticsEv
 
 		owner ??= await this.ownershipService.getInstanceOwner();
 
-		await this.settingsRepository.save({
-			key: 'instance.firstProductionFailure',
-			value: JSON.stringify({
+		const isFirstFailure = await this.settingsRepository.insertIfAbsent(
+			'instance.firstProductionFailure',
+			JSON.stringify({
 				workflowId,
 				projectId: project.id,
 				userId: owner.id,
 				timestamp: timestampMs,
 			}),
-			loadOnStartup: false,
-		});
+		);
+		if (!isFirstFailure) {
+			return;
+		}
 
 		this.eventService.emit('instance-first-production-workflow-failed', {
 			projectId: project.id,

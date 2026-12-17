@@ -1,14 +1,17 @@
+import type { InstanceAiRunDebugResponse } from '@n8n/api-types';
 import type { Mock, MockedFunction } from 'vitest';
 import { vi } from 'vitest';
 
 vi.mock('../../src/utils/eval-agents', () => ({
 	createEvalAgent: vi.fn(),
 	EPHEMERAL_CACHE: {},
-	SONNET_MODEL: 'test-sonnet-model',
+	JUDGE_MODEL: 'test-sonnet-model',
 }));
 
 import { createEvalAgent } from '../../src/utils/eval-agents';
 import { verifyBuildExpectations } from '../build-expectations/verifier';
+import { AGENT_RUNTIME_EXPECTATIONS_VERIFY_PROMPT } from '../system-prompts/agent-runtime-expectations-verify';
+import { BUILD_EXPECTATIONS_VERIFY_PROMPT } from '../system-prompts/build-expectations-verify';
 import type { ConversationMetrics, TranscriptTurn } from '../types';
 
 const mockCreateEvalAgent = createEvalAgent as MockedFunction<typeof createEvalAgent>;
@@ -171,6 +174,164 @@ describe('verifyBuildExpectations', () => {
 		expect(buildBlock.providerOptions).toEqual({});
 	});
 
+	it('renders the build-wide token total when run debug is captured', async () => {
+		const generate: GenerateMock = vi.fn<GenerateFn>().mockResolvedValue({
+			structuredOutput: { results: [{ index: 0, pass: true, reason: 'ok' }] },
+		});
+		mockJudge(generate);
+
+		const runDebug: InstanceAiRunDebugResponse[] = [
+			{
+				threadId: 't1',
+				runId: 'r1',
+				startedAt: 0,
+				workflowCode: [],
+				steps: [
+					{ stepNumber: 0, output: { usage: { inputTokens: 100, outputTokens: 20 } } },
+					{ stepNumber: 1, output: { usage: { inputTokens: 300, outputTokens: 40 } } },
+				],
+			},
+		];
+		await verifyBuildExpectations(['expectation zero'], { transcript: TRANSCRIPT, runDebug });
+
+		const sentMessages = JSON.stringify(generate.mock.calls[0]?.[0]);
+		expect(sentMessages).toContain('Token usage totals');
+		expect(sentMessages).toContain(
+			'Total: 400 tokens in / 60 tokens out across 2 LLM steps, 1 run',
+		);
+		expect(sentMessages).toContain('Cache: 0 tokens read / 0 tokens written');
+		// The opening step alone, separable from what the turns added.
+		expect(sentMessages).toContain('Opening step: 100 input tokens on the first LLM call');
+	});
+
+	it('counts OpenAI cache hits reported only through provider metadata', async () => {
+		const generate: GenerateMock = vi.fn<GenerateFn>().mockResolvedValue({
+			structuredOutput: { results: [{ index: 0, pass: true, reason: 'ok' }] },
+		});
+		mockJudge(generate);
+
+		const runDebug: InstanceAiRunDebugResponse[] = [
+			{
+				threadId: 't1',
+				runId: 'run-1',
+				startedAt: 0,
+				workflowCode: [],
+				steps: [
+					{
+						stepNumber: 0,
+						output: {
+							usage: { inputTokens: 100, outputTokens: 20 },
+							providerMetadata: { openai: { cachedPromptTokens: 80 } },
+						},
+					},
+				],
+			},
+		];
+		await verifyBuildExpectations(['expectation zero'], { transcript: TRANSCRIPT, runDebug });
+
+		const sentMessages = JSON.stringify(generate.mock.calls[0]?.[0]);
+		expect(sentMessages).toContain('Cache: 80 tokens read / 0 tokens written');
+	});
+
+	it('sums cache read/write tokens across steps, from the nested inputTokenDetails shape', async () => {
+		const generate: GenerateMock = vi.fn<GenerateFn>().mockResolvedValue({
+			structuredOutput: { results: [{ index: 0, pass: true, reason: 'ok' }] },
+		});
+		mockJudge(generate);
+
+		const runDebug: InstanceAiRunDebugResponse[] = [
+			{
+				threadId: 't1',
+				runId: 'r1',
+				startedAt: 0,
+				workflowCode: [],
+				steps: [
+					{
+						stepNumber: 0,
+						output: {
+							usage: {
+								inputTokens: 100,
+								outputTokens: 20,
+								inputTokenDetails: { cacheReadTokens: 8000, cacheWriteTokens: 0 },
+							},
+						},
+					},
+					{
+						stepNumber: 1,
+						output: {
+							usage: {
+								inputTokens: 300,
+								outputTokens: 40,
+								inputTokenDetails: { cacheReadTokens: 0, cacheWriteTokens: 2500 },
+							},
+						},
+					},
+				],
+			},
+		];
+		await verifyBuildExpectations(['expectation zero'], { transcript: TRANSCRIPT, runDebug });
+
+		const sentMessages = JSON.stringify(generate.mock.calls[0]?.[0]);
+		expect(sentMessages).toContain('Cache: 8000 tokens read / 2500 tokens written');
+	});
+
+	it('renders the observation rows so an expectation can grade the summary itself', async () => {
+		// The point of reading the rows: without them a memory case can only check the
+		// agent's reply, which passes just as well on a lucky guess.
+		const generate: GenerateMock = vi.fn<GenerateFn>().mockResolvedValue({
+			structuredOutput: { results: [{ index: 0, pass: true, reason: 'ok' }] },
+		});
+		mockJudge(generate);
+
+		await verifyBuildExpectations(['memory kept the node decision'], {
+			transcript: TRANSCRIPT,
+			threadMemory: {
+				observations: [
+					{
+						marker: 'critical',
+						text: 'Posting via HTTP Request, not the Slack node',
+						tokenCount: 9,
+					},
+					{ marker: 'info', text: 'Timezone America/New_York', tokenCount: 4 },
+				],
+				cursor: { lastObservedMessageId: 'm137', lastObservedAt: '2020-01-01T00:00:00.000Z' },
+			},
+		});
+
+		const sent = JSON.stringify(generate.mock.calls[0]?.[0]);
+		expect(sent).toContain('Observational memory after compaction');
+		expect(sent).toContain('[CRITICAL] Posting via HTTP Request, not the Slack node');
+		expect(sent).toContain('[INFO] Timezone America/New_York');
+	});
+
+	it('says so when memory never compacted, rather than showing an empty block', async () => {
+		const generate: GenerateMock = vi.fn<GenerateFn>().mockResolvedValue({
+			structuredOutput: { results: [{ index: 0, pass: true, reason: 'ok' }] },
+		});
+		mockJudge(generate);
+
+		await verifyBuildExpectations(['anything'], {
+			transcript: TRANSCRIPT,
+			threadMemory: { observations: [], cursor: null },
+		});
+
+		expect(JSON.stringify(generate.mock.calls[0]?.[0])).toContain(
+			'observational memory has not compacted this conversation',
+		);
+	});
+
+	it('falls back to a placeholder when no run debug was captured', async () => {
+		const generate: GenerateMock = vi.fn<GenerateFn>().mockResolvedValue({
+			structuredOutput: { results: [{ index: 0, pass: true, reason: 'ok' }] },
+		});
+		mockJudge(generate);
+
+		await verifyBuildExpectations(['expectation zero'], { transcript: TRANSCRIPT });
+
+		const sentMessages = JSON.stringify(generate.mock.calls[0]?.[0]);
+		expect(sentMessages).toContain('(no run debug captured)');
+	});
+
 	it('sends only the workflow block when there is no artifact context', async () => {
 		const generate: GenerateMock = vi.fn<GenerateFn>().mockResolvedValue({
 			structuredOutput: { results: [{ index: 0, pass: true, reason: 'ok' }] },
@@ -186,5 +347,76 @@ describe('verifyBuildExpectations', () => {
 		const [buildBlock] = messages[0].content;
 		expect(buildBlock.text).toContain('(no workflow built)');
 		expect(buildBlock.text).not.toContain('## Agent');
+	});
+
+	describe("with subject 'agent-runtime'", () => {
+		function judgeOk(): GenerateMock {
+			const generate: GenerateMock = vi.fn<GenerateFn>().mockResolvedValue({
+				structuredOutput: { results: [{ index: 0, pass: true, reason: 'ok' }] },
+			});
+			mockJudge(generate);
+			return generate;
+		}
+
+		it('judges with the agent-runtime instructions, and the builder keeps its own', async () => {
+			judgeOk();
+			await verifyBuildExpectations(['quotes the price'], {
+				transcript: TRANSCRIPT,
+				subject: 'agent-runtime',
+			});
+			await verifyBuildExpectations(['asked first'], { transcript: TRANSCRIPT });
+
+			const [runtimeCall, builderCall] = mockCreateEvalAgent.mock.calls;
+			expect(runtimeCall?.[1].instructions).toBe(AGENT_RUNTIME_EXPECTATIONS_VERIFY_PROMPT);
+			expect(builderCall?.[1].instructions).toBe(BUILD_EXPECTATIONS_VERIFY_PROMPT);
+		});
+
+		it('sends the Agent context and the transcript, without the workflow, metrics, or token sections', async () => {
+			const generate = judgeOk();
+
+			await verifyBuildExpectations(['quotes the price'], {
+				transcript: TRANSCRIPT,
+				artifactContext: '## Agent under test\n\nSupport agent',
+				subject: 'agent-runtime',
+			});
+
+			const [messages] = generate.mock.calls[0] as [
+				Array<{ content: Array<{ text: string; providerOptions?: unknown }> }>,
+				unknown,
+			];
+			const [agentBlock, conversationBlock] = messages[0].content;
+			expect(agentBlock.text).toBe('## Agent under test\n\nSupport agent');
+			expect(agentBlock.providerOptions).toEqual({});
+			const sent = JSON.stringify(messages);
+			expect(conversationBlock.text).toContain('User: #general');
+			expect(conversationBlock.text).toContain('0. quotes the price');
+			expect(sent).not.toContain('(no workflow built)');
+			expect(sent).not.toContain('ground truth');
+			expect(sent).not.toContain('(no run debug captured)');
+		});
+
+		it('caches only the stable Agent context, not the per-scenario run context', async () => {
+			const generate = judgeOk();
+
+			await verifyBuildExpectations(['quotes the price'], {
+				transcript: TRANSCRIPT,
+				artifactContext: '## Agent under test',
+				scenarioContext: '## Scenario run',
+				subject: 'agent-runtime',
+			});
+
+			const [messages] = generate.mock.calls[0] as [
+				Array<{ content: Array<{ text: string; providerOptions?: unknown }> }>,
+				unknown,
+			];
+			const [agentBlock, scenarioBlock] = messages[0].content;
+			expect(agentBlock).toEqual({
+				type: 'text',
+				text: '## Agent under test',
+				providerOptions: {},
+			});
+			expect(scenarioBlock.text).toContain('## Scenario run');
+			expect(scenarioBlock.providerOptions).toBeUndefined();
+		});
 	});
 });

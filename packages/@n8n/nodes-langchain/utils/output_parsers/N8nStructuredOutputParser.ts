@@ -3,7 +3,7 @@ import { StructuredOutputParser } from '@langchain/classic/output_parsers';
 import get from 'lodash/get';
 import type { ISupplyDataFunctions } from 'n8n-workflow';
 import { NodeConnectionTypes, NodeOperationError } from 'n8n-workflow';
-import { z } from 'zod';
+import { z } from 'zod/v3';
 
 import { logAiEvent } from '@n8n/ai-utilities';
 import { unwrapNestedOutput } from '../helpers';
@@ -84,7 +84,7 @@ export class N8nStructuredOutputParser extends StructuredOutputParser<
 			return result;
 		} catch (e) {
 			const isEmptyOutput =
-				(typeof text === 'string' && text.trim() === '{}') ||
+				(typeof text === 'string' && ['', '{}'].includes(text.trim())) ||
 				(e instanceof z.ZodError &&
 					e.issues?.[0] &&
 					e.issues?.[0].code === 'invalid_type' &&

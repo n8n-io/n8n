@@ -2,7 +2,7 @@ import type { INode, ISupplyDataFunctions } from 'n8n-workflow';
 import { NodeConnectionTypes } from 'n8n-workflow';
 import type { Mocked } from 'vitest';
 import { mock } from 'vitest-mock-extended';
-import { z } from 'zod';
+import { z } from 'zod/v3';
 
 import { N8nStructuredOutputParser } from './N8nStructuredOutputParser';
 
@@ -277,7 +277,7 @@ describe('N8nStructuredOutputParser', () => {
 			);
 		});
 
-		it('should handle empty output', async () => {
+		it.each(['{}', ''])('should handle empty output %j', async (emptyOutput) => {
 			const schema = z.object({
 				output: z.object({
 					message: z.string(),
@@ -285,8 +285,6 @@ describe('N8nStructuredOutputParser', () => {
 			});
 
 			const parser = new N8nStructuredOutputParser(mockContext, schema);
-
-			const emptyOutput = '{}';
 
 			await expect(parser.parse(emptyOutput)).rejects.toThrow(
 				'The AI model returned an empty response to the Structured Output Parser',

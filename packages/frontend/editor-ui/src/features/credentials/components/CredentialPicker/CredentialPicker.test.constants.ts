@@ -196,10 +196,9 @@ export const TEST_CREDENTIAL_TYPES: ICredentialTypeMap = {
 			dark: 'icons/n8n-nodes-base/dist/nodes/OpenAi/openai.dark.svg',
 		},
 		supportedNodes: [
-			'n8n-nodes-base.openAi',
+			'@n8n/n8n-nodes-langchain.openAi',
 			'@n8n/n8n-nodes-langchain.embeddingsOpenAi',
 			'@n8n/n8n-nodes-langchain.lmChatOpenAi',
-			'@n8n/n8n-nodes-langchain.lmOpenAi',
 		],
 	},
 	supabaseApi: {
@@ -290,7 +289,7 @@ export const TEST_CREDENTIAL_TYPES: ICredentialTypeMap = {
 			},
 			{
 				displayName:
-					'If you get an Invalid Scopes error, make sure you add the correct one <a target="_blank" href="https://docs.n8n.io/integrations/builtin/credentials/slack/#using-oauth">here</a> to your Slack integration',
+					'If you get an Invalid Scopes error, make sure you add the correct one <a target="_blank" href="https://docs.n8n.io/integrations/builtin/credentials/slack/#using-oauth2">here</a> to your Slack integration',
 				name: 'notice',
 				type: 'notice',
 				default: '',

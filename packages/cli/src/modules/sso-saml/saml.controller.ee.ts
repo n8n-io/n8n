@@ -1,4 +1,5 @@
 import { SamlAcsDto, SamlPreferences, SamlToggleDto } from '@n8n/api-types';
+import { EventService, UrlService } from '@n8n/backend-services';
 import { InstanceSettingsLoaderConfig } from '@n8n/config';
 import { AuthenticatedRequest } from '@n8n/db';
 import { Get, Post, RestController, GlobalScope, Body } from '@n8n/decorators';
@@ -9,15 +10,20 @@ import type { PostBindingContext } from 'samlify/types/src/entity';
 import url from 'url';
 
 import { AuthService } from '@/auth/auth.service';
-import { AuthError } from '@/errors/response-errors/auth.error';
-import { ForbiddenError } from '@/errors/response-errors/forbidden.error';
-import { EventService } from '@/events/event.service';
+import { AuthError, ForbiddenError } from '@n8n/errors';
+import { validateRedirectUrl } from '@n8n/utils/validate-redirect-url';
+import type { LoginFailureReason } from '@/events/maps/relay.event-map';
+import { SSO_ACCESS_DENIED_REDIRECT_PATH } from '@/modules/provisioning.ee/constants';
+import { SsoAccessDeniedError } from '@/modules/provisioning.ee/errors/sso-access-denied.error';
 import { AuthlessRequest } from '@/requests';
 import { sendErrorResponse } from '@/response-helper';
-import { UrlService } from '@/services/url.service';
 import { isSamlLicensedAndEnabled } from '@/sso.ee/sso-helpers';
-import { validateRedirectUrl } from '@/utils/validate-redirect-url';
+import { isSsoLoginThroughTrustedSourceEnabled } from '@/sso.ee/sso-trusted-source-flag';
+import { getChangedFields } from '@/utils/changed-fields';
 
+import { SamlEmailNotVerifiedError } from './errors/saml-email-not-verified.error';
+import { SamlLoginDisabledError } from './errors/saml-login-disabled.error';
+import { SamlResponseRejectedError } from './errors/saml-response-rejected.error';
 import {
 	samlLicensedAndEnabledMiddleware,
 	samlLicensedMiddleware,
@@ -31,6 +37,19 @@ import {
 } from './service-provider.ee';
 import type { SamlLoginBinding } from './types';
 import { getInitSSOFormView } from './views/init-sso-post';
+
+/**
+ * The bounded reason telemetry reports for a SAML sign-in the service refused. A `ForbiddenError`
+ * covers the role mapping that grants no access and an account that may not sign in through SAML.
+ * `email_not_verified` is the refused link to an existing user by email.
+ */
+function samlLoginFailureReason(error: unknown): LoginFailureReason {
+	if (error instanceof SamlEmailNotVerifiedError) return 'email_not_verified';
+	if (error instanceof ForbiddenError) return 'access_denied';
+	if (error instanceof SamlLoginDisabledError) return 'sso_login_disabled';
+	if (error instanceof SamlResponseRejectedError && error.category) return error.category;
+	return 'other';
+}
 
 @RestController('/sso/saml')
 export class SamlController {
@@ -69,14 +88,22 @@ export class SamlController {
 	 */
 	@Post('/config', { middlewares: [samlLicensedMiddleware] })
 	@GlobalScope('saml:manage')
-	async configPost(_req: AuthenticatedRequest, _res: Response, @Body payload: SamlPreferences) {
+	async configPost(req: AuthenticatedRequest, _res: Response, @Body payload: SamlPreferences) {
 		if (this.instanceSettingsLoaderConfig.ssoManagedByEnv) {
 			throw new ForbiddenError(
 				'SSO configuration is managed via environment variables and cannot be modified through the API',
 			);
 		}
+		const previous = this.samlService.samlPreferences;
 		const result = await this.samlService.setSamlPreferences(payload);
 		if (!result) return;
+		this.eventService.emit('sso-settings-updated', {
+			user: req.user,
+			protocol: 'saml',
+			loginEnabled: result.loginEnabled ?? false,
+			fieldsChanged: getChangedFields(previous, result),
+			publicApi: false,
+		});
 		return {
 			...result,
 			signingPrivateKey: result.signingPrivateKey ? CREDENTIAL_BLANKING_VALUE : undefined,
@@ -89,7 +116,7 @@ export class SamlController {
 	@Post('/config/toggle', { middlewares: [samlLicensedMiddleware] })
 	@GlobalScope('saml:manage')
 	async toggleEnabledPost(
-		_req: AuthenticatedRequest,
+		req: AuthenticatedRequest,
 		res: Response,
 		@Body { loginEnabled }: SamlToggleDto,
 	) {
@@ -98,7 +125,15 @@ export class SamlController {
 				'SSO configuration is managed via environment variables and cannot be modified through the API',
 			);
 		}
+		const wasEnabled = this.samlService.samlPreferences.loginEnabled ?? false;
 		await this.samlService.setSamlPreferences({ loginEnabled });
+		this.eventService.emit('sso-settings-updated', {
+			user: req.user,
+			protocol: 'saml',
+			loginEnabled,
+			fieldsChanged: wasEnabled === loginEnabled ? [] : ['loginEnabled'],
+			publicApi: false,
+		});
 		return res.sendStatus(200);
 	}
 
@@ -122,6 +157,11 @@ export class SamlController {
 	 * Handles the ACS endpoint for both GET and POST requests
 	 * Available if SAML is licensed, even if not enabled to run connection tests
 	 * For test connections, returns status 202 if SAML is not enabled
+	 *
+	 * With `N8N_ENV_FEAT_SSO_TRUSTED_SOURCE`, the trusted source decides a login: a response is
+	 * refused with 401 when SAML login is off or no source holds it. After a start that could not
+	 * store the SAML settings as a trusted source, the login reads the settings as before. A
+	 * connection test does not change.
 	 */
 	private async acsHandler(
 		req: AuthlessRequest,
@@ -129,6 +169,8 @@ export class SamlController {
 		binding: SamlLoginBinding,
 		payload: SamlAcsDto = {},
 	) {
+		const throughTrustedSource =
+			!isConnectionTestRequest(payload) && isSsoLoginThroughTrustedSourceEnabled();
 		try {
 			let metadataOverride: string | undefined;
 			if (isConnectionTestRequest(payload)) {
@@ -137,7 +179,12 @@ export class SamlController {
 					metadataOverride = await this.samlService.consumePendingTestConfig(testId);
 				}
 			}
-			const loginResult = await this.samlService.handleSamlLogin(req, binding, metadataOverride);
+			const loginResult = throughTrustedSource
+				? await this.samlService.handleSamlLoginThroughTrustedSource(req, binding)
+				: {
+						...(await this.samlService.handleSamlLogin(req, binding, metadataOverride)),
+						ssoLoginPath: 'settings' as const,
+					};
 			// if RelayState is set to the test connection Url, this is a test connection
 			if (isConnectionTestRequest(payload)) {
 				const rawAttributesJson = JSON.stringify(loginResult.rawAttributes ?? {}, null, 2);
@@ -155,14 +202,15 @@ export class SamlController {
 				}
 			}
 			if (loginResult.authenticatedUser) {
-				this.eventService.emit('user-logged-in', {
-					user: loginResult.authenticatedUser,
-					authenticationMethod: 'saml',
-				});
-
 				// Only sign in user if SAML is enabled, otherwise treat as test connection
 				if (isSamlLicensedAndEnabled()) {
 					this.authService.issueCookie(res, loginResult.authenticatedUser, true, req.browserId);
+					// Reported after the cookie: a response that only tests the connection is no sign-in.
+					this.eventService.emit('user-logged-in', {
+						user: loginResult.authenticatedUser,
+						authenticationMethod: 'saml',
+						ssoLoginPath: loginResult.ssoLoginPath,
+					});
 
 					if (loginResult.onboardingRequired) {
 						return res.redirect(this.urlService.getInstanceBaseUrl() + '/saml/onboarding');
@@ -173,12 +221,15 @@ export class SamlController {
 						return res.redirect(this.urlService.getInstanceBaseUrl() + safeRedirectUrl);
 					}
 				} else {
+					// SAML login went off after the source allowed this response.
+					if (throughTrustedSource) throw new SamlLoginDisabledError();
 					return res.status(202).send(loginResult.attributes);
 				}
 			}
 			this.eventService.emit('user-login-failed', {
 				userEmail: loginResult.attributes.email ?? 'unknown',
 				authenticationMethod: 'saml',
+				reasonCode: 'authentication_failed',
 			});
 			// Need to manually send the error response since we're using templates
 			return sendErrorResponse(res, new AuthError('SAML Authentication failed'));
@@ -187,9 +238,16 @@ export class SamlController {
 				return res.render('saml-connection-test-failed', { message: (error as Error).message });
 			}
 			this.eventService.emit('user-login-failed', {
-				userEmail: 'unknown',
+				userEmail: error instanceof SamlEmailNotVerifiedError ? error.email : 'unknown',
 				authenticationMethod: 'saml',
+				reason: (error as Error).message,
+				reasonCode: samlLoginFailureReason(error),
 			});
+			// A login denied by role mapping is not a failure to authenticate: send the
+			// user to the sign-in page, which explains they have no access.
+			if (error instanceof SsoAccessDeniedError) {
+				return res.redirect(this.urlService.getInstanceBaseUrl() + SSO_ACCESS_DENIED_REDIRECT_PATH);
+			}
 			// Need to manually send the error response since we're using templates
 			return sendErrorResponse(
 				res,
@@ -208,6 +266,7 @@ export class SamlController {
 		try {
 			const refererUrl = req.headers.referer;
 			if (refererUrl) {
+				// oxlint-disable-next-line typescript/no-deprecated
 				const parsedUrl = url.parse(refererUrl);
 				if (parsedUrl?.query) {
 					const parsedQueryParams = querystring.parse(parsedUrl.query);
@@ -256,7 +315,9 @@ export class SamlController {
 		if (result?.binding === 'redirect') {
 			return result.context.context;
 		} else if (result?.binding === 'post') {
-			return res.send(getInitSSOFormView(result.context as PostBindingContext));
+			return res.send(
+				getInitSSOFormView(result.context as PostBindingContext, res.locals.cspNonce),
+			);
 		} else {
 			throw new AuthError('SAML redirect failed, please check your SAML configuration.');
 		}
@@ -267,7 +328,9 @@ export class SamlController {
 		if (result?.binding === 'redirect') {
 			return result.context.context;
 		} else if (result?.binding === 'post') {
-			return res.send(getInitSSOFormView(result.context as PostBindingContext));
+			return res.send(
+				getInitSSOFormView(result.context as PostBindingContext, res.locals.cspNonce),
+			);
 		} else {
 			throw new AuthError('SAML redirect failed, please check your SAML configuration.');
 		}

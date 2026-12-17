@@ -13,7 +13,12 @@ import {
 } from './helpers';
 import type { McpServerConfig } from '@n8n/config';
 import { Container } from '@n8n/di';
+import type { Client } from '@modelcontextprotocol/sdk/client/index.js';
+import type { Server } from '@modelcontextprotocol/sdk/server/index.js';
+import type { CredentialCheckResult, ExecutionAdmissionResult } from 'n8n-workflow';
+import { z } from 'zod/v3';
 
+import { createCallTool } from '../../McpClientTool/utils';
 import { QueuedExecutionStrategy } from '../execution/QueuedExecutionStrategy';
 import { McpServer } from '../McpServer';
 import { InMemorySessionStore } from '../session/InMemorySessionStore';
@@ -34,6 +39,83 @@ describe('McpServer', () => {
 		setEvictionConfig(60 * 60 * 1000, 5 * 60 * 1000);
 		mockLogger = createMockLogger();
 		mcpServer = McpServer.instance(mockLogger);
+	});
+
+	describe('tools/list schema dialect', () => {
+		const sessionId = 'dialect-session';
+
+		const toolWithTuple = () =>
+			createMockTool('with_tuple', {
+				schema: z.object({ range: z.tuple([z.number(), z.number()]).rest(z.number()) }),
+			});
+
+		type ListToolsHandler = (
+			request: unknown,
+			extra: { sessionId?: string },
+		) => { tools: Array<{ name: string; inputSchema: Record<string, unknown> }> };
+
+		async function advertisedTools() {
+			const server = createMockServer();
+			const internals = mcpServer as unknown as {
+				sessionManager: SessionManager;
+				setupHandlers(server: unknown): void;
+			};
+
+			await internals.sessionManager.registerSession(
+				sessionId,
+				server,
+				createMockTransport(sessionId, 'streamableHttp'),
+				[toolWithTuple()],
+			);
+			internals.setupHandlers(server);
+
+			const listTools = server.setRequestHandler.mock.calls[0][1] as unknown as ListToolsHandler;
+			return listTools({}, { sessionId }).tools;
+		}
+
+		it('declares JSON Schema 2020-12', async () => {
+			const [tool] = await advertisedTools();
+
+			expect(tool.inputSchema.$schema).toBe('https://json-schema.org/draft/2020-12/schema');
+		});
+
+		it('advertises tuples with the 2020-12 keywords', async () => {
+			const [tool] = await advertisedTools();
+
+			expect(tool.inputSchema.properties).toMatchObject({
+				range: {
+					type: 'array',
+					prefixItems: [{ type: 'number' }, { type: 'number' }],
+					items: { type: 'number' },
+				},
+			});
+			expect(JSON.stringify(tool.inputSchema)).not.toContain('additionalItems');
+		});
+
+		it('keeps plain objects open to extra keys', async () => {
+			const [tool] = await advertisedTools();
+
+			expect(tool.inputSchema.additionalProperties).toBe(true);
+		});
+
+		it('relays the same dialect over SSE', async () => {
+			const server = createMockServer();
+			const transport = createMockTransport(sessionId, 'sse');
+			const internals = mcpServer as unknown as { sessionManager: SessionManager };
+
+			await internals.sessionManager.registerSession(sessionId, server, transport, [
+				toolWithTuple(),
+			]);
+			mcpServer.handleWorkerResponse(sessionId, 'msg-1', { _listToolsRequest: true });
+
+			const [message] = transport.send.mock.calls[0] as unknown as [
+				{ result: { tools: Array<{ inputSchema: Record<string, unknown> }> } },
+			];
+			expect(message.result.tools[0].inputSchema).toMatchObject({
+				$schema: 'https://json-schema.org/draft/2020-12/schema',
+				properties: { range: { prefixItems: [{ type: 'number' }, { type: 'number' }] } },
+			});
+		});
 	});
 
 	afterEach(() => {
@@ -170,6 +252,442 @@ describe('McpServer', () => {
 		});
 	});
 
+	describe('handlePostMessage resolution', () => {
+		const sessionId = 'sse-session';
+		const requestId = 'call-1';
+
+		type CallToolHandler = (
+			request: { params: { name: string; arguments: Record<string, unknown> } },
+			extra: { sessionId?: string; requestId?: string | number },
+		) => Promise<{ isError?: boolean; content: Array<{ text: string }> }>;
+
+		async function setupSseSession(
+			tool: ReturnType<typeof createMockTool>,
+			id: string | number = requestId,
+		) {
+			const transport = createMockTransport(sessionId, 'sse');
+			const server = createMockServer();
+			const internals = mcpServer as unknown as {
+				sessionManager: SessionManager;
+				setupHandlers(server: unknown): void;
+			};
+
+			await internals.sessionManager.registerSession(sessionId, server, transport, [tool]);
+			internals.setupHandlers(server);
+
+			const handler = server.setRequestHandler.mock.calls[1][1] as unknown as CallToolHandler;
+			let handlerResult: ReturnType<CallToolHandler> | undefined;
+			transport.handleRequest.mockImplementation(async () => {
+				handlerResult = handler(
+					{ params: { name: tool.name, arguments: {} } },
+					{ sessionId, requestId: id },
+				);
+			});
+
+			return {
+				transport,
+				getHandlerResult: (): ReturnType<CallToolHandler> | undefined => handlerResult,
+			};
+		}
+
+		const postToolCall = async (
+			tool: ReturnType<typeof createMockTool>,
+			checkAdmission?: () => Promise<ExecutionAdmissionResult>,
+			resp = createMockResponse(),
+			id: string | number = requestId,
+		) =>
+			await mcpServer.handlePostMessage(
+				createMockRequestWithSessionId(sessionId, createValidToolCallMessage(tool.name, {}, id)),
+				resp,
+				[tool],
+				undefined,
+				undefined,
+				undefined,
+				checkAdmission,
+			);
+
+		it('should keep an SSE tool call pending until the tool has finished', async () => {
+			let finishTool!: () => void;
+			const tool = createMockTool('get_weather');
+			tool.invoke.mockImplementation(async () => {
+				await new Promise<void>((resolve) => (finishTool = resolve));
+				return { ok: true };
+			});
+			await setupSseSession(tool);
+
+			let resolved = false;
+			const postPromise = postToolCall(tool).then((result) => {
+				resolved = true;
+				return result;
+			});
+
+			await new Promise((resolve) => setImmediate(resolve));
+			expect(tool.invoke).toHaveBeenCalled();
+			expect(resolved).toBe(false);
+
+			finishTool();
+
+			expect((await postPromise).wasToolCall).toBe(true);
+		});
+
+		it('should resolve an SSE tool call whose tool throws', async () => {
+			const tool = createMockTool('get_weather', { invokeError: new Error('boom') });
+			const { getHandlerResult } = await setupSseSession(tool);
+
+			expect((await postToolCall(tool)).wasToolCall).toBe(true);
+
+			const handlerResult = await getHandlerResult();
+			expect(handlerResult?.isError).toBe(true);
+			expect(handlerResult?.content[0].text).toContain('boom');
+		});
+
+		it('should set isError when a proxied MCP Client tool returns an error result', async () => {
+			const content = [{ type: 'text', text: '{"error":"invalid_request","status":400}' }];
+			const client = {
+				callTool: vi.fn().mockResolvedValue({ isError: true, content }),
+			} as unknown as Client;
+			const callTool = createCallTool('fail_tool', client, 1000, vi.fn());
+			const tool = createMockTool('fail_tool', { metadata: { isFromToolkit: true } });
+			tool.invoke.mockImplementation(async (args) => JSON.stringify(await callTool(args)));
+			const { getHandlerResult } = await setupSseSession(tool);
+
+			await postToolCall(tool);
+
+			expect(await getHandlerResult()).toEqual({ isError: true, content });
+		});
+
+		it('should resolve an SSE tool call when the transport fails to handle the request', async () => {
+			const tool = createMockTool('get_weather');
+			const { transport } = await setupSseSession(tool);
+			transport.handleRequest.mockRejectedValue(new Error('SSE connection not established'));
+
+			expect((await postToolCall(tool)).wasToolCall).toBe(true);
+			expect(tool.invoke).not.toHaveBeenCalled();
+		});
+
+		it('should resolve a queue-mode tool call before the worker result arrives', async () => {
+			const tool = createMockTool('get_weather');
+			const { getHandlerResult } = await setupSseSession(tool);
+			mcpServer.setExecutionStrategy(
+				new QueuedExecutionStrategy(mcpServer.getPendingCallsManager()),
+			);
+
+			expect((await postToolCall(tool)).wasToolCall).toBe(true);
+			expect(mcpServer.hasPendingResponse(sessionId, requestId)).toBe(true);
+
+			mcpServer.handleWorkerResponse(sessionId, requestId, { ok: true });
+
+			expect((await getHandlerResult())?.isError).toBeUndefined();
+		});
+
+		describe('execution admission', () => {
+			const refusal = { allowed: false as const, message: 'The execution limit is reached' };
+			const refusalResult = { isError: true, content: [{ type: 'text', text: refusal.message }] };
+			const useQueueMode = () =>
+				mcpServer.setExecutionStrategy(
+					new QueuedExecutionStrategy(mcpServer.getPendingCallsManager()),
+				);
+
+			it.each([
+				['direct', requestId, false],
+				['queue', requestId, true],
+				['direct', 0, false],
+			])(
+				'refuses a %s-mode tool call with id %s without running the tool',
+				async (_, id, queueMode) => {
+					const tool = createMockTool('get_weather');
+					const { getHandlerResult } = await setupSseSession(tool, id);
+					if (queueMode) useQueueMode();
+
+					const result = await postToolCall(tool, async () => refusal, undefined, id);
+
+					expect(tool.invoke).not.toHaveBeenCalled();
+					expect(await getHandlerResult()).toEqual(refusalResult);
+					expect(result.wasToolCall).toBe(false);
+					expect(mcpServer.hasPendingResponse(sessionId, String(id))).toBe(false);
+					expect(mcpServer.getPendingCallsManager().hasForSession(sessionId)).toBe(false);
+				},
+			);
+
+			it('runs a direct-mode tool call that admission allows', async () => {
+				const tool = createMockTool('get_weather', { invokeReturn: 'sunny' });
+				const { getHandlerResult } = await setupSseSession(tool);
+
+				const result = await postToolCall(tool, async () => ({ allowed: true }));
+
+				expect(tool.invoke).toHaveBeenCalled();
+				expect(await getHandlerResult()).toEqual({ content: [{ type: 'text', text: 'sunny' }] });
+				expect(result.wasToolCall).toBe(true);
+			});
+
+			it('sends a relayed refusal over the SSE transport', async () => {
+				const { transport } = await setupSseSession(createMockTool('get_weather'));
+
+				mcpServer.handleWorkerResponse(sessionId, requestId, {
+					_mcpToolRefusal: true,
+					message: refusal.message,
+				});
+
+				expect(transport.send).toHaveBeenCalledWith({
+					jsonrpc: '2.0',
+					id: requestId,
+					result: refusalResult,
+				});
+			});
+
+			describe('on a cross-main SSE session', () => {
+				beforeEach(useQueueMode);
+
+				it('accepts the POST and returns the refusal for the relay', async () => {
+					const resp = createMockResponse();
+
+					const result = await postToolCall(
+						createMockTool('get_weather'),
+						async () => refusal,
+						resp,
+					);
+
+					expect(resp.status).toHaveBeenCalledWith(202);
+					expect(result).toEqual({
+						wasToolCall: false,
+						messageId: requestId,
+						relaySessionId: sessionId,
+						refusalMessage: refusal.message,
+					});
+				});
+			});
+		});
+	});
+
+	describe('Streamable HTTP queue mode with numeric JSON-RPC request IDs (NODE-5803)', () => {
+		const sessionId = 'streamable-queue-session';
+
+		interface SentJsonRpcResponse {
+			jsonrpc: string;
+			id: string | number;
+			result?: { isError?: boolean; content: Array<{ type: string; text: string }> };
+		}
+
+		// Registers a real SDK Server with a stub Streamable HTTP transport whose
+		// handleRequest stays pending until the Server writes the JSON-RPC response.
+		async function setupStreamableHttpQueueSession(
+			tool: ReturnType<typeof createMockTool>,
+			timeoutMs = 200,
+		) {
+			const sent: SentJsonRpcResponse[] = [];
+			const pendingStreams = new Map<string | number, () => void>();
+			const internals = mcpServer as unknown as {
+				sessionManager: SessionManager;
+				createServer(serverName: string): Server;
+				setupHandlers(server: Server): void;
+			};
+
+			const server = internals.createServer('test-server');
+			internals.setupHandlers(server);
+
+			const transport = {
+				transportType: 'streamableHttp' as const,
+				sessionId,
+				start: vi.fn().mockResolvedValue(undefined),
+				close: vi.fn().mockResolvedValue(undefined),
+				onmessage: undefined as ((message: unknown) => void) | undefined,
+				send: vi.fn().mockImplementation(async (message: SentJsonRpcResponse) => {
+					sent.push(message);
+					pendingStreams.get(message.id)?.();
+					pendingStreams.delete(message.id);
+				}),
+				handleRequest: vi
+					.fn()
+					.mockImplementation(async (_req: unknown, _resp: unknown, parsedBody: { id: number }) => {
+						await new Promise<void>((resolve) => {
+							pendingStreams.set(parsedBody.id, resolve);
+							transport.onmessage?.(parsedBody);
+						});
+					}),
+			};
+
+			await server.connect(transport as never);
+			await internals.sessionManager.registerSession(sessionId, server, transport as never, [tool]);
+			mcpServer.setExecutionStrategy(
+				new QueuedExecutionStrategy(mcpServer.getPendingCallsManager(), timeoutMs),
+			);
+
+			const postToolCall = async (id: number, gateResult?: CredentialCheckResult) =>
+				await mcpServer.handlePostMessage(
+					createMockRequestWithHeaderSessionId(
+						sessionId,
+						createValidToolCallMessage(tool.name, { city: 'London' }, id),
+					),
+					createMockResponse(),
+					[tool],
+					undefined,
+					gateResult,
+				);
+
+			const postListTools = async (id: number) =>
+				await mcpServer.handlePostMessage(
+					createMockRequestWithHeaderSessionId(sessionId, createListToolsMessage(id)),
+					createMockResponse(),
+					[tool],
+				);
+
+			return { sent, postToolCall, postListTools };
+		}
+
+		afterEach(() => {
+			mcpServer.getPendingCallsManager().cleanupBySessionId(sessionId);
+		});
+
+		it('should resolve handlePostMessage before worker execution for non-zero request ID', async () => {
+			const tool = createMockTool('get_weather', {
+				metadata: { sourceNodeName: 'Weather Tool' },
+			});
+			const { sent, postToolCall } = await setupStreamableHttpQueueSession(tool);
+
+			const postResult = await postToolCall(1);
+
+			expect(postResult.wasToolCall).toBe(true);
+			expect(postResult.messageId).toBe('1');
+			expect(sent).toEqual([]);
+			expect(mcpServer.getPendingCallsManager().has(`${sessionId}_1`)).toBe(true);
+
+			mcpServer.handleWorkerResponse(sessionId, '1', [{ weather: 'sunny' }], tool.name);
+
+			await vi.waitFor(() => expect(sent).toHaveLength(1));
+			expect(sent[0].id).toBe(1);
+			expect(sent[0].result?.isError).toBeUndefined();
+			expect(sent[0].result?.content[0].text).toBe(JSON.stringify([{ weather: 'sunny' }]));
+		});
+
+		// Regression test for NODE-5803: JSON-RPC request ID 0 is falsy in JS, so
+		// CallToolRequestSchema computes callId without `_0` and misses resolveFunctions[`${sessionId}_0`].
+		// handlePostMessage deadlocks instead of returning to enqueue the worker job, causing
+		// PendingCallsManager to reject with "Worker tool execution timeout".
+		it('should resolve handlePostMessage before worker execution for request ID 0', async () => {
+			const tool = createMockTool('get_weather', {
+				metadata: { sourceNodeName: 'Weather Tool' },
+			});
+			const { sent, postToolCall } = await setupStreamableHttpQueueSession(tool);
+
+			const postResult = await postToolCall(0);
+
+			expect(postResult.wasToolCall).toBe(true);
+			expect(postResult.messageId).toBe('0');
+			expect(sent).toEqual([]);
+			expect(mcpServer.getPendingCallsManager().has(`${sessionId}_0`)).toBe(true);
+
+			mcpServer.handleWorkerResponse(sessionId, '0', [{ weather: 'sunny' }], tool.name);
+
+			await vi.waitFor(() => expect(sent).toHaveLength(1));
+			expect(sent[0].id).toBe(0);
+			expect(sent[0].result?.isError).toBeUndefined();
+			expect(sent[0].result?.content[0].text).toBe(JSON.stringify([{ weather: 'sunny' }]));
+		});
+
+		it('should handle multi-step tools/list and repeated tools/call in the same session with request ID 0', async () => {
+			const tool = createMockTool('get_weather', {
+				metadata: { sourceNodeName: 'Weather Tool' },
+			});
+			const { sent, postListTools, postToolCall } = await setupStreamableHttpQueueSession(tool);
+
+			const listResult = await postListTools(0);
+			expect(listResult.wasToolCall).toBe(false);
+			expect(sent).toHaveLength(1);
+			expect(sent[0].id).toBe(0);
+
+			const firstCall = await postToolCall(0);
+			expect(firstCall.wasToolCall).toBe(true);
+			expect(firstCall.messageId).toBe('0');
+			expect(mcpServer.getPendingCallsManager().has(`${sessionId}_0`)).toBe(true);
+
+			mcpServer.handleWorkerResponse(sessionId, '0', [{ weather: 'cloudy' }], tool.name);
+			await vi.waitFor(() => expect(sent).toHaveLength(2));
+			expect(sent[1].id).toBe(0);
+			expect(sent[1].result?.content[0].text).toBe(JSON.stringify([{ weather: 'cloudy' }]));
+
+			const secondCall = await postToolCall(1);
+			expect(secondCall.wasToolCall).toBe(true);
+			expect(secondCall.messageId).toBe('1');
+			expect(mcpServer.getPendingCallsManager().has(`${sessionId}_1`)).toBe(true);
+
+			mcpServer.handleWorkerResponse(sessionId, '1', [{ weather: 'rainy' }], tool.name);
+			await vi.waitFor(() => expect(sent).toHaveLength(3));
+			expect(sent[2].id).toBe(1);
+			expect(sent[2].result?.content[0].text).toBe(JSON.stringify([{ weather: 'rainy' }]));
+		});
+
+		it('should apply the credential gate for numeric request ID 0', async () => {
+			const tool = createMockTool('get_weather', {
+				metadata: { sourceNodeName: 'Weather Tool' },
+			});
+			const { sent, postToolCall } = await setupStreamableHttpQueueSession(tool);
+			const gateResult: CredentialCheckResult = {
+				readyToExecute: false,
+				credentials: [
+					{
+						credentialId: 'c1',
+						credentialName: 'Slack',
+						credentialType: 'slackOAuth2Api',
+						resolverId: 'n8n',
+						status: 'missing',
+						authorizationUrl: 'https://n8n.test/authorize',
+					},
+				],
+			};
+
+			const postResult = await postToolCall(0, gateResult);
+
+			expect(postResult.wasToolCall).toBe(false);
+			expect(mcpServer.getPendingCallsManager().has(`${sessionId}_0`)).toBe(false);
+			await vi.waitFor(() => expect(sent).toHaveLength(1));
+			expect(sent[0].id).toBe(0);
+			expect(sent[0].result?.isError).toBe(true);
+			expect(sent[0].result?.content[0].text).toContain('https://n8n.test/authorize');
+		});
+
+		it('should resolve an SSE direct-mode tool call for numeric request ID 0', async () => {
+			const tool = createMockTool('get_weather', { invokeReturn: { weather: 'clear' } });
+			const sseSessionId = 'sse-numeric-zero-session';
+			const transport = createMockTransport(sseSessionId, 'sse');
+			const server = createMockServer();
+			const internals = mcpServer as unknown as {
+				sessionManager: SessionManager;
+				setupHandlers(srv: unknown): void;
+			};
+
+			await internals.sessionManager.registerSession(sseSessionId, server, transport, [tool]);
+			internals.setupHandlers(server);
+
+			const handler = server.setRequestHandler.mock.calls[1][1] as unknown as (
+				request: { params: { name: string; arguments: Record<string, unknown> } },
+				extra: { sessionId?: string; requestId?: string | number },
+			) => Promise<{ isError?: boolean; content: Array<{ text: string }> }>;
+			let handlerResult:
+				| Promise<{ isError?: boolean; content: Array<{ text: string }> }>
+				| undefined;
+			transport.handleRequest.mockImplementation(async () => {
+				handlerResult = handler(
+					{ params: { name: tool.name, arguments: { city: 'London' } } },
+					{ sessionId: sseSessionId, requestId: 0 },
+				);
+			});
+
+			const postResult = await mcpServer.handlePostMessage(
+				createMockRequestWithSessionId(
+					sseSessionId,
+					createValidToolCallMessage(tool.name, { city: 'London' }, 0),
+				),
+				createMockResponse(),
+				[tool],
+			);
+
+			expect(postResult.wasToolCall).toBe(true);
+			expect(postResult.messageId).toBe('0');
+			expect((await handlerResult)?.isError).toBeUndefined();
+			expect((await handlerResult)?.content[0].text).toBe(JSON.stringify({ weather: 'clear' }));
+		});
+	});
+
 	describe('handleDeleteRequest', () => {
 		it('should return 400 when no sessionId provided', async () => {
 			const response = createMockResponse();
@@ -193,6 +711,60 @@ describe('McpServer', () => {
 
 			expect(response.status).toHaveBeenCalledWith(404);
 			expect(response.send).toHaveBeenCalledWith('Session not found');
+		});
+	});
+
+	describe('createServer', () => {
+		type ServerFactory = {
+			createServer(serverName: string, instructions?: string): Server;
+		};
+
+		// Drives a real SDK Server through a stub transport and returns the
+		// InitializeResult the client would receive.
+		const initialize = async (server: Server) => {
+			const sent: Array<{ result?: { instructions?: string; serverInfo?: { name: string } } }> = [];
+			const transport = {
+				start: vi.fn().mockResolvedValue(undefined),
+				send: vi.fn().mockImplementation(async (message: (typeof sent)[number]) => {
+					sent.push(message);
+				}),
+				close: vi.fn().mockResolvedValue(undefined),
+				onmessage: undefined as ((message: unknown) => void) | undefined,
+			};
+			await server.connect(transport as never);
+			transport.onmessage?.({
+				jsonrpc: '2.0',
+				id: 1,
+				method: 'initialize',
+				params: {
+					protocolVersion: '2025-03-26',
+					capabilities: {},
+					clientInfo: { name: 'test-client', version: '1.0' },
+				},
+			});
+			await vi.waitFor(() => expect(sent).toHaveLength(1));
+			return sent[0].result;
+		};
+
+		it('should include instructions in the initialize result when provided', async () => {
+			const server = (mcpServer as unknown as ServerFactory).createServer(
+				'test-server',
+				'Call the context tool first.',
+			);
+
+			const result = await initialize(server);
+
+			expect(result?.serverInfo?.name).toBe('test-server');
+			expect(result?.instructions).toBe('Call the context tool first.');
+		});
+
+		it('should omit instructions from the initialize result when not provided', async () => {
+			const server = (mcpServer as unknown as ServerFactory).createServer('test-server');
+
+			const result = await initialize(server);
+
+			expect(result?.serverInfo?.name).toBe('test-server');
+			expect(result?.instructions).toBeUndefined();
 		});
 	});
 
@@ -561,6 +1133,34 @@ describe('McpServer', () => {
 
 			// Should have attempted to send tools list via transport
 			expect(transport.send).toHaveBeenCalled();
+		});
+
+		it('should set isError on a proxied MCP Client tool error sent via SSE transport', async () => {
+			const sessionId = 'test-session';
+			const transport = createMockTransport(sessionId, 'sse');
+			const content = [{ type: 'text', text: 'Weather unknown at location' }];
+
+			await (
+				mcpServer as unknown as {
+					sessionManager: { registerSession: (...a: unknown[]) => Promise<void> };
+				}
+			).sessionManager.registerSession(sessionId, createMockServer(), transport, [
+				createMockTool('fail_tool', { metadata: { isFromToolkit: true } }),
+			]);
+			mcpServer.setExecutionStrategy(
+				new QueuedExecutionStrategy(mcpServer.getPendingCallsManager()),
+			);
+
+			mcpServer.handleWorkerResponse(
+				sessionId,
+				'msg-1',
+				JSON.stringify({ isError: true, content }),
+				'fail_tool',
+			);
+
+			expect(transport.send).toHaveBeenCalledWith(
+				expect.objectContaining({ id: 'msg-1', result: { isError: true, content } }),
+			);
 		});
 	});
 

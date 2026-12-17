@@ -2,7 +2,8 @@ import { renderComponent } from '@/__tests__/render';
 import LogsOverviewPanel from './LogsOverviewPanel.vue';
 import { setActivePinia } from 'pinia';
 import { createTestingPinia, type TestingPinia } from '@pinia/testing';
-import { mockedStore } from '@/__tests__/utils';
+import { mockedStore, waitAllPromises } from '@/__tests__/utils';
+import { onTestFinished } from 'vitest';
 import { useWorkflowsStore } from '@/app/stores/workflows.store';
 import { createRouter, createWebHistory } from 'vue-router';
 import { h } from 'vue';
@@ -23,6 +24,7 @@ import {
 import { createRunExecutionData, NodeConnectionTypes } from 'n8n-workflow';
 import { createLogTree, flattenLogEntries } from '../logs.utils';
 import type { useWorkflowDocumentStore } from '@/app/stores/workflowDocument.store';
+import { NO_OP_NODE_TYPE } from '@/app/constants';
 
 const { mockDocumentStore } = vi.hoisted(() => ({
 	mockDocumentStore: {
@@ -228,6 +230,41 @@ describe('LogsOverviewPanel', () => {
 		expect(groupRow.queryByRole('img')).not.toBeInTheDocument();
 	});
 
+	it('should render an empty group as a non-expandable row with an empty badge', async () => {
+		const anchor = createTestNode({
+			id: 'anchor',
+			name: 'Empty group anchor',
+			type: NO_OP_NODE_TYPE,
+			parameters: { emptyGroupAnchor: true },
+		});
+		const workflow = createTestWorkflowObject({ id: 'w1', nodes: [anchor] });
+		workflow.getNode(anchor.name)!.parameters = { emptyGroupAnchor: true };
+		const execution = createTestWorkflowExecutionResponse({
+			id: 'e1',
+			data: createRunExecutionData({
+				resultData: { runData: { [anchor.name]: [createTestTaskData()] } },
+			}),
+		});
+		const logs = createLogTree(workflow, execution, {}, {}, undefined, [
+			{ id: 'empty-group', name: 'Empty Group', nodeIds: [anchor.id] },
+		]);
+		const rendered = render({
+			isOpen: true,
+			execution,
+			entries: logs,
+			flatLogEntries: flattenLogEntries(logs, {}),
+		});
+
+		await fireEvent.click(rendered.getByText('Overview'));
+
+		const tree = within(rendered.getByRole('tree'));
+		const groupRow = within(tree.getByText('Empty Group').closest('[role=treeitem]')!);
+
+		expect(groupRow.getByTestId('logs-empty-group-badge')).toHaveTextContent('empty');
+		expect(groupRow.getByLabelText('Toggle row')).not.toBeVisible();
+		expect(tree.getAllByRole('treeitem')).toHaveLength(1);
+	});
+
 	it('reflects a running member in the group row status', async () => {
 		const workflow = createTestWorkflowObject({
 			id: 'w1',
@@ -283,6 +320,7 @@ describe('LogsOverviewPanel', () => {
 
 	it('should trigger partial execution if the button is clicked', async () => {
 		const spyRun = vi.spyOn(workflowsStore, 'runWorkflow');
+		workflowsStore.isWorkflowSaved = { 'test-workflow-id': true };
 
 		const logs = createLogTree(
 			createTestWorkflowObject(aiManualWorkflow),
@@ -302,5 +340,71 @@ describe('LogsOverviewPanel', () => {
 				expect.objectContaining({ destinationNode: { nodeName: 'AI Agent', mode: 'inclusive' } }),
 			),
 		);
+	});
+
+	describe('focus of the selected row', () => {
+		function focusOutsideElement(html: string) {
+			const host = document.createElement('div');
+			host.innerHTML = html;
+			document.body.appendChild(host);
+			onTestFinished(() => host.remove());
+
+			const element = host.firstElementChild as HTMLElement;
+			element.focus();
+			expect(document.activeElement).toBe(element);
+
+			return element;
+		}
+
+		async function selectFirstRow(popOutDocument?: Document) {
+			const logs = createLogTree(createTestWorkflowObject(aiChatWorkflow), aiChatExecutionResponse);
+			const rendered = render({
+				isOpen: true,
+				entries: logs,
+				flatLogEntries: flattenLogEntries(logs, {}),
+			});
+
+			await rendered.findAllByRole('treeitem');
+			// Like the pop-out logs window: the panel moves into the body of another document
+			popOutDocument?.body.appendChild(rendered.container);
+			// Like the end of a run: the panel selects a row on its own
+			await rendered.rerender({ selected: logs[0] });
+			await waitAllPromises();
+
+			return rendered;
+		}
+
+		it.each([
+			['a textarea', '<textarea></textarea>'],
+			['a rich text editor', '<div contenteditable="true" tabindex="0"></div>'],
+		])('keeps focus in %s outside the panel', async (_, html) => {
+			const composer = focusOutsideElement(html);
+
+			await selectFirstRow();
+
+			expect(document.activeElement).toBe(composer);
+		});
+
+		it('moves focus to the selected row when no text field has focus', async () => {
+			focusOutsideElement('<button>Other</button>');
+
+			const rendered = await selectFirstRow();
+
+			expect(document.activeElement).toBe(rendered.getAllByRole('treeitem')[0]);
+		});
+
+		it('moves focus to the selected row in the pop-out window when a text field has focus in the main window', async () => {
+			focusOutsideElement('<textarea></textarea>');
+			const popOut = document.createElement('iframe');
+			document.body.appendChild(popOut);
+			onTestFinished(() => popOut.remove());
+			const popOutDocument = popOut.contentDocument as Document;
+
+			await selectFirstRow(popOutDocument);
+
+			expect(popOutDocument.activeElement).toBe(
+				within(popOutDocument.body).getAllByRole('treeitem')[0],
+			);
+		});
 	});
 });

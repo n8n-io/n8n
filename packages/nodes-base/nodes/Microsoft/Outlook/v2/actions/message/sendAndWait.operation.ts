@@ -4,6 +4,7 @@ import type {
 	INodeExecutionData,
 	INodeProperties,
 } from 'n8n-workflow';
+import { requestPath } from 'n8n-workflow';
 
 import {
 	createEmailBodyWithN8nAttribution,
@@ -13,20 +14,28 @@ import {
 	getSendAndWaitConfig,
 	getSendAndWaitProperties,
 	createButton,
+	FORM_VERSION_OVERWRITE,
 } from '../../../../../../utils/sendAndWait/utils';
 import { createMessage } from '../../helpers/utils';
 import { microsoftApiRequest } from '../../transport';
 
-export const description: INodeProperties[] = getSendAndWaitProperties([
+export const description: INodeProperties[] = getSendAndWaitProperties(
+	[
+		{
+			displayName: 'To',
+			name: 'toRecipients',
+			description: 'Comma-separated list of email addresses of recipients',
+			type: 'string',
+			required: true,
+			default: '',
+		},
+	],
+	'message',
+	undefined,
 	{
-		displayName: 'To',
-		name: 'toRecipients',
-		description: 'Comma-separated list of email addresses of recipients',
-		type: 'string',
-		required: true,
-		default: '',
+		formVersion: FORM_VERSION_OVERWRITE['n8n-nodes-base.microsoftOutlook'],
 	},
-]);
+);
 
 export async function execute(this: IExecuteFunctions, index: number, items: INodeExecutionData[]) {
 	const toRecipients = this.getNodeParameter('toRecipients', index) as string;
@@ -56,7 +65,7 @@ export async function execute(this: IExecuteFunctions, index: number, items: INo
 
 	const body: IDataObject = { message };
 
-	await microsoftApiRequest.call(this, 'POST', '/sendMail', index, body);
+	await microsoftApiRequest.call(this, 'POST', requestPath`/sendMail`, index, body);
 
 	return items;
 }

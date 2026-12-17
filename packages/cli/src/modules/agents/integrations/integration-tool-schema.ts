@@ -27,7 +27,7 @@ export interface RawActionToolOperation {
 export type RawActionToolInput = {
 	action?: IntegrationAction;
 	input?: Record<string, unknown>;
-	actions?: RawActionToolOperation[];
+	actions?: Array<{ action: IntegrationAction; input?: Record<string, unknown> }>;
 };
 
 export const MAX_BATCH_OPERATIONS = 20;
@@ -53,7 +53,7 @@ export function buildContextInputSchema(definitions: IntegrationContextQueryDefi
 			if (input.queries !== undefined) {
 				if (input.query !== undefined || input.input !== undefined) {
 					ctx.addIssue({
-						code: z.ZodIssueCode.custom,
+						code: 'custom',
 						message: 'Provide either query/input or queries, not both.',
 					});
 				}
@@ -70,7 +70,7 @@ export function buildContextInputSchema(definitions: IntegrationContextQueryDefi
 
 			if (input.query === undefined) {
 				ctx.addIssue({
-					code: z.ZodIssueCode.custom,
+					code: 'custom',
 					message: 'Provide a query, or provide queries for a batch.',
 				});
 				return;
@@ -90,7 +90,7 @@ export function buildActionInputSchema(definitions: IntegrationActionDefinition[
 	const operationSchema = z
 		.object({
 			action: actionSchema,
-			input: z.record(z.string(), z.unknown()),
+			input: z.record(z.string(), z.unknown()).optional(),
 		})
 		.strict();
 
@@ -105,25 +105,34 @@ export function buildActionInputSchema(definitions: IntegrationActionDefinition[
 			if (input.actions !== undefined) {
 				if (input.action !== undefined || input.input !== undefined) {
 					ctx.addIssue({
-						code: z.ZodIssueCode.custom,
+						code: 'custom',
 						message: 'Provide either action/input or actions, not both.',
 					});
 				}
 				input.actions.forEach((operation, index) => {
-					validateOperationSchema(definitionsByName, operation, ctx, ['actions', index]);
+					validateOperationSchema(
+						definitionsByName,
+						{ action: operation.action, input: operation.input ?? {} },
+						ctx,
+						['actions', index],
+					);
 				});
 				return;
 			}
 
-			if (input.action === undefined || input.input === undefined) {
+			if (input.action === undefined) {
 				ctx.addIssue({
-					code: z.ZodIssueCode.custom,
-					message: 'Provide action and input, or provide actions for a batch.',
+					code: 'custom',
+					message: 'Provide an action, or provide actions for a batch.',
 				});
 				return;
 			}
 
-			validateOperationSchema(definitionsByName, { action: input.action, input: input.input }, ctx);
+			validateOperationSchema(
+				definitionsByName,
+				{ action: input.action, input: input.input ?? {} },
+				ctx,
+			);
 		});
 }
 
@@ -135,10 +144,10 @@ export function toSingleContextOperation(input: RawContextToolInput): RawContext
 }
 
 export function toSingleActionOperation(input: RawActionToolInput): RawActionToolOperation {
-	if (input.action === undefined || input.input === undefined) {
+	if (input.action === undefined) {
 		throw new Error('Integration action tool input was not validated.');
 	}
-	return { action: input.action, input: input.input };
+	return { action: input.action, input: normalizeActionInput(input.input ?? {}) };
 }
 
 function validateOperationSchema<TName extends string>(
@@ -153,14 +162,22 @@ function validateOperationSchema<TName extends string>(
 	const definition = definitionsByName.get(operationName);
 	if (!definition) {
 		ctx.addIssue({
-			code: z.ZodIssueCode.custom,
+			code: 'custom',
 			path: pathPrefix,
 			message: `Unknown integration tool operation: ${operationName}`,
 		});
 		return;
 	}
-	const result = definition.inputSchema.safeParse(operation);
+	const normalizedOperation =
+		'action' in operation
+			? { ...operation, input: normalizeActionInput(operation.input) }
+			: operation;
+	const result = definition.inputSchema.safeParse(normalizedOperation);
 	if (!result.success) addSchemaIssues(ctx, result.error, pathPrefix);
+}
+
+function normalizeActionInput(input: Record<string, unknown>): Record<string, unknown> {
+	return typeof input.message === 'string' ? { ...input, message: { text: input.message } } : input;
 }
 
 function addSchemaIssues(
@@ -170,7 +187,7 @@ function addSchemaIssues(
 ): void {
 	for (const issue of error.issues) {
 		ctx.addIssue({
-			code: z.ZodIssueCode.custom,
+			code: 'custom',
 			path: [...pathPrefix, ...issue.path],
 			message: issue.message,
 		});

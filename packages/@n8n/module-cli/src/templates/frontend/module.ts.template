@@ -1,0 +1,35 @@
+import { defineFrontendModule } from '@n8n/frontend-module-sdk';
+
+/**
+ * Keep this file import-light. Do not import a component, a store or an API
+ * client of this module statically, directly or through another file. That
+ * includes `./index`, which exports the store. Views load lazily
+ * (`const View = async () => await import('./views/X.vue')`), and stores and
+ * `i18n` are called inside getters, route guards or handlers, never at module
+ * scope. The SDK, types, this module's constants and permission checks, and
+ * packages that the shell loads at boot are correct imports, when they also
+ * obey this rule.
+ */
+export const {{PascalName}}Module = defineFrontendModule({
+	// Must match the backend module id: both gate off `/rest/module-settings`.
+	id: '{{name}}',
+	name: '{{TitleName}}',
+	description: 'TODO: describe what this module does',
+	icon: 'box',
+
+	// The shell reads the fields below. Uncomment what this module contributes.
+	//
+	// routes: [ /* RouteRecordRaw[]; components must be lazy */ ],
+	// projectTabs: { overview: [], project: [], shared: [] },
+	// resources: [ /* ResourceMetadata[]; feeds ResourcesListLayout */ ],
+	// modals: [ /* ModalDefinition[]; rendered by DynamicModalLoader */ ],
+	// adHocModalKeyPrefixes: [ /* prefixes for modal keys minted at runtime */ ],
+	// settingsPages: [ /* IMenuItem[]; feeds SettingsSidebar */ ],
+	// pushHandlers: { /* keyed by push message type */ },
+	// parameterInputs: [ /* ParameterInputContribution[]; resolved by parameter.type in the NDV */ ],
+	// runDataDisplayModes: [ /* RunDataDisplayModeContribution[]; shown in the NDV and Logs run data panes */ ],
+	// commands: [ /* CommandBarEntry[] */ ],
+
+	// The SDK types the fields below, but no host in the shell reads them yet.
+	// A value here does nothing at runtime: locales, shortcuts, banners, setup.
+});

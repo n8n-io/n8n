@@ -1,13 +1,13 @@
 import type { LicenseState } from '@n8n/backend-common';
 import { markHttpRequestError } from '@n8n/backend-network';
 import type { HttpRequestClient, OutboundHttp } from '@n8n/backend-network';
+import type { EventService } from '@n8n/backend-services';
 import type { WorkflowRepository } from '@n8n/db';
 import type { TEntitlement } from '@n8n_io/license-sdk';
 import { AxiosError } from 'axios';
 import { mock } from 'vitest-mock-extended';
 
-import { BadRequestError } from '@/errors/response-errors/bad-request.error';
-import type { EventService } from '@/events/event.service';
+import { BadRequestError } from '@n8n/errors';
 import type { License } from '@/license';
 import { LicenseErrors, LicenseService } from '@/license/license.service';
 
@@ -33,6 +33,13 @@ describe('LicenseService', () => {
 	license.getMainPlan.mockReturnValue(entitlement);
 	license.getTriggerLimit.mockReturnValue(400);
 	license.getPlanName.mockReturnValue('Test Plan');
+	license.getRenewalHealth.mockResolvedValue({
+		expiresAt: '2026-12-20T12:00:00.000Z',
+		lastRenewalAttemptAt: '2026-12-14T12:00:00.000Z',
+		lastRenewalSuccessAt: '2026-12-10T12:00:00.000Z',
+		lastRenewalError: 'license server timeout',
+		renewalFailingSince: '2026-12-14T10:00:00.000Z',
+	});
 	licenseState.getMaxWorkflowsWithEvaluations.mockReturnValue(2);
 	workflowRepository.getActiveTriggerCount.mockResolvedValue(7);
 	workflowRepository.getWorkflowsWithEvaluationCount.mockResolvedValue(1);
@@ -46,7 +53,7 @@ describe('LicenseService', () => {
 	}
 
 	describe('getLicenseData', () => {
-		it('should return usage and license data', async () => {
+		it('should return usage, license, and renewal health data', async () => {
 			const data = await licenseService.getLicenseData();
 			expect(data).toEqual({
 				usage: {
@@ -63,7 +70,25 @@ describe('LicenseService', () => {
 				license: {
 					planId: '123',
 					planName: 'Test Plan',
+					expiresAt: '2026-12-20T12:00:00.000Z',
+					lastRenewalAttemptAt: '2026-12-14T12:00:00.000Z',
+					lastRenewalSuccessAt: '2026-12-10T12:00:00.000Z',
+					lastRenewalError: 'license server timeout',
+					renewalFailingSince: '2026-12-14T10:00:00.000Z',
 				},
+			});
+		});
+
+		it('should redact lastRenewalError when includeRenewalError is false', async () => {
+			const data = await licenseService.getLicenseData({ includeRenewalError: false });
+			expect(data.license).toEqual({
+				planId: '123',
+				planName: 'Test Plan',
+				expiresAt: '2026-12-20T12:00:00.000Z',
+				lastRenewalAttemptAt: '2026-12-14T12:00:00.000Z',
+				lastRenewalSuccessAt: '2026-12-10T12:00:00.000Z',
+				lastRenewalError: null,
+				renewalFailingSince: '2026-12-14T10:00:00.000Z',
 			});
 		});
 	});

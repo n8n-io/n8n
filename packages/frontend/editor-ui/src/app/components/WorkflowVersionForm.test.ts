@@ -21,6 +21,16 @@ describe('WorkflowVersionForm', () => {
 
 		expect(getByTestId('version-name-input')).toBeInTheDocument();
 		expect(getByTestId('description-input')).toBeInTheDocument();
+		expect(getByTestId('workflow-version-name-character-count')).toHaveTextContent('0/128');
+		expect(getByTestId('workflow-version-description-character-count')).toHaveTextContent('0/2048');
+	});
+
+	it('should label the description input without an optional marker', () => {
+		const { getByText } = renderComponent({
+			props: { versionName: '', description: '' },
+		});
+
+		expect(getByText('Describe changes')).toBeInTheDocument();
 	});
 
 	it('should update versionName model when input changes', async () => {
@@ -88,8 +98,8 @@ describe('WorkflowVersionForm', () => {
 	it('should respect maxlength constraints', () => {
 		const { getByTestId } = renderComponent({
 			props: {
-				versionName: '',
-				description: '',
+				versionName: 'v1.0.0',
+				description: 'Test',
 				versionNameTestId: 'version-name-input',
 				descriptionTestId: 'description-input',
 			},
@@ -100,6 +110,8 @@ describe('WorkflowVersionForm', () => {
 
 		expect(versionInput).toHaveAttribute('maxlength', '128');
 		expect(descriptionInput).toHaveAttribute('maxlength', '2048');
+		expect(getByTestId('workflow-version-name-character-count')).toHaveTextContent('6/128');
+		expect(getByTestId('workflow-version-description-character-count')).toHaveTextContent('4/2048');
 	});
 
 	it('should expose focusInput method', () => {

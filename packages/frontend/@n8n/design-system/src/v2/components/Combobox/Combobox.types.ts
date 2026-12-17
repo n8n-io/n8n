@@ -1,0 +1,126 @@
+import type { ComboboxContentProps, ComboboxRootEmits, ComboboxRootProps } from './reka-ui';
+import type { IconOrEmoji } from '../../../utils/iconOrEmoji';
+import type { InputSize } from '../../../components/N8nInput/Input.types';
+import type { IconSize } from '../../../types/icon';
+
+export type ComboboxValue = string;
+
+export type ComboboxOptionBase<TValue extends ComboboxValue = ComboboxValue> = {
+	type?: 'item';
+	value: TValue;
+	label: string;
+	/** Leading visual. `#item-leading` replaces it. */
+	icon?: IconOrEmoji;
+	disabled?: boolean;
+	/**
+	 * String used for typeahead filtering. Defaults to `label`.
+	 * Set this when the filter text should differ from the displayed label
+	 * (e.g. a slot-rendered label).
+	 */
+	textValue?: string;
+	/**
+	 * Extra strings matched during typeahead filtering (e.g. synonyms).
+	 * Does not replace `textValue` — both the base filter text and these
+	 * keywords are checked.
+	 */
+	keywords?: string[];
+	/**
+	 * Called when the item is chosen. Call `event.preventDefault()` to keep the
+	 * selection from updating (e.g. footer actions that open a modal).
+	 */
+	onSelect?: (event: Event) => void;
+};
+
+export type ComboboxGroupItem<TValue extends ComboboxValue = ComboboxValue> = {
+	type: 'group';
+	label?: string;
+	items: Array<ComboboxOptionBase<TValue>>;
+};
+
+export type ComboboxSeparatorItem = {
+	type: 'separator';
+};
+
+export type ComboboxStructuralItem<TValue extends ComboboxValue = ComboboxValue> =
+	| ComboboxGroupItem<TValue>
+	| ComboboxSeparatorItem;
+
+export type ComboboxItem<TValue extends ComboboxValue = ComboboxValue> =
+	| ComboboxOptionBase<TValue>
+	| ComboboxStructuralItem<TValue>;
+
+export type ComboboxProps = Omit<
+	ComboboxRootProps<ComboboxValue>,
+	'dir' | 'openOnFocus' | 'resetSearchTermOnBlur'
+> & {
+	/**
+	 * @default 'large'
+	 */
+	size?: ComboboxSizes;
+	/**
+	 * @default 'bottom'
+	 */
+	side?: ComboboxContentProps['side'];
+	/**
+	 * The distance in pixels from the trigger.
+	 * @default 4
+	 */
+	sideOffset?: ComboboxContentProps['sideOffset'];
+	/**
+	 * @default 'start'
+	 */
+	align?: ComboboxContentProps['align'];
+	/** Leading visual when the selected item has no icon. */
+	icon?: IconOrEmoji;
+	placeholder?: string;
+	autoFocus?: boolean;
+	emptyText?: string;
+	items?: ComboboxItem[];
+	contentClass?: string;
+	id?: string;
+	/**
+	 * @default false
+	 */
+	clearable?: boolean;
+	/**
+	 * @default false
+	 */
+	loading?: boolean;
+	/**
+	 * @default true
+	 */
+	teleported?: boolean;
+	portalTarget?: string | HTMLElement;
+	/**
+	 * Reset the search text when the field loses focus.
+	 * @default true
+	 */
+	resetSearchTermOnBlur?: boolean;
+};
+
+export type ComboboxEmits = ComboboxRootEmits<ComboboxValue | ComboboxValue[] | undefined> & {
+	/**
+	 * Text in the combobox input. Fires as the user types and when a selection resets that text.
+	 */
+	'update:searchTerm': [value: string];
+};
+
+export type ComboboxSizes = InputSize;
+
+type ComboboxItemUi = { class: string; size?: IconSize; strokeWidth?: number };
+
+type SlotProps = (props: { item: ComboboxOptionBase; ui: ComboboxItemUi }) => unknown;
+
+export type ComboboxItemSlots = {
+	['item-leading']?: SlotProps;
+	['item-label']?: (props: { item: ComboboxOptionBase }) => unknown;
+	['item-trailing']?: SlotProps;
+};
+
+export type ComboboxSlots = {
+	item?: (props: { item: ComboboxOptionBase }) => unknown;
+	label?: (props: { item: ComboboxGroupItem }) => unknown;
+	['item-leading']?: SlotProps;
+	['item-label']?: (props: { item: ComboboxOptionBase }) => unknown;
+	['item-trailing']?: SlotProps;
+};

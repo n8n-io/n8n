@@ -1,57 +1,86 @@
-import type { GenerateResult } from '@n8n/agents';
+import {
+	AgentEvent,
+	type Agent as RuntimeAgent,
+	type AgentEventData,
+	type GenerateResult,
+	type StreamChunk,
+	type StreamResult,
+} from '@n8n/agents';
 import type { AgentJsonConfig } from '@n8n/api-types';
 import type { Logger, ModuleRegistry } from '@n8n/backend-common';
 import type { OutboundHttp } from '@n8n/backend-network';
 import type { ExecutionsConfig } from '@n8n/config';
 import type { User } from '@n8n/db';
 import { Container } from '@n8n/di';
+import { createDeferredPromise } from '@n8n/utils/promise/deferred-promise';
 import type { EvalLlmMockHandler } from 'n8n-core';
 import type { INode } from 'n8n-workflow';
 import { mock } from 'vitest-mock-extended';
 
-import type { CredentialsService } from '@/credentials/credentials.service';
-import { AgentRuntimeReconstructionService } from '@/modules/agents/agent-runtime-reconstruction.service';
-import type { Agent as AgentEntity } from '@/modules/agents/entities/agent.entity';
-import { AgentRepository } from '@/modules/agents/repositories/agent.repository';
-import { userHasScopes } from '@/permissions.ee/check-access';
+import { AgentEvaluationService } from '@/modules/agents/evaluation/agent-evaluation.service';
+import type {
+	AgentEvaluationPreparation,
+	AgentSubAgentUsageReport,
+} from '@/modules/agents/evaluation/agent-evaluation.contracts';
 
-import {
-	EvalAgentExecutionService,
-	mcpUrlsMatch,
-	pruneConfigForEval,
-	summarizeTools,
-} from '../agent-execution.service';
+import { EvalAgentExecutionService, mcpUrlsMatch } from '../agent-execution.service';
 import { generateAgentScenarioSeed } from '../agent-scenario-seed';
 import { createMcpMockFetch } from '../mcp-mock-fetch';
 import { createLlmMockHandler } from '../mock-handler';
+import { asStreamingAgent, streamOfResult } from './streaming-agent.fixture';
 
-// The service resolves the agents-module surface lazily; top-level vi.mock
-// keeps those specifiers from loading the real module graph (and avoids the
-// doMock+dynamic-import concurrency flake). The static imports above resolve
-// to these factories.
-vi.mock('@/modules/agents/repositories/agent.repository', () => ({
-	AgentRepository: class AgentRepository {},
+vi.mock('@/modules/agents/evaluation/agent-evaluation.service', () => ({
+	AgentEvaluationService: class AgentEvaluationService {},
 }));
-vi.mock('@/modules/agents/agent-runtime-reconstruction.service', () => ({
-	AgentRuntimeReconstructionService: class AgentRuntimeReconstructionService {},
-}));
-vi.mock('@/modules/agents/utils/agent-credential-provider', () => ({
-	createAgentCredentialProvider: vi.fn(() => ({ resolve: vi.fn() })),
-}));
-vi.mock('@/modules/agents/json-config/agent-config-composition', () => ({
-	sanitizeToolName: (name: string) => name.replace(/[^a-zA-Z0-9_-]+/g, '_'),
-}));
-vi.mock('@/permissions.ee/check-access', () => ({ userHasScopes: vi.fn() }));
 vi.mock('@/utils/ai-proxy-fetch', () => ({ createAiProxyFetch: vi.fn(() => vi.fn()) }));
 vi.mock('../agent-scenario-seed', () => ({ generateAgentScenarioSeed: vi.fn() }));
 vi.mock('../mcp-mock-fetch', () => ({ createMcpMockFetch: vi.fn(() => vi.fn()) }));
 vi.mock('../mock-handler', () => ({ createLlmMockHandler: vi.fn() }));
 
 const logger = mock<Logger>();
-const user = mock<User>();
+const agentEvaluation = mock<AgentEvaluationService>();
+const user = mock<User>({ id: 'user/123:raw' });
 
-const findByIdAndProjectId = vi.fn();
-const reconstructFromAgentEntity = vi.fn();
+/** Mocks still describe the agent. The harness reads `{ agent, runOptions }`. */
+function mockBuildRuntime() {
+	const buildRuntime = vi.fn();
+	const isRuntime = (
+		value: unknown,
+	): value is { agent: object; runOptions: (options: never) => unknown } => {
+		if (typeof value !== 'object' || value === null) return false;
+		const candidate = value as { agent?: unknown; runOptions?: unknown };
+		return (
+			typeof candidate.runOptions === 'function' &&
+			typeof candidate.agent === 'object' &&
+			candidate.agent !== null
+		);
+	};
+	// The service streams the Agent: the fixture plays the mock's results back as streams.
+	const streaming = (agent: object) => asStreamingAgent(agent);
+	const wrap = (value: unknown) =>
+		isRuntime(value)
+			? { ...value, agent: streaming(value.agent) }
+			: { agent: streaming(value as object), runOptions: <T>(options: T) => options };
+	const wrapReturn = async (value: unknown) => wrap(value instanceof Promise ? await value : value);
+
+	const resolved = buildRuntime.mockResolvedValue.bind(buildRuntime);
+	buildRuntime.mockResolvedValue = ((value: unknown) =>
+		resolved(wrap(value))) as typeof buildRuntime.mockResolvedValue;
+	const resolvedOnce = buildRuntime.mockResolvedValueOnce.bind(buildRuntime);
+	buildRuntime.mockResolvedValueOnce = ((value: unknown) =>
+		resolvedOnce(wrap(value))) as typeof buildRuntime.mockResolvedValueOnce;
+	const impl = buildRuntime.mockImplementation.bind(buildRuntime);
+	buildRuntime.mockImplementation = ((fn: (...args: never[]) => unknown) =>
+		impl(
+			async (...args: never[]) => await wrapReturn(fn(...args)),
+		)) as typeof buildRuntime.mockImplementation;
+	const returnOnce = buildRuntime.mockReturnValueOnce.bind(buildRuntime);
+	buildRuntime.mockReturnValueOnce = ((value: unknown) =>
+		returnOnce(wrapReturn(value))) as typeof buildRuntime.mockReturnValueOnce;
+	return buildRuntime;
+}
+
+const buildRuntime = mockBuildRuntime();
 
 const baseConfig: AgentJsonConfig = {
 	name: 'Support agent',
@@ -67,17 +96,20 @@ const baseConfig: AgentJsonConfig = {
 	],
 } as unknown as AgentJsonConfig;
 
-const makeEntity = (config: AgentJsonConfig, integrations: unknown[] = []): AgentEntity =>
-	({
-		id: 'agent-1',
-		projectId: 'proj-1',
-		schema: config,
-		tools: {
-			't-1': { code: 'export default 1', descriptor: { name: 'my_custom', description: 'Custom' } },
-		},
-		skills: {},
-		integrations,
-	}) as unknown as AgentEntity;
+function setConfig(config: AgentJsonConfig) {
+	const preparation: AgentEvaluationPreparation = {
+		config,
+		tools: [{ name: 'Slack_Tool', kind: 'node', nodeType: 'n8n-nodes-base.slackTool' }],
+		skippedFeatures: [],
+		buildRuntime,
+	};
+	agentEvaluation.prepare.mockResolvedValue({ preparation });
+	agentEvaluation.evalBackgroundJobs.mockResolvedValue({
+		running: 0,
+		awaitingApproval: 0,
+		unreceived: [],
+	});
+}
 
 const seed = {
 	openingMessage: 'Hi, I need help with order #123',
@@ -101,35 +133,41 @@ const makeGenerateResult = (overrides: Partial<GenerateResult> = {}): GenerateRe
 		...overrides,
 	}) as unknown as GenerateResult;
 
-function buildService(overrides: { queueMode?: boolean; agentsActive?: boolean } = {}) {
+function buildService(
+	overrides: {
+		queueMode?: boolean;
+		agentsActive?: boolean;
+		mcpRegistryActive?: boolean;
+	} = {},
+) {
 	const executionsConfig = mock<ExecutionsConfig>();
 	Object.defineProperty(executionsConfig, 'mode', {
 		get: () => (overrides.queueMode ? 'queue' : 'regular'),
 	});
 	const moduleRegistry = mock<ModuleRegistry>();
-	moduleRegistry.isActive.mockReturnValue(overrides.agentsActive ?? true);
+	moduleRegistry.isActive.mockImplementation((moduleName) => {
+		if (moduleName === 'agents') return overrides.agentsActive ?? true;
+		if (moduleName === 'mcp-registry') return overrides.mcpRegistryActive ?? true;
+		return true;
+	});
 	return new EvalAgentExecutionService(
 		logger,
 		executionsConfig,
 		moduleRegistry,
 		mock<OutboundHttp>(),
-		mock<CredentialsService>(),
 	);
 }
 
 describe('EvalAgentExecutionService.executeWithLlmMock', () => {
 	beforeEach(() => {
 		vi.clearAllMocks();
-		Container.set(AgentRepository, { findByIdAndProjectId } as unknown as AgentRepository);
-		Container.set(AgentRuntimeReconstructionService, {
-			reconstructFromAgentEntity,
-		} as unknown as AgentRuntimeReconstructionService);
-		vi.mocked(userHasScopes).mockResolvedValue(true);
+		Container.set(AgentEvaluationService, agentEvaluation);
+
 		vi.mocked(generateAgentScenarioSeed).mockResolvedValue(seed);
 		vi.mocked(createLlmMockHandler).mockReturnValue(
 			vi.fn().mockResolvedValue({ body: { ok: true }, statusCode: 200, headers: {} }),
 		);
-		findByIdAndProjectId.mockResolvedValue(makeEntity({ ...baseConfig }));
+		setConfig({ ...baseConfig });
 	});
 
 	afterEach(() => {
@@ -146,7 +184,7 @@ describe('EvalAgentExecutionService.executeWithLlmMock', () => {
 		);
 		expect(result.success).toBe(false);
 		expect(result.errors[0]).toMatch(/queue mode is not supported/);
-		expect(findByIdAndProjectId).not.toHaveBeenCalled();
+		expect(agentEvaluation.prepare).not.toHaveBeenCalled();
 	});
 
 	it('refuses when the agents module is inactive', async () => {
@@ -160,21 +198,43 @@ describe('EvalAgentExecutionService.executeWithLlmMock', () => {
 	});
 
 	it('reports not-accessible when the user lacks agent:execute', async () => {
-		vi.mocked(userHasScopes).mockResolvedValue(false);
+		agentEvaluation.prepare.mockResolvedValue({
+			error: 'Agent agent-1 not found or not accessible',
+		});
 		const result = await buildService().executeWithLlmMock('agent-1', user, request);
 		expect(result.success).toBe(false);
 		expect(result.errors[0]).toMatch(/not found or not accessible/);
 	});
 
+	it('refuses when Agents is disabled before making model calls', async () => {
+		agentEvaluation.prepare.mockResolvedValue({
+			error: 'Agents are disabled. Ask an instance admin to enable them in Settings > Agents.',
+		});
+		const generate = vi.fn().mockResolvedValue(makeGenerateResult());
+		buildRuntime.mockResolvedValue({ generate, close: vi.fn() });
+
+		const result = await buildService().executeWithLlmMock('agent-1', user, request);
+
+		expect(result.success).toBe(false);
+		expect(result.errors[0]).toContain('Agents are disabled');
+		expect(generateAgentScenarioSeed).not.toHaveBeenCalled();
+		expect(buildRuntime).not.toHaveBeenCalled();
+		expect(generate).not.toHaveBeenCalled();
+	});
+
 	it('reports not-found when the agent does not exist in the project', async () => {
-		findByIdAndProjectId.mockResolvedValue(null);
+		agentEvaluation.prepare.mockResolvedValue({
+			error: 'Agent agent-1 not found or not accessible',
+		});
 		const result = await buildService().executeWithLlmMock('agent-1', user, request);
 		expect(result.success).toBe(false);
 		expect(result.errors[0]).toMatch(/not found or not accessible/);
 	});
 
 	it('reports a config-less agent', async () => {
-		findByIdAndProjectId.mockResolvedValue(makeEntity(undefined as unknown as AgentJsonConfig));
+		agentEvaluation.prepare.mockResolvedValue({
+			error: 'Agent agent-1 has no JSON config to run.',
+		});
 		const result = await buildService().executeWithLlmMock('agent-1', user, request);
 		expect(result.success).toBe(false);
 		expect(result.errors[0]).toMatch(/no JSON config/);
@@ -187,7 +247,24 @@ describe('EvalAgentExecutionService.executeWithLlmMock', () => {
 		const result = await buildService().executeWithLlmMock('agent-1', user, request);
 		expect(result.success).toBe(false);
 		expect(result.errors[0]).toMatch(/^FRAMEWORK ISSUE:/);
-		expect(reconstructFromAgentEntity).not.toHaveBeenCalled();
+		expect(buildRuntime).not.toHaveBeenCalled();
+	});
+
+	it('scrubs secret values from the case scenario signal but runs the case input verbatim', async () => {
+		const generate = vi.fn().mockResolvedValue(makeGenerateResult());
+		const close = vi.fn().mockResolvedValue(undefined);
+		buildRuntime.mockResolvedValue({ generate, close });
+
+		const secret = 'sk-ABCDEF1234567890ABCDEF1234567890';
+		const caseInput = `Refund order #123 with key ${secret}`;
+		await buildService().executeWithLlmMock('agent-1', user, request, caseInput);
+
+		// The signal fed to the seed/mock LLM calls has the secret scrubbed...
+		const seedArgs = vi.mocked(generateAgentScenarioSeed).mock.calls[0]?.[0];
+		expect(seedArgs?.scenarioHints).not.toContain(secret);
+		expect(seedArgs?.scenarioHints).toContain('Refund order #123');
+		// ...but the agent still receives the verbatim case input.
+		expect(generate).toHaveBeenCalledWith(caseInput, expect.anything());
 	});
 
 	it('runs the happy path: real-model turn, mocked tool HTTP, mapped result', async () => {
@@ -196,7 +273,7 @@ describe('EvalAgentExecutionService.executeWithLlmMock', () => {
 		const generate = vi.fn().mockImplementation(async () => {
 			// Simulate a node-tool invocation mid-run: the instrumentation must
 			// swap the credentials helper and serve HTTP through the mock.
-			const instrumentation = reconstructFromAgentEntity.mock.calls[0][4] as {
+			const instrumentation = buildRuntime.mock.calls[0][0] as {
 				modelFetch?: unknown;
 				configureToolAdditionalData: (
 					additionalData: Record<string, unknown>,
@@ -218,7 +295,7 @@ describe('EvalAgentExecutionService.executeWithLlmMock', () => {
 			);
 			return makeGenerateResult();
 		});
-		reconstructFromAgentEntity.mockResolvedValue({ agent: { generate, close }, toolRegistry: {} });
+		buildRuntime.mockResolvedValue({ generate, close });
 
 		const result = await buildService().executeWithLlmMock('agent-1', user, {
 			...request,
@@ -245,13 +322,7 @@ describe('EvalAgentExecutionService.executeWithLlmMock', () => {
 		});
 		expect(close).toHaveBeenCalledTimes(1);
 
-		// The runtime was built with the eval instrumentation, uncached.
-		const [entityArg, , integrationType, userArg, instrumentation] = reconstructFromAgentEntity.mock
-			.calls[0] as [AgentEntity, unknown, string | undefined, User, { modelFetch?: unknown }];
-		expect(entityArg.id).toBe('agent-1');
-		expect(integrationType).toBeUndefined();
-		expect(userArg).toBe(user);
-		expect(instrumentation.modelFetch).toBeDefined();
+		expect(buildRuntime.mock.calls[0][0].modelFetch).toBeDefined();
 	});
 
 	it('attributes MCP calls when the server name requires normalization', async () => {
@@ -266,7 +337,7 @@ describe('EvalAgentExecutionService.executeWithLlmMock', () => {
 				},
 			],
 		} as unknown as AgentJsonConfig;
-		findByIdAndProjectId.mockResolvedValue(makeEntity(config));
+		setConfig(config);
 		const generate = vi.fn().mockImplementation(async () => {
 			const mcpMockOptions = vi.mocked(createMcpMockFetch).mock.calls[0][0];
 			const call = {
@@ -276,7 +347,7 @@ describe('EvalAgentExecutionService.executeWithLlmMock', () => {
 				result: { text: 'Issue list', isError: false },
 			};
 			mcpMockOptions.onToolCall(call);
-			const instrumentation = reconstructFromAgentEntity.mock.calls[0][4] as {
+			const instrumentation = buildRuntime.mock.calls[0][0] as {
 				onMcpToolCallSettled?: (event: {
 					serverName: string;
 					toolName: string;
@@ -300,10 +371,7 @@ describe('EvalAgentExecutionService.executeWithLlmMock', () => {
 				],
 			});
 		});
-		reconstructFromAgentEntity.mockResolvedValue({
-			agent: { generate, close: vi.fn() },
-			toolRegistry: {},
-		});
+		buildRuntime.mockResolvedValue({ generate, close: vi.fn() });
 
 		const result = await buildService().executeWithLlmMock('agent-1', user, request);
 
@@ -328,14 +396,14 @@ describe('EvalAgentExecutionService.executeWithLlmMock', () => {
 				},
 			],
 		} as unknown as AgentJsonConfig;
-		findByIdAndProjectId.mockResolvedValue(makeEntity(config));
+		setConfig(config);
 		const firstModelName = 'Linear_Prod_read_file_12345678';
 		const secondModelName = 'Linear_Prod_read_file_87654321';
 		const firstArgs = { path: 'first.txt' };
 		const secondArgs = { path: 'second.txt' };
 		const generate = vi.fn().mockImplementation(async () => {
 			const mcpMockOptions = vi.mocked(createMcpMockFetch).mock.calls[0][0];
-			const instrumentation = reconstructFromAgentEntity.mock.calls[0][4] as {
+			const instrumentation = buildRuntime.mock.calls[0][0] as {
 				onMcpToolCallSettled?: (event: {
 					serverName: string;
 					toolName: string;
@@ -375,10 +443,7 @@ describe('EvalAgentExecutionService.executeWithLlmMock', () => {
 				],
 			});
 		});
-		reconstructFromAgentEntity.mockResolvedValue({
-			agent: { generate, close: vi.fn() },
-			toolRegistry: {},
-		});
+		buildRuntime.mockResolvedValue({ generate, close: vi.fn() });
 
 		const result = await buildService().executeWithLlmMock('agent-1', user, request);
 
@@ -399,52 +464,62 @@ describe('EvalAgentExecutionService.executeWithLlmMock', () => {
 		]);
 	});
 
-	it('prunes unmockable features and reports them', async () => {
-		const fullConfig = {
+	it('uses explicit non-blocked tools as the canonical catalog when both categories are blocked', async () => {
+		const config = {
 			...baseConfig,
-			memory: { enabled: true },
-			vectorStores: [{ provider: 'pinecone' }],
-			mcpServers: [{ name: 'mcp-1', url: 'https://legacy.example/sse', transport: 'sse' }],
-			subAgents: { agents: [{ agentId: 'child-1' }] },
+			mcpServers: [
+				{
+					name: 'Restricted MCP',
+					url: 'https://custom.example.com/mcp',
+					transport: 'streamableHttp',
+					authentication: 'none',
+					toolPermissions: {
+						categories: { read: 'blocked', write: 'blocked' },
+						tools: {
+							search: 'always_allow',
+							update: 'require_approval',
+							delete: 'blocked',
+						},
+					},
+				},
+			],
 		} as unknown as AgentJsonConfig;
-		findByIdAndProjectId.mockResolvedValue(makeEntity(fullConfig, [{ type: 'slack' }]));
-		reconstructFromAgentEntity.mockResolvedValue({
-			agent: { generate: vi.fn().mockResolvedValue(makeGenerateResult()), close: vi.fn() },
-			toolRegistry: {},
+		setConfig(config);
+		buildRuntime.mockResolvedValue({
+			generate: vi.fn().mockResolvedValue(makeGenerateResult()),
+			close: vi.fn(),
 		});
 
-		const result = await buildService().executeWithLlmMock('agent-1', user, request);
+		await buildService({ mcpRegistryActive: false }).executeWithLlmMock('agent-1', user, request);
 
-		expect(result.skippedFeatures.map((entry) => entry.feature).sort()).toEqual([
-			'integrations',
-			'mcpServers (sse transport)',
-			'memory',
-			'vectorStores',
-		]);
-		const rebuiltEntity = reconstructFromAgentEntity.mock.calls[0][0] as AgentEntity;
-		expect(rebuiltEntity.schema?.memory).toBeUndefined();
-		expect(rebuiltEntity.schema?.mcpServers).toBeUndefined();
-		// Configured sub-agents are kept — the delegated child inherits the
-		// instrumentation and its config is pruned via the transform hook.
-		expect(rebuiltEntity.schema?.subAgents).toEqual({ agents: [{ agentId: 'child-1' }] });
+		expect(createMcpMockFetch).toHaveBeenCalledWith(
+			expect.objectContaining({
+				knownToolsByServer: {
+					'Restricted MCP': [
+						{ name: 'search', description: 'search' },
+						{ name: 'update', description: 'update' },
+					],
+				},
+			}),
+		);
 	});
 
-	it('serves fallback web search and configured sub-agents through the instrumentation', async () => {
+	it('serves fallback web search through the instrumentation', async () => {
 		const fullConfig = {
 			...baseConfig,
 			model: 'mistral/mistral-large',
 			config: { webSearch: { enabled: true, provider: 'brave', credential: 'cred-2' } },
 			subAgents: { agents: [{ agentId: 'child-1' }] },
 		} as unknown as AgentJsonConfig;
-		findByIdAndProjectId.mockResolvedValue(makeEntity(fullConfig));
-		reconstructFromAgentEntity.mockResolvedValue({
-			agent: { generate: vi.fn().mockResolvedValue(makeGenerateResult()), close: vi.fn() },
-			toolRegistry: {},
+		setConfig(fullConfig);
+		buildRuntime.mockResolvedValue({
+			generate: vi.fn().mockResolvedValue(makeGenerateResult()),
+			close: vi.fn(),
 		});
 
 		const result = await buildService().executeWithLlmMock('agent-1', user, request);
 
-		const instrumentation = reconstructFromAgentEntity.mock.calls[0][4] as {
+		const instrumentation = buildRuntime.mock.calls[0][0] as {
 			webSearch?: unknown;
 			transformDelegatedAgentConfig?: (
 				config: AgentJsonConfig,
@@ -453,20 +528,77 @@ describe('EvalAgentExecutionService.executeWithLlmMock', () => {
 		};
 		expect(instrumentation.webSearch).toBeDefined();
 		expect(result.skippedFeatures).toEqual([]);
+	});
 
-		// Delegated child configs get the same pruning, reported under the child id
-		// (the returned skippedFeatures array is live for the duration of the run).
-		const childConfig = {
-			...baseConfig,
-			memory: { enabled: true },
-		} as unknown as AgentJsonConfig;
-		const prunedChild = instrumentation.transformDelegatedAgentConfig?.(childConfig, {
-			subAgentId: 'child-1',
+	it('runs the Agent on the clock the request pins and reports it', async () => {
+		buildRuntime.mockResolvedValue({
+			generate: vi.fn().mockResolvedValue(makeGenerateResult()),
+			close: vi.fn(),
 		});
-		expect(prunedChild?.memory).toBeUndefined();
-		expect(result.skippedFeatures.map((entry) => entry.feature)).toContain(
-			'subAgent child-1: memory',
-		);
+
+		const result = await buildService().executeWithLlmMock('agent-1', user, {
+			...request,
+			agentRun: { now: '2027-09-13T09:00:00+02:00', timezone: 'Europe/Berlin' },
+		});
+
+		const instrumentation = buildRuntime.mock.calls[0][0] as { pinnedClock?: unknown };
+		const pinned = { now: '2027-09-13T09:00:00+02:00', timezone: 'Europe/Berlin' };
+		expect(instrumentation.pinnedClock).toEqual(pinned);
+		expect(result.success).toBe(true);
+		expect(result.pinnedClock).toEqual(pinned);
+	});
+
+	it('starts the memory clock at the pinned date and lets it run on', async () => {
+		buildRuntime.mockResolvedValue({
+			generate: vi.fn().mockResolvedValue(makeGenerateResult()),
+			close: vi.fn(),
+		});
+
+		await buildService().executeWithLlmMock('agent-1', user, {
+			...request,
+			agentRun: { now: '2027-09-13T09:00:00+02:00' },
+		});
+
+		const instrumentation = buildRuntime.mock.calls[0][0] as { memoryClock?: () => Date };
+		const pinned = new Date('2027-09-13T07:00:00Z').getTime();
+		const first = instrumentation.memoryClock?.().getTime() ?? 0;
+		expect(first).toBeGreaterThanOrEqual(pinned);
+		expect(first).toBeLessThan(pinned + 60_000);
+		expect(instrumentation.memoryClock?.().getTime()).toBeGreaterThanOrEqual(first);
+	});
+
+	it('dates the seed and the tool mocks from the clock the request pins', async () => {
+		buildRuntime.mockResolvedValue({
+			generate: vi.fn().mockResolvedValue(makeGenerateResult()),
+			close: vi.fn(),
+		});
+
+		await buildService().executeWithLlmMock('agent-1', user, {
+			...request,
+			agentRun: { now: '2027-09-13T09:00:00+02:00' },
+		});
+
+		const now = new Date('2027-09-13T07:00:00Z');
+		expect(vi.mocked(generateAgentScenarioSeed).mock.calls[0]?.[0].now).toEqual(now);
+		expect(vi.mocked(createLlmMockHandler).mock.calls[0]?.[0]?.now).toEqual(now);
+		expect(vi.mocked(createMcpMockFetch).mock.calls[0]?.[0].now).toEqual(now);
+	});
+
+	it('runs the Agent on the real clock when the request pins none', async () => {
+		buildRuntime.mockResolvedValue({
+			generate: vi.fn().mockResolvedValue(makeGenerateResult()),
+			close: vi.fn(),
+		});
+
+		const result = await buildService().executeWithLlmMock('agent-1', user, request);
+
+		const instrumentation = buildRuntime.mock.calls[0][0] as {
+			pinnedClock?: unknown;
+			memoryClock?: unknown;
+		};
+		expect(instrumentation.pinnedClock).toBeUndefined();
+		expect(instrumentation.memoryClock).toBeUndefined();
+		expect(result.pinnedClock).toBeUndefined();
 	});
 
 	it('surfaces errored tool calls omitted from the run result via the intercepted ledger', async () => {
@@ -474,7 +606,7 @@ describe('EvalAgentExecutionService.executeWithLlmMock', () => {
 		// GenerateResult.toolCalls — the intercepted request (e.g. an injected
 		// channel_not_found) must still reach the judge.
 		const generate = vi.fn().mockImplementation(async () => {
-			const instrumentation = reconstructFromAgentEntity.mock.calls[0][4] as {
+			const instrumentation = buildRuntime.mock.calls[0][0] as {
 				configureToolAdditionalData: (
 					additionalData: Record<string, unknown>,
 					ctx: { toolName: string; toolKind: string },
@@ -492,10 +624,7 @@ describe('EvalAgentExecutionService.executeWithLlmMock', () => {
 			} as INode);
 			return makeGenerateResult({ toolCalls: [] });
 		});
-		reconstructFromAgentEntity.mockResolvedValue({
-			agent: { generate, close: vi.fn() },
-			toolRegistry: {},
-		});
+		buildRuntime.mockResolvedValue({ generate, close: vi.fn() });
 
 		const result = await buildService().executeWithLlmMock('agent-1', user, request);
 
@@ -507,6 +636,43 @@ describe('EvalAgentExecutionService.executeWithLlmMock', () => {
 			error: expect.stringContaining('interceptedRequests'),
 		});
 		expect(result.toolCalls[0].interceptedRequests).toHaveLength(1);
+	});
+
+	it('snapshots the tool ledger body so node-side mutation cannot rewrite the evidence', async () => {
+		// Same aliasing hazard as the workflow ledger: `callEvalMockHandler` returns
+		// this body to the node tool, and nodes like OpenAI's json_schema mode parse
+		// fields in place — the judge must still see what was actually served.
+		const served = { output: [{ content: [{ type: 'output_text', text: '{"a":1}' }] }] };
+		vi.mocked(createLlmMockHandler).mockReturnValue(
+			vi.fn().mockResolvedValue({ body: served, statusCode: 200, headers: {} }),
+		);
+		const generate = vi.fn().mockImplementation(async () => {
+			const instrumentation = buildRuntime.mock.calls[0][0] as {
+				configureToolAdditionalData: (
+					additionalData: Record<string, unknown>,
+					ctx: { toolName: string; toolKind: string },
+				) => void;
+			};
+			const additionalData: Record<string, unknown> = { credentialsHelper: {} };
+			instrumentation.configureToolAdditionalData(additionalData, {
+				toolName: 'Slack_Tool',
+				toolKind: 'node',
+			});
+			const handler = additionalData.evalLlmMockHandler as EvalLlmMockHandler;
+			const response = await handler({ url: 'https://slack.com/api/x', method: 'POST' }, {
+				name: 'Slack_Tool',
+				type: 'n8n-nodes-base.slackTool',
+			} as INode);
+			// Node code mutates the body it was handed.
+			(response?.body as typeof served).output[0].content[0].text = { a: 1 } as never;
+			return makeGenerateResult({ toolCalls: [] });
+		});
+		buildRuntime.mockResolvedValue({ generate, close: vi.fn() });
+
+		const result = await buildService().executeWithLlmMock('agent-1', user, request);
+
+		const recorded = result.toolCalls[0].interceptedRequests?.[0].mockResponse as typeof served;
+		expect(recorded.output[0].content[0].text).toBe('{"a":1}');
 	});
 
 	it('auto-approves suspended tool calls and flags them', async () => {
@@ -526,9 +692,14 @@ describe('EvalAgentExecutionService.executeWithLlmMock', () => {
 		});
 		const generate = vi.fn().mockResolvedValue(suspended);
 		const approve = vi.fn().mockResolvedValue(finished);
-		reconstructFromAgentEntity.mockResolvedValue({
+		const runOptions = vi.fn(
+			<T extends object>(options: T, _scope: { sessionId?: string; agentId: string }) => ({
+				...options,
+			}),
+		);
+		buildRuntime.mockResolvedValue({
 			agent: { generate, approve, close: vi.fn() },
-			toolRegistry: {},
+			runOptions,
 		});
 
 		const result = await buildService().executeWithLlmMock('agent-1', user, request);
@@ -537,6 +708,13 @@ describe('EvalAgentExecutionService.executeWithLlmMock', () => {
 			'generate',
 			expect.objectContaining({ runId: 'run-1', toolCallId: 'tc-1' }),
 		);
+		expect(generate.mock.calls[0][1]).toBe(runOptions.mock.results[0]?.value);
+		expect(runOptions.mock.calls[0]?.[1]).toEqual({
+			sessionId: generate.mock.calls[0][1].persistence.threadId,
+			agentId: 'agent-1',
+		});
+		expect(generate.mock.calls[0][1].abortSignal).toBe(buildRuntime.mock.calls[0][1]);
+		expect(approve.mock.calls[0][1].abortSignal).toBe(buildRuntime.mock.calls[0][1]);
 		expect(result.success).toBe(true);
 		// Pre-suspension segment calls are preserved alongside the approved one.
 		expect(result.toolCalls.find((call) => call.tool === 'Danger_Tool')).toMatchObject({
@@ -544,31 +722,475 @@ describe('EvalAgentExecutionService.executeWithLlmMock', () => {
 		});
 	});
 
-	it('maps a thrown run failure into an error result and still closes the runtime', async () => {
-		const close = vi.fn().mockResolvedValue(undefined);
-		reconstructFromAgentEntity.mockResolvedValue({
-			agent: { generate: vi.fn().mockRejectedValue(new Error('aborted')), close },
-			toolRegistry: {},
+	describe('timing and usage', () => {
+		const start = Date.parse('2026-12-15T10:00:00.000Z');
+
+		beforeEach(() => {
+			vi.useFakeTimers({ toFake: ['Date'] });
+			vi.setSystemTime(start);
+		});
+
+		afterEach(() => {
+			vi.useRealTimers();
+		});
+
+		it('records the time of the first tool call and of the end of the turn', async () => {
+			const handlers: ((data: AgentEventData) => void)[] = [];
+			const on = vi.fn((event: AgentEvent, handler: (data: AgentEventData) => void) => {
+				if (event === AgentEvent.ToolExecutionStart) handlers.push(handler);
+			});
+			const generate = vi.fn().mockImplementation(async () => {
+				vi.setSystemTime(start + 400);
+				for (const handler of handlers) {
+					handler({
+						type: AgentEvent.ToolExecutionStart,
+						toolCallId: 'tc-1',
+						toolName: 'Slack_Tool',
+						args: {},
+					});
+				}
+				vi.setSystemTime(start + 1500);
+				return makeGenerateResult();
+			});
+			buildRuntime.mockResolvedValue({ generate, on, close: vi.fn() });
+
+			const result = await buildService().executeWithLlmMock('agent-1', user, request);
+
+			expect(result.turnTimings).toEqual([
+				{
+					startedAt: '2026-12-15T10:00:00.000Z',
+					// The replayed stream sends its first chunk after generate() returned.
+					firstTokenMs: 1500,
+					firstToolCallMs: 400,
+					endMs: 1500,
+					usage: { inputTokens: 100, outputTokens: 40 },
+				},
+			]);
+		});
+
+		it('reports the cache split, reasoning tokens and cost of the turn', async () => {
+			const usage = {
+				promptTokens: 100,
+				completionTokens: 40,
+				totalTokens: 140,
+				cost: 0.003,
+				inputTokenDetails: { cacheRead: 70, cacheWrite: 20 },
+				outputTokenDetails: { reasoning: 8 },
+			};
+			buildRuntime.mockResolvedValue({
+				generate: vi.fn().mockResolvedValue(makeGenerateResult({ usage })),
+				close: vi.fn(),
+			});
+
+			const result = await buildService().executeWithLlmMock('agent-1', user, request);
+
+			expect(result.usage).toEqual({
+				inputTokens: 100,
+				outputTokens: 40,
+				cacheReadTokens: 70,
+				cacheWriteTokens: 20,
+				reasoningTokens: 8,
+				costUsd: 0.003,
+			});
+		});
+
+		it('adds the usage of every approval segment of the turn', async () => {
+			const suspended = makeGenerateResult({
+				usage: { promptTokens: 100, completionTokens: 10, totalTokens: 110, cost: 0.25 },
+				pendingSuspend: [
+					{
+						runId: 'run-1',
+						toolCallId: 'tc-1',
+						toolName: 'Danger_Tool',
+						input: {},
+						suspendPayload: {},
+					},
+				],
+			});
+			const finished = makeGenerateResult({
+				usage: { promptTokens: 300, completionTokens: 30, totalTokens: 330, cost: 0.5 },
+			});
+			buildRuntime.mockResolvedValue({
+				generate: vi.fn().mockResolvedValue(suspended),
+				approve: vi.fn().mockResolvedValue(finished),
+				close: vi.fn(),
+			});
+
+			const result = await buildService().executeWithLlmMock('agent-1', user, request);
+
+			const total = { inputTokens: 400, outputTokens: 40, costUsd: 0.75 };
+			expect(result.usage).toEqual(total);
+			expect(result.turnTimings?.[0].usage).toEqual(total);
+		});
+
+		it('streams the turn and records when the first token arrived', async () => {
+			const chunks: StreamChunk[] = [
+				{ type: 'start-step' },
+				{ type: 'text-delta', id: 't1', delta: 'All sorted!' },
+				{ type: 'finish', finishReason: 'stop', model: 'openai/gpt-5' },
+			];
+			const stream = vi.fn(async (): Promise<StreamResult> => {
+				const played = streamOfResult(makeGenerateResult({ toolCalls: [] }));
+				return {
+					...played,
+					// No read-ahead: the clock moves when the eval reads the chunk.
+					stream: new ReadableStream<StreamChunk>(
+						{
+							pull(controller) {
+								const chunk = chunks.shift();
+								if (!chunk) return controller.close();
+								if (chunk.type === 'text-delta') vi.setSystemTime(start + 350);
+								if (chunk.type === 'finish') vi.setSystemTime(start + 900);
+								controller.enqueue(chunk);
+							},
+						},
+						{ highWaterMark: 0 },
+					),
+				};
+			});
+			buildRuntime.mockResolvedValue({ stream, on: vi.fn(), close: vi.fn() });
+
+			const result = await buildService().executeWithLlmMock('agent-1', user, request);
+
+			expect(stream).toHaveBeenCalledTimes(1);
+			expect(result.success).toBe(true);
+			expect(result.finalText).toBe('All sorted!');
+			expect(result.turnTimings).toEqual([
+				{ startedAt: '2026-12-15T10:00:00.000Z', firstTokenMs: 350, endMs: 900 },
+			]);
+		});
+
+		it('resumes an approval over the stream', async () => {
+			const suspended = makeGenerateResult({
+				pendingSuspend: [
+					{
+						runId: 'run-1',
+						toolCallId: 'tc-1',
+						toolName: 'Danger_Tool',
+						input: {},
+						suspendPayload: {},
+					},
+				],
+			});
+			const stream = vi.fn(async () => streamOfResult(suspended));
+			const approve = vi.fn(async () => streamOfResult(makeGenerateResult()));
+			buildRuntime.mockResolvedValue({ stream, approve, on: vi.fn(), close: vi.fn() });
+
+			const result = await buildService().executeWithLlmMock('agent-1', user, request);
+
+			expect(approve).toHaveBeenCalledWith(
+				'stream',
+				expect.objectContaining({ runId: 'run-1', toolCallId: 'tc-1' }),
+			);
+			expect(result.success).toBe(true);
+		});
+
+		it('records the usage of the sub-agents beside the parent usage, not in it', async () => {
+			const generate = vi.fn().mockImplementation(async () => {
+				const instrumentation = buildRuntime.mock.calls[0][0] as {
+					onSubAgentUsage: (report: AgentSubAgentUsageReport) => void;
+				};
+				instrumentation.onSubAgentUsage({
+					subAgentId: 'agent-2',
+					subAgentName: 'Researcher',
+					mode: 'delegated',
+					model: 'anthropic/claude-haiku-5-5',
+					usage: { promptTokens: 500, completionTokens: 50, totalTokens: 550, cost: 0.2 },
+				});
+				instrumentation.onSubAgentUsage({
+					subAgentId: 'agent-2',
+					subAgentName: 'Researcher',
+					mode: 'delegated',
+					task: 'title',
+					model: 'anthropic/claude-haiku-5-5',
+					usage: { promptTokens: 30, completionTokens: 5, totalTokens: 35, cost: 0.01 },
+					reportId: 'report-1',
+				});
+				return makeGenerateResult({
+					usage: { promptTokens: 100, completionTokens: 10, totalTokens: 110, cost: 0.05 },
+				});
+			});
+			buildRuntime.mockResolvedValue({ generate, close: vi.fn() });
+
+			const result = await buildService().executeWithLlmMock('agent-1', user, request);
+
+			const subAgentUsage = [
+				{
+					agent: 'agent-2',
+					agentName: 'Researcher',
+					mode: 'delegated',
+					model: 'anthropic/claude-haiku-5-5',
+					usage: { inputTokens: 500, outputTokens: 50, costUsd: 0.2 },
+				},
+				{
+					agent: 'agent-2',
+					agentName: 'Researcher',
+					mode: 'delegated',
+					task: 'title',
+					model: 'anthropic/claude-haiku-5-5',
+					usage: { inputTokens: 30, outputTokens: 5, costUsd: 0.01 },
+					reportId: 'report-1',
+				},
+			];
+			expect(result.usage).toEqual({ inputTokens: 100, outputTokens: 10, costUsd: 0.05 });
+			expect(result.subAgentUsage).toEqual(subAgentUsage);
+			expect(result.turnTimings?.[0]).toMatchObject({
+				usage: { inputTokens: 100, outputTokens: 10, costUsd: 0.05 },
+				subAgentUsage,
+			});
+		});
+
+		it('times a turn that failed', async () => {
+			buildRuntime.mockResolvedValue({
+				generate: vi.fn().mockImplementation(async () => {
+					vi.setSystemTime(start + 250);
+					throw new Error('provider down');
+				}),
+				close: vi.fn(),
+			});
+
+			const result = await buildService().executeWithLlmMock('agent-1', user, request);
+
+			expect(result.success).toBe(false);
+			expect(result.turnTimings).toEqual([{ startedAt: '2026-12-15T10:00:00.000Z', endMs: 250 }]);
+		});
+	});
+
+	describe('approval policy', () => {
+		const suspendOn = (toolName: string) =>
+			makeGenerateResult({
+				pendingSuspend: [
+					{ runId: 'run-1', toolCallId: 'tc-1', toolName, input: {}, suspendPayload: {} },
+				],
+			});
+		const declined = (tool: string) =>
+			makeGenerateResult({
+				toolCalls: [
+					{
+						tool,
+						input: {},
+						output: { declined: true, message: `Tool "${tool}" was not approved` },
+					},
+				],
+			});
+
+		it('denies every suspended tool call when the policy is deny', async () => {
+			const approve = vi.fn();
+			const deny = vi.fn().mockResolvedValue(declined('Danger_Tool'));
+			buildRuntime.mockResolvedValue({
+				generate: vi.fn().mockResolvedValue(suspendOn('Danger_Tool')),
+				approve,
+				deny,
+				close: vi.fn(),
+			});
+
+			const result = await buildService().executeWithLlmMock('agent-1', user, {
+				...request,
+				approvals: 'deny',
+			});
+
+			expect(deny).toHaveBeenCalledWith(
+				'generate',
+				expect.objectContaining({ runId: 'run-1', toolCallId: 'tc-1' }),
+			);
+			expect(approve).not.toHaveBeenCalled();
+			expect(result.success).toBe(true);
+			const call = result.toolCalls.find((c) => c.tool === 'Danger_Tool');
+			expect(call).toMatchObject({ approvalDenied: true });
+			expect(call?.autoApproved).toBeUndefined();
+		});
+
+		it('denies only the listed tools and approves the others', async () => {
+			const deny = vi.fn().mockResolvedValue(declined('Delete_Tool'));
+			const approve = vi.fn().mockResolvedValue(suspendOn('Delete_Tool'));
+			buildRuntime.mockResolvedValue({
+				generate: vi.fn().mockResolvedValue(suspendOn('Send_Tool')),
+				approve,
+				deny,
+				close: vi.fn(),
+			});
+
+			const result = await buildService().executeWithLlmMock('agent-1', user, {
+				...request,
+				approvals: { deny: ['Delete_Tool'] },
+			});
+
+			expect(approve).toHaveBeenCalledTimes(1);
+			expect(deny).toHaveBeenCalledTimes(1);
+			const call = result.toolCalls.find((c) => c.tool === 'Delete_Tool');
+			expect(call?.approvalDenied).toBe(true);
+			expect(call?.autoApproved).toBeUndefined();
+		});
+
+		it('matches a denied tool by the name call_tool resolves to', async () => {
+			const deny = vi.fn().mockResolvedValue(makeGenerateResult());
+			buildRuntime.mockResolvedValue({
+				generate: vi.fn().mockResolvedValue(
+					makeGenerateResult({
+						pendingSuspend: [
+							{
+								runId: 'run-1',
+								toolCallId: 'tc-1',
+								toolName: 'call_tool',
+								input: { tool: 'delete_card', arguments: {} },
+								suspendPayload: {},
+							},
+						],
+					}),
+				),
+				approve: vi.fn(),
+				deny,
+				close: vi.fn(),
+			});
+
+			await buildService().executeWithLlmMock('agent-1', user, {
+				...request,
+				approvals: { deny: ['delete_card'] },
+			});
+
+			expect(deny).toHaveBeenCalledTimes(1);
+		});
+
+		it('matches a denied tool that a sub-agent calls by the name in its approval request', async () => {
+			const approve = vi.fn();
+			const deny = vi.fn().mockResolvedValue(makeGenerateResult());
+			buildRuntime.mockResolvedValue({
+				generate: vi.fn().mockResolvedValue(
+					makeGenerateResult({
+						pendingSuspend: [
+							{
+								runId: 'run-1',
+								toolCallId: 'tc-1',
+								toolName: 'delegate_to_mailer',
+								input: { task: 'send the summary' },
+								suspendPayload: { type: 'approval', toolName: 'send_email', args: {} },
+							},
+						],
+					}),
+				),
+				approve,
+				deny,
+				close: vi.fn(),
+			});
+
+			await buildService().executeWithLlmMock('agent-1', user, {
+				...request,
+				approvals: { deny: ['send_email'] },
+			});
+
+			expect(deny).toHaveBeenCalledTimes(1);
+			expect(approve).not.toHaveBeenCalled();
+		});
+	});
+
+	it('flags only the deferred tool that suspended, not every call_tool', async () => {
+		const suspended = makeGenerateResult({
+			pendingSuspend: [
+				{
+					runId: 'run-1',
+					toolCallId: 'tc-1',
+					toolName: 'call_tool',
+					input: { tool: 'setup_workflow', arguments: {} },
+					suspendPayload: {},
+				},
+			],
+		});
+		const finished = makeGenerateResult({
+			toolCalls: [
+				{ tool: 'call_tool', input: { tool: 'setup_workflow', arguments: {} }, output: {} },
+				{ tool: 'call_tool', input: { tool: 'get_node_types', arguments: {} }, output: {} },
+			],
+		});
+		buildRuntime.mockResolvedValue({
+			generate: vi.fn().mockResolvedValue(suspended),
+			approve: vi.fn().mockResolvedValue(finished),
+			close: vi.fn(),
 		});
 
 		const result = await buildService().executeWithLlmMock('agent-1', user, request);
 
-		expect(result.success).toBe(false);
-		expect(result.errors[0]).toMatch(/Agent run failed: aborted/);
-		expect(close).toHaveBeenCalledTimes(1);
+		// Records name the tool that ran, not the call_tool dispatcher.
+		const toolNames = result.toolCalls.map((call) => call.tool);
+		expect(toolNames).toEqual(expect.arrayContaining(['setup_workflow', 'get_node_types']));
+		expect(toolNames).not.toContain('call_tool');
+		const flagOf = (tool: string) =>
+			result.toolCalls.find((call) => call.tool === tool)?.autoApproved;
+		expect(flagOf('setup_workflow')).toBe(true);
+		expect(flagOf('get_node_types')).toBeUndefined();
 	});
 
+	it.each(['construction', 'generation'])(
+		'maps a thrown %s failure into an error result and closes an acquired runtime',
+		async (stage) => {
+			const close = vi.fn().mockResolvedValue(undefined);
+			const error = new Error('failed');
+			if (stage === 'construction') buildRuntime.mockRejectedValueOnce(error);
+			else {
+				buildRuntime.mockResolvedValue({
+					generate: vi.fn().mockRejectedValue(error),
+					close,
+				});
+			}
+
+			const result = await buildService().executeWithLlmMock('agent-1', user, request);
+
+			expect(result.success).toBe(false);
+			const prefix =
+				stage === 'construction' ? 'Failed to build agent runtime' : 'Agent run failed';
+			expect(result.errors).toEqual([`${prefix}: failed`]);
+			expect(close).toHaveBeenCalledTimes(stage === 'construction' ? 0 : 1);
+		},
+	);
+
+	// Killed for TIME, not by the builder. The harness classifies this off the wording
+	// ("exceeded its …s eval budget", `isServerBudgetStop`) and routes it to the timeout
+	// path; reported as a plain `Agent run failed:` it scored as a builder verdict —
+	// exactly the misattribution the budget plumbing exists to prevent.
+	it.each(['construction', 'generation'])(
+		'reports a %s budget abort as a timeout and closes runtimes that finish late',
+		async (stage) => {
+			const construction = createDeferredPromise<RuntimeAgent>();
+			const runtime = mock<RuntimeAgent>();
+			const generate = runtime.generate.mockImplementation(async (_message, opts) => {
+				// What AbortSignal.timeout does once the budget elapses.
+				await new Promise((resolve) => setTimeout(resolve, 5));
+				throw Object.assign(new Error('The operation was aborted due to timeout'), {
+					name: 'TimeoutError',
+					signalAborted: opts?.abortSignal?.aborted,
+				});
+			});
+			const close = runtime.close.mockRejectedValue(new Error('teardown failed'));
+			if (stage === 'construction') buildRuntime.mockReturnValueOnce(construction.promise);
+			else buildRuntime.mockResolvedValue(runtime);
+
+			const result = await buildService().executeWithLlmMock('agent-1', user, {
+				...request,
+				timeoutMs: 1,
+			});
+
+			expect(result.success).toBe(false);
+			expect(result.errors[0]).toMatch(/exceeded its \d+s eval budget/);
+			expect(result.errors[0]).not.toMatch(/Agent run failed/);
+			if (stage === 'construction') {
+				construction.resolve(runtime);
+				await vi.waitFor(() => expect(close).toHaveBeenCalledTimes(1));
+				expect(generate).not.toHaveBeenCalled();
+			}
+			expect(logger.warn).toHaveBeenCalledWith('[EvalAgentMock] Agent runtime teardown failed', {
+				error: 'teardown failed',
+			});
+		},
+		1_000,
+	);
+
 	it('flips success off when the run finishes with a model error', async () => {
-		reconstructFromAgentEntity.mockResolvedValue({
-			agent: {
-				generate: vi
-					.fn()
-					.mockResolvedValue(
-						makeGenerateResult({ error: new Error('rate limited'), finishReason: 'error' }),
-					),
-				close: vi.fn(),
-			},
-			toolRegistry: {},
+		buildRuntime.mockResolvedValue({
+			generate: vi
+				.fn()
+				.mockResolvedValue(
+					makeGenerateResult({ error: new Error('rate limited'), finishReason: 'error' }),
+				),
+			close: vi.fn(),
 		});
 
 		const result = await buildService().executeWithLlmMock('agent-1', user, request);
@@ -576,43 +1198,111 @@ describe('EvalAgentExecutionService.executeWithLlmMock', () => {
 		expect(result.success).toBe(false);
 		expect(result.errors[0]).toMatch(/Model run error: rate limited/);
 	});
-});
 
-describe('pruneConfigForEval', () => {
-	it('leaves a plain tools-only config untouched', () => {
-		const { config, skippedFeatures } = pruneConfigForEval({ ...baseConfig });
-		expect(skippedFeatures).toEqual([]);
-		expect(config.tools).toEqual(baseConfig.tools);
+	it('persists and cleans up an ephemeral eval thread on single-shot runs', async () => {
+		const generate = vi.fn().mockResolvedValue(makeGenerateResult());
+		buildRuntime.mockResolvedValue({ generate, close: vi.fn() });
+		agentEvaluation.ensureEvalThread.mockResolvedValue({
+			n8nAgentSandbox: { projectId: 'proj-1', principalHash: 'hash-1' },
+		});
+
+		const result = await buildService().executeWithLlmMock('agent-1', user, request);
+
+		expect(result.success).toBe(true);
+		expect(agentEvaluation.ensureEvalThread).toHaveBeenCalledTimes(1);
+		const ensureArg = agentEvaluation.ensureEvalThread.mock.calls[0][0];
+		expect(ensureArg).toEqual({
+			threadId: expect.any(String),
+			agentId: 'agent-1',
+			agentName: baseConfig.name,
+			projectId: 'proj-1',
+			userId: user.id,
+		});
+		expect(generate.mock.calls[0][1]).toMatchObject({
+			persistence: {
+				threadId: ensureArg.threadId,
+				resourceId: `eval-${ensureArg.threadId}`,
+				hostMetadata: { n8nAgentSandbox: { projectId: 'proj-1', principalHash: 'hash-1' } },
+			},
+		});
+		expect(agentEvaluation.deleteEvalThreads).toHaveBeenCalledWith({
+			projectId: 'proj-1',
+			agentId: 'agent-1',
+			userId: user.id,
+			threadIds: [ensureArg.threadId],
+		});
 	});
 
-	it('keeps streamable-HTTP MCP servers and strips only SSE-transport ones', () => {
-		const withMcp = {
-			...baseConfig,
-			mcpServers: [
-				{ name: 'acme_kb', url: 'https://mcp.acme-kb.example/mcp', transport: 'streamableHttp' },
-				{ name: 'legacy', url: 'https://legacy.example/sse', transport: 'sse' },
-			],
-		} as unknown as AgentJsonConfig;
+	it('records failed tool calls from GenerateResult.toolCalls with their error message', async () => {
+		buildRuntime.mockResolvedValue({
+			generate: vi.fn().mockResolvedValue(
+				makeGenerateResult({
+					toolCalls: [
+						{
+							tool: 'create_plan',
+							input: { document: { title: 'Research plan', items: [] } },
+							output: undefined,
+							error: 'SQLITE_CONSTRAINT: FOREIGN KEY constraint failed',
+						},
+					],
+				}),
+			),
+			close: vi.fn(),
+		});
 
-		const { config, skippedFeatures } = pruneConfigForEval(withMcp);
+		const result = await buildService().executeWithLlmMock('agent-1', user, request);
 
-		expect(config.mcpServers?.map((server) => server.name)).toEqual(['acme_kb']);
-		expect(skippedFeatures).toHaveLength(1);
-		expect(skippedFeatures[0].feature).toContain('sse');
-		expect(skippedFeatures[0].reason).toContain('legacy');
+		expect(result.success).toBe(true);
+		expect(result.toolCalls).toEqual([
+			{
+				tool: 'create_plan',
+				kind: 'other',
+				input: { document: { title: 'Research plan', items: [] } },
+				output: undefined,
+				error: 'SQLITE_CONSTRAINT: FOREIGN KEY constraint failed',
+				mocked: false,
+				interceptedRequests: [],
+			},
+		]);
 	});
 
-	it('keeps fallback web search — the web-search mock serves it', () => {
-		const withSearch = {
-			...baseConfig,
-			model: 'mistral/mistral-large',
-			config: { webSearch: { enabled: true, provider: 'brave', credential: 'cred-2' } },
-		} as unknown as AgentJsonConfig;
+	it('uses dispatchedTool when call_tool entries already carry unwrapped input', async () => {
+		agentEvaluation.prepare.mockResolvedValue({
+			preparation: {
+				config: baseConfig,
+				tools: [{ name: 'log_shift_escalation', kind: 'workflow' }],
+				skippedFeatures: [],
+				buildRuntime,
+			},
+		});
+		buildRuntime.mockResolvedValue({
+			generate: vi.fn().mockResolvedValue(
+				makeGenerateResult({
+					toolCalls: [
+						{
+							tool: 'call_tool',
+							dispatchedTool: 'log_shift_escalation',
+							input: { shift_id: 'SHIFT-204', details: { reason: 'timeout', summary: '12m' } },
+							output: { ok: true },
+						},
+					],
+				}),
+			),
+			close: vi.fn(),
+		});
 
-		const { config, skippedFeatures } = pruneConfigForEval(withSearch);
+		const result = await buildService().executeWithLlmMock('agent-1', user, request);
 
-		expect(skippedFeatures).toHaveLength(0);
-		expect(config.config?.webSearch?.enabled).toBe(true);
+		expect(result.toolCalls).toEqual([
+			{
+				tool: 'log_shift_escalation',
+				kind: 'workflow',
+				input: { shift_id: 'SHIFT-204', details: { reason: 'timeout', summary: '12m' } },
+				output: { ok: true },
+				mocked: false,
+				interceptedRequests: [],
+			},
+		]);
 	});
 });
 
@@ -627,61 +1317,5 @@ describe('mcpUrlsMatch', () => {
 	])('%s vs %s -> %s', (configUrl, remoteUrl, expected) => {
 		expect(mcpUrlsMatch(configUrl, remoteUrl)).toBe(expected);
 		expect(mcpUrlsMatch(remoteUrl, configUrl)).toBe(expected);
-	});
-});
-
-describe('summarizeTools', () => {
-	it('summarizes the fallback web_search tool so the seed can steer it', () => {
-		const config = {
-			...baseConfig,
-			model: 'mistral/mistral-large',
-			config: { webSearch: { enabled: true, provider: 'brave', credential: 'cred-2' } },
-		} as unknown as AgentJsonConfig;
-
-		const summaries = summarizeTools(config, {}, (name) => name);
-
-		expect(summaries.find((entry) => entry.name === 'web_search')?.kind).toBe('other');
-	});
-
-	it('summarizes MCP servers by server name with kind mcp', () => {
-		const config = {
-			...baseConfig,
-			tools: [],
-			mcpServers: [
-				{ name: 'acme_kb', url: 'https://mcp.acme-kb.example/mcp', description: 'KB server' },
-			],
-		} as unknown as AgentJsonConfig;
-
-		const summaries = summarizeTools(config, {} as never, (name) => name);
-		expect(summaries).toEqual([{ name: 'acme_kb', kind: 'mcp', description: 'KB server' }]);
-	});
-
-	it('maps node, workflow, and custom tools with sanitized names', () => {
-		const config = {
-			...baseConfig,
-			tools: [
-				...(baseConfig.tools ?? []),
-				{ type: 'workflow', workflow: 'Order lookup', description: 'Find an order' },
-				{ type: 'custom', id: 't-1' },
-			],
-		} as unknown as AgentJsonConfig;
-		const customTools = {
-			't-1': { code: '', descriptor: { name: 'my_custom', description: 'Custom' } },
-		} as unknown as NonNullable<AgentEntity['tools']>;
-
-		const summaries = summarizeTools(config, customTools, (name) =>
-			name.replace(/[^a-zA-Z0-9_-]+/g, '_'),
-		);
-
-		expect(summaries).toEqual([
-			{
-				name: 'Slack_Tool',
-				kind: 'node',
-				description: undefined,
-				nodeType: 'n8n-nodes-base.slackTool',
-			},
-			{ name: 'Order_lookup', kind: 'workflow', description: 'Find an order' },
-			{ name: 'my_custom', kind: 'custom', description: 'Custom' },
-		]);
 	});
 });

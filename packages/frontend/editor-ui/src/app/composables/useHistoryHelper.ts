@@ -10,7 +10,7 @@ import { onMounted, onUnmounted, nextTick, computed, type Ref } from 'vue';
 import { useDeviceSupport } from '@n8n/composables/useDeviceSupport';
 import { getNodeViewTab } from '@/app/utils/nodeViewUtils';
 import type { RouteLocationNormalizedLoaded } from 'vue-router';
-import { useTelemetry } from './useTelemetry';
+import { useTelemetry } from '@n8n/composables/useTelemetry';
 import { shouldIgnoreCanvasShortcut } from '@/features/workflows/canvas/canvas.utils';
 
 const ELEMENT_UI_OVERLAY_SELECTOR = '.el-overlay';
@@ -50,8 +50,7 @@ export function useHistoryHelper(
 			historyStore.bulkInProgress = false;
 		}
 		if (command instanceof Command) {
-			await command.revert();
-			historyStore.pushUndoableToRedo(command.getReverseCommand(timestamp));
+			if (!(await historyStore.revertCommand(command, 'undo', timestamp))) return;
 			uiStore.markStateDirty();
 		}
 		trackCommand(command, 'undo');
@@ -78,8 +77,7 @@ export function useHistoryHelper(
 			historyStore.bulkInProgress = false;
 		}
 		if (command instanceof Command) {
-			await command.revert();
-			historyStore.pushCommandToUndo(command.getReverseCommand(timestamp), false);
+			if (!(await historyStore.revertCommand(command, 'redo', timestamp))) return;
 			uiStore.markStateDirty();
 		}
 		trackCommand(command, 'redo');

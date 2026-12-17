@@ -4,12 +4,18 @@ import { BlobServiceClient, StorageSharedKeyCredential } from '@azure/storage-bl
 import { Logger } from '@n8n/backend-common';
 import { Service } from '@n8n/di';
 import { ensureError } from '@n8n/utils/errors/ensure-error';
-import { UnexpectedError, UserError } from 'n8n-workflow';
+import { UnexpectedError, UserError } from '@n8n/errors';
 import { PassThrough, Readable, pipeline } from 'node:stream';
 
 import { AzureBlobConfig } from './azure-blob.config';
 import { createFixedSizeChunker } from '../stream-utils';
 import type { BlobMetadata, PreWriteBlobMetadata } from '../types';
+
+const STALL_TIMEOUT_MS = 10_000;
+
+const MIN_UPLOAD_BYTES_PER_MS = 1024;
+
+class StalledRequestError extends Error {}
 
 @Service()
 export class AzureBlobService {
@@ -59,25 +65,36 @@ export class AzureBlobService {
 			this.logger.debug('Checking connection to Azure Blob container', {
 				container: this.config.containerName,
 			});
-			const exists = await this.containerClient.exists();
-			if (!exists) {
+			// Do not use containerClient.exists() here. That calls Get Container
+			// Properties, which Azure rejects (403) for container-scoped SAS even
+			// when the container is present and the SAS is valid.
+			const pager = this.containerClient.listBlobsFlat().byPage({ maxPageSize: 1 });
+			await pager.next();
+		} catch (e) {
+			const statusCode =
+				typeof e === 'object' && e !== null && 'statusCode' in e
+					? (e as { statusCode?: number }).statusCode
+					: undefined;
+			if (statusCode === 404) {
 				throw new UserError(
 					`Azure Blob container "${this.config.containerName}" does not exist or is not accessible.`,
 				);
 			}
-		} catch (e) {
-			if (e instanceof UserError) throw e;
 			this.handleError(e);
 		}
 	}
 
 	async put(blobName: string, body: Buffer, metadata: PreWriteBlobMetadata = {}) {
+		const deadlineMs = STALL_TIMEOUT_MS + Math.ceil(body.length / MIN_UPLOAD_BYTES_PER_MS);
 		try {
-			await this.containerClient.getBlockBlobClient(blobName).uploadData(body, {
-				blobHTTPHeaders: { blobContentType: metadata.mimeType ?? 'application/octet-stream' },
-				metadata: metadata.fileName
-					? { filename: encodeURIComponent(metadata.fileName) }
-					: undefined,
+			await this.retryOnceIfStalled('upload', blobName, deadlineMs, async (abortSignal) => {
+				await this.containerClient.getBlockBlobClient(blobName).uploadData(body, {
+					blobHTTPHeaders: { blobContentType: metadata.mimeType ?? 'application/octet-stream' },
+					metadata: metadata.fileName
+						? { filename: encodeURIComponent(metadata.fileName) }
+						: undefined,
+					abortSignal,
+				});
 			});
 		} catch (e) {
 			this.handleError(e);
@@ -132,7 +149,13 @@ export class AzureBlobService {
 				return wrapper;
 			}
 
-			return await blockBlobClient.downloadToBuffer();
+			return await this.retryOnceIfStalled(
+				'download',
+				blobName,
+				STALL_TIMEOUT_MS,
+				async (abortSignal, onProgress) =>
+					await blockBlobClient.downloadToBuffer(0, undefined, { abortSignal, onProgress }),
+			);
 		} catch (e) {
 			if (e instanceof UnexpectedError) throw e;
 			this.handleError(e);
@@ -161,6 +184,44 @@ export class AzureBlobService {
 			await this.containerClient.getBlockBlobClient(blobName).deleteIfExists();
 		} catch (e) {
 			this.handleError(e);
+		}
+	}
+
+	private async retryOnceIfStalled<T>(
+		operation: 'upload' | 'download',
+		blobName: string,
+		timeoutMs: number,
+		request: (abortSignal: AbortSignal, onProgress: () => void) => Promise<T>,
+	): Promise<T> {
+		try {
+			return await this.abortIfStalled(timeoutMs, request);
+		} catch (error) {
+			if (!(error instanceof StalledRequestError)) throw error;
+			this.logger.warn('Azure Blob request stalled, retrying once', {
+				operation,
+				blobName,
+				timeoutMs,
+			});
+			return await this.abortIfStalled(timeoutMs, request);
+		}
+	}
+
+	private async abortIfStalled<T>(
+		timeoutMs: number,
+		request: (abortSignal: AbortSignal, onProgress: () => void) => Promise<T>,
+	): Promise<T> {
+		const abortController = new AbortController();
+		const timer = setTimeout(() => abortController.abort(), timeoutMs);
+
+		try {
+			return await request(abortController.signal, () => timer.refresh());
+		} catch (error) {
+			if (abortController.signal.aborted) {
+				throw new StalledRequestError(`No progress for ${timeoutMs} ms`, { cause: error });
+			}
+			throw error;
+		} finally {
+			clearTimeout(timer);
 		}
 	}
 

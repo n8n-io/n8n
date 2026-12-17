@@ -1,3 +1,4 @@
+// oxlint-disable typescript/no-deprecated
 /* eslint-disable @typescript-eslint/no-explicit-any */
 
 import { OutboundHttp } from '@n8n/backend-network';
@@ -8,6 +9,9 @@ import type {
 	IWorkflowExecuteAdditionalData,
 	Workflow,
 } from 'n8n-workflow';
+
+import { answerWithRequestGuard } from './request-guard';
+import { addTraceHeaders } from './trace-headers';
 
 /**
  * @deprecated This is only used by legacy request helpers, that are also deprecated
@@ -22,11 +26,16 @@ export async function proxyRequestToAxios(
 	const configObject: IRequestOptions =
 		typeof uriOrObject === 'string' ? { uri: uriOrObject, ...options } : (uriOrObject ?? {});
 
-	// The legacy path only enforces SSRF when the execution provides a bridge;
-	// otherwise it connects directly (no protection), so default to `'disabled'`.
-	const client = Container.get(OutboundHttp).requests({
-		ssrf: additionalData?.ssrfBridge ?? 'disabled',
+	if (additionalData && node) addTraceHeaders(configObject, additionalData, node);
+
+	// The guard of an agent test chat answers the request, or leaves it to the network.
+	const guarded = await answerWithRequestGuard(additionalData, node, {
+		library: 'legacy',
+		options: configObject,
 	});
+	if (guarded) return guarded.value;
+
+	const client = Container.get(OutboundHttp).requests();
 
 	return await client.requestLegacy(configObject, {
 		onFetched: async () => {

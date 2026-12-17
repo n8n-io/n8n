@@ -10,6 +10,9 @@ name: 'Util: Data Tooling'
 on:
   workflow_dispatch:
 
+permissions:
+  contents: read
+
 jobs:
   sqlite-export-sqlite-import:
     name: sqlite database export -> sqlite database import
@@ -17,10 +20,10 @@ jobs:
     outputs:
       db_changed: ${{ fromJSON(steps.paths-filter.outputs.results).db }}
     steps:
-      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
       - name: Check for db changes
-        uses: ./.github/actions/ci-filter
+        uses: n8n-io/github-actions/ci-filter@d3c50566b35c87930e92b7070b406eec0e1a4824 # v1.0.0
         id: paths-filter
         with:
           mode: filter
@@ -51,10 +54,10 @@ jobs:
       DB_POSTGRESDB_PASSWORD: password
       DB_POSTGRESDB_POOL_SIZE: 1 # Detect connection pooling deadlocks
     steps:
-      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
       - name: Check for db changes
-        uses: ./.github/actions/ci-filter
+        uses: n8n-io/github-actions/ci-filter@d3c50566b35c87930e92b7070b406eec0e1a4824 # v1.0.0
         id: paths-filter
         with:
           mode: filter
@@ -67,6 +70,12 @@ jobs:
       - name: Setup and Build
         if: fromJSON(steps.paths-filter.outputs.results).db
         uses: ./.github/actions/setup-nodejs
+
+      - name: Resolve Postgres image
+        if: fromJSON(steps.paths-filter.outputs.results).db
+        run: |
+          IMAGE=$(node -p "require('./packages/quality/environments/containers/postgres-versions.json').primary")
+          echo "TEST_IMAGE_POSTGRES=$IMAGE" >> "$GITHUB_ENV"
 
       - name: Start Postgres
         if: fromJSON(steps.paths-filter.outputs.results).db

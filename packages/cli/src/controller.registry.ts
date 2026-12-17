@@ -1,7 +1,8 @@
-import type { ZodClass } from '@n8n/api-types';
+import { type ZodClass } from '@n8n/api-types';
 import { inProduction } from '@n8n/backend-common';
+import { EventService } from '@n8n/backend-services';
 import { GlobalConfig } from '@n8n/config';
-import { type BooleanLicenseFeature } from '@n8n/constants';
+import { type BooleanLicenseFeature, N8N_CLIENT_HEADER } from '@n8n/constants';
 import { isAuthenticatedRequest } from '@n8n/db';
 import { ControllerRegistryMetadata } from '@n8n/decorators';
 import type {
@@ -12,25 +13,29 @@ import type {
 	KeyedRateLimiterConfig,
 } from '@n8n/decorators';
 import { Container, Service } from '@n8n/di';
+import { NotFoundError, UnauthenticatedError, UnexpectedError } from '@n8n/errors';
+import { ensureError } from '@n8n/utils/errors/ensure-error';
 import { Router } from 'express';
-
-import type { Application, Request, Response, RequestHandler } from 'express';
-import { RESPONSE_ERROR_MESSAGES } from '@/constants';
-import { UnexpectedError } from 'n8n-workflow';
+import type { Request, Response, RequestHandler } from 'express';
+import escapeRegExp from 'lodash/escapeRegExp';
 import assert from 'node:assert';
 
-import { UnauthenticatedError } from '@/errors/response-errors/unauthenticated.error';
+import { AuthService } from '@/auth/auth.service';
+import { RESPONSE_ERROR_MESSAGES } from '@/constants';
+import type { AuthRequestRejectionReason } from '@/events/maps/relay.event-map';
 import { License } from '@/license';
 import { userHasScopes } from '@/permissions.ee/check-access';
-import { send } from '@/response-helper';
+import { resolveInternalApiClient } from '@/internal-api-client';
+import { toRouteName } from '@/public-api/public-api-controller.utils';
+import { reportError, send, sendErrorResponse } from '@/response-helper';
+import { getRoutePattern } from '@/utils/route-pattern';
 
 import { AbstractServer } from './abstract-server';
-import { NotFoundError } from './errors/response-errors/not-found.error';
 import { CorsService } from './services/cors-service';
 import { LastActiveAtService } from './services/last-active-at.service';
 import { RateLimitService } from './services/rate-limit.service';
-
-import { AuthService } from '@/auth/auth.service';
+import type { BodyArg } from './public-api/public-api-route-resolver';
+import { parseRequestInput } from '@/utils/parse-request-input';
 
 @Service()
 export class ControllerRegistry {
@@ -41,17 +46,22 @@ export class ControllerRegistry {
 		private readonly metadata: ControllerRegistryMetadata,
 		private readonly lastActiveAtService: LastActiveAtService,
 		private readonly rateLimitService: RateLimitService,
+		private readonly eventService: EventService,
 	) {}
 
-	activate(app: Application) {
+	/** @returns The paths that the root-level controllers registered, for example `/mcp-server/http`. */
+	activate(app: Pick<Router, 'use'>, options: { surface?: 'main' | 'apps' } = {}): string[] {
+		const rootPaths: string[] = [];
 		for (const controllerClass of this.metadata.controllerClasses) {
 			const metadata = this.metadata.getControllerMetadata(controllerClass);
 			if (metadata.isPublicApi) continue;
-			this.activateController(app, controllerClass);
+			if ((metadata.surface ?? 'main') !== (options.surface ?? 'main')) continue;
+			rootPaths.push(...this.activateController(app, controllerClass));
 		}
+		return rootPaths;
 	}
 
-	private activateController(app: Application, controllerClass: Controller) {
+	private activateController(app: Pick<Router, 'use'>, controllerClass: Controller): string[] {
 		const metadata = this.metadata.getControllerMetadata(controllerClass);
 
 		const router = Router({ mergeParams: true });
@@ -60,6 +70,11 @@ export class ControllerRegistry {
 			: `/${this.globalConfig.endpoints.rest}/${metadata.basePath}`;
 		const prefix = basePath.replace(/\/+/g, '/').replace(/\/$/, '');
 		app.use(prefix === '' ? '/' : prefix, router);
+
+		const rootPaths: string[] = [];
+		const addRootPath = (path: string) => {
+			if (metadata.registerOnRootPath) rootPaths.push(prefix + path);
+		};
 
 		const controller = Container.get(controllerClass) as Controller;
 		const controllerMiddlewares = metadata.middlewares.map(
@@ -77,11 +92,35 @@ export class ControllerRegistry {
 				}
 				const middlewares = this.buildMiddlewares(routerConfig, controllerMiddlewares);
 				router.use(routerConfig.path, ...middlewares, routerConfig.router);
+				addRootPath(routerConfig.path);
+
+				// A static router serves every path under its mount, so the bot
+				// filter must let bots through on all of them.
+				if (routerConfig.allowBots) {
+					const base = (prefix + routerConfig.path).replace(/\/+/g, '/').replace(/\/$/, '');
+					AbstractServer.botAllowedPaths.push(`${escapeRegExp(base)}(/.*)?`);
+				}
 			}
 		}
 
 		// Register regular routes
 		for (const [handlerName, route] of metadata.routes) {
+			// Guard against internal API using non-JSON body media types.
+			// We may support non-JSON media types in the future, but for now they are only supported
+			// on `@PublicApiController` routes.
+			const nonJsonBodyArg = route.args.find(
+				(arg): arg is BodyArg =>
+					arg?.type === 'body' &&
+					arg.media !== undefined &&
+					arg.media.mediaType !== 'application/json',
+			);
+			if (nonJsonBodyArg) {
+				throw new UnexpectedError(
+					`${controllerClass.name}.${handlerName} declares @Body({ mediaType: ` +
+						`'${nonJsonBodyArg.media?.mediaType}' }), which only @PublicApiController routes support.`,
+				);
+			}
+
 			// Original handler logic for non-router routes
 			const argTypes = Reflect.getMetadata(
 				'design:paramtypes',
@@ -104,10 +143,10 @@ export class ControllerRegistry {
 					else if (['body', 'query'].includes(arg.type)) {
 						const paramType = argTypes[index] as ZodClass;
 						if (paramType && 'safeParse' in paramType) {
-							const output = paramType.safeParse(req[arg.type]);
+							const output = parseRequestInput(paramType, req[arg.type]);
 							if (output.success) args.push(output.data);
 							else {
-								return res.status(400).json(output.error.errors[0]);
+								return res.status(400).json(output.error.issues[0]);
 							}
 						}
 					} else throw new UnexpectedError('Unknown arg type: ' + arg.type);
@@ -118,14 +157,32 @@ export class ControllerRegistry {
 			const bodyArgIdx = route.args.findIndex((arg) => arg?.type === 'body');
 			const bodyArgType = bodyArgIdx !== -1 ? (argTypes[bodyArgIdx] as ZodClass) : undefined;
 
-			const middlewares = this.buildMiddlewares(route, controllerMiddlewares, bodyArgType);
+			const routeName = toRouteName(route.method, prefix, route.path);
+			const middlewares = this.buildMiddlewares(
+				route,
+				controllerMiddlewares,
+				bodyArgType,
+				routeName,
+			);
 			const finalHandler = route.usesTemplates
 				? async (req: Request, res: Response) => {
-						await handler(req, res);
+						try {
+							await handler(req, res);
+						} catch (e) {
+							// Template routes skip `send()`, so without this a thrown error
+							// reaches Express's default handler, which cannot read
+							// `httpStatusCode` off a ResponseError and answers 500 — and in
+							// production with a body of just "Internal Server Error".
+							const error = ensureError(e);
+							reportError(error, { extra: { method: req.method, path: req.path } });
+							if (res.headersSent) throw error;
+							sendErrorResponse(res, error);
+						}
 					}
 				: send(handler);
 
 			router[route.method](route.path, ...middlewares, finalHandler);
+			addRootPath(route.path);
 
 			// Register bot-allowed routes so the global bot filter can exempt them.
 			// Store the full path pattern (prefix + route path) as a regex so the
@@ -137,13 +194,15 @@ export class ControllerRegistry {
 				AbstractServer.botAllowedPaths.push(regexStr);
 			}
 		}
+
+		return rootPaths;
 	}
 
 	/**
 	 * Builds middleware array based on route configuration.
 	 * Used for both static routers and inline router definitions.
 	 */
-	private buildMiddlewares(
+	buildMiddlewares(
 		route: {
 			skipAuth?: boolean;
 			allowSkipMFA?: boolean;
@@ -154,11 +213,24 @@ export class ControllerRegistry {
 			licenseFeature?: BooleanLicenseFeature;
 			accessScope?: AccessScope;
 			middlewares?: RequestHandler[];
+			enabledWhen?: () => boolean;
 		},
 		controllerMiddlewares: RequestHandler[],
 		bodyDtoClass?: ZodClass,
+		routeName?: string,
 	): RequestHandler[] {
 		const middlewares: RequestHandler[] = [];
+
+		if (route.enabledWhen) {
+			const isEnabled = route.enabledWhen;
+			middlewares.push((_req, res, next) => {
+				if (isEnabled()) {
+					next();
+					return;
+				}
+				sendErrorResponse(res, new NotFoundError('Not Found'));
+			});
+		}
 
 		// LAYER 1: IP-based rate limiting (always before auth)
 		if (inProduction && route.ipRateLimit) {
@@ -189,6 +261,11 @@ export class ControllerRegistry {
 				}),
 				this.lastActiveAtService.middleware.bind(this.lastActiveAtService),
 			);
+
+			// Only regular routes have a route template to name the event with.
+			if (routeName) {
+				middlewares.push(this.createInternalApiInvocationMiddleware(routeName));
+			}
 		}
 
 		// LAYER 2b: User-based rate limiting with user source (AFTER auth)
@@ -223,9 +300,24 @@ export class ControllerRegistry {
 		return middlewares;
 	}
 
+	private createInternalApiInvocationMiddleware(routeName: string): RequestHandler {
+		return (req, _res, next) => {
+			// Routes with allowUnauthenticated pass the auth middleware without a user.
+			if (isAuthenticatedRequest(req)) {
+				this.eventService.emit('internal-api-invoked', {
+					route: routeName,
+					client: resolveInternalApiClient(req.headers[N8N_CLIENT_HEADER]),
+				});
+			}
+
+			next();
+		};
+	}
+
 	private createLicenseMiddleware(feature: BooleanLicenseFeature): RequestHandler {
-		return (_req, res, next) => {
+		return (req, res, next) => {
 			if (!this.license.isLicensed(feature)) {
+				this.reportRejectedRequest(req, 'licence');
 				res.status(403).json({ status: 'error', message: 'Plan lacks license for this feature' });
 				return;
 			}
@@ -242,6 +334,7 @@ export class ControllerRegistry {
 
 			try {
 				if (!(await userHasScopes(req.user, [scope], globalOnly, req.params))) {
+					this.reportRejectedRequest(req, 'scope');
 					res.status(403).json({
 						status: 'error',
 						message: RESPONSE_ERROR_MESSAGES.MISSING_SCOPE,
@@ -258,5 +351,21 @@ export class ControllerRegistry {
 
 			next();
 		};
+	}
+
+	/**
+	 * Records a request that a gate refused with 403, with the user the session resolved to. A
+	 * request without a session is anonymous: it carried nothing to reject, and a refused cookie
+	 * was already recorded by the session middleware.
+	 */
+	private reportRejectedRequest(req: Request, reason: AuthRequestRejectionReason) {
+		if (!isAuthenticatedRequest(req)) return;
+		this.eventService.emit('auth-request-rejected', {
+			user: req.user,
+			method: req.method,
+			endpoint: getRoutePattern(req),
+			reason,
+			statusCode: 403,
+		});
 	}
 }

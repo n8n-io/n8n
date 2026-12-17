@@ -12,7 +12,7 @@ import N8nSwitch from '../N8nSwitch';
 import N8nText from '../N8nText';
 
 const meta = {
-	title: 'Instance Settings/Settings Layout',
+	title: 'Areas/Settings/SettingsLayout',
 	component: N8nSettingsLayout,
 	argTypes: {
 		showBack: { control: 'boolean' },
@@ -23,7 +23,7 @@ const meta = {
 		docs: {
 			description: {
 				component:
-					'Pads the settings page (24px sides/top, 48px bottom), centers the content and caps it at the content max-width (`--settings-content--max-width`, 45rem / 720px), and optionally renders the ghost back action pinned to the top-left. Set `fullWidth` to let wide content (e.g. a table) span the padded container; the page header always stays centered at 720px so its position is consistent across pages. The page-header → content gap is fixed at 48px (`--spacing--2xl`), enforced here via `.content > header + *` (owned by the following element so it never depends on margin-collapsing) and not configurable; other direct children fall back to a 24px (`--spacing--lg`) rhythm.',
+					'Pads the settings page (24px sides/top, 48px bottom), centers the content and caps it at the content max-width (`--settings-content--max-width`, 45rem / 720px), and optionally renders the ghost back action. The back action is pinned to the top-leading corner of the nearest positioned ancestor (in the app, the settings shell’s scroll container), and the layout then drops its own top padding because the shell pads the page top. Set `fullWidth` to let wide content (e.g. a table) span the padded container; the page header always stays centered at 720px so its position is consistent across pages. The page-header → content gap is fixed at 48px (`--spacing--2xl`), enforced here via `.content > header + *` (owned by the following element so it never depends on margin-collapsing) and not configurable; other direct children fall back to a 24px (`--spacing--lg`) rhythm.',
 			},
 		},
 	},
@@ -67,6 +67,12 @@ const renderPage: Story['render'] = (args) => ({
 	template: `<N8nSettingsLayout v-bind="args" @back="onBack">${page}</N8nSettingsLayout>`,
 });
 
+// Mirrors the settings shell's scroll container (editor-ui `SettingsLayout.vue`): the back action
+// pins to it, and its top padding keeps the page header clear of the back action.
+const settingsShell = () => ({
+	template: '<div style="position: relative; width: 100%; padding-top: 70.5px"><story /></div>',
+});
+
 export const Default: Story = {
 	render: renderPage,
 	args: {
@@ -76,6 +82,7 @@ export const Default: Story = {
 
 export const WithBackButton: Story = {
 	render: renderPage,
+	decorators: [settingsShell],
 	args: {
 		showBack: true,
 		backLabel: 'Back to app',
@@ -84,6 +91,7 @@ export const WithBackButton: Story = {
 
 export const NestedBackLabel: Story = {
 	render: renderPage,
+	decorators: [settingsShell],
 	args: {
 		showBack: true,
 		backLabel: 'Back to Security settings',

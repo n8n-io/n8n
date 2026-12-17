@@ -152,6 +152,13 @@ describe('prepareAdditionalResponsesParams', () => {
 		expect(body).toEqual({ metadata: { a: 1 } });
 	});
 
+	it('accepts metadata already stored as an object', () => {
+		const body = prepareAdditionalResponsesParams({
+			metadata: { a: 1 },
+		} as unknown as IDataObject);
+		expect(body).toEqual({ metadata: { a: 1 } });
+	});
+
 	it('builds prompt config with variables JSON', () => {
 		const body = prepareAdditionalResponsesParams({
 			promptConfig: {
@@ -193,6 +200,112 @@ describe('prepareAdditionalResponsesParams', () => {
 					schema: { type: 'object', properties: { a: { type: 'number' } } },
 				},
 			},
+		});
+	});
+
+	it('accepts a json_schema format schema already stored as an object', () => {
+		const schema = { type: 'object', properties: { a: { type: 'number' } } };
+		const body = prepareAdditionalResponsesParams({
+			textFormat: {
+				textOptions: {
+					type: 'json_schema',
+					name: 'MySchema',
+					schema,
+					verbosity: 'low',
+				},
+			},
+		} as unknown as IDataObject);
+
+		expect(body).toEqual({
+			text: {
+				verbosity: 'low',
+				format: {
+					type: 'json_schema',
+					name: 'MySchema',
+					schema,
+				},
+			},
+		});
+	});
+
+	// Regression tests for N8N-12189: JSON Schema strict and description options must be sent
+	it('includes strict: true in json_schema text format when enabled', () => {
+		const body = prepareAdditionalResponsesParams({
+			textFormat: {
+				textOptions: {
+					type: 'json_schema',
+					name: 'city_test',
+					schema:
+						'{"type":"object","properties":{"city":{"type":"string"},"country":{"type":"string"}},"required":["city","country"],"additionalProperties":false}',
+					strict: true,
+					verbosity: 'low',
+				},
+			},
+		});
+
+		expect(body.text).toEqual({
+			verbosity: 'low',
+			format: {
+				type: 'json_schema',
+				name: 'city_test',
+				schema: {
+					type: 'object',
+					properties: { city: { type: 'string' }, country: { type: 'string' } },
+					required: ['city', 'country'],
+					additionalProperties: false,
+				},
+				strict: true,
+			},
+		});
+	});
+
+	it('includes strict: false in json_schema text format when disabled', () => {
+		const body = prepareAdditionalResponsesParams({
+			textFormat: {
+				textOptions: {
+					type: 'json_schema',
+					name: 'city_test',
+					schema:
+						'{"type":"object","properties":{"city":{"type":"string"},"country":{"type":"string"}},"required":["city"]}',
+					description: '',
+					strict: false,
+					verbosity: 'low',
+				},
+			},
+		});
+
+		expect(body.text).toEqual({
+			verbosity: 'low',
+			format: {
+				type: 'json_schema',
+				name: 'city_test',
+				schema: {
+					type: 'object',
+					properties: { city: { type: 'string' }, country: { type: 'string' } },
+					required: ['city'],
+				},
+				strict: false,
+			},
+		});
+	});
+
+	it('includes description in json_schema text format when provided', () => {
+		const body = prepareAdditionalResponsesParams({
+			textFormat: {
+				textOptions: {
+					type: 'json_schema',
+					name: 'city_test',
+					schema: '{"type":"object","properties":{"city":{"type":"string"}}}',
+					description: 'City lookup result',
+					verbosity: 'low',
+				},
+			},
+		});
+
+		expect(body.text?.format).toMatchObject({
+			type: 'json_schema',
+			name: 'city_test',
+			description: 'City lookup result',
 		});
 	});
 

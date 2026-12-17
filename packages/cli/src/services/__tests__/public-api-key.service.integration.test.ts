@@ -1,18 +1,22 @@
 import { testDb } from '@n8n/backend-test-utils';
 import { ApiKeyRepository, GLOBAL_MEMBER_ROLE, GLOBAL_OWNER_ROLE } from '@n8n/db';
 import { Container } from '@n8n/di';
-import { getOwnerOnlyApiKeyScopes, type ApiKeyScope } from '@n8n/permissions';
+import {
+	getOwnerOnlyApiKeyScopes,
+	MEMBER_API_KEY_SCOPES,
+	type ApiKeyScope,
+} from '@n8n/permissions';
 import type { InstanceSettings } from 'n8n-core';
 import { mock } from 'vitest-mock-extended';
 
 import { createAdminWithApiKey, createOwnerWithApiKey } from '@test-integration/db/users';
 
-import { JwtService } from '../jwt.service';
+import { JwtService } from '@n8n/backend-services';
 import { PublicApiKeyService } from '../public-api-key.service';
 
 const instanceSettings = mock<InstanceSettings>({ encryptionKey: 'test-key' });
 
-const jwtService = new JwtService(instanceSettings, mock());
+const jwtService = new JwtService(instanceSettings, mock(), mock());
 
 let apiKeyRepository: ApiKeyRepository;
 let publicApiKeyService: PublicApiKeyService;
@@ -70,6 +74,18 @@ describe('PublicApiKeyService', () => {
 				false,
 			);
 		});
+
+		it('should keep every scope a member may hold', async () => {
+			const adminUser = await createAdminWithApiKey({
+				scopes: [...MEMBER_API_KEY_SCOPES, 'user:create'],
+			});
+			const apiKeyId = adminUser.apiKeys[0].id;
+
+			await publicApiKeyService.removeOwnerOnlyScopesFromApiKeys(adminUser);
+
+			const apiKeyOnDb = await apiKeyRepository.findOneByOrFail({ id: apiKeyId });
+			expect(apiKeyOnDb.scopes).toEqual(MEMBER_API_KEY_SCOPES);
+		});
 	});
 
 	describe('apiKeyHasValidScopes', () => {
@@ -115,10 +131,17 @@ describe('PublicApiKeyService', () => {
 
 			// Act
 
+			// The role sync adds `user:changeLocale` to the owner role only in canvas-only mode.
+			const ownerRoleInCanvasOnlyMode = {
+				...GLOBAL_OWNER_ROLE,
+				scopes: [
+					...GLOBAL_OWNER_ROLE.scopes,
+					{ slug: 'user:changeLocale', displayName: 'user:changeLocale', description: null },
+				],
+			} as typeof GLOBAL_OWNER_ROLE;
+
 			const result = publicApiKeyService.apiKeyHasValidScopesForRole(
-				{
-					role: GLOBAL_OWNER_ROLE,
-				},
+				{ role: ownerRoleInCanvasOnlyMode },
 				ownerOnlyScopes,
 			);
 
@@ -143,6 +166,17 @@ describe('PublicApiKeyService', () => {
 			// Assert
 
 			expect(result).toBe(false);
+		});
+
+		it('should let a member grant every member scope', async () => {
+			const result = publicApiKeyService.apiKeyHasValidScopesForRole(
+				{
+					role: GLOBAL_MEMBER_ROLE,
+				},
+				MEMBER_API_KEY_SCOPES,
+			);
+
+			expect(result).toBe(true);
 		});
 	});
 });

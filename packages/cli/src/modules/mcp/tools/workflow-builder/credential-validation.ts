@@ -1,12 +1,15 @@
 import type { User } from '@n8n/db';
-import type { INode, INodeTypeDescription, IWorkflowBase } from 'n8n-workflow';
+import type { INode, INodeTypeDescription, IWorkflowBase, INodeTypes } from 'n8n-workflow';
 import { NodeHelpers } from 'n8n-workflow';
 
 import type { CredentialsService } from '@/credentials/credentials.service';
-import { NotFoundError } from '@/errors/response-errors/not-found.error';
-import type { NodeTypes } from '@/node-types';
+import { NotFoundError } from '@n8n/errors';
 
-import type { PartialUpdateOperation } from './workflow-operations';
+import {
+	nodeOwnsParametersKey,
+	resolveParameterPath,
+	type PartialUpdateOperation,
+} from './workflow-operations';
 
 export interface CredentialValidationFailure {
 	ok: false;
@@ -217,43 +220,21 @@ function describeCredentialProblem(
 }
 
 /**
- * Determine which credential types a node actively uses, mirroring the runtime
- * `CredentialsPermissionChecker.getActiveCredentialTypes`. Returns `null` when
- * the node type can't be resolved, signalling that every credential reference
- * should be checked as a safe fallback.
+ * Determine which credential types a node actively uses, sharing the runtime
+ * permission checker's rule (`NodeHelpers.getActiveCredentialTypes`). Returns
+ * `null` when the active set can't be determined statically (unresolvable node
+ * type, expression-valued credential-type parameter, or evaluation throwing),
+ * signalling that every credential reference should be checked as a safe
+ * fallback.
  */
-function computeActiveCredentialTypes(node: INode, nodeTypes: NodeTypes): Set<string> | null {
-	let description: INodeTypeDescription;
+function computeActiveCredentialTypes(node: INode, nodeTypes: INodeTypes): Set<string> | null {
+	let description: INodeTypeDescription | null = null;
 	try {
 		description = nodeTypes.getByNameAndVersion(node.type, node.typeVersion).description;
 	} catch {
-		return null;
+		// Unresolvable node type — fall back to checking all credential references
 	}
-
-	const activeTypes = new Set<string>();
-
-	for (const credDef of description.credentials ?? []) {
-		if (NodeHelpers.displayParameter(node.parameters, credDef, node, description)) {
-			activeTypes.add(credDef.name);
-		}
-	}
-
-	// Nodes using a predefined credential type (e.g. HTTP Request) declare the
-	// active credential via the nodeCredentialType parameter rather than the
-	// static credentials array.
-	const { nodeCredentialType } = node.parameters;
-	if (typeof nodeCredentialType === 'string' && nodeCredentialType) {
-		activeTypes.add(nodeCredentialType);
-	}
-
-	// Generic credential types (e.g. HTTP Request with
-	// authentication=genericCredentialType) live in genericAuthType.
-	const { genericAuthType } = node.parameters;
-	if (typeof genericAuthType === 'string' && genericAuthType) {
-		activeTypes.add(genericAuthType);
-	}
-
-	return activeTypes;
+	return NodeHelpers.getActiveCredentialTypes(node, description);
 }
 
 /**
@@ -278,7 +259,7 @@ export async function validateCredentialReferences(
 	existingWorkflow: IWorkflowBase,
 	user: User,
 	credentialsService: CredentialsService,
-	nodeTypes: NodeTypes,
+	nodeTypes: INodeTypes,
 	scope: CredentialProjectScope,
 ): Promise<CredentialValidationResult> {
 	const nameToNodeMeta = new Map<string, NodeMeta>();
@@ -359,8 +340,12 @@ export async function validateCredentialReferences(
 			// Only the top-level auth selectors decide which credential a node
 			// accepts (see nodeAcceptsCredentialKey); other paths don't affect it.
 			const meta = nameToNodeMeta.get(op.nodeName);
-			if (meta && (op.path === '/nodeCredentialType' || op.path === '/genericAuthType')) {
-				meta.parameters = { ...(meta.parameters ?? {}), [op.path.slice(1)]: op.value };
+			if (!meta) continue;
+			const parameters = meta.parameters ?? {};
+			const segments = resolveParameterPath(op.path, nodeOwnsParametersKey(meta, nodeTypes));
+			const selector = Array.isArray(segments) && segments.length === 1 ? segments[0] : undefined;
+			if (selector === 'nodeCredentialType' || selector === 'genericAuthType') {
+				meta.parameters = { ...parameters, [selector]: op.value };
 			}
 		} else if (op.type === 'setNodeCredential') {
 			const meta = nameToNodeMeta.get(op.nodeName);
@@ -390,7 +375,7 @@ export async function validateWorkflowCredentialReferences(
 	nodes: INode[],
 	user: User,
 	credentialsService: CredentialsService,
-	nodeTypes: NodeTypes,
+	nodeTypes: INodeTypes,
 	projectId: string,
 ): Promise<WorkflowCredentialValidationResult> {
 	const getClassifier = createLazyClassifier(user, { projectId }, credentialsService);

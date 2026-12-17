@@ -17,10 +17,7 @@ async function lintFile(filePath: string, eslintConfig: typeof config) {
 	const eslint = new ESLint({
 		cwd: path.dirname(filePath),
 		overrideConfigFile: true,
-		// `tseslint.config()` returns the typescript-eslint `ConfigArray`, which
-		// is structurally a `Linter.Config[]` but nominally a different type due
-		// to duplicated `Parser` definitions across packages.
-		overrideConfig: eslintConfig as unknown as ESLint.Options['overrideConfig'],
+		overrideConfig: eslintConfig,
 	});
 	const [result] = await eslint.lintFiles([filePath]);
 	return result;
@@ -75,4 +72,91 @@ describe('@n8n/node-cli eslint config', () => {
 		const ruleIds = result.messages.map((m) => m.ruleId);
 		expect(ruleIds).toContain('@n8n/community-nodes/no-overrides-field');
 	});
+
+	for (const [name, eslintConfig] of [
+		['config', config],
+		['configWithoutCloudSupport', configWithoutCloudSupport],
+	] as const) {
+		tmpdirTest(`${name} rejects unsupported categories in .node.json files`, async ({ tmpdir }) => {
+			const codexPath = path.join(tmpdir, 'Example.node.json');
+			await fs.writeFile(
+				codexPath,
+				JSON.stringify({
+					node: 'n8n-nodes-fixture.example',
+					nodeVersion: '1.0',
+					codexVersion: '1.0',
+					categories: ['Marketing', 'Bananas'],
+					resources: {},
+				}),
+			);
+
+			const result = await lintFile(codexPath, eslintConfig);
+
+			expect(result.messages.map((message) => message.ruleId)).toEqual([
+				'@n8n/community-nodes/valid-node-categories',
+				'@n8n/community-nodes/valid-node-categories',
+			]);
+		});
+
+		tmpdirTest(`${name} warns on incomplete .node.json codex files`, async ({ tmpdir }) => {
+			const codexPath = path.join(tmpdir, 'Example.node.json');
+			await fs.writeFile(codexPath, '{ "categories": ["Development"] }');
+
+			const result = await lintFile(codexPath, eslintConfig);
+
+			expect(result.messages).toEqual(
+				expect.arrayContaining([
+					expect.objectContaining({
+						ruleId: '@n8n/community-nodes/valid-codex-file',
+						messageId: 'missingNode',
+						severity: 1,
+					}),
+					expect.objectContaining({
+						ruleId: '@n8n/community-nodes/valid-codex-file',
+						messageId: 'missingNodeVersion',
+						severity: 1,
+					}),
+					expect.objectContaining({
+						ruleId: '@n8n/community-nodes/valid-codex-file',
+						messageId: 'missingCodexVersion',
+						severity: 1,
+					}),
+					expect.objectContaining({
+						ruleId: '@n8n/community-nodes/valid-codex-file',
+						messageId: 'missingResources',
+						severity: 1,
+					}),
+				]),
+			);
+		});
+
+		tmpdirTest(
+			`${name} requires Root Nodes in the codex of an AI main node`,
+			async ({ tmpdir }) => {
+				const nodePath = path.join(tmpdir, 'Example.node.ts');
+				await fs.writeFile(
+					nodePath,
+					`import { NodeConnectionTypes } from 'n8n-workflow';
+export class Example {
+	description = { inputs: [], outputs: [NodeConnectionTypes.Main] };
+}
+`,
+				);
+				const codexPath = path.join(tmpdir, 'Example.node.json');
+				await fs.writeFile(
+					codexPath,
+					'{ "categories": ["AI"], "subcategories": { "AI": ["Tools"] } }',
+				);
+
+				const result = await lintFile(nodePath, eslintConfig);
+
+				expect(result.messages).toContainEqual(
+					expect.objectContaining({
+						ruleId: '@n8n/community-nodes/valid-node-categories',
+						messageId: 'missingAiRootNodes',
+					}),
+				);
+			},
+		);
+	}
 });

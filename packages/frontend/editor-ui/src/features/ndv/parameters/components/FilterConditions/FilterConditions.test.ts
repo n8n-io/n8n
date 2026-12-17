@@ -13,6 +13,7 @@ import type { FilterOptionsValue, FilterTypeOptions, FilterValue } from 'n8n-wor
 import FilterConditions from './FilterConditions.vue';
 import { getFilterOperator } from './utils';
 import { flushPromises } from '@vue/test-utils';
+import { NodeVersionNewParameterKey } from '@/app/constants';
 
 vi.mock('vue-router');
 
@@ -65,6 +66,21 @@ describe('FilterConditions.vue', () => {
 	afterEach(async () => {
 		vi.clearAllMocks();
 		await flushPromises();
+	});
+
+	it('shows the new tag on the label of a parameter that the node version added', () => {
+		const provide = (newPath: string) => ({
+			[NodeVersionNewParameterKey as symbol]: (path: string) => path === newPath,
+		});
+
+		const tagged = renderComponent({ global: { provide: provide('parameters.conditions') } });
+		expect(tagged.getByText('Conditions').parentElement).toContainElement(
+			tagged.getByTestId('parameter-new-tag'),
+		);
+		tagged.unmount();
+
+		const other = renderComponent({ global: { provide: provide('parameters.other') } });
+		expect(other.queryByTestId('parameter-new-tag')).not.toBeInTheDocument();
 	});
 
 	it('renders default state properly', async () => {
@@ -165,7 +181,7 @@ describe('FilterConditions.vue', () => {
 		);
 		expect(
 			within(conditions[3]).getByTestId('filter-condition-right').querySelector('input'),
-		).toHaveValue(5);
+		).toHaveValue('5');
 	});
 
 	it('renders parameter issues', async () => {
@@ -340,10 +356,16 @@ describe('FilterConditions.vue', () => {
 
 		const expressionEditor = within(condition)
 			.getByTestId('filter-condition-left')
-			.querySelector('.cm-line');
+			.querySelector('.cm-content');
+
+		expect(expressionEditor).toBeInTheDocument();
 
 		if (expressionEditor) {
-			await userEvent.type(expressionEditor, 'test');
+			// Focus the editor and wait until focus has landed before typing,
+			// otherwise the first keystroke can be dropped on slow runs
+			await userEvent.click(expressionEditor);
+			await waitFor(() => expect(expressionEditor).toHaveFocus());
+			await userEvent.type(expressionEditor, 'test', { skipClick: true });
 		}
 
 		await waitFor(() => {
@@ -467,13 +489,13 @@ describe('FilterConditions.vue', () => {
 		).toHaveValue('qux');
 		expect(
 			within(conditions[1]).getByTestId('filter-condition-left').querySelector('input'),
-		).toHaveValue(5);
+		).toHaveValue('5');
 		expect(within(conditions[1]).getByTestId('filter-operator-select')).toHaveTextContent(
 			'is greater than',
 		);
 		expect(
 			within(conditions[1]).getByTestId('filter-condition-right').querySelector('input'),
-		).toHaveValue(6);
+		).toHaveValue('6');
 	});
 
 	it('emits once with updated caseSensitive when typeOptions.filter.caseSensitive changes', async () => {

@@ -9,7 +9,7 @@ import type { IWorkflowBase } from 'n8n-workflow';
 
 import { N8N_VERSION } from '@/constants';
 import { CommunityPackagesConfig } from '@/modules/community-packages/community-packages.config';
-import { isApiEnabled } from '@/public-api';
+import { isApiKeyAuthEnabled } from '@/public-api';
 import {
 	ENV_VARS_DOCS_URL,
 	INSTANCE_REPORT,
@@ -32,7 +32,7 @@ export class InstanceRiskReporter implements RiskReporter {
 		outboundHttp: OutboundHttp,
 	) {
 		this.http = outboundHttp.requests({
-			ssrf: 'disabled', // Fixed, n8n-controlled host
+			useDefaultSsrfPolicy: 'unsafe', // Fixed, n8n-controlled host
 			timeout: REQUEST_TIMEOUT_MS,
 		});
 	}
@@ -55,9 +55,7 @@ export class InstanceRiskReporter implements RiskReporter {
 			const sentenceStart = ({ length }: { length: number }) =>
 				length > 1 ? 'These webhook nodes have' : 'This webhook node has';
 
-			const recommendedValidators = [...WEBHOOK_VALIDATOR_NODE_TYPES]
-				.filter((nodeType) => !nodeType.endsWith('function') || !nodeType.endsWith('functionItem'))
-				.join(',');
+			const recommendedValidators = [...WEBHOOK_VALIDATOR_NODE_TYPES].join(',');
 
 			report.sections.push({
 				title: INSTANCE_REPORT.SECTIONS.UNPROTECTED_WEBHOOKS,
@@ -103,7 +101,7 @@ export class InstanceRiskReporter implements RiskReporter {
 			communityPackagesEnabled: Container.get(CommunityPackagesConfig).enabled,
 			versionNotificationsEnabled: this.globalConfig.versionNotifications.enabled,
 			templatesEnabled: this.globalConfig.templates.enabled,
-			publicApiEnabled: isApiEnabled(),
+			publicApiEnabled: isApiKeyAuthEnabled(),
 		};
 
 		const { exclude, include } = this.globalConfig.nodes;

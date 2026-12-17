@@ -1,17 +1,29 @@
 import 'reflect-metadata';
 import { Container, Service } from '@n8n/di';
 import { readFileSync } from 'fs';
-import { z } from 'zod';
 
 // eslint-disable-next-line @typescript-eslint/no-restricted-types
 type Class = Function;
 type Constructable<T = unknown> = new (rawValue: string) => T;
 type PropertyKey = string | symbol;
 type PropertyType = number | boolean | string | Class;
+
+/**
+ * Typed by shape, not by a zod class, so that config classes can pass schemas
+ * from zod 3 or zod 4 while the packages move to zod 4 one at a time.
+ */
+interface EnvSchema {
+	safeParse(
+		value: unknown,
+	):
+		| { success: true; data: unknown }
+		| { success: false; error: { issues: Array<{ message: string }> } };
+}
+
 interface PropertyMetadata {
 	type: PropertyType;
 	envName?: string;
-	schema?: z.ZodType<unknown>;
+	schema?: EnvSchema;
 }
 
 const globalMetadata = new Map<Class, Map<PropertyKey, PropertyMetadata>>();
@@ -23,15 +35,31 @@ const readEnv = (envName: string) => {
 	const filePath = process.env[`${envName}_FILE`];
 	if (filePath) {
 		const value = readFileSync(filePath, 'utf8');
-		if (value !== value.trim()) {
+		// File contents commonly carry a trailing newline (e.g. `echo value > file`)
+		const trimmed = value.trim();
+		if (value !== trimmed) {
 			console.warn(
-				`[n8n] Warning: The file specified by ${envName}_FILE contains leading or trailing whitespace, which may cause authentication failures.`,
+				`[n8n] Warning: The file specified by ${envName}_FILE contained leading or trailing whitespace; the value was trimmed.`,
 			);
 		}
-		return value;
+		return trimmed;
 	}
 
 	return undefined;
+};
+
+// Env values commonly carry stray whitespace or surrounding quotes (e.g. compose env_file,
+// `echo value > file`); strip both so parsing doesn't silently fall back to the default value.
+const normalizeEnvValue = (value: string) => value.trim().replace(/^(['"])(.*)\1$/, '$2');
+
+/**
+ * Reads an env value the way `@Env` does — including the `_FILE` variant and
+ * whitespace/quote normalization — for code that must inspect raw values the
+ * config schema rejects (e.g. detecting removed modes).
+ */
+export const readEnvValue = (envName: string): string | undefined => {
+	const value = readEnv(envName);
+	return value === undefined ? undefined : normalizeEnvValue(value);
 };
 
 export const Config: ClassDecorator = (ConfigClass: Class) => {
@@ -51,9 +79,17 @@ export const Config: ClassDecorator = (ConfigClass: Class) => {
 				const value = readEnv(envName);
 				if (value === undefined) continue;
 
+				// A set-but-blank var (common in .env templates) must mean "unset" for
+				// a numeric field: both `Number('')` and `z.coerce.number()` turn it
+				// into 0, and 0 is a meaningful value for many of them (e.g. "disable"
+				// or "wait indefinitely"). Normalized first, so a quoted blank (`""`
+				// from a compose env_file) counts too, and checked before the schema
+				// branch, which would otherwise coerce it.
+				if (type === Number && normalizeEnvValue(value).trim() === '') continue;
+
 				if (schema) {
-					const result = schema.safeParse(value);
-					if (result.error) {
+					const result = schema.safeParse(normalizeEnvValue(value));
+					if (!result.success) {
 						console.warn(
 							`Invalid value for ${envName} - ${result.error.issues[0].message}. Falling back to default value.`,
 						);
@@ -83,7 +119,7 @@ export const Config: ClassDecorator = (ConfigClass: Class) => {
 						config[key] = new Date(timestamp);
 					}
 				} else if (type === String) {
-					config[key] = value.trim().replace(/^(['"])(.*)\1$/, '$2');
+					config[key] = normalizeEnvValue(value);
 				} else {
 					config[key] = new (type as Constructable)(value);
 				}
@@ -114,7 +150,7 @@ export const Env =
 			globalMetadata.get(ConfigClass) ?? new Map<PropertyKey, PropertyMetadata>();
 
 		const type = Reflect.getMetadata('design:type', target, key) as PropertyType;
-		const isZodSchema = schema instanceof z.ZodType;
+		const isZodSchema = typeof schema?.safeParse === 'function';
 		if (type === Object && !isZodSchema) {
 			throw new Error(
 				`Invalid decorator metadata on key "${key as string}" on ${ConfigClass.name}\n Please use explicit typing on all config fields`,

@@ -1,10 +1,14 @@
 <script setup lang="ts" generic="T = string, D = never">
 import { useCssModule } from 'vue';
 
-import N8nLoading from '@n8n/design-system/components/N8nLoading';
-
-import type { DropdownMenuItemProps, DropdownMenuSlots } from './DropdownMenu.types';
+import N8nLoading from '../N8nLoading';
+import type {
+	DropdownMenuItemProps,
+	DropdownMenuSearchMode,
+	DropdownMenuSlots,
+} from './DropdownMenu.types';
 import N8nDropdownMenuItem from './DropdownMenuItem.vue';
+import N8nDropdownMenuLoadMore from './DropdownMenuLoadMore.vue';
 
 defineOptions({ name: 'N8nDropdownMenuItems' });
 
@@ -13,19 +17,25 @@ withDefaults(
 		items: Array<DropdownMenuItemProps<T, D>>;
 		loading?: boolean;
 		loadingItemCount?: number;
+		hasMore?: boolean;
+		loadingMore?: boolean;
 		emptyText?: string;
 		highlightedIndex?: number;
 		openSubMenuIndex?: number;
 		getItemDomId?: (index: number) => string;
 		onItemHover?: (index: number) => void;
 		disablePointerFocus?: boolean;
+		searchMode?: DropdownMenuSearchMode;
 	}>(),
 	{
 		loading: false,
 		loadingItemCount: 3,
+		hasMore: false,
+		loadingMore: false,
 		emptyText: 'No items',
 		highlightedIndex: -1,
 		openSubMenuIndex: -1,
+		searchMode: 'internal',
 	},
 );
 
@@ -34,6 +44,7 @@ const emit = defineEmits<{
 	search: [searchTerm: string, itemId: T];
 	'submenu:toggle': [index: number, open: boolean];
 	'item-mouseup': [item: DropdownMenuItemProps<T, D>];
+	'load-more': [itemId?: T];
 }>();
 
 const slots =
@@ -74,9 +85,11 @@ const $style = useCssModule();
 						:highlighted="highlightedIndex === index"
 						:sub-menu-open="openSubMenuIndex === index"
 						:disable-pointer-focus="disablePointerFocus"
+						:search-mode="searchMode"
 						:divided="item.divided && index > 0"
 						@select="emit('select', $event)"
 						@search="(term: string, itemId: T) => emit('search', term, itemId)"
+						@load-more="(itemId: T) => emit('load-more', itemId)"
 						@update:sub-menu-open="(open: boolean) => emit('submenu:toggle', index, open)"
 						@pointermove="onItemHover?.(index)"
 						@mouseup="emit('item-mouseup', item)"
@@ -93,6 +106,12 @@ const $style = useCssModule();
 					</N8nDropdownMenuItem>
 				</slot>
 			</template>
+			<N8nDropdownMenuLoadMore
+				v-if="hasMore"
+				:item-count="items.length"
+				:loading="loadingMore"
+				@load-more="emit('load-more')"
+			/>
 		</template>
 	</div>
 </template>

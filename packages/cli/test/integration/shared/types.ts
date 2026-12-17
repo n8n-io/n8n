@@ -8,25 +8,32 @@ import type TestAgent from 'supertest/lib/agent';
 import type { LicenseMocker } from './license';
 
 type EndpointGroup =
+	| 'activeWorkflows'
 	| 'health'
 	| 'me'
 	| 'users'
 	| 'auth'
 	| 'oauth1'
 	| 'oauth2'
+	| 'oauth-server'
+	| 'jwks'
 	| 'owner'
 	| 'passwordReset'
+	| 'changeEmail'
 	| 'credentials'
 	| 'workflows'
 	| 'publicApi'
 	| 'community-packages'
 	| 'ldap'
 	| 'saml'
+	| 'oidc'
 	| 'otel'
 	| 'sourceControl'
 	| 'eventBus'
 	| 'license'
 	| 'variables'
+	| 'ai-preferences'
+	| 'instance-ai'
 	| 'annotationTags'
 	| 'tags'
 	| 'externalSecrets'
@@ -40,6 +47,7 @@ type EndpointGroup =
 	| 'project'
 	| 'role'
 	| 'roleMappingRule'
+	| 'provisioning'
 	| 'dynamic-node-parameters'
 	| 'apiKeys'
 	| 'evaluation'
@@ -47,29 +55,50 @@ type EndpointGroup =
 	| 'folder'
 	| 'insights'
 	| 'module-settings'
+	| 'promotions'
 	| 'security-settings'
+	| 'public-api-rate-limit-settings'
 	| 'data-table'
 	| 'third-party-licenses'
 	| 'mcp'
 	| 'workflowDependencies'
+	| 'trusted-sources'
+	| 'service-accounts'
 	| 'encryption-keys'
 	| 'workflow-reviews'
-	| 'test-webhooks';
+	| 'test-webhooks'
+	| 'type-availability-policies'
+	| 'execution-limits'
+	| 'mcp-servers';
 
 type ModuleName =
+	| 'inbox'
 	| 'insights'
 	| 'external-secrets'
 	| 'community-packages'
 	| 'data-table'
+	| 'instance-ai'
 	| 'mcp'
+	| 'oauth-jwe'
 	| 'oauth-server'
 	| 'dynamic-credentials'
 	| 'log-streaming'
 	| 'ldap'
 	| 'redaction'
 	| 'source-control'
+	| 'promotions'
+	| 'n8n-packages'
 	| 'token-exchange'
-	| 'workflow-reviews';
+	| 'policy-infrastructure'
+	| 'workflow-reviews'
+	| 'type-availability-policies'
+	| 'inbound-auth-core'
+	| 'service-accounts'
+	| 'mcp-servers'
+	| 'scim'
+	| 'skills'
+	| 'execution-ledger'
+	| 'execution-limits';
 
 export interface SetupProps {
 	endpointGroups?: EndpointGroup[];
@@ -78,6 +107,8 @@ export interface SetupProps {
 	modules?: ModuleName[];
 	/** Override the default test timeout (ms) for the shared `beforeAll` setup hook. */
 	setupTimeout?: number;
+	/** Reuse the bound HTTP server across agents. */
+	reuseServer?: boolean;
 }
 
 export type SuperAgentTest = TestAgent;
@@ -89,6 +120,7 @@ export interface TestServer {
 	publicApiAgentFor: (user: User) => TestAgent;
 	publicApiAgentWithApiKey: (apiKey: string) => TestAgent;
 	publicApiAgentWithoutApiKey: () => TestAgent;
+	publicApiAgentWithCookie: (user: User) => TestAgent;
 	authlessAgent: TestAgent;
 	restlessAgent: TestAgent;
 	license: LicenseMocker;

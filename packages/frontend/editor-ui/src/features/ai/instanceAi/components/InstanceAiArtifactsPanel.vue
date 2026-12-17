@@ -1,28 +1,53 @@
 <script lang="ts" setup>
 import ProjectIcon from '@/features/collaboration/projects/components/ProjectIcon.vue';
 import type { InstanceAiHandoffContext, TaskItem } from '@n8n/api-types';
-import type { IconName } from '@n8n/design-system/components/N8nIcon';
-import { isIconOrEmoji } from '@n8n/design-system/components/N8nIconPicker/types';
-import { N8nHeading, N8nIcon, N8nIconButton } from '@n8n/design-system';
+import {
+	isIconOrEmoji,
+	N8nText,
+	N8nIcon,
+	N8nIconButton,
+	N8nSpinner,
+	N8nTooltip,
+	type IconName,
+} from '@n8n/design-system';
+import { convertToDisplayDate } from '@/app/utils/formatters/dateFormatter';
+import { injectAssistantSessionFiles } from '@/features/ai/instanceAi/composables/useAssistantSessionFiles';
+import { sessionFileBaseName, sessionFileIcon } from '@/features/agents/utils/sessionFile';
+import { N8nLoading } from '@n8n/design-system/legacy';
 import { useI18n } from '@n8n/i18n';
-import { computed, inject, ref, type Ref } from 'vue';
-import { useInstanceAiStore, useThread } from '../instanceAi.store';
+import { computed, inject, type Ref } from 'vue';
+import { useBuildingArtifactIds } from '../composables/useBuildingArtifactIds';
+import InstanceAiCloudBrowsersCard from './InstanceAiCloudBrowsersCard.vue';
+import { useArtifactThread } from '../artifactThread';
+import { useInstanceAiStore } from '../instanceAi.store';
 import type { ResourceEntry } from '../useResourceRegistry';
+import { useArtifactLinks } from '../artifactLinks';
 import {
 	agentPreviewContextIcon,
 	formatAgentPreviewContextLabel,
 	getDismissedContextKeys,
 	handoffContextKey,
 } from '../instanceAi.handoffContext';
-import ConnectionsCard from './ConnectionsCard.vue';
 import { useProjectsStore } from '@/features/collaboration/projects/projects.store';
+
+const props = withDefaults(
+	defineProps<{
+		/** Hides the artifacts section, for hosts that already show the artifact. */
+		hideArtifacts?: boolean;
+	}>(),
+	{ hideArtifacts: false },
+);
 
 const projectsStore = useProjectsStore();
 const store = useInstanceAiStore();
 
 const i18n = useI18n();
-const thread = useThread();
+const { artifactHref: resolveArtifactHref } = useArtifactLinks();
+const thread = useArtifactThread();
 const project = computed(() => {
+	// The project id arrives with thread hydration. Until then the lookup is
+	// pending, not unknown, so the template shows a skeleton instead.
+	if (!thread.projectId && thread.hydrationStatus !== 'ready') return undefined;
 	const match = projectsStore.myProjects.find((p) => p.id === thread.projectId);
 	if (!match)
 		return {
@@ -35,10 +60,9 @@ const project = computed(() => {
 		: { type: 'icon' as const, value: 'layers' as const };
 	return {
 		name: isPersonal ? i18n.baseText('instanceAi.artifactsPanel.personalSpace') : match.name,
-		icon: isPersonal ? { type: 'icon' as const, value: 'user-round' as const } : icon,
+		icon: isPersonal ? { type: 'icon' as const, value: 'user' as const } : icon,
 	};
 });
-const panelRef = ref<HTMLElement>();
 const openPreview = inject<((id: string) => void) | undefined>('openWorkflowPreview', undefined);
 const openDataTablePreview = inject<((id: string, projectId: string) => void) | undefined>(
 	'openDataTablePreview',
@@ -48,8 +72,18 @@ const openAgentPreview = inject<((id: string, projectId: string) => void) | unde
 	'openAgentPreview',
 	undefined,
 );
-const pendingComposerContext = inject<Ref<InstanceAiHandoffContext | null> | undefined>(
+const openSkillPreview = inject<((id: string) => void) | undefined>('openSkillPreview', undefined);
+const openAppPreview = inject<((id: string) => void) | undefined>('openAppPreview', undefined);
+const openMcpServerPreview = inject<((id: string, projectId?: string) => void) | undefined>(
+	'openMcpServerPreview',
+	undefined,
+);
+const pendingComposerContext = inject<Readonly<Ref<InstanceAiHandoffContext | null>> | undefined>(
 	'pendingComposerContext',
+	undefined,
+);
+const dismissPendingComposerContext = inject<((key: string) => boolean) | undefined>(
+	'dismissPendingComposerContext',
 	undefined,
 );
 
@@ -61,6 +95,7 @@ interface ContextEntry {
 }
 
 function handleArtifactClick(artifact: ResourceEntry, e: MouseEvent) {
+	if (artifact.type === 'agent' && artifact.pending) e.preventDefault();
 	if (e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
 
 	if (artifact.type === 'workflow' && artifact.id) {
@@ -75,6 +110,20 @@ function handleArtifactClick(artifact: ResourceEntry, e: MouseEvent) {
 		if (!artifact.projectId || !openAgentPreview) return;
 		e.preventDefault();
 		openAgentPreview(artifact.id, artifact.projectId);
+	} else if (artifact.type === 'skill' && artifact.id) {
+		if (!openSkillPreview) return;
+		// Always prevent: this row has no target="_blank", so the browser would
+		// navigate the chat tab away even when the skill tab is already active.
+		e.preventDefault();
+		openSkillPreview(artifact.id);
+	} else if (artifact.type === 'app' && artifact.id) {
+		if (!openAppPreview) return;
+		e.preventDefault();
+		openAppPreview(artifact.id);
+	} else if (artifact.type === 'mcp-server' && artifact.id) {
+		if (!artifact.projectId || !openMcpServerPreview) return;
+		e.preventDefault();
+		openMcpServerPreview(artifact.id, artifact.projectId);
 	}
 }
 
@@ -83,22 +132,28 @@ const tasks = computed(() => thread.currentTasks);
 const visibleTasks = computed(() => tasks.value?.tasks ?? []);
 const hasTasks = computed(() => visibleTasks.value.length > 0);
 
-const statusIconMap: Record<
-	TaskItem['status'],
-	{ icon: IconName; spin: boolean; className: string }
-> = {
-	todo: { icon: 'circle', spin: false, className: 'todoIcon' },
-	in_progress: { icon: 'spinner', spin: true, className: 'inProgressIcon' },
-	done: { icon: 'check', spin: false, className: 'doneIcon' },
-	failed: { icon: 'circle-x', spin: false, className: 'failedIcon' },
-	cancelled: { icon: 'ban', spin: false, className: 'cancelledIcon' },
+const statusIconMap: Record<TaskItem['status'], { icon: IconName; className: string }> = {
+	todo: { icon: 'circle', className: 'todoIcon' },
+	in_progress: { icon: 'spinner', className: 'inProgressIcon' },
+	done: { icon: 'check', className: 'doneIcon' },
+	failed: { icon: 'circle-x', className: 'failedIcon' },
+	cancelled: { icon: 'ban', className: 'cancelledIcon' },
 };
 
 // --- Artifacts ---
+const buildingArtifactIds = useBuildingArtifactIds();
+
 const artifacts = computed((): ResourceEntry[] => {
 	const result: ResourceEntry[] = [];
 	for (const entry of thread.producedArtifacts.values()) {
-		if (entry.type === 'workflow' || entry.type === 'data-table' || entry.type === 'agent') {
+		if (
+			entry.type === 'workflow' ||
+			entry.type === 'data-table' ||
+			entry.type === 'agent' ||
+			entry.type === 'skill' ||
+			entry.type === 'app' ||
+			entry.type === 'mcp-server'
+		) {
 			result.push(entry);
 		}
 	}
@@ -109,29 +164,42 @@ const artifactIconMap: Record<string, IconName> = {
 	workflow: 'workflow',
 	'data-table': 'table',
 	agent: 'robot',
+	skill: 'book-open',
+	app: 'app-window',
+	'mcp-server': 'mcp',
 };
 
 function artifactHref(artifact: ResourceEntry) {
-	if (artifact.type === 'workflow') return `/workflow/${artifact.id}`;
-	if (artifact.type === 'data-table') {
-		return artifact.projectId
-			? `/projects/${artifact.projectId}/datatables/${artifact.id}`
-			: '/data-tables';
-	}
-	if (artifact.type === 'agent') {
-		return artifact.projectId
-			? `/projects/${artifact.projectId}/agents/${artifact.id}`
-			: '/home/agents';
-	}
-	return '#';
+	if (artifact.type === 'agent' && artifact.pending) return '#';
+	return resolveArtifactHref(artifact.type, artifact.id, artifact.projectId) ?? '#';
+}
+
+// --- Files ---
+const sessionFiles = injectAssistantSessionFiles();
+const showFiles = computed(() => sessionFiles?.enabled.value ?? false);
+
+function fileCreatedAtLabel(createdAt: string) {
+	const { date, time } = convertToDisplayDate(createdAt);
+	return i18n.baseText('instanceAi.artifactsPanel.fileCreatedAt', {
+		interpolate: { date: `${date} ${time}` },
+	});
 }
 
 function openArtifactLabel(name: string) {
 	return i18n.baseText('instanceAi.artifactsPanel.openArtifact', { interpolate: { name } });
 }
 
-function contextEntryFor(context: InstanceAiHandoffContext): ContextEntry {
+function contextEntryFor(context: InstanceAiHandoffContext): ContextEntry | undefined {
 	const key = handoffContextKey(context);
+
+	// A control signal, not user-added context — no sidebar entry.
+	if (context.source === 'setup-panel-execute') return undefined;
+	// The workflow attachment already shows the workflow the finding is about.
+	if (context.source === 'migration-report') return undefined;
+	// Experiment cleanup (P-GROX-1813 unpublished workflows reminder)
+	// The workflow attachment already shows the workflow the reminder is about.
+	if (context.source === 'unpublished-workflows-reminder') return undefined;
+	// EOF Experiment cleanup
 
 	if (context.source === 'agent-preview') {
 		return {
@@ -162,19 +230,21 @@ const contextEntries = computed<ContextEntry[]>(() => {
 	// Pending handoff (preview "Send to Assistant") lives on the composer until
 	// the first send — include it so the sidebar matches the input chip.
 	const pending = pendingComposerContext?.value;
-	if (pending) {
-		const key = handoffContextKey(pending);
-		seen.add(key);
-		entries.push(contextEntryFor(pending));
+	const pendingEntry = pending ? contextEntryFor(pending) : undefined;
+	if (pendingEntry) {
+		seen.add(pendingEntry.key);
+		entries.push(pendingEntry);
 	}
 
-	for (const message of [...thread.messages].reverse()) {
-		if (message.role !== 'user' || !message.context) continue;
+	for (const turn of [...thread.artifactTurns].reverse()) {
+		if (turn.role !== 'user' || !turn.context) continue;
 
-		const key = handoffContextKey(message.context);
+		const key = handoffContextKey(turn.context);
 		if (seen.has(key) || dismissedKeys.has(key)) continue;
+		const entry = contextEntryFor(turn.context);
+		if (!entry) continue;
 		seen.add(key);
-		entries.push(contextEntryFor(message.context));
+		entries.push(entry);
 	}
 
 	return entries;
@@ -182,8 +252,9 @@ const contextEntries = computed<ContextEntry[]>(() => {
 
 async function dismissContext(key: string) {
 	const pending = pendingComposerContext?.value;
-	if (pendingComposerContext && pending && handoffContextKey(pending) === key) {
-		pendingComposerContext.value = null;
+	if (pending && handoffContextKey(pending) === key) {
+		dismissPendingComposerContext?.(key);
+		return;
 	}
 	const dismissedKeys = new Set(getDismissedContextKeys(store.getThreadMetadata(thread.id)));
 	dismissedKeys.add(key);
@@ -194,22 +265,39 @@ async function dismissContext(key: string) {
 </script>
 
 <template>
-	<aside ref="panelRef" :class="$style.panel" data-test-id="instance-ai-artifacts-sidebar">
+	<aside :class="$style.panel" data-test-id="instance-ai-artifacts-sidebar">
 		<div :class="$style.group" data-test-id="instance-ai-artifacts-sidebar-group">
 			<!-- Project section -->
 			<div :class="$style.section">
 				<div :class="$style.sectionHeader">
-					<N8nHeading tag="h3" size="small" :class="$style.sectionTitle">
+					<N8nText tag="h3" step="sm" :class="$style.sectionTitle">
 						{{ i18n.baseText('instanceAi.artifactsPanel.project') }}
-					</N8nHeading>
+					</N8nText>
 				</div>
 
 				<div :class="$style.artifactList">
-					<div :class="[$style.artifactRow]">
+					<div v-if="project" :class="[$style.artifactRow]">
 						<span :class="$style.artifactIconWrap">
-							<ProjectIcon :icon="project.icon" size="small" border-less />
+							<ProjectIcon
+								:icon="project.icon"
+								size="small"
+								border-less
+								:class="$style.projectIcon"
+							/>
 						</span>
 						<span :class="$style.artifactName">{{ project.name }}</span>
+					</div>
+					<div
+						v-else
+						:class="[$style.artifactRow, $style.artifactRowSkeleton]"
+						data-test-id="instance-ai-artifacts-project-loading"
+					>
+						<span :class="[$style.artifactIconWrap, $style.iconSkeleton]">
+							<N8nLoading variant="custom" />
+						</span>
+						<span :class="$style.nameSkeleton">
+							<N8nLoading variant="custom" />
+						</span>
 					</div>
 				</div>
 			</div>
@@ -217,9 +305,9 @@ async function dismissContext(key: string) {
 			<!-- Context section -->
 			<div v-if="contextEntries.length > 0" :class="$style.section">
 				<div :class="$style.sectionHeader">
-					<N8nHeading tag="h3" size="small" :class="$style.sectionTitle">
+					<N8nText tag="h3" step="sm" :class="$style.sectionTitle">
 						{{ i18n.baseText('instanceAi.artifactsPanel.context.title') }}
-					</N8nHeading>
+					</N8nText>
 				</div>
 
 				<div :class="$style.contextList">
@@ -251,11 +339,11 @@ async function dismissContext(key: string) {
 			</div>
 
 			<!-- Artifacts section -->
-			<div :class="$style.section">
+			<div v-if="!props.hideArtifacts" :class="$style.section">
 				<div :class="$style.sectionHeader">
-					<N8nHeading tag="h3" size="small" :class="$style.sectionTitle">
+					<N8nText tag="h3" step="sm" :class="$style.sectionTitle">
 						{{ i18n.baseText('instanceAi.artifactsPanel.title') }}
-					</N8nHeading>
+					</N8nText>
 				</div>
 
 				<div v-if="artifacts.length > 0" :class="$style.artifactList">
@@ -269,7 +357,15 @@ async function dismissContext(key: string) {
 						@click="handleArtifactClick(artifact, $event)"
 					>
 						<span :class="$style.artifactIconWrap">
+							<N8nSpinner
+								v-if="buildingArtifactIds.has(artifact.id)"
+								type="dots"
+								size="large"
+								:class="$style.artifactIcon"
+								data-test-id="instance-ai-artifact-building-spinner"
+							/>
 							<N8nIcon
+								v-else
 								:icon="artifactIconMap[artifact.type] ?? 'file'"
 								size="large"
 								:class="$style.artifactIcon"
@@ -282,17 +378,95 @@ async function dismissContext(key: string) {
 					</a>
 				</div>
 
+				<div
+					v-else-if="thread.hydrationStatus !== 'ready'"
+					:class="$style.artifactList"
+					data-test-id="instance-ai-artifacts-list-loading"
+				>
+					<div :class="[$style.artifactRow, $style.artifactRowSkeleton]">
+						<span :class="[$style.artifactIconWrap, $style.artifactIconSkeleton]">
+							<N8nLoading variant="custom" />
+						</span>
+						<span :class="$style.nameSkeleton">
+							<N8nLoading variant="custom" />
+						</span>
+					</div>
+				</div>
+
 				<div v-else :class="$style.emptyState">
 					<span>{{ i18n.baseText('instanceAi.artifactsPanel.noArtifacts') }}</span>
+				</div>
+			</div>
+
+			<!-- Files section -->
+			<div
+				v-if="sessionFiles && showFiles"
+				:class="$style.section"
+				data-test-id="session-files-list"
+			>
+				<div :class="$style.sectionHeader">
+					<N8nText tag="h3" step="sm" :class="$style.sectionTitle">
+						{{ i18n.baseText('instanceAi.artifactsPanel.files') }}
+					</N8nText>
+				</div>
+
+				<div
+					v-if="sessionFiles.error.value"
+					:class="$style.emptyState"
+					data-test-id="session-files-error"
+				>
+					<span>{{ i18n.baseText('agents.chat.sessionFiles.loadFailed') }}</span>
+				</div>
+				<div
+					v-else-if="sessionFiles.loading.value && sessionFiles.files.value.length === 0"
+					:class="$style.artifactList"
+					data-test-id="session-files-loading"
+				>
+					<div :class="[$style.artifactRow, $style.artifactRowSkeleton]">
+						<span :class="[$style.artifactIconWrap, $style.artifactIconSkeleton]">
+							<N8nLoading variant="custom" />
+						</span>
+						<span :class="$style.nameSkeleton">
+							<N8nLoading variant="custom" />
+						</span>
+					</div>
+				</div>
+				<div
+					v-else-if="sessionFiles.files.value.length === 0"
+					:class="$style.emptyState"
+					data-test-id="session-files-empty"
+				>
+					<span>{{ i18n.baseText('agents.chat.sessionFiles.empty') }}</span>
+				</div>
+				<div v-else :class="$style.artifactList">
+					<N8nTooltip
+						v-for="file in sessionFiles.files.value"
+						:key="file.fileId"
+						as-child
+						:content="fileCreatedAtLabel(file.createdAt)"
+						placement="left"
+					>
+						<a
+							:href="sessionFiles.fileHref(file.fileId)"
+							:download="sessionFileBaseName(file.fileName)"
+							:class="$style.artifactRow"
+							data-test-id="session-file-link"
+						>
+							<span :class="$style.artifactIconWrap">
+								<N8nIcon :icon="sessionFileIcon(file)" size="large" :class="$style.artifactIcon" />
+							</span>
+							<span :class="$style.artifactName">{{ file.fileName }}</span>
+						</a>
+					</N8nTooltip>
 				</div>
 			</div>
 
 			<!-- Tasks section -->
 			<div v-if="hasTasks" :class="$style.section">
 				<div :class="$style.sectionHeader">
-					<N8nHeading tag="h3" size="small" :class="$style.sectionTitle">
+					<N8nText tag="h3" step="sm" :class="$style.sectionTitle">
 						{{ i18n.baseText('instanceAi.artifactsPanel.tasks') }}
-					</N8nHeading>
+					</N8nText>
 				</div>
 
 				<div :class="$style.taskList">
@@ -306,10 +480,16 @@ async function dismissContext(key: string) {
 							task.status === 'cancelled' ? $style.cancelledTask : '',
 						]"
 					>
+						<N8nSpinner
+							v-if="task.status === 'in_progress'"
+							type="dots"
+							:class="$style[statusIconMap[task.status].className]"
+							size="medium"
+						/>
 						<N8nIcon
+							v-else
 							:icon="statusIconMap[task.status].icon"
 							:class="$style[statusIconMap[task.status].className]"
-							:spin="statusIconMap[task.status].spin"
 							size="medium"
 						/>
 						<span :class="$style.taskDescription" :title="task.description">{{
@@ -318,10 +498,8 @@ async function dismissContext(key: string) {
 					</div>
 				</div>
 			</div>
-
-			<!-- Connections section -->
-			<ConnectionsCard :dropdown-portal-target="panelRef" />
 		</div>
+		<InstanceAiCloudBrowsersCard />
 	</aside>
 </template>
 
@@ -362,9 +540,9 @@ async function dismissContext(key: string) {
 		content: '';
 		position: absolute;
 		top: 0;
-		left: var(--spacing--sm);
-		right: var(--spacing--sm);
-		border-top: var(--border);
+		left: 0;
+		right: 0;
+		border-top: var(--border-width) var(--border-style) var(--border-color--subtle);
 	}
 }
 
@@ -378,7 +556,7 @@ async function dismissContext(key: string) {
 }
 
 .sectionTitle {
-	color: var(--text-color--subtle);
+	color: var(--text-color--subtler);
 }
 
 /* Artifact list */
@@ -454,11 +632,19 @@ async function dismissContext(key: string) {
 	}
 }
 
+// One icon width for all rows, so the icons and the names line up. The wider project
+// icon box centers on the same axis as the other icons.
 .artifactIconWrap {
 	display: inline-flex;
 	align-items: center;
 	justify-content: center;
 	flex-shrink: 0;
+	width: var(--spacing--sm);
+}
+
+// Keeps the project row as tall as the artifact rows.
+.artifactIconWrap .projectIcon {
+	height: var(--spacing--sm);
 }
 
 .artifactIcon {
@@ -474,6 +660,28 @@ async function dismissContext(key: string) {
 	white-space: nowrap;
 	flex: 1;
 	min-width: 0;
+}
+
+/* Same footprint as the resolved project row: the 16px icon slot and one text line */
+.iconSkeleton {
+	width: var(--spacing--sm);
+	height: var(--spacing--sm);
+}
+
+.nameSkeleton {
+	flex: 1;
+	max-width: 50%;
+	height: var(--font-size--sm);
+}
+
+/* A loading row is as tall as a loaded one: one text line at its line height, plus the row padding (border-box) */
+.artifactRowSkeleton {
+	min-height: calc(var(--font-size--sm) * var(--line-height--lg) + 2 * var(--spacing--2xs));
+}
+
+.artifactIconSkeleton {
+	width: var(--spacing--sm);
+	height: var(--spacing--sm);
 }
 
 .artifactRowArchived {

@@ -5,7 +5,8 @@ import type { ObjectLiteral } from '@n8n/typeorm';
 import type { QueryRunner } from '@n8n/typeorm/query-runner/QueryRunner';
 import { readFileSync, rmSync } from 'fs';
 import { InstanceSettings } from 'n8n-core';
-import { jsonParse, UnexpectedError } from 'n8n-workflow';
+import { jsonParse } from 'n8n-workflow';
+import { UnexpectedError } from '@n8n/errors';
 
 import { createSchemaBuilder } from './dsl';
 import type { BaseMigration, Migration, MigrationContext, MigrationFn } from './migration-types';
@@ -69,19 +70,24 @@ const runDisablingForeignKeys = async (
 	const { dbType, queryRunner } = context;
 	if (dbType !== 'sqlite')
 		throw new UnexpectedError('Disabling transactions only available in sqlite');
-	await queryRunner.query('PRAGMA foreign_keys=OFF');
-	await queryRunner.startTransaction();
-	try {
-		await fn.call(migration, context);
-		await queryRunner.commitTransaction();
-	} catch (e) {
-		try {
-			await queryRunner.rollbackTransaction();
-		} catch {}
-		throw e;
-	} finally {
-		await queryRunner.query('PRAGMA foreign_keys=ON');
+	if (!queryRunner.isTransactionActive) {
+		const hint =
+			migration.transaction === false ? ' Remove `transaction = false` from the migration.' : '';
+		throw new UnexpectedError(
+			`Migration "${context.migrationName}" uses \`withFKsDisabled\` and must run inside a transaction.${hint}`,
+		);
 	}
+	// TypeORM already called beforeMigration (PRAGMA foreign_keys = OFF) and opened
+	// the transaction that will also commit the migrations table write atomically.
+	const rows = (await queryRunner.query('PRAGMA foreign_keys')) as
+		| Array<{ foreign_keys: number }>
+		| undefined;
+	if (rows?.[0]?.foreign_keys === 1) {
+		throw new UnexpectedError(
+			`Migration "${context.migrationName}" requires foreign keys to be disabled before starting a transaction`,
+		);
+	}
+	await fn.call(migration, context);
 };
 
 function parseJson<T>(data: string | T): T {
@@ -209,15 +215,6 @@ export const wrapMigration = (migration: Migration) => {
 	}
 	prototype.__n8n_wrapped = true;
 	const { up, down } = migration.prototype;
-	// When withFKsDisabled is set as an instance property (class field), it
-	// won't be on the prototype at wrap-time. A getter defers the check to
-	// when TypeORM reads `transaction` on the already-constructed instance.
-	Object.defineProperty(migration.prototype, 'transaction', {
-		get(this: BaseMigration) {
-			return this.withFKsDisabled ? false : undefined;
-		},
-		configurable: true,
-	});
 
 	if (up) {
 		Object.assign(migration.prototype, {

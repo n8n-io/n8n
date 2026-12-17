@@ -1,4 +1,4 @@
-import type { Connection } from '@vue-flow/core';
+import type { CanvasConnectionEndpoints } from '@/features/workflows/canvas/canvas.types';
 import uniq from 'lodash/uniq';
 import type { IConnection, NodeConnectionType } from 'n8n-workflow';
 import { NodeConnectionTypes } from 'n8n-workflow';
@@ -23,29 +23,30 @@ type MappedCanvasConnection = {
 };
 
 export type CanvasConnectionReplacement = {
-	connectionToRemove: Connection;
-	addBeforeRemoval: Connection[];
-	addAfterRemoval: Connection[];
+	connectionToRemove: CanvasConnectionEndpoints;
+	addBeforeRemoval: CanvasConnectionEndpoints[];
+	addAfterRemoval: CanvasConnectionEndpoints[];
 	trackHistory?: boolean;
 };
 
 export type NodeConnectionReplacements = {
-	connectionsToRemove: Connection[];
-	connectionsToAdd: Connection[];
+	connectionsToRemove: CanvasConnectionEndpoints[];
+	connectionsToAdd: CanvasConnectionEndpoints[];
 };
 
 type CanvasConnectionReplacementDependencies = {
 	workflowDocumentStore: WorkflowDocumentConnectionAccess;
 	createConnection: (
-		connection: Connection,
+		connection: CanvasConnectionEndpoints,
 		options?: {
 			trackHistory?: boolean;
 			keepPristine?: boolean;
 			validateNodeGroups?: boolean;
+			trackEmptyGroupTelemetry?: boolean;
 		},
 	) => void;
 	deleteConnection: (
-		connection: Connection,
+		connection: CanvasConnectionEndpoints,
 		options?: {
 			trackHistory?: boolean;
 			trackBulk?: boolean;
@@ -102,7 +103,7 @@ export function getPrimaryConnectionForNewNode(
 	node: INodeUi,
 	lastInteractedWithNodeId: string,
 	lastInteractedWithNodeHandle: string | null,
-): Connection {
+): CanvasConnectionEndpoints {
 	if (!lastInteractedWithNodeHandle) {
 		return {
 			source: lastInteractedWithNodeId,
@@ -141,8 +142,8 @@ export function getNodeConnectionReplacements({
 	getNodeByName,
 	isConnectionAllowed,
 }: GetNodeConnectionReplacementsInput): NodeConnectionReplacements {
-	const connectionsToRemove: Connection[] = [];
-	const connectionsToAdd: Connection[] = [];
+	const connectionsToRemove: CanvasConnectionEndpoints[] = [];
+	const connectionsToAdd: CanvasConnectionEndpoints[] = [];
 
 	for (const pair of connectionPairs) {
 		const sourceNode = getNodeByName(pair[0].node);
@@ -181,7 +182,7 @@ export function getNodeConnectionReplacements({
 }
 
 export function mapCanvasConnectionsToLegacyConnections(
-	connections: Connection[],
+	connections: CanvasConnectionEndpoints[],
 	workflowDocumentStore: WorkflowDocumentConnectionAccess,
 ): Array<[IConnection, IConnection]> | undefined {
 	const mappedConnections = getMappedCanvasConnections(connections, workflowDocumentStore);
@@ -232,7 +233,12 @@ export function replaceCanvasConnection({
 	}
 
 	for (const connection of addBeforeRemoval) {
-		createConnection(connection, { trackHistory, validateNodeGroups: false });
+		createConnection(connection, {
+			trackHistory,
+			validateNodeGroups: false,
+			// Replacing a connection is an internal operation.
+			trackEmptyGroupTelemetry: false,
+		});
 	}
 
 	deleteConnection(connectionToRemove, {
@@ -242,14 +248,19 @@ export function replaceCanvasConnection({
 	});
 
 	for (const connection of addAfterRemoval) {
-		createConnection(connection, { trackHistory, validateNodeGroups: false });
+		createConnection(connection, {
+			trackHistory,
+			validateNodeGroups: false,
+			// Replacing a connection is an internal operation.
+			trackEmptyGroupTelemetry: false,
+		});
 	}
 
 	return true;
 }
 
 function getMappedCanvasConnection(
-	connection: Connection,
+	connection: CanvasConnectionEndpoints,
 	workflowDocumentStore: WorkflowDocumentConnectionAccess,
 ): MappedCanvasConnection | undefined {
 	const sourceNode = workflowDocumentStore.getNodeById(connection.source);
@@ -264,7 +275,7 @@ function getMappedCanvasConnection(
 }
 
 function getMappedCanvasConnections(
-	connections: Connection[],
+	connections: CanvasConnectionEndpoints[],
 	workflowDocumentStore: WorkflowDocumentConnectionAccess,
 ): MappedCanvasConnection[] | undefined {
 	const mappedConnections: MappedCanvasConnection[] = [];

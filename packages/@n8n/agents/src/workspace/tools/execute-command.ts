@@ -1,4 +1,4 @@
-import { z } from 'zod';
+import { z } from 'zod/v3';
 
 import { Tool } from '../../sdk/tool';
 import type { BuiltTool } from '../../types/sdk/tool';
@@ -27,10 +27,8 @@ export function createExecuteCommandTool(sandbox: WorkspaceSandbox): BuiltTool {
 			if (!sandbox.executeCommand) {
 				throw new Error('Sandbox does not support command execution');
 			}
-			const env = sandbox.getDefaultCommandEnv?.();
 			const result = await sandbox.executeCommand(input.command, undefined, {
 				cwd: input.cwd,
-				...(env ? { env } : {}),
 				timeout: input.timeout,
 				abortSignal: ctx.abortSignal,
 			});

@@ -50,6 +50,23 @@ describe('createNavigationTools', () => {
 				expect(() => getTool().inputSchema.parse({})).toThrow();
 			});
 
+			it('accepts https url', () => {
+				expect(() => getTool().inputSchema.parse({ url: 'https://example.com' })).not.toThrow();
+			});
+
+			it.each([
+				'javascript://example.com/%0Adocument.title',
+				'JAVASCRIPT://example.com/%0Adocument.title',
+				' javascript://example.com/%0Adocument.title',
+				'chrome://settings',
+				'file:///etc/passwd',
+				'data:text/html,<p>hi</p>',
+				'about:blank',
+				'not a url',
+			])('rejects %s, which is not an http or https URL', (url) => {
+				expect(() => getTool().inputSchema.parse({ url })).toThrow('Use an http or https URL.');
+			});
+
 			it('rejects non-string url', () => {
 				expect(() => getTool().inputSchema.parse({ url: 123 })).toThrow();
 			});
@@ -123,6 +140,14 @@ describe('createNavigationTools', () => {
 			it('accepts optional pageId', () => {
 				expect(() => getTool().inputSchema.parse({ pageId: 'p1' })).not.toThrow();
 			});
+
+			it('accepts waitUntil', () => {
+				expect(() => getTool().inputSchema.parse({ waitUntil: 'networkidle' })).not.toThrow();
+			});
+
+			it('rejects invalid waitUntil', () => {
+				expect(() => getTool().inputSchema.parse({ waitUntil: 'complete' })).toThrow();
+			});
 		});
 
 		describe('execute', () => {
@@ -130,9 +155,15 @@ describe('createNavigationTools', () => {
 				const result = await getTool().execute({}, TOOL_CONTEXT);
 				const data = structuredOf(result);
 
-				expect(mockConnection.adapter.back).toHaveBeenCalledWith('page1');
+				expect(mockConnection.adapter.back).toHaveBeenCalledWith('page1', undefined);
 				expect(data.title).toBe('Previous');
 				expect(data.url).toBe('http://test.com/prev');
+			});
+
+			it('forwards waitUntil to adapter.back', async () => {
+				await getTool().execute({ waitUntil: 'networkidle' }, TOOL_CONTEXT);
+
+				expect(mockConnection.adapter.back).toHaveBeenCalledWith('page1', 'networkidle');
 			});
 		});
 	});
@@ -150,6 +181,14 @@ describe('createNavigationTools', () => {
 			it('accepts empty object', () => {
 				expect(() => getTool().inputSchema.parse({})).not.toThrow();
 			});
+
+			it('accepts waitUntil', () => {
+				expect(() => getTool().inputSchema.parse({ waitUntil: 'networkidle' })).not.toThrow();
+			});
+
+			it('rejects invalid waitUntil', () => {
+				expect(() => getTool().inputSchema.parse({ waitUntil: 'complete' })).toThrow();
+			});
 		});
 
 		describe('execute', () => {
@@ -157,9 +196,15 @@ describe('createNavigationTools', () => {
 				const result = await getTool().execute({}, TOOL_CONTEXT);
 				const data = structuredOf(result);
 
-				expect(mockConnection.adapter.forward).toHaveBeenCalledWith('page1');
+				expect(mockConnection.adapter.forward).toHaveBeenCalledWith('page1', undefined);
 				expect(data.title).toBe('Next');
 				expect(data.url).toBe('http://test.com/next');
+			});
+
+			it('forwards waitUntil to adapter.forward', async () => {
+				await getTool().execute({ waitUntil: 'networkidle' }, TOOL_CONTEXT);
+
+				expect(mockConnection.adapter.forward).toHaveBeenCalledWith('page1', 'networkidle');
 			});
 		});
 	});

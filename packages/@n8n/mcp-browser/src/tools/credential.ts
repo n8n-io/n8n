@@ -1,8 +1,12 @@
-import { z } from 'zod';
+import { z } from 'zod/v3';
 
 import type { BrowserConnection } from '../connection';
 import { createConnectedTool, pageIdField } from './helpers';
-import { createRedactionMarkerFormatter } from '../redaction/redact';
+import {
+	captureSpanOf,
+	containsRedactionMarker,
+	createRedactionMarkerFormatter,
+} from '../redaction/redact';
 import { analyzeHtmlSensitivity } from '../sensitivity/analyze-html';
 import type {
 	AffectedResource,
@@ -17,11 +21,8 @@ export function createCredentialTools(connection: BrowserConnection): ToolDefini
 	return [browserCaptureSecret(connection), browserCreateCredential(connection)];
 }
 
-const CREATE_CREDENTIAL_RESOURCE: AffectedResource = {
-	toolGroup: 'browser',
-	resource: 'credentials',
-	description: 'Browser: credentials',
-};
+/** Display/approval id reported by `browser_create_credential`. Not a hostname. */
+const BROWSER_CREDENTIALS_RESOURCE = 'credentials';
 
 // ---------------------------------------------------------------------------
 // browser_capture_secret
@@ -68,20 +69,36 @@ function browserCaptureSecret(
 				const sensitivity = analyzeHtmlSensitivity(await state.adapter.probePageHtml(pageId));
 				if (sensitivity.ok) {
 					const formatMarker = createRedactionMarkerFormatter(sensitivity.hits);
-					const markerMap = sensitivity.hits.reduce((result, hit) => {
-						result.set(formatMarker(hit), hit.value);
-						return result;
-					}, new Map<string, string>());
+					const byMarker = new Map(sensitivity.hits.map((hit) => [formatMarker(hit), hit]));
 
-					if (!markerMap.get(redactedKey)) {
+					const hit = byMarker.get(redactedKey);
+					if (!hit) {
 						throw new Error(`The marker "${redactedKey}" was not found.`);
 					}
-					value = markerMap.get(redactedKey)!;
+					// Better to send the agent back for a fresh snapshot than to store a
+					// value that may be a fragment of the real one.
+					if (hit.captureBlocked) {
+						throw new Error(
+							`"${redactedKey}" cannot be captured because ${hit.captureBlocked}. Take a fresh snapshot and capture the element that holds the value.`,
+						);
+					}
+					value = captureSpanOf(hit);
 				} else {
 					throw new Error(`Secret capturing failed with error: ${sensitivity.error}`);
 				}
 			} else {
 				value = await state.adapter.getElementValue(pageId, { ref: args.element.ref });
+			}
+			// Both would only fail once the provider is called.
+			if (!value) {
+				throw new Error(
+					`The element for "${args.field}" holds no value. Take a fresh snapshot and capture the element that shows the secret.`,
+				);
+			}
+			if (containsRedactionMarker(value)) {
+				throw new Error(
+					`The value read for "${args.field}" is a redaction marker, not a secret. Take a fresh snapshot and capture the element that holds the value.`,
+				);
 			}
 			context.secretsBuffer.capture(args.credentialsKey, args.field, value);
 			return formatCallToolResult({ ok: true, fieldsCaptured: [args.field] });
@@ -155,8 +172,17 @@ function browserCreateCredential(
 
 			return formatCallToolResult({ ok: true, credentialId: credential.credentialId });
 		},
-		getAffectedResources() {
-			return [CREATE_CREDENTIAL_RESOURCE];
+		getAffectedResources(args): AffectedResource[] {
+			// The confirmation card shows this description, so name the credential being
+			// created rather than the tool doing it.
+			return [
+				{
+					toolGroup: 'browser',
+					kind: 'credential-write',
+					resource: BROWSER_CREDENTIALS_RESOURCE,
+					description: `Create credential "${args.name}" (${args.type})`,
+				},
+			];
 		},
 	};
 }
@@ -181,6 +207,25 @@ function requireCreateCredential(context: ToolContext): asserts context is ToolC
 	}
 }
 
+function isObjectRecord(value: unknown): value is Record<string, unknown> {
+	return value !== null && typeof value === 'object' && !Array.isArray(value);
+}
+
+function resolveSecret(key: string, value: unknown, captured: Map<string, string>): unknown {
+	if (isObjectRecord(value)) return resolveSecrets(value, captured);
+	if (typeof value !== 'string') {
+		throw new Error(
+			`resolveData leaf values must be strings (field names). Got ${typeof value} for key "${key}".`,
+		);
+	}
+	if (!captured.has(value)) {
+		throw new Error(
+			`resolveData references field "${value}" which was not captured. Call browser_capture_secret with field="${value}" first.`,
+		);
+	}
+	return captured.get(value);
+}
+
 /**
  * Recursively walk `resolveData`. Every leaf string value is a field name to
  * look up in `captured`. Throws if a field name is not found.
@@ -189,24 +234,9 @@ function resolveSecrets(
 	resolveData: Record<string, unknown>,
 	captured: Map<string, string>,
 ): Record<string, unknown> {
-	const result: Record<string, unknown> = {};
-	for (const [key, value] of Object.entries(resolveData)) {
-		if (value !== null && typeof value === 'object' && !Array.isArray(value)) {
-			result[key] = resolveSecrets(value as Record<string, unknown>, captured);
-		} else if (typeof value === 'string') {
-			if (!captured.has(value)) {
-				throw new Error(
-					`resolveData references field "${value}" which was not captured. Call browser_capture_secret with field="${value}" first.`,
-				);
-			}
-			result[key] = captured.get(value);
-		} else {
-			throw new Error(
-				`resolveData leaf values must be strings (field names). Got ${typeof value} for key "${key}".`,
-			);
-		}
-	}
-	return result;
+	return Object.fromEntries(
+		Object.entries(resolveData).map(([key, value]) => [key, resolveSecret(key, value, captured)]),
+	);
 }
 
 /** Deep merge two plain objects. Values from `override` win on collision. */
@@ -214,24 +244,16 @@ function deepMerge(
 	base: Record<string, unknown>,
 	override: Record<string, unknown>,
 ): Record<string, unknown> {
-	const result: Record<string, unknown> = { ...base };
-	for (const [key, overrideVal] of Object.entries(override)) {
-		const baseVal = result[key];
-		if (
-			overrideVal !== null &&
-			typeof overrideVal === 'object' &&
-			!Array.isArray(overrideVal) &&
-			baseVal !== null &&
-			typeof baseVal === 'object' &&
-			!Array.isArray(baseVal)
-		) {
-			result[key] = deepMerge(
-				baseVal as Record<string, unknown>,
-				overrideVal as Record<string, unknown>,
-			);
-		} else {
-			result[key] = overrideVal;
-		}
-	}
-	return result;
+	return Object.fromEntries([
+		...Object.entries(base),
+		...Object.entries(override).map(([key, overrideVal]) => {
+			const baseVal = Object.hasOwn(base, key) ? base[key] : undefined;
+			return [
+				key,
+				isObjectRecord(overrideVal) && isObjectRecord(baseVal)
+					? deepMerge(baseVal, overrideVal)
+					: overrideVal,
+			];
+		}),
+	]);
 }

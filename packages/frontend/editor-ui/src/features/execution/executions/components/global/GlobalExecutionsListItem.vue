@@ -1,30 +1,35 @@
 <script lang="ts" setup>
-import AnimatedSpinner from '@/app/components/AnimatedSpinner.vue';
 import ExecutionsTime from '../ExecutionsTime.vue';
 import GlobalExecutionsListItemQueuedTooltip from './GlobalExecutionsListItemQueuedTooltip.vue';
 import { useExecutionHelpers } from '../../composables/useExecutionHelpers';
 import { useI18n } from '@n8n/i18n';
-import { VIEWS } from '@/app/constants';
+import { VIEWS } from '@n8n/frontend-constants/views';
 import type { PermissionsRecord } from '@n8n/permissions';
-import { convertToDisplayDate } from '@/app/utils/formatters/dateFormatter';
 import { checkExhaustive } from '@/app/utils/typeGuards';
-import type { IconColor } from '@n8n/design-system/types/icon';
+import type { DropdownMenuItemProps, IconColor } from '@n8n/design-system';
 import type { ExecutionStatus, ExecutionSummary } from 'n8n-workflow';
-import { WAIT_INDEFINITELY } from 'n8n-workflow';
+import { isIndefiniteWait } from 'n8n-workflow';
 import { computed, ref, useCssModule } from 'vue';
-import { type IconName } from '@n8n/design-system/components/N8nIcon/icons';
+import { N8nSpinner, type IconName } from '@n8n/design-system';
 
-import { ElDropdown, ElDropdownItem, ElDropdownMenu } from 'element-plus';
 import {
+	N8nBadge,
 	N8nButton,
 	N8nCheckbox,
+	N8nDropdownMenu,
 	N8nIcon,
 	N8nIconButton,
-	N8nText,
 	N8nTooltip,
 } from '@n8n/design-system';
 import PrivateCredentialIcon from '@/features/resolvers/components/PrivateCredentialIcon.vue';
-type Command = 'retrySaved' | 'retryOriginal' | 'delete';
+import { useSettingsStore } from '@n8n/stores/settings.store';
+import EngineBadge from '@/app/components/EngineBadge.vue';
+import {
+	getExecutionEngine,
+	getSelfHealingBadgeLabel,
+} from '@/features/execution/executions/executions.utils';
+import type { SelfHealingResultOutcome } from '@n8n/api-types';
+type Command = 'viewFix' | 'fixWithAssistant' | 'retrySaved' | 'retryOriginal' | 'delete';
 
 const emit = defineEmits<{
 	stop: [data: ExecutionSummary];
@@ -32,6 +37,8 @@ const emit = defineEmits<{
 	retrySaved: [data: ExecutionSummary];
 	retryOriginal: [data: ExecutionSummary];
 	delete: [data: ExecutionSummary];
+	fixWithAssistant: [data: ExecutionSummary];
+	viewFix: [data: ExecutionSummary];
 	goToUpgrade: [];
 }>();
 
@@ -41,18 +48,30 @@ const props = withDefaults(
 		selected?: boolean;
 		workflowName?: string;
 		workflowPermissions: PermissionsRecord['workflow'];
+		executionPermissions?: PermissionsRecord['execution'];
 		concurrencyCap: number;
 		isCloudDeployment?: boolean;
+		/** True when the user can open the Assistant. The menu offers it only for failed executions. */
+		canFixWithAssistant?: boolean;
+		/** The outcome of the open self-healing result for this execution, if there is one. */
+		fixOutcome?: SelfHealingResultOutcome;
 	}>(),
 	{
 		selected: false,
 		workflowName: '',
+		executionPermissions: () => ({}),
 	},
 );
 
 const style = useCssModule();
 const locale = useI18n();
 const executionHelpers = useExecutionHelpers();
+const settingsStore = useSettingsStore();
+
+const engine = computed(() => getExecutionEngine(props.execution.id));
+const engineTooltip = computed(() =>
+	locale.baseText('executionsList.engine.tooltip', { interpolate: { engine: engine.value } }),
+);
 
 const isStopping = ref(false);
 
@@ -63,10 +82,63 @@ const isWaitTillIndefinite = computed(() => {
 		return false;
 	}
 
-	return new Date(props.execution.waitTill).getTime() === WAIT_INDEFINITELY.getTime();
+	return isIndefiniteWait(new Date(props.execution.waitTill));
 });
 
 const isRetriable = computed(() => executionHelpers.isExecutionRetriable(props.execution));
+
+const actionItems = computed((): Array<DropdownMenuItemProps<Command>> => {
+	const items: Array<DropdownMenuItemProps<Command>> = [];
+	const canFix = props.canFixWithAssistant && errorStatuses.includes(props.execution.status);
+	const hasFix = props.fixOutcome !== undefined;
+	const hasLeadItem = hasFix || canFix;
+
+	// A self-healing result replaces "Fix with Assistant", so the two never show together.
+	if (hasFix) {
+		items.push({
+			id: 'viewFix',
+			label: locale.baseText('executionsList.selfHealing.viewFix'),
+			icon: { type: 'icon', value: 'inbox' },
+			testId: 'execution-view-fix-dropdown-item',
+		});
+	} else if (canFix) {
+		items.push({
+			id: 'fixWithAssistant',
+			label: locale.baseText('executionsList.fixWithAssistant'),
+			icon: { type: 'icon', value: 'n8n-assistant' },
+			testId: 'execution-fix-with-assistant-dropdown-item',
+		});
+	}
+
+	if (isRetriable.value) {
+		items.push(
+			{
+				id: 'retrySaved',
+				label: locale.baseText('executionsList.retryWithCurrentlySavedWorkflow'),
+				disabled: !props.workflowPermissions.execute,
+				testId: 'execution-retry-saved-dropdown-item',
+				divided: hasLeadItem,
+			},
+			{
+				id: 'retryOriginal',
+				label: locale.baseText('executionsList.retryWithOriginalWorkflow'),
+				disabled: !props.workflowPermissions.execute,
+				testId: 'execution-retry-original-dropdown-item',
+			},
+		);
+	}
+
+	items.push({
+		id: 'delete',
+		label: locale.baseText('generic.delete'),
+		disabled: !props.executionPermissions.delete,
+		testId: 'execution-delete-dropdown-item',
+		destructive: true,
+		divided: hasLeadItem && !isRetriable.value,
+	});
+
+	return items;
+});
 
 const EXECUTION_STATUS = {
 	CRASHED: 'crashed',
@@ -82,35 +154,35 @@ const EXECUTION_STATUS = {
 const executionIconStatusDictionary: Record<ExecutionStatus, { icon: IconName; color: IconColor }> =
 	{
 		[EXECUTION_STATUS.CRASHED]: {
-			icon: 'status-error',
+			icon: 'x-circle-filled',
 			color: 'danger',
 		},
 		[EXECUTION_STATUS.ERROR]: {
-			icon: 'status-error',
+			icon: 'x-circle-filled',
 			color: 'danger',
 		},
 		[EXECUTION_STATUS.WAITING]: {
-			icon: 'status-waiting',
+			icon: 'hourglass-filled',
 			color: 'secondary',
 		},
 		[EXECUTION_STATUS.SUCCESS]: {
-			icon: 'status-completed',
+			icon: 'check-circle-filled',
 			color: 'success',
 		},
 		[EXECUTION_STATUS.NEW]: {
-			icon: 'status-new',
+			icon: 'circle-dashed-filled',
 			color: 'foreground-xdark',
 		},
 		[EXECUTION_STATUS.RUNNING]: {
-			icon: 'spinner',
+			icon: 'spinner-filled',
 			color: 'secondary',
 		},
 		[EXECUTION_STATUS.UNKNOWN]: {
-			icon: 'status-unknown',
+			icon: 'question-circle-filled',
 			color: 'foreground-xdark',
 		},
 		[EXECUTION_STATUS.CANCELED]: {
-			icon: 'status-canceled',
+			icon: 'slash-circle-filled',
 			color: 'foreground-xdark',
 		},
 	};
@@ -124,12 +196,12 @@ const classes = computed(() => {
 
 const formattedStartedAtDate = computed(() => {
 	return props.execution.startedAt
-		? formatDate(props.execution.startedAt)
+		? executionHelpers.formatDate(props.execution.startedAt)
 		: locale.baseText('executionsList.startingSoon');
 });
 
 const formattedWaitTillDate = computed(() => {
-	return props.execution.waitTill ? formatDate(props.execution.waitTill) : '';
+	return props.execution.waitTill ? executionHelpers.formatDate(props.execution.waitTill) : '';
 });
 
 const formattedStoppedAtDate = computed(() => {
@@ -156,11 +228,6 @@ const statusRender = computed(() => {
 	};
 });
 
-function formatDate(fullDate: Date | string | number) {
-	const { date, time } = convertToDisplayDate(fullDate);
-	return locale.baseText('executionsList.started', { interpolate: { time, date } });
-}
-
 function onStopExecution() {
 	isStopping.value = true;
 	emit('stop', props.execution);
@@ -172,6 +239,12 @@ function onSelect() {
 
 async function handleActionItemClick(commandData: Command) {
 	switch (commandData) {
+		case 'viewFix':
+			emit('viewFix', props.execution);
+			break;
+		case 'fixWithAssistant':
+			emit('fixWithAssistant', props.execution);
+			break;
 		case 'retrySaved':
 			emit('retrySaved', props.execution);
 			break;
@@ -220,8 +293,8 @@ async function handleActionItemClick(commandData: Command) {
 				:is-cloud-deployment="props.isCloudDeployment"
 				@go-to-upgrade="emit('goToUpgrade')"
 			>
-				<div>
-					<N8nIcon :icon="statusRender.icon" :color="statusRender.color" class="mr-2xs" />
+				<div :class="$style.status">
+					<N8nIcon size="medium" :icon="statusRender.icon" :color="statusRender.color" />
 					{{ statusRender.label }}
 				</div>
 			</GlobalExecutionsListItemQueuedTooltip>
@@ -234,22 +307,18 @@ async function handleActionItemClick(commandData: Command) {
 					})
 				"
 			>
-				<div>
-					<N8nText
-						v-if="execution.status === EXECUTION_STATUS.RUNNING"
-						color="secondary"
-						class="mr-2xs"
-					>
-						<AnimatedSpinner />
-					</N8nText>
-					<N8nIcon
-						v-else
+				<div :class="$style.status">
+					<N8nSpinner
+						v-if="isRunning"
+						type="dots"
 						size="medium"
-						:icon="statusRender.icon"
-						:color="statusRender.color"
-						class="mr-2xs"
+						style="color: var(--color--secondary)"
 					/>
+					<N8nIcon v-else size="medium" :icon="statusRender.icon" :color="statusRender.color" />
 					{{ statusRender.label }}
+					<N8nBadge v-if="fixOutcome" data-test-id="execution-self-healing-badge">
+						{{ getSelfHealingBadgeLabel(fixOutcome) }}
+					</N8nBadge>
 				</div>
 			</N8nTooltip>
 		</td>
@@ -263,7 +332,13 @@ async function handleActionItemClick(commandData: Command) {
 			<ExecutionsTime v-else :start-time="execution.startedAt ?? execution.createdAt" />
 		</td>
 		<td>
-			<span v-if="execution.id">{{ execution.id }}</span>
+			<template v-if="execution.id && settingsStore.isEngineV2Enabled">
+				<EngineBadge :engine="engine" class="mr-3xs" data-test-id="execution-engine-badge" />
+				<N8nTooltip :content="engineTooltip" placement="top">
+					<span data-test-id="execution-id">{{ execution.id }}</span>
+				</N8nTooltip>
+			</template>
+			<span v-else-if="execution.id">{{ execution.id }}</span>
 			<span v-if="execution.retryOf">
 				<br />
 				<small> ({{ locale.baseText('executionsList.retryOf') }} {{ execution.retryOf }}) </small>
@@ -276,10 +351,18 @@ async function handleActionItemClick(commandData: Command) {
 			</span>
 		</td>
 		<td :class="$style.modeCell">
-			<N8nTooltip v-if="execution.mode === 'manual'" content="Manual Execution" placement="top">
+			<N8nTooltip
+				v-if="execution.mode === 'manual'"
+				:content="locale.baseText('executionsList.manualExecution')"
+				placement="top"
+			>
 				<N8nIcon icon="flask-conical" />
 			</N8nTooltip>
-			<N8nTooltip v-else-if="execution.mode === 'chat'" content="Chat Execution" placement="top">
+			<N8nTooltip
+				v-else-if="execution.mode === 'chat'"
+				:content="locale.baseText('executionsList.chatExecution')"
+				placement="top"
+			>
 				<N8nIcon icon="messages-square" />
 			</N8nTooltip>
 			<PrivateCredentialIcon
@@ -301,44 +384,21 @@ async function handleActionItemClick(commandData: Command) {
 			</N8nButton>
 		</td>
 		<td>
-			<ElDropdown v-if="!isRunning" trigger="click" @command="handleActionItemClick">
-				<N8nIconButton variant="subtle" icon="ellipsis-vertical" />
-				<template #dropdown>
-					<ElDropdownMenu
-						:class="{
-							[$style.actions]: true,
-							[$style.deleteOnly]: !isRetriable,
-						}"
-					>
-						<ElDropdownItem
-							v-if="isRetriable"
-							data-test-id="execution-retry-saved-dropdown-item"
-							:class="$style.retryAction"
-							command="retrySaved"
-							:disabled="!workflowPermissions.execute"
-						>
-							{{ locale.baseText('executionsList.retryWithCurrentlySavedWorkflow') }}
-						</ElDropdownItem>
-						<ElDropdownItem
-							v-if="isRetriable"
-							data-test-id="execution-retry-original-dropdown-item"
-							:class="$style.retryAction"
-							command="retryOriginal"
-							:disabled="!workflowPermissions.execute"
-						>
-							{{ locale.baseText('executionsList.retryWithOriginalWorkflow') }}
-						</ElDropdownItem>
-						<ElDropdownItem
-							data-test-id="execution-delete-dropdown-item"
-							:class="$style.deleteAction"
-							command="delete"
-							:disabled="!workflowPermissions.update"
-						>
-							{{ locale.baseText('generic.delete') }}
-						</ElDropdownItem>
-					</ElDropdownMenu>
+			<N8nDropdownMenu
+				v-if="!isRunning"
+				:items="actionItems"
+				placement="bottom-end"
+				@select="handleActionItemClick"
+			>
+				<template #trigger>
+					<N8nIconButton
+						variant="outline"
+						icon="ellipsis"
+						data-test-id="execution-actions-menu"
+						@click.stop
+					/>
 				</template>
-			</ElDropdown>
+			</N8nDropdownMenu>
 		</td>
 	</tr>
 </template>
@@ -355,6 +415,12 @@ async function handleActionItemClick(commandData: Command) {
 		display: inline-flex;
 		align-items: center;
 	}
+}
+
+.status {
+	display: flex;
+	align-items: center;
+	gap: var(--spacing--2xs);
 }
 
 tr.dangerBg {

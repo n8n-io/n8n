@@ -1,7 +1,8 @@
 <script setup lang="ts">
-import { useStorage } from '@/app/composables/useStorage';
+import { useStorage } from '@n8n/composables/useStorage';
 import { saveAs } from 'file-saver';
 import NodeSettingsHint from '@/features/ndv/settings/components/NodeSettingsHint.vue';
+import RunDataHints from '@/features/ndv/runData/components/RunDataHints.vue';
 import type {
 	IBinaryData,
 	IConnectedNode,
@@ -16,6 +17,7 @@ import type {
 } from 'n8n-workflow';
 import {
 	isTerminalExecutionStatus,
+	isTrimmedNodeExecutionData,
 	parseErrorMetadata,
 	NodeConnectionTypes,
 	NodeHelpers,
@@ -31,7 +33,7 @@ import {
 	CORE_NODES_CATEGORY,
 	DATA_EDITING_DOCS_URL,
 	DATA_PINNING_DOCS_URL,
-	HTML_NODE_TYPE,
+	EnterpriseEditionFeature,
 	LOCAL_STORAGE_PIN_DATA_DISCOVERY_CANVAS_FLAG,
 	LOCAL_STORAGE_PIN_DATA_DISCOVERY_NDV_FLAG,
 	MAX_DISPLAY_DATA_SIZE,
@@ -39,6 +41,7 @@ import {
 	NODE_TYPES_EXCLUDED_FROM_OUTPUT_NAME_APPEND,
 	RUN_DATA_DEFAULT_PAGE_SIZE,
 } from '@/app/constants';
+import { VIEWS } from '@n8n/frontend-constants/views';
 import { DUMMY_PIN_DATA } from '@/app/constants/samples';
 
 import BinaryDataDisplay from './BinaryDataDisplay.vue';
@@ -54,13 +57,17 @@ import { useNodeHelpers } from '@/app/composables/useNodeHelpers';
 import { useNodeType } from '@/app/composables/useNodeType';
 import type { PinDataSource, UnpinDataSource } from '@/app/composables/usePinnedData';
 import { usePinnedData } from '@/app/composables/usePinnedData';
-import { useTelemetry } from '@/app/composables/useTelemetry';
-import { useToast } from '@/app/composables/useToast';
+import { useTelemetry } from '@n8n/composables/useTelemetry';
+import { useToast } from '@n8n/composables/useToast';
 import { dataPinningEventBus } from '@/app/event-bus';
 import { ndvEventBus } from '@/features/ndv/shared/ndv.eventBus';
 import { injectNDVStore } from '@/features/ndv/shared/ndv.store';
+import { useAiSimulatedDataGuard } from '@/app/composables/useAiSimulatedDataGuard';
 import { useNodeTypesStore } from '@/app/stores/nodeTypes.store';
 import { useRootStore } from '@n8n/stores/useRootStore';
+import { useSettingsStore } from '@n8n/stores/settings.store';
+import { getResourcePermissions } from '@n8n/permissions';
+import { useWorkflowsListStore } from '@/app/stores/workflowsList.store';
 import { useSourceControlStore } from '@/features/integrations/sourceControl.ee/sourceControl.store';
 import { useCollaborationStore } from '@/features/collaboration/collaboration/collaboration.store';
 import { injectWorkflowExecutionStateStore } from '@/app/stores/workflowExecutionState.store';
@@ -80,7 +87,8 @@ import RunDataPaginationBar from './RunDataPaginationBar.vue';
 import { parseAiContent } from '@/app/utils/aiUtils';
 import { I18nT } from 'vue-i18n';
 import RunDataBinary from './RunDataBinary.vue';
-import { hasTrimmedRunData } from '@/features/execution/executions/executions.utils';
+import { isTrimmedTaskData } from '@/features/execution/executions/executions.utils';
+import { useTrimmedRunDataFill } from '@/features/ndv/runData/composables/useTrimmedRunDataFill';
 import NDVEmptyState from '@/features/ndv/panel/components/NDVEmptyState.vue';
 import { type SearchShortcut } from '@/features/workflows/canvas/canvas.types';
 
@@ -91,20 +99,21 @@ import {
 	N8nIconButton,
 	N8nInfoTip,
 	N8nLink,
-	N8nOption,
-	N8nSelect,
 	N8nSpinner,
 	N8nTabs,
 	N8nText,
 	N8nTooltip,
 } from '@n8n/design-system';
+import { N8nOption, N8nSelect } from '@n8n/design-system/legacy';
 import { injectWorkflowDocumentStore } from '@/app/stores/workflowDocument.store';
+import { resolveContributedComponent } from '@/app/utils/resolveContributedComponent';
+import { isBuiltInDisplayMode, PANE_DEFAULT_DISPLAY_MODE } from '@/features/ndv/shared/ndv.utils';
+import { useRunDataDisplayModes } from '@/features/ndv/runData/composables/useRunDataDisplayModes';
 
 const LazyRunDataTable = defineAsyncComponent(async () => await import('./RunDataTable.vue'));
 const LazyRunDataJson = defineAsyncComponent(async () => await import('./RunDataJson.vue'));
 
 const LazyRunDataSchema = defineAsyncComponent(async () => await import('./VirtualSchema.vue'));
-const LazyRunDataHtml = defineAsyncComponent(async () => await import('./RunDataHtml.vue'));
 const LazyRunDataAi = defineAsyncComponent(
 	async () => await import('./RunDataParsedAiContent.vue'),
 );
@@ -140,6 +149,7 @@ type Props = {
 	disableDisplayModeSelection?: boolean;
 	disableEdit?: boolean;
 	disablePin?: boolean;
+	disableUnpin?: boolean;
 	compact?: boolean;
 	showActionsOnHover?: boolean;
 	tableHeaderBgColor?: 'base' | 'light';
@@ -166,6 +176,7 @@ const props = withDefaults(defineProps<Props>(), {
 	disableDisplayModeSelection: false,
 	disableEdit: false,
 	disablePin: false,
+	disableUnpin: false,
 	disableHoverHighlight: false,
 	disableSettingsHint: false,
 	compact: false,
@@ -241,9 +252,12 @@ const workflowDocumentStore = injectWorkflowDocumentStore();
 const sourceControlStore = useSourceControlStore();
 const collaborationStore = useCollaborationStore();
 const rootStore = useRootStore();
+const settingsStore = useSettingsStore();
+const workflowsListStore = useWorkflowsListStore();
 const schemaPreviewStore = useSchemaPreviewStore();
 
 const toast = useToast();
+const aiSimulatedDataGuard = useAiSimulatedDataGuard();
 const route = useRoute();
 const nodeHelpers = useNodeHelpers();
 const externalHooks = useExternalHooks();
@@ -263,13 +277,18 @@ const { isSubNodeType } = useNodeType({
 	node,
 });
 
-const isArchivedWorkflow = computed(() => workflowDocumentStore?.value?.isArchived ?? false);
+const isArchivedWorkflow = computed(() => {
+	if (route.name === VIEWS.EXECUTION_PREVIEW) {
+		// The preview document reflects the workflow at execution time.
+		return workflowsListStore.getWorkflowById(workflowId.value)?.isArchived ?? false;
+	}
+
+	return workflowDocumentStore?.value?.isArchived ?? false;
+});
 const isReadOnlyRoute = computed(() => route.meta.readOnlyCanvas === true);
 const isWaitNodeWaiting = computed(() => {
 	return (
-		node.value?.name &&
-		workflowExecution.value?.resultData?.runData?.[node.value?.name]?.[props.runIndex]
-			?.executionStatus === 'waiting'
+		node.value?.name && currentNodeRunData.value?.[props.runIndex]?.executionStatus === 'waiting'
 	);
 });
 
@@ -283,8 +302,8 @@ const nodeType = computed(() => {
 const isPaneTypeInput = computed(() => props.paneType === 'input');
 const isPaneTypeOutput = computed(() => props.paneType === 'output');
 
-const isSchemaView = computed(() => props.displayMode === 'schema');
-const isSearchInSchemaView = computed(() => isSchemaView.value && !!search.value);
+const isSchemaView = computed(() => activeDisplayMode.value === 'schema');
+const isSearchInSchemaView = computed(() => isSchemaView.value && !!activeSearch.value);
 const hasMultipleInputNodes = computed(() => isPaneTypeInput.value && props.nodes.length > 0);
 const displaysMultipleNodes = computed(() => isSchemaView.value && hasMultipleInputNodes.value);
 const hasAnyUpstreamExecuted = computed(() => {
@@ -322,9 +341,29 @@ const shouldShowSchemaView = computed(() => {
 	);
 });
 
+const hasExecutionNodeSnapshot = computed(
+	() => (currentExecution.value?.workflowData?.nodes?.length ?? 0) > 0,
+);
+
 // Helper: Get run data for current node (returns null if not available)
 const currentNodeRunData = computed(() => {
-	if (!node.value || !workflowRunData.value) return null;
+	if (!node.value) {
+		return null;
+	}
+
+	// Only the active execution with a node snapshot can be resolved by id.
+	if (props.workflowExecution === undefined && hasExecutionNodeSnapshot.value) {
+		return (
+			workflowExecutionStateStore.value.activeExecutionRunDataByNodeId.get(node.value.id)?.value ??
+			null
+		);
+	}
+
+	if (!workflowRunData.value) {
+		return null;
+	}
+
+	// try by name otherwise
 	const nodeName = node.value.name;
 	return workflowRunData.value.hasOwnProperty(nodeName) ? workflowRunData.value[nodeName] : null;
 });
@@ -340,20 +379,22 @@ const shouldShowDisabledNodeHint = computed(() => {
 const shouldShowNoDataInBranch = computed(() => {
 	return (
 		hasNodeRun.value &&
-		(!unfilteredDataCount.value || (search.value && !dataCount.value)) &&
+		(!unfilteredDataCount.value || (activeSearch.value && !dataCount.value)) &&
 		isSingleNodeView.value &&
 		branches.value.length > 1
 	);
 });
 
 const shouldShowNoOutputData = computed(() => {
-	return hasNodeRun.value && !inputData.value.length && isSingleNodeView.value && !search.value;
+	return (
+		hasNodeRun.value && !inputData.value.length && isSingleNodeView.value && !activeSearch.value
+	);
 });
 
 const shouldShowBinaryOnlyHint = computed(() => {
 	return (
 		hasNodeRun.value &&
-		props.displayMode === 'table' &&
+		activeDisplayMode.value === 'table' &&
 		binaryData.value.length > 0 &&
 		inputData.value.length === 1 &&
 		Object.keys(jsonData.value[0] || {}).length === 0
@@ -375,9 +416,26 @@ const hasNodeRun = computed(() =>
 	Boolean(
 		!props.isExecuting &&
 			node.value &&
-			((workflowRunData.value && workflowRunData.value.hasOwnProperty(node.value.name)) ||
-				pinnedData.hasData.value),
+			(currentNodeRunData.value !== null || pinnedData.hasData.value),
 	),
+);
+
+/**
+ * The displayed output of this node was simulated (fabricated fixture data)
+ * by the n8n Assistant during workflow verification — label it and guard the
+ * pin affordance so it isn't adopted as if it were real.
+ *
+ * Only meaningful when the pane displays the active execution: a supplied
+ * `workflowExecution` prop is a different execution whose id we don't know,
+ * so checking the active id against it could mislabel real data.
+ */
+const isAiSimulatedOutput = computed(
+	() =>
+		!isPaneTypeInput.value &&
+		props.workflowExecution === undefined &&
+		hasNodeRun.value &&
+		!pinnedData.hasData.value &&
+		aiSimulatedDataGuard.isSimulatedNodeOutput(currentExecution.value?.id, node.value?.name),
 );
 
 const isArtificialRecoveredEventItem = computed(
@@ -390,9 +448,11 @@ const parentNodeError = computed(() => {
 });
 
 const workflowRunErrorAsNodeError = computed(() => {
-	if (!node.value) return null;
+	if (!node.value) {
+		return null;
+	}
 
-	const selfTaskData = workflowRunData.value?.[node.value.name]?.[props.runIndex];
+	const selfTaskData = currentNodeRunData.value?.[props.runIndex];
 
 	if (!selfTaskData && isSubNodeType.value && isPaneTypeInput.value) {
 		return parentNodeError.value;
@@ -402,7 +462,7 @@ const workflowRunErrorAsNodeError = computed(() => {
 
 const hasRedactedError = computed(() => {
 	if (!node.value) return false;
-	const selfTaskData = workflowRunData.value?.[node.value.name]?.[props.runIndex];
+	const selfTaskData = currentNodeRunData.value?.[props.runIndex];
 	return !!selfTaskData?.redactedError;
 });
 
@@ -415,7 +475,7 @@ const hasRunError = computed(
 
 const executionHints = computed(() => {
 	if (hasNodeRun.value) {
-		const hints = node.value && workflowRunData.value?.[node.value.name]?.[props.runIndex]?.hints;
+		const hints = node.value && currentNodeRunData.value?.[props.runIndex]?.hints;
 
 		if (hints) return hints;
 	}
@@ -440,9 +500,33 @@ const dataCount = computed(() =>
 	getDataCount(props.runIndex, currentOutputIndex.value, connectionType.value),
 );
 
-const isTrimmedManualExecutionDataItem = computed(() =>
-	workflowRunData.value ? hasTrimmedRunData(workflowRunData.value) : false,
-);
+const isShownRunTrimmed = computed(() => {
+	const taskData = currentNodeRunData.value?.[props.runIndex];
+	return taskData ? (isTrimmedTaskData(taskData) ?? false) : false;
+});
+
+// Follows the runs the panel shows: another node's trimmed data must not hide
+// this run's data. The schema view of the input panel shows every parent node,
+// one run for each connected output, selected as `VirtualSchema` selects it.
+const isTrimmedManualExecutionDataItem = computed(() => {
+	if (isShownRunTrimmed.value) return true;
+	if (!displaysMultipleNodes.value) return false;
+
+	return props.nodes.some(({ name, indicies }) =>
+		(indicies.length > 0 ? indicies : [0]).some((outputIndex) => {
+			const runIndex = nodeHelpers.getLastRunIndexWithData(name, outputIndex, connectionType.value);
+			const taskData = nodeHelpers.getNodeTaskData(name, runIndex);
+			return isTrimmedNodeExecutionData(taskData?.data?.[connectionType.value]?.[outputIndex]);
+		}),
+	);
+});
+
+useTrimmedRunDataFill({
+	nodeName: () => node.value?.name,
+	runIndex: () => props.runIndex,
+	isTrimmed: isShownRunTrimmed,
+	hasWorkflowExecution: () => props.workflowExecution !== undefined,
+});
 
 const isExecutionInTerminalState = computed(() =>
 	isTerminalExecutionStatus(currentExecution.value?.status ?? undefined),
@@ -506,15 +590,38 @@ const inputDataPage = computed(() => {
 });
 const jsonData = computed(() => executionDataToJson(inputData.value));
 const binaryData = computed(() => {
-	if (!node.value) {
-		return [];
-	}
+	const runDataOfNode = currentNodeRunData.value?.[props.runIndex]?.data;
 
 	return nodeHelpers
-		.getBinaryData(workflowRunData.value, node.value.name, props.runIndex, currentOutputIndex.value)
+		.getBinaryData(runDataOfNode, currentOutputIndex.value)
 		.filter((data) => Boolean(data && Object.keys(data).length));
 });
-const inputHtml = computed(() => String(inputData.value[0]?.json?.html ?? ''));
+
+const { availableDisplayModes, displayModeToAutoSelect, getAvailableDisplayMode } =
+	useRunDataDisplayModes({ node, pane: () => props.paneType, data: unfilteredInputData });
+const pickedOnThisNode = ref(false);
+const automaticDisplayMode = computed<IRunDataDisplayMode | undefined>(() => {
+	if (displayModeToAutoSelect.value) return displayModeToAutoSelect.value.id;
+	if (hasBinaryData.value) return 'binary';
+	if (hasParsedAiContent.value) return 'ai';
+	return undefined;
+});
+function isDisplayModeAvailable(mode: IRunDataDisplayMode): boolean {
+	if (mode === 'binary') return hasBinaryData.value;
+	if (mode === 'ai') return hasParsedAiContent.value;
+	return isBuiltInDisplayMode(mode) || !!getAvailableDisplayMode(mode);
+}
+const activeDisplayMode = computed<IRunDataDisplayMode>(() => {
+	if (!pickedOnThisNode.value && automaticDisplayMode.value) return automaticDisplayMode.value;
+	return isDisplayModeAvailable(props.displayMode)
+		? props.displayMode
+		: PANE_DEFAULT_DISPLAY_MODE[props.paneType];
+});
+const activeRenderer = computed(() => getAvailableDisplayMode(activeDisplayMode.value));
+// Text typed in another mode must not filter or hide a mode that cannot search
+const activeSearch = computed(() =>
+	activeRenderer.value && !activeRenderer.value.supports?.search ? '' : search.value,
+);
 const currentOutputIndex = computed(() => {
 	if (props.overrideOutputs?.length && !props.overrideOutputs.includes(outputIndex.value)) {
 		return props.overrideOutputs[0];
@@ -536,7 +643,7 @@ const branches = computed(() => {
 		}
 		const totalItemsCount = getRawInputData(props.runIndex, i).length;
 		const itemsCount = getDataCount(props.runIndex, i);
-		const items = search.value
+		const items = activeSearch.value
 			? i18n.baseText('ndv.search.items', {
 					adjustToNumber: totalItemsCount,
 					interpolate: { matched: itemsCount, total: totalItemsCount },
@@ -559,7 +666,9 @@ const branches = computed(() => {
 		}
 		result.push({
 			label:
-				(search.value && itemsCount) || totalItemsCount ? `${outputName} (${items})` : outputName,
+				(activeSearch.value && itemsCount) || totalItemsCount
+					? `${outputName} (${items})`
+					: outputName,
 			value: i,
 		});
 	}
@@ -589,7 +698,8 @@ const inputSelectLocation = computed(() => {
 });
 
 const showIoSearchNoMatchContent = computed(
-	() => hasNodeRun.value && !inputData.value.length && !!search.value && isSingleNodeView.value,
+	() =>
+		hasNodeRun.value && !inputData.value.length && !!activeSearch.value && isSingleNodeView.value,
 );
 
 const shouldShowDisplayModeSelect = computed(() => {
@@ -599,7 +709,7 @@ const shouldShowDisplayModeSelect = computed(() => {
 		(hasNodeRun.value &&
 			(inputData.value.length ||
 				binaryData.value.length ||
-				search.value ||
+				activeSearch.value ||
 				hasMultipleInputNodes.value))
 	);
 });
@@ -639,6 +749,34 @@ const pinButtonDisabled = computed(
 	() => hasNoData.value || hasBinaryData.value || isReadOnly.value,
 );
 
+const pinButtonDisabledTooltip = computed(() => {
+	if (route.name !== VIEWS.EXECUTION_PREVIEW) {
+		return i18n.baseText('ndv.pinData.disabled.readOnly');
+	}
+
+	const workflow = workflowsListStore.getWorkflowById(workflowId.value);
+	const redactionInfo = currentExecution.value?.data?.redactionInfo;
+	const hasDebugInEditor =
+		settingsStore.isEnterpriseFeatureEnabled[EnterpriseEditionFeature.DebugInEditor];
+	const canEditWorkflow =
+		!isArchivedWorkflow.value && getResourcePermissions(workflow?.scopes).workflow.update;
+	const canUseExecutionData = !redactionInfo?.isRedacted || redactionInfo.canReveal;
+
+	if (!currentExecution.value || !hasDebugInEditor || !canEditWorkflow || !canUseExecutionData) {
+		return i18n.baseText('ndv.pinData.disabled.execution');
+	}
+
+	return i18n.baseText('ndv.pinData.disabled.executionWithEditorAction', {
+		interpolate: {
+			action: i18n.baseText(
+				currentExecution.value?.status === 'success'
+					? 'executionsList.debug.button.copyToEditor'
+					: 'executionsList.debug.button.debugInEditor',
+			),
+		},
+	});
+});
+
 const activeTaskMetadata = computed((): ITaskMetadata | null => {
 	if (!node.value) return null;
 	const errorMetadata = parseErrorMetadata(workflowRunErrorAsNodeError.value);
@@ -654,7 +792,7 @@ const activeTaskMetadata = computed((): ITaskMetadata | null => {
 		}
 	}
 
-	return workflowRunData.value?.[node.value.name]?.[props.runIndex]?.metadata ?? null;
+	return currentNodeRunData.value?.[props.runIndex]?.metadata ?? null;
 });
 
 const hasInputOverwrite = computed((): boolean => {
@@ -668,8 +806,6 @@ const isSchemaPreviewEnabled = computed(
 		props.paneType === 'input' &&
 		!(nodeType.value?.codex?.categories ?? []).some((category) => category === CORE_NODES_CATEGORY),
 );
-
-const isNDVV2 = computed(() => true);
 
 const hasPreviewSchema = asyncComputed(async () => {
 	if (!isSchemaPreviewEnabled.value || props.nodes.length === 0) return false;
@@ -693,7 +829,8 @@ const hasPreviewSchema = asyncComputed(async () => {
 }, false);
 
 const itemsCountProps = computed<InstanceType<typeof RunDataItemCount>['$props']>(() => ({
-	search: search.value,
+	// Schema view filters itself and shows no filtered count
+	search: isSchemaView.value ? '' : activeSearch.value,
 	dataCount: dataCount.value,
 	unfilteredDataCount: unfilteredDataCount.value,
 	subExecutionsCount: activeTaskMetadata.value?.subExecutionsCount,
@@ -708,7 +845,7 @@ const hasParsedAiContent = computed(() =>
 );
 
 const binaryDataDisplayVisible = computed(
-	() => binaryDataDisplayData.value !== null && props.displayMode === 'binary',
+	() => binaryDataDisplayData.value !== null && activeDisplayMode.value === 'binary',
 );
 
 function setInputBranchIndex(value: number) {
@@ -722,10 +859,18 @@ watch(node, (newNode, prevNode) => {
 	init();
 });
 
+watch(automaticDisplayMode, () => {
+	pickedOnThisNode.value = false;
+});
+
+watch(
+	activeDisplayMode,
+	(mode) => ndvStore.value.setNDVPanelShownDisplayMode({ pane: props.paneType, mode }),
+	{ immediate: true },
+);
+
 watch([hasNodeRun, isTrimmedManualExecutionDataItem], () => {
-	if (props.paneType === 'output') {
-		setDisplayMode();
-	} else {
+	if (props.paneType === 'input') {
 		// InputPanel relies on the outputIndex to check if we have data
 		outputIndex.value = determineInitialOutputIndex();
 	}
@@ -753,14 +898,6 @@ watch(jsonData, (data: IDataObject[], prevData: IDataObject[]) => {
 	showPinDataDiscoveryTooltip(data);
 });
 
-watch(binaryData, (newData, prevData) => {
-	if (newData.length && !prevData.length && props.displayMode !== 'binary') {
-		switchToBinary();
-	} else if (!newData.length && props.displayMode === 'binary') {
-		onDisplayModeChange('table');
-	}
-});
-
 watch(currentOutputIndex, (branchIndex: number) => {
 	ndvStore.value.setNDVBranchIndex({
 		pane: props.paneType,
@@ -771,17 +908,6 @@ watch(currentOutputIndex, (branchIndex: number) => {
 watch(search, (newSearch) => {
 	emit('search', newSearch);
 });
-
-// Switch to AI display mode if it's most suitable
-watch(
-	hasParsedAiContent,
-	(hasAiContent) => {
-		if (hasAiContent && props.displayMode !== 'ai') {
-			emit('displayModeChange', 'ai');
-		}
-	},
-	{ immediate: true },
-);
 
 onMounted(() => {
 	init();
@@ -801,7 +927,7 @@ onMounted(() => {
 	}
 
 	if (hasRunError.value && node.value) {
-		const error = workflowRunData.value?.[node.value.name]?.[props.runIndex]?.error;
+		const error = currentNodeRunData.value?.[props.runIndex]?.error;
 		const errorsToTrack = ['unknown error'];
 
 		if (error && errorsToTrack.some((e) => error.message?.toLowerCase().includes(e))) {
@@ -839,24 +965,27 @@ function getResolvedNodeOutputs() {
 function shouldHintBeDisplayed(hint: NodeHint): boolean {
 	const { location, whenToDisplay } = hint;
 
-	if (location) {
-		if (location === 'ndv' && !['input', 'output'].includes(props.paneType)) {
-			return false;
-		}
-		if (location === 'inputPane' && props.paneType !== 'input') {
-			return false;
-		}
+	// 'ndv' hints are node-level, so render them in a single pane only
+	// (the output pane, since trigger nodes have no input pane)
+	if (location === 'ndv' && props.paneType !== 'output') {
+		return false;
+	}
 
-		if (location === 'outputPane' && props.paneType !== 'output') {
-			return false;
-		}
+	if (location === 'inputPane' && props.paneType !== 'input') {
+		return false;
+	}
+
+	if (location === 'outputPane' && props.paneType !== 'output') {
+		return false;
 	}
 
 	if (whenToDisplay === 'afterExecution' && !hasNodeRun.value) {
 		return false;
 	}
 
-	if (whenToDisplay === 'beforeExecution' && hasNodeRun.value) {
+	// 'ndv' hints are configuration-time warnings, so a (possibly stale)
+	// previous run must not hide them permanently
+	if (whenToDisplay === 'beforeExecution' && hasNodeRun.value && location !== 'ndv') {
 		return false;
 	}
 
@@ -878,8 +1007,7 @@ const nodeHints = computed<NodeHint[]>(() => {
 				const hasMultipleInputItems =
 					parentNodeOutputData.value.length > 1 || parentNodePinnedData.value.length > 1;
 
-				const nodeOutputData =
-					workflowRunData.value?.[node.value.name]?.[props.runIndex]?.data?.main?.[0] ?? [];
+				const nodeOutputData = currentNodeRunData.value?.[props.runIndex]?.data?.main?.[0] ?? [];
 
 				const genericHints = getGenericHints({
 					workflowNode,
@@ -990,7 +1118,7 @@ function enterEditMode({ origin }: EnterEditModeArgs) {
 		push_ref: props.pushRef,
 		run_index: props.runIndex,
 		is_output_present: hasNodeRun.value || pinnedData.hasData.value,
-		view: !hasNodeRun.value && !pinnedData.hasData.value ? 'undefined' : props.displayMode,
+		view: !hasNodeRun.value && !pinnedData.hasData.value ? 'undefined' : activeDisplayMode.value,
 		is_data_pinned: pinnedData.hasData.value,
 		workflow_id: workflowId.value,
 		node_id: activeNode.value?.id,
@@ -1021,7 +1149,7 @@ function onClickCancelEdit() {
 	onExitEditMode({ type: 'cancel' });
 }
 
-function onClickSaveEdit() {
+async function onClickSaveEdit() {
 	if (!node.value) {
 		return;
 	}
@@ -1030,11 +1158,16 @@ function onClickSaveEdit() {
 
 	toast.clearAllStickyNotifications();
 
+	// Saving output edits pins the result — same adoption boundary as the pin icon.
+	if (!(await confirmPinningAiSimulatedData())) {
+		return;
+	}
+
 	try {
 		const clearedValue = clearJsonKey(value) as INodeExecutionData[];
 		try {
 			pinnedData.setData(clearedValue, 'save-edit');
-		} catch (error) {
+		} catch {
 			// setData function already shows toasts on error, so just return here
 			return;
 		}
@@ -1053,9 +1186,18 @@ function onExitEditMode({ type }: { type: 'save' | 'cancel' }) {
 		node_type: activeNode.value?.type,
 		push_ref: props.pushRef,
 		run_index: props.runIndex,
-		view: props.displayMode,
+		view: activeDisplayMode.value,
 		type,
 	});
+}
+
+/**
+ * Pinning AI-simulated data needs an explicit opt-in: the fabricated fixture
+ * would otherwise silently become the node's "real" data in every test run.
+ */
+async function confirmPinningAiSimulatedData(): Promise<boolean> {
+	if (!isAiSimulatedOutput.value) return true;
+	return await aiSimulatedDataGuard.confirmAdoption();
 }
 
 async function onTogglePinData({ source }: { source: PinDataSource | UnpinDataSource }) {
@@ -1068,7 +1210,7 @@ async function onTogglePinData({ source }: { source: PinDataSource | UnpinDataSo
 			node_type: activeNode.value?.type,
 			push_ref: props.pushRef,
 			run_index: props.runIndex,
-			view: !hasNodeRun.value && !pinnedData.hasData.value ? 'none' : props.displayMode,
+			view: !hasNodeRun.value && !pinnedData.hasData.value ? 'none' : activeDisplayMode.value,
 			workflow_id: workflowId.value,
 			node_id: activeNode.value?.id,
 		};
@@ -1081,6 +1223,10 @@ async function onTogglePinData({ source }: { source: PinDataSource | UnpinDataSo
 
 	if (pinnedData.hasData.value) {
 		pinnedData.unsetData(source);
+		return;
+	}
+
+	if (!(await confirmPinningAiSimulatedData())) {
 		return;
 	}
 
@@ -1189,7 +1335,8 @@ function onPageSizeChange(newPageSize: number) {
 }
 
 function onDisplayModeChange(newDisplayMode: IRunDataDisplayMode) {
-	const previous = props.displayMode;
+	const previous = activeDisplayMode.value;
+	pickedOnThisNode.value = true;
 	emit('displayModeChange', newDisplayMode);
 
 	if (!userEnabledShowData.value) updateShowData();
@@ -1233,7 +1380,7 @@ function getRunLabel(option: number) {
 		interpolate: { count: itemsCount },
 	});
 
-	const metadata = workflowRunData.value?.[node.value.name]?.[option - 1]?.metadata ?? null;
+	const metadata = currentNodeRunData.value?.[option - 1]?.metadata ?? null;
 	const subexecutions = metadata?.subExecutionsCount
 		? i18n.baseText('ndv.output.andSubExecutions', {
 				adjustToNumber: metadata.subExecutionsCount,
@@ -1288,12 +1435,12 @@ function getPinDataOrLiveData(data: INodeExecutionData[]): INodeExecutionData[] 
 }
 
 function getFilteredData(data: INodeExecutionData[]): INodeExecutionData[] {
-	if (!search.value || isSchemaView.value) {
+	if (!activeSearch.value || isSchemaView.value) {
 		return data;
 	}
 
 	currentPage.value = 1;
-	return data.filter(({ json }) => searchInObject(json, search.value));
+	return data.filter(({ json }) => searchInObject(json, activeSearch.value));
 }
 
 function getDataCount(
@@ -1305,7 +1452,7 @@ function getDataCount(
 		return 0;
 	}
 
-	if (workflowRunData.value?.[node.value.name]?.[runIndex]?.hasOwnProperty('error')) {
+	if (currentNodeRunData.value?.[runIndex]?.hasOwnProperty('error')) {
 		return 1;
 	}
 
@@ -1336,19 +1483,9 @@ function init() {
 		outputTypes = NodeHelpers.getConnectionTypes(outputs);
 	}
 	connectionType.value = outputTypes.length === 0 ? NodeConnectionTypes.Main : outputTypes[0];
-	if (binaryData.value.length > 0) {
-		emit('displayModeChange', 'binary');
-	} else if (props.displayMode === 'binary') {
-		emit('displayModeChange', 'schema');
-	}
+	pickedOnThisNode.value = false;
 
-	if (isNDVV2.value) {
-		pageSize.value = RUN_DATA_DEFAULT_PAGE_SIZE;
-	}
-
-	if (props.paneType === 'output') {
-		setDisplayMode();
-	}
+	pageSize.value = RUN_DATA_DEFAULT_PAGE_SIZE;
 }
 
 function closeBinaryDataDisplay() {
@@ -1429,18 +1566,6 @@ function enableNode() {
 	}
 }
 
-const shouldDisplayHtml = computed(
-	() =>
-		node.value?.type === HTML_NODE_TYPE &&
-		node.value.parameters.operation === 'generateHtmlTemplate',
-);
-
-function setDisplayMode() {
-	if (shouldDisplayHtml.value) {
-		emit('displayModeChange', 'html');
-	}
-}
-
 function activatePane() {
 	emit('activatePane');
 }
@@ -1466,9 +1591,8 @@ defineExpose({ enterEditMode });
 			'run-data',
 			$style.container,
 			{
-				[$style['ndv-v2']]: isNDVV2,
 				[$style.compact]: compact,
-				[$style.showActionsOnHover]: showActionsOnHover && !search,
+				[$style.showActionsOnHover]: showActionsOnHover && !activeSearch,
 			},
 		]"
 		@mouseover="activatePane"
@@ -1486,7 +1610,7 @@ defineExpose({ enterEditMode });
 			data-test-id="ndv-pinned-data-callout"
 		>
 			{{ i18n.baseText('runData.pindata.thisDataIsPinned') }}
-			<span v-if="!isReadOnlyRoute && !isArchivedWorkflow && !readOnlyEnv" class="ml-4xs">
+			<span v-if="!disableUnpin && !isReadOnly" class="ml-4xs">
 				<N8nLink
 					theme="secondary"
 					size="small"
@@ -1512,6 +1636,16 @@ defineExpose({ enterEditMode });
 			</template>
 		</N8nCallout>
 
+		<N8nCallout
+			v-if="isAiSimulatedOutput && !editMode.enabled"
+			theme="warning"
+			icon="triangle-alert"
+			:class="$style.pinnedDataCallout"
+			data-test-id="ndv-ai-simulated-data-callout"
+		>
+			{{ i18n.baseText('runData.aiSimulatedData.callout') }}
+		</N8nCallout>
+
 		<div :class="$style.header">
 			<div :class="$style.title">
 				<slot name="header"></slot>
@@ -1525,11 +1659,11 @@ defineExpose({ enterEditMode });
 			>
 				<Suspense>
 					<LazyRunDataSearch
-						v-if="showIOSearch"
+						v-if="showIOSearch && (!activeRenderer || activeRenderer.supports?.search)"
 						v-model="search"
 						:class="$style.search"
 						:pane-type="paneType"
-						:display-mode="displayMode"
+						:display-mode="activeDisplayMode"
 						:shortcut="searchShortcut"
 						@focus="activatePane"
 					/>
@@ -1537,7 +1671,7 @@ defineExpose({ enterEditMode });
 
 				<N8nIconButton
 					variant="ghost"
-					v-if="displayMode === 'table' && collapsingTableColumnName !== null"
+					v-if="activeDisplayMode === 'table' && collapsingTableColumnName !== null"
 					:class="$style.resetCollapseButton"
 					icon="chevrons-up-down"
 					size="xsmall"
@@ -1548,17 +1682,18 @@ defineExpose({ enterEditMode });
 					v-if="!disableDisplayModeSelection"
 					v-show="shouldShowDisplayModeSelect"
 					:compact="props.compact"
-					:value="displayMode"
+					:value="activeDisplayMode"
 					:has-binary-data="binaryData.length > 0"
-					:pane-type="paneType"
-					:node-generates-html="shouldDisplayHtml"
 					:has-renderable-data="hasParsedAiContent"
+					:registered-display-modes="availableDisplayModes"
 					@change="onDisplayModeChange"
 				/>
 
 				<N8nIconButton
-					variant="subtle"
+					variant="outline"
 					size="small"
+					icon-size="small"
+					icon-only
 					v-if="
 						!props.disableEdit &&
 						canPinData &&
@@ -1578,6 +1713,7 @@ defineExpose({ enterEditMode });
 				<RunDataPinButton
 					v-if="showPinButton"
 					:disabled="pinButtonDisabled"
+					:disabled-tooltip="pinButtonDisabledTooltip"
 					:tooltip-contents-visibility="{
 						binaryDataTooltipContent: !!binaryData?.length,
 						pinDataDiscoveryTooltipContent:
@@ -1590,7 +1726,7 @@ defineExpose({ enterEditMode });
 
 				<div v-if="!props.disableEdit" v-show="editMode.enabled" :class="$style.editModeActions">
 					<N8nButton
-						variant="subtle"
+						variant="outline"
 						:label="i18n.baseText('runData.editor.cancel')"
 						@click="onClickCancelEdit"
 					/>
@@ -1662,12 +1798,14 @@ defineExpose({ enterEditMode });
 				<ViewSubExecution
 					v-if="activeTaskMetadata && !(paneType === 'input' && hasInputOverwrite)"
 					:task-metadata="activeTaskMetadata"
-					:display-mode="displayMode"
+					:display-mode="activeDisplayMode"
 				/>
 			</div>
 
 			<slot v-if="!displaysMultipleNodes" name="before-data" />
+		</div>
 
+		<div v-show="!binaryDataDisplayVisible" :class="$style.hints" data-test-id="run-data-hints">
 			<div v-if="props.calloutMessage || $slots['callout-message']" :class="$style.hintCallout">
 				<N8nCallout theme="info" data-test-id="run-data-callout">
 					<slot name="callout-message">
@@ -1679,16 +1817,10 @@ defineExpose({ enterEditMode });
 				v-if="!props.disableSettingsHint && props.paneType === 'output'"
 				:node="node"
 			/>
-			<N8nCallout
-				v-for="hint in nodeHints"
-				:key="hint.message"
-				:class="$style.hintCallout"
-				:theme="hint.type || 'info'"
-				data-test-id="node-hint"
-			>
-				<N8nText v-n8n-html="hint.message" size="small"></N8nText>
-			</N8nCallout>
+			<RunDataHints v-if="nodeHints.length > 0" :hints="nodeHints" :class="$style.nodeHints" />
+		</div>
 
+		<div v-show="!binaryDataDisplayVisible">
 			<div
 				v-if="showBranchSwitch && !isExecutionRedacted"
 				:class="$style.outputs"
@@ -1698,7 +1830,7 @@ defineExpose({ enterEditMode });
 				<ViewSubExecution
 					v-if="activeTaskMetadata && !(paneType === 'input' && hasInputOverwrite)"
 					:task-metadata="activeTaskMetadata"
-					:display-mode="displayMode"
+					:display-mode="activeDisplayMode"
 				/>
 
 				<div :class="$style.tabs">
@@ -1716,7 +1848,7 @@ defineExpose({ enterEditMode });
 					!props.compact &&
 					hasNodeRun &&
 					!isSearchInSchemaView &&
-					((dataCount > 0 && maxRunIndex === 0) || search) &&
+					((dataCount > 0 && maxRunIndex === 0) || activeSearch) &&
 					!isArtificialRecoveredEventItem &&
 					!displaysMultipleNodes &&
 					!isExecutionRedacted
@@ -1731,7 +1863,7 @@ defineExpose({ enterEditMode });
 				<ViewSubExecution
 					v-if="activeTaskMetadata && !(paneType === 'input' && hasInputOverwrite)"
 					:task-metadata="activeTaskMetadata"
-					:display-mode="displayMode"
+					:display-mode="activeDisplayMode"
 				/>
 			</div>
 		</div>
@@ -1755,7 +1887,7 @@ defineExpose({ enterEditMode });
 				data-test-id="ndv-executing"
 			>
 				<div v-if="!props.compact" :class="$style.spinner">
-					<N8nSpinner type="ring" />
+					<N8nSpinner type="brand" size="xxlarge" />
 				</div>
 				<N8nText>{{ executingMessage }}</N8nText>
 			</div>
@@ -1766,7 +1898,7 @@ defineExpose({ enterEditMode });
 				data-test-id="ndv-trimmed-loading"
 			>
 				<div v-if="!props.compact" :class="$style.spinner">
-					<N8nSpinner type="ring" />
+					<N8nSpinner type="brand" size="xxlarge" />
 				</div>
 				<N8nText>
 					{{ i18n.baseText('runData.trimmedData.loading') }}
@@ -1782,9 +1914,8 @@ defineExpose({ enterEditMode });
 					{{ i18n.baseText('runData.trimmedData.corrupted') }}
 				</N8nText>
 				<N8nButton
-					v-if="pinnedData.hasData.value"
+					v-if="pinnedData.hasData.value && !disableUnpin && !isReadOnly"
 					class="mt-s"
-					type="secondary"
 					size="small"
 					data-test-id="ndv-trimmed-corrupted-unpin"
 					@click="onTogglePinData({ source: 'context-menu' })"
@@ -1822,7 +1953,7 @@ defineExpose({ enterEditMode });
 				<div :class="$style.redactedFakeData">
 					<!-- Text-like fake content for AI / text output -->
 					<div
-						v-if="displayMode === 'ai' || node?.type?.includes('langchain')"
+						v-if="activeDisplayMode === 'ai' || node?.type?.includes('langchain')"
 						:class="$style.redactedText"
 					>
 						<p>
@@ -1843,7 +1974,7 @@ defineExpose({ enterEditMode });
 						</p>
 					</div>
 					<!-- JSON-like fake content -->
-					<pre v-else-if="displayMode === 'json'" :class="$style.redactedJson">
+					<pre v-else-if="activeDisplayMode === 'json'" :class="$style.redactedJson">
 [
   {
     "id": 1007,
@@ -1883,7 +2014,7 @@ defineExpose({ enterEditMode });
 ]</pre
 					>
 					<!-- Schema-like fake content -->
-					<div v-else-if="displayMode === 'schema'" :class="$style.redactedSchema">
+					<div v-else-if="activeDisplayMode === 'schema'" :class="$style.redactedSchema">
 						<div :class="$style.redactedSchemaField">
 							<span :class="$style.redactedSchemaKey">id</span>
 							<span :class="$style.redactedSchemaType">number</span>
@@ -2041,7 +2172,7 @@ defineExpose({ enterEditMode });
 			</div>
 
 			<div v-else-if="shouldShowNoDataInBranch" :class="$style.center">
-				<NDVEmptyState v-if="search" :title="i18n.baseText('ndv.search.noMatch.title')">
+				<NDVEmptyState v-if="activeSearch" :title="i18n.baseText('ndv.search.noMatch.title')">
 					<I18nT keypath="ndv.search.noMatch.description" tag="span" scope="global">
 						<template #link>
 							<a href="#" @click.prevent="onSearchClear">
@@ -2120,7 +2251,7 @@ defineExpose({ enterEditMode });
 				</I18nT>
 			</NDVEmptyState>
 
-			<Suspense v-else-if="hasNodeRun && displayMode === 'table' && node">
+			<Suspense v-else-if="hasNodeRun && activeDisplayMode === 'table' && node">
 				<LazyRunDataTable
 					:node="node"
 					:input-data="inputDataPage"
@@ -2142,7 +2273,7 @@ defineExpose({ enterEditMode });
 				/>
 			</Suspense>
 
-			<Suspense v-else-if="hasNodeRun && displayMode === 'json' && node">
+			<Suspense v-else-if="hasNodeRun && activeDisplayMode === 'json' && node">
 				<LazyRunDataJson
 					:pane-type="paneType"
 					:edit-mode="editMode"
@@ -2152,6 +2283,7 @@ defineExpose({ enterEditMode });
 					:mapping-enabled="mappingEnabled"
 					:distance-from-active="distanceFromActive"
 					:run-index="runIndex"
+					:connection-type="connectionType"
 					:output-index="currentOutputIndex"
 					:total-runs="maxRunIndex"
 					:search="search"
@@ -2160,11 +2292,20 @@ defineExpose({ enterEditMode });
 				/>
 			</Suspense>
 
-			<Suspense v-else-if="hasNodeRun && isPaneTypeOutput && displayMode === 'html'">
-				<LazyRunDataHtml :input-html="inputHtml" />
+			<Suspense v-else-if="hasNodeRun && node && activeRenderer">
+				<component
+					:is="resolveContributedComponent(activeRenderer.component)"
+					:data="activeRenderer.supports?.search ? inputData : unfilteredInputData"
+					:node="node"
+					:pane="paneType"
+					:run-index="runIndex"
+					:output-index="currentOutputIndex"
+					:search="activeSearch"
+					:compact="props.compact"
+				/>
 			</Suspense>
 
-			<Suspense v-else-if="hasNodeRun && displayMode === 'ai'">
+			<Suspense v-else-if="hasNodeRun && activeDisplayMode === 'ai'">
 				<LazyRunDataAi
 					render-type="rendered"
 					:compact="compact"
@@ -2193,7 +2334,7 @@ defineExpose({ enterEditMode });
 			</Suspense>
 
 			<RunDataBinary
-				v-else-if="displayMode === 'binary'"
+				v-else-if="activeDisplayMode === 'binary'"
 				:binary-data="binaryData"
 				@preview="displayBinaryData"
 			/>
@@ -2207,7 +2348,8 @@ defineExpose({ enterEditMode });
 				hidePagination === false &&
 				hasNodeRun &&
 				!hasRunError &&
-				displayMode !== 'binary' &&
+				activeDisplayMode !== 'binary' &&
+				!activeRenderer &&
 				dataCount > pageSize &&
 				!isSchemaView &&
 				!isArtificialRecoveredEventItem
@@ -2219,13 +2361,7 @@ defineExpose({ enterEditMode });
 			@update:current-page="onCurrentPageChange"
 			@update:page-size="onPageSizeChange"
 		/>
-		<N8nBlockUi
-			:show="blockUI"
-			:class="{
-				[$style.uiBlocker]: true,
-				[$style.uiBlockerNdvV2]: isNDVV2,
-			}"
-		/>
+		<N8nBlockUi :show="blockUI" :class="$style.uiBlocker" />
 	</div>
 </template>
 
@@ -2250,7 +2386,7 @@ defineExpose({ enterEditMode });
 }
 
 .container {
-	--ndv--spacing: var(--spacing--sm);
+	--ndv--spacing: var(--spacing--2xs);
 	position: relative;
 	width: 100%;
 	height: 100%;
@@ -2264,23 +2400,29 @@ defineExpose({ enterEditMode });
 	border-top: 0;
 	border-left: 0;
 	border-right: 0;
-	height: 40px;
+	height: var(--ndv--header--height);
 }
 
 .header {
 	display: flex;
 	align-items: center;
+	height: var(--ndv--header--height);
 	margin-bottom: var(--ndv--spacing);
-	padding: var(--ndv--spacing) var(--spacing--3xs) 0 var(--ndv--spacing);
+	padding: 0 var(--spacing--4xs) 0 var(--spacing--sm);
 	position: relative;
+	/* Scroll overflowing header controls within the header itself, so they stay
+	   reachable on narrow panels without dragging the whole panel's background along */
+	overflow-x: auto;
+	overflow-y: hidden;
 	min-height: calc(30px + var(--ndv--spacing));
 	scrollbar-width: thin;
 	container-type: inline-size;
+	flex-shrink: 0;
 
 	.compact & {
-		margin-bottom: var(--spacing--4xs);
-		padding: var(--spacing--2xs);
+		height: auto;
 		margin-bottom: 0;
+		padding: var(--spacing--2xs);
 		flex-shrink: 0;
 		flex-grow: 0;
 		min-height: auto;
@@ -2295,7 +2437,9 @@ defineExpose({ enterEditMode });
 .dataContainer {
 	position: relative;
 	overflow-y: auto;
-	height: 100%;
+	/* Keep the data area within the space left by header, hints, and pagination. */
+	flex: 1 1 auto;
+	min-height: 0;
 }
 
 .dataDisplay {
@@ -2342,21 +2486,17 @@ defineExpose({ enterEditMode });
 	justify-content: space-between;
 	align-items: center;
 	min-height: 30px;
-	--tabs--arrow-buttons--color: var(--run-data--color--background);
+	--n8n-tabs--arrow-buttons--color: var(--run-data--color--background);
 }
 
 .itemsCount {
 	display: flex;
 	align-items: center;
 	gap: var(--spacing--2xs);
-	padding-left: var(--ndv--spacing);
+	padding-left: var(--spacing--xs);
 	padding-right: var(--ndv--spacing);
 	padding-bottom: var(--ndv--spacing);
 	flex-flow: wrap;
-}
-
-.ndv-v2 .itemsCount {
-	padding-left: var(--spacing--xs);
 }
 
 .inputSelect {
@@ -2428,12 +2568,6 @@ defineExpose({ enterEditMode });
 	display: flex;
 	justify-content: center;
 	margin-bottom: var(--ndv--spacing);
-
-	* {
-		color: var(--color--primary);
-		min-height: 40px;
-		min-width: 40px;
-	}
 }
 
 .editMode {
@@ -2480,18 +2614,29 @@ defineExpose({ enterEditMode });
 }
 
 .uiBlocker {
-	border-top-left-radius: 0;
-	border-bottom-left-radius: 0;
+	border-radius: 0;
 }
 
-.uiBlockerNdvV2 {
-	border-radius: 0;
+.hints {
+	/* Rare fallback: keep long hint lists from pushing output data out of the pane. */
+	max-height: 40%;
+	overflow-y: auto;
+	flex-shrink: 0;
+	scrollbar-width: thin;
 }
 
 .hintCallout {
 	margin-bottom: var(--spacing--xs);
 	margin-left: var(--ndv--spacing);
 	margin-right: var(--ndv--spacing);
+
+	.compact & {
+		margin: 0 var(--spacing--2xs) var(--spacing--2xs) var(--spacing--2xs);
+	}
+}
+
+.nodeHints {
+	margin: 0 var(--ndv--spacing) var(--spacing--xs) var(--ndv--spacing);
 
 	.compact & {
 		margin: 0 var(--spacing--2xs) var(--spacing--2xs) var(--spacing--2xs);
@@ -2556,11 +2701,6 @@ defineExpose({ enterEditMode });
 	}
 }
 
-.ndv-v2,
-.compact {
-	--ndv--spacing: var(--spacing--2xs);
-}
-
 .dataSizeWarning {
 	padding: var(--spacing--sm) var(--spacing--md);
 	text-align: center;
@@ -2618,7 +2758,7 @@ defineExpose({ enterEditMode });
 	}
 
 	th {
-		font-weight: var(--font-weight--bold);
+		font-weight: var(--font-weight--medium);
 	}
 }
 
@@ -2649,7 +2789,7 @@ defineExpose({ enterEditMode });
 .redactedSchemaKey {
 	font-size: var(--font-size--sm);
 	color: var(--color--text);
-	font-weight: var(--font-weight--bold);
+	font-weight: var(--font-weight--medium);
 }
 
 .redactedSchemaType {

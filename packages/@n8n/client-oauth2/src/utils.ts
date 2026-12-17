@@ -1,4 +1,6 @@
 /* eslint-disable @typescript-eslint/no-explicit-any */
+import { isRecord } from '@n8n/utils/is-record';
+
 import type { ClientOAuth2Options, ClientOAuth2RequestObject } from './client-oauth2';
 import { ERROR_RESPONSES } from './constants';
 
@@ -23,26 +25,56 @@ export class AuthError extends Error {
 		message: string,
 		readonly body: any,
 		readonly code = 'EAUTH',
+		/** True when `message` is the text of an `error` object in the server response. */
+		readonly fromErrorObject = false,
 	) {
 		super(message);
 	}
 }
 
+const UNREADABLE_ERROR_MESSAGE = 'The OAuth2 server rejected the request';
+
+/** Some servers (e.g. Meta Graph API) send `error` as an object with its own `message`. */
+function getErrorObjectText(value: unknown): string | undefined {
+	return isRecord(value) && typeof value.message === 'string' && value.message
+		? value.message
+		: undefined;
+}
+
 /**
  * Pull an authentication error from the response data.
  */
-export function getAuthError(body: {
-	error: string;
-	error_description?: string;
-}): Error | undefined {
-	const message: string | undefined =
-		ERROR_RESPONSES[body.error] ?? body.error_description ?? body.error;
+export function getAuthError(body: unknown): Error | undefined {
+	if (!isRecord(body)) return undefined;
 
-	if (message) {
-		return new AuthError(message, body);
+	const knownError =
+		typeof body.error === 'string' && Object.hasOwn(ERROR_RESPONSES, body.error)
+			? ERROR_RESPONSES[body.error]
+			: undefined;
+	const errorDescription =
+		typeof body.error_description === 'string' && body.error_description
+			? body.error_description
+			: undefined;
+	const message: unknown = knownError ?? errorDescription ?? body.error;
+
+	if (!message) return undefined;
+	if (typeof message === 'string') return new AuthError(message, body);
+
+	const errorObjectText = getErrorObjectText(message);
+	return errorObjectText
+		? new AuthError(errorObjectText, body, undefined, true)
+		: new AuthError(UNREADABLE_ERROR_MESSAGE, body);
+}
+
+/**
+ * Parse a string as a URL, returning `null` when it is not parseable.
+ */
+export function tryParseUrl(url: string): URL | null {
+	try {
+		return new URL(url);
+	} catch {
+		return null;
 	}
-
-	return undefined;
 }
 
 /**

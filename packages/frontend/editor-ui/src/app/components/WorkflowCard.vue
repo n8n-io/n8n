@@ -3,39 +3,42 @@ import { computed, ref } from 'vue';
 import {
 	DUPLICATE_MODAL_KEY,
 	MODAL_CONFIRM,
-	VIEWS,
 	WORKFLOW_SHARE_MODAL_KEY,
 	WORKFLOW_HISTORY_VERSION_UNPUBLISH,
 } from '@/app/constants';
+import { VIEWS } from '@n8n/frontend-constants/views';
 import { useMessage } from '@/app/composables/useMessage';
-import { useToast } from '@/app/composables/useToast';
+import { useToast } from '@n8n/composables/useToast';
 import { getResourcePermissions } from '@n8n/permissions';
 import dateformat from 'dateformat';
 import { useUIStore } from '@/app/stores/ui.store';
-import { useUsersStore } from '@/features/settings/users/users.store';
+import { useUsersStore } from '@n8n/stores/users.store';
 import { useWorkflowsStore } from '@/app/stores/workflows.store';
 import { useWorkflowsListStore } from '@/app/stores/workflowsList.store';
 import TimeAgo from '@/app/components/TimeAgo.vue';
 import { useProjectsStore } from '@/features/collaboration/projects/projects.store';
 import ProjectCardBadge from '@/features/collaboration/projects/components/ProjectCardBadge.vue';
 import DependencyPill from '@/app/components/DependencyPill.vue';
-import { useI18n } from '@n8n/i18n';
-import { useRoute, useRouter } from 'vue-router';
-import { useTelemetry } from '@/app/composables/useTelemetry';
+import PublicationIndicator from '@/app/components/PublicationIndicator.vue';
+import { type BaseTextKey, useI18n } from '@n8n/i18n';
+import type { WorkflowListPublicationStatus } from '@n8n/api-types';
+import type { StatusDotVariant } from '@n8n/design-system';
+import { RouterLink, useRoute, useRouter } from 'vue-router';
+import { useTelemetry } from '@n8n/composables/useTelemetry';
 import { ResourceType } from '@/features/collaboration/projects/projects.utils';
 import type { EventBus } from '@n8n/utils/event-bus';
-import type { UserAction, WorkflowResource } from '@/Interface';
+import type { WorkflowResource } from '@/Interface';
 import type { IUser } from 'n8n-workflow';
 import {
 	type ProjectSharingData,
 	ProjectTypes,
 } from '@/features/collaboration/projects/projects.types';
-import type { PathItem } from '@n8n/design-system/components/N8nBreadcrumbs/Breadcrumbs.vue';
+import type { PathItem } from '@n8n/design-system';
 import { useFoldersStore } from '@/features/core/folders/folders.store';
 import { useFavoritesStore } from '@/app/stores/favorites.store';
 
 import {
-	N8nActionToggle,
+	N8nActionDropdown,
 	N8nBadge,
 	N8nBreadcrumbs,
 	N8nCard,
@@ -43,15 +46,20 @@ import {
 	N8nTags,
 	N8nText,
 	N8nTooltip,
+	type ActionDropdownItem,
 } from '@n8n/design-system';
-import WorkflowCardMcpToggle from '@/features/ai/mcpAccess/components/WorkflowCardMcpToggle.vue';
-import { useMCPStore } from '@/features/ai/mcpAccess/mcp.store';
-import { useMcp } from '@/features/ai/mcpAccess/composables/useMcp';
+// Experiment cleanup: remove with openWorkflowInAssistant.
+import OpenInAssistantCardButton from '@/experiments/openWorkflowInAssistant/components/OpenInAssistantCardButton.vue';
+import { useOpenInAssistantCard } from '@/experiments/openWorkflowInAssistant/composables/useOpenInAssistantCard';
+import WorkflowCardMcpToggle from '@/app/components/WorkflowCardMcpToggle.vue';
+import { useMCPStore, useMcp } from '@n8n/frontend-module-mcp';
 import { useWorkflowActivate } from '@/app/composables/useWorkflowActivate';
 import { createEventBus } from '@n8n/utils/event-bus';
 import { usePrivateCredentials } from '@/features/resolvers/composables/usePrivateCredentials';
 import PrivateCredentialIcon from '@/features/resolvers/components/PrivateCredentialIcon.vue';
 import { useDependencies } from '@/app/composables/useDependencies';
+import { useSelfHealingEntry } from '@/features/shared/selfHealing/useSelfHealingEntry';
+import { useSelfHealingStatus } from '@/features/shared/selfHealing/useSelfHealingStatus';
 
 const WORKFLOW_LIST_ITEM_ACTIONS = {
 	OPEN: 'open',
@@ -64,7 +72,9 @@ const WORKFLOW_LIST_ITEM_ACTIONS = {
 	ENABLE_MCP_ACCESS: 'enableMCPAccess',
 	REMOVE_MCP_ACCESS: 'removeMCPAccess',
 	UNPUBLISH: 'unpublish',
+	PUBLISH: 'publish',
 	TOGGLE_FAVORITE: 'toggleFavorite',
+	CONFIGURE_SELF_HEALING: 'configureSelfHealing',
 };
 
 const props = withDefaults(
@@ -73,7 +83,6 @@ const props = withDefaults(
 		readOnly?: boolean;
 		workflowListEventBus?: EventBus;
 		showOwnershipBadge?: boolean;
-		areTagsEnabled?: boolean;
 		isMcpEnabled?: boolean;
 		isMcpModuleActive?: boolean;
 		canManageInstanceMcp?: boolean;
@@ -84,7 +93,6 @@ const props = withDefaults(
 		readOnly: false,
 		workflowListEventBus: undefined,
 		showOwnershipBadge: false,
-		areTagsEnabled: true,
 		isMcpEnabled: false,
 		isMcpModuleActive: false,
 		canManageInstanceMcp: false,
@@ -100,6 +108,7 @@ const emit = defineEmits<{
 	'workflow:archived': [];
 	'workflow:unarchived': [];
 	'workflow:unpublished': [value: { id: string }];
+	'workflow:published': [value: { id: string }];
 	'workflow:active-toggle': [value: { id: string; active: boolean }];
 	'action:move-to-folder': [
 		value: {
@@ -120,6 +129,8 @@ const route = useRoute();
 const telemetry = useTelemetry();
 const { isEnabled: isPrivateCredentialsEnabled } = usePrivateCredentials();
 const { hasDependencies } = useDependencies();
+const selfHealingEntry = useSelfHealingEntry();
+const { getWorkflowStatus } = useSelfHealingStatus();
 
 const uiStore = useUIStore();
 const usersStore = useUsersStore();
@@ -176,7 +187,7 @@ const cardBreadcrumbs = computed<PathItem[]>(() => {
 						projectId: props.data.homeProject?.id,
 						folderId: props.data.parentFolder.id,
 					},
-				}).href,
+				}).fullPath,
 			},
 		];
 	}
@@ -184,17 +195,17 @@ const cardBreadcrumbs = computed<PathItem[]>(() => {
 });
 
 const actions = computed(() => {
-	const items: Array<UserAction<IUser>> = [
+	const items: Array<ActionDropdownItem<string>> = [
 		{
 			label: locale.baseText('workflows.item.open'),
-			value: WORKFLOW_LIST_ITEM_ACTIONS.OPEN,
+			id: WORKFLOW_LIST_ITEM_ACTIONS.OPEN,
 		},
 	];
 
 	if (workflowPermissions.value.share) {
 		items.push({
 			label: locale.baseText('workflows.item.share'),
-			value: WORKFLOW_LIST_ITEM_ACTIONS.SHARE,
+			id: WORKFLOW_LIST_ITEM_ACTIONS.SHARE,
 		});
 	}
 
@@ -202,7 +213,7 @@ const actions = computed(() => {
 		label: favoritesStore.isFavorite(props.data.id, 'workflow')
 			? locale.baseText('favorites.remove')
 			: locale.baseText('favorites.add'),
-		value: WORKFLOW_LIST_ITEM_ACTIONS.TOGGLE_FAVORITE,
+		id: WORKFLOW_LIST_ITEM_ACTIONS.TOGGLE_FAVORITE,
 	});
 
 	if (
@@ -213,7 +224,7 @@ const actions = computed(() => {
 	) {
 		items.push({
 			label: locale.baseText('workflows.item.duplicate'),
-			value: WORKFLOW_LIST_ITEM_ACTIONS.DUPLICATE,
+			id: WORKFLOW_LIST_ITEM_ACTIONS.DUPLICATE,
 		});
 	}
 
@@ -227,26 +238,20 @@ const actions = computed(() => {
 	) {
 		items.push({
 			label: locale.baseText('folders.actions.moveToFolder'),
-			value: WORKFLOW_LIST_ITEM_ACTIONS.MOVE_TO_FOLDER,
+			id: WORKFLOW_LIST_ITEM_ACTIONS.MOVE_TO_FOLDER,
 		});
 	}
 
-	if (workflowPermissions.value.delete && !props.readOnly) {
-		if (!props.data.isArchived) {
-			items.push({
-				label: locale.baseText('workflows.item.archive'),
-				value: WORKFLOW_LIST_ITEM_ACTIONS.ARCHIVE,
-			});
-		} else {
-			items.push({
-				label: locale.baseText('workflows.item.delete'),
-				value: WORKFLOW_LIST_ITEM_ACTIONS.DELETE,
-			});
-			items.push({
-				label: locale.baseText('workflows.item.unarchive'),
-				value: WORKFLOW_LIST_ITEM_ACTIONS.UNARCHIVE,
-			});
-		}
+	if (
+		!isWorkflowPublished.value &&
+		workflowPermissions.value.publish &&
+		!props.readOnly &&
+		!props.data.isArchived
+	) {
+		items.push({
+			label: locale.baseText('menuActions.publish'),
+			id: WORKFLOW_LIST_ITEM_ACTIONS.PUBLISH,
+		});
 	}
 
 	if (
@@ -257,7 +262,14 @@ const actions = computed(() => {
 	) {
 		items.push({
 			label: locale.baseText('menuActions.unpublish'),
-			value: WORKFLOW_LIST_ITEM_ACTIONS.UNPUBLISH,
+			id: WORKFLOW_LIST_ITEM_ACTIONS.UNPUBLISH,
+		});
+	}
+
+	if (canConfigureSelfHealing.value) {
+		items.push({
+			label: locale.baseText('workflows.item.configureSelfHealing'),
+			id: WORKFLOW_LIST_ITEM_ACTIONS.CONFIGURE_SELF_HEALING,
 		});
 	}
 
@@ -271,12 +283,34 @@ const actions = computed(() => {
 		if (isAvailableInMCP.value) {
 			items.push({
 				label: locale.baseText('workflows.item.disableMCPAccess'),
-				value: WORKFLOW_LIST_ITEM_ACTIONS.REMOVE_MCP_ACCESS,
+				id: WORKFLOW_LIST_ITEM_ACTIONS.REMOVE_MCP_ACCESS,
+				divided: true,
 			});
 		} else {
 			items.push({
 				label: locale.baseText('workflows.item.enableMCPAccess'),
-				value: WORKFLOW_LIST_ITEM_ACTIONS.ENABLE_MCP_ACCESS,
+				id: WORKFLOW_LIST_ITEM_ACTIONS.ENABLE_MCP_ACCESS,
+				divided: true,
+			});
+		}
+	}
+
+	if (workflowPermissions.value.delete && !props.readOnly) {
+		if (!props.data.isArchived) {
+			items.push({
+				label: locale.baseText('workflows.item.archive'),
+				id: WORKFLOW_LIST_ITEM_ACTIONS.ARCHIVE,
+				divided: true,
+			});
+		} else {
+			items.push({
+				label: locale.baseText('workflows.item.delete'),
+				id: WORKFLOW_LIST_ITEM_ACTIONS.DELETE,
+				divided: true,
+			});
+			items.push({
+				label: locale.baseText('workflows.item.unarchive'),
+				id: WORKFLOW_LIST_ITEM_ACTIONS.UNARCHIVE,
 			});
 		}
 	}
@@ -295,6 +329,9 @@ const formattedCreatedAtDate = computed(() => {
 const canEditMcp = computed(
 	() => Boolean(workflowPermissions.value.update) && !props.readOnly && !props.data.isArchived,
 );
+
+// Experiment cleanup: remove with openWorkflowInAssistant.
+const openInAssistant = useOpenInAssistantCard(props);
 
 // Optimistic state for the legacy 3-dot menu fallback (used when the
 // 086_workflow_card_mcp_toggle experiment is off).
@@ -318,13 +355,79 @@ const isWorkflowPublished = computed(() => {
 	return props.data.activeVersionId !== null;
 });
 
+// Keyed by the full status union so a new backend status is a compile error
+// here instead of silently rendering as the green 'Published' dot.
+const publicationIndicators: Record<
+	WorkflowListPublicationStatus,
+	{ variant: StatusDotVariant; labelKey: BaseTextKey; tooltipKey?: BaseTextKey }
+> = {
+	published: { variant: 'success', labelKey: 'workflows.published' },
+	partial: {
+		variant: 'warning',
+		labelKey: 'workflows.publicationStatus.partial',
+		tooltipKey: 'workflows.publicationStatus.partial.tooltip',
+	},
+	failed: {
+		variant: 'danger',
+		labelKey: 'workflows.publicationStatus.failed',
+		tooltipKey: 'workflows.publicationStatus.failed.tooltip',
+	},
+};
+
+// The server-derived status is authoritative when present; workflows with no
+// settled trigger rows omit it and fall back to the legacy activeVersionId indicator.
+const publicationIndicator = computed(() => {
+	const state = props.data.publicationStatus ?? (isWorkflowPublished.value ? 'published' : null);
+	if (state === null) return null;
+	const { variant, labelKey, tooltipKey } = publicationIndicators[state];
+	return {
+		state,
+		variant,
+		label: locale.baseText(labelKey),
+		tooltip: tooltipKey ? locale.baseText(tooltipKey) : null,
+	};
+});
+
 const hasDynamicCredentials = computed(() => {
 	return isPrivateCredentialsEnabled.value && props.data.hasResolvableCredentials;
 });
 
-const workflowHasDependencies = computed(() => hasDependencies(props.data.id));
+const workflowHasDependencies = computed(() => hasDependencies(props.data.id, 'workflow'));
+
+const selfHealingStatus = computed(() =>
+	selfHealingEntry.isEnabled.value ? getWorkflowStatus(props.data.id) : undefined,
+);
+
+// A configuration cannot select an archived workflow. Wait until the status loads so the menu
+// never routes an already-configured workflow to a new configuration form.
+const canConfigureSelfHealing = computed(
+	() =>
+		!props.data.isArchived &&
+		selfHealingStatus.value !== undefined &&
+		selfHealingEntry.canConfigure(props.data.homeProject),
+);
+
+const selfHealingOpenFixCount = computed(() => selfHealingStatus.value?.openFixCount ?? 0);
+
+const isSelfHealingCovered = computed(
+	() => !props.data.isArchived && (selfHealingStatus.value?.covered ?? false),
+);
+
+const selfHealingFixesLocation = computed(() =>
+	selfHealingEntry.getInboxFixLocation(selfHealingStatus.value?.latestOpenFix),
+);
+
+const selfHealingFixesLabel = computed(() =>
+	locale.baseText('workflows.item.selfHealing.fixesToReview', {
+		adjustToNumber: selfHealingOpenFixCount.value,
+		interpolate: { count: String(selfHealingOpenFixCount.value) },
+	}),
+);
 
 async function onClick(event?: KeyboardEvent | PointerEvent) {
+	// Experiment cleanup: remove with openWorkflowInAssistant.
+	if (openInAssistant(event)) return;
+
 	if (event?.ctrlKey || event?.metaKey) {
 		const route = router.resolve({
 			name: VIEWS.WORKFLOW,
@@ -402,6 +505,9 @@ async function onAction(action: string) {
 		case WORKFLOW_LIST_ITEM_ACTIONS.UNPUBLISH:
 			await unpublishWorkflow();
 			break;
+		case WORKFLOW_LIST_ITEM_ACTIONS.PUBLISH:
+			await publishWorkflow();
+			break;
 		case WORKFLOW_LIST_ITEM_ACTIONS.ENABLE_MCP_ACCESS:
 			await toggleMCPAccess(true);
 			break;
@@ -411,6 +517,62 @@ async function onAction(action: string) {
 		case WORKFLOW_LIST_ITEM_ACTIONS.TOGGLE_FAVORITE:
 			await favoritesStore.toggleFavorite(props.data.id, 'workflow');
 			break;
+		case WORKFLOW_LIST_ITEM_ACTIONS.CONFIGURE_SELF_HEALING:
+			await configureSelfHealing();
+			break;
+	}
+}
+
+async function configureSelfHealing() {
+	const configurationId = selfHealingStatus.value?.configurationId ?? null;
+	if (configurationId !== null) {
+		await selfHealingEntry.openConfiguration({
+			project: props.data.homeProject,
+			configurationId,
+			source: 'workflow_card_menu',
+			workflowId: props.data.id,
+		});
+		return;
+	}
+
+	await selfHealingEntry.openNewConfiguration({
+		project: props.data.homeProject,
+		source: 'workflow_card_menu',
+		prefill: {
+			scope: 'selected',
+			workflowIds: [props.data.id],
+		},
+		workflowId: props.data.id,
+	});
+}
+
+function onSelfHealingFixesClick() {
+	const target = selfHealingStatus.value?.latestOpenFix;
+	selfHealingEntry.trackEntry({
+		source: 'workflow_card_badge',
+		action: 'view_fix',
+		projectId: props.data.homeProject?.id ?? target?.projectId,
+		workflowId: props.data.id,
+		resultId: target?.resultId,
+	});
+}
+
+async function publishWorkflow() {
+	// The list item does not carry versionId; fetch the full workflow to get it.
+	const workflow = await workflowsListStore.fetchWorkflow(props.data.id);
+	if (!workflow.versionId) {
+		toast.showMessage({
+			title: locale.baseText('workflows.item.publish.notAvailable'),
+			type: 'warning',
+		});
+		return;
+	}
+
+	const result = await workflowActivate.publishWorkflow(props.data.id, workflow.versionId, {
+		name: props.data.name,
+	});
+	if (result.success) {
+		emit('workflow:published', { id: props.data.id });
 	}
 }
 
@@ -441,7 +603,8 @@ async function unpublishWorkflow() {
 	uiStore.openModalWithData({
 		name: WORKFLOW_HISTORY_VERSION_UNPUBLISH,
 		data: {
-			versionName: props.data.name,
+			workflowId: props.data.id,
+			workflowName: props.data.name,
 			eventBus: unpublishEventBus,
 		},
 	});
@@ -603,6 +766,7 @@ const tags = computed(
 			[$style.cardArchived]: data.isArchived,
 		}"
 		data-test-id="workflow-card"
+		hoverable
 		@click="onClick"
 	>
 		<template #header>
@@ -616,7 +780,7 @@ const tags = computed(
 				data-test-id="workflow-card-name"
 			>
 				{{ data.name }}
-				<N8nBadge v-if="!workflowPermissions.update" class="ml-3xs" theme="tertiary" bold>
+				<N8nBadge v-if="!workflowPermissions.update" class="ml-3xs" variant="outline">
 					{{ locale.baseText('workflows.item.readonly') }}
 				</N8nBadge>
 			</N8nText>
@@ -652,11 +816,7 @@ const tags = computed(
 					size="small"
 				/>
 			</span>
-			<span
-				v-if="props.areTagsEnabled && data.tags && data.tags.length > 0"
-				v-show="data"
-				:class="$style.cardTags"
-			>
+			<span v-if="data.tags && data.tags.length > 0" v-show="data" :class="$style.cardTags">
 				<N8nTags
 					:tags="tags"
 					:truncate-at="3"
@@ -676,6 +836,34 @@ const tags = computed(
 					source="workflow_card"
 					data-test-id="workflow-card-dependencies"
 				/>
+				<RouterLink
+					v-if="selfHealingOpenFixCount > 0"
+					:to="selfHealingFixesLocation"
+					:class="$style.selfHealingFixesLink"
+					data-test-id="workflow-card-self-healing-fixes"
+					data-attr="workflow-card-self-healing-fixes"
+					@click="onSelfHealingFixesClick"
+				>
+					<N8nBadge variant="warning" leading-icon="shield-check">
+						{{ selfHealingFixesLabel }}
+					</N8nBadge>
+				</RouterLink>
+				<N8nTooltip
+					v-else-if="isSelfHealingCovered"
+					:content="locale.baseText('workflows.item.selfHealing.covered')"
+					placement="top"
+					as-child
+				>
+					<span
+						:class="$style.selfHealingShield"
+						tabindex="0"
+						role="img"
+						:aria-label="locale.baseText('workflows.item.selfHealing.covered')"
+						data-test-id="workflow-card-self-healing-shield"
+					>
+						<N8nIcon icon="shield-check" size="medium" color="text-light" />
+					</span>
+				</N8nTooltip>
 				<ProjectCardBadge
 					v-if="showOwnershipBadge"
 					:class="{ [$style.cardBadge]: true, [$style['with-breadcrumbs']]: showCardBreadcrumbs }"
@@ -713,16 +901,14 @@ const tags = computed(
 				>
 					{{ locale.baseText('workflows.item.archived') }}
 				</N8nText>
-				<div
-					v-else-if="isWorkflowPublished"
-					:class="$style.publishIndicator"
+				<PublicationIndicator
+					v-else-if="publicationIndicator"
+					:variant="publicationIndicator.variant"
+					:label="publicationIndicator.label"
+					:tooltip="publicationIndicator.tooltip"
+					:data-state="publicationIndicator.state"
 					data-test-id="workflow-card-publish-indicator"
-				>
-					<span :class="$style.publishIndicatorDot" />
-					<N8nText size="small" color="text-base">{{
-						locale.baseText('workflows.published')
-					}}</N8nText>
-				</div>
+				/>
 				<WorkflowCardMcpToggle
 					v-if="props.isWorkflowCardMcpToggleEnabled"
 					:workflow-id="data.id"
@@ -732,28 +918,28 @@ const tags = computed(
 					:is-mcp-module-active="props.isMcpModuleActive"
 					:can-manage-instance-mcp="props.canManageInstanceMcp"
 				/>
-				<N8nActionToggle
-					:actions="actions"
-					placement="bottom-end"
-					theme="dark"
-					data-test-id="workflow-card-actions"
-					@action="onAction"
-				/>
+				<!-- Experiment cleanup: remove with openWorkflowInAssistant. -->
+				<OpenInAssistantCardButton :workflow="data" :read-only="readOnly" />
+				<span data-test-id="workflow-card-actions">
+					<N8nActionDropdown
+						:items="actions"
+						placement="bottom-end"
+						activator-icon-size="medium"
+						@select="onAction"
+					/>
+				</span>
 			</div>
 		</template>
 	</N8nCard>
 </template>
 
 <style lang="scss" module>
+@use '@n8n/design-system/css/mixins/breakpoints';
+@use '@n8n/design-system/css/mixins/focus';
+
 .cardLink {
-	transition: box-shadow 0.3s ease;
-	cursor: pointer;
 	padding: 0;
 	align-items: stretch;
-
-	&:hover {
-		box-shadow: var(--shadow--card-hover);
-	}
 }
 
 .cardHeading {
@@ -802,6 +988,35 @@ const tags = computed(
 	align-items: center;
 }
 
+.selfHealingFixesLink {
+	display: inline-flex;
+	text-decoration: none;
+	border-radius: var(--radius--2xs);
+	outline: none;
+
+	&:hover {
+		opacity: 0.85;
+	}
+
+	&:active {
+		opacity: 0.75;
+	}
+
+	&:focus-visible {
+		@include focus.focus-ring-with-border;
+	}
+}
+
+.selfHealingShield {
+	display: inline-flex;
+	align-items: center;
+	border-radius: var(--radius--2xs);
+
+	&:focus-visible {
+		@include focus.focus-ring-with-border;
+	}
+}
+
 .cardActions {
 	display: flex;
 	gap: var(--spacing--2xs);
@@ -815,6 +1030,7 @@ const tags = computed(
 
 .cardBadge {
 	background-color: var(--color--background--light-3);
+	border-radius: var(--radius--full);
 }
 
 .cardBadge.with-breadcrumbs {
@@ -832,28 +1048,7 @@ const tags = computed(
 	color: var(--color--text);
 }
 
-.publishIndicator {
-	display: flex;
-	align-items: center;
-	gap: var(--spacing--3xs);
-	padding: var(--spacing--4xs) var(--spacing--2xs);
-	border-radius: var(--spacing--4xs);
-	border: var(--border);
-
-	* {
-		// This is needed to line height up with ownership badge
-		line-height: calc(var(--font-size--sm) + 1px);
-	}
-}
-
-.publishIndicatorDot {
-	width: var(--spacing--2xs);
-	height: var(--spacing--2xs);
-	border-radius: 50%;
-	background-color: var(--color--mint-600);
-}
-
-@include mixins.breakpoint('sm-and-down') {
+@include breakpoints.breakpoint('sm-and-down') {
 	.cardLink {
 		--card--padding: 0 var(--spacing--sm) var(--spacing--sm);
 		--card--append--width: 100%;
@@ -873,7 +1068,7 @@ const tags = computed(
 	}
 }
 
-@include mixins.breakpoint('xs-only') {
+@include breakpoints.breakpoint('xs-only') {
 	.breadcrumbs > div {
 		flex-direction: column;
 	}

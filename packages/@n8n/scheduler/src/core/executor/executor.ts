@@ -2,16 +2,38 @@ import { Time } from '@n8n/constants';
 import { ensureError } from '@n8n/utils/errors/ensure-error';
 
 import { backoff } from './backoff';
+import { LeaseLostError, TaskTimeoutError } from '../errors';
+import { MIN_RENEWAL_INTERVAL_MS } from './lease-constants';
+import { LeaseHeartbeat } from './lease-heartbeat';
+import type { LeaseRenewalResult } from './lease-heartbeat';
 import { DEFAULT_EXECUTOR_OPTIONS, type ExecutorOptions } from './options';
 import type { PrecisionTimer } from './precision-timer';
 import type { ClaimedTaskRef, ClaimDueTasksBatch, ExecutorTaskStore } from './store';
 import { createDispatchReporter } from './task-handler';
-import type { TaskHandlerRegistry } from './task-handler';
+import type { DispatchReporter, TaskHandler, TaskHandlerRegistry } from './task-handler';
 import { noopExecutorTracing } from './tracing';
 import type { ExecutorTracing, FireResult } from './tracing';
+import { Alarm } from '../lifecycle/alarm';
 import type { ClaimedTask } from '../types';
 
 type ClaimedEntry = { host: string; task: ClaimedTask };
+
+type HeartbeatRun = {
+	claim: ClaimedTaskRef;
+	/** `performance.now()` just before the write that last set the lease. */
+	leaseSetAt: number;
+	isMarkedDispatched: () => boolean;
+};
+
+/** Timing breakdown reported when a claimed task is dispatched to its handler. */
+interface DispatchTiming {
+	/** Fire time minus effective `runAt` (clamped >= 0), in seconds. */
+	lagSeconds: number;
+	/** Seconds past `runAt` when the executor received the claim query result. */
+	claimLagSeconds: number;
+	/** Seconds from the later of `runAt` and receipt of the claim to dispatch. */
+	postClaimDelaySeconds: number;
+}
 
 /**
  * Observability callbacks for the executor's non-fatal incidents. Every one is
@@ -25,6 +47,15 @@ export interface ExecutorHooks {
 	 * raised once, at construction.
 	 */
 	onLeaseShorterThanLookahead?: (context: { lookaheadMs: number; leaseMs: number }) => void;
+
+	/**
+	 * The lease is too short to be renewed, so a task that runs longer than the
+	 * lease may be stopped and run again. Raised once, at construction.
+	 */
+	onLeaseShorterThanRenewalInterval?: (context: {
+		leaseMs: number;
+		minRenewalIntervalMs: number;
+	}) => void;
 
 	/**
 	 * A claimed task's type had no handler at fire time (e.g. a rolling restart
@@ -41,14 +72,36 @@ export interface ExecutorHooks {
 	/** A best-effort claim release failed; the reaper still recovers the row. */
 	onReleaseError?: (taskId: string, error: unknown) => void;
 
+	/** A lease renewal write failed; the next renewal tries again. */
+	onLeaseRenewalError?: (task: ClaimedTask, error: unknown) => void;
+
+	/**
+	 * A run reached the timeout of its occurrence. Its signal is aborted and its
+	 * lease is no longer renewed. Fires once a run.
+	 */
+	onTaskTimeout?: (task: ClaimedTask) => void;
+
 	// Fire-path metrics hooks (the normal path), distinct from the incident hooks above.
 
-	/** A claimed task was dispatched to its handler; `lagSeconds` is fire time minus its effective `runAt` (clamped >= 0). */
-	onDispatch?: (taskType: string, lagSeconds: number) => void;
+	/** A claimed task was dispatched to its handler; `timing.lagSeconds` is fire time minus its effective `runAt` (clamped >= 0). */
+	onDispatch?: (task: ClaimedTask, timing: DispatchTiming) => void;
 	/** A fire reached a terminal outcome: the handler completed ('success') or exhausted its attempts ('failure'). */
 	onFire?: (taskType: string, result: 'success' | 'failure') => void;
 	/** A fire failed but has attempts left; it was rescheduled with backoff. */
 	onRetry?: (taskType: string) => void;
+	/**
+	 * A handler finished but its terminal write matched no row: the lease was
+	 * reclaimed while the handler ran, so another instance may have run the same
+	 * occurrence concurrently. This is the at-least-once contract's residual
+	 * overlap, surfaced so it can be counted.
+	 */
+	onLeaseLost?: (taskType: string) => void;
+	/**
+	 * A running handler's lease was renewed, a renewal found its claim gone
+	 * ('lost'), or no renewal succeeded for a whole lease ('expired').
+	 * Both of the latter abort the handler's signal before dispatch.
+	 */
+	onLeaseRenewal?: (task: ClaimedTask, result: LeaseRenewalResult) => void;
 }
 
 /**
@@ -58,7 +111,8 @@ export interface ExecutorHooks {
  * handler the executor takes a pre-dispatch mutex ({@link ExecutorTaskStore.beginDispatch}):
  * an atomic compare-and-set that stamps `startedAt` and returns 1 for a single
  * winner, so the handler runs at most once per lease. That same write refreshes the
- * lease, giving the handler a full lease for its execution window.
+ * lease, and a heartbeat renews it while the handler runs, so a long handler keeps
+ * its claim for as long as its instance is alive, up to the timeout of its occurrence.
  *
  * The contract is at-least-once. Ownership only lasts as long as the lease: if an
  * owner is lost past it (crash or partition), the reaper reclaims the row, clears
@@ -119,6 +173,13 @@ export class Executor {
 				leaseMs: this.leaseMs,
 			});
 		}
+
+		if (this.leaseMs <= MIN_RENEWAL_INTERVAL_MS) {
+			this.hooks.onLeaseShorterThanRenewalInterval?.({
+				leaseMs: this.leaseMs,
+				minRenewalIntervalMs: MIN_RENEWAL_INTERVAL_MS,
+			});
+		}
 	}
 
 	/**
@@ -155,8 +216,11 @@ export class Executor {
 			return [];
 		}
 
-		for (const task of tasks) {
-			this.scheduleClaimed(host, task);
+		if (tasks.length > 0) {
+			const claimedAt = this.timer.now();
+			for (const task of tasks) {
+				this.scheduleClaimed(host, task, claimedAt);
+			}
 		}
 
 		return tasks;
@@ -183,7 +247,7 @@ export class Executor {
 	}
 
 	/** Track a claimed task and schedule its timer to fire at `runAt`. */
-	private scheduleClaimed(host: string, task: ClaimedTask): void {
+	private scheduleClaimed(host: string, task: ClaimedTask, claimedAt: number): void {
 		// Track before scheduling so a shutdown before it fires still releases it.
 		this.claimedTaskById.set(task.id, { host, task });
 		this.timer.schedule(task.runAt, () => {
@@ -191,7 +255,7 @@ export class Executor {
 			this.claimedTaskById.delete(task.id);
 			// Detached from the timer: swallow a mid-fire rejection so it isn't an
 			// unhandled rejection. The row stays `running` for the reaper.
-			this.fire(host, task).catch((error) => {
+			this.fire(host, task, claimedAt).catch((error) => {
 				this.hooks.onFireError?.(task, error);
 			});
 		});
@@ -204,12 +268,16 @@ export class Executor {
 	 *
 	 * @returns How the fire ended; see {@link FireResult}.
 	 */
-	async fire(host: string, task: ClaimedTask): Promise<FireResult> {
-		return await this.tracing.fire(host, task, async () => await this.runFire(host, task));
+	async fire(host: string, task: ClaimedTask, claimedAt: number): Promise<FireResult> {
+		return await this.tracing.fire(
+			host,
+			task,
+			async () => await this.runFire(host, task, claimedAt),
+		);
 	}
 
 	/** The actual fire logic. {@link fire} wraps it in the tracing hook. */
-	private async runFire(host: string, task: ClaimedTask): Promise<FireResult> {
+	private async runFire(host: string, task: ClaimedTask, claimedAt: number): Promise<FireResult> {
 		const claim: ClaimedTaskRef = { host, id: task.id, claimedEpoch: task.leaseEpoch };
 
 		// Resolve the handler before the ownership check: don't touch the DB for a task
@@ -228,6 +296,8 @@ export class Executor {
 		// => the row is gone, was reclaimed (epoch bumped), or was already dispatched on
 		// this lease; in every case don't run the handler. This compare-and-set, not the
 		// later marker, is what keeps the executor from calling a handler twice per lease.
+		// Response time includes database latency and would overestimate the remaining lease.
+		const leaseSetAt = performance.now();
 		const won = await this.store.beginDispatch(claim, this.leaseMs);
 		if (won === 0) {
 			return { outcome: 'skipped-not-owned' };
@@ -239,9 +309,14 @@ export class Executor {
 		// timer's clock (the one scheduling used) is used, not a fresh wall clock, so a
 		// skewed instance doesn't bias the lag it also scheduled against; clamp
 		// non-negative since a timer can fire marginally early.
-		const lagMs = this.timer.now() - task.runAt.getTime();
-		const lagSeconds = Math.max(0, lagMs) / Time.seconds.toMilliseconds;
-		this.hooks.onDispatch?.(task.taskType, lagSeconds);
+		const firedAt = this.timer.now();
+		const runAtMs = task.runAt.getTime();
+		this.hooks.onDispatch?.(task, {
+			lagSeconds: Math.max(0, firedAt - runAtMs) / Time.seconds.toMilliseconds,
+			claimLagSeconds: Math.max(0, claimedAt - runAtMs) / Time.seconds.toMilliseconds,
+			postClaimDelaySeconds:
+				Math.max(0, firedAt - Math.max(runAtMs, claimedAt)) / Time.seconds.toMilliseconds,
+		});
 
 		// `report.dispatched()` persists the `dispatchedAt` marker so the reaper can tell an
 		// occurrence that ran from one that never did. The write is kicked off from the
@@ -252,59 +327,33 @@ export class Executor {
 		// no-op, so an explicit `dispatched()` and the post-return fallback below collapse to
 		// one write.
 		let dispatchMark: Promise<void> | undefined;
+		let isMarkedDispatched = false;
 		const markDispatched = (): void => {
 			dispatchMark ??= this.store.markDispatched(claim).then(
-				() => undefined,
+				(rowsAffected) => {
+					isMarkedDispatched = rowsAffected > 0;
+				},
 				(error: unknown) => this.hooks.onFireError?.(task, error),
 			);
 		};
 		const report = createDispatchReporter(markDispatched);
+		const run = new AbortController();
 
 		// Record success only after the try, so a failure to record it isn't taken for a
 		// handler failure. Such a failure propagates out (caught by the detached `.catch`
 		// in claimAndSchedule) and leaves the row `running` for the reaper.
 		try {
-			await handler.execute(task, report);
+			await this.executeWithHeartbeat(handler, task, report, run, {
+				claim,
+				leaseSetAt,
+				isMarkedDispatched: () => isMarkedDispatched,
+			});
 		} catch (error) {
 			await dispatchMark;
-			const errorMessage = ensureError(error).message;
-			const nextAttempts = task.attempts + 1;
-			if (nextAttempts >= task.maxAttempts) {
-				// If the handler had already handed off its effect (`dispatched()` ran, so
-				// `dispatchMark` is set) before throwing, the occurrence's work is done.
-				// On this last attempt, recording it failed would blame the scheduler for
-				// work that happened; complete it as succeeded instead, mirroring the
-				// reaper's post-dispatch branch. Only pre-dispatch failures are dead-lettered.
-				if (dispatchMark !== undefined) {
-					const rowsAffected = await this.store.completeTask(claim);
-					if (rowsAffected > 0) {
-						this.hooks.onFire?.(task.taskType, 'success');
-						return { outcome: 'completed' };
-					}
-					return { outcome: 'skipped-not-owned', errorMessage };
-				}
-				// A terminal write resolves 0 (it does not reject) when the row was
-				// reclaimed by the reaper after a lease overrun. The result is then no
-				// longer ours to record: report the fire as skipped, not as a state
-				// transition we did not make, and count no metric. Same on every
-				// terminal write below.
-				const rowsAffected = await this.store.failTaskTerminal(claim, errorMessage);
-				if (rowsAffected > 0) {
-					this.hooks.onFire?.(task.taskType, 'failure');
-					return { outcome: 'dead-lettered', errorMessage };
-				}
-				return { outcome: 'skipped-not-owned', errorMessage };
-			}
-			const rowsAffected = await this.store.rescheduleTask(
-				claim,
-				backoff(nextAttempts),
-				errorMessage,
-			);
-			if (rowsAffected > 0) {
-				this.hooks.onRetry?.(task.taskType);
-				return { outcome: 'rescheduled', errorMessage };
-			}
-			return { outcome: 'skipped-not-owned', errorMessage };
+			return await this.recordHandlerFailure(task, claim, error, {
+				dispatchWasReported: dispatchMark !== undefined,
+				abortReason: run.signal.reason,
+			});
 		}
 
 		markDispatched(); // A handler that returned without throwing is considered as dispatched
@@ -314,7 +363,107 @@ export class Executor {
 			this.hooks.onFire?.(task.taskType, 'success');
 			return { outcome: 'completed' };
 		}
+		this.hooks.onLeaseLost?.(task.taskType);
 		return { outcome: 'skipped-not-owned' };
+	}
+
+	private async recordHandlerFailure(
+		task: ClaimedTask,
+		claim: ClaimedTaskRef,
+		error: unknown,
+		{ dispatchWasReported, abortReason }: { dispatchWasReported: boolean; abortReason: unknown },
+	): Promise<FireResult> {
+		const errorMessage = ensureError(error).message;
+		const timedOut = abortReason instanceof TaskTimeoutError;
+		const nextAttempts = task.attempts + 1;
+		// A dispatched run that timed out is completed, as the reaper completes it
+		// when the handler ignores its signal.
+		if (nextAttempts < task.maxAttempts && !(dispatchWasReported && timedOut)) {
+			const rowsAffected = await this.store.rescheduleTask(
+				claim,
+				backoff(nextAttempts),
+				errorMessage,
+			);
+			if (rowsAffected > 0) {
+				this.hooks.onRetry?.(task.taskType);
+				return { outcome: 'rescheduled', errorMessage };
+			}
+			this.hooks.onLeaseLost?.(task.taskType);
+			return { outcome: 'skipped-not-owned', errorMessage };
+		}
+
+		// On the last attempt or a timeout, complete work whose effect was handed off before the error.
+		// The report counts even if its marker write failed.
+		if (dispatchWasReported) {
+			const rowsAffected = await this.store.completeTask(claim);
+			if (rowsAffected > 0) {
+				this.hooks.onFire?.(task.taskType, 'success');
+				return { outcome: 'completed' };
+			}
+			this.hooks.onLeaseLost?.(task.taskType);
+			return { outcome: 'skipped-not-owned', errorMessage };
+		}
+
+		// Zero rows means the claim is gone. Report no transition that we did not make.
+		const rowsAffected = await this.store.failTaskTerminal(claim, errorMessage);
+		if (rowsAffected > 0) {
+			this.hooks.onFire?.(task.taskType, 'failure');
+			return { outcome: 'dead-lettered', errorMessage };
+		}
+		this.hooks.onLeaseLost?.(task.taskType);
+		return { outcome: 'skipped-not-owned', errorMessage };
+	}
+
+	/**
+	 * Run the handler while a heartbeat renews the claim's lease, until it settles.
+	 * A lost claim aborts `run` unless the dispatch marker is stored. The timeout
+	 * of the occurrence aborts `run` and stops the renewals.
+	 */
+	private async executeWithHeartbeat(
+		handler: TaskHandler,
+		task: ClaimedTask,
+		report: DispatchReporter,
+		run: AbortController,
+		{ claim, leaseSetAt, isMarkedDispatched }: HeartbeatRun,
+	): Promise<void> {
+		const heartbeat = new LeaseHeartbeat(
+			async (expiresInMs) => await this.store.renewLease(claim, expiresInMs),
+			{ leaseDurationMs: this.leaseMs, leaseSetAt },
+			{
+				onRenewal: (result) => {
+					this.hooks.onLeaseRenewal?.(task, result);
+					// The reaper completes an occurrence whose marker is stored and never runs
+					// it again, so stopping its run would only leave the work half done. A
+					// marker write still in flight counts as not stored: the reaper may
+					// already redeliver the row, and that write may never finish.
+					if (result !== 'renewed' && !isMarkedDispatched()) {
+						run.abort(new LeaseLostError());
+					}
+				},
+				onRenewalError: (error) => this.hooks.onLeaseRenewalError?.(task, error),
+			},
+		);
+		const timeoutMs = task.timeoutSeconds * Time.seconds.toMilliseconds;
+		const deadline = leaseSetAt + timeoutMs;
+		const timeout = new Alarm(() => performance.now());
+		timeout.set(deadline, () => {
+			// Without renewals the lease expires, so the reaper recovers a handler that
+			// ignores its signal.
+			heartbeat.stop();
+			if (!run.signal.aborted) {
+				this.hooks.onTaskTimeout?.(task);
+				run.abort(new TaskTimeoutError(task.timeoutSeconds));
+			}
+		});
+		try {
+			await handler.execute(task, report, {
+				signal: run.signal,
+				remainingMs: () => Math.max(0, deadline - performance.now()),
+			});
+		} finally {
+			timeout.cancel();
+			heartbeat.stop();
+		}
 	}
 
 	/** Release a claim, reporting but swallowing failures: the reaper still recovers the row. */

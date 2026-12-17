@@ -11,7 +11,10 @@
 export { NodeTypeParser } from './node-type-parser';
 export type { ParsedNodeType } from './node-type-parser';
 
-export { CodeBuilderNodeSearchEngine, SCORE_WEIGHTS } from './search-engine';
+export { NodeSearchEngine, SCORE_WEIGHTS } from './search-engine';
+
+export { getDefaultNodeVersion, selectDefaultNodeDescription } from './default-version';
+export type { VersionedNodeDescription } from './default-version';
 
 export { searchCodeBuilderNodes, formatNodeResult } from './search';
 export type {
@@ -23,11 +26,15 @@ export {
 	getNodeTypeDefinition,
 	getNodeTypes,
 	isValidPathComponent,
+	isValidVersionSegment,
+	listOperationOnlyValues,
+	resolveOperationOnlyFile,
 	validatePathWithinBase,
 	parseNodeId,
 	toSnakeCase,
+	versionDirToNumber,
 } from './get';
-export type { NodeRequest, CodeBuilderGetToolOptions } from './get';
+export type { NodeRequest, CodeBuilderGetToolOptions, OperationOnlyResolution } from './get';
 
 export { getSuggestedNodes, categoryList } from './suggested';
 
@@ -79,4 +86,10 @@ export type {
 	RequiredNodeCredentialSlot,
 } from './dynamic-node-parameters';
 
-export type { SubnodeRequirement, CodeBuilderNodeSearchResult } from './types';
+export { AI_CONNECTION_TYPES } from './types';
+export type {
+	AiGatewayNodeMeta,
+	NodeSearchResult,
+	SearchableNodeType,
+	SubnodeRequirement,
+} from './types';

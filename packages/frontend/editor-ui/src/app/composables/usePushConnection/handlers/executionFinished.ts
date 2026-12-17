@@ -1,18 +1,17 @@
 import { computed } from 'vue';
 import type { IExecutionResponse } from '@/features/execution/executions/executions.types';
 import { useExternalHooks } from '@/app/composables/useExternalHooks';
-import { useNodeHelpers } from '@/app/composables/useNodeHelpers';
 import { useRunWorkflow } from '@/app/composables/useRunWorkflow';
-import { useTelemetry } from '@/app/composables/useTelemetry';
-import { useToast } from '@/app/composables/useToast';
+import { useTelemetry } from '@n8n/composables/useTelemetry';
+import { useToast } from '@n8n/composables/useToast';
 import { useWorkflowHelpers } from '@/app/composables/useWorkflowHelpers';
 import { useWorkflowSaving } from '@/app/composables/useWorkflowSaving';
-import { WORKFLOW_SETTINGS_MODAL_KEY } from '@/app/constants';
+import { CHAT_TRIGGER_NODE_TYPE, WORKFLOW_SETTINGS_MODAL_KEY } from '@/app/constants';
 import { codeNodeEditorEventBus, globalLinkActionsEventBus } from '@/app/event-bus';
 import { useAITemplatesStarterCollectionStore } from '@/experiments/aiTemplatesStarterCollection/stores/aiTemplatesStarterCollection.store';
 import { useReadyToRunStore } from '@/features/workflows/readyToRun/stores/readyToRun.store';
 import { useNodeTypesStore } from '@/app/stores/nodeTypes.store';
-import { useSettingsStore } from '@/app/stores/settings.store';
+import { useSettingsStore } from '@n8n/stores/settings.store';
 import { useUIStore } from '@/app/stores/ui.store';
 import { useWorkflowsStore } from '@/app/stores/workflows.store';
 import {
@@ -21,18 +20,29 @@ import {
 	type WorkflowDocumentId,
 } from '@/app/stores/workflowDocument.store';
 import { useWorkflowExecutionStateStore } from '@/app/stores/workflowExecutionState.store';
+import { useAiGatewayStore } from '@/app/stores/aiGateway.store';
 import { createExecutionDataId, useExecutionDataStore } from '@/app/stores/executionData.store';
 import { useWorkflowsListStore } from '@/app/stores/workflowsList.store';
 import { useBuilderStore } from '@/features/ai/assistant/builder.store';
+import { useLowBalanceRunToast } from '@/experiments/gatewayCreditsTopUpNudges/composables/useLowBalanceRunToast';
+import { useLowBalanceChatNudge } from '@/experiments/gatewayCreditsTopUpNudges/composables/useLowBalanceChatNudge';
+import { useLogsStore } from '@/app/stores/logs.store';
+import { useChatHubPanelStore } from '@/features/ai/chatHub/chatHubPanel.store';
+import { useRunsOnGatewayCredits } from '@/experiments/gatewayCreditsTopUpNudges/composables/useRunsOnGatewayCredits';
 import {
-	SampleTemplates,
-	isTutorialTemplateId,
-} from '@/features/workflows/templates/utils/workflowSamples';
+	WORKFLOW_ERROR_NUDGE_TOAST_CUSTOM_CLASS,
+	dismissWorkflowErrorNudge,
+	releaseWorkflowErrorNudge,
+	useWorkflowErrorNudge,
+} from '@/features/ai/instanceAi/workflowErrorNudge/composables/useWorkflowErrorNudge';
+import { SampleTemplates } from '@/features/workflows/templates/utils/workflowSamples';
 import {
 	clearPopupWindowState,
 	getExecutionErrorMessage,
 	getExecutionErrorToastConfiguration,
 } from '@/features/execution/executions/executions.utils';
+import { usePolicyViolationToast } from '@/app/composables/usePolicyViolationToast';
+import { getPolicyViolations } from '@n8n/frontend-module-type-availability-policies';
 import { getTriggerNodeServiceName } from '@/app/utils/nodeTypesUtils';
 import type { ExecutionFinished } from '@n8n/api-types/push/execution';
 import { useI18n } from '@n8n/i18n';
@@ -47,6 +57,7 @@ import {
 	EVALUATION_TRIGGER_NODE_TYPE,
 	TelemetryHelpers,
 	createRunExecutionData,
+	isTerminalExecutionStatus,
 } from 'n8n-workflow';
 import { useDocumentTitle } from '@/app/composables/useDocumentTitle';
 import type { PushHandlerOptions } from './types';
@@ -55,6 +66,10 @@ export type SimplifiedExecution = Pick<
 	IExecutionResponse,
 	'workflowId' | 'workflowData' | 'data' | 'status' | 'startedAt' | 'stoppedAt' | 'id'
 >;
+
+export function isFailedOrCanceledStatus(status: ExecutionStatus): boolean {
+	return isTerminalExecutionStatus(status) && status !== 'success';
+}
 
 /**
  * Handles the 'executionFinished' event, which happens when a workflow execution is finished.
@@ -108,6 +123,20 @@ export async function executionFinished({ data }: ExecutionFinished, options: Pu
 		return;
 	}
 
+	// The finish can arrive before the id is known. The local data then lives in
+	// the pending scaffold. Move it to the real id before anything clears the
+	// active id, so the fetched run data has a place to go.
+	if (activeExecutionId === null && workflowExecutionStateStore.pendingExecution !== null) {
+		workflowExecutionStateStore.promotePendingExecution(data.executionId);
+	}
+
+	dismissWorkflowErrorNudge();
+
+	// A run using an n8n-managed credential consumes credits; invalidate the wallet
+	// cache so any balance pill reflects them. Gated on managed credentials so
+	// ordinary runs don't trigger a refetch.
+	const walletRefresh = refreshWalletAfterBilledRun(documentId);
+
 	const telemetry = useTelemetry();
 
 	clearPopupWindowState();
@@ -136,11 +165,6 @@ export async function executionFinished({ data }: ExecutionFinished, options: Pu
 			} else {
 				readyToRunStore.trackExecuteAiWorkflow(data.status);
 			}
-		} else if (isTutorialTemplateId(templateId)) {
-			telemetry.track('User executed tutorial template', {
-				template: templateId,
-				status: data.status,
-			});
 		}
 	}
 
@@ -156,6 +180,20 @@ export async function executionFinished({ data }: ExecutionFinished, options: Pu
 			suppressExecutionSuccessToasts,
 		);
 		successToastAlreadyShown = true;
+	}
+
+	// Not awaited, so a slow wallet request does not hold back the run data.
+	if (walletRefresh) {
+		// Read the chat now: the user can close it while the wallet loads.
+		const canvasChatKey =
+			isCanvasChatOpen() && isChatTriggerRun(documentId) ? useLogsStore().chatSessionId : undefined;
+		const run = { executionId: data.executionId, workflowId: data.workflowId };
+		const isSuccess = data.status === 'success';
+		// A host that hides the result toasts gets no top-up toast either.
+		const showToast = isSuccess ? !suppressExecutionSuccessToasts : !suppressExecutionErrorToasts;
+		void walletRefresh.then(
+			async () => await showLowBalanceNudge(run, { canvasChatKey, isSuccess, showToast }),
+		);
 	}
 
 	const execution = await fetchExecutionData(data.executionId, documentId);
@@ -176,7 +214,7 @@ export async function executionFinished({ data }: ExecutionFinished, options: Pu
 
 	if (execution.data?.waitTill !== undefined) {
 		handleExecutionFinishedWithWaitTill(data.workflowId, options);
-	} else if (execution.status === 'error' || execution.status === 'canceled') {
+	} else if (isFailedOrCanceledStatus(execution.status)) {
 		handleExecutionFinishedWithErrorOrCanceled(
 			execution,
 			runExecutionData,
@@ -195,6 +233,68 @@ export async function executionFinished({ data }: ExecutionFinished, options: Pu
 	setRunExecutionData(execution, runExecutionData, documentId);
 
 	continueEvaluationLoop(execution, options);
+}
+
+/**
+ * A run from the canvas chat shows the low-balance card in the chat, once for each chat.
+ * The card also covers failed runs, because an empty balance stops the run. Other runs,
+ * and chat runs after the card, show the low-balance toast next to the result toast:
+ * after a successful run when the balance is low, and after a failed run when it is empty.
+ */
+async function showLowBalanceNudge(
+	run: { executionId: string; workflowId: string },
+	{
+		canvasChatKey,
+		isSuccess,
+		showToast,
+	}: { canvasChatKey?: string; isSuccess: boolean; showToast: boolean },
+) {
+	if (canvasChatKey !== undefined) {
+		const reply = { chatKey: canvasChatKey, usesGatewayCredits: true, workflowId: run.workflowId };
+		// A newer chat session keeps its own card.
+		const { checkAfterReply } = useLowBalanceChatNudge('canvas_chat', {
+			currentChatKey: () => useLogsStore().chatSessionId,
+		});
+		if (await checkAfterReply(reply, { refreshWallet: false })) return;
+	}
+
+	if (showToast) await useLowBalanceRunToast().showIfLowBalance(run, { emptyOnly: !isSuccess });
+}
+
+/** Whether the chat of the logs panel is open. The floating chat window replaces it when open. */
+function isCanvasChatOpen(): boolean {
+	return useLogsStore().isOpen && !useChatHubPanelStore().isOpen;
+}
+
+/** Whether the chat trigger started the run. */
+function isChatTriggerRun(documentId: WorkflowDocumentId): boolean {
+	const runData =
+		useWorkflowExecutionStateStore(documentId).activeExecution?.data?.resultData?.runData ?? {};
+	const workflowDocumentStore = useWorkflowDocumentStore(documentId);
+	return Object.keys(runData).some(
+		(nodeName) => workflowDocumentStore.getNodeByName(nodeName)?.type === CHAT_TRIGGER_NODE_TYPE,
+	);
+}
+
+/**
+ * Force-refreshes the AI gateway wallet when an enabled node of the workflow uses an
+ * n8n-managed credential. Returns the refresh, or `undefined` when the gateway is
+ * disabled or no such node exists.
+ */
+export function refreshWalletAfterBilledRun(
+	documentId: WorkflowDocumentId,
+): Promise<void> | undefined {
+	const settingsStore = useSettingsStore();
+	if (!settingsStore.isAiGatewayEnabled) {
+		return undefined;
+	}
+
+	const { nodes } = useWorkflowDocumentStore(documentId).getSnapshot();
+	if (!useRunsOnGatewayCredits().runsOnGatewayCredits(nodes)) {
+		return undefined;
+	}
+
+	return useAiGatewayStore().fetchWallet({ force: true });
 }
 
 /**
@@ -416,7 +516,26 @@ export function handleExecutionFinishedWithErrorOrCanceled(
 				lastNodeExecuted: execution.data?.resultData.lastNodeExecuted,
 			});
 
-			toast.showMessage({ title, message, type: 'error', duration: 0 });
+			const { showPolicyViolationToast } = usePolicyViolationToast();
+			const policyTitle = i18n.baseText('typeAvailabilityPolicies.violations.executeTitle');
+			const violations = getPolicyViolations(execution.data.resultData.error);
+
+			if (violations) {
+				showPolicyViolationToast(violations, policyTitle, 'execute', documentId);
+			} else {
+				toast.showMessage({
+					title,
+					message,
+					type: 'error',
+					duration: 0,
+					customClass: WORKFLOW_ERROR_NUDGE_TOAST_CUSTOM_CLASS,
+					onClose: () => releaseWorkflowErrorNudge(execution.id),
+				});
+				useWorkflowErrorNudge().triggerOnWorkflowError(
+					execution.id,
+					execution.workflowId ?? execution.workflowData.id,
+				);
+			}
 		}
 
 		useBuilderStore().incrementManualExecutionStats('error');
@@ -527,7 +646,6 @@ export function setRunExecutionData(
 	documentId: WorkflowDocumentId,
 ) {
 	const workflowExecutionStateStore = useWorkflowExecutionStateStore(documentId);
-	const nodeHelpers = useNodeHelpers();
 	const runDataExecutedErrorMessage = getRunDataExecutedErrorMessage(execution, documentId);
 
 	workflowExecutionStateStore.executingNode.clearNodeExecutionQueue();
@@ -547,10 +665,6 @@ export function setRunExecutionData(
 	});
 	executionDataStore.setExecutionRunData(runExecutionData);
 	workflowExecutionStateStore.setDisplayedExecutionId(execution.id);
-
-	// Set the node execution issues on all the nodes which produced an error so that
-	// it can be displayed in the node-view
-	nodeHelpers.updateNodesExecutionIssues();
 
 	const lastNodeExecuted: string | undefined = runExecutionData.resultData.lastNodeExecuted;
 	let itemsCount = 0;

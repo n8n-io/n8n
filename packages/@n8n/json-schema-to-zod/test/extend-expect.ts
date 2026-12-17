@@ -1,5 +1,5 @@
 import { expect, type MatcherState } from 'vitest';
-import type { z } from 'zod';
+import type { z } from 'zod/v3';
 
 expect.extend({
 	toMatchZod(this: MatcherState, actual: z.ZodTypeAny, expected: z.ZodTypeAny) {
@@ -16,13 +16,8 @@ expect.extend({
 	},
 });
 
-interface CustomMatchers<R = unknown> {
-	toMatchZod(expected: z.ZodTypeAny): R;
-}
-
 declare module 'vitest' {
-	// eslint-disable-next-line @typescript-eslint/no-explicit-any -- must mirror Vitest's `Matchers<T = any>` default type param
-	interface Matchers<T = any> extends CustomMatchers<T> {
-		toMatchZod(expected: z.ZodTypeAny): T;
+	interface Matchers<R, T> {
+		toMatchZod(expected: z.ZodTypeAny): R;
 	}
 }

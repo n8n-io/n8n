@@ -1,7 +1,7 @@
 import { computed, reactive } from 'vue';
 import { defineStore } from 'pinia';
 import { EnterpriseEditionFeature } from '@/app/constants';
-import { useSettingsStore } from '@/app/stores/settings.store';
+import { useSettingsStore } from '@n8n/stores/settings.store';
 import { useRootStore } from '@n8n/stores/useRootStore';
 import * as vcApi from './sourceControl.api';
 import type { SourceControlPreferences, SshKeyTypes } from './sourceControl.types';
@@ -45,11 +45,13 @@ export const useSourceControlStore = defineStore('sourceControl', () => {
 	const pushWorkfolder = async (data: {
 		commitMessage: string;
 		fileNames: SourceControlledFile[];
-		force: boolean;
+		force?: boolean;
+		acceptConflicts?: boolean;
 	}) => {
 		state.commitMessage = data.commitMessage;
 		return await vcApi.pushWorkfolder(rootStore.restApiContext, {
 			force: data.force,
+			acceptConflicts: data.acceptConflicts,
 			commitMessage: data.commitMessage,
 			fileNames: data.fileNames,
 		});

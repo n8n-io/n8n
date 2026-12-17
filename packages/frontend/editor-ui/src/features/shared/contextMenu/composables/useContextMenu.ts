@@ -1,8 +1,18 @@
 import type { XYPosition } from '@/Interface';
 import { useUIStore } from '@/app/stores/ui.store';
-import { computed, ref, watch } from 'vue';
-import { getMousePosition } from '@/app/utils/nodeViewUtils';
-import { useContextMenuItems, type ContextMenuAction } from './useContextMenuItems';
+import { computed, ref, toRaw, watch } from 'vue';
+import {
+	getMousePosition,
+	isPastableWorkflowText,
+	readClipboardTextIfGranted,
+} from '@/app/utils/nodeViewUtils';
+import {
+	useCanvasMenuItems,
+	type CanvasMenuAction,
+} from '@/features/workflows/canvas/composables/useCanvasMenuItems';
+import { getEmptyGroupAnchor } from 'n8n-workflow';
+import { isPresent } from '@/app/utils/typesUtils';
+import { injectWorkflowDocumentStore } from '@/app/stores/workflowDocument.store';
 
 export type ContextMenuTarget = {
 	readOnly?: boolean;
@@ -12,14 +22,16 @@ export type ContextMenuTarget = {
 	| { source: 'node-button'; nodeId: string }
 	| { source: 'group'; groupId: string; nodeIds: string[] }
 );
-export type ContextMenuActionCallback = (
-	action: ContextMenuAction,
+export type CanvasMenuActionCallback = (
+	action: CanvasMenuAction,
 	nodeIds: string[],
 	groupId?: string,
 ) => void;
 
 const position = ref<XYPosition>([0, 0]);
 const target = ref<ContextMenuTarget>();
+// undefined when the clipboard cannot be read without a prompt
+const clipboardHasPasteData = ref<boolean>();
 
 /** Identifies what a target points at, to detect re-invocations on the same element */
 function getTargetEntityId(menuTarget: ContextMenuTarget): string | undefined {
@@ -28,15 +40,26 @@ function getTargetEntityId(menuTarget: ContextMenuTarget): string | undefined {
 
 export const useContextMenu = () => {
 	const uiStore = useUIStore();
+	const workflowDocumentStore = injectWorkflowDocumentStore();
 	const isOpen = computed(() => target.value !== undefined);
 
 	const targetNodeIds = computed(() => {
 		if (!target.value) return [];
 
 		const currentTarget = target.value;
-		return currentTarget.source === 'canvas' || currentTarget.source === 'group'
-			? currentTarget.nodeIds
-			: [currentTarget.nodeId];
+		if (currentTarget.source !== 'group') {
+			return currentTarget.source === 'canvas' ? currentTarget.nodeIds : [currentTarget.nodeId];
+		}
+
+		const group = workflowDocumentStore?.value?.getGroupById(currentTarget.groupId);
+		if (!group) return currentTarget.nodeIds;
+
+		const currentMemberNodes = group.nodeIds
+			.map((nodeId) => workflowDocumentStore?.value?.getNodeById(nodeId))
+			.filter(isPresent);
+		const anchor = getEmptyGroupAnchor(group, currentMemberNodes);
+
+		return anchor ? [anchor.id] : currentTarget.nodeIds;
 	});
 
 	const targetGroupId = computed(() =>
@@ -67,9 +90,23 @@ export const useContextMenu = () => {
 
 		target.value = menuTarget;
 		position.value = getMousePosition(event);
+
+		// Only the empty-canvas menu offers paste
+		clipboardHasPasteData.value = undefined;
+		if (menuTarget.source === 'canvas' && menuTarget.nodeIds.length === 0) {
+			void readClipboardTextIfGranted().then((text) => {
+				if (text === undefined || toRaw(target.value) !== menuTarget) return;
+				clipboardHasPasteData.value = isPastableWorkflowText(text);
+			});
+		}
 	};
 
-	const actions = useContextMenuItems(targetNodeIds, targetGroupId, targetReadOnly);
+	const actions = useCanvasMenuItems(
+		targetNodeIds,
+		targetGroupId,
+		targetReadOnly,
+		clipboardHasPasteData,
+	);
 
 	watch(() => uiStore.nodeViewOffsetPosition, close);
 

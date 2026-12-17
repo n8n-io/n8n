@@ -2,14 +2,14 @@ import { useAIAssistantHelpers } from '@/features/ai/assistant/composables/useAI
 import { AI_ASSISTANT_MAX_CONTENT_LENGTH } from '@/app/constants';
 import type { ICredentialsResponse } from '@/features/credentials/credentials.types';
 import type { IRestApiContext } from '@n8n/rest-api-client';
-import type {
-	AskAiRequest,
-	ChatRequest,
-	ReplaceCodeRequest,
-} from '@/features/ai/assistant/assistant.types';
+import type { ChatRequest, ReplaceCodeRequest } from '@/features/ai/assistant/assistant.types';
 import { makeRestApiRequest, streamRequest } from '@n8n/rest-api-client';
 import { getObjectSizeInKB } from '@/app/utils/objectUtils';
-import type { AiGatewayConfigDto, AiGatewayUsageResponse } from '@n8n/api-types';
+import type {
+	AiGatewayConfigDto,
+	AiGatewayUsageResponse,
+	AiGatewayWalletResponse,
+} from '@n8n/api-types';
 import type { IDataObject } from 'n8n-workflow';
 
 export function chatWithBuilder(
@@ -80,18 +80,6 @@ export async function replaceCode(
 	);
 }
 
-export async function generateCodeForPrompt(
-	ctx: IRestApiContext,
-	{ question, context, forNode }: AskAiRequest.RequestPayload,
-): Promise<{ code: string }> {
-	const body: IDataObject = {
-		question,
-		context,
-		forNode,
-	};
-	return await makeRestApiRequest(ctx, 'POST', '/ai/ask-ai', body);
-}
-
 export async function claimFreeAiCredits(
 	ctx: IRestApiContext,
 	{ projectId }: { projectId?: string },
@@ -133,10 +121,7 @@ export async function getGatewayConfig(ctx: IRestApiContext): Promise<AiGatewayC
 	return await makeRestApiRequest(ctx, 'GET', '/ai/gateway/config');
 }
 
-export async function getGatewayWallet(ctx: IRestApiContext): Promise<{
-	budget: number;
-	balance: number;
-}> {
+export async function getGatewayWallet(ctx: IRestApiContext): Promise<AiGatewayWalletResponse> {
 	return await makeRestApiRequest(ctx, 'GET', '/ai/gateway/wallet');
 }
 

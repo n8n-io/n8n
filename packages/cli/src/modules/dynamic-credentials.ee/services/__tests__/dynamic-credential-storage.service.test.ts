@@ -1,5 +1,5 @@
 import type { Logger } from '@n8n/backend-common';
-import type { ICredentialResolver } from '@n8n/decorators';
+import { CredentialResolverDataNotFoundError, type ICredentialResolver } from '@n8n/decorators';
 import type { Cipher } from 'n8n-core';
 import type {
 	ICredentialContext,
@@ -194,6 +194,29 @@ describe('DynamicCredentialStorageService', () => {
 					service.storeIfNeeded(metadata, dynamicData, credentialContext),
 				).rejects.toThrow('Failed to store end-user credential data');
 			});
+
+			it('the resolver cannot be used with the established n8n identity', async () => {
+				const metadata = createMockCredentialMetadata({ resolverId: undefined });
+				const resolverEntity = createMockResolverEntity({ id: 'workflow-resolver-789' });
+				// Resolver keyed on an external subject: no `resolveOwningUserId`.
+				const mockResolver = createMockResolver();
+
+				mockResolverRepository.findOneBy.mockResolvedValue(resolverEntity);
+				mockResolverRegistry.getResolverByTypename.mockReturnValue(mockResolver);
+				mockCipher.decryptV2.mockResolvedValue(JSON.stringify({ prefix: 'test' }));
+
+				await expect(
+					service.storeIfNeeded(
+						metadata,
+						dynamicData,
+						{ version: 1, identity: 'n8n-session-jwt', metadata: { source: 'cookie-source' } },
+						staticData,
+						{ credentialResolverId: 'workflow-resolver-789' },
+					),
+				).rejects.toThrow(CredentialStorageError);
+
+				expect(mockResolver.setSecret).not.toHaveBeenCalled();
+			});
 		});
 
 		describe('should successfully store when', () => {
@@ -220,6 +243,7 @@ describe('DynamicCredentialStorageService', () => {
 						resolverName: 'test-resolver',
 						resolverId: 'resolver-456',
 					}),
+					undefined,
 				);
 
 				expect(mockLogger.debug).toHaveBeenCalledWith(
@@ -228,6 +252,33 @@ describe('DynamicCredentialStorageService', () => {
 						credentialId: 'cred-123',
 						resolverId: 'resolver-456',
 					}),
+				);
+			});
+
+			it('forwards executionId to the resolver, so a context bound to this execution passes the replay check', async () => {
+				const metadata = createMockCredentialMetadata();
+				const resolverEntity = createMockResolverEntity();
+				const mockResolver = createMockResolver();
+
+				mockResolverRepository.findOneBy.mockResolvedValue(resolverEntity);
+				mockResolverRegistry.getResolverByTypename.mockReturnValue(mockResolver);
+				mockCipher.decryptV2.mockResolvedValue(JSON.stringify({ prefix: 'test' }));
+
+				await service.storeIfNeeded(
+					metadata,
+					dynamicData,
+					credentialContext,
+					staticData,
+					undefined,
+					'exec-123',
+				);
+
+				expect(mockResolver.setSecret).toHaveBeenCalledWith(
+					'cred-123',
+					credentialContext,
+					expect.any(Object),
+					expect.any(Object),
+					'exec-123',
 				);
 			});
 
@@ -371,6 +422,98 @@ describe('DynamicCredentialStorageService', () => {
 					}),
 				);
 			});
+		});
+	});
+	describe('discardRejectedOAuthTokenData', () => {
+		const credentialContext = createMockCredentialContext();
+		const handle = {
+			configuration: { prefix: 'test' },
+			resolverName: 'test-resolver',
+			resolverId: 'resolver-456',
+		};
+		let resolver: Mocked<ICredentialResolver>;
+
+		beforeEach(() => {
+			resolver = { ...createMockResolver(), deleteSecret: vi.fn() };
+			mockResolverRepository.findOneBy.mockResolvedValue(createMockResolverEntity());
+			mockResolverRegistry.getResolverByTypename.mockReturnValue(resolver);
+			mockCipher.decryptV2.mockResolvedValue('{"prefix":"test"}');
+		});
+
+		it('deletes the stored token when its refresh token is the rejected one', async () => {
+			resolver.getSecret.mockResolvedValue({
+				oauthTokenData: { access_token: 'old', refresh_token: 'rejected-refresh' },
+			});
+
+			await service.discardRejectedOAuthTokenData(
+				createMockCredentialMetadata(),
+				'rejected-refresh',
+				credentialContext,
+				undefined,
+				'exec-1',
+			);
+
+			expect(resolver.getSecret).toHaveBeenCalledWith(
+				'cred-123',
+				credentialContext,
+				handle,
+				'exec-1',
+			);
+			expect(resolver.deleteSecret).toHaveBeenCalledWith(
+				'cred-123',
+				credentialContext,
+				handle,
+				'exec-1',
+			);
+		});
+
+		it('keeps a token that was stored after the rejected one', async () => {
+			resolver.getSecret.mockResolvedValue({
+				oauthTokenData: { access_token: 'new', refresh_token: 'new-refresh' },
+			});
+
+			await service.discardRejectedOAuthTokenData(
+				createMockCredentialMetadata(),
+				'rejected-refresh',
+				credentialContext,
+			);
+
+			expect(resolver.deleteSecret).not.toHaveBeenCalled();
+		});
+
+		it('does nothing when no token is stored for the caller', async () => {
+			resolver.getSecret.mockRejectedValue(new CredentialResolverDataNotFoundError());
+
+			await service.discardRejectedOAuthTokenData(
+				createMockCredentialMetadata(),
+				'rejected-refresh',
+				credentialContext,
+			);
+
+			expect(resolver.deleteSecret).not.toHaveBeenCalled();
+		});
+
+		it('does nothing when the credential is not resolvable', async () => {
+			await service.discardRejectedOAuthTokenData(
+				createMockCredentialMetadata({ isResolvable: false }),
+				'rejected-refresh',
+				credentialContext,
+			);
+
+			expect(mockResolverRepository.findOneBy).not.toHaveBeenCalled();
+			expect(resolver.getSecret).not.toHaveBeenCalled();
+		});
+
+		it('does nothing when the resolver cannot delete', async () => {
+			mockResolverRegistry.getResolverByTypename.mockReturnValue(createMockResolver());
+
+			await service.discardRejectedOAuthTokenData(
+				createMockCredentialMetadata(),
+				'rejected-refresh',
+				credentialContext,
+			);
+
+			expect(resolver.getSecret).not.toHaveBeenCalled();
 		});
 	});
 });

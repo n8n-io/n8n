@@ -18,7 +18,6 @@ import type {
 	ClickOptions,
 	ConnectConfig,
 	ConsoleEntry,
-	Cookie,
 	ElementTarget,
 	ModalState,
 	NavigateResult,
@@ -266,7 +265,10 @@ export class AgentBrowserAdapter implements Adapter {
 		return (await this.listTabs()).map((t) => t.id);
 	}
 
-	async newPage(url?: string): Promise<PageInfo> {
+	async newPage(
+		url?: string,
+		_waitUntil?: 'load' | 'domcontentloaded' | 'networkidle',
+	): Promise<PageInfo> {
 		if (url) AgentBrowserAdapter.assertSafeArg(url, 'URL');
 		await this.run(['tab', 'new', ...(url ? [url] : [])]);
 		const tabs = await this.refreshTabs();
@@ -305,13 +307,19 @@ export class AgentBrowserAdapter implements Adapter {
 		return { title: tab?.title ?? '', url: currentUrl, status: 200 };
 	}
 
-	async back(pageId: string): Promise<NavigateResult> {
+	async back(
+		pageId: string,
+		_waitUntil?: 'load' | 'domcontentloaded' | 'networkidle',
+	): Promise<NavigateResult> {
 		await this.switchToTab(pageId);
 		await this.run(['back']);
 		return await this.navResult(pageId);
 	}
 
-	async forward(pageId: string): Promise<NavigateResult> {
+	async forward(
+		pageId: string,
+		_waitUntil?: 'load' | 'domcontentloaded' | 'networkidle',
+	): Promise<NavigateResult> {
 		await this.switchToTab(pageId);
 		await this.run(['forward']);
 		return await this.navResult(pageId);
@@ -347,6 +355,11 @@ export class AgentBrowserAdapter implements Adapter {
 		await this.switchToTab(pageId);
 		const ref = this.resolveTarget(target);
 		const baseCmd = options?.clear ? 'fill' : 'type';
+
+		// TODO: `mode: 'paste'` is accepted but not honoured here — this adapter still
+		// types key by key, so code editors are still corrupted. Implementing it needs an
+		// atomic insert that replaces existing content (the CLI's `fill` does not, on a
+		// contenteditable) and that reports failure (the `eval` channel does not).
 
 		// agent-browser's CLI scans all raw args for "--help"/"-h" before parsing,
 		// so any arg starting with "-" would be misinterpreted as a flag.
@@ -450,7 +463,7 @@ export class AgentBrowserAdapter implements Adapter {
 			const resp = await this.run(['eval', HTML_PROBE_SCRIPT]);
 			const raw =
 				resp.data && typeof resp.data === 'object' && 'result' in resp.data
-					? (resp.data as { result: unknown }).result
+					? resp.data.result
 					: resp.data;
 			return parseHtmlProbeResult(raw);
 		} catch (error) {
@@ -554,38 +567,6 @@ export class AgentBrowserAdapter implements Adapter {
 	// =========================================================================
 	// State
 	// =========================================================================
-
-	async getCookies(pageId: string, _url?: string): Promise<Cookie[]> {
-		await this.switchToTab(pageId);
-		const script =
-			"document.cookie.split('; ').filter(Boolean)" +
-			".map(c=>{const i=c.indexOf('=');return{name:c.slice(0,i),value:c.slice(i+1)}})";
-		const resp = await this.run(['eval', script]);
-		return Array.isArray(resp.data) ? (resp.data as Cookie[]) : [];
-	}
-
-	async setCookies(pageId: string, cookies: Cookie[]): Promise<void> {
-		await this.switchToTab(pageId);
-		const assignments = cookies
-			.map((c) => {
-				let s = `${c.name}=${c.value}`;
-				if (c.path) s += ';path=' + c.path;
-				if (c.domain) s += ';domain=' + c.domain;
-				if (c.expires) s += ';expires=' + new Date(c.expires * 1000).toUTCString();
-				return 'document.cookie=' + JSON.stringify(s);
-			})
-			.join(';');
-		await this.run(['eval', assignments]);
-	}
-
-	async clearCookies(pageId: string): Promise<void> {
-		await this.switchToTab(pageId);
-		const script =
-			"document.cookie.split(';').forEach(c=>{" +
-			"const n=c.split('=')[0].trim();" +
-			"document.cookie=n+'=;expires=Thu, 01 Jan 1970 00:00:00 UTC;path=/;'})";
-		await this.run(['eval', script]);
-	}
 
 	async getStorage(pageId: string, kind: 'local' | 'session'): Promise<Record<string, string>> {
 		await this.switchToTab(pageId);

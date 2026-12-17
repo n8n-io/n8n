@@ -1,9 +1,10 @@
 <script setup lang="ts">
 import { ref, computed, watch, nextTick } from 'vue';
-import { N8nCallout, N8nIcon, N8nOption, N8nSelect, N8nText } from '@n8n/design-system';
+import { N8nCallout, N8nIcon, N8nSelect2, N8nText } from '@n8n/design-system';
 import { useI18n } from '@n8n/i18n';
 import type { AgentTelegramIntegrationSettings } from '@n8n/api-types';
 
+import AgentSessionIdleTimeoutField from './AgentSessionIdleTimeoutField.vue';
 import {
 	DEFAULT_TELEGRAM_PUBLIC_SETTINGS,
 	VALID_TELEGRAM_ENTRY_RE,
@@ -31,6 +32,9 @@ const accessMode = ref<AgentTelegramIntegrationSettings['accessMode']>(
 const entries = ref<string[]>(props.savedSettings?.allowedUsers.slice() ?? []);
 const inputText = ref('');
 const inputRef = ref<HTMLInputElement>();
+const sessionIdleTimeoutMinutes = ref<number | null>(
+	props.savedSettings?.sessionIdleTimeoutMinutes ?? null,
+);
 
 watch(
 	() => props.savedSettings,
@@ -39,6 +43,7 @@ watch(
 		accessMode.value = saved.accessMode;
 		entries.value = saved.allowedUsers.slice();
 		inputText.value = '';
+		sessionIdleTimeoutMinutes.value = saved.sessionIdleTimeoutMinutes ?? null;
 	},
 );
 
@@ -84,6 +89,7 @@ function onContainerClick() {
 const currentSettings = computed<AgentTelegramIntegrationSettings>(() => ({
 	accessMode: accessMode.value,
 	allowedUsers: [...new Set(entries.value.filter(Boolean))],
+	sessionIdleTimeoutMinutes: sessionIdleTimeoutMinutes.value,
 }));
 
 const invalidEntries = computed<string[]>(() =>
@@ -111,9 +117,27 @@ const isDirty = computed<boolean>(() => {
 	const saved = props.savedSettings ?? DEFAULT_TELEGRAM_PUBLIC_SETTINGS;
 	const current = currentSettings.value;
 	if (current.accessMode !== saved.accessMode) return true;
+	if ((current.sessionIdleTimeoutMinutes ?? null) !== (saved.sessionIdleTimeoutMinutes ?? null)) {
+		return true;
+	}
 	if (current.allowedUsers.length !== saved.allowedUsers.length) return true;
 	return current.allowedUsers.some((entry, i) => entry !== saved.allowedUsers[i]);
 });
+
+const accessModeItems = computed(() => [
+	{
+		value: 'private',
+		label: i18n.baseText('agents.builder.addTrigger.telegram.accessMode.private'),
+	},
+	{
+		value: 'public',
+		label: i18n.baseText('agents.builder.addTrigger.telegram.accessMode.public'),
+	},
+]);
+
+function onAccessModeChange(value: string | number | undefined) {
+	if (value === 'private' || value === 'public') accessMode.value = value;
+}
 
 defineExpose({ currentSettings, validationError, isDirty });
 </script>
@@ -124,22 +148,17 @@ defineExpose({ currentSettings, validationError, isDirty });
 			<N8nText size="small" bold>
 				{{ i18n.baseText('agents.builder.addTrigger.telegram.accessMode.label') }}
 			</N8nText>
-			<N8nSelect
-				v-model="accessMode"
+			<N8nSelect2
+				:model-value="accessMode"
+				:items="accessModeItems"
 				size="medium"
 				:disabled="disabled"
 				data-testid="telegram-access-mode"
-			>
-				<N8nOption
-					value="private"
-					:label="i18n.baseText('agents.builder.addTrigger.telegram.accessMode.private')"
-				/>
-				<N8nOption
-					value="public"
-					:label="i18n.baseText('agents.builder.addTrigger.telegram.accessMode.public')"
-				/>
-			</N8nSelect>
+				@update:model-value="onAccessModeChange"
+			/>
 		</div>
+
+		<AgentSessionIdleTimeoutField v-model="sessionIdleTimeoutMinutes" :disabled="disabled" />
 
 		<div v-if="accessMode === 'private'" :class="$style.field">
 			<N8nText size="small" bold>

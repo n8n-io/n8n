@@ -1,6 +1,18 @@
 <script setup lang="ts">
-import { computed, nextTick, onMounted, ref, toRef, watch } from 'vue';
+import {
+	computed,
+	nextTick,
+	onMounted,
+	onUpdated,
+	ref,
+	toRef,
+	useSlots,
+	watch,
+	watchEffect,
+} from 'vue';
 
+import ChatInputTokenEditor from './ChatInputTokenEditor.vue';
+import type { ChatInputTokenQueryEnd, N8nChatInputTokenOptions } from './chatInputTokens';
 import { useAutosizeTextarea } from '../../composables/useAutosizeTextarea';
 import { useCharacterLimit } from '../../composables/useCharacterLimit';
 import { useI18n } from '../../composables/useI18n';
@@ -14,6 +26,8 @@ defineOptions({
 });
 
 export interface N8nChatInputProps {
+	/** Blocks workflow canvas shortcuts while the textarea has focus. Defaults to true. */
+	blockCanvasShortcuts?: boolean;
 	modelValue?: string;
 	placeholder?: string;
 	maxLength?: number;
@@ -30,16 +44,34 @@ export interface N8nChatInputProps {
 	refocusAfterSend?: boolean;
 	autofocus?: boolean;
 	buttonLabel?: string;
-	layout?: 'multiline' | 'single-line';
+	/**
+	 * - 'multiline': the tall composer — a fixed minimum height with the actions on
+	 *   their own bottom row.
+	 * - 'single-line': one fixed row; Enter always submits.
+	 * - 'adaptive': starts as a single row with the send button inline and grows
+	 *   with the content, up to `maxLinesBeforeScroll`. Keyboard behavior matches
+	 *   'multiline' (Shift+Enter inserts a newline). Supports only the default
+	 *   icon-only send/stop button; custom labels or action slots fall back to
+	 *   'multiline'.
+	 */
+	layout?: 'multiline' | 'single-line' | 'adaptive';
 	autosize?: boolean | { minRows: number; maxRows: number };
 	submitDisabled?: boolean;
 	sendButtonTestId?: string;
 	stopButtonTestId?: string;
+	/** Test id for the native textarea. Fallthrough attrs land on the wrapper. */
+	inputTestId?: string;
+	/**
+	 * Turns on inline tokens, such as @-mentions. The input becomes a rich editor
+	 * that shows each `[@label](n8n-resource://…)` in the value as a chip.
+	 */
+	tokens?: N8nChatInputTokenOptions;
 }
 
 const INFINITE_CREDITS = -1;
 
 const props = withDefaults(defineProps<N8nChatInputProps>(), {
+	blockCanvasShortcuts: true,
 	modelValue: '',
 	placeholder: '',
 	maxLength: 5000,
@@ -58,6 +90,8 @@ const props = withDefaults(defineProps<N8nChatInputProps>(), {
 	submitDisabled: undefined,
 	sendButtonTestId: 'send-message-button',
 	stopButtonTestId: 'send-message-button',
+	inputTestId: undefined,
+	tokens: undefined,
 });
 
 const emit = defineEmits<{
@@ -67,13 +101,46 @@ const emit = defineEmits<{
 	focus: [event: FocusEvent];
 	blur: [event: FocusEvent];
 	'upgrade-click': [];
+	/** With `tokens`: the query after `@`, or `undefined` with the reason when it ends without a pick. */
+	'token-query': [query: string | undefined, end?: ChatInputTokenQueryEnd];
 }>();
 
+const slots = useSlots();
 const { t } = useI18n();
 
 const textareaRef = ref<HTMLTextAreaElement>();
+const tokenEditorRef = ref<InstanceType<typeof ChatInputTokenEditor>>();
+const sendStopButtonRef = ref<HTMLElement>();
 const isFocused = ref(false);
 const textValue = ref(props.modelValue || '');
+function hasCustomActions() {
+	return Boolean(
+		props.buttonLabel ||
+			slots['left-actions'] ||
+			slots.actions ||
+			slots['extra-actions'] ||
+			slots['right-actions'],
+	);
+}
+
+// Read fresh on every use instead of via a computed: slots are not reactive, so a
+// computed would cache the first result and miss action slots that appear later.
+function effectiveLayout() {
+	return props.layout === 'adaptive' && hasCustomActions() ? 'multiline' : props.layout;
+}
+
+if (import.meta.env.DEV) {
+	watchEffect(() => {
+		if (props.layout === 'adaptive' && hasCustomActions()) {
+			// eslint-disable-next-line no-console
+			console.warn(
+				'[N8nChatInput] `layout="adaptive"` supports only the default icon-only send/stop button. ' +
+					'Falling back to `multiline` because a custom button label or action slot was provided.',
+			);
+		}
+	});
+}
+
 const autosizeRows = computed(() =>
 	typeof props.autosize === 'object'
 		? props.autosize
@@ -104,9 +171,11 @@ const sendDisabled = computed(
 			props.creditsRemaining === 0),
 );
 
-const containerStyle = computed(() => {
-	return props.layout === 'single-line' ? undefined : { minHeight: '80px' };
-});
+// Only the classic multiline composer reserves the tall block; 'adaptive' starts
+// at one row and lets the autosized textarea drive the height.
+function containerStyle() {
+	return effectiveLayout() === 'multiline' ? { minHeight: '80px' } : undefined;
+}
 
 const hasNoCredits = computed(() => {
 	return (
@@ -133,7 +202,7 @@ watch(
 	async (newValue) => {
 		textValue.value = newValue || '';
 		await nextTick();
-		if (props.layout === 'single-line' || props.autosize === false) return;
+		if (!isAutosizeEnabled.value) return;
 
 		// Wait for an additional animation frame to ensure DOM has fully updated
 		await new Promise(requestAnimationFrame);
@@ -141,19 +210,10 @@ watch(
 	},
 );
 
-watch([() => props.layout, () => props.autosize], ([layout, autosize]) => {
-	if (layout === 'single-line' || autosize === false) {
-		clearTextareaHeight();
-		return;
-	}
-
-	void nextTick(() => adjustHeight());
-});
-
 watch(textValue, (newValue, oldValue) => {
 	emit('update:modelValue', newValue);
 	// Single-line layout has fixed height; only multiline needs autosizing.
-	if (props.layout === 'single-line' || props.autosize === false) return;
+	if (!isAutosizeEnabled.value) return;
 
 	// Only adjust height if value actually changed
 	if (newValue !== oldValue) {
@@ -181,8 +241,12 @@ async function handleStop() {
 	}
 }
 
+async function handleTokenEditorSubmit() {
+	if (!sendDisabled.value) await handleSubmit();
+}
+
 async function handleKeyDown(event: KeyboardEvent) {
-	if (props.layout === 'single-line' && event.key === 'Enter' && !event.isComposing) {
+	if (effectiveLayout() === 'single-line' && event.key === 'Enter' && !event.isComposing) {
 		event.preventDefault();
 		if (!sendDisabled.value) {
 			await handleSubmit();
@@ -246,9 +310,54 @@ function handleFocusableRegionClick(event: MouseEvent) {
 	handleContainerClick();
 }
 
-function focusInput() {
-	textareaRef.value?.focus();
+function focusInput(options?: FocusOptions) {
+	if (tokenEditorRef.value) {
+		tokenEditorRef.value.focus(options);
+		return;
+	}
+	textareaRef.value?.focus(options);
 }
+
+/** Returns the native textarea while the component is mounted. `undefined` with `tokens`. */
+function getInputElement(): HTMLTextAreaElement | undefined {
+	return textareaRef.value;
+}
+
+/** Returns the element that takes the text: the textarea, or the rich editor with `tokens`. */
+function getEditorElement(): HTMLElement | undefined {
+	return tokenEditorRef.value?.getElement() ?? textareaRef.value;
+}
+
+/** The token commands of the rich editor, while `tokens` is set. */
+function getTokenEditor() {
+	const tokenEditor = tokenEditorRef.value;
+	if (!tokenEditor) return undefined;
+	return {
+		insertToken: tokenEditor.insertToken,
+		removeEmptyTrigger: tokenEditor.removeEmptyTrigger,
+		dismissTrigger: tokenEditor.dismissTrigger,
+		insertText: tokenEditor.insertText,
+		getTriggerRect: tokenEditor.getTriggerRect,
+	};
+}
+
+/**
+ * Returns the element around the send and stop button while the component is mounted.
+ */
+function getSendStopButtonElement(): HTMLElement | undefined {
+	return sendStopButtonRef.value;
+}
+
+// Each layout measures to a different height, so switching leaves a stale one.
+// Slot-driven switches aren't reactive, so re-check on render, not in a watcher.
+let renderedLayout = effectiveLayout();
+onUpdated(() => {
+	const currentLayout = effectiveLayout();
+	if (currentLayout === renderedLayout) return;
+
+	renderedLayout = currentLayout;
+	adjustHeight();
+});
 
 onMounted(() => {
 	// Adjust height on mount to respect initial content
@@ -261,6 +370,10 @@ onMounted(() => {
 
 defineExpose({
 	focusInput,
+	getInputElement,
+	getEditorElement,
+	getTokenEditor,
+	getSendStopButtonElement,
 });
 </script>
 
@@ -273,10 +386,11 @@ defineExpose({
 					{
 						[$style.focused]: isFocused,
 						[$style.disabled]: disabled || hasNoCredits,
-						[$style.singleLineContainer]: layout === 'single-line',
+						[$style.singleLineContainer]: effectiveLayout() === 'single-line',
+						[$style.adaptiveContainer]: effectiveLayout() === 'adaptive',
 					},
 				]"
-				:style="containerStyle"
+				:style="containerStyle()"
 				@click.self="handleContainerClick"
 			>
 				<slot name="leading" />
@@ -285,14 +399,48 @@ defineExpose({
 					{{ t('assistantChat.characterLimit', { limit: maxLength.toString() }) }}
 				</N8nCallout>
 
-				<textarea
-					ref="textareaRef"
+				<ChatInputTokenEditor
+					v-if="tokens"
+					ref="tokenEditorRef"
 					v-model="textValue"
 					:class="[
+						$style.tokenEditor,
+						{ [$style.adaptiveTokenEditor]: effectiveLayout() === 'adaptive' },
+					]"
+					:single-line="effectiveLayout() === 'single-line'"
+					:placeholder="hasNoCredits ? '' : placeholder"
+					:disabled="disabled || hasNoCredits"
+					:max-length="maxLength"
+					:trigger="tokens.trigger"
+					:icon="tokens.icon"
+					:block-canvas-shortcuts="blockCanvasShortcuts"
+					:input-test-id="inputTestId"
+					:min-rows="effectiveLayout() === 'single-line' ? 1 : autosizeRows.minRows"
+					:max-rows="
+						effectiveLayout() === 'single-line'
+							? 1
+							: isAutosizeEnabled
+								? autosizeRows.maxRows
+								: undefined
+					"
+					@submit="handleTokenEditorSubmit"
+					@focus="handleFocus"
+					@blur="handleBlur"
+					@token-query="(query, end) => emit('token-query', query, end)"
+				/>
+				<textarea
+					v-else
+					ref="textareaRef"
+					v-model="textValue"
+					:data-test-id="inputTestId"
+					:class="[
 						$style.textarea,
-						{ [$style.singleLineTextarea]: layout === 'single-line' },
+						{
+							[$style.singleLineTextarea]: effectiveLayout() === 'single-line',
+							[$style.adaptiveTextarea]: effectiveLayout() === 'adaptive',
+						},
 						'ignore-key-press-node-creator',
-						'ignore-key-press-canvas',
+						{ 'ignore-key-press-canvas': blockCanvasShortcuts },
 					]"
 					:style="textareaStyle"
 					:placeholder="hasNoCredits ? '' : placeholder"
@@ -301,11 +449,17 @@ defineExpose({
 					@keydown="handleKeyDown"
 					@focus="handleFocus"
 					@blur="handleBlur"
-					@input="layout === 'single-line' || autosize === false ? undefined : adjustHeight"
+					@input="isAutosizeEnabled ? adjustHeight : undefined"
 					@click="handleFocusableRegionClick"
 				/>
 				<div
-					:class="[$style.bottomActions, { [$style.singleLineActions]: layout === 'single-line' }]"
+					:class="[
+						$style.bottomActions,
+						{
+							[$style.singleLineActions]: effectiveLayout() === 'single-line',
+							[$style.adaptiveActions]: effectiveLayout() === 'adaptive',
+						},
+					]"
 					@click="handleFocusableRegionClick"
 				>
 					<div
@@ -323,7 +477,7 @@ defineExpose({
 						<div v-if="$slots['right-actions']" :class="$style.actionsContent" @click.stop>
 							<slot name="right-actions" />
 						</div>
-						<div :class="$style.actionsContent" @click.stop>
+						<div ref="sendStopButtonRef" :class="$style.actionsContent" @click.stop>
 							<N8nSendStopButton
 								:streaming="streaming"
 								:disabled="sendDisabled"
@@ -337,7 +491,7 @@ defineExpose({
 					</div>
 				</div>
 			</div>
-			<div v-if="$slots.trailing && layout !== 'single-line'" :class="$style.trailing">
+			<div v-if="$slots.trailing && effectiveLayout() !== 'single-line'" :class="$style.trailing">
 				<slot name="trailing" />
 			</div>
 		</div>
@@ -386,6 +540,18 @@ defineExpose({
 	align-items: center;
 }
 
+/* Adaptive: one visual row that grows with the autosized textarea. The send button
+	is pinned to the bottom-right corner instead of holding a dedicated actions row,
+	so the textarea height is the only thing that moves while typing — the button
+	just rides the bottom edge. See the overrides next to the single-line ones at
+	the end of this stylesheet. */
+.adaptiveContainer {
+	position: relative;
+	/* The pinned button is taller than one line of text; without this floor it
+		would poke out of the single-row state. */
+	min-height: calc(var(--height--md) + 2 * var(--spacing--2xs));
+}
+
 .textarea {
 	width: 100%;
 	border: none;
@@ -418,6 +584,11 @@ defineExpose({
 	}
 }
 
+.tokenEditor {
+	flex: 1;
+	min-height: 0;
+}
+
 .bottomActions {
 	display: flex;
 	align-items: center;
@@ -434,8 +605,15 @@ defineExpose({
 	gap: var(--spacing--2xs);
 }
 
+/* In a narrow composer the start controls wrap, so the send button stays visible. */
+.leftActions {
+	min-width: 0;
+	flex-wrap: wrap;
+}
+
 .rightActions {
 	margin-left: auto;
+	flex-shrink: 0;
 }
 
 // Common styles
@@ -446,7 +624,7 @@ defineExpose({
 
 	.overLimit {
 		color: var(--color--danger);
-		font-weight: var(--font-weight--bold);
+		font-weight: var(--font-weight--medium);
 	}
 }
 
@@ -456,6 +634,29 @@ defineExpose({
 
 .singleLineActions {
 	padding: 0;
+}
+
+/* Placed after `.textarea`, whose `padding` shorthand would otherwise win the tie. */
+.adaptiveTextarea {
+	/* Reserve the pinned button's column at every height: a width that differed
+		between the compact and grown states would re-wrap the text and make the
+		two states oscillate. */
+	padding-right: calc(var(--height--md) + var(--spacing--3xs));
+	/* A 24px text line plus 4px above and below matches the 32px send button,
+		leaving the same 8px inset on every side in the compact state. */
+	padding-block: var(--spacing--4xs);
+}
+
+/* The token editor reserves the pinned button's column too, as `.adaptiveTextarea` does.
+	Its content already has the `--spacing--3xs` inset. */
+.adaptiveTokenEditor {
+	padding-right: var(--height--md);
+}
+
+.adaptiveActions {
+	position: absolute;
+	right: var(--spacing--2xs);
+	bottom: var(--spacing--2xs);
 }
 
 .leading {

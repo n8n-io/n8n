@@ -1,14 +1,9 @@
+import { NodeTypesProxy, TelemetryProxy } from '@n8n/backend-services';
 import { mockInstance } from '@n8n/backend-test-utils';
 import { User } from '@n8n/db';
 import { NodeConnectionTypes } from 'n8n-workflow';
 
-import { NodeTypes } from '@/node-types';
-import { Telemetry } from '@/telemetry';
-
-import {
-	createValidateWorkflowCodeTool,
-	type ValidateWorkflowCodeToolOptions,
-} from '../tools/workflow-builder/validate-workflow-code.tool';
+import { createValidateWorkflowCodeTool } from '../tools/workflow-builder/validate-workflow-code.tool';
 
 // Mocks referenced inside vi.mock factories must come from vi.hoisted.
 const { mockParseAndValidate, mockStripImportStatements } = vi.hoisted(() => ({
@@ -43,16 +38,16 @@ const parseResult = (result: { content: Array<{ type: string; text?: string }> }
 
 describe('validate-workflow-code MCP tool', () => {
 	const user = Object.assign(new User(), { id: 'user-1' });
-	let telemetry: Telemetry;
-	let nodeTypes: ReturnType<typeof mockInstance<NodeTypes>>;
+	let telemetry: TelemetryProxy;
+	let nodeTypes: ReturnType<typeof mockInstance<NodeTypesProxy>>;
 
 	beforeEach(() => {
 		vi.clearAllMocks();
 
-		telemetry = mockInstance(Telemetry, {
+		telemetry = mockInstance(TelemetryProxy, {
 			track: vi.fn(),
 		});
-		nodeTypes = mockInstance(NodeTypes);
+		nodeTypes = mockInstance(NodeTypesProxy);
 		nodeTypes.getByNameAndVersion.mockImplementation(((type: string) => {
 			if (type === '@n8n/n8n-nodes-langchain.agent') {
 				return { description: { outputs: [NodeConnectionTypes.Main] } };
@@ -64,8 +59,46 @@ describe('validate-workflow-code MCP tool', () => {
 		}) as typeof nodeTypes.getByNameAndVersion);
 	});
 
-	const createTool = (options?: ValidateWorkflowCodeToolOptions) =>
-		createValidateWorkflowCodeTool(user, telemetry, nodeTypes, options);
+	const createTool = (maxWorkflowCodeLength?: number) =>
+		createValidateWorkflowCodeTool(user, telemetry, nodeTypes, maxWorkflowCodeLength);
+
+	describe('HTTP Request credentials', () => {
+		it('warns without rejecting a workflow when the credential blocks HTTP Request', async () => {
+			mockParseAndValidate.mockResolvedValue({
+				workflow: {
+					nodes: [
+						{
+							name: 'Get title',
+							type: 'n8n-nodes-base.httpRequest',
+							typeVersion: 4.2,
+							parameters: {
+								authentication: 'predefinedCredentialType',
+								nodeCredentialType: 'googleSheetsOAuth2Api',
+								url: '={{ $json.url }}',
+							},
+							credentials: { googleSheetsOAuth2Api: { id: 'sheets', name: 'Sheets' } },
+						},
+					],
+					connections: {},
+				},
+				warnings: [],
+			});
+			const tool = createValidateWorkflowCodeTool(
+				user,
+				telemetry,
+				nodeTypes,
+				undefined,
+				async () => ({ mode: 'none' }),
+			);
+
+			const result = await tool.handler({ code: 'workflow' }, {} as never);
+
+			expect(parseResult(result)).toMatchObject({
+				valid: true,
+				warnings: [{ nodeName: 'Get title', code: 'HTTP_REQUEST_CREDENTIAL_BLOCKED' }],
+			});
+		});
+	});
 
 	describe('smoke tests', () => {
 		test('creates tool with correct name and readOnlyHint=true', () => {
@@ -82,6 +115,40 @@ describe('validate-workflow-code MCP tool', () => {
 				}),
 			);
 			expect(typeof tool.handler).toBe('function');
+		});
+
+		test('describes itself as a check that create does not need', () => {
+			const { description } = createTool().config;
+
+			expect(description).toContain('Validate n8n Workflow SDK code without saving it.');
+			expect(description).toContain(
+				'create_workflow_from_code runs the same code checks before it saves, so do not call this before it.',
+			);
+			// Node groups are the one check that the two tools handle differently.
+			expect(description).toContain('skips them and lists them in skippedGroups');
+			expect(description).not.toContain('Required before creating');
+			// Still points at the reference for an agent that has not read it.
+			expect(description).toContain('get_workflow_sdk_reference');
+		});
+	});
+
+	describe('inputSchema', () => {
+		test('uses the default 300_000-character limit in validation and description', () => {
+			const tool = createTool();
+			const codeSchema = tool.config.inputSchema!.code;
+
+			expect(codeSchema.description).toContain('Max 300000 characters.');
+			expect(codeSchema.safeParse('a'.repeat(300_000)).success).toBe(true);
+			expect(codeSchema.safeParse('a'.repeat(300_001)).success).toBe(false);
+		});
+
+		test('applies a custom maxWorkflowCodeLength to validation and description', () => {
+			const tool = createTool(500_000);
+			const codeSchema = tool.config.inputSchema!.code;
+
+			expect(codeSchema.description).toContain('Max 500000 characters.');
+			expect(codeSchema.safeParse('a'.repeat(500_000)).success).toBe(true);
+			expect(codeSchema.safeParse('a'.repeat(500_001)).success).toBe(false);
 		});
 	});
 
@@ -274,7 +341,7 @@ describe('validate-workflow-code MCP tool', () => {
 		});
 	});
 
-	describe('canvas groups (102_mcp_canvas_groups)', () => {
+	describe('canvas groups', () => {
 		const makeGroupedWorkflow = (
 			nodeGroups: Array<{ id: string; name: string; nodeIds: string[] }>,
 		) => ({
@@ -333,29 +400,13 @@ describe('validate-workflow-code MCP tool', () => {
 			}) as typeof nodeTypes.getByNameAndVersion);
 		});
 
-		test('flag off: groups are not validated and output/telemetry are unchanged', async () => {
-			mockParseAndValidate.mockResolvedValue({
-				workflow: makeGroupedWorkflow([{ id: 'g1', name: 'Group', nodeIds: ['trigger', 'a'] }]),
-				warnings: [],
-			});
-
-			const tool = createTool();
-			const result = await tool.handler({ code: 'const wf = ...' }, {} as never);
-
-			const response = parseResult(result);
-			expect(response.valid).toBe(true);
-			expect(response).not.toHaveProperty('warnings');
-			// Telemetry payload is byte-identical to the pre-flag shape.
-			expect(trackedData()).toEqual({ nodeCount: 3, warningCount: 0 });
-		});
-
-		test('flag on: a valid group produces no errors and is counted in telemetry', async () => {
+		test('a valid group produces no errors and is counted in telemetry', async () => {
 			mockParseAndValidate.mockResolvedValue({
 				workflow: makeGroupedWorkflow([{ id: 'g1', name: 'Group', nodeIds: ['a', 'b'] }]),
 				warnings: [],
 			});
 
-			const tool = createTool({ canvasGroupsEnabled: true });
+			const tool = createTool();
 			const result = await tool.handler({ code: 'const wf = ...' }, {} as never);
 
 			const response = parseResult(result);
@@ -368,24 +419,24 @@ describe('validate-workflow-code MCP tool', () => {
 			});
 		});
 
-		test('flag on: group violations fail validation with the save-path message', async () => {
+		test('group violations fail validation with the save-path message', async () => {
 			mockParseAndValidate.mockResolvedValue({
 				workflow: makeGroupedWorkflow([{ id: 'g1', name: 'Group', nodeIds: ['trigger', 'a'] }]),
 				warnings: [],
 			});
 
-			const tool = createTool({ canvasGroupsEnabled: true });
+			const tool = createTool();
 			const result = await tool.handler({ code: 'const wf = ...' }, {} as never);
 
 			const response = parseResult(result);
 			expect(result.isError).toBe(true);
 			expect(response).toEqual({
 				valid: false,
-				errors: ['Node group "Group" (g1) cannot contain trigger nodes: Trigger.'],
+				errors: ['Node group "Group" cannot contain trigger nodes: Trigger.'],
 			});
 			expect(trackedResults()).toEqual({
 				success: false,
-				error: 'Node group "Group" (g1) cannot contain trigger nodes: Trigger.',
+				error: 'Node group "Group" cannot contain trigger nodes: Trigger.',
 				data: {
 					groupCount: 1,
 					groupViolationCount: 1,
@@ -394,7 +445,7 @@ describe('validate-workflow-code MCP tool', () => {
 			});
 		});
 
-		test('flag on: all group violations are reported as errors, one entry each', async () => {
+		test('all group violations are reported as errors, one entry each', async () => {
 			const sdkWarning = { code: 'deprecated', message: 'Node X is deprecated' };
 			mockParseAndValidate.mockResolvedValue({
 				workflow: makeGroupedWorkflow([
@@ -404,7 +455,7 @@ describe('validate-workflow-code MCP tool', () => {
 				warnings: [sdkWarning],
 			});
 
-			const tool = createTool({ canvasGroupsEnabled: true });
+			const tool = createTool();
 			const result = await tool.handler({ code: 'const wf = ...' }, {} as never);
 
 			const response = parseResult(result);
@@ -429,7 +480,7 @@ describe('validate-workflow-code MCP tool', () => {
 			});
 		});
 
-		test('flag on: connections under unsafe object keys are skipped, not assigned', async () => {
+		test('connections under unsafe object keys are skipped, not assigned', async () => {
 			// Built via JSON.parse: an object literal with a "__proto__" key would
 			// invoke the prototype setter instead of creating an own property.
 			// Both entries would be boundary-crossing ai_languageModel connections
@@ -448,7 +499,7 @@ describe('validate-workflow-code MCP tool', () => {
 				warnings: [],
 			});
 
-			const tool = createTool({ canvasGroupsEnabled: true });
+			const tool = createTool();
 			const result = await tool.handler({ code: 'const wf = ...' }, {} as never);
 
 			const response = parseResult(result);
@@ -462,13 +513,13 @@ describe('validate-workflow-code MCP tool', () => {
 			});
 		});
 
-		test('flag on: workflows without groups report groupCount 0', async () => {
+		test('workflows without groups report groupCount 0', async () => {
 			mockParseAndValidate.mockResolvedValue({
 				workflow: makeGroupedWorkflow([]),
 				warnings: [],
 			});
 
-			const tool = createTool({ canvasGroupsEnabled: true });
+			const tool = createTool();
 			const result = await tool.handler({ code: 'const wf = ...' }, {} as never);
 
 			const response = parseResult(result);

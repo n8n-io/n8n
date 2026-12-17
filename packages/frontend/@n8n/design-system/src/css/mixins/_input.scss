@@ -1,33 +1,34 @@
 @use 'sass:map';
+@use 'focus';
 
 $input-sizes: (
 	'xlarge': (
 		height: var(--height--xl),
-		radius: var(--radius--2xs),
+		radius: var(--radius--md),
 		font-size: var(--font-size--md),
 		padding: var(--spacing--xs),
 	),
 	'large': (
 		height: var(--height--lg),
-		radius: var(--radius--2xs),
+		radius: var(--radius--xs),
 		font-size: var(--font-size--sm),
 		padding: var(--spacing--xs),
 	),
 	'medium': (
 		height: var(--height--md),
-		radius: var(--radius--3xs),
+		radius: var(--radius),
 		font-size: var(--font-size--sm),
 		padding: var(--spacing--xs),
 	),
 	'small': (
 		height: var(--height--sm),
-		radius: var(--radius--3xs),
+		radius: var(--radius),
 		font-size: var(--font-size--xs),
 		padding: var(--spacing--2xs),
 	),
 	'mini': (
 		height: var(--height--xs),
-		radius: var(--radius--3xs),
+		radius: var(--radius),
 		font-size: var(--font-size--2xs),
 		padding: var(--spacing--2xs),
 	),
@@ -55,6 +56,20 @@ $input-sizes: (
 	--input--border-color: #{$border-color};
 	--input--border-color--hover: var(--border-color--strong);
 	--input--border-color--focus: var(--focus--border-color);
+	--input--border--shadow: 0 0 0 1px var(--input--border-color);
+	--input--border--shadow--hover: 0 0 0 1px var(--input--border-color--hover);
+	--input--border--shadow--focus: 0 0 0 1px var(--input--border-color--focus);
+}
+
+/**
+ * Danger border and focus ring for a control with aria-invalid="true".
+ * Redeclares the border shadows so that they use the danger colors on this element.
+ */
+@mixin invalid-variables {
+	@include focus.invalid-focus-variables;
+	--input--border-color: var(--focus--border-color--danger);
+	--input--border-color--hover: var(--focus--border-color--danger);
+	--input--border-color--focus: var(--focus--border-color--danger);
 	--input--border--shadow: 0 0 0 1px var(--input--border-color);
 	--input--border--shadow--hover: 0 0 0 1px var(--input--border-color--hover);
 	--input--border--shadow--focus: 0 0 0 1px var(--input--border-color--focus);

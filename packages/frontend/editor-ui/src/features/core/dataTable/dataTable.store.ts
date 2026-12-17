@@ -29,7 +29,7 @@ import { useProjectsStore } from '@/features/collaboration/projects/projects.sto
 import { useFavoritesStore } from '@/app/stores/favorites.store';
 import { reorderItem } from '@/features/core/dataTable/utils';
 import { type DataTableSizeStatus } from 'n8n-workflow';
-import { useSettingsStore } from '@/app/stores/settings.store';
+import { useSettingsStore } from '@n8n/stores/settings.store';
 import { getResourcePermissions } from '@n8n/permissions';
 import { hasPermission } from '@/app/utils/rbac/permissions';
 import type { DataTableListSortBy } from '@n8n/api-types';
@@ -44,8 +44,6 @@ export const useDataTableStore = defineStore(DATA_TABLE_STORE, () => {
 	const dataTableSize = ref(0);
 	const dataTableSizeLimitState = ref<DataTableSizeStatus>('ok');
 	const dataTableTableSizes = ref<Record<string, number>>({});
-
-	const UTF8_BOM = '\uFEFF';
 
 	const projectPermissions = computed(() =>
 		getResourcePermissions(
@@ -348,6 +346,18 @@ export const useDataTableStore = defineStore(DATA_TABLE_STORE, () => {
 		return inserted[0];
 	};
 
+	// Data-carrying sibling of `insertEmptyRow`, for callers that build the row up
+	// front instead of letting the grid fill in a blank one cell by cell.
+	const insertRow = async (dataTableId: string, projectId: string, row: DataTableRow) => {
+		const inserted = await insertDataTableRowApi(
+			rootStore.restApiContext,
+			dataTableId,
+			row,
+			projectId,
+		);
+		return inserted[0];
+	};
+
 	const updateRow = async (
 		dataTableId: string,
 		projectId: string,
@@ -381,13 +391,6 @@ export const useDataTableStore = defineStore(DATA_TABLE_STORE, () => {
 		return result;
 	};
 
-	const createCsvBlob = (csvContent: string): Blob => {
-		// Add BOM for Excel compatibility with special characters
-		return new Blob([UTF8_BOM + csvContent], {
-			type: 'text/csv;charset=utf-8;',
-		});
-	};
-
 	const triggerBrowserDownload = (blob: Blob, filename: string): void => {
 		const url = URL.createObjectURL(blob);
 		const link = document.createElement('a');
@@ -414,15 +417,14 @@ export const useDataTableStore = defineStore(DATA_TABLE_STORE, () => {
 		projectId: string,
 		includeSystemColumns = true,
 	) => {
-		const { csvContent, filename } = await downloadDataTableCsvApi(
+		const { blob, filename } = await downloadDataTableCsvApi(
 			rootStore.restApiContext,
 			dataTableId,
 			projectId,
 			includeSystemColumns,
 		);
 
-		const csvBlob = createCsvBlob(csvContent);
-		triggerBrowserDownload(csvBlob, filename);
+		triggerBrowserDownload(blob, filename);
 	};
 
 	return {
@@ -449,6 +451,7 @@ export const useDataTableStore = defineStore(DATA_TABLE_STORE, () => {
 		renameDataTableColumn,
 		fetchDataTableContent,
 		insertEmptyRow,
+		insertRow,
 		updateRow,
 		deleteRows,
 		downloadDataTableCsv,

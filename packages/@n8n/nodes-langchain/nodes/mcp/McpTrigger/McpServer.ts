@@ -1,6 +1,4 @@
 import type { Tool } from '@langchain/core/tools';
-import { McpServerConfig } from '@n8n/config';
-import { Container } from '@n8n/di';
 import { Server } from '@modelcontextprotocol/sdk/server/index.js';
 import type { RequestHandlerExtra } from '@modelcontextprotocol/sdk/shared/protocol.js';
 import type {
@@ -9,12 +7,15 @@ import type {
 	JSONRPCMessage,
 } from '@modelcontextprotocol/sdk/types.js';
 import { ListToolsRequestSchema, CallToolRequestSchema } from '@modelcontextprotocol/sdk/types.js';
+import { zodToDraft202012 } from '@n8n/ai-utilities/json-schema';
+import { McpServerConfig } from '@n8n/config';
+import { Container } from '@n8n/di';
 import { randomUUID } from 'crypto';
 import type * as express from 'express';
 import type { IncomingMessage } from 'http';
-import type { CredentialCheckResult, Logger } from 'n8n-workflow';
-import { jsonParse, OperationalError } from 'n8n-workflow';
-import { zodToJsonSchema } from 'zod-to-json-schema';
+import type { CredentialCheckResult, IWebhookFunctions, Logger } from 'n8n-workflow';
+import { jsonParse } from 'n8n-workflow';
+import { OperationalError } from '@n8n/errors';
 
 import { ExecutionCoordinator } from './execution/ExecutionCoordinator';
 import type { ExecutionStrategy } from './execution/ExecutionStrategy';
@@ -26,7 +27,7 @@ import {
 } from './protocol/MessageFormatter';
 import { MessageParser } from './protocol/MessageParser';
 import type { McpToolCallInfo, McpToolResult } from './protocol/types';
-import { MCP_LIST_TOOLS_REQUEST_MARKER } from './protocol/types';
+import { MCP_LIST_TOOLS_REQUEST_MARKER, isMcpToolRefusalRelayMarker } from './protocol/types';
 import { InMemorySessionStore } from './session/InMemorySessionStore';
 import { SessionManager } from './session/SessionManager';
 import type { SessionStore } from './session/SessionStore';
@@ -43,12 +44,21 @@ import { TransportFactory } from './transport/TransportFactory';
  */
 const ELICITATION_TIMEOUT_MS = 300_000;
 
+function toolDescriptors(tools: Tool[]) {
+	return tools.map((tool) => ({
+		name: tool.name,
+		description: tool.description,
+		inputSchema: zodToDraft202012(tool.schema, { removeAdditionalStrategy: 'strict' }),
+	}));
+}
+
 export interface HandlePostResult {
 	wasToolCall: boolean;
 	toolCallInfo?: McpToolCallInfo;
 	messageId?: string;
 	relaySessionId?: string;
 	needsListToolsRelay?: boolean;
+	refusalMessage?: string;
 }
 
 interface PendingResponse {
@@ -74,6 +84,7 @@ export class McpServer {
 	 * a single `handlePostMessage` on the transport-holding main.
 	 */
 	private pendingGateResults: Record<string, CredentialCheckResult> = {};
+	private pendingAdmissionChecks: Record<string, IWebhookFunctions['checkExecutionAdmission']> = {};
 	private logger: Logger;
 
 	private idleTtlMs: number;
@@ -107,8 +118,9 @@ export class McpServer {
 		serverName: string,
 		postUrl: string,
 		tools: Tool[],
+		instructions?: string,
 	): Promise<void> {
-		const server = this.createServer(serverName);
+		const server = this.createServer(serverName, instructions);
 		const transport = this.transportFactory.createSSE(postUrl, resp);
 
 		await this.setupSession(server, transport, tools, resp);
@@ -119,8 +131,9 @@ export class McpServer {
 		resp: CompressionResponse,
 		serverName: string,
 		tools: Tool[],
+		instructions?: string,
 	): Promise<void> {
-		const server = this.createServer(serverName);
+		const server = this.createServer(serverName, instructions);
 		const transport = this.transportFactory.createStreamableHttp(
 			{
 				sessionIdGenerator: () => randomUUID(),
@@ -148,6 +161,8 @@ export class McpServer {
 		tools: Tool[],
 		serverName?: string,
 		gateResult?: CredentialCheckResult,
+		instructions?: string,
+		checkAdmission?: IWebhookFunctions['checkExecutionAdmission'],
 	): Promise<HandlePostResult> {
 		const sessionId = this.getSessionId(req);
 		// A request on a known session counts as activity (no-op for unknown ids).
@@ -173,6 +188,7 @@ export class McpServer {
 				serverName,
 				tools,
 				resp,
+				instructions,
 			);
 			if (!recreated) {
 				resp.status(404).send('Session not found');
@@ -183,6 +199,7 @@ export class McpServer {
 
 		const isToolCall = MessageParser.isToolCall(rawBody);
 		const isListToolsRequest = MessageParser.isListToolsRequest(rawBody);
+		let wasRefused = false;
 
 		if (
 			sessionId &&
@@ -196,7 +213,16 @@ export class McpServer {
 			);
 			const message = jsonParse(rawBody);
 			messageId = MessageParser.getRequestId(message);
+			const admission = isToolCall && checkAdmission ? await checkAdmission() : undefined;
 			resp.status(202).send('Accepted');
+			if (admission && !admission.allowed) {
+				return {
+					wasToolCall: false,
+					messageId,
+					relaySessionId: sessionId,
+					refusalMessage: admission.message,
+				};
+			}
 			return {
 				wasToolCall: isToolCall,
 				toolCallInfo,
@@ -209,7 +235,7 @@ export class McpServer {
 		if (sessionId && transport) {
 			const message = jsonParse(rawBody);
 			messageId = MessageParser.getRequestId(message);
-			const callId = messageId ? `${sessionId}_${messageId}` : sessionId;
+			const callId = this.getCallId(sessionId, messageId);
 			this.sessionManager.setTools(sessionId, tools);
 
 			// Hand the gate result to the CallTool handler for this request only.
@@ -217,14 +243,31 @@ export class McpServer {
 				this.pendingGateResults[callId] = gateResult;
 			}
 
+			if (isToolCall && checkAdmission) {
+				this.pendingAdmissionChecks[callId] = async () => {
+					const admission = await checkAdmission();
+					if (!admission.allowed) wasRefused = true;
+					return admission;
+				};
+			}
+
 			try {
 				await new Promise<void>((resolve) => {
 					this.resolveFunctions[callId] = resolve;
-					void transport.handleRequest(req, resp, message as IncomingMessage).finally(resolve);
+					const requestHandled = transport.handleRequest(req, resp, message as IncomingMessage);
+					if (isToolCall && transport.transportType === 'sse') {
+						// SSE answers the POST with 202 before the tool has run, so completing the
+						// request must not resolve here — the CallTool handler does that once the
+						// tool finished. A transport failure still resolves so we never hang.
+						void requestHandled.catch(() => resolve());
+					} else {
+						void requestHandled.finally(resolve);
+					}
 				});
 			} finally {
 				delete this.resolveFunctions[callId];
 				delete this.pendingGateResults[callId];
+				delete this.pendingAdmissionChecks[callId];
 			}
 		} else {
 			this.logger.warn(`No transport found for session ${sessionId}`);
@@ -239,7 +282,7 @@ export class McpServer {
 		const wasGated = !!gateResult && !gateResult.readyToExecute;
 
 		return {
-			wasToolCall: MessageParser.isToolCall(rawBody) && !wasGated,
+			wasToolCall: isToolCall && !wasGated && !wasRefused,
 			toolCallInfo,
 			messageId,
 		};
@@ -299,7 +342,16 @@ export class McpServer {
 		};
 	}
 
-	handleWorkerResponse(sessionId: string, messageId: string, result: unknown): void {
+	hasSession(sessionId: string): boolean {
+		return this.getTransport(sessionId) !== undefined;
+	}
+
+	handleWorkerResponse(
+		sessionId: string,
+		messageId: string,
+		result: unknown,
+		toolName?: string,
+	): void {
 		const callId = messageId ? `${sessionId}_${messageId}` : sessionId;
 		const pending = this.pendingResponses[callId];
 
@@ -309,25 +361,18 @@ export class McpServer {
 			'_listToolsRequest' in result &&
 			(result as { _listToolsRequest: boolean })._listToolsRequest;
 
-		if (isListToolsRequest) {
+		const isToolRefusal = isMcpToolRefusalRelayMarker(result);
+		if (isListToolsRequest || isToolRefusal) {
 			const transport = this.sessionManager.getTransport(sessionId);
 			if (transport && transport.transportType === 'sse' && messageId) {
-				this.logger.debug(
-					`SSE queue mode: handling relayed list tools request for session ${sessionId}`,
-				);
-
-				const tools = this.sessionManager.getTools(sessionId) ?? [];
-				const toolsList = tools.map((tool) => ({
-					name: tool.name,
-					description: tool.description,
-					// eslint-disable-next-line @typescript-eslint/no-explicit-any, @typescript-eslint/no-unsafe-argument
-					inputSchema: zodToJsonSchema(tool.schema as any, { removeAdditionalStrategy: 'strict' }),
-				}));
+				this.logger.debug(`SSE queue mode: handling relayed request for session ${sessionId}`);
 
 				const response: JSONRPCMessage = {
 					jsonrpc: '2.0',
 					id: messageId,
-					result: { tools: toolsList },
+					result: isToolRefusal
+						? MessageFormatter.formatToolResult(result.message, true)
+						: { tools: toolDescriptors(this.sessionManager.getTools(sessionId) ?? []) },
 				};
 				void transport.send(response);
 			}
@@ -348,6 +393,7 @@ export class McpServer {
 					const formattedResult = MessageFormatter.formatToolResult(
 						result,
 						MessageFormatter.isErrorResult(result),
+						this.findSessionTool(sessionId, toolName)?.metadata?.isFromToolkit === true,
 					);
 					const response: JSONRPCMessage = {
 						jsonrpc: '2.0',
@@ -446,12 +492,23 @@ export class McpServer {
 		return this.sessionManager.getTools(sessionId);
 	}
 
+	private getCallId(sessionId: string, requestId: string | number | undefined): string {
+		return requestId !== undefined && requestId !== '' ? `${sessionId}_${requestId}` : sessionId;
+	}
+
+	private findSessionTool(sessionId: string, toolName: string | undefined): Tool | undefined {
+		return this.getTools(sessionId)?.find((tool) => tool.name === toolName);
+	}
+
 	getPendingCallsManager(): PendingCallsManager {
 		return this.pendingCallsManager;
 	}
 
-	private createServer(serverName: string): Server {
-		return new Server({ name: serverName, version: '0.1.0' }, { capabilities: { tools: {} } });
+	private createServer(serverName: string, instructions?: string): Server {
+		return new Server(
+			{ name: serverName, version: '0.1.0' },
+			{ capabilities: { tools: {} }, instructions },
+		);
 	}
 
 	private async setupSession(
@@ -495,6 +552,7 @@ export class McpServer {
 		serverName: string,
 		tools: Tool[],
 		resp: CompressionResponse,
+		instructions?: string,
 	): Promise<boolean> {
 		const isValid = await this.sessionManager.isSessionValid(sessionId);
 		if (!isValid) {
@@ -502,7 +560,7 @@ export class McpServer {
 			return false;
 		}
 
-		const server = this.createServer(serverName);
+		const server = this.createServer(serverName, instructions);
 		const transport = this.transportFactory.recreateStreamableHttp(sessionId, resp);
 
 		await this.sessionManager.registerSession(sessionId, server, transport, tools);
@@ -588,88 +646,95 @@ export class McpServer {
 					throw new OperationalError('Require a sessionId for the listing of tools');
 				}
 
-				const tools = this.sessionManager.getTools(extra.sessionId) ?? [];
-				return {
-					tools: tools.map((tool) => ({
-						name: tool.name,
-						description: tool.description,
-						// eslint-disable-next-line @typescript-eslint/no-explicit-any, @typescript-eslint/no-unsafe-argument
-						inputSchema: zodToJsonSchema(tool.schema as any, {
-							removeAdditionalStrategy: 'strict',
-						}),
-					})),
-				};
+				return { tools: toolDescriptors(this.sessionManager.getTools(extra.sessionId) ?? []) };
 			},
 		);
 
 		server.setRequestHandler(CallToolRequestSchema, async (request, extra) => {
-			if (!request.params?.name || !request.params?.arguments) {
-				throw new OperationalError('Require a name and arguments for the tool call');
-			}
 			if (!extra.sessionId) {
 				throw new OperationalError('Require a sessionId for the tool call');
 			}
 
-			const callId = extra.requestId ? `${extra.sessionId}_${extra.requestId}` : extra.sessionId;
-			const toolName = request.params.name;
-			const toolArguments =
-				typeof request.params.arguments === 'object' && request.params.arguments !== null
-					? request.params.arguments
-					: {};
-
-			const tools = this.sessionManager.getTools(extra.sessionId) ?? [];
-			const requestedTool = tools.find((tool) => tool.name === toolName);
-			if (!requestedTool) {
-				throw new OperationalError('Tool not found');
-			}
-
-			// Eager pre-execution credential gate: if the caller has not connected a
-			// required private credential, surface the actionable connection URLs
-			// (via elicitation when supported, otherwise as text) instead of
-			// executing (or enqueuing) the workflow.
-			const gateResult = this.pendingGateResults[callId];
-			if (gateResult && !gateResult.readyToExecute) {
-				return await this.handleCredentialGate(server, gateResult, callId);
-			}
+			const callId = this.getCallId(extra.sessionId, extra.requestId);
 
 			try {
-				if (this.executionCoordinator.isQueueMode()) {
-					const requestId = extra.requestId?.toString() ?? '';
-					this.storePendingResponse(extra.sessionId, requestId);
+				if (!request.params?.name || !request.params?.arguments) {
+					throw new OperationalError('Require a name and arguments for the tool call');
+				}
 
-					// Resolve handlePostMessage so webhook can return and enqueue execution.
-					// The handler continues running asynchronously, waiting for worker response.
-					if (this.resolveFunctions[callId]) {
-						this.resolveFunctions[callId]();
+				const toolName = request.params.name;
+				const toolArguments =
+					typeof request.params.arguments === 'object' && request.params.arguments !== null
+						? request.params.arguments
+						: {};
+
+				const requestedTool = this.findSessionTool(extra.sessionId, toolName);
+				if (!requestedTool) {
+					throw new OperationalError('Tool not found');
+				}
+
+				// Eager pre-execution credential gate: if the caller has not connected a
+				// required private credential, surface the actionable connection URLs
+				// (via elicitation when supported, otherwise as text) instead of
+				// executing (or enqueuing) the workflow.
+				const gateResult = this.pendingGateResults[callId];
+				if (gateResult && !gateResult.readyToExecute) {
+					return await this.handleCredentialGate(server, gateResult, callId);
+				}
+
+				const checkAdmission = this.pendingAdmissionChecks[callId];
+				if (checkAdmission) {
+					const admission = await checkAdmission();
+					if (!admission.allowed) {
+						// A tool error, not an HTTP or protocol error: SSE clients and tool discovery stay intact.
+						return MessageFormatter.formatToolResult(admission.message, true);
+					}
+				}
+
+				try {
+					if (this.executionCoordinator.isQueueMode()) {
+						const requestId = extra.requestId?.toString() ?? '';
+						this.storePendingResponse(extra.sessionId, requestId);
+
+						// Resolve handlePostMessage so webhook can return and enqueue execution.
+						// The handler continues running asynchronously, waiting for worker response.
+						if (this.resolveFunctions[callId]) {
+							this.resolveFunctions[callId]();
+						}
+
+						const strategy = this.executionCoordinator.getStrategy() as QueuedExecutionStrategy;
+						const result = await strategy.executeTool(requestedTool, toolArguments, {
+							sessionId: extra.sessionId,
+							messageId: requestId,
+						});
+
+						return MessageFormatter.formatToolResult(
+							result,
+							MessageFormatter.isErrorResult(result),
+							requestedTool?.metadata?.isFromToolkit === true,
+						);
 					}
 
-					const strategy = this.executionCoordinator.getStrategy() as QueuedExecutionStrategy;
-					const result = await strategy.executeTool(requestedTool, toolArguments, {
+					const result = await this.executionCoordinator.executeTool(requestedTool, toolArguments, {
 						sessionId: extra.sessionId,
-						messageId: requestId,
+						messageId: extra.requestId?.toString(),
 					});
 
-					return MessageFormatter.formatToolResult(result, MessageFormatter.isErrorResult(result));
+					return MessageFormatter.formatToolResult(
+						result,
+						MessageFormatter.isErrorResult(result),
+						requestedTool?.metadata?.isFromToolkit === true,
+					);
+				} catch (error) {
+					const errorObject = error instanceof Error ? error : new Error(String(error));
+					this.logger.error(`Error while executing Tool ${toolName}: ${errorObject.message}`, {
+						error: errorObject,
+					});
+					return MessageFormatter.formatError(errorObject);
 				}
-
-				const result = await this.executionCoordinator.executeTool(requestedTool, toolArguments, {
-					sessionId: extra.sessionId,
-					messageId: extra.requestId?.toString(),
-				});
-
-				if (this.resolveFunctions[callId]) {
-					this.resolveFunctions[callId]();
-				} else {
-					this.logger.warn(`No resolve function found for ${callId}`);
-				}
-
-				return MessageFormatter.formatToolResult(result, MessageFormatter.isErrorResult(result));
-			} catch (error) {
-				const errorObject = error instanceof Error ? error : new Error(String(error));
-				this.logger.error(`Error while executing Tool ${toolName}: ${errorObject.message}`, {
-					error: errorObject,
-				});
-				return MessageFormatter.formatError(errorObject);
+			} finally {
+				// No-op when already resolved (queue mode, credential gate, non-SSE).
+				this.resolveFunctions[callId]?.();
 			}
 		});
 

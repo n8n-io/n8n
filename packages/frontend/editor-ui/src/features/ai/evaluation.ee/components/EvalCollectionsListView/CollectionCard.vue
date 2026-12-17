@@ -4,7 +4,7 @@ import { useI18n } from '@n8n/i18n';
 import { computed, onMounted, ref } from 'vue';
 import { useRouter } from 'vue-router';
 
-import { VIEWS } from '@/app/constants';
+import { VIEWS } from '@n8n/frontend-constants/views';
 import { useIntersectionObserver } from '@/app/composables/useIntersectionObserver';
 import { useEvalCollectionsStore } from '../../evalCollections.store';
 import type {
@@ -162,7 +162,7 @@ onMounted(() => observe(cardRef.value));
 				<div :class="$style.cardHeading">
 					<N8nText size="medium" bold>{{ collection.name }}</N8nText>
 					<RunningIndicator v-if="isRunning" :completed="completedCount" :total="versionCount" />
-					<N8nBadge v-else-if="statusBadge" :theme="statusBadge.theme" size="small">
+					<N8nBadge v-else-if="statusBadge" :variant="statusBadge.theme">
 						{{ statusBadge.label }}
 					</N8nBadge>
 				</div>

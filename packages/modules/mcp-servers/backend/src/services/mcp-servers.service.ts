@@ -1,0 +1,320 @@
+import {
+	mcpServerSchema,
+	type CreateMcpServerDto,
+	type McpServerListItem,
+	type McpServerResponse,
+	type McpServerSlugAvailability,
+	type PublishMcpServerDto,
+	type UpdateMcpServerDto,
+} from '@n8n/api-types';
+import { EventService, ProjectScopeService } from '@n8n/backend-services';
+import type { User } from '@n8n/db';
+import { Service } from '@n8n/di';
+import { BadRequestError, NotFoundError, UnexpectedError } from '@n8n/errors';
+
+import { McpServerConnectionRepository } from '../database/repositories/mcp-server-connection.repository';
+import { McpServerToolRepository } from '../database/repositories/mcp-server-tool.repository';
+import {
+	McpServerRepository,
+	type McpServerProject,
+	type McpServerRecord,
+} from '../database/repositories/mcp-server.repository';
+import { McpServerDraftChangedError } from '../errors/mcp-server-draft-changed.error';
+import { McpServerNotFoundError } from '../errors/mcp-server-not-found.error';
+import { McpServerUrlChangedError } from '../errors/mcp-server-url-changed.error';
+import { McpServerFilePort } from '../ports/file.port';
+import { RefreshTokenPort } from '../ports/refresh-token.port';
+import { classifyMcpServerBuilderError } from '../utils/mcp-server-builder-error';
+import type {
+	McpServerActor,
+	McpServerBuilderAction,
+	McpServerUpdatedField,
+} from '../utils/mcp-server-events';
+import { McpServerDraftsService } from './mcp-server-drafts.service';
+import { McpServerProtectedResource } from './mcp-server-protected-resource.service';
+import { McpServerPublishService } from './mcp-server-publish.service';
+
+function toResponse(server: McpServerRecord, project: McpServerProject): McpServerResponse {
+	return {
+		id: server.id,
+		projectId: server.projectId,
+		project,
+		name: server.name,
+		slug: server.slug,
+		publishedSlug: server.publishedSlug,
+		description: server.description,
+		draftVersionId: server.draftVersionId,
+		publishState: {
+			status: server.publishedVersionId === null ? 'unpublished' : 'published',
+			hasPendingChanges: server.draftVersionId !== server.publishedVersionId,
+			publishedVersionNumber: server.publishedVersionNumber,
+			draftVersionId: server.draftVersionId,
+		},
+		createdAt: server.createdAt.toISOString(),
+		updatedAt: server.updatedAt.toISOString(),
+	};
+}
+
+/**
+ * The builder actions on servers. The REST controllers check the project scopes, and later the
+ * Assistant tool calls the same methods.
+ */
+@Service()
+export class McpServersService {
+	constructor(
+		private readonly servers: McpServerRepository,
+		private readonly tools: McpServerToolRepository,
+		private readonly connections: McpServerConnectionRepository,
+		private readonly projectScopeService: ProjectScopeService,
+		private readonly events: EventService,
+		private readonly resources: McpServerProtectedResource,
+		private readonly refreshTokens: RefreshTokenPort,
+		private readonly drafts: McpServerDraftsService,
+		private readonly publishing: McpServerPublishService,
+		private readonly files: McpServerFilePort,
+	) {}
+
+	async create(
+		projectId: string,
+		dto: CreateMcpServerDto,
+		actor: McpServerActor,
+	): Promise<McpServerResponse> {
+		const created = await this.withFailureEvent('create_server', actor, {}, async () => {
+			if (!(await this.servers.projectExists(projectId))) {
+				throw new NotFoundError('Project not found');
+			}
+			const server = await this.drafts.create({
+				projectId,
+				name: dto.name,
+				slug: dto.slug,
+				description: dto.description,
+				createdById: actor.userId,
+			});
+			// A slug is free again after its project is deleted. Grants for the old server must not
+			// reach the new one.
+			await this.refreshTokens.deleteForResource(this.resources.serverUrl(server));
+			this.events.emit('mcp-server-created', { ...actor, serverId: server.id, projectId });
+			return server;
+		});
+		// The server is saved. A failed read of the response is not a failed builder action.
+		return await this.withProject(created);
+	}
+
+	async list(projectId: string, user: User): Promise<McpServerListItem[]> {
+		if (!(await this.servers.projectExists(projectId))) {
+			throw new NotFoundError('Project not found');
+		}
+		const canRead = await this.projectScopeService.hasScopes(user, projectId, ['mcpServer:read']);
+		return await this.toListItems(await this.servers.listInProjects([projectId]), () => canRead);
+	}
+
+	/** The servers of each project in which the user has the scope `mcpServer:list`. */
+	async listForUser(user: User): Promise<McpServerListItem[]> {
+		const [projectIds, readableProjectIds] = await Promise.all([
+			this.projectScopeService.getProjectIds(user, ['mcpServer:list']),
+			this.projectScopeService.getProjectIds(user, ['mcpServer:read']),
+		]);
+		// `null` means a global scope: the user can read the servers of every project.
+		const readable = readableProjectIds === null ? null : new Set(readableProjectIds);
+		return await this.toListItems(
+			await this.servers.listInProjects(projectIds),
+			(projectId) => readable === null || readable.has(projectId),
+		);
+	}
+
+	async get(projectId: string, serverId: string): Promise<McpServerResponse> {
+		return await this.withProject(await this.find(projectId, serverId));
+	}
+
+	/** Publishes the draft that the dialog showed. See `McpServerPublishService.publish`. */
+	async publish(
+		projectId: string,
+		serverId: string,
+		dto: PublishMcpServerDto,
+		actor: McpServerActor,
+	): Promise<McpServerResponse> {
+		return await this.withProject(await this.publishing.publish(projectId, serverId, dto, actor));
+	}
+
+	async update(
+		projectId: string,
+		serverId: string,
+		dto: UpdateMcpServerDto,
+		actor: McpServerActor,
+	): Promise<McpServerResponse> {
+		const action: McpServerBuilderAction = dto.slug !== undefined ? 'change_url' : 'update_server';
+		const updated = await this.withFailureEvent(action, actor, { serverId }, async () => {
+			if (dto.name === undefined && dto.description === undefined && dto.slug === undefined) {
+				throw new BadRequestError('Give a name, a description, or a URL to change.');
+			}
+			if (dto.expectedSlug !== undefined && dto.slug === undefined) {
+				throw new BadRequestError('Send expectedSlug only when changing the URL.');
+			}
+			if (!this.isServerId(serverId)) throw new McpServerNotFoundError();
+
+			const { slug, expectedSlug, draftVersionId, name, description } = dto;
+			const current = await this.find(projectId, serverId);
+			// The save checks both again under the lock. These checks only stop a stale no-op.
+			if (expectedSlug !== undefined && expectedSlug !== current.slug) {
+				throw new McpServerUrlChangedError();
+			}
+			if (draftVersionId !== undefined && draftVersionId !== current.draftVersionId) {
+				throw new McpServerDraftChangedError();
+			}
+			// A field with its current value is no change, so a save with only such fields writes nothing.
+			const slugChanged = slug !== undefined && slug !== current.slug;
+			const nameChanged = name !== undefined && name !== current.name;
+			const descriptionChanged = description !== undefined && description !== current.description;
+			const updatedFields: McpServerUpdatedField[] = [
+				...(nameChanged ? (['name'] as const) : []),
+				...(descriptionChanged ? (['description'] as const) : []),
+			];
+			if (!slugChanged && updatedFields.length === 0) return current;
+
+			// A URL change goes to the draft. The publish moves the server URL and ends the connections.
+			const { server } = await this.drafts.save(projectId, serverId, {
+				seenDraftVersionId: draftVersionId,
+				expectedSlug,
+				userId: actor.userId,
+				changes: {
+					...(nameChanged && { name }),
+					...(descriptionChanged && { description }),
+					...(slugChanged && { slug }),
+				},
+			});
+
+			if (updatedFields.length > 0) {
+				this.events.emit('mcp-server-updated', {
+					...actor,
+					serverId: server.id,
+					fields: updatedFields,
+				});
+			}
+
+			return server;
+		});
+		// The change is saved. A failed read of the response is not a failed builder action.
+		return await this.withProject(updated);
+	}
+
+	/** Also deletes the refresh tokens of the server at once, so no client keeps a way back in. */
+	async delete(projectId: string, serverId: string, actor: McpServerActor): Promise<void> {
+		await this.withFailureEvent('delete_server', actor, { serverId }, async () => {
+			const server = await this.find(projectId, serverId);
+			// Count before the delete, so a failed count does not report a deleted server as failed.
+			const toolCounts = await this.tools.countByVersions([server.versionId]);
+			// The tokens go first. If their delete fails, the server stays and a retry works.
+			const publishedUrl = this.resources.publishedUrl(server);
+			if (publishedUrl !== null) await this.refreshTokens.deleteForResource(publishedUrl);
+			if (!(await this.servers.softDelete(projectId, server.id))) {
+				throw new McpServerNotFoundError();
+			}
+			// The soft delete keeps the server row, so no cascade deletes the files.
+			await this.files.deleteAll({ projectId, serverId: server.id });
+			const serverAgeSeconds =
+				server.createdAt instanceof Date
+					? Math.max(0, Math.floor((Date.now() - server.createdAt.getTime()) / 1000))
+					: 0;
+			this.events.emit('mcp-server-deleted', {
+				...actor,
+				serverId,
+				projectId,
+				serverAgeSeconds,
+				toolCount: toolCounts?.get(server.versionId) ?? 0,
+			});
+		});
+	}
+
+	/**
+	 * Slugs are unique on the instance, so the check looks at the servers of all projects. With
+	 * `server`, a slug that this server reserved earlier is available to it again.
+	 */
+	async slugAvailability(
+		slug: string,
+		server?: { projectId: string; serverId: string },
+	): Promise<McpServerSlugAvailability> {
+		const owner = server ? await this.find(server.projectId, server.serverId) : undefined;
+		const status = await this.servers.slugStatus(slug, owner?.id);
+		return status === 'free'
+			? { available: true, reason: null }
+			: { available: false, reason: status };
+	}
+
+	private async withFailureEvent<T>(
+		action: McpServerBuilderAction,
+		actor: McpServerActor,
+		meta: { serverId?: string },
+		fn: () => Promise<T>,
+	): Promise<T> {
+		try {
+			return await fn();
+		} catch (error) {
+			const { errorReason, errorName } = classifyMcpServerBuilderError(error);
+			this.events.emit('mcp-server-builder-action-failed', {
+				...actor,
+				action,
+				errorReason,
+				errorName,
+				// The id comes from the request path. Send only a valid id, never other text.
+				...(meta.serverId !== undefined &&
+					this.isServerId(meta.serverId) && { serverId: meta.serverId }),
+			});
+			throw error;
+		}
+	}
+
+	private async find(projectId: string, serverId: string): Promise<McpServerRecord> {
+		const server = this.isServerId(serverId)
+			? await this.servers.findInProject(projectId, serverId)
+			: null;
+		if (!server) throw new McpServerNotFoundError();
+		return server;
+	}
+
+	// An id that is not a UUID cannot exist, and Postgres refuses it in a uuid column.
+	private isServerId(serverId: string) {
+		return mcpServerSchema.shape.id.safeParse(serverId).success;
+	}
+
+	private async withProject(server: McpServerRecord): Promise<McpServerResponse> {
+		const [response] = await this.toResponses([server]);
+		// A server row always has its project row: a project delete also deletes its servers.
+		if (!response)
+			throw new UnexpectedError('MCP server has no project', { extra: { serverId: server.id } });
+		return response;
+	}
+
+	private async toResponses(servers: McpServerRecord[]): Promise<McpServerResponse[]> {
+		const rows = await this.servers.withProjects(servers);
+		return rows.map(({ server, project }) => toResponse(server, project));
+	}
+
+	/**
+	 * The counts need `mcpServer:read`, as on the detail route. A custom role can grant
+	 * `mcpServer:list` without it: such a user gets `null` for every count. The list sends counts
+	 * only. The card loads the items from the detail route when the person opens the pill.
+	 */
+	private async toListItems(
+		servers: McpServerRecord[],
+		canRead: (projectId: string) => boolean,
+	): Promise<McpServerListItem[]> {
+		if (servers.length === 0) return [];
+		const readableServers = servers.filter((server) => canRead(server.projectId));
+		const readableIds = readableServers.map((server) => server.id);
+		const [rows, toolCounts, fileCounts, connectionCounts] = await Promise.all([
+			this.servers.withProjects(servers),
+			this.tools.countByVersions(readableServers.map((server) => server.versionId)),
+			this.files.countByServers(readableIds),
+			this.connections.countActiveByServers(readableIds),
+		]);
+		return rows.map(({ server, project }) => {
+			const readable = canRead(server.projectId);
+			return {
+				...toResponse(server, project),
+				toolCount: readable ? (toolCounts.get(server.versionId) ?? 0) : null,
+				fileCount: readable ? (fileCounts.get(server.id) ?? 0) : null,
+				connectionCount: readable ? (connectionCounts.get(server.id) ?? 0) : null,
+			};
+		});
+	}
+}

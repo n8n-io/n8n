@@ -25,14 +25,25 @@ vi.mock('@n8n/design-system', async (importOriginal) => {
 				<div>
 					<div data-test-id="select-trigger" :data-disabled="disabled"><slot /></div>
 					<ul>
-						<template v-for="item in items" :key="item.value || item.label">
-							<li v-if="item.value">
+						<template v-for="entry in items" :key="entry.value || entry.label">
+							<template v-if="entry.items">
+								<li v-for="item in entry.items" :key="item.value">
+									<button
+										:data-test-id="'role-' + item.value"
+										:disabled="item.disabled"
+										@click="!item.disabled && $emit('update:modelValue', item.value)"
+									>
+										<slot name="item" :item="item" />
+									</button>
+								</li>
+							</template>
+							<li v-else-if="entry.value">
 								<button
-									:data-test-id="'role-' + item.value"
-									:disabled="item.disabled"
-									@click="!item.disabled && $emit('update:modelValue', item.value)"
+									:data-test-id="'role-' + entry.value"
+									:disabled="entry.disabled"
+									@click="!entry.disabled && $emit('update:modelValue', entry.value)"
 								>
-									<slot name="item" :item="item" />
+									<slot name="item" :item="entry" />
 								</button>
 							</li>
 						</template>
@@ -49,15 +60,14 @@ vi.mock('@n8n/design-system', async (importOriginal) => {
 });
 
 // Stub out heavy sub-components that rely on router / dialogs.
-vi.mock('@/features/roles/components/RoleHoverPopover.vue', () => ({
-	default: { name: 'RoleHoverPopover', template: '<div><slot /></div>' },
-}));
-vi.mock('@/features/roles/components/RoleContactAdminModal.vue', () => ({
-	default: { name: 'RoleContactAdminModal', template: '<div />' },
-}));
-vi.mock('@/features/roles/components/CustomRolesUpgradeModal.vue', () => ({
-	default: { name: 'CustomRolesUpgradeModal', template: '<div />' },
-}));
+const roleComponentStubs = {
+	RoleHoverPopover: { template: '<div><slot /></div>' },
+	RoleContactAdminModal: { template: '<div />' },
+	CustomRolesUpgradeModal: {
+		props: { modelValue: { type: Boolean, default: false } },
+		template: '<div data-test-id="upgrade-modal" :data-open="String(modelValue)" />',
+	},
+};
 
 // Permission checks are scope-based; grant all scopes by default so the editable UI renders.
 vi.mock('@/app/utils/rbac/permissions', () => ({
@@ -132,6 +142,7 @@ describe('SettingsUsersRoleCell', () => {
 		vi.mocked(hasPermission).mockReturnValue(true);
 		renderComponent = createComponentRenderer(SettingsUsersRoleCell, {
 			pinia: pinia(),
+			global: { stubs: roleComponentStubs },
 			props: { data: mockUser },
 		});
 	});
@@ -202,6 +213,66 @@ describe('SettingsUsersRoleCell', () => {
 			await user.click(screen.getByTestId(`role-${UNLICENSED_ROLE_SLUG}`));
 
 			expect(emitted()['update:role']).toBeUndefined();
+		});
+	});
+
+	describe('chat user role licensing', () => {
+		const piniaWithChatUser = (chatUserLicensed: boolean) =>
+			createTestingPinia({
+				initialState: {
+					settings: {
+						settings: {
+							activeModules: ['chat-hub'],
+						},
+						moduleSettings: {
+							'chat-hub': { enabled: true },
+						},
+					},
+					roles: {
+						roles: {
+							global: [
+								...globalRoles,
+								makeRole({
+									slug: ROLE.ChatUser,
+									displayName: 'Chat User',
+									licensed: chatUserLicensed,
+								}),
+							],
+							project: [],
+							credential: [],
+							workflow: [],
+							secretsProviderConnection: [],
+						},
+					},
+				},
+			});
+
+		it('should open upgrade modal and not emit "update:role" when selecting unlicensed Chat User', async () => {
+			const { emitted } = renderComponent({ pinia: piniaWithChatUser(false) });
+			const user = userEvent.setup();
+
+			await user.click(screen.getByTestId(`role-${ROLE.ChatUser}`));
+
+			expect(emitted()['update:role']).toBeUndefined();
+			expect(
+				screen
+					.getAllByTestId('upgrade-modal')
+					.some((el) => el.getAttribute('data-open') === 'true'),
+			).toBe(true);
+		});
+
+		it('should emit "update:role" when selecting licensed Chat User', async () => {
+			const { emitted } = renderComponent({ pinia: piniaWithChatUser(true) });
+			const user = userEvent.setup();
+
+			await user.click(screen.getByTestId(`role-${ROLE.ChatUser}`));
+
+			expect(emitted()['update:role']).toEqual([[{ role: ROLE.ChatUser, userId: '1' }]]);
+			expect(
+				screen
+					.getAllByTestId('upgrade-modal')
+					.some((el) => el.getAttribute('data-open') === 'true'),
+			).toBe(false);
 		});
 	});
 });

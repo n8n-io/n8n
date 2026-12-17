@@ -21,7 +21,9 @@ import {
 	addReplyMarkup,
 	apiRequest,
 	createSendAndWaitMessageBody,
+	fileUrl,
 	getPropertyName,
+	materializeRichMessageLineBreaks,
 } from './GenericFunctions';
 import { telegramHitlProperties } from './hitl/descriptions';
 import { prepareChatApproval } from './hitl/setup';
@@ -30,6 +32,7 @@ import { appendAttributionOption } from '../../utils/descriptions';
 import { configureWaitTillDate } from '../../utils/sendAndWait/configureWaitTillDate.util';
 import { sendAndWaitWebhooksDescription } from '../../utils/sendAndWait/descriptions';
 import {
+	FORM_VERSION_OVERWRITE,
 	getSendAndWaitProperties,
 	SEND_AND_WAIT_WAITING_TOOLTIP,
 } from '../../utils/sendAndWait/utils';
@@ -40,7 +43,7 @@ export class Telegram implements INodeType {
 		name: 'telegram',
 		icon: 'file:telegram.svg',
 		group: ['output'],
-		version: [1, 1.1, 1.2],
+		version: [1, 1.1, 1.2, 1.3],
 		subtitle: '={{$parameter["operation"] + ": " + $parameter["resource"]}}',
 		description: 'Sends data to Telegram',
 		defaults: {
@@ -1857,6 +1860,19 @@ export class Telegram implements INodeType {
 						default: 0,
 						description: 'Width of the video',
 					},
+					{
+						displayName: 'Protect Content',
+						name: 'protect_content',
+						type: 'boolean',
+						default: false,
+						displayOptions: {
+							hide: {
+								'/operation': ['editMessageText'],
+							},
+						},
+						description:
+							'Whether to protect the contents of the sent message from forwarding and saving',
+					},
 				],
 			},
 
@@ -1992,6 +2008,14 @@ export class Telegram implements INodeType {
 						description: 'The unique identifier of the forum topic',
 					},
 					{
+						displayName: 'Preserve Line Breaks',
+						name: 'preserveLineBreaks',
+						type: 'boolean',
+						default: false,
+						description:
+							'Whether to show each single line break in the message as a new line. Telegram ignores single line breaks by default.',
+					},
+					{
 						displayName: 'Protect Content',
 						name: 'protect_content',
 						type: 'boolean',
@@ -2039,6 +2063,7 @@ export class Telegram implements INodeType {
 					noButtonStyle: true,
 					defaultApproveLabel: '✅ Approve',
 					defaultDisapproveLabel: '❌ Decline',
+					formVersion: FORM_VERSION_OVERWRITE['n8n-nodes-base.telegram'],
 				},
 			).filter((p) => p.name !== 'subject'),
 		],
@@ -2405,10 +2430,13 @@ export class Telegram implements INodeType {
 							body.draft_id = draftId;
 						}
 
-						const format = this.getNodeParameter('richFormat', i) as string;
-						const content = this.getNodeParameter('richMessageText', i) as string;
+						const format = this.getNodeParameter('richFormat', i) as 'html' | 'markdown';
+						const text = this.getNodeParameter('richMessageText', i) as string;
 						const additionalFields = this.getNodeParameter('additionalFields', i) as IDataObject;
-						const { is_rtl, skip_entity_detection } = additionalFields;
+						const { is_rtl, skip_entity_detection, preserveLineBreaks } = additionalFields;
+						const content = preserveLineBreaks
+							? materializeRichMessageLineBreaks(text, format)
+							: text;
 
 						// InputRichMessage requires exactly one of `html` or `markdown`
 						const richMessage: IDataObject =
@@ -2511,10 +2539,10 @@ export class Telegram implements INodeType {
 							{
 								json: false,
 								encoding: null,
-								uri: `${credentials.baseUrl}/file/bot${credentials.accessToken}/${filePath}`,
 								resolveWithFullResponse: true,
 								useStream: true,
 							},
+							fileUrl(credentials.baseUrl, credentials.accessToken, filePath),
 						);
 
 						const fileName = filePath.split('/').pop() as string;

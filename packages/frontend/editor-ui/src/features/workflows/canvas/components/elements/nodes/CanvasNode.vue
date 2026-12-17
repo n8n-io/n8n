@@ -23,7 +23,7 @@ import CanvasHandleRenderer from '../handles/CanvasHandleRenderer.vue';
 import { useNodeConnections } from '@/app/composables/useNodeConnections';
 import { CanvasNodeKey } from '@/app/constants';
 import { injectCanvasRenderData } from '@/features/workflows/canvas/canvas.utils';
-import { useContextMenu } from '@/features/shared/contextMenu/composables/useContextMenu';
+import type { CanvasMenuAction } from '@/features/workflows/canvas/composables/useCanvasMenuItems';
 import type { NodeProps, XYPosition } from '@vue-flow/core';
 import { Position } from '@vue-flow/core';
 import { useCanvas } from '../../../composables/useCanvas';
@@ -36,9 +36,11 @@ import { createEventBus } from '@n8n/utils/event-bus';
 import isEqual from 'lodash/isEqual';
 import CanvasNodeTrigger from './render-types/parts/CanvasNodeTrigger.vue';
 import { CONFIGURATION_NODE_RADIUS, GRID_SIZE } from '@/app/utils/nodeViewUtils';
+import { getAgentNodeHandleOffsetCss } from '@/features/agents/utils/agentNode';
 
 type Props = NodeProps<CanvasNodeData> & {
 	readOnly?: boolean;
+	menuReadOnly?: boolean;
 	canExecute?: boolean;
 	eventBus?: EventBus<CanvasEventBusEvents>;
 	hovered?: boolean;
@@ -62,7 +64,8 @@ const emit = defineEmits<{
 	toggle: [id: string];
 	activate: [id: string, event?: MouseEvent];
 	deactivate: [id: string];
-	'open:contextmenu': [id: string, event: MouseEvent, source: 'node-button' | 'node-right-click'];
+	'open:contextmenu': [id: string, event: MouseEvent, source: 'node-right-click'];
+	'menu:action': [action: CanvasMenuAction, nodeIds: string[]];
 	update: [id: string, parameters: Record<string, unknown>];
 	'update:inputs': [id: string];
 	'update:outputs': [id: string];
@@ -70,13 +73,14 @@ const emit = defineEmits<{
 	focus: [id: string];
 	'replace:node': [id: string];
 	'add:ai': [id: string];
+	'add-nodes-to-chat': [id: string];
 }>();
 
 const style = useCssModule();
 
 const props = defineProps<Props>();
 
-const contextMenu = useContextMenu();
+const showToolbar = ref(false);
 
 const { connectingHandle, isExperimentalNdvActive } = useCanvas();
 
@@ -202,9 +206,11 @@ const createEndpointMappingFn =
 		const offsetValue =
 			position === Position.Bottom
 				? `${CONFIGURATION_NODE_RADIUS + GRID_SIZE * (3 * index)}px`
-				: isExperimentalNdvActive.value && endpoints.length === 1
-					? `${(1 + index) * (GRID_SIZE * 1.5)}px`
-					: `${(100 / (endpoints.length + 1)) * (index + 1)}%`;
+				: renderType.value === CanvasNodeRenderType.Agent
+					? getAgentNodeHandleOffsetCss(index, endpoints.length)
+					: isExperimentalNdvActive.value && endpoints.length === 1
+						? `${(1 + index) * (GRID_SIZE * 1.5)}px`
+						: `${(100 / (endpoints.length + 1)) * (index + 1)}%`;
 
 		return {
 			...endpoint,
@@ -270,8 +276,8 @@ function onDeactivate() {
 	emit('deactivate', props.id);
 }
 
-function onOpenContextMenuFromToolbar(event: MouseEvent) {
-	emit('open:contextmenu', props.id, event, 'node-button');
+function onToolbarMenuAction(action: CanvasMenuAction) {
+	emit('menu:action', action, [props.id]);
 }
 
 function onOpenContextMenuFromNode(event: MouseEvent) {
@@ -298,6 +304,10 @@ function onAddToAi(id: string) {
 	emit('add:ai', id);
 }
 
+function onAddNodesToChat(id: string) {
+	emit('add-nodes-to-chat', id);
+}
+
 function onUpdateClass({ className, add = true }: CanvasNodeEventBusEvents['update:node:class']) {
 	nodeClasses.value = add
 		? [...new Set([...nodeClasses.value, className])]
@@ -310,7 +320,7 @@ function onUpdateClass({ className, add = true }: CanvasNodeEventBusEvents['upda
 
 const id = toRef(props, 'id');
 const data = toRef(props, 'data');
-const label = toRef(props, 'label');
+const label = computed(() => props.data.label);
 const selected = toRef(props, 'selected');
 const readOnly = toRef(props, 'readOnly');
 
@@ -327,11 +337,6 @@ const hasToolbar = computed(
 	() =>
 		![CanvasNodeRenderType.AddNodes, CanvasNodeRenderType.ChoicePrompt].includes(renderType.value),
 );
-
-const showToolbar = computed(() => {
-	const target = contextMenu.target.value;
-	return contextMenu.isOpen && target?.source === 'node-button' && target.nodeId === id.value;
-});
 
 /**
  * Lifecycle
@@ -414,8 +419,10 @@ onBeforeUnmount(() => {
 
 		<CanvasNodeToolbar
 			v-else-if="hasToolbar"
+			v-model:menu-open="showToolbar"
 			data-test-id="canvas-node-toolbar"
 			:read-only="readOnly"
+			:menu-read-only="menuReadOnly"
 			:can-execute="canExecute"
 			:class="$style.canvasNodeToolbar"
 			:show-status-icons="isExperimentalNdvActive"
@@ -424,9 +431,10 @@ onBeforeUnmount(() => {
 			@toggle="onDisabledToggle"
 			@run="onRun"
 			@update="onUpdate"
-			@open:contextmenu="onOpenContextMenuFromToolbar"
+			@menu:action="onToolbarMenuAction"
 			@focus="onFocus"
 			@add:ai="onAddToAi"
+			@add-nodes-to-chat="onAddNodesToChat"
 		/>
 
 		<CanvasNodeRenderer

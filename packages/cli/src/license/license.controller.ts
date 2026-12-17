@@ -1,12 +1,14 @@
 import { CommunityRegisteredRequestDto } from '@n8n/api-types';
 import { AuthenticatedRequest } from '@n8n/db';
 import { Get, Post, RestController, GlobalScope, Body } from '@n8n/decorators';
+import { hasGlobalScope } from '@n8n/permissions';
 import type { AxiosError } from 'axios';
 import { InstanceSettings } from 'n8n-core';
 
-import { BadRequestError } from '@/errors/response-errors/bad-request.error';
+import { BadRequestError } from '@n8n/errors';
 import { LicenseRequest } from '@/requests';
-import { UrlService } from '@/services/url.service';
+import { assertPerson } from '@/utils/assert-person';
+import { UrlService } from '@n8n/backend-services';
 
 import { LicenseService } from './license.service';
 
@@ -19,13 +21,16 @@ export class LicenseController {
 	) {}
 
 	@Get('/')
-	async getLicenseData() {
-		return await this.licenseService.getLicenseData();
+	async getLicenseData(req: AuthenticatedRequest) {
+		const includeRenewalError = hasGlobalScope(req.user, 'license:manage');
+		return await this.licenseService.getLicenseData({ includeRenewalError });
 	}
 
 	@Post('/enterprise/request_trial')
 	@GlobalScope('license:manage')
 	async requestEnterpriseTrial(req: AuthenticatedRequest) {
+		assertPerson(req.user);
+
 		try {
 			await this.licenseService.requestEnterpriseTrial(req.user);
 		} catch (error: unknown) {
@@ -61,6 +66,7 @@ export class LicenseController {
 	async activateLicense(req: LicenseRequest.Activate) {
 		const { activationKey, eulaUri } = req.body;
 		if (eulaUri) {
+			assertPerson(req.user);
 			await this.licenseService.activateLicense(activationKey, eulaUri, req.user.email);
 		} else {
 			await this.licenseService.activateLicense(activationKey);

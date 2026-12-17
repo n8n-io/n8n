@@ -2,8 +2,8 @@ import { SecurityConfig } from '@n8n/config';
 import { Command } from '@n8n/decorators';
 import { Container } from '@n8n/di';
 import { ensureError } from '@n8n/utils/errors/ensure-error';
-import { UserError } from 'n8n-workflow';
-import z from 'zod';
+import { UserError } from '@n8n/errors';
+import z from 'zod/v3';
 
 import { RISK_CATEGORIES } from '@/security-audit/constants';
 import type { Risk } from '@/security-audit/types';

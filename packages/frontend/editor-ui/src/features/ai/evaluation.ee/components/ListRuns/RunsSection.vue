@@ -4,7 +4,7 @@ import MetricsChart from './MetricsChart.vue';
 import TestRunsTable from './TestRunsTable.vue';
 import { N8nPagination } from '@n8n/design-system';
 import { useI18n } from '@n8n/i18n';
-import { VIEWS } from '@/app/constants';
+import { VIEWS } from '@n8n/frontend-constants/views';
 import { convertToDisplayDate } from '@/app/utils/formatters/dateFormatter';
 import { computed, ref, watch } from 'vue';
 import { useRouter } from 'vue-router';
@@ -80,7 +80,7 @@ const columns = computed(() => [
 	},
 	{
 		prop: 'runAt',
-		label: 'Run at',
+		label: locale.baseText('evaluation.listRuns.runAt'),
 		sortable: true,
 		showOverflowTooltip: true,
 		formatter: (row: TestRunRecord) => {
@@ -122,11 +122,11 @@ const handleRowClick = (row: TestRunRecord) => {
 		<N8nPagination
 			v-if="showPagination"
 			:class="$style.pagination"
-			layout="prev, pager, next"
-			:current-page="currentPage"
-			:page-size="pageSize"
+			v-model:page="currentPage"
+			:items-per-page="pageSize"
 			:total="runs.length"
-			@update:current-page="currentPage = $event"
+			:show-total="false"
+			:show-sizes="false"
 		/>
 	</div>
 </template>

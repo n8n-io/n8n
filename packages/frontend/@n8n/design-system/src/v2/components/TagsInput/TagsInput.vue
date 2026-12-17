@@ -1,8 +1,11 @@
 <script setup lang="ts">
-import { reactivePick } from '@vueuse/core';
-import { computed, useCssModule, useTemplateRef } from 'vue';
+import { reactiveOmit, reactivePick } from '@vueuse/core';
+import { computed, useAttrs, useCssModule, useTemplateRef, type AriaAttributes } from 'vue';
 
 import Icon from '@n8n/design-system/components/N8nIcon/Icon.vue';
+import { useI18n } from '@n8n/design-system/composables/useI18n';
+
+import { fieldControlIconSize } from '../../utils/fieldIconSize';
 
 import {
 	TagsInputInput,
@@ -11,10 +14,11 @@ import {
 	TagsInputItemText,
 	TagsInputRoot,
 	useForwardPropsEmits,
+	type TagsInputRootProps,
 } from './reka-ui';
 import type {
 	TagsInputEmits,
-	TagsInputProps,
+	TagsInputOwnProps,
 	TagsInputSizes,
 	TagsInputSlots,
 	TagsInputValue,
@@ -22,13 +26,43 @@ import type {
 
 defineOptions({ inheritAttrs: false });
 
-const $style = useCssModule();
+function toAriaBoolean(value: unknown): AriaAttributes['aria-required'] {
+	if (value === '') return true;
+	return typeof value === 'boolean' || value === 'true' || value === 'false' ? value : undefined;
+}
 
-const props = withDefaults(defineProps<TagsInputProps>(), {
+const attrs = useAttrs();
+function getInputAttrs(): Pick<
+	AriaAttributes,
+	'aria-invalid' | 'aria-labelledby' | 'aria-describedby' | 'aria-required'
+> {
+	const invalid = attrs['aria-invalid'];
+	const labelledBy = attrs['aria-labelledby'];
+	const describedBy = attrs['aria-describedby'];
+	return {
+		'aria-invalid':
+			invalid === 'grammar' || invalid === 'spelling' ? invalid : toAriaBoolean(invalid),
+		'aria-labelledby': typeof labelledBy === 'string' ? labelledBy : undefined,
+		'aria-describedby': typeof describedBy === 'string' ? describedBy : undefined,
+		'aria-required': toAriaBoolean(attrs['aria-required']),
+	};
+}
+const rootAttrs = reactiveOmit(attrs, [
+	'aria-invalid',
+	'aria-labelledby',
+	'aria-describedby',
+	'aria-required',
+]);
+
+const $style = useCssModule();
+const { t } = useI18n();
+
+const props = withDefaults(defineProps<TagsInputOwnProps & TagsInputRootProps<TagsInputValue>>(), {
 	placeholder: 'Add a tag...',
 	size: 'large',
 	delimiter: ',',
 	disabled: false,
+	embedded: false,
 });
 
 const emit = defineEmits<TagsInputEmits>();
@@ -42,6 +76,8 @@ const sizes: Record<TagsInputSizes, string> = {
 	large: $style.large,
 	xlarge: $style.xlarge,
 };
+
+const deleteIconSize = computed(() => fieldControlIconSize[props.size]);
 
 const rootRef = useTemplateRef<HTMLElement>('root');
 
@@ -153,19 +189,20 @@ function getInputClass(isEmpty: boolean): string {
 </script>
 
 <template>
-	<div ref="root" :class="[$style.root, sizes[props.size]]">
+	<div ref="root" :class="[props.embedded ? $style.embedded : $style.root, sizes[props.size]]">
 		<TagsInputRoot
-			v-bind="{ ...$attrs, ...rootProps }"
+			v-bind="{ ...rootAttrs, ...rootProps }"
 			:display-value="getDisplayValue"
-			:class="$style.tags"
+			:class="[$style.tags, props.embedded && $style.tagsEmbedded]"
 			@invalid="onInvalid"
 		>
-			<template #default="{ modelValue }">
+			<template #default="{ modelValue: tags }">
 				<TagsInputItem
-					v-for="(tag, index) in modelValue"
+					v-for="(tag, index) in tags"
 					:key="getTagKey(tag, index)"
 					:value="tag"
 					:class="$style.tag"
+					data-test-id="tags-input-tag"
 				>
 					<slot
 						name="tag"
@@ -176,30 +213,42 @@ function getInputClass(isEmpty: boolean): string {
 						:ui="{ text: $style.tagText, delete: $style.tagDelete }"
 					>
 						<TagsInputItemText :class="$style.tagText" />
-						<TagsInputItemDelete :class="$style.tagDelete" :disabled="props.disabled">
-							<Icon icon="x" size="small" />
+						<TagsInputItemDelete as-child :disabled="props.disabled" @mousedown.prevent>
+							<button
+								type="button"
+								:class="$style.tagDelete"
+								tabindex="-1"
+								:disabled="props.disabled"
+								aria-labelledby=""
+								:aria-label="t('tagsInput.removeTag', { tag: getDisplayValue(tag) })"
+							>
+								<Icon icon="x" :size="deleteIconSize" />
+							</button>
 						</TagsInputItemDelete>
 					</slot>
 				</TagsInputItem>
 
 				<slot
+					v-bind="getInputAttrs()"
 					:id="props.id"
 					name="input"
-					:placeholder="modelValue.length ? '' : props.placeholder"
+					:placeholder="tags.length ? '' : props.placeholder"
 					:auto-focus="props.autoFocus"
 					:disabled="props.disabled"
-					:class="getInputClass(modelValue.length === 0)"
+					:class="getInputClass(tags.length === 0)"
 				>
 					<TagsInputInput
+						v-bind="getInputAttrs()"
 						:id="props.id"
-						:class="getInputClass(modelValue.length === 0)"
-						:placeholder="modelValue.length ? '' : props.placeholder"
+						:class="getInputClass(tags.length === 0)"
+						:placeholder="tags.length ? '' : props.placeholder"
 						:auto-focus="props.autoFocus"
 						:disabled="props.disabled"
 					/>
 				</slot>
 			</template>
 		</TagsInputRoot>
+		<slot name="trailing" />
 	</div>
 </template>
 
@@ -207,13 +256,19 @@ function getInputClass(isEmpty: boolean): string {
 @use '@n8n/design-system/css/mixins/focus';
 @use '@n8n/design-system/css/mixins/input' as input-mixin;
 
-.root {
+.root,
+.embedded {
 	@include input-mixin.size-variables('large');
 	@include input-mixin.theme-variables(var(--border-color));
 
 	--tags-input--gap: calc(var(--tags-input--padding) - 1px);
 	--tag--height: calc(var(--input--height) - 2 * var(--tags-input--padding));
+	--tag--gap: var(--spacing--4xs);
+	--tag--delete--size: max(var(--height--4xs), calc(var(--tag--height) - 2 * var(--spacing--4xs)));
+	--tag--padding-inline-end: calc((var(--tag--height) - var(--tag--delete--size) - 2px) / 2);
+}
 
+.root {
 	display: flex;
 	flex: 1;
 	width: 100%;
@@ -230,6 +285,10 @@ function getInputClass(isEmpty: boolean): string {
 	font-size: var(--input--font-size);
 
 	@include focus.focus-within-ring;
+
+	&:has(input[aria-invalid='true']) {
+		@include input-mixin.invalid-variables;
+	}
 
 	&:not(:has([data-disabled])):hover:not(:focus-within) {
 		cursor: text;
@@ -250,15 +309,20 @@ function getInputClass(isEmpty: boolean): string {
 	}
 }
 
+.embedded {
+	display: flex;
+	width: 100%;
+}
+
 .mini {
 	@include input-mixin.size-variables('mini');
 
 	--tags-input--padding: var(--spacing--4xs);
 	--tags-input--input--padding-inline-start: var(--spacing--5xs);
-	--tag--padding: 0 var(--spacing--5xs) 1px var(--spacing--4xs);
+	--tag--padding-block-end: 1px;
+	--tag--padding: 0 var(--tag--padding-inline-end) 0 var(--spacing--4xs);
 	--tag--radius: var(--radius--4xs);
 	--tag--font-size: var(--font-size--3xs);
-	--tag--delete--offset: 1px;
 }
 
 .small {
@@ -266,10 +330,10 @@ function getInputClass(isEmpty: boolean): string {
 
 	--tags-input--padding: var(--spacing--4xs);
 	--tags-input--input--padding-inline-start: var(--spacing--4xs);
-	--tag--padding: 0 var(--spacing--4xs) var(--spacing--5xs) var(--spacing--3xs);
+	--tag--padding-block-end: var(--spacing--5xs);
+	--tag--padding: 0 var(--tag--padding-inline-end) 0 var(--spacing--3xs);
 	--tag--radius: var(--radius--4xs);
 	--tag--font-size: var(--font-size--2xs);
-	--tag--delete--offset: 2px;
 }
 
 .medium {
@@ -277,10 +341,10 @@ function getInputClass(isEmpty: boolean): string {
 
 	--tags-input--padding: var(--spacing--4xs);
 	--tags-input--input--padding-inline-start: var(--spacing--4xs);
-	--tag--padding: 0 var(--spacing--4xs) var(--spacing--5xs) var(--spacing--3xs);
+	--tag--padding-block-end: var(--spacing--5xs);
+	--tag--padding: 0 var(--tag--padding-inline-end) 0 var(--spacing--3xs);
 	--tag--radius: var(--radius--4xs);
 	--tag--font-size: var(--font-size--2xs);
-	--tag--delete--offset: var(--spacing--5xs);
 }
 
 .large {
@@ -288,10 +352,10 @@ function getInputClass(isEmpty: boolean): string {
 
 	--tags-input--padding: var(--spacing--4xs);
 	--tags-input--input--padding-inline-start: var(--spacing--3xs);
-	--tag--padding: 0 var(--spacing--4xs) var(--spacing--5xs) var(--spacing--3xs);
+	--tag--padding-block-end: var(--spacing--5xs);
+	--tag--padding: 0 var(--tag--padding-inline-end) 0 var(--spacing--3xs);
 	--tag--radius: var(--radius--3xs);
 	--tag--font-size: var(--font-size--xs);
-	--tag--delete--offset: var(--spacing--5xs);
 }
 
 .xlarge {
@@ -299,10 +363,10 @@ function getInputClass(isEmpty: boolean): string {
 
 	--tags-input--padding: var(--spacing--4xs);
 	--tags-input--input--padding-inline-start: var(--spacing--2xs);
-	--tag--padding: 0 var(--spacing--4xs) var(--spacing--5xs) var(--spacing--2xs);
+	--tag--padding-block-end: var(--spacing--5xs);
+	--tag--padding: 0 var(--tag--padding-inline-end) 0 var(--spacing--2xs);
 	--tag--radius: var(--radius--3xs);
 	--tag--font-size: var(--font-size--xs);
-	--tag--delete--offset: var(--spacing--5xs);
 }
 
 .tags {
@@ -319,10 +383,14 @@ function getInputClass(isEmpty: boolean): string {
 	overflow: auto;
 }
 
+.tagsEmbedded {
+	padding: 0;
+}
+
 .tag {
 	display: inline-flex;
 	align-items: center;
-	gap: var(--spacing--5xs);
+	gap: var(--tag--gap);
 	max-width: 100%;
 	min-width: 0;
 	height: var(--tag--height);
@@ -337,8 +405,8 @@ function getInputClass(isEmpty: boolean): string {
 
 	&[data-state='active'],
 	&[aria-current='true'] {
-		background-color: var(--tag--color--background--hover);
-		border-color: var(--tag--border-color--hover);
+		background-color: var(--tag--color--background--active);
+		border-color: var(--tag--border-color--active);
 	}
 }
 
@@ -348,6 +416,7 @@ function getInputClass(isEmpty: boolean): string {
 	text-overflow: ellipsis;
 	white-space: nowrap;
 	line-height: normal;
+	padding-block-end: var(--tag--padding-block-end);
 }
 
 .tagDelete {
@@ -355,17 +424,26 @@ function getInputClass(isEmpty: boolean): string {
 	align-items: center;
 	justify-content: center;
 	flex-shrink: 0;
+	width: var(--tag--delete--size);
+	height: var(--tag--delete--size);
 	padding: 0;
 	border: none;
-	border-radius: var(--radius--full);
+	border-radius: var(--radius--4xs);
 	background: transparent;
 	color: var(--icon-color);
 	cursor: pointer;
-	margin-top: var(--tag--delete--offset);
 
-	&:hover,
-	&:focus {
+	@media (hover: hover) {
+		&:hover {
+			background-color: var(--background--hover);
+			color: var(--icon-color--strong);
+		}
+	}
+
+	&:focus,
+	&:focus-visible {
 		outline: none;
+		background-color: var(--background--hover);
 		color: var(--icon-color--strong);
 	}
 

@@ -1,4 +1,4 @@
-import type { DataTableUserOperations } from '@/modules/data-table/data-table-proxy.service';
+import type { DataTableUserOperations } from '@n8n/backend-module-data-table';
 
 import { createTelemetry, user } from './test-utils';
 import { createCreateDataTableTool } from '../../tools/data-table';
@@ -84,7 +84,8 @@ describe('create_data_table MCP tool', () => {
 		});
 
 		expect(result.isError).toBe(true);
-		expect(result.structuredContent).toEqual({ error: 'Duplicate name' });
+		expect(result.structuredContent).toBeUndefined();
+		expect(result.content).toEqual([{ type: 'text', text: 'Duplicate name' }]);
 	});
 
 	test('tracks telemetry on success', async () => {

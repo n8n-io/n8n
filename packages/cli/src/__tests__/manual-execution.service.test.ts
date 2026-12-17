@@ -1,7 +1,13 @@
 import { TOOL_EXECUTOR_NODE_NAME } from '@n8n/constants';
 import * as core from 'n8n-core';
-import { DirectedGraph, recreateNodeExecutionStack, WorkflowExecute } from 'n8n-core';
-import { NodeHelpers, UserError } from 'n8n-workflow';
+import {
+	DirectedGraph,
+	recreateNodeExecutionStack,
+	type StorageConfig,
+	WorkflowExecute,
+} from 'n8n-core';
+import { NodeHelpers } from 'n8n-workflow';
+import { UserError } from '@n8n/errors';
 import type {
 	Workflow,
 	IWorkflowExecutionDataProcess,
@@ -26,7 +32,10 @@ import { ManualExecutionService } from '@/manual-execution.service';
 vi.mock('n8n-core');
 
 describe('ManualExecutionService', () => {
-	const manualExecutionService = new ManualExecutionService(mock());
+	const manualExecutionService = new ManualExecutionService(
+		mock(),
+		mock<StorageConfig>({ modeTag: 'fs' }),
+	);
 
 	describe('getExecutionStartNode', () => {
 		it('Should return undefined', () => {
@@ -60,12 +69,9 @@ describe('ManualExecutionService', () => {
 			expect(executionStartNode?.name).toEqual('node2');
 		});
 
-		it('Should return triggerToStartFrom trigger node', () => {
+		it.each([true, false])('returns the selected trigger when pinned data is %s', (pinned) => {
 			const data = mock<IWorkflowExecutionDataProcess>({
-				pinData: {
-					node1: [mock<INodeExecutionData>()],
-					node2: [mock<INodeExecutionData>()],
-				},
+				pinData: pinned ? { node3: [mock<INodeExecutionData>()] } : undefined,
 				triggerToStartFrom: { name: 'node3' },
 			});
 			const workflow = mock<Workflow>({
@@ -130,7 +136,7 @@ describe('ManualExecutionService', () => {
 			vi.resetAllMocks();
 		});
 
-		it('should correctly process triggerToStartFrom data when data.triggerToStartFrom.data is present', async () => {
+		it.each([false, true])('records the supplied trigger (%s)', async (triggerOnly) => {
 			const mockTriggerData = mock<ITaskData>();
 			const startNodeName = 'startNode';
 			const triggerNodeName = 'triggerNode';
@@ -141,6 +147,7 @@ describe('ManualExecutionService', () => {
 				},
 				startNodes: [{ name: startNodeName }],
 				executionMode: 'manual',
+				destinationNode: triggerOnly ? { nodeName: triggerNodeName, mode: 'inclusive' } : undefined,
 				pinData: undefined,
 			});
 
@@ -148,6 +155,8 @@ describe('ManualExecutionService', () => {
 			const workflow = mock<Workflow>({
 				getNode: vi.fn((name) => {
 					if (name === startNodeName) return startNode;
+					if (name === triggerNodeName)
+						return mock<INode>({ name, type: '@n8n/n8n-nodes-langchain.chatTrigger' });
 					return null;
 				}),
 			});
@@ -164,19 +173,25 @@ describe('ManualExecutionService', () => {
 				pinData,
 			);
 
-			expect(DirectedGraph.fromWorkflow).toHaveBeenCalledWith(workflow);
+			if (!triggerOnly) {
+				expect(DirectedGraph.fromWorkflow).toHaveBeenCalledWith(workflow);
 
-			expect(recreateNodeExecutionStack).toHaveBeenCalledWith(
-				mockFilteredGraph,
-				new Set([startNode]),
-				{ [triggerNodeName]: [mockTriggerData] },
-				{},
-			);
+				expect(recreateNodeExecutionStack).toHaveBeenCalledWith(
+					mockFilteredGraph,
+					new Set([startNode]),
+					{ [triggerNodeName]: [mockTriggerData] },
+					{},
+				);
+			}
 
 			expect(WorkflowExecute).toHaveBeenCalledWith(
 				additionalData,
 				data.executionMode,
 				expect.objectContaining({
+					startData: {
+						destinationNode: data.destinationNode,
+						triggerNodeType: '@n8n/n8n-nodes-langchain.chatTrigger',
+					},
 					resultData: {
 						runData: { [triggerNodeName]: [mockTriggerData] },
 						pinData,
@@ -184,11 +199,12 @@ describe('ManualExecutionService', () => {
 					executionData: {
 						contextData: {},
 						metadata: {},
-						nodeExecutionStack,
-						waitingExecution,
-						waitingExecutionSource,
+						nodeExecutionStack: triggerOnly ? [] : nodeExecutionStack,
+						waitingExecution: triggerOnly ? {} : waitingExecution,
+						waitingExecutionSource: triggerOnly ? {} : waitingExecutionSource,
 					},
 				}),
+				'fs',
 			);
 		});
 
@@ -236,10 +252,11 @@ describe('ManualExecutionService', () => {
 				additionalData,
 				data.executionMode,
 				expect.objectContaining({
-					startData: { destinationNode },
+					startData: { destinationNode, triggerNodeType: null },
 					resultData: expect.any(Object),
 					executionData: expect.any(Object),
 				}),
+				'fs',
 			);
 		});
 
@@ -282,6 +299,37 @@ describe('ManualExecutionService', () => {
 				triggerToStartFrom: data.triggerToStartFrom,
 				additionalRunFilterNodes: [],
 			});
+		});
+
+		it('should run a full execution with the given resume token', async () => {
+			const data = mock<IWorkflowExecutionDataProcess>({
+				executionMode: 'manual',
+				destinationNode: undefined,
+				pinData: undefined,
+				runData: undefined,
+			});
+			const workflow = mock<Workflow>({
+				getNode: vi.fn().mockReturnValue(null),
+				getTriggerNodes: vi.fn().mockReturnValue([]),
+			});
+			const additionalData = mock<IWorkflowExecuteAdditionalData>();
+
+			await manualExecutionService.runManually(
+				data,
+				workflow,
+				additionalData,
+				'test-execution-id',
+				undefined,
+				'db',
+				'stored-token',
+			);
+
+			expect(WorkflowExecute).toHaveBeenCalledWith(
+				additionalData,
+				data.executionMode,
+				expect.objectContaining({ resumeToken: 'stored-token' }),
+				'db',
+			);
 		});
 
 		it('should use execution start node when available for full execution', async () => {
@@ -459,6 +507,51 @@ describe('ManualExecutionService', () => {
 			expect(mockRunPartialWorkflow2.mock.calls[0][4]).toEqual(destinationNode);
 		});
 
+		it.each([
+			{
+				name: 'trigger reconstruction',
+				data: {
+					executionMode: 'manual' as const,
+					triggerToStartFrom: { name: 'trigger', data: mock<ITaskData>() },
+					startNodes: [{ name: 'start', sourceData: null }],
+					destinationNode: { nodeName: 'trigger', mode: 'inclusive' as const },
+				},
+			},
+			{
+				name: 'full execution',
+				data: { executionMode: 'manual' as const, runData: undefined },
+			},
+			{
+				name: 'partial execution',
+				data: {
+					executionMode: 'manual' as const,
+					runData: { start: [mock<ITaskData>()] },
+					destinationNode: { nodeName: 'destination', mode: 'inclusive' as const },
+				},
+			},
+		])('preserves binary grants during $name', async ({ data }) => {
+			const binaryDataAccess = ['binary-id'];
+			const workflow = mock<Workflow>({
+				getNode: vi.fn((name) => mock<INode>({ name, type: 'n8n-nodes-base.manualTrigger' })),
+				getTriggerNodes: vi.fn().mockReturnValue([]),
+			});
+
+			await manualExecutionService.runManually(
+				{
+					...data,
+					binaryDataAccess,
+					workflowData: mock<IWorkflowExecutionDataProcess['workflowData']>(),
+				},
+				workflow,
+				mock<IWorkflowExecuteAdditionalData>(),
+				'execution-id',
+			);
+
+			expect(vi.mocked(WorkflowExecute).mock.calls[0][2]?.binaryDataAccess).toEqual(
+				binaryDataAccess,
+			);
+		});
+
 		it('should validate nodes exist before execution', async () => {
 			const startNodeName = 'existingNode';
 			const data = mock<IWorkflowExecutionDataProcess>({
@@ -534,6 +627,7 @@ describe('ManualExecutionService', () => {
 						pinData: mockPinData,
 					}),
 				}),
+				'fs',
 			);
 		});
 		it('should call runPartialWorkflow2 with runData and empty startNodes', async () => {

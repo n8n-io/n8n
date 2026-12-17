@@ -1,14 +1,7 @@
 <script setup lang="ts">
 import { useI18n } from '@n8n/i18n';
-import {
-	N8nIcon,
-	N8nLink,
-	N8nOption,
-	N8nPreviewTag,
-	N8nSelect,
-	N8nText,
-	N8nTooltip,
-} from '@n8n/design-system';
+import { N8nIcon, N8nLink, N8nPreviewBadge, N8nText, N8nTooltip } from '@n8n/design-system';
+import { N8nOption, N8nSelect } from '@n8n/design-system/legacy';
 import { computed } from 'vue';
 import { END_USER_CREDENTIALS_DOCS_URL } from '@/app/constants';
 
@@ -69,7 +62,7 @@ function onSelect(value: string): void {
 			<N8nText size="medium" :bold="true">
 				{{ i18n.baseText('credentialEdit.credentialConfig.credentialType.title') }}
 			</N8nText>
-			<N8nPreviewTag size="small" />
+			<N8nPreviewBadge size="xxsmall" />
 			<N8nTooltip v-if="infoTip" placement="top">
 				<template #content>
 					<div>

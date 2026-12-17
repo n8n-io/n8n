@@ -4,12 +4,14 @@ import type { EditorState, SelectionRange } from '@codemirror/state';
 import { useI18n } from '@n8n/i18n';
 import { injectNDVStore } from '@/features/ndv/shared/ndv.store';
 import type { Segment } from '@/app/types/expressions';
-import { onBeforeUnmount, useTemplateRef } from 'vue';
+import { isPairedItemNotOnBranchError } from '@/app/utils/expressions';
+import { computed, inject, onBeforeUnmount, useTemplateRef } from 'vue';
+import { NdvLayerKey } from '@/app/constants/injectionKeys';
 import ExpressionOutput from './ExpressionOutput.vue';
 import OutputItemSelect from './OutputItemSelect.vue';
 import InlineExpressionTip from './InlineExpressionTip.vue';
 import { outputTheme } from './theme';
-import { useStyles } from '@/app/composables/useStyles';
+import { useStyles } from '@n8n/composables/useStyles';
 
 import { N8nPopover, N8nText } from '@n8n/design-system';
 interface InlineExpressionEditorOutputProps {
@@ -22,7 +24,7 @@ interface InlineExpressionEditorOutputProps {
 	virtualRef?: HTMLElement;
 }
 
-withDefaults(defineProps<InlineExpressionEditorOutputProps>(), {
+const props = withDefaults(defineProps<InlineExpressionEditorOutputProps>(), {
 	editorState: undefined,
 	selection: undefined,
 	isReadOnly: false,
@@ -34,6 +36,13 @@ const theme = outputTheme();
 const ndvStore = injectNDVStore();
 const contentRef = useTemplateRef('content');
 const { APP_Z_INDEXES } = useStyles();
+const ndvZIndex = inject(NdvLayerKey, undefined)?.zIndex ?? APP_Z_INDEXES.NDV;
+
+const hasPairedItemNotOnBranchError = computed(() =>
+	props.segments.some(
+		(segment) => segment.kind === 'resolvable' && isPairedItemNotOnBranchError(segment.error),
+	),
+);
 
 onBeforeUnmount(() => {
 	ndvStore.value.expressionOutputItemIndex = 0;
@@ -57,7 +66,7 @@ defineExpose({
 		:enable-slide-in="false"
 		:enable-scrolling="false"
 		:suppress-auto-focus="true"
-		:z-index="APP_Z_INDEXES.NDV + 1"
+		:z-index="ndvZIndex + 1"
 	>
 		<template #content>
 			<div ref="content" :class="[$style.dropdown, 'ignore-key-press-canvas']">
@@ -81,6 +90,7 @@ defineExpose({
 						:editor-state="editorState"
 						:selection="selection"
 						:unresolved-expression="unresolvedExpression"
+						:paired-item-not-on-branch="hasPairedItemNotOnBranchError"
 					/>
 				</div>
 			</div>
@@ -129,7 +139,7 @@ defineExpose({
 		align-items: center;
 		gap: var(--spacing--2xs);
 		color: var(--color--text--shade-1);
-		font-weight: var(--font-weight--bold);
+		font-weight: var(--font-weight--medium);
 		padding: 0 var(--spacing--2xs);
 		padding-top: var(--spacing--2xs);
 	}

@@ -76,6 +76,27 @@ describe('Test MySql V2, runQueries', () => {
 		});
 	});
 
+	// mysql2 uses a file stream only when it gets one in an options object, as Insert does for LOAD DATA
+	it.each([BATCH_MODE.SINGLE, BATCH_MODE.INDEPENDENTLY])(
+		'should send the query as a string in %s mode',
+		async (queryBatching) => {
+			const pool = createFakePool(fakeConnection);
+			const mockExecuteFns = createMockExecuteFunction({}, mySqlMockNode);
+
+			await configureQueryRunner.call(
+				mockExecuteFns,
+				{ queryBatching, nodeVersion: 2.5 },
+				pool,
+			)([{ query: 'SELECT 1', values: [] }]);
+
+			const calls: unknown[][] = [
+				...vi.mocked(pool.query).mock.calls,
+				...fakeConnection.query.mock.calls,
+			];
+			expect(calls).toEqual([['SELECT 1']]);
+		},
+	);
+
 	it('should execute in "Single" mode, should return success true', async () => {
 		const nodeOptions: IDataObject = { queryBatching: BATCH_MODE.SINGLE, nodeVersion: 2 };
 

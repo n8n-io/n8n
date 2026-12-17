@@ -6,7 +6,6 @@ import type {
 	SASLOptions,
 	ConsumerConfig,
 } from 'kafkajs';
-import { logLevel } from 'kafkajs';
 import { SchemaRegistry } from '@kafkajs/confluent-schema-registry';
 import { formatPemBlock } from '@n8n/utils/format-pem-block';
 import type {
@@ -18,17 +17,62 @@ import type {
 	INode,
 	INodeExecutionData,
 	FunctionsBase,
+	NodeEgressFilter,
 	RequestHelperFunctions,
 } from 'n8n-workflow';
 import { ensureError } from '@n8n/utils/errors/ensure-error';
-import { jsonParse, NodeOperationError, sleep, UserError } from 'n8n-workflow';
+import { scrubSecretsInText } from '@n8n/utils/scrub-secrets';
+import { raceAbort } from '@n8n/utils/race-abort';
+import { sleep } from '@n8n/utils/sleep';
+
+import type { ClientCredentialsConfig } from '../../credentials/common/client-credentials';
+import { createClientCredentialsTokenSource } from '../../credentials/common/client-credentials';
+import { getCredentialOwnRequestAllowedDomains, jsonParse, NodeOperationError } from 'n8n-workflow';
+import { OperationalError, UserError } from '@n8n/errors';
 import http from 'node:http';
 import https from 'node:https';
 import type { ConnectionOptions } from 'node:tls';
 
 // Default delay in milliseconds before retrying after a failed offset resolution.
 // This prevents rapid retry loops that could overwhelm the Kafka broker
-const DEFAULT_ERROR_RETRY_DELAY_MS = 5000;
+export const DEFAULT_ERROR_RETRY_DELAY_MS = 5000;
+
+/**
+ * Node keeps a timer's delay in a 32-bit signed integer. Anything larger
+ * overflows to a 1ms delay and only prints a process warning, so a value past
+ * this is not a long wait, it is no wait at all.
+ */
+export const MAX_TIMER_DELAY_MS = 2_147_483_647;
+
+/** True for a delay `setTimeout` would honour as written. Zero is fine. */
+function isUsableDelay(value: number): boolean {
+	return Number.isFinite(value) && value >= 0 && value <= MAX_TIMER_DELAY_MS;
+}
+
+/**
+ * A usable retry delay in milliseconds, or the default when the value is not one.
+ *
+ * Unlike a count, zero is legitimate here and means "do not wait". Everything
+ * `setTimeout` would quietly turn into no wait at all falls back instead:
+ * `NaN`, `Infinity`, a negative, and anything past the 32-bit timer limit. The
+ * pacing would otherwise disappear without anything failing. `??` alone does
+ * not catch these, since none of them is `undefined`, and a node option can
+ * arrive as any of them from an expression.
+ * @param logger - Warns when a value was supplied and had to be replaced, so
+ * the misconfiguration is visible rather than silently corrected. An absent
+ * value is not a misconfiguration and is never warned about.
+ */
+export function resolveRetryDelay(value: number | undefined, logger?: Logger): number {
+	if (value === undefined) return DEFAULT_ERROR_RETRY_DELAY_MS;
+
+	if (typeof value !== 'number' || !isUsableDelay(value)) {
+		logger?.warn(
+			`Kafka "Retry Delay on Error" of ${String(value)} cannot be used as a delay, falling back to ${DEFAULT_ERROR_RETRY_DELAY_MS}ms`,
+		);
+		return DEFAULT_ERROR_RETRY_DELAY_MS;
+	}
+	return value;
+}
 
 export interface KafkaTriggerOptions {
 	allowAutoTopicCreation?: boolean;
@@ -68,22 +112,38 @@ export interface KafkaCredentials {
 
 interface SchemaRegistryCredentials {
 	url: string;
-	authentication: 'none' | 'basicAuth';
+	authentication: 'none' | 'basicAuth' | 'oAuth2ClientCredentials';
 	username?: string;
 	password?: string;
+	tokenUrl?: string;
+	clientId?: string;
+	clientSecret?: string;
+	scope?: string;
+	sendCredentialsIn?: string;
+	allowedDomains?: string;
+	ca?: string;
+	cert?: string;
+	key?: string;
 }
 
-interface SchemaRegistryOptions {
-	host: string;
-	auth?: { username: string; password: string };
+/**
+ * What the registry connection needs: `client` goes to the constructor, `tls` to the agent,
+ * and `oauth` to the token source that signs each request.
+ */
+interface ResolvedRegistryConnection {
+	client: { host: string; auth?: { username: string; password: string } };
+	tls?: TlsMaterial;
+	oauth?: ClientCredentialsConfig;
 }
+
+type TlsMaterial = { ca?: string; cert?: string; key?: string };
 
 type ResolveOffsetMode = 'immediately' | 'onCompletion' | 'onSuccess' | 'onStatus';
 
 /**
- * Normalizes a PEM credential field and returns it as a Buffer, throwing a clear
- * error when the value is not a PEM block (the most common paste mistake) so the
- * failure surfaces at config time instead of as an opaque TLS handshake error.
+ * Normalizes a PEM credential field, throwing a clear error when the value is not
+ * a PEM block (the most common paste mistake) so the failure surfaces at config
+ * time instead of as an opaque TLS handshake error.
  *
  * The strict BEGIN/END check stays here rather than in the shared `formatPemBlock`
  * normalizer: that helper is a non-throwing, best-effort formatter used by many
@@ -92,7 +152,7 @@ type ResolveOffsetMode = 'immediately' | 'onCompletion' | 'onSuccess' | 'onStatu
  * @param value - The raw PEM string from the credential
  * @param fieldName - Human-readable field name used in the error message
  */
-function toPemBuffer(value: string, fieldName: string): Buffer {
+export function formatAndValidatePem(value: string, fieldName: string): string {
 	const formatted = formatPemBlock(value);
 	// Require a matching BEGIN/END pair with the same label — a lone BEGIN header
 	// (e.g. a truncated paste) would otherwise pass and only fail later as an
@@ -104,7 +164,39 @@ function toPemBuffer(value: string, fieldName: string): Buffer {
 				'Paste the full PEM, including the "-----BEGIN ...-----" and "-----END ...-----" lines.',
 		});
 	}
-	return Buffer.from(formatted);
+	return formatted;
+}
+
+/**
+ * Reads the three PEM credential fields, rejecting a client certificate that
+ * arrives without its private key. Shared by the broker and the Schema Registry
+ * so both refuse the same half-configured mTLS setup.
+ * @param credentials - The decrypted credential holding the PEM fields
+ * @param subject - What the fields belong to, used in the error message
+ */
+export function readTlsMaterial(credentials: TlsMaterial, subject: string): TlsMaterial {
+	const cert = credentials.cert?.trim() ? credentials.cert : undefined;
+	const key = credentials.key?.trim() ? credentials.key : undefined;
+	const ca = credentials.ca?.trim() ? credentials.ca : undefined;
+
+	// A client certificate and its private key are only meaningful together.
+	if (Boolean(cert) !== Boolean(key)) {
+		throw new UserError(
+			`${subject} mTLS needs both a client certificate and a client private key`,
+			{
+				level: 'warning',
+				description:
+					'Set both the "Client Certificate" and "Client Private Key" credential fields, or clear both.',
+			},
+		);
+	}
+
+	return { ca, cert, key };
+}
+
+/** kafkajs's `tls.ConnectionOptions` fields take Buffers, the v2 library takes strings. */
+function toPemBuffer(value: string, fieldName: string): Buffer {
+	return Buffer.from(formatAndValidatePem(value, fieldName));
 }
 
 /**
@@ -119,19 +211,8 @@ function toPemBuffer(value: string, fieldName: string): Buffer {
 export function resolveKafkaSsl(credentials: KafkaCredentials): ConnectionOptions | boolean {
 	if (!credentials.ssl) return false;
 
-	const cert = credentials.cert?.trim() ? credentials.cert : undefined;
-	const key = credentials.key?.trim() ? credentials.key : undefined;
-	const ca = credentials.ca?.trim() ? credentials.ca : undefined;
+	const { ca, cert, key } = readTlsMaterial(credentials, 'Kafka');
 	const allowUnauthorized = credentials.allowUnauthorizedCerts === true;
-
-	// A client certificate and its private key are only meaningful together.
-	if (Boolean(cert) !== Boolean(key)) {
-		throw new UserError('Kafka mTLS needs both a client certificate and a client private key', {
-			level: 'warning',
-			description:
-				'Set both the "Client Certificate" and "Client Private Key" credential fields, or clear both.',
-		});
-	}
 
 	// Nothing beyond plain server-side TLS configured: keep the boolean form so
 	// existing SSL-only and SASL credentials are completely unaffected.
@@ -152,6 +233,10 @@ export function resolveKafkaSsl(credentials: KafkaCredentials): ConnectionOption
  * @returns Kafka configuration object with authentication settings
  */
 export async function createConfig(ctx: ITriggerFunctions) {
+	// Loaded lazily so importing this module (shared with the v2 node, which runs on
+	// a different Kafka library) never pulls `kafkajs` into the runtime.
+	const { logLevel } = await import('kafkajs');
+
 	const credentials = (await ctx.getCredentials('kafka')) as KafkaCredentials;
 	const clientId = credentials.clientId;
 	const brokers = (credentials.brokers ?? '').split(',').map((item) => item.trim());
@@ -413,13 +498,26 @@ export function disconnectEventListeners(
 // error message, which can be large, so the logged message is bounded.
 const MAX_REGISTRY_ERROR_MESSAGE_LENGTH = 500;
 
-function sanitizeRegistryError(error: unknown) {
+export function sanitizeRegistryError(error: unknown) {
 	const ensured = ensureError(error);
-	const redacted = ensured.message.replace(/\/\/[^/\s]+@/g, '//***@');
+
+	// URL userinfo first, and deliberately not the shared scrubber's rule for it.
+	// Ours is greedy to the last `@`, so a password containing an unencoded `@`
+	// is removed whole. The shared pattern stops at the first `@` and would leave
+	// the tail of such a password in the log.
+	const withoutUserinfo = ensured.message.replace(/\/\/[^/\s]+@/g, '//***@');
+
+	// Then the shared scrubber, for anything the registry echoes back from a
+	// response body that our URL rule cannot see: JWTs, Authorization headers,
+	// provider API keys, `password=` style assignments.
+	const scrubbed = scrubSecretsInText(withoutUserinfo);
+
+	// Length capped last, so the cap applies to the redacted text.
 	const message =
-		redacted.length > MAX_REGISTRY_ERROR_MESSAGE_LENGTH
-			? `${redacted.slice(0, MAX_REGISTRY_ERROR_MESSAGE_LENGTH)}...`
-			: redacted;
+		scrubbed.length > MAX_REGISTRY_ERROR_MESSAGE_LENGTH
+			? `${scrubbed.slice(0, MAX_REGISTRY_ERROR_MESSAGE_LENGTH)}...`
+			: scrubbed;
+
 	return {
 		message,
 		...('status' in ensured ? { status: ensured.status } : {}),
@@ -427,16 +525,31 @@ function sanitizeRegistryError(error: unknown) {
 }
 
 /**
+ * The TLS helpers are shared with the broker path and raise a plain `UserError`. Here it
+ * becomes a node error, like every other configuration problem in this file, so the
+ * trigger can name one class instead of catching every `UserError` a helper can throw.
+ */
+function asNodeError<T>(ctx: Pick<FunctionsBase, 'getNode'>, read: () => T): T {
+	try {
+		return read();
+	} catch (error) {
+		if (!(error instanceof UserError)) throw error;
+		// Given the error itself, so the message, the description and the cause all carry over
+		throw new NodeOperationError(ctx.getNode(), error);
+	}
+}
+
+/**
  * Resolves the Confluent Schema Registry connection options, preferring a
  * selected `schemaRegistryApi` credential over the legacy URL node parameter
  * @param ctx - The execution context (node or trigger)
  * @param fallbackUrl - The `schemaRegistryUrl` node parameter, used when no credential is selected
- * @returns Options for the `SchemaRegistry` constructor
+ * @returns The constructor options and, separately, any TLS material for the agent
  */
 export async function getSchemaRegistryOptions(
 	ctx: Pick<FunctionsBase, 'getNode' | 'getCredentials'>,
 	fallbackUrl: string,
-): Promise<SchemaRegistryOptions> {
+): Promise<ResolvedRegistryConnection> {
 	const emptyConfigError = () =>
 		new NodeOperationError(
 			ctx.getNode(),
@@ -448,7 +561,7 @@ export async function getSchemaRegistryOptions(
 		if (!host) {
 			throw emptyConfigError();
 		}
-		return { host };
+		return { client: { host } };
 	}
 
 	const credentials = await ctx.getCredentials<SchemaRegistryCredentials>('schemaRegistryApi');
@@ -458,7 +571,18 @@ export async function getSchemaRegistryOptions(
 		throw emptyConfigError();
 	}
 
-	const options: SchemaRegistryOptions = { host };
+	const connection: ResolvedRegistryConnection = { client: { host } };
+
+	const tls = asNodeError(ctx, () => {
+		const { ca, cert, key } = readTlsMaterial(credentials, 'Schema Registry');
+		if (!(ca ?? cert)) return undefined;
+		return {
+			...(ca ? { ca: formatAndValidatePem(ca, 'Schema Registry CA certificate') } : {}),
+			...(cert ? { cert: formatAndValidatePem(cert, 'Schema Registry client certificate') } : {}),
+			...(key ? { key: formatAndValidatePem(key, 'Schema Registry client private key') } : {}),
+		};
+	});
+	if (tls) connection.tls = tls;
 
 	if (credentials.authentication === 'basicAuth') {
 		if (!(credentials.username && credentials.password)) {
@@ -467,10 +591,63 @@ export async function getSchemaRegistryOptions(
 				'Username and password are required for Schema Registry Basic Auth',
 			);
 		}
-		options.auth = { username: credentials.username, password: credentials.password };
+		connection.client.auth = { username: credentials.username, password: credentials.password };
 	}
 
-	return options;
+	if (credentials.authentication === 'oAuth2ClientCredentials') {
+		if (!(credentials.tokenUrl && credentials.clientId && credentials.clientSecret)) {
+			throw new NodeOperationError(
+				ctx.getNode(),
+				'Token URL, client ID and client secret are required for Schema Registry OAuth2',
+			);
+		}
+		connection.oauth = {
+			tokenUrl: credentials.tokenUrl,
+			clientId: credentials.clientId,
+			clientSecret: credentials.clientSecret,
+			scope: credentials.scope,
+			sendCredentialsIn: credentials.sendCredentialsIn,
+			allowedDomains: getCredentialOwnRequestAllowedDomains({ ...credentials }),
+		};
+	}
+
+	return connection;
+}
+
+const rejectTarget = (ctx: Pick<FunctionsBase, 'getNode'>, description: string) =>
+	new NodeOperationError(ctx.getNode(), 'Verify your Schema Registry configuration', {
+		description,
+	});
+
+/** Parses one absolute http(s) target, so a scheme the client cannot use is named as such. */
+function parseTarget(ctx: Pick<FunctionsBase, 'getNode'>, rawUrl: string, label: string): URL {
+	let parsed: URL;
+	try {
+		parsed = new URL(rawUrl);
+	} catch {
+		throw rejectTarget(ctx, `The ${label} is not a valid URL`);
+	}
+	if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') {
+		throw rejectTarget(ctx, `The ${label} must use http or https`);
+	}
+	return parsed;
+}
+
+/**
+ * Allows one parsed target, so the address the client connects to is the address
+ * the egress rules were checked against. Parsing is separate because a
+ * misconfiguration the user can see, such as http with TLS material, is worth
+ * naming before the egress rules speak.
+ */
+async function assertAllowedTarget(
+	ctx: Pick<FunctionsBase, 'getNode'>,
+	parsed: URL,
+	filter: NodeEgressFilter,
+): Promise<void> {
+	const result = await filter.validateUrl(parsed);
+	if (!result.ok) {
+		throw rejectTarget(ctx, result.error.message);
+	}
 }
 
 /**
@@ -487,48 +664,52 @@ export async function createSchemaRegistry(
 	},
 	fallbackUrl: string,
 ): Promise<SchemaRegistry> {
-	const options = await getSchemaRegistryOptions(ctx, fallbackUrl);
+	const { client, tls, oauth } = await getSchemaRegistryOptions(ctx, fallbackUrl);
 
 	const filter = ctx.helpers.getSecureEgressFilter();
-	if (!filter) {
-		// Egress filtering not configured: use the default transport unchanged.
-		return new SchemaRegistry(options);
+	const parsed = parseTarget(ctx, client.host, 'Schema Registry URL');
+
+	if (tls && parsed.protocol !== 'https:') {
+		throw rejectTarget(
+			ctx,
+			'The credential carries TLS material, so the Schema Registry URL must use https',
+		);
 	}
 
-	// Parse the configured host once. A valid registry host is an absolute
-	// http(s) URL; if it does not parse or uses an unexpected scheme, reject so
-	// the validated target always matches the target the client connects to.
-	let parsed: URL;
-	try {
-		parsed = new URL(options.host);
-	} catch {
-		throw new NodeOperationError(ctx.getNode(), 'Verify your Schema Registry configuration', {
-			description: 'The Schema Registry URL is not a valid URL',
-		});
-	}
-	if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') {
-		throw new NodeOperationError(ctx.getNode(), 'Verify your Schema Registry configuration', {
-			description: 'The Schema Registry URL must use http or https',
-		});
-	}
-
-	// Validate the target host against the configured egress rules before any
-	// request, covering direct/resolved IPs without DNS.
-	const result = await filter.validateUrl(parsed);
-	if (!result.ok) {
-		throw new NodeOperationError(ctx.getNode(), 'Verify your Schema Registry configuration', {
-			description: result.error.message,
-		});
-	}
+	await assertAllowedTarget(ctx, parsed, filter);
 
 	// Connect using the canonical href so the client re-parses the exact
 	// authority we validated, and validate the resolved addresses at connect
 	// time via the secure lookup.
 	const agent =
 		parsed.protocol === 'https:'
-			? new https.Agent({ lookup: filter.createSecureLookup() })
+			? new https.Agent({ lookup: filter.createSecureLookup(), ...tls })
 			: new http.Agent({ lookup: filter.createSecureLookup() });
-	return new SchemaRegistry({ ...options, host: parsed.href, agent });
+
+	if (!oauth) {
+		return new SchemaRegistry({ ...client, host: parsed.href, agent });
+	}
+
+	// The token endpoint is a host of its own, so the user has to allow it too.
+	const tokenUrl = parseTarget(ctx, String(oauth.tokenUrl), 'token URL');
+	await assertAllowedTarget(ctx, tokenUrl, filter);
+	const tokenSource = createClientCredentialsTokenSource({ ...oauth, tokenUrl: tokenUrl.href });
+
+	return new SchemaRegistry({
+		...client,
+		host: parsed.href,
+		agent,
+		middlewares: [
+			() => ({
+				async prepareRequest(next) {
+					const request = await next();
+					return request.enhance({
+						headers: { Authorization: `Bearer ${await tokenSource.getToken()}` },
+					});
+				},
+			}),
+		],
+	});
 }
 
 /**
@@ -544,7 +725,9 @@ export async function setSchemaRegistry(ctx: ITriggerFunctions) {
 			const schemaRegistryUrl = ctx.getNodeParameter('schemaRegistryUrl', 0) as string;
 			return await createSchemaRegistry(ctx, schemaRegistryUrl);
 		} catch (error) {
-			// Credential/config misconfiguration must fail loudly at activation
+			// Credential and configuration mistakes must fail loudly at activation, or a
+			// malformed PEM or a half-configured mTLS pair would warn and leave the trigger
+			// running with no registry. Everything this file raises for one is a node error.
 			if (error instanceof NodeOperationError) {
 				throw error;
 			}
@@ -582,18 +765,23 @@ function getResolveOffsetMode(
  * @param ctx - The trigger function context
  * @param options - Kafka trigger options
  * @param nodeVersion - The version of the Kafka trigger node
+ * @param closeSignal - Aborted when the trigger is being closed; unblocks any wait
+ * on an in-flight execution so teardown is not delayed, leaving offsets unresolved
  * @returns Async function that emits data and waits for execution completion based on resolve mode
  */
 export function configureDataEmitter(
 	ctx: ITriggerFunctions,
 	options: KafkaTriggerOptions,
 	nodeVersion: number,
+	closeSignal: AbortSignal,
 ) {
 	const resolveOffsetMode = getResolveOffsetMode(ctx, options, nodeVersion);
 
 	// For manual mode, always use immediate emit (no donePromise)
 	if (ctx.getMode() === 'manual' || resolveOffsetMode === 'immediately') {
 		return async (dataArray: INodeExecutionData[]) => {
+			// Never start an execution once the trigger is closing.
+			if (closeSignal.aborted) return { success: false };
 			ctx.emit([dataArray]);
 			return { success: true };
 		};
@@ -618,7 +806,13 @@ export function configureDataEmitter(
 		}
 	}
 
+	const closedError = () =>
+		new OperationalError('Trigger closed before the execution finished, offsets not resolved.');
+
 	return async (dataArray: INodeExecutionData[]) => {
+		// Never start an execution once the trigger is closing.
+		if (closeSignal.aborted) return { success: false };
+
 		let timeoutId: NodeJS.Timeout | undefined;
 		try {
 			const responsePromise = ctx.helpers.createDeferredPromise<IRun>();
@@ -635,7 +829,11 @@ export function configureDataEmitter(
 				}, executionTimeoutInSeconds * 1000);
 			});
 
-			const run = await Promise.race([responsePromise.promise, timeoutPromise]);
+			const run = await raceAbort(
+				Promise.race([responsePromise.promise, timeoutPromise]),
+				closeSignal,
+				closedError,
+			);
 
 			if (resolveOffsetMode !== 'onCompletion' && !allowedStatuses.includes(run.status)) {
 				throw new NodeOperationError(
@@ -646,7 +844,10 @@ export function configureDataEmitter(
 
 			return { success: true };
 		} catch (e) {
-			await sleep(errorRetryDelay);
+			// The retry backoff must not delay teardown.
+			if (!closeSignal.aborted) {
+				await sleep(errorRetryDelay, closeSignal).catch(() => undefined);
+			}
 			const error = ensureError(e);
 			ctx.logger.error(error.message, { error });
 			return { success: false };
@@ -673,6 +874,82 @@ export function getAutoCommitSettings(options: KafkaTriggerOptions) {
 		autoCommitInterval,
 		autoCommitThreshold,
 	};
+}
+
+/**
+ * Bounds a promise with a timeout, rejecting with an `OperationalError` when it
+ * does not settle in time. A late rejection of the abandoned promise stays
+ * handled, so it cannot surface as an unhandled rejection.
+ * @param promise - The promise to bound
+ * @param ms - Timeout in milliseconds
+ * @param message - Error message used when the timeout wins
+ */
+export async function withTimeout<T>(promise: Promise<T>, ms: number, message: string): Promise<T> {
+	let timer: NodeJS.Timeout | undefined;
+	try {
+		return await Promise.race([
+			promise,
+			new Promise<never>((_, reject) => {
+				timer = setTimeout(() => reject(new OperationalError(message)), ms);
+			}),
+		]);
+	} finally {
+		if (timer) clearTimeout(timer);
+	}
+}
+
+/**
+ * Stops and disconnects a Kafka consumer, bounding each call so a hung broker
+ * request cannot block teardown. Assumes close was already signaled by the
+ * caller. When stop() times out while still pending, kafkajs disconnect() would
+ * join the same shared stop promise, so the disconnect is instead chained in
+ * the background for whenever stop settles.
+ * @param consumer - The Kafka consumer instance
+ * @param logger - Logger instance
+ * @param timeoutMs - Upper bound for each teardown call
+ * @returns The first teardown error, or undefined when teardown succeeded
+ */
+export async function stopAndDisconnectConsumer(
+	consumer: Consumer,
+	logger: Logger,
+	timeoutMs: number,
+): Promise<Error | undefined> {
+	let teardownError: Error | undefined;
+	let stopSettled = false;
+	// Tracker is subscribed before the race so stopSettled is accurate when the
+	// race settles.
+	const stopPromise = consumer.stop();
+	void stopPromise.then(
+		() => (stopSettled = true),
+		() => (stopSettled = true),
+	);
+	try {
+		await withTimeout(stopPromise, timeoutMs, 'Kafka consumer did not stop in time');
+	} catch (error) {
+		teardownError = ensureError(error);
+	}
+
+	if (!stopSettled) {
+		void stopPromise
+			.catch(() => undefined)
+			.then(async () => await consumer.disconnect())
+			.catch((error: unknown) => {
+				logger.warn('Kafka consumer disconnect after delayed stop failed', { error });
+			});
+		return teardownError;
+	}
+
+	// A failed stop() must not leave the broker connection open.
+	try {
+		await withTimeout(
+			consumer.disconnect(),
+			timeoutMs,
+			'Kafka consumer did not disconnect in time',
+		);
+	} catch (error) {
+		teardownError ??= ensureError(error);
+	}
+	return teardownError;
 }
 
 /**

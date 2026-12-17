@@ -1,0 +1,74 @@
+type: object
+properties:
+  policy:
+    type: object
+    properties:
+      id:
+        type: string
+      kind:
+        type: string
+      rules:
+        type: array
+        items:
+          type: object
+          properties:
+            id:
+              type: string
+              minLength: 1
+            action:
+              type: string
+              enum:
+                - allow
+                - deny
+                - delegate
+            selector:
+              oneOf:
+                - $ref: policyNameSelector.generated.yml
+                - $ref: policyPackageSelector.generated.yml
+              discriminator:
+                propertyName: kind
+                mapping:
+                  name: policyNameSelector.generated.yml
+                  package: policyPackageSelector.generated.yml
+              type: object
+          required:
+            - id
+            - action
+            - selector
+      version:
+        type: integer
+        minimum: 0
+        exclusiveMinimum: true
+      updatedBy:
+        type: string
+      createdAt:
+        type: string
+        format: date-time
+      updatedAt:
+        type: string
+        format: date-time
+    required:
+      - id
+      - kind
+      - rules
+      - version
+      - updatedBy
+      - createdAt
+      - updatedAt
+  warnings:
+    type: array
+    items:
+      oneOf:
+        - $ref: policyRuleShadowedWarning.generated.yml
+        - $ref: policyRuleNotLoadedWarning.generated.yml
+        - $ref: policyRuleBlockedByInstanceWarning.generated.yml
+      discriminator:
+        propertyName: kind
+        mapping:
+          shadowed: policyRuleShadowedWarning.generated.yml
+          notLoaded: policyRuleNotLoadedWarning.generated.yml
+          blockedByInstance: policyRuleBlockedByInstanceWarning.generated.yml
+      type: object
+required:
+  - policy
+  - warnings

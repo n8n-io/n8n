@@ -1,4 +1,5 @@
 name: 'Test: Instance AI Discovery Evals'
+run-name: "Test: Instance AI Discovery Evals (branch=${{ inputs.branch || 'master' }}, filter=${{ inputs.filter || 'all' }}, trials=${{ inputs.trials }})"
 
 on:
   workflow_call:
@@ -33,6 +34,8 @@ on:
         required: false
         default: '3'
 
+permissions: {}
+
 jobs:
   run-discovery-evals:
     name: 'Run Discovery Evals'
@@ -46,7 +49,7 @@ jobs:
 
     steps:
       - name: Checkout
-        uses: useblacksmith/checkout@41cdeedae8edb2e684ba22896a5fd2a3cb85db6b # v1
+        uses: useblacksmith/checkout@75c49b6ed30ce59336e9252425796cfcfac155f8 # v1.8.3
         with:
           ref: ${{ inputs.branch || github.ref }}
           fetch-depth: 1
@@ -63,6 +66,7 @@ jobs:
         working-directory: packages/@n8n/instance-ai
         env:
           ANTHROPIC_API_KEY: ${{ secrets.EVALS_ANTHROPIC_KEY }}
+          N8N_ENABLED_MODULES: agents,instance-ai
           LANGSMITH_TRACING: 'true'
           LANGSMITH_ENDPOINT: ${{ secrets.EVALS_LANGSMITH_ENDPOINT }}
           LANGSMITH_API_KEY: ${{ secrets.EVALS_LANGSMITH_API_KEY }}
