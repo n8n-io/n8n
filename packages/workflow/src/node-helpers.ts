@@ -1900,7 +1900,7 @@ export function carryOverNodeParameters(
 			currentNodeType,
 			oldFull,
 		);
-	const setAside = entries.map(({ path, value }) => {
+	const labelled = entries.map(({ path, value }) => {
 		const name = formatParameterPath(path);
 		if (path.length > 1) {
 			const displayName = formatParameterLabel(path, currentNodeType.properties, isDisplayed);
@@ -1924,6 +1924,16 @@ export function carryOverNodeParameters(
 			value,
 		};
 	});
+	// Two nested values can have the same label, so those rows show the internal name.
+	const labelCounts = new Map<string, number>();
+	for (const { displayName } of labelled) {
+		labelCounts.set(displayName, (labelCounts.get(displayName) ?? 0) + 1);
+	}
+	const setAside = labelled.map((entry) =>
+		entry.path.length > 1 && (labelCounts.get(entry.displayName) ?? 0) > 1
+			? { ...entry, displayName: entry.name }
+			: entry,
+	);
 
 	const changedDefaults = Object.keys(full)
 		.filter(

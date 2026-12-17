@@ -2972,6 +2972,7 @@ export interface NodeParametersCarryOver {
 	 * `displayName` is the text to show: the display name of a top-level parameter, or for a nested
 	 * value the labels of each level joined with ` > `, for example `Options > Compression` or
 	 * `Headers > Header 2 > Name`. A level without a label shows its internal name.
+	 * Nested values that would get the same label show `name`.
 	 * The values are raw user data. Do not log them.
 	 */
 	setAside: Array<{

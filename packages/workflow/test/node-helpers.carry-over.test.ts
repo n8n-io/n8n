@@ -1538,6 +1538,31 @@ describe('carryOverNodeParameters', () => {
 			]);
 		});
 
+		it('should show the internal name of two fields that would get the same label', () => {
+			const type = (version: number) =>
+				desc(version, [
+					{
+						displayName: 'Options',
+						name: 'options',
+						type: 'collection',
+						default: {},
+						options: [
+							leaf('Start Date', 'from_date', version),
+							leaf('Start Date', 'end_date', version),
+							leaf('Other', 'other', version),
+						],
+					},
+				]);
+			const result = carry(
+				node(1, { options: { from_date: 'legacy', end_date: 'legacy', other: 'legacy' } }),
+				type(1),
+				type(2),
+				2,
+			);
+
+			expect(labels(result)).toEqual(['options.from_date', 'options.end_date', 'Options > Other']);
+		});
+
 		describe('group with an empty label', () => {
 			const type = (version: number) =>
 				desc(version, [
