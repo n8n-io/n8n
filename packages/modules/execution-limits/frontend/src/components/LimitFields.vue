@@ -5,6 +5,7 @@ import {
 	EXECUTION_LIMIT_PERIOD_UNITS,
 	type ExecutionLimitPeriodUnit,
 	type ExecutionLimitPolicyDto,
+	executionLimitMaxExecutionsSchema,
 } from '@n8n/api-types';
 import {
 	N8nIconButton,
@@ -17,7 +18,7 @@ import {
 } from '@n8n/design-system';
 import { type BaseTextKey, useI18n } from '@n8n/i18n';
 import clamp from 'lodash/clamp';
-import { computed, ref, useId, useTemplateRef } from 'vue';
+import { computed, ref, useId, useTemplateRef, watch } from 'vue';
 
 export type LimitDraft = Pick<ExecutionLimitPolicyDto, 'periodUnit' | 'maxExecutions'>;
 
@@ -59,7 +60,12 @@ function convertMaxExecutions(
 	from: ExecutionLimitPeriodUnit,
 	to: ExecutionLimitPeriodUnit,
 ) {
-	if (maxExecutions === null) return null;
+	if (
+		maxExecutions === null ||
+		!executionLimitMaxExecutionsSchema.safeParse(maxExecutions).success
+	) {
+		return maxExecutions;
+	}
 	const converted = Math.round(
 		(maxExecutions * EXECUTION_LIMIT_NOMINAL_DAYS_PER_PERIOD[to]) /
 			EXECUTION_LIMIT_NOMINAL_DAYS_PER_PERIOD[from],
@@ -79,6 +85,13 @@ const hardLimitInput = useTemplateRef('hardLimitInput');
 const isHardLimitFocused = ref(false);
 const hasLimit = computed(() => model.value.maxExecutions !== null);
 let typedText = '';
+
+watch(
+	() => model.value.maxExecutions,
+	(maxExecutions) => {
+		if (maxExecutions === null) typedText = '';
+	},
+);
 
 function setMaxExecutions(value: number | undefined) {
 	const maxExecutions = value ?? (typedText.trim() === '' ? null : Number.NaN);

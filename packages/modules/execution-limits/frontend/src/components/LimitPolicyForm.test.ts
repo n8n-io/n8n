@@ -44,12 +44,21 @@ describe('LimitPolicyForm', () => {
 	});
 
 	it('sets the fields back to the saved limit on discard', async () => {
-		const { getByRole, queryByTestId, submit } = render();
+		const { getByRole, queryByTestId, submit } = render({
+			value: { periodUnit: 'month', maxExecutions: null },
+		});
+		const hardLimit = getByRole('spinbutton', { name: 'Hard limit' });
 
+		await userEvent.type(hardLimit, '5');
+		await userEvent.tab();
 		await userEvent.click(getByRole('radio', { name: 'Weekly' }));
 		await userEvent.click(getByRole('button', { name: 'Discard' }));
+		await userEvent.click(hardLimit);
+		await userEvent.tab();
 
 		expect(getByRole('radio', { name: 'Monthly' })).toBeChecked();
+		expect(hardLimit).toHaveValue('');
+		expect(hardLimit).not.toHaveAttribute('aria-invalid');
 		await waitFor(() => expect(queryByTestId('settings-save-bar')).not.toBeInTheDocument());
 		expect(submit).not.toHaveBeenCalled();
 	});
