@@ -1,7 +1,6 @@
 import { Logger } from '@n8n/backend-common';
 import { Service } from '@n8n/di';
 import { isRecord } from '@n8n/utils/is-record';
-import { InstanceSettings } from 'n8n-core';
 import { jsonParse } from 'n8n-workflow';
 import { randomUUID } from 'node:crypto';
 import * as fs from 'node:fs/promises';
@@ -11,12 +10,10 @@ import { z } from 'zod/v3';
 import { BadRequestError, InternalServerError, UserError } from '@n8n/errors';
 import { readWorkflowMetadataFile } from '@/modules/n8n-packages';
 import { entityIdOfSegment, PACKAGE_ENTITY_LAYOUT } from '@/modules/n8n-packages/io/manifest-entry';
-import { MANIFEST_FILE } from '@/modules/n8n-packages/spec/constants';
 import type { ManifestEntry, PackageManifest } from '@/modules/n8n-packages/spec/manifest.schema';
 
 import { containerMoves, isUnder, projectHolding, staleWorkflowTargets } from './branch-placement';
 import type { BranchLayout, ContainerMove } from './branch-placement';
-import { rewriteImportManifestAfterRemoval, writeImportManifest } from './import-manifest-bridge';
 import { isMissingDirectory } from './promotion-working-directory.service';
 import { PromotionsWorkflowsMovedCrossProjectError } from './promotions-selective-push.error';
 
@@ -76,10 +73,7 @@ export type ScannedBranch = {
  */
 @Service()
 export class WorkingCopyUpdater {
-	constructor(
-		private readonly instanceSettings: InstanceSettings,
-		private readonly logger: Logger,
-	) {
+	constructor(private readonly logger: Logger) {
 		this.logger = this.logger.scoped('promotions');
 	}
 
@@ -185,7 +179,6 @@ export class WorkingCopyUpdater {
 		for (const folder of folders) {
 			await fs.rm(path.join(projectsFolder, folder.name), { recursive: true });
 		}
-		await rewriteImportManifestAfterRemoval(exportFolder, this.instanceSettings.instanceId);
 		return true;
 	}
 
@@ -461,9 +454,7 @@ export class WorkingCopyUpdater {
 	 * Overlay the staging export onto `exportFolder`. Pass `branch` from
 	 * `assertSelectionFitsBranch` for the same folder and selection.
 	 * File work runs on a copy, then the copy replaces the
-	 * export, so a failed write leaves the working copy untouched. After overlay,
-	 * write an import inventory of the remaining files. Delete that write with
-	 * import-manifest-bridge when import walks entity files.
+	 * export, so a failed write leaves the working copy untouched.
 	 */
 	async applySelection(
 		exportFolder: string,
@@ -522,10 +513,10 @@ export class WorkingCopyUpdater {
 					force: true,
 				});
 			}
-			// Drop a renamed dependency's old file so it does not collide on id with
-			// the new one when the import manifest is written. Remove only that file,
-			// not the directory, so a sibling dependency sharing it is not dropped;
-			// remove the directory once it is empty.
+			// Drop a renamed dependency's old file so it does not collide on id with the
+			// new one in the committed package. Remove only that file, not the directory,
+			// so a sibling dependency sharing it is not dropped; remove the directory once
+			// it is empty.
 			const { renamedInScope, outOfScopeInStaging } = this.partitionChangedDependencies(
 				dependencies,
 				staging,
@@ -541,13 +532,6 @@ export class WorkingCopyUpdater {
 			await this.relocateBranchContainers(workFolder, moves);
 
 			await this.overlayDirectory(stagingFolder, workFolder, outOfScopeInStaging);
-			await writeImportManifest({
-				exportFolder: workFolder,
-				staging,
-				sourceId: this.instanceSettings.instanceId,
-				selectedWorkflowIds: selection.workflowIds,
-				containerMoves: moves,
-			});
 
 			const backupPath = path.join(tempBase, `.${path.basename(exportFolder)}-bak-${randomUUID()}`);
 			await fs.rename(exportFolder, backupPath);
@@ -786,7 +770,7 @@ export class WorkingCopyUpdater {
 
 				const fullPath = path.join(dir, entry.name);
 				const relative = path.relative(src, fullPath).split(path.sep).join('/');
-				if (relative === MANIFEST_FILE || keptFiles.has(relative)) continue;
+				if (keptFiles.has(relative)) continue;
 
 				const destPath = await this.resolveContained(dest, relative, verified);
 				if (entry.isDirectory()) {

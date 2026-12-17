@@ -1262,35 +1262,6 @@ describe('PromotionsGitService (git operations)', () => {
 		});
 	});
 
-	describe('listPathsAtCommit', () => {
-		const commitSha = 'c'.repeat(40);
-
-		it('lists the regular files of a directory and leaves out a symlink', async () => {
-			mockGit.raw.mockResolvedValue(
-				[
-					'100644 blob a1\tn8n/projects/a-p1/project.json',
-					'120000 blob b1\tn8n/projects/b-p2/link.json',
-					'100644 blob c1\tn8n/projects/b-p2/credentials/key-c2/credential.json',
-				].join('\0') + '\0',
-			);
-
-			const listed = await gitService.listPathsAtCommit({
-				paths,
-				branchName: 'main',
-				environmentId,
-				commitSha,
-				directory: 'n8n',
-			});
-
-			expect(mockGit.raw).toHaveBeenCalledWith(['ls-tree', '-r', '-z', commitSha, '--', 'n8n/']);
-			expect(listed).toEqual([
-				'n8n/projects/a-p1/project.json',
-				'n8n/projects/b-p2/credentials/key-c2/credential.json',
-			]);
-			expect(mockGit.binaryCatFile).not.toHaveBeenCalled();
-		});
-	});
-
 	describe('readFilesAtCommit', () => {
 		const commitSha = 'c'.repeat(40);
 		const filePaths = ['n8n/manifest.json', 'n8n/projects/a-p1/workflows/b-w1/workflow.json'];
@@ -1690,11 +1661,10 @@ describe('PromotionsGitService (git operations)', () => {
 	describe('stale Git lock files', () => {
 		// Any operation runs inside the checkout lock. This one runs one local Git command.
 		const call = async () =>
-			await gitService.hasCommittedPath({
+			await gitService.findLocalBranchHead({
 				paths,
 				branchName: 'main',
 				environmentId,
-				pathspec: 'n8n/manifest.json',
 			});
 
 		const gitPath = (...segments: string[]) =>
@@ -1790,7 +1760,7 @@ describe('PromotionsGitService (git operations)', () => {
 		});
 
 		it('runs the operation when the checkout has no .git folder', async () => {
-			await expect(call()).resolves.toBe(false);
+			await expect(call()).resolves.toBeUndefined();
 
 			expect(mockGit.raw).toHaveBeenCalled();
 			expect(logger.warn).not.toHaveBeenCalled();
@@ -1800,7 +1770,7 @@ describe('PromotionsGitService (git operations)', () => {
 			// A file where Git keeps the refs folder makes the listing fail.
 			await writeStale('refs');
 
-			await expect(call()).resolves.toBe(false);
+			await expect(call()).resolves.toBeUndefined();
 
 			expect(logger.warn).toHaveBeenCalledWith(
 				'Failed to remove leftover Git lock files from the promotion checkout',
@@ -1812,11 +1782,10 @@ describe('PromotionsGitService (git operations)', () => {
 
 	describe('failure log', () => {
 		const call = async () =>
-			await gitService.hasCommittedPath({
+			await gitService.findLocalBranchHead({
 				paths,
 				branchName: 'main',
 				environmentId,
-				pathspec: 'n8n/manifest.json',
 			});
 
 		// The lock path comes from Git output, so the log gets only the cause.

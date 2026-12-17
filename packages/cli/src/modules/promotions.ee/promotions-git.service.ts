@@ -34,7 +34,7 @@ import {
 	PROMOTION_KEY_COMMENT,
 	STALE_GIT_LOCK_AGE_MS,
 } from './constants';
-import { isInProjectSlice, repositoryPathsOf } from './base-branch-files';
+import { isInProjectSlice } from './base-branch-files';
 import { PromotionReviewCommitsMissingError } from './promotion-review-commits-missing.error';
 import { deleteTrash, isMissing, moveToTrash } from './promotion-working-directory.service';
 import {
@@ -722,29 +722,6 @@ export class PromotionsGitService {
 		}
 	}
 
-	/** Reports whether the local branch's last commit holds this path. False when it has no commits. */
-	async hasCommittedPath({
-		paths,
-		branchName,
-		environmentId,
-		pathspec,
-	}: Pick<GitOperation, 'paths' | 'branchName' | 'environmentId'> & {
-		pathspec: string;
-	}): Promise<boolean> {
-		try {
-			return await this.lockCheckout(paths.repositoryFolder, environmentId, async () => {
-				const git = simpleGit({ ...BASE_GIT_OPTIONS, baseDir: paths.repositoryFolder });
-				const head = (
-					await git.raw(['for-each-ref', '--format=%(objectname)', `refs/heads/${branchName}`])
-				).trim();
-				if (!head) return false;
-				return (await git.raw(['ls-tree', head, '--', pathspec])).trim() !== '';
-			});
-		} catch (error) {
-			throw this.mapGitError(error, { environmentId, branchName });
-		}
-	}
-
 	/** The paths among `filePaths` that exist at the commit. */
 	async findPathsAtCommit({
 		paths,
@@ -826,35 +803,6 @@ export class PromotionsGitService {
 					),
 				);
 				return new Map(files);
-			});
-		} catch (error) {
-			throw this.mapGitError(error, { environmentId, branchName });
-		}
-	}
-
-	/**
-	 * The repository paths of the regular files under `directory` at the commit. It leaves out a
-	 * symlink and reads no content, so a file of another project cannot stop it.
-	 */
-	async listPathsAtCommit({
-		paths,
-		branchName,
-		environmentId,
-		commitSha,
-		directory,
-	}: Pick<GitOperation, 'paths' | 'branchName' | 'environmentId'> & {
-		commitSha: string;
-		directory: string;
-	}): Promise<string[]> {
-		if (!COMMIT_SHA.test(commitSha)) {
-			throw new UnexpectedError('The commit SHA is not a Git object name');
-		}
-		try {
-			return await this.lockCheckout(paths.repositoryFolder, environmentId, async () => {
-				const git = simpleGit({ ...BASE_GIT_OPTIONS, baseDir: paths.repositoryFolder });
-				return repositoryPathsOf(
-					await git.raw(['ls-tree', '-r', '-z', commitSha, '--', `${directory}/`]),
-				);
 			});
 		} catch (error) {
 			throw this.mapGitError(error, { environmentId, branchName });

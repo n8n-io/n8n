@@ -9,7 +9,6 @@ import path from 'node:path';
 import { createOwner } from '@test-integration/db/users';
 
 import { N8nPackagesService } from '../n8n-packages.service';
-import { FORMAT_VERSION } from '../spec/constants';
 
 let service: N8nPackagesService;
 let owner: User;
@@ -55,12 +54,8 @@ describe('exportPackageToDirectory', () => {
 			{ targetDir },
 		);
 
-		const manifest = await readJson('manifest.json');
-		expect(manifest).toMatchObject({ packageFormatVersion: FORMAT_VERSION });
-		expect(manifest).not.toHaveProperty('exportedAt');
-		expect(manifest.projects).toEqual([
-			{ id: project.id, name: 'Alpha Project', target: `projects/alpha-project-${project.id}` },
-		]);
+		// A promotion directory export writes no manifest; the package is the entity files.
+		await expect(readFile(path.join(targetDir, 'manifest.json'), 'utf-8')).rejects.toThrow();
 		expect(await readJson(`projects/alpha-project-${project.id}/project.json`)).toEqual({
 			id: project.id,
 			name: 'Alpha Project',
@@ -79,12 +74,17 @@ describe('exportPackageToDirectory', () => {
 			{ targetDir },
 		);
 
-		const manifest = await readJson('manifest.json');
-		expect(manifest.projects).toEqual([
-			{ id: alpha.id, name: 'Alpha Project', target: `projects/alpha-project-${alpha.id}` },
-			{ id: beta.id, name: 'Beta Project', target: `projects/beta-project-${beta.id}` },
-		]);
-		expect(await readdir(targetDir)).toEqual(expect.arrayContaining(['manifest.json', 'projects']));
+		expect(await readJson(`projects/alpha-project-${alpha.id}/project.json`)).toMatchObject({
+			id: alpha.id,
+			name: 'Alpha Project',
+		});
+		expect(await readJson(`projects/beta-project-${beta.id}/project.json`)).toMatchObject({
+			id: beta.id,
+			name: 'Beta Project',
+		});
+		const entries = await readdir(targetDir);
+		expect(entries).toContain('projects');
+		expect(entries).not.toContain('manifest.json');
 		expect(result.counts.workflows).toBe(2);
 	});
 

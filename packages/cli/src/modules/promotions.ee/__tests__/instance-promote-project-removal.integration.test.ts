@@ -11,11 +11,15 @@ import {
 	testDb,
 } from '@n8n/backend-test-utils';
 import type { Person, Project, WorkflowEntity } from '@n8n/db';
-import { GLOBAL_ADMIN_ROLE, ProjectRepository, SettingsRepository } from '@n8n/db';
+import {
+	GLOBAL_ADMIN_ROLE,
+	ProjectRepository,
+	SettingsRepository,
+	WorkflowRepository,
+} from '@n8n/db';
 import { Container } from '@n8n/di';
 import { DataSource } from '@n8n/typeorm';
 import type { InstanceSettings } from 'n8n-core';
-import { jsonParse } from 'n8n-workflow';
 import { mkdtempSync } from 'node:fs';
 import { cp, mkdtemp, rename, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
@@ -27,10 +31,7 @@ import { mock } from 'vitest-mock-extended';
 import { ActiveWorkflowManager } from '@/active-workflow-manager';
 import { VariablesService } from '@/environments.ee/variables/variables.service.ee';
 import { buildWorkflowReferencingVariables } from '@/modules/n8n-packages/__tests__/utils/test-builders';
-import {
-	packageManifestSchema,
-	type PackageManifest,
-} from '@/modules/n8n-packages/spec/manifest.schema';
+import type { PackageManifest } from '@/modules/n8n-packages/spec/manifest.schema';
 import { assignTagToWorkflow, createTag } from '@test-integration/db/tags';
 import {
 	createAdminWithApiKey,
@@ -47,6 +48,8 @@ import { PromotionEnvironmentRepository } from '../database/repositories/promoti
 import { PromotionReviewRepository } from '../database/repositories/promotion-review.repository';
 import { PromotionRunRepository } from '../database/repositories/promotion-run.repository';
 import { GIT_DEFAULT_COMMIT_EMAIL, GIT_DEFAULT_COMMIT_NAME } from '../constants';
+import { DerivedPackageReader } from '../derived-package';
+import { commitFileSource } from '../git-commit-package-reader';
 import {
 	PromotionEnvironmentLockService,
 	promotionEnvironmentLockKey,
@@ -105,8 +108,25 @@ const promotionEvents = () =>
 	emit.mock.calls.map(([name]) => name).filter((name) => name.startsWith('promotion-'));
 const holdDefaultEnvironment = async () =>
 	await holdEnvironmentLock(Container.get(PromotionEnvironmentLockService), defaultEnvironment.id);
-const branchManifest = async (ref = 'main', dir = remoteUrl) =>
-	packageManifestSchema.parse(jsonParse(await git(dir).show([`${ref}:n8n/manifest.json`])));
+/**
+ * The committed tree holds only the entity files, never a `manifest.json`. The package is
+ * derived from those files, exactly like a reader of the branch does.
+ */
+const branchManifest = async (ref = 'main', dir = remoteUrl): Promise<PackageManifest> => {
+	const entries = (await git(dir).raw(['ls-tree', '-r', '--name-only', ref, '--', 'n8n/']))
+		.split('\n')
+		.map((line) => line.trim())
+		.filter((line) => line.length > 0);
+	const files = new Map<string, Buffer>();
+	for (const entry of entries) {
+		const content = await git(dir).raw(['show', `${ref}:${entry}`]);
+		// Package paths are relative to the `n8n/` package root.
+		files.set(entry.replace(/^n8n\//, ''), Buffer.from(content));
+	}
+	const derived = await Container.get(DerivedPackageReader).read(commitFileSource(files));
+	if (!derived) throw new Error('No package derived from the committed tree');
+	return derived.manifest;
+};
 
 function abortableLease(environmentId: () => string, abort: AbortSignal) {
 	const lockService = Container.get(LockService);
@@ -326,9 +346,8 @@ describe('Linking a project to its own Promote environment', () => {
 				`n8n/${ordersTarget}`,
 			]),
 		).toBe('');
-		expect(changes.filter((line) => !line.startsWith(`D\tn8n/${ordersTarget}/`))).toEqual([
-			'M\tn8n/manifest.json',
-		]);
+		// No committed manifest: removing the project only deletes its folder, nothing else changes.
+		expect(changes.filter((line) => !line.startsWith(`D\tn8n/${ordersTarget}/`))).toEqual([]);
 
 		const manifest = await branchManifest();
 		const sorted = (entries: unknown[] | undefined) =>
@@ -660,9 +679,9 @@ describe("Promote of a project into the project's own Promote environment", () =
 		expect(response.status, JSON.stringify(response.body)).toBe(200);
 		expect(response.body).toMatchObject({ status: 'promoted', git: { branchName: 'main' } });
 		expect((await git(ownRemote).raw(['rev-list', '--count', 'main'])).trim()).toBe('1');
-		const manifest = packageManifestSchema.parse(
-			jsonParse(await git(ownRemote).show(['main:n8n/manifest.json'])),
-		);
+		// The promote writes no committed manifest; the package is derived from the entity files.
+		await expect(git(ownRemote).show(['main:n8n/manifest.json'])).rejects.toThrow();
+		const manifest = await branchManifest('main', ownRemote);
 		expect(manifest.projects?.map(({ id }) => id)).toEqual([orders.id]);
 		expect(manifest.workflows?.map(({ id }) => id)).toEqual([processOrder.id]);
 		expect(await head()).toBe(instanceHead);
@@ -678,6 +697,9 @@ describe("Promote of a project into the project's own Promote environment", () =
 			false,
 			{},
 		);
+		// The baseline already committed this workflow to the instance repository, so change it:
+		// the derived package then differs from the branch and the promote has something to commit.
+		await Container.get(WorkflowRepository).update(processOrder.id, { name: 'Process order v2' });
 		const instanceHead = await head();
 
 		const response = await server
@@ -687,6 +709,7 @@ describe("Promote of a project into the project's own Promote environment", () =
 
 		expect(response.status, JSON.stringify(response.body)).toBe(200);
 		expect(response.body).toMatchObject({ status: 'promoted' });
+		// The commit lands on the instance repository, and the linked project remote stays empty.
 		expect(await commitsSince(instanceHead)).toBe(1);
 		expect(await refs(ownRemote)).toBe('');
 	});

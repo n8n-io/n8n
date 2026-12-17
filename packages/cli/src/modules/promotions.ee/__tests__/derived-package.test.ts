@@ -416,7 +416,7 @@ describe('derivePackage', () => {
 		expect(manifest.requirements?.workflows?.[0]).not.toHaveProperty('name');
 	});
 
-	it('names a required credential, data table and workflow without a file by its committed name', () => {
+	it('names a required credential, data table or workflow without a file by its id', () => {
 		const manifest = derivePackage(
 			emptyInventory({
 				workflows: [
@@ -442,24 +442,17 @@ describe('derivePackage', () => {
 			}),
 			header,
 			extractors,
-			{
-				credentials: new Map([['c-missing', 'GitHub key']]),
-				dataTables: new Map([['T', 'Orders']]),
-				// The branch holds a file for sub-2, so its committed name does not count.
-				workflows: new Map([
-					['sub-1', 'Notify'],
-					['sub-2', 'Old name'],
-				]),
-			},
 		);
 
+		// A dependency without a file of its own keeps its id as the name.
 		expect(manifest.requirements?.credentials?.[0]).toMatchObject({
 			id: 'c-missing',
-			name: 'GitHub key',
+			name: 'c-missing',
 		});
-		expect(manifest.requirements?.dataTables?.[0]).toMatchObject({ id: 'T', name: 'Orders' });
+		expect(manifest.requirements?.dataTables?.[0]).toMatchObject({ id: 'T', name: 'T' });
+		// sub-1 has no file, so it has no name; sub-2 has a file, so its file name wins.
 		expect(manifest.requirements?.workflows).toEqual([
-			{ id: 'sub-1', name: 'Notify', usedBy: [{ kind: 'workflow', id: 'Y' }] },
+			{ id: 'sub-1', usedBy: [{ kind: 'workflow', id: 'Y' }] },
 			{ id: 'sub-2', name: 'Report', usedBy: [{ kind: 'workflow', id: 'Y' }] },
 		]);
 	});
@@ -512,16 +505,22 @@ describe('DerivedPackageReader', () => {
 		expect(await reader.read(commitFileSource(filesOf({ 'README.md': 'hi' })))).toBeNull();
 	});
 
-	it('throws when entity files exist but manifest.json is missing', async () => {
+	it('derives a package from the entity files when manifest.json is missing', async () => {
 		const files = filesOf({ 'tags/urgent-t1/tag.json': { id: 't1', name: 'Urgent' } });
-		await expect(reader.read(commitFileSource(files))).rejects.toThrow(UserError);
-		await expect(reader.read(commitFileSource(files))).rejects.toThrow('missing manifest.json');
+		const derived = await reader.read(commitFileSource(files));
+		expect(derived?.inventory.tags).toHaveLength(1);
 	});
 
-	it('throws when manifest.json is not valid JSON', async () => {
-		await expect(
-			reader.read(commitFileSource(filesOf({ 'manifest.json': 'not json {' }))),
-		).rejects.toThrow('manifest.json is not valid JSON');
+	it('ignores manifest.json and derives from the entity files', async () => {
+		const derived = await reader.read(
+			commitFileSource(
+				filesOf({
+					'manifest.json': 'not json {',
+					'tags/urgent-t1/tag.json': { id: 't1', name: 'Urgent' },
+				}),
+			),
+		);
+		expect(derived?.inventory.tags).toHaveLength(1);
 	});
 
 	it('throws a UserError when a node credential has an empty type key', async () => {
@@ -541,39 +540,31 @@ describe('DerivedPackageReader', () => {
 	});
 
 	describe('the type of a credential outside a slice', () => {
-		// The workflow of p1 uses c1, and the committed row of c1 gives its type.
-		const sliceFiles = () =>
+		// The slice of p1 has no file for c1, because another project holds it. The type comes from
+		// the workflow node, as Apply resolves it, with no committed manifest to read.
+		const sliceWorkflow = (credentials: Record<string, unknown>) =>
 			filesOf({
-				'manifest.json': {
-					packageFormatVersion: '1',
-					requirements: {
-						credentials: [{ id: 'c1', name: 'Key', type: 'httpBasicAuth', usedBy: [] }],
-					},
-				},
 				'projects/alpha-p1/project.json': { id: 'p1', name: 'Alpha' },
 				'projects/alpha-p1/workflows/a-w1/workflow.json': serializedWorkflow('w1', 'A', {
-					nodes: [{ ...credentialNode('c1'), credentials: { '': { id: 'c1' } } }],
+					nodes: [{ ...credentialNode('c1'), credentials }],
 				}),
 				'projects/alpha-p1/workflows/a-w1/workflow-metadata.json': metadata,
 			});
 
-		it('comes from its committed row when another project holds its file', async () => {
-			// A whole package holds every credential file, so it does not read the committed type.
-			await expect(reader.read(commitFileSource(sliceFiles()))).rejects.toThrow(
-				'invalid reference to credential "c1"',
+		it('comes from the workflow when the slice holds no file for it', async () => {
+			const slice = await reader.read(
+				commitFileSource(sliceWorkflow({ httpBasicAuth: { id: 'c1' } })),
 			);
-			const slice = await reader.read(commitFileSource(sliceFiles()), {
-				outside: { credentialIds: new Set(['c1']) },
-			});
 			expect(slice?.manifest.requirements?.credentials).toEqual([
-				expect.objectContaining({ id: 'c1', name: 'Key', type: 'httpBasicAuth' }),
+				expect.objectContaining({ id: 'c1', type: 'httpBasicAuth' }),
 			]);
 		});
 
-		it('comes from the workflow, as in Apply, when no project of the branch holds its file', async () => {
-			// The committed row of c1 is old: the branch has no file for c1 in any project.
+		it('fails the read when the workflow references it with no type', async () => {
+			// An empty type key has no file and no committed row to fall back on, so the read reports
+			// the bad reference instead of guessing the type.
 			await expect(
-				reader.read(commitFileSource(sliceFiles()), { outside: { credentialIds: new Set() } }),
+				reader.read(commitFileSource(sliceWorkflow({ '': { id: 'c1' } }))),
 			).rejects.toThrow('invalid reference to credential "c1"');
 		});
 	});
@@ -649,12 +640,6 @@ describe('DerivedPackageReader', () => {
 		);
 	});
 
-	it('throws when the package format version is not 1', async () => {
-		await expect(
-			reader.read(commitFileSource(filesOf({ 'manifest.json': { packageFormatVersion: '2' } }))),
-		).rejects.toThrow('package format version "2"');
-	});
-
 	it('reads lists from entity files and ignores lists on the branch manifest', async () => {
 		const result = await reader.read(
 			commitFileSource(
@@ -688,38 +673,31 @@ describe('DerivedPackageReader', () => {
 		);
 	});
 
-	it.each([
-		{
-			committed: {
-				credentials: [{ id: 'c-missing', name: 'GitHub key', type: 'githubApi', usedBy: [] }],
-			},
-			name: 'GitHub key',
-		},
-		{ committed: { credentials: [{ id: 'c-missing', name: 42 }] }, name: 'c-missing' },
-		{ committed: { credentials: 'not a list' }, name: 'c-missing' },
-		{ committed: 'not an object', name: 'c-missing' },
-	])(
-		'takes the committed name of a credential without a file, and keeps the id when the row is damaged: $name',
-		async ({ committed, name }) => {
-			const result = await reader.read(
-				commitFileSource(
-					filesOf({
-						'manifest.json': { packageFormatVersion: '1', requirements: committed },
-						'projects/alpha-p1/project.json': { id: 'p1', name: 'Alpha' },
-						'projects/alpha-p1/workflows/root-w1/workflow.json': serializedWorkflow('w1', 'Root', {
-							nodes: [credentialNode('c-missing')],
-						}),
-						'projects/alpha-p1/workflows/root-w1/workflow-metadata.json': metadata,
+	it('names a credential without a file by its id and ignores a leftover manifest row', async () => {
+		const result = await reader.read(
+			commitFileSource(
+				filesOf({
+					// A leftover manifest row is ignored; the id is the name.
+					'manifest.json': {
+						packageFormatVersion: '1',
+						requirements: {
+							credentials: [{ id: 'c-missing', name: 'GitHub key', type: 'githubApi', usedBy: [] }],
+						},
+					},
+					'projects/alpha-p1/project.json': { id: 'p1', name: 'Alpha' },
+					'projects/alpha-p1/workflows/root-w1/workflow.json': serializedWorkflow('w1', 'Root', {
+						nodes: [credentialNode('c-missing')],
 					}),
-				),
-			);
+					'projects/alpha-p1/workflows/root-w1/workflow-metadata.json': metadata,
+				}),
+			),
+		);
 
-			expect(result?.manifest.requirements?.credentials?.[0]).toMatchObject({
-				id: 'c-missing',
-				name,
-			});
-		},
-	);
+		expect(result?.manifest.requirements?.credentials?.[0]).toMatchObject({
+			id: 'c-missing',
+			name: 'c-missing',
+		});
+	});
 
 	it('ignores an agent.json file on the branch', async () => {
 		const result = await reader.read(
@@ -849,14 +827,16 @@ describe('DerivedPackageReader', () => {
 		});
 
 		it('reads the files of a commit again after a concurrent read fails', async () => {
-			const broken = vi.fn(async () => filesOf({ 'manifest.json': 'not json {' }));
+			const broken = vi.fn(async (): Promise<ReadonlyMap<string, Buffer>> => {
+				throw new Error('git read failed');
+			});
 
 			await expect(
 				Promise.all([
 					reader.readAtCommit({ commitSha: 'sha-failed' }, broken),
 					reader.readAtCommit({ commitSha: 'sha-failed' }, broken),
 				]),
-			).rejects.toThrow('manifest.json is not valid JSON');
+			).rejects.toThrow('git read failed');
 			expect(broken).toHaveBeenCalledTimes(1);
 
 			expect(
@@ -885,7 +865,7 @@ describe('DerivedPackageReader', () => {
 			const readFiles = vi.fn(async () => {
 				const large = files();
 				// The cache weighs the byte length of each file. A real 128 MB buffer is too slow for a unit test.
-				Object.defineProperty(large.get('manifest.json'), 'byteLength', {
+				Object.defineProperty(large.get('projects/alpha-p1/project.json'), 'byteLength', {
 					value: 128 * 1024 * 1024 + 1,
 				});
 				return large;

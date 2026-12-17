@@ -49,7 +49,6 @@ import type { PackageDirectoryInventory } from '@/modules/n8n-packages';
 import type { PackageImportPlan } from '@/modules/n8n-packages/engine/project-package-importer';
 import { PackageImportConfig } from '@/modules/n8n-packages/n8n-packages.config';
 import { N8nPackagesService } from '@/modules/n8n-packages/n8n-packages.service';
-import { MANIFEST_FILE } from '@/modules/n8n-packages/spec/constants';
 import type { PackageManifest } from '@/modules/n8n-packages/spec/manifest.schema';
 import {
 	ExportDependencyPolicy,
@@ -62,7 +61,6 @@ import type { PublicApiCaller } from '@/public-api/public-api-client';
 
 import {
 	BASE_BRANCH_DIRECTORIES,
-	credentialIdsOfOtherProjects,
 	parseBaseBranchFiles,
 	repositoryPathsOf,
 } from './base-branch-files';
@@ -72,7 +70,6 @@ import {
 	GIT_DEFAULT_COMMIT_EMAIL,
 	GIT_DEFAULT_COMMIT_NAME,
 	NO_APPLY_PACKAGE_MESSAGE,
-	PACKAGE_MANIFEST_PATH,
 	PACKAGE_SUBFOLDER,
 } from './constants';
 import {
@@ -98,7 +95,6 @@ import {
 	DerivedPackageReader,
 	type CommitPackageFiles,
 	type DerivedPackage,
-	type SliceOutside,
 } from './derived-package';
 import { commitFileSource } from './git-commit-package-reader';
 import { readProjectSliceFolder } from './project-slice-folder';
@@ -144,6 +140,14 @@ import {
 	type ScannedBranch,
 	type SelectivePushOptions,
 } from './working-copy-updater';
+
+/**
+ * Pathspecs that match every entity file of a package. A branch tree that lists one of them holds
+ * a package, so they stand in for the manifest as the mark that a branch has a package.
+ */
+const PACKAGE_ENTITY_PATHSPECS = BASE_BRANCH_DIRECTORIES.map(
+	(directory) => `${PACKAGE_SUBFOLDER}/${directory}/`,
+);
 
 type ProjectReconciliationResult = { deletedProjectIds: string[] };
 
@@ -737,20 +741,6 @@ export class PromotionsService {
 		const packageFolder = path.join(repositoryFolder, PACKAGE_SUBFOLDER);
 		// No package yet means this selection becomes the first export.
 		const packageExisted = await pathExists(packageFolder);
-		if (
-			!(await pathExists(path.join(packageFolder, MANIFEST_FILE))) &&
-			(await this.gitService.hasCommittedPath({
-				paths: this.workingDirectory.paths(input.environmentId),
-				branchName,
-				environmentId: input.environmentId,
-				pathspec: PACKAGE_MANIFEST_PATH,
-			}))
-		) {
-			// The commit holds a manifest the checkout lost. A push would drop branch content or metadata.
-			throw new BadRequestError(
-				'The local copy of the promote branch is incomplete. Disconnect and connect it again in the instance environment settings.',
-			);
-		}
 
 		const branch = await this.workingCopy.assertSelectionFitsBranch(packageFolder, selection);
 		// After the branch checks, so an id the branch holds elsewhere gets its own error first. The
@@ -830,12 +820,12 @@ export class PromotionsService {
 			);
 			// The next Promote preview derives this slice with the import limits. Derive it the same
 			// way before the commit, so a Promote never pushes a slice that its preview refuses.
-			const { files, outside } = await readProjectSliceFolder(
+			const { files } = await readProjectSliceFolder(
 				packageFolder,
 				selection.projectId,
 				this.packageImportConfig,
 			);
-			await this.derivedPackageReader.read(commitFileSource(files), { outside });
+			await this.derivedPackageReader.read(commitFileSource(files));
 
 			// The lease can also expire during the write.
 			throwIfLockLost(signal);
@@ -1757,7 +1747,7 @@ export class PromotionsService {
 		const { branchName } = operation;
 		const { commitSha } = await this.gitService.listBranchTree({
 			...operation,
-			pathspecs: [PACKAGE_MANIFEST_PATH],
+			pathspecs: PACKAGE_ENTITY_PATHSPECS,
 		});
 		if (commitSha === null) return null;
 		return {
@@ -1802,29 +1792,7 @@ export class PromotionsService {
 		return await this.derivedPackageReader.readAtCommit(
 			{ commitSha, projectId },
 			async () => (await this.readPackageFiles(operation, commitSha, projectId)).files,
-			projectId === undefined
-				? undefined
-				: async () => await this.readSliceOutside(operation, commitSha, projectId),
 		);
-	}
-
-	/** The credentials that the commit holds in the folder of a project other than `projectId`. */
-	private async readSliceOutside(
-		operation: GitOperation,
-		commitSha: string,
-		projectId: string,
-	): Promise<SliceOutside> {
-		const repositoryPaths = await this.gitService.listPathsAtCommit({
-			...operation,
-			commitSha,
-			directory: PACKAGE_SUBFOLDER,
-		});
-		return {
-			credentialIds: credentialIdsOfOtherProjects(repositoryPaths, {
-				exportRoot: PACKAGE_SUBFOLDER,
-				projectId,
-			}),
-		};
 	}
 
 	/** The package files at a commit, with the import limits. With `projectId`, the slice only. */
@@ -1914,10 +1882,7 @@ export class PromotionsService {
 		};
 		const { commitSha, lsTreeOutput } = await this.gitService.listBranchTree({
 			...operation,
-			pathspecs: [
-				...BASE_BRANCH_DIRECTORIES.map((directory) => `${PACKAGE_SUBFOLDER}/${directory}/`),
-				PACKAGE_MANIFEST_PATH,
-			],
+			pathspecs: PACKAGE_ENTITY_PATHSPECS,
 		});
 
 		const readFiles = async (filePaths: readonly string[], limits?: TreeReadLimits) => {
@@ -1938,11 +1903,7 @@ export class PromotionsService {
 			environmentId: input.environmentId,
 			branchName,
 			commitSha,
-			// The parser skips the manifest, which sits at the package root.
 			files: parseBaseBranchFiles(lsTreeOutput, { exportRoot: PACKAGE_SUBFOLDER, projectId }),
-			hasManifest: lsTreeOutput
-				.split('\0')
-				.some((record) => record.endsWith(`\t${PACKAGE_MANIFEST_PATH}`)),
 			readPackage: async () =>
 				commitSha === null ? null : await this.readPackageAtCommit(operation, commitSha, projectId),
 			readIndex: async () =>
@@ -2196,7 +2157,7 @@ export class PromotionsService {
 		try {
 			const head = await this.gitService.listBranchTree({
 				...operation,
-				pathspecs: [PACKAGE_MANIFEST_PATH],
+				pathspecs: PACKAGE_ENTITY_PATHSPECS,
 			});
 			return head.commitSha;
 		} catch (error) {

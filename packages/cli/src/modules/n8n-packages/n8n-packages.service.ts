@@ -183,6 +183,9 @@ export class N8nPackagesService {
 	async exportPackage(request: ExportPackageRequest): Promise<ExportPackageResult> {
 		const writer = new TarPackageWriter();
 		const result = await this.writeExport(writer, request);
+		// The manifest belongs to the `.n8np` archive. The directory and preview exports omit it,
+		// so a promotion commits no `manifest.json` and merge requests do not conflict on it.
+		await writer.writeFile('manifest.json', formatEntityFile(result.manifest));
 		const stream = writer.finalize();
 
 		// This event represents a user-facing archive export, not an internal directory write.
@@ -211,9 +214,10 @@ export class N8nPackagesService {
 	}
 
 	/**
-	 * Exports the same n8n-packages layout as {@link exportPackage}, but as loose
-	 * files on disk (the unzipped format) under `target.targetDir` instead of a tar
-	 * stream. Reuses the full export orchestration; only the writer differs.
+	 * Exports the n8n-packages layout as loose files on disk under `target.targetDir` instead of a
+	 * tar stream. Reuses the full export orchestration; only the writer differs. Unlike
+	 * {@link exportPackage}, it writes no `manifest.json`: a promotion derives the package from the
+	 * entity files, so the committed package has no manifest for merge requests to conflict on.
 	 */
 	async exportPackageToDirectory(
 		request: ExportPackageRequest,
@@ -505,8 +509,6 @@ export class N8nPackagesService {
 			...(allProjects.length > 0 ? { projects: allProjects } : {}),
 		} satisfies PackageManifest;
 		const manifest = packageManifestSchema.parse(written);
-
-		await writer.writeFile('manifest.json', formatEntityFile(manifest));
 
 		const counts: ExportPackageSummary['counts'] = {
 			...(preferencesIncluded ? { preferences: preferenceEntries.length } : {}),

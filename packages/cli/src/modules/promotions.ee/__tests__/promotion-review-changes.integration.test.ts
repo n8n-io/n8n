@@ -1026,25 +1026,29 @@ it('warns when a file in the review cannot be read, and logs the file', async ()
 	);
 }, 60_000);
 
-it('warns when the review head holds package files but no manifest.json', async () => {
+it('reads a review head that holds package files but no committed manifest.json', async () => {
 	const project = await createTeamProject('Sales', owner);
-	await createWorkflow({ name: 'Quote', nodes: [], connections: {} }, project);
+	const quote = await createWorkflow({ name: 'Quote', nodes: [], connections: {} }, project);
 	const review = await promote('Changes');
+	// A committed manifest.json is no longer written, and removing it does not break the read:
+	// the package is derived from the entity files.
 	await commitOnReview(review, async (folder) => {
-		await rm(path.join(folder, 'n8n', 'manifest.json'));
+		await rm(path.join(folder, 'n8n', 'manifest.json'), { force: true });
 	});
 	const { logger } = Container.get(PromotionReviewChangesService) as unknown as { logger: Logger };
 	const warn = vi.spyOn(logger, 'warn');
 	onTestFinished(() => warn.mockRestore());
 
-	expect(await changesOf(review.reviewId)).toMatchObject({
-		resources: [],
-		dependencies: [],
-		warnings: ['headManifestUnreadable'],
-	});
-	expect(warn).toHaveBeenCalledWith(
+	const changes = await changesOf(review.reviewId);
+
+	expect(changes).toMatchObject({ warnings: [], missingDependencies: [] });
+	expect(changed(changes.resources)).toEqual([
+		[`project:${project.id}`, 'added'],
+		[`workflow:${quote.id}`, 'added'],
+	]);
+	expect(warn).not.toHaveBeenCalledWith(
 		'Could not read the package of a promotion review',
-		expect.objectContaining({ side: 'head', error: 'Package is missing manifest.json.' }),
+		expect.anything(),
 	);
 }, 60_000);
 
@@ -1127,12 +1131,13 @@ it('fails to list the changes of a review over the import limits', async () => {
 	expect(response.body.message).toBe('Package contains too many entries');
 }, 60_000);
 
-it('lists nothing when the recorded base of a closed review has an unreadable manifest', async () => {
+it('derives the base of a closed review from its entity files, ignoring an unreadable manifest', async () => {
 	const project = await createTeamProject('Sales', owner);
-	await createWorkflow({ name: 'Quote', nodes: [], connections: {} }, project);
+	const quote = await createWorkflow({ name: 'Quote', nodes: [], connections: {} }, project);
 	const review = await promote('Changes');
 	// The manifest on `main` became unreadable after the promote, and the host recorded that
-	// commit as the base of the review when it closed.
+	// commit as the base of the review when it closed. A committed manifest is no longer read:
+	// the base package is derived from its entity files, so the corrupt manifest is ignored.
 	await commitOnMain(writeUnreadableManifest);
 	const baseSha = (await createFixtureGit(remoteFolder).revparse(['main'])).trim();
 	const mergeRequest = hostMergeRequests.get(review.iid);
@@ -1145,9 +1150,9 @@ it('lists nothing when the recorded base of a closed review has an unreadable ma
 
 	const changes = await changesOf(review.reviewId);
 
-	expect(changes).toMatchObject({
-		resources: [],
-		dependencies: [],
-		warnings: ['baselineManifestUnreadable'],
-	});
+	expect(changes).toMatchObject({ warnings: [], missingDependencies: [] });
+	expect(changed(changes.resources)).toEqual([
+		[`project:${project.id}`, 'added'],
+		[`workflow:${quote.id}`, 'added'],
+	]);
 }, 60_000);

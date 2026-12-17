@@ -275,7 +275,7 @@ beforeEach(async () => {
 		workingDirectory,
 		checkoutCleanup,
 		Container.get(PromotionEnvironmentLockService),
-		new WorkingCopyUpdater(instanceSettings, logger),
+		new WorkingCopyUpdater(logger),
 		gitService,
 		projectRepository,
 		Container.get(SharedWorkflowRepository),
@@ -700,15 +700,8 @@ async function changeBranchCredentials(
 		}
 	};
 	await walk(path.join(remote.workingDir, 'n8n'));
-	// The manifest lists each credential name too, and the reader checks that both agree.
-	const manifestPath = path.join(remote.workingDir, 'n8n', 'manifest.json');
-	const manifest = jsonParse<{ credentials?: Array<{ id: string; name: string }> }>(
-		await readFile(manifestPath, 'utf-8'),
-	);
-	for (const entry of manifest.credentials ?? []) {
-		entry.name = changes[entry.id]?.name ?? entry.name;
-	}
-	await writeFile(manifestPath, JSON.stringify(manifest, null, 2));
+	// No committed manifest: the branch holds only the entity files, so changing the credential
+	// files is enough. The reader derives each credential name from its file.
 	await commitAndPushRemote(remote, 'Change credentials');
 }
 
@@ -921,11 +914,14 @@ describe('Promote and Apply', () => {
 		const inspectionGit = createFixtureGit(inspectionDir);
 		const remoteHead = (await inspectionGit.revparse(['HEAD'])).trim();
 		const pushedCommit = (await inspectionGit.log({ maxCount: 1 })).latest;
-		const manifest = packageManifestSchema.parse(
-			jsonParse(await readFile(path.join(inspectionDir, 'n8n', 'manifest.json'), 'utf-8')),
-		);
-		const projectEntry = manifest.projects?.find(({ id }) => id === project.id);
-		const workflowEntry = manifest.workflows?.find(({ id }) => id === workflow.id);
+		// The promote writes no committed manifest; the package is derived from the entity files.
+		await expect(readFile(path.join(inspectionDir, 'n8n', 'manifest.json'))).rejects.toThrow();
+		const projectEntry = (
+			await readBranchEntities(inspectionDir, PACKAGE_ENTITY_LAYOUT.projects.fileName)
+		).find(({ id }) => id === project.id);
+		const workflowEntry = (
+			await readBranchEntities(inspectionDir, PACKAGE_ENTITY_LAYOUT.workflows.fileName)
+		).find(({ id }) => id === workflow.id);
 
 		assert(projectEntry);
 		assert(workflowEntry);
@@ -949,7 +945,6 @@ describe('Promote and Apply', () => {
 		).resolves.toBeDefined();
 		expect(result.git).toEqual({ commitSha: remoteHead, branchName: 'main' });
 		expect(result.counts.workflows).toBe(1);
-		expect(manifest.agents).toBeUndefined();
 		await expect(
 			readBranchEntities(inspectionDir, PACKAGE_ENTITY_LAYOUT.agents.fileName),
 		).resolves.toEqual([]);
@@ -1241,7 +1236,7 @@ describe('Promote and Apply', () => {
 		expect(result.git).toEqual({ commitSha: remoteHead, branchName: 'main' });
 	});
 
-	it('keeps a project whose folder is on the branch but missing from the manifest', async () => {
+	it('keeps every project whose folder is on the branch', async () => {
 		const remote = await createRemote();
 		const environments = await createInstanceEnvironments(remote.bareDir);
 		await service.clone(environments.apply.id, owner);
@@ -1259,14 +1254,10 @@ describe('Promote and Apply', () => {
 			},
 			{ targetDir: exportDir },
 		);
-		// A bad merge can drop a manifest entry and leave the project folder.
-		const manifestPath = path.join(exportDir, 'manifest.json');
-		const manifest = jsonParse<{ projects: Array<{ id: string }> }>(
-			await readFile(manifestPath, 'utf-8'),
-		);
-		manifest.projects = manifest.projects.filter(({ id }) => id !== unlisted.id);
-		await writeFile(manifestPath, JSON.stringify(manifest));
-		await commitAndPushRemote(remote, 'Drop a manifest entry');
+		// No committed manifest: the derived package is every project folder on the branch, so a
+		// folder on the branch can no longer be missing from the package.
+		await expect(readFile(path.join(exportDir, 'manifest.json'))).rejects.toThrow();
+		await commitAndPushRemote(remote, 'Export two projects');
 
 		const result = await service.apply(environments.apply.id, owner);
 
@@ -1302,7 +1293,7 @@ describe('Promote and Apply', () => {
 		);
 	});
 
-	it('previews and applies a workflow file that the head adds without a change to manifest.json, and derives the commit once', async () => {
+	it('previews and applies a workflow file that the head adds, and derives the commit once', async () => {
 		const remote = await createRemote();
 		const environments = await createInstanceEnvironments(remote.bareDir);
 		await service.clone(environments.apply.id, owner);
@@ -1323,8 +1314,8 @@ describe('Promote and Apply', () => {
 		const exportDir = path.join(remote.workingDir, 'n8n');
 		await exportTo(exportDir);
 		await commitAndPushRemote(remote, 'Export orders');
-		// A second export holds the new workflow. Only its directory reaches the branch, so
-		// manifest.json stays as the first export wrote it.
+		// A second export holds the new workflow. Only its directory reaches the branch; the package
+		// is derived from the entity files, so the added folder is enough.
 		const added = await createWorkflow(
 			{ name: 'Refund order', nodes: [], connections: {} },
 			sourceProject,
@@ -1385,21 +1376,26 @@ describe('Promote and Apply', () => {
 			},
 			{ targetDir: exportDir },
 		);
-		// An export before LIGO-1442 wrote a reason on a missing credential.
+		// An older branch kept a committed manifest.json with requirement reasons. The reader no
+		// longer reads it: the package is derived from the entity files, so this file is ignored.
 		const manifestPath = path.join(exportDir, 'manifest.json');
-		const manifest = jsonParse<Record<string, unknown>>(await readFile(manifestPath, 'utf-8'));
-		manifest.requirements = {
-			credentials: [
-				{
-					id: 'gone-credential',
-					name: 'Old key',
-					type: 'httpHeaderAuth',
-					reason: 'confirmed-missing',
-					usedBy: [],
+		await writeFile(
+			manifestPath,
+			JSON.stringify({
+				packageFormatVersion: '1',
+				requirements: {
+					credentials: [
+						{
+							id: 'gone-credential',
+							name: 'Old key',
+							type: 'httpHeaderAuth',
+							reason: 'confirmed-missing',
+							usedBy: [],
+						},
+					],
 				},
-			],
-		};
-		await writeFile(manifestPath, JSON.stringify(manifest));
+			}),
+		);
 		await commitAndPushRemote(remote, 'Export with reasons');
 		await Container.get(WorkflowRepository).update(workflow.id, { name: 'Process order here' });
 
@@ -3042,15 +3038,12 @@ describe('Missing dependencies of an Apply', () => {
 	/** Removes a workflow from the branch, as a later Promote without it does. */
 	async function removeFromBranch(workflowId: string) {
 		const root = path.join(remote.workingDir, 'n8n');
-		const manifestPath = path.join(root, 'manifest.json');
-		const manifest = jsonParse<{ workflows: Array<{ id: string; target: string }> }>(
-			await readFile(manifestPath, 'utf-8'),
-		);
-		const entry = manifest.workflows.find(({ id }) => id === workflowId);
+		// No committed manifest: find the workflow folder by its entity file, then drop it.
+		const entry = (
+			await readBranchEntities(remote.workingDir, PACKAGE_ENTITY_LAYOUT.workflows.fileName)
+		).find(({ id }) => id === workflowId);
 		assert(entry);
 		await rm(path.join(root, entry.target), { recursive: true });
-		manifest.workflows = manifest.workflows.filter(({ id }) => id !== workflowId);
-		await writeFile(manifestPath, JSON.stringify(manifest, null, 2));
 		await commitAndPushRemote(remote, 'Remove a workflow');
 	}
 
@@ -3339,12 +3332,13 @@ describe('Missing dependencies of an Apply', () => {
 		const check = await expectBlocked(owner, workflow);
 
 		expect(check).toMatchObject({ missingBindings: [], accessRequirements: [], conflicts: [] });
-		// No file and no credential on this instance names it, so the committed manifest does.
+		// No file and no credential on this instance names it, and there is no committed manifest,
+		// so the name falls back to the id.
 		expect(check.missingDependencies).toEqual([
 			{
 				kind: 'credential',
 				id: credential.id,
-				name: credential.name,
+				name: credential.id,
 				credentialType: 'httpHeaderAuth',
 				group: 'outside-access',
 				reason: 'not-on-branch',
@@ -3606,12 +3600,12 @@ describe('Missing dependencies of an Apply', () => {
 		// The Apply does not check the call, so it deletes a workflow that the caller still calls.
 		await apply([helper.id]);
 		expect(await workflows.existsBy({ id: helper.id })).toBe(false);
-		// Now neither this instance nor the branch holds the workflow, for every selection, so the
-		// list names it by its name in the committed manifest.
+		// Now neither this instance nor the branch holds the workflow, for every selection. With no
+		// committed manifest, the name falls back to the id.
 		expect((await loadApplyPreview(alpha.id)).check.missingDependencies).toEqual([
 			{
 				...entry,
-				name: 'Helper',
+				name: helper.id,
 				group: 'outside-access',
 				reason: 'not-on-branch',
 				accessible: false,
@@ -3619,7 +3613,7 @@ describe('Missing dependencies of an Apply', () => {
 		]);
 	});
 
-	it('names a called workflow that neither side holds by its name on this instance for a user who can read it, else by its committed name', async () => {
+	it('names a called workflow that neither side holds by its name on this instance for a user who can read it, else by its id', async () => {
 		const helper = await createWorkflow(
 			{ name: 'Helper', nodes: [], connections: {}, settings: { callerPolicy: 'any' } },
 			beta,
@@ -3639,7 +3633,9 @@ describe('Missing dependencies of an Apply', () => {
 			);
 
 		expect(await helperRow()).toMatchObject({ name: 'Helper renamed', change: 'unchanged' });
-		expect(await helperRow(await createAlphaApplier())).toMatchObject({ name: 'Helper' });
+		// The branch no longer holds the workflow and the applier cannot read it on this instance, and
+		// there is no committed manifest, so the name falls back to the id.
+		expect(await helperRow(await createAlphaApplier())).toMatchObject({ name: helper.id });
 	});
 
 	it('lists a sub-workflow that this instance archives, and changes the preview revision with the list', async () => {
@@ -3956,6 +3952,8 @@ describe('Missing dependencies of an Apply', () => {
 		{
 			title: 'of a project that the user cannot access',
 			reason: 'not-on-instance',
+			// The credential file is on the branch, so it names the credential.
+			nameFromBranch: true,
 			seed: async () => {
 				const credential = await saveHeaderCredential('CRM key', beta);
 				await shareCredentialWithProjects(credential, [alpha]);
@@ -3965,6 +3963,8 @@ describe('Missing dependencies of an Apply', () => {
 		{
 			title: 'without an owner project on the branch',
 			reason: 'not-on-branch',
+			// No credential file on the branch, so the name falls back to the id.
+			nameFromBranch: false,
 			seed: async () => ({
 				credential: await savePersonalCredential('My key'),
 				user: owner,
@@ -3973,7 +3973,7 @@ describe('Missing dependencies of an Apply', () => {
 		},
 	])(
 		'continues without a missing credential $title after the confirmation, and creates no credential',
-		async ({ seed, reason }) => {
+		async ({ seed, reason, nameFromBranch }) => {
 			// With sharing licensed, each workflow write checks the credentials of the nodes.
 			licenseMocker.enable('feat:sharing');
 			const { credential, user, ownerProject } = await seed();
@@ -3999,8 +3999,8 @@ describe('Missing dependencies of an Apply', () => {
 				{
 					kind: 'credential',
 					id: credential.id,
-					// A credential file on the branch or the committed manifest names it.
-					name: credential.name,
+					// A credential file on the branch names it; without one the name is the id.
+					name: nameFromBranch ? credential.name : credential.id,
 					credentialType: 'httpHeaderAuth',
 					group: 'outside-access',
 					reason,
@@ -4398,7 +4398,8 @@ describe('Missing dependencies of an Apply', () => {
 		const missing = {
 			kind: 'credential',
 			id: credential.id,
-			name: credential.name,
+			// No credential file on the branch and no committed manifest, so the name is the id.
+			name: credential.id,
 			credentialType: 'httpHeaderAuth',
 			group: 'outside-access',
 			reason: 'not-on-branch',
