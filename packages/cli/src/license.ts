@@ -14,7 +14,7 @@ import { SettingsRepository } from '@n8n/db';
 import { OnPubSubEvent, OnShutdown } from '@n8n/decorators';
 import { Container, Service } from '@n8n/di';
 import { ensureError } from '@n8n/utils/errors/ensure-error';
-import type { TEntitlement, TLicenseBlock } from '@n8n_io/license-sdk';
+import type { InvalidCertReason, TEntitlement, TLicenseBlock } from '@n8n_io/license-sdk';
 import { LicenseManager } from '@n8n_io/license-sdk';
 import { InstanceSettings } from 'n8n-core';
 
@@ -516,6 +516,16 @@ export class License implements LicenseProvider {
 
 	isCertValid(): boolean {
 		return this.manager?.isValid(false /* useLogger */) ?? false;
+	}
+
+	getInvalidReasons(): InvalidCertReason[] {
+		return this.manager?.getInvalidReasons() ?? [];
+	}
+
+	/** True when the cert's only fault is that it has expired. */
+	isCertOnlyExpired(): boolean {
+		const reasons = this.getInvalidReasons();
+		return reasons.length === 1 && reasons[0] === 'expired';
 	}
 
 	hasFeatureInCert(feature: BooleanLicenseFeature): boolean {
