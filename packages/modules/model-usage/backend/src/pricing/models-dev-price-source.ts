@@ -116,11 +116,10 @@ export class ModelsDevPriceSource implements PriceSource {
 		} catch (error) {
 			this.nextLoadAt = Date.now() + RETRY_INTERVAL_MS;
 			if (!this.loadFailing) {
-				this.logger.warn(
-					'Could not load model prices from models.dev. ' +
-						'Model calls are stored without a cost until a load works',
-					{ error },
-				);
+				const effect = this.table
+					? 'The prices from the last load stay in use'
+					: 'Model calls are stored without a cost until a load works';
+				this.logger.warn(`Could not load model prices from models.dev. ${effect}`, { error });
 			}
 			this.loadFailing = true;
 		}

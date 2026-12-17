@@ -31,7 +31,7 @@ describe('ModelUsageRepricingTask', () => {
 		pricing = mock<ModelUsagePricing>();
 		pricing.revision.mockReturnValue('revision-1');
 		repricer = mock<ModelUsageRepricer>();
-		repricer.reprice.mockResolvedValue({ priced: 0, complete: true });
+		repricer.reprice.mockResolvedValue({ priced: 0, complete: true, lastCallId: undefined });
 		const logger = mock<Logger>({ scoped: vi.fn().mockReturnValue(mock<Logger>()) });
 		task = new ModelUsageRepricingTask(config, databaseConfig, pricing, repricer, logger);
 	});
@@ -101,23 +101,62 @@ describe('ModelUsageRepricingTask', () => {
 		expect(rangeStarts()[1]).toBe('2026-12-21T10:00:00.000Z');
 	});
 
-	it('reads the same range again after a run that did not read all calls', async () => {
-		repricer.reprice.mockResolvedValueOnce({ priced: 1000, complete: false });
+	/** The range start and the call ID after which each run read. */
+	const runs = () =>
+		repricer.reprice.mock.calls.map(([{ since, afterCallId }]) => [
+			since.toISOString(),
+			afterCallId,
+		]);
+
+	it('continues a pass after the last call ID of a run that stopped early', async () => {
+		repricer.reprice.mockResolvedValueOnce({
+			priced: 1000,
+			complete: false,
+			lastCallId: 'call-0999',
+		});
 
 		await run();
 		vi.advanceTimersByTime(15 * MINUTE_MS);
 		await run();
+		vi.advanceTimersByTime(15 * MINUTE_MS);
+		await run();
 
-		expect(rangeStarts()).toEqual(['2026-11-11T10:00:00.000Z', '2026-11-11T10:15:00.000Z']);
+		expect(runs()).toEqual([
+			['2026-11-11T10:00:00.000Z', undefined],
+			['2026-11-11T10:00:00.000Z', 'call-0999'],
+			// The pass started at 10:00, so the next range starts one hour before that.
+			['2026-12-11T09:00:00.000Z', undefined],
+		]);
 	});
 
-	it('reads the same range again after a run that failed', async () => {
+	it('continues a pass after a run that failed', async () => {
 		repricer.reprice.mockRejectedValueOnce(new Error('database down'));
 
 		await expect(run()).rejects.toThrow('database down');
 		vi.advanceTimersByTime(15 * MINUTE_MS);
 		await run();
 
-		expect(rangeStarts()).toEqual(['2026-11-11T10:00:00.000Z', '2026-11-11T10:15:00.000Z']);
+		expect(runs()).toEqual([
+			['2026-11-11T10:00:00.000Z', undefined],
+			['2026-11-11T10:00:00.000Z', undefined],
+		]);
+	});
+
+	it('starts a new pass when the prices change while a pass is not complete', async () => {
+		repricer.reprice.mockResolvedValueOnce({
+			priced: 1000,
+			complete: false,
+			lastCallId: 'call-0999',
+		});
+
+		await run();
+		vi.advanceTimersByTime(15 * MINUTE_MS);
+		pricing.revision.mockReturnValue('revision-2');
+		await run();
+
+		expect(runs()).toEqual([
+			['2026-11-11T10:00:00.000Z', undefined],
+			['2026-11-11T10:15:00.000Z', undefined],
+		]);
 	});
 });

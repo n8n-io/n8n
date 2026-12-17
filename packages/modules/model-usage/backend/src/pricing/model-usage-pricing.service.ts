@@ -16,7 +16,8 @@ export class ModelUsagePricing {
 
 	/**
 	 * The estimated cost of a call in USD, from the prices that are loaded now. `null` when the
-	 * source has no prices for its model yet: repricing gives it a cost after the prices change.
+	 * source has no prices for its model, or for a unit that the call used, yet: repricing gives
+	 * it a cost after the prices change.
 	 * A call paid with Gateway credits gets the same price as other calls.
 	 */
 	priceRow(row: BillableCall): number | null {
@@ -29,7 +30,7 @@ export class ModelUsagePricing {
 		if (!prices) return null;
 
 		const cost = priceUsage(row, prices);
-		return Number.isFinite(cost) ? cost : null;
+		return cost !== null && Number.isFinite(cost) ? cost : null;
 	}
 
 	/** The revision of the loaded prices. It changes when prices that are different load. */

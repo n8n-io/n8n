@@ -73,7 +73,7 @@ describe('ModelUsageRepricer', () => {
 			],
 			{},
 		);
-		expect(result).toEqual({ priced: 2, complete: true });
+		expect(result).toEqual({ priced: 2, complete: true, lastCallId: undefined });
 	});
 
 	it('reads the next page after the last call ID of a full page, until a page is not full', async () => {
@@ -87,7 +87,7 @@ describe('ModelUsageRepricer', () => {
 			undefined,
 			'call-0999',
 		]);
-		expect(result).toEqual({ priced: 3, complete: true });
+		expect(result).toEqual({ priced: 3, complete: true, lastCallId: undefined });
 	});
 
 	it('stops between pages when the signal aborts, and tells that it did not read all calls', async () => {
@@ -100,6 +100,17 @@ describe('ModelUsageRepricer', () => {
 		const result = await repricer.reprice({ since, signal: abort.signal });
 
 		expect(repository.findUnpriced).toHaveBeenCalledTimes(1);
-		expect(result).toEqual({ priced: REPRICE_PAGE_SIZE, complete: false });
+		expect(result).toEqual({ priced: REPRICE_PAGE_SIZE, complete: false, lastCallId: 'call-0999' });
+	});
+
+	it('starts after the given call ID, to continue a run that stopped', async () => {
+		await repricer.reprice({ since, afterCallId: 'call-0999' });
+
+		expect(repository.findUnpriced).toHaveBeenCalledExactlyOnceWith(
+			since,
+			REPRICE_PAGE_SIZE,
+			'call-0999',
+			{},
+		);
 	});
 });

@@ -206,7 +206,10 @@ describe('ModelsDevPriceSource', () => {
 
 		expect(source.revision()).toBe(revision);
 		expect(source.lookup(call('openai', 'gpt-4o'))).toBeDefined();
-		expect(logger.warn).toHaveBeenCalledTimes(1);
+		expect(logger.warn).toHaveBeenCalledExactlyOnceWith(
+			'Could not load model prices from models.dev. The prices from the last load stay in use',
+			expect.anything(),
+		);
 
 		vi.advanceTimersByTime(HOUR_MS - 1);
 		await source.loadIfDue();
@@ -239,5 +242,17 @@ describe('ModelsDevPriceSource', () => {
 		response.openai.models['gpt-4o'].cost.input = -1;
 
 		expect((await loadedSource(response)).lookup(call('openai', 'gpt-4o'))).toBeUndefined();
+	});
+
+	it('warns that calls are stored without a cost when no prices loaded yet', async () => {
+		const { source, logger } = createSource(vi.fn(async () => new Response('', { status: 503 })));
+
+		await source.loadIfDue();
+
+		expect(source.revision()).toBeUndefined();
+		expect(logger.warn).toHaveBeenCalledExactlyOnceWith(
+			'Could not load model prices from models.dev. Model calls are stored without a cost until a load works',
+			expect.anything(),
+		);
 	});
 });

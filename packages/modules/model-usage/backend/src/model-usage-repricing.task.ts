@@ -42,8 +42,16 @@ export class ModelUsageRepricingTask implements SystemTask {
 		},
 	});
 
-	/** The last run that read all calls in its range. */
-	private lastCompleteRun: { revision: string; startedAt: number } | undefined;
+	/**
+	 * The pass that is not complete yet. A pass reads all calls without a price in its range, in
+	 * one run or more: a run that stops early, or fails, leaves the rest to the next run.
+	 */
+	private pass:
+		| { revision: string; startedAt: number; since: Date; lastCallId?: string }
+		| undefined;
+
+	/** The last pass that read all calls in its range. */
+	private lastCompletePass: { revision: string; startedAt: number } | undefined;
 
 	constructor(
 		private readonly config: ModelUsageConfig,
@@ -59,11 +67,24 @@ export class ModelUsageRepricingTask implements SystemTask {
 		const revision = this.pricing.revision();
 		if (revision === undefined) return;
 
-		const startedAt = Date.now();
-		const since = new Date(this.rangeStart(revision, startedAt));
-		const { priced, complete } = await this.repricer.reprice({ since, signal });
-		// A run that stopped early, or failed, leaves the range of the next run as it is.
-		if (complete) this.lastCompleteRun = { revision, startedAt };
+		// New prices start a new pass. With the same prices, a pass that is not complete continues.
+		if (this.pass?.revision !== revision) {
+			const startedAt = Date.now();
+			this.pass = { revision, startedAt, since: new Date(this.rangeStart(revision, startedAt)) };
+		}
+		const pass = this.pass;
+
+		const { priced, complete, lastCallId } = await this.repricer.reprice({
+			since: pass.since,
+			afterCallId: pass.lastCallId,
+			signal,
+		});
+		if (complete) {
+			this.lastCompletePass = { revision, startedAt: pass.startedAt };
+			this.pass = undefined;
+		} else {
+			pass.lastCallId = lastCallId;
+		}
 
 		if (priced > 0) {
 			this.logger.debug('Priced model usage rows that had no price', { priced, revision });
@@ -72,12 +93,12 @@ export class ModelUsageRepricingTask implements SystemTask {
 
 	/**
 	 * New prices can price every call within the retention period. With the same prices, only the
-	 * calls stored since the last complete run can get a price: those of another process that had
+	 * calls stored since the last complete pass can get a price: those of another process that had
 	 * no prices loaded yet. So the calls of unknown models are not read again and again.
 	 */
 	private rangeStart(revision: string, now: number): number {
 		const retentionStart = now - this.config.retentionDays * Time.days.toMilliseconds;
-		if (this.lastCompleteRun?.revision !== revision) return retentionStart;
-		return Math.max(retentionStart, this.lastCompleteRun.startedAt - LATE_WRITE_MARGIN_MS);
+		if (this.lastCompletePass?.revision !== revision) return retentionStart;
+		return Math.max(retentionStart, this.lastCompletePass.startedAt - LATE_WRITE_MARGIN_MS);
 	}
 }

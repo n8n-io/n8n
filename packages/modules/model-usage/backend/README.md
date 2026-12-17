@@ -38,6 +38,8 @@ always models.dev.
   and tries again an hour later. A model with a negative price is not priced.
 - A call gets `estimatedCostUsd = NULL` when no prices are loaded yet or the source does not know
   its model. `ollama` is never priced, because its price depends on the server.
+- A call that used a unit without a price, such as a web search, also gets `NULL`: a cost without
+  that unit would be too low, and it would never be corrected. models.dev has no unit prices.
 - Batch discounts are not priced. A call paid with Gateway credits gets the same price as other
   calls.
 
@@ -46,8 +48,10 @@ minutes, once for the cluster, and reads 1,000 calls at a time in call ID order.
 `N8N_MODEL_USAGE_ENABLED` on.
 
 - After the prices change, it reads every call without a price within the retention period.
-- With the same prices, it reads only the calls since its last complete run, minus one hour. Each
+- With the same prices, it reads only the calls since its last complete pass, minus one hour. Each
   process loads its own prices, so a worker can store calls before its prices load.
+- A pass that stops at its timeout, or fails, continues at the next run after the last call ID
+  that it read.
 - Calls that already have a price are not priced again.
 
 ## Settings

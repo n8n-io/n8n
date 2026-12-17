@@ -59,26 +59,37 @@ describe('priceUsage', () => {
 		expect(cost).toBe(30);
 	});
 
-	it('adds each unit that has a price and ignores the units without one', () => {
-		const cost = priceUsage(usage({ units: { webSearchCall: 2, codeExecutionCall: 5 } }), {
+	it('adds the cost of each unit to the cost of the tokens', () => {
+		const cost = priceUsage(usage({ outputTokens: 1, units: { webSearchCall: 2 } }), {
 			...prices,
 			units: { webSearchCall: 0.01 },
 		});
 
-		expect(cost).toBe(0.02);
+		expect(cost).toBe(10.02);
 	});
 
-	it('ignores a unit whose name is an inherited key, such as constructor', () => {
-		const cost = priceUsage(usage({ outputTokens: 1, units: { constructor: 2 } }), {
-			...prices,
-			units: { webSearchCall: 0.01 },
-		});
+	it('gives no cost when the call used a unit that has no price', () => {
+		const cost = priceUsage(
+			usage({ outputTokens: 1, units: { webSearchCall: 2, codeExecutionCall: 5 } }),
+			{
+				...prices,
+				units: { webSearchCall: 0.01 },
+			},
+		);
 
-		expect(cost).toBe(10);
+		expect(cost).toBeNull();
 	});
 
-	it('ignores units when the source has no unit prices', () => {
-		expect(priceUsage(usage({ outputTokens: 1, units: { webSearchCall: 2 } }), prices)).toBe(10);
+	it('gives no cost when the call used a unit and the source has no unit prices', () => {
+		expect(priceUsage(usage({ outputTokens: 1, units: { webSearchCall: 2 } }), prices)).toBeNull();
+	});
+
+	it('ignores a unit that the call used 0 times', () => {
+		expect(priceUsage(usage({ outputTokens: 1, units: { webSearchCall: 0 } }), prices)).toBe(10);
+	});
+
+	it('never takes an inherited key, such as constructor, as a unit price', () => {
+		expect(priceUsage(usage({ outputTokens: 1, units: { constructor: 2 } }), prices)).toBeNull();
 	});
 
 	it('gives 0 for a call without usage', () => {

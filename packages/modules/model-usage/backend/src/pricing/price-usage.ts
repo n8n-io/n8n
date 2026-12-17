@@ -13,10 +13,15 @@ export type BillableUsage = Pick<
 >;
 
 /**
- * The estimated cost of one call in USD. Batch discounts are not priced, because the call does
- * not tell if it ran in a batch.
+ * The estimated cost of one call in USD, or `null` when the call used a unit that the prices do
+ * not cover. A cost without that unit would be too low, and repricing never reads a call that has
+ * a cost: without a cost, the call gets its full cost when a source with that unit price loads.
+ * Batch discounts are not priced, because the call does not tell if it ran in a batch.
  */
-export function priceUsage(usage: BillableUsage, prices: ModelPrices): number {
+export function priceUsage(usage: BillableUsage, prices: ModelPrices): number | null {
+	const costOfUnits = unitCost(usage.units, prices.units);
+	if (costOfUnits === null) return null;
+
 	const inputTokens = usage.inputTokens ?? 0;
 	const cacheRead = usage.cacheReadTokens ?? 0;
 	const cacheWrite = usage.cacheWriteTokens ?? 0;
@@ -36,18 +41,21 @@ export function priceUsage(usage: BillableUsage, prices: ModelPrices): number {
 		cacheWriteLongTtl * cacheWriteLongTtlRate +
 		(usage.outputTokens ?? 0) * prices.output;
 
-	return tokenCost + unitCost(usage.units, prices.units);
+	return tokenCost + costOfUnits;
 }
 
-/** A unit without a price adds nothing: the source does not know what it costs. */
-function unitCost(units: BillableUsage['units'], unitPrices: ModelPrices['units']): number {
-	if (!units || !unitPrices) return 0;
+/** The cost of the units of a call, or `null` when one of them has no price. */
+function unitCost(units: BillableUsage['units'], unitPrices: ModelPrices['units']): number | null {
+	if (!units) return 0;
 
-	const prices: Record<string, number | undefined> = unitPrices;
+	const prices: Record<string, number | undefined> = unitPrices ?? {};
 	let cost = 0;
 	for (const [unit, quantity] of Object.entries(units)) {
+		if (quantity === 0) continue;
 		// Only own keys: an inherited key such as `constructor` is not a price.
-		if (Object.hasOwn(prices, unit)) cost += quantity * (prices[unit] ?? 0);
+		const price = Object.hasOwn(prices, unit) ? prices[unit] : undefined;
+		if (price === undefined) return null;
+		cost += quantity * price;
 	}
 	return cost;
 }
