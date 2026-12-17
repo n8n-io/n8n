@@ -1,5 +1,5 @@
 import { SUPPORTED_PII_CATEGORIES } from './pii-patterns';
-import { categorizedPlaceholder, redactDeep, redactText } from './redact-text';
+import { categorizedPlaceholder, redactDeep, redactText, redactUrlPath } from './redact-text';
 
 describe('redactText', () => {
 	it('redacts secrets and PII while keeping URL structure', () => {
@@ -141,6 +141,23 @@ describe('redactText', () => {
 				).value,
 			).toEqual({ password: '[REDACTED:secret]' });
 		});
+	});
+});
+
+describe('redactUrlPath', () => {
+	it.each([
+		['/webhook/2tUt1wbLX592XDdX', '/webhook/REDACTED'],
+		['/workflow/2tUt1wbLX592XDdX/abcd1234abcd1234', '/workflow/2tUt1wbLX592XDdX/REDACTED'],
+		[
+			'/rest/workflows/2tUt1wbLX592XDdX/abcd1234abcd1234',
+			'/rest/workflows/2tUt1wbLX592XDdX/REDACTED',
+		],
+		['/rest/workflows/2tUt1wbLX592XDdX1', '/rest/workflows/REDACTED'],
+		['/hooks/workflows/2tUt1wbLX592XDdX', '/hooks/workflows/REDACTED'],
+		['/rest/hooks/2tUt1wbLX592XDdX', '/rest/hooks/REDACTED'],
+		['/orders/1234567890123456', '/orders/1234567890123456'],
+	])('keeps IDs but masks opaque tokens in %s', (path, expected) => {
+		expect(redactUrlPath(path, 'REDACTED')).toBe(expected);
 	});
 });
 

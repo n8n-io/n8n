@@ -353,9 +353,14 @@ describe('AgentTriggersList', () => {
 			const wrapper = mountList();
 
 			const suggestions = wrapper.get('[data-testid="agent-triggers-suggested-channels"]');
-			expect(suggestions.text()).toContain('agents.builder.triggers.suggestions.slack');
-			expect(suggestions.text()).toContain('agents.builder.triggers.suggestions.telegram');
-			expect(suggestions.text()).toContain('agents.builder.triggers.suggestions.discord');
+			const labels = suggestions
+				.findAll('[role="img"]')
+				.map((icon) => icon.attributes('aria-label'));
+			expect(labels).toEqual([
+				'agents.builder.triggers.suggestions.slack',
+				'agents.builder.triggers.suggestions.telegram',
+				'agents.builder.triggers.suggestions.discord',
+			]);
 		});
 
 		it('shows suggestions when only n8n Chat is configured', () => {
