@@ -1,0 +1,22 @@
+packages/modules/promotions/frontend/src/components/PromotionProviderDialog.test.ts
+  h_9b272a633435fb 263-265,273-280
+packages/modules/promotions/frontend/src/components/PromotionProviderDialog.vue
+  h_9b272a633435fb 259,280-285
+packages/modules/promotions/frontend/src/promotionsSettings.utils.ts
+  h_9b272a633435fb 95
+packages/modules/promotions/frontend/src/views/PromotionEnvironmentView.test.ts
+  h_9b272a633435fb 40-41,390-416
+packages/modules/promotions/frontend/src/views/PromotionEnvironmentView.vue
+  h_9b272a633435fb 215-217
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "3548b235a72efd321bbe52afa36be5ee37619595",
+  "prompts": {},
+  "humans": {
+    "h_9b272a633435fb": {
+      "author": "Irénée <irenee.ajeneza@n8n.io>"
+    }
+  }
+}
