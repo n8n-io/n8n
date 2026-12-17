@@ -4013,7 +4013,7 @@
 	"typeAvailabilityPolicies.wontExecute.fix.restrictedNode": "Remove the restricted node, then publish again.",
 	"typeAvailabilityPolicies.wontExecute.fix.restrictedCredential": "Use a credential of an allowed type, then publish again.",
 	"typeAvailabilityPolicies.wontExecute.fix.missingCredential": "Select another credential in the node, then publish again.",
-	"typeAvailabilityPolicies.wontExecute.fix.credentialNeedsSetup": "Open the credential and enter its details.",
+	"typeAvailabilityPolicies.wontExecute.fix.credentialNeedsSetup": "Open the workflow and enter the details of its credential, or ask the credential's owner.",
 	"typeAvailabilityPolicies.wontExecute.fix.several": "Fix the affected nodes or credentials. Publish again if you change a node.",
 	"typeAvailabilityPolicies.wontExecute.callout.title": "{summary}: {reasons}",
 	"typeAvailabilityPolicies.wontExecute.callout.summary": "{count} workflow won't execute | {count} workflows won't execute",
