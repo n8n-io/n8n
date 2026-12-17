@@ -871,15 +871,15 @@ describe('Gateway credits MCP server', () => {
 
 describe('Gateway credits action', () => {
 	// An action is for Agents only. A hidden node still loads, so saved Agents keep working.
-	it('is hidden from the node panel and marked for the Assistant node search', () => {
+	it.each(['active', 'deprecated'] as const)('keeps %s actions out of node search', (status) => {
 		const node = serverToNodeDescription(
-			readWebPageAiGatewayActionMockServer,
+			{ ...readWebPageAiGatewayActionMockServer, status },
 			deepCopy(baseDescription),
 			isKnownCredentialType,
 		);
 
 		expect(node?.hidden).toBe(true);
-		expect(node?.gatewayAction).toBe(true);
+		expect(node?.gatewayAction).toBe(status);
 		expect(node?.codex?.alias).toEqual(baseDescription.codex?.alias);
 		expect(node?.builderHint?.searchHint).toBeUndefined();
 	});

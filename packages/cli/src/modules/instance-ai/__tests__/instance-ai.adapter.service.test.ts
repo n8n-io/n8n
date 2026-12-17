@@ -2565,7 +2565,7 @@ describe('createNodeAdapter', () => {
 				...gatedNodes[1],
 				name: '@n8n/mcp-registry.n8nConnectReadWebPage',
 				displayName: 'Read web page',
-				gatewayAction: true as const,
+				gatewayAction: 'active' as const,
 			};
 			const { nodeService } = createNodeAdapterServiceForTests([action]);
 

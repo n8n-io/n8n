@@ -31,7 +31,7 @@ const withoutNodeTypes = (
 
 /** Gateway credits actions are Agent MCP servers, not nodes to build with. */
 const isGatewayAction = (description: INodeTypeDescription): boolean =>
-	'gatewayAction' in description && description.gatewayAction === true;
+	'gatewayAction' in description && Boolean(description.gatewayAction);
 
 const isBuiltinNodeId = (nodeId: string): boolean =>
 	BUILTIN_NODES_PACKAGES.some((pkg) => nodeId.startsWith(`${pkg}.`));

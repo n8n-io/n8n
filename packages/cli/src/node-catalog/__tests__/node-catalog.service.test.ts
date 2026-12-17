@@ -335,7 +335,7 @@ describe('NodeCatalogService', () => {
 					nodes: [
 						{ name: 'n8n-nodes-base.set' },
 						{ name: '@n8n/mcp-registry.notion' },
-						{ name: '@n8n/mcp-registry.searchTheWeb', hidden: true, gatewayAction: true },
+						{ name: '@n8n/mcp-registry.searchTheWeb', hidden: true, gatewayAction: 'active' },
 					],
 				} as unknown as Awaited<ReturnType<LoadNodesAndCredentials['collectTypes']>>);
 				await service.initialize();

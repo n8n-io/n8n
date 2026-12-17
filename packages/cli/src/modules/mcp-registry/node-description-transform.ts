@@ -413,7 +413,9 @@ export function serverToCredentialDescription(
 }
 
 // Marks a Gateway credits action, so the Assistant's node search can leave it out.
-export type RegistryNodeDescription = INodeTypeDescription & { gatewayAction?: true };
+export type RegistryNodeDescription = INodeTypeDescription & {
+	gatewayAction?: McpRegistryServer['status'];
+};
 
 /**
  * Registry MCP server + runtime base description → synthetic node type
@@ -472,7 +474,7 @@ export function serverToNodeDescription(
 	}
 	if (server.aiGateway) addAiGatewayChoice(description, server, server.aiGateway);
 	if (isAction) {
-		description.gatewayAction = true;
+		description.gatewayAction = server.status;
 		return description;
 	}
 	description.builderHint = {
