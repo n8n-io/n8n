@@ -1,4 +1,4 @@
-import type { ModuleRegistry } from '@n8n/backend-common';
+import type { Logger, ModuleRegistry } from '@n8n/backend-common';
 import type { GlobalConfig, InstanceSettingsConfig } from '@n8n/config';
 import path from 'path';
 import { mock } from 'vitest-mock-extended';
@@ -6,6 +6,7 @@ import { mock } from 'vitest-mock-extended';
 import { postgresMigrations } from '../../migrations/postgresdb';
 import { sqliteMigrations } from '../../migrations/sqlite';
 import { DbConnectionOptions } from '../db-connection-options';
+import { PostgresTls } from '../postgres-tls';
 
 describe('DbConnectionOptions', () => {
 	const dbConfig = mock<GlobalConfig['database']>({
@@ -18,13 +19,19 @@ describe('DbConnectionOptions', () => {
 	const n8nFolder = '/test/n8n';
 	const instanceSettingsConfig = mock<InstanceSettingsConfig>({ n8nFolder });
 	const moduleRegistry = mock<ModuleRegistry>({ entities: [] });
-	const dbConnectionOptions = new DbConnectionOptions(
-		dbConfig,
-		instanceSettingsConfig,
-		moduleRegistry,
-	);
+	let postgresTls: PostgresTls;
+	let dbConnectionOptions: DbConnectionOptions;
 
-	beforeEach(() => vi.resetAllMocks());
+	beforeEach(() => {
+		vi.resetAllMocks();
+		postgresTls = new PostgresTls(dbConfig, mock<Logger>());
+		dbConnectionOptions = new DbConnectionOptions(
+			dbConfig,
+			instanceSettingsConfig,
+			moduleRegistry,
+			postgresTls,
+		);
+	});
 
 	const commonOptions = {
 		entityPrefix: 'test_prefix_',
@@ -132,9 +139,9 @@ describe('DbConnectionOptions', () => {
 
 			it('should configure SSL options for PostgreSQL when SSL settings are provided', () => {
 				const ssl = {
-					ca: 'ca-content',
-					cert: 'cert-content',
-					key: 'key-content',
+					ca: '-----BEGIN CERTIFICATE----- ca',
+					cert: '-----BEGIN CERTIFICATE----- cert',
+					key: '-----BEGIN PRIVATE KEY----- key',
 					rejectUnauthorized: false,
 				};
 				dbConfig.postgresdb.ssl = { enabled: true, ...ssl };
@@ -142,6 +149,29 @@ describe('DbConnectionOptions', () => {
 				const result = dbConnectionOptions.getOptions();
 
 				expect(result).toMatchObject({ ssl });
+			});
+
+			it('should return the enabled flag as SSL option when no SSL material is provided', () => {
+				dbConfig.postgresdb.ssl.enabled = true;
+
+				const result = dbConnectionOptions.getOptions();
+
+				expect(result).toMatchObject({ ssl: true });
+			});
+
+			it('should return the same SSL object from every call, so a reload reaches it', () => {
+				dbConfig.postgresdb.ssl.ca = '-----BEGIN CERTIFICATE----- ca';
+
+				const first = dbConnectionOptions.getOptions() as { ssl: unknown };
+				const second = dbConnectionOptions.getOptions() as { ssl: unknown };
+
+				expect(first.ssl).toEqual({
+					ca: '-----BEGIN CERTIFICATE----- ca',
+					cert: undefined,
+					key: undefined,
+					rejectUnauthorized: true,
+				});
+				expect(second.ssl).toBe(first.ssl);
 			});
 
 			it('should omit maxLifetimeSeconds when maxConnectionLifetimeMs is 0', () => {
@@ -202,6 +232,16 @@ describe('DbConnectionOptions', () => {
 				expect(result.logging).toBe('all');
 				expect(result.maxQueryExecutionTime).toBe(1000);
 			});
+		});
+	});
+
+	describe('close', () => {
+		it('should stop watching the Postgres TLS files', () => {
+			const close = vi.spyOn(postgresTls, 'close');
+
+			dbConnectionOptions.close();
+
+			expect(close).toHaveBeenCalledOnce();
 		});
 	});
 });
