@@ -1,3 +1,4 @@
+import type { ProviderAuth } from './provider';
 import type { GymRequest, GymResponse } from './types';
 
 /** A request after the Gym read its URL, headers and body. */
@@ -226,4 +227,36 @@ export function bearerToken(
 		return header.slice(prefix.length).trim();
 	}
 	return header.replace(/^Bearer\s+/i, '').trim();
+}
+
+/**
+ * The token of the request, read from the place that the sign-in type of the service names.
+ * Empty when the request does not carry it there, or when the basic user name is not the one
+ * that the service declares.
+ */
+export function authToken(request: RequestTarget, auth: ProviderAuth): string {
+	if (auth.type === 'query') return request.query.get(auth.param) ?? '';
+	if (auth.type === 'basic') {
+		const basic = basicCredentials(request);
+		return basic?.username === auth.username ? basic.token : '';
+	}
+	const value = request.headers[auth.header.toLowerCase()] ?? '';
+	const prefix = auth.prefix.toLowerCase();
+	if (!value.toLowerCase().startsWith(prefix)) return '';
+	return value.slice(prefix.length).trim();
+}
+
+/**
+ * The user name and the token of a basic `Authorization` header. `undefined` when the request
+ * has no such header, or when its value has no colon.
+ */
+export function basicCredentials(
+	request: RequestTarget,
+): { username: string; token: string } | undefined {
+	const match = /^Basic\s+(\S+)$/i.exec(request.headers.authorization ?? '');
+	if (!match) return undefined;
+	const decoded = Buffer.from(match[1], 'base64').toString('utf8');
+	const colon = decoded.indexOf(':');
+	if (colon < 0) return undefined;
+	return { username: decoded.slice(0, colon), token: decoded.slice(colon + 1) };
 }

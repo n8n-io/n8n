@@ -699,6 +699,20 @@ export class AgentRepository extends BaseRepository<Agent> {
 		);
 	}
 
+	/**
+	 * Reads the name and project of an agent, by its ID or by its service account.
+	 * Reads project and instance agents: an instance agent has no project. Loads no relations.
+	 */
+	async findNameAndProject(
+		by: { id: string } | { identityId: string },
+	): Promise<{ id: string; name: string; projectId: string | null } | null> {
+		const agent = await this.findOne({
+			select: { id: true, name: true, projectId: true },
+			where: by,
+		});
+		return agent ? { id: agent.id, name: agent.name, projectId: agent.projectId } : null;
+	}
+
 	async moveToFolder(
 		agentId: string,
 		projectId: string,
