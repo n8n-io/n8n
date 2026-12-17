@@ -11,6 +11,7 @@
 
 import type { InstanceAiEvalExecutionResult } from '@n8n/api-types';
 import { getErrorMessage } from '@n8n/utils/errors/get-error-message';
+import { isRecord } from '@n8n/utils/is-record';
 import { scrubSecretsInText } from '@n8n/utils/scrub-secrets';
 import { sleep } from '@n8n/utils/sleep';
 import path from 'node:path';
@@ -177,6 +178,7 @@ export const TRIGGER_FOUND_NOTHING = 'TRIGGER FOUND NOTHING:';
 
 /** The world of the generic HTTP service with the routes of `a`, then those of `b`. */
 const withRoutes = (a: unknown, b: unknown): unknown => ({
+	...(isRecord(a) ? a : {}),
 	world_version: 1,
 	native: { [GENERIC_HTTP]: { routes: [...httpRoutes(a), ...httpRoutes(b)] } },
 });
