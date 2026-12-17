@@ -2,7 +2,6 @@ import { Service } from '@n8n/di';
 import { DataSource } from '@n8n/typeorm';
 
 import { BaseRepository } from './base-repository';
-import { SharedWorkflow } from '../entities/shared-workflow';
 import { WorkflowHistory } from '../entities/workflow-history';
 import { WorkflowReviewRequestWorkflow } from '../entities/workflow-review-request-workflow.ee';
 import {
@@ -171,10 +170,7 @@ export class WorkflowReviewRequestRepository extends BaseRepository<WorkflowRevi
 			.getOne();
 	}
 
-	/**
-	 * An approval counts only in the project that owns the workflow now, so a move into
-	 * another project needs a new review there.
-	 */
+	/** An approval of a version counts in any project, so a moved workflow keeps it. */
 	async hasApprovedReviewForVersion(
 		workflowId: string,
 		workflowVersionId: string,
@@ -189,26 +185,15 @@ export class WorkflowReviewRequestRepository extends BaseRepository<WorkflowRevi
 				'requestWorkflow',
 				'requestWorkflow.workflowReviewRequestId = request.id',
 			)
-			.innerJoin(
-				SharedWorkflow,
-				'owner',
-				'owner.workflowId = requestWorkflow.workflowId AND owner.projectId = request.projectId AND owner.role = :ownerRole',
-				{ ownerRole: 'workflow:owner' },
-			)
 			.where('requestWorkflow.workflowId = :workflowId', { workflowId })
 			.andWhere('requestWorkflow.workflowVersionId = :workflowVersionId', { workflowVersionId })
 			.andWhere('request.decision = :decision', { decision })
 			.getExists();
 	}
 
-	/**
-	 * The workflows whose given version has an approved review in `projectId`. Unlike
-	 * {@link hasApprovedReviewForVersion}, it does not read the owning project, so a move can
-	 * check its destination before the workflows change owner.
-	 */
-	async findWorkflowIdsWithApprovedVersionInProject(
+	/** The workflows whose given version has an approved review in any project. */
+	async findWorkflowIdsWithApprovedVersion(
 		versions: Array<{ workflowId: string; versionId: string }>,
-		projectId: string,
 		ctx: OperationContext,
 	): Promise<Set<string>> {
 		const decision: WorkflowReviewRequestDecision = 'approved';
@@ -223,8 +208,7 @@ export class WorkflowReviewRequestRepository extends BaseRepository<WorkflowRevi
 					'request.id = requestWorkflow.workflowReviewRequestId',
 				)
 				.select('requestWorkflow.workflowVersionId', 'versionId')
-				.where('request.projectId = :projectId', { projectId })
-				.andWhere('request.decision = :decision', { decision })
+				.where('request.decision = :decision', { decision })
 				.andWhere('requestWorkflow.workflowVersionId IN (:...versionIds)', {
 					versionIds: chunk.map(({ versionId }) => versionId),
 				})

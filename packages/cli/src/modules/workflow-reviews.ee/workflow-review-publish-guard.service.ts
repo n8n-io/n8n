@@ -58,8 +58,7 @@ export class WorkflowReviewPublishGuard implements WorkflowPublishGuard {
 
 	/**
 	 * A move keeps a workflow published only when the destination requires no review, or when
-	 * the published version has an approved review from the destination. The publish check reads
-	 * the owning project in SQL, but a move decides before the owner changes, so it has its own query.
+	 * the published version has an approved review in any project.
 	 */
 	async findWorkflowsRequiringReviewAfterMove(
 		versions: Array<{ workflowId: string; versionId: string }>,
@@ -70,12 +69,10 @@ export class WorkflowReviewPublishGuard implements WorkflowPublishGuard {
 			return new Set();
 		}
 
-		const approved =
-			await this.workflowReviewRequestRepository.findWorkflowIdsWithApprovedVersionInProject(
-				versions,
-				project.id,
-				{},
-			);
+		const approved = await this.workflowReviewRequestRepository.findWorkflowIdsWithApprovedVersion(
+			versions,
+			{},
+		);
 		return new Set(
 			versions
 				.map(({ workflowId }) => workflowId)

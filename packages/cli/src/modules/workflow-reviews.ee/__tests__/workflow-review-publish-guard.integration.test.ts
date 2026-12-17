@@ -337,8 +337,8 @@ describe.each(['instance', 'project'] as const)(
 			expect(await publishedVersionOf(workflow.id)).toBe(liveVersionId);
 		});
 
-		test('rejects a version approved in another project', async () => {
-			const { workflow, liveVersionId, newVersionId } = await createLiveTeamWorkflow();
+		test('publishes a version approved in another project', async () => {
+			const { workflow, newVersionId } = await createLiveTeamWorkflow();
 			const otherProject = await createTeamProject('Other project', member);
 			await seedReview({
 				projectId: otherProject.id,
@@ -353,8 +353,8 @@ describe.each(['instance', 'project'] as const)(
 			await ownerAgent
 				.post(`/workflows/${workflow.id}/activate`)
 				.send({ versionId: newVersionId })
-				.expect(409);
-			expect(await publishedVersionOf(workflow.id)).toBe(liveVersionId);
+				.expect(200);
+			expect(await publishedVersionOf(workflow.id)).toBe(newVersionId);
 		});
 
 		test('rejects a version whose review was closed without approval', async () => {

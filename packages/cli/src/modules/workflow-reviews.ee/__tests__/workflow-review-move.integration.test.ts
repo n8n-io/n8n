@@ -1,7 +1,6 @@
 import {
 	createTeamProject,
 	createWorkflow,
-	linkUserToProject,
 	mockInstance,
 	setActiveVersion,
 	testDb,
@@ -144,7 +143,7 @@ const moveWorkflow = (agent: SuperAgentTest, workflowId: string, body: object) =
 	agent.put(`/workflows/${workflowId}/transfer`).send(body);
 
 describe('moving a published workflow into a project that requires reviews', () => {
-	test('unpublishes the workflow when its live version has no approved review there', async () => {
+	test('unpublishes the workflow when its live version has no approved review', async () => {
 		const { workflow, liveVersionId } = await createPublishedWorkflow(owner);
 		await requireProjectApproval();
 
@@ -182,25 +181,45 @@ describe('moving a published workflow into a project that requires reviews', () 
 		expect(publish.body.meta.reason).toBe('review_required');
 	});
 
-	test('keeps the workflow published when its live version has an approved review there', async () => {
-		const { workflow, liveVersionId } = await createPublishedWorkflow(owner);
-		await requireProjectApproval();
-		await reviewInProject(teamProject, workflow.id, liveVersionId);
+	test.each([
+		[
+			'the destination',
+			async () => {
+				const published = await createPublishedWorkflow(owner);
+				await reviewInProject(teamProject, published.workflow.id, published.liveVersionId);
+				return published;
+			},
+		],
+		[
+			'the source project',
+			async () => {
+				const sourceProject = await createTeamProject('Source project', owner);
+				const published = await createPublishedWorkflow(sourceProject);
+				await reviewInProject(sourceProject, published.workflow.id, published.liveVersionId);
+				return published;
+			},
+		],
+	])(
+		'keeps the workflow published when its live version has an approved review in %s',
+		async (_case, arrange) => {
+			const { workflow, liveVersionId } = await arrange();
+			await requireProjectApproval();
 
-		const response = await moveWorkflow(ownerAgent, workflow.id, {
-			destinationProjectId: teamProject.id,
-		}).expect(200);
+			const response = await moveWorkflow(ownerAgent, workflow.id, {
+				destinationProjectId: teamProject.id,
+			}).expect(200);
 
-		expect(response.body).toEqual({});
-		expect(await publishedVersionOf(workflow.id)).toBe(liveVersionId);
-		expect(activeWorkflowManager.add).toHaveBeenCalledWith(
-			workflow.id,
-			'update',
-			undefined,
-			expect.anything(),
-		);
-		expect(deactivatedEvents).toEqual([]);
-	});
+			expect(response.body).toEqual({});
+			expect(await publishedVersionOf(workflow.id)).toBe(liveVersionId);
+			expect(activeWorkflowManager.add).toHaveBeenCalledWith(
+				workflow.id,
+				'update',
+				undefined,
+				expect.anything(),
+			);
+			expect(deactivatedEvents).toEqual([]);
+		},
+	);
 
 	test.each([
 		[
@@ -208,16 +227,6 @@ describe('moving a published workflow into a project that requires reviews', () 
 			async () => {
 				const { workflow, draftVersionId } = await createPublishedWorkflow(member);
 				await reviewInProject(teamProject, workflow.id, draftVersionId);
-				return workflow.id;
-			},
-		],
-		[
-			'its live version has an approved review only in the source project',
-			async () => {
-				const sourceProject = await createTeamProject('Source project', owner);
-				await linkUserToProject(member, sourceProject, 'project:admin');
-				const { workflow, liveVersionId } = await createPublishedWorkflow(sourceProject);
-				await reviewInProject(sourceProject, workflow.id, liveVersionId);
 				return workflow.id;
 			},
 		],
@@ -343,7 +352,7 @@ describe('moving a published workflow into a project that requires reviews', () 
 });
 
 describe('moving a folder into a project that requires reviews', () => {
-	test('previews and unpublishes only the published workflows without an approved review there', async () => {
+	test('previews and unpublishes only the published workflows without an approved review', async () => {
 		await requireProjectApproval();
 		const folder = await createFolder(ownerProject);
 		const unapproved = await createPublishedWorkflow(ownerProject, {
