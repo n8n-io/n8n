@@ -29,8 +29,13 @@ import { InvalidSamlMetadataUrlError } from '../errors/invalid-saml-metadata-url
 import { InvalidSamlMetadataError } from '../errors/invalid-saml-metadata.error';
 import { SamlEmailNotVerifiedError } from '../errors/saml-email-not-verified.error';
 import { SamlLoginDisabledError } from '../errors/saml-login-disabled.error';
+import { SamlResponseRejectedError } from '../errors/saml-response-rejected.error';
 import * as samlHelpers from '../saml-helpers';
 import { fromSamlSettings } from '../saml-trusted-source';
+import type {
+	SamlStartupSyncOutcome,
+	SamlTrustedSourceSyncService,
+} from '../saml-trusted-source-sync.service';
 import { SamlValidator } from '../saml-validator';
 import { SamlService } from '../saml.service.ee';
 
@@ -200,6 +205,7 @@ describe('SamlService', () => {
 	let urlService: MockProxy<UrlService>;
 	let eventService: MockProxy<EventService>;
 	let moduleRegistry: MockProxy<ModuleRegistry>;
+	let trustedSourceSync: MockProxy<SamlTrustedSourceSyncService>;
 	let httpRequest: Mock;
 	const validator = new SamlValidator(mock());
 	const logger = mockLogger();
@@ -263,8 +269,10 @@ describe('SamlService', () => {
 		urlService = mock<UrlService>({ getInstanceBaseUrl: () => 'http://localhost:5678' });
 		eventService = mock<EventService>();
 		moduleRegistry = mock<ModuleRegistry>();
-		// The trusted-source write has its own integration test.
 		moduleRegistry.isActive.mockReturnValue(false);
+		// The trusted-source write has its own unit and integration tests.
+		trustedSourceSync = mock<SamlTrustedSourceSyncService>();
+		trustedSourceSync.syncOnStartup.mockResolvedValue({ status: 'unchanged' });
 
 		vi.spyOn(ssoHelpers, 'reloadAuthenticationMethod').mockImplementation(
 			async () => await Promise.resolve(),
@@ -288,6 +296,7 @@ describe('SamlService', () => {
 			authIdentityRepository,
 			eventService,
 			moduleRegistry,
+			trustedSourceSync,
 		);
 		// Mock GlobalConfig container access
 		Container.set(require('@n8n/config').GlobalConfig, globalConfig);
@@ -343,7 +352,59 @@ describe('SamlService', () => {
 			Container.set(TrustedSourceDbStore, store);
 		};
 
+		/** A start of this instance whose start-up step gives `outcome`. Call after `arrangeSource`. */
+		const startWith = async (outcome: SamlStartupSyncOutcome) => {
+			// Only the outcome of the step counts here, so the start loads no settings.
+			const licensed = vi.spyOn(ssoHelpers, 'isSamlLicensedAndEnabled').mockReturnValue(false);
+			vi.spyOn(samlService, 'loadFromDbAndApplySamlPreferences').mockResolvedValue(undefined);
+			trustedSourceSync.syncOnStartup.mockResolvedValue(outcome);
+			await samlService.init();
+			licensed.mockReturnValue(true);
+		};
+
 		describe('getTrustedSourceLoginSettings', () => {
+			it('gives no settings after a start that could not bring the source in line, so the login reads the settings as before', async () => {
+				// A source that refuses the login: the start left it out of date.
+				arrangeSource({ ...sourceSettings, loginEnabled: false });
+				await startWith({ status: 'failed', reason: 'write_failed' });
+
+				await expect(samlService.getTrustedSourceLoginSettings()).resolves.toBeUndefined();
+
+				expect(Container.get(TrustedSourceDbStore).findSsoLoginSource).not.toHaveBeenCalled();
+				expect(logger.warn).toHaveBeenCalledWith(
+					'Until the next start, a SAML login that the trusted source decides reads the SAML settings, as before',
+				);
+			});
+
+			it('refuses the login after such a start when SAML login is off on this instance', async () => {
+				arrangeSource(sourceSettings);
+				await startWith({ status: 'failed', reason: 'not_valid_trusted_source' });
+				vi.spyOn(ssoHelpers, 'isSamlLicensedAndEnabled').mockReturnValue(false);
+
+				await expect(samlService.getTrustedSourceLoginSettings()).rejects.toThrow(
+					SamlLoginDisabledError,
+				);
+			});
+
+			it('reads the source again after a start that brought it in line', async () => {
+				arrangeSource(sourceSettings);
+				await startWith({ status: 'failed', reason: 'write_failed' });
+				await startWith({ status: 'updated' });
+
+				await expect(samlService.getTrustedSourceLoginSettings()).resolves.toMatchObject({
+					loginEnabled: true,
+				});
+			});
+
+			it('reads the source after a start that left it to a save on another main instance', async () => {
+				arrangeSource(sourceSettings);
+				await startWith({ status: 'superseded' });
+
+				await expect(samlService.getTrustedSourceLoginSettings()).resolves.toMatchObject({
+					loginEnabled: true,
+				});
+			});
+
 			it('gives the settings of the source that holds the SAML login', async () => {
 				arrangeSource(sourceSettings);
 
@@ -422,6 +483,7 @@ describe('SamlService', () => {
 				const loginResult = await samlService.handleSamlLoginThroughTrustedSource(req, 'post');
 
 				expect(loginResult.authenticatedUser).toMatchObject({ id: '123', email: 'foo@bar.com' });
+				expect(loginResult.ssoLoginPath).toBe('trusted-source');
 				expect(getAttributes).toHaveBeenCalledWith(
 					req,
 					'post',
@@ -443,6 +505,34 @@ describe('SamlService', () => {
 
 				expect(getAttributes).not.toHaveBeenCalled();
 				expect(authIdentityRepository.findByProviderIdWithUser).not.toHaveBeenCalled();
+			});
+
+			it('reads the login response with the settings of this instance after a start that could not bring the source in line', async () => {
+				arrangeSource({ ...sourceSettings, loginEnabled: false });
+				await startWith({ status: 'failed', reason: 'not_valid_trusted_source' });
+				const user = Object.assign(new Person(), { id: '123', email: 'foo@bar.com' });
+				const getAttributes = vi
+					.spyOn(samlService, 'getAttributesFromLoginResponse')
+					.mockResolvedValue({
+						mapped: {
+							email: 'foo@bar.com',
+							firstName: '',
+							lastName: '',
+							userPrincipalName: 'foo@bar.com',
+						},
+						raw: {},
+					});
+				authIdentityRepository.findByProviderIdWithUser.mockResolvedValue(
+					mock<AuthIdentity>({ user }),
+				);
+				const req = mock<express.Request>();
+
+				const loginResult = await samlService.handleSamlLoginThroughTrustedSource(req, 'post');
+
+				expect(loginResult.authenticatedUser).toMatchObject({ id: '123', email: 'foo@bar.com' });
+				expect(loginResult.ssoLoginPath).toBe('settings-fallback');
+				// No settings of a source: the login reads the SAML settings, as with the flag off.
+				expect(getAttributes).toHaveBeenCalledWith(req, 'post', undefined, undefined);
 			});
 		});
 	});
@@ -577,6 +667,17 @@ describe('SamlService', () => {
 				);
 			});
 
+			test('names the category of the rejection on the error', async () => {
+				rejectWith('ERR_AUDIENCE_MISMATCH');
+
+				const error = await samlService
+					.getAttributesFromLoginResponse(mock<express.Request>(), 'post')
+					.catch((e: unknown) => e);
+
+				expect(error).toBeInstanceOf(SamlResponseRejectedError);
+				expect(error).toMatchObject({ category: 'invalid_audience_or_issuer' });
+			});
+
 			test('logs a long reason on one line and shortens it', async () => {
 				const reason = `invalid signature\nfor uri #${'a'.repeat(500)}`;
 				rejectWith(new Error(reason));
@@ -656,6 +757,75 @@ describe('SamlService', () => {
 
 			// ASSERT
 			expect(samlService.reset).toHaveBeenCalledTimes(0);
+		});
+
+		test('checks the trusted source against the settings that the start loaded', async () => {
+			// ARRANGE
+			settingsRepository.findOne = vi.fn().mockResolvedValue(mockConfigFromDB);
+
+			// ACT
+			await samlService.init();
+
+			// ASSERT
+			expect(trustedSourceSync.syncOnStartup).toHaveBeenCalledTimes(1);
+			const [{ settings, entityIdOf }] = trustedSourceSync.syncOnStartup.mock.calls[0];
+			expect(settings).toMatchObject({
+				metadata: mockSamlConfig.metadata,
+				loginLabel: 'SAML',
+				relayState: 'http://localhost:5678',
+			});
+			// The entity ID comes from the metadata that the step asks about.
+			await expect(entityIdOf(mockSamlConfig.metadata)).resolves.toBe(
+				'https://saml.example.com/entityid',
+			);
+		});
+
+		test('gives the step a check that the settings row still holds what the start loaded', async () => {
+			// ARRANGE
+			settingsRepository.findOne = vi.fn().mockResolvedValue(mockConfigFromDB);
+			await samlService.init();
+			const [{ settingsUnchanged }] = trustedSourceSync.syncOnStartup.mock.calls[0];
+			const savedOnAnotherMain = {
+				...mockConfigFromDB,
+				value: JSON.stringify({ ...mockSamlConfig, loginLabel: 'Saved on another main' }),
+			};
+
+			// ACT & ASSERT
+			await expect(settingsUnchanged()).resolves.toBe(true);
+			expect(settingsRepository.findOne).toHaveBeenLastCalledWith({
+				where: { key: SAML_PREFERENCES_DB_KEY },
+			});
+			vi.mocked(settingsRepository.findOne).mockResolvedValue(savedOnAnotherMain);
+			await expect(settingsUnchanged()).resolves.toBe(false);
+			// A reload reads the new row. The check still compares with the row that the start read.
+			await samlService.loadFromDbAndApplySamlPreferences(false);
+			await expect(settingsUnchanged()).resolves.toBe(false);
+		});
+
+		test('gives the step a check that sees settings saved after a start without settings', async () => {
+			// ARRANGE
+			settingsRepository.findOne = vi.fn().mockResolvedValue(null);
+			await samlService.init();
+			const [{ settingsUnchanged }] = trustedSourceSync.syncOnStartup.mock.calls[0];
+
+			// ACT & ASSERT
+			await expect(settingsUnchanged()).resolves.toBe(true);
+			vi.mocked(settingsRepository.findOne).mockResolvedValue(mockConfigFromDB);
+			await expect(settingsUnchanged()).resolves.toBe(false);
+		});
+
+		test('does not check the trusted source after a reset', async () => {
+			// ARRANGE
+			vi.spyOn(samlService, 'loadFromDbAndApplySamlPreferences').mockRejectedValue(
+				new SyntaxError(),
+			);
+
+			// ACT
+			await samlService.init();
+
+			// ASSERT
+			expect(trustedSourceSync.remove).toHaveBeenCalledTimes(1);
+			expect(trustedSourceSync.syncOnStartup).not.toHaveBeenCalled();
 		});
 	});
 

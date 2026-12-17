@@ -1,7 +1,8 @@
 import type { SamlPreferences } from '@n8n/api-types';
-import { PersonRepository } from '@n8n/db';
+import { PersonRepository, SettingsRepository } from '@n8n/db';
 import { Container } from '@n8n/di';
 import { randomBytes } from 'crypto';
+import { jsonParse } from 'n8n-workflow';
 import type { IdentityProviderInstance } from 'samlify';
 
 import { AUTH_COOKIE_NAME } from '@/constants';
@@ -12,7 +13,7 @@ import {
 	RSA_TEST_CERTIFICATE,
 	RSA_TEST_PRIVATE_KEY,
 } from '@/modules/sso-saml/__tests__/saml-signing-test-fixtures';
-import { SAML_TRUSTED_SOURCE_NAME } from '@/modules/sso-saml/constants';
+import { SAML_PREFERENCES_DB_KEY, SAML_TRUSTED_SOURCE_NAME } from '@/modules/sso-saml/constants';
 import { setSamlLoginEnabled } from '@/modules/sso-saml/saml-helpers';
 import { SamlService } from '@/modules/sso-saml/saml.service.ee';
 import { fromSamlSettings } from '@/modules/sso-saml/saml-trusted-source';
@@ -480,5 +481,80 @@ describe('POST /sso/saml/acs when the trusted source decides the login', () => {
 
 		expect(response.status).toBe(302);
 		expect(hasAuthCookie(response)).toBe(true);
+	});
+
+	describe('after a start that could not store the SAML settings as a trusted source', () => {
+		let savedRow: string | undefined;
+
+		/**
+		 * Starts this instance again, as after an upgrade, with settings that no trusted source can
+		 * hold. The metadata URL is not a URL, so the start reads the stored metadata, as before,
+		 * and the start-up step fails.
+		 */
+		const restartWithSettingsNoSourceCanHold = async () => {
+			const settingsRepository = Container.get(SettingsRepository);
+			const row = await settingsRepository.findByKey(SAML_PREFERENCES_DB_KEY);
+			if (!row) throw new Error('No SAML settings are saved');
+			savedRow = row.value;
+			const settings = jsonParse<SamlPreferences>(row.value);
+			await settingsRepository.update(
+				{ key: SAML_PREFERENCES_DB_KEY },
+				{ value: JSON.stringify({ ...settings, metadataUrl: 'idp.example.com/metadata' }) },
+			);
+			await Container.get(SamlService).init();
+		};
+
+		afterEach(async () => {
+			if (savedRow === undefined) return;
+			// A start with the saved settings brings the source in line again.
+			await Container.get(SettingsRepository).update(
+				{ key: SAML_PREFERENCES_DB_KEY },
+				{ value: savedRow },
+			);
+			savedRow = undefined;
+			await Container.get(SamlService).init();
+		});
+
+		test.each([
+			{ name: 'no source holds the SAML login', arrange: removeTrustedSourceLogin },
+			{
+				name: 'the source of another provider holds the SAML login',
+				arrange: async () => await writeTrustedSourceLogin({}, otherIdp),
+			},
+		])('signs the user in with the SAML settings when $name', async ({ arrange }) => {
+			await arrange();
+			await restartWithSettingsNoSourceCanHold();
+			const email = randomSamlEmail();
+
+			const response = await postLoginResponse(await createLoginResponse({ email }));
+
+			expect(response.status).toBe(302);
+			expect(hasAuthCookie(response)).toBe(true);
+			await expect(Container.get(PersonRepository).findByEmail(email)).resolves.not.toBeNull();
+		});
+
+		test('rejects a response from the provider of a source that the start left out of date', async () => {
+			await writeTrustedSourceLogin({}, otherIdp);
+			await restartWithSettingsNoSourceCanHold();
+			const email = randomSamlEmail();
+
+			const response = await postLoginResponse(await fromOtherProvider(email));
+
+			expect(response.status).toBe(401);
+			expect(response.body.message).toContain('ERR_UNMATCH_ISSUER');
+			expect(hasAuthCookie(response)).toBe(false);
+			await expect(Container.get(PersonRepository).findByEmail(email)).resolves.toBeNull();
+		});
+
+		test('refuses the response with 401 when SAML login is off on this instance', async () => {
+			await restartWithSettingsNoSourceCanHold();
+			await setSamlLoginEnabled(false);
+
+			const response = await postLoginResponse(await createLoginResponse());
+
+			expect(response.status).toBe(401);
+			expect(response.body.message).toBe('SAML Authentication failed: SAML login is not enabled');
+			expect(hasAuthCookie(response)).toBe(false);
+		});
 	});
 });

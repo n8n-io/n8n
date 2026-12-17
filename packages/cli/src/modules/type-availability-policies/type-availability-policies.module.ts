@@ -5,6 +5,7 @@ import { Container } from '@n8n/di';
 
 import {
 	CredentialRestrictionsProviderProxy,
+	ExecutionBlockedWorkflowsProviderProxy,
 	InstalledTypeRestrictionsProxy,
 	RestrictedNodeTypesProviderProxy,
 } from '@n8n/backend-services';
@@ -35,6 +36,11 @@ export class TypeAvailabilityPoliciesModule implements ModuleInterface {
 		// Side-effecting imports: `@PolicyCheck` registers the check on class definition.
 		await import('./node-type-policy.check.js');
 		await import('./credential-type-policy.check.js');
+
+		const { WontExecuteWorkflowsProvider } = await import('./wont-execute-workflows.provider.js');
+		Container.get(ExecutionBlockedWorkflowsProviderProxy).registerProvider(
+			Container.get(WontExecuteWorkflowsProvider),
+		);
 
 		const { NodeTypePolicyRestrictedTypesProvider } = await import(
 			'./restricted-node-types.provider.js'

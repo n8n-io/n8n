@@ -36,12 +36,11 @@ export const SECRET_VALUE_PATTERNS: readonly RegExp[] = [
 	// Authorization-header substrings. After an `Authorization:` label, match
 	// the `Bearer`, `Basic`, and `Token` schemes with values of any length. The
 	// value can be quoted. Elsewhere, a 12+ character minimum keeps prose such
-	// as "a Bearer token" or "basic usage" readable. Scheme values are opaque
-	// in practice (`id|secret`, `user:key`), so they run to the next delimiter
-	// rather than a token68 character class.
-	// An escaped character inside the value is part of the value.
+	// as "a Bearer token" or "basic usage" readable. Only skip known prose
+	// after an unlabeled Basic or Token scheme. Credentials can be letters only.
 	/(?<=\bauthorization\s*[:=]\s*["']?)(?:Bearer|Basic|Token)\s+(?:\\.|[^\s"',;\\])+/gi,
-	/\b(?:Bearer\s+[^\s"',;]{12,}|(?:Basic|Token)\s+[A-Za-z0-9._~+/=-]{12,})/gi,
+	/\bBearer\s+[^\s"',;]{12,}/gi,
+	/\b(?:Basic|Token)\s+(?!(?:verification|authentication)\.?(?:\s|$))[A-Za-z0-9._~+/=-]{12,}/gi,
 	// OpenAI / Anthropic API keys
 	/\bsk-(?:ant-|proj-)?[A-Za-z0-9_-]{16,}/g,
 	// Stripe secret/restricted/publishable keys (`sk_live_…`, `rk_test_…`, …)

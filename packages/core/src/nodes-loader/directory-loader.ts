@@ -157,7 +157,10 @@ export abstract class DirectoryLoader implements NodeLoader {
 		} catch (error) {
 			throw error instanceof TypeError
 				? new UserError('Class could not be found. Please check if the class is named correctly.', {
+						// A TypeError thrown while the module loads also lands here, so keep it.
+						description: error.message,
 						extra: { className },
+						cause: error,
 					})
 				: error;
 		}

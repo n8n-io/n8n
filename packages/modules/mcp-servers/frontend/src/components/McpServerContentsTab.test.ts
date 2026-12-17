@@ -54,7 +54,11 @@ vi.mock('../mcp-servers.permissions', () => ({
 	getMcpServerPermissions: () => ({ canList: true, canRead: true, ...permissions }),
 }));
 
-const settings = vi.hoisted(() => ({ isAgentsEnabled: true, isSkillsEnabled: true }));
+const settings = vi.hoisted(() => ({
+	isAgentsEnabled: true,
+	isSkillsEnabled: true,
+	moduleSettings: {},
+}));
 vi.mock('@n8n/stores/settings.store', () => ({ useSettingsStore: () => settings }));
 
 const toast = vi.hoisted(() => ({ showError: vi.fn(), showMessage: vi.fn() }));
@@ -219,6 +223,7 @@ function tool(overrides: Partial<McpServerToolResponse> = {}): McpServerToolResp
 		draftSource: 'defaults',
 		position: 0,
 		brokenReason: null,
+		unpublishedChange: null,
 		createdAt: '2026-11-24T10:00:00.000Z',
 		updatedAt: '2026-11-24T10:00:00.000Z',
 		...overrides,
@@ -275,7 +280,15 @@ function server(
 		project: { name: 'Marketing', type: 'team' },
 		name: 'Marketing tools',
 		slug: 'marketing-tools',
+		publishedSlug: 'marketing-tools',
 		description,
+		draftVersionId: '0198a7a4-0000-7000-8000-00000000d1af',
+		publishState: {
+			status: 'published',
+			hasPendingChanges: false,
+			publishedVersionNumber: 1,
+			draftVersionId: '0198a7a4-0000-7000-8000-00000000d1af',
+		},
 		createdAt: '2026-11-24T10:00:00.000Z',
 		updatedAt: '2026-11-24T10:00:00.000Z',
 		tools,
@@ -1108,7 +1121,7 @@ describe('McpServerContentsTab', () => {
 			await userEvent.clear(nameInput);
 			await userEvent.type(nameInput, 'list_skills');
 			expect(screen.getByTestId('mcp-workflow-add-name-error')).toHaveTextContent(
-				'The server uses this name to give its skills to AI clients. Use another name.',
+				'The server uses this name to give its skills or files to AI clients. Use another name.',
 			);
 			await userEvent.click(addButton);
 			expect(api.addWorkflowTools).not.toHaveBeenCalled();
@@ -1522,6 +1535,59 @@ describe('McpServerContentsTab', () => {
 					message: expect.objectContaining({ children: 'get_campaign_numbers' }),
 				}),
 			);
+		});
+	});
+
+	describe('unpublished changes', () => {
+		it('tells the page that the draft changed after a remove and after a save', async () => {
+			api.getMcpServer.mockResolvedValue(server([tool()]));
+			api.removeTool.mockResolvedValue(undefined);
+			// A save answers with no pencil. Only the list compares with the published version.
+			api.updateTool.mockImplementation(async (_ctx, _projectId, _serverId, _toolId, body) =>
+				tool({ ...body, unpublishedChange: null }),
+			);
+			const { findByTestId, emitted } = await render();
+
+			await userEvent.click(await findByTestId('mcp-tool-chip'));
+			await editModalTitle('get_numbers');
+			api.getMcpServer.mockResolvedValue(server([tool({ unpublishedChange: 'changed' })]));
+			await userEvent.click(await screen.findByTestId('mcp-tool-dialog-save'));
+			await waitFor(() => expect(emitted('draft-changed')).toHaveLength(1));
+			expect(await screen.findByTestId('mcp-tool-chip-unpublished')).toBeInTheDocument();
+
+			await userEvent.click(screen.getByTestId('mcp-tool-chip'));
+			await userEvent.click(await screen.findByTestId('mcp-tool-dialog-remove'));
+			await waitFor(() => expect(emitted('draft-changed')).toHaveLength(2));
+		});
+
+		it('drops the pencil of a chip after a reload when the tool is published', async () => {
+			api.getMcpServer.mockResolvedValueOnce(server([tool({ unpublishedChange: 'added' })]));
+			const { findByTestId, rerender } = await render();
+			await findByTestId('mcp-tool-chip-unpublished');
+
+			api.getMcpServer.mockResolvedValueOnce(server([tool()]));
+			await rerender({ refreshKey: 1 });
+
+			await waitFor(() =>
+				expect(screen.queryByTestId('mcp-tool-chip-unpublished')).not.toBeInTheDocument(),
+			);
+		});
+
+		it('shows only "Not published yet" on a chip of a server that was never published', async () => {
+			api.getMcpServer.mockResolvedValue({
+				...server([tool({ unpublishedChange: 'added' })]),
+				publishState: {
+					status: 'unpublished',
+					hasPendingChanges: true,
+					publishedVersionNumber: null,
+					draftVersionId: '0198a7a4-0000-7000-8000-00000000d1af',
+				},
+			});
+			const { findByTestId } = await render();
+
+			await userEvent.hover(await findByTestId('mcp-tool-chip'));
+			expect((await screen.findAllByText('Not published yet')).length).toBeGreaterThan(0);
+			expect(screen.queryByText('Added since the last publish')).not.toBeInTheDocument();
 		});
 	});
 
@@ -2720,7 +2786,8 @@ describe('McpServerContentsTab', () => {
 				{ id: 'skill-1', name: 'Brand voice' },
 				{ id: 'skill-3', name: 'Accessibility check' },
 			]);
-			expect(api.getMcpServer).toHaveBeenCalledTimes(1);
+			// The first load, and the read of the pencils after the save. The chip comes from the add.
+			await waitFor(() => expect(api.getMcpServer).toHaveBeenCalledTimes(2));
 		});
 
 		it('shows an error and keeps the skills when the server refuses a skill', async () => {
@@ -3152,7 +3219,7 @@ describe('McpServerContentsTab', () => {
 			await userEvent.type(nameInput, 'list_skills');
 
 			expect(screen.getByTestId('mcp-agent-add-name-error')).toHaveTextContent(
-				'The server uses this name to give its skills to AI clients. Use another name.',
+				'The server uses this name to give its skills or files to AI clients. Use another name.',
 			);
 		});
 
