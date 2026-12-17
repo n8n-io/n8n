@@ -64,6 +64,61 @@ const STEP_TITLES: Record<StepId, BaseTextKey> = {
 
 const TITLE_ROW_STEP: StepId = 'openPlugins';
 
+/** A step description, and the names of the ChatGPT controls that it shows in bold, by slot. */
+type StepDescription = { keypath: BaseTextKey; labels: Record<string, string> };
+
+type DescribedStepId = Exclude<StepId, 'copyUrl'>;
+
+const stepDescriptions = computed<Record<DescribedStepId, StepDescription>>(() => ({
+	openPlugins: {
+		keypath: 'settings.mcp.connectDialog.chatgpt.web.openPlugins.description',
+		labels: {
+			add: i18n.baseText('settings.mcp.connectDialog.chatgpt.label.add'),
+			option: i18n.baseText('settings.mcp.connectDialog.chatgpt.label.addCustomMcpServer'),
+		},
+	},
+	createPlugin: {
+		keypath: 'settings.mcp.connectDialog.chatgpt.web.createPlugin.description',
+		labels: {
+			name: SERVER_NAME,
+			connection: i18n.baseText('settings.mcp.connectDialog.chatgpt.label.connection'),
+			auth: i18n.baseText('settings.mcp.connectDialog.chatgpt.label.oauth'),
+			consent: i18n.baseText('settings.mcp.connectDialog.chatgpt.label.consent'),
+			create: i18n.baseText('settings.mcp.connectDialog.chatgpt.label.createAsPlugin'),
+		},
+	},
+	installPlugin: {
+		keypath: 'settings.mcp.connectDialog.chatgpt.web.installPlugin.description',
+		labels: {},
+	},
+	openSettings: {
+		keypath: 'settings.mcp.connectDialog.chatgpt.desktop.openSettings.description',
+		labels: {
+			plugins: i18n.baseText('settings.mcp.connectDialog.chatgpt.label.plugins'),
+			add: i18n.baseText('settings.mcp.connectDialog.chatgpt.label.add'),
+			option: i18n.baseText('settings.mcp.connectDialog.chatgpt.label.addMcpServer'),
+		},
+	},
+	addServer: {
+		keypath: 'settings.mcp.connectDialog.chatgpt.desktop.addServer.description',
+		labels: {
+			name: SERVER_NAME,
+			transport: i18n.baseText('settings.mcp.connectDialog.chatgpt.label.streamableHttp'),
+			url: i18n.baseText('settings.mcp.connectDialog.chatgpt.label.url'),
+			save: i18n.baseText('settings.mcp.connectDialog.chatgpt.label.save'),
+			restart: i18n.baseText('settings.mcp.connectDialog.chatgpt.label.restart'),
+		},
+	},
+	signIn: {
+		keypath: 'settings.mcp.connectDialog.chatgpt.desktop.signIn.description',
+		labels: {
+			authenticate: i18n.baseText('settings.mcp.connectDialog.chatgpt.label.authenticate'),
+		},
+	},
+}));
+
+const isDescribedStep = (id: string): id is DescribedStepId => id in stepDescriptions.value;
+
 const platform = ref<ChatGptPlatform>('web');
 const isWeb = computed(() => platform.value === 'web');
 
@@ -125,8 +180,8 @@ const testPrompt = computed(() => i18n.baseText('settings.mcp.connectDialog.chat
 						@copy="emit('copy', 'server-url')"
 					/>
 
-					<template v-else-if="step.id === 'openPlugins'">
-						<div :class="$style['title-row']">
+					<template v-else-if="isDescribedStep(step.id)">
+						<div v-if="step.id === TITLE_ROW_STEP" :class="$style['title-row']">
 							<N8nText step="sm" bold>
 								{{ i18n.baseText(STEP_TITLES.openPlugins) }}
 							</N8nText>
@@ -142,24 +197,21 @@ const testPrompt = computed(() => i18n.baseText('settings.mcp.connectDialog.chat
 								<N8nIcon icon="external-link" size="small" />
 							</N8nButton>
 						</div>
+
 						<N8nText tag="p" step="sm" color="text-light">
-							<I18nT
-								keypath="settings.mcp.connectDialog.chatgpt.web.openPlugins.description"
-								scope="global"
-							>
-								<template #add>
-									<strong :class="$style['ui-label']">{{
-										i18n.baseText('settings.mcp.connectDialog.chatgpt.label.add')
-									}}</strong>
-								</template>
-								<template #option>
-									<strong :class="$style['ui-label']">{{
-										i18n.baseText('settings.mcp.connectDialog.chatgpt.label.addCustomMcpServer')
-									}}</strong>
+							<I18nT :keypath="stepDescriptions[step.id].keypath" scope="global">
+								<template
+									v-for="(controlName, slot) in stepDescriptions[step.id].labels"
+									:key="slot"
+									#[slot]
+								>
+									<N8nText tag="strong" step="sm" bold color="text-base">{{ controlName }}</N8nText>
 								</template>
 							</I18nT>
 						</N8nText>
+
 						<McpSetupHint
+							v-if="step.id === 'openPlugins'"
 							:title="
 								i18n.baseText('settings.mcp.connectDialog.chatgpt.web.openPlugins.missing.title')
 							"
@@ -174,67 +226,9 @@ const testPrompt = computed(() => i18n.baseText('settings.mcp.connectDialog.chat
 								}}
 							</N8nText>
 						</McpSetupHint>
-					</template>
 
-					<N8nText v-else-if="step.id === 'createPlugin'" tag="p" step="sm" color="text-light">
-						<I18nT
-							keypath="settings.mcp.connectDialog.chatgpt.web.createPlugin.description"
-							scope="global"
-						>
-							<template #name>
-								<strong :class="$style['ui-label']">{{ SERVER_NAME }}</strong>
-							</template>
-							<template #connection>
-								<strong :class="$style['ui-label']">{{
-									i18n.baseText('settings.mcp.connectDialog.chatgpt.label.connection')
-								}}</strong>
-							</template>
-							<template #auth>
-								<strong :class="$style['ui-label']">{{
-									i18n.baseText('settings.mcp.connectDialog.chatgpt.label.oauth')
-								}}</strong>
-							</template>
-							<template #consent>
-								<strong :class="$style['ui-label']">{{
-									i18n.baseText('settings.mcp.connectDialog.chatgpt.label.consent')
-								}}</strong>
-							</template>
-							<template #create>
-								<strong :class="$style['ui-label']">{{
-									i18n.baseText('settings.mcp.connectDialog.chatgpt.label.createAsPlugin')
-								}}</strong>
-							</template>
-						</I18nT>
-					</N8nText>
-
-					<N8nText v-else-if="step.id === 'installPlugin'" tag="p" step="sm" color="text-light">
-						{{ i18n.baseText('settings.mcp.connectDialog.chatgpt.web.installPlugin.description') }}
-					</N8nText>
-
-					<template v-else-if="step.id === 'openSettings'">
-						<N8nText tag="p" step="sm" color="text-light">
-							<I18nT
-								keypath="settings.mcp.connectDialog.chatgpt.desktop.openSettings.description"
-								scope="global"
-							>
-								<template #plugins>
-									<strong :class="$style['ui-label']">{{
-										i18n.baseText('settings.mcp.connectDialog.chatgpt.label.plugins')
-									}}</strong>
-								</template>
-								<template #add>
-									<strong :class="$style['ui-label']">{{
-										i18n.baseText('settings.mcp.connectDialog.chatgpt.label.add')
-									}}</strong>
-								</template>
-								<template #option>
-									<strong :class="$style['ui-label']">{{
-										i18n.baseText('settings.mcp.connectDialog.chatgpt.label.addMcpServer')
-									}}</strong>
-								</template>
-							</I18nT>
-						</N8nText>
 						<McpSetupHint
+							v-else-if="step.id === 'openSettings'"
 							:title="
 								i18n.baseText(
 									'settings.mcp.connectDialog.chatgpt.desktop.openSettings.existing.title',
@@ -252,50 +246,6 @@ const testPrompt = computed(() => i18n.baseText('settings.mcp.connectDialog.chat
 							</N8nText>
 						</McpSetupHint>
 					</template>
-
-					<N8nText v-else-if="step.id === 'addServer'" tag="p" step="sm" color="text-light">
-						<I18nT
-							keypath="settings.mcp.connectDialog.chatgpt.desktop.addServer.description"
-							scope="global"
-						>
-							<template #name>
-								<strong :class="$style['ui-label']">{{ SERVER_NAME }}</strong>
-							</template>
-							<template #transport>
-								<strong :class="$style['ui-label']">{{
-									i18n.baseText('settings.mcp.connectDialog.chatgpt.label.streamableHttp')
-								}}</strong>
-							</template>
-							<template #url>
-								<strong :class="$style['ui-label']">{{
-									i18n.baseText('settings.mcp.connectDialog.chatgpt.label.url')
-								}}</strong>
-							</template>
-							<template #save>
-								<strong :class="$style['ui-label']">{{
-									i18n.baseText('settings.mcp.connectDialog.chatgpt.label.save')
-								}}</strong>
-							</template>
-							<template #restart>
-								<strong :class="$style['ui-label']">{{
-									i18n.baseText('settings.mcp.connectDialog.chatgpt.label.restart')
-								}}</strong>
-							</template>
-						</I18nT>
-					</N8nText>
-
-					<N8nText v-else-if="step.id === 'signIn'" tag="p" step="sm" color="text-light">
-						<I18nT
-							keypath="settings.mcp.connectDialog.chatgpt.desktop.signIn.description"
-							scope="global"
-						>
-							<template #authenticate>
-								<strong :class="$style['ui-label']">{{
-									i18n.baseText('settings.mcp.connectDialog.chatgpt.label.authenticate')
-								}}</strong>
-							</template>
-						</I18nT>
-					</N8nText>
 				</div>
 			</template>
 		</N8nStepper>
@@ -312,9 +262,9 @@ const testPrompt = computed(() => i18n.baseText('settings.mcp.connectDialog.chat
 					<N8nText tag="p" step="sm" color="text-light">
 						<I18nT :keypath="checkDescriptionKey" scope="global">
 							<template #trigger>
-								<strong :class="$style['ui-label']">{{
+								<N8nText tag="strong" step="sm" bold color="text-base">{{
 									isWeb ? PLUGIN_MENTION : MCP_COMMAND
-								}}</strong>
+								}}</N8nText>
 							</template>
 						</I18nT>
 					</N8nText>
@@ -371,12 +321,6 @@ const testPrompt = computed(() => i18n.baseText('settings.mcp.connectDialog.chat
 .full-width {
 	align-self: stretch;
 	width: 100%;
-}
-
-/* Names of the ChatGPT controls that the user selects. */
-.ui-label {
-	font-weight: var(--font-weight--medium);
-	color: var(--color--text);
 }
 
 .hints {
