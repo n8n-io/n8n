@@ -5,6 +5,8 @@ export interface ScopeKey {
 	value: string;
 	/** If true, n8n releases the scope after the task. */
 	singleUse: boolean;
+	/** The execution of the scope. A single-use scope has none. */
+	executionId?: string;
 }
 
 export function buildExecutionScopeKey(
@@ -15,5 +17,5 @@ export function buildExecutionScopeKey(
 
 	const value = mode === 'manual' ? `e:${executionId}:manual` : `e:${executionId}`;
 
-	return { value, singleUse: false };
+	return { value, singleUse: false, executionId };
 }

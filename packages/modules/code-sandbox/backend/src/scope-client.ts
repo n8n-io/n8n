@@ -11,7 +11,7 @@ import { CodeSandboxClient } from './code-sandbox-client';
 import type { ScopeKey } from './scope-key';
 import type { CodeTaskOutcome } from './task-outcome';
 
-export type SandboxOptions = Omit<CreateCodeSandboxOptions, 'name'>;
+export type SandboxOptions = Omit<CreateCodeSandboxOptions, 'name' | 'group'>;
 
 export interface CodeTask {
 	taskId: string;
@@ -77,6 +77,7 @@ export class ScopeClient {
 				this.lastShards.set(scopeKey.value, shard);
 				const outcome = await this.runOnShard(
 					this.sandboxName(scopeKey, options, shard),
+					this.sandboxGroup(scopeKey),
 					options,
 					task,
 				);
@@ -120,10 +121,11 @@ export class ScopeClient {
 
 	private async runOnShard(
 		name: string,
+		group: string | undefined,
 		options: SandboxOptions,
 		task: CodeTask,
 	): Promise<CodeTaskOutcome | 'full'> {
-		const sandboxId = this.sandboxIds.get(name) ?? (await this.createSandbox(name, options));
+		const sandboxId = this.sandboxIds.get(name) ?? (await this.createSandbox(name, group, options));
 		try {
 			return await this.runOrFull(sandboxId, task);
 		} catch (error) {
@@ -132,12 +134,12 @@ export class ScopeClient {
 			this.sandboxIds.delete(name);
 		}
 
-		return await this.runOrFull(await this.createSandbox(name, options), task);
+		return await this.runOrFull(await this.createSandbox(name, group, options), task);
 	}
 
-	private async createSandbox(name: string, options: SandboxOptions) {
+	private async createSandbox(name: string, group: string | undefined, options: SandboxOptions) {
 		// TODO(CET-1277): pass the task signal, so a cancel stops a create that gets no response.
-		const { id } = await this.client.getOrCreateSandbox({ ...options, name });
+		const { id } = await this.client.getOrCreateSandbox({ ...options, name, group });
 		this.sandboxIds.set(name, id);
 		return id;
 	}
@@ -165,6 +167,16 @@ export class ScopeClient {
 			shard,
 		];
 		return createHash('sha256').update(JSON.stringify(parts)).digest('hex');
+	}
+
+	/** Returns the group of the execution of the scope. A scope with no execution has no group. */
+	private sandboxGroup({ executionId }: ScopeKey) {
+		return executionId ? `${this.instanceHash()}:e:${executionId}` : undefined;
+	}
+
+	/** Returns a hash of the instance id. An instance id can be any string, and its hash always follows the group rule of the sandbox service. */
+	private instanceHash() {
+		return createHash('sha256').update(this.instanceSettings.instanceId).digest('hex');
 	}
 }
 
