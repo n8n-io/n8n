@@ -471,6 +471,7 @@ export function convertDbMessages(
 			role === CHAT_MESSAGE_ROLE.ASSISTANT &&
 			!chatMessage.stopReport &&
 			!chatMessage.guardrailStopCode &&
+			!chatMessage.backgroundJobSignal &&
 			!text &&
 			!thinking &&
 			thinkingSegments.length === 0 &&
