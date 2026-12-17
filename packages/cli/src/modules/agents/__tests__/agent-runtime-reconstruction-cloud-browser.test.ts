@@ -183,6 +183,23 @@ describe('AgentRuntimeReconstructionService — cloud browser', () => {
 		expect(builtAgent.toolDeferral).toHaveBeenCalledWith({ mode: 'tool-catalog' });
 	});
 
+	it('gives the run a run end hook that releases the browser session of the thread', async () => {
+		const { service } = setup();
+
+		const runtime = await reconstruct(service);
+		await runtime.onRunEnd?.('thread-1');
+
+		expect(Container.get(CloudBrowserSessionManager).release).toHaveBeenCalledWith('thread-1');
+	});
+
+	it('gives a run without the cloud browser no run end hook', async () => {
+		const { service } = setup({ available: false });
+
+		const runtime = await reconstruct(service);
+
+		expect(runtime.onRunEnd).toBeUndefined();
+	});
+
 	it('checks availability again when the run opens a session', async () => {
 		const { service, availability } = setup();
 		await reconstruct(service);
