@@ -382,10 +382,12 @@ describe('Test URL of a custom MCP server', () => {
 
 		expect(response.body.data).toMatchObject({
 			slug,
-			status: 'unpublished',
-			hasPendingChanges: true,
-			publishedVersionNumber: null,
 			publishedSlug: null,
+			publishState: {
+				status: 'unpublished',
+				hasPendingChanges: true,
+				publishedVersionNumber: null,
+			},
 		});
 	});
 });

@@ -1929,6 +1929,8 @@ describe('Custom MCP server URL change', () => {
 			const spy = vi
 				.spyOn(refreshTokens, 'deleteForResource')
 				.mockImplementation(async (resource, ctx) => {
+					// The draft save also deletes the Test URL tokens. Count only the server URL deletes of the publish.
+					if (resource.endsWith('/preview')) return await realDelete(resource, ctx);
 					calls += 1;
 					if (calls === failingCall) {
 						throw new Error('transient token store failure');
