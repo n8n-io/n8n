@@ -74,7 +74,6 @@ export async function getGoogleAccessToken(
 		| ICredentialTestFunctions
 		| IPollFunctions,
 	credentials: IDataObject,
-	/** Omit when passing `scopeOverride` instead, e.g. to test user-configured HTTP Request node scopes. */
 	service: GoogleServiceAccount | undefined,
 	scopeOverride?: string[],
 ): Promise<IDataObject> {

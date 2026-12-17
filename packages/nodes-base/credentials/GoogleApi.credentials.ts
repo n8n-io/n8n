@@ -1,3 +1,4 @@
+import { UserError } from '@n8n/errors';
 import jwt from 'jsonwebtoken';
 import moment from 'moment-timezone';
 import type {
@@ -7,10 +8,9 @@ import type {
 	INodeProperties,
 	Icon,
 } from 'n8n-workflow';
-import { UserError } from 'n8n-workflow';
 
 import { regions } from './common/google/regions';
-import { formatGoogleScopesForJwt, parseGoogleScopes } from './common/google-scopes';
+import { formatGoogleScopesForJwt, parseGoogleScopes } from './common/google/scopes';
 import { getTokenRequestClient, TOKEN_REQUEST_TIMEOUT } from './common/token-request';
 
 export class GoogleApi implements ICredentialType {
@@ -110,7 +110,6 @@ export class GoogleApi implements ICredentialType {
 			default: '',
 			description:
 				'You can find the scopes for services <a href="https://developers.google.com/identity/protocols/oauth2/scopes" target="_blank">here</a>',
-			required: true,
 			displayOptions: {
 				show: {
 					httpNode: [true],

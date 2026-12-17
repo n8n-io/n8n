@@ -1,4 +1,4 @@
-import { formatGoogleScopesForJwt, parseGoogleScopes } from './google-scopes';
+import { formatGoogleScopesForJwt, parseGoogleScopes } from './scopes';
 
 describe('parseGoogleScopes', () => {
 	it('should split scopes on commas, whitespace, and newlines', () => {
