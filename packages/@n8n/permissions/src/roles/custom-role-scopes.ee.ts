@@ -8,7 +8,7 @@ import type { Scope } from '../types.ee';
  */
 export const PROJECT_CUSTOM_ROLE_OPERATIONS = {
 	app: ['read', 'list', 'create', 'update', 'delete'],
-	mcpServer: ['read', 'list', 'connect', 'create', 'update', 'delete'],
+	mcpServer: ['read', 'list', 'connect', 'create', 'update', 'publish', 'delete'],
 	project: ['read', 'update', 'delete', 'export', 'manageMembers'],
 	folder: ['read', 'update', 'create', 'move', 'delete'],
 	workflow: [
@@ -102,6 +102,7 @@ export const GLOBAL_CUSTOM_ROLE_SCOPE_GROUPS = {
 			'mcpServer:read',
 			'mcpServer:create',
 			'mcpServer:update',
+			'mcpServer:publish',
 			'mcpServer:delete',
 		],
 	},
