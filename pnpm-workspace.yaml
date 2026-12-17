@@ -79,7 +79,7 @@ catalogs:
     pinia: ^2.2.4
     unplugin-icons: ^0.19.0
     vue: ^3.5.13
-    vue-i18n: 11.4.14
+    vue-i18n: 11.4.22
     vue-markdown-render: ^2.3.1
     vue-router: ^4.5.0
     vue-tsc: ^2.2.8
