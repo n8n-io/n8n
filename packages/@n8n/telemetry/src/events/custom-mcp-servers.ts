@@ -492,6 +492,22 @@ export const CUSTOM_MCP_SERVERS_TELEMETRY = defineTelemetryEvents({
 			...builderSource,
 		}),
 	},
+	USER_UNPUBLISHED_CUSTOM_MCP_SERVER: {
+		name: 'User unpublished custom MCP server',
+		description:
+			'A builder unpublished a custom MCP server. The server URL no longer serves the published version.',
+		properties: z.object({
+			server_id: serverId,
+			project_id: z.string().describe('Project ID that owns the custom MCP server'),
+			user_id: userId,
+			version_number: z
+				.number()
+				.int()
+				.min(1)
+				.describe('Number of the version the builder unpublished'),
+			...builderSource,
+		}),
+	},
 	USER_DELETED_CUSTOM_MCP_SERVER: {
 		name: 'User deleted custom MCP server',
 		description: 'A builder deleted a custom MCP server.',

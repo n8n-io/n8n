@@ -1661,6 +1661,27 @@ describe('McpServerContentsTab', () => {
 			await waitFor(() => expect(emitted('draft-changed')).toHaveLength(2));
 		});
 
+		it('ignores a late pencil update from a save before a revert', async () => {
+			const lateChanges = deferred<McpServerDetailResponse>();
+			api.getMcpServer
+				.mockResolvedValueOnce(server([tool()]))
+				.mockReturnValueOnce(lateChanges.promise);
+			api.updateTool.mockResolvedValueOnce(tool({ toolName: 'get_numbers' }));
+			const { rerender } = await render();
+			await userEvent.click(await screen.findByTestId('mcp-tool-chip'));
+			await editModalTitle('get_numbers');
+			await userEvent.click(await screen.findByTestId('mcp-tool-dialog-save'));
+			await screen.findByText('get_numbers');
+
+			api.getMcpServer.mockResolvedValueOnce(server([tool()]));
+			await rerender({ refreshKey: 1 });
+			await screen.findByText('get_campaign_numbers');
+			lateChanges.resolve(server([tool({ unpublishedChange: 'changed' })]));
+			await flushPromisesAndTicks();
+
+			expect(screen.queryByTestId('mcp-tool-chip-unpublished')).not.toBeInTheDocument();
+		});
+
 		it('drops the pencil of a chip after a reload when the tool is published', async () => {
 			api.getMcpServer.mockResolvedValueOnce(server([tool({ unpublishedChange: 'added' })]));
 			const { findByTestId, rerender } = await render();

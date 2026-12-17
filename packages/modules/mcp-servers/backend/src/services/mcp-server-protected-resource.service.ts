@@ -18,6 +18,7 @@ import type { Scope } from '@n8n/permissions';
 
 import type { McpServerRecord } from '../database/repositories/mcp-server.repository';
 import { McpServerBlockRepository } from '../database/repositories/mcp-server-block.repository';
+import { McpServerVersionRepository } from '../database/repositories/mcp-server-version.repository';
 import { McpServerRepository } from '../database/repositories/mcp-server.repository';
 import { CustomMcpServersGate } from './custom-mcp-servers-gate';
 
@@ -59,18 +60,11 @@ export class McpServerProtectedResource implements ProtectedResourceResolver {
 		private readonly urls: UrlService,
 		private readonly flag: CustomMcpServersGate,
 		private readonly blocks: McpServerBlockRepository,
+		private readonly versions: McpServerVersionRepository,
 	) {}
 
 	serverUrl(server: Pick<McpServerRecord, 'slug'>): string {
 		return `${this.urls.getInstanceBaseUrl()}${MCP_SERVERS_PATH}/${server.slug}`;
-	}
-
-	/**
-	 * The URL that the published version serves, also for a draft record. Tokens belong to this
-	 * URL. `null` when the server is not published.
-	 */
-	publishedUrl(server: Pick<McpServerRecord, 'publishedSlug'>): string | null {
-		return server.publishedSlug === null ? null : this.serverUrl({ slug: server.publishedSlug });
 	}
 
 	/** The preview URL of the server. It serves the draft, so it uses the slug of the draft. */
@@ -78,18 +72,15 @@ export class McpServerProtectedResource implements ProtectedResourceResolver {
 		return `${this.serverUrl(server)}/${MCP_SERVER_PREVIEW_SEGMENT}`;
 	}
 
-	/**
-	 * The URLs that have tokens now: the published URL (when published) and the preview URL. A
-	 * block or a delete ends the tokens of both.
-	 */
-	urlsOf(server: Pick<McpServerRecord, 'slug' | 'publishedSlug'>): string[] {
-		const publishedUrl = this.publishedUrl(server);
-		return [...(publishedUrl === null ? [] : [publishedUrl]), this.previewUrl(server)];
+	/** Tokens belong to the last published URL even while the server is offline. */
+	async urlsOf(server: Pick<McpServerRecord, 'id' | 'slug' | 'publishedSlug'>): Promise<string[]> {
+		const slug = server.publishedSlug ?? (await this.versions.lastPublished(server.id))?.slug;
+		return [...(slug ? [this.serverUrl({ slug })] : []), this.previewUrl(server)];
 	}
 
 	urlOf({ server, target }: McpServerServed): string {
 		if (target === 'preview') return this.previewUrl(server);
-		return this.publishedUrl(server) ?? this.serverUrl(server);
+		return this.serverUrl({ slug: server.publishedSlug ?? server.slug });
 	}
 
 	/** True for a URL that `serverUrl` can return. The server itself can be gone. */
@@ -146,6 +137,15 @@ export class McpServerProtectedResource implements ProtectedResourceResolver {
 		const prefix = `${basePath}${MCP_SERVERS_PATH}/`;
 		if (!pathname.startsWith(prefix)) return undefined;
 		return await this.resolvePath(pathname.slice(prefix.length));
+	}
+
+	/** The share page can report an offline server, but never returns its draft. */
+	async isUnpublished(slug: string): Promise<boolean> {
+		return (
+			mcpServerSlugSchema.safeParse(slug).success &&
+			(await this.servers.hasUnpublishedSlug(slug)) &&
+			(await this.flag.isEnabled())
+		);
 	}
 
 	/**

@@ -921,6 +921,8 @@ export const MCP_SERVER_ACTION_SCOPES = {
 	restoreVersion: 'mcpServer:update',
 	nameVersion: 'mcpServer:update',
 	publish: 'mcpServer:publish',
+	unpublish: 'mcpServer:publish',
+	revert: 'mcpServer:publish',
 	// The workflow picker and every tool change are a change of the server.
 	toolCandidates: 'mcpServer:update',
 	readTool: 'mcpServer:read',

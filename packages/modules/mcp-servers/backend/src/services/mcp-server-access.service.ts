@@ -169,12 +169,9 @@ export class McpServerAccessService {
 		await this.deleteRefreshTokens(server, userId);
 	}
 
-	/**
-	 * A block applies to both URLs, so the tokens of both go. The production tokens belong to the
-	 * published URL, not to the draft slug.
-	 */
+	/** A block applies to both URLs, including the last production URL while offline. */
 	private async deleteRefreshTokens(server: McpServerRecord, userId: string): Promise<void> {
-		for (const url of this.resources.urlsOf(server)) {
+		for (const url of await this.resources.urlsOf(server)) {
 			await this.refreshTokens.deleteForPerson(url, userId);
 		}
 	}
