@@ -237,6 +237,8 @@ describe('Assistant usage', () => {
 						{ projectId: project.id, ...ownerMetrics, activeUsers: count(1) },
 						{ projectId: other.id, ...memberMetrics, activeUsers: count(1) },
 					];
-		expect(rows).toEqual(expect.arrayContaining(expected));
+		for (const row of expected) {
+			expect(rows).toContainEqual(row);
+		}
 	});
 });
