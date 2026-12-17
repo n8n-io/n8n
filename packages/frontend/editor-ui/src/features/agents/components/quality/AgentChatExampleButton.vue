@@ -74,14 +74,13 @@ async function toggle() {
 	--button--color: var(--text-color--subtle);
 }
 
-.active {
+// Two classes, so the disc wins over the ghost variant of the design system. Hover and press read
+// their own background variables.
+.button.active {
 	--button--color: var(--text-color--inverse);
 	--button--color--background: var(--background--inverse);
+	--button--color--background-hover: var(--background--inverse);
+	--button--color--background-active: var(--background--inverse);
 	border-radius: var(--radius--full);
-
-	&:hover:not(:disabled) {
-		--button--color: var(--text-color--inverse);
-		--button--color--background: var(--background--inverse);
-	}
 }
 </style>
