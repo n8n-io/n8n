@@ -507,6 +507,14 @@ export class Start extends BaseCommand<z.infer<typeof flagsSchema>> {
 
 		// Start to get active workflows and run their triggers
 		if (this.globalConfig.workflows.useWorkflowPublicationService) {
+			// Before the consumer import attaches its leader takeover handler, which can drain at once.
+			if (this.moduleRegistry.isActive('durable-leases')) {
+				const { LeasedTriggerWiring } = await import(
+					'@/workflows/triggers/leased-trigger-wiring.js'
+				);
+				Container.get(LeasedTriggerWiring).init();
+			}
+
 			const { WorkflowPublicationOutboxConsumer } = await import(
 				'@/workflows/publication/workflow-publication-outbox-consumer.js'
 			);
