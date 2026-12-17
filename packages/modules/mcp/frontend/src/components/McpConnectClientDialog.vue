@@ -421,7 +421,7 @@ const onPreferencesLinkClick = () => {
 				</template>
 
 				<N8nItem
-					v-if="showPreferencesPrompt && activeClient"
+					v-if="showPreferencesPrompt && activeClient && activeClient.id !== 'chatgpt'"
 					orientation="vertical"
 					data-divider="none"
 					data-test-id="mcp-connect-preferences-prompt"

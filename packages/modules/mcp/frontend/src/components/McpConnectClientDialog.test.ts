@@ -402,6 +402,17 @@ describe('McpConnectClientDialog', () => {
 			expect(entryPoints.trackPromptCopied).toHaveBeenCalledWith('claude-ai');
 		});
 
+		it('hides the prompt for ChatGPT, which has its own setup steps', async () => {
+			provideEntryPoints('connection_row');
+			renderComponent({ pinia });
+			await body().findByTestId('mcp-connect-preferences-prompt');
+
+			await pickClient('ChatGPT');
+
+			expect(body().getByTestId('mcp-chatgpt-setup')).toBeInTheDocument();
+			expect(body().queryByTestId('mcp-connect-preferences-prompt')).not.toBeInTheDocument();
+		});
+
 		it('closes the dialog when the user opens the preferences page', async () => {
 			const entryPoints = provideEntryPoints('banner');
 			renderComponent({ pinia });
