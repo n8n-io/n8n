@@ -93,6 +93,11 @@ const cards = computed(() => [
 	--n8n--card-body--gap: var(--spacing--2xs);
 }
 
+/* The grid makes the cards one height. A card centers its content, so it starts at the top here. */
+.summary .card {
+	align-items: flex-start;
+}
+
 /* Each digit keeps one width, so the numbers do not shift when they change. */
 .value {
 	font-variant-numeric: tabular-nums;

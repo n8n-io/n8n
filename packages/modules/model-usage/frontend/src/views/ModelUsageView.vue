@@ -97,7 +97,8 @@ onMounted(() => {
 </script>
 
 <template>
-	<N8nSettingsLayout>
+	<!-- Full width, like the other settings pages with a wide table: the calls table has eight columns. -->
+	<N8nSettingsLayout full-width>
 		<N8nSettingsPageHeader
 			:title="i18n.baseText('modelUsage.page.title')"
 			:description="i18n.baseText('modelUsage.page.description')"

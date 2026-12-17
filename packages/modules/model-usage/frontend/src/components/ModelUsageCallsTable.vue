@@ -34,7 +34,7 @@ const headers: Array<TableHeader<ModelUsageCallItem>> = [
 		title: i18n.baseText('modelUsage.calls.time'),
 		key: 'finishedAt',
 		value: (call) => formatDateTime(call.finishedAt),
-		width: 170,
+		width: 190,
 	},
 	{
 		title: i18n.baseText('modelUsage.calls.source'),

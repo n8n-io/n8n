@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import type { ModelUsageCallItem } from '@n8n/api-types';
 import { N8nLink, N8nText } from '@n8n/design-system';
-import { AGENT_VIEW } from '@n8n/frontend-constants/agents';
+import { AGENT_BUILDER_VIEW, AGENT_SESSION_DETAIL_VIEW } from '@n8n/frontend-constants/agents';
 import { VIEWS } from '@n8n/frontend-constants/views';
 import { useI18n } from '@n8n/i18n';
 import { computed } from 'vue';
@@ -11,11 +11,21 @@ import type { RouteLocationRaw } from 'vue-router';
 const props = defineProps<{
 	call: Pick<
 		ModelUsageCallItem,
-		'callerType' | 'workflowId' | 'workflowName' | 'agentId' | 'projectId' | 'nodeName'
+		'callerType' | 'workflowId' | 'workflowName' | 'agentId' | 'projectId' | 'threadId' | 'nodeName'
 	>;
 }>();
 
 const i18n = useI18n();
+
+/**
+ * The session of an agent call, else the agent. The parent agent route renders nothing on its
+ * own, so the link names a child view.
+ */
+function agentRoute(projectId: string, agentId: string, threadId: string | null): RouteLocationRaw {
+	return threadId
+		? { name: AGENT_SESSION_DETAIL_VIEW, params: { projectId, agentId, threadId } }
+		: { name: AGENT_BUILDER_VIEW, params: { projectId, agentId } };
+}
 
 const source = computed((): { label: string; to?: RouteLocationRaw } => {
 	const { call } = props;
@@ -23,9 +33,7 @@ const source = computed((): { label: string; to?: RouteLocationRaw } => {
 		// Agents have no names in the API yet. The link opens the agent, when its project is known.
 		return {
 			label: i18n.baseText('modelUsage.source.agent'),
-			to: call.projectId
-				? { name: AGENT_VIEW, params: { projectId: call.projectId, agentId: call.agentId } }
-				: undefined,
+			to: call.projectId ? agentRoute(call.projectId, call.agentId, call.threadId) : undefined,
 		};
 	}
 	if (call.callerType === 'instance-ai') {

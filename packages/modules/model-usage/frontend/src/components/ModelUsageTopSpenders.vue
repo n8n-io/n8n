@@ -85,15 +85,21 @@ function costOf(entry: ModelUsageGroup): string {
 <style lang="scss" module>
 .groups {
 	display: grid;
+	/* 216px, so the five groups fit one row on a common laptop screen. */
 	grid-template-columns: repeat(
 		auto-fit,
-		minmax(calc(var(--spacing--5xl) + var(--spacing--xl)), 1fr)
+		minmax(calc(var(--spacing--4xl) + var(--spacing--3xl) + var(--spacing--lg)), 1fr)
 	);
 	gap: var(--spacing--sm);
 }
 
 .card {
 	--n8n--card-body--gap: var(--spacing--xs);
+}
+
+/* The grid makes the cards one height. A card centers its content, so it starts at the top here. */
+.groups .card {
+	align-items: flex-start;
 }
 
 .list {

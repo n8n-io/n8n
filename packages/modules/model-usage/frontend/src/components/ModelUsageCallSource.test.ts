@@ -1,5 +1,9 @@
 import type { ModelUsageCallItem } from '@n8n/api-types';
-import { AGENT_VIEW } from '@n8n/frontend-constants/agents';
+import {
+	AGENT_BUILDER_VIEW,
+	AGENT_SESSION_DETAIL_VIEW,
+	AGENT_VIEW,
+} from '@n8n/frontend-constants/agents';
 import { VIEWS } from '@n8n/frontend-constants/views';
 import { createComponentRenderer } from '@n8n/frontend-test-utils';
 import { createPinia } from 'pinia';
@@ -13,7 +17,16 @@ const router = createRouter({
 	routes: [
 		{ path: '/', component: stub },
 		{ path: '/workflow/:workflowId', name: VIEWS.WORKFLOW, component: stub },
-		{ path: '/projects/:projectId/agents/:agentId', name: AGENT_VIEW, component: stub },
+		// The nesting of the real agent routes: the parent renders nothing on its own.
+		{
+			path: '/projects/:projectId/agents/:agentId',
+			name: AGENT_VIEW,
+			component: stub,
+			children: [
+				{ path: '', name: AGENT_BUILDER_VIEW, component: stub },
+				{ path: 'sessions/:threadId', name: AGENT_SESSION_DETAIL_VIEW, component: stub },
+			],
+		},
 	],
 });
 
@@ -24,7 +37,7 @@ const render = createComponentRenderer(ModelUsageCallSource, {
 
 type Source = Pick<
 	ModelUsageCallItem,
-	'callerType' | 'workflowId' | 'workflowName' | 'agentId' | 'projectId' | 'nodeName'
+	'callerType' | 'workflowId' | 'workflowName' | 'agentId' | 'projectId' | 'threadId' | 'nodeName'
 >;
 
 const call = (change: Partial<Source>): Source => ({
@@ -33,6 +46,7 @@ const call = (change: Partial<Source>): Source => ({
 	workflowName: null,
 	agentId: null,
 	projectId: null,
+	threadId: null,
 	nodeName: null,
 	...change,
 });
@@ -63,7 +77,21 @@ describe('ModelUsageCallSource', () => {
 		expect(getByTestId('model-usage-call-source').closest('a')).toBeNull();
 	});
 
-	it('links an agent call to its agent', () => {
+	it('links an agent call to its session', () => {
+		const { getByTestId } = renderSource({
+			callerType: 'agent',
+			agentId: 'agent-1',
+			projectId: 'project-1',
+			threadId: 'thread-1',
+		});
+
+		expect(getByTestId('model-usage-call-source').closest('a')).toHaveAttribute(
+			'href',
+			'/projects/project-1/agents/agent-1/sessions/thread-1',
+		);
+	});
+
+	it('links an agent call without a session to its agent', () => {
 		const { getByTestId } = renderSource({
 			callerType: 'agent',
 			agentId: 'agent-1',
