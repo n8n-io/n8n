@@ -8,7 +8,7 @@ import { DbConnection } from '@n8n/db';
 import { Container } from '@n8n/di';
 import { DataSource } from '@n8n/typeorm';
 
-const MIGRATION_NAME = 'AddPromotionSetupScopesToCustomInstanceRoles1797423055510';
+const MIGRATION_NAME = 'AddPromotionSetupScopesToCustomInstanceRoles1797520722908';
 
 const SOURCE_CONTROL_MANAGE = 'sourceControl:manage';
 const PROMOTION_SETUP_SCOPES = [

@@ -23,7 +23,7 @@ const PROMOTION_SETUP_SCOPES = [
  * Irreversible: a faithful `down()` would have to know which roles already had
  * these scopes before this ran. The migration does not record that state.
  */
-export class AddPromotionSetupScopesToCustomInstanceRoles1797423055510
+export class AddPromotionSetupScopesToCustomInstanceRoles1797520722908
 	implements IrreversibleMigration
 {
 	async up({ escape, runQuery }: MigrationContext) {
