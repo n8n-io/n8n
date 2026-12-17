@@ -18,7 +18,10 @@ import { In } from '@n8n/typeorm';
 import { RULES, type INode } from 'n8n-workflow';
 import { v4 as uuid } from 'uuid';
 
-import { mcpRules, mcpSkipRules } from '@/services/pruning/workflow-history-compaction.service';
+import {
+	disposableRules,
+	disposableSkipRules,
+} from '@/services/pruning/workflow-history-compaction.service';
 import { WorkflowHistoryService } from '@/workflows/workflow-history/workflow-history.service';
 
 describe('WorkflowHistoryRepository', () => {
@@ -819,7 +822,7 @@ describe('WorkflowHistoryRepository', () => {
 			expect(named.isDisposable).toBe(false);
 		});
 
-		it('should prune a named MCP version and keep a version named by a person when named versions are preserved', async () => {
+		it('should prune a named disposable version and keep a version named by a person when named versions are preserved', async () => {
 			const vCurrent = uuid();
 			const vMcp = uuid();
 			const vHuman = uuid();
@@ -841,7 +844,7 @@ describe('WorkflowHistoryRepository', () => {
 			expect(await remainingIds()).toEqual([vCurrent, vHuman].sort());
 		});
 
-		it('should merge a named MCP version and keep a version named by a person', async () => {
+		it('should merge a named disposable version and keep a version named by a person', async () => {
 			const vMcp = uuid();
 			const vRenamed = uuid();
 			const vCurrent = uuid();
@@ -849,7 +852,7 @@ describe('WorkflowHistoryRepository', () => {
 			await mcpVersion(workflow, vMcp, secondsAgo(3));
 			await mcpVersion(workflow, vRenamed, secondsAgo(2), {
 				name: 'Renamed by Alice',
-				isMcpVersion: false,
+				isDisposable: false,
 			});
 			await mcpVersion(workflow, vCurrent, secondsAgo(1));
 
@@ -863,7 +866,7 @@ describe('WorkflowHistoryRepository', () => {
 			expect(await remainingIds()).toEqual([vRenamed, vCurrent].sort());
 		});
 
-		it('should keep a merged MCP version renamed between the read and the delete', async () => {
+		it('should keep a merged disposable version renamed between the read and the delete', async () => {
 			const vMcp = uuid();
 			const vCurrent = uuid();
 			const workflow = await createWorkflow({ versionId: vCurrent, nodes: [testNode1] });
@@ -874,7 +877,7 @@ describe('WorkflowHistoryRepository', () => {
 			const deleteSpy = vi.spyOn(repository, 'delete').mockImplementationOnce(async (criteria) => {
 				await repository.update(
 					{ versionId: vMcp },
-					{ name: 'Renamed by Alice', isMcpVersion: false },
+					{ name: 'Renamed by Alice', isDisposable: false },
 				);
 				return await deleteVersions(criteria);
 			});
@@ -907,7 +910,7 @@ describe('WorkflowHistoryRepository', () => {
 			expect(await remainingIds()).toEqual([vPinned, vCurrent].sort());
 		});
 
-		it('should list each workflow with an MCP version older than the cutoff once', async () => {
+		it('should list each workflow with a disposable version older than the cutoff once', async () => {
 			const [withOldMcp, withYoungMcp, withoutMcp] = await Promise.all([
 				createWorkflow(),
 				createWorkflow(),
@@ -922,30 +925,30 @@ describe('WorkflowHistoryRepository', () => {
 
 			const workflowIds = await Container.get(
 				WorkflowHistoryRepository,
-			).findWorkflowIdsWithMcpVersions(new Date(Date.now() - HOUR));
+			).findWorkflowIdsWithDisposableVersions(new Date(Date.now() - HOUR));
 
 			expect(workflowIds).toEqual([withOldMcp.id]);
 		});
 
-		describe('compactMcpVersions', () => {
+		describe('compactDisposableVersions', () => {
 			type CompactionDelete = {
-				deleteCompactedMcpVersions: (workflowId: string, ids: string[]) => Promise<number>;
+				deleteCompactedDisposableVersions: (workflowId: string, ids: string[]) => Promise<number>;
 			};
 
 			const compact = async (workflowId: string, signal = new AbortController().signal) =>
-				await Container.get(WorkflowHistoryRepository).compactMcpVersions(
+				await Container.get(WorkflowHistoryRepository).compactDisposableVersions(
 					workflowId,
 					new Date(Date.now() - HOUR),
-					mcpRules,
-					mcpSkipRules,
+					disposableRules,
+					disposableSkipRules,
 					signal,
 				);
 
 			const spyOnCompactionDelete = (before: () => Promise<void>): void => {
 				const repository = Container.get(WorkflowHistoryRepository);
 				const target = repository as unknown as CompactionDelete;
-				const original = target.deleteCompactedMcpVersions.bind(repository);
-				vi.spyOn(target, 'deleteCompactedMcpVersions').mockImplementation(
+				const original = target.deleteCompactedDisposableVersions.bind(repository);
+				vi.spyOn(target, 'deleteCompactedDisposableVersions').mockImplementation(
 					async (workflowId, ids) => {
 						await before();
 						return await original(workflowId, ids);
@@ -957,7 +960,7 @@ describe('WorkflowHistoryRepository', () => {
 				vi.restoreAllMocks();
 			});
 
-			it('should keep the newest MCP version of each hour and every version a rule protects', async () => {
+			it('should keep the newest disposable version of each hour and every version a rule protects', async () => {
 				const T0 = Date.now() - 10 * 24 * HOUR;
 				const at = (minutes: number) => new Date(T0 + minutes * MINUTE);
 				type FixtureVersion = {
@@ -996,7 +999,7 @@ describe('WorkflowHistoryRepository', () => {
 						overrides: {
 							settings: ENGINE_V2,
 							authors: 'Alice',
-							isMcpVersion: false,
+							isDisposable: false,
 							name: null,
 						},
 					},
@@ -1040,7 +1043,7 @@ describe('WorkflowHistoryRepository', () => {
 						key: 'clearedFlag',
 						createdAt: at(340),
 						outcome: 'kept',
-						overrides: { settings: ENGINE_V2, isMcpVersion: false },
+						overrides: { settings: ENGINE_V2, isDisposable: false },
 					},
 					{
 						key: 'newestOld',
@@ -1108,7 +1111,7 @@ describe('WorkflowHistoryRepository', () => {
 								connections: {},
 								autosaved: false,
 								name: 'Saved over MCP',
-								isMcpVersion: true,
+								isDisposable: true,
 							}),
 						),
 					);
@@ -1162,7 +1165,7 @@ describe('WorkflowHistoryRepository', () => {
 				spyOnCompactionDelete(async () => {
 					await Container.get(WorkflowHistoryRepository).update(
 						{ versionId: vOlder },
-						{ name: 'Renamed by Alice', isMcpVersion: false },
+						{ name: 'Renamed by Alice', isDisposable: false },
 					);
 				});
 
@@ -1207,18 +1210,18 @@ describe('WorkflowHistoryRepository', () => {
 								nodes: [],
 								connections: {},
 								autosaved: false,
-								isMcpVersion: true,
+								isDisposable: true,
 							}),
 						),
 					);
 				}
 				type PageIdRead = {
-					findMcpCompactionPageIds: (...args: unknown[]) => Promise<string[]>;
+					findDisposableCompactionPageIds: (...args: unknown[]) => Promise<string[]>;
 				};
 				const target = repository as unknown as PageIdRead;
-				const original = target.findMcpCompactionPageIds.bind(repository);
+				const original = target.findDisposableCompactionPageIds.bind(repository);
 				let reads = 0;
-				vi.spyOn(target, 'findMcpCompactionPageIds').mockImplementation(async (...args) => {
+				vi.spyOn(target, 'findDisposableCompactionPageIds').mockImplementation(async (...args) => {
 					const ids = await original(...args);
 					reads += 1;
 					if (reads === 2) await repository.delete({ versionId: In(ids) });

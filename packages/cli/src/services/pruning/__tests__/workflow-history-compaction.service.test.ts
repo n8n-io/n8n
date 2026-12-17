@@ -8,8 +8,8 @@ import { SKIP_RULES } from 'n8n-workflow';
 import { mock } from 'vitest-mock-extended';
 
 import {
-	mcpRules,
-	mcpSkipRules,
+	disposableRules,
+	disposableSkipRules,
 	WorkflowHistoryCompactionService,
 } from '../workflow-history-compaction.service';
 
@@ -270,11 +270,13 @@ describe('WorkflowHistoryCompactionService', () => {
 		});
 	});
 
-	describe('compactMcpVersions', () => {
+	describe('compactDisposableVersions', () => {
 		// A batch delay long enough that a pass which ignores the abort would hang the test.
 		const setupService = (workflowIds: string[], batchDelayMs = 60_000) => {
 			const workflowHistoryRepository = mock<WorkflowHistoryRepository>();
-			workflowHistoryRepository.findWorkflowIdsWithMcpVersions.mockResolvedValue(workflowIds);
+			workflowHistoryRepository.findWorkflowIdsWithDisposableVersions.mockResolvedValue(
+				workflowIds,
+			);
 			const scopedLogger = mock<Logger>();
 			const eventService = mock<EventService>();
 			const compactingService = new WorkflowHistoryCompactionService(
@@ -289,68 +291,70 @@ describe('WorkflowHistoryCompactionService', () => {
 
 		it('should continue with the next workflow after one workflow throws', async () => {
 			const { compactingService, workflowHistoryRepository } = setupService(['wf1', 'wf2'], 0);
-			workflowHistoryRepository.compactMcpVersions
+			workflowHistoryRepository.compactDisposableVersions
 				.mockRejectedValueOnce(new Error('locked'))
 				.mockResolvedValueOnce({ seen: 0, deleted: 0 });
 
-			await compactingService.compactMcpVersions(new AbortController().signal);
+			await compactingService.compactDisposableVersions(new AbortController().signal);
 
-			expect(workflowHistoryRepository.compactMcpVersions.mock.calls.map(([id]) => id)).toEqual([
-				'wf1',
-				'wf2',
-			]);
+			expect(
+				workflowHistoryRepository.compactDisposableVersions.mock.calls.map(([id]) => id),
+			).toEqual(['wf1', 'wf2']);
 		});
 
 		it('should stop at the next workflow once the signal aborts', async () => {
 			const { compactingService, workflowHistoryRepository } = setupService(['wf1', 'wf2']);
 			const abort = new AbortController();
-			workflowHistoryRepository.compactMcpVersions.mockImplementation(async () => {
+			workflowHistoryRepository.compactDisposableVersions.mockImplementation(async () => {
 				abort.abort();
 				return { seen: 5, deleted: 1 };
 			});
 
-			await compactingService.compactMcpVersions(abort.signal);
+			await compactingService.compactDisposableVersions(abort.signal);
 
-			expect(workflowHistoryRepository.compactMcpVersions).toHaveBeenCalledTimes(1);
+			expect(workflowHistoryRepository.compactDisposableVersions).toHaveBeenCalledTimes(1);
 		});
 
 		it('should skip a run that overlaps a running one', async () => {
 			const { compactingService, workflowHistoryRepository } = setupService(['wf1']);
 			let finishFirst = () => {};
-			workflowHistoryRepository.compactMcpVersions.mockImplementation(
+			workflowHistoryRepository.compactDisposableVersions.mockImplementation(
 				async () =>
 					await new Promise((resolve) => {
 						finishFirst = () => resolve({ seen: 0, deleted: 0 });
 					}),
 			);
 
-			const first = compactingService.compactMcpVersions(new AbortController().signal);
+			const first = compactingService.compactDisposableVersions(new AbortController().signal);
 			await vi.waitFor(() =>
-				expect(workflowHistoryRepository.compactMcpVersions).toHaveBeenCalled(),
+				expect(workflowHistoryRepository.compactDisposableVersions).toHaveBeenCalled(),
 			);
-			await compactingService.compactMcpVersions(new AbortController().signal);
+			await compactingService.compactDisposableVersions(new AbortController().signal);
 			finishFirst();
 			await first;
 
-			expect(workflowHistoryRepository.compactMcpVersions).toHaveBeenCalledTimes(1);
+			expect(workflowHistoryRepository.compactDisposableVersions).toHaveBeenCalledTimes(1);
 		});
 
-		it('should pass the minimum age and the MCP rules', async () => {
+		it('should pass the minimum age and the disposable rules', async () => {
 			const { compactingService, workflowHistoryRepository } = setupService(['wf1']);
-			workflowHistoryRepository.compactMcpVersions.mockResolvedValue({ seen: 0, deleted: 0 });
+			workflowHistoryRepository.compactDisposableVersions.mockResolvedValue({
+				seen: 0,
+				deleted: 0,
+			});
 			const { signal } = new AbortController();
 
-			await compactingService.compactMcpVersions(signal);
+			await compactingService.compactDisposableVersions(signal);
 
 			const anHourAgo = new Date(Date.now() - Time.hours.toMilliseconds);
-			expect(workflowHistoryRepository.findWorkflowIdsWithMcpVersions).toHaveBeenCalledWith(
+			expect(workflowHistoryRepository.findWorkflowIdsWithDisposableVersions).toHaveBeenCalledWith(
 				anHourAgo,
 			);
-			expect(workflowHistoryRepository.compactMcpVersions).toHaveBeenCalledWith(
+			expect(workflowHistoryRepository.compactDisposableVersions).toHaveBeenCalledWith(
 				'wf1',
 				anHourAgo,
-				mcpRules,
-				mcpSkipRules,
+				disposableRules,
+				disposableSkipRules,
 				signal,
 			);
 		});
@@ -358,9 +362,12 @@ describe('WorkflowHistoryCompactionService', () => {
 		it('should log one info line with the counts and emit no event when it deletes a version', async () => {
 			const { compactingService, workflowHistoryRepository, scopedLogger, eventService } =
 				setupService(['wf1'], 0);
-			workflowHistoryRepository.compactMcpVersions.mockResolvedValue({ seen: 5, deleted: 3 });
+			workflowHistoryRepository.compactDisposableVersions.mockResolvedValue({
+				seen: 5,
+				deleted: 3,
+			});
 
-			await compactingService.compactMcpVersions(new AbortController().signal);
+			await compactingService.compactDisposableVersions(new AbortController().signal);
 
 			expect(scopedLogger.info).toHaveBeenCalledExactlyOnceWith(
 				expect.any(String),
@@ -377,13 +384,16 @@ describe('WorkflowHistoryCompactionService', () => {
 
 		it('should not wait between workflows from which it deletes nothing', async () => {
 			const { compactingService, workflowHistoryRepository } = setupService(['wf1', 'wf2', 'wf3']);
-			workflowHistoryRepository.compactMcpVersions.mockResolvedValue({ seen: 1_000, deleted: 0 });
+			workflowHistoryRepository.compactDisposableVersions.mockResolvedValue({
+				seen: 1_000,
+				deleted: 0,
+			});
 			const abort = new AbortController();
 
-			const pass = compactingService.compactMcpVersions(abort.signal);
+			const pass = compactingService.compactDisposableVersions(abort.signal);
 
 			await vi.waitFor(
-				() => expect(workflowHistoryRepository.compactMcpVersions).toHaveBeenCalledTimes(3),
+				() => expect(workflowHistoryRepository.compactDisposableVersions).toHaveBeenCalledTimes(3),
 				{ timeout: 1_000 },
 			);
 			abort.abort();
@@ -395,9 +405,12 @@ describe('WorkflowHistoryCompactionService', () => {
 				['wf1'],
 				0,
 			);
-			workflowHistoryRepository.compactMcpVersions.mockResolvedValue({ seen: 5, deleted: 0 });
+			workflowHistoryRepository.compactDisposableVersions.mockResolvedValue({
+				seen: 5,
+				deleted: 0,
+			});
 
-			await compactingService.compactMcpVersions(new AbortController().signal);
+			await compactingService.compactDisposableVersions(new AbortController().signal);
 
 			expect(scopedLogger.info).not.toHaveBeenCalled();
 		});

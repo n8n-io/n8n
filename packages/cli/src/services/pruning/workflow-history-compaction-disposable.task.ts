@@ -4,10 +4,10 @@ import type { SystemTaskSchedule } from '@n8n/decorators';
 
 import { WorkflowHistoryCompactionService } from './workflow-history-compaction.service';
 
-/** Thins the workflow versions saved over MCP, of every age, to one for each hour. */
+/** Thins the disposable workflow versions, of every age, to one for each hour. */
 @SystemTask()
-export class WorkflowHistoryCompactionMcpTask implements SystemTask {
-	readonly name = 'workflow-history-compaction-mcp';
+export class WorkflowHistoryCompactionDisposableTask implements SystemTask {
+	readonly name = 'workflow-history-compaction-disposable';
 
 	readonly schedule: SystemTaskSchedule = {
 		kind: 'cron',
@@ -28,6 +28,6 @@ export class WorkflowHistoryCompactionMcpTask implements SystemTask {
 	constructor(private readonly compactionService: WorkflowHistoryCompactionService) {}
 
 	async run(signal: AbortSignal): Promise<void> {
-		await this.compactionService.compactMcpVersions(signal);
+		await this.compactionService.compactDisposableVersions(signal);
 	}
 }

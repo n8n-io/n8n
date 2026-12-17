@@ -22,8 +22,8 @@ export class WorkflowHistoryRepository extends BaseRepository<WorkflowHistory> {
 	/** Versions deleted per statement by the history prune, so the SQLite write lock is held briefly. */
 	readonly pruneBatchSize = 100;
 
-	/** Versions read per page by the MCP compaction. */
-	private readonly mcpCompactionPageSize = 1_000;
+	/** Versions read per page by the disposable compaction. */
+	private readonly disposableCompactionPageSize = 1_000;
 
 	constructor(dataSource: DataSource, transactionRunner: TransactionRunner) {
 		super(WorkflowHistory, dataSource.manager, transactionRunner);
@@ -208,8 +208,8 @@ export class WorkflowHistoryRepository extends BaseRepository<WorkflowHistory> {
 		}
 
 		if (preserveNamedVersions) {
-			query.andWhere(`(${prefix}name IS NULL OR ${prefix}isMcpVersion = :isMcpVersion)`, {
-				isMcpVersion: true,
+			query.andWhere(`(${prefix}name IS NULL OR ${prefix}isDisposable = :isDisposable)`, {
+				isDisposable: true,
 			});
 		}
 	}
@@ -256,8 +256,8 @@ export class WorkflowHistoryRepository extends BaseRepository<WorkflowHistory> {
 		};
 	}
 
-	/** The subqueries of the versions of the `:workflowId` parameter that the MCP compaction keeps: in use or ever published. */
-	private mcpCompactionKeptVersionIdSubqueries(): string[] {
+	/** The subqueries of the versions of the `:workflowId` parameter that the disposable compaction keeps: in use or ever published. */
+	private disposableCompactionKeptVersionIdSubqueries(): string[] {
 		const everPublished = this.manager
 			.createQueryBuilder()
 			.subQuery()
@@ -269,19 +269,19 @@ export class WorkflowHistoryRepository extends BaseRepository<WorkflowHistory> {
 		return [...Object.values(this.inUseVersionIdSubqueries('workflow')), everPublished];
 	}
 
-	/** A name or a description protects a version only if it was not saved over MCP. */
+	/** A name or a description protects a version only if it is not disposable. */
 	private makeSkipActiveAndNamedVersionsRule(activeVersions: Set<string>) {
 		return (prev: WorkflowHistory, _next: WorkflowHistory): boolean =>
-			(!prev.isMcpVersion && (prev.name !== null || prev.description !== null)) ||
+			(!prev.isDisposable && (prev.name !== null || prev.description !== null)) ||
 			activeVersions.has(prev.versionId);
 	}
 
-	async findWorkflowIdsWithMcpVersions(olderThan: Date): Promise<string[]> {
+	async findWorkflowIdsWithDisposableVersions(olderThan: Date): Promise<string[]> {
 		const rows = await this.manager
 			.createQueryBuilder(WorkflowHistory, 'wh')
 			.select('wh.workflowId', 'workflowId')
 			.distinct(true)
-			.where('wh.isMcpVersion = :isMcpVersion', { isMcpVersion: true })
+			.where('wh.isDisposable = :isDisposable', { isDisposable: true })
 			.andWhere('wh.createdAt < :olderThan', { olderThan })
 			.getRawMany<{ workflowId: string }>();
 		return rows.map((row) => row.workflowId);
@@ -293,7 +293,7 @@ export class WorkflowHistoryRepository extends BaseRepository<WorkflowHistory> {
 	 * Reads newest first in pages and carries the oldest kept version into the next page, so
 	 * the result is the same as one `groupWorkflows` call on all versions.
 	 */
-	async compactMcpVersions(
+	async compactDisposableVersions(
 		workflowId: string,
 		olderThan: Date,
 		rules: Array<DiffRule<WorkflowHistory>>,
@@ -307,16 +307,16 @@ export class WorkflowHistoryRepository extends BaseRepository<WorkflowHistory> {
 		let hasMore = true;
 
 		while (hasMore && !signal.aborted) {
-			const pageIds = await this.findMcpCompactionPageIds(workflowId, olderThan, cursor);
-			hasMore = pageIds.length === this.mcpCompactionPageSize;
+			const pageIds = await this.findDisposableCompactionPageIds(workflowId, olderThan, cursor);
+			hasMore = pageIds.length === this.disposableCompactionPageSize;
 			seen += pageIds.length;
 			if (pageIds.length > 0 && !signal.aborted) {
-				const { versions, protectedIds } = await this.findMcpCompactionVersions(
+				const { versions, protectedIds } = await this.findDisposableCompactionVersions(
 					workflowId,
 					pageIds,
 				);
 				cursor = versions[0] ?? cursor;
-				const { removed, remaining } = await this.groupMcpVersions(
+				const { removed, remaining } = await this.groupDisposableVersions(
 					carried ? [...versions, carried] : versions,
 					protectedIds,
 					rules,
@@ -334,7 +334,7 @@ export class WorkflowHistoryRepository extends BaseRepository<WorkflowHistory> {
 	}
 
 	/** Reads only columns stored before `nodes`, so SQLite does not read the workflow content. */
-	private async findMcpCompactionPageIds(
+	private async findDisposableCompactionPageIds(
 		workflowId: string,
 		olderThan: Date,
 		cursor: Pick<WorkflowHistory, 'createdAt' | 'versionId'> | undefined,
@@ -346,7 +346,7 @@ export class WorkflowHistoryRepository extends BaseRepository<WorkflowHistory> {
 			.andWhere('wh.createdAt < :olderThan', { olderThan })
 			.orderBy('wh.createdAt', 'DESC')
 			.addOrderBy('wh.versionId', 'DESC')
-			.limit(this.mcpCompactionPageSize);
+			.limit(this.disposableCompactionPageSize);
 		if (cursor) {
 			query.andWhere(
 				'(wh.createdAt < :cursorAt OR (wh.createdAt = :cursorAt AND wh.versionId < :cursorId))',
@@ -358,16 +358,16 @@ export class WorkflowHistoryRepository extends BaseRepository<WorkflowHistory> {
 	}
 
 	/** The versions oldest first, with empty content for the diff rules, and the ids a rule protects. */
-	private async findMcpCompactionVersions(
+	private async findDisposableCompactionVersions(
 		workflowId: string,
 		versionIds: string[],
 	): Promise<{ versions: WorkflowHistory[]; protectedIds: Set<string> }> {
-		const protectedChecks = this.mcpCompactionKeptVersionIdSubqueries().map(
+		const protectedChecks = this.disposableCompactionKeptVersionIdSubqueries().map(
 			(subquery) => `wh.versionId IN (${subquery})`,
 		);
 		const { entities, raw } = await this.manager
 			.createQueryBuilder(WorkflowHistory, 'wh')
-			.select(['wh.versionId', 'wh.createdAt', 'wh.authors', 'wh.isMcpVersion'])
+			.select(['wh.versionId', 'wh.createdAt', 'wh.authors', 'wh.isDisposable'])
 			.addSelect(`CASE WHEN ${protectedChecks.join(' OR ')} THEN 1 ELSE 0 END`, 'isProtected')
 			.where('wh.versionId IN (:...versionIds)', { versionIds })
 			.setParameter('workflowId', workflowId)
@@ -385,7 +385,7 @@ export class WorkflowHistoryRepository extends BaseRepository<WorkflowHistory> {
 	}
 
 	/** Reads `settings` only when the first grouping removes a version, because SQLite stores it after `nodes`. */
-	private async groupMcpVersions(
+	private async groupDisposableVersions(
 		versions: WorkflowHistory[],
 		protectedIds: Set<string>,
 		rules: Array<DiffRule<WorkflowHistory>>,
@@ -424,7 +424,7 @@ export class WorkflowHistoryRepository extends BaseRepository<WorkflowHistory> {
 			start < versionIds.length && !signal.aborted;
 			start += this.pruneBatchSize
 		) {
-			deleted += await this.deleteCompactedMcpVersions(
+			deleted += await this.deleteCompactedDisposableVersions(
 				workflowId,
 				versionIds.slice(start, start + this.pruneBatchSize),
 			);
@@ -433,7 +433,7 @@ export class WorkflowHistoryRepository extends BaseRepository<WorkflowHistory> {
 	}
 
 	/** Repeats the flag and every protection, so a version named, used or published after the read stays. */
-	private async deleteCompactedMcpVersions(
+	private async deleteCompactedDisposableVersions(
 		workflowId: string,
 		versionIds: string[],
 	): Promise<number> {
@@ -442,9 +442,9 @@ export class WorkflowHistoryRepository extends BaseRepository<WorkflowHistory> {
 			.delete()
 			.from(WorkflowHistory)
 			.where('versionId IN (:...versionIds)', { versionIds })
-			.andWhere('isMcpVersion = :isMcpVersion', { isMcpVersion: true })
+			.andWhere('isDisposable = :isDisposable', { isDisposable: true })
 			.setParameter('workflowId', workflowId);
-		for (const subquery of this.mcpCompactionKeptVersionIdSubqueries()) {
+		for (const subquery of this.disposableCompactionKeptVersionIdSubqueries()) {
 			query.andWhere(`versionId NOT IN (${subquery})`);
 		}
 		const { affected } = await query.execute();
@@ -527,8 +527,8 @@ export class WorkflowHistoryRepository extends BaseRepository<WorkflowHistory> {
 			name: IsNull(),
 			description: IsNull(),
 		});
-		const savedOverMcp = await this.delete({ versionId: removedIds, isMcpVersion: true });
-		const deleted = (unnamed.affected ?? 0) + (savedOverMcp.affected ?? 0);
+		const disposable = await this.delete({ versionId: removedIds, isDisposable: true });
+		const deleted = (unnamed.affected ?? 0) + (disposable.affected ?? 0);
 		return { seen: workflows.length, deleted };
 	}
 }

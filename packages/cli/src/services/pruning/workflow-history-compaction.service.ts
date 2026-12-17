@@ -14,18 +14,18 @@ import { RelayEventMap } from '@/events/maps/relay.event-map';
 
 import { getCompactionWindowDeltas } from './workflow-history-compaction.utils';
 
-/** The MCP compaction keeps the newest MCP version of one author in each hour. */
-export const mcpRules: DiffRule<WorkflowHistory>[] = [
+/** The disposable compaction keeps the newest disposable version of one author in each hour. */
+export const disposableRules: DiffRule<WorkflowHistory>[] = [
 	RULES.makeMergeShortTimeSpan(Time.hours.toMilliseconds),
 ];
 
-export const mcpSkipRules: DiffRule<WorkflowHistory>[] = [
-	(prev) => !prev.isMcpVersion,
+export const disposableSkipRules: DiffRule<WorkflowHistory>[] = [
+	(prev) => !prev.isDisposable,
 	SKIP_RULES.skipDifferentUsers,
 ];
 
-/** The MCP compaction leaves versions younger than this alone. */
-const mcpMinimumAgeMs = Time.hours.toMilliseconds;
+/** The disposable compaction leaves versions younger than this alone. */
+const disposableMinimumAgeMs = Time.hours.toMilliseconds;
 
 type CompactionResult = { seen: number; deleted: number };
 
@@ -70,7 +70,7 @@ type CompactionCounters = {
 export class WorkflowHistoryCompactionService {
 	private isOptimizingHistories = false;
 	private isTrimmingHistories = false;
-	private isCompactingMcpVersions = false;
+	private isCompactingDisposableVersions = false;
 
 	constructor(
 		private readonly config: WorkflowHistoryCompactionConfig,
@@ -156,29 +156,31 @@ export class WorkflowHistoryCompactionService {
 	}
 
 	/**
-	 * One pass that thins the MCP versions of every age to one for each hour. A pass
+	 * One pass that thins the disposable versions of every age to one for each hour. A pass
 	 * overlapping a running one is skipped, and an aborted `signal` stops the pass.
 	 */
-	async compactMcpVersions(signal: AbortSignal): Promise<void> {
-		if (this.isCompactingMcpVersions) {
-			this.logger.debug('Skipping MCP version compaction as there is already a running iteration');
+	async compactDisposableVersions(signal: AbortSignal): Promise<void> {
+		if (this.isCompactingDisposableVersions) {
+			this.logger.debug(
+				'Skipping disposable version compaction as there is already a running iteration',
+			);
 			return;
 		}
-		this.isCompactingMcpVersions = true;
+		this.isCompactingDisposableVersions = true;
 
 		try {
 			const startTime = Date.now();
-			const olderThan = new Date(startTime - mcpMinimumAgeMs);
+			const olderThan = new Date(startTime - disposableMinimumAgeMs);
 			const workflowIds =
-				await this.workflowHistoryRepository.findWorkflowIdsWithMcpVersions(olderThan);
+				await this.workflowHistoryRepository.findWorkflowIdsWithDisposableVersions(olderThan);
 			const counters = await this.compactWorkflows(
 				workflowIds,
 				async (workflowId) =>
-					await this.workflowHistoryRepository.compactMcpVersions(
+					await this.workflowHistoryRepository.compactDisposableVersions(
 						workflowId,
 						olderThan,
-						mcpRules,
-						mcpSkipRules,
+						disposableRules,
+						disposableSkipRules,
 						signal,
 					),
 				signal,
@@ -186,12 +188,12 @@ export class WorkflowHistoryCompactionService {
 			);
 			const summary = { ...counters, durationMs: Date.now() - startTime, aborted: signal.aborted };
 			if (counters.totalVersionsDeleted > 0) {
-				this.logger.info('Compacted MCP workflow versions', summary);
+				this.logger.info('Compacted disposable workflow versions', summary);
 			} else {
-				this.logger.debug('Compacted MCP workflow versions', summary);
+				this.logger.debug('Compacted disposable workflow versions', summary);
 			}
 		} finally {
-			this.isCompactingMcpVersions = false;
+			this.isCompactingDisposableVersions = false;
 		}
 	}
 
