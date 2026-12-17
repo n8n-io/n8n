@@ -3,7 +3,7 @@ import { Service } from '@n8n/di';
 
 import { ServiceAccountUsageTelemetryService } from './service-account-usage-telemetry.service';
 
-/** Counts the logins of service accounts for the usage event. Reads only the account id, surface and reason. */
+/** Counts the logins and the accepted requests of service accounts for the usage event. Reads only the account id, surface and reason. */
 @Service()
 export class ServiceAccountUsageTelemetryEventRelay extends EventRelay {
 	constructor(
@@ -19,6 +19,8 @@ export class ServiceAccountUsageTelemetryEventRelay extends EventRelay {
 				this.usage.recordLogin(serviceAccountId, surface),
 			'service-account-login-failed': ({ serviceAccountId, reason }) =>
 				this.usage.recordFailure(serviceAccountId, reason),
+			'service-account-request-accepted': ({ serviceAccountId, surface }) =>
+				this.usage.recordAcceptedRequest(serviceAccountId, surface),
 		});
 	}
 }

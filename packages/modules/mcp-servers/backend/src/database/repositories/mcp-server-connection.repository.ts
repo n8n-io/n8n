@@ -1,3 +1,4 @@
+import type { McpServerUrlTarget } from '@n8n/api-types';
 import {
 	BaseRepository,
 	isUniqueConstraintError,
@@ -24,8 +25,11 @@ export type McpServerConnectionKey = Pick<
 	'serverId' | 'userId' | 'oauthClientId' | 'target'
 >;
 
-export type McpServerConnectionFixtureRow = Omit<McpServerConnectionKey, 'target'> &
-	Partial<Pick<McpServerConnection, 'target'>> &
+/** A connection key for test fixtures. The target defaults to the server URL. */
+export type McpServerConnectionFixtureKey = Omit<McpServerConnectionKey, 'target'> &
+	Partial<Pick<McpServerConnection, 'target'>>;
+
+export type McpServerConnectionFixtureRow = McpServerConnectionFixtureKey &
 	Pick<McpServerConnection, 'clientName'> &
 	Partial<Pick<McpServerConnection, 'firstUsedAt' | 'lastUsedAt'>>;
 
@@ -45,9 +49,9 @@ export class McpServerConnectionRepository {
 	}
 
 	/**
-	 * Writes the row of a first use, only while the published version of the server still has
-	 * `expectedSlug` and the server is not deleted. Returns `false` when the row already exists or
-	 * the server moved to another URL.
+	 * Writes the row of a first use, only while the version that the URL of `key.target` serves (the
+	 * published version, or the draft for the preview) still has `expectedSlug` and the server is
+	 * not deleted. Returns `false` when the row already exists or the server moved to another URL.
 	 */
 	async insertFirstUse(
 		key: McpServerConnectionKey,
@@ -63,7 +67,13 @@ export class McpServerConnectionRepository {
 				// (and counts and deletes it). SQLite serialises writes.
 				const query = manager
 					.createQueryBuilder(McpServer, 'server')
-					.innerJoin(McpServerVersion, 'version', 'version.id = server.publishedVersionId')
+					.innerJoin(
+						McpServerVersion,
+						'version',
+						key.target === 'preview'
+							? 'version.id = server.draftVersionId'
+							: 'version.id = server.publishedVersionId',
+					)
 					.select('server.id')
 					.where('server.id = :serverId AND version.slug = :slug AND server.deletedAt IS NULL', {
 						serverId: key.serverId,
@@ -104,10 +114,14 @@ export class McpServerConnectionRepository {
 			);
 	}
 
-	/** The last use first. */
-	async listByServer(serverId: string, ctx: OperationContext = {}): Promise<McpServerConnection[]> {
+	/** The last use first. With `target`, only the connections of that URL. */
+	async listByServer(
+		serverId: string,
+		ctx: OperationContext = {},
+		target?: McpServerUrlTarget,
+	): Promise<McpServerConnection[]> {
 		return await this.table.managerFor(ctx).find(McpServerConnection, {
-			where: { serverId },
+			where: { serverId, ...(target && { target }) },
 			order: { lastUsedAt: 'DESC', userId: 'ASC', oauthClientId: 'ASC' },
 		});
 	}
@@ -140,6 +154,8 @@ export class McpServerConnectionRepository {
 			.select('connection.serverId', 'serverId')
 			.addSelect('COUNT(DISTINCT connection.userId)', 'count')
 			.where('connection.serverId IN (:...serverIds)', { serverIds })
+			// The connections list shows the server URL only, so the count does too.
+			.andWhere("connection.target = 'published'")
 			.andWhere('block.userId IS NULL')
 			.groupBy('connection.serverId')
 			.getRawMany<{ serverId: string; count: string | number }>();
@@ -159,6 +175,7 @@ export class McpServerConnectionRepository {
 			)
 			.select('COUNT(*)', 'count')
 			.where('server.deletedAt IS NULL')
+			.andWhere("connection.target = 'published'")
 			.andWhere('block.userId IS NULL')
 			.getRawOne<{ count: string | number }>();
 		return Number(row?.count ?? 0);
@@ -176,20 +193,30 @@ export class McpServerConnectionRepository {
 		return result.affected ?? 0;
 	}
 
-	/** Deletes every connection on the server, for example when its URL changes. */
-	async deleteForServer(serverId: string, ctx: OperationContext = {}): Promise<number> {
-		const result = await this.table.managerFor(ctx).delete(McpServerConnection, { serverId });
+	/**
+	 * Deletes every connection on the server, for example when its URL changes. With `target`, only
+	 * the connections of that URL.
+	 */
+	async deleteForServer(
+		serverId: string,
+		ctx: OperationContext = {},
+		target?: McpServerUrlTarget,
+	): Promise<number> {
+		const result = await this.table
+			.managerFor(ctx)
+			.delete(McpServerConnection, { serverId, ...(target && { target }) });
 		return result.affected ?? 0;
 	}
 
 	/** Inserts a connection row with only the given columns, so database defaults apply. For test fixtures. */
 	async insertFixture(row: McpServerConnectionFixtureRow): Promise<McpServerConnection> {
-		await this.table.manager.insert(McpServerConnection, { target: 'published', ...row });
+		const target = row.target ?? 'published';
+		await this.table.manager.insert(McpServerConnection, { ...row, target });
 		return await this.table.manager.findOneByOrFail(McpServerConnection, {
 			serverId: row.serverId,
 			userId: row.userId,
 			oauthClientId: row.oauthClientId,
-			target: row.target ?? 'published',
+			target,
 		});
 	}
 
@@ -199,8 +226,12 @@ export class McpServerConnectionRepository {
 	}
 
 	/** Sets the last-used timestamp directly. For test fixtures. */
-	async setLastUsedAt(key: McpServerConnectionKey, lastUsedAt: Date): Promise<void> {
-		await this.table.manager.update(McpServerConnection, key, { lastUsedAt });
+	async setLastUsedAt(key: McpServerConnectionFixtureKey, lastUsedAt: Date): Promise<void> {
+		await this.table.manager.update(
+			McpServerConnection,
+			{ target: 'published', ...key },
+			{ lastUsedAt },
+		);
 	}
 
 	/** Deletes every connection row. For test fixtures. */

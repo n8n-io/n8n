@@ -38,6 +38,17 @@ describe('CreateTrustedSourceDto', () => {
 		});
 	});
 
+	test('keeps the kind that the claim mapping sets', () => {
+		const kind = "={{ $claims.machine === true ? 'service' : 'person' }}";
+
+		const result = CreateTrustedSourceDto.safeParse(
+			request({ config: { ...config, identity: { claimMapping: { kind } } } }),
+		);
+
+		expect(result.error?.issues).toBeUndefined();
+		expect(result.data?.config.identity.claimMapping).toHaveProperty('kind', kind);
+	});
+
 	test('keeps the path of an issue raised by the config schema', () => {
 		const result = CreateTrustedSourceDto.safeParse(
 			request({ config: { ...config, identity: { subject: 'n8n-user-id' } } }),
