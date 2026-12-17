@@ -154,6 +154,16 @@ describe('fillDates', () => {
 			fillDates('{{date:-1mo|YYYY-MM}}', 'Asia/Tokyo', Date.parse('2026-02-28T15:30:00.000Z')),
 		).toBe('2026-02');
 	});
+	it('keeps the calendar day across a clock change', () => {
+		// 00:30 in Berlin, one day after the clocks went forward.
+		expect(fillDates('{{date:-2d}}', 'Europe/Berlin', Date.parse('2026-03-29T22:30:00.000Z'))).toBe(
+			'2026-03-28',
+		);
+		// 00:30 in Berlin, one day before the clocks go back.
+		expect(
+			fillDates('{{date:+1mo}}', 'Europe/Berlin', Date.parse('2026-10-23T22:30:00.000Z')),
+		).toBe('2026-11-24');
+	});
 });
 
 describe('emptyAccountWorld', () => {

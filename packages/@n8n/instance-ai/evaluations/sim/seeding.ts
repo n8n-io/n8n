@@ -40,6 +40,8 @@ export interface SeededTenant {
 	errors: SeedError[];
 	/** Services on which the user has an account with no records. */
 	emptyAccounts: string[];
+	/** Time zone of each service's world: arrivals fill their dates in it. */
+	timeZones: Record<string, string>;
 }
 
 const PERSONA_WORLD = {
@@ -93,7 +95,7 @@ export function substituteStrings(value: unknown, substitute: (text: string) => 
 }
 
 const DATE_TOKEN = /\{\{(date|datetime):([+-]\d+)(mo|[dhm])(?:\|([^}]+))?\}\}/g;
-const UNIT_MS = { d: 86_400_000, h: 3_600_000, m: 60_000 };
+const UNIT_MS = { h: 3_600_000, m: 60_000 };
 
 /** The calendar fields of a moment in a time zone. */
 const localParts = (at: number, timeZone: string): Record<string, string> =>
@@ -111,16 +113,16 @@ const localParts = (at: number, timeZone: string): Record<string, string> =>
 			.map((part) => [part.type, part.value]),
 	);
 
-/** The same local time `months` calendar months away. A day past the end of that month becomes its last day. */
-const shiftMonths = (at: number, months: number, timeZone: string): number => {
-	const { year, month, day } = localParts(at, timeZone);
-	const target = Number(month) - 1 + months;
-	const lastDay = new Date(Date.UTC(Number(year), target + 1, 0)).getUTCDate();
-	return (
-		at +
-		Date.UTC(Number(year), target, Math.min(Number(day), lastDay)) -
-		Date.UTC(Number(year), Number(month) - 1, Number(day))
-	);
+/**
+ * The calendar date `amount` days or months from the date of `at` in the time zone, as UTC midnight.
+ * A day past the end of the target month becomes its last day.
+ */
+const shiftDate = (at: number, amount: number, unit: 'd' | 'mo', timeZone: string): number => {
+	const local = localParts(at, timeZone);
+	const [year, month, day] = [Number(local.year), Number(local.month) - 1, Number(local.day)];
+	if (unit === 'd') return Date.UTC(year, month, day + amount);
+	const lastDay = new Date(Date.UTC(year, month + amount + 1, 0)).getUTCDate();
+	return Date.UTC(year, month + amount, Math.min(day, lastDay));
 };
 
 /**
@@ -132,12 +134,19 @@ const shiftMonths = (at: number, months: number, timeZone: string): number => {
 export const fillDates = (text: string, timeZone = 'UTC', now = Date.now()): string =>
 	text.replace(
 		DATE_TOKEN,
-		(_, kind: string, amount: string, unit: 'mo' | keyof typeof UNIT_MS, format?: string) => {
-			const at =
-				unit === 'mo'
-					? shiftMonths(now, Number(amount), timeZone)
-					: now + Number(amount) * UNIT_MS[unit];
-			const local = localParts(at, timeZone);
+		(_, kind: string, amount: string, unit: 'mo' | 'd' | 'h' | 'm', format?: string) => {
+			let at = now;
+			let local: Record<string, string>;
+			if (unit === 'h' || unit === 'm') {
+				at += Number(amount) * UNIT_MS[unit];
+				local = localParts(at, timeZone);
+			} else {
+				// Days and months move the calendar date, so a clock change on the way cannot move the day.
+				const date = shiftDate(now, Number(amount), unit, timeZone);
+				at += date - shiftDate(now, 0, 'd', timeZone);
+				const [year, month, day] = new Date(date).toISOString().slice(0, 10).split('-');
+				local = { ...localParts(at, timeZone), year, month, day };
+			}
 			if (!format) {
 				return kind === 'date'
 					? `${local.year}-${local.month}-${local.day}`
@@ -173,6 +182,7 @@ export async function seed(
 		refsByService: {},
 		errors: [],
 		emptyAccounts: [],
+		timeZones: {},
 	};
 	try {
 		await admin.createTenant(
@@ -204,6 +214,7 @@ export async function seed(
 		const world = structuredClone(worlds[service.slug] ?? PERSONA_WORLD);
 		const timeZone =
 			isRecord(world) && typeof world.timezone === 'string' ? world.timezone : undefined;
+		if (timeZone) seeded.timeZones[service.slug] = timeZone;
 		try {
 			substituteStrings(world, (value) =>
 				[...known].reduce(
@@ -254,7 +265,7 @@ export async function applyArrivals(
 				const own = seeded.refsByService[service.slug] ?? {};
 				substituteStrings(resolved, (text) => {
 					const id = own[text] ?? seeded.refs[text];
-					return id === undefined ? fillDates(text) : bareId(id);
+					return id === undefined ? fillDates(text, seeded.timeZones[service.slug]) : bareId(id);
 				});
 				return { type, params: resolved };
 			});

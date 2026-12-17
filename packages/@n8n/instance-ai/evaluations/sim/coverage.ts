@@ -243,7 +243,7 @@ export function staticHost(node: WorkflowNodeResponse): string | undefined | nul
 	if (typeof raw !== 'string' || raw.trim() === '') return undefined;
 	const url = raw.trim().replace(/^=/, '');
 	// Also one expression that starts with the URL as a text: {{ 'https://api.acme.com/v1/' + $json.id }}
-	const match = /^(?:\{\{\s*['"`])?https?:\/\/([a-z0-9.-]+)(?=[:/?#'"`]|$)/i.exec(url);
+	const match = /^(?:\{\{\s*['"`])?https?:\/\/([a-z0-9.-]+)(?=[:/?#]|$)/i.exec(url);
 	return match ? match[1].toLowerCase() : null;
 }
 

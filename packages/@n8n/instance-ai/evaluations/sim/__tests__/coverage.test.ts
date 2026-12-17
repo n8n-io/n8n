@@ -470,7 +470,8 @@ describe('staticHost', () => {
 			'api.hubapi.com',
 		);
 		expect(staticHost(node("={{ 'https://' + $json.host + '/v1' }}"))).toBeNull();
-		expect(staticHost(node("={{ 'https://api.acme.com' + $json.path }}"))).toBe('api.acme.com');
+		expect(staticHost(node("={{ 'https://acme-' + $json.env + '.example.com' }}"))).toBeNull();
+		expect(staticHost(node("={{ 'https://api.acme.com' + $json.path }}"))).toBeNull();
 	});
 
 	it('reads no host from a node whose `url` parameter is data', () => {
