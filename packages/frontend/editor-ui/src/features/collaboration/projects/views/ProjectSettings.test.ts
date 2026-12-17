@@ -1909,6 +1909,30 @@ describe('ProjectSettings', () => {
 			});
 		});
 
+		it('still lists people when the service accounts cannot load', async () => {
+			allowServiceAccounts();
+			restApi.getServiceAccounts.mockRejectedValue(new Error('Not found'));
+			const { getByTestId } = renderComponent();
+
+			await waitFor(() => expect(restApi.getServiceAccounts).toHaveBeenCalled());
+			await waitFor(() =>
+				expect(getByTestId('project-members-select').getAttribute('data-user-ids')).toBe(
+					'2,current-user',
+				),
+			);
+			expect(mockShowError).not.toHaveBeenCalled();
+		});
+
+		it('shows the search error when the people cannot load', async () => {
+			allowServiceAccounts();
+			usersStore.fetchUsers.mockRejectedValue(new Error('Server error'));
+			renderComponent();
+
+			await waitFor(() =>
+				expect(mockShowError).toHaveBeenCalledWith(expect.any(Error), expect.any(String)),
+			);
+		});
+
 		it('searches service accounts with the same query as people', async () => {
 			allowServiceAccounts();
 			const { getByTestId } = renderComponent();

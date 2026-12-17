@@ -793,7 +793,9 @@ const searchUsers = async (query: string) => {
 
 		let serviceAccounts: ServiceAccountResponse[] = [];
 		if (canAddServiceAccounts.value) {
-			const [, list] = await Promise.all([
+			// The people must not depend on the service accounts. Their list can fail, for example
+			// when the oauth-server module is off, and the picker then lists the people only.
+			const [users, list] = await Promise.allSettled([
 				usersStore.fetchUsers({ take: 50, filter }),
 				getServiceAccounts(rootStore.restApiContext, {
 					skip: 0,
@@ -801,7 +803,8 @@ const searchUsers = async (query: string) => {
 					search: query.trim() || undefined,
 				}),
 			]);
-			serviceAccounts = list.items;
+			if (users.status === 'rejected') throw users.reason;
+			if (list.status === 'fulfilled') serviceAccounts = list.value.items;
 		} else {
 			// With the flag off, only the users load, as before.
 			await usersStore.fetchUsers({ take: 50, filter });
