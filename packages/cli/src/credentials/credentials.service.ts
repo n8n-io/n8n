@@ -1159,12 +1159,18 @@ export class CredentialsService {
 	 * empty; the error is not reported here, because a caller such as the "Won't execute" filter
 	 * would report it again on every request.
 	 */
-	async hasNoData(credential: CredentialsEntity): Promise<boolean> {
+	async hasNoData(
+		credential: CredentialsEntity,
+		onUnreadable?: (error: CredentialDataError) => void,
+	): Promise<boolean> {
 		let data: ICredentialDataDecryptedObject;
 		try {
 			data = await this.decryptOrFail(credential);
 		} catch (error) {
-			if (error instanceof CredentialDataError) return true;
+			if (error instanceof CredentialDataError) {
+				onUnreadable?.(error);
+				return true;
+			}
 			throw error;
 		}
 		if (!isRecord(data)) return true;

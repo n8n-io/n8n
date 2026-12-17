@@ -1606,6 +1606,34 @@ describe('CredentialsService', () => {
 			await expect(service.hasNoData(credential)).resolves.toBe(true);
 		});
 
+		it('tells the caller about unreadable data, so it can report the failure', async () => {
+			const decryptionError = new CredentialDataError(
+				credentials,
+				CREDENTIAL_ERRORS.DECRYPTION_FAILED,
+			);
+			vi.spyOn(Credentials.prototype, 'getData').mockRejectedValueOnce(decryptionError);
+			const onUnreadable = vi.fn();
+
+			await expect(service.hasNoData(credential, onUnreadable)).resolves.toBe(true);
+			expect(onUnreadable).toHaveBeenCalledTimes(1);
+			expect(onUnreadable).toHaveBeenCalledWith(decryptionError);
+		});
+
+		it('does not call the unreadable-data callback for data that decrypts, empty or not', async () => {
+			credentialsHelper.getCredentialsProperties.mockReturnValue(ollamaProperties);
+			const onUnreadable = vi.fn();
+
+			vi.spyOn(Credentials.prototype, 'getData').mockResolvedValueOnce({});
+			await expect(service.hasNoData(credential, onUnreadable)).resolves.toBe(false);
+
+			vi.spyOn(Credentials.prototype, 'getData').mockResolvedValueOnce(
+				null as unknown as ICredentialDataDecryptedObject,
+			);
+			await expect(service.hasNoData(credential, onUnreadable)).resolves.toBe(true);
+
+			expect(onUnreadable).not.toHaveBeenCalled();
+		});
+
 		it('counts data that is not an object as empty, instead of failing the caller', async () => {
 			// Stored JSON can decrypt to a value that is not an object.
 			vi.spyOn(Credentials.prototype, 'getData').mockResolvedValueOnce(
