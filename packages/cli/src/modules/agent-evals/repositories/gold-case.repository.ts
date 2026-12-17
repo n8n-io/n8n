@@ -1,7 +1,7 @@
 import type { GoldCaseState } from '@n8n/api-types';
 import { BaseRepository, TransactionRunner, type OperationContext } from '@n8n/db';
 import { Service } from '@n8n/di';
-import { DataSource, In } from '@n8n/typeorm';
+import { DataSource, In, IsNull } from '@n8n/typeorm';
 import { v7 as uuidv7 } from 'uuid';
 
 import { AgentGoldCase } from '../entities/agent-gold-case.entity';
@@ -113,7 +113,24 @@ export class GoldCaseRepository {
 		await this.table.managerFor(ctx).delete(AgentGoldCase, { agentId, threadId });
 	}
 
-	async setGoal(id: string, goal: string, ctx: OperationContext = {}): Promise<void> {
-		await this.table.managerFor(ctx).update(AgentGoldCase, { id }, { goal });
+	/** Writes the goal only when the case has none. `true` when it wrote. */
+	async setGoalIfEmpty(id: string, goal: string, ctx: OperationContext = {}): Promise<boolean> {
+		const result = await this.table
+			.managerFor(ctx)
+			.update(AgentGoldCase, { id, goal: IsNull() }, { goal });
+		return (result.affected ?? 0) > 0;
+	}
+
+	/** Replaces the goal. `false` when the session has no gold case. */
+	async updateGoal(
+		agentId: string,
+		threadId: string,
+		goal: string,
+		ctx: OperationContext = {},
+	): Promise<boolean> {
+		const result = await this.table
+			.managerFor(ctx)
+			.update(AgentGoldCase, { agentId, threadId }, { goal });
+		return (result.affected ?? 0) > 0;
 	}
 }

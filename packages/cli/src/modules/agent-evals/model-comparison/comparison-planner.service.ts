@@ -342,7 +342,7 @@ export class ModelComparisonPlanner {
 		});
 		const goal = result.goal?.trim();
 		if (!goal) return { reason: result.reason ?? 'No goal was found for this session.' };
-		await this.goldCases.setGoal(item.goldCaseId, goal);
+		await this.goldCases.setGoalIfEmpty(item.goldCaseId, goal);
 		return { goal };
 	}
 

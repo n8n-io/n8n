@@ -10,6 +10,9 @@ import { Z } from '../zod-class';
 export const goldCaseStateSchema = z.enum(['gold', 'rejected']);
 export type GoldCaseState = z.infer<typeof goldCaseStateSchema>;
 
+export const goldCaseSourceSchema = z.enum(['manual', 'automatic']);
+export type GoldCaseSource = z.infer<typeof goldCaseSourceSchema>;
+
 export interface GoldCaseRecord {
 	id: string;
 	/** The original session of the gold case. */
@@ -19,7 +22,18 @@ export interface GoldCaseRecord {
 	firstUserMessage: string;
 	/** What the user wanted. `null` until the first comparison finds it. */
 	goal: string | null;
+	/** The id of the user that marked the session. `null` when the user is gone. */
+	createdBy: string | null;
+	/** The name of that user. `null` when the user is gone. */
+	createdByName: string | null;
+	source: GoldCaseSource;
 }
+
+export const GOLD_CASE_GOAL_MAX_LENGTH = 1000;
+
+export class GoldCaseGoalDto extends Z.class({
+	goal: z.string().trim().min(1).max(GOLD_CASE_GOAL_MAX_LENGTH),
+}) {}
 
 export class GoldCaseStateDto extends Z.class({
 	state: z.enum(['gold', 'rejected', 'empty']),

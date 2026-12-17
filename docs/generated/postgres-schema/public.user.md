@@ -242,6 +242,7 @@ erDiagram
   uuid createdBy FK
   text goal
   uuid id
+  varchar_16_ source
   varchar_16_ state
   varchar_128_ threadId
   timestamp_3__with_time_zone updatedAt

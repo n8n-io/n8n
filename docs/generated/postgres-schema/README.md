@@ -30,7 +30,7 @@ Auto-generated from the PostgreSQL migrations in @n8n/db. Do not edit by hand.
 | [public.agent_execution_threads](public.agent_execution_threads.md) | 24 |  | BASE TABLE |
 | [public.agent_file_grants](public.agent_file_grants.md) | 4 |  | BASE TABLE |
 | [public.agent_files](public.agent_files.md) | 10 |  | BASE TABLE |
-| [public.agent_gold_case](public.agent_gold_case.md) | 9 |  | BASE TABLE |
+| [public.agent_gold_case](public.agent_gold_case.md) | 10 |  | BASE TABLE |
 | [public.agent_history](public.agent_history.md) | 11 |  | BASE TABLE |
 | [public.agent_knowledge_dependency](public.agent_knowledge_dependency.md) | 3 |  | BASE TABLE |
 | [public.agent_message_queue](public.agent_message_queue.md) | 10 |  | BASE TABLE |
@@ -890,6 +890,7 @@ erDiagram
   uuid createdBy FK
   text goal
   uuid id
+  varchar_16_ source
   varchar_16_ state
   varchar_128_ threadId
   timestamp_3__with_time_zone updatedAt

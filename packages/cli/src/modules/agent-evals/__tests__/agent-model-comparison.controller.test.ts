@@ -75,6 +75,7 @@ describe('AgentModelComparisonController', () => {
 		// agent:execute. Cancelling and removing act on a comparison that someone else started.
 		const expectedScopes = {
 			setGoldCaseState: 'agent:update',
+			setGoldCaseGoal: 'agent:update',
 			listGoldCases: 'agent:read',
 			estimateModelComparison: 'agent:read',
 			startModelComparison: 'agent:execute',
@@ -113,6 +114,19 @@ describe('AgentModelComparisonController', () => {
 			expect(result).toEqual({ state: 'gold' });
 			expect(flagGate.assertEnabled).toHaveBeenCalledWith(user);
 			expect(goldCases.setState).toHaveBeenCalledWith(user, 'p-1', 'a-1', 't-1', 'gold');
+		});
+
+		it('saves the goal of a gold case', async () => {
+			goldCases.setGoal.mockResolvedValue({ goal: 'x' });
+
+			const result = await controller.setGoldCaseGoal(
+				makeReq({ projectId: 'p-1', agentId: 'a-1', threadId: 't-1' }),
+				undefined,
+				{ goal: 'x' },
+			);
+
+			expect(result).toEqual({ goal: 'x' });
+			expect(goldCases.setGoal).toHaveBeenCalledWith(user, 'p-1', 'a-1', 't-1', 'x');
 		});
 
 		it('lists the gold cases of the agent', async () => {
@@ -230,6 +244,15 @@ describe('AgentModelComparisonController', () => {
 						{ state: 'gold' },
 					),
 			],
+			[
+				'setGoldCaseGoal',
+				async () =>
+					await controller.setGoldCaseGoal(
+						makeReq({ projectId: 'p-1', agentId: 'a-1', threadId: 't-1' }),
+						undefined,
+						{ goal: 'x' },
+					),
+			],
 			['listGoldCases', async () => await controller.listGoldCases(agentReq())],
 			[
 				'estimateModelComparison',
@@ -286,6 +309,7 @@ describe('AgentModelComparisonController', () => {
 
 			await expect(call()).rejects.toThrow(NotFoundError);
 			expect(goldCases.setState).not.toHaveBeenCalled();
+			expect(goldCases.setGoal).not.toHaveBeenCalled();
 			expect(goldCases.list).not.toHaveBeenCalled();
 			expect(planner.plan).not.toHaveBeenCalled();
 			expect(runner.start).not.toHaveBeenCalled();
