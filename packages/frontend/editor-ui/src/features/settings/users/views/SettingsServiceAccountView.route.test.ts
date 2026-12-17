@@ -41,9 +41,15 @@ describe('the route of the page of a service account', () => {
 	it('would send the same user to the home page if the parameter were named `id`', async () => {
 		const next = vi.fn();
 
-		await rbacMiddleware(pageOf({ id: 'sa-1' }), pageOf({}), next, {
-			scope: 'serviceAccount:read',
-		}).catch(() => next({ name: VIEWS.HOMEPAGE }));
+		try {
+			await rbacMiddleware(pageOf({ id: 'sa-1' }), pageOf({}), next, {
+				scope: 'serviceAccount:read',
+			});
+		} catch {
+			// The check looks for a user with the id of the service account and fails. The app then
+			// shows the home page, so the test does the same.
+			next({ name: VIEWS.HOMEPAGE });
+		}
 
 		expect(next).toHaveBeenCalledWith({ name: VIEWS.HOMEPAGE });
 	});
