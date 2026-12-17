@@ -73,7 +73,28 @@ export const mcpServerDescriptionSchema = z.string().trim().max(MCP_SERVER_DESCR
  * A tool of the server cannot take these names.
  */
 export const MCP_SERVER_SKILL_TOOL_NAMES = { list: 'list_skills', read: 'read_skill' } as const;
-const reservedToolNames: ReadonlySet<string> = new Set(Object.values(MCP_SERVER_SKILL_TOOL_NAMES));
+/**
+ * The tools that read the files of a server, for a client that does not read MCP resources.
+ * A tool of the server cannot take these names.
+ */
+export const MCP_SERVER_RESOURCE_TOOL_NAMES = {
+	list: 'list_resources',
+	read: 'read_resource',
+} as const;
+const reservedToolNames: ReadonlySet<string> = new Set([
+	...Object.values(MCP_SERVER_SKILL_TOOL_NAMES),
+	...Object.values(MCP_SERVER_RESOURCE_TOOL_NAMES),
+]);
+
+/** A file that a builder uploaded to a server. The server serves it to AI clients. */
+export interface McpServerFileDto {
+	id: string;
+	fileName: string;
+	mimeType: string;
+	/** The size of the upload. A PDF is served as its extracted text, which is smaller. */
+	fileSizeBytes: number;
+	createdAt: string;
+}
 
 export function isReservedMcpServerToolName(name: string): boolean {
 	return reservedToolNames.has(name);
@@ -86,7 +107,7 @@ export const mcpServerToolNameSchema = z
 	.regex(/^[a-z0-9_]+$/, 'Use lowercase letters, numbers, and underscores.')
 	.refine(
 		(name) => !isReservedMcpServerToolName(name),
-		'The server uses this name for its skills.',
+		'The server uses this name for its skills or files.',
 	);
 
 const FALLBACK_MCP_SERVER_TOOL_NAME = 'tool';
@@ -298,6 +319,29 @@ export const mcpServerDraftVersionIdSchema = z.guid();
 export const MCP_SERVER_VERSION_NAME_MAX_LENGTH = 128;
 export const MCP_SERVER_VERSION_DESCRIPTION_MAX_LENGTH = 2000;
 
+const historyEntry = z.object({
+	// eslint-disable-next-line id-denylist -- The version number, not the row ID.
+	number: z.number().int().positive().nullable(),
+	labelName: z.string().nullable(),
+	author: z.string().nullable(),
+	createdAt: isoDateTime(),
+});
+
+export const mcpServerVersionSchema = historyEntry.extend({
+	id: mcpServerDraftVersionIdSchema,
+	labelDescription: z.string().nullable(),
+	isDraft: z.boolean(),
+	isPublished: z.boolean(),
+});
+export type McpServerVersionResponse = z.infer<typeof mcpServerVersionSchema>;
+
+export const mcpServerPublishEventSchema = historyEntry.extend({
+	id: z.number().int(),
+	versionId: mcpServerDraftVersionIdSchema,
+	event: z.enum(['published', 'unpublished']),
+});
+export type McpServerPublishEventResponse = z.infer<typeof mcpServerPublishEventSchema>;
+
 /**
  * The publish state of a server. `published`: the server URL serves a version. `hasPendingChanges`:
  * the draft differs from the published version. A new version of a workflow or an agent of a tool
@@ -331,12 +375,13 @@ export const mcpServerSchema = z.object({
 export type McpServerResponse = z.infer<typeof mcpServerSchema>;
 
 /**
- * One server in the list, with the number of its items and the number of people with an active
- * connection. Both are `null` when the user can list the servers of the project but cannot read
- * them. The items come from the detail route.
+ * One server in the list, with the number of its items, of its files, and of the people with an
+ * active connection. All three are `null` when the user can list the servers of the project but
+ * cannot read them. The items come from the detail route.
  */
 export const mcpServerListItemSchema = mcpServerSchema.extend({
 	toolCount: z.number().int().nonnegative().nullable(),
+	fileCount: z.number().int().nonnegative().nullable(),
 	connectionCount: z.number().int().nonnegative().nullable(),
 });
 export type McpServerListItem = z.infer<typeof mcpServerListItemSchema>;
@@ -849,6 +894,10 @@ export const MCP_SERVER_ACTION_SCOPES = {
 	delete: 'mcpServer:delete',
 	// The changeset is part of the server page. The publish has its own scope.
 	changeset: 'mcpServer:read',
+	versions: 'mcpServer:read',
+	publishEvents: 'mcpServer:read',
+	restoreVersion: 'mcpServer:update',
+	nameVersion: 'mcpServer:update',
 	publish: 'mcpServer:publish',
 	// The workflow picker and every tool change are a change of the server.
 	toolCandidates: 'mcpServer:update',
@@ -860,6 +909,11 @@ export const MCP_SERVER_ACTION_SCOPES = {
 	// The skill picker and a skill add are a change of the server. A skill leaves with `removeTool`.
 	skillCandidates: 'mcpServer:update',
 	addSkills: 'mcpServer:update',
+	// A file upload or delete is a change of the server.
+	listFiles: 'mcpServer:read',
+	readFile: 'mcpServer:read',
+	uploadFiles: 'mcpServer:update',
+	deleteFile: 'mcpServer:update',
 	listConnections: 'mcpServer:read',
 	listToolCalls: 'mcpServer:read',
 	// Block, restore access, and remove change who can use the server.

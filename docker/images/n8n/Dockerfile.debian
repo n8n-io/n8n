@@ -51,9 +51,6 @@ RUN CKJS_LINKING=dynamic node "$NODE_GYP" rebuild --release
 # when you change its pin in docker/docker-bake.hcl.
 FROM ${RUNTIME_IMAGE} AS runtime-node
 
-# Remove this step with the new runtime pin. The current pin includes Node and npm.
-RUN rm -f /usr/bin/node /usr/bin/nodejs /usr/bin/npm /usr/bin/npx /usr/local/bin/node && \
-    rm -rf /usr/lib/nodejs/npm
 COPY --from=node-source /usr/local/bin /usr/local/bin
 COPY --from=npm-runtime /usr/local/lib/node_modules/npm /usr/local/lib/node_modules/npm
 RUN node --version \
