@@ -268,7 +268,11 @@
 				"../../cli/src/modules/modules.manifest.ts",
 				"../../@n8n/backend-common/src/modules/modules.config.ts",
 				"../../modules/**",
-				"!../../modules/**/node_modules/**"
+				"!../../modules/**/node_modules/**",
+				"!../../modules/**/{dist,coverage,.turbo}/**",
+				"!../../modules/**/*.tsbuildinfo",
+				"!../../modules/**/.stylelintcache",
+				"!../../modules/**/junit.xml"
 			]
 		},
 		"@n8n/module-cli#test:unit": {
@@ -287,7 +291,11 @@
 				"../../cli/src/modules/modules.manifest.ts",
 				"../../@n8n/backend-common/src/modules/modules.config.ts",
 				"../../modules/**",
-				"!../../modules/**/node_modules/**"
+				"!../../modules/**/node_modules/**",
+				"!../../modules/**/{dist,coverage,.turbo}/**",
+				"!../../modules/**/*.tsbuildinfo",
+				"!../../modules/**/.stylelintcache",
+				"!../../modules/**/junit.xml"
 			]
 		},
 		"test:unit:changed": {
