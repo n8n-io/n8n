@@ -237,9 +237,11 @@ export class InstanceAiSetupTelemetryService {
 			previous.searchNative !== next.searchNative;
 		if (!changed || !(next.searchCredentialId || next.searchNative)) return;
 		const [provider, previousProvider] = await Promise.all([
-			next.searchNative ? 'native' : this.searchProviderForCredential(next.searchCredentialId),
+			next.searchNative
+				? Promise.resolve('native' as const)
+				: this.searchProviderForCredential(next.searchCredentialId),
 			previous.searchNative
-				? 'native'
+				? Promise.resolve('native' as const)
 				: this.searchProviderForCredential(previous.searchCredentialId),
 		] as const);
 		if (!provider) return;
