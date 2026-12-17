@@ -31,6 +31,24 @@ describe('AgentChatBusyNotice', () => {
 		);
 	});
 
+	it('counts down again when a new busy rejection comes after the countdown ended', async () => {
+		const { getByTestId, rerender } = renderComponent({
+			props: { notice: { code: 'main_busy', draftKept: false, retryAt: 1_000_000 + 1_000 } },
+		});
+		await vi.advanceTimersByTimeAsync(2_000);
+		expect(getByTestId('agent-chat-busy-notice-detail')).toHaveTextContent(
+			'You can try again now.',
+		);
+
+		// The user tries again and n8n is still busy.
+		await rerender({
+			notice: { code: 'main_busy', draftKept: false, retryAt: Date.now() + 5_000 },
+		});
+		expect(getByTestId('agent-chat-busy-notice-detail')).toHaveTextContent('Try again in 5 s.');
+		await vi.advanceTimersByTimeAsync(1_000);
+		expect(getByTestId('agent-chat-busy-notice-detail')).toHaveTextContent('Try again in 4 s.');
+	});
+
 	it('shows the low-memory reason without the draft hint', () => {
 		const { getByTestId, getByText } = renderComponent({
 			props: { notice: { code: 'low_memory', draftKept: false, retryAt: 1_000_000 + 10_000 } },

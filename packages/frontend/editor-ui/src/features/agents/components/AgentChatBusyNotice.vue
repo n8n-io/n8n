@@ -1,7 +1,7 @@
 <script setup lang="ts">
-import { computed, ref } from 'vue';
+import { computed, ref, watch } from 'vue';
 import { useIntervalFn } from '@vueuse/core';
-import { N8nButton, N8nCallout, N8nIcon, N8nTooltip } from '@n8n/design-system';
+import { N8nButton, N8nCallout, N8nIcon, N8nText, N8nTooltip } from '@n8n/design-system';
 import { useI18n, type BaseTextKey } from '@n8n/i18n';
 import { AGENT_CHAT_ERROR_CODES } from '@n8n/api-types';
 import { TIME } from '@/app/constants/durations';
@@ -12,10 +12,19 @@ const emit = defineEmits<{ dismiss: [] }>();
 
 const locale = useI18n();
 const now = ref(Date.now());
-const { pause } = useIntervalFn(() => {
+const { pause, resume } = useIntervalFn(() => {
 	now.value = Date.now();
 	if (secondsLeft.value === 0) pause();
 }, TIME.SECOND);
+
+// A new busy rejection while the notice shows: count down again.
+watch(
+	() => props.notice.retryAt,
+	() => {
+		now.value = Date.now();
+		resume();
+	},
+);
 
 const secondsLeft = computed(() =>
 	Math.max(0, Math.ceil((props.notice.retryAt - now.value) / TIME.SECOND)),
@@ -43,8 +52,10 @@ const detail = computed(() => {
 <template>
 	<N8nCallout theme="warning" slim data-test-id="agent-chat-busy-notice">
 		<div :class="$style.body">
-			<span :class="$style.title">{{ locale.baseText(titleKey) }}</span>
-			<span :class="$style.detail" data-test-id="agent-chat-busy-notice-detail">{{ detail }}</span>
+			<N8nText bold>{{ locale.baseText(titleKey) }}</N8nText>
+			<N8nText size="small" color="text-base" data-test-id="agent-chat-busy-notice-detail">{{
+				detail
+			}}</N8nText>
 		</div>
 		<template #trailingContent>
 			<N8nTooltip :content="locale.baseText('agents.chat.warning.dismiss')" placement="top">
@@ -70,14 +81,5 @@ const detail = computed(() => {
 	gap: var(--spacing--5xs);
 	flex: 1;
 	min-width: 0;
-}
-
-.title {
-	font-weight: var(--font-weight--medium);
-}
-
-.detail {
-	font-size: var(--font-size--2xs);
-	color: var(--text-color--subtle);
 }
 </style>

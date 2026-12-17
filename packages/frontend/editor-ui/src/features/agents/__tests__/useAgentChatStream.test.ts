@@ -2961,7 +2961,8 @@ describe('useAgentChatStream — SDK-aligned event handling', () => {
 			globalThis.fetch = vi.fn(async () => makeSseResponse(events, false)) as typeof fetch;
 
 			const hook = buildHook();
-			await hook.sendMessage('run');
+			// The send ends as busy, so that a host keeps the text for a new try.
+			await expect(hook.sendMessage('run')).resolves.toBe('busy');
 			await flushPromises();
 			await nextTick();
 
@@ -2977,6 +2978,21 @@ describe('useAgentChatStream — SDK-aligned event handling', () => {
 			expect(hook.serverBusy.value).toBeNull();
 		},
 	);
+
+	it('does not say that the text is in the composer when a host sent it', async () => {
+		const events: AgentSseEvent[] = [
+			{ type: 'error', message: 'n8n is busy', errorCode: 'main_busy', retryAfterSeconds: 5 },
+		];
+		globalThis.fetch = vi.fn(async () => makeSseResponse(events, false)) as typeof fetch;
+
+		const hook = buildHook();
+		await expect(
+			hook.sendMessage('run', undefined, undefined, undefined, undefined, false),
+		).resolves.toBe('busy');
+		await flushPromises();
+
+		expect(hook.serverBusy.value).toMatchObject({ code: 'main_busy', draftKept: false });
+	});
 
 	it('marks a busy rejection after acceptance as not keeping the draft', async () => {
 		const events: AgentSseEvent[] = [
