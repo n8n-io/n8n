@@ -5,7 +5,10 @@ import { mock } from 'vitest-mock-extended';
 import type { AgentPublishHistoryRepository } from '@/modules/agents/repositories/agent-publish-history.repository';
 import type { AgentRepository } from '@/modules/agents/repositories/agent.repository';
 
-import type { ModelComparisonRepository } from '../../repositories/model-comparison.repository';
+import type {
+	ComparisonRow,
+	ModelComparisonRepository,
+} from '../../repositories/model-comparison.repository';
 import type {
 	DismissalRow,
 	ModelDismissalRepository,
@@ -16,13 +19,14 @@ const COMPARISON_ID = '11111111-1111-4111-8111-111111111111';
 const BASELINE = 'openai/gpt-4o@c1';
 const CANDIDATE = 'openrouter/amazon/nova@c2';
 
-const comparisonRow = (id = COMPARISON_ID, createdAt = new Date('2026-01-01T00:00:00Z')) => ({
-	id,
-	agentId: 'agent-1',
-	createdAt,
-	baseline: { model: 'openai/gpt-4o', credential: 'c1' },
-	models: [{ model: 'openrouter/amazon/nova', credential: 'c2' }],
-});
+const comparisonRow = (id = COMPARISON_ID, createdAt = new Date('2026-01-01T00:00:00Z')) =>
+	({
+		id,
+		agentId: 'agent-1',
+		createdAt,
+		baseline: { model: 'openai/gpt-4o', credential: 'c1' },
+		models: [{ model: 'openrouter/amazon/nova', credential: 'c2' }],
+	}) as ComparisonRow;
 
 const dismissalRow = (overrides: Partial<DismissalRow> = {}) =>
 	({
@@ -98,7 +102,7 @@ describe('QualityDecisionService', () => {
 		});
 
 		it('maps publish decisions with ISO dates', async () => {
-			comparisons.listByAgent.mockResolvedValue([comparisonRow()] as never);
+			comparisons.listByAgent.mockResolvedValue([comparisonRow()]);
 			publishHistory.listActivations.mockResolvedValue([
 				activation('2026-01-01T10:00:00Z', 'openai/gpt-4o', 'c1'),
 				activation('2026-01-03T00:00:00Z', 'openrouter/amazon/nova', 'c2'),
@@ -120,7 +124,7 @@ describe('QualityDecisionService', () => {
 
 		describe('a dismissal and a later publish of the same model', () => {
 			beforeEach(() => {
-				comparisons.listByAgent.mockResolvedValue([comparisonRow()] as never);
+				comparisons.listByAgent.mockResolvedValue([comparisonRow()]);
 				publishHistory.listActivations.mockResolvedValue([
 					activation('2026-01-01T10:00:00Z', 'openai/gpt-4o', 'c1'),
 					activation('2026-01-03T00:00:00Z', 'openrouter/amazon/nova', 'c2'),
@@ -152,7 +156,7 @@ describe('QualityDecisionService', () => {
 
 	describe('dismiss', () => {
 		it('stores the baseline of the comparison', async () => {
-			comparisons.find.mockResolvedValue(comparisonRow() as never);
+			comparisons.find.mockResolvedValue(comparisonRow());
 
 			await service.dismiss(user, 'p-1', 'agent-1', {
 				comparisonId: COMPARISON_ID,
@@ -170,7 +174,7 @@ describe('QualityDecisionService', () => {
 		});
 
 		it('refuses a model that is not a candidate of the comparison', async () => {
-			comparisons.find.mockResolvedValue(comparisonRow() as never);
+			comparisons.find.mockResolvedValue(comparisonRow());
 
 			await expect(
 				service.dismiss(user, 'p-1', 'agent-1', {
