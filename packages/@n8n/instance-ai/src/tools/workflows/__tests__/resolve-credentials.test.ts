@@ -1548,6 +1548,40 @@ describe('resolveCredentials', () => {
 					openAiApi: { id: 'openai-2', name: 'Other OpenAI' },
 				});
 			});
+
+			it('does not add the backup choice when the saved node turned it off', async () => {
+				const json = makeWorkflow({
+					nodes: [openAiNode({ openAiApi: { id: 'openai-1', name: 'My OpenAI' } })],
+				});
+				const saved = makeWorkflow({
+					nodes: [
+						openAiNode({
+							openAiApi: { id: 'openai-1', name: 'My OpenAI', __aiGatewayFallback: false },
+						} as unknown as NonNullable<NodeJSON['credentials']>),
+					],
+				});
+
+				await resolveCredentials(json, 'wf-123', createMockContext(saved), openAiCredentials);
+
+				expect(json.nodes[0].credentials).toEqual({
+					openAiApi: { id: 'openai-1', name: 'My OpenAI' },
+				});
+			});
+
+			// Without a credential list, a reference that is not an object stays as it is.
+			it('keeps a credential reference that is not an object as it is', async () => {
+				const json = makeWorkflow({
+					nodes: [
+						openAiNode({ openAiApi: 'openai-1' } as unknown as NonNullable<
+							NodeJSON['credentials']
+						>),
+					],
+				});
+
+				await resolveCredentials(json, 'wf-123', createMockContext(savedWorkflow()));
+
+				expect(json.nodes[0].credentials).toEqual({ openAiApi: 'openai-1' });
+			});
 		});
 
 		it('keeps a raw credential id from a type with multiple available credentials', async () => {

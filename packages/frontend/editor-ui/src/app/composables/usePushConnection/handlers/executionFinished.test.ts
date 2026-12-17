@@ -1518,7 +1518,10 @@ describe('low Gateway credits balance toast', () => {
 describe('executionFinished with the Gateway credits backup', () => {
 	const executionId = 'exec-backup';
 
-	function finishWith(runData: Record<string, unknown>, status: 'success' | 'error' = 'success') {
+	function finishWith(
+		runData: Record<string, unknown>,
+		status: 'success' | 'error' | 'waiting' = 'success',
+	) {
 		vi.spyOn(
 			useWorkflowExecutionStateStore(documentId),
 			'activeExecutionId',
@@ -1538,6 +1541,7 @@ describe('executionFinished with the Gateway credits backup', () => {
 					runData: runData as never,
 					...(status === 'error' && { error: new Error('Send email failed') as never }),
 				},
+				...(status === 'waiting' && { waitTill: new Date() }),
 			}),
 		});
 		return executionFinished(
@@ -1587,6 +1591,19 @@ describe('executionFinished with the Gateway credits backup', () => {
 			expect.objectContaining({ title: 'Ran on Gateway credits as a backup' }),
 		);
 		expect(fetchWallet).toHaveBeenCalledWith({ force: true });
+	});
+
+	// A waiting execution has not finished, so the warning waits for its last part.
+	it('shows no backup warning while the execution waits', async () => {
+		await finishWith(
+			{ 'Draft reply': [task({ gatewayCreditsFallback: { nodes: ['OpenAI Chat Model'] } })] },
+			'waiting',
+		);
+
+		expect(mockShowMessage).not.toHaveBeenCalledWith(
+			expect.objectContaining({ title: 'Ran on Gateway credits as a backup' }),
+		);
+		expect(fetchWallet).not.toHaveBeenCalled();
 	});
 
 	it('shows no backup warning for a normal run', async () => {

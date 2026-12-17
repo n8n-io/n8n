@@ -1229,8 +1229,8 @@ function withGatewayCreditsBackup(
 }
 
 function onGatewayCreditsBackupToggled(credentialType: string, enabled: boolean): void {
-	const current = props.node.credentials?.[credentialType];
-	if (!current) return;
+	// The toggle shows only when the slot has a selected credential.
+	const current = selected.value[credentialType];
 
 	gatewayCreditsByokFallbackStore.trackToggled(
 		{ nodeType: props.node.type, credentialType },

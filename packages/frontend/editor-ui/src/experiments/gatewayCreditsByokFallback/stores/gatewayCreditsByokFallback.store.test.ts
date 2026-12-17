@@ -50,8 +50,8 @@ describe('useGatewayCreditsByokFallbackStore', () => {
 		);
 	});
 
-	it('tracks toggles with the state and the variant', () => {
-		mockedStore(usePostHog).getVariant.mockReturnValue('variant');
+	it.each(['variant', 'control'])('tracks toggles with the state for the %s group', (group) => {
+		mockedStore(usePostHog).getVariant.mockReturnValue(group);
 		const store = useGatewayCreditsByokFallbackStore();
 
 		store.trackToggled(context, false);
@@ -62,8 +62,8 @@ describe('useGatewayCreditsByokFallbackStore', () => {
 				node_type: context.nodeType,
 				credential_type: context.credentialType,
 				enabled: false,
-				variant: 'variant',
-				'$feature/171_gateway_credits_adoption_nudges': 'variant',
+				variant: group,
+				'$feature/171_gateway_credits_adoption_nudges': group,
 			},
 		);
 	});

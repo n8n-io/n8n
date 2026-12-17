@@ -78,6 +78,7 @@ describe('gateway credits fallback helpers', () => {
 		test('returns false for other errors', () => {
 			expect(isCredentialFailure(new Error('Cannot read properties of undefined'))).toBe(false);
 			expect(isCredentialFailure(undefined)).toBe(false);
+			expect(isCredentialFailure({ message: 42 })).toBe(false);
 		});
 	});
 
@@ -131,6 +132,7 @@ describe('gateway credits fallback helpers', () => {
 			['an engine request', { actions: [], metadata: {} }],
 			['no output', { data: undefined }],
 			['an empty output', { data: [[]] }],
+			['an output that is not a list', { data: [null] }],
 			['an item without an error', { data: [[{ json: { ok: true } }]] }],
 			['an item with error: false', { data: [[{ json: { error: false } }]] }],
 		])('returns undefined for %s', (_, result) => {
@@ -270,6 +272,29 @@ describe('WorkflowExecute with the gateway credits fallback', () => {
 		expect(
 			result.data.resultData.runData.node?.[0]?.metadata?.gatewayCreditsFallback,
 		).toBeUndefined();
+	});
+
+	test('runs a node without the backup once, in a workflow where another node has it', async () => {
+		const plain = createNodeData({ name: 'Plain', type: types.passThrough });
+		const withBackup = nodeWithCredentials('With backup', ownCredential());
+		const workflow = buildWorkflow(plain, withBackup);
+		const workflowExecute = new WorkflowExecute(
+			additionalData,
+			'trigger',
+			createRunExecutionData({
+				startData: { startNodes: [{ name: plain.name, sourceData: null }] },
+				executionData: {
+					nodeExecutionStack: [{ data: { main: [[{ json: {} }]] }, node: plain, source: null }],
+				},
+			}),
+		);
+		const runNode = vi.spyOn(workflowExecute, 'runNode').mockRejectedValueOnce(httpError('401'));
+
+		const result = await workflowExecute.processRunExecutionData(workflow);
+
+		expect(runNode).toHaveBeenCalledTimes(1);
+		expect(result.data.resultData.error?.message).toBe('Request failed');
+		expect(plain.credentials).toBeUndefined();
 	});
 
 	test('does not run again when the backup is off', async () => {
@@ -459,11 +484,15 @@ describe('WorkflowExecute with the gateway credits fallback', () => {
 		expect(runNode).toHaveBeenCalledTimes(4);
 	});
 
-	test('reports the original error when the backup run fails too', async () => {
+	// A node can throw a value that is not an Error, so the backup must handle both.
+	test.each([
+		['an Error', new Error('Gateway credits are not enabled on this instance.')],
+		['a value that is not an Error', 'Gateway credits are not enabled on this instance.'],
+	])('reports the original error when the backup run fails with %s', async (_, backupError) => {
 		const { node, workflow, workflowExecute, runNode } = setup(ownCredential());
 		runNode
 			.mockRejectedValueOnce(Object.assign(httpError('401'), { message: 'Invalid API key' }))
-			.mockRejectedValueOnce(new Error('Gateway credits are not enabled on this instance.'));
+			.mockRejectedValueOnce(backupError);
 
 		const result = await workflowExecute.processRunExecutionData(workflow);
 

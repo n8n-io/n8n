@@ -2750,6 +2750,24 @@ describe('NodeCredentials', () => {
 				]);
 			});
 
+			it('keeps no backup choice when the user selects the same credential again', async () => {
+				setVariant('variant');
+				const { emitted } = renderComponent({
+					props: { node: nodeWithCred, overrideCredType: '' },
+				});
+
+				await userEvent.click(screen.getByTestId('node-credentials-select'));
+				await userEvent.click(screen.getByTestId('node-credentials-select-item-cred-1'));
+
+				expect(emitted('credentialSelected')?.at(-1)).toEqual([
+					expect.objectContaining({
+						properties: {
+							credentials: { googlePalmApi: { id: 'cred-1', name: 'My Google Key' } },
+						},
+					}),
+				]);
+			});
+
 			it('does not add the backup flag for the control', async () => {
 				setVariant('control');
 				const { emitted } = renderComponent({
