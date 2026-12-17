@@ -1059,7 +1059,10 @@ describe('run identity', () => {
 
 describe('model usage call scope', () => {
 	/** Runs one turn to its end and returns the model call context its model saw. */
-	async function modelCallContextOfTurn(chatSurface?: AgentChatSurface) {
+	async function modelCallContextOfTurn(
+		chatSurface?: AgentChatSurface,
+		modelCallContext?: { workflowId: string; executionId: string },
+	) {
 		const executions = mock<AgentExecutionService>();
 		executions.finalizeExecution.mockResolvedValue('exec-1');
 		executions.getAbortSignal.mockReturnValue(new AbortController().signal);
@@ -1111,6 +1114,7 @@ describe('model usage call scope', () => {
 			mcpServerAttributions: new Map(),
 			context,
 			...(chatSurface ? { chatSurface } : {}),
+			...(modelCallContext ? { modelCallContext } : {}),
 			prepare: async () => turn,
 		})) {
 			// Read the stream to the end.
@@ -1129,14 +1133,29 @@ describe('model usage call scope', () => {
 		});
 	});
 
-	it('records a turn of the system chat as an Assistant call, without an agent', async () => {
+	it('records a turn of the system chat as an Assistant call of its system agent', async () => {
 		expect(await modelCallContextOfTurn('system')).toEqual({
 			callerType: 'instance-ai',
 			credential: { managedBy: 'assistant' },
 			projectId: 'project-1',
+			agentId: 'agent-1',
 			threadId: 'thread-1',
 			executionId: 'exec-1',
 			userId: 'user-1',
+		});
+	});
+
+	it('records the workflow execution that the host gives for the turn', async () => {
+		expect(
+			await modelCallContextOfTurn('system', {
+				workflowId: 'workflow-1',
+				executionId: 'workflow-execution-1',
+			}),
+		).toMatchObject({
+			callerType: 'instance-ai',
+			agentId: 'agent-1',
+			workflowId: 'workflow-1',
+			executionId: 'workflow-execution-1',
 		});
 	});
 });

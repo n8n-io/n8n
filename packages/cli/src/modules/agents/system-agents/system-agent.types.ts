@@ -13,6 +13,7 @@ import type {
 	TokenUsage,
 	Workspace,
 } from '@n8n/agents';
+import type { ModelCallContext } from '@n8n/ai-utilities/model-usage';
 import type { AgentToolOutputFile, AgentToolSkippedFile, StoredAgentConfig } from '@n8n/api-types';
 import type { User } from '@n8n/db';
 import type { IBinaryData } from 'n8n-workflow';
@@ -314,6 +315,13 @@ export interface SystemAgentTurnHandle {
 	 * call `run` exactly once and return or throw its result.
 	 */
 	withTurnContext?: <T>(run: () => Promise<T>) => Promise<T>;
+	/**
+	 * The workflow execution that the turn works on, for its model calls. Give both fields: a
+	 * workflow ID in the model usage scope means that its execution ID is of that workflow. The
+	 * runtime adds them to the scope of the turn, which `withTurnContext` cannot reach: the
+	 * runtime opens that scope inside it.
+	 */
+	modelCallContext?: Required<Pick<ModelCallContext, 'workflowId' | 'executionId'>>;
 	/**
 	 * Called when the agent tries to end the turn and the turn can continue.
 	 * Return an instruction to give the model one more step in the same turn,
