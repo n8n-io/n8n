@@ -8,7 +8,7 @@ import {
 } from '@/features/ai/instanceAi/gatewayActionsOffer';
 
 export function useGatewayActionsCard(
-	offer: ComputedRef<(GatewayActionsOffer & { targetType: 'agent' | 'workflow' }) | null>,
+	offer: ComputedRef<GatewayActionsOffer | null>,
 	send: (text: string, attachments: InstanceAiGatewayActionAttachment[]) => Promise<boolean>,
 ) {
 	const i18n = useI18n();
@@ -30,11 +30,7 @@ export function useGatewayActionsCard(
 		dismissed.value = current;
 		let sent = false;
 		try {
-			const text = i18n.baseText(
-				current.targetType === 'agent'
-					? 'instanceAi.gatewayActions.messageAgent'
-					: 'instanceAi.gatewayActions.messageWorkflow',
-			);
+			const text = i18n.baseText('instanceAi.gatewayActions.message');
 			sent = await send(text, current.chips.map(toGatewayActionAttachment));
 		} finally {
 			if (!sent && dismissed.value === current) dismissed.value = null;

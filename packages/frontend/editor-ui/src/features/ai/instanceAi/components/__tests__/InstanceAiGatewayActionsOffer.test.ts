@@ -35,13 +35,13 @@ describe('InstanceAiGatewayActionsOffer', () => {
 		expect(useNodeTypesStore().loadNodeTypesIfNotLoaded).toHaveBeenCalled();
 	});
 
-	it('names the workflow in the title, says Gateway credits cover the tools, and shows one chip for each action', () => {
+	it('names the agent in the title, says Gateway credits cover the tools, and shows one chip for each action', () => {
 		const { getByTestId, getAllByTestId } = renderComponent({
 			props: { chips: [searchTheWeb, readWebPage] },
 		});
 
 		const card = getByTestId('instance-ai-gateway-actions-offer');
-		expect(card).toHaveTextContent('Give your workflow superpowers');
+		expect(card).toHaveTextContent('Give your agent superpowers');
 		expect(card).toHaveTextContent('Included with your Gateway credits, with nothing to set up.');
 		expect(
 			getAllByTestId('instance-ai-gateway-action-chip').map((chip) => chip.textContent),
@@ -49,16 +49,6 @@ describe('InstanceAiGatewayActionsOffer', () => {
 			expect.stringContaining('Search the web'),
 			expect.stringContaining('Read web page'),
 		]);
-	});
-
-	it('names the agent in the title when the actions are for an Agent', () => {
-		const { getByTestId } = renderComponent({
-			props: { chips: [searchTheWeb], targetType: 'agent' },
-		});
-
-		expect(getByTestId('instance-ai-gateway-actions-offer')).toHaveTextContent(
-			'Give your agent superpowers',
-		);
 	});
 
 	it('counts the tools in the add button', () => {
