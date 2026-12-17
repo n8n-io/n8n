@@ -8,9 +8,11 @@ import {
 	setActiveVersion,
 	testDb,
 } from '@n8n/backend-test-utils';
+import { CacheService, WorkflowPublishedDataService } from '@n8n/backend-services';
 import { WorkflowsConfig } from '@n8n/config';
 import { NODE_ID_MAX_LENGTH } from '@n8n/constants';
 import {
+	ScheduledJobRepository,
 	SharedWorkflowRepository,
 	WorkflowHistoryRepository,
 	WorkflowPublicationOutboxRepository,
@@ -36,6 +38,7 @@ import { WorkflowPublicationLifecycleLock } from '@/workflows/publication/workfl
 import { WorkflowPublicationOutboxConsumer } from '@/workflows/publication/workflow-publication-outbox-consumer';
 import { WorkflowService } from '@/workflows/workflow.service';
 
+import { createDueJobFactory, workflowOwned } from '../scheduling/shared/job-factory';
 import { createOwner } from '../shared/db/users';
 import { createWorkflowHistoryItem } from '../shared/db/workflow-history';
 import * as utils from '../shared/utils/';
@@ -505,6 +508,32 @@ describe('published project of the mapping (integration)', () => {
 			publishedVersionId: newVersionId,
 			publishedProjectId: oldOwner.id,
 		});
+	});
+});
+
+describe('unpublish cleanup (integration)', () => {
+	test('an unpublish removes the mapping, the published-data cache entry, and the scheduled jobs', async () => {
+		const owner = await createOwner();
+		const workflow = await createWorkflowWithHistory(
+			{ active: true, nodes: [scheduleNode('only')] },
+			owner,
+		);
+		await setActiveVersion(workflow.id, workflow.versionId);
+		await setPublishedVersionAsOwner(workflow.id, workflow.versionId);
+		await Container.get(WorkflowPublishedDataService).refreshCache(workflow.id);
+		const jobRepository = Container.get(ScheduledJobRepository);
+		const createJob = createDueJobFactory(jobRepository, 'unpublish-cleanup', 'unpublish-cleanup');
+		await createJob(workflowOwned(workflow.id, 'node-not-in-the-version'));
+		await Container.get(WorkflowRepository).update({ id: workflow.id }, { activeVersionId: null });
+
+		await outboxRepository.enqueue(workflow.id, workflow.versionId, 'publish');
+		const record = await outboxRepository.claimNextPendingRecord();
+		await consumer.processRecord(record!, abortSignal);
+
+		const mapping = await publishedVersionRepository.findOneBy({ workflowId: workflow.id });
+		const cached = await Container.get(CacheService).get(`workflow-published-data:${workflow.id}`);
+		const jobs = await jobRepository.countBy({ ownerType: 'workflow', ownerId: workflow.id });
+		expect({ mapping, cached, jobs }).toEqual({ mapping: null, cached: undefined, jobs: 0 });
 	});
 });
 

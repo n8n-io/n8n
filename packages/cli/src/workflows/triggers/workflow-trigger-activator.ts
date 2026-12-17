@@ -284,6 +284,7 @@ export class WorkflowTriggerActivator {
 	 */
 	async getNodesWithUnregisteredWebhooks(
 		dbWorkflow: WorkflowEntity,
+		projectId: string,
 		version: WorkflowTriggerVersion,
 	): Promise<Set<INode['id']>> {
 		const desiredNodes = new Set(
@@ -298,6 +299,7 @@ export class WorkflowTriggerActivator {
 
 		const additionalData = await WorkflowExecuteAdditionalData.getBase({
 			workflowId: workflow.id,
+			projectId,
 			workflowSettings: dbWorkflow.settings,
 		});
 
@@ -383,6 +385,7 @@ export class WorkflowTriggerActivator {
 	 */
 	async activate(
 		dbWorkflow: WorkflowEntity,
+		projectId: string,
 		version: WorkflowTriggerVersion,
 		nodeIds: Set<INode['id']>,
 		activationMode: WorkflowActivateMode,
@@ -393,6 +396,7 @@ export class WorkflowTriggerActivator {
 		try {
 			const outcome = await this.activateInternal(
 				dbWorkflow,
+				projectId,
 				version,
 				nodeIds,
 				activationMode,
@@ -414,6 +418,7 @@ export class WorkflowTriggerActivator {
 
 	private async activateInternal(
 		dbWorkflow: WorkflowEntity,
+		projectId: string,
 		version: WorkflowTriggerVersion,
 		nodeIds: Set<INode['id']>,
 		activationMode: WorkflowActivateMode,
@@ -438,6 +443,7 @@ export class WorkflowTriggerActivator {
 
 				const additionalData = await WorkflowExecuteAdditionalData.getBase({
 					workflowId: workflow.id,
+					projectId,
 					workflowSettings: dbWorkflow.settings,
 				});
 
@@ -520,6 +526,7 @@ export class WorkflowTriggerActivator {
 	 */
 	async deactivate(
 		dbWorkflow: WorkflowEntity,
+		projectId: string,
 		version: WorkflowTriggerVersion,
 		nodeIds: Set<INode['id']>,
 		abort: TriggerOperationAbort,
@@ -528,7 +535,7 @@ export class WorkflowTriggerActivator {
 
 		const startedAt = Date.now();
 		try {
-			const outcome = await this.deactivateInternal(dbWorkflow, version, nodeIds, abort);
+			const outcome = await this.deactivateInternal(dbWorkflow, projectId, version, nodeIds, abort);
 			const failed = outcome.externalTeardownFailures.length;
 			this.emitTriggerOperation('deactivate', 'success', startedAt);
 			this.emitTriggerNodeOperations('deactivate', nodeIds.size - failed, failed);
@@ -582,6 +589,7 @@ export class WorkflowTriggerActivator {
 
 	private async deactivateInternal(
 		dbWorkflow: WorkflowEntity,
+		projectId: string,
 		version: WorkflowTriggerVersion,
 		nodeIds: Set<INode['id']>,
 		abort: TriggerOperationAbort,
@@ -601,6 +609,7 @@ export class WorkflowTriggerActivator {
 
 				const additionalData = await WorkflowExecuteAdditionalData.getBase({
 					workflowId: workflow.id,
+					projectId,
 					workflowSettings: dbWorkflow.settings,
 				});
 
@@ -632,7 +641,11 @@ export class WorkflowTriggerActivator {
 	 * Recomputes the persisted trigger count for a workflow version without
 	 * registering any triggers. Used when publication only removes triggers.
 	 */
-	async updateTriggerCount(dbWorkflow: WorkflowEntity, version: WorkflowTriggerVersion) {
+	async updateTriggerCount(
+		dbWorkflow: WorkflowEntity,
+		projectId: string,
+		version: WorkflowTriggerVersion,
+	) {
 		await this.tracing.startSpan(
 			{
 				name: 'Trigger count update',
@@ -645,6 +658,7 @@ export class WorkflowTriggerActivator {
 
 				const additionalData = await WorkflowExecuteAdditionalData.getBase({
 					workflowId: workflow.id,
+					projectId,
 					workflowSettings: dbWorkflow.settings,
 				});
 

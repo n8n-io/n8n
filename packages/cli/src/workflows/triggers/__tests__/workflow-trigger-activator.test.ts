@@ -216,6 +216,7 @@ describe('WorkflowTriggerActivator', () => {
 
 			const result = await activator.getNodesWithUnregisteredWebhooks(
 				mock<WorkflowEntity>({ id: 'wf-1', name: 'Test workflow', staticData: {}, settings: {} }),
+				'project-1',
 				{
 					nodes: [node('w', 'webhook'), node('regular', 'n8n-nodes-base.set')],
 					connections: {},
@@ -236,6 +237,7 @@ describe('WorkflowTriggerActivator', () => {
 
 			const result = await activator.getNodesWithUnregisteredWebhooks(
 				mock<WorkflowEntity>({ id: 'wf-1', name: 'Test workflow', staticData: {}, settings: {} }),
+				'project-1',
 				{ nodes: [node('regular', 'n8n-nodes-base.set')], connections: {} },
 			);
 
@@ -297,6 +299,7 @@ describe('WorkflowTriggerActivator', () => {
 
 		await activator.activate(
 			mock<WorkflowEntity>({ id: 'wf-1', name: 'Test workflow', staticData: {}, settings: {} }),
+			'project-1',
 			{
 				nodes: [
 					node('t', 'trigger'),
@@ -352,6 +355,7 @@ describe('WorkflowTriggerActivator', () => {
 
 		await activator.activate(
 			dbWorkflow,
+			'project-1',
 			{
 				nodes: [node('t', 'trigger'), node('webhook-node', 'webhook', { name: 'Webhook' })],
 				connections: {},
@@ -396,6 +400,7 @@ describe('WorkflowTriggerActivator', () => {
 
 		await activator.activate(
 			mock<WorkflowEntity>({ id: 'wf-1', name: 'Test workflow', staticData: {}, settings: {} }),
+			'project-1',
 			{ nodes: [node('t', 'trigger')], connections: {} },
 			nodeIds,
 			'update',
@@ -444,6 +449,7 @@ describe('WorkflowTriggerActivator', () => {
 		await expect(
 			activator.activate(
 				mock<WorkflowEntity>({ id: 'wf-1', name: 'Test workflow', staticData: {}, settings: {} }),
+				'project-1',
 				{
 					nodes: [
 						node('webhook-node', 'webhook', { name: 'Webhook' }),
@@ -494,6 +500,7 @@ describe('WorkflowTriggerActivator', () => {
 		const deactivatePromise = activator
 			.deactivate(
 				mock<WorkflowEntity>({ id: 'wf-1', name: 'Test workflow', staticData: {}, settings: {} }),
+				'project-1',
 				{
 					nodes: [
 						node('webhook-node', 'webhook', { name: 'Webhook' }),
@@ -573,6 +580,7 @@ describe('WorkflowTriggerActivator', () => {
 		await expect(
 			activator.deactivate(
 				mock<WorkflowEntity>({ id: 'wf-1', name: 'Test workflow', staticData: {}, settings: {} }),
+				'project-1',
 				{
 					nodes: [
 						node('webhook-node', 'webhook', { name: 'Webhook' }),
@@ -612,6 +620,7 @@ describe('WorkflowTriggerActivator', () => {
 
 			await activator.deactivate(
 				mock<WorkflowEntity>({ id: 'wf-1', name: 'Test workflow', staticData: {}, settings: {} }),
+				'project-1',
 				{ nodes: [node('webhook-node', 'webhook', { name: 'Webhook' })], connections: {} },
 				new Set(['webhook-node']),
 				abort,
@@ -643,6 +652,7 @@ describe('WorkflowTriggerActivator', () => {
 
 			const { externalTeardownFailures } = await activator.deactivate(
 				mock<WorkflowEntity>({ id: 'wf-1', name: 'Test workflow', staticData: {}, settings: {} }),
+				'project-1',
 				{ nodes: [node('webhook-node', 'webhook', { name: 'Webhook' })], connections: {} },
 				new Set(['webhook-node']),
 				abort,
@@ -677,6 +687,7 @@ describe('WorkflowTriggerActivator', () => {
 
 			const { externalTeardownFailures } = await activator.deactivate(
 				mock<WorkflowEntity>({ id: 'wf-1', name: 'Test workflow', staticData: {}, settings: {} }),
+				'project-1',
 				{
 					nodes: [
 						node('ok-node', 'webhook', { name: 'Webhook OK' }),
@@ -718,6 +729,7 @@ describe('WorkflowTriggerActivator', () => {
 
 			const { externalTeardownFailures } = await activator.deactivate(
 				mock<WorkflowEntity>({ id: 'wf-1', name: 'Test workflow', staticData: {}, settings: {} }),
+				'project-1',
 				{
 					nodes: [
 						node('webhook-node', 'webhook', { name: 'Webhook' }),
@@ -833,6 +845,7 @@ describe('WorkflowTriggerActivator', () => {
 			const deactivate = async () =>
 				await activator.deactivate(
 					mock<WorkflowEntity>({ id: 'wf-1', name: 'Test workflow', staticData: {}, settings: {} }),
+					'project-1',
 					{
 						nodes: [
 							node('ok-node', 'webhook', { name: 'Webhook OK' }),
@@ -927,6 +940,7 @@ describe('WorkflowTriggerActivator', () => {
 			const deactivate = async () =>
 				await activator.deactivate(
 					mock<WorkflowEntity>({ id: 'wf-1', name: 'Test workflow', staticData: {}, settings: {} }),
+					'project-1',
 					{ nodes: [node('webhook-node', 'webhook', { name: 'Webhook' })], connections: {} },
 					new Set(['webhook-node']),
 					abort,
@@ -968,6 +982,7 @@ describe('WorkflowTriggerActivator', () => {
 
 			const { externalTeardownFailures } = await activator.deactivate(
 				mock<WorkflowEntity>({ id: 'wf-1', name: 'Test workflow', staticData: {}, settings: {} }),
+				'project-1',
 				{ nodes: [node('webhook-node', 'webhook', { name: 'Webhook' })], connections: {} },
 				new Set(['webhook-node']),
 				abort,
@@ -1018,6 +1033,7 @@ describe('WorkflowTriggerActivator', () => {
 
 			await activator.deactivate(
 				mock<WorkflowEntity>({ id: 'wf-1', name: 'Test workflow', staticData: {}, settings: {} }),
+				'project-1',
 				{ nodes: [node('t', 'trigger')], connections: {} },
 				new Set(['t']),
 				abort,
@@ -1057,6 +1073,7 @@ describe('WorkflowTriggerActivator', () => {
 
 		const outcome = await activator.activate(
 			mock<WorkflowEntity>({ id: 'wf-1', name: 'Test workflow', staticData: {}, settings: {} }),
+			'project-1',
 			{
 				nodes: [
 					node('webhook-ok', 'webhook', { name: 'Webhook OK' }),
@@ -1104,6 +1121,7 @@ describe('WorkflowTriggerActivator', () => {
 				staticData: {},
 				settings: {},
 			}),
+			'project-1',
 			{
 				nodes: [
 					node('webhook-a', 'webhook', { name: 'Webhook A' }),
@@ -1151,6 +1169,7 @@ describe('WorkflowTriggerActivator', () => {
 
 		const outcome = await activator.activate(
 			mock<WorkflowEntity>({ id: 'wf-1', name: 'Test workflow', staticData: {}, settings: {} }),
+			'project-1',
 			{ nodes: [node('webhook-a', 'webhook', { name: 'Webhook A' })], connections: {} },
 			new Set(['webhook-a']),
 			'update',
@@ -1192,6 +1211,7 @@ describe('WorkflowTriggerActivator', () => {
 				staticData: {},
 				settings: {},
 			}),
+			'project-1',
 			{
 				nodes: [
 					node('webhook-a', 'webhook', { name: 'Webhook A' }),
@@ -1240,6 +1260,7 @@ describe('WorkflowTriggerActivator', () => {
 
 		const outcome = await activator.activate(
 			mock<WorkflowEntity>({ id: 'wf-1', name: 'Test workflow', staticData: {}, settings: {} }),
+			'project-1',
 			{ nodes: [node('webhook-node', 'webhook', { name: 'Webhook' })], connections: {} },
 			new Set(['webhook-node']),
 			'update',
@@ -1279,6 +1300,7 @@ describe('WorkflowTriggerActivator', () => {
 
 		const outcome = await activator.activate(
 			mock<WorkflowEntity>({ id: 'wf-1', name: 'Test workflow', staticData: {}, settings: {} }),
+			'project-1',
 			{ nodes: [node('t', 'trigger'), node('p', 'poll')], connections: {} },
 			new Set(['t', 'p']),
 			'update',
@@ -1322,6 +1344,7 @@ describe('WorkflowTriggerActivator', () => {
 
 		const outcome = await activator.activate(
 			mock<WorkflowEntity>({ id: 'wf-1', name: 'Test workflow', staticData: {}, settings: {} }),
+			'project-1',
 			{ nodes: [node('p', 'poll')], connections: {} },
 			new Set(['p']),
 			'update',
@@ -1365,6 +1388,7 @@ describe('WorkflowTriggerActivator', () => {
 
 			await activator.activate(
 				mock<WorkflowEntity>({ id: 'wf-1', name: 'Test workflow', staticData: {}, settings: {} }),
+				'project-1',
 				{ nodes: [node('t', 'trigger')], connections: {} },
 				new Set(['t']),
 				'update',
@@ -1751,6 +1775,7 @@ describe('WorkflowTriggerActivator', () => {
 
 			await activator.activate(
 				mock<WorkflowEntity>({ id: 'wf-1', name: 'Test workflow', staticData: {}, settings: {} }),
+				'project-1',
 				{ nodes: [node('webhook-a', 'webhook', { name: 'Webhook A' })], connections: {} },
 				new Set(['webhook-a']),
 				'update',
@@ -1781,6 +1806,7 @@ describe('WorkflowTriggerActivator', () => {
 
 			await activator.activate(
 				mock<WorkflowEntity>({ id: 'wf-1', name: 'Test workflow', staticData: {}, settings: {} }),
+				'project-1',
 				{ nodes: [node('webhook-b', 'webhook', { name: 'Webhook B' })], connections: {} },
 				new Set(['webhook-b']),
 				'update',
@@ -1808,6 +1834,7 @@ describe('WorkflowTriggerActivator', () => {
 
 			await activator.deactivate(
 				mock<WorkflowEntity>({ id: 'wf-1', name: 'Test workflow', staticData: {}, settings: {} }),
+				'project-1',
 				{ nodes: [node('trigger-a', 'trigger')], connections: {} },
 				new Set(['trigger-a']),
 				abort,
@@ -1849,6 +1876,7 @@ describe('WorkflowTriggerActivator', () => {
 
 			const activation = activator.activate(
 				mock<WorkflowEntity>({ id: 'wf-1', name: 'Test workflow', staticData: {}, settings: {} }),
+				'project-1',
 				{ nodes: [node('ok', 'trigger'), node('stuck', 'trigger')], connections: {} },
 				new Set(['ok', 'stuck']),
 				'update',
@@ -1885,6 +1913,7 @@ describe('WorkflowTriggerActivator', () => {
 
 			const deactivation = activator.deactivate(
 				mock<WorkflowEntity>({ id: 'wf-1', name: 'Test workflow', staticData: {}, settings: {} }),
+				'project-1',
 				{ nodes: [node('stuck', 'trigger')], connections: {} },
 				new Set(['stuck']),
 				{ signal: controller.signal, onDetached },
@@ -1919,6 +1948,7 @@ describe('WorkflowTriggerActivator', () => {
 
 			const deactivation = activator.deactivate(
 				mock<WorkflowEntity>({ id: 'wf-1', name: 'Test workflow', staticData: {}, settings: {} }),
+				'project-1',
 				{
 					nodes: [
 						node('broken-node', 'webhook', { name: 'Webhook Broken' }),
@@ -1954,6 +1984,7 @@ describe('WorkflowTriggerActivator', () => {
 
 			const deactivation = activator.deactivate(
 				mock<WorkflowEntity>({ id: 'wf-1', name: 'Test workflow', staticData: {}, settings: {} }),
+				'project-1',
 				{
 					nodes: [
 						node('ok-node', 'webhook', { name: 'Webhook OK' }),
@@ -2128,6 +2159,7 @@ describe('WorkflowTriggerActivator', () => {
 
 			const outcome = await activator.activate(
 				dbWorkflow(),
+				'project-1',
 				{ nodes: [node('a', 'leased')], connections: {} },
 				new Set(['a']),
 				'update',
@@ -2165,6 +2197,7 @@ describe('WorkflowTriggerActivator', () => {
 
 			const outcome = await activator.activate(
 				dbWorkflow(),
+				'project-1',
 				{ nodes: [v1, v2], connections: {} },
 				new Set(['v1', 'v2']),
 				'update',
@@ -2194,7 +2227,7 @@ describe('WorkflowTriggerActivator', () => {
 			const activator = buildActivator({ nodeTypes, webhookTriggerRegistrar });
 			activator.setAsyncTriggerRegistrar(registrar);
 
-			const result = await activator.getNodesWithUnregisteredWebhooks(dbWorkflow(), {
+			const result = await activator.getNodesWithUnregisteredWebhooks(dbWorkflow(), 'project-1', {
 				nodes: [node('lw', 'leased-webhook'), node('w', 'webhook')],
 				connections: {},
 			});
@@ -2216,6 +2249,7 @@ describe('WorkflowTriggerActivator', () => {
 
 			const outcome = await activator.activate(
 				dbWorkflow(),
+				'project-1',
 				{
 					nodes: [leasedA, leasedB, node('not-requested', 'leased'), node('t', 'trigger')],
 					connections: {},
@@ -2248,6 +2282,7 @@ describe('WorkflowTriggerActivator', () => {
 
 			const outcome = await activator.activate(
 				dbWorkflow(),
+				'project-1',
 				{
 					nodes: [node('a', 'leased'), node('b', 'leased'), node('t', 'trigger')],
 					connections: {},
@@ -2279,6 +2314,7 @@ describe('WorkflowTriggerActivator', () => {
 
 			await activator.deactivate(
 				dbWorkflow(),
+				'project-1',
 				{ nodes: [node('a', 'leased'), node('t', 'trigger')], connections: {} },
 				new Set(['a', 't']),
 				abort,
@@ -2305,6 +2341,7 @@ describe('WorkflowTriggerActivator', () => {
 			await expect(
 				activator.deactivate(
 					dbWorkflow(),
+					'project-1',
 					{ nodes: [node('a', 'leased')], connections: {} },
 					new Set(['a']),
 					abort,
@@ -2328,6 +2365,7 @@ describe('WorkflowTriggerActivator', () => {
 
 			await activator.deactivate(
 				dbWorkflow(),
+				'project-1',
 				{ nodes: [node('a', 'leased')], connections: {} },
 				new Set(['a']),
 				abort,
@@ -2401,6 +2439,7 @@ describe('WorkflowTriggerActivator', () => {
 
 			const activation = activator.activate(
 				dbWorkflow(),
+				'project-1',
 				{ nodes: [node('a', 'leased')], connections: {} },
 				new Set(['a']),
 				'update',
@@ -2435,6 +2474,7 @@ describe('WorkflowTriggerActivator', () => {
 
 			const deactivation = activator.deactivate(
 				dbWorkflow(),
+				'project-1',
 				{ nodes: [node('a', 'leased')], connections: {} },
 				new Set(['a']),
 				{ signal: controller.signal, onDetached },
