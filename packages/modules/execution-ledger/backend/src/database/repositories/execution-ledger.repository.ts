@@ -29,6 +29,10 @@ export type ClaimedBatch = {
 	unreadable: RawLedgerRow[];
 };
 
+/** Each ledger row binds 15 parameters; chunk sizes stay well under SQLite and Postgres limits. */
+const SQLITE_APPEND_BATCH_SIZE = 50;
+const POSTGRES_APPEND_BATCH_SIZE = 500;
+
 /** The only reader and writer of `execution_ledger`. */
 @Service()
 export class ExecutionLedgerRepository {
@@ -55,6 +59,23 @@ export class ExecutionLedgerRepository {
 			.values(row)
 			.updateEntity(false)
 			.execute();
+	}
+
+	/** Pass the transaction of the execution rows in `ctx`, so the events commit with them. */
+	async appendMany(rows: readonly NewExecutionLedgerRow[], ctx: OperationContext): Promise<void> {
+		if (rows.length === 0) return;
+
+		const manager = this.table.managerFor(ctx);
+		const chunkSize = this.isPostgres ? POSTGRES_APPEND_BATCH_SIZE : SQLITE_APPEND_BATCH_SIZE;
+		for (let offset = 0; offset < rows.length; offset += chunkSize) {
+			await manager
+				.createQueryBuilder()
+				.insert()
+				.into(ExecutionLedgerEntity)
+				.values(rows.slice(offset, offset + chunkSize))
+				.updateEntity(false)
+				.execute();
+		}
 	}
 
 	/**

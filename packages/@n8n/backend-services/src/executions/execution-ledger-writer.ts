@@ -57,6 +57,10 @@ export interface ExecutionLedgerWriter {
 		facts: ExecutionLedgerEndedFacts,
 		ctx: OperationContext,
 	): Promise<ExecutionLedgerWriteResult>;
+	writeEndedBatch(
+		facts: readonly ExecutionLedgerEndedFacts[],
+		ctx: OperationContext,
+	): Promise<ExecutionLedgerWriteResult[]>;
 	/** For monitoring. The writer owns the table, so it also reads its backlog. */
 	getBacklogStats(): Promise<ExecutionLedgerBacklogStats>;
 	getParkedRowCounts(): Promise<ExecutionLedgerParkedRowCounts>;
