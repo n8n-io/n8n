@@ -3030,11 +3030,7 @@ importers:
         version: link:../vitest-config
       '@sentry/node':
         specifier: catalog:sentry
-<<<<<<< HEAD
-        version: 11.8.0(@babel/core@7.29.7(supports-color@8.1.1))
-=======
         version: 11.8.0
->>>>>>> 61a7c60ac (build(core): Exclude the Sentry CLI from n8n and runner images (#47883))
       '@vitest/coverage-v8':
         specifier: 'catalog:'
         version: 5.0.1(@vitest/browser@5.0.1)(vitest@5.0.1)
@@ -4218,7 +4214,7 @@ importers:
         version: link:../json-schema-to-zod
       '@n8n/typeorm':
         specifier: 0.3.20-16
-        version: 0.3.20-16(@sentry/node@11.8.0(@babel/core@7.29.7(supports-color@8.1.1)))(mysql2@3.26.1(@types/node@20.19.41))(pg-native@3.8.0)(pg-query-stream@4.16.0(pg@8.21.0(pg-native@3.8.0)))(pg@8.21.0(pg-native@3.8.0))(sqlite3@5.1.7(patch_hash=9eb420edc639e2eda723dd5b30ec9548b5d68b720b285771ce22f3e83b2142d8))(supports-color@8.1.1)
+        version: 0.3.20-16(@sentry/node@11.8.0)(mysql2@3.26.1(@types/node@20.19.41))(pg-native@3.8.0)(pg-query-stream@4.16.0(pg@8.21.0(pg-native@3.8.0)))(pg@8.21.0(pg-native@3.8.0))(sqlite3@5.1.7(patch_hash=9eb420edc639e2eda723dd5b30ec9548b5d68b720b285771ce22f3e83b2142d8))(supports-color@8.1.1)
       '@n8n/typescript-config':
         specifier: workspace:*
         version: link:../typescript-config
@@ -5396,20 +5392,7 @@ importers:
         version: 3.1.1(debug@4.4.3(supports-color@8.1.1))(supports-color@8.1.1)
       '@sentry/node':
         specifier: catalog:sentry
-<<<<<<< HEAD
-        version: 11.8.0(@babel/core@7.29.7(supports-color@8.1.1))
-=======
         version: 11.8.0
-      '@sigstore/bundle':
-        specifier: 'catalog:'
-        version: 5.0.1
-      '@sigstore/protobuf-specs':
-        specifier: 'catalog:'
-        version: 0.5.2
-      '@sigstore/verify':
-        specifier: 'catalog:'
-        version: 4.1.4
->>>>>>> 61a7c60ac (build(core): Exclude the Sentry CLI from n8n and runner images (#47883))
       '@supabase/supabase-js':
         specifier: 'catalog:'
         version: 2.112.3(@opentelemetry/api@1.9.1)
@@ -5911,15 +5894,6 @@ importers:
         version: 11.8.0
       '@sentry/node':
         specifier: catalog:sentry
-<<<<<<< HEAD
-        version: 11.8.0(@babel/core@7.29.7(supports-color@8.1.1))
-      '@sentry/node-native':
-        specifier: catalog:sentry
-        version: 11.8.0(@babel/core@7.29.7(supports-color@8.1.1))
-      '@sentry/profiling-node':
-        specifier: catalog:sentry
-        version: 11.8.0(@babel/core@7.29.7(supports-color@8.1.1))
-=======
         version: 11.8.0
       '@sentry/node-native':
         specifier: catalog:sentry
@@ -5927,7 +5901,6 @@ importers:
       '@sentry/profiling-node':
         specifier: catalog:sentry
         version: 11.8.0
->>>>>>> 61a7c60ac (build(core): Exclude the Sentry CLI from n8n and runner images (#47883))
       callsites:
         specifier: 'catalog:'
         version: 3.1.0
@@ -32191,7 +32164,7 @@ snapshots:
       - debug
       - supports-color
 
-  '@n8n/typeorm@0.3.20-16(@sentry/node@11.8.0(@babel/core@7.29.7(supports-color@8.1.1)))(mysql2@3.26.1(@types/node@20.19.41))(pg-native@3.8.0)(pg-query-stream@4.16.0(pg@8.21.0(pg-native@3.8.0)))(pg@8.21.0(pg-native@3.8.0))(sqlite3@5.1.7(patch_hash=9eb420edc639e2eda723dd5b30ec9548b5d68b720b285771ce22f3e83b2142d8))(supports-color@8.1.1)':
+  '@n8n/typeorm@0.3.20-16(@sentry/node@11.8.0)(mysql2@3.26.1(@types/node@20.19.41))(pg-native@3.8.0)(pg-query-stream@4.16.0(pg@8.21.0(pg-native@3.8.0)))(pg@8.21.0(pg-native@3.8.0))(sqlite3@5.1.7(patch_hash=9eb420edc639e2eda723dd5b30ec9548b5d68b720b285771ce22f3e83b2142d8))(supports-color@8.1.1)':
     dependencies:
       app-root-path: 3.1.0
       async-mutex: 0.5.0
@@ -32207,7 +32180,7 @@ snapshots:
       tslib: 2.8.1
       uuid: 13.0.1
     optionalDependencies:
-      '@sentry/node': 11.8.0(@babel/core@7.29.7(supports-color@8.1.1))
+      '@sentry/node': 11.8.0
       mysql2: 3.26.1(@types/node@20.19.41)
       pg: 8.21.0(pg-native@3.8.0)
       pg-native: 3.8.0
@@ -33838,21 +33811,6 @@ snapshots:
       - encoding
       - supports-color
 
-<<<<<<< HEAD
-  '@sentry/bundler-plugins@11.8.0(@babel/core@7.29.7(supports-color@8.1.1))':
-    dependencies:
-      '@sentry/core': 11.8.0
-      dotenv: 17.4.2
-      glob: 14.0.9
-      magic-string: 1.4.2
-      oxc-parser: 0.152.0
-      sentry: 0.45.0
-      supports-color: 8.1.1
-    optionalDependencies:
-      '@babel/core': 7.29.7(supports-color@8.1.1)
-
-=======
->>>>>>> 61a7c60ac (build(core): Exclude the Sentry CLI from n8n and runner images (#47883))
   '@sentry/cli-darwin@2.55.0':
     optional: true
 
@@ -33923,29 +33881,15 @@ snapshots:
       detect-libc: 2.1.2
       node-abi: 3.92.0
 
-<<<<<<< HEAD
-  '@sentry/node-native@11.8.0(@babel/core@7.29.7(supports-color@8.1.1))':
-    dependencies:
-      '@sentry/core': 11.8.0
-      '@sentry/node': 11.8.0(@babel/core@7.29.7(supports-color@8.1.1))
-=======
   '@sentry/node-native@11.8.0':
     dependencies:
       '@sentry/core': 11.8.0
       '@sentry/node': 11.8.0
->>>>>>> 61a7c60ac (build(core): Exclude the Sentry CLI from n8n and runner images (#47883))
       '@sentry/node-native-stacktrace': 0.5.2
 
-<<<<<<< HEAD
-  '@sentry/node@11.8.0(@babel/core@7.29.7(supports-color@8.1.1))':
-    dependencies:
-      '@opentelemetry/api': 1.9.1
-      '@sentry/bundler-plugins': 11.8.0(@babel/core@7.29.7(supports-color@8.1.1))
-=======
   '@sentry/node@11.8.0':
     dependencies:
       '@opentelemetry/api': 1.9.1
->>>>>>> 61a7c60ac (build(core): Exclude the Sentry CLI from n8n and runner images (#47883))
       '@sentry/conventions': 0.27.0
       '@sentry/core': 11.8.0
       '@sentry/opentelemetry': 11.8.0(@opentelemetry/api@1.9.1)
@@ -33958,17 +33902,10 @@ snapshots:
       '@sentry/conventions': 0.27.0
       '@sentry/core': 11.8.0
 
-<<<<<<< HEAD
-  '@sentry/profiling-node@11.8.0(@babel/core@7.29.7(supports-color@8.1.1))':
-    dependencies:
-      '@sentry/core': 11.8.0
-      '@sentry/node': 11.8.0(@babel/core@7.29.7(supports-color@8.1.1))
-=======
   '@sentry/profiling-node@11.8.0':
     dependencies:
       '@sentry/core': 11.8.0
       '@sentry/node': 11.8.0
->>>>>>> 61a7c60ac (build(core): Exclude the Sentry CLI from n8n and runner images (#47883))
       '@sentry/node-cpu-profiler': 2.4.4
 
   '@sentry/replay-canvas@10.70.0':
