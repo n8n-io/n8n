@@ -27,6 +27,7 @@ export const SERVICE_ACCOUNT_USAGE_JSON_FIELDS = {
 	// Partial: a window only holds the surfaces and reasons that occurred.
 	logins_by_surface: z.partialRecord(surfaceSchema, z.number().int().positive()),
 	failed_logins: z.partialRecord(loginFailureReasonSchema, z.number().int().positive()),
+	accepted_requests: z.partialRecord(surfaceSchema, z.number().int().positive()),
 };
 
 const managementIds = {
@@ -98,7 +99,7 @@ export const SERVICE_ACCOUNTS_TELEMETRY = defineTelemetryEvents({
 	SERVICE_ACCOUNT_USAGE: {
 		name: 'Service account usage',
 		description:
-			'Six-hourly pulse of service account logins at the token endpoint. Also sent on shutdown. One event for each service account that had a login or a failed login in the window. Each process sends its own row. Add the rows of one service account to get its count. `logins` equals the access tokens issued. `failed_logins` counts attempts. Anyone who knows a client id can raise it, so it does not measure attacks. A high `trigger` count can mean many resources, because each trigger resource has its own token. It can also mean repeated logins after a token expires. An event can have `logins` of 0. Requests that the endpoint refuses before it checks the credentials are not counted.',
+			'Six-hourly pulse of service account logins at the token endpoint and of the requests that the surfaces accepted. Also sent on shutdown. One event for each service account that had a login, a failed login or an accepted request in the window. Each process sends its own row. Webhook processes send rows too. Add the rows of one service account to get its count. `logins` equals the access tokens issued. `failed_logins` counts attempts. Anyone who knows a client id can raise it, so it does not measure attacks. A high `trigger` count in `logins_by_surface` can mean many resources, because each trigger resource has its own token. It can also mean repeated logins after a token expires. An event can have `logins` of 0. Requests that the token endpoint refuses before it checks the credentials are not counted. `accepted_requests` counts the HTTP requests that a surface admitted. One HTTP request is one count, not one tool call. A request that the admission refuses is not counted. A request that the surface refuses after the admission still counts, for example a 403 from a route gate. Tokens of every trusted source count. The apps surface answers repeated requests from a cache, so its count is lower than the number of its requests. The accounts of agents count. `service_account_id` is the `user_id` of the call events.',
 		userIdOptional: true,
 		properties: z.object({
 			service_account_id: z.string().describe('Internal id of the service account'),
@@ -112,6 +113,11 @@ export const SERVICE_ACCOUNTS_TELEMETRY = defineTelemetryEvents({
 				.string()
 				.describe(
 					'JSON text. Failed login attempts per reason: {"wrong-secret": 4, "invalid-scope": 1}. The reason is grant-not-allowed, wrong-secret, credential-revoked, credential-expired, account-disabled, invalid-target or invalid-scope',
+				),
+			accepted_requests: z
+				.string()
+				.describe(
+					'JSON text. Accepted requests per surface: {"public-api": 40, "trigger": 3}. The surface is public-api, instance-mcp, trigger, apps or mcp-servers',
 				),
 		}),
 	},
