@@ -1,4 +1,4 @@
-import { z } from 'zod';
+import { z } from 'zod/v3';
 
 import type * as AgentRuntimeModule from '../../runtime/loop/agent-runtime';
 import { isZodSchema } from '../../utils/zod';

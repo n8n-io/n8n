@@ -80,17 +80,20 @@ import { useProjectsStore } from '@/features/collaboration/projects/projects.sto
 import { useSourceControlStore } from '@/features/integrations/sourceControl.ee/sourceControl.store';
 import {
 	AgentSkillImportError,
+	type ImportedSkill,
 	useAgentSkillImport,
 } from '@/features/agents/composables/useAgentSkillImport';
 import { AGENT_SKILL_MODAL_KEY } from '@/features/agents/constants';
 import { isSkillNameTakenError } from '@/features/agents/utils/agentSkill';
 import { exportAgentSkill } from '@/features/agents/utils/agentSkillExport';
+import { useSkillWorkflowScopeRule } from '@/features/agents/composables/useSkillWorkflowScopeRule';
 import type {
 	AgentSkillConfirmFailure,
 	AgentSkillModalData,
 	AgentSkillModalScopeOption,
 } from '@/features/agents/components/AgentSkillModal.vue';
 
+import SkillMoveDialog from '../components/SkillMoveDialog.vue';
 import SkillSourceMoveDialog from '../components/SkillSourceMoveDialog.vue';
 import SkillSourceUpdatesDialog from '../components/SkillSourceUpdatesDialog.vue';
 import SkillSourceConnectDialog, {
@@ -100,7 +103,8 @@ import SkillSourceConnectDialog, {
 import SkillsTable from '../components/SkillsTable.vue';
 import SkillSourceDeleteDialog from '../components/SkillSourceDeleteDialog.vue';
 import SkillSourceCredentialDialog from '../components/SkillSourceCredentialDialog.vue';
-import { useSkillSyncEnabled, useSkillSyncFlag } from '../composables/useSkillSyncFlag';
+import SkillZipImportDialog from '@/features/settings/context/components/SkillZipImportDialog.vue';
+import { useSkillSyncEnabled } from '@/features/settings/context/composables/useSkillSyncEnabled';
 import {
 	CONTEXT_DEFAULT_SORT_BY,
 	PREFERENCES_PAGE_SIZES,
@@ -166,12 +170,9 @@ const skillTelemetry = useSkillTelemetry(route.query.skillsFrom);
 const { showError, showMessage } = useToast();
 const { scopeDisplay } = useSkillScopeDisplay();
 const { failedSkillReason, reasonText } = useSkillSourceReasons();
-const skillSyncFlagEnabled = useSkillSyncFlag();
 const skillSyncEnabled = useSkillSyncEnabled();
 const rbacStore = useRBACStore();
-const canManageSkillSync = computed(
-	() => skillSyncFlagEnabled.value && rbacStore.hasScope('skill:manage'),
-);
+const canManageSkillSync = computed(() => rbacStore.hasScope('skill:manage'));
 const skillSyncManagedByEnv = computed(
 	() => settingsStore.moduleSettings.skills?.skillSyncManagedByEnv === true,
 );
@@ -243,6 +244,16 @@ function onCatalogSelect(entry: SkillCatalogEntry) {
 }
 
 const movingSource = ref<SkillSourceListItem | null>(null);
+/** The skill that the row Move action opened, with what its move dialog needs. */
+const movingSkill = ref<{
+	detail: SkillDetail;
+	currentScope: string;
+	destinations: AgentSkillModalScopeOption[];
+	blockedReasons: Map<string, string>;
+} | null>(null);
+const skillMoveBusy = ref(false);
+const { workflowScopeBlockedReasons } = useSkillWorkflowScopeRule();
+const focusedSourceId = ref<string | null>(null);
 const recommendedOpen = ref(false);
 const sourceToDelete = ref<SkillSourceListItem>();
 const sourceToReplaceCredential = ref<SkillSourceListItem>();
@@ -601,7 +612,13 @@ function createEntryPoint() {
 	return emptyState.value === 'noSkills' ? 'skills_empty_state' : 'skills_create_menu';
 }
 
-type CreateAction = 'recommended' | 'github' | 'uploadFolder' | 'uploadFile' | 'manual';
+type CreateAction =
+	| 'recommended'
+	| 'github'
+	| 'uploadFolder'
+	| 'uploadFile'
+	| 'uploadZip'
+	| 'manual';
 
 // One upload at a time. An upload is dropped when another skill action starts or the
 // user leaves the page, so its late result opens no modal and shows no toast.
@@ -639,6 +656,13 @@ const createMenuItems = computed<Array<ActionDropdownItem<CreateAction>>>(() => 
 		label: i18n.baseText('settings.context.skills.actions.uploadSkillFile'),
 		icon: 'file-text',
 		testId: 'skills-create-upload-file',
+		disabled: uploadBusy.value,
+	},
+	{
+		id: 'uploadZip',
+		label: i18n.baseText('settings.context.skills.actions.uploadZip'),
+		icon: 'file-archive',
+		testId: 'skills-create-upload-zip',
 		disabled: uploadBusy.value,
 	},
 	{
@@ -684,11 +708,15 @@ const emptyStateCreateMenuItems = computed(() =>
 
 const skillFolderInput = useTemplateRef<HTMLInputElement>('skillFolderInput');
 const skillFileInput = useTemplateRef<HTMLInputElement>('skillFileInput');
-const { importSkillFiles } = useAgentSkillImport();
+const skillZipInput = useTemplateRef<HTMLInputElement>('skillZipInput');
+const { importSkillFiles, importSkillZip } = useAgentSkillImport();
+/** A ZIP with more than one skill: the import dialog lists them. */
+const zipImport = ref<{ skills: ImportedSkill[]; telemetry?: SkillTelemetryContext }>();
 
 function onCreateMenuSelect(action: CreateAction) {
 	if (action === 'uploadFolder') skillFolderInput.value?.click();
 	else if (action === 'uploadFile') skillFileInput.value?.click();
+	else if (action === 'uploadZip') skillZipInput.value?.click();
 	else if (action === 'manual') openCreateModal({ initialStep: 'manual' });
 	else {
 		dropPendingUpload();
@@ -701,8 +729,11 @@ function onCreateMenuSelect(action: CreateAction) {
 	}
 }
 
-/** Reads the picked folder or SKILL.md, then opens the form with the skill for review. */
-async function onSkillFilesPicked(event: Event) {
+/**
+ * Reads the picked files. One skill opens the form for review. More skills, which only a ZIP
+ * can hold, open the import dialog.
+ */
+async function readUpload(event: Event, read: (files: File[]) => Promise<ImportedSkill[]>) {
 	const input = event.target;
 	if (!(input instanceof HTMLInputElement)) return;
 	const files = Array.from(input.files ?? []);
@@ -714,20 +745,56 @@ async function onSkillFilesPicked(event: Event) {
 	pendingUpload = request;
 	uploadBusy.value = true;
 	try {
-		const skill = await importSkillFiles(files);
+		const skills = await read(files);
 		if (pendingUpload !== request) return;
-		openCreateModal({ skill, initialMethod: 'upload' }, undefined, attribution);
+		if (skills.length === 1) {
+			openCreateModal({ skill: skills[0].skill, initialMethod: 'upload' }, undefined, attribution);
+		} else {
+			zipImport.value = { skills, telemetry: attribution };
+		}
 	} catch (error) {
 		if (pendingUpload !== request) return;
-		// The same texts as the upload step in the modal, so both paths read alike.
-		const message =
-			error instanceof AgentSkillImportError
-				? i18n.baseText(error.i18nKey, { interpolate: error.interpolate })
-				: i18n.baseText('agents.builder.skills.import.invalidFolder');
-		showError(new Error(message), i18n.baseText('settings.context.skills.upload.error'));
+		showError(
+			new Error(importErrorMessage(error)),
+			i18n.baseText('settings.context.skills.upload.error'),
+		);
 	} finally {
 		if (pendingUpload === request) dropPendingUpload();
 	}
+}
+
+/** The same texts as the upload step in the modal, so both paths read alike. */
+function importErrorMessage(error: unknown): string {
+	if (!(error instanceof AgentSkillImportError)) {
+		return i18n.baseText('agents.builder.skills.import.invalidFolder');
+	}
+	const reason = i18n.baseText(error.i18nKey, { interpolate: error.interpolate });
+	if (!error.skillPath) return reason;
+	return i18n.baseText('settings.context.skills.upload.zipSkillError', {
+		interpolate: { path: error.skillPath, reason },
+	});
+}
+
+async function onSkillFilesPicked(event: Event) {
+	await readUpload(event, async (files) => [
+		{ location: '/', skill: await importSkillFiles(files) },
+	]);
+}
+
+async function onSkillZipPicked(event: Event) {
+	await readUpload(event, async (files) => await importSkillZip(files[0]));
+}
+
+async function onZipSkillsImported(count: number) {
+	showMessage({
+		title: i18n.baseText('settings.context.skills.zipImport.success', {
+			interpolate: { count },
+			adjustToNumber: count,
+		}),
+		type: 'success',
+	});
+	void loadCreators();
+	await load();
 }
 
 type FailedSkill = SkillSourceConnected['response']['failed'][number];
@@ -877,7 +944,8 @@ async function openEditModal(item: Pick<SkillListItem, 'id'>, show?: 'versions')
 			...(detail.projectId ? { project_id: detail.projectId } : {}),
 			read_only: !detail.canEdit,
 		});
-		const currentValue = scopeValueOf(detail);
+		// A move from the editor changes the saved scope while the editor stays open.
+		let currentValue = scopeValueOf(detail);
 		// The current scope is listed even when the user could not create a skill there.
 		const options = scopeOptions.value.some((option) => option.value === currentValue)
 			? scopeOptions.value
@@ -924,6 +992,25 @@ async function openEditModal(item: Pick<SkillListItem, 'id'>, show?: 'versions')
 					availableToMCP,
 					(skillHash) => (baseSkillHash = skillHash),
 				),
+			// A move saves only the scope, so the editor's unsaved edits stay out of it.
+			onMove: async (destination) => {
+				const failure = await onSave(
+					detail.id,
+					undefined,
+					baseSkillHash,
+					destination,
+					undefined,
+					undefined,
+					(skillHash) => (baseSkillHash = skillHash),
+				);
+				if (failure) {
+					return failure.nameError
+						? { moved: false, reason: nameTakenReason(options, destination) }
+						: { moved: false };
+				}
+				currentValue = destination;
+				return { moved: true };
+			},
 		});
 	} catch (error) {
 		showError(error, i18n.baseText('settings.context.skills.error.loadOne'));
@@ -977,6 +1064,66 @@ async function onSave(
 		showMessage({ title: i18n.baseText('settings.context.skills.save.noChanges'), type: 'info' });
 	}
 	return undefined;
+}
+
+/** The row has no content or agent list, so the move reads the skill first. */
+async function openMoveDialog(item: Pick<SkillListItem, 'id'>) {
+	try {
+		const detail = await skillsStore.fetchSkill(item.id);
+		const currentValue = scopeValueOf(detail);
+		movingSkill.value = {
+			detail,
+			currentScope: scopeDisplay(detail).label,
+			destinations: scopeOptions.value.filter(({ value }) => value !== currentValue),
+			blockedReasons: workflowScopeBlockedReasons(
+				detail.skill,
+				currentValue,
+				scopeOptions.value.map(({ value }) => value),
+			),
+		};
+	} catch (error) {
+		showError(error, i18n.baseText('settings.context.skills.error.loadOne'));
+	}
+}
+
+/** Why a move failed when the destination already has a skill with the name. */
+function nameTakenReason(destinations: AgentSkillModalScopeOption[], scope: string): string {
+	const destination = destinations.find(({ value }) => value === scope)?.label ?? '';
+	return i18n.baseText('settings.context.skills.moveSkill.nameTaken', {
+		interpolate: { destination },
+	});
+}
+
+/** Blocks a destination that already has a skill with this name, and says why. */
+function blockTakenName(moving: NonNullable<typeof movingSkill.value>, scope: string) {
+	const reasons = new Map(moving.blockedReasons);
+	reasons.set(scope, nameTakenReason(moving.destinations, scope));
+	movingSkill.value = { ...moving, blockedReasons: reasons };
+}
+
+/** A move is a save in the new scope that keeps the content. */
+async function onSkillMoveConfirm(scope: string) {
+	const moving = movingSkill.value;
+	if (!moving) return;
+	skillMoveBusy.value = true;
+	try {
+		const failure = await onSave(moving.detail.id, undefined, moving.detail.skillHash, scope);
+		if (failure) {
+			// The dialog has no name field, so a taken name blocks this destination instead.
+			if (failure.nameError) blockTakenName(moving, scope);
+			return;
+		}
+		movingSkill.value = null;
+		// A skill that the filters now hide already got its own message.
+		if (skillsStore.skills.some(({ id }) => id === moving.detail.id)) {
+			showMessage({
+				title: i18n.baseText('settings.context.skills.moveSkill.success'),
+				type: 'success',
+			});
+		}
+	} finally {
+		skillMoveBusy.value = false;
+	}
 }
 
 /** The list row has no content, so the download reads the latest version first. */
@@ -1253,17 +1400,28 @@ async function onSourceMoved(sourceId: string) {
 	await onOpenSource(sourceId);
 }
 
+const { next: nextSourceFocus } = useLatestFetch();
+
 async function onOpenSource(sourceId: string) {
+	const isLatest = nextSourceFocus();
 	connectOpen.value = false;
 	await onViewChange('installed');
+	if (!isLatest()) return;
 	search.value = '';
 	filters.value = { ...NO_FILTERS };
 	collapsedSourceIds.value = collapsedSourceIds.value.filter((id) => id !== sourceId);
 	await Promise.all([load(sourceId), loadSources()]);
+	if (!isLatest()) return;
 	await nextTick();
+	if (!isLatest()) return;
 	const row = document.getElementById(`skill-source-${sourceId}`);
-	row?.scrollIntoView({ block: 'center' });
-	row?.focus({ preventScroll: true });
+	if (!row) {
+		focusedSourceId.value = null;
+		return;
+	}
+	focusedSourceId.value = sourceId;
+	row.scrollIntoView({ block: 'center' });
+	row.focus({ preventScroll: true });
 }
 
 async function goBack() {
@@ -1598,9 +1756,11 @@ onMounted(async () => {
 			:collapsed-sources="skillsStore.collapsedSources"
 			:source-ranges="skillsStore.sourceRanges"
 			:checking-source-ids="checkingSourceIds"
+			:focused-source-id="focusedSourceId"
 			@open="openEditModal($event)"
 			@timeline="openEditModal($event, 'versions')"
 			@download="onDownload"
+			@move="openMoveDialog"
 			@toggle-source="onToggleSource"
 			@check-source="onCheckSource"
 			@move-source="movingSource = $event"
@@ -1610,6 +1770,7 @@ onMounted(async () => {
 			@replace-credential="sourceToReplaceCredential = $event"
 			@stop-syncing="onStopSyncing($event)"
 			@delete="onDelete"
+			@clear-focused-source="focusedSourceId = null"
 			@update:options="onOptionsUpdate"
 		>
 			<template #empty>
@@ -1665,6 +1826,18 @@ onMounted(async () => {
 			@open-installed="openEditModal({ id: $event })"
 		/>
 
+		<SkillMoveDialog
+			v-if="movingSkill"
+			:open="true"
+			:name="movingSkill.detail.name"
+			:current-scope="movingSkill.currentScope"
+			:scope-options="movingSkill.destinations"
+			:used-by="movingSkill.detail.usedBy"
+			:blocked-reasons="movingSkill.blockedReasons"
+			:moving="skillMoveBusy"
+			@update:open="!$event && !skillMoveBusy && (movingSkill = null)"
+			@confirm="onSkillMoveConfirm"
+		/>
 		<SkillSourceMoveDialog
 			v-if="skillSyncEnabled && movingSource"
 			:open="true"
@@ -1732,6 +1905,23 @@ onMounted(async () => {
 			tabindex="-1"
 			data-test-id="skills-upload-file-input"
 			@change="onSkillFilesPicked"
+		/>
+		<input
+			ref="skillZipInput"
+			type="file"
+			accept=".zip,application/zip"
+			hidden
+			tabindex="-1"
+			data-test-id="skills-upload-zip-input"
+			@change="onSkillZipPicked"
+		/>
+		<SkillZipImportDialog
+			v-if="zipImport"
+			:skills="zipImport.skills"
+			:scope-options="scopeOptions"
+			:telemetry="zipImport.telemetry"
+			@close="zipImport = undefined"
+			@imported="onZipSkillsImported"
 		/>
 	</N8nSettingsLayout>
 </template>

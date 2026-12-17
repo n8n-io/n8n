@@ -16,7 +16,10 @@ export function toStartedRow(
 		executionId: facts.executionId,
 		occurredAt: facts.occurredAt,
 		entityType: 'workflow',
-		entityName: truncateByCharacter(facts.workflowName, EXECUTION_LEDGER_ENTITY_NAME_MAX_LENGTH),
+		entityName: truncateByCharacter(
+			facts.workflowName ?? '',
+			EXECUTION_LEDGER_ENTITY_NAME_MAX_LENGTH,
+		),
 		entityId: facts.workflowId,
 		projectId,
 		mode: facts.mode,

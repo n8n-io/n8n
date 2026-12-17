@@ -9,7 +9,7 @@ export function registerApprovalRuntime(): void {
 	Container.get(ExecutionRetentionService).register(
 		'agent-approvals',
 		async () =>
-			await Container.get(AgentBackgroundJobRepository).findExecutionIdsRetainedForApproval(),
+			await Container.get(AgentBackgroundJobRepository).findExecutionIdsRetainedForApproval({}),
 	);
 	Container.get(WorkflowProjectService).registerPrivateOwner(
 		'agent-approvals',

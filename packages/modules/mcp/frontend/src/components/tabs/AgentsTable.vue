@@ -167,6 +167,7 @@ const projectLink = (agent: McpAgent) =>
 				:items-length="itemsLength"
 				:page-sizes="[10, 25, 50]"
 				:show-select="itemsLength > 0"
+				:row-label="(agent: McpAgent) => agent.name"
 				@update:options="emit('update:options', $event)"
 			>
 				<template v-if="itemsLength === 0" #cover>

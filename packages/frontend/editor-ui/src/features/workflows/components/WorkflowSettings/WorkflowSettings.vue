@@ -29,8 +29,8 @@ import { EXECUTION_LOGIC_V2_EXPERIMENT } from '@/app/constants/experiments';
 import {
 	N8nBadge,
 	N8nButton,
-	N8nCombobox2,
-	N8nCombobox2Item,
+	N8nCombobox,
+	N8nComboboxItem,
 	N8nDialog,
 	N8nDialogBody,
 	N8nDialogFooter,
@@ -1540,7 +1540,7 @@ onBeforeUnmount(() => {
 								</template>
 								<template #action>
 									<div :class="$style.control" class="ignore-key-press-canvas">
-										<N8nCombobox2
+										<N8nCombobox
 											v-model="workflowSettings.errorWorkflow"
 											size="medium"
 											clearable
@@ -1568,7 +1568,7 @@ onBeforeUnmount(() => {
 													/>
 												</N8nTooltip>
 											</template>
-										</N8nCombobox2>
+										</N8nCombobox>
 									</div>
 								</template>
 							</N8nSettingsRow>
@@ -1617,7 +1617,7 @@ onBeforeUnmount(() => {
 										:class="[$style.control, $style['credential-resolver-container']]"
 										class="ignore-key-press-canvas"
 									>
-										<N8nCombobox2
+										<N8nCombobox
 											ref="credentialResolverField"
 											:key="credentialResolverFieldKey"
 											v-model="selectedResolverId"
@@ -1637,7 +1637,7 @@ onBeforeUnmount(() => {
 											<template #item="{ item }">
 												<!-- Reka reads the filter text of an item only on mount. Remount the create
 										item for each search, so its keyword matches the search and it stays visible. -->
-												<N8nCombobox2Item
+												<N8nComboboxItem
 													v-if="item.value === CREATE_CREDENTIAL_RESOLVER"
 													:key="credentialResolverSearchTerm"
 													v-bind="item"
@@ -1648,10 +1648,10 @@ onBeforeUnmount(() => {
 															{{ item.label }}
 														</span>
 													</template>
-												</N8nCombobox2Item>
-												<N8nCombobox2Item v-else v-bind="item" />
+												</N8nComboboxItem>
+												<N8nComboboxItem v-else v-bind="item" />
 											</template>
-										</N8nCombobox2>
+										</N8nCombobox>
 										<N8nIconButton
 											v-if="isSelectedResolverEditable && canUpdateCredentialResolver"
 											variant="ghost"
@@ -1674,7 +1674,7 @@ onBeforeUnmount(() => {
 								</template>
 								<template #action>
 									<div :class="$style.control" class="ignore-key-press-canvas">
-										<N8nCombobox2
+										<N8nCombobox
 											v-model="workflowSettings.timezone"
 											:items="timezones"
 											:placeholder="i18n.baseText('workflowSettings.timezone.placeholder')"

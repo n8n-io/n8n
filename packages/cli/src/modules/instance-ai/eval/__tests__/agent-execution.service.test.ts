@@ -30,7 +30,42 @@ const logger = mock<Logger>();
 const agentEvaluation = mock<AgentEvaluationService>();
 const user = mock<User>({ id: 'user/123:raw' });
 
-const buildRuntime = vi.fn();
+/** Mocks still describe the agent. The harness reads `{ agent, runOptions }`. */
+function mockBuildRuntime() {
+	const buildRuntime = vi.fn();
+	const isRuntime = (
+		value: unknown,
+	): value is { agent: object; runOptions: (options: never) => unknown } => {
+		if (typeof value !== 'object' || value === null) return false;
+		const candidate = value as { agent?: unknown; runOptions?: unknown };
+		return (
+			typeof candidate.runOptions === 'function' &&
+			typeof candidate.agent === 'object' &&
+			candidate.agent !== null
+		);
+	};
+	const wrap = (value: unknown) =>
+		isRuntime(value) ? value : { agent: value, runOptions: <T>(options: T) => options };
+	const wrapReturn = async (value: unknown) => wrap(value instanceof Promise ? await value : value);
+
+	const resolved = buildRuntime.mockResolvedValue.bind(buildRuntime);
+	buildRuntime.mockResolvedValue = ((value: unknown) =>
+		resolved(wrap(value))) as typeof buildRuntime.mockResolvedValue;
+	const resolvedOnce = buildRuntime.mockResolvedValueOnce.bind(buildRuntime);
+	buildRuntime.mockResolvedValueOnce = ((value: unknown) =>
+		resolvedOnce(wrap(value))) as typeof buildRuntime.mockResolvedValueOnce;
+	const impl = buildRuntime.mockImplementation.bind(buildRuntime);
+	buildRuntime.mockImplementation = ((fn: (...args: never[]) => unknown) =>
+		impl(
+			async (...args: never[]) => await wrapReturn(fn(...args)),
+		)) as typeof buildRuntime.mockImplementation;
+	const returnOnce = buildRuntime.mockReturnValueOnce.bind(buildRuntime);
+	buildRuntime.mockReturnValueOnce = ((value: unknown) =>
+		returnOnce(wrapReturn(value))) as typeof buildRuntime.mockReturnValueOnce;
+	return buildRuntime;
+}
+
+const buildRuntime = mockBuildRuntime();
 
 const baseConfig: AgentJsonConfig = {
 	name: 'Support agent',
@@ -54,6 +89,11 @@ function setConfig(config: AgentJsonConfig) {
 		buildRuntime,
 	};
 	agentEvaluation.prepare.mockResolvedValue({ preparation });
+	agentEvaluation.evalBackgroundJobs.mockResolvedValue({
+		running: 0,
+		awaitingApproval: 0,
+		unreceived: [],
+	});
 }
 
 const seed = {
@@ -493,6 +533,25 @@ describe('EvalAgentExecutionService.executeWithLlmMock', () => {
 		expect(result.pinnedClock).toEqual(pinned);
 	});
 
+	it('starts the memory clock at the pinned date and lets it run on', async () => {
+		buildRuntime.mockResolvedValue({
+			generate: vi.fn().mockResolvedValue(makeGenerateResult()),
+			close: vi.fn(),
+		});
+
+		await buildService().executeWithLlmMock('agent-1', user, {
+			...request,
+			agentRun: { now: '2027-09-13T09:00:00+02:00' },
+		});
+
+		const instrumentation = buildRuntime.mock.calls[0][0] as { memoryClock?: () => Date };
+		const pinned = new Date('2027-09-13T07:00:00Z').getTime();
+		const first = instrumentation.memoryClock?.().getTime() ?? 0;
+		expect(first).toBeGreaterThanOrEqual(pinned);
+		expect(first).toBeLessThan(pinned + 60_000);
+		expect(instrumentation.memoryClock?.().getTime()).toBeGreaterThanOrEqual(first);
+	});
+
 	it('dates the seed and the tool mocks from the clock the request pins', async () => {
 		buildRuntime.mockResolvedValue({
 			generate: vi.fn().mockResolvedValue(makeGenerateResult()),
@@ -518,8 +577,12 @@ describe('EvalAgentExecutionService.executeWithLlmMock', () => {
 
 		const result = await buildService().executeWithLlmMock('agent-1', user, request);
 
-		const instrumentation = buildRuntime.mock.calls[0][0] as { pinnedClock?: unknown };
+		const instrumentation = buildRuntime.mock.calls[0][0] as {
+			pinnedClock?: unknown;
+			memoryClock?: unknown;
+		};
 		expect(instrumentation.pinnedClock).toBeUndefined();
+		expect(instrumentation.memoryClock).toBeUndefined();
 		expect(result.pinnedClock).toBeUndefined();
 	});
 
@@ -614,7 +677,15 @@ describe('EvalAgentExecutionService.executeWithLlmMock', () => {
 		});
 		const generate = vi.fn().mockResolvedValue(suspended);
 		const approve = vi.fn().mockResolvedValue(finished);
-		buildRuntime.mockResolvedValue({ generate, approve, close: vi.fn() });
+		const runOptions = vi.fn(
+			<T extends object>(options: T, _scope: { sessionId?: string; agentId: string }) => ({
+				...options,
+			}),
+		);
+		buildRuntime.mockResolvedValue({
+			agent: { generate, approve, close: vi.fn() },
+			runOptions,
+		});
 
 		const result = await buildService().executeWithLlmMock('agent-1', user, request);
 
@@ -622,6 +693,11 @@ describe('EvalAgentExecutionService.executeWithLlmMock', () => {
 			'generate',
 			expect.objectContaining({ runId: 'run-1', toolCallId: 'tc-1' }),
 		);
+		expect(generate.mock.calls[0][1]).toBe(runOptions.mock.results[0]?.value);
+		expect(runOptions.mock.calls[0]?.[1]).toEqual({
+			sessionId: generate.mock.calls[0][1].persistence.threadId,
+			agentId: 'agent-1',
+		});
 		expect(generate.mock.calls[0][1].abortSignal).toBe(buildRuntime.mock.calls[0][1]);
 		expect(approve.mock.calls[0][1].abortSignal).toBe(buildRuntime.mock.calls[0][1]);
 		expect(result.success).toBe(true);
@@ -935,6 +1011,45 @@ describe('EvalAgentExecutionService.executeWithLlmMock', () => {
 				input: { document: { title: 'Research plan', items: [] } },
 				output: undefined,
 				error: 'SQLITE_CONSTRAINT: FOREIGN KEY constraint failed',
+				mocked: false,
+				interceptedRequests: [],
+			},
+		]);
+	});
+
+	it('uses dispatchedTool when call_tool entries already carry unwrapped input', async () => {
+		agentEvaluation.prepare.mockResolvedValue({
+			preparation: {
+				config: baseConfig,
+				tools: [{ name: 'log_shift_escalation', kind: 'workflow' }],
+				skippedFeatures: [],
+				buildRuntime,
+			},
+		});
+		buildRuntime.mockResolvedValue({
+			generate: vi.fn().mockResolvedValue(
+				makeGenerateResult({
+					toolCalls: [
+						{
+							tool: 'call_tool',
+							dispatchedTool: 'log_shift_escalation',
+							input: { shift_id: 'SHIFT-204', details: { reason: 'timeout', summary: '12m' } },
+							output: { ok: true },
+						},
+					],
+				}),
+			),
+			close: vi.fn(),
+		});
+
+		const result = await buildService().executeWithLlmMock('agent-1', user, request);
+
+		expect(result.toolCalls).toEqual([
+			{
+				tool: 'log_shift_escalation',
+				kind: 'workflow',
+				input: { shift_id: 'SHIFT-204', details: { reason: 'timeout', summary: '12m' } },
+				output: { ok: true },
 				mocked: false,
 				interceptedRequests: [],
 			},

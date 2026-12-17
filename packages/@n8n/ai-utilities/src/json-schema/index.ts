@@ -1,4 +1,4 @@
-import type { ZodSchema } from 'zod';
+import type { ZodSchema } from 'zod/v3';
 import { zodToJsonSchema as zodToJsonSchemaLib, type Options } from 'zod-to-json-schema';
 
 import { toDraft202012 } from './draft-2020-12';

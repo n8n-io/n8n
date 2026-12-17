@@ -244,9 +244,30 @@ Protected instances reject Skill changes during package planning and apply.
   `--json`, it also writes them to standard output. The command exits with an
   error in both modes.
 
-Explicit Skill selections use package format 2. This destination also reads format
-1. Older destinations reject format 2. Skills must be available on the
-destination. Unsupported formats and files fail validation before writes.
+The importer also accepts format 3 packages with selected Skill snapshots. It keeps
+exact Agent pins and maps source version UUIDs to local version UUIDs. `skip` keeps
+the destination content current. It still saves missing snapshots required by new
+Agents. When needed, it appends a copy of the kept content last. The highest local
+version remains current. A retry reuses saved mappings and adds no duplicate history.
+For a new Skill used only by pins, the last required snapshot in package order
+becomes current. Package order does not indicate source version age.
+A destination Skill that has an external sync link blocks a format 3 import.
+Source snapshots become editable copies without a sync link. External-source updates
+do not update these destination copies.
+
+Format 3 results include `skills[].snapshots`: version mappings, all added version
+UUIDs, the preservation UUID, the final current UUID, and the independent-copy policy.
+Successful Agent results include `skillRefs` with the committed local pins. Use
+`--json` to inspect these fields. A later failure includes only committed Skill results.
+Adding versions to an existing Skill reports `updated`. Keeping different current
+content without adding versions reports `skipped`. An import with no content
+difference or writes reports `unchanged`.
+This import path keeps workflow mentions within snapshots unchanged.
+
+The exporter still uses format 2 for explicit Skill selections. This destination
+reads formats 1, 2, and 3. Destinations that do not support the package format reject
+the import. Update the destination to a version that supports that format, including format 3 for snapshots.
+Enable Skills on the destination. Unsupported formats and files fail validation before writes.
 The main Skill definition uses Markdown. Supporting files can use any extension,
 such as `.md`, `.py`, or `.png`, with safe paths relative to the Skill folder.
 Packages preserve text as text and binary content as Base64. Agents can read
@@ -423,9 +444,9 @@ needs only `aiPreference:import`. The user must still have access to each
 Preference. Project permissions and permissions for other package entities still
 apply.
 
-Packages with a Preferences collection use package format `2`. They require an
-n8n destination that supports this format and has Preferences enabled. Older
-readers reject the package. Packages without the collection keep format `1`. The source n8n
-version does not override the format check. A format `2` manifest with an
-unknown field fails before any writes. Other format numbers also fail. Do not
-change the format number to bypass a rejection.
+Exports with Preferences or an explicit Skill selection use format `2`.
+Other exports use format `1`. The importer also accepts format `3` with Skill
+snapshots and Preferences. The destination must support the format and have
+Preferences enabled to import Preferences. Unknown fields in format `2` or `3`
+manifests and unsupported formats fail before writes. The source n8n version
+does not override this check. Do not change the format number to bypass a rejection.

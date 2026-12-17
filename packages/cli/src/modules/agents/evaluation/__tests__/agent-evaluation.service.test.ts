@@ -1,4 +1,4 @@
-import type { Agent as RuntimeAgent } from '@n8n/agents';
+import type { Agent as RuntimeAgent, ExecutionOptions, RunOptions } from '@n8n/agents';
 import type { AgentJsonConfig } from '@n8n/api-types';
 import { GlobalConfig } from '@n8n/config';
 import type { User } from '@n8n/db';
@@ -12,6 +12,8 @@ import {
 	createAgentSkillRefsService,
 	storedAgentConfig,
 } from '../../__tests__/test-utils/stored-agent-config';
+import { AgentWakeService } from '../../background/agent-wake.service';
+import { AgentBackgroundJob } from '../../entities/agent-background-job.entity';
 import { Agent } from '../../entities/agent.entity';
 import { createAgentCredentialProvider } from '../../utils/agent-credential-provider';
 import { AgentEvaluationService } from '../agent-evaluation.service';
@@ -176,8 +178,8 @@ describe('AgentEvaluationService', () => {
 				toolRegistry: new Map(),
 				mcpServerAttributions: new Map(),
 			});
-		expect(await preparation.buildRuntime({})).toBe(firstRuntime);
-		expect(await preparation.buildRuntime({})).toBe(secondRuntime);
+		expect((await preparation.buildRuntime({})).agent).toBe(firstRuntime);
+		expect((await preparation.buildRuntime({})).agent).toBe(secondRuntime);
 		expect(reconstruction.reconstructFromAgentEntity).toHaveBeenCalledTimes(2);
 		const [source, , runType, integrationType, runtimeUser, , mode, sandboxIdentity] =
 			reconstruction.reconstructFromAgentEntity.mock.calls[0];
@@ -206,6 +208,42 @@ describe('AgentEvaluationService', () => {
 		expect(saved.schema).toEqual(original);
 		expect(saved.integrations).toHaveLength(1);
 		expect(repository.save).not.toHaveBeenCalled();
+	});
+
+	it('stops a tool call that matches a keyword guardrail and leaves a run without one unchanged', async () => {
+		const { service, reconstruction } = setup();
+		const { preparation } = await service.prepare(user, 'proj-1', 'agent-1');
+		if (!preparation) throw new Error('Expected evaluation preparation');
+		const scope = { sessionId: 'thread-1', agentId: 'agent-1' };
+		const turnOptions = (): RunOptions & ExecutionOptions => ({ maxIterations: 4 });
+		const toolCall = {
+			toolCallId: 'tc-1',
+			toolName: 'Slack_Tool',
+			input: { note: 'the secret plan' },
+			runId: 'run-1',
+		};
+
+		reconstruction.reconstructFromAgentEntity.mockResolvedValueOnce({
+			agent: mock(),
+			toolRegistry: new Map(),
+			mcpServerAttributions: new Map(),
+			toolGuardrails: [{ kind: 'keywords', id: 'g1', stage: 'before', keywords: ['secret'] }],
+		});
+		const blocked = await preparation.buildRuntime({});
+		const guarded = blocked.runOptions(turnOptions(), scope);
+		expect(await guarded.guardrails?.hooks[0]?.beforeTool?.(toolCall)).toEqual({
+			action: 'stop',
+			code: 'guardrail.keywords.g1',
+		});
+
+		reconstruction.reconstructFromAgentEntity.mockResolvedValueOnce({
+			agent: mock(),
+			toolRegistry: new Map(),
+			mcpServerAttributions: new Map(),
+		});
+		const plain = turnOptions();
+		const open = await preparation.buildRuntime({});
+		expect(open.runOptions(plain, scope)).toBe(plain);
 	});
 
 	describe('memory and config overrides', () => {
@@ -606,6 +644,74 @@ describe('AgentEvaluationService', () => {
 				'user-1',
 				txCtx,
 			);
+		});
+	});
+
+	describe('eval background jobs', () => {
+		const job = (overrides: Partial<AgentBackgroundJob>) =>
+			Object.assign(new AgentBackgroundJob(), {
+				id: 'job-1',
+				kind: 'subagent',
+				title: 'Market size',
+				status: 'completed',
+				result: 'The market is large.',
+				error: null,
+				pauseRequestId: null,
+				...overrides,
+			});
+
+		it('counts running and suspended jobs and lists the results the parent did not receive', async () => {
+			const { service, backgroundJobs, backgroundJobRepository } = setup();
+			backgroundJobs.listForThread.mockResolvedValue([
+				job({ id: 'job-1', status: 'completed' }),
+				job({ id: 'job-2', status: 'running' }),
+				job({ id: 'job-3', status: 'suspended' }),
+			]);
+			backgroundJobRepository.findWakeableUnconsumed.mockResolvedValue([
+				job({ id: 'job-1', status: 'completed' }),
+				job({ id: 'job-3', status: 'suspended' }),
+			]);
+
+			const state = await service.evalBackgroundJobs('thread-1');
+
+			expect(backgroundJobs.listForThread).toHaveBeenCalledWith('thread-1');
+			expect(backgroundJobRepository.findWakeableUnconsumed).toHaveBeenCalledWith('thread-1', {});
+			expect(state).toEqual({
+				running: 1,
+				awaitingApproval: 1,
+				unreceived: [{ id: 'job-1', title: 'Market size', status: 'completed' }],
+				wakeMessage: expect.stringContaining('The market is large.'),
+			});
+		});
+
+		it('has no wake message when every result was received', async () => {
+			const { service, backgroundJobs, backgroundJobRepository } = setup();
+			backgroundJobs.listForThread.mockResolvedValue([]);
+			backgroundJobRepository.findWakeableUnconsumed.mockResolvedValue([]);
+
+			const state = await service.evalBackgroundJobs('thread-1');
+
+			expect(state).toEqual({ running: 0, awaitingApproval: 0, unreceived: [] });
+		});
+
+		it('runs an eval wake as an active wake of the thread', async () => {
+			const { service } = setup();
+			const wakes = mock<AgentWakeService>();
+			wakes.runAsActiveWake.mockImplementation(async (_threadId, run) => await run());
+			Container.set(AgentWakeService, wakes);
+
+			const result = await service.runEvalWake('thread-1', async () => 'reply');
+
+			expect(result).toBe('reply');
+			expect(wakes.runAsActiveWake).toHaveBeenCalledWith('thread-1', expect.any(Function));
+		});
+
+		it('marks delivered results as received', async () => {
+			const { service, backgroundJobs } = setup();
+
+			await service.consumeEvalBackgroundResults('thread-1', ['job-1']);
+
+			expect(backgroundJobs.markMailConsumed).toHaveBeenCalledWith('thread-1', ['job-1']);
 		});
 	});
 

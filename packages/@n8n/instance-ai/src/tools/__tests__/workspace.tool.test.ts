@@ -100,7 +100,7 @@ describe('workspace tools', () => {
 		it('gives no tool an action field in its input schema', () => {
 			for (const tool of createWorkspaceTools(contextWithFolderActions())) {
 				expect(tool.inputSchema).toBeInstanceOf(z.ZodObject);
-				expect((tool.inputSchema as z.AnyZodObject).shape).not.toHaveProperty('action');
+				expect((tool.inputSchema as z.ZodObject).shape).not.toHaveProperty('action');
 			}
 		});
 

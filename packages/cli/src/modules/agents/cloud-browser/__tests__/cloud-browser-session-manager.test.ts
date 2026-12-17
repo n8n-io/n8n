@@ -6,7 +6,7 @@ import { mock } from 'vitest-mock-extended';
 import type { AiGatewayCloudBrowserSessionProvider } from '../ai-gateway-cloud-browser-session-provider';
 import { CloudBrowserSessionManager, safeErrorDetails } from '../cloud-browser-session-manager';
 import type { CloudBrowserSessionScope } from '../cloud-browser-session-provider';
-import { EventService } from '@n8n/backend-services';
+import { EventService, type PushProxy } from '@n8n/backend-services';
 
 const createBrowserTools = vi.fn();
 vi.mock('@n8n/mcp-browser', () => ({
@@ -56,6 +56,7 @@ describe('CloudBrowserSessionManager', () => {
 	const logger = mock<Logger>();
 	const provider = mock<AiGatewayCloudBrowserSessionProvider>();
 	let eventService: EventService;
+	let push: ReturnType<typeof mock<PushProxy>>;
 	let manager: CloudBrowserSessionManager;
 	let sessionCount: number;
 
@@ -82,7 +83,8 @@ describe('CloudBrowserSessionManager', () => {
 		provider.releaseSession.mockResolvedValue();
 		provider.isAvailable.mockReturnValue(true);
 		eventService = new EventService();
-		manager = new CloudBrowserSessionManager(provider, eventService, logger);
+		push = mock<PushProxy>();
+		manager = new CloudBrowserSessionManager(provider, eventService, logger, push);
 	});
 
 	afterEach(() => {
@@ -441,6 +443,22 @@ describe('CloudBrowserSessionManager', () => {
 				count: 1,
 				change: { type: 'closed', pageId: 'page-1' },
 			});
+		});
+
+		it('tells the user of the session when a window opens or closes, so the live view can show it', async () => {
+			const { toolkit, changeWindow } = fakeToolkit();
+			createBrowserTools.mockReturnValue(toolkit);
+			await manager.start(scope);
+			expect(push.sendToUsers).not.toHaveBeenCalled();
+
+			changeWindow('opened', 'page-2');
+			changeWindow('closed', 'page-2');
+
+			const message = { type: 'agentCloudBrowserWindowChanged', data: { threadId: 'thread-1' } };
+			expect(push.sendToUsers.mock.calls).toEqual([
+				[message, ['user-1']],
+				[message, ['user-1']],
+			]);
 		});
 
 		it('keeps a running call on its window, and moves the tools when the call returns', async () => {

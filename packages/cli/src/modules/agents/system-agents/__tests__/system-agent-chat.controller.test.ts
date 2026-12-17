@@ -657,6 +657,20 @@ describe('SystemAgentChatController', () => {
 			await expect(call).rejects.toThrow('Background job not found');
 		});
 
+		it('cancels the jobs of the thread for the user on stop', async () => {
+			const { controller, systemAgents, backgroundJobService } = setup();
+			backgroundJobService.listCurrentGroupForThread.mockResolvedValue([]);
+
+			await expect(controller.stopBackgroundJobs(request(params))).resolves.toEqual({
+				pendingTaskIds: [],
+				tasks: [],
+			});
+			expect(systemAgents.getThread).toHaveBeenCalledWith(AGENT_ID, user, 'thread-1');
+			expect(backgroundJobService.cancelForSession).toHaveBeenCalledWith(AGENT_ID, 'thread-1', {
+				wakeParent: true,
+			});
+		});
+
 		describe('approval of a job', () => {
 			const answer = {
 				runId: 'background-job-job-1',

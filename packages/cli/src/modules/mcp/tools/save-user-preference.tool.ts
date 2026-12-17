@@ -75,7 +75,7 @@ const outputSchema = {
 		),
 } satisfies z.ZodRawShape;
 
-type Output = z.objectOutputType<typeof outputSchema, z.ZodTypeAny>;
+type Output = z.output<z.ZodObject<typeof outputSchema>>;
 
 /** The slice of the SDK's handler context this tool reads. */
 type HandlerContext = {
@@ -347,7 +347,7 @@ export const createSaveUserPreferenceTool = (
 		// Second round: the client answered the review form. The write is already on disk.
 		if (review.kind === 'elicit') {
 			const id = ctx.mcpReq?.requestState?.();
-			if (!(typeof id === 'string' && z.string().uuid().safeParse(id).success)) {
+			if (!(typeof id === 'string' && z.guid().safeParse(id).success)) {
 				return done(
 					{
 						saved: true,

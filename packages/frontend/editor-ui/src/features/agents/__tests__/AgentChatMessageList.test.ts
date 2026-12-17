@@ -176,6 +176,24 @@ vi.mock('@n8n/i18n', () => ({
 }));
 
 describe('AgentChatMessageList', () => {
+	it('shows the active model check stage', async () => {
+		const wrapper = mount(AgentChatMessageList, {
+			props: { messages: [], messagingState: 'checkingInput' },
+		});
+
+		expect(wrapper.get('[data-testid="agent-chat-model-check-status"]').text()).toContain(
+			'agents.chat.guardrails.checkingInput',
+		);
+
+		await wrapper.setProps({ messagingState: 'checkingOutput' });
+		expect(wrapper.get('[data-testid="agent-chat-model-check-status"]').text()).toContain(
+			'agents.chat.guardrails.checkingOutput',
+		);
+
+		await wrapper.setProps({ messagingState: 'idle' });
+		expect(wrapper.find('[data-testid="agent-chat-model-check-status"]').exists()).toBe(false);
+	});
+
 	it('shows the reply files as chips on the assistant message', () => {
 		const message: ChatMessage = {
 			id: 'reply',
@@ -1480,6 +1498,49 @@ describe('AgentChatMessageList', () => {
 
 		expect(wrapper.find('[data-test-id="agent-chat-message-actions"]').exists()).toBe(false);
 		expect(wrapper.find('[data-test-id="agent-chat-message-read-aloud"]').exists()).toBe(false);
+	});
+
+	it('renders the model guardrail callout when the stopped turn has only tool calls', () => {
+		const wrapper = mount(AgentChatMessageList, {
+			props: {
+				messages: [
+					{
+						id: 'assistant-tools',
+						role: 'assistant',
+						content: '',
+						toolCalls: [{ tool: 'search', toolCallId: 'tc-1', state: 'done' }],
+						status: 'success',
+						guardrailStopCode: 'guardrail.pii.pii_1',
+					} satisfies ChatMessage,
+				],
+				messagingState: 'idle',
+			},
+		});
+
+		const callout = wrapper.get('[data-test-id="agent-chat-guardrail-stop-callout"]');
+		expect(callout.text()).toContain('agents.chat.modelGuardrailStop.label');
+		expect(callout.text()).toContain('agents.builder.guardrails.kind.pii');
+		expect(wrapper.find('[data-testid="agent-budget-notice-card"]').exists()).toBe(false);
+	});
+
+	it('renders the model guardrail callout when the stopped turn has no text', () => {
+		const wrapper = mount(AgentChatMessageList, {
+			props: {
+				messages: [
+					{
+						id: 'assistant-stop',
+						role: 'assistant',
+						content: '',
+						status: 'success',
+						guardrailStopCode: 'guardrail.keywords.kw_1',
+					} satisfies ChatMessage,
+				],
+				messagingState: 'idle',
+			},
+		});
+
+		const callout = wrapper.get('[data-test-id="agent-chat-guardrail-stop-callout"]');
+		expect(callout.text()).toContain('agents.builder.guardrails.kind.keywords');
 	});
 
 	it('renders the budget stop card when the stopped turn has only tool calls', () => {

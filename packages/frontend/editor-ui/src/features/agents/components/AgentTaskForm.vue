@@ -23,11 +23,13 @@ import { useSettingsStore } from '@n8n/stores/settings.store';
 import { computed, onMounted, ref, watch } from 'vue';
 
 import { createAgentTask, deleteAgentTask, updateAgentTask } from '../composables/useAgentApi';
+import { useAgentTriggerRedesignFlag } from '@/features/agents/composables/useAgentTriggerRedesignFlag';
 import {
 	buildCron,
 	DEFAULT_SCHEDULE_PARTS,
 	describeSchedule,
 	formatScheduleDateTime,
+	formatScheduleInterval,
 	formatTimeOfDay,
 	getNextScheduleOccurrence,
 	parseCron,
@@ -55,6 +57,7 @@ const props = withDefaults(
 );
 
 const i18n = useI18n();
+const isTriggerRedesignEnabled = useAgentTriggerRedesignFlag();
 const rootStore = useRootStore();
 const settingsStore = useSettingsStore();
 const task = computed(() => props.task ?? null);
@@ -115,9 +118,20 @@ const cronExpression = computed(() => {
 	});
 });
 
+/** Tracks the last auto-generated fallback name so schedule edits update it until the user renames the task. */
+const autoName = ref<string | null>(null);
+
+function defaultScheduleName(): string {
+	const fallback = i18n.baseText('agents.builder.tasks.defaultName' as BaseTextKey);
+	if (!isTriggerRedesignEnabled.value) {
+		return fallback;
+	}
+	const interval = formatScheduleInterval(cronExpression.value, i18n);
+	return interval ? interval.slice(0, AGENT_TASK_NAME_MAX_LENGTH) : fallback;
+}
+
 function applyTask() {
 	const current = task.value;
-	name.value = current?.name ?? i18n.baseText('agents.builder.tasks.defaultName' as BaseTextKey);
 	objective.value = current?.objective ?? '';
 	// A task saved before schedules carried their own timezone runs in the
 	// instance timezone, so keep showing that instead of the viewer's zone.
@@ -137,9 +151,27 @@ function applyTask() {
 		frequency.value = 'custom';
 		customCron.value = current?.cronExpression ?? '';
 	}
+
+	if (current?.name) {
+		name.value = current.name;
+		autoName.value = null;
+	} else {
+		const initialName = defaultScheduleName();
+		name.value = initialName;
+		autoName.value = !current && isTriggerRedesignEnabled.value ? initialName : null;
+	}
 }
 
 applyTask();
+
+watch(cronExpression, () => {
+	if (isEditing.value || !isTriggerRedesignEnabled.value || autoName.value === null) return;
+	if (name.value === autoName.value) {
+		const nextName = defaultScheduleName();
+		autoName.value = nextName;
+		name.value = nextName;
+	}
+});
 
 // Snapshot of whether each field was already invalid when an existing task
 // opened, so its error shows immediately instead of only after a touch/save.
@@ -346,16 +378,6 @@ function onTimezoneChange(value: string | string[] | undefined) {
 	scheduleTouched.value = true;
 }
 
-/**
- * Marks the objective as touched and returns it when it is valid. The host
- * uses it to preview the task before it saves.
- */
-function previewObjective(): string | undefined {
-	objectiveTouched.value = true;
-	if (objectiveError.value) return undefined;
-	return objective.value.trim();
-}
-
 /** Deletes the saved task. Returns true when the task was deleted. */
 async function remove(): Promise<boolean> {
 	const current = task.value;
@@ -377,10 +399,22 @@ async function remove(): Promise<boolean> {
 	}
 }
 
-/** Creates or updates the task. Returns true when the task was saved. */
-async function save(): Promise<boolean> {
+/** Whether the form differs from the saved task. A new task has nothing to compare with. */
+const isDirty = computed(() => {
+	const current = task.value;
+	if (!current) return false;
+	return (
+		name.value.trim() !== current.name.trim() ||
+		objective.value.trim() !== current.objective.trim() ||
+		cronExpression.value !== current.cronExpression ||
+		(followsInstanceTimezone.value ? null : timezone.value) !== (current.timezone ?? null)
+	);
+});
+
+/** Creates or updates the task. Returns the saved task, or undefined when it was not saved. */
+async function save(): Promise<AgentTaskDto | undefined> {
 	saveAttempted.value = true;
-	if (!canSave.value) return false;
+	if (!canSave.value) return undefined;
 
 	saving.value = true;
 	errorMessage.value = '';
@@ -394,35 +428,41 @@ async function save(): Promise<boolean> {
 
 	try {
 		if (task.value) {
-			await updateAgentTask(
+			return await updateAgentTask(
 				rootStore.restApiContext,
 				props.projectId,
 				props.agentId,
 				task.value.id,
 				base,
 			);
-		} else {
-			/** Save the agent only on submit, so closing does not create an empty agent. */
-			await props.ensureAgentPersisted?.();
-			/** New tasks start running once the agent is published. */
-			await createAgentTask(rootStore.restApiContext, props.projectId, props.agentId, {
-				...base,
-				enabled: true,
-			});
 		}
-		return true;
+		/** Save the agent only on submit, so closing does not create an empty agent. */
+		await props.ensureAgentPersisted?.();
+		/** New tasks start running once the agent is published. */
+		return await createAgentTask(rootStore.restApiContext, props.projectId, props.agentId, {
+			...base,
+			enabled: true,
+		});
 	} catch (error) {
 		errorMessage.value =
 			error instanceof Error && error.message
 				? error.message
 				: i18n.baseText('agents.builder.tasks.saveError');
-		return false;
+		return undefined;
 	} finally {
 		saving.value = false;
 	}
 }
 
-defineExpose({ save, remove, previewObjective, saving, deleting, visibleNameError, isEditing });
+defineExpose({
+	save,
+	remove,
+	isDirty,
+	saving,
+	deleting,
+	visibleNameError,
+	isEditing,
+});
 </script>
 
 <template>

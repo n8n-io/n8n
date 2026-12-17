@@ -1263,7 +1263,6 @@ describe('InstanceAiChatPanel', () => {
 		beforeEach(() => {
 			const settingsStore = mockedStore(useInstanceAiSettingsStore);
 			settingsStore.isAssistantAgentEnabled = true;
-			settingsStore.newThreadsUseAssistantAgent = true;
 			// The current runtime knows only its own threads.
 			store.getThreadMetadata.mockImplementation(
 				(threadId) => store.threads.find(({ id }) => id === threadId)?.metadata,
@@ -1345,8 +1344,8 @@ describe('InstanceAiChatPanel', () => {
 			expect(getAssistantAgentLaunch('thread-2')).toBeUndefined();
 		});
 
-		it('starts a new thread on the current runtime for a user outside the rollout', async () => {
-			mockedStore(useInstanceAiSettingsStore).newThreadsUseAssistantAgent = false;
+		it('starts a legacy thread when the Assistant agent is disabled', async () => {
+			mockedStore(useInstanceAiSettingsStore).isAssistantAgentEnabled = false;
 
 			const wrapper = mountPanel({ subject, launch });
 			await vi.waitFor(() => expect(wrapper.emitted('update:threadId')).toBeTruthy());

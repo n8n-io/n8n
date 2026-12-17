@@ -392,8 +392,11 @@ defineExpose({
 </template>
 
 <style lang="scss" module>
-/* Matches the message list padding of `InstanceAiConversation`. */
+/* Matches the conversation column width and `InstanceAiConversation` message list padding. */
 .emptyState {
+	width: 100%;
+	max-width: var(--agent-chat-max-width, 800px);
+	margin: 0 auto;
 	padding: var(--spacing--sm) var(--spacing--lg);
 }
 </style>

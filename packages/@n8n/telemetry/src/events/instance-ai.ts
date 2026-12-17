@@ -128,10 +128,9 @@ const mentionContextProperties = {
 const openWorkflowInAssistantVariant = z.enum(['control', 'variant']);
 
 const approvalModeProperty = z
-	.enum([...instanceAiApprovalModeSchema.options, 'unavailable'])
-	.describe(
-		'The approval mode of the run: auto or manual. A thread that builds an agent is manual. unavailable while approval modes are off',
-	);
+	.enum(instanceAiApprovalModeSchema.options)
+	.optional()
+	.describe('The approval mode of the run: auto or manual. Absent when the mode is not known');
 
 // Both taxonomies are owned by `@n8n/api-types`, beside the request schemas that
 // enforce them; the fallbacks are read-path only, so no caller can declare them.
@@ -572,6 +571,25 @@ export const INSTANCE_AI_TELEMETRY = defineTelemetryEvents({
 			runtime: assistantRuntime,
 		}),
 	},
+	BROWSER_TASK_ENDED: {
+		name: 'AI Assistant browser task ended',
+		description:
+			'A cloud browser task of the n8n Assistant ended, and its result went to the Assistant. Agents runtime only. Fires once for each task when the result is sent. When sending fails and is tried again, the event can fire again.',
+		properties: z.object({
+			user_id: z.string(),
+			thread_id: z.string(),
+			task_id: z.string().describe('The background job of the task'),
+			outcome: z
+				.enum(['succeeded', 'blocked', 'denied', 'failed', 'cancelled', 'unreported'])
+				.describe(
+					"How the task ended. 'unreported' means the browser agent did not name an outcome in its report",
+				),
+			duration_ms: z
+				.number()
+				.nullable()
+				.describe('From the start of the task to its end. Null when the end time is not known'),
+		}),
+	},
 	DEFAULT_EDITOR_PREFERENCE_CHANGED: {
 		name: 'Default editor preference changed',
 		description: 'The user saved the default-editor preference on the n8n Assistant settings page.',
@@ -656,6 +674,31 @@ export const INSTANCE_AI_TELEMETRY = defineTelemetryEvents({
 				.describe('The surface where the user clicked'),
 			workflow_id: z.string(),
 			execution_id: z.string(),
+		}),
+	},
+	USER_VIEWED_ASSISTANT_POST_PUBLISH_NEXT_STEPS: {
+		name: 'User viewed Assistant next steps after publish',
+		description:
+			'The "What do you want to do next?" card replaced the composer after n8n Assistant published a workflow. Fires each time the card shows, also after a reload.',
+		properties: z.object({
+			thread_id: z.string(),
+			workflow_id: z.string().describe('The published workflow'),
+			runtime: assistantRuntime,
+		}),
+	},
+	USER_SELECTED_ASSISTANT_POST_PUBLISH_NEXT_STEP: {
+		name: 'User selected Assistant next step after publish',
+		description:
+			'The user selected an option on the "What do you want to do next?" card after n8n Assistant published a workflow. Fires on the click, before the option runs.',
+		properties: z.object({
+			thread_id: z.string(),
+			workflow_id: z.string().describe('The published workflow'),
+			runtime: assistantRuntime,
+			option: z
+				.enum(['self_healing', 'error_notifications', 'continue_chatting'])
+				.describe(
+					"'self_healing' opens a new self-healing configuration. 'error_notifications' asks n8n Assistant for an error workflow. 'continue_chatting' gives the composer back",
+				),
 		}),
 	},
 	TOOLS_LIST_OPENED: {

@@ -1075,6 +1075,10 @@ describe('generateMockHints', () => {
 		makeNode({ name: 'Schedule', type: 'n8n-nodes-base.scheduleTrigger' }),
 		makeNode({ name: 'Slack', type: 'n8n-nodes-base.slack' }),
 	]);
+	const sheetsWorkflow = makeWorkflow([
+		makeNode({ name: 'Sheets', type: 'n8n-nodes-base.googleSheetsTrigger' }),
+		makeNode({ name: 'Slack', type: 'n8n-nodes-base.slack' }),
+	]);
 
 	function mockAgentResponses(...responses: Array<string | Error>) {
 		const generate = vi.fn();
@@ -1122,6 +1126,76 @@ describe('generateMockHints', () => {
 		const result = await generateMockHints({ workflow, nodeNames: ['Schedule', 'Slack'] });
 
 		expect(result.triggerContent).toEqual({ 'Full Name': 'Ada Lovelace', binary });
+	});
+
+	it('should keep every record when a polling trigger emits several items', async () => {
+		mockAgentResponses(
+			JSON.stringify({
+				globalContext: '',
+				triggerContent: [
+					{ Company: 'Acme', Status: 'Urgent' },
+					{ json: { Company: 'Globex', Status: 'Urgent' } },
+					{ Company: 'Initech', Status: 'New' },
+				],
+				nodeHints: { Slack: 'post a message' },
+			}),
+		);
+
+		const result = await generateMockHints({
+			workflow: sheetsWorkflow,
+			nodeNames: ['Sheets', 'Slack'],
+		});
+
+		expect(result.triggerContent).toEqual({ Company: 'Acme', Status: 'Urgent' });
+		expect(result.triggerItems).toEqual([
+			{ Company: 'Acme', Status: 'Urgent' },
+			{ Company: 'Globex', Status: 'Urgent' },
+			{ Company: 'Initech', Status: 'New' },
+		]);
+		expect(result.warnings).toEqual([]);
+	});
+
+	it('should retry when a trigger item list has entries that are not objects', async () => {
+		const generate = mockAgentResponses(
+			JSON.stringify({
+				globalContext: '',
+				triggerContent: [{ Company: 'Acme' }, 'Globex'],
+				nodeHints: { Slack: 'post a message' },
+			}),
+			JSON.stringify({
+				globalContext: '',
+				triggerContent: [{ Company: 'Acme' }, { Company: 'Globex' }],
+				nodeHints: { Slack: 'post a message' },
+			}),
+		);
+
+		const result = await generateMockHints({
+			workflow: sheetsWorkflow,
+			nodeNames: ['Sheets', 'Slack'],
+		});
+
+		expect(generate).toHaveBeenCalledTimes(2);
+		expect(generate.mock.calls[1][0]).toContain('entries that are not objects');
+		expect(result.triggerItems).toEqual([{ Company: 'Acme' }, { Company: 'Globex' }]);
+	});
+
+	it('should keep the valid trigger items with a warning on the last attempt', async () => {
+		const malformed = JSON.stringify({
+			globalContext: '',
+			triggerContent: [{ Company: 'Acme' }, null, { Company: 'Globex' }],
+			nodeHints: { Slack: 'post a message' },
+		});
+		mockAgentResponses(malformed, malformed);
+
+		const result = await generateMockHints({
+			workflow: sheetsWorkflow,
+			nodeNames: ['Sheets', 'Slack'],
+		});
+
+		expect(result.triggerItems).toEqual([{ Company: 'Acme' }, { Company: 'Globex' }]);
+		expect(result.warnings).toContainEqual(
+			expect.stringContaining('dropped 1 triggerContent entries that are not objects'),
+		);
 	});
 
 	it('should keep trigger content whose json field sits next to other fields', async () => {

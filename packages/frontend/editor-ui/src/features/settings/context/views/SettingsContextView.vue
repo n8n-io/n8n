@@ -15,7 +15,7 @@ import {
 
 import { useDocumentTitle } from '@/app/composables/useDocumentTitle';
 import { VIEWS } from '@n8n/frontend-constants/views';
-import { useIsCollectionsEnabled } from '@/features/shared/knowledge/useIsCollectionsEnabled';
+import { useCollectionsAvailability } from '@/features/shared/knowledge/useCollectionsAvailability';
 import { useIsKnowledgeSandboxConfigured } from '@/features/shared/knowledge/useIsKnowledgeSandboxConfigured';
 
 import { useCollectionsStore } from '@/features/shared/knowledge/collections.store';
@@ -37,7 +37,8 @@ const collectionsStore = useCollectionsStore();
 const skillsEnabled = isContextSkillsEnabled();
 const preferencesEnabled = isContextPreferencesEnabled();
 const canManagePreferences = canManageContextPreferences();
-const collectionsEnabled = useIsCollectionsEnabled();
+const collectionsAvailability = useCollectionsAvailability();
+const collectionsEnabled = computed(() => collectionsAvailability.value === 'enabled');
 const sandboxConfigured = useIsKnowledgeSandboxConfigured();
 const { showError } = useToast();
 
@@ -178,6 +179,18 @@ onMounted(async () => {
 			>
 				<template #action>
 					<N8nSettingsRowConfigure :value="collectionStatus" />
+				</template>
+			</N8nSettingsRow>
+			<N8nSettingsRow
+				v-else-if="collectionsAvailability === 'agentsOff'"
+				:title="i18n.baseText('settings.context.collections.title')"
+				:description="i18n.baseText('settings.context.collections.agentsOff.description')"
+				data-test-id="settings-context-collections-row"
+			>
+				<template #action>
+					<N8nText size="small" color="text-light">
+						{{ i18n.baseText('settings.context.collections.agentsOff.status') }}
+					</N8nText>
 				</template>
 			</N8nSettingsRow>
 		</N8nSettingsRowGroup>
