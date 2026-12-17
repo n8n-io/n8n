@@ -135,10 +135,10 @@ async function onSubmit() {
 					<N8nText
 						v-if="nameError"
 						id="client-secret-name-error"
-						size="small"
+						step="xs"
 						color="danger"
-						role="alert"
 						tag="div"
+						data-test-id="client-secret-name-error"
 					>
 						{{ nameError }}
 					</N8nText>
@@ -163,7 +163,7 @@ async function onSubmit() {
 					</N8nInputLabel>
 					<N8nText
 						id="client-secret-expiry-hint"
-						size="small"
+						step="xs"
 						:color="expiryInvalid ? 'danger' : 'text-light'"
 						aria-live="polite"
 					>

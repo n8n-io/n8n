@@ -60,7 +60,9 @@ describe('GenerateClientSecretDialog', () => {
 		await userEvent.click(submit);
 
 		const input = screen.getByPlaceholderText('Production releases');
-		expect(screen.getByRole('alert')).toHaveTextContent('Enter a name for this secret');
+		expect(screen.getByTestId('client-secret-name-error')).toHaveTextContent(
+			'Enter a name for this secret',
+		);
 		expect(input).toHaveAttribute('aria-invalid', 'true');
 		expect(input).toHaveFocus();
 		expect(api.createServiceAccountCredential).not.toHaveBeenCalled();

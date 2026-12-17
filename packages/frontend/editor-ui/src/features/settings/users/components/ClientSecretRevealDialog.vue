@@ -60,10 +60,10 @@ const tokenEndpoint = computed(() => `${rootStore.urlBaseEditor.replace(/\/$/, '
 				}}
 			</N8nText>
 			<N8nCallout theme="warning">
-				<N8nText size="small" bold tag="div">
+				<N8nText step="xs" bold tag="div">
 					{{ i18n.baseText('settings.serviceAccounts.createDialog.secret.title') }}
 				</N8nText>
-				<N8nText size="small" tag="div">
+				<N8nText step="xs" tag="div">
 					{{ i18n.baseText('settings.serviceAccounts.createDialog.secret.hint') }}
 				</N8nText>
 			</N8nCallout>
@@ -93,15 +93,15 @@ const tokenEndpoint = computed(() => `${rootStore.urlBaseEditor.replace(/\/$/, '
 			</N8nInputLabel>
 			<dl :class="$style.details">
 				<dt>
-					<N8nText size="small" color="text-base">{{
+					<N8nText step="xs" color="text-base">{{
 						i18n.baseText('settings.serviceAccounts.createDialog.grantType')
 					}}</N8nText>
 				</dt>
 				<dd>
-					<N8nText size="small" color="text-dark" :class="$style.mono">client_credentials</N8nText>
+					<N8nText step="xs" color="text-dark" :class="$style.mono">client_credentials</N8nText>
 				</dd>
 			</dl>
-			<N8nText size="small" color="text-light">
+			<N8nText step="xs" color="text-light">
 				{{ i18n.baseText('settings.serviceAccounts.createDialog.resourceHint') }}
 			</N8nText>
 		</N8nDialogBody>
