@@ -37,7 +37,14 @@ const toast = useToast();
 const i18n = useI18n();
 
 // The PATCH replaces all events. Use the version that supplied the list when this dialog opened.
-const { id, projectId, draftVersionId, events = [] } = props.server;
+const { id, projectId, draftVersionId, events = [], publishState } = props.server;
+const published = publishState.status === 'published';
+// An event in a published server with no pending changes can be sent now.
+const hint = !props.event
+	? 'mcpServers.events.hint.add'
+	: published && !publishState.hasPendingChanges
+		? 'mcpServers.events.hint.send'
+		: 'mcpServers.events.hint.publish';
 const name = ref(props.event?.name ?? '');
 const description = ref(props.event?.description ?? '');
 const saving = ref(false);
@@ -52,6 +59,21 @@ const nameError = computed(() => {
 		return i18n.baseText('mcpServers.events.name.duplicate');
 	}
 	return '';
+});
+/** A Send MCP Event node keeps the event name, so a published rename stops it. */
+const renamed = computed(
+	() => published && !!props.event && !!name.value && name.value !== props.event.name,
+);
+const nameHelp = computed(() => {
+	if (name.value && nameError.value) return { text: nameError.value, color: 'danger' as const };
+	if (renamed.value) {
+		const interpolate = { name: props.event?.name ?? '' };
+		return {
+			text: i18n.baseText('mcpServers.events.name.renamed', { interpolate }),
+			color: 'warning' as const,
+		};
+	}
+	return { text: i18n.baseText('mcpServers.events.name.hint'), color: 'text-light' as const };
 });
 
 const filterTypes = [
@@ -78,12 +100,12 @@ function toFilter(row: ReturnType<typeof filterRow>): string | McpServerEventFil
 	if (type === original.type && values === original.allowedValues?.join(', ')) {
 		return { name, type, allowedValues: original.allowedValues };
 	}
-	if (!values.trim()) return type === 'string' ? name : { name, type };
-	const allowedValues = values.split(',').map((part) => {
-		const value = part.trim();
-		return type === 'number' && value ? Number(value) : value;
-	});
-	return { name, type, allowedValues };
+	const parts = values
+		.split(',')
+		.map((part) => part.trim())
+		.filter(Boolean);
+	if (!parts.length) return type === 'string' ? name : { name, type };
+	return { name, type, allowedValues: type === 'number' ? parts.map(Number) : parts };
 }
 
 const rows = ref((props.event?.filters ?? []).map(normalizeMcpServerEventFilter).map(filterRow));
@@ -96,6 +118,7 @@ const filterErrors = computed(() => {
 	const names = rows.value.map((row) => row.name.trim());
 	return names.map((field, index) => {
 		if (!field) return null;
+		if (field.includes('.')) return { name: i18n.baseText('mcpServers.events.filters.nested') };
 		if (!filterSchema.element.safeParse(field).success) {
 			return { name: i18n.baseText('mcpServers.events.filters.invalid') };
 		}
@@ -147,23 +170,18 @@ function submit() {
 <template>
 	<McpServerToolModalShell
 		open
-		show-back
 		:can-update="canUpdate"
 		:busy="saving"
-		:title="
-			canUpdate
-				? i18n.baseText(event ? 'mcpServers.events.edit' : 'mcpServers.events.workflow.title')
-				: name
-		"
+		size="2xlarge"
+		:title="event?.name ?? i18n.baseText('mcpServers.events.add')"
 		:aria-description="i18n.baseText('mcpServers.events.description')"
-		@back="emit('close')"
 		@update:open="!$event && emit('close')"
 	>
 		<template #titlePrefix>
 			<N8nIcon icon="workflow" :size="18" aria-hidden="true" />
 		</template>
 		<N8nCallout theme="secondary" icon="send">
-			{{ i18n.baseText('mcpServers.events.workflow.hint') }}
+			{{ i18n.baseText(hint) }}
 		</N8nCallout>
 		<N8nInputLabel
 			:label="i18n.baseText('mcpServers.events.name.label')"
@@ -174,6 +192,7 @@ function submit() {
 			<N8nInput
 				id="mcp-event-name"
 				v-model="name"
+				:class="$style.identifier"
 				:maxlength="64"
 				:disabled="disabled"
 				:placeholder="i18n.baseText('mcpServers.events.name.placeholder')"
@@ -182,10 +201,12 @@ function submit() {
 			/>
 			<N8nText
 				id="mcp-event-name-help"
+				tag="p"
+				:class="$style.fieldHint"
 				size="small"
-				:color="name && nameError ? 'danger' : 'text-light'"
+				:color="nameHelp.color"
 			>
-				{{ name && nameError ? nameError : i18n.baseText('mcpServers.events.name.hint') }}
+				{{ nameHelp.text }}
 			</N8nText>
 		</N8nInputLabel>
 		<N8nInputLabel
@@ -198,79 +219,92 @@ function submit() {
 				id="mcp-event-description"
 				v-model="description"
 				type="textarea"
+				:rows="3"
 				:maxlength="500"
 				:disabled="disabled"
 				:placeholder="canUpdate ? i18n.baseText('mcpServers.events.description.placeholder') : ''"
 				:aria-describedby="canUpdate ? 'mcp-event-description-help' : undefined"
 			/>
-			<N8nText v-if="canUpdate" id="mcp-event-description-help" size="small" color="text-light">
+			<N8nText
+				v-if="canUpdate"
+				id="mcp-event-description-help"
+				tag="p"
+				:class="$style.fieldHint"
+				size="small"
+				color="text-light"
+			>
 				{{ i18n.baseText('mcpServers.events.description.hint') }}
 			</N8nText>
 		</N8nInputLabel>
 		<section v-if="canUpdate || rows.length" :class="$style.filters">
 			<div :class="$style.title">
-				<N8nText size="small" bold>{{ i18n.baseText('mcpServers.events.filters') }}</N8nText>
+				<N8nText tag="h4" size="small" bold>
+					{{ i18n.baseText('mcpServers.events.filters') }}
+				</N8nText>
 				<N8nText size="small" color="text-light">{{ rows.length }}</N8nText>
 			</div>
 			<N8nText size="small" color="text-light">
 				{{ i18n.baseText('mcpServers.events.filters.hint') }}
 			</N8nText>
-			<N8nText v-if="rows.length" tag="div" size="small" :class="$style.row">
-				<span id="filter-name">{{ i18n.baseText('mcpServers.events.filters.name') }}</span>
-				<span id="filter-type">{{ i18n.baseText('mcpServers.events.filters.type') }}</span>
-				<span v-if="showValues" id="filter-values">
-					{{ i18n.baseText('mcpServers.events.filters.values') }}
-				</span>
-			</N8nText>
-			<div v-for="(row, index) in rows" :key="row.key" :class="$style.row">
-				<N8nInput
-					v-model="row.name"
-					size="small"
-					aria-labelledby="filter-name"
-					:autofocus="!row.name"
-					:aria-invalid="filterErrors[index]?.name ? 'true' : undefined"
-					:aria-describedby="filterErrors[index]?.name ? `filter-error-${index}` : undefined"
-					:disabled="disabled"
-					:maxlength="64"
-					:placeholder="i18n.baseText('mcpServers.events.filters.name.placeholder')"
-				/>
-				<N8nSelect2
-					v-model="row.type"
-					:items="filterTypes"
-					aria-labelledby="filter-type"
-					:disabled="disabled"
-				/>
-				<N8nInput
-					v-if="row.type !== 'boolean'"
-					v-model="row.values"
-					size="small"
-					aria-labelledby="filter-values"
-					:aria-invalid="filterErrors[index]?.values ? 'true' : undefined"
-					:aria-describedby="filterErrors[index]?.values ? `filter-error-${index}` : undefined"
-					:disabled="disabled"
-					:placeholder="
-						canUpdate ? i18n.baseText(`mcpServers.events.filters.${row.type}.placeholder`) : ''
-					"
-				/>
-				<N8nIconButton
-					v-if="canUpdate"
-					:class="$style.removeFilter"
-					icon="trash-2"
-					size="small"
-					variant="ghost"
-					:aria-label="i18n.baseText('mcpServers.events.filters.remove')"
-					:disabled="saving"
-					@click="rows.splice(index, 1)"
-				/>
-				<N8nText
-					v-if="filterErrors[index]"
-					:id="`filter-error-${index}`"
-					size="small"
-					color="danger"
-					:class="$style.error"
-				>
-					{{ filterErrors[index]?.name ?? filterErrors[index]?.values }}
+			<div v-if="rows.length" :class="$style.list">
+				<N8nText tag="div" size="small" :class="$style.row">
+					<span id="filter-name">{{ i18n.baseText('mcpServers.events.filters.name') }}</span>
+					<span id="filter-type">{{ i18n.baseText('mcpServers.events.filters.type') }}</span>
+					<span v-if="showValues" id="filter-values">
+						{{ i18n.baseText('mcpServers.events.filters.values') }}
+					</span>
 				</N8nText>
+				<div v-for="(row, index) in rows" :key="row.key" :class="$style.row">
+					<N8nInput
+						v-model="row.name"
+						:class="$style.identifier"
+						size="small"
+						aria-labelledby="filter-name"
+						:autofocus="!row.name"
+						:aria-invalid="filterErrors[index]?.name ? 'true' : undefined"
+						:aria-describedby="filterErrors[index]?.name ? `filter-error-${index}` : undefined"
+						:disabled="disabled"
+						:maxlength="64"
+						:placeholder="i18n.baseText('mcpServers.events.filters.name.placeholder')"
+					/>
+					<N8nSelect2
+						v-model="row.type"
+						:items="filterTypes"
+						aria-labelledby="filter-type"
+						:disabled="disabled"
+					/>
+					<N8nInput
+						v-if="row.type !== 'boolean'"
+						v-model="row.values"
+						size="small"
+						aria-labelledby="filter-values"
+						:aria-invalid="filterErrors[index]?.values ? 'true' : undefined"
+						:aria-describedby="filterErrors[index]?.values ? `filter-error-${index}` : undefined"
+						:disabled="disabled"
+						:placeholder="
+							canUpdate ? i18n.baseText(`mcpServers.events.filters.${row.type}.placeholder`) : ''
+						"
+					/>
+					<N8nIconButton
+						v-if="canUpdate"
+						:class="$style.removeFilter"
+						icon="trash-2"
+						size="small"
+						variant="ghost"
+						:aria-label="i18n.baseText('mcpServers.events.filters.remove')"
+						:disabled="saving"
+						@click="rows.splice(index, 1)"
+					/>
+					<N8nText
+						v-if="filterErrors[index]"
+						:id="`filter-error-${index}`"
+						size="small"
+						color="danger"
+						:class="$style.error"
+					>
+						{{ filterErrors[index]?.name ?? filterErrors[index]?.values }}
+					</N8nText>
+				</div>
 			</div>
 			<N8nText v-if="showValues && canUpdate" size="small" color="text-light">
 				{{ i18n.baseText('mcpServers.events.filters.values.hint') }}
@@ -321,6 +355,14 @@ function submit() {
 </template>
 
 <style lang="scss" module>
+.identifier :global(input) {
+	font-family: var(--font-family--monospace);
+}
+
+.fieldHint {
+	margin-block-start: var(--spacing--4xs);
+}
+
 .title {
 	display: flex;
 	align-items: center;
@@ -332,11 +374,21 @@ function submit() {
 	gap: var(--spacing--2xs);
 }
 
+.list {
+	border: var(--border);
+	border-radius: var(--radius);
+}
+
 .row {
 	display: grid;
+	padding: var(--spacing--2xs) var(--spacing--xs);
 	grid-template-columns: minmax(0, 1fr) 7rem minmax(0, 1.4fr) 2rem;
 	align-items: center;
 	gap: var(--spacing--2xs);
+
+	& + & {
+		border-top: var(--border);
+	}
 }
 
 .error {
@@ -349,5 +401,6 @@ function submit() {
 
 .addFilter {
 	justify-self: start;
+	margin-inline-start: calc(-1 * var(--spacing--2xs));
 }
 </style>

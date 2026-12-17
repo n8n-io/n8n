@@ -499,7 +499,7 @@ describe('McpServerContentsTab', () => {
 			api.getMcpServer.mockResolvedValue({ ...server([]), events: [event] });
 			await render();
 			await userEvent.click(await screen.findByRole('button', { name: event.name }));
-			const dialog = within(await screen.findByRole('dialog'));
+			const dialog = within(await screen.findByRole('dialog', { name: event.name }));
 			const name = dialog.getByLabelText('Event name');
 			const save = dialog.getByRole('button', { name: 'Save' });
 			expect(dialog.getByLabelText('Field name')).toHaveValue('region');
@@ -507,15 +507,21 @@ describe('McpServerContentsTab', () => {
 			await userEvent.type(name, 'order placed');
 			expect(save).toBeDisabled();
 			await userEvent.clear(name);
+			expect(dialog.getByText(/To send this event, use the Send MCP Event node/)).toBeVisible();
 			await userEvent.type(name, 'order.placed');
+			expect(dialog.getByText(/nodes that send “order.created” fail/)).toBeVisible();
 			await userEvent.click(dialog.getByRole('button', { name: 'Add filter' }));
 			const field = dialog.getAllByLabelText('Field name')[1];
 			expect(field).toHaveFocus();
 			expect(save).toBeDisabled();
-			for (const value of ['order.id', 'region']) {
+			for (const [value, error] of [
+				['order.id', /Nested fields are not supported/],
+				['region', /already has a filter/],
+			] as const) {
 				await userEvent.clear(field);
 				await userEvent.type(field, value);
 				expect(field).toBeInvalid();
+				expect(dialog.getByText(error)).toBeVisible();
 				expect(save).toBeDisabled();
 			}
 			await userEvent.click(dialog.getAllByRole('button', { name: 'Remove filter' })[1]);
@@ -538,7 +544,7 @@ describe('McpServerContentsTab', () => {
 			const dialog = within(await screen.findByRole('dialog'));
 			const values = dialog.getByLabelText(/Allowed values/);
 			const save = dialog.getByRole('button', { name: 'Save' });
-			for (const input of ['1,,2', '1, 1.0', '1a', 'Infinity']) {
+			for (const input of ['1, 1.0', '1a', 'Infinity']) {
 				await userEvent.clear(values);
 				await userEvent.type(values, input);
 				expect(save).toBeDisabled();
@@ -571,12 +577,14 @@ describe('McpServerContentsTab', () => {
 			});
 		});
 
-		it('returns to Build without saving when the user goes back from Add event', async () => {
+		it('returns to Build without saving when the user cancels Add event', async () => {
 			api.getMcpServer.mockResolvedValue(server([]));
 			await render();
 			await userEvent.click(await screen.findByRole('button', { name: 'Add event' }));
-			const dialog = within(await screen.findByRole('dialog'));
-			await userEvent.click(dialog.getByRole('button', { name: 'Back' }));
+			const dialog = within(await screen.findByRole('dialog', { name: 'Add event' }));
+			expect(dialog.getByText(/After you add this event, publish the server/)).toBeVisible();
+			expect(dialog.queryByRole('button', { name: 'Back' })).not.toBeInTheDocument();
+			await userEvent.click(dialog.getByRole('button', { name: 'Cancel' }));
 			expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
 			expect(screen.getByRole('button', { name: 'Add event' })).toBeEnabled();
 			expect(api.updateMcpServer).not.toHaveBeenCalled();
@@ -629,7 +637,8 @@ describe('McpServerContentsTab', () => {
 				await userEvent.click(add);
 				await userEvent.type(dialog.getAllByLabelText('Field name')[index], field);
 			}
-			await userEvent.type(dialog.getAllByLabelText(/Allowed values/)[1], 'EU, US');
+			// An empty entry, such as after a trailing comma, is not a value.
+			await userEvent.type(dialog.getAllByLabelText(/Allowed values/)[1], 'EU, US,');
 			await userEvent.click(dialog.getAllByRole('combobox')[2]);
 			await userEvent.click(await screen.findByRole('option', { name: 'Number' }));
 			await userEvent.type(dialog.getAllByLabelText(/Allowed values/)[2], '0, 2.5');

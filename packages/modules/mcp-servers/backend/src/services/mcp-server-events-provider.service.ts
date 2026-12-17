@@ -1,4 +1,9 @@
-import { mcpServerSchema } from '@n8n/api-types';
+import {
+	describeMcpServerEventFilter,
+	mcpServerSchema,
+	normalizeMcpServerEventFilter,
+	type McpServerEventDefinition,
+} from '@n8n/api-types';
 import { WorkflowProjectService } from '@n8n/backend-services';
 import { DbLock, DbLockService } from '@n8n/db';
 import { Service } from '@n8n/di';
@@ -35,6 +40,18 @@ function parsePayload(value: unknown) {
 
 const isServerId = (id: string) => mcpServerSchema.shape.id.safeParse(id).success;
 
+/** A subscriber that filters by a field gets the event only if the payload has a matching value. */
+function filterWarnings({ filters }: McpServerEventDefinition, data: Record<string, unknown>) {
+	return filters.map(normalizeMcpServerEventFilter).flatMap(({ name, type, allowedValues }) => {
+		if (!Object.hasOwn(data, name)) return [`The payload has no "${name}" field.`];
+		if (typeof data[name] !== type) return [`"${name}" must be a ${type}.`];
+		if (allowedValues && !new Set<unknown>(allowedValues).has(data[name])) {
+			return [`"${name}" must be one of: ${allowedValues.join(', ')}.`];
+		}
+		return [];
+	});
+}
+
 /** The Send MCP Event node can only use published events in the workflow project. */
 @Service()
 export class McpServerEventsProvider implements McpEventsProvider {
@@ -68,7 +85,14 @@ export class McpServerEventsProvider implements McpEventsProvider {
 		if (!(await this.gate.isEnabled()) || !isServerId(serverId)) return [];
 		const project = await this.projectOf(workflow, projectId);
 		const server = await this.servers.findPublishedInProject(project, serverId);
-		return server?.events?.map(({ name, description }) => ({ name, description })) ?? [];
+		return (
+			server?.events?.map(({ name, description, filters }) => ({
+				name,
+				description: filters.length
+					? `${description} Filter fields: ${filters.map(describeMcpServerEventFilter).join(', ')}.`.trim()
+					: description,
+			})) ?? []
+		);
 	}
 
 	async send(
@@ -112,7 +136,13 @@ export class McpServerEventsProvider implements McpEventsProvider {
 					},
 					ctx,
 				);
-				return { eventId: String(id), eventName: event.name, serverId: server.id };
+				const warnings = filterWarnings(event, data);
+				return {
+					eventId: String(id),
+					eventName: event.name,
+					serverId: server.id,
+					...(warnings.length && { warnings }),
+				};
 			},
 			{ subKey },
 		);

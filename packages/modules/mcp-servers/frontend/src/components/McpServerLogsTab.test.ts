@@ -153,6 +153,8 @@ describe('McpServerLogsTab', () => {
 		expect(api.listMcpServerEventOccurrences).not.toHaveBeenCalled();
 		await userEvent.click(screen.getByText('Events'));
 		expect(await screen.findAllByText('order.created')).toHaveLength(2);
+		expect(screen.getByRole('columnheader', { name: 'Sent' })).toBeInTheDocument();
+		expect(screen.getByText(/Logs do not show which clients got an event/)).toBeInTheDocument();
 		expect(screen.queryByText('get_pipeline')).not.toBeInTheDocument();
 		expect(screen.getByRole('link', { name: 'View execution' })).toHaveAttribute(
 			'href',

@@ -369,6 +369,7 @@ export class McpServersService {
 			const readable = canRead(server.projectId);
 			return {
 				...toResponse(server, project),
+				...(readable && server.events?.length && { events: server.events }),
 				toolCount: readable ? (toolCounts.get(server.versionId) ?? 0) : null,
 				fileCount: readable ? (fileCounts.get(server.id) ?? 0) : null,
 				connectionCount: readable ? (connectionCounts.get(server.id) ?? 0) : null,

@@ -381,6 +381,13 @@ export function normalizeMcpServerEventFilter(
 	return typeof filter === 'string' ? { name: filter, type: 'string' } : filter;
 }
 
+/** A filter as text: `severity (low, high)`, `retries (number)`, or `service`. */
+export function describeMcpServerEventFilter(filter: string | McpServerEventFilter): string {
+	const { name, type, allowedValues } = normalizeMcpServerEventFilter(filter);
+	if (allowedValues) return `${name} (${allowedValues.join(', ')})`;
+	return type === 'string' ? name : `${name} (${type})`;
+}
+
 /** The ID of an event stays the same across versions, also when its name changes. */
 export const mcpServerEventDefinitionSchema = z.object({
 	id: z.uuid(),

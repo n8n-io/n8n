@@ -300,6 +300,9 @@ defineExpose({ reload });
 		</div>
 
 		<template v-if="showEvents">
+			<N8nText v-if="eventRows.length && !eventLoadFailed" tag="p" size="small" color="text-light">
+				{{ i18n.baseText('mcpServers.logs.events.hint') }}
+			</N8nText>
 			<N8nLoading2 v-if="loadingEvents && !eventRows.length" :rows="4" />
 			<N8nEmptyState
 				v-else-if="eventLoadFailed"
@@ -310,13 +313,13 @@ defineExpose({ reload });
 				v-else-if="!eventRows.length"
 				:icon="{ type: 'icon', value: 'bell' }"
 				:heading="i18n.baseText('mcpServers.logs.events.empty')"
-				:description="i18n.baseText('mcpServers.events.hint')"
+				:description="i18n.baseText('mcpServers.logs.events.empty.description')"
 			/>
 			<N8nTableBase v-else>
 				<thead>
 					<tr>
 						<th>{{ i18n.baseText('mcpServers.logs.column.event') }}</th>
-						<th>{{ i18n.baseText('mcpServers.logs.column.published') }}</th>
+						<th>{{ i18n.baseText('mcpServers.logs.column.sent') }}</th>
 						<th>{{ i18n.baseText('mcpServers.logs.column.execution') }}</th>
 					</tr>
 				</thead>

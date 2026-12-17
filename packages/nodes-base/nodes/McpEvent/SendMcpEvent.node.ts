@@ -37,6 +37,7 @@ export class SendMcpEvent implements INodeType {
 				default: { mode: 'list', value: '' },
 				required: true,
 				description: 'The MCP server in this project that publishes the event',
+				hint: 'The list shows only published servers with events in this project',
 				modes: [
 					{
 						displayName: 'From List',
@@ -56,7 +57,7 @@ export class SendMcpEvent implements INodeType {
 				],
 			},
 			{
-				displayName: 'Event Type Name or ID',
+				displayName: 'Event Name or ID',
 				name: 'event',
 				type: 'options',
 				typeOptions: {
@@ -66,7 +67,7 @@ export class SendMcpEvent implements INodeType {
 				default: '',
 				required: true,
 				description:
-					'The event name identifies the published event type on this server. Choose from the list, or specify an ID using an <a href="https://docs.n8n.io/code/expressions/">expression</a>.',
+					'The published event to send. Subscribers can filter by the fields that the list shows for each event. Choose from the list, or specify an ID using an <a href="https://docs.n8n.io/code/expressions/">expression</a>.',
 			},
 			{
 				displayName:
@@ -133,6 +134,7 @@ export class SendMcpEvent implements INodeType {
 	async execute(this: IExecuteFunctions): Promise<INodeExecutionData[][]> {
 		const items = this.getInputData();
 		const returnData: INodeExecutionData[] = [];
+		const warnings = new Set<string>();
 
 		for (let itemIndex = 0; itemIndex < items.length; itemIndex++) {
 			const pairedItem = { item: itemIndex };
@@ -161,6 +163,7 @@ export class SendMcpEvent implements INodeType {
 					});
 				}
 				const sent = await this.helpers.sendMcpEvent({ serverId, eventName, data });
+				sent.warnings?.forEach((warning) => warnings.add(warning));
 				returnData.push({ json: sent, pairedItem });
 			} catch (error) {
 				if (this.continueOnFail()) {
@@ -172,6 +175,13 @@ export class SendMcpEvent implements INodeType {
 			}
 		}
 
+		if (warnings.size) {
+			this.addExecutionHints({
+				message: `Subscribers that filter by these fields do not get the event. ${[...warnings].join(' ')}`,
+				type: 'warning',
+				location: 'outputPane',
+			});
+		}
 		return [returnData];
 	}
 }

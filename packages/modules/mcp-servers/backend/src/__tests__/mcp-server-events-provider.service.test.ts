@@ -50,10 +50,10 @@ describe('McpServerEventsProvider', () => {
 		expect(servers.listInProjects).toHaveBeenCalledWith(['project-1'], 'published');
 	});
 
-	it('returns the names and descriptions of the published events in the execution project', async () => {
+	it('returns the published events of the execution project with their filter fields', async () => {
 		const { provider, servers } = setup();
 		expect(await provider.listEventTypes(workflow, serverId, 'project-2')).toEqual([
-			{ name: 'order.created', description: 'New order' },
+			{ name: 'order.created', description: 'New order Filter fields: region.' },
 		]);
 		expect(servers.findPublishedInProject).toHaveBeenCalledWith('project-2', serverId);
 	});
@@ -75,6 +75,29 @@ describe('McpServerEventsProvider', () => {
 			},
 			ctx,
 		);
+	});
+
+	it('sends the event and warns about each filter field that the payload does not satisfy', async () => {
+		const { provider, servers, events } = setup();
+		const filters = [
+			'region',
+			{ name: 'priority', type: 'number' as const, allowedValues: [1, 2] },
+			{ name: 'urgent', type: 'boolean' as const },
+			{ name: 'tier', type: 'string' as const, allowedValues: ['gold'] },
+		];
+		servers.findPublishedInProject.mockResolvedValue(
+			mock<McpServerRecord>({ id: serverId, events: [{ ...event, filters }] }),
+		);
+		const data = { priority: 3, urgent: 'yes', tier: 'gold' };
+
+		const sent = await provider.send(workflow, { ...input, data }, {});
+
+		expect(sent.warnings).toEqual([
+			'The payload has no "region" field.',
+			'"priority" must be one of: 1, 2.',
+			'"urgent" must be a boolean.',
+		]);
+		expect(events.append).toHaveBeenCalledOnce();
 	});
 
 	it('hides both pickers and rejects sends while the feature is off', async () => {

@@ -152,7 +152,8 @@ describe('McpServerShareView', () => {
 			await renderPage();
 			expect(screen.getByText('order.created')).toBeInTheDocument();
 			expect(screen.getByText('New order')).toBeInTheDocument();
-			expect(screen.getByText('Filters: region, priority')).toBeInTheDocument();
+			expect(screen.getByText('Filter fields: region, priority (1, 2)')).toBeInTheDocument();
+			expect(screen.getByText(/ask your AI client to subscribe to it by name/)).toBeInTheDocument();
 			expect(screen.queryByTestId('mcp-share-tools')).not.toBeInTheDocument();
 		});
 

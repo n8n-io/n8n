@@ -107,6 +107,27 @@ describe('Send MCP Event', () => {
 		expect(sendMcpEvent).not.toHaveBeenCalled();
 	});
 
+	it('shows each filter warning once when several items do not satisfy a filter field', async () => {
+		const { context, sendMcpEvent } = setup({ payloadMode: 'item' });
+		context.getInputData.mockReturnValue([{ json: { id: 1 } }, { json: { id: 2 } }]);
+		sendMcpEvent.mockResolvedValue({
+			eventId: 'event-1',
+			eventName: 'order.created',
+			serverId: 'server-1',
+			warnings: ['The payload has no "region" field.'],
+		});
+
+		const [result] = await node.execute.call(context);
+
+		expect(result).toHaveLength(2);
+		expect(context.addExecutionHints).toHaveBeenCalledExactlyOnceWith(
+			expect.objectContaining({
+				message:
+					'Subscribers that filter by these fields do not get the event. The payload has no "region" field.',
+			}),
+		);
+	});
+
 	it('sends only the custom JSON by default and returns the event identifiers', async () => {
 		const { context, sendMcpEvent } = setup({ payload: '{"orderId":42}' });
 

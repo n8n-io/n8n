@@ -46,8 +46,11 @@ const connectionsLabel = computed(() => {
 
 const hasTools = computed(() => (props.server.toolCount ?? 0) > 0);
 const fileCount = computed(() => props.server.fileCount ?? 0);
-/** The server serves nothing yet: no tool and no file. Unknown counts show nothing. */
-const isEmpty = computed(() => props.server.toolCount === 0 && fileCount.value === 0);
+const eventCount = computed(() => props.server.events?.length ?? 0);
+/** The server serves nothing yet: no tool, file, or event. Unknown counts show nothing. */
+const isEmpty = computed(
+	() => props.server.toolCount === 0 && fileCount.value === 0 && eventCount.value === 0,
+);
 const filesLabel = computed(() =>
 	i18n.baseText('mcpServers.card.files', {
 		interpolate: { count: String(fileCount.value) },
@@ -107,7 +110,7 @@ function onAction(action: CardAction) {
 			<template #footer>
 				<div :class="$style.footer">
 					<div :class="$style.footerRow">
-						<div v-if="hasTools || fileCount > 0" :class="$style.contents">
+						<div v-if="hasTools || fileCount > 0 || eventCount > 0" :class="$style.contents">
 							<div v-if="hasTools" :class="$style.pill" @click.stop.prevent>
 								<McpServerItemsPill
 									:server="{ ...server, toolCount: server.toolCount ?? 0 }"
@@ -121,6 +124,19 @@ function onAction(action: CardAction) {
 								data-test-id="mcp-server-card-files"
 							>
 								{{ filesLabel }}
+							</N8nText>
+							<N8nText
+								v-if="eventCount > 0"
+								size="xsmall"
+								color="text-light"
+								data-test-id="mcp-server-card-events"
+							>
+								{{
+									i18n.baseText('mcpServers.card.events', {
+										interpolate: { count: String(eventCount) },
+										adjustToNumber: eventCount,
+									})
+								}}
 							</N8nText>
 						</div>
 						<N8nText

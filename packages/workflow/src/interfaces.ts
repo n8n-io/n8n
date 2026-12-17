@@ -1351,6 +1351,8 @@ export type McpEventSendResult = {
 	eventId: string;
 	eventName: string;
 	serverId: string;
+	/** Filter fields of the event that the payload does not satisfy. The event is still sent. */
+	warnings?: string[];
 };
 
 export type McpEventsProvider = {

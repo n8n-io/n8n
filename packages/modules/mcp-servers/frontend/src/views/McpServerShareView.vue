@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import {
 	mcpServerSlugSchema,
-	normalizeMcpServerEventFilter,
+	describeMcpServerEventFilter,
 	type McpServerShare,
 	type McpServerShareClickClient,
 	type McpServerShareClickMethod,
@@ -208,6 +208,9 @@ function onPublicClick(payload: {
 
 				<section v-if="share.canConnect && share.events?.length" :class="$style.section">
 					<N8nText tag="h2" step="md" bold>{{ i18n.baseText('mcpServers.events.title') }}</N8nText>
+					<N8nText tag="p" size="small" color="text-light">
+						{{ i18n.baseText('mcpServers.share.events.hint') }}
+					</N8nText>
 					<div v-for="event in share.events" :key="event.id" :class="$style.tool">
 						<N8nText size="small" :class="$style.toolName">{{ event.name }}</N8nText>
 						<div>
@@ -218,9 +221,7 @@ function onPublicClick(payload: {
 								{{
 									i18n.baseText('mcpServers.share.events.filters', {
 										interpolate: {
-											fields: event.filters
-												.map((filter) => normalizeMcpServerEventFilter(filter).name)
-												.join(', '),
+											fields: event.filters.map(describeMcpServerEventFilter).join(', '),
 										},
 									})
 								}}
