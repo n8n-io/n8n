@@ -24,8 +24,15 @@ describe('LeasedTriggerWiring', () => {
 		wiring = new LeasedTriggerWiring(logger, activator, leaseService, holder, source, registrar);
 	});
 
-	it('registers the workflow-trigger kind with its holder and source, then sets the registrar', () => {
-		wiring.init();
+	it('sets the lease registrar on the activator', () => {
+		wiring.useLeaseRegistrar();
+
+		expect(activator.setAsyncTriggerRegistrar).toHaveBeenCalledExactlyOnceWith(registrar);
+		expect(leaseService.registerKind).not.toHaveBeenCalled();
+	});
+
+	it('registers the workflow-trigger kind with its holder and source', () => {
+		wiring.registerLeaseKind();
 
 		expect(leaseService.registerKind).toHaveBeenCalledExactlyOnceWith({
 			name: 'workflow-trigger',
@@ -33,23 +40,19 @@ describe('LeasedTriggerWiring', () => {
 			handler: holder,
 			source,
 		});
-		expect(activator.setAsyncTriggerRegistrar).toHaveBeenCalledExactlyOnceWith(registrar);
-		expect(leaseService.registerKind.mock.invocationCallOrder[0]).toBeLessThan(
-			activator.setAsyncTriggerRegistrar.mock.invocationCallOrder[0],
-		);
+		expect(activator.setAsyncTriggerRegistrar).not.toHaveBeenCalled();
 	});
 
 	it('logs a warning and does not throw when the kind registration rejects', async () => {
 		const error = new Error('registration failed');
 		leaseService.registerKind.mockRejectedValue(error);
 
-		expect(() => wiring.init()).not.toThrow();
+		expect(() => wiring.registerLeaseKind()).not.toThrow();
 		await vi.waitFor(() => {
 			expect(logger.warn).toHaveBeenCalledExactlyOnceWith(
 				'Failed to register the workflow trigger lease kind',
 				{ error },
 			);
 		});
-		expect(activator.setAsyncTriggerRegistrar).toHaveBeenCalledExactlyOnceWith(registrar);
 	});
 });

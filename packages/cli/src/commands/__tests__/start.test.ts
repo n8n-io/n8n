@@ -441,7 +441,7 @@ describe('Start - AuthRolesService initialization', () => {
 			start.log = vi.fn();
 		});
 
-		it('should wire the leased triggers after crash-loop recovery and before the outbox consumer when the durable-leases module is active', async () => {
+		it('should set the lease registrar before the server starts and register the lease kind after crash-loop recovery', async () => {
 			const isActive = vi.fn().mockReturnValue(true);
 			// @ts-expect-error - Accessing protected property for testing
 			start.moduleRegistry = { initModules: vi.fn().mockResolvedValue(undefined), isActive };
@@ -449,12 +449,15 @@ describe('Start - AuthRolesService initialization', () => {
 			await start.run();
 
 			expect(isActive).toHaveBeenCalledWith('durable-leases');
-			expect(leasedTriggerWiring.init).toHaveBeenCalledTimes(1);
-			expect(leasedTriggerWiring.init.mock.invocationCallOrder[0]).toBeGreaterThan(
-				crashLoopRecovery.recover.mock.invocationCallOrder[0],
+			expect(leasedTriggerWiring.useLeaseRegistrar).toHaveBeenCalledTimes(1);
+			// @ts-expect-error - Accessing protected property for testing
+			const serverStart = vi.mocked(start.server.start);
+			expect(leasedTriggerWiring.useLeaseRegistrar.mock.invocationCallOrder[0]).toBeLessThan(
+				serverStart.mock.invocationCallOrder[0],
 			);
-			expect(leasedTriggerWiring.init.mock.invocationCallOrder[0]).toBeLessThan(
-				outboxConsumer.init.mock.invocationCallOrder[0],
+			expect(leasedTriggerWiring.registerLeaseKind).toHaveBeenCalledTimes(1);
+			expect(leasedTriggerWiring.registerLeaseKind.mock.invocationCallOrder[0]).toBeGreaterThan(
+				crashLoopRecovery.recover.mock.invocationCallOrder[0],
 			);
 		});
 
@@ -466,7 +469,8 @@ describe('Start - AuthRolesService initialization', () => {
 			await start.run();
 
 			expect(isActive).toHaveBeenCalledWith('durable-leases');
-			expect(leasedTriggerWiring.init).not.toHaveBeenCalled();
+			expect(leasedTriggerWiring.useLeaseRegistrar).not.toHaveBeenCalled();
+			expect(leasedTriggerWiring.registerLeaseKind).not.toHaveBeenCalled();
 			expect(outboxConsumer.init).toHaveBeenCalledTimes(1);
 		});
 	});

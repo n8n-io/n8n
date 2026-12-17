@@ -87,7 +87,8 @@ beforeAll(async () => {
 	const leaseService = mock<DurableLeaseService>();
 	leaseService.registerKind.mockResolvedValue(undefined);
 	Container.set(DurableLeaseService, leaseService);
-	Container.get(LeasedTriggerWiring).init();
+	Container.get(LeasedTriggerWiring).useLeaseRegistrar();
+	Container.get(LeasedTriggerWiring).registerLeaseKind();
 
 	consumer = Container.get(WorkflowPublicationOutboxConsumer);
 	activeWorkflowManager = Container.get(ActiveWorkflowManager);

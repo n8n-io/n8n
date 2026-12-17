@@ -23,7 +23,13 @@ export class LeasedTriggerWiring {
 		this.logger = this.logger.scoped('workflow-activation');
 	}
 
-	init(): void {
+	/** Sends the leased trigger nodes to the lease registrar on every later activation and deactivation. */
+	useLeaseRegistrar(): void {
+		this.activator.setAsyncTriggerRegistrar(this.registrar);
+	}
+
+	/** Registers the workflow-trigger lease kind, so that this main can claim and hold leased triggers. */
+	registerLeaseKind(): void {
 		// Not awaited: a slow or failed kind registration must not block or fail startup.
 		this.leaseService
 			.registerKind({
@@ -36,6 +42,5 @@ export class LeasedTriggerWiring {
 					error: ensureError(error),
 				});
 			});
-		this.activator.setAsyncTriggerRegistrar(this.registrar);
 	}
 }
