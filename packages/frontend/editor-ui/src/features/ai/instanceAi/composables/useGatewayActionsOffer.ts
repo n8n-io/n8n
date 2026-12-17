@@ -8,6 +8,11 @@ import { useGatewayCreditsAdoptionNudgesStore } from '@/experiments/gatewayCredi
 import { getAgent } from '@/features/agents/composables/useAgentApi';
 import type { ArtifactTurn } from '@/features/ai/instanceAi/artifactTurns';
 import {
+	getLatestBuildResult,
+	getLatestWorkflowSetupResult,
+	getLatestWorkflowUpdateResult,
+} from '@/features/ai/instanceAi/canvasPreview.utils';
+import {
 	agentChangeOf,
 	agentToOfferNodes,
 	getGatewayActionsOffer,
@@ -21,6 +26,8 @@ export interface UseGatewayActionsOfferOptions {
 	/** The latest user message, which the offer matches against the action tags. */
 	requestText: MaybeRefOrGetter<string>;
 	isStreaming: MaybeRefOrGetter<boolean>;
+	/** The composer's send limits. "Add N tools" sends a message past the composer. */
+	canSend: MaybeRefOrGetter<boolean>;
 	/** Slugs of the actions the user moved into the prompt input. */
 	attachedSlugs: MaybeRefOrGetter<readonly string[]>;
 	/** Slugs of the actions the user picked in the @ menu for this draft. */
@@ -41,6 +48,14 @@ function latestTargetIn(turns: readonly ArtifactTurn[]): OfferTarget | null {
 		}
 	}
 	return null;
+}
+
+function changedWorkflow(turns: readonly ArtifactTurn[]): boolean {
+	return (
+		getLatestBuildResult(turns) !== undefined ||
+		getLatestWorkflowUpdateResult(turns) !== undefined ||
+		getLatestWorkflowSetupResult(turns) !== undefined
+	);
 }
 
 function hasFailedAgentCall(turns: readonly ArtifactTurn[]): boolean {
@@ -77,10 +92,11 @@ export function useGatewayActionsOffer(options: UseGatewayActionsOfferOptions) {
 		return turns.slice(turns.findLastIndex((turn) => turn.role === 'user') + 1);
 	});
 	const replyTarget = computed(() => latestTargetIn(replyTurns.value));
-	// Under a reply that only answers, the offer is for what the thread built last.
+	// Under a reply that only answers, the offer is for the Agent the thread built last.
+	// A reply that changed a workflow is about that workflow, not about an earlier Agent.
 	const target = computed(() => {
 		if (replyTarget.value) return replyTarget.value;
-		if (replyTurns.value.length === 0) return null;
+		if (replyTurns.value.length === 0 || changedWorkflow(replyTurns.value)) return null;
 		return latestTargetIn(toValue(options.artifactTurns));
 	});
 	// An Agent build has no run of its own, so it counts unless a test call of the
@@ -90,6 +106,7 @@ export function useGatewayActionsOffer(options: UseGatewayActionsOfferOptions) {
 		() =>
 			adoptionNudgesStore.isInExperiment &&
 			!toValue(options.isStreaming) &&
+			toValue(options.canSend) &&
 			targetWorks.value &&
 			settingsStore.isAiGatewayEnabled,
 	);

@@ -72,8 +72,11 @@ const agent = (config: Record<string, unknown>) => ({ name: 'Research assistant'
 // Each test stops its scope, so a watcher of an earlier test cannot call the mocks.
 let scope: EffectScope | undefined;
 
-function setup(options: { isStreaming?: boolean; attachedSlugs?: string[] } = {}) {
+function setup(
+	options: { isStreaming?: boolean; canSend?: boolean; attachedSlugs?: string[] } = {},
+) {
 	const isStreaming = ref(options.isStreaming ?? false);
+	const canSend = ref(options.canSend ?? true);
 	const attachedSlugs = ref(options.attachedSlugs ?? []);
 	const artifactTurns = ref<ArtifactTurn[]>(agentReply);
 	const requestText = ref('Send me the news every morning');
@@ -84,6 +87,7 @@ function setup(options: { isStreaming?: boolean; attachedSlugs?: string[] } = {}
 			artifactTurns,
 			requestText,
 			isStreaming,
+			canSend,
 			attachedSlugs,
 			hiddenSlugs,
 		}),
@@ -176,9 +180,14 @@ describe('useGatewayActionsOffer', () => {
 	it.each<[string, () => void]>([
 		['while the run is going', () => {}],
 		['when Gateway credits are off', () => (settings.isAiGatewayEnabled = false)],
+		// "Add N tools" sends a message, so the card follows the composer's send limits.
+		['when the composer cannot send', () => {}],
 	])('loads nothing %s', async (name, arrange) => {
 		arrange();
-		const { offer } = setup({ isStreaming: name === 'while the run is going' });
+		const { offer } = setup({
+			isStreaming: name === 'while the run is going',
+			canSend: name !== 'when the composer cannot send',
+		});
 		await flushPromises();
 
 		expect(offer.value).toBeNull();
@@ -350,6 +359,21 @@ describe('useGatewayActionsOffer', () => {
 		});
 
 		// Most answers name no task: they must not cost a wallet or Agent request.
+		// That reply is about the workflow, so an earlier Agent of the thread is not the target.
+		it('offers nothing when the reply changed a workflow', async () => {
+			getAgent.mockResolvedValue(agent({ instructions: 'Answer support questions' }));
+			const { offer, artifactTurns, requestText } = setup();
+			artifactTurns.value = [
+				...agentReply,
+				turn('user', 'question'),
+				turn('assistant', 'build-reply', [workflowBuild]),
+			];
+			requestText.value = 'Build a workflow that gets the news';
+			await flushPromises();
+
+			expect(offer.value).toBeNull();
+		});
+
 		it('loads nothing more when the question names no task', async () => {
 			const { offer, artifactTurns, requestText } = setup();
 			await flushPromises();
