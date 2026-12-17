@@ -58,6 +58,24 @@ describe('N8nSettingsPageHeader', () => {
 		expect(screen.queryByTestId('settings-page-header-actions')).not.toBeInTheDocument();
 	});
 
+	// Some pages style the description with `header > p`, so the slots must not wrap it.
+	it.each([
+		['without side slots', {}],
+		[
+			'with leading and actions slots',
+			{ leading: '<span>Icon</span>', actions: '<button>More</button>' },
+		],
+	])('keeps the title and the description as direct children of the header %s', (_, slots) => {
+		const { container } = render(N8nSettingsPageHeader, {
+			props: { title: 'Deploy bot', description: 'Deploys workflows.', showDocsLink: false },
+			slots,
+		});
+
+		const header = container.querySelector('header');
+		expect(header?.querySelector(':scope > p')).toHaveTextContent('Deploys workflows.');
+		expect(header?.querySelector(':scope > h1')).toHaveTextContent('Deploy bot');
+	});
+
 	it('renders no leading wrapper without the leading slot', () => {
 		render(N8nSettingsPageHeader, { props: { title: 'This instance', showDocsLink: false } });
 

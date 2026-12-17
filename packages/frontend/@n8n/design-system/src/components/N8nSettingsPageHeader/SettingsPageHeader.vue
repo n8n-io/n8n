@@ -54,6 +54,13 @@ const slots = defineSlots<SettingsPageHeaderSlots>();
 const { t } = useI18n();
 
 const hasDescription = computed(() => Boolean(props.description || slots.description));
+const showDescriptionRow = computed(() => hasDescription.value || props.showDocsLink);
+/**
+ * With a leading or an actions slot, the header is a grid with these in the side columns. The
+ * title and the description stay direct children of the header in both layouts, because some
+ * pages select them with `header > p`.
+ */
+const hasSideContent = computed(() => Boolean(slots.leading || slots.actions));
 
 // `??` rather than `||`: an explicit empty leading text is a valid way to drop the lead-in.
 const resolvedDocsLabel = computed(() => props.docsLabel ?? t('settingsPageHeader.docsLabel'));
@@ -78,45 +85,49 @@ if (import.meta.env.DEV) {
 </script>
 
 <template>
-	<header :class="$style.header">
+	<header
+		:class="[
+			$style.header,
+			hasSideContent && $style.withSideContent,
+			hasSideContent && showDescriptionRow && $style.twoRows,
+		]"
+	>
 		<div v-if="slots.leading" :class="$style.leading" data-test-id="settings-page-header-leading">
 			<slot name="leading" />
 		</div>
-		<div :class="$style.text">
-			<div v-if="slots.titleTrailing" :class="$style.titleRow">
-				<N8nText :tag="headingTag" :class="$style.title" step="xl" color="text-dark">
-					{{ title }}
-				</N8nText>
-				<slot name="titleTrailing" />
-			</div>
-			<N8nText v-else :tag="headingTag" :class="$style.title" step="xl" color="text-dark">
+		<div v-if="slots.titleTrailing" :class="$style.titleRow">
+			<N8nText :tag="headingTag" :class="$style.title" step="xl" color="text-dark">
 				{{ title }}
 			</N8nText>
-			<p v-if="hasDescription || showDocsLink" :class="$style.description">
-				<slot name="description">
-					<N8nText v-if="description" size="medium" color="text-base">{{ description }}</N8nText>
-				</slot>
-				<!--
+			<slot name="titleTrailing" />
+		</div>
+		<N8nText v-else :tag="headingTag" :class="$style.title" step="xl" color="text-dark">
+			{{ title }}
+		</N8nText>
+		<p v-if="showDescriptionRow" :class="$style.description">
+			<slot name="description">
+				<N8nText v-if="description" size="medium" color="text-base">{{ description }}</N8nText>
+			</slot>
+			<!--
 				The separating space sits OUTSIDE the nowrap docs phrase so the whole "leading copy +
 				link + icon" can wrap to the next line as a single unit; only added after a description.
 				The link sits inside the N8nText so it inherits the description's font and line height.
 			-->
-				<template v-if="showDocsLink"
-					>{{ hasDescription ? ' ' : ''
-					}}<N8nText size="medium" color="text-base" :class="$style.docsPhrase"
-						>{{ resolvedDocsLeadingText
-						}}<N8nExternalLink
-							inline
-							size="small"
-							:href="docsUrl || undefined"
-							:disabled="docsUrl ? undefined : true"
-							data-test-id="settings-page-header-docs"
-							>{{ resolvedDocsLabel }}</N8nExternalLink
-						></N8nText
-					></template
-				>
-			</p>
-		</div>
+			<template v-if="showDocsLink"
+				>{{ hasDescription ? ' ' : ''
+				}}<N8nText size="medium" color="text-base" :class="$style.docsPhrase"
+					>{{ resolvedDocsLeadingText
+					}}<N8nExternalLink
+						inline
+						size="small"
+						:href="docsUrl || undefined"
+						:disabled="docsUrl ? undefined : true"
+						data-test-id="settings-page-header-docs"
+						>{{ resolvedDocsLabel }}</N8nExternalLink
+					></N8nText
+				></template
+			>
+		</p>
 		<div v-if="slots.actions" :class="$style.actions" data-test-id="settings-page-header-actions">
 			<slot name="actions" />
 		</div>
@@ -126,8 +137,8 @@ if (import.meta.env.DEV) {
 <style lang="scss" module>
 .header {
 	display: flex;
-	align-items: center;
-	gap: var(--spacing--sm);
+	flex-direction: column;
+	gap: var(--spacing--2xs);
 	width: 100%;
 	/* The header column stays capped even when the layout content is full-width. */
 	max-width: var(--settings-content--max-width, 45rem);
@@ -138,18 +149,38 @@ if (import.meta.env.DEV) {
 	 */
 }
 
+.withSideContent {
+	display: grid;
+	grid-template-rows: auto;
+	grid-template-columns: auto minmax(0, 1fr) auto;
+	align-items: center;
+	column-gap: var(--spacing--sm);
+	row-gap: var(--spacing--2xs);
+
+	/* The title and the description use the middle column. */
+	> * {
+		grid-column: 2;
+	}
+
+	/* The side columns span all rows, so they center on the title and the description. */
+	> .leading {
+		grid-row: 1 / -1;
+		grid-column: 1;
+	}
+
+	> .actions {
+		grid-row: 1 / -1;
+		grid-column: 3;
+	}
+}
+
+.twoRows {
+	grid-template-rows: auto auto;
+}
+
 .leading,
 .actions {
 	display: flex;
-	flex-shrink: 0;
-}
-
-.text {
-	display: flex;
-	flex: 1;
-	flex-direction: column;
-	gap: var(--spacing--2xs);
-	min-width: 0;
 }
 
 .title {
