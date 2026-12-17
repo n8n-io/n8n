@@ -6,6 +6,7 @@ import { mock } from 'vitest-mock-extended';
 import type { AgentConfigService } from '@/modules/agents/agent-config.service';
 import type { AgentExecutionService } from '@/modules/agents/agent-execution.service';
 import type { AgentExecutionRepository } from '@/modules/agents/repositories/agent-execution.repository';
+import type { SafeTestingFlagGate } from '@/modules/agents/simulation/safe-testing-flag-gate';
 
 import type { GoldCaseSource } from '../../gold-case/gold-case-source';
 import type { ReadableSessions } from '../../gold-case/readable-sessions';
@@ -58,6 +59,7 @@ describe('ModelComparisonPlanner', () => {
 	const provider = { list: vi.fn() };
 	const readableSessions = mock<ReadableSessions>();
 	const budget = mock<ComparisonBudget>();
+	const safeTestingFlagGate = mock<SafeTestingFlagGate>();
 
 	const planner = () =>
 		new ModelComparisonPlanner(
@@ -71,6 +73,7 @@ describe('ModelComparisonPlanner', () => {
 			globalConfig,
 			readableSessions,
 			budget,
+			safeTestingFlagGate,
 		);
 
 	const plan = async (
@@ -85,7 +88,7 @@ describe('ModelComparisonPlanner', () => {
 
 	beforeEach(() => {
 		vi.clearAllMocks();
-		process.env.MCP_GUARD_HYDRATION = 'plan';
+		safeTestingFlagGate.isEnabled.mockResolvedValue(true);
 		(globalConfig as { executions: { mode: string } }).executions.mode = 'regular';
 		agentConfig.getConfig.mockResolvedValue({ ...BASELINE } as never);
 		source.listForAgent.mockResolvedValue(rows(2));
@@ -109,10 +112,6 @@ describe('ModelComparisonPlanner', () => {
 			},
 			executions: [],
 		});
-	});
-
-	afterEach(() => {
-		delete process.env.MCP_GUARD_HYDRATION;
 	});
 
 	describe('the plan', () => {
@@ -247,11 +246,23 @@ describe('ModelComparisonPlanner', () => {
 			await expect(plan({})).rejects.toThrow(/no model and credential/);
 		});
 
-		it('refuses when the guard is off, before any other check', async () => {
-			delete process.env.MCP_GUARD_HYDRATION;
+		it('refuses when safe testing is off for the user, before any other check', async () => {
+			safeTestingFlagGate.isEnabled.mockResolvedValue(false);
 
-			await expect(plan({ models: [] })).rejects.toThrow(/MCP guard/);
+			await expect(plan({ models: [] })).rejects.toThrow(/safe testing/);
+			expect(safeTestingFlagGate.isEnabled).toHaveBeenCalledWith(user);
 			expect(agentConfig.getConfig).not.toHaveBeenCalled();
+		});
+
+		it('ignores the MCP_GUARD_HYDRATION env var', async () => {
+			vi.stubEnv('MCP_GUARD_HYDRATION', 'plan');
+			safeTestingFlagGate.isEnabled.mockResolvedValue(false);
+
+			try {
+				await expect(plan({})).rejects.toThrow(/safe testing/);
+			} finally {
+				vi.unstubAllEnvs();
+			}
 		});
 
 		it('refuses in queue mode', async () => {

@@ -26,6 +26,7 @@ import type { WorkflowToolContext } from '../tools/workflow-tool-factory';
 import type { ToolGuardrailApprovalContext } from '../guardrail-approval';
 import { createAgentSkillRefsService, storedRunSource } from './test-utils/stored-agent-config';
 import { SimulationSession } from '../simulation/simulation-session';
+import type { SafeTestingFlagGate } from '../simulation/safe-testing-flag-gate';
 
 const agentId = 'agent-1';
 const projectId = 'project-1';
@@ -85,6 +86,8 @@ function makeService({
 	publisher.publishCommand.mockResolvedValue();
 	const collectionTelemetry = mock<AgentCollectionTelemetryService>();
 	collectionTelemetry.countCollections.mockResolvedValue(undefined);
+	const safeTestingFlagGate = mock<SafeTestingFlagGate>();
+	safeTestingFlagGate.isEnabled.mockResolvedValue(false);
 
 	const service = new AgentRuntimeCacheService(
 		mockLogger(),
@@ -97,10 +100,12 @@ function makeService({
 		goalBasedFlags,
 		serviceAccountRepository,
 		collectionTelemetry,
+		safeTestingFlagGate,
 	);
 
 	return {
 		service,
+		safeTestingFlagGate,
 		collectionTelemetry,
 		agentRepository,
 		publisher,
@@ -574,6 +579,67 @@ describe('AgentRuntimeCacheService', () => {
 			undefined,
 			{ previewChat: true, goalBasedFlags: defaultGoalBasedFlags },
 		);
+	});
+
+	describe('safe testing flag', () => {
+		const user = { id: 'user-1' } as User;
+		const reconstructOptions = (
+			reconstruct: AgentRuntimeReconstructionService['reconstructFromAgentEntity'],
+			call: number,
+		) => vi.mocked(reconstruct).mock.calls[call][8];
+
+		it('builds the preview runtime with the safe testing flag of the user', async () => {
+			const { service, agentRepository, reconstructionService, safeTestingFlagGate } =
+				makeService();
+			agentRepository.findByIdAndProjectId.mockResolvedValue(makeAgent());
+			reconstructionService.reconstructFromAgentEntity.mockResolvedValue(makeRuntime());
+			safeTestingFlagGate.isEnabled.mockResolvedValue(true);
+
+			await service.getRuntime({ agentId, projectId, previewChat: true, user });
+
+			expect(safeTestingFlagGate.isEnabled).toHaveBeenCalledWith(user);
+			expect(reconstructOptions(reconstructionService.reconstructFromAgentEntity, 0)).toMatchObject(
+				{ previewChat: true, safeTestingEnabled: true },
+			);
+		});
+
+		it('builds a new preview runtime when the flag changes', async () => {
+			const { service, agentRepository, reconstructionService, safeTestingFlagGate } =
+				makeService();
+			const guardedRuntime = makeRuntime();
+			const plainRuntime = makeRuntime();
+			agentRepository.findByIdAndProjectId.mockResolvedValue(makeAgent());
+			reconstructionService.reconstructFromAgentEntity
+				.mockResolvedValueOnce(guardedRuntime)
+				.mockResolvedValueOnce(plainRuntime);
+			safeTestingFlagGate.isEnabled.mockResolvedValueOnce(true).mockResolvedValueOnce(false);
+
+			const first = await service.getRuntime({ agentId, projectId, previewChat: true, user });
+			const second = await service.getRuntime({ agentId, projectId, previewChat: true, user });
+
+			expect(first.agent).toBe(guardedRuntime.agent);
+			expect(second.agent).toBe(plainRuntime.agent);
+			expect(reconstructOptions(reconstructionService.reconstructFromAgentEntity, 1)).toMatchObject(
+				{ safeTestingEnabled: false },
+			);
+		});
+
+		it('does not read the flag outside the preview chat', async () => {
+			const { service, agentRepository, reconstructionService, safeTestingFlagGate } =
+				makeService();
+			agentRepository.findByIdAndProjectId.mockResolvedValue(makeAgent());
+			reconstructionService.reconstructFromAgentEntity.mockResolvedValue(makeRuntime());
+
+			await service.getRuntime({ agentId, projectId, user });
+			await service.getRuntime({ agentId, projectId, previewChat: true });
+
+			expect(safeTestingFlagGate.isEnabled).not.toHaveBeenCalled();
+			for (const call of [0, 1]) {
+				expect(
+					reconstructOptions(reconstructionService.reconstructFromAgentEntity, call),
+				).not.toHaveProperty('safeTestingEnabled');
+			}
+		});
 	});
 
 	it('keeps draft runtimes separate by integration type', async () => {

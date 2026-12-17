@@ -1,4 +1,9 @@
-import type { AgentJsonConfig } from '@n8n/api-types';
+import {
+	AGENT_SAFE_TESTING_FLAG,
+	AGENT_SAFE_TESTING_TEST_VARIANT,
+	type AgentJsonConfig,
+} from '@n8n/api-types';
+import { PostHogClient } from '@n8n/backend-services';
 import { createTeamProject, testModules } from '@n8n/backend-test-utils';
 import { ProjectRepository } from '@n8n/db';
 import { Container } from '@n8n/di';
@@ -99,12 +104,16 @@ describe('model comparison on the real agent runtime', () => {
 		modelRequests.length = 0;
 		streamedCalls = 0;
 		streamedGate = undefined;
-		process.env.MCP_GUARD_HYDRATION = 'plan';
+		// The safe testing flag turns the MCP guard on, and a comparison needs the guard.
+		// The test server mocks the PostHog client, so the flag is set on the mock.
+		setSafeTesting(true);
 	});
 
-	afterEach(() => {
-		delete process.env.MCP_GUARD_HYDRATION;
-	});
+	const setSafeTesting = (enabled: boolean) => {
+		vi.mocked(Container.get(PostHogClient).getFeatureFlags).mockResolvedValue(
+			enabled ? { [AGENT_SAFE_TESTING_FLAG]: AGENT_SAFE_TESTING_TEST_VARIANT } : {},
+		);
+	};
 
 	async function createAgentWithGoldCase() {
 		const owner = await createOwner();
@@ -226,15 +235,15 @@ describe('model comparison on the real agent runtime', () => {
 		).toBeUndefined();
 	}, 180_000);
 
-	it('does not start when the MCP guard is off, and writes nothing', async () => {
+	it('does not start when safe testing is off, and writes nothing', async () => {
 		const { owner, project, agent, credential } = await createAgentWithGoldCase();
-		delete process.env.MCP_GUARD_HYDRATION;
+		setSafeTesting(false);
 
 		await expect(
 			Container.get(ModelComparisonRunner).start(owner, project.id, agent.id, {
 				models: [{ model: 'openai/gpt-4o', credential: credential.id }],
 			}),
-		).rejects.toThrow(/MCP guard/);
+		).rejects.toThrow(/safe testing/);
 
 		expect(await Container.get(ModelComparisonRepository).listByAgent(agent.id)).toEqual([]);
 	}, 180_000);

@@ -11,8 +11,8 @@ import { AgentConfigService } from '@/modules/agents/agent-config.service';
 import { AgentExecutionService } from '@/modules/agents/agent-execution.service';
 import { toAgentSessionDetail } from '@/modules/agents/agent-session-read';
 import { AgentExecutionRepository } from '@/modules/agents/repositories/agent-execution.repository';
+import { SafeTestingFlagGate } from '@/modules/agents/simulation/safe-testing-flag-gate';
 import { createAgentCredentialProvider } from '@/modules/agents/utils/agent-credential-provider';
-import { guardMode } from '@/modules/mcp-guard/services';
 
 import {
 	MAX_MODELS,
@@ -81,6 +81,7 @@ export class ModelComparisonPlanner {
 		private readonly globalConfig: GlobalConfig,
 		private readonly readableSessions: ReadableSessions,
 		private readonly budget: ComparisonBudget,
+		private readonly safeTestingFlagGate: SafeTestingFlagGate,
 	) {}
 
 	async plan(
@@ -90,10 +91,11 @@ export class ModelComparisonPlanner {
 		input: StartModelComparisonDto,
 		options: { resolveGoals: boolean },
 	): Promise<ComparisonPlan> {
-		// A replay must never write to a real service, and the guard is what stops it.
-		if (guardMode() !== 'plan') {
+		// A replay must never write to a real service. The MCP guard stops it, and the safe testing
+		// flag of the user turns the guard on in the replays.
+		if (!(await this.safeTestingFlagGate.isEnabled(user))) {
 			throw new BadRequestError(
-				'Model comparisons need the MCP guard. Turn it on (MCP_GUARD_HYDRATION=plan) and restart the instance.',
+				'Model comparisons need safe testing, which keeps replays away from real services. Safe testing is not on for you.',
 			);
 		}
 		if (this.globalConfig.executions.mode === 'queue') {

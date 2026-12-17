@@ -36,6 +36,7 @@ import { AgentRepository } from './repositories/agent.repository';
 import { getAgentOrThrow } from './utils/get-agent-or-throw';
 import { createAgentCredentialProvider } from './utils/agent-credential-provider';
 import { resolveAgentRunSource, type AgentRunSource } from './utils/agent-published-snapshot';
+import { SafeTestingFlagGate } from './simulation/safe-testing-flag-gate';
 import type { SimulationSession } from './simulation/simulation-session';
 
 export interface GetRuntimeParams {
@@ -171,11 +172,13 @@ export class AgentRuntimeCacheService {
 		private readonly goalBasedFlags: AgentGoalBasedFlagGate,
 		private readonly serviceAccountRepository: ServiceAccountRepository,
 		private readonly collectionTelemetry: AgentCollectionTelemetryService,
+		private readonly safeTestingFlagGate: SafeTestingFlagGate,
 	) {}
 
 	private computeRuntimeCacheKey(
 		params: GetRuntimeParams,
 		goalBasedFlags: AgentGoalBasedFlags,
+		safeTestingEnabled?: boolean,
 	): string {
 		const sandboxEnabled = this.agentSandboxRuntimeService.isEnabled();
 		const parts = [params.agentId, params.usePublishedVersion ? 'published' : 'draft'];
@@ -183,6 +186,8 @@ export class AgentRuntimeCacheService {
 		// instruction paragraph. Move to a per-run instruction override if
 		// runtime count becomes a problem — `@n8n/agents` has no such option yet.
 		if (params.previewChat) parts.push('preview');
+		// A change of the flag must give a new runtime, so the guard follows the flag at once.
+		if (safeTestingEnabled) parts.push('safe-testing');
 		if (params.integrationType) parts.push(params.integrationType);
 		if (goalBasedFlags.planToolsEnabled) parts.push('plans');
 		if (params.allowBackgroundTasks !== false && goalBasedFlags.backgroundTasksEnabled) {
@@ -298,7 +303,13 @@ export class AgentRuntimeCacheService {
 			);
 		}
 		const goalBasedFlags = await this.goalBasedFlags.resolveFlags();
-		const cacheKey = this.computeRuntimeCacheKey(params, goalBasedFlags);
+		// The safe testing flag turns the MCP guard on in the preview chat of a draft. Read it only for
+		// that runtime, which always has a user. Other runtimes do not wait for it.
+		const safeTestingEnabled =
+			params.previewChat && !params.usePublishedVersion && params.user
+				? await this.safeTestingFlagGate.isEnabled(params.user)
+				: undefined;
+		const cacheKey = this.computeRuntimeCacheKey(params, goalBasedFlags, safeTestingEnabled);
 
 		const cached = this.runtimes.get(cacheKey);
 		if (cached) {
@@ -310,7 +321,7 @@ export class AgentRuntimeCacheService {
 		if (initialization) return this.acquireRuntimeLease(await initialization.promise);
 
 		return this.acquireRuntimeLease(
-			await this.initializeRuntime(cacheKey, params, goalBasedFlags).promise,
+			await this.initializeRuntime(cacheKey, params, goalBasedFlags, safeTestingEnabled).promise,
 		);
 	}
 
@@ -366,6 +377,7 @@ export class AgentRuntimeCacheService {
 	private async reconstructRuntime(
 		params: GetRuntimeParams,
 		goalBasedFlags: AgentGoalBasedFlags,
+		safeTestingEnabled: boolean | undefined,
 	): Promise<AgentRuntime> {
 		const {
 			agentId,
@@ -425,7 +437,14 @@ export class AgentRuntimeCacheService {
 			simulation?.instrumentation(),
 			usePublishedVersion ? 'integrated' : 'manual',
 			sandboxPrincipalHash,
-			{ previewChat, allowBackgroundTasks, attributionUserId, goalBasedFlags, ctx },
+			{
+				previewChat,
+				allowBackgroundTasks,
+				attributionUserId,
+				goalBasedFlags,
+				ctx,
+				...(safeTestingEnabled !== undefined ? { safeTestingEnabled } : {}),
+			},
 		);
 		const {
 			agent: agentInstance,
@@ -505,12 +524,13 @@ export class AgentRuntimeCacheService {
 		cacheKey: string,
 		params: GetRuntimeParams,
 		goalBasedFlags: AgentGoalBasedFlags,
+		safeTestingEnabled: boolean | undefined,
 	): RuntimeInitialization {
 		const token = Symbol(cacheKey);
 		const runtimeInitialization: RuntimeInitialization = {
 			token,
 			promise: (async () => {
-				const runtime = await this.reconstructRuntime(params, goalBasedFlags);
+				const runtime = await this.reconstructRuntime(params, goalBasedFlags, safeTestingEnabled);
 				if (this.runtimeInitializations.get(cacheKey)?.token !== token) {
 					this.closeAgentResources(runtime.agent, params.agentId);
 					throw new Error(`Agent ${params.agentId} runtime initialization was invalidated`);
