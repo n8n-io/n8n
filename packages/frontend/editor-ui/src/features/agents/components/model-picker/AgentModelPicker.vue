@@ -1197,6 +1197,26 @@ $form-fade-clearance: var(--spacing--xl);
 	> [data-orientation='vertical'] {
 		margin-top: var(--height--md);
 	}
+
+	/* Its thumb looks like the provider column's scrollbar: as wide, as round, in the scrollbar colour. */
+	&.scroll > [data-orientation='vertical'] {
+		&,
+		&:hover {
+			width: var(--spacing--3xs);
+			padding: 0;
+			background: transparent;
+		}
+
+		> * {
+			border-radius: var(--radius--2xs);
+			background-color: var(--color--text--tint-2);
+
+			&:hover,
+			&:active {
+				background-color: var(--color--text--tint-1);
+			}
+		}
+	}
 }
 
 .passive {
