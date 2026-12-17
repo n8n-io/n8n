@@ -3,7 +3,7 @@ import type { MigrationContext, ReversibleMigration } from '../migration-types';
 const TABLE = 'agent_gold_case';
 
 /** A gold case is `manual` when a user marked the session, and `automatic` when n8n picked it. */
-export class AddSourceToAgentGoldCase1797480000001 implements ReversibleMigration {
+export class AddSourceToAgentGoldCase1797500000001 implements ReversibleMigration {
 	async up({ schemaBuilder: { addColumns, column } }: MigrationContext) {
 		await addColumns(
 			TABLE,
