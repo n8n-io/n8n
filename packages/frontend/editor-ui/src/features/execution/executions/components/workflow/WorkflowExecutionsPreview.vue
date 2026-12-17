@@ -2,10 +2,18 @@
 import WorkflowExecutionAnnotationPanel from './WorkflowExecutionAnnotationPanel.ee.vue';
 import WorkflowExecutionAnnotationTags from './WorkflowExecutionAnnotationTags.ee.vue';
 import ExecutionPreviewHost from './ExecutionPreviewHost.vue';
+<<<<<<< HEAD
 import { useExecutionDebugging } from '../../composables/useExecutionDebugging';
 import type { IExecutionUIData } from '../../composables/useExecutionHelpers';
 import { useExecutionHelpers } from '../../composables/useExecutionHelpers';
 import type { WorkflowVersion } from '@n8n/rest-api-client/api/workflowHistory';
+=======
+import ExecutionRunBy from '@/features/execution/executions/components/ExecutionRunBy.vue';
+import { createExecutionDataId, useExecutionDataStore } from '@/app/stores/executionData.store';
+import type { IExecutionUIData } from '@/features/execution/executions/composables/useExecutionHelpers';
+import { useExecutionHelpers } from '@/features/execution/executions/composables/useExecutionHelpers';
+import type { ExecutionRetryMode } from '@/features/execution/executions/executions.types';
+>>>>>>> b13b4aa34 (feat(editor): Show which agent ran a workflow on the execution page (#46107))
 import { useI18n } from '@n8n/i18n';
 import { useToast } from '@n8n/composables/useToast';
 import { useMessage } from '@/app/composables/useMessage';
@@ -142,6 +150,7 @@ const isAnnotationEnabled = computed(
 	() => settingsStore.isEnterpriseFeatureEnabled[EnterpriseEditionFeature.AdvancedExecutionFilters],
 );
 
+<<<<<<< HEAD
 const hasAnnotation = computed(
 	() =>
 		!!props.execution?.annotation &&
@@ -228,6 +237,10 @@ watch(
 		}
 	},
 	{ immediate: true },
+=======
+const agentRun = computed(
+	() => useExecutionDataStore(createExecutionDataId(executionId.value)).execution?.agentRun,
+>>>>>>> b13b4aa34 (feat(editor): Show which agent ran a workflow on the execution page (#46107))
 );
 
 const activeExecution = computed(() => {
@@ -326,6 +339,7 @@ const onVoteClick = async (voteValue: AnnotationVote) => {
 			:class="$style.executionDetails"
 			:data-test-id="`execution-preview-details-${executionId}`"
 		>
+<<<<<<< HEAD
 			<div :class="$style.executionDetailsLeft">
 				<div :class="$style.executionTitle">
 					<N8nText size="large" color="text-dark" :bold="true" data-test-id="execution-time">{{
@@ -430,6 +444,24 @@ const onVoteClick = async (voteValue: AnnotationVote) => {
 							executionId: execution.id,
 						},
 					}"
+=======
+			<template v-if="agentRun" #statusDetails>
+				<ExecutionRunBy :agent-run="agentRun" data-test-id="execution-preview-agent-run" />
+			</template>
+			<template v-if="isAnnotationEnabled" #tags>
+				<WorkflowExecutionAnnotationTags :execution="headerExecution" />
+			</template>
+			<template #actions>
+				<!-- A ready fix replaces "Fix with Assistant", so the two never show together. -->
+				<N8nButton
+					v-if="isFailed && fixStatus"
+					variant="outline"
+					size="medium"
+					icon="inbox"
+					data-test-id="execution-preview-view-fix-button"
+					data-attr="execution-preview-view-fix-button"
+					@click="onViewFix"
+>>>>>>> b13b4aa34 (feat(editor): Show which agent ran a workflow on the execution page (#46107))
 				>
 					<N8nTooltip
 						as-child

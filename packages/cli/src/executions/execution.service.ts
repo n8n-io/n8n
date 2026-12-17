@@ -49,6 +49,11 @@ import {
 } from 'n8n-workflow';
 
 import { ActiveExecutions } from '@/active-executions';
+<<<<<<< HEAD
+=======
+import { BinaryDataAccessService } from '@/binary-data/binary-data-access.service';
+import { AgentRunAttributionService } from '@/modules/agents/agent-run-attribution.service';
+>>>>>>> b13b4aa34 (feat(editor): Show which agent ran a workflow on the execution page (#46107))
 import { ConcurrencyControlService } from '@/concurrency/concurrency-control.service';
 import { AbortedExecutionRetryError } from '@/errors/aborted-execution-retry.error';
 import { MissingExecutionStopError } from '@/errors/missing-execution-stop.error';
@@ -148,6 +153,11 @@ export class ExecutionService {
 		private readonly engineDataPlane: EngineDataPlaneProxyService,
 		private readonly workflowVersionedSettings: WorkflowVersionedSettingsService,
 		private readonly executionCancelService: ExecutionCancelService,
+<<<<<<< HEAD
+=======
+		private readonly binaryDataAccessService: BinaryDataAccessService,
+		private readonly agentRunAttribution: AgentRunAttributionService,
+>>>>>>> b13b4aa34 (feat(editor): Show which agent ran a workflow on the execution page (#46107))
 	) {}
 
 	/**
@@ -206,10 +216,18 @@ export class ExecutionService {
 			},
 		);
 
+		// A retry copies the run data of the original execution, but its caller starts it.
+		// A queued execution has no run data yet.
+		const parentAgentRun = execution.mode === 'retry' ? undefined : execution.data?.parentAgentRun;
+		const agentRun = parentAgentRun
+			? await this.agentRunAttribution.resolve(req.user, parentAgentRun)
+			: undefined;
+
 		return {
 			...execution,
 			data: stringify(processedExecution.data),
 			dataTooLargeToDisplay: execution.dataTooLargeToDisplay,
+			...(agentRun && { agentRun }),
 		};
 	}
 
