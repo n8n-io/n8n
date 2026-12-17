@@ -10,6 +10,7 @@ import { mock } from 'vitest-mock-extended';
 import type {
 	AgentEvaluationBackgroundJobs,
 	AgentEvaluationPreparation,
+	AgentSubAgentUsageReport,
 } from '@/modules/agents/evaluation/agent-evaluation.contracts';
 import { AgentEvaluationService } from '@/modules/agents/evaluation/agent-evaluation.service';
 
@@ -17,6 +18,7 @@ import { EvalAgentExecutionService } from '../agent-execution.service';
 import { generateAgentScenarioSeed } from '../agent-scenario-seed';
 import { createMcpMockFetch } from '../mcp-mock-fetch';
 import { createLlmMockHandler } from '../mock-handler';
+import { asStreamingAgent } from './streaming-agent.fixture';
 
 import { createAiProxyFetch } from '@/utils/ai-proxy-fetch';
 
@@ -138,7 +140,7 @@ describe('EvalAgentExecutionService background sub-agent jobs', () => {
 		agentEvaluation.runEvalWake.mockImplementation(async (_threadId, run) => await run());
 		generate = vi.fn();
 		buildRuntime.mockImplementation(async () => ({
-			agent: { generate, close: vi.fn() },
+			agent: asStreamingAgent({ generate, close: vi.fn() }),
 			runOptions: <T>(options: T) => options,
 		}));
 	});
@@ -283,6 +285,78 @@ describe('EvalAgentExecutionService background sub-agent jobs', () => {
 		const result = await buildService().executeWithLlmMock('agent-1', user, singleShot);
 
 		expect(result.usage).toEqual({ inputTokens: 400, outputTokens: 40 });
+	});
+
+	it('times the turn and its wakes as one turn, from its start to the end of the last wake', async () => {
+		vi.useFakeTimers({ toFake: ['Date'] });
+		const start = Date.parse('2026-12-15T10:00:00.000Z');
+		vi.setSystemTime(start);
+		agentEvaluation.evalBackgroundJobs
+			.mockImplementationOnce(async () => {
+				vi.setSystemTime(start + 5_000);
+				return SETTLED;
+			})
+			.mockResolvedValueOnce(NO_JOBS);
+		generate
+			.mockImplementationOnce(async () => {
+				vi.setSystemTime(start + 1_000);
+				return { ...delegated, usage: { promptTokens: 100, completionTokens: 10, cost: 0.1 } };
+			})
+			.mockImplementationOnce(async () => {
+				vi.setSystemTime(start + 7_000);
+				return { ...reported, usage: { promptTokens: 300, completionTokens: 30, cost: 0.2 } };
+			});
+
+		try {
+			const result = await buildService().executeWithLlmMock('agent-1', user, singleShot);
+
+			expect(result.turnTimings).toEqual([
+				{
+					startedAt: '2026-12-15T10:00:00.000Z',
+					// The first reply streams its delegation call at 1s.
+					firstTokenMs: 1_000,
+					firstToolCallMs: 1_000,
+					endMs: 7_000,
+					usage: { inputTokens: 400, outputTokens: 40, costUsd: expect.closeTo(0.3) },
+				},
+			]);
+		} finally {
+			vi.useRealTimers();
+		}
+	});
+
+	it('gives the turn the usage of the background sub-agents it waited for', async () => {
+		agentEvaluation.evalBackgroundJobs
+			.mockImplementationOnce(async () => {
+				const instrumentation = buildRuntime.mock.calls[0][0] as {
+					onSubAgentUsage: (report: AgentSubAgentUsageReport) => void;
+				};
+				instrumentation.onSubAgentUsage({
+					subAgentId: 'agent-2',
+					subAgentName: 'Researcher',
+					mode: 'background',
+					model: 'openai/gpt-5-mini',
+					usage: { promptTokens: 700, completionTokens: 70, totalTokens: 770, cost: 0.3 },
+				});
+				return SETTLED;
+			})
+			.mockResolvedValueOnce(NO_JOBS);
+		generate.mockResolvedValueOnce(delegated).mockResolvedValueOnce(reported);
+
+		const result = await buildService().executeWithLlmMock('agent-1', user, singleShot);
+
+		const background = {
+			agent: 'agent-2',
+			agentName: 'Researcher',
+			mode: 'background',
+			model: 'openai/gpt-5-mini',
+			usage: { inputTokens: 700, outputTokens: 70, costUsd: 0.3 },
+		};
+		expect(result.subAgentUsage).toEqual([background]);
+		expect(result.turnTimings).toHaveLength(1);
+		expect(result.turnTimings?.[0].subAgentUsage).toEqual([background]);
+		// The parent replies report no usage: none of the sub-agent's is added to it.
+		expect(result.usage).toBeUndefined();
 	});
 
 	it('runs the wake turn as an active wake of the eval thread', async () => {

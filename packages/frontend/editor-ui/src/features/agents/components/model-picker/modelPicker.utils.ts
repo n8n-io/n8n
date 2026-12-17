@@ -29,6 +29,21 @@ export interface ModelPickerModel {
 	snapshot: boolean;
 }
 
+/** A way to pay for the calls to one provider: Gateway credits or one credential. */
+export interface ModelPickerCredential {
+	/** A credential ID, or `AI_GATEWAY_MANAGED_TAG` for Gateway credits. */
+	id: string;
+	name: string;
+}
+
+/** A provider that the user can call, and the credentials that can pay for it. */
+export interface ModelPickerProvider {
+	provider: AgentModelProvider;
+	credentials: ModelPickerCredential[];
+	/** The credential whose models the picker lists. */
+	selectedId: string | null;
+}
+
 export type ModelPickerPresetId = 'recommended' | 'cheaper' | 'largestContext';
 
 export type ModelPickerFeature = 'image' | 'video' | 'audio' | 'reasoning';

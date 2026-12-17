@@ -4,7 +4,7 @@ import {
 	EventService,
 	InstalledTypeRestrictionsProxy,
 	PushProxy,
-	loginIdOf,
+	loginOf,
 } from '@n8n/backend-services';
 import { InstanceSettingsLoaderConfig } from '@n8n/config';
 import type { OperationContext } from '@n8n/db';
@@ -222,7 +222,7 @@ export class CommunityPackagesLifecycleService {
 				packageVersion,
 				failureReason: errorMessage,
 				source: presentation,
-				loginId: loginIdOf(ctx),
+				...loginOf(ctx),
 			});
 
 			// Rethrow unwrapped: the actionable copy and its metadata must reach the UI.
@@ -259,7 +259,7 @@ export class CommunityPackagesLifecycleService {
 			packageAuthor: installedPackage.authorName,
 			packageAuthorEmail: installedPackage.authorEmail,
 			source: presentation,
-			loginId: loginIdOf(ctx),
+			...loginOf(ctx),
 		});
 
 		return installedPackage;
@@ -366,7 +366,7 @@ export class CommunityPackagesLifecycleService {
 				packageNodeNames: newInstalledPackage.installedNodes.map((n) => n.name),
 				packageAuthor: newInstalledPackage.authorName,
 				packageAuthorEmail: newInstalledPackage.authorEmail,
-				loginId: loginIdOf(ctx),
+				...loginOf(ctx),
 			});
 
 			return newInstalledPackage;
@@ -450,7 +450,7 @@ export class CommunityPackagesLifecycleService {
 			packageNodeNames: installedPackage.installedNodes.map((node) => node.name),
 			packageAuthor: installedPackage.authorName,
 			packageAuthorEmail: installedPackage.authorEmail,
-			loginId: loginIdOf(ctx),
+			...loginOf(ctx),
 		});
 	}
 }

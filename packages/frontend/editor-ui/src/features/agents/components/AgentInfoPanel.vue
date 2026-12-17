@@ -11,7 +11,7 @@ import { N8nCallout, N8nIconButton, N8nMarkdownEditor, N8nText } from '@n8n/desi
 import { useI18n } from '@n8n/i18n';
 
 import { getDebounceTime } from '@n8n/composables/useDebounce';
-import { DEBOUNCE_TIME } from '@/app/constants/durations';
+import { AGENT_CREDENTIAL_MODELS_WAIT_TIMEOUT, DEBOUNCE_TIME } from '@/app/constants/durations';
 import { useToast } from '@n8n/composables/useToast';
 import { useAgentProjectId } from '../composables/useAgentProjectId';
 import { useUsersStore } from '@n8n/stores/users.store';
@@ -36,9 +36,14 @@ import { normalizePromptCachingForModelChange } from '../utils/promptCaching';
 import { normalizeReasoningForModelChange } from '../utils/reasoning';
 import AgentModelSelector from './AgentModelSelector.vue';
 import AgentModelPicker from './model-picker/AgentModelPicker.vue';
-import { toPickerModels } from './model-picker/modelPicker.utils';
+import { toPickerModels, type ModelPickerProvider } from './model-picker/modelPicker.utils';
 import { useAgentModelPickerFlag } from '@/features/agents/composables/useAgentModelPickerFlag';
 import { useCredentialsStore } from '@/features/credentials/credentials.store';
+import { useAiGatewayStore } from '@/app/stores/aiGateway.store';
+import { getAiGatewayBalancePill } from '@/app/utils/formatters/aiGatewayBalanceFormatter';
+import { useSettingsStore } from '@n8n/stores/settings.store';
+import { getResourcePermissions } from '@n8n/permissions';
+import { useProjectsStore } from '@/features/collaboration/projects/projects.store';
 
 const props = withDefaults(
 	defineProps<{
@@ -72,22 +77,46 @@ const i18n = useI18n();
 const instructionsEditorId = useId();
 const usersStore = useUsersStore();
 const { showError } = useToast();
-const { getModelInfo, ensureLoaded, getModelsForPicker, getDefaultModelForPicker, isLoading } =
-	useModelCatalog();
+const {
+	getModelInfo,
+	ensureLoaded,
+	getModelsForPicker,
+	getDefaultModelForPicker,
+	getVerifiedModels,
+	loadVerifiedModels,
+	isLoading,
+} = useModelCatalog();
 
 const projectId = useAgentProjectId(() => props.projectId);
 const isModelPickerEnabled = useAgentModelPickerFlag();
 const credentialsStore = useCredentialsStore();
 
-const { credentialsByProvider, selectCredential } = useAgentModelCredentials(
-	usersStore.currentUserId ?? 'anonymous',
-	projectId,
-);
+const aiGatewayStore = useAiGatewayStore();
+const settingsStore = useSettingsStore();
+
+const {
+	credentialsByProvider,
+	getCredentialsForProvider,
+	selectCredential,
+	supportsManagedCredits,
+} = useAgentModelCredentials(usersStore.currentUserId ?? 'anonymous', projectId);
 
 watch(
 	projectId,
 	(id) => {
 		if (id) void ensureLoaded(id);
+	},
+	{ immediate: true },
+);
+
+// The old selector loads these when it mounts. The new picker needs them for
+// the Gateway credits option and its balance.
+watch(
+	isModelPickerEnabled,
+	(enabled) => {
+		if (!enabled || !settingsStore.isAiGatewayEnabled) return;
+		void aiGatewayStore.fetchConfig();
+		void aiGatewayStore.fetchWallet();
 	},
 	{ immediate: true },
 );
@@ -146,7 +175,8 @@ const selectedAgent = computed<AgentModelOption | null>(() => {
 	return {
 		provider: parsed.provider,
 		model: parsed.name,
-		name: parsed.name,
+		// The credential's list can lack the model. The catalog still knows its name.
+		name: getModelInfo(parsed.provider, parsed.name)?.name ?? parsed.name,
 		description: null,
 		createdAt: null,
 		metadata: {
@@ -177,13 +207,65 @@ const defaultModelKey = computed(() => {
 	return model ? `${model.provider}/${model.model}` : undefined;
 });
 
+const gatewayCreditsName = computed(() =>
+	i18n.baseText('aiGateway.credentialMode.n8nConnect.title'),
+);
+
 const selectedCredentialName = computed(() => {
 	const provider = selectedAgent.value?.provider;
 	const credentialId = provider ? pickerCredentials.value?.[provider] : undefined;
 	if (!credentialId) return undefined;
 	return credentialId === AI_GATEWAY_MANAGED_TAG
-		? i18n.baseText('aiGateway.credentialMode.n8nConnect.title')
+		? gatewayCreditsName.value
 		: credentialsStore.getCredentialById(credentialId)?.name;
+});
+
+/** Each provider with a way to pay for it: Gateway credits first, then the credentials. */
+const pickerProviders = computed<ModelPickerProvider[]>(() =>
+	AGENT_MODEL_PROVIDERS.flatMap((provider) => {
+		const selectedId = pickerCredentials.value?.[provider] ?? null;
+		const credentials = [
+			...(supportsManagedCredits(provider) || selectedId === AI_GATEWAY_MANAGED_TAG
+				? [{ id: AI_GATEWAY_MANAGED_TAG, name: gatewayCreditsName.value }]
+				: []),
+			...getCredentialsForProvider(provider).map(({ id, name }) => ({ id, name })),
+		];
+		return credentials.length > 0 ? [{ provider, credentials, selectedId }] : [];
+	}),
+);
+
+/**
+ * The credential cannot run the agent's model: the list that its provider confirmed
+ * for it lacks the model. A list that is loading, failed or unverified does not count.
+ */
+const isModelUnavailable = computed(() => {
+	const selected = selectedAgent.value;
+	const credentialId = selected ? pickerCredentials.value?.[selected.provider] : undefined;
+	if (!selected || !credentialId) return false;
+	const models = getVerifiedModels(selected.provider, credentialId);
+	return models
+		? !models.some((model) => sanitizeModelId(selected.provider, model.id) === selected.model)
+		: false;
+});
+
+const gatewayBalance = computed(() => getAiGatewayBalancePill(aiGatewayStore.balance, i18n));
+
+/**
+ * The agent has no credential that it can run with: the bound credential is
+ * gone, Gateway credits no longer serve its provider, or the agent has none.
+ * An unbound Gateway credits default does not count.
+ */
+const isCredentialMissing = computed(() => {
+	const selected = selectedAgent.value;
+	if (!selected || credentialsByProvider.value === null) return false;
+	const bound = props.config?.credential;
+	if (bound === AI_GATEWAY_MANAGED_TAG) {
+		if (!settingsStore.isAiGatewayEnabled) return true;
+		// Before the gateway config loads, no provider looks served.
+		return aiGatewayStore.config !== null && !supportsManagedCredits(selected.provider);
+	}
+	// The menus list the project's usable credentials, so the check reads the same map.
+	return !(bound && credentialsStore.getUsableCredentialById(bound));
 });
 
 function onModelChange(selection: AgentModelSelection, source: 'user' | 'auto' = 'user') {
@@ -278,15 +360,54 @@ watch(
 );
 
 function onSelectCredential(provider: AgentModelProvider, credentialId: string | null) {
-	if (provider === 'ollama') {
+	// The old selector stages an Ollama credential until the user picks a model of that server.
+	// The new picker binds it at once when the agent runs Ollama, as for other providers.
+	if (provider === 'ollama' && !(isModelPickerEnabled.value && configProvider.value === 'ollama')) {
 		pendingOllamaCredential.value = credentialId;
 		return;
 	}
+	applyCredential(provider, credentialId);
+}
+
+/** Makes the credential the one its provider uses, and binds it when it serves the agent's model. */
+function applyCredential(provider: AgentModelProvider, credentialId: string | null) {
 	selectCredential(provider, credentialId);
 	const parsed = parseModelString(modelToString(props.config?.model));
 	if (parsed?.provider === provider && credentialId) {
 		emit('update:config', { credential: credentialId });
 	}
+}
+
+const projectsStore = useProjectsStore();
+const canCreateCredential = computed(() => {
+	const project = [
+		projectsStore.currentProject,
+		projectsStore.personalProject,
+		...projectsStore.myProjects,
+	].find((candidate) => candidate?.id === projectId.value);
+	return !!getResourcePermissions(project?.scopes).credential.create;
+});
+
+/** The picker reads the usable credentials, which only a fetch writes. Fetch them before the selection. */
+async function onCredentialCreated(provider: AgentModelProvider, credentialId: string) {
+	try {
+		await (projectId.value
+			? credentialsStore.fetchUsableCredentials({ projectId: projectId.value, forAgent: true })
+			: credentialsStore.refreshUsableCredentials());
+	} catch (error) {
+		showError(error, i18n.baseText('agents.builder.credentials.refreshError'));
+	}
+	// A staged Ollama credential would override the new one in the picker.
+	if (provider === 'ollama') pendingOllamaCredential.value = null;
+	// Not onSelectCredential: it only stages an Ollama credential.
+	applyCredential(provider, credentialId);
+	// The picker waits for this, so it does not show the public list first and then swap it.
+	// The user cannot close the dialog meanwhile, so a slow provider gets a time limit.
+	// After it, the list updates when the provider answers.
+	await Promise.race([
+		loadVerifiedModels(provider, credentialId),
+		new Promise<void>((resolve) => setTimeout(resolve, AGENT_CREDENTIAL_MODELS_WAIT_TIMEOUT)),
+	]);
 }
 
 const instructions = ref(props.config?.instructions ?? '');
@@ -351,10 +472,18 @@ defineExpose({ focusInstructions, focusModel });
 						:models="pickerRows"
 						:selected="selectedAgent"
 						:credential-name="selectedCredentialName"
+						:credential-missing="isCredentialMissing"
+						:model-unavailable="isModelUnavailable"
+						:providers="pickerProviders"
+						:gateway-balance="gatewayBalance"
 						:default-model-key="defaultModelKey"
+						:can-create-credential="canCreateCredential"
+						:project-id="projectId"
 						:is-loading="isLoading"
 						data-testid="agent-model-picker"
 						@change="onModelChange"
+						@select-credential="onSelectCredential"
+						@credential-created="onCredentialCreated"
 					/>
 					<AgentModelSelector
 						v-else

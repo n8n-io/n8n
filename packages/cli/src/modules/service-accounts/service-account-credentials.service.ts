@@ -3,7 +3,7 @@ import type {
 	ServiceAccountCredentialCreatedResponse,
 	ServiceAccountCredentialResponse,
 } from '@n8n/api-types';
-import { EventService, loginIdOf } from '@n8n/backend-services';
+import { EventService, loginOf } from '@n8n/backend-services';
 import type { OperationContext, User } from '@n8n/db';
 import { Service } from '@n8n/di';
 import { BadRequestError, NotFoundError, UnexpectedError } from '@n8n/errors';
@@ -103,7 +103,7 @@ export class ServiceAccountCredentialsService {
 			credentialId: id,
 			credentialName: name,
 			hasExpiry: expiry !== null,
-			loginId: loginIdOf(ctx),
+			...loginOf(ctx),
 		});
 
 		const credential = await this.credentialRepository.findOneOfClient(id, clientId, ctx);
@@ -140,7 +140,7 @@ export class ServiceAccountCredentialsService {
 				serviceAccountName: account.details.name,
 				credentialId,
 				credentialName: credential.name,
-				loginId: loginIdOf(ctx),
+				...loginOf(ctx),
 			});
 		}
 
