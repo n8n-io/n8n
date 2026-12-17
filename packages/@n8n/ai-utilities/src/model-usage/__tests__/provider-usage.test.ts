@@ -755,6 +755,26 @@ describe('createUsageReader', () => {
 			expect(usage).toMatchObject({ outputTokens: 1 + 1 + 4, estimated: true });
 		});
 
+		it('counts legacy function calling: functions in the request, function_call in the stream', () => {
+			const functions = [{ name: 'lookup', parameters: { type: 'object' } }];
+			const legacy = sse(
+				chunk({ role: 'assistant', function_call: { name: 'lookup', arguments: '' } }),
+				chunk({ function_call: { arguments: '{"q":"x"}' } }),
+			);
+
+			const usage = readInChunks(legacy, 1_000_000, {
+				requestBody: { messages: [{ role: 'user', content: 'Hi' }], functions },
+			});
+
+			expect(usage).toMatchObject({
+				// "Hi", 3 tokens to frame it, 3 to start the answer, and the functions.
+				inputTokens: 1 + 3 + 3 + Math.ceil(JSON.stringify(functions).length / 4),
+				// "lookup" is 6 characters, and `{"q":"x"}` is 9.
+				outputTokens: 2 + 3,
+				estimated: true,
+			});
+		});
+
 		it('counts a failing token counter by length, and never throws', () => {
 			const failing: TokenCounter = () => {
 				throw new Error('tokenizer failed');

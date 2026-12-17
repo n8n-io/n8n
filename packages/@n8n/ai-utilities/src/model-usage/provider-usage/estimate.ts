@@ -16,15 +16,16 @@ function textOfContent(content: unknown): string {
 	return content.map((part) => asString(asRecord(part).text) ?? '').join('');
 }
 
+/** The text of a function call: its name and its arguments. */
+function textOfFunctionCall(call: unknown): string {
+	const fn = asRecord(call);
+	return (asString(fn.name) ?? '') + (asString(fn.arguments) ?? '');
+}
+
 /** The text of the tool calls of an assistant message or of a stream delta. */
 function textOfToolCalls(toolCalls: unknown): string {
 	if (!Array.isArray(toolCalls)) return '';
-	return toolCalls
-		.map((call) => {
-			const fn = asRecord(asRecord(call).function);
-			return (asString(fn.name) ?? '') + (asString(fn.arguments) ?? '');
-		})
-		.join('');
+	return toolCalls.map((call) => textOfFunctionCall(asRecord(call).function)).join('');
 }
 
 /**
@@ -51,6 +52,8 @@ function estimateInputTokens(request: Record<string, unknown>, countTokens: Toke
 	}
 	tokens += promptTokens(request.prompt, countTokens);
 	if (Array.isArray(request.tools)) tokens += countTokens(JSON.stringify(request.tools));
+	// Legacy function calling: `functions` in the request, `function_call` in the stream.
+	if (Array.isArray(request.functions)) tokens += countTokens(JSON.stringify(request.functions));
 	return tokens;
 }
 
@@ -65,11 +68,12 @@ function streamedText(choice: unknown): string {
 		reasoning_content: reasoningContent,
 		reasoning,
 		tool_calls: toolCalls,
+		function_call: functionCall,
 	} = asRecord(delta);
 	const parts = [content, refusal, reasoningContent, reasoning, text].map(
 		(part) => asString(part) ?? '',
 	);
-	return parts.join('') + textOfToolCalls(toolCalls);
+	return parts.join('') + textOfToolCalls(toolCalls) + textOfFunctionCall(functionCall);
 }
 
 export interface StreamEstimate {
