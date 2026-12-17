@@ -11603,6 +11603,7 @@
 	"agentSessions.example.action.remove": "Remove from examples",
 	"agentSessions.example.goal": "Goal:",
 	"agentSessions.example.goalEdit": "Edit the goal",
+	"agentSessions.example.goalPlaceholder": "Add a goal",
 	"agentSessions.example.addedBy": "Added by {name}",
 	"agentSessions.example.goalError": "Could not save the goal",
 	"agentChat.markExample": "Mark as example",

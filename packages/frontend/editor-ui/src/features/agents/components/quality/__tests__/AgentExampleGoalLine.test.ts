@@ -100,6 +100,25 @@ describe('AgentExampleGoalLine', () => {
 		expect(getByTestId('agent-example-author')).toHaveTextContent('Added by Ada');
 	});
 
+	it('shows the author line when the example has no goal yet', () => {
+		goal.value = null;
+		const { getByTestId } = renderComponent();
+		expect(getByTestId('agent-example-author')).toHaveTextContent('Added by Ada');
+	});
+
+	it('adds a goal to an example without one', async () => {
+		goal.value = null;
+		await editWith('New goal', '{Enter}');
+		await waitFor(() => expect(setGoal).toHaveBeenCalledWith('p1', 'a1', 't1', 'New goal'));
+	});
+
+	it('shows no goal input without a goal and without canUpdate', () => {
+		goal.value = null;
+		canUpdate.value = false;
+		const { queryByTestId } = renderComponent();
+		expect(queryByTestId('agent-example-goal')).not.toBeInTheDocument();
+	});
+
 	it('hides the author line when the author is unknown', () => {
 		author.value = null;
 		const { queryByTestId } = renderComponent();

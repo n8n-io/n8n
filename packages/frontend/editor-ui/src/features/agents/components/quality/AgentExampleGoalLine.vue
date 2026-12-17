@@ -84,20 +84,23 @@ const resultRoute = computed(() =>
 
 <template>
 	<div :class="$style.line" data-test-id="agent-example-goal-line">
-		<div v-if="goal" :class="$style.goal">
-			<N8nText size="small" color="text-light" :class="$style.label">{{
-				i18n.baseText('agentSessions.example.goal')
-			}}</N8nText>
-			<N8nInlineTextEdit
-				:model-value="goal"
-				:max-length="1000"
-				max-width="40rem"
-				:min-width="160"
-				:read-only="!canUpdate"
-				:aria-label="i18n.baseText('agentSessions.example.goalEdit')"
-				data-test-id="agent-example-goal"
-				@update:model-value="onGoalChange"
-			/>
+		<div :class="$style.goal">
+			<template v-if="goal || canUpdate">
+				<N8nText size="small" color="text-light" :class="$style.label">{{
+					i18n.baseText('agentSessions.example.goal')
+				}}</N8nText>
+				<N8nInlineTextEdit
+					:model-value="goal ?? ''"
+					:placeholder="i18n.baseText('agentSessions.example.goalPlaceholder')"
+					:max-length="1000"
+					max-width="40rem"
+					:min-width="160"
+					:read-only="!canUpdate"
+					:aria-label="i18n.baseText('agentSessions.example.goalEdit')"
+					data-test-id="agent-example-goal"
+					@update:model-value="onGoalChange"
+				/>
+			</template>
 			<N8nText
 				v-if="author"
 				size="small"
