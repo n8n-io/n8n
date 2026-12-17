@@ -4,13 +4,14 @@ import { N8nSettingsRow, N8nSwitch, N8nText } from '@n8n/design-system';
 import { useI18n } from '@n8n/i18n';
 import { ResponseError } from '@n8n/rest-api-client';
 import { useRootStore } from '@n8n/stores/useRootStore';
-import { onMounted, ref } from 'vue';
+import { onMounted, ref, useId } from 'vue';
 
 import { getPromotionSettings, updatePromotionSettings } from '../promotions.api';
 
 const i18n = useI18n();
 const toast = useToast();
 const rootStore = useRootStore();
+const switchId = useId();
 
 const enabled = defineModel<boolean>('enabled', { default: false });
 // Stays true when loading fails, so the switch never offers a guessed value as saved.
@@ -64,17 +65,20 @@ async function save(value: boolean) {
 </script>
 
 <template>
-	<N8nSettingsRow>
+	<N8nSettingsRow :disabled="busy">
 		<template #info>
-			<N8nText bold size="medium">
-				{{ i18n.baseText('settings.promotions.projectEnvironments.title') }}
-			</N8nText>
-			<N8nText size="small" color="text-light">
-				{{ i18n.baseText('settings.promotions.projectEnvironments.description') }}
-			</N8nText>
+			<label :for="switchId" :class="$style.label">
+				<N8nText bold size="medium">
+					{{ i18n.baseText('settings.promotions.projectEnvironments.title') }}
+				</N8nText>
+				<N8nText size="small" color="text-light">
+					{{ i18n.baseText('settings.promotions.projectEnvironments.description') }}
+				</N8nText>
+			</label>
 		</template>
 		<template #action>
 			<N8nSwitch
+				:id="switchId"
 				:model-value="enabled"
 				size="large"
 				:disabled="busy"
@@ -85,3 +89,16 @@ async function save(value: boolean) {
 		</template>
 	</N8nSettingsRow>
 </template>
+
+<style module>
+.label {
+	display: flex;
+	flex-direction: column;
+	cursor: pointer;
+}
+
+[data-disabled] .label {
+	cursor: default;
+	opacity: 0.5;
+}
+</style>
