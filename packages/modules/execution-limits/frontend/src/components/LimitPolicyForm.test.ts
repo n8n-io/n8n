@@ -119,6 +119,7 @@ describe('LimitPolicyForm', () => {
 	it.each([
 		['0', '0'],
 		['1.5', '1.5'],
+		['-', ''],
 		['3000000000', '3,000,000,000'],
 	])(
 		'keeps a typed hard limit of %s, shows an error and does not save it',
@@ -136,6 +137,7 @@ describe('LimitPolicyForm', () => {
 
 			await userEvent.click(getByRole('button', { name: 'Save limits' }));
 			expect(submit).not.toHaveBeenCalled();
+			expect(hardLimit).toHaveFocus();
 		},
 	);
 

@@ -78,9 +78,16 @@ function setPeriodUnit(periodUnit: ExecutionLimitPeriodUnit) {
 const hardLimitInput = useTemplateRef('hardLimitInput');
 const isHardLimitFocused = ref(false);
 const hasLimit = computed(() => model.value.maxExecutions !== null);
+let typedText = '';
 
 function setMaxExecutions(value: number | undefined) {
-	model.value = { ...model.value, maxExecutions: value ?? null };
+	const maxExecutions = value ?? (typedText.trim() === '' ? null : Number.NaN);
+	model.value = { ...model.value, maxExecutions };
+}
+
+function onHardLimitInput(event: Event) {
+	hasPendingEdit.value = true;
+	if (event.target instanceof HTMLInputElement) typedText = event.target.value;
 }
 
 function onHardLimitBlur() {
@@ -89,6 +96,7 @@ function onHardLimitBlur() {
 }
 
 function removeHardLimit() {
+	typedText = '';
 	hardLimitInput.value?.blur();
 	setMaxExecutions(undefined);
 	hardLimitInput.value?.focus();
@@ -100,7 +108,7 @@ function commit() {
 	hardLimitInput.value?.focus();
 }
 
-defineExpose({ commit });
+defineExpose({ commit, focus: () => hardLimitInput.value?.focus() });
 </script>
 
 <template>
@@ -151,7 +159,7 @@ defineExpose({ commit });
 						@update:model-value="setMaxExecutions"
 						@focus="isHardLimitFocused = true"
 						@blur="onHardLimitBlur"
-						@input="hasPendingEdit = true"
+						@input="onHardLimitInput"
 					>
 						<template v-if="isHardLimitFocused || hasLimit" #suffix>
 							<span :class="$style.unit">

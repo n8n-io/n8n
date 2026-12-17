@@ -71,7 +71,10 @@ function discard() {
 
 async function save() {
 	fields.value?.commit();
-	if (hardLimitError.value) return;
+	if (hardLimitError.value) {
+		fields.value?.focus();
+		return;
+	}
 	isSaving.value = true;
 	try {
 		await props.submit(draft.value);
