@@ -2,18 +2,25 @@ import type {
 	EngineLogger,
 	EngineRuntime,
 	ExecutionSnapshot,
+	ResolveStepRequest,
+	ResumeLocateRequest,
 	StartExecutionRequest,
 	StartExecutionResult,
 	StepDetail,
+	StepSlots,
 } from '@n8n/engine';
 import {
 	AllowAllAdmittance,
 	createDataSource,
 	createEngineRuntime,
 	createInMemoryWorkQueueFactory,
+	mintApprovalCallback,
 	mintIdentityToken,
+	mintResumeToken,
+	mintStepBoundResumeToken,
 	noopExecutionResponseSender,
 	SharedSecretIdentityVerifier,
+	WorkflowStepExecution,
 } from '@n8n/engine';
 import { createServer } from 'node:http';
 import type { Server } from 'node:http';
@@ -24,6 +31,9 @@ import type { SubWorkflowResolver, V1StepExecutorDeps } from '../types';
 import { V1StepExecutor } from '../v1-step-executor';
 
 const AUTH_SECRET = 'a'.repeat(32);
+const RESUME_SECRET = 'r'.repeat(32);
+/** The query parameter of a resume URL that holds the token, as in n8n-core. */
+const RESUME_TOKEN_QUERY_PARAM = 'signature';
 const CALLER = { cpId: 'cp-test', tenantId: 'tenant-test' };
 
 type EngineDataSource = ReturnType<typeof createDataSource>;
@@ -44,6 +54,21 @@ export type TestExecutionRequest = Omit<StartExecutionRequest, 'executionId' | '
 export type TestExecutionStart =
 	| { started: true; executionId: string }
 	| { started: false; status: number; body: unknown };
+
+/** The answer of one phase of a resume request. */
+export interface ResumeResponse {
+	status: number;
+	body: unknown;
+}
+
+/**
+ * The answers of a resume request. `resolve` is `undefined` when the locate
+ * phase names no waiting step: the control plane stops there too.
+ */
+export interface ResumeResult {
+	locate: ResumeResponse;
+	resolve?: ResumeResponse;
+}
 
 export class ExecutionStalledError extends Error {
 	constructor(
@@ -111,6 +136,7 @@ export class EngineTestRuntime {
 			admittance: new AllowAllAdmittance(),
 			identityVerifier: new SharedSecretIdentityVerifier(AUTH_SECRET),
 			responseSender: noopExecutionResponseSender,
+			resumeSecret: RESUME_SECRET,
 			workQueueFactory: createInMemoryWorkQueueFactory(),
 			logger: this.options.logger,
 			externalDependencies: ({ executionStore, stepStore }) => {
@@ -133,6 +159,12 @@ export class EngineTestRuntime {
 						additionalDataFactory: this.options.additionalDataFactory,
 						loadStepData: createEngineStepDataLoader(executionStore, stepStore),
 						resolveSubWorkflow: async (request) => await this.resolveSubWorkflow(request),
+						// As the CLI does, so a node can build a signed resume URL.
+						resumeToken: ({ executionId }) => mintResumeToken(RESUME_SECRET, executionId),
+						stepBoundResumeToken: ({ stepId, binding }) =>
+							mintStepBoundResumeToken(RESUME_SECRET, stepId, binding),
+						approvalCallback: ({ stepId, decision }) =>
+							mintApprovalCallback(RESUME_SECRET, stepId, decision),
 					}),
 				};
 			},
@@ -211,6 +243,91 @@ export class EngineTestRuntime {
 		}
 		// Nobody waits for this execution any more.
 		this.finished.delete(executionId);
+	}
+
+	/**
+	 * Waits until `count` steps of the execution wait for a resume request, and
+	 * returns them. This reads the database, because the API shows only the
+	 * steps of graph nodes, not the spawned steps of a round, such as a tool
+	 * behind an approval node.
+	 */
+	async waitForWaitingSteps(
+		executionId: string,
+		count: number,
+		timeoutMs = 10_000,
+	): Promise<WorkflowStepExecution[]> {
+		const deadline = Date.now() + timeoutMs;
+		for (;;) {
+			const steps = await this.dataSource
+				.getRepository(WorkflowStepExecution)
+				.find({ where: { executionId }, order: { createdAt: 'ASC' } });
+			const waiting = steps.filter(
+				({ status, waitDeclaration }) =>
+					status === 'waiting' && waitDeclaration?.resumeBinding !== undefined,
+			);
+			if (waiting.length >= count) return waiting;
+			if (Date.now() >= deadline) {
+				const states = steps.map(({ nodeId, kind, status, error }) =>
+					[nodeId, kind, status, error?.message].filter(Boolean).join(':'),
+				);
+				throw new Error(
+					`Execution ${executionId} has ${waiting.length} of ${count} steps that wait for a resume request after ${timeoutMs} ms. Steps: ${states.join(', ')}`,
+				);
+			}
+			await new Promise((resolve) => setTimeout(resolve, 50));
+		}
+	}
+
+	/**
+	 * Sends a signed resume URL to the engine, as the control plane does for a
+	 * click on the URL: first it locates the waiting step, then it resolves the
+	 * step with `outputs`. A rejection is a result, not an error.
+	 */
+	async resumeFromUrl(resumeUrl: string, outputs: StepSlots): Promise<ResumeResult> {
+		const url = new URL(resumeUrl);
+		const token = url.searchParams.get(RESUME_TOKEN_QUERY_PARAM);
+		if (!token) throw new Error(`The resume URL has no token: ${resumeUrl}`);
+		// The path is `<base>/<step id>/<node id>`.
+		const stepId = url.pathname.split('/').at(-2);
+		if (!stepId) throw new Error(`The resume URL has no step id: ${resumeUrl}`);
+		// As signed: the path and query without the token.
+		url.searchParams.delete(RESUME_TOKEN_QUERY_PARAM);
+		const pathAndQuery = `${url.pathname}${url.search}`;
+
+		const locateBody: ResumeLocateRequest = { id: stepId, token, pathAndQuery };
+		const locate = await this.toResumeResponse(
+			await this.request('POST', '/api/resume-requests/locate', locateBody),
+		);
+		const target = (locate.body as { target?: { stepId: string } | null } | null)?.target;
+		if (locate.status !== 200 || !target) return { locate };
+
+		const resolveBody: ResolveStepRequest = { token, outputs };
+		const resolve = await this.toResumeResponse(
+			await this.request('POST', `/api/step-executions/${target.stepId}/resolve`, resolveBody),
+		);
+		return { locate, resolve };
+	}
+
+	/**
+	 * Resolves a step with a token from a signed resume URL, without the locate
+	 * phase. A late click must get a rejection here too.
+	 */
+	async resolveStep(
+		stepId: string,
+		resumeUrl: string,
+		outputs: StepSlots,
+	): Promise<ResumeResponse> {
+		const token = new URL(resumeUrl).searchParams.get(RESUME_TOKEN_QUERY_PARAM);
+		if (!token) throw new Error(`The resume URL has no token: ${resumeUrl}`);
+		const body: ResolveStepRequest = { token, outputs };
+		return await this.toResumeResponse(
+			await this.request('POST', `/api/step-executions/${stepId}/resolve`, body),
+		);
+	}
+
+	private async toResumeResponse(response: Response): Promise<ResumeResponse> {
+		const text = await response.text();
+		return { status: response.status, body: text ? (JSON.parse(text) as unknown) : null };
 	}
 
 	async getExecution(executionId: string): Promise<ExecutionSnapshot> {
