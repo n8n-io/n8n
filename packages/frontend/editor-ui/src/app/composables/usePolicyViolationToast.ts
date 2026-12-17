@@ -1,5 +1,5 @@
 import { h } from 'vue';
-import { DEPRECATED_NODE_VERSION_CHECK_ID, type PolicyViolation } from '@n8n/api-types';
+import { POLICY_VIOLATION_KIND, type PolicyViolation } from '@n8n/api-types';
 import { useToast, type NotificationHandle } from '@n8n/composables/useToast';
 import { useTelemetry } from '@n8n/composables/useTelemetry';
 import { TELEMETRY_EVENT } from '@n8n/telemetry';
@@ -50,14 +50,14 @@ export function usePolicyViolationToast() {
 	const isVersionPickerEnabled = useNodeVersionPickerFlag();
 
 	function nodeIdsFor(
-		{ subject, subjectType, checkId }: PolicyViolationListItem,
+		{ subject, subjectType, kind }: PolicyViolationListItem,
 		documentId: WorkflowDocumentId,
 	): string[] {
 		const matcher = subjectType ? NODE_MATCHER[subjectType] : undefined;
 		if (subject === undefined || !matcher) return [];
 
 		// Nodes of the same type on a supported version are fine, so the jump skips them.
-		const onlyDeprecated = checkId === DEPRECATED_NODE_VERSION_CHECK_ID;
+		const onlyDeprecated = kind === POLICY_VIOLATION_KIND.nodeTypeDeprecated;
 		return useWorkflowDocumentStore(documentId)
 			.allNodes.filter(matcher(subject))
 			.filter((node) => !onlyDeprecated || nodeTypesStore.isNodeDeprecated(node))

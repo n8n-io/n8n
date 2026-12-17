@@ -53,13 +53,11 @@ const hasDisabledVersion = computed(() =>
 	props.versions.some((version) => version < props.currentVersion && !isDeprecated(version)),
 );
 const hasDeprecatedOther = computed(() => props.versions.some(isDeprecatedOther));
-const footerText = computed(() =>
+const footerLines = computed(() =>
 	[
 		hasDisabledVersion.value && i18n.baseText('nodeSettings.versionPicker.olderDisabled'),
 		hasDeprecatedOther.value && i18n.baseText('nodeSettings.versionPicker.deprecatedDisabled'),
-	]
-		.filter(Boolean)
-		.join(' '),
+	].filter((line) => typeof line === 'string'),
 );
 
 const items = computed(() => {
@@ -156,9 +154,9 @@ function onOpenChange(open: boolean) {
 						</span>
 					</N8nTooltip>
 				</template>
-				<template v-if="footerText" #footer>
+				<template v-if="footerLines.length" #footer>
 					<N8nText tag="div" size="small" color="text-light" :class="$style.footer">
-						{{ footerText }}
+						<div v-for="line in footerLines" :key="line">{{ line }}</div>
 					</N8nText>
 				</template>
 			</N8nSelect2>

@@ -355,7 +355,7 @@ describe('usePolicyViolationToast', () => {
 			emitSpy.mockRestore();
 		});
 
-		it('jumps to every node of the type for a deprecated node type', async () => {
+		it('skips nodes on a supported version also under the node type wording', async () => {
 			versionPickerFlag.enabled = true;
 			const emitSpy = vi.spyOn(canvasEventBus, 'emit');
 
@@ -366,7 +366,7 @@ describe('usePolicyViolationToast', () => {
 			await userEvent.click(getByTestId('policy-violation-jump'));
 
 			expect(emitSpy).toHaveBeenCalledWith('nodes:select', {
-				ids: ['slack-v1', 'slack-v2'],
+				ids: ['slack-v1'],
 				panIntoView: true,
 			});
 

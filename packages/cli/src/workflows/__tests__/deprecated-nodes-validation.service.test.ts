@@ -1,6 +1,6 @@
 import type { Logger } from '@n8n/backend-common';
 import type { NodesConfig } from '@n8n/config';
-import type { INode, INodeType, INodeTypeDescription } from 'n8n-workflow';
+import type { INode, INodeType, INodeTypeDescription, IVersionedNodeType } from 'n8n-workflow';
 import { fail } from 'node:assert';
 import { mock } from 'vitest-mock-extended';
 
@@ -389,10 +389,8 @@ describe('DeprecatedNodesValidationService', () => {
 			versions: Record<number, VersionFlags>,
 			{ defaultVersion, toolType }: { defaultVersion?: number; toolType?: string } = {},
 		) => {
-			const fallback = nodeTypes.getByNameAndVersion.getMockImplementation();
-			nodeTypes.getByNameAndVersion.mockImplementation((type, version) => {
-				if (type !== MY_NODE && type !== toolType) return fallback!(type, version);
-				const flags = versions[version ?? 1];
+			const versionType = (type: string, version = 1) => {
+				const flags = versions[version];
 				return Object.assign(mock<INodeType>(), {
 					description: {
 						name: type,
@@ -403,7 +401,13 @@ describe('DeprecatedNodesValidationService', () => {
 						properties: [],
 					} as unknown as INodeTypeDescription,
 				});
-			});
+			};
+			const fallback = nodeTypes.getByNameAndVersion.getMockImplementation();
+			nodeTypes.getByNameAndVersion.mockImplementation((type, version) =>
+				type === MY_NODE || type === toolType
+					? versionType(type, version)
+					: fallback!(type, version),
+			);
 			nodeTypes.resolveBaseName.mockImplementation((type) => ({
 				baseName: type === toolType ? MY_NODE : type,
 				isSyntheticTool: type === toolType,
@@ -414,9 +418,11 @@ describe('DeprecatedNodesValidationService', () => {
 			// Like the real registry, `getByName` knows only the base node, not a synthetic tool.
 			nodeTypes.getByName.mockImplementation((type) => {
 				if (type !== MY_NODE) throw new Error(`Unrecognized node type: ${type}`);
-				return Object.assign(mock<INodeType>(), {
-					description: { name: MY_NODE, defaultVersion } as INodeTypeDescription,
-				});
+				return {
+					description: { name: MY_NODE, defaultVersion },
+					nodeVersions: {},
+					getNodeType: (version?: number) => versionType(MY_NODE, version),
+				} as unknown as IVersionedNodeType;
 			});
 		};
 

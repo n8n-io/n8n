@@ -19,7 +19,6 @@ import { getInactiveCredentials } from '@/app/utils/nodeTypesUtils';
  * and the listed versions that are deprecated. Latest is never hidden or deprecated.
  * A hidden version, or a version above the latest one, is listed only when the node uses it.
  * A deprecated version above the latest one stays listed, so the picker can show why it is greyed out.
- * The server mirrors the latest rule in `DeprecatedNodesValidationService`: keep the two in sync.
  */
 export function getNodeVersionChoices(
 	versions: number[],
@@ -28,14 +27,11 @@ export function getNodeVersionChoices(
 	currentVersion: number,
 	defaultVersion: number | undefined,
 ): { latest: number | undefined; listed: number[]; deprecated: number[] } {
-	const supported = versions.filter((version) => !isHidden(version) && !isDeprecated(version));
-
-	const latest =
-		defaultVersion !== undefined && supported.includes(defaultVersion)
-			? defaultVersion
-			: supported.length > 0
-				? Math.max(...supported)
-				: undefined;
+	const latest = NodeHelpers.getLatestSupportedVersion(
+		versions,
+		(version) => !isHidden(version) && !isDeprecated(version),
+		defaultVersion,
+	);
 
 	const listed = versions
 		.filter(

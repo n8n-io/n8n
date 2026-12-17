@@ -171,27 +171,23 @@ export class DeprecatedNodesValidationService {
 		});
 	}
 
-	/**
-	 * True when the latest supported version is above `typeVersion`. Latest is the default
-	 * version when it is visible and not deprecated, else the highest such version.
-	 * Mirrors `getNodeVersionChoices` in the editor: keep the two rules in sync.
-	 */
+	/** True when the latest version that is neither hidden nor deprecated is above `typeVersion`. */
 	private hasSupportedNewerVersion(nodeType: string, typeVersion: number): boolean {
 		try {
 			const { baseName } = this.nodeTypes.resolveBaseName(nodeType);
-			const versions = this.nodeTypes.getSupportedVersions(nodeType) ?? [];
-			const { defaultVersion } = this.nodeTypes.getByName(baseName).description;
+			const baseType = this.nodeTypes.getByName(baseName);
 			// A tool variant has the same deprecated flag as its base node, so the base name is enough.
-			const supported = versions.filter((version) => {
-				const { description } = this.nodeTypes.getByNameAndVersion(baseName, version);
-				return description.deprecated !== true && description.hidden !== true;
-			});
-			const latest =
-				defaultVersion !== undefined && supported.includes(defaultVersion)
-					? defaultVersion
-					: Math.max(...supported);
-			return latest > typeVersion;
+			const latest = NodeHelpers.getLatestSupportedVersion(
+				this.nodeTypes.getSupportedVersions(nodeType) ?? [],
+				(version) => {
+					const { description } = NodeHelpers.getVersionedNodeType(baseType, version);
+					return description.deprecated !== true && description.hidden !== true;
+				},
+				baseType.description.defaultVersion,
+			);
+			return latest !== undefined && latest > typeVersion;
 		} catch {
+			// A failed lookup only costs the version wording: the save is refused either way.
 			return false;
 		}
 	}

@@ -280,7 +280,7 @@ const versionChoices = computed(() => {
 		(version) => nodeTypesStore.getNodeType(type, version)?.hidden === true,
 		(version) => nodeTypesStore.isNodeDeprecated({ type, typeVersion: version }),
 		typeVersion,
-		// The newest description holds the current default version, like the server reads it.
+		// The server reads the base description. The newest version copies it in every node that ships today.
 		nodeTypesStore.getNodeType(type)?.defaultVersion,
 	);
 });
@@ -349,13 +349,8 @@ const newParameterPaths = computed(() => {
 provide(NodeVersionNewParameterKey, (path) => isNewParameterPath(newParameterPaths.value, path));
 
 const hasNewerVersion = computed(() => {
-	const { latest } = versionChoices.value;
 	return (
-		showVersionPicker.value &&
-		!isVersionPickerDisabled.value &&
-		latest !== undefined &&
-		!!node.value &&
-		node.value.typeVersion < latest
+		showVersionPicker.value && !isVersionPickerDisabled.value && hasSupportedNewerVersion.value
 	);
 });
 

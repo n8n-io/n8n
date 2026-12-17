@@ -242,7 +242,8 @@ describe('NodeVersionPicker', () => {
 
 			await openMenu();
 
-			expect(screen.getByText(`${OLDER_DISABLED} ${DEPRECATED_DISABLED}`)).toBeInTheDocument();
+			expect(screen.getByText(OLDER_DISABLED)).toBeInTheDocument();
+			expect(screen.getByText(DEPRECATED_DISABLED)).toBeInTheDocument();
 		});
 
 		it('shows no tooltip on a supported version', async () => {

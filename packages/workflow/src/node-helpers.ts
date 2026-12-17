@@ -2538,6 +2538,20 @@ export function getVersionedNodeType(
 	return object;
 }
 
+/**
+ * Returns the version to treat as latest: the default version when it is supported,
+ * else the highest supported version. Undefined when no version is supported.
+ */
+export function getLatestSupportedVersion(
+	versions: number[],
+	isSupported: (version: number) => boolean,
+	defaultVersion: number | undefined,
+): number | undefined {
+	const supported = versions.filter(isSupported);
+	if (defaultVersion !== undefined && supported.includes(defaultVersion)) return defaultVersion;
+	return supported.length > 0 ? Math.max(...supported) : undefined;
+}
+
 export function isTriggerNode(nodeTypeData: INodeTypeDescription) {
 	return nodeTypeData.group.includes('trigger');
 }
