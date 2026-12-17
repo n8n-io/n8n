@@ -9,7 +9,7 @@ const USER_TABLE = 'user';
  * The schedule of the quality checks of an agent. A check replays the gold cases on the models that the
  * user tried when the check starts, under a spend cap. A comparison also stores what started it and its cap.
  */
-export class CreateAgentQualityCheckSchedule1797515062926 implements ReversibleMigration {
+export class CreateAgentQualityCheckSchedule1797518518556 implements ReversibleMigration {
 	async up({ schemaBuilder: { createTable, addColumns, column } }: MigrationContext) {
 		await createTable(SCHEDULE_TABLE)
 			.withColumns(
