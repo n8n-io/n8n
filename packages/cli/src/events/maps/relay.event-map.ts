@@ -50,6 +50,10 @@ import type {
 } from '@/modules/n8n-packages/n8n-packages.types';
 import type { ScimOperation, ScimRejectReason } from '@/modules/scim/scim-request.types';
 import type { SsoLoginSourceChange } from '@/modules/inbound-auth-core/trusted-source.store';
+import type {
+	OidcLoginFallbackReason,
+	OidcLoginFallbackStage,
+} from '@/modules/sso-oidc/oidc-login-path';
 import type { OidcTrustedSourceSyncFailureReason } from '@/modules/sso-oidc/oidc-trusted-source-sync.service';
 import type { SamlStartupSyncFailure } from '@/modules/sso-saml/saml-trusted-source-sync.service';
 import type { TokenExchangeFailureReason } from '@/modules/token-exchange/token-exchange.types';
@@ -1456,6 +1460,15 @@ export type RelayEventMap = ModuleEventMap & {
 		hadSource: boolean | null;
 		/** OIDC login is on in the saved settings. `null` when they cannot be read. */
 		loginEnabled: boolean | null;
+	};
+
+	/**
+	 * With the SSO trusted source flag on, one step of the OIDC login could not use the trusted
+	 * source, or failed with its settings, and used the settings row.
+	 */
+	'oidc-login-fallback-used': {
+		reason: OidcLoginFallbackReason;
+		stage: OidcLoginFallbackStage;
 	};
 
 	// #endregion
