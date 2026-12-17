@@ -184,8 +184,10 @@ function modeCategory(nodeTypeDescription: INodeTypeDescription): ActionTypeDesc
 
 function triggersCategory(nodeTypeDescription: INodeTypeDescription): ActionTypeDescription[] {
 	const matchingKeys = ['event', 'events', 'trigger on'];
-	// The English labels, because a translated label must not change which actions a node has.
-	const isTrigger = getEnglishDisplayName(nodeTypeDescription)?.toLowerCase().includes('trigger');
+	const isTrigger = nodeTypeDescription.group.includes('trigger');
+	// The events parameter is found by its label. A translation replaces `displayName`, so a match
+	// on `displayName` finds no parameter, and the trigger shows no events in the nodes panel.
+	// `getEnglishDisplayName` returns the English label that the backend keeps for such a parameter.
 	const matchedProperty = nodeTypeDescription.properties.find((property) =>
 		matchingKeys.includes(getEnglishDisplayName(property)?.toLowerCase()),
 	);

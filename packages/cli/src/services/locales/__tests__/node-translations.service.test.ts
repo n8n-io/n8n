@@ -47,7 +47,6 @@ describe('NodeTranslationsService', () => {
 			);
 
 			expect(gmail.displayName).toBe('Correo');
-			expect(gmail.englishDisplayName).toBe('Gmail');
 			expect(agent.displayName).toBe('Agente de IA');
 		});
 

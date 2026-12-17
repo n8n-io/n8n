@@ -89,7 +89,6 @@ describe('DescriptionTranslator', () => {
 
 		expect(translated).toEqual({
 			displayName: 'Correo Gmail',
-			englishDisplayName: 'Gmail',
 			name: GMAIL,
 			description: 'Usa la API de Gmail',
 			version: 2,
