@@ -13,18 +13,27 @@ const api = vi.hoisted(() => ({
 	disableServiceAccount: vi.fn(),
 	enableServiceAccount: vi.fn(),
 	deleteServiceAccount: vi.fn(),
+	updateServiceAccount: vi.fn(),
 }));
 vi.mock('@n8n/rest-api-client', async (importOriginal) => ({
 	...(await importOriginal<object>()),
 	...api,
 }));
 
-const router = vi.hoisted(() => ({ push: vi.fn() }));
+const router = vi.hoisted(() => ({ push: vi.fn(), replace: vi.fn() }));
+/** Most tests are about the secrets, so they open that tab. The identity tests clear the query. */
+const route = vi.hoisted(() => ({
+	params: { serviceAccountId: 'sa-1' },
+	query: {} as Record<string, string>,
+}));
 vi.mock('vue-router', async (importOriginal) => ({
 	...(await importOriginal<typeof import('vue-router')>()),
-	useRoute: () => ({ params: { serviceAccountId: 'sa-1' }, query: {} }),
+	useRoute: () => route,
 	useRouter: () => router,
 }));
+
+// The admin can change the account.
+vi.mock('@/app/utils/rbac/permissions', () => ({ hasPermission: () => true }));
 
 vi.mock('@/app/composables/useDocumentTitle', () => ({
 	useDocumentTitle: () => ({ set: vi.fn() }),
@@ -115,11 +124,13 @@ const renderComponent = createComponentRenderer(SettingsServiceAccountView, {
 describe('SettingsServiceAccountView', () => {
 	beforeEach(() => {
 		vi.clearAllMocks();
+		route.query = { tab: 'secrets' };
 		api.getServiceAccount.mockResolvedValue(account());
 		api.getServiceAccountCredentials.mockResolvedValue([]);
 	});
 
 	it('shows the account and its client ID', async () => {
+		route.query = {};
 		renderComponent();
 
 		expect(
@@ -336,6 +347,35 @@ describe('SettingsServiceAccountView', () => {
 			expect(api.deleteServiceAccount).toHaveBeenCalledWith(expect.anything(), 'sa-1'),
 		);
 		expect(router.push).toHaveBeenCalledWith({ name: 'UsersSettings', query: { tab: 'service' } });
+	});
+
+	it('opens on the Identity tab, and puts the secrets tab in the URL', async () => {
+		route.query = {};
+		renderComponent();
+
+		expect(await screen.findByTestId('service-account-identity')).toBeInTheDocument();
+		expect(screen.queryByTestId('client-secrets-empty-state')).not.toBeInTheDocument();
+
+		await userEvent.click(
+			screen.getByText('Client secrets', { selector: '[role="tab"] *, [role="tab"]' }),
+		);
+
+		expect(router.replace).toHaveBeenCalledWith({ query: { tab: 'secrets' } });
+	});
+
+	it('shows the new name in the header after the identity changes', async () => {
+		route.query = {};
+		api.updateServiceAccount.mockResolvedValue(account({ name: 'Release bot' }));
+		renderComponent();
+		const name = await screen.findByRole('textbox', { name: 'Name' });
+
+		await userEvent.clear(name);
+		await userEvent.type(name, 'Release bot');
+		await userEvent.tab();
+
+		expect(
+			await screen.findByRole('heading', { level: 1, name: 'Release bot' }),
+		).toBeInTheDocument();
 	});
 
 	it('shows an error when the account cannot load', async () => {

@@ -1,0 +1,192 @@
+import { createTestingPinia } from '@pinia/testing';
+import { fireEvent, screen, waitFor } from '@testing-library/vue';
+import userEvent from '@testing-library/user-event';
+import type { ServiceAccountResponse } from '@n8n/api-types';
+import { createComponentRenderer } from '@/__tests__/render';
+import ServiceAccountIdentity from '@/features/settings/users/components/ServiceAccountIdentity.vue';
+
+const api = vi.hoisted(() => ({ updateServiceAccount: vi.fn() }));
+vi.mock('@n8n/rest-api-client', async (importOriginal) => ({
+	...(await importOriginal<object>()),
+	...api,
+}));
+
+const toast = vi.hoisted(() => ({ showToast: vi.fn(), showError: vi.fn() }));
+vi.mock('@n8n/composables/useToast', () => ({ useToast: () => toast }));
+
+const permissions = vi.hoisted(() => ({ canUpdate: true }));
+vi.mock('@/app/utils/rbac/permissions', () => ({
+	hasPermission: () => permissions.canUpdate,
+}));
+
+// The real select opens a popover. This stub lets a test pick a role.
+vi.mock('@n8n/design-system', async () => {
+	const actual = await vi.importActual<typeof import('@n8n/design-system')>('@n8n/design-system');
+	return {
+		...actual,
+		N8nSelect2: {
+			name: 'N8nSelect2',
+			props: { modelValue: String, disabled: Boolean },
+			emits: ['update:model-value'],
+			template: `
+				<select
+					:value="modelValue"
+					:disabled="disabled"
+					v-bind="$attrs"
+					@change="$emit('update:model-value', $event.target.value)"
+				>
+					<option value="global:member">Member</option>
+					<option value="role:workflow-reader">Workflow reader</option>
+				</select>
+			`,
+		},
+	};
+});
+
+const account = (overrides: Partial<ServiceAccountResponse> = {}): ServiceAccountResponse => ({
+	id: 'sa-1',
+	name: 'Deploy bot',
+	description: 'Deploys workflows',
+	role: 'global:member',
+	clientId: 'client-1',
+	disabled: false,
+	lastUsedAt: null,
+	createdAt: '2026-12-12T10:00:00.000Z',
+	createdBy: { id: 'u-1', firstName: 'Jan', lastName: 'Ostrowka', email: 'jan@example.com' },
+	...overrides,
+});
+
+const renderComponent = createComponentRenderer(ServiceAccountIdentity, {
+	pinia: createTestingPinia(),
+});
+
+const nameInput = () => screen.getByRole('textbox', { name: 'Name' });
+const descriptionInput = () => screen.getByRole('textbox', { name: 'Description' });
+
+describe('ServiceAccountIdentity', () => {
+	beforeEach(() => {
+		vi.clearAllMocks();
+		permissions.canUpdate = true;
+		api.updateServiceAccount.mockImplementation(async (_, __, payload) => ({
+			...account(),
+			...payload,
+		}));
+	});
+
+	it('shows the name, the description, the role, the IDs and the creation', () => {
+		renderComponent({ props: { account: account() } });
+
+		expect(nameInput()).toHaveValue('Deploy bot');
+		expect(descriptionInput()).toHaveValue('Deploys workflows');
+		expect(screen.getByTestId('service-account-identity-role')).toHaveValue('global:member');
+		expect(screen.getByRole('textbox', { name: 'Client ID' })).toHaveValue('client-1');
+		expect(screen.getByTestId('service-account-identity-id')).toHaveTextContent('sa-1');
+		expect(screen.getByTestId('service-account-identity-created')).toHaveTextContent(
+			'12 Dec 2026 by Jan Ostrowka',
+		);
+	});
+
+	it('shows only the date when n8n created the account', () => {
+		renderComponent({ props: { account: account({ createdBy: null }) } });
+
+		expect(screen.getByTestId('service-account-identity-created')).toHaveTextContent(
+			/^12 Dec 2026$/,
+		);
+	});
+
+	it('saves a new name when the field loses focus, and reports the new account', async () => {
+		const { emitted } = renderComponent({ props: { account: account() } });
+
+		await userEvent.clear(nameInput());
+		await userEvent.type(nameInput(), '  Release bot ');
+		await fireEvent.blur(nameInput());
+
+		await waitFor(() =>
+			expect(api.updateServiceAccount).toHaveBeenCalledWith(expect.anything(), 'sa-1', {
+				name: 'Release bot',
+			}),
+		);
+		expect(emitted().updated).toEqual([[expect.objectContaining({ name: 'Release bot' })]]);
+		expect(toast.showToast).toHaveBeenCalledWith(
+			expect.objectContaining({ title: 'Service account updated', message: 'Release bot' }),
+		);
+	});
+
+	it('does not save a name that did not change', async () => {
+		renderComponent({ props: { account: account() } });
+
+		await fireEvent.blur(nameInput());
+
+		expect(api.updateServiceAccount).not.toHaveBeenCalled();
+	});
+
+	it('refuses an empty name, and tells why', async () => {
+		renderComponent({ props: { account: account() } });
+
+		await userEvent.clear(nameInput());
+		await fireEvent.blur(nameInput());
+
+		expect(screen.getByTestId('service-account-identity-name-error')).toHaveTextContent(
+			'Enter a name for this service account',
+		);
+		expect(nameInput()).toHaveAttribute('aria-invalid', 'true');
+		expect(nameInput()).toHaveAttribute('aria-describedby', 'service-account-identity-name-error');
+		expect(api.updateServiceAccount).not.toHaveBeenCalled();
+	});
+
+	it('saves the description when the field loses focus, and removes it when empty', async () => {
+		renderComponent({ props: { account: account() } });
+
+		await userEvent.clear(descriptionInput());
+		await fireEvent.blur(descriptionInput());
+
+		await waitFor(() =>
+			expect(api.updateServiceAccount).toHaveBeenCalledWith(expect.anything(), 'sa-1', {
+				description: '',
+			}),
+		);
+	});
+
+	it('saves a new role at once', async () => {
+		renderComponent({ props: { account: account() } });
+
+		await userEvent.selectOptions(
+			screen.getByTestId('service-account-identity-role'),
+			'role:workflow-reader',
+		);
+
+		await waitFor(() =>
+			expect(api.updateServiceAccount).toHaveBeenCalledWith(expect.anything(), 'sa-1', {
+				role: 'role:workflow-reader',
+			}),
+		);
+	});
+
+	it('shows the saved values again and an error when a save fails', async () => {
+		api.updateServiceAccount.mockRejectedValue(new Error('Role not allowed'));
+		const { emitted } = renderComponent({ props: { account: account() } });
+
+		await userEvent.selectOptions(
+			screen.getByTestId('service-account-identity-role'),
+			'role:workflow-reader',
+		);
+
+		await waitFor(() =>
+			expect(toast.showError).toHaveBeenCalledWith(
+				expect.any(Error),
+				'Couldn’t update the service account',
+			),
+		);
+		expect(screen.getByTestId('service-account-identity-role')).toHaveValue('global:member');
+		expect(emitted().updated).toBeUndefined();
+	});
+
+	it('shows the fields read-only without the right to change the account', () => {
+		permissions.canUpdate = false;
+		renderComponent({ props: { account: account() } });
+
+		expect(nameInput()).toBeDisabled();
+		expect(descriptionInput()).toBeDisabled();
+		expect(screen.getByTestId('service-account-identity-role')).toBeDisabled();
+	});
+});
