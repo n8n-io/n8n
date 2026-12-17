@@ -1,3 +1,4 @@
+import type { GlobalConfig } from '@n8n/config';
 import type {
 	CredentialsEntity,
 	CredentialsRepository,
@@ -87,7 +88,7 @@ describe('EnterpriseWorkflowService', () => {
 			workflowHistoryRepository,
 			workflowPublishGuard,
 			mock(), // eventService
-			mock(), // globalConfig
+			mock<GlobalConfig>({ workflows: { useWorkflowPublicationService: false } }),
 			mock(), // outboxRepository
 			mock(), // workflowPublicationNotifier
 		);

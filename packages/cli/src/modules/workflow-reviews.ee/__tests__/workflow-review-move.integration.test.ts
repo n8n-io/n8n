@@ -155,6 +155,11 @@ describe('moving a published workflow into a project that requires reviews', () 
 		expect(response.body.data).toEqual({ reviewRequired: true });
 		expect(await ownerProjectIdOf(workflow.id)).toBe(teamProject.id);
 		expect(await publishedVersionOf(workflow.id)).toBeNull();
+		expect(
+			await Container.get(WorkflowPublicationOutboxRepository).findInFlightByWorkflowId(
+				workflow.id,
+			),
+		).toBeNull();
 		expect(await deactivationRecordsOf(workflow.id)).toEqual([
 			expect.objectContaining({ versionId: liveVersionId, userId: owner.id }),
 		]);
