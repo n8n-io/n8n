@@ -115,6 +115,19 @@ export class AgentsModule implements ModuleInterface {
 		const { AgentRepository } = await import('./repositories/agent.repository.js');
 		Container.get(AgentProjectLookupProxy).registerProvider(Container.get(AgentRepository));
 
+		// Model usage shows agent names through this lookup. Archived agents keep their names.
+		const { AgentNameLookupProxy } = await import('@n8n/backend-services');
+		const agentRepository = Container.get(AgentRepository);
+		Container.get(AgentNameLookupProxy).registerProvider({
+			findNamesByIds: async (agentIds) =>
+				new Map(
+					(await agentRepository.findNamesAndProjectsByIds(agentIds, {})).map(({ id, name }) => [
+						id,
+						name,
+					]),
+				),
+		});
+
 		const { registerAgentUsageProvider } = await import('./register-agent-usage-provider.js');
 		registerAgentUsageProvider();
 

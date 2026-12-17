@@ -58,11 +58,12 @@ export interface UsageTotals {
 	costUsd: number;
 }
 
-/** A stored call, with the names of its workflow, project, user and credential. */
+/** A stored call, with the names of its workflow, project, users and credential. */
 export type CallWithNames = Omit<ModelUsageEntity, keyof BaseEntity> & {
 	workflowName: string | null;
 	projectName: string | null;
 	userEmail: string | null;
+	accountableUserEmail: string | null;
 	credentialName: string | null;
 };
 
@@ -86,7 +87,7 @@ const GROUP_COLUMNS: Record<
 		where: 'usage.workflowId IS NOT NULL',
 		names: 'wf',
 	},
-	// No label: agents are in a table of another module, which this module does not read.
+	// No label here: agents are in a table of another module. The service adds their names.
 	agent: { key: 'usage.agentId', where: 'usage.agentId IS NOT NULL' },
 	// The user who pays: the publisher of the workflow for a production run.
 	user: {
@@ -329,6 +330,7 @@ export class ModelUsageRepository {
 			.addSelect('wf.name', 'workflowName')
 			.addSelect('proj.name', 'projectName')
 			.addSelect('usr.email', 'userEmail')
+			.addSelect('payer.email', 'accountableUserEmail')
 			.addSelect('cred.name', 'credentialName')
 			.getRawAndEntities<Record<string, string | null>>();
 		const callsById = new Map(
@@ -339,6 +341,7 @@ export class ModelUsageRepository {
 					workflowName: raw[index]?.workflowName ?? null,
 					projectName: raw[index]?.projectName ?? null,
 					userEmail: raw[index]?.userEmail ?? null,
+					accountableUserEmail: raw[index]?.accountableUserEmail ?? null,
 					credentialName: raw[index]?.credentialName ?? null,
 				},
 			]),
@@ -417,7 +420,7 @@ export class ModelUsageRepository {
 	/** Joins the tables that give names, all of them unless `tables` limits them. */
 	private withNames(
 		query: SelectQueryBuilder<ModelUsageEntity>,
-		tables: NameTable[] = ['wf', 'proj', 'usr', 'cred'],
+		tables: NameTable[] = ['wf', 'proj', 'usr', 'payer', 'cred'],
 	) {
 		if (tables.includes('wf')) query.leftJoin(WorkflowEntity, 'wf', 'wf.id = usage.workflowId');
 		if (tables.includes('proj')) query.leftJoin(Project, 'proj', 'proj.id = usage.projectId');

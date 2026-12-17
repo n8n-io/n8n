@@ -347,8 +347,9 @@ describe('ModelUsageRepository', () => {
 				expect(items.map(({ callId }) => callId)).toEqual(['second', 'first']);
 			});
 
-			it('gives each call the names of its workflow, project, user and credential', async () => {
+			it('gives each call the names of its workflow, project, users and credential', async () => {
 				const user = await createUser('runner');
+				const publisher = await createUser('publisher');
 				const workflow = await createWorkflow({ name: 'Support bot' });
 				const project = await createTeamProject('Support');
 				const credential = await createCredential('OpenAI prod');
@@ -363,6 +364,13 @@ describe('ModelUsageRepository', () => {
 							accountableUserId: user.id,
 							credentialId: credential.id,
 						}),
+						// A production run: no user made the call, and the publisher pays for it.
+						row({
+							callId: 'production',
+							finishedAt: at('01T09:30:00'),
+							userId: null,
+							accountableUserId: publisher.id,
+						}),
 						row({ callId: 'deleted-targets', finishedAt: at('01T09:00:00'), workflowId: 'gone' }),
 					],
 					{},
@@ -376,14 +384,21 @@ describe('ModelUsageRepository', () => {
 						workflowName: 'Support bot',
 						projectName: 'Support',
 						userEmail: user.email,
+						accountableUserEmail: user.email,
 						credentialId: credential.id,
 						credentialName: 'OpenAI prod',
+					}),
+					expect.objectContaining({
+						callId: 'production',
+						userEmail: null,
+						accountableUserEmail: publisher.email,
 					}),
 					expect.objectContaining({
 						callId: 'deleted-targets',
 						workflowName: null,
 						projectName: null,
 						userEmail: null,
+						accountableUserEmail: null,
 						credentialName: null,
 					}),
 				]);

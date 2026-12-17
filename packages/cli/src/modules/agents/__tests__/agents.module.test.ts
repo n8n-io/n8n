@@ -8,6 +8,7 @@ import { mock } from 'vitest-mock-extended';
 import { AiService } from '@/services/ai.service';
 import { FolderContentService } from '@/services/folder-content.service';
 import {
+	AgentNameLookupProxy,
 	AgentProjectLookupProxy,
 	ExecutionRetentionService,
 	FavoriteResourceResolverRegistry,
@@ -372,6 +373,24 @@ describe('AgentsModule', () => {
 				Container.get(AgentProjectLookupProxy).getProjectIdById('agent-1'),
 			).resolves.toBe('project-1');
 			expect(agentRepository.getProjectIdById).toHaveBeenCalledWith('agent-1');
+		});
+
+		it('registers the agent repository as the agent name lookup', async () => {
+			setUpContainerForInit();
+			const agentRepository = Container.get(AgentRepository);
+			vi.mocked(agentRepository.findNamesAndProjectsByIds).mockResolvedValue([
+				{ id: 'agent-1', name: 'Support agent', projectId: 'project-1', isArchived: false },
+			]);
+
+			await module.init();
+
+			await expect(
+				Container.get(AgentNameLookupProxy).findNamesByIds(['agent-1', 'agent-gone']),
+			).resolves.toEqual(new Map([['agent-1', 'Support agent']]));
+			expect(agentRepository.findNamesAndProjectsByIds).toHaveBeenCalledWith(
+				['agent-1', 'agent-gone'],
+				{},
+			);
 		});
 
 		it('registers the agent service accounts with the share pickers', async () => {

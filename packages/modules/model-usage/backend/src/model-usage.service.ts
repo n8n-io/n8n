@@ -8,6 +8,7 @@ import type {
 	ModelUsageTopGroup,
 	ModelUsageTotals,
 } from '@n8n/api-types';
+import { AgentNameLookupProxy } from '@n8n/backend-services';
 import { Time } from '@n8n/constants';
 import { Service } from '@n8n/di';
 import { BadRequestError } from '@n8n/errors';
@@ -34,6 +35,11 @@ const TOP_GROUPS = Object.keys({
 	model: true,
 } satisfies Record<ModelUsageTopGroup, true>) as ModelUsageTopGroup[];
 
+/** Each ID once, without the empty ones. */
+const uniqueIds = (ids: Array<string | null>): string[] => [
+	...new Set(ids.filter((id): id is string => id !== null)),
+];
+
 const NO_USAGE: ModelUsageTotals = {
 	calls: 0,
 	unpricedCalls: 0,
@@ -57,7 +63,7 @@ const sumTotals = (days: ModelUsageTotals[]): ModelUsageTotals =>
 	);
 
 /** The fields that the API returns for a call. A new column stays internal until it is added here. */
-const toCallItem = (call: CallWithNames): ModelUsageCallItem => ({
+const toCallItem = (call: CallWithNames, agentNames: Map<string, string>): ModelUsageCallItem => ({
 	callId: call.callId,
 	startedAt: call.startedAt?.toISOString() ?? null,
 	finishedAt: call.finishedAt.toISOString(),
@@ -70,12 +76,14 @@ const toCallItem = (call: CallWithNames): ModelUsageCallItem => ({
 	executionMode: call.executionMode,
 	nodeName: call.nodeName,
 	agentId: call.agentId,
+	agentName: (call.agentId && agentNames.get(call.agentId)) ?? null,
 	threadId: call.threadId,
 	projectId: call.projectId,
 	projectName: call.projectName,
 	userId: call.userId,
 	userEmail: call.userEmail,
 	accountableUserId: call.accountableUserId,
+	accountableUserEmail: call.accountableUserEmail,
 	credentialId: call.credentialId,
 	credentialName: call.credentialName,
 	managedBy: call.managedBy,
@@ -96,6 +104,7 @@ export class ModelUsageService {
 	constructor(
 		private readonly repository: ModelUsageRepository,
 		private readonly config: ModelUsageConfig,
+		private readonly agentNames: AgentNameLookupProxy,
 	) {}
 
 	/** One page of the calls in the range. */
@@ -108,7 +117,10 @@ export class ModelUsageService {
 			{ ...this.rangeOf({ from, to }), ...page },
 			{},
 		);
-		return { count, items: items.map(toCallItem) };
+		const agentNames = await this.agentNames.findNamesByIds(
+			uniqueIds(items.map((call) => call.agentId)),
+		);
+		return { count, items: items.map((call) => toCallItem(call, agentNames)) };
 	}
 
 	/** The totals, the daily series and the top spenders of the range. */
@@ -120,16 +132,26 @@ export class ModelUsageService {
 		// connections of the pool from the rest of n8n.
 		const top: Array<[ModelUsageTopGroup, ModelUsageGroup[]]> = [];
 		for (const groupBy of TOP_GROUPS) {
-			top.push([
-				groupBy,
-				await this.repository.totalsByGroup({ ...range, groupBy, limit: TOP_GROUP_SIZE }, {}),
-			]);
+			const groups = await this.repository.totalsByGroup(
+				{ ...range, groupBy, limit: TOP_GROUP_SIZE },
+				{},
+			);
+			top.push([groupBy, groupBy === 'agent' ? await this.withAgentNames(groups) : groups]);
 		}
 		return {
 			totals: sumTotals(daily),
 			daily,
 			top: Object.fromEntries(top) as ModelUsageSummaryResponse['top'],
 		};
+	}
+
+	/**
+	 * Gives the top agents their names. The agents are in a table of another module, so the
+	 * group query cannot join them. A deleted agent keeps the empty label.
+	 */
+	private async withAgentNames(agents: ModelUsageGroup[]): Promise<ModelUsageGroup[]> {
+		const names = await this.agentNames.findNamesByIds(agents.map((agent) => agent.key));
+		return agents.map((agent) => ({ ...agent, label: names.get(agent.key) ?? agent.label }));
 	}
 
 	/**

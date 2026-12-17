@@ -65,9 +65,9 @@ export interface ModelUsageGroup extends ModelUsageTotals {
 	 */
 	key: string;
 	/**
-	 * The name to show: the workflow name, the user email, the credential name or `provider/model`.
-	 * `''` for agents and for `managed:` keys, which have no name to show, and when the target no
-	 * longer exists.
+	 * The name to show: the workflow name, the agent name, the user email, the credential name or
+	 * `provider/model`. `''` for `managed:` keys, which have no name to show, and when the target
+	 * no longer exists.
 	 */
 	label: string;
 }
@@ -99,6 +99,8 @@ export interface ModelUsageCallItem {
 	executionMode: string | null;
 	nodeName: string | null;
 	agentId: string | null;
+	/** The name of the agent. `null` when the agent is deleted or the agents module is off. */
+	agentName: string | null;
 	threadId: string | null;
 	projectId: string | null;
 	projectName: string | null;
@@ -106,6 +108,8 @@ export interface ModelUsageCallItem {
 	userEmail: string | null;
 	/** Who pays for the call: its user, or the publisher of the workflow for a production run. */
 	accountableUserId: string | null;
+	/** The email of who pays. `null` when that user is deleted or is no person. */
+	accountableUserEmail: string | null;
 	credentialId: string | null;
 	credentialName: string | null;
 	/** Set when n8n pays for the call instead of a credential. */

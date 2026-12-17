@@ -34,14 +34,16 @@ and admins have.
 
 | Route | Returns |
 |---|---|
-| `GET /rest/model-usage/calls` | One page of the calls in a time range, newest first by default, with the names of their workflow, project, user and credential |
+| `GET /rest/model-usage/calls` | One page of the calls in a time range, newest first by default, with the names of their workflow, project, user and credential, and the email of who pays |
 | `GET /rest/model-usage/summary` | The totals, one total for each UTC day, and the five most expensive workflows, agents, users, credentials and models |
 
 - A range is `from` (included) and `to` (excluded), as ISO date-times. A range that does not end
   after it starts, or that is longer than the retention period, gets a 400. One day of slack lets
   calendar ranges through, such as a month that crosses a daylight saving change.
 - The summary groups users by who pays: the user of the call, or the publisher of the workflow
-  for a production run. Agents have no names, because they are in a table of another module.
+  for a production run. Agent names come from the agents module, through a lookup in
+  `@n8n/backend-services`, because the agents are in a table of another module. Without the
+  agents module, agents have no names.
 - Each query reads a `finishedAt` range, so the `finishedAt` index serves it.
 - Only the main server mounts REST controllers, so workers never serve these routes. They stay
   up with capture off, so the calls recorded before can still be read.

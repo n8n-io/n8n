@@ -1,3 +1,4 @@
+import type { AgentNameLookupProxy } from '@n8n/backend-services';
 import { BadRequestError } from '@n8n/errors';
 import { mock } from 'vitest-mock-extended';
 
@@ -20,6 +21,7 @@ const day = (date: string, calls: number, costUsd: number, unpricedCalls = 0) =>
 
 describe('ModelUsageService', () => {
 	let repository: ReturnType<typeof mock<ModelUsageRepository>>;
+	let agentNames: ReturnType<typeof mock<AgentNameLookupProxy>>;
 	let service: ModelUsageService;
 
 	beforeEach(() => {
@@ -29,7 +31,9 @@ describe('ModelUsageService', () => {
 		repository.totalsByGroup.mockResolvedValue([]);
 		const config = new ModelUsageConfig();
 		config.retentionDays = 31;
-		service = new ModelUsageService(repository, config);
+		agentNames = mock<AgentNameLookupProxy>();
+		agentNames.findNamesByIds.mockResolvedValue(new Map());
+		service = new ModelUsageService(repository, config, agentNames);
 	});
 
 	const range = { from: '2026-12-01T00:00:00.000Z', to: '2026-12-17T00:00:00.000Z' };
@@ -135,6 +139,40 @@ describe('ModelUsageService', () => {
 				`end ${group}`,
 			]),
 		);
+	});
+
+	it('names the agents of the calls, and asks for each agent once', async () => {
+		const call = (callId: string, agentId: string | null) =>
+			mock<CallWithNames>({ callId, agentId, startedAt: null, finishedAt: new Date() });
+		repository.listCalls.mockResolvedValue({
+			count: 4,
+			items: [call('a', 'agent-1'), call('b', 'agent-1'), call('c', 'agent-gone'), call('d', null)],
+		});
+		agentNames.findNamesByIds.mockResolvedValue(new Map([['agent-1', 'Support agent']]));
+
+		const { items } = await service.listCalls({ ...range, ...page });
+
+		expect(agentNames.findNamesByIds).toHaveBeenCalledWith(['agent-1', 'agent-gone']);
+		expect(items.map(({ agentName }) => agentName)).toEqual([
+			'Support agent',
+			'Support agent',
+			null,
+			null,
+		]);
+	});
+
+	it('names the top agents, and keeps an empty label for a deleted agent', async () => {
+		repository.totalsByGroup.mockImplementation(async ({ groupBy }) => [
+			{ key: `${groupBy}-1`, label: groupBy === 'agent' ? '' : 'Named', ...day('', 1, 0.1) },
+			{ key: `${groupBy}-gone`, label: '', ...day('', 1, 0.1) },
+		]);
+		agentNames.findNamesByIds.mockResolvedValue(new Map([['agent-1', 'Support agent']]));
+
+		const { top } = await service.getSummary(range);
+
+		expect(agentNames.findNamesByIds).toHaveBeenCalledTimes(1);
+		expect(top.agent.map(({ label }) => label)).toEqual(['Support agent', '']);
+		expect(top.workflow.map(({ label }) => label)).toEqual(['Named', '']);
 	});
 
 	it('gives zero totals for a range without calls', async () => {
