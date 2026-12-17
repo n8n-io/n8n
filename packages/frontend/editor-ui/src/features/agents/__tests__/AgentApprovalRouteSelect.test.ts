@@ -50,11 +50,26 @@ it('shows saved MCP approvers and lets users attach an existing approval', () =>
 	expect(wrapper.text()).toContain('Send approval to');
 	expect(wrapper.text()).toContain('Finance data check');
 	const menu = wrapper.getComponent(AgentApprovalDestinationMenu);
+	expect(menu.props('label')).toBe('Add approver');
 	expect(menu.props('excludeIds')).toEqual(['workflow']);
 	menu.vm.$emit('attach', 'slack');
 	expect(wrapper.emitted('update:modelValue')?.[0]).toEqual([
 		{ type: 'configuration', configurationIds: ['workflow', 'slack'] },
 	]);
+});
+
+it('uses a custom subtitle under the route label', async () => {
+	const { wrapper } = render({ type: 'configuration', configurationIds: ['workflow'] });
+	const subtitle = wrapper.get('[data-testid="agent-approval-subtitle"]');
+	expect(subtitle.text()).toBe('A workflow, a person or a group in one of your channels');
+	await wrapper.setProps({ subtitle: 'A workflow' });
+	expect(subtitle.text()).toBe('A workflow');
+});
+
+it('uses a custom add label on the destination button', async () => {
+	const { wrapper } = render({ type: 'configuration', configurationIds: ['workflow'] });
+	await wrapper.setProps({ addLabel: 'Choose workflow' });
+	expect(wrapper.getComponent(AgentApprovalDestinationMenu).props('label')).toBe('Choose workflow');
 });
 
 it('hides Send to until Require approval is on and starts collapsed each time', async () => {

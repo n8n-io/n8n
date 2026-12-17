@@ -918,6 +918,8 @@ function onRemove() {
 					/>
 				</div>
 
+				<div v-if="showStageSelect" :class="$style.divider" aria-hidden="true" />
+
 				<div v-if="showStageSelect" :class="$style.field">
 					<N8nText size="medium" bold>
 						{{ i18n.baseText('agents.builder.guardrails.stage.label') }}
@@ -948,6 +950,8 @@ function onRemove() {
 						{{ i18n.baseText('agents.builder.guardrails.validation.stage') }}
 					</N8nText>
 				</div>
+
+				<div v-if="selectedTarget === 'tool'" :class="$style.divider" aria-hidden="true" />
 
 				<div v-if="selectedTarget === 'tool'" :class="$style.field">
 					<div :class="$style.switchRow">
@@ -1068,23 +1072,17 @@ function onRemove() {
 	background-color: transparent;
 }
 
-/* An outlined group of related fields, per the modal wireframe: the guardrail
-   type groups with its kind options, the trigger stage groups with the tool
-   scope. */
+/* Stacks the type row with the kind card, and the trigger fields with the later blocks. */
 .group {
 	display: flex;
 	flex-direction: column;
 	gap: var(--spacing--sm);
-	padding: var(--spacing--sm);
-	border: var(--border);
-	border-radius: var(--radius--md);
 }
 
 .divider {
 	flex: initial;
-	height: 1px;
+	height: var(--border-width);
 	background-color: var(--border-color--subtle);
-	margin-inline: calc(var(--spacing--sm) * -1);
 }
 
 .targetToggle {
@@ -1121,6 +1119,9 @@ function onRemove() {
 	display: flex;
 	flex-direction: column;
 	gap: var(--spacing--2xs);
+	padding: var(--spacing--sm);
+	border: var(--border);
+	border-radius: var(--radius--md);
 }
 
 /* Label left, control right: the type field is one row, per the wireframe. */
