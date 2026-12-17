@@ -5,7 +5,7 @@ import type { MigrationContext, ReversibleMigration } from '../migration-types';
  * ALTER TABLE on both dialects, because recreating the table on SQLite would cascade-delete its
  * agent_execution rows.
  */
-export class AddReplayToAgentExecutionThreads1797499376000 implements ReversibleMigration {
+export class AddReplayToAgentExecutionThreads1797517254000 implements ReversibleMigration {
 	async up({ runQuery, escape, isPostgres }: MigrationContext) {
 		const threads = escape.tableName('agent_execution_threads');
 		const isReplay = escape.columnName('isReplay');
