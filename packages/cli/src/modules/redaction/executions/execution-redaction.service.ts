@@ -32,6 +32,7 @@ import type {
 	RedactionContext,
 } from './execution-redaction.interfaces';
 import { FullItemRedactionStrategy } from './strategies/full-item-redaction.strategy';
+import { WorkflowRulesRedactionStrategy } from './strategies/workflow-rules-redaction.strategy';
 
 const MANUAL_MODES: ReadonlySet<WorkflowExecuteMode> = new Set(['manual']);
 
@@ -67,6 +68,7 @@ export class ExecutionRedactionService implements ExecutionRedaction {
 		private readonly workflowRepository: WorkflowRepository,
 		private readonly instanceRedactionEnforcementService: InstanceRedactionEnforcementService,
 		private readonly ownershipService: OwnershipService,
+		private readonly workflowRulesRedactionStrategy: WorkflowRulesRedactionStrategy,
 	) {}
 
 	/** Policies resolved by {@link resolveOversizedBasePolicies}, for the executions of one call. */
@@ -129,7 +131,10 @@ export class ExecutionRedactionService implements ExecutionRedaction {
 		// Only executions where policy doesn't already grant access need a scope check.
 		// Shared by both the reveal and redact paths, and resolved concurrently with
 		// the credential-usability check below since neither depends on the other.
-		const needsCheck = processable.filter((e) => !this.policyAllowsReveal(e));
+		// ponytail: an execution with redaction rules always needs the check, so each node
+		// push of a manual run with `redactionRulesManual` costs one scope query.
+		// Upgrade path: resolve the scope once per execution in the push hook.
+		const needsCheck = processable.filter((e) => this.revealNeedsScope(e));
 		const uniqueWorkflowIds = [...new Set(needsCheck.map((e) => e.workflowId))];
 
 		const [revealableIds, credentialCheck] = await Promise.all([
@@ -258,7 +263,8 @@ export class ExecutionRedactionService implements ExecutionRedaction {
 				!isOwnDynCreds &&
 				!deletedCredentialAccess.ownsData(execution) &&
 				!(policyAllowsReveal && deletedCredentialAccess.canReveal(execution));
-			const policyGrantsReveal = policyAllowsReveal || revealableIds.has(execution.workflowId);
+			const policyGrantsReveal =
+				!this.revealNeedsScope(execution) || revealableIds.has(execution.workflowId);
 			const userCanReveal = enforceCredentialUsabilityRedaction
 				? false
 				: hasDynCreds
@@ -334,6 +340,8 @@ export class ExecutionRedactionService implements ExecutionRedaction {
 	 *   policy=non-manual on a non-manual execution mode, or dynamic credentials,
 	 *   or a credential the viewer cannot use, or a deleted credential.
 	 *   It is never included on the reveal path (`redactExecutionData === false`).
+	 * - `WorkflowRulesRedactionStrategy` is included when items are not cleared, the
+	 *   workflow has redaction rules for this mode, and this is not the reveal path.
 	 *
 	 * Note: `NodeDefinedFieldRedactionStrategy` (node-declared `sensitiveOutputFields`)
 	 * is intentionally not wired in here. The previous always-on behaviour broke
@@ -362,6 +370,8 @@ export class ExecutionRedactionService implements ExecutionRedaction {
 
 		if (shouldClearItems) {
 			pipeline.push(this.fullItemRedactionStrategy);
+		} else if (context.redactExecutionData !== false && this.rulesFor(execution).length > 0) {
+			pipeline.push(this.workflowRulesRedactionStrategy);
 		}
 
 		return pipeline;
@@ -594,6 +604,23 @@ export class ExecutionRedactionService implements ExecutionRedaction {
 	 */
 	private policyAllowsReveal(execution: RedactableExecution): boolean {
 		return this.policyAllowsMode(this.resolvePolicy(execution), execution.mode);
+	}
+
+	/**
+	 * The workflow redaction rules that apply to this execution, from the workflow
+	 * snapshot of the run. Empty without the license, and for a manual execution
+	 * unless the workflow sets `redactionRulesManual`.
+	 */
+	private rulesFor(execution: RedactableExecution): WorkflowSettings.RedactionRule[] {
+		const settings = execution.workflowData.settings;
+		if (!settings?.redactionRules || !this.licenseState.isDataRedactionLicensed()) return [];
+		if (MANUAL_MODES.has(execution.mode) && settings.redactionRulesManual !== true) return [];
+		return settings.redactionRules;
+	}
+
+	/** True when the user needs `execution:reveal` to see this execution without redaction. */
+	private revealNeedsScope(execution: RedactableExecution): boolean {
+		return !this.policyAllowsReveal(execution) || this.rulesFor(execution).length > 0;
 	}
 
 	private policyAllowsMode(

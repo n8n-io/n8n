@@ -177,6 +177,11 @@ export class EvaluationDatasetService {
 		// particular, hiding a private-credential execution's data from anyone but
 		// the user it ran as) before any field is extracted from it below.
 		await this.executionRedactionServiceProxy.processExecution(execution, { user });
+		if (execution.data?.redactionInfo?.partial) {
+			throw new BadRequestError(
+				'This execution has values hidden by redaction rules and cannot be added to a dataset',
+			);
+		}
 
 		const runData = execution.data?.resultData?.runData;
 		if (!runData) {
