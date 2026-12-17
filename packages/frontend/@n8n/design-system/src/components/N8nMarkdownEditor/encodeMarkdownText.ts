@@ -3,15 +3,7 @@ import { Markdown, type MarkdownManager } from '@tiptap/markdown';
 
 type EncodeTextMethod = (text: string, node: JSONContent, parentNode?: JSONContent) => string;
 
-interface ManagerWithEncodeText extends MarkdownManager {
-	encodeTextForMarkdown: EncodeTextMethod;
-}
-
 const SPECIAL_CHAR_RE = /[\\`*_[\]~<>&]/;
-
-function hasEncodeTextMethod(manager: MarkdownManager): manager is ManagerWithEncodeText {
-	return typeof Reflect.get(manager, 'encodeTextForMarkdown') === 'function';
-}
 
 function parsesAsPlainText(
 	markdown: string,
@@ -129,17 +121,22 @@ export const MarkdownWithMinimalEscapes = Markdown.extend({
 	onBeforeCreate(event) {
 		this.parent?.(event);
 		const manager = this.editor.markdown;
-		if (!manager || !hasEncodeTextMethod(manager)) return;
+		if (!manager) return;
+
+		// Tiptap keeps the encoder private. Leave the manager unchanged if the method is absent.
+		const encoderKey = 'encodeTextForMarkdown';
+		const baseEncodeText = Reflect.get(manager, encoderKey) as EncodeTextMethod | undefined;
+		if (typeof baseEncodeText !== 'function') return;
 
 		const codeTypes = new Set(
 			this.editor.extensionManager.extensions
 				.filter((extension) => callOrReturn(getExtensionField(extension, 'code')))
 				.map((extension) => extension.name),
 		);
-		const baseEncodeText = manager.encodeTextForMarkdown.bind(manager);
-		const defaultEncode = (value: string) => baseEncodeText(value, { type: 'text', text: value });
+		const defaultEncode = (value: string) =>
+			baseEncodeText.call(manager, value, { type: 'text', text: value });
 
-		manager.encodeTextForMarkdown = (text, node, parentNode) => {
+		const encodeText: EncodeTextMethod = (text, node, parentNode) => {
 			const isCode =
 				(parentNode?.type !== undefined && codeTypes.has(parentNode.type)) ||
 				node.marks?.some((mark) => codeTypes.has(mark.type));
@@ -147,5 +144,6 @@ export const MarkdownWithMinimalEscapes = Markdown.extend({
 
 			return encodeMarkdownText(text, node, parentNode, manager, defaultEncode);
 		};
+		Reflect.set(manager, encoderKey, encodeText);
 	},
 });
