@@ -521,10 +521,10 @@ function mapNestedPropertyToZodSchemaInner(prop: NodeProperty, allowExpression: 
 			return WORKFLOW_SELECTOR_ZOD_SCHEMA;
 
 		case 'hidden':
-			return 'z.unknown()';
+			return 'z.unknown().optional()';
 
 		default:
-			return 'z.unknown()';
+			return 'z.unknown().optional()';
 	}
 }
 
@@ -745,7 +745,7 @@ function mapPropertyToZodSchemaInner(prop: NodeProperty, allowExpression: boolea
 			return WORKFLOW_SELECTOR_ZOD_SCHEMA;
 
 		case 'hidden':
-			return 'z.unknown()';
+			return 'z.unknown().optional()';
 
 		case 'notice':
 		case 'curlImport':
@@ -754,7 +754,7 @@ function mapPropertyToZodSchemaInner(prop: NodeProperty, allowExpression: boolea
 			return ''; // Skip these types
 
 		default:
-			return 'z.unknown()';
+			return 'z.unknown().optional()';
 	}
 }
 
