@@ -1,0 +1,63 @@
+<script setup lang="ts">
+import type { ModelUsageCallItem } from '@n8n/api-types';
+import { N8nLink, N8nText } from '@n8n/design-system';
+import { AGENT_VIEW } from '@n8n/frontend-constants/agents';
+import { VIEWS } from '@n8n/frontend-constants/views';
+import { useI18n } from '@n8n/i18n';
+import { computed } from 'vue';
+import type { RouteLocationRaw } from 'vue-router';
+
+/** What made a call: its workflow, its agent, or the n8n Assistant. */
+const props = defineProps<{
+	call: Pick<
+		ModelUsageCallItem,
+		'callerType' | 'workflowId' | 'workflowName' | 'agentId' | 'projectId' | 'nodeName'
+	>;
+}>();
+
+const i18n = useI18n();
+
+const source = computed((): { label: string; to?: RouteLocationRaw } => {
+	const { call } = props;
+	if (call.callerType === 'agent' && call.agentId) {
+		// Agents have no names in the API yet. The link opens the agent, when its project is known.
+		return {
+			label: i18n.baseText('modelUsage.source.agent'),
+			to: call.projectId
+				? { name: AGENT_VIEW, params: { projectId: call.projectId, agentId: call.agentId } }
+				: undefined,
+		};
+	}
+	if (call.callerType === 'instance-ai') {
+		return { label: i18n.baseText('modelUsage.source.assistant') };
+	}
+	if (call.workflowId) {
+		return {
+			label: call.workflowName ?? i18n.baseText('modelUsage.source.deletedWorkflow'),
+			to: call.workflowName
+				? { name: VIEWS.WORKFLOW, params: { workflowId: call.workflowId } }
+				: undefined,
+		};
+	}
+	return { label: i18n.baseText('modelUsage.source.unknown') };
+});
+</script>
+
+<template>
+	<div :class="$style.source">
+		<N8nLink v-if="source.to" :to="source.to" size="small" data-test-id="model-usage-call-source">
+			{{ source.label }}
+		</N8nLink>
+		<N8nText v-else step="sm" data-test-id="model-usage-call-source">{{ source.label }}</N8nText>
+		<N8nText v-if="call.nodeName" step="xs" color="text-light">{{ call.nodeName }}</N8nText>
+	</div>
+</template>
+
+<style lang="scss" module>
+.source {
+	display: flex;
+	flex-direction: column;
+	gap: var(--spacing--5xs);
+	min-width: 0;
+}
+</style>
