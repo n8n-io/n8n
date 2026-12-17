@@ -1,0 +1,122 @@
+import { EventEmitter } from 'node:events';
+
+import type { ISupplyDataFunctions } from 'n8n-workflow';
+
+const mockCreateClient = vi.fn();
+
+vi.mock('redis', () => ({
+	createClient: (...args: unknown[]) => mockCreateClient(...args),
+}));
+
+vi.mock('@langchain/redis', () => ({
+	RedisChatMessageHistory: class {
+		constructor(public readonly config: unknown) {}
+	},
+}));
+
+vi.mock('@langchain/classic/memory', () => ({
+	BufferMemory: class {},
+	BufferWindowMemory: class {},
+}));
+
+vi.mock('@n8n/ai-utilities', () => ({
+	logWrapper: (memory: unknown) => memory,
+	getConnectionHintNoticeField: () => ({}),
+}));
+
+vi.mock('@utils/helpers', () => ({
+	getSessionId: () => 'fixed-session',
+	coerceSessionIdToString: () => 'fixed-session',
+}));
+
+import { MemoryRedisChat } from './MemoryRedisChat.node';
+
+describe('MemoryRedisChat', () => {
+	let mockClient: EventEmitter & {
+		isOpen: boolean;
+		quit: ReturnType<typeof vi.fn>;
+		disconnect: ReturnType<typeof vi.fn>;
+	};
+	let mockLogger: {
+		error: ReturnType<typeof vi.fn>;
+		debug: ReturnType<typeof vi.fn>;
+	};
+
+	beforeEach(() => {
+		vi.clearAllMocks();
+		mockClient = Object.assign(new EventEmitter(), {
+			isOpen: false,
+			quit: vi.fn().mockResolvedValue(undefined),
+			disconnect: vi.fn().mockResolvedValue(undefined),
+		});
+		mockCreateClient.mockReturnValue(mockClient);
+		mockLogger = {
+			error: vi.fn(),
+			debug: vi.fn(),
+		};
+	});
+
+	function createContext(): ISupplyDataFunctions {
+		return {
+			getCredentials: vi.fn().mockResolvedValue({
+				host: 'localhost',
+				port: 6379,
+				ssl: false,
+				database: 0,
+			}),
+			getNodeParameter: vi.fn((name: string, _itemIndex: number, fallback?: unknown) => {
+				if (name === 'sessionTTL') return 0;
+				if (name === 'contextWindowLength') return 5;
+				return fallback;
+			}),
+			getNode: () => ({ typeVersion: 1.6, name: 'Redis Chat Memory' }),
+			logger: mockLogger,
+		} as unknown as ISupplyDataFunctions;
+	}
+
+	it('logs Redis client error events without throwing or calling quit()', async () => {
+		const node = new MemoryRedisChat();
+		const context = createContext();
+
+		await node.supplyData.call(context, 0);
+
+		const unhandledRejections: unknown[] = [];
+		const onUnhandledRejection = (reason: unknown) => {
+			unhandledRejections.push(reason);
+		};
+		process.on('unhandledRejection', onUnhandledRejection);
+
+		try {
+			const redisError = new Error('connect ECONNREFUSED 127.0.0.1:6379');
+			mockClient.emit('error', redisError);
+
+			await new Promise((resolve) => setTimeout(resolve, 20));
+
+			expect(unhandledRejections).toEqual([]);
+			expect(mockClient.quit).not.toHaveBeenCalled();
+			expect(mockLogger.error).toHaveBeenCalledWith(
+				'Redis Error: connect ECONNREFUSED 127.0.0.1:6379',
+				{ error: redisError },
+			);
+		} finally {
+			process.off('unhandledRejection', onUnhandledRejection);
+		}
+	});
+
+	it('only disconnects an open Redis client in closeFunction', async () => {
+		const node = new MemoryRedisChat();
+		const context = createContext();
+
+		const supplyData = await node.supplyData.call(context, 0);
+
+		mockClient.isOpen = false;
+		mockClient.disconnect.mockRejectedValue(new Error('The client is closed'));
+		await supplyData.closeFunction?.();
+		expect(mockClient.disconnect).not.toHaveBeenCalled();
+
+		mockClient.isOpen = true;
+		mockClient.disconnect.mockResolvedValueOnce(undefined);
+		await supplyData.closeFunction?.();
+		expect(mockClient.disconnect).toHaveBeenCalledTimes(1);
+	});
+});
