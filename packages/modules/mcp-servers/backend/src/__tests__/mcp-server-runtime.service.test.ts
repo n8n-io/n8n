@@ -1,5 +1,5 @@
 import type { Logger } from '@n8n/backend-common';
-import type { EventService } from '@n8n/backend-services';
+import type { EventService, InstanceWriteAccessService } from '@n8n/backend-services';
 import {
 	SYSTEM_TRUSTED_SOURCE_ID,
 	type ProtectedResource,
@@ -17,6 +17,7 @@ import type { McpServerRunCap } from '../services/mcp-server-run-cap.service';
 import {
 	McpServerRuntimeService,
 	parseInitializeParams,
+	PREVIEW_READ_ONLY_MESSAGE,
 } from '../services/mcp-server-runtime.service';
 import type { WorkflowToolDescription } from '../ports/workflow-tool.port';
 import { mockMcpServerPorts } from './test-utils/ports';
@@ -62,8 +63,10 @@ function setup() {
 	const runCap = mock<McpServerRunCap>();
 	const events = mock<EventService>();
 	const logger = mock<Logger>();
+	const instanceWriteAccess = mock<InstanceWriteAccessService>();
 	const ports = mockMcpServerPorts();
 
+	instanceWriteAccess.isReadOnly.mockReturnValue(false);
 	runCap.tryAcquire.mockReturnValue(vi.fn());
 	resources.forServer.mockReturnValue(mock<ProtectedResource>());
 	ports.clients.getName.mockResolvedValue('Claude Code');
@@ -84,8 +87,9 @@ function setup() {
 		logger,
 		ports.clientUsage,
 		ports.files,
+		instanceWriteAccess,
 	);
-	return { service, tools, toolCalls, runCap, events, ports };
+	return { service, tools, toolCalls, runCap, events, ports, instanceWriteAccess };
 }
 
 async function callViaServer(
@@ -94,8 +98,9 @@ async function callViaServer(
 	caller: { userId: string; clientId?: string },
 	toolName: string,
 	args: Record<string, unknown> = {},
+	target: 'published' | 'preview' = 'published',
 ) {
-	const mcp = await service.createServer({ server, target: 'published' }, caller);
+	const mcp = await service.createServer({ server, target }, caller);
 	const handlers = (
 		mcp as unknown as {
 			_requestHandlers: Map<string, (req: unknown, extra: unknown) => Promise<unknown>>;
@@ -169,6 +174,44 @@ describe('McpServerRuntimeService telemetry', () => {
 			capabilities: ['roots'],
 			extensions: [],
 		});
+	});
+
+	it('refuses a Test URL call on a protected instance without a run', async () => {
+		const { service, tools, ports, instanceWriteAccess } = setup();
+		instanceWriteAccess.isReadOnly.mockReturnValue(true);
+		tools.findByName.mockResolvedValue(makeTool());
+
+		const result = await callViaServer(
+			service,
+			makeServer(),
+			{ userId: 'creator-1', clientId: 'c1' },
+			'run_report',
+			{},
+			'preview',
+		);
+
+		expect(result).toEqual({
+			isError: true,
+			content: [{ type: 'text', text: PREVIEW_READ_ONLY_MESSAGE }],
+		});
+		expect(ports.workflows.run).not.toHaveBeenCalled();
+	});
+
+	it('runs a Production URL call on a protected instance', async () => {
+		const { service, tools, ports, instanceWriteAccess } = setup();
+		instanceWriteAccess.isReadOnly.mockReturnValue(true);
+		tools.findByName.mockResolvedValue(makeTool());
+		ports.workflows.run.mockResolvedValue({
+			status: 'success',
+			executionId: 'exec-1',
+			trigger: 'executeWorkflow',
+			output: [{ count: 42 }],
+			finished: Promise.resolve(),
+		});
+
+		await callViaServer(service, makeServer(), { userId: 'creator-1' }, 'run_report');
+
+		expect(ports.workflows.run).toHaveBeenCalledOnce();
 	});
 
 	it('tracks successful workflow call with toolId, isCreator, resultBytes, and no errorReason', async () => {

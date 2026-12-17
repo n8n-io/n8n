@@ -269,7 +269,10 @@ async function editModalTitle(nextValue: string) {
 	await userEvent.type(input, `${nextValue}{Enter}`);
 }
 
-type ServerState = Pick<McpServerDetailResponse['publishState'], 'status' | 'hasPendingChanges' | 'publishedVersionNumber'> &
+type ServerState = Pick<
+	McpServerDetailResponse['publishState'],
+	'status' | 'hasPendingChanges' | 'publishedVersionNumber'
+> &
 	Pick<McpServerDetailResponse, 'publishedSlug'>;
 
 const PUBLISHED_STATE: ServerState = {
@@ -502,6 +505,28 @@ describe('McpServerContentsTab', () => {
 				'http://localhost:5678/mcp-servers/marketing-tools/preview',
 			);
 		});
+		it('switches to the test URL after a description save gives the draft changes', async () => {
+			api.getMcpServer.mockResolvedValue(server([], true, 'Pipeline numbers', PUBLISHED_STATE));
+			api.updateMcpServer.mockImplementation(async (_ctx, _projectId, _serverId, body) => ({
+				...server([], true, '', { ...PUBLISHED_STATE, hasPendingChanges: true }),
+				...body,
+			}));
+			const { findByTestId } = await render();
+			expect(await urlValue(findByTestId)).toHaveValue(
+				'http://localhost:5678/mcp-servers/marketing-tools',
+			);
+			expect(screen.getByRole('radio', { name: 'Production URL' })).toBeChecked();
+
+			const input = await findByTestId('mcp-server-description-input');
+			await userEvent.type(input, ' for sales');
+			await fireEvent.blur(input);
+
+			await waitFor(() => expect(screen.getByRole('radio', { name: 'Test URL' })).toBeChecked());
+			expect(await urlValue(findByTestId)).toHaveValue(
+				'http://localhost:5678/mcp-servers/marketing-tools/preview',
+			);
+		});
+
 		it('shows only the production URL to a project viewer, without the test URL choice', async () => {
 			permissions.canUpdate = false;
 			api.getMcpServer.mockResolvedValue(

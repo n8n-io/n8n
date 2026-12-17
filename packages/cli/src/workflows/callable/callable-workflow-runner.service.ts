@@ -1,7 +1,9 @@
 import type { SupportedCustomMcpWorkflowTrigger } from '@n8n/api-types';
+import { InstanceWriteAccessService } from '@n8n/backend-services';
 import { GlobalConfig, WorkflowsConfig } from '@n8n/config';
 import type { OperationContext, WorkflowEntity } from '@n8n/db';
 import { Service } from '@n8n/di';
+import { ForbiddenError } from '@n8n/errors';
 import { isRecord } from '@n8n/utils/is-record';
 import { createDeferredPromise, type IDeferredPromise } from '@n8n/utils/promise/deferred-promise';
 import type { DistributiveOmit } from '@n8n/utils/types';
@@ -168,6 +170,7 @@ export class CallableWorkflowRunner {
 		private readonly webhookResponseRelay: WebhookResponseRelay,
 		private readonly binaryDataService: BinaryDataService,
 		private readonly binaryDataAccessService: BinaryDataAccessService,
+		private readonly instanceWriteAccess: InstanceWriteAccessService,
 	) {}
 
 	async check(
@@ -223,6 +226,12 @@ export class CallableWorkflowRunner {
 		input: unknown,
 		options: CallableWorkflowRunOptions,
 	): Promise<CallableWorkflowRunResult> {
+		// A draft run is a manual run of a person, and a protected instance refuses manual runs.
+		if (options.draft && this.instanceWriteAccess.isReadOnly()) {
+			throw new ForbiddenError(
+				'Cannot run workflows manually on a protected instance. This instance is in read-only mode.',
+			);
+		}
 		const checked = await this.load(projectId, workflowId, {
 			preview: false,
 			draft: options.draft !== undefined,

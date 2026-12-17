@@ -8,7 +8,7 @@ import {
 	type McpServerToolRefusalReason,
 } from '@n8n/api-types';
 import { Logger } from '@n8n/backend-common';
-import { EventService } from '@n8n/backend-services';
+import { EventService, InstanceWriteAccessService } from '@n8n/backend-services';
 import { ensureError } from '@n8n/utils/errors/ensure-error';
 import { isRecord } from '@n8n/utils/is-record';
 import { lazyImport } from '@n8n/utils/lazy-import';
@@ -105,6 +105,9 @@ const skillsGetParams = z.object({ uri: z.string() });
 const ANY_INPUT: WorkflowToolInputSchema = { type: 'object', additionalProperties: true };
 
 export const SERVER_BUSY_MESSAGE = 'The server is busy. Try again in a moment.';
+
+export const PREVIEW_READ_ONLY_MESSAGE =
+	'This n8n instance is protected (read-only), so the Test URL cannot run tools. Use the Production URL.';
 
 /** The only node whose error text is written for the users of a workflow, as in Apps. */
 const STOP_AND_ERROR_NODE_TYPE = 'n8n-nodes-base.stopAndError';
@@ -320,6 +323,7 @@ export class McpServerRuntimeService {
 		private readonly logger: Logger,
 		private readonly clientUsage: OAuthClientUsagePort,
 		private readonly files: McpServerFilePort,
+		private readonly instanceWriteAccess: InstanceWriteAccessService,
 	) {}
 
 	/**
@@ -798,6 +802,15 @@ export class McpServerRuntimeService {
 		caller: McpServerCaller,
 		preview: boolean,
 	): Promise<CallOutcome | { invalidInput: string }> {
+		// The Test URL runs drafts as manual runs. A protected instance refuses manual runs.
+		if (preview && this.instanceWriteAccess.isReadOnly()) {
+			return {
+				status: 'error',
+				result: errorResult(PREVIEW_READ_ONLY_MESSAGE),
+				errorMessage: PREVIEW_READ_ONLY_MESSAGE,
+				errorReason: 'refused',
+			};
+		}
 		if (tool.kind === 'node') return await this.runNodeTool(server, tool, input);
 		if (!tool.targetId) {
 			return {

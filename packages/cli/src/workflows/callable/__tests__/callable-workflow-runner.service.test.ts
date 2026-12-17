@@ -1,4 +1,5 @@
 import { SUPPORTED_CUSTOM_MCP_WORKFLOW_TRIGGERS } from '@n8n/api-types';
+import type { InstanceWriteAccessService } from '@n8n/backend-services';
 import type { GlobalConfig, WorkflowsConfig } from '@n8n/config';
 import {
 	type IExecutionResponse,
@@ -137,6 +138,8 @@ function setup({ maxRuns = 20, timezone = 'America/New_York' } = {}) {
 	const binaryDataService = mock<BinaryDataService>();
 	const binaryDataAccessService = mock<BinaryDataAccessService>();
 	binaryDataAccessService.assertIsAllowed.mockResolvedValue(undefined);
+	const instanceWriteAccess = mock<InstanceWriteAccessService>();
+	instanceWriteAccess.isReadOnly.mockReturnValue(false);
 	const runner = new CallableWorkflowRunner(
 		loader,
 		policyChecker,
@@ -148,9 +151,11 @@ function setup({ maxRuns = 20, timezone = 'America/New_York' } = {}) {
 		webhookResponseRelay,
 		binaryDataService,
 		binaryDataAccessService,
+		instanceWriteAccess,
 	);
 	return {
 		runner,
+		instanceWriteAccess,
 		loader,
 		policyChecker,
 		workflowRunner,
@@ -534,6 +539,37 @@ describe('CallableWorkflowRunner', () => {
 			expect(runData.forceFullExecutionData).toBe(true);
 			expect(runData.workflowData.name).toBe('Draft name');
 			expect(runData.pinData).toEqual({ Start: [{ json: { email: 'a@b.c' } }] });
+		});
+
+		it('refuses a draft run on a protected instance', async () => {
+			const ctx = setup();
+			ctx.instanceWriteAccess.isReadOnly.mockReturnValue(true);
+			ctx.loader.loadWorkflow.mockResolvedValue(makeWorkflow());
+
+			await expect(
+				ctx.runner.run(
+					PROJECT_ID,
+					WORKFLOW_ID,
+					{ email: 'a@b.c' },
+					{
+						...WAIT,
+						draft: { userId: 'user-1' },
+					},
+				),
+			).rejects.toThrow('protected instance');
+			expect(ctx.workflowRunner.run).not.toHaveBeenCalled();
+		});
+
+		it('runs the published version on a protected instance', async () => {
+			const ctx = setup();
+			ctx.instanceWriteAccess.isReadOnly.mockReturnValue(true);
+			ctx.loader.loadWorkflow.mockResolvedValue(makeWorkflow());
+			const done = startExecution(ctx);
+
+			const pending = ctx.runner.run(PROJECT_ID, WORKFLOW_ID, { email: 'a@b.c' }, WAIT);
+			done.resolve(completedRun());
+
+			await expect(pending).resolves.toMatchObject({ status: 'success' });
 		});
 
 		it('runs the saved draft of an engine v2 workflow on engine v1, because v2 cannot start at a pinned node', async () => {

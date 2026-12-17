@@ -174,16 +174,27 @@ export class McpServersService {
 			if (!slugChanged && updatedFields.length === 0) return current;
 
 			// A URL change goes to the draft. The publish moves the server URL and ends the connections.
-			const { server } = await this.drafts.save(projectId, serverId, {
-				seenDraftVersionId: draftVersionId,
-				expectedSlug,
-				userId: actor.userId,
-				changes: {
-					...(nameChanged && { name }),
-					...(descriptionChanged && { description }),
-					...(slugChanged && { slug }),
+			const { server } = await this.drafts.save(
+				projectId,
+				serverId,
+				{
+					seenDraftVersionId: draftVersionId,
+					expectedSlug,
+					userId: actor.userId,
+					changes: {
+						...(nameChanged && { name }),
+						...(descriptionChanged && { description }),
+						...(slugChanged && { slug }),
+					},
 				},
-			});
+				async ({ previous, ctx }) => {
+					if (!slugChanged || slug === undefined) return;
+					// The Test URL follows the draft slug at once. The tokens of the old and the new Test
+					// URL go in the transaction, so a Test URL that a server takes never revives old tokens.
+					await this.refreshTokens.deleteForResource(this.resources.previewUrl(previous), ctx);
+					await this.refreshTokens.deleteForResource(this.resources.previewUrl({ slug }), ctx);
+				},
+			);
 
 			if (updatedFields.length > 0) {
 				this.events.emit('mcp-server-updated', {

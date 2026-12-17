@@ -139,13 +139,35 @@ describe('McpServersService telemetry', () => {
 		});
 	});
 
-	it('emits no event and ends no connection when only the slug of the draft changes', async () => {
+	it('emits no event and keeps the server URL when only the slug of the draft changes', async () => {
 		const { service, events, connections, refreshTokens } = setup();
 
 		await service.update(PROJECT_ID, SERVER_ID, { slug: 'new-slug' }, ACTOR);
 
 		expect(events.emit).not.toHaveBeenCalled();
 		expect(connections.deleteForServer).not.toHaveBeenCalled();
+		expect(refreshTokens.deleteForResource).not.toHaveBeenCalledWith(
+			'https://n8n.test/mcp-servers/sales-tools',
+			expect.anything(),
+		);
+	});
+
+	it('ends the tokens of the old and the new Test URL in the save when the draft slug changes', async () => {
+		const { service, refreshTokens } = setup();
+
+		await service.update(PROJECT_ID, SERVER_ID, { slug: 'new-slug' }, ACTOR);
+
+		expect(refreshTokens.deleteForResource.mock.calls).toEqual([
+			['https://n8n.test/mcp-servers/sales-tools/preview', {}],
+			['https://n8n.test/mcp-servers/new-slug/preview', {}],
+		]);
+	});
+
+	it('ends no token when the draft slug stays', async () => {
+		const { service, refreshTokens } = setup();
+
+		await service.update(PROJECT_ID, SERVER_ID, { name: 'Renamed' }, ACTOR);
+
 		expect(refreshTokens.deleteForResource).not.toHaveBeenCalled();
 	});
 

@@ -476,6 +476,8 @@ async function refreshUnpublishedChanges() {
 	try {
 		const next = await getMcpServer(rootStore.restApiContext, props.projectId, props.serverId);
 		if (!isLatest() || !server.value) return;
+		// The publish state decides the default URL: a draft with changes shows the Test URL.
+		server.value.publishState = next.publishState;
 		const changes = new Map(next.tools.map((tool) => [tool.id, tool.unpublishedChange]));
 		server.value.tools = server.value.tools.map((tool) => {
 			const change = changes.get(tool.id);
@@ -585,6 +587,7 @@ async function onDescription(description: string) {
 				...server.value,
 				description: updated.description,
 				updatedAt: updated.updatedAt,
+				publishState: updated.publishState,
 			};
 		}
 		emit('server-updated', updated);

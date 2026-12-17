@@ -1,3 +1,4 @@
+import type { McpServerUrlTarget } from '@n8n/api-types';
 import {
 	BaseRepository,
 	isUniqueConstraintError,
@@ -113,10 +114,14 @@ export class McpServerConnectionRepository {
 			);
 	}
 
-	/** The last use first. */
-	async listByServer(serverId: string, ctx: OperationContext = {}): Promise<McpServerConnection[]> {
+	/** The last use first. With `target`, only the connections of that URL. */
+	async listByServer(
+		serverId: string,
+		ctx: OperationContext = {},
+		target?: McpServerUrlTarget,
+	): Promise<McpServerConnection[]> {
 		return await this.table.managerFor(ctx).find(McpServerConnection, {
-			where: { serverId },
+			where: { serverId, ...(target && { target }) },
 			order: { lastUsedAt: 'DESC', userId: 'ASC', oauthClientId: 'ASC' },
 		});
 	}
@@ -188,9 +193,18 @@ export class McpServerConnectionRepository {
 		return result.affected ?? 0;
 	}
 
-	/** Deletes every connection on the server, for example when its URL changes. */
-	async deleteForServer(serverId: string, ctx: OperationContext = {}): Promise<number> {
-		const result = await this.table.managerFor(ctx).delete(McpServerConnection, { serverId });
+	/**
+	 * Deletes every connection on the server, for example when its URL changes. With `target`, only
+	 * the connections of that URL.
+	 */
+	async deleteForServer(
+		serverId: string,
+		ctx: OperationContext = {},
+		target?: McpServerUrlTarget,
+	): Promise<number> {
+		const result = await this.table
+			.managerFor(ctx)
+			.delete(McpServerConnection, { serverId, ...(target && { target }) });
 		return result.affected ?? 0;
 	}
 
