@@ -73,7 +73,7 @@ import { AgentSecureRuntime } from '@/modules/agents/runtime/agent-secure-runtim
 import { getAgentConfigHash, getAgentSkillHash } from '@/modules/agents/utils/agent-config-hash';
 import { createAgentCredentialProvider } from '@/modules/agents/utils/agent-credential-provider';
 import { findUsableMcpCredential } from '@/modules/mcp-registry/mcp-credential-access';
-import { GatewayActionsFlagGate } from '@/modules/mcp-registry/gateway-actions-flag-gate';
+import { GatewayActionsFlagGate } from '@/services/gateway-actions-flag-gate';
 import { McpRegistryService } from '@/modules/mcp-registry/registry/mcp-registry.service';
 import { OauthService } from '@/oauth/oauth.service';
 import { userHasScopes } from '@/permissions.ee/check-access';

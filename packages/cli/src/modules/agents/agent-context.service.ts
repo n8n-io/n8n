@@ -11,7 +11,7 @@ import type {
 	AgentSessionDetail,
 } from './agent-context.contracts';
 
-import { GatewayActionsFlagGate } from '@/modules/mcp-registry/gateway-actions-flag-gate';
+import { GatewayActionsFlagGate } from '@/services/gateway-actions-flag-gate';
 import { McpRegistryService } from '@/modules/mcp-registry/registry/mcp-registry.service';
 import { userHasScopes } from '@/permissions.ee/check-access';
 import { WorkflowFinderService } from '@/workflows/workflow-finder.service';

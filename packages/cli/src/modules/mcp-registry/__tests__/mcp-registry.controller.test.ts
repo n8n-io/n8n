@@ -5,7 +5,7 @@ import { Container } from '@n8n/di';
 import { BadRequestError } from '@n8n/errors';
 import { mock } from 'vitest-mock-extended';
 
-import type { GatewayActionsFlagGate } from '../gateway-actions-flag-gate';
+import type { GatewayActionsFlagGate } from '@/services/gateway-actions-flag-gate';
 import type { McpConnectionDiscoveryService } from '../mcp-connection-discovery.service';
 import { McpRegistryController } from '../mcp-registry.controller';
 import { pairAiGatewayServers } from '../registry/mcp-registry-ai-gateway';

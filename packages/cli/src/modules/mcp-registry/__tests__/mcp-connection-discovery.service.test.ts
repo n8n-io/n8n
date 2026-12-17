@@ -12,7 +12,7 @@ import type { CredentialsHelper } from '@/credentials-helper';
 import type { OauthService } from '@/oauth/oauth.service';
 import type { AiGatewayService } from '@/services/ai-gateway.service';
 
-import type { GatewayActionsFlagGate } from '../gateway-actions-flag-gate';
+import type { GatewayActionsFlagGate } from '@/services/gateway-actions-flag-gate';
 import { McpConnectionDiscoveryService } from '../mcp-connection-discovery.service';
 import { pairAiGatewayServers } from '../registry/mcp-registry-ai-gateway';
 import type { McpRegistryService } from '../registry/mcp-registry.service';

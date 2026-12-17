@@ -1,7 +1,7 @@
 import type { User } from '@n8n/db';
 import { Service } from '@n8n/di';
 
-import { GatewayActionsFlagGate } from '@/modules/mcp-registry/gateway-actions-flag-gate';
+import { GatewayActionsFlagGate } from '@/services/gateway-actions-flag-gate';
 import { NodeTypes } from '@/node-types';
 
 import { HiddenNodeTypes } from './hidden-node-types';

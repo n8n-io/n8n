@@ -4,7 +4,7 @@ import { estimateObservationTokens } from '@n8n/agents';
 import { beforeEach, vi } from 'vitest';
 import { mock } from 'vitest-mock-extended';
 
-import type { GatewayActionsFlagGate } from '@/modules/mcp-registry/gateway-actions-flag-gate';
+import type { GatewayActionsFlagGate } from '@/services/gateway-actions-flag-gate';
 import type { McpRegistryService } from '@/modules/mcp-registry/registry/mcp-registry.service';
 import { userHasScopes } from '@/permissions.ee/check-access';
 import type { WorkflowFinderService } from '@/workflows/workflow-finder.service';

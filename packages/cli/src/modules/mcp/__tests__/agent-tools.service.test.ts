@@ -82,7 +82,7 @@ import type { AgentRepository } from '@/modules/agents/repositories/agent.reposi
 import { AgentSecureRuntime } from '@/modules/agents/runtime/agent-secure-runtime';
 import { getAgentConfigHash, getAgentSkillHash } from '@/modules/agents/utils/agent-config-hash';
 import type { ChatIntegrationRegistry } from '@/modules/agents/integrations/agent-chat-integration';
-import { GatewayActionsFlagGate } from '@/modules/mcp-registry/gateway-actions-flag-gate';
+import { GatewayActionsFlagGate } from '@/services/gateway-actions-flag-gate';
 import { McpRegistryService } from '@/modules/mcp-registry/registry/mcp-registry.service';
 import type { RegisterToolFn } from '@/modules/mcp/mcp.types';
 import { OauthService } from '@/oauth/oauth.service';

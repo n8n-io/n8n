@@ -23,7 +23,7 @@ import { AiGatewayService } from '@/services/ai-gateway.service';
 import { createAiMcpFetch } from '@/utils/ai-proxy-fetch';
 import type { AuthFetchDomainPolicy } from '@/utils/auth-fetch';
 
-import { GatewayActionsFlagGate } from './gateway-actions-flag-gate';
+import { GatewayActionsFlagGate } from '@/services/gateway-actions-flag-gate';
 import { createMcpAuthFetch } from './mcp-auth-fetch';
 import { findUsableMcpCredential } from './mcp-credential-access';
 import {

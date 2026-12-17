@@ -7,7 +7,7 @@ import type { AuthenticatedRequest } from '@n8n/db';
 import { Get, GlobalScope, Post, RestController } from '@n8n/decorators';
 import { BadRequestError } from '@n8n/errors';
 
-import { GatewayActionsFlagGate } from './gateway-actions-flag-gate';
+import { GatewayActionsFlagGate } from '@/services/gateway-actions-flag-gate';
 import { McpConnectionDiscoveryService } from './mcp-connection-discovery.service';
 import { toMcpRegistryServerResponse } from './mcp-registry-response';
 import { McpRegistryService } from './registry/mcp-registry.service';
