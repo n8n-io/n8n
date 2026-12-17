@@ -92,6 +92,15 @@ export interface ExecutorHooks {
 	 * Both of the latter abort the handler's signal before dispatch.
 	 */
 	onLeaseRenewal?: (task: ClaimedTask, result: LeaseRenewalResult) => void;
+
+	/**
+	 * A fire ended, whatever its outcome, so the task no longer holds a place under
+	 * its job's `concurrencyLimit`. `lateMs` is how long after `runAt` the task
+	 * was claimed. A task that was overdue at claim means its job has a backlog: the driver should claim
+	 * again now, because a limited job claimed only on ticks runs at most once a
+	 * tick, and a backlog of a job that is due every tick never drains.
+	 */
+	onFireSettled?: (lateMs: number) => void;
 }
 
 /**
@@ -237,14 +246,18 @@ export class Executor {
 	private scheduleClaimed(host: string, task: ClaimedTask): void {
 		// Track before scheduling so a shutdown before it fires still releases it.
 		this.claimedTaskById.set(task.id, { host, task });
+		// Overdue at claim time means a backlog, not a slow timer.
+		const lateMs = this.timer.now() - task.runAt.getTime();
 		this.timer.schedule(task.runAt, () => {
 			// Drop before firing: once firing it's in-flight, not stop()'s to release.
 			this.claimedTaskById.delete(task.id);
 			// Detached from the timer: swallow a mid-fire rejection so it isn't an
 			// unhandled rejection. The row stays `running` for the reaper.
-			this.fire(host, task).catch((error) => {
-				this.hooks.onFireError?.(task, error);
-			});
+			this.fire(host, task)
+				.catch((error) => {
+					this.hooks.onFireError?.(task, error);
+				})
+				.finally(() => this.hooks.onFireSettled?.(lateMs));
 		});
 	}
 
