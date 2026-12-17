@@ -172,7 +172,11 @@ describe('System agent background job', () => {
 		});
 
 		// The first turn started the job and ended without its result.
-		expect(probe.receipt).toEqual({ status: 'started', jobId: expect.any(String) });
+		expect(probe.receipt).toEqual({
+			status: 'started',
+			jobId: expect.any(String),
+			childThreadId: expect.any(String),
+		});
 		expect(probe.outcomes[0].status).toBe('completed');
 
 		// The sub-agent ran on the model that the provider gave for this thread and user.
