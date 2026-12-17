@@ -23,18 +23,17 @@ custom nodes.
 
 You need Node.js 24 or later and Git.
 
-1. Get the n8n source code at the version of your instance:
+1. Go to the folder containing `nodes.json` and `credentials.json`. Get the n8n source code at the
+   version of your instance. Git creates the folder `n8n` in the current folder:
 
    ```bash
    git clone --depth 1 --branch n8n@<your n8n version> https://github.com/n8n-io/n8n.git
-   cd n8n
    ```
 
-2. Run the script. Write the output to a new folder, not to a language folder that has your
-   translations:
+2. Run the script from the same folder. Write the output to a new folder `translations-output`:
 
    ```bash
-   node scripts/i18n/extract-node-translations/extract-node-translations.mjs \
+   node n8n/scripts/i18n/extract-node-translations/extract-node-translations.mjs \
      --nodes nodes.json \
      --credentials credentials.json \
      --node n8n-nodes-base.gmail \
