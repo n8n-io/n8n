@@ -1372,8 +1372,8 @@ export class TelemetryEventRelay extends EventRelay {
 	/**
 	 * A policy write has no acting user when configuration bootstraps it. `user_id` builds the
 	 * RudderStack user, so the literal actor is reported as a source instead of as a user id.
-	 * A user with the instance-wide manage scope of the kind acts as an instance admin on every
-	 * route. Any other user can write only the policy of a project they administer.
+	 * A user without the instance-wide manage scope can write only the policy of a project they
+	 * administer, so `project_admin` is correct for them.
 	 */
 	private async policyActor(
 		updatedBy: string,
