@@ -1,7 +1,7 @@
 {
   "name": "@n8n/composables",
   "type": "module",
-  "version": "2.6.3",
+  "version": "2.6.4",
   "files": [
     "dist"
   ],

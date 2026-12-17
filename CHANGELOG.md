@@ -1,3 +1,11 @@
+## [3.6.6](https://github.com/n8n-io/n8n/compare/n8n@3.6.5...n8n@3.6.6) (2026-12-17)
+
+
+### Bug Fixes
+
+* **core, editor:** Let users who can share credentials reveal executions that used a deleted credential ([#47806](https://github.com/n8n-io/n8n/issues/47806)) ([91f0c28](https://github.com/n8n-io/n8n/commit/91f0c2812fcc2af80f3cdf655d620f187a9a1b57))
+
+
 ## [3.6.5](https://github.com/n8n-io/n8n/compare/n8n@3.6.4...n8n@3.6.5) (2026-12-16)
 
 
