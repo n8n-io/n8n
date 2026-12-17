@@ -48,7 +48,7 @@ const app = createApp(App);
 
 app.provide(IconBodyLoaderKey, loadLucideIconBody);
 
-app.use(SentryPlugin);
+app.use(SentryPlugin, { router });
 
 // Register module routes
 // We do this here so landing straight on a module page works

@@ -64,6 +64,15 @@ describe('ExecutionBaseError', () => {
 		});
 	});
 
+	describe('NodeSslError', () => {
+		it('should be a warning that is not reported, because the SSL setup of the user causes it', () => {
+			const error = new NodeSslError(axiosError());
+
+			expect(error.level).toBe('warning');
+			expect(error.shouldReport).toBe(false);
+		});
+	});
+
 	describe('toJSON', () => {
 		it('should reduce an Error cause to its name and message', () => {
 			const error = new NodeApiError(node, axiosError());

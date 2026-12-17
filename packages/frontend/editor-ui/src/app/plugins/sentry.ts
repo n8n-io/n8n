@@ -1,4 +1,5 @@
 import type { Plugin } from 'vue';
+import type { RouteLocationNormalized, Router } from 'vue-router';
 import { AxiosError } from 'axios';
 import { NO_NETWORK_ERROR_CODE, ResponseError } from '@n8n/rest-api-client';
 import * as Sentry from '@sentry/vue';
@@ -298,8 +299,28 @@ export function beforeSend(
 	return scrubEvent(event);
 }
 
-export const SentryPlugin: Plugin = {
-	install: (app) => {
+export type SentryPluginOptions = {
+	/** When set, each event gets an `area` tag from the current route, so issues can go to the owning team. */
+	router?: Router;
+};
+
+/**
+ * The name of the current route, or of its closest named parent route.
+ * Route names have few values and stay the same for each page, so they are good tag values.
+ */
+function getRouteArea(route: RouteLocationNormalized): string | undefined {
+	for (let index = route.matched.length - 1; index >= 0; index--) {
+		const { name } = route.matched[index];
+		if (typeof name === 'string') {
+			return name;
+		}
+	}
+
+	return undefined;
+}
+
+export const SentryPlugin: Plugin<[SentryPluginOptions?]> = {
+	install: (app, { router }: SentryPluginOptions = {}) => {
 		activeReleaseExpiresAt = undefined;
 		const sentryConfig = getAndParseConfigFromMetaTag<SentryConfig>('sentry');
 		if (!sentryConfig?.dsn || isReleaseExpired(sentryConfig.releaseExpiresAt)) {
@@ -334,5 +355,10 @@ export const SentryPlugin: Plugin = {
 			Sentry.setTag('server_name', serverName);
 			Sentry.setUser({ id: serverName });
 		}
+
+		router?.afterEach((to) => {
+			// An undefined value removes the tag, so a page without a name does not keep the tag of the page before
+			Sentry.setTag('area', getRouteArea(to));
+		});
 	},
 };
