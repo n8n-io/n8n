@@ -323,9 +323,6 @@ export const ChatPlugin: Plugin<ChatOptions> = {
 					text: message.kwargs.content,
 					sender: message.id.includes('HumanMessage') ? 'user' : 'bot',
 				}));
-			} else if (currentSessionId.value) {
-				// A history reply without data must not replace an active conversation.
-				return currentSessionId.value;
 			}
 
 			// Always set currentSessionId to preserve manually set sessionIds

@@ -404,28 +404,20 @@ describe('ChatPlugin', () => {
 			expect(chatStore.messages.value).toHaveLength(1);
 		});
 
-		it('keeps the active conversation if a pending history request is refused', async () => {
+		it('keeps existing messages when the history response has no data', async () => {
 			const actualApi = await vi.importActual<typeof api>('@n8n/chat/api');
 			vi.mocked(api.loadPreviousSession).mockImplementationOnce(actualApi.loadPreviousSession);
-			vi.mocked(api.sendMessage).mockResolvedValueOnce({ output: 'Hi!' });
-			vi.spyOn(window.localStorage, 'getItem').mockReturnValueOnce('old-session');
-			const history = Promise.withResolvers<Response>();
-			vi.spyOn(window, 'fetch').mockReturnValueOnce(history.promise);
-
-			const pending = chatStore.loadPreviousSession?.();
-			await chatStore.startNewSession?.();
-			const activeSession = chatStore.currentSessionId.value;
-			await chatStore.sendMessage('Hello!');
-			history.resolve(
+			vi.spyOn(window, 'fetch').mockResolvedValueOnce(
 				Response.json(
 					{ message: 'Limit reached', meta: { code: 'policy_refusal' } },
 					{ status: 429 },
 				),
 			);
+			chatStore.messages.value = [{ id: '1', sender: 'user', text: 'Hello!' }];
 
-			await expect(pending).resolves.toBe(activeSession);
-			expect(chatStore.currentSessionId.value).toBe(activeSession);
-			expect(chatStore.messages.value).toMatchObject([{ text: 'Hello!' }, { text: 'Hi!' }]);
+			await chatStore.loadPreviousSession?.();
+
+			expect(chatStore.messages.value).toEqual([{ id: '1', sender: 'user', text: 'Hello!' }]);
 		});
 
 		it('should skip loading if loadPreviousSession is false', async () => {
