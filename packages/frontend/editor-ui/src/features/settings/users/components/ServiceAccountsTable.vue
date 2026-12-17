@@ -58,7 +58,8 @@ const headers = computed<Array<TableHeader<ServiceAccountResponse>>>(() => [
 		width: 140,
 		disableSort: true,
 	},
-	{ title: '', key: 'actions', align: 'end', width: 56, disableSort: true },
+	// The column holds the menu, not a field, so its value is empty.
+	{ title: '', key: 'actions', align: 'end', width: 56, disableSort: true, value: () => undefined },
 ]);
 </script>
 

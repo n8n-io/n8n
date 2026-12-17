@@ -65,7 +65,8 @@ const headers = computed<Array<TableHeader<ServiceAccountCredentialResponse>>>((
 		width: 110,
 		disableSort: true,
 	},
-	{ title: '', key: 'actions', align: 'end', width: 88, disableSort: true },
+	// The column holds the actions, not a field, so its value is empty.
+	{ title: '', key: 'actions', align: 'end', width: 88, disableSort: true, value: () => undefined },
 ]);
 
 const formatDate = (iso: string) => dateformat(iso, 'd mmm yyyy');
