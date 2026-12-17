@@ -98,6 +98,8 @@ describe('SoftExcludePolicyCheck', () => {
 						'Cannot add or change the "n8n-nodes-base.git" node ("Git"): The Git node is deprecated. Remove it from the workflow.',
 					subject: 'n8n-nodes-base.git',
 					subjectType: 'nodeType',
+					scope: 'instance',
+					managedBy: 'n8n',
 				},
 			]);
 		});

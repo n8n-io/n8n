@@ -36,13 +36,14 @@ const slackBlocked = {
 	matchedRuleId: 'rule-7',
 };
 
-/** `slackBlocked` as the audit line records it — no `message`. */
+/** `slackBlocked` as the audit line records it — no `message`, and an admin policy by default. */
 const slackAudited = {
 	kind: 'node-type-unavailable',
 	checkId: 'node-types',
 	subject: 'n8n-nodes-base.slack',
 	subjectType: 'nodeType',
 	scope: 'instance',
+	managedBy: 'admin',
 	matchedRuleId: 'rule-7',
 };
 
@@ -50,6 +51,7 @@ const codeBlocked = {
 	kind: 'node-type-unavailable',
 	checkId: 'other',
 	message: 'n8n-nodes-base.code is not available',
+	managedBy: 'n8n' as const,
 };
 
 const saveContext: WorkflowSaveContext = {
@@ -441,7 +443,7 @@ describe('PolicyDecisionService', () => {
 			expect(JSON.stringify(audit.mock.calls[0][1])).not.toContain('is not available');
 		});
 
-		it('writes one line for the decision, not one per objecting check', async () => {
+		it('writes one line for the decision, not one per objecting check, with who manages each policy', async () => {
 			const { service, audit } = auditedServiceWith(SilentCheck, SlackCheck, CodeCheck);
 
 			await service.enforce('workflowSave', saveContext, unattended);
@@ -449,7 +451,7 @@ describe('PolicyDecisionService', () => {
 			expect(audit).toHaveBeenCalledTimes(1);
 			expect(audit.mock.calls[0][1]).toMatchObject({
 				checkIds: ['silent', 'node-types', 'other'],
-				violations: [slackAudited, { checkId: 'other' }],
+				violations: [slackAudited, { checkId: 'other', managedBy: 'n8n' }],
 			});
 		});
 

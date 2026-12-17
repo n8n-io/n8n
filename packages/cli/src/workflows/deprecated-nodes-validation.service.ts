@@ -1,4 +1,8 @@
-import { POLICY_VIOLATION_KIND, POLICY_VIOLATION_SUBJECT_TYPE } from '@n8n/api-types';
+import {
+	POLICY_VIOLATION_KIND,
+	POLICY_VIOLATION_MANAGED_BY,
+	POLICY_VIOLATION_SUBJECT_TYPE,
+} from '@n8n/api-types';
 import { Logger } from '@n8n/backend-common';
 import { NodesConfig } from '@n8n/config';
 import { Service } from '@n8n/di';
@@ -118,6 +122,7 @@ export class DeprecatedNodesValidationService {
 			message: this.formatMessage(v),
 			subject: v.nodeType,
 			subjectType: POLICY_VIOLATION_SUBJECT_TYPE.nodeType,
+			managedBy: POLICY_VIOLATION_MANAGED_BY.n8n,
 		}));
 
 		throw new DeprecatedNodesError(policyViolations.map(({ message }) => message).join(' '), {

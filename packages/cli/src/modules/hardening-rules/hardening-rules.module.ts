@@ -34,4 +34,11 @@ export class HardeningRulesModule implements ModuleInterface {
 		const { HardeningRuleRunner } = await import('./hardening-rule-runner.service.js');
 		await Container.get(HardeningRuleRunner).runAtStartup();
 	}
+
+	async entities() {
+		const { HardeningRuleState } = await import(
+			'./database/entities/hardening-rule-state.entity.js'
+		);
+		return [HardeningRuleState];
+	}
 }

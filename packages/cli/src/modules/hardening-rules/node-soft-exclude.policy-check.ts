@@ -1,5 +1,9 @@
 import type { PolicyViolation } from '@n8n/api-types';
-import { POLICY_VIOLATION_KIND, POLICY_VIOLATION_SUBJECT_TYPE } from '@n8n/api-types';
+import {
+	POLICY_VIOLATION_KIND,
+	POLICY_VIOLATION_MANAGED_BY,
+	POLICY_VIOLATION_SUBJECT_TYPE,
+} from '@n8n/api-types';
 import { WorkflowHistoryRepository, WorkflowRepository } from '@n8n/db';
 import type {
 	ContentImportContext,
@@ -141,9 +145,9 @@ export class SoftExcludePolicyCheck implements RegisteredPolicyCheck {
 			checkId: this.id,
 			message: `Cannot add or change the "${node.type}" node ("${node.name}"): ${reason.message}${link} Remove it from the workflow.`,
 			subject: node.type,
-			// No `scope`: it would group the node under the heading of an admin policy. The editor
-			// gives this kind its own heading.
 			subjectType: POLICY_VIOLATION_SUBJECT_TYPE.nodeType,
+			scope: 'instance',
+			managedBy: POLICY_VIOLATION_MANAGED_BY.n8n,
 		};
 	}
 }
