@@ -7,7 +7,7 @@ import {
 	type ExecutionLedgerWriteResult,
 	WorkflowProjectService,
 } from '@n8n/backend-services';
-import { isEntityNotFoundError, type OperationContext, SharedWorkflowRepository } from '@n8n/db';
+import { isEntityNotFoundError, type OperationContext } from '@n8n/db';
 import { Service } from '@n8n/di';
 import { v7 as uuidv7 } from 'uuid';
 
@@ -20,7 +20,6 @@ import { ExecutionLedgerParkedStatsService } from './parked/execution-ledger-par
 export class ExecutionLedgerRowWriter implements ExecutionLedgerWriter {
 	constructor(
 		private readonly repository: ExecutionLedgerRepository,
-		private readonly sharedWorkflowRepository: SharedWorkflowRepository,
 		private readonly workflowProjectService: WorkflowProjectService,
 		private readonly parkedStats: ExecutionLedgerParkedStatsService,
 	) {}
@@ -43,6 +42,24 @@ export class ExecutionLedgerRowWriter implements ExecutionLedgerWriter {
 		return { hasOwnerProject: projectId !== null };
 	}
 
+	async writeEndedBatch(
+		facts: readonly ExecutionLedgerEndedFacts[],
+		ctx: OperationContext,
+	): Promise<ExecutionLedgerWriteResult[]> {
+		if (facts.length === 0) return [];
+
+		const resolvedProjects = new Map<string, string | null>();
+		const rows = [];
+		const results: ExecutionLedgerWriteResult[] = [];
+		for (const item of facts) {
+			const projectId = await this.resolveProjectId(item, ctx, resolvedProjects);
+			rows.push(toEndedRow(item, projectId, uuidv7()));
+			results.push({ hasOwnerProject: projectId !== null });
+		}
+		await this.repository.appendMany(rows, ctx);
+		return results;
+	}
+
 	async getBacklogStats(): Promise<ExecutionLedgerBacklogStats> {
 		return await this.repository.getBacklogStats();
 	}
@@ -55,9 +72,16 @@ export class ExecutionLedgerRowWriter implements ExecutionLedgerWriter {
 	private async resolveProjectId(
 		{ projectId, workflowId }: ExecutionLedgerStartedFacts,
 		ctx: OperationContext,
+		cache?: Map<string, string | null>,
 	): Promise<string | null> {
 		const known = projectId === '' ? undefined : projectId;
-		return known ?? (await this.findProjectId(workflowId, ctx)) ?? null;
+		if (known !== undefined) return known;
+
+		if (cache?.has(workflowId)) return cache.get(workflowId) ?? null;
+
+		const resolved = (await this.findProjectId(workflowId, ctx)) ?? null;
+		cache?.set(workflowId, resolved);
+		return resolved;
 	}
 
 	/**
@@ -66,7 +90,7 @@ export class ExecutionLedgerRowWriter implements ExecutionLedgerWriter {
 	 */
 	private async findProjectId(workflowId: string, ctx: OperationContext) {
 		if (ctx.trx) {
-			return await this.sharedWorkflowRepository.getWorkflowOwningProjectId(workflowId, ctx);
+			return await this.workflowProjectService.findWorkflowProjectId(workflowId, ctx);
 		}
 
 		try {

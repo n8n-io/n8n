@@ -1,5 +1,6 @@
 import {
 	BaseRepository,
+	type OperationContext,
 	SharedWorkflow,
 	TransactionRunner,
 	WorkflowEntity,
@@ -32,8 +33,8 @@ export class AgentHitlWorkflowRepository {
 		this.table = new AgentTable(dataSource, transactions);
 	}
 
-	async findExecutionProject(workflowId: string) {
-		const agent = await this.table.managerFor({}).findOne(Agent, {
+	async findExecutionProject(workflowId: string, ctx: OperationContext = {}) {
+		const agent = await this.table.managerFor(ctx).findOne(Agent, {
 			where: { approvalWorkflowId: workflowId, scope: 'project' },
 			relations: { project: true },
 		});
