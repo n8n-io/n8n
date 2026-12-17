@@ -1,4 +1,5 @@
 import { OutboundHttp } from '@n8n/backend-network';
+import { SecurityConfig } from '@n8n/config';
 import { Container } from '@n8n/di';
 import type { ICredentialDataDecryptedObject, IHttpRequestHelper } from 'n8n-workflow';
 
@@ -187,6 +188,130 @@ describe('MicrosoftEntraAgentIdApi Credential', () => {
 			).toBe(true);
 		},
 	);
+
+	describe('managed identity as the blueprint authentication', () => {
+		const IDENTITY_ENDPOINT = 'http://localhost:42356/msi/token';
+		const MANAGED_IDENTITY_CLIENT_ID = '0a1b2c3d-1111-2222-3333-444455556666';
+		const managedIdentity = {
+			authentication: 'managedIdentity',
+			tenantId: 'tenant-id',
+			clientId: 'blueprint-id',
+			agentIdentityId: 'agent-id',
+			flow: 'autonomous',
+			scope: 'https://graph.microsoft.com/.default',
+		};
+
+		const withAccess = (enabled: boolean) => {
+			vi.spyOn(Container, 'get').mockImplementation((token: unknown) => {
+				if (token === OutboundHttp) return { requests: () => ({ request: requestMock }) };
+				if (token === SecurityConfig) return { azureManagedIdentityAccess: enabled };
+				throw new Error('unexpected DI token');
+			});
+		};
+
+		beforeEach(() => {
+			vi.stubEnv('IDENTITY_ENDPOINT', IDENTITY_ENDPOINT);
+			vi.stubEnv('IDENTITY_HEADER', 'identity-header-value');
+			withAccess(true);
+		});
+
+		afterEach(() => {
+			vi.unstubAllEnvs();
+		});
+
+		it('sends the token of the managed identity as the client assertion of the blueprint, and no secret', async () => {
+			requestMock
+				.mockResolvedValueOnce({ access_token: 'managed-identity-token' })
+				.mockResolvedValueOnce({ access_token: 'blueprint-token' })
+				.mockResolvedValueOnce({ access_token: 'agent-token' });
+
+			const result = await preAuthentication(managedIdentity);
+
+			expect(result).toEqual({ accessToken: 'agent-token' });
+			expect(requestMock).toHaveBeenCalledTimes(3);
+			const identityRequest = requestMock.mock.calls[0][0];
+			expect(identityRequest).toMatchObject({
+				url: `${IDENTITY_ENDPOINT}?resource=api%3A%2F%2FAzureADTokenExchange&api-version=2019-08-01`,
+				method: 'GET',
+				headers: { 'X-IDENTITY-HEADER': 'identity-header-value' },
+			});
+			expect(sentFields(1)).toEqual({
+				grant_type: 'client_credentials',
+				client_id: 'blueprint-id',
+				scope: EXCHANGE_SCOPE,
+				fmi_path: 'agent-id',
+				client_assertion_type: ASSERTION_TYPE,
+				client_assertion: 'managed-identity-token',
+			});
+			expect(sentFields(2)).toMatchObject({
+				client_id: 'agent-id',
+				client_assertion: 'blueprint-token',
+			});
+		});
+
+		it('selects a user-assigned identity by its client ID', async () => {
+			requestMock
+				.mockResolvedValueOnce({ access_token: 'managed-identity-token' })
+				.mockResolvedValueOnce({ access_token: 'blueprint-token' })
+				.mockResolvedValueOnce({ access_token: 'agent-token' });
+
+			await preAuthentication({
+				...managedIdentity,
+				managedIdentityClientId: MANAGED_IDENTITY_CLIENT_ID,
+			});
+
+			const url = new URL(requestMock.mock.calls[0][0].url as string);
+			expect(url.searchParams.get('client_id')).toBe(MANAGED_IDENTITY_CLIENT_ID);
+		});
+
+		it('sends no request when the instance does not allow the managed identity', async () => {
+			withAccess(false);
+
+			await expect(preAuthentication(managedIdentity)).rejects.toThrow(
+				'Access to the Azure managed identity of this n8n instance is disabled',
+			);
+			expect(requestMock).not.toHaveBeenCalled();
+		});
+
+		it('sends no request when the host has no managed identity', async () => {
+			vi.stubEnv('IDENTITY_ENDPOINT', '');
+
+			await expect(preAuthentication(managedIdentity)).rejects.toThrow(
+				'The host of this n8n instance has no Azure managed identity',
+			);
+			expect(requestMock).not.toHaveBeenCalled();
+		});
+
+		it('sends no request for a client ID that is not a GUID', async () => {
+			await expect(
+				preAuthentication({ ...managedIdentity, managedIdentityClientId: 'x&resource=other' }),
+			).rejects.toThrow('The client ID of the managed identity is not a valid GUID');
+			expect(requestMock).not.toHaveBeenCalled();
+		});
+
+		it('stops when the managed identity gives no token, and does not show the answer', async () => {
+			requestMock.mockResolvedValueOnce({ error: 'details of the host' });
+
+			await expect(preAuthentication(managedIdentity)).rejects.toThrow(
+				/^The Azure managed identity did not return a token$/,
+			);
+			expect(requestMock).toHaveBeenCalledTimes(1);
+		});
+
+		it('does not read the managed identity for a credential that uses a client secret', async () => {
+			withAccess(false);
+			requestMock
+				.mockResolvedValueOnce({ access_token: 'blueprint-token' })
+				.mockResolvedValueOnce({ access_token: 'agent-token' });
+
+			await preAuthentication(autonomous);
+
+			expect(requestMock.mock.calls.map(([options]) => options.url)).toEqual([
+				TOKEN_URL,
+				TOKEN_URL,
+			]);
+		});
+	});
 
 	describe('on-behalf-of flow', () => {
 		const onBehalfOf = {

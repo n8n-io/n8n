@@ -9,6 +9,7 @@ import type {
 } from 'n8n-workflow';
 import { OperationalError } from '@n8n/errors';
 
+import { getAzureManagedIdentityToken } from './common/azure-managed-identity';
 import {
 	assertValidTenantId,
 	assertionFields,
@@ -18,9 +19,11 @@ import {
 
 // Global cloud only. The other clouds use another login host and another exchange audience.
 const LOGIN_HOST = 'https://login.microsoftonline.com';
-const TOKEN_EXCHANGE_SCOPE = 'api://AzureADTokenExchange/.default';
+const TOKEN_EXCHANGE_AUDIENCE = 'api://AzureADTokenExchange';
+const TOKEN_EXCHANGE_SCOPE = `${TOKEN_EXCHANGE_AUDIENCE}/.default`;
 const DEFAULT_SCOPE = 'https://graph.microsoft.com/.default';
 const ON_BEHALF_OF_FLOW = 'onBehalfOf';
+const MANAGED_IDENTITY = 'managedIdentity';
 
 const GUID = /^[0-9a-fA-F]{8}-([0-9a-fA-F]{4}-){3}[0-9a-fA-F]{12}$/;
 
@@ -47,6 +50,7 @@ export async function getAgentAccessToken(
 	const clientSecret = read('clientSecret');
 	const privateKey = read('privateKey');
 	const certificate = read('certificate');
+	const managedIdentityClientId = read('managedIdentityClientId');
 	const agentIdentityId = read('agentIdentityId');
 	const agentUser = read('agentUser');
 	// An expression can take the token from an `Authorization` header as it is.
@@ -56,8 +60,11 @@ export async function getAgentAccessToken(
 	const isOnBehalfOfFlow = flow === ON_BEHALF_OF_FLOW;
 	const scope = read('scope') || DEFAULT_SCOPE;
 
+	const isManagedIdentity = authentication === MANAGED_IDENTITY;
+	// A managed identity needs no stored secret: the host of n8n gives the token.
 	const hasAuthSecret =
-		authentication === 'certificate' ? Boolean(privateKey && certificate) : Boolean(clientSecret);
+		isManagedIdentity ||
+		(authentication === 'certificate' ? Boolean(privateKey && certificate) : Boolean(clientSecret));
 	if (
 		!tenantId ||
 		!clientId ||
@@ -72,6 +79,17 @@ export async function getAgentAccessToken(
 
 	const tokenUrl = `${LOGIN_HOST}/${tenantId}/oauth2/v2.0/token`;
 
+	// With a managed identity, its token is the client assertion of the blueprint. The
+	// blueprint must have a federated credential that trusts this identity.
+	const clientAuthentication = isManagedIdentity
+		? assertionFields(
+				await getAzureManagedIdentityToken(TOKEN_EXCHANGE_AUDIENCE, managedIdentityClientId),
+			)
+		: clientAuthenticationFields(
+				{ authentication, clientId, clientSecret, privateKey, certificate },
+				tokenUrl,
+			);
+
 	// The only request that carries the blueprint credential.
 	const blueprintToken = await requestEntraToken(
 		tokenUrl,
@@ -80,10 +98,7 @@ export async function getAgentAccessToken(
 			client_id: clientId,
 			scope: TOKEN_EXCHANGE_SCOPE,
 			fmi_path: agentIdentityId,
-			...clientAuthenticationFields(
-				{ authentication, clientId, clientSecret, privateKey, certificate },
-				tokenUrl,
-			),
+			...clientAuthentication,
 		},
 		'blueprint token',
 	);
@@ -184,8 +199,40 @@ export class MicrosoftEntraAgentIdApi implements ICredentialType {
 			options: [
 				{ name: 'Client Secret', value: 'clientSecret' },
 				{ name: 'Certificate', value: 'certificate' },
+				{
+					name: 'Managed Identity',
+					value: MANAGED_IDENTITY,
+					description:
+						'The Azure managed identity of the host that runs n8n. n8n stores no secret.',
+				},
 			],
 			default: 'clientSecret',
+		},
+		{
+			displayName:
+				'The blueprint must have a federated credential that trusts the managed identity. An administrator of this n8n instance must turn on the access to the managed identity.',
+			name: 'managedIdentityNotice',
+			type: 'notice',
+			default: '',
+			displayOptions: {
+				show: {
+					authentication: [MANAGED_IDENTITY],
+				},
+			},
+		},
+		{
+			displayName: 'Managed Identity Client ID',
+			name: 'managedIdentityClientId',
+			type: 'string',
+			default: '',
+			noDataExpression: true,
+			displayOptions: {
+				show: {
+					authentication: [MANAGED_IDENTITY],
+				},
+			},
+			description:
+				'The client ID of a user-assigned managed identity. Leave empty to use the system-assigned identity of the host.',
 		},
 		{
 			displayName: 'Client Secret',
