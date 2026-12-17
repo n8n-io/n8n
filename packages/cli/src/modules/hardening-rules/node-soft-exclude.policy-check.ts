@@ -10,14 +10,18 @@ import type {
 	WorkflowSaveContext,
 } from '@n8n/decorators';
 import { PolicyCheck } from '@n8n/decorators';
+import { Container } from '@n8n/di';
 import isEqual from 'lodash/isEqual';
 import type { INode, INodeTypeDescription } from 'n8n-workflow';
 
 import { NodeTypes } from '@/node-types';
 import { frozenNodeFields } from '@/workflows/node-frozen-fields';
 
-import { NodeSoftExcludeService } from './node-soft-exclude.service';
-import type { SoftExcludeMode, SoftExcludeReason } from './node-soft-exclude.types';
+import { NodeSoftExcludeService } from '@/node-soft-exclude/node-soft-exclude.service';
+import type {
+	SoftExcludeMode,
+	SoftExcludeReason,
+} from '@/node-soft-exclude/node-soft-exclude.types';
 
 type Nodes = PolicedWorkflow['nodes'];
 
@@ -54,7 +58,7 @@ export class SoftExcludePolicyCheck implements RegisteredPolicyCheck {
 	 */
 	async onWorkflowPublish({ workflow }: WorkflowPublishContext): Promise<PolicyCheckResult> {
 		if (!this.hasSoftExcludedNode(workflow.nodes)) return { violations: [] };
-		return { violations: this.violationsFor(workflow.nodes, await this.storedNodes(workflow.id)) };
+		return { violations: this.violationsFor(workflow.nodes, await this.storedNodes(workflow)) };
 	}
 
 	/** An import may keep the soft-excluded nodes of the workflow it replaces, unchanged. */
@@ -63,18 +67,19 @@ export class SoftExcludePolicyCheck implements RegisteredPolicyCheck {
 			return { violations: [] };
 		}
 		const { workflow } = ctx;
-		return { violations: this.violationsFor(workflow.nodes, await this.storedNodes(workflow.id)) };
+		return { violations: this.violationsFor(workflow.nodes, await this.storedNodes(workflow)) };
 	}
 
 	private hasSoftExcludedNode(nodes: Nodes) {
 		return nodes.some((node) => this.nodeSoftExclude.getEntry(node.type, node.typeVersion));
 	}
 
-	/** The nodes of the stored draft and of the live version. Empty for a new workflow. */
-	private async storedNodes(workflowId: string | null): Promise<Nodes[]> {
-		if (!workflowId) return [[]];
+	/** The nodes of the stored draft and of the live version. Empty for a new workflow or agent. */
+	private async storedNodes({ id, artifactKind }: PolicedWorkflow): Promise<Nodes[]> {
+		if (!id) return [[]];
+		if (artifactKind === 'agent') return await this.storedAgentNodes(id);
 
-		const stored = await this.workflowRepository.findDraftNodesAndLiveVersionId(workflowId);
+		const stored = await this.workflowRepository.findDraftNodesAndLiveVersionId(id);
 		if (!stored) return [[]];
 
 		const baselines: Nodes[] = [stored.nodes];
@@ -85,6 +90,14 @@ export class SoftExcludePolicyCheck implements RegisteredPolicyCheck {
 			if (live) baselines.push(live.nodes);
 		}
 		return baselines;
+	}
+
+	/** An agent is policed as a workflow of its tools, so its id is not a workflow id. */
+	private async storedAgentNodes(agentId: string): Promise<Nodes[]> {
+		// Imported lazily: only an agent publish or import needs the agents module.
+		const { AgentPolicyService } = await import('@/modules/agents/agent-policy.service.js');
+		const stored = await Container.get(AgentPolicyService).findStoredNodes(agentId);
+		return stored.length > 0 ? stored : [[]];
 	}
 
 	/** A soft-excluded node passes when one baseline has the same node, unchanged. */
@@ -99,8 +112,7 @@ export class SoftExcludePolicyCheck implements RegisteredPolicyCheck {
 			const unchanged = baselinesById.some((byId) => {
 				const before = byId.get(node.id);
 				return (
-					before !== undefined &&
-					before.type === node.type &&
+					before?.type === node.type &&
 					before.typeVersion === node.typeVersion &&
 					isEqual(frozenNodeFields(before, description), frozenNodeFields(node, description))
 				);
@@ -129,8 +141,9 @@ export class SoftExcludePolicyCheck implements RegisteredPolicyCheck {
 			checkId: this.id,
 			message: `Cannot add or change the "${node.type}" node ("${node.name}"): ${reason.message}${link} Remove it from the workflow.`,
 			subject: node.type,
+			// No `scope`: it would group the node under the heading of an admin policy. The editor
+			// gives this kind its own heading.
 			subjectType: POLICY_VIOLATION_SUBJECT_TYPE.nodeType,
-			scope: 'instance',
 		};
 	}
 }

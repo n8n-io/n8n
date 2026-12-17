@@ -1,13 +1,13 @@
 import { Service } from '@n8n/di';
 
-import type { SecurityRuleInfo } from '../security-rule.types';
-import { NodeSecurityRule } from './node-security-rule';
+import type { HardeningRuleInfo } from '../hardening-rule.types';
+import { NodeHardeningRule } from './node-hardening-rule';
 
 @Service()
-export class GitNodeRule extends NodeSecurityRule {
+export class GitNodeRule extends NodeHardeningRule {
 	readonly nodeType = 'n8n-nodes-base.git';
 
-	getMetadata(): SecurityRuleInfo {
+	getMetadata(): HardeningRuleInfo {
 		return {
 			id: 'git-node-risk',
 			description:

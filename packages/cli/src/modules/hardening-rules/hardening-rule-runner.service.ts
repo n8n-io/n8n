@@ -8,23 +8,23 @@ import { Service } from '@n8n/di';
 
 import { NodeSoftExcludeService } from '@/node-soft-exclude/node-soft-exclude.service';
 
-import { SecurityRuleStateRepository } from './database/repositories/security-rule-state.repository';
-import { SecurityRuleRegistry } from './security-rule-registry.service';
-import { SecurityRuleScanner } from './security-rule-scanner';
+import { HardeningRuleStateRepository } from './database/repositories/hardening-rule-state.repository';
+import { HardeningRuleRegistry } from './hardening-rule-registry.service';
+import { HardeningRuleScanner } from './hardening-rule-scanner';
 
-const STARTUP_RULES_LOCK_KEY = 'security-center-startup-rules';
+const STARTUP_RULES_LOCK_KEY = 'hardening-rules-startup';
 
 // Without a limit, a lock backend that keeps failing stops the startup.
 const STARTUP_RULES_LOCK_WAIT_MS = 60_000;
 
 /** Runs each startup rule once in the life of the instance, before nodes become available. */
 @Service()
-export class SecurityRuleRunner {
+export class HardeningRuleRunner {
 	constructor(
 		private readonly logger: Logger,
-		private readonly registry: SecurityRuleRegistry,
-		private readonly scanner: SecurityRuleScanner,
-		private readonly repository: SecurityRuleStateRepository,
+		private readonly registry: HardeningRuleRegistry,
+		private readonly scanner: HardeningRuleScanner,
+		private readonly repository: HardeningRuleStateRepository,
 		private readonly lockService: LockService,
 		private readonly nodeSoftExclude: NodeSoftExcludeService,
 	) {}
@@ -39,16 +39,16 @@ export class SecurityRuleRunner {
 			if (await this.runStartupRules()) await this.nodeSoftExclude.publishReload();
 		} catch (error) {
 			if (error instanceof LockAcquisitionTimeoutError) {
-				this.logger.warn('Security rules did not run at startup: the lock is not available', {
+				this.logger.warn('Hardening rules did not run at startup: the lock is not available', {
 					error,
 				});
 				return;
 			}
-			this.logger.error('Security rules failed to run at startup', { error });
+			this.logger.error('Hardening rules failed to run at startup', { error });
 		}
 	}
 
-	/** Main instances only. Returns whether a rule wrote a decision. */
+	/** Main instances only. Returns whether a rule wrote a result. */
 	async runStartupRules(): Promise<boolean> {
 		if ((await this.findPendingRules()).length === 0) return false;
 
@@ -60,13 +60,13 @@ export class SecurityRuleRunner {
 				const pending = await this.findPendingRules();
 				if (pending.length === 0) return false;
 
-				const decisions = await this.scanner.scan(pending);
+				const results = await this.scanner.scan(pending);
 				const ranAt = new Date();
-				const rows = [...decisions].map(([ruleId, decision]) => ({ ruleId, ranAt, decision }));
+				const rows = [...results].map(([ruleId, scanResult]) => ({ ruleId, ranAt, scanResult }));
 				await this.repository.insertResults(rows);
 
-				for (const { ruleId, decision } of rows) {
-					this.logger.debug('Security rule ran', { ruleId, decision });
+				for (const { ruleId, scanResult } of rows) {
+					this.logger.debug('Hardening rule ran', { ruleId, scanResult });
 				}
 				return rows.length > 0;
 			},

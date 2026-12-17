@@ -100,6 +100,7 @@ Auto-generated from the PostgreSQL migrations in @n8n/db. Do not edit by hand.
 | [public.execution_metadata](public.execution_metadata.md) | 4 |  | BASE TABLE |
 | [public.folder](public.folder.md) | 7 |  | BASE TABLE |
 | [public.folder_tag](public.folder_tag.md) | 2 |  | BASE TABLE |
+| [public.hardening_rule_state](public.hardening_rule_state.md) | 5 |  | BASE TABLE |
 | [public.idempotency_key](public.idempotency_key.md) | 9 |  | BASE TABLE |
 | [public.insights_by_period](public.insights_by_period.md) | 6 |  | BASE TABLE |
 | [public.insights_metadata](public.insights_metadata.md) | 5 |  | BASE TABLE |
@@ -166,7 +167,6 @@ Auto-generated from the PostgreSQL migrations in @n8n/db. Do not edit by hand.
 | [public.scheduled_task](public.scheduled_task.md) | 19 |  | BASE TABLE |
 | [public.scope](public.scope.md) | 3 |  | BASE TABLE |
 | [public.secrets_provider_connection](public.secrets_provider_connection.md) | 7 |  | BASE TABLE |
-| [public.security_rule_state](public.security_rule_state.md) | 5 |  | BASE TABLE |
 | [public.self_healing_configuration](public.self_healing_configuration.md) | 9 |  | BASE TABLE |
 | [public.self_healing_configuration_reviewer](public.self_healing_configuration_reviewer.md) | 2 |  | BASE TABLE |
 | [public.self_healing_configuration_workflow](public.self_healing_configuration_workflow.md) | 3 |  | BASE TABLE |
@@ -1568,6 +1568,13 @@ erDiagram
   varchar_36_ folderId FK
   varchar_36_ tagId FK
 }
+"public.hardening_rule_state" {
+  timestamp_3__with_time_zone createdAt
+  timestamp_3__with_time_zone ranAt
+  varchar_128_ ruleId
+  json scanResult
+  timestamp_3__with_time_zone updatedAt
+}
 "public.idempotency_key" {
   timestamp_3__with_time_zone createdAt
   text fingerprint
@@ -2234,13 +2241,6 @@ erDiagram
   boolean isEnabled
   varchar_128_ providerKey
   varchar_36_ type
-  timestamp_3__with_time_zone updatedAt
-}
-"public.security_rule_state" {
-  timestamp_3__with_time_zone createdAt
-  varchar_16_ decision
-  timestamp_3__with_time_zone ranAt
-  varchar_128_ ruleId
   timestamp_3__with_time_zone updatedAt
 }
 "public.self_healing_configuration" {

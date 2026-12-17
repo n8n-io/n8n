@@ -99,6 +99,7 @@ Auto-generated from the SQLite migrations in @n8n/db. Do not edit by hand.
 | [execution_metadata](execution_metadata.md) | 4 |  | table |
 | [folder](folder.md) | 7 |  | table |
 | [folder_tag](folder_tag.md) | 2 |  | table |
+| [hardening_rule_state](hardening_rule_state.md) | 5 |  | table |
 | [idempotency_key](idempotency_key.md) | 9 |  | table |
 | [insights_by_period](insights_by_period.md) | 6 |  | table |
 | [insights_metadata](insights_metadata.md) | 5 |  | table |
@@ -165,7 +166,6 @@ Auto-generated from the SQLite migrations in @n8n/db. Do not edit by hand.
 | [scheduled_task](scheduled_task.md) | 19 |  | table |
 | [scope](scope.md) | 3 |  | table |
 | [secrets_provider_connection](secrets_provider_connection.md) | 7 |  | table |
-| [security_rule_state](security_rule_state.md) | 5 |  | table |
 | [self_healing_configuration](self_healing_configuration.md) | 9 |  | table |
 | [self_healing_configuration_reviewer](self_healing_configuration_reviewer.md) | 2 |  | table |
 | [self_healing_configuration_workflow](self_healing_configuration_workflow.md) | 3 |  | table |
@@ -1549,6 +1549,13 @@ erDiagram
   varchar_36_ folderId PK
   varchar_36_ tagId PK
 }
+"hardening_rule_state" {
+  datetime_3_ createdAt
+  datetime_3_ ranAt
+  varchar_128_ ruleId PK
+  text scanResult
+  datetime_3_ updatedAt
+}
 "idempotency_key" {
   datetime_3_ createdAt
   TEXT fingerprint
@@ -2215,13 +2222,6 @@ erDiagram
   boolean isEnabled
   varchar_128_ providerKey
   varchar_36_ type
-  datetime_3_ updatedAt
-}
-"security_rule_state" {
-  datetime_3_ createdAt
-  varchar_16_ decision
-  datetime_3_ ranAt
-  varchar_128_ ruleId PK
   datetime_3_ updatedAt
 }
 "self_healing_configuration" {

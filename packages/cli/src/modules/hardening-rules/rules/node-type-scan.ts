@@ -1,6 +1,7 @@
 import type { INode } from 'n8n-workflow';
 
-import type { SecurityRuleScan } from '../security-rule.types';
+import type { HardeningRuleScan } from '../hardening-rule.types';
+import type { NodeRuleScanResult } from './node-hardening-rule';
 
 /**
  * A scan that keeps the node when a workflow has a node of one of `nodeTypes` that `matches`
@@ -9,7 +10,7 @@ import type { SecurityRuleScan } from '../security-rule.types';
 export function scanForNodeType(
 	nodeTypes: string[],
 	matches: (node: INode) => boolean = () => true,
-): SecurityRuleScan {
+): HardeningRuleScan<NodeRuleScanResult> {
 	let found = false;
 
 	return {
@@ -17,6 +18,6 @@ export function scanForNodeType(
 			if (found) return;
 			found = nodeTypes.some((type) => (nodesGroupedByType.get(type) ?? []).some(matches));
 		},
-		produceResult: () => (found ? 'kept' : 'resolved'),
+		produceResult: () => ({ decision: found ? 'kept' : 'resolved' }),
 	};
 }

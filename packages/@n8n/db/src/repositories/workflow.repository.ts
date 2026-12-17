@@ -876,12 +876,12 @@ export class WorkflowRepository extends BaseRepository<WorkflowEntity> {
 	}
 
 	/**
-	 * One page of workflows for the security rule scan, keyset-paged by id, archived ones
+	 * One page of workflows for the hardening rule scan, keyset-paged by id, archived ones
 	 * included. With `nodeTypes`, the page holds the workflows whose draft mentions one of them as
 	 * text, and the workflows whose published version differs from the draft. It is a text match,
 	 * so the caller checks the parsed nodes.
 	 */
-	async findSecurityScanPage(
+	async findHardeningScanPage(
 		afterId: string | undefined,
 		take: number,
 		nodeTypes?: string[],

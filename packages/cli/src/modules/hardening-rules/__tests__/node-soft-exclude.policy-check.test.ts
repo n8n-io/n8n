@@ -5,11 +5,13 @@ import { Container } from '@n8n/di';
 import type { INode, INodeType } from 'n8n-workflow';
 import { mock } from 'vitest-mock-extended';
 
+import { AgentPolicyService } from '@/modules/agents/agent-policy.service';
+
 import type { NodeTypes } from '@/node-types';
 
 import { SoftExcludePolicyCheck } from '../node-soft-exclude.policy-check';
-import { NodeSoftExcludeService } from '../node-soft-exclude.service';
-import type { SoftExcludeEntry } from '../node-soft-exclude.types';
+import { NodeSoftExcludeService } from '@/node-soft-exclude/node-soft-exclude.service';
+import type { SoftExcludeEntry } from '@/node-soft-exclude/node-soft-exclude.types';
 
 const reason = { message: 'The Git node is deprecated.' };
 
@@ -33,6 +35,8 @@ describe('SoftExcludePolicyCheck', () => {
 	const nodeTypes = mock<NodeTypes>();
 	const workflowRepository = mock<WorkflowRepository>();
 	const workflowHistoryRepository = mock<WorkflowHistoryRepository>();
+	const agentPolicyService = mock<AgentPolicyService>();
+	Container.set(AgentPolicyService, agentPolicyService);
 	let softExclude: NodeSoftExcludeService;
 	let check: SoftExcludePolicyCheck;
 
@@ -94,7 +98,6 @@ describe('SoftExcludePolicyCheck', () => {
 						'Cannot add or change the "n8n-nodes-base.git" node ("Git"): The Git node is deprecated. Remove it from the workflow.',
 					subject: 'n8n-nodes-base.git',
 					subjectType: 'nodeType',
-					scope: 'instance',
 				},
 			]);
 		});
@@ -192,6 +195,35 @@ describe('SoftExcludePolicyCheck', () => {
 
 			expect(violations).toEqual([]);
 			expect(workflowRepository.findDraftNodesAndLiveVersionId).not.toHaveBeenCalled();
+		});
+
+		describe('for an agent', () => {
+			const publishAgent = async (nodes: INode[]) =>
+				await check.onWorkflowPublish({
+					workflow: { ...workflow(nodes, 'agent-1'), artifactKind: 'agent' },
+					projectId: null,
+				});
+
+			it('compares with the stored agent, not with a workflow of the same id', async () => {
+				agentPolicyService.findStoredNodes.mockResolvedValue([[node()]]);
+
+				expect((await publishAgent([node()])).violations).toEqual([]);
+				expect(agentPolicyService.findStoredNodes).toHaveBeenCalledWith('agent-1');
+				expect(workflowRepository.findDraftNodesAndLiveVersionId).not.toHaveBeenCalled();
+			});
+
+			it('allows a blocked tool that is unchanged from the published version', async () => {
+				const live = node({ parameters: { operation: 'pull' } });
+				agentPolicyService.findStoredNodes.mockResolvedValue([[node()], [live]]);
+
+				expect((await publishAgent([live])).violations).toEqual([]);
+			});
+
+			it('refuses a blocked tool when the agent does not exist', async () => {
+				agentPolicyService.findStoredNodes.mockResolvedValue([]);
+
+				expect((await publishAgent([node()])).violations).toHaveLength(1);
+			});
 		});
 	});
 

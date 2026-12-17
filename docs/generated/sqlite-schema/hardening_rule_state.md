@@ -1,4 +1,4 @@
-# security_rule_state
+# hardening_rule_state
 
 ## Description
 
@@ -6,7 +6,7 @@
 <summary><strong>Table Definition</strong></summary>
 
 ```sql
-CREATE TABLE "security_rule_state" ("ruleId" varchar(128) PRIMARY KEY NOT NULL, "ranAt" datetime(3) NOT NULL, "decision" varchar(16) NOT NULL, "createdAt" datetime(3) NOT NULL DEFAULT (STRFTIME('%Y-%m-%d %H:%M:%f', 'NOW')), "updatedAt" datetime(3) NOT NULL DEFAULT (STRFTIME('%Y-%m-%d %H:%M:%f', 'NOW')), CONSTRAINT "CHK_security_rule_state_decision" CHECK ("decision" IN ('resolved', 'kept')))
+CREATE TABLE "hardening_rule_state" ("ruleId" varchar(128) PRIMARY KEY NOT NULL, "ranAt" datetime(3) NOT NULL, "scanResult" text NOT NULL, "createdAt" datetime(3) NOT NULL DEFAULT (STRFTIME('%Y-%m-%d %H:%M:%f', 'NOW')), "updatedAt" datetime(3) NOT NULL DEFAULT (STRFTIME('%Y-%m-%d %H:%M:%f', 'NOW')))
 ```
 
 </details>
@@ -16,24 +16,23 @@ CREATE TABLE "security_rule_state" ("ruleId" varchar(128) PRIMARY KEY NOT NULL, 
 | Name | Type | Default | Nullable | Children | Parents | Comment |
 | ---- | ---- | ------- | -------- | -------- | ------- | ------- |
 | createdAt | datetime(3) | STRFTIME('%Y-%m-%d %H:%M:%f', 'NOW') | false |  |  |  |
-| decision | varchar(16) |  | false |  |  |  |
 | ranAt | datetime(3) |  | false |  |  |  |
 | ruleId | varchar(128) |  | false |  |  |  |
+| scanResult | text |  | false |  |  |  |
 | updatedAt | datetime(3) | STRFTIME('%Y-%m-%d %H:%M:%f', 'NOW') | false |  |  |  |
 
 ## Constraints
 
 | Name | Type | Definition |
 | ---- | ---- | ---------- |
-| - | CHECK | CHECK ("decision" IN ('resolved', 'kept')) |
 | ruleId | PRIMARY KEY | PRIMARY KEY (ruleId) |
-| sqlite_autoindex_security_rule_state_1 | PRIMARY KEY | PRIMARY KEY (ruleId) |
+| sqlite_autoindex_hardening_rule_state_1 | PRIMARY KEY | PRIMARY KEY (ruleId) |
 
 ## Indexes
 
 | Name | Definition |
 | ---- | ---------- |
-| sqlite_autoindex_security_rule_state_1 | PRIMARY KEY (ruleId) |
+| sqlite_autoindex_hardening_rule_state_1 | PRIMARY KEY (ruleId) |
 
 ## Relations
 
@@ -41,11 +40,11 @@ CREATE TABLE "security_rule_state" ("ruleId" varchar(128) PRIMARY KEY NOT NULL, 
 erDiagram
 
 
-"security_rule_state" {
+"hardening_rule_state" {
   datetime_3_ createdAt
-  varchar_16_ decision
   datetime_3_ ranAt
   varchar_128_ ruleId PK
+  text scanResult
   datetime_3_ updatedAt
 }
 ```

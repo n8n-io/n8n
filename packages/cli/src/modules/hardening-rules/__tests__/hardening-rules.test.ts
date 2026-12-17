@@ -7,28 +7,28 @@ import { mock } from 'vitest-mock-extended';
 
 import type { NodeSoftExcludeService } from '@/node-soft-exclude/node-soft-exclude.service';
 
-import type { SecurityRuleState } from '../database/entities/security-rule-state.entity';
-import type { SecurityRuleStateRepository } from '../database/repositories/security-rule-state.repository';
+import type { HardeningRuleState } from '../database/entities/hardening-rule-state.entity';
+import type { HardeningRuleStateRepository } from '../database/repositories/hardening-rule-state.repository';
 import { GitNodeRule } from '../rules/git-node.rule';
 import { startupRules } from '../rules/index';
-import { NodeSecurityRule } from '../rules/node-security-rule';
-import { SecurityCenterSoftExcludeSource } from '../security-center-soft-exclude.source';
-import { SecurityRuleRegistry } from '../security-rule-registry.service';
-import { SecurityRuleRunner } from '../security-rule-runner.service';
-import { SecurityRuleScanner } from '../security-rule-scanner';
+import { NodeHardeningRule } from '../rules/node-hardening-rule';
+import { HardeningRulesSoftExcludeSource } from '../hardening-rules-soft-exclude.source';
+import { HardeningRuleRegistry } from '../hardening-rule-registry.service';
+import { HardeningRuleRunner } from '../hardening-rule-runner.service';
+import { HardeningRuleScanner } from '../hardening-rule-scanner';
 
 const node = (type: string, typeVersion = 1) => ({ type, typeVersion }) as INode;
 
 const workflow = (id: string, nodes: INode[], overrides: Partial<WorkflowEntity> = {}) =>
 	({ id, nodes, versionId: `v-${id}`, activeVersionId: null, ...overrides }) as WorkflowEntity;
 
-const row = (overrides: Partial<SecurityRuleState> = {}) =>
+const row = (overrides: Partial<HardeningRuleState> = {}) =>
 	({
 		ruleId: 'git-node-risk',
 		ranAt: new Date('2026-01-01'),
-		decision: 'resolved',
+		scanResult: { decision: 'resolved' },
 		...overrides,
-	}) as SecurityRuleState;
+	}) as HardeningRuleState;
 
 const grouped = (...nodes: INode[]) => {
 	const map = new Map<string, INode[]>();
@@ -37,7 +37,7 @@ const grouped = (...nodes: INode[]) => {
 };
 
 @Service()
-class VersionRule extends NodeSecurityRule {
+class VersionRule extends NodeHardeningRule {
 	readonly nodeType = 'n8n-nodes-base.git';
 
 	override readonly version = 1;
@@ -47,13 +47,13 @@ class VersionRule extends NodeSecurityRule {
 	}
 }
 
-describe('NodeSecurityRule', () => {
+describe('NodeHardeningRule', () => {
 	it('decides "kept" when a workflow uses the node', () => {
 		const scan = new GitNodeRule().startScan();
 		scan.inspectWorkflow('1', grouped(node('n8n-nodes-base.git')));
 		scan.inspectWorkflow('2', grouped(node('n8n-nodes-base.set')));
 
-		expect(scan.produceResult()).toBe('kept');
+		expect(scan.produceResult()).toEqual({ decision: 'kept' });
 	});
 
 	it('decides "kept" when a workflow uses the node only as an AI tool', () => {
@@ -61,7 +61,7 @@ describe('NodeSecurityRule', () => {
 			const scan = new GitNodeRule().startScan();
 			scan.inspectWorkflow('1', grouped(node(type)));
 
-			expect(scan.produceResult()).toBe('kept');
+			expect(scan.produceResult()).toEqual({ decision: 'kept' });
 		}
 	});
 
@@ -69,14 +69,14 @@ describe('NodeSecurityRule', () => {
 		const scan = new GitNodeRule().startScan();
 		scan.inspectWorkflow('1', grouped(node('n8n-nodes-base.github')));
 
-		expect(scan.produceResult()).toBe('resolved');
+		expect(scan.produceResult()).toEqual({ decision: 'resolved' });
 	});
 
 	it('matches only the version that a version rule names', () => {
 		const scan = new VersionRule().startScan();
 		scan.inspectWorkflow('1', grouped(node('n8n-nodes-base.git', 1.1)));
 
-		expect(scan.produceResult()).toBe('resolved');
+		expect(scan.produceResult()).toEqual({ decision: 'resolved' });
 	});
 
 	it('keeps the state of two scans apart', () => {
@@ -85,13 +85,13 @@ describe('NodeSecurityRule', () => {
 		const second = rule.startScan();
 		first.inspectWorkflow('1', grouped(node('n8n-nodes-base.git')));
 
-		expect(second.produceResult()).toBe('resolved');
+		expect(second.produceResult()).toEqual({ decision: 'resolved' });
 	});
 });
 
-describe('SecurityRuleRegistry', () => {
+describe('HardeningRuleRegistry', () => {
 	it('registers the rule classes it gets, in their order', () => {
-		const registry = new SecurityRuleRegistry(mock<Logger>());
+		const registry = new HardeningRuleRegistry(mock<Logger>());
 
 		registry.registerRules([GitNodeRule, VersionRule]);
 
@@ -103,12 +103,12 @@ describe('SecurityRuleRegistry', () => {
 
 	it('skips a rule whose id is already registered', () => {
 		const logger = mock<Logger>();
-		const registry = new SecurityRuleRegistry(logger);
+		const registry = new HardeningRuleRegistry(logger);
 
 		registry.registerRules([GitNodeRule, GitNodeRule]);
 
 		expect(registry.getStartupRules()).toHaveLength(1);
-		expect(logger.warn).toHaveBeenCalledWith('Skipping a security rule with a duplicate id', {
+		expect(logger.warn).toHaveBeenCalledWith('Skipping a hardening rule with a duplicate id', {
 			ruleId: 'git-node-risk',
 		});
 	});
@@ -118,10 +118,11 @@ describe('SecurityRuleRegistry', () => {
 	});
 });
 
-describe('SecurityCenterSoftExcludeSource', () => {
-	const registry = mock<SecurityRuleRegistry>();
-	const repository = mock<SecurityRuleStateRepository>();
-	const source = new SecurityCenterSoftExcludeSource(registry, repository);
+describe('HardeningRulesSoftExcludeSource', () => {
+	const registry = mock<HardeningRuleRegistry>();
+	const repository = mock<HardeningRuleStateRepository>();
+	const logger = mock<Logger>();
+	const source = new HardeningRulesSoftExcludeSource(logger, registry, repository);
 
 	beforeEach(() => {
 		registry.getNodeRules.mockReturnValue([new GitNodeRule()]);
@@ -131,7 +132,7 @@ describe('SecurityCenterSoftExcludeSource', () => {
 		['resolved', 'excluded'],
 		['kept', 'blocked'],
 	] as const)('maps decision %s to %s', async (decision, mode) => {
-		repository.findAll.mockResolvedValue([row({ decision })]);
+		repository.findAll.mockResolvedValue([row({ scanResult: { decision } })]);
 
 		expect(await source.load()).toEqual([
 			{
@@ -148,12 +149,22 @@ describe('SecurityCenterSoftExcludeSource', () => {
 
 		expect(await source.load()).toEqual([]);
 	});
+
+	it('gives no entry and warns when the stored result does not match the rule schema', async () => {
+		repository.findAll.mockResolvedValue([row({ scanResult: { decision: 'maybe' } })]);
+
+		expect(await source.load()).toEqual([]);
+		expect(logger.warn).toHaveBeenCalledWith(
+			'Ignoring a stored hardening rule result with an unknown shape',
+			{ ruleId: 'git-node-risk' },
+		);
+	});
 });
 
-describe('SecurityRuleScanner', () => {
+describe('HardeningRuleScanner', () => {
 	const workflowRepository = mock<WorkflowRepository>();
 	const workflowHistoryRepository = mock<WorkflowHistoryRepository>();
-	const scanner = new SecurityRuleScanner(
+	const scanner = new HardeningRuleScanner(
 		mock<Logger>(),
 		workflowRepository,
 		workflowHistoryRepository,
@@ -165,57 +176,59 @@ describe('SecurityRuleScanner', () => {
 	});
 
 	it('scans once for all rules, with one prefilter that holds every node type', async () => {
-		workflowRepository.findSecurityScanPage.mockResolvedValue([
+		workflowRepository.findHardeningScanPage.mockResolvedValue([
 			workflow('1', [node('n8n-nodes-base.git', 1)]),
 		]);
 
 		const decisions = await scanner.scan([new GitNodeRule(), new VersionRule()]);
 
-		expect(workflowRepository.findSecurityScanPage).toHaveBeenCalledTimes(1);
-		expect(workflowRepository.findSecurityScanPage).toHaveBeenCalledWith(undefined, 100, [
+		expect(workflowRepository.findHardeningScanPage).toHaveBeenCalledTimes(1);
+		expect(workflowRepository.findHardeningScanPage).toHaveBeenCalledWith(undefined, 100, [
 			'n8n-nodes-base.git',
 		]);
 		expect(decisions).toEqual(
 			new Map([
-				['git-node-risk', 'kept'],
-				['git-v1', 'kept'],
+				['git-node-risk', { decision: 'kept' }],
+				['git-v1', { decision: 'kept' }],
 			]),
 		);
 	});
 
 	it('pages with the id of the last workflow until a page is not full', async () => {
 		const fullPage = Array.from({ length: 100 }, (_, i) => workflow(`w${i}`, []));
-		workflowRepository.findSecurityScanPage
+		workflowRepository.findHardeningScanPage
 			.mockResolvedValueOnce(fullPage)
 			.mockResolvedValueOnce([workflow('last', [])]);
 
 		await scanner.scan([new GitNodeRule()]);
 
-		expect(workflowRepository.findSecurityScanPage).toHaveBeenCalledTimes(2);
-		expect(workflowRepository.findSecurityScanPage).toHaveBeenLastCalledWith('w99', 100, [
+		expect(workflowRepository.findHardeningScanPage).toHaveBeenCalledTimes(2);
+		expect(workflowRepository.findHardeningScanPage).toHaveBeenLastCalledWith('w99', 100, [
 			'n8n-nodes-base.git',
 		]);
 	});
 
 	it('finds the node in a published version that differs from the draft', async () => {
-		workflowRepository.findSecurityScanPage.mockResolvedValue([
+		workflowRepository.findHardeningScanPage.mockResolvedValue([
 			workflow('1', [], { activeVersionId: 'published', versionId: 'draft' }),
 		]);
 		workflowHistoryRepository.findNodesByVersionIds.mockResolvedValue([
 			{ versionId: 'published', nodes: [node('n8n-nodes-base.git')] },
 		]);
 
-		expect((await scanner.scan([new GitNodeRule()])).get('git-node-risk')).toBe('kept');
+		expect((await scanner.scan([new GitNodeRule()])).get('git-node-risk')).toEqual({
+			decision: 'kept',
+		});
 	});
 
 	it('logs how many workflows it scanned and how long it took', async () => {
 		const logger = mock<Logger>();
-		const loggingScanner = new SecurityRuleScanner(
+		const loggingScanner = new HardeningRuleScanner(
 			logger,
 			workflowRepository,
 			workflowHistoryRepository,
 		);
-		workflowRepository.findSecurityScanPage.mockResolvedValue([
+		workflowRepository.findHardeningScanPage.mockResolvedValue([
 			workflow('1', [node('n8n-nodes-base.git')]),
 			workflow('2', []),
 		]);
@@ -223,43 +236,45 @@ describe('SecurityRuleScanner', () => {
 		await loggingScanner.scan([new GitNodeRule()]);
 
 		expect(logger.info).toHaveBeenCalledWith(
-			expect.stringMatching(/^Security rules scanned 2 workflows in \d+\.\d{2} seconds$/),
+			expect.stringMatching(/^Hardening rules scanned 2 workflows in \d+\.\d{2} seconds$/),
 			expect.objectContaining({ ruleIds: ['git-node-risk'] }),
 		);
 	});
 
 	it('gives no result to a rule that failed to inspect a workflow', async () => {
-		workflowRepository.findSecurityScanPage.mockResolvedValue([workflow('1', [])]);
+		workflowRepository.findHardeningScanPage.mockResolvedValue([workflow('1', [])]);
 		const failingRule = new GitNodeRule();
 		vi.spyOn(failingRule, 'startScan').mockReturnValue({
 			inspectWorkflow: () => {
 				throw new Error('broken');
 			},
-			produceResult: () => 'resolved',
+			produceResult: () => ({ decision: 'resolved' }),
 		});
 
 		expect((await scanner.scan([failingRule])).has('git-node-risk')).toBe(false);
 	});
 
 	it('skips workflows whose nodes are not an array, and nodes without a type', async () => {
-		workflowRepository.findSecurityScanPage.mockResolvedValue([
+		workflowRepository.findHardeningScanPage.mockResolvedValue([
 			workflow('1', 'broken' as unknown as INode[]),
 			workflow('2', [null, { name: 'no type' }] as unknown as INode[]),
 		]);
 
-		expect((await scanner.scan([new GitNodeRule()])).get('git-node-risk')).toBe('resolved');
+		expect((await scanner.scan([new GitNodeRule()])).get('git-node-risk')).toEqual({
+			decision: 'resolved',
+		});
 	});
 });
 
-describe('SecurityRuleRunner', () => {
+describe('HardeningRuleRunner', () => {
 	const rule = new GitNodeRule();
-	const registry = mock<SecurityRuleRegistry>();
-	const repository = mock<SecurityRuleStateRepository>();
-	const scanner = mock<SecurityRuleScanner>();
+	const registry = mock<HardeningRuleRegistry>();
+	const repository = mock<HardeningRuleStateRepository>();
+	const scanner = mock<HardeningRuleScanner>();
 	const lockService = mock<LockService>();
 	const nodeSoftExclude = mock<NodeSoftExcludeService>();
 	const logger = mock<Logger>();
-	const runner = new SecurityRuleRunner(
+	const runner = new HardeningRuleRunner(
 		logger,
 		registry,
 		scanner,
@@ -274,17 +289,17 @@ describe('SecurityRuleRunner', () => {
 		lockService.withLease.mockImplementation(
 			async (_ns, _key, fn) => await fn(new AbortController().signal),
 		);
-		scanner.scan.mockResolvedValue(new Map([['git-node-risk', 'resolved']]));
+		scanner.scan.mockResolvedValue(new Map([['git-node-risk', { decision: 'resolved' }]]));
 	});
 
-	it('runs a rule without a row and stores its decision', async () => {
+	it('runs a rule without a row and stores its scan result', async () => {
 		repository.findAll.mockResolvedValue([]);
 
 		expect(await runner.runStartupRules()).toBe(true);
 
 		expect(scanner.scan).toHaveBeenCalledWith([rule]);
 		expect(repository.insertResults).toHaveBeenCalledWith([
-			expect.objectContaining({ ruleId: 'git-node-risk', decision: 'resolved' }),
+			expect.objectContaining({ ruleId: 'git-node-risk', scanResult: { decision: 'resolved' } }),
 		]);
 	});
 
@@ -344,7 +359,7 @@ describe('SecurityRuleRunner', () => {
 
 			expect(repository.insertResults).not.toHaveBeenCalled();
 			expect(nodeSoftExclude.publishReload).not.toHaveBeenCalled();
-			expect(logger.error).toHaveBeenCalledWith('Security rules failed to run at startup', {
+			expect(logger.error).toHaveBeenCalledWith('Hardening rules failed to run at startup', {
 				error,
 			});
 		});
@@ -359,7 +374,7 @@ describe('SecurityRuleRunner', () => {
 			expect(scanner.scan).not.toHaveBeenCalled();
 			expect(nodeSoftExclude.publishReload).not.toHaveBeenCalled();
 			expect(logger.warn).toHaveBeenCalledWith(
-				'Security rules did not run at startup: the lock is not available',
+				'Hardening rules did not run at startup: the lock is not available',
 				{ error },
 			);
 			expect(logger.error).not.toHaveBeenCalled();

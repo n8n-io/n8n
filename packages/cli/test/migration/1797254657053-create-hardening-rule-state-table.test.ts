@@ -9,9 +9,9 @@ import { DbConnection } from '@n8n/db';
 import { Container } from '@n8n/di';
 import { DataSource } from '@n8n/typeorm';
 
-const migration = 'CreateSecurityRuleStateTable1797254657053';
+const migration = 'CreateHardeningRuleStateTable1797254657053';
 
-describe('CreateSecurityRuleStateTable1797254657053', () => {
+describe('CreateHardeningRuleStateTable1797254657053', () => {
 	let dataSource: DataSource;
 
 	beforeAll(async () => {
@@ -40,16 +40,16 @@ describe('CreateSecurityRuleStateTable1797254657053', () => {
 
 	async function getColumns() {
 		return await withContext(async ({ queryRunner, tablePrefix }) => {
-			const table = await queryRunner.getTable(`${tablePrefix}security_rule_state`);
+			const table = await queryRunner.getTable(`${tablePrefix}hardening_rule_state`);
 			return table?.columns.map(({ name }) => name).sort();
 		});
 	}
 
-	async function insertDecision({ escape, runQuery }: TestMigrationContext, decision: string) {
-		const columns = ['ruleId', 'ranAt', 'decision'].map((name) => escape.columnName(name));
+	async function insertScanResult({ escape, runQuery }: TestMigrationContext, scanResult: string) {
+		const columns = ['ruleId', 'ranAt', 'scanResult'].map((name) => escape.columnName(name));
 		await runQuery(
-			`INSERT INTO ${escape.tableName('security_rule_state')} (${columns.join(', ')}) VALUES (:ruleId, :ranAt, :decision)`,
-			{ ruleId: 'git-node-risk', ranAt: new Date(), decision },
+			`INSERT INTO ${escape.tableName('hardening_rule_state')} (${columns.join(', ')}) VALUES (:ruleId, :ranAt, :scanResult)`,
+			{ ruleId: 'git-node-risk', ranAt: new Date(), scanResult },
 		);
 	}
 
@@ -57,7 +57,7 @@ describe('CreateSecurityRuleStateTable1797254657053', () => {
 		expect(await getColumns()).toBeUndefined();
 
 		await runSingleMigration(migration);
-		const created = ['createdAt', 'decision', 'ranAt', 'ruleId', 'updatedAt'];
+		const created = ['createdAt', 'ranAt', 'ruleId', 'scanResult', 'updatedAt'];
 		expect(await getColumns()).toEqual(created);
 
 		await undoLastSingleMigration();
@@ -67,23 +67,15 @@ describe('CreateSecurityRuleStateTable1797254657053', () => {
 		expect(await getColumns()).toEqual(created);
 	});
 
-	it('stores an allowed decision', async () => {
+	it('stores a JSON scan result', async () => {
 		await runSingleMigration(migration);
 
 		await withContext(async (context) => {
-			await insertDecision(context, 'kept');
-			const rows = await context.runQuery<Array<{ decision: string }>>(
-				`SELECT ${context.escape.columnName('decision')} FROM ${context.escape.tableName('security_rule_state')}`,
+			await insertScanResult(context, JSON.stringify({ decision: 'kept' }));
+			const rows = await context.runQuery<Array<{ ruleId: string }>>(
+				`SELECT ${context.escape.columnName('ruleId')} FROM ${context.escape.tableName('hardening_rule_state')}`,
 			);
-			expect(rows).toEqual([{ decision: 'kept' }]);
-		});
-	});
-
-	it('refuses a decision outside the allowed values', async () => {
-		await runSingleMigration(migration);
-
-		await withContext(async (context) => {
-			await expect(insertDecision(context, 'maybe')).rejects.toThrow();
+			expect(rows).toEqual([{ ruleId: 'git-node-risk' }]);
 		});
 	});
 });

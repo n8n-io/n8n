@@ -1,23 +1,33 @@
 import type { INode } from 'n8n-workflow';
+import { z } from 'zod';
 
 import type {
-	ISecurityStartupRule,
-	SecurityRuleInfo,
-	SecurityRuleScan,
-} from '../security-rule.types';
+	IHardeningStartupRule,
+	HardeningRuleInfo,
+	HardeningRuleScan,
+} from '../hardening-rule.types';
 import { scanForNodeType } from './node-type-scan';
+
+export const nodeRuleScanResultSchema = z.object({
+	/** `resolved`: no workflow needs the node. `kept`: some workflows still use it. */
+	decision: z.enum(['resolved', 'kept']),
+});
+
+export type NodeRuleScanResult = z.infer<typeof nodeRuleScanResultSchema>;
 
 /**
  * A rule about one risky node, or one version of it. When no workflow uses the node, n8n
  * disables it. When a workflow uses it, n8n keeps it but blocks adding or changing it.
  */
-export abstract class NodeSecurityRule implements ISecurityStartupRule {
+export abstract class NodeHardeningRule implements IHardeningStartupRule<NodeRuleScanResult> {
 	abstract readonly nodeType: string;
 
 	/** Set to target only this version. Must not be the default version of the node. */
 	readonly version?: number;
 
-	abstract getMetadata(): SecurityRuleInfo;
+	readonly scanResultSchema = nodeRuleScanResultSchema;
+
+	abstract getMetadata(): HardeningRuleInfo;
 
 	/**
 	 * The node and its generated tool variants. Soft exclude applies to the variants too, so the
@@ -40,7 +50,7 @@ export abstract class NodeSecurityRule implements ISecurityStartupRule {
 		);
 	}
 
-	startScan(): SecurityRuleScan {
+	startScan(): HardeningRuleScan<NodeRuleScanResult> {
 		return scanForNodeType(this.nodeTypes, (node) => this.matches(node));
 	}
 }

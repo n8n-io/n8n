@@ -17,7 +17,7 @@ export const MODULE_NAMES = [
 	// EOF Experiment cleanup
 	'provisioning',
 	'breaking-changes',
-	'security-center',
+	'hardening-rules',
 	'source-control',
 	'promotions',
 	'dynamic-credentials',

@@ -1,10 +1,13 @@
 import type { AgentJsonConfig } from '@n8n/api-types';
 import type { PolicedWorkflow, PolicyDecision } from '@n8n/decorators';
 import { Service } from '@n8n/di';
+import type { INode } from 'n8n-workflow';
 
 import { toPolicedNodes } from '@/policy/policed-agent-nodes';
 import type { PolicyActor } from '@/policy/policy-enforcement-backend';
 import { PolicyEnforcementService } from '@/policy/policy-enforcement.service';
+
+import { AgentRepository } from './repositories/agent.repository';
 
 /** The part of an agent config the policy reads. */
 export type PolicedAgentContent = Pick<AgentJsonConfig, 'name' | 'tools' | 'mcpServers'>;
@@ -29,7 +32,24 @@ function policedWorkflowForAgent(
  */
 @Service()
 export class AgentPolicyService {
-	constructor(private readonly policyEnforcementService: PolicyEnforcementService) {}
+	constructor(
+		private readonly policyEnforcementService: PolicyEnforcementService,
+		private readonly agentRepository: AgentRepository,
+	) {}
+
+	/**
+	 * The policed nodes of the stored draft and of the published version, for checks that
+	 * compare new content with what is stored. Empty when the agent does not exist.
+	 */
+	async findStoredNodes(agentId: string): Promise<Array<readonly INode[]>> {
+		const agent = await this.agentRepository.findById(agentId);
+		if (!agent) return [];
+
+		const stored = [toPolicedNodes(agent.schema?.tools, agent.schema?.mcpServers)];
+		const published = agent.activeVersion?.schema;
+		if (published) stored.push(toPolicedNodes(published.tools, published.mcpServers));
+		return stored;
+	}
 
 	async evaluateSave(
 		projectId: string,
