@@ -10,8 +10,16 @@ type HookedMethod = Pick<HookSpec, 'file' | 'target' | 'method'> & {
 
 /** Methods the scenarios hook, so a contract test can check they exist in each image. */
 export const HOOKED_METHODS: HookedMethod[] = [
+	{ file: FILES.bullJob, target: 'prototype', method: 'moveToCompleted' },
 	{ file: FILES.bullScripts, target: '', method: 'extendLock' },
 	{ file: FILES.jobProcessor, target: 'JobProcessor.prototype', method: 'processJob' },
+	{ file: FILES.taskBroker, target: 'TaskBroker.prototype', method: 'sendTaskSettings' },
+	{ file: FILES.taskRequester, target: 'TaskRequester.prototype', method: 'startTask' },
+	{
+		file: FILES.workflowExecute,
+		target: 'WorkflowExecute.prototype',
+		method: 'processRunExecutionData',
+	},
 	{
 		file: FILES.engineExecutionStart,
 		target: 'ExecutionStartHandler.prototype',
