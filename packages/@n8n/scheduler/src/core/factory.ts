@@ -378,6 +378,8 @@ export function createScheduler(deps: SchedulerDeps): Scheduler & SchedulerPasse
 					);
 				}
 			},
+			// Called only by fires, which happen after the loops below exist.
+			onFireSettled: () => executorLoop.runNow(),
 		},
 		createExecutorTracing(tracer),
 	);
@@ -705,6 +707,12 @@ export function createScheduler(deps: SchedulerDeps): Scheduler & SchedulerPasse
 			},
 		);
 
+	const executorLoop = loopOver(
+		'executor',
+		runExecute,
+		lifecycleOptions.executorIntervalSeconds,
+		lifecycleOptions.executorTimeoutSeconds,
+	);
 	const loops = [
 		loopOver(
 			'materializer',
@@ -712,12 +720,7 @@ export function createScheduler(deps: SchedulerDeps): Scheduler & SchedulerPasse
 			lifecycleOptions.materializerIntervalSeconds,
 			lifecycleOptions.materializerTimeoutSeconds,
 		),
-		loopOver(
-			'executor',
-			runExecute,
-			lifecycleOptions.executorIntervalSeconds,
-			lifecycleOptions.executorTimeoutSeconds,
-		),
+		executorLoop,
 		loopOver(
 			'reaper',
 			runReap,

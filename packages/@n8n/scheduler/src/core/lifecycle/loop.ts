@@ -143,6 +143,17 @@ export class Loop {
 		await Promise.all(this.inFlight);
 	}
 
+	/**
+	 * Run a pass now, off the timeline, when a slot is free. The timeline does
+	 * not change. A busy, stopped or unstarted loop ignores the call: the work is
+	 * picked up by a pass in flight or by the next tick.
+	 */
+	runNow(): void {
+		if (this.timeline !== undefined && !this.stopped && this.inFlight.size < this.limit) {
+			this.occupySlot();
+		}
+	}
+
 	private tick(): void {
 		if (this.timeline) {
 			// Arm the next tick before running the pass:
@@ -157,10 +168,14 @@ export class Loop {
 		if (this.inFlight.size >= this.limit) {
 			this.hooks.onSkippedTick({ inFlight: this.inFlight.size, limit: this.limit });
 		} else {
-			const run = this.runOnce();
-			this.inFlight.add(run);
-			void run.finally(() => this.inFlight.delete(run));
+			this.occupySlot();
 		}
+	}
+
+	private occupySlot(): void {
+		const run = this.runOnce();
+		this.inFlight.add(run);
+		void run.finally(() => this.inFlight.delete(run));
 	}
 
 	/** Run one pass raced against its timeout. Reports through hooks; never rejects. */

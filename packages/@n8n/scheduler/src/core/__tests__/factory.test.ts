@@ -538,6 +538,35 @@ describe('createScheduler lifecycle', () => {
 		await scheduler.stop();
 	});
 
+	it('drains the backlog of a job limited to one run within one executor tick', async () => {
+		// The store hands out one task at a time, as a concurrency limit of 1 does.
+		// If the executor waits for its next tick to claim again, the job runs once a
+		// tick, and a backlog of a job that is due every tick never drains.
+		const { scheduler, taskStore } = makeScheduler();
+		const backlog = ['1', '2', '3', '4', '5', '6', '7', '8'].map((id) => claimedTask({ id }));
+		let running = false;
+		taskStore.claimDueTasks.mockImplementation(async () => {
+			if (running) return [];
+			running = backlog.length > 0;
+			return backlog.splice(0, 1);
+		});
+		taskStore.beginDispatch.mockResolvedValue(1);
+		taskStore.completeTask.mockImplementation(async () => {
+			running = false;
+			return 1;
+		});
+		const execute = vi.fn().mockResolvedValue(undefined);
+		scheduler.registerTaskHandler('test-task', { execute });
+
+		scheduler.start();
+		// The first executor tick is at half of its 5s interval, the next one at 7.5s.
+		await vi.advanceTimersByTimeAsync(3000);
+
+		expect(execute).toHaveBeenCalledTimes(8);
+
+		await scheduler.stop();
+	});
+
 	it('start drives owner reconciliation on its cadence when reconciliation is composed', async () => {
 		const jobStore = mock<ReconciliationJobStore>();
 		jobStore.findOwnerTypes.mockResolvedValue([]);

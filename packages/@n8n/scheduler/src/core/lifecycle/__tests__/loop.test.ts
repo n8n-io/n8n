@@ -139,6 +139,30 @@ describe('Loop', () => {
 		await loop.stop();
 	});
 
+	it('runNow runs a pass at once, never past the slot limit, and never before start or after stop', async () => {
+		const { pass, finish } = hangingPass();
+		const { loop, onSkippedTick } = makeLoop(pass);
+
+		loop.runNow();
+		expect(pass).not.toHaveBeenCalled();
+
+		loop.start();
+		loop.runNow();
+		expect(pass).toHaveBeenCalledTimes(1);
+
+		// The only slot is taken: the call is ignored, and it is not a dropped tick.
+		loop.runNow();
+		expect(pass).toHaveBeenCalledTimes(1);
+		expect(onSkippedTick).not.toHaveBeenCalled();
+
+		finish();
+		await vi.advanceTimersByTimeAsync(0);
+		const stopping = loop.stop();
+		loop.runNow();
+		await stopping;
+		expect(pass).toHaveBeenCalledTimes(1);
+	});
+
 	it('caps overlapping passes at maxConcurrent and drops the excess tick', async () => {
 		const { pass, finish } = hangingPass();
 		const { loop, onSkippedTick } = makeLoop(pass, [], {

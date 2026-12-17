@@ -92,6 +92,14 @@ export interface ExecutorHooks {
 	 * Both of the latter abort the handler's signal before dispatch.
 	 */
 	onLeaseRenewal?: (task: ClaimedTask, result: LeaseRenewalResult) => void;
+
+	/**
+	 * A fire ended, whatever its outcome, so the task no longer holds a place under
+	 * its job's `concurrencyLimit`. The driver should claim again now: if it waits
+	 * for its next tick, a limited job runs at most once a tick, and a backlog of a
+	 * job that is due every tick never drains.
+	 */
+	onFireSettled?: () => void;
 }
 
 /**
@@ -242,9 +250,11 @@ export class Executor {
 			this.claimedTaskById.delete(task.id);
 			// Detached from the timer: swallow a mid-fire rejection so it isn't an
 			// unhandled rejection. The row stays `running` for the reaper.
-			this.fire(host, task).catch((error) => {
-				this.hooks.onFireError?.(task, error);
-			});
+			this.fire(host, task)
+				.catch((error) => {
+					this.hooks.onFireError?.(task, error);
+				})
+				.finally(() => this.hooks.onFireSettled?.());
 		});
 	}
 
