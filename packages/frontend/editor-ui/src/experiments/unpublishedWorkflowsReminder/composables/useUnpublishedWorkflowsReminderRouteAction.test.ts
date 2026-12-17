@@ -1,5 +1,5 @@
 // Experiment cleanup (P-GROX-1813 unpublished workflows reminder)
-import { nextTick, reactive, ref } from 'vue';
+import { effectScope, nextTick, reactive, ref } from 'vue';
 
 import { UNPUBLISHED_WORKFLOWS_REMINDER_ROUTE_ACTION } from '@/experiments/unpublishedWorkflowsReminder/constants';
 
@@ -9,24 +9,29 @@ const route = reactive<{ params: Record<string, string>; query: Record<string, s
 	params: {},
 	query: {},
 });
-const replace = vi.fn();
+const replace = vi.fn(({ query }: { query: Record<string, string> }) => {
+	route.query = query;
+});
 vi.mock('vue-router', () => ({
 	useRoute: () => route,
 	useRouter: () => ({ replace }),
 }));
 
-const emit = vi.fn();
+const openPublishModal = vi.fn();
 vi.mock('@/app/event-bus', () => ({
-	nodeViewEventBus: { emit: (event: string) => emit(event) },
+	nodeViewEventBus: { emit: (event: string) => openPublishModal(event) },
 }));
 
 /** The workflow that the canvas holds, once it is loaded. */
 const loadedWorkflowId = ref<string | undefined>();
 
+const useRouteAction = () =>
+	useUnpublishedWorkflowsReminderRouteAction((id) => loadedWorkflowId.value === id);
+
 function setUp(workflowId: string, action = UNPUBLISHED_WORKFLOWS_REMINDER_ROUTE_ACTION) {
 	route.params = { workflowId };
 	route.query = { action, other: 'kept' };
-	return useUnpublishedWorkflowsReminderRouteAction((id) => loadedWorkflowId.value === id);
+	return useRouteAction();
 }
 
 describe('useUnpublishedWorkflowsReminderRouteAction', () => {
@@ -41,7 +46,7 @@ describe('useUnpublishedWorkflowsReminderRouteAction', () => {
 		setUp('wf-1').handleRouteAction();
 		await nextTick();
 
-		expect(emit).toHaveBeenCalledWith('publishWorkflow');
+		expect(openPublishModal).toHaveBeenCalledWith('publishWorkflow');
 		expect(replace).toHaveBeenCalledWith({ query: { other: 'kept' } });
 	});
 
@@ -50,13 +55,13 @@ describe('useUnpublishedWorkflowsReminderRouteAction', () => {
 
 		setUp('wf-1').handleRouteAction();
 		await nextTick();
-		expect(emit).not.toHaveBeenCalled();
+		expect(openPublishModal).not.toHaveBeenCalled();
 
 		loadedWorkflowId.value = 'wf-1';
 		await nextTick();
 		await nextTick();
 
-		expect(emit).toHaveBeenCalledWith('publishWorkflow');
+		expect(openPublishModal).toHaveBeenCalledWith('publishWorkflow');
 	});
 
 	it('does not publish when the user opens another workflow before this one loads', async () => {
@@ -67,7 +72,26 @@ describe('useUnpublishedWorkflowsReminderRouteAction', () => {
 		await nextTick();
 		await nextTick();
 
-		expect(emit).not.toHaveBeenCalled();
+		expect(openPublishModal).not.toHaveBeenCalled();
+	});
+
+	it('opens the publish modal once after switching from workflow A to workflow B', async () => {
+		loadedWorkflowId.value = 'workflow-a';
+		const canvas = effectScope();
+		// Canvas A closes while workflow B loads.
+		canvas.run(() => setUp('workflow-b'))?.handleRouteAction();
+		canvas.stop();
+		loadedWorkflowId.value = 'workflow-b';
+		await nextTick();
+		await nextTick();
+
+		expect(openPublishModal).not.toHaveBeenCalled();
+
+		useRouteAction().handleRouteAction();
+		await nextTick();
+
+		expect(openPublishModal).toHaveBeenCalledTimes(1);
+		expect(route.query).toEqual({ other: 'kept' });
 	});
 
 	it('does nothing without the reminder action', async () => {
@@ -76,7 +100,7 @@ describe('useUnpublishedWorkflowsReminderRouteAction', () => {
 		setUp('wf-1', 'addEvaluationNode').handleRouteAction();
 		await nextTick();
 
-		expect(emit).not.toHaveBeenCalled();
+		expect(openPublishModal).not.toHaveBeenCalled();
 		expect(replace).not.toHaveBeenCalled();
 	});
 });

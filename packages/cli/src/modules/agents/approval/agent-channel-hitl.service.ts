@@ -53,17 +53,19 @@ export class AgentChannelHitlService {
 		event: ActionEvent,
 	): Promise<boolean | 'unavailable'> {
 		const reference = parseHitlCallbackReference(event.actionId);
-		if (
-			!reference ||
-			reference.kind !== 'execution' ||
-			!verifyHitlCallbackReference(reference, this.instanceSettings.hmacSignatureSecret)
-		)
-			return 'unavailable';
+		if (!reference || reference.kind !== 'execution') return 'unavailable';
 		const execution = await this.executions.findSingleExecution(reference.executionId, {
 			includeData: true,
 			unflattenData: true,
 		});
-		const node = execution?.data.executionData?.nodeExecutionStack[0]?.node;
+		const waiting = execution?.data.executionData?.nodeExecutionStack[0];
+		const waitId = waiting?.metadata?.approvalWaitId;
+		if (
+			!waitId ||
+			!verifyHitlCallbackReference(reference, waitId, this.instanceSettings.hmacSignatureSecret)
+		)
+			return 'unavailable';
+		const node = waiting?.node;
 		const delegate = node && channelApprovalDelegate(node);
 		const parent = execution?.data.parentAgentRun;
 		const platform = this.registry.get(integration.type);
@@ -126,11 +128,11 @@ export class AgentChannelHitlService {
 	}
 
 	private async findApprovalJob(executionId: string) {
-		let job = await this.jobs.findWorkflowJobByExecutionId(executionId);
+		let job = await this.jobs.findWorkflowJobByExecutionId(executionId, {});
 		for (const delay of APPROVAL_JOB_LOOKUP_DELAYS_MS) {
 			if (job) break;
 			await sleep(delay);
-			job = await this.jobs.findWorkflowJobByExecutionId(executionId);
+			job = await this.jobs.findWorkflowJobByExecutionId(executionId, {});
 		}
 		return job;
 	}
@@ -170,7 +172,13 @@ export class AgentChannelHitlService {
 		return channels;
 	}
 
-	async listOptions(user: User, projectId: string, agentId: string, query: AgentHitlOptionsQuery) {
+	async listOptions(
+		user: User,
+		projectId: string,
+		agentId: string,
+		query: AgentHitlOptionsQuery,
+		purpose: 'approval' | 'chat-access' = 'approval',
+	) {
 		const agent = await this.agents.findByIdAndProjectId(agentId, projectId);
 		if (!agent) throw new NotFoundError('Agent not found');
 		const hitl = this.requireConnection(
@@ -188,6 +196,7 @@ export class AgentChannelHitlService {
 		return await hitl.listOptions({
 			credential,
 			query,
+			purpose,
 			httpClient: this.outboundHttp.requests(),
 		});
 	}

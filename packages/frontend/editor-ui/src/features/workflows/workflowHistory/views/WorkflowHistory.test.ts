@@ -14,7 +14,7 @@ import { useWorkflowHistoryStore } from '../workflowHistory.store';
 import { useWorkflowsListStore } from '@/app/stores/workflowsList.store';
 import { STORES } from '@n8n/stores';
 import { useSettingsStore } from '@n8n/stores/settings.store';
-import { VIEWS } from '@/app/constants';
+import { VIEWS } from '@n8n/frontend-constants/views';
 import { workflowHistoryDataFactory, workflowVersionDataFactory } from '../__tests__/utils';
 import type { WorkflowVersion } from '@n8n/rest-api-client/api/workflowHistory';
 import type { IWorkflowDb } from '@/Interface';
@@ -305,7 +305,9 @@ describe('WorkflowHistory', () => {
 			index: number,
 		) => {
 			const item = getAllByTestId('workflow-history-list-item')[index];
-			const button = within(within(item).getByTestId('action-toggle')).getByRole('button');
+			const button = within(
+				within(item).getByTestId('workflow-history-list-item-actions'),
+			).getByRole('button');
 			await userEvent.click(button);
 			const dropdown = document.getElementById(button.getAttribute('aria-controls') as string);
 			expect(dropdown).toBeInTheDocument();

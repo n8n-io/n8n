@@ -14,6 +14,7 @@ describe('buildUnpublishedWorkflowsReminderContextBlock', () => {
 		const block = buildUnpublishedWorkflowsReminderContextBlock({
 			id: 'wf-1',
 			status: 'manualOnly',
+			startsWithManualTrigger: true,
 		});
 
 		expect(block.startsWith('<unpublished-workflows-reminder-context>')).toBe(true);
@@ -24,6 +25,40 @@ describe('buildUnpublishedWorkflowsReminderContextBlock', () => {
 		expect(block).toContain('<publish-helper-skill>\n# Publish helper');
 		expect(block).toContain('publish_workflow');
 	});
+
+	it.each([
+		{
+			status: 'failed',
+			startsWithManualTrigger: true,
+			line: 'Status now: Last test failed: its last test ended with an error. It also starts with a manual trigger: fix it and test it first, then ask how it should start, as for **Runs only on Execute**.',
+		},
+		{
+			status: 'failed',
+			startsWithManualTrigger: false,
+			line: 'Status now: Last test failed: its last test ended with an error.',
+		},
+		{
+			status: 'needsTest',
+			startsWithManualTrigger: true,
+			line: 'Status now: Needs one full test: its last test passed, but only single steps ran, the workflow changed after the test, it used pinned data, or a node is not set up yet (for example a missing credential). It also starts with a manual trigger: test it first, then ask how it should start, as for **Runs only on Execute**.',
+		},
+		{
+			status: 'manualOnly',
+			startsWithManualTrigger: true,
+			line: 'Status now: Runs only on Execute: it starts with a manual trigger, and its last full test of this version passed without pinned data.',
+		},
+	] as const)(
+		'writes the status line for $status (manual trigger: $startsWithManualTrigger)',
+		({ status, startsWithManualTrigger, line }) => {
+			const block = buildUnpublishedWorkflowsReminderContextBlock({
+				id: 'wf-1',
+				status,
+				startsWithManualTrigger,
+			});
+
+			expect(block.split('\n').find((l) => l.startsWith('Status now:'))).toBe(line);
+		},
+	);
 });
 
 describe('resolveUnpublishedWorkflowsReminderHandoff', () => {
@@ -46,6 +81,7 @@ describe('resolveUnpublishedWorkflowsReminderHandoff', () => {
 			status: 'failed',
 			updatedAt: '2026-11-20T10:00:00.000Z',
 			testedAt: '2026-11-20T10:00:00.000Z',
+			startsWithManualTrigger: false,
 		});
 
 		const block = await resolveUnpublishedWorkflowsReminderHandoff(context, user);

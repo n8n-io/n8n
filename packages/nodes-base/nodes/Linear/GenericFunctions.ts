@@ -12,7 +12,7 @@ import type {
 } from 'n8n-workflow';
 import { NodeApiError } from 'n8n-workflow';
 
-import { query } from './v1/Queries';
+import { query } from './Queries';
 
 type LinearError = { message?: string; extensions?: { userPresentableMessage?: string } };
 

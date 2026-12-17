@@ -3,12 +3,13 @@ import { computed, onMounted, ref } from 'vue';
 import { useRouter } from 'vue-router';
 import { useI18n } from '@n8n/i18n';
 import { useToast } from '@n8n/composables/useToast';
-import { MODAL_CONFIRM, VIEWS } from '@/app/constants';
+import { MODAL_CONFIRM } from '@/app/constants';
+import { VIEWS } from '@n8n/frontend-constants/views';
 import { useMessage } from '@/app/composables/useMessage';
 import { useCredentialsStore } from '@/features/credentials/credentials.store';
 import { useInstanceAiConfiguration } from '../composables/useInstanceAiConfiguration';
 import {
-	INSTANCE_AI_MODEL_PROVIDERS,
+	modelProviderForCredentialType,
 	INSTANCE_AI_SEARCH_PROVIDERS,
 } from '../instanceAiConnection.constants';
 import { useInstanceAiSettingsStore } from '../instanceAiSettings.store';
@@ -46,11 +47,8 @@ const modelValue = computed(() => {
 	if (store.settings?.modelEnvConfigured) {
 		return i18n.baseText('instanceAi.onboarding.foundOnServer');
 	}
-	const provider = INSTANCE_AI_MODEL_PROVIDERS.find(
-		({ credentialType, id }) =>
-			id !== 'custom' && credentialType === configuration.modelCredential.value?.type,
-	)?.id;
-	return provider && store.settings?.modelName
+	const provider = modelProviderForCredentialType(configuration.modelCredential.value?.type);
+	return provider && provider !== 'custom' && store.settings?.modelName
 		? `${provider}/${store.settings.modelName}`
 		: (store.settings?.modelName ?? notSet.value);
 });

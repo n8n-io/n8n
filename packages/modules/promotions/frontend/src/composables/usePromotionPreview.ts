@@ -1,4 +1,5 @@
 import type { PromotionDirection, PromotionPreview } from '@n8n/api-types';
+import { ResponseError } from '@n8n/rest-api-client';
 import { useRootStore } from '@n8n/stores/useRootStore';
 import { computed, ref, shallowRef, watch, type Ref } from 'vue';
 
@@ -37,6 +38,7 @@ export function usePromotionPreview(
 	const refreshing = ref(false);
 	/** True when a refresh failed. The page keeps the last preview and says so. */
 	const refreshFailed = ref(false);
+	const errorMessage = ref<string | null>(null);
 	const lastRefreshedAt = ref<Date | null>(null);
 	/** The Apply check. `null` on Promote, and when the branch has no commit yet. */
 	const check = computed<ApplyCheckResult | null>(() => {
@@ -63,6 +65,7 @@ export function usePromotionPreview(
 		if (!preview.value) state.value = 'loading';
 		refreshing.value = true;
 		refreshFailed.value = false;
+		errorMessage.value = null;
 
 		try {
 			let result: PromotionPreview;
@@ -91,6 +94,9 @@ export function usePromotionPreview(
 			state.value = result.blocker ? 'blocked' : result.resources.length === 0 ? 'empty' : 'ready';
 		} catch (error) {
 			if (!isLatest()) return;
+			if (error instanceof ResponseError && error.httpStatusCode === 400) {
+				errorMessage.value = error.message;
+			}
 			if (isPreviewNotConfigured(error)) {
 				preview.value = null;
 				state.value = 'disconnected';
@@ -125,6 +131,7 @@ export function usePromotionPreview(
 		environment,
 		refreshing,
 		refreshFailed,
+		errorMessage,
 		lastRefreshedAt,
 		refresh: load,
 	};

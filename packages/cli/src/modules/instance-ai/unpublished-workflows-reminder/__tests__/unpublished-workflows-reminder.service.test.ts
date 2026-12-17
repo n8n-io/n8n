@@ -5,8 +5,14 @@ import type { INode, IRunExecutionData } from 'n8n-workflow';
 import { mock } from 'vitest-mock-extended';
 import type { InstanceAiConfig } from '@n8n/config';
 
+import type { CredentialTypes } from '@/credential-types';
+import type { DynamicCredentialsProxy } from '@/credentials/dynamic-credentials-proxy';
 import type { ExecutionPersistence } from '@/executions/execution-persistence';
+import type { CredentialsPermissionChecker } from '@/executions/pre-execution-checks/credentials-permission-checker';
+import { NodeTypes } from '@/node-types';
 import type { UserService } from '@/services/user.service';
+import { WorkflowValidationService } from '@/workflows/workflow-validation.service';
+import { loadNodesFromDist } from '@test-integration/utils/node-types-data';
 
 import {
 	findWorkflowTrigger,
@@ -29,6 +35,23 @@ const node = (type: string, name = type, extra: Partial<INode> = {}): INode => (
 	parameters: {},
 	...extra,
 });
+
+const realNodes = loadNodesFromDist([
+	'n8n-nodes-base.scheduleTrigger',
+	'n8n-nodes-base.manualTrigger',
+	'n8n-nodes-base.set',
+	'n8n-nodes-base.gmail',
+]);
+
+function makeRealNodeTypes(): NodeTypes {
+	const loader = {
+		recognizesNode: (name: string) => name in realNodes,
+		getNode: (name: string) => realNodes[name],
+		loadedNodes: {},
+		excludeNodes: [],
+	};
+	return new NodeTypes(mock(), loader as never);
+}
 
 const manual = node('n8n-nodes-base.manualTrigger', 'Manual');
 const schedule = node('n8n-nodes-base.scheduleTrigger', 'Every day');
@@ -71,6 +94,7 @@ describe('toUnpublishedWorkflowsReminderStatus', () => {
 		isFull: true,
 		testedCurrentVersion: true,
 		testedAt: new Date('2026-11-20T10:00:00.000Z'),
+		usedPinData: false,
 		...overrides,
 	});
 
@@ -86,9 +110,13 @@ describe('toUnpublishedWorkflowsReminderStatus', () => {
 		expect(toUnpublishedWorkflowsReminderStatus(deciding, real, hasPinData)).toBe('needsTest');
 	});
 
-	it('is manual only for a passed run with a manual trigger', () => {
-		expect(toUnpublishedWorkflowsReminderStatus(run({ isFull: false }), manualOnly, true)).toBe(
-			'manualOnly',
+	it('is manual only for a passed full run of the current version without pinned data', () => {
+		expect(toUnpublishedWorkflowsReminderStatus(run(), manualOnly, false)).toBe('manualOnly');
+	});
+
+	it('needs a full test with a manual trigger when only single steps ran', () => {
+		expect(toUnpublishedWorkflowsReminderStatus(run({ isFull: false }), manualOnly, false)).toBe(
+			'needsTest',
 		);
 	});
 
@@ -103,24 +131,40 @@ describe('UnpublishedWorkflowsReminderService', () => {
 	const repository = mock<UnpublishedWorkflowsReminderRepository>();
 	const executionPersistence = mock<ExecutionPersistence>();
 	const userService = mock<UserService>();
+
+	/** The real node types, so the Publish check runs the real credential rules of each node. */
+	const nodeTypes = makeRealNodeTypes();
+	const workflowValidationService = new WorkflowValidationService(
+		mock(),
+		mock(),
+		mock<DynamicCredentialsProxy>(),
+		mock<CredentialTypes>(),
+		mock<CredentialsPermissionChecker>(),
+	);
+	const services = [workflowValidationService, nodeTypes] as const;
+
+	const logger = mock<Logger>();
 	const service = new UnpublishedWorkflowsReminderService(
-		mock<Logger>(),
+		logger,
 		repository,
 		executionPersistence,
 		userService,
 		mock<InstanceAiConfig>({ unpublishedWorkflowsReminderIntervalMinutes: 3 * 24 * 60 }),
+		...services,
 	);
 	const user = mock<User>({ id: 'user-1', settings: {} });
 	const candidates = async () => (await service.findCandidates(user, 'project-1')).workflows;
 
+	/** A workflow of a trigger connected to one step. */
 	const workflow = (
 		id: string,
-		nodes: INode[],
+		[trigger, step]: [INode, INode],
 		extra: Partial<UnpublishedWorkflowRow> = {},
 	): UnpublishedWorkflowRow => ({
 		id,
 		name: `Workflow ${id}`,
-		nodes,
+		nodes: [trigger, step],
+		connections: { [trigger.name]: { main: [[{ node: step.name, type: 'main', index: 0 }]] } },
 		updatedAt: new Date('2026-11-20T10:00:00.000Z'),
 		versionId: 'v1',
 		pinData: null,
@@ -178,6 +222,7 @@ describe('UnpublishedWorkflowsReminderService', () => {
 			executionPersistence,
 			userService,
 			mock<InstanceAiConfig>({ unpublishedWorkflowsReminderIntervalMinutes: 2 }),
+			...services,
 		);
 		const shownMinutesAgo = (minutes: number) =>
 			mock<User>({
@@ -288,14 +333,137 @@ describe('UnpublishedWorkflowsReminderService', () => {
 		expect(result.map((candidate) => candidate.status)).toEqual(['needsTest', 'failed']);
 	});
 
-	it('counts a run in a trigger mode as a full Assistant test without reading its data', async () => {
+	// The Assistant stores its made-up trigger event and simulated steps as the run's pinned data.
+	it.each([
+		{ label: 'every step really ran', run: executionData({ startData: {} }), status: 'ready' },
+		{
+			label: 'only the trigger got a made-up event',
+			run: executionData({
+				startData: {},
+				resultData: { runData: {}, pinData: { 'Every day': [{ json: {} }] } },
+			}),
+			status: 'ready',
+		},
+		{
+			label: 'a step was simulated',
+			run: executionData({
+				startData: {},
+				resultData: { runData: {}, pinData: { Set: [{ json: { simulated: true } }] } },
+			}),
+			status: 'needsTest',
+		},
+		{ label: 'its data cannot be read', run: undefined, status: 'needsTest' },
+		{
+			label: 'its data is too large to read',
+			run: { ...fullRun, dataTooLargeToDisplay: true } as unknown as IExecutionResponse,
+			status: 'needsTest',
+		},
+	] as const)(
+		'an Assistant test run where $label makes the workflow $status',
+		async ({ run, status }) => {
+			repository.findNeverPublishedTestedWorkflows.mockResolvedValue([
+				workflow('wf', [schedule, set]),
+			]);
+			repository.findLatestFinishedTestRuns.mockResolvedValue([
+				testRun('run', { mode: 'trigger' }),
+			]);
+			executionPersistence.findOneInWorkflows.mockResolvedValue(run);
+
+			expect(await candidates()).toEqual([expect.objectContaining({ id: 'wf', status })]);
+		},
+	);
+
+	it('tells the hand-off that a failed workflow starts with a manual trigger', async () => {
+		const workflows = [workflow('manual', [manual, set]), workflow('scheduled', [schedule, set])];
+		repository.findNeverPublishedTestedWorkflows.mockImplementation(
+			async (_projectId, _limit, _options, ids) =>
+				ids ? workflows.filter((candidate) => ids.includes(candidate.id)) : workflows,
+		);
+		repository.findLatestFinishedTestRuns.mockImplementation(async (workflowId) => [
+			testRun(`${workflowId}-run`, { status: 'error' }),
+		]);
+		executionPersistence.findOneInWorkflows.mockResolvedValue(fullRun);
+
+		const manualWorkflow = await service.findWorkflow('project-1', 'manual');
+		const scheduledWorkflow = await service.findWorkflow('project-1', 'scheduled');
+
+		expect(manualWorkflow).toEqual(
+			expect.objectContaining({ status: 'failed', startsWithManualTrigger: true }),
+		);
+		expect(scheduledWorkflow).toEqual(
+			expect.objectContaining({ status: 'failed', startsWithManualTrigger: false }),
+		);
+		expect((await candidates())[0]).not.toHaveProperty('startsWithManualTrigger');
+	});
+
+	it('returns the shown workflows without the internal trigger detail', async () => {
+		const shownTo = {
+			id: 'user-1',
+			settings: {
+				unpublishedWorkflowsReminder: { lastShownAt: 1, shownWorkflowIds: ['b', 'gone', 'a'] },
+			},
+		} as User;
+		repository.findNeverPublishedTestedWorkflows.mockResolvedValue([
+			workflow('a', [manual, set]),
+			workflow('b', [schedule, set]),
+		]);
+		repository.findLatestFinishedTestRuns.mockImplementation(async (workflowId) => [
+			testRun(`${workflowId}-run`),
+		]);
+		executionPersistence.findOneInWorkflows.mockResolvedValue(fullRun);
+
+		const shown = await service.findShownWorkflows(shownTo, 'project-1');
+
+		expect(shown.map(({ id, status }) => ({ id, status }))).toEqual([
+			{ id: 'b', status: 'ready' },
+			{ id: 'a', status: 'manualOnly' },
+		]);
+		expect(shown[0]).not.toHaveProperty('startsWithManualTrigger');
+	});
+
+	it('counts a manual run without start data as a full run', async () => {
 		repository.findNeverPublishedTestedWorkflows.mockResolvedValue([
 			workflow('wf', [schedule, set]),
 		]);
-		repository.findLatestFinishedTestRuns.mockResolvedValue([testRun('run', { mode: 'trigger' })]);
+		repository.findLatestFinishedTestRuns.mockResolvedValue([testRun('run')]);
+		executionPersistence.findOneInWorkflows.mockResolvedValue(executionData({}));
 
-		expect(await candidates()).toEqual([expect.objectContaining({ id: 'wf', status: 'ready' })]);
-		expect(executionPersistence.findOneInWorkflows).not.toHaveBeenCalled();
+		const [candidate] = await candidates();
+
+		expect(candidate.status).toBe('ready');
+	});
+
+	it('is not ready when the Publish check cannot run, for example for an unknown node', async () => {
+		repository.findNeverPublishedTestedWorkflows.mockResolvedValue([
+			workflow('wf', [schedule, node('n8n-nodes-community.notInstalled', 'Unknown')]),
+		]);
+		repository.findLatestFinishedTestRuns.mockResolvedValue([testRun('run')]);
+		executionPersistence.findOneInWorkflows.mockResolvedValue(fullRun);
+
+		const [candidate] = await candidates();
+
+		expect(candidate.status).toBe('needsTest');
+		expect(logger.debug).toHaveBeenCalledWith(
+			'Unpublished workflows reminder could not run the publish check',
+			expect.objectContaining({ workflowId: 'wf' }),
+		);
+	});
+
+	it('needs a test when the run used pinned data that is no longer on the workflow', async () => {
+		repository.findNeverPublishedTestedWorkflows.mockResolvedValue([
+			workflow('wf', [schedule, set]),
+		]);
+		repository.findLatestFinishedTestRuns.mockResolvedValue([testRun('run')]);
+		executionPersistence.findOneInWorkflows.mockResolvedValue(
+			executionData({
+				startData: {},
+				resultData: { runData: {}, pinData: { Set: [{ json: {} }] } },
+			}),
+		);
+
+		const [candidate] = await candidates();
+
+		expect(candidate.status).toBe('needsTest');
 	});
 
 	it('stops reading run data after 15 reads in one request', async () => {
@@ -323,6 +491,65 @@ describe('UnpublishedWorkflowsReminderService', () => {
 		executionPersistence.findOneInWorkflows.mockRejectedValue(new Error('gone'));
 
 		expect(await candidates()).toEqual([]);
+	});
+
+	// Publish blocks nodes that are not set up, so a passed run alone is not enough.
+	describe('nodes without credentials', () => {
+		// Gmail needs its credential only through a default parameter, which the check must fill in.
+		const gmail = node('n8n-nodes-base.gmail', 'Gmail', {
+			parameters: { resource: 'label', operation: 'getAll' },
+		});
+		const gmailWithCredential = {
+			...gmail,
+			credentials: { gmailOAuth2: { id: 'cred-gmail', name: 'My Gmail' } },
+		};
+
+		it.each([
+			{
+				label: 'an Assistant test with the credential',
+				trigger: schedule,
+				step: gmailWithCredential,
+				mode: 'trigger',
+				runStatus: 'success',
+				status: 'ready',
+			},
+			{
+				label: 'an Assistant test without the credential',
+				trigger: schedule,
+				step: gmail,
+				mode: 'trigger',
+				runStatus: 'success',
+				status: 'needsTest',
+			},
+			{
+				label: 'a manual workflow without the credential',
+				trigger: manual,
+				step: gmail,
+				mode: 'manual',
+				runStatus: 'success',
+				status: 'needsTest',
+			},
+			{
+				label: 'a failed run without the credential',
+				trigger: schedule,
+				step: gmail,
+				mode: 'manual',
+				runStatus: 'error',
+				status: 'failed',
+			},
+		] as const)('$label is $status', async ({ trigger, step, mode, runStatus, status }) => {
+			repository.findNeverPublishedTestedWorkflows.mockResolvedValue([
+				workflow('wf', [trigger, step]),
+			]);
+			repository.findLatestFinishedTestRuns.mockResolvedValue([
+				testRun('run', { mode, status: runStatus }),
+			]);
+			executionPersistence.findOneInWorkflows.mockResolvedValue(fullRun);
+
+			const [candidate] = await candidates();
+
+			expect(candidate.status).toBe(status);
+		});
 	});
 });
 // EOF Experiment cleanup

@@ -1,33 +1,69 @@
 <script setup lang="ts">
 import { computed } from 'vue';
 import { I18nT } from 'vue-i18n';
-import isEmpty from 'lodash/isEmpty';
 import {
 	NodeHelpers,
 	type INodeProperties,
 	type INodeTypeDescription,
 	type NodeParameterValueType,
 } from 'n8n-workflow';
-import { N8nCallout, N8nIcon } from '@n8n/design-system';
+import { N8nButton, N8nCallout, N8nIcon, N8nLink } from '@n8n/design-system';
 import { useI18n } from '@n8n/i18n';
+import { useSettingsStore } from '@n8n/stores/settings.store';
+import { useInstanceAiReady } from '@/features/ai/instanceAi/composables/useInstanceAiAvailability';
 import type { INodeUi } from '@/Interface';
+import { DOCS_DOMAIN } from '@n8n/frontend-constants/urls';
+import { BUILTIN_NODES_DOCS_URL } from '@/app/constants';
+import { useEditorContext } from '@/app/composables/useEditorContext';
+import { useNodeDocsUrl } from '@/app/composables/useNodeDocsUrl';
+import { useInstanceAiEditorCapability } from '@/app/composables/useInstanceAiEditorCapability';
 import { useNodeTypesStore } from '@/app/stores/nodeTypes.store';
 import { MASK } from '@/app/utils/maskSecret';
-import { getInactiveCredentials } from '@/app/utils/nodeTypesUtils';
 import type { NodeVersionChange } from '@/features/ndv/shared/ndv.types';
 import {
+	buildVersionChangeAssistantMessage,
 	collectPasswordNames,
 	formatVersionChangeValue,
+	getUnusedDroppedCredentials,
+	getVisibleSetAside,
 } from '@/features/ndv/settings/nodeVersionPicker.utils';
 
 const props = defineProps<{
 	node: INodeUi;
 	nodeType: INodeTypeDescription;
 	change: NodeVersionChange;
+	canUndo?: boolean;
 }>();
+
+const emit = defineEmits<{ undo: [] }>();
 
 const i18n = useI18n();
 const nodeTypesStore = useNodeTypesStore();
+const settingsStore = useSettingsStore();
+const { instanceAi } = useEditorContext();
+const instanceAiCapability = useInstanceAiEditorCapability();
+const instanceAiReady = useInstanceAiReady();
+
+const { docsUrl } = useNodeDocsUrl({ nodeType: () => props.nodeType });
+
+// On an n8n docs page, the link lands on the "Node version <version>" heading when the page has
+// one, otherwise on the top of the page.
+const docsLinkUrl = computed(() => {
+	let url: URL;
+	try {
+		url = new URL(docsUrl.value);
+	} catch {
+		return undefined;
+	}
+
+	if (url.hostname !== DOCS_DOMAIN) return docsUrl.value;
+	// A node without a docs page falls back to the index of all nodes, which says nothing about it.
+	if (url.origin + url.pathname === BUILTIN_NODES_DOCS_URL) return undefined;
+
+	url.searchParams.set('utm_medium', 'node_version_change_banner');
+	url.hash = `node-version-${props.node.typeVersion}`;
+	return url.toString();
+});
 
 // The stored issues are empty for a disabled node, but its fields are still highlighted.
 const issues = computed(() =>
@@ -57,13 +93,11 @@ const needsAttentionLabels = computed(() => [
 ]);
 
 // The entry stays on the node, so the line clears when the node uses the type again.
-const unusedCredentials = computed(() => {
-	const inactive = getInactiveCredentials(props.node, props.nodeType);
-
-	return props.change.droppedCredentials
-		.filter((type) => inactive.includes(type))
-		.map((type) => ({ type, name: props.node.credentials?.[type]?.name ?? type }));
-});
+const unusedCredentials = computed(() =>
+	getUnusedDroppedCredentials(props.node, props.nodeType, props.change.droppedCredentials).map(
+		(type) => ({ type, name: props.node.credentials?.[type]?.name ?? type }),
+	),
+);
 
 const isDanger = computed(() => hasIssues.value || unusedCredentials.value.length > 0);
 
@@ -87,26 +121,32 @@ function format(
 	return formatVersionChangeValue(value, path, properties, passwordNames);
 }
 
-// An empty value gives the user nothing to set again, so the banner leaves it out.
-const isBlank = (value: NodeParameterValueType) =>
-	value === '' ||
-	value === null ||
-	value === undefined ||
-	(typeof value === 'object' && isEmpty(value));
-
 const setAsideRows = computed(() => {
-	const passwordNames = collectPasswordNames(oldProperties.value);
+	// A parameter that is a password in either version is masked.
+	const passwordNames = collectPasswordNames([
+		...oldProperties.value,
+		...props.nodeType.properties,
+	]);
 
-	return props.change.setAside
-		.filter(({ value }) => !isBlank(value))
-		.map(({ name, path, displayName, value }) => ({
-			name,
-			// Two nested values can share a label, so a nested row shows its full name.
-			label: path.length === 1 ? displayName : name,
-			// Without the old description, the password parameters are unknown.
-			value: oldType.value ? format(value, path, oldProperties.value, passwordNames) : MASK,
-		}));
+	return getVisibleSetAside(props.change.setAside).map(({ name, path, displayName, value }) => ({
+		name,
+		label: displayName,
+		// Without the old description, the password parameters are unknown.
+		value: oldType.value ? format(value, path, oldProperties.value, passwordNames) : MASK,
+	}));
 });
+
+// The button helps with a field that needs a value and with values that did not carry over.
+// The message carries parameter values, so it obeys the data sharing setting.
+// Before the Assistant setup is complete, the hand-off opens the setup and drops the message.
+const canFixWithAssistant = computed(
+	() =>
+		(hasIssues.value || setAsideRows.value.length > 0) &&
+		instanceAi.value &&
+		instanceAiReady.value &&
+		settingsStore.isAiDataSharingEnabled &&
+		!!instanceAiCapability.openWorkflow,
+);
 
 const changedDefaultRows = computed(() => {
 	// A parameter that is a password in either version is masked on both sides.
@@ -123,136 +163,192 @@ const changedDefaultRows = computed(() => {
 	}));
 });
 
+let isHandingOff = false;
+
+async function onFixWithAssistantClick() {
+	// The hand-off saves the workflow first, so a second click must not start a second thread.
+	if (isHandingOff) return;
+	isHandingOff = true;
+	try {
+		await instanceAiCapability.openWorkflow?.('node_version_banner', {
+			message: buildVersionChangeAssistantMessage({
+				nodeName: props.node.name,
+				fromVersion: props.change.fromVersion,
+				toVersion: props.node.typeVersion,
+				needsAttention: needsAttentionLabels.value,
+				setAside: setAsideRows.value,
+				changedDefaults: changedDefaultRows.value,
+			}),
+			prefillType: 'handoff_node_version_change',
+		});
+	} finally {
+		isHandingOff = false;
+	}
+}
 // "All parameters are set" would contradict the values that did not carry over.
-const headlineKey = computed(() => {
+const statusKey = computed(() => {
 	if (hasIssues.value) return 'nodeSettings.versionChange.setHighlighted';
 	if (unusedCredentials.value.length > 0) return 'nodeSettings.versionChange.setAuthentication';
-	return setAsideRows.value.length > 0
-		? 'nodeSettings.versionChange.updated'
-		: 'nodeSettings.versionChange.allSet';
+	return setAsideRows.value.length > 0 ? undefined : 'nodeSettings.versionChange.allSet';
 });
 </script>
 
 <template>
 	<N8nCallout
 		:theme="isDanger ? 'danger' : 'success'"
-		iconless
+		stretch-message
 		aria-atomic="false"
 		data-test-id="node-version-change-banner"
 	>
-		<div :class="$style.content">
-			<N8nIcon
-				:icon="isDanger ? 'triangle-alert' : 'circle-check'"
-				:class="[$style.icon, isDanger ? $style.dangerIcon : $style.successIcon]"
-			/>
-			<div :class="$style.body">
+		<div :class="$style.body">
+			<div :class="$style.headline">
 				<div>
-					{{ i18n.baseText(headlineKey, { interpolate: { version: String(node.typeVersion) } }) }}
+					{{
+						i18n.baseText('nodeSettings.versionChange.updated', {
+							interpolate: { version: String(node.typeVersion) },
+						})
+					}}
 				</div>
-
-				<details
-					v-if="needsAttentionLabels.length > 0"
-					:class="$style.bucket"
-					data-test-id="node-version-change-needs-attention"
-				>
-					<summary :class="$style.summary">
-						{{
-							i18n.baseText('nodeSettings.versionChange.needsAttention.summary', {
-								adjustToNumber: needsAttentionLabels.length,
-								interpolate: { count: needsAttentionLabels.length },
-							})
-						}}
-						<N8nIcon icon="chevron-down" size="small" :class="$style.chevron" />
-					</summary>
-					<ul :class="$style.rows" role="list">
-						<li v-for="label in needsAttentionLabels" :key="label" :class="$style.row">
-							<span>{{ label }}</span>
-						</li>
-					</ul>
-				</details>
-
-				<details
-					v-if="setAsideRows.length > 0"
-					:class="$style.bucket"
-					data-test-id="node-version-change-set-aside"
-				>
-					<summary :class="$style.summary">
-						{{
-							i18n.baseText('nodeSettings.versionChange.setAside.summary', {
-								adjustToNumber: setAsideRows.length,
-								interpolate: { count: setAsideRows.length },
-							})
-						}}
-						<N8nIcon icon="chevron-down" size="small" :class="$style.chevron" />
-					</summary>
-					<ul :class="$style.rows" role="list">
-						<li v-for="row in setAsideRows" :key="row.name" :class="$style.row">
-							<span>{{ row.label }}</span>
-							<span :class="$style.chip">{{ row.value }}</span>
-						</li>
-					</ul>
-				</details>
-
-				<details
-					v-if="changedDefaultRows.length > 0"
-					:class="$style.bucket"
-					data-test-id="node-version-change-defaults"
-				>
-					<summary :class="$style.summary">
-						{{
-							i18n.baseText('nodeSettings.versionChange.changedDefaults.summary', {
-								adjustToNumber: changedDefaultRows.length,
-								interpolate: { count: changedDefaultRows.length },
-							})
-						}}
-						<N8nIcon icon="chevron-down" size="small" :class="$style.chevron" />
-					</summary>
-					<ul :class="$style.rows" role="list">
-						<li v-for="row in changedDefaultRows" :key="row.name" :class="$style.row">
-							<span>{{ row.label }}</span>
-							<span :class="$style.chip">{{ row.oldValue }}</span>
-							<span>→</span>
-							<span :class="$style.chip">{{ row.newValue }}</span>
-						</li>
-					</ul>
-				</details>
-
-				<details
-					v-if="change.removedConnections.length > 0"
-					:class="$style.bucket"
-					data-test-id="node-version-change-connections"
-				>
-					<summary :class="$style.summary">
-						{{
-							i18n.baseText('nodeSettings.versionChange.removedConnections.summary', {
-								adjustToNumber: change.removedConnections.length,
-								interpolate: { count: change.removedConnections.length },
-							})
-						}}
-						<N8nIcon icon="chevron-down" size="small" :class="$style.chevron" />
-					</summary>
-					<ul :class="$style.rows" role="list">
-						<li v-for="(pair, index) in change.removedConnections" :key="index" :class="$style.row">
-							<span>{{ pair[0].node }}</span>
-							<span>→</span>
-							<span>{{ pair[1].node }}</span>
-						</li>
-					</ul>
-				</details>
-
-				<div
-					v-for="credential in unusedCredentials"
-					:key="credential.type"
-					data-test-id="node-version-change-unused-credential"
-				>
-					<I18nT keypath="nodeSettings.versionChange.unusedCredential" tag="span" scope="global">
-						<template #name>
-							<span :class="$style.chip">{{ credential.name }}</span>
-						</template>
-					</I18nT>
+				<div v-if="canUndo || canFixWithAssistant" :class="$style.actions">
+					<N8nButton
+						v-if="canFixWithAssistant"
+						variant="outline"
+						size="xsmall"
+						icon="n8n-assistant"
+						data-test-id="node-version-change-fix-with-assistant"
+						@click="onFixWithAssistantClick"
+					>
+						{{ i18n.baseText('nodeSettings.versionChange.fixWithAssistant') }}
+					</N8nButton>
+					<button
+						v-if="canUndo"
+						type="button"
+						:class="$style.undo"
+						:aria-label="i18n.baseText('nodeSettings.versionChange.undoAriaLabel')"
+						data-test-id="node-version-change-undo"
+						@click="emit('undo')"
+					>
+						{{ i18n.baseText('nodeSettings.versionChange.undo') }}
+					</button>
 				</div>
+			</div>
+			<div v-if="statusKey">{{ i18n.baseText(statusKey) }}</div>
 
-				<div :class="$style.hint">{{ i18n.baseText('nodeSettings.versionChange.behavior') }}</div>
+			<details
+				v-if="needsAttentionLabels.length > 0"
+				:class="$style.bucket"
+				data-test-id="node-version-change-needs-attention"
+			>
+				<summary :class="$style.summary">
+					{{
+						i18n.baseText('nodeSettings.versionChange.needsAttention.summary', {
+							adjustToNumber: needsAttentionLabels.length,
+							interpolate: { count: needsAttentionLabels.length },
+						})
+					}}
+					<N8nIcon icon="chevron-down" size="small" :class="$style.chevron" />
+				</summary>
+				<ul :class="$style.rows" role="list">
+					<li v-for="label in needsAttentionLabels" :key="label" :class="$style.row">
+						<span>{{ label }}</span>
+					</li>
+				</ul>
+			</details>
+
+			<details
+				v-if="setAsideRows.length > 0"
+				:class="$style.bucket"
+				data-test-id="node-version-change-set-aside"
+			>
+				<summary :class="$style.summary">
+					{{
+						i18n.baseText('nodeSettings.versionChange.setAside.summary', {
+							adjustToNumber: setAsideRows.length,
+							interpolate: { count: setAsideRows.length },
+						})
+					}}
+					<N8nIcon icon="chevron-down" size="small" :class="$style.chevron" />
+				</summary>
+				<ul :class="$style.rows" role="list">
+					<li v-for="row in setAsideRows" :key="row.name" :class="$style.row">
+						<span>{{ row.label }}</span>
+						<span :class="$style.chip">{{ row.value }}</span>
+					</li>
+				</ul>
+			</details>
+
+			<details
+				v-if="changedDefaultRows.length > 0"
+				:class="$style.bucket"
+				data-test-id="node-version-change-defaults"
+			>
+				<summary :class="$style.summary">
+					{{
+						i18n.baseText('nodeSettings.versionChange.changedDefaults.summary', {
+							adjustToNumber: changedDefaultRows.length,
+							interpolate: { count: changedDefaultRows.length },
+						})
+					}}
+					<N8nIcon icon="chevron-down" size="small" :class="$style.chevron" />
+				</summary>
+				<ul :class="$style.rows" role="list">
+					<li v-for="row in changedDefaultRows" :key="row.name" :class="$style.row">
+						<span>{{ row.label }}</span>
+						<span :class="$style.chip">{{ row.oldValue }}</span>
+						<span>→</span>
+						<span :class="$style.chip">{{ row.newValue }}</span>
+					</li>
+				</ul>
+			</details>
+
+			<details
+				v-if="change.removedConnections.length > 0"
+				:class="$style.bucket"
+				data-test-id="node-version-change-connections"
+			>
+				<summary :class="$style.summary">
+					{{
+						i18n.baseText('nodeSettings.versionChange.removedConnections.summary', {
+							adjustToNumber: change.removedConnections.length,
+							interpolate: { count: change.removedConnections.length },
+						})
+					}}
+					<N8nIcon icon="chevron-down" size="small" :class="$style.chevron" />
+				</summary>
+				<ul :class="$style.rows" role="list">
+					<li v-for="(pair, index) in change.removedConnections" :key="index" :class="$style.row">
+						<span>{{ pair[0].node }}</span>
+						<span>→</span>
+						<span>{{ pair[1].node }}</span>
+					</li>
+				</ul>
+			</details>
+
+			<div
+				v-for="credential in unusedCredentials"
+				:key="credential.type"
+				data-test-id="node-version-change-unused-credential"
+			>
+				<I18nT keypath="nodeSettings.versionChange.unusedCredential" tag="span" scope="global">
+					<template #name>
+						<span :class="$style.chip">{{ credential.name }}</span>
+					</template>
+				</I18nT>
+			</div>
+
+			<div>
+				{{ i18n.baseText('nodeSettings.versionChange.behavior') }}
+				<N8nLink
+					v-if="docsLinkUrl"
+					:to="docsLinkUrl"
+					:class="$style.docsLink"
+					theme="secondary"
+					size="small"
+					new-window
+					data-test-id="node-version-change-docs-link"
+				>
+					{{ i18n.baseText('generic.learnMore') }}
+				</N8nLink>
 			</div>
 		</div>
 	</N8nCallout>
@@ -261,31 +357,43 @@ const headlineKey = computed(() => {
 <style lang="scss" module>
 @use '@n8n/design-system/css/mixins/_focus.scss' as focus;
 
-.content {
+.headline {
 	display: flex;
-	align-items: flex-start;
-	gap: var(--spacing--2xs);
+	align-items: center;
+	justify-content: space-between;
+	gap: var(--spacing--xs);
 }
 
-.icon {
+.actions {
+	display: flex;
 	flex: none;
-	margin-top: var(--spacing--5xs);
+	align-items: center;
+	gap: var(--spacing--sm);
+	// One text line tall, so the buttons overflow the row evenly and leave the row spacing as is.
+	height: 1lh;
 }
 
-.dangerIcon {
-	color: var(--callout--icon-color--danger);
-}
+.undo {
+	padding: 0;
+	border: 0;
+	background: none;
+	color: var(--color--text--shade-1);
+	font: inherit;
+	cursor: pointer;
+	text-decoration: underline;
 
-.successIcon {
-	color: var(--callout--icon-color--success);
+	@include focus.focus-visible-ring;
 }
 
 .body {
 	display: flex;
 	flex-direction: column;
 	gap: var(--spacing--3xs);
-	min-width: 0;
-	line-height: var(--line-height--md);
+
+	// The headline keeps the callout color; the details below read as body text.
+	> :not(.headline) {
+		color: var(--color--text--shade-1);
+	}
 }
 
 .summary {
@@ -310,8 +418,8 @@ const headlineKey = computed(() => {
 	}
 }
 
-.hint {
-	opacity: 0.8;
+.docsLink {
+	white-space: nowrap;
 }
 
 .rows {
@@ -333,7 +441,7 @@ const headlineKey = computed(() => {
 .chip {
 	padding: 0 var(--spacing--3xs);
 	border: var(--border);
-	border-radius: var(--radius);
+	border-radius: var(--radius--3xs);
 	font-family: var(--font-family--monospace);
 	font-size: var(--font-size--2xs);
 	overflow-wrap: anywhere;

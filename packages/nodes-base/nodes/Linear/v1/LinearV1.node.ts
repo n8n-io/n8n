@@ -17,7 +17,7 @@ import {
 
 import { commentFields, commentOperations } from './CommentDescription';
 import { issueFields, issueOperations } from './IssueDescription';
-import { query } from './Queries';
+import { query } from '../Queries';
 import {
 	linearApiRequest,
 	linearApiRequestAllItems,

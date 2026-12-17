@@ -5,7 +5,8 @@ import type { INodeTypeDescription } from 'n8n-workflow';
 import { mockedStore, type MockedStore } from '@/__tests__/utils';
 import { createTestNode, createTestWorkflow } from '@/__tests__/mocks';
 import NodeIcon from '@/app/components/NodeIcon.vue';
-import { HTTP_REQUEST_NODE_TYPE, VIEWS } from '@/app/constants';
+import { HTTP_REQUEST_NODE_TYPE } from '@/app/constants';
+import { VIEWS } from '@n8n/frontend-constants/views';
 import type { IWorkflowDb } from '@/Interface';
 import { useNodeTypesStore } from '@/app/stores/nodeTypes.store';
 import { useWorkflowsStore } from '@/app/stores/workflows.store';
@@ -389,6 +390,52 @@ describe('useWorkflowNavigationCommands', () => {
 
 			expect(result.items.map((item) => item.id)).toEqual(['n0', 'n1', 'w0']);
 			expect(result.hasMore).toBe(true);
+		});
+
+		it('matches workflows using a HITL tool by its qualified display name', async () => {
+			const gmailNodeType = {
+				name: 'n8n-nodes-base.gmail',
+				displayName: 'Gmail',
+			} as INodeTypeDescription;
+			const gmailHitlToolNodeType = {
+				name: 'n8n-nodes-base.gmailHitlTool',
+				displayName: 'Gmail',
+			} as INodeTypeDescription;
+			const nodeTypesStore = mockedStore(useNodeTypesStore);
+			nodeTypesStore.allNodeTypes = [gmailNodeType, gmailHitlToolNodeType];
+			nodeTypesStore.getNodeType = (name: string) =>
+				[gmailNodeType, gmailHitlToolNodeType].find((nodeType) => nodeType.name === name) ?? null;
+
+			mockSearchResults({
+				byNodeType: [
+					createTestWorkflow({
+						id: 'w-hitl',
+						nodes: [createTestNode({ type: 'n8n-nodes-base.gmailHitlTool' })],
+					}),
+				],
+			});
+
+			const { items } = await search({ query: 'gmail human review tool', limit: 5 });
+
+			expect(workflowsListStore.searchWorkflows).toHaveBeenCalledWith(
+				expect.objectContaining({
+					nodeTypes: ['n8n-nodes-base.gmailHitlTool'],
+				}),
+			);
+			expect(items.map((item) => item.id)).toEqual(['w-hitl']);
+			expect(items[0].icon).toEqual({
+				component: NodeIcon,
+				props: { nodeType: gmailHitlToolNodeType, size: 16 },
+			});
+
+			workflowsListStore.searchWorkflows.mockClear();
+			await search({ query: 'gmail', limit: 5 });
+
+			expect(workflowsListStore.searchWorkflows).toHaveBeenCalledWith(
+				expect.objectContaining({
+					nodeTypes: ['n8n-nodes-base.gmail'],
+				}),
+			);
 		});
 
 		it('returns each workflow once when several searches match it', async () => {

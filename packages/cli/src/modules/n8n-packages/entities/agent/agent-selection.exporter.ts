@@ -2,6 +2,7 @@ import { ModuleRegistry } from '@n8n/backend-common';
 import { FolderFinderService, ProjectScopeService } from '@n8n/backend-services';
 import type { Project } from '@n8n/db';
 import { Container, Service } from '@n8n/di';
+import { UnexpectedError } from '@n8n/errors';
 
 import type { AgentRepository } from '@/modules/agents/repositories/agent.repository';
 import { ProjectService } from '@/services/project.service.ee';
@@ -15,6 +16,8 @@ import type {
 import { AgentRequirementsExtractor } from './agent-requirements.extractor';
 import type { AgentExporter } from './agent.exporter';
 import { ExportDependencyPolicy, ExportVersionPolicy } from '../../n8n-packages.types';
+import type { PackageWriter } from '../../io/package-writer';
+import type { ManifestEntry } from '../../spec/manifest.schema';
 import type { PackageAgentRequirement } from '../../spec/requirements.schema';
 import {
 	assertEveryRequestedEntityAccessible,
@@ -33,6 +36,45 @@ interface PreparedSelection {
 	requirements: AgentExportRequirements;
 }
 
+/**
+ * A copy of the Agent whose Skill pins name the exported snapshot IDs. The prepared Agent stays
+ * unchanged. `SkillExporter` maps every pin or blocks the export, so a pin without a snapshot ID
+ * is a bug: exporting it as a follower would change which Skill content the Agent runs.
+ */
+function withSnapshotPins<T extends PreparedAgentExport>(
+	snapshot: T,
+	snapshotIds: ReadonlyMap<string, string>,
+): T {
+	const config = snapshot.content.config;
+	if (!config?.skills?.some((ref) => ref.versionId)) return snapshot;
+	const skills = config.skills.map((ref) => {
+		if (!ref.versionId) return ref;
+		const versionId = snapshotIds.get(ref.versionId);
+		if (!versionId) {
+			throw new UnexpectedError('An Agent Skill pin has no exported Skill snapshot', {
+				extra: { skillId: ref.id, versionId: ref.versionId },
+			});
+		}
+		return { ...ref, versionId };
+	});
+	return { ...snapshot, content: { ...snapshot.content, config: { ...config, skills } } };
+}
+
+/** Drops every Skill pin, so each exported Agent follows the latest Skill version. */
+export function withoutSkillPins(
+	selection: AgentSelectionExportResult,
+): AgentSelectionExportResult {
+	return {
+		...selection,
+		agents: selection.agents.map((snapshot) => {
+			const config = snapshot.content.config;
+			if (!config?.skills?.some((ref) => ref.versionId)) return snapshot;
+			const skills = config.skills.map(({ type, id }) => ({ type, id }));
+			return { ...snapshot, content: { ...snapshot.content, config: { ...config, skills } } };
+		}),
+	};
+}
+
 @Service()
 export class AgentSelectionExporter {
 	constructor(
@@ -45,10 +87,9 @@ export class AgentSelectionExporter {
 		private readonly folderSerializer: FolderSerializer,
 	) {}
 
-	async export(request: AgentSelectionExportRequest): Promise<AgentSelectionExportResult> {
+	async prepare(request: AgentSelectionExportRequest): Promise<AgentSelectionExportResult> {
 		const result: AgentSelectionExportResult = {
-			agentEntries: [],
-			skillEntries: [],
+			agents: [],
 			projectEntries: [],
 			projectTargetsById: new Map(request.projectTargetsById),
 			requirements: mergeRequirements(),
@@ -108,7 +149,6 @@ export class AgentSelectionExporter {
 			request.user,
 			['folder:read'],
 		);
-
 		for (const { snapshot } of prepared) {
 			let prefix = projectIds.length > 0 ? result.projectTargetsById.get(snapshot.projectId) : '';
 
@@ -153,25 +193,31 @@ export class AgentSelectionExporter {
 				}
 			}
 
-			result.agentEntries.push(await exporter.write(snapshot, request.writer, prefix));
+			result.agents.push({ ...snapshot, basePrefix: prefix });
 		}
-		const { SkillExporter } = await import('../skill/skill.exporter.js');
-		result.skillEntries = await Container.get(SkillExporter).export({
-			user: request.user,
-			writer: request.writer,
-			agents: prepared.map(({ snapshot }) => ({
-				agentId: snapshot.content.id,
-				projectId: snapshot.projectId,
-				skillIds: (snapshot.content.config?.skills ?? []).map(({ id }) => id),
-			})),
-			projectTargetsById: projectIds.length > 0 ? result.projectTargetsById : undefined,
-		});
 		result.requirements = mergeRequirements(...prepared.map(({ requirements }) => requirements));
 		result.workflowRequirements = prepared.flatMap(({ requirements }) => requirements.workflows);
 		result.agentRequirements = this.collectAgentRequirements(prepared);
-		result.agentIds = result.agentEntries.map(({ id }) => id);
-		result.counts.agents = result.agentEntries.length;
+		result.agentIds = result.agents.map(({ content }) => content.id);
+		result.counts.agents = result.agents.length;
 		return result;
+	}
+
+	async write(
+		selection: AgentSelectionExportResult,
+		writer: PackageWriter,
+		snapshotIds: ReadonlyMap<string, string>,
+	): Promise<ManifestEntry[]> {
+		if (selection.agents.length === 0) return [];
+		const { AgentExporter } = await import('./agent.exporter.js');
+		const exporter = Container.get(AgentExporter);
+		const entries: ManifestEntry[] = [];
+		for (const snapshot of selection.agents) {
+			entries.push(
+				await exporter.write(withSnapshotPins(snapshot, snapshotIds), writer, snapshot.basePrefix),
+			);
+		}
+		return entries;
 	}
 
 	private async prepareSelection(

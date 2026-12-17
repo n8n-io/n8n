@@ -1,9 +1,13 @@
 import userEvent from '@testing-library/user-event';
 import { render, waitFor } from '@testing-library/vue';
+import { mount } from '@vue/test-utils';
 import { useZIndex } from 'element-plus';
+import { TooltipProvider } from 'reka-ui';
+import { h } from 'vue';
 
 // eslint-disable-next-line import-x/no-duplicates -- ?raw imports the source as a string
 import Tooltip from './Tooltip.vue';
+import N8nTooltipProvider from './TooltipProvider.vue';
 // eslint-disable-next-line import-x/no-duplicates -- ?raw imports the source as a string
 import tooltipSource from './Tooltip.vue?raw';
 import N8nButton from '../N8nButton/Button.vue';
@@ -20,11 +24,19 @@ async function getTooltip() {
 	});
 }
 
+/** Resolves when the clock has left the current millisecond. */
+async function nextMillisecond() {
+	const now = Date.now();
+	await vi.waitUntil(() => Date.now() > now, { interval: 1 });
+}
+
 /**
  * Hover over an element to trigger Reka UI tooltip.
  * Reka UI requires pointermove with pointerType: 'mouse' to show tooltips.
+ * Vue ignores bubbling events with the same timestamp as their listeners.
  */
-function hoverTooltipTrigger(element: Element) {
+async function hoverTooltipTrigger(element: Element) {
+	await nextMillisecond();
 	element.dispatchEvent(
 		new PointerEvent('pointermove', {
 			bubbles: true,
@@ -37,6 +49,42 @@ function hoverTooltipTrigger(element: Element) {
 }
 
 describe('components/N8nTooltip', () => {
+	describe('provider', () => {
+		it('creates a fallback provider for standalone use', () => {
+			const wrapper = mount(Tooltip, {
+				slots: { default: '<button>Hover me</button>' },
+			});
+
+			expect(wrapper.findAllComponents(TooltipProvider)).toHaveLength(1);
+			wrapper.unmount();
+		});
+
+		it('reuses an existing provider without creating another one', () => {
+			const wrapper = mount({
+				render() {
+					return h(
+						N8nTooltipProvider,
+						{},
+						{
+							default: () =>
+								h(
+									Tooltip,
+									{},
+									{
+										default: () => h('button', 'Hover me'),
+									},
+								),
+						},
+					);
+				},
+			});
+
+			expect(wrapper.findComponent(Tooltip).findAllComponents(TooltipProvider)).toHaveLength(0);
+			expect(wrapper.findComponent(Tooltip).find('button').text()).toBe('Hover me');
+			wrapper.unmount();
+		});
+	});
+
 	describe('disabled button explanations', () => {
 		const reason = 'Add a credential before you run this workflow';
 		const renderExplainedButton = () =>
@@ -75,7 +123,7 @@ describe('components/N8nTooltip', () => {
 		it('shows the explanation on hover and dismisses it with Escape', async () => {
 			const user = userEvent.setup();
 			const { getByRole, queryByRole } = renderExplainedButton();
-			hoverTooltipTrigger(getByRole('button', { name: 'Run workflow' }));
+			await hoverTooltipTrigger(getByRole('button', { name: 'Run workflow' }));
 
 			expect(await getTooltip()).toHaveTextContent(reason);
 			await user.keyboard('{Escape}');
@@ -396,7 +444,7 @@ describe('components/N8nTooltip', () => {
 			});
 			const menuZIndex = nextZIndex();
 
-			hoverTooltipTrigger(wrapper.getByText('Hover me'));
+			await hoverTooltipTrigger(wrapper.getByText('Hover me'));
 
 			const tooltip = await getTooltip();
 			expect(Number(tooltip.style.getPropertyValue('--tooltip--z'))).toBeGreaterThan(menuZIndex);
@@ -680,7 +728,7 @@ describe('components/N8nTooltip', () => {
 			expect(document.querySelector('[data-dismissable-layer]')).not.toBeInTheDocument();
 
 			// Hover to show tooltip
-			hoverTooltipTrigger(trigger);
+			await hoverTooltipTrigger(trigger);
 
 			// Wait for tooltip to appear
 			await waitFor(() => {
@@ -704,7 +752,7 @@ describe('components/N8nTooltip', () => {
 			const trigger = wrapper.getByText('Hover me');
 
 			// Hover to try showing tooltip
-			hoverTooltipTrigger(trigger);
+			await hoverTooltipTrigger(trigger);
 
 			// Give some time for potential tooltip to appear
 			await new Promise((r) => setTimeout(r, 100));

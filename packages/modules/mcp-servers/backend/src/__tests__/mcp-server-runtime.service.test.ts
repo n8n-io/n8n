@@ -1,10 +1,15 @@
 import type { Logger } from '@n8n/backend-common';
 import type { EventService } from '@n8n/backend-services';
-import type { ResourceAdmission } from '@n8n/inbound-auth';
+import {
+	SYSTEM_TRUSTED_SOURCE_ID,
+	type ProtectedResource,
+	type ResourceAdmission,
+} from '@n8n/inbound-auth';
+import type { Principal, SecurityContext } from '@n8n/permissions';
 import { mock } from 'vitest-mock-extended';
 
 import type { McpServerTool } from '../database/entities/mcp-server-tool.entity';
-import type { McpServer } from '../database/entities/mcp-server.entity';
+import type { McpServerRecord } from '../database/repositories/mcp-server.repository';
 import type { McpServerToolCallRepository } from '../database/repositories/mcp-server-tool-call.repository';
 import type { McpServerToolRepository } from '../database/repositories/mcp-server-tool.repository';
 import type { McpServerProtectedResource } from '../services/mcp-server-protected-resource.service';
@@ -19,9 +24,12 @@ import { mockMcpServerPorts } from './test-utils/ports';
 const SERVER_ID = '0190a8d6-4a2e-7000-8000-000000000001';
 const TOOL_ID = '0190a8d6-4a2e-7000-8000-0000000000a1';
 
-function makeServer(overrides: Partial<McpServer> = {}): McpServer {
-	return mock<McpServer>({
+const PUBLISHED_VERSION_ID = '0198a7a4-0000-7000-8000-0000000000b1';
+
+function makeServer(overrides: Partial<McpServerRecord> = {}): McpServerRecord {
+	return mock<McpServerRecord>({
 		id: SERVER_ID,
+		versionId: PUBLISHED_VERSION_ID,
 		projectId: 'project-1',
 		name: 'Sales tools',
 		slug: 'sales-tools',
@@ -34,6 +42,7 @@ function makeServer(overrides: Partial<McpServer> = {}): McpServer {
 function makeTool(overrides: Partial<McpServerTool> = {}): McpServerTool {
 	return mock<McpServerTool>({
 		id: TOOL_ID,
+		key: TOOL_ID,
 		serverId: SERVER_ID,
 		kind: 'workflow',
 		targetId: 'wf-1',
@@ -55,8 +64,9 @@ function setup() {
 	const ports = mockMcpServerPorts();
 
 	runCap.tryAcquire.mockReturnValue(vi.fn());
+	resources.forServer.mockReturnValue(mock<ProtectedResource>());
 	ports.clients.getName.mockResolvedValue('Claude Code');
-	tools.listByServerAndKind.mockResolvedValue([]);
+	tools.listByVersionAndKind.mockResolvedValue([]);
 
 	const service = new McpServerRuntimeService(
 		resources,
@@ -71,13 +81,15 @@ function setup() {
 		ports.nodes,
 		ports.skills,
 		logger,
+		ports.clientUsage,
+		ports.files,
 	);
 	return { service, tools, toolCalls, runCap, events, ports };
 }
 
 async function callViaServer(
 	service: McpServerRuntimeService,
-	server: McpServer,
+	server: McpServerRecord,
 	caller: { userId: string; clientId?: string },
 	toolName: string,
 	args: Record<string, unknown> = {},
@@ -196,6 +208,20 @@ describe('McpServerRuntimeService telemetry', () => {
 		expect(payload.errorReason).toBeUndefined();
 		expect(payload.refusalReason).toBeUndefined();
 		expect(payload.resultBytes).toBeGreaterThan(0);
+	});
+
+	it('looks up the called tool in the served version of the server', async () => {
+		const { service, tools } = setup();
+		tools.findByName.mockResolvedValue(null);
+
+		await callViaServer(
+			service,
+			makeServer(),
+			{ userId: 'creator-1', clientId: 'c1' },
+			'run_report',
+		).catch(() => undefined);
+
+		expect(tools.findByName).toHaveBeenCalledWith(PUBLISHED_VERSION_ID, 'run_report');
 	});
 
 	it('maps workflow refusal to errorReason: refused with refusalReason', async () => {
@@ -526,5 +552,65 @@ describe('McpServerRuntimeService JSON-RPC error signals', () => {
 		).rejects.toThrow('Unknown tool');
 
 		expect(onUnknownTool).toHaveBeenCalled();
+	});
+});
+
+describe('McpServerRuntimeService.recordClientUse', () => {
+	const request = (authorization?: string) => ({
+		method: 'POST',
+		originalUrl: '/mcp-servers/sales-tools',
+		headers: authorization === undefined ? {} : { authorization },
+	});
+
+	const contextOf = (overrides: Partial<SecurityContext> = {}): SecurityContext => ({
+		subject: mock<Principal>({ id: 'user-1' }),
+		authMethod: 'oauth-access-token',
+		subjectClaim: { sourceId: SYSTEM_TRUSTED_SOURCE_ID, issuer: 'n8n', subject: 'user-1' },
+		clientId: 'client-1',
+		...overrides,
+	});
+
+	it('records the use of a token from the n8n sign-in', () => {
+		const { service, ports } = setup();
+
+		service.recordClientUse(makeServer(), request('Bearer the-token'), contextOf());
+
+		expect(ports.clientUsage.recordUse).toHaveBeenCalledWith({
+			userId: 'user-1',
+			clientId: 'client-1',
+			accessToken: 'the-token',
+		});
+	});
+
+	it('skips a token from an external trusted source', () => {
+		const { service, ports } = setup();
+
+		service.recordClientUse(
+			makeServer(),
+			request('Bearer the-token'),
+			contextOf({ subjectClaim: { sourceId: 'external', issuer: 'idp', subject: 'user-1' } }),
+		);
+
+		expect(ports.clientUsage.recordUse).not.toHaveBeenCalled();
+	});
+
+	it('skips a caller without an OAuth client', () => {
+		const { service, ports } = setup();
+
+		service.recordClientUse(
+			makeServer(),
+			request('Bearer the-token'),
+			contextOf({ clientId: undefined }),
+		);
+
+		expect(ports.clientUsage.recordUse).not.toHaveBeenCalled();
+	});
+
+	it('skips a request without a bearer token', () => {
+		const { service, ports } = setup();
+
+		service.recordClientUse(makeServer(), request(), contextOf());
+
+		expect(ports.clientUsage.recordUse).not.toHaveBeenCalled();
 	});
 });

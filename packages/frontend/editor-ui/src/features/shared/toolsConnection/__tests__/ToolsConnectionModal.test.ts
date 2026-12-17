@@ -1,5 +1,6 @@
 import { beforeEach, describe, it, expect, vi } from 'vitest';
 import { fireEvent, waitFor } from '@testing-library/vue';
+import userEvent from '@testing-library/user-event';
 import { createComponentRenderer, renderComponent } from '@/__tests__/render';
 import { createTestingPinia } from '@pinia/testing';
 import type { SlotToolsConnectionModalProps } from '@n8n/frontend-module-sdk';
@@ -835,6 +836,50 @@ describe('ToolsConnectionModal', () => {
 		});
 	});
 
+	it('ignores accents and letter case in a search query', async () => {
+		const items: ToolConnectionItem[] = [
+			{ ...connectedMcpFixture, id: 'cafe', title: 'Café Orders', status: 'none', category: 'mcp' },
+			{ ...connectedMcpFixture, id: 'other', title: 'GitHub', status: 'none', category: 'mcp' },
+		];
+		const { getByRole, queryByText } = renderWith({ items, categories: ['mcp'] });
+
+		await userEvent.type(getByRole('textbox'), 'CAFE');
+
+		await waitFor(() => {
+			expect(queryByText('Café Orders')).toBeTruthy();
+			expect(queryByText('GitHub')).toBeNull();
+		});
+	});
+
+	it('matches every word of a search query across title and description', async () => {
+		const items: ToolConnectionItem[] = [
+			{
+				...connectedMcpFixture,
+				id: 'match',
+				title: 'Mailer',
+				description: 'Sends newsletters',
+				status: 'none',
+				category: 'mcp',
+			},
+			{
+				...connectedMcpFixture,
+				id: 'partial',
+				title: 'Mail archive',
+				description: 'Stores old messages',
+				status: 'none',
+				category: 'mcp',
+			},
+		];
+		const { getByRole, queryByText } = renderWith({ items, categories: ['mcp'] });
+
+		await userEvent.type(getByRole('textbox'), 'mail newsletters');
+
+		await waitFor(() => {
+			expect(queryByText('Mailer')).toBeTruthy();
+			expect(queryByText('Mail archive')).toBeNull();
+		});
+	});
+
 	it('feeds every flattened row through to the scroller', () => {
 		const items = makeLargeMcpList(300);
 		const { getAllByTestId } = renderModal({
@@ -925,5 +970,32 @@ describe('tools-connection-modal slot contract', () => {
 
 		await fireEvent.click(getByTestId('contract-create'));
 		expect(emitted().create?.[0]).toEqual(['workflows']);
+	});
+});
+
+describe('empty slot', () => {
+	function renderWithEmptySlot(items: ToolConnectionItem[]) {
+		return renderModal({
+			props: { open: true, items, categories: ALL_CATEGORIES, detailItem: null },
+			slots: { empty: '<div data-test-id="custom-empty">Nothing here</div>' },
+			pinia: createTestingPinia(),
+		});
+	}
+
+	it('replaces the default empty message when the list is empty', () => {
+		const { getByTestId, queryByTestId } = renderWithEmptySlot([]);
+
+		expect(getByTestId('custom-empty')).toBeTruthy();
+		expect(queryByTestId('tools-connection-empty')).toBeNull();
+	});
+
+	it('keeps the no-results message when a search matches nothing', async () => {
+		const { getByPlaceholderText, getByTestId, queryByTestId } =
+			renderWithEmptySlot(realisticItems);
+
+		await fireEvent.update(getByPlaceholderText('Search all tools...'), 'zzzznomatch');
+
+		await waitFor(() => expect(getByTestId('tools-connection-empty')).toBeTruthy());
+		expect(queryByTestId('custom-empty')).toBeNull();
 	});
 });

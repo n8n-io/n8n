@@ -1,5 +1,6 @@
 import { resolve } from 'node:path';
 import type { Alias } from 'vite';
+import type svgLoader from 'vite-svg-loader';
 
 // Edit the two tables that follow. Keep the tables at the top of this file.
 
@@ -50,6 +51,7 @@ export const modulePackages: Array<{ name: string; dir: string; entry?: boolean 
 	{ name: '@n8n/frontend-module-html-display-mode', dir: 'modules/html-display-mode/frontend' },
 	{ name: '@n8n/frontend-module-mcp-servers', dir: 'modules/mcp-servers/frontend' },
 	{ name: '@n8n/frontend-module-engine-v2', dir: 'modules/engine-v2/frontend' },
+	{ name: '@n8n/frontend-module-execution-limits', dir: 'modules/execution-limits/frontend' },
 	{ name: '@n8n/frontend-module-promotions', dir: 'modules/promotions/frontend' },
 	{ name: '@n8n/frontend-module-apps', dir: 'modules/apps/frontend' },
 	{ name: '@n8n/frontend-module-self-healing', dir: 'modules/self-healing/frontend' },
@@ -99,8 +101,10 @@ export const frontendModuleAliases = (packagesDir: string): Alias[] =>
 	expand(packagesDir, modulePackages);
 
 /**
- * `n8n-workflow` imports `astVisit` from `@n8n/tournament` for its expression sandbox. Nothing
- * declares `@n8n/tournament` as a dependency, so it cannot go in the table above.
+ * `n8n-workflow` imports `astVisit` from `@n8n/tournament/transform` for its expression sandbox,
+ * and the editor loads `@n8n/tournament` for the legacy engine. `@n8n/tournament` has no `paths`
+ * entry in `editor-ui/tsconfig.json`. The table above must agree with those paths, so it cannot go
+ * in that table.
  *
  * The `dist` of `@n8n/tournament` is CJS. Vite skips optimizeDeps for a linked workspace package,
  * so the dev server sends that file as it is. The browser then fails to parse a named export from
@@ -149,3 +153,27 @@ export const shellAliases = (packagesDir: string): Alias[] => [
 	...frontendModuleAliases(packagesDir),
 	...vendorAliases(),
 ];
+
+/**
+ * The SVGO options for `vite-svg-loader`. The editor, `@n8n/frontend-test-utils` and the module
+ * preset (`./module.ts`) use them, so the icons render the same in the bundle and in each test run.
+ *
+ * design-system keeps its own copy. A dependency on this package would invalidate the turbo cache
+ * of design-system each time `n8n-module-sdk create` adds a module to `modulePackages`.
+ */
+export const svgLoaderOptions: NonNullable<Parameters<typeof svgLoader>[0]> = {
+	svgoConfig: {
+		plugins: [
+			{
+				name: 'preset-default',
+				params: {
+					overrides: {
+						// The icons use their ids, and a viewBox to stay scalable.
+						cleanupIds: false,
+						removeViewBox: false,
+					},
+				},
+			},
+		],
+	},
+};

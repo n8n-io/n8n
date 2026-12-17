@@ -5,7 +5,8 @@ import { WorkflowIdKey } from '@/app/constants/injectionKeys';
 import { waitFor, cleanup, fireEvent, within, screen } from '@testing-library/vue';
 
 import RunDataJsonActions from './RunDataJsonActions.vue';
-import { nonExistingJsonPath, VIEWS } from '@/app/constants';
+import { nonExistingJsonPath } from '@/app/constants';
+import { VIEWS } from '@n8n/frontend-constants/views';
 import type { IWorkflowDb } from '@/Interface';
 import { useNDVStore } from '@/features/ndv/shared/ndv.store';
 import { useNodeTypesStore } from '@/app/stores/nodeTypes.store';

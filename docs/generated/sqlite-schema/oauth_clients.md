@@ -76,6 +76,7 @@ erDiagram
   datetime_3_ lastUsedAt
   varchar oauthClientId PK
   varchar serverId PK
+  varchar_16_ target PK
   varchar userId PK
 }
 "mcp_server_tool_call" {
@@ -84,6 +85,7 @@ erDiagram
   TEXT errorMessage
   varchar_36_ executionId
   INTEGER id
+  boolean isPreview
   varchar oauthClientId FK
   varchar serverId FK
   datetime_3_ startedAt
@@ -93,9 +95,12 @@ erDiagram
   varchar_16_ toolKind
   varchar_64_ toolName
   varchar userId FK
+  varchar versionId FK
 }
 "oauth_access_tokens" {
   varchar clientId FK
+  VARCHAR credentialId FK
+  BIGINT expiresAt
   VARCHAR resource
   varchar token PK
   varchar userId FK
@@ -145,11 +150,14 @@ erDiagram
   varchar clientId FK
   bigint grantedAt
   INTEGER id
+  datetime_3_ lastUsedAt
   TEXT scope
   varchar userId FK
 }
 "service_account_details" {
   datetime_3_ createdAt
+  VARCHAR createdById FK
+  TEXT description
   varchar_128_ name
   datetime_3_ updatedAt
   varchar userId PK

@@ -90,9 +90,22 @@ export class AppBindingsService {
 	async getBindings(projectId: string, appId: string): Promise<AppBindingsResponse> {
 		const app = await this.requireApp(projectId, appId);
 		const draft = app.draftVersionId
-			? await this.versions.findVersionById(app.draftVersionId)
+			? await this.versions.findVersionById(app.draftVersionId, {})
 			: null;
 		return await this.describe(app, draft?.id ?? null, draft?.bindings ?? []);
+	}
+
+	/**
+	 * Checks that the user can bind the resource, then describes it. Null when the
+	 * resource no longer exists in the project.
+	 */
+	async describeBinding(
+		user: User,
+		projectId: string,
+		binding: AppBinding,
+	): Promise<AppDescribedBinding | null> {
+		await this.assertCanBind(user, projectId, binding);
+		return await this.describeOne(projectId, binding);
 	}
 
 	/**
@@ -197,9 +210,8 @@ export class AppBindingsService {
 		versionId: string,
 	): Promise<void> {
 		const entries = await this.listPublishResources(user, projectId, appId, versionId);
-		const pending = entries.filter(
-			({ resource }) => resource.canPublish && (!resource.published || resource.hasChanges),
-		);
+		// A published resource keeps its live version, so its unfinished draft changes do not go live.
+		const pending = entries.filter(({ resource }) => resource.canPublish && !resource.published);
 		for (const { target, resource } of pending) {
 			try {
 				await target.publish(user, projectId);
@@ -300,7 +312,7 @@ export class AppBindingsService {
 
 	private async requireVersion(appId: string, versionId: string): Promise<AppVersion> {
 		const version = appVersionSchema.shape.id.safeParse(versionId).success
-			? await this.versions.findVersionById(versionId)
+			? await this.versions.findVersionById(versionId, {})
 			: null;
 		if (version?.appId !== appId) throw new NotFoundError('App version not found');
 		return version;
@@ -319,7 +331,7 @@ export class AppBindingsService {
 
 	private async requireApp(projectId: string, appId: string): Promise<App> {
 		const app = appSchema.shape.id.safeParse(appId).success
-			? await this.apps.findInProject(projectId, appId)
+			? await this.apps.findInProject(projectId, appId, {})
 			: null;
 		if (!app) throw new NotFoundError('App not found');
 		return app;

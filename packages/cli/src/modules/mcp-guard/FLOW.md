@@ -1,6 +1,6 @@
 # mcp-guard: how a call flows, and test scenarios
 
-Ticket: TRUST-1173 (guard), TRUST-1178 (Notion real ids in AI Gym).
+Ticket: TRUST-1173 (guard), TRUST-1178 (Notion real ids in AI Gym), TRUST-1432 (record and replay, section 9).
 This file explains the path of one MCP call in a preview-mode chat. It ends with 10 scenarios to test it.
 `CONTEXT.md` has the setup notes. This file has the flow.
 
@@ -230,3 +230,80 @@ Record for each run: scenario, chat id, tools called, hydration turns and time, 
 - `notion-move-pages` and `notion-duplicate-page` are not write-hydrated.
 - One tenant is also created at runtime build, for the `tools/list` call outside a chat.
 - Tenant ownership has no multi-process support.
+
+## 9. Record and replay (TRUST-1432)
+
+Gold cases replay a session with other models. Every run must see the same data, so a comparison run starts with the data that the baseline run read. A preview chat does none of this.
+
+### 9.1 Idea
+
+- The baseline run reads the real service as usual. The guard **records** each overlay that the gym took (section 3).
+- A comparison run starts on a new tenant. The guard **seeds** the recorded overlays into it, in the same order.
+- A read that the baseline made is answered by the gym. There is no real call and no model turn.
+- A read that the baseline did not make takes the usual path (section 2). The report counts it as a **deviation**.
+
+```mermaid
+flowchart TD
+    B["Baseline run<br/>startRecording(runId)"] -->|"each overlay that the gym took"| REC["ReplayRecording<br/>in memory"]
+    REC -->|"saveRecording(runId, recordingId)"| ST[("ReplayStorage")]
+    ST -->|"loadRecording(recordingId)"| LD["ReplayRecording"]
+    LD -->|"startReplay(runId, recording)<br/>before the first call"| C["Comparison run"]
+    C --> T["New tenant:<br/>placeholder, then the recorded overlays<br/>(SeededEntities is told too)"]
+    T --> R{"Read: tool + args<br/>in the recording?"}
+    R -->|yes| G["Gym answers<br/>(no real call, no model)"]
+    R -->|"no, or the gym fails it"| U["Usual path: real call, hydrate, gym<br/>counted as a deviation"]
+```
+
+### 9.2 What is recorded
+
+- Only an overlay that the gym **accepted**. A part that the gym ignored is left out. A refused seed is not recorded. A repair overlay is.
+- An overlay of a read has the key of that read: `readKey(tool, args)`. The keys of two runs are equal when the args are equal, also in another key order.
+- An overlay of a write hydration (the parent that a write needs) has no key. It is real data, so a replay seeds it. No read is served from it.
+- Writes of the agent are **never** recorded. A comparison run starts without them.
+- `shallow` is kept. A list read shows only some fields of an entity. A fuller read in the comparison run seeds the entity again, as in a live run.
+
+### 9.3 Where the code is
+
+| Part | File |
+|---|---|
+| Key, recording, session, store, storage port | `replay-store.ts` |
+| Seeds a recording into a new tenant | `replay-seed.ts` |
+| Records each overlay that the gym took | `plan-hydrator.ts` (`record` hook) |
+| Seeds at run creation and gives the session to the router | `runs.ts` (MCP), `http-runs.ts` (node HTTP) |
+| Serves a recorded read, counts deviations | `router.ts` (MCP), `http-router.ts` (node HTTP) |
+
+Both paths use one `ReplayStore`. The run id is `agentId-chatId` on both. The recording is looked up at each seed, so a recording can start after the run exists. A replay must start **before** the first call of the run, because the tenant is seeded when the run is made.
+
+### 9.4 Storage
+
+A recording is live in memory during its run, because a replay asks `has` on each read. A finished recording moves to a `ReplayStorage`:
+
+```ts
+interface ReplayStorage {
+	save(id: string, entries: readonly RecordedOverlay[]): Promise<void>;
+	load(id: string): Promise<RecordedOverlay[] | undefined>;
+	delete(id: string): Promise<void>;
+}
+```
+
+- An entry is plain JSON: `{ key, overlay, shallow }`. A storage can keep it in a database or a file.
+- The default is `InMemoryReplayStorage`. A restart loses its data, and other mains do not see it.
+- To keep recordings elsewhere, write a `ReplayStorage` and set it with `Container.set(ReplayStore, new ReplayStore(storage))`. No other code changes.
+- The counters of a replay (`ReplaySession`) belong to one run and are never stored.
+
+### 9.5 Report
+
+`ReplaySession.report()` returns `{ recordedReads, served, deviations, deviatedReads }`. Each count is for distinct reads. `deviatedReads` holds the read keys, which can hold ids of real data. Do not put them in a log.
+
+### 9.6 Rules
+
+- A recorded read that the gym fails goes to the usual path and counts as a deviation.
+- A write is never counted.
+- When the gym refuses a recorded overlay, the run fails and the new tenant is deleted. A partly seeded tenant would give a wrong comparison.
+- A read that is not in the recording does not join it. Only a run that started a recording stores reads.
+
+### 9.7 Not done yet
+
+- Nothing starts a recording or a replay. The replay runner (TRUST-1435) calls `startRecording`, `saveRecording`, `loadRecording` and `startReplay`.
+- The storage is in memory only. The decision on a persistent storage is open.
+- Seeding two fresh tenants with the same overlays should give the same `stateHash` and keep the real ids. This was not checked on `wfrt-gym` yet.

@@ -3,6 +3,7 @@ import { useDocumentTitle } from '@n8n/composables/useDocumentTitle';
 import { useTelemetry } from '@n8n/composables/useTelemetry';
 import { useToast } from '@n8n/composables/useToast';
 import {
+	N8nSpinner,
 	N8nButton,
 	N8nCheckbox,
 	N8nDialog,
@@ -10,9 +11,9 @@ import {
 	N8nDialogClose,
 	N8nDialogDescription,
 	N8nDialogFooter,
-	N8nIcon,
 	N8nInput,
 	N8nInputLabel,
+	N8nSelect2,
 	N8nSettingsEnableRow,
 	N8nSettingsLayout,
 	N8nSettingsPageHeader,
@@ -20,7 +21,6 @@ import {
 	N8nSettingsSaveBar,
 	N8nSettingsSection,
 } from '@n8n/design-system';
-import { N8nOption, N8nSelect } from '@n8n/design-system/legacy';
 import { useI18n } from '@n8n/i18n';
 import { useSettingsStore } from '@n8n/stores/settings.store';
 import { computed, ref, watch, onMounted } from 'vue';
@@ -141,6 +141,17 @@ const headersDescription = computed(() =>
 			: 'settings.opentelemetry.exporterHeaders.description',
 	),
 );
+
+const protocolItems = computed(() => [
+	{
+		value: 'http/protobuf',
+		label: i18n.baseText('settings.opentelemetry.exporterProtocol.option.httpProtobuf'),
+	},
+	{
+		value: 'grpc',
+		label: i18n.baseText('settings.opentelemetry.exporterProtocol.option.grpc'),
+	},
+]);
 
 function onProtocolChange(value: unknown) {
 	if (isOtlpProtocol(value)) {
@@ -435,7 +446,7 @@ watch(
 		/>
 
 		<div v-if="otelStore.loading" :class="$style.loading" data-test-id="otel-loading">
-			<N8nIcon icon="spinner" spin />
+			<N8nSpinner type="dots" />
 		</div>
 
 		<div v-else :class="$style.settingsContent">
@@ -464,25 +475,16 @@ watch(
 							action-fill
 						>
 							<template #action>
-								<N8nSelect
+								<N8nSelect2
 									:class="$style.control"
+									:items="protocolItems"
+									size="large"
 									:model-value="otelStore.settings.exporterProtocol"
 									:disabled="isEnvManaged('exporterProtocol')"
 									:aria-label="i18n.baseText('settings.opentelemetry.exporterProtocol.label')"
 									data-test-id="otel-exporter-protocol"
 									@update:model-value="onProtocolChange"
-								>
-									<N8nOption
-										value="http/protobuf"
-										:label="
-											i18n.baseText('settings.opentelemetry.exporterProtocol.option.httpProtobuf')
-										"
-									/>
-									<N8nOption
-										value="grpc"
-										:label="i18n.baseText('settings.opentelemetry.exporterProtocol.option.grpc')"
-									/>
-								</N8nSelect>
+								/>
 							</template>
 						</OtelSettingsRow>
 

@@ -1,9 +1,11 @@
 import {
 	promotionRequireApprovalSchema,
+	toPromotionReviewPolicy,
+	type PromotionReviewPolicy,
 	type PromotionSettings,
 	type UpdatePromotionSettingsDto,
 } from '@n8n/api-types';
-import { EventService, loginIdOf, RoleService } from '@n8n/backend-services';
+import { EventService, loginOf, RoleService } from '@n8n/backend-services';
 import { type OperationContext, SettingsRepository, TransactionRunner } from '@n8n/db';
 import { Service } from '@n8n/di';
 import { ConflictError } from '@n8n/errors';
@@ -22,11 +24,13 @@ import type { UserLike } from '@/types/user-like.types';
 import { PromotionEnvironmentRepository } from './database/repositories/promotion-environment.repository';
 import { isProjectEnvironmentsAvailable } from './project-environments-flag';
 
+const REVIEWS_ENABLED_KEY = 'promotions.reviewsEnabled';
 const REQUIRE_APPROVAL_KEY = 'promotions.requireApproval';
 const PROJECT_ENVIRONMENTS_KEY = 'promotions.projectEnvironments';
 
 const PROMOTION_SETTINGS = [
 	...PROMOTION_PROJECT_ACCESS_SETTINGS,
+	'reviewsEnabled',
 	'requireApproval',
 	'projectEnvironments',
 ] as const;
@@ -34,6 +38,7 @@ type PromotionSetting = (typeof PROMOTION_SETTINGS)[number];
 
 const SETTING_KEYS = {
 	...PROMOTION_PROJECT_ACCESS_SETTING_KEYS,
+	reviewsEnabled: REVIEWS_ENABLED_KEY,
 	requireApproval: REQUIRE_APPROVAL_KEY,
 	projectEnvironments: PROJECT_ENVIRONMENTS_KEY,
 } as const satisfies Record<PromotionSetting, string>;
@@ -42,6 +47,7 @@ const POLICY_SETTING_NAMES = {
 	whoCanPromote: 'promotions_who_can_promote',
 	whoCanApprove: 'promotions_who_can_approve',
 	whoCanApply: 'promotions_who_can_apply',
+	reviewsEnabled: 'promotions_reviews_enabled',
 	requireApproval: 'promotions_require_approval',
 	projectEnvironments: 'promotions_project_environments',
 } as const satisfies Record<PromotionSetting, string>;
@@ -51,6 +57,9 @@ const readRequireApproval = (value: string | undefined) => {
 	const parsed = promotionRequireApprovalSchema.safeParse(value);
 	return parsed.success ? parsed.data : 'whenConfigured';
 };
+
+/** Reviews stay on without a stored row, so environments keep their review setting. */
+const readReviewsEnabled = (value: string | undefined) => value !== 'false';
 
 @Service()
 export class PromotionSettingsService {
@@ -66,18 +75,27 @@ export class PromotionSettingsService {
 		const rows = await this.settingsRepository.findByKeys(Object.values(SETTING_KEYS));
 		return {
 			...readPromotionProjectAccess(rows),
+			reviewsEnabled: readReviewsEnabled(rows.find((r) => r.key === REVIEWS_ENABLED_KEY)?.value),
 			requireApproval: readRequireApproval(rows.find((r) => r.key === REQUIRE_APPROVAL_KEY)?.value),
 			projectEnvironments: rows.find((r) => r.key === PROJECT_ENVIRONMENTS_KEY)?.value === 'true',
 		};
 	}
 
 	/**
-	 * Whether every promote must push a new branch, whatever the environment setting is.
-	 * A failed read throws, so a promote never pushes past the review.
+	 * Whether the instance turns reviews off, leaves them to each Promote environment, or
+	 * sends every promote to a new branch. A failed read throws, so a promote never pushes
+	 * past the review.
 	 */
-	async isApprovalAlwaysRequired(): Promise<boolean> {
-		const row = await this.settingsRepository.findByKey(REQUIRE_APPROVAL_KEY);
-		return readRequireApproval(row?.value) === 'alwaysRequired';
+	async getReviewPolicy(): Promise<PromotionReviewPolicy> {
+		const rows = await this.settingsRepository.findByKeys([
+			REVIEWS_ENABLED_KEY,
+			REQUIRE_APPROVAL_KEY,
+		]);
+		const valueOf = (key: string) => rows.find((r) => r.key === key)?.value;
+		return toPromotionReviewPolicy({
+			reviewsEnabled: readReviewsEnabled(valueOf(REVIEWS_ENABLED_KEY)),
+			requireApproval: readRequireApproval(valueOf(REQUIRE_APPROVAL_KEY)),
+		});
 	}
 
 	async update(
@@ -179,14 +197,14 @@ export class PromotionSettingsService {
 
 		const { id, email, firstName, lastName, role } = actor;
 		const user = { id, email, firstName, lastName, role };
-		const loginId = loginIdOf(ctx);
+		const login = loginOf(ctx);
 
 		for (const setting of changed) {
 			this.eventService.emit('instance-policies-updated', {
 				user,
 				settingName: POLICY_SETTING_NAMES[setting],
 				value: after[setting],
-				loginId,
+				...login,
 			});
 		}
 
@@ -194,7 +212,7 @@ export class PromotionSettingsService {
 			user,
 			before: Object.fromEntries(changed.map((s) => [s, before[s]])),
 			after: Object.fromEntries(changed.map((s) => [s, after[s]])),
-			loginId,
+			...login,
 		});
 	}
 }

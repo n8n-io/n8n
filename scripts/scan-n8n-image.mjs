@@ -5,14 +5,18 @@
  */
 
 import { $, echo, fs, chalk } from 'zx';
+import { useGitBashPaths } from './zx-git-bash-paths.mjs';
 import path from 'path';
+import { fileURLToPath } from 'node:url';
 
 $.verbose = false;
 process.env.FORCE_COLOR = '1';
 
-const scriptDir = path.dirname(new URL(import.meta.url).pathname);
+const scriptDir = path.dirname(fileURLToPath(import.meta.url));
 const isInScriptsDir = path.basename(scriptDir) === 'scripts';
 const rootDir = isInScriptsDir ? path.join(scriptDir, '..') : scriptDir;
+
+useGitBashPaths();
 
 const assertPathWithinRoot = (envVar, defaultRelPath) => {
 	const resolved = path.resolve(process.env[envVar] || path.join(rootDir, defaultRelPath));

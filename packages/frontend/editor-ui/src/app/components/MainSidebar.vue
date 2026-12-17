@@ -6,7 +6,7 @@ import ClaudeEntryPoint from '@/experiments/surfaceMcpToClaudeTrialUsers/McpDisc
 import { computed, onBeforeUnmount, onMounted, ref, nextTick, watch } from 'vue';
 import { useI18n } from '@n8n/i18n';
 import { N8nScrollArea, N8nResizeWrapper, type IMenuItem } from '@n8n/design-system';
-import { VIEWS } from '@/app/constants';
+import { VIEWS } from '@n8n/frontend-constants/views';
 import { hasPermission } from '@/app/utils/rbac/permissions';
 import { useRootStore } from '@n8n/stores/useRootStore';
 import { useCloudPlanStore } from '@n8n/stores/cloudPlan.store';

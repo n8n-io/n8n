@@ -17,6 +17,9 @@ on:
         description: 'v2 release version'
         value: ${{ jobs.get-versions.outputs.v2 }}
 
+permissions:
+  contents: read
+
 jobs:
   get-versions:
     runs-on: ubuntu-latest

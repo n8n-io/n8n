@@ -263,6 +263,10 @@ function wiredPorts(
  * declare their ports as an expression over the node parameters, so this evaluates the
  * expression with the parameter defaults filled in. A node of an unknown type is left out.
  * Pass the result to `toJSON({ nodePorts })` and `getWorkflowNodeDimensions`.
+ *
+ * A host on the legacy expression engine must first call
+ * `Expression.registerLegacyEvaluator`. Without it, a node that declares its ports as an
+ * expression gets no ports.
  */
 export async function resolveNodePorts(
 	json: WorkflowJSON,

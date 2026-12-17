@@ -1,7 +1,7 @@
 import type { Workspace } from '@n8n/agents';
 import { Tool } from '@n8n/agents/tool';
 import { UserError } from '@n8n/errors';
-import { z } from 'zod';
+import { z } from 'zod/v3';
 
 import type { AgentSandboxFilesService } from '../agent-sandbox-files.service';
 

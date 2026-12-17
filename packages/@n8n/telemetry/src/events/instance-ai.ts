@@ -128,10 +128,9 @@ const mentionContextProperties = {
 const openWorkflowInAssistantVariant = z.enum(['control', 'variant']);
 
 const approvalModeProperty = z
-	.enum([...instanceAiApprovalModeSchema.options, 'unavailable'])
-	.describe(
-		'The approval mode of the run: auto or manual. A thread that builds an agent is manual. unavailable while approval modes are off',
-	);
+	.enum(instanceAiApprovalModeSchema.options)
+	.optional()
+	.describe('The approval mode of the run: auto or manual. Absent when the mode is not known');
 
 // Both taxonomies are owned by `@n8n/api-types`, beside the request schemas that
 // enforce them; the fallbacks are read-path only, so no caller can declare them.
@@ -424,7 +423,7 @@ export const INSTANCE_AI_TELEMETRY = defineTelemetryEvents({
 	INSPIRATION_FROM_TAXONOMY_EXPOSED: {
 		name: 'AI Assistant inspiration from taxonomy exposed',
 		description:
-			'A sales-and-marketing respondent assigned to 142_aia_inspiration_from_taxonomy_v3 reached the n8n Assistant empty state, the view that shows the prompt suggestions, including the control variant. Fires once per visit. Does not fire on a thread, nor for the proactive starter, split empty-state, n8n Chat agent picker, or workflow-preview layouts, which replace this suggestion list. Not fired for any other experiment.',
+			'A sales-and-marketing respondent assigned to 142_aia_inspiration_from_taxonomy_v3 reached the n8n Assistant empty state, the view that shows the prompt suggestions, including the control variant. Fires once per visit. Does not fire on a thread, nor for the proactive starter, split empty-state, or workflow-preview layouts, which replace this suggestion list. Does not fire while the n8n Chat agent picker shows agents. Fires when the picker loads no agents and gives the suggestion list back. Not fired for any other experiment.',
 		properties: z.object({
 			variant: taxonomyInspirationVariant.describe(
 				'Variant of the 142_aia_inspiration_from_taxonomy_v3 feature flag the user saw: control or variant',
@@ -542,6 +541,16 @@ export const INSTANCE_AI_TELEMETRY = defineTelemetryEvents({
 			decision: z.enum(['approve', 'ask']).describe('approve ran the action without a card'),
 			decided_by: z.enum(instanceAiAutoApprovalDeciderSchema.options),
 			judge_failed: z.boolean().describe('The judge model failed or timed out, so the card showed'),
+			judge_failure_reason: z
+				.enum(['timeout', 'stopped', 'invalid_output', 'http_error', 'network_error', 'unknown'])
+				.optional()
+				.describe(
+					'Why the judge failed. timeout: the review deadline ended the call. stopped: the run stopped during the review. invalid_output: the model answered without a valid verdict. http_error: the provider answered with an error status (see judge_http_status). network_error: the provider did not answer. Absent when the judge did not fail',
+				),
+			judge_http_status: z
+				.number()
+				.optional()
+				.describe('The HTTP status of the provider answer when judge_failure_reason is http_error'),
 			judge_duration_ms: z.number().optional().describe('The judge model call alone'),
 			review_duration_ms: z
 				.number()
@@ -560,6 +569,25 @@ export const INSTANCE_AI_TELEMETRY = defineTelemetryEvents({
 			user_id: z.string(),
 			thread_id: z.string(),
 			runtime: assistantRuntime,
+		}),
+	},
+	BROWSER_TASK_ENDED: {
+		name: 'AI Assistant browser task ended',
+		description:
+			'A cloud browser task of the n8n Assistant ended, and its result went to the Assistant. Agents runtime only. Fires once for each task when the result is sent. When sending fails and is tried again, the event can fire again.',
+		properties: z.object({
+			user_id: z.string(),
+			thread_id: z.string(),
+			task_id: z.string().describe('The background job of the task'),
+			outcome: z
+				.enum(['succeeded', 'blocked', 'denied', 'failed', 'cancelled', 'unreported'])
+				.describe(
+					"How the task ended. 'unreported' means the browser agent did not name an outcome in its report",
+				),
+			duration_ms: z
+				.number()
+				.nullable()
+				.describe('From the start of the task to its end. Null when the end time is not known'),
 		}),
 	},
 	DEFAULT_EDITOR_PREFERENCE_CHANGED: {
@@ -625,6 +653,52 @@ export const INSTANCE_AI_TELEMETRY = defineTelemetryEvents({
 				.optional()
 				.meta({ deprecated: true })
 				.describe('Deprecated: PostHog experiment exposure. No longer emitted.'),
+		}),
+	},
+	USER_CLICKED_REVIEW_WITH_ASSISTANT: {
+		name: 'User clicked review with Assistant',
+		description:
+			'The user clicked Review with Assistant. Fires on the click, before the editor saves the workflow and opens n8n Assistant with a review request. "Instance AI opened from editor" reports that the Assistant opened.',
+		properties: z.object({
+			source: z.enum(['workflow_menu']).describe('Surface where the user clicked'),
+			workflow_id: z.string(),
+		}),
+	},
+	USER_CLICKED_FIX_WITH_ASSISTANT: {
+		name: 'User clicked fix with Assistant',
+		description:
+			'The user clicked Fix with Assistant on a failed execution. Fires on the click, before n8n Assistant opens, so it also counts clicks that open no conversation. The error toast sends User clicked fix with Assistant CTA on error toast instead.',
+		properties: z.object({
+			source: z
+				.enum(['executions_list', 'execution_preview'])
+				.describe('The surface where the user clicked'),
+			workflow_id: z.string(),
+			execution_id: z.string(),
+		}),
+	},
+	USER_VIEWED_ASSISTANT_POST_PUBLISH_NEXT_STEPS: {
+		name: 'User viewed Assistant next steps after publish',
+		description:
+			'The "What do you want to do next?" card replaced the composer after n8n Assistant published a workflow. Fires each time the card shows, also after a reload.',
+		properties: z.object({
+			thread_id: z.string(),
+			workflow_id: z.string().describe('The published workflow'),
+			runtime: assistantRuntime,
+		}),
+	},
+	USER_SELECTED_ASSISTANT_POST_PUBLISH_NEXT_STEP: {
+		name: 'User selected Assistant next step after publish',
+		description:
+			'The user selected an option on the "What do you want to do next?" card after n8n Assistant published a workflow. Fires on the click, before the option runs.',
+		properties: z.object({
+			thread_id: z.string(),
+			workflow_id: z.string().describe('The published workflow'),
+			runtime: assistantRuntime,
+			option: z
+				.enum(['self_healing', 'error_notifications', 'continue_chatting'])
+				.describe(
+					"'self_healing' opens a new self-healing configuration. 'error_notifications' asks n8n Assistant for an error workflow. 'continue_chatting' gives the composer back",
+				),
 		}),
 	},
 	TOOLS_LIST_OPENED: {

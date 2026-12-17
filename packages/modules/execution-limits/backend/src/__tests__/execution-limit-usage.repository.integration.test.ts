@@ -1,6 +1,6 @@
 import { LicenseState } from '@n8n/backend-common';
 import { createTeamProject, testDb, testModules } from '@n8n/backend-test-utils';
-import { type ExecutionLedgerRow, TransactionRunner } from '@n8n/db';
+import { type ExecutionLedgerRow, type OperationContext, TransactionRunner } from '@n8n/db';
 import { Container } from '@n8n/di';
 import { DataSource, type Repository } from '@n8n/typeorm';
 
@@ -13,7 +13,9 @@ import { ExecutionLimitsService } from '../execution-limits.service';
 import { ExecutionUsageCache } from '../execution-usage-cache';
 import { ExecutionUsageService } from '../execution-usage.service';
 import { ledgerRow } from './ledger-rows';
-import { assignPolicyToProject, insertPolicy } from './policy-rows';
+import { assignPolicyToProject, createPersonalProject, insertPolicy } from './policy-rows';
+
+const ADMIN_USER_ID = '0b0f6f3e-6a53-4f0c-9d3b-2f2a8f1c5e21';
 
 const FIRST_DAY = '2026-11-16';
 const LAST_DAY = '2026-11-22';
@@ -43,6 +45,10 @@ describe('ExecutionLimitUsageRepository reads', () => {
 		updatedAt: UPDATED_AT,
 		...overrides,
 	});
+
+	/** The totals of project-1, or `undefined` when it has no usage row in the range. */
+	const sumProject1 = async (firstDay: string, lastDay: string, ctx: OperationContext = {}) =>
+		(await repository.sumUsageOfProjects(['project-1'], firstDay, lastDay, ctx)).get('project-1');
 
 	const addPolicy = async (projectId: string, maxExecutions = 100) =>
 		await assignPolicyToProject(await insertPolicy({ maxExecutions }), projectId);
@@ -86,10 +92,10 @@ describe('ExecutionLimitUsageRepository reads', () => {
 		await usage.insert(projectRow({ startedCount: 4 }));
 		await instanceUsage.insert(instanceRow({ startedCount: 4 }));
 
-		const project = await repository.sumProjectUsage('project-1', FIRST_DAY, LAST_DAY, {});
+		const project = await sumProject1(FIRST_DAY, LAST_DAY);
 		const instance = await repository.sumInstanceUsage(FIRST_DAY, LAST_DAY, {});
 
-		expect(project.startedCount).toBe(4);
+		expect(project?.startedCount).toBe(4);
 		expect(instance.startedCount).toBe(4);
 	});
 
@@ -101,8 +107,7 @@ describe('ExecutionLimitUsageRepository reads', () => {
 		await usage.clear();
 		await instanceUsage.insert(instanceRow({ startedCount: 7 }));
 
-		const project = await repository.sumProjectUsage('project-1', FIRST_DAY, LAST_DAY, {});
-		expect(project.startedCount).toBe(0);
+		expect(await sumProject1(FIRST_DAY, LAST_DAY)).toBeUndefined();
 	});
 
 	it('includes the first and the last day and leaves out the days around them', async () => {
@@ -110,10 +115,10 @@ describe('ExecutionLimitUsageRepository reads', () => {
 		await usage.insert(days.map((day) => projectRow({ day, startedCount: 1 })));
 		await instanceUsage.insert(days.map((day) => instanceRow({ day, startedCount: 1 })));
 
-		const project = await repository.sumProjectUsage('project-1', FIRST_DAY, LAST_DAY, {});
+		const project = await sumProject1(FIRST_DAY, LAST_DAY);
 		const instance = await repository.sumInstanceUsage(FIRST_DAY, LAST_DAY, {});
 
-		expect(project.startedCount).toBe(3);
+		expect(project?.startedCount).toBe(3);
 		expect(instance.startedCount).toBe(3);
 	});
 
@@ -123,9 +128,10 @@ describe('ExecutionLimitUsageRepository reads', () => {
 			projectRow({ day: '2026-11-19', startedCount: 3, blockedCount: 2 }),
 		]);
 
-		const totals = await repository.sumProjectUsage('project-1', FIRST_DAY, LAST_DAY, {});
-
-		expect(totals).toMatchObject({ startedCount: 8, blockedCount: 3 });
+		expect(await sumProject1(FIRST_DAY, LAST_DAY)).toMatchObject({
+			startedCount: 8,
+			blockedCount: 3,
+		});
 	});
 
 	it('leaves out the rows of agents and of other projects', async () => {
@@ -139,10 +145,10 @@ describe('ExecutionLimitUsageRepository reads', () => {
 			instanceRow({ entityType: 'agent', startedCount: 10 }),
 		]);
 
-		const project = await repository.sumProjectUsage('project-1', FIRST_DAY, LAST_DAY, {});
+		const project = await sumProject1(FIRST_DAY, LAST_DAY);
 		const instance = await repository.sumInstanceUsage(FIRST_DAY, LAST_DAY, {});
 
-		expect(project.startedCount).toBe(2);
+		expect(project?.startedCount).toBe(2);
 		expect(instance.startedCount).toBe(2);
 	});
 
@@ -154,29 +160,30 @@ describe('ExecutionLimitUsageRepository reads', () => {
 		]);
 		await instanceUsage.insert(instanceRow({ updatedAt: UPDATED_AT }));
 
-		const project = await repository.sumProjectUsage('project-1', FIRST_DAY, LAST_DAY, {});
+		const project = await sumProject1(FIRST_DAY, LAST_DAY);
 		const instance = await repository.sumInstanceUsage(FIRST_DAY, LAST_DAY, {});
 
-		expect(project.lastCountedAt).toEqual(UPDATED_AT);
+		expect(project?.lastCountedAt).toEqual(UPDATED_AT);
 		expect(instance.lastCountedAt).toEqual(UPDATED_AT);
 	});
 
-	it('gives zero counts and no counted time when the range has no row', async () => {
+	it('gives zero counts and no counted time for the instance, and no project entries, when the range has no row', async () => {
 		const empty = { startedCount: 0, blockedCount: 0, lastCountedAt: null };
 
-		expect(await repository.sumProjectUsage('project-1', FIRST_DAY, LAST_DAY, {})).toEqual(empty);
+		expect(await repository.sumUsageOfProjects(['project-1'], FIRST_DAY, LAST_DAY, {})).toEqual(
+			new Map(),
+		);
 		expect(await repository.sumInstanceUsage(FIRST_DAY, LAST_DAY, {})).toEqual(empty);
 		expect(await repository.sumUsageOfLimitedProjects(FIRST_DAY, LAST_DAY, {})).toEqual(new Map());
 	});
 
-	it('gives zero counts for a range that ends before it starts', async () => {
+	it('gives zero counts for the instance, and no project entries, for a range that ends before it starts', async () => {
 		await usage.insert(projectRow({ startedCount: 4 }));
 		await instanceUsage.insert(instanceRow({ startedCount: 4 }));
 
-		const project = await repository.sumProjectUsage('project-1', LAST_DAY, FIRST_DAY, {});
 		const instance = await repository.sumInstanceUsage(LAST_DAY, FIRST_DAY, {});
 
-		expect(project.startedCount).toBe(0);
+		expect(await sumProject1(LAST_DAY, FIRST_DAY)).toBeUndefined();
 		expect(instance.startedCount).toBe(0);
 		expect(await repository.sumUsageOfLimitedProjects(LAST_DAY, FIRST_DAY, {})).toEqual(new Map());
 	});
@@ -269,15 +276,118 @@ describe('ExecutionLimitUsageRepository reads', () => {
 		});
 	});
 
+	describe('sumUsageOfPersonalProjects', () => {
+		it('sums each personal project, with no policy needed', async () => {
+			const [first, second] = [await createPersonalProject(), await createPersonalProject()];
+			await usage.insert([
+				projectRow({ projectId: first.id, day: '2026-11-18', startedCount: 5, blockedCount: 1 }),
+				projectRow({ projectId: first.id, day: '2026-11-19', startedCount: 3 }),
+				projectRow({ projectId: second.id, startedCount: 2 }),
+			]);
+
+			const totals = await repository.sumUsageOfPersonalProjects(FIRST_DAY, LAST_DAY, {});
+
+			expect([...totals.keys()].sort()).toEqual([first.id, second.id].sort());
+			expect(totals.get(first.id)).toEqual({
+				startedCount: 8,
+				blockedCount: 1,
+				lastCountedAt: UPDATED_AT,
+			});
+			expect(totals.get(second.id)).toMatchObject({ startedCount: 2, blockedCount: 0 });
+		});
+
+		it('leaves out team projects and usage rows whose project does not exist', async () => {
+			const personal = await createPersonalProject();
+			const team = await limitProject();
+			await usage.insert([
+				projectRow({ projectId: personal.id, startedCount: 1 }),
+				projectRow({ projectId: team, startedCount: 9 }),
+				projectRow({ projectId: 'missing-project', startedCount: 9 }),
+			]);
+
+			const totals = await repository.sumUsageOfPersonalProjects(FIRST_DAY, LAST_DAY, {});
+
+			expect([...totals.keys()]).toEqual([personal.id]);
+		});
+
+		it('leaves out agent rows and days outside the range', async () => {
+			const personal = await createPersonalProject();
+			await usage.insert([
+				projectRow({ projectId: personal.id, day: '2026-11-15', startedCount: 50 }),
+				projectRow({ projectId: personal.id, day: FIRST_DAY, startedCount: 1 }),
+				projectRow({ projectId: personal.id, day: LAST_DAY, startedCount: 2 }),
+				projectRow({ projectId: personal.id, day: '2026-11-23', startedCount: 50 }),
+				projectRow({ projectId: personal.id, entityType: 'agent', startedCount: 50 }),
+			]);
+
+			const totals = await repository.sumUsageOfPersonalProjects(FIRST_DAY, LAST_DAY, {});
+
+			expect(totals.get(personal.id)).toMatchObject({ startedCount: 3 });
+		});
+
+		it('leaves out a personal project that has no usage row in the range', async () => {
+			const personal = await createPersonalProject();
+			await usage.insert(
+				projectRow({ projectId: personal.id, day: '2026-11-01', startedCount: 4 }),
+			);
+
+			expect(await repository.sumUsageOfPersonalProjects(FIRST_DAY, LAST_DAY, {})).toEqual(
+				new Map(),
+			);
+		});
+	});
+
 	it('reads inside a transaction on the connection of that transaction', async () => {
 		await usage.insert(projectRow({ startedCount: 4 }));
 
 		const totals = await Container.get(TransactionRunner).run(
 			{},
-			async (ctx) => await repository.sumProjectUsage('project-1', FIRST_DAY, LAST_DAY, ctx),
+			async (ctx) => await sumProject1(FIRST_DAY, LAST_DAY, ctx),
 		);
 
-		expect(totals.startedCount).toBe(4);
+		expect(totals?.startedCount).toBe(4);
+	});
+
+	describe('sumUsageOfProjects', () => {
+		it('sums the workflow rows of the given projects in the range and leaves out other projects, days and agent rows', async () => {
+			await usage.insert([
+				projectRow({ projectId: 'a', day: FIRST_DAY, startedCount: 5, blockedCount: 1 }),
+				projectRow({ projectId: 'a', day: LAST_DAY, startedCount: 3 }),
+				projectRow({ projectId: 'a', day: '2026-11-23', startedCount: 50 }),
+				projectRow({ projectId: 'a', entityType: 'agent', startedCount: 50 }),
+				projectRow({ projectId: 'b', startedCount: 2 }),
+				projectRow({ projectId: 'not-asked', startedCount: 9 }),
+			]);
+
+			const totals = await repository.sumUsageOfProjects(['a', 'b'], FIRST_DAY, LAST_DAY, {});
+
+			expect([...totals.keys()].sort()).toEqual(['a', 'b']);
+			expect(totals.get('a')).toEqual({
+				startedCount: 8,
+				blockedCount: 1,
+				lastCountedAt: UPDATED_AT,
+			});
+			expect(totals.get('b')).toMatchObject({ startedCount: 2, blockedCount: 0 });
+		});
+
+		it('sums a project with no policy, and leaves out a project with no usage row in the range', async () => {
+			await usage.insert(projectRow({ projectId: 'no-policy', startedCount: 4 }));
+
+			const totals = await repository.sumUsageOfProjects(
+				['no-policy', 'no-rows'],
+				FIRST_DAY,
+				LAST_DAY,
+				{},
+			);
+
+			expect([...totals.keys()]).toEqual(['no-policy']);
+		});
+
+		it('reads nothing for an empty list of projects', async () => {
+			await usage.insert(projectRow({ startedCount: 4 }));
+
+			expect(await repository.sumUsageOfProjects([], FIRST_DAY, LAST_DAY, {})).toEqual(new Map());
+		});
 	});
 
 	describe('after a fold', () => {
@@ -290,7 +400,10 @@ describe('ExecutionLimitUsageRepository reads', () => {
 		it('gives the same count from memory and from the database', async () => {
 			const limits = Container.get(ExecutionLimitsService);
 			const projectId = await limitProject();
-			await limits.updateSettings({ periodUnit: 'week', instanceMaxExecutions: 1000 }, null);
+			await limits.updateInstanceLimits(
+				{ periodUnit: 'week', maxExecutions: 1000 },
+				{ userId: ADMIN_USER_ID, publicApi: false },
+			);
 			const cache = Container.get(ExecutionUsageCache);
 			const service = Container.get(ExecutionUsageService);
 
@@ -312,11 +425,16 @@ describe('ExecutionLimitUsageRepository reads', () => {
 			await cache.refresh();
 
 			// The policy of the project counts per month, and the instance per week.
-			for (const [scope, executions, period] of [
-				[{ type: 'project', projectId }, 2, 'month'],
-				[{ type: 'instance' }, 3, 'week'],
+			for (const [scope, cachedScope, executions, period] of [
+				[
+					{ type: 'project', projectId },
+					{ type: 'project', projectId, projectType: 'team' },
+					2,
+					'month',
+				],
+				[{ type: 'instance' }, { type: 'instance' }, 3, 'week'],
 			] as const) {
-				const cached = service.getCachedUsage(scope);
+				const cached = service.getCachedUsage(cachedScope);
 				const stored = await service.getUsage({ scope, period });
 
 				expect(cached).toEqual(stored);

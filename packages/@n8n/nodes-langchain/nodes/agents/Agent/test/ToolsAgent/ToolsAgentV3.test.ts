@@ -1,3 +1,4 @@
+import type { BaseChatModel } from '@langchain/core/language_models/chat_models';
 import { sleep } from '@n8n/utils/sleep';
 import type { IExecuteFunctions, INode, EngineRequest, EngineResponse } from 'n8n-workflow';
 import { mock, type MockProxy } from 'vitest-mock-extended';
@@ -41,6 +42,8 @@ vi.mock('@n8n/utils/sleep', () => ({
 }));
 
 const emptyMemoryHits = { loads: 0, saves: 0 };
+
+type ToolAction = EngineRequest<RequestResponseMetadata>['actions'][number];
 
 const mockContext = mock<IExecuteFunctions>();
 const mockNode = mock<INode>();
@@ -826,6 +829,283 @@ describe('toolsAgentExecute V3 - Execute Function Logic', () => {
 				'ai.agent.tool_calls.completed': 3,
 				'ai.agent.execution.succeeded': true,
 			}),
+		});
+	});
+
+	describe('ai.agent counts across rounds', () => {
+		const singleItemContext = {
+			items: [{ json: { text: 'test input' } }],
+			batchSize: 1,
+			delayBetweenBatches: 0,
+			needsFallback: false,
+			model: mock<BaseChatModel>(),
+			fallbackModel: null,
+			memory: undefined,
+		};
+
+		const toolAction = (id: string): ToolAction => ({
+			actionType: 'ExecutionNodeAction',
+			nodeName: 'Test Tool',
+			input: { id },
+			type: 'ai_tool',
+			id,
+			metadata: { itemIndex: 0 },
+		});
+
+		const actionResponse = (
+			action: ToolAction,
+		): EngineResponse<RequestResponseMetadata>['actionResponses'][number] => ({
+			action,
+			data: {
+				data: { ai_tool: [[{ json: { result: 'ok' } }]] },
+				executionTime: 0,
+				startTime: 0,
+				executionIndex: 0,
+				source: [],
+			},
+		});
+
+		const toolRequestBatch = (iterationCount: number, memoryHits = emptyMemoryHits) => ({
+			returnData: [],
+			request: {
+				actions: [toolAction(`call_${iterationCount}`)],
+				metadata: { previousRequests: [], iterationCount },
+			},
+			memoryHits,
+		});
+
+		const finalBatch = (memoryHits = emptyMemoryHits) => ({
+			returnData: [{ json: { output: 'final answer' }, pairedItem: { item: 0 } }],
+			request: undefined,
+			memoryHits,
+		});
+
+		const lastTracing = () => mockContext.setMetadata.mock.lastCall?.[0].tracing;
+
+		beforeEach(() => {
+			mockContext.getNodeParameter.mockImplementation((param, _i, defaultValue) => {
+				if (param === 'options.enableStreaming') return true;
+				if (param === 'options.autoSaveHighlightedData') return false;
+				return defaultValue;
+			});
+			vi.spyOn(helpers, 'buildExecutionContext').mockResolvedValue(singleItemContext);
+		});
+
+		it('should add up ai.agent counts across a tool round', async () => {
+			vi.spyOn(helpers, 'executeBatch')
+				.mockResolvedValueOnce(toolRequestBatch(1, { loads: 1, saves: 0 }))
+				.mockResolvedValueOnce(finalBatch({ loads: 1, saves: 1 }));
+
+			const request = (await toolsAgentExecute.call(
+				mockContext,
+			)) as EngineRequest<RequestResponseMetadata>;
+
+			expect(request.metadata.tracingTotals).toEqual({
+				toolCallsRequested: 1,
+				toolCallsCompleted: 0,
+				iterations: 1,
+				memoryLoads: 1,
+				memorySaves: 0,
+			});
+
+			await toolsAgentExecute.call(mockContext, {
+				actionResponses: [actionResponse(request.actions[0])],
+				metadata: request.metadata,
+			});
+
+			expect(mockContext.setMetadata).toHaveBeenLastCalledWith({
+				tracing: expect.objectContaining({
+					'ai.agent.tool_calls.requested': 1,
+					'ai.agent.tool_calls.completed': 1,
+					'ai.agent.iteration.count': 1,
+					'ai.agent.memory.loads': 2,
+					'ai.agent.memory.saves': 1,
+				}),
+			});
+		});
+
+		it('should add up ai.agent counts across two tool rounds', async () => {
+			vi.spyOn(helpers, 'executeBatch')
+				.mockResolvedValueOnce(toolRequestBatch(1))
+				.mockResolvedValueOnce(toolRequestBatch(2))
+				.mockResolvedValueOnce(finalBatch());
+
+			const first = (await toolsAgentExecute.call(
+				mockContext,
+			)) as EngineRequest<RequestResponseMetadata>;
+			const second = (await toolsAgentExecute.call(mockContext, {
+				actionResponses: [actionResponse(first.actions[0])],
+				metadata: { ...first.metadata, iterationCount: 1 },
+			})) as EngineRequest<RequestResponseMetadata>;
+			await toolsAgentExecute.call(mockContext, {
+				actionResponses: [actionResponse(second.actions[0])],
+				metadata: { ...second.metadata, iterationCount: 2 },
+			});
+
+			expect(lastTracing()).toEqual(
+				expect.objectContaining({
+					'ai.agent.tool_calls.requested': 2,
+					'ai.agent.tool_calls.completed': 2,
+					'ai.agent.iteration.count': 2,
+				}),
+			);
+		});
+
+		it('should write carried ai.agent counts when the final round throws', async () => {
+			vi.spyOn(helpers, 'executeBatch').mockRejectedValue(new Error('Max iterations reached'));
+
+			await expect(
+				toolsAgentExecute.call(mockContext, {
+					actionResponses: [actionResponse(toolAction('call_1'))],
+					metadata: {
+						iterationCount: 1,
+						tracingTotals: {
+							toolCallsRequested: 1,
+							toolCallsCompleted: 0,
+							iterations: 1,
+							memoryLoads: 0,
+							memorySaves: 0,
+						},
+					},
+				}),
+			).rejects.toThrow();
+
+			expect(mockContext.setMetadata).toHaveBeenLastCalledWith({
+				tracing: expect.objectContaining({
+					'ai.agent.tool_calls.requested': 1,
+					'ai.agent.tool_calls.completed': 1,
+					'ai.agent.iteration.count': 1,
+					'ai.agent.execution.succeeded': false,
+				}),
+			});
+		});
+
+		it('should count a repeated action response once', async () => {
+			vi.spyOn(helpers, 'executeBatch').mockResolvedValue(finalBatch());
+			const action = toolAction('call_1');
+
+			await toolsAgentExecute.call(mockContext, {
+				actionResponses: [actionResponse(action), actionResponse(action)],
+				metadata: { previousRequests: [] },
+			});
+
+			expect(lastTracing()).toEqual(
+				expect.objectContaining({ 'ai.agent.tool_calls.completed': 1 }),
+			);
+		});
+
+		it('should count two tool runs that share a tool call id', async () => {
+			vi.spyOn(helpers, 'executeBatch').mockResolvedValue(finalBatch());
+
+			await toolsAgentExecute.call(mockContext, {
+				actionResponses: [
+					actionResponse(toolAction('unknown')),
+					actionResponse(toolAction('unknown')),
+				],
+				metadata: { previousRequests: [] },
+			});
+
+			expect(lastTracing()).toEqual(
+				expect.objectContaining({ 'ai.agent.tool_calls.completed': 2 }),
+			);
+		});
+
+		it('should keep the carried iteration count when the response has none', async () => {
+			vi.spyOn(helpers, 'executeBatch').mockResolvedValue(finalBatch());
+
+			await toolsAgentExecute.call(mockContext, {
+				actionResponses: [],
+				metadata: {
+					previousRequests: [],
+					tracingTotals: {
+						toolCallsRequested: 2,
+						toolCallsCompleted: 1,
+						iterations: 2,
+						memoryLoads: 0,
+						memorySaves: 0,
+					},
+				},
+			});
+
+			expect(lastTracing()).toEqual(expect.objectContaining({ 'ai.agent.iteration.count': 2 }));
+		});
+
+		describe('with a Human-in-the-Loop approval', () => {
+			const hitlAction = (): ToolAction => ({
+				...toolAction('call_1'),
+				nodeName: 'Approval Node',
+				metadata: {
+					itemIndex: 0,
+					hitl: { gatedToolNodeName: 'Test Tool', toolName: 'test_tool', originalInput: {} },
+				},
+			});
+
+			const gatedToolAction = (): ToolAction => ({
+				...toolAction('call_1'),
+				metadata: { itemIndex: 0, parentNodeName: 'Approval Node' },
+			});
+
+			const gatedToolBatch = () => ({
+				returnData: [],
+				request: { actions: [gatedToolAction()], metadata: { previousRequests: [] } },
+				memoryHits: emptyMemoryHits,
+			});
+
+			it('should count one tool call that runs after an approval once', async () => {
+				const hitl = hitlAction();
+				vi.spyOn(helpers, 'executeBatch')
+					.mockResolvedValueOnce({
+						...toolRequestBatch(1),
+						request: { actions: [hitl], metadata: { previousRequests: [], iterationCount: 1 } },
+					})
+					.mockResolvedValueOnce(gatedToolBatch())
+					.mockResolvedValueOnce(finalBatch());
+
+				const first = (await toolsAgentExecute.call(
+					mockContext,
+				)) as EngineRequest<RequestResponseMetadata>;
+				const second = (await toolsAgentExecute.call(mockContext, {
+					actionResponses: [actionResponse(hitl)],
+					metadata: first.metadata,
+				})) as EngineRequest<RequestResponseMetadata>;
+				await toolsAgentExecute.call(mockContext, {
+					actionResponses: [actionResponse(second.actions[0])],
+					metadata: second.metadata,
+				});
+
+				expect(lastTracing()).toEqual(
+					expect.objectContaining({
+						'ai.agent.tool_calls.requested': 1,
+						'ai.agent.tool_calls.completed': 1,
+						'ai.agent.iteration.count': 1,
+					}),
+				);
+			});
+
+			it('should not count a denied tool call as completed', async () => {
+				const hitl = hitlAction();
+				vi.spyOn(helpers, 'executeBatch')
+					.mockResolvedValueOnce({
+						...toolRequestBatch(1),
+						request: { actions: [hitl], metadata: { previousRequests: [], iterationCount: 1 } },
+					})
+					.mockResolvedValueOnce(finalBatch());
+
+				const first = (await toolsAgentExecute.call(
+					mockContext,
+				)) as EngineRequest<RequestResponseMetadata>;
+				await toolsAgentExecute.call(mockContext, {
+					actionResponses: [actionResponse(hitl)],
+					metadata: first.metadata,
+				});
+
+				expect(lastTracing()).toEqual(
+					expect.objectContaining({
+						'ai.agent.tool_calls.requested': 1,
+						'ai.agent.tool_calls.completed': 0,
+					}),
+				);
+			});
 		});
 	});
 

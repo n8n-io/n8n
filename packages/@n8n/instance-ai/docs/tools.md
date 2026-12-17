@@ -15,14 +15,12 @@ live in `src/tools/tool-ids.ts`.
 
 ### Approval modes
 
-Each user picks an approval mode in the chat. Auto needs the PostHog flag
-`144_instance_ai_approval_modes`. Without it, every run is Manual and the chat
-shows no selector. With it, a user without a saved choice gets Auto. The judge
+Each user picks an approval mode in the chat: Manual or Auto. A user without a
+saved choice gets Auto. The judge
 uses `N8N_INSTANCE_AI_APPROVAL_JUDGE_MODEL`, or the utility model when that is
 empty or can't be resolved. The mode is stored in `user.settings.instanceAi.approvalMode` through
-`PUT /assistant/preferences`. Auto mode is not part of the Agent Builder: a
-thread that builds or edits an agent, or a message that attaches an agent,
-runs in Manual mode.
+`PUT /assistant/preferences`. Auto also applies in a thread that builds or edits
+an agent. Publishing an agent always shows the card.
 
 Every action passes two checks in order:
 
@@ -33,12 +31,16 @@ Every action passes two checks in order:
    permissions stricter. Manual keeps a user's MCP permissions as they are.
 2. **Mode.** An action set to Ask first suspends for approval. Manual shows the
    card. Auto reviews the suspension first, in `src/approval-review/`:
-   - fixed rules in `pending-approval.ts` decide first: actions that remove,
-     stop or replace something always show the card, small additions run, and
-     an MCP call too long for the judge to read in full shows the card;
+   - fixed rules in `pending-approval.ts` decide first through
+     `routeApproval`: some actions (for example, deleting a credential or a
+     data table) always show the card, small additions run, and an MCP call
+     too long for the judge to read in full shows the card;
    - every other plain approval, including web fetches, web searches and MCP
      tool calls, goes to the judge model, which approves or asks. An error or
-     a timeout shows the card.
+     a timeout shows the card. For a `custom/` model the prompt also states the
+     verdict format. When the endpoint rejects the request (status 400 or 422),
+     the judge asks once more without a response format and reads the verdict
+     from the text.
 
 Tools need no code for Auto mode. The wrapper in `approval-review.ts` calls a
 tool with a probe `suspend()` and, when the review approves, again with
@@ -64,12 +66,15 @@ message it sees only the end. `pnpm eval:approval-judge` measures the judge on
 a directory of cases (see the evaluations README).
 
 The trace of a run shows the mode as `approval_mode` in the metadata of its
-root run and its `agent: orchestrator` run: `manual`, `auto`, or `unavailable`
-when the flag is off. In Auto, each reviewed approval adds an `approval: review`
+root run and its `agent: orchestrator` run: `manual` or `auto`. In Auto, each
+reviewed approval adds an `approval: review`
 run to the trace, with the tag `approval-review`. Its metadata has `tool_name`,
 `approval_route` (`always-ask`, `low-risk` or `judge`), `approval_decision`
 (`approve` or `ask`), `approval_decided_by` (`rule` or `judge`),
-`approval_judge_failed`, and `tool_call_id` when the call has one. Its output
+`approval_judge_failed`, and `tool_call_id` when the call has one. A failed
+judge adds `approval_judge_failure_reason` (`timeout`, `stopped`,
+`invalid_output`, `http_error`, `network_error` or `unknown`) and, for
+`http_error`, `approval_judge_http_status`. Its output
 adds `approval_reason`. A decision that the judge model made also has its
 `llm: approval-judge` run. A review that failed before the model call has none.
 
@@ -406,8 +411,12 @@ There is deliberately **no `projectId`**: a build writes to the project the
 conversation is bound to, and nothing can redirect it. The field used to exist and
 the adapter ignored it, so a build could report a project it had not written to.
 
-**Returns**: `{ success, workflowId?, workflowName?, workItemId?, filePath, sourceHash?, folder?, remediation?, errors?, warnings? }`
+**Returns**: `{ success, workflowId?, workflowName?, workItemId?, filePath, sourceHash?, folder?, nodeVersionChanges?, nodeVersionChangesNote?, remediation?, errors?, warnings? }`
 — `folder` is `{ id, name, path }` when the workflow was created inside a folder.
+`nodeVersionChanges` has one entry for each node whose `typeVersion` changed in a successful save, when the save can compare the two versions (same node type, both versions installed).
+An entry lists the values that did not carry over, the defaults that changed and the values that the model mapped.
+Past the limits, `outcomesOmitted` counts the rows that are not listed.
+`nodeVersionChangesNote` comes with the list when the chat shows the list (the host sets `nodeVersionChangesShownInChat`). It tells the model not to repeat the list, which the chat shows under the save step, and to name the parameters whose values did not carry over, without their values. For a node with `outcomesOmitted`, the model tells the user to check that node.
 
 **Behavior**: Reads the source file from the runtime workspace, compiles
 TypeScript sources through the sandbox `tsx` runner or parses WorkflowJSON
@@ -566,8 +575,9 @@ workflow is configured correctly before suggesting the user run or publish it.
 
 ### `restore_workflow_version` *(conditional — requires license)*
 
-Restore a workflow to a previous version (overwrites current draft). HITL
-approval required. This does not publish the restored draft. A production rollback
+Restore a workflow to a previous version (overwrites current draft). When the
+action is set to Ask first, it suspends for approval, and the approval mode
+decides if the card shows. This does not publish the restored draft. A production rollback
 must also use the publish action and its normal approval flow.
 
 | Field | Type | Required | Description |
@@ -1417,7 +1427,7 @@ Copy stored files of the thread into `inputs/` of the sandbox workspace, so the
 agent can work on them with the workspace tools. The registry adds the tool only
 when the host sets `storedFiles` and `sandboxFiles` on the context and the
 turn has a workspace. Only the Assistant on the Agents runtime sets them. It
-sets `sandboxFiles` only when the instance flag `137_agent_sandbox_files`
+sets `sandboxFiles` only when the instance flag `170_assistant_sandbox_files`
 is on, and takes its byte cap from `N8N_AGENTS_FILES_MAX_IMPORT_MB`, like the
 `import_files` tool of project agents. When the tool is present, the
 `## Sandbox workspace` prompt section tells the model when to use it.
@@ -1454,7 +1464,7 @@ the label of the message that carried the file, and memory drops these labels
 when it compacts older messages. With this tool, the model can still find the
 files of earlier turns. The registry adds the tool only when the host sets
 `list` on `storedFiles`. The Assistant on the Agents runtime sets it only when
-the instance flag `137_agent_sandbox_files` is on. The host lists the files in
+the instance flag `170_assistant_sandbox_files` is on. The host lists the files in
 the same scope as `read`, so `parse-file` and `import-files` can read each
 listed file. The chat files list of the Assistant uses the same query. When the
 tool is present, the `## Sandbox workspace` prompt section names it.
