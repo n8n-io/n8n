@@ -340,7 +340,7 @@ catalogs:
     '@testing-library/vue': ^8.1.0
     '@vitejs/plugin-vue': ^6.0.8
     '@vue/compiler-dom': ^3.5.47
-    '@vue/language-core': ^3.3.11
+    '@vue/language-core': 3.3.12
     '@vue/test-utils': ^2.4.6
     '@vue/tsconfig': ^0.7.0
     '@vueuse/core': ^14.3.0
