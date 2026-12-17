@@ -112,11 +112,9 @@ const { isEnabled: isCredentialResolverEnabled } = useDynamicCredentials();
 const instanceRedactionFloor = ref<RedactionFloor>('off');
 // Stored redaction policy captured on open, before the floor-coercion watch can mutate it. (ENT-35)
 const originalRedactionPolicy = ref<WorkflowSettings.RedactionPolicy | undefined>(undefined);
-// Stored redaction rule settings captured on open, so that Save only sends a key that the
-// workflow already had or that the user set.
-const originalRedactionRules = ref<
-	Pick<IWorkflowSettings, 'redactionRules' | 'redactionRulesManual'>
->({});
+// Stored `redactionRulesManual` captured on open, so that Save only sends the key when the
+// workflow already had it or the user turned it on.
+const originalRedactionRulesManual = ref<boolean | undefined>(undefined);
 const canListCredentialResolvers = hasPermission(['rbac'], {
 	rbac: { scope: 'credentialResolver:list' },
 });
@@ -1050,6 +1048,19 @@ const convertToHMS = (num: number): ITimeoutHMS => {
 	return { hours: 0, minutes: 0, seconds: 0 };
 };
 
+const saveRedactionRules = async (redactionRules: WorkflowSettings.RedactionRule[]) => {
+	try {
+		await workflowsStore.updateWorkflow(workflowId.value, {
+			settings: { redactionRules },
+			expectedChecksum: workflowDocumentStore.value.checksum,
+		});
+		workflowDocumentStore.value.mergeSettings({ redactionRules });
+	} catch (error) {
+		toast.showError(error, i18n.baseText('workflowSettings.showError.saveSettings3.title'));
+		throw error;
+	}
+};
+
 const saveCustomTelemetryTags = async (customTelemetryTags: ICustomTelemetryTag[]) => {
 	try {
 		await workflowsStore.updateWorkflow(workflowId.value, {
@@ -1085,25 +1096,13 @@ function redactionPolicyToSave(): WorkflowSettings.RedactionPolicy | undefined {
 }
 
 /**
- * The redaction rules with trimmed values, without the rows that have no value. A key that
- * the workflow never had is `undefined`, so Save does not add it, unless the user set it.
- * A key that the workflow had is always sent: the backend merges settings, so an absent
- * key would keep the saved value.
+ * `undefined` for a workflow that never had the key and has the switch off, so Save does
+ * not add it. Otherwise always a boolean: the backend merges settings, so an absent key
+ * would keep the saved value. The rules themselves are saved by their own dialog.
  */
-function redactionRulesToSave(): Pick<
-	IWorkflowSettings,
-	'redactionRules' | 'redactionRulesManual'
-> {
-	const rules = (workflowSettings.value.redactionRules ?? [])
-		.map((rule) => ({ ...rule, value: rule.value.trim() }))
-		.filter((rule) => rule.value);
+function redactionRulesManualToSave(): boolean | undefined {
 	const manual = workflowSettings.value.redactionRulesManual === true;
-	const original = originalRedactionRules.value;
-	return {
-		redactionRules: rules.length > 0 || original.redactionRules !== undefined ? rules : undefined,
-		redactionRulesManual:
-			manual || original.redactionRulesManual !== undefined ? manual : undefined,
-	};
+	return manual || originalRedactionRulesManual.value !== undefined ? manual : undefined;
 }
 
 /** A copy of the settings as Save sends them, without the checks and messages of Save. */
@@ -1112,7 +1111,7 @@ function settingsToSave(): IWorkflowSettings {
 		...workflowSettings.value,
 		...(isRedactionSettingVisible.value && {
 			redactionPolicy: redactionPolicyToSave(),
-			...redactionRulesToSave(),
+			redactionRulesManual: redactionRulesManualToSave(),
 		}),
 	};
 }
@@ -1179,7 +1178,7 @@ const saveSettings = async (): Promise<boolean> => {
 
 	if (isRedactionSettingVisible.value) {
 		data.settings.redactionPolicy = redactionPolicyToSave();
-		Object.assign(data.settings, redactionRulesToSave());
+		data.settings.redactionRulesManual = redactionRulesManualToSave();
 	}
 
 	isLoading.value = true;
@@ -1396,10 +1395,7 @@ onMounted(async () => {
 	// Capture the stored redaction policy before the floor-coercion watch can mutate it,
 	// so save can preserve the user's own value for floor-locked channels. (ENT-35)
 	originalRedactionPolicy.value = workflowSettingsData.redactionPolicy;
-	originalRedactionRules.value = {
-		redactionRules: workflowSettingsData.redactionRules,
-		redactionRulesManual: workflowSettingsData.redactionRulesManual,
-	};
+	originalRedactionRulesManual.value = workflowSettingsData.redactionRulesManual;
 
 	// Fetch the instance redaction floor AFTER workflowSettings has been assigned, so
 	// the floor-coercion watch sees the loaded settings (not the initial empty object).
@@ -2237,11 +2233,34 @@ onBeforeUnmount(() => {
 								</N8nSettingsRow>
 								<WorkflowRedactionRules
 									v-model="workflowSettings.redactionRules"
-									v-model:manual="workflowSettings.redactionRulesManual"
 									:layout="rowLayout"
-									:disabled="!isDataRedactionLicensed || isWorkflowSettingsReadOnly"
+									:is-read-only="!isDataRedactionLicensed || isWorkflowSettingsReadOnly"
+									:save-rules="saveRedactionRules"
 									@validity-change="hasRedactionRuleErrors = $event"
 								/>
+								<N8nSettingsRow v-bind="rowProps">
+									<template #info>
+										<WorkflowSettingsRowTitle
+											:title="i18n.baseText('workflowSettings.redactionRules.manual')"
+											:tooltip="i18n.baseText('workflowSettings.redactionRules.manual.tooltip')"
+											:disabled="!isDataRedactionLicensed || isWorkflowSettingsReadOnly"
+										/>
+									</template>
+									<template #action>
+										<div :class="$style.control">
+											<N8nSwitch
+												size="large"
+												:disabled="!isDataRedactionLicensed || isWorkflowSettingsReadOnly"
+												:aria-label="i18n.baseText('workflowSettings.redactionRules.manual')"
+												:model-value="workflowSettings.redactionRulesManual === true"
+												data-test-id="workflow-settings-redaction-rules-manual"
+												@update:model-value="
+													workflowSettings.redactionRulesManual = $event === true
+												"
+											/>
+										</div>
+									</template>
+								</N8nSettingsRow>
 							</template>
 						</N8nSettingsRowGroup>
 					</N8nSettingsSection>
