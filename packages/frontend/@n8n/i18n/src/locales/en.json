@@ -6282,7 +6282,7 @@
 	"settings.promotions.environment.form.remoteUrl.hint": "SSH key providers take ssh://… or [user{'@'}]host:path. Username and password providers take an https:// URL.",
 	"settings.promotions.environment.form.branch": "Branch",
 	"settings.promotions.environment.form.createBranch.git": "Push to a new branch",
-	"settings.promotions.environment.form.createBranch.git.description": "Someone has to merge the branch before the changes get promoted.",
+	"settings.promotions.environment.form.createBranch.git.description": "The promotion will be completed once the branch is merged.",
 	"settings.promotions.environment.form.createBranch.gitlab": "Require review before promoting",
 	"settings.promotions.environment.form.createBranch.gitlab.description": "Someone has to approve the changes before they get promoted.",
 	"settings.promotions.environment.form.createBranch.locked": "On for every GitLab environment, because Require approval is set to Always required in Promotion reviews.",
