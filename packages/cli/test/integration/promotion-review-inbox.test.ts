@@ -935,6 +935,26 @@ describe('Promotion reviews in the Inbox', () => {
 			expect((await close(await createAdmin(), uuidv7())).status).toBe(404);
 		});
 
+		it('lets a project editor close the review of another member, and hides the review from a project viewer', async () => {
+			const project = await createTeamProject('A', owner);
+			const reviewId = await insertReview(1, { projectId: project.id });
+			gitlab({ 1: { state: 'opened' } });
+			const editor = await createMember();
+			await linkUserToProject(editor, project, 'project:editor');
+			const viewer = await createMember();
+			await linkUserToProject(viewer, project, 'project:viewer');
+
+			expect((await approve(viewer, reviewId)).status).toBe(404);
+			expect((await close(viewer, reviewId)).status).toBe(404);
+			expect((await inbox(editor, { state: 'open' })).body.data.data).toEqual([
+				expect.objectContaining({ id: reviewId, viewerApproval: 'allowed', viewerCanClose: true }),
+			]);
+
+			const closed = await close(editor, reviewId);
+			expect(closed.status, closed.text).toBe(200);
+			expect(await stateOf(reviewId)).toBe('closed');
+		});
+
 		it.each(['merged', 'closed'] as const)(
 			'records a merge request that already %s on GitLab, and refuses the close',
 			async (state) => {

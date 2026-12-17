@@ -282,7 +282,7 @@ describe('promotion-settings', () => {
 			updatePromotionSettings,
 		} as unknown as N8nClient);
 
-		await expect(command.run()).rejects.toThrow('Pass at least one of');
+		await expect(command.run()).rejects.toThrow('Pass --require-approval');
 		expect(updatePromotionSettings).not.toHaveBeenCalled();
 	});
 });

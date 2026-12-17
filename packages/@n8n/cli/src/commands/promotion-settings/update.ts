@@ -24,7 +24,7 @@ export default class PromotionSettingsUpdate extends BaseCommand {
 			requireApproval: flags['require-approval'],
 		};
 		if (Object.values(changes).every((value) => value === undefined)) {
-			this.error('Pass at least one of --require-approval');
+			this.error('Pass --require-approval');
 		}
 		await this.execute(async () => {
 			// The API keeps the value of a setting that the request leaves out.
