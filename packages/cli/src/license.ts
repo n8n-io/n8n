@@ -14,8 +14,8 @@ import { SettingsRepository } from '@n8n/db';
 import { OnPubSubEvent, OnShutdown } from '@n8n/decorators';
 import { Container, Service } from '@n8n/di';
 import { ensureError } from '@n8n/utils/errors/ensure-error';
-import type { TEntitlement, TLicenseBlock } from '@n8n_io/license-sdk';
-import { LicenseManager } from '@n8n_io/license-sdk';
+import type { RenewalErrorKind, TEntitlement, TLicenseBlock } from '@n8n_io/license-sdk';
+import { getRenewalErrorKind, LicenseManager } from '@n8n_io/license-sdk';
 import { InstanceSettings } from 'n8n-core';
 
 import { LicenseMetricsService } from '@/metrics/license-metrics.service';
@@ -64,7 +64,7 @@ const EMPTY_RENEWAL_HEALTH: PersistedRenewalHealth = {
 };
 
 type LicenseRefreshCallback = (cert: string) => void;
-type LicenseRenewalFailureCallback = () => void;
+type LicenseRenewalFailureCallback = (kind: RenewalErrorKind | undefined) => void;
 
 /** A free add-on that can be activated next to a paid plan. Lowercased, as the frontend compares it. */
 const REGISTERED_COMMUNITY_PLAN_NAME = 'registered community';
@@ -299,10 +299,10 @@ export class License implements LicenseProvider {
 		};
 	}
 
-	private notifyRenewalFailureCallbacks(): void {
+	private notifyRenewalFailureCallbacks(kind: RenewalErrorKind | undefined): void {
 		for (const onFailure of this.renewalFailureCallbacks) {
 			try {
-				onFailure();
+				onFailure(kind);
 			} catch (error) {
 				this.logger.error('Error in license renewal failure callback', { error });
 			}
@@ -388,7 +388,7 @@ export class License implements LicenseProvider {
 		}
 
 		await this.savePersistedRenewalHealth(next);
-		this.notifyRenewalFailureCallbacks();
+		this.notifyRenewalFailureCallbacks(getRenewalErrorKind(error));
 	}
 
 	private async recordRenewalSuccess(attemptAt: Date): Promise<void> {

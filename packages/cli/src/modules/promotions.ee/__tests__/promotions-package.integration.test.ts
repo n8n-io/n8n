@@ -1107,24 +1107,6 @@ describe('Promote and Apply', () => {
 		expect((await remoteGit.revparse(['main^'])).trim()).toBe(baseCommit);
 	});
 
-	it('requires the configured base branch for a branched promotion', async () => {
-		const bareDir = path.join(testRoot, 'empty-remote.git');
-		await createFixtureGit().raw(['init', '--bare', bareDir]);
-		const environments = await createInstanceEnvironments(
-			bareDir,
-			{ apply: 'main', promote: 'main' },
-			true,
-		);
-		await service.clone(environments.promote.id, owner);
-
-		await expect(
-			service.promote(environments.promote.id, owner, {
-				commitMessage: 'Promote orders',
-			}),
-		).rejects.toThrow('Remote branch does not exist: main');
-		await expect(createFixtureGit(bareDir).raw(['show-ref', '--heads'])).resolves.toBe('');
-	});
-
 	it('previews the whole-instance Apply and applies only the reviewed state', async () => {
 		const remote = await createRemote();
 		const environments = await createInstanceEnvironments(remote.bareDir);

@@ -27,6 +27,10 @@ const api = vi.hoisted(() => ({
 	updateMcpServer: vi.fn(),
 	deleteMcpServer: vi.fn(),
 	listMcpServerConnections: vi.fn(),
+	listMcpServerVersions: vi.fn(),
+	listMcpServerPublishEvents: vi.fn(),
+	nameMcpServerVersion: vi.fn(),
+	restoreMcpServerVersion: vi.fn(),
 	listMcpServerToolCalls: vi.fn(),
 	checkMcpServerSlug: vi.fn(),
 }));
@@ -64,8 +68,15 @@ const server: McpServerDetailResponse = {
 	project: { name: 'Marketing', type: 'team' },
 	name: 'Sales tools',
 	slug: 'sales-tools',
+	publishedSlug: 'sales-tools',
 	description: 'Pipeline numbers',
 	draftVersionId: '0198a7a4-0000-7000-8000-00000000d1af',
+	publishState: {
+		status: 'published',
+		hasPendingChanges: true,
+		publishedVersionNumber: 2,
+		draftVersionId: '0198a7a4-0000-7000-8000-00000000d1af',
+	},
 	createdAt: '2026-11-24T10:00:00.000Z',
 	updatedAt: '2026-11-24T10:00:00.000Z',
 	tools: [
@@ -79,6 +90,7 @@ const server: McpServerDetailResponse = {
 			draftSource: 'ai',
 			position: 0,
 			brokenReason: null,
+			unpublishedChange: null,
 			createdAt: '2026-11-24T10:00:00.000Z',
 			updatedAt: '2026-11-24T10:00:00.000Z',
 		},
@@ -92,15 +104,17 @@ const BUILDER: Scope[] = [
 	'mcpServer:list',
 	'mcpServer:update',
 	'mcpServer:delete',
+	'mcpServer:publish',
 ];
 const VIEWER: Scope[] = ['mcpServer:read', 'mcpServer:list'];
 
 // The Contents tab loads the tools. Its own test covers it.
 const McpServerContentsTabStub = defineComponent({
 	props: ['assistantAvailable', 'refreshKey'],
-	emits: ['build-with-assistant', 'tools-changed'],
+	emits: ['build-with-assistant', 'tools-changed', 'draft-changed'],
 	template: `<div data-test-id="mcp-server-contents" :data-refresh-key="refreshKey">
 		<button data-test-id="stub-add-tool" type="button" @click="$emit('tools-changed', 1)" />
+		<button data-test-id="stub-draft-changed" type="button" @click="$emit('draft-changed')" />
 		<button
 			v-if="assistantAvailable"
 			data-test-id="stub-build"
@@ -110,10 +124,30 @@ const McpServerContentsTabStub = defineComponent({
 	</div>`,
 });
 
+const publishedServer: McpServerDetailResponse = {
+	...server,
+	publishState: { ...server.publishState, hasPendingChanges: false, publishedVersionNumber: 3 },
+};
+
+// The publish dialog loads the changes and publishes. Its own test covers it.
+const McpServerPublishDialogStub = defineComponent({
+	props: ['open', 'projectId', 'serverId'],
+	emits: ['update:open', 'published'],
+	setup: () => ({ publishedServer }),
+	template: `<div v-if="open" data-test-id="stub-publish-dialog" :data-server-id="serverId">
+		<button
+			data-test-id="stub-publish-done"
+			type="button"
+			@click="$emit('published', publishedServer); $emit('update:open', false)"
+		/>
+	</div>`,
+});
+
 const renderComponent = createComponentRenderer(McpServerView, {
 	global: {
 		stubs: {
 			McpServerContentsTab: McpServerContentsTabStub,
+			McpServerPublishDialog: McpServerPublishDialogStub,
 		},
 	},
 });
@@ -155,6 +189,7 @@ describe('McpServerView', () => {
 			{
 				...server,
 				toolCount: server.tools.length,
+				fileCount: 0,
 				connectionCount: 0,
 			} satisfies McpServerListItem,
 		]);
@@ -607,6 +642,7 @@ describe('McpServerView', () => {
 				name: 'Support desk',
 				slug: 'support-desk',
 				toolCount: 1,
+				fileCount: 0,
 				connectionCount: 0,
 			};
 			const thirdServer: McpServerListItem = {
@@ -615,10 +651,11 @@ describe('McpServerView', () => {
 				name: 'Revenue ops',
 				slug: 'revenue-ops',
 				toolCount: 1,
+				fileCount: 0,
 				connectionCount: 0,
 			};
 			api.listMcpServers.mockResolvedValue([
-				{ ...server, toolCount: 1, connectionCount: 0 },
+				{ ...server, toolCount: 1, fileCount: 0, connectionCount: 0 },
 				otherServer,
 				thirdServer,
 			]);
@@ -789,7 +826,7 @@ describe('McpServerView', () => {
 			expect(await screen.findByTestId('rename-mcp-server-dialog')).toBeInTheDocument();
 		});
 
-		it('changes the URL from the rename dialog, updates the server URL, and reloads connections', async () => {
+		it('changes the URL from the rename dialog, keeps the published URL to copy, and reloads connections', async () => {
 			await renderPage();
 
 			await openMenuItem('Rename');
@@ -826,13 +863,21 @@ describe('McpServerView', () => {
 			await waitFor(() =>
 				expect(screen.queryByTestId('rename-mcp-server-dialog')).not.toBeInTheDocument(),
 			);
+			// The new URL waits for the publish, so the copied URL is still the one that works.
 			await openMenuItem('Copy server URL');
-			expect(copy).toHaveBeenLastCalledWith('http://localhost:5678/mcp-servers/revenue-tools');
+			expect(copy).toHaveBeenLastCalledWith('http://localhost:5678/mcp-servers/sales-tools');
 			// Mount load + dialog open refresh + post-change reload.
 			expect(api.listMcpServerConnections).toHaveBeenCalledTimes(3);
 		});
 
 		it('does not let an earlier slow refresh overwrite a newly saved URL', async () => {
+			// A server that was never published shows the URL of its draft.
+			const draftOnly = { ...server, publishedSlug: null };
+			api.getMcpServer.mockResolvedValue(draftOnly);
+			api.updateMcpServer.mockImplementation(async (_ctx, _projectId, _serverId, body) => ({
+				...draftOnly,
+				...body,
+			}));
 			provideAssistant();
 			capabilityRegistry.provide(capabilities.projectPermissions, {
 				scopesFor: () => BUILDER,
@@ -878,7 +923,7 @@ describe('McpServerView', () => {
 			);
 
 			// The GET started before the save resolves later with the old slug.
-			resolveSlowLoad({ ...server, slug: 'sales-tools' });
+			resolveSlowLoad({ ...draftOnly, slug: 'sales-tools' });
 			// Wait for refresh() to finish its post-load connections call and flush Vue updates.
 			await waitFor(() => expect(api.listMcpServerConnections).toHaveBeenCalledTimes(4));
 			await new Promise((resolve) => setTimeout(resolve, 0));
@@ -888,6 +933,9 @@ describe('McpServerView', () => {
 		});
 
 		it('keeps the dialog-open slug as a consistent baseline if the page reloads while open', async () => {
+			// A server that was never published shows the URL of its draft.
+			const draftOnly = { ...server, publishedSlug: null };
+			api.getMcpServer.mockResolvedValue(draftOnly);
 			provideAssistant();
 			capabilityRegistry.provide(capabilities.projectPermissions, {
 				scopesFor: () => BUILDER,
@@ -916,7 +964,7 @@ describe('McpServerView', () => {
 			const nameInput = screen.getByTestId('rename-mcp-server-name');
 
 			// The page reloads in the background with a newer slug while the dialog is open.
-			api.getMcpServer.mockResolvedValueOnce({ ...server, slug: 'marketing-tools' });
+			api.getMcpServer.mockResolvedValueOnce({ ...draftOnly, slug: 'marketing-tools' });
 			await fireEvent.click(screen.getByTestId('trigger-refresh'));
 			await waitFor(() => expect(api.listMcpServerConnections).toHaveBeenCalledTimes(3));
 
@@ -1404,6 +1452,262 @@ describe('McpServerView', () => {
 			await screen.findByTestId('mcp-server-not-found');
 			// The connections call would answer 404 too and show a second error toast.
 			expect(api.listMcpServerConnections).not.toHaveBeenCalled();
+		});
+	});
+
+	describe('version history', () => {
+		const version = {
+			id: 'abcdef01-1234',
+			// eslint-disable-next-line id-denylist -- The API uses this field for the version number.
+			number: 2,
+			labelName: 'Sales release',
+			labelDescription: 'Added pipeline numbers',
+			author: 'Sam',
+			createdAt: '2026-11-23T10:00:00.000Z',
+			isDraft: false,
+			isPublished: true,
+		};
+		const draft = {
+			...version,
+			id: server.draftVersionId,
+			// eslint-disable-next-line id-denylist -- Drafts have no version number.
+			number: null,
+			labelName: null,
+			labelDescription: null,
+			author: 'Jo',
+			isDraft: true,
+			isPublished: false,
+		};
+
+		async function openHistory(label = 'Version history') {
+			await userEvent.click(screen.getByRole('button', { name: 'Publish options' }));
+			await userEvent.click(await screen.findByText(label));
+		}
+
+		beforeEach(() => {
+			api.listMcpServerVersions.mockResolvedValue({
+				items: [{ ...draft }, { ...version }],
+				total: 2,
+			});
+		});
+
+		it('opens the timeline for viewers and pages each tab separately', async () => {
+			const event = {
+				...version,
+				versionId: version.id,
+				event: 'published',
+			};
+			api.listMcpServerPublishEvents
+				.mockResolvedValueOnce({
+					items: [{ ...event, id: 2, event: 'unpublished', author: 'Jo' }],
+					total: 2,
+				})
+				.mockResolvedValueOnce({ items: [{ ...event, id: 1 }], total: 2 });
+			api.listMcpServerVersions
+				.mockResolvedValueOnce({ items: [draft], total: 3 })
+				.mockResolvedValueOnce({
+					items: [
+						{ ...version, labelName: null },
+						{ ...draft, id: '12345678-90ab', isDraft: false },
+					],
+					total: 3,
+				});
+			await renderPage(VIEWER);
+			await openHistory('View timeline');
+			const panel = within(await screen.findByRole('complementary', { name: 'Version history' }));
+			expect(await panel.findByRole('listitem')).toHaveTextContent(/Unpublished.*Jo/);
+			await userEvent.click(panel.getByText('Load more'));
+			expect(api.listMcpServerPublishEvents).toHaveBeenLastCalledWith(
+				expect.anything(),
+				server.projectId,
+				server.id,
+				1,
+			);
+			expect(panel.getAllByRole('listitem')[1]).toHaveTextContent(/Published v2.*Sam/);
+			expect(panel.queryByText('Load more')).not.toBeInTheDocument();
+
+			await userEvent.click(panel.getByRole('tab', { name: 'History' }));
+			expect(api.listMcpServerVersions).toHaveBeenCalledWith(
+				expect.anything(),
+				server.projectId,
+				server.id,
+				0,
+			);
+			await userEvent.click(await panel.findByText('Load more'));
+			expect(api.listMcpServerVersions).toHaveBeenLastCalledWith(
+				expect.anything(),
+				server.projectId,
+				server.id,
+				1,
+			);
+			expect(panel.getAllByRole('listitem')).toHaveLength(3);
+			expect(panel.getByText('v2')).toBeVisible();
+			expect(panel.getByText('Version 12345678')).toBeVisible();
+			expect(panel.queryByText('Load more')).not.toBeInTheDocument();
+		});
+
+		it('shows the label when the current draft is also the published version', async () => {
+			api.listMcpServerVersions.mockResolvedValueOnce({
+				items: [{ ...version, isDraft: true }],
+				total: 1,
+			});
+			await renderPage(VIEWER);
+			await openHistory();
+			const panel = within(await screen.findByRole('complementary', { name: 'Version history' }));
+			const row = await panel.findByRole('listitem');
+			expect(row).toHaveTextContent('Current draft');
+			expect(row).toHaveTextContent('Currently published');
+			expect(row).toHaveTextContent('Sales release');
+		});
+
+		it('lets an editor change a version name and description without publishing', async () => {
+			await renderPage([...VIEWER, 'mcpServer:update']);
+			await openHistory();
+			await userEvent.click(await screen.findByRole('button', { name: 'Version actions' }));
+			expect(screen.queryByText('Publish version')).not.toBeInTheDocument();
+			await userEvent.click(await screen.findByText('Name version'));
+			const dialog = within(await screen.findByRole('dialog', { name: 'Name version' }));
+			const name = dialog.getByDisplayValue('Sales release');
+			const description = dialog.getByDisplayValue('Added pipeline numbers');
+			await userEvent.clear(name);
+			await userEvent.type(name, '   ');
+			await userEvent.click(dialog.getByRole('button', { name: 'Save' }));
+			expect(name).toHaveFocus();
+			expect(name).toHaveAttribute('aria-invalid', 'true');
+			expect(name).toHaveAccessibleDescription('Enter a version name');
+			expect(api.nameMcpServerVersion).not.toHaveBeenCalled();
+			await userEvent.type(name, '  Initial release ');
+			expect(name).not.toHaveAttribute('aria-invalid');
+			expect(dialog.queryByText('Enter a version name')).not.toBeInTheDocument();
+			await userEvent.clear(description);
+			await userEvent.type(description, ' Added tools ');
+			await userEvent.click(dialog.getByRole('button', { name: 'Save' }));
+
+			expect(api.nameMcpServerVersion).toHaveBeenCalledWith(
+				expect.anything(),
+				server.projectId,
+				server.id,
+				version.id,
+				{ versionName: 'Initial release', description: 'Added tools' },
+			);
+			expect(await screen.findByText('Initial release')).toBeVisible();
+			expect(screen.getByText('Added tools')).toBeVisible();
+		});
+
+		it('confirms the restore of an older version and refreshes the server and tools', async () => {
+			const restored = { ...server, name: 'Previous name', draftVersionId: 'new-draft' };
+			api.restoreMcpServerVersion.mockResolvedValue(restored);
+			await renderPage();
+			await openHistory();
+			const panel = within(await screen.findByRole('complementary', { name: 'Version history' }));
+			const [current, live] = await panel.findAllByRole('listitem');
+			expect(within(current).queryByRole('button')).not.toBeInTheDocument();
+			await userEvent.click(within(live).getByRole('button', { name: 'Version actions' }));
+			await userEvent.click(await screen.findByText('Restore version'));
+			expect(api.restoreMcpServerVersion).not.toHaveBeenCalled();
+			const dialog = within(await screen.findByRole('dialog', { name: 'Restore Sales release?' }));
+			await userEvent.click(dialog.getByRole('button', { name: 'Restore version' }));
+
+			expect(api.restoreMcpServerVersion).toHaveBeenCalledWith(
+				expect.anything(),
+				server.projectId,
+				server.id,
+				version.id,
+				{ draftVersionId: server.draftVersionId },
+			);
+			expect(await screen.findByRole('heading', { name: 'Previous name' })).toBeVisible();
+			expect(screen.getByTestId('mcp-server-contents')).toHaveAttribute('data-refresh-key', '1');
+			expect(screen.queryByText('Current draft')).not.toBeInTheDocument();
+		});
+
+		it('shows viewers the draft first and published details without version actions', async () => {
+			await renderPage(VIEWER);
+			await openHistory();
+
+			const panel = within(await screen.findByRole('complementary', { name: 'Version history' }));
+			const [current, live] = await panel.findAllByRole('listitem');
+			expect(current).toHaveTextContent('Current draft');
+			expect(current).toHaveTextContent('Version 0198a7a4');
+			expect(current).toHaveTextContent('Jo');
+			expect(live).toHaveTextContent('Sales release');
+			expect(live).toHaveTextContent('v2');
+			expect(live).toHaveTextContent('Currently published');
+			expect(live).toHaveTextContent('Added pipeline numbers');
+			expect(live).toHaveTextContent('Sam');
+			expect(live.querySelector('time')).toHaveAttribute('datetime', version.createdAt);
+			expect(panel.queryByRole('button', { name: 'Version actions' })).not.toBeInTheDocument();
+			await userEvent.click(panel.getByRole('button', { name: 'Close' }));
+			expect(screen.queryByText('Current draft')).not.toBeInTheDocument();
+		});
+	});
+
+	describe('publish', () => {
+		it('shows "Publish" with a dot when the draft has changes', async () => {
+			await renderPage();
+
+			expect(screen.getByTestId('mcp-server-publish-button')).toHaveTextContent(/^\s*Publish\s*$/);
+			expect(screen.getByTestId('mcp-server-publish-indicator')).toHaveAttribute(
+				'data-state',
+				'changes',
+			);
+		});
+
+		it('shows "Published" when the draft has no changes', async () => {
+			api.getMcpServer.mockResolvedValue(publishedServer);
+			await renderPage();
+
+			expect(screen.getByTestId('mcp-server-publish-button')).toHaveTextContent('Published');
+			expect(screen.getByTestId('mcp-server-publish-button')).toBeDisabled();
+		});
+
+		it('disables "Publish" for a user without the publish scope', async () => {
+			await renderPage(VIEWER);
+
+			expect(screen.getByTestId('mcp-server-publish-button')).toHaveAttribute(
+				'aria-disabled',
+				'true',
+			);
+		});
+
+		it('opens the publish dialog, then shows the toast and refreshes the page after a publish', async () => {
+			await renderPage();
+			const contents = screen.getByTestId('mcp-server-contents');
+			const refreshKey = contents.getAttribute('data-refresh-key');
+
+			await userEvent.click(screen.getByTestId('mcp-server-publish-button'));
+			expect(await screen.findByTestId('stub-publish-dialog')).toHaveAttribute(
+				'data-server-id',
+				server.id,
+			);
+			await userEvent.click(screen.getByTestId('stub-publish-done'));
+
+			expect(toast.showMessage).toHaveBeenCalledWith({ type: 'success', title: 'Published v3' });
+			await waitFor(() =>
+				expect(screen.getByTestId('mcp-server-publish-button')).toHaveTextContent('Published'),
+			);
+			expect(screen.getByTestId('mcp-server-contents').getAttribute('data-refresh-key')).not.toBe(
+				refreshKey,
+			);
+			expect(screen.queryByTestId('stub-publish-dialog')).not.toBeInTheDocument();
+		});
+
+		it('loads the publish state again when a tool change moves the draft', async () => {
+			api.getMcpServer.mockResolvedValueOnce(publishedServer);
+			await renderPage();
+			expect(screen.getByTestId('mcp-server-publish-button')).toHaveTextContent('Published');
+
+			api.getMcpServer.mockResolvedValueOnce(server);
+			await userEvent.click(screen.getByTestId('stub-draft-changed'));
+
+			await waitFor(() =>
+				expect(screen.getByTestId('mcp-server-publish-button')).toHaveTextContent(
+					/^\s*Publish\s*$/,
+				),
+			);
+			expect(screen.getByTestId('mcp-server-publish-indicator')).toHaveAttribute(
+				'data-state',
+				'changes',
+			);
 		});
 	});
 });

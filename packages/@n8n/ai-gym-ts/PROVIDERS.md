@@ -61,8 +61,9 @@ export const jiraProvider: ProviderDefinition = {
 - `n8n.credentialTypes` names the credential types the service stands in for. Set
   `signingSecretField` when the trigger node checks a signature (for example `signatureSecret`
   of `slackApi`): the test chat fills that field with the secret of the tenant.
-- `sharedHostDefault: true` makes a service answer a host that several services share, whatever
-  the node. Use it only when its token is valid for each API on that host.
+- `sharedHostDefault: true` makes a service answer a host that several services share, when the
+  service of the node does not serve that host or is not in scope. Use it only when its token is
+  valid for each API on that host.
 - `version`: a Gym keeps the saved records of another version, or of a provider it does not
   have, as they are, and does not serve that provider in the tenant.
 
