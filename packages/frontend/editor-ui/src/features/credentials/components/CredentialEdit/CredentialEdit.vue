@@ -1034,7 +1034,6 @@ async function persistCredential(): Promise<
 
 	if (credential) {
 		credentialId.value = credential.id;
-		credentialsStore.pendingListRefresh = true;
 		// The save response omits the encrypted `data` (see credentials.controller.ts),
 		// but we know it now matches what we just persisted. Keep it as the baseline so
 		// the next shared-field diff doesn't compare against an empty object and
@@ -1371,7 +1370,7 @@ async function oAuthCredentialAuthorize() {
 	if (isSaving.value || loading.value || savedCredentialNeedsLoad.value) return;
 	let url;
 
-	credentialsStore.pendingListRefresh = true;
+	credentialsStore.pendingOAuthRefresh = true;
 
 	const oauthPopup = openOAuthPopup();
 	if (!oauthPopup) {

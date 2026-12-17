@@ -13,8 +13,7 @@ import { mockedStore } from '@/__tests__/utils';
 import { waitFor, within, fireEvent } from '@testing-library/vue';
 import userEvent from '@testing-library/user-event';
 import { STORES } from '@n8n/stores';
-import { useModalsStore } from '@n8n/stores/modals.store';
-import { CREDENTIAL_EDIT_MODAL_KEY, CREDENTIAL_SELECT_MODAL_KEY } from '../credentials.constants';
+import { CREDENTIAL_SELECT_MODAL_KEY } from '../credentials.constants';
 import { VIEWS } from '@n8n/frontend-constants/views';
 import { useProjectsStore } from '@/features/collaboration/projects/projects.store';
 import { ProjectTypes } from '@/features/collaboration/projects/projects.types';
@@ -420,24 +419,6 @@ describe('CredentialsView', () => {
 			await fireEvent.click(getByTestId('resources-list-filters-trigger'));
 			await fireEvent.click(getByTestId('credential-filter-setup-needed'));
 			await waitFor(() => expect(getAllByTestId('resources-list-item').length).toBe(2));
-		});
-
-		it('refetches the list when the credential modal closes after a save, so the badge follows the server', async () => {
-			const credentialsStore = mockedStore(useCredentialsStore);
-			const modalsStore = useModalsStore();
-			renderComponent();
-			await flushPromises();
-			credentialsStore.fetchAllCredentials.mockClear();
-
-			modalsStore.modalStack = [CREDENTIAL_EDIT_MODAL_KEY];
-			modalsStore.modalStack = [];
-			expect(credentialsStore.fetchAllCredentials).not.toHaveBeenCalled();
-
-			modalsStore.modalStack = [CREDENTIAL_EDIT_MODAL_KEY];
-			credentialsStore.pendingListRefresh = true;
-			modalsStore.modalStack = [];
-			expect(credentialsStore.fetchAllCredentials).toHaveBeenCalledTimes(1);
-			expect(credentialsStore.pendingListRefresh).toBe(false);
 		});
 
 		// Regression tests for IAM-1646: search must narrow active filters rather than bypass them.
