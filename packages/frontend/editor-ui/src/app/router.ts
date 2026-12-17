@@ -40,7 +40,6 @@ import {
 	FORCE_FIRST_WORKFLOW_ROUTE_NAME,
 } from '@/experiments/forceFirstWorkflow/constants';
 import { useForceFirstWorkflowStore } from '@/experiments/forceFirstWorkflow/stores/forceFirstWorkflow.store';
-import { isSampleMode } from '@/experiments/forceFirstWorkflow/workflows/sampleMode';
 // EOF Experiment cleanup
 import { PROMOTIONS_SETTINGS_VIEW } from '@n8n/frontend-module-promotions';
 import { usePromotionsEnabled } from '@/features/shared/promotions/usePromotionsEnabled';
@@ -206,10 +205,6 @@ export const routes: RouteRecordRaw[] = [
 				// EOF Experiment cleanup
 				return next({ name: INSTANCE_AI_VIEW });
 			}
-			// Experiment cleanup (151_force_first_workflow)
-			// Local development only: the sample mode reaches the flow without an assistant.
-			if (isSampleMode()) return next({ path: FORCE_FIRST_WORKFLOW_ROUTE });
-			// EOF Experiment cleanup
 			next('/home/workflows');
 		},
 		meta: {

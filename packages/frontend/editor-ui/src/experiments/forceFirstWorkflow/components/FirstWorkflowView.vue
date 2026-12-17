@@ -56,10 +56,6 @@ import {
 	usesAi,
 } from '@/experiments/forceFirstWorkflow/workflows/dailyInboxDigest';
 import { forgetDraftId, openDraft } from '@/experiments/forceFirstWorkflow/workflows/draftWorkflow';
-import {
-	isSampleMode,
-	SAMPLE_CREDENTIAL,
-} from '@/experiments/forceFirstWorkflow/workflows/sampleMode';
 import FirstWorkflowCanvas from './FirstWorkflowCanvas.vue';
 import FirstWorkflowChannelCard from './FirstWorkflowChannelCard.vue';
 import FirstWorkflowConnectCard from './FirstWorkflowConnectCard.vue';
@@ -174,15 +170,11 @@ const shownSteps = computed(() => {
 	return steps;
 });
 
-// Local development only: the accounts are sample ones, so the flow runs without a sign-in.
-const useSampleNodes = isSampleMode();
-
 const buildWorkflow = () =>
 	buildDailyInboxDigestWorkflow(
 		{
 			...digestOptions.value,
 			shownSteps: shownSteps.value,
-			useSampleNodes,
 			placeholderRead: !answers.value.provider,
 		},
 		nodeNames.value,
@@ -790,9 +782,8 @@ async function onConnected(credential: Pick<ICredentialsResponse, 'id' | 'name'>
 
 	await syncCanvas();
 
-	// The connection shows as done in place. Next is where the digest goes in Slack, or the test. A
-	// sample Slack account has no channels or people to list.
-	if (isSlack && !useSampleNodes) askSlackKind();
+	// The connection shows as done in place. Next is where the digest goes in Slack, or the test.
+	if (isSlack) askSlackKind();
 	else finishConnecting();
 }
 
@@ -820,11 +811,6 @@ function skipSlackTarget() {
 
 /** The sign-in popup has to open from the click, so nothing awaits before the OAuth flow starts. */
 async function connectSelected() {
-	if (useSampleNodes) {
-		await onConnected(SAMPLE_CREDENTIAL);
-		return;
-	}
-
 	const credentialType = connectCredentialType();
 	hasConnectFailed.value = false;
 	stopWatchingCredentials?.();

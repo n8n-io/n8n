@@ -17,7 +17,6 @@ import {
 	FORCE_FIRST_WORKFLOW_NEW_USER_DAYS,
 	type ForceFirstWorkflowStep,
 } from '@/experiments/forceFirstWorkflow/constants';
-import { isSampleMode } from '@/experiments/forceFirstWorkflow/workflows/sampleMode';
 
 type ExperimentVariant =
 	| typeof FORCE_FIRST_WORKFLOW_EXPERIMENT.control
@@ -77,11 +76,7 @@ export const useForceFirstWorkflowStore = defineStore(
 				!isFinished.value,
 		);
 
-		// Local development only: the sample mode acts as if the flag were on for this account, and it
-		// keeps the flow available after a run, so it can be tried again.
-		const shouldForceFlow = computed(
-			() => isSampleMode() || (isVariantEnabled.value && isEligible.value),
-		);
+		const shouldForceFlow = computed(() => isVariantEnabled.value && isEligible.value);
 		// Exposure follows the decision point, so control users who are eligible count too.
 		const shouldTrackExposure = computed(
 			() => experimentVariant.value !== null && isEligible.value && !hasTrackedExposure.value,

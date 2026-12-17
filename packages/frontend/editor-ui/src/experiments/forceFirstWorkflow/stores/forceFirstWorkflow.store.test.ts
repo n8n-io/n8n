@@ -5,7 +5,6 @@ import { TELEMETRY_EVENT } from '@n8n/telemetry';
 import { FORCE_FIRST_WORKFLOW_EXPERIMENT } from '@/app/constants/experiments';
 
 import { FORCE_FIRST_WORKFLOW_FINISHED_CALLOUT } from '@/experiments/forceFirstWorkflow/constants';
-import { SAMPLE_MODE_STORAGE_KEY } from '@/experiments/forceFirstWorkflow/workflows/sampleMode';
 
 const { track, getVariant, updateCurrentUserSettings } = vi.hoisted(() => ({
 	track: vi.fn(),
@@ -77,26 +76,6 @@ describe('forceFirstWorkflow store', () => {
 			getVariant.mockReturnValue(variant);
 
 			expect(useForceFirstWorkflowStore().shouldForceFlow).toBe(false);
-		});
-
-		describe('in the sample mode of local development', () => {
-			afterEach(() => localStorage.removeItem(SAMPLE_MODE_STORAGE_KEY));
-
-			it('forces the flow without the flag, on a self-hosted instance, and after it is finished', () => {
-				localStorage.setItem(SAMPLE_MODE_STORAGE_KEY, 'true');
-				getVariant.mockReturnValue(undefined);
-				settingsStore.isCloudDeployment = false;
-				usersStore.setCalloutDismissed(FORCE_FIRST_WORKFLOW_FINISHED_CALLOUT);
-
-				expect(useForceFirstWorkflowStore().shouldForceFlow).toBe(true);
-			});
-
-			it('does nothing when the key is not set', () => {
-				getVariant.mockReturnValue(undefined);
-				settingsStore.isCloudDeployment = false;
-
-				expect(useForceFirstWorkflowStore().shouldForceFlow).toBe(false);
-			});
 		});
 
 		it.each([

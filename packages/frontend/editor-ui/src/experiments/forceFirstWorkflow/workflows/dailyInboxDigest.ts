@@ -60,11 +60,6 @@ export interface DailyInboxDigestOptions {
 	/** The channel or person the user chose. Without one, the Slack node has no target. */
 	slackTarget?: SlackTarget;
 	/**
-	 * Local development only. The nodes that need an account (the mailbox and Slack) become nodes
-	 * that need none: the inbox gives sample emails, and the delivery steps pass the digest on.
-	 */
-	useSampleNodes?: boolean;
-	/**
 	 * The step that reads the inbox stands in as a node that needs no account. The flow shows it
 	 * before the user picks a mailbox, so the canvas has its final shape and the nodes do not move
 	 * when the user answers.
@@ -210,89 +205,15 @@ function buildReadNode(provider: DigestProvider, name: string): WorkflowNode {
 	};
 }
 
-/** Emails that stand in for the inbox, with the fields of the provider. */
-const SAMPLE_EMAILS: Record<DigestProvider, Array<Record<string, unknown>>> = {
-	gmail: [
-		{
-			From: 'Maya Chen <maya@example.com>',
-			Subject: 'Contract needs your signature by Friday',
-			snippet: 'Hi, the final version is attached. Can you sign it before the end of the week?',
-		},
-		{
-			From: 'Billing <billing@example.com>',
-			Subject: 'Your invoice for November',
-			snippet: 'The invoice is ready. It is due in 14 days.',
-		},
-		{
-			From: 'Sam Rivera <sam@example.com>',
-			Subject: 'Lunch next week?',
-			snippet: 'Are you free on Tuesday? I know a good place.',
-		},
-	],
-	outlook: [
-		{
-			from: 'maya@example.com',
-			subject: 'Contract needs your signature by Friday',
-			bodyPreview: 'Hi, the final version is attached. Can you sign it before the end of the week?',
-		},
-		{
-			from: 'billing@example.com',
-			subject: 'Your invoice for November',
-			bodyPreview: 'The invoice is ready. It is due in 14 days.',
-		},
-		{
-			from: 'sam@example.com',
-			subject: 'Lunch next week?',
-			bodyPreview: 'Are you free on Tuesday? I know a good place.',
-		},
-	],
-};
-
-/** Stands in for the node that reads the inbox, so a test needs no mailbox. */
-function buildSampleReadNode(provider: DigestProvider, name: string): WorkflowNode {
-	const emails = SAMPLE_EMAILS[provider].map((json) => ({ json }));
-
+/** Stands in for the step that reads the inbox, until the user picks a mailbox. It needs no account. */
+function buildPlaceholderReadNode(name: string): WorkflowNode {
 	return {
 		id: NODE_IDS.read,
 		name,
 		type: 'n8n-nodes-base.code',
 		typeVersion: 2,
 		position: [240, 0],
-		parameters: { jsCode: `return ${JSON.stringify(emails)};` },
-	};
-}
-
-/** Stands in for a delivery node. It passes the digest on, and the run shows it. */
-function buildSampleDeliveryNode(
-	id: string,
-	name: string,
-	position: [number, number],
-): WorkflowNode {
-	return { id, name, type: 'n8n-nodes-base.noOp', typeVersion: 1, position, parameters: {} };
-}
-
-const SAMPLE_AI_TEXT: Record<Exclude<DigestFormat, 'bullets'>, string> = {
-	priority:
-		'Needs a reply\n- Maya Chen: Contract needs your signature by Friday\n\nWorth reading\n- Billing: Your invoice for November\n\nCan wait\n- Sam Rivera: Lunch next week?',
-	briefing:
-		'You have three new emails. Maya Chen needs your signature on a contract by Friday. Billing sent your invoice for November. Sam Rivera asks about lunch next week.',
-	decide:
-		'You have three new emails. Maya Chen needs your signature on a contract by Friday. Billing sent your invoice for November. Sam Rivera asks about lunch next week.',
-};
-
-/** Stands in for the AI step, so a local test needs no Gateway. */
-function buildSampleAiNode(format: DigestFormat, name: string): WorkflowNode {
-	const text = format === 'bullets' ? '' : SAMPLE_AI_TEXT[format];
-
-	return {
-		id: NODE_IDS.ai,
-		name,
-		type: 'n8n-nodes-base.code',
-		typeVersion: 2,
-		position: [720, 0],
-		parameters: {
-			jsCode: `return [{ json: { ...$input.first().json, mergedResponse: ${JSON.stringify(text)} } }];`,
-		},
+		parameters: { jsCode: 'return $input.all();' },
 	};
 }
 
@@ -450,8 +371,8 @@ function buildNodes(
 				},
 			},
 		},
-		options.useSampleNodes || options.placeholderRead
-			? buildSampleReadNode(provider, names.read)
+		options.placeholderRead
+			? buildPlaceholderReadNode(names.read)
 			: withMailboxCredential(buildReadNode(provider, names.read), options),
 		{
 			id: NODE_IDS.build,
@@ -476,13 +397,9 @@ function buildNodes(
 				options: {},
 			},
 		},
-		options.useSampleNodes ? buildSampleAiNode(format, names.ai) : buildAiNode(format, names.ai),
-		options.useSampleNodes
-			? buildSampleDeliveryNode(NODE_IDS.send, names.send, [deliveryX, 0])
-			: withMailboxCredential(buildSendNode(options, names.send, names.build), options),
-		options.useSampleNodes
-			? buildSampleDeliveryNode(NODE_IDS.slack, names.slack, [deliveryX, 200])
-			: buildSlackNode(options, names.slack, names.build),
+		buildAiNode(format, names.ai),
+		withMailboxCredential(buildSendNode(options, names.send, names.build), options),
+		buildSlackNode(options, names.slack, names.build),
 	];
 }
 

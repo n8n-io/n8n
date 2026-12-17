@@ -200,14 +200,6 @@ describe('buildDailyInboxDigestWorkflow', () => {
 			expect(value).not.toContain('emailAddress');
 			expect(value).toContain('item.json.bodyPreview');
 		});
-
-		it('gives the sample Outlook emails the shape that the Outlook node returns', () => {
-			const read = build({ provider: 'outlook', useSampleNodes: true }).nodes?.[1];
-			const code = (read?.parameters as { jsCode: string }).jsCode;
-
-			expect(code).toContain('"from":"maya@example.com"');
-			expect(code).not.toContain('emailAddress');
-		});
 	});
 
 	describe('the settings of the workflow', () => {
@@ -351,6 +343,7 @@ describe('buildDailyInboxDigestWorkflow', () => {
 
 		expect(new Set(ids).size).toBe(ids.length);
 	});
+
 	describe('with an AI step', () => {
 		const aiFormats: DigestFormat[] = ['priority', 'briefing', 'decide'];
 		const withAi = (overrides: Partial<typeof DEFAULT_DIGEST_OPTIONS> = {}) =>
@@ -488,60 +481,6 @@ describe('buildDailyInboxDigestWorkflow', () => {
 		it('says which formats an AI writes', () => {
 			expect(aiFormats.every(usesAi)).toBe(true);
 			expect(usesAi('bullets')).toBe(false);
-		});
-	});
-
-	describe('with sample nodes, for local development', () => {
-		const sample = (overrides: Partial<typeof DEFAULT_DIGEST_OPTIONS> = {}) =>
-			build({
-				useSampleNodes: true,
-				shownSteps: ['trigger', 'read', 'build', 'send', 'slack'],
-				...overrides,
-			});
-
-		it('needs no account: the inbox gives sample emails and the delivery steps pass the digest on', () => {
-			expect(nodeTypes(sample())).toEqual([
-				'n8n-nodes-base.scheduleTrigger',
-				'n8n-nodes-base.code',
-				'n8n-nodes-base.set',
-				'n8n-nodes-base.noOp',
-				'n8n-nodes-base.noOp',
-			]);
-			expect(sample().nodes?.some((node) => node.credentials)).toBe(false);
-		});
-
-		it('gives the emails the fields of the provider, so the digest reads them', () => {
-			const emails = (provider: 'gmail' | 'outlook') => {
-				const read = sample({ provider }).nodes?.find((node) => node.name === NAMES.read);
-				return String(read?.parameters?.jsCode);
-			};
-
-			expect(emails('gmail')).toContain('"Subject"');
-			expect(emails('outlook')).toContain('"bodyPreview"');
-		});
-
-		it('keeps the same connections as the real workflow', () => {
-			expect(sample().connections).toEqual(
-				build({ shownSteps: ['trigger', 'read', 'build', 'send', 'slack'] }).connections,
-			);
-		});
-
-		it('does not touch the real workflow', () => {
-			expect(nodeTypes(build())).not.toContain('n8n-nodes-base.noOp');
-		});
-
-		it('writes a sample digest in place of the AI step, with no Gateway', () => {
-			const workflow = sample({
-				format: 'priority',
-				shownSteps: ['trigger', 'read', 'build', 'ai', 'send'],
-			});
-			const ai = workflow.nodes?.find((node) => node.name === NAMES.ai);
-
-			expect(nodeTypes(workflow)).not.toContain(AI_NODE_TYPE);
-			expect(ai?.type).toBe('n8n-nodes-base.code');
-			expect(String(ai?.parameters?.jsCode)).toContain('mergedResponse');
-			expect(String(ai?.parameters?.jsCode)).toContain('Needs a reply');
-			expect(workflow.nodes?.some((node) => node.credentials)).toBe(false);
 		});
 	});
 });
