@@ -1,4 +1,4 @@
-import type { GoldCaseState } from '@n8n/api-types';
+import type { GoldCaseSource, GoldCaseState } from '@n8n/api-types';
 import { JsonColumn, WithTimestamps } from '@n8n/db';
 import { Column, Entity, Index, PrimaryColumn } from '@n8n/typeorm';
 
@@ -27,6 +27,14 @@ export class AgentGoldCase extends WithTimestamps {
 		comment: 'What the user wanted. Found at the first comparison',
 	})
 	goal: string | null;
+
+	@Column({
+		type: 'varchar',
+		length: 16,
+		default: 'manual',
+		comment: 'manual: a user marked the session. automatic: n8n picked it',
+	})
+	source: GoldCaseSource;
 
 	@Column({ type: 'uuid', nullable: true })
 	createdBy: string | null;

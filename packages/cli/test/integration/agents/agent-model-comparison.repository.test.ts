@@ -45,7 +45,7 @@ describe('GoldCaseRepository', () => {
 	it('keeps one row for a session, changes its state and keeps its goal', async () => {
 		const { owner, agent } = await setup();
 		const first = await repo().upsert(input(agent.id, owner.id, 'thread-1'));
-		await repo().setGoal(first.id, 'Find the order');
+		await repo().setGoalIfEmpty(first.id, 'Find the order');
 
 		const second = await repo().upsert({
 			...input(agent.id, owner.id, 'thread-1'),

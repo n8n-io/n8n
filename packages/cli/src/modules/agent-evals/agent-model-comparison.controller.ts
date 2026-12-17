@@ -1,4 +1,5 @@
 import {
+	GoldCaseGoalDto,
 	GoldCaseStateDto,
 	ReplayModelComparisonDto,
 	StartModelComparisonDto,
@@ -9,7 +10,7 @@ import {
 	type ModelComparisonSummary,
 } from '@n8n/api-types';
 import type { AuthenticatedRequest } from '@n8n/db';
-import { Body, Delete, Get, Post, Put, ProjectScope, RestController } from '@n8n/decorators';
+import { Body, Delete, Get, Patch, Post, Put, ProjectScope, RestController } from '@n8n/decorators';
 import type { Response } from 'express';
 
 import { ModelComparisonFlagGate } from './model-comparison-flag-gate';
@@ -50,6 +51,18 @@ export class AgentModelComparisonController {
 		await this.flagGate.assertEnabled(req.user);
 		const { projectId, agentId, threadId } = req.params;
 		return await this.goldCases.setState(req.user, projectId, agentId, threadId, payload.state);
+	}
+
+	@Patch('/:agentId/threads/:threadId/gold-case/goal')
+	@ProjectScope('agent:update')
+	async setGoldCaseGoal(
+		req: AuthenticatedRequest<ThreadParam>,
+		_res: unknown,
+		@Body payload: GoldCaseGoalDto,
+	): Promise<{ goal: string }> {
+		await this.flagGate.assertEnabled(req.user);
+		const { projectId, agentId, threadId } = req.params;
+		return await this.goldCases.setGoal(req.user, projectId, agentId, threadId, payload.goal);
 	}
 
 	@Get('/:agentId/gold-cases')

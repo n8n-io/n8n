@@ -290,7 +290,7 @@ describe('ModelComparisonPlanner', () => {
 			const result = await plan({});
 
 			expect(result.cases[0].goal).toBe('Find the order');
-			expect(goldCases.setGoal).toHaveBeenCalledWith('c1', 'Find the order');
+			expect(goldCases.setGoalIfEmpty).toHaveBeenCalledWith('c1', 'Find the order');
 		});
 
 		it('does not call the check for a case that has a goal', async () => {
