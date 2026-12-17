@@ -318,6 +318,37 @@ describe('Linear v2', () => {
 			expect(result[0]).toHaveLength(120);
 		});
 
+		it('getAll: accepts labels from an expression that gives comma-separated IDs', async () => {
+			requestAll.mockResolvedValue([]);
+
+			await run({
+				resource: 'issue',
+				operation: 'getAll',
+				returnAll: true,
+				filters: { labelIds: 'label-1, label-2' },
+			});
+
+			expect(requestAll.mock.calls[0][1]?.variables.filter).toEqual({
+				labels: { some: { id: { in: ['label-1', 'label-2'] } } },
+			});
+		});
+
+		it('create: leaves out a date field that the user added but left empty', async () => {
+			request.mockResolvedValue({ data: { issueCreate: { success: true, issue: {} } } });
+
+			await run({
+				resource: 'issue',
+				operation: 'create',
+				teamId: rl('team-1'),
+				title: 'Bug',
+				additionalFields: { dueDate: '', subscriberIds: 'user-1' },
+			});
+
+			expect(lastRequest(request).variables).toEqual({
+				input: { teamId: 'team-1', title: 'Bug', subscriberIds: ['user-1'] },
+			});
+		});
+
 		it('getAll: reads only the filters that the user added', async () => {
 			requestAll.mockResolvedValue([]);
 

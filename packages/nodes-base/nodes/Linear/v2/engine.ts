@@ -137,20 +137,28 @@ const readId = (ctx: IExecuteFunctions, property: INodeProperties, i: number) =>
 function readInput(ctx: IExecuteFunctions, properties: INodeProperties[], i: number): IDataObject {
 	const input: IDataObject = {};
 	for (const property of properties) {
-		let fields = [{ key: property.name, path: property.name }];
+		let fields = [{ field: property, path: property.name }];
 		if (property.type === 'collection') {
 			// A collection holds only the fields that the user added
 			const added = ctx.getNodeParameter(property.name, i, {}) as IDataObject;
 			fields = ((property.options ?? []) as INodeProperties[])
 				.filter((option) => Object.prototype.hasOwnProperty.call(added, option.name))
-				.map((option) => ({ key: option.name, path: `${property.name}.${option.name}` }));
+				.map((option) => ({ field: option, path: `${property.name}.${option.name}` }));
 		}
-		for (const { key, path } of fields) {
-			const value = ctx.getNodeParameter(path, i, '', { extractValue: true });
-			// An expression can resolve to nothing, and Linear rejects empty IDs. Keep null,
-			// because it clears a field.
-			if (value === undefined || (value === '' && key.endsWith('Id'))) continue;
-			input[key] = value as IDataObject[keyof IDataObject];
+		for (const { field, path } of fields) {
+			let value = ctx.getNodeParameter(path, i, '', { extractValue: true });
+			// An expression can give a comma-separated string for a list of IDs
+			if (field.type === 'multiOptions' && typeof value === 'string') {
+				value = value
+					.split(',')
+					.map((id) => id.trim())
+					.filter(Boolean);
+			}
+			// An expression can resolve to nothing, and Linear rejects empty IDs and dates.
+			// Keep null, because it clears a field.
+			const emptyIsInvalid = field.name.endsWith('Id') || field.type === 'dateTime';
+			if (value === undefined || (value === '' && emptyIsInvalid)) continue;
+			input[field.name] = value as IDataObject[keyof IDataObject];
 		}
 	}
 	normalizeTimelessDates(input);
