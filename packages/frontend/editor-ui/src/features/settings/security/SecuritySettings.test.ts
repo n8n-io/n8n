@@ -10,6 +10,7 @@ import { useUsersStore } from '@n8n/stores/users.store';
 import { ref } from 'vue';
 import { usePostHog } from '@/app/stores/posthog.store';
 import { PUBLIC_API_RATE_LIMIT_SETTINGS_FLAG } from './rateLimits/rateLimits';
+import { getPublicApiRateLimitSettings } from '@n8n/rest-api-client/api/public-api-rate-limit-settings';
 
 const getSecuritySettings = vi.fn();
 const updateSecuritySettings = vi.fn();
@@ -223,6 +224,19 @@ describe('SecuritySettings', () => {
 
 			expect(await findByTestId('rate-limits-row')).toBeInTheDocument();
 			expect(queryByTestId('security-execution-limits-row')).not.toBeInTheDocument();
+			expect(queryByTestId('security-limits-section')).toBeVisible();
+		});
+
+		it('hides the Limits section when the API limits cannot be loaded for a user who cannot read workflow limits', async () => {
+			vi.mocked(getPublicApiRateLimitSettings).mockRejectedValueOnce(new Error('boom'));
+			mockedStore(usePostHog).isFeatureEnabled.mockImplementation(
+				(flag) => flag === PUBLIC_API_RATE_LIMIT_SETTINGS_FLAG,
+			);
+			const { queryByTestId } = renderView();
+
+			await waitFor(() => expect(showError).toHaveBeenCalled());
+
+			expect(queryByTestId('security-limits-section')).not.toBeVisible();
 		});
 	});
 

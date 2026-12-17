@@ -91,9 +91,10 @@ describe('ApiKeyRateLimitsRow', () => {
 		});
 
 		it('shows no limits while rate limiting is off', async () => {
-			const { getByTestId } = await renderLoaded();
+			const { getByTestId, queryByTestId } = await renderLoaded();
 
 			expect(getByTestId('rate-limits-count')).toHaveTextContent('No limits');
+			expect(queryByTestId('rate-limits-locked-reason')).not.toBeInTheDocument();
 		});
 
 		it('counts the limits that are set while rate limiting is on', async () => {
@@ -168,6 +169,18 @@ describe('ApiKeyRateLimitsRow', () => {
 				expect(updateSettings).toHaveBeenCalledWith({}, { ...settingsOf, enabled: true }),
 			);
 			expect(getByTestId('rate-limits-count')).toHaveTextContent('4 limits');
+		});
+
+		it('opens the edit dialog after the limits are turned on', async () => {
+			const { getByTestId } = await renderLoaded();
+
+			await userEvent.click(getByTestId('rate-limits-row'));
+			await userEvent.click(screen.getByTestId('rate-limits-save'));
+			await waitFor(() => expect(getByTestId('rate-limits-count')).toHaveTextContent('4 limits'));
+			await userEvent.click(getByTestId('rate-limits-row'));
+
+			expect(await screen.findByText('Edit API key rate limits')).toBeInTheDocument();
+			expect(screen.getByTestId('rate-limits-save')).toHaveTextContent('Save changes');
 		});
 
 		it('keeps rate limiting off when the dialog is cancelled', async () => {
@@ -287,17 +300,16 @@ describe('ApiKeyRateLimitsRow', () => {
 
 		it('locks the row and explains why when an environment variable turns the limits off', async () => {
 			const { getByTestId } = await renderLoaded({ envManagedFields: ['enabled'] });
+			const row = getByTestId('rate-limits-row');
 
-			await userEvent.click(getByTestId('rate-limits-row'));
-			await userEvent.hover(getByTestId('rate-limits-count'));
+			await userEvent.click(row);
 
-			expect(getByTestId('rate-limits-row')).toHaveAttribute('aria-disabled', 'true');
+			expect(row).toHaveAttribute('aria-disabled', 'true');
 			expect(screen.queryByTestId('rate-limits-dialog')).not.toBeInTheDocument();
-			expect(
-				await screen.findByText(
-					'An environment variable turns these limits off. To turn them on, edit the variable.',
-				),
-			).toBeInTheDocument();
+			expect(getByTestId('rate-limits-locked-reason')).toBeVisible();
+			expect(row).toHaveAccessibleDescription(
+				'An environment variable turns these limits off. To turn them on, edit the variable.',
+			);
 		});
 
 		it('explains how to change a limit that an environment variable sets', async () => {
@@ -324,17 +336,16 @@ describe('ApiKeyRateLimitsRow', () => {
 
 		it('locks the row and explains that the limits do not apply', async () => {
 			const { getByTestId } = await renderLoaded({ enabled: true });
+			const row = getByTestId('rate-limits-row');
 
-			await userEvent.click(getByTestId('rate-limits-row'));
-			await userEvent.hover(getByTestId('rate-limits-count'));
+			await userEvent.click(row);
 
-			expect(getByTestId('rate-limits-row')).toHaveAttribute('aria-disabled', 'true');
+			expect(row).toHaveAttribute('aria-disabled', 'true');
 			expect(screen.queryByTestId('rate-limits-dialog')).not.toBeInTheDocument();
-			expect(
-				await screen.findByText(
-					'API keys are turned off on this instance, so these limits do not apply.',
-				),
-			).toBeInTheDocument();
+			expect(getByTestId('rate-limits-locked-reason')).toBeVisible();
+			expect(row).toHaveAccessibleDescription(
+				'API keys are turned off on this instance, so these limits do not apply.',
+			);
 		});
 	});
 });

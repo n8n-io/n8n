@@ -60,6 +60,8 @@ function openExecutionLimits() {
 const isRateLimitSettingsEnabled = computed(() =>
 	posthogStore.isFeatureEnabled(PUBLIC_API_RATE_LIMIT_SETTINGS_FLAG),
 );
+// The API limits row loads its settings itself. Until it has content, it must not show an empty Limits section.
+const isApiLimitsRowLoaded = ref(false);
 
 const mfaTooltipKey = 'settings.personal.mfa.enforce.unlicensed_tooltip';
 const personalSpaceTooltipKey = 'settings.security.personalSpace.unlicensed_tooltip';
@@ -452,6 +454,7 @@ const sharingCountText = computed(() => {
 
 		<N8nSettingsSection
 			v-if="canReadExecutionLimits || isRateLimitSettingsEnabled"
+			v-show="canReadExecutionLimits || isApiLimitsRowLoaded"
 			:title="i18n.baseText('settings.security.limits.section')"
 			data-test-id="security-limits-section"
 		>
@@ -480,7 +483,10 @@ const sharingCountText = computed(() => {
 						<N8nSettingsRowConfigure :value="i18n.baseText('generic.configure')" />
 					</template>
 				</N8nSettingsRow>
-				<ApiKeyRateLimitsRow v-if="isRateLimitSettingsEnabled" />
+				<ApiKeyRateLimitsRow
+					v-if="isRateLimitSettingsEnabled"
+					@loaded="isApiLimitsRowLoaded = true"
+				/>
 			</N8nSettingsRowGroup>
 		</N8nSettingsSection>
 

@@ -49,11 +49,14 @@ const i18n = useI18n();
 const inputs = ref<RateLimitInputs>(toInputs(props.settings));
 const touchedRows = ref(new Set<RateLimitRowKey>());
 const submitted = ref(false);
+// Read when the dialog opens, so the title and the buttons do not change while the dialog closes after a save.
+const wasEnabledOnOpen = ref(props.settings.enabled);
 
 watch(
 	() => props.open,
 	(open) => {
 		if (!open) return;
+		wasEnabledOnOpen.value = props.settings.enabled;
 		inputs.value = toInputs(props.settings);
 		touchedRows.value = new Set();
 		submitted.value = false;
@@ -97,17 +100,17 @@ const hasErrors = computed(() =>
 const isEmpty = computed(() => hasNoLimits(inputs.value));
 const showFixMessage = computed(() => submitted.value && hasErrors.value);
 const isEnabledLocked = computed(() => props.envManagedFields.includes('enabled'));
-const canDisable = computed(() => props.settings.enabled && !isEnabledLocked.value);
+const canDisable = computed(() => wasEnabledOnOpen.value && !isEnabledLocked.value);
 const willDisable = computed(() => canDisable.value && isEmpty.value && !hasErrors.value);
 
 const title = computed(() =>
-	props.settings.enabled
+	wasEnabledOnOpen.value
 		? i18n.baseText('settings.security.rateLimits.dialog.edit.title')
 		: i18n.baseText('settings.security.rateLimits.dialog.enable.title'),
 );
 
 const primaryLabel = computed(() => {
-	if (!props.settings.enabled) {
+	if (!wasEnabledOnOpen.value) {
 		return i18n.baseText('settings.security.rateLimits.dialog.enable.button');
 	}
 	return willDisable.value

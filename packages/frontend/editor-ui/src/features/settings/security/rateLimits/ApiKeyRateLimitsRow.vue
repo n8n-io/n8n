@@ -1,11 +1,11 @@
 <script setup lang="ts">
-import { computed, ref } from 'vue';
+import { computed, ref, useId, watch } from 'vue';
 import { useAsyncState } from '@vueuse/core';
 import type {
 	PublicApiRateLimitSettings,
 	PublicApiRateLimitSettingsResponse,
 } from '@n8n/api-types';
-import { N8nSettingsRow, N8nSettingsRowConfigure, N8nText, N8nTooltip } from '@n8n/design-system';
+import { N8nSettingsRow, N8nSettingsRowConfigure, N8nText } from '@n8n/design-system';
 import { useI18n } from '@n8n/i18n';
 import { useToast } from '@n8n/composables/useToast';
 import * as rateLimitSettingsApi from '@n8n/rest-api-client/api/public-api-rate-limit-settings';
@@ -20,6 +20,11 @@ const settingsStore = useSettingsStore();
 const i18n = useI18n();
 const { showToast, showError } = useToast();
 
+const emit = defineEmits<{
+	loaded: [];
+}>();
+
+const lockedReasonId = `rate-limits-locked-reason-${useId()}`;
 const isSaving = ref(false);
 const dialogOpen = ref(false);
 
@@ -31,6 +36,14 @@ const { state } = useAsyncState(async () => {
 		return undefined;
 	}
 }, undefined);
+
+// The parent hides the Limits section until this row has content to show.
+watch(
+	() => Boolean(state.value),
+	(isLoaded) => {
+		if (isLoaded) emit('loaded');
+	},
+);
 
 const settings = computed((): PublicApiRateLimitSettings | undefined => {
 	if (!state.value) return undefined;
@@ -91,6 +104,7 @@ async function save(next: PublicApiRateLimitSettings) {
 			clickable
 			:disabled="isLocked"
 			:title="i18n.baseText('settings.security.rateLimits.title')"
+			:aria-describedby="isLocked ? lockedReasonId : undefined"
 			data-test-id="rate-limits-row"
 			data-attr="security-rate-limits-row"
 			@click="dialogOpen = true"
@@ -102,11 +116,18 @@ async function save(next: PublicApiRateLimitSettings) {
 				<N8nText size="small" :color="isLocked ? 'text-xlight' : 'text-light'">
 					{{ i18n.baseText('settings.security.rateLimits.description') }}
 				</N8nText>
+				<N8nText
+					v-if="isLocked"
+					:id="lockedReasonId"
+					size="small"
+					color="text-light"
+					data-test-id="rate-limits-locked-reason"
+				>
+					{{ lockedReason }}
+				</N8nText>
 			</template>
 			<template #action>
-				<N8nTooltip :disabled="!isLocked" :content="lockedReason">
-					<N8nSettingsRowConfigure :value="limitCount" data-test-id="rate-limits-count" />
-				</N8nTooltip>
+				<N8nSettingsRowConfigure :value="limitCount" data-test-id="rate-limits-count" />
 			</template>
 		</N8nSettingsRow>
 
