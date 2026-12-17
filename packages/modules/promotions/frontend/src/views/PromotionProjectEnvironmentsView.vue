@@ -88,10 +88,14 @@ const directionItems = computed(() =>
 );
 // The same arrows as the Direction column, so each choice shows which way the changes move.
 const addItems = computed(() =>
-	directionItems.value.map(({ value, label }) => ({
+	directionItems.value.map(({ value, label }, index) => ({
 		id: value,
 		label,
 		icon: promotionDirectionIcon[value],
+		description: i18n.baseText(
+			`settings.promotions.projectEnvironments.direction.${value}.description`,
+		),
+		divided: index > 0,
 	})),
 );
 
@@ -435,6 +439,9 @@ async function onRemoved() {
 			<div :class="$style.spacer" />
 			<N8nActionDropdown
 				:items="addItems"
+				icon-size="small"
+				width="15rem"
+				:extra-popper-class="$style.addMenu"
 				placement="bottom-end"
 				data-test-id="promotion-project-environments-add"
 				@select="add"
@@ -481,6 +488,9 @@ async function onRemoved() {
 					</N8nText>
 					<N8nActionDropdown
 						:items="addItems"
+						icon-size="small"
+						width="15rem"
+						:extra-popper-class="$style.addMenu"
 						placement="bottom"
 						data-test-id="promotion-project-environments-empty-add"
 						@select="add"
@@ -583,5 +593,16 @@ async function onRemoved() {
 	gap: var(--spacing--xs);
 	padding: var(--spacing--2xl) var(--spacing--md);
 	text-align: center;
+}
+
+/* With a helper line under the label, keep the arrow on the label line, not centered on the item. */
+.addMenu [role='menuitem'] > :global(.n8n-icon) {
+	align-self: flex-start;
+	margin-top: var(--spacing--4xs);
+}
+
+/* The helper line uses the size of setting row descriptions; the menu default is too small to read. */
+.addMenu [role='menuitem'] span > span > span {
+	font-size: var(--font-size--2xs);
 }
 </style>

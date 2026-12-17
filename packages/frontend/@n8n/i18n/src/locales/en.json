@@ -6165,6 +6165,8 @@
 	"settings.promotions.projectEnvironments.filter.all": "All directions",
 	"settings.promotions.projectEnvironments.direction.promote": "Promote",
 	"settings.promotions.projectEnvironments.direction.apply": "Apply",
+	"settings.promotions.projectEnvironments.direction.promote.description": "Send changes from this instance to the environment.",
+	"settings.promotions.projectEnvironments.direction.apply.description": "Bring changes from the environment to this instance.",
 	"settings.promotions.projectEnvironments.empty": "No project environments yet",
 	"settings.promotions.projectEnvironments.empty.description": "Add a project environment to give team projects their own repository and branch.",
 	"settings.promotions.projectEnvironments.noMatch": "No project environments match the search or the filter",
