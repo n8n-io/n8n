@@ -117,7 +117,7 @@ export class AssistantCloudBrowserTelemetryService {
 			case 'sessionStarted':
 				this.telemetry.track(TELEMETRY_EVENT.INSTANCE_AI.BROWSER_SESSION_STARTED, {
 					...session,
-					uses_saved_login: event.usesSavedLogin,
+					opened_with_saved_login: event.openedWithSavedLogin,
 				});
 				return;
 			case 'sessionEnded':
@@ -125,6 +125,7 @@ export class AssistantCloudBrowserTelemetryService {
 					...session,
 					duration_ms: event.durationMs,
 					close_reason: SESSION_CLOSE_REASONS[event.reason],
+					opened_with_saved_login: event.openedWithSavedLogin,
 				});
 				return;
 			case 'userTookControl':

@@ -89,7 +89,7 @@ export type CloudBrowserSessionEndReason =
 	| 'shutdown';
 
 type SessionEventDetails =
-	| { type: 'sessionStarted'; usesSavedLogin: boolean }
+	| { type: 'sessionStarted'; openedWithSavedLogin: boolean }
 	| { type: 'userTookControl' }
 	| { type: 'agentAskedForControl'; isLoginRequest: boolean }
 	/** `initiatedBy`: who asked first for the user to have control. */
@@ -98,7 +98,12 @@ type SessionEventDetails =
 	/** n8n asked the user whether to save the login of the session, and they chose not to. */
 	| { type: 'loginSaveDeclined' }
 	/** `durationMs`: from the open of the session to its release. */
-	| { type: 'sessionEnded'; reason: CloudBrowserSessionEndReason; durationMs: number };
+	| {
+			type: 'sessionEnded';
+			reason: CloudBrowserSessionEndReason;
+			durationMs: number;
+			openedWithSavedLogin: boolean;
+	  };
 
 /**
  * Something that happened in a session. `sessionId` names the session in its events. It is not
@@ -307,7 +312,7 @@ export class CloudBrowserSessionManager {
 			const { session, loginProfile } = connected;
 			this.emit(connected, {
 				type: 'sessionStarted',
-				usesSavedLogin: loginProfile?.savedAt !== undefined,
+				openedWithSavedLogin: loginProfile?.savedAt !== undefined,
 			});
 			return loginProfile?.savedAt ? { ...session, usesSavedLogin: loginProfile.domain } : session;
 		});
@@ -883,6 +888,7 @@ export class CloudBrowserSessionManager {
 		for (const { fields } of connected.secrets.values()) fields.clear();
 		connected.secrets.clear();
 		const { loginProfile, provider, scope } = connected;
+		const openedWithSavedLogin = loginProfile?.savedAt !== undefined;
 		try {
 			if (loginProfile && this.shouldKeepLoginProfile(connected)) {
 				// Before the disconnect: the other sites can only be cleared while it is connected.
@@ -906,6 +912,7 @@ export class CloudBrowserSessionManager {
 				type: 'sessionEnded',
 				reason,
 				durationMs: Date.now() - connected.openedAt.getTime(),
+				openedWithSavedLogin,
 			});
 		}
 	}

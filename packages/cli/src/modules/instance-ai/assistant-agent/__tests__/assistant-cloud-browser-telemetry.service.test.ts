@@ -132,18 +132,31 @@ describe('trackTaskEnded', () => {
 
 describe('trackSessionEvent', () => {
 	it('tracks a session that started, with whether it uses a saved login', () => {
-		expect(trackedCalls({ ...sessionJob, type: 'sessionStarted', usesSavedLogin: true })).toEqual([
-			[EVENTS.BROWSER_SESSION_STARTED, { ...sessionProperties, uses_saved_login: true }],
+		expect(
+			trackedCalls({ ...sessionJob, type: 'sessionStarted', openedWithSavedLogin: true }),
+		).toEqual([
+			[EVENTS.BROWSER_SESSION_STARTED, { ...sessionProperties, opened_with_saved_login: true }],
 		]);
 	});
 
-	it('tracks a session that ended, with its duration and its close reason', () => {
+	it('tracks a session that ended, with its duration, its close reason and whether it used a saved login', () => {
 		expect(
-			trackedCalls({ ...sessionJob, type: 'sessionEnded', reason: 'runEnded', durationMs: 4200 }),
+			trackedCalls({
+				...sessionJob,
+				type: 'sessionEnded',
+				reason: 'runEnded',
+				durationMs: 4200,
+				openedWithSavedLogin: true,
+			}),
 		).toEqual([
 			[
 				EVENTS.BROWSER_SESSION_ENDED,
-				{ ...sessionProperties, duration_ms: 4200, close_reason: 'task_ended' },
+				{
+					...sessionProperties,
+					duration_ms: 4200,
+					close_reason: 'task_ended',
+					opened_with_saved_login: true,
+				},
 			],
 		]);
 	});

@@ -425,7 +425,11 @@ describe('AgentRuntimeReconstructionService — cloud browser', () => {
 					backgroundRun,
 				);
 
-				onSessionEvent?.({ type: 'sessionStarted', usesSavedLogin: true, sessionId: 'session-1' });
+				onSessionEvent?.({
+					type: 'sessionStarted',
+					openedWithSavedLogin: true,
+					sessionId: 'session-1',
+				});
 				onSessionEvent?.({
 					type: 'userReturnedControl',
 					initiatedBy: 'agent',
@@ -440,7 +444,7 @@ describe('AgentRuntimeReconstructionService — cloud browser', () => {
 							parentThreadId: 'parent-thread-1',
 							jobId: 'job-1',
 							type: 'sessionStarted',
-							usesSavedLogin: true,
+							openedWithSavedLogin: true,
 							sessionId: 'session-1',
 						},
 					],

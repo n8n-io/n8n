@@ -853,7 +853,7 @@ describe('CloudBrowserSessionManager', () => {
 				// The event about the login comes before the end of its session.
 				expect(sentEvents().slice(-2)).toEqual([
 					{ type: 'loginSettled', status: 'saved' },
-					{ type: 'sessionEnded', reason: 'runEnded', durationMs: 0 },
+					{ type: 'sessionEnded', reason: 'runEnded', durationMs: 0, openedWithSavedLogin: false },
 				]);
 			});
 
@@ -970,21 +970,26 @@ describe('CloudBrowserSessionManager', () => {
 
 			describe('session events', () => {
 				const signInStarted = [
-					{ type: 'sessionStarted', usesSavedLogin: false },
+					{ type: 'sessionStarted', openedWithSavedLogin: false },
 					{ type: 'agentAskedForControl', isLoginRequest: true },
 				];
-				const runEnded = { type: 'sessionEnded', reason: 'runEnded', durationMs: 0 };
+				const runEnded = {
+					type: 'sessionEnded',
+					reason: 'runEnded',
+					durationMs: 0,
+					openedWithSavedLogin: false,
+				};
 				it.each([
 					['a new login profile', { loginDomain: 'github.com' }, false],
 					['a saved login', { savedLogin }, true],
 				])(
 					'tells whether a session that opens with %s uses a saved login',
-					async (_, options, usesSavedLogin) => {
+					async (_, options, openedWithSavedLogin) => {
 						createBrowserTools.mockReturnValue(fakeToolkit().toolkit);
 
 						await manager.start(scope, options, loginHooks(allowAll));
 
-						expect(sentEvents()).toEqual([{ type: 'sessionStarted', usesSavedLogin }]);
+						expect(sentEvents()).toEqual([{ type: 'sessionStarted', openedWithSavedLogin }]);
 					},
 				);
 
@@ -1033,7 +1038,12 @@ describe('CloudBrowserSessionManager', () => {
 					expect(sentEvents()).toEqual([
 						...signInStarted,
 						{ type: 'loginSettled', status: 'notSaved', reason: 'sessionDisconnected' },
-						{ type: 'sessionEnded', reason: 'connectionLost', durationMs: 0 },
+						{
+							type: 'sessionEnded',
+							reason: 'connectionLost',
+							durationMs: 0,
+							openedWithSavedLogin: false,
+						},
 					]);
 				});
 
@@ -1047,8 +1057,8 @@ describe('CloudBrowserSessionManager', () => {
 					await manager.release('thread-1');
 
 					expect(sentEvents()).toEqual([
-						{ type: 'sessionStarted', usesSavedLogin: true },
-						runEnded,
+						{ type: 'sessionStarted', openedWithSavedLogin: true },
+						{ ...runEnded, openedWithSavedLogin: true },
 					]);
 				});
 
@@ -1828,7 +1838,7 @@ describe('CloudBrowserSessionManager', () => {
 	});
 
 	describe('session events', () => {
-		const started = { type: 'sessionStarted', usesSavedLogin: false };
+		const started = { type: 'sessionStarted', openedWithSavedLogin: false };
 
 		/** Opens a session of the thread that sends its events to `events`. */
 		const startWithEvents = async () => {
@@ -1855,9 +1865,14 @@ describe('CloudBrowserSessionManager', () => {
 				started,
 				{ type: 'agentAskedForControl', isLoginRequest: false },
 				// The first session ends before the second one starts.
-				{ type: 'sessionEnded', reason: 'replaced', durationMs: 60_000 },
+				{
+					type: 'sessionEnded',
+					reason: 'replaced',
+					durationMs: 60_000,
+					openedWithSavedLogin: false,
+				},
 				started,
-				{ type: 'sessionEnded', reason: 'runEnded', durationMs: 0 },
+				{ type: 'sessionEnded', reason: 'runEnded', durationMs: 0, openedWithSavedLogin: false },
 			]);
 			const [first, , , second] = events.map(({ sessionId }) => sessionId);
 			expect(events.map(({ sessionId }) => sessionId)).toEqual([
@@ -1927,7 +1942,10 @@ describe('CloudBrowserSessionManager', () => {
 				// A release of a thread whose session ended already sends nothing more.
 				await manager.release('thread-1');
 
-				expect(sentEvents()).toEqual([started, { type: 'sessionEnded', reason, durationMs }]);
+				expect(sentEvents()).toEqual([
+					started,
+					{ type: 'sessionEnded', reason, durationMs, openedWithSavedLogin: false },
+				]);
 			},
 		);
 
@@ -1941,7 +1959,12 @@ describe('CloudBrowserSessionManager', () => {
 			expect(sentEvents()).toEqual([
 				started,
 				{ type: 'userTookControl' },
-				{ type: 'sessionEnded', reason: 'userControlTimeout', durationMs: 1_810_000 },
+				{
+					type: 'sessionEnded',
+					reason: 'userControlTimeout',
+					durationMs: 1_810_000,
+					openedWithSavedLogin: false,
+				},
 			]);
 		});
 
@@ -1953,7 +1976,7 @@ describe('CloudBrowserSessionManager', () => {
 
 			expect(sentEvents()).toEqual([
 				started,
-				{ type: 'sessionEnded', reason: 'runEnded', durationMs: 0 },
+				{ type: 'sessionEnded', reason: 'runEnded', durationMs: 0, openedWithSavedLogin: false },
 			]);
 		});
 
@@ -2029,7 +2052,7 @@ describe('CloudBrowserSessionManager', () => {
 				started,
 				{ type: 'userTookControl' },
 				{ type: 'userReturnedControl', initiatedBy: 'user' },
-				{ type: 'sessionEnded', reason: 'runEnded', durationMs: 0 },
+				{ type: 'sessionEnded', reason: 'runEnded', durationMs: 0, openedWithSavedLogin: false },
 			]);
 		});
 

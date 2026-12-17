@@ -609,7 +609,7 @@ export const INSTANCE_AI_TELEMETRY = defineTelemetryEvents({
 			thread_id: z.string(),
 			task_id: z.string().describe('The background job of the task'),
 			session_id: z.string().describe('The session. The same id is on its ended event'),
-			uses_saved_login: z.boolean().describe('The session opened with a saved login'),
+			opened_with_saved_login: z.boolean().describe('The session opened with a saved login'),
 		}),
 	},
 	BROWSER_SESSION_ENDED: {
@@ -622,6 +622,9 @@ export const INSTANCE_AI_TELEMETRY = defineTelemetryEvents({
 			task_id: z.string().describe('The background job of the task'),
 			session_id: z.string().describe('The session. The same id is on its started event'),
 			duration_ms: z.number().describe('From the open of the session to its end'),
+			opened_with_saved_login: z
+				.boolean()
+				.describe('The session opened with a saved login. The same value is on its started event'),
 			close_reason: z
 				.enum([
 					'replaced',
@@ -685,7 +688,7 @@ export const INSTANCE_AI_TELEMETRY = defineTelemetryEvents({
 			cloud_browser_state: z
 				.enum(['available', 'disabled_by_admin', 'not_rolled_out', 'unsupported'])
 				.describe(
-					"'available': the Assistant can use the cloud browser. 'disabled_by_admin': an admin turned it off in the settings. 'not_rolled_out': the rollout flag is off for the instance. 'unsupported': the instance cannot run it, because it has no AI gateway browser use or it runs more than one main",
+					"'available': the Assistant can use the cloud browser. 'disabled_by_admin': an admin turned it off in the settings. 'not_rolled_out': the rollout flag is off for the instance. 'unsupported': the instance cannot run it, because it has no AI gateway browser use, or more than one process runs agent executions",
 				),
 			saved_logins_mode: z
 				.enum(['off', 'all', 'only', 'except'])

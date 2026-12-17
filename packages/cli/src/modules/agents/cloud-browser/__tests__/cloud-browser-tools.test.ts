@@ -913,7 +913,7 @@ describe('createCloudBrowserTools', () => {
 			sessions.start.mockImplementation(async (_scope, _options, hooks) => {
 				hooks?.onSessionEvent?.({
 					type: 'sessionStarted',
-					usesSavedLogin: false,
+					openedWithSavedLogin: false,
 					sessionId: 'events-1',
 				});
 				return { id: 'sess-1', regionId: 'us-east-1' };
@@ -922,7 +922,7 @@ describe('createCloudBrowserTools', () => {
 			await callTool('browser_start_session', { url: 'https://example.com' });
 
 			expect(received).toEqual([
-				{ type: 'sessionStarted', usesSavedLogin: false, sessionId: 'events-1' },
+				{ type: 'sessionStarted', openedWithSavedLogin: false, sessionId: 'events-1' },
 			]);
 		});
 

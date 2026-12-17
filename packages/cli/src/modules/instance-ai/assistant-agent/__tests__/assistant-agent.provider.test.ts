@@ -463,7 +463,7 @@ describe('AssistantAgentProvider', () => {
 			jobId: 'job-1',
 			sessionId: 'session-1',
 			type: 'sessionStarted' as const,
-			usesSavedLogin: true,
+			openedWithSavedLogin: true,
 		});
 
 		it('reports a session event of the browser sub-agent to telemetry', () => {
