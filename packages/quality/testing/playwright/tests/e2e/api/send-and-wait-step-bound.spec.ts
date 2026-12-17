@@ -8,6 +8,12 @@ import type { ApiHelpers } from '../../../services/api-helper';
 // Manual -> Capture Resume URL -> Slack (send and wait for approval) -> After
 const WORKFLOW_FILE = 'send-and-wait-step-bound.json';
 
+// Manual -> Capture Resume URL -> AI Agent -> After. The agent uses the Calculator
+// through the Slack approval tool.
+const AGENT_WORKFLOW_FILE = 'send-and-wait-step-bound-agent.json';
+
+const FINAL_ANSWER = 'The agent is done.';
+
 // An approval link answers a bot with an empty 200 and does not resume.
 const BROWSER = { 'User-Agent': 'Mozilla/5.0 (X11; Linux x86_64) Chrome/120.0.0.0 Safari/537.36' };
 
@@ -16,15 +22,21 @@ interface SlackButton {
 	url?: string;
 }
 
+interface AnthropicMessagesRequest {
+	messages?: Array<{ content?: string | Array<{ type?: string; content?: unknown }> }>;
+}
+
 test.use({ capability: 'proxy' });
 
 async function start(
 	api: ApiHelpers,
 	proxy: ProxyServer,
 	{
+		workflowFile = WORKFLOW_FILE,
 		slackDelayMs = 0,
 		transform = (workflow) => workflow,
 	}: {
+		workflowFile?: string;
 		slackDelayMs?: number;
 		transform?: (workflow: Partial<IWorkflowBase>) => Partial<IWorkflowBase>;
 	} = {},
@@ -43,7 +55,7 @@ async function start(
 		type: 'slackApi',
 		data: { accessToken: 'xoxb-fake-token-for-testing' },
 	});
-	const { workflowId } = await api.workflows.importWorkflowFromFile(WORKFLOW_FILE, {
+	const { workflowId } = await api.workflows.importWorkflowFromFile(workflowFile, {
 		transform: (workflow) => {
 			const slack = workflow.nodes?.find((node) => node.name === 'Slack');
 			slack!.credentials = { slackApi: { id: credential.id, name: credential.name } };
@@ -122,6 +134,101 @@ async function responseAfterResume(api: ApiHelpers, executionId: string) {
 
 async function approvedAfterResume(api: ApiHelpers, executionId: string) {
 	return (await responseAfterResume(api, executionId)).approved;
+}
+
+function anthropicMessage(content: object[], stopReason: string) {
+	return {
+		statusCode: 200,
+		headers: { 'Content-Type': ['application/json'] },
+		body: JSON.stringify({
+			id: `msg_${crypto.randomUUID().slice(0, 8)}`,
+			type: 'message',
+			role: 'assistant',
+			model: 'claude-sonnet-5-5',
+			content,
+			stop_reason: stopReason,
+			stop_sequence: null,
+			usage: { input_tokens: 10, output_tokens: 5 },
+		}),
+	};
+}
+
+/** Mocks the model. The request body tells the two rounds apart, not their order. */
+async function mockModel(proxy: ProxyServer) {
+	// Without a tool result, the model calls the Calculator through the approval tool.
+	await proxy.createExpectation({
+		httpRequest: {
+			method: 'POST',
+			path: '/v1/messages',
+			body: { type: 'STRING', string: '"tool_result"', subString: true, not: true },
+		},
+		httpResponse: anthropicMessage(
+			[
+				{
+					type: 'tool_use',
+					id: 'toolu_calculator',
+					name: 'Calculator',
+					input: { toolParameters: { input: '6*7' }, hitlParameters: {} },
+				},
+			],
+			'tool_use',
+		),
+	});
+	// With a tool result (the Calculator result or the denial), the model gives the final answer.
+	await proxy.createExpectation({
+		httpRequest: {
+			method: 'POST',
+			path: '/v1/messages',
+			body: { type: 'STRING', string: '"tool_result"', subString: true },
+		},
+		httpResponse: anthropicMessage([{ type: 'text', text: FINAL_ANSWER }], 'end_turn'),
+	});
+}
+
+async function startAgentAndReadButtons(api: ApiHelpers, proxy: ProxyServer) {
+	await mockModel(proxy);
+	const credential = await api.credentials.createCredential({
+		name: `Anthropic ${crypto.randomUUID().slice(0, 8)}`,
+		type: 'anthropicApi',
+		data: { apiKey: 'test-key' },
+	});
+	return await startAndReadButtons(api, proxy, {
+		workflowFile: AGENT_WORKFLOW_FILE,
+		transform: (workflow) => {
+			const model = workflow.nodes?.find((node) => node.name === 'Anthropic Chat Model');
+			model!.credentials = { anthropicApi: { id: credential.id, name: credential.name } };
+			return workflow;
+		},
+	});
+}
+
+/** Returns the text of the tool results that the agent sent to the model. */
+async function toolResults(proxy: ProxyServer) {
+	const requests = (await proxy.getAllRequestsMade()).filter(
+		(request) => request.httpRequest?.path === '/v1/messages',
+	);
+	return requests
+		.flatMap(
+			(request) =>
+				(request.httpRequest?.body as { json?: AnthropicMessagesRequest })?.json?.messages ?? [],
+		)
+		.flatMap((message) => (Array.isArray(message.content) ? message.content : []))
+		.filter((block) => block.type === 'tool_result')
+		.map((block) =>
+			typeof block.content === 'string' ? block.content : JSON.stringify(block.content),
+		)
+		.join('\n');
+}
+
+async function agentRunAfterResume(api: ApiHelpers, executionId: string) {
+	const execution = await api.workflows.waitForExecutionById(executionId);
+	expect(execution.status).toBe('success');
+	const { runData } = flatted.parse(execution.data).resultData;
+	expect(runData.After).toHaveLength(1);
+	return {
+		output: runData.After[0].data.main[0][0].json.output,
+		calculatorRuns: runData.Calculator?.length ?? 0,
+	};
 }
 
 /** Changes one character in the middle of the token. */
@@ -323,5 +430,73 @@ test.describe(
 				expect(await responseAfterResume(api, executionId)).toMatchObject(response);
 			});
 		}
+	},
+);
+
+test.describe(
+	'Send and wait approval for an agent tool',
+	{ annotation: [{ type: 'owner', description: 'Core Execution' }] },
+	() => {
+		test.beforeEach(async ({ services }) => {
+			await services.proxy.clearAllExpectations();
+		});
+
+		test('should run the gated tool and give its result to the agent after the approve link @engine:v2', async ({
+			api,
+			services,
+		}) => {
+			const { executionId, approvePath } = await startAgentAndReadButtons(api, services.proxy);
+
+			expect(await request(api, approvePath)).toBe(200);
+			expect((await agentRunAfterResume(api, executionId)).output).toContain(FINAL_ANSWER);
+			const results = await toolResults(services.proxy);
+			expect(results).toContain('42');
+			expect(results).not.toContain('User rejected');
+
+			await expectNoActionPage(api, approvePath);
+			expect((await agentRunAfterResume(api, executionId)).output).toContain(FINAL_ANSWER);
+		});
+
+		test('should not run the gated tool and tell the agent after the reject link @engine:v2', async ({
+			api,
+			services,
+		}) => {
+			const { executionId, approvePath, rejectPath } = await startAgentAndReadButtons(
+				api,
+				services.proxy,
+			);
+
+			expect(await request(api, rejectPath!)).toBe(200);
+			const { output, calculatorRuns } = await agentRunAfterResume(api, executionId);
+			expect(output).toContain(FINAL_ANSWER);
+			expect(calculatorRuns).toBe(0);
+			const results = await toolResults(services.proxy);
+			expect(results).toContain('User rejected the tool call to Calculator');
+			expect(results).not.toContain('42');
+
+			await expectNoActionPage(api, approvePath);
+		});
+
+		test('should refuse the execution resume URL while the approval step of an agent waits @engine:v2-only', async ({
+			api,
+			services,
+		}) => {
+			const { executionId, approvePath } = await startAgentAndReadButtons(api, services.proxy);
+			const { data } = await api.workflows.getExecution(executionId);
+			const resumeUrl = new URL(
+				flatted.parse(data).resultData.runData['Capture Resume URL'][0].data.main[0][0].json
+					.resumeUrl,
+			);
+
+			const refused = await api.webhooks.trigger(`${resumeUrl.pathname}${resumeUrl.search}`, {
+				headers: BROWSER,
+				maxNotFoundRetries: 0,
+			});
+			expect(refused.status()).toBe(409);
+			expect(await refused.text()).toContain('step_bound_only');
+
+			expect(await request(api, approvePath)).toBe(200);
+			expect((await agentRunAfterResume(api, executionId)).output).toContain(FINAL_ANSWER);
+		});
 	},
 );
