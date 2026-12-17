@@ -1,3 +1,4 @@
+import type { FrontendModuleSettings } from '@n8n/api-types';
 import type { ModuleInterface } from '@n8n/decorators';
 import { BackendModule, OnShutdown } from '@n8n/decorators';
 import { Container } from '@n8n/di';
@@ -27,7 +28,7 @@ export class ModelUsageModule implements ModuleInterface {
 	}
 
 	/** Tells the settings page whether calls are recorded, and how far back it can read them. */
-	async settings() {
+	async settings(): Promise<NonNullable<FrontendModuleSettings['model-usage']>> {
 		const { ModelUsageConfig } = await import('./model-usage.config.js');
 		const { enabled, retentionDays } = Container.get(ModelUsageConfig);
 		return { enabled, retentionDays };

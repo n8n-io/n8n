@@ -31,6 +31,9 @@ type RequiredColumns = 'callId' | 'finishedAt' | 'callerType' | 'provider' | 'mo
 export type NewModelUsageRow = Pick<ModelUsageEntity, RequiredColumns> &
 	Partial<Omit<ModelUsageEntity, RequiredColumns | keyof BaseEntity>>;
 
+// The read types below are apart from the API types, so the repository does not depend on the
+// API. The service passes API values in, so the compiler checks that the two match.
+
 /** Calls that finished in this range: `from` included, `to` excluded. */
 export type TimeRange = { from: Date; to: Date };
 
@@ -287,7 +290,8 @@ export class ModelUsageRepository {
 	/**
 	 * One page of the calls in the range, with the names of their workflow, project, user and
 	 * credential, and the count of all calls in the range. The page is chosen from the
-	 * `model_usage` columns alone; the names are joined for that page only.
+	 * `model_usage` columns alone; the names are joined for that page only. The count and the page
+	 * are two reads, so a call written or pruned between them can make the last page shorter.
 	 */
 	async listCalls(
 		{
@@ -350,11 +354,12 @@ export class ModelUsageRepository {
 		ctx: OperationContext,
 	): Promise<Array<UsageTotals & { date: string }>> {
 		const manager = this.table.managerFor(ctx);
-		// Postgres reads a timestamptz in the session time zone, so the day is taken in UTC.
-		const finishedAt = this.isPostgres(manager)
-			? "usage.finishedAt AT TIME ZONE 'UTC'"
-			: 'usage.finishedAt';
-		const day = `CAST(DATE(${finishedAt}) AS VARCHAR)`;
+		// Postgres reads a timestamptz in the session time zone, and formats a date in the session
+		// date style, so it takes the UTC day and formats it itself. SQLite stores UTC and gives
+		// `YYYY-MM-DD`.
+		const day = this.isPostgres(manager)
+			? "TO_CHAR(usage.finishedAt AT TIME ZONE 'UTC', 'YYYY-MM-DD')"
+			: 'DATE(usage.finishedAt)';
 		const rows = await this.withTotals(this.inRange(manager, range))
 			.addSelect(day, 'date')
 			.groupBy(day)

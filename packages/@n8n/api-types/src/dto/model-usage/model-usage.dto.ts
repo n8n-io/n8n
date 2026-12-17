@@ -6,7 +6,8 @@ import { createTakeValidator, paginationSchema } from '../pagination/pagination.
 
 /**
  * A time range of finished calls: `from` included, `to` excluded. The server rejects a range
- * that ends before it starts, or that starts before the retention period.
+ * that does not end after it starts, or that is longer than the retention period (plus one day,
+ * for calendar ranges).
  */
 const rangeShape = {
 	from: isoDateTime({ offset: true }),
@@ -52,9 +53,16 @@ export interface ModelUsageTotals {
 }
 
 export interface ModelUsageGroup extends ModelUsageTotals {
-	/** The ID of the workflow, agent, user or credential, or `provider/model`. */
+	/**
+	 * The ID of the workflow, agent, user (who pays) or credential, or `provider/model`. Calls that
+	 * n8n pays for have no credential, so they group as `managed:<managedBy>`.
+	 */
 	key: string;
-	/** The name to show, or `''` when the target no longer exists. */
+	/**
+	 * The name to show: the workflow name, the user email, the credential name or `provider/model`.
+	 * `''` for agents and for `managed:` keys, which have no name to show, and when the target no
+	 * longer exists.
+	 */
 	label: string;
 }
 

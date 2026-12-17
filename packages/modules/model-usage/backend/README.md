@@ -1,11 +1,10 @@
 # @n8n/backend-module-model-usage
 
 Records each model call that the instance makes: the model, the tokens, an estimated cost and
-who made the call. Capture points in other packages will report the calls, and this module will
-receive the records, store them and serve them.
+who made the call. Capture points in other packages report the calls, and this module receives
+the records, stores them and serves them.
 
-The module has the storage and its pruning for now. Later changes add the capture, the pricing and
-the endpoints.
+The module has the storage, its pruning and the read API for now. A later change adds the pricing.
 
 ## Storage
 
@@ -27,6 +26,26 @@ The `model-usage-pruning` system task deletes calls older than the retention per
 hour, once for the cluster, on a main and never on a worker. It deletes 1,000 rows at a time, so a
 big backlog never locks the table for long. A run deletes batches until no old rows are left or the
 run is aborted. The table gets a row for each call, so hourly runs stop old rows from building up.
+
+## Read API
+
+Two routes serve the settings page. Both need the `modelUsage:read` scope, which only the owner
+and admins have.
+
+| Route | Returns |
+|---|---|
+| `GET /rest/model-usage/calls` | One page of the calls in a time range, newest first by default, with the names of their workflow, project, user and credential |
+| `GET /rest/model-usage/summary` | The totals, one total for each UTC day, and the five most expensive workflows, agents, users, credentials and models |
+
+- A range is `from` (included) and `to` (excluded), as ISO date-times. A range that does not end
+  after it starts, or that is longer than the retention period, gets a 400. One day of slack lets
+  calendar ranges through, such as a month that crosses a daylight saving change.
+- The summary groups users by who pays: the user of the call, or the publisher of the workflow
+  for a production run. Agents have no names, because they are in a table of another module.
+- Each query reads a `finishedAt` range, so the `finishedAt` index serves it.
+- Only the main server mounts REST controllers, so workers never serve these routes. They stay
+  up with capture off, so the calls recorded before can still be read.
+- The frontend reads `enabled` and `retentionDays` from the module settings.
 
 ## Settings
 

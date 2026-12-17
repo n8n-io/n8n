@@ -2,8 +2,10 @@ import type {
 	ModelUsageCallItem,
 	ModelUsageCallsQueryDto,
 	ModelUsageCallsResponse,
+	ModelUsageGroup,
 	ModelUsageRangeQueryDto,
 	ModelUsageSummaryResponse,
+	ModelUsageTopGroup,
 	ModelUsageTotals,
 } from '@n8n/api-types';
 import { Time } from '@n8n/constants';
@@ -14,14 +16,23 @@ import {
 	type CallWithNames,
 	ModelUsageRepository,
 	type TimeRange,
-	type TopGroup,
 } from './database/repositories/model-usage.repository';
 import { ModelUsageConfig } from './model-usage.config';
+
+/** How many days a range can be longer than the retention period. */
+const RANGE_SLACK_DAYS = 1;
 
 /** The number of entries in each list of top spenders. */
 const TOP_GROUP_SIZE = 5;
 
-const TOP_GROUPS: TopGroup[] = ['workflow', 'agent', 'user', 'credential', 'model'];
+/** Every group of the summary. A group that the response adds fails to compile until it is here. */
+const TOP_GROUPS = Object.keys({
+	workflow: true,
+	agent: true,
+	user: true,
+	credential: true,
+	model: true,
+} satisfies Record<ModelUsageTopGroup, true>) as ModelUsageTopGroup[];
 
 const NO_USAGE: ModelUsageTotals = {
 	calls: 0,
@@ -107,19 +118,25 @@ export class ModelUsageService {
 		const daily = await this.repository.dailyTotals(range, {});
 		// One query at a time: each one reads the whole range, and together they would take
 		// connections of the pool from the rest of n8n.
-		const top = {} as ModelUsageSummaryResponse['top'];
+		const top: Array<[ModelUsageTopGroup, ModelUsageGroup[]]> = [];
 		for (const groupBy of TOP_GROUPS) {
-			top[groupBy] = await this.repository.totalsByGroup(
-				{ ...range, groupBy, limit: TOP_GROUP_SIZE },
-				{},
-			);
+			top.push([
+				groupBy,
+				await this.repository.totalsByGroup({ ...range, groupBy, limit: TOP_GROUP_SIZE }, {}),
+			]);
 		}
-		return { totals: sumTotals(daily), daily, top };
+		return {
+			totals: sumTotals(daily),
+			daily,
+			top: Object.fromEntries(top) as ModelUsageSummaryResponse['top'],
+		};
 	}
 
 	/**
 	 * The range to read. It must end after it starts, and be no longer than the retention
-	 * period: n8n deletes older calls, so a longer range would show less than it asks for.
+	 * period: n8n deletes older calls, so a longer range would show less than it asks for. One
+	 * day of slack lets a calendar range through, such as a month that crosses a daylight saving
+	 * change, or whole days that end at the start of tomorrow.
 	 */
 	private rangeOf({ from, to }: { from: string; to: string }): TimeRange {
 		const range = { from: new Date(from), to: new Date(to) };
@@ -127,7 +144,8 @@ export class ModelUsageService {
 			throw new BadRequestError('The time range must end after it starts');
 		}
 		const { retentionDays } = this.config;
-		if (range.to.getTime() - range.from.getTime() > retentionDays * Time.days.toMilliseconds) {
+		const longest = (retentionDays + RANGE_SLACK_DAYS) * Time.days.toMilliseconds;
+		if (range.to.getTime() - range.from.getTime() > longest) {
 			throw new BadRequestError(
 				`The time range can be at most ${retentionDays} days, the period that n8n keeps model calls`,
 			);

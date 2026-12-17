@@ -55,16 +55,23 @@ describe('ModelUsageService', () => {
 			await expect(summary).rejects.toThrow('The time range must end after it starts');
 		});
 
-		it('accepts a range as long as the retention period, and rejects a longer one', async () => {
-			const from = '2026-11-16T00:00:00.000Z';
+		it('accepts a range up to one day longer than the retention period, and rejects a longer one', async () => {
+			// 31 days of retention: 32 days pass, one millisecond more does not.
+			const from = '2026-11-15T00:00:00.000Z';
 
 			await expect(
 				service.getSummary({ from, to: '2026-12-17T00:00:00.000Z' }),
 			).resolves.toBeDefined();
 			await expect(service.getSummary({ from, to: '2026-12-17T00:00:00.001Z' })).rejects.toThrow(
-				BadRequestError,
+				'The time range can be at most 31 days',
 			);
-			expect(repository.dailyTotals).toHaveBeenCalledTimes(1);
+		});
+
+		it('accepts a calendar month that crosses a daylight saving change', async () => {
+			// October in Berlin: 31 days and one hour.
+			await expect(
+				service.getSummary({ from: '2026-10-01T00:00:00+02:00', to: '2026-11-01T00:00:00+01:00' }),
+			).resolves.toBeDefined();
 		});
 	});
 
