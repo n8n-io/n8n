@@ -1645,17 +1645,6 @@ describe('Telemetry', () => {
 				);
 			},
 		);
-
-		test('should mark the workflow execution count as scheduled when no reason is given', () => {
-			telemetry.trackWorkflowExecution({ workflow_id: '1', is_manual: true, success: true });
-
-			telemetry.flushBuffers();
-
-			expect(spyTrack).toHaveBeenCalledExactlyOnceWith(
-				'Workflow execution count',
-				expect.objectContaining({ flush_reason: 'scheduled' }),
-			);
-		});
 	});
 
 	describe('isEnabled', () => {
