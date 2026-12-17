@@ -112,7 +112,7 @@ export const TRUSTED_SOURCES_TELEMETRY = defineTelemetryEvents({
 	OIDC_LOGIN_USED_FALLBACK: {
 		name: 'OIDC login used fallback',
 		description:
-			'With the SSO trusted source feature flag on, one step of the OIDC login could not use the trusted source, or failed with its settings. That step used the saved OIDC settings, so the user could still sign in. After the code was used, the login starts again with the saved OIDC settings. No fallback for a login that is off, a cancel by the user, or a user that n8n refuses. Fires from the instance that handled the step. The property values are bounded, and the event sends no user, source, issuer or other identifiers.',
+			'With the SSO trusted source feature flag on, one step of the OIDC login could not use the trusted source, or failed with its settings. That step used the saved OIDC settings, so the user could still sign in. After the code was used, the login starts again with the saved OIDC settings. No fallback for a login that is off, a cancel by the user, a callback with another state, or a failure while n8n finds, creates or refuses the user. Fires from the instance that handled the step. The property values are bounded, and the event sends no user, source, issuer or other identifiers.',
 		userIdOptional: true,
 		properties: z.object({
 			// Keep in sync with `OidcLoginFallbackReason` in packages/cli; the typed `track` call fails otherwise.
@@ -128,7 +128,7 @@ export const TRUSTED_SOURCES_TELEMETRY = defineTelemetryEvents({
 					'unexpected-error',
 				])
 				.describe(
-					'`source-unreadable`: the trusted source could not be read. `no-holder`: no source, or more than one source, holds the OIDC login. `discovery-failed`: discovery with the settings of the source failed. `idp-error`: the provider sent an error, and no code, to the callback. `code-exchange-failed`: the code exchange failed, or the ID token was refused. `token-invalid`: the ID token had no readable claims. `userinfo-failed`: the UserInfo request failed. `unexpected-error`: another step failed',
+					'`source-unreadable`: the trusted source could not be read. `no-holder`: no source, or more than one source, holds the OIDC login. `discovery-failed`: discovery with the settings of the source failed. `idp-error`: the provider sent an error, and no code, to the callback. `code-exchange-failed`: the code exchange failed, or the ID token was refused. `token-invalid`: the ID token had no readable claims. `userinfo-failed`: the UserInfo request failed. `unexpected-error`: another step of the login start failed',
 				),
 			// Keep in sync with `OidcLoginFallbackStage` in packages/cli; the typed `track` call fails otherwise.
 			stage: z

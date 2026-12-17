@@ -334,7 +334,8 @@ export class OidcService {
 	 * Throws when the OIDC login is off. `path` is the path of a login that already ran, so the
 	 * check uses the settings of that login. On the trusted-source path, the source decides. When
 	 * the source cannot be read again, the settings row decides, because the save writes both in
-	 * one transaction. The authentication method must be OIDC too.
+	 * one transaction. The login itself used the source, so this logs a warning and does not report
+	 * a fallback. The authentication method must be OIDC too.
 	 */
 	async assertOidcLoginEnabled(path: OidcLoginPath['path']): Promise<void> {
 		if (path === 'trusted-source' && isSsoLoginThroughTrustedSourceEnabled()) {
@@ -343,9 +344,10 @@ export class OidcService {
 				this.assertLoginEnabled(read.settings.loginEnabled);
 				return;
 			}
-			if (this.isLoginEnabled(this.oidcConfig.loginEnabled)) {
-				this.reportFallback('callback', read.reason, read.detail);
-			}
+			this.logger.warn(
+				'The OIDC login could not read the trusted source again to check that the login is on, so the saved OIDC settings decide',
+				{ reason: read.reason, detail: read.detail },
+			);
 		}
 		this.assertLoginEnabled(this.oidcConfig.loginEnabled);
 	}
@@ -485,6 +487,10 @@ export class OidcService {
 			return await this.completeCallback(login, callbackRequest, failAsBefore);
 		}
 
+		// openid-client also refuses another state, but the recovery below would start a new login.
+		// Another state is not a failure of the trusted source, so the callback fails at once.
+		this.assertCallbackState(callbackUrl, storedState);
+
 		return await this.completeCallback(login, callbackRequest, async (reason, error) => {
 			const row = await this.fallBackOrThrow('callback', reason, error);
 			if (reason === 'discovery-failed' && providerError === null) {
@@ -496,9 +502,20 @@ export class OidcService {
 		});
 	}
 
+	/** Throws when the callback does not carry the state that the start signed. */
+	private assertCallbackState(callbackUrl: URL, storedState: string): void {
+		const { state } = this.verifyState(storedState);
+		if (callbackUrl.searchParams.get('state') !== state) {
+			this.logger.error('The state of the OIDC callback is not the state of the login start');
+			throw new BadRequestError('Invalid state');
+		}
+	}
+
 	/**
-	 * Exchanges the code with the settings of `login` and resolves the user. A failed step calls
-	 * `recover` with its reason. An invalid state or nonce, and a refused user, fail at once.
+	 * Exchanges the code with the settings of `login` and resolves the user. A failed step until
+	 * the user lookup calls `recover` with its reason. An invalid signed state or nonce, and a
+	 * failure while n8n finds, creates or refuses the user, fail at once: they are not failures of
+	 * the trusted source.
 	 */
 	private async completeCallback(
 		login: OidcLogin,
@@ -537,14 +554,8 @@ export class OidcService {
 			return await recover('userinfo-failed', error);
 		}
 
-		try {
-			const user = await this.resolveUser(login.config, claims, userInfo);
-			return { user, idToken: tokens.id_token, loginPath: toLoginPath(login) };
-		} catch (error) {
-			// n8n refused the user. The rules are the same on both paths, so a fallback refuses again.
-			if (error instanceof BadRequestError || error instanceof ForbiddenError) throw error;
-			return await recover('unexpected-error', error);
-		}
+		const user = await this.resolveUser(login.config, claims, userInfo);
+		return { user, idToken: tokens.id_token, loginPath: toLoginPath(login) };
 	}
 
 	/** Exchanges the code once. openid-client checks the state, the nonce and the ID token. */

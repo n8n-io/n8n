@@ -17,7 +17,7 @@ export type OidcLoginFallbackReason =
 	| 'token-invalid'
 	/** The UserInfo request failed. */
 	| 'userinfo-failed'
-	/** Another step failed, for example a database error while n8n found or created the user. */
+	/** Another step of the login start failed, for example the build of the authorization URL. */
 	| 'unexpected-error';
 
 /** The step of the OIDC flow where the fallback happened. */

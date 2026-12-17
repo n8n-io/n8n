@@ -410,18 +410,26 @@ describe('OIDC settings as a trusted source', () => {
 			return [...kept.values()].join('; ');
 		};
 
-		/** Starts a login and returns the state and nonce cookies for the callback. */
+		/** What the callback needs from a start: its state and nonce cookies, and its state. */
+		type LoginStart = { cookies: string; state: string };
+
+		/** The start that a redirect to the provider sends: the kept cookies and the state of the URL. */
+		const startOf = (response: { headers: Record<string, unknown> }, url: string): LoginStart => ({
+			cookies: keptCookies(response),
+			state: new URL(url).searchParams.get('state') ?? '',
+		});
+
+		/** Starts a login and returns what the callback needs. */
 		const startLogin = async () => {
 			const response = await testServer.authlessAgent.get('/sso/oidc/login').expect(302);
 			expect(response.headers.location).toMatch(/^https:\/\/idp\.example\.com\/authorize\?/);
-			return setCookies(response)
-				.map((cookie) => cookie.split(';')[0])
-				.join('; ');
+			return startOf(response, response.headers.location);
 		};
 
-		const callback = async (cookies: string, status = 302) =>
+		/** The provider sends the user back with a code and the state of `start`. */
+		const callback = async ({ cookies, state }: LoginStart, status = 302) =>
 			await testServer.authlessAgent
-				.get('/sso/oidc/callback?code=auth-code&state=any')
+				.get(`/sso/oidc/callback?code=auth-code&state=${encodeURIComponent(state)}`)
 				.set('Cookie', cookies)
 				.expect(status);
 
@@ -501,7 +509,7 @@ describe('OIDC settings as a trusted source', () => {
 			expect(restart.headers.location).toMatch(/^https:\/\/idp\.example\.com\/authorize\?/);
 			expect(hasAuthCookie(restart)).toBe(false);
 
-			const response = await callback(keptCookies(restart));
+			const response = await callback(startOf(restart, restart.headers.location));
 
 			expect(response.headers.location).toBe('/');
 			expect(hasAuthCookie(response)).toBe(true);
@@ -513,15 +521,26 @@ describe('OIDC settings as a trusted source', () => {
 			authorizationCodeGrantMock.mockRejectedValue(new Error('invalid_grant'));
 
 			const restart = await callback(await startLogin());
-			const response = await callback(keptCookies(restart));
+			const response = await callback(startOf(restart, restart.headers.location));
 
 			expect(response.headers.location.endsWith(SSO_LOGIN_FAILED_REDIRECT_PATH)).toBe(true);
 			expect(hasAuthCookie(response)).toBe(false);
 			expect(fallbacks()).toEqual([{ reason: 'code-exchange-failed', stage: 'callback' }]);
 		});
 
+		it('fails the callback, with no fallback, when its state is not the state of the start', async () => {
+			const { cookies } = await startLogin();
+
+			const response = await callback({ cookies, state: 'n8n_state:other' });
+
+			expect(response.headers.location.endsWith(SSO_LOGIN_FAILED_REDIRECT_PATH)).toBe(true);
+			expect(hasAuthCookie(response)).toBe(false);
+			expect(authorizationCodeGrantMock).not.toHaveBeenCalled();
+			expect(fallbacks()).toEqual([]);
+		});
+
 		it('refuses the login, with no fallback, when the source turns the login off', async () => {
-			const cookies = await startLogin();
+			const start = await startLogin();
 			// Only a direct source write makes the source and the settings row differ.
 			await store.saveSsoLogin({
 				name: 'SSO (OIDC)',
@@ -530,7 +549,7 @@ describe('OIDC settings as a trusted source', () => {
 				config: fromOidcSettings(settings({ loginEnabled: false })),
 			});
 
-			const response = await callback(cookies);
+			const response = await callback(start);
 
 			expect(response.headers.location.endsWith(SSO_LOGIN_FAILED_REDIRECT_PATH)).toBe(true);
 			expect(hasAuthCookie(response)).toBe(false);
@@ -541,11 +560,8 @@ describe('OIDC settings as a trusted source', () => {
 		it('shows the admin which settings the connection test used, and why', async () => {
 			await store.removeSsoLogin('oidc');
 			const start = await testServer.authAgentFor(owner).post('/sso/oidc/config/test').expect(200);
-			const cookies = setCookies(start)
-				.map((cookie) => cookie.split(';')[0])
-				.join('; ');
 
-			const response = await callback(cookies, 200);
+			const response = await callback(startOf(start, start.body.data.url), 200);
 
 			expect(response.text).toContain('<li><strong>Source:</strong> Saved OIDC settings</li>');
 			expect(response.text).toContain(

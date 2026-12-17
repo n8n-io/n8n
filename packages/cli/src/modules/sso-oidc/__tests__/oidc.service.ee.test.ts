@@ -1749,13 +1749,22 @@ describe('OidcService', () => {
 			const { url, state, nonce } = await oidcService.generateLoginUrl();
 			return { url, state, nonce, plainNonce: url.searchParams.get('nonce') };
 		};
+		/** The callback URL that the provider sends back for the signed state of a start. */
+		const callbackUrlFor = (signedState: string, query = 'code=abc') => {
+			const { state } = JSON.parse(signedState) as { state: string };
+			return new URL(
+				`https://n8n.example.com/rest/sso/oidc/callback?${query}&state=${encodeURIComponent(state)}`,
+			);
+		};
 		/** A callback of a login that the start sent on `loginPath`. */
-		const callback = async (loginPath: OidcLoginPath = { path: 'trusted-source' }) =>
-			await oidcService.loginUser(
-				callbackUrl,
-				oidcService.generateState(false, undefined, loginPath).signed,
+		const callback = async (loginPath: OidcLoginPath = { path: 'trusted-source' }) => {
+			const state = oidcService.generateState(false, undefined, loginPath).signed;
+			return await oidcService.loginUser(
+				callbackUrlFor(state),
+				state,
 				oidcService.generateNonce().signed,
 			);
+		};
 		/** The payloads of the fallback events, in the order that the steps sent them. */
 		const fallbacks = () =>
 			vi
@@ -1788,12 +1797,14 @@ describe('OidcService', () => {
 			return { url: result.restart.url, state: JSON.parse(result.restart.state) };
 		};
 		/** A callback that carries an error from the provider, and no code. */
-		const providerErrorCallback = async (error: string) =>
-			await oidcService.loginUser(
-				new URL(`https://n8n.example.com/rest/sso/oidc/callback?error=${error}`),
-				oidcService.generateState(false, undefined, { path: 'trusted-source' }).signed,
+		const providerErrorCallback = async (error: string) => {
+			const state = oidcService.generateState(false, undefined, { path: 'trusted-source' }).signed;
+			return await oidcService.loginUser(
+				callbackUrlFor(state, `error=${error}`),
+				state,
 				oidcService.generateNonce().signed,
 			);
+		};
 
 		/** The settings row has other settings than the source, so a test can see which one a step used. */
 		const useSettingsRow = () => {
@@ -1861,8 +1872,9 @@ describe('OidcService', () => {
 
 		it('logs the user in with the settings of the source and one code exchange', async () => {
 			const { url, state, nonce, plainNonce } = await startLogin();
+			const returnUrl = callbackUrlFor(state);
 
-			const result = await oidcService.loginUser(callbackUrl, state, nonce);
+			const result = await oidcService.loginUser(returnUrl, state, nonce);
 
 			expect(result).toEqual({ user, idToken: 'id-token', loginPath: { path: 'trusted-source' } });
 			expect(client.authorizationCodeGrant).toHaveBeenCalledTimes(1);
@@ -1874,7 +1886,7 @@ describe('OidcService', () => {
 			});
 			expect(configuration[client.customFetch]).toBe(customFetch);
 			// openid-client checks the ID token claims against the state and nonce of the start.
-			expect(client.authorizationCodeGrant).toHaveBeenCalledWith(configuration, callbackUrl, {
+			expect(client.authorizationCodeGrant).toHaveBeenCalledWith(configuration, returnUrl, {
 				expectedState: url.searchParams.get('state'),
 				expectedNonce: plainNonce,
 			});
@@ -1987,7 +1999,7 @@ describe('OidcService', () => {
 				store.findSsoLoginSource.mockResolvedValue(sourceWith({ status, metadata: null }));
 				const { state, nonce } = await startLogin();
 
-				await expect(oidcService.loginUser(callbackUrl, state, nonce)).resolves.toEqual({
+				await expect(oidcService.loginUser(callbackUrlFor(state), state, nonce)).resolves.toEqual({
 					user,
 					idToken: 'id-token',
 					loginPath: { path: 'trusted-source' },
@@ -2033,13 +2045,18 @@ describe('OidcService', () => {
 			expect(store.findSsoLoginSource).not.toHaveBeenCalled();
 		});
 
-		it('lets the settings row decide, and reports the fallback, when the check again cannot read the source', async () => {
+		it('lets the settings row decide, and logs a warning with no fallback event, when the check again cannot read the source', async () => {
 			useSettingsRow();
 			store.findSsoLoginSource.mockResolvedValue(undefined);
 
 			await expect(oidcService.assertOidcLoginEnabled('trusted-source')).resolves.toBeUndefined();
 
-			expect(fallbacks()).toEqual([{ reason: 'no-holder', stage: 'callback' }]);
+			// The login itself used the source, so no login step fell back.
+			expect(fallbacks()).toEqual([]);
+			expect(logger.warn).toHaveBeenCalledWith(
+				'The OIDC login could not read the trusted source again to check that the login is on, so the saved OIDC settings decide',
+				expect.objectContaining({ reason: 'no-holder' }),
+			);
 		});
 
 		describe('when a step fails with the settings of the source', () => {
@@ -2155,22 +2172,17 @@ describe('OidcService', () => {
 					},
 					'userinfo-failed',
 				],
-				[
-					'finding the user fails',
-					() =>
-						vi
-							.mocked(authIdentityRepository.findOne)
-							.mockRejectedValue(new Error('connection lost')),
-					'unexpected-error',
-				],
 			])(
 				'starts the login again with the settings row when %s after the code is sent',
 				async (_case, arrange, reason) => {
 					arrange();
+					const signedState = oidcService.generateState(false, '/workflow/abc', {
+						path: 'trusted-source',
+					}).signed;
 
 					const result = await oidcService.loginUser(
-						callbackUrl,
-						oidcService.generateState(false, '/workflow/abc', { path: 'trusted-source' }).signed,
+						callbackUrlFor(signedState),
+						signedState,
 						oidcService.generateNonce().signed,
 					);
 
@@ -2259,6 +2271,37 @@ describe('OidcService', () => {
 					expect(fallbacks()).toEqual([]);
 				},
 			);
+
+			it.each([
+				['the state of another login', 'code=abc&state=n8n_state%3Aother'],
+				['no state', 'code=abc'],
+				['a provider error and the state of another login', 'error=server_error&state=other'],
+			])(
+				'fails the callback at once, with no fallback, when it carries %s',
+				async (_case, query) => {
+					const signedState = oidcService.generateState(false, undefined, {
+						path: 'trusted-source',
+					}).signed;
+
+					await expect(
+						oidcService.loginUser(
+							new URL(`https://n8n.example.com/rest/sso/oidc/callback?${query}`),
+							signedState,
+							oidcService.generateNonce().signed,
+						),
+					).rejects.toThrow('Invalid state');
+					expect(client.authorizationCodeGrant).not.toHaveBeenCalled();
+					expect(fallbacks()).toEqual([]);
+				},
+			);
+
+			it('fails the callback as before, with no fallback, when finding the user fails', async () => {
+				vi.mocked(authIdentityRepository.findOne).mockRejectedValue(new Error('connection lost'));
+
+				await expect(callback()).rejects.toThrow('connection lost');
+				expect(client.authorizationCodeGrant).toHaveBeenCalledTimes(1);
+				expect(fallbacks()).toEqual([]);
+			});
 
 			it('fails a restarted login as before when the settings row fails too', async () => {
 				vi.mocked(client.authorizationCodeGrant).mockRejectedValue(new Error('invalid_grant'));
