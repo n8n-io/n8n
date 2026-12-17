@@ -1,7 +1,6 @@
 import type { WorkflowExecutionBlockCause } from '@n8n/api-types';
 import type { LicenseState } from '@n8n/backend-common';
 import type { CredentialsEntity } from '@n8n/db';
-import { CredentialDataError, type Credentials } from 'n8n-core';
 import { mock } from 'vitest-mock-extended';
 
 import type { CredentialsService } from '@/credentials/credentials.service';
@@ -201,9 +200,7 @@ describe('WontExecuteWorkflowsProvider', () => {
 			const empty = credential('empty');
 			const filled = credential('filled');
 			restrictedWorkflowRepository.findRunningCredentials.mockResolvedValue([empty, filled]);
-			credentialsService.decryptOrFail.mockImplementation(async (c) =>
-				c === empty ? { apiKey: '' } : { apiKey: 'secret' },
-			);
+			credentialsService.hasNoData.mockImplementation(async (c) => c === empty);
 
 			await expect(needsSetupQuery()).resolves.toBe(NEEDS_SETUP_QUERY);
 			expect(
@@ -213,9 +210,7 @@ describe('WontExecuteWorkflowsProvider', () => {
 
 		it('checks the data again on each request, so a credential that gets data leaves', async () => {
 			restrictedWorkflowRepository.findRunningCredentials.mockResolvedValue([credential('first')]);
-			credentialsService.decryptOrFail
-				.mockResolvedValueOnce({ apiKey: '' })
-				.mockResolvedValueOnce({ apiKey: 'secret' });
+			credentialsService.hasNoData.mockResolvedValueOnce(true).mockResolvedValueOnce(false);
 
 			await expect(needsSetupQuery()).resolves.toBe(NEEDS_SETUP_QUERY);
 			await expect(needsSetupQuery()).resolves.toBeNull();
@@ -223,7 +218,7 @@ describe('WontExecuteWorkflowsProvider', () => {
 
 		it('matches nothing when every credential has data', async () => {
 			restrictedWorkflowRepository.findRunningCredentials.mockResolvedValue([credential('filled')]);
-			credentialsService.decryptOrFail.mockResolvedValue({ apiKey: 'secret' });
+			credentialsService.hasNoData.mockResolvedValue(false);
 
 			await expect(needsSetupQuery()).resolves.toBeNull();
 			expect(
@@ -235,31 +230,7 @@ describe('WontExecuteWorkflowsProvider', () => {
 			licenseState.isLicensed.mockReturnValue(false);
 			policyEnforcementService.hasChecksFor.mockReturnValue(false);
 			restrictedWorkflowRepository.findRunningCredentials.mockResolvedValue([credential('empty')]);
-			credentialsService.decryptOrFail.mockResolvedValue({});
-
-			await expect(needsSetupQuery()).resolves.toBe(NEEDS_SETUP_QUERY);
-		});
-
-		it('counts unreadable data as empty, as the credentials list shows it', async () => {
-			restrictedWorkflowRepository.findRunningCredentials.mockResolvedValue([
-				credential('unreadable'),
-			]);
-			credentialsService.decryptOrFail.mockRejectedValue(
-				new CredentialDataError(mock<Credentials>(), 'Credentials could not be decrypted'),
-			);
-
-			await expect(needsSetupQuery()).resolves.toBe(NEEDS_SETUP_QUERY);
-			expect(
-				restrictedWorkflowRepository.credentialNeedsSetupWorkflowIdsQuery,
-			).toHaveBeenCalledWith(['unreadable'], {});
-		});
-
-		it('counts data that is not an object as empty, instead of failing the list', async () => {
-			restrictedWorkflowRepository.findRunningCredentials.mockResolvedValue([
-				credential('malformed'),
-			]);
-			// @ts-expect-error stored JSON can decrypt to a value that is not an object
-			credentialsService.decryptOrFail.mockResolvedValue(null);
+			credentialsService.hasNoData.mockResolvedValue(true);
 
 			await expect(needsSetupQuery()).resolves.toBe(NEEDS_SETUP_QUERY);
 		});
@@ -267,27 +238,27 @@ describe('WontExecuteWorkflowsProvider', () => {
 		it('lets other work run during a long check, with the same result', async () => {
 			const credentials = Array.from({ length: 100 }, (_, i) => credential(`c${i}`));
 			restrictedWorkflowRepository.findRunningCredentials.mockResolvedValue(credentials);
-			let decrypted = 0;
-			credentialsService.decryptOrFail.mockImplementation(async (c) => {
-				// Hold the thread like a slow decrypt, so the check runs past one yield interval.
+			let checked = 0;
+			credentialsService.hasNoData.mockImplementation(async (c) => {
+				// Hold the thread like a slow check, so it runs past one yield interval.
 				const until = performance.now() + 1;
 				while (performance.now() < until);
-				decrypted++;
-				return { apiKey: c.id === 'c99' ? '' : 'secret' };
+				checked++;
+				return c.id === 'c99';
 			});
-			let decryptedWhenOtherWorkRan: number | undefined;
-			setImmediate(() => (decryptedWhenOtherWorkRan = decrypted));
+			let checkedWhenOtherWorkRan: number | undefined;
+			setImmediate(() => (checkedWhenOtherWorkRan = checked));
 
 			await expect(needsSetupQuery()).resolves.toBe(NEEDS_SETUP_QUERY);
-			expect(decryptedWhenOtherWorkRan).toBeLessThan(100);
+			expect(checkedWhenOtherWorkRan).toBeLessThan(100);
 			expect(
 				restrictedWorkflowRepository.credentialNeedsSetupWorkflowIdsQuery,
 			).toHaveBeenCalledWith(['c99'], {});
 		});
 
-		it('fails the request on an error other than unreadable data', async () => {
+		it('propagates an error from the credential check instead of hiding it', async () => {
 			restrictedWorkflowRepository.findRunningCredentials.mockResolvedValue([credential('broken')]);
-			credentialsService.decryptOrFail.mockRejectedValue(new Error('connection lost'));
+			credentialsService.hasNoData.mockRejectedValue(new Error('connection lost'));
 
 			await expect(needsSetupQuery()).rejects.toThrow('connection lost');
 		});

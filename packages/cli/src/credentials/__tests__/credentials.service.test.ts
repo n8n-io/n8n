@@ -1435,6 +1435,79 @@ describe('CredentialsService', () => {
 		});
 	});
 
+	describe('hasNoData', () => {
+		const ollamaCredential = mock<CredentialsEntity>({ id: 'ollama-1', type: 'ollamaApi' });
+		const credentials = mock<Credentials>({ id: ollamaCredential.id });
+
+		// Required but has a default, like Ollama's base URL; the editor only stores values that
+		// differ from the default, so a credential left untouched is stored as `{}`.
+		const ollamaProperties: INodeProperties[] = [
+			{
+				displayName: 'Base URL',
+				name: 'baseUrl',
+				type: 'string',
+				required: true,
+				default: 'http://localhost:11434',
+			},
+			{
+				displayName: 'API Key',
+				name: 'apiKey',
+				type: 'string',
+				required: false,
+				default: '',
+			},
+		];
+
+		it('does not count a credential left at its type defaults as needing setup', async () => {
+			vi.spyOn(Credentials.prototype, 'getData').mockResolvedValueOnce({});
+			credentialsHelper.getCredentialsProperties.mockReturnValue(ollamaProperties);
+
+			await expect(service.hasNoData(ollamaCredential)).resolves.toBe(false);
+		});
+
+		it('still counts a credential as needing setup when no field has a usable default', async () => {
+			vi.spyOn(Credentials.prototype, 'getData').mockResolvedValueOnce({});
+			credentialsHelper.getCredentialsProperties.mockReturnValue([
+				{
+					displayName: 'API Key',
+					name: 'apiKey',
+					type: 'string',
+					required: true,
+					default: '',
+				},
+			]);
+
+			await expect(service.hasNoData(ollamaCredential)).resolves.toBe(true);
+		});
+
+		it('counts unreadable data as empty, as the credentials list shows it', async () => {
+			const decryptionError = new CredentialDataError(
+				credentials,
+				CREDENTIAL_ERRORS.DECRYPTION_FAILED,
+			);
+			vi.spyOn(Credentials.prototype, 'getData').mockRejectedValueOnce(decryptionError);
+
+			await expect(service.hasNoData(ollamaCredential)).resolves.toBe(true);
+		});
+
+		it('counts data that is not an object as empty, instead of failing the caller', async () => {
+			// Stored JSON can decrypt to a value that is not an object.
+			vi.spyOn(Credentials.prototype, 'getData').mockResolvedValueOnce(
+				null as unknown as ICredentialDataDecryptedObject,
+			);
+
+			await expect(service.hasNoData(ollamaCredential)).resolves.toBe(true);
+		});
+
+		it('rethrows an error other than unreadable data', async () => {
+			vi.spyOn(Credentials.prototype, 'getData').mockRejectedValueOnce(
+				new Error('connection lost'),
+			);
+
+			await expect(service.hasNoData(ollamaCredential)).rejects.toThrow('connection lost');
+		});
+	});
+
 	const credentialUseRefusal = () =>
 		new PolicyViolationError([
 			{ kind: 'test', checkId: 'test', message: 'Credential type "githubApi" is blocked' },

@@ -12,6 +12,7 @@ import { CredentialsRepository, WorkflowRepository, type User } from '@n8n/db';
 import { Container } from '@n8n/di';
 import type { ICredentialDataDecryptedObject } from 'n8n-workflow';
 
+import { LoadNodesAndCredentials } from '@/load-nodes-and-credentials';
 import { RestrictedWorkflowRepository } from '@/modules/type-availability-policies/database/repositories/restricted-workflow.repository';
 
 import { saveCredential } from '../shared/db/credentials';
@@ -33,10 +34,10 @@ let ownerAgent: SuperAgentTest;
 
 async function credentialWith(
 	data: ICredentialDataDecryptedObject,
-	{ isResolvable = false }: { isResolvable?: boolean } = {},
+	{ isResolvable = false, type }: { isResolvable?: boolean; type?: string } = {},
 ) {
 	return await saveCredential(
-		{ ...randomCredentialPayload({ isResolvable }), data },
+		{ ...randomCredentialPayload({ isResolvable, type }), data },
 		{ user: owner, role: 'credential:owner' },
 	);
 }
@@ -78,6 +79,33 @@ async function restrictSlack() {
 
 beforeAll(async () => {
 	await utils.initCredentialsTypes();
+
+	// A required field with a non-empty default, like Ollama's base URL: the editor stores no
+	// value for it when the user leaves it untouched, but a run still fills the default in.
+	Container.get(LoadNodesAndCredentials).loaded.credentials.ollamaApi = {
+		sourcePath: '',
+		type: {
+			name: 'ollamaApi',
+			displayName: 'Ollama',
+			properties: [
+				{
+					displayName: 'Base URL',
+					name: 'baseUrl',
+					type: 'string',
+					required: true,
+					default: 'http://localhost:11434',
+				},
+				{
+					displayName: 'API Key',
+					name: 'apiKey',
+					type: 'string',
+					required: false,
+					default: '',
+				},
+			],
+		},
+	};
+
 	owner = await createOwner();
 	ownerAgent = testServer.authAgentFor(owner);
 });
@@ -155,6 +183,16 @@ describe('GET /workflows with the credential needs setup filter', () => {
 		await indexVersion(privateAndEmpty, null, 'credentialId', [privateCredential.id, empty.id]);
 
 		expect(await listNeedsSetup()).toEqual({ ids: [privateAndEmpty.id], count: 1 });
+	});
+
+	test('does not match a credential left at its type defaults, which a run fills in', async () => {
+		// Ollama's base URL is required but has a default, so the editor stores no value for it
+		// when the user leaves it untouched; a run still fills the default in and connects.
+		const defaulted = await credentialWith({}, { type: 'ollamaApi' });
+		const workflow = await createWorkflow({}, owner);
+		await indexVersion(workflow, null, 'credentialId', [defaulted.id]);
+
+		expect(await listNeedsSetup()).toEqual({ ids: [], count: 0 });
 	});
 
 	test('does not match a credential that no longer exists', async () => {

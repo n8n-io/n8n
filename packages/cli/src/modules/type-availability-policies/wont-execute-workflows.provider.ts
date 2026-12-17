@@ -1,13 +1,10 @@
 import type { WorkflowExecutionBlockCause } from '@n8n/api-types';
 import { LicenseState } from '@n8n/backend-common';
 import { LICENSE_FEATURES } from '@n8n/constants';
-import type { CredentialsEntity, WorkflowIdsQuery } from '@n8n/db';
+import type { WorkflowIdsQuery } from '@n8n/db';
 import { Service } from '@n8n/di';
-import { isRecord } from '@n8n/utils/is-record';
 import { createEventLoopYielder } from '@n8n/utils/promise/create-event-loop-yielder';
 import { singleFlight } from '@n8n/utils/promise/single-flight';
-import { CredentialDataError } from 'n8n-core';
-import { isCredentialDataEmpty } from 'n8n-workflow';
 
 import { CredentialsService } from '@/credentials/credentials.service';
 import { PolicyEnforcementService } from '@/policy/policy-enforcement.service';
@@ -61,7 +58,7 @@ export class WontExecuteWorkflowsProvider implements ExecutionBlockedWorkflowsPr
 			const empty: string[] = [];
 			for (const credential of credentials) {
 				await yieldToOtherWork();
-				if (await this.hasNoData(credential)) empty.push(credential.id);
+				if (await this.credentialsService.hasNoData(credential)) empty.push(credential.id);
 			}
 
 			return empty.length > 0
@@ -120,20 +117,6 @@ export class WontExecuteWorkflowsProvider implements ExecutionBlockedWorkflowsPr
 
 			return restricted && toQuery(restricted);
 		});
-	}
-
-	/**
-	 * Unreadable or malformed data counts as empty, as the credentials list shows it. The error is
-	 * not reported here, because the list would report it again on every request.
-	 */
-	private async hasNoData(credential: CredentialsEntity): Promise<boolean> {
-		try {
-			const data = await this.credentialsService.decryptOrFail(credential);
-			return !isRecord(data) || isCredentialDataEmpty(data);
-		} catch (error) {
-			if (error instanceof CredentialDataError) return true;
-			throw error;
-		}
 	}
 
 	/** The policy causes match only what enforcement blocks, so they follow its gate. */

@@ -38,10 +38,12 @@ import { Service } from '@n8n/di';
 import { hasGlobalScope, type Scope } from '@n8n/permissions';
 import { In, type EntityManager } from '@n8n/typeorm';
 import { ensureError } from '@n8n/utils/errors/ensure-error';
+import { isRecord } from '@n8n/utils/is-record';
 import cloneDeep from 'lodash/cloneDeep';
 import isEqual from 'lodash/isEqual';
 import { CredentialDataError, Credentials, ErrorReporter } from 'n8n-core';
 import type {
+	CredentialInformation,
 	ICredentialDataDecryptedObject,
 	ICredentialsDecrypted,
 	ICredentialType,
@@ -55,6 +57,7 @@ import {
 	CREDENTIAL_EMPTY_VALUE,
 	deepCopy,
 	displayParameter,
+	isCredentialDataEmpty,
 	isExpression,
 	isINodePropertyCollection,
 	jsonParse,
@@ -1137,6 +1140,43 @@ export class CredentialsService {
 	 */
 	async decryptOrFail(credential: CredentialsEntity): Promise<ICredentialDataDecryptedObject> {
 		return await createCredentialsFromCredentialsEntity(credential).getData();
+	}
+
+	/**
+	 * True when a credential has no data to connect with. Unreadable or malformed data counts as
+	 * empty; the error is not reported here, because a caller such as the "Won't execute" filter
+	 * would report it again on every request. The type's own defaults are filled in first, the way
+	 * a run does (`CredentialsHelper.applyDefaultsAndOverwrites`), so a credential left at its
+	 * defaults, such as Ollama's default base URL with no API key, does not count as empty.
+	 */
+	async hasNoData(credential: CredentialsEntity): Promise<boolean> {
+		let data: ICredentialDataDecryptedObject;
+		try {
+			data = await this.decryptOrFail(credential);
+		} catch (error) {
+			if (error instanceof CredentialDataError) return true;
+			throw error;
+		}
+		if (!isRecord(data)) return true;
+
+		// Only a required field's own default counts: a run fills in every field's default
+		// (`CredentialsHelper.applyDefaultsAndOverwrites`), but an optional field's default, such as
+		// GitHub's public server URL, is cosmetic and must not make an unset credential look filled.
+		const withRequiredDefaults = { ...data };
+		for (const property of this.credentialsHelper.getCredentialsProperties(credential.type)) {
+			const value = withRequiredDefaults[property.name];
+			const hasDefault =
+				property.default !== undefined && property.default !== null && property.default !== '';
+			if (
+				property.required &&
+				hasDefault &&
+				(value === undefined || value === null || value === '')
+			) {
+				withRequiredDefaults[property.name] = property.default as CredentialInformation;
+			}
+		}
+
+		return isCredentialDataEmpty(withRequiredDefaults);
 	}
 
 	async updateDescription(
