@@ -82,12 +82,12 @@ describe('GoldCaseRepository', () => {
 	it('finds the stored goals of the named sessions of one agent only', async () => {
 		const { owner, agent, other } = await setup();
 		const withGoal = await repo().upsert(input(agent.id, owner.id, 'thread-1'));
-		await repo().setGoal(withGoal.id, 'Find the order');
+		await repo().setGoalIfEmpty(withGoal.id, 'Find the order');
 		await repo().upsert(input(agent.id, owner.id, 'thread-2'));
 		const unnamed = await repo().upsert(input(agent.id, owner.id, 'thread-3'));
-		await repo().setGoal(unnamed.id, 'Not asked for');
+		await repo().setGoalIfEmpty(unnamed.id, 'Not asked for');
 		const theirs = await repo().upsert(input(other.id, owner.id, 'thread-1'));
-		await repo().setGoal(theirs.id, 'Goal of another agent');
+		await repo().setGoalIfEmpty(theirs.id, 'Goal of another agent');
 
 		const goals = await repo().findGoalsByThreads(agent.id, ['thread-1', 'thread-2']);
 
