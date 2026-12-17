@@ -1,0 +1,41 @@
+packages/cli/src/services/pruning/__tests__/workflow-history-compaction.service.test.ts
+  s_82602b635e12d4::t_810bcd0384e2ec 1,268-398
+  s_82602b635e12d4::t_b82d8d53790de1 399
+packages/cli/test/integration/database/repositories/workflow-history.repository.test.ts
+  s_82602b635e12d4::t_3fa8e6c6872f78 865-883
+  s_82602b635e12d4::t_abee342e2b347e 1246-1247
+  s_82602b635e12d4::t_810bcd0384e2ec 5,11,17,51,53,752-755,771-789,820-864,884-1245
+  s_82602b635e12d4::t_6bed8f9541b123 1248
+packages/@n8n/db/src/repositories/workflow-history.repository.ts
+  s_82602b635e12d4::t_810bcd0384e2ec 4,25-27,205-208,210-228,231-232,236,238-239,243,248-249,251-257,262-268,272,275-362,366-445,447-450,493,507,522-525,529-531
+  s_82602b635e12d4::t_d4e17cadea53d9 259-261,269,363-365,446
+packages/cli/src/services/pruning/__tests__/workflow-history-compaction-mcp.task.test.ts
+  s_82602b635e12d4::t_810bcd0384e2ec 1-9,11-26
+  s_82602b635e12d4::t_1817b374d4d660 10
+packages/cli/src/services/pruning/workflow-history-compaction-mcp.task.ts
+  s_82602b635e12d4::t_810bcd0384e2ec 1-33
+packages/workflow/src/workflow-diff.ts
+  s_82602b635e12d4::t_810bcd0384e2ec 327
+packages/cli/src/scheduling/system-tasks/main-system-tasks.ts
+  s_82602b635e12d4::t_810bcd0384e2ec 17-19,30
+packages/cli/src/services/pruning/workflow-history-compaction.service.ts
+  s_82602b635e12d4::t_810bcd0384e2ec 16-30,65,150-188,227-230,237-240,242-281,283,297,303-308
+packages/cli/src/scheduling/system-tasks/__tests__/main-system-tasks.test.ts
+  s_82602b635e12d4::t_810bcd0384e2ec 10,53,86
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "991041dcd45ac225a63b29bdf752568a9914bd41",
+  "prompts": {},
+  "sessions": {
+    "s_82602b635e12d4": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "983b6f7c-05a1-45fe-b860-e5d2bf944b19",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": null
+    }
+  }
+}

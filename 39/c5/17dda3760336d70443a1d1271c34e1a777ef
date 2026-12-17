@@ -1,0 +1,9 @@
+packages/frontend/@n8n/i18n/src/locales/en.json
+  ai_agent 6285
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.5.2",
+  "base_commit_sha": "39c517dda3760336d70443a1d1271c34e1a777ef",
+  "prompts": {}
+}

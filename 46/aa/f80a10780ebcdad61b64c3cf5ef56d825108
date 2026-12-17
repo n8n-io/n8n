@@ -1,0 +1,18 @@
+packages/cli/src/modules/agents/repositories/agent-wakeup-timer.repository.ts
+  h_23d60aac2fe72e 268-300,370
+packages/cli/src/modules/agents/scheduling/__tests__/agent-wakeup-timer.service.test.ts
+  h_23d60aac2fe72e 432-437,445,563,579,584,608,617,622-624,628-662
+packages/cli/src/modules/agents/scheduling/agent-wakeup-timer.service.ts
+  h_23d60aac2fe72e 110-118,122,214-221,223-226,234,251,257,260,264,282-302,304,307-309,313-320,328-334,336-338,345-349,351-355,357,361,363,366,368-370,373-408,412,443-446,448,454-456,474-477,481-486,493,499-506,508,527-528,531-548,582,586-588,592,595-599,601,603-606,612-625,629,631-632,639,642,650-657,675-680,703-707,709,714,730,742,744-745,800,805,811,817,837-838,845-848,863-870,873-875
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "46aaf80a10780ebcdad61b64c3cf5ef56d825108",
+  "prompts": {},
+  "humans": {
+    "h_23d60aac2fe72e": {
+      "author": "Michael Drury <michael.drury@n8n.io>"
+    }
+  }
+}
