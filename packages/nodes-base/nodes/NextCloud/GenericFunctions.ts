@@ -15,6 +15,7 @@ import {
 	type IHookFunctions,
 	type IHttpRequestMethods,
 	type ILoadOptionsFunctions,
+	type INode,
 	type INodeParameterResourceLocator,
 	type IPollFunctions,
 	type IRequestOptions,
@@ -198,11 +199,11 @@ export async function nextCloudApiRequest(
 					: requestUrl`${root}/${endpoint}`,
 	};
 
-	const response = await this.helpers.requestWithAuthentication.call(
-		this,
-		credentialType,
-		requestOptions,
-	);
+	const response = await this.helpers.requestWithAuthentication
+		.call(this, credentialType, requestOptions)
+		.catch(async (error: unknown) => {
+			throw endpointMode === 'ocs' ? await withOcsMessage(this.getNode(), error) : error;
+		});
 
 	const responseBody: unknown = fullResponse && isRecord(response) ? response.body : response;
 	if (typeof responseBody === 'string' && responseBody.includes('<b>Fatal error</b>')) {
@@ -216,6 +217,45 @@ export async function nextCloudApiRequest(
 	}
 
 	return response;
+}
+
+// NodeApiError reads meta.status ("failure") as the HTTP code, so it gets only the message
+export function ocsError(
+	node: INode,
+	meta: Record<string, unknown>,
+	httpCode?: string,
+): NodeApiError {
+	const message =
+		typeof meta.message === 'string' && meta.message !== ''
+			? meta.message
+			: `Nextcloud rejected the request (OCS status code ${String(meta.statuscode)})`;
+	return new NodeApiError(node, { message }, { message, httpCode });
+}
+
+async function readOcsMeta(xml: string): Promise<Record<string, unknown> | undefined> {
+	const data: unknown = await parseStringPromise(xml, {
+		explicitArray: false,
+		tagNameProcessors: [sanitizeXmlName],
+		attrNameProcessors: [sanitizeXmlName],
+	}).catch(() => undefined);
+	const ocs = isRecord(data) ? data.ocs : undefined;
+	return isRecord(ocs) && isRecord(ocs.meta) ? ocs.meta : undefined;
+}
+
+// For a 401 or 5xx, Nextcloud sends only a fixed text, so keep the n8n message
+async function withOcsMessage(node: INode, error: unknown): Promise<unknown> {
+	if (
+		!(error instanceof NodeApiError) ||
+		error.httpCode === '401' ||
+		error.httpCode?.startsWith('5') ||
+		!isRecord(error.cause)
+	) {
+		return error;
+	}
+	const body = error.cause.error;
+	const meta = typeof body === 'string' ? await readOcsMeta(body) : undefined;
+	if (typeof meta?.message !== 'string' || meta.message === '') return error;
+	return ocsError(node, meta, error.httpCode ?? undefined);
 }
 
 export type ErrorOptions = { itemIndex?: number; failure?: Failure };
