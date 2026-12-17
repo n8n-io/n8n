@@ -1,0 +1,20 @@
+packages/cli/src/workflows/__tests__/workflow.service.ee.test.ts
+  s_b8b70532fa106e::t_be611a9d0e68bb 1996
+  s_b8b70532fa106e::t_a602ce54662c6b 1995,1997-1999
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.5.2",
+  "base_commit_sha": "0866fe21fbe4589cb4c69edd09118fb4733090a2",
+  "prompts": {},
+  "sessions": {
+    "s_b8b70532fa106e": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "73d536cb-9801-442e-94e5-ecba4fe7dff6",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Jan K. <jan.kalkan@n8n.io>"
+    }
+  }
+}
