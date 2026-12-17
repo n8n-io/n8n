@@ -746,7 +746,12 @@ const showPinButton = computed(
 );
 
 const pinButtonDisabled = computed(
-	() => hasNoData.value || hasBinaryData.value || isReadOnly.value,
+	() =>
+		hasNoData.value ||
+		hasBinaryData.value ||
+		isReadOnly.value ||
+		// Workflow redaction rules replaced values with `[redacted]`. Do not pin those.
+		currentExecution.value?.data?.redactionInfo?.partial === true,
 );
 
 const pinButtonDisabledTooltip = computed(() => {
@@ -760,9 +765,9 @@ const pinButtonDisabledTooltip = computed(() => {
 		settingsStore.isEnterpriseFeatureEnabled[EnterpriseEditionFeature.DebugInEditor];
 	const canEditWorkflow =
 		!isArchivedWorkflow.value && getResourcePermissions(workflow?.scopes).workflow.update;
-	// Values hidden by workflow redaction rules must not be pinned as `[redacted]`.
+	// Debug in editor fetches the revealed data, so redacted data is usable with a reveal.
 	const canUseExecutionData =
-		(!redactionInfo?.isRedacted || redactionInfo.canReveal) && !redactionInfo?.partial;
+		!(redactionInfo?.isRedacted || redactionInfo?.partial) || redactionInfo.canReveal;
 
 	if (!currentExecution.value || !hasDebugInEditor || !canEditWorkflow || !canUseExecutionData) {
 		return i18n.baseText('ndv.pinData.disabled.execution');

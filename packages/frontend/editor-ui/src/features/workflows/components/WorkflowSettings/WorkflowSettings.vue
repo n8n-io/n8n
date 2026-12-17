@@ -112,6 +112,11 @@ const { isEnabled: isCredentialResolverEnabled } = useDynamicCredentials();
 const instanceRedactionFloor = ref<RedactionFloor>('off');
 // Stored redaction policy captured on open, before the floor-coercion watch can mutate it. (ENT-35)
 const originalRedactionPolicy = ref<WorkflowSettings.RedactionPolicy | undefined>(undefined);
+// Stored redaction rule settings captured on open, so that Save only sends a key that the
+// workflow already had or that the user set.
+const originalRedactionRules = ref<
+	Pick<IWorkflowSettings, 'redactionRules' | 'redactionRulesManual'>
+>({});
 const canListCredentialResolvers = hasPermission(['rbac'], {
 	rbac: { scope: 'credentialResolver:list' },
 });
@@ -1080,18 +1085,24 @@ function redactionPolicyToSave(): WorkflowSettings.RedactionPolicy | undefined {
 }
 
 /**
- * The redaction rules without the rows that have no value. Always an array and a boolean:
- * the backend merges settings, so an absent key keeps the saved value.
+ * The redaction rules with trimmed values, without the rows that have no value. A key that
+ * the workflow never had is `undefined`, so Save does not add it, unless the user set it.
+ * A key that the workflow had is always sent: the backend merges settings, so an absent
+ * key would keep the saved value.
  */
 function redactionRulesToSave(): Pick<
 	IWorkflowSettings,
 	'redactionRules' | 'redactionRulesManual'
 > {
+	const rules = (workflowSettings.value.redactionRules ?? [])
+		.map((rule) => ({ ...rule, value: rule.value.trim() }))
+		.filter((rule) => rule.value);
+	const manual = workflowSettings.value.redactionRulesManual === true;
+	const original = originalRedactionRules.value;
 	return {
-		redactionRules: (workflowSettings.value.redactionRules ?? []).filter((rule) =>
-			rule.value.trim(),
-		),
-		redactionRulesManual: workflowSettings.value.redactionRulesManual === true,
+		redactionRules: rules.length > 0 || original.redactionRules !== undefined ? rules : undefined,
+		redactionRulesManual:
+			manual || original.redactionRulesManual !== undefined ? manual : undefined,
 	};
 }
 
@@ -1385,6 +1396,10 @@ onMounted(async () => {
 	// Capture the stored redaction policy before the floor-coercion watch can mutate it,
 	// so save can preserve the user's own value for floor-locked channels. (ENT-35)
 	originalRedactionPolicy.value = workflowSettingsData.redactionPolicy;
+	originalRedactionRules.value = {
+		redactionRules: workflowSettingsData.redactionRules,
+		redactionRulesManual: workflowSettingsData.redactionRulesManual,
+	};
 
 	// Fetch the instance redaction floor AFTER workflowSettings has been assigned, so
 	// the floor-coercion watch sees the loaded settings (not the initial empty object).

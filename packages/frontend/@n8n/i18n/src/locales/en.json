@@ -7427,6 +7427,7 @@
 	"workflowSettings.redactionRules.add": "Add rule",
 	"workflowSettings.redactionRules.delete": "Delete rule",
 	"workflowSettings.redactionRules.error.invalidPattern": "Enter a valid regular expression that does not match empty text",
+	"workflowSettings.redactionRules.warning.fieldNameOnly": "Use the field name only, for example location",
 	"workflowSettings.redactionRules.manual": "Apply redaction rules to manual executions",
 	"workflowSettings.redactionRules.manual.tooltip": "Manual executions show [redacted] in the editor. \"Execute step\" then runs the workflow from the start, because the editor does not hold the real values.",
 	"workflowSettings.redactionOptions.default": "Default - Do not redact",

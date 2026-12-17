@@ -10,15 +10,12 @@ import {
 	N8nText,
 } from '@n8n/design-system';
 import { useI18n } from '@n8n/i18n';
+import { MAX_REDACTION_RULE_VALUE_LENGTH, MAX_REDACTION_RULES } from '@n8n/api-types';
 import type { WorkflowSettings } from 'n8n-workflow';
 import WorkflowSettingsRowTitle from '@/features/workflows/components/WorkflowSettings/WorkflowSettingsRowTitle.vue';
 import type { WorkflowSettingsRowLayout } from '@/features/workflows/components/WorkflowSettings/useWorkflowSettingsLayout';
 
 type RedactionRule = WorkflowSettings.RedactionRule;
-
-// The limits of the API. See `redactionRuleSchema` in `@n8n/api-types`.
-const MAX_RULES = 50;
-const MAX_VALUE_LENGTH = 200;
 
 withDefaults(defineProps<{ disabled: boolean; layout?: WorkflowSettingsRowLayout }>(), {
 	layout: 'horizontal',
@@ -47,6 +44,10 @@ function isInvalidPattern({ kind, value }: RedactionRule): boolean {
 
 const ruleErrors = computed(() => rules.value.map(isInvalidPattern));
 
+// A field name matches a key exactly, so a path or an expression never matches.
+const looksLikePath = ({ kind, value }: RedactionRule) =>
+	kind === 'fieldName' && /[.${]/.test(value);
+
 watch(
 	() => ruleErrors.value.some(Boolean),
 	(hasErrors) => emit('validity-change', hasErrors),
@@ -59,6 +60,10 @@ function updateRule(index: number, change: Partial<RedactionRule>) {
 	rules.value = rules.value.map((rule, ruleIndex) =>
 		ruleIndex === index ? { ...rule, ...change } : rule,
 	);
+}
+
+function updateKind(index: number, kind: unknown) {
+	if (kind === 'fieldName' || kind === 'pattern') updateRule(index, { kind });
 }
 
 function addRule() {
@@ -96,12 +101,13 @@ function deleteRule(index: number) {
 							:items="kindItems"
 							:disabled="disabled"
 							:aria-label="i18n.baseText('workflowSettings.redactionRules.kind.ariaLabel')"
-							@update:model-value="updateRule(index, { kind: $event as RedactionRule['kind'] })"
+							@update:model-value="updateKind(index, $event)"
 						/>
 						<N8nInput
 							:model-value="rule.value"
 							size="medium"
-							:maxlength="MAX_VALUE_LENGTH"
+							:maxlength="MAX_REDACTION_RULE_VALUE_LENGTH"
+							:aria-invalid="ruleErrors[index]"
 							:disabled="disabled"
 							:placeholder="
 								i18n.baseText(`workflowSettings.redactionRules.value.placeholder.${rule.kind}`)
@@ -124,9 +130,19 @@ function deleteRule(index: number) {
 						size="small"
 						color="danger"
 						tag="p"
+						role="alert"
 						:class="$style.error"
 					>
 						{{ i18n.baseText('workflowSettings.redactionRules.error.invalidPattern') }}
+					</N8nText>
+					<N8nText
+						v-else-if="looksLikePath(rule)"
+						size="small"
+						color="warning"
+						tag="p"
+						:class="$style.error"
+					>
+						{{ i18n.baseText('workflowSettings.redactionRules.warning.fieldNameOnly') }}
 					</N8nText>
 				</template>
 				<div>
@@ -134,8 +150,7 @@ function deleteRule(index: number) {
 						icon="plus"
 						variant="outline"
 						size="small"
-						native-type="button"
-						:disabled="disabled || rules.length >= MAX_RULES"
+						:disabled="disabled || rules.length >= MAX_REDACTION_RULES"
 						data-test-id="workflow-settings-redaction-rules-add"
 						@click="addRule"
 					>
