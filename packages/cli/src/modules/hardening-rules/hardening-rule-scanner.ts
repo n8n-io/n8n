@@ -90,28 +90,18 @@ export class HardeningRuleScanner {
 		scans: Map<string, HardeningRuleScan>,
 		nodeTypes: string[] | undefined,
 	): Promise<number> {
-		let count = 0;
-		let afterId: string | undefined;
-		let pageIsFull = true;
-		while (pageIsFull) {
-			const page = await this.workflowRepository.findHardeningScanPage(
-				afterId,
-				BATCH_SIZE,
-				nodeTypes,
-			);
-			pageIsFull = page.length === BATCH_SIZE;
-			afterId = page.at(-1)?.id;
-			count += page.length;
-
-			const publishedNodes = await this.loadPublishedNodes(page);
-
-			for (const workflow of page) {
-				this.inspect(scans, workflow.id, workflow.nodes);
-				const published = publishedNodes.get(workflow.id);
-				if (published) this.inspect(scans, workflow.id, published);
-			}
-		}
-		return count;
+		return await this.scanPages(
+			async (afterId) =>
+				await this.workflowRepository.findHardeningScanPage(afterId, BATCH_SIZE, nodeTypes),
+			async (page) => {
+				const publishedNodes = await this.loadPublishedNodes(page);
+				for (const workflow of page) {
+					this.inspect(scans, workflow.id, workflow.nodes);
+					const published = publishedNodes.get(workflow.id);
+					if (published) this.inspect(scans, workflow.id, published);
+				}
+			},
+		);
 	}
 
 	/**
@@ -125,18 +115,33 @@ export class HardeningRuleScanner {
 		const { AgentPolicyService } = await import('@/modules/agents/agent-policy.service.js');
 		const agentPolicy = Container.get(AgentPolicyService);
 
+		return await this.scanPages(
+			async (afterId) => await agentPolicy.findStoredNodesPage(afterId, BATCH_SIZE),
+			(page) => {
+				for (const { id, stored } of page) {
+					for (const nodes of stored) this.inspect(scans, id, nodes);
+				}
+			},
+		);
+	}
+
+	/**
+	 * Reads pages keyset-paged by id until a page is not full, and gives each page to
+	 * `inspectPage`. Returns how many rows it read.
+	 */
+	private async scanPages<Row extends { id: string }>(
+		readPage: (afterId: string | undefined) => Promise<Row[]>,
+		inspectPage: (page: Row[]) => Promise<void> | void,
+	): Promise<number> {
 		let count = 0;
 		let afterId: string | undefined;
 		let pageIsFull = true;
 		while (pageIsFull) {
-			const page = await agentPolicy.findStoredNodesPage(afterId, BATCH_SIZE);
+			const page = await readPage(afterId);
 			pageIsFull = page.length === BATCH_SIZE;
 			afterId = page.at(-1)?.id;
 			count += page.length;
-
-			for (const { id, stored } of page) {
-				for (const nodes of stored) this.inspect(scans, id, nodes);
-			}
+			await inspectPage(page);
 		}
 		return count;
 	}
