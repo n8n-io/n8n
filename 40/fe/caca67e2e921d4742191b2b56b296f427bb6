@@ -1,0 +1,24 @@
+packages/cli/test/integration/public-api/ai-preferences.test.ts
+  s_9e80fef2a4132a::t_fa4168bc37e3f7 487-499,668-687
+  s_9e80fef2a4132a::t_293010bfd12be1 688
+packages/@n8n/api-types/src/dto/ai-preference/ai-preference-public.dto.ts
+  s_9e80fef2a4132a::t_2c6745bfb46c5c 21-29,31-33,81,90
+  s_9e80fef2a4132a::t_f88e2654586843 16
+  s_9e80fef2a4132a::t_c38ab47d0747e9 15,18-19,30
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "40fecaca67e2e921d4742191b2b56b296f427bb6",
+  "prompts": {},
+  "sessions": {
+    "s_9e80fef2a4132a": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "418a4726-ad4e-4e23-aa97-e114e520db06",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Sam Wooler <swooler592@gmail.com>"
+    }
+  }
+}

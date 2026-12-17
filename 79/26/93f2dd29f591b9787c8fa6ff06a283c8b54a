@@ -1,0 +1,23 @@
+packages/quality/testing/fault-harness/package.json
+  s_61734d09b56721::t_24b7ce2c9ad047 27
+packages/quality/testing/fault-harness/tsconfig.json
+  s_61734d09b56721::t_950209afba8131 2
+pnpm-lock.yaml
+  s_61734d09b56721::t_4df2cb62d66423 11229-11231
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "792693f2dd29f591b9787c8fa6ff06a283c8b54a",
+  "prompts": {},
+  "sessions": {
+    "s_61734d09b56721": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "93d0f6c1-bf50-4442-84f5-82b4abd4270c",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Veljko Terzic <veljko.terzic@n8n.io>"
+    }
+  }
+}
