@@ -84,6 +84,24 @@ export function validateInterval(node: INode, itemIndex: number, interval: Sched
 	}
 }
 
+function daysBeforeYear(year: number): number {
+	if (year <= 0) return 0;
+	const y = year - 1;
+	return year * 365 + Math.floor(y / 4) - Math.floor(y / 100) + Math.floor(y / 400);
+}
+
+function getAbsoluteDay(momentTz: moment.Moment): number {
+	return daysBeforeYear(momentTz.year()) + momentTz.dayOfYear();
+}
+
+function getAbsoluteWeek(momentTz: moment.Moment): number {
+	if (typeof momentTz.clone === 'function') {
+		const weekStart = momentTz.clone().startOf('week');
+		return Math.floor(getAbsoluteDay(weekStart) / 7);
+	}
+	return momentTz.year() * 52 + momentTz.week();
+}
+
 export function recurrenceCheck(
 	recurrence: IRecurrenceRule,
 	recurrenceRules: Array<number | undefined | null>,
@@ -116,19 +134,19 @@ export function recurrenceCheck(
 			return true;
 		}
 	} else if (typeInterval === 'days') {
-		const dayOfYear = momentTz.dayOfYear();
-		if (lastExecution === undefined || (dayOfYear - lastExecution + 365) % 365 >= intervalSize) {
-			recurrenceRules[index] = dayOfYear;
+		const absoluteDay = getAbsoluteDay(momentTz);
+		if (lastExecution === undefined || absoluteDay - lastExecution >= intervalSize) {
+			recurrenceRules[index] = absoluteDay;
 			return true;
 		}
 	} else if (typeInterval === 'weeks') {
-		const week = momentTz.week();
+		const absoluteWeek = getAbsoluteWeek(momentTz);
 		if (
 			lastExecution === undefined || // First time executing this rule
-			(week - lastExecution + 52) % 52 >= intervalSize || // not first time, but minimum interval has passed
-			week === lastExecution // Trigger on multiple days in the same week
+			absoluteWeek - lastExecution >= intervalSize || // not first time, but minimum interval has passed
+			absoluteWeek === lastExecution // Trigger on multiple days in the same week
 		) {
-			recurrenceRules[index] = week;
+			recurrenceRules[index] = absoluteWeek;
 			return true;
 		}
 	} else if (typeInterval === 'months') {

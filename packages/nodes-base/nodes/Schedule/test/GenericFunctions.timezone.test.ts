@@ -45,4 +45,55 @@ describe('recurrenceCheck with real time zone data', () => {
 			'2026-11-06',
 		]);
 	});
+
+	it('should keep a 2-day interval across a 366-day leap year boundary (2028 -> 2029)', () => {
+		vi.useFakeTimers();
+		const recurrenceRules: Array<number | undefined> = [];
+		const days = [
+			'2028-12-29T12:00:00Z',
+			'2028-12-30T12:00:00Z',
+			'2028-12-31T12:00:00Z',
+			'2029-01-01T12:00:00Z',
+			'2029-01-02T12:00:00Z',
+			'2029-01-03T12:00:00Z',
+		];
+
+		const firedOn = days
+			.filter((iso) => {
+				vi.setSystemTime(new Date(iso));
+				return recurrenceCheck(
+					{ activated: true, index: 0, intervalSize: 2, typeInterval: 'days' },
+					recurrenceRules,
+					'UTC',
+				);
+			})
+			.map((iso) => iso.slice(0, 10));
+
+		expect(firedOn).toEqual(['2028-12-29', '2028-12-31', '2029-01-02']);
+	});
+
+	it('should keep a 2-week interval across a 53-week year boundary (2028 -> 2029)', () => {
+		vi.useFakeTimers();
+		const recurrenceRules: Array<number | undefined> = [];
+		const mondays = [
+			'2028-12-18T12:00:00Z',
+			'2028-12-25T12:00:00Z',
+			'2029-01-01T12:00:00Z',
+			'2029-01-08T12:00:00Z',
+			'2029-01-15T12:00:00Z',
+		];
+
+		const firedOn = mondays
+			.filter((iso) => {
+				vi.setSystemTime(new Date(iso));
+				return recurrenceCheck(
+					{ activated: true, index: 0, intervalSize: 2, typeInterval: 'weeks' },
+					recurrenceRules,
+					'UTC',
+				);
+			})
+			.map((iso) => iso.slice(0, 10));
+
+		expect(firedOn).toEqual(['2028-12-18', '2029-01-01', '2029-01-15']);
+	});
 });

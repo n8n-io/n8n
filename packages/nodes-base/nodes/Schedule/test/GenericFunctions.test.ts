@@ -520,8 +520,8 @@ describe('recurrenceCheck', () => {
 		});
 
 		it('should handle wrap-around at year boundary', () => {
-			mockMomentTz({ dayOfYear: 3 });
-			const recurrenceRules = [363]; // interval = 5, elapsed = (3-363+365)%365 = 5
+			mockMomentTz({ year: 1, dayOfYear: 3 });
+			const recurrenceRules = [363]; // year 0 day 363 -> year 1 day 3, elapsed = 5
 			const result = recurrenceCheck(
 				{ activated: true, index: 0, intervalSize: 5, typeInterval: 'days' },
 				recurrenceRules,
@@ -531,8 +531,8 @@ describe('recurrenceCheck', () => {
 		});
 
 		it('should not trigger before interval on wrap-around', () => {
-			mockMomentTz({ dayOfYear: 2 });
-			const recurrenceRules = [363]; // elapsed = (2-363+365)%365 = 4, need 5
+			mockMomentTz({ year: 1, dayOfYear: 2 });
+			const recurrenceRules = [363]; // year 0 day 363 -> year 1 day 2, elapsed = 4, need 5
 			const result = recurrenceCheck(
 				{ activated: true, index: 0, intervalSize: 5, typeInterval: 'days' },
 				recurrenceRules,
@@ -603,8 +603,8 @@ describe('recurrenceCheck', () => {
 		});
 
 		it('should handle wrap-around at year boundary', () => {
-			mockMomentTz({ week: 2 });
-			const recurrenceRules = [50]; // elapsed = (2-50+52)%52 = 4, interval = 3
+			mockMomentTz({ year: 1, week: 2 });
+			const recurrenceRules = [50]; // year 0 week 50 -> year 1 week 2, elapsed = 4, interval = 3
 			const result = recurrenceCheck(
 				{ activated: true, index: 0, intervalSize: 3, typeInterval: 'weeks' },
 				recurrenceRules,
