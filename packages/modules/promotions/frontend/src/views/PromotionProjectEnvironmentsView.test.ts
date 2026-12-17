@@ -309,11 +309,11 @@ describe('PromotionProjectEnvironmentsView', () => {
 	});
 
 	it.each([
-		{ environment: spare, items: [['Edit'], ['Remove environment']], opensEdit: true },
+		{ environment: spare, items: [['Edit environment'], ['Remove environment']], opensEdit: true },
 		{
 			environment: billing,
 			items: [
-				['Edit'],
+				['Edit environment'],
 				['Remove project', 'Remove project Billing from Billing production'],
 				['Remove environment'],
 			],
@@ -322,7 +322,7 @@ describe('PromotionProjectEnvironmentsView', () => {
 		{
 			environment: shared,
 			items: [
-				['Edit'],
+				['Edit environment'],
 				['Remove Finance', 'Remove Finance from Shared staging'],
 				['Remove Marketing', 'Remove Marketing from Shared staging'],
 				['Remove environment'],

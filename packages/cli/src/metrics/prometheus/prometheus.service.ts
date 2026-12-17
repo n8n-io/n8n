@@ -21,6 +21,7 @@ import { PrometheusExecutionLimitsMetricsService } from './execution-limits-metr
 import { PrometheusInstanceAiMetricsService } from './instance-ai-metrics.service';
 import { PrometheusInstanceRoleMetricsService } from './instance-role-metrics.service';
 import { PrometheusLeaseMetricsService } from './lease-metrics.service';
+import { PrometheusLicenseMetricsService } from './license-metrics.service';
 import { PrometheusMcpPostSaveMetricsService } from './mcp-post-save-metrics.service';
 import { PrometheusMemoryGuardMetricsService } from './memory-guard-metrics.service';
 import { PrometheusPollTriggerMetricsService } from './poll-trigger-metrics.service';
@@ -79,6 +80,7 @@ export class PrometheusMetricsService {
 		executionLedger: PrometheusExecutionLedgerMetricsService,
 		executionLimits: PrometheusExecutionLimitsMetricsService,
 		lease: PrometheusLeaseMetricsService,
+		license: PrometheusLicenseMetricsService,
 		ssoLogin: PrometheusSsoLoginMetricsService,
 		private readonly databaseIndependentRoutes: DatabaseIndependentRoutes,
 	) {
@@ -115,6 +117,7 @@ export class PrometheusMetricsService {
 			executionLedger,
 			executionLimits,
 			lease,
+			license,
 			ssoLogin,
 		];
 	}

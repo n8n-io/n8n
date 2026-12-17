@@ -631,36 +631,34 @@ describe('WorkflowRepository', () => {
 
 	describe('findByIds', () => {
 		it('should return an empty array and not call the database when no workflow ids are provided', async () => {
-			const findSpy = vi.spyOn(workflowRepository, 'find');
 			const workflowIds: string[] = [];
 			const result = await workflowRepository.findByIds(workflowIds);
 
 			expect(result).toEqual([]);
-			expect(findSpy).not.toHaveBeenCalled();
+			expect(entityManager.find).not.toHaveBeenCalled();
 		});
 
 		it('should call the database when workflow ids are provided', async () => {
-			const findSpy = vi.spyOn(workflowRepository, 'find').mockResolvedValue([]);
+			entityManager.find.mockResolvedValue([]);
 			const workflowIds = ['workflow1'];
 			const result = await workflowRepository.findByIds(workflowIds);
 			expect(result).toEqual([]);
-			expect(findSpy).toHaveBeenCalledTimes(1);
-			expect(findSpy).toHaveBeenCalledWith({ where: { id: In(workflowIds) } });
+			expect(entityManager.find).toHaveBeenCalledTimes(1);
+			expect(entityManager.find).toHaveBeenCalledWith(WorkflowEntity, {
+				where: { id: In(workflowIds) },
+			});
 		});
 
 		it('merges workflows returned from different chunks', async () => {
 			const first = Object.assign(new WorkflowEntity(), { id: 'first' });
 			const last = Object.assign(new WorkflowEntity(), { id: 'last' });
-			const findSpy = vi
-				.spyOn(workflowRepository, 'find')
-				.mockResolvedValueOnce([first])
-				.mockResolvedValueOnce([last]);
+			entityManager.find.mockResolvedValueOnce([first]).mockResolvedValueOnce([last]);
 			const workflowIds = Array.from({ length: 10_001 }, (_, index) => `workflow-${index}`);
 
 			const result = await workflowRepository.findByIds(workflowIds, { fields: ['name'] });
 
-			expect(findSpy).toHaveBeenCalledTimes(2);
-			expect(findSpy).toHaveBeenNthCalledWith(2, {
+			expect(entityManager.find).toHaveBeenCalledTimes(2);
+			expect(entityManager.find).toHaveBeenNthCalledWith(2, WorkflowEntity, {
 				where: { id: In(['workflow-10000']) },
 				select: ['id', 'name'],
 			});

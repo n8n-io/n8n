@@ -318,6 +318,14 @@ export const TRIGGER_PICKER_SCHEDULE_FIRST_EXPERIMENT = createExperiment(
  */
 export const FRONTEND_DATA_WORKER_EXPERIMENT = createExperiment('163_frontend_data_worker');
 
+// Experiment cleanup (169_clarify_publishing)
+export const CLARIFY_PUBLISHING_EXPERIMENT = createExperiment('169_clarify_publishing', {
+	control: 'control',
+	variantA: 'variant-a',
+	variantB: 'variant-b',
+});
+// EOF Experiment cleanup
+
 export const EXPERIMENTS_TO_TRACK = [
 	GATEWAY_CREDITS_ADOPTION_NUDGES_EXPERIMENT.name,
 	GATEWAY_CREDITS_TOP_UP_NUDGES_EXPERIMENT.name,
@@ -383,4 +391,7 @@ export const EXPERIMENTS_TO_TRACK = [
 	TRIGGER_PICKER_SCHEDULE_FIRST_EXPERIMENT.name,
 	// EOF Experiment cleanup
 	FRONTEND_DATA_WORKER_EXPERIMENT.name,
+	// Experiment cleanup (169_clarify_publishing)
+	CLARIFY_PUBLISHING_EXPERIMENT.name,
+	// EOF Experiment cleanup
 ];

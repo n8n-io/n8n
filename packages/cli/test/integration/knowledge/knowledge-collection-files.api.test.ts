@@ -96,6 +96,19 @@ describe('knowledge collection file routes', () => {
 		expect(emptyList.body.data).toEqual({ count: 0, totalSizeBytes: 0, data: [] });
 	});
 
+	it('keeps non-English characters in the file name', async () => {
+		const fileName = 'Återbetalningspolicy 退款.md';
+
+		const uploadResponse = await upload(editor, fileName);
+
+		expect(uploadResponse.status).toBe(200);
+		expect(uploadResponse.body.data[0].fileName).toBe(fileName);
+		const listResponse = await server.authAgentFor(viewer).get(filesPath()).expect(200);
+		expect(listResponse.body.data.data.map((file: { fileName: string }) => file.fileName)).toEqual([
+			fileName,
+		]);
+	});
+
 	it('reads the first 1 MB of a longer file, cut at a line break', async () => {
 		const line = `${'x'.repeat(99)}\n`;
 		const uploaded = await upload(editor, 'rows.csv', line.repeat(11_000));

@@ -218,6 +218,16 @@ export class InstanceAiPage extends BasePage {
 	}
 
 	/**
+	 * Text in the answer of an assistant message. When a run ends, the thinking step
+	 * label can show the same text while it fades out, so this locator skips that label.
+	 */
+	getAssistantAnswerText(text: string | RegExp): Locator {
+		return this.getAssistantMessageText(text).and(
+			this.container.locator(':not([data-test-id="ai-thinking-step-label"])'),
+		);
+	}
+
+	/**
 	 * Text anywhere in the chat panel. Broader than `getAssistantMessageText`: a run's
 	 * output can land outside an assistant-message bubble (an error callout, a status
 	 * line), so use this when the assertion is "the panel says this" rather than "this
