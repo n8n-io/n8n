@@ -63,16 +63,25 @@ function initialRangeDays(): number {
 		: (allowed.findLast((days) => days < DEFAULT_RANGE_DAYS) ?? allowed[0]);
 }
 
+/**
+ * The range that the select shows and that Retry loads. The store changes its range only when a
+ * summary loads, so before the first load its range can be one that the retention does not allow.
+ */
+const selectedDays = ref(initialRangeDays());
 const loadFailed = ref(false);
 
 async function loadRange(days: number) {
+	selectedDays.value = days;
 	try {
 		await store.loadRange(days);
 		loadFailed.value = false;
 	} catch (error) {
-		// Without a summary, the page has nothing to show for the new range.
-		if (!store.summary) loadFailed.value = true;
-		else toast.showError(error, i18n.baseText('modelUsage.loadError'));
+		// Without a summary, the page has nothing to show. With one, the summary of the new range
+		// loaded and only its calls failed, or the old range stays and the select goes back to it.
+		loadFailed.value = !store.summary;
+		if (!store.summary) return;
+		selectedDays.value = store.rangeDays;
+		toast.showError(error, i18n.baseText('modelUsage.loadError'));
 	}
 }
 
@@ -99,7 +108,7 @@ const noPrices = computed(
 
 onMounted(() => {
 	documentTitle.set(i18n.baseText('modelUsage.page.title'));
-	void loadRange(initialRangeDays());
+	void loadRange(selectedDays.value);
 });
 </script>
 
@@ -118,7 +127,7 @@ onMounted(() => {
 				<!-- The select puts its class on the trigger, and its outer element is full width. -->
 				<div :class="$style.range">
 					<N8nSelect2
-						:model-value="store.rangeDays"
+						:model-value="selectedDays"
 						:items="rangeItems"
 						:aria-label="i18n.baseText('modelUsage.range.label')"
 						data-test-id="model-usage-range"
@@ -136,7 +145,7 @@ onMounted(() => {
 				:heading="i18n.baseText('modelUsage.loadError')"
 				:button-text="i18n.baseText('generic.retry')"
 				data-test-id="model-usage-error"
-				@click:button="loadRange(store.rangeDays)"
+				@click:button="loadRange(selectedDays)"
 			/>
 			<template v-else-if="totals">
 				<N8nEmptyState

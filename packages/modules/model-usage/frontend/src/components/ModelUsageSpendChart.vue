@@ -82,7 +82,14 @@ const options = computed<ChartOptions<'bar'>>(() => ({
 			borderWidth: 1,
 			padding: 12,
 			callbacks: {
-				label: (item: TooltipItem<'bar'>) => formatUsd(Number(item.raw)),
+				label: (item: TooltipItem<'bar'>) => {
+					// A day of only calls without a price has no known cost, as in the summary.
+					const day = series.value[item.dataIndex];
+					if (day && day.calls > 0 && day.unpricedCalls === day.calls) {
+						return i18n.baseText('modelUsage.cost.unknown');
+					}
+					return formatUsd(Number(item.raw));
+				},
 				afterLabel: (item: TooltipItem<'bar'>) => {
 					const day = series.value[item.dataIndex];
 					if (!day) return [];

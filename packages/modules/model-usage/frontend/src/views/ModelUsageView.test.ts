@@ -130,6 +130,32 @@ describe('ModelUsageView', () => {
 		await waitFor(() => expect(getByTestId('model-usage-summary')).toBeInTheDocument());
 	});
 
+	it('retries the range that the retention allows, and shows it in the select', async () => {
+		vi.mocked(getModelUsageSummary).mockRejectedValueOnce(new Error('down'));
+		const { getByTestId, getByRole } = renderView(14);
+		await waitAllPromises();
+
+		expect(getByTestId('model-usage-range')).toHaveValue('7');
+		vi.mocked(getModelUsageSummary).mockClear();
+		await fireEvent.click(getByRole('button', { name: 'Retry' }));
+		await waitAllPromises();
+
+		expect(requestedDays()).toBe(7);
+	});
+
+	it('shows the summary when a retry loads it but its calls fail', async () => {
+		vi.mocked(getModelUsageSummary).mockRejectedValueOnce(new Error('down'));
+		const { getByTestId, getByRole, queryByTestId } = renderView();
+		await waitAllPromises();
+		vi.mocked(getModelUsageCalls).mockRejectedValueOnce(new Error('down'));
+
+		await fireEvent.click(getByRole('button', { name: 'Retry' }));
+		await waitAllPromises();
+
+		expect(queryByTestId('model-usage-error')).not.toBeInTheDocument();
+		expect(getByTestId('model-usage-summary')).toBeInTheDocument();
+	});
+
 	it.each([
 		[31, ['Last 7 days', 'Last 30 days']],
 		[365, ['Last 7 days', 'Last 30 days', 'Last 90 days', 'Last 365 days']],

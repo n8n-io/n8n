@@ -66,6 +66,20 @@ describe('ModelUsageSpendChart', () => {
 		expect(charts[0].data.labels).toEqual(['Dec 14', 'Dec 15']);
 	});
 
+	it('shows an unknown cost for a day where no call has a price', () => {
+		render({
+			pinia: createPinia(),
+			props: {
+				days: [day('2026-12-15', 2, 0, 2)],
+				range: { from: '2026-12-15T00:00:00.000Z', to: '2026-12-16T00:00:00.000Z' },
+			},
+		});
+
+		const label = charts[0].options.plugins?.tooltip?.callbacks?.label;
+		const item = { raw: 0, dataIndex: 0 } as TooltipItem<'bar'>;
+		expect(label?.call({} as never, item)).toBe('Unknown');
+	});
+
 	it('shows the cost, the calls and the calls without a price of a day in its tooltip', () => {
 		render({
 			pinia: createPinia(),
