@@ -10,6 +10,7 @@ import ParameterInputExpanded from '@/features/ndv/parameters/components/Paramet
 import { useEnvFeatureFlag } from '@/features/shared/envFeatureFlag/useEnvFeatureFlag';
 import { computed, useId } from 'vue';
 import CredentialOptionsInput from './CredentialOptionsInput.vue';
+import { CREDENTIAL_SECRET_INPUT_ATTRS } from '../../credentials.constants';
 
 import { N8nInput, N8nInputLabel, N8nNotice, N8nText } from '@n8n/design-system';
 import { useI18n } from '@n8n/i18n';
@@ -118,7 +119,7 @@ function valueChanged(parameterData: IUpdateInformation) {
 					:placeholder="i18n.credText(credentialType ?? '').placeholder(parameter)"
 					:aria-label="i18n.credText(credentialType ?? '').inputLabelDisplayName(parameter)"
 					:required="parameter.required"
-					:autocomplete="parameter.typeOptions?.password ? 'new-password' : 'off'"
+					v-bind="parameter.typeOptions?.password ? CREDENTIAL_SECRET_INPUT_ATTRS : undefined"
 					size="small"
 					@update:model-value="valueChanged({ name: parameter.name, value: $event })"
 				/>

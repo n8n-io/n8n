@@ -19,6 +19,45 @@ vi.mock('../../credentials.api', async (importOriginal) => ({
 
 const renderComponent = createComponentRenderer(CredentialInputs);
 
+it.each([false, true])(
+	'asks password managers to ignore only secret inputs (compact: %s)',
+	(compact) => {
+		setActivePinia(createTestingPinia());
+		const view = renderComponent({
+			props: {
+				compact,
+				documentationUrl: '',
+				credentialData: { clientId: '', clientSecret: '' },
+				credentialProperties: [
+					{
+						name: 'clientId',
+						displayName: 'Client ID',
+						type: 'string',
+						default: '',
+						placeholder: 'Client ID',
+					},
+					{
+						name: 'clientSecret',
+						displayName: 'Client Secret',
+						type: 'string',
+						default: '',
+						placeholder: 'Client Secret',
+						typeOptions: { password: true },
+					},
+				],
+			},
+		});
+		const secret = view.getByPlaceholderText('Client Secret');
+		expect(secret).toHaveAttribute('type', 'password');
+		expect(secret).toHaveAttribute('autocomplete', 'off');
+		expect(secret).toHaveAttribute('data-bwignore');
+		expect(secret).toHaveAttribute('data-1p-ignore');
+		expect(secret).toHaveAttribute('data-lpignore', 'true');
+		expect(secret).toHaveAttribute('data-form-type', 'other');
+		expect(view.getByPlaceholderText('Client ID')).not.toHaveAttribute('data-bwignore');
+	},
+);
+
 describe('compact CredentialInputs', () => {
 	beforeEach(() => setActivePinia(createTestingPinia()));
 

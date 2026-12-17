@@ -1981,12 +1981,28 @@ describe('CredentialEdit', () => {
 
 			const overlay = document.querySelector('[data-dialog-overlay]');
 			if (!overlay) throw new Error('Dialog overlay was not rendered');
-			await confirmMock.withImplementation(
-				async () => 'confirm', // Keep editing if prompted.
-				() => userEvent.click(overlay),
-			);
-
+			await userEvent.click(overlay);
 			expect(uiStore.closeModal).not.toHaveBeenCalledWith(CREDENTIAL_EDIT_MODAL_KEY);
+			expect(confirmMock).not.toHaveBeenCalled();
+
+			const close = view.getByTestId('dialog-close-button');
+			confirmMock.mockResolvedValueOnce('confirm'); // Keep Editing
+			await userEvent.click(close);
+			expect(confirmMock).toHaveBeenCalledWith(
+				expect.any(String),
+				'Close without saving?',
+				expect.objectContaining({ confirmButtonText: 'Keep Editing', cancelButtonText: 'Close' }),
+			);
+			expect(uiStore.closeModal).not.toHaveBeenCalledWith(CREDENTIAL_EDIT_MODAL_KEY);
+			expect(view.getByPlaceholderText('Enter token')).toHaveValue('draft-token');
+
+			confirmMock.mockResolvedValueOnce('close'); // Dismiss the prompt with Escape
+			await userEvent.click(close);
+			expect(uiStore.closeModal).not.toHaveBeenCalledWith(CREDENTIAL_EDIT_MODAL_KEY);
+
+			confirmMock.mockResolvedValueOnce('cancel'); // Close
+			await userEvent.click(close);
+			expect(uiStore.closeModal).toHaveBeenCalledWith(CREDENTIAL_EDIT_MODAL_KEY);
 		});
 
 		it.each([
