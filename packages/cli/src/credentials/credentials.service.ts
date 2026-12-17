@@ -1203,11 +1203,24 @@ export class CredentialsService {
 			}
 		}
 
+		// Display rules read optional fields too, such as Azure OpenAI's `endpointType`, which is
+		// not stored at its default; so visibility is judged with every default filled in.
+		const withAllDefaults =
+			NodeHelpers.getNodeParameters(
+				properties,
+				filled as unknown as INodeParameters,
+				true,
+				true,
+				null,
+				null,
+			) ?? {};
+
 		// One filled-in default is not enough: every required field a form would still show needs
 		// a value, or FTP's defaulted port with no host would look ready to connect with.
 		const hasUnmetRequiredField = required.some(
 			(property) =>
-				isUnsetValue(filled[property.name]) && displayParameter(filled, property, null, null),
+				isUnsetValue(filled[property.name]) &&
+				displayParameter(withAllDefaults, property, null, null),
 		);
 
 		return hasUnmetRequiredField || isCredentialDataEmpty(filled);

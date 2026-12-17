@@ -1488,6 +1488,35 @@ describe('CredentialsService', () => {
 			await expect(service.hasNoData(credential)).resolves.toBe(true);
 		});
 
+		it('counts a credential as needing setup when a required field is shown by an optional default', async () => {
+			// Azure OpenAI: `endpointType` is optional and not stored at its default `classic`, which
+			// shows the required `resourceName`. A credential with only an API key cannot run.
+			vi.spyOn(Credentials.prototype, 'getData').mockResolvedValueOnce({ apiKey: 'key' });
+			credentialsHelper.getCredentialsProperties.mockReturnValue([
+				{
+					displayName: 'Endpoint Type',
+					name: 'endpointType',
+					type: 'options',
+					options: [
+						{ name: 'Classic', value: 'classic' },
+						{ name: 'Microsoft Foundry', value: 'foundry' },
+					],
+					default: 'classic',
+				},
+				{ displayName: 'API Key', name: 'apiKey', type: 'string', required: true, default: '' },
+				{
+					displayName: 'Resource Name',
+					name: 'resourceName',
+					type: 'string',
+					required: true,
+					default: '',
+					displayOptions: { show: { endpointType: ['classic'] } },
+				},
+			]);
+
+			await expect(service.hasNoData(credential)).resolves.toBe(true);
+		});
+
 		it('does not count a required field that an admin overwrite fills in', async () => {
 			// An OAuth1 admin overwrite for `consumerKey`/`consumerSecret` is never stored in the DB;
 			// the editor strips it before saving, and only a run fills it in, via `applyOverwrite`.
