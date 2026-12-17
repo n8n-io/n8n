@@ -97,6 +97,8 @@ const buttonKey = computed(() => {
 </template>
 
 <style lang="scss" module>
+@use '@n8n/design-system/css/mixins/utils';
+
 // Like the questions, space above the block separates it from the step before.
 .card {
 	display: flex;
@@ -140,9 +142,7 @@ const buttonKey = computed(() => {
 .account {
 	flex: 1;
 	min-width: 0;
-	overflow: hidden;
-	text-overflow: ellipsis;
-	white-space: nowrap;
+	@include utils.utils-ellipsis;
 }
 
 .status {

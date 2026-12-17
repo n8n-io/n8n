@@ -10,6 +10,7 @@ const i18n = useI18n();
 
 <template>
 	<section :class="$style.card" data-test-id="first-workflow-slack-kind">
+		<!-- Raw buttons: each row holds a title and a description, which N8nButton cannot hold. -->
 		<button
 			type="button"
 			:class="$style.row"

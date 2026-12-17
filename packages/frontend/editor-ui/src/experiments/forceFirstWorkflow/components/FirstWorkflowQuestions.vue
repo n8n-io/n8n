@@ -1,5 +1,5 @@
 <script lang="ts" setup>
-import { computed, onBeforeUnmount, onMounted, ref } from 'vue';
+import { computed, nextTick, onBeforeUnmount, onMounted, ref } from 'vue';
 import { N8nBadge, N8nButton } from '@n8n/design-system';
 import { useI18n, type BaseTextKey } from '@n8n/i18n';
 import NodeIcon from '@/app/components/NodeIcon.vue';
@@ -53,7 +53,9 @@ const ADVANCE_DELAY_MS = 200;
 const i18n = useI18n();
 const nodeTypesStore = useNodeTypesStore();
 
-const group = ref<HTMLElement>();
+// The number keys work in the whole card, so they also work while the heading has the focus.
+const card = ref<HTMLElement>();
+const repeatGroup = ref<HTMLElement>();
 const heading = ref<HTMLElement>();
 
 // The answer that the user just picked, until the next question replaces this one.
@@ -142,7 +144,7 @@ function commit(answer: QuestionAnswer) {
  * that has an answer, the change has to count at once, with the time that they chose before.
  */
 function chooseRepeat(isWeekdaysOnly: boolean) {
-	if (chosen.value || weekdaysOnly.value === isWeekdaysOnly) return;
+	if (props.locked || chosen.value || weekdaysOnly.value === isWeekdaysOnly) return;
 
 	weekdaysOnly.value = isWeekdaysOnly;
 	const previous = previousSchedule.value;
@@ -150,8 +152,30 @@ function chooseRepeat(isWeekdaysOnly: boolean) {
 	else emit('cadence', isWeekdaysOnly);
 }
 
-useNumberKeyChoice(group, (position) => {
-	if (!props.active) return;
+const repeatOptions = [false, true];
+
+// One of the two pills is in the tab order, like in a radio group: the chosen one, or the first.
+const isRepeatTabStop = (option: boolean) =>
+	weekdaysOnly.value === undefined ? option === repeatOptions[0] : weekdaysOnly.value === option;
+
+/** The arrow keys move between the pills and choose the one they reach, like in a radio group. */
+function onRepeatKeydown(event: KeyboardEvent) {
+	const step = (
+		{ ArrowRight: 1, ArrowDown: 1, ArrowLeft: -1, ArrowUp: -1 } as Record<string, number>
+	)[event.key];
+	if (step === undefined || props.locked) return;
+
+	event.preventDefault();
+	const current = Math.max(repeatOptions.indexOf(weekdaysOnly.value ?? false), 0);
+	const next = repeatOptions[(current + step + repeatOptions.length) % repeatOptions.length];
+	chooseRepeat(next);
+	void nextTick(() =>
+		repeatGroup.value?.querySelector<HTMLElement>('[aria-checked="true"]')?.focus(),
+	);
+}
+
+useNumberKeyChoice(card, (position) => {
+	if (!props.active || !showsOptions.value) return;
 	const choice = choices.value[position];
 	if (choice) commit(choice.answer);
 });
@@ -164,18 +188,27 @@ onBeforeUnmount(() => clearTimeout(advanceTimer));
 </script>
 
 <template>
-	<section :class="$style.card" data-test-id="first-workflow-question">
+	<section ref="card" :class="$style.card" data-test-id="first-workflow-question">
 		<h2 ref="heading" :class="$style.title" tabindex="-1">
 			{{ i18n.baseText(questionTitleKeys[questionId]) }}
 		</h2>
 
-		<div v-if="questionId === 'schedule'" :class="$style.repeat" role="radiogroup">
+		<div
+			v-if="questionId === 'schedule'"
+			ref="repeatGroup"
+			:class="$style.repeat"
+			role="radiogroup"
+			@keydown="onRepeatKeydown"
+		>
+			<!-- A raw button: a radio of the design system draws a circle, and these are pills. -->
 			<button
-				v-for="option in [false, true]"
+				v-for="option in repeatOptions"
 				:key="String(option)"
 				type="button"
 				role="radio"
 				:aria-checked="weekdaysOnly === option"
+				:tabindex="isRepeatTabStop(option) ? 0 : -1"
+				:disabled="locked"
 				:class="[$style.pill, weekdaysOnly === option && $style.pillSelected]"
 				:data-test-id="`first-workflow-repeat-${option ? 'weekdays' : 'every-day'}`"
 				@click="chooseRepeat(option)"
@@ -192,11 +225,11 @@ onBeforeUnmount(() => clearTimeout(advanceTimer));
 
 		<div
 			v-if="showsOptions"
-			ref="group"
 			:class="[$style.options, questionId === 'schedule' && $style.compact]"
 			role="group"
 			:aria-label="i18n.baseText(questionTitleKeys[questionId])"
 		>
+			<!-- A raw button: the card holds a preview or icon, a badge and a description that N8nButton cannot hold. -->
 			<button
 				v-for="(choice, position) in choices"
 				:key="choice.value"

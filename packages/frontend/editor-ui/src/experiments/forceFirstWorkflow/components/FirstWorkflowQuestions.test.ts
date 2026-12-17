@@ -13,6 +13,7 @@ function renderCard(props: {
 	answers?: Partial<Record<QuestionId, QuestionAnswer>>;
 	canGoBack?: boolean;
 	active?: boolean;
+	locked?: boolean;
 }) {
 	return renderComponent({
 		props: { answers: {}, ...props },
@@ -78,6 +79,92 @@ describe('FirstWorkflowQuestions', () => {
 
 		expect(getByTestId('first-workflow-option-briefing')).toHaveAttribute('aria-pressed', 'true');
 		expect(getByTestId('first-workflow-option-priority')).toHaveAttribute('aria-pressed', 'false');
+	});
+
+	describe('the number keys', () => {
+		const showAllElements = () =>
+			vi
+				.spyOn(HTMLElement.prototype, 'getClientRects')
+				.mockReturnValue([{}] as unknown as DOMRectList);
+
+		afterEach(() => vi.restoreAllMocks());
+
+		it('choose while the heading has the focus, right after the question appears', async () => {
+			const { getByRole, emitted } = renderCard({ questionId: 'format', active: true });
+			showAllElements();
+			const heading = getByRole('heading', { name: 'How should your summary look?' });
+
+			// A new question takes the focus on its heading, and the key comes from there.
+			await fireEvent.keyDown(heading, { key: '2' });
+
+			await waitFor(answered(emitted));
+			expect(emitted('answer')).toEqual([[{ id: 'format', value: 'bullets' }]]);
+		});
+
+		it('choose nothing before the user has chosen the cadence of the schedule', async () => {
+			const { emitted } = renderCard({ questionId: 'schedule', active: true });
+			showAllElements();
+
+			await fireEvent.keyDown(document.body, { key: '1' });
+
+			expect(emitted('answer')).toBeUndefined();
+		});
+	});
+
+	describe('the cadence', () => {
+		it('does not change while the answers are locked', async () => {
+			const { getByTestId, emitted } = renderCard({ questionId: 'schedule', locked: true });
+
+			expect(getByTestId('first-workflow-repeat-weekdays')).toBeDisabled();
+			await fireEvent.click(getByTestId('first-workflow-repeat-weekdays'));
+
+			expect(getByTestId('first-workflow-repeat-weekdays')).toHaveAttribute(
+				'aria-checked',
+				'false',
+			);
+			expect(emitted('cadence')).toBeUndefined();
+		});
+
+		it('has one tab stop, and it is the first pill before the user chooses', () => {
+			const { getByTestId } = renderCard({ questionId: 'schedule' });
+
+			expect(getByTestId('first-workflow-repeat-every-day')).toHaveAttribute('tabindex', '0');
+			expect(getByTestId('first-workflow-repeat-weekdays')).toHaveAttribute('tabindex', '-1');
+		});
+
+		it('moves to the next pill and chooses it with the arrow keys, and the tab stop follows', async () => {
+			const { getByTestId, emitted } = renderCard({ questionId: 'schedule' });
+			getByTestId('first-workflow-repeat-every-day').focus();
+
+			await fireEvent.keyDown(getByTestId('first-workflow-repeat-every-day'), {
+				key: 'ArrowRight',
+			});
+
+			await waitFor(() =>
+				expect(getByTestId('first-workflow-repeat-weekdays')).toHaveAttribute(
+					'aria-checked',
+					'true',
+				),
+			);
+			expect(emitted('cadence')).toEqual([[true]]);
+			expect(getByTestId('first-workflow-repeat-weekdays')).toHaveFocus();
+			expect(getByTestId('first-workflow-repeat-weekdays')).toHaveAttribute('tabindex', '0');
+			expect(getByTestId('first-workflow-repeat-every-day')).toHaveAttribute('tabindex', '-1');
+		});
+
+		it('goes around from the last pill to the first with the arrow keys', async () => {
+			const { getByTestId } = renderCard({ questionId: 'schedule' });
+			await fireEvent.click(getByTestId('first-workflow-repeat-weekdays'));
+
+			await fireEvent.keyDown(getByTestId('first-workflow-repeat-weekdays'), { key: 'ArrowRight' });
+
+			await waitFor(() =>
+				expect(getByTestId('first-workflow-repeat-every-day')).toHaveAttribute(
+					'aria-checked',
+					'true',
+				),
+			);
+		});
 	});
 
 	describe('going back', () => {

@@ -69,6 +69,7 @@ const nodeTypesStore = useNodeTypesStore();
 	width: var(--logos--tile);
 	height: var(--logos--tile);
 	background: var(--background--surface);
+	background-clip: padding-box;
 	border: var(--border);
 	border-radius: var(--logos--radius);
 	box-shadow: var(--shadow--xs);
