@@ -27,7 +27,7 @@ import type {
 import type { AgentTaskSnapshotRepository } from '../repositories/agent-task-snapshot.repository';
 import type { AgentTaskRepository } from '../repositories/agent-task.repository';
 import type { AgentRepository } from '../repositories/agent.repository';
-import type { AgentRemoteTurnService } from '../queue/agent-remote-turn.service';
+import { testTurns } from './test-utils/turns';
 import type { AgentTaskJobRegistrar } from '../scheduling/agent-task-job-registrar';
 import { getAgentConfigHash } from '../utils/agent-config-hash';
 import {
@@ -153,6 +153,7 @@ describe('AgentTaskService', () => {
 
 	/** Build a service with a specific leadership role — cron registration is leader-only. */
 	function buildService(isLeader: boolean): AgentTaskService {
+		const turns = testTurns();
 		return new AgentTaskService(
 			logger,
 			globalConfig,
@@ -175,10 +176,8 @@ describe('AgentTaskService', () => {
 			transactionRunner,
 			createAgentSkillRefsService(),
 			mock<AgentDefinitionService>(),
-			mock({ dispatchEnabled: false }),
-			mock<AgentRemoteTurnService>({
-				admitHere: vi.fn().mockResolvedValue({ admitted: true }),
-			}),
+			turns.dispatcher,
+			turns.handlers,
 		);
 	}
 
