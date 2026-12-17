@@ -10,12 +10,16 @@ import { isEntityNotFoundError, type Project, WorkflowRepository, type User } fr
 import { Service } from '@n8n/di';
 import {
 	channelsToPolicy,
+	EXECUTE_WORKFLOW_NODE_TYPE,
+	type INode,
+	type IRunData,
 	mergeRedactionChannels,
 	policyToChannels,
 	runDataUsedCredentialIds,
 	runDataUsedDynamicCredentials,
 	WorkflowExecuteMode,
 	WorkflowSettings,
+	WORKFLOW_TOOL_LANGCHAIN_NODE_TYPE,
 } from 'n8n-workflow';
 
 import { ForbiddenError, ScopeForbiddenError } from '@n8n/errors';
@@ -384,7 +388,10 @@ export class ExecutionRedactionService implements ExecutionRedaction {
 	 * One exception follows the run check: in a workflow of their own personal
 	 * project, a viewer with an instance-wide `credential:use` may run any
 	 * credential, so its own nodes' credentials are checked with that scope.
-	 * Credentials that sub-workflows reported still need the viewer's own access.
+	 * Credentials that sub-workflows reported still need the viewer's own access,
+	 * unless a team project owns them: the sub-workflow decides what data it returns.
+	 * An inline sub-workflow is part of the calling workflow, so its credentials
+	 * follow the own-node rule.
 	 *
 	 * Deleted credentials are returned apart, in `deleted`: nobody can use them,
 	 * so the viewer's access cannot decide who sees the data.
@@ -403,26 +410,36 @@ export class ExecutionRedactionService implements ExecutionRedaction {
 			{ own: string[]; reported: string[] }
 		>();
 		for (const execution of executions) {
+			const runData = execution.data.resultData?.runData;
 			const own = [
-				...new Set(
-					this.credentialsPermissionChecker.getCredentialIdsForNodes(execution.workflowData.nodes),
-				),
+				...new Set([
+					...this.credentialsPermissionChecker.getCredentialIdsForNodes(
+						execution.workflowData.nodes,
+					),
+					...this.inlineSubWorkflowCredentialIds(execution.workflowData.nodes, runData),
+				]),
 			];
 			// What sub-workflows reported onto the calling nodes' tasks: their output is embedded here.
 			// A credential that an own node also uses follows the own-node rule: the viewer already
 			// sees its data in that node, so the same credential in a sub-workflow adds no access.
-			const reported = [
-				...new Set(runDataUsedCredentialIds(execution.data.resultData?.runData)),
-			].filter((id) => !own.includes(id));
+			const reported = [...new Set(runDataUsedCredentialIds(runData))].filter(
+				(id) => !own.includes(id),
+			);
 			if (own.length === 0 && reported.length === 0) continue;
 			credentialIdsByExecution.set(execution, { own, reported });
 		}
 		if (credentialIdsByExecution.size === 0) return { inaccessible, deleted };
 
-		const ownWorkflowIds = await this.findWorkflowsUsingAnyCredential(
-			[...credentialIdsByExecution.keys()],
-			user,
-		);
+		const reportedIds = [
+			...new Set([...credentialIdsByExecution.values()].flatMap(({ reported }) => reported)),
+		];
+		const [ownWorkflowIds, teamOwnedReportedIds] = await Promise.all([
+			this.findWorkflowsUsingAnyCredential([...credentialIdsByExecution.keys()], user),
+			this.credentialsPermissionChecker.findTeamOwnedCredentialIds(reportedIds),
+		]);
+		for (const ids of credentialIdsByExecution.values()) {
+			ids.reported = ids.reported.filter((id) => !teamOwnedReportedIds.has(id));
+		}
 
 		const ownAccessIds = new Set<string>();
 		const globalUseIds = new Set<string>();
@@ -603,6 +620,21 @@ export class ExecutionRedactionService implements ExecutionRedaction {
 			policy === 'none' ||
 			(policy === 'non-manual' && MANUAL_MODES.has(mode)) ||
 			(policy === 'manual-only' && !MANUAL_MODES.has(mode))
+		);
+	}
+
+	/** The credentials that inline sub-workflows reported onto the tasks of their calling nodes. */
+	private inlineSubWorkflowCredentialIds(nodes: INode[], runData: IRunData | undefined): string[] {
+		const inlineNodeNames = nodes
+			.filter(
+				(node) =>
+					(node.type === EXECUTE_WORKFLOW_NODE_TYPE ||
+						node.type === WORKFLOW_TOOL_LANGCHAIN_NODE_TYPE) &&
+					node.parameters?.source === 'parameter',
+			)
+			.map((node) => node.name);
+		return runDataUsedCredentialIds(
+			Object.fromEntries(inlineNodeNames.map((name) => [name, runData?.[name] ?? []])),
 		);
 	}
 

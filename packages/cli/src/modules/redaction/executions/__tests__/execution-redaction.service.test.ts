@@ -65,6 +65,8 @@ describe('ExecutionRedactionService', () => {
 		ownershipService.getWorkflowProjectCached.mockResolvedValue(
 			mock<Project>({ id: 'team-project', type: 'team' }),
 		);
+		// Default: no team project owns a credential that a sub-workflow reported
+		credentialsPermissionChecker.findTeamOwnedCredentialIds.mockResolvedValue(new Set());
 		// Default: viewer can use every credential
 		credentialsPermissionChecker.partitionInaccessibleCredentialIdsForUser.mockResolvedValue({
 			inaccessible: [],
@@ -1504,6 +1506,99 @@ describe('ExecutionRedactionService', () => {
 				const [, context] = fullItemRedactionStrategy.apply.mock.calls[0];
 				expect(context.enforceCredentialUsabilityRedaction).toBe(true);
 				expect(context.userCanReveal).toBe(false);
+			});
+
+			it('does not redact the parent when a team project owns the credential', async () => {
+				credentialsPermissionChecker.findTeamOwnedCredentialIds.mockResolvedValue(
+					new Set(['cred-1']),
+				);
+				// The viewer cannot use the credential themselves.
+				credentialsPermissionChecker.partitionInaccessibleCredentialIdsForUser.mockResolvedValue({
+					inaccessible: ['cred-1'],
+					deleted: [],
+				});
+
+				await service.processExecution(parentCallingSubWorkflow(), { user: mockUser });
+
+				expect(credentialsPermissionChecker.findTeamOwnedCredentialIds).toHaveBeenCalledWith([
+					'cred-1',
+				]);
+				expect(
+					credentialsPermissionChecker.partitionInaccessibleCredentialIdsForUser,
+				).not.toHaveBeenCalled();
+				expect(fullItemRedactionStrategy.apply).not.toHaveBeenCalled();
+			});
+
+			it('still checks a credential of an own node that a team project owns', async () => {
+				credentialsPermissionChecker.findTeamOwnedCredentialIds.mockResolvedValue(
+					new Set(['cred-1']),
+				);
+				credentialsPermissionChecker.partitionInaccessibleCredentialIdsForUser.mockResolvedValue({
+					inaccessible: ['cred-1'],
+					deleted: [],
+				});
+				const execution = parentCallingSubWorkflow();
+				execution.workflowData.nodes = [nodeWithCredential('cred-1')];
+
+				await service.processExecution(execution, { user: mockUser });
+
+				expect(credentialsPermissionChecker.findTeamOwnedCredentialIds).toHaveBeenCalledWith([]);
+				const [, context] = fullItemRedactionStrategy.apply.mock.calls[0];
+				expect(context.enforceCredentialUsabilityRedaction).toBe(true);
+			});
+
+			it.each([['n8n-nodes-base.executeWorkflow'], ['@n8n/n8n-nodes-langchain.toolWorkflow']])(
+				'checks a team-owned credential of an inline sub-workflow like an own node (%s)',
+				async (type) => {
+					credentialsPermissionChecker.findTeamOwnedCredentialIds.mockResolvedValue(
+						new Set(['cred-1']),
+					);
+					credentialsPermissionChecker.partitionInaccessibleCredentialIdsForUser.mockResolvedValue({
+						inaccessible: ['cred-1'],
+						deleted: [],
+					});
+					const execution = parentCallingSubWorkflow();
+					execution.workflowData.nodes = [
+						{
+							id: 'call',
+							name: 'Execute Workflow',
+							type,
+							typeVersion: 1,
+							position: [0, 0],
+							parameters: { source: 'parameter', workflowJson: '{}' },
+						},
+					];
+
+					await service.processExecution(execution, { user: mockUser });
+
+					expect(credentialsPermissionChecker.findTeamOwnedCredentialIds).toHaveBeenCalledWith([]);
+					const [, context] = fullItemRedactionStrategy.apply.mock.calls[0];
+					expect(context.enforceCredentialUsabilityRedaction).toBe(true);
+				},
+			);
+
+			it('treats a sub-workflow from the database as reported', async () => {
+				credentialsPermissionChecker.findTeamOwnedCredentialIds.mockResolvedValue(
+					new Set(['cred-1']),
+				);
+				const execution = parentCallingSubWorkflow();
+				execution.workflowData.nodes = [
+					{
+						id: 'call',
+						name: 'Execute Workflow',
+						type: 'n8n-nodes-base.executeWorkflow',
+						typeVersion: 1,
+						position: [0, 0],
+						parameters: { source: 'database' },
+					},
+				];
+
+				await service.processExecution(execution, { user: mockUser });
+
+				expect(credentialsPermissionChecker.findTeamOwnedCredentialIds).toHaveBeenCalledWith([
+					'cred-1',
+				]);
+				expect(fullItemRedactionStrategy.apply).not.toHaveBeenCalled();
 			});
 
 			it('does not redact the parent for a viewer who can use it', async () => {
