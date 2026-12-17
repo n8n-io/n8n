@@ -242,18 +242,20 @@ describe('FirstWorkflowView', () => {
 				]),
 			);
 
-			// The schedule adds the trigger.
+			// The schedule adds the trigger, and a node that needs no account for the step that reads
+			// the inbox. The nodes then keep their place when the user picks a mailbox.
 			await pick(view, 'first-workflow-time-8-0', 'first-workflow-option-gmail');
 			await waitFor(() =>
 				expect(lastSavedNodeTypes(view)).toEqual([
 					'n8n-nodes-base.scheduleTrigger',
+					'n8n-nodes-base.code',
 					'n8n-nodes-base.set',
 					AI_NODE_TYPE,
 					'n8n-nodes-base.gmail',
 				]),
 			);
 
-			// The email adds the node that reads the inbox.
+			// The email gives the step that reads the inbox the node of the mailbox.
 			await pick(view, 'first-workflow-option-gmail', 'first-workflow-connect');
 			await waitFor(() =>
 				expect(lastSavedNodeTypes(view)).toEqual([

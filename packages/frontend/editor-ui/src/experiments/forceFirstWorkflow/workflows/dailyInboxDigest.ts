@@ -65,6 +65,12 @@ export interface DailyInboxDigestOptions {
 	 */
 	useSampleNodes?: boolean;
 	/**
+	 * The step that reads the inbox stands in as a node that needs no account. The flow shows it
+	 * before the user picks a mailbox, so the canvas has its final shape and the nodes do not move
+	 * when the user answers.
+	 */
+	placeholderRead?: boolean;
+	/**
 	 * The steps to put in the workflow. The flow adds them as the user answers, so the canvas grows
 	 * with the conversation. Without it, the workflow has the email steps, and no Slack step.
 	 */
@@ -443,7 +449,7 @@ function buildNodes(
 				},
 			},
 		},
-		options.useSampleNodes
+		options.useSampleNodes || options.placeholderRead
 			? buildSampleReadNode(provider, names.read)
 			: withMailboxCredential(buildReadNode(provider, names.read), options),
 		{

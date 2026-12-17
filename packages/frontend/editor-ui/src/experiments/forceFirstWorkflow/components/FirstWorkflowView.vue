@@ -1,6 +1,6 @@
 <script lang="ts" setup>
 import { computed, onBeforeUnmount, onMounted, ref, useTemplateRef, watch } from 'vue';
-import { useResizeObserver } from '@vueuse/core';
+import { useElementBounding, useElementSize, useMediaQuery, useResizeObserver } from '@vueuse/core';
 import { useRouter } from 'vue-router';
 import { N8nButton, N8nText } from '@n8n/design-system';
 import { useI18n, type BaseTextKey } from '@n8n/i18n';
@@ -148,7 +148,8 @@ const nodeNames = computed<DigestNodeNames>(() => {
 const shownSteps = computed(() => {
 	const steps: DigestStep[] = [];
 	if (answers.value.schedule) steps.push('trigger');
-	if (answers.value.provider) steps.push('read');
+	// The step reads the inbox. A placeholder shows it until the user picks a mailbox.
+	if (answers.value.schedule || answers.value.provider) steps.push('read');
 	if (answers.value.format) {
 		steps.push('build');
 		if (usesAi(digestOptions.value.format)) steps.push('ai');
@@ -163,7 +164,12 @@ const useSampleNodes = isSampleMode();
 
 const buildWorkflow = () =>
 	buildDailyInboxDigestWorkflow(
-		{ ...digestOptions.value, shownSteps: shownSteps.value, useSampleNodes },
+		{
+			...digestOptions.value,
+			shownSteps: shownSteps.value,
+			useSampleNodes,
+			placeholderRead: !answers.value.provider,
+		},
 		nodeNames.value,
 	);
 
@@ -333,6 +339,36 @@ const questionBlocks = computed(() => {
 
 // The chat follows what the flow adds at the bottom. The first fill jumps, so the page does not
 // open with an animation.
+// The canvas fills the page, and the chat sits on top of it. The canvas fits its nodes to the whole
+// page, so the nodes move into the part that the chat does not cover. The page keeps its dotted
+// background, and the nodes shrink when that part is too narrow for them.
+// The fit leaves about 20% of the width free on each side, so the nodes fill 60% of it.
+const FIT_WIDTH_SHARE = 0.6;
+const FIT_FILL_SHARE = 0.9;
+
+const canvasArea = useTemplateRef<HTMLElement>('canvasArea');
+const chatCard = useTemplateRef<HTMLElement>('chatCard');
+const { width: canvasWidth, height: canvasHeight } = useElementSize(canvasArea);
+const { right: chatRight } = useElementBounding(chatCard);
+// On a small screen the chat is a sheet below the canvas, and the canvas ends above it.
+const isChatBesideCanvas = useMediaQuery('(min-width: 48rem)');
+
+const canvasShiftStyle = computed(() => {
+	if (!isChatBesideCanvas.value || !canvasWidth.value) return undefined;
+
+	const freeWidth = canvasWidth.value - chatRight.value;
+	const scale = Math.min(1, (freeWidth * FIT_FILL_SHARE) / (canvasWidth.value * FIT_WIDTH_SHARE));
+	// The pane scales from its top left corner. The nodes stay at the centre of the free part.
+	const shiftX = (canvasWidth.value * (1 - scale)) / 2 + chatRight.value / 2;
+	const shiftY = (canvasHeight.value * (1 - scale)) / 2;
+
+	return {
+		'--canvas--shift-x': `${shiftX}px`,
+		'--canvas--shift-y': `${shiftY}px`,
+		'--canvas--scale': String(scale),
+	};
+});
+
 const scrollArea = useTemplateRef<HTMLElement>('scrollArea');
 const conversationBody = useTemplateRef<HTMLElement>('conversationBody');
 let lastConversationHeight = 0;
@@ -858,11 +894,22 @@ async function onPublished() {
 
 <template>
 	<div :class="$style.view" data-test-id="first-workflow-view">
-		<FirstWorkflowTopBar :show-skip="stage !== 'live'" @skip="skip" />
+		<div ref="canvasArea" :class="$style.canvas" :style="canvasShiftStyle">
+			<FirstWorkflowCanvas
+				v-if="workflowId"
+				:workflow-id="workflowId"
+				:test-request="testRequest"
+				@loaded="onCanvasLoaded"
+				@tested="onTested"
+				@published="onPublished"
+			/>
+		</div>
 
-		<main :class="$style.stage">
-			<div :class="$style.card">
-				<section :class="$style.chat" data-test-id="first-workflow-chat">
+		<div :class="$style.overlay">
+			<FirstWorkflowTopBar :class="$style.topBar" :show-skip="stage !== 'live'" @skip="skip" />
+
+			<main :class="$style.stage">
+				<section ref="chatCard" :class="$style.chat" data-test-id="first-workflow-chat">
 					<!-- When the intro folds away, the name of the workflow stays at the top, over the chat. -->
 					<header
 						:class="[$style.title, { [$style.titleShown]: hasStarted }]"
@@ -985,68 +1032,84 @@ async function onPublished() {
 						</div>
 					</div>
 				</section>
-
-				<div :class="$style.canvas">
-					<FirstWorkflowCanvas
-						v-if="workflowId"
-						:workflow-id="workflowId"
-						:test-request="testRequest"
-						@loaded="onCanvasLoaded"
-						@tested="onTested"
-						@published="onPublished"
-					/>
-				</div>
-			</div>
-		</main>
+			</main>
+		</div>
 	</div>
 </template>
 
 <style lang="scss" module>
 .view {
-	display: flex;
-	flex-direction: column;
+	--chat--width: 28rem;
+
+	position: relative;
 	width: 100vw;
 	height: 100vh;
+	overflow: hidden;
 	background: var(--color--background--light-2);
 }
 
-// The flow sits in a card in the middle of the page, like the prompt builder of the Cloud onboarding.
-.stage {
-	display: flex;
-	flex: 1;
-	align-items: center;
-	justify-content: center;
-	min-height: 0;
-	padding: var(--spacing--md);
-}
+// The canvas fills the page. The chat sits on top of it. The script moves the nodes beside the chat
+// with the pane variables below, so the dotted background stays under the whole page.
+.canvas {
+	position: absolute;
+	inset: 0;
 
-// The card has a height of its own, so the chat scrolls inside it and the newest message stays at
-// the bottom. A height that follows the content would let the chat grow without a scroll.
-.card {
-	display: flex;
-	width: min(100%, 70rem);
-	height: clamp(26rem, calc(100vh - 10rem), 36rem);
-	overflow: clip;
-	background: var(--background--surface);
-	border: var(--border);
-	border-radius: var(--radius--lg);
-	box-shadow: var(--shadow--sm);
+	:global(.vue-flow__transformationpane) {
+		translate: var(--canvas--shift-x, 0) var(--canvas--shift-y, 0);
+		scale: var(--canvas--scale, 1);
+	}
 
+	// The chat is a sheet at the bottom, so the canvas ends where the sheet starts.
 	@media (max-width: 47.999rem) {
-		flex-direction: column;
-		height: calc(100vh - 7.5rem);
+		inset: 0 0 60%;
 	}
 }
 
+// The layer does not take clicks, so the canvas behind it stays usable. The bar and the chat do.
+.overlay {
+	position: relative;
+	z-index: 1;
+	display: flex;
+	flex-direction: column;
+	height: 100%;
+	pointer-events: none;
+}
+
+.topBar {
+	pointer-events: auto;
+}
+
+.stage {
+	display: flex;
+	flex: 1;
+	align-items: flex-end;
+	min-height: 0;
+	padding: 0 var(--spacing--md) var(--spacing--md);
+}
+
+// The chat floats at the left. It has a height of its own, so it scrolls inside and the newest
+// message stays at the bottom.
 .chat {
 	--chat--title-height: calc(var(--height--sm) + 2 * var(--spacing--sm));
 
 	position: relative;
 	display: flex;
-	flex: 1 1 50%;
 	flex-direction: column;
-	min-width: 0;
+	width: min(100%, var(--chat--width));
+	// The card has a height of its own, and the canvas shows above and below it.
+	height: 80vh;
+	max-height: 100%;
 	min-height: 0;
+	pointer-events: auto;
+	background: var(--background--surface);
+	border: var(--border);
+	border-radius: var(--radius--lg);
+	box-shadow: var(--shadow--md);
+
+	@media (max-width: 47.999rem) {
+		width: 100%;
+		height: 60%;
+	}
 }
 
 // The scrollbar shows only while the pointer is over the chat. The top fades out under the header.
@@ -1190,14 +1253,5 @@ async function onPublished() {
 	font-weight: var(--font-weight--medium);
 	line-height: var(--line-height--lg);
 	color: var(--text-color);
-}
-
-// The canvas sits inside the card, on its own surface.
-.canvas {
-	flex: 1 1 50%;
-	min-width: 0;
-	min-height: 0;
-	overflow: hidden;
-	border-left: var(--border);
 }
 </style>

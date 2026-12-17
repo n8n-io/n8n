@@ -60,6 +60,17 @@ describe('buildDailyInboxDigestWorkflow', () => {
 			});
 		});
 
+		it('shows a node that needs no account for the mailbox step, until the user picks a mailbox', () => {
+			const workflow = build({ shownSteps: ['trigger', 'read'], placeholderRead: true });
+
+			expect(nodeTypes(workflow)).toEqual([
+				'n8n-nodes-base.scheduleTrigger',
+				'n8n-nodes-base.code',
+			]);
+			expect(workflow.nodes?.[1].name).toBe('Get unread emails');
+			expect(workflow.nodes?.[1].credentials).toBeUndefined();
+		});
+
 		it('keeps the order of the steps, whatever order they were answered in', () => {
 			const workflow = build({ shownSteps: ['send', 'build', 'trigger'] });
 
