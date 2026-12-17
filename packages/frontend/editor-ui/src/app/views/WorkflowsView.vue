@@ -127,7 +127,9 @@ import {
 	ProjectTypes,
 } from '@/features/collaboration/projects/projects.types';
 import type { DropdownMenuItemProps, PathItem } from '@n8n/design-system';
-import { useI18n } from '@n8n/i18n';
+// Experiment cleanup (169_clarify_publishing): restore `useI18n` from '@n8n/i18n' and `const i18n = useI18n();`
+import { useClarifyPublishingI18n } from '@/experiments/clarifyPublishing/composables/useClarifyPublishingI18n';
+// EOF Experiment cleanup
 import { getResourcePermissions } from '@n8n/permissions';
 import { createEventBus } from '@n8n/utils/event-bus';
 import isEqual from 'lodash/isEqual';
@@ -178,7 +180,9 @@ const WORKFLOWS_SORT_MAP = {
 	nameDesc: 'name:desc',
 } as const;
 
-const i18n = useI18n();
+// Experiment cleanup (169_clarify_publishing)
+const i18n = useClarifyPublishingI18n();
+// EOF Experiment cleanup
 const route = useRoute();
 const router = useRouter();
 const message = useMessage();

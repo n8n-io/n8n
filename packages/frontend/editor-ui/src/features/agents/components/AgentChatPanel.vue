@@ -51,6 +51,8 @@ import {
 	acceptedMimeTypesFromCapabilities,
 	AGENT_CHAT_DATA_ATTACHMENT_ACCEPT,
 	AI_GATEWAY_MANAGED_TAG,
+	agentUserActionSuspendSchema,
+	type AgentBackgroundJobDto,
 } from '@n8n/api-types';
 import LowBalanceChatCard from '@/experiments/gatewayCreditsTopUpNudges/components/LowBalanceChatCard.vue';
 import { useLowBalanceChatNudge } from '@/experiments/gatewayCreditsTopUpNudges/composables/useLowBalanceChatNudge';
@@ -121,6 +123,7 @@ import {
 	type AgentChatChannel,
 } from '../composables/useAgentApi';
 import { useAgentTestRunTools } from '@/features/agents/composables/useAgentTestRunTools';
+import type { AgentTestSimulationBackend } from '@/features/agents/components/chatMode/testSimulationBackend';
 import { useAgentSafeTestingFlag } from '@/features/agents/composables/useAgentSafeTestingFlag';
 import { AGENT_ATTACHMENT_URL_KEY } from './agentChatInjectionKeys';
 import ToolApprovalCard from '@/features/ai/shared/components/ToolApprovalCard.vue';
@@ -314,8 +317,11 @@ const emit = defineEmits<{
 }>();
 
 defineSlots<{
-	/** Replaces the default empty state. */
-	'empty-state'?: () => unknown;
+	/**
+	 * Replaces the default empty state. `simulationBackend` is the simulator of a
+	 * safe test chat, or `undefined` while the server does not report it.
+	 */
+	'empty-state'?: (props: { simulationBackend: AgentTestSimulationBackend | undefined }) => unknown;
 	/** Content between the transcript and the composer, for example offers. */
 	'inline-offers'?: () => unknown;
 	/** Content docked above the composer, for example a checklist. */
@@ -660,8 +666,20 @@ const {
 	focusInput,
 });
 
+/**
+ * The user took control of the job's browser without a request. The job waits for them to give
+ * it back, but nothing asks them for anything, so it shows as running.
+ */
+function isUserTakeover(job: Pick<AgentBackgroundJobDto, 'status' | 'userAction'>): boolean {
+	return (
+		job.status === 'suspended' &&
+		agentUserActionSuspendSchema.safeParse(job.userAction?.suspendPayload).data?.requestedBy ===
+			'user'
+	);
+}
 const backgroundRunningCount = computed(
-	() => backgroundJobs.value.filter((job) => job.status === 'running').length,
+	() =>
+		backgroundJobs.value.filter((job) => job.status === 'running' || isUserTakeover(job)).length,
 );
 const backgroundInProgress = computed(
 	() => backgroundRunningCount.value > 0 || backgroundStoppingIds.value.size > 0,
@@ -676,7 +694,13 @@ const backgroundTitle = computed(() => {
 		});
 	}
 
-	if (backgroundJobs.value.some((job) => job.status === 'suspended')) {
+	const suspended = backgroundJobs.value.filter(
+		(job) => job.status === 'suspended' && !isUserTakeover(job),
+	);
+	if (suspended.some((job) => job.userAction)) {
+		return locale.baseText('agents.chat.backgroundTasks.status.waitingForYou');
+	}
+	if (suspended.length > 0) {
 		return locale.baseText('agents.chat.backgroundTasks.status.suspended');
 	}
 
@@ -724,6 +748,10 @@ const backgroundJobStatuses = computed(() => ({
 	suspended: {
 		icon: 'circle-pause',
 		label: locale.baseText('agents.chat.backgroundTasks.status.suspended'),
+	},
+	waitingForYou: {
+		icon: 'circle-pause',
+		label: locale.baseText('agents.chat.backgroundTasks.status.waitingForYou'),
 	},
 }));
 
@@ -814,6 +842,9 @@ const backgroundJobRows = computed(() =>
 		else if (stopped) indicator = backgroundJobStatuses.value.paused;
 		else if (job.kind === 'workflow' && job.status === 'running')
 			indicator = backgroundJobStatuses.value.waiting;
+		else if (isUserTakeover(job)) indicator = backgroundJobStatuses.value.running;
+		else if (job.status === 'suspended' && job.userAction)
+			indicator = backgroundJobStatuses.value.waitingForYou;
 		return {
 			...job,
 			stopping,
@@ -1956,7 +1987,11 @@ const testRunConfigKey = computed(() => {
 		webSearch: props.agentConfig.config?.webSearch?.enabled ?? false,
 	});
 });
-const { tools: testRunTools, refresh: refreshTestRunTools } = useAgentTestRunTools({
+const {
+	tools: testRunTools,
+	backend: testRunBackend,
+	refresh: refreshTestRunTools,
+} = useAgentTestRunTools({
 	projectId: toRef(props, 'projectId'),
 	agentId: toRef(props, 'agentId'),
 	enabled: isSafeTestingEnabled,
@@ -2428,7 +2463,7 @@ onBeforeUnmount(() => {
 		</div>
 
 		<template v-if="isCenteredEmpty">
-			<slot name="empty-state">
+			<slot name="empty-state" :simulation-backend="testRunBackend">
 				<AgentChatEmptyState :agent-config="agentConfig" :icon="emptyStateIcon" />
 			</slot>
 			<div v-if="isSafeTestingEnabled && testRunTools.length > 0" :class="$style.testRunNotices">
@@ -2455,7 +2490,7 @@ onBeforeUnmount(() => {
 				"
 			>
 				<div :class="isSafeTestingEnabled ? $style.testRunEmpty : $style.emptyPassthrough">
-					<slot name="empty-state">
+					<slot name="empty-state" :simulation-backend="testRunBackend">
 						<AgentChatEmptyState :agent-config="agentConfig" :icon="emptyStateIcon" />
 					</slot>
 					<div

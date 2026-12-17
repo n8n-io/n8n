@@ -2,8 +2,10 @@ import { AsyncLocalStorage } from 'node:async_hooks';
 
 import { TransactionRunner, type OperationContext } from '@n8n/db';
 import { Service } from '@n8n/di';
+import { BadRequestError } from '@n8n/errors';
 
 import type { McpServerVersion } from '../database/entities/mcp-server-version.entity';
+import type { McpServerVersionLabel } from '../database/repositories/mcp-server-version.repository';
 import {
 	McpServerRepository,
 	type McpServerRecord,
@@ -29,6 +31,8 @@ export type McpServerDraftSave = {
 	/** The slug that the client last saw. A save refuses a draft whose slug changed since. */
 	expectedSlug?: string;
 	userId: string | null;
+	/** Restore the fields and tools of this version instead of copying the current draft. */
+	restoreVersionId?: string;
 	/** Changes of the server fields. Fields that are left out keep the value of the old draft. */
 	changes?: Partial<Pick<McpServerVersion, 'name' | 'slug' | 'description'>>;
 };
@@ -41,10 +45,31 @@ export type McpServerDraftSaveResult<T> = {
 	result: T;
 };
 
+export type McpServerDraftPublish = {
+	/** The draft version that the publish dialog showed. A publish refuses a draft that moved since. */
+	seenDraftVersionId: string;
+	userId: string | null;
+	label: McpServerVersionLabel;
+	/**
+	 * Runs after the lock and the draft check, before the publish. It throws to stop the publish,
+	 * and returns the workflow, agent, and skill versions that are live, for the publish event.
+	 */
+	prepare: (ctx: OperationContext) => Promise<unknown[]>;
+};
+
+export type McpServerDraftPublishResult<T> = {
+	/** The server with the fields of the published version, which is also the draft. */
+	server: McpServerRecord;
+	/** The server with the fields of the version that was published before, or `null`. */
+	previous: McpServerRecord | null;
+	versionNumber: number;
+	result: T;
+};
+
 /**
  * Every builder change goes through a save: n8n writes a new version with no number, copies the
- * tools of the old draft, applies the change, and moves the draft pointer. Each save also
- * points the server URL to the new version, so the URL serves every change at once.
+ * tools of the old draft, applies the change, and moves the draft pointer. The server URL keeps
+ * the published version until a publish gives the draft the next number.
  */
 @Service()
 export class McpServerDraftsService {
@@ -58,7 +83,7 @@ export class McpServerDraftsService {
 		private readonly txRunner: TransactionRunner,
 	) {}
 
-	/** Writes the server and its first version, and points the server URL to that version. */
+	/** Writes the server and its first version as the draft. The server is not published. */
 	async create(row: NewMcpServer): Promise<McpServerRecord> {
 		return await this.txRunner.run({}, async (ctx) => {
 			const server = await this.servers.insert(row, ctx);
@@ -76,7 +101,6 @@ export class McpServerDraftsService {
 			if (!(await this.servers.moveDraft(server.id, null, version.id, ctx))) {
 				throw new McpServerNotFoundError();
 			}
-			await this.servers.setPublished(server.id, version, ctx);
 			return await this.read(server.projectId, server.id, ctx);
 		});
 	}
@@ -99,7 +123,13 @@ export class McpServerDraftsService {
 	async save<T = undefined>(
 		projectId: string,
 		serverId: string,
-		{ seenDraftVersionId, expectedSlug, userId, changes = {} }: McpServerDraftSave,
+		{
+			seenDraftVersionId,
+			expectedSlug,
+			userId,
+			changes = {},
+			restoreVersionId,
+		}: McpServerDraftSave,
 		apply?: (draft: McpServerDraft) => Promise<T>,
 	): Promise<McpServerDraftSaveResult<T>> {
 		const saved = await this.txRunner.run({}, async (ctx) => {
@@ -113,19 +143,28 @@ export class McpServerDraftsService {
 				throw new McpServerUrlChangedError();
 			}
 
-			const slug = changes.slug ?? previous.slug;
+			const source = restoreVersionId
+				? await this.versions.findInServer(serverId, restoreVersionId, ctx)
+				: previous;
+			if (!source) throw new McpServerNotFoundError();
+			const slug = changes.slug ?? source.slug;
 			if (slug !== previous.slug) await this.servers.reserveSlug(serverId, slug, ctx);
 			const version = await this.versions.insert(
 				{
 					serverId,
-					name: changes.name ?? previous.name,
+					name: changes.name ?? source.name,
 					slug,
-					description: changes.description ?? previous.description,
+					description: changes.description ?? source.description,
 					createdById: userId,
 				},
 				ctx,
 			);
-			await this.tools.copyVersion(serverId, previous.draftVersionId, version.id, ctx);
+			await this.tools.copyVersion(
+				serverId,
+				restoreVersionId ?? previous.draftVersionId,
+				version.id,
+				ctx,
+			);
 			const result = apply
 				? await apply({ serverId, versionId: version.id, previous, ctx })
 				: (undefined as T);
@@ -133,15 +172,53 @@ export class McpServerDraftsService {
 			if (!(await this.servers.moveDraft(serverId, previous.draftVersionId, version.id, ctx))) {
 				throw new McpServerDraftChangedError();
 			}
-			// No number and no publish event: only the publish action numbers a version, so saves
-			// before it stay out of the timeline and can be pruned.
-			await this.servers.setPublished(serverId, version, ctx);
 			return { server: await this.read(projectId, serverId, ctx), previous, result };
 		});
 		// Only after the commit: a rolled back save leaves the draft where it was.
 		const store = this.savedDrafts.getStore();
 		if (store) store.draftVersionId = saved.server.draftVersionId;
 		return saved;
+	}
+
+	/**
+	 * Publishes the draft in one transaction: gives it the next number and the label, points the
+	 * server URL to it, and writes the event `published`. A publish with a stale
+	 * `seenDraftVersionId` answers 409. `onPublished` runs in the same transaction, after the publish.
+	 */
+	async publish<T = undefined>(
+		projectId: string,
+		serverId: string,
+		{ seenDraftVersionId, userId, label, prepare }: McpServerDraftPublish,
+		onPublished?: (published: {
+			server: McpServerRecord;
+			previous: McpServerRecord | null;
+			ctx: OperationContext;
+		}) => Promise<T>,
+	): Promise<McpServerDraftPublishResult<T>> {
+		return await this.txRunner.run({}, async (ctx) => {
+			// The lock makes parallel publishes on many mains wait, and the check then refuses them.
+			const row = await this.servers.lockInProject(projectId, serverId, ctx);
+			if (!row) throw new McpServerNotFoundError();
+			if (row.draftVersionId !== seenDraftVersionId) throw new McpServerDraftChangedError();
+			const version = await this.versions.findInServer(serverId, seenDraftVersionId, ctx);
+			if (!version) throw new McpServerNotFoundError();
+			if (version.number !== null) {
+				throw new BadRequestError('The draft has no changes to publish.');
+			}
+			const previous = await this.servers.findPublishedInProject(projectId, serverId, ctx);
+			const dependencies = await prepare(ctx);
+
+			const versionNumber = await this.versions.assignNextNumber(serverId, version.id, ctx);
+			await this.versions.setLabel(serverId, version.id, label, ctx);
+			await this.servers.setPublished(serverId, version, ctx);
+			await this.versions.insertPublishEvent(
+				{ serverId, versionId: version.id, event: 'published', userId, dependencies },
+				ctx,
+			);
+			const server = await this.read(projectId, serverId, ctx);
+			const result = onPublished ? await onPublished({ server, previous, ctx }) : (undefined as T);
+			return { server, previous, versionNumber, result };
+		});
 	}
 
 	private async read(

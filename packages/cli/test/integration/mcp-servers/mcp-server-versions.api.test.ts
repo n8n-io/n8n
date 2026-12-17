@@ -76,17 +76,17 @@ beforeEach(async () => {
 });
 
 describe('Custom MCP server versions', () => {
-	it('serves the first version when a server is created, without a number or a publish event', async () => {
+	it('writes the first version of a new server as a draft with no number', async () => {
 		const created = await createServer();
 
 		const server = await serverOrFail(created.id);
 		expect(server.draftVersionId).toBe(created.draftVersionId);
-		expect(server.publishedVersionId).toBe(created.draftVersionId);
+		expect(server.publishedVersionId).toBeNull();
 		expect((await findMcpServerVersions(created.id)).map((v) => v.number)).toEqual([null]);
 		expect(await findMcpServerPublishEvents(created.id)).toEqual([]);
 	});
 
-	it('writes a new version on each save, moves both pointers, and copies the tools with their keys', async () => {
+	it('writes a new version on each save, moves only the draft pointer, and copies the tools with their keys', async () => {
 		const created = await createServer();
 		const tool = await addTool(created.id, 'run_report', 0);
 
@@ -100,7 +100,7 @@ describe('Custom MCP server versions', () => {
 		const server = await serverOrFail(created.id);
 		expect(server).toMatchObject({
 			draftVersionId: newDraftId,
-			publishedVersionId: newDraftId,
+			publishedVersionId: null,
 			name: 'Revenue tools',
 		});
 		const versions = await findMcpServerVersions(created.id);

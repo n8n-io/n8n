@@ -11,6 +11,7 @@ import type { InstanceAiContext, InstanceAiCustomMcpServerService } from '../../
 import { createCustomMcpServersTool } from '../custom-mcp-servers.tool';
 
 const SERVER_ID = '7b0c2a52-3c1f-4f53-9a51-0c0d8c3a0a01';
+const DRAFT_VERSION_ID = '7b0c2a52-3c1f-4f53-9a51-0c0d8c3a0a06';
 const TOOL_ID = '7b0c2a52-3c1f-4f53-9a51-0c0d8c3a0a02';
 
 const server: McpServerResponse = {
@@ -19,8 +20,15 @@ const server: McpServerResponse = {
 	project: { name: 'Marketing', type: 'team' },
 	name: 'Marketing Tools',
 	slug: 'marketing-tools',
+	publishedSlug: 'marketing-tools',
 	description: 'Tools for the campaign team',
-	draftVersionId: '7b0c2a52-3c1f-4f53-9a51-0c0d8c3a0a06',
+	draftVersionId: DRAFT_VERSION_ID,
+	publishState: {
+		status: 'published',
+		hasPendingChanges: false,
+		publishedVersionNumber: 1,
+		draftVersionId: DRAFT_VERSION_ID,
+	},
 	createdAt: '2026-11-20T00:00:00.000Z',
 	updatedAt: '2026-11-21T00:00:00.000Z',
 };
@@ -35,6 +43,7 @@ const tool: McpServerToolResponse = {
 	draftSource: 'defaults',
 	position: 0,
 	brokenReason: null,
+	unpublishedChange: null,
 	createdAt: '2026-11-20T00:00:00.000Z',
 	updatedAt: '2026-11-20T00:00:00.000Z',
 };
