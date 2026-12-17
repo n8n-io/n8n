@@ -5,7 +5,7 @@ import type { MigrationContext, ReversibleMigration } from '../migration-types';
  * also on another main and after a restart. Plain ALTER TABLE on both dialects, because
  * recreating the table on SQLite would cascade-delete its agent_execution rows.
  */
-export class AddTestChatSimulatorToAgentExecutionThreads1797440655251
+export class AddTestChatSimulatorToAgentExecutionThreads1797508740677
 	implements ReversibleMigration
 {
 	async up({ runQuery, escape, isPostgres }: MigrationContext) {
