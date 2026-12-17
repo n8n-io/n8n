@@ -71,7 +71,10 @@ describe('EvalAssistantTurnOverrides', () => {
 
 	it('replaces all turn overrides, so an omitted field has no override', () => {
 		const { overrides } = setup();
-		overrides.setThreadOverrides('thread-1', { promptVersion: 'v2' });
+		overrides.setThreadOverrides('thread-1', {
+			promptVersion: 'v2',
+			observerThresholdTokens: 1000,
+		});
 
 		overrides.setThreadOverrides('thread-1', {});
 
