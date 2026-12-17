@@ -70,7 +70,7 @@ describe('engineV2Check.isNodeTypeSupported', () => {
 
 	it.each([
 		['@n8n/n8n-nodes-langchain.lmChatOpenAi', 'ai_languageModel', true],
-		['@n8n/n8n-nodes-langchain.memoryPostgresChat', 'ai_memory', false],
+		['@n8n/n8n-nodes-langchain.memoryPostgresChat', 'ai_memory', true],
 		['@n8n/n8n-nodes-langchain.memoryBufferWindow', 'ai_memory', false],
 		['@n8n/n8n-nodes-langchain.toolThink', 'ai_tool', true],
 		['@n8n/n8n-nodes-langchain.toolWorkflow', 'ai_tool', false],

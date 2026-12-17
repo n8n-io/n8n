@@ -73,12 +73,49 @@ describe('sub-node rules', () => {
 			],
 		],
 		[
-			'tools that are not on the sub-node denylist',
+			'a memory sub-node that keeps its state in Postgres, Redis or MongoDB',
+			[
+				[chatModel(), 'ai_languageModel'],
+				[node('Postgres Memory', '@n8n/n8n-nodes-langchain.memoryPostgresChat'), 'ai_memory'],
+				[node('Redis Memory', '@n8n/n8n-nodes-langchain.memoryRedisChat'), 'ai_memory'],
+				[node('MongoDB Memory', '@n8n/n8n-nodes-langchain.memoryMongoDbChat'), 'ai_memory'],
+			],
+		],
+		[
+			'the Structured Output Parser',
+			[
+				[chatModel(), 'ai_languageModel'],
+				[node('Parser', '@n8n/n8n-nodes-langchain.outputParserStructured'), 'ai_outputParser'],
+			],
+		],
+		[
+			'the Code Tool and the Date & Time node as a tool',
+			[
+				[chatModel(), 'ai_languageModel'],
+				[node('Code Tool', '@n8n/n8n-nodes-langchain.toolCode'), 'ai_tool'],
+				[node('Date & Time', 'n8n-nodes-base.dateTimeTool', { typeVersion: 2 }), 'ai_tool'],
+			],
+		],
+		[
+			'the Think, Wikipedia, SearXNG, Wolfram|Alpha and MCP Client tools',
 			[
 				[chatModel(), 'ai_languageModel'],
 				[node('Think', '@n8n/n8n-nodes-langchain.toolThink'), 'ai_tool'],
-				[node('MCP Client', '@n8n/n8n-nodes-langchain.mcpClientTool'), 'ai_tool'],
-				[node('Slack', 'n8n-nodes-base.slackTool'), 'ai_tool'],
+				[node('Wikipedia', '@n8n/n8n-nodes-langchain.toolWikipedia'), 'ai_tool'],
+				[node('SearXNG', '@n8n/n8n-nodes-langchain.toolSearXng'), 'ai_tool'],
+				[node('Wolfram', '@n8n/n8n-nodes-langchain.toolWolframAlpha'), 'ai_tool'],
+				[
+					node('MCP Client', '@n8n/n8n-nodes-langchain.mcpClientTool', { typeVersion: 1.4 }),
+					'ai_tool',
+				],
+			],
+		],
+		[
+			'app nodes as tools',
+			[
+				[chatModel(), 'ai_languageModel'],
+				[node('Slack', 'n8n-nodes-base.slackTool', { typeVersion: 2.3 }), 'ai_tool'],
+				[node('Gmail', 'n8n-nodes-base.gmailTool', { typeVersion: 2.1 }), 'ai_tool'],
 			],
 		],
 		[
@@ -108,14 +145,14 @@ describe('sub-node rules', () => {
 
 	it.each<[string, INode, string, EngineV2Reason['code']]>([
 		[
-			'a memory sub-node',
+			'Simple Memory',
 			node('Memory', '@n8n/n8n-nodes-langchain.memoryBufferWindow'),
 			'ai_memory',
 			'AI_MEMORY_NODE',
 		],
 		[
-			'an output parser',
-			node('Parser', '@n8n/n8n-nodes-langchain.outputParserStructured'),
+			'an output parser other than the Structured Output Parser',
+			node('Parser', '@n8n/n8n-nodes-langchain.outputParserItemList'),
 			'ai_outputParser',
 			'AI_OUTPUT_PARSER',
 		],

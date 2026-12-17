@@ -86,19 +86,27 @@ export const AI_SUB_NODE_DENYLIST: readonly AiSubNodeDenylistEntry[] = [
 		ticket: 'CET-1305',
 	},
 	{
-		type: '*',
-		connectionType: NodeConnectionTypes.AiMemory,
+		type: `${AI}memoryBufferWindow`,
 		code: 'AI_MEMORY_NODE',
-		cause: 'it is a memory sub-node',
-		ticket: 'CET-1305',
+		cause: 'it is Simple Memory, which keeps the chat history in the process',
+		ticket: 'CET-780',
 	},
-	{
-		type: '*',
-		connectionType: NodeConnectionTypes.AiOutputParser,
-		code: 'AI_OUTPUT_PARSER',
-		cause: 'it is an output parser sub-node',
-		ticket: 'CET-1305',
-	},
+	...['memoryLakebaseChat', 'memoryXata'].map(
+		(name): AiSubNodeDenylistEntry => ({
+			type: `${AI}${name}`,
+			code: 'AI_MEMORY_NODE',
+			cause: 'it is a memory sub-node that no test covers on engine v2 yet',
+			ticket: 'CET-780',
+		}),
+	),
+	...['outputParserAutofixing', 'outputParserItemList'].map(
+		(name): AiSubNodeDenylistEntry => ({
+			type: `${AI}${name}`,
+			code: 'AI_OUTPUT_PARSER',
+			cause: 'it is an output parser that no test covers on engine v2 yet',
+			ticket: 'CET-1305',
+		}),
+	),
 	...VECTOR_STORE_CONNECTION_TYPES.map(
 		(connectionType): AiSubNodeDenylistEntry => ({
 			type: '*',
