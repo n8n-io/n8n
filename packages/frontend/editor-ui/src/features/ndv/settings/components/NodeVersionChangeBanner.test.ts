@@ -182,10 +182,10 @@ const changedDefaults: NodeVersionChange['changedDefaults'] = [
 	{ name: 'verbose', displayName: 'Verbose', oldDefault: false, newDefault: true },
 ];
 
-const RED_HEADLINE = 'Updated to version 2. Set the highlighted parameters below.';
-const AUTHENTICATION_HEADLINE = 'Updated to version 2. Set the authentication again.';
-const GREEN_HEADLINE = 'Updated to version 2. All parameters are set.';
-const CLOSING_LINE = 'This version can also change how the node behaves.';
+const RED_HEADLINE = 'Set the highlighted parameters below.';
+const AUTHENTICATION_HEADLINE = 'Set the authentication again.';
+const GREEN_HEADLINE = 'All parameters are set.';
+const CLOSING_LINE = 'Results may differ from the last version.';
 
 const DOCS_LINK = 'node-version-change-docs-link';
 
@@ -316,7 +316,7 @@ describe('NodeVersionChangeBanner', () => {
 		const { getByTestId } = renderBanner({ setAside, changedDefaults });
 
 		const banner = getByTestId('node-version-change-banner');
-		expect(banner).toHaveTextContent('Updated to version 2.');
+		expect(banner).toHaveTextContent('Updated to version 2');
 		expect(banner).not.toHaveTextContent(GREEN_HEADLINE);
 		expect(banner).toHaveTextContent(CLOSING_LINE);
 		expect(banner.querySelectorAll('details')).toHaveLength(2);
@@ -588,6 +588,18 @@ describe('NodeVersionChangeBanner', () => {
 			expect(getByTestId(FIX_BUTTON)).toHaveTextContent('Fix with Assistant');
 		});
 
+		it('puts the button before Undo', async () => {
+			const { getByTestId, rerender } = renderBanner({}, RED, {
+				capability: { openWorkflow: vi.fn() },
+			});
+			await rerender({ canUndo: true });
+
+			const position = getByTestId(FIX_BUTTON).compareDocumentPosition(
+				getByTestId('node-version-change-undo'),
+			);
+			expect(position & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+		});
+
 		it('hides the button when the assistant is off', () => {
 			editorContext.instanceAi = false;
 			const { queryByTestId } = renderBanner({}, RED, { capability: { openWorkflow: vi.fn() } });
@@ -664,7 +676,7 @@ describe('NodeVersionChangeBanner', () => {
 				{ capability: { openWorkflow } },
 			);
 
-			await userEvent.click(within(getByTestId(FIX_BUTTON)).getByRole('button'));
+			await userEvent.click(getByTestId(FIX_BUTTON));
 
 			expect(openWorkflow).toHaveBeenCalledWith('node_version_banner', {
 				message: [
@@ -696,7 +708,7 @@ describe('NodeVersionChangeBanner', () => {
 					}),
 			);
 			const { getByTestId } = renderBanner({}, RED, { capability: { openWorkflow } });
-			const button = within(getByTestId(FIX_BUTTON)).getByRole('button');
+			const button = getByTestId(FIX_BUTTON);
 
 			await userEvent.click(button);
 			await userEvent.click(button);

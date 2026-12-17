@@ -1,0 +1,19 @@
+{
+	"node": "n8n-nodes-base.sapOData",
+	"nodeVersion": "1.0",
+	"codexVersion": "1.0",
+	"categories": ["Data & Storage", "Development"],
+	"resources": {
+		"credentialDocumentation": [
+			{
+				"url": "https://docs.n8n.io/integrations/builtin/credentials/sapodata/"
+			}
+		],
+		"primaryDocumentation": [
+			{
+				"url": "https://docs.n8n.io/integrations/builtin/app-nodes/n8n-nodes-base.sapodata/"
+			}
+		]
+	},
+	"alias": ["SAP", "OData", "ERP", "S4HANA", "Gateway", "Business Partner"]
+}

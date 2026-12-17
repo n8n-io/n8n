@@ -132,5 +132,12 @@ A later Agent failure reports committed Skill results. Refresh consumers only af
 Format 3 uses the strict snapshot schemas. Formats 1 and 2 keep their existing behavior.
 Results include local version mappings, all added UUIDs, the preservation UUID, the current UUID,
 and the independent-copy policy. Successful Agent results include their committed draft refs.
-Workflow mentions in Skill snapshots keep their source IDs. The exporter still writes legacy
-formats; use synthetic format-3 fixtures to test snapshot imports.
+Only an exported Agent pin (a manual pin or a published Agent) makes an export use Skill snapshots
+and format 3. Select Agent definitions before collecting Skill versions. Pins include their exact
+saved content; direct selections and followers include current content. Without pins, Skills keep
+the format 1 and 2 shape at their current version, so older destinations can import the package.
+Export identities use `originVersionId ?? id`. Synced Skills use saved content without source access.
+Workflow mentions in Skill snapshots keep their source IDs.
+Pins travel only with `N8N_ENV_FEAT_AGENT_SKILL_PROMOTIONS` (`agent-skill-promotions-flag.ts`).
+Without it, the export drops them, as before: each Agent follows the latest version, and Skills keep
+the format 1 and 2 shape. Until the flag goes away, the public docs describe the export without it.
