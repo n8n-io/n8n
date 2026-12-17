@@ -1,0 +1,16 @@
+packages/cli/src/events/__tests__/event-map.test.ts
+  h_8fb27e0cdf6d1e 4,39
+packages/cli/src/events/event-map.ts
+  h_8fb27e0cdf6d1e 1,31
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "d882d1e17ddfc70e0f2e1e263d1a31fe96320fdb",
+  "prompts": {},
+  "humans": {
+    "h_8fb27e0cdf6d1e": {
+      "author": "Tomi Turtiainen <10324676+tomi@users.noreply.github.com>"
+    }
+  }
+}
