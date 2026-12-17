@@ -1050,7 +1050,10 @@ function setMemoryFooterOpen(groupId: string, open: boolean): void {
 						v-else-if="group.message.role === CHAT_MESSAGE_ROLE.USER && group.message.content"
 						:class="$style.chatMessage"
 					>
-						<AgentChatUserMessageText :text="group.message.content" />
+						<AgentChatUserMessageText
+							:text="group.message.content"
+							:attachments="group.message.attachments"
+						/>
 					</div>
 					<div
 						v-else-if="group.message.stopReport"

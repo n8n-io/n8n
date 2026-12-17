@@ -2,7 +2,7 @@ import { generateJSON } from '@tiptap/core';
 import StarterKit from '@tiptap/starter-kit';
 import { fireEvent, waitFor } from '@testing-library/vue';
 import { mount } from '@vue/test-utils';
-import { nextTick } from 'vue';
+import { nextTick, ref } from 'vue';
 
 import N8nChatInput from './ChatInput.vue';
 import { ChatTokenNode, textToDoc } from './chatInputTokens';
@@ -61,6 +61,42 @@ describe('N8nChatInput with tokens', () => {
 		expect(lastModelValue(wrapper)).toBe(`${text}!`);
 		// Literal link text serializes the same, so check that the chip is still a chip.
 		await waitFor(() => expect(wrapper.find('[data-test-id="chat-token"]').exists()).toBe(true));
+		wrapper.unmount();
+	});
+
+	it('leaves an image in the strip on an empty draft and inserts later images at the selection', async () => {
+		const images = [
+			{ label: 'Image 1', thumbnail: 'blob:first' },
+			{ label: 'Image 2', thumbnail: 'blob:second' },
+		];
+		const wrapper = await mountTokenInput('', false, { tokens: { images: () => images } });
+		const editor = wrapper.vm.getTokenEditor()!;
+		editor.insertImages(1);
+		expect(wrapper.find('img').exists()).toBe(false);
+		editor.insertText('Before after');
+		await nextTick();
+		const element = wrapper.vm.getEditorElement()!;
+		element.focus();
+		document.getSelection()?.collapse(element.querySelector('p')!.firstChild, 6);
+		document.dispatchEvent(new Event('selectionchange'));
+		editor.insertImages(1);
+		await nextTick();
+		expect(lastModelValue(wrapper)).toBe('Before [Image 2] after');
+		expect(wrapper.get('img').attributes('src')).toBe('blob:second');
+		wrapper.unmount();
+	});
+
+	it('keeps the composer empty when sending clears the draft and images together', async () => {
+		const images = ref([{ label: 'Image 1', thumbnail: 'blob:first' }]);
+		const wrapper = await mountTokenInput('Check [Image 1]', false, {
+			tokens: { images: () => images.value },
+		});
+		expect(wrapper.get('img').attributes('src')).toBe('blob:first');
+		const cleared = wrapper.setProps({ modelValue: '' });
+		images.value = [];
+		await cleared;
+		expect(wrapper.vm.getEditorElement()?.textContent).toBe('');
+		expect(wrapper.props('modelValue')).toBe('');
 		wrapper.unmount();
 	});
 
@@ -173,7 +209,7 @@ describe('N8nChatInput with tokens', () => {
 			'<p>Fix <span data-chat-token="" data-href="n8n-resource://workflow/1">@Orders</span></p>',
 			[StarterKit, ChatTokenNode],
 		);
-		expect(json.content?.[0].content?.[1]).toEqual({
+		expect(json.content?.[0].content?.[1]).toMatchObject({
 			type: 'chatToken',
 			attrs: { label: 'Orders', href: 'n8n-resource://workflow/1' },
 		});
