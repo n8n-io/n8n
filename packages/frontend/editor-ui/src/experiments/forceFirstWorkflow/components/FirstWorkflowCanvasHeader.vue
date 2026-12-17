@@ -49,13 +49,15 @@ watch(
 			:is-archived="isArchived"
 			:is-new-workflow="isNewWorkflow"
 			:workflow-permissions="workflowPermissions"
+			disable-keybindings
 		/>
 	</div>
 </template>
 
 <style lang="scss" module>
 // The flow has its own Publish button in the chat, so the button of the canvas stays out of sight.
-// The component stays mounted, because it runs the publish when the flow asks for it.
+// The component stays mounted, because it runs the publish when the flow asks for it. Its keyboard
+// shortcuts are off, because they would publish or unpublish from behind the flow.
 .header {
 	display: none;
 }
