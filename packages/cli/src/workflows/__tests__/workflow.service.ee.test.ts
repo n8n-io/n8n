@@ -1992,6 +1992,11 @@ describe('EnterpriseWorkflowService', () => {
 					new Map([['wf-moved', mock<WorkflowEntity>({ id: 'wf-moved' })]]),
 				),
 			).rejects.toThrow(TransferWorkflowError);
+			expect(trx.update).toHaveBeenCalledWith(
+				expect.anything(),
+				{ id: 'wf-moved', activeVersionId: 'version-1' },
+				expect.objectContaining({ activeVersionId: null }),
+			);
 			expect(workflowPublishHistoryRepository.addRecord).not.toHaveBeenCalled();
 			expect(workflowMutationHooks.afterWorkflowsTransferred).not.toHaveBeenCalled();
 		});
