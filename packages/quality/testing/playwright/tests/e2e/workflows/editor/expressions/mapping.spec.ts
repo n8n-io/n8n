@@ -277,7 +277,8 @@ test.describe(
 
 			await n8n.ndv.fillParameterInputByName('value', 'fun');
 
-			// Let the debounced edit reach the assignment before clearing it and dragging immediately.
+			// Wait for autosave before clearing the field. Otherwise, the previous value can
+			// reappear before the dropped expression (https://linear.app/n8n/issue/NODE-7136).
 			await expect
 				.poll(async () => {
 					const workflow = await n8n.api.workflows.getWorkflow(workflowId);
