@@ -130,12 +130,14 @@ Auto-generated from the SQLite migrations in @n8n/db. Do not edit by hand.
 | [lease_kind](lease_kind.md) | 7 |  | table |
 | [lease_session](lease_session.md) | 7 |  | table |
 | [mcp_registry_server](mcp_registry_server.md) | 7 |  | table |
-| [mcp_server](mcp_server.md) | 9 |  | table |
+| [mcp_server](mcp_server.md) | 12 |  | table |
 | [mcp_server_block](mcp_server_block.md) | 4 |  | table |
-| [mcp_server_connection](mcp_server_connection.md) | 6 |  | table |
+| [mcp_server_connection](mcp_server_connection.md) | 7 |  | table |
+| [mcp_server_publish_event](mcp_server_publish_event.md) | 7 |  | table |
 | [mcp_server_reserved_slug](mcp_server_reserved_slug.md) | 3 |  | table |
-| [mcp_server_tool](mcp_server_tool.md) | 11 |  | table |
-| [mcp_server_tool_call](mcp_server_tool_call.md) | 14 |  | table |
+| [mcp_server_tool](mcp_server_tool.md) | 13 |  | table |
+| [mcp_server_tool_call](mcp_server_tool_call.md) | 16 |  | table |
+| [mcp_server_version](mcp_server_version.md) | 10 |  | table |
 | [migration_finding](migration_finding.md) | 10 |  | table |
 | [migration_finding_sync](migration_finding_sync.md) | 3 |  | table |
 | [migration_workflow_owner](migration_workflow_owner.md) | 7 |  | table |
@@ -414,20 +416,27 @@ erDiagram
 "knowledge_vector_store" }o--|| "knowledge_collection" : "FOREIGN KEY (knowledgeCollectionId) REFERENCES knowledge_collection (id) ON UPDATE NO ACTION ON DELETE CASCADE MATCH NONE"
 "lease" |o--|| "lease_kind" : "FOREIGN KEY (leaseKind) REFERENCES lease_kind (kind) ON UPDATE NO ACTION ON DELETE CASCADE MATCH NONE"
 "lease_session" }o--|| "lease_kind" : "FOREIGN KEY (leaseKind) REFERENCES lease_kind (kind) ON UPDATE NO ACTION ON DELETE CASCADE MATCH NONE"
-"mcp_server" }o--o| "user" : "FOREIGN KEY (createdById) REFERENCES user (id) ON UPDATE NO ACTION ON DELETE SET NULL MATCH NONE"
 "mcp_server" }o--|| "project" : "FOREIGN KEY (projectId) REFERENCES project (id) ON UPDATE NO ACTION ON DELETE CASCADE MATCH NONE"
+"mcp_server" }o--o| "user" : "FOREIGN KEY (createdById) REFERENCES user (id) ON UPDATE NO ACTION ON DELETE SET NULL MATCH NONE"
 "mcp_server_block" }o--o| "user" : "FOREIGN KEY (blockedById) REFERENCES user (id) ON UPDATE NO ACTION ON DELETE SET NULL MATCH NONE"
 "mcp_server_block" |o--|| "user" : "FOREIGN KEY (userId) REFERENCES user (id) ON UPDATE NO ACTION ON DELETE CASCADE MATCH NONE"
 "mcp_server_block" |o--|| "mcp_server" : "FOREIGN KEY (serverId) REFERENCES mcp_server (id) ON UPDATE NO ACTION ON DELETE CASCADE MATCH NONE"
-"mcp_server_connection" |o--|| "oauth_clients" : "FOREIGN KEY (oauthClientId) REFERENCES oauth_clients (id) ON UPDATE NO ACTION ON DELETE CASCADE MATCH NONE"
-"mcp_server_connection" |o--|| "user" : "FOREIGN KEY (userId) REFERENCES user (id) ON UPDATE NO ACTION ON DELETE CASCADE MATCH NONE"
 "mcp_server_connection" |o--|| "mcp_server" : "FOREIGN KEY (serverId) REFERENCES mcp_server (id) ON UPDATE NO ACTION ON DELETE CASCADE MATCH NONE"
+"mcp_server_connection" |o--|| "user" : "FOREIGN KEY (userId) REFERENCES user (id) ON UPDATE NO ACTION ON DELETE CASCADE MATCH NONE"
+"mcp_server_connection" |o--|| "oauth_clients" : "FOREIGN KEY (oauthClientId) REFERENCES oauth_clients (id) ON UPDATE NO ACTION ON DELETE CASCADE MATCH NONE"
+"mcp_server_publish_event" }o--o| "user" : "FOREIGN KEY (userId) REFERENCES user (id) ON UPDATE NO ACTION ON DELETE SET NULL MATCH NONE"
+"mcp_server_publish_event" }o--|| "mcp_server_version" : "FOREIGN KEY (versionId) REFERENCES mcp_server_version (id) ON UPDATE NO ACTION ON DELETE CASCADE MATCH NONE"
+"mcp_server_publish_event" }o--|| "mcp_server" : "FOREIGN KEY (serverId) REFERENCES mcp_server (id) ON UPDATE NO ACTION ON DELETE CASCADE MATCH NONE"
 "mcp_server_reserved_slug" }o--|| "mcp_server" : "FOREIGN KEY (serverId) REFERENCES mcp_server (id) ON UPDATE NO ACTION ON DELETE CASCADE MATCH NONE"
+"mcp_server_tool" }o--|| "mcp_server_version" : "FOREIGN KEY (versionId) REFERENCES mcp_server_version (id) ON UPDATE NO ACTION ON DELETE CASCADE MATCH NONE"
 "mcp_server_tool" }o--|| "mcp_server" : "FOREIGN KEY (serverId) REFERENCES mcp_server (id) ON UPDATE NO ACTION ON DELETE CASCADE MATCH NONE"
-"mcp_server_tool_call" }o--o| "oauth_clients" : "FOREIGN KEY (oauthClientId) REFERENCES oauth_clients (id) ON UPDATE NO ACTION ON DELETE SET NULL MATCH NONE"
-"mcp_server_tool_call" }o--o| "user" : "FOREIGN KEY (userId) REFERENCES user (id) ON UPDATE NO ACTION ON DELETE SET NULL MATCH NONE"
-"mcp_server_tool_call" }o--o| "mcp_server_tool" : "FOREIGN KEY (toolId) REFERENCES mcp_server_tool (id) ON UPDATE NO ACTION ON DELETE SET NULL MATCH NONE"
+"mcp_server_tool_call" }o--o| "mcp_server_version" : "FOREIGN KEY (versionId) REFERENCES mcp_server_version (id) ON UPDATE NO ACTION ON DELETE SET NULL MATCH NONE"
 "mcp_server_tool_call" }o--|| "mcp_server" : "FOREIGN KEY (serverId) REFERENCES mcp_server (id) ON UPDATE NO ACTION ON DELETE CASCADE MATCH NONE"
+"mcp_server_tool_call" }o--o| "mcp_server_tool" : "FOREIGN KEY (toolId) REFERENCES mcp_server_tool (id) ON UPDATE NO ACTION ON DELETE SET NULL MATCH NONE"
+"mcp_server_tool_call" }o--o| "user" : "FOREIGN KEY (userId) REFERENCES user (id) ON UPDATE NO ACTION ON DELETE SET NULL MATCH NONE"
+"mcp_server_tool_call" }o--o| "oauth_clients" : "FOREIGN KEY (oauthClientId) REFERENCES oauth_clients (id) ON UPDATE NO ACTION ON DELETE SET NULL MATCH NONE"
+"mcp_server_version" }o--o| "user" : "FOREIGN KEY (createdById) REFERENCES user (id) ON UPDATE NO ACTION ON DELETE SET NULL MATCH NONE"
+"mcp_server_version" }o--|| "mcp_server" : "FOREIGN KEY (serverId) REFERENCES mcp_server (id) ON UPDATE NO ACTION ON DELETE CASCADE MATCH NONE"
 "migration_finding" }o--|| "workflow_entity" : "FOREIGN KEY (workflowId) REFERENCES workflow_entity (id) ON UPDATE NO ACTION ON DELETE CASCADE MATCH NONE"
 "migration_workflow_owner" }o--o| "user" : "FOREIGN KEY (assignedById) REFERENCES user (id) ON UPDATE NO ACTION ON DELETE SET NULL MATCH NONE"
 "migration_workflow_owner" }o--o| "user" : "FOREIGN KEY (userId) REFERENCES user (id) ON UPDATE NO ACTION ON DELETE SET NULL MATCH NONE"
@@ -1877,9 +1886,12 @@ erDiagram
   varchar createdById FK
   datetime_3_ deletedAt
   TEXT description
+  varchar draftVersionId
   varchar id PK
   varchar_128_ name
+  varchar_16_ previewAccess
   varchar_36_ projectId FK
+  varchar publishedVersionId
   varchar_128_ slug
   datetime_3_ updatedAt
 }
@@ -1895,7 +1907,17 @@ erDiagram
   datetime_3_ lastUsedAt
   varchar oauthClientId PK
   varchar serverId PK
+  varchar_16_ target PK
   varchar userId PK
+}
+"mcp_server_publish_event" {
+  datetime_3_ createdAt
+  TEXT dependencies
+  varchar_32_ event
+  INTEGER id
+  varchar serverId FK
+  varchar userId FK
+  varchar versionId FK
 }
 "mcp_server_reserved_slug" {
   datetime_3_ reservedAt
@@ -1907,6 +1929,7 @@ erDiagram
   TEXT description
   varchar_16_ draftSource
   varchar id PK
+  varchar key
   varchar_16_ kind
   INTEGER position
   varchar serverId FK
@@ -1914,6 +1937,7 @@ erDiagram
   TEXT toolData
   varchar_64_ toolName
   datetime_3_ updatedAt
+  varchar versionId FK
 }
 "mcp_server_tool_call" {
   varchar_255_ clientName
@@ -1921,6 +1945,7 @@ erDiagram
   TEXT errorMessage
   varchar_36_ executionId
   INTEGER id
+  boolean isPreview
   varchar oauthClientId FK
   varchar serverId FK
   datetime_3_ startedAt
@@ -1930,6 +1955,19 @@ erDiagram
   varchar_16_ toolKind
   varchar_64_ toolName
   varchar userId FK
+  varchar versionId FK
+}
+"mcp_server_version" {
+  datetime_3_ createdAt
+  varchar createdById FK
+  TEXT description
+  varchar id PK
+  TEXT labelDescription
+  varchar_128_ labelName
+  varchar_128_ name
+  INTEGER number
+  varchar serverId FK
+  varchar_128_ slug
 }
 "migration_finding" {
   datetime_3_ createdAt

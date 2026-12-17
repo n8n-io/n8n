@@ -289,6 +289,12 @@ export const MCP_SERVER_CONSENT_TYPE = 'mcp-server';
 export const mcpServerConnectRefusalSchema = z.enum(['not_member', 'no_connect_scope', 'blocked']);
 export type McpServerConnectRefusal = z.infer<typeof mcpServerConnectRefusalSchema>;
 
+/**
+ * The id of a server version. A write sends the draft version id that the client last saw, and
+ * n8n refuses the write with 409 when the draft moved since.
+ */
+export const mcpServerDraftVersionIdSchema = z.guid();
+
 export const mcpServerSchema = z.object({
 	id: z.guid(),
 	projectId: z.string(),
@@ -297,6 +303,8 @@ export const mcpServerSchema = z.object({
 	name: mcpServerNameSchema,
 	slug: mcpServerSlugSchema,
 	description: z.string(),
+	/** The version that the editor shows. Each save moves it. */
+	draftVersionId: mcpServerDraftVersionIdSchema,
 	createdAt: isoDateTime(),
 	updatedAt: isoDateTime(),
 });

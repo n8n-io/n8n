@@ -4338,6 +4338,7 @@ describe('TelemetryEventRelay', () => {
 						skipped: 9,
 						requirements: 10,
 					},
+					skills: { created: 12, updated: 13, unchanged: 14, skipped: 15, deleted: 16 },
 				},
 			};
 
@@ -4352,6 +4353,11 @@ describe('TelemetryEventRelay', () => {
 				agents_created: 1,
 				agents_updated: 1,
 				agents_skipped: 1,
+				skills_created: 12,
+				skills_updated: 13,
+				skills_unchanged: 14,
+				skills_skipped: 15,
+				skills_deleted: 16,
 				workflow_id_policy: 'source',
 				credential_matching_mode: 'id-only',
 				credential_missing_mode: 'must-preexist',
@@ -4916,6 +4922,21 @@ describe('TelemetryEventRelay', () => {
 				user_id: 'user123',
 				authentication_method: 'saml',
 				used_mfa: false,
+			});
+		});
+
+		it('should report which settings a single sign-on read', () => {
+			eventService.emit('user-logged-in', {
+				user: { id: 'user123' },
+				authenticationMethod: 'saml',
+				ssoLoginPath: 'settings-fallback',
+			});
+
+			expect(telemetry.track).toHaveBeenCalledWith(TELEMETRY_EVENT.AUTH.USER_LOGGED_IN, {
+				user_id: 'user123',
+				authentication_method: 'saml',
+				used_mfa: false,
+				sso_login_path: 'settings-fallback',
 			});
 		});
 
@@ -7432,6 +7453,62 @@ describe('TelemetryEventRelay', () => {
 			expect(telemetry.track).toHaveBeenCalledWith(
 				TELEMETRY_EVENT.TRUSTED_SOURCES.TRUSTED_SOURCE_BECAME_HEALTHY,
 				{ source_id: 'source-1' },
+			);
+		});
+
+		it('should track on `trusted-source-unhealthy` event with the reason', () => {
+			eventService.emit('trusted-source-unhealthy', {
+				sourceId: 'source-1',
+				reason: 'request_failed',
+			});
+
+			expect(telemetry.track).toHaveBeenCalledWith(
+				TELEMETRY_EVENT.TRUSTED_SOURCES.TRUSTED_SOURCE_BECAME_UNHEALTHY,
+				{ source_id: 'source-1', reason: 'request_failed' },
+			);
+		});
+
+		it('should track on `sso-trusted-source-changed` event without the issuer', () => {
+			eventService.emit('sso-trusted-source-changed', {
+				protocol: 'saml',
+				origin: 'sso-settings',
+				sourceId: 'source-1',
+				issuer,
+				change: 'login-removed',
+			});
+
+			expect(telemetry.track).toHaveBeenCalledWith(
+				TELEMETRY_EVENT.TRUSTED_SOURCES.SSO_SETTINGS_CHANGED_TRUSTED_SOURCE,
+				{
+					source_id: 'source-1',
+					protocol: 'saml',
+					origin: 'sso-settings',
+					change: 'login-removed',
+				},
+			);
+			expect(JSON.stringify(telemetry.track.mock.calls)).not.toContain('idp.example.com');
+		});
+
+		it('should track on `sso-trusted-source-startup-checked` event', () => {
+			eventService.emit('sso-trusted-source-startup-checked', {
+				protocol: 'oidc',
+				outcome: 'created',
+				loginEnabled: true,
+			});
+			eventService.emit('sso-trusted-source-startup-checked', {
+				protocol: 'saml',
+				outcome: 'failed',
+				reason: 'invalid_metadata',
+				loginEnabled: null,
+			});
+
+			expect(telemetry.track).toHaveBeenCalledWith(
+				TELEMETRY_EVENT.TRUSTED_SOURCES.INSTANCE_CHECKED_SSO_TRUSTED_SOURCE_AT_STARTUP,
+				{ protocol: 'oidc', outcome: 'created', reason: null, login_enabled: true },
+			);
+			expect(telemetry.track).toHaveBeenCalledWith(
+				TELEMETRY_EVENT.TRUSTED_SOURCES.INSTANCE_CHECKED_SSO_TRUSTED_SOURCE_AT_STARTUP,
+				{ protocol: 'saml', outcome: 'failed', reason: 'invalid_metadata', login_enabled: null },
 			);
 		});
 

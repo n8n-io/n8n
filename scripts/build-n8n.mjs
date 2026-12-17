@@ -12,6 +12,7 @@ import { parseAllDocuments } from 'yaml';
 import { useGitBashPaths } from './zx-git-bash-paths.mjs';
 import {
 	rewriteTaskRunnerImporter,
+	linuxBindingTargets,
 	stripProductionFiles,
 	verifyProductionFiles,
 } from './production-closure.mjs';
@@ -142,7 +143,7 @@ try {
 	await buildProcess;
 
 	echo(chalk.green('✅ pnpm install and build completed'));
-} catch (error) {
+} catch {
 	console.error(chalk.red('\n🛑 BUILD PROCESS FAILED!'));
 	console.error(chalk.red('An error occurred during the build process:'));
 	console.error(chalk.dim(formatBuildFailure(error)));
@@ -272,16 +273,28 @@ async function addSdkBundle() {
 	}
 }
 
-async function addMuslBindings() {
-	// The napi-rs wrappers list their native bindings as optional dependencies, so
-	// `--no-optional` drops them. They cannot be regular dependencies of a published
-	// package: npm rejects every binding that does not match the host. Add the musl
-	// bindings for both image architectures, because the build host does not always
-	// match the image platform. The wrapper pins the exact version it loads, and the
-	// tarball must match the integrity that pnpm-lock.yaml records for that version.
-	// The bindings go to the top-level node_modules: the wrapper finds them there, and
-	// cdxgen inventories only that level for the release SBOM.
-	echo(chalk.yellow('INFO: Adding musl bindings for @napi-rs/canvas and @napi-rs/image...'));
+async function prepareNativePackages() {
+	const virtualStoreDir = path.join(config.compiledAppDir, 'node_modules/.pnpm');
+	const packages = await fs.readdir(virtualStoreDir);
+	function packageDir(name) {
+		const entries = packages.filter((entry) => entry.startsWith(`${name.replace('/', '+')}@`));
+		if (entries.length !== 1) {
+			throw new Error(`Expected one ${name} in the closure, found ${entries.length}`);
+		}
+		return path.join(virtualStoreDir, entries[0], 'node_modules', name);
+	}
+
+	// Save pnpm's locked librdkafka source before the strip. Only the Debian
+	// builder needs it. Both runtime images exclude this directory.
+	await fs.rename(
+		path.join(packageDir('@confluentinc/kafka-javascript'), 'deps'),
+		path.join(config.compiledAppDir, 'kafka-deps'),
+	);
+
+	// `--no-optional` drops the napi-rs bindings. npm rejects regular dependencies
+	// for a different host. Add both Linux architectures and C libraries here so
+	// the wrappers and the release SBOM can find them in top-level node_modules.
+	echo(chalk.yellow('INFO: Adding Linux bindings for @napi-rs/canvas and @napi-rs/image...'));
 	// pnpm-lock.yaml holds two documents: pnpm's own install, then the workspace.
 	const lockfilePackages = Object.assign(
 		{},
@@ -289,54 +302,47 @@ async function addMuslBindings() {
 			await fs.readFile(path.join(config.rootDir, 'pnpm-lock.yaml'), 'utf8'),
 		).map((doc) => doc.toJS()?.packages),
 	);
-	const virtualStoreDir = path.join(config.compiledAppDir, 'node_modules/.pnpm');
-	const scopeDir = path.join(config.compiledAppDir, 'node_modules/@napi-rs');
-	const bindingTarballDir = await fs.mkdtemp(path.join(os.tmpdir(), 'n8n-napi-bindings-'));
-	try {
-		for (const name of ['canvas', 'image']) {
-			const entries = (await fs.readdir(virtualStoreDir)).filter((e) =>
-				e.startsWith(`@napi-rs+${name}@`),
-			);
-			// One top-level directory per binding holds one version only.
-			if (entries.length !== 1) {
-				throw new Error(`Expected one @napi-rs/${name} in the closure, found ${entries.length}`);
-			}
-			const { optionalDependencies } = await fs.readJson(
-				path.join(virtualStoreDir, entries[0], 'node_modules/@napi-rs', name, 'package.json'),
-			);
-			for (const arch of ['x64', 'arm64']) {
-				const binding = `@napi-rs/${name}-linux-${arch}-musl`;
-				const version = optionalDependencies[binding];
-				if (!version) throw new Error(`@napi-rs/${name} does not list ${binding}`);
 
-				const expected = lockfilePackages[`${binding}@${version}`]?.resolution?.integrity;
-				if (!expected) throw new Error(`pnpm-lock.yaml has no integrity for ${binding}@${version}`);
+	async function addLinuxBindings(name) {
+		const { optionalDependencies } = await fs.readJson(path.join(packageDir(name), 'package.json'));
+		const bindings = linuxBindingTargets.map((target) => {
+			const binding = `${name}-linux-${target}`;
+			const version = optionalDependencies[binding];
+			if (!version) throw new Error(`${name} does not list ${binding}`);
+			const spec = `${binding}@${version}`;
+			const expected = lockfilePackages[spec]?.resolution?.integrity;
+			if (!expected) throw new Error(`pnpm-lock.yaml has no integrity for ${spec}`);
+			return { binding, spec, expected };
+		});
 
-				const packOutput = JSON.parse(
-					(await $`npm pack ${binding}@${version} --pack-destination ${bindingTarballDir} --json`)
-						.stdout,
-				);
-
-				const [{ filename, integrity }] = Array.isArray(packOutput)
-					? packOutput
-					: Object.values(packOutput);
-
-				if (integrity !== expected) {
-					throw new Error(`${binding}@${version} does not match the pnpm-lock.yaml integrity`);
+		// Run npm only once per wrapper. Check every tarball before extraction.
+		const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'n8n-napi-bindings-'));
+		try {
+			const specs = bindings.map(({ spec }) => spec);
+			const { stdout } =
+				await $`npm pack ${specs} --ignore-scripts --pack-destination ${dir} --json`;
+			const tarballs = Object.values(JSON.parse(stdout));
+			for (const { binding, spec, expected } of bindings) {
+				const tarball = tarballs.find(({ id }) => id === spec);
+				if (tarball?.integrity !== expected) {
+					throw new Error(`${spec} does not match the pnpm-lock.yaml integrity`);
 				}
-				const bindingDir = path.join(scopeDir, `${name}-linux-${arch}-musl`);
+				const bindingDir = path.join(config.compiledAppDir, 'node_modules', binding);
 				await fs.ensureDir(bindingDir);
-				await $`tar -xzf ${path.join(bindingTarballDir, filename)} -C ${bindingDir} --strip-components=1`;
+				await $`tar -xzf ${path.join(dir, tarball.filename)} -C ${bindingDir} --strip-components=1`;
 			}
+		} finally {
+			await fs.remove(dir);
 		}
 	} finally {
 		await fs.remove(bindingTarballDir).catch(() => {});
 	}
-	echo(chalk.green('✅ musl bindings added'));
+	await Promise.all([addLinuxBindings('@napi-rs/canvas'), addLinuxBindings('@napi-rs/image')]);
+	echo(chalk.green('✅ Linux bindings added'));
 }
 
 async function prepareApplication() {
-	await Promise.all([addSdkBundle(), addMuslBindings()]);
+	await Promise.all([addSdkBundle(), prepareNativePackages()]);
 	// Size is diagnostic only. A failed traversal during verification still fails the build.
 	const measureKb = async (dir) =>
 		Number((await $`du -sk ${dir} | cut -f1`.nothrow()).stdout.trim()) || 0;

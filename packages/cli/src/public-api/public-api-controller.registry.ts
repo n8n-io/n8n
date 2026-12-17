@@ -1,5 +1,5 @@
 import { LicenseState, Logger } from '@n8n/backend-common';
-import { EventService, loginIdOf } from '@n8n/backend-services';
+import { EventService, loginOf } from '@n8n/backend-services';
 import { AuthStrategyRegistry } from '@n8n/backend-services/auth';
 import { N8N_CLIENT_HEADER, UNLIMITED_LICENSE_QUOTA } from '@n8n/constants';
 import type { BooleanLicenseFeature } from '@n8n/constants';
@@ -447,11 +447,11 @@ export class PublicApiControllerRegistry {
 		statusCode: 401 | 403,
 	) {
 		const { user, tokenGrant, ctx } = req as AuthenticatedRequest;
-		const loginId = loginIdOf(ctx);
+		const login = loginOf(ctx);
 		this.eventService.emit('auth-request-rejected', {
 			...(user && { user }),
 			...(tokenGrant?.apiKeyId !== undefined && { apiKeyId: tokenGrant.apiKeyId }),
-			...(loginId !== undefined && { loginId }),
+			...(login.loginId !== undefined && login),
 			method: gate.method,
 			endpoint: gate.endpoint,
 			reason,
