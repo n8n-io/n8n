@@ -20,6 +20,13 @@ describe('scrubSecretsInText', () => {
 		expect(scrubSecretsInText('header is Basic dXNlcjpwYXNz')).toBe('header is [REDACTED]');
 		expect(scrubSecretsInText('header is Token abcdef1234567890')).toBe('header is [REDACTED]');
 		expect(scrubSecretsInText('header is Token abc.def-ghi_jkl')).toBe('header is [REDACTED]');
+		expect(scrubSecretsInText('Basic ABCDEFGHIJKL and Token abcdefghijkl')).toBe(
+			'[REDACTED] and [REDACTED]',
+		);
+		expect(scrubSecretsInText('Token verification.secret')).toBe('[REDACTED]');
+		expect(scrubSecretsInText('Authorization: Basic authentication')).toBe(
+			'Authorization: [REDACTED]',
+		);
 		expect(scrubSecretsInText('Authorization: Bearer short')).toBe('Authorization: [REDACTED]');
 		expect(scrubSecretsInText('Authorization: Basic YTpi')).toBe('Authorization: [REDACTED]');
 		expect(scrubSecretsInText('Authorization: "Token abc"')).toBe('[REDACTED]');

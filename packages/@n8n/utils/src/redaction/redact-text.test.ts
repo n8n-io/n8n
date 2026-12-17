@@ -1,5 +1,5 @@
 import { SUPPORTED_PII_CATEGORIES } from './pii-patterns';
-import { categorizedPlaceholder, redactDeep, redactText } from './redact-text';
+import { categorizedPlaceholder, redactDeep, redactText, redactUrlPath } from './redact-text';
 
 describe('redactText', () => {
 	it('redacts secrets and PII while keeping URL structure', () => {
@@ -11,17 +11,6 @@ describe('redactText', () => {
 		expect(text).not.toContain('jane@example.com');
 		expect(text).not.toContain('abc123xyz');
 		expect(text).toContain('https://api.example.com/v1/orders');
-	});
-
-	it('keeps 16-character entity nanoids in URL paths while redacting longer tokens and query values', () => {
-		const { text } = redactText(
-			'https://app.example.com/rest/workflows/2tUt1wbLX592XDdX/run?token=secret_123 and https://hooks.example.com/webhook/T0A1B2C3D4E5F6G7H8',
-			{ secrets: true, detect: ['email', 'url'], preserveUrlStructure: true },
-		);
-
-		expect(text).toBe(
-			'https://app.example.com/rest/workflows/2tUt1wbLX592XDdX/run?token=REDACTED and https://hooks.example.com/webhook/REDACTED',
-		);
 	});
 
 	it('leaves text with nothing sensitive untouched', () => {
@@ -152,6 +141,23 @@ describe('redactText', () => {
 				).value,
 			).toEqual({ password: '[REDACTED:secret]' });
 		});
+	});
+});
+
+describe('redactUrlPath', () => {
+	it.each([
+		['/webhook/2tUt1wbLX592XDdX', '/webhook/REDACTED'],
+		['/workflow/2tUt1wbLX592XDdX/abcd1234abcd1234', '/workflow/2tUt1wbLX592XDdX/REDACTED'],
+		[
+			'/rest/workflows/2tUt1wbLX592XDdX/abcd1234abcd1234',
+			'/rest/workflows/2tUt1wbLX592XDdX/REDACTED',
+		],
+		['/rest/workflows/2tUt1wbLX592XDdX1', '/rest/workflows/REDACTED'],
+		['/hooks/workflows/2tUt1wbLX592XDdX', '/hooks/workflows/REDACTED'],
+		['/rest/hooks/2tUt1wbLX592XDdX', '/rest/hooks/REDACTED'],
+		['/orders/1234567890123456', '/orders/1234567890123456'],
+	])('keeps IDs but masks opaque tokens in %s', (path, expected) => {
+		expect(redactUrlPath(path, 'REDACTED')).toBe(expected);
 	});
 });
 

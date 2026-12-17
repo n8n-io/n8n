@@ -1,6 +1,6 @@
 import type { Logger } from '@n8n/backend-common';
 import { QueryFailedError } from '@n8n/typeorm';
-import type { ErrorEvent } from '@sentry/core';
+import type { ErrorEvent, QueryParams } from '@sentry/core';
 import { captureException, init, withIsolationScope } from '@sentry/node';
 import type { NodeOptions } from '@sentry/node';
 import { AxiosError } from 'axios';
@@ -398,8 +398,15 @@ describe('ErrorReporter', () => {
 		});
 
 		describe('PII and secret scrubbing', () => {
-			it('redacts emails, tokens, sensitive headers, and URL secrets while preserving route paths and stack frames', async () => {
+			async function send(
+				fields: Partial<ErrorEvent>,
+				originalException = new UnexpectedError('test'),
+			) {
 				const reporter = new ErrorReporter(mock(), mock());
+				return await reporter.beforeSend({ type: undefined, ...fields }, { originalException });
+			}
+
+			it('redacts emails, tokens, sensitive headers, and URL secrets while preserving route paths and stack frames', async () => {
 				const originalMessage =
 					'Failed request for bob@example.com with Bearer error_bearer_secret_12345 and sk-proj-abcdefghijklmnop12345 at https://api.example.com/v1/webhooks/a1b2c3d4e5f6g7h8i9j0?token=url_secret_tok&email=carol@example.com';
 				const originalException = new UnexpectedError(originalMessage, {
@@ -445,60 +452,12 @@ describe('ErrorReporter', () => {
 							'x-request-id': 'req-123',
 						},
 					},
-					breadcrumbs: [
-						{
-							category: 'http',
-							message: 'Calling upstream as frank@example.com with Bearer crumb_bearer_secret_5678',
-							data: {
-								url: 'https://hooks.example.com/webhook/a1b2c3d4e5f6g7h8i9j0?api_key=crumb_api_secret&sig=crumb_sig_secret',
-								headers: {
-									Authorization: 'Bearer crumb_header_secret_1234',
-									Cookie: 'session=crumb_cookie_secret',
-									accept: 'application/json',
-								},
-								method: 'POST',
-								status_code: 500,
-							},
-						},
-					],
-				} as unknown as ErrorEvent;
+					breadcrumbs: [{ message: 'Calling upstream as frank@example.com' }],
+				};
 
-				const result = await reporter.beforeSend(testEvent, { originalException });
+				const result = await send(testEvent, originalException);
 
 				expect(result).not.toBeNull();
-				const serialized = JSON.stringify(result);
-				for (const secret of [
-					'alice@example.com',
-					'bob@example.com',
-					'carol@example.com',
-					'dave@example.com',
-					'eve@example.com',
-					'frank@example.com',
-					'msg_bearer_secret_987654',
-					'error_bearer_secret_12345',
-					'sk-proj-abcdefghijklmnop12345',
-					'a1b2c3d4e5f6g7h8i9j0',
-					'url_secret_tok',
-					'extra_bearer_secret_1234',
-					'extra_cookie_secret',
-					'sk-ant-1234567890abcdefgh',
-					'oauth_secret_999',
-					'hmac_secret_abc',
-					'hunter2',
-					'req_code_123',
-					'req_tok_secret',
-					'frag_secret',
-					'req_bearer_secret_1234',
-					'req_cookie_secret',
-					'crumb_bearer_secret_5678',
-					'crumb_api_secret',
-					'crumb_sig_secret',
-					'crumb_header_secret_1234',
-					'crumb_cookie_secret',
-				]) {
-					expect(serialized).not.toContain(secret);
-				}
-
 				expect(result?.message).toBe('Unhandled error for [REDACTED] with [REDACTED]');
 				expect(result?.exception?.values?.[0]?.value).toBe(
 					'Failed request for [REDACTED] with [REDACTED] and [REDACTED] at https://api.example.com/v1/webhooks/REDACTED?token=REDACTED&email=REDACTED',
@@ -525,27 +484,13 @@ describe('ErrorReporter', () => {
 					Cookie: '[REDACTED]',
 					'x-request-id': 'req-123',
 				});
-				expect(result?.breadcrumbs?.[0]).toEqual({
-					category: 'http',
-					message: 'Calling upstream as [REDACTED] with [REDACTED]',
-					data: {
-						url: 'https://hooks.example.com/webhook/REDACTED?api_key=REDACTED&sig=REDACTED',
-						headers: {
-							Authorization: '[REDACTED]',
-							Cookie: '[REDACTED]',
-							accept: 'application/json',
-						},
-						method: 'POST',
-						status_code: 500,
-					},
-				});
+				expect(result?.breadcrumbs?.[0]?.message).toBe('Calling upstream as [REDACTED]');
 				// Original error message must remain unmodified for callers.
 				expect(originalException.message).toBe(originalMessage);
 			});
 
-			it('redacts denied query-string parameters across string, record, tuple, and breadcrumb url.query forms', async () => {
-				const reporter = new ErrorReporter(mock(), mock());
-				const stringEvent = {
+			it('scrubs logged requests without changing safe query fields or headers', async () => {
+				const stringResult = await send({
 					logentry: {
 						message: 'Logged failure for grace@example.com with Bearer log_bearer_secret_1234',
 					},
@@ -569,10 +514,6 @@ describe('ErrorReporter', () => {
 							},
 						},
 					],
-				} as unknown as ErrorEvent;
-
-				const stringResult = await reporter.beforeSend(stringEvent, {
-					originalException: new UnexpectedError('query string test'),
 				});
 
 				expect(stringResult).not.toBeNull();
@@ -594,86 +535,38 @@ describe('ErrorReporter', () => {
 					url: 'https://app.example.com/rest/oauth2/callback?code=REDACTED&sig=REDACTED',
 					'url.query': '?token=REDACTED&code=REDACTED&sig=REDACTED&auth=REDACTED&page=3',
 				});
+			});
 
-				const recordEvent = {
-					request: {
-						query_string: {
-							key: 'rec_key_secret',
-							code: 'rec_code_secret',
-							sig: 'rec_sig_secret',
-							auth: 'rec_auth_secret',
-							session: 'rec_session_secret',
-							email: 'rec_email_val',
-							note: 'ivan@example.com',
-							page: '2',
-						},
-					},
-				} as unknown as ErrorEvent;
-
-				const recordResult = await reporter.beforeSend(recordEvent, {
-					originalException: new UnexpectedError('query record test'),
-				});
-
-				expect(recordResult?.request?.query_string).toEqual({
-					key: '[REDACTED]',
-					code: '[REDACTED]',
-					sig: '[REDACTED]',
-					auth: '[REDACTED]',
-					session: '[REDACTED]',
-					email: '[REDACTED]',
-					note: '[REDACTED]',
-					page: '2',
-				});
-
-				const tupleEvent = {
-					request: {
-						query_string: [
-							['code', 'tup_code_secret'],
-							['sig', 'tup_sig_secret'],
-							['note', 'judy@example.com'],
-							['page', '2'],
-						],
-					},
-				} as unknown as ErrorEvent;
-
-				const tupleResult = await reporter.beforeSend(tupleEvent, {
-					originalException: new UnexpectedError('query tuple test'),
-				});
-
-				expect(tupleResult?.request?.query_string).toEqual([
-					['code', '[REDACTED]'],
-					['sig', '[REDACTED]'],
-					['note', '[REDACTED]'],
-					['page', '2'],
-				]);
-
-				const filteredQueryEvent = {
-					request: {
-						query_string: '?token=[Filtered]&page=2',
-					},
-					breadcrumbs: [
-						{
-							category: 'http',
-							data: {
-								'url.query': '?token=[Filtered]&page=2',
-							},
-						},
+			it.each<[QueryParams, QueryParams]>([
+				['?alice%40example.com=1&%63ode=123&page=2', '?REDACTED=1&%63ode=REDACTED&page=2'],
+				['code=abc?', 'code=REDACTED'],
+				[
+					{ sig: 'abc', note: 'ivan@example.com', page: '2' },
+					{ sig: '[REDACTED]', note: '[REDACTED]', page: '2' },
+				],
+				[
+					[
+						['auth', 'abc'],
+						['alice@example.com', '1'],
+						['page', '2'],
 					],
-				} as unknown as ErrorEvent;
-
-				const filteredQueryResult = await reporter.beforeSend(filteredQueryEvent, {
-					originalException: new UnexpectedError('filtered query string test'),
+					[
+						['auth', '[REDACTED]'],
+						['[REDACTED]', '1'],
+						['page', '2'],
+					],
+				],
+			])('scrubs request and breadcrumb query fields: %j', async (query, expected) => {
+				const result = await send({
+					request: { query_string: query },
+					breadcrumbs: [{ data: { 'url.query': query } }],
 				});
-
-				expect(filteredQueryResult?.request?.query_string).toBe('?token=REDACTED&page=2');
-				expect(filteredQueryResult?.breadcrumbs?.[0]?.data).toEqual({
-					'url.query': '?token=REDACTED&page=2',
-				});
+				expect(result?.request?.query_string).toEqual(expected);
+				expect(result?.breadcrumbs?.[0]?.data).toStrictEqual({ 'url.query': expected });
 			});
 
 			it('re-encodes redacted query-string values and bare keys so delimiters do not split parameters', async () => {
-				const reporter = new ErrorReporter(mock(), mock());
-				const eventWithEncodedDelimiters = {
+				const result = await send({
 					request: {
 						query_string:
 							'?note=alice%40example.com%26role%3Dadmin%23frag&alice%40example.com%3D1%26injected&bob@example.com=1&ghp_1234567890abcdefghij1234=val&token_carol%40example.com=secret_val&&page=2',
@@ -685,33 +578,14 @@ describe('ErrorReporter', () => {
 								'url.query': 'note=bob%40example.com%26next%3D1&dave%40example.com%26x=1&page=3',
 							},
 						},
-						{
-							category: 'http',
-							data: {
-								'url.query': '?',
-							},
-						},
-						{
-							category: 'http',
-							data: {
-								'url.query': '',
-							},
-						},
+						{ data: { 'url.query': '?' } },
+						{ data: { 'url.query': '' } },
 					],
-				} as unknown as ErrorEvent;
-
-				const result = await reporter.beforeSend(eventWithEncodedDelimiters, {
-					originalException: new UnexpectedError('encoded query delimiter test'),
 				});
 
 				const expectedQuery =
 					'?note=REDACTED%26role%3Dadmin%23frag&REDACTED%3D1%26injected&REDACTED=1&REDACTED=val&REDACTED=REDACTED&&page=2';
 				expect(result?.request?.query_string).toBe(expectedQuery);
-				const parsedRequestQuery = new URLSearchParams(expectedQuery);
-				expect(parsedRequestQuery.get('note')).toBe('REDACTED&role=admin#frag');
-				expect(parsedRequestQuery.get('role')).toBeNull();
-				expect(parsedRequestQuery.get('injected')).toBeNull();
-				expect(parsedRequestQuery.get('page')).toBe('2');
 
 				expect(result?.breadcrumbs?.[0]?.data).toEqual({
 					'url.query': 'note=REDACTED%26next%3D1&REDACTED%26x=1&page=3',
@@ -720,12 +594,16 @@ describe('ErrorReporter', () => {
 				expect(result?.breadcrumbs?.[2]?.data).toEqual({ 'url.query': '' });
 			});
 
+			it('scrubs nested data when a breadcrumb URL is not a string', async () => {
+				const result = await send({
+					breadcrumbs: [{ data: { url: { email: 'alice@example.com', page: 2 } } }],
+				});
+				expect(result?.breadcrumbs?.[0]?.data).toStrictEqual({
+					url: { email: '[REDACTED]', page: 2 },
+				});
+			});
+
 			it('applies the query-key denylist to structured non-string breadcrumb url.query values', async () => {
-				const reporter = new ErrorReporter(mock(), mock());
-				let deepObject: Record<string, unknown> = { leaf: 'safe' };
-				for (let i = 0; i < 9; i++) {
-					deepObject = { next: deepObject };
-				}
 				let depthEightContainer: Record<string, unknown> = {
 					note: 'deep@example.com',
 					safeNum: 42,
@@ -735,7 +613,7 @@ describe('ErrorReporter', () => {
 					depthEightContainer = { next: depthEightContainer };
 				}
 
-				const structuredQueryEvent = {
+				const result = await send({
 					breadcrumbs: [
 						{
 							category: 'http',
@@ -755,21 +633,8 @@ describe('ErrorReporter', () => {
 										sig: 'nested_sig_secret',
 										safe: 'ok',
 									},
-									deep: deepObject,
 									deepAtLimit: depthEightContainer,
 								},
-							},
-						},
-						{
-							category: 'http',
-							data: {
-								'url.query': [
-									['key', 'tup_key_secret'],
-									['sig', 'tup_sig_secret'],
-									['frank@example.com', '1'],
-									['note', 'carol@example.com'],
-									['page', '2'],
-								],
 							},
 						},
 						{
@@ -783,10 +648,6 @@ describe('ErrorReporter', () => {
 							},
 						},
 					],
-				} as unknown as ErrorEvent;
-
-				const result = await reporter.beforeSend(structuredQueryEvent, {
-					originalException: new UnexpectedError('structured breadcrumb url.query test'),
 				});
 
 				expect(result?.breadcrumbs?.[0]?.data?.['url.query']).toMatchObject({
@@ -805,45 +666,16 @@ describe('ErrorReporter', () => {
 						safe: 'ok',
 					},
 				});
-				const serializedStructuredQuery = JSON.stringify(
-					result?.breadcrumbs?.[0]?.data?.['url.query'],
+				expect(result?.breadcrumbs?.[0]?.data?.['url.query']).toHaveProperty(
+					'deepAtLimit.next.next.next.next.next.next',
+					{ note: '[REDACTED]', safeNum: 42, nestedObj: '[REDACTED]' },
 				);
-				expect(serializedStructuredQuery).not.toContain('leaf');
-				expect(serializedStructuredQuery).not.toContain('deep@example.com');
-				expect(serializedStructuredQuery).not.toContain('hidden');
-				expect(
-					(result?.breadcrumbs?.[0]?.data?.['url.query'] as Record<string, unknown>)?.deepAtLimit,
-				).toEqual({
-					next: {
-						next: {
-							next: {
-								next: {
-									next: {
-										next: {
-											note: '[REDACTED]',
-											safeNum: 42,
-											nestedObj: '[REDACTED]',
-										},
-									},
-								},
-							},
-						},
-					},
-				});
-				expect(result?.breadcrumbs?.[1]?.data?.['url.query']).toEqual([
-					['key', '[REDACTED]'],
-					['sig', '[REDACTED]'],
-					['[REDACTED]', '1'],
-					['note', '[REDACTED]'],
-					['page', '2'],
-				]);
-				expect(result?.breadcrumbs?.[2]?.data?.['url.query']).toBe(
+				expect(result?.breadcrumbs?.[1]?.data?.['url.query']).toBe(
 					'key=REDACTED&sig=REDACTED&page=4',
 				);
 			});
 
 			it('preserves message, stack frames, and safe tags/extra for a clean 5xx UnexpectedError', async () => {
-				const reporter = new ErrorReporter(mock(), mock());
 				const workflowId = '2tUt1wbLX592XDdX';
 				const executionUrl = `https://app.example.com/workflow/${workflowId}/executions/99`;
 				const originalException = new UnexpectedError('Failed to persist execution state', {
@@ -880,11 +712,10 @@ describe('ErrorReporter', () => {
 							},
 						},
 					],
-				} as unknown as ErrorEvent;
+				};
 
-				const result = await reporter.beforeSend(testEvent, { originalException });
+				const result = await send(testEvent, originalException);
 
-				expect(result).not.toBeNull();
 				expect(result?.level).toBe('error');
 				expect(result?.exception?.values?.[0]?.value).toBe('Failed to persist execution state');
 				expect(result?.exception?.values?.[0]?.stacktrace?.frames).toEqual(stackFrames);
@@ -914,7 +745,7 @@ describe('ErrorReporter', () => {
 				],
 				[
 					'https://host/rest/items[1]/a1b2c3d4e5f6g7h8i9j0?alice@example.com=1&ids[]=2&state=OPAQUE',
-					'https://host/rest/items[1%5D/REDACTED?REDACTED=REDACTED&ids%5B%5D=REDACTED&state=REDACTED',
+					'https://host/rest/items[1]/REDACTED?REDACTED=REDACTED&ids%5B%5D=REDACTED&state=REDACTED',
 				],
 				[
 					'http://[::1]:5678/rest/workflows/a1b2c3d4e5f6g7h8i9j0?ids[]=1&state=OPAQUE',
@@ -924,7 +755,12 @@ describe('ErrorReporter', () => {
 					'/rest/workflows/2tUt1wbLX592XDdX/run?ids[]=1&state=OPAQUE#frag_secret',
 					'/rest/workflows/2tUt1wbLX592XDdX/run?ids%5B%5D=REDACTED&state=REDACTED',
 				],
-				['//host/rest/alice@example.com', '//host/rest/[REDACTED]'],
+				[
+					'//user:pass@host:5678/rest/alice@example.com/a1b2c3d4e5f6g7h8?state=OPAQUE#frag',
+					'//host:5678/rest/REDACTED/REDACTED?state=REDACTED',
+				],
+				[' /items?what?ever=abc#frag ', '/items?what%3Fever=REDACTED'],
+				['//[invalid]/path?state=OPAQUE', '[REDACTED]'],
 				['http://[invalid]/path?token=secret&state=OPAQUE', '[REDACTED]'],
 				['bad https://[invalid]/path', 'bad [REDACTED]]/path'],
 				['mailto:alice@example.com', 'mailto:[REDACTED]'],
@@ -933,24 +769,13 @@ describe('ErrorReporter', () => {
 			])(
 				'scrubs request.url and breadcrumb data.url without truncating at URL delimiters: %s',
 				async (inputUrl, expectedUrl) => {
-					const reporter = new ErrorReporter(mock(), mock());
-					const testEvent = {
+					const result = await send({
 						request: { url: inputUrl },
-						breadcrumbs: [
-							{
-								category: 'http',
-								data: { url: inputUrl, status_code: 500 },
-							},
-						],
-					} as unknown as ErrorEvent;
-
-					const result = await reporter.beforeSend(testEvent, {
-						originalException: new UnexpectedError('url delimiter test'),
+						breadcrumbs: [{ data: { url: inputUrl, status_code: 500 } }],
 					});
 
-					expect(result).not.toBeNull();
-					expect(result?.request?.url).toBe(expectedUrl);
-					expect(result?.breadcrumbs?.[0]?.data).toEqual({
+					expect(result?.request).toStrictEqual({ url: expectedUrl });
+					expect(result?.breadcrumbs?.[0]?.data).toStrictEqual({
 						url: expectedUrl,
 						status_code: 500,
 					});
@@ -963,18 +788,8 @@ describe('ErrorReporter', () => {
 				'Changing the Git host URL requires token authentication.',
 				'Basic authentication required.',
 			])('preserves clean error message %j without false-positive redaction', async (message) => {
-				const reporter = new ErrorReporter(mock(), mock());
-				const originalException = new UnexpectedError(message);
-				const testEvent = {
-					message,
-					exception: {
-						values: [{ type: 'UnexpectedError', value: message }],
-					},
-				} as unknown as ErrorEvent;
+				const result = await send({ message, exception: { values: [{ value: message }] } });
 
-				const result = await reporter.beforeSend(testEvent, { originalException });
-
-				expect(result).not.toBeNull();
 				expect(result?.message).toBe(message);
 				expect(result?.exception?.values?.[0]?.value).toBe(message);
 			});

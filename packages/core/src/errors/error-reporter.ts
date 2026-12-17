@@ -3,7 +3,7 @@ import { isAxiosError } from '@n8n/backend-network';
 import { type InstanceType } from '@n8n/constants';
 import { Service } from '@n8n/di';
 import type { ReportingOptions } from '@n8n/errors';
-import type { DataCollection, ErrorEvent, EventHint, Integration } from '@sentry/core';
+import type { DataCollection, ErrorEvent, EventHint, Integration, QueryParams } from '@sentry/core';
 import type Sentry from '@sentry/node';
 import { ApplicationError, ExecutionCancelledError } from 'n8n-workflow';
 import { BaseError, UnexpectedError } from '@n8n/errors';
@@ -13,6 +13,7 @@ import {
 	DEFAULT_PLACEHOLDER,
 	redactDeep,
 	redactText,
+	redactUrlPath,
 	type RedactionOptions,
 } from '@n8n/utils/redaction/redact-text';
 import { ALWAYS_SENSITIVE_HEADERS } from '@n8n/utils/redaction/sensitive-headers';
@@ -138,10 +139,8 @@ const EVENT_REDACTION_OPTIONS: RedactionOptions = {
 	redactSensitiveKeys: true,
 };
 
-const URL_QUERY_REDACTION_OPTIONS: RedactionOptions = {
-	...EVENT_REDACTION_OPTIONS,
-	placeholder: 'REDACTED',
-};
+const URL_PLACEHOLDER = 'REDACTED';
+const URL_QUERY_REDACTION_OPTIONS = { ...EVENT_REDACTION_OPTIONS, placeholder: URL_PLACEHOLDER };
 
 const MAX_QUERY_SCRUB_DEPTH = 8;
 
@@ -618,44 +617,35 @@ export class ErrorReporter {
 		}
 	}
 
-	private scrubQueryString(queryString: string): string {
-		if (!queryString) return queryString;
-		const hasLeadingQuestionMark = queryString.startsWith('?');
-		const raw = hasLeadingQuestionMark ? queryString.slice(1) : queryString;
-		if (!raw) return queryString;
-
-		const scrubbed = raw
+	private scrubQueryString(query: string): string {
+		// Keep bare flags and the original encoding of safe fields.
+		const scrub = (raw: string, decoded = this.safeDecodeQueryComponent(raw)) => {
+			const { text } = redactText(decoded, URL_QUERY_REDACTION_OPTIONS);
+			return text === decoded ? raw : encodeURIComponent(text);
+		};
+		const prefix = query.startsWith('?') ? '?' : '';
+		const pairs = query
+			.slice(prefix.length)
 			.split('&')
 			.map((pair) => {
-				if (!pair) return pair;
-				const separatorIndex = pair.indexOf('=');
-				if (separatorIndex === -1) {
-					const decoded = this.safeDecodeQueryComponent(pair);
-					const redacted = redactText(decoded, URL_QUERY_REDACTION_OPTIONS).text;
-					return redacted !== decoded ? encodeURIComponent(redacted) : pair;
-				}
-				const rawKey = pair.slice(0, separatorIndex);
-				const rawValue = pair.slice(separatorIndex + 1);
-				const decodedKey = this.safeDecodeQueryComponent(rawKey);
-				const redactedKey = redactText(decodedKey, URL_QUERY_REDACTION_OPTIONS).text;
-				const nextKey = redactedKey !== decodedKey ? encodeURIComponent(redactedKey) : rawKey;
-				if (this.isDeniedKey(decodedKey)) {
-					return `${nextKey}=REDACTED`;
-				}
-				const decodedValue = this.safeDecodeQueryComponent(rawValue);
-				const redactedValue = redactText(decodedValue, URL_QUERY_REDACTION_OPTIONS).text;
-				const nextValue =
-					redactedValue !== decodedValue ? encodeURIComponent(redactedValue) : rawValue;
-				return nextKey !== rawKey || nextValue !== rawValue ? `${nextKey}=${nextValue}` : pair;
-			})
-			.join('&');
-
-		return hasLeadingQuestionMark ? `?${scrubbed}` : scrubbed;
+				const separator = pair.indexOf('=');
+				if (separator === -1) return scrub(pair);
+				const rawKey = pair.slice(0, separator);
+				const key = this.safeDecodeQueryComponent(rawKey);
+				const value = this.isDeniedKey(key) ? URL_PLACEHOLDER : scrub(pair.slice(separator + 1));
+				return `${scrub(rawKey, key)}=${value}`;
+			});
+		return prefix + pairs.join('&');
 	}
 
-	private scrubStructuredQuery(value: unknown, depth = 0): unknown {
+	private scrubQuery(value: Record<string, string>): Record<string, string>;
+	private scrubQuery(value: QueryParams): QueryParams;
+	private scrubQuery(value: unknown, depth?: number): unknown;
+	private scrubQuery(value: unknown, depth = 0): unknown {
 		if (typeof value === 'string') {
-			return redactText(value, EVENT_REDACTION_OPTIONS).text;
+			return depth === 0
+				? this.scrubQueryString(value)
+				: redactText(value, EVENT_REDACTION_OPTIONS).text;
 		}
 
 		if (depth >= MAX_QUERY_SCRUB_DEPTH) {
@@ -666,6 +656,10 @@ export class ErrorReporter {
 			return this.scrubQueryString(value.toString());
 		}
 
+		const scrubEntry = (key: string, item: unknown) => [
+			redactText(key, EVENT_REDACTION_OPTIONS).text,
+			this.isDeniedKey(key) ? DEFAULT_PLACEHOLDER : this.scrubQuery(item, depth + 1),
+		];
 		if (Array.isArray(value)) {
 			return value.map((entry) => {
 				if (
@@ -674,87 +668,48 @@ export class ErrorReporter {
 					entry.length === 2 &&
 					typeof entry[0] === 'string'
 				) {
-					const [key, itemValue] = entry;
-					const nextKey = redactText(key, EVENT_REDACTION_OPTIONS).text;
-					return [
-						nextKey,
-						this.isDeniedKey(key)
-							? DEFAULT_PLACEHOLDER
-							: this.scrubStructuredQuery(itemValue, depth + 1),
-					];
+					return scrubEntry(entry[0], entry[1]);
 				}
-				return this.scrubStructuredQuery(entry, depth + 1);
+				return this.scrubQuery(entry, depth + 1);
 			});
 		}
 
 		if (isRecord(value)) {
-			const scrubbed: Record<string, unknown> = {};
-			for (const [key, item] of Object.entries(value)) {
-				const nextKey = redactText(key, EVENT_REDACTION_OPTIONS).text;
-				scrubbed[nextKey] = this.isDeniedKey(key)
-					? DEFAULT_PLACEHOLDER
-					: this.scrubStructuredQuery(item, depth + 1);
-			}
-			return scrubbed;
+			return Object.fromEntries(Object.entries(value).map(([key, item]) => scrubEntry(key, item)));
 		}
 
 		return value;
 	}
 
 	private scrubUrl(rawUrl: string): string {
-		const isRelativePath = rawUrl.startsWith('/') && !rawUrl.startsWith('//') && !/\s/.test(rawUrl);
-		const syntheticOrigin = 'https://n8n-scrub.invalid';
-
-		let parsed: URL;
-		try {
-			parsed = isRelativePath ? new URL(rawUrl, syntheticOrigin) : new URL(rawUrl);
-		} catch {
-			if (/^https?:\/\//i.test(rawUrl)) {
-				return DEFAULT_PLACEHOLDER;
+		const url = rawUrl.trim();
+		const schemeRelative = url.startsWith('//');
+		let origin = '';
+		let pathname: string;
+		let searchParams: URLSearchParams;
+		if (!schemeRelative && url.startsWith('/')) {
+			const [path, ...query] = url.split('#', 1)[0].split('?');
+			pathname = path;
+			searchParams = new URLSearchParams(query.join('?'));
+		} else {
+			const parsed = URL.parse(schemeRelative ? `https:${url}` : url);
+			if (!parsed || (parsed.protocol !== 'http:' && parsed.protocol !== 'https:')) {
+				if (schemeRelative || /^https?:/i.test(url)) return DEFAULT_PLACEHOLDER;
+				return redactText(rawUrl, EVENT_REDACTION_OPTIONS).text;
 			}
-			return redactText(rawUrl, EVENT_REDACTION_OPTIONS).text;
+			origin = schemeRelative ? `//${parsed.host}` : parsed.origin;
+			({ pathname, searchParams } = parsed);
 		}
 
-		if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') {
-			return redactText(rawUrl, EVENT_REDACTION_OPTIONS).text;
-		}
-
-		// Encode characters that terminate redactText's prose URL matcher so the
-		// entire pathname is scanned for token-like segments and embedded PII.
-		const safePath = parsed.pathname.replace(/[')\]}]/g, (char) => {
-			return `%${char.charCodeAt(0).toString(16).toUpperCase()}`;
+		const path = redactText(redactUrlPath(pathname, URL_PLACEHOLDER), {
+			detect: ['email'],
+			placeholder: URL_PLACEHOLDER,
+		}).text;
+		const query = [...searchParams.keys()].map((name) => {
+			const { text } = redactText(name, URL_QUERY_REDACTION_OPTIONS);
+			return `${encodeURIComponent(text)}=${URL_PLACEHOLDER}`;
 		});
-		const scrubbedPath = redactText(
-			`${syntheticOrigin}${safePath}`,
-			URL_QUERY_REDACTION_OPTIONS,
-		).text.slice(syntheticOrigin.length);
-		const base = isRelativePath ? scrubbedPath : `${parsed.origin}${scrubbedPath}`;
-
-		const queryNames = [...parsed.searchParams.keys()];
-		if (queryNames.length === 0) {
-			return base;
-		}
-
-		const query = queryNames
-			.map((name) => {
-				const redactedName = redactText(name, URL_QUERY_REDACTION_OPTIONS).text;
-				return `${encodeURIComponent(redactedName)}=REDACTED`;
-			})
-			.join('&');
-
-		return `${base}?${query}`;
-	}
-
-	private scrubStringRecord(record: Record<string, string>): Record<string, string> {
-		const scrubbed: Record<string, string> = {};
-		for (const [key, item] of Object.entries(record)) {
-			if (typeof item !== 'string') continue;
-			const nextKey = redactText(key, EVENT_REDACTION_OPTIONS).text;
-			scrubbed[nextKey] = this.isDeniedKey(key)
-				? DEFAULT_PLACEHOLDER
-				: redactText(item, EVENT_REDACTION_OPTIONS).text;
-		}
-		return scrubbed;
+		return origin + path + (query.length ? `?${query.join('&')}` : '');
 	}
 
 	private scrubEvent(event: ErrorEvent) {
@@ -787,20 +742,11 @@ export class ErrorReporter {
 			}
 
 			if (isRecord(event.request.headers)) {
-				event.request.headers = this.scrubStringRecord(event.request.headers);
+				event.request.headers = this.scrubQuery(event.request.headers);
 			}
 
-			if (typeof event.request.query_string === 'string') {
-				event.request.query_string = this.scrubQueryString(event.request.query_string);
-			} else if (Array.isArray(event.request.query_string)) {
-				event.request.query_string = event.request.query_string.map(([key, value]) => [
-					redactText(key, EVENT_REDACTION_OPTIONS).text,
-					this.isDeniedKey(key)
-						? DEFAULT_PLACEHOLDER
-						: redactText(value, EVENT_REDACTION_OPTIONS).text,
-				]);
-			} else if (isRecord(event.request.query_string)) {
-				event.request.query_string = this.scrubStringRecord(event.request.query_string);
+			if (event.request.query_string !== undefined) {
+				event.request.query_string = this.scrubQuery(event.request.query_string);
 			}
 		}
 
@@ -811,17 +757,16 @@ export class ErrorReporter {
 				}
 
 				if (isRecord(breadcrumb.data)) {
-					const { 'url.query': urlQuery, ...rest } = breadcrumb.data;
+					const { url, 'url.query': query, ...rest } = breadcrumb.data;
 					const { value } = redactDeep(rest, EVENT_REDACTION_OPTIONS);
 					if (isRecord(value)) {
-						if (typeof rest.url === 'string') {
-							value.url = this.scrubUrl(rest.url);
+						if (url !== undefined) {
+							value.url =
+								typeof url === 'string'
+									? this.scrubUrl(url)
+									: redactDeep(url, EVENT_REDACTION_OPTIONS, 1).value;
 						}
-						if (typeof urlQuery === 'string') {
-							value['url.query'] = this.scrubQueryString(urlQuery);
-						} else if (urlQuery !== undefined) {
-							value['url.query'] = this.scrubStructuredQuery(urlQuery);
-						}
+						if (query !== undefined) value['url.query'] = this.scrubQuery(query);
 						breadcrumb.data = value;
 					}
 				}
