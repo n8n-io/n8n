@@ -76,6 +76,7 @@ import type { PoolConfigService } from '@/scaling/pool-config.service.ee';
 import type { ScalingService } from '@/scaling/scaling.service';
 import type { Job, JobData } from '@/scaling/scaling.types';
 import { EngineV2Dispatcher } from '@/services/engine-v2-dispatcher.service';
+import { HpEngineDispatcher } from '@/services/hp-engine/hp-engine-dispatcher.service';
 import { getExecutionOrigin } from '@/telemetry/execution-origin';
 import { writeStreamChunk } from '@/webhooks/streaming-webhook-response-chunk';
 import { StreamingWebhookResponseHeartbeat } from '@/webhooks/streaming-webhook-response-heartbeat';
@@ -138,6 +139,7 @@ export class WorkflowRunner {
 		private readonly engineV2Dispatcher: EngineV2Dispatcher,
 		private readonly workflowPreExecute: WorkflowPreExecute,
 		private readonly executionCrashService: ExecutionCrashService,
+		private readonly hpEngineDispatcher?: HpEngineDispatcher,
 	) {}
 
 	/** The process did error */
@@ -520,6 +522,13 @@ export class WorkflowRunner {
 		// A v2 resume has no control-plane row either.
 		if (existingExecution?.engineResume) {
 			return await this.engineV2Dispatcher.resume(existingExecution, data);
+		}
+
+		// Route native-compatible workflows to the external HP Engine (wfrt-rs) when enabled.
+		// Non-native or custom-node workflows return undefined and fall back to n8n below.
+		const hpExecutionId = await this.hpEngineDispatcher?.tryRouteAndRun(data, existingExecution);
+		if (hpExecutionId !== undefined) {
+			return hpExecutionId;
 		}
 
 		// Records how the run started while its execution is created, for the run's telemetry.

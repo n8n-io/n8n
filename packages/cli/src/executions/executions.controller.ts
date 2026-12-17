@@ -14,7 +14,7 @@ import { isPositiveInteger } from '@/utils';
 import { WorkflowSharingService } from '@n8n/backend-services';
 
 import { EngineV2ExecutionReader } from './engine-v2-execution-reader.service';
-import { isExecutionIdV2 } from './execution-id';
+import { isExecutionIdHp, isExecutionIdV2 } from './execution-id';
 import { ExecutionListService } from './execution-list.service';
 import { ExecutionService } from './execution.service';
 import { EnterpriseExecutionsService } from './execution.service.ee';
@@ -196,7 +196,7 @@ export class ExecutionsController {
 	}
 
 	private assertKnownExecutionId(id: string) {
-		if (!isPositiveInteger(id) && !isExecutionIdV2(id)) {
+		if (!isPositiveInteger(id) && !isExecutionIdV2(id) && !isExecutionIdHp(id)) {
 			throw new BadRequestError('Execution ID is not valid');
 		}
 	}

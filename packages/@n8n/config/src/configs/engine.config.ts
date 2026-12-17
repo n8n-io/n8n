@@ -224,4 +224,35 @@ export class EngineConfig {
 	 */
 	@Env('N8N_ENGINE_WEBHOOK_RESPONSE_TIMEOUT', positiveIntSchema.max(2147483647))
 	webhookResponseTimeout: number = 2 * 60 * 1000;
+
+	/**
+	 * Whether n8n routes compatible workflows to an external HP Engine (`wfrt-rs`) server.
+	 * Workflows with non-native or custom nodes fall back to n8n automatically.
+	 */
+	@Env('N8N_HP_ENGINE_ENABLED')
+	hpEngineEnabled: boolean = false;
+
+	/**
+	 * Base URL of the external HP Engine (`wfrt-rs`) server, for example `http://127.0.0.1:8080`.
+	 */
+	@Env('N8N_HP_ENGINE_BASE_URL')
+	hpEngineBaseUrl: string = '';
+
+	/**
+	 * Bearer token used to authenticate requests to the HP Engine `/_admin/*` endpoints.
+	 */
+	@Env('N8N_HP_ENGINE_ADMIN_TOKEN')
+	hpEngineAdminToken: string = '';
+
+	/**
+	 * Path to the `wfc-rs` compiler binary used for compatibility checks and `.wfbc` compilation.
+	 */
+	@Env('N8N_HP_ENGINE_WFC_BINARY_PATH')
+	hpEngineWfcBinaryPath: string = '';
+
+	/**
+	 * Timeout in milliseconds for HP Engine `wfc-rs` subprocess calls and admin HTTP requests.
+	 */
+	@Env('N8N_HP_ENGINE_TIMEOUT_MS', positiveIntSchema.max(2147483647))
+	hpEngineTimeoutMs: number = 15_000;
 }
