@@ -310,6 +310,17 @@ describe('ApiKeyRateLimitsRow', () => {
 			expect(row).toHaveAccessibleDescription(
 				'An environment variable turns these limits off. To turn them on, edit the variable.',
 			);
+
+			await userEvent.hover(getByTestId('rate-limits-count'));
+
+			// One copy under the row, one in the tooltip.
+			await waitFor(() =>
+				expect(
+					screen.getAllByText(
+						'An environment variable turns these limits off. To turn them on, edit the variable.',
+					),
+				).toHaveLength(2),
+			);
 		});
 
 		it('explains how to change a limit that an environment variable sets', async () => {
@@ -345,6 +356,17 @@ describe('ApiKeyRateLimitsRow', () => {
 			expect(getByTestId('rate-limits-locked-reason')).toBeVisible();
 			expect(row).toHaveAccessibleDescription(
 				'API keys are turned off on this instance, so these limits do not apply.',
+			);
+
+			await userEvent.hover(getByTestId('rate-limits-count'));
+
+			// One copy under the row, one in the tooltip.
+			await waitFor(() =>
+				expect(
+					screen.getAllByText(
+						'API keys are turned off on this instance, so these limits do not apply.',
+					),
+				).toHaveLength(2),
 			);
 		});
 	});

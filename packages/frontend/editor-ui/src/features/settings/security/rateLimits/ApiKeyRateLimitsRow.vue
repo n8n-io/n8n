@@ -5,7 +5,7 @@ import type {
 	PublicApiRateLimitSettings,
 	PublicApiRateLimitSettingsResponse,
 } from '@n8n/api-types';
-import { N8nSettingsRow, N8nSettingsRowConfigure, N8nText } from '@n8n/design-system';
+import { N8nSettingsRow, N8nSettingsRowConfigure, N8nText, N8nTooltip } from '@n8n/design-system';
 import { useI18n } from '@n8n/i18n';
 import { useToast } from '@n8n/composables/useToast';
 import * as rateLimitSettingsApi from '@n8n/rest-api-client/api/public-api-rate-limit-settings';
@@ -127,7 +127,9 @@ async function save(next: PublicApiRateLimitSettings) {
 				</N8nText>
 			</template>
 			<template #action>
-				<N8nSettingsRowConfigure :value="limitCount" data-test-id="rate-limits-count" />
+				<N8nTooltip :disabled="!isLocked" :content="lockedReason">
+					<N8nSettingsRowConfigure :value="limitCount" data-test-id="rate-limits-count" />
+				</N8nTooltip>
 			</template>
 		</N8nSettingsRow>
 
