@@ -7,7 +7,7 @@ import {
 	executionLimitPolicyIdSchema,
 	type ExecutionLimitPeriodUnit,
 } from '../../schemas/execution-limit-settings.schema';
-import { Z } from '../../zod-class';
+import { Z, type DtoParseParams } from '../../zod-class';
 
 const projectExecutionLimitShape = {
 	source: z.enum(['none', 'project', 'policy']).openapi({
@@ -15,23 +15,27 @@ const projectExecutionLimitShape = {
 			'Where the limit of the project comes from: `none` (no limit), `project` (the limits of this project only) or `policy` (a named policy).',
 		example: 'policy',
 	}),
-	policyId: z.string().nullable().openapi({
-		format: 'uuid',
-		description: 'The ID of the named policy when `source` is `policy`, else null.',
-	}),
-	policyName: z.string().nullable().openapi({
-		description: 'The name of the named policy when `source` is `policy`, else null.',
-		example: 'Standard team',
-	}),
-	periodUnit: executionLimitPeriodUnitSchema.nullable().openapi({
-		description:
-			'The period over which the project counts its executions. Null when `source` is `none`.',
-		example: 'month',
-	}),
-	maxExecutions: executionLimitMaxExecutionsSchema.nullable().openapi({
-		description: 'Maximum executions of the project per period, or null for no limit.',
-		example: 10_000,
-	}),
+	policy: z
+		.object({
+			id: z.string().nullable().openapi({
+				format: 'uuid',
+				description: 'The ID of the named policy, or null when `source` is `project`.',
+			}),
+			name: z.string().nullable().openapi({
+				description: 'The name of the named policy, or null when `source` is `project`.',
+				example: 'Standard team',
+			}),
+			periodUnit: executionLimitPeriodUnitSchema.openapi({
+				description: 'The period over which the project counts its executions.',
+				example: 'month',
+			}),
+			maxExecutions: executionLimitMaxExecutionsSchema.nullable().openapi({
+				description: 'Maximum executions of the project per period, or null for no limit.',
+				example: 10_000,
+			}),
+		})
+		.nullable()
+		.openapi({ description: 'The limit of the project. Null when `source` is `none`.' }),
 };
 
 /** The limit that applies to one project, and where it comes from. */
@@ -71,8 +75,8 @@ export type PutProjectExecutionLimitDto = z.infer<typeof putProjectExecutionLimi
 export const PutProjectExecutionLimitDto = class {
 	static schema = putProjectExecutionLimitSchema;
 
-	static safeParse(data: unknown) {
-		return putProjectExecutionLimitSchema.safeParse(data);
+	static safeParse(data: unknown, params?: DtoParseParams) {
+		return putProjectExecutionLimitSchema.safeParse(data, params);
 	}
 
 	static parse(data: unknown): PutProjectExecutionLimitDto {
@@ -106,17 +110,10 @@ export function toProjectLimitSource({
 export function toProjectExecutionLimit(
 	limit: ResolvedProjectLimit | null,
 ): ProjectExecutionLimitDto {
-	if (!limit) {
-		return {
-			source: 'none',
-			policyId: null,
-			policyName: null,
-			periodUnit: null,
-			maxExecutions: null,
-		};
-	}
+	if (!limit) return { source: 'none', policy: null };
 
-	const { policy, periodUnit, maxExecutions } = limit;
+	const { source, policyId, policyName } = toProjectLimitSource(limit.policy);
+	const { periodUnit, maxExecutions } = limit;
 
-	return { ...toProjectLimitSource(policy), periodUnit, maxExecutions };
+	return { source, policy: { id: policyId, name: policyName, periodUnit, maxExecutions } };
 }

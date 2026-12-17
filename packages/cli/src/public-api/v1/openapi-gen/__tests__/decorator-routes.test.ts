@@ -194,7 +194,7 @@ describe('getDecoratorGeneratedOperations', () => {
 
 		const [operation] = getDecoratorGeneratedOperations();
 
-		const params = operation.config.request?.params as z.AnyZodObject | undefined;
+		const params = operation.config.request?.params as z.ZodObject | undefined;
 		expect(params?.shape).toHaveProperty('id');
 		expect(operation.config.request?.query).toBeDefined();
 		expect(operation.config.request?.body).toEqual({
@@ -218,7 +218,7 @@ describe('getDecoratorGeneratedOperations', () => {
 
 		const [operation] = getDecoratorGeneratedOperations();
 
-		const params = operation.config.request?.params as z.AnyZodObject | undefined;
+		const params = operation.config.request?.params as z.ZodObject | undefined;
 		expect(params?.shape.widgetId).toBe(widgetId);
 	});
 
@@ -232,7 +232,7 @@ describe('getDecoratorGeneratedOperations', () => {
 
 		const [operation] = getDecoratorGeneratedOperations();
 
-		const params = operation.config.request?.params as z.AnyZodObject | undefined;
+		const params = operation.config.request?.params as z.ZodObject | undefined;
 		expect(params?.shape.widgetId).toBeInstanceOf(z.ZodString);
 	});
 

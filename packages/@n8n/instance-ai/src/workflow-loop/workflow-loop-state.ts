@@ -203,7 +203,7 @@ export const workflowVerificationEvidenceSchema = z.object({
 			nodeErrors: z.array(executionNodeErrorSchema).optional(),
 		})
 		.optional(),
-	verifiedAt: z.string().datetime().optional(),
+	verifiedAt: z.iso.datetime().optional(),
 });
 
 export type WorkflowVerificationEvidence = z.infer<typeof workflowVerificationEvidenceSchema>;
@@ -307,7 +307,7 @@ export const waitGateScriptSchema = z.object({
 	cutEdge: z.object({ source: z.string(), target: z.string() }),
 	/** Response fixtures, one verification pass per entry. */
 	decisions: z
-		.array(z.object({ label: z.string(), items: z.array(z.record(z.unknown())) }))
+		.array(z.object({ label: z.string(), items: z.array(z.record(z.string(), z.unknown())) }))
 		.min(1)
 		.max(3),
 });
@@ -351,13 +351,13 @@ export const workflowBuildOutcomeSchema = z.object({
 	/** Credential types that were mocked (not resolved to real credentials). */
 	mockedCredentialTypes: z.array(z.string()).optional(),
 	/** Map of node name → credential types that were mocked on that node. */
-	mockedCredentialsByNode: z.record(z.array(z.string())).optional(),
+	mockedCredentialsByNode: z.record(z.string(), z.array(z.string())).optional(),
 	/**
 	 * Map of node name → credentials the build attached automatically (restored
 	 * from the saved workflow or auto-bound to the sole existing candidate).
 	 * These nodes are already connected — no credential setup is needed for them.
 	 */
-	resolvedCredentialsByNode: z.record(z.array(resolvedCredentialSchema)).optional(),
+	resolvedCredentialsByNode: z.record(z.string(), z.array(resolvedCredentialSchema)).optional(),
 	/**
 	 * @deprecated Legacy `{_mockedCredential}` marker channel. No longer
 	 * written — `nodeSimulationPlan` + `simulationFixtures` replaced it. Kept
@@ -365,7 +365,7 @@ export const workflowBuildOutcomeSchema = z.object({
 	 * verify (workflow_builder_verify_built_workflow merges it under the new pin data).
 	 */
 	// oxlint-disable-next-line typescript/no-deprecated -- Parse build outcomes saved with the legacy verification fields.
-	verificationPinData: z.record(z.array(z.record(z.unknown()))).optional(),
+	verificationPinData: z.record(z.string(), z.array(z.record(z.string(), z.unknown()))).optional(),
 	/** @deprecated See `verificationPinData`. No longer written. */
 	// oxlint-disable-next-line typescript/no-deprecated -- Parse build outcomes saved with the legacy verification fields.
 	usesWorkflowPinDataForVerification: z.boolean().optional(),
@@ -382,7 +382,7 @@ export const workflowBuildOutcomeSchema = z.object({
 	 * `executionService.run` expects for pin data. Becomes per-execution pin
 	 * data during verification. Sidecar — never persisted to the workflow.
 	 */
-	simulationFixtures: z.record(z.array(z.record(z.unknown()))).optional(),
+	simulationFixtures: z.record(z.string(), z.array(z.record(z.string(), z.unknown()))).optional(),
 	/** Draft sub-workflows created by the builder that must publish before the main workflow. */
 	supportingWorkflowIds: z.array(z.string()).optional(),
 	/** Whether any node parameters contain unresolved placeholder values. */
@@ -500,7 +500,7 @@ export const verificationResultSchema = z.object({
 	failureSignature: z.string().optional(),
 	failedNodeName: z.string().optional(),
 	diagnosis: z.string().optional(),
-	patch: z.record(z.unknown()).optional(),
+	patch: z.record(z.string(), z.unknown()).optional(),
 	remediation: remediationMetadataSchema.optional(),
 	summary: z.string(),
 });

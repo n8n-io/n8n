@@ -229,7 +229,7 @@ export class PromotionResourceDetailsRequestDto extends Z.class(
 	{ strict: true },
 ) {}
 
-const resourceDetailSchema = <Type extends PromotionResourceType, Content extends z.ZodTypeAny>(
+const resourceDetailSchema = <Type extends PromotionResourceType, Content extends z.ZodType>(
 	type: Type,
 	content: Content,
 ) =>

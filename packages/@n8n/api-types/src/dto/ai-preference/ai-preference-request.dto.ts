@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { isoDateTime } from '../../schemas/iso-date-time.schema';
 
 import {
 	aiPreferenceContentSchema,
@@ -11,11 +12,11 @@ export class AiPreferenceRequestDto extends Z.class({
 	content: aiPreferenceContentSchema,
 	scope: aiPreferenceScopeSchema,
 	projectId: z.string().max(36).nullish(),
-	userId: z.string().uuid().nullish(),
+	userId: z.guid().nullish(),
 }) {}
 
 export class AiPreferenceUpdateRequestDto extends Z.class({
 	...AiPreferenceRequestDto.schema.shape,
 	/** The version the editor loaded. Omit only for an unconditional update. */
-	expectedUpdatedAt: z.string().datetime().optional(),
+	expectedUpdatedAt: isoDateTime().optional(),
 }) {}

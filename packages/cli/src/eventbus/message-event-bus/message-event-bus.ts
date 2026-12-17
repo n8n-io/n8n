@@ -74,6 +74,8 @@ export class MessageEventBus extends EventEmitter {
 	 * if configured to do so, the previously stored event destinations.
 	 *
 	 * Will check for unsent event messages in the previous log files once at startup and try to re-send them.
+	 * Call it after the modules are initialized: `send()` confirms a message at once when no
+	 * destination listens yet, so an earlier call would drop these messages.
 	 *
 	 * Sets `isInitialized` to `true` once finished.
 	 */

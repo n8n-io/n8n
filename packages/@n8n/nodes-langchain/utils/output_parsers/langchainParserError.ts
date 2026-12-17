@@ -15,8 +15,8 @@ const AGENT_FAILURE_FALLBACK_MESSAGE = 'Agent execution failed';
 
 const MAX_CAUSE_DETAIL_LENGTH = 500;
 
-// Treat upstream 429 and 503 responses as warnings so provider outages do not flood Sentry.
-const PROVIDER_OVERLOAD_STATUS_CODES = new Set([429, 503]);
+// Treat upstream 429, 503, and 524 responses as warnings so provider outages and timeouts do not flood Sentry.
+const PROVIDER_OVERLOAD_STATUS_CODES = new Set([429, 503, 524]);
 
 function getErrorProperty(error: unknown, property: 'message' | 'name' | 'description') {
 	if (typeof error !== 'object' || error === null || !(property in error)) return undefined;

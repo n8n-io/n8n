@@ -5,7 +5,7 @@ import {
 	type SelfHealingStatusDto,
 	type UpdateSelfHealingConfigurationDto,
 } from '@n8n/api-types';
-import { Logger } from '@n8n/backend-common';
+import { Logger, ModuleRegistry } from '@n8n/backend-common';
 import { PostHogClient, RoleService, type RoleLoader, TelemetryProxy } from '@n8n/backend-services';
 import { GlobalConfig } from '@n8n/config';
 import {
@@ -30,8 +30,10 @@ import { WorkflowFinderService } from '@/workflows/workflow-finder.service';
 
 import { afterCommit, runInTransaction } from '../after-commit';
 import { InstanceAiSettingsService } from '../instance-ai-settings.service';
+import { SELF_HEALING_AGENT_ID } from './self-healing-run';
 import { SelfHealingConfiguration } from './database/self-healing-configuration.entity';
 import { SelfHealingConfigurationRepository } from './database/self-healing-configuration.repository';
+import type { SelfHealingInvestigation } from './database/self-healing-investigation.entity';
 import { SelfHealingInvestigationRepository } from './database/self-healing-investigation.repository';
 
 export const REVIEWER_SCOPES: Scope[] = ['workflow:read', 'workflow:update'];
@@ -66,14 +68,13 @@ export class SelfHealingConfigurationService {
 		private readonly postHogClient: PostHogClient,
 		private readonly license: License,
 		private readonly instanceAiSettings: InstanceAiSettingsService,
+		private readonly modules: ModuleRegistry,
 	) {}
 
-	/** Tells whether new self-healing work can start now. */
+	/** Check feature access for both new work and saved results. */
 	async isEnabled(): Promise<boolean> {
 		if (!this.globalConfig.instanceAi.workflowSuggestionsEnabled) return false;
-		// Self-healing runs through the n8n Assistant. This check reads no database, so the
-		// settings and each failed execution can call it. Creating or enabling a
-		// configuration also checks the Assistant setup.
+		// Do not read the setup from the database for every failed execution.
 		if (!this.instanceAiSettings.isInstanceAiEnabled()) return false;
 		if (this.globalConfig.deployment.type !== 'cloud') {
 			// Self-healing is not available on self-hosted Enterprise yet.
@@ -86,11 +87,17 @@ export class SelfHealingConfigurationService {
 		return (await this.postHogClient.getFeatureFlagForInstance(SELF_HEALING_FLAG)) === true;
 	}
 
-	/**
-	 * Tells whether the n8n Assistant setup is complete. This reads the Assistant setup
-	 * from the database, so call it only when a run is about to start or a user saves a
-	 * configuration.
-	 */
+	/** Only new runs need the registered provider. Saved configurations can outlive it. */
+	async canStartInvestigation(): Promise<boolean> {
+		if (!this.modules.isActive('agents')) return false;
+		const { SystemAgentRegistrationService } = await import(
+			'@/modules/agents/system-agents/system-agent-registration.service.js'
+		);
+		if (!Container.get(SystemAgentRegistrationService).isRegistered(SELF_HEALING_AGENT_ID))
+			return false;
+		return await this.hasAssistantSetup();
+	}
+
 	async hasAssistantSetup(): Promise<boolean> {
 		return await this.instanceAiSettings.isSetupCompleted();
 	}
@@ -271,7 +278,7 @@ export class SelfHealingConfigurationService {
 			canEnable = await this.canEnable(user, projectId);
 		}
 
-		const threadIds = await runInTransaction(this.transactionRunner, {}, async (ctx) => {
+		const toCancel = await runInTransaction(this.transactionRunner, {}, async (ctx) => {
 			const configuration = await this.requireConfiguration(id, projectId, ctx);
 			if (enabled && !(await this.hasEligibleReviewer(configuration, ctx))) {
 				throw new BadRequestError(NO_ELIGIBLE_REVIEWER);
@@ -286,11 +293,9 @@ export class SelfHealingConfigurationService {
 					}),
 				);
 			}
-			return enabled
-				? []
-				: await this.investigations.getUnfinishedThreadIdsForConfiguration(id, ctx);
+			return enabled ? [] : await this.investigations.getUnfinishedForConfiguration(id, ctx);
 		});
-		await this.cancelInvestigations(threadIds);
+		await this.cancelInvestigations(toCancel);
 
 		return await this.get(projectId, id);
 	}
@@ -397,25 +402,30 @@ export class SelfHealingConfigurationService {
 	}
 
 	async remove(user: User, projectId: string, id: number) {
-		const threadIds = await runInTransaction(this.transactionRunner, {}, async (ctx) => {
+		const toCancel = await runInTransaction(this.transactionRunner, {}, async (ctx) => {
 			const configuration = await this.requireConfiguration(id, projectId, ctx);
-			const unfinished = await this.investigations.getUnfinishedThreadIdsForConfiguration(id, ctx);
+			const unfinished = await this.investigations.getUnfinishedForConfiguration(id, ctx);
 			await this.configurations.deleteConfiguration(id, ctx);
 			afterCommit(ctx, () => this.trackChange(configuration, 'deleted', { actorId: user.id }));
 			return unfinished;
 		});
-		await this.cancelInvestigations(threadIds);
+		await this.cancelInvestigations(toCancel);
 	}
 
 	/** Request cancellation only after the configuration transaction commits. */
-	private async cancelInvestigations(threadIds: string[]) {
-		for (const threadId of threadIds) {
+	private async cancelInvestigations(toCancel: SelfHealingInvestigation[]) {
+		for (const investigation of toCancel) {
 			try {
-				// Selection cleanup and saved reviews do not need the Assistant runtime.
-				const { InstanceAiService } = await import('../instance-ai.service.js');
-				await Container.get(InstanceAiService).routeCancelRun(threadId);
+				// Selection cleanup and saved reviews do not need the Agents runtime.
+				const { SelfHealingInvestigationService } = await import(
+					'./self-healing-investigation.service.js'
+				);
+				await Container.get(SelfHealingInvestigationService).cancel(investigation);
 			} catch (error) {
-				this.logger.warn('Could not cancel a self-healing investigation.', { threadId, error });
+				this.logger.warn('Could not cancel a self-healing investigation.', {
+					threadId: investigation.threadId,
+					error,
+				});
 			}
 		}
 	}
@@ -429,9 +439,10 @@ export class SelfHealingConfigurationService {
 	async recheckAccess(id: number, projectId: string, workflowId: string) {
 		await runInTransaction(this.transactionRunner, {}, async (ctx) => {
 			const configuration = await this.configurations.findForUpdate(id, projectId, ctx);
-			if (configuration) {
-				await this.resolveActorOrPause(configuration, workflowId, ctx);
-			}
+			if (!configuration?.enabled) return;
+			const covering = await this.configurations.findForWorkflow(projectId, workflowId, ctx);
+			if (covering?.id !== id) return;
+			await this.resolveActorOrPause(configuration, workflowId, ctx);
 		});
 	}
 
@@ -458,7 +469,14 @@ export class SelfHealingConfigurationService {
 				const workflow = await this.workflows.findWorkflowForUser(workflowId, user, ACTOR_SCOPES, {
 					ctx,
 				});
-				if (workflow) return user;
+				const { projectId } = configuration;
+				const manager = this.projects.managerFor(ctx);
+				if (
+					workflow &&
+					(await userHasScopes(user, ['project:read'], false, { projectId }, manager))
+				) {
+					return user;
+				}
 			}
 		}
 

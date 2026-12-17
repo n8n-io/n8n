@@ -29,7 +29,7 @@ import {
 import { setTimeout as delay } from 'node:timers/promises';
 import { homedir, tmpdir } from 'os';
 import { join } from 'path';
-import { z } from 'zod';
+import { z } from 'zod/v3';
 
 import {
 	type ClaudeSession,

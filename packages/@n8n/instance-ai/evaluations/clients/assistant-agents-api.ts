@@ -18,7 +18,7 @@ import type {
 	InstanceAiResourceAttachment,
 } from '@n8n/api-types';
 import { isRecord } from '@n8n/utils/is-record';
-import { z } from 'zod';
+import { z } from 'zod/v3';
 
 export const ASSISTANT_RUNTIMES = ['instance-ai', 'agents'] as const;
 export type AssistantRuntime = (typeof ASSISTANT_RUNTIMES)[number];

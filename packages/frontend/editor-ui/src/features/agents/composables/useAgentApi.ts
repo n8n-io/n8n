@@ -12,6 +12,7 @@ import type {
 	AgentApproval,
 	AgentBudgetSpend,
 	AgentBackgroundJobsResponse,
+	CloudBrowserLiveView,
 	AgentCapabilitySummary,
 	AgentChatListItem,
 	AgentChatListResponse,
@@ -1061,6 +1062,64 @@ export const stopAgentBackgroundJobs = async (
 		context,
 		'POST',
 		`${agentChatPath(projectId, agentId, channel)}/${encodeURIComponent(threadId)}/background-tasks/stop`,
+	);
+};
+
+/** The live view of the cloud browser of a system agent's background job. */
+export const getSystemAgentBackgroundJobLiveView = async (
+	context: IRestApiContext,
+	agentId: string,
+	threadId: string,
+	jobId: string,
+): Promise<CloudBrowserLiveView> => {
+	return await makeRestApiRequest<CloudBrowserLiveView>(
+		context,
+		'GET',
+		`${agentChatPath('', agentId, 'system')}/${encodeURIComponent(threadId)}/background-tasks/${encodeURIComponent(jobId)}/cloud-browser-live-view`,
+	);
+};
+
+/** Give the user control of the cloud browser of a system agent's background job. */
+export const takeSystemAgentBackgroundJobBrowserControl = async (
+	context: IRestApiContext,
+	agentId: string,
+	threadId: string,
+	jobId: string,
+): Promise<void> => {
+	await makeRestApiRequest(
+		context,
+		'POST',
+		`${agentChatPath('', agentId, 'system')}/${encodeURIComponent(threadId)}/background-tasks/${encodeURIComponent(jobId)}/cloud-browser/take-control`,
+	);
+};
+
+/** Give control of the cloud browser of a system agent's background job back to the agent. */
+export const returnSystemAgentBackgroundJobBrowserControl = async (
+	context: IRestApiContext,
+	agentId: string,
+	threadId: string,
+	jobId: string,
+	note?: string,
+): Promise<void> => {
+	await makeRestApiRequest(
+		context,
+		'POST',
+		`${agentChatPath('', agentId, 'system')}/${encodeURIComponent(threadId)}/background-tasks/${encodeURIComponent(jobId)}/cloud-browser/return-control`,
+		note ? { note } : {},
+	);
+};
+
+/** Cancel one background job of a system agent's thread, for example a browser task. */
+export const cancelSystemAgentBackgroundJob = async (
+	context: IRestApiContext,
+	agentId: string,
+	threadId: string,
+	jobId: string,
+): Promise<AgentBackgroundJobsResponse> => {
+	return await makeRestApiRequest<AgentBackgroundJobsResponse>(
+		context,
+		'POST',
+		`${agentChatPath('', agentId, 'system')}/${encodeURIComponent(threadId)}/background-tasks/${encodeURIComponent(jobId)}/cancel`,
 	);
 };
 

@@ -9,7 +9,7 @@ import {
 } from '@n8n/design-system';
 import { N8nLoading } from '@n8n/design-system/legacy';
 import { useTelemetry } from '@n8n/composables/useTelemetry';
-import { useI18n } from '@n8n/i18n';
+import { useI18n, type BaseTextKey } from '@n8n/i18n';
 import { staticRolesWithScope } from '@n8n/permissions';
 import type { IUserResponse, Project } from '@n8n/rest-api-client';
 import { useRolesStore } from '@n8n/stores/roles.store';
@@ -38,8 +38,11 @@ const {
 	project,
 	telemetrySource,
 } = defineProps<{
-	/** Several names switch to copy that does not assume one node or one credential type. */
-	typeName: string | string[];
+	/**
+	 * Several names switch to copy that does not assume one node or one credential type.
+	 * No name switches to copy that names no type.
+	 */
+	typeName?: string | string[];
 	kind?: RestrictedTypeKind;
 	audience: ContactAudience;
 	/** Whose project admins to list. Defaults to the open project. */
@@ -58,17 +61,24 @@ const policiesStore = useTypeAvailabilityPoliciesStore();
 const isLoading = ref(false);
 let lookupId = 0;
 
-const typeNames = computed(() => (Array.isArray(typeName) ? typeName : [typeName]));
-const isSeveral = computed(() => typeNames.value.length > 1);
+const typeNames = computed(() => (typeName === undefined ? [] : [typeName].flat()));
 const typeLabel = computed(() => typeNames.value.join(', '));
 
+/** The copy for the request: no type, several types, or one type of `kind`. */
+const variant = computed(() => {
+	if (typeNames.value.length === 0) return 'general';
+	return typeNames.value.length > 1 ? 'several' : kind;
+});
+
+const MAIL_SUBJECT: Record<RestrictedTypeKind | 'several' | 'general', BaseTextKey> = {
+	general: 'typeAvailabilityPolicies.contactAdmin.general.mailSubject',
+	several: 'typeAvailabilityPolicies.contactAdmin.several.mailSubject',
+	node: RESTRICTED_TYPE_COPY.node.mailSubject,
+	credential: RESTRICTED_TYPE_COPY.credential.mailSubject,
+};
+
 const mailSubject = computed(() =>
-	i18n.baseText(
-		isSeveral.value
-			? 'typeAvailabilityPolicies.contactAdmin.several.mailSubject'
-			: RESTRICTED_TYPE_COPY[kind].mailSubject,
-		{ interpolate: { nodeType: typeLabel.value } },
-	),
+	i18n.baseText(MAIL_SUBJECT[variant.value], { interpolate: { nodeType: typeLabel.value } }),
 );
 
 type Admin = Pick<IUserResponse, 'id' | 'firstName' | 'lastName'> & { email: string };
@@ -122,14 +132,14 @@ const admins = computed(() => {
 
 const copy = computed(() => CONTACT_DIALOG_COPY[listedAudience.value]);
 const description = computed(() =>
-	i18n.baseText(copy.value.description[isSeveral.value ? 'several' : kind], {
+	i18n.baseText(copy.value.description[variant.value], {
 		interpolate: { nodeType: typeLabel.value },
 	}),
 );
 
 watch(
 	open,
-	async (isOpen) => {
+	(isOpen) => {
 		if (!isOpen) return;
 		telemetry.track(TELEMETRY_EVENT.TYPE_AVAILABILITY_POLICIES.USER_OPENED_CONTACT_ADMIN_DIALOG, {
 			kind: TELEMETRY_POLICY_KIND[kind],
@@ -137,7 +147,18 @@ watch(
 			source: telemetrySource,
 			restricted_type_count: typeNames.value.length,
 		});
-		if (audience === 'project') return;
+	},
+	{ immediate: true },
+);
+
+watch(
+	() => open.value && audience !== 'project',
+	async (needsInstanceAdmins) => {
+		if (!needsInstanceAdmins) {
+			lookupId++;
+			isLoading.value = false;
+			return;
+		}
 
 		// A reopen can start a second lookup before the first resolves; only the latest one ends loading.
 		const id = ++lookupId;

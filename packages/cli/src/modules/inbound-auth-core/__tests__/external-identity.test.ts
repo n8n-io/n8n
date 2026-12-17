@@ -174,6 +174,63 @@ describe('translateClaims', () => {
 		});
 	});
 
+	describe('sub-identity', () => {
+		it('keeps the mapped claim exactly as the token holds it', async () => {
+			const identity = expectOk(await translate({ sub: 'user-1', jti: ' Token-1 ' }));
+
+			expect(identity.subIdentity).toBe(' Token-1 ');
+		});
+
+		it('keeps a value of 255 characters', async () => {
+			const jti = 'a'.repeat(255);
+
+			expect(expectOk(await translate({ sub: 'user-1', jti })).subIdentity).toBe(jti);
+		});
+
+		it.each([
+			['the claim is missing', {}],
+			['the claim is a number', { jti: 42 }],
+			['the claim is an array', { jti: ['token-1'] }],
+			['the claim is empty', { jti: '' }],
+			['the claim is only whitespace', { jti: '  ' }],
+			['the claim is longer than 255 characters', { jti: 'a'.repeat(256) }],
+			['the claim holds a NUL character', { jti: 'token\u0000id' }],
+			['the claim holds a line break', { jti: 'token\nid' }],
+			['the claim holds a DEL character', { jti: 'token\u007fid' }],
+			['the claim holds a C1 control character', { jti: 'token\u0085id' }],
+		])('is absent when %s', async (_label, extraClaims) => {
+			const result = await translate({ sub: 'user-1', ...extraClaims });
+
+			expect(result.ok).toBe(true);
+			expect(expectOk(result).subIdentity).toBeUndefined();
+		});
+
+		it('reads the claim that the mapping names, not the default one', async () => {
+			const mapping = ClaimMappingSchema.parse({ subIdentity: 'sid' });
+			const claims = { sub: 'user-1', sid: 'from-sid', jti: 'from-jti' };
+
+			expect(expectOk(await translate(claims, mapping)).subIdentity).toBe('from-sid');
+		});
+
+		it('reads the claim with own-property semantics, not the prototype chain', async () => {
+			const claims: Record<string, unknown> = Object.assign(Object.create({ jti: 'inherited' }), {
+				sub: 'user-1',
+			});
+
+			expect(expectOk(await translate(claims)).subIdentity).toBeUndefined();
+		});
+
+		// A source that was cached before the field existed has no claim name to read.
+		it('is absent when the mapping has no sub-identity field', async () => {
+			const { subIdentity: _subIdentity, ...legacy } = DEFAULT_MAPPING;
+			const claims = { sub: 'user-1', jti: 'token-1', undefined: 'not-a-token-id' };
+
+			const identity = expectOk(await translate(claims, legacy as ClaimMapping));
+
+			expect(identity.subIdentity).toBeUndefined();
+		});
+	});
+
 	describe('assurance', () => {
 		it('is undefined when no assurance claim is present', async () => {
 			expect(expectOk(await translate({ sub: 'u' })).assurance).toBeUndefined();

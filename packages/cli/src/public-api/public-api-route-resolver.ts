@@ -16,7 +16,7 @@ import { ControllerRegistryMetadata } from '@n8n/decorators';
 import { Container } from '@n8n/di';
 import type { ApiKeyScope } from '@n8n/permissions';
 import { UnexpectedError } from '@n8n/errors';
-import type { ZodTypeAny } from 'zod';
+import type { ZodType } from 'zod';
 
 import type { RequestBodyHandler } from '@/public-api/media-types/request-body';
 import {
@@ -24,7 +24,7 @@ import {
 	REQUEST_BODY_HANDLERS,
 } from '@/public-api/media-types/request-body';
 
-export type ParamArg = { type: 'param'; key: string; schema?: ZodTypeAny };
+export type ParamArg = { type: 'param'; key: string; schema?: ZodType };
 export type BodyArg = {
 	type: 'body';
 	dto: ZodClass;
@@ -37,7 +37,7 @@ export type BodyArg = {
 type QueryArg = { type: 'query'; dto: ZodClass };
 
 /** A `ParamArg` whose `@Param` declared a schema, so its value is validated before the handler. */
-export type ValidatedParamArg = ParamArg & { schema: ZodTypeAny };
+export type ValidatedParamArg = ParamArg & { schema: ZodType };
 
 export type ResolvedRouteArg = ParamArg | BodyArg | QueryArg;
 

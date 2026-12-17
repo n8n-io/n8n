@@ -1,4 +1,5 @@
-export { Z, type ZodClass, type ZodArrayClass } from './zod-class';
+export { Z, type DtoParseParams, type ZodClass, type ZodArrayClass } from './zod-class';
+export { isoDateTime } from './schemas/iso-date-time.schema';
 export type * from './datetime';
 export * from './dto';
 export type * from './push';
@@ -528,8 +529,6 @@ export {
 	INSTANCE_AI_DRAFT_WORKFLOW_PREVIEW_ENABLED_VARIANT,
 	INSTANCE_AI_SETUP_PANEL_FLAG,
 	INSTANCE_AI_SETUP_PANEL_ENABLED_VARIANT,
-	INSTANCE_AI_CONCISE_STYLE_FLAG,
-	INSTANCE_AI_CONCISE_STYLE_ENABLED_VARIANT,
 	INSTANCE_AI_NODE_USAGE_FLAG,
 	NODE_VERSION_PICKER_FLAG,
 	INSTANCE_AI_EMPTY_PREFERENCES_NOTE_FLAG,
@@ -559,6 +558,7 @@ export {
 	instanceGatewayResourceDecisionSchema,
 	instanceAiSandboxProviderSchema,
 	instanceAiConnectionSchema,
+	INSTANCE_AI_LEGACY_MODEL_CONNECTION_NAME,
 	isInstanceAiSandboxProvider,
 	INSTANCE_AI_MODEL_CREDENTIAL_TYPES,
 	INSTANCE_AI_SEARCH_CREDENTIAL_TYPES,
@@ -663,6 +663,15 @@ export {
 	agentFeedbackToolInputSchema,
 	INSTANCE_AI_EVAL_SCENARIO_HINTS_MAX_LENGTH,
 } from './schemas/instance-ai.schema';
+export {
+	addInstanceAiEvalAgentUsage,
+	instanceAiEvalAgentSubAgentUsageSchema,
+	instanceAiEvalAgentTurnTimingSchema,
+	instanceAiEvalAgentUsageSchema,
+	type InstanceAiEvalAgentSubAgentUsage,
+	type InstanceAiEvalAgentTurnTiming,
+	type InstanceAiEvalAgentUsage,
+} from './schemas/instance-ai-eval-agent-usage.schema';
 
 export type {
 	InstanceAiPromptConfiguration,
@@ -798,6 +807,7 @@ export type {
 	InstanceAiProviderConnection,
 	InstanceAiSandboxProvider,
 	InstanceAiConnectionUpdate,
+	InstanceAiModelConnectionUpdate,
 	InstanceAiMcpConnectionResponse,
 	InstanceAiMcpConnectionFailureReason,
 	InstanceAiMcpConnectionToolResponse,
@@ -1228,6 +1238,7 @@ export {
 export type { InstanceAiEventLifecycle } from './schemas/instance-ai-event-lifecycle';
 export * from './inbox';
 export * from './model-priority';
+export * from './model-snapshot';
 
 export {
 	RsaPublicJwkSchema,
@@ -1265,6 +1276,7 @@ export {
 } from './schemas/scim-config.schema';
 export {
 	EXECUTION_LIMIT_MAX_EXECUTIONS_CEILING,
+	EXECUTION_LIMIT_NOMINAL_DAYS_PER_PERIOD,
 	EXECUTION_LIMIT_PERIOD_UNITS,
 	executionLimitMaxExecutionsSchema,
 	executionLimitPeriodUnitSchema,

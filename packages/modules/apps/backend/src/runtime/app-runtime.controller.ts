@@ -115,7 +115,7 @@ async function run(handler: RequestHandler, req: Request, res: Response) {
 }
 
 function parse<T>(
-	schema: { safeParse(value: unknown): z.SafeParseReturnType<unknown, T> },
+	schema: { safeParse(value: unknown): z.ZodSafeParseResult<T> },
 	value: unknown,
 	message: string,
 ): T {

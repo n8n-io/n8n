@@ -300,7 +300,10 @@ describe('NextCloud Node: file update', () => {
 
 		await expect(
 			run(buildExecuteFunctions({ file: byId('99'), newFileName: 'x.txt' }, request)),
-		).rejects.toThrow('No file has the ID 99');
+		).rejects.toMatchObject({
+			message: 'No file has the ID 99',
+			description: 'The file may be deleted, or the credential cannot see it.',
+		});
 		expect(calls().map((options) => options.method)).toEqual(['GET', 'SEARCH']);
 	});
 
@@ -408,7 +411,10 @@ describe('NextCloud Node: file update', () => {
 					request,
 				),
 			),
-		).rejects.toThrow('The file "/docs/missing.txt" does not exist');
+		).rejects.toMatchObject({
+			message: 'The file "/docs/missing.txt" does not exist',
+			description: 'Update changes only a file that exists. Use Upload to create a file.',
+		});
 		expect(calls().map((options) => options.method)).toEqual(['PROPFIND']);
 		expect([...files.keys()]).toEqual(['docs/notes.txt']);
 	});

@@ -1,10 +1,11 @@
 import '../../openapi-extend';
 
 import { z } from 'zod';
+import { isoDateTime } from '../../schemas/iso-date-time.schema';
 
 import { promotionDisplayNameSchema } from './promotion-common.dto';
 import { n8nIdSchema } from '../../schemas/id.schema';
-import { Z } from '../../zod-class';
+import { Z, type DtoParseParams } from '../../zod-class';
 import { publicApiPaginationSchema } from '../pagination/pagination.dto';
 
 export const promotionProviderTypeSchema = z.enum(['git', 'gitlab']);
@@ -135,7 +136,7 @@ const promotionSecretSchema = z.string().min(1);
 export const promotionGitSshKeyAuthInputSchema = z
 	.object({
 		authType: z.literal('ssh-key'),
-		keyType: promotionSshKeyTypeSchema.default('ed25519'),
+		keyType: promotionSshKeyTypeSchema.prefault('ed25519'),
 	})
 	.strict();
 
@@ -234,8 +235,8 @@ export class UpdatePromotionProviderDto implements UpdatePromotionProvider {
 		Object.assign(this, updatePromotionProviderSchema.parse(data));
 	}
 
-	static safeParse(data: unknown) {
-		return updatePromotionProviderSchema.safeParse(data);
+	static safeParse(data: unknown, params?: DtoParseParams) {
+		return updatePromotionProviderSchema.safeParse(data, params);
 	}
 
 	static parse(data: unknown) {
@@ -250,8 +251,8 @@ export const promotionProviderPublicSchema = z.object({
 	type: promotionProviderTypeSchema,
 	authType: promotionProviderAuthTypeSchema,
 	config: promotionProviderConfigSchema,
-	createdAt: z.string().datetime(),
-	updatedAt: z.string().datetime(),
+	createdAt: isoDateTime(),
+	updatedAt: isoDateTime(),
 });
 
 export class PromotionProviderPublicDto extends Z.class(promotionProviderPublicSchema.shape) {}

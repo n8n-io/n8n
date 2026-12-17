@@ -5,7 +5,7 @@ import type {
 	ServiceAccountResponse,
 	UpdateServiceAccountDto,
 } from '@n8n/api-types';
-import { EventService, loginIdOf, RoleService } from '@n8n/backend-services';
+import { EventService, loginOf, RoleService } from '@n8n/backend-services';
 import {
 	GLOBAL_MEMBER_ROLE,
 	type OperationContext,
@@ -78,7 +78,7 @@ export class ServiceAccountManagementService {
 			serviceAccountName: name,
 			role: role.slug,
 			clientId,
-			loginId: loginIdOf(ctx),
+			...loginOf(ctx),
 		});
 
 		return await this.get(serviceAccountId);
@@ -173,7 +173,7 @@ export class ServiceAccountManagementService {
 				changedFields,
 				...(changes.name !== undefined && { previousName: previous.details.name }),
 				...(changes.role && { previousRole: previous.role.slug, role: changes.role.slug }),
-				loginId: loginIdOf(ctx),
+				...loginOf(ctx),
 			});
 		}
 
@@ -209,7 +209,7 @@ export class ServiceAccountManagementService {
 			user: actor,
 			serviceAccountId: id,
 			serviceAccountName: account.details.name,
-			loginId: loginIdOf(ctx),
+			...loginOf(ctx),
 		});
 	}
 
@@ -234,7 +234,7 @@ export class ServiceAccountManagementService {
 				user: actor,
 				serviceAccountId: id,
 				serviceAccountName: account.details.name,
-				loginId: loginIdOf(ctx),
+				...loginOf(ctx),
 			});
 		}
 

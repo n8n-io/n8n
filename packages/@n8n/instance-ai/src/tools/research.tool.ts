@@ -52,7 +52,7 @@ const webSearchAction = z.object({
 		.int()
 		.min(1)
 		.max(20)
-		.default(5)
+		.prefault(5)
 		.optional()
 		.describe('Maximum number of results to return (default 5, max 20)'),
 	includeDomains: z
@@ -63,13 +63,13 @@ const webSearchAction = z.object({
 
 const fetchUrlAction = z.object({
 	action: z.literal('fetch-url').describe('Fetch a web page and extract its content as markdown'),
-	url: z.string().url().describe('URL of the page to fetch'),
+	url: z.url().describe('URL of the page to fetch'),
 	maxContentLength: z
 		.number()
 		.int()
 		.positive()
 		.max(100_000)
-		.default(DEFAULT_MAX_CONTENT_LENGTH)
+		.prefault(DEFAULT_MAX_CONTENT_LENGTH)
 		.optional()
 		.describe('Maximum content length in characters (default 30000)'),
 	offset: z

@@ -8,7 +8,7 @@
  * To run with real LLM calls, set ANTHROPIC_API_KEY.
  * Without keys, the runtime will throw on actual LLM calls.
  */
-import { z } from 'zod';
+import { z } from 'zod/v3';
 
 import { Agent, Guardrail, Memory, Tool, createDelegateSubAgentTool } from '../src';
 

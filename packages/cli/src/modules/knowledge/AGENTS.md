@@ -16,9 +16,20 @@
   `binary_data` rows in-transaction and delete external storage (disk/S3/Azure)
   post-commit. Collection moves and uploads lock the collection row on
   PostgreSQL and re-verify project ownership inside the deletion fence.
+- **Custom MCP server files:** `KnowledgeMcpServerFileService` serves the files
+  of custom MCP servers (table `knowledge_mcp_server_file`) without a sandbox.
+  The mcp-servers module checks the server and the user. A server delete is
+  soft, so no cascade runs: it calls `deleteAll`, which deletes the rows first
+  and the content after. Project and user deletes include these files.
 - **Disabled module:** when `N8N_DISABLED_MODULES=knowledge`, TypeORM omits
   knowledge entity metadata — guard any cross-module `KnowledgeFileRepository`
   access through `KnowledgeAvailabilityService`.
+- **Agents switch:** Collections are a Preview feature behind the "Enable
+  Agents" switch. `KnowledgeCollectionUsage.isAgentsEnabled()` reads the
+  database, because workers do not refresh the cached module settings. This
+  dependency is temporary. When knowledge has a consumer other than Agents,
+  remove the Agents check from `isCollectionsEnabled()`, `isAgentsEnabled` from
+  the contract, and the Agents part of `useCollectionsAvailability()`.
 - **Conventions:** import entities via `entities/index.ts`, log with
   `logger.scoped('knowledge')`, read `KNOWLEDGE_COLLECTIONS_FLAG` only through
   `KnowledgeAvailabilityService` / `useIsCollectionsEnabled`, and never mix

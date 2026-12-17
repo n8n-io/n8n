@@ -4,8 +4,16 @@
 
 /* eslint-disable @typescript-eslint/no-unsafe-call */
 import { Logger, isObjectLiteral } from '@n8n/backend-common';
+import {
+	httpStatusFromError,
+	isDnsFailure,
+	isHttpRequestError,
+	isTransportFailure,
+} from '@n8n/backend-network';
 import type { User } from '@n8n/db';
 import { Service } from '@n8n/di';
+import { AuthError, UserError } from '@n8n/errors';
+import { isRecord } from '@n8n/utils/is-record';
 import get from 'lodash/get';
 import { CredentialTestContext, ErrorReporter, ExecuteContext, RoutingNode } from 'n8n-core';
 import type {
@@ -35,6 +43,44 @@ import { createMockNodeTypes } from '../credentials/mock-node-types';
 import { CredentialsHelper } from '../credentials-helper';
 
 const { OAUTH2_CREDENTIAL_TEST_SUCCEEDED, OAUTH2_CREDENTIAL_TEST_FAILED } = RESPONSE_ERROR_MESSAGES;
+
+// Covers TLS/SSL, protocol, and remaining network error codes not included in
+// @n8n/backend-network's isTransportFailure / isDnsFailure sets.
+const TLS_OR_PROTOCOL_ERROR_CODE_RE =
+	/^(CERT_|DEPTH_ZERO_|SELF_SIGNED_|UNABLE_TO_VERIFY_|ERR_(TLS|SSL|NETWORK|SOCKET|BAD_REQUEST|BAD_RESPONSE)|EPROTO|EAI_|EADDR|HPE_)/;
+
+function isPositiveStatusCode(value: unknown): boolean {
+	const code = Number(value);
+	return Number.isFinite(code) && code > 0;
+}
+
+function isExpectedRequestError(error: unknown): boolean {
+	return (
+		error instanceof UserError ||
+		error instanceof AuthError ||
+		isHttpRequestError(error) ||
+		httpStatusFromError(error) !== undefined ||
+		(isRecord(error) &&
+			typeof error.code === 'string' &&
+			TLS_OR_PROTOCOL_ERROR_CODE_RE.test(error.code))
+	);
+}
+
+function isExpectedCredentialTestError(error: unknown): boolean {
+	// The transport and DNS guards already follow causes.
+	if (isExpectedRequestError(error) || isTransportFailure(error) || isDnsFailure(error)) {
+		return true;
+	}
+	// Stryker disable next-line ConditionalExpression: Non-null primitives also fall through without a routing status.
+	if (!isRecord(error)) return false;
+
+	const { cause, context, httpCode } = error;
+	return (
+		isExpectedRequestError(cause) ||
+		isPositiveStatusCode(httpCode) ||
+		(isRecord(context) && isRecord(context.data) && isPositiveStatusCode(context.data.status))
+	);
+}
 
 /** Auth-probe green verdict: states what a 2xx proves without claiming the
  *  key was verified — some services answer 2xx regardless of the credential. */
@@ -553,7 +599,9 @@ export class CredentialsTester {
 			await workflow.expression.acquireIsolate();
 			response = await routingNode.runNode();
 		} catch (error) {
-			this.errorReporter.error(error);
+			if (!isExpectedCredentialTestError(error)) {
+				this.errorReporter.error(error);
+			}
 			if (verdict === 'authProbe') {
 				return this.resolveAuthProbeVerdict(error, acceptedStatusCodes);
 			}

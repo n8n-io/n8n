@@ -222,7 +222,7 @@ describe('TELEMETRY_EVENT', () => {
 			model: null,
 			tool_types: [],
 			has_published_version: false,
-			event_version: '2',
+			event_version: '3',
 		};
 		const changedSettings = [
 			'monthly_budget',

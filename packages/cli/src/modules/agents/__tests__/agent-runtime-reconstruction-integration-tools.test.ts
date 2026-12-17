@@ -22,6 +22,7 @@ import type { CustomFetch, HttpTransport, OutboundHttp } from '@n8n/backend-netw
 import { mockLogger } from '@n8n/backend-test-utils';
 import type { AiConfig, GlobalConfig } from '@n8n/config';
 import type {
+	CredentialsRepository,
 	AgentExecutionStatisticsRepository,
 	ServiceAccountRepository,
 	TransactionRunner,
@@ -34,6 +35,7 @@ import type {
 } from '@n8n/db';
 import { Container } from '@n8n/di';
 import { mock } from 'vitest-mock-extended';
+import type { InstanceSettings } from 'n8n-core';
 
 import type { N8nChatFlagService } from '../integrations/platforms/n8n-chat/n8n-chat-flag.service';
 import type { AgentsSettingsService } from '../agents-settings.service';
@@ -418,6 +420,8 @@ describe('AgentRuntimeReconstructionService integration tools', () => {
 			mock<AgentPublishHistoryRepository>(),
 			makeKnowledgeAvailabilityService(),
 			skillVersionTelemetry,
+			mock<InstanceSettings>(),
+			mock<CredentialsRepository>(),
 		);
 		agentTestChatService = new AgentTestChatService(n8nMemory, mock<AgentChatAttachmentService>());
 		agentsService = new AgentsService(

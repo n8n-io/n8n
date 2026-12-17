@@ -40,10 +40,7 @@ import type { ToolConnectionStatus } from '@/features/shared/toolsConnection/typ
 import { isBrowserUseSupportedOnDevice } from './utils/browserUseSupport';
 import { isInstanceAiEnvManagedSwitch, type InstanceAiEnvManagedSwitch } from './constants';
 import { useInstanceAiSetupPanelExperiment } from '@/experiments/instanceAiSetupPanel/useInstanceAiSetupPanelExperiment';
-import {
-	INSTANCE_AI_ASSISTANT_AGENT_EXPERIMENT,
-	MODEL_TRAINING_OPT_OUT_EXPERIMENT,
-} from '@/app/constants/experiments';
+import { MODEL_TRAINING_OPT_OUT_EXPERIMENT } from '@/app/constants/experiments';
 import { usePostHog } from '@/app/stores/posthog.store';
 
 export const useInstanceAiSettingsStore = defineStore('instanceAiSettings', () => {
@@ -93,17 +90,11 @@ export const useInstanceAiSettingsStore = defineStore('instanceAiSettings', () =
 	const isSandboxEnabled = computed(
 		() => settingsStore.moduleSettings?.['instance-ai']?.sandboxEnabled === true,
 	);
-	/** The instance runs the n8n Assistant agent, so its threads show and open. */
+	/** The backend registered the Assistant agent for new and existing agent threads. */
 	const isAssistantAgentEnabled = computed(
 		() =>
 			!isInstanceAiDisabled.value &&
 			settingsStore.moduleSettings?.['instance-ai']?.assistantAgentEnabled === true,
-	);
-	/** New threads of this user run on the n8n Assistant agent of the agents runtime. */
-	const newThreadsUseAssistantAgent = computed(
-		() =>
-			isAssistantAgentEnabled.value &&
-			posthogStore.isFeatureEnabled(INSTANCE_AI_ASSISTANT_AGENT_EXPERIMENT.name),
 	);
 	/** Assistant traces reach n8n through the proxy, so the instance can opt out of model training. */
 	const isModelTrainingOptOutAvailable = computed(
@@ -553,7 +544,6 @@ export const useInstanceAiSettingsStore = defineStore('instanceAiSettings', () =
 		isSandboxEnabled,
 		isWorkflowBuilderAvailable,
 		isAssistantAgentEnabled,
-		newThreadsUseAssistantAgent,
 		isInstanceAiSetupPanelEnabled,
 		isCloudManaged,
 		startBrowserPushListener,

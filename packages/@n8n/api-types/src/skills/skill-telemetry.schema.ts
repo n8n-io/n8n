@@ -29,7 +29,7 @@ export const skillAddEntryPointSchema = z.enum([
 /** Request metadata only. Never stored with a skill or a source. */
 export const skillTelemetryContextSchema = z.object({
 	navigation_source: skillNavigationSourceSchema,
-	flow_id: z.string().uuid(),
+	flow_id: z.guid(),
 	add_entry_point: skillAddEntryPointSchema.optional(),
 	catalog_skill_id: z
 		.string()

@@ -203,9 +203,9 @@ export class AgentEvaluationService {
 	async evalBackgroundJobs(threadId: string): Promise<AgentEvaluationBackgroundJobs> {
 		// Settles orphaned rows first, so a lost run does not look like a running job.
 		const jobs = await this.backgroundJobs.listForThread(threadId);
-		const unreceived = (await this.backgroundJobRepository.findWakeableUnconsumed(threadId)).filter(
-			(job) => job.status !== 'suspended',
-		);
+		const unreceived = (
+			await this.backgroundJobRepository.findWakeableUnconsumed(threadId, {})
+		).filter((job) => job.status !== 'suspended');
 		return {
 			running: jobs.filter((job) => job.status === 'running').length,
 			awaitingApproval: jobs.filter((job) => job.status === 'suspended').length,

@@ -267,6 +267,30 @@ describe('LoadNodesAndCredentials', () => {
 		);
 	});
 
+	describe('getPackageCredentialTypes', () => {
+		let instance: LoadNodesAndCredentials;
+
+		beforeEach(() => {
+			instance = new LoadNodesAndCredentials(mock(), mock(), mock(), mock(), mock(), mock());
+			instance.loaders.package1 = mock<DirectoryLoader>({
+				known: {
+					nodes: {},
+					credentials: {
+						exampleApi: { className: 'ExampleApi', sourcePath: 'ExampleApi.credentials.js' },
+					},
+				},
+			});
+		});
+
+		it('should return the credential types the package ships', () => {
+			expect(instance.getPackageCredentialTypes('package1')).toEqual(['exampleApi']);
+		});
+
+		it('should return an empty list for a package without a loader', () => {
+			expect(instance.getPackageCredentialTypes('unknownPackage')).toEqual([]);
+		});
+	});
+
 	describe('resolveSchema', () => {
 		let instance: LoadNodesAndCredentials;
 
