@@ -41,8 +41,13 @@ const submitting = ref(false);
 const timeZone = Intl.DateTimeFormat().resolvedOptions().timeZone;
 
 const expiryDate = computed(() => (expiry.value ? new Date(expiry.value) : null));
+/**
+ * The time of the last check. `Date.now()` is not reactive, so the submit sets it again:
+ * a time that was in the future when the admin chose it can be in the past at submit.
+ */
+const now = ref(Date.now());
 const expiryInPast = computed(
-	() => expiryDate.value !== null && expiryDate.value.getTime() <= Date.now(),
+	() => expiryDate.value !== null && expiryDate.value.getTime() <= now.value,
 );
 /** Shown after a submit without a name. The form validates on submit, not by disabling it. */
 const nameError = ref<string | null>(null);
@@ -67,6 +72,10 @@ watch(name, () => {
 	nameError.value = null;
 });
 
+watch(expiry, () => {
+	now.value = Date.now();
+});
+
 async function onSubmit() {
 	if (submitting.value) return;
 	if (!name.value.trim()) {
@@ -74,6 +83,7 @@ async function onSubmit() {
 		nameInput.value?.focus();
 		return;
 	}
+	now.value = Date.now();
 	expiryIncomplete.value = expiryInput.value?.validity.badInput ?? false;
 	if (expiryInvalid.value) {
 		expiryInput.value?.focus();
@@ -112,7 +122,9 @@ async function onSubmit() {
 			</N8nDialogTitle>
 		</N8nDialogHeader>
 		<N8nDialogBody>
-			<form :class="$style.form" @submit.prevent="onSubmit">
+			<!-- The submit button is in the footer, outside the form, so it names the form. Without a
+				submit button, Enter does not submit a form that has two text fields. -->
+			<form id="generate-client-secret-form" :class="$style.form" @submit.prevent="onSubmit">
 				<N8nCallout v-if="props.disabled" theme="info">
 					{{ i18n.baseText('settings.serviceAccounts.generateDialog.disabledNotice') }}
 				</N8nCallout>
@@ -189,8 +201,9 @@ async function onSubmit() {
 			<N8nButton
 				:label="i18n.baseText('settings.serviceAccounts.generateDialog.submit')"
 				:loading="submitting"
+				type="submit"
+				form="generate-client-secret-form"
 				data-test-id="generate-client-secret-submit"
-				@click="onSubmit"
 			/>
 		</N8nDialogFooter>
 	</N8nDialog>

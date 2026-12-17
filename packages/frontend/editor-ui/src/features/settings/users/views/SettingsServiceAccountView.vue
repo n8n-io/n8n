@@ -43,6 +43,8 @@ const credentialsLoaded = ref(false);
 const credentialsFailed = ref(false);
 const generateOpen = ref(false);
 const generated = ref<ServiceAccountCredentialCreatedResponse | null>(null);
+/** True after the account failed to load. Without it, the page would stay empty. */
+const accountFailed = ref(false);
 
 function goBack() {
 	void router.push({ name: VIEWS.USERS_SETTINGS, query: { tab: 'service' } });
@@ -60,6 +62,7 @@ async function loadCredentials() {
 }
 
 async function load() {
+	accountFailed.value = false;
 	try {
 		const [loaded] = await Promise.all([
 			getServiceAccount(rootStore.restApiContext, id.value),
@@ -68,6 +71,7 @@ async function load() {
 		account.value = loaded;
 		documentTitle.set(loaded.name);
 	} catch (error) {
+		accountFailed.value = true;
 		showError(error, i18n.baseText('settings.serviceAccounts.detail.loadError'));
 	}
 }
@@ -87,7 +91,16 @@ onMounted(load);
 		data-test-id="service-account-page"
 		@back="goBack"
 	>
-		<template v-if="account">
+		<N8nEmptyState
+			v-if="accountFailed"
+			:icon="{ type: 'icon', value: 'triangle-alert' }"
+			:heading="i18n.baseText('settings.serviceAccounts.detail.loadError')"
+			:description="i18n.baseText('settings.serviceAccounts.detail.loadError.description')"
+			:button-text="i18n.baseText('settings.serviceAccounts.secrets.retry')"
+			data-test-id="service-account-load-error"
+			@click:button="load"
+		/>
+		<template v-else-if="account">
 			<N8nSettingsPageHeader
 				:title="account.name"
 				:description="account.description ?? undefined"

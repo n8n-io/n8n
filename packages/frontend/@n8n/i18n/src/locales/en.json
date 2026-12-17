@@ -6494,6 +6494,7 @@
 	"settings.serviceAccounts.search.noResults": "No service accounts match your search.",
 	"settings.serviceAccounts.detail.back": "Back to Service accounts",
 	"settings.serviceAccounts.detail.loadError": "Couldn’t load the service account",
+	"settings.serviceAccounts.detail.loadError.description": "Someone may have deleted it, or the connection failed. Try again, or go back to the list.",
 	"settings.serviceAccounts.secrets.title": "Client secrets",
 	"settings.serviceAccounts.secrets.clientId": "Client ID",
 	"settings.serviceAccounts.secrets.generate": "Generate client secret",

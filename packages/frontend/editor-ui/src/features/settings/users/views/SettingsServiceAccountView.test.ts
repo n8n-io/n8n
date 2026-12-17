@@ -183,4 +183,17 @@ describe('SettingsServiceAccountView', () => {
 		);
 		expect(screen.queryByRole('heading', { level: 1 })).not.toBeInTheDocument();
 	});
+
+	it('offers a retry when the account cannot load, and shows the account after it', async () => {
+		api.getServiceAccount.mockRejectedValueOnce(new Error('network'));
+		renderComponent();
+
+		expect(await screen.findByTestId('service-account-load-error')).toBeInTheDocument();
+		await userEvent.click(screen.getByRole('button', { name: 'Retry' }));
+
+		expect(
+			await screen.findByRole('heading', { level: 1, name: 'Deploy bot' }),
+		).toBeInTheDocument();
+		expect(screen.queryByTestId('service-account-load-error')).not.toBeInTheDocument();
+	});
 });

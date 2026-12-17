@@ -98,6 +98,38 @@ describe('GenerateClientSecretDialog', () => {
 		);
 	});
 
+	// The browser submits on Enter only if the form has a submit button. The button is in the
+	// footer, outside the form, so it must belong to the form through its `form` attribute.
+	// (user-event looks for a submit button only inside the form, so it cannot test Enter here.)
+	it('has a submit button that belongs to the form, so that Enter submits', () => {
+		renderComponent();
+
+		const submit = screen.getByTestId('generate-client-secret-submit');
+		const nameInput = screen.getByPlaceholderText('Production releases');
+		expect(submit).toHaveAttribute('type', 'submit');
+		expect((submit as HTMLButtonElement).form).not.toBeNull();
+		expect((submit as HTMLButtonElement).form).toBe((nameInput as HTMLInputElement).form);
+	});
+
+	it('refuses an expiry that passed after the admin chose it', async () => {
+		vi.useFakeTimers({ toFake: ['Date'] });
+		try {
+			renderComponent();
+			const expiry = new Date(Date.now() + 60_000);
+			await userEvent.type(screen.getByPlaceholderText('Production releases'), 'Soon');
+			await fireEvent.update(screen.getByTestId('client-secret-expiry'), localDateTime(expiry));
+			expect(screen.queryByText('Choose a date and time in the future')).not.toBeInTheDocument();
+
+			vi.setSystemTime(Date.now() + 120_000);
+			await userEvent.click(screen.getByTestId('generate-client-secret-submit'));
+
+			expect(screen.getByText('Choose a date and time in the future')).toBeInTheDocument();
+			expect(api.createServiceAccountCredential).not.toHaveBeenCalled();
+		} finally {
+			vi.useRealTimers();
+		}
+	});
+
 	it('refuses an expiry in the past', async () => {
 		renderComponent();
 
