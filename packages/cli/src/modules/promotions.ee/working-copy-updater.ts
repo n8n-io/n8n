@@ -10,7 +10,12 @@ import { z } from 'zod/v3';
 
 import { BadRequestError, InternalServerError, UserError } from '@n8n/errors';
 import { readWorkflowMetadataFile } from '@/modules/n8n-packages';
-import { entityIdOfSegment, PACKAGE_ENTITY_LAYOUT } from '@/modules/n8n-packages/io/manifest-entry';
+import {
+	entityIdOfSegment,
+	PACKAGE_ENTITY_LAYOUT,
+	workflowMetadataFilePath,
+} from '@/modules/n8n-packages/io/manifest-entry';
+import { PackageImportConfig } from '@/modules/n8n-packages/n8n-packages.config';
 import { MANIFEST_FILE } from '@/modules/n8n-packages/spec/constants';
 import type { ManifestEntry, PackageManifest } from '@/modules/n8n-packages/spec/manifest.schema';
 
@@ -79,6 +84,7 @@ export class WorkingCopyUpdater {
 	constructor(
 		private readonly instanceSettings: InstanceSettings,
 		private readonly logger: Logger,
+		private readonly packageImportConfig: PackageImportConfig,
 	) {
 		this.logger = this.logger.scoped('promotions');
 	}
@@ -361,7 +367,8 @@ export class WorkingCopyUpdater {
 	/**
 	 * The derive of the pushed slice checks the metadata file of each workflow of the project,
 	 * after the write. Apply reads the file of every workflow. A damaged file of another project
-	 * would pass this push and fail the next Apply, so check those files before the write.
+	 * would pass this push and fail the next Apply, so check those files before the write. The
+	 * workflows come from the `workflow.json` files of the branch, not from `manifest.json`.
 	 */
 	private async assertMetadataOfOtherProjects(
 		exportFolder: string,
@@ -377,12 +384,26 @@ export class WorkingCopyUpdater {
 		const base = await this.resolveContained(exportFolder, '.');
 		const source = { readFile: async (file: string) => await fs.readFile(path.join(base, file)) };
 		for (const { target } of others) {
+			await this.assertWithinEntryLimit(base, workflowMetadataFilePath(target));
 			try {
 				await readWorkflowMetadataFile(source, target);
 			} catch (error) {
 				if (error instanceof UserError) throw new BadRequestError(error.message);
 				throw error;
 			}
+		}
+	}
+
+	/**
+	 * Apply refuses a file above the per-file import limit before it reads it, with this message.
+	 * A missing file passes here, so the metadata read names it as missing.
+	 */
+	private async assertWithinEntryLimit(base: string, entryPath: string): Promise<void> {
+		const stats = await fs.lstat(path.join(base, entryPath)).catch(() => null);
+		if (stats && stats.size > this.packageImportConfig.maxEntryBytes) {
+			throw new BadRequestError(
+				`Package entry "${entryPath}" exceeds the maximum allowed uncompressed size per entry`,
+			);
 		}
 	}
 

@@ -275,7 +275,7 @@ beforeEach(async () => {
 		workingDirectory,
 		checkoutCleanup,
 		Container.get(PromotionEnvironmentLockService),
-		new WorkingCopyUpdater(instanceSettings, logger),
+		new WorkingCopyUpdater(instanceSettings, logger, Container.get(PackageImportConfig)),
 		gitService,
 		projectRepository,
 		Container.get(SharedWorkflowRepository),

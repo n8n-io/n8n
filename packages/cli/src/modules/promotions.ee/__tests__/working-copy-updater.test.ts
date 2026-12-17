@@ -26,6 +26,7 @@ vi.mock('node:fs/promises', async (importOriginal) => {
 	};
 });
 
+import type { PackageImportConfig } from '@/modules/n8n-packages/n8n-packages.config';
 import type { PackageManifest } from '@/modules/n8n-packages/spec/manifest.schema';
 import { packageManifestSchema } from '@/modules/n8n-packages/spec/manifest.schema';
 import { serializedSkillSchema } from '@/modules/n8n-packages/spec/serialized/skill.schema';
@@ -106,10 +107,13 @@ describe('WorkingCopyUpdater', () => {
 	let root: string;
 	let exportFolder: string;
 	let stagingFolder: string;
-	const updater = new WorkingCopyUpdater(
-		mock<InstanceSettings>({ instanceId: 'inst-1' }),
-		mockLogger(),
-	);
+	const updaterWithEntryLimit = (maxEntryBytes: number) =>
+		new WorkingCopyUpdater(
+			mock<InstanceSettings>({ instanceId: 'inst-1' }),
+			mockLogger(),
+			mock<PackageImportConfig>({ maxEntryBytes }),
+		);
+	const updater = updaterWithEntryLimit(5 * 1024 * 1024);
 
 	const writeTree = async (base: string, files: Record<string, string>) => {
 		for (const [filePath, content] of Object.entries(files)) {
@@ -569,6 +573,37 @@ describe('WorkingCopyUpdater', () => {
 				expect(await readExported('projects/alpha/workflows/w1/workflow.json')).toBe(
 					workflowFile('w1'),
 				);
+			});
+
+			describe('above the per-file import limit', () => {
+				const metadataPath = `${betaWorkflow}/workflow-metadata.json`;
+				// Not valid JSON, so a read before the size check would fail with another message.
+				const oversized = 'x'.repeat(65);
+
+				it('refuses the push before it reads the file, and names the file', async () => {
+					await writeBranch({ [metadataPath]: oversized });
+
+					const push = updaterWithEntryLimit(64).assertSelectionFitsBranch(
+						exportFolder,
+						selection({ workflowIds: ['w1'] }),
+					);
+
+					await expect(push).rejects.toThrow(BadRequestError);
+					await expect(push).rejects.toThrow(
+						`Package entry "${metadataPath}" exceeds the maximum allowed uncompressed size per entry`,
+					);
+				});
+
+				it('accepts a file at the limit', async () => {
+					await writeBranch({ [metadataPath]: metadataFile });
+
+					await expect(
+						updaterWithEntryLimit(Buffer.byteLength(metadataFile)).assertSelectionFitsBranch(
+							exportFolder,
+							selection({ workflowIds: ['w1'] }),
+						),
+					).resolves.toBeDefined();
+				});
 			});
 
 			it('leaves the files of the pushed project to the check after the write', async () => {

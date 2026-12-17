@@ -332,6 +332,7 @@ describe('PromotionsService', () => {
 			new WorkingCopyUpdater(
 				mock<InstanceSettings>({ n8nFolder, instanceId: 'inst-test' }),
 				logger,
+				packageImportConfig,
 			),
 			gitService,
 			projectRepository,
