@@ -25,6 +25,20 @@ describe('DomainAccessTracker', () => {
 			expect(tracker.isHostAllowed('evil-site.com')).toBe(false);
 			expect(tracker.isHostAllowed('example.com')).toBe(false);
 		});
+
+		it('uses the given trusted domains instead of the built-in list', () => {
+			const tracker = createDomainAccessTracker({ trustedDomains: new Set(['example.com']) });
+			expect(tracker.isHostAllowed('docs.example.com')).toBe(true);
+			expect(tracker.isHostAllowed('docs.n8n.io')).toBe(false);
+		});
+
+		it('trusts no domain when the trusted domains are empty', async () => {
+			const tracker = createDomainAccessTracker({ trustedDomains: new Set() });
+			expect(tracker.isHostAllowed('docs.n8n.io')).toBe(false);
+
+			await tracker.approveDomain('docs.n8n.io');
+			expect(tracker.isHostAllowed('docs.n8n.io')).toBe(true);
+		});
 	});
 
 	describe('persistent approvals', () => {

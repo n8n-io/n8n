@@ -11,7 +11,8 @@ import { usePrefetchModals } from '@/app/composables/usePrefetchModals';
 import { useProjectPages } from '@/features/collaboration/projects/composables/useProjectPages';
 import { useTelemetry } from '@n8n/composables/useTelemetry';
 import { CREDENTIAL_EDIT_MODAL_KEY, CREDENTIAL_SELECT_MODAL_KEY } from '../credentials.constants';
-import { EnterpriseEditionFeature, VIEWS } from '@/app/constants';
+import { EnterpriseEditionFeature } from '@/app/constants';
+import { VIEWS } from '@n8n/frontend-constants/views';
 import { InsightsSummary, useInsightsStore } from '@n8n/frontend-module-insights';
 import { useExternalSecretsStore } from '@/features/integrations/externalSecrets.ee/externalSecrets.ee.store';
 import { useNodeTypesStore } from '@/app/stores/nodeTypes.store';
@@ -44,7 +45,8 @@ import {
 	type CredentialTypeUsabilityReason,
 } from '../composables/useCredentialTypeUsability';
 
-import { N8nCheckbox, N8nInputLabel, N8nOption, N8nSelect } from '@n8n/design-system';
+import { N8nCheckbox, N8nInputLabel } from '@n8n/design-system';
+import { N8nOption, N8nSelect } from '@n8n/design-system/legacy';
 const props = defineProps<{
 	credentialId?: string;
 }>();

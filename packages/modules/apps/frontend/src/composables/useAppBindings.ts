@@ -28,7 +28,17 @@ export function useAppBindings(app: MaybeRefOrGetter<AppResponse>) {
 	const loading = ref(false);
 	const loaded = ref(false);
 	let versionId = toValue(app).draftVersionId;
-	let pendingSave = Promise.resolve();
+	// Loads and saves run one at a time, so an older response never overwrites a newer one.
+	let queue = Promise.resolve();
+
+	async function enqueue<T>(task: () => Promise<T>) {
+		const result = queue.then(task);
+		queue = result.then(
+			() => undefined,
+			() => undefined,
+		);
+		return await result;
+	}
 
 	const warningsByKey = computed(
 		() => new Map(warnings.value.map((warning) => [warning.key, warning])),
@@ -41,7 +51,7 @@ export function useAppBindings(app: MaybeRefOrGetter<AppResponse>) {
 		loaded.value = true;
 	}
 
-	async function load() {
+	async function fetchBindings() {
 		const { projectId, id } = toValue(app);
 		loading.value = true;
 		try {
@@ -70,18 +80,20 @@ export function useAppBindings(app: MaybeRefOrGetter<AppResponse>) {
 			return response;
 		} catch (error) {
 			toast.showError(error, i18n.baseText('apps.configure.connections.saveError'));
-			if (error instanceof ResponseError && error.httpStatusCode === 409) await load();
+			if (error instanceof ResponseError && error.httpStatusCode === 409) await fetchBindings();
 			return undefined;
 		}
 	}
 
+	async function load() {
+		return await enqueue(fetchBindings);
+	}
+
 	async function save(update: (current: AppBinding[]) => AppBinding[]) {
-		const result = pendingSave.then(async () => {
-			if (!loaded.value && !(await load())) return undefined;
+		return await enqueue(async () => {
+			if (!loaded.value && !(await fetchBindings())) return undefined;
 			return await change(update(bindings.value.map(toAppBinding)));
 		});
-		pendingSave = result.then(() => undefined);
-		return await result;
 	}
 
 	return { bindings, warningsByKey, loading, loaded, load, save };

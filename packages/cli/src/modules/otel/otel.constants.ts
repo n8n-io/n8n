@@ -71,4 +71,13 @@ export const ATTR = {
 	CONTINUATION_REASON: 'n8n.continuation.reason',
 } as const;
 
+export const NODE_TERMINATION_REASON = {
+	workflowCancelled: 'workflow_cancelled',
+	workflowCrashed: 'workflow_crashed',
+	replacedByConcurrentRun: 'replaced_by_concurrent_run',
+} as const;
+
+export type NodeTerminationReason =
+	(typeof NODE_TERMINATION_REASON)[keyof typeof NODE_TERMINATION_REASON];
+
 export const BUILT_IN_ATTRIBUTE_KEYS: ReadonlySet<string> = new Set(Object.values(ATTR));

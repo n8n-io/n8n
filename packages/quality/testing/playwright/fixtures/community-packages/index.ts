@@ -33,7 +33,7 @@ export const test = base.extend<
 	Pick<Fixtures, 'publishedPackages'>
 >({
 	publishedPackages: [
-		async ({ sut: { stack } }, use) => {
+		async ({ environment: { stack } }, use) => {
 			if (stack) {
 				for (const pkg of PUBLISHED_PACKAGES) {
 					await stack.services.npmRegistry.publishDirectory(pkg.directory);

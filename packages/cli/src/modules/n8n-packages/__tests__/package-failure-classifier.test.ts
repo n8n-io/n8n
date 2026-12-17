@@ -7,6 +7,7 @@ import {
 	UserError,
 } from '@n8n/errors';
 
+import { SkillImportFailedError } from '../engine/import-blocked.error';
 import {
 	PackageEntityAccessDeniedError,
 	PackageEntityNotFoundError,
@@ -40,6 +41,21 @@ describe('classifyPackageFailure', () => {
 		['plain UserError', new UserError('x'), 'entity-not-found'],
 		['unexpected error', new Error('boom'), 'validation'],
 		['non-error thrown value', 'not an error object', 'validation'],
+		[
+			'saved Skills and forbidden operation',
+			new SkillImportFailedError(new ForbiddenError('x'), []),
+			'access-denied',
+		],
+		[
+			'saved Skills and missing resource',
+			new SkillImportFailedError(new NotFoundError('x'), []),
+			'entity-not-found',
+		],
+		[
+			'saved Skills and blocked operation',
+			new SkillImportFailedError(new ConflictError('x'), []),
+			'blocked',
+		],
 	])('%s -> %s', (_label, error, expectedReason) => {
 		expect(classifyPackageFailure(error)).toBe(expectedReason);
 	});

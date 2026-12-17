@@ -5,6 +5,7 @@ import {
 	handleErrorsGetReview,
 	handleErrorsReplyToReview,
 	handlePagination,
+	ignoreHttpStatusErrorsConfig,
 	reviewPresend,
 	reviewReplyPresend,
 	reviewsPresend,
@@ -28,7 +29,7 @@ export const reviewOperations: INodeProperties[] = [
 					send: { preSend: [reviewReplyPresend] },
 					request: {
 						method: 'DELETE',
-						ignoreHttpStatusErrors: true,
+						ignoreHttpStatusErrors: ignoreHttpStatusErrorsConfig,
 					},
 					output: {
 						postReceive: [handleErrorsDeleteReply],
@@ -44,7 +45,7 @@ export const reviewOperations: INodeProperties[] = [
 					send: { preSend: [reviewPresend] },
 					request: {
 						method: 'GET',
-						ignoreHttpStatusErrors: true,
+						ignoreHttpStatusErrors: ignoreHttpStatusErrorsConfig,
 					},
 
 					output: {
@@ -78,7 +79,7 @@ export const reviewOperations: INodeProperties[] = [
 					send: { preSend: [reviewReplyPresend] },
 					request: {
 						method: 'PUT',
-						ignoreHttpStatusErrors: true,
+						ignoreHttpStatusErrors: ignoreHttpStatusErrorsConfig,
 					},
 					output: {
 						postReceive: [handleErrorsReplyToReview],

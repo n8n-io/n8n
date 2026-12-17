@@ -1293,7 +1293,13 @@ function formatTerminalPerTestCase(
 			for (const ea of tc.buildExpectations) {
 				const er = ea.runs[0];
 				if (!er) continue;
-				const status = er.incomplete ? 'SKIP' : er.pass ? 'PASS' : 'FAIL';
+				const status = er.notTested
+					? 'NOT TESTED'
+					: er.incomplete
+						? 'SKIP'
+						: er.pass
+							? 'PASS'
+							: 'FAIL';
 				lines.push(TERMINAL_INDENT + `  ${status}  expectation: ${ea.expectation.slice(0, 80)}`);
 				if (status === 'FAIL') {
 					lines.push(TERMINAL_INDENT + `        ${er.reason.slice(0, 200)}`);
@@ -1301,8 +1307,31 @@ function formatTerminalPerTestCase(
 			}
 		}
 	}
+	if (totalRuns > 1) lines.push(...formatTerminalNotTested(testCases, nameOf));
 	lines.push('');
 	return lines;
+}
+
+/** Expectations whose condition did not occur in some trials. They are out of the
+ *  pass rate, so list them: one that is never tested can hide a regression. */
+function formatTerminalNotTested(
+	testCases: TestCaseAggregation[],
+	nameOf: (tc: TestCaseAggregation, max: number) => string,
+): string[] {
+	const rows = testCases.flatMap((tc) =>
+		tc.buildExpectations
+			.filter((ea) => ea.notTestedCount > 0)
+			.map(
+				(ea) =>
+					`  not tested ${String(ea.notTestedCount)}/${String(ea.runs.length)}  ${nameOf(tc, 40)} :: ${ea.expectation.slice(0, 80)}`,
+			),
+	);
+	if (rows.length === 0) return [];
+	return [
+		'',
+		TERMINAL_INDENT + 'Not tested (condition did not occur):',
+		...rows.map((row) => TERMINAL_INDENT + row),
+	];
 }
 
 function formatTerminalUnitTable(units: EvaluationUnitComparison[], withPValue: boolean): string {

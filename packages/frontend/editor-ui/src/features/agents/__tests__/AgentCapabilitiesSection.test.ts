@@ -182,6 +182,7 @@ function makeAgent(overrides: Partial<AgentResource> = {}): AgentResource {
 		project: null,
 		resourceType: 'agent',
 		availableInMCP: false,
+		collectTraces: false,
 		isArchived: false,
 		createdAt: '2026-01-01T00:00:00.000Z',
 		updatedAt: '2026-01-01T00:00:00.000Z',
@@ -222,6 +223,25 @@ describe('AgentCapabilitiesSection', () => {
 		refreshProjectAgentsSpy.mockImplementation(async () => projectAgentsListRef.value ?? []);
 		integrationsCatalogRef.value = [];
 		canCreateAgentRef.value = true;
+	});
+
+	it('shows row descriptions in the default variant', () => {
+		const wrapper = mountSection([], {}, null, [], [], { sections: ['tools', 'skills'] });
+
+		expect(wrapper.text()).toContain('agents.builder.capabilities.tools.description');
+		expect(wrapper.text()).toContain('agents.builder.skills.description');
+	});
+
+	it('hides row descriptions in the chip row variant', () => {
+		const wrapper = mountSection([], {}, null, [], [], {
+			sections: ['tools', 'skills'],
+			rowVariant: 'chipRow',
+		});
+
+		expect(wrapper.text()).not.toContain('agents.builder.capabilities.tools.description');
+		expect(wrapper.text()).not.toContain('agents.builder.skills.description');
+		expect(wrapper.find('[data-testid="agent-capabilities-add-tool"]').exists()).toBe(true);
+		expect(wrapper.find('[data-testid="agent-capabilities-add-skill"]').exists()).toBe(true);
 	});
 
 	it('renders web search and forwards its config updates', () => {
@@ -299,10 +319,7 @@ describe('AgentCapabilitiesSection', () => {
 		);
 		await flushPromises();
 
-		await wrapper.get('[data-testid="agent-capabilities-skill-row"]').trigger('contextmenu');
-		await userEvent.click(
-			await screen.findByRole('menuitem', { name: 'agents.builder.contextMenu.remove' }),
-		);
+		await wrapper.get('[data-testid="agent-capabilities-skill-row-remove"]').trigger('click');
 		expect(wrapper.emitted('remove-skill')).toEqual([['skill-1']]);
 		expect(wrapper.emitted('open-skill')).toBeUndefined();
 
@@ -411,13 +428,10 @@ describe('AgentCapabilitiesSection', () => {
 		expect(skill.attributes('aria-description')).toBeUndefined();
 		await skill.trigger('click');
 		expect(wrapper.emitted('open-skill')).toEqual([['skill-1']]);
-		// A skill has no on/off toggle: its menu only removes it.
+		// A skill has no on/off toggle and no menu: its x removes it.
 		await skill.trigger('contextmenu');
-		await screen.findByRole('menuitem', { name: 'agents.builder.contextMenu.remove' });
-		expect(
-			screen.queryByRole('menuitem', { name: 'agents.builder.contextMenu.activate' }),
-		).not.toBeInTheDocument();
-		await userEvent.keyboard('{Escape}');
+		await flushPromises();
+		expect(screen.queryAllByRole('menuitem')).toEqual([]);
 
 		const subAgent = wrapper.findAll('[data-testid="agent-capabilities-sub-agent-row"]')[0];
 		expect(subAgent.attributes('aria-description')).toBe('agents.builder.capabilities.deactivated');
@@ -1597,6 +1611,51 @@ describe('AgentCapabilitiesSection', () => {
 			await wrapper.find('[data-testid="agent-capabilities-add-workflow"]').trigger('click');
 
 			expect(wrapper.emitted('add-tool')).toEqual([['tools'], ['workflows']]);
+		});
+	});
+
+	describe('suggested tools', () => {
+		it('shows the most used tool groups when no tool is connected', () => {
+			getNodeType.mockImplementation((name: string) => createNodeType(name, name));
+
+			const wrapper = mountSection([]);
+
+			const suggestions = wrapper.get('[data-testid="agent-capabilities-suggested-tools"]');
+			const labels = suggestions
+				.findAll('[role="img"]')
+				.map((icon) => icon.attributes('aria-label'));
+			expect(labels).toEqual([
+				'n8n-nodes-base.gmail',
+				'n8n-nodes-base.googleSheets',
+				'n8n-nodes-base.notion',
+				'n8n-nodes-base.googleCalendar',
+			]);
+		});
+
+		it('hides the suggestions when a tool is connected', () => {
+			getNodeType.mockImplementation((name: string) => createNodeType(name, name));
+
+			const wrapper = mountSection([
+				{
+					type: 'node',
+					name: 'search',
+					node: { nodeType: 'toolSearch', nodeTypeVersion: 1, nodeParameters: {} },
+				},
+			]);
+
+			expect(wrapper.find('[data-testid="agent-capabilities-suggested-tools"]').exists()).toBe(
+				false,
+			);
+		});
+
+		it('hides the suggestions until the node types load', () => {
+			getNodeType.mockReturnValue(null);
+
+			const wrapper = mountSection([]);
+
+			expect(wrapper.find('[data-testid="agent-capabilities-suggested-tools"]').exists()).toBe(
+				false,
+			);
 		});
 	});
 

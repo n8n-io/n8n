@@ -103,4 +103,40 @@ describe('RoleSelectDropdown', () => {
 
 		expect(emitted('update:role')).toEqual([['project:editor']]);
 	});
+
+	it('should emit system-role-upgrade-needed and not update:role when an unlicensed system role is selected', async () => {
+		const user = userEvent.setup();
+		const unlicensedChatUser: Role = {
+			slug: 'global:chatUser',
+			displayName: 'Chat User',
+			description: 'Can only use workflows through the chat interface',
+			systemRole: true,
+			licensed: false,
+			roleType: 'global',
+			scopes: [],
+		};
+		const { getByTestId, emitted } = renderComponent({
+			props: {
+				systemRoles: [
+					{
+						slug: 'global:member',
+						displayName: 'Member',
+						description: null,
+						systemRole: true,
+						licensed: true,
+						roleType: 'global',
+						scopes: [],
+					},
+					unlicensedChatUser,
+				],
+				currentRole: 'global:member',
+			},
+		});
+
+		await user.click(getByTestId('role-dropdown'));
+		await user.click(screen.getByText('Chat User'));
+
+		expect(emitted('update:role')).toBeUndefined();
+		expect(emitted('system-role-upgrade-needed')).toHaveLength(1);
+	});
 });

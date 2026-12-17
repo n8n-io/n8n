@@ -26,7 +26,7 @@ export type TimelineActivityStatus = 'running' | 'waiting' | 'completed' | 'fail
  */
 export type HitlRequestType = 'approval' | 'interaction' | 'wait';
 export type HitlResponseStatus = 'approved' | 'declined' | 'responded';
-export type TimelineStatusFilterKey = 'approved' | 'declined' | 'error';
+export type TimelineStatusFilterKey = 'approved' | 'declined' | 'error' | 'guardrail';
 
 /** Where the tokens of a turn or a thread went. */
 export interface TimelineTokenBreakdown {
@@ -121,5 +121,5 @@ export type FilterOption =
 	| (BaseFilterOption & { presentation: 'swatch'; color: string })
 	| (BaseFilterOption & {
 			presentation: 'badge';
-			badgeTheme: Extract<BadgeVariant, 'outline' | 'success' | 'danger'>;
+			badgeTheme: Extract<BadgeVariant, 'outline' | 'success' | 'danger' | 'info'>;
 	  });

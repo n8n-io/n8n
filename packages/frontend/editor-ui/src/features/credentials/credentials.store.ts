@@ -50,32 +50,58 @@ export const useCredentialsStore = defineStore(STORES.CREDENTIALS, () => {
 	const state = ref<ICredentialsState>({ credentialTypes: {}, credentials: {} });
 
 	/**
-	 * Credentials the backend says are usable in the workflow/project currently open.
+	 * Credentials the backend says are usable, by scope (workflow or project, and for whom).
 	 * Kept apart from `state.credentials`, which any of ~20 unscoped
 	 * `fetchAllCredentials` callers can replace while a canvas is open — the last
-	 * fetch to resolve would otherwise own the credential picker.
+	 * fetch to resolve would otherwise own the credential picker. One entry per scope, so
+	 * views that are open together (the Assistant setup panel beside its canvas) do not
+	 * replace each other's list.
 	 */
-	const usableCredentials = ref<ICredentialMap>({});
+	const usableCredentialsByScope = ref<Record<string, ICredentialMap>>({});
+	/** The newest request per scope, so an older response cannot replace a newer one. */
+	const usableCredentialsRequestIds = new Map<string, number>();
 	/**
 	 * Restrictions from the last fetch that asked for them, by credential id. Kept apart from
 	 * `state.credentials` for the same reason: other fetches replace it without restrictions.
 	 */
 	const restrictionsById = ref<Record<string, CredentialRestriction>>({});
-	/**
-	 * An unfetched slice reads as empty, never as a fallback to the flat map —
-	 * falling back is the bug. Callers that must not act on "no credentials yet"
-	 * check this.
-	 */
-	const hasFetchedUsableCredentials = ref(false);
-	/** The scope the slice currently holds, so it can be refreshed and invalidated. */
+	/** The scope of the newest fetch. The unscoped getters below read this scope. */
 	const usableCredentialsScope = ref<CredentialFetchScope | null>(null);
-	/** Bumped per scoped fetch, so only the most recent one publishes its response. */
+	/** Bumped per scoped fetch, so only the newest response replaces the flat map. */
 	let usableCredentialsRequestId = 0;
+	/**
+	 * The usable credentials of the current scope. An unfetched scope reads as empty, never
+	 * as a fallback to the flat map or to another scope: falling back is the bug.
+	 */
+	const usableCredentials = computed<ICredentialMap>(() =>
+		usableCredentialsScope.value
+			? (usableCredentialsByScope.value[scopeKey(usableCredentialsScope.value)] ?? {})
+			: {},
+	);
+	/** Callers that must not act on "no credentials yet" check this. */
+	const hasFetchedUsableCredentials = computed(
+		() =>
+			usableCredentialsScope.value !== null &&
+			usableCredentialsByScope.value[scopeKey(usableCredentialsScope.value)] !== undefined,
+	);
 
-	const clearUsableCredentials = () => {
-		usableCredentials.value = {};
-		usableCredentialsScope.value = null;
-		hasFetchedUsableCredentials.value = false;
+	/** Applies `update` to the credential in every scope that lists it. */
+	const updateUsableCredentialInEveryScope = (
+		id: string,
+		update: (credential: ICredentialsResponse) => ICredentialsResponse | undefined,
+	) => {
+		let next: Record<string, ICredentialMap> | undefined;
+		for (const [key, credentials] of Object.entries(usableCredentialsByScope.value)) {
+			const credential = credentials[id];
+			if (!credential) continue;
+			const updated = update(credential);
+			const scoped = { ...credentials };
+			if (updated) scoped[id] = updated;
+			else delete scoped[id];
+			next ??= { ...usableCredentialsByScope.value };
+			next[key] = scoped;
+		}
+		if (next) usableCredentialsByScope.value = next;
 	};
 
 	type CredentialTestStatus = 'pending' | 'success' | 'error';
@@ -402,41 +428,40 @@ export const useCredentialsStore = defineStore(STORES.CREDENTIALS, () => {
 		options: CredentialFetchScope,
 	): Promise<ICredentialsResponse[]> => {
 		const requestedScope = scopeKey(options);
-		// Opening another workflow or project invalidates the slice up front: while the
-		// new scope is in flight consumers must read "not fetched yet", never the
-		// previous scope's credentials.
-		if (usableCredentialsScope.value && scopeKey(usableCredentialsScope.value) !== requestedScope) {
-			clearUsableCredentials();
-		}
+		// The unscoped getters follow the newest fetch right away. While a scope that was
+		// never fetched is in flight they read "not fetched yet", never the previous
+		// scope's credentials.
+		usableCredentialsScope.value = options;
 		const requestId = ++usableCredentialsRequestId;
+		usableCredentialsRequestIds.set(requestedScope, requestId);
 
 		const credentials = await credentialsApi.getUsableCredentials(
 			rootStore.restApiContext,
 			options,
 		);
-		// Only the newest request publishes. Several scoped fetches can be in flight at
-		// once — a mount racing the refresh a quick connect triggers, say — and an older
-		// response landing last would reinstate a list we already know is out of date,
-		// whether or not it was fetched for the same scope.
-		if (requestId !== usableCredentialsRequestId) {
-			return credentials;
+		// Several fetches of one scope can be in flight at once — a mount racing the
+		// refresh a quick connect triggers, say — and an older response landing last
+		// would reinstate a list we already know is out of date.
+		if (usableCredentialsRequestIds.get(requestedScope) === requestId) {
+			usableCredentialsByScope.value = {
+				...usableCredentialsByScope.value,
+				[requestedScope]: credentials.reduce((accu: ICredentialMap, cred) => {
+					if (cred.id) {
+						accu[cred.id] = cred;
+					}
+					return accu;
+				}, {}),
+			};
 		}
-		// Keep the flat map and the scoped picker on the same response.
-		setCredentials(credentials);
-
-		usableCredentials.value = credentials.reduce((accu: ICredentialMap, cred) => {
-			if (cred.id) {
-				accu[cred.id] = cred;
-			}
-			return accu;
-		}, {});
-		usableCredentialsScope.value = options;
-		hasFetchedUsableCredentials.value = true;
+		// Keep the flat map and the current scope on the same response.
+		if (requestId === usableCredentialsRequestId) {
+			setCredentials(credentials);
+		}
 		return credentials;
 	};
 
 	/**
-	 * Re-reads the slice for the scope it was last fetched for. Flows that create a
+	 * Re-reads the current scope. Flows that create a
 	 * credential outside a scoped fetch (OAuth quick connect) call this instead of
 	 * inserting locally: only the server can say whether the new credential is usable
 	 * in the scope currently open.
@@ -448,15 +473,25 @@ export const useCredentialsStore = defineStore(STORES.CREDENTIALS, () => {
 	};
 
 	/**
-	 * Whether the usable-credentials slice currently holds the given scope. The
-	 * slice is last-writer-wins across workflows/projects, so consumers reading
-	 * it for a specific scope must check this before trusting the answer.
+	 * Whether the unscoped getters currently read the given scope. They follow the
+	 * newest fetch across workflows/projects, so consumers reading them for a specific
+	 * scope must check this before trusting the answer, or use
+	 * `getUsableCredentialsForScope`.
 	 */
 	const hasUsableCredentialsForScope = computed(() => {
 		return (scope: CredentialFetchScope): boolean =>
 			hasFetchedUsableCredentials.value &&
 			usableCredentialsScope.value !== null &&
 			scopeKey(usableCredentialsScope.value) === scopeKey(scope);
+	});
+
+	/**
+	 * The usable credentials of a scope, whichever scope was fetched last. Undefined
+	 * until a fetch for the scope has finished.
+	 */
+	const getUsableCredentialsForScope = computed(() => {
+		return (scope: CredentialFetchScope): ICredentialMap | undefined =>
+			usableCredentialsByScope.value[scopeKey(scope)];
 	});
 
 	const getCredentialData = async ({
@@ -543,6 +578,7 @@ export const useCredentialsStore = defineStore(STORES.CREDENTIALS, () => {
 		if (deleted) {
 			const { [id]: deletedCredential, ...rest } = state.value.credentials;
 			state.value.credentials = rest;
+			updateUsableCredentialInEveryScope(id, () => undefined);
 			credentialTestResults.value.delete(id);
 		}
 		return deleted;
@@ -567,9 +603,11 @@ export const useCredentialsStore = defineStore(STORES.CREDENTIALS, () => {
 		connectedByMe: boolean,
 		connectedAccountIdentifier?: string,
 	) => {
-		const usable = usableCredentials.value[id];
-		if (usable)
-			usableCredentials.value[id] = { ...usable, connectedByMe, connectedAccountIdentifier };
+		updateUsableCredentialInEveryScope(id, (usable) => ({
+			...usable,
+			connectedByMe,
+			connectedAccountIdentifier,
+		}));
 		const existing = state.value.credentials[id];
 		if (existing) {
 			state.value.credentials = {
@@ -684,6 +722,7 @@ export const useCredentialsStore = defineStore(STORES.CREDENTIALS, () => {
 		usableCredentials,
 		hasFetchedUsableCredentials,
 		hasUsableCredentialsForScope,
+		getUsableCredentialsForScope,
 		refreshUsableCredentials,
 		credentialTestResults,
 		isCredentialTestedOk,

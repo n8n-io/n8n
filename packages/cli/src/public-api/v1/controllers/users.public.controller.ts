@@ -1,4 +1,5 @@
 import {
+	ChangeUserLocalePublicDto,
 	CreateUsersPublicDto,
 	DeleteUserQueryPublicDto,
 	GetUserQueryDto,
@@ -11,17 +12,21 @@ import {
 	userUuidParamSchema,
 } from '@n8n/api-types';
 import { EventService } from '@n8n/backend-services';
+import { GlobalConfig } from '@n8n/config';
 import { isPerson, type User } from '@n8n/db';
 import {
 	ApiDescription,
 	ApiErrorResponse,
+	ApiHidden,
 	ApiKeyScope,
 	ApiResponse,
 	ApiSummary,
 	ApiTags,
 	Body,
 	Delete,
+	EnabledWhen,
 	Get,
+	GlobalScope,
 	Licensed,
 	Param,
 	Patch,
@@ -30,6 +35,7 @@ import {
 	Query,
 	RequiresUserQuota,
 } from '@n8n/decorators';
+import { Container } from '@n8n/di';
 import type { Response } from 'express';
 import pick from 'lodash/pick';
 
@@ -195,5 +201,26 @@ export class UsersPublicController {
 		@Body body: RoleChangeRequestDto,
 	): Promise<void> {
 		await this.userService.changeGlobalRole(req.user, userId, body, req.publicApiClient);
+	}
+
+	@Patch('/:userId/locale')
+	@EnabledWhen(() => Container.get(GlobalConfig).canvasOnly.enabled)
+	@ApiHidden()
+	@ApiKeyScope('user:changeLocale')
+	@GlobalScope('user:changeLocale')
+	@ApiSummary("Preview: Change a user's language")
+	@ApiDescription(
+		"**Preview** — breaking changes may still occur without major version bump.\n\nSets the UI language of a user. Works only with `N8N_CANVAS_ONLY=true`. Set `locale` to a language that the instance offers in its locales folder (`N8N_LOCALES_DIR`), or to `null` to show the instance's default language. A language that is not available is rejected with 400.",
+	)
+	@ApiTags(tags)
+	@ApiResponse(204)
+	@ApiErrorResponse(404)
+	async changeLocale(
+		_req: PublicApiRequest,
+		_res: Response,
+		@Param('userId', userUuidParamSchema) userId: string,
+		@Body body: ChangeUserLocalePublicDto,
+	): Promise<void> {
+		await this.userService.changeLocale(userId, body.locale);
 	}
 }

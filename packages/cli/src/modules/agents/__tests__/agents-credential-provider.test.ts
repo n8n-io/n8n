@@ -281,4 +281,49 @@ describe('AgentsCredentialProvider', () => {
 		);
 		expect(credentialsHelper.getDecrypted).not.toHaveBeenCalled();
 	});
+
+	it('serves a run with its own ctx and keeps the scope of the original provider', async () => {
+		const credentialsService = mock<CredentialsService>();
+		const user = { id: 'user-1' } as User;
+		credentialsService.getCredentialsAUserCanUseInAWorkflow.mockResolvedValue([
+			{
+				...listItem({ id: 'allowed' }),
+				description: null,
+				createdAt: '2024-01-01T00:00:00.000Z',
+				updatedAt: '2024-01-01T00:00:00.000Z',
+				scopes: [],
+				isManaged: false,
+				isGlobal: false,
+				isResolvable: false,
+				currentUserHasAccess: true,
+				homeProject: null,
+				sharedWithProjects: [],
+				sharedRoute: 'project',
+			},
+		]);
+		const buildCtx = {};
+		const runCtx = { requester: { id: 'user-2', type: 'person' as const, role: {} as never } };
+
+		const provider = new AgentsCredentialProvider(
+			credentialsService,
+			'project-1',
+			user,
+			'agent-1',
+			buildCtx,
+		);
+		const bound = provider.withContext(runCtx);
+
+		expect(provider.ctx).toBe(buildCtx);
+		expect(bound.ctx).toBe(runCtx);
+		// The bound provider keeps the user and the project of the original one.
+		await expect(bound.list()).resolves.toEqual([
+			{ id: 'allowed', name: 'Slack', type: 'slackApi' },
+		]);
+		expect(credentialsService.getCredentialsAUserCanUseInAWorkflow).toHaveBeenCalledWith(user, {
+			projectId: 'project-1',
+			excludePersonalRoute: true,
+			excludeResolvable: true,
+		});
+		expect(credentialsService.findAllCredentialIdsForProject).not.toHaveBeenCalled();
+	});
 });

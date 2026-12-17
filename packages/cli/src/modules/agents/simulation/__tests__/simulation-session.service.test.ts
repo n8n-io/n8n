@@ -15,6 +15,7 @@ import type { AgentRepository } from '../../repositories/agent.repository';
 import type { SafeTestingFlagGate } from '../safe-testing-flag-gate';
 import { SimulationBackendRegistry } from '../simulation-backend-registry';
 import { SimulationSessionService } from '../simulation-session.service';
+import type { TestChatSimulatorFlag } from '../test-chat-simulator-flag';
 import type {
 	SimulatedAgent,
 	SimulationBackend,
@@ -63,6 +64,7 @@ function setup({
 	testChat,
 	hasEarlierTurns = false,
 	backend,
+	otherBackend,
 	engineV2 = false,
 	agentConfig = config,
 	integrations = [],
@@ -72,6 +74,8 @@ function setup({
 	testChat?: boolean;
 	hasEarlierTurns?: boolean;
 	backend?: SimulationBackend;
+	/** Registered too. The flag picks `backend`. */
+	otherBackend?: SimulationBackend;
 	engineV2?: boolean;
 	agentConfig?: AgentJsonConfig;
 	integrations?: unknown[];
@@ -80,6 +84,11 @@ function setup({
 	flagGate.isEnabled.mockResolvedValue(flagOn);
 	const registry = new SimulationBackendRegistry();
 	if (backend) registry.register(backend);
+	if (otherBackend) registry.register(otherBackend);
+	const simulatorFlag = mock<TestChatSimulatorFlag>();
+	simulatorFlag.pick.mockResolvedValue({
+		simulator: backend?.id === 'shared-simulation-layer' ? 'gym' : 'llm-mock',
+	});
 	const agentRepository = mock<AgentRepository>();
 	agentRepository.findByIdAndProjectId.mockResolvedValue({
 		id: 'agent-1',
@@ -91,9 +100,9 @@ function setup({
 	skillRefs.refsForDraft.mockResolvedValue([] as never);
 	const threadRepository = mock<AgentExecutionThreadRepository>();
 	threadRepository.findTestChatState.mockResolvedValue(
-		testChat === undefined ? undefined : { testChat },
+		testChat === undefined ? undefined : { testChat, simulator: null },
 	);
-	threadRepository.markTestChat.mockResolvedValue(true);
+	threadRepository.markTestChat.mockImplementation(async (_id, simulator) => simulator);
 	const executionRepository = mock<AgentExecutionRepository>();
 	executionRepository.hasFinishedByThread.mockResolvedValue(hasEarlierTurns);
 	const workflowRepository = mock<WorkflowRepository>();
@@ -120,8 +129,16 @@ function setup({
 		workflowRepository,
 		chatIntegrations,
 		mock<CredentialsFinderService>(),
+		simulatorFlag,
 	);
-	return { service, threadRepository, executionRepository, flagGate, workflowRepository };
+	return {
+		service,
+		threadRepository,
+		executionRepository,
+		flagGate,
+		workflowRepository,
+		simulatorFlag,
+	};
 }
 
 function llmBackend(): SimulationBackend {
@@ -205,7 +222,17 @@ describe('SimulationSessionService', () => {
 
 		const session = await service.openForDraftRun(openInput);
 
+		// A missing session means a live run, which this path must never produce.
+		expect(session).toBeDefined();
 		expect(session?.worldId).toBeUndefined();
+		const tools = await service.describeTools('agent-1', 'project-1', user);
+		expect(tools).toContainEqual(
+			expect.objectContaining({
+				toolName: 'Send_Slack',
+				testability: 'blocked',
+				reason: 'simulator_unavailable',
+			}),
+		);
 	});
 
 	it('blocks every call when the world fails to open, without falling back', async () => {
@@ -219,11 +246,41 @@ describe('SimulationSessionService', () => {
 		expect(session?.worldId).toBeUndefined();
 	});
 
+	it('opens the world again on the next turn after it failed to open', async () => {
+		const backend = llmBackend();
+		vi.mocked(backend.openWorld).mockRejectedValueOnce(new Error('mock model not configured'));
+		const { service } = setup({ backend });
+
+		const failed = await service.openForDraftRun(openInput);
+		const retried = await service.openForDraftRun({ ...openInput, message: 'again' });
+		const reused = await service.openForDraftRun({ ...openInput, message: 'and again' });
+
+		expect(failed?.worldId).toBeUndefined();
+		expect(retried).not.toBe(failed);
+		expect(retried?.worldId).toBe('world-1');
+		expect(reused).toBe(retried);
+		expect(backend.openWorld).toHaveBeenCalledTimes(2);
+	});
+
+	it('keeps the same session while the world still fails to open', async () => {
+		const backend = llmBackend();
+		vi.mocked(backend.openWorld).mockRejectedValue(new Error('mock model not configured'));
+		const { service } = setup({ backend });
+
+		const first = await service.openForDraftRun(openInput);
+		const second = await service.openForDraftRun({ ...openInput, message: 'again' });
+
+		// The same session keeps the same runtime cache key, so no runtime is built again.
+		expect(second).toBe(first);
+		expect(second?.runtimeCacheKey).toBe(first?.runtimeCacheKey);
+		expect(backend.openWorld).toHaveBeenCalledTimes(2);
+	});
+
 	it('lists which tools can be tested, with n8n blocks before the backend sees them', async () => {
 		const backend = llmBackend();
 		const { service } = setup({ backend });
 
-		const tools = await service.describeTools('agent-1', 'project-1');
+		const tools = await service.describeTools('agent-1', 'project-1', user);
 
 		expect(tools).toEqual([
 			{ toolName: 'Send_Slack', kind: 'node', testability: 'simulated' },
@@ -254,7 +311,7 @@ describe('SimulationSessionService', () => {
 		const backend = llmBackend();
 		const { service } = setup({ backend, engineV2: true });
 
-		const tools = await service.describeTools('agent-1', 'project-1');
+		const tools = await service.describeTools('agent-1', 'project-1', user);
 
 		expect(tools).toContainEqual({
 			toolName: 'create-ticket',
@@ -281,7 +338,7 @@ describe('SimulationSessionService', () => {
 			agentConfig: legacy,
 		});
 
-		const tools = await service.describeTools('agent-1', 'project-1');
+		const tools = await service.describeTools('agent-1', 'project-1', user);
 
 		expect(workflowRepository.findManyByAgentToolReferences).toHaveBeenCalledWith(
 			'project-1',
@@ -308,7 +365,7 @@ describe('SimulationSessionService', () => {
 		} as unknown as AgentJsonConfig;
 		const { service } = setup({ backend: llmBackend(), agentConfig: withDisabled });
 
-		const tools = await service.describeTools('agent-1', 'project-1');
+		const tools = await service.describeTools('agent-1', 'project-1', user);
 
 		expect(tools.map((tool) => tool.toolName)).not.toContain('Old_Postgres');
 	});
@@ -322,7 +379,7 @@ describe('SimulationSessionService', () => {
 			],
 		});
 
-		const tools = await service.describeTools('agent-1', 'project-1');
+		const tools = await service.describeTools('agent-1', 'project-1', user);
 
 		const integrationTools = tools.filter((tool) => tool.kind === 'integration');
 		expect(integrationTools.map((tool) => tool.toolName)).toEqual([
@@ -343,7 +400,7 @@ describe('SimulationSessionService', () => {
 			],
 		});
 
-		const tools = await service.describeTools('agent-1', 'project-1');
+		const tools = await service.describeTools('agent-1', 'project-1', user);
 
 		const integrationTools = tools.filter((tool) => tool.kind === 'integration');
 		expect(integrationTools.map((tool) => tool.toolName)).toEqual([
@@ -361,7 +418,7 @@ describe('SimulationSessionService', () => {
 		vi.mocked(backend.describeTools).mockRejectedValue(new Error('timeout'));
 		const { service } = setup({ backend });
 
-		const tools = await service.describeTools('agent-1', 'project-1');
+		const tools = await service.describeTools('agent-1', 'project-1', user);
 
 		expect(tools[0]).toMatchObject({
 			toolName: 'Send_Slack',
@@ -373,7 +430,7 @@ describe('SimulationSessionService', () => {
 	it('lets the simulator describe a workflow tool that runs on the default engine', async () => {
 		const { service } = setup({ backend: llmBackend() });
 
-		const tools = await service.describeTools('agent-1', 'project-1');
+		const tools = await service.describeTools('agent-1', 'project-1', user);
 
 		expect(tools).toContainEqual(
 			expect.objectContaining({ toolName: 'create-ticket', testability: 'simulated' }),
@@ -383,7 +440,7 @@ describe('SimulationSessionService', () => {
 	it('lists web search when it is enabled, also when the model would search natively', async () => {
 		const { service } = setup({ backend: llmBackend() });
 
-		const tools = await service.describeTools('agent-1', 'project-1');
+		const tools = await service.describeTools('agent-1', 'project-1', user);
 
 		expect(tools).toContainEqual(
 			expect.objectContaining({
@@ -398,7 +455,7 @@ describe('SimulationSessionService', () => {
 		const backend = llmBackend();
 		const { service } = setup({ backend });
 
-		await service.describeTools('agent-1', 'project-1');
+		await service.describeTools('agent-1', 'project-1', user);
 
 		const described = JSON.stringify(vi.mocked(backend.describeTools).mock.calls[0][0]);
 		expect(described).not.toContain('s3cret-mcp-key');
@@ -415,7 +472,7 @@ describe('SimulationSessionService', () => {
 		vi.mocked(backend.describeTools).mockResolvedValue([]);
 		const { service } = setup({ backend });
 
-		const tools = await service.describeTools('agent-1', 'project-1');
+		const tools = await service.describeTools('agent-1', 'project-1', user);
 
 		expect(tools[0]).toMatchObject({
 			toolName: 'Send_Slack',
@@ -430,7 +487,102 @@ describe('SimulationSessionService', () => {
 
 		await session!.markTestChat();
 
-		expect(threadRepository.markTestChat).toHaveBeenCalledWith('chat-1');
+		expect(threadRepository.markTestChat).toHaveBeenCalledWith('chat-1', {
+			simulator: 'llm-mock',
+		});
+	});
+
+	describe('simulator of a test chat', () => {
+		function gymBackend(): SimulationBackend {
+			return {
+				...llmBackend(),
+				id: 'shared-simulation-layer',
+				openWorld: vi.fn(async () => ({ ...world, backend: 'shared-simulation-layer' as const })),
+			};
+		}
+
+		it('opens the world of a new chat on the backend that the flag picks', async () => {
+			const llm = llmBackend();
+			const gym = gymBackend();
+			const { service, simulatorFlag, threadRepository } = setup({
+				backend: llm,
+				otherBackend: gym,
+			});
+			simulatorFlag.pick.mockResolvedValue({ simulator: 'gym', providers: ['slack'] });
+
+			const session = await service.openForDraftRun(openInput);
+			await session!.markTestChat();
+
+			expect(gym.openWorld).toHaveBeenCalledWith(expect.objectContaining({ providers: ['slack'] }));
+			expect(llm.openWorld).not.toHaveBeenCalled();
+			expect(threadRepository.markTestChat).toHaveBeenCalledWith('chat-1', {
+				simulator: 'gym',
+				providers: ['slack'],
+			});
+		});
+
+		it('keeps the saved simulator of a chat when the flag changes', async () => {
+			const llm = llmBackend();
+			const gym = gymBackend();
+			const { service, simulatorFlag, threadRepository } = setup({
+				backend: llm,
+				otherBackend: gym,
+			});
+			threadRepository.findTestChatState.mockResolvedValue({
+				testChat: true,
+				simulator: { simulator: 'gym' },
+			});
+			simulatorFlag.pick.mockResolvedValue({ simulator: 'llm-mock' });
+
+			await service.openForDraftRun(openInput);
+
+			expect(gym.openWorld).toHaveBeenCalled();
+			expect(llm.openWorld).not.toHaveBeenCalled();
+			expect(simulatorFlag.pick).not.toHaveBeenCalled();
+		});
+
+		it('keeps a chat from before the simulator column on the LLM mock, and saves that', async () => {
+			const llm = llmBackend();
+			const gym = gymBackend();
+			const { service, simulatorFlag, threadRepository } = setup({
+				backend: llm,
+				otherBackend: gym,
+			});
+			threadRepository.findTestChatState.mockResolvedValue({ testChat: true, simulator: null });
+			threadRepository.markTestChat.mockImplementation(async (_id, simulator) => simulator);
+			simulatorFlag.pick.mockResolvedValue({ simulator: 'gym' });
+
+			const session = await service.openForDraftRun(openInput);
+			await session!.markTestChat();
+
+			expect(llm.openWorld).toHaveBeenCalled();
+			expect(gym.openWorld).not.toHaveBeenCalled();
+			expect(simulatorFlag.pick).not.toHaveBeenCalled();
+			expect(threadRepository.markTestChat).toHaveBeenCalledWith('chat-1', {
+				simulator: 'llm-mock',
+			});
+		});
+
+		it('fails the turn and drops the session when another main saved another simulator', async () => {
+			const llm = llmBackend();
+			const { service, threadRepository } = setup({ backend: llm });
+			threadRepository.markTestChat.mockResolvedValue({ simulator: 'gym' });
+			const session = await service.openForDraftRun(openInput);
+
+			await expect(session!.markTestChat()).rejects.toThrow('changed its simulator');
+
+			const next = await service.openForDraftRun(openInput);
+			expect(next).not.toBe(session);
+		});
+
+		it('blocks the tools when the backend of the simulator is not registered', async () => {
+			const { service, simulatorFlag } = setup({ backend: llmBackend() });
+			simulatorFlag.pick.mockResolvedValue({ simulator: 'gym' });
+
+			const session = await service.openForDraftRun(openInput);
+
+			expect(session?.worldId).toBeUndefined();
+		});
 	});
 
 	it('keeps a marked chat a test run when a later message does not ask for one', async () => {
@@ -452,7 +604,7 @@ describe('SimulationSessionService', () => {
 
 	it('fails the turn when the test chat marker matches no thread', async () => {
 		const { service, threadRepository } = setup();
-		threadRepository.markTestChat.mockResolvedValue(false);
+		threadRepository.markTestChat.mockResolvedValue(undefined);
 		const session = await service.openForDraftRun(openInput);
 
 		await expect(session!.markTestChat()).rejects.toThrow('Could not mark the test chat');

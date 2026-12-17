@@ -3,6 +3,7 @@ import {
 	SetProjectTypeAccessDto,
 	type NodeTypeUsageResponse,
 	type ProjectTypeAccessResponse,
+	type ProjectTypeAccessWriteResult,
 } from '@n8n/api-types';
 import { LICENSE_FEATURES } from '@n8n/constants';
 import { AuthenticatedRequest } from '@n8n/db';
@@ -14,7 +15,10 @@ import { NodeTypes } from '@/node-types';
 import { NODE_TYPES_KIND } from './constants';
 import { ListedNodeTypes } from './listed-node-types';
 import { NodeTypeUsageService } from './node-type-usage.service';
-import { TypeAvailabilityPolicyService } from './type-availability-policy.service';
+import {
+	TypeAvailabilityPolicyService,
+	type AccessWritePolicy,
+} from './type-availability-policy.service';
 
 /**
  * Project-scope REST surface for a project's own node type availability policy row. Every
@@ -39,13 +43,17 @@ export class TypeAvailabilityPolicyProjectController {
 	@Licensed(LICENSE_FEATURES.TYPE_AVAILABILITY_POLICIES)
 	@ProjectScope('nodeTypePolicy:manage')
 	async getProjectPolicy(req: AuthenticatedRequest<{ projectId: string }>) {
-		const effective = await this.service.getEffectivePolicy(NODE_TYPES_KIND, req.params.projectId);
+		const effective = await this.service.getEffectivePolicyWithWarnings(
+			NODE_TYPES_KIND,
+			req.params.projectId,
+		);
 
 		return {
 			scopeId: effective.scopeId,
 			rules: effective.rules,
 			defaultAction: effective.defaultAction,
 			version: effective.version,
+			warnings: effective.warnings,
 		};
 	}
 
@@ -77,13 +85,15 @@ export class TypeAvailabilityPolicyProjectController {
 		req: AuthenticatedRequest<{ projectId: string }>,
 		_res: Response,
 		@Body dto: SetProjectTypeAccessDto,
-	) {
-		const result = await this.service.setTypeAccess(
+	): Promise<AccessWritePolicy & ProjectTypeAccessWriteResult> {
+		const result = await this.service.setProjectTypeAccess(
 			NODE_TYPES_KIND,
 			req.params.projectId,
 			dto.changes,
 			dto.version,
 			req.user.id,
+			Object.keys(this.nodeTypes.getKnownTypes()),
+			await this.listedNodeTypes.filter(),
 		);
 
 		return {
@@ -92,6 +102,7 @@ export class TypeAvailabilityPolicyProjectController {
 			defaultAction: result.defaultAction,
 			version: result.version,
 			warnings: result.warnings,
+			access: result.access,
 		};
 	}
 

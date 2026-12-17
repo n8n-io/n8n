@@ -5,7 +5,7 @@
  * chatting about it) and offers one-click starter templates. The host owns
  * the apply; this component only emits the chosen template.
  */
-import { N8nHeading, N8nText } from '@n8n/design-system';
+import { N8nText } from '@n8n/design-system';
 import { useI18n } from '@n8n/i18n';
 import type { AgentTemplate } from '../agentTemplates';
 import AgentTemplateList from './AgentTemplateList.vue';
@@ -18,9 +18,9 @@ const i18n = useI18n();
 <template>
 	<div :class="$style.intro" data-test-id="instance-ai-agent-intro">
 		<div :class="$style.introHeader">
-			<N8nHeading tag="h2" bold>
+			<N8nText tag="h2" bold step="md">
 				{{ i18n.baseText('agents.builder.templates.title') }}
-			</N8nHeading>
+			</N8nText>
 			<N8nText color="text-light">
 				{{ i18n.baseText('agents.builder.templates.subtitle') }}
 			</N8nText>

@@ -28,14 +28,26 @@ import { useI18n } from '@n8n/i18n';
 import { useRootStore } from '@n8n/stores/useRootStore';
 import { TELEMETRY_EVENT } from '@n8n/telemetry';
 import { useElementSize } from '@vueuse/core';
-import { computed, onBeforeUnmount, onMounted, provide, ref, useTemplateRef, watch } from 'vue';
+import {
+	computed,
+	nextTick,
+	onBeforeUnmount,
+	onMounted,
+	provide,
+	ref,
+	useTemplateRef,
+	watch,
+} from 'vue';
 import { useRoute, useRouter } from 'vue-router';
 
+import { useDocumentTitle } from '@/app/composables/useDocumentTitle';
 import { usePageRedirectionHelper } from '@/app/composables/usePageRedirectionHelper';
 import { isString } from '@/app/utils/typeGuards';
 import AgentChatPanel from '@/features/agents/components/AgentChatPanel.vue';
+import type { AgentChatSend } from '@/features/agents/types';
 import CreditWarningBanner from '@/features/ai/assistant/components/Agent/CreditWarningBanner.vue';
 import type { ChatMessage } from '@/features/ai/shared/agentsChat/types';
+import { useOnboardingPromptEdits } from '@/features/ai/instanceAi/onboardingPromptTelemetry'; // Experiment cleanup (162_onboarding_builds_prompt)
 import { useN8nAssistantIdentity } from '@/features/agents/n8nChatPage/composables/useN8nAssistantIdentity';
 import AssistantAtMentionPicker from '@/features/ai/assistant-at-mentions/AssistantAtMentionPicker.vue';
 import type { WorkflowArtifactReference } from '@/features/ai/assistant-at-mentions/assistantAtMentions.types';
@@ -48,11 +60,20 @@ import AttachmentPreview from '../components/AttachmentPreview.vue';
 import InstanceAiCanvasRunOverlay from '../components/InstanceAiCanvasRunOverlay.vue';
 import InstanceAiAgentPreview from '../components/InstanceAiAgentPreview.vue';
 import InstanceAiArtifactsPanel from '../components/InstanceAiArtifactsPanel.vue';
+import {
+	CloudBrowserControlKey,
+	CloudBrowserLiveViewsKey,
+} from '../composables/useCloudBrowserLiveViews';
+import { CloudBrowserTasksKey } from '../composables/useCloudBrowserTasks';
 import InstanceAiAppPreview from '../components/InstanceAiAppPreview.vue';
 import InstanceAiMcpServerEmptyState from '@/features/ai/instanceAi/components/InstanceAiMcpServerEmptyState.vue';
 import InstanceAiMcpServerPreview from '@/features/ai/instanceAi/components/InstanceAiMcpServerPreview.vue';
+import InstanceAiBrowserPreview from '@/features/ai/instanceAi/components/InstanceAiBrowserPreview.vue';
+import InstanceAiCloudBrowserUserActionPanel from '@/features/ai/instanceAi/components/InstanceAiCloudBrowserUserActionPanel.vue';
 import InstanceAiDataTablePreview from '../components/InstanceAiDataTablePreview.vue';
 import InstanceAiFixWithAiPanel from '../components/InstanceAiFixWithAiPanel.vue';
+import InstanceAiPostPublishPanel from '@/features/ai/instanceAi/components/InstanceAiPostPublishPanel.vue';
+import { usePostPublishOffer } from '@/features/ai/instanceAi/composables/usePostPublishOffer';
 import InstanceAiSetupPanel from '@/features/ai/instanceAi/components/setupPanel/InstanceAiSetupPanel.vue';
 import { useSetupPanelWorkflow } from '@/features/ai/instanceAi/composables/useSetupPanelWorkflow';
 import InstanceAiInputMenu from '../components/InstanceAiInputMenu.vue';
@@ -63,6 +84,7 @@ import InstanceAiWorkflowDraftPreview from '../components/InstanceAiWorkflowDraf
 import { useDraftWorkflowPreview } from '../composables/useDraftWorkflowPreview';
 import { useBuiltWorkflowViewedTelemetry } from '@/features/ai/instanceAi/useBuiltWorkflowViewedTelemetry';
 import { useDraftCanvasRenderTelemetry } from '@/experiments/instanceAiDraftWorkflowPreview/useDraftWorkflowPreviewTelemetry';
+import { useInstanceAiCloudBrowserExperiment } from '@/experiments/instanceAiCloudBrowser';
 import { useToolLabel } from '../toolLabels';
 import {
 	AGENT_CHAT_MARKDOWN_HOST_KEY,
@@ -104,7 +126,10 @@ import {
 	INSTANCE_AI_VIEW,
 } from '../constants';
 import { buildFixWithAiPrompt } from '../fixWithAi';
-import { formatAgentPreviewContextLabel } from '../instanceAi.handoffContext';
+import {
+	formatAgentPreviewContextLabel,
+	getDismissedContextKeys,
+} from '../instanceAi.handoffContext';
 import { useInstanceAiStore } from '../instanceAi.store';
 import {
 	getAppTargetsFromThreadMetadata,
@@ -130,6 +155,8 @@ import {
 	type PendingAssistantAgentMessage,
 } from './assistantAgentThreads';
 import { assistantAnsweredQuestionsExtension } from './assistantAnsweredQuestions';
+import { useAssistantBrowserLiveViews } from './useAssistantBrowserLiveViews';
+import { useAssistantBrowserTasks } from './useAssistantBrowserTasks';
 import { assistantAutoApprovalExtension } from './assistantAutoApproval';
 import { assistantConfirmationExtension } from './assistantConfirmation';
 import { assistantHostEventExtensions } from './assistantHostEvents';
@@ -146,9 +173,11 @@ import { useAssistantAgentThreadsStore } from './assistantAgentThreads.store';
 import { stagedElementAppId, toElementComposerAttachment } from './assistantElementAttachments';
 import {
 	mentionChipId,
+	readChipAttachments,
 	readMessageReferences,
 	toMentionComposerAttachment,
 } from './assistantMentionAttachments';
+import { isMentionedInline, withoutAttachedResources } from './assistantMentionTokens';
 import {
 	countSentNodes,
 	readNodesAttachment,
@@ -171,6 +200,11 @@ import { useAssistantAgentFeedback } from './useAssistantAgentFeedback';
 import { useAssistantArtifactThread } from './useAssistantArtifactThread';
 import { useAssistantWorkflowDrafts } from './useAssistantWorkflowDrafts';
 import { formatThreadTitle } from '@/features/agents/utils/thread-title';
+import { useAssistantSandboxFilesFlag } from '../composables/useAssistantSandboxFilesFlag';
+import {
+	provideAssistantSessionFiles,
+	useAssistantSessionFiles,
+} from '@/features/ai/instanceAi/composables/useAssistantSessionFiles';
 
 const props = defineProps<{ threadId: string; projectId: string }>();
 
@@ -186,10 +220,13 @@ provide(ASSISTANT_AGENT_PROJECT_ID, props.projectId);
 
 const telemetry = useTelemetry();
 const i18n = useI18n();
+const sessionFilesEnabled = useAssistantSandboxFilesFlag();
 const router = useRouter();
 const route = useRoute();
 const rootStore = useRootStore();
 const settingsStore = useInstanceAiSettingsStore();
+// The Assistant's background jobs are its cloud browser jobs, so they show only with the flag.
+const { isEnabled: isCloudBrowserEnabled } = useInstanceAiCloudBrowserExperiment();
 const identity = useN8nAssistantIdentity();
 const threadsStore = useAssistantAgentThreadsStore();
 const toast = useToast();
@@ -272,13 +309,22 @@ const agentConfig = computed<AgentJsonConfig>(() => ({
 	instructions: '',
 }));
 
-/** The Assistant reads the same request fields as from its current runtime. */
-function clientContext(): Record<string, unknown> {
+/**
+ * The Assistant reads the same request fields as from its current runtime. The
+ * resources that the text mentions inline go with the references of a hand-off.
+ */
+function clientContext(message?: { text: string }): Record<string, unknown> {
+	const attachments = [
+		...pendingReferences,
+		...(message
+			? withoutAttachedResources(mentions.attachmentsFor(message.text), reservedResources())
+			: []),
+	];
 	return {
 		timeZone: Intl.DateTimeFormat().resolvedOptions().timeZone,
 		...(rootStore.pushRef ? { pushRef: rootStore.pushRef } : {}),
 		browserUseAvailable: settingsStore.isBrowserUseAvailable,
-		...(pendingReferences.length > 0 ? { attachments: pendingReferences } : {}),
+		...(attachments.length > 0 ? { attachments } : {}),
 		...(pendingHandoffContext ? { context: pendingHandoffContext } : {}),
 		// The server binds the subject on the first turn. Until then, every send carries it.
 		...(launch?.subject && isNewSession.value ? { subject: launch.subject } : {}),
@@ -303,7 +349,14 @@ function threadArtifactsContext(): Record<string, unknown> {
 }
 
 /** The references go with the first message, so a retry of a refused send keeps them. */
-function onMessageAccepted({ clientContext }: { clientContext?: Record<string, unknown> }): void {
+function onMessageAccepted({
+	text,
+	clientContext,
+}: {
+	text: string;
+	clientContext?: Record<string, unknown>;
+}): void {
+	mentions.handleSent(text);
 	// Tracked on acceptance, like the current runtime, so refused sends don't inflate the count.
 	// The sent context has the references and the nodes that the composer chips added.
 	const nodeCount = countSentNodes(clientContext);
@@ -315,9 +368,7 @@ function onMessageAccepted({ clientContext }: { clientContext?: Record<string, u
 	}
 	// A mentioned workflow shows only now that the message is sent, not when it
 	// was picked. The first mention is the one shown, as on the current runtime.
-	const mentioned = mentions.firstSentMentionedWorkflow(
-		readMessageReferences(clientContext?.attachments),
-	);
+	const mentioned = mentions.firstSentMentionedWorkflow(text);
 	if (mentioned) {
 		preview.openTab({ id: mentioned.id, type: 'workflow', name: mentioned.name, icon: 'workflow' });
 	}
@@ -331,6 +382,13 @@ function messageReferences(context: Record<string, unknown> | undefined): unknow
 }
 
 const panel = useTemplateRef<InstanceType<typeof AgentChatPanel>>('panel');
+// Experiment cleanup (162_onboarding_builds_prompt)
+const onboardingPrompt = handoff.firstMessage?.onboardingPrompt;
+useOnboardingPromptEdits(
+	() => panel.value?.getInputElement(),
+	() => onboardingPrompt?.tracking,
+);
+// EOF Experiment cleanup
 
 provide(
 	ASSISTANT_PREFERENCE_CARDS,
@@ -358,7 +416,7 @@ function assertCreditsAvailable(): void {
 // True from when the hand-off message is queued in the chat until it is sent.
 let sendsStashedFirstMessage = false;
 
-function beforeSend(): void {
+function beforeSend(message: AgentChatSend): void {
 	// Checked first, so a send refused for credits keeps the hand-off message for a
 	// later send or a reload.
 	assertCreditsAvailable();
@@ -370,6 +428,16 @@ function beforeSend(): void {
 			throw new Error('The hand-off message was sent already');
 		}
 	}
+	// Experiment cleanup (162_onboarding_builds_prompt)
+	if (onboardingPrompt && message.isFirstMessage) {
+		message.onAccepted(
+			onboardingPrompt.tracking.onAccepted(
+				message.text,
+				message.fromQueuedMessage ? onboardingPrompt.mode : 'manual',
+			),
+		);
+	}
+	// EOF Experiment cleanup
 }
 
 const trace = useAssistantAgentTrace({
@@ -392,8 +460,9 @@ const turnTelemetry = useAssistantAgentTurnTelemetry({
 
 function onMessageSending(message: AssistantAgentSendingMessage): void {
 	mentions.close();
-	const sent = readMessageReferences(message.clientContext?.attachments);
-	turnTelemetry.trackSubmit(messageTelemetry.trackSend(message, mentions.sentMentionCounts(sent)));
+	turnTelemetry.trackSubmit(
+		messageTelemetry.trackSend(message, mentions.sentMentionCounts(message.text)),
+	);
 }
 
 function onStreamEvent(event: AgentSseEvent): void {
@@ -498,10 +567,15 @@ const threadAgentIds = computed(() => {
 	return new Set([targets?.bound?.agentId, targets?.pending?.agentId].filter(isString));
 });
 
-/** The references that a user message shows, without the agent of the thread. */
+/**
+ * The references that a user message shows above its text: not the agent of the
+ * thread, and not the resources that the text shows inline.
+ */
 function shownReferences(message: ChatMessage): InstanceAiResourceAttachment[] {
 	return readMessageReferences(message.references).filter(
-		(reference) => reference.type !== 'agent' || !threadAgentIds.value.has(reference.id),
+		(reference) =>
+			(reference.type !== 'agent' || !threadAgentIds.value.has(reference.id)) &&
+			!isMentionedInline(reference, message.content),
 	);
 }
 
@@ -555,6 +629,15 @@ const thread = useAssistantArtifactThread({
 	activeArtifactId: () => activeArtifactId.value,
 });
 provideArtifactThread(thread);
+provideAssistantSessionFiles(
+	useAssistantSessionFiles({
+		projectId: () => props.projectId,
+		threadId: () => props.threadId,
+		enabled: sessionFilesEnabled,
+		isNewSession,
+		isStreaming: () => panel.value?.isStreaming ?? false,
+	}),
+);
 useBuiltWorkflowViewedTelemetry({
 	threadId: props.threadId,
 	artifactTurns: () => thread.artifactTurns,
@@ -583,6 +666,7 @@ const workflowDrafts = useAssistantWorkflowDrafts({
 	liveRunId: () => thread.artifactTurns.find((turn) => turn.isLive)?.id,
 });
 const draftPreview = useDraftWorkflowPreview({
+	thread,
 	threadId: () => props.threadId,
 	turns: () => thread.artifactTurns,
 	workflowDrafts: () => workflowDrafts.drafts.value,
@@ -598,8 +682,20 @@ provide(AGENT_TOOL_STEP_LABEL_KEY, (toolName, input) =>
 );
 // EOF Experiment cleanup
 
+const {
+	activeJobs: activeBrowserJobs,
+	tasks: browserTasks,
+	stop: stopBrowserTask,
+	takeControl: takeBrowserControl,
+	returnControl: returnBrowserControl,
+} = useAssistantBrowserTasks(
+	() => panel.value?.backgroundJobs ?? [],
+	() => props.threadId,
+);
+
 const preview = useCanvasPreview({
 	thread,
+	cloudBrowserTasks: () => browserTasks.value,
 	threadId: () => props.threadId,
 	initialAgentId: () => launchAgentTargets?.bound?.agentId,
 	initialAppId: () => requestedAppId.value ?? appTargets.value[0]?.appId,
@@ -618,6 +714,34 @@ const preview = useCanvasPreview({
 });
 
 const canvasRunState = draftPreview.useCanvasRunState(preview);
+
+// Each active task loads a live view: the Browsers card shows it, and so does an open tab.
+const { views: browserLiveViews, setUserInControl } = useAssistantBrowserLiveViews(
+	() => activeBrowserJobs.value,
+	() => props.threadId,
+);
+
+// The browser tab and the Browsers card show at once who has control.
+provide(CloudBrowserControlKey, {
+	takeOver: async (jobId) => {
+		await takeBrowserControl(jobId);
+		setUserInControl(jobId, true);
+	},
+	returnControl: async (jobId, { note }) => {
+		await returnBrowserControl(jobId, note);
+		setUserInControl(jobId, false);
+		// The Assistant does not save logins yet.
+		return { ok: true, loginWillBeSaved: false };
+	},
+	findLoginToSave: async () => ({}),
+});
+
+// The Browsers card in the sidebar reads these.
+provide(CloudBrowserTasksKey, browserTasks);
+provide(CloudBrowserLiveViewsKey, browserLiveViews);
+provide('openCloudBrowserTab', preview.openCloudBrowserTab);
+// It handles its own errors, so the card does not wait for it.
+provide('stopCloudBrowserTask', stopBrowserTask);
 
 // --- Setup panel (checklist docked above the composer) ---
 const setupPanelRef = useTemplateRef<InstanceType<typeof InstanceAiSetupPanel>>('setupPanel');
@@ -686,21 +810,32 @@ const mentionActiveWorkflowId = computed(() => {
 		? activeId
 		: undefined;
 });
+/**
+ * The resources that the next message sends besides its mentions: the hand-off
+ * references, and the staged chips, which the panel adds. A mention of one of
+ * them is not sent again.
+ */
+function reservedResources(): InstanceAiAttachment[] {
+	return [
+		...pendingReferences,
+		...(panel.value?.composerAttachments ?? []).flatMap(readChipAttachments),
+	];
+}
+
 const mentions = useAssistantAgentMentions({
 	threadId: props.threadId,
 	projectId: () => props.projectId,
-	panel: () => panel.value,
+	composer: () => panel.value,
 	picker: () => mentionPicker.value,
 	artifacts: () => mentionArtifacts.value,
-	reservedAttachmentCount: () => pendingReferences.length,
-	isBlocked: () => panel.value?.isSubmitting ?? true,
+	reservedAttachmentCount: () => reservedResources().length,
+	reservedResources,
+	// An answer to an open card is sent without the client context, so it cannot carry a mention.
+	isBlocked: () =>
+		(panel.value?.isSubmitting ?? true) || (panel.value?.isAnsweringQuestion ?? false),
 });
-// The picker opens over the whole composer, like the menu of the current runtime.
 const mentionInput = computed(() =>
 	mentions.menuOpen.value ? panel.value?.getInputElement() : null,
-);
-const mentionReference = computed(
-	() => mentionInput.value?.closest<HTMLElement>('[data-testid="chat-input"]') ?? null,
 );
 
 watch(
@@ -769,12 +904,45 @@ async function handleFixWithAiFromOffer(): Promise<void> {
 	}
 }
 
+// --- Post-publish next steps (the card that takes the place of the composer) ---
+const {
+	workflowId: activePostPublishWorkflowId,
+	continueChatting: continuePostPublishChatting,
+	setUpSelfHealing: handlePostPublishSelfHealing,
+	sendErrorNotifications: sendPostPublishErrorNotifications,
+} = usePostPublishOffer({
+	thread,
+	runtime: 'agents',
+	// The card comes back once credits do, because the publish stays the latest turn.
+	canSend: () => !panel.value?.isBusy && !creditsStore.isOutOfCredits,
+	dismissedKeys: () =>
+		getDismissedContextKeys(threadsStore.threadsById.get(props.threadId)?.metadata),
+	dismiss: (key) => threadsStore.dismissContextKey(props.threadId, key),
+	composerHasDraft: () => panel.value?.isDirty() ?? false,
+});
+
+function handlePostPublishErrorNotifications(workflowId: string): void {
+	void sendPostPublishErrorNotifications(workflowId, async ({ text, authorship, attachment }) => {
+		messageTelemetry.expectHostSend({ text, authorship });
+		// Sent past the composer, so the user's draft and staged chips stay.
+		return (await panel.value?.sendHostMessage(text, { attachments: [attachment] })) === 'sent';
+	});
+}
+
+function handlePostPublishContinue(workflowId: string): void {
+	continuePostPublishChatting(workflowId);
+	void nextTick(() => panel.value?.focusInput());
+}
+
 // --- Agent preview ---
 // The test chat of the agent preview docks over the chat column.
 const isAgentTestDockOpen = ref(false);
 const agentPreviewChatTarget = useTemplateRef<HTMLElement>('agentPreviewChatTarget');
 
-function openAgentChatPreview(agentId: string, projectId: string): boolean {
+const requestedAgentPreviewSession = ref<{ agentId: string; threadId: string }>();
+
+function openAgentChatPreview(agentId: string, projectId: string, sessionId?: string): boolean {
+	requestedAgentPreviewSession.value = sessionId ? { agentId, threadId: sessionId } : undefined;
 	preview.openAgentPreview(agentId, projectId);
 	isAgentTestDockOpen.value = true;
 	return true;
@@ -784,6 +952,16 @@ watch(
 	[() => preview.activeTabId.value, () => preview.isPreviewVisible.value],
 	([tabId, visible], [previousTabId]) => {
 		if (tabId !== previousTabId || !visible) isAgentTestDockOpen.value = false;
+	},
+	{ flush: 'sync' },
+);
+
+// A clicked card wins only while its dock is open. A hand-off closes the dock, so a later hand-off
+// for the same agent shows its own session.
+watch(
+	isAgentTestDockOpen,
+	(open) => {
+		if (!open) requestedAgentPreviewSession.value = undefined;
 	},
 	{ flush: 'sync' },
 );
@@ -802,13 +980,15 @@ function handleAgentTestDockOpenChange(open: boolean): void {
 // is sent, so the stored session is older until the targets load again.
 const lastHandoffSession = ref<{ agentId: string; threadId: string }>();
 
-/** The test chat session that the preview shows: the last hand-off, else the stored one. */
+/** The test chat session that the preview shows: a clicked card, the last hand-off, else the stored one. */
 const activeAgentPreviewSessionId = computed(() => {
 	const agentId = preview.activeAgentId.value;
 	// Check the agent of each session, so a hand-off for one agent keeps the stored session of another.
-	return [lastHandoffSession.value, agentTargets.state.value?.previewSession].find(
-		(session) => session?.agentId === agentId,
-	)?.threadId;
+	return [
+		requestedAgentPreviewSession.value,
+		lastHandoffSession.value,
+		agentTargets.state.value?.previewSession,
+	].find((session) => session?.agentId === agentId)?.threadId;
 });
 
 /** The user asks the Assistant about a test chat of the agent preview. */
@@ -859,11 +1039,14 @@ const { previewToggleLabel, togglePreview } = usePreviewToggle(preview);
 const threadTitle = computed(() => {
 	const thread = threadsStore.threadsById.get(props.threadId);
 	const firstMessage = thread?.firstMessage ?? firstUserMessageText();
-	if (!thread?.title && !firstMessage) return undefined;
-	return formatThreadTitle(
-		{ title: thread?.title ?? null, firstMessage },
-		i18n.baseText('commandBar.instanceAi.newThread'),
-	);
+	return formatThreadTitle({ title: thread?.title ?? null, firstMessage }, '') || undefined;
+});
+
+// The tab names the conversation, not the workflow previewed inside it.
+// The parent view claims the title so the embedded canvas cannot overwrite this.
+const documentTitle = useDocumentTitle();
+watch(threadTitle, (title) => documentTitle.set(title ?? i18n.baseText('instanceAi.view.title')), {
+	immediate: true,
 });
 
 function startNewThread(): void {
@@ -923,7 +1106,11 @@ const {
 	previewPanelWidth,
 	isPreviewResizeEnabled,
 	handlePreviewResize,
-} = usePreviewPanelWidth({ threadAreaWidth, isExpanded: () => isPreviewExpanded.value });
+} = usePreviewPanelWidth({
+	threadAreaWidth,
+	isExpanded: () => isPreviewExpanded.value,
+	isAppPreview: () => !!preview.activeApp.value,
+});
 
 // --- Panel motion ---
 // Panels appear in place while a thread loads, so a restored layout does not animate.
@@ -1022,7 +1209,6 @@ const stagedNodes = computed(() =>
 
 /** A removed handoff workflow must not come back when the page reloads. */
 function onComposerChipRemoved(chipId: string): void {
-	mentions.handleChipRemoved(chipId);
 	if (handoff.workflowChip && chipId === mentionChipId(handoff.workflowChip)) {
 		clearPendingWorkflowAttachment(props.threadId);
 	}
@@ -1116,7 +1302,7 @@ function updateStagedNodes(attachment: InstanceAiNodesAttachment): void {
 							icon-size="large"
 							data-test-id="assistant-agent-artifacts-panel-toggle"
 							:aria-label="artifactsPanelToggleLabel"
-							:aria-pressed="showArtifactsPanel"
+							:aria-expanded="showArtifactsPanel"
 							@click="toggleArtifactsPanel"
 						/>
 					</N8nTooltip>
@@ -1152,14 +1338,7 @@ function updateStagedNodes(attachment: InstanceAiNodesAttachment): void {
 				:inert="isAgentTestDockOpen || undefined"
 				:aria-hidden="isAgentTestDockOpen || undefined"
 			>
-				<div
-					:class="$style.chatColumn"
-					@keydown.capture="mentions.handleKeydown"
-					@pointerdown.capture="mentions.handlePointerDown"
-					@click.capture="mentions.handleCaretMove"
-					@keyup.capture="mentions.handleCaretMove"
-					@select.capture="mentions.handleCaretMove"
-				>
+				<div :class="$style.chatColumn" @keydown.capture="mentions.handleKeydown">
 					<AgentChatPanel
 						ref="panel"
 						:project-id="props.projectId"
@@ -1173,11 +1352,13 @@ function updateStagedNodes(attachment: InstanceAiNodesAttachment): void {
 						agent-status="production"
 						:connected-triggers="[]"
 						channel="system"
+						:background-jobs-active="isCloudBrowserEnabled"
 						:thinking-label="draftPreview.thinkingWord.value"
 						:stopped-label="i18n.baseText('instanceAi.agentTree.stoppedByUser')"
 						:client-context="clientContext"
 						:message-references="messageReferences"
 						:input-draft="mentions.draft.value"
+						:inline-tokens="mentions.isEnabled.value ? mentions.tokenOptions.value : undefined"
 						:interaction-extensions="interactionExtensions"
 						:steer-open-cards="false"
 						:show-attach-button="false"
@@ -1190,7 +1371,8 @@ function updateStagedNodes(attachment: InstanceAiNodesAttachment): void {
 						@draft-cleared="messageTelemetry.setPrefill(null)"
 						@message-accepted="onMessageAccepted"
 						@update:streaming="onStreamingChange"
-						@update:input-draft="mentions.handleTextChange"
+						@update:input-draft="mentions.draft.value = $event"
+						@token-query="mentions.handleTokenQuery"
 						@composer-attachment-removed="onComposerChipRemoved"
 					>
 						<template v-if="mcpServerTarget" #empty-state>
@@ -1210,7 +1392,17 @@ function updateStagedNodes(attachment: InstanceAiNodesAttachment): void {
 								@dismiss="dismissFixWithAiOffer"
 							/>
 						</template>
+						<template v-if="activePostPublishWorkflowId" #composer-replacement>
+							<InstanceAiPostPublishPanel
+								@set-up-self-healing="handlePostPublishSelfHealing(activePostPublishWorkflowId)"
+								@set-up-error-notifications="
+									handlePostPublishErrorNotifications(activePostPublishWorkflowId)
+								"
+								@continue-chatting="handlePostPublishContinue(activePostPublishWorkflowId)"
+							/>
+						</template>
 						<template #above-input>
+							<InstanceAiCloudBrowserUserActionPanel />
 							<LimitedModeNotice />
 							<CreditWarningBanner
 								v-if="creditsStore.isOutOfCredits || creditBanner.visible.value"
@@ -1247,7 +1439,7 @@ function updateStagedNodes(attachment: InstanceAiNodesAttachment): void {
 								:attachment="nodes"
 								is-removable
 								@update:attachment="updateStagedNodes"
-								@remove-all="mentions.handleChipRemoved(id)"
+								@remove-all="panel?.removeComposerAttachment(id)"
 							/>
 						</template>
 						<template #user-message-references="{ message }">
@@ -1266,10 +1458,8 @@ function updateStagedNodes(attachment: InstanceAiNodesAttachment): void {
 								:project-id="props.projectId"
 								:artifacts="mentionArtifacts"
 								:active-workflow-id="mentionActiveWorkflowId"
-								:excluded-keys="mentions.excludedKeys.value"
-								:excluded-workflow-ids="mentions.excludedWorkflowIds.value"
 								:input-element="mentionInput"
-								:reference="mentionReference"
+								:reference="mentions.menuAnchor.value"
 								:disabled="!mentions.canUseMentions.value"
 								@update:model-value="mentions.handleMenuOpenChange"
 								@select="mentions.handleSelect"
@@ -1408,6 +1598,18 @@ function updateStagedNodes(attachment: InstanceAiNodesAttachment): void {
 								:pending="preview.activeAgentPending.value"
 								@preview-open-change="handleAgentTestDockOpenChange"
 								@assistant-handoff="handleAgentPreviewAssistantHandoff"
+							/>
+							<!-- Keep each opened live view mounted, so a switch back does not reload it. -->
+							<InstanceAiBrowserPreview
+								v-for="browserTab in preview.viewedBrowserTabs.value"
+								v-show="
+									preview.isPreviewVisible.value &&
+									preview.activeBrowserTab.value?.id === browserTab.id
+								"
+								:key="browserTab.id"
+								:class="$style.previewSlot"
+								:task-id="browserTab.taskId"
+								:user-action="browserTab.userAction"
 							/>
 							<!-- Retain each open skill's draft while another artifact is visible. -->
 							<KeepAlive v-for="tab in openSkillTabs" :key="tab.id">

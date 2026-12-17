@@ -1,3 +1,4 @@
+import { UNPUBLISHED_WORKFLOWS_REMINDER_CONTEXT_OPEN_TAG } from '../../internal-messages';
 import { loadReplayedMessages, type AgentDbMessage, type BuiltMemory } from '@n8n/agents';
 import {
 	INSTANCE_AI_APP_TARGETS_METADATA_KEY,
@@ -16,6 +17,13 @@ import {
 	buildThreadContextBlock,
 } from '../../internal-messages';
 import type { AssistantTurnEnvironment } from '../assistant-turn-environment.factory';
+// Experiment cleanup (P-GROX-1813 unpublished workflows reminder)
+import { resolveUnpublishedWorkflowsReminderHandoff } from '../../unpublished-workflows-reminder/unpublished-workflows-reminder-handoff';
+
+vi.mock('../../unpublished-workflows-reminder/unpublished-workflows-reminder-handoff', () => ({
+	resolveUnpublishedWorkflowsReminderHandoff: vi.fn(),
+}));
+// EOF Experiment cleanup
 import {
 	AssistantTurnInputBuilder,
 	OPENED_METADATA_KEY,
@@ -804,6 +812,8 @@ async function buildOpeningTurn(
 		environment?: Record<string, unknown>;
 		user?: User;
 		resumeReason?: string;
+		handoffContext?: Record<string, unknown>;
+		runningTasks?: Array<{ role: string; taskId: string }>;
 	} = {},
 ) {
 	const conversationHistory = {
@@ -821,7 +831,12 @@ async function buildOpeningTurn(
 	const builder = Object.assign(createTurnBuilder(), params.builder);
 	const { fullMessage } = await builder.buildInput(
 		environment,
-		{ eventBus: { publish: vi.fn() } } as never,
+		{
+			eventBus: { publish: vi.fn() },
+			...(params.runningTasks
+				? { getRunningBackgroundTasks: async () => params.runningTasks }
+				: {}),
+		} as never,
 		{
 			user: params.user ?? ({ id: 'user-1' } as never),
 			...(params.resumeReason ? { resumeReason: params.resumeReason as never } : {}),
@@ -831,6 +846,7 @@ async function buildOpeningTurn(
 			fileAttachments: (params.fileAttachments ?? []) as never,
 			contextAttachments: (params.contextAttachments ?? []) as never,
 			...(params.titledByRuntime !== undefined ? { titledByRuntime: params.titledByRuntime } : {}),
+			...(params.handoffContext ? { handoffContext: params.handoffContext as never } : {}),
 		},
 	);
 	const update = memory.patchThread.mock.results[0]?.value as Promise<unknown> | undefined;
@@ -841,6 +857,64 @@ async function buildOpeningTurn(
 			conversationHistory.getPastConversationsSection.mock.calls.length > 0,
 	};
 }
+
+describe('AssistantTurnInputBuilder — running background tasks', () => {
+	it('starts the message with the tasks that still run', async () => {
+		const { fullMessage } = await buildOpeningTurn(createMemory({}), {
+			message: 'Is it done yet?',
+			runningTasks: [{ role: 'Check flight prices', taskId: 'job-1' }],
+		});
+
+		expect(fullMessage).toContain(
+			'<running-tasks>\n[Running task — Check flight prices]: taskId=job-1\n</running-tasks>\n\nIs it done yet?',
+		);
+	});
+
+	it('adds no block when no task runs', async () => {
+		const { fullMessage } = await buildOpeningTurn(createMemory({}), { runningTasks: [] });
+
+		expect(fullMessage).not.toContain('<running-tasks>');
+	});
+});
+
+// Experiment cleanup (P-GROX-1813 unpublished workflows reminder)
+describe('AssistantTurnInputBuilder — unpublished workflows reminder hand-off', () => {
+	const handoffContext = { source: 'unpublished-workflows-reminder', workflowId: 'wf-1' };
+	const resolve = vi.mocked(resolveUnpublishedWorkflowsReminderHandoff);
+
+	beforeEach(() => resolve.mockReset());
+
+	it('adds the briefing that the server built for the variant arm', async () => {
+		resolve.mockResolvedValueOnce(`${UNPUBLISHED_WORKFLOWS_REMINDER_CONTEXT_OPEN_TAG}briefing`);
+
+		const { fullMessage } = await buildOpeningTurn(createMemory({}), {
+			handoffContext,
+			environment: { unpublishedWorkflowsReminderEnabled: true },
+		});
+
+		expect(resolve).toHaveBeenCalledWith(handoffContext, expect.anything());
+		expect(fullMessage).toContain(`${UNPUBLISHED_WORKFLOWS_REMINDER_CONTEXT_OPEN_TAG}briefing`);
+	});
+
+	it('uses the plain hand-off when the server finds the workflow not eligible', async () => {
+		resolve.mockResolvedValueOnce(undefined);
+
+		const { fullMessage } = await buildOpeningTurn(createMemory({}), {
+			handoffContext,
+			environment: { unpublishedWorkflowsReminderEnabled: true },
+		});
+
+		expect(fullMessage).not.toContain(UNPUBLISHED_WORKFLOWS_REMINDER_CONTEXT_OPEN_TAG);
+	});
+
+	it('leaves the publish helper out for users outside the variant arm', async () => {
+		const { fullMessage } = await buildOpeningTurn(createMemory({}), { handoffContext });
+
+		expect(resolve).not.toHaveBeenCalled();
+		expect(fullMessage).not.toContain(UNPUBLISHED_WORKFLOWS_REMINDER_CONTEXT_OPEN_TAG);
+	});
+});
+// EOF Experiment cleanup
 
 describe('AssistantTurnInputBuilder — current user', () => {
 	const openedThread = { title: 'Existing', metadata: { [OPENED_METADATA_KEY]: true } };

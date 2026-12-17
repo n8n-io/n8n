@@ -135,6 +135,24 @@ describe('ImportPackageRequestDto', () => {
 		).toBe(false);
 	});
 
+	it('rejects the promotion-only allowUnresolvedCredentialIds field', () => {
+		const result = ImportPackageRequestDto.safeParse(
+			withPackageFile({
+				conflictPolicy: 'skip',
+				allowUnresolvedCredentialIds: '["credential-1"]',
+			}),
+		);
+
+		expect(result.success).toBe(false);
+		expect(result.error?.issues).toEqual([
+			expect.objectContaining({
+				code: 'unrecognized_keys',
+				keys: ['allowUnresolvedCredentialIds'],
+			}),
+		]);
+		expect(IMPORT_PACKAGE_REQUEST_FORM_FIELDS).not.toContain('allowUnresolvedCredentialIds');
+	});
+
 	it('requires conflictPolicy (no default)', () => {
 		expect(ImportPackageRequestDto.safeParse(withPackageFile({})).success).toBe(false);
 	});
@@ -317,7 +335,7 @@ describe('ImportPackageRequestDto', () => {
 
 		expect(result.success).toBe(false);
 		if (!result.success) {
-			const message = result.error.errors.map((issue) => issue.message).join('; ');
+			const message = result.error.issues.map((issue) => issue.message).join('; ');
 			expect(message).toContain('Unrecognized key');
 			expect(message).toContain('credential');
 		}
@@ -820,4 +838,25 @@ it('still requires UUIDs in a large Preference removal selection', () => {
 			}),
 		).success,
 	).toBe(false);
+});
+
+describe('Skill selection', () => {
+	it('parses explicit IDs and preserves empty selection', () => {
+		expect(
+			ImportPackageRequestDto.parse(
+				withPackageFile({
+					conflictPolicy: 'new-version',
+					skillIds: '[]',
+					deletedSkillIds: '["one"]',
+				}),
+			),
+		).toMatchObject({ skillIds: [], deletedSkillIds: ['one'] });
+	});
+	it.each(['one', '{}', '[42]'])('rejects malformed IDs: %s', (skillIds) => {
+		expect(
+			ImportPackageRequestDto.safeParse(
+				withPackageFile({ conflictPolicy: 'new-version', skillIds }),
+			).success,
+		).toBe(false);
+	});
 });

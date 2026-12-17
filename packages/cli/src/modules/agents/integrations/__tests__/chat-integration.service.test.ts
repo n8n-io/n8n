@@ -1173,6 +1173,29 @@ describe('ChatIntegrationService — onBeforeDisconnect plumbing', () => {
 		expect((service as any).connections.size).toBe(0);
 	});
 
+	// AGENT-1833: a bot message held for settling must not start a turn once the
+	// connection is closing, so the bridge drops it before the queue drains.
+	it('disposes the bridge before draining queue consumers and shutting down', async () => {
+		const registry = new ChatIntegrationRegistry();
+		registry.register(new FakeIntegration('telegram', false));
+		const { service } = buildServiceWith({ registry });
+		const stub = seedConnection(service, 'agent-1:telegram:cred-1', makeCtx());
+		const bridge = mock<AgentChatBridge>();
+		// The consumer is a handler waiting on a held message: it ends only once
+		// the bridge drops it, so disconnect hangs if dispose runs after the drain.
+		let releaseHeld!: () => void;
+		const consumer = new Promise<void>((resolve) => (releaseHeld = resolve));
+		bridge.dispose.mockImplementation(() => releaseHeld());
+		Object.assign(stub, { bridge, queueConsumers: new Set([consumer]) });
+
+		await service.disconnect('agent-1', { type: 'telegram', credentialId: 'cred-1' });
+
+		expect(bridge.dispose).toHaveBeenCalledOnce();
+		expect(bridge.dispose.mock.invocationCallOrder[0]).toBeLessThan(
+			stub.chat.shutdown.mock.invocationCallOrder[0],
+		);
+	});
+
 	it('swallows errors from onBeforeDisconnect and still tears down local state', async () => {
 		const onBeforeDisconnect = vi.fn().mockRejectedValue(new Error('telegram 500'));
 		const telegram = new FakeIntegration('telegram', false);

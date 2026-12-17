@@ -100,6 +100,17 @@ export class AgentsBuilderService {
 		return await this.tools.getCredentialDefaults(agentId, projectId);
 	}
 
+	/** The credentials that setup can offer for the agent. See `AgentsBuilderToolsService.listSetupCredentials`. */
+	async listSetupCredentials(
+		user: User,
+		projectId: string,
+		credentialProvider: CredentialProvider,
+		credentialType?: string,
+	) {
+		await this.assertAccess(user, projectId, ['agent:read']);
+		return await this.tools.listSetupCredentials(credentialProvider, user, credentialType);
+	}
+
 	createCredentialProvider(
 		user: User,
 		projectId: string,

@@ -61,6 +61,13 @@ export interface HealthCheckResult {
 	readinessStatus: number;
 }
 
+export interface SettingsResult {
+	status: number;
+	ok: boolean;
+	data: Record<string, unknown>;
+	text: string;
+}
+
 export interface EchoWebhookOptions {
 	method?: 'GET' | 'POST';
 	headerAuthCredential?: { id: string; name: string };
@@ -538,6 +545,18 @@ export class DeploymentProbe {
 			body,
 			text,
 			readinessStatus: readinessRes.status(),
+		};
+	}
+
+	/** Read `/rest/settings` using the probe's current session cookies. */
+	async readSettings(): Promise<SettingsResult> {
+		const response = await this.fetch('rest/settings');
+		const { body, text } = await parseJsonBody(response);
+		return {
+			status: response.status(),
+			ok: response.ok(),
+			data: response.ok() ? unwrapData(body) : {},
+			text,
 		};
 	}
 

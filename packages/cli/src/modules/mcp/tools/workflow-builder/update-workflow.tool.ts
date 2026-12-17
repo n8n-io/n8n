@@ -47,6 +47,7 @@ import type { WorkflowService } from '@/workflows/workflow.service';
 import { buildInvalidAiToolSourceErrorResponse } from './connection-structure-check';
 import { MCP_UPDATE_WORKFLOW_TOOL } from './constants';
 import { validateCredentialReferences } from './credential-validation';
+import { createHttpCredentialCheck, type ReadCredential } from './http-credential-warnings';
 import {
 	autoPopulateNodeCredentials,
 	trackAutoassignOutcomes,
@@ -113,6 +114,8 @@ const operationTypes = [
 	'addNodeGroup',
 	'removeNodeGroup',
 	'updateNodeGroup',
+	'setNodePinData',
+	'removeNodePinData',
 ] as const satisfies ReadonlyArray<PartialUpdateOperation['type']>;
 // The `satisfies` above is what catches a renamed operation type in
 // workflow-operations.ts at compile time, instead of silently leaving an
@@ -190,7 +193,11 @@ const operationInputSchema = z
 		node: nodeInputSchema.optional().describe('For addNode.'),
 		parameters: z.record(z.string(), z.unknown()).optional().describe('For updateNodeParameters.'),
 		replace: z.boolean().optional().describe('For updateNodeParameters; default false.'),
-		path: z.string().min(2).optional().describe('For setNodeParameter; JSON Pointer path.'),
+		path: z
+			.string()
+			.min(1)
+			.optional()
+			.describe('For setNodeParameter; JSON Pointer path, e.g. "/jsCode" or "/options/timeout".'),
 		value: z.unknown().optional().describe('For setNodeParameter.'),
 		oldName: z.string().optional().describe('For renameNode.'),
 		newName: z.string().optional().describe('For renameNode or updateNodeGroup.'),
@@ -261,6 +268,12 @@ const operationInputSchema = z
 			.optional()
 			.describe('For addNodeGroup / updateNodeGroup; group member node names.'),
 		id: z.string().optional().describe('For addNodeGroup; group id, generated if omitted.'),
+		items: z
+			.array(z.record(z.string(), z.unknown()))
+			.optional()
+			.describe(
+				'For setNodePinData; output items saved as the node\'s pinned data, e.g. [{"json": {"id": "1"}}]. Replaces the existing pin on that node.',
+			),
 	})
 	// Strict, so a field this schema does not declare fails the call instead of
 	// being stripped. Stripping made the tool report success for an operation it
@@ -411,12 +424,14 @@ type UpdateWorkflowOutput = z.infer<z.ZodObject<typeof outputSchema>>;
 async function assertErrorWorkflowIsUsable({
 	errorWorkflowId,
 	parentWorkflowId,
+	parentEngineType,
 	user,
 	workflowFinderService,
 	errorWorkflowValidationService,
 }: {
 	errorWorkflowId: string | undefined;
 	parentWorkflowId: string;
+	parentEngineType: IWorkflowSettings['engineType'];
 	user: User;
 	workflowFinderService: WorkflowFinderService;
 	errorWorkflowValidationService: ErrorWorkflowValidationService;
@@ -441,6 +456,7 @@ async function assertErrorWorkflowIsUsable({
 	const problem = await errorWorkflowValidationService.findProblem({
 		errorWorkflowId: staticId,
 		parentWorkflowId,
+		parentEngineType,
 		user,
 	});
 
@@ -462,6 +478,10 @@ async function assertErrorWorkflowIsUsable({
 		case 'caller-policy':
 			throw new Error(
 				`Error workflow '${problem.name}' (${staticId}) cannot be called by this workflow because of its caller policy, so n8n would block it at runtime. Update that workflow's settings ("This workflow can be called by …") to allow this one — set it to any workflow, or add this workflow to its allowlist — or pick a different error workflow.`,
+			);
+		case 'engine-mismatch':
+			throw new Error(
+				`Error workflow '${problem.name}' (${staticId}) runs on engine v1, and this workflow runs on engine v2, so n8n would not run it when this workflow fails. Pick an error workflow that runs on engine v2 (find one with search_workflows).`,
 			);
 	}
 }
@@ -541,6 +561,7 @@ async function assertWorkflowSettingsValid(
 		await assertErrorWorkflowIsUsable({
 			errorWorkflowId: settings?.errorWorkflow,
 			parentWorkflowId: workflowId,
+			parentEngineType: settings?.engineType,
 			user,
 			workflowFinderService,
 			errorWorkflowValidationService,
@@ -758,6 +779,8 @@ const GRAPH_NEUTRAL_OPERATIONS = new Set<PartialUpdateOperation['type']>([
 	'setNodeGroups',
 	'setNodePosition',
 	'setNodeNotes',
+	'setNodePinData',
+	'removeNodePinData',
 ]);
 
 const touchesGraph = (op: PartialUpdateOperation) => !GRAPH_NEUTRAL_OPERATIONS.has(op.type);
@@ -837,12 +860,14 @@ function buildWorkflowUpdateEntity({
 	hasSettingsOperations,
 	hasNonTagOperations,
 	nodeGroupsNeedPersisting,
+	pinDataChanged,
 }: {
 	workflow: ApplyOperationsSuccess['workflow'];
 	existingMeta: WorkflowEntity['meta'];
 	hasSettingsOperations: boolean;
 	hasNonTagOperations: boolean;
 	nodeGroupsNeedPersisting: boolean;
+	pinDataChanged: boolean;
 }): WorkflowEntity {
 	const workflowUpdateData = new WorkflowEntity();
 	Object.assign(workflowUpdateData, {
@@ -858,6 +883,9 @@ function buildWorkflowUpdateEntity({
 		// dropped a group some other op invalidated); otherwise omit the key so
 		// WorkflowService preserves the existing groups (preserve-on-omit).
 		...(nodeGroupsNeedPersisting ? { nodeGroups: workflow.nodeGroups } : {}),
+		// pinData is stored as a whole, so send the full map only when a pin was
+		// set, removed, or moved by a rename; otherwise the stored pins stay as is.
+		...(pinDataChanged ? { pinData: workflow.pinData ?? {} } : {}),
 		meta: hasNonTagOperations
 			? {
 					...(existingMeta ?? {}),
@@ -1151,6 +1179,7 @@ export const createUpdateWorkflowTool = (
 		 * extra check. Supplied only when the caller can read the migration report.
 		 */
 		readMigrationFindings?: ReadWorkflowMigrationFindings;
+		readCredential?: ReadCredential;
 	} = {},
 	logger: Logger,
 	postSaveMetrics: McpPostSaveMetricsService,
@@ -1233,6 +1262,7 @@ export const createUpdateWorkflowTool = (
 				const result = applyOperations(
 					toWorkflowSlice(existingWorkflow, { includeTags: hasTagOperations }),
 					strictOperations,
+					nodeTypes,
 				);
 
 				if (!result.success) {
@@ -1331,6 +1361,7 @@ export const createUpdateWorkflowTool = (
 					hasSettingsOperations,
 					hasNonTagOperations,
 					nodeGroupsNeedPersisting,
+					pinDataChanged: result.pinDataChanged,
 				});
 
 				resolveNodeWebhookIds(workflowUpdateData, nodeTypes);
@@ -1353,6 +1384,10 @@ export const createUpdateWorkflowTool = (
 					workflowUpdateData,
 					existingWorkflow,
 					nodeTypes,
+				);
+				const checkCredentials = createHttpCredentialCheck(options.readCredential);
+				validationWarnings.push(
+					...(await checkCredentials(workflowUpdateData.nodes, existingWorkflow.nodes)),
 				);
 
 				for (const link of addedSubnodeLinks) {

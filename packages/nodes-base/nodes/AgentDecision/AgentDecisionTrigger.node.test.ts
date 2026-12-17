@@ -1,5 +1,5 @@
 import { Container } from '@n8n/di';
-import { AgentsConfig } from '@n8n/config';
+import { AgentsConfig, setHumanReviewFlagResolver } from '@n8n/config';
 import { mock } from 'vitest-mock-extended';
 import {
 	Workflow,
@@ -13,7 +13,21 @@ import { AgentDecisionTrigger } from './AgentDecisionTrigger.node';
 
 const node = new AgentDecisionTrigger();
 beforeEach(() => Container.set(AgentsConfig, mock<AgentsConfig>({ humanReviewEnabled: true })));
-afterEach(() => Container.reset());
+afterEach(() => {
+	setHumanReviewFlagResolver(undefined);
+	Container.reset();
+});
+
+it('allows activation and execution when the instance flag resolver is on', async () => {
+	Container.set(AgentsConfig, mock<AgentsConfig>({ humanReviewEnabled: false }));
+	setHumanReviewFlagResolver(async () => true);
+	const context = mock<IExecuteFunctions>();
+	context.getMode.mockReturnValue('manual');
+	context.getInputData.mockReturnValue([]);
+
+	await expect(node.trigger.call(mock<ITriggerFunctions>())).resolves.toEqual({});
+	await expect(node.execute.call(context)).resolves.toBeDefined();
+});
 
 it('rejects activation and execution when human review is disabled', async () => {
 	Container.set(AgentsConfig, mock<AgentsConfig>({ humanReviewEnabled: false }));

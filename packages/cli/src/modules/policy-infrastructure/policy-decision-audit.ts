@@ -1,3 +1,4 @@
+import type { ProjectType } from '@n8n/api-types';
 import type {
 	EnforcementPoint,
 	PolicedWorkflow,
@@ -60,6 +61,7 @@ export type PolicyDecisionAudit = {
 	credentialType?: string;
 	consumerNodeType?: string;
 	projectId: string | null;
+	projectType?: ProjectType;
 };
 
 const auditedViolation = (violation: PolicyViolation): AuditedViolation => ({
@@ -81,6 +83,7 @@ type AuditTarget = Pick<
 	| 'credentialType'
 	| 'consumerNodeType'
 	| 'projectId'
+	| 'projectType'
 >;
 
 const workflowTarget = (
@@ -125,10 +128,13 @@ const AUDIT_TARGETS: {
 		projectId: ctx.projectId,
 	}),
 	// A reference has no stored version, so its id is always the committed one.
-	executionAdmission: ({ artifact, projectId }) =>
-		artifact.kind === 'agent'
-			? { agentId: artifact.id, agentName: artifact.name, projectId }
-			: { workflowId: artifact.id, workflowName: artifact.name, projectId },
+	executionAdmission: ({ artifact, projectId, projectType }) => ({
+		...(artifact.kind === 'agent'
+			? { agentId: artifact.id, agentName: artifact.name }
+			: { workflowId: artifact.id, workflowName: artifact.name }),
+		projectId,
+		...(projectType && { projectType }),
+	}),
 	contentImport: (ctx) =>
 		'workflow' in ctx
 			? workflowTarget(ctx.workflow.id, ctx.workflow, ctx.projectId)
@@ -166,6 +172,33 @@ export function decisionAudit<Point extends EnforcementPoint>({
 		}),
 		...AUDIT_TARGETS[point](context),
 	};
+}
+
+/** The default text console only prints the message, not the audit fields. */
+export function formatDecisionAuditMessage(
+	line: PolicyDecisionAudit,
+	violations: readonly PolicyViolation[],
+): string {
+	if (line.outcome === 'checkFailure') {
+		return `Policy could not be verified for ${line.point}, so it was blocked`;
+	}
+
+	const reasons = new Set(
+		violations.map(({ kind, scope, resetsAt }) => {
+			const fields = [scope && `scope=${scope}`, resetsAt && `resetsAt=${resetsAt}`].filter(
+				Boolean,
+			);
+			return fields.length > 0 ? `${kind}[${fields.join(' ')}]` : kind;
+		}),
+	);
+	const details = [
+		line.workflowId && `workflowId=${line.workflowId}`,
+		line.agentId && `agentId=${line.agentId}`,
+		line.projectId && `projectId=${line.projectId}`,
+		`violations=${[...reasons].join('+')}`,
+	].filter(Boolean);
+
+	return `Policy blocked ${line.point} (${details.join(', ')})`;
 }
 
 /**

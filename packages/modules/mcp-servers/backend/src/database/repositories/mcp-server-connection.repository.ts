@@ -9,6 +9,8 @@ import { DataSource, LessThan } from '@n8n/typeorm';
 
 import { McpServerBlock } from '../entities/mcp-server-block.entity';
 import { McpServerConnection } from '../entities/mcp-server-connection.entity';
+import { McpServerVersion } from '../entities/mcp-server-version.entity';
+import { McpServer } from '../entities/mcp-server.entity';
 
 class McpServerConnectionTable extends BaseRepository<McpServerConnection> {
 	constructor(dataSource: DataSource, transactionRunner: TransactionRunner) {
@@ -16,13 +18,14 @@ class McpServerConnectionTable extends BaseRepository<McpServerConnection> {
 	}
 }
 
-/** One AI client of one person on one server. */
+/** One AI client of one person on one URL of a server. */
 export type McpServerConnectionKey = Pick<
 	McpServerConnection,
-	'serverId' | 'userId' | 'oauthClientId'
+	'serverId' | 'userId' | 'oauthClientId' | 'target'
 >;
 
-export type McpServerConnectionFixtureRow = McpServerConnectionKey &
+export type McpServerConnectionFixtureRow = Omit<McpServerConnectionKey, 'target'> &
+	Partial<Pick<McpServerConnection, 'target'>> &
 	Pick<McpServerConnection, 'clientName'> &
 	Partial<Pick<McpServerConnection, 'firstUsedAt' | 'lastUsedAt'>>;
 
@@ -42,23 +45,43 @@ export class McpServerConnectionRepository {
 	}
 
 	/**
-	 * Writes the row of a first use. Returns `false` when the row already exists, for example
-	 * because another main instance wrote it a moment earlier.
+	 * Writes the row of a first use, only while the published version of the server still has
+	 * `expectedSlug` and the server is not deleted. Returns `false` when the row already exists or
+	 * the server moved to another URL.
 	 */
 	async insertFirstUse(
 		key: McpServerConnectionKey,
+		expectedSlug: string,
 		clientName: string,
 		usedAt: Date,
 		ctx: OperationContext = {},
 	): Promise<boolean> {
 		try {
-			await this.table.managerFor(ctx).insert(McpServerConnection, {
-				...key,
-				clientName,
-				firstUsedAt: usedAt,
-				lastUsedAt: usedAt,
+			return await this.table.runInTransaction(ctx, async (manager) => {
+				// Hold a shared row lock on Postgres so a concurrent URL change either finishes
+				// first (and this check sees the new slug) or waits until this insert commits
+				// (and counts and deletes it). SQLite serialises writes.
+				const query = manager
+					.createQueryBuilder(McpServer, 'server')
+					.innerJoin(McpServerVersion, 'version', 'version.id = server.publishedVersionId')
+					.select('server.id')
+					.where('server.id = :serverId AND version.slug = :slug AND server.deletedAt IS NULL', {
+						serverId: key.serverId,
+						slug: expectedSlug,
+					});
+				if (manager.connection.options.type === 'postgres') {
+					query.setLock('pessimistic_read');
+				}
+				if (!(await query.getOne())) return false;
+
+				await manager.insert(McpServerConnection, {
+					...key,
+					clientName,
+					firstUsedAt: usedAt,
+					lastUsedAt: usedAt,
+				});
+				return true;
 			});
-			return true;
 		} catch (error) {
 			if (isUniqueConstraintError(error)) return false;
 			throw error;
@@ -89,6 +112,17 @@ export class McpServerConnectionRepository {
 		});
 	}
 
+	/** The IDs of the people who connected to the server, each one time. */
+	async listUserIdsByServer(serverId: string, ctx: OperationContext = {}): Promise<string[]> {
+		const rows = await this.table
+			.managerFor(ctx)
+			.createQueryBuilder(McpServerConnection, 'connection')
+			.select('DISTINCT connection.userId', 'userId')
+			.where('connection.serverId = :serverId', { serverId })
+			.getRawMany<{ userId: string }>();
+		return rows.map((row) => row.userId);
+	}
+
 	/** The number of people with at least one active (not blocked) client, for each server. */
 	async countActiveByServers(
 		serverIds: string[],
@@ -112,6 +146,24 @@ export class McpServerConnectionRepository {
 		return new Map(rows.map((row) => [row.serverId, Number(row.count)]));
 	}
 
+	/** Total non-blocked AI client connections across all non-deleted servers, for the daily snapshot. */
+	async countActiveConnections(ctx: OperationContext = {}): Promise<number> {
+		const row = await this.table
+			.managerFor(ctx)
+			.createQueryBuilder(McpServerConnection, 'connection')
+			.innerJoin(McpServer, 'server', 'server.id = connection.serverId')
+			.leftJoin(
+				McpServerBlock,
+				'block',
+				'block.serverId = connection.serverId AND block.userId = connection.userId',
+			)
+			.select('COUNT(*)', 'count')
+			.where('server.deletedAt IS NULL')
+			.andWhere('block.userId IS NULL')
+			.getRawOne<{ count: string | number }>();
+		return Number(row?.count ?? 0);
+	}
+
 	/** Deletes every client of the person on the server. */
 	async deleteForPerson(
 		serverId: string,
@@ -124,13 +176,20 @@ export class McpServerConnectionRepository {
 		return result.affected ?? 0;
 	}
 
+	/** Deletes every connection on the server, for example when its URL changes. */
+	async deleteForServer(serverId: string, ctx: OperationContext = {}): Promise<number> {
+		const result = await this.table.managerFor(ctx).delete(McpServerConnection, { serverId });
+		return result.affected ?? 0;
+	}
+
 	/** Inserts a connection row with only the given columns, so database defaults apply. For test fixtures. */
 	async insertFixture(row: McpServerConnectionFixtureRow): Promise<McpServerConnection> {
-		await this.table.manager.insert(McpServerConnection, row);
+		await this.table.manager.insert(McpServerConnection, { target: 'published', ...row });
 		return await this.table.manager.findOneByOrFail(McpServerConnection, {
 			serverId: row.serverId,
 			userId: row.userId,
 			oauthClientId: row.oauthClientId,
+			target: row.target ?? 'published',
 		});
 	}
 

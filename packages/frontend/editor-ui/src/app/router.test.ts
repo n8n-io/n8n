@@ -1,15 +1,22 @@
 import { createPinia, setActivePinia } from 'pinia';
 import { Response } from 'miragejs';
 import { createComponentRenderer } from '@/__tests__/render';
+import { createMockEnterpriseSettings } from '@/__tests__/mocks';
 import router, { routes } from '@/app/router';
-import { VIEWS } from '@/app/constants';
+import { VIEWS } from '@n8n/frontend-constants/views';
 import { INSTANCE_AI_VIEW } from '@/features/ai/instanceAi/constants';
+import { EXECUTION_LIMITS_VIEW } from '@n8n/frontend-module-execution-limits';
 import { PROMOTIONS_SETTINGS_VIEW } from '@n8n/frontend-module-promotions';
 import { useSourceControlStore } from '@/features/integrations/sourceControl.ee/sourceControl.store';
-import { RESOURCE_CENTER_EXPERIMENT } from '@/app/constants/experiments';
+import {
+	BUILD_MANUALLY_BY_DEFAULT_EXPERIMENT,
+	NEW_CLOUD_ONBOARDING_TRACKS as TRACKS,
+	RESOURCE_CENTER_EXPERIMENT,
+} from '@/app/constants/experiments';
 
 import { setupServer } from '@/__tests__/server';
 import { useSettingsStore } from '@n8n/stores/settings.store';
+import { useCloudPlanStore } from '@n8n/stores/cloudPlan.store';
 import { usePostHog } from '@/app/stores/posthog.store';
 import { useRBACStore } from '@n8n/stores/rbac.store';
 import { useNotificationsStore } from '@n8n/stores/notifications.store';
@@ -20,9 +27,13 @@ import { useSessionExpiryStore } from '@/app/stores/sessionExpiry.store';
 import type { Scope } from '@n8n/permissions';
 import type { RouteRecordName } from 'vue-router';
 import type { MockInstance } from 'vitest';
+import { nextTick } from 'vue';
 import * as init from '@/app/init';
 import { middleware } from '@/app/utils/rbac/middleware';
 import { registerModuleRoutes } from '@/app/moduleInitializer/moduleInitializer';
+// Experiment cleanup (158_build_manually_by_default)
+import { LANDED_ON_CANVAS_STORAGE_KEY } from '@/experiments/buildManuallyByDefault/stores/buildManuallyByDefault.store';
+// EOF Experiment cleanup
 
 const App = {
 	template: '<div />',
@@ -38,6 +49,7 @@ describe('router', () => {
 
 	beforeAll(async () => {
 		server = setupServer();
+		registerModuleRoutes(router);
 
 		const pinia = createPinia();
 		setActivePinia(pinia);
@@ -340,9 +352,7 @@ describe('router', () => {
 	});
 
 	describe('root / redirect', () => {
-		// The instance-ai route is registered dynamically by its module, so we can't
-		// drive this through `router.push('/')` in the unit test environment.
-		// Drive the `/` route's beforeEnter directly with a captured `next` instead.
+		// Call the root guard directly to check its first redirect before the router resolves it.
 		const instanceAiModuleSettings = {
 			enabled: true,
 			mcpConnectionsAvailable: true,
@@ -358,7 +368,7 @@ describe('router', () => {
 			assistantAgentEnabled: false,
 		};
 
-		const runRootRedirect = () => {
+		const runRootRedirect = async () => {
 			const rootRoute = routes.find((r) => r.path === '/');
 			const beforeEnter = rootRoute?.beforeEnter;
 			if (typeof beforeEnter !== 'function') {
@@ -368,7 +378,7 @@ describe('router', () => {
 			const next = ((arg?: unknown) => {
 				nextArg = arg;
 			}) as Parameters<typeof beforeEnter>[2];
-			beforeEnter.call(
+			await beforeEnter.call(
 				undefined,
 				{} as Parameters<typeof beforeEnter>[0],
 				{} as Parameters<typeof beforeEnter>[1],
@@ -383,45 +393,167 @@ describe('router', () => {
 			useRBACStore().setGlobalScopes([]);
 		});
 
-		test('redirects to /instance-ai when module is active, enabled, and user has instanceAi:message', () => {
+		test('redirects to /instance-ai when module is active, enabled, and user has instanceAi:message', async () => {
 			settingsStore.settings.activeModules = ['instance-ai'];
 			settingsStore.moduleSettings = { 'instance-ai': { ...instanceAiModuleSettings } };
 			useRBACStore().setGlobalScopes(['instanceAi:message']);
 
-			expect(runRootRedirect()).toEqual({ name: INSTANCE_AI_VIEW });
+			expect(await runRootRedirect()).toEqual({ name: INSTANCE_AI_VIEW });
 		});
 
-		test('falls back to /home/workflows when admin has disabled the module', () => {
+		test('falls back to /home/workflows when admin has disabled the module', async () => {
 			settingsStore.settings.activeModules = ['instance-ai'];
 			settingsStore.moduleSettings = {
 				'instance-ai': { ...instanceAiModuleSettings, enabled: false },
 			};
 			useRBACStore().setGlobalScopes(['instanceAi:message']);
 
-			expect(runRootRedirect()).toBe('/home/workflows');
+			expect(await runRootRedirect()).toBe('/home/workflows');
 		});
 
-		test('falls back to /home/workflows when user lacks instanceAi:message scope', () => {
+		test('falls back to /home/workflows when user lacks instanceAi:message scope', async () => {
 			settingsStore.settings.activeModules = ['instance-ai'];
 			settingsStore.moduleSettings = { 'instance-ai': { ...instanceAiModuleSettings } };
 			useRBACStore().setGlobalScopes([]);
 
-			expect(runRootRedirect()).toBe('/home/workflows');
+			expect(await runRootRedirect()).toBe('/home/workflows');
 		});
 
-		test('falls back to /home/workflows when the module is not active', () => {
+		test('falls back to /home/workflows when the module is not active', async () => {
 			useRBACStore().setGlobalScopes(['instanceAi:message']);
 
-			expect(runRootRedirect()).toBe('/home/workflows');
+			expect(await runRootRedirect()).toBe('/home/workflows');
+		});
+		// Experiment cleanup (158_build_manually_by_default)
+		describe('build manually by default experiment', () => {
+			/** Saves the track and the arm on the Cloud account, as n8n Cloud does at signup. */
+			function assign(
+				buildManuallyVariant: string,
+				onboardingTrack: string = TRACKS.buildManually,
+			) {
+				useCloudPlanStore().currentUserCloudInfo = {
+					confirmed: true,
+					username: 'owner',
+					email: 'owner@example.com',
+					onboardingTrack,
+					buildManuallyVariant,
+				};
+			}
+
+			beforeEach(() => {
+				// A fresh Pinia drops the landing flag that the experiment store keeps in memory.
+				localStorage.clear();
+				setActivePinia(createPinia());
+				const freshSettingsStore = useSettingsStore();
+				freshSettingsStore.settings.activeModules = ['instance-ai'];
+				freshSettingsStore.moduleSettings = { 'instance-ai': { ...instanceAiModuleSettings } };
+				useRBACStore().setGlobalScopes(['instanceAi:message']);
+				// A new Cloud owner: only they can have a first landing.
+				freshSettingsStore.settings.deployment = { type: 'cloud' };
+				Object.assign(freshSettingsStore.settings, { n8nMetadata: { userId: 'cloud-user-1' } });
+				useCloudPlanStore().setIsInstanceOwner(() => true);
+				useUsersStore().addUsers([{ id: 'user-1', isPending: false }]);
+				useUsersStore().usersById['user-1'].createdAt = new Date().toISOString();
+				useUsersStore().currentUserId = 'user-1';
+			});
+
+			test.each([
+				BUILD_MANUALLY_BY_DEFAULT_EXPERIMENT.canvas,
+				BUILD_MANUALLY_BY_DEFAULT_EXPERIMENT.canvasComposer,
+			])('sends the first landing of the %s arm to a new workflow', async (variant) => {
+				assign(variant);
+
+				expect(await runRootRedirect()).toEqual({ name: VIEWS.NEW_WORKFLOW });
+				expect(await runRootRedirect()).toEqual({ name: INSTANCE_AI_VIEW });
+			});
+
+			test('keeps the Assistant landing on the other onboarding track', async () => {
+				assign(BUILD_MANUALLY_BY_DEFAULT_EXPERIMENT.canvas, TRACKS.assistantPrompt);
+
+				expect(await runRootRedirect()).toEqual({ name: INSTANCE_AI_VIEW });
+			});
+
+			test('keeps the Assistant landing without a saved assignment', async () => {
+				expect(await runRootRedirect()).toEqual({ name: INSTANCE_AI_VIEW });
+				await nextTick();
+				expect(localStorage.getItem(LANDED_ON_CANVAS_STORAGE_KEY)).toBeNull();
+			});
+
+			test('keeps the Assistant landing for control', async () => {
+				assign(BUILD_MANUALLY_BY_DEFAULT_EXPERIMENT.control);
+
+				expect(await runRootRedirect()).toEqual({ name: INSTANCE_AI_VIEW });
+				// Control records its first landing too, for the analysis.
+				await nextTick();
+				expect(localStorage.getItem(LANDED_ON_CANVAS_STORAGE_KEY)).toBe('["user-1"]');
+			});
+		});
+		// EOF Experiment cleanup
+	});
+
+	describe('workflow limits settings', () => {
+		let previousEnvFeatureFlags: typeof settingsStore.settings.envFeatureFlags;
+
+		beforeEach(() => {
+			previousEnvFeatureFlags = settingsStore.settings.envFeatureFlags;
+			settingsStore.settings.envFeatureFlags = { N8N_ENV_FEAT_EXECUTION_LIMITS_SETTINGS: 'true' };
+			settingsStore.settings.enterprise = createMockEnterpriseSettings();
+		});
+
+		afterEach(() => {
+			vi.unstubAllEnvs();
+			settingsStore.settings.envFeatureFlags = previousEnvFeatureFlags;
+			settingsStore.settings.activeModules = [];
+			settingsStore.settings.enterprise.executionLimits = false;
+			useRBACStore().setGlobalScopes([]);
+		});
+
+		test.each([
+			{ reason: 'the module is inactive', active: false, licensed: true, canRead: true },
+			{ reason: 'the feature is unlicensed', active: true, licensed: false, canRead: true },
+			{ reason: 'the user lacks read scope', active: true, licensed: true, canRead: false },
+		])('redirects to the homepage when $reason', async ({ active, licensed, canRead }) => {
+			settingsStore.settings.activeModules = active ? ['execution-limits'] : [];
+			settingsStore.settings.enterprise.executionLimits = licensed;
+			useRBACStore().setGlobalScopes(canRead ? ['executionLimit:read'] : []);
+
+			await router.push({ name: EXECUTION_LIMITS_VIEW });
+
+			const route = router.currentRoute.value;
+			expect(route.redirectedFrom?.name).toBe(EXECUTION_LIMITS_VIEW);
+			expect(route.matched.map(({ name }) => name)).toContain(VIEWS.HOMEPAGE);
+		});
+
+		test.each([undefined, 'false'])(
+			'redirects to the homepage when the settings flag is %s',
+			async (flag) => {
+				vi.stubEnv('N8N_ENV_FEAT_EXECUTION_LIMITS_SETTINGS', undefined);
+				settingsStore.settings.envFeatureFlags = { N8N_ENV_FEAT_EXECUTION_LIMITS_SETTINGS: flag };
+				settingsStore.settings.activeModules = ['execution-limits'];
+				settingsStore.settings.enterprise.executionLimits = true;
+				useRBACStore().setGlobalScopes(['executionLimit:read']);
+
+				await router.push({ name: EXECUTION_LIMITS_VIEW });
+
+				const route = router.currentRoute.value;
+				expect(route.redirectedFrom?.name).toBe(EXECUTION_LIMITS_VIEW);
+				expect(route.matched.map(({ name }) => name)).toContain(VIEWS.HOMEPAGE);
+			},
+		);
+
+		test('opens the workflow limits page when all access checks pass', async () => {
+			settingsStore.settings.activeModules = ['execution-limits'];
+			settingsStore.settings.enterprise.executionLimits = true;
+			useRBACStore().setGlobalScopes(['executionLimit:read']);
+
+			await router.push({ name: EXECUTION_LIMITS_VIEW });
+
+			expect(router.currentRoute.value.name).toBe(EXECUTION_LIMITS_VIEW);
+			expect(router.currentRoute.value.path).toBe('/settings/security/execution-limits');
 		});
 	});
 
 	describe('roles settings', () => {
-		// The roles routes come from the roles module, as in `main.ts`.
-		beforeAll(() => {
-			registerModuleRoutes(router);
-		});
-
 		beforeEach(async () => {
 			useRBACStore().setGlobalScopes(['role:manage']);
 			// Reset to a neutral route so each push re-triggers the guard.

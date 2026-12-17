@@ -29,7 +29,6 @@ import {
 	DEFAULT_HELM_RELEASE_NAME,
 	DEFAULT_STARTUP_TIMEOUT_MS,
 	deriveRunnersImage,
-	extractReadyPodNames,
 	getExposedNodePorts,
 	isLocalStackS3Healthy,
 	LICENSE_SECRET_NAME,
@@ -39,11 +38,13 @@ import {
 	LOCALSTACK_S3_SERVICE_HOST,
 	MAIN_POD_NODE_PORT_BASE,
 	N8N_NODE_PORT,
+	parsePodStatuses,
 	resolveChartFiles,
 	resolveHelmStackOptions,
 	resolveHelmWaitTimeout,
 	S3_SECRET_NAME,
 	WEBHOOK_NODE_PORT,
+	writeProfileValuesFile,
 	type HelmMainPodEndpoint,
 	type HelmS3Config,
 	type HelmStack,
@@ -564,7 +565,9 @@ async function exposeIndividualMainPods(
 		'List n8n-main pods',
 		deadline,
 	);
-	const podNames = extractReadyPodNames(rawPodsJson);
+	const podNames = parsePodStatuses(rawPodsJson)
+		.filter((pod) => pod.ready)
+		.map((pod) => pod.name);
 	if (podNames.length < expectedCount) {
 		throw new Error(
 			`Expected at least ${expectedCount} n8n-main pods to expose, found ${podNames.length}: ${podNames.join(', ')}`,
@@ -684,6 +687,7 @@ export async function createHelmStack(config: HelmStackConfig = {}): Promise<Hel
 		helmChartRef,
 		helmChartRepo,
 		extraValuesFiles,
+		profileDefaultValues,
 		runPreHook,
 		localstackS3,
 		s3Bucket,
@@ -722,7 +726,11 @@ export async function createHelmStack(config: HelmStackConfig = {}): Promise<Hel
 	try {
 		// Step 1: Download the chart and validate all files/requirements before starting K3s
 		chartDir = await cloneChartToHost(helmChartRepo, helmChartRef, startupDeadline);
-		const chartFiles = resolveChartFiles(chartDir, example, extraValuesFiles);
+		const profileValuesFile =
+			profile && profileDefaultValues
+				? writeProfileValuesFile(chartDir, profile, profileDefaultValues)
+				: undefined;
+		const chartFiles = resolveChartFiles(chartDir, example, extraValuesFiles, profileValuesFile);
 		valuesFiles = chartFiles.valuesFiles;
 		preHookPath = chartFiles.preHookPath;
 
@@ -893,7 +901,7 @@ export async function createHelmStack(config: HelmStackConfig = {}): Promise<Hel
 			log('Pre-install hook complete');
 		}
 
-		// Step 7: Install the chart with the example, overlay, custom values, and dynamic overrides
+		// Step 7: Install the chart with the example, overlay, profile defaults, custom values, and dynamic overrides
 		log('Installing Helm chart (this may take a few minutes)...');
 		const valuesArgs = valuesFiles.flatMap((file) => ['-f', file]);
 		const setFlags = buildHelmSetFlags({

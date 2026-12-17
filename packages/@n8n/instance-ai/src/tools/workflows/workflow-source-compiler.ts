@@ -11,7 +11,11 @@ import {
 } from '@n8n/workflow-sdk';
 import { normalizeNodeShape, type INodeTypes, type WorkflowEngineType } from 'n8n-workflow';
 
-import { buildCredentialHostIndex, resolveCredentialByUrl } from './credential-url-resolver';
+import {
+	buildCredentialHostIndex,
+	resolveCredentialByUrl,
+	type CredentialUrlResolution,
+} from './credential-url-resolver';
 import { detectArrayInputCollapse } from './detect-array-input-collapse';
 import { detectPythonCodeConstraints } from './detect-python-code-constraints';
 import { detectSlackBlocksShape } from './detect-slack-blocks-shape';
@@ -455,11 +459,63 @@ async function compileTypeScriptWorkflowSource(
 
 const HTTP_REQUEST_NODE_TYPE = 'n8n-nodes-base.httpRequest';
 
+type NodeJSON = WorkflowJSON['nodes'][number];
+
+/** Loads the IDs of the user's credentials once, and only when a check needs them. */
+function credentialIdLoader(context: InstanceAiContext): () => Promise<Set<string>> {
+	const load = async () => {
+		try {
+			const credentials = await context.credentialService.list();
+			return new Set(credentials.map((credential) => credential.id));
+		} catch {
+			return new Set<string>();
+		}
+	};
+	let ids: Promise<Set<string>> | undefined;
+	return async () => await (ids ??= load());
+}
+
+/** Whether the node uses a generic credential that exists in the user's credential list. */
+async function hasExistingGenericCredential(
+	node: NodeJSON,
+	loadCredentialIds: () => Promise<Set<string>>,
+): Promise<boolean> {
+	const authType = node.parameters?.genericAuthType;
+	if (typeof authType !== 'string') return false;
+	const id = node.credentials?.[authType]?.id;
+	return typeof id === 'string' && id !== '' && (await loadCredentialIds()).has(id);
+}
+
+function preferPredefinedCredentialWarning(
+	nodeName: string | undefined,
+	resolution: CredentialUrlResolution,
+	hasExistingCredential: boolean,
+): ValidationWarning | undefined {
+	let message: string;
+	if (resolution.status === 'match') {
+		message = `This request targets a service with a dedicated n8n credential ("${resolution.credentialType}"). Use authentication: "predefinedCredentialType" with nodeCredentialType: "${resolution.credentialType}" instead of a generic credential.`;
+	} else if (resolution.status === 'ambiguous') {
+		message = `This request targets a service with dedicated n8n credentials (${resolution.candidates.join(', ')}). Prefer authentication: "predefinedCredentialType" with the matching nodeCredentialType.`;
+	} else {
+		return undefined;
+	}
+	if (!hasExistingCredential) {
+		return { code: 'PREFER_PREDEFINED_CREDENTIAL', nodeName, message };
+	}
+	return {
+		code: 'PREFER_PREDEFINED_CREDENTIAL',
+		nodeName,
+		severity: 'informational',
+		message: `${message} The node already uses an existing generic credential, so the save is not blocked. Keep that credential unless the user asks to change it.`,
+	};
+}
+
 /**
  * Flag HTTP Request nodes that use a generic credential while a dedicated
  * predefined credential already exists for the target host. The host->credential
  * index is derived from the credential registry (no hardcoded service list);
- * ambiguous hosts surface the candidates instead of auto-picking.
+ * ambiguous hosts surface the candidates instead of auto-picking. A node bound
+ * to an existing generic credential gets an informational finding only.
  */
 async function collectCredentialResolutionWarnings(
 	json: WorkflowJSON,
@@ -469,6 +525,7 @@ async function collectCredentialResolutionWarnings(
 	if (!hosts?.length) return [];
 
 	const index = buildCredentialHostIndex(hosts);
+	const loadCredentialIds = credentialIdLoader(context);
 	const warnings: ValidationWarning[] = [];
 
 	for (const node of json.nodes ?? []) {
@@ -479,19 +536,13 @@ async function collectCredentialResolutionWarnings(
 		if (!url) continue;
 
 		const resolution = resolveCredentialByUrl(url, index);
-		if (resolution.status === 'match') {
-			warnings.push({
-				code: 'PREFER_PREDEFINED_CREDENTIAL',
-				nodeName: node.name,
-				message: `This request targets a service with a dedicated n8n credential ("${resolution.credentialType}"). Use authentication: "predefinedCredentialType" with nodeCredentialType: "${resolution.credentialType}" instead of a generic credential.`,
-			});
-		} else if (resolution.status === 'ambiguous') {
-			warnings.push({
-				code: 'PREFER_PREDEFINED_CREDENTIAL',
-				nodeName: node.name,
-				message: `This request targets a service with dedicated n8n credentials (${resolution.candidates.join(', ')}). Prefer authentication: "predefinedCredentialType" with the matching nodeCredentialType.`,
-			});
-		}
+		if (resolution.status === 'none') continue;
+		const warning = preferPredefinedCredentialWarning(
+			node.name,
+			resolution,
+			await hasExistingGenericCredential(node, loadCredentialIds),
+		);
+		if (warning) warnings.push(warning);
 	}
 
 	return warnings;

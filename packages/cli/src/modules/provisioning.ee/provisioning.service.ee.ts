@@ -168,7 +168,7 @@ export class ProvisioningService {
 	}
 
 	/**
-	 * @param projectIdToRole expected to be an array of strings like this:
+	 * @param projectIdToRoles expected to be an array of strings or a single non-empty string like this:
 	 * [
 	 *   "<projectUuid>:<projectRoleDisplayName>",
 	 *   "<projectUuid>:<projectRoleDisplayName>",
@@ -180,9 +180,15 @@ export class ProvisioningService {
 			return;
 		}
 
-		if (!Array.isArray(projectIdToRoles)) {
+		// Some IdPs send a single project role claim as a plain string instead of an array.
+		const normalizedProjectIdToRoles =
+			typeof projectIdToRoles === 'string' && projectIdToRoles.length > 0
+				? [projectIdToRoles]
+				: projectIdToRoles;
+
+		if (!Array.isArray(normalizedProjectIdToRoles)) {
 			this.logger.warn(
-				`Skipping project role provisioning. Invalid projectIdToRole type: expected array, received ${typeof projectIdToRoles}`,
+				`Skipping project role provisioning. Invalid projectIdToRole type: expected array or non-empty string, received ${typeof projectIdToRoles}`,
 				{ userId, projectIdToRoles },
 			);
 			return;
@@ -190,7 +196,7 @@ export class ProvisioningService {
 
 		const projectRoleMap = new Map<string, string>();
 		let hasMalformedEntry = false;
-		for (const entry of projectIdToRoles) {
+		for (const entry of normalizedProjectIdToRoles) {
 			if (typeof entry !== 'string') {
 				hasMalformedEntry = true;
 				this.logger.warn(

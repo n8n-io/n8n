@@ -13,7 +13,7 @@ import { followSsrfRedirects, shouldFollowRedirectsManually } from './redirect';
 import { applyDefaultOutboundUserAgent } from './user-agent';
 import {
 	buildAgentOptions,
-	buildTargetUrl,
+	resolveTargetUrl,
 	destroyRequestBody,
 	getBeforeRedirectFn,
 	isFormDataInstance,
@@ -214,7 +214,9 @@ async function sendHttpRequest(
 ): Promise<IN8nHttpFullResponse | IN8nHttpResponse> {
 	removeEmptyBody(requestOptions);
 
-	const url = buildTargetUrl(requestOptions.url, requestOptions.baseURL) ?? requestOptions.url;
+	const url = ssrfBridge
+		? resolveTargetUrl(requestOptions.url, requestOptions.baseURL)
+		: requestOptions.url;
 	await validateUrlSsrf(url, ssrfBridge);
 	await validateProxySsrf(requestOptions.proxy, ssrfBridge);
 

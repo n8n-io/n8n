@@ -11,7 +11,8 @@ import { useSettingsStore } from '@n8n/stores/settings.store';
 import { useUsersStore } from '@n8n/stores/users.store';
 
 import type { FormFieldValueUpdate, IFormBoxConfig } from '@/Interface';
-import { MFA_AUTHENTICATION_CODE_INPUT_MAX_LENGTH, VIEWS } from '@/app/constants';
+import { MFA_AUTHENTICATION_CODE_INPUT_MAX_LENGTH } from '@/app/constants';
+import { VIEWS } from '@n8n/frontend-constants/views';
 
 const usersStore = useUsersStore();
 const settingsStore = useSettingsStore();

@@ -1,9 +1,9 @@
 import { vi } from 'vitest';
 import { fireEvent, waitFor } from '@testing-library/vue';
 import { WAIT_INDEFINITELY, type ExecutionSummary } from 'n8n-workflow';
+import type { SelfHealingResultOutcome } from '@n8n/api-types';
 import GlobalExecutionsListItem from './GlobalExecutionsListItem.vue';
 import { createComponentRenderer } from '@/__tests__/render';
-import { DateTime } from 'luxon';
 import { setActivePinia } from 'pinia';
 import { createTestingPinia } from '@pinia/testing';
 import { useSettingsStore } from '@n8n/stores/settings.store';
@@ -153,22 +153,141 @@ describe('GlobalExecutionsListItem', () => {
 		expect(getByTestId('execution-delete-dropdown-item')).not.toHaveClass('is-disabled');
 	});
 
-	it('should show formatted start date', () => {
-		const testDate = '2022-01-01T12:00:00Z';
+	describe('Fix with Assistant', () => {
+		const renderWithStatus = (
+			status: ExecutionSummary['status'],
+			canFixWithAssistant: boolean,
+			execution: Partial<ExecutionSummary> = {},
+			fixOutcome?: SelfHealingResultOutcome,
+		) =>
+			renderComponent({
+				props: {
+					execution: {
+						status,
+						id: '123',
+						stoppedAt: '01-01-2024',
+						...execution,
+					} as ExecutionSummary,
+					workflowPermissions: { execute: true },
+					canFixWithAssistant,
+					fixOutcome,
+				},
+			});
+
+		const renderedMenu = () =>
+			[...document.querySelectorAll('[role="menuitem"], [role="separator"]')].map((element) =>
+				element.getAttribute('role') === 'separator'
+					? 'separator'
+					: element.getAttribute('data-test-id')?.replace(/^execution-|-dropdown-item$/g, ''),
+			);
+
+		it.each(['error', 'crashed'] as const)(
+			'is the first menu item of a %s execution and emits the execution',
+			async (status) => {
+				const { getByTestId, queryByTestId, getAllByRole, emitted } = renderWithStatus(
+					status,
+					true,
+				);
+
+				expect(queryByTestId('execution-self-healing-badge')).not.toBeInTheDocument();
+				await fireEvent.click(getByTestId('execution-actions-menu'));
+				expect(getAllByRole('menuitem')[0]).toHaveAttribute(
+					'data-test-id',
+					'execution-fix-with-assistant-dropdown-item',
+				);
+
+				await fireEvent.click(getByTestId('execution-fix-with-assistant-dropdown-item'));
+				expect(emitted().fixWithAssistant).toEqual([
+					[expect.objectContaining({ id: '123', status })],
+				]);
+			},
+		);
+
+		it.each([
+			['the execution succeeded', 'success', true],
+			['the user cannot use the Assistant', 'error', false],
+		] as const)('is hidden when %s', async (_, status, canFixWithAssistant) => {
+			const { getByTestId, queryByTestId } = renderWithStatus(status, canFixWithAssistant);
+
+			await fireEvent.click(getByTestId('execution-actions-menu'));
+
+			expect(getByTestId('execution-delete-dropdown-item')).toBeInTheDocument();
+			expect(queryByTestId('execution-fix-with-assistant-dropdown-item')).not.toBeInTheDocument();
+		});
+
+		it.each([
+			[
+				'a failed execution',
+				{},
+				true,
+				['fix-with-assistant', 'separator', 'retry-saved', 'retry-original', 'delete'],
+			],
+			[
+				'a failed execution that a retry fixed',
+				{ retrySuccessId: '456' },
+				true,
+				['fix-with-assistant', 'separator', 'delete'],
+			],
+			[
+				'a failed execution without the Assistant',
+				{},
+				false,
+				['retry-saved', 'retry-original', 'delete'],
+			],
+		] as const)(
+			'divides only Fix with Assistant from the rest for %s',
+			async (_, execution, canFix, menu) => {
+				const { getByTestId } = renderWithStatus('error', canFix, execution);
+
+				await fireEvent.click(getByTestId('execution-actions-menu'));
+
+				expect(renderedMenu()).toEqual(menu);
+			},
+		);
+
+		it.each([
+			['fix_ready', 'Fix ready'],
+			['needs_you', 'Needs attention'],
+		] as const)(
+			'replaces Fix with Assistant with View fix for a %s result',
+			async (outcome, label) => {
+				const { getByTestId, emitted } = renderWithStatus('error', true, {}, outcome);
+
+				expect(getByTestId('execution-self-healing-badge')).toHaveTextContent(label);
+				await fireEvent.click(getByTestId('execution-actions-menu'));
+				expect(renderedMenu()).toEqual([
+					'view-fix',
+					'separator',
+					'retry-saved',
+					'retry-original',
+					'delete',
+				]);
+
+				await fireEvent.click(getByTestId('execution-view-fix-dropdown-item'));
+				expect(emitted().viewFix).toEqual([[expect.objectContaining({ id: '123' })]]);
+			},
+		);
+	});
+
+	it('should show formatted start date with the local time zone label', () => {
+		vitest.stubEnv('TZ', 'Europe/Berlin');
+		vitest.useFakeTimers({
+			now: new Date('2026-10-27T12:00:00.000Z'),
+			toFake: ['Date'],
+		});
+
 		const { getByText } = renderComponent({
 			props: {
 				execution: {
-					status: 'success',
+					status: 'error',
 					id: 123,
-					startedAt: testDate,
+					startedAt: '2026-10-27T10:20:28.000Z',
 				} as unknown as ExecutionSummary,
 				workflowPermissions: {},
 			},
 		});
 
-		expect(
-			getByText(`Jan 1, 2022, ${DateTime.fromJSDate(new Date(testDate)).toFormat('HH')}:00:00`),
-		).toBeInTheDocument();
+		expect(getByText('Oct 27, 11:20:28 GMT+1')).toBeInTheDocument();
 	});
 
 	it('should not render queued tooltip for a not indefinitely waiting execution', async () => {
@@ -287,6 +406,7 @@ describe('GlobalExecutionsListItem', () => {
 
 	afterEach(() => {
 		vitest.useRealTimers();
+		vitest.unstubAllEnvs();
 	});
 
 	it('uses `createdAt` to calculate running time if `startedAt` is undefined', async () => {

@@ -53,7 +53,7 @@ properties:
     description: The team project that holds the dependency. Only an entry of the group `other-project` has it, because you can access that project.
   blocking:
     type: boolean
-    description: Whether the operation stops on this dependency. When false, the operation continues without it.
+    description: 'Whether the dependency stops the operation. When false, the operation continues without it if the request has `confirmMissingDependencies: true`. Always false for a Promote.'
   condition:
     type: string
     enum:
@@ -93,7 +93,7 @@ properties:
       required:
         - project
         - workflows
-    minItems: 1
+    description: Workflows that use the dependency. Empty only for a selected credential that no workflow uses.
 required:
   - kind
   - name

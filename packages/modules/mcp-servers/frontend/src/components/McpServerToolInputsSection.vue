@@ -11,13 +11,13 @@ import {
 	N8nBadge,
 	N8nButton,
 	N8nInput,
-	N8nLoading,
 	N8nSegmentControl,
 	N8nSpinner,
 	N8nSwitch,
 	N8nText,
 	type SegmentOption,
 } from '@n8n/design-system';
+import { N8nLoading } from '@n8n/design-system/legacy';
 import { useI18n } from '@n8n/i18n';
 import { computed, useId } from 'vue';
 
@@ -188,6 +188,15 @@ function fixedErrorId(index: number) {
 					<N8nText size="small" :class="$style.fieldName" data-test-id="mcp-tool-dialog-input-name">
 						{{ field.name }}
 					</N8nText>
+					<N8nText
+						v-if="field.label"
+						size="small"
+						color="text-light"
+						:class="$style.fieldLabel"
+						data-test-id="mcp-tool-dialog-input-label"
+					>
+						{{ field.label }}
+					</N8nText>
 					<N8nBadge theme="tertiary" size="small" data-test-id="mcp-tool-dialog-input-type">
 						{{ field.type }}
 					</N8nBadge>
@@ -321,11 +330,7 @@ function fixedErrorId(index: number) {
 								data-test-id="mcp-tool-dialog-input-fixed-boolean"
 								@update:model-value="emit('update-fixed-boolean', field.name, $event)"
 							/>
-							<N8nText
-								size="small"
-								:class="$style.monoValue"
-								data-test-id="mcp-tool-dialog-input-fixed-boolean-value"
-							>
+							<N8nText size="small" data-test-id="mcp-tool-dialog-input-fixed-boolean-value">
 								{{ fixedBooleanLabel(field) }}
 							</N8nText>
 						</div>
@@ -339,7 +344,7 @@ function fixedErrorId(index: number) {
 							:disabled="drafting || busy"
 							:aria-invalid="inputErrors[field.name] ? 'true' : undefined"
 							:aria-describedby="inputErrors[field.name] ? fixedErrorId(index) : undefined"
-							:class="[$style.resizable, $style.monoInput]"
+							:class="$style.resizable"
 							data-test-id="mcp-tool-dialog-input-fixed-value"
 							@update:model-value="emit('update-fixed-raw', field, String($event))"
 						/>
@@ -372,7 +377,7 @@ function fixedErrorId(index: number) {
 						tag="p"
 						size="small"
 						:color="readonlyFixedText(field) !== null ? 'text-dark' : 'text-light'"
-						:class="[$style.readonlyValue, readonlyFixedText(field) !== null && $style.monoValue]"
+						:class="$style.readonlyValue"
 						data-test-id="mcp-tool-dialog-input-fixed-readonly"
 					>
 						{{
@@ -433,7 +438,11 @@ function fixedErrorId(index: number) {
 }
 
 .fieldName {
-	font-family: var(--font-family--monospace);
+	min-width: 0;
+	@include utils.utils-ellipsis;
+}
+
+.fieldLabel {
 	min-width: 0;
 	@include utils.utils-ellipsis;
 }
@@ -467,14 +476,6 @@ function fixedErrorId(index: number) {
 	display: flex;
 	align-items: center;
 	gap: var(--spacing--2xs);
-}
-
-.monoValue {
-	font-family: var(--font-family--monospace);
-}
-
-.monoInput {
-	font-family: var(--font-family--monospace);
 }
 
 .textareaSpinner {

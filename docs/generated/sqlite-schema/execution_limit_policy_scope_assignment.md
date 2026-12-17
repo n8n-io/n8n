@@ -33,6 +33,7 @@ CREATE TABLE "execution_limit_policy_scope_assignment" ("policyId" varchar NOT N
 
 | Name | Definition |
 | ---- | ---------- |
+| IDX_execution_limit_scope | CREATE UNIQUE INDEX "IDX_execution_limit_scope" ON "execution_limit_policy_scope_assignment" ("scope")  |
 | sqlite_autoindex_execution_limit_policy_scope_assignment_1 | PRIMARY KEY (policyId, scope) |
 
 ## Relations

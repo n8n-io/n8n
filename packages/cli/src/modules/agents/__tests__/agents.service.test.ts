@@ -7,6 +7,7 @@ import type { AgentApprovalCleanupService } from '@/modules/agents/approval/agen
 import {
 	DEFAULT_AGENT_PERSONALISATION,
 	N8N_CHAT_INTEGRATION_TYPE,
+	type AgentSkillVersionInfo,
 	type ListAgentsOptions,
 } from '@n8n/api-types';
 import type { LicenseState } from '@n8n/backend-common';
@@ -15,6 +16,7 @@ import { AgentConfigPreparationService } from '../agent-config-preparation.servi
 import { AgentModificationTelemetryService } from '../agent-modification-telemetry.service';
 import { AgentSaveCompletionService } from '../agent-save-completion.service';
 import type { AgentSetupCompletionService } from '../agent-setup-completion.service';
+import type { AgentSkillVersionTelemetryService } from '../agent-skill-version-telemetry.service';
 import type { AgentUpdateBroadcaster } from '../agent-update-broadcaster';
 import type { NodeToolAiGatewayService } from '../json-config/node-tool-ai-gateway.service';
 import type {
@@ -27,9 +29,11 @@ import { mockLogger } from '@n8n/backend-test-utils';
 import {
 	GLOBAL_MEMBER_ROLE,
 	type Folder,
+	type Project,
 	type ProjectRelationRepository,
 	type TagEntity,
 	type TransactionRunner,
+	type CredentialsRepository,
 	type User,
 	type WorkflowRepository,
 	type ProjectRepository,
@@ -121,6 +125,7 @@ function makeService() {
 	workflowRepository.findManyByAgentToolReferences.mockResolvedValue([]);
 	agentTaskRepository.findByAgentId.mockResolvedValue([]);
 	const telemetry = mock<TelemetryProxy>();
+	const skillVersionTelemetry = mock<AgentSkillVersionTelemetryService>();
 	const broadcaster = mock<AgentUpdateBroadcaster>();
 	const saveCompletion = new AgentSaveCompletionService(
 		eventService,
@@ -131,11 +136,13 @@ function makeService() {
 			// Experiment cleanup (123_surface_mcp_to_claude_trial_users)
 			eventService,
 			// EOF Experiment cleanup
+			mock<CredentialsRepository>(),
 		),
+		skillVersionTelemetry,
 	);
 	const setupCompletion = mock<AgentSetupCompletionService>();
 	const n8nChatFlag = mock<N8nChatFlagService>();
-	n8nChatFlag.isEnabledFor.mockResolvedValue(false);
+	n8nChatFlag.isAddedToNewAgentsFor.mockResolvedValue(false);
 	setupCompletion.recordIfSetupComplete.mockResolvedValue(null);
 	const credentialsFinderService = mock<CredentialsFinderService>();
 	credentialsFinderService.findCredentialForUser.mockImplementation(
@@ -221,6 +228,7 @@ function makeService() {
 		folderService,
 		licenseState,
 		agentServiceAccount,
+		skillVersionTelemetry,
 	);
 
 	return {
@@ -233,6 +241,7 @@ function makeService() {
 		setupCompletion,
 		transactionRunner,
 		skillRefs,
+		skillVersionTelemetry,
 		agentPolicyService,
 		agentRepository,
 		projectRelationRepository,
@@ -398,12 +407,12 @@ describe('AgentsService', () => {
 	});
 
 	it.each([
-		['user', undefined, TELEMETRY_EVENT.AGENTS.USER_CREATED_AGENT, '3'],
-		['user', 'openai/gpt-5-mini', TELEMETRY_EVENT.AGENTS.USER_CREATED_AGENT, '3'],
-		['builder', undefined, TELEMETRY_EVENT.AGENTS.BUILDER_CREATED_AGENT, '3'],
-		['builder', 'openai/gpt-5-mini', TELEMETRY_EVENT.AGENTS.BUILDER_CREATED_AGENT, '3'],
-		['mcp', undefined, TELEMETRY_EVENT.AGENTS.MCP_CREATED_AGENT, '2'],
-		['mcp', 'openai/gpt-5-mini', TELEMETRY_EVENT.AGENTS.MCP_CREATED_AGENT, '2'],
+		['user', undefined, TELEMETRY_EVENT.AGENTS.USER_CREATED_AGENT, '4'],
+		['user', 'openai/gpt-5-mini', TELEMETRY_EVENT.AGENTS.USER_CREATED_AGENT, '4'],
+		['builder', undefined, TELEMETRY_EVENT.AGENTS.BUILDER_CREATED_AGENT, '4'],
+		['builder', 'openai/gpt-5-mini', TELEMETRY_EVENT.AGENTS.BUILDER_CREATED_AGENT, '4'],
+		['mcp', undefined, TELEMETRY_EVENT.AGENTS.MCP_CREATED_AGENT, '3'],
+		['mcp', 'openai/gpt-5-mini', TELEMETRY_EVENT.AGENTS.MCP_CREATED_AGENT, '3'],
 	] as const)(
 		'reports a committed %s creation with model %s',
 		async (createdBy, model, entry, version) => {
@@ -440,7 +449,7 @@ describe('AgentsService', () => {
 	describe('default n8n Chat channel', () => {
 		it('adds n8n Chat to a new agent when the creator has the flag', async () => {
 			const { service, agentRepository, n8nChatFlag } = makeService();
-			n8nChatFlag.isEnabledFor.mockResolvedValue(true);
+			n8nChatFlag.isAddedToNewAgentsFor.mockResolvedValue(true);
 			mockCreateReturning(agentRepository, makeAgent());
 
 			const { agent } = await service.createOrAdopt(projectId, 'Support Agent', {
@@ -449,13 +458,13 @@ describe('AgentsService', () => {
 				createdBy: 'user',
 			});
 
-			expect(n8nChatFlag.isEnabledFor).toHaveBeenCalledWith(user);
+			expect(n8nChatFlag.isAddedToNewAgentsFor).toHaveBeenCalledWith(user);
 			expect(agent.integrations).toEqual([{ type: N8N_CHAT_INTEGRATION_TYPE, credentialId: '' }]);
 		});
 
 		it('keeps n8n Chat when the create also carries an initial config', async () => {
 			const { service, agentRepository, n8nChatFlag } = makeService();
-			n8nChatFlag.isEnabledFor.mockResolvedValue(true);
+			n8nChatFlag.isAddedToNewAgentsFor.mockResolvedValue(true);
 			mockCreateReturning(agentRepository, makeAgent());
 
 			const { agent } = await service.createOrAdopt(projectId, 'Support Agent', {
@@ -483,12 +492,12 @@ describe('AgentsService', () => {
 
 		it('adds no channel to a create without a user', async () => {
 			const { service, agentRepository, n8nChatFlag } = makeService();
-			n8nChatFlag.isEnabledFor.mockResolvedValue(true);
+			n8nChatFlag.isAddedToNewAgentsFor.mockResolvedValue(true);
 			mockCreateReturning(agentRepository, makeAgent());
 
 			const { agent } = await service.createOrAdopt(projectId, 'Support Agent', { actor });
 
-			expect(n8nChatFlag.isEnabledFor).not.toHaveBeenCalled();
+			expect(n8nChatFlag.isAddedToNewAgentsFor).not.toHaveBeenCalled();
 			expect(agent.integrations).toEqual([]);
 		});
 	});
@@ -642,6 +651,73 @@ describe('AgentsService', () => {
 		expect(emitSetupCompleted).toHaveBeenCalledOnce();
 	});
 
+	it('records explicit skill version changes and forwards draft pin state when creating with config', async () => {
+		const pinV1 = '11111111-1111-4111-8111-111111111111';
+		const draftPinState = {
+			draft_skill_count: 2,
+			draft_pinned_skill_count: 1,
+			draft_outdated_pinned_skill_count: 1,
+		};
+		const { service, agentRepository, skillVersionTelemetry, telemetry } = makeService();
+		mockCreateReturning(agentRepository, makeAgent());
+		skillVersionTelemetry.recordVersionChanges.mockResolvedValueOnce(draftPinState);
+
+		await service.createOrAdopt(projectId, 'Support Agent', {
+			actor,
+			user,
+			createdBy: 'mcp',
+			config: {
+				model: 'openai/gpt-5-mini',
+				instructions: 'Help users',
+				skills: [
+					{ type: 'skill', id: 'skill-pinned', versionId: pinV1 },
+					{ type: 'skill', id: 'skill-latest' },
+				],
+			},
+		});
+
+		expect(skillVersionTelemetry.recordVersionChanges).toHaveBeenCalledWith({
+			agentId,
+			projectId,
+			userId: user.id,
+			surface: 'mcp',
+			origin: 'explicit',
+			previousSkillRefs: [],
+			nextSkillRefs: [
+				{ type: 'skill', id: 'skill-pinned', versionId: pinV1 },
+				{ type: 'skill', id: 'skill-latest' },
+			],
+		});
+		expect(skillVersionTelemetry.collectDraftSkillPinState).not.toHaveBeenCalled();
+		expect(telemetry.track).toHaveBeenCalledWith(
+			TELEMETRY_EVENT.AGENTS.MCP_CREATED_AGENT,
+			expect.objectContaining(draftPinState),
+		);
+	});
+
+	it('does not record explicit skill version changes when creating without an initial config', async () => {
+		const pinV1 = '11111111-1111-4111-8111-111111111111';
+		const { service, agentRepository, skillVersionTelemetry } = makeService();
+		mockCreateReturning(agentRepository, makeAgent());
+
+		await service.createOrAdopt(projectId, 'Copied Agent', {
+			actor,
+			user,
+			createdBy: 'user',
+			schema: {
+				name: 'Copied Agent',
+				model: 'openai/gpt-5-mini',
+				instructions: 'Help users',
+				skills: [{ type: 'skill', id: 'skill-pinned', versionId: pinV1 }],
+			},
+		});
+
+		expect(skillVersionTelemetry.recordVersionChanges).not.toHaveBeenCalled();
+		expect(skillVersionTelemetry.collectDraftSkillPinState).toHaveBeenCalledWith([
+			{ type: 'skill', id: 'skill-pinned', versionId: pinV1 },
+		]);
+	});
+
 	it('rejects invalid initial configuration before inserting an Agent', async () => {
 		const { service, agentRepository, telemetry } = makeService();
 		mockCreateReturning(agentRepository, makeAgent());
@@ -698,6 +774,7 @@ describe('AgentsService', () => {
 			},
 			versionId: expect.any(String),
 			availableInMCP: false,
+			collectTraces: false,
 		});
 		// The skill refs of the new draft go through the skill refs seam.
 		expect(skillRefs.createDraftRefs).toHaveBeenCalledWith(saved, [], {}, null, expect.anything());
@@ -1027,7 +1104,7 @@ describe('AgentsService', () => {
 			expect(eventService.emit).toHaveBeenCalledWith('agent-saved', { agentId: saved.id });
 			expect(telemetry.track).toHaveBeenCalledExactlyOnceWith(
 				TELEMETRY_EVENT.AGENTS.USER_CREATED_AGENT,
-				expect.objectContaining({ event_version: '3', model: 'anthropic/claude-sonnet-5-5' }),
+				expect.objectContaining({ event_version: '4', model: 'anthropic/claude-sonnet-5-5' }),
 			);
 		});
 
@@ -2028,23 +2105,57 @@ describe('AgentsService', () => {
 	});
 
 	describe('findListableByUserPaginated', () => {
-		const user = { id: 'user-1' } as unknown as User;
+		it.each<Record<string, AgentSkillVersionInfo>>([
+			{},
+			{ 'skill-1': { draft: 2, published: 1, latest: 2, pinned: false } },
+		])(
+			'loads project metadata with skill versions %j for projects where the user holds agent:list',
+			async (skillVersions) => {
+				const {
+					service,
+					agentRepository,
+					projectRelationRepository,
+					projectScopeService,
+					skillRefs,
+				} = makeService();
+				const options: ListAgentsOptions = { offset: 0, limit: 10 };
+				const project = mock<Project>({ id: projectId, name: 'Support Team' });
+				const response = {
+					count: 1,
+					data: [makeAgent({ project })],
+				};
+				projectScopeService.getProjectIds.mockResolvedValue(['project-1', 'project-2']);
+				agentRepository.findByProjectIdsPaginated.mockResolvedValue(response);
+				skillRefs.findSkillVersionsForAgents.mockResolvedValue(new Map([[agentId, skillVersions]]));
 
-		it('scopes to agent:list, the scope the project list route requires', async () => {
-			const { service, agentRepository, projectRelationRepository, projectScopeService } =
-				makeService();
-			projectScopeService.getProjectIds.mockResolvedValue(['project-1', 'project-2']);
+				await expect(service.findListableByUserPaginated(user, options)).resolves.toEqual({
+					count: 1,
+					data: [expect.objectContaining({ id: agentId, project, skillVersions })],
+				});
+
+				expect(projectScopeService.getProjectIds).toHaveBeenCalledWith(user, ['agent:list']);
+				expect(projectRelationRepository.findAllByUser).not.toHaveBeenCalled();
+				expect(agentRepository.findByProjectIdsPaginated).toHaveBeenCalledWith(
+					['project-1', 'project-2'],
+					options,
+					{ withProject: true },
+				);
+			},
+		);
+
+		it('passes an empty project list when the user has no listable projects', async () => {
+			const { service, agentRepository, projectScopeService } = makeService();
+			const options: ListAgentsOptions = { offset: 0, limit: 10 };
+			projectScopeService.getProjectIds.mockResolvedValue([]);
 			agentRepository.findByProjectIdsPaginated.mockResolvedValue({ count: 0, data: [] });
-			const options = { offset: 0, limit: 10 };
 
-			await service.findListableByUserPaginated(user, options);
-
-			expect(projectScopeService.getProjectIds).toHaveBeenCalledWith(user, ['agent:list']);
-			expect(projectRelationRepository.findAllByUser).not.toHaveBeenCalled();
-			expect(agentRepository.findByProjectIdsPaginated).toHaveBeenCalledWith(
-				['project-1', 'project-2'],
-				options,
-			);
+			await expect(service.findListableByUserPaginated(user, options)).resolves.toEqual({
+				count: 0,
+				data: [],
+			});
+			expect(agentRepository.findByProjectIdsPaginated).toHaveBeenCalledWith([], options, {
+				withProject: true,
+			});
 		});
 
 		it('passes a null project scope through, so a global role sees every project', async () => {
@@ -2055,7 +2166,9 @@ describe('AgentsService', () => {
 
 			await service.findListableByUserPaginated(user, options);
 
-			expect(agentRepository.findByProjectIdsPaginated).toHaveBeenCalledWith(null, options);
+			expect(agentRepository.findByProjectIdsPaginated).toHaveBeenCalledWith(null, options, {
+				withProject: true,
+			});
 		});
 	});
 

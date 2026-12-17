@@ -3,6 +3,7 @@ import { BaseRepository, TransactionRunner, type OperationContext } from '@n8n/d
 import { Service } from '@n8n/di';
 import { DataSource, In, IsNull, Not } from '@n8n/typeorm';
 import type { QueryDeepPartialEntity } from '@n8n/typeorm/query-builder/QueryPartialEntity';
+import { jsonParse } from 'n8n-workflow';
 
 import { AgentAttentionFlagRepository } from './agent-attention-flag.repository';
 import { AgentExecution } from '../entities/agent-execution.entity';
@@ -289,9 +290,9 @@ export class AgentExecutionRepository extends BaseRepository<AgentExecution> {
 		await this.managerFor(ctx).update(
 			AgentExecution,
 			{ id: executionId, threadId, acceptsSteering: true },
-			{
-				acceptsSteering: false,
-			},
+			// The sweep reads `updatedAt` as the liveness time of the run. A Stop
+			// on a dead run must not make the run look alive.
+			{ acceptsSteering: false, updatedAt: () => '"updatedAt"' },
 		);
 	}
 
@@ -446,23 +447,49 @@ export class AgentExecutionRepository extends BaseRepository<AgentExecution> {
 		return sources;
 	}
 
+	/**
+	 * Include the latest timeline only while its execution is running.
+	 * Set `includeTimeline` to false to load the status only.
+	 */
 	async findLatestStatusesByThreadIds(
 		threadIds: string[],
-	): Promise<Map<string, AgentExecutionStatus>> {
+		{ includeTimeline = true }: { includeTimeline?: boolean } = {},
+	): Promise<Map<string, Pick<AgentExecution, 'status' | 'timeline'>>> {
 		if (threadIds.length === 0) return new Map();
 
 		const tableName = this.metadata.tablePath;
-		const rows = await this.createQueryBuilder('e')
-			.select(['e."threadId" AS "threadId"', 'e."status" AS "status"'])
+		const query = this.createQueryBuilder('e').select([
+			'e."threadId" AS "threadId"',
+			'e."status" AS "status"',
+		]);
+		if (includeTimeline) {
+			query
+				.addSelect('CASE WHEN e."status" = :running THEN e."timeline" ELSE NULL END', 'timeline')
+				.setParameter('running', 'running');
+		}
+		const rows = await query
 			.where('e."threadId" IN (:...threadIds)', { threadIds })
 			.andWhere(
 				`e.id = (SELECT e2.id FROM ${tableName} e2 ` +
 					'WHERE e2."threadId" = e."threadId" ' +
 					'ORDER BY e2."createdAt" DESC, e2.id DESC LIMIT 1)',
 			)
-			.getRawMany<{ threadId: string; status: AgentExecutionStatus }>();
+			.getRawMany<{
+				threadId: string;
+				status: AgentExecutionStatus;
+				timeline?: AgentExecution['timeline'] | string;
+			}>();
 
-		return new Map(rows.map((row) => [row.threadId, row.status]));
+		return new Map(
+			rows.map((row) => {
+				/** SQLite returns stored JSON as text. Postgres returns parsed JSON. */
+				const timeline: AgentExecution['timeline'] =
+					typeof row.timeline === 'string'
+						? jsonParse<AgentExecution['timeline']>(row.timeline)
+						: (row.timeline ?? null);
+				return [row.threadId, { status: row.status, timeline }];
+			}),
+		);
 	}
 
 	async findFailureSummariesByThreadIds(

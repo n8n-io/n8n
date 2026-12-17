@@ -4,7 +4,7 @@ import type { INodeUi } from '@/Interface';
 import { useNodeTypesStore } from '@/app/stores/nodeTypes.store';
 import { computed, ref } from 'vue';
 
-import { N8nHeading, N8nIconButton, N8nResizeWrapper } from '@n8n/design-system';
+import { N8nText, N8nIconButton, N8nResizeWrapper } from '@n8n/design-system';
 const props = defineProps<{
 	node: INodeUi;
 }>();
@@ -38,9 +38,9 @@ const emit = defineEmits<{
 	>
 		<div :class="$style.asideHeader">
 			<NodeIcon class="ml-xs" :node-type :size="16" />
-			<N8nHeading size="small" color="text-dark" bold :class="$style.nodeTitle">
+			<N8nText step="sm" color="text-dark" bold :class="$style.nodeTitle">
 				{{ node.name }}
-			</N8nHeading>
+			</N8nText>
 			<N8nIconButton
 				variant="ghost"
 				icon="x"

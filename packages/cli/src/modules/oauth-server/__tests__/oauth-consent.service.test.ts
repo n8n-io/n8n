@@ -13,6 +13,7 @@ import { OAuthClientRepository } from '../database/repositories/oauth-client.rep
 import { OAuthSessionService } from '../oauth-session.service';
 import type { UserConsent } from '../database/entities/oauth-user-consent.entity';
 import { UserConsentRepository } from '../database/repositories/oauth-user-consent.repository';
+import type { EventService } from '@n8n/backend-services';
 import { UrlService } from '@n8n/backend-services';
 import type { TransactionRunner, User, OperationContext } from '@n8n/db';
 import { ProtectedResourceRegistry, type ProtectedResource } from '@n8n/backend-services/auth';
@@ -42,6 +43,7 @@ const activeGrantUser = mock<User>({ disabled: false });
 const grantRepository = mock<OAuthGrantRepository>();
 const grantTransactionRunner = mock<TransactionRunner>();
 const grantService = new OAuthGrantService(grantTransactionRunner, grantRepository);
+const eventService = mock<EventService>();
 
 beforeEach(() => {
 	grantRepository.lockUserForGrant.mockReset().mockResolvedValue(activeGrantUser);
@@ -72,6 +74,7 @@ describe('OAuthConsentService', () => {
 			protectedResourceRegistry,
 			urlService,
 			grantService,
+			eventService,
 		);
 	});
 
@@ -498,6 +501,54 @@ describe('OAuthConsentService', () => {
 	});
 
 	describe('handleConsentDecision', () => {
+		describe('consent step', () => {
+			const customServerUrl = 'https://n8n.example.com/mcp-servers/sales-tools';
+			const sessionPayload = {
+				clientId: 'client-123',
+				redirectUri: 'https://example.com/callback',
+				codeChallenge: 'challenge',
+				state: 'state-xyz',
+				resource: customServerUrl,
+			};
+
+			function customServer(authorized: boolean) {
+				return {
+					surface: 'mcp-servers',
+					scopes: [],
+					authorize: async () => authorized,
+					getResourceUrl: () => customServerUrl,
+				} as unknown as ProtectedResource;
+			}
+
+			it('records a denial', async () => {
+				oauthSessionService.verifySession.mockReturnValue(sessionPayload);
+
+				await service.handleConsentDecision('token', mock<User>({ id: 'user-123' }), false);
+
+				expect(eventService.emit).toHaveBeenCalledWith('oauth-flow-step', {
+					step: 'consent',
+					outcome: 'denied',
+					resourceUrl: customServerUrl,
+				});
+			});
+
+			it('records a person whom the resource refuses, and rethrows the error', async () => {
+				oauthSessionService.verifySession.mockReturnValue(sessionPayload);
+				protectedResourceRegistry.getByResourceUrl.mockResolvedValue(customServer(false));
+
+				await expect(
+					service.handleConsentDecision('token', mock<User>({ id: 'user-123' }), true),
+				).rejects.toThrow(ForbiddenError);
+
+				expect(eventService.emit).toHaveBeenCalledWith('oauth-flow-step', {
+					step: 'consent',
+					outcome: 'refused',
+					resourceUrl: customServerUrl,
+					surface: 'mcp-servers',
+				});
+			});
+		});
+
 		it.each([null, mock<User>({ disabled: true })])(
 			'requires an active user when consent is saved (%#)',
 			async (user) => {

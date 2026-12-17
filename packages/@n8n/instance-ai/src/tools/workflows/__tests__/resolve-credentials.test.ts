@@ -1,4 +1,4 @@
-import type { WorkflowJSON } from '@n8n/workflow-sdk';
+import type { NodeJSON, WorkflowJSON } from '@n8n/workflow-sdk';
 import type { Mock } from 'vitest';
 
 import type { InstanceAiContext } from '../../../types';
@@ -297,6 +297,98 @@ describe('resolveCredentials', () => {
 			// Simulated during verification, but NOT flagged as needing a real credential.
 			expect(result.mockedNodeNames).toEqual(['PDF.co']);
 			expect(result.mockedCredentialsByNode).toEqual({});
+			expect(result.managedAuthSwitches).toEqual({ 'PDF.co': { authentication: 'oAuth2' } });
+		});
+
+		describe('for a node that a build already switched to Gateway credits', () => {
+			const makePdfcoNode = (withCredentialSlot = true): NodeJSON => ({
+				id: '1',
+				name: 'PDF.co',
+				type: 'n8n-nodes-base.pdfco',
+				typeVersion: 1,
+				position: [0, 0],
+				parameters: { authentication: 'oAuth2' },
+				...(withCredentialSlot
+					? {
+							credentials: { pdfcoOAuth2Api: undefined as unknown as { id: string; name: string } },
+						}
+					: {}),
+			});
+			const createPdfcoContext = () => {
+				const ctx = createMockContext(
+					makeWorkflow({
+						nodes: [
+							{
+								...makePdfcoNode(false),
+								parameters: { authentication: 'apiKey' },
+								credentials: {
+									pdfcoApi: { id: null, name: 'Gateway credits', __aiGatewayManaged: true },
+								} as unknown as NodeJSON['credentials'],
+							},
+						],
+					}),
+				);
+				(ctx.credentialService.list as Mock).mockResolvedValue([]);
+				(
+					ctx.credentialService as unknown as { isAiGatewayCredentialType: Mock }
+				).isAiGatewayCredentialType = vi.fn(
+					async (type: string) => await Promise.resolve(type === 'pdfcoApi'),
+				);
+				(ctx.nodeService as unknown as { getDescription: Mock }).getDescription = vi
+					.fn()
+					.mockResolvedValue({
+						credentials: [
+							{ name: 'pdfcoOAuth2Api', displayOptions: { show: { authentication: ['oAuth2'] } } },
+							{ name: 'pdfcoApi', displayOptions: { show: { authentication: ['apiKey'] } } },
+						],
+					});
+				return ctx;
+			};
+
+			it.each([
+				{ slot: 'a written credential slot', withCredentialSlot: true },
+				{ slot: 'no credential slot', withCredentialSlot: false },
+			])('keeps the auth that an edit sets, with $slot', async ({ withCredentialSlot }) => {
+				// The earlier build switched a node whose source did not set the auth.
+				const json = makeWorkflow({ nodes: [makePdfcoNode(withCredentialSlot)] });
+
+				const result = await resolveCredentials(
+					json,
+					'wf-1',
+					createPdfcoContext(),
+					undefined,
+					[],
+					{},
+					{},
+					{ 'PDF.co': {} },
+				);
+
+				expect(json.nodes[0].parameters).toEqual({ authentication: 'oAuth2' });
+				expect(json.nodes[0].credentials?.pdfcoApi).toBeUndefined();
+				expect(result.resolvedCredentialsByNode).toEqual({});
+				expect(result.managedAuthSwitches).toEqual({});
+			});
+
+			it('switches again when the source still sets the auth it switched from', async () => {
+				const json = makeWorkflow({ nodes: [makePdfcoNode()] });
+
+				const result = await resolveCredentials(
+					json,
+					'wf-1',
+					createPdfcoContext(),
+					undefined,
+					[],
+					{},
+					{},
+					{ 'PDF.co': { authentication: 'oAuth2' } },
+				);
+
+				expect(json.nodes[0].parameters).toEqual({ authentication: 'apiKey' });
+				expect(json.nodes[0].credentials).toEqual({
+					pdfcoApi: { id: null, name: 'Gateway credits', __aiGatewayManaged: true },
+				});
+				expect(result.managedAuthSwitches).toEqual({ 'PDF.co': { authentication: 'oAuth2' } });
+			});
 		});
 
 		it('attaches n8n credits to a supported sibling type for a credential-less node whose auth type is unsupported', async () => {
@@ -665,6 +757,8 @@ describe('resolveCredentials', () => {
 			expect(result.mockedNodeNames).toEqual(['Notion']);
 			expect(result.mockedCredentialTypes).toEqual(['notionOAuth2Api']);
 			expect(result.mockedCredentialsByNode).toEqual({ Notion: ['notionOAuth2Api'] });
+			// Recorded, so the next build of an unchanged source switches it again.
+			expect(result.managedAuthSwitches).toEqual({ Notion: { authentication: 'apiKey' } });
 		});
 
 		it('keeps the written type when the user has stored credentials of it', async () => {
@@ -734,6 +828,113 @@ describe('resolveCredentials', () => {
 			expect(json.nodes[0].credentials).toBeUndefined();
 			expect(result.resolvedCredentialsByNode).toEqual({});
 			expect(result.mockedNodeNames).toEqual([]);
+		});
+
+		describe('for a node that a build already switched to managed OAuth', () => {
+			// The saved node is on managed OAuth and has no credential yet.
+			const savedWorkflow = () =>
+				makeWorkflow({
+					nodes: [{ ...makeNotionNode(false), parameters: { authentication: 'oAuth2' } }],
+				});
+
+			it('keeps the auth that an edit sets', async () => {
+				// The earlier build switched a node whose source did not set the auth.
+				const json = makeWorkflow({ nodes: [makeNotionNode()] });
+				const ctx = createMockContext(savedWorkflow());
+				(ctx.credentialService.list as Mock).mockResolvedValue([]);
+				mockNotionDescription(ctx);
+				setManagedOAuthTypes(ctx, ['notionOAuth2Api']);
+
+				const result = await resolveCredentials(
+					json,
+					'wf-1',
+					ctx,
+					undefined,
+					[],
+					{},
+					{},
+					{
+						Notion: {},
+					},
+				);
+
+				expect(json.nodes[0].parameters).toEqual({ authentication: 'apiKey' });
+				expect(result.mockedCredentialsByNode).toEqual({ Notion: ['notionApi'] });
+				expect(result.managedAuthSwitches).toEqual({});
+			});
+
+			it('keeps the auth of a saved node without a credential slot', async () => {
+				const json = makeWorkflow({ nodes: [makeNotionNode(false)] });
+				const ctx = createMockContext(savedWorkflow());
+				(ctx.credentialService.list as Mock).mockResolvedValue([]);
+				mockNotionDescription(ctx);
+				setManagedOAuthTypes(ctx, ['notionOAuth2Api']);
+
+				await resolveCredentials(json, 'wf-1', ctx);
+
+				expect(json.nodes[0].parameters).toEqual({ authentication: 'apiKey' });
+			});
+
+			it('switches again when the source still sets the auth it switched from', async () => {
+				const json = makeWorkflow({ nodes: [makeNotionNode()] });
+				const ctx = createMockContext(savedWorkflow());
+				(ctx.credentialService.list as Mock).mockResolvedValue([]);
+				mockNotionDescription(ctx);
+				setManagedOAuthTypes(ctx, ['notionOAuth2Api']);
+
+				const result = await resolveCredentials(
+					json,
+					'wf-1',
+					ctx,
+					undefined,
+					[],
+					{},
+					{},
+					{
+						Notion: { authentication: 'apiKey' },
+					},
+				);
+
+				expect(json.nodes[0].parameters).toEqual({ authentication: 'oAuth2' });
+				expect(result.mockedCredentialsByNode).toEqual({ Notion: ['notionOAuth2Api'] });
+				expect(result.managedAuthSwitches).toEqual({ Notion: { authentication: 'apiKey' } });
+			});
+
+			it('keeps the auth when the saved node is no longer on managed OAuth', async () => {
+				const json = makeWorkflow({ nodes: [makeNotionNode()] });
+				const ctx = createMockContext(makeWorkflow({ nodes: [makeNotionNode(false)] }));
+				(ctx.credentialService.list as Mock).mockResolvedValue([]);
+				mockNotionDescription(ctx);
+				setManagedOAuthTypes(ctx, ['notionOAuth2Api']);
+
+				await resolveCredentials(
+					json,
+					'wf-1',
+					ctx,
+					undefined,
+					[],
+					{},
+					{},
+					{
+						Notion: { authentication: 'apiKey' },
+					},
+				);
+
+				expect(json.nodes[0].parameters).toEqual({ authentication: 'apiKey' });
+			});
+
+			it('keeps the auth when the saved workflow does not load', async () => {
+				const json = makeWorkflow({ nodes: [makeNotionNode()] });
+				const ctx = createMockContext();
+				(ctx.workflowService.getAsWorkflowJSON as Mock).mockRejectedValue(new Error('not found'));
+				(ctx.credentialService.list as Mock).mockResolvedValue([]);
+				mockNotionDescription(ctx);
+				setManagedOAuthTypes(ctx, ['notionOAuth2Api']);
+
+				await resolveCredentials(json, 'wf-1', ctx);
+
+				expect(json.nodes[0].parameters).toEqual({ authentication: 'apiKey' });
+			});
 		});
 	});
 

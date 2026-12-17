@@ -543,6 +543,40 @@ describe('workflow_execution table (integration)', () => {
 			const after = await repo.findOneOrFail({ where: { id } });
 			expect(after.updatedAt).toEqual(before.updatedAt);
 		});
+
+		/**
+		 * A migration locks `workflow_execution` and then the step table, in the
+		 * order of the cascade from a deleted execution. A refresh that locks the
+		 * two in the other order deadlocks with it, and Postgres aborts one of them.
+		 */
+		it('locks the execution table before the step table', async () => {
+			const repo = dataSource.getRepository(WorkflowExecution);
+			const id = await seed('running', ['completed', 'waiting']);
+			const migration = dataSource.createQueryRunner();
+			await migration.connect();
+			let refreshing: Promise<ExecutionWaitSummary | undefined> | undefined;
+			try {
+				await migration.startTransaction();
+				await migration.query('LOCK TABLE workflow_execution IN SHARE ROW EXCLUSIVE MODE');
+
+				refreshing = new TypeOrmExecutionStore(repo).refreshLiveStatus(id);
+				// The test awaits it below. A deadlock can end it before that.
+				refreshing.catch(() => {});
+				await waitUntilQueryBlocksOnLock('UPDATE workflow_execution e');
+
+				await migration.query('LOCK TABLE workflow_step_execution IN ACCESS EXCLUSIVE MODE');
+				await migration.commitTransaction();
+				await refreshing;
+			} finally {
+				// An open transaction keeps its locks, and the refresh would never settle.
+				if (migration.isTransactionActive) await migration.rollbackTransaction();
+				await migration.release();
+				await Promise.allSettled([refreshing]);
+			}
+
+			const row = await repo.findOneOrFail({ where: { id } });
+			expect(row.status).toBe('waiting');
+		});
 	});
 
 	it('TypeOrmExecutionStore.createExecution stores seeded outputs by node and pass, read back by key', async () => {
@@ -1048,6 +1082,47 @@ describe('workflow_execution table (integration)', () => {
 		expect((await store.loadLiveSubExecutionIds(parentId)).sort()).toEqual(
 			[queued, running, waiting].sort(),
 		);
+	});
+
+	it('TypeOrmExecutionViewStore.countLiveExecutions counts the running and the waiting executions', async () => {
+		const executions = dataSource.getRepository(WorkflowExecution);
+		const store = new TypeOrmExecutionStore(executions);
+		const viewStore = new TypeOrmExecutionViewStore(
+			executions,
+			dataSource.getRepository(WorkflowStepExecution),
+		);
+		// The table keeps the rows of the earlier tests.
+		const before = await viewStore.countLiveExecutions();
+		for (const status of ['queued', 'running', 'running', 'waiting', 'completed'] as const) {
+			await store.createExecution({ ...newRecord(generateId()), status });
+		}
+
+		expect(await viewStore.countLiveExecutions()).toEqual({
+			running: before.running + 2,
+			waiting: before.waiting + 1,
+		});
+	});
+
+	it('TypeOrmExecutionViewStore.countLiveExecutions reports 0 for a live status without executions', async () => {
+		const rollback = new Error('roll back');
+
+		await expect(
+			// The transaction rolls back, so the rows of the other tests stay as they are.
+			dataSource.transaction(async (manager) => {
+				const executions = manager.getRepository(WorkflowExecution);
+				await executions.update(
+					{ status: 'waiting' },
+					{ status: 'completed', finishedAt: new Date() },
+				);
+				const viewStore = new TypeOrmExecutionViewStore(
+					executions,
+					manager.getRepository(WorkflowStepExecution),
+				);
+
+				expect((await viewStore.countLiveExecutions()).waiting).toBe(0);
+				throw rollback;
+			}),
+		).rejects.toBe(rollback);
 	});
 });
 

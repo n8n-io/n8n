@@ -101,6 +101,11 @@ export async function deleteSkill(id: string): Promise<void> {
 	await Container.get(SkillRepository).deleteSkill(id);
 }
 
+/** Moves one skill to another project, or to the instance with `null`. */
+export async function moveSkill(id: string, projectId: string | null): Promise<void> {
+	await Container.get(SkillRepository).updateTarget(id, { projectId });
+}
+
 export async function deleteAllSkills(): Promise<void> {
 	await Container.get(SkillRepository).deleteAll();
 }

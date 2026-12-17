@@ -125,9 +125,10 @@ describe('Plan task ownership and continuation', () => {
 				validatePlanTask: true,
 			},
 			10,
+			{},
 		);
 
-		return (await jobs.findById(id))!;
+		return (await jobs.findById(id, {}))!;
 	}
 
 	async function edit(data: AgentPlanDocument) {
@@ -227,7 +228,26 @@ describe('Plan task ownership and continuation', () => {
 			agentName: 'Child',
 		});
 		const nested = await register(0, child.id, true);
+		const nestedWorkflowId = randomUUID();
+		expect(
+			await jobs.insertWorkflowJobOrGetExisting(
+				{
+					id: nestedWorkflowId,
+					kind: 'workflow',
+					parentAgentId: agentId,
+					parentThreadId: child.id,
+					parentResourceId: 'test',
+					parentPrincipalHash: 'principal',
+					title: 'Child workflow',
+					childExecutionId: randomUUID(),
+					workflowId: randomUUID(),
+					planTask: ref(),
+				},
+				{},
+			),
+		).toEqual({ inserted: true });
 		await db.getRepository(AgentBackgroundJob).update(nested.id, { status: 'failed' });
+		await db.getRepository(AgentBackgroundJob).update(nestedWorkflowId, { status: 'failed' });
 
 		expect((await snapshot()).data.items[0]).toMatchObject({
 			jobId: owner.id,
@@ -329,14 +349,25 @@ describe('Plan task ownership and continuation', () => {
 			status: 'selected',
 			jobs: [expect.objectContaining({ id: job.id })],
 		});
+		await db.getRepository(AgentBackgroundJob).save({
+			id: randomUUID(),
+			kind: 'subagent',
+			status: 'running',
+			parentAgentId: agentId,
+			parentThreadId: thread.id,
+			parentResourceId: 'draft-chat:test',
+			parentPrincipalHash: 'principal',
+			title: 'Active sibling',
+			subAgentId: agentId,
+			childThreadId: randomUUID(),
+			settledAt: null,
+		});
+		const reservationTimeout = new Date(Date.now() + 60000);
 		expect(
-			await jobs.reservePlanJobs(
-				thread.id,
-				saved.pause.id,
-				[job.id],
-				new Date(Date.now() + 60000),
-				10,
-			),
+			await jobs.reservePlanJobs(thread.id, saved.pause.id, [job.id], reservationTimeout, 1, {}),
+		).toBe('limit-reached');
+		expect(
+			await jobs.reservePlanJobs(thread.id, saved.pause.id, [job.id], reservationTimeout, 2, {}),
 		).toBe('reserved');
 		expect((await snapshot()).data.items[0].status).toBe('paused');
 
@@ -366,29 +397,35 @@ describe('Plan task ownership and continuation', () => {
 			workflowId: randomUUID(),
 			planTask: ref(),
 		};
-		await jobs.insertWorkflowJobOrGetExisting(input);
+		await jobs.insertWorkflowJobOrGetExisting(input, {});
 		await db
 			.getRepository(AgentBackgroundJob)
 			.update(input.id, { status: 'cancelled', settledAt: new Date() });
 
 		await expect(
-			jobs.insertWorkflowJobOrGetExisting({
-				...input,
-				id: randomUUID(),
-				childExecutionId: randomUUID(),
-			}),
+			jobs.insertWorkflowJobOrGetExisting(
+				{
+					...input,
+					id: randomUUID(),
+					childExecutionId: randomUUID(),
+				},
+				{},
+			),
 		).rejects.toThrow('unfinished leaf');
 
 		const data = (await snapshot()).data;
 		const followup = task('Repeat workflow');
 		data.items.push(followup);
 		await edit(data);
-		await jobs.insertWorkflowJobOrGetExisting({
-			...input,
-			id: randomUUID(),
-			childExecutionId: randomUUID(),
-			planTask: { planId, planTaskId: followup.id },
-		});
+		await jobs.insertWorkflowJobOrGetExisting(
+			{
+				...input,
+				id: randomUUID(),
+				childExecutionId: randomUUID(),
+				planTask: { planId, planTaskId: followup.id },
+			},
+			{},
+		);
 
 		expect((await snapshot()).data.items.map((item) => item.status)).toEqual([
 			'cancelled',
@@ -424,13 +461,13 @@ describe('Plan task ownership and continuation', () => {
 			notifiedAt: new Date(),
 			result: 'Saved findings',
 		});
-		await jobs.deleteSettledBefore(new Date());
+		await jobs.deleteSettledBefore(new Date(), {});
 
-		expect(await jobs.findById(job.id)).toMatchObject({ result: 'Saved findings' });
+		expect(await jobs.findById(job.id, {})).toMatchObject({ result: 'Saved findings' });
 
 		await db.getRepository(AgentPlan).delete(planId);
-		await jobs.deleteSettledBefore(new Date());
+		await jobs.deleteSettledBefore(new Date(), {});
 
-		expect(await jobs.findById(job.id)).toBeNull();
+		expect(await jobs.findById(job.id, {})).toBeNull();
 	});
 });

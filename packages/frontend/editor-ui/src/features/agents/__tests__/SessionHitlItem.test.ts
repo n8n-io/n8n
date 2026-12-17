@@ -4,7 +4,7 @@ import { enableAutoUnmount, mount } from '@vue/test-utils';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import SessionHitlItem from '../components/timeline-items/SessionHitlItem.vue';
 import type { TimelineItem } from '../session-timeline.types';
-import { VIEWS } from '@/app/constants/navigation';
+import { VIEWS } from '@n8n/frontend-constants/views';
 
 const resolve = vi.hoisted(() => vi.fn(() => ({ href: '/workflow/decision/executions/42' })));
 vi.mock('vue-router', () => ({ useRouter: () => ({ resolve }) }));

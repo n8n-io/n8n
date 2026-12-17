@@ -205,8 +205,19 @@ describe('InboundResourceAdmission', () => {
 			if (refused.ok) throw new Error('expected a refusal');
 
 			expect(await admission.challenge(refused)).toBe(
-				'Bearer, error="invalid_token", error_description="source-not-accepted"',
+				'Bearer error="invalid_token", error_description="source-not-accepted"',
 			);
+		});
+
+		it('omits error parameters on a bare Bearer challenge when the request had no credential', async () => {
+			authenticationService.advertise.mockResolvedValue({
+				authorizationServers: [],
+				challenges: [],
+			});
+			const refused = await admission.admitBearer(resource, REQUEST, '');
+			if (refused.ok) throw new Error('expected a refusal');
+
+			expect(await admission.challenge(refused)).toBe('Bearer');
 		});
 
 		it('leaves out the error when the request had no credential (RFC 6750 §3.1)', async () => {
@@ -255,6 +266,22 @@ describe('InboundResourceAdmission', () => {
 				reason: 'unknown-subject',
 			});
 			expect(JSON.stringify(refused)).not.toContain('the-token');
+		});
+
+		it('names the login of a service account in the denial line', () => {
+			const inbound = {
+				surface: 'trigger' as const,
+				resource: { url: RESOURCE_URL, acceptedAudiences: [RESOURCE_URL] },
+				request: { ...REQUEST, headers: {} },
+				receivedAt: new Date(),
+			};
+
+			admission.refuse(inbound, 'insufficient_scope', { ...context, subIdentityId: 'token-1' });
+
+			expect(logger.warn).toHaveBeenCalledWith(
+				'Inbound authentication denied',
+				expect.objectContaining({ loginId: 'token-1' }),
+			);
 		});
 	});
 });

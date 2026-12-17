@@ -9,14 +9,11 @@ const props = withDefaults(
 		addButtonTestId?: string;
 		disabled?: boolean;
 		showLabel?: boolean;
-		/** Hides the add button, for when the parent supplies its own. */
-		hideAdd?: boolean;
 	}>(),
 	{
 		addButtonTestId: undefined,
 		disabled: false,
 		showLabel: true,
-		hideAdd: false,
 	},
 );
 
@@ -24,6 +21,8 @@ defineSlots<{
 	default?: () => unknown;
 	extra?: () => unknown;
 	add?: () => unknown;
+	/** Renders after the add button, for empty-state suggestions. */
+	suggestions?: () => unknown;
 }>();
 
 const emit = defineEmits<{
@@ -44,7 +43,6 @@ const emit = defineEmits<{
 				</div>
 
 				<slot v-if="$slots.add" name="add" />
-				<template v-else-if="props.hideAdd" />
 				<N8nTooltip
 					v-else-if="props.itemCount > 0"
 					as-child
@@ -81,6 +79,8 @@ const emit = defineEmits<{
 					</template>
 					{{ props.addLabel }}
 				</N8nButton>
+
+				<slot v-if="$slots.suggestions" name="suggestions" />
 			</div>
 
 			<div v-if="$slots.extra" :class="$style.extra" :inert="props.disabled || undefined">
@@ -141,6 +141,18 @@ const emit = defineEmits<{
 }
 
 @media (max-width: 768px) {
+	.row {
+		flex-direction: column;
+		gap: var(--spacing--xs);
+	}
+
+	.label {
+		flex-basis: auto;
+		line-height: var(--line-height--sm);
+	}
+}
+
+@container agent-editor (max-width: 25rem) {
 	.row {
 		flex-direction: column;
 		gap: var(--spacing--xs);

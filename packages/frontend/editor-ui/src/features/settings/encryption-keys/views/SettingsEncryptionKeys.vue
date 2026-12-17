@@ -5,19 +5,17 @@ import { useI18n } from '@n8n/i18n';
 import {
 	N8nAlertDialog,
 	N8nButton,
-	N8nDataTableServer,
 	N8nDateRangePicker,
-	N8nHeading,
 	N8nIcon,
 	N8nIconButton,
 	N8nLink,
-	N8nOption,
-	N8nSelect,
+	N8nSelect2,
 	N8nText,
 	type DateRange,
 	type DateValue,
 } from '@n8n/design-system';
-import type { TableHeader, TableOptions } from '@n8n/design-system';
+import { N8nDataTableServer } from '@n8n/design-system/legacy';
+import type { TableHeader, TableOptions } from '@n8n/design-system/legacy';
 
 import { useDocumentTitle } from '@/app/composables/useDocumentTitle';
 import { useToast } from '@n8n/composables/useToast';
@@ -258,9 +256,9 @@ onMounted(async () => {
 <template>
 	<div :class="$style.page" data-testid="settings-encryption-keys">
 		<header :class="$style.header">
-			<N8nHeading tag="h1" size="2xlarge" bold>
+			<N8nText tag="h1" step="2xl" bold>
 				{{ i18n.baseText('settings.encryptionKeys.title') }}
-			</N8nHeading>
+			</N8nText>
 			<N8nText color="text-base">
 				{{ i18n.baseText('settings.encryptionKeys.description') }}
 				<N8nLink theme="text" :href="DOCS_URL" new-window underline>
@@ -277,19 +275,13 @@ onMounted(async () => {
 				<N8nText tag="label" color="text-light" :class="$style.sortLabel">
 					{{ i18n.baseText('settings.encryptionKeys.sortBy.label') }}
 				</N8nText>
-				<N8nSelect
+				<N8nSelect2
 					v-model="sortByModel"
+					:items="sortOptions"
 					data-testid="encryption-keys-sort-select"
 					size="medium"
 					:class="$style.sortSelect"
-				>
-					<N8nOption
-						v-for="option in sortOptions"
-						:key="option.value"
-						:value="option.value"
-						:label="option.label"
-					/>
-				</N8nSelect>
+				/>
 			</div>
 
 			<N8nDateRangePicker v-model="draftRange" v-model:open="isFilterOpen" :locale="browserLocale">
@@ -297,7 +289,7 @@ onMounted(async () => {
 					<N8nIconButton
 						icon="funnel"
 						variant="outline"
-						size="xlarge"
+						size="medium"
 						data-testid="encryption-keys-filter-button"
 						:title="i18n.baseText('settings.encryptionKeys.filter.title')"
 					/>
@@ -325,7 +317,7 @@ onMounted(async () => {
 
 			<N8nButton
 				variant="solid"
-				size="xlarge"
+				size="medium"
 				:loading="store.isRotating"
 				data-testid="encryption-keys-rotate-button"
 				@click="openRotateConfirm"
@@ -384,9 +376,9 @@ onMounted(async () => {
 			</N8nDataTableServer>
 
 			<div v-if="store.isEmpty" :class="$style.emptyState" data-testid="encryption-keys-empty">
-				<N8nHeading tag="h2" size="large">
+				<N8nText tag="h2" step="lg">
 					{{ i18n.baseText('settings.encryptionKeys.empty.title') }}
-				</N8nHeading>
+				</N8nText>
 				<N8nText color="text-base">
 					{{ i18n.baseText('settings.encryptionKeys.empty.description') }}
 				</N8nText>

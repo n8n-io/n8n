@@ -1,9 +1,14 @@
-import type { McpServerShare, McpServerSharePublic } from '@n8n/api-types';
+import type {
+	McpServerShare,
+	McpServerShareClickClient,
+	McpServerShareClickMethod,
+	McpServerSharePublic,
+} from '@n8n/api-types';
 import { EventService } from '@n8n/backend-services';
 import { isPerson, UserRepository, type User } from '@n8n/db';
 import { Service } from '@n8n/di';
 
-import type { McpServer } from '../database/entities/mcp-server.entity';
+import type { McpServerRecord } from '../database/repositories/mcp-server.repository';
 import { McpServerRepository } from '../database/repositories/mcp-server.repository';
 import { McpServerToolsService } from './mcp-server-tools.service';
 import { McpServerProtectedResource } from './mcp-server-protected-resource.service';
@@ -36,20 +41,40 @@ export class McpServerShareService {
 		return share;
 	}
 
+	/**
+	 * Records a client button click from a signed-out visitor on the share page.
+	 * Returns `false` when the server does not exist or custom MCP servers are off.
+	 */
+	async trackPublicClick(
+		slug: string,
+		click: { client: McpServerShareClickClient; method: McpServerShareClickMethod },
+	): Promise<boolean> {
+		const server = await this.resources.findServer(slug);
+		if (!server) return false;
+		this.events.emit('mcp-server-share-clicked', {
+			serverId: server.id,
+			client: click.client,
+			method: click.method,
+		});
+		return true;
+	}
+
 	private async findShareFor(slug: string, user: User): Promise<McpServerShare | null> {
 		const server = await this.resources.findServer(slug);
 		if (!server) return null;
 		const share = await this.toPublic(server);
 		if (!share || !(await this.resources.canConnect(server, user))) return share;
 
-		// A broken tool fails on each call, so the page does not offer it.
-		const tools = await this.tools.listTools(server.projectId, server.id);
+		// A broken tool fails on each call, so the page does not offer it. The page shows the tools
+		// of the published version, which the server URL serves.
+		const tools = await this.tools.listToolsOf(server);
 		return {
 			...share,
 			canConnect: true,
 			description: server.description,
+			// Skills are not tools. Clients read them as resources.
 			tools: tools
-				.filter((tool) => tool.brokenReason === null)
+				.filter((tool) => tool.kind !== 'skill' && tool.brokenReason === null)
 				.map(({ toolName, description }) => ({ toolName, description })),
 		};
 	}
@@ -67,7 +92,7 @@ export class McpServerShareService {
 		});
 	}
 
-	private async toPublic(server: McpServer): Promise<McpServerSharePublic | null> {
+	private async toPublic(server: McpServerRecord): Promise<McpServerSharePublic | null> {
 		const [row] = await this.servers.withProjects([server]);
 		if (!row) return null;
 		return {

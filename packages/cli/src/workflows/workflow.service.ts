@@ -1,20 +1,22 @@
-import { UpdateWorkflowHistoryVersionDto } from '@n8n/api-types';
+import { parseExecutionBlockCauses, UpdateWorkflowHistoryVersionDto } from '@n8n/api-types';
 import type {
 	CallableSubworkflowsResponse,
 	ListCallableSubworkflowsQueryDto,
 	WorkflowExecutionBlockCause,
+	WorkflowExecutionBlockCounts,
 	WorkflowListPublicationStatus,
 } from '@n8n/api-types';
 import { LicenseState, Logger } from '@n8n/backend-common';
 import {
 	EventService,
+	ExecutionBlockedWorkflowsProviderProxy,
 	ProjectScopeService,
 	RoleService,
-	RestrictedNodeTypesProviderProxy,
 	WorkflowMutationHooksProxy,
 	WorkflowPublishGuardProxy,
 	WorkflowVersionedSettingsService,
-	loginIdOf,
+	loginOf,
+	type ExecutionBlockedWorkflowIds,
 } from '@n8n/backend-services';
 import { GlobalConfig } from '@n8n/config';
 import type {
@@ -25,7 +27,7 @@ import type {
 	WorkflowFolderUnionFull,
 	WorkflowHistory,
 	OperationContext,
-	WorkflowIdsQuery,
+	WorkflowSharingOptions,
 } from '@n8n/db';
 import {
 	isStringArray,
@@ -145,6 +147,27 @@ export type GetManyOptions = {
 	requiredScopes?: Scope[];
 };
 
+/** The causes of the "Won't execute" filter that the list request selects, and their queries. */
+type ExecutionBlockedSelection = {
+	causes: WorkflowExecutionBlockCause[];
+	queries: ExecutionBlockedWorkflowIds;
+};
+
+/** The selected causes that can match a workflow. */
+const matchableCauses = ({ causes, queries }: ExecutionBlockedSelection) =>
+	causes.filter((cause) => queries.byCause[cause]);
+
+/**
+ * The counts of each cause when one cause or no cause can match: that cause has the count of
+ * the list, and each cause without a query has 0.
+ */
+function countsFromListCount(
+	{ causes, queries }: ExecutionBlockedSelection,
+	count: number,
+): WorkflowExecutionBlockCounts {
+	return Object.fromEntries(causes.map((cause) => [cause, queries.byCause[cause] ? count : 0]));
+}
+
 type WorkflowUpdateOptions = {
 	tagIds?: string[];
 	parentFolderId?: string;
@@ -169,6 +192,11 @@ type WorkflowUpdateOptions = {
 	readOnlyNodeEdits?: 'restore' | 'reject';
 	/** Node fields the caller's payload never carries. The credential guard strips these when comparing with a saved node. */
 	unsentNodeFields?: readonly string[];
+	/**
+	 * Credential ids that a package import leaves unresolved. A node can reference one of them
+	 * while this instance holds no credential with the id.
+	 */
+	allowMissingCredentialIds?: ReadonlySet<string>;
 	/** The version-scoped settings of a restored version, such as its engine. */
 	restoredVersionSettings?: VersionedWorkflowSettings;
 };
@@ -239,7 +267,7 @@ export class WorkflowService {
 		private readonly workflowPublicationStatusService: WorkflowPublicationStatusService,
 		private readonly nodeGroupRulesFlagGate: NodeGroupRulesFlagGate,
 		private readonly errorWorkflowValidationService: ErrorWorkflowValidationService,
-		private readonly restrictedNodeTypesProvider: RestrictedNodeTypesProviderProxy,
+		private readonly executionBlockedWorkflowsProvider: ExecutionBlockedWorkflowsProviderProxy,
 		private readonly deprecatedNodesValidationService: DeprecatedNodesValidationService,
 		private readonly projectScopeService: ProjectScopeService,
 		private readonly workflowIndexService: WorkflowIndexService,
@@ -270,16 +298,29 @@ export class WorkflowService {
 		currentSettings: IWorkflowSettings | undefined,
 		updateSettings: IWorkflowSettings | undefined,
 	) {
-		const nextId = staticErrorWorkflowId(updateSettings?.errorWorkflow);
-		if (!nextId || nextId === staticErrorWorkflowId(currentSettings?.errorWorkflow)) return;
+		const currentId = staticErrorWorkflowId(currentSettings?.errorWorkflow);
+		// Settings merge on update, so an absent key keeps the current reference.
+		const nextId =
+			updateSettings?.errorWorkflow === undefined
+				? currentId
+				: staticErrorWorkflowId(updateSettings.errorWorkflow);
+		if (!nextId) return;
+
+		const engineType = updateSettings?.engineType ?? currentSettings?.engineType;
+		const changesReference = nextId !== currentId;
+		// A switch to engine v2 can break a reference that was usable.
+		const switchesToV2 = engineType === 'v2' && currentSettings?.engineType !== 'v2';
+		if (!changesReference && !switchesToV2) return;
 
 		const problem = await this.errorWorkflowValidationService.findProblem({
 			errorWorkflowId: nextId,
 			parentWorkflowId: workflowId,
+			parentEngineType: engineType,
 			user,
 		});
 
-		if (!problem) return;
+		// For an unchanged reference, only the engine problem blocks, so a stale reference stays saveable.
+		if (!problem || (!changesReference && problem.reason !== 'engine-mismatch')) return;
 
 		this.logger.warn('Rejected an error workflow reference the user may not set', {
 			workflowId,
@@ -298,6 +339,8 @@ export class WorkflowService {
 				'The published version of the selected error workflow has no active Error Trigger node.',
 			'caller-policy':
 				'The selected error workflow does not allow this workflow to call it. Update its "This workflow can be called by" setting.',
+			'engine-mismatch':
+				'The selected error workflow runs on engine v1. A workflow on engine v2 can only use an error workflow on engine v2.',
 		};
 
 		throw new BadRequestError(messages[problem.reason]);
@@ -332,14 +375,7 @@ export class WorkflowService {
 		}
 
 		// Prepare sharing options for the subquery
-		const sharingOptions: {
-			scopes?: Scope[];
-			projectRoles?: string[];
-			workflowRoles?: string[];
-			isPersonalProject?: boolean;
-			personalProjectOwnerId?: string;
-			onlySharedWithMe?: boolean;
-		} = {};
+		const sharingOptions: WorkflowSharingOptions = {};
 
 		if (isPersonalProject && personalProjectOwnerId) {
 			if (personalProjectOwnerId !== user.id && !hasGlobalScope(user, 'workflow:read')) {
@@ -358,10 +394,16 @@ export class WorkflowService {
 			sharingOptions.workflowRoles = workflowRoles;
 		}
 
-		const workflowIdsIn = await this.resolveRestrictedWorkflowIds(options);
-		const listOptions = workflowIdsIn === undefined ? options : { ...options, workflowIdsIn };
+		const executionBlocked = await this.resolveExecutionBlockedWorkflowIds(options);
+		const listOptions =
+			executionBlocked === undefined
+				? options
+				: { ...options, workflowIdsIn: executionBlocked.queries.anyCause };
+		let executionBlockedCounts: WorkflowExecutionBlockCounts | undefined;
 
 		// Use the new subquery-based repository methods
+		// The folder branch does not count each "Won't execute" cause. The workflows list does not
+		// request folders when this filter is on, so the callout never needs these counts here.
 		if (includeFolders) {
 			// `null` means global access, so the folder half stays unrestricted.
 			const folderProjectIds = await this.projectScopeService.getProjectIds(user, ['folder:list']);
@@ -376,11 +418,23 @@ export class WorkflowService {
 
 			workflows = workflowsAndFolders.filter((wf) => wf.resource === 'workflow');
 		} else {
-			({ workflows, count } = await this.workflowRepository.getManyAndCountWithSharingSubquery(
-				user,
-				sharingOptions,
-				listOptions,
-			));
+			// With one matchable cause or none, the count of the list gives each count.
+			const countEachCause =
+				executionBlocked !== undefined && matchableCauses(executionBlocked).length > 1;
+			const [list, counts] = await Promise.all([
+				this.workflowRepository.getManyAndCountWithSharingSubquery(
+					user,
+					sharingOptions,
+					listOptions,
+				),
+				countEachCause
+					? this.countEachExecutionBlockCause(user, sharingOptions, listOptions, executionBlocked)
+					: undefined,
+			]);
+			({ workflows, count } = list);
+			if (executionBlocked) {
+				executionBlockedCounts = counts ?? countsFromListCount(executionBlocked, count);
+			}
 		}
 
 		/*
@@ -429,6 +483,7 @@ export class WorkflowService {
 		return {
 			workflows,
 			count,
+			...(executionBlockedCounts && { executionBlockedCounts }),
 		};
 	}
 
@@ -470,17 +525,43 @@ export class WorkflowService {
 		return { count, data };
 	}
 
-	private async resolveRestrictedWorkflowIds(
+	private async resolveExecutionBlockedWorkflowIds(
 		options?: ListQuery.Options,
-	): Promise<WorkflowIdsQuery | null | undefined> {
+	): Promise<ExecutionBlockedSelection | undefined> {
 		const executionBlockedBy = options?.filter?.executionBlockedBy;
-		if (
-			!isStringArray(executionBlockedBy) ||
-			!executionBlockedBy.includes('restrictedNode' satisfies WorkflowExecutionBlockCause)
-		)
-			return undefined;
+		if (!isStringArray(executionBlockedBy)) return undefined;
 
-		return await this.restrictedNodeTypesProvider.findRestrictedWorkflowIds();
+		const causes = parseExecutionBlockCauses(executionBlockedBy);
+		if (causes.length === 0) return undefined;
+
+		const queries =
+			await this.executionBlockedWorkflowsProvider.findExecutionBlockedWorkflowIds(causes);
+		return { causes, queries };
+	}
+
+	/**
+	 * Counts the listed workflows that each selected cause matches, with all the other filters of
+	 * the list. The callout of the list then names only the causes that the list contains.
+	 */
+	private async countEachExecutionBlockCause(
+		user: User,
+		sharingOptions: WorkflowSharingOptions,
+		options: ListQuery.Options | undefined,
+		{ causes, queries }: ExecutionBlockedSelection,
+	): Promise<WorkflowExecutionBlockCounts> {
+		const counts = await Promise.all(
+			causes.map(async (cause) => {
+				const workflowIdsIn = queries.byCause[cause];
+				if (!workflowIdsIn) return 0;
+
+				return await this.workflowRepository.countWithSharingSubquery(user, sharingOptions, {
+					...options,
+					workflowIdsIn,
+				});
+			}),
+		);
+
+		return Object.fromEntries(causes.map((cause, i) => [cause, counts[i]]));
 	}
 
 	/**
@@ -631,6 +712,7 @@ export class WorkflowService {
 			restoredFromVersionId,
 			readOnlyNodeEdits = 'restore',
 			unsentNodeFields = [],
+			allowMissingCredentialIds,
 		} = options;
 		const workflow = await this.workflowFinderService.findWorkflowForUser(workflowId, user, [
 			'workflow:update',
@@ -670,7 +752,12 @@ export class WorkflowService {
 
 		// check credentials for old format - scope to the workflow's owner project
 		const ownerProject = await this.ownershipService.getWorkflowProjectCached(workflowId);
-		await WorkflowHelpers.replaceInvalidCredentials(workflowUpdateData, ownerProject.id);
+		await WorkflowHelpers.replaceInvalidCredentials(
+			workflowUpdateData,
+			ownerProject.id,
+			undefined,
+			allowMissingCredentialIds,
+		);
 
 		// Central credential guard for every workflow write path. With sharing
 		// enabled, reject new nodes that reference credentials the acting user
@@ -707,7 +794,7 @@ export class WorkflowService {
 				workflowId,
 				user,
 				restoredNodes,
-				{ readOnlyNodeEdits, unsentNodeFields },
+				{ readOnlyNodeEdits, unsentNodeFields, allowMissingCredentialIds },
 			);
 		}
 
@@ -1076,7 +1163,7 @@ export class WorkflowService {
 			aiBuilderAssisted,
 			...(settingsChangesDetail && { settingsChanged: settingsChangesDetail }),
 			source,
-			loginId: loginIdOf(ctx),
+			...loginOf(ctx),
 		});
 
 		if (versionIdToPublish) {
@@ -1234,7 +1321,7 @@ export class WorkflowService {
 					previousActiveVersionId: options.previousActiveVersionId ?? undefined,
 					publicApi: options.publicApi ?? false,
 					source: options.source,
-					loginId: loginIdOf(ctx),
+					...loginOf(ctx),
 				});
 			}
 		}
@@ -1329,7 +1416,7 @@ export class WorkflowService {
 	): Promise<WorkflowEntity> {
 		const source = options.source ?? 'ui';
 		const publicApi = options.publicApi ?? false;
-		const loginId = loginIdOf(ctx);
+		const login = loginOf(ctx);
 
 		let workflow = await this.workflowFinderService.findWorkflowForUser(workflowId, user, [
 			'workflow:publish',
@@ -1480,7 +1567,7 @@ export class WorkflowService {
 					publicApi,
 					deactivatedVersionId: previousActiveVersionId,
 					source,
-					loginId,
+					...login,
 				});
 			}
 
@@ -1501,7 +1588,7 @@ export class WorkflowService {
 				previousActiveVersionId: previousActiveVersionId ?? undefined,
 				publicApi,
 				source,
-				loginId,
+				...login,
 			});
 		} else {
 			if (previousActiveVersionId) {
@@ -1514,7 +1601,7 @@ export class WorkflowService {
 					publicApi,
 					deactivatedVersionId: previousActiveVersionId,
 					source,
-					loginId,
+					...login,
 				});
 				await this.workflowPublishHistoryRepository.addRecord({
 					workflowId,
@@ -1678,7 +1765,7 @@ export class WorkflowService {
 			publicApi,
 			deactivatedVersionId,
 			source,
-			loginId: loginIdOf(ctx),
+			...loginOf(ctx),
 		});
 
 		return workflow;
@@ -1996,7 +2083,7 @@ export class WorkflowService {
 			workflowName: workflow.name,
 			projectId: owningProject?.id,
 			publicApi: options?.publicApi ?? false,
-			loginId: loginIdOf(ctx),
+			...loginOf(ctx),
 		});
 		await this.externalHooks.run('workflow.afterDelete', [
 			workflowId,
@@ -2009,7 +2096,12 @@ export class WorkflowService {
 	async archive(
 		user: User,
 		workflowId: string,
-		options?: { skipArchived?: boolean; expectedChecksum?: string; publicApi?: PublicApiCaller },
+		options?: {
+			skipArchived?: boolean;
+			expectedChecksum?: string;
+			publicApi?: PublicApiCaller;
+			source?: WorkflowActionSource;
+		},
 		ctx: OperationContext = {},
 	): Promise<WorkflowEntity | undefined> {
 		const workflow = await this.workflowFinderService.findWorkflowForUser(workflowId, user, [
@@ -2052,7 +2144,13 @@ export class WorkflowService {
 			versionId,
 		});
 
-		await this.workflowHistoryService.saveVersion(user, workflow, workflowId);
+		await this.workflowHistoryService.saveVersion(
+			user,
+			workflow,
+			workflowId,
+			false,
+			options?.source,
+		);
 
 		await this.workflowMutationHooks.afterWorkflowArchived(workflowId, user.id);
 
@@ -2060,7 +2158,8 @@ export class WorkflowService {
 			user,
 			workflowId,
 			publicApi: options?.publicApi ?? false,
-			loginId: loginIdOf(ctx),
+			source: options?.source,
+			...loginOf(ctx),
 		});
 		await this.externalHooks.run('workflow.afterArchive', [
 			workflowId,
@@ -2073,7 +2172,7 @@ export class WorkflowService {
 	async unarchive(
 		user: User,
 		workflowId: string,
-		options?: { publicApi?: PublicApiCaller },
+		options?: { publicApi?: PublicApiCaller; source?: WorkflowActionSource },
 		ctx: OperationContext = {},
 	): Promise<WorkflowEntity | undefined> {
 		const workflow = await this.workflowFinderService.findWorkflowForUser(workflowId, user, [
@@ -2094,13 +2193,20 @@ export class WorkflowService {
 
 		await this.workflowRepository.update(workflowId, { isArchived: false, versionId });
 
-		await this.workflowHistoryService.saveVersion(user, workflow, workflowId);
+		await this.workflowHistoryService.saveVersion(
+			user,
+			workflow,
+			workflowId,
+			false,
+			options?.source,
+		);
 
 		this.eventService.emit('workflow-unarchived', {
 			user,
 			workflowId,
 			publicApi: options?.publicApi ?? false,
-			loginId: loginIdOf(ctx),
+			source: options?.source,
+			...loginOf(ctx),
 		});
 		await this.externalHooks.run('workflow.afterUnarchive', [
 			workflowId,

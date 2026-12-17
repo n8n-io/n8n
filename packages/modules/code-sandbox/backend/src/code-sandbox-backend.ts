@@ -1,4 +1,3 @@
-import { getN8nVersion } from '@n8n/backend-common';
 import {
 	CodeExecutionBackend,
 	type CodeExecutionBackendStatus,
@@ -8,33 +7,23 @@ import { Service } from '@n8n/di';
 import { createResultError, type Result } from '@n8n/utils/result';
 import { randomUUID } from 'node:crypto';
 
+import { jsRuntime } from './code-runtime';
 import { ScopeClient, type SandboxOptions } from './scope-client';
 import { buildExecutionScopeKey } from './scope-key';
 import { buildTaskInput } from './task-builder';
-import { toServiceError, toTaskError } from './task-error';
+import { toServiceError } from './task-error';
 import type { CodeTaskOutcome } from './task-outcome';
-import { applyTaskResult, readTaskResult } from './task-result';
+import { handleTaskOutcome } from './task-outcome-handler';
 
 const SANDBOX_MAX_CONCURRENCY = 2;
 const SANDBOX_MEMORY_MB = 512;
 
 function jsSandboxOptions(): SandboxOptions {
 	return {
-		runtime: 'n8n-js',
-		runtimeVersion: getN8nVersion(),
+		...jsRuntime(),
 		maxConcurrency: SANDBOX_MAX_CONCURRENCY,
 		memoryMb: SANDBOX_MEMORY_MB,
 	};
-}
-
-/** Applies the result of a finished task to the execution, or returns the error of a failed task. */
-function toCodeTaskResult(
-	outcome: CodeTaskOutcome,
-	request: CodeTaskRequest,
-): Result<unknown, unknown> {
-	return outcome.type === 'done'
-		? applyTaskResult(readTaskResult(outcome), request)
-		: createResultError(toTaskError(outcome));
 }
 
 /** Runs code tasks in code sandboxes of the sandbox service. */
@@ -49,7 +38,7 @@ export class CodeSandboxBackend extends CodeExecutionBackend {
 
 		try {
 			const outcome = await this.runInSandbox(request, signal);
-			return toCodeTaskResult(outcome, request) as Result<T, E>;
+			return handleTaskOutcome(outcome, request) as Result<T, E>;
 		} catch (error) {
 			return createResultError(toServiceError(error, signal) as E);
 		}

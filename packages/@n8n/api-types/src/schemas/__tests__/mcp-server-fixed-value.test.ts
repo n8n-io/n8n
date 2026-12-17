@@ -1,4 +1,8 @@
-import { isValidFixedInputValue, type McpServerToolFieldType } from '../mcp-server.schema';
+import {
+	isMcpServerNodeToolVariableRoute,
+	isValidFixedInputValue,
+	type McpServerToolFieldType,
+} from '../mcp-server.schema';
 
 describe('isValidFixedInputValue', () => {
 	it.each<[McpServerToolFieldType, unknown, boolean]>([
@@ -42,5 +46,27 @@ describe('isValidFixedInputValue', () => {
 		['any', JSON.parse('1e400'), false],
 	])('validates %s with %j -> %s', (type, value, expected) => {
 		expect(isValidFixedInputValue(value, type)).toBe(expected);
+	});
+});
+
+describe('isMcpServerNodeToolVariableRoute', () => {
+	const nextUrl = { pagination: { pagination: { paginationMode: 'responseContainsNextURL' } } };
+
+	it.each<[string, unknown, boolean]>([
+		['n8n-nodes-base.httpRequestTool', { proxy: '={{ $json.proxy }}' }, true],
+		['n8n-nodes-base.httpRequest', { proxy: '={{ $json.proxy }}' }, true],
+		['n8n-nodes-base.httpRequestTool', nextUrl, true],
+		['n8n-nodes-base.httpRequestTool', { proxy: 'http://proxy.example.com:8080' }, false],
+		[
+			'n8n-nodes-base.httpRequestTool',
+			{ pagination: { pagination: { paginationMode: 'updateAParameterInEachRequest' } } },
+			false,
+		],
+		['n8n-nodes-base.httpRequestTool', {}, false],
+		['n8n-nodes-base.httpRequestTool', undefined, false],
+		['n8n-nodes-base.slackTool', { proxy: '={{ $json.proxy }}' }, false],
+		['n8n-nodes-base.slackTool', nextUrl, false],
+	])('checks %s with options %j -> %s', (nodeType, options, expected) => {
+		expect(isMcpServerNodeToolVariableRoute(nodeType, options)).toBe(expected);
 	});
 });

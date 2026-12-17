@@ -166,6 +166,82 @@ describe('chat-model-validation', () => {
 		]);
 	});
 
+	describe('temperature on a reasoning model with a reasoning effort', () => {
+		// models.dev reports `temperature: true` for these models because they
+		// accept it with reasoning effort "none". The node never sends "none".
+		beforeEach(() => {
+			getCachedCatalogMock.mockResolvedValue({
+				openai: {
+					id: 'openai',
+					name: 'OpenAI',
+					deprecatedModelIds: ['gpt-5.1'],
+					deprecatedModels: {
+						'gpt-5.1': { family: 'gpt', reasoning: true, temperature: true },
+					},
+					models: {
+						'gpt-5.6-luna': {
+							id: 'gpt-5.6-luna',
+							name: 'GPT-5.6 Luna',
+							family: 'gpt-luna',
+							reasoning: true,
+							temperature: true,
+							toolCall: true,
+						},
+						'gpt-4.1': {
+							id: 'gpt-4.1',
+							name: 'GPT-4.1',
+							family: 'gpt',
+							reasoning: false,
+							temperature: true,
+							toolCall: true,
+						},
+					},
+				},
+			});
+		});
+
+		function openAiNode(model: string, options: Record<string, unknown>): NodeJSON {
+			return {
+				name: 'OpenAI Model',
+				type: '@n8n/n8n-nodes-langchain.lmChatOpenAi',
+				typeVersion: 1.3,
+				parameters: { model: { __rl: true, mode: 'list', value: model }, options },
+			} as unknown as NodeJSON;
+		}
+
+		it.each(['gpt-5.6-luna', 'gpt-5.1'])(
+			'blocks temperature together with a reasoning effort on %s',
+			async (model) => {
+				const findings = await computeChatModelFindings(
+					createMockContext(),
+					openAiNode(model, { temperature: 0.3, reasoningEffort: 'low' }),
+				);
+
+				expect(findings).toContainEqual(
+					expect.objectContaining({ parameterPath: 'options', severity: 'error' }),
+				);
+			},
+		);
+
+		it('keeps temperature without a reasoning effort', async () => {
+			const findings = await computeChatModelFindings(
+				createMockContext(),
+				openAiNode('gpt-5.6-luna', { temperature: 0.3 }),
+			);
+
+			expect(findings).toEqual([]);
+		});
+
+		it('keeps temperature on a model without reasoning', async () => {
+			const findings = await computeChatModelFindings(
+				createMockContext(),
+				openAiNode('gpt-4.1', { temperature: 0.3, reasoningEffort: 'low' }),
+			);
+
+			expect(findings).toEqual([]);
+		});
+	});
+
 	it('does not flag models that are merely absent from the catalog', async () => {
 		getCachedCatalogMock.mockResolvedValue({
 			openai: {

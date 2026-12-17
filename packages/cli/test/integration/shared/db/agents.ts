@@ -1,4 +1,5 @@
 import type { AgentMessage } from '@n8n/agents';
+import type { StoredAgentConfig } from '@n8n/api-types';
 import { Container } from '@n8n/di';
 import { DataSource } from '@n8n/typeorm';
 import { randomUUID } from 'node:crypto';
@@ -41,8 +42,12 @@ export async function createAgent(
 }
 
 /** Creates or renames a code-defined instance agent, as on start. */
-export async function ensureInstanceAgent(id: string, name: string): Promise<void> {
-	await Container.get(SystemAgentRegistrationService).ensureInstanceAgent(id, name);
+export async function ensureInstanceAgent(
+	id: string,
+	name: string,
+	config?: StoredAgentConfig,
+): Promise<void> {
+	await Container.get(SystemAgentRegistrationService).ensureInstanceAgent(id, name, config);
 }
 
 /**

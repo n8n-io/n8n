@@ -131,6 +131,31 @@ describe('build expectations in the workflow report', () => {
 		expect(html).not.toContain('&#10007;'); // no genuine-fail icon
 	});
 
+	it('shows a not-tested verdict apart from a missing verdict', () => {
+		const html = generateWorkflowReport([
+			resultWith([
+				{ expectation: 'posts to Slack', pass: true, reason: 'has Slack node' },
+				{
+					expectation: 'on suspend, explains the credential',
+					pass: false,
+					reason: 'not tested: the agent never suspended',
+					incomplete: true,
+					notTested: true,
+				},
+				{
+					expectation: 'asked before building',
+					pass: false,
+					reason: 'no verdict returned',
+					incomplete: true,
+				},
+			]),
+		]);
+
+		expect(html).toContain('1/1 · 1 not tested · 1 no verdict');
+		expect(html).toContain('expectation not-tested');
+		expect(html).not.toContain('&#10007;');
+	});
+
 	it('omits the section entirely when there are no expectation results', () => {
 		const html = generateWorkflowReport([resultWith(undefined)]);
 		expect(html).not.toContain('Build expectations');

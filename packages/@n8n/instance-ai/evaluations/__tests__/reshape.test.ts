@@ -580,6 +580,18 @@ describe('parseTargetOutput expectationResults', () => {
 		]);
 	});
 
+	it('keeps the not-tested flag on a verdict', () => {
+		const verdict = {
+			expectation: 'on suspend, explains',
+			pass: false,
+			reason: 'not tested: never suspended',
+			incomplete: true,
+			notTested: true,
+		};
+		const out = parseTargetOutput({ ...base, expectationResults: [verdict] });
+		expect(out?.expectationResults).toEqual([verdict]);
+	});
+
 	it('leaves the field undefined when absent', () => {
 		const out = parseTargetOutput(base);
 		expect(out).toBeDefined();

@@ -1,6 +1,7 @@
 import { mockLogger } from '@n8n/backend-test-utils';
 import { mock } from 'vitest-mock-extended';
 
+import type { AgentExecutionLiveness } from '../agent-execution-liveness';
 import type { AgentExecutionService } from '../agent-execution.service';
 import { AgentInterruptedExecutionSweeper } from '../agent-interrupted-execution-sweeper';
 import type { AgentBackgroundJobService } from '../background/agent-background-job.service';
@@ -14,12 +15,15 @@ function setup() {
 	const backgroundJobService = mock<AgentBackgroundJobService>();
 	const agentWakeService = mock<AgentWakeService>();
 	const logger = mockLogger();
+	const liveness = mock<AgentExecutionLiveness>();
+	liveness.abandonedBefore.mockReturnValue(new Date('2026-01-01T00:00:00.000Z'));
 	const sweeper = new AgentInterruptedExecutionSweeper(
 		logger,
 		repository,
 		executionService,
 		backgroundJobService,
 		agentWakeService,
+		liveness,
 	);
 	return {
 		sweeper,
@@ -42,11 +46,7 @@ function staleExecution(id: string): AgentExecution {
 }
 
 describe('AgentInterruptedExecutionSweeper', () => {
-	afterEach(() => vi.useRealTimers());
-
 	it('terminalizes an abandoned running execution', async () => {
-		vi.useFakeTimers();
-		vi.setSystemTime(new Date('2026-01-01T00:02:00.000Z'));
 		const { sweeper, repository, executionService } = setup();
 		const execution = {
 			id: 'execution-1',
@@ -66,17 +66,15 @@ describe('AgentInterruptedExecutionSweeper', () => {
 		);
 	});
 
-	it('leaves a recently active execution running in another process', async () => {
+	it('leaves an execution that is newer than the liveness cutoff running', async () => {
 		const { sweeper, repository, executionService } = setup();
 		repository.findRunning.mockResolvedValue([
 			{
 				id: 'execution-1',
 				threadId: 'thread-1',
 				status: 'running',
-				startedAt: new Date(
-					Date.now() - AgentInterruptedExecutionSweeper.LIVENESS_GRACE_SECONDS * 2 * 1000,
-				),
-				updatedAt: new Date(),
+				startedAt: new Date(0),
+				updatedAt: new Date('2026-01-01T00:00:01.000Z'),
 			} as AgentExecution,
 		]);
 

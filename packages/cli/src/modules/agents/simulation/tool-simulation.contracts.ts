@@ -1,5 +1,7 @@
 import type { ToolCallEvidence, ToolTestCapability, ToolTestKind } from '@n8n/api-types';
 
+import type { ToolActionMode } from './tool-action-classifier';
+
 /**
  * Contract between n8n and a simulation backend. Each test chat gets one world; every request a
  * tool would send goes to it instead. A backend never sends anything real. When it cannot answer,
@@ -9,7 +11,7 @@ export interface SimulationBackend {
 	readonly id: SimulationBackendId;
 
 	/** Which of the agent's tools this backend can serve. Called before a run. */
-	describeTools(agent: SimulatedAgent): Promise<ToolTestCapability[]>;
+	describeTools(agent: SimulatedAgent, scope?: SimulatorScope): Promise<ToolTestCapability[]>;
 
 	/** A test chat gets a new world after a restart or an expired cache. */
 	openWorld(input: OpenWorldInput): Promise<SimulationWorld>;
@@ -33,7 +35,13 @@ export interface SimulationBackend {
 
 export type SimulationBackendId = 'llm-mock' | 'shared-simulation-layer';
 
-export interface OpenWorldInput {
+/** What the simulator of a test chat may serve. */
+export interface SimulatorScope {
+	/** The AI Gym providers of the chat, for example `['slack']`. Absent: all of them. */
+	providers?: string[];
+}
+
+export interface OpenWorldInput extends SimulatorScope {
 	/** ID of the user who runs the test chat. */
 	ownerId: string;
 	testChatId: string;
@@ -47,6 +55,16 @@ export interface SimulationWorld {
 	readonly backend: SimulationBackendId;
 
 	handleRequest(request: OutboundRequest, call: ToolCallContext): Promise<SimulatedReply>;
+
+	/**
+	 * Values the world sets in the credential that n8n builds for a credential type, for example
+	 * the secret the world signs its Slack events with. The values are never stored secrets.
+	 * `signal` aborts when the test run stops, so the world stops the lookup.
+	 */
+	credentialValues?(
+		credentialType: string,
+		call?: { signal?: AbortSignal },
+	): Promise<Record<string, string> | undefined>;
 }
 
 /** What a tool would have sent. Auth headers and secret-like values are removed. */
@@ -80,6 +98,11 @@ export interface ToolCallContext {
 	toolName: string;
 	/** For example `n8n-nodes-base.slack`. */
 	nodeType?: string;
+	/**
+	 * `write_hold` when n8n holds the call as a send or change that the user can run later.
+	 * A backend that cannot tell a write from a read can use it to report `world_write`.
+	 */
+	actionMode?: ToolActionMode;
 	/** Aborts when the run stops, so a backend can stop waiting on (and paying for) a reply. */
 	signal?: AbortSignal;
 }
@@ -92,7 +115,8 @@ export type SimulatedReply =
 			/** What this request did. Optional: a backend that cannot tell leaves it out. */
 			evidence?: ToolCallEvidence[];
 			status: number;
-			headers?: Record<string, string>;
+			/** A list keeps each value apart, for example one `set-cookie` value for each cookie. */
+			headers?: Record<string, string | string[]>;
 			body: unknown;
 	  }
 	/** For example a 501. Shown as a simulator gap, not an agent failure. */

@@ -9,7 +9,7 @@ import {
 	parameterInputRegistry,
 	runDataDisplayModeRegistry,
 } from '@n8n/frontend-module-sdk';
-import { VIEWS } from '@/app/constants';
+import { VIEWS } from '@n8n/frontend-constants/views';
 import { modules } from '@/app/modules.manifest';
 import { useUIStore } from '@/app/stores/ui.store';
 import { showsPlaceholderPage } from '@/app/moduleInitializer/placeholderPage';

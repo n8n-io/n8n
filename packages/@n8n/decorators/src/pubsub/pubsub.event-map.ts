@@ -63,7 +63,9 @@ export type PubSubCommandMap = {
 	};
 	'reload-agents-settings': never;
 	'reload-mcp-settings': never;
+	'reload-mcp-servers-settings': never;
 	'reload-skill-sync-settings': never;
+	'reload-knowledge-collections-settings': never;
 	'reload-ai-preference-settings': never;
 
 	// #region Community packages

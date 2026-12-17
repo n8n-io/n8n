@@ -61,14 +61,20 @@ describe('getSkillWorkflowNotes', () => {
 			[],
 		],
 		[
+			'MCP with only the agent trigger, which MCP also runs',
+			workflow([node(EXECUTE_WORKFLOW_TRIGGER_NODE_TYPE)]),
+			MCP_SKILL,
+			[],
+		],
+		[
 			'MCP with only a manual trigger',
-			workflow([node(EXECUTE_WORKFLOW_TRIGGER_NODE_TYPE), node(MANUAL_TRIGGER_NODE_TYPE)]),
+			workflow([node(EXECUTE_WORKFLOW_TRIGGER_NODE_TYPE, true), node(MANUAL_TRIGGER_NODE_TYPE)]),
 			MCP_SKILL,
 			['mcpTrigger'],
 		],
 		[
 			'MCP with a disabled production trigger',
-			workflow([node(EXECUTE_WORKFLOW_TRIGGER_NODE_TYPE), node(WEBHOOK_NODE_TYPE, true)]),
+			workflow([node(EXECUTE_WORKFLOW_TRIGGER_NODE_TYPE, true), node(WEBHOOK_NODE_TYPE, true)]),
 			MCP_SKILL,
 			['mcpTrigger'],
 		],
