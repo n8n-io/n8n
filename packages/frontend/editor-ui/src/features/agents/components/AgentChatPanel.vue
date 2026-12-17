@@ -182,7 +182,7 @@ const props = withDefaults(
 		 */
 		clientContext?: (message: { text: string }) => Record<string, unknown> | undefined;
 		/**
-		 * Turns on inline tokens in the composer, such as @-mentions. A token stays
+		 * Enables @-mentions in addition to inline images. A token stays
 		 * in the message text as `[@label](n8n-resource://…)`, and the sent message
 		 * shows it in place.
 		 */
@@ -896,7 +896,12 @@ const attachedFiles = ref<File[]>([]);
 /** Files and chip ids whose card plays its removal. */
 const removingAttachments = ref(new Set<File | string>());
 
-const { previewUrl } = useAttachmentPreviews(() => attachedFiles.value);
+const { previewUrl, inlineImages } = useAttachmentPreviews(() => attachedFiles.value);
+const composerTokens = computed(() => ({
+	imagesOnly: !props.inlineTokens,
+	...props.inlineTokens,
+	images: inlineImages,
+}));
 const draftFileKeys = new WeakMap<File, number>();
 let nextDraftFileKey = 0;
 
@@ -1051,6 +1056,12 @@ const acceptedMimeTypes = computed(() => {
 });
 
 function handleFilesSelected(files: File[]) {
+	const previousCount = inlineImages().length;
+	stageFiles(files);
+	getTokenEditor()?.insertImages(inlineImages().length - previousCount);
+}
+
+function stageFiles(files: File[]) {
 	for (const file of files) {
 		if (attachedFiles.value.length >= MAX_AGENT_CHAT_ATTACHMENTS_PER_MESSAGE) {
 			toast.showMessage({
@@ -1821,7 +1832,7 @@ function sendMessageFromOutside(
 	// Staged as the composer's own attachments, with the same count and size checks
 	// as a picked file: `onSubmit` reads `attachedFiles`, so they ride along with
 	// every retry `submitQueuedExternalMessage` makes while blocked.
-	if (files?.length) handleFilesSelected(files);
+	if (files?.length) stageFiles(files);
 	handoffPreview = previewFirstMessage(message, attachedFiles.value);
 	// A previewed message already shows as a bubble; `submitQueuedExternalMessage` fills
 	// the composer itself right before it submits.
@@ -1911,15 +1922,12 @@ function openFilePicker() {
 	chatInput.value?.openFilePicker();
 }
 
-/**
- * Returns the element of the composer that takes the text while it is mounted:
- * the textarea, or the rich editor with `inlineTokens`. For example to anchor a picker.
- */
+/** Returns the mounted editor element, for example to anchor a picker. */
 function getInputElement(): HTMLElement | undefined {
 	return chatInput.value?.getEditorElement();
 }
 
-/** The token commands of the composer, while `inlineTokens` is set. */
+/** The token commands of the mounted composer. */
 function getTokenEditor() {
 	return chatInput.value?.getTokenEditor();
 }
@@ -2064,6 +2072,7 @@ defineExpose({
 	messages: readonly(messages),
 	/** The chips staged with `addComposerAttachment`, until the message that sends them is accepted. */
 	composerAttachments: readonly(composerAttachments),
+	draftImageCount: computed(() => inlineImages().length),
 	isStreaming: computed(() => isStreaming.value),
 	/**
 	 * A live stream delivers the events of the run. `isStreaming` is also true for a run
@@ -2284,7 +2293,7 @@ onBeforeUnmount(() => {
 						"
 						:composer-height="composerHeight"
 						:max-length="maxLength"
-						:tokens="inlineTokens"
+						:tokens="composerTokens"
 						:is-streaming="false"
 						:show-stop-button="showStop"
 						show-voice
@@ -2504,6 +2513,7 @@ onBeforeUnmount(() => {
 			<AgentChatMessageList
 				v-else
 				:messages="displayedMessages"
+				:images-only="composerTokens.imagesOnly"
 				:preparing-summary="preparingSummary"
 				:summary-missing="summaryMissing"
 				:messaging-state="displayedMessagingState"

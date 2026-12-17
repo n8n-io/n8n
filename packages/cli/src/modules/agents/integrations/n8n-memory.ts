@@ -54,7 +54,6 @@ import { jsonParse } from 'n8n-workflow';
 import { UnexpectedError } from '@n8n/errors';
 
 import { AgentMemoryEntryCandidateEntity } from '../entities/agent-memory-entry-candidate.entity';
-import { AgentMemoryEntryLockEntity } from '../entities/agent-memory-entry-lock.entity';
 import { AgentMemoryEntrySourceEntity } from '../entities/agent-memory-entry-source.entity';
 import { AgentMemoryEntryEntity } from '../entities/agent-memory-entry.entity';
 import type { AgentMessageEntity, AgentMessageOrigin } from '../entities/agent-message.entity';
@@ -540,10 +539,11 @@ export class N8nMemoryImpl
 	// ── Observational memory: cursors ────────────────────────────────────
 
 	async getCursor(observationScopeId: string): Promise<ObservationCursor | null> {
-		const entity = await this.observationCursorRepository.findOneBy({
-			agentId: this.agentId,
+		const entity = await this.observationCursorRepository.findByAgentAndScope(
+			this.agentId,
 			observationScopeId,
-		});
+			{},
+		);
 		if (!entity) return null;
 		return {
 			observationScopeId: entity.observationScopeId,
@@ -555,7 +555,7 @@ export class N8nMemoryImpl
 	}
 
 	async setCursor(cursor: ObservationCursor): Promise<void> {
-		await this.observationCursorRepository.upsert(
+		await this.observationCursorRepository.upsertForScope(
 			{
 				agentId: this.agentId,
 				observationScopeId: cursor.observationScopeId,
@@ -565,32 +565,34 @@ export class N8nMemoryImpl
 				// Leave the stored working set alone when the caller did not write one.
 				...(cursor.workingSet !== undefined && { workingSet: cursor.workingSet }),
 			},
-			{
-				conflictPaths: ['agentId', 'observationScopeId'],
-				skipUpdateIfNoValuesChanged: false,
-			},
+			{},
 		);
 	}
 
 	async getResumeState(observationScopeId: string): Promise<ObservationResumeState | null> {
-		const entity = await this.observationCursorRepository.findOneBy({
-			agentId: this.agentId,
+		const entity = await this.observationCursorRepository.findByAgentAndScope(
+			this.agentId,
 			observationScopeId,
-		});
+			{},
+		);
 		return entity ? fromObservationResumeColumns(observationScopeId, entity) : null;
 	}
 
 	async saveResumeState(state: ObservationResumeState): Promise<void> {
 		const { observationScopeId } = state;
-		const entity = await this.observationCursorRepository.findOneBy({
-			agentId: this.agentId,
+		const entity = await this.observationCursorRepository.findByAgentAndScope(
+			this.agentId,
 			observationScopeId,
-		});
+			{},
+		);
 		if (!entity) return;
 		// Keep updatedAt: the Observer commit matches the cursor row on it.
-		await this.observationCursorRepository.update(
-			{ agentId: this.agentId, observationScopeId, updatedAt: entity.updatedAt },
-			{ ...toObservationResumeColumns(state), updatedAt: entity.updatedAt },
+		await this.observationCursorRepository.updateResumeStateForScope(
+			this.agentId,
+			observationScopeId,
+			entity.updatedAt,
+			toObservationResumeColumns(state),
+			{},
 		);
 	}
 
@@ -723,49 +725,45 @@ export class N8nMemoryImpl
 
 		const now = new Date();
 		const heldUntil = new Date(now.getTime() + opts.ttlMs);
-		const updateResult = await this.memoryEntryLockRepository
-			.createQueryBuilder()
-			.update(AgentMemoryEntryLockEntity)
-			.set({ holderId: opts.holderId, heldUntil })
-			.where('"agentId" = :agentId')
-			.andWhere('"resourceId" = :resourceId')
-			.andWhere('("holderId" = :holderId OR "heldUntil" <= :now)')
-			.setParameters({
-				agentId: this.agentId,
-				resourceId,
-				holderId: opts.holderId,
-				now,
-			})
-			.execute();
+		const updated = await this.memoryEntryLockRepository.updateIfAvailable(
+			this.agentId,
+			resourceId,
+			opts.holderId,
+			heldUntil,
+			now,
+			{},
+		);
 
-		if ((updateResult.affected ?? 0) > 0) {
+		if (updated) {
 			return { resourceId, holderId: opts.holderId, heldUntil };
 		}
 
-		await this.memoryEntryLockRepository
-			.createQueryBuilder()
-			.insert()
-			.into(AgentMemoryEntryLockEntity)
-			.values({ agentId: this.agentId, resourceId, holderId: opts.holderId, heldUntil })
-			.orIgnore()
-			.execute();
-
-		const claimed = await this.memoryEntryLockRepository.findOneBy({
-			agentId: this.agentId,
+		await this.memoryEntryLockRepository.insertIfAbsent(
+			this.agentId,
 			resourceId,
-			holderId: opts.holderId,
-		});
+			opts.holderId,
+			heldUntil,
+			{},
+		);
+
+		const claimed = await this.memoryEntryLockRepository.findByAgentResourceAndHolder(
+			this.agentId,
+			resourceId,
+			opts.holderId,
+			{},
+		);
 		if (!claimed) return null;
 
 		return { resourceId, holderId: opts.holderId, heldUntil };
 	}
 
 	private async releaseEpisodicMemoryTaskLock(handle: EpisodicMemoryTaskLockHandle): Promise<void> {
-		await this.memoryEntryLockRepository.delete({
-			agentId: this.agentId,
-			resourceId: handle.resourceId,
-			holderId: handle.holderId,
-		});
+		await this.memoryEntryLockRepository.deleteByAgentResourceAndHolder(
+			this.agentId,
+			handle.resourceId,
+			handle.holderId,
+			{},
+		);
 	}
 
 	private async getEpisodicMemoryEntriesByContentHashes(
@@ -890,10 +888,11 @@ export class N8nMemoryImpl
 		entryIds: string[],
 	): Promise<EpisodicMemoryEntrySource[]> {
 		if (entryIds.length === 0) return [];
-		const entities = await this.memoryEntrySourceRepository.find({
-			where: { agentId: this.agentId, memoryEntryId: In(entryIds) },
-			order: { createdAt: 'ASC', id: 'ASC' },
-		});
+		const entities = await this.memoryEntrySourceRepository.findByEntryIds(
+			this.agentId,
+			entryIds,
+			{},
+		);
 		return entities.map((entity) => this.toEpisodicMemoryEntrySource(entity));
 	}
 
