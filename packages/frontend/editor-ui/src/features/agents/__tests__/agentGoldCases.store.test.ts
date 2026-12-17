@@ -146,6 +146,28 @@ describe('useAgentGoldCasesStore', () => {
 		expect(store.stateFor('t1')).toBe('empty');
 	});
 
+	it('shows the agent that the user came back to while its first load was in flight', async () => {
+		let answerFirst: (value: GoldCaseRecord[]) => void = () => {};
+		listGoldCases
+			.mockReturnValueOnce(
+				new Promise<GoldCaseRecord[]>((resolve) => {
+					answerFirst = resolve;
+				}),
+			)
+			.mockResolvedValueOnce([record('t2', 'gold')])
+			.mockResolvedValueOnce([record('t1', 'gold')]);
+		const store = useAgentGoldCasesStore();
+
+		const first = store.load('project-1', 'agent-1');
+		await store.load('project-1', 'agent-2');
+		const back = store.load('project-1', 'agent-1');
+		answerFirst([record('t1', 'gold')]);
+		await Promise.all([first, back]);
+
+		expect(store.goldCases.map((item) => item.threadId)).toEqual(['t1']);
+		expect(store.isLoadedFor('project-1', 'agent-1')).toBe(true);
+	});
+
 	it('drops a response for an agent that the user left', async () => {
 		let answerFirst: (value: GoldCaseRecord[]) => void = () => {};
 		listGoldCases
