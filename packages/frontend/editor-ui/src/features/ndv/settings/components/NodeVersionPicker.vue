@@ -117,7 +117,7 @@ function onOpenChange(open: boolean) {
 				<template v-if="isCurrentDeprecated" #default>
 					<span :class="$style.item">
 						{{ currentVersion }}
-						<N8nBadge variant="warning" size="xxsmall" :class="$style.tag">{{
+						<N8nBadge variant="subtle" size="xxsmall" :class="$style.tag">{{
 							i18n.baseText('nodeSettings.deprecated')
 						}}</N8nBadge>
 					</span>
@@ -138,7 +138,7 @@ function onOpenChange(open: boolean) {
 							>
 							<N8nBadge
 								v-if="isDeprecated(item.value)"
-								variant="warning"
+								variant="subtle"
 								size="xxsmall"
 								:class="$style.tag"
 								>{{ i18n.baseText('nodeSettings.deprecated') }}</N8nBadge
