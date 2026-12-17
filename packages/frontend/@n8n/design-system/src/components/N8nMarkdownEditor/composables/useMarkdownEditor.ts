@@ -8,6 +8,7 @@ import TableRow from '@tiptap/extension-table-row';
 import TaskItem from '@tiptap/extension-task-item';
 import TaskList from '@tiptap/extension-task-list';
 import Underline from '@tiptap/extension-underline';
+import type { Node as ProseMirrorNode } from '@tiptap/pm/model';
 import type { EditorState } from '@tiptap/pm/state';
 import type { EditorView } from '@tiptap/pm/view';
 import StarterKit from '@tiptap/starter-kit';
@@ -73,6 +74,9 @@ export const useMarkdownEditor = (
 		}),
 	];
 
+	let lastEmittedMarkdown: string | undefined;
+	let lastEmittedDoc: ProseMirrorNode | undefined;
+
 	const editor = useEditor({
 		content: getEditorContent(props.modelValue),
 		contentType: props.modelValue ? 'markdown' : undefined,
@@ -96,6 +100,8 @@ export const useMarkdownEditor = (
 		},
 		onUpdate: ({ editor }) => {
 			const markdown = editor.getMarkdown();
+			lastEmittedMarkdown = markdown;
+			lastEmittedDoc = editor.state.doc;
 
 			emit('update:modelValue', markdown);
 			emit('input', markdown);
@@ -112,6 +118,10 @@ export const useMarkdownEditor = (
 		() => props.modelValue,
 		(value) => {
 			if (!editor.value) return;
+
+			if (value === lastEmittedMarkdown && editor.value.state.doc === lastEmittedDoc) {
+				return;
+			}
 
 			const currentMarkdown = editor.value.getMarkdown();
 

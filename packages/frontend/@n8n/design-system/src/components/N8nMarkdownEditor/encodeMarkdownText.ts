@@ -7,6 +7,8 @@ interface ManagerWithEncodeText extends MarkdownManager {
 	encodeTextForMarkdown: EncodeTextMethod;
 }
 
+const SPECIAL_CHAR_RE = /[\\`*_[\]~<>&]/;
+
 function hasEncodeTextMethod(manager: MarkdownManager): manager is ManagerWithEncodeText {
 	return typeof Reflect.get(manager, 'encodeTextForMarkdown') === 'function';
 }
@@ -32,23 +34,28 @@ function encodeInline(
 	text: string,
 	manager: MarkdownManager,
 	defaultEncode: (value: string) => string,
-): string {
-	if (parsesAsPlainText(text, text, manager)) return text;
+): { out: string; verifiedPlain: boolean } {
+	if (!SPECIAL_CHAR_RE.test(text) || parsesAsPlainText(text, text, manager)) {
+		return { out: text, verifiedPlain: true };
+	}
 
 	const tokens = manager.instance.Lexer.lexInline(text, manager.instance.defaults);
 
-	return tokens
+	const out = tokens
 		.map((token) => {
 			if (token.type === 'link' && token.raw === token.text) return token.raw;
 			if (
 				(token.type === 'text' || token.type === 'html') &&
-				parsesAsPlainText(`a ${token.raw} b`, `a ${token.raw} b`, manager)
+				(!SPECIAL_CHAR_RE.test(token.raw) ||
+					parsesAsPlainText(`a ${token.raw} b`, `a ${token.raw} b`, manager))
 			) {
 				return token.raw;
 			}
 			return defaultEncode(token.raw);
 		})
 		.join('');
+
+	return { out, verifiedPlain: false };
 }
 
 function escapeLeadingBlockSyntax(line: string, defaultEncode: (value: string) => string): string {
@@ -65,6 +72,8 @@ function encodeMarkdownText(
 	manager: MarkdownManager,
 	defaultEncode: (value: string) => string,
 ): string {
+	if (!SPECIAL_CHAR_RE.test(rawText)) return rawText;
+
 	const match = /^(\s*)([\s\S]*?)(\s*)$/.exec(rawText);
 	const leadingWs = match?.[1] ?? '';
 	const coreText = match?.[2] ?? '';
@@ -82,11 +91,15 @@ function encodeMarkdownText(
 	let encoded = coreText
 		.split('\n')
 		.map((line, lineIndex) => {
-			let out = encodeInline(line, manager, defaultEncode);
+			const result = encodeInline(line, manager, defaultEncode);
+			let out = result.out;
 			if (parentNode?.type === 'paragraph' && !hasMarks && (lineIndex > 0 || isLineStartNode)) {
 				const probe = lineIndex === 0 ? `${out}${following}` : out;
 				const expected = lineIndex === 0 ? `${line}${following}` : line;
-				if (!parsesAsPlainText(probe, expected, manager)) {
+				if (
+					!(result.verifiedPlain && probe === line) &&
+					!parsesAsPlainText(probe, expected, manager)
+				) {
 					out = escapeLeadingBlockSyntax(out, defaultEncode);
 				}
 			}

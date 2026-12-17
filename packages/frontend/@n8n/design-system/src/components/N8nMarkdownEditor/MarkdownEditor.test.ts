@@ -272,6 +272,20 @@ describe('components/N8nMarkdownEditor', () => {
 		expect(serialized).toBe('detect_anomalies');
 	});
 
+	it('skips re-serializing when modelValue echoes the emitted update', async () => {
+		const { wrapper, editor } = await renderEditor('Call detect_anomalies');
+		const getMarkdownSpy = vi.spyOn(editor, 'getMarkdown');
+
+		editor.commands.insertContentAt(editor.state.doc.content.size - 1, '.');
+		expect(getMarkdownSpy).toHaveBeenCalledTimes(1);
+
+		await wrapper.rerender({ modelValue: 'Call detect_anomalies.', showToolbar: 'never' });
+		expect(getMarkdownSpy).toHaveBeenCalledTimes(1);
+
+		await wrapper.rerender({ modelValue: 'External update', showToolbar: 'never' });
+		expect(getEditorElement(wrapper.container)).toHaveTextContent('External update');
+	});
+
 	it('preserves instruction text after a one-character edit', async () => {
 		// AGENT-1109: A UI edit must not change identifiers or placeholders.
 		const instructions =
