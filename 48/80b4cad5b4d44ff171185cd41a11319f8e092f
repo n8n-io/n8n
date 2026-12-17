@@ -1,0 +1,16 @@
+pnpm-lock.yaml
+  h_a348dde7c02e89 1127,22691-22692,42077,42281,42327
+pnpm-workspace.yaml
+  h_a348dde7c02e89 517
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "4880b4cad5b4d44ff171185cd41a11319f8e092f",
+  "prompts": {},
+  "humans": {
+    "h_a348dde7c02e89": {
+      "author": "r00gm <raul00gm@gmail.com>"
+    }
+  }
+}
