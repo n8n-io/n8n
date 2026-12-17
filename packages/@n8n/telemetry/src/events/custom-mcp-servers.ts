@@ -245,6 +245,11 @@ export const CUSTOM_MCP_SERVERS_TELEMETRY = defineTelemetryEvents({
 			client_brand: clientBrand,
 			client_type: clientType,
 			is_creator: isCreator,
+			target: z
+				.enum(['published', 'preview'])
+				.describe(
+					'The URL that the client connected to. published: the server URL ("Production URL"). preview: the preview URL ("Test URL"), which serves the draft. One client that connects to both URLs fires once for each',
+				),
 		}),
 	},
 	USER_CALLED_CUSTOM_MCP_SERVER_TOOL: {
@@ -259,6 +264,19 @@ export const CUSTOM_MCP_SERVERS_TELEMETRY = defineTelemetryEvents({
 			client_type: clientType,
 			is_creator: isCreator,
 			tool_kind: toolKind,
+			version_number: z
+				.number()
+				.int()
+				.positive()
+				.nullable()
+				.describe(
+					'Number of the published version that answered the call. Null for a call to the preview URL, which serves the draft',
+				),
+			is_preview: z
+				.boolean()
+				.describe(
+					'True when the call came to the preview URL ("Test URL"). Workflow tools then run the saved draft as a manual run, and agent tools call the agent draft',
+				),
 			workflow_trigger: workflowTrigger,
 			status: z
 				.enum(['success', 'error', 'unfinished'])

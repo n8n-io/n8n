@@ -94,7 +94,9 @@ export class McpServersService {
 			});
 			// A slug is free again after its project is deleted. Grants for the old server must not
 			// reach the new one.
-			await this.refreshTokens.deleteForResource(this.resources.serverUrl(server));
+			for (const url of [this.resources.serverUrl(server), this.resources.previewUrl(server)]) {
+				await this.refreshTokens.deleteForResource(url);
+			}
 			this.events.emit('mcp-server-created', { ...actor, serverId: server.id, projectId });
 			return server;
 		});
@@ -201,16 +203,27 @@ export class McpServersService {
 			if (!slugChanged && updatedFields.length === 0) return current;
 
 			// A URL change goes to the draft. The publish moves the server URL and ends the connections.
-			const { server } = await this.drafts.save(projectId, serverId, {
-				seenDraftVersionId: draftVersionId,
-				expectedSlug,
-				userId: actor.userId,
-				changes: {
-					...(nameChanged && { name }),
-					...(descriptionChanged && { description }),
-					...(slugChanged && { slug }),
+			const { server } = await this.drafts.save(
+				projectId,
+				serverId,
+				{
+					seenDraftVersionId: draftVersionId,
+					expectedSlug,
+					userId: actor.userId,
+					changes: {
+						...(nameChanged && { name }),
+						...(descriptionChanged && { description }),
+						...(slugChanged && { slug }),
+					},
 				},
-			});
+				async ({ previous, ctx }) => {
+					if (!slugChanged || slug === undefined) return;
+					// The Test URL follows the draft slug at once. The tokens of the old and the new Test
+					// URL go in the transaction, so a Test URL that a server takes never revives old tokens.
+					await this.refreshTokens.deleteForResource(this.resources.previewUrl(previous), ctx);
+					await this.refreshTokens.deleteForResource(this.resources.previewUrl({ slug }), ctx);
+				},
+			);
 
 			if (updatedFields.length > 0) {
 				this.events.emit('mcp-server-updated', {
@@ -233,8 +246,9 @@ export class McpServersService {
 			// Count before the delete, so a failed count does not report a deleted server as failed.
 			const toolCounts = await this.tools.countByVersions([server.versionId]);
 			// The tokens go first. If their delete fails, the server stays and a retry works.
-			const publishedUrl = this.resources.publishedUrl(server);
-			if (publishedUrl !== null) await this.refreshTokens.deleteForResource(publishedUrl);
+			for (const url of this.resources.urlsOf(server)) {
+				await this.refreshTokens.deleteForResource(url);
+			}
 			if (!(await this.servers.softDelete(projectId, server.id))) {
 				throw new McpServerNotFoundError();
 			}
