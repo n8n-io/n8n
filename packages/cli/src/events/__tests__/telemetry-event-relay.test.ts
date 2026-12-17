@@ -7560,6 +7560,15 @@ describe('TelemetryEventRelay', () => {
 			);
 		});
 
+		it('should track on `oidc-login-fallback-used` event', () => {
+			eventService.emit('oidc-login-fallback-used', { reason: 'no-holder', stage: 'callback' });
+
+			expect(telemetry.track).toHaveBeenCalledWith(
+				TELEMETRY_EVENT.TRUSTED_SOURCES.OIDC_LOGIN_USED_FALLBACK,
+				{ reason: 'no-holder', stage: 'callback' },
+			);
+		});
+
 		it('never sends the issuer of a trusted source', () => {
 			eventService.emit('trusted-source-created', { user, sourceId: 'source-1', issuer, facets });
 			eventService.emit('trusted-source-updated', { user, sourceId: 'source-1', issuer, facets });
