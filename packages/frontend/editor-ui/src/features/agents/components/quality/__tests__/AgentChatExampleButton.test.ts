@@ -51,6 +51,18 @@ describe('AgentChatExampleButton', () => {
 		expect(queryByTestId('agent-chat-mark-example')).not.toBeInTheDocument();
 	});
 
+	it('does not load the gold cases without the flag', () => {
+		flag.value = false;
+		renderComponent();
+		expect(load).not.toHaveBeenCalled();
+	});
+
+	it('does not load the gold cases without canUpdate', () => {
+		canUpdate.value = false;
+		renderComponent();
+		expect(load).not.toHaveBeenCalled();
+	});
+
 	it('is hidden without canUpdate', () => {
 		canUpdate.value = false;
 		const { queryByTestId } = renderComponent();

@@ -16,7 +16,10 @@ const TRIED_KEY = 'openrouter/nova@c2';
 const AT = '2026-12-17T10:00:00.000Z';
 const DATE = convertToDisplayDate(AT).date;
 
-const { showError } = vi.hoisted(() => ({ showError: vi.fn() }));
+const { showError, canUpdate } = vi.hoisted(() => ({
+	showError: vi.fn(),
+	canUpdate: { value: true },
+}));
 
 vi.mock('@n8n/composables/useToast', () => ({ useToast: () => ({ showError }) }));
 vi.mock('vue-router', () => ({
@@ -27,7 +30,7 @@ vi.mock('@/features/agents/composables/useModelCatalog', () => ({
 	useModelCatalog: () => ({ catalog: ref({}) }),
 }));
 vi.mock('@/features/agents/composables/useAgentPermissions', () => ({
-	useAgentPermissions: () => ({ canUpdate: computed(() => true) }),
+	useAgentPermissions: () => ({ canUpdate: computed(() => canUpdate.value) }),
 }));
 vi.mock('@/features/agents/composables/useQualityModels', () => ({
 	useQualityModels: () => ({
@@ -102,7 +105,10 @@ function setup(decisions: { published: PublishDecision[]; dismissals: ModelDismi
 }
 
 describe('AgentQualitySection decisions', () => {
-	beforeEach(() => vi.clearAllMocks());
+	beforeEach(() => {
+		vi.clearAllMocks();
+		canUpdate.value = true;
+	});
 
 	it('loads the decisions on mount and when the active version changes', async () => {
 		const { pinia, store } = setup({ published: [], dismissals: [] });
@@ -149,6 +155,16 @@ describe('AgentQualitySection decisions', () => {
 		await userEvent.setup().click(getByTestId('agent-quality-keep-current'));
 
 		expect(store.dismiss).toHaveBeenCalledWith('p1', 'a1', 'cmp-1', TRIED_KEY);
+	});
+
+	it('shows neither Keep current nor Undo to a reader', () => {
+		canUpdate.value = false;
+		const { pinia } = setup({ published: [], dismissals: [dismissal(NOW_KEY)] });
+		const { getByTestId, queryByTestId } = renderSection({ pinia });
+
+		expect(getByTestId('agent-quality-decision')).toHaveTextContent('Dismissed');
+		expect(queryByTestId('agent-quality-keep-current')).not.toBeInTheDocument();
+		expect(queryByTestId('agent-quality-undo-dismissal')).not.toBeInTheDocument();
 	});
 
 	it('undoes a dismissal of the current baseline', async () => {

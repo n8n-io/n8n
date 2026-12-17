@@ -1,7 +1,7 @@
 <script setup lang="ts">
 /**
- * Thumbs up under a reply in the test chat, or on a Play all result: it adds the chat to Examples,
- * or removes it, the same as the thumbs up in Sessions. Only a builder who can edit the agent sees it, and only with the
+ * Thumbs up under a reply in the test chat: it adds the chat to Examples, or removes it, the same
+ * as the thumbs up in Sessions. Only a builder who can edit the agent sees it, and only with the
  * model comparison flag on.
  */
 import { useToast } from '@n8n/composables/useToast';
@@ -28,6 +28,7 @@ const label = computed(() =>
 );
 
 onMounted(async () => {
+	if (!visible.value) return;
 	if (goldCasesStore.isLoadedFor(props.projectId, props.agentId)) return;
 	try {
 		await goldCasesStore.load(props.projectId, props.agentId);

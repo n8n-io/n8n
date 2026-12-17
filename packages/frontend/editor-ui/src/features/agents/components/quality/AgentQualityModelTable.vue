@@ -372,7 +372,7 @@ function formatDelta(delta: LandingDelta | null): string {
 											>{{ i18n.baseText('agentQuality.models.undo') }}</N8nButton
 										>
 										<N8nButton
-											v-else-if="row.decision?.kind === 'dismissed'"
+											v-else-if="row.decision?.kind === 'dismissed' && canKeep"
 											variant="outline"
 											size="small"
 											:aria-label="
@@ -384,7 +384,7 @@ function formatDelta(delta: LandingDelta | null): string {
 											@click.stop="emit('undoDismissal', row.id)"
 											>{{ i18n.baseText('agentQuality.decision.undoDismissal') }}</N8nButton
 										>
-										<template v-else>
+										<template v-else-if="row.decision?.kind !== 'dismissed'">
 											<N8nButton
 												variant="outline"
 												size="small"

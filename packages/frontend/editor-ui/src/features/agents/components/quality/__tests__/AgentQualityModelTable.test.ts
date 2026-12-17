@@ -62,4 +62,16 @@ describe('AgentQualityModelTable decisions', () => {
 
 		expect(emitted().undoDismissal).toEqual([['m1']]);
 	});
+
+	it('shows only the label on a dismissed row when canKeep is false', () => {
+		const { getByTestId, queryByTestId } = renderComponent({
+			props: {
+				rows: [row({ decision: { kind: 'dismissed', text: 'Dismissed · Ada · Dec 17' } })],
+				canKeep: false,
+			},
+		});
+
+		expect(getByTestId('agent-quality-decision')).toHaveTextContent('Dismissed · Ada · Dec 17');
+		expect(queryByTestId('agent-quality-undo-dismissal')).not.toBeInTheDocument();
+	});
 });
