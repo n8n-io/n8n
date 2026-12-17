@@ -833,6 +833,46 @@ describe('ProvisioningService', () => {
 			});
 		});
 
+		it.each([undefined, null])(
+			'should remove existing team access when the project role claim is missing (%s)',
+			async (missingClaim) => {
+				const userId = 'user-id-123';
+				projectRepository.find.mockResolvedValueOnce([
+					mock<Project>({ id: 'existing-project', type: 'team' }),
+				]);
+
+				provisioningService['isProjectRolesProvisioningEnabled'] = vi.fn().mockResolvedValue(true);
+
+				await provisioningService.provisionProjectRolesForUser(userId, missingClaim);
+
+				expect(projectRepository.find).toHaveBeenCalledWith(
+					expect.objectContaining({
+						where: expect.objectContaining({ type: Not('personal') }),
+					}),
+				);
+				expect(entityManager.delete).toHaveBeenCalledWith(ProjectRelation, {
+					projectId: 'existing-project',
+					userId,
+				});
+				expect(projectService.addUser).not.toHaveBeenCalled();
+				expect(eventService.emit).toHaveBeenCalledWith('sso-user-project-access-updated', {
+					projectsAdded: 0,
+					projectsRemoved: 1,
+					userId,
+				});
+			},
+		);
+
+		it('should not change access for a missing claim when project role provisioning is disabled', async () => {
+			provisioningService['isProjectRolesProvisioningEnabled'] = vi.fn().mockResolvedValue(false);
+
+			await provisioningService.provisionProjectRolesForUser('user-id-123', undefined);
+
+			expect(projectRepository.find).not.toHaveBeenCalled();
+			expect(entityManager.delete).not.toHaveBeenCalled();
+			expect(projectService.addUser).not.toHaveBeenCalled();
+		});
+
 		it('should remove team access when the claim only references a personal project', async () => {
 			const userId = 'user-id-123';
 			const projectIdToRole = ['personalProject1:viewer'];

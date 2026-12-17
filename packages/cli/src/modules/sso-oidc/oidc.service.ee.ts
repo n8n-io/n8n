@@ -651,9 +651,8 @@ export class OidcService {
 		const instanceRole = claims[provisioningConfig.scopesInstanceRoleClaimName];
 		// Called even when the claim is missing so the configured default condition applies
 		await this.provisioningService.provisionInstanceRoleForUser(person, instanceRole);
-		if (projectRoleMapping) {
-			await this.provisioningService.provisionProjectRolesForUser(person.id, projectRoleMapping);
-		}
+		// Called even when the claim is missing: a missing claim means no project roles
+		await this.provisioningService.provisionProjectRolesForUser(person.id, projectRoleMapping);
 	}
 
 	/**
