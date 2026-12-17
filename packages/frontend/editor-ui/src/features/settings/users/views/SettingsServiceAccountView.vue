@@ -18,6 +18,7 @@ import {
 	N8nSettingsPageHeader,
 	N8nSettingsSection,
 	N8nText,
+	N8nTooltip,
 } from '@n8n/design-system';
 import { VIEWS } from '@n8n/frontend-constants/views';
 import { useI18n } from '@n8n/i18n';
@@ -59,6 +60,13 @@ const activeCount = computed(
 	() => credentials.value.filter((credential) => credential.status === 'active').length,
 );
 const atLimit = computed(() => activeCount.value >= MAX_ACTIVE_SERVICE_ACCOUNT_CREDENTIALS);
+/** The ID of the limit notice. The Generate button refers to it to tell why it is off. */
+const LIMIT_NOTICE_ID = 'client-secrets-limit';
+const limitText = computed(() =>
+	i18n.baseText('settings.serviceAccounts.secrets.limit', {
+		interpolate: { max: MAX_ACTIVE_SERVICE_ACCOUNT_CREDENTIALS },
+	}),
+);
 
 function goBack() {
 	void router.push({ name: VIEWS.USERS_SETTINGS, query: { tab: 'service' } });
@@ -97,13 +105,14 @@ async function onGenerated(response: ServiceAccountCredentialCreatedResponse) {
 
 async function onRevoke() {
 	if (!revoking.value) return;
+	const credential = revoking.value;
 	revokeInProgress.value = true;
 	try {
-		await revokeServiceAccountCredential(rootStore.restApiContext, id.value, revoking.value.id);
+		await revokeServiceAccountCredential(rootStore.restApiContext, id.value, credential.id);
 		showToast({
 			type: 'success',
 			title: i18n.baseText('settings.serviceAccounts.secrets.revoked'),
-			message: revoking.value.name,
+			message: credential.name,
 		});
 		revoking.value = null;
 		await loadCredentials();
@@ -173,13 +182,23 @@ onMounted(load);
 								})
 							}}
 						</N8nText>
-						<N8nButton
+						<!-- At the limit, the button stays focusable, and its tooltip and the notice tell why
+							it is off. -->
+						<N8nTooltip
 							v-if="credentials.length || credentialsFailed"
-							:label="i18n.baseText('settings.serviceAccounts.secrets.generate')"
-							:disabled="atLimit"
-							data-test-id="generate-client-secret-button"
-							@click="generateOpen = true"
-						/>
+							as-child
+							:disabled="!atLimit"
+							:content="limitText"
+						>
+							<N8nButton
+								:label="i18n.baseText('settings.serviceAccounts.secrets.generate')"
+								:disabled="atLimit"
+								focusable-when-disabled
+								:aria-describedby="atLimit && !credentialsFailed ? LIMIT_NOTICE_ID : undefined"
+								data-test-id="generate-client-secret-button"
+								@click="generateOpen = true"
+							/>
+						</N8nTooltip>
 					</div>
 				</div>
 
@@ -200,12 +219,13 @@ onMounted(load);
 					</template>
 				</N8nCallout>
 				<template v-else-if="credentials.length">
-					<N8nCallout v-if="atLimit" theme="warning" data-test-id="client-secrets-limit">
-						{{
-							i18n.baseText('settings.serviceAccounts.secrets.limit', {
-								interpolate: { max: MAX_ACTIVE_SERVICE_ACCOUNT_CREDENTIALS },
-							})
-						}}
+					<N8nCallout
+						v-if="atLimit"
+						:id="LIMIT_NOTICE_ID"
+						theme="warning"
+						data-test-id="client-secrets-limit"
+					>
+						{{ limitText }}
 					</N8nCallout>
 					<ClientSecretsTable :credentials="credentials" @revoke="revoking = $event" />
 					<N8nText step="xs" color="text-base">
@@ -249,7 +269,7 @@ onMounted(load);
 				size="medium"
 				data-test-id="revoke-client-secret-dialog"
 				@update:open="(open: boolean) => !open && !revokeInProgress && (revoking = null)"
-				@cancel="revoking = null"
+				@cancel="!revokeInProgress && (revoking = null)"
 				@action="onRevoke"
 			/>
 		</template>

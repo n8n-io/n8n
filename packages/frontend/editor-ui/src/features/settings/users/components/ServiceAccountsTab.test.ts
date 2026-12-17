@@ -326,6 +326,22 @@ describe('ServiceAccountsTab', () => {
 		);
 	});
 
+	it('keeps the confirmation open on Cancel while the delete runs', async () => {
+		let answer: (value: unknown) => void = () => {};
+		api.deleteServiceAccount.mockImplementationOnce(
+			async () => await new Promise((resolve) => (answer = resolve)),
+		);
+		renderComponent();
+		await userEvent.click(await screen.findByTestId('delete-sa-1'));
+		await userEvent.click(screen.getByTestId('confirm-action'));
+
+		await userEvent.click(screen.getByTestId('confirm-cancel'));
+		expect(screen.getByText('Delete Deploy bot?')).toBeInTheDocument();
+
+		answer(undefined);
+		await waitFor(() => expect(screen.queryByText('Delete Deploy bot?')).not.toBeInTheDocument());
+	});
+
 	it('opens the page of an account', async () => {
 		renderComponent();
 

@@ -263,7 +263,7 @@ onMounted(async () => {
 			size="medium"
 			data-test-id="service-account-confirm-dialog"
 			@update:open="(open: boolean) => !open && !confirming && (pending = null)"
-			@cancel="pending = null"
+			@cancel="!confirming && (pending = null)"
 			@action="onConfirm"
 		/>
 	</div>

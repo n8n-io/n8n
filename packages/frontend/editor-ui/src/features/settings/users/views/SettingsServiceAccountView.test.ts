@@ -53,6 +53,7 @@ vi.mock('@n8n/design-system', async () => {
 				<div v-if="open" role="alertdialog">
 					<h2>{{ title }}</h2>
 					<button data-test-id="confirm-action" @click="$emit('action')">{{ actionLabel }}</button>
+					<button data-test-id="confirm-cancel" @click="$emit('cancel')" />
 				</div>
 			`,
 		},
@@ -205,8 +206,41 @@ describe('SettingsServiceAccountView', () => {
 
 		renderComponent();
 
-		expect(await screen.findByTestId('client-secrets-limit')).toBeInTheDocument();
-		expect(screen.getByTestId('generate-client-secret-button')).toBeDisabled();
+		const notice = await screen.findByTestId('client-secrets-limit');
+		const generate = screen.getByTestId('generate-client-secret-button');
+		// The button stays focusable, so keyboard and screen reader users reach it and hear why it
+		// is off: it refers to the notice.
+		expect(generate).not.toHaveAttribute('disabled');
+		expect(generate).toHaveAttribute('aria-disabled', 'true');
+		expect(generate).toHaveAttribute('aria-describedby', notice.id);
+		expect(notice.id).not.toBe('');
+		generate.focus();
+		expect(generate).toHaveFocus();
+
+		await userEvent.click(generate);
+		expect(screen.queryByTestId('generate-client-secret-dialog')).not.toBeInTheDocument();
+	});
+
+	it('keeps the revoke dialog open on Cancel while the revoke runs', async () => {
+		api.getServiceAccountCredentials.mockResolvedValue([credential('c1')]);
+		let answer: (value: unknown) => void = () => {};
+		api.revokeServiceAccountCredential.mockImplementationOnce(
+			async () => await new Promise((resolve) => (answer = resolve)),
+		);
+		renderComponent();
+		await userEvent.click(await screen.findByTestId('revoke-client-secret-c1'));
+		await userEvent.click(screen.getByTestId('confirm-action'));
+
+		await userEvent.click(screen.getByTestId('confirm-cancel'));
+		expect(screen.getByText('Revoke client secret?')).toBeInTheDocument();
+
+		answer(credential('c1', { status: 'revoked' }));
+		await waitFor(() =>
+			expect(toast.showToast).toHaveBeenCalledWith(
+				expect.objectContaining({ title: 'Client secret revoked', message: 'Secret c1' }),
+			),
+		);
+		expect(toast.showError).not.toHaveBeenCalled();
 	});
 
 	it('revokes a secret after a confirmation', async () => {
