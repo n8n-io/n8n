@@ -62,7 +62,7 @@
 		{
 			"name": "Variables",
 			"path": "packages/@n8n/db/src/entities/variables.ts",
-			"reason": "Project-scoped variables are dropped via FK cascade; personal projects do not expose them."
+			"reason": "Project-scoped variables are dropped via FK cascade. Workflows refer to a variable by its key, so moving them would need a plan for key clashes in the destination."
 		},
 		{
 			"name": "Agent",
