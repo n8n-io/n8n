@@ -69,12 +69,14 @@ const i18n = useI18n();
 							title: i18n.baseText('instanceAi.onboarding.model.label'),
 							description: i18n.baseText('instanceAi.onboarding.model.description'),
 							value: modelValue,
+							locked: false,
 						},
 						{
 							id: 'sandbox' as const,
 							title: i18n.baseText('instanceAi.onboarding.sandbox.label'),
 							description: i18n.baseText('instanceAi.onboarding.sandbox.description'),
 							value: sandboxValue,
+							locked: false,
 						},
 						{
 							id: 'search' as const,
