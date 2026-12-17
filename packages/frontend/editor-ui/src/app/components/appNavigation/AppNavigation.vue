@@ -1020,17 +1020,18 @@ $panel-width: 240px;
 	flex-direction: column;
 	align-items: center;
 	// The items follow the rows of the sidebar footer: Insights, the branch and the account. So
-	// they stay in place when the sidebar opens over the rail.
-	gap: 0;
+	// they stay in place when the sidebar opens over the rail. The footer has the same top
+	// padding and the same gap between its rows.
+	gap: var(--spacing--5xs);
 	margin-top: auto;
 	padding-top: var(--spacing--2xs);
 
+	// The sidebar's account row has a top margin, a divider and a top padding above its trigger.
+	// The same space here puts the avatar at the same height. The account menu's own bottom
+	// padding keeps the avatar off the window's edge, as it does in the sidebar.
 	> :last-child {
-		margin-top: var(--spacing--4xs);
+		margin-top: calc(var(--spacing--3xs) + var(--border-width) + var(--spacing--2xs));
 	}
-	// Some room under the avatar, so it does not sit on the window's edge. The avatar sits at the
-	// height of the sidebar's account row, so it stays in place when the sidebar opens.
-	padding-bottom: var(--spacing--4xs);
 }
 
 .docked {
