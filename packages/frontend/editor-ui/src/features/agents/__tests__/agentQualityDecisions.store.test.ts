@@ -103,4 +103,63 @@ describe('useAgentQualityDecisionsStore', () => {
 		});
 		expect(getQualityDecisions).toHaveBeenCalledTimes(1);
 	});
+
+	it('does not reject a dismissal when the write worked and the reload failed', async () => {
+		dismissModel.mockResolvedValue(undefined);
+		getQualityDecisions.mockRejectedValue(new Error('offline'));
+		const store = useAgentQualityDecisionsStore();
+
+		await expect(
+			store.dismiss('project-1', 'agent-1', 'cmp-1', 'openrouter/amazon/nova@c2'),
+		).resolves.toBeUndefined();
+	});
+
+	it('rejects a dismissal when the write failed', async () => {
+		dismissModel.mockRejectedValue(new Error('forbidden'));
+		const store = useAgentQualityDecisionsStore();
+
+		await expect(
+			store.dismiss('project-1', 'agent-1', 'cmp-1', 'openrouter/amazon/nova@c2'),
+		).rejects.toThrow('forbidden');
+		expect(getQualityDecisions).not.toHaveBeenCalled();
+	});
+
+	it('does not reject an undo when the write worked and the reload failed', async () => {
+		undoModelDismissal.mockResolvedValue(undefined);
+		getQualityDecisions.mockRejectedValue(new Error('offline'));
+		const store = useAgentQualityDecisionsStore();
+
+		await expect(
+			store.undoDismissal('project-1', 'agent-1', 'openai/gpt@c1', 'openrouter/amazon/nova@c2'),
+		).resolves.toBeUndefined();
+	});
+
+	it('clears the decisions when it loads another agent', async () => {
+		getQualityDecisions.mockResolvedValueOnce(decisions);
+		const store = useAgentQualityDecisionsStore();
+		await store.load('project-1', 'agent-1');
+
+		let answer: (value: QualityDecisions) => void = () => {};
+		getQualityDecisions.mockReturnValueOnce(
+			new Promise<QualityDecisions>((resolve) => {
+				answer = resolve;
+			}),
+		);
+		const second = store.load('project-1', 'agent-2');
+
+		expect(store.publishedFor('openrouter/amazon/nova@c2')).toBeUndefined();
+		answer({ published: [], dismissals: [] });
+		await second;
+	});
+
+	it('keeps the decisions when it reloads the same agent', async () => {
+		getQualityDecisions.mockResolvedValueOnce(decisions);
+		const store = useAgentQualityDecisionsStore();
+		await store.load('project-1', 'agent-1');
+
+		getQualityDecisions.mockReturnValueOnce(new Promise(() => {}));
+		void store.load('project-1', 'agent-1');
+
+		expect(store.publishedFor('openrouter/amazon/nova@c2')).toEqual(published);
+	});
 });

@@ -29,6 +29,8 @@ export const useAgentQualityDecisionsStore = defineStore('agentQualityDecisions'
 
 	async function load(projectId: string, agentId: string): Promise<void> {
 		const key = `${projectId}:${agentId}`;
+		// The decisions of another agent never show under this one.
+		if (latestKey !== key) decisions.value = { published: [], dismissals: [] };
 		latestKey = key;
 		const loaded = await decisionsApi.getQualityDecisions(
 			rootStore.restApiContext,
@@ -36,6 +38,15 @@ export const useAgentQualityDecisionsStore = defineStore('agentQualityDecisions'
 			agentId,
 		);
 		if (latestKey === key) decisions.value = loaded;
+	}
+
+	/** The write is saved. A failed reload is no failure: the next load shows the decision. */
+	async function reloadAfterWrite(projectId: string, agentId: string): Promise<void> {
+		try {
+			await load(projectId, agentId);
+		} catch {
+			// The decision is saved. It shows with the next load.
+		}
 	}
 
 	async function dismiss(
@@ -48,7 +59,7 @@ export const useAgentQualityDecisionsStore = defineStore('agentQualityDecisions'
 			comparisonId,
 			modelKey,
 		});
-		await load(projectId, agentId);
+		await reloadAfterWrite(projectId, agentId);
 	}
 
 	async function undoDismissal(
@@ -61,7 +72,7 @@ export const useAgentQualityDecisionsStore = defineStore('agentQualityDecisions'
 			baselineKey,
 			modelKey,
 		});
-		await load(projectId, agentId);
+		await reloadAfterWrite(projectId, agentId);
 	}
 
 	return { decisions, publishedFor, dismissalFor, load, dismiss, undoDismissal };
