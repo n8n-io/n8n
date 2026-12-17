@@ -8,6 +8,7 @@ import {
 	type ServiceAccountResponse,
 } from '@n8n/api-types';
 import {
+	N8nActionDropdown,
 	N8nAlertDialog,
 	N8nBadge,
 	N8nButton,
@@ -32,6 +33,11 @@ import {
 import { useRootStore } from '@n8n/stores/useRootStore';
 import { useDocumentTitle } from '@/app/composables/useDocumentTitle';
 import { SERVICE_ACCOUNT_ROUTE_PARAM } from '@/features/settings/users/users.constants';
+import {
+	useServiceAccountActions,
+	useServiceAccountMenu,
+} from '@/features/settings/users/composables/useServiceAccountActions';
+import type { ServiceAccountAction } from '@/features/settings/users/users.types';
 import ClientSecretRevealDialog from '@/features/settings/users/components/ClientSecretRevealDialog.vue';
 import ClientSecretsTable from '@/features/settings/users/components/ClientSecretsTable.vue';
 import GenerateClientSecretDialog from '@/features/settings/users/components/GenerateClientSecretDialog.vue';
@@ -68,6 +74,20 @@ const limitText = computed(() =>
 		interpolate: { max: MAX_ACTIVE_SERVICE_ACCOUNT_CREDENTIALS },
 	}),
 );
+
+const { menuItems } = useServiceAccountMenu();
+const { request, confirm, cancel, confirmDialog } = useServiceAccountActions({
+	onDone: async (change) => {
+		// A deleted account has no page any more.
+		if (change === 'delete') return goBack();
+		await load();
+	},
+});
+
+function onAction(action: ServiceAccountAction) {
+	// The page has no "open" item: the user is on the page already.
+	if (account.value && action !== 'open') void request(action, account.value);
+}
 
 function goBack() {
 	void router.push({ name: VIEWS.USERS_SETTINGS, query: { tab: 'service' } });
@@ -154,6 +174,19 @@ onMounted(load);
 					<span :class="$style.avatar" aria-hidden="true">
 						<N8nIcon icon="key-round" size="large" color="text-base" />
 					</span>
+				</template>
+				<template #actions>
+					<N8nActionDropdown
+						:items="menuItems(account)"
+						:aria-label="
+							i18n.baseText('settings.serviceAccounts.actions.label', {
+								interpolate: { name: account.name },
+							})
+						"
+						placement="bottom-end"
+						data-test-id="service-account-page-actions"
+						@select="onAction"
+					/>
 				</template>
 				<template #titleTrailing>
 					<N8nBadge v-if="account.disabled" variant="outline" size="small">
@@ -264,6 +297,16 @@ onMounted(load);
 				:generated="generated"
 				:account-name="account.name"
 				@close="generated = null"
+			/>
+			<N8nAlertDialog
+				v-bind="confirmDialog"
+				action-variant="destructive"
+				:cancel-label="i18n.baseText('settings.serviceAccounts.actions.cancel')"
+				size="medium"
+				data-test-id="service-account-confirm-dialog"
+				@update:open="(open: boolean) => !open && cancel()"
+				@cancel="cancel"
+				@action="confirm"
 			/>
 			<N8nAlertDialog
 				:open="revoking !== null"

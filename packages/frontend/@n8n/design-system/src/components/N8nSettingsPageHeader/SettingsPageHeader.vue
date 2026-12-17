@@ -46,6 +46,8 @@ export interface SettingsPageHeaderSlots {
 	titleTrailing?: () => unknown;
 	/** Custom description markup. Replaces the `description` prop. */
 	description?: () => unknown;
+	/** Controls at the end of the header, for example a menu of page actions. */
+	actions?: () => unknown;
 }
 
 const slots = defineSlots<SettingsPageHeaderSlots>();
@@ -115,6 +117,9 @@ if (import.meta.env.DEV) {
 				>
 			</p>
 		</div>
+		<div v-if="slots.actions" :class="$style.actions" data-test-id="settings-page-header-actions">
+			<slot name="actions" />
+		</div>
 	</header>
 </template>
 
@@ -133,7 +138,8 @@ if (import.meta.env.DEV) {
 	 */
 }
 
-.leading {
+.leading,
+.actions {
 	display: flex;
 	flex-shrink: 0;
 }

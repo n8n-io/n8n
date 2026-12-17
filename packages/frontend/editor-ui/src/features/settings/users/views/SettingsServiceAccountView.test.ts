@@ -10,6 +10,9 @@ const api = vi.hoisted(() => ({
 	getServiceAccountCredentials: vi.fn(),
 	createServiceAccountCredential: vi.fn(),
 	revokeServiceAccountCredential: vi.fn(),
+	disableServiceAccount: vi.fn(),
+	enableServiceAccount: vi.fn(),
+	deleteServiceAccount: vi.fn(),
 }));
 vi.mock('@n8n/rest-api-client', async (importOriginal) => ({
 	...(await importOriginal<object>()),
@@ -45,6 +48,21 @@ vi.mock('@n8n/design-system', async () => {
 		},
 		N8nDialogHeader: passThrough('N8nDialogHeader'),
 		N8nDialogTitle: passThrough('N8nDialogTitle'),
+		N8nActionDropdown: {
+			name: 'N8nActionDropdown',
+			props: { items: { type: Array, required: true } },
+			emits: ['select'],
+			template: `
+				<div>
+					<button
+						v-for="item in items"
+						:key="item.id"
+						:data-test-id="'page-action-' + item.id"
+						@click="$emit('select', item.id)"
+					/>
+				</div>
+			`,
+		},
 		N8nAlertDialog: {
 			name: 'N8nAlertDialog',
 			props: { open: Boolean, title: String, actionLabel: String },
@@ -262,6 +280,62 @@ describe('SettingsServiceAccountView', () => {
 			expect.objectContaining({ title: 'Client secret revoked', message: 'Secret c1' }),
 		);
 		expect(api.getServiceAccountCredentials).toHaveBeenCalledTimes(2);
+	});
+
+	it('offers disable and delete in the menu of the page, and enable for a disabled account', async () => {
+		renderComponent();
+		await screen.findByRole('heading', { level: 1 });
+
+		expect(screen.getByTestId('page-action-disable')).toBeInTheDocument();
+		expect(screen.getByTestId('page-action-delete')).toBeInTheDocument();
+		expect(screen.queryByTestId('page-action-open')).not.toBeInTheDocument();
+		expect(screen.queryByTestId('page-action-enable')).not.toBeInTheDocument();
+	});
+
+	it('disables the account from the page after a confirmation, and shows the new state', async () => {
+		renderComponent();
+		await screen.findByRole('heading', { level: 1 });
+		api.getServiceAccount.mockResolvedValue(account({ disabled: true }));
+
+		await userEvent.click(screen.getByTestId('page-action-disable'));
+		expect(screen.getByText('Disable Deploy bot?')).toBeInTheDocument();
+		await userEvent.click(screen.getByTestId('confirm-action'));
+
+		await waitFor(() =>
+			expect(api.disableServiceAccount).toHaveBeenCalledWith(expect.anything(), 'sa-1'),
+		);
+		expect(await screen.findByTestId('page-action-enable')).toBeInTheDocument();
+		expect(toast.showToast).toHaveBeenCalledWith(
+			expect.objectContaining({ title: 'Service account disabled', message: 'Deploy bot' }),
+		);
+	});
+
+	it('enables a disabled account from the page without a confirmation', async () => {
+		api.getServiceAccount.mockResolvedValue(account({ disabled: true }));
+		renderComponent();
+		await screen.findByRole('heading', { level: 1 });
+		api.getServiceAccount.mockResolvedValue(account());
+
+		await userEvent.click(screen.getByTestId('page-action-enable'));
+
+		await waitFor(() =>
+			expect(api.enableServiceAccount).toHaveBeenCalledWith(expect.anything(), 'sa-1'),
+		);
+		expect(await screen.findByTestId('page-action-disable')).toBeInTheDocument();
+	});
+
+	it('deletes the account from the page after a confirmation, and goes back to the list', async () => {
+		renderComponent();
+		await screen.findByRole('heading', { level: 1 });
+
+		await userEvent.click(screen.getByTestId('page-action-delete'));
+		expect(screen.getByText('Delete Deploy bot?')).toBeInTheDocument();
+		await userEvent.click(screen.getByTestId('confirm-action'));
+
+		await waitFor(() =>
+			expect(api.deleteServiceAccount).toHaveBeenCalledWith(expect.anything(), 'sa-1'),
+		);
+		expect(router.push).toHaveBeenCalledWith({ name: 'UsersSettings', query: { tab: 'service' } });
 	});
 
 	it('shows an error when the account cannot load', async () => {

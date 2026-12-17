@@ -35,10 +35,17 @@ vi.mock('@n8n/composables/useDebounce', () => ({ getDebounceTime: () => 0 }));
 // The table has its own tests. This stub renders the names and lets a test pick an action.
 vi.mock('@/features/settings/users/components/ServiceAccountsTable.vue', () => ({
 	default: defineComponent({
-		props: { items: { type: Array, required: true } },
-		emits: ['action', 'update:options'],
+		props: { items: { type: Array, required: true }, tableOptions: Object },
+		emits: ['action', 'update:options', 'update:tableOptions'],
 		template: `
 			<ul data-test-id="service-accounts-table">
+				<button
+					data-test-id="go-to-page-2"
+					@click="
+						$emit('update:tableOptions', { ...tableOptions, page: 1 });
+						$emit('update:options', { ...tableOptions, page: 1 });
+					"
+				/>
 				<li v-for="item in items" :key="item.id">
 					{{ item.name }}
 					<button :data-test-id="'open-' + item.id" @click="$emit('action', item, 'open')" />
@@ -340,6 +347,34 @@ describe('ServiceAccountsTab', () => {
 
 		answer(undefined);
 		await waitFor(() => expect(screen.queryByText('Delete Deploy bot?')).not.toBeInTheDocument());
+	});
+
+	it('goes back one page when a delete empties the last page', async () => {
+		api.getServiceAccounts.mockResolvedValue({ items: [account()], count: 11 });
+		renderComponent();
+		await screen.findByText('Deploy bot');
+		api.getServiceAccounts.mockResolvedValue({
+			items: [account({ id: 'sa-11', name: 'Last bot' })],
+			count: 11,
+		});
+		await userEvent.click(screen.getByTestId('go-to-page-2'));
+		await screen.findByText('Last bot');
+
+		// After the delete, page 2 is empty. Page 1 still has 10 accounts.
+		api.getServiceAccounts
+			.mockResolvedValueOnce({ items: [], count: 10 })
+			.mockResolvedValueOnce({ items: [account()], count: 10 });
+		await userEvent.click(screen.getByTestId('delete-sa-11'));
+		await userEvent.click(screen.getByTestId('confirm-action'));
+
+		await waitFor(() =>
+			expect(api.getServiceAccounts).toHaveBeenLastCalledWith(expect.anything(), {
+				skip: 0,
+				take: 10,
+				search: undefined,
+			}),
+		);
+		expect(await screen.findByText('Deploy bot')).toBeInTheDocument();
 	});
 
 	it('opens the page of an account', async () => {

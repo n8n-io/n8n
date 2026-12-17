@@ -2,19 +2,13 @@
 import { computed } from 'vue';
 import dateformat from 'dateformat';
 import type { ServiceAccountResponse } from '@n8n/api-types';
-import {
-	N8nActionDropdown,
-	N8nBadge,
-	N8nIcon,
-	N8nLink,
-	N8nText,
-	type ActionDropdownItem,
-} from '@n8n/design-system';
+import { N8nActionDropdown, N8nBadge, N8nIcon, N8nLink, N8nText } from '@n8n/design-system';
 import { N8nDataTableServer } from '@n8n/design-system/legacy';
 import type { TableHeader, TableOptions } from '@n8n/design-system/legacy';
 import { VIEWS } from '@n8n/frontend-constants/views';
 import { useI18n } from '@n8n/i18n';
 import TimeAgo from '@/app/components/TimeAgo.vue';
+import { useServiceAccountMenu } from '@/features/settings/users/composables/useServiceAccountActions';
 import { useServiceAccountRoles } from '@/features/settings/users/composables/useServiceAccountRoles';
 import { SERVICE_ACCOUNT_ROUTE_PARAM } from '@/features/settings/users/users.constants';
 import type { ServiceAccountAction } from '@/features/settings/users/users.types';
@@ -36,6 +30,7 @@ const tableOptions = defineModel<TableOptions>('tableOptions', {
 
 const i18n = useI18n();
 const { roleLabel } = useServiceAccountRoles();
+const { menuItems } = useServiceAccountMenu();
 
 // The list API pages but does not sort, so no column sorts.
 const headers = computed<Array<TableHeader<ServiceAccountResponse>>>(() => [
@@ -65,23 +60,6 @@ const headers = computed<Array<TableHeader<ServiceAccountResponse>>>(() => [
 	},
 	{ title: '', key: 'actions', align: 'end', width: 56, disableSort: true },
 ]);
-
-function actionsFor(
-	account: ServiceAccountResponse,
-): Array<ActionDropdownItem<ServiceAccountAction>> {
-	return [
-		{ id: 'open', label: i18n.baseText('settings.serviceAccounts.actions.open') },
-		account.disabled
-			? { id: 'enable', label: i18n.baseText('settings.serviceAccounts.actions.enable') }
-			: { id: 'disable', label: i18n.baseText('settings.serviceAccounts.actions.disable') },
-		{
-			id: 'delete',
-			label: i18n.baseText('settings.serviceAccounts.actions.delete'),
-			divided: true,
-			variant: 'destructive',
-		},
-	];
-}
 </script>
 
 <template>
@@ -147,7 +125,7 @@ function actionsFor(
 		</template>
 		<template #[`item.actions`]="{ item }">
 			<N8nActionDropdown
-				:items="actionsFor(item)"
+				:items="menuItems(item, { withOpen: true })"
 				:aria-label="
 					i18n.baseText('settings.serviceAccounts.actions.label', {
 						interpolate: { name: item.name },

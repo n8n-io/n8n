@@ -1,5 +1,6 @@
 import type { Meta, StoryObj } from '@storybook/vue3-vite';
 
+import N8nActionDropdown from '../N8nActionDropdown';
 import N8nExternalLink from '../N8nExternalLink';
 import N8nIcon from '../N8nIcon';
 import N8nText from '../N8nText';
@@ -127,10 +128,10 @@ export const LongDescription: Story = {
 	},
 };
 
-/** A leading visual, for example the avatar of the resource that the page shows. */
+/** A leading visual and page actions, for example the avatar and the menu of a resource. */
 export const WithLeading: Story = {
 	render: (args) => ({
-		components: { N8nSettingsPageHeader, N8nIcon },
+		components: { N8nSettingsPageHeader, N8nIcon, N8nActionDropdown },
 		setup: () => ({ args }),
 		template: frame(`
 			<N8nSettingsPageHeader v-bind="args">
@@ -140,6 +141,12 @@ export const WithLeading: Story = {
 					>
 						<N8nIcon icon="key-round" size="large" color="text-base" />
 					</span>
+				</template>
+				<template #actions>
+					<N8nActionDropdown
+						:items="[{ id: 'disable', label: 'Disable' }, { id: 'delete', label: 'Delete', variant: 'destructive' }]"
+						aria-label="Actions for Deploy bot"
+					/>
 				</template>
 			</N8nSettingsPageHeader>
 		`),
