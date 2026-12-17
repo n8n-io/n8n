@@ -387,7 +387,7 @@ export class DataTableService {
 			for (const table of tables) {
 				this.eventService.emit('data-table-deleted', { dataTableId: table.id, projectId });
 			}
-			this.dataTableSizeValidator.reset();
+			this.onStorageFreed('clear-or-delete-table');
 		}
 
 		return result;
@@ -397,7 +397,7 @@ export class DataTableService {
 		const result = await this.dataTableRepository.deleteDataTableAll();
 
 		if (result) {
-			this.dataTableSizeValidator.reset();
+			this.onStorageFreed('clear-or-delete-table');
 		}
 
 		return result;
@@ -409,7 +409,7 @@ export class DataTableService {
 		await this.dataTableRepository.deleteDataTable(dataTableId);
 		this.eventService.emit('data-table-deleted', { dataTableId, projectId });
 
-		this.dataTableSizeValidator.reset();
+		this.onStorageFreed('clear-or-delete-table');
 
 		return true;
 	}
@@ -836,7 +836,7 @@ export class DataTableService {
 		});
 
 		if (!dryRun) {
-			this.dataTableSizeValidator.reset();
+			this.onStorageFreed('delete-rows');
 
 			await this.dataTableRepository.touchUpdatedAt(dataTableId);
 		}
@@ -853,7 +853,7 @@ export class DataTableService {
 			return clearResult;
 		});
 
-		this.dataTableSizeValidator.reset();
+		this.onStorageFreed('clear-or-delete-table');
 		return result;
 	}
 
@@ -1047,6 +1047,11 @@ export class DataTableService {
 		});
 
 		return { ...filterObject, filters: transformedFilters };
+	}
+
+	private onStorageFreed(cause: 'delete-rows' | 'clear-or-delete-table') {
+		this.dataTableRepository.endUsedStorageScanPause(cause);
+		this.dataTableSizeValidator.reset();
 	}
 
 	private async validateDataTableSize() {

@@ -574,6 +574,48 @@ describe('Data Table Size Tests', () => {
 				expect(scan).toHaveBeenCalledTimes(2);
 			});
 
+			describe('after a scan timed out', () => {
+				const timeout = Object.assign(new Error('canceling statement due to statement timeout'), {
+					driverError: { code: '57014' },
+				});
+
+				it('scans again right after a clear', async () => {
+					const id = await createTableWithRows('timeout-then-clear');
+					vi.spyOn(Date, 'now').mockReturnValue(0);
+					vi.spyOn(
+						Container.get(DataTableRowsRepository),
+						'measureUsedStorage',
+					).mockRejectedValueOnce(timeout);
+					expect((await measure(ALWAYS_SCAN)).measurement).toBe('allocated');
+
+					await dataTableService.clearRows(id, project1.id);
+
+					expect((await measure(ALWAYS_SCAN)).measurement).toBe('used');
+				});
+
+				it('scans again after deleting rows only when the pause is one minute old', async () => {
+					const id = await createTableWithRows('timeout-then-delete');
+					const now = vi.spyOn(Date, 'now').mockReturnValue(0);
+					vi.spyOn(
+						Container.get(DataTableRowsRepository),
+						'measureUsedStorage',
+					).mockRejectedValueOnce(timeout);
+					expect((await measure(ALWAYS_SCAN)).measurement).toBe('allocated');
+					const deleteRow = async (n: number) =>
+						await dataTableService.deleteRows(id, project1.id, {
+							filter: { type: 'and', filters: [{ columnName: 'n', condition: 'eq', value: n }] },
+						});
+
+					now.mockReturnValue(60 * 1000 - 1);
+					await deleteRow(1);
+					expect((await measure(ALWAYS_SCAN)).measurement).toBe('allocated');
+
+					now.mockReturnValue(60 * 1000);
+					await deleteRow(2);
+					expect((await measure(ALWAYS_SCAN)).measurement).toBe('used');
+				});
+			});
+
 			it('clears a table by giving its storage back and keeps the row ids going', async () => {
 				const id = await createTableWithRows('clear');
 				const allocatedBefore = await measure(NEVER_SCAN);

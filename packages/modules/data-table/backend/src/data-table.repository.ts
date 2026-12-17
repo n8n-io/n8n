@@ -36,9 +36,12 @@ import { getStorageWarningThreshold } from './utils/storage-quota';
 
 const USED_STORAGE_SCAN_TIMEOUT_MS = 2 * Time.seconds.toMilliseconds;
 const USED_STORAGE_SCAN_PAUSE_AFTER_TIMEOUT_MS = 10 * Time.minutes.toMilliseconds;
+const USED_STORAGE_SCAN_RETRY_AFTER_DELETE_ROWS_MS = 1 * Time.minutes.toMilliseconds;
 
 @Service()
 export class DataTableRepository extends Repository<DataTable> {
+	private usedStorageScanPausedAt = 0;
+
 	private usedStorageScanPausedUntil = 0;
 
 	constructor(
@@ -433,6 +436,19 @@ export class DataTableRepository extends Repository<DataTable> {
 			: { sizeMap: allocated, measurement: 'allocated' };
 	}
 
+	/**
+	 * Clear and delete table make the table files smaller, so the next scan is fast. After
+	 * deleting rows the scan reads the same pages, so it retries at most once per minute.
+	 */
+	endUsedStorageScanPause(cause: 'delete-rows' | 'clear-or-delete-table') {
+		if (
+			cause === 'clear-or-delete-table' ||
+			Date.now() - this.usedStorageScanPausedAt >= USED_STORAGE_SCAN_RETRY_AFTER_DELETE_ROWS_MS
+		) {
+			this.usedStorageScanPausedUntil = 0;
+		}
+	}
+
 	private async scanUsedStorage(dataTableIds: string[]): Promise<Map<string, number> | null> {
 		try {
 			return await this.transactionRunner.run(
@@ -447,7 +463,9 @@ export class DataTableRepository extends Repository<DataTable> {
 		} catch (error) {
 			if (getPostgresErrorCode(error) === POSTGRES_QUERY_CANCELED) {
 				// A scan that timed out will most likely time out again on the next writes.
-				this.usedStorageScanPausedUntil = Date.now() + USED_STORAGE_SCAN_PAUSE_AFTER_TIMEOUT_MS;
+				this.usedStorageScanPausedAt = Date.now();
+				this.usedStorageScanPausedUntil =
+					this.usedStorageScanPausedAt + USED_STORAGE_SCAN_PAUSE_AFTER_TIMEOUT_MS;
 				this.logger.warn('Data table used storage scan timed out, using allocated storage', {
 					pausedForMs: USED_STORAGE_SCAN_PAUSE_AFTER_TIMEOUT_MS,
 				});
