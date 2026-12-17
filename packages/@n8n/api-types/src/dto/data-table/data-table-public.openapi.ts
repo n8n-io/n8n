@@ -12,8 +12,10 @@ export const dataTableFieldDocs = {
 	sizeBytes: {
 		type: 'integer',
 		description:
-			'Storage in bytes that the rows and indexes of the table use. Deleting rows reduces it. ' +
-			'The value may be a few seconds stale.',
+			'Storage in bytes that the table uses, including its indexes. When all data tables ' +
+			'together are near the storage limit, only the rows that exist are counted, so deleting ' +
+			'rows reduces it. Otherwise it can stay the same after rows are deleted. The value may be ' +
+			'a few seconds stale.',
 	},
 } as const satisfies Record<string, ZodOpenAPIMetadata>;
 

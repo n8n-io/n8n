@@ -8,9 +8,9 @@ import { positiveIntSchema } from '../schemas';
 @Config
 export class DataTableConfig {
 	/**
-	 * Maximum storage in bytes that all data tables can use together. n8n counts only the rows
-	 * that exist, so deleting rows frees space. When the limit is reached, n8n refuses writes
-	 * that add data.
+	 * Maximum storage in bytes that all data tables can use together. When storage is near this
+	 * limit, n8n counts only the rows that exist, so deleting rows frees space. When the limit is
+	 * reached, n8n refuses writes that add data.
 	 */
 	@Env('N8N_DATA_TABLES_MAX_SIZE_BYTES')
 	maxSize: number = 200 * 1024 * 1024;
