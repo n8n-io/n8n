@@ -9,11 +9,19 @@ import { useNDVStore } from '@/features/ndv/shared/ndv.store';
 // Module-level so that consecutive runs replace the toast instead of stacking it.
 let activeToast: NotificationHandle | null = null;
 
-/** The nodes whose own credential failed in this run, so the run used Gateway credits. */
-export function getGatewayCreditsBackupNodes(runData: IRunData | undefined): string[] {
+/**
+ * The nodes whose own credential failed in this run, so the run used Gateway credits.
+ * A partial run gets the tasks of an earlier run again. Give `startedAt`, the start of
+ * this execution, so that tasks that started before it do not count.
+ */
+export function getGatewayCreditsBackupNodes(
+	runData: IRunData | undefined,
+	startedAt?: number,
+): string[] {
 	const nodes = new Set<string>();
 	for (const tasks of Object.values(runData ?? {})) {
 		for (const task of tasks) {
+			if (startedAt !== undefined && task.startTime < startedAt) continue;
 			for (const node of task.metadata?.gatewayCreditsFallback?.nodes ?? []) nodes.add(node);
 		}
 	}
@@ -29,8 +37,12 @@ export function useGatewayCreditsBackupRunToast() {
 	const toast = useToast();
 
 	/** Shows the toast when the run used Gateway credits as a backup. Returns whether it did. */
-	function showIfBackupUsed(runData: IRunData | undefined, documentId: WorkflowDocumentId) {
-		const nodes = getGatewayCreditsBackupNodes(runData);
+	function showIfBackupUsed(
+		runData: IRunData | undefined,
+		documentId: WorkflowDocumentId,
+		startedAt?: number,
+	) {
+		const nodes = getGatewayCreditsBackupNodes(runData, startedAt);
 		activeToast?.close();
 		activeToast = null;
 		if (nodes.length === 0) return false;

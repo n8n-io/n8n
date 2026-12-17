@@ -1682,6 +1682,7 @@ describe('low Gateway credits balance toast', () => {
 
 describe('executionFinished with the Gateway credits backup', () => {
 	const executionId = 'exec-backup';
+	const executionStart = new Date('2026-01-01T10:00:00.000Z');
 
 	function finishWith(
 		runData: Record<string, unknown>,
@@ -1698,8 +1699,8 @@ describe('executionFinished with the Gateway credits backup', () => {
 			finished: true,
 			mode: 'manual',
 			status,
-			startedAt: new Date(),
-			createdAt: new Date(),
+			startedAt: executionStart,
+			createdAt: executionStart,
 			workflowData: mock<IWorkflowDb>({ id: '1', nodes: [], connections: {} }),
 			data: createRunExecutionData({
 				resultData: {
@@ -1715,10 +1716,10 @@ describe('executionFinished with the Gateway credits backup', () => {
 		);
 	}
 
-	const task = (metadata?: object) => ({
+	const task = (metadata?: object, startTime = executionStart.getTime() + 1000) => ({
 		executionStatus: 'success' as const,
 		executionTime: 0,
-		startTime: 0,
+		startTime,
 		executionIndex: 0,
 		source: [],
 		...(metadata && { metadata }),
@@ -1764,6 +1765,22 @@ describe('executionFinished with the Gateway credits backup', () => {
 			{ 'Draft reply': [task({ gatewayCreditsFallback: { nodes: ['OpenAI Chat Model'] } })] },
 			'waiting',
 		);
+
+		expect(mockShowMessage).not.toHaveBeenCalledWith(
+			expect.objectContaining({ title: 'Ran on Gateway credits as a backup' }),
+		);
+		expect(fetchWallet).not.toHaveBeenCalled();
+	});
+
+	// A partial run gets the tasks of the earlier run again, with their metadata.
+	it('shows no backup warning for a task of an earlier run that a partial run reuses', async () => {
+		const earlierRun = executionStart.getTime() - 60_000;
+		await finishWith({
+			'Draft reply': [
+				task({ gatewayCreditsFallback: { nodes: ['OpenAI Chat Model'] } }, earlierRun),
+			],
+			'Send email': [task()],
+		});
 
 		expect(mockShowMessage).not.toHaveBeenCalledWith(
 			expect.objectContaining({ title: 'Ran on Gateway credits as a backup' }),

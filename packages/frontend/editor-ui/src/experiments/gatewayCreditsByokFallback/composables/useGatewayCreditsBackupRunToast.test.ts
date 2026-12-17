@@ -21,9 +21,9 @@ vi.mock('@n8n/composables/useToast', async (importOriginal) => ({
 
 const documentId = 'doc-1' as WorkflowDocumentId;
 
-function task(backupNodes?: string[]): ITaskData {
+function task(backupNodes?: string[], startTime = 0): ITaskData {
 	return {
-		startTime: 0,
+		startTime,
 		executionIndex: 0,
 		executionTime: 1,
 		source: [],
@@ -43,6 +43,15 @@ describe('getGatewayCreditsBackupNodes', () => {
 			'OpenAI Chat Model',
 			'Anthropic Chat Model',
 		]);
+	});
+
+	it('skips the tasks that started before the given execution start', () => {
+		const runData: IRunData = {
+			Agent: [task(['OpenAI Chat Model'], 1_000)],
+			Chain: [task(['Anthropic Chat Model'], 3_000)],
+		};
+
+		expect(getGatewayCreditsBackupNodes(runData, 2_000)).toEqual(['Anthropic Chat Model']);
 	});
 
 	it('returns nothing without run data', () => {

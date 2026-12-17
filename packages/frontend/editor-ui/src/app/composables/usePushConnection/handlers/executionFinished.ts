@@ -263,14 +263,16 @@ export async function executionFinished({ data }: ExecutionFinished, options: Pu
 	// A failed run can also use Gateway credits before a later node fails.
 	if (execution.data?.waitTill === undefined) {
 		const runData = runExecutionData.resultData.runData;
+		// A partial run gets the tasks of an earlier run again. Count only the tasks of this run.
+		const startedAt = execution.startedAt ? new Date(execution.startedAt).getTime() : undefined;
 		const suppressToasts = isFailedOrCanceledStatus(execution.status)
 			? suppressExecutionErrorToasts
 			: suppressExecutionSuccessToasts;
 		// Also called for a run without the backup, so that the toast of an earlier run closes.
 		if (!suppressToasts) {
-			useGatewayCreditsBackupRunToast().showIfBackupUsed(runData, documentId);
+			useGatewayCreditsBackupRunToast().showIfBackupUsed(runData, documentId, startedAt);
 		}
-		if (getGatewayCreditsBackupNodes(runData).length > 0 && !walletRefresh) {
+		if (getGatewayCreditsBackupNodes(runData, startedAt).length > 0 && !walletRefresh) {
 			// The saved nodes keep the user's own credential, so the refresh above skips this run.
 			void useAiGatewayStore().fetchWallet({ force: true });
 		}
@@ -409,7 +411,10 @@ export async function fetchExecutionData(
 			workflowData: workflowDocumentStore.getSnapshot(),
 			data: executionResponse.data,
 			status: executionResponse.status,
-			startedAt: useWorkflowExecutionStateStore(documentId).activeExecution?.startedAt as Date,
+			// The server time, so that it compares with the start times of the tasks.
+			startedAt:
+				executionResponse.startedAt ??
+				(useWorkflowExecutionStateStore(documentId).activeExecution?.startedAt as Date),
 			stoppedAt: new Date(),
 		};
 	} catch {
