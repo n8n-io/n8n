@@ -4,6 +4,7 @@ import { estimateObservationTokens } from '@n8n/agents';
 import { beforeEach, vi } from 'vitest';
 import { mock } from 'vitest-mock-extended';
 
+import type { GatewayActionsFlagGate } from '@/modules/mcp-registry/gateway-actions-flag-gate';
 import type { McpRegistryService } from '@/modules/mcp-registry/registry/mcp-registry.service';
 import { userHasScopes } from '@/permissions.ee/check-access';
 import type { WorkflowFinderService } from '@/workflows/workflow-finder.service';
@@ -42,6 +43,8 @@ function makeService() {
 	const agentConfigService = mock<AgentConfigService>();
 	const workflowRepository = mock<WorkflowRepository>();
 	const workflowFinderService = mock<WorkflowFinderService>();
+	const gatewayActionsFlagGate = mock<GatewayActionsFlagGate>();
+	gatewayActionsFlagGate.isEnabled.mockResolvedValue(false);
 	agentsSettingsService.assertEnabled.mockResolvedValue(undefined);
 	workflowRepository.findManyByAgentToolReferences.mockResolvedValue([]);
 	workflowRepository.findByIds.mockResolvedValue([]);
@@ -60,6 +63,7 @@ function makeService() {
 		agentConfigService,
 		workflowRepository,
 		workflowFinderService,
+		gatewayActionsFlagGate,
 	);
 	return {
 		service,
@@ -76,6 +80,7 @@ function makeService() {
 		agentConfigService,
 		workflowRepository,
 		workflowFinderService,
+		gatewayActionsFlagGate,
 	};
 }
 
@@ -287,7 +292,31 @@ describe('AgentContextService', () => {
 			results: '',
 			queriesWithNoResults: ['linear'],
 		});
-		expect(mcpRegistryService.search).toHaveBeenCalledWith(['linear']);
+		expect(mcpRegistryService.search).toHaveBeenCalledWith(['linear'], {
+			includeGatewayActions: false,
+		});
+	});
+
+	// Gateway credits actions are part of an experiment, so only its variant group finds them.
+	it('searches Gateway credits actions only for the experiment variant', async () => {
+		const { service, mcpRegistryService, agentsToolsService, gatewayActionsFlagGate } =
+			makeService();
+		gatewayActionsFlagGate.isEnabled.mockResolvedValue(true);
+		mcpRegistryService.search.mockResolvedValue([]);
+		agentsToolsService.searchAgentToolNodes.mockResolvedValue({
+			results: '',
+			queriesWithNoResults: [],
+		});
+
+		await service.createReader(user, 'project-1').lookup({
+			type: 'integrations',
+			queries: ['read web page'],
+		});
+
+		expect(gatewayActionsFlagGate.isEnabled).toHaveBeenCalledWith(user);
+		expect(mcpRegistryService.search).toHaveBeenCalledWith(['read web page'], {
+			includeGatewayActions: true,
+		});
 	});
 
 	it('lists attachable workflows using the search term', async () => {

@@ -23,6 +23,7 @@ import {
 	INSTANCE_AI_SETUP_PANEL_ENABLED_VARIANT,
 	INSTANCE_AI_EMPTY_PREFERENCES_NOTE_FLAG,
 	UNPUBLISHED_WORKFLOWS_REMINDER_FLAG, // Experiment cleanup (P-GROX-1813 unpublished workflows reminder)
+	GATEWAY_CREDITS_ADOPTION_NUDGES_FLAG,
 } from '@n8n/api-types';
 import type { AiGatewayConfigDto, AppResponse } from '@n8n/api-types';
 import { LicenseState, Logger, ModuleRegistry } from '@n8n/backend-common';
@@ -185,7 +186,6 @@ import path from 'node:path';
 
 import { ActiveExecutions } from '@/active-executions';
 import { CollaborationService } from '@/collaboration/collaboration.service';
-import { CredentialTypes } from '@/credential-types';
 import { CredentialsOverwrites } from '@/credentials-overwrites';
 import { CredentialsService } from '@/credentials/credentials.service';
 import {
@@ -635,7 +635,6 @@ export class InstanceAiAdapterService {
 			/** Per-user node-usage gate (via `resolveExperimentGates`). Falsy → neither the
 			 *  `node-usage` action nor the `nodeTypes` filter on `list` is offered. */
 			nodeUsageEnabled?: boolean;
-			gatewayActionsEnabled?: boolean;
 			/** Instance activity gate. False disables the activity tool. */
 			instanceContextEnabled?: boolean;
 			/** Past-conversation recall, already bound to the run's user, project and
@@ -768,7 +767,6 @@ export class InstanceAiAdapterService {
 				projectId,
 				shouldBypassCredentialTest,
 				runNodeRequests,
-				options?.gatewayActionsEnabled,
 			),
 			dataTableService,
 			...(configEvalsEnabled && this.evaluationConfigService
@@ -864,8 +862,7 @@ export class InstanceAiAdapterService {
 			projectId,
 			agentId,
 		);
-		// Both runtimes pass a callback. Only eval threads with an allowlist need the wrapper.
-		return getCredentialIdAllowlist?.() !== undefined
+		return getCredentialIdAllowlist
 			? scopeCredentialProvider(provider, getCredentialIdAllowlist)
 			: provider;
 	}
@@ -974,7 +971,7 @@ export class InstanceAiAdapterService {
 				? { setupPanelVariant }
 				: {}),
 			nodeUsageEnabled: flags[INSTANCE_AI_NODE_USAGE_FLAG] === true,
-			...(flags['171_gateway_credits_adoption_nudges'] === 'variant'
+			...(flags[GATEWAY_CREDITS_ADOPTION_NUDGES_FLAG] === 'variant'
 				? { gatewayActionsEnabled: true }
 				: {}),
 			folderExplorationEnabled: true,
@@ -3914,13 +3911,10 @@ export class InstanceAiAdapterService {
 			},
 
 			async isAiGatewayCredentialType(credType: string): Promise<boolean> {
+				// Fail open if the gateway config is unavailable — the credential
+				// type check is a best-effort validation, not a security gate.
 				const config = await getGatewayConfig();
-				if (!config) return false;
-				// The registry registers MCP types separately from the Gateway config.
-				if (isMcpAiGatewayAuthentication(credType)) {
-					return Container.get(CredentialTypes).recognizes(credType);
-				}
-				return config.credentialTypes.includes(credType);
+				return config?.credentialTypes.includes(credType) ?? false;
 			},
 
 			async getAiGatewayNodeRejection(node, credType) {
@@ -4632,7 +4626,6 @@ export class InstanceAiAdapterService {
 		boundProjectId?: string,
 		shouldBypassCredentialTest?: (credentialId: string) => boolean,
 		runNodeRequests: NodeRequestScope = sendToNetwork,
-		gatewayActionsEnabled = false,
 	): InstanceAiNodeService {
 		// Use the service-level cache instead of a per-adapter closure.
 		// This avoids each run retaining its own ~31 MB copy of node descriptions.
@@ -4665,12 +4658,8 @@ export class InstanceAiAdapterService {
 			const [nodes, blocked] = await Promise.all([getAllNodes(), getRestrictions()]);
 			const disabled = new Set(getModuleDisabledNodeTypes(Container.get(ModuleRegistry)));
 			// Filter discovery only. Direct lookups must still resolve nodes in saved workflows.
-			return nodes.filter(
-				(n) =>
-					(gatewayActionsEnabled || !n.gatewayActionTags) &&
-					!disabled.has(n.name) &&
-					!blocked.has(n.name),
-			);
+			// A Gateway credits action is for Agents only, so workflows never get one.
+			return nodes.filter((n) => !n.gatewayAction && !disabled.has(n.name) && !blocked.has(n.name));
 		};
 		const getUnavailableNotice = async (nodeType: string) =>
 			getModuleDisabledNotice(Container.get(ModuleRegistry), nodeType) ??
@@ -4808,14 +4797,6 @@ export class InstanceAiAdapterService {
 							}
 							result.builderHint.outputs = outputs;
 						}
-					}
-					if (n.gatewayActionTags) {
-						const aliases = n.gatewayActionTags.map((tag) => tag.replaceAll('-', ' '));
-						result.codex = { alias: [...(n.codex?.alias ?? []), n.displayName, ...aliases] };
-						result.builderHint = {
-							...result.builderHint,
-							searchHint: `Gateway credits action: ${n.displayName}. Wire it as an ai_tool of an AI Agent. It runs on Gateway credits, so it needs no account or API key.`,
-						};
 					}
 					return result;
 				});

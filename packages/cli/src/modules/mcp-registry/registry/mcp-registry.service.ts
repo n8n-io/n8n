@@ -21,8 +21,15 @@ import {
 	type McpRegistrySearchResult,
 } from './mcp-registry-search';
 import type { McpRegistryServer } from './mcp-registry.types';
-import { isAiGatewayMcpServer, toEntity, fromEntity } from './mcp-registry.types';
+import {
+	isAiGatewayAction,
+	isAiGatewayMcpServer,
+	toEntity,
+	fromEntity,
+} from './mcp-registry.types';
 import { canLoadMcpRegistryServer, MCP_REGISTRY_PACKAGE_NAME } from '../node-description-transform';
+
+type GatewayActionsOption = { includeGatewayActions?: boolean };
 
 /**
  * Compares a fetched AI Gateway row with its stored row as the database stores
@@ -124,12 +131,26 @@ export class McpRegistryService {
 	 * the config-ready shape used by the agent-builder tools. Centralizes the
 	 * matching + mapping that used to be re-implemented per call site.
 	 */
-	async search(queries: string[]): Promise<McpRegistrySearchResult[]> {
-		return searchMcpRegistryServers(await this.getAll(), queries);
+	async search(
+		queries: string[],
+		options: GatewayActionsOption = {},
+	): Promise<McpRegistrySearchResult[]> {
+		return searchMcpRegistryServers(await this.getDiscoverable(options), queries);
 	}
 
-	async list(limit: number): Promise<McpRegistrySearchResult[]> {
-		return listMcpRegistryServers(await this.getAll()).slice(0, limit);
+	async list(
+		limit: number,
+		options: GatewayActionsOption = {},
+	): Promise<McpRegistrySearchResult[]> {
+		return listMcpRegistryServers(await this.getDiscoverable(options)).slice(0, limit);
+	}
+
+	/** Gateway credits actions are part of an experiment, so discovery leaves them out unless asked. */
+	private async getDiscoverable({
+		includeGatewayActions = false,
+	}: GatewayActionsOption): Promise<McpRegistryServer[]> {
+		const servers = await this.getAll();
+		return includeGatewayActions ? servers : servers.filter((server) => !isAiGatewayAction(server));
 	}
 
 	async resolveBySlugs(slugs: string[]): Promise<McpRegistrySearchResult[]> {

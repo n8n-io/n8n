@@ -944,7 +944,10 @@ export type {
 	McpRegistryServerToolResponse,
 	McpRegistryServerResponse,
 } from './schemas/mcp-registry.schema';
-export { mcpRegistryDiscoveryRequestSchema } from './schemas/mcp-registry.schema';
+export {
+	GATEWAY_CREDITS_ADOPTION_NUDGES_FLAG,
+	mcpRegistryDiscoveryRequestSchema,
+} from './schemas/mcp-registry.schema';
 
 export {
 	createInitialState,

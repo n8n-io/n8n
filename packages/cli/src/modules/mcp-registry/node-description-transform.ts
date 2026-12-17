@@ -412,8 +412,8 @@ export function serverToCredentialDescription(
 	}
 }
 
-// The static catalog is shared. Only the Assistant knows the user's experiment assignment.
-export type RegistryNodeDescription = INodeTypeDescription & { gatewayActionTags?: string[] };
+// Marks a Gateway credits action, so the Assistant's node search can leave it out.
+export type RegistryNodeDescription = INodeTypeDescription & { gatewayAction?: true };
 
 /**
  * Registry MCP server + runtime base description → synthetic node type
@@ -437,14 +437,14 @@ export function serverToNodeDescription(
 	const credentials = getNodeDescriptionCredentials(server, isKnownCredentialType);
 	if (credentials.length === 0) return null;
 
-	// An action is named after its task ("Read web page"). Node search ranks an exact
-	// name match first, so a search for the task finds it.
+	// An action is named after its task ("Read web page").
 	const isAction = isAiGatewayAction(server);
 	const displayName = isAction ? server.title : `${server.title} MCP`;
 	const description: RegistryNodeDescription = structuredClone(baseDescription);
 
 	// A paired AI Gateway row stays loaded for saved workflows. Its twin offers it.
-	if (server.status === 'deprecated' || server.pairedSlug) {
+	// An action is for Agents only, so the node panel does not offer it.
+	if (server.status === 'deprecated' || server.pairedSlug || isAction) {
 		description.hidden = true;
 	} else {
 		delete description.hidden;
@@ -472,7 +472,7 @@ export function serverToNodeDescription(
 	}
 	if (server.aiGateway) addAiGatewayChoice(description, server, server.aiGateway);
 	if (isAction) {
-		description.gatewayActionTags = server.tags ?? [];
+		description.gatewayAction = true;
 		return description;
 	}
 	description.builderHint = {

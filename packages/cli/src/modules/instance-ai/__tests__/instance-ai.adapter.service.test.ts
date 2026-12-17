@@ -83,7 +83,6 @@ import {
 	type AppResponse,
 } from '@n8n/api-types';
 
-import { CredentialTypes } from '@/credential-types';
 import { WorkflowPublishBlockedError } from '@/errors/response-errors/workflow-publish-blocked.error';
 import { EngineV2ExecutionReader } from '@/executions/engine-v2-execution-reader.service';
 import type { ExecutionIdV2 } from '@/executions/execution-id';
@@ -2561,52 +2560,20 @@ describe('createNodeAdapter', () => {
 			vi.restoreAllMocks();
 		});
 
-		it('limits action discovery to the variant without changing saved node lookups', async () => {
+		it('leaves Gateway credits actions out of node discovery but resolves saved ones', async () => {
 			const action = {
 				...gatedNodes[1],
 				name: '@n8n/mcp-registry.n8nConnectReadWebPage',
 				displayName: 'Read web page',
-				codex: { alias: ['MCP'] },
-				gatewayActionTags: ['web-scraping'],
+				gatewayAction: true as const,
 			};
-			const {
-				service,
-				mockUser,
-				nodeService: control,
-			} = createNodeAdapterServiceForTests([action]);
-			const variant = service.createContext(mockUser, { gatewayActionsEnabled: true }).nodeService;
+			const { nodeService } = createNodeAdapterServiceForTests([action]);
 
-			expect(await variant.listSearchable()).toMatchObject([
-				{
-					codex: { alias: ['MCP', 'Read web page', 'web scraping'] },
-					builderHint: {
-						searchHint: expect.stringContaining('Gateway credits action: Read web page'),
-					},
-				},
-			]);
-			expect(await control.listSearchable()).toEqual([]);
-			expect(await control.listAvailable()).toEqual([]);
-			expect(await control.getDescription(action.name)).toMatchObject({
+			expect(await nodeService.listSearchable()).toEqual([]);
+			expect(await nodeService.listAvailable()).toEqual([]);
+			expect(await nodeService.getDescription(action.name)).toMatchObject({
 				displayName: action.displayName,
 			});
-			expect(action.codex.alias).toEqual(['MCP']);
-		});
-
-		it('keeps an action without aliases or tags searchable by title only in the variant', async () => {
-			const { service, mockUser, nodeService } = createNodeAdapterServiceForTests([
-				{
-					...gatedNodes[1],
-					name: '@n8n/mcp-registry.n8nConnectReadWebPage',
-					displayName: 'Read web page',
-					gatewayActionTags: [],
-				},
-			]);
-			const variant = service.createContext(mockUser, { gatewayActionsEnabled: true }).nodeService;
-
-			expect(await variant.listSearchable()).toMatchObject([
-				{ codex: { alias: ['Read web page'] } },
-			]);
-			expect(await nodeService.listSearchable()).toEqual([]);
 		});
 
 		it('keeps project restrictions out of the shared node catalog', async () => {
@@ -9396,53 +9363,6 @@ describe('createCredentialAdapter — getAiGatewayNodeRejection', () => {
 	});
 });
 
-describe('createCredentialAdapter — isAiGatewayCredentialType', () => {
-	afterEach(() => {
-		vi.restoreAllMocks();
-	});
-
-	async function isGatewayType(credentialType: string, options?: { enabled?: boolean }) {
-		vi.spyOn(Container.get(CredentialTypes), 'recognizes').mockImplementation(
-			(type) => type === 'n8nConnectReadWebPageMcpAiGatewayApi',
-		);
-		const adapter = createAdapterWithGatewayMock(
-			vi.fn().mockResolvedValue({
-				nodes: ['@mendable/n8n-nodes-firecrawl.firecrawl'],
-				credentialTypes: ['firecrawlApi'],
-				providerConfig: {},
-			}),
-			{ enabled: options?.enabled },
-		);
-		const mockUser = { id: 'user-1', role: { slug: 'global:member' } } as unknown as User;
-		return await adapter.createContext(mockUser).credentialService.isAiGatewayCredentialType!(
-			credentialType,
-		);
-	}
-
-	it.each([
-		{ case: 'a credential type the AI Gateway config lists', type: 'firecrawlApi', expected: true },
-		{
-			case: 'an unknown type with the registry suffix',
-			type: 'unknownMcpAiGatewayApi',
-			expected: false,
-		},
-		{
-			case: 'a registry MCP server type for Gateway credits',
-			type: 'n8nConnectReadWebPageMcpAiGatewayApi',
-			expected: true,
-		},
-		{ case: 'any other credential type', type: 'slackApi', expected: false },
-	])('is $expected for $case', async ({ type, expected }) => {
-		await expect(isGatewayType(type)).resolves.toBe(expected);
-	});
-
-	it('is false for a registry MCP server type when Gateway credits are off', async () => {
-		await expect(
-			isGatewayType('n8nConnectReadWebPageMcpAiGatewayApi', { enabled: false }),
-		).resolves.toBe(false);
-	});
-});
-
 describe('trackGatewayAvailability', () => {
 	async function callTrack(adapter: InstanceAiAdapterService) {
 		await (
@@ -10349,11 +10269,7 @@ describe('createContext — builder delegate wiring', () => {
 		const service = createAdapterWithGatewayMock(vi.fn(), { telemetry: { track: vi.fn() } });
 		const builderDelegateAdapter = mockBuilderModuleActive(mock<InstanceAiBuilderDelegate>());
 
-		service.createContext(mockUser, {
-			threadId: 'thread-1',
-			projectId: 'proj-1',
-			getCredentialIdAllowlist: () => undefined,
-		});
+		service.createContext(mockUser, { threadId: 'thread-1', projectId: 'proj-1' });
 
 		const providerFor = builderDelegateAdapter.createDelegate.mock.calls[0][2] as (
 			agentId: string,

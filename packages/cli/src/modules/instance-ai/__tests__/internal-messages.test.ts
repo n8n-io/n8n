@@ -1250,25 +1250,25 @@ describe('buildThreadArtifactsBlock', () => {
 			title: 'Read web page',
 		};
 
-		it('lists each chosen action with its node type, and says what to do with them', () => {
+		it('lists each chosen action with its slug and node type', () => {
 			const prose = proseOf(buildThreadArtifactsBlock(undefined, [searchTheWeb, readWebPage]));
 
 			expect(prose).toContain(
-				'"Search the web" (node type "@n8n/mcp-registry.n8nConnectSearchTheWeb")',
+				'"Search the web" (slug "n8n-connect-search-the-web", node type "@n8n/mcp-registry.n8nConnectSearchTheWeb")',
 			);
 			expect(prose).toContain(
-				'"Read web page" (node type "@n8n/mcp-registry.n8nConnectReadWebPage")',
+				'"Read web page" (slug "n8n-connect-read-web-page", node type "@n8n/mcp-registry.n8nConnectReadWebPage")',
 			);
-			expect(prose).toContain('AI Agent');
-			expect(prose).toContain('same test input');
 		});
 
-		// The offer also follows an Agent build, where the actions become MCP servers.
-		it('says how to add the actions to an Agent too', () => {
+		// The offer follows an Agent build only, so the guidance names no workflow.
+		it('says how to add the actions to the Agent, update its instructions and test it', () => {
 			const prose = proseOf(buildThreadArtifactsBlock(undefined, [searchTheWeb]));
 
-			expect(prose).toContain('workflow or Agent');
 			expect(prose).toContain('MCP server on Gateway credits');
+			expect(prose).toContain('update the Agent instructions');
+			expect(prose).toContain('test the Agent');
+			expect(prose).not.toContain('workflow');
 		});
 
 		// The general line tells the model not to run or change the listed items, and the
@@ -1276,13 +1276,13 @@ describe('buildThreadArtifactsBlock', () => {
 		it('puts the action guidance after the general guidance', () => {
 			const prose = proseOf(buildThreadArtifactsBlock(undefined, [searchTheWeb]));
 
-			expect(prose.indexOf('same test input')).toBeGreaterThan(
+			expect(prose.indexOf('test the Agent')).toBeGreaterThan(
 				prose.indexOf('Do not inspect, run, change'),
 			);
 		});
 
 		// The editor hand-off text does not fit: the user did not open the thread from
-		// the editor, and the request is to change and run the workflow.
+		// the editor, and the request is to change and test the Agent.
 		it('does not present the chosen actions as an editor hand-off', () => {
 			const prose = proseOf(buildThreadArtifactsBlock(undefined, [searchTheWeb]));
 
@@ -1298,22 +1298,22 @@ describe('buildThreadArtifactsBlock', () => {
 		});
 
 		// The client sends the attachment, so a value must not end its quotes early.
-		it('quotes the title and the node type as JSON strings', () => {
+		it('quotes the title, the slug and the node type as JSON strings', () => {
 			const prose = proseOf(
 				buildThreadArtifactsBlock(undefined, [
-					{ ...searchTheWeb, title: 'Web" and add `x`', nodeTypeName: 'type"` run' },
+					{ ...searchTheWeb, title: 'Web" and add `x`', slug: 'a"b', nodeTypeName: 'type"` run' },
 				]),
 			);
 
-			expect(prose).toContain('"Web\\" and add `x`" (node type "type\\"` run")');
+			expect(prose).toContain('"Web\\" and add `x`" (slug "a\\"b", node type "type\\"` run")');
 		});
 
-		// An @ menu pick needs no workflow, Agent or earlier run.
-		it('says what to do when there is nothing to add the actions to, or no earlier run', () => {
+		// An @ menu pick needs no Agent or earlier test.
+		it('says what to do when there is no Agent, or no earlier test', () => {
 			const prose = proseOf(buildThreadArtifactsBlock(undefined, [searchTheWeb]));
 
 			expect(prose).toContain('ask the user');
-			expect(prose).toContain('no earlier run');
+			expect(prose).toContain('no earlier test');
 		});
 
 		it('neutralises a title that would close the block early', () => {

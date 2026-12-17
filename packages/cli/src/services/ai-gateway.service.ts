@@ -731,7 +731,8 @@ export class AiGatewayService {
 	async fetchAiGatewayMcpServers(signal?: AbortSignal): Promise<McpRegistryServer[]> {
 		const baseUrl = this.requireBaseUrl();
 		const data = await this.gatewayRequest<unknown>(
-			{ method: 'GET', url: `${baseUrl}/v1/gateway/mcp-servers`, signal },
+			// The AI Gateway lists actions only for clients that ask, so older n8n versions never get them.
+			{ method: 'GET', url: `${baseUrl}/v1/gateway/mcp-servers?actions=true`, signal },
 			'Failed to fetch Gateway credits MCP servers',
 		);
 		const parsed = AiGatewayMcpServersResponse.safeParse(data);

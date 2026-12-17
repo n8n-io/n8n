@@ -1102,6 +1102,16 @@ describe('AiGatewayService', () => {
 			]);
 		});
 
+		it('asks the AI Gateway to include actions', async () => {
+			requestMock.mockResolvedValueOnce(ok({ servers: [] }));
+
+			await makeService().fetchAiGatewayMcpServers();
+
+			expect(requestMock).toHaveBeenCalledWith(
+				expect.objectContaining({ url: `${BASE_URL}/v1/gateway/mcp-servers?actions=true` }),
+			);
+		});
+
 		it.each([
 			{ case: 'an action', kind: 'action', expected: 'action' },
 			{ case: 'a vendor server', kind: undefined, expected: undefined },

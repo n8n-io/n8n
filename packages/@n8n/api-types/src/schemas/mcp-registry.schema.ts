@@ -7,6 +7,9 @@
  */
 import { z } from 'zod';
 
+/** PostHog flag of the Gateway credits adoption experiment. Only `variant` users see Gateway credits actions. */
+export const GATEWAY_CREDITS_ADOPTION_NUDGES_FLAG = '171_gateway_credits_adoption_nudges';
+
 export type McpRegistryServerStatus = 'active' | 'deprecated';
 
 export type McpRegistryServerIconResponse = {

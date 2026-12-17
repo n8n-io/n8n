@@ -11,6 +11,7 @@ import type {
 	AgentSessionDetail,
 } from './agent-context.contracts';
 
+import { GatewayActionsFlagGate } from '@/modules/mcp-registry/gateway-actions-flag-gate';
 import { McpRegistryService } from '@/modules/mcp-registry/registry/mcp-registry.service';
 import { userHasScopes } from '@/permissions.ee/check-access';
 import { WorkflowFinderService } from '@/workflows/workflow-finder.service';
@@ -97,6 +98,7 @@ export class AgentContextService {
 		private readonly agentConfigService: AgentConfigService,
 		private readonly workflowRepository: WorkflowRepository,
 		private readonly workflowFinderService: WorkflowFinderService,
+		private readonly gatewayActionsFlagGate: GatewayActionsFlagGate,
 	) {}
 
 	private async assertReadAccess(user: User, projectId: string): Promise<void> {
@@ -246,9 +248,10 @@ export class AgentContextService {
 			if (!input.queries) {
 				return { channels: await this.agentIntegrationService.listBuilderChatIntegrations(user) };
 			}
-			const mcpResults = (await this.mcpRegistryService.search(input.queries)).filter(
-				(result) => !result.isTemplated,
-			);
+			const includeGatewayActions = await this.gatewayActionsFlagGate.isEnabled(user);
+			const mcpResults = (
+				await this.mcpRegistryService.search(input.queries, { includeGatewayActions })
+			).filter((result) => !result.isTemplated);
 			if (mcpResults.length > 0) return { kind: 'mcp', results: mcpResults };
 			const nodeResults = await this.agentsToolsService.searchAgentToolNodes(input.queries);
 			return {

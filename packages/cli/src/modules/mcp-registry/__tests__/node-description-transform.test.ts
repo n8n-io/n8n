@@ -870,22 +870,20 @@ describe('Gateway credits MCP server', () => {
 });
 
 describe('Gateway credits action', () => {
-	it.each([{ tags: ['web-scraping', 'read-page'] }, { tags: undefined }])(
-		'keeps action tags out of shared search metadata ($tags)',
-		({ tags }) => {
-			const node = serverToNodeDescription(
-				{ ...readWebPageAiGatewayActionMockServer, tags },
-				deepCopy(baseDescription),
-				isKnownCredentialType,
-			);
+	// An action is for Agents only. A hidden node still loads, so saved Agents keep working.
+	it('is hidden from the node panel and marked for the Assistant node search', () => {
+		const node = serverToNodeDescription(
+			readWebPageAiGatewayActionMockServer,
+			deepCopy(baseDescription),
+			isKnownCredentialType,
+		);
 
-			expect(node?.gatewayActionTags).toEqual(tags ?? []);
-			expect(node?.codex?.alias).toEqual(baseDescription.codex?.alias);
-			expect(node?.builderHint?.searchHint).toBeUndefined();
-		},
-	);
+		expect(node?.hidden).toBe(true);
+		expect(node?.gatewayAction).toBe(true);
+		expect(node?.codex?.alias).toEqual(baseDescription.codex?.alias);
+		expect(node?.builderHint?.searchHint).toBeUndefined();
+	});
 
-	// Node search ranks an exact name match first, so "read web page" finds it.
 	it('is named after its task, without the MCP suffix', () => {
 		const node = serverToNodeDescription(
 			readWebPageAiGatewayActionMockServer,
