@@ -548,6 +548,14 @@ export class InstanceAiSettingsService {
 				`Ignoring N8N_INSTANCE_AI_PERMISSIONS entries without a known action and mode, or with a repeated action: ${this.invalidEnvironmentPermissions.join(', ')}. Known actions: ${Object.keys(DEFAULT_INSTANCE_AI_PERMISSIONS).join(', ')}`,
 			);
 		}
+		if (
+			this.environmentSearchProvider === 'native' &&
+			this.permissions.webSearch !== 'always_allow'
+		) {
+			logger.warn(
+				`Native web search is off because webSearch=${this.permissions.webSearch}. To enable it, set webSearch=always_allow in N8N_INSTANCE_AI_PERMISSIONS.`,
+			);
+		}
 		try {
 			await this.keepEnabledIfInUse();
 		} catch (error) {
@@ -2703,11 +2711,7 @@ export class InstanceAiSettingsService {
 			...update.permissions,
 		};
 		// An unrelated edit must not save a default that depends on the search provider.
-		if (
-			this.environmentSearchProvider === 'native' &&
-			base.permissions?.webSearch === undefined &&
-			update.permissions.webSearch === undefined
-		) {
+		if (base.permissions?.webSearch === undefined && update.permissions.webSearch === undefined) {
 			delete permissions.webSearch;
 		}
 		return { ...base, ...update, permissions };

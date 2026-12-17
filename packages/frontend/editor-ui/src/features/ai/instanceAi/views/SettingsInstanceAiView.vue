@@ -78,6 +78,7 @@ const {
 	sandboxConfigured: isSandboxConfigured,
 	searchCredential,
 	searchState,
+	nativeSearchWarning,
 } = useInstanceAiConfiguration();
 
 const {
@@ -198,9 +199,8 @@ const searchDescription = computed(() => {
 			? envDescription
 			: i18n.baseText('settings.n8nAgent.search.description');
 	}
-	const description = store.settings?.searchNativeAvailable
-		? i18n.baseText('settings.n8nAgent.search.nativeDescription')
-		: i18n.baseText('instanceAi.onboarding.search.unavailable');
+	if (nativeSearchWarning.value) return i18n.baseText(nativeSearchWarning.value);
+	const description = i18n.baseText('settings.n8nAgent.search.nativeDescription');
 	return isSearchEnvManaged.value ? `${description} ${envDescription}` : description;
 });
 const searchValue = computed(() => {
