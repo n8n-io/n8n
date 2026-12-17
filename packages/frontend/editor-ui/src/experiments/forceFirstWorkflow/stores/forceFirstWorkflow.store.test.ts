@@ -6,10 +6,10 @@ import { FORCE_FIRST_WORKFLOW_EXPERIMENT } from '@/app/constants/experiments';
 
 import { FORCE_FIRST_WORKFLOW_FINISHED_CALLOUT } from '@/experiments/forceFirstWorkflow/constants';
 
-const { track, getVariant, updateCurrentUserSettings } = vi.hoisted(() => ({
+const { track, getVariant, updateUserSettings } = vi.hoisted(() => ({
 	track: vi.fn(),
 	getVariant: vi.fn(),
-	updateCurrentUserSettings: vi.fn(),
+	updateUserSettings: vi.fn(),
 }));
 
 const daysAgo = (days: number) => new Date(Date.now() - days * 24 * 60 * 60 * 1000).toISOString();
@@ -23,6 +23,7 @@ const usersStore = reactive({
 		settings?: { userActivated?: boolean; dismissedCallouts?: Record<string, boolean> };
 	} | null,
 	isInstanceOwner: true,
+	updateUserSettings,
 	isCalloutDismissed: (callout: string) =>
 		usersStore.currentUser?.settings?.dismissedCallouts?.[callout] === true,
 	setCalloutDismissed: vi.fn((callout: string) => {
@@ -36,8 +37,6 @@ vi.mock('@n8n/composables/useTelemetry', () => ({ useTelemetry: () => ({ track }
 vi.mock('@/app/stores/posthog.store', () => ({ usePostHog: () => ({ getVariant }) }));
 vi.mock('@n8n/stores/users.store', () => ({ useUsersStore: () => usersStore }));
 vi.mock('@n8n/stores/settings.store', () => ({ useSettingsStore: () => settingsStore }));
-vi.mock('@n8n/stores/useRootStore', () => ({ useRootStore: () => ({ restApiContext: {} }) }));
-vi.mock('@n8n/rest-api-client/api/users', () => ({ updateCurrentUserSettings }));
 
 import { useForceFirstWorkflowStore } from './forceFirstWorkflow.store';
 
@@ -48,7 +47,7 @@ describe('forceFirstWorkflow store', () => {
 		setActivePinia(createPinia());
 		track.mockClear();
 		getVariant.mockReset();
-		updateCurrentUserSettings.mockReset();
+		updateUserSettings.mockReset();
 		usersStore.setCalloutDismissed.mockClear();
 		usersStore.currentUser = {
 			createdAt: daysAgo(1),
@@ -194,7 +193,7 @@ describe('forceFirstWorkflow store', () => {
 			expect(usersStore.setCalloutDismissed).toHaveBeenCalledWith(
 				FORCE_FIRST_WORKFLOW_FINISHED_CALLOUT,
 			);
-			expect(updateCurrentUserSettings).toHaveBeenCalledWith(expect.anything(), {
+			expect(updateUserSettings).toHaveBeenCalledWith({
 				dismissedCallouts: { [FORCE_FIRST_WORKFLOW_FINISHED_CALLOUT]: true },
 			});
 			expect(store.isFinished).toBe(true);
@@ -216,7 +215,7 @@ describe('forceFirstWorkflow store', () => {
 
 		it('keeps the local state when saving the settings fails', async () => {
 			getVariant.mockReturnValue(FORCE_FIRST_WORKFLOW_EXPERIMENT.variant);
-			updateCurrentUserSettings.mockRejectedValue(new Error('offline'));
+			updateUserSettings.mockRejectedValue(new Error('offline'));
 			const store = useForceFirstWorkflowStore();
 
 			await expect(store.skip('email')).resolves.toBeUndefined();
@@ -227,6 +226,10 @@ describe('forceFirstWorkflow store', () => {
 		it('stops the flow for a new user who has no settings yet', async () => {
 			getVariant.mockReturnValue(FORCE_FIRST_WORKFLOW_EXPERIMENT.variant);
 			usersStore.currentUser = { createdAt: daysAgo(1) };
+			// The users store keeps the settings that the server returns.
+			updateUserSettings.mockImplementation(async (settings) => {
+				if (usersStore.currentUser) usersStore.currentUser.settings = settings;
+			});
 			const store = useForceFirstWorkflowStore();
 			expect(store.shouldForceFlow).toBe(true);
 
@@ -234,6 +237,9 @@ describe('forceFirstWorkflow store', () => {
 
 			expect(store.isFinished).toBe(true);
 			expect(store.shouldForceFlow).toBe(false);
+			expect(usersStore.currentUser?.settings?.dismissedCallouts).toEqual({
+				[FORCE_FIRST_WORKFLOW_FINISHED_CALLOUT]: true,
+			});
 		});
 	});
 });

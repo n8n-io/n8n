@@ -1,9 +1,7 @@
 import { useTelemetry } from '@n8n/composables/useTelemetry';
-import { updateCurrentUserSettings } from '@n8n/rest-api-client/api/users';
 import { STORES } from '@n8n/stores';
 import { useSettingsStore } from '@n8n/stores/settings.store';
 import { useUsersStore } from '@n8n/stores/users.store';
-import { useRootStore } from '@n8n/stores/useRootStore';
 import { TELEMETRY_EVENT } from '@n8n/telemetry';
 import { defineStore } from 'pinia';
 import { computed, ref } from 'vue';
@@ -29,7 +27,6 @@ export const useForceFirstWorkflowStore = defineStore(
 	() => {
 		const posthogStore = usePostHog();
 		const telemetry = useTelemetry();
-		const rootStore = useRootStore();
 		const usersStore = useUsersStore();
 		const settingsStore = useSettingsStore();
 
@@ -111,8 +108,10 @@ export const useForceFirstWorkflowStore = defineStore(
 			isFinishedInSession.value = true;
 			usersStore.setCalloutDismissed(FORCE_FIRST_WORKFLOW_FINISHED_CALLOUT);
 
+			// The users store keeps the settings that the server returns. A new user has no settings
+			// until then, and a later callout save would otherwise send the list without this callout.
 			try {
-				await updateCurrentUserSettings(rootStore.restApiContext, {
+				await usersStore.updateUserSettings({
 					dismissedCallouts: {
 						...usersStore.currentUser?.settings?.dismissedCallouts,
 						[FORCE_FIRST_WORKFLOW_FINISHED_CALLOUT]: true,
