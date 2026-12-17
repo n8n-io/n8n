@@ -1545,6 +1545,21 @@ describe('run', () => {
 				},
 			);
 
+			it('runs a run with runInCurrentProcess in this process, under a lease', async () => {
+				const { data } = arrangeRunDeps();
+				data.configureAdditionalData = undefined;
+				data.runInCurrentProcess = true;
+				const enqueueExecution = vi.spyOn(runner, 'enqueueExecution');
+				const runMainProcess = vi.spyOn(runner, 'runMainProcess');
+
+				const executionId = await runner.run(data);
+
+				// The caller holds a queue slot, so a queued run could wait for that same slot.
+				expect(enqueueExecution).not.toHaveBeenCalled();
+				expect(runMainProcess).toHaveBeenCalledOnce();
+				expect(leases.acquire).toHaveBeenCalledExactlyOnceWith(executionId);
+			});
+
 			it('holds a lease for a run on this main until the run settles', async () => {
 				const { data } = arrangeRunDeps();
 				data.configureAdditionalData = vi.fn();

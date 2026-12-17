@@ -104,12 +104,19 @@ const MAX_STALLED_COUNT_RECHECK_JITTER_RATIO = 0.2;
  * Whether `WorkflowRunner.run` hands a v1 run to a queue worker instead of running it in this
  * process. A run with `configureAdditionalData` (a test run or an eval) stays in this process:
  * the hook is a closure over state in this process, and a queue job cannot carry it.
+ * A run with `runInCurrentProcess` stays too: its caller already holds a queue slot, for
+ * example an agent turn on a worker that calls a workflow tool, and waiting for another slot
+ * in the same queue can deadlock.
  */
 export function runsOnQueueWorker(
 	executionsConfig: Pick<ExecutionsConfig, 'mode'>,
-	data: Pick<IWorkflowExecutionDataProcess, 'configureAdditionalData'>,
+	data: Pick<IWorkflowExecutionDataProcess, 'configureAdditionalData' | 'runInCurrentProcess'>,
 ): boolean {
-	return executionsConfig.mode === 'queue' && data.configureAdditionalData === undefined;
+	return (
+		executionsConfig.mode === 'queue' &&
+		data.configureAdditionalData === undefined &&
+		data.runInCurrentProcess !== true
+	);
 }
 
 @Service()
