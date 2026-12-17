@@ -48,7 +48,8 @@ export type {
 	ResumeTargetResponse,
 } from './server';
 
-// The publisher stays internal: no host constructs or swaps one.
+// The publisher that ships events to the host stays internal: no host constructs or swaps one.
+// A host can add a local publisher, so the type of a publisher is public.
 export {
 	LIFECYCLE_EVENT_SUBSCRIPTION_KINDS,
 	MAX_LIFECYCLE_EVENTS_PER_BATCH,
@@ -60,6 +61,7 @@ export type {
 	LifecycleEventCallback,
 	LifecycleEvent,
 	LifecycleEventBatch,
+	LifecycleEventPublisher,
 	LifecycleEventSubscription,
 } from './lifecycle-events';
 
