@@ -36,7 +36,7 @@ export class AgentTestRunController {
 		@Param('agentId') agentId: string,
 	): Promise<AgentTestRunToolsResponse> {
 		await this.flagGate.assertEnabled(req.user);
-		return { tools: await this.simulationSessions.describeTools(agentId, projectId) };
+		return { tools: await this.simulationSessions.describeTools(agentId, projectId, req.user) };
 	}
 
 	/**

@@ -54,6 +54,10 @@ export const scopeInformation: Partial<Record<Scope, ScopeInformation>> = {
 		displayName: 'Connect to MCP server',
 		description: 'Connect an AI client to custom MCP servers of a project.',
 	},
+	'mcpServer:publish': {
+		displayName: 'Publish MCP server',
+		description: 'Publish the draft of custom MCP servers as a new version.',
+	},
 	'mcpServer:manage': {
 		displayName: 'Manage MCP servers',
 		description: 'Enable or disable custom MCP servers for the instance.',

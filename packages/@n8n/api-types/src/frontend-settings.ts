@@ -554,6 +554,13 @@ export type FrontendModuleSettings = {
 		 */
 		collectionsEnabled?: boolean;
 		/**
+		 * Whether the admin collections switch is on. Off by default on the
+		 * Enterprise plan, on for other plans.
+		 */
+		collectionsSwitchEnabled?: boolean;
+		/** Whether environment variables control the collections switch. */
+		collectionsManagedByEnv?: boolean;
+		/**
 		 * Whether the sandbox is on and has a connection, so agents can search
 		 * knowledge files and collections.
 		 */

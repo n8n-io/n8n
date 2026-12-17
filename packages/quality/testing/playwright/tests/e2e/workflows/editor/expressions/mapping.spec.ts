@@ -265,8 +265,10 @@ test.describe(
 			);
 		});
 
-		test.fixme('maps expressions to updated fields correctly', async ({ n8n }) => {
-			await n8n.start.fromImportedWorkflow('schedule-trigger-with-set-nodes.json');
+		test('maps expressions to updated fields correctly', async ({ n8n }) => {
+			const { workflowId } = await n8n.start.fromImportedWorkflow(
+				'schedule-trigger-with-set-nodes.json',
+			);
 			await n8n.canvas.openNode('Set');
 
 			await n8n.ndv.fillParameterInputByName('value', 'delete me');
@@ -274,6 +276,16 @@ test.describe(
 			await n8n.ndv.getParameterInputField('name').blur();
 
 			await n8n.ndv.fillParameterInputByName('value', 'fun');
+
+			// Wait for autosave before clearing the field. Otherwise, the previous value can
+			// reappear before the dropped expression (https://linear.app/n8n/issue/NODE-7136).
+			await expect
+				.poll(async () => {
+					const workflow = await n8n.api.workflows.getWorkflow(workflowId);
+					return workflow.nodes.find((node) => node.name === 'Set')?.parameters.assignments;
+				})
+				.toMatchObject({ assignments: [{ name: 'test', value: 'fun' }] });
+
 			await n8n.ndv.getParameterInputField('value').clear();
 
 			const countSchemaItem = n8n.ndv.inputPanel.getSchemaItemText('count');

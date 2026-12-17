@@ -1,10 +1,5 @@
 <script setup lang="ts">
-import type {
-	AgentConfigValidationIssue,
-	AgentModelGuardrailConfig,
-	AgentToolGuardrailConfig,
-	AgentToolGuardrailKind,
-} from '@n8n/api-types';
+import type { AgentConfigValidationIssue, AgentToolGuardrailKind } from '@n8n/api-types';
 import type { AgentHitlContext } from './agent-hitl.types';
 import { N8nCallout, N8nIcon } from '@n8n/design-system';
 import type { IconName } from '@n8n/design-system';
@@ -19,14 +14,14 @@ import { useAgentCapabilityIssueMessages } from '../composables/useAgentCapabili
 import { toolRefToNode } from '../composables/useAgentToolRefAdapter';
 import type { AgentJsonConfig, AgentJsonToolRef } from '../types';
 import {
-	configuredModelGuardrails,
-	configuredToolGuardrails,
+	configuredGuardrails,
 	guardrailDisplayName,
 	guardrailRefMatchesTool,
-	withModelGuardrails,
-	withToolGuardrails,
-	type GuardrailSavePayload,
-	type GuardrailTarget,
+	hasModelEvents,
+	hasToolEvents,
+	removeGuardrail as removeGuardrailFromConfig,
+	upsertGuardrail,
+	type UnifiedGuardrail,
 } from '../utils/guardrails';
 import AgentBudgetPanel from './AgentBudgetPanel.vue';
 import AgentChipButton from './AgentChipButton.vue';
@@ -67,18 +62,8 @@ const emit = defineEmits<{
 const i18n = useI18n();
 const nodeTypesStore = useNodeTypesStore();
 
-const guardrails = computed(() => configuredToolGuardrails(props.config));
-const modelGuardrails = computed(() => configuredModelGuardrails(props.config));
-
-type GuardrailChip =
-	| { config: AgentToolGuardrailConfig; target: 'tool' }
-	| { config: AgentModelGuardrailConfig; target: 'model' };
-
-/** All guardrails in one list, each tagged with its target. */
-const allGuardrails = computed((): GuardrailChip[] => [
-	...guardrails.value.map((config) => ({ config, target: 'tool' as const })),
-	...modelGuardrails.value.map((config) => ({ config, target: 'model' as const })),
-]);
+/** One entry per guardrail, pairing tool and model sides that share an id + kind. */
+const unifiedGuardrails = computed(() => configuredGuardrails(props.config));
 
 const { groupIssueMessages } = useAgentCapabilityIssueMessages(() => props.validationIssues);
 const guardrailIssueMessages = computed(() =>
@@ -87,10 +72,8 @@ const guardrailIssueMessages = computed(() =>
 
 const modalOpen = ref(false);
 /** The entry being edited, or null in create mode. */
-const editingGuardrail = ref<AgentToolGuardrailConfig | null>(null);
+const editingGuardrail = ref<UnifiedGuardrail | null>(null);
 const createKind = ref<AgentToolGuardrailKind>('keywords');
-/** Which array the modal saves into: tool-call or model-call guardrails. */
-const modalTarget = ref<GuardrailTarget>('tool');
 
 /** One icon per covered-tool kind on a guardrail chip. */
 interface GuardrailToolIconGroup {
@@ -110,7 +93,7 @@ interface GuardrailToolIconGroup {
  * behind a help mark. Refs that match no configured tool stay silent — the
  * invalid state from validation issues already names them.
  */
-function toolIconGroups(guardrail: AgentToolGuardrailConfig): GuardrailToolIconGroup[] {
+function toolIconGroups(guardrail: UnifiedGuardrail): GuardrailToolIconGroup[] {
 	if (!guardrail.tools) return [];
 	const groups = new Map<string, GuardrailToolIconGroup>();
 	const label = (tool: AgentJsonToolRef): string => {
@@ -156,7 +139,7 @@ function toolIconGroups(guardrail: AgentToolGuardrailConfig): GuardrailToolIconG
 }
 
 /** Text for the chip's tooltip: the tool count for a selection, "All tools" otherwise. */
-function scopeTitle(guardrail: AgentToolGuardrailConfig): string {
+function scopeTitle(guardrail: UnifiedGuardrail): string {
 	if (!guardrail.tools) return i18n.baseText('agents.builder.guardrails.chip.allTools');
 	const count = guardrail.tools.length;
 	return i18n.baseText('agents.builder.guardrails.chip.toolCount', {
@@ -168,86 +151,35 @@ function scopeTitle(guardrail: AgentToolGuardrailConfig): string {
 function onAddSelect(kind: AgentToolGuardrailKind) {
 	if (props.disabled) return;
 	createKind.value = kind;
-	modalTarget.value = 'tool';
 	editingGuardrail.value = null;
 	modalOpen.value = true;
 }
 
-function onOpenGuardrail(guardrail: AgentToolGuardrailConfig, target: GuardrailTarget = 'tool') {
+function onOpenGuardrail(guardrail: UnifiedGuardrail) {
 	if (props.disabled) return;
 	editingGuardrail.value = guardrail;
-	modalTarget.value = target;
 	modalOpen.value = true;
 }
 
-function onModalSave(payload: GuardrailSavePayload) {
+function onModalSave(guardrail: UnifiedGuardrail) {
 	const editing = editingGuardrail.value;
-	const originalTarget = modalTarget.value;
-	let tools = [...guardrails.value];
-	let main = [...modelGuardrails.value];
-	let toolsChanged = false;
-	let mainChanged = false;
-
-	// An edit that cleared its own side removes that entry. The other side,
-	// when checked, is a new entry.
-	if (editing && originalTarget === 'tool' && !payload.tool) {
-		tools = tools.filter((entry) => entry.id !== editing.id);
-		toolsChanged = true;
-	}
-	if (editing && originalTarget === 'model' && !payload.model) {
-		main = main.filter((entry) => entry.id !== editing.id);
-		mainChanged = true;
-	}
-	if (payload.tool) {
-		const tool = payload.tool;
-		const index = tools.findIndex((entry) => entry.id === tool.id);
-		tools = index === -1 ? [...tools, tool] : tools.map((entry, i) => (i === index ? tool : entry));
-		toolsChanged = true;
-	}
-	if (payload.model) {
-		const model = payload.model;
-		const index = main.findIndex((entry) => entry.id === model.id);
-		main = index === -1 ? [...main, model] : main.map((entry, i) => (i === index ? model : entry));
-		mainChanged = true;
-	}
-	if (!toolsChanged && !mainChanged) return;
-
-	// One emit: a second emit would read the config from before the first write.
-	emit('update:config', {
-		config: {
-			...props.config?.config,
-			guardrails: {
-				...props.config?.config?.guardrails,
-				...(toolsChanged ? { tools } : {}),
-				...(mainChanged ? { main } : {}),
-			},
-		},
-	});
-}
-
-function removeGuardrail(id: string, target: GuardrailTarget = 'tool') {
-	if (target === 'model') {
-		emit(
-			'update:config',
-			withModelGuardrails(
-				props.config,
-				modelGuardrails.value.filter((entry) => entry.id !== id),
-			),
-		);
-		return;
-	}
 	emit(
 		'update:config',
-		withToolGuardrails(
+		upsertGuardrail(
 			props.config,
-			guardrails.value.filter((entry) => entry.id !== id),
+			guardrail,
+			editing ? { id: editing.id, kind: editing.kind } : undefined,
 		),
 	);
 }
 
+function onRemoveGuardrail(guardrail: UnifiedGuardrail) {
+	if (props.disabled) return;
+	emit('update:config', removeGuardrailFromConfig(props.config, guardrail));
+}
+
 function onModalRemove() {
-	const id = editingGuardrail.value?.id;
-	if (id) removeGuardrail(id, modalTarget.value);
+	if (editingGuardrail.value) onRemoveGuardrail(editingGuardrail.value);
 }
 </script>
 
@@ -261,33 +193,37 @@ function onModalRemove() {
 			data-testid="agent-guardrails-disclosure"
 		>
 			<div :class="$style.chips" data-testid="agent-guardrails-chips">
-				<div v-for="entry in allGuardrails" :key="entry.config.id" :class="$style.chipGroup">
-					<AgentItemContextMenu
-						:disabled="disabled"
-						@remove="removeGuardrail(entry.config.id, entry.target)"
-					>
+				<div
+					v-for="entry in unifiedGuardrails"
+					:key="`${entry.id}:${entry.kind}:${hasToolEvents(entry.events) ? 't' : ''}${hasModelEvents(entry.events) ? 'm' : ''}`"
+					:class="$style.chipGroup"
+				>
+					<AgentItemContextMenu :disabled="disabled" @remove="onRemoveGuardrail(entry)">
 						<AgentChipButton
-							:invalid="(guardrailIssueMessages.get(entry.config.id) ?? []).length > 0"
-							:invalid-reasons="guardrailIssueMessages.get(entry.config.id) ?? []"
+							:invalid="(guardrailIssueMessages.get(entry.id) ?? []).length > 0"
+							:invalid-reasons="guardrailIssueMessages.get(entry.id) ?? []"
 							:disabled="disabled"
 							:data-testid="
-								entry.target === 'model' ? 'agent-model-guardrails-chip' : 'agent-guardrails-chip'
+								hasToolEvents(entry.events)
+									? 'agent-guardrails-chip'
+									: 'agent-model-guardrails-chip'
 							"
-							@click="onOpenGuardrail(entry.config, entry.target)"
+							@click="onOpenGuardrail(entry)"
 						>
 							<span :class="$style.chipLabel">
-								<span :class="$style.chipName">{{ guardrailDisplayName(entry.config, i18n) }}</span>
+								<span :class="$style.chipName">{{ guardrailDisplayName(entry, i18n) }}</span>
 								<span
 									:class="$style.chipMeta"
-									:title="entry.target === 'tool' ? scopeTitle(entry.config) : undefined"
+									:title="hasToolEvents(entry.events) ? scopeTitle(entry) : undefined"
 								>
-									<span aria-hidden="true">·</span>
-									<template v-if="entry.target === 'model'">
+									<template v-if="hasModelEvents(entry.events)">
+										<span aria-hidden="true">·</span>
 										{{ i18n.baseText('agents.builder.guardrails.chip.model') }}
 									</template>
-									<template v-else-if="entry.target === 'tool' && entry.config.tools">
+									<template v-if="hasToolEvents(entry.events) && entry.tools">
+										<span aria-hidden="true">·</span>
 										<span
-											v-for="group in toolIconGroups(entry.config)"
+											v-for="group in toolIconGroups(entry)"
 											:key="group.key"
 											:class="$style.toolIcon"
 											:title="group.title"
@@ -310,7 +246,8 @@ function onModalRemove() {
 											</span>
 										</span>
 									</template>
-									<template v-else>
+									<template v-else-if="hasToolEvents(entry.events)">
+										<span aria-hidden="true">·</span>
 										{{ i18n.baseText('agents.builder.guardrails.chip.allTools') }}
 									</template>
 								</span>
@@ -321,7 +258,7 @@ function onModalRemove() {
 
 				<AgentGuardrailAddMenu
 					test-id="agent-guardrails-add"
-					:icon-only="allGuardrails.length > 0"
+					:icon-only="unifiedGuardrails.length > 0"
 					:disabled="disabled"
 					@select="onAddSelect($event)"
 				/>
@@ -330,7 +267,7 @@ function onModalRemove() {
 
 		<!-- Saved guardrails stay inert while human review is off: no run applies them. -->
 		<N8nCallout
-			v-else-if="guardrails.length > 0"
+			v-else-if="unifiedGuardrails.length > 0"
 			theme="warning"
 			slim
 			data-testid="agent-guardrails-review-disabled"
@@ -361,7 +298,6 @@ function onModalRemove() {
 
 		<AgentGuardrailModal
 			:open="modalOpen"
-			:target="modalTarget"
 			:guardrail="editingGuardrail"
 			:kind="createKind"
 			:tools="tools"
@@ -369,7 +305,7 @@ function onModalRemove() {
 			:approval-context="approvalContext"
 			:project-id="projectId"
 			:agent-id="agentId"
-			:existing-ids="[...guardrails, ...modelGuardrails].map((guardrail) => guardrail.id)"
+			:existing-ids="unifiedGuardrails.map((guardrail) => guardrail.id)"
 			:disabled="disabled"
 			@update:open="modalOpen = $event"
 			@save="onModalSave"

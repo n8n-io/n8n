@@ -535,6 +535,79 @@ describe('SubAgentRunner', () => {
 		expect(await childAgent.stream.mock.calls[0][1]?.shouldPause?.()).toBe(true);
 	});
 
+	describe('input boundaries', () => {
+		const boundary = { messages: [], lastCreatedAt: 0, completing: true, canContinue: true };
+		const note = {
+			id: 'note-1',
+			createdAt: new Date(0),
+			role: 'user' as const,
+			content: [{ type: 'text' as const, text: 'Use the work account.' }],
+		};
+
+		it('acknowledges each input boundary so the child run goes on, and keeps added input out of the answer', async () => {
+			const acknowledge = vi.fn();
+			childAgent.stream.mockResolvedValue(
+				makeStreamResult([
+					{ type: 'input-boundary', acknowledge },
+					{ type: 'input', message: note },
+					...defaultStreamChunks,
+				]),
+			);
+			const onChunk = vi.fn();
+
+			const result = await runner.run(spawnRequest, {
+				parentAgentId,
+				projectId,
+				credentialProvider,
+				runType: 'production',
+				onChunk,
+			});
+
+			expect(acknowledge).toHaveBeenCalledTimes(1);
+			expect(onChunk.mock.calls.map(([chunk]: [StreamChunk]) => chunk.type)).toEqual([
+				'text-delta',
+				'finish',
+			]);
+			const finalizedRecord = agentExecutionService.finalizeExecution.mock.calls[0][1].record;
+			expect(finalizedRecord.assistantResponse).toBe('Child answer');
+			expect(result.result.messages).toEqual([
+				expect.objectContaining({ content: [{ type: 'text', text: 'Child answer' }] }),
+			]);
+		});
+
+		it("adds the runtime's pending input messages for the child thread at each input boundary", async () => {
+			const getPendingInputMessages = vi.fn(async () => [note]);
+			reconstructionService.reconstructFromResolvedSource.mockResolvedValue({
+				agent: childAgent as never,
+				toolRegistry: new Map(),
+				mcpServerAttributions: new Map(),
+				getPendingInputMessages,
+			});
+
+			const result = await runner.run(spawnRequest, {
+				parentAgentId,
+				projectId,
+				credentialProvider,
+				runType: 'production',
+			});
+
+			const onInputBoundary = childAgent.stream.mock.calls[0][1]?.onInputBoundary;
+			expect(await onInputBoundary?.(boundary)).toEqual([note]);
+			expect(getPendingInputMessages).toHaveBeenCalledWith(result.threadId, boundary);
+		});
+
+		it('sets no input boundary hook for a runtime without pending input messages', async () => {
+			await runner.run(spawnRequest, {
+				parentAgentId,
+				projectId,
+				credentialProvider,
+				runType: 'production',
+			});
+
+			expect(childAgent.stream.mock.calls[0][1]).not.toHaveProperty('onInputBoundary');
+		});
+	});
+
 	it('rebuilds the child through the shared reconstruction service and runs it with a fresh prompt', async () => {
 		agentExecutionService.startExecutionRecording.mockImplementation(
 			async (_params, startedAt) => ({
@@ -1403,6 +1476,68 @@ describe('SubAgentRunner', () => {
 					threadId: expect.any(String),
 					parentExecutionId: 'turn-1',
 				});
+			});
+
+			it('reports the run usage of the child to the instrumentation', async () => {
+				const onSubAgentUsage = vi.fn();
+				streamFinishing({
+					type: 'finish',
+					finishReason: 'stop',
+					model: 'anthropic/claude-haiku-5-5',
+					usage: finishUsage,
+				});
+
+				await runner.run(spawnRequest, { ...runContext(), instrumentation: { onSubAgentUsage } });
+
+				expect(onSubAgentUsage).toHaveBeenCalledTimes(1);
+				expect(onSubAgentUsage).toHaveBeenCalledWith({
+					subAgentId: 'agent-1',
+					subAgentName: 'Helper Agent',
+					mode: 'delegated',
+					model: 'anthropic/claude-haiku-5-5',
+					usage: finishUsage,
+				});
+			});
+
+			it('reports the run usage of a background child as background', async () => {
+				const onSubAgentUsage = vi.fn();
+				streamFinishing({ type: 'finish', finishReason: 'stop', usage: finishUsage });
+
+				await runner.run(spawnRequest, {
+					...runContext(),
+					backgroundJobId: 'job-1',
+					instrumentation: { onSubAgentUsage },
+				});
+
+				expect(onSubAgentUsage).toHaveBeenCalledWith(
+					expect.objectContaining({ mode: 'background', usage: finishUsage }),
+				);
+			});
+
+			it('reports the side calls of the child to the instrumentation, with their cost', async () => {
+				const onSubAgentUsage = vi.fn();
+				const sideCall = {
+					task: 'title' as const,
+					model: 'anthropic/claude-haiku-5-5',
+					usage: { promptTokens: 2000, completionTokens: 200, totalTokens: 2200 },
+					cost: 0.003,
+					reportId: 'report-1',
+				};
+
+				await runner.run(spawnRequest, { ...runContext(), instrumentation: { onSubAgentUsage } });
+				const options = childAgent.stream.mock.calls[0][1];
+				await options?.onSideCallUsage?.(sideCall);
+
+				expect(onSubAgentUsage).toHaveBeenCalledWith({
+					subAgentId: 'agent-1',
+					subAgentName: 'Helper Agent',
+					mode: 'delegated',
+					task: 'title',
+					model: 'anthropic/claude-haiku-5-5',
+					usage: { ...sideCall.usage, cost: 0.003 },
+					reportId: 'report-1',
+				});
+				expect(usageRelay.reportDelegatedSideCall).not.toHaveBeenCalled();
 			});
 
 			it('sets no side-call callback on a child without a parent link', async () => {

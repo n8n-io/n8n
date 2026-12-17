@@ -664,12 +664,22 @@ export function validateWorkflow(
 		// Check for potentially missing required parameters
 		for (const node of json.nodes) {
 			// HTTP Request should have a URL
-			if (isHttpRequestType(node.type)) {
-				if (!node.parameters?.url && !node.parameters?.requestUrl) {
+			const isHttpRequestTool = node.type === 'n8n-nodes-base.httpRequestTool';
+			if (isHttpRequestType(node.type) || isHttpRequestTool) {
+				const version =
+					typeof node.typeVersion === 'string'
+						? parseFloat(node.typeVersion)
+						: (node.typeVersion ?? 1);
+				const usesSplitUrl = isHttpRequestTool && version >= 4.6;
+				const hasRequiredUrl = usesSplitUrl
+					? Boolean(node.parameters?.baseUrl)
+					: Boolean(node.parameters?.url || node.parameters?.requestUrl);
+
+				if (!hasRequiredUrl) {
 					warnings.push(
 						new ValidationWarning(
 							'MISSING_PARAMETER',
-							`HTTP Request node '${node.name}' may be missing URL parameter`,
+							`HTTP Request node '${node.name}' may be missing ${usesSplitUrl ? 'Base URL' : 'URL'} parameter`,
 							node.name,
 						),
 					);

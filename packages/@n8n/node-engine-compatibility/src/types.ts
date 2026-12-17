@@ -217,3 +217,11 @@ export interface RunNodeParams {
 }
 
 export type V1Action = EngineResponse['actionResponses'][number]['action'];
+
+/** What the expressions of a node see, and the items it runs on. */
+export interface ExpressionContext {
+	execution: V1Execution;
+	source: Array<ISourceData | null>;
+	items: INodeExecutionData[][];
+	links: ItemLinks;
+}
