@@ -265,6 +265,7 @@ export class InstanceAiVerificationService {
 							isProviderExecuted: true,
 						},
 					},
+					toolChoice: { type: 'tool', toolName: 'web_search' },
 					prompt: 'Search the web once for n8n workflow automation and cite one result.',
 					maxRetries: 0,
 					abortSignal: AbortSignal.timeout(VERIFICATION_TIMEOUT_MS),

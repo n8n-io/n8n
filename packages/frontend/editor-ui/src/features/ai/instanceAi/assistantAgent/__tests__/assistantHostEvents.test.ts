@@ -95,6 +95,7 @@ describe('AssistantWebSources', () => {
 		expect(await findByRole('link', { name: 'example.net' })).toBeVisible();
 		const link = getByRole('link', { name: '<b>Docs</b>' });
 		expect(link).toHaveAttribute('href', 'https://example.org/docs');
+		expect(link).toHaveAttribute('target', '_blank');
 		expect(link).toHaveAttribute('rel', 'noopener noreferrer');
 		expect(getByRole('link', { name: 'example.net' })).toHaveAttribute(
 			'href',

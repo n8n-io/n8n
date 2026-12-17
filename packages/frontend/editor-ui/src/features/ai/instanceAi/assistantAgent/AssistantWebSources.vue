@@ -1,5 +1,5 @@
 <script lang="ts" setup>
-import { N8nAiActivityStepGroup } from '@n8n/design-system';
+import { N8nAiActivityStepGroup, N8nLink } from '@n8n/design-system';
 import { useI18n } from '@n8n/i18n';
 import { computed } from 'vue';
 
@@ -32,36 +32,39 @@ const groupLabel = computed(() => {
 		:class="$style.sources"
 		:label="groupLabel"
 	>
-		<a
+		<N8nLink
 			v-for="source in sources"
 			:key="source.url"
 			:class="{ [$style.step]: groupLabel }"
-			:href="source.url"
-			target="_blank"
+			:to="source.url"
+			theme="secondary"
+			new-window
 			rel="noopener noreferrer"
 		>
 			{{ source.label }}
-		</a>
+		</N8nLink>
 	</component>
 </template>
 
 <style module lang="scss">
 .sources {
+	--source-font-size: var(--n8n-markdown--font-size--base, var(--font-size--sm));
 	margin-top: var(--spacing--sm);
 
 	a {
 		display: block;
 		width: fit-content;
-		font-size: var(--n8n-markdown--font-size--base, var(--font-size--sm));
+		--font-size--sm: var(--source-font-size);
+		--link--color--secondary: var(--text-color--subtler);
+		--link--color--secondary--hover: var(--text-color--subtle);
+		font-size: var(--font-size--sm);
 		line-height: var(--line-height--lg);
 		overflow-wrap: anywhere;
-		color: var(--text-color--subtler);
+		text-underline-offset: 3px;
 
 		&:hover,
 		&:focus-visible {
-			color: var(--text-color--subtle);
-			text-decoration: underline 1px;
-			text-underline-offset: 3px;
+			--link--color--secondary: var(--text-color--subtle);
 		}
 	}
 }

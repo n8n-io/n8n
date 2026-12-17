@@ -412,6 +412,7 @@ describe('InstanceAiVerificationService', () => {
 			);
 			expect(generateTextMock).toHaveBeenCalledWith(
 				expect.objectContaining({
+					toolChoice: { type: 'tool', toolName: 'web_search' },
 					tools: {
 						web_search: expect.objectContaining({
 							id: 'anthropic.web_search_20250305',
@@ -430,6 +431,7 @@ describe('InstanceAiVerificationService', () => {
 			});
 			expect(generateTextMock).toHaveBeenCalledWith(
 				expect.objectContaining({
+					toolChoice: { type: 'tool', toolName: 'web_search' },
 					tools: {
 						web_search: expect.objectContaining({ type: 'provider', id: 'openai.web_search' }),
 					},
