@@ -516,7 +516,10 @@ export class AgentTurnExecutionService {
 	): Promise<boolean> {
 		if (state.executionError !== undefined) {
 			const { isAbortError } = await import('@n8n/agents');
-			if (!isAbortError(state.executionError)) return false;
+			// An interrupted turn reports the interrupt reason in place of its abort
+			// error, for the reply text only. It still ends as cancelled.
+			if (!isAbortError(state.executionError) && !isAgentExecutionInterrupted(state.executionError))
+				return false;
 		}
 		return (
 			turn.options.abortSignal?.aborted === true ||
