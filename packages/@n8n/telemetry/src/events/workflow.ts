@@ -367,17 +367,10 @@ export const WORKFLOW_TELEMETRY = defineTelemetryEvents({
 	CLARIFY_PUBLISHING_EXPOSED: {
 		name: 'Clarify publishing exposed',
 		description:
-			'A user in the clarify publishing experiment met the criteria of one of its two treatments. Fires at most once for each criteria in a page load. Fires for the control variant too, which meets the same criteria and sees no change. Use it as the exposure of the experiment, filtered by `criteria`.',
+			'A user in the clarify publishing experiment met the exposure criteria: the workflow in the editor can be published now, was never published, and had a successful full manual run by the user in this page load. Fires at most once in a page load, for every arm at the same moment: `control`, `variant-a` and `variant-b`. Use it as the exposure of the experiment. Only `variant-a` shows a change at that moment (the highlighted Publish button, the message next to it and the Publish workflow button on the success toast). `variant-b` shows Turn on, Turn off and On on every surface, whatever the state of the workflow, so its exposure does not depend on what the user sees.',
 		properties: z.object({
-			criteria: z
-				.enum(['first_publish', 'wording'])
-				.describe(
-					"'first_publish' = the workflow in the editor can be published now, was never published, and had a successful full manual run by the user in this page load. `variant-a` then highlights the Publish button, shows a message next to it, and adds a Publish workflow button to the success toast. Sent for `control` and `variant-a`. 'wording' = a surface with publish wording was shown, such as the workflows list or the editor header. `variant-b` shows Turn on, Turn off and On there. Sent for `control` and `variant-b`",
-				),
-			workflow_id: z
-				.string()
-				.optional()
-				.describe("The workflow that met the criteria. Sent for 'first_publish' only"),
+			criteria: z.enum(['first_publish']).describe("The exposure criteria. Always 'first_publish'"),
+			workflow_id: z.string().describe('The workflow that met the criteria'),
 			variant: clarifyPublishingVariant,
 			// eslint-disable-next-line @typescript-eslint/naming-convention -- PostHog feature property
 			'$feature/169_clarify_publishing': clarifyPublishingVariant,

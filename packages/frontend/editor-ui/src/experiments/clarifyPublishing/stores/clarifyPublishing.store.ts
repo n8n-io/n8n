@@ -15,13 +15,6 @@ type ExperimentVariant =
 	| typeof CLARIFY_PUBLISHING_EXPERIMENT.variantA
 	| typeof CLARIFY_PUBLISHING_EXPERIMENT.variantB;
 
-/**
- * The criteria of the two treatments:
- * - `first_publish`: the moment at which variant A shows its experience.
- * - `wording`: a surface shows the publish wording, which variant B replaces.
- */
-type ExposureCriteria = 'first_publish' | 'wording';
-
 /** Marks the success toast that can carry the "Publish workflow" button. */
 export const CLARIFY_PUBLISHING_TOAST_CLASS = 'clarify-publishing-toast';
 
@@ -61,14 +54,11 @@ export const useClarifyPublishingStore = defineStore(STORES.EXPERIMENT_CLARIFY_P
 	);
 
 	/**
-	 * Variant A and control need the first-publish state of a workflow: variant A to show the
-	 * experience, control to report its exposure at the same moment. Control shows no change.
+	 * Every arm needs the first-publish state of a workflow, because every arm reports its
+	 * exposure at that moment. Variant A also shows its experience from it. Variant B and
+	 * control only report the exposure: variant B always sees its wording.
 	 */
-	const needsFirstPublishState = computed(
-		() =>
-			experimentVariant.value === CLARIFY_PUBLISHING_EXPERIMENT.variantA ||
-			experimentVariant.value === CLARIFY_PUBLISHING_EXPERIMENT.control,
-	);
+	const needsFirstPublishState = computed(() => experimentVariant.value !== null);
 
 	/**
 	 * The workflow that the header shows as ready to publish right now (the same state that
@@ -192,10 +182,10 @@ export const useClarifyPublishingStore = defineStore(STORES.EXPERIMENT_CLARIFY_P
 		);
 	}
 
-	// One exposure for each criteria in a page load is enough for the analysis.
-	const exposedCriteria = new Set<ExposureCriteria>();
+	// One exposure in a page load is enough for the analysis.
+	let hasReportedExposure = false;
 
-	/** The workflow of the header, while it meets the criteria of the first-publish experience. */
+	/** The workflow of the header, while it meets the first-publish criteria. */
 	const firstPublishWorkflowId = computed(() => {
 		const workflowId = publishableWorkflowId.value;
 		return workflowId !== undefined && meetsFirstPublishCriteria(workflowId, true)
@@ -203,27 +193,16 @@ export const useClarifyPublishingStore = defineStore(STORES.EXPERIMENT_CLARIFY_P
 			: undefined;
 	});
 
-	const wordingShown = ref(false);
-
-	/** Called by each surface that shows the publish wording, in every arm. */
-	function reportWordingShown() {
-		wordingShown.value = true;
-	}
-
-	// The exposure of variant A. Control is the baseline: it reports the same moment.
-	// The watcher also covers criteria that were met before PostHog returned the variant.
+	// The exposure of the experiment, the same for every arm: the first publish of a workflow
+	// that meets the criteria. Variant B and control see no change at that moment, and variant B
+	// sees its wording whatever the state of the workflow. The watcher also covers criteria that
+	// were met before PostHog returned the variant.
 	watch(
 		[experimentVariant, firstPublishWorkflowId],
 		([variant, workflowId]) => {
-			if (workflowId === undefined || exposedCriteria.has('first_publish')) return;
-			if (
-				variant !== CLARIFY_PUBLISHING_EXPERIMENT.variantA &&
-				variant !== CLARIFY_PUBLISHING_EXPERIMENT.control
-			) {
-				return;
-			}
+			if (variant === null || workflowId === undefined || hasReportedExposure) return;
 
-			exposedCriteria.add('first_publish');
+			hasReportedExposure = true;
 			telemetry.track(
 				TELEMETRY_EVENT.WORKFLOW.CLARIFY_PUBLISHING_EXPOSED,
 				getExperimentTelemetryPayload(CLARIFY_PUBLISHING_EXPERIMENT, variant, {
@@ -235,33 +214,9 @@ export const useClarifyPublishingStore = defineStore(STORES.EXPERIMENT_CLARIFY_P
 		{ immediate: true },
 	);
 
-	// The exposure of variant B. Control is the baseline: it reports the same moment.
-	watch(
-		[experimentVariant, wordingShown],
-		([variant, shown]) => {
-			if (!shown || exposedCriteria.has('wording')) return;
-			if (
-				variant !== CLARIFY_PUBLISHING_EXPERIMENT.variantB &&
-				variant !== CLARIFY_PUBLISHING_EXPERIMENT.control
-			) {
-				return;
-			}
-
-			exposedCriteria.add('wording');
-			telemetry.track(
-				TELEMETRY_EVENT.WORKFLOW.CLARIFY_PUBLISHING_EXPOSED,
-				getExperimentTelemetryPayload(CLARIFY_PUBLISHING_EXPERIMENT, variant, {
-					criteria: 'wording',
-				}),
-			);
-		},
-		{ immediate: true },
-	);
-
 	return {
 		isVariantAEnabled,
 		needsFirstPublishState,
-		reportWordingShown,
 		trackToastPublishClick,
 		publishedBefore,
 		markPublished,

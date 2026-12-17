@@ -357,8 +357,8 @@ describe('clarifyPublishing store', () => {
 			store.recordSuccessfulManualExecution(workflowId);
 		};
 
-		it.each([['variant-a'], ['control']] as const)(
-			'reports the first-publish criteria once for %s, when the last condition is met',
+		it.each([['variant-a'], ['variant-b'], ['control']] as const)(
+			'reports the exposure once for %s, when the last condition of the first publish is met',
 			async (flag) => {
 				setFlag(flag);
 				const store = useClarifyPublishingStore();
@@ -385,8 +385,23 @@ describe('clarifyPublishing store', () => {
 			},
 		);
 
-		it.each([['variant-b'], [undefined], [true]] as const)(
-			'does not report the first-publish criteria for %s',
+		it.each([['variant-a'], ['variant-b'], ['control']] as const)(
+			'does not report the exposure for %s before the first publish criteria are met',
+			async (flag) => {
+				setFlag(flag);
+				const store = useClarifyPublishingStore();
+				store.setWorkflowPublishable('wf-1', true);
+				// The workflow was published before: it is not a first publish.
+				store.publishedBefore = { 'wf-1': true };
+				store.recordSuccessfulManualExecution('wf-1');
+				await nextTick();
+
+				expect(trackMock).not.toHaveBeenCalled();
+			},
+		);
+
+		it.each([[undefined], [true], ['other']] as const)(
+			'does not report the exposure outside the experiment (flag=%s)',
 			async (flag) => {
 				setFlag(flag);
 				meetFirstPublishCriteria(useClarifyPublishingStore(), 'wf-1');
@@ -396,63 +411,9 @@ describe('clarifyPublishing store', () => {
 			},
 		);
 
-		it.each([['variant-b'], ['control']] as const)(
-			'reports the wording criteria once for %s, when a surface shows the wording',
-			async (flag) => {
-				setFlag(flag);
-				const store = useClarifyPublishingStore();
-				await nextTick();
-				expect(trackMock).not.toHaveBeenCalled();
-
-				store.reportWordingShown();
-				await nextTick();
-				store.reportWordingShown();
-				await nextTick();
-
-				expect(trackMock).toHaveBeenCalledExactlyOnceWith(
-					TELEMETRY_EVENT.WORKFLOW.CLARIFY_PUBLISHING_EXPOSED,
-					{
-						criteria: 'wording',
-						variant: flag,
-						'$feature/169_clarify_publishing': flag,
-					},
-				);
-			},
-		);
-
-		it.each([['variant-a'], [undefined], [true]] as const)(
-			'does not report the wording criteria for %s',
-			async (flag) => {
-				setFlag(flag);
-				useClarifyPublishingStore().reportWordingShown();
-				await nextTick();
-
-				expect(trackMock).not.toHaveBeenCalled();
-			},
-		);
-
-		it('reports both criteria for control, which is the baseline of both variants', async () => {
-			setFlag('control');
-			const store = useClarifyPublishingStore();
-
-			store.reportWordingShown();
-			meetFirstPublishCriteria(store, 'wf-1');
-			await nextTick();
-
-			expect(trackMock).toHaveBeenCalledTimes(2);
-			expect(trackMock).toHaveBeenCalledWith(
-				TELEMETRY_EVENT.WORKFLOW.CLARIFY_PUBLISHING_EXPOSED,
-				expect.objectContaining({ criteria: 'first_publish', variant: 'control' }),
-			);
-			expect(trackMock).toHaveBeenCalledWith(
-				TELEMETRY_EVENT.WORKFLOW.CLARIFY_PUBLISHING_EXPOSED,
-				expect.objectContaining({ criteria: 'wording', variant: 'control' }),
-			);
-		});
-
 		it('reports criteria that were met before the flag loaded, once the variant arrives', async () => {
 			const store = useClarifyPublishingStore();
-			store.reportWordingShown();
+			meetFirstPublishCriteria(store, 'wf-1');
 			await nextTick();
 			expect(trackMock).not.toHaveBeenCalled();
 
@@ -462,7 +423,8 @@ describe('clarifyPublishing store', () => {
 			expect(trackMock).toHaveBeenCalledExactlyOnceWith(
 				TELEMETRY_EVENT.WORKFLOW.CLARIFY_PUBLISHING_EXPOSED,
 				{
-					criteria: 'wording',
+					criteria: 'first_publish',
+					workflow_id: 'wf-1',
 					variant: 'variant-b',
 					'$feature/169_clarify_publishing': 'variant-b',
 				},

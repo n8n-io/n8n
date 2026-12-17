@@ -3192,8 +3192,8 @@ describe('WorkflowHeaderDraftPublishActions', () => {
 			expectNudgeHidden(renderComponent());
 		});
 
-		// Control reports its exposure at the same moment as variant-a, so it needs the same answer.
-		it.each([['variant-a'], ['control']])(
+		// Every arm reports its exposure at the first publish, so every arm needs the same answer.
+		it.each([['variant-a'], ['variant-b'], ['control']])(
 			'reads the publish history of an unpublished workflow for %s',
 			(flag) => {
 				clarifyPublishingStore.publishedBefore = {};
@@ -3206,10 +3206,10 @@ describe('WorkflowHeaderDraftPublishActions', () => {
 			},
 		);
 
-		it.each([['variant-b'], [undefined]])('does not read the publish history for %s', (flag) => {
+		it('does not read the publish history outside the experiment', () => {
 			clarifyPublishingStore.publishedBefore = {};
 			const load = vi.spyOn(clarifyPublishingStore, 'loadPublishHistory').mockResolvedValue();
-			setFlag(flag);
+			setFlag(undefined);
 
 			renderComponent();
 

@@ -106,8 +106,6 @@ const VARIANT_B_WORDING: Partial<Record<BaseTextKey, BaseTextKey>> = {
 export function useClarifyPublishingI18n(): ReturnType<typeof useI18n> {
 	const i18n = useI18n();
 	const clarifyPublishingStore = useClarifyPublishingStore();
-	// Each caller is a surface that shows the wording. The store reports the exposure from it.
-	clarifyPublishingStore.reportWordingShown();
 
 	const baseText: typeof i18n.baseText = (key, options) => {
 		const variantKey = clarifyPublishingStore.isVariantBEnabled
