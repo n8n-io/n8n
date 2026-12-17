@@ -1447,8 +1447,8 @@ describe('CredentialsService', () => {
 	});
 
 	describe('hasNoData', () => {
-		const ollamaCredential = mock<CredentialsEntity>({ id: 'ollama-1', type: 'ollamaApi' });
-		const credentials = mock<Credentials>({ id: ollamaCredential.id });
+		const credential = mock<CredentialsEntity>({ id: 'credential-1', type: 'ollamaApi' });
+		const credentials = mock<Credentials>({ id: credential.id });
 
 		// Required but has a default, like Ollama's base URL; the editor only stores values that
 		// differ from the default, so a credential left untouched is stored as `{}`.
@@ -1473,22 +1473,7 @@ describe('CredentialsService', () => {
 			vi.spyOn(Credentials.prototype, 'getData').mockResolvedValueOnce({});
 			credentialsHelper.getCredentialsProperties.mockReturnValue(ollamaProperties);
 
-			await expect(service.hasNoData(ollamaCredential)).resolves.toBe(false);
-		});
-
-		it('still counts a credential as needing setup when no field has a usable default', async () => {
-			vi.spyOn(Credentials.prototype, 'getData').mockResolvedValueOnce({});
-			credentialsHelper.getCredentialsProperties.mockReturnValue([
-				{
-					displayName: 'API Key',
-					name: 'apiKey',
-					type: 'string',
-					required: true,
-					default: '',
-				},
-			]);
-
-			await expect(service.hasNoData(ollamaCredential)).resolves.toBe(true);
+			await expect(service.hasNoData(credential)).resolves.toBe(false);
 		});
 
 		it('still counts a credential as needing setup when only one required field has a default', async () => {
@@ -1500,7 +1485,7 @@ describe('CredentialsService', () => {
 				{ displayName: 'Port', name: 'port', type: 'number', required: true, default: 21 },
 			]);
 
-			await expect(service.hasNoData(ollamaCredential)).resolves.toBe(true);
+			await expect(service.hasNoData(credential)).resolves.toBe(true);
 		});
 
 		it('does not count a required field that an admin overwrite fills in', async () => {
@@ -1528,7 +1513,7 @@ describe('CredentialsService', () => {
 				consumerSecret: 'overwritten-secret',
 			});
 
-			await expect(service.hasNoData(ollamaCredential)).resolves.toBe(false);
+			await expect(service.hasNoData(credential)).resolves.toBe(false);
 		});
 
 		it('counts a credential bound to a removed managed app as needing setup, instead of failing the caller', async () => {
@@ -1538,7 +1523,7 @@ describe('CredentialsService', () => {
 				throw new ManagedAppUnavailableError('Reconnect the credential to continue.');
 			});
 
-			await expect(service.hasNoData(ollamaCredential)).resolves.toBe(true);
+			await expect(service.hasNoData(credential)).resolves.toBe(true);
 		});
 
 		it('does not count a credential as needing setup for a required field a form would not show', async () => {
@@ -1555,16 +1540,31 @@ describe('CredentialsService', () => {
 				},
 			]);
 
-			await expect(service.hasNoData(ollamaCredential)).resolves.toBe(false);
+			await expect(service.hasNoData(credential)).resolves.toBe(false);
+		});
+
+		it('counts a credential with no required field as needing setup when nothing is stored', async () => {
+			vi.spyOn(Credentials.prototype, 'getData').mockResolvedValueOnce({});
+			credentialsHelper.getCredentialsProperties.mockReturnValue([
+				{
+					displayName: 'Server',
+					name: 'server',
+					type: 'string',
+					default: 'https://api.github.com',
+				},
+				{ displayName: 'Access Token', name: 'accessToken', type: 'string', default: '' },
+			]);
+
+			await expect(service.hasNoData(credential)).resolves.toBe(true);
 		});
 
 		it('judges the stored data alone when the credential type is no longer installed', async () => {
 			vi.spyOn(Credentials.prototype, 'getData').mockResolvedValueOnce({ apiKey: 'secret' });
 			credentialsHelper.getCredentialsProperties.mockImplementation(() => {
-				throw new UnrecognizedCredentialTypeError(ollamaCredential.type);
+				throw new UnrecognizedCredentialTypeError(credential.type);
 			});
 
-			await expect(service.hasNoData(ollamaCredential)).resolves.toBe(false);
+			await expect(service.hasNoData(credential)).resolves.toBe(false);
 		});
 
 		it('counts unreadable data as empty, as the credentials list shows it', async () => {
@@ -1574,7 +1574,7 @@ describe('CredentialsService', () => {
 			);
 			vi.spyOn(Credentials.prototype, 'getData').mockRejectedValueOnce(decryptionError);
 
-			await expect(service.hasNoData(ollamaCredential)).resolves.toBe(true);
+			await expect(service.hasNoData(credential)).resolves.toBe(true);
 		});
 
 		it('counts data that is not an object as empty, instead of failing the caller', async () => {
@@ -1583,7 +1583,7 @@ describe('CredentialsService', () => {
 				null as unknown as ICredentialDataDecryptedObject,
 			);
 
-			await expect(service.hasNoData(ollamaCredential)).resolves.toBe(true);
+			await expect(service.hasNoData(credential)).resolves.toBe(true);
 		});
 
 		it('rethrows an error other than unreadable data', async () => {
@@ -1591,7 +1591,7 @@ describe('CredentialsService', () => {
 				new Error('connection lost'),
 			);
 
-			await expect(service.hasNoData(ollamaCredential)).rejects.toThrow('connection lost');
+			await expect(service.hasNoData(credential)).rejects.toThrow('connection lost');
 		});
 	});
 

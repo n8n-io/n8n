@@ -265,6 +265,10 @@ function parseAcceptedStatusCodes(raw: unknown): number[] | undefined {
 	return codes.length > 0 ? codes : undefined;
 }
 
+function isUnsetValue(value: unknown) {
+	return value === undefined || value === null || value === '';
+}
+
 @Service()
 export class CredentialsService {
 	constructor(
@@ -1153,11 +1157,7 @@ export class CredentialsService {
 	/**
 	 * True when a credential has no data to connect with. Unreadable or malformed data counts as
 	 * empty; the error is not reported here, because a caller such as the "Won't execute" filter
-	 * would report it again on every request. A required field's own default is filled in first,
-	 * the way a run does (`CredentialsHelper.applyDefaultsAndOverwrites`), so a credential left at
-	 * its defaults, such as Ollama's default base URL with no API key, does not count as empty. An
-	 * optional field's default, such as GitHub's public server URL, is cosmetic and is left alone,
-	 * so it cannot make an unset credential look filled.
+	 * would report it again on every request.
 	 */
 	async hasNoData(credential: CredentialsEntity): Promise<boolean> {
 		let data: ICredentialDataDecryptedObject;
@@ -1181,10 +1181,10 @@ export class CredentialsService {
 		}
 
 		// Overwrites are never stored in the DB, and the editor strips them before saving; a run
-		// fills them in with `applyOverwrite`, the same way `applyDefaultsAndOverwrites` does.
-		let withOverwrites: ICredentialDataDecryptedObject;
+		// fills them in, the same way `CredentialsHelper.applyDefaultsAndOverwrites` does.
+		let filled: ICredentialDataDecryptedObject;
 		try {
-			withOverwrites = this.credentialsOverwrites.applyOverwrite(credential.type, data);
+			filled = this.credentialsOverwrites.applyOverwrite(credential.type, data);
 		} catch (error) {
 			// Bound to a managed app the overwrites no longer hold: a run fails too, until the
 			// credential is reconnected.
@@ -1192,29 +1192,25 @@ export class CredentialsService {
 			throw error;
 		}
 
-		const withRequiredDefaults = { ...withOverwrites };
-		for (const property of properties) {
-			if (!property.required) continue;
-			const value = withRequiredDefaults[property.name];
-			const isUnset = value === undefined || value === null || value === '';
-			const hasDefault =
-				property.default !== undefined && property.default !== null && property.default !== '';
-			if (isUnset && hasDefault) {
-				withRequiredDefaults[property.name] = property.default as CredentialInformation;
+		// Fill in only a required field's own default, as a run would, so a credential left at
+		// its defaults (Ollama's base URL) does not look empty. Most types mark no field required,
+		// so the emptiness test below is their only check: filling an optional default, such as
+		// GitHub's public server URL, would make an unset credential look filled.
+		const required = properties.filter((property) => property.required);
+		for (const property of required) {
+			if (isUnsetValue(filled[property.name]) && !isUnsetValue(property.default)) {
+				filled[property.name] = property.default as CredentialInformation;
 			}
 		}
 
-		// A single filled-in required field is not enough: every required field a form would
-		// still show must have a value too, or a credential such as FTP's, with its port defaulted
-		// but no host, would wrongly look ready to connect with.
-		const hasUnmetRequiredField = properties.some((property) => {
-			if (!property.required) return false;
-			const value = withRequiredDefaults[property.name];
-			const isUnset = value === undefined || value === null || value === '';
-			return isUnset && displayParameter(withRequiredDefaults, property, null, null);
-		});
+		// One filled-in default is not enough: every required field a form would still show needs
+		// a value, or FTP's defaulted port with no host would look ready to connect with.
+		const hasUnmetRequiredField = required.some(
+			(property) =>
+				isUnsetValue(filled[property.name]) && displayParameter(filled, property, null, null),
+		);
 
-		return hasUnmetRequiredField || isCredentialDataEmpty(withRequiredDefaults);
+		return hasUnmetRequiredField || isCredentialDataEmpty(filled);
 	}
 
 	async updateDescription(
