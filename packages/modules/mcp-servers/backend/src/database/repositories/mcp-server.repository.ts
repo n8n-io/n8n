@@ -14,6 +14,7 @@ import { v7 as uuidv7 } from 'uuid';
 import { McpServerDraftChangedError } from '../../errors/mcp-server-draft-changed.error';
 import { McpServerUrlReservedError } from '../../errors/mcp-server-url-reserved.error';
 import { McpServerUrlTakenError } from '../../errors/mcp-server-url-taken.error';
+import { diffCapabilities } from '../../utils/mcp-server-changeset';
 import { McpServerPublishEvent } from '../entities/mcp-server-publish-event.entity';
 import { McpServerReservedSlug } from '../entities/mcp-server-reserved-slug.entity';
 import { McpServerTool } from '../entities/mcp-server-tool.entity';
@@ -39,6 +40,7 @@ export type McpServerRecord = {
 	deletedAt: Date | null;
 	draftVersionId: string;
 	publishedVersionId: string | null;
+	hasPendingChanges: boolean;
 	previewAccess: McpServerPreviewAccess;
 	pointer: McpServerPointer;
 	versionId: string;
@@ -100,6 +102,7 @@ function toRecord(
 		deletedAt: server.deletedAt,
 		draftVersionId: server.draftVersionId,
 		publishedVersionId: server.publishedVersionId,
+		hasPendingChanges: server.draftVersionId !== server.publishedVersionId,
 		previewAccess: server.previewAccess,
 		pointer,
 		versionId: version.id,
@@ -241,6 +244,27 @@ export class McpServerRepository {
 		return record ?? null;
 	}
 
+	/** A share link can use the draft slug or the last live slug if the draft has a new URL. */
+	async hasUnpublishedSlug(slug: string): Promise<boolean> {
+		const query = this.table.manager.createQueryBuilder(McpServer, 'server');
+		const lastPublished = query
+			.subQuery()
+			.select('live.id')
+			.from(McpServerVersion, 'live')
+			.where('live.serverId = server.id AND live.number IS NOT NULL')
+			.orderBy('live.number', 'DESC')
+			.limit(1)
+			.getQuery();
+		return await query
+			.innerJoin(McpServerVersion, 'version', 'version.serverId = server.id')
+			.where(
+				'version.slug = :slug AND server.deletedAt IS NULL AND server.publishedVersionId IS NULL',
+				{ slug },
+			)
+			.andWhere(`(version.id = server.draftVersionId OR version.id = ${lastPublished})`)
+			.getExists();
+	}
+
 	/** The server with the fields of its published version. `null` when it is not published. */
 	async findPublishedInProject(
 		projectId: string,
@@ -335,6 +359,17 @@ export class McpServerRepository {
 				name: version.name,
 				slug: version.slug,
 				description: version.description,
+				updatedAt: new Date(),
+			},
+		);
+	}
+
+	async clearPublished(serverId: string, ctx: OperationContext): Promise<void> {
+		await this.table.managerFor(ctx).update(
+			McpServer,
+			{ id: serverId },
+			{
+				publishedVersionId: null,
 				updatedAt: new Date(),
 			},
 		);
@@ -453,11 +488,41 @@ export class McpServerRepository {
 			.managerFor(ctx)
 			.findBy(McpServerVersion, { id: In([...new Set([...versionIds, ...publishedIds])]) });
 		const byId = new Map(versions.map((version) => [version.id, version]));
-		return servers.flatMap((server) => {
+		// A revert writes a new draft with the same contents. Compare tools only if the
+		// version ids differ and all the server fields match. Batch the reads for the list.
+		const compare: Array<{ draft: McpServerRecord; published: McpServerVersion }> = [];
+		const records = servers.flatMap((server) => {
 			const version = byId.get(pointerOf(server, pointer) ?? '');
+			if (!version) return [];
 			const published = byId.get(server.publishedVersionId ?? '');
-			return version ? [toRecord(server, pointer, version, published)] : [];
+			const record = toRecord(server, pointer, version, published);
+			if (
+				published &&
+				version.id !== published.id &&
+				version.slug === published.slug &&
+				version.name === published.name &&
+				version.description === published.description
+			) {
+				compare.push({ draft: record, published });
+			}
+			return [record];
 		});
+		if (compare.length === 0) return records;
+
+		const ids = compare.flatMap(({ draft, published }) => [draft.versionId, published.id]);
+		const tools = await this.table.managerFor(ctx).findBy(McpServerTool, { versionId: In(ids) });
+		const byVersion = new Map<string, McpServerTool[]>();
+		for (const tool of tools) {
+			const group = byVersion.get(tool.versionId) ?? [];
+			group.push(tool);
+			byVersion.set(tool.versionId, group);
+		}
+		for (const { draft, published } of compare) {
+			draft.hasPendingChanges =
+				diffCapabilities(byVersion.get(draft.versionId) ?? [], byVersion.get(published.id) ?? [])
+					.length > 0;
+		}
+		return records;
 	}
 
 	private async slugStatusIn(

@@ -66,13 +66,10 @@ function setup() {
 			: undefined,
 	}));
 	resources.serverUrl.mockImplementation(({ slug }) => `https://n8n.test/mcp-servers/${slug}`);
-	resources.publishedUrl.mockImplementation(({ publishedSlug }) =>
-		publishedSlug === null ? null : `https://n8n.test/mcp-servers/${publishedSlug}`,
-	);
 	resources.previewUrl.mockImplementation(
 		({ slug }) => `https://n8n.test/mcp-servers/${slug}/preview`,
 	);
-	resources.urlsOf.mockImplementation(({ slug, publishedSlug }) => [
+	resources.urlsOf.mockImplementation(async ({ slug, publishedSlug }) => [
 		...(publishedSlug === null ? [] : [`https://n8n.test/mcp-servers/${publishedSlug}`]),
 		`https://n8n.test/mcp-servers/${slug}/preview`,
 	]);
