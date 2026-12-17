@@ -1,0 +1,20 @@
+packages/frontend/editor-ui/src/features/agents/__tests__/AgentAdvancedPanel.test.ts
+  h_23d60aac2fe72e 957-1018
+packages/frontend/editor-ui/src/features/agents/__tests__/AgentWebSearchSection.test.ts
+  h_23d60aac2fe72e 714-735
+packages/frontend/editor-ui/src/features/agents/components/AgentAdvancedPanel.vue
+  h_23d60aac2fe72e 22,260-265
+packages/frontend/editor-ui/src/features/agents/components/AgentWebSearchSection.vue
+  h_23d60aac2fe72e 92-97,110,140,175,228,257,290,305,375,400,422
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "095ffc505ed0a7447781bd8e30658f4175f180f3",
+  "prompts": {},
+  "humans": {
+    "h_23d60aac2fe72e": {
+      "author": "Michael Drury <michael.drury@n8n.io>"
+    }
+  }
+}

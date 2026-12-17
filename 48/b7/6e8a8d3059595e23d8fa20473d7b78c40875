@@ -1,0 +1,1997 @@
+packages/cli/src/events/relays/log-streaming.event-relay.ts
+  s_56e5503c2c98a0::t_11d0477380ad24 139,379-385,394,400-405,408-413,423,432,443,452,457-469,471-477,480-486,496,500-506,515,522-527,584,595,608,619,632,643,673,684,828,841,854,866,934,943-947,953-958,961-966,1161-1166,1169-1174,1200,1217,1228,1232-1238,1307,1321,1387,1405,1435,1450,1464,1482,1727,1739,1754,1767,1929,1931-1935,2007,2011-2017,2039,2043-2049,2284,2300,2315,2485,2498,2514,2528,2542,2554,2570,2584,2601,2616,2632,2646,2661,2674,2687,2698
+packages/cli/src/modules/agents/system-agents/system-agent.types.ts
+  s_56e5503c2c98a0::t_11d0477380ad24 22,24-25,56-61,158,565-572,643-647
+packages/cli/src/workflows/callable/__tests__/callable-workflow-loader.service.test.ts
+  s_56e5503c2c98a0::t_11d0477380ad24 3,166,169,174
+packages/frontend/@n8n/design-system/src/components/N8nCallout/Callout.stories.ts
+  s_56e5503c2c98a0::t_11d0477380ad24 119-143
+packages/frontend/editor-ui/src/features/agents/agents-design-language.md
+  s_56e5503c2c98a0::t_11d0477380ad24 737-755
+packages/@n8n/db/src/migrations/common/1797414509393-RepairKnowledgeFileNames.ts
+  s_56e5503c2c98a0::t_11d0477380ad24 1-64
+packages/frontend/editor-ui/src/features/agents/composables/useAgentMcpDiscovery.test.ts
+  s_56e5503c2c98a0::t_11d0477380ad24 174,216,226-241
+packages/frontend/editor-ui/src/features/settings/context/views/SettingsSkillsView.vue
+  s_56e5503c2c98a0::t_11d0477380ad24 48,55,306-308,340-346,515-520,544-559,1557,1588-1589,1593,1596,1605-1606,1609-1610,1612,1615-1616,1625-1626,1630,1633,1642-1643,1648,1650-1651
+packages/frontend/editor-ui/src/features/workflows/canvas/components/elements/nodes/render-types/parts/CanvasNodeRestrictionHint.vue
+  s_56e5503c2c98a0::t_11d0477380ad24 1-32
+packages/@n8n/n8n-node-codegen/src/__tests__/resolve-operations.test.ts
+  s_56e5503c2c98a0::t_11d0477380ad24 2,100-119,213-255,320-322,327,336
+packages/nodes-base/nodes/Microsoft/Outlook/__schema__/v2.0.0/event/create.json
+  s_56e5503c2c98a0::t_11d0477380ad24 188-190
+packages/cli/test/migration/1797443973155-add-mcp-server-versions.test.ts
+  s_56e5503c2c98a0::t_11d0477380ad24 1-493
+packages/modules/promotions/frontend/src/composables/useInstanceProtection.ts
+  s_56e5503c2c98a0::t_11d0477380ad24 33-34,36-37
+packages/@n8n/node-engine-compatibility/src/index.ts
+  s_56e5503c2c98a0::t_11d0477380ad24 24
+packages/frontend/editor-ui/src/app/plugins/sentry.ts
+  s_56e5503c2c98a0::t_11d0477380ad24 3,6-36,62,65-240,242-256,258-270,272-274,276-277,283-300,303,305,309,317-321,323,329
+packages/cli/src/public-api/v1/controllers/__tests__/execution-limits.public.controller.test.ts
+  s_56e5503c2c98a0::t_11d0477380ad24 329,342,346,351,372,389
+packages/cli/src/modules/agents/agent-service-account.service.ts
+  s_56e5503c2c98a0::t_11d0477380ad24 1,63,118
+packages/modules/mcp-servers/backend/src/index.ts
+  s_56e5503c2c98a0::t_11d0477380ad24 13-16
+packages/@n8n/ai-utilities/src/model-usage/__tests__/model-usage.test.ts
+  s_56e5503c2c98a0::t_11d0477380ad24 1-6,22,126,135,301-306,398-400,423-431,441-447
+packages/modules/mcp-servers/backend/src/__tests__/mcp-server-tools.service.test.ts
+  s_56e5503c2c98a0::t_11d0477380ad24 3,10-13,25,29-38,48-49,68,187-188,191,214,230-231,234,268,317,326-328,331,349,359-367,391-399,428-436,439-440,466,484,493-501,503-504,518,528-530,532-534,559,575-589,592,619,642-653,656-657,664,685-696,699-700,709-711,713,732-743,746-747,756,779,797-806,843,870-876,881-882,884,887,889,891,894,901,904,909,912,917,920,929,938-945,968,985,998-999,1002,1039,1072-1073,1076,1126,1142-1143,1146,1168,1193-1195,1199,1222,1282,1325-1333,1335-1338,1359-1360,1385,1417-1418,1450,1489,1501-1503,1544,1569-1581,1584-1585,1608,1622-1623,1626,1632,1643,1648,1674-1676,1689,1696,1759,1779,1805,1811-1812,1843,1860,1881,1884,1902,1918,1921,1937-1966
+packages/modules/mcp-servers/frontend/src/components/McpNodeToolModal.test.ts
+  s_56e5503c2c98a0::t_11d0477380ad24 243
+packages/frontend/editor-ui/src/features/credentials/composables/useCredentialOAuth.ts
+  s_56e5503c2c98a0::t_11d0477380ad24 48-49,464-469
+packages/@n8n/backend-services/src/services/installed-type-restrictions-proxy.service.ts
+  s_56e5503c2c98a0::t_11d0477380ad24 8,22
+packages/frontend/editor-ui/src/experiments/clarifyPublishing/composables/useClarifyPublishingHeader.ts
+  s_56e5503c2c98a0::t_11d0477380ad24 1-80
+packages/@n8n/ai-gym-ts/src/providers/linear/__tests__/mcp.test.ts
+  s_56e5503c2c98a0::t_11d0477380ad24 296
+packages/cli/src/modules/agents/cloud-browser/__tests__/cloud-browser-tools.test.ts
+  s_56e5503c2c98a0::t_11d0477380ad24 3,6,11-21,29-36,141-149,162,173,183,187,196,206-208,308-311,340-824,1107-1364,1772-1879,1923-1950
+packages/frontend/editor-ui/src/app/plugins/sentry.test.ts
+  s_56e5503c2c98a0::t_11d0477380ad24 1-8,10-11,13-30,33-530,532,538-633,652,654-655,658,660-661,674-678,681-814
+packages/modules/roles/frontend/README.md
+  s_56e5503c2c98a0::t_11d0477380ad24 48-49,53-54
+packages/modules/execution-limits/frontend/src/views/ExecutionLimitsView.test.ts
+  s_56e5503c2c98a0::t_11d0477380ad24 47
+packages/modules/mcp-servers/backend/src/errors/mcp-server-publish-stale.error.ts
+  s_56e5503c2c98a0::t_11d0477380ad24 1-13
+packages/nodes-base/nodes/Microsoft/Outlook/__schema__/v2.1.0/draft/create.json
+  s_56e5503c2c98a0::t_11d0477380ad24 1-167
+packages/frontend/editor-ui/src/features/ai/instanceAi/__tests__/instanceAiModelCatalog.test.ts
+  s_56e5503c2c98a0::t_11d0477380ad24 41-77,80-85
+packages/nodes-base/nodes/Microsoft/Outlook/__schema__/v2.2.0/event/create.json
+  s_56e5503c2c98a0::t_11d0477380ad24 1-205
+packages/cli/src/public-api/public-api-controller.registry.ts
+  s_56e5503c2c98a0::t_11d0477380ad24 2,450,454
+packages/frontend/editor-ui/src/features/agents/constants.ts
+  s_56e5503c2c98a0::t_11d0477380ad24 36
+packages/cli/src/modules/community-packages/__tests__/community-packages.controller.test.ts
+  s_56e5503c2c98a0::t_11d0477380ad24 14-15,37,49,151-152
+packages/cli/src/license/license.controller.ts
+  s_56e5503c2c98a0::t_11d0477380ad24 4,24-26
+packages/@n8n/api-types/src/dto/execution-limits/__tests__/execution-limit-policy.dto.test.ts
+  s_56e5503c2c98a0::t_11d0477380ad24 8,237-264,268-279
+packages/cli/src/modules/mcp-servers/file.adapter.ts
+  s_56e5503c2c98a0::t_11d0477380ad24 1-130
+.github/scripts/docker/base-image-rebuild.mjs
+  s_56e5503c2c98a0::t_11d0477380ad24 3-4,6-8,17,38,42,50-51,70-71,74,76,80,88,107-139,142,152-154,159-160,163,185,218-220,225-228,266-268,282-283,286-289,292-293,297-301,309-310,325,341,355,533
+packages/frontend/editor-ui/src/features/settings/usage/views/SettingsUsageAndPlan.test.ts
+  s_56e5503c2c98a0::t_11d0477380ad24 652-750
+packages/modules/mcp-servers/backend/src/AGENTS.md
+  s_56e5503c2c98a0::t_11d0477380ad24 11,88,127
+packages/@n8n/api-types/src/dto/execution-limits/execution-limit-policy.dto.ts
+  s_56e5503c2c98a0::t_11d0477380ad24 8,92,94-95,100-105,107-111
+packages/frontend/editor-ui/src/features/agents/__tests__/AgentKnowledgeFileViewerModal.test.ts
+  s_56e5503c2c98a0::t_11d0477380ad24 1-113
+packages/modules/mcp-servers/backend/src/services/mcp-server-connection-recorder.service.ts
+  s_56e5503c2c98a0::t_11d0477380ad24 4,29-36
+packages/frontend/editor-ui/src/features/ndv/parameters/utils/assignmentCollection.utils.test.ts
+  s_56e5503c2c98a0::t_11d0477380ad24 1-54
+packages/cli/src/modules/knowledge/entities/index.ts
+  s_56e5503c2c98a0::t_11d0477380ad24 5
+packages/frontend/editor-ui/src/features/settings/context/views/CollectionView.vue
+  s_56e5503c2c98a0::t_11d0477380ad24 36,49,81-83,85-87,156-158,231-266,572,584,602-610
+packages/frontend/editor-ui/src/features/agents/__tests__/AgentTestScenariosEmptyState.test.ts
+  s_56e5503c2c98a0::t_11d0477380ad24 1,18-21,96,119-120,125-126,151-152,195,221,241-243,264,272,280-282
+packages/modules/otel/frontend/src/SettingsOpenTelemetryView.vue
+  s_56e5503c2c98a0::t_11d0477380ad24 16,145-155,478,480-481,487
+packages/modules/execution-limits/backend/test/setup-sqlite.ts
+  s_56e5503c2c98a0::t_11d0477380ad24 1-3
+packages/@n8n/api-types/src/agents/agent-json-config.schema.ts
+  s_56e5503c2c98a0::t_11d0477380ad24 9,27-33
+packages/@n8n/api-types/src/dto/execution-limits/__tests__/project-execution-limit.dto.test.ts
+  s_56e5503c2c98a0::t_11d0477380ad24 90,93-100,113-114,126,139,150
+.github/workflows/build-base-image.yml
+  s_56e5503c2c98a0::t_11d0477380ad24 11,17,47-48,67,96-98,100-109,112,118,131,134,141,143-144,155
+.github/scripts/docker/base-image-candidates.mjs
+  s_56e5503c2c98a0::t_11d0477380ad24 10,25-26,45,50-51,54-56,148,185,305-307,312,314-317,321,326,328,331-332,337-338,340,384,391,398,401,418-419,453-454,458,460-462,591,618,739
+packages/@n8n/instance-ai/src/tools/orchestration/__tests__/verify-built-workflow.tool.test.ts
+  s_56e5503c2c98a0::t_11d0477380ad24 72-73,746-811
+packages/cli/src/modules/n8n-packages/entities/skill/skill.exporter.ts
+  s_56e5503c2c98a0::t_11d0477380ad24 3,5-11,16-20,27,34-44,52-55,58-79,81,84-104,125-131,135,139-155,157-160
+packages/cli/src/modules/knowledge/knowledge.module.ts
+  s_56e5503c2c98a0::t_11d0477380ad24 19,23-25,27,36-37,71-75,82,91,101
+packages/@n8n/nodes-langchain/utils/output_parsers/langchainParserError.ts
+  s_56e5503c2c98a0::t_11d0477380ad24 18-19
+packages/frontend/@n8n/frontend-module-sdk/src/capabilities/index.ts
+  s_56e5503c2c98a0::t_11d0477380ad24 10
+packages/modules/mcp/frontend/src/components/McpChatGptSetup.vue
+  s_56e5503c2c98a0::t_11d0477380ad24 1-331
+packages/cli/src/services/ownership-transfer/ownership-transfer.manifest.json
+  s_56e5503c2c98a0::t_11d0477380ad24 163-166
+packages/modules/mcp-servers/backend/src/services/mcp-server-drafts.service.ts
+  s_56e5503c2c98a0::t_11d0477380ad24 1-233
+packages/cli/src/modules/agents/__tests__/agent-test-run.controller.test.ts
+  s_56e5503c2c98a0::t_11d0477380ad24 60
+packages/modules/instance-registry/frontend/README.md
+  s_56e5503c2c98a0::t_11d0477380ad24 18-19
+packages/cli/src/public-api/__tests__/public-api-controller.registry.test.ts
+  s_56e5503c2c98a0::t_11d0477380ad24 612-617,626-631,646
+packages/@n8n/instance-ai/src/tools/n8n-docs/ranking.ts
+  s_56e5503c2c98a0::t_11d0477380ad24 130-144
+packages/@n8n/engine/src/reconciliation/__tests__/settled-step.integration.test.ts
+  s_56e5503c2c98a0::t_11d0477380ad24 244
+packages/nodes-base/nodes/Microsoft/Outlook/__schema__/v2.1.0/calendar/get.json
+  s_56e5503c2c98a0::t_11d0477380ad24 1-62
+packages/@n8n/n8n-node-codegen/src/build-properties.ts
+  s_56e5503c2c98a0::t_11d0477380ad24 179-181,187,193
+packages/cli/src/eventbus/event-message-classes/index.ts
+  s_56e5503c2c98a0::t_11d0477380ad24 122
+packages/@n8n/api-types/src/schemas/agent-safe-testing.schema.ts
+  s_56e5503c2c98a0::t_11d0477380ad24 7-19
+packages/modules/execution-limits/frontend/src/instance/InstancePolicyView.test.ts
+  s_56e5503c2c98a0::t_11d0477380ad24 8,19-25,60,71,158-167
+packages/@n8n/backend-network/src/http/axios/utils.ts
+  s_56e5503c2c98a0::t_11d0477380ad24 155-157,168-198,209-213,241-244
+docker/images/n8n-base/Dockerfile
+  s_56e5503c2c98a0::t_11d0477380ad24 2-4,6-8,11,13-24,26-64,67-74
+packages/nodes-base/nodes/Microsoft/Outlook/__schema__/v2.2.0/contact/update.json
+  s_56e5503c2c98a0::t_11d0477380ad24 1-132
+packages/frontend/editor-ui/src/features/setupPanel/setupPanel.utils.ts
+  s_56e5503c2c98a0::t_11d0477380ad24 166
+packages/frontend/editor-ui/src/experiments/clarifyPublishing/composables/useClarifyPublishingI18n.ts
+  s_56e5503c2c98a0::t_11d0477380ad24 1-125
+packages/cli/src/task-runners/task-broker/__tests__/task-broker-server.test.ts
+  s_56e5503c2c98a0::t_11d0477380ad24 1-14,17,37,54,414-452
+packages/frontend/editor-ui/src/app/components/WorkflowCard.vue
+  s_56e5503c2c98a0::t_11d0477380ad24 23-26,129-131
+packages/cli/src/modules/agents/BUILT_IN_TOOLS.md
+  s_56e5503c2c98a0::t_11d0477380ad24 192
+packages/nodes-base/nodes/Microsoft/Outlook/__schema__/v2.2.0/folder/delete.json
+  s_56e5503c2c98a0::t_11d0477380ad24 1-8
+.github/scripts/docker/base-image-rebuild.test.mjs
+  s_56e5503c2c98a0::t_11d0477380ad24 21,23,36,38,55-56,73,82,86,97,100-101,103,113,120,123,137,150,154-160,162-163,165,169-174,176,181,189-199,205-206,208,214-239,307,315,321,323,325-326,328,337,353-354
+packages/frontend/editor-ui/src/features/workflows/workflowHistory/components/usePublishedByDetails.ts
+  s_56e5503c2c98a0::t_11d0477380ad24 2-4,13-15
+packages/modules/api-keys/frontend/README.md
+  s_56e5503c2c98a0::t_11d0477380ad24 57-58,62-63
+packages/nodes-base/nodes/Microsoft/Outlook/__schema__/v2.1.0/contact/get.json
+  s_56e5503c2c98a0::t_11d0477380ad24 1-32
+.agents/skills/ui-review/scripts/contrast.mjs
+  s_56e5503c2c98a0::t_11d0477380ad24 1-245
+packages/frontend/editor-ui/src/features/agents/channels/telegram/AgentChannelTelegramSetup.vue
+  s_56e5503c2c98a0::t_11d0477380ad24 61,66,71
+packages/@n8n/backend-common/src/__tests__/license-state.test.ts
+  s_56e5503c2c98a0::t_11d0477380ad24 5,65-149
+packages/@n8n/module-cli/src/scaffold.mjs
+  s_56e5503c2c98a0::t_11d0477380ad24 36-45,50
+packages/@n8n/workflow-sdk/src/generate-types/generate-zod-schemas.test.ts
+  s_56e5503c2c98a0::t_11d0477380ad24 1-2,112-143
+packages/@n8n/permissions/src/constants.ee.ts
+  s_56e5503c2c98a0::t_11d0477380ad24 124,245,320
+packages/cli/test/integration/mcp-servers/mcp-server-publish.api.test.ts
+  s_56e5503c2c98a0::t_11d0477380ad24 1-567
+packages/frontend/editor-ui/src/features/ai/instanceAi/__tests__/SettingsInstanceAiView.test.ts
+  s_56e5503c2c98a0::t_11d0477380ad24 915,919
+packages/frontend/editor-ui/src/features/workflows/canvas/components/elements/nodes/render-types/CanvasNodeDefault.test.ts
+  s_56e5503c2c98a0::t_11d0477380ad24 2,68-76,186-224,239-254
+packages/nodes-base/nodes/Microsoft/Outlook/__schema__/v2.0.0/message/getAll.json
+  s_56e5503c2c98a0::t_11d0477380ad24 64-67
+packages/@n8n/workflow-sdk/src/validation/node-parameter-schema/resolve-schema.test.ts
+  s_56e5503c2c98a0::t_11d0477380ad24 1,477
+packages/nodes-base/nodes/HttpRequest/V3/utils/test/url.test.ts
+  s_56e5503c2c98a0::t_11d0477380ad24 1-119
+packages/@n8n/nodes-langchain/nodes/llms/test/LmChatOpenAi.test.ts
+  s_56e5503c2c98a0::t_11d0477380ad24 832-890
+packages/nodes-base/nodes/Google/Sheet/v2/methods/credentialTest.ts
+  s_56e5503c2c98a0::t_11d0477380ad24 1,8,14-21,23,33
+packages/@n8n/instance-ai/docs/configuration.md
+  s_56e5503c2c98a0::t_11d0477380ad24 115
+packages/cli/src/modules/agents/agent-skill-refs.service.ts
+  s_56e5503c2c98a0::t_11d0477380ad24 80-90
+packages/cli/src/modules/n8n-packages/n8n-packages.service.ts
+  s_56e5503c2c98a0::t_11d0477380ad24 2,8,15-18,82-86,207,249-274,457-460,462-466,469-473,475,477-479,481-485,594,597,613-617,641-646,706
+packages/cli/src/modules/instance-ai/instance-ai.module.ts
+  s_56e5503c2c98a0::t_11d0477380ad24 131
+packages/cli/src/modules/policy-infrastructure/__tests__/policy-decision.service.test.ts
+  s_56e5503c2c98a0::t_11d0477380ad24 219-235,241,440-453,470-472,659,770,834,838-841,848-849,862-864
+packages/modules/mcp-servers/backend/src/__tests__/mcp-server-node-tools.service.test.ts
+  s_56e5503c2c98a0::t_11d0477380ad24 9-12,16,49,58-61,63,66-67,81,95-103,152-161,180-181,184,198-199,202,212,260
+packages/@n8n/nodes-langchain/nodes/embeddings/EmbeddingsHuggingFaceInference/EmbeddingsHuggingFaceInference.node.ts
+  s_56e5503c2c98a0::t_11d0477380ad24 23,25
+packages/modules/mcp-servers/backend/src/services/mcp-servers.service.ts
+  s_56e5503c2c98a0::t_11d0477380ad24 7,11,20,22,24-25,33,35-36,38,45,47-53,73-76,88,131-167,184-196,198-199,201,203-212,234,236-237,241-242,252,295,308,316,323,327,331-333,335-336,343-344
+packages/@n8n/ai-gym-ts/src/__tests__/gym.test.ts
+  s_56e5503c2c98a0::t_11d0477380ad24 154,164
+packages/nodes-base/nodes/Microsoft/Outlook/__schema__/v2.1.0/draft/get.json
+  s_56e5503c2c98a0::t_11d0477380ad24 1-60
+packages/nodes-base/nodes/Microsoft/Outlook/__schema__/v2.2.0/folder/getAll.json
+  s_56e5503c2c98a0::t_11d0477380ad24 1-30
+packages/cli/src/modules/agents/entities/agent-execution-thread.entity.ts
+  s_56e5503c2c98a0::t_11d0477380ad24 8,37-42
+packages/cli/src/modules/oauth-server/__tests__/service-account-usage-telemetry.test.ts
+  s_56e5503c2c98a0::t_11d0477380ad24 39,193,203
+packages/modules/execution-limits/backend/src/execution-limit-assignment.service.ts
+  s_56e5503c2c98a0::t_11d0477380ad24 244,258-263,276,278-282
+packages/cli/src/workflows/callable/callable-workflow-loader.service.ts
+  s_56e5503c2c98a0::t_11d0477380ad24 2,18,46,51,70,72-75
+packages/cli/src/eventbus/event-message-classes/event-message-mcp.ts
+  s_56e5503c2c98a0::t_11d0477380ad24 23-24
+packages/cli/src/modules/instance-ai/assistant-agent/assistant-browser-agent.ts
+  s_56e5503c2c98a0::t_11d0477380ad24 28-30,35,38
+packages/modules/execution-limits/frontend/src/composables/useExecutionLimitsAccess.ts
+  s_56e5503c2c98a0::t_11d0477380ad24 7,24-32
+packages/modules/mcp-servers/frontend/README.md
+  s_56e5503c2c98a0::t_11d0477380ad24 23-24,28-29
+packages/frontend/@n8n/stores/src/constants.ts
+  s_56e5503c2c98a0::t_11d0477380ad24 74-76
+packages/modules/mcp-servers/frontend/src/components/McpServerConnectionsTab.test.ts
+  s_56e5503c2c98a0::t_11d0477380ad24 37,39-45
+packages/frontend/editor-ui/src/features/ai/instanceAi/instanceAiModelCatalog.ts
+  s_56e5503c2c98a0::t_11d0477380ad24 19-22,24-27
+packages/@n8n/api-types/src/dto/mcp-server/update-mcp-server-node-tool.dto.ts
+  s_56e5503c2c98a0::t_11d0477380ad24 1-4,8-12
+packages/@n8n/ai-utilities/src/utils/n8n-llm-tracing.ts
+  s_56e5503c2c98a0::t_11d0477380ad24 16-20,195-196,253-282,284-287,384,424
+packages/cli/src/modules/agents/system-agents/system-agent-chat.controller.ts
+  s_56e5503c2c98a0::t_11d0477380ad24 13,34,52,64-69,450,494-559
+packages/frontend/editor-ui/src/app/composables/usePastRunRestrictions.ts
+  s_56e5503c2c98a0::t_11d0477380ad24 1-45
+packages/cli/src/modules/agents/simulation/__tests__/ts-ai-gym-test-chat.test.ts
+  s_56e5503c2c98a0::t_11d0477380ad24 1-384
+packages/frontend/editor-ui/src/features/agents/knowledgeFileViewer.ts
+  s_56e5503c2c98a0::t_11d0477380ad24 1-13
+packages/@n8n/backend-services/src/index.ts
+  s_56e5503c2c98a0::t_11d0477380ad24 2
+packages/cli/src/modules/agents/cloud-browser/cloud-browser.constants.ts
+  s_56e5503c2c98a0::t_11d0477380ad24 6-8,10-75
+packages/modules/mcp/frontend/src/components/McpChatGptSetup.test.ts
+  s_56e5503c2c98a0::t_11d0477380ad24 1-278
+packages/nodes-base/nodes/Microsoft/Outlook/__schema__/v2.1.0/folderMessage/getAll.json
+  s_56e5503c2c98a0::t_11d0477380ad24 1-205
+packages/@n8n/engine/src/execution/execution.types.ts
+  s_56e5503c2c98a0::t_11d0477380ad24 276-277,281-282,285-291,296-298
+packages/@n8n/workflow-sdk/src/validation/node-parameter-schema/schema-helpers.ts
+  s_56e5503c2c98a0::t_11d0477380ad24 8,60,70
+packages/cli/src/modules/instance-ai/eval/agent-stream-turn.ts
+  s_56e5503c2c98a0::t_11d0477380ad24 1-253
+packages/modules/mcp-servers/backend/src/testing/index.ts
+  s_56e5503c2c98a0::t_11d0477380ad24 18,30-31,64-65,82-116,119-122,125,127-139,142-152,154-158,161,163-164,172-181,192,195-198,227
+packages/cli/src/commands/__tests__/base-command.test.ts
+  s_56e5503c2c98a0::t_11d0477380ad24 2,4-5,10,36,38,47-48,50-52,149-280
+packages/frontend/editor-ui/src/features/agents/composables/useAgentSessionFiles.ts
+  s_56e5503c2c98a0::t_11d0477380ad24 1-106
+packages/cli/src/modules/agents/sub-agents/sub-agent-runner.ts
+  s_56e5503c2c98a0::t_11d0477380ad24 13,72-75,458,524,542-545,547-551,731-736,784-807,959-964,1135-1167
+packages/nodes-base/nodes/Microsoft/Outlook/__schema__/v2.1.0/messageAttachment/get.json
+  s_56e5503c2c98a0::t_11d0477380ad24 1-24
+packages/frontend/editor-ui/src/features/ai/instanceAi/onboarding/InstanceAiOnboardingWizard.test.ts
+  s_56e5503c2c98a0::t_11d0477380ad24 368,374,385,775,798,803
+packages/core/src/nodes-loader/__tests__/directory-loader.test.ts
+  s_56e5503c2c98a0::t_11d0477380ad24 962-979
+packages/cli/src/modules/n8n-packages/entities/agent/__tests__/agent-selection.exporter.test.ts
+  s_56e5503c2c98a0::t_11d0477380ad24 1-110
+packages/modules/mcp-servers/backend/src/services/mcp-server-tools.service.ts
+  s_56e5503c2c98a0::t_11d0477380ad24 9,25,30,37,56,160,164,173,235-241,255,263-266,269-297,305-306,308-310,317-404,430,464,473,504-510,522,634,659,735,744,803-809,815,837,860,870,885,890-897,901,916,925-926,929-936,940,956,968-981,997,1007,1009,1011,1013,1053,1072-1079,1086,1148,1189,1197-1204,1341,1412,1418,1423,1485,1487,1503-1504,1507,1509,1514-1515,1517-1548,1558-1581,1587,1593-1600,1609,1678-1704,1713,1725,1738,1747,1749,1763,1768,1771
+packages/@n8n/utils/src/scrub-secrets.ts
+  s_56e5503c2c98a0::t_11d0477380ad24 39-40,42-43
+packages/cli/src/modules/agents/cloud-browser/__tests__/cloud-browser-session-manager.test.ts
+  s_56e5503c2c98a0::t_11d0477380ad24 17,259-272,410-810,973-975,988-991,995-1004,1050-1052
+.github/scripts/docker/base-image-chain-pr.test.mjs
+  s_56e5503c2c98a0::t_11d0477380ad24 129,144,151
+packages/@n8n/backend-common/src/license-state.ts
+  s_56e5503c2c98a0::t_11d0477380ad24 6,65-70
+packages/cli/src/abstract-server.ts
+  s_56e5503c2c98a0::t_11d0477380ad24 19,411-412
+packages/frontend/editor-ui/src/features/ai/instanceAi/components/__tests__/InstanceAiBrowserPreview.test.ts
+  s_56e5503c2c98a0::t_11d0477380ad24 95-97,218-277,444-458
+packages/cli/src/modules/knowledge/__tests__/knowledge-availability.service.test.ts
+  s_56e5503c2c98a0::t_11d0477380ad24 87-92,104-111
+packages/modules/mcp-servers/frontend/src/components/McpServerConnectModal.vue
+  s_56e5503c2c98a0::t_11d0477380ad24 16,19,30-31
+packages/nodes-base/nodes/HttpRequest/GenericFunctions.ts
+  s_56e5503c2c98a0::t_11d0477380ad24 239-242,261
+packages/modules/mcp/frontend/oxlint.config.mts
+  s_56e5503c2c98a0::t_11d0477380ad24 4
+packages/@n8n/api-types/src/agents/dto.ts
+  s_56e5503c2c98a0::t_11d0477380ad24 1179-1183
+packages/modules/mcp-servers/frontend/src/composables/useMcpServerUrl.ts
+  s_56e5503c2c98a0::t_11d0477380ad24 14-22,46,52
+packages/nodes-base/nodes/Microsoft/Outlook/__schema__/v2.0.0/message/get.json
+  s_56e5503c2c98a0::t_11d0477380ad24 64-67
+packages/nodes-base/nodes/Microsoft/Outlook/__schema__/v2.2.0/draft/create.json
+  s_56e5503c2c98a0::t_11d0477380ad24 1-167
+packages/cli/src/modules/mcp/__tests__/install-community-node.tool.test.ts
+  s_56e5503c2c98a0::t_11d0477380ad24 160,163-165,178-181,183-186
+packages/cli/src/workflows/triggers/__tests__/trigger-execution-context.factory.test.ts
+  s_56e5503c2c98a0::t_11d0477380ad24 42,512-515,523-524
+packages/cli/src/modules/agents/simulation/gym/gym-simulation-backend.ts
+  s_56e5503c2c98a0::t_11d0477380ad24 16,67-70,81-83,89,99,105,114-115,163,196-200
+packages/nodes-base/nodes/Microsoft/Outlook/__schema__/v2.2.0/event/update.json
+  s_56e5503c2c98a0::t_11d0477380ad24 1-235
+packages/cli/src/modules/mcp-servers/node-tool.adapter.ts
+  s_56e5503c2c98a0::t_11d0477380ad24 394-397
+packages/@n8n/ai-utilities/src/model-usage/__tests__/model-call-detector.test.ts
+  s_56e5503c2c98a0::t_11d0477380ad24 1-450
+packages/frontend/editor-ui/src/features/ndv/settings/components/NodeVersionChangeBanner.test.ts
+  s_56e5503c2c98a0::t_11d0477380ad24 169,175,185-190,207,209,232,266-267,318,430-431,511-559,590-601,678,689-690,710
+packages/frontend/editor-ui/src/features/ai/instanceAi/composables/useMcpServerConnect.test.ts
+  s_56e5503c2c98a0::t_11d0477380ad24 6-7,66,93-98,321,506,514,524,749
+packages/cli/src/public-api/v1/controllers/execution-limit-write-actor.ts
+  s_56e5503c2c98a0::t_11d0477380ad24 2,7
+packages/nodes-base/nodes/Microsoft/Outlook/__schema__/v2.1.0/calendar/getAll.json
+  s_56e5503c2c98a0::t_11d0477380ad24 1-59
+packages/cli/src/workflows/callable/__tests__/callable-workflow-runner.service.test.ts
+  s_56e5503c2c98a0::t_11d0477380ad24 130,273,419
+packages/frontend/editor-ui/src/experiments/clarifyPublishing/components/ClarifyPublishingToastNudge.vue
+  s_56e5503c2c98a0::t_11d0477380ad24 1-167
+packages/nodes-base/nodes/Microsoft/Outlook/__schema__/v2.2.0/contact/delete.json
+  s_56e5503c2c98a0::t_11d0477380ad24 1-9
+packages/cli/src/modules/modules.manifest.ts
+  s_56e5503c2c98a0::t_11d0477380ad24 42,54
+packages/@n8n/workflow-sdk/src/validation/node-parameter-schema/schema-validator.ts
+  s_56e5503c2c98a0::t_11d0477380ad24 10-13,208,335-371,381,386,388-389,399-400,402-403,405-406,409,419-420,425-426,428,456,468,474,477,481-485,503,505,521,526,528,534,538-542,552-553,557-558,585,619-620,639-640,652-653,655-656,663,672,674-677,679,686,701,727,818-819
+packages/cli/src/modules/agents/simulation/gym/register-gym-simulation-backend.ts
+  s_56e5503c2c98a0::t_11d0477380ad24 2,5,7,10-15,19-20
+packages/@n8n/nodes-langchain/nodes/embeddings/test/EmbeddingsHuggingFaceInference.test.ts
+  s_56e5503c2c98a0::t_11d0477380ad24 31
+packages/frontend/editor-ui/src/features/agents/utils/model-string.ts
+  s_56e5503c2c98a0::t_11d0477380ad24 7,16
+packages/cli/src/modules/knowledge/entities/knowledge-mcp-server-file.entity.ts
+  s_56e5503c2c98a0::t_11d0477380ad24 1-47
+packages/frontend/editor-ui/src/features/ai/instanceAi/composables/useArtifactsLayout.ts
+  s_56e5503c2c98a0::t_11d0477380ad24 3,32
+packages/@n8n/db/src/repositories/shared-workflow.repository.ts
+  s_56e5503c2c98a0::t_11d0477380ad24 161-164,167,176-179,184
+packages/@n8n/nodes-langchain/credentials/XAiApi.credentials.ts
+  s_56e5503c2c98a0::t_11d0477380ad24 11
+packages/cli/test/integration/mcp-servers/mcp-server-runtime.test.ts
+  s_56e5503c2c98a0::t_11d0477380ad24 510-531,552-554,604,635-636,1767-1783,1785-1793,1812,1818-1821,1863-1864,1899,1912,1933-1934,1936-1939,1956-1959,1976
+packages/frontend/editor-ui/src/features/agents/__tests__/testSimulationBackend.test.ts
+  s_56e5503c2c98a0::t_11d0477380ad24 1-18
+packages/modules/mcp-servers/backend/src/__tests__/mcp-server-connection-recorder.test.ts
+  s_56e5503c2c98a0::t_11d0477380ad24 5,11-17,75
+packages/nodes-base/nodes/Google/test/GenericFunctions.accessToken.test.ts
+  s_56e5503c2c98a0::t_11d0477380ad24 35-56
+packages/nodes-base/nodes/Microsoft/Outlook/__schema__/v2.2.0/draft/get.json
+  s_56e5503c2c98a0::t_11d0477380ad24 1-60
+packages/@n8n/ai-gym-ts/src/providers/gmail/__tests__/conformance.test.ts
+  s_56e5503c2c98a0::t_11d0477380ad24 1-3
+packages/nodes-base/credentials/common/google/scopes.ts
+  s_56e5503c2c98a0::t_11d0477380ad24 1-5
+packages/@n8n/ai-utilities/src/model-usage/report.ts
+  s_56e5503c2c98a0::t_11d0477380ad24 82-83
+packages/@n8n/instance-ai/src/skills/context-cues/post-build-flow.cues.ts
+  s_56e5503c2c98a0::t_11d0477380ad24 92
+packages/frontend/editor-ui/src/features/agents/components/AgentChatPanel.vue
+  s_56e5503c2c98a0::t_11d0477380ad24 54-55,126,320-324,669-679,681-682,697-703,752-755,845-847,1990-1994,2387,2466,2493
+packages/@n8n/db/src/migrations/common/1797489703000-CreateKnowledgeMcpServerFileTable.ts
+  s_56e5503c2c98a0::t_11d0477380ad24 1-57
+packages/cli/src/load-nodes-and-credentials.ts
+  s_56e5503c2c98a0::t_11d0477380ad24 828-832
+packages/cli/src/modules/agents/cloud-browser/cloud-browser-credential.service.ts
+  s_56e5503c2c98a0::t_11d0477380ad24 1-93
+packages/modules/mcp-servers/backend/src/database/entities/mcp-server.entity.ts
+  s_56e5503c2c98a0::t_11d0477380ad24 4-5,7-9,20-23,27-30,34,38-49
+packages/nodes-base/nodes/Microsoft/Outlook/__schema__/v2.1.0/message/getAll.json
+  s_56e5503c2c98a0::t_11d0477380ad24 1-186
+packages/modules/apps/frontend/README.md
+  s_56e5503c2c98a0::t_11d0477380ad24 23-24,28-29
+packages/frontend/editor-ui/src/features/agents/components/AgentValidationTooltip.vue
+  s_56e5503c2c98a0::t_11d0477380ad24 11,13,167,183-184
+packages/frontend/editor-ui/src/features/ai/instanceAi/embed/__tests__/AssistantAgentPanelThread.test.ts
+  s_56e5503c2c98a0::t_11d0477380ad24 15,85-99,175-185,187-189,191,193,195-197
+packages/modules/mcp/frontend/src/components/McpSetupHint.vue
+  s_56e5503c2c98a0::t_11d0477380ad24 1-60
+.agents/skills/ui-review/references/accessibility.md
+  s_56e5503c2c98a0::t_11d0477380ad24 7
+packages/core/src/execution-engine/node-execution-context/__tests__/supply-data-context.test.ts
+  s_56e5503c2c98a0::t_11d0477380ad24 17,119-146
+packages/cli/src/modules/instance-ai/instance-ai.adapter.service.ts
+  s_56e5503c2c98a0::t_11d0477380ad24 3713-3714
+packages/@n8n/instance-ai/src/tools/workflows/node-version-changes.ts
+  s_56e5503c2c98a0::t_11d0477380ad24 273
+packages/nodes-base/nodes/Microsoft/Outlook/__schema__/v2.2.0/contact/create.json
+  s_56e5503c2c98a0::t_11d0477380ad24 1-89
+packages/@n8n/ai-gym-ts/src/providers/gmail/__tests__/gmail.test.ts
+  s_56e5503c2c98a0::t_11d0477380ad24 1-411
+packages/cli/src/modules/n8n-packages/entities/agent/__tests__/agent.exporter.test.ts
+  s_56e5503c2c98a0::t_11d0477380ad24 268,270-277,280-309,311
+packages/@n8n/api-types/src/dto/mcp-server/add-mcp-server-agent-tool.dto.ts
+  s_56e5503c2c98a0::t_11d0477380ad24 6,16-17
+packages/cli/src/modules/agents/simulation/__tests__/gym-simulation-backend.test.ts
+  s_56e5503c2c98a0::t_11d0477380ad24 182-193
+packages/cli/src/modules/mcp-servers/agent-tool.adapter.ts
+  s_56e5503c2c98a0::t_11d0477380ad24 13,102,105,120,124,138-147
+packages/core/src/errors/error-reporter.ts
+  s_56e5503c2c98a0::t_11d0477380ad24 6,10,12-20,111-145,554-555,625-793
+packages/frontend/editor-ui/src/features/ndv/parameters/components/ParameterInput.test.ts
+  s_56e5503c2c98a0::t_11d0477380ad24 43,47-50,2264-2308
+packages/modules/otel/frontend/package.json
+  s_56e5503c2c98a0::t_11d0477380ad24 18-19
+packages/modules/mcp-servers/frontend/src/components/McpServerCard.test.ts
+  s_56e5503c2c98a0::t_11d0477380ad24 23,25-31,35,44,61,113-176
+packages/@n8n/api-types/src/knowledge/collections/knowledge-collections-settings.dto.ts
+  s_56e5503c2c98a0::t_11d0477380ad24 1-7
+packages/frontend/editor-ui/src/app/components/MainHeader/WorkflowHeaderDraftPublishActions.vue
+  s_56e5503c2c98a0::t_11d0477380ad24 22-25,78-82,112-114,124-126,527-535,540,571-575,584,593,602,683-699,804,977-993,1032-1045,1081-1084,1088,1129-1133,1235-1261
+packages/frontend/editor-ui/src/features/workflows/canvas/components/elements/nodes/render-types/parts/CanvasNodeStatusIcons.test.ts
+  s_56e5503c2c98a0::t_11d0477380ad24 36,65-73,502-690,796-803,822,825,925-960
+packages/cli/src/modules/n8n-packages/entities/skill/__tests__/skill.exporter.test.ts
+  s_56e5503c2c98a0::t_11d0477380ad24 1-75
+packages/cli/src/commands/start.ts
+  s_56e5503c2c98a0::t_11d0477380ad24 12,36,59-60,145-148,150-152,411-414,420-429,458
+packages/@n8n/telemetry/src/events/custom-mcp-servers.ts
+  s_56e5503c2c98a0::t_11d0477380ad24 302-317,454-473
+packages/cli/src/modules/n8n-packages/__tests__/skill-selection.integration.test.ts
+  s_56e5503c2c98a0::t_11d0477380ad24 25,27,36-37,48,57,97-100,190,209-457
+packages/cli/src/modules/agents/cloud-browser/cloud-browser-session-provider.ts
+  s_56e5503c2c98a0::t_11d0477380ad24 15-35
+packages/cli/src/modules/type-availability-policies/__tests__/installed-type-restrictions.provider.test.ts
+  s_56e5503c2c98a0::t_11d0477380ad24 7,9,24-32,34-43,75-76,88-94,103-107,111,117-123,128-132,135-136,138,144-147,150-167,169-174,176,178,185,195,197,204,208-225,227,229
+packages/core/src/execution-engine/execution-lifecycle-hooks.ts
+  s_56e5503c2c98a0::t_11d0477380ad24 33-44,110
+packages/frontend/editor-ui/src/experiments/clarifyPublishing/composables/useClarifyPublishingI18n.test.ts
+  s_56e5503c2c98a0::t_11d0477380ad24 1-137
+.github/workflows/sec-base-image-refresh.yml
+  s_56e5503c2c98a0::t_11d0477380ad24 31,57-58,69,96,301,333,352-353,361,368
+packages/nodes-base/nodes/Microsoft/Outlook/__schema__/v2.2.0/message/sendAndWait.json
+  s_56e5503c2c98a0::t_11d0477380ad24 1-20
+packages/cli/src/services/security-settings.service.ts
+  s_56e5503c2c98a0::t_11d0477380ad24 2,45-46,50,151,179
+packages/cli/src/commands/__tests__/start.test.ts
+  s_56e5503c2c98a0::t_11d0477380ad24 14-15,21-22,476-487,496-499,560-665,784-871
+packages/frontend/editor-ui/src/features/shared/knowledge/collections.store.ts
+  s_56e5503c2c98a0::t_11d0477380ad24 13,21,183-189,207
+packages/cli/test/integration/mcp-servers/mcp-server-versions.api.test.ts
+  s_56e5503c2c98a0::t_11d0477380ad24 1-272
+packages/modules/promotions/frontend/src/views/PromotionsSettingsView.test.ts
+  s_56e5503c2c98a0::t_11d0477380ad24 501-515,530,549,563,569-571
+packages/nodes-base/nodes/Microsoft/Outlook/__schema__/v2.2.0/folderMessage/getAll.json
+  s_56e5503c2c98a0::t_11d0477380ad24 1-205
+packages/cli/src/modules/agents/knowledge-change.listener.ts
+  s_56e5503c2c98a0::t_11d0477380ad24 35-40
+docker/images/runners/Dockerfile
+  s_56e5503c2c98a0::t_11d0477380ad24 2-3,7-8,10-13,16,20,22-24,28-29,33-40,42-55,57-58,64,66-68,72,74-75,77-85,87-95,98-109,111-135,137-139,141,146-148,150-215
+packages/@n8n/n8n-node-codegen/src/__tests__/build-properties.test.ts
+  s_56e5503c2c98a0::t_11d0477380ad24 175-196
+packages/@n8n/ai-gym-ts/scripts/record-golden.mjs
+  s_56e5503c2c98a0::t_11d0477380ad24 12,29,64,67,80-81,83-85
+packages/@n8n/api-types/src/schemas/public-api-path-params.schema.ts
+  s_56e5503c2c98a0::t_11d0477380ad24 44
+packages/cli/src/modules/knowledge/repositories/knowledge-mcp-server-file.repository.ts
+  s_56e5503c2c98a0::t_11d0477380ad24 1-97
+packages/cli/src/modules/n8n-packages/n8n-packages.types.ts
+  s_56e5503c2c98a0::t_11d0477380ad24 610-611
+packages/@n8n/instance-ai/src/workspace/snapshot-manager.ts
+  s_56e5503c2c98a0::t_11d0477380ad24 207
+packages/frontend/editor-ui/src/features/agents/components/AgentTaskForm.vue
+  s_56e5503c2c98a0::t_11d0477380ad24 10,15,213,258-260,264-266,270-274,374-376,495-501,503,509-515,517,524-530,532,539-545,547,582,584,589
+packages/frontend/editor-ui/src/features/agents/composables/useAgentTestRunTools.ts
+  s_56e5503c2c98a0::t_11d0477380ad24 5-9,27-28,36,50,54,72
+packages/@n8n/node-engine-compatibility/src/engine-actions.ts
+  s_56e5503c2c98a0::t_11d0477380ad24 7,13-18,20-21,23,29,35-38,42-43,70-71,78-81,84-137
+packages/nodes-base/credentials/common/google/scopes.test.ts
+  s_56e5503c2c98a0::t_11d0477380ad24 1-30
+packages/modules/mcp-servers/backend/src/database/repositories/mcp-server-version.repository.ts
+  s_56e5503c2c98a0::t_11d0477380ad24 1-155
+packages/cli/src/metrics/prometheus/license-metrics.service.ts
+  s_56e5503c2c98a0::t_11d0477380ad24 1-73
+packages/cli/test/integration/knowledge/knowledge-collection-files.api.test.ts
+  s_56e5503c2c98a0::t_11d0477380ad24 99-111
+packages/@n8n/db/src/repositories/__tests__/workflow.repository.test.ts
+  s_56e5503c2c98a0::t_11d0477380ad24 638,642,646-649,655,660-661
+.github/workflows/security-trivy-scan-callable.yml
+  s_56e5503c2c98a0::t_11d0477380ad24 46
+packages/cli/test/integration/public-api/n8n-packages-import-agents.test.ts
+  s_56e5503c2c98a0::t_11d0477380ad24 31,66,72-75,80,183,333-335,1090-1193,1217,1227
+packages/@n8n/backend-services/README.md
+  s_56e5503c2c98a0::t_11d0477380ad24 33-34
+packages/frontend/editor-ui/src/app/App.vue
+  s_56e5503c2c98a0::t_11d0477380ad24 26-28,170-172
+packages/cli/src/task-runners/task-broker/task-broker-server.ts
+  s_56e5503c2c98a0::t_11d0477380ad24 22,101-104
+packages/cli/src/modules/agents/__tests__/agent-definition.service.test.ts
+  s_56e5503c2c98a0::t_11d0477380ad24 33-59
+packages/frontend/editor-ui/src/features/shared/knowledge/CollectionModal.test.ts
+  s_56e5503c2c98a0::t_11d0477380ad24 2,6,11,59-91,101,131-135,309-310,312,321-325,328-330,337-341,344,380-399,404-408,435,482-485
+packages/@n8n/engine/src/reconciliation/settled-step-repair.ts
+  s_56e5503c2c98a0::t_11d0477380ad24 15-19
+packages/modules/mcp-servers/frontend/src/components/McpServerToolChip.vue
+  s_56e5503c2c98a0::t_11d0477380ad24 5,18-19,25,56,58-72,77-78,93,116-122,125,203-207
+packages/frontend/editor-ui/src/features/agents/components/__tests__/AgentSessionFilesDropdown.test.ts
+  s_56e5503c2c98a0::t_11d0477380ad24 1-73
+packages/@n8n/backend-services/src/events/login-id.ts
+  s_56e5503c2c98a0::t_11d0477380ad24 3-22
+packages/@n8n/nodes-langchain/nodes/vendors/OpenAi/v2/actions/text/helpers/responses.ts
+  s_56e5503c2c98a0::t_11d0477380ad24 177-178
+packages/frontend/editor-ui/src/app/capabilities.manifest.ts
+  s_56e5503c2c98a0::t_11d0477380ad24 8,235-242,287
+packages/cli/src/license/__tests__/license.service.test.ts
+  s_56e5503c2c98a0::t_11d0477380ad24 36-42,56,73-77,81-91
+packages/nodes-base/nodes/Microsoft/Outlook/__schema__/v2.1.0/contact/create.json
+  s_56e5503c2c98a0::t_11d0477380ad24 1-89
+packages/frontend/editor-ui/src/features/ai/instanceAi/assistantAgent/__tests__/useAssistantBrowserTasks.test.ts
+  s_56e5503c2c98a0::t_11d0477380ad24 6-10,12-18,54-55,59-99,104-128,135,152-165
+packages/@n8n/api-types/src/schemas/__tests__/instance-ai-eval-agent-usage.schema.test.ts
+  s_56e5503c2c98a0::t_11d0477380ad24 1-131
+packages/modules/mcp-servers/backend/src/utils/mcp-server-changeset.ts
+  s_56e5503c2c98a0::t_11d0477380ad24 1-70
+packages/frontend/editor-ui/src/features/settings/context/module.descriptor.ts
+  s_56e5503c2c98a0::t_11d0477380ad24 2,7-10,20-22,24,29-37,109-110
+packages/@n8n/module-cli/frontend-module-guide.md
+  s_56e5503c2c98a0::t_11d0477380ad24 125-128,747-775,785-786
+packages/nodes-base/nodes/Microsoft/Outlook/__schema__/v2.1.0/folder/create.json
+  s_56e5503c2c98a0::t_11d0477380ad24 1-33
+packages/cli/src/modules/instance-ai/eval/__tests__/agent-stream-turn.test.ts
+  s_56e5503c2c98a0::t_11d0477380ad24 1-608
+packages/cli/src/modules/provisioning.ee/role-mapping-rule.service.ee.ts
+  s_56e5503c2c98a0::t_11d0477380ad24 6,124,277,317,394
+packages/modules/mcp-servers/backend/src/utils/mcp-server-resource-tools.ts
+  s_56e5503c2c98a0::t_11d0477380ad24 1-88
+packages/@n8n/engine/src/execution/__tests__/step-ready-handler.test.ts
+  s_56e5503c2c98a0::t_11d0477380ad24 224,268,1694,1718-1720,1876-1878,1918-1919,2081-2082,2086-2087,2154,2211-2214,2217-2218,2222-2228,2236-2237,2244-2247,2254-2265,2276,2282-2285,2289-2296,2312-2393,2422,2436-2440,2451,2455,2459-2462,2464-2465,2467,2469-2474,2477-2484,2587-2588,2590,2594,2601-2607,2611-2652
+packages/modules/mcp-servers/backend/src/services/mcp-server-publish.service.ts
+  s_56e5503c2c98a0::t_11d0477380ad24 1-151
+.agents/review-rules/backend/license-enforcement.md
+  s_56e5503c2c98a0::t_11d0477380ad24 19-21
+packages/@n8n/ai-gym-ts/src/providers/gmail/service.ts
+  s_56e5503c2c98a0::t_11d0477380ad24 1-162
+packages/@n8n/ai-utilities/src/__tests__/utils/n8n-llm-tracing.test.ts
+  s_56e5503c2c98a0::t_11d0477380ad24 1373-1469
+packages/cli/src/modules/agents/evaluation/agent-evaluation.contracts.ts
+  s_56e5503c2c98a0::t_11d0477380ad24 8,17-34,144-148
+.github/workflows/docker-build-smoke.yml
+  s_56e5503c2c98a0::t_11d0477380ad24 38,130-142,159,163
+packages/@n8n/nodes-langchain/utils/output_parsers/langchainParserError.test.ts
+  s_56e5503c2c98a0::t_11d0477380ad24 290-306,348,377,381
+packages/cli/src/modules/agents/agents.module.ts
+  s_56e5503c2c98a0::t_11d0477380ad24 201-203,214-224
+packages/cli/src/modules/knowledge/__tests__/knowledge.module.test.ts
+  s_56e5503c2c98a0::t_11d0477380ad24 15,19,39-45,104-105,118,124,138
+packages/frontend/editor-ui/src/features/ai/instanceAi/embed/InstanceAiChatPanel.vue
+  s_56e5503c2c98a0::t_11d0477380ad24 5-8,64-65,729-750,854-870,937
+packages/modules/mcp/frontend/src/components/McpConnectClientDialog.vue
+  s_56e5503c2c98a0::t_11d0477380ad24 30,317-323,424
+packages/modules/mcp-servers/backend/src/__tests__/mcp-server-tool-calls.service.test.ts
+  s_56e5503c2c98a0::t_11d0477380ad24 7-10,49-51,62-76,102-104,146-147,152-153
+packages/cli/test/integration/public-api/execution-limit-scopes.test.ts
+  s_56e5503c2c98a0::t_11d0477380ad24 73,81-83,92-93,131,146
+packages/frontend/editor-ui/src/experiments/clarifyPublishing/stores/clarifyPublishing.store.test.ts
+  s_56e5503c2c98a0::t_11d0477380ad24 1-435
+packages/cli/src/modules/service-accounts/service-account-management.service.ts
+  s_56e5503c2c98a0::t_11d0477380ad24 8,81,176,212,237
+packages/modules/otel/frontend/src/SettingsOpenTelemetryView.test.ts
+  s_56e5503c2c98a0::t_11d0477380ad24 103-104,607-609,676
+packages/@n8n/api-types/src/agents/model-id.ts
+  s_56e5503c2c98a0::t_11d0477380ad24 1-2,22-36
+packages/cli/src/error-reporting/express-error-handler.ts
+  s_56e5503c2c98a0::t_11d0477380ad24 1-21
+packages/frontend/editor-ui/src/features/agents/components/AgentToolConfigForm.vue
+  s_56e5503c2c98a0::t_11d0477380ad24 288,290-300,302,305-306,322,329-330
+packages/@n8n/scheduler/src/core/executor/__tests__/executor.test.ts
+  s_56e5503c2c98a0::t_11d0477380ad24 15,46,236,252,291,314,344,365,393-397,419-423,438,463,478,498,516,535,549,570-572,585,601,608,617,619-623,640,642-646,658,660-664,667-708,714,729,743,757,774,781-785,790-794,810,815,819,840-844,865-867,921,946,965,991,1009,1024,1046,1075,1096,1128,1154,1176,1194,1217,1235
+packages/frontend/editor-ui/src/features/ai/instanceAi/assistantAgent/useAssistantBrowserLiveViews.ts
+  s_56e5503c2c98a0::t_11d0477380ad24 28-33,67-69,76-94,107,113,138,175-185
+packages/@n8n/nodes-langchain/nodes/vendors/OpenAi/test/v2/actions/text/response.operation.test.ts
+  s_56e5503c2c98a0::t_11d0477380ad24 9,829-936
+packages/@n8n/ai-utilities/src/model-usage/types.ts
+  s_56e5503c2c98a0::t_11d0477380ad24 37-38
+packages/modules/mcp-servers/frontend/src/components/McpServerFilesSection.test.ts
+  s_56e5503c2c98a0::t_11d0477380ad24 1-203
+packages/@n8n/node-engine-compatibility/src/__tests__/test-chat-model.ts
+  s_56e5503c2c98a0::t_11d0477380ad24 2-7,10-12,14-33,40-67,75,82,84-89
+packages/cli/src/modules/agents/__tests__/knowledge-change.listener.test.ts
+  s_56e5503c2c98a0::t_11d0477380ad24 37-38,193-206
+packages/cli/src/modules/n8n-packages/__tests__/export-agent-package.integration.test.ts
+  s_56e5503c2c98a0::t_11d0477380ad24 52,129,198,218,227,232,245,249-250,287-292,294-313,328,331,346-359,361-376
+packages/@n8n/node-engine-compatibility/src/types.ts
+  s_56e5503c2c98a0::t_11d0477380ad24 2,66-91,220-227
+packages/nodes-base/nodes/Microsoft/Outlook/__schema__/v2.2.0/calendar/get.json
+  s_56e5503c2c98a0::t_11d0477380ad24 1-62
+packages/modules/mcp-servers/frontend/src/components/McpServerPublishDialog.test.ts
+  s_56e5503c2c98a0::t_11d0477380ad24 1-316
+packages/frontend/editor-ui/src/features/agents/views/AgentBuilderView.vue
+  s_56e5503c2c98a0::t_11d0477380ad24 175-177,1008-1020,1137-1138,3694-3703,3922,3924,3927-3931,4098-4101,4104-4108
+packages/@n8n/api-types/src/schemas/mcp-server.schema.ts
+  s_56e5503c2c98a0::t_11d0477380ad24 76-97,110,313-357,364,366-367,369-371,378-380,384,439-440,448-497,895-901,912-916
+packages/frontend/@n8n/frontend-module-sdk/src/capabilities/knowledgeFileViewer.ts
+  s_56e5503c2c98a0::t_11d0477380ad24 1-10
+packages/cli/src/modules/agents/__tests__/agents-service-reconstruct-gating.test.ts
+  s_56e5503c2c98a0::t_11d0477380ad24 1571-1575,1698-1702,1761-1765
+packages/frontend/editor-ui/src/features/workflows/workflowHistory/components/WorkflowHistoryVersionSelect.test.ts
+  s_56e5503c2c98a0::t_11d0477380ad24 1-2,56-60
+packages/cli/src/modules/type-availability-policies/__tests__/type-availability-policies.module.test.ts
+  s_56e5503c2c98a0::t_11d0477380ad24 14,25,33,165,175
+packages/cli/src/__tests__/abstract-server.test.ts
+  s_56e5503c2c98a0::t_11d0477380ad24 1-14,20,22,29,97,356-413
+packages/cli/src/modules/agents/simulation/test-chat-simulator-flag.ts
+  s_56e5503c2c98a0::t_11d0477380ad24 1-55
+packages/cli/src/modules/agents/repositories/agent-background-job.repository.ts
+  s_56e5503c2c98a0::t_11d0477380ad24 461-467
+packages/nodes-base/nodes/Microsoft/Outlook/__schema__/v2.1.0/event/delete.json
+  s_56e5503c2c98a0::t_11d0477380ad24 1-9
+packages/modules/mcp-servers/backend/src/errors/mcp-server-draft-changed.error.ts
+  s_56e5503c2c98a0::t_11d0477380ad24 1-7
+packages/frontend/editor-ui/src/features/agents/__tests__/AgentChatSafeTesting.test.ts
+  s_56e5503c2c98a0::t_11d0477380ad24 3,307-347
+packages/frontend/editor-ui/src/features/ai/instanceAi/assistantAgent/useAssistantBrowserTasks.ts
+  s_56e5503c2c98a0::t_11d0477380ad24 1,7-11,42-43,61-99
+packages/modules/mcp/frontend/src/components/McpSetupHint.test.ts
+  s_56e5503c2c98a0::t_11d0477380ad24 1-68
+packages/frontend/@n8n/design-system/src/components/N8nCallout/Callout.vue
+  s_56e5503c2c98a0::t_11d0477380ad24 26-27,45,48-51,79,132-137
+packages/frontend/editor-ui/src/features/agents/utils/sessionFile.ts
+  s_56e5503c2c98a0::t_11d0477380ad24 1-50
+packages/cli/src/modules/agents/repositories/agent.repository.ts
+  s_56e5503c2c98a0::t_11d0477380ad24 205-206,661-665,667
+packages/frontend/editor-ui/src/features/agents/components/AgentTestHeader.vue
+  s_56e5503c2c98a0::t_11d0477380ad24 100
+packages/@n8n/api-types/src/agents/__tests__/agent-json-config.schema.test.ts
+  s_56e5503c2c98a0::t_11d0477380ad24 86-111
+packages/@n8n/nodes-langchain/nodes/llms/LMChatOpenAi/test/common.test.ts
+  s_56e5503c2c98a0::t_11d0477380ad24 231-311
+packages/frontend/editor-ui/src/features/ai/instanceAi/composables/useMcpServerConnect.ts
+  s_56e5503c2c98a0::t_11d0477380ad24 8,17,23,68,198,282,290,295
+packages/frontend/editor-ui/src/features/shared/nodeCreator/components/Modes/NodesMode.test.ts
+  s_56e5503c2c98a0::t_11d0477380ad24 10,698-766
+packages/modules/mcp-servers/frontend/src/views/McpServerView.vue
+  s_56e5503c2c98a0::t_11d0477380ad24 32-34,38,82-83,116-117,212-213,411-454,557-562,591,607-612,630,643-650,660
+packages/frontend/editor-ui/src/features/ndv/settings/components/NodeVersionChangeBanner.vue
+  s_56e5503c2c98a0::t_11d0477380ad24 10,15-16,18,47-67,133,189,192,199,203-210,212-232,234-337,339-351,362,364,370-373,376-383,385,392-396,421-422,444
+packages/@n8n/engine/src/reconciliation/__tests__/running-step.test.ts
+  s_56e5503c2c98a0::t_11d0477380ad24 66,110,210-212,223,227-233,235
+packages/frontend/editor-ui/src/features/ndv/parameters/components/ParameterInput.vue
+  s_56e5503c2c98a0::t_11d0477380ad24 1549,1551,1555-1556
+packages/modules/engine-v2/frontend/README.md
+  s_56e5503c2c98a0::t_11d0477380ad24 65-67,71-72
+packages/cli/src/metrics/prometheus/__tests__/db-pool-metrics-exposition.test.ts
+  s_56e5503c2c98a0::t_11d0477380ad24 38,91,172
+packages/frontend/editor-ui/src/features/settings/communityNodes/communityNodes.utils.ts
+  s_56e5503c2c98a0::t_11d0477380ad24 5,7,66-86,91,93,96-97,102,108-121
+packages/cli/src/interfaces.ts
+  s_56e5503c2c98a0::t_11d0477380ad24 33,286
+packages/nodes-base/nodes/Microsoft/Outlook/__schema__/v2.1.0/calendar/update.json
+  s_56e5503c2c98a0::t_11d0477380ad24 1-61
+packages/modules/mcp-servers/backend/src/controllers/mcp-server-files.controller.ts
+  s_56e5503c2c98a0::t_11d0477380ad24 1-66
+packages/@n8n/instance-ai/docs/sandboxing.md
+  s_56e5503c2c98a0::t_11d0477380ad24 70,363
+packages/@n8n/workflow-sdk/src/validation/validate-workflow.test.ts
+  s_56e5503c2c98a0::t_11d0477380ad24 76-120
+packages/@n8n/workflow-sdk/src/validation/validate-workflow.ts
+  s_56e5503c2c98a0::t_11d0477380ad24 667-678,682
+packages/cli/src/execution-lifecycle/restore-binary-data-id.ts
+  s_56e5503c2c98a0::t_11d0477380ad24 5-11,38-52,55-77,87-100,140-178,189
+packages/@n8n/module-cli/src/conformance.test.mjs
+  s_56e5503c2c98a0::t_11d0477380ad24 1-140
+packages/cli/src/__tests__/license.test.ts
+  s_56e5503c2c98a0::t_11d0477380ad24 4-5,11,14-20,256-285,687-1268
+packages/@n8n/backend-services/src/services/__tests__/installed-type-restrictions-proxy.service.test.ts
+  s_56e5503c2c98a0::t_11d0477380ad24 12-14,22,27-33
+packages/cli/src/executions/pre-execution-checks/subworkflow-policy-checker.ts
+  s_56e5503c2c98a0::t_11d0477380ad24 3,17-20,125-133,148
+packages/nodes-base/nodes/Google/Sheet/test/v2/methods/credentialTest.test.ts
+  s_56e5503c2c98a0::t_11d0477380ad24 4,7-8,41,48-49,53,58-133
+packages/modules/mcp-servers/backend/src/database/entities/mcp-server-publish-event.entity.ts
+  s_56e5503c2c98a0::t_11d0477380ad24 1-36
+packages/modules/execution-limits/frontend/src/composables/useExecutionLimitsAccess.test.ts
+  s_56e5503c2c98a0::t_11d0477380ad24 2,7-10,17-24,29-31,37-47,49-67,69-70,72-76
+packages/@n8n/api-types/src/dto/mcp-server/add-mcp-server-tools.dto.ts
+  s_56e5503c2c98a0::t_11d0477380ad24 9,21-22
+packages/@n8n/cli/docs/commands/package.md
+  s_56e5503c2c98a0::t_11d0477380ad24 72-76,272-276
+packages/frontend/editor-ui/src/features/workflows/canvas/components/elements/nodes/render-types/CanvasNodeDefault.vue
+  s_56e5503c2c98a0::t_11d0477380ad24 53,273
+packages/cli/src/modules/instance-ai/turn-setup/__tests__/assistant-agent.factory.test.ts
+  s_56e5503c2c98a0::t_11d0477380ad24 4,22,50,52-54,82-83,101,108-135
+packages/nodes-base/credentials/test/GoogleApi.credentials.test.ts
+  s_56e5503c2c98a0::t_11d0477380ad24 114-143
+packages/@n8n/engine/src/reconciliation/running-step-repair.ts
+  s_56e5503c2c98a0::t_11d0477380ad24 87
+packages/@n8n/scheduler/README.md
+  s_56e5503c2c98a0::t_11d0477380ad24 573-578
+packages/cli/src/modules/agents/system-agents/system-agent-execution.service.ts
+  s_56e5503c2c98a0::t_11d0477380ad24 30,193,1180-1186,1200,1221-1228
+packages/nodes-base/nodes/Microsoft/Outlook/__schema__/v2.2.0/message/delete.json
+  s_56e5503c2c98a0::t_11d0477380ad24 1-9
+packages/@n8n/ai-gym-ts/src/providers/registry.ts
+  s_56e5503c2c98a0::t_11d0477380ad24 2,12,14
+packages/frontend/editor-ui/src/features/agents/components/AgentKnowledgeFileViewerModal.vue
+  s_56e5503c2c98a0::t_11d0477380ad24 1-74
+packages/modules/execution-limits/backend/vitest.config.ts
+  s_56e5503c2c98a0::t_11d0477380ad24 9
+packages/frontend/editor-ui/src/features/settings/usage/views/SettingsUsageAndPlan.vue
+  s_56e5503c2c98a0::t_11d0477380ad24 4,82-113,300-307
+packages/nodes-base/nodes/Microsoft/Outlook/__schema__/v2.2.0/message/reply.json
+  s_56e5503c2c98a0::t_11d0477380ad24 1-161
+packages/@n8n/workflow-sdk/src/generate-types/zod-helpers.test.ts
+  s_56e5503c2c98a0::t_11d0477380ad24 1-13
+packages/modules/mcp-servers/backend/src/database/entities/mcp-server-tool.entity.ts
+  s_56e5503c2c98a0::t_11d0477380ad24 5-9,11,13,17,21-26
+packages/frontend/editor-ui/src/features/execution/executions/components/workflow/ExecutionPreviewHost.vue
+  s_56e5503c2c98a0::t_11d0477380ad24 3-5,50-72,93
+packages/frontend/editor-ui/src/features/agents/__tests__/useAgentApi.test.ts
+  s_56e5503c2c98a0::t_11d0477380ad24 556-557,563
+packages/frontend/editor-ui/src/features/workflows/workflowHistory/components/WorkflowHistoryPublishedTooltip.vue
+  s_56e5503c2c98a0::t_11d0477380ad24 4-6,37-39
+.github/workflows/util-close-stale-draft-prs.yml
+  s_56e5503c2c98a0::t_11d0477380ad24 53-57,61-84,88-94
+packages/nodes-base/nodes/Microsoft/Outlook/__schema__/v2.1.0/message/update.json
+  s_56e5503c2c98a0::t_11d0477380ad24 1-177
+packages/cli/src/modules/agents/simulation/__tests__/test-chat-simulator-flag.test.ts
+  s_56e5503c2c98a0::t_11d0477380ad24 1-74
+packages/cli/src/modules/skills/services/skill.service.ts
+  s_56e5503c2c98a0::t_11d0477380ad24 477-485,928-944
+packages/cli/src/modules/agents/agent-definition.service.ts
+  s_56e5503c2c98a0::t_11d0477380ad24 115-119,121-124
+packages/cli/src/modules/mcp/tools/mcp-servers/custom-mcp-server-tools.service.ts
+  s_56e5503c2c98a0::t_11d0477380ad24 916-917,926-927
+.github/workflows/ci-pr-quality.yml
+  s_56e5503c2c98a0::t_11d0477380ad24 365,371,381-390
+packages/frontend/editor-ui/src/features/agents/components/chatMode/AgentTestRunEmptyState.vue
+  s_56e5503c2c98a0::t_11d0477380ad24 2-3,5,7-13,18-27,30-32,42-45,47-64,67-76,79-89,94-131,133-179,181-193,202,207,213,216,224-231,234-237,240,243-249,253-257,261-282,284-297,300-305,340,344
+packages/cli/src/modules/mcp/tools/workflow-builder/install-community-node.tool.ts
+  s_56e5503c2c98a0::t_11d0477380ad24 53-55
+packages/modules/insights/frontend/package.json
+  s_56e5503c2c98a0::t_11d0477380ad24 18-19
+packages/@n8n/instance-ai/src/tools/workflows/__tests__/node-version-changes.test.ts
+  s_56e5503c2c98a0::t_11d0477380ad24 143,167,333,513,567,602,816,873,915,953,974,1102
+packages/@n8n/api-types/src/agents/types.ts
+  s_56e5503c2c98a0::t_11d0477380ad24 6,766-782,787
+packages/@n8n/n8n-node-codegen/README.md
+  s_56e5503c2c98a0::t_11d0477380ad24 42-44,120-124,310-313
+packages/core/src/nodes-loader/directory-loader.ts
+  s_56e5503c2c98a0::t_11d0477380ad24 160-161,163
+packages/cli/src/modules/promotions.ee/__tests__/promote-empty-remote.integration.test.ts
+  s_56e5503c2c98a0::t_11d0477380ad24 1-147
+packages/@n8n/ai-gym-ts/src/providers/gmail/messages.ts
+  s_56e5503c2c98a0::t_11d0477380ad24 1-227
+packages/frontend/editor-ui/src/features/agents/composables/useAgentApi.ts
+  s_56e5503c2c98a0::t_11d0477380ad24 1082-1111
+packages/frontend/editor-ui/src/features/shared/toolsConnection/mcpCredentialName.ts
+  s_56e5503c2c98a0::t_11d0477380ad24 1-13
+packages/@n8n/engine/src/execution/step-settled-handler.ts
+  s_56e5503c2c98a0::t_11d0477380ad24 34,89-106,113-115,145-157
+packages/nodes-base/nodes/Microsoft/Outlook/__schema__/v2.1.0/messageAttachment/add.json
+  s_56e5503c2c98a0::t_11d0477380ad24 1-9
+packages/@n8n/nodes-langchain/credentials/XataApi.credentials.ts
+  s_56e5503c2c98a0::t_11d0477380ad24 11
+.github/scripts/workflow-validation.test.mjs
+  s_56e5503c2c98a0::t_11d0477380ad24 69,101-106,182,304-392,431,448,493
+packages/frontend/editor-ui/src/features/ai/instanceAi/components/InstanceAiCloudBrowsersCard.vue
+  s_56e5503c2c98a0::t_11d0477380ad24 15-19,42,54-57,73-76,81,85-87,112,116,167-173
+packages/frontend/editor-ui/src/features/credentials/composables/useNodeCredentialTypeRestrictions.ts
+  s_56e5503c2c98a0::t_11d0477380ad24 3,52
+packages/@n8n/instance-ai/src/tools/__tests__/n8n-docs.tool.test.ts
+  s_56e5503c2c98a0::t_11d0477380ad24 132-431
+packages/cli/src/modules/n8n-packages/entities/agent/agent-selection.exporter.ts
+  s_56e5503c2c98a0::t_11d0477380ad24 5,19-20,39-77,90,92,196,201-202,206-220
+packages/modules/mcp-servers/frontend/src/utils/publish-summary.ts
+  s_56e5503c2c98a0::t_11d0477380ad24 1-136
+packages/nodes-base/nodes/Microsoft/Outlook/__schema__/v2.2.0/message/get.json
+  s_56e5503c2c98a0::t_11d0477380ad24 1-186
+packages/frontend/editor-ui/src/features/agents/__tests__/AgentBuilderView.test.ts
+  s_56e5503c2c98a0::t_11d0477380ad24 312,8494,8502-8503,8505-8507,8510-8511,8513,8744,8752-8753,8759-8763,8765,8769-8770
+packages/core/src/errors/__tests__/error-reporter.test.ts
+  s_56e5503c2c98a0::t_11d0477380ad24 3,27,399-796,1071,1073-1083,1086,1089-1101
+packages/@n8n/config/test/config.test.ts
+  s_56e5503c2c98a0::t_11d0477380ad24 411,820,839
+packages/cli/src/events/maps/relay.event-map.ts
+  s_56e5503c2c98a0::t_11d0477380ad24 207-208,268-269,285-286,300-301,313-314,324-325,342-343,353-354,364-365,378-379,392-393,405-406,466-467,535-536,547-548,617-618,760-761,787-788,816-817,829-830,950-951,964-965,977-978,1044-1045,1058-1059,1167-1168,1178-1179,1189-1190,1404-1405,1415-1416,1425-1426,1608-1609,1779-1780,1789-1790,1807-1808,1829-1830,1864-1865,1908-1909,1941-1942,1959-1960,2062-2063,2081-2082,2101-2102,2115-2116,2134-2135,2150-2151,2167-2168,2178-2179,2461-2462,2487-2488,2499-2500,2512-2513,2528-2529,2539-2540,2573-2574
+packages/frontend/editor-ui/src/features/settings/context/components/PreferenceModal.vue
+  s_56e5503c2c98a0::t_11d0477380ad24 13,17,203-208,211-214,363-366,369-370
+packages/@n8n/ai-gym-ts/PROVIDERS.md
+  s_56e5503c2c98a0::t_11d0477380ad24 29,64-66,94-95,97-98
+packages/core/src/execution-engine/__tests__/workflow-execute-process-process-run-execution-data.test.ts
+  s_56e5503c2c98a0::t_11d0477380ad24 231-238,280-284,347,394-398,481,712-716
+packages/cli/src/credentials/credentials.service.ts
+  s_56e5503c2c98a0::t_11d0477380ad24 7,1201,1610
+.github/WORKFLOWS.md
+  s_56e5503c2c98a0::t_11d0477380ad24 183,919,1061-1062,1064-1068,1070
+packages/cli/src/modules/mcp-servers/workflow-tool.adapter.ts
+  s_56e5503c2c98a0::t_11d0477380ad24 17-22,114-122,128,139-160,162,168,184,282,286,289-297,302
+packages/frontend/editor-ui/src/features/agents/components/AgentChannelSlackSetup.vue
+  s_56e5503c2c98a0::t_11d0477380ad24 422-423
+packages/frontend/editor-ui/src/features/ai/instanceAi/components/InstanceAiCloudBrowserUserActionPanel.vue
+  s_56e5503c2c98a0::t_11d0477380ad24 4,10-11,14-16,23,28-35,43-47,62-68
+packages/cli/src/services/project.service.ee.ts
+  s_56e5503c2c98a0::t_11d0477380ad24 6,339
+packages/cli/src/public-api/v1/controllers/credentials.public.controller.ts
+  s_56e5503c2c98a0::t_11d0477380ad24 17,238,347
+packages/cli/src/modules/instance-ai/eval/__tests__/agent-execution-threads.test.ts
+  s_56e5503c2c98a0::t_11d0477380ad24 17,116,561
+packages/modules/mcp-servers/backend/src/__tests__/mcp-servers.service.test.ts
+  s_56e5503c2c98a0::t_11d0477380ad24 5-8,14,16,18,25,27-28,30-31,35-36,54-67,69-71,85-88,90,103,119-120,129,136-137,141-143,152,165-191,193,195,212,215,267,269,320,323,340
+packages/frontend/editor-ui/src/features/ai/instanceAi/composables/useAssistantSessionFiles.ts
+  s_56e5503c2c98a0::t_11d0477380ad24 1-37
+packages/frontend/editor-ui/src/features/settings/context/views/SettingsSkillsView.test.ts
+  s_56e5503c2c98a0::t_11d0477380ad24 233-242,244-245,638-674,704-707,738-740,1286-1290,2853,2867
+packages/nodes-base/nodes/Microsoft/Outlook/__schema__/v2.1.0/message/get.json
+  s_56e5503c2c98a0::t_11d0477380ad24 1-186
+packages/@n8n/engine/src/execution/__tests__/round-recorded-handler.test.ts
+  s_56e5503c2c98a0::t_11d0477380ad24 36-41,367-368,394-397
+packages/cli/src/public-api/v1/controllers/openapi/n8n-packages.openapi.ts
+  s_56e5503c2c98a0::t_11d0477380ad24 30-32,36-37
+packages/frontend/editor-ui/src/features/agents/components/AgentSessionFilesDropdown.vue
+  s_56e5503c2c98a0::t_11d0477380ad24 1-80
+.agents/skills/ui-review/scripts/contrast.test.mjs
+  s_56e5503c2c98a0::t_11d0477380ad24 1-150
+packages/nodes-base/nodes/Microsoft/Outlook/__schema__/v2.1.0/folder/delete.json
+  s_56e5503c2c98a0::t_11d0477380ad24 1-8
+.github/scripts/docker/base-image-candidates.test.mjs
+  s_56e5503c2c98a0::t_11d0477380ad24 55-56,62-65,85-94,102-103,109,137,214,241,248,253,255,263,323,334,338,345,369,387,406,415,419-420,458,464-466,469-471,484,490,502,506-510,514,518-521,524-525,536,545-546,552-553,558,560,569,575,589-590,598,609,611,613,618,621,630,633,636-638,648-649,664-669,673-674,682,690,704-705,719,739-740,745,749,751,755,764,773,775,786,793-794,798,803,805,810,813,820-825,828
+packages/cli/src/modules/agents/agent-test-run.controller.ts
+  s_56e5503c2c98a0::t_11d0477380ad24 39
+packages/cli/src/modules/instance-ai/eval/__tests__/streaming-agent.fixture.ts
+  s_56e5503c2c98a0::t_11d0477380ad24 1-173
+packages/cli/src/modules/type-availability-policies/type-availability-policy.service.ts
+  s_56e5503c2c98a0::t_11d0477380ad24 15,482,579,626,691,816,1012,1022,1032,1159
+packages/frontend/editor-ui/src/features/agents/__tests__/AgentTestChatPage.test.ts
+  s_56e5503c2c98a0::t_11d0477380ad24 26,29,36,46-50,119-143
+packages/cli/src/executions/pre-execution-checks/__tests__/subworkflow-policy-checker.test.ts
+  s_56e5503c2c98a0::t_11d0477380ad24 3,363,365,368,371,376-385,388
+packages/modules/mcp-servers/backend/src/__tests__/index.test.ts
+  s_56e5503c2c98a0::t_11d0477380ad24 17
+packages/cli/src/modules/promotions.ee/promotions-git.service.ts
+  s_56e5503c2c98a0::t_11d0477380ad24 449-450,452-459,464-476,484-488,542-558,1112-1116
+packages/frontend/editor-ui/src/features/ndv/parameters/utils/assignmentCollection.utils.ts
+  s_56e5503c2c98a0::t_11d0477380ad24 7,44,48-50,54-56
+packages/@n8n/db/src/migrations/common/1797508740677-AddTestChatSimulatorToAgentExecutionThreads.ts
+  s_56e5503c2c98a0::t_11d0477380ad24 1-31
+packages/nodes-base/nodes/Microsoft/Outlook/__schema__/v2.2.0/calendar/delete.json
+  s_56e5503c2c98a0::t_11d0477380ad24 1-8
+packages/@n8n/db/src/repositories/workflow-published-version.repository.ts
+  s_56e5503c2c98a0::t_11d0477380ad24 121,124-125
+packages/cli/src/modules/mcp/__tests__/mcp.service.test.ts
+  s_56e5503c2c98a0::t_11d0477380ad24 1529-1532,1573-1576,1578-1580,1582-1591,1605
+packages/frontend/@n8n/frontend-module-sdk/src/types/capability.ts
+  s_56e5503c2c98a0::t_11d0477380ad24 312-340
+packages/frontend/editor-ui/src/features/agents/modals.ts
+  s_56e5503c2c98a0::t_11d0477380ad24 10,86-94
+packages/modules/mcp-servers/backend/src/ports/skill.port.ts
+  s_56e5503c2c98a0::t_11d0477380ad24 2,50-54
+packages/@n8n/permissions/src/roles/scopes/global-scopes.ee.ts
+  s_56e5503c2c98a0::t_11d0477380ad24 12
+packages/cli/src/modules/knowledge/collections/knowledge-project-deletion.service.ts
+  s_56e5503c2c98a0::t_11d0477380ad24 10,14-15,23,27-37,51,82
+packages/cli/src/modules/n8n-packages/engine/__tests__/import-telemetry.test.ts
+  s_56e5503c2c98a0::t_11d0477380ad24 535-560
+packages/cli/test/integration/public-api/n8n-packages-export-agents.test.ts
+  s_56e5503c2c98a0::t_11d0477380ad24 187-188
+packages/modules/mcp-servers/backend/src/database/repositories/mcp-server-connection.repository.ts
+  s_56e5503c2c98a0::t_11d0477380ad24 12,21,24,27-28,48-50,66,68,187,192
+packages/modules/promotions/frontend/src/components/PromotionProjectEnvironmentsRow.vue
+  s_56e5503c2c98a0::t_11d0477380ad24 3,7,14,68-90,92-104
+packages/nodes-base/nodes/Microsoft/Outlook/__schema__/v2.2.0/folder/create.json
+  s_56e5503c2c98a0::t_11d0477380ad24 1-33
+packages/cli/src/modules/agents/repositories/agent-execution-thread.repository.ts
+  s_56e5503c2c98a0::t_11d0477380ad24 36,768-777,780-803
+packages/@n8n/instance-ai/evaluations/harness/agent-conversation.ts
+  s_56e5503c2c98a0::t_11d0477380ad24 18,20,349-354,365-366,369
+packages/cli/src/modules/knowledge/collections/knowledge-collections-settings.controller.ts
+  s_56e5503c2c98a0::t_11d0477380ad24 1-22
+packages/cli/src/modules/agents/simulation/simulation-session.service.ts
+  s_56e5503c2c98a0::t_11d0477380ad24 32-39,62-64,96,99-102,140-142,149-152,160-163,165,197,204,268-269,303-311,316,326,332,337,354,377-378,382-386,394,401-408,557-560,562,567-570,629-630,682-683
+packages/frontend/editor-ui/src/features/settings/context/views/SettingsCollectionsView.test.ts
+  s_56e5503c2c98a0::t_11d0477380ad24 32-48,140-143,148-149,192,541-634
+packages/@n8n/api-types/src/agents/cloud-browser.ts
+  s_56e5503c2c98a0::t_11d0477380ad24 4-7,14-24
+packages/modules/execution-limits/backend/src/__tests__/execution-limit-assignment.service.integration.test.ts
+  s_56e5503c2c98a0::t_11d0477380ad24 1425-1430,1435-1436,1456-1461,1468-1469
+packages/@n8n/api-types/src/dto/mcp-server/add-mcp-server-skills.dto.ts
+  s_56e5503c2c98a0::t_11d0477380ad24 3-6,13-14
+packages/@n8n/nodes-langchain/credentials/GooglePalmApi.credentials.ts
+  s_56e5503c2c98a0::t_11d0477380ad24 11
+packages/cli/src/public-api/v1/controllers/n8n-packages.public.controller.ts
+  s_56e5503c2c98a0::t_11d0477380ad24 8,158,225,327
+packages/@n8n/n8n-node-codegen/src/resolve-operations.ts
+  s_56e5503c2c98a0::t_11d0477380ad24 33-34,39-40,182,190
+packages/core/src/execution-engine/__tests__/execution-lifecycle-hooks.test.ts
+  s_56e5503c2c98a0::t_11d0477380ad24 41,66
+packages/modules/mcp-servers/backend/src/services/mcp-server-protected-resource.service.ts
+  s_56e5503c2c98a0::t_11d0477380ad24 18,51,55-62,68,97,115-116,127,129,142
+packages/cli/src/metrics/__tests__/prometheus-metrics.service.test.ts
+  s_56e5503c2c98a0::t_11d0477380ad24 32,82,122,169,214
+packages/cli/src/modules/instance-ai/turn-setup/assistant-agent.factory.ts
+  s_56e5503c2c98a0::t_11d0477380ad24 3,81,156-161
+packages/@n8n/instance-ai/evaluations/harness/agent-execution.ts
+  s_56e5503c2c98a0::t_11d0477380ad24 803
+.github/actions/docker-registry-login/action.yml
+  s_56e5503c2c98a0::t_11d0477380ad24 17,20
+packages/modules/mcp-servers/frontend/src/components/McpServerFileChip.vue
+  s_56e5503c2c98a0::t_11d0477380ad24 1-65
+packages/modules/mcp/frontend/src/components/McpConnectClientDialog.test.ts
+  s_56e5503c2c98a0::t_11d0477380ad24 13,19-22,69-76,168-172,174-193,195-207,209,211-336,405-413
+packages/nodes-base/nodes/Microsoft/Outlook/__schema__/v2.2.0/calendar/getAll.json
+  s_56e5503c2c98a0::t_11d0477380ad24 1-59
+packages/@n8n/api-types/src/dto/mcp-server/publish-mcp-server.dto.ts
+  s_56e5503c2c98a0::t_11d0477380ad24 1-24
+packages/@n8n/nodes-langchain/nodes/llms/LMChatOpenAi/common.ts
+  s_56e5503c2c98a0::t_11d0477380ad24 121-122
+packages/frontend/editor-ui/src/features/settings/context/views/SettingsContextView.test.ts
+  s_56e5503c2c98a0::t_11d0477380ad24 18,30-33,61,183-203
+packages/frontend/editor-ui/src/features/agents/__tests__/AgentTestDock.test.ts
+  s_56e5503c2c98a0::t_11d0477380ad24 4,18,38-43,199-245
+packages/nodes-base/nodes/Microsoft/Outlook/__schema__/v2.1.0/draft/update.json
+  s_56e5503c2c98a0::t_11d0477380ad24 1-177
+packages/nodes-base/nodes/Microsoft/Outlook/__schema__/v2.1.0/event/update.json
+  s_56e5503c2c98a0::t_11d0477380ad24 1-235
+packages/nodes-base/nodes/Microsoft/Outlook/__schema__/v2.1.0/draft/delete.json
+  s_56e5503c2c98a0::t_11d0477380ad24 1-9
+packages/@n8n/node-engine-compatibility/src/__tests__/sub-node-journal.test.ts
+  s_56e5503c2c98a0::t_11d0477380ad24 1-51
+packages/cli/src/license.ts
+  s_56e5503c2c98a0::t_11d0477380ad24 17-23,28-32,40-43,51-70,72,97-100,243,293-424,433,457-482,500,526-532
+packages/cli/src/modules/mcp-servers/__tests__/node-tool.adapter.test.ts
+  s_56e5503c2c98a0::t_11d0477380ad24 141-145,152,162-179
+packages/@n8n/api-types/src/dto/mcp-server/mcp-server-history.dto.ts
+  s_56e5503c2c98a0::t_11d0477380ad24 1-13
+packages/cli/src/modules/agents/sub-agents/__tests__/sub-agent-runner.test.ts
+  s_56e5503c2c98a0::t_11d0477380ad24 538-610,1481-1540
+packages/frontend/editor-ui/src/features/settings/usage/usage.store.ts
+  s_56e5503c2c98a0::t_11d0477380ad24 34-38,52-54,129-130
+packages/modules/insights/frontend/README.md
+  s_56e5503c2c98a0::t_11d0477380ad24 33-34,38-39
+packages/nodes-base/nodes/Microsoft/Outlook/__schema__/v2.1.0/folder/getAll.json
+  s_56e5503c2c98a0::t_11d0477380ad24 1-30
+packages/@n8n/api-types/src/knowledge/collections/index.ts
+  s_56e5503c2c98a0::t_11d0477380ad24 4
+packages/@n8n/api-types/src/agents/model-providers.ts
+  s_56e5503c2c98a0::t_11d0477380ad24 22-23
+packages/@n8n/workflow-sdk/src/mock-data/mock-data.test.ts
+  s_56e5503c2c98a0::t_11d0477380ad24 166-171
+packages/frontend/editor-ui/src/features/ai/instanceAi/assistantAgent/AssistantAgentThreadView.vue
+  s_56e5503c2c98a0::t_11d0477380ad24 63-66,72,204-207,632-640,689-690,719,724-738,1305,1405
+docker/images/n8n/Dockerfile
+  s_56e5503c2c98a0::t_11d0477380ad24 1,23,25,31,40,74-81,85-86,109-110,112-117
+packages/cli/src/modules/agents/background/sub-agent-background-runner.ts
+  s_56e5503c2c98a0::t_11d0477380ad24 71-75,98,105,200
+packages/frontend/editor-ui/src/features/agents/components/AgentKnowledgeFileModal.vue
+  s_56e5503c2c98a0::t_11d0477380ad24 29,60-78,151,160,191
+packages/frontend/editor-ui/src/features/ai/instanceAi/components/modals/__tests__/InstanceAiToolsConnectionModalWrapper.test.ts
+  s_56e5503c2c98a0::t_11d0477380ad24 894-905
+packages/cli/src/modules/n8n-packages/__tests__/export-agent-selection.integration.test.ts
+  s_56e5503c2c98a0::t_11d0477380ad24 91-98,219,247,249,260,283,298,327,356,411,419,545,584,601,728
+packages/cli/src/modules/n8n-packages/agent-skill-promotions-flag.ts
+  s_56e5503c2c98a0::t_11d0477380ad24 1-13
+packages/frontend/editor-ui/src/app/capabilities.manifest.test.ts
+  s_56e5503c2c98a0::t_11d0477380ad24 548-572
+packages/nodes-base/nodes/Microsoft/Outlook/__schema__/v2.1.0/event/getAll.json
+  s_56e5503c2c98a0::t_11d0477380ad24 1-92
+packages/cli/src/modules/agents/json-config/chat-model-node.ts
+  s_56e5503c2c98a0::t_11d0477380ad24 2-6,29,129,131-133
+packages/frontend/editor-ui/src/features/settings/encryption-keys/views/SettingsEncryptionKeys.vue
+  s_56e5503c2c98a0::t_11d0477380ad24 12,17,278,280,284,292,320
+packages/nodes-base/nodes/HttpRequest/HttpRequest.node.ts
+  s_56e5503c2c98a0::t_11d0477380ad24 18,35
+packages/frontend/editor-ui/src/features/settings/context/components/PreferenceModal.test.ts
+  s_56e5503c2c98a0::t_11d0477380ad24 3,7,90-95,98-100,113,116-118,121,124-126,129,134,137,142,145,148-149,152,170,173,191-192,195,213-234,607,659
+packages/cli/src/modules/agents/types/test-chat-simulator.ts
+  s_56e5503c2c98a0::t_11d0477380ad24 1-8
+packages/cli/src/modules/service-accounts/service-account-credentials.service.ts
+  s_56e5503c2c98a0::t_11d0477380ad24 6,106,143
+packages/cli/src/modules/n8n-packages/entities/agent/agent-export.types.ts
+  s_56e5503c2c98a0::t_11d0477380ad24 41
+packages/frontend/editor-ui/src/experiments/clarifyPublishing/components/ClarifyPublishingToastNudge.test.ts
+  s_56e5503c2c98a0::t_11d0477380ad24 1-230
+packages/nodes-base/nodes/Microsoft/Outlook/__schema__/v2.2.0/messageAttachment/add.json
+  s_56e5503c2c98a0::t_11d0477380ad24 1-9
+packages/cli/src/modules/knowledge/knowledge-availability.service.ts
+  s_56e5503c2c98a0::t_11d0477380ad24 2,7,11,28-32,51-52,55-57,64-74,79-84
+packages/@n8n/engine/src/database/__tests__/workflow-step-round.integration.test.ts
+  s_56e5503c2c98a0::t_11d0477380ad24 20-21,23
+packages/@n8n/instance-ai/src/tools/n8n-docs/registry.ts
+  s_56e5503c2c98a0::t_11d0477380ad24 13-18,36-37,53-58,65-69,160,170-171,173-177,192,240-241,246-295,299-302,304,313-316,322,325-327,370
+packages/cli/src/modules/agents/simulation/__tests__/simulation-session-binding.test.ts
+  s_56e5503c2c98a0::t_11d0477380ad24 17,114-118,121,155-157
+packages/cli/src/modules/agents/__tests__/agent-sandbox-runtime.service.test.ts
+  s_56e5503c2c98a0::t_11d0477380ad24 96,272,291
+packages/@n8n/api-types/src/dto/community-packages/community-package-public.openapi.ts
+  s_56e5503c2c98a0::t_11d0477380ad24 17,26-29,31-32,40
+packages/frontend/editor-ui/src/features/agents/__tests__/AgentTestRunEmptyState.test.ts
+  s_56e5503c2c98a0::t_11d0477380ad24 1-255
+packages/frontend/@n8n/i18n/src/locales/en.json
+  s_56e5503c2c98a0::t_11d0477380ad24 2724,2933,2981-2995,3078-3141,3311-3313,3708,3719-3722,3731,4601-4602,5462,5487-5491,5570-5572,5779-5817,6214-6217,6234-6235,6267,6639-6641,7729-7771,8225,9345,10290-10291,10406-10407,11633,11660-11666,13149,13151,13153
+packages/cli/test/integration/knowledge/knowledge-collections-settings.api.test.ts
+  s_56e5503c2c98a0::t_11d0477380ad24 1-221
+packages/nodes-base/nodes/Microsoft/Outlook/__schema__/v2.2.0/message/send.json
+  s_56e5503c2c98a0::t_11d0477380ad24 1-9
+packages/@n8n/backend-network/src/http/axios/__tests__/request.test.ts
+  s_56e5503c2c98a0::t_11d0477380ad24 573-574,603-612,614-615,622,626,628-654,657
+packages/cli/src/modules/agents/agent-chat.controller.ts
+  s_56e5503c2c98a0::t_11d0477380ad24 1123,1150-1151,1153-1159,1253-1260
+packages/frontend/editor-ui/src/features/ai/instanceAi/components/InstanceAiArtifactsPanel.vue
+  s_56e5503c2c98a0::t_11d0477380ad24 10,13-15,33-40,177-187,342,401-463,543-545,559
+packages/frontend/editor-ui/src/features/ai/instanceAi/InstanceAiThreadView.vue
+  s_56e5503c2c98a0::t_11d0477380ad24 974
+packages/frontend/editor-ui/src/features/shared/nodeCreator/composables/useViewStacks.ts
+  s_56e5503c2c98a0::t_11d0477380ad24 117-118,189-191,195-199,328,518,649-650,731,739
+packages/modules/execution-limits/frontend/tsconfig.json
+  s_56e5503c2c98a0::t_11d0477380ad24 3-4
+packages/cli/src/modules/skills/__tests__/integration/skill.repository.integration.test.ts
+  s_56e5503c2c98a0::t_11d0477380ad24 816-820
+packages/modules/mcp-servers/frontend/src/components/McpServerPublishButton.test.ts
+  s_56e5503c2c98a0::t_11d0477380ad24 1-89
+packages/frontend/editor-ui/src/features/ai/instanceAi/__tests__/useCanvasPreview.test.ts
+  s_56e5503c2c98a0::t_11d0477380ad24 3140-3143
+packages/frontend/editor-ui/src/features/agents/composables/useAgentApi.test.ts
+  s_56e5503c2c98a0::t_11d0477380ad24 4-9,25-29,60-88
+packages/frontend/editor-ui/src/features/ai/instanceAi/components/__tests__/InstanceAiCloudBrowserUserActionPanel.test.ts
+  s_56e5503c2c98a0::t_11d0477380ad24 5,7-15,30-43,54,62-63,67-96,98
+packages/cli/src/events/__tests__/log-streaming-event-relay.test.ts
+  s_56e5503c2c98a0::t_11d0477380ad24 1565,4760-4783,6011-6175
+packages/frontend/editor-ui/src/features/agents/__tests__/useAgentTestScenarios.test.ts
+  s_56e5503c2c98a0::t_11d0477380ad24 1-271
+.github/scripts/docker/base-image-pin-pr.test.mjs
+  s_56e5503c2c98a0::t_11d0477380ad24 50,62,100,118,210,213,215,221,228-230,232-233,241,248-250,252,267,275,277,282,292,294-295,300-301,310
+packages/cli/src/metrics/prometheus/prometheus.service.ts
+  s_56e5503c2c98a0::t_11d0477380ad24 24,83,120
+packages/cli/src/events/__tests__/telemetry-event-relay.test.ts
+  s_56e5503c2c98a0::t_11d0477380ad24 4341,4356-4360,8028-8050,8204-8227
+packages/modules/mcp-servers/frontend/src/components/CreateMcpServerDialog.test.ts
+  s_56e5503c2c98a0::t_11d0477380ad24 37,39-45
+packages/nodes-base/nodes/HttpRequest/V3/Description.ts
+  s_56e5503c2c98a0::t_11d0477380ad24 45-49,109-163
+packages/cli/src/modules/agents/simulation/tool-simulation.contracts.ts
+  s_56e5503c2c98a0::t_11d0477380ad24 14,38-44
+packages/cli/src/modules/promotions.ee/promotion-settings.service.ts
+  s_56e5503c2c98a0::t_11d0477380ad24 8,198,205,213
+packages/frontend/editor-ui/src/experiments/clarifyPublishing/components/ClarifyPublishingHeaderMessage.vue
+  s_56e5503c2c98a0::t_11d0477380ad24 1-47
+packages/frontend/editor-ui/src/features/shared/toolsConnection/__tests__/mcpCredentialName.test.ts
+  s_56e5503c2c98a0::t_11d0477380ad24 1-12
+packages/frontend/editor-ui/src/features/ndv/parameters/components/ImportCurlModal.vue
+  s_56e5503c2c98a0::t_11d0477380ad24 8,26,38,69-70
+packages/nodes-base/nodes/Microsoft/Outlook/__schema__/v2.2.0/calendar/create.json
+  s_56e5503c2c98a0::t_11d0477380ad24 1-62
+packages/cli/src/modules/agents/__tests__/agent-test-scenarios.service.test.ts
+  s_56e5503c2c98a0::t_11d0477380ad24 7,130-133,170-182,259,288,312,329
+packages/frontend/editor-ui/src/features/agents/composables/useAgentTestScenarios.ts
+  s_56e5503c2c98a0::t_11d0477380ad24 1-119
+packages/@n8n/module-cli/src/frontend.mjs
+  s_56e5503c2c98a0::t_11d0477380ad24 7,41,94
+packages/cli/src/modules/type-availability-policies/installed-type-restrictions.provider.ts
+  s_56e5503c2c98a0::t_11d0477380ad24 9,44,55,58,69-82,85,87
+packages/@n8n/node-engine-compatibility/src/v1-adapters.ts
+  s_56e5503c2c98a0::t_11d0477380ad24 56,294-305
+packages/cli/src/modules/agents/agent-publish.service.ts
+  s_56e5503c2c98a0::t_11d0477380ad24 12,413,440
+packages/cli/src/modules/knowledge/AGENTS.md
+  s_56e5503c2c98a0::t_11d0477380ad24 19-23
+packages/cli/src/modules/knowledge/collections/knowledge-collection-catalog.service.ts
+  s_56e5503c2c98a0::t_11d0477380ad24 47,98,138
+packages/cli/src/workflows/callable/callable-workflow-runner.service.ts
+  s_56e5503c2c98a0::t_11d0477380ad24 3,94,168,172,187,395,400,414,420-424,436
+packages/cli/src/modules/knowledge/mcp-server-files/knowledge-mcp-server-file.service.ts
+  s_56e5503c2c98a0::t_11d0477380ad24 1-267
+packages/modules/mcp-servers/backend/src/services/mcp-server-access.service.ts
+  s_56e5503c2c98a0::t_11d0477380ad24 14,103,128,153,156-162
+packages/frontend/editor-ui/src/features/agents/__tests__/AgentCapabilitiesSection.test.ts
+  s_56e5503c2c98a0::t_11d0477380ad24 1624-1632
+docker/docker-bake.hcl
+  s_56e5503c2c98a0::t_11d0477380ad24 11,19,22,39-42,46,52,54,56,85-86,114,117,132-145,147,150,156,159,166-168,170,173,177-182,184-187,193-195,199-202,207,213-214
+packages/frontend/editor-ui/src/features/settings/context/views/CollectionView.test.ts
+  s_56e5503c2c98a0::t_11d0477380ad24 200,218-228,273,277-278,908,914,1041,1049,1059-1074,1112,1118-1128,1130,1132,1134-1160,1162-1196,1198-1204,1207-1208,1210-1211,1213-1224,1226,1228-1229,1231-1237,1240-1263,1265,1278-1282,1289,1292,1300-1303,1307,1387-1388,1404-1418,1422,1429-1444
+docker/AGENTS.md
+  s_56e5503c2c98a0::t_11d0477380ad24 42-49,53-54,63-64,84,98,102-118
+packages/cli/src/modules/n8n-packages/entities/credential/credential-importer.ts
+  s_56e5503c2c98a0::t_11d0477380ad24 2,537
+.github/workflows/ci-pull-requests.yml
+  s_56e5503c2c98a0::t_11d0477380ad24 130,560,569-586
+packages/modules/execution-limits/frontend/src/components/LimitPolicyForm.vue
+  s_56e5503c2c98a0::t_11d0477380ad24 14,16,71-77,83
+packages/cli/src/workflows/workflow-creation.service.ts
+  s_56e5503c2c98a0::t_11d0477380ad24 7,508
+packages/frontend/editor-ui/src/features/agents/__tests__/AgentValidationTooltip.test.ts
+  s_56e5503c2c98a0::t_11d0477380ad24 140-144
+packages/frontend/editor-ui/src/app/components/MainHeader/WorkflowHeaderDraftPublishActions.test.ts
+  s_56e5503c2c98a0::t_11d0477380ad24 12,59-63,3050-3422
+packages/frontend/editor-ui/src/features/ai/instanceAi/assistantAgent/__tests__/useAssistantBrowserLiveViews.test.ts
+  s_56e5503c2c98a0::t_11d0477380ad24 29-35,37-42,52,58,182-246,285,303-359
+packages/@n8n/engine/src/execution/index.ts
+  s_56e5503c2c98a0::t_11d0477380ad24 14
+packages/cli/src/modules/promotions.ee/promotion-providers.service.ts
+  s_56e5503c2c98a0::t_11d0477380ad24 19,78,184,252
+packages/frontend/editor-ui/src/app/components/NpsSurvey.test.ts
+  s_56e5503c2c98a0::t_11d0477380ad24 1-89
+packages/@n8n/permissions/src/roles/scopes/project-scopes.ee.ts
+  s_56e5503c2c98a0::t_11d0477380ad24 18,199
+packages/frontend/editor-ui/src/features/agents/components/chatMode/testSimulationBackend.ts
+  s_56e5503c2c98a0::t_11d0477380ad24 1-24
+packages/frontend/editor-ui/src/features/credentials/components/CredentialEdit/CredentialEdit.vue
+  s_56e5503c2c98a0::t_11d0477380ad24 1640
+packages/cli/src/modules/agents/background/background-jobs-response.ts
+  s_56e5503c2c98a0::t_11d0477380ad24 3,7,38,65-74
+packages/@n8n/instance-ai/src/types.ts
+  s_56e5503c2c98a0::t_11d0477380ad24 979-980
+packages/@n8n/ai-utilities/src/model-usage/langchain-usage-tracker.ts
+  s_56e5503c2c98a0::t_11d0477380ad24 1-151
+packages/nodes-base/nodes/Microsoft/Outlook/__schema__/v2.2.0/draft/delete.json
+  s_56e5503c2c98a0::t_11d0477380ad24 1-9
+packages/@n8n/backend-services/src/pubsub/pubsub.types.ts
+  s_56e5503c2c98a0::t_11d0477380ad24 97-98,167
+packages/@n8n/engine/src/execution/__tests__/step-execution.integration.test.ts
+  s_56e5503c2c98a0::t_11d0477380ad24 1138,1155-1156,1159-1160,1190-1197,1213,1236-1237,1239,1259,1262-1268,1270-1282,1325,1334,1337-1343,1359-1362,1365-1379,1392-1393,1408-1409,1553-1558,1595-1600
+.github/scripts/docker/base-image-report.test.mjs
+  s_56e5503c2c98a0::t_11d0477380ad24 54,70,72,76,78-79,87,89,103,118,120,123-124,131-158,162,300-304,310-320
+packages/@n8n/backend-network/src/http/axios/__tests__/ssrf-redirect.test.ts
+  s_56e5503c2c98a0::t_11d0477380ad24 467-471,473-481,483-487
+packages/cli/src/modules/instance-ai/assistant-agent/assistant-agent.provider.ts
+  s_56e5503c2c98a0::t_11d0477380ad24 55-56,76,163-169,207-217,290-300,1156,1165,1171-1304
+packages/frontend/editor-ui/src/app/composables/usePushConnection/handlers/executionFinished.ts
+  s_56e5503c2c98a0::t_11d0477380ad24 11-16,139-151,200-202,252-254,570-581,594-596,606-613,626-628,684-686
+packages/modules/mcp-servers/frontend/src/utils/publish-summary.test.ts
+  s_56e5503c2c98a0::t_11d0477380ad24 1-197
+packages/frontend/editor-ui/src/features/ai/instanceAi/composables/useCloudBrowserTasks.ts
+  s_56e5503c2c98a0::t_11d0477380ad24 4,29-30,33,50-61,68-71
+packages/cli/src/modules/policy-infrastructure/README.md
+  s_56e5503c2c98a0::t_11d0477380ad24 239,272-274
+packages/@n8n/ai-gym-ts/src/providers/gmail/replies.ts
+  s_56e5503c2c98a0::t_11d0477380ad24 1-61
+packages/@n8n/api-types/src/schemas/usage.schema.ts
+  s_56e5503c2c98a0::t_11d0477380ad24 20-24
+packages/@n8n/node-engine-compatibility/src/v1-step-executor.ts
+  s_56e5503c2c98a0::t_11d0477380ad24 15,33-38,42,47,50,59,166-170,183,186,200-222,224-262
+packages/cli/src/modules/instance-ai/assistant-agent/assistant-background-job-results.ts
+  s_56e5503c2c98a0::t_11d0477380ad24 56-72,79-80
+packages/nodes-base/nodes/Microsoft/Outlook/__schema__/v2.1.0/message/send.json
+  s_56e5503c2c98a0::t_11d0477380ad24 1-9
+packages/nodes-base/nodes/Microsoft/Outlook/__schema__/v2.2.0/draft/update.json
+  s_56e5503c2c98a0::t_11d0477380ad24 1-177
+packages/nodes-base/nodes/Microsoft/Outlook/__schema__/v2.1.0/folder/update.json
+  s_56e5503c2c98a0::t_11d0477380ad24 1-33
+packages/core/src/execution-engine/__tests__/workflow-execute.test.ts
+  s_56e5503c2c98a0::t_11d0477380ad24 611,619,646,654
+packages/@n8n/n8n-node-codegen/src/spec/read-spec.ts
+  s_56e5503c2c98a0::t_11d0477380ad24 18-19,204
+packages/frontend/editor-ui/src/features/workflows/workflowHistory/components/WorkflowHistoryVersionUnpublishModal.vue
+  s_56e5503c2c98a0::t_11d0477380ad24 5-7,34-36
+packages/@n8n/node-engine-compatibility/src/__tests__/guards.test.ts
+  s_56e5503c2c98a0::t_11d0477380ad24 114-115
+.github/scripts/docker/base-image-publisher.test.mjs
+  s_56e5503c2c98a0::t_11d0477380ad24 2-3,10,17-19,83-99,139-286
+packages/cli/src/modules/n8n-packages/entities/agent/agent.exporter.ts
+  s_56e5503c2c98a0::t_11d0477380ad24 59
+packages/nodes-base/nodes/Microsoft/Outlook/__schema__/v2.2.0/contact/get.json
+  s_56e5503c2c98a0::t_11d0477380ad24 1-32
+.github/scripts/docker/base-smoke-check.sh
+  s_56e5503c2c98a0::t_11d0477380ad24 1-69
+packages/frontend/editor-ui/src/features/ai/instanceAi/embed/AssistantAgentPanelThread.vue
+  s_56e5503c2c98a0::t_11d0477380ad24 76-80,97-98,100,267-275,315-317,319-320,345-422,426-450
+packages/nodes-base/nodes/Microsoft/Outlook/__schema__/v2.1.0/folder/get.json
+  s_56e5503c2c98a0::t_11d0477380ad24 1-30
+packages/core/src/errors/__tests__/error-reporter.sentry-sdk.test.ts
+  s_56e5503c2c98a0::t_11d0477380ad24 5-13,55-64,66-73,77-81,88-90,163-349
+packages/@n8n/ai-gym-ts/src/providers/gmail/index.ts
+  s_56e5503c2c98a0::t_11d0477380ad24 1-33
+packages/modules/mcp-servers/backend/src/services/mcp-server-tool-calls.service.ts
+  s_56e5503c2c98a0::t_11d0477380ad24 38,42-43,91,101-106,121
+packages/@n8n/api-types/src/dto/community-packages/package-policy-restrictions.ts
+  s_56e5503c2c98a0::t_11d0477380ad24 17-19
+packages/nodes-base/nodes/Microsoft/Outlook/__schema__/v2.1.0/contact/getAll.json
+  s_56e5503c2c98a0::t_11d0477380ad24 1-32
+packages/modules/mcp-servers/backend/src/ports/workflow-tool.port.ts
+  s_56e5503c2c98a0::t_11d0477380ad24 2,65,117-121,123-127,152-160
+packages/frontend/editor-ui/src/features/ai/instanceAi/assistantAgent/__tests__/assistantArtifactCards.test.ts
+  s_56e5503c2c98a0::t_11d0477380ad24 359,366,422,445,458
+packages/@n8n/instance-ai/src/tools/workflows/__tests__/build-workflow.tool.test.ts
+  s_56e5503c2c98a0::t_11d0477380ad24 703
+packages/cli/src/modules/knowledge/knowledge.config.ts
+  s_56e5503c2c98a0::t_11d0477380ad24 41-42
+packages/frontend/editor-ui/src/app/composables/useErrorHandler.ts
+  s_56e5503c2c98a0::t_11d0477380ad24 5,40-47
+packages/@n8n/utils/src/redaction/redact-text.test.ts
+  s_56e5503c2c98a0::t_11d0477380ad24 2,147-160
+packages/cli/src/events/relays/telemetry.event-relay.ts
+  s_56e5503c2c98a0::t_11d0477380ad24 462,470,743-766,943-960,2430-2434
+packages/nodes-base/nodes/Microsoft/Outlook/__schema__/v2.1.0/contact/update.json
+  s_56e5503c2c98a0::t_11d0477380ad24 1-132
+packages/modules/mcp-servers/backend/src/database/repositories/mcp-server-tool.repository.ts
+  s_56e5503c2c98a0::t_11d0477380ad24 14,68,71-74,89-92,101,103,108-110,115,120,125,130-132,135,139,141-144,147-162,165,169,173-200,205,210,219,224,237,241,246,251,259,261,268,273-277,279,287-288,297-299,305,309,317-319,325,333,337,341-343,346,356
+packages/frontend/editor-ui/src/features/settings/context/module.descriptor.test.ts
+  s_56e5503c2c98a0::t_11d0477380ad24 160,163,253-292
+packages/modules/log-streaming.ee/frontend/README.md
+  s_56e5503c2c98a0::t_11d0477380ad24 29-30,34-35
+packages/modules/mcp-servers/frontend/src/components/McpServerContentsTab.test.ts
+  s_56e5503c2c98a0::t_11d0477380ad24 57-61,226,283,285-291,1124,1541-1593,2789-2790,3222
+packages/@n8n/module-cli/src/templates/frontend/README.md.template
+  s_56e5503c2c98a0::t_11d0477380ad24 23-24,28-29
+docker/get-n8n-compose.yml
+  s_56e5503c2c98a0::t_11d0477380ad24 3-5,7,15,46-50,53-54,85-87
+packages/@n8n/ai-utilities/src/model-usage/index.ts
+  s_56e5503c2c98a0::t_11d0477380ad24 15-18
+packages/cli/src/executions/execution.service.ts
+  s_56e5503c2c98a0::t_11d0477380ad24 8,480
+packages/@n8n/api-types/src/frontend-settings.ts
+  s_56e5503c2c98a0::t_11d0477380ad24 557-562
+packages/modules/mcp-servers/backend/src/services/mcp-server-runtime.service.ts
+  s_56e5503c2c98a0::t_11d0477380ad24 2,4,29,33,59-67,89-90,319,323,335,347,365-369,385-389,395,401,432-436,440,444,449-452,468-471,475-597,599-600,616,619,640,663,681,683,697-700,720,732,778,808,874,902,963,1082,1121,1145-1147,1172
+packages/frontend/editor-ui/src/features/ai/instanceAi/components/InstanceAiMcpConnectCard.vue
+  s_56e5503c2c98a0::t_11d0477380ad24 151-156
+packages/nodes-base/nodes/Microsoft/Outlook/__schema__/v2.1.0/event/get.json
+  s_56e5503c2c98a0::t_11d0477380ad24 1-101
+packages/@n8n/engine/src/execution/step-events.ts
+  s_56e5503c2c98a0::t_11d0477380ad24 20-23
+packages/@n8n/telemetry/src/events/workflow.ts
+  s_56e5503c2c98a0::t_11d0477380ad24 35-43,366-387
+packages/frontend/editor-ui/src/features/shared/knowledge/useCollectionsAvailability.ts
+  s_56e5503c2c98a0::t_11d0477380ad24 6,11,14-19,36-41
+packages/frontend/editor-ui/src/features/agents/__tests__/AgentChatPanel.test.ts
+  s_56e5503c2c98a0::t_11d0477380ad24 201,2570-2623
+packages/cli/src/modules/redaction/executions/execution-redaction.service.ts
+  s_56e5503c2c98a0::t_11d0477380ad24 7,167,180,201,225,321
+packages/@n8n/workflow-sdk/src/mock-data/data-table-read.ts
+  s_56e5503c2c98a0::t_11d0477380ad24 2,22
+packages/@n8n/workflow-sdk/src/generate-types/generate-zod-schemas.ts
+  s_56e5503c2c98a0::t_11d0477380ad24 521,524,739,748
+packages/cli/src/modules/agents/simulation/simulation-backend-registry.ts
+  s_56e5503c2c98a0::t_11d0477380ad24 3,5-8,11,13,15,18-19
+packages/frontend/editor-ui/src/features/ndv/settings/components/NodeSettings.test.ts
+  s_56e5503c2c98a0::t_11d0477380ad24 19,556-561,567-589,603-617,964-965,1220-1221
+packages/@n8n/engine/src/execution/step-ready-handler.ts
+  s_56e5503c2c98a0::t_11d0477380ad24 6-7,21,75,80-88,111-113,261,312-319,358,461,488-489,513-514,564-565,567,576-579,584-595,598-600,604,608-612,623
+packages/@n8n/node-engine-compatibility/src/__tests__/agent-acceptance.integration.test.ts
+  s_56e5503c2c98a0::t_11d0477380ad24 4-9,14,16-24,43,51-78,80-86,88-90,124-144,150,154,174-208,226-281
+packages/frontend/editor-ui/src/features/ndv/settings/components/NodeSettings.vue
+  s_56e5503c2c98a0::t_11d0477380ad24 67,72,239-240,290,470,628-629,633,1079-1085
+packages/cli/src/public-api/v1/controllers/execution-limits.public.controller.ts
+  s_56e5503c2c98a0::t_11d0477380ad24 200,220,269,290
+packages/modules/mcp-servers/backend/src/__tests__/mcp-server-tool-name.test.ts
+  s_56e5503c2c98a0::t_11d0477380ad24 44-48,65-74
+packages/@n8n/ai-gym-ts/src/conformance/conformance.ts
+  s_56e5503c2c98a0::t_11d0477380ad24 48-49,89-90,109-117,222-223,226,247-251,301,319-324
+packages/cli/src/modules/agents/agent-test-scenarios.service.ts
+  s_56e5503c2c98a0::t_11d0477380ad24 180-181
+packages/@n8n/api-types/src/dto/mcp-server/draft-mcp-server-tool.dto.ts
+  s_56e5503c2c98a0::t_11d0477380ad24 3-6,20-21,38
+packages/@n8n/config/src/configs/instance-settings-loader.config.ts
+  s_56e5503c2c98a0::t_11d0477380ad24 178-187
+packages/cli/src/modules/community-packages/community-packages.lifecycle.service.ts
+  s_56e5503c2c98a0::t_11d0477380ad24 7,25,67,227,264,280-282,374,458
+packages/frontend/editor-ui/src/features/shared/knowledge/CollectionModal.vue
+  s_56e5503c2c98a0::t_11d0477380ad24 17,20,107-112,133-134,138-139,141,143,304,369,371,374,377
+docker/images/runners/README.md
+  s_56e5503c2c98a0::t_11d0477380ad24 14
+packages/cli/test/integration/mcp-servers/mcp-server-files.test.ts
+  s_56e5503c2c98a0::t_11d0477380ad24 1-392
+packages/cli/src/modules/type-availability-policies/type-availability-policies.module.ts
+  s_56e5503c2c98a0::t_11d0477380ad24 59,63
+packages/nodes-base/nodes/Microsoft/Outlook/__schema__/v2.1.0/event/create.json
+  s_56e5503c2c98a0::t_11d0477380ad24 1-205
+packages/nodes-base/nodes/Microsoft/Outlook/__schema__/v2.1.0/calendar/delete.json
+  s_56e5503c2c98a0::t_11d0477380ad24 1-8
+packages/frontend/editor-ui/src/features/settings/usage/usage.test.ts
+  s_56e5503c2c98a0::t_11d0477380ad24 100-134
+packages/frontend/editor-ui/src/features/workflows/canvas/composables/useCanvasNode.test.ts
+  s_56e5503c2c98a0::t_11d0477380ad24 6,111,115-147
+packages/cli/src/modules/instance-ai/__tests__/instance-ai-test.controller.test.ts
+  s_56e5503c2c98a0::t_11d0477380ad24 18,174-176,178,192-201,203-205
+packages/cli/src/modules/knowledge/collections/knowledge-collections-settings.service.ts
+  s_56e5503c2c98a0::t_11d0477380ad24 1-120
+packages/@n8n/instance-ai/evaluations/__tests__/agent-memory-run.test.ts
+  s_56e5503c2c98a0::t_11d0477380ad24 7-10,17-19,100-117,143-145,258-324
+packages/@n8n/instance-ai/src/runtime/__tests__/resumable-stream-executor.test.ts
+  s_56e5503c2c98a0::t_11d0477380ad24 103-117
+packages/modules/promotions/frontend/src/views/PromotionsSettingsView.vue
+  s_56e5503c2c98a0::t_11d0477380ad24 249-257,261,279-286
+packages/frontend/editor-ui/src/features/ai/instanceAi/workflowSetup/composables/useWorkflowSetupSections.ts
+  s_56e5503c2c98a0::t_11d0477380ad24 152
+packages/cli/test/integration/scheduling/license-renewal-multi-main.test.ts
+  s_56e5503c2c98a0::t_11d0477380ad24 129-136
+packages/cli/test/integration/database/repositories/agent-execution-thread-test-chat.repository.test.ts
+  s_56e5503c2c98a0::t_11d0477380ad24 10-12,35,55-58,65-76,79-88,95,97-100,103-104
+packages/nodes-base/nodes/Microsoft/Outlook/__schema__/v2.2.0/calendar/update.json
+  s_56e5503c2c98a0::t_11d0477380ad24 1-61
+packages/@n8n/engine/src/index.ts
+  s_56e5503c2c98a0::t_11d0477380ad24 211
+packages/frontend/editor-ui/src/features/execution/executions/composables/useExecutionDebugging.test.ts
+  s_56e5503c2c98a0::t_11d0477380ad24 2-7,14,18,22-35,38,68,72,76,78-79,89-93,255-285,289-297,493,496,499
+packages/cli/src/modules/instance-ai/assistant-agent/__tests__/assistant-turn-trace.test.ts
+  s_56e5503c2c98a0::t_11d0477380ad24 180-198
+packages/@n8n/node-engine-compatibility/src/errors.ts
+  s_56e5503c2c98a0::t_11d0477380ad24 98-105
+packages/cli/test/integration/mcp-servers/mcp-servers.controller.test.ts
+  s_56e5503c2c98a0::t_11d0477380ad24 61-66,157-158,162-163,415,417-423,458,467-471,519-520
+packages/frontend/editor-ui/src/features/agents/components/AgentTestChatPage.vue
+  s_56e5503c2c98a0::t_11d0477380ad24 2,6,75,82-84,93-94,166,168-177
+packages/modules/api-keys/frontend/src/components/ApiKeyCreateOrEditModal.vue
+  s_56e5503c2c98a0::t_11d0477380ad24 25,333-334,351-357,419,421,425
+packages/@n8n/instance-ai/skills/workflow-builder/references/post-build-flow.md
+  s_56e5503c2c98a0::t_11d0477380ad24 69-72,100-104
+packages/nodes-base/nodes/Microsoft/Outlook/__schema__/v2.1.0/message/move.json
+  s_56e5503c2c98a0::t_11d0477380ad24 1-9
+packages/cli/src/modules/promotions.ee/__tests__/promotions.service.test.ts
+  s_56e5503c2c98a0::t_11d0477380ad24 1377-1379,1784-1786
+packages/cli/src/modules/instance-ai/assistant-agent/__tests__/assistant-agent.provider.test.ts
+  s_56e5503c2c98a0::t_11d0477380ad24 13-14,47,69-70,414-431,756-760,762,767-772,776-779,781,785-792,811,840,867,892-946,948-970,972-1114
+packages/modules/mcp-servers/frontend/src/components/McpServerVersionHistoryPanel.vue
+  s_56e5503c2c98a0::t_11d0477380ad24 1-442
+packages/modules/mcp-servers/backend/src/database/entities/mcp-server-version.entity.ts
+  s_56e5503c2c98a0::t_11d0477380ad24 1-48
+packages/frontend/editor-ui/src/features/resolvers/components/CredentialResolverEditModal.vue
+  s_56e5503c2c98a0::t_11d0477380ad24 9,16,87-117,523-531,535,537-538,554-556,558,560-561
+packages/modules/mcp-servers/backend/src/__tests__/mcp-server-skills.test.ts
+  s_56e5503c2c98a0::t_11d0477380ad24 8-11,18,23,30-31,55-63,85,153-164,275,307,322,334
+packages/modules/mcp-servers/backend/src/errors/mcp-server-url-changed.error.ts
+  s_56e5503c2c98a0::t_11d0477380ad24 1-7
+packages/@n8n/backend-network/src/http/__tests__/legacy-request.test.ts
+  s_56e5503c2c98a0::t_11d0477380ad24 225-226
+packages/frontend/editor-ui/src/features/ai/instanceAi/assistantAgent/__tests__/AssistantAgentThreadView.test.ts
+  s_56e5503c2c98a0::t_11d0477380ad24 778
+packages/nodes-base/nodes/Microsoft/Outlook/__schema__/v2.2.0/message/getAll.json
+  s_56e5503c2c98a0::t_11d0477380ad24 1-186
+packages/nodes-base/nodes/Microsoft/Outlook/__schema__/v2.2.0/contact/getAll.json
+  s_56e5503c2c98a0::t_11d0477380ad24 1-32
+packages/@n8n/api-types/src/dto/index.ts
+  s_56e5503c2c98a0::t_11d0477380ad24 13,27-31
+packages/@n8n/node-engine-compatibility/src/__tests__/fixtures.ts
+  s_56e5503c2c98a0::t_11d0477380ad24 287,292,302-305,602,612,618-619,637-652,654-657,662-663,671-674,677-686,691-692,698-699,703,767
+packages/cli/src/modules/agents/agent-runtime-reconstruction.service.ts
+  s_56e5503c2c98a0::t_11d0477380ad24 7-8,192-196,199-201,928,930,989,1577,1579,1582,1587,1590,1593,1601-1620,1645-1648,1651,1660-1663,1671,1694
+packages/frontend/editor-ui/src/features/agents/__tests__/AgentKnowledgeFileModal.test.ts
+  s_56e5503c2c98a0::t_11d0477380ad24 48,126-150
+packages/cli/src/modules/agents/__tests__/knowledge-sandbox-provider.adapter.test.ts
+  s_56e5503c2c98a0::t_11d0477380ad24 118
+packages/cli/src/modules/mcp-servers/skill.adapter.ts
+  s_56e5503c2c98a0::t_11d0477380ad24 10,58-60
+packages/frontend/editor-ui/src/features/agents/components/AgentTestDock.vue
+  s_56e5503c2c98a0::t_11d0477380ad24 30-32,132-145,320-325,396
+packages/@n8n/workflow-sdk/src/validation/node-parameter-schema/resolve-schema.ts
+  s_56e5503c2c98a0::t_11d0477380ad24 1,120,129,157,166-173,178,191,210,228-231
+packages/cli/src/modules/agents/__tests__/agent.repository.test.ts
+  s_56e5503c2c98a0::t_11d0477380ad24 38,42,50,100,104,113
+packages/cli/src/modules/community-packages/__tests__/community-packages.lifecycle.service.test.ts
+  s_56e5503c2c98a0::t_11d0477380ad24 17-18,54,66,373,378-380,382,390,392-394
+packages/@n8n/db/src/migrations/sqlite/1797443973155-AddMcpServerVersions.ts
+  s_56e5503c2c98a0::t_11d0477380ad24 1-9
+packages/modules/mcp-servers/backend/src/errors/mcp-server-publish-blocked.error.ts
+  s_56e5503c2c98a0::t_11d0477380ad24 1-13
+packages/modules/mcp-servers/backend/src/utils/mcp-server-events.ts
+  s_56e5503c2c98a0::t_11d0477380ad24 87-96,172-178
+packages/frontend/editor-ui/src/app/constants/injectionKeys.ts
+  s_56e5503c2c98a0::t_11d0477380ad24 106-110
+packages/cli/src/services/user.service.ts
+  s_56e5503c2c98a0::t_11d0477380ad24 9,334,342,868
+packages/modules/execution-limits/frontend/src/__tests__/setup.ts
+  s_56e5503c2c98a0::t_11d0477380ad24 1-3
+packages/modules/execution-limits/backend/src/execution-limit-assignment.repository.ts
+  s_56e5503c2c98a0::t_11d0477380ad24 18-24,271,274,277-284
+packages/@n8n/ai-gym-ts/src/providers/gmail/world.ts
+  s_56e5503c2c98a0::t_11d0477380ad24 1-111
+packages/frontend/editor-ui/src/features/ai/instanceAi/instanceAiConnection.constants.ts
+  s_56e5503c2c98a0::t_11d0477380ad24 24,29-30,142
+docker/get-n8n.sh
+  s_56e5503c2c98a0::t_11d0477380ad24 15,22,119-122,244-253,283-285,306-308,323-326,334-335,356,361-374,399-472,484-485,563-569
+packages/@n8n/db/src/repositories/workflow.repository.ts
+  s_56e5503c2c98a0::t_11d0477380ad24 776-779,794-795,854,861
+packages/frontend/editor-ui/src/features/workflows/workflowHistory/views/WorkflowHistory.vue
+  s_56e5503c2c98a0::t_11d0477380ad24 14-16,69-71
+packages/modules/mcp-servers/backend/src/controllers/draft-version-header.ts
+  s_56e5503c2c98a0::t_11d0477380ad24 1-6
+packages/modules/mcp-servers/backend/src/ports/file.port.ts
+  s_56e5503c2c98a0::t_11d0477380ad24 1-52
+packages/frontend/editor-ui/src/app/views/NodeView.test.ts
+  s_56e5503c2c98a0::t_11d0477380ad24 3,24-26,158,1253-1269
+packages/modules/otel/frontend/README.md
+  s_56e5503c2c98a0::t_11d0477380ad24 33-34
+packages/modules/execution-limits/frontend/stylelint.config.mjs
+  s_56e5503c2c98a0::t_11d0477380ad24 1,3
+packages/frontend/editor-ui/src/features/ai/instanceAi/components/modals/InstanceAiToolsConnectionModalWrapper.vue
+  s_56e5503c2c98a0::t_11d0477380ad24 367,500-505
+packages/frontend/editor-ui/src/features/settings/communityNodes/components/nodeCreator/CommunityNodeInfo.vue
+  s_56e5503c2c98a0::t_11d0477380ad24 102-103
+packages/@n8n/instance-ai/src/tools/__tests__/custom-mcp-servers.tool.test.ts
+  s_56e5503c2c98a0::t_11d0477380ad24 14,23,25-31,46
+packages/@n8n/node-engine-compatibility/src/guards.ts
+  s_56e5503c2c98a0::t_11d0477380ad24 73-74,77-85
+packages/cli/src/modules/agents/agent-sandbox-runtime.service.ts
+  s_56e5503c2c98a0::t_11d0477380ad24 40
+packages/@n8n/engine/GLOSSARY.md
+  s_56e5503c2c98a0::t_11d0477380ad24 83
+packages/@n8n/decorators/src/pubsub/pubsub.event-map.ts
+  s_56e5503c2c98a0::t_11d0477380ad24 68
+packages/frontend/editor-ui/src/app/views/WorkflowsView.vue
+  s_56e5503c2c98a0::t_11d0477380ad24 112-114,163-165
+packages/cli/src/modules/instance-ai/assistant-agent/__tests__/assistant-background-job-results.test.ts
+  s_56e5503c2c98a0::t_11d0477380ad24 35-42,64
+packages/cli/src/modules/knowledge/files/knowledge-upload.middleware.ts
+  s_56e5503c2c98a0::t_11d0477380ad24 60-61
+packages/cli/src/modules/policy-infrastructure/policy-decision.service.ts
+  s_56e5503c2c98a0::t_11d0477380ad24 23,186
+packages/modules/mcp-servers/frontend/src/__tests__/mcp-servers.api.test.ts
+  s_56e5503c2c98a0::t_11d0477380ad24 8,14,175-200
+packages/frontend/editor-ui/src/features/settings/context/views/SettingsCollectionsView.vue
+  s_56e5503c2c98a0::t_11d0477380ad24 10-11,15,18,30-33,44-55,136-150,158,180-187,189-195,197,199-245,287-291
+packages/frontend/editor-ui/src/features/shared/knowledge/collections.api.ts
+  s_56e5503c2c98a0::t_11d0477380ad24 9,40-48
+packages/cli/src/modules/agents/__tests__/agent-runtime-reconstruction-cloud-browser.test.ts
+  s_56e5503c2c98a0::t_11d0477380ad24 9,274-345
+packages/frontend/editor-ui/src/features/shared/nodeCreator/components/Panel/NodesListPanel.test.ts
+  s_56e5503c2c98a0::t_11d0477380ad24 1015-1029
+packages/nodes-base/nodes/Microsoft/Outlook/__schema__/v2.2.0/message/move.json
+  s_56e5503c2c98a0::t_11d0477380ad24 1-9
+packages/@n8n/instance-ai/src/runtime/resumable-stream-executor.ts
+  s_56e5503c2c98a0::t_11d0477380ad24 155,167-171,176-177
+packages/cli/src/modules/agents/background/__tests__/agent-background-job.service.test.ts
+  s_56e5503c2c98a0::t_11d0477380ad24 1230-1237,1247-1254,1293-1302,1351-1444
+packages/frontend/editor-ui/src/features/workflows/canvas/components/elements/nodes/render-types/parts/CanvasNodeStatusIcons.vue
+  s_56e5503c2c98a0::t_11d0477380ad24 17,23,25,55,85,88-96,134-147,191,204,217,228,244,261-263,273,275,290,298-301
+.github/scripts/docker/global-npm-smoke-check.mjs
+  s_56e5503c2c98a0::t_11d0477380ad24 1-31
+packages/cli/src/modules/mcp/__tests__/custom-mcp-server-tools.service.test.ts
+  s_56e5503c2c98a0::t_11d0477380ad24 46,48-54,62,76
+packages/frontend/editor-ui/src/features/shared/nodeCreator/nodeCreator.utils.test.ts
+  s_56e5503c2c98a0::t_11d0477380ad24 1510-1532
+packages/modules/mcp-servers/backend/src/database/repositories/mcp-server.repository.ts
+  s_56e5503c2c98a0::t_11d0477380ad24 10-11,14,17,20-21,29-57,64-67,73,76,78,82-122,131-157,159,161-163,169,174-175,178-180,183-184,194,196-204,208-238,241,245,247,254,258,273,279,282-286,288-289,291-301,305-306,308,310,312-323,326,347,350,352,355-359,362,367,379-382,394-405,408-418,421-422,425-490
+packages/frontend/editor-ui/src/features/agents/__tests__/AgentTaskModal.test.ts
+  s_56e5503c2c98a0::t_11d0477380ad24 162-164,166-172,175,533
+packages/frontend/editor-ui/src/features/workflows/workflowHistory/components/WorkflowPublishTimelineContent.vue
+  s_56e5503c2c98a0::t_11d0477380ad24 4-6,34-36
+packages/cli/package.json
+  s_56e5503c2c98a0::t_11d0477380ad24 164,214
+packages/@n8n/instance-ai/src/tools/workflows/setup-workflow.service.ts
+  s_56e5503c2c98a0::t_11d0477380ad24 401,886-888
+packages/modules/execution-limits/frontend/src/components/LimitPolicyForm.test.ts
+  s_56e5503c2c98a0::t_11d0477380ad24 20,152-161
+packages/nodes-base/nodes/Microsoft/Outlook/__schema__/v2.1.0/draft/send.json
+  s_56e5503c2c98a0::t_11d0477380ad24 1-9
+packages/@n8n/api-types/src/dto/execution-limits/project-execution-limit.dto.ts
+  s_56e5503c2c98a0::t_11d0477380ad24 18-38,113,115-116,118
+packages/@n8n/ai-gym-ts/src/providers/gmail/__tests__/golden.json
+  s_56e5503c2c98a0::t_11d0477380ad24 1-929
+packages/modules/execution-limits/frontend/src/execution-limits.constants.ts
+  s_56e5503c2c98a0::t_11d0477380ad24 7
+packages/cli/src/modules/knowledge/collections/__tests__/knowledge-project-deletion.service.test.ts
+  s_56e5503c2c98a0::t_11d0477380ad24 7,17,21,24-26,30,37-40
+packages/cli/src/modules/agents/cloud-browser/cloud-browser-tools.ts
+  s_56e5503c2c98a0::t_11d0477380ad24 1-15,24-31,33,35,45-46,52-53,55,57-58,62,71-73,80-82,85-91,100,102-109,113-117,124-137,169-170,176-223,225-226,240,251-252,263-266,268-276,326-443,453-456,478-500,508-512,528-529,536-547,549-551,564-565,591-594,622-624,626,645-648,652,663-759,775-848,896,908-911
+packages/@n8n/engine/src/execution/__tests__/step-settled-handler.test.ts
+  s_56e5503c2c98a0::t_11d0477380ad24 967-969,1348-1358,1362,1492-1494,1506-1513
+docker/images/n8n/Dockerfile.debian
+  s_56e5503c2c98a0::t_11d0477380ad24 1,27,37,41-42,45,47-48,55,61-69,71-73,100-101,103-113
+packages/modules/mcp-servers/backend/src/__tests__/mcp-server-runtime.service.test.ts
+  s_56e5503c2c98a0::t_11d0477380ad24 12,27-30,32,45,69,85,92,213-224
+packages/cli/src/modules/agents/cloud-browser/__tests__/cloud-browser-credential.service.test.ts
+  s_56e5503c2c98a0::t_11d0477380ad24 1-164
+packages/cli/src/modules/instance-ai/assistant-agent/assistant-workflow-setup-route.ts
+  s_56e5503c2c98a0::t_11d0477380ad24 68
+packages/cli/src/modules/agents/system-agents/__tests__/system-agent-error-format.test.ts
+  s_56e5503c2c98a0::t_11d0477380ad24 161
+packages/modules/mcp-servers/backend/src/database/repositories/mcp-server-tool-call.repository.ts
+  s_56e5503c2c98a0::t_11d0477380ad24 29-30,52-53
+packages/cli/src/license/__tests__/license.controller.test.ts
+  s_56e5503c2c98a0::t_11d0477380ad24 1,4,7,31-51
+.github/scripts/docker/base-image-alerts.mjs
+  s_56e5503c2c98a0::t_11d0477380ad24 9,30,82,184
+packages/cli/src/modules/agents/cloud-browser/cloud-browser-session-manager.ts
+  s_56e5503c2c98a0::t_11d0477380ad24 7,12,18-21,25-26,53-60,64-87,106-117,124-130,165-166,191-315,354-357,379-405,450-452,506-507,509,514-515,517,543-545,581-593,626-627
+packages/frontend/editor-ui/src/app/composables/usePastRunRestrictions.test.ts
+  s_56e5503c2c98a0::t_11d0477380ad24 1-64
+packages/modules/mcp-servers/frontend/src/components/McpServerFilesSection.vue
+  s_56e5503c2c98a0::t_11d0477380ad24 1-184
+packages/@n8n/backend-services/src/workflows/workflow-published-data.service.ts
+  s_56e5503c2c98a0::t_11d0477380ad24 4,43-50
+packages/cli/test/integration/mcp-servers/mcp-servers-settings.api.test.ts
+  s_56e5503c2c98a0::t_11d0477380ad24 90-92,143-145
+packages/modules/mcp-servers/frontend/src/components/McpServerContentsTab.vue
+  s_56e5503c2c98a0::t_11d0477380ad24 44,67-68,81,139,170-171,454-479,516-517,654-658,661,757,772,857,882,906,930,934-940,1001
+packages/cli/src/metrics/prometheus/__tests__/license-metrics.service.test.ts
+  s_56e5503c2c98a0::t_11d0477380ad24 1-161
+packages/nodes-base/nodes/Microsoft/Outlook/__schema__/v2.2.0/draft/send.json
+  s_56e5503c2c98a0::t_11d0477380ad24 1-9
+packages/cli/src/modules/agents/background/__tests__/background-job-tools.test.ts
+  s_56e5503c2c98a0::t_11d0477380ad24 103-107,138-142,161-165,187-191,201-202,216,230-234,270-274,336-340,363-367,390-394,425-429,454-458,486-490
+packages/@n8n/utils/src/redaction/redact-text.ts
+  s_56e5503c2c98a0::t_11d0477380ad24 116-130,140
+packages/frontend/editor-ui/src/features/agents/components/AgentTestScenariosEmptyState.vue
+  s_56e5503c2c98a0::t_11d0477380ad24 77-78,83,86-87
+packages/modules/mcp-servers/backend/src/ports/agent-tool.port.ts
+  s_56e5503c2c98a0::t_11d0477380ad24 2,57,62,67-75
+packages/modules/mcp-servers/backend/src/__tests__/test-utils/ports.ts
+  s_56e5503c2c98a0::t_11d0477380ad24 4,27
+AGENTS.md
+  s_56e5503c2c98a0::t_11d0477380ad24 22-28
+packages/@n8n/ai-gym-ts/src/conformance/__tests__/conformance-suite.ts
+  s_56e5503c2c98a0::t_11d0477380ad24 10,60-62,71-72
+packages/frontend/editor-ui/src/features/ai/instanceAi/composables/__tests__/useAssistantSessionFiles.test.ts
+  s_56e5503c2c98a0::t_11d0477380ad24 1-157
+packages/modules/execution-limits/frontend/src/instance/InstancePolicyView.vue
+  s_56e5503c2c98a0::t_11d0477380ad24 8,18,29,105,109,123
+packages/cli/src/modules/oauth-server/__tests__/oauth-client-credentials-grant.integration.test.ts
+  s_56e5503c2c98a0::t_11d0477380ad24 706-727
+packages/cli/src/modules/knowledge/files/knowledge-file-store.ts
+  s_56e5503c2c98a0::t_11d0477380ad24 43,45-47,184-186
+packages/nodes-base/nodes/HttpRequest/test/node/HttpRequestV3.test.ts
+  s_56e5503c2c98a0::t_11d0477380ad24 2229-2289
+.github/workflows/test-db-reusable.yml
+  s_56e5503c2c98a0::t_11d0477380ad24 63-64,120-121
+packages/@n8n/api-types/src/dto/evaluations/llm-judge-providers.ts
+  s_56e5503c2c98a0::t_11d0477380ad24 34
+packages/cli/src/modules/agents/simulation/__tests__/ts-ai-gym-providers.test.ts
+  s_56e5503c2c98a0::t_11d0477380ad24 1-95
+docker/test-get-n8n.sh
+  s_56e5503c2c98a0::t_11d0477380ad24 57-63,68,72-78,82,86-130,207-218,303-379,490-492,526-529,533,536-540,542,558-560
+packages/cli/src/modules/agents/system-agents/__tests__/system-agent-chat.controller.test.ts
+  s_56e5503c2c98a0::t_11d0477380ad24 3,731-733,741-743,780-937
+packages/modules/mcp-servers/backend/src/mcp-servers.module.ts
+  s_56e5503c2c98a0::t_11d0477380ad24 25,35,42,110,119-122,133-134
+.github/scripts/docker/base-image-publisher.mjs
+  s_56e5503c2c98a0::t_11d0477380ad24 4-10,13-14,24,27-31,63-66,69-78,81-90,93-111,114-151,153-184,188,200-209,212-215,220,222,226,238
+.dockerignore
+  s_56e5503c2c98a0::t_11d0477380ad24 12,28-30
+packages/@n8n/workflow-sdk/src/generate-types/zod-helpers.ts
+  s_56e5503c2c98a0::t_11d0477380ad24 12,87-88,108-109,174
+packages/cli/src/__tests__/load-nodes-and-credentials.test.ts
+  s_56e5503c2c98a0::t_11d0477380ad24 270-293
+packages/nodes-base/nodes/Microsoft/Outlook/__schema__/v2.1.0/calendar/create.json
+  s_56e5503c2c98a0::t_11d0477380ad24 1-62
+packages/@n8n/config/src/configs/agents.config.ts
+  s_56e5503c2c98a0::t_11d0477380ad24 134-137,140,153,155
+packages/@n8n/ai-utilities/src/model-usage/__tests__/langchain-usage-tracker.test.ts
+  s_56e5503c2c98a0::t_11d0477380ad24 1-284
+packages/@n8n/api-types/src/agents/background-job.ts
+  s_56e5503c2c98a0::t_11d0477380ad24 66-70,75,78
+.github/scripts/docker/base-image-report.mjs
+  s_56e5503c2c98a0::t_11d0477380ad24 31-40,55,57-62,64-65,89-90,103,107,111-115,123,132,251,259
+packages/frontend/editor-ui/src/features/workflows/components/WorkflowPublishModal.test.ts
+  s_56e5503c2c98a0::t_11d0477380ad24 10-11,377-431
+packages/@n8n/workflow-sdk/src/validation/node-parameter-schema/schema-validator.test.ts
+  s_56e5503c2c98a0::t_11d0477380ad24 398-443
+packages/cli/src/modules/n8n-packages/engine/import-telemetry.ts
+  s_56e5503c2c98a0::t_11d0477380ad24 1-2,42-43,46,198,200
+packages/modules/inbox/frontend/README.md
+  s_56e5503c2c98a0::t_11d0477380ad24 69-70,74-75
+packages/cli/src/modules/instance-ai/eval/__tests__/agent-execution.service.test.ts
+  s_56e5503c2c98a0::t_11d0477380ad24 1-8,21-24,30,58-59,61-63,725-955
+packages/@n8n/ai-gym-ts/src/providers/gmail/mime.ts
+  s_56e5503c2c98a0::t_11d0477380ad24 1-176
+packages/modules/execution-limits/backend/src/execution-limits.controller.ts
+  s_56e5503c2c98a0::t_11d0477380ad24 12,90
+packages/cli/src/workflows/triggers/trigger-execution-context.factory.ts
+  s_56e5503c2c98a0::t_11d0477380ad24 42,140-142
+packages/@n8n/n8n-node-codegen/src/overrides.ts
+  s_56e5503c2c98a0::t_11d0477380ad24 9
+packages/cli/src/modules/knowledge/knowledge-events.ts
+  s_56e5503c2c98a0::t_11d0477380ad24 15-20
+packages/modules/execution-limits/frontend/src/views/ExecutionLimitsView.vue
+  s_56e5503c2c98a0::t_11d0477380ad24 3,38-42
+packages/modules/mcp-servers/frontend/src/components/McpNodeToolModal.vue
+  s_56e5503c2c98a0::t_11d0477380ad24 119-120,123-129,139,142-143
+packages/@n8n/permissions/src/roles/__tests__/mcp-server-scope.test.ts
+  s_56e5503c2c98a0::t_11d0477380ad24 1,18,27,31,34-36,40-46,70,79
+packages/cli/src/modules/instance-ai/eval/agent-execution.service.ts
+  s_56e5503c2c98a0::t_11d0477380ad24 15,30,33-34,36,48,56-57,132-133,140,150-151,822,928,939,1121-1124,1199-1200,1203,1207,1220-1221,1227-1240,1242,1248-1257,1340-1344,1348,1359,1364,1366-1372,1383-1384,1394,1399,1451,1570-1590,1593-1613,1633-1665,1674-1676,1687-1688,1690,1723,1728,1736
+packages/frontend/editor-ui/src/features/agents/composables/useAgentMcpDiscovery.ts
+  s_56e5503c2c98a0::t_11d0477380ad24 10,18,38,99,101-112,150,155
+packages/@n8n/scheduler/src/core/factory.ts
+  s_56e5503c2c98a0::t_11d0477380ad24 52-54,110-111,340,342-343,345-355,357-366
+packages/cli/src/modules/instance-ai/__tests__/instance-ai.adapter.service.test.ts
+  s_56e5503c2c98a0::t_11d0477380ad24 10724-10797,10944
+packages/modules/mcp-servers/backend/src/__tests__/mcp-server-files.test.ts
+  s_56e5503c2c98a0::t_11d0477380ad24 1-170
+packages/frontend/editor-ui/src/features/ai/instanceAi/components/__tests__/InstanceAiCloudBrowsersCard.test.ts
+  s_56e5503c2c98a0::t_11d0477380ad24 177-182,184-208,210-212
+packages/modules/mcp-servers/backend/src/controllers/mcp-server-runtime.controller.ts
+  s_56e5503c2c98a0::t_11d0477380ad24 17,194,205
+packages/modules/mcp-servers/frontend/src/components/McpServerLogsTab.test.ts
+  s_56e5503c2c98a0::t_11d0477380ad24 35,37-43
+packages/@n8n/ai-gym-ts/src/providers/gmail/__tests__/world.test.ts
+  s_56e5503c2c98a0::t_11d0477380ad24 1-77
+packages/cli/src/modules/instance-ai/instance-ai-test.controller.ts
+  s_56e5503c2c98a0::t_11d0477380ad24 2,6,51,53,55-62,73,75-76
+packages/cli/src/modules/agents/utils/__tests__/node-tool-validation.test.ts
+  s_56e5503c2c98a0::t_11d0477380ad24 52-54,72-76,85-87
+packages/cli/src/modules/skills/database/repositories/skill.repository.ts
+  s_56e5503c2c98a0::t_11d0477380ad24 515-519
+packages/cli/src/modules/knowledge/collections/__tests__/knowledge-collection-catalog.service.test.ts
+  s_56e5503c2c98a0::t_11d0477380ad24 32,131
+packages/frontend/editor-ui/src/experiments/clarifyPublishing/stores/clarifyPublishing.store.ts
+  s_56e5503c2c98a0::t_11d0477380ad24 1-234
+packages/cli/src/modules/agents/agents.service.ts
+  s_56e5503c2c98a0::t_11d0477380ad24 610-611,685-689,691-692
+packages/frontend/editor-ui/src/features/settings/communityNodes/communityNodes.utils.test.ts
+  s_56e5503c2c98a0::t_11d0477380ad24 95-99,137-171
+packages/nodes-base/nodes/HttpRequest/test/GenericFunctions.test.ts
+  s_56e5503c2c98a0::t_11d0477380ad24 135-142
+packages/frontend/editor-ui/src/features/agents/components/AgentSuggestedIcons.vue
+  s_56e5503c2c98a0::t_11d0477380ad24 2,8,30-34
+packages/nodes-base/nodes/Microsoft/Outlook/__schema__/v2.1.0/message/reply.json
+  s_56e5503c2c98a0::t_11d0477380ad24 1-161
+packages/cli/src/modules/agents/json-config/__tests__/chat-model-node.test.ts
+  s_56e5503c2c98a0::t_11d0477380ad24 489-507
+packages/@n8n/telemetry/src/__tests__/custom-mcp-servers.test.ts
+  s_56e5503c2c98a0::t_11d0477380ad24 15,23,263-274,357-373
+packages/cli/src/modules/mcp-servers/__tests__/file.adapter.test.ts
+  s_56e5503c2c98a0::t_11d0477380ad24 1-100
+packages/@n8n/permissions/src/roles/custom-role-scopes.ee.ts
+  s_56e5503c2c98a0::t_11d0477380ad24 11,105
+packages/frontend/editor-ui/src/app/composables/useErrorHandler.test.ts
+  s_56e5503c2c98a0::t_11d0477380ad24 1-75
+packages/frontend/editor-ui/src/features/settings/communityNodes/composables/useInstallNode.test.ts
+  s_56e5503c2c98a0::t_11d0477380ad24 522,539,558,567,593
+packages/frontend/editor-ui/src/features/settings/communityNodes/components/nodeCreator/CommunityNodeInfo.test.ts
+  s_56e5503c2c98a0::t_11d0477380ad24 9,12-15,290-315
+packages/@n8n/nodes-langchain/nodes/vendors/OpenAi/test/v2/actions/text/responses.test.ts
+  s_56e5503c2c98a0::t_11d0477380ad24 910-1035
+packages/@n8n/api-types/src/dto/mcp-server/mcp-server-draft-version-query.dto.ts
+  s_56e5503c2c98a0::t_11d0477380ad24 1-11
+packages/cli/src/modules/instance-ai/eval/__tests__/agent-turn-clock.test.ts
+  s_56e5503c2c98a0::t_11d0477380ad24 1-101
+packages/cli/src/user-management/email/user-management-mailer.ts
+  s_56e5503c2c98a0::t_11d0477380ad24 2,329
+packages/@n8n/instance-ai/src/workspace/__tests__/snapshot-manager.test.ts
+  s_56e5503c2c98a0::t_11d0477380ad24 254,263
+packages/cli/src/modules/instance-ai/assistant-agent/assistant-turn-trace.ts
+  s_56e5503c2c98a0::t_11d0477380ad24 221-222,345-349,377-378
+packages/@n8n/node-engine-compatibility/src/sub-node-journal.ts
+  s_56e5503c2c98a0::t_11d0477380ad24 1-79
+packages/frontend/editor-ui/src/features/ai/instanceAi/components/__tests__/InstanceAiMcpConnectCard.test.ts
+  s_56e5503c2c98a0::t_11d0477380ad24 170,340,413,463
+packages/frontend/editor-ui/src/app/composables/useImportCurlCommand.test.ts
+  s_56e5503c2c98a0::t_11d0477380ad24 6-7,784-842
+packages/frontend/editor-ui/src/app/constants/experiments.ts
+  s_56e5503c2c98a0::t_11d0477380ad24 321-328,394-396
+packages/frontend/editor-ui/src/features/ai/instanceAi/components/InstanceAiBrowserPreview.vue
+  s_56e5503c2c98a0::t_11d0477380ad24 43,139-142,146-160,167-170,175-177,324-334,480,482,485-498
+packages/modules/mcp-servers/backend/src/services/mcp-server-files.service.ts
+  s_56e5503c2c98a0::t_11d0477380ad24 1-69
+packages/frontend/editor-ui/src/features/ai/instanceAi/embed/__tests__/InstanceAiChatPanel.test.ts
+  s_56e5503c2c98a0::t_11d0477380ad24 7-11,30,148,1328-1361,1396-1398
+packages/frontend/@n8n/rest-api-client/src/api/__tests__/communityNodes.test.ts
+  s_56e5503c2c98a0::t_11d0477380ad24 26
+.agents/skills/ui-review/references/contrast.md
+  s_56e5503c2c98a0::t_11d0477380ad24 1-40
+packages/cli/src/execution-lifecycle/__tests__/restore-binary-data-id.test.ts
+  s_56e5503c2c98a0::t_11d0477380ad24 4-6,11,313-446
+packages/frontend/editor-ui/src/features/ai/instanceAi/composables/__tests__/useCloudBrowserTasks.test.ts
+  s_56e5503c2c98a0::t_11d0477380ad24 126,141,156-159
+packages/nodes-base/nodes/HttpRequest/V3/utils/url.ts
+  s_56e5503c2c98a0::t_11d0477380ad24 1-115
+packages/@n8n/api-types/src/schemas/instance-ai-eval-agent-usage.schema.ts
+  s_56e5503c2c98a0::t_11d0477380ad24 1-94
+packages/@n8n/utils/src/scrub-secrets.test.ts
+  s_56e5503c2c98a0::t_11d0477380ad24 20,22-29,253-259,261-264
+packages/cli/src/modules/agents/utils/node-tool-validation.ts
+  s_56e5503c2c98a0::t_11d0477380ad24 17-28,43,45-52,55
+packages/frontend/editor-ui/src/features/shared/knowledge/useCollectionsAvailability.test.ts
+  s_56e5503c2c98a0::t_11d0477380ad24 39,57-59,86,100-107
+packages/frontend/editor-ui/src/features/agents/composables/useAgentTelemetry.ts
+  s_56e5503c2c98a0::t_11d0477380ad24 477,511-517,595
+packages/nodes-base/nodes/Microsoft/Outlook/__schema__/v2.1.0/messageAttachment/download.json
+  s_56e5503c2c98a0::t_11d0477380ad24 1-24
+packages/cli/test/migration/1797414509393-repair-knowledge-file-names.test.ts
+  s_56e5503c2c98a0::t_11d0477380ad24 1-203
+packages/nodes-base/nodes/Microsoft/Outlook/__schema__/v2.0.0/folderMessage/getAll.json
+  s_56e5503c2c98a0::t_11d0477380ad24 83-86
+packages/modules/mcp-servers/backend/src/database/entities/mcp-server-connection.entity.ts
+  s_56e5503c2c98a0::t_11d0477380ad24 7-9,23-25
+packages/modules/mcp-servers/frontend/src/components/McpServerPublishButton.vue
+  s_56e5503c2c98a0::t_11d0477380ad24 1-172
+packages/@n8n/ai-utilities/src/model-usage/providers.ts
+  s_56e5503c2c98a0::t_11d0477380ad24 50-53,74-75,85-86,88
+packages/cli/src/modules/agents/simulation/__tests__/register-gym-simulation-backend.test.ts
+  s_56e5503c2c98a0::t_11d0477380ad24 2,5,8,14-15,25-26,30-31,34-35,39-47
+packages/frontend/editor-ui/src/features/credentials/components/CredentialEdit/CredentialEdit.test.ts
+  s_56e5503c2c98a0::t_11d0477380ad24 1610-1643
+packages/frontend/editor-ui/src/features/workflows/components/WorkflowPublishModal.vue
+  s_56e5503c2c98a0::t_11d0477380ad24 17-21,46-48,93-114,328,403
+packages/modules/mcp-servers/frontend/src/mcp-servers.api.ts
+  s_56e5503c2c98a0::t_11d0477380ad24 2-3,10,14,32,35-37,106-187,533-582
+packages/cli/src/modules/agents/background/background-job-open-suspension.ts
+  s_56e5503c2c98a0::t_11d0477380ad24 1-3,20-31
+packages/cli/src/modules/instance-ai/__tests__/instance-ai.module-init.test.ts
+  s_56e5503c2c98a0::t_11d0477380ad24 520,526,533-534
+packages/modules/mcp-servers/backend/src/database/entities/mcp-server-tool-call.entity.ts
+  s_56e5503c2c98a0::t_11d0477380ad24 15,23-30
+packages/@n8n/telemetry/src/events/agents.ts
+  s_56e5503c2c98a0::t_11d0477380ad24 1720-1728,1817,1820-1823
+packages/nodes-base/nodes/HttpRequest/V3/HttpRequestV3.node.ts
+  s_56e5503c2c98a0::t_11d0477380ad24 59,84-86,247-248,250-255,257-263,265,267-276,777-780,788-789
+packages/nodes-base/nodes/Microsoft/Outlook/__schema__/v2.2.0/event/getAll.json
+  s_56e5503c2c98a0::t_11d0477380ad24 1-92
+.github/scripts/docker/edit-image-native-smoke-check.mjs
+  s_56e5503c2c98a0::t_11d0477380ad24 16-25
+packages/nodes-base/nodes/Microsoft/Outlook/__schema__/v2.2.0/folder/update.json
+  s_56e5503c2c98a0::t_11d0477380ad24 1-33
+packages/frontend/editor-ui/src/features/settings/communityNodes/components/nodeCreator/CommunityNodeFooter.test.ts
+  s_56e5503c2c98a0::t_11d0477380ad24 10-14,145-170
+packages/@n8n/api-types/src/dto/mcp-server/update-mcp-server.dto.ts
+  s_56e5503c2c98a0::t_11d0477380ad24 5,15-16
+packages/@n8n/scheduler/src/core/executor/executor.ts
+  s_56e5503c2c98a0::t_11d0477380ad24 28-37,86-87,219-223,250,258,271-276,280,312-319
+packages/@n8n/ai-utilities/src/model-usage/model-call-detector.ts
+  s_56e5503c2c98a0::t_11d0477380ad24 1-228
+packages/@n8n/permissions/src/scope-information.ts
+  s_56e5503c2c98a0::t_11d0477380ad24 57-60
+packages/frontend/editor-ui/src/features/settings/context/components/CollectionDescriptionPanel.vue
+  s_56e5503c2c98a0::t_11d0477380ad24 1-136
+packages/@n8n/ai-gym-ts/src/providers/gmail/conformance-allowed.ts
+  s_56e5503c2c98a0::t_11d0477380ad24 1-24
+.github/workflows/test-get-n8n.yml
+  s_56e5503c2c98a0::t_11d0477380ad24 4-6
+packages/@n8n/backend-services/src/events/__tests__/login-id.test.ts
+  s_56e5503c2c98a0::t_11d0477380ad24 2,5,7-33,36,39,41-42,45-46
+packages/cli/src/modules/instance-ai/eval/__tests__/agent-execution-background-wakes.test.ts
+  s_56e5503c2c98a0::t_11d0477380ad24 13,21,143,290-359
+packages/cli/src/modules/instance-ai/eval/__tests__/agent-execution-memory.test.ts
+  s_56e5503c2c98a0::t_11d0477380ad24 11-14,19,127,138,237-282,398-446
+packages/cli/test/integration/agents/system-agent-background-job.test.ts
+  s_56e5503c2c98a0::t_11d0477380ad24 175-179
+packages/cli/src/commands/base-command.ts
+  s_56e5503c2c98a0::t_11d0477380ad24 407-431,435-436,438-440,462-466,468-470,478-479,482,485,500-504,506-508
+packages/frontend/editor-ui/src/features/settings/context/views/SettingsContextView.vue
+  s_56e5503c2c98a0::t_11d0477380ad24 18-21,45-48,191-202
+packages/modules/mcp-servers/backend/src/controllers/mcp-server-tools.controller.ts
+  s_56e5503c2c98a0::t_11d0477380ad24 10,28-29,31,33,48,51-60,87,89-99,116,119-129,148,150-160,166,168-179,197,199-217,237,239-248,258,260-271,277,279-288
+packages/cli/src/services/credentials-tester.service.ts
+  s_56e5503c2c98a0::t_11d0477380ad24 7-12,15-16,47-84,602-604
+packages/nodes-base/nodes/Microsoft/Outlook/__schema__/v2.1.0/servicePrincipal/move.json
+  s_56e5503c2c98a0::t_11d0477380ad24 1-8
+.github/scripts/docker/base-image-pin-pr.mjs
+  s_56e5503c2c98a0::t_11d0477380ad24 24-29,58-59,139,158-163,166
+packages/cli/src/modules/promotions.ee/__tests__/promotions-git.service.test.ts
+  s_56e5503c2c98a0::t_11d0477380ad24 13,878-880,1476-1494
+packages/modules/mcp-servers/backend/src/services/mcp-server-share.service.ts
+  s_56e5503c2c98a0::t_11d0477380ad24 11,68-70,95
+packages/cli/src/constants.ts
+  s_56e5503c2c98a0::t_11d0477380ad24 127
+packages/cli/src/license/license.service.ts
+  s_56e5503c2c98a0::t_11d0477380ad24 44,49,67-71
+packages/frontend/editor-ui/src/app/composables/usePushConnection/handlers/executionFinished.test.ts
+  s_56e5503c2c98a0::t_11d0477380ad24 15,54-57,1280-1435
+packages/cli/src/environments.ee/variables/variables.service.ee.ts
+  s_56e5503c2c98a0::t_11d0477380ad24 17,165,252,329
+packages/cli/src/modules/agents/system-agents/__tests__/system-agent-execution.service.test.ts
+  s_56e5503c2c98a0::t_11d0477380ad24 25,202,228,237,720-724,730,764-803,837-840
+packages/@n8n/node-engine-compatibility/src/__tests__/v1-step-executor.test.ts
+  s_56e5503c2c98a0::t_11d0477380ad24 2,6,8,24,26,32,44,82,1403-1405,1466,1471,1482-1489,1654-1853,1914,1916-1917,1921-1928,1930,1941-1942,1946-1947,1956-1969,2118-2119,2171-2723
+packages/modules/mcp-servers/backend/src/__tests__/mcp-server-agent-tools.service.test.ts
+  s_56e5503c2c98a0::t_11d0477380ad24 8-11,17,39,48-49,51,64,138-146,196-205,269,285,295,310,329-330,355
+packages/cli/src/modules/agents/builder/skills/node-tools.skill.ts
+  s_56e5503c2c98a0::t_11d0477380ad24 72-77,96
+packages/modules/mcp-servers/frontend/src/views/McpServerView.test.ts
+  s_56e5503c2c98a0::t_11d0477380ad24 30-33,71,73-79,93,107,114,117,127-145,150,192,645,654,658,829,866,868,874-880,926,936-938,967,1457-1710
+packages/cli/src/workflows/workflow.service.ts
+  s_56e5503c2c98a0::t_11d0477380ad24 18,1166,1324,1419,1570,1591,1604,1768,2086,2162,2209
+packages/nodes-base/nodes/Microsoft/Outlook/__schema__/v2.2.0/event/delete.json
+  s_56e5503c2c98a0::t_11d0477380ad24 1-9
+packages/@n8n/engine/src/dependencies/external-dependencies.ts
+  s_56e5503c2c98a0::t_11d0477380ad24 54-60
+packages/modules/mcp-servers/backend/src/services/mcp-server-history.service.ts
+  s_56e5503c2c98a0::t_11d0477380ad24 1-91
+packages/cli/src/modules/promotions.ee/promotions-git.error.ts
+  s_56e5503c2c98a0::t_11d0477380ad24 18-20
+packages/cli/src/modules/agents/simulation/__tests__/simulation-session.service.test.ts
+  s_56e5503c2c98a0::t_11d0477380ad24 18,67,77-78,87-91,103,105,132,134-141,228,283,314,341,368,382,403,421,433,443,458,475,490-585,607
+packages/cli/src/modules/n8n-packages/__tests__/import-agent-package.integration.test.ts
+  s_56e5503c2c98a0::t_11d0477380ad24 167-171,180,185
+packages/modules/mcp-servers/frontend/src/components/McpServerCard.vue
+  s_56e5503c2c98a0::t_11d0477380ad24 3-9,47-69,81-94,110-124,127,165-175,189-193
+packages/modules/mcp-servers/frontend/src/views/McpServersListView.test.ts
+  s_56e5503c2c98a0::t_11d0477380ad24 71,73-79,83
+packages/modules/mcp-servers/frontend/src/mcp-servers.permissions.ts
+  s_56e5503c2c98a0::t_11d0477380ad24 31
+packages/modules/promotions/frontend/README.md
+  s_56e5503c2c98a0::t_11d0477380ad24 34-35,39-40
+packages/frontend/editor-ui/src/app/utils/curlImport.utils.ts
+  s_56e5503c2c98a0::t_11d0477380ad24 1-37
+packages/nodes-base/nodes/Microsoft/Outlook/__schema__/v2.2.0/event/get.json
+  s_56e5503c2c98a0::t_11d0477380ad24 1-101
+packages/@n8n/api-types/src/schemas/instance-ai.schema.ts
+  s_56e5503c2c98a0::t_11d0477380ad24 12-16,1348-1351,3839,3844-3850,3865-3869
+packages/cli/src/modules/agents/background/__tests__/background-jobs-response.test.ts
+  s_56e5503c2c98a0::t_11d0477380ad24 73-107
+packages/@n8n/instance-ai/evaluations/__tests__/eval-results-dispatcher-contract.test.ts
+  s_56e5503c2c98a0::t_11d0477380ad24 1-5,208-212,539-616
+packages/@n8n/instance-ai/src/tools/workflows.tool.ts
+  s_56e5503c2c98a0::t_11d0477380ad24 1048-1061,1069-1071,1598-1600
+packages/core/src/execution-engine/node-execution-context/supply-data-context.ts
+  s_56e5503c2c98a0::t_11d0477380ad24 18,230-231
+packages/frontend/editor-ui/src/features/agents/n8nChatPage/__tests__/AgentN8nChatView.test.ts
+  s_56e5503c2c98a0::t_11d0477380ad24 24,27-31,34-38,415-459
+packages/nodes-base/nodes/Microsoft/Outlook/__schema__/v2.1.0/contact/delete.json
+  s_56e5503c2c98a0::t_11d0477380ad24 1-9
+packages/frontend/editor-ui/src/features/shared/toolConfig/NodeToolSettingsContent.vue
+  s_56e5503c2c98a0::t_11d0477380ad24 16,18,33-38,55,270-304,508-509,548-549
+packages/@n8n/ai-gym-ts/src/conformance/providers.ts
+  s_56e5503c2c98a0::t_11d0477380ad24 1-2,16-22
+packages/cli/src/modules/knowledge/__tests__/test-utils/knowledge-availability.service.ts
+  s_56e5503c2c98a0::t_11d0477380ad24 3,9,26,38-39,60-61
+packages/frontend/editor-ui/src/features/ai/instanceAi/__tests__/InstanceAiArtifactsPanel.test.ts
+  s_56e5503c2c98a0::t_11d0477380ad24 8-9,11,61-82,104-227
+packages/@n8n/backend-common/src/types.ts
+  s_56e5503c2c98a0::t_11d0477380ad24 9-10,22-27
+packages/cli/test/integration/public-api/execution-limit-projects.test.ts
+  s_56e5503c2c98a0::t_11d0477380ad24 66,104,125-128,142-145,147,160,179,282,314,358,374,388,406,417,437
+packages/cli/src/modules/agents/__tests__/agent-chat.controller.test.ts
+  s_56e5503c2c98a0::t_11d0477380ad24 121,126,144,259-263,274,813-870
+packages/frontend/editor-ui/src/features/agents/utils/agentValidationIssueMessages.ts
+  s_56e5503c2c98a0::t_11d0477380ad24 61-68,79
+packages/frontend/editor-ui/src/features/workflows/workflowHistory/components/WorkflowHistoryListItem.vue
+  s_56e5503c2c98a0::t_11d0477380ad24 9-11,57-59
+packages/modules/mcp-servers/backend/src/controllers/mcp-servers.controller.ts
+  s_56e5503c2c98a0::t_11d0477380ad24 4,6-8,23-26,30,33-37,48-49,107,109,113-176
+packages/@n8n/api-types/src/dto/mcp-server/add-mcp-server-node-tool.dto.ts
+  s_56e5503c2c98a0::t_11d0477380ad24 1-4,8-12
+packages/cli/src/modules/agents/background/agent-background-job.service.ts
+  s_56e5503c2c98a0::t_11d0477380ad24 3-7,45-50,430-431,435-462,1847-1854
+packages/nodes-base/nodes/Microsoft/Outlook/__schema__/v2.1.0/messageAttachment/getAll.json
+  s_56e5503c2c98a0::t_11d0477380ad24 1-24
+packages/cli/src/modules/promotions.ee/promotion-environments.service.ts
+  s_56e5503c2c98a0::t_11d0477380ad24 16,175,287,346,355,403,481
+packages/frontend/editor-ui/src/features/workflows/components/ActivationModal.vue
+  s_56e5503c2c98a0::t_11d0477380ad24 9-11,38-40
+packages/frontend/editor-ui/src/features/settings/communityNodes/components/nodeCreator/CommunityNodeFooter.vue
+  s_56e5503c2c98a0::t_11d0477380ad24 41,49-50
+packages/cli/src/controllers/e2e.controller.ts
+  s_56e5503c2c98a0::t_11d0477380ad24 2,49-50,219,247,600-612
+packages/cli/src/modules/agents/simulation/gym/ts-ai-gym.ts
+  s_56e5503c2c98a0::t_11d0477380ad24 1-189
+packages/@n8n/instance-ai/src/tools/orchestration/verify-built-workflow.tool.ts
+  s_56e5503c2c98a0::t_11d0477380ad24 433-445,480
+packages/cli/src/services/__tests__/auth.roles.service.test.ts
+  s_56e5503c2c98a0::t_11d0477380ad24 445
+packages/cli/test/integration/public-api/community-packages.test.ts
+  s_56e5503c2c98a0::t_11d0477380ad24 39,280,286,288,304
+packages/cli/test/integration/license.api.test.ts
+  s_56e5503c2c98a0::t_11d0477380ad24 125-129,150-154
+packages/modules/promotions/frontend/src/views/PromotionProjectEnvironmentsView.test.ts
+  s_56e5503c2c98a0::t_11d0477380ad24 312,316,325
+packages/cli/src/modules/oauth-server/oauth-client-credentials.service.ts
+  s_56e5503c2c98a0::t_11d0477380ad24 16,173
+packages/modules/mcp-servers/backend/src/__tests__/mcp-server-snapshot.service.test.ts
+  s_56e5503c2c98a0::t_11d0477380ad24 60-62
+packages/cli/src/workflows/workflow-execution.service.ts
+  s_56e5503c2c98a0::t_11d0477380ad24 65,246-248,269-271
+packages/cli/src/workflows/__tests__/workflow-execution.service.test.ts
+  s_56e5503c2c98a0::t_11d0477380ad24 57,530-533,554-560,565-566,579-582,593-628
+packages/frontend/editor-ui/src/features/shared/nodeCreator/nodeCreator.utils.ts
+  s_56e5503c2c98a0::t_11d0477380ad24 331-332,340-355
+packages/modules/mcp-servers/backend/src/__tests__/mcp-server-share.service.test.ts
+  s_56e5503c2c98a0::t_11d0477380ad24 5-8,26
+.github/scripts/docker/base-image-alerts.test.mjs
+  s_56e5503c2c98a0::t_11d0477380ad24 32-33,48-49,54,59,61,71,76,78-79,88-91,129,137,139,146-147,149,161,168,181-182,185,201,204,213,215-216,221,225-226,231,235-236,249-250,327,342,496,503-504
+packages/cli/src/modules/instance-ai/eval/agent-turn-clock.ts
+  s_56e5503c2c98a0::t_11d0477380ad24 1-62
+packages/frontend/editor-ui/src/features/shared/nodeCreator/composables/useViewStacks.test.ts
+  s_56e5503c2c98a0::t_11d0477380ad24 1,3-7,10-15,20-24,38,135-270
+packages/modules/mcp/frontend/README.md
+  s_56e5503c2c98a0::t_11d0477380ad24 23-24,28-29
+packages/modules/mcp-servers/frontend/src/components/McpServerPublishDialog.vue
+  s_56e5503c2c98a0::t_11d0477380ad24 1-390
+packages/nodes-base/nodes/Google/GenericFunctions.ts
+  s_56e5503c2c98a0::t_11d0477380ad24 78,82
+packages/nodes-base/nodes/Microsoft/Outlook/__schema__/v2.2.0/folder/get.json
+  s_56e5503c2c98a0::t_11d0477380ad24 1-30
+packages/modules/type-availability-policies/frontend/stylelint.config.mjs
+  s_56e5503c2c98a0::t_11d0477380ad24 1,3
+packages/cli/test/integration/mcp-servers/mcp-server-connections.api.test.ts
+  s_56e5503c2c98a0::t_11d0477380ad24 69-75
+packages/modules/mcp/frontend/src/mcp.constants.ts
+  s_56e5503c2c98a0::t_11d0477380ad24 5-6
+packages/core/src/execution-engine/model-usage-context.ts
+  s_56e5503c2c98a0::t_11d0477380ad24 8,91-92
+packages/cli/src/modules/policy-infrastructure/policy-decision-audit.ts
+  s_56e5503c2c98a0::t_11d0477380ad24 177-203
+packages/core/src/execution-engine/workflow-execute.ts
+  s_56e5503c2c98a0::t_11d0477380ad24 1735-1736,1759
+packages/cli/src/modules/agents/simulation/gym/agent-simulation-gym.ts
+  s_56e5503c2c98a0::t_11d0477380ad24 12-16,21-23,25
+packages/frontend/editor-ui/src/features/agents/__tests__/AgentTriggersList.test.ts
+  s_56e5503c2c98a0::t_11d0477380ad24 356-363
+packages/nodes-base/credentials/GoogleApi.credentials.ts
+  s_56e5503c2c98a0::t_11d0477380ad24 1,13,130-139
+packages/cli/src/modules/promotions.ee/promotions.service.ts
+  s_56e5503c2c98a0::t_11d0477380ad24 313,724-726,1989-1990,2012-2017
+packages/@n8n/engine/src/execution/action-inputs.ts
+  s_56e5503c2c98a0::t_11d0477380ad24 1-56
+packages/@n8n/db/src/migrations/common/1797443973155-AddMcpServerVersions.ts
+  s_56e5503c2c98a0::t_11d0477380ad24 1-417
+packages/cli/src/modules/agents/integrations/agent-chat-suspension-cards.ts
+  s_56e5503c2c98a0::t_11d0477380ad24 15-16
+packages/frontend/editor-ui/src/features/credentials/composables/__tests__/useCredentialOAuth.test.ts
+  s_56e5503c2c98a0::t_11d0477380ad24 1176-1193
+packages/cli/test/integration/service-accounts/service-account-credentials.api.test.ts
+  s_56e5503c2c98a0::t_11d0477380ad24 14,19,22-25,343-372
+packages/modules/execution-limits/frontend/README.md
+  s_56e5503c2c98a0::t_11d0477380ad24 23-24,34-35
+packages/@n8n/config/src/configs/instance-ai.config.ts
+  s_56e5503c2c98a0::t_11d0477380ad24 309,311
+packages/modules/execution-limits/frontend/vite.config.ts
+  s_56e5503c2c98a0::t_11d0477380ad24 1,3
+packages/modules/mcp-servers/backend/src/__tests__/test-utils/drafts.ts
+  s_56e5503c2c98a0::t_11d0477380ad24 1-42
+packages/cli/src/execution-lifecycle/__tests__/execution-lifecycle-hooks.test.ts
+  s_56e5503c2c98a0::t_11d0477380ad24 18,3039-3208
+packages/nodes-base/nodes/Microsoft/Outlook/__schema__/v2.1.0/message/delete.json
+  s_56e5503c2c98a0::t_11d0477380ad24 1-9
+packages/modules/mcp-servers/backend/src/ports/mcp-server-adapters.ts
+  s_56e5503c2c98a0::t_11d0477380ad24 2,28
+packages/cli/src/modules/agents/background/__tests__/sub-agent-background-runner.test.ts
+  s_56e5503c2c98a0::t_11d0477380ad24 447,450,457
+packages/modules/api-keys/frontend/src/components/ApiKeyCreateOrEditModal.test.ts
+  s_56e5503c2c98a0::t_11d0477380ad24 138,163-164,168
+packages/cli/src/eventbus/event-message-classes/event-message-audit.ts
+  s_56e5503c2c98a0::t_11d0477380ad24 21-22
+packages/cli/src/public-api/public-api-rate-limit-settings.service.ts
+  s_56e5503c2c98a0::t_11d0477380ad24 7,109
+packages/@n8n/scheduler/src/core/__tests__/factory.test.ts
+  s_56e5503c2c98a0::t_11d0477380ad24 14,741-793,797-803,805-811,816-820,822-836,838-858,860-889,893,895,899,901,906,908-909
+packages/modules/mcp-servers/frontend/src/components/McpServerToolChip.test.ts
+  s_56e5503c2c98a0::t_11d0477380ad24 1-77
+.github/test-metrics/e2e-impact-map.json
+  s_56e5503c2c98a0::t_11d0477380ad24 1
+packages/frontend/editor-ui/src/features/execution/executions/components/workflow/ExecutionPreviewHost.test.ts
+  s_56e5503c2c98a0::t_11d0477380ad24 137,167-253
+packages/cli/src/execution-lifecycle/execution-lifecycle-hooks.ts
+  s_56e5503c2c98a0::t_11d0477380ad24 39-43,661-687,1114,1295
+packages/frontend/editor-ui/src/features/workflows/canvas/composables/useCanvasNode.ts
+  s_56e5503c2c98a0::t_11d0477380ad24 7,84-85,115
+packages/modules/promotions/frontend/src/components/PromotionProjectEnvironmentsTable.vue
+  s_56e5503c2c98a0::t_11d0477380ad24 63-70,73,106-109,185-192,278-279
+packages/frontend/editor-ui/src/features/settings/communityNodes/communityNodes.store.test.ts
+  s_56e5503c2c98a0::t_11d0477380ad24 41
+.github/scripts/docker/bake-inputs-changed.test.mjs
+  s_56e5503c2c98a0::t_11d0477380ad24 50-51
+packages/frontend/editor-ui/src/features/agents/n8nChatPage/components/N8nChatPageLayout.vue
+  s_56e5503c2c98a0::t_11d0477380ad24 43-45,77-78
+.github/scripts/docker/base-image-chain-pr.mjs
+  s_56e5503c2c98a0::t_11d0477380ad24 6-9,28,33-48,55-56
+packages/nodes-base/nodes/Microsoft/Outlook/__schema__/v2.2.0/message/update.json
+  s_56e5503c2c98a0::t_11d0477380ad24 1-177
+packages/frontend/@n8n/design-system/src/components/N8nCallout/Callout.test.ts
+  s_56e5503c2c98a0::t_11d0477380ad24 132-172
+packages/@n8n/api-types/src/dto/mcp-server/update-mcp-server-tool.dto.ts
+  s_56e5503c2c98a0::t_11d0477380ad24 8,29-30
+packages/cli/src/services/__tests__/credentials-tester.service.test.ts
+  s_56e5503c2c98a0::t_11d0477380ad24 1,4,6,16,38,44,54-65,573-679,699,889-905
+packages/@n8n/api-types/src/index.ts
+  s_56e5503c2c98a0::t_11d0477380ad24 664-672,1286-1288
+packages/@n8n/ai-gym-ts/src/providers/gmail/conformance.ts
+  s_56e5503c2c98a0::t_11d0477380ad24 1-147
+packages/cli/src/modules/mcp/mcp.service.ts
+  s_56e5503c2c98a0::t_11d0477380ad24 17,456,469
+packages/cli/src/modules/knowledge/repositories/knowledge-collection.repository.ts
+  s_56e5503c2c98a0::t_11d0477380ad24 69-77,189-190
+packages/@n8n/instance-ai/src/skills/__tests__/skills.test.ts
+  s_56e5503c2c98a0::t_11d0477380ad24 107-116
+packages/frontend/editor-ui/src/features/agents/n8nChatPage/AgentN8nChatView.vue
+  s_56e5503c2c98a0::t_11d0477380ad24 23-25,151,154,166-180,237-241
+packages/cli/src/modules/n8n-packages/CLAUDE.md
+  s_56e5503c2c98a0::t_11d0477380ad24 135-143
+packages/modules/mcp-servers/backend/src/__tests__/mcp-server.repository.test.ts
+  s_56e5503c2c98a0::t_11d0477380ad24 1-51
+packages/nodes-base/nodes/Microsoft/Outlook/__schema__/v2.1.0/message/sendAndWait.json
+  s_56e5503c2c98a0::t_11d0477380ad24 1-20
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.5.2",
+  "base_commit_sha": "48b76e8a8d3059595e23d8fa20473d7b78c40875",
+  "prompts": {},
+  "sessions": {
+    "s_56e5503c2c98a0": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "42ac7ab1-ab20-462b-943c-29433b645c84",
+        "model": "claude-sonnet-5-5"
+      },
+      "human_author": "Sandra Zollner <sandra.zollner@n8n.io>"
+    }
+  }
+}

@@ -1,0 +1,9 @@
+packages/@n8n/cli/docs/commands/promotions.md
+  ai_agent 45-46,1287-1289
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.5.2",
+  "base_commit_sha": "ad2ab1d5db4e97c5a3392d0b945d1e82d27d0cf8",
+  "prompts": {}
+}

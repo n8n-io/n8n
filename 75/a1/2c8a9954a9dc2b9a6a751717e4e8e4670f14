@@ -1,0 +1,30 @@
+packages/nodes-base/credentials/MicrosoftEntraAgentIdApi.credentials.ts
+  s_979579b45cd5ed::t_12d54c519696ce 12,22-23,26,53,63-64,66-67,82-92,101,202-207,211-236
+packages/@n8n/config/test/config.test.ts
+  s_979579b45cd5ed::t_12d54c519696ce 640
+packages/nodes-base/credentials/test/MicrosoftEntraAgentIdApi.credentials.test.ts
+  s_979579b45cd5ed::t_3425fd855f4315 2,192-308,313-314
+  s_979579b45cd5ed::t_c372ddfdefe3aa 309-312
+  s_979579b45cd5ed::t_a06368fe7a58d4 315
+packages/nodes-base/credentials/common/azure-managed-identity.ts
+  s_979579b45cd5ed::t_8e0b581b78a026 1-65
+packages/@n8n/config/src/configs/security.config.ts
+  s_979579b45cd5ed::t_12d54c519696ce 173-179
+  s_979579b45cd5ed::t_24cf9328b8be62 172
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "75a12c8a9954a9dc2b9a6a751717e4e8e4670f14",
+  "prompts": {},
+  "sessions": {
+    "s_979579b45cd5ed": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "d46085c7-21f2-43a2-b653-130250f1ca8d",
+        "model": "claude-fable-5-2"
+      },
+      "human_author": "Csaba Tuncsik <csaba.tuncsik@gmail.com>"
+    }
+  }
+}
