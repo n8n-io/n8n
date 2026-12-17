@@ -2,6 +2,7 @@ import {
 	CreateMcpServerDto,
 	MCP_SERVER_ACTION_SCOPES,
 	McpServerSlugQueryDto,
+	PublishMcpServerDto,
 	UpdateMcpServerDto,
 } from '@n8n/api-types';
 import type { AuthenticatedRequest } from '@n8n/db';
@@ -16,9 +17,13 @@ import {
 	RestController,
 } from '@n8n/decorators';
 
+import type { Response } from 'express';
+
+import { McpServerPublishService } from '../services/mcp-server-publish.service';
 import { McpServerToolsService } from '../services/mcp-server-tools.service';
 import { CustomMcpServersGate } from '../services/custom-mcp-servers-gate';
 import { McpServersService } from '../services/mcp-servers.service';
+import { setDraftVersionHeader } from './draft-version-header';
 
 type ServerRequest = AuthenticatedRequest<{ projectId: string; serverId: string }>;
 
@@ -31,6 +36,7 @@ export class McpServersController {
 	constructor(
 		private readonly service: McpServersService,
 		private readonly toolsService: McpServerToolsService,
+		private readonly publishService: McpServerPublishService,
 		private readonly gate: CustomMcpServersGate,
 	) {}
 
@@ -88,9 +94,31 @@ export class McpServersController {
 
 	@Patch('/:serverId')
 	@ProjectScope(MCP_SERVER_ACTION_SCOPES.update)
-	async update(req: ServerRequest, _res: unknown, @Body dto: UpdateMcpServerDto) {
+	async update(req: ServerRequest, res: Response, @Body dto: UpdateMcpServerDto) {
 		await this.gate.assertEnabled();
-		return await this.service.update(req.params.projectId, req.params.serverId, dto, {
+		const server = await this.service.update(req.params.projectId, req.params.serverId, dto, {
+			userId: req.user.id,
+			source: 'ui',
+		});
+		// The same header as the tool writes, so a client reads the draft one way.
+		setDraftVersionHeader(res, server.draftVersionId);
+		return server;
+	}
+
+	/** The changes of the draft since the last publish, and what blocks a publish. */
+	@Get('/:serverId/changeset')
+	@ProjectScope(MCP_SERVER_ACTION_SCOPES.changeset)
+	async changeset(req: ServerRequest) {
+		await this.gate.assertEnabled();
+		return await this.publishService.changeset(req.params.projectId, req.params.serverId);
+	}
+
+	/** Publishes the draft that the dialog showed as the next version. */
+	@Post('/:serverId/publish')
+	@ProjectScope(MCP_SERVER_ACTION_SCOPES.publish)
+	async publish(req: ServerRequest, _res: unknown, @Body dto: PublishMcpServerDto) {
+		await this.gate.assertEnabled();
+		return await this.service.publish(req.params.projectId, req.params.serverId, dto, {
 			userId: req.user.id,
 			source: 'ui',
 		});

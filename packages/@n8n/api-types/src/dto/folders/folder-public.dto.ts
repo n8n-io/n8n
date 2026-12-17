@@ -28,7 +28,7 @@ import {
 } from '../../schemas/folder.schema';
 import { nullableObjectGuardSchema } from '../../schemas/object-guard.schema';
 import { projectTypeSchema, type ProjectIcon } from '../../schemas/project.schema';
-import { Z } from '../../zod-class';
+import { Z, type DtoParseParams } from '../../zod-class';
 
 /** `personal` is accepted next to a real id, so this cannot reuse `projectIdParamSchema`. */
 export const folderProjectIdParamSchema = z.string().openapi(folderProjectIdParamDocs);
@@ -135,8 +135,8 @@ export class UpdateFolderPublicDto implements UpdateFolderPublic {
 		Object.assign(this, updateFolderPublicSchema.parse(data));
 	}
 
-	static safeParse(data: unknown) {
-		return updateFolderPublicSchema.safeParse(data);
+	static safeParse(data: unknown, params?: DtoParseParams) {
+		return updateFolderPublicSchema.safeParse(data, params);
 	}
 
 	static parse(data: unknown) {

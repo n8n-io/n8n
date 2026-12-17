@@ -300,10 +300,10 @@ afterEach(async () => {
 	await rm(testRoot, { recursive: true, force: true, maxRetries: 5, retryDelay: 50 });
 });
 
-async function createRemote(): Promise<TestRemote> {
+async function createRemote(subfolder = ''): Promise<TestRemote> {
 	remoteSeed ??= createGitRemoteSeed(remoteSeedRoot);
 	await remoteSeed;
-	return await copyGitRemote(remoteSeedRoot, testRoot);
+	return await copyGitRemote(remoteSeedRoot, path.join(testRoot, subfolder));
 }
 
 /**
@@ -4600,10 +4600,7 @@ describe('Instance Apply with projects that have their own Apply environment', (
 	}
 
 	async function giveOwnEnvironment(
-		{
-			environments,
-			remote,
-		}: Pick<Awaited<ReturnType<typeof prepareApply>>, 'environments' | 'remote'>,
+		{ environments }: Pick<Awaited<ReturnType<typeof prepareApply>>, 'environments'>,
 		projectIds: string[],
 		{ enabled = true, direction = 'apply' as PromotionDirection } = {},
 	) {
@@ -4614,7 +4611,7 @@ describe('Instance Apply with projects that have their own Apply environment', (
 		await Container.get(PromotionSettingsService).update(owner, { projectEnvironments: enabled });
 		const environment = await createProjectEnvironment({
 			providerId: environments.apply.providerId,
-			remoteUrl: remote.bareDir,
+			remoteUrl: (await createRemote('own')).bareDir,
 			direction,
 		});
 		for (const projectId of projectIds) {
@@ -4697,7 +4694,7 @@ describe('Instance Apply with projects that have their own Apply environment', (
 			},
 			orders,
 		);
-		await giveOwnEnvironment({ environments, remote }, [orders.id]);
+		await giveOwnEnvironment({ environments }, [orders.id]);
 
 		const reviewed = await preview(environments.apply.id);
 

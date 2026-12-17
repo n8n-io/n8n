@@ -110,9 +110,12 @@ export const STEP_KINDS = ['graph', 'spawned'] as const;
 export type StepKind = (typeof STEP_KINDS)[number];
 
 /**
- * A settled step has reached a terminal state: its status and outputs are
- * immutable, and it will never produce more data. Planning decisions are made
- * over settled predecessors only, so they hold no matter when they're computed.
+ * A settled step has stopped running, and its worker is done with it. Planning
+ * decisions are made over settled predecessors only, so they hold no matter
+ * when they're computed.
+ *
+ * Only the orchestrator decides what a `failed` step means for its execution,
+ * when it handles the step's settled event.
  */
 export const SETTLED_STEP_STATUSES = ['completed', 'failed', 'skipped', 'cancelled'] as const;
 
@@ -121,6 +124,14 @@ export type SettledStepStatus = (typeof SETTLED_STEP_STATUSES)[number];
 export function isSettledStatus(status: StepStatus): status is SettledStepStatus {
 	return (SETTLED_STEP_STATUSES as readonly StepStatus[]).includes(status);
 }
+
+/**
+ * The statuses that count towards completing an execution. For an execution to
+ * complete, all graph steps must eventually end up in one of these states.
+ * Failed graph steps either retry and end in one of these states, or fail the
+ * execution. A failed spawned step goes to its declaring step instead.
+ */
+export const FINISHED_STEP_STATUSES = ['completed', 'skipped'] as const;
 
 /**
  * The settled statuses that have a `step:settled` message on the orchestration
@@ -262,25 +273,29 @@ export type ExecutorWaitDeclaration = Exclude<
 
 /**
  * One action of a round: a request to run the target node as a spawned step.
- * The engine does not read the metadata.
+ * The declaring step writes `context` for the spawned step, which gets it as
+ * `actionContext`, and for its own continuation. The engine does not read it.
  */
 export type ActionDeclaration = {
 	nodeId: string;
-	/**
-	 * The inputs of the spawned step. `raw`: the action carries them itself.
-	 * Future kinds might hold a reference to the inputs of the declaring step.
-	 */
-	inputs: { kind: 'raw'; value: StepSlots };
-	metadata: JsonValue;
+	inputs: ActionInput;
+	context: JsonValue;
 };
+
+/**
+ * The input of a spawned step. `inputItem`: item `itemIndex` of input slot 0
+ * of the declaring step. The engine reads that item and its source when
+ * the spawned step runs, so the round stores no copy of it.
+ */
+export type ActionInput = { kind: 'inputItem'; itemIndex: number };
 
 /**
  * A step's declaration that it needs actions to run before it continues. The
  * engine stores it as one round and suspends the step.
  * Outcomes of actions are later returned in the order of the declared actions.
- * The payload is passed back to the node in later rounds. Nodes can use this to
- * store additional context that is needed for their continuation. The engine
- * does not read it.
+ * The payload is passed back to the node in later rounds. Nodes can use it to
+ * store round state that is needed for their continuation. The engine does not
+ * read it.
  */
 export type ActionsDeclaration = {
 	actions: ActionDeclaration[];

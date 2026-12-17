@@ -23,6 +23,7 @@ import {
 	type RunnerComponent,
 	type RunnerLayer,
 } from '../topology/components';
+import { ownerEnv } from '../runtime/owner';
 
 export const POSTGRES_USER = 'postgres';
 export const POSTGRES_PASSWORD = 'postgres';
@@ -222,6 +223,7 @@ export function managedProcessEnv(
 	}
 
 	env.N8N_PORT = String(component.ports.http);
+	if (component.role === 'main' && topology.owner) Object.assign(env, ownerEnv(paths));
 
 	if (topology.engine === 'in-process') {
 		Object.assign(env, {

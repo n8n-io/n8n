@@ -67,6 +67,8 @@ export interface SpecOptions {
 	cursorParameter: string;
 	offsetParameter: string;
 	limitParameter: string;
+	skipParameter: string;
+	takeParameter: string;
 	nextCursorProperty: string;
 	itemsProperty: string;
 }
@@ -89,5 +91,7 @@ export interface OperationRow {
 	resource: Resource;
 	excludeReason?: string;
 	isDefault: boolean;
+	pagination?: 'offset';
+	eslintDisable?: string[];
 	fields: Record<string, Partial<INodeProperties>>;
 }
