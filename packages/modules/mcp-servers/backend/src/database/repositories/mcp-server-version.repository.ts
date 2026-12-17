@@ -18,7 +18,8 @@ class McpServerVersionTable extends BaseRepository<McpServerVersion> {
 export type NewMcpServerVersion = Pick<
 	McpServerVersion,
 	'serverId' | 'name' | 'slug' | 'description' | 'createdById'
->;
+> &
+	Partial<Pick<McpServerVersion, 'events'>>;
 
 /** The label of a version: the version name and the description of the publish dialog. */
 export type McpServerVersionLabel = { labelName: string; labelDescription: string | null };
@@ -38,6 +39,7 @@ export class McpServerVersionRepository {
 		const id = uuidv7();
 		await manager.insert(McpServerVersion, {
 			...row,
+			events: row.events?.length ? row.events : null,
 			id,
 			// eslint-disable-next-line id-denylist -- the version number of the spec
 			number: null,

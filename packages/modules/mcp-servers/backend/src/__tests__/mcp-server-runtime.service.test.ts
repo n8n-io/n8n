@@ -12,6 +12,7 @@ import type { McpServerTool } from '../database/entities/mcp-server-tool.entity'
 import type { McpServerRecord } from '../database/repositories/mcp-server.repository';
 import type { McpServerToolCallRepository } from '../database/repositories/mcp-server-tool-call.repository';
 import type { McpServerToolRepository } from '../database/repositories/mcp-server-tool.repository';
+import type { McpServerEventsRuntime } from '../services/mcp-server-events-runtime.service';
 import type { McpServerProtectedResource } from '../services/mcp-server-protected-resource.service';
 import type { McpServerRunCap } from '../services/mcp-server-run-cap.service';
 import {
@@ -83,6 +84,7 @@ function setup() {
 		logger,
 		ports.clientUsage,
 		ports.files,
+		mock<McpServerEventsRuntime>(),
 	);
 	return { service, tools, toolCalls, runCap, events, ports };
 }
@@ -526,6 +528,20 @@ describe('McpServerRuntimeService error_reason mapping', () => {
 			);
 		},
 	);
+});
+
+describe('McpServerRuntimeService event requests', () => {
+	it('can serve a poll even when the file and skill services are unavailable', async () => {
+		const { service, tools, ports } = setup();
+		tools.listByVersionAndKind.mockRejectedValue(new Error('Cannot load skills'));
+		ports.files.isAvailable.mockReturnValue(true);
+		ports.files.list.mockRejectedValue(new Error('Cannot load files'));
+		const server = makeServer({
+			events: [{ id: TOOL_ID, name: 'alert', description: '', filters: [] }],
+		});
+		const mcp = await service.createServer(server, { userId: 'member' }, { eventsOnly: true });
+		expect(mcp.getCapabilities().extensions).toEqual({ 'io.modelcontextprotocol/events': {} });
+	});
 });
 
 describe('McpServerRuntimeService JSON-RPC error signals', () => {

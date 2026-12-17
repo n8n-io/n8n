@@ -1,4 +1,4 @@
-import type { ProjectType } from '@n8n/api-types';
+import type { McpServerEventDefinition, ProjectType } from '@n8n/api-types';
 import {
 	BaseRepository,
 	isUniqueConstraintError,
@@ -48,6 +48,7 @@ export type McpServerRecord = {
 	name: string;
 	slug: string;
 	description: string;
+	events?: McpServerEventDefinition[];
 	/** The slug of the published version, which the server URL uses. `null` when not published. */
 	publishedSlug: string | null;
 };
@@ -108,6 +109,7 @@ function toRecord(
 		name: version.name,
 		slug: version.slug,
 		description: version.description,
+		...(version.events?.length && { events: version.events }),
 		publishedSlug: published?.slug ?? null,
 	};
 }
@@ -238,9 +240,10 @@ export class McpServerRepository {
 		return record ?? null;
 	}
 
-	/** Newest change first, with the fields of each draft. `null` lists the servers of all projects. */
+	/** Newest change first. `null` lists the servers of all projects. */
 	async listInProjects(
 		projectIds: string[] | null,
+		pointer: McpServerPointer = 'draft',
 		ctx: OperationContext = {},
 	): Promise<McpServerRecord[]> {
 		if (projectIds?.length === 0) return [];
@@ -251,7 +254,7 @@ export class McpServerRepository {
 			},
 			order: { updatedAt: 'DESC', id: 'ASC' },
 		});
-		return await this.toRecords(servers, 'draft', ctx);
+		return await this.toRecords(servers, pointer, ctx);
 	}
 
 	async withProjects(

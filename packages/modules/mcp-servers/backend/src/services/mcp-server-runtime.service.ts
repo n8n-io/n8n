@@ -66,6 +66,7 @@ import {
 	toListCursor,
 } from '../utils/mcp-server-resource-tools';
 import { inputNamesOf } from '../utils/mcp-server-tool-draft';
+import { EVENTS_EXTENSION_ID, McpServerEventsRuntime } from './mcp-server-events-runtime.service';
 import { McpServerProtectedResource } from './mcp-server-protected-resource.service';
 import { McpServerRunCap } from './mcp-server-run-cap.service';
 
@@ -168,8 +169,10 @@ const RUN_STATUS_MESSAGES = {
 
 const CLIENT_NAME_MAX_LENGTH = 255;
 
-/** Callbacks of one runtime request, for the request metrics. */
+/** Context and metrics callbacks of one runtime request. */
 export interface RuntimeSignals {
+	/** A single event request needs neither the skills nor the files of the server. */
+	eventsOnly?: boolean;
 	/** A `tools/call` named a tool that the server does not have. */
 	onUnknownTool?: () => void;
 	/** The server sent a JSON-RPC error response. The SDK sends it in a 200 response. */
@@ -317,6 +320,7 @@ export class McpServerRuntimeService {
 		private readonly logger: Logger,
 		private readonly clientUsage: OAuthClientUsagePort,
 		private readonly files: McpServerFilePort,
+		private readonly eventRuntime: McpServerEventsRuntime,
 	) {}
 
 	/** Checks the token and the connect scope of the person, for this server only. */
@@ -391,17 +395,19 @@ export class McpServerRuntimeService {
 			async () => await import('@modelcontextprotocol/server'),
 		);
 		const { Server, ProtocolError, ProtocolErrorCode, isJSONRPCErrorResponse } = sdk;
-		const skillIds = await this.workingSkillIds(server);
-		const hasFiles = (await this.listFiles(server)).length > 0;
+		const skillIds = signals.eventsOnly ? [] : await this.workingSkillIds(server);
+		const hasFiles = !signals.eventsOnly && (await this.listFiles(server)).length > 0;
+		const extensions = {
+			...(skillIds.length > 0 && { [SKILLS_EXTENSION_ID]: {} }),
+			...(server.events?.length && { [EVENTS_EXTENSION_ID]: {} }),
+		};
 		const mcp = new Server(
 			{ name: server.name, version: '1.0.0' },
 			{
 				capabilities: {
 					tools: { listChanged: false },
 					...((skillIds.length > 0 || hasFiles) && { resources: {} }),
-					...(skillIds.length > 0 && {
-						extensions: { [SKILLS_EXTENSION_ID]: {} },
-					}),
+					...(Object.keys(extensions).length > 0 && { extensions }),
 				},
 				...(server.description && { instructions: server.description }),
 			},
@@ -465,6 +471,7 @@ export class McpServerRuntimeService {
 			}
 			return outcome.result;
 		});
+		if (server.events?.length) this.eventRuntime.register(sdk, mcp, server.id, server.events);
 		if (skillIds.length > 0) this.registerSkills(sdk, mcp, server, skillIds);
 		if (skillIds.length > 0 || hasFiles) {
 			this.registerResources(sdk, mcp, server, caller, skillIds, hasFiles);

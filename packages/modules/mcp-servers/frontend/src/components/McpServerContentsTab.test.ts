@@ -396,7 +396,7 @@ afterEach(() => {
 
 describe('McpServerContentsTab', () => {
 	describe('panels layout', () => {
-		it('renders Description and one Capabilities panel with Tools, Skills, Workflows, and n8n Agents in order', async () => {
+		it('renders Description and one Capabilities panel with Tools, Skills, Workflows, n8n Agents, and Events in order', async () => {
 			api.getMcpServer.mockResolvedValue(server([tool()], true, 'Use for campaign metrics.'));
 			const { findByTestId, queryByTestId } = await render();
 
@@ -417,6 +417,7 @@ describe('McpServerContentsTab', () => {
 				'mcp-server-row-skills',
 				'mcp-server-row-workflows',
 				'mcp-server-row-agents',
+				'mcp-server-row-events',
 			]);
 
 			expect(rows[0]).toHaveTextContent('Tools');
@@ -442,6 +443,217 @@ describe('McpServerContentsTab', () => {
 			expect(within(rows[3] as HTMLElement).getByTestId('mcp-server-add-agent')).toHaveTextContent(
 				/^Add$/,
 			);
+		});
+	});
+
+	describe('events', () => {
+		const event = {
+			id: 'e1',
+			name: 'order.created',
+			description: 'New order',
+			filters: ['region'],
+		};
+
+		it('removes the last event only after confirmation, even when the response omits events', async () => {
+			api.getMcpServer.mockResolvedValue({ ...server([]), events: [event] });
+			api.updateMcpServer.mockResolvedValueOnce(server([]));
+			await render();
+			await userEvent.click(await screen.findByRole('button', { name: event.name }));
+			await userEvent.click(await screen.findByRole('button', { name: 'Remove event' }));
+			const confirmation = await screen.findByRole('dialog', { name: 'Remove “order.created”?' });
+			expect(api.updateMcpServer).not.toHaveBeenCalled();
+			await userEvent.click(within(confirmation).getByRole('button', { name: 'Remove event' }));
+			expect(api.updateMcpServer).toHaveBeenCalledWith(expect.anything(), PROJECT_ID, SERVER_ID, {
+				draftVersionId: '0198a7a4-0000-7000-8000-00000000d1af',
+				events: [],
+			});
+			await waitFor(() => expect(screen.queryByText(event.name)).not.toBeInTheDocument());
+		});
+
+		it('lets a viewer read event definitions without changing them', async () => {
+			permissions.canUpdate = false;
+			api.getMcpServer.mockResolvedValue({
+				...server([]),
+				events: [
+					{ ...event, filters: [{ name: 'priority', type: 'number', allowedValues: [1, 2] }] },
+				],
+			});
+			await render();
+			const chip = await screen.findByRole('button', { name: event.name });
+			expect(screen.queryByRole('button', { name: 'Add event' })).not.toBeInTheDocument();
+			await userEvent.click(chip);
+			const dialog = within(await screen.findByRole('dialog'));
+			expect(dialog.getByLabelText('Event name')).toBeDisabled();
+			expect(dialog.getByLabelText('Field name')).toHaveValue('priority');
+			expect(dialog.getByLabelText('Field name')).toBeDisabled();
+			expect(dialog.getByRole('combobox')).toHaveTextContent('Number');
+			expect(dialog.getByRole('combobox')).toBeDisabled();
+			expect(dialog.getByLabelText(/Allowed values/)).toHaveValue('1, 2');
+			expect(dialog.getByLabelText(/Allowed values/)).toBeDisabled();
+			expect(
+				dialog.queryByRole('button', { name: /Save|Remove|Add filter/ }),
+			).not.toBeInTheDocument();
+		});
+
+		it('keeps the event ID across renames and rejects invalid or duplicate fields', async () => {
+			api.getMcpServer.mockResolvedValue({ ...server([]), events: [event] });
+			await render();
+			await userEvent.click(await screen.findByRole('button', { name: event.name }));
+			const dialog = within(await screen.findByRole('dialog', { name: event.name }));
+			const name = dialog.getByLabelText('Event name');
+			const save = dialog.getByRole('button', { name: 'Save' });
+			expect(dialog.getByLabelText('Field name')).toHaveValue('region');
+			await userEvent.clear(name);
+			await userEvent.type(name, 'order placed');
+			expect(save).toBeDisabled();
+			await userEvent.clear(name);
+			expect(dialog.getByText(/To send this event, use the Send MCP Event node/)).toBeVisible();
+			await userEvent.type(name, 'order.placed');
+			expect(dialog.getByText(/nodes that send “order.created” fail/)).toBeVisible();
+			await userEvent.click(dialog.getByRole('button', { name: 'Add filter' }));
+			const field = dialog.getAllByLabelText('Field name')[1];
+			expect(field).toHaveFocus();
+			expect(save).toBeDisabled();
+			for (const [value, error] of [
+				['order.id', /Nested fields are not supported/],
+				['region', /already has a filter/],
+			] as const) {
+				await userEvent.clear(field);
+				await userEvent.type(field, value);
+				expect(field).toBeInvalid();
+				expect(dialog.getByText(error)).toBeVisible();
+				expect(save).toBeDisabled();
+			}
+			await userEvent.click(dialog.getAllByRole('button', { name: 'Remove filter' })[1]);
+			await userEvent.click(dialog.getByRole('button', { name: 'Remove filter' }));
+			await userEvent.click(save);
+			expect(api.updateMcpServer).toHaveBeenCalledWith(expect.anything(), PROJECT_ID, SERVER_ID, {
+				draftVersionId: '0198a7a4-0000-7000-8000-00000000d1af',
+				events: [{ ...event, name: 'order.placed', filters: [] }],
+			});
+			expect(await screen.findByRole('button', { name: 'order.placed' })).toBeInTheDocument();
+		});
+
+		it('flags invalid choices and drops the list when the field becomes a boolean', async () => {
+			api.getMcpServer.mockResolvedValue({
+				...server([]),
+				events: [{ ...event, filters: [{ name: 'paid', type: 'number', allowedValues: [1] }] }],
+			});
+			await render();
+			await userEvent.click(await screen.findByRole('button', { name: event.name }));
+			const dialog = within(await screen.findByRole('dialog'));
+			const values = dialog.getByLabelText(/Allowed values/);
+			const save = dialog.getByRole('button', { name: 'Save' });
+			for (const input of ['1, 1.0', '1a', 'Infinity']) {
+				await userEvent.clear(values);
+				await userEvent.type(values, input);
+				expect(save).toBeDisabled();
+				expect(values).toBeInvalid();
+			}
+			await userEvent.click(dialog.getByRole('combobox'));
+			await userEvent.click(await screen.findByRole('option', { name: 'Boolean' }));
+			await userEvent.click(save);
+			expect(api.updateMcpServer).toHaveBeenCalledWith(expect.anything(), PROJECT_ID, SERVER_ID, {
+				draftVersionId: '0198a7a4-0000-7000-8000-00000000d1af',
+				events: [{ ...event, filters: [{ name: 'paid', type: 'boolean' }] }],
+			});
+		});
+
+		it('limits filters to ten and preserves stored values when only the description changes', async () => {
+			const filters = [
+				...['a', 'b', 'c', 'd', 'e', 'f', 'g', 'h', 'i'],
+				{ name: 'city', type: 'string', allowedValues: ['London, UK', 'Paris, France'] },
+			];
+			api.getMcpServer.mockResolvedValue({ ...server([]), events: [{ ...event, filters }] });
+			await render();
+			await userEvent.click(await screen.findByRole('button', { name: event.name }));
+			const dialog = within(await screen.findByRole('dialog'));
+			expect(dialog.getByRole('button', { name: 'Add filter' })).toBeDisabled();
+			await userEvent.type(dialog.getByLabelText('Description'), ' received');
+			await userEvent.click(dialog.getByRole('button', { name: 'Save' }));
+			expect(api.updateMcpServer).toHaveBeenCalledWith(expect.anything(), PROJECT_ID, SERVER_ID, {
+				draftVersionId: '0198a7a4-0000-7000-8000-00000000d1af',
+				events: [{ ...event, description: 'New order received', filters }],
+			});
+		});
+
+		it('returns to Build without saving when the user cancels Add event', async () => {
+			api.getMcpServer.mockResolvedValue(server([]));
+			await render();
+			await userEvent.click(await screen.findByRole('button', { name: 'Add event' }));
+			const dialog = within(await screen.findByRole('dialog', { name: 'Add event' }));
+			expect(dialog.getByText(/After you add this event, publish the server/)).toBeVisible();
+			expect(dialog.queryByRole('button', { name: 'Back' })).not.toBeInTheDocument();
+			await userEvent.click(dialog.getByRole('button', { name: 'Cancel' }));
+			expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+			expect(screen.getByRole('button', { name: 'Add event' })).toBeEnabled();
+			expect(api.updateMcpServer).not.toHaveBeenCalled();
+		});
+
+		it('uses the draft returned when a click on Add event saves the server description', async () => {
+			api.getMcpServer.mockResolvedValue(server([]));
+			const pending = deferred<McpServerDetailResponse>();
+			api.updateMcpServer.mockReturnValueOnce(pending.promise);
+			await render();
+			await userEvent.type(await screen.findByTestId('mcp-server-description-input'), 'Orders');
+			await userEvent.click(screen.getByRole('button', { name: 'Add event' }));
+			pending.resolve({ ...server([], true, 'Orders'), draftVersionId: 'new-draft' });
+			const dialog = within(await screen.findByRole('dialog'));
+			await userEvent.type(dialog.getByLabelText('Event name'), 'order.created');
+			await userEvent.click(dialog.getByRole('button', { name: 'Add event' }));
+			expect(api.updateMcpServer).toHaveBeenLastCalledWith(
+				expect.anything(),
+				PROJECT_ID,
+				SERVER_ID,
+				{
+					draftVersionId: 'new-draft',
+					events: [{ name: 'order.created', description: '', filters: [] }],
+				},
+			);
+		});
+
+		it('adds an event without an ID and keeps the ID and filters of the existing event', async () => {
+			api.getMcpServer.mockResolvedValue({ ...server([]), events: [event] });
+			const added = {
+				name: 'order.paid',
+				description: '',
+				filters: [
+					'id',
+					{ name: 'region', type: 'string', allowedValues: ['EU', 'US'] },
+					{ name: 'store-id', type: 'number', allowedValues: [0, 2.5] },
+					{ name: 'test', type: 'boolean' },
+				],
+			};
+			const updated = { ...server([]), events: [event, { ...added, id: 'e2' }] };
+			api.updateMcpServer.mockResolvedValueOnce(updated);
+			const { emitted } = await render({ props: { assistantAvailable: true } });
+			await userEvent.click(await screen.findByRole('button', { name: 'Add event' }));
+			const dialog = within(await screen.findByRole('dialog'));
+			const save = dialog.getByRole('button', { name: 'Add event' });
+			expect(save).toBeDisabled();
+			await userEvent.type(dialog.getByLabelText('Event name'), 'order.paid');
+			const add = dialog.getByRole('button', { name: 'Add filter' });
+			for (const [index, field] of ['id', 'region', 'store-id', 'test'].entries()) {
+				await userEvent.click(add);
+				await userEvent.type(dialog.getAllByLabelText('Field name')[index], field);
+			}
+			// An empty entry, such as after a trailing comma, is not a value.
+			await userEvent.type(dialog.getAllByLabelText(/Allowed values/)[1], 'EU, US,');
+			await userEvent.click(dialog.getAllByRole('combobox')[2]);
+			await userEvent.click(await screen.findByRole('option', { name: 'Number' }));
+			await userEvent.type(dialog.getAllByLabelText(/Allowed values/)[2], '0, 2.5');
+			await userEvent.click(dialog.getAllByRole('combobox')[3]);
+			await userEvent.click(await screen.findByRole('option', { name: 'Boolean' }));
+			expect(dialog.getAllByLabelText(/Allowed values/)).toHaveLength(3);
+			await userEvent.click(save);
+
+			expect(api.updateMcpServer).toHaveBeenCalledWith(expect.anything(), PROJECT_ID, SERVER_ID, {
+				draftVersionId: '0198a7a4-0000-7000-8000-00000000d1af',
+				events: [event, added],
+			});
+			expect(emitted('server-updated')).toEqual([[updated]]);
+			expect(await screen.findByRole('button', { name: 'order.paid' })).toBeInTheDocument();
+			expect(screen.queryByTestId('mcp-server-build-with-assistant')).not.toBeInTheDocument();
 		});
 	});
 

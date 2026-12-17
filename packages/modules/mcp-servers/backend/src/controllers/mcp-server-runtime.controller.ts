@@ -11,6 +11,7 @@ import {
 } from '@n8n/decorators';
 import { Container } from '@n8n/di';
 import type { RefusalReason } from '@n8n/inbound-auth';
+import { isRecord } from '@n8n/utils/is-record';
 import { lazyImport } from '@n8n/utils/lazy-import';
 import type { Request, Response } from 'express';
 
@@ -141,6 +142,9 @@ export class McpServerRuntimeController {
 			const handler = createMcpHandler(
 				async () =>
 					await this.runtime.createServer(server, caller, {
+						eventsOnly:
+							isRecord(req.body) &&
+							(req.body.method === 'events/list' || req.body.method === 'events/poll'),
 						onUnknownTool: () => {
 							rpc.unknownTool = true;
 						},

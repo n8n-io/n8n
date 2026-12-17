@@ -53,6 +53,57 @@ describe('MCP server DTOs', () => {
 		).toBe(false);
 	});
 
+	describe('event definitions', () => {
+		const draftVersionId = '0190a8d6-4a2e-7000-8000-0000000000d1';
+		const event = {
+			name: 'Order.v2_created-EU',
+			description: '',
+			filters: ['order_id', 'team-id'],
+		};
+		const update = (events: unknown[]) => UpdateMcpServerDto.safeParse({ draftVersionId, events });
+
+		it('accepts a replacement list with new and existing events or an empty list', () => {
+			const existing = { ...event, id: '0190a8d6-4a2e-7000-8000-0000000000d2', name: 'updated' };
+			expect(update([event, existing]).data?.events).toEqual([event, existing]);
+			expect(update([]).data?.events).toEqual([]);
+		});
+
+		it('accepts typed filters alongside simple string fields', () => {
+			const filters = [
+				'order_id',
+				{ name: 'region', type: 'string', allowedValues: ['EU', 'US'] },
+				{ name: 'retryCount', type: 'number', allowedValues: [0, 1] },
+				{ name: 'paid', type: 'boolean' },
+			];
+			expect(update([{ ...event, filters }]).data?.events).toEqual([{ ...event, filters }]);
+		});
+
+		it.each([
+			{ filters: ['team', { name: 'team', type: 'string' }] },
+			{ filters: [{ name: 'region', type: 'string', allowedValues: ['EU', 'EU'] }] },
+			{ filters: [{ name: 'region', type: 'string', allowedValues: [] }] },
+			{ filters: [{ name: 'paid', type: 'boolean', allowedValues: ['true'] }] },
+			{ filters: [{ name: 'count', type: 'number', allowedValues: ['1'] }] },
+			{ name: '' },
+			{ name: 'new order' },
+			{ name: 'a'.repeat(65) },
+			{ description: 'a'.repeat(501) },
+			{ filters: ['order.id'] },
+			{ filters: ['a'.repeat(65)] },
+			{ filters: ['team', 'team'] },
+			{ filters: Array.from({ length: 11 }, (_, i) => `field${i}`) },
+		])('rejects an invalid event %j', (invalid) => {
+			expect(update([{ ...event, ...invalid }]).success).toBe(false);
+		});
+
+		it('accepts at most 50 events with distinct names', () => {
+			const events = Array.from({ length: 50 }, (_, i) => ({ ...event, name: `order${i}` }));
+			expect(update(events).success).toBe(true);
+			expect(update([...events, event]).success).toBe(false);
+			expect(update([event, event]).success).toBe(false);
+		});
+	});
+
 	it.each(['get_pipeline_summary', 'tool2', 'a'.repeat(64)])(
 		'accepts the tool name %j',
 		(toolName) => {

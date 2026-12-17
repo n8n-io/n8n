@@ -101,9 +101,11 @@ const canUseAssistant = computed(
 );
 
 const server = ref<McpServerResponse | null>(null);
-/** The share page omits broken tools, so Share waits for at least one working tool. */
+/** The share page omits broken tools. */
 const shareableToolCount = ref<number | null>(null);
-const canShare = computed(() => (shareableToolCount.value ?? 0) > 0);
+const canShare = computed(
+	() => (shareableToolCount.value ?? 0) > 0 || !!server.value?.events?.length,
+);
 const shareDisabledReasonId = useId();
 const loading = ref(true);
 const notFound = ref(false);
@@ -195,6 +197,7 @@ const menuActions = computed(() => {
 function applyResponse(response: McpServerResponse) {
 	if (response.id !== serverId.value) return;
 	latestFetch.invalidate();
+	latestPublishStateFetch.invalidate();
 	server.value = response;
 }
 
@@ -353,6 +356,7 @@ async function onRename(changes: { name?: string; slug?: string; expectedSlug?: 
 			changes,
 		);
 		applyResponse(updated);
+		contentsRefreshKey.value++;
 		renameOpen.value = false;
 		toast.showMessage({
 			type: 'success',
@@ -430,7 +434,6 @@ async function onDraftChanged() {
 }
 
 function onRestored(restored: McpServerResponse) {
-	latestPublishStateFetch.invalidate();
 	applyResponse(restored);
 	historyTab.value = null;
 	contentsRefreshKey.value++;
@@ -440,7 +443,6 @@ function onRestored(restored: McpServerResponse) {
 }
 
 function onPublished(published: McpServerResponse) {
-	latestPublishStateFetch.invalidate();
 	applyResponse(published);
 	toast.showMessage({
 		type: 'success',

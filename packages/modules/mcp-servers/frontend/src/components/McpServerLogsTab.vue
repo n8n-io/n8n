@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import type {
+	McpServerEventLogEntry,
 	McpServerPerson,
 	McpServerResponse,
 	McpServerToolCallResponse,
@@ -7,6 +8,7 @@ import type {
 	McpServerToolCallSortDirection,
 	McpServerToolCallStatus,
 } from '@n8n/api-types';
+import { useLatestFetch } from '@n8n/composables/useLatestFetch';
 import {
 	N8nAvatar,
 	N8nBadge,
@@ -17,6 +19,8 @@ import {
 	N8nLink,
 	N8nLoading2,
 	N8nSelect2,
+	N8nTableBase,
+	N8nTabs,
 	N8nText,
 	N8nTimeAgo,
 	N8nTooltip,
@@ -24,10 +28,12 @@ import {
 import { N8nDataTableServer, type TableHeader, type TableOptions } from '@n8n/design-system/legacy';
 import { VIEWS } from '@n8n/frontend-constants/views';
 import { useI18n, type BaseTextKey } from '@n8n/i18n';
-import { computed } from 'vue';
+import { useRootStore } from '@n8n/stores/useRootStore';
+import { computed, ref, watch } from 'vue';
 import { useRouter } from 'vue-router';
 
 import { useMcpServerToolCalls } from '../composables/useMcpServerToolCalls';
+import { listMcpServerEventOccurrences } from '../mcp-servers.api';
 import McpServerLogsFilter from './McpServerLogsFilter.vue';
 
 const props = defineProps<{
@@ -41,6 +47,47 @@ const logs = useMcpServerToolCalls(
 	() => props.server.projectId,
 	() => props.server.id,
 );
+
+const rootStore = useRootStore();
+const logType = ref('tools');
+const showEvents = computed(() => logType.value === 'events');
+const logTypes = computed(() => [
+	{ value: 'tools', label: i18n.baseText('mcpServers.logs.toolCalls') },
+	{ value: 'events', label: i18n.baseText('mcpServers.events.title') },
+]);
+const eventRows = ref<McpServerEventLogEntry[]>([]);
+const loadingEvents = ref(false);
+const eventLoadFailed = ref(false);
+const latestEventFetch = useLatestFetch();
+
+async function loadEvents() {
+	const isLatest = latestEventFetch.next();
+	loadingEvents.value = true;
+	eventLoadFailed.value = false;
+	try {
+		const entries = await listMcpServerEventOccurrences(
+			rootStore.restApiContext,
+			props.server.projectId,
+			props.server.id,
+		);
+		if (isLatest()) eventRows.value = entries;
+	} catch {
+		if (isLatest()) eventLoadFailed.value = true;
+	} finally {
+		if (isLatest()) loadingEvents.value = false;
+	}
+}
+
+watch([showEvents, () => props.server.id], () => {
+	if (!showEvents.value) return;
+	logs.autoRefresh.value = false;
+	eventRows.value = [];
+	void loadEvents();
+});
+
+function reload() {
+	return showEvents.value ? loadEvents() : logs.load();
+}
 
 type SortOptionKey =
 	| 'startedAt:desc'
@@ -160,11 +207,13 @@ function displayName(person: McpServerPerson | null): string {
 	return name || person.email || i18n.baseText('mcpServers.connections.unknownPerson');
 }
 
-function executionHref(item: McpServerToolCallResponse): string | null {
-	if (item.toolKind !== 'workflow' || !item.targetId || !item.executionId) return null;
+function executionHref(item: McpServerToolCallResponse | McpServerEventLogEntry): string | null {
+	const workflowId =
+		'workflowId' in item ? item.workflowId : item.toolKind === 'workflow' && item.targetId;
+	if (!workflowId || !item.executionId) return null;
 	return router.resolve({
 		name: VIEWS.EXECUTION_PREVIEW,
-		params: { workflowId: item.targetId, executionId: item.executionId },
+		params: { workflowId, executionId: item.executionId },
 	}).href;
 }
 
@@ -197,14 +246,22 @@ function onTableOptionsUpdate(options: TableOptions) {
 	}
 }
 
-defineExpose({ reload: () => logs.load() });
+defineExpose({ reload });
 </script>
 
 <template>
 	<div :class="$style.tab" data-test-id="mcp-server-logs">
 		<div :class="$style.controls">
 			<div :class="$style.controlsLeft">
+				<N8nTabs
+					v-model="logType"
+					variant="filled"
+					size="small"
+					:options="logTypes"
+					:class="$style.logTypeTabs"
+				/>
 				<N8nCheckbox
+					v-if="!showEvents"
 					v-model="logs.autoRefresh.value"
 					:label="i18n.baseText('mcpServers.logs.autoRefresh')"
 					data-test-id="mcp-server-logs-auto-refresh"
@@ -214,12 +271,12 @@ defineExpose({ reload: () => logs.load() });
 					size="small"
 					icon="refresh-cw"
 					:label="i18n.baseText('mcpServers.logs.refresh')"
-					:disabled="logs.loading.value"
+					:disabled="showEvents ? loadingEvents : logs.loading.value"
 					data-test-id="mcp-server-logs-refresh"
-					@click="logs.load()"
+					@click="reload"
 				/>
 			</div>
-			<div :class="$style.controlsRight">
+			<div v-if="!showEvents" :class="$style.controlsRight">
 				<N8nSelect2
 					:model-value="selectedSortKey"
 					:items="sortOptions"
@@ -242,7 +299,54 @@ defineExpose({ reload: () => logs.load() });
 			</div>
 		</div>
 
-		<N8nLoading2 v-if="!logs.data.value && logs.loading.value" :rows="4" />
+		<template v-if="showEvents">
+			<N8nText v-if="eventRows.length && !eventLoadFailed" tag="p" size="small" color="text-light">
+				{{ i18n.baseText('mcpServers.logs.events.hint') }}
+			</N8nText>
+			<N8nLoading2 v-if="loadingEvents && !eventRows.length" :rows="4" />
+			<N8nEmptyState
+				v-else-if="eventLoadFailed"
+				:icon="{ type: 'icon', value: 'triangle-alert' }"
+				:heading="i18n.baseText('mcpServers.logs.events.error')"
+			/>
+			<N8nEmptyState
+				v-else-if="!eventRows.length"
+				:icon="{ type: 'icon', value: 'bell' }"
+				:heading="i18n.baseText('mcpServers.logs.events.empty')"
+				:description="i18n.baseText('mcpServers.logs.events.empty.description')"
+			/>
+			<N8nTableBase v-else>
+				<thead>
+					<tr>
+						<th>{{ i18n.baseText('mcpServers.logs.column.event') }}</th>
+						<th>{{ i18n.baseText('mcpServers.logs.column.sent') }}</th>
+						<th>{{ i18n.baseText('mcpServers.logs.column.execution') }}</th>
+					</tr>
+				</thead>
+				<tbody>
+					<tr v-for="entry in eventRows" :key="entry.eventId">
+						<td>{{ entry.name }}</td>
+						<td>
+							<time :datetime="entry.createdAt">{{ formatTimestamp(entry.createdAt) }}</time>
+						</td>
+						<td>
+							<N8nLink
+								v-if="executionHref(entry)"
+								:to="executionHref(entry)!"
+								new-window
+								size="small"
+								:class="$style.executionLink"
+							>
+								{{ i18n.baseText('mcpServers.logs.viewExecution') }}
+								<N8nIcon icon="external-link" size="xsmall" />
+							</N8nLink>
+							<N8nText v-else size="small" color="text-light">–</N8nText>
+						</td>
+					</tr>
+				</tbody>
+			</N8nTableBase>
+		</template>
+		<N8nLoading2 v-else-if="!logs.data.value && logs.loading.value" :rows="4" />
 		<N8nEmptyState
 			v-else-if="!logs.data.value && logs.loadFailed.value"
 			:icon="{ type: 'icon', value: 'triangle-alert' }"
@@ -393,6 +497,11 @@ defineExpose({ reload: () => logs.load() });
 	gap: var(--spacing--xs);
 }
 
+.controlsLeft {
+	flex-wrap: wrap;
+}
+
+.logTypeTabs,
 .sortSelect {
 	width: auto;
 }

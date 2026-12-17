@@ -2,6 +2,7 @@ import { CUSTOM_MCP_SERVERS_FLAG, CUSTOM_MCP_SERVERS_FLAG_VARIANT } from '@n8n/a
 import { PostHogClient } from '@n8n/backend-services';
 import { Service } from '@n8n/di';
 import { NotFoundError } from '@n8n/errors';
+import { InstanceSettings } from 'n8n-core';
 
 import { McpServersSettingsService } from './mcp-servers-settings.service';
 
@@ -20,6 +21,7 @@ export class CustomMcpServersGate {
 	constructor(
 		private readonly postHog: PostHogClient,
 		private readonly settings: McpServersSettingsService,
+		private readonly instance: InstanceSettings,
 	) {}
 
 	/** Whether the PostHog rollout flag gives this instance the variant `test`. */
@@ -29,6 +31,8 @@ export class CustomMcpServersGate {
 	}
 
 	async isEnabled(): Promise<boolean> {
+		// Only main processes receive admin switch updates. Workers read the switch before each use.
+		if (this.instance.instanceType === 'worker') await this.settings.load();
 		if (!this.settings.isEnabled()) return false;
 		return await this.isFlagEnabled();
 	}

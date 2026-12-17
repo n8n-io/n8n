@@ -29,6 +29,8 @@ export const enum DbLock {
 	SKILL_NAMES = 1012,
 	EXECUTION_LIMITS = 1013,
 	TRUSTED_SOURCE_WRITE = 1014,
+	/** Serialize event log inserts per custom MCP server. */
+	MCP_SERVER_EVENT = 1015,
 	/** Reserved for integration tests — never use in production code */
 	TEST = 9999,
 }

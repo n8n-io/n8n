@@ -135,11 +135,12 @@ Auto-generated from the PostgreSQL migrations in @n8n/db. Do not edit by hand.
 | [public.mcp_server](public.mcp_server.md) | 12 |  | BASE TABLE |
 | [public.mcp_server_block](public.mcp_server_block.md) | 4 |  | BASE TABLE |
 | [public.mcp_server_connection](public.mcp_server_connection.md) | 7 |  | BASE TABLE |
+| [public.mcp_server_event](public.mcp_server_event.md) | 8 |  | BASE TABLE |
 | [public.mcp_server_publish_event](public.mcp_server_publish_event.md) | 7 |  | BASE TABLE |
 | [public.mcp_server_reserved_slug](public.mcp_server_reserved_slug.md) | 3 |  | BASE TABLE |
 | [public.mcp_server_tool](public.mcp_server_tool.md) | 13 |  | BASE TABLE |
 | [public.mcp_server_tool_call](public.mcp_server_tool_call.md) | 16 |  | BASE TABLE |
-| [public.mcp_server_version](public.mcp_server_version.md) | 10 |  | BASE TABLE |
+| [public.mcp_server_version](public.mcp_server_version.md) | 11 |  | BASE TABLE |
 | [public.migration_finding](public.migration_finding.md) | 10 |  | BASE TABLE |
 | [public.migration_finding_sync](public.migration_finding_sync.md) | 3 |  | BASE TABLE |
 | [public.migration_workflow_owner](public.migration_workflow_owner.md) | 7 |  | BASE TABLE |
@@ -447,6 +448,7 @@ erDiagram
 "public.mcp_server_connection" }o--|| "public.user" : "FOREIGN KEY (#quot;userId#quot;) REFERENCES #quot;user#quot;(id) ON DELETE CASCADE"
 "public.mcp_server_connection" }o--|| "public.oauth_clients" : "FOREIGN KEY (#quot;oauthClientId#quot;) REFERENCES oauth_clients(id) ON DELETE CASCADE"
 "public.mcp_server_connection" }o--|| "public.mcp_server" : "FOREIGN KEY (#quot;serverId#quot;) REFERENCES mcp_server(id) ON DELETE CASCADE"
+"public.mcp_server_event" }o--|| "public.mcp_server" : "FOREIGN KEY (#quot;serverId#quot;) REFERENCES mcp_server(id) ON DELETE CASCADE"
 "public.mcp_server_publish_event" }o--o| "public.user" : "FOREIGN KEY (#quot;userId#quot;) REFERENCES #quot;user#quot;(id) ON DELETE SET NULL"
 "public.mcp_server_publish_event" }o--|| "public.mcp_server" : "FOREIGN KEY (#quot;serverId#quot;) REFERENCES mcp_server(id) ON DELETE CASCADE"
 "public.mcp_server_publish_event" }o--|| "public.mcp_server_version" : "FOREIGN KEY (#quot;versionId#quot;) REFERENCES mcp_server_version(id) ON DELETE CASCADE"
@@ -1947,6 +1949,16 @@ erDiagram
   varchar_16_ target
   uuid userId FK
 }
+"public.mcp_server_event" {
+  timestamp_3__with_time_zone createdAt
+  json data
+  uuid eventTypeId
+  varchar_36_ executionId
+  bigint id
+  varchar_64_ name
+  uuid serverId FK
+  varchar_36_ workflowId
+}
 "public.mcp_server_publish_event" {
   timestamp_3__with_time_zone createdAt
   json dependencies
@@ -1998,6 +2010,7 @@ erDiagram
   timestamp_3__with_time_zone createdAt
   uuid createdById FK
   text description
+  text events
   uuid id
   text labelDescription
   varchar_128_ labelName

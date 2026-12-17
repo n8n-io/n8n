@@ -8,11 +8,19 @@ import { Container } from '@n8n/di';
  * project connect AI clients to it. The module is on by default. The PostHog flag
  * `155_custom_mcp_servers` decides who sees it, and `N8N_DISABLED_MODULES=mcp-servers` turns it off.
  */
-@BackendModule({ name: 'mcp-servers', instanceTypes: ['main'] })
+@BackendModule({ name: 'mcp-servers', instanceTypes: ['main', 'worker'] })
 export class McpServersModule implements ModuleInterface {
 	private unsubscribeLicenseRefresh?: () => void;
 
+	private async isMain() {
+		const { InstanceSettings } = await import('n8n-core');
+		return Container.get(InstanceSettings).instanceType === 'main';
+	}
+
 	async init() {
+		// Workers only need the event writer that context() provides.
+		if (!(await this.isMain())) return;
+
 		const { McpServerAdapters } = await import('./ports/mcp-server-adapters.js');
 		const { WorkflowToolPort } = await import('./ports/workflow-tool.port.js');
 		const { AgentToolPort } = await import('./ports/agent-tool.port.js');
@@ -43,6 +51,7 @@ export class McpServersModule implements ModuleInterface {
 		await import('./controllers/mcp-server-share.controller.js');
 		await import('./controllers/mcp-server-access.controller.js');
 		await import('./controllers/mcp-server-tool-calls.controller.js');
+		await import('./controllers/mcp-server-event-occurrences.controller.js');
 		await import('./controllers/mcp-server-runtime.controller.js');
 		const { McpServersSettingsService } = await import(
 			'./services/mcp-servers-settings.service.js'
@@ -78,19 +87,27 @@ export class McpServersModule implements ModuleInterface {
 		Container.get(McpServerRequestMetricsService).start(adapters.oauthFlowSteps);
 	}
 
+	async context() {
+		const { McpServerEventsProvider } = await import(
+			'./services/mcp-server-events-provider.service.js'
+		);
+		return { mcpEventsProvider: Container.get(McpServerEventsProvider) };
+	}
+
 	async systemTasks(): Promise<SystemTaskClass[]> {
-		if (!Container.get(GlobalConfig).diagnostics.enabled) {
-			return [];
-		}
+		if (!(await this.isMain())) return [];
+		const { McpServerEventPruneTask } = await import('./services/mcp-server-event-prune.task.js');
+		if (!Container.get(GlobalConfig).diagnostics.enabled) return [McpServerEventPruneTask];
 		const [{ McpServerSnapshotTask }, { McpServerRequestsSummaryTask }] = await Promise.all([
 			import('./services/mcp-server-snapshot.task.js'),
 			import('./services/mcp-server-requests-summary.task.js'),
 		]);
-		return [McpServerSnapshotTask, McpServerRequestsSummaryTask];
+		return [McpServerEventPruneTask, McpServerSnapshotTask, McpServerRequestsSummaryTask];
 	}
 
 	@OnShutdown()
 	async shutdown() {
+		if (!(await this.isMain())) return;
 		this.unsubscribeLicenseRefresh?.();
 		this.unsubscribeLicenseRefresh = undefined;
 		const { McpServerRequestMetricsService } = await import(
@@ -104,6 +121,7 @@ export class McpServersModule implements ModuleInterface {
 	 * Shape: `{ 'mcp-servers': { enabled: boolean } }`.
 	 */
 	async settings() {
+		if (!(await this.isMain())) return {};
 		const { McpServersSettingsService } = await import(
 			'./services/mcp-servers-settings.service.js'
 		);
@@ -120,6 +138,7 @@ export class McpServersModule implements ModuleInterface {
 		const { McpServerPublishEvent } = await import(
 			'./database/entities/mcp-server-publish-event.entity.js'
 		);
+		const { McpServerEvent } = await import('./database/entities/mcp-server-event.entity.js');
 		const { McpServerToolCall } = await import(
 			'./database/entities/mcp-server-tool-call.entity.js'
 		);
@@ -132,6 +151,7 @@ export class McpServersModule implements ModuleInterface {
 			McpServerReservedSlug,
 			McpServerVersion,
 			McpServerPublishEvent,
+			McpServerEvent,
 			McpServerTool,
 			McpServerToolCall,
 			McpServerConnection,

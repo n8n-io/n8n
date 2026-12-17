@@ -144,6 +144,14 @@ describe('McpServerCard', () => {
 		},
 	);
 
+	it('counts the events of a server that has no tool and no file', async () => {
+		const event = { id: 'e1', name: 'order.created', description: '', filters: [] };
+		await render({ toolCount: 0, fileCount: 0, events: [event] });
+
+		expect(screen.getByTestId('mcp-server-card-events')).toHaveTextContent('1 event');
+		expect(screen.queryByTestId('mcp-server-card-empty')).not.toBeInTheDocument();
+	});
+
 	it.each<[string, McpServerListItem['publishState'], string | null]>([
 		[
 			'"Published" for a server with no pending changes',

@@ -9,6 +9,7 @@ import type {
 	INodeExecutionData,
 	IRequestOptions,
 	IWorkflowSettings,
+	McpEventsProvider,
 	OauthJweProxyProvider,
 	TrustedSourceDirectory,
 } from 'n8n-workflow';
@@ -89,6 +90,7 @@ declare module 'n8n-workflow' {
 		/** Eval only: answers for non-HTTP nodes at run time. Never present in normal executions. */
 		evalNodeMockHandler?: EvalNodeMockHandler;
 		'data-table'?: { dataTableProxyProvider: DataTableProxyProvider };
+		'mcp-servers'?: { mcpEventsProvider: McpEventsProvider };
 		'dynamic-credentials'?: { credentialCheckProxy: DynamicCredentialCheckProxyProvider };
 		'oauth-jwe'?: { oauthJweProxyProvider: OauthJweProxyProvider };
 		'inbound-auth-core'?: { trustedSourceDirectory: TrustedSourceDirectory };

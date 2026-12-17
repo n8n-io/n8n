@@ -750,13 +750,24 @@ describe('McpServerView', () => {
 			);
 		});
 
-		it('turns off "Connect" until the server has a working tool', async () => {
+		it('allows Connect and Share on a server with only events', async () => {
+			api.getMcpServer.mockResolvedValue({
+				...server,
+				tools: [],
+				events: [{ id: 'e1', name: 'order.created', description: '', filters: [] }],
+			});
+			await renderPage();
+			expect(screen.getByTestId('mcp-server-connect-button')).not.toHaveAttribute('aria-disabled');
+			expect(screen.getByTestId('mcp-server-share-button')).not.toHaveAttribute('aria-disabled');
+		});
+
+		it('turns off "Connect" until the server has a working tool or event', async () => {
 			api.getMcpServer.mockResolvedValue({ ...server, tools: [] });
 			await renderPage();
 
 			const connect = screen.getByTestId('mcp-server-connect-button');
 			expect(connect).toHaveAttribute('aria-disabled', 'true');
-			expect(connect).toHaveAccessibleDescription('Add a tool first');
+			expect(connect).toHaveAccessibleDescription('Add a tool or event first');
 			await userEvent.click(connect);
 			expect(screen.queryByTestId('mcp-server-connect-modal')).not.toBeInTheDocument();
 		});
@@ -767,7 +778,7 @@ describe('McpServerView', () => {
 
 			const share = screen.getByTestId('mcp-server-share-button');
 			expect(share).toHaveAttribute('aria-disabled', 'true');
-			expect(share).toHaveAccessibleDescription('Add a tool first');
+			expect(share).toHaveAccessibleDescription('Add a tool or event first');
 			await userEvent.click(share);
 			expect(copy).not.toHaveBeenCalled();
 

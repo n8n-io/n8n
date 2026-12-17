@@ -136,6 +136,27 @@ describe('McpServerShareView', () => {
 			expect(screen.getByTestId('mcp-share-tools')).toHaveTextContent('get_pipeline_summary');
 		});
 
+		it('shows event details and filters instead of an empty tools section', async () => {
+			api.getMcpServerShare.mockResolvedValue({
+				...detailShare,
+				tools: [],
+				events: [
+					{
+						id: 'e1',
+						name: 'order.created',
+						description: 'New order',
+						filters: ['region', { name: 'priority', type: 'number', allowedValues: [1, 2] }],
+					},
+				],
+			});
+			await renderPage();
+			expect(screen.getByText('order.created')).toBeInTheDocument();
+			expect(screen.getByText('New order')).toBeInTheDocument();
+			expect(screen.getByText('Filter fields: region, priority (1, 2)')).toBeInTheDocument();
+			expect(screen.getByText(/ask your AI client to subscribe to it by name/)).toBeInTheDocument();
+			expect(screen.queryByTestId('mcp-share-tools')).not.toBeInTheDocument();
+		});
+
 		it('shows the public page with no tools when the person cannot connect', async () => {
 			api.getMcpServerShare.mockResolvedValue(publicShare);
 

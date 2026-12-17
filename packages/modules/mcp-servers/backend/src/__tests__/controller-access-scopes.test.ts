@@ -2,6 +2,7 @@ import { ControllerRegistryMetadata } from '@n8n/decorators';
 import { Container } from '@n8n/di';
 
 import { McpServerAccessController } from '../controllers/mcp-server-access.controller';
+import { McpServerEventOccurrencesController } from '../controllers/mcp-server-event-occurrences.controller';
 import { McpServerRuntimeController } from '../controllers/mcp-server-runtime.controller';
 import { McpServerShareController } from '../controllers/mcp-server-share.controller';
 import { McpServerToolCallsController } from '../controllers/mcp-server-tool-calls.controller';
@@ -68,15 +69,17 @@ describe('McpServersSettingsController route access scopes', () => {
 	);
 });
 
-describe('McpServerToolCallsController route access scopes', () => {
-	it.each(routesOf(McpServerToolCallsController))(
-		'$handlerName is gated by project-scoped mcpServer:read',
-		({ route }) => {
-			expect(route.skipAuth).toBeFalsy();
-			expect(route.accessScope).toEqual({ scope: 'mcpServer:read', globalOnly: false });
-		},
-	);
-});
+for (const controller of [McpServerToolCallsController, McpServerEventOccurrencesController]) {
+	describe(`${controller.name} route access scopes`, () => {
+		it.each(routesOf(controller))(
+			'$handlerName is gated by project-scoped mcpServer:read',
+			({ route }) => {
+				expect(route.skipAuth).toBeFalsy();
+				expect(route.accessScope).toEqual({ scope: 'mcpServer:read', globalOnly: false });
+			},
+		);
+	});
+}
 
 describe('McpServerAccessController route access scopes', () => {
 	it.each(routesOf(McpServerAccessController))(
@@ -97,7 +100,7 @@ describe('McpServerRuntimeController routes', () => {
 		({ route }) => {
 			expect(route.skipAuth).toBe(true);
 			expect(route.accessScope).toBeUndefined();
-			expect(route.ipRateLimit).toEqual({ limit: 100 });
+			expect(route.ipRateLimit).toEqual({ limit: 500 });
 		},
 	);
 });

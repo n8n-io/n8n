@@ -3,6 +3,7 @@ import { ProtectedResourceRegistry } from '@n8n/backend-services/auth';
 import { GlobalConfig } from '@n8n/config';
 import { ModuleMetadata } from '@n8n/decorators';
 import { Container } from '@n8n/di';
+import { InstanceSettings } from 'n8n-core';
 import { mock } from 'vitest-mock-extended';
 
 import { McpServersSettingsController } from '../controllers/mcp-servers-settings.controller';
@@ -14,6 +15,8 @@ import { RefreshTokenPort } from '../ports/refresh-token.port';
 import { SkillPort } from '../ports/skill.port';
 import { TextDraftPort } from '../ports/text-draft.port';
 import { WorkflowToolPort } from '../ports/workflow-tool.port';
+import { McpServerEventPruneTask } from '../services/mcp-server-event-prune.task';
+import { McpServerEventsProvider } from '../services/mcp-server-events-provider.service';
 import { McpServerProtectedResource } from '../services/mcp-server-protected-resource.service';
 import { McpServerRequestMetricsService } from '../services/mcp-server-request-metrics.service';
 import { McpServerRequestsSummaryTask } from '../services/mcp-server-requests-summary.task';
@@ -29,10 +32,38 @@ vi.mock('../controllers/mcp-server-share.controller', () => ({}));
 vi.mock('../controllers/mcp-server-runtime.controller', () => ({}));
 vi.mock('../controllers/mcp-server-access.controller', () => ({}));
 vi.mock('../controllers/mcp-server-tool-calls.controller', () => ({}));
+vi.mock('../controllers/mcp-server-event-occurrences.controller', () => ({}));
 
 describe('McpServersModule', () => {
-	it('registers the module entrypoint', () => {
-		expect(Container.get(ModuleMetadata).get('mcp-servers')?.class).toBe(McpServersModule);
+	beforeEach(() => {
+		Container.set(InstanceSettings, mock<InstanceSettings>({ instanceType: 'main' }));
+	});
+
+	it('registers the module on mains and workers', () => {
+		expect(Container.get(ModuleMetadata).get('mcp-servers')).toMatchObject({
+			class: McpServersModule,
+			instanceTypes: ['main', 'worker'],
+		});
+	});
+
+	it('does not start the MCP runtime, metrics, or scheduled tasks on workers', async () => {
+		Container.set(InstanceSettings, mock<InstanceSettings>({ instanceType: 'worker' }));
+		const provider = mock<McpServerEventsProvider>();
+		Container.set(McpServerEventsProvider, provider);
+		const adapters = mock<McpServerAdapters>();
+		Container.set(McpServerAdapters, adapters);
+		const metrics = mock<McpServerRequestMetricsService>();
+		Container.set(McpServerRequestMetricsService, metrics);
+		const module = new McpServersModule();
+
+		await module.init();
+		expect((await module.context()).mcpEventsProvider).toBe(provider);
+		expect(await module.systemTasks()).toEqual([]);
+		expect(await module.settings()).toEqual({});
+		await module.shutdown();
+		expect(adapters.resolve).not.toHaveBeenCalled();
+		expect(metrics.start).not.toHaveBeenCalled();
+		expect(metrics.stop).not.toHaveBeenCalled();
 	});
 
 	it('takes the adapters from the CLI, initializes settings, and refreshes on license cert change', async () => {
@@ -119,16 +150,17 @@ describe('McpServersModule', () => {
 		await module.shutdown();
 	});
 
-	it('registers snapshot and requests summary tasks only when diagnostics are enabled', async () => {
+	it('always prunes events but only schedules telemetry when diagnostics are enabled', async () => {
 		const module = new McpServersModule();
 
 		Container.set(GlobalConfig, mock<GlobalConfig>({ diagnostics: { enabled: true } }));
 		await expect(module.systemTasks()).resolves.toEqual([
+			McpServerEventPruneTask,
 			McpServerSnapshotTask,
 			McpServerRequestsSummaryTask,
 		]);
 
 		Container.set(GlobalConfig, mock<GlobalConfig>({ diagnostics: { enabled: false } }));
-		await expect(module.systemTasks()).resolves.toEqual([]);
+		await expect(module.systemTasks()).resolves.toEqual([McpServerEventPruneTask]);
 	});
 });

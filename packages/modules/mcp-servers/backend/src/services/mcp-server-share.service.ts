@@ -15,7 +15,7 @@ import { McpServerProtectedResource } from './mcp-server-protected-resource.serv
 
 /**
  * The share page of a server. Anyone with the link sees how to connect. Only a person who can
- * connect also sees the description and the tools.
+ * connect also sees the description, tools, and events.
  */
 @Service()
 export class McpServerShareService {
@@ -72,6 +72,7 @@ export class McpServerShareService {
 			...share,
 			canConnect: true,
 			description: server.description,
+			...(server.events?.length && { events: server.events }),
 			// Skills are not tools. Clients read them as resources.
 			tools: tools
 				.filter((tool) => tool.kind !== 'skill' && tool.brokenReason === null)

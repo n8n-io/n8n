@@ -6,7 +6,7 @@
 <summary><strong>Table Definition</strong></summary>
 
 ```sql
-CREATE TABLE "mcp_server_version" ("id" varchar PRIMARY KEY NOT NULL, "serverId" varchar NOT NULL, "number" integer, "name" varchar(128) NOT NULL, "slug" varchar(128) NOT NULL, "description" text NOT NULL DEFAULT (''), "labelName" varchar(128), "labelDescription" text, "createdById" varchar, "createdAt" datetime(3) NOT NULL DEFAULT (STRFTIME('%Y-%m-%d %H:%M:%f', 'NOW')), CONSTRAINT "FK_f63f440a3a0f6a0dac1ee254a56" FOREIGN KEY ("serverId") REFERENCES "mcp_server" ("id") ON DELETE CASCADE, CONSTRAINT "FK_5966b3294bda8c8ae7aaba6934e" FOREIGN KEY ("createdById") REFERENCES "user" ("id") ON DELETE SET NULL)
+CREATE TABLE "mcp_server_version" ("id" varchar PRIMARY KEY NOT NULL, "serverId" varchar NOT NULL, "number" integer, "name" varchar(128) NOT NULL, "slug" varchar(128) NOT NULL, "description" text NOT NULL DEFAULT (''), "labelName" varchar(128), "labelDescription" text, "createdById" varchar, "createdAt" datetime(3) NOT NULL DEFAULT (STRFTIME('%Y-%m-%d %H:%M:%f', 'NOW')), "events" TEXT, CONSTRAINT "FK_f63f440a3a0f6a0dac1ee254a56" FOREIGN KEY ("serverId") REFERENCES "mcp_server" ("id") ON DELETE CASCADE, CONSTRAINT "FK_5966b3294bda8c8ae7aaba6934e" FOREIGN KEY ("createdById") REFERENCES "user" ("id") ON DELETE SET NULL)
 ```
 
 </details>
@@ -18,6 +18,7 @@ CREATE TABLE "mcp_server_version" ("id" varchar PRIMARY KEY NOT NULL, "serverId"
 | createdAt | datetime(3) | STRFTIME('%Y-%m-%d %H:%M:%f', 'NOW') | false |  |  |  |
 | createdById | varchar |  | true |  | [user](user.md) |  |
 | description | TEXT | '' | false |  |  |  |
+| events | TEXT |  | true |  |  |  |
 | id | varchar |  | false | [mcp_server_publish_event](mcp_server_publish_event.md) [mcp_server_tool](mcp_server_tool.md) [mcp_server_tool_call](mcp_server_tool_call.md) |  |  |
 | labelDescription | TEXT |  | true |  |  |  |
 | labelName | varchar(128) |  | true |  |  |  |
@@ -59,6 +60,7 @@ erDiagram
   datetime_3_ createdAt
   varchar createdById FK
   TEXT description
+  TEXT events
   varchar id PK
   TEXT labelDescription
   varchar_128_ labelName
