@@ -18,7 +18,7 @@ import { ElCol, ElRow } from 'element-plus';
 import {
 	N8nEmptyState,
 	N8nButton,
-	N8nHeading,
+	N8nText,
 	N8nInfoTip,
 	N8nNotice,
 	N8nSwitch,
@@ -172,9 +172,9 @@ async function onEdit(destinationId?: string) {
 	<div>
 		<div :class="$style.header">
 			<div class="mb-2xl">
-				<N8nHeading size="2xlarge">
+				<N8nText step="2xl">
 					{{ i18n.baseText(`settings.log-streaming.heading`) }}
-				</N8nHeading>
+				</N8nText>
 				<template v-if="environment !== 'production'">
 					<span class="ml-m">Disable License ({{ environment }})&nbsp;</span>
 					<N8nSwitch v-model="disableLicense" size="large" data-test-id="disable-license-toggle" />

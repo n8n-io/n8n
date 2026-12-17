@@ -272,9 +272,9 @@ while an unpublish deprovisions the workflow's jobs immediately before removing 
 (`WorkflowPublicationApplier`).
 
 n8n's `system-task` owner type shows an owner that is never deleted, only no longer
-wanted by the code: a task removed, flipped back to its in-process timer, or gated off
-by a flag. Each task owns one job, stamped with the n8n version that last provisioned
-it. At startup, once it has provisioned the tasks it runs durably, an instance deletes
+wanted by the code: a task removed, or moved back to its in-process timer with
+`N8N_SCHEDULER_ENABLED=false`. Each task owns one job, stamped with the n8n version
+that last provisioned it. At startup, once it has provisioned the tasks it runs durably, an instance deletes
 every system-task job it does not run durably, unless the stamp is newer than its own
 version: a newer version added that task, and an older instance in a rolling deploy
 must leave it alone (`SystemTaskJobRegistrar`). Each delete is pinned to the row as listed,
@@ -282,11 +282,9 @@ so a job another instance restamps in between survives. The resolver answers by 
 same rule, so the sweep only retires what a failed startup cleanup left behind. Two
 cases are deploy constraints, not code: rolling back to a version without a task
 leaves that task's job in place, unclaimed, until a version that runs it boots again or
-a newer version that does not run it deletes it at startup, and a version that still
-declares the task durable but has the flag off skips the task's in-memory runs while
-that job stays in place; and every instance must share the same system-task
-configuration, since an instance that does not run a task durably deletes its job at
-startup.
+a newer version that does not run it deletes it at startup; and every instance must
+share the same `N8N_SCHEDULER_ENABLED` value, since an instance that does not run a
+task durably deletes its job at startup.
 
 **2. Register a liveness resolver.**
 
@@ -572,8 +570,12 @@ A few things that are not obvious from the code but save a lot of confusion.
     `now` is supplied.
   - a **dispatch-lag warning** when a task fires at least
     `DEFAULT_DISPATCH_LAG_WARN_THRESHOLD_SECONDS` (default `30s`) past its scheduled
-    time, once per late fire. This flags a genuinely late dispatch (a blocked event
-    loop, a skewed clock), not routine sub-second jitter.
+    time, once per late fire. The log context includes the task identity, scheduled
+    timestamps, attempt count, possible causes, and a breakdown of the delay.
+    `claimLagSeconds` measures how late the task was when the executor received the
+    claim result. A slow claim query or a blocked event loop can contribute to this
+    delay. `postClaimDelaySeconds` measures the time from the later of `runAt` and
+    receipt of the claim result to dispatch.
   - a **short-lease warning** at start-up when the lease is
     `MIN_RENEWAL_INTERVAL_MS` (`5s`) or shorter. Such a lease expires before its
     first renewal, but it may still be renewed before the reaper reclaims it.

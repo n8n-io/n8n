@@ -264,6 +264,8 @@ function labelForKey(key: string): string {
 			return i18n.baseText('agentSessions.timeline.declined');
 		case 'error':
 			return i18n.baseText('agentSessions.timeline.error');
+		case 'guardrail':
+			return i18n.baseText('agentSessions.timeline.guardrail');
 		default:
 			return key;
 	}
@@ -273,9 +275,10 @@ const STATUS_FILTER_OPTIONS = [
 	{ key: 'approved', badgeTheme: 'success' },
 	{ key: 'declined', badgeTheme: 'outline' },
 	{ key: 'error', badgeTheme: 'danger' },
+	{ key: 'guardrail', badgeTheme: 'info' },
 ] satisfies Array<{
 	key: TimelineStatusFilterKey;
-	badgeTheme: Extract<BadgeVariant, 'outline' | 'success' | 'danger'>;
+	badgeTheme: Extract<BadgeVariant, 'outline' | 'success' | 'danger' | 'info'>;
 }>;
 
 const filterOptions = computed<FilterOption[]>(() => {

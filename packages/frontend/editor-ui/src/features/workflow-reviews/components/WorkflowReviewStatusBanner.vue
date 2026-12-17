@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import type { WorkflowReviewRequestForWorkflow } from '@n8n/api-types';
-import { N8nButton, N8nHeading, N8nPopover, N8nText, N8nTooltip } from '@n8n/design-system';
+import { N8nButton, N8nPopover, N8nText, N8nTooltip } from '@n8n/design-system';
 import { useI18n } from '@n8n/i18n';
 import { computed, ref, useId } from 'vue';
 
@@ -182,7 +182,7 @@ const onSubmitChanges = () => {
 		</template>
 		<template #content>
 			<div :class="$style.content" data-test-id="workflow-review-status-popover">
-				<N8nHeading tag="h3" size="small" bold>{{ status.title }}</N8nHeading>
+				<N8nText tag="h3" step="sm" bold>{{ status.title }}</N8nText>
 				<N8nText tag="p" size="small">{{ status.body }}</N8nText>
 				<N8nText tag="p" size="small">{{ status.support }}</N8nText>
 				<div v-if="hasActions" :class="$style.actions">

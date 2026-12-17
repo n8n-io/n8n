@@ -8,6 +8,7 @@ import {
 	type WorkflowDraftsByFilePath,
 } from './instanceAi.workflowDrafts';
 import { ResponseError } from '@n8n/rest-api-client';
+import { chatTokensToPlainText } from '@n8n/utils/chat-tokens';
 import {
 	INSTANCE_AI_EPHEMERAL_EVENT_TYPES,
 	INSTANCE_AI_THREAD_SOURCE_FALLBACK,
@@ -117,6 +118,8 @@ import {
 export interface PendingHandoff {
 	workflowId: string;
 	workflow?: IWorkflowDb;
+	/** Whether the server has the workflow. A new editor workflow has an id before it is saved. */
+	workflowSaved?: boolean;
 	execution?: IExecutionResponse;
 }
 
@@ -208,7 +211,8 @@ const FIRST_MESSAGE_TITLE_LENGTH = 60;
 
 /** A thread title made from its first user message, for a thread that has no title yet. */
 export function firstMessageTitle(text: string): string {
-	const trimmed = text.trim();
+	// An inline mention shows as its `@name`.
+	const trimmed = chatTokensToPlainText(text).trim();
 	return trimmed.length > FIRST_MESSAGE_TITLE_LENGTH
 		? trimmed.slice(0, FIRST_MESSAGE_TITLE_LENGTH) + '…'
 		: trimmed;
@@ -309,12 +313,21 @@ export function getMcpServerTargetFromThreadMetadata(
 	return parsed.success ? parsed.data : undefined;
 }
 
-/** The approval mode that the backend uses for the run of a message sent now. */
-export function messageApprovalMode(settings: {
-	approvalModesAvailable: boolean;
-	approvalMode: InstanceAiApprovalMode;
-}): InstanceAiApprovalMode | 'unavailable' {
-	return settings.approvalModesAvailable ? settings.approvalMode : 'unavailable';
+/**
+ * Reports the approval mode that the backend uses for the run of a message sent now.
+ * The mode is not known before the preferences load, so the report waits for them.
+ * A failed load reports no mode.
+ */
+export async function withMessageApprovalMode(
+	settings: {
+		preferencesLoaded: boolean;
+		approvalMode: InstanceAiApprovalMode;
+		ensurePreferences: () => Promise<void>;
+	},
+	report: (approvalMode: InstanceAiApprovalMode | undefined) => void,
+): Promise<void> {
+	if (!settings.preferencesLoaded) await settings.ensurePreferences();
+	report(settings.preferencesLoaded ? settings.approvalMode : undefined);
 }
 
 export function getAgentPreviewViewFromThreadMetadata(
@@ -635,7 +648,11 @@ export function createThreadRuntime(
 		const pending = pendingHandoff.value;
 		if (pending?.workflowId !== workflowId) return undefined;
 		pendingHandoff.value = null;
-		return { workflow: pending.workflow, execution: pending.execution };
+		return {
+			workflow: pending.workflow,
+			workflowSaved: pending.workflowSaved,
+			execution: pending.execution,
+		};
 	}
 
 	/** Workflow stashed by a no-message hand-off; cleared after the first send. */
@@ -1021,22 +1038,25 @@ export function createThreadRuntime(
 					// quotes tool args and recipients — scrub before it leaves the browser.
 					telemetry.track(
 						'User finished providing input',
-						redactTelemetryProperties({
-							thread_id: threadId,
-							input_thread_id: conf.inputThreadId ?? '',
-							instance_id: rootStore.instanceId,
-							type: 'approval',
-							runtime: 'instance-ai',
-							provided_inputs: [
-								{
-									label: conf.message,
-									options: ['approve', 'deny', 'approve_always'],
-									option_chosen: 'approve_auto',
-								},
-							],
-							skipped_inputs: [],
-							auto_resolved: true,
-						}),
+						redactTelemetryProperties(
+							{
+								thread_id: threadId,
+								input_thread_id: conf.inputThreadId ?? '',
+								instance_id: rootStore.instanceId,
+								type: 'approval',
+								runtime: 'instance-ai',
+								provided_inputs: [
+									{
+										label: conf.message,
+										options: ['approve', 'deny', 'approve_always'],
+										option_chosen: 'approve_auto',
+									},
+								],
+								skipped_inputs: [],
+								auto_resolved: true,
+							},
+							{ redactDates: true },
+						),
 					);
 				} finally {
 					autoApproveInFlight.delete(conf.requestId);
@@ -1614,22 +1634,24 @@ export function createThreadRuntime(
 		const setupContext = isSetupPanelRunReport(authorship)
 			? undefined
 			: readSetupChatTelemetryContext?.();
-		telemetry.track(TELEMETRY_EVENT.INSTANCE_AI.USER_SENT_BUILDER_MESSAGE, {
-			...setupContext,
-			thread_id: threadId,
-			instance_id: rootStore.instanceId,
-			is_first_message: isFirstMessage,
-			action_source: actionSource,
-			// Explicit nulls, not omissions: the warehouse needs the column present on
-			// organic messages so `prefill_type IS NULL` is a usable predicate.
-			prefill_type: isPrefill ? authorship.prefillType : null,
-			prefill_id: isPrefill ? (authorship.prefillId ?? null) : null,
-			prompt_modified: isPrefill ? (authorship.promptModified ?? false) : null,
-			approval_mode: messageApprovalMode(instanceAiSettingsStore),
-			mention_counts: mentionCounts,
-			attachment_count: attachmentCount,
-			selected_element_count: selectedElementCount,
-		});
+		void withMessageApprovalMode(instanceAiSettingsStore, (approvalMode) =>
+			telemetry.track(TELEMETRY_EVENT.INSTANCE_AI.USER_SENT_BUILDER_MESSAGE, {
+				...setupContext,
+				thread_id: threadId,
+				instance_id: rootStore.instanceId,
+				is_first_message: isFirstMessage,
+				action_source: actionSource,
+				// Explicit nulls, not omissions: the warehouse needs the column present on
+				// organic messages so `prefill_type IS NULL` is a usable predicate.
+				prefill_type: isPrefill ? authorship.prefillType : null,
+				prefill_id: isPrefill ? (authorship.prefillId ?? null) : null,
+				prompt_modified: isPrefill ? (authorship.promptModified ?? false) : null,
+				approval_mode: approvalMode,
+				mention_counts: mentionCounts,
+				attachment_count: attachmentCount,
+				selected_element_count: selectedElementCount,
+			}),
+		);
 	}
 
 	async function dispatchUserMessage(

@@ -1,5 +1,5 @@
 import { Time, AGENT_APPROVAL_MODULE } from '@n8n/constants';
-import { z } from 'zod';
+import { z } from 'zod/v4';
 
 import { CommaSeparatedStringArray } from '../custom-types';
 import { Config, Env } from '../decorators';
@@ -42,6 +42,8 @@ class AgentsModuleArray extends CommaSeparatedStringArray<AgentsModuleName> {
 	}
 }
 
+const simulationBackendSchema = z.enum(['llm-mock', 'gym']);
+
 @Config
 export class AgentsConfig {
 	@Env('N8N_AGENTS_PLAN_TOOLS_ENABLED')
@@ -80,9 +82,29 @@ export class AgentsConfig {
 	tracingRecordOutputs: boolean = true;
 
 	/**
-	 * Comma-separated list of optional Agent features to enable. Set `approval` to route
-	 * tool approvals through workflows or connected channels. Existing configurations
-	 * can still use `human-review` for this feature.
+	 * Whether OpenTelemetry traces of n8n Assistant turns include prompts,
+	 * responses, and tool inputs and outputs. These can hold workflow and
+	 * execution data from the whole instance. When enabled,
+	 * `N8N_AGENTS_TRACING_RECORD_INPUTS` and `N8N_AGENTS_TRACING_RECORD_OUTPUTS`
+	 * still decide which of them n8n records.
+	 */
+	@Env('N8N_AGENTS_TRACING_RECORD_ASSISTANT')
+	tracingRecordAssistant: boolean = false;
+
+	/**
+	 * Whether users can share agent traces with the n8n team. When enabled, each
+	 * agent shows a setting to collect its traces. Collection starts off, and users
+	 * turn it on for each agent. Only works when Gateway credits are available on
+	 * the instance.
+	 */
+	@Env('N8N_AGENTS_ALLOW_REPORTING_TRACES')
+	allowReportingTraces: boolean = false;
+
+	/**
+	 * Comma-separated list of optional Agent features to enable. Set `approval`
+	 * to route tool approvals through workflows or connected channels, and to
+	 * turn on tool guardrails, for example `N8N_AGENTS_MODULES=approval`.
+	 * Existing configurations can still use `human-review` for this feature.
 	 */
 	@Env('N8N_AGENTS_MODULES')
 	modules: AgentsModuleArray = [];
@@ -108,6 +130,15 @@ export class AgentsConfig {
 	@Env('N8N_AGENTS_SERVICE_ACCOUNTS_ENABLED')
 	serviceAccountsEnabled: boolean = false;
 
+	/**
+	 * Which simulator answers the tools of a new agent test chat. One of `llm-mock` or `gym`.
+	 * `llm-mock` invents each reply. `gym` serves it from the AI Gym in the n8n process, so a later
+	 * read sees an earlier write. When unset, n8n picks the simulator for each user and uses
+	 * `llm-mock` by default. A test chat keeps the simulator it started with.
+	 */
+	@Env('N8N_AGENTS_SIMULATION_BACKEND', simulationBackendSchema)
+	simulationBackend?: 'llm-mock' | 'gym';
+
 	/** Enable sandbox-backed agent knowledge base operations. */
 	@Env('N8N_AGENTS_AI_SANDBOX_ENABLED')
 	sandboxEnabled: boolean = false;
@@ -119,9 +150,9 @@ export class AgentsConfig {
 	@Env('N8N_AGENTS_AI_SANDBOX_EGRESS_POLICY', agentSandboxEgressPolicySchema)
 	sandboxEgressPolicy: AgentSandboxEgressPolicy = 'opt-in';
 
-	/** Docker image for the Daytona sandbox (default: daytonaio/sandbox:0.5.0). */
+	/** Docker image for the Daytona sandbox. */
 	@Env('N8N_AGENTS_AI_SANDBOX_IMAGE')
-	sandboxImage: string = 'daytonaio/sandbox:0.5.0';
+	sandboxImage: string = 'daytonaio/sandbox:0.11.0';
 
 	/**
 	 * Daytona snapshot name for agent knowledge sandboxes. Falls back to image when unavailable,

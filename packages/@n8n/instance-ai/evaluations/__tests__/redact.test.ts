@@ -201,6 +201,24 @@ describe('redactSecretsInTextDeep', () => {
 		const instance = new WithText('api_key=sk-keep');
 		expect(redactSecretsInTextDeep(instance)).toBe(instance);
 	});
+
+	it('keeps __proto__ keys as own properties and scrubs inside them', () => {
+		const input: unknown = JSON.parse('{"__proto__":{"note":"retry with api_key=sk-inline-1"}}');
+
+		expect(JSON.stringify(redactSecretsInTextDeep(input))).toBe(
+			'{"__proto__":{"note":"retry with api_key=[REDACTED]"}}',
+		);
+	});
+});
+
+describe('redactSecrets — __proto__ keys', () => {
+	it('keeps __proto__ keys as own properties and redacts inside them', () => {
+		const input: unknown = JSON.parse('{"__proto__":{"password":"hunter2","note":"hi"}}');
+		const result = redactSecrets(input);
+
+		expect(Object.getPrototypeOf(result)).toBe(Object.prototype);
+		expect(JSON.stringify(result)).toBe('{"__proto__":{"password":"[REDACTED]","note":"hi"}}');
+	});
 });
 
 describe('truncate', () => {

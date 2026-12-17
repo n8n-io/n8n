@@ -2,6 +2,38 @@ import type { INodeProperties, INodePropertyOptions } from 'n8n-workflow';
 
 import { BATCH_MODE, SINGLE } from '../helpers/interfaces';
 
+// Update and Upsert take their columns and the column to match on here from version 2.7
+export const columnsResourceMapper = (mode: 'update' | 'upsert'): INodeProperties => ({
+	displayName: 'Columns',
+	name: 'columns',
+	type: 'resourceMapper',
+	noDataExpression: true,
+	default: {
+		mappingMode: 'defineBelow',
+		value: null,
+	},
+	required: true,
+	typeOptions: {
+		loadOptionsDependsOn: ['database.value', 'table.value', 'operation'],
+		resourceMapper: {
+			resourceMapperMethod: 'getMappingColumns',
+			mode,
+			fieldWords: {
+				singular: 'column',
+				plural: 'columns',
+			},
+			addAllFields: true,
+			multiKeyMatch: false,
+			allowEmptyValues: true,
+		},
+	},
+	displayOptions: {
+		show: {
+			'@version': [{ _cnd: { gte: 2.7 } }],
+		},
+	},
+});
+
 export const operatorOptions: INodePropertyOptions[] = [
 	{
 		name: 'Equal',
@@ -128,11 +160,30 @@ export const optionsCollection: INodeProperties = {
 				'Maximum amount of connections to the database, setting high value can lead to performance issues and potential database crashes',
 		},
 		{
+			displayName: 'Load Rows With LOAD DATA',
+			name: 'useLoadData',
+			type: 'boolean',
+			default: false,
+			description:
+				'Whether to send all rows in one LOAD DATA LOCAL statement, which is faster for many rows. The server must have local_infile set to ON. With Skip on Conflict off, a skipped row or a server warning stops the load, and InnoDB tables then keep none of the rows. The output is one item with the number of inserted rows and the server warnings, without notes.',
+			displayOptions: {
+				show: {
+					'@version': [{ _cnd: { gte: 2.5 } }],
+					'/operation': ['insert'],
+				},
+			},
+		},
+		{
 			displayName: 'Query Batching',
 			name: 'queryBatching',
 			type: 'options',
 			noDataExpression: true,
 			description: 'The way queries should be sent to the database',
+			displayOptions: {
+				hide: {
+					useLoadData: [true],
+				},
+			},
 			options: [
 				{
 					name: 'Single Query',
@@ -240,6 +291,9 @@ export const optionsCollection: INodeProperties = {
 				show: {
 					'/operation': ['insert'],
 				},
+				hide: {
+					useLoadData: [true],
+				},
 			},
 		},
 		{
@@ -274,6 +328,11 @@ export const optionsCollection: INodeProperties = {
 			default: false,
 			description:
 				'Whether to show in output details of the ofexecuted query for each statement, or just confirmation of success',
+			displayOptions: {
+				hide: {
+					useLoadData: [true],
+				},
+			},
 		},
 		{
 			displayName: 'Skip on Conflict',

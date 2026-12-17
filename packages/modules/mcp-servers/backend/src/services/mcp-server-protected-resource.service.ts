@@ -15,13 +15,16 @@ import {
 } from '@n8n/inbound-auth';
 import type { Scope } from '@n8n/permissions';
 
-import type { McpServer } from '../database/entities/mcp-server.entity';
+import type { McpServerRecord } from '../database/repositories/mcp-server.repository';
 import { McpServerBlockRepository } from '../database/repositories/mcp-server-block.repository';
 import { McpServerRepository } from '../database/repositories/mcp-server.repository';
-import { CustomMcpServersFlagGate } from './custom-mcp-servers-flag-gate';
+import { CustomMcpServersGate } from './custom-mcp-servers-gate';
 
 /** The path of the runtime endpoint, after the instance base URL. */
 export const MCP_SERVERS_PATH = '/mcp-servers';
+
+/** The surface of every protected resource of a custom server. */
+export const MCP_SERVERS_SURFACE = 'mcp-servers';
 
 const CONNECT_SCOPE: Scope = 'mcpServer:connect';
 
@@ -41,24 +44,37 @@ export class McpServerProtectedResource implements ProtectedResourceResolver {
 		private readonly projectScope: ProjectScopeService,
 		private readonly projectRelations: ProjectRelationRepository,
 		private readonly urls: UrlService,
-		private readonly flag: CustomMcpServersFlagGate,
+		private readonly flag: CustomMcpServersGate,
 		private readonly blocks: McpServerBlockRepository,
 	) {}
 
-	serverUrl(server: Pick<McpServer, 'slug'>): string {
+	serverUrl(server: Pick<McpServerRecord, 'slug'>): string {
 		return `${this.urls.getInstanceBaseUrl()}${MCP_SERVERS_PATH}/${server.slug}`;
 	}
 
-	forServer(server: McpServer): ProtectedResource {
+	/**
+	 * The URL that the published version serves, also for a draft record. Tokens belong to this
+	 * URL. `null` when the server is not published.
+	 */
+	publishedUrl(server: Pick<McpServerRecord, 'publishedSlug'>): string | null {
+		return server.publishedSlug === null ? null : this.serverUrl({ slug: server.publishedSlug });
+	}
+
+	/** True for a URL that `serverUrl` can return. The server itself can be gone. */
+	ownsResourceUrl(url: string): boolean {
+		return url.startsWith(`${this.urls.getInstanceBaseUrl()}${MCP_SERVERS_PATH}/`);
+	}
+
+	forServer(server: McpServerRecord): ProtectedResource {
 		const url = this.serverUrl(server);
-		// The server row can change between the sign-in and a later request: read it again.
+		// The server row or the instance switch can change between sign-in and a later request.
 		const current = async () => {
-			const found = await this.servers.findBySlug(server.slug);
+			const found = await this.findServer(server.slug);
 			return found?.id === server.id ? found : null;
 		};
 		return {
 			id: `mcp-server:${server.id}`,
-			surface: 'mcp-servers',
+			surface: MCP_SERVERS_SURFACE,
 			displayName: server.name,
 			uiHints: { icon: 'mcp', consentType: MCP_SERVER_CONSENT_TYPE },
 			scopes: [],
@@ -78,7 +94,7 @@ export class McpServerProtectedResource implements ProtectedResourceResolver {
 	 * The admission calls this on every request, and the consent service before consent. So a
 	 * block takes effect at once, also for an access token that is still valid.
 	 */
-	async canConnect(server: McpServer, user: ResourcePrincipal): Promise<boolean> {
+	async canConnect(server: McpServerRecord, user: ResourcePrincipal): Promise<boolean> {
 		if (await this.blocks.isBlocked(server.id, user.id)) return false;
 		return await this.projectScope.hasScopes(user, server.projectId, [CONNECT_SCOPE]);
 	}
@@ -96,12 +112,24 @@ export class McpServerProtectedResource implements ProtectedResourceResolver {
 		return await this.resolveSlug(pathname.slice(prefix.length));
 	}
 
-	/** The server of a slug. A flag that is off hides every server, as if none exists. */
-	async findServer(slug: string): Promise<McpServer | null> {
-		if (!mcpServerSlugSchema.safeParse(slug).success) return null;
-		const server = await this.servers.findBySlug(slug);
-		if (!server || !(await this.flag.isEnabled())) return null;
-		return server;
+	/** The server whose published version has this slug. A flag that is off hides every server, as if none exists. */
+	async findServer(slug: string): Promise<McpServerRecord | null> {
+		const lookup = await this.lookupServer(slug);
+		return lookup.status === 'found' ? lookup.server : null;
+	}
+
+	/**
+	 * Resolves a slug while telling apart an unknown server from one hidden because the flag or
+	 * admin switch is off (used by runtime request metrics).
+	 */
+	async lookupServer(
+		slug: string,
+	): Promise<{ status: 'found'; server: McpServerRecord } | { status: 'disabled' | 'not_found' }> {
+		if (!mcpServerSlugSchema.safeParse(slug).success) return { status: 'not_found' };
+		const server = await this.servers.findByPublishedSlug(slug);
+		if (!server) return { status: 'not_found' };
+		if (!(await this.flag.isEnabled())) return { status: 'disabled' };
+		return { status: 'found', server };
 	}
 
 	private async resolveSlug(slug: string): Promise<ProtectedResource | undefined> {
@@ -111,7 +139,7 @@ export class McpServerProtectedResource implements ProtectedResourceResolver {
 
 	/** A block comes first: a blocked person can also have a role that cannot connect. */
 	private async describeRefusal(
-		server: McpServer,
+		server: McpServerRecord,
 		user: ResourcePrincipal,
 	): Promise<ConsentRefusal | undefined> {
 		const [withProject] = await this.servers.withProjects([server]);

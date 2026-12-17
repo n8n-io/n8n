@@ -57,10 +57,31 @@ const platformCanFinish = ref(false);
 const platformCredentialRequired = ref<boolean | undefined>();
 const credentialModalOpen = ref(false);
 
+const variantC = vi.hoisted(() => ({ value: false }));
+vi.mock('../composables/useAgentsN8nChatVariantC', () => ({
+	useAgentsN8nChatVariantC: () => ({ isVariantC: variantC }),
+	n8nChatRemoveLabelKey: () => (variantC.value ? 'agents.chatChip.remove' : 'generic.disconnect'),
+	n8nChatChannelLabelKey: () => 'agents.channels.n8nChat.label',
+}));
+
 vi.mock('@n8n/i18n', () => ({
 	useI18n: () => ({ baseText: (key: string) => key }),
 }));
 
+// The schedule form loads stores. These tests only need the objective it returns.
+vi.mock('../components/AgentTaskForm.vue', async () => {
+	const { defineComponent } = await import('vue');
+	return {
+		default: defineComponent({
+			name: 'AgentTaskForm',
+			props: { task: { type: Object, default: null } },
+			setup(_props, { expose }) {
+				expose({});
+				return () => null;
+			},
+		}),
+	};
+});
 vi.mock('@n8n/composables/useToast', () => ({
 	useToast: () => ({ showMessage: mocks.showMessage, showError: mocks.showError }),
 }));
@@ -391,6 +412,50 @@ describe('AgentChannelModal', () => {
 		mocks.afterSave.mockResolvedValue(undefined);
 		mocks.ensureAgentPersisted.mockResolvedValue(undefined);
 		mocks.saveDescription.mockResolvedValue(undefined);
+	});
+
+	it('disables Test of a new schedule until it is saved', async () => {
+		const wrapper = mountModal('schedule_setup', false, {
+			showSchedule: true,
+			isRunnable: true,
+		});
+		await flushPromises();
+
+		const button = wrapper.getComponent({ name: 'AgentTestButton' });
+		expect(button.props('disabledReason')).toBe('agents.builder.tasks.test.saveFirst');
+		button.vm.$emit('open-preview');
+		await flushPromises();
+
+		expect(wrapper.emitted('preview-task')).toBeUndefined();
+	});
+
+	it('tests a saved schedule with its task id from the schedule view', async () => {
+		const wrapper = mountModal('schedule_edit', false, {
+			showSchedule: true,
+			isRunnable: true,
+			task: {
+				id: 'task-1',
+				name: 'Inbox digest',
+				objective: 'Summarize the inbox',
+				cronExpression: '0 9 * * *',
+				createdAt: '2026-01-01T00:00:00.000Z',
+				updatedAt: '2026-01-01T00:00:00.000Z',
+			},
+		});
+		await flushPromises();
+
+		wrapper.getComponent({ name: 'AgentTestButton' }).vm.$emit('open-preview');
+		await flushPromises();
+
+		expect(wrapper.emitted('preview-task')).toEqual([
+			[
+				{
+					objective: 'Summarize the inbox',
+					taskId: 'task-1',
+					source: 'schedule_modal',
+				},
+			],
+		]);
 	});
 
 	it('limits a review channel picker to the supported platforms', async () => {
@@ -1298,6 +1363,37 @@ describe('AgentChannelModal', () => {
 			expect(
 				wrapper.get('[data-testid="n8n-chat-view"]').attributes('data-available-in-chat'),
 			).toBe('true');
+		});
+
+		describe.each([
+			[false, 'generic.disconnect'],
+			[true, 'agents.chatChip.remove'],
+		])('with n8n Chat variant C = %s', (isVariantC, removeLabel) => {
+			beforeEach(() => {
+				variantC.value = isVariantC;
+			});
+			afterEach(() => {
+				variantC.value = false;
+			});
+
+			it('labels the setup save button Connect', async () => {
+				const wrapper = mountModal('n8n_chat_setup', false, { savedDescription: '' });
+				await flushPromises();
+
+				expect(wrapper.get('[data-testid="agent-channel-save-channel-config"]').text()).toBe(
+					'generic.connect',
+				);
+			});
+
+			it('labels the footer remove button', async () => {
+				statuses.value.n8n_chat = 'configured';
+				const wrapper = mountModal('n8n_chat_edit', true);
+				await flushPromises();
+
+				expect(wrapper.get('[data-testid="agent-channel-remove-channel"]').text()).toBe(
+					removeLabel,
+				);
+			});
 		});
 
 		it('hides n8n Chat when its feature flag is off', async () => {

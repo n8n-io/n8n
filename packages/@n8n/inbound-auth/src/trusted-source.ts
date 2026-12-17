@@ -1,4 +1,4 @@
-import { z } from 'zod';
+import { z } from 'zod/v4';
 
 import type {
 	ManagedBy,
@@ -16,7 +16,7 @@ export const JwkSchema = z
 		use: z.string().optional(),
 		alg: z.string().optional(),
 	})
-	.passthrough();
+	.loose();
 export type Jwk = z.infer<typeof JwkSchema>;
 
 /**
@@ -28,14 +28,14 @@ export type Jwk = z.infer<typeof JwkSchema>;
 export const AuthorizationServerMetadataSchema = z
 	.object({
 		issuer: z.string().min(1),
-		jwks_uri: z.string().url().optional(),
-		authorization_endpoint: z.string().url().optional(),
-		token_endpoint: z.string().url().optional(),
+		jwks_uri: z.url().optional(),
+		authorization_endpoint: z.url().optional(),
+		token_endpoint: z.url().optional(),
 	})
-	.passthrough();
+	.loose();
 export type AuthorizationServerMetadata = z.infer<typeof AuthorizationServerMetadataSchema>;
 
-const fetchedAt = z.string().datetime();
+const fetchedAt = z.iso.datetime();
 
 /**
  * One document per protocol artifact, discriminated on `kind`. OpenID Connect Discovery and
@@ -54,7 +54,7 @@ export const DiscoveryDocumentSchema = z.discriminatedUnion('kind', [
 		fetchedAt,
 		document: AuthorizationServerMetadataSchema,
 	}),
-	z.object({ kind: z.literal('jwks'), fetchedAt, url: z.string().url(), keys: z.array(JwkSchema) }),
+	z.object({ kind: z.literal('jwks'), fetchedAt, url: z.url(), keys: z.array(JwkSchema) }),
 ]);
 export type DiscoveryDocument = z.infer<typeof DiscoveryDocumentSchema>;
 

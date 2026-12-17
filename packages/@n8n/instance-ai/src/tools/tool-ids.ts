@@ -219,7 +219,7 @@ const TOOL_GROUP_DESCRIPTIONS: Readonly<Record<string, string>> = {
 	apps: 'create, open, change, save and bind n8n Apps',
 	// Without this line the model reads "MCP server" as an MCP Server Trigger workflow.
 	custom_mcp_servers:
-		'build and change custom MCP servers: a project server that serves chosen workflows as tools to AI clients, with the n8n sign-in. Not an MCP Server Trigger workflow',
+		'build and change custom MCP servers: a project server that serves chosen workflows, agents, and nodes as tools to AI clients, with the n8n sign-in. Not an MCP Server Trigger workflow',
 };
 
 /** Returns the description of a tool group, or undefined when it has none. */

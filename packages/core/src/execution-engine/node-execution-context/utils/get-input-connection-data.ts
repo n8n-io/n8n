@@ -30,7 +30,7 @@ import {
 	isHitlToolType,
 } from 'n8n-workflow';
 import { UnexpectedError, UserError } from '@n8n/errors';
-import z, { ZodType } from 'zod';
+import z, { ZodType } from 'zod/v3';
 
 import { StructuredToolkit, type SupplyDataToolResponse } from './ai-tool-types';
 import { createNodeAsTool, getSchema } from './create-node-as-tool';

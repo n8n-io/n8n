@@ -26,6 +26,44 @@ function setup(owned: CredentialsEntity[], readable: string[] = owned.map(({ id 
 }
 
 describe('PromotionCredentialSelectionService', () => {
+	describe('findUnreadableOwnedIds', () => {
+		it('lists the owned credentials that the user cannot read, and no instance credential', async () => {
+			const { service } = setup(
+				[
+					credential({ id: 'open' }),
+					credential({ id: 'hidden' }),
+					credential({ id: 'shared', usageScope: 'instance' }),
+				],
+				['open'],
+			);
+
+			await expect(service.findUnreadableOwnedIds(user, 'project-1')).resolves.toEqual(
+				new Set(['hidden']),
+			);
+		});
+
+		it('skips the scope lookup when the project owns no matching credential', async () => {
+			const { service, finder } = setup([]);
+
+			await expect(service.findUnreadableOwnedIds(user, 'project-1')).resolves.toEqual(new Set());
+			expect(finder.findCredentialIdsWithScopeForUser).not.toHaveBeenCalled();
+		});
+
+		it('checks only the requested owned credentials when ids are provided', async () => {
+			const { service, finder } = setup(
+				[credential({ id: 'open' }), credential({ id: 'hidden' }), credential({ id: 'other' })],
+				['open'],
+			);
+
+			await expect(
+				service.findUnreadableOwnedIds(user, 'project-1', ['hidden', 'missing']),
+			).resolves.toEqual(new Set(['hidden']));
+			expect(finder.findCredentialIdsWithScopeForUser).toHaveBeenCalledWith(['hidden'], user, [
+				'credential:read',
+			]);
+		});
+	});
+
 	describe('findSelectableIds', () => {
 		it('leaves out an instance credential', async () => {
 			const { service } = setup([credential({ id: 'shared', usageScope: 'instance' })]);

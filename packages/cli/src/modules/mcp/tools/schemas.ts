@@ -1,4 +1,4 @@
-import { WorkflowPublicationStatusSchema, folderResourceTypeSchema } from '@n8n/api-types';
+import { WorkflowPublicationDetailsSchema, folderResourceTypeSchema } from '@n8n/api-types';
 import type {
 	IConnections,
 	INode,
@@ -7,6 +7,7 @@ import type {
 	WorkflowFEMeta,
 } from 'n8n-workflow';
 import z from 'zod';
+import { datetimeRegex } from 'zod/v3';
 
 export const nodeCredentialSummarySchema = z
 	.object({
@@ -28,7 +29,7 @@ export const nodeSchema = z
 				'Credentials assigned to the node, keyed by credential type (e.g. "slackApi"). Reuse these when adding nodes for the same service to this workflow.',
 			),
 	})
-	.passthrough();
+	.loose();
 
 /**
  * Drafts can be persisted with nodes that have no `parameters` key at all (the
@@ -67,7 +68,7 @@ export const connectionsSchema = z
 	.custom<IConnections>((_value): _value is IConnections => true)
 	.describe('The node connections, keyed by source node name');
 
-export const tagSchema = z.object({ id: z.string(), name: z.string() }).passthrough();
+export const tagSchema = z.object({ id: z.string(), name: z.string() }).loose();
 
 export const toTagSummary = (tags: Array<{ id: string; name: string }> | undefined | null) =>
 	(tags ?? []).map((tag) => ({ id: tag.id, name: tag.name }));
@@ -110,6 +111,15 @@ export const createLimitSchema = (max: number) =>
 		.max(max)
 		.optional()
 		.describe(`Limit the number of results (max ${max})`);
+
+// zod 3 `.datetime()` accepts a time without seconds and an offset without a colon.
+// `z.iso.datetime()` rejects both. Build the pattern from zod 3's own rule, as the api-types
+// `isoDateTime()` does, and keep it as a regex so that MCP clients see it in the JSON Schema.
+export const isoDateTimeSchema = ({ offset = false }: { offset?: boolean } = {}) =>
+	z
+		.string()
+		.regex(datetimeRegex({ offset }), { error: 'Invalid datetime' })
+		.meta({ format: 'date-time' });
 
 export const dataTableProjectIdSchema = z
 	.string()
@@ -183,18 +193,13 @@ export const toNodeGroupSummary = (
 
 const FULL_DETAIL_ONLY_NOTE = "Only included when detailLevel is 'full'.";
 
-export const workflowPublicationStatusOutputSchema = WorkflowPublicationStatusSchema.extend({
-	versionId: z.string().nullable().describe('The version in the latest publication request'),
-	errorMessage: z.string().nullable().describe('The activation error, if publication failed'),
-});
-
 export const workflowDetailsOutputSchema = z.object({
 	workflow: z
 		.object({
 			id: z.string(),
 			name: z.string().nullable(),
 			active: z.boolean().describe('Whether the workflow has a live version'),
-			publicationStatus: workflowPublicationStatusOutputSchema.optional(),
+			publicationStatus: WorkflowPublicationDetailsSchema.optional(),
 			isArchived: z.boolean(),
 			versionId: z.string().describe('The current workflow version ID'),
 			activeVersionId: z
@@ -210,7 +215,7 @@ export const workflowDetailsOutputSchema = z.object({
 			createdAt: z.string().nullable(),
 			updatedAt: z.string().nullable(),
 			settings: workflowSettingsSchema,
-			connections: z.record(z.unknown()).optional().describe(FULL_DETAIL_ONLY_NOTE),
+			connections: z.record(z.string(), z.unknown()).optional().describe(FULL_DETAIL_ONLY_NOTE),
 			nodes: z.array(nodeSchema).optional().describe(FULL_DETAIL_ONLY_NOTE),
 			nodeGroups: z
 				.array(nodeGroupSchema)
@@ -228,7 +233,7 @@ export const workflowDetailsOutputSchema = z.object({
 					z.object({
 						sameAsDraft: z.literal(false),
 						nodes: z.array(nodeSchema),
-						connections: z.record(z.unknown()),
+						connections: z.record(z.string(), z.unknown()),
 						nodeGroups: z.array(nodeGroupSchema).describe('Node groups in the active version'),
 					}),
 				])
@@ -241,20 +246,19 @@ export const workflowDetailsOutputSchema = z.object({
 			meta: workflowMetaSchema.optional().describe(FULL_DETAIL_ONLY_NOTE),
 			parentFolderId: z.string().nullable(),
 			description: z.string().optional().describe('The description of the workflow'),
-			scopes: z.array(z.string()).describe('User permissions for this workflow'),
 			canExecute: z.boolean().describe('Whether the user has permission to execute this workflow'),
 			pinnedItemCounts: z
-				.record(z.number())
+				.record(z.string(), z.number())
 				.optional()
 				.describe(
 					'Number of pinned output items by node name. Present only when the workflow has pinned data. Manual runs use these items instead of running the node.',
 				),
 			pinData: z
-				.record(z.array(z.record(z.unknown())))
+				.record(z.string(), z.array(z.record(z.string(), z.unknown())))
 				.optional()
 				.describe('Pinned output items by node name. Present only when includePinData is true.'),
 		})
-		.passthrough()
+		.loose()
 		.describe('Sanitized workflow data safe for MCP consumption'),
 	triggerInfo: z
 		.string()

@@ -1,3 +1,5 @@
+import { resolveBuilderToolName, unwrapToolCatalogCall } from '@n8n/api-types';
+import { isRecord } from '@n8n/utils/is-record';
 import {
 	type AgentMessage,
 	type ContextCueProvider,
@@ -5,22 +7,16 @@ import {
 	createContextCueProvider,
 	parseAblatedContextCues,
 } from '@n8n/agents';
-import { isRecord } from '@n8n/utils/is-record';
 
 import { INTENT_RECOGNITION_CUES } from './intent-recognition.cues';
-import { getPostBuildFlowCues } from './post-build-flow.cues';
+import { POST_BUILD_FLOW_CUES } from './post-build-flow.cues';
 import { getWorkflowBuilderCues } from './workflow-builder.cues';
 import { DOMAIN_TOOL_IDS, ORCHESTRATION_TOOL_IDS } from '../../tools/tool-ids';
-import { namesEngineV2 } from '../../tools/workflows/target-engine';
 import type { InstanceAiEngineSetup } from '../../types';
 
 /** The cue sets for the engines of the instance. */
 export function getInstanceAiContextCueSets(engineSetup?: InstanceAiEngineSetup): ContextCueSet[] {
-	return [
-		getWorkflowBuilderCues(engineSetup),
-		INTENT_RECOGNITION_CUES,
-		getPostBuildFlowCues(engineSetup),
-	];
+	return [getWorkflowBuilderCues(engineSetup), INTENT_RECOGNITION_CUES, POST_BUILD_FLOW_CUES];
 }
 
 /**
@@ -28,10 +24,8 @@ export function getInstanceAiContextCueSets(engineSetup?: InstanceAiEngineSetup)
  * - `after-build`: a workflow was built, verified or run in this conversation.
  * - `editing`: the agent works on saved workflow code (fetched, or built in an
  *   earlier turn or earlier in this turn).
- * - `v1-build`: the latest primary workflow that was built runs on engine v1. The build
- *   result names engine v2 only when the workflow runs on v2.
  */
-export type InstanceAiCuePhase = 'after-build' | 'editing' | 'v1-build';
+export type InstanceAiCuePhase = 'after-build' | 'editing';
 
 /** A successful call to one of these means a workflow exists in this conversation. */
 const AFTER_BUILD_TOOLS = new Set<string>([
@@ -65,14 +59,33 @@ const INSTANCE_AI_STOPWORDS = [
 /** The service adds this block to the user's message text. */
 const INSTANCE_AI_INJECTED_TAGS = ['thread-context'];
 
+/**
+ * Most failed calls report `success: false`. A denied call reports `denied: true`.
+ * A `run_workflow` that started no execution reports an empty `executionId`.
+ */
 function isFailedOutput(output: unknown): boolean {
 	return (
-		typeof output === 'object' && output !== null && 'success' in output && output.success === false
+		isRecord(output) &&
+		(output.success === false || output.denied === true || output.executionId === '')
 	);
 }
 
-function isSupportingWorkflowOutput(output: unknown): boolean {
-	return isRecord(output) && output.isSupportingWorkflow === true;
+/** A failed `get_workflow_as_code` reports only an error text, not `success: false`. */
+function hasErrorText(output: unknown): boolean {
+	return isRecord(output) && typeof output.error === 'string';
+}
+
+/**
+ * The tool catalog answers a `call_tool` call to a tool it does not run with
+ * `{ error }` or `{ error, didYouMean }`. Successful tool outputs can also have
+ * an `error` key, for example `error: null` after a verification that passed.
+ */
+function isToolCatalogMiss(output: unknown): boolean {
+	return (
+		isRecord(output) &&
+		typeof output.error === 'string' &&
+		Object.keys(output).every((key) => key === 'error' || key === 'didYouMean')
+	);
 }
 
 /** Phases the conversation has reached, from the tools that succeeded so far. */
@@ -82,8 +95,6 @@ function detectInstanceAiCuePhases(messages: readonly AgentMessage[]): Set<Insta
 	// turn means this turn changes a saved workflow.
 	let builtBefore = false;
 	let builtThisTurn = false;
-	// The engine of the latest primary build. Undefined until a primary build succeeds.
-	let latestPrimaryOnV2: boolean | undefined;
 	for (const message of messages) {
 		if (!('role' in message) || !Array.isArray(message.content)) continue;
 		if (message.role === 'user') {
@@ -92,23 +103,24 @@ function detectInstanceAiCuePhases(messages: readonly AgentMessage[]): Set<Insta
 		}
 		for (const part of message.content) {
 			if (part.type !== 'tool-call' || part.state !== 'resolved' || part.canceled) continue;
-			// Denied or failed calls report `success: false` and change no workflow.
+			// Denied or failed calls change no workflow.
 			if (isFailedOutput(part.output)) continue;
-			const name = part.toolName;
+			// In tool catalog mode, `call_tool` runs the build and read tools.
+			const call = unwrapToolCatalogCall(part.toolName, isRecord(part.input) ? part.input : {});
+			if (call.toolName !== part.toolName && isToolCatalogMiss(part.output)) continue;
+			// A call can use a former tool name, such as `verify-built-workflow`.
+			const name = resolveBuilderToolName(call.toolName, call.args.action);
+			// Error text does not stop the after-build phase: a failed execution still ran the workflow.
 			if (AFTER_BUILD_TOOLS.has(name)) phases.add('after-build');
-			if (EDITING_TOOLS.has(name)) phases.add('editing');
+			if (EDITING_TOOLS.has(name) && !hasErrorText(part.output)) phases.add('editing');
 			if (name === DOMAIN_TOOL_IDS.BUILD_WORKFLOW) {
 				// A second build in the same turn changes the workflow the first one saved.
 				if (builtThisTurn) phases.add('editing');
 				builtThisTurn = true;
-				if (!isSupportingWorkflowOutput(part.output)) {
-					latestPrimaryOnV2 = isRecord(part.output) && namesEngineV2(part.output.targetEngine);
-				}
 			}
 		}
 	}
 	if (builtBefore) phases.add('editing');
-	if (latestPrimaryOnV2 === false) phases.add('v1-build');
 	return phases;
 }
 
@@ -118,8 +130,7 @@ function detectInstanceAiCuePhases(messages: readonly AgentMessage[]): Set<Insta
  * `N8N_INSTANCE_AI_CONTEXT_CUE_THRESHOLD` sets the score threshold, and
  * `N8N_INSTANCE_AI_CONTEXT_CUE_ABLATE=<id>[,<id>…]` (or `*`) leaves out
  * cues. If the pass rate does not drop without a cue, delete it.
- * With the `engine-v2` module, the workflow builder cues also give the engine v2 way,
- * and the error workflow offer applies only to a workflow that runs on engine v1.
+ * With the `engine-v2` module, the workflow builder cues also give the engine v2 way.
  */
 export function createInstanceAiContextCueProvider(
 	engineSetup?: InstanceAiEngineSetup,

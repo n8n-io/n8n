@@ -82,21 +82,7 @@ export class OAuthTokenService implements OAuthTokenVerifier {
 			);
 		}
 
-		const accessToken = this.signingKeyService.signAccessToken(
-			{
-				iss: this.urlService.getInstanceBaseUrl(),
-				sub: userId,
-				client_id: clientId,
-				jti: randomUUID(),
-				iat: Math.floor(Date.now() / 1000),
-				exp: Math.floor(Date.now() / 1000) + this.ACCESS_TOKEN_EXPIRY_SECONDS,
-				// RFC 9068 space-delimited scope claim. Always present on new tokens
-				// (empty string for scope-less grants), so an absent claim
-				// unambiguously identifies a token minted before scoping shipped.
-				scope: scopes.join(' '),
-			},
-			audience,
-		);
+		const { token: accessToken } = this.mintAccessToken(userId, clientId, audience, scopes);
 
 		const refreshToken = randomBytes(32).toString('hex');
 
@@ -115,7 +101,16 @@ export class OAuthTokenService implements OAuthTokenVerifier {
 		await this.grantService.runForActiveUser(
 			userId,
 			async (ctx) => {
-				await this.accessTokenRepository.insertToken({ token: accessToken, clientId, userId }, ctx);
+				await this.accessTokenRepository.insertToken(
+					{
+						token: accessToken,
+						clientId,
+						userId,
+						resource,
+						expiresAt: Date.now() + Time.seconds.toMilliseconds * this.ACCESS_TOKEN_EXPIRY_SECONDS,
+					},
+					ctx,
+				);
 				await this.refreshTokenRepository.insertToken(
 					{
 						token: refreshToken,
@@ -124,12 +119,42 @@ export class OAuthTokenService implements OAuthTokenVerifier {
 						expiresAt: Date.now() + this.REFRESH_TOKEN_EXPIRY_MS,
 						scope: scopes,
 						resource,
+						familyId: randomUUID(),
 					},
 					ctx,
 				);
 			},
 			ctx,
 		);
+	}
+
+	/**
+	 * Signs an access token. Each grant uses this method, so the claims are the same for all.
+	 * Returns the `jti` claim with the token, so that a caller can name the token without it.
+	 */
+	mintAccessToken(
+		userId: string,
+		clientId: string,
+		audience: string,
+		scopes: string[],
+	): { token: string; jti: string } {
+		const jti = randomUUID();
+		const token = this.signingKeyService.signAccessToken(
+			{
+				iss: this.urlService.getInstanceBaseUrl(),
+				sub: userId,
+				client_id: clientId,
+				jti,
+				iat: Math.floor(Date.now() / 1000),
+				exp: Math.floor(Date.now() / 1000) + this.ACCESS_TOKEN_EXPIRY_SECONDS,
+				// RFC 9068 space-delimited scope claim. Always present on new tokens
+				// (empty string for scope-less grants), so an absent claim
+				// unambiguously identifies a token minted before scoping shipped.
+				scope: scopes.join(' '),
+			},
+			audience,
+		);
+		return { token, jti };
 	}
 
 	/**
@@ -141,6 +166,7 @@ export class OAuthTokenService implements OAuthTokenVerifier {
 		refreshToken: string,
 		clientId: string,
 		resource?: string,
+		onResourceResolved?: (grantedResource: string) => void,
 	): Promise<OAuthTokens> {
 		const refreshTokenRecord = await this.refreshTokenRepository.findByToken(
 			refreshToken,
@@ -160,6 +186,7 @@ export class OAuthTokenService implements OAuthTokenVerifier {
 		// Checked before the row is consumed, so a refused request leaves the refresh
 		// token usable.
 		const grantedResource = refreshTokenRecord.resource;
+		onResourceResolved?.(grantedResource);
 		if (
 			resource &&
 			!(await isSameProtectedResource(this.resourceRegistry, resource, grantedResource))
@@ -195,7 +222,13 @@ export class OAuthTokenService implements OAuthTokenVerifier {
 			);
 
 			await this.accessTokenRepository.insertToken(
-				{ token: accessToken, clientId, userId: refreshTokenRecord.userId },
+				{
+					token: accessToken,
+					clientId,
+					userId: refreshTokenRecord.userId,
+					expiresAt: Date.now() + Time.seconds.toMilliseconds * this.ACCESS_TOKEN_EXPIRY_SECONDS,
+					resource: grantedResource,
+				},
 				ctx,
 			);
 
@@ -207,6 +240,7 @@ export class OAuthTokenService implements OAuthTokenVerifier {
 					expiresAt: now + this.REFRESH_TOKEN_EXPIRY_MS,
 					scope: scopes,
 					resource: grantedResource,
+					familyId: refreshTokenRecord.familyId,
 				},
 				ctx,
 			);
@@ -254,11 +288,7 @@ export class OAuthTokenService implements OAuthTokenVerifier {
 			throw new JWTVerificationError();
 		}
 
-		const accessTokenRecord = await this.accessTokenRepository.findOne({
-			where: { token },
-		});
-
-		if (!accessTokenRecord) {
+		if (!(await this.accessTokenRepository.isActive(token, {}))) {
 			throw new AccessTokenNotFoundError();
 		}
 
@@ -374,8 +404,8 @@ export class OAuthTokenService implements OAuthTokenVerifier {
 	/** Deletes every access and refresh token a user holds for a client. */
 	async revokeAllTokensForGrant(clientId: string, userId: string): Promise<void> {
 		await Promise.all([
-			this.accessTokenRepository.delete({ clientId, userId }),
-			this.refreshTokenRepository.delete({ clientId, userId }),
+			this.accessTokenRepository.deleteByClientAndUser(clientId, userId, {}),
+			this.refreshTokenRepository.deleteByClientAndUser(clientId, userId, {}),
 		]);
 	}
 
@@ -383,23 +413,34 @@ export class OAuthTokenService implements OAuthTokenVerifier {
 	 * Deletes the refresh tokens for one protected resource: of one user when `userId` is set,
 	 * otherwise of all users. Returns the count.
 	 */
-	async revokeRefreshTokensForResource(resource: string, userId?: string): Promise<number> {
+	async revokeRefreshTokensForResource(
+		resource: string,
+		userId?: string,
+		ctx: OperationContext = {},
+	): Promise<number> {
 		const revoked = userId
-			? await this.refreshTokenRepository.deleteByUserAndResource(userId, resource, {})
-			: await this.refreshTokenRepository.deleteByResource(resource, {});
+			? await this.refreshTokenRepository.deleteByUserAndResource(userId, resource, ctx)
+			: await this.refreshTokenRepository.deleteByResource(resource, ctx);
 
 		this.logger.info('Refresh tokens revoked for resource', { resource, userId, count: revoked });
 
 		return revoked;
 	}
 
-	async revokeAccessToken(token: string, clientId: string): Promise<boolean> {
-		const result = await this.accessTokenRepository.delete({
-			token,
-			clientId,
-		});
+	/** Deletes the access tokens of all users for one protected resource. Returns the count. */
+	async revokeAccessTokensForResource(
+		resource: string,
+		ctx: OperationContext = {},
+	): Promise<number> {
+		const revoked = await this.accessTokenRepository.deleteByResource(resource, ctx);
 
-		const revoked = (result.affected ?? 0) > 0;
+		this.logger.info('Access tokens revoked for resource', { resource, count: revoked });
+
+		return revoked;
+	}
+
+	async revokeAccessToken(token: string, clientId: string): Promise<boolean> {
+		const revoked = await this.accessTokenRepository.deleteByTokenAndClient(token, clientId, {});
 
 		if (revoked) {
 			this.logger.info('Access token revoked', { clientId });
@@ -409,12 +450,7 @@ export class OAuthTokenService implements OAuthTokenVerifier {
 	}
 
 	async revokeRefreshToken(token: string, clientId: string): Promise<boolean> {
-		const result = await this.refreshTokenRepository.delete({
-			token,
-			clientId,
-		});
-
-		const revoked = (result.affected ?? 0) > 0;
+		const revoked = await this.refreshTokenRepository.deleteByTokenAndClient(token, clientId, {});
 
 		if (revoked) {
 			this.logger.info('Refresh token revoked', { clientId });

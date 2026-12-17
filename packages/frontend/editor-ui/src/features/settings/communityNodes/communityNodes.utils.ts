@@ -2,8 +2,9 @@ import type {
 	CommunityNodeType,
 	NodeTypeAvailabilityScope,
 	PackagePolicyRestrictions,
+	RestrictedPackageType,
 } from '@n8n/api-types';
-import { i18n } from '@n8n/i18n';
+import { i18n, type BaseTextKey } from '@n8n/i18n';
 import semver from 'semver';
 
 export async function findVettedCommunityNodeAttributes(
@@ -62,35 +63,62 @@ export const isNodesApiVersionError = (
 	return e?.httpStatusCode === 400 && 'requiredNodesApiVersion' in (e.meta ?? {});
 };
 
-/** The install toast message, or `undefined` when no policy blocks a node from the package. */
-export function describeInstallPolicyNote(
-	restrictions: PackagePolicyRestrictions | undefined,
-	totalNodes: number,
-): string | undefined {
-	const blocked = restrictions?.nodeTypes ?? [];
-	const onInstance = blocked.filter((node) => node.blockedOn === 'instance');
-	const inProjects = blocked.filter((node) => node.blockedOn === 'projects');
+type PolicyNoteKeys = { instance: BaseTextKey; optIn: BaseTextKey; projects: BaseTextKey };
+
+const NODE_POLICY_NOTE_KEYS: PolicyNoteKeys = {
+	instance: 'settings.communityNodes.messages.install.policyNote.instance',
+	optIn: 'settings.communityNodes.messages.install.policyNote.optIn',
+	projects: 'settings.communityNodes.messages.install.policyNote.projects',
+};
+
+const CREDENTIAL_POLICY_NOTE_KEYS: PolicyNoteKeys = {
+	instance: 'settings.communityNodes.messages.install.policyNote.credentials.instance',
+	optIn: 'settings.communityNodes.messages.install.policyNote.credentials.optIn',
+	projects: 'settings.communityNodes.messages.install.policyNote.credentials.projects',
+};
+
+function describeBlockedTypes(
+	blocked: RestrictedPackageType[],
+	keys: PolicyNoteKeys,
+	instanceInterpolate: Record<string, string> = {},
+): string[] {
+	const onInstance = blocked.filter((type) => type.blockedOn === 'instance');
+	const inProjects = blocked.filter((type) => type.blockedOn === 'projects');
 
 	const sentences: string[] = [];
 	if (onInstance.length > 0) {
 		sentences.push(
-			i18n.baseText('settings.communityNodes.messages.install.policyNote.instance', {
+			i18n.baseText(keys.instance, {
 				adjustToNumber: onInstance.length,
-				interpolate: { count: String(onInstance.length), total: String(totalNodes) },
+				interpolate: { count: String(onInstance.length), ...instanceInterpolate },
 			}),
 		);
-		if (onInstance.some((node) => node.optInAvailable)) {
-			sentences.push(i18n.baseText('settings.communityNodes.messages.install.policyNote.optIn'));
+		if (onInstance.some((type) => type.optInAvailable)) {
+			sentences.push(i18n.baseText(keys.optIn));
 		}
 	}
 	if (inProjects.length > 0) {
 		sentences.push(
-			i18n.baseText('settings.communityNodes.messages.install.policyNote.projects', {
+			i18n.baseText(keys.projects, {
 				adjustToNumber: inProjects.length,
 				interpolate: { count: String(inProjects.length) },
 			}),
 		);
 	}
+	return sentences;
+}
+
+/** The install toast message, or `undefined` when no policy blocks a type from the package. */
+export function describeInstallPolicyNote(
+	restrictions: PackagePolicyRestrictions | undefined,
+	totalNodes: number,
+): string | undefined {
+	const sentences = [
+		...describeBlockedTypes(restrictions?.nodeTypes ?? [], NODE_POLICY_NOTE_KEYS, {
+			total: String(totalNodes),
+		}),
+		...describeBlockedTypes(restrictions?.credentialTypes ?? [], CREDENTIAL_POLICY_NOTE_KEYS),
+	];
 
 	return sentences.length > 0 ? sentences.join(' ') : undefined;
 }

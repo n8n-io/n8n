@@ -27,6 +27,9 @@ const visible = computed(() =>
 		? true
 		: undefined,
 );
+const icon = computed<'pin' | 'pin-off'>(() =>
+	props.pinnedData.hasData.value ? 'pin-off' : 'pin',
+);
 </script>
 
 <template>
@@ -60,9 +63,10 @@ const visible = computed(() =>
 		<N8nIconButton
 			variant="outline"
 			size="small"
+			icon-only
 			:class="$style.pinDataButton"
 			:active="props.pinnedData.hasData.value"
-			icon="pin"
+			:icon="icon"
 			:aria-label="
 				locale.baseText(
 					pinnedData.hasData.value ? 'ndv.pinData.unpin.title' : 'ndv.pinData.pin.title',
@@ -77,9 +81,12 @@ const visible = computed(() =>
 </template>
 
 <style lang="scss" module>
-.pinDataButton {
-	svg {
-		transition: transform 0.3s ease;
-	}
+/**
+	* PinOff is a Lucide icon, not a branded icon. Optically match the stroke width by bumping it up.
+	* TODO: Replace Lucide PinOff with branded version.
+*/
+
+.pinDataButton svg path {
+	stroke-width: 2.35px;
 }
 </style>

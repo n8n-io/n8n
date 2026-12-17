@@ -128,6 +128,29 @@ describe('approval details', () => {
 				}),
 			).toBe('Allow n8n Assistant to add tools?');
 		});
+
+		it.each([
+			['add-agent-tool', 'Assistant wants to add an agent tool to Marketing Tools'],
+			['add-node-tool', 'Assistant wants to add a node tool to Marketing Tools'],
+		])('names the server when the Assistant asks to %s', (action, title) => {
+			expect(
+				formatApprovalTitle({
+					toolName: 'custom-mcp-servers',
+					args: { action, serverId: 'server-1' },
+					resourceName: 'Marketing Tools',
+				}),
+			).toBe(title);
+		});
+
+		it('names the tool when the Assistant asks to update a node tool', () => {
+			expect(
+				formatApprovalTitle({
+					toolName: 'custom-mcp-servers',
+					args: { action: 'update-node-tool', serverId: 'server-1' },
+					resourceName: 'send_slack_message',
+				}),
+			).toBe('Assistant wants to update the node tool send_slack_message');
+		});
 	});
 
 	describe('data table changes', () => {
@@ -494,6 +517,14 @@ describe('approval details', () => {
 		[{ action: 'update-version', version: 'v1' }, 'Update version v1 — set metadata'],
 		[{ action: 'run-workflow' }, 'Run this workflow live'],
 		[{ action: 'run-workflow', summary: 'Send   alert' }, 'Send alert'],
+		[
+			{ action: 'run-workflow', files: ['a.png'] },
+			'Run this workflow live\n\nThe run gets these files: a.png',
+		],
+		[
+			{ action: 'run-workflow', files: ['a.png', 'b.pdf'], moreFiles: 3 },
+			'Run this workflow live\n\nThe run gets these files: a.png, b.pdf, 3 more files',
+		],
 		[{ action: 'edit-workflow', summary: 'Add   alert' }, 'Add alert'],
 		[
 			{ action: 'publish-workflow', selectedVersion: false, supportingCount: 0 },

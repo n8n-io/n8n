@@ -57,8 +57,11 @@ type FiredTrigger = {
 /** A run that is ready to send to the data plane. */
 type PreparedStart = { executionId: ExecutionIdV2; request: StartExecutionRequest };
 
-/** Execution modes the v2 path serves today. */
-const ROUTED_MODES = new Set<WorkflowExecuteMode>(['manual', 'webhook', 'trigger']);
+/**
+ * Execution modes the v2 path serves today. The control plane starts an `error`
+ * run for a failed v1 workflow and for a failed trigger, which have no v2 execution.
+ */
+const ROUTED_MODES = new Set<WorkflowExecuteMode>(['manual', 'webhook', 'trigger', 'error']);
 
 /** v1's payload for a manual run with no trigger data: one slot, one empty item. */
 const DEFAULT_MAIN_OUTPUT: INodeExecutionData[][] = [[{ json: {} }]];
@@ -104,8 +107,8 @@ export class EngineV2Dispatcher {
 	) {}
 
 	/**
-	 * Manual, webhook and active trigger runs. A resume must not start a fresh
-	 * data-plane execution, hence the `existingExecution` check.
+	 * Manual, webhook, active trigger and error runs. A resume must not start a
+	 * fresh data-plane execution, hence the `existingExecution` check.
 	 */
 	routesToEngineV2(
 		data: IWorkflowExecutionDataProcess,
@@ -123,7 +126,12 @@ export class EngineV2Dispatcher {
 	 * before the webhook node runs — and so before it can build the run data.
 	 */
 	handlesWorkflow(workflowData: IWorkflowBase, executionMode: WorkflowExecuteMode): boolean {
-		return workflowData.settings?.engineType === 'v2' && ROUTED_MODES.has(executionMode);
+		if (workflowData.settings?.engineType !== 'v2' || !ROUTED_MODES.has(executionMode)) {
+			return false;
+		}
+		// In queue mode, a worker starts the error workflow of a failed v1 run, and a
+		// worker has no data plane client. That error run stays on v1, as before.
+		return executionMode !== 'error' || this.proxy.isAvailable();
 	}
 
 	/**

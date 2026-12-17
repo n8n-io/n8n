@@ -4,6 +4,7 @@ import path from 'node:path';
 import { mergeConfig } from 'vite';
 import { configDefaults } from 'vitest/config';
 
+import { mcpToolConformance } from './vitest.mcp-tool-conformance';
 import { workspaceDistExternals } from './vitest.workspace-externals';
 
 /**
@@ -104,6 +105,7 @@ export const baseConfig = mergeConfig(createVitestConfigWithDecorators(), {
 	plugins: [
 		workspaceDistExternals(),
 		tscDecoratorTransform({ filePredicate: (fileName) => /\.(entity|config)\.ts$/.test(fileName) }),
+		mcpToolConformance(),
 	],
 	resolve: { alias },
 	test: {

@@ -443,7 +443,7 @@ it('checks permissions and actual API key actions before writing', async () => {
 
 it.each([
 	['format 1 with Preferences', { packageFormatVersion: '1' }],
-	['the unreleased format 3', { packageFormatVersion: '3' }],
+	['an unsupported future format', { packageFormatVersion: '4' }],
 	['an unknown format 2 field', { unknownEntities: [] }],
 	[
 		'a Skill selection absent from the package',

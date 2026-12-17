@@ -569,6 +569,44 @@ describe('useActionsGenerator', () => {
 				expect.objectContaining({ actionKey: 'create', displayName: 'Create a thing' }),
 			]);
 		});
+
+		it('skips an operation that the default version hides', () => {
+			const node: INodeTypeDescription = {
+				...baseV2NodeWoProps,
+				version: [1, 2],
+				defaultVersion: 2,
+				properties: [
+					{
+						displayName: 'Operation',
+						name: 'operation',
+						type: 'options',
+						noDataExpression: true,
+						displayOptions: { hide: { '@version': [2] } },
+						options: [{ name: 'Get', value: 'get', action: 'Get a thing' }],
+						default: 'get',
+					},
+					{
+						displayName: 'Operation',
+						name: 'operation',
+						type: 'options',
+						noDataExpression: true,
+						displayOptions: { show: { '@version': [2] } },
+						options: [
+							{ name: 'Create', value: 'create', action: 'Create a thing' },
+							{ name: 'Delete', value: 'delete', action: 'Delete a thing' },
+						],
+						default: 'create',
+					},
+				],
+			};
+
+			const { actions } = generateMergedNodesAndActions([node], []);
+
+			expect(actions[NODE_NAME]).toEqual([
+				expect.objectContaining({ actionKey: 'create' }),
+				expect.objectContaining({ actionKey: 'delete' }),
+			]);
+		});
 	});
 
 	describe('Simple Memory node filtering', () => {

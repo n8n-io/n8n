@@ -263,7 +263,13 @@ export class AgentsPublicController {
 		};
 		res.on('close', abortIfDisconnected);
 		try {
-			return await this.agentPublicRunService.run(req.user, agentId, body, abortController.signal);
+			return await this.agentPublicRunService.run(
+				req.user,
+				agentId,
+				body,
+				abortController.signal,
+				req.ctx,
+			);
 		} finally {
 			res.off('close', abortIfDisconnected);
 		}

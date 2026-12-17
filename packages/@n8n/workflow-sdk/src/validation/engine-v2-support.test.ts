@@ -52,8 +52,8 @@ const V1_FALLBACK = "set `engineType: 'v1'` in the workflow settings.";
 describe('engine v2 support validation', () => {
 	describe('isEngineV2NodeSettingCode', () => {
 		it('accepts the node setting codes', () => {
-			expect(isEngineV2NodeSettingCode('EXECUTE_ONCE')).toBe(true);
-			expect(isEngineV2NodeSettingCode('ALWAYS_OUTPUT_DATA')).toBe(true);
+			expect(isEngineV2NodeSettingCode('CONTINUE_ERROR_OUTPUT')).toBe(true);
+			expect(isEngineV2NodeSettingCode('RETRY_ON_FAIL')).toBe(true);
 		});
 
 		it('rejects other codes and inherited object keys', () => {
@@ -113,13 +113,13 @@ describe('engine v2 support validation', () => {
 		it('passes the engine option through validateWorkflowBuilder', () => {
 			const builder = {
 				validate: () => ({ valid: true, errors: [], warnings: [] }),
-				toJSON: () => workflowJson(node({ executeOnce: true })),
+				toJSON: () => workflowJson(node({ retryOnFail: true })),
 			};
 
 			expect(validateWorkflowBuilder(builder).ok).toBe(true);
 			const onV2 = validateWorkflowBuilder(builder, { engine: 'v2' });
 			expect(onV2.ok).toBe(false);
-			expect(onV2.blocking.map((issue) => issue.code)).toContain('ENGINE_V2_EXECUTE_ONCE');
+			expect(onV2.blocking.map((issue) => issue.code)).toContain('ENGINE_V2_RETRY_ON_FAIL');
 		});
 	});
 
@@ -139,21 +139,6 @@ describe('engine v2 support validation', () => {
 					"Set `onError: 'continueRegularOutput'` and connect an IF node that checks for the `error` field in the output. " +
 					`If the workflow must have a separate error output, ${V1_FALLBACK}`,
 			],
-			[
-				'EXECUTE_ONCE',
-				{ executeOnce: true },
-				'`Fetch Orders`: engine v2 does not support Execute Once yet. Remove `executeOnce`. ' +
-					'To use only the first item, add a Limit node (1 item) before this node. ' +
-					'To use all items in one run, add an Aggregate node before this node. The Aggregate node combines the items into one item, so update the expressions of this node. ' +
-					`If the workflow must use Execute Once, ${V1_FALLBACK}`,
-			],
-			[
-				'ALWAYS_OUTPUT_DATA',
-				{ alwaysOutputData: true },
-				'`Fetch Orders`: engine v2 does not support Always Output Data yet. Remove `alwaysOutputData`. ' +
-					'Make sure that the workflow can stop at this node when the node returns no items. ' +
-					`If the next nodes must run when this node returns no items, ${V1_FALLBACK}`,
-			],
 		] as const)('reports %s with its v2 alternative', (code, options, message) => {
 			const result = validateWorkflow(workflowJson(node(options)), { engine: 'v2' });
 
@@ -164,14 +149,13 @@ describe('engine v2 support validation', () => {
 
 		it('reports every blocking reason of a node', () => {
 			const result = validateWorkflow(
-				workflowJson(node({ retryOnFail: true, executeOnce: true, alwaysOutputData: true })),
+				workflowJson(node({ retryOnFail: true, onError: 'continueErrorOutput' })),
 				{ engine: 'v2' },
 			);
 
 			expect(engineErrors(result.errors).map((error) => error.code)).toEqual([
+				'ENGINE_V2_CONTINUE_ERROR_OUTPUT',
 				'ENGINE_V2_RETRY_ON_FAIL',
-				'ENGINE_V2_ALWAYS_OUTPUT_DATA',
-				'ENGINE_V2_EXECUTE_ONCE',
 			]);
 		});
 
@@ -257,15 +241,15 @@ describe('engine v2 support validation', () => {
 
 		it('leaves out the node name for a workflow-level reason', () => {
 			const result = validateWorkflow(
-				workflowJson(node({}), { errorWorkflow: 'error-workflow-id' }),
+				workflowJson(node({}), { credentialResolverId: 'resolver-1' }),
 				{ engine: 'v2' },
 			);
 
 			const [error] = engineErrors(result.errors);
-			expect(error.code).toBe('ENGINE_V2_ERROR_WORKFLOW');
+			expect(error.code).toBe('ENGINE_V2_END_USER_CREDENTIALS');
 			expect(error.nodeName).toBeUndefined();
 			expect(error.message).toBe(
-				`Engine v2 does not run error workflows yet. Run this workflow on engine v1 for now. To do this, ${V1_FALLBACK}`,
+				`Engine v2 does not support end-user credentials yet. Run this workflow on engine v1 for now. To do this, ${V1_FALLBACK}`,
 			);
 		});
 

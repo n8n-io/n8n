@@ -17,7 +17,12 @@ import type { z } from 'zod';
 import type { CheckOutcome } from './binaryChecks/types';
 import type { AgentModelResolution } from './credentials/model-resolver';
 import type { WorkflowResponse } from './clients/n8n-client';
-import type { AgentRun, AgentSession, AgentUserTurns } from './harness/agent-run-schema';
+import type {
+	AgentApprovals,
+	AgentRun,
+	AgentSession,
+	AgentUserTurns,
+} from './harness/agent-run-schema';
 import type { EvalAttribution } from './harness/attribution';
 import type { CaseSeed, ConversationTurnSchema, EvalTestCaseInput } from './harness/schema';
 
@@ -234,6 +239,8 @@ export interface ExecutionScenario {
 	sessions?: AgentSession[];
 	/** Separate graded statements about the Agent run. Required in direct mode. */
 	expectations?: string[];
+	/** What the simulated user answers to approval requests. Agent runs only. */
+	approvals?: AgentApprovals;
 }
 
 export type ConversationTurn = z.infer<typeof ConversationTurnSchema>;
@@ -298,6 +305,8 @@ export interface WorkflowTestCase {
 	seed?: CaseSeed;
 	/** How the seeded Agent is run. Omitted: an assistant build. */
 	agentRun?: AgentRun;
+	/** The setup of the simulated services for this case, as `pnpm eval:sim-setup` wrote it. */
+	simSetup?: Record<string, unknown>;
 	/** Logical groupings this case belongs to (e.g. `['pr', 'full']`). Defaults to `['full']`. */
 	datasets: string[];
 }
@@ -456,6 +465,9 @@ export interface TranscriptTurn {
 	/** Rendered on its own line before the turn, e.g. where a new session (thread)
 	 *  of a multi-session Agent run starts. */
 	heading?: string;
+	/** The Agent woke to receive background job results, with no user message.
+	 *  The turn keeps the number of the user turn it follows. */
+	backgroundWake?: boolean;
 }
 
 /** One ordered step within a turn: a slice of agent narration or a tool interaction. */

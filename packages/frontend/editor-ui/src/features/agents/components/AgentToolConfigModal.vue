@@ -2,11 +2,12 @@
 import { N8nButton, N8nIcon } from '@n8n/design-system';
 import { useTypeAvailability } from '@n8n/frontend-module-type-availability-policies';
 import { useI18n } from '@n8n/i18n';
-import { computed, ref } from 'vue';
+import { computed, provide, ref } from 'vue';
 
 import { useNodeTypesStore } from '@/app/stores/nodeTypes.store';
 import { useUIStore } from '@/app/stores/ui.store';
 import { CREDENTIAL_EDIT_MODAL_KEY } from '@/features/credentials/credentials.constants';
+import { WORKFLOW_PUBLISH_HELP_ACCEPTED_KEY } from '@/features/agents/agents.eventBus';
 import { toolRefToNode } from '../composables/useAgentToolRefAdapter';
 import { AGENT_GUARDRAIL_MODAL_KEY } from '../constants';
 import type { OpenGuardrailRequest } from './AgentToolGuardrailsSection.vue';
@@ -31,6 +32,12 @@ const credentialPicker = ref<InstanceType<typeof AgentToolConfigCredentialPicker
 const formTitle = ref(initialTitle());
 const isRestricted = ref(false);
 const isOpen = computed(() => uiStore.modalsById[props.modalName]?.open === true);
+provide(WORKFLOW_PUBLISH_HELP_ACCEPTED_KEY, () => {
+	if (!isOpen.value || props.data.kind === 'mcpServer' || props.data.kind === 'registryMcpServer')
+		return;
+	const draft = content.value?.getToolDraft();
+	if (draft?.type === 'workflow') props.data.onWorkflowPublishHelpAccepted?.(draft);
+});
 
 const isCustomTool = computed(
 	() =>
@@ -113,6 +120,7 @@ function handleOpenGuardrail(request: OpenGuardrailRequest) {
 			getApprovalConfigurations: wiring.getApprovalConfigurations,
 			getApprovalContext: wiring.getApprovalContext,
 			getProjectId: wiring.getProjectId,
+			getAgentId: wiring.getAgentId,
 			disabled: wiring.disabled,
 			onUpdateGuardrails: wiring.onUpdateGuardrails,
 			onExit: () => {

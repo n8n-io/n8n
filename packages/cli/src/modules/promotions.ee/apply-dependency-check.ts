@@ -1,11 +1,11 @@
 import type { PromotionMissingDependency, PromotionMissingDependencyReason } from '@n8n/api-types';
+import type { CredentialUsageScope } from '@n8n/db';
 import type { IWorkflowSettings, WorkflowSettings } from 'n8n-workflow';
 
 import type {
 	InventoryWorkflow,
 	PackageDirectoryInventory,
 } from '@/modules/n8n-packages/io/directory/package-directory-inventory-reader';
-import type { PackageManifest } from '@/modules/n8n-packages/spec/manifest.schema';
 
 import {
 	compare,
@@ -27,6 +27,24 @@ export type ReferencedWorkflowState = {
 export type ApplyDependencyFacts = {
 	/** The package projects in which the user can create a credential. */
 	credentialProjectIds: ReadonlySet<string>;
+	/**
+	 * The credentials that the plan did not resolve and that this instance holds, with their usage
+	 * scope. The import tells only a user who can read all credentials that they exist.
+	 */
+	unusableCredentials: ReadonlyMap<string, CredentialUsageScope>;
+	/**
+	 * The names of the credentials that a workflow file cannot name, so a credential without a file
+	 * on the branch takes this name. The name on this instance comes first, when the user can read
+	 * the credential and the plan did not resolve it or a workflow references it with two types.
+	 * Otherwise the name that the exporting instance committed in `manifest.json`.
+	 */
+	credentialNames: ReadonlyMap<string, string>;
+	/**
+	 * The names of the referenced workflows, for a workflow without a file on the branch. The name on
+	 * this instance comes first, when the user can read the workflow. Otherwise the name that the
+	 * exporting instance committed in `manifest.json`.
+	 */
+	workflowNames: ReadonlyMap<string, string>;
 	/** The workflows that the Apply imports. The branch gives their state after the Apply. */
 	appliedWorkflowIds: ReadonlySet<string>;
 	/** The referenced workflows that the Apply deletes. A reference to one does not resolve after it. */
@@ -106,22 +124,16 @@ type Finding = Pick<PromotionMissingDependency, 'reason' | 'accessible' | 'condi
 export function missingWorkflowDependencies({
 	references,
 	inventory,
-	manifest,
 	facts,
 	projectOf,
 }: {
 	references: WorkflowReference[];
 	/** The whole package. */
 	inventory: PackageDirectoryInventory;
-	manifest: PackageManifest;
 	facts: ApplyDependencyFacts;
 	projectOf: ProjectLookup;
 }): PromotionMissingDependency[] {
 	const onBranch = new Map(inventory.workflows.map((workflow) => [workflow.id, workflow]));
-	// The name on this instance can belong to a workflow that the user cannot read.
-	const names = new Map(
-		(manifest.requirements?.workflows ?? []).map(({ id, name }) => [id, name ?? id]),
-	);
 
 	return references.flatMap(({ id, workflows }) => {
 		const branchWorkflow = onBranch.get(id);
@@ -153,7 +165,7 @@ export function missingWorkflowDependencies({
 				{
 					kind: 'workflow',
 					id,
-					name: names.get(id) ?? id,
+					name: branchWorkflow?.name ?? facts.workflowNames.get(id) ?? id,
 					...placementOf(reason, accessible),
 					blocking: false,
 					...(condition ? { condition } : {}),

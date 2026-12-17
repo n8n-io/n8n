@@ -17,6 +17,7 @@ import {
 import { ExecutionsConfig, GlobalConfig, SsrfProtectionConfig, WorkflowsConfig } from '@n8n/config';
 import { Time } from '@n8n/constants';
 import { ExecutionRepository, WorkflowRepository } from '@n8n/db';
+import type { PolicyCleared } from '@n8n/decorators';
 import { Container } from '@n8n/di';
 import type { JSONSchema7 } from 'json-schema';
 import {
@@ -54,6 +55,7 @@ import type {
 } from 'n8n-workflow';
 import {
 	ManualExecutionCancelledError,
+	SystemShutdownExecutionCancelledError,
 	Workflow,
 	createRunExecutionData,
 	isTriggerNodeType,
@@ -88,6 +90,7 @@ import {
 import type { UpdateExecutionPayload } from '@/interfaces';
 import { NodeTypes } from '@/node-types';
 import { Push } from '@/push';
+import { SubExecutionTracker } from '@/scaling/sub-execution-tracker';
 import { getExecutionOrigin } from '@/telemetry/execution-origin';
 import { findSubworkflowStart } from '@/utils';
 import { buildSubWorkflowError } from '@/utils/sub-workflow-error';
@@ -426,24 +429,26 @@ export async function executeWorkflow(
 	}
 
 	const { OwnershipService } = await import('@/services/ownership.service.js');
-	const { projectId, projectName } = await getWorkflowProjectDetailsSafe(
+	const { projectId, projectName, projectType } = await getWorkflowProjectDetailsSafe(
 		Container.get(OwnershipService),
 		workflowData.id,
 	);
 
+	let admission: PolicyCleared<'executionAdmission'>;
 	try {
-		await Container.get(WorkflowPreExecute).run(
+		({ admission } = await Container.get(WorkflowPreExecute).run(
 			workflowData,
 			runData.executionMode,
 			runData.source,
 			undefined,
 			projectId,
-		);
+			projectType,
+		));
 	} catch (error) {
 		throw PreExecuteBlockedError.unwrap(error);
 	}
 
-	const executionId = await activeExecutions.add({ ...runData, projectId });
+	const executionId = await activeExecutions.addNewRun({ ...runData, projectId }, admission);
 
 	Container.get(EventService).emit('workflow-executed', {
 		user: additionalData.userId ? { id: additionalData.userId } : undefined,
@@ -460,6 +465,9 @@ export async function executeWorkflow(
 	// must be evaluated against the triggering user, not the parent's project.
 	const isInlineSubworkflow = workflowInfo.code !== undefined && workflowInfo.id === undefined;
 
+	const subExecutionTracker = Container.get(SubExecutionTracker);
+	subExecutionTracker.addSubExecution(executionId, options.parentExecution?.executionId);
+
 	const executionPromise = startExecution(
 		additionalData,
 		options,
@@ -467,7 +475,7 @@ export async function executeWorkflow(
 		runData,
 		workflowData,
 		isInlineSubworkflow,
-	);
+	).finally(() => subExecutionTracker.removeSubExecution(executionId));
 
 	if (options.doNotWaitToFinish) {
 		// Nothing awaits a detached sub-workflow. `startExecution` stores its failure, or logs
@@ -766,6 +774,8 @@ async function startExecution(
 	let hooks: ExecutionLifecycleHooks | undefined;
 	// Why the run stopped, while no node of the sub-workflow can have run.
 	let blockedReason: ExecutionBlockedReason | undefined = 'startFailed';
+	// A draining worker refused the run, so it ends as canceled, not failed.
+	let isRefusedForShutdown = false;
 
 	let data;
 	try {
@@ -863,8 +873,12 @@ async function startExecution(
 			additionalData.rootExecutionMode ?? options.executionMode;
 		// Propagate the eval run id so sub-workflows of an eval run expose `$evaluation.runId`
 		additionalDataIntegrated.evaluationRunId = additionalData.evaluationRunId;
-		// A simulated-services eval run sends its sub-workflows' requests to the sim server too
-		additionalDataIntegrated.evalEgressProxy = additionalData.evalEgressProxy;
+		// A sub-workflow of a guarded run stays guarded. An eval run that sets a guard also
+		// sets the LLM mock that answers the hosts the guard refuses, so the two go together.
+		if (additionalData.nodeRequestGuard) {
+			additionalDataIntegrated.nodeRequestGuard = additionalData.nodeRequestGuard;
+			additionalDataIntegrated.evalLlmMockHandler = additionalData.evalLlmMockHandler;
+		}
 		if (additionalData.httpResponse) {
 			additionalDataIntegrated.httpResponse = additionalData.httpResponse;
 		}
@@ -882,6 +896,17 @@ async function startExecution(
 		additionalDataIntegrated.executionTimeoutTimestamp = subworkflowDeadline;
 
 		const runExecutionData = runData.executionData as IRunExecutionData;
+
+		// The engine runs the first node at once, so a cancel after the start can come too late
+		// to stop it. Nothing awaits between this check and the attach below.
+		if (activeExecutions.isRefusingNewInProcessExecutions()) {
+			isRefusedForShutdown = true;
+			Container.get(Logger).warn(
+				'Refused to start a sub-workflow because the worker is shutting down',
+				{ executionId, workflowId: workflowData.id },
+			);
+			throw new SystemShutdownExecutionCancelledError(executionId);
+		}
 
 		// Execute the workflow
 		const workflowExecute = new WorkflowExecute(
@@ -911,6 +936,7 @@ async function startExecution(
 			startTime,
 		);
 		if (blockedReason) fullRunData.data.resultData.failedBeforeStart = blockedReason;
+		if (isRefusedForShutdown) fullRunData.status = 'canceled';
 		// The failed run is a new object without the recorded start data.
 		(fullRunData.data.startData ??= {}).triggerNodeType =
 			runData.executionData?.startData?.triggerNodeType;
@@ -934,7 +960,9 @@ async function startExecution(
 			fullExecutionData.workflowId = workflowData.id;
 		}
 
-		activeExecutions.finalizeExecution(executionId, fullRunData);
+		// Other failures unregister before the save. A draining worker can then exit before
+		// a detached run's failure is saved.
+		if (!isRefusedForShutdown) activeExecutions.finalizeExecution(executionId, fullRunData);
 
 		// The engine's own save may have finished the run already. Only the write that did records `ended`.
 		const saveFailure = async () => {
@@ -988,6 +1016,10 @@ async function startExecution(
 		} catch (recordError) {
 			logUnrecordedFailure(recordError);
 		}
+
+		// A draining worker can exit as soon as nothing is registered, and a detached caller
+		// does not wait for this run, so unregister a refused run only after its save.
+		if (isRefusedForShutdown) activeExecutions.finalizeExecution(executionId, fullRunData);
 
 		// The engine mutates `runData.executionData` in place, so a mid-run crash may leave
 		// credential flags on already-executed tasks.

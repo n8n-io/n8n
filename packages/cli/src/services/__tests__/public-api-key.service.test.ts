@@ -178,4 +178,47 @@ describe('PublicApiKeyService', () => {
 			expect(apiKeyRepository.update).not.toHaveBeenCalled();
 		});
 	});
+
+	describe('createPublicApiKeyForUser', () => {
+		const user = mock<User>({ id: 'user-1' });
+		const now = new Date('2026-01-01T00:00:00.000Z');
+		const nowInSeconds = now.getTime() / 1000;
+
+		beforeEach(() => {
+			vi.setSystemTime(now);
+			jwtService.sign.mockReturnValue('new-token');
+		});
+
+		afterEach(() => {
+			vi.useRealTimers();
+		});
+
+		it('signs a token without expiry when expiresAt is null', async () => {
+			await service.createPublicApiKeyForUser(user, {
+				label: 'My API Key',
+				expiresAt: null,
+				scopes: ['workflow:create'],
+			});
+
+			expect(jwtService.sign).toHaveBeenCalledWith(
+				'publicApiKey',
+				expect.objectContaining({ sub: 'user-1' }),
+				{},
+			);
+		});
+
+		it('signs an expired token when expiresAt is 0', async () => {
+			await service.createPublicApiKeyForUser(user, {
+				label: 'My API Key',
+				expiresAt: 0,
+				scopes: ['workflow:create'],
+			});
+
+			expect(jwtService.sign).toHaveBeenCalledWith(
+				'publicApiKey',
+				expect.objectContaining({ sub: 'user-1' }),
+				{ expiresIn: -nowInSeconds },
+			);
+		});
+	});
 });

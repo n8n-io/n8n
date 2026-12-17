@@ -1,0 +1,12 @@
+type: object
+properties:
+  kind:
+    type: string
+    enum:
+      - package
+  value:
+    type: string
+    minLength: 1
+required:
+  - kind
+  - value

@@ -4,6 +4,7 @@ import { Service } from '@n8n/di';
 import { ForbiddenError } from '@n8n/errors';
 import type { Scope } from '@n8n/permissions';
 
+import type { KnowledgeTextFile } from '@/modules/knowledge/files/knowledge-file.service';
 import { userHasScopes } from '@/permissions.ee/check-access';
 
 import { AgentDefaultModelResolverService } from './agent-default-model-resolver.service';
@@ -13,7 +14,9 @@ import type {
 	PersistAgentDraftOptions,
 	PersistedAgentDraft,
 } from './agent-draft.contracts';
+import { AgentKnowledgeService } from './agent-knowledge.service';
 import { AgentResponseMapper } from './agent-response.mapper';
+import { AgentRuntimeCacheService } from './agent-runtime-cache.service';
 import { AgentsService, type AgentCreationResult } from './agents.service';
 import { AgentsSettingsService } from './agents-settings.service';
 
@@ -24,6 +27,8 @@ export class AgentDraftService {
 		private readonly agents: AgentsService,
 		private readonly defaultModel: AgentDefaultModelResolverService,
 		private readonly agentResponseMapper: AgentResponseMapper,
+		private readonly knowledge: AgentKnowledgeService,
+		private readonly runtimeCache: AgentRuntimeCacheService,
 	) {}
 
 	async createDraft(
@@ -115,5 +120,22 @@ export class AgentDraftService {
 			throw new ForbiddenError('You do not have permission to access agents in this project.');
 		}
 		await this.agents.delete(agentId, user, projectId);
+	}
+
+	/** Store text documents as the agent's knowledge files, with the checks of an
+	 *  upload, and return how many were stored. */
+	async attachKnowledgeFiles(
+		user: User,
+		projectId: string,
+		agentId: string,
+		files: KnowledgeTextFile[],
+	): Promise<number> {
+		if (!(await userHasScopes(user, ['agent:update'], false, { projectId }))) {
+			throw new ForbiddenError('You do not have permission to update agents in this project.');
+		}
+		const stored = await this.knowledge.uploadTextFiles(agentId, projectId, files);
+		// The runtime decides on the knowledge tools when it is built.
+		this.runtimeCache.clearRuntimes(agentId);
+		return stored.length;
 	}
 }

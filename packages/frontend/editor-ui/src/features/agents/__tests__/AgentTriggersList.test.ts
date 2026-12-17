@@ -7,6 +7,22 @@ import type { AgentTriggerChannelItem } from '../components/AgentTriggersList.ty
 
 enableAutoUnmount(afterEach);
 
+vi.mock('../composables/useAgentsN8nChatVariantC', async () => {
+	const { ref } = await import('vue');
+	return { useAgentsN8nChatVariantC: () => ({ isVariantC: ref(false) }) };
+});
+
+vi.mock('../composables/useAgentPermissions', () => ({
+	useAgentPermissions: () => ({ canExecute: { value: true } }),
+}));
+
+vi.mock('../composables/useTalkToAgent', () => ({
+	useTalkToAgent: () => ({
+		isTalkToAgentEnabled: { value: false },
+		agentChatHref: (agentId: string) => `/assistant/agents/${agentId}`,
+	}),
+}));
+
 vi.mock('@n8n/stores/useRootStore', () => ({
 	useRootStore: () => ({ restApiContext: {} }),
 }));
@@ -27,8 +43,8 @@ vi.mock('@n8n/design-system', async (importOriginal) => {
 	const { defineComponent } = await import('vue');
 	return {
 		...original,
-		N8nSwitch2: defineComponent({
-			name: 'N8nSwitch2',
+		N8nSwitch: defineComponent({
+			name: 'N8nSwitch',
 			props: ['modelValue', 'disabled'],
 			emits: ['update:modelValue'],
 			template: '<input type="checkbox" />',
@@ -138,7 +154,7 @@ describe('AgentTriggersList', () => {
 
 			const toggles = wrapper.findAll('[data-testid="agent-triggers-channel-toggle"]');
 			expect(toggles).toHaveLength(1);
-			expect(wrapper.findComponent({ name: 'N8nSwitch2' }).props('modelValue')).toBe(false);
+			expect(wrapper.findComponent({ name: 'N8nSwitch' }).props('modelValue')).toBe(false);
 		});
 
 		it('emits toggle-channel when the n8n Chat switch changes', () => {
@@ -146,7 +162,7 @@ describe('AgentTriggersList', () => {
 				channels: [makeChannel({ type: 'n8n_chat', label: 'n8n Chat', connected: false })],
 			});
 
-			wrapper.findComponent({ name: 'N8nSwitch2' }).vm.$emit('update:modelValue', true);
+			wrapper.findComponent({ name: 'N8nSwitch' }).vm.$emit('update:modelValue', true);
 
 			expect(wrapper.emitted('toggle-channel')).toEqual([[{ type: 'n8n_chat', enabled: true }]]);
 		});
@@ -172,14 +188,53 @@ describe('AgentTriggersList', () => {
 	});
 
 	describe('schedules', () => {
-		it('loads tasks and summarizes their schedule', async () => {
-			getAgentTasksSpy.mockResolvedValue([makeTask()]);
+		it('loads tasks and shows the schedule name when non-empty and not New schedule', async () => {
+			getAgentTasksSpy.mockResolvedValue([makeTask({ name: 'Daily summary' })]);
 			const wrapper = mountList();
 			await flushPromises();
 
 			expect(getAgentTasksSpy).toHaveBeenCalledWith({}, 'project-id', 'agent-id');
+			const text = wrapper.get('[data-testid="agent-triggers-schedule"]').text();
+			expect(text).toContain('Daily summary');
+			expect(text).not.toContain('agents.builder.triggers.schedule.hourly');
+		});
+
+		it.each([
+			{ label: 'empty', name: '' },
+			{ label: 'whitespace', name: '   ' },
+			{ label: 'New schedule', name: 'New schedule' },
+			{ label: 'localized default name', name: 'agents.builder.tasks.defaultName' },
+		])('falls back to the schedule interval when the name is $label', async ({ name }) => {
+			getAgentTasksSpy.mockResolvedValue([makeTask({ name, cronExpression: '0 * * * *' })]);
+			const wrapper = mountList();
+			await flushPromises();
+
 			expect(wrapper.get('[data-testid="agent-triggers-schedule"]').text()).toContain(
 				'agents.builder.triggers.schedule.hourly',
+			);
+		});
+
+		it('falls back to the custom cron description when the name is New schedule', async () => {
+			getAgentTasksSpy.mockResolvedValue([
+				makeTask({ name: 'New schedule', cronExpression: '*/15 * * * *' }),
+			]);
+			const wrapper = mountList();
+			await flushPromises();
+
+			expect(wrapper.get('[data-testid="agent-triggers-schedule"]').text()).toContain(
+				'Every 15 minutes',
+			);
+		});
+
+		it('falls back to the task name when the cron cannot be described', async () => {
+			getAgentTasksSpy.mockResolvedValue([
+				makeTask({ name: 'New schedule', cronExpression: 'not a cron' }),
+			]);
+			const wrapper = mountList();
+			await flushPromises();
+
+			expect(wrapper.get('[data-testid="agent-triggers-schedule"]').text()).toContain(
+				'New schedule',
 			);
 		});
 
@@ -197,7 +252,7 @@ describe('AgentTriggersList', () => {
 			const wrapper = mountList({ taskRefs });
 			await flushPromises();
 
-			expect(wrapper.findComponent({ name: 'N8nSwitch2' }).props('modelValue')).toBe(false);
+			expect(wrapper.findComponent({ name: 'N8nSwitch' }).props('modelValue')).toBe(false);
 		});
 
 		it('emits toggle-task when the switch changes', async () => {
@@ -205,7 +260,7 @@ describe('AgentTriggersList', () => {
 			const wrapper = mountList();
 			await flushPromises();
 
-			wrapper.findComponent({ name: 'N8nSwitch2' }).vm.$emit('update:modelValue', false);
+			wrapper.findComponent({ name: 'N8nSwitch' }).vm.$emit('update:modelValue', false);
 
 			expect(wrapper.emitted('toggle-task')).toEqual([[{ id: 'task-1', enabled: false }]]);
 		});
@@ -215,7 +270,7 @@ describe('AgentTriggersList', () => {
 			const wrapper = mountList({ disabled: true });
 			await flushPromises();
 
-			wrapper.findComponent({ name: 'N8nSwitch2' }).vm.$emit('update:modelValue', false);
+			wrapper.findComponent({ name: 'N8nSwitch' }).vm.$emit('update:modelValue', false);
 
 			expect(wrapper.emitted('toggle-task')).toBeUndefined();
 		});
@@ -298,9 +353,14 @@ describe('AgentTriggersList', () => {
 			const wrapper = mountList();
 
 			const suggestions = wrapper.get('[data-testid="agent-triggers-suggested-channels"]');
-			expect(suggestions.text()).toContain('agents.builder.triggers.suggestions.slack');
-			expect(suggestions.text()).toContain('agents.builder.triggers.suggestions.telegram');
-			expect(suggestions.text()).toContain('agents.builder.triggers.suggestions.discord');
+			const labels = suggestions
+				.findAll('[role="img"]')
+				.map((icon) => icon.attributes('aria-label'));
+			expect(labels).toEqual([
+				'agents.builder.triggers.suggestions.slack',
+				'agents.builder.triggers.suggestions.telegram',
+				'agents.builder.triggers.suggestions.discord',
+			]);
 		});
 
 		it('shows suggestions when only n8n Chat is configured', () => {

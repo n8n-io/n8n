@@ -47,7 +47,7 @@ describe('N8nClient.sendMessage', () => {
 		const attachments = [{ type: 'workflow', id: context.workflowId, name: 'Greeting' }] as const;
 
 		await expect(
-			client.sendMessage('thread-1', 'Run a test.', [...attachments], 'concise@1', context),
+			client.sendMessage('thread-1', 'Run a test.', [...attachments], 'default@1', context),
 		).resolves.toEqual({ runId: 'run-1' });
 
 		const [url, init] = fetchMock.mock.calls[0];
@@ -58,7 +58,7 @@ describe('N8nClient.sendMessage', () => {
 			message: 'Run a test.',
 			attachments,
 			context,
-			promptVersion: 'concise@1',
+			promptVersion: 'default@1',
 		});
 		expect(body).not.toHaveProperty('handoffContext');
 	});
@@ -115,13 +115,13 @@ describe('N8nClient chat prompt version', () => {
 
 	it('sends an explicit prompt version with the chat message', async () => {
 		const fetchMock = stubFetch({ data: { runId: 'run-1' } });
-		await new N8nClient(BASE_URL).sendMessage('thread-1', 'Build it', undefined, 'concise@1');
+		await new N8nClient(BASE_URL).sendMessage('thread-1', 'Build it', undefined, 'default@1');
 		expect(fetchMock).toHaveBeenCalledWith(
 			`${BASE_URL}/rest/instance-ai/chat/thread-1`,
 			expect.objectContaining({
 				body: JSON.stringify({
 					message: 'Build it',
-					promptVersion: 'concise@1',
+					promptVersion: 'default@1',
 				}),
 			}),
 		);
@@ -448,6 +448,53 @@ describe('N8nClient.restoreThread — folder seeding contract', () => {
 		await expect(client.restoreThread('thread-1', [], [])).resolves.toMatchObject({
 			folderIds: [],
 		});
+	});
+});
+
+describe('N8nClient.restoreThread — knowledge file seeding contract', () => {
+	afterEach(() => {
+		vi.unstubAllGlobals();
+	});
+
+	const agentWithFiles = {
+		id: 'agentSeed0001',
+		config: { name: 'Front Desk', model: 'anthropic/claude-sonnet-5-5', instructions: 'x' },
+		knowledgeFiles: [{ name: 'checkin.md', content: 'Check-in starts at 3 pm.' }],
+	};
+
+	function restoreBody(over: Record<string, unknown> = {}) {
+		return {
+			data: {
+				ok: true,
+				threadId: 'thread-1',
+				restored: 0,
+				workflowIds: [],
+				agentIds: ['agentSeed0001'],
+				...over,
+			},
+		};
+	}
+
+	it('fails when files were requested but the response attached none', async () => {
+		// An older backend drops the field, and the agent would run without its documents.
+		stubFetch(restoreBody());
+		const client = new N8nClient(BASE_URL);
+
+		await expect(client.restoreThread('thread-1', [], [], [], [agentWithFiles])).rejects.toThrow(
+			/predates knowledge file seeding/,
+		);
+	});
+
+	it('passes when every requested file was attached, and sends the files in the body', async () => {
+		const fetchMock = stubFetch(restoreBody({ knowledgeFileCount: 1 }));
+		const client = new N8nClient(BASE_URL);
+
+		await expect(
+			client.restoreThread('thread-1', [], [], [], [agentWithFiles]),
+		).resolves.toMatchObject({ knowledgeFileCount: 1 });
+
+		const [, init] = fetchMock.mock.calls[0] as [string, { body: string }];
+		expect(JSON.parse(init.body)).toMatchObject({ agents: [agentWithFiles] });
 	});
 });
 

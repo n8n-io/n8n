@@ -8,13 +8,18 @@ import {
 import type { GlobalConfig, WorkflowsConfig } from '@n8n/config';
 import type {
 	CreateExecutionPayload,
+	OperationContext,
 	Project,
+	Transaction,
+	TransactionRunner,
 	User,
 	WorkflowEntity,
 	WorkflowHistory,
 	WorkflowRepository,
 } from '@n8n/db';
+import type { PolicyCleared } from '@n8n/decorators';
 import { Container } from '@n8n/di';
+import type { LeaseFence } from '@n8n/leases';
 import type { IDeferredPromise } from '@n8n/utils/promise/deferred-promise';
 import { toITaskData } from '@test/helpers';
 import type { ErrorReporter } from 'n8n-core';
@@ -40,6 +45,7 @@ import type { WorkflowRequest } from '../workflow.request';
 import { BinaryDataAccessService } from '@/binary-data/binary-data-access.service';
 import { DuplicateExecutionError } from '@/errors/duplicate-execution.error';
 import { ExecutionAlreadyResumingError } from '@/errors/execution-already-resuming.error';
+import { LeasedTriggerStartRefusedError } from '@/errors/leased-trigger-start-refused.error';
 import { PreExecuteBlockedError } from '@/errors/pre-execute-blocked.error';
 import { ForbiddenError } from '@n8n/errors';
 import type { ExecutionCrashService } from '@/executions/execution-crash.service';
@@ -52,6 +58,7 @@ import type { OwnershipService } from '@/services/ownership.service';
 import type { TestWebhooks } from '@/webhooks/test-webhooks';
 import * as WorkflowExecuteAdditionalData from '@/workflow-execute-additional-data';
 import type { WorkflowRunner } from '@/workflow-runner';
+import type { EngineV2ActiveTriggers } from '@/workflows/triggers/engine-v2-active-triggers';
 import type { PollCursorService } from '@/workflows/triggers/poll-cursor.service';
 import {
 	TRIGGER_EVENT_REQUIRED_MESSAGE,
@@ -113,7 +120,7 @@ const secondHackerNewsNode: INode = {
 const mockOwnershipService = () => {
 	const ownershipService = mock<OwnershipService>();
 	ownershipService.getWorkflowProjectCached.mockResolvedValue(
-		mock<Project>({ id: 'test-project-id', name: 'Test Project' }),
+		mock<Project>({ id: 'test-project-id', name: 'Test Project', type: 'team' }),
 	);
 	return ownershipService;
 };
@@ -129,10 +136,13 @@ describe('WorkflowExecutionService', () => {
 	const logger = mock<Logger>();
 	const errorReporter = mock<ErrorReporter>();
 	const defaultTestWebhooks = mock<TestWebhooks>();
+	const executionPersistence = mock<ExecutionPersistence>();
+	const transactionRunner = mock<TransactionRunner>();
+	const engineV2ActiveTriggers = mock<EngineV2ActiveTriggers>();
 	const workflowExecutionService = new WorkflowExecutionService(
 		logger,
 		errorReporter,
-		mock(),
+		executionPersistence,
 		mock(),
 		nodeTypes,
 		defaultTestWebhooks,
@@ -149,6 +159,8 @@ describe('WorkflowExecutionService', () => {
 		executionCrashService,
 		mock(),
 		versionedSettings(),
+		transactionRunner,
+		engineV2ActiveTriggers,
 	);
 
 	const additionalData = mock<IWorkflowExecuteAdditionalData>({});
@@ -200,6 +212,8 @@ describe('WorkflowExecutionService', () => {
 				executionCrashService,
 				instanceWriteAccess,
 				versionedSettings(),
+				mock(),
+				mock(),
 			);
 			const node = mock<INode>();
 			const workflow = mock<IWorkflowBase>({
@@ -287,6 +301,7 @@ describe('WorkflowExecutionService', () => {
 		});
 		const cursor = { lastItemId: 'a' };
 		const pollItems = [[{ json: { id: 1 } }]];
+		const admission = mock<PolicyCleared<'executionAdmission'>>();
 		let responsePromise: MockProxy<IDeferredPromise<IExecuteResponsePromiseData>>;
 
 		const runPolledWorkflow = async (items: INodeExecutionData[][] = pollItems) =>
@@ -329,7 +344,15 @@ describe('WorkflowExecutionService', () => {
 			});
 			workflowRunner.run.mockResolvedValue('exec-9');
 			workflowRunner.establishContextForPersistence.mockResolvedValue(undefined);
-			workflowRunner.prepareNewExecution.mockResolvedValue(undefined);
+			workflowRunner.prepareNewExecution.mockResolvedValue({ admission });
+		});
+
+		test('passes the admission token of the poll to the cursor commit', async () => {
+			await runPolledWorkflow();
+
+			expect(pollCursorService.commitWithExecution).toHaveBeenCalledWith(
+				expect.objectContaining({ admission }),
+			);
 		});
 
 		test('commits the poll items as the trigger data of a new execution for the polled node', async () => {
@@ -452,7 +475,7 @@ describe('WorkflowExecutionService', () => {
 			const callOrder: string[] = [];
 			workflowRunner.prepareNewExecution.mockImplementation(async () => {
 				callOrder.push('prepare');
-				return undefined;
+				return { admission };
 			});
 			pollCursorService.commitWithExecution.mockImplementation(async ({ payload }) => {
 				callOrder.push('commit');
@@ -638,6 +661,198 @@ describe('WorkflowExecutionService', () => {
 				'Poll cursor commit skipped: the poll no longer holds its lease',
 				{ workflowId: 'wf-1', nodeId: 'node-1', nodeName: 'Poll Node' },
 			);
+		});
+	});
+
+	describe('runFencedWorkflow()', () => {
+		const node = mock<INode>({ id: 'node-1', name: 'Leased Node' });
+		const workflow = mock<IWorkflowBase>({
+			id: 'wf-1',
+			active: true,
+			activeVersionId: 'some-version-id',
+			nodes: [node],
+		});
+		const items = [[{ json: { id: 1 } }]];
+		const admission = mock<PolicyCleared<'executionAdmission'>>();
+		const trx = mock<Transaction>();
+		let fence: MockProxy<LeaseFence<OperationContext>>;
+		let responsePromise: MockProxy<IDeferredPromise<IExecuteResponsePromiseData>>;
+
+		const runFencedWorkflow = async (deduplicationKey?: string) =>
+			await workflowExecutionService.runFencedWorkflow(
+				fence,
+				workflow,
+				node,
+				items,
+				additionalData,
+				'trigger',
+				responsePromise,
+				deduplicationKey,
+			);
+
+		beforeEach(() => {
+			vi.clearAllMocks();
+			fence = mock<LeaseFence<OperationContext>>();
+			fence.isHeld.mockResolvedValue(true);
+			responsePromise = mock<IDeferredPromise<IExecuteResponsePromiseData>>();
+			engineV2ActiveTriggers.handles.mockReturnValue(false);
+			transactionRunner.run.mockImplementation(
+				async (context, fn) => await fn({ ...context, trx }),
+			);
+			executionPersistence.createForAdmittedRun.mockResolvedValue('exec-7');
+			workflowRunner.run.mockResolvedValue('exec-7');
+			workflowRunner.establishContextForPersistence.mockResolvedValue(undefined);
+			workflowRunner.prepareNewExecution.mockResolvedValue({ admission });
+		});
+
+		test('commits a new execution row in the transaction that checks the lease, then starts it', async () => {
+			const returned = await runFencedWorkflow('key-1');
+
+			expect(returned).toBe('exec-7');
+			expect(fence.isHeld).toHaveBeenCalledWith(expect.objectContaining({ trx }));
+			expect(executionPersistence.createForAdmittedRun).toHaveBeenCalledWith(
+				expect.objectContaining({
+					mode: 'trigger',
+					workflowId: 'wf-1',
+					status: 'new',
+					deduplicationKey: 'key-1',
+				}),
+				expect.objectContaining({ trx, policyCleared: admission }),
+				{ projectId: 'test-project-id', deferUntilCommitted: expect.any(Function) },
+			);
+			expect(fence.isHeld.mock.invocationCallOrder[0]).toBeLessThan(
+				executionPersistence.createForAdmittedRun.mock.invocationCallOrder[0],
+			);
+			expect(workflowRunner.run).toHaveBeenCalledWith(
+				expect.objectContaining({ workflowData: workflow, deduplicationKey: 'key-1' }),
+				true,
+				undefined,
+				{ executionId: 'exec-7', expectedStatus: 'new' },
+				responsePromise,
+			);
+		});
+
+		test('runs the work the insert deferred only after the transaction commits', async () => {
+			const deferredTask = vi.fn(async () => {});
+			let ranInsideTransaction = false;
+			executionPersistence.createForAdmittedRun.mockImplementation(async (_p, _c, options) => {
+				options?.deferUntilCommitted?.(deferredTask);
+				return 'exec-7';
+			});
+			transactionRunner.run.mockImplementation(async (context, fn) => {
+				const result = await fn({ ...context, trx });
+				ranInsideTransaction = deferredTask.mock.calls.length > 0;
+				return result;
+			});
+
+			await runFencedWorkflow('key-1');
+
+			expect(ranInsideTransaction).toBe(false);
+			expect(deferredTask).toHaveBeenCalledTimes(1);
+		});
+
+		test('drops the work the insert deferred when the transaction fails', async () => {
+			const deferredTask = vi.fn(async () => {});
+			const commitError = new Error('commit failed');
+			executionPersistence.createForAdmittedRun.mockImplementation(async (_p, _c, options) => {
+				options?.deferUntilCommitted?.(deferredTask);
+				return 'exec-7';
+			});
+			transactionRunner.run.mockImplementation(async (context, fn) => {
+				await fn({ ...context, trx });
+				throw commitError;
+			});
+
+			await expect(runFencedWorkflow('key-1')).rejects.toBe(commitError);
+
+			expect(deferredTask).not.toHaveBeenCalled();
+		});
+
+		test('starts no execution and rejects with a refusal when the lease is no longer held', async () => {
+			fence.isHeld.mockResolvedValue(false);
+
+			await expect(runFencedWorkflow()).rejects.toBeInstanceOf(LeasedTriggerStartRefusedError);
+
+			expect(executionPersistence.createForAdmittedRun).not.toHaveBeenCalled();
+			expect(workflowRunner.run).not.toHaveBeenCalled();
+			expect(responsePromise.reject).toHaveBeenCalledWith(
+				expect.any(LeasedTriggerStartRefusedError),
+			);
+		});
+
+		test('runs a v2 workflow unfenced, without checking the lease', async () => {
+			engineV2ActiveTriggers.handles.mockReturnValue(true);
+
+			const returned = await runFencedWorkflow();
+
+			expect(returned).toBe('exec-7');
+			expect(fence.isHeld).not.toHaveBeenCalled();
+			expect(transactionRunner.run).not.toHaveBeenCalled();
+			expect(executionPersistence.createForAdmittedRun).not.toHaveBeenCalled();
+			expect(workflowRunner.run).toHaveBeenCalledWith(
+				expect.objectContaining({ workflowData: workflow }),
+				true,
+				undefined,
+				undefined,
+				responsePromise,
+			);
+		});
+
+		test.each([
+			{
+				case: 'admission is blocked',
+				failure: new Error('over the limit'),
+				arrange: (failure: Error) =>
+					workflowRunner.prepareNewExecution.mockRejectedValue(new PreExecuteBlockedError(failure)),
+			},
+			{
+				case: 'the execution context cannot be established',
+				failure: new Error('context failed') as ExecutionError,
+				arrange: (failure: Error) =>
+					workflowRunner.establishContextForPersistence.mockResolvedValue(
+						failure as ExecutionError,
+					),
+			},
+		])('rejects with the cause and inserts nothing when $case', async ({ failure, arrange }) => {
+			arrange(failure);
+
+			await expect(runFencedWorkflow()).rejects.toBe(failure);
+
+			expect(responsePromise.reject).toHaveBeenCalledWith(failure);
+			expect(executionPersistence.createForAdmittedRun).not.toHaveBeenCalled();
+			expect(workflowRunner.run).not.toHaveBeenCalled();
+		});
+
+		test('propagates an insert failure without a refusal and without starting a run', async () => {
+			const insertError = new Error('insert failed');
+			executionPersistence.createForAdmittedRun.mockRejectedValue(insertError);
+
+			const rejection = await runFencedWorkflow().catch((error: unknown) => error);
+
+			expect(rejection).toBe(insertError);
+			expect(rejection).not.toBeInstanceOf(LeasedTriggerStartRefusedError);
+			expect(workflowRunner.run).not.toHaveBeenCalled();
+		});
+
+		test('crashes the committed execution when the runner refuses to start it', async () => {
+			const runError = new Error('concurrency queue torn down');
+			workflowRunner.run.mockRejectedValue(runError);
+
+			const returned = await runFencedWorkflow();
+
+			expect(returned).toBe('exec-7');
+			expect(executionCrashService.markAsCrashed).toHaveBeenCalledWith('exec-7', 'start-failure');
+			expect(responsePromise.reject).toHaveBeenCalledWith(runError);
+		});
+
+		test('leaves the committed execution alone when another process already claimed it', async () => {
+			workflowRunner.run.mockRejectedValue(new ExecutionAlreadyResumingError('exec-7'));
+
+			const returned = await runFencedWorkflow();
+
+			expect(returned).toBe('exec-7');
+			expect(executionCrashService.markAsCrashed).not.toHaveBeenCalled();
+			expect(responsePromise.reject).not.toHaveBeenCalled();
 		});
 	});
 
@@ -886,6 +1101,7 @@ describe('WorkflowExecutionService', () => {
 				dirtyNodeNames: runPayload.dirtyNodeNames,
 				projectId: 'test-project-id',
 				projectName: 'Test Project',
+				projectType: 'team',
 			});
 			expect(result).toEqual({ executionId });
 		});
@@ -943,6 +1159,8 @@ describe('WorkflowExecutionService', () => {
 				executionCrashService,
 				instanceWriteAccess,
 				versionedSettings(),
+				mock(),
+				mock(),
 			);
 			const user = mock<User>({ id: 'user-id' });
 			const workflowData = mock<IWorkflowBase>({ nodes: [webhookNode], connections: {} });
@@ -991,6 +1209,7 @@ describe('WorkflowExecutionService', () => {
 				userId,
 				projectId: 'test-project-id',
 				projectName: 'Test Project',
+				projectType: 'team',
 			});
 			expect(result).toEqual({ executionId });
 		});
@@ -1057,6 +1276,7 @@ describe('WorkflowExecutionService', () => {
 				triggerToStartFrom: { name: pinnedTrigger.name },
 				projectId: 'test-project-id',
 				projectName: 'Test Project',
+				projectType: 'team',
 			});
 			expect(result).toEqual({ executionId });
 		});
@@ -1119,6 +1339,7 @@ describe('WorkflowExecutionService', () => {
 				triggerToStartFrom: runPayload.triggerToStartFrom,
 				projectId: 'test-project-id',
 				projectName: 'Test Project',
+				projectType: 'team',
 			});
 			expect(result).toEqual({ executionId });
 		});
@@ -1540,6 +1761,8 @@ describe('WorkflowExecutionService', () => {
 				mock(),
 				mock(),
 				versionedSettings(),
+				mock(),
+				mock(),
 			);
 
 			const runPayload: WorkflowRequest.FullManualExecutionFromKnownTriggerPayload = {
@@ -1621,6 +1844,8 @@ describe('WorkflowExecutionService', () => {
 				mock(),
 				mock(),
 				versionedSettings(),
+				mock(),
+				mock(),
 			);
 
 			const result = await service.executeManually({ workflowData, payload: runPayload, user });
@@ -1808,6 +2033,8 @@ describe('WorkflowExecutionService', () => {
 				mock(),
 				mock(),
 				versionedSettings(),
+				mock(),
+				mock(),
 			);
 		});
 
@@ -1963,6 +2190,8 @@ describe('WorkflowExecutionService', () => {
 				mock(),
 				mock(),
 				versionedSettings(),
+				mock(),
+				mock(),
 			);
 
 			await service.executeErrorWorkflow(
@@ -2110,6 +2339,8 @@ describe('WorkflowExecutionService', () => {
 				mock(),
 				mock(),
 				versionedSettings(),
+				mock(),
+				mock(),
 			);
 
 			await service.executeErrorWorkflow(
@@ -2218,6 +2449,8 @@ describe('WorkflowExecutionService', () => {
 				mock(),
 				mock(),
 				versionedSettings(),
+				mock(),
+				mock(),
 			);
 
 			await service.executeErrorWorkflow(
@@ -2297,6 +2530,8 @@ describe('WorkflowExecutionService', () => {
 				mock(),
 				mock(),
 				versionedSettings(),
+				mock(),
+				mock(),
 			);
 
 			await service.executeErrorWorkflow(
@@ -2306,7 +2541,7 @@ describe('WorkflowExecutionService', () => {
 			);
 
 			expect(workflowRunnerMock.run).not.toHaveBeenCalled();
-			const [payload] = executionPersistence.create.mock.calls[0];
+			const [payload] = executionPersistence.createRecordWithoutRun.mock.calls[0];
 			expect(payload.data.resultData.failedBeforeStart).toBe('policy');
 		});
 
@@ -2352,6 +2587,8 @@ describe('WorkflowExecutionService', () => {
 				mock(),
 				mock(),
 				versionedSettings(),
+				mock(),
+				mock(),
 			);
 
 			await service.executeErrorWorkflow(
@@ -2438,6 +2675,8 @@ describe('WorkflowExecutionService', () => {
 					mock(),
 					mock(),
 					versionedSettings(['engine-v2']),
+					mock(),
+					mock(),
 				);
 
 				await service.executeErrorWorkflow(
@@ -2490,6 +2729,8 @@ describe('WorkflowExecutionService', () => {
 				mock(),
 				mock(),
 				versionedSettings(),
+				mock(),
+				mock(),
 			);
 
 			const user = mock<User>({ id: 'user-id' });

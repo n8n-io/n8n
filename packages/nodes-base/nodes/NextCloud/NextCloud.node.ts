@@ -12,6 +12,7 @@ import {
 	NodeApiError,
 	NodeConnectionTypes,
 	NodeOperationError,
+	READ_ONLY_ANNOTATIONS,
 	requestPath,
 	requestUrl,
 	sanitizeXmlName,
@@ -19,9 +20,19 @@ import {
 import { URLSearchParams } from 'url';
 import { parseString } from 'xml2js';
 
-import { nextCloudApiRequest, parseFolderList, webDavPath } from './GenericFunctions';
+import {
+	ITEM_PROPFIND_BODY,
+	nextCloudApiRequest,
+	nextCloudCredentialType,
+	nextCloudRootUrl,
+	parseFolderList,
+	webDavPath,
+	type NextCloudEndpointMode,
+} from './GenericFunctions';
 import { wrapData } from '../../utils/utilities';
 import * as createFromText from './actions/file/createFromText.operation';
+import * as update from './actions/file/update.operation';
+import * as search from './actions/folder/search.operation';
 
 export class NextCloud implements INodeType {
 	description: INodeTypeDescription = {
@@ -29,7 +40,7 @@ export class NextCloud implements INodeType {
 		name: 'nextCloud',
 		icon: 'file:nextcloud.svg',
 		group: ['input'],
-		version: [1, 1.1],
+		version: [1, 1.1, 1.2],
 		subtitle: '={{$parameter["operation"] + ": " + $parameter["resource"]}}',
 		description: 'Access data on Nextcloud',
 		defaults: {
@@ -134,6 +145,7 @@ export class NextCloud implements INodeType {
 						value: 'download',
 						description: 'Download a file',
 						action: 'Download a file',
+						annotations: READ_ONLY_ANNOTATIONS,
 					},
 					{
 						name: 'Move',
@@ -146,6 +158,12 @@ export class NextCloud implements INodeType {
 						value: 'share',
 						description: 'Share a file',
 						action: 'Share a file',
+					},
+					{
+						name: 'Update',
+						value: 'update',
+						description: "Replace a file's content or rename it",
+						action: 'Update a file',
 					},
 					{
 						name: 'Upload',
@@ -191,12 +209,20 @@ export class NextCloud implements INodeType {
 						value: 'list',
 						description: 'Return the contents of a given folder',
 						action: 'List a folder',
+						annotations: READ_ONLY_ANNOTATIONS,
 					},
 					{
 						name: 'Move',
 						value: 'move',
 						description: 'Move a folder',
 						action: 'Move a folder',
+					},
+					{
+						name: 'Search',
+						value: 'search',
+						description: 'Search for files and folders by name, type and date',
+						action: 'Search for files and folders',
+						annotations: READ_ONLY_ANNOTATIONS,
 					},
 					{
 						name: 'Share',
@@ -236,12 +262,14 @@ export class NextCloud implements INodeType {
 						value: 'get',
 						description: 'Retrieve information about a single user',
 						action: 'Get a user',
+						annotations: READ_ONLY_ANNOTATIONS,
 					},
 					{
 						name: 'Get Many',
 						value: 'getAll',
 						description: 'Retrieve a list of users',
 						action: 'Get many users',
+						annotations: READ_ONLY_ANNOTATIONS,
 					},
 					{
 						name: 'Update',
@@ -383,6 +411,11 @@ export class NextCloud implements INodeType {
 			//         file:createFromText
 			// ----------------------------------
 			...createFromText.description,
+
+			// ----------------------------------
+			//         file:update
+			// ----------------------------------
+			...update.description,
 
 			// ----------------------------------
 			//         file:upload
@@ -668,6 +701,11 @@ export class NextCloud implements INodeType {
 			},
 
 			// ----------------------------------
+			//         folder:search
+			// ----------------------------------
+			...search.description,
+
+			// ----------------------------------
 			//         user
 			// ----------------------------------
 
@@ -888,14 +926,9 @@ export class NextCloud implements INodeType {
 		const returnData: INodeExecutionData[] = [];
 		const nodeVersion = this.getNode().typeVersion;
 
-		const authenticationMethod = this.getNodeParameter('authentication', 0);
-		let credentials;
-
-		if (authenticationMethod === 'accessToken') {
-			credentials = await this.getCredentials('nextCloudApi');
-		} else {
-			credentials = await this.getCredentials('nextCloudOAuth2Api');
-		}
+		const credentials = await this.getCredentials<{ webDavUrl: string }>(
+			nextCloudCredentialType.call(this),
+		);
 
 		let resource: string = '';
 		let operation: string = '';
@@ -910,7 +943,7 @@ export class NextCloud implements INodeType {
 			const headers: IDataObject = {};
 			let qs;
 			// Reinitialize per-iteration so state from a previous item never leaks.
-			let useWebDavEndpoint = true;
+			let endpointMode: NextCloudEndpointMode = 'webdav';
 
 			resource = this.getNodeParameter('resource', i);
 			operation = this.getNodeParameter('operation', i);
@@ -925,6 +958,26 @@ export class NextCloud implements INodeType {
 					returnData.push(
 						...this.helpers.constructExecutionMetaData(
 							wrapData(await createFromText.execute.call(this, i)),
+							{ itemData: { item: i } },
+						),
+					);
+					continue;
+				}
+
+				if (resource === 'file' && operation === 'update') {
+					returnData.push(
+						...this.helpers.constructExecutionMetaData(
+							wrapData(await update.execute.call(this, i)),
+							{ itemData: { item: i } },
+						),
+					);
+					continue;
+				}
+
+				if (resource === 'folder' && operation === 'search') {
+					returnData.push(
+						...this.helpers.constructExecutionMetaData(
+							wrapData(await search.execute.call(this, i)),
 							{ itemData: { item: i } },
 						),
 					);
@@ -962,16 +1015,21 @@ export class NextCloud implements INodeType {
 						//         create
 						// ----------------------------------
 
-						requestMethod = 'MKCOL' as IHttpRequestMethods;
+						requestMethod = 'MKCOL';
 						endpoint = webDavPath(this.getNodeParameter('path', i) as string);
 					} else if (operation === 'list') {
 						// ----------------------------------
 						//         list
 						// ----------------------------------
 
-						// PROPFIND is not in the IHttpRequestMethods enum but is required for WebDAV PROPFIND requests
-						requestMethod = 'PROPFIND' as IHttpRequestMethods;
+						requestMethod = 'PROPFIND';
 						endpoint = webDavPath(this.getNodeParameter('path', i) as string);
+						if (nodeVersion >= 1.2) {
+							// Without a body Nextcloud returns its default props, which never include oc:fileid
+							body = ITEM_PROPFIND_BODY;
+							headers['Content-Type'] = 'application/xml';
+							headers.Depth = '1';
+						}
 					}
 				}
 
@@ -981,7 +1039,7 @@ export class NextCloud implements INodeType {
 						//         copy
 						// ----------------------------------
 
-						requestMethod = 'COPY' as IHttpRequestMethods;
+						requestMethod = 'COPY';
 						endpoint = webDavPath(this.getNodeParameter('path', i) as string);
 						const toPath = this.getNodeParameter('toPath', i) as string;
 						headers.Destination =
@@ -998,7 +1056,7 @@ export class NextCloud implements INodeType {
 						//         move
 						// ----------------------------------
 
-						requestMethod = 'MOVE' as IHttpRequestMethods;
+						requestMethod = 'MOVE';
 						endpoint = webDavPath(this.getNodeParameter('path', i) as string);
 						const toPath = this.getNodeParameter('toPath', i) as string;
 						headers.Destination =
@@ -1013,8 +1071,7 @@ export class NextCloud implements INodeType {
 
 						if (shareType === 200) {
 							// Internal Link: not a real OCS share, derive the link from oc:fileid via PROPFIND.
-							// PROPFIND is not in the IHttpRequestMethods enum but is required for WebDAV PROPFIND requests
-							requestMethod = 'PROPFIND' as IHttpRequestMethods;
+							requestMethod = 'PROPFIND';
 							endpoint = webDavPath(sharePath);
 							headers['Content-Type'] = 'application/xml';
 							headers.Depth = '0';
@@ -1022,11 +1079,10 @@ export class NextCloud implements INodeType {
 <d:propfind xmlns:d="DAV:" xmlns:oc="http://owncloud.org/ns">
   <d:prop><oc:fileid/></d:prop>
 </d:propfind>`;
-							// useWebDavEndpoint stays true (default) for WebDAV PROPFIND.
 						} else {
 							// Regular OCS share.
 							requestMethod = 'POST';
-							useWebDavEndpoint = false;
+							endpointMode = 'ocs';
 							endpoint = requestPath`ocs/v2.php/apps/files_sharing/api/v1/shares`;
 							headers['OCS-APIRequest'] = true;
 							headers['Content-Type'] = 'application/x-www-form-urlencoded';
@@ -1050,7 +1106,7 @@ export class NextCloud implements INodeType {
 						}
 					}
 				} else if (resource === 'user') {
-					useWebDavEndpoint = false;
+					endpointMode = 'ocs';
 					if (operation === 'create') {
 						// ----------------------------------
 						//         user:create
@@ -1144,7 +1200,7 @@ export class NextCloud implements INodeType {
 
 				// Make sure that the webdav URL does never have a trailing slash because
 				// one gets added always automatically
-				let webDavUrl = credentials.webDavUrl as string;
+				let webDavUrl = credentials.webDavUrl;
 				if (webDavUrl.slice(-1) === '/') {
 					webDavUrl = webDavUrl.slice(0, -1);
 				}
@@ -1164,7 +1220,7 @@ export class NextCloud implements INodeType {
 						headers,
 						encoding,
 						qs,
-						useWebDavEndpoint,
+						endpointMode,
 					);
 				} catch (error) {
 					if (this.continueOnFail()) {
@@ -1281,15 +1337,12 @@ export class NextCloud implements INodeType {
 							);
 						}
 
-						const webDavBase = (credentials.webDavUrl as string).replace(
-							/\/remote\.php\/webdav\/?$/,
-							'',
-						);
+						const webDavBase = nextCloudRootUrl(credentials.webDavUrl);
 
 						if (webDavBase === credentials.webDavUrl) {
 							throw new NodeOperationError(
 								this.getNode(),
-								'WebDAV URL must end with /remote.php/webdav for generating an internal link. Please check your Nextcloud credentials.',
+								'WebDAV URL must end with /remote.php/webdav or /remote.php/dav/files/<user> for generating an internal link. Please check your Nextcloud credentials.',
 								{ itemIndex: i },
 							);
 						}
@@ -1421,7 +1474,7 @@ export class NextCloud implements INodeType {
 						});
 					}
 				} else if (resource === 'folder' && operation === 'list' && nodeVersion >= 1.1) {
-					const folderItems = await parseFolderList(responseData);
+					const folderItems = await parseFolderList(responseData, nodeVersion);
 					returnData.push(...folderItems.map((json) => ({ json, pairedItem: { item: i } })));
 				} else if (resource === 'folder' && operation === 'list') {
 					const jsonResponseData: IDataObject = await new Promise((resolve, reject) => {

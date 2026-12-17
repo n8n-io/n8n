@@ -6,6 +6,7 @@ import type {
 } from '@n8n/api-types/dist/dto/packages/import-package-request.dto';
 import type { ImportResultDto } from '@n8n/api-types/dist/dto/packages/import-result.dto';
 import type {
+	PromotionApplyWarning,
 	PromotionDependencyWarning,
 	PromotionMissingDependency,
 	PromotionMissingProject,
@@ -26,7 +27,26 @@ export interface PaginatedResponse<T> {
 export interface ClientOptions {
 	baseUrl: string;
 	apiKey: string;
+	/** Path of the public API on the instance (N8N_PUBLIC_API_ENDPOINT). Defaults to `api`. */
+	apiEndpoint?: string;
 	debug?: (message: string) => void;
+}
+
+export const DEFAULT_API_ENDPOINT = 'api';
+const API_VERSION = 'v1';
+
+/** Strip leading and trailing whitespace and slashes, falling back to the default endpoint. */
+export function normalizeApiEndpoint(apiEndpoint?: string): string {
+	return apiEndpoint?.trim().replace(/^\/+|\/+$/g, '') || DEFAULT_API_ENDPOINT;
+}
+
+/** The path of a URL, or the whole string if it is not a valid URL. */
+function urlPath(url: string): string {
+	try {
+		return new URL(url).pathname;
+	} catch {
+		return url;
+	}
 }
 
 export type ImportPackageFields = Pick<ImportPackageRequestDto, 'conflictPolicy'> &
@@ -117,17 +137,29 @@ export interface PromotionGitResult {
 	branchName: string;
 }
 
-/** Outcome of promoting the team projects through an environment. */
-export type PromotePackageResult = {
-	environmentId: string;
-	counts: ExportPackageCounts;
-	git: PromotionGitResult;
-};
+/**
+ * Outcome of promoting the team projects through an environment. Only `promoted` pushed anything.
+ * A server that does not know the missing dependencies sends a `promoted` result without `status`
+ * and without the list.
+ */
+export type PromotePackageResult =
+	| {
+			status?: 'promoted';
+			environmentId: string;
+			counts: ExportPackageCounts;
+			git: PromotionGitResult;
+			missingDependencies?: PromotionMissingDependency[];
+	  }
+	| { status: 'preview-changed'; environmentId: string }
+	| {
+			status: 'missing-dependencies';
+			environmentId: string;
+			missingDependencies: PromotionMissingDependency[];
+			dependencyWarnings: PromotionDependencyWarning[];
+	  };
 
-/** Outcome of promoting a selection of a project. Only `promoted` pushed anything. */
-export type PromoteSelectionResult =
-	| (PromotePackageResult & { status: 'promoted' })
-	| { status: 'preview-changed'; environmentId: string };
+/** Outcome of promoting a selection of a project. */
+export type PromoteSelectionResult = PromotePackageResult;
 
 /** The reviewed source that Apply must still match. Any mismatch reports `source-changed`. */
 export interface PromotionExpectedSource {
@@ -143,6 +175,8 @@ export interface PromotionExpectedSource {
 export interface PromotionSelection {
 	workflowIds?: string[];
 	folderIds?: string[];
+	/** Credentials that the project owns. Promote and Apply never send their secret values. */
+	credentialIds?: string[];
 }
 
 /** References in a package that must be set up on this instance before Apply can import it. */
@@ -176,13 +210,16 @@ export type ApplyPackageResult =
 	| (ApplyPackageIdentity & {
 			status: 'applied';
 			counts: ImportPackageCounts;
-			warnings: Array<Record<string, unknown>>;
+			warnings: PromotionApplyWarning[];
+			/** A server that does not know the list does not send it. */
+			missingDependencies?: PromotionMissingDependency[];
 	  })
 	| (ApplyPackageIdentity & { status: 'blocked'; check: PromotionApplyCheck })
 	| (ApplyPackageIdentity & { status: 'source-changed' })
 	| (ApplyPackageIdentity & { status: 'preview-changed' });
 
 export type {
+	PromotionApplyWarning,
 	PromotionDependencyWarning,
 	PromotionInstanceApplyPreview,
 	PromotionMissingDependency,
@@ -241,16 +278,29 @@ export class ApiError extends Error {
 export class N8nClient {
 	private readonly baseUrl: string;
 
+	private readonly instanceUrl: string;
+
 	private readonly headers: Headers;
 
 	private readonly debug?: (message: string) => void;
 
 	constructor(options: ClientOptions) {
-		let url = options.baseUrl.replace(/\/+$/, '');
-		if (!url.endsWith('/api/v1')) {
-			url = `${url}/api/v1`;
+		const url = options.baseUrl.replace(/\/+$/, '');
+		const endpoint = normalizeApiEndpoint(options.apiEndpoint);
+		const suffix = `/${endpoint}/${API_VERSION}`;
+		// A full API URL is used as is. The default `/api/v1` path is always accepted,
+		// so a saved custom endpoint does not break a full URL for another instance.
+		const path = urlPath(url);
+		const fullApiUrlSuffix = [suffix, `/${DEFAULT_API_ENDPOINT}/${API_VERSION}`].find(
+			(candidate) => path.endsWith(candidate) && url.endsWith(candidate),
+		);
+		if (fullApiUrlSuffix) {
+			this.instanceUrl = url.slice(0, -fullApiUrlSuffix.length);
+			this.baseUrl = url;
+		} else {
+			this.instanceUrl = url;
+			this.baseUrl = `${url}${suffix}`;
 		}
-		this.baseUrl = url;
 		this.headers = new Headers({
 			'X-N8N-API-KEY': options.apiKey,
 			'Content-Type': 'application/json',
@@ -301,7 +351,7 @@ export class N8nClient {
 			this.debug?.(`✗ Connection failed (${Date.now() - start}ms): ${msg}`);
 			throw new ApiError(
 				0,
-				`Could not connect to n8n at ${this.baseUrl.replace('/api/v1', '')}`,
+				`Could not connect to n8n at ${this.instanceUrl}`,
 				`Connection error: ${msg}. Check the URL and ensure the instance is running.`,
 			);
 		}
@@ -489,7 +539,15 @@ export class N8nClient {
 		return await this.del<undefined>(`/promotions/environments/${id}/projects/${projectId}`);
 	}
 
-	async promotePackage(id: string, body: { commitMessage?: string; force?: boolean }) {
+	async promotePackage(
+		id: string,
+		body: {
+			commitMessage?: string;
+			force?: boolean;
+			expectedPreviewRevision?: string;
+			confirmMissingDependencies?: boolean;
+		},
+	) {
 		return await this.post<PromotePackageResult>(`/promotions/environments/${id}/promote`, body);
 	}
 
@@ -518,11 +576,13 @@ export class N8nClient {
 		expectedSource: PromotionExpectedSource,
 		confirmDestructiveChanges?: boolean,
 		expectedPreviewRevision?: string,
+		confirmMissingDependencies?: boolean,
 	) {
 		return await this.post<ApplyPackageResult>(`/promotions/environments/${id}/apply/continue`, {
 			expectedSource,
 			confirmDestructiveChanges,
 			expectedPreviewRevision,
+			confirmMissingDependencies,
 		});
 	}
 
@@ -537,12 +597,14 @@ export class N8nClient {
 		selection: PromotionSelection,
 		commitMessage?: string,
 		expectedPreviewRevision?: string,
+		confirmMissingDependencies?: boolean,
 	) {
 		return await this.post<PromoteSelectionResult>(`/promotions/projects/${projectId}/promote`, {
 			...selection,
 			// Dropped by JSON serialization when undefined, so the server defaults apply.
 			commitMessage,
 			expectedPreviewRevision,
+			confirmMissingDependencies,
 		});
 	}
 
@@ -566,12 +628,14 @@ export class N8nClient {
 		expectedSource: PromotionExpectedSource,
 		confirmDestructiveChanges?: boolean,
 		expectedPreviewRevision?: string,
+		confirmMissingDependencies?: boolean,
 	) {
 		return await this.post<ApplyPackageResult>(`/promotions/projects/${projectId}/apply/continue`, {
 			...selection,
 			expectedSource,
 			confirmDestructiveChanges,
 			expectedPreviewRevision,
+			confirmMissingDependencies,
 		});
 	}
 

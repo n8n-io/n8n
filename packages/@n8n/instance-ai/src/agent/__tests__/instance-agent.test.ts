@@ -14,6 +14,7 @@ const mockAgentInstances: Array<{
 	telemetry: Mock;
 	workspace: Mock;
 	thinking: Mock;
+	maxOutputTokens: Mock;
 	mcpConnectionFailures: Mock;
 	modelFetch: Mock;
 	functionId: Mock;
@@ -31,6 +32,8 @@ const mockLogger = { info: vi.fn(), warn: vi.fn(), error: vi.fn(), debug: vi.fn(
 vi.mock('@n8n/agents', async (importOriginal) => ({
 	extendRuntimeSkillSource: (await importOriginal<typeof import('@n8n/agents')>())
 		.extendRuntimeSkillSource,
+	usesAnthropicSdkOutputLimit: (await importOriginal<typeof import('@n8n/agents')>())
+		.usesAnthropicSdkOutputLimit,
 	Agent: vi.fn().mockImplementation(function Agent(this: (typeof mockAgentInstances)[number]) {
 		this.model = vi.fn().mockReturnThis();
 		this.instructions = vi.fn().mockReturnThis();
@@ -44,6 +47,7 @@ vi.mock('@n8n/agents', async (importOriginal) => ({
 		this.telemetry = vi.fn().mockReturnThis();
 		this.workspace = vi.fn().mockReturnThis();
 		this.thinking = vi.fn().mockReturnThis();
+		this.maxOutputTokens = vi.fn().mockReturnThis();
 		this.mcpConnectionFailures = vi.fn().mockReturnThis();
 		this.modelFetch = vi.fn().mockReturnThis();
 		this.functionId = vi.fn().mockReturnThis();
@@ -151,8 +155,6 @@ vi.mock('../../tracing/langsmith-tracing', () => ({
 
 vi.mock('../system-prompt', () => ({
 	getSystemPrompt: vi.fn().mockReturnValue('system prompt'),
-	// `prompt-profiles` builds the other published system prompt versions with this.
-	createSystemPromptRenderer: vi.fn(() => vi.fn().mockReturnValue('system prompt')),
 }));
 
 import { Agent as AgentImport, Memory as MemoryImport } from '@n8n/agents';
@@ -702,6 +704,44 @@ describe('createInstanceAgent', () => {
 		},
 	);
 
+	it.each([
+		{ disabledToolNames: new Set<string>(), mcpRegistryEnabled: true },
+		{ disabledToolNames: new Set(['mcp-servers']), mcpRegistryEnabled: false },
+	])(
+		'renders the MCP registry rule only when mcp-servers survives the tool filter (enabled: $mcpRegistryEnabled)',
+		async ({ disabledToolNames, mcpRegistryEnabled }) => {
+			createOrchestratorDomainTools.mockReturnValueOnce(
+				new Map([['mcp-servers', mockBuiltTool('mcp-servers')]]),
+			);
+
+			await createInstanceAgent({
+				modelId: 'test-model',
+				context: { runLabel: 'mcp-registry-prompt', mcpService: {} },
+				orchestrationContext: { runId: 'mcp-registry-prompt', disabledToolNames },
+				memoryConfig: {},
+				mcpManager: createMcpManagerStub(new Map()),
+			} as never);
+
+			expect(getSystemPrompt).toHaveBeenCalledWith(expect.objectContaining({ mcpRegistryEnabled }));
+		},
+	);
+
+	it('omits registry guidance when only an external tool is named mcp-servers', async () => {
+		const externalTool = mockBuiltTool('mcp-servers');
+		await createInstanceAgent({
+			modelId: 'test-model',
+			context: { runLabel: 'external-mcp-registry' },
+			orchestrationContext: { runId: 'external-mcp-registry' },
+			memoryConfig: {},
+			mcpManager: createMcpManagerStub(new Map([['mcp-servers', externalTool]])),
+		} as never);
+
+		expect(getAttachedTools()['mcp-servers']).toBe(externalTool);
+		expect(getSystemPrompt).toHaveBeenCalledWith(
+			expect.objectContaining({ mcpRegistryEnabled: false }),
+		);
+	});
+
 	describe('connected MCP services', () => {
 		const lastDomainToolContext = () => {
 			const calls = createOrchestratorDomainTools.mock.calls as Array<
@@ -1196,6 +1236,26 @@ describe('createInstanceAgent', () => {
 		} as never);
 
 		expect(mockAgentInstances[0]?.thinking).not.toHaveBeenCalled();
+	});
+
+	it('sets the configured output token limit on the agent', async () => {
+		await createInstanceAgent({
+			modelId: 'anthropic/claude-opus-4-8',
+			context: {
+				runLabel: 'output-limit',
+				browserUseState: undefined,
+				licenseHints: undefined,
+				localMcpServer: undefined,
+			},
+			orchestrationContext: {
+				runId: 'output-limit',
+			},
+			memoryConfig: {},
+			mcpManager: createMcpManagerStub(),
+			maxOutputTokens: 20_000,
+		} as never);
+
+		expect(mockAgentInstances[0]?.maxOutputTokens).toHaveBeenCalledWith(20_000);
 	});
 
 	it('reports MCP connection failures to the SDK agent so the runtime can inject a model note', async () => {

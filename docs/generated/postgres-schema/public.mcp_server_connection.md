@@ -9,21 +9,24 @@
 | lastUsedAt | timestamp(3) with time zone | CURRENT_TIMESTAMP(3) | false |  |  | Updated at most one time each minute |
 | oauthClientId | varchar |  | false |  | [public.oauth_clients](public.oauth_clients.md) |  |
 | serverId | uuid |  | false |  | [public.mcp_server](public.mcp_server.md) |  |
+| target | varchar(16) | 'published'::character varying | false |  |  | The URL that the client connected to: the server URL or the preview URL |
 | userId | uuid |  | false |  | [public.user](public.user.md) |  |
 
 ## Constraints
 
 | Name | Type | Definition |
 | ---- | ---- | ---------- |
+| CHK_mcp_server_connection_target | CHECK | CHECK (((target)::text = ANY ((ARRAY['published'::character varying, 'preview'::character varying])::text[]))) |
 | FK_285ef9ea4a8408da7a473bd8add | FOREIGN KEY | FOREIGN KEY ("oauthClientId") REFERENCES oauth_clients(id) ON DELETE CASCADE |
 | FK_44cbc3141b2934c93bf2e5192b7 | FOREIGN KEY | FOREIGN KEY ("serverId") REFERENCES mcp_server(id) ON DELETE CASCADE |
 | FK_d0ffd17b8b5e4ad17f21d8414b0 | FOREIGN KEY | FOREIGN KEY ("userId") REFERENCES "user"(id) ON DELETE CASCADE |
-| PK_4f814cb136c3380893f1a417ed3 | PRIMARY KEY | PRIMARY KEY ("serverId", "userId", "oauthClientId") |
+| PK_cf488c7fb4508a1281abdcbaafd | PRIMARY KEY | PRIMARY KEY ("serverId", "userId", "oauthClientId", target) |
 | mcp_server_connection_clientName_not_null | n | NOT NULL "clientName" |
 | mcp_server_connection_firstUsedAt_not_null | n | NOT NULL "firstUsedAt" |
 | mcp_server_connection_lastUsedAt_not_null | n | NOT NULL "lastUsedAt" |
 | mcp_server_connection_oauthClientId_not_null | n | NOT NULL "oauthClientId" |
 | mcp_server_connection_serverId_not_null | n | NOT NULL "serverId" |
+| mcp_server_connection_target_not_null | n | NOT NULL target |
 | mcp_server_connection_userId_not_null | n | NOT NULL "userId" |
 
 ## Indexes
@@ -32,7 +35,7 @@
 | ---- | ---------- |
 | IDX_285ef9ea4a8408da7a473bd8ad | CREATE INDEX "IDX_285ef9ea4a8408da7a473bd8ad" ON public.mcp_server_connection USING btree ("oauthClientId") |
 | IDX_d0ffd17b8b5e4ad17f21d8414b | CREATE INDEX "IDX_d0ffd17b8b5e4ad17f21d8414b" ON public.mcp_server_connection USING btree ("userId") |
-| PK_4f814cb136c3380893f1a417ed3 | CREATE UNIQUE INDEX "PK_4f814cb136c3380893f1a417ed3" ON public.mcp_server_connection USING btree ("serverId", "userId", "oauthClientId") |
+| PK_cf488c7fb4508a1281abdcbaafd | CREATE UNIQUE INDEX "PK_cf488c7fb4508a1281abdcbaafd" ON public.mcp_server_connection USING btree ("serverId", "userId", "oauthClientId", target) |
 
 ## Relations
 
@@ -49,6 +52,7 @@ erDiagram
   timestamp_3__with_time_zone lastUsedAt
   varchar oauthClientId FK
   uuid serverId FK
+  varchar_16_ target
   uuid userId FK
 }
 "public.oauth_clients" {
@@ -60,6 +64,7 @@ erDiagram
   boolean isFirstParty
   varchar_255_ name
   json redirectUris
+  uuid serviceAccountId FK
   varchar_255_ tokenEndpointAuthMethod
   timestamp_3__with_time_zone updatedAt
 }
@@ -68,9 +73,12 @@ erDiagram
   uuid createdById FK
   timestamp_3__with_time_zone deletedAt
   text description
+  uuid draftVersionId
   uuid id
   varchar_128_ name
+  varchar_16_ previewAccess
   varchar_36_ projectId FK
+  uuid publishedVersionId
   varchar_128_ slug
   timestamp_3__with_time_zone updatedAt
 }
@@ -89,6 +97,7 @@ erDiagram
   varchar_255_ password
   json personalizationAnswers
   varchar_128_ roleSlug FK
+  integer sessionGeneration
   json settings
   timestamp_3__with_time_zone updatedAt
 }

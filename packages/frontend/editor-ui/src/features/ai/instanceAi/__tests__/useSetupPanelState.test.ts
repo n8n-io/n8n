@@ -67,6 +67,8 @@ function createHarness(
 		),
 		isItemDone: (item: InstanceAiSetupItem) => doneIds.value.has(item.id),
 		isCredentialConfigured: vi.fn().mockReturnValue(false),
+		getUsableCredentialsByType: vi.fn().mockReturnValue([]),
+		getUsableCredential: vi.fn(),
 		isRefreshingWorkflow: refreshing,
 		getNodeByName: vi.fn(),
 		refreshWorkflow,

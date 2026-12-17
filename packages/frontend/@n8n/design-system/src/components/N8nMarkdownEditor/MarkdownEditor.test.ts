@@ -196,6 +196,16 @@ describe('components/N8nMarkdownEditor', () => {
 		return { wrapper, editor: editor as Editor };
 	};
 
+	it('registers one link extension that does not open links on click', async () => {
+		const { editor } = await renderEditor('[n8n](https://n8n.io)');
+		const linkExtensions = editor.extensionManager.extensions.filter(
+			(extension) => extension.name === 'link',
+		);
+
+		expect(linkExtensions).toHaveLength(1);
+		expect(linkExtensions[0].options.openOnClick).toBe(false);
+	});
+
 	it('renders the editor', async () => {
 		const wrapper = render(N8nMarkdownEditor, {
 			props: {
@@ -298,6 +308,24 @@ describe('components/N8nMarkdownEditor', () => {
 		expect(wrapper.emitted<string[]>('update:modelValue')?.at(-1)?.[0]).toBe(
 			'Inline content expanded content',
 		);
+	});
+
+	it('applies the requested minimum height only in the expanded view', async () => {
+		const wrapper = render(N8nMarkdownEditor, {
+			props: {
+				modelValue: 'Short instructions',
+				allowExpandedView: true,
+				expandedViewMinHeight: '60dvh',
+			},
+		});
+		const editor = wrapper.getByTestId('n8n-markdown-editor');
+		const minHeight = '--markdown-editor-expanded-min-height';
+
+		expect(editor.style.getPropertyValue(minHeight)).toBe('');
+		await fireEvent.click(await wrapper.findByRole('button', { name: 'Expand editor' }));
+		await waitFor(() => expect(editor.style.getPropertyValue(minHeight)).toBe('60dvh'));
+		await fireEvent.click(wrapper.getByRole('button', { name: 'Close editor' }));
+		await waitFor(() => expect(editor.style.getPropertyValue(minHeight)).toBe(''));
 	});
 
 	it('closes the expanded view when Escape is pressed', async function closeExpandedViewWithEscape() {

@@ -5,6 +5,7 @@ import type { Person } from '@n8n/db';
 import { ControllerRegistryMetadata, type Controller } from '@n8n/decorators';
 import { Container } from '@n8n/di';
 import { DataSource } from '@n8n/typeorm';
+import { decode, type JwtPayload } from 'jsonwebtoken';
 import { randomUUID } from 'node:crypto';
 import request from 'supertest';
 
@@ -17,7 +18,9 @@ import { ProtectedResourceRegistry } from '@n8n/backend-services/auth';
 import { createOwner } from '@test-integration/db/users';
 import { setupTestServer } from '@test-integration/utils';
 
+import { AccessToken } from '../database/entities/oauth-access-token.entity';
 import { OAuthClient } from '../database/entities/oauth-client.entity';
+import { RefreshToken } from '../database/entities/oauth-refresh-token.entity';
 import { UserConsent } from '../database/entities/oauth-user-consent.entity';
 import { OAuthServerConfig } from '../oauth-server.config';
 import type { OAuthController as OAuthControllerClass } from '../oauth.controller';
@@ -41,7 +44,7 @@ let mcpScopes: string[];
 beforeAll(async () => {
 	owner = await createOwner();
 	mcpSettingsService = Container.get(McpSettingsService);
-	supportedScopes = Container.get(ProtectedResourceRegistry).getAllScopes();
+	supportedScopes = await Container.get(ProtectedResourceRegistry).getAllAdvertisedScopes();
 	mcpScopes = Container.get(McpProtectedResource).scopes;
 });
 
@@ -839,6 +842,17 @@ describe('OAuth Discovery - Cross-validation', () => {
 });
 
 describe('Full authorization-code flow (PKCE)', () => {
+	/**
+	 * Milliseconds between the stored expiry of an access token and its `exp` claim. The two read
+	 * the clock one after the other, so they can differ a little in either direction.
+	 */
+	const expiryDistance = async (accessToken: string) => {
+		const stored = await Container.get(DataSource)
+			.getRepository(AccessToken)
+			.findOneByOrFail({ token: accessToken });
+		return Math.abs(Number(stored.expiresAt) - (decode(accessToken) as JwtPayload).exp! * 1000);
+	};
+
 	beforeEach(async () => {
 		await mcpSettingsService.setEnabled(true);
 	});
@@ -924,6 +938,7 @@ describe('Full authorization-code flow (PKCE)', () => {
 			scope: grantedScopes.join(' '),
 		});
 		expect(tokenResponse.statusCode).toBe(200);
+		expect(await expiryDistance(tokenResponse.body.access_token)).toBeLessThan(5_000);
 
 		// 5. Refresh-token rotation
 		const refreshResponse = await testServer.restlessAgent
@@ -937,6 +952,7 @@ describe('Full authorization-code flow (PKCE)', () => {
 		expect(refreshResponse.statusCode).toBe(200);
 		expect(refreshResponse.body.access_token).toEqual(expect.any(String));
 		expect(refreshResponse.body.access_token).not.toBe(tokenResponse.body.access_token);
+		expect(await expiryDistance(refreshResponse.body.access_token)).toBeLessThan(5_000);
 	});
 
 	// A client that starts two authorization requests from one browser (a desktop
@@ -1089,6 +1105,105 @@ describe('Full authorization-code flow (PKCE)', () => {
 	});
 });
 
+describe('Refresh token families', () => {
+	beforeEach(async () => {
+		await mcpSettingsService.setEnabled(true);
+	});
+
+	afterEach(async () => {
+		await mcpSettingsService.setEnabled(false);
+	});
+
+	/** Signs a public client in through authorize → consent → token. */
+	const signIn = async () => {
+		const { createHash, randomBytes } = await import('node:crypto');
+		const codeVerifier = randomBytes(32).toString('base64url');
+		const redirectUri = 'https://example.com/callback';
+
+		// Written straight to the table: the registration endpoint is IP rate limited.
+		const clientId = `public-client-${randomUUID()}`;
+		await Container.get(DataSource)
+			.getRepository(OAuthClient)
+			.save({
+				id: clientId,
+				name: 'Public Client',
+				redirectUris: [redirectUri],
+				grantTypes: ['authorization_code', 'refresh_token'],
+				tokenEndpointAuthMethod: 'none',
+			});
+
+		const authorizeResponse = await testServer.restlessAgent.get('/mcp-oauth/authorize').query({
+			client_id: clientId,
+			redirect_uri: redirectUri,
+			response_type: 'code',
+			code_challenge: createHash('sha256').update(codeVerifier).digest('base64url'),
+			code_challenge_method: 'S256',
+			state: 'flow-state',
+		});
+		const { flowId, cookie } = pendingFlowFrom(authorizeResponse);
+
+		const authAgent = testServer.authAgentFor(owner);
+		authAgent.jar.setCookie(cookie ?? '');
+		const details = await authAgent.get(`/consent/details?flow=${flowId}`);
+		const consentResponse = await authAgent
+			.post('/consent/approve')
+			.send({ approved: true, scopes: details.body.data.scopes, flow: flowId });
+		const code = new URL(consentResponse.body.data.redirectUrl).searchParams.get('code');
+
+		const tokenResponse = await testServer.restlessAgent
+			.post('/mcp-oauth/token')
+			.type('form')
+			.send({
+				grant_type: 'authorization_code',
+				code: code!,
+				client_id: clientId,
+				code_verifier: codeVerifier,
+				redirect_uri: redirectUri,
+			});
+		expect(tokenResponse.statusCode).toBe(200);
+		return { clientId, refreshToken: tokenResponse.body.refresh_token as string };
+	};
+
+	const refresh = async (clientId: string, refreshToken: string) =>
+		await testServer.restlessAgent.post('/mcp-oauth/token').type('form').send({
+			grant_type: 'refresh_token',
+			refresh_token: refreshToken,
+			client_id: clientId,
+		});
+
+	const familyOf = async (token: string) => {
+		const row = await Container.get(DataSource)
+			.getRepository(RefreshToken)
+			.findOneByOrFail({ token });
+		return row.familyId;
+	};
+
+	test('should give each sign-in its own family', async () => {
+		const first = await signIn();
+		const second = await signIn();
+
+		const [firstFamily, secondFamily] = await Promise.all([
+			familyOf(first.refreshToken),
+			familyOf(second.refreshToken),
+		]);
+
+		expect(firstFamily).toEqual(expect.any(String));
+		expect(secondFamily).toEqual(expect.any(String));
+		expect(firstFamily).not.toBe(secondFamily);
+	});
+
+	test('should keep the family on the refresh token that rotation issues', async () => {
+		const { clientId, refreshToken } = await signIn();
+		const familyBefore = await familyOf(refreshToken);
+
+		const rotated = await refresh(clientId, refreshToken);
+
+		expect(rotated.statusCode).toBe(200);
+		expect(rotated.body.refresh_token).not.toBe(refreshToken);
+		await expect(familyOf(rotated.body.refresh_token)).resolves.toBe(familyBefore);
+	});
+});
+
 describe('Neutral /oauth/* endpoint aliases', () => {
 	beforeEach(async () => {
 		await mcpSettingsService.setEnabled(true);
@@ -1231,11 +1346,16 @@ describe('IP rate limit configuration', () => {
 		const limitsBySuffix: Array<[suffix: string, limit: number]> = [
 			['/register', config.rateLimitRegister],
 			['/authorize', config.rateLimitAuthorize],
-			['/token', config.rateLimitToken],
 			['/revoke', config.rateLimitRevoke],
 		];
 
 		for (const router of OAuthController.routers) {
+			// The token endpoint has a limiter with its own key in its middlewares.
+			if (router.path.endsWith('/token')) {
+				expect(router.ipRateLimit).toBeUndefined();
+				continue;
+			}
+
 			const match = limitsBySuffix.find(([suffix]) => router.path.endsWith(suffix));
 			expect(match).toBeDefined();
 			expect(router.ipRateLimit).toEqual({ limit: match![1], windowMs });

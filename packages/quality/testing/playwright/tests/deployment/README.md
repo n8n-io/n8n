@@ -29,6 +29,11 @@ TEST_IMAGE_N8N=ghcr.io/n8n-io/n8n:nightly-pc \
 TEST_IMAGE_TASK_RUNNER=ghcr.io/n8n-io/runners:nightly-distroless \
 pnpm --filter n8n-playwright test:deployment tests/deployment/cloud-launch-settings.spec.ts
 
+# CRT-03: Cloud mode and external hooks (N8N_DEPLOYMENT_TYPE=cloud + EXTERNAL_HOOK_FILES)
+TEST_IMAGE_N8N=ghcr.io/n8n-io/n8n:nightly-pc \
+TEST_IMAGE_TASK_RUNNER=ghcr.io/n8n-io/runners:nightly-distroless \
+pnpm --filter n8n-playwright test:deployment tests/deployment/cloud-hooks.spec.ts
+
 # CRT-04: Cloud plan memory limits (768 MiB RAM, no swap, 0.5 CPU under large payload)
 TEST_IMAGE_N8N=ghcr.io/n8n-io/n8n:nightly-pc \
 TEST_IMAGE_TASK_RUNNER=ghcr.io/n8n-io/runners:nightly-distroless \
@@ -95,6 +100,7 @@ pnpm --filter n8n-playwright test:deployment tests/deployment/upgrade-2x-to-3x.s
 | `IMG-07` | `task-runner-distroless.spec.ts` | Standard image (for example `ghcr.io/n8n-io/n8n:nightly`) | Distroless runner (for example `ghcr.io/n8n-io/runners:nightly-distroless`) | `runCodeNodes({ python: true })` (JS + Python Code nodes), n8n image ref and architecture, distroless runner label, architecture, and nonroot user `65532:65532` |
 | `CRT-01` (`amd64`), `CRT-01`/`IMG-04`/`IMG-08` (`arm64`) | `cloud-image-pair.spec.ts` | Pointer-compressed `-pc` image (for example `ghcr.io/n8n-io/n8n:nightly-pc`) | Distroless runner (for example `ghcr.io/n8n-io/runners:nightly-distroless`) | `runCodeNodes({ python: true })` (JS + Python Code nodes), distroless runner, image architecture, V8 pointer compression enabled |
 | `CRT-02` | `cloud-launch-settings.spec.ts` | Pointer-compressed `-pc` image (for example `ghcr.io/n8n-io/n8n:nightly-pc`) | Distroless runner (for example `ghcr.io/n8n-io/runners:nightly-distroless`) | `runWebhook()` + `runCodeNodes({ python: true })`, user `1000:1000`, direct `/usr/local/bin/node` entrypoint with `/usr/local/bin/n8n` command (PID 1), `NODE_PATH=/usr/local/lib/node_modules`, distroless runner, V8 pointer compression enabled |
+| `CRT-03` | `cloud-hooks.spec.ts` | Pointer-compressed `-pc` image (for example `ghcr.io/n8n-io/n8n:nightly-pc`) | Distroless runner (for example `ghcr.io/n8n-io/runners:nightly-distroless`) | Cloud deployment mode (`N8N_DEPLOYMENT_TYPE=cloud`) with a synthetic CommonJS hook file mounted via `EXTERNAL_HOOK_FILES`, `/rest/settings` reports `deployment.type === 'cloud'` and includes the `frontend.settings` mutation, `runWebhook()` + `readExecution()`, hook events file confirms `frontend.settings`, `n8n.ready`, `workflow.afterCreate`, and `workflow.postExecute` fired on the `-pc` container, distroless runner, V8 pointer compression enabled |
 | `CRT-04` | `cloud-memory-limits.spec.ts` | Pointer-compressed `-pc` image (for example `ghcr.io/n8n-io/n8n:nightly-pc`) | Distroless runner (for example `ghcr.io/n8n-io/runners:nightly-distroless`) | 768 MiB container memory limit with swap disabled (`HostConfig.Memory` and `HostConfig.MemorySwap`), `0.5` CPU quota, cgroup memory limit and V8 heap cap active, V8 pointer compression and distroless runner, large-payload webhook workflow (~4.3 MiB, 4,000 items), zero OOM kills or restarts, follow-up `runWebhook()`, `/healthz`, and `signIn()` |
 | `DEP-05` | `redis-7.spec.ts` | Standard image (for example `ghcr.io/n8n-io/n8n:nightly`) | Standard runner (for example `ghcr.io/n8n-io/runners:nightly`) | Queue mode (`workers: 1`), `runWebhook()` + `runCodeNodes()`, `INFO server` reports engine `redis` and major version `7`, Bull job counter advances |
 | `DEP-06` | `valkey.spec.ts` | Standard image (for example `ghcr.io/n8n-io/n8n:nightly`) | Standard runner (for example `ghcr.io/n8n-io/runners:nightly`) | Queue mode (`workers: 1`) with `TEST_IMAGE_REDIS=valkey/valkey:9.2.1-alpine`, `runWebhook()` + `runCodeNodes()`, `INFO server` reports engine `valkey` and major version `9`, Bull job counter advances |
@@ -122,11 +128,12 @@ pnpm --filter n8n-playwright test:deployment tests/deployment/upgrade-2x-to-3x.s
 
 | File | Responsibility |
 | --- | --- |
-| `probe.ts` | Relative-path REST probe (`checkHealth`, `signIn`, `runWebhook`, `runCodeNodes`, `readExecution`, `roundTripBinary`), image, architecture, and runtime assertions, and the shared `runDeploymentCell()` runner |
+| `probe.ts` | Relative-path REST probe (`checkHealth`, `readSettings`, `signIn`, `runWebhook`, `runCodeNodes`, `readExecution`, `roundTripBinary`), image, architecture, and runtime assertions, and the shared `runDeploymentCell()` runner |
 | `standard-image-pair.spec.ts` | `@cell:IMG-01`/`@cell:IMG-05` (`amd64`) and `@cell:IMG-02`/`@cell:IMG-06` (`arm64`) spec for standard n8n with the standard task runner |
 | `task-runner-distroless.spec.ts` | `@cell:IMG-07` spec for standard n8n with the distroless task runner |
 | `cloud-image-pair.spec.ts` | `@cell:CRT-01` (`amd64`) and `@cell:CRT-01`/`@cell:IMG-04`/`@cell:IMG-08` (`arm64`) spec for `-pc` n8n with the distroless task runner |
 | `cloud-launch-settings.spec.ts` | `@cell:CRT-02` spec for Cloud container launch settings (`1000:1000`, `/usr/local/bin/node`, `/usr/local/bin/n8n`, `NODE_PATH`) |
+| `cloud-hooks.spec.ts` | `@cell:CRT-03` spec for Cloud deployment mode (`N8N_DEPLOYMENT_TYPE=cloud`) and external hooks (`EXTERNAL_HOOK_FILES`) |
 | `cloud-memory-limits.spec.ts` | `@cell:CRT-04` spec for Cloud starter memory limits (768 MiB RAM, no swap, 0.5 CPU) under a large-payload workflow |
 | `redis-7.spec.ts` | `@cell:DEP-05` spec for queue mode against pinned Redis 7 |
 | `valkey.spec.ts` | `@cell:DEP-06` spec for queue mode against pinned Valkey |

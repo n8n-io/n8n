@@ -65,15 +65,27 @@ export function plannedChanges(plan: PackageImportPlan): Map<string, PlannedChan
 		}
 	}
 	for (const { project, plan: scope } of plan.scopes) {
-		for (const sourceId of scope.credentialPlan.successes.keys()) {
+		const { selected } = scope.credentialPlan;
+		for (const sourceId of [...scope.credentialPlan.successes.keys(), ...selected.unchanged]) {
 			changes.set(resourceKey('credential', sourceId), { change: 'unchanged' });
 		}
 		// Apply writes the branch name and expression values to a credential that the project owns.
-		for (const { sourceId, targetName, name } of scope.credentialPlan.updates) {
+		for (const { sourceId, targetName, name } of [
+			...scope.credentialPlan.updates,
+			...selected.updates,
+		]) {
 			changes.set(resourceKey('credential', sourceId), {
 				change: 'modified',
 				...(targetName !== name ? { previousName: targetName } : {}),
 			});
+		}
+		// Listed as `added`, but Apply blocks until the user creates it on the bindings screen.
+		for (const sourceId of selected.missing) {
+			changes.set(resourceKey('credential', sourceId), { change: 'added' });
+		}
+		// Apply cannot update a credential that the user may not change, so it stays as it is.
+		for (const { sourceId } of scope.credentialPlan.forbidden) {
+			changes.set(resourceKey('credential', sourceId), { change: 'unchanged' });
 		}
 		for (const { reason, sourceId } of scope.credentialPlan.failures) {
 			if (reason === 'access-required' || reason === 'incompatible-usage-scope') {
@@ -173,6 +185,12 @@ export function toPreviewCheck(input: ApplyCheckInput): PromotionPreviewCheck {
 			projectOf,
 		);
 
+	const unusableWorkflows = missingWorkflowDependencies({
+		references: input.workflows,
+		inventory,
+		facts: input.dependencies,
+		projectOf,
+	});
 	const result: PromotionApplyCheck = {
 		missingProjects: plan.projectPlan.items
 			.filter(({ action }) => action === 'create')
@@ -194,13 +212,7 @@ export function toPreviewCheck(input: ApplyCheckInput): PromotionPreviewCheck {
 		accessRequirements: [],
 		conflicts: [],
 		warnings: [],
-		missingDependencies: missingWorkflowDependencies({
-			references: input.workflows,
-			inventory,
-			manifest: plan.manifest,
-			facts: input.dependencies,
-			projectOf,
-		}),
+		missingDependencies: unusableWorkflows,
 	};
 
 	const handled = new Set<BlockingIssue>();
@@ -250,6 +262,42 @@ export function toPreviewCheck(input: ApplyCheckInput): PromotionPreviewCheck {
 		movedWorkflows: moves.workflows,
 		movedFolders: moves.folders,
 	};
+}
+
+/** What the caller of an Apply accepts. One confirmation does not include the other. */
+export type ApplyConfirmations = {
+	/** Continue past a `destructive-change` or `project-deletion` conflict. */
+	destructiveChanges: boolean;
+	/** Continue without the missing dependencies that do not stop the Apply. */
+	missingDependencies: boolean;
+};
+
+function isConfirmableConflict(code: PromotionBindingConflict['code']): boolean {
+	return code === 'destructive-change' || code === 'project-deletion';
+}
+
+/**
+ * Whether the Apply stops on the check. A missing dependency with `blocking: false` stops it
+ * until the caller confirms the list. A warning never stops it.
+ */
+export function stopsApply(check: PromotionApplyCheck, confirmations: ApplyConfirmations): boolean {
+	const conflicts = confirmations.destructiveChanges
+		? check.conflicts.filter(({ code }) => !isConfirmableConflict(code))
+		: check.conflicts;
+	return (
+		check.missingBindings.length > 0 ||
+		check.accessRequirements.length > 0 ||
+		conflicts.length > 0 ||
+		check.missingDependencies.some(({ blocking }) => blocking || !confirmations.missingDependencies)
+	);
+}
+
+/** The credentials that an Apply leaves unresolved: the missing dependencies that do not stop it. */
+export function credentialsLeftUnresolved(check: PromotionApplyCheck): string[] {
+	const ids = check.missingDependencies.flatMap(({ kind, blocking, id }) =>
+		kind === 'credential' && !blocking && id !== undefined ? id : [],
+	);
+	return [...new Set(ids)].sort(compare);
 }
 
 /** Names a blocking issue of the plan. A project-wide issue names `projectId` by default. */
@@ -323,7 +371,17 @@ function describeIssue(
 			);
 		case 'workflow-conflict':
 		case 'workflow-archive-forbidden':
+		case 'workflow-write-forbidden':
 			return workflowConflict('workflow-forbidden', issue.type, ofWorkflow(issue.sourceWorkflowId));
+		case 'folder-write-forbidden':
+			return {
+				kind: 'folder',
+				code: 'folder-forbidden',
+				id: issue.sourceFolderId,
+				name: issue.name,
+				reason: issue.action,
+				consumers: consumersOfIds(issue.usedBy),
+			};
 		case 'credential-update-forbidden':
 			return workflowConflict('workflow-forbidden', issue.type, consumersOfIds(issue.usedBy));
 		case 'credential-policy-violation':
@@ -408,13 +466,18 @@ function addCredentialRules(
 	);
 	const files = new Map(inventory.credentials.map((file) => [file.credential.id, file]));
 	const workflowsById = new Map(inventory.workflows.map((workflow) => [workflow.id, workflow]));
+	// A workflow file holds no credential name. A credential without a file takes its name on this
+	// instance when the user can read it, and its id otherwise.
+	const nameOf = (sourceId: string, { file }: CredentialReference) =>
+		file?.credential.name ?? dependencies.credentialNames.get(sourceId) ?? sourceId;
 
 	for (const reference of credentials) {
-		const { sourceId, name, expectedTypes, file, workflows } = reference;
+		const { sourceId, expectedTypes, file, workflows } = reference;
 		const conflict = {
 			kind: 'credential' as const,
 			sourceId,
-			name,
+			// A reference without an id has no file and no requirement row.
+			name: sourceId === null ? (reference.name ?? '') : nameOf(sourceId, reference),
 			expectedTypes,
 			consumers: consumersOf(workflows, projectOf),
 			...(file ? { filePath: file.path } : {}),
@@ -431,27 +494,22 @@ function addCredentialRules(
 	type Binding = { reference: CredentialReference; consumers: PromotionBindingConsumer[] };
 	const missing = new Map<string, Binding & { file: InventoryCredential; projectId: string }>();
 	const access = new Map<string, Binding>();
-	// A workflow file holds no credential name, so a credential without a file takes the name of
-	// its requirement row.
-	const rowNames = new Map(
-		(plan.manifest.requirements?.credentials ?? []).map(({ id, name }) => [id, name ?? id]),
-	);
 	// The list names a credential once for each reason, also when two projects raise the issue.
 	const listed = new Map<string, PromotionMissingDependency>();
 	const list = (
 		sourceId: string,
 		{ reference, consumers }: Binding,
 		reason: PromotionMissingDependencyReason,
-		accessible = true,
+		{ accessible = true, blocking = true } = {},
 	) => {
 		const key = JSON.stringify([sourceId, reason]);
 		listed.set(key, {
 			kind: 'credential',
 			id: sourceId,
-			name: reference.file ? reference.name : (rowNames.get(sourceId) ?? sourceId),
+			name: nameOf(sourceId, reference),
 			credentialType: reference.expectedTypes[0],
 			...placementOf(reason, accessible),
-			blocking: true,
+			blocking,
 			consumers: mergeConsumers(listed.get(key)?.consumers, consumers),
 		});
 	};
@@ -467,12 +525,13 @@ function addCredentialRules(
 		const conflict = (issue: (typeof issues)[number]) => ({
 			kind: 'credential' as const,
 			sourceId,
-			name: reference.name,
+			name: nameOf(sourceId, reference),
 			expectedTypes: reference.expectedTypes,
 			consumers: consumersOfIds(issue.usedBy),
 			...(file ? { filePath: file.path } : {}),
 			referenceFiles: referenceFiles(usedWorkflows(issue.usedBy)),
 		});
+		const usageScope = dependencies.unusableCredentials.get(sourceId);
 		for (const issue of issues) {
 			const consumers = consumersOfIds(issue.usedBy);
 			if (consumers.length === 0) continue;
@@ -499,9 +558,22 @@ function addCredentialRules(
 					reference,
 					consumers: mergeConsumers(access.get(sourceId)?.consumers, consumers),
 				});
+			} else if (usageScope !== undefined) {
+				// The import gives the reason only to a user who can read all credentials. The
+				// credential exists here, so the Apply cannot leave the reference as it is.
+				list(
+					sourceId,
+					{ reference, consumers },
+					usageScope === 'project' ? 'not-shared' : 'incompatible-usage-scope',
+					{ accessible: false },
+				);
 			} else if (!file || file.projectId === null) {
-				// Nobody can create a credential that has no owner project on the branch.
-				list(sourceId, { reference, consumers }, 'not-on-branch', false);
+				// Nobody can create a credential that has no owner project on the branch, so the
+				// Apply continues without it when the user confirms.
+				list(sourceId, { reference, consumers }, 'not-on-branch', {
+					accessible: false,
+					blocking: false,
+				});
 			} else {
 				missing.set(sourceId, {
 					reference,
@@ -513,31 +585,60 @@ function addCredentialRules(
 		}
 	}
 
+	// A selected credential that no workflow uses has no consumer. Its file's project owns it.
+	for (const [sourceId, issues] of issuesById) {
+		const file = files.get(sourceId);
+		if (missing.has(sourceId) || !file?.projectId) continue;
+		const own = issues.filter(
+			({ kind, reason, usedBy }) =>
+				kind === 'not_found' && reason === 'not-on-instance' && usedBy.length === 0,
+		);
+		if (own.length === 0) continue;
+		for (const issue of own) handled.add(issue);
+		missing.set(sourceId, {
+			reference: {
+				sourceId,
+				name: file.credential.name,
+				expectedTypes: [file.credential.type],
+				file,
+				workflows: [],
+			},
+			file,
+			projectId: file.projectId,
+			consumers: [],
+		});
+	}
+
 	for (const [sourceId, { reference, consumers }] of access) {
-		const { name, expectedTypes } = reference;
+		const { expectedTypes } = reference;
 		result.accessRequirements.push({
 			kind: 'credential',
 			code: 'access-required',
 			sourceId,
-			name,
+			name: nameOf(sourceId, reference),
 			credentialType: expectedTypes[0],
 			consumers,
 		});
 		list(sourceId, { reference, consumers }, 'not-shared');
 	}
 	for (const [sourceId, { reference, file, projectId, consumers }] of missing) {
-		const { name, expectedTypes } = reference;
+		const { expectedTypes } = reference;
 		const canCreate =
 			consumers.some(({ project }) => project.id === projectId) ||
 			dependencies.credentialProjectIds.has(projectId);
-		list(sourceId, { reference, consumers }, 'not-on-instance', canCreate);
+		// A user who can create the credential must create it. Apply never creates a credential
+		// of another project, so it continues without the others when the user confirms.
+		list(sourceId, { reference, consumers }, 'not-on-instance', {
+			accessible: canCreate,
+			blocking: canCreate,
+		});
 		// The binding names the owner project and holds the expressions of the credential, so only
 		// a user who can create the credential there gets it.
 		if (!canCreate) continue;
 		result.missingBindings.push({
 			kind: 'credential',
 			sourceId,
-			name,
+			name: nameOf(sourceId, reference),
 			credentialType: expectedTypes[0],
 			consumers,
 			ownerProject: projectOf(projectId),

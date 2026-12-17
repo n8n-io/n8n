@@ -1,3 +1,9 @@
+import {
+	DEFAULT_WORKFLOW_LIST_SORT_FIELD,
+	DEFAULT_WORKFLOW_LIST_SORT_ORDER,
+	type WorkflowListSortField,
+	type WorkflowListSortOrder,
+} from '@n8n/api-types';
 import { RoleService } from '@n8n/backend-services';
 import type {
 	SharedWorkflow,
@@ -25,12 +31,14 @@ export type FindWorkflowsForUserOptions = {
 	filters?: {
 		name?: string;
 		active?: boolean;
+		isArchived?: boolean;
 		tagNames?: string[];
 		folderId?: string;
 		projectId?: string;
 	};
 	offset?: number;
 	limit?: number;
+	sortBy?: `${WorkflowListSortField}:${WorkflowListSortOrder}`;
 	includePinnedData?: boolean;
 	includeTags?: boolean;
 	includeProjects?: boolean;
@@ -443,13 +451,14 @@ export class WorkflowFinderService {
 			filters = {},
 			offset = 0,
 			limit,
+			sortBy = `${DEFAULT_WORKFLOW_LIST_SORT_FIELD}:${DEFAULT_WORKFLOW_LIST_SORT_ORDER}`,
 			includePinnedData = false,
 			includeTags = false,
 			includeProjects = false,
 			includeActiveVersion = false,
 			includeParentFolder = false,
 		} = options;
-		const { name, active, tagNames, folderId, projectId } = filters;
+		const { name, active, isArchived, tagNames, folderId, projectId } = filters;
 
 		const [projectRoles, workflowRoles] = await Promise.all([
 			this.roleService.rolesWithScope('project', scopes),
@@ -483,6 +492,9 @@ export class WorkflowFinderService {
 			...(includeParentFolder && { parentFolder: true }),
 		};
 
+		// A page query rejects ORDER BY on a column it does not select.
+		select[sortBy.slice(0, sortBy.indexOf(':'))] = true;
+
 		const { workflows, count } = await this.workflowRepository.getManyAndCountWithSharingSubquery(
 			user,
 			{ scopes, projectRoles, workflowRoles },
@@ -490,12 +502,13 @@ export class WorkflowFinderService {
 				filter: {
 					...(name !== undefined && { name }),
 					...(active !== undefined && { active }),
+					...(isArchived !== undefined && { isArchived }),
 					...(tagNames?.length && { tags: tagNames }),
 					...(projectId && { projectId }),
 					...(parentFolderIds && { parentFolderIds }),
 				},
 				select,
-				sortBy: 'id:asc',
+				sortBy,
 				...(limit !== undefined && { skip: offset, take: limit }),
 			},
 			{

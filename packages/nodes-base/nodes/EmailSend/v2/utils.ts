@@ -1,8 +1,10 @@
+import { egressFilteredGetSocket } from '@n8n/backend-network/smtp';
 import type {
 	IDataObject,
 	ICredentialsDecrypted,
 	ICredentialTestFunctions,
 	INodeCredentialTestResult,
+	NodeEgressFilter,
 } from 'n8n-workflow';
 import { createTransport } from 'nodemailer';
 import type SMTPTransport from 'nodemailer/lib/smtp-transport';
@@ -17,11 +19,16 @@ export type EmailSendOptions = {
 	replyTo?: string;
 };
 
-export function configureTransport(credentials: IDataObject, options: EmailSendOptions) {
+export function configureTransport(
+	credentials: IDataObject,
+	options: EmailSendOptions,
+	egressFilter: NodeEgressFilter,
+) {
 	const connectionOptions: SMTPTransport.Options = {
 		host: credentials.host as string,
 		port: credentials.port as number,
 		secure: credentials.secure as boolean,
+		getSocket: egressFilteredGetSocket(egressFilter),
 	};
 
 	if (credentials.secure === false) {
@@ -56,7 +63,7 @@ export async function smtpConnectionTest(
 	credential: ICredentialsDecrypted,
 ): Promise<INodeCredentialTestResult> {
 	const credentials = credential.data!;
-	const transporter = configureTransport(credentials, {});
+	const transporter = configureTransport(credentials, {}, this.helpers.getSecureEgressFilter());
 	try {
 		await transporter.verify();
 		return {

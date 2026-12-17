@@ -813,7 +813,11 @@ describe('SkillRepository', () => {
 			const id = await createSkill();
 			const v1 = await latestVersionId(id);
 
-			const found = await skills.findVersionsByIds([v1, randomUUID()]);
+			const unknown = Array.from(
+				{ length: 33_000 },
+				(_, i) => `00000000-0000-4000-8000-${i.toString().padStart(12, '0')}`,
+			);
+			const found = await skills.findVersionsByIds([v1, ...unknown, v1]);
 
 			expect([...found.keys()]).toEqual([v1]);
 			expect(found.get(v1)?.skill.id).toBe(id);

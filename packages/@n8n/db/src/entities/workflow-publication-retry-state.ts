@@ -21,6 +21,14 @@ export class WorkflowPublicationRetryState extends WithTimestamps {
 	@Column({ type: 'integer', nullable: true })
 	retryDelaySeconds: number | null;
 
+	/**
+	 * Whether a user publish or unpublish of `targetVersionId` failed. The retry
+	 * that applies it then fires the publication lifecycle hooks. A note for
+	 * another target starts as `false`.
+	 */
+	@Column({ type: 'boolean', default: false })
+	fromUserRequest: boolean;
+
 	@ManyToOne('WorkflowEntity', { onDelete: 'CASCADE' })
 	@JoinColumn({ name: 'workflowId' })
 	workflow: Relation<WorkflowEntity>;

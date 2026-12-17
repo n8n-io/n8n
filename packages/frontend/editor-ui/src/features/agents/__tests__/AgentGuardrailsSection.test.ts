@@ -22,6 +22,8 @@ vi.mock('@n8n/i18n', () => ({
 			const copy: Record<string, string> = {
 				'agents.builder.guardrails.add': 'Add guardrail',
 				'agents.builder.guardrails.chip.allTools': 'All tools',
+				'agents.builder.guardrails.chip.toolCount': '{count} tool | {count} tools',
+				'agents.builder.guardrails.chip.model': 'Model',
 				'agents.builder.guardrails.kind.keywords': 'Blocked keywords',
 				'agents.builder.guardrails.kind.jailbreak': 'Jailbreak detection',
 				'agents.builder.guardrails.kind.nsfw': 'NSFW detection',
@@ -29,6 +31,8 @@ vi.mock('@n8n/i18n', () => ({
 				'agents.builder.guardrails.kind.secretKeys': 'Secret keys',
 				'agents.builder.guardrails.kind.topicalAlignment': 'Topical alignment',
 				'agents.builder.guardrails.kind.urls': 'URL control',
+				'agents.builder.guardrails.section.tools': 'Tool guardrails',
+				'agents.builder.guardrails.section.model': 'Model guardrails',
 			};
 			const template = copy[key] ?? key;
 			const values = options?.interpolate ?? {};
@@ -68,6 +72,8 @@ vi.mock('../components/AgentGuardrailModal.vue', () => ({
 			'approvalContext',
 			'projectId',
 			'disabled',
+			'target',
+			'existingIds',
 		],
 		emits: ['update:open', 'save', 'remove'],
 		template: '<div data-testid="agent-guardrail-modal-stub" />',
@@ -165,6 +171,34 @@ function config(
 	} as AgentJsonConfig;
 }
 
+/** Config with both tool and model guardrails. */
+function configWithModel(
+	tools: Array<Record<string, unknown>>,
+	main: Array<Record<string, unknown>>,
+): AgentJsonConfig {
+	return {
+		name: 'Agent',
+		model: 'openai/gpt-4o-mini',
+		instructions: 'You are a test agent',
+		config: {
+			guardrails: {
+				budget: { enabled: true, monthlyBudgetUsd: 100 },
+				tools,
+				main,
+			},
+		},
+	} as AgentJsonConfig;
+}
+
+const MODEL_GUARDRAIL = {
+	kind: 'keywords',
+	id: 'model-secrets',
+	name: 'Block secrets in prompt',
+	stage: 'before',
+	response: 'redact',
+	keywords: ['secret'],
+} as const;
+
 /** Every mounted section, so the portaled add menus tear down between tests. */
 const mountedSections: Array<ReturnType<typeof mount>> = [];
 
@@ -175,6 +209,7 @@ function mountSection(
 		disabled: boolean;
 		validationIssues: AgentConfigValidationIssue[];
 		approvalContext: AgentHitlContext;
+		toolGuardrailsEnabled: boolean;
 	}> = {},
 	approval?: string,
 ) {
@@ -232,6 +267,34 @@ afterEach(() => {
 });
 
 describe('AgentGuardrailsSection', () => {
+	it('hides the tool-guardrails disclosure while the approvals module is off, and keeps the budget panel', () => {
+		const wrapper = mountSection({ toolGuardrailsEnabled: false });
+
+		expect(wrapper.find('[data-testid="agent-guardrails-disclosure"]').exists()).toBe(false);
+		expect(wrapper.find('[data-testid="agent-guardrails-add"]').exists()).toBe(false);
+		expect(wrapper.find('[data-testid="agent-guardrails-chip"]').exists()).toBe(false);
+		// The budget guardrail stays available without the approvals module.
+		expect(wrapper.find('[data-testid="agent-budget-panel-stub"]').exists()).toBe(true);
+	});
+
+	it('warns that saved guardrails do not run while human review is off', () => {
+		const wrapper = mountSection({ toolGuardrailsEnabled: false });
+
+		const warning = wrapper.find('[data-testid="agent-guardrails-review-disabled"]');
+		expect(warning.exists()).toBe(true);
+		expect(warning.text()).toContain('agents.builder.guardrails.reviewDisabled');
+	});
+
+	it('shows no warning without saved guardrails or while human review is on', () => {
+		const noGuardrails = mountSection({ toolGuardrailsEnabled: false, config: config([]) });
+		const enabled = mountSection({ toolGuardrailsEnabled: true });
+
+		expect(noGuardrails.find('[data-testid="agent-guardrails-review-disabled"]').exists()).toBe(
+			false,
+		);
+		expect(enabled.find('[data-testid="agent-guardrails-review-disabled"]').exists()).toBe(false);
+	});
+
 	it('renders one chip per configured guardrail with covered-tool icons', () => {
 		const wrapper = mountSection();
 
@@ -410,7 +473,7 @@ describe('AgentGuardrailsSection', () => {
 
 		await wrapper.findAll('[data-testid="agent-guardrails-chip"]')[0].trigger('click');
 		const replacement = { ...KEYWORDS_GUARDRAIL, keywords: ['secret', 'token'] };
-		wrapper.getComponent({ name: 'AgentGuardrailModal' }).vm.$emit('save', replacement);
+		wrapper.getComponent({ name: 'AgentGuardrailModal' }).vm.$emit('save', { tool: replacement });
 
 		const updates = wrapper.emitted('update:config')?.[0]?.[0] as AgentJsonConfig;
 		expect(updates.config?.guardrails?.tools).toEqual([replacement, PII_GUARDRAIL]);
@@ -422,7 +485,7 @@ describe('AgentGuardrailsSection', () => {
 		await openAddMenu(wrapper);
 		await pickKind('urls');
 		const created = { kind: 'urls', id: 'urls-1', stage: 'before' };
-		wrapper.getComponent({ name: 'AgentGuardrailModal' }).vm.$emit('save', created);
+		wrapper.getComponent({ name: 'AgentGuardrailModal' }).vm.$emit('save', { tool: created });
 
 		const updates = wrapper.emitted('update:config')?.[0]?.[0] as AgentJsonConfig;
 		expect(updates.config?.guardrails?.tools).toEqual([KEYWORDS_GUARDRAIL, PII_GUARDRAIL, created]);
@@ -512,5 +575,129 @@ describe('AgentGuardrailsSection', () => {
 		expect(wrapper.getComponent({ name: 'AgentGuardrailModal' }).props('open')).toBe(false);
 
 		expect(wrapper.getComponent({ name: 'AgentBudgetPanel' }).props('disabled')).toBe(true);
+	});
+
+	describe('model guardrails group', () => {
+		it('renders tool and model guardrails in one chip group', () => {
+			const wrapper = mountSection({
+				config: configWithModel([KEYWORDS_GUARDRAIL], [MODEL_GUARDRAIL]),
+			});
+
+			expect(wrapper.find('[data-testid="agent-guardrails-chips"]').exists()).toBe(true);
+			expect(wrapper.findAll('[data-testid="agent-guardrails-chip"]')).toHaveLength(1);
+			expect(wrapper.findAll('[data-testid="agent-model-guardrails-chip"]')).toHaveLength(1);
+		});
+
+		it('shows no model chips when an older config has no guardrails.main', () => {
+			const wrapper = mountSection({ config: config([KEYWORDS_GUARDRAIL]) });
+
+			expect(wrapper.find('[data-testid="agent-guardrails-chips"]').exists()).toBe(true);
+			expect(wrapper.findAll('[data-testid="agent-guardrails-chip"]')).toHaveLength(1);
+			expect(wrapper.findAll('[data-testid="agent-model-guardrails-chip"]')).toHaveLength(0);
+		});
+
+		it('renders one chip per model guardrail with a Model tag', () => {
+			const wrapper = mountSection({
+				config: configWithModel([], [MODEL_GUARDRAIL]),
+			});
+
+			const chips = wrapper.findAll('[data-testid="agent-model-guardrails-chip"]');
+			expect(chips).toHaveLength(1);
+			expect(chips[0].text()).toContain('Block secrets in prompt');
+			expect(chips[0].text()).toContain('Model');
+		});
+
+		it('opens the modal with target model on model chip click', async () => {
+			const wrapper = mountSection({
+				config: configWithModel([KEYWORDS_GUARDRAIL], [MODEL_GUARDRAIL]),
+			});
+
+			await wrapper.get('[data-testid="agent-model-guardrails-chip"]').trigger('click');
+
+			const modal = wrapper.getComponent({ name: 'AgentGuardrailModal' });
+			expect(modal.props('open')).toBe(true);
+			expect(modal.props('target')).toBe('model');
+			expect(modal.props('guardrail')).toEqual(MODEL_GUARDRAIL);
+		});
+
+		it('opens the modal with target tool on tool chip click', async () => {
+			const wrapper = mountSection({
+				config: configWithModel([KEYWORDS_GUARDRAIL], [MODEL_GUARDRAIL]),
+			});
+
+			await wrapper.get('[data-testid="agent-guardrails-chip"]').trigger('click');
+
+			const modal = wrapper.getComponent({ name: 'AgentGuardrailModal' });
+			expect(modal.props('open')).toBe(true);
+			expect(modal.props('target')).toBe('tool');
+		});
+
+		it('appends a new model guardrail when the modal saves with target model', async () => {
+			const wrapper = mountSection({
+				config: configWithModel([KEYWORDS_GUARDRAIL], [MODEL_GUARDRAIL]),
+			});
+
+			const created = { kind: 'jailbreak', id: 'jb-1', stage: 'after', threshold: 0.8 };
+			wrapper.getComponent({ name: 'AgentGuardrailModal' }).vm.$emit('save', { model: created });
+
+			const updates = wrapper.emitted('update:config')?.[0]?.[0] as AgentJsonConfig;
+			expect(updates.config?.guardrails?.main).toEqual([MODEL_GUARDRAIL, created]);
+			// The tool array stays unchanged.
+			expect(updates.config?.guardrails?.tools).toEqual([KEYWORDS_GUARDRAIL]);
+		});
+
+		it('replaces the edited model guardrail by id on modal save', async () => {
+			const wrapper = mountSection({
+				config: configWithModel([KEYWORDS_GUARDRAIL], [MODEL_GUARDRAIL]),
+			});
+
+			await wrapper.get('[data-testid="agent-model-guardrails-chip"]').trigger('click');
+			const replacement = { ...MODEL_GUARDRAIL, keywords: ['secret', 'token'] };
+			wrapper
+				.getComponent({ name: 'AgentGuardrailModal' })
+				.vm.$emit('save', { model: replacement });
+
+			const updates = wrapper.emitted('update:config')?.[0]?.[0] as AgentJsonConfig;
+			expect(updates.config?.guardrails?.main).toEqual([replacement]);
+		});
+
+		it('removes a model guardrail through the chip context menu', async () => {
+			const wrapper = mountSection({
+				config: configWithModel([KEYWORDS_GUARDRAIL], [MODEL_GUARDRAIL]),
+			});
+
+			// The model chip's context menu remove button is the second remove
+			// button: the first is for the tool chip, the second for the model chip.
+			const removeButtons = wrapper.findAll('[data-testid="agent-guardrails-chip-remove"]');
+			await removeButtons[1].trigger('click');
+
+			const updates = wrapper.emitted('update:config')?.[0]?.[0] as AgentJsonConfig;
+			expect(updates.config?.guardrails?.main).toEqual([]);
+			expect(updates.config?.guardrails?.tools).toEqual([KEYWORDS_GUARDRAIL]);
+		});
+
+		it('writes tool and model guardrails from one save', () => {
+			const wrapper = mountSection({
+				config: configWithModel([KEYWORDS_GUARDRAIL], [MODEL_GUARDRAIL]),
+			});
+
+			const tool = { kind: 'urls' as const, id: 'urls-1', stage: 'before' as const };
+			const model = { kind: 'urls' as const, id: 'urls-2', stage: 'after' as const };
+			wrapper.getComponent({ name: 'AgentGuardrailModal' }).vm.$emit('save', { tool, model });
+
+			const updates = wrapper.emitted('update:config')?.[0]?.[0] as AgentJsonConfig;
+			expect(updates.config?.guardrails?.tools).toEqual([KEYWORDS_GUARDRAIL, tool]);
+			expect(updates.config?.guardrails?.main).toEqual([MODEL_GUARDRAIL, model]);
+			expect(wrapper.emitted('update:config')).toHaveLength(1);
+		});
+
+		it('passes the combined existing ids to the modal', () => {
+			const wrapper = mountSection({
+				config: configWithModel([KEYWORDS_GUARDRAIL], [MODEL_GUARDRAIL]),
+			});
+
+			const modal = wrapper.getComponent({ name: 'AgentGuardrailModal' });
+			expect(modal.props('existingIds')).toEqual(['keywords-all', 'model-secrets']);
+		});
 	});
 });

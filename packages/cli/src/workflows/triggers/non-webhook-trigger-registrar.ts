@@ -74,6 +74,11 @@ export class NonWebhookTriggerRegistrar {
 		return this.activeWorkflowTriggers.getRegisteredTriggerNodeIds(workflowId);
 	}
 
+	/** Makes `workflow` save static data from the same object as the triggers already registered for it. */
+	shareStaticData(workflow: Workflow, nodeIdsToStart: ReadonlySet<INode['id']>) {
+		this.activeWorkflowTriggers.shareStaticData(workflow, nodeIdsToStart);
+	}
+
 	/**
 	 * Build reusable trigger and poll execution functions for one activation.
 	 */

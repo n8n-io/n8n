@@ -1,6 +1,6 @@
 ---
 title: Authentication
-last_reviewed: 2026-11-20
+last_reviewed: 2026-12-03
 contact: guillaumejacquart
 ---
 

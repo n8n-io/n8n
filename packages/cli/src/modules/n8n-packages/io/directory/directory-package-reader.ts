@@ -5,7 +5,6 @@ import path from 'node:path';
 
 import { BadRequestError } from '@n8n/errors';
 
-import type { PackageManifest } from '../../spec/manifest.schema';
 import type { PackageReader } from '../package-reader';
 
 const MANIFEST_PATH = 'manifest.json';
@@ -24,7 +23,7 @@ export class DirectoryPackageReader implements PackageReader {
 		private readonly limits: DirectoryReaderLimits,
 	) {}
 
-	async readManifest(): Promise<PackageManifest> {
+	async readManifest(): Promise<unknown> {
 		let raw: Buffer;
 		try {
 			raw = await this.readWithinBase(MANIFEST_PATH);
@@ -32,7 +31,7 @@ export class DirectoryPackageReader implements PackageReader {
 			throw new BadRequestError('Package is missing manifest.json');
 		}
 		try {
-			return jsonParse<PackageManifest>(raw.toString('utf-8'));
+			return jsonParse<unknown>(raw.toString('utf-8'));
 		} catch {
 			throw new BadRequestError('Package manifest is not valid JSON');
 		}

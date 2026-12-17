@@ -1,4 +1,5 @@
 import type { AgentPlanService } from '../agent-plan.service';
+import type { AgentTaskService } from '../agent-task.service';
 import { EventEmitter } from 'node:events';
 import { PassThrough, Readable } from 'node:stream';
 import type { SerializableAgentState } from '@n8n/agents';
@@ -116,11 +117,13 @@ function makeController() {
 	const goalBasedTelemetry = mock<AgentGoalBasedTelemetryService>();
 	goalBasedTelemetry.isEnabled.mockReturnValue(true);
 	const agentTestScenariosService = mock<AgentTestScenariosService>();
+	const agentTaskService = mock<AgentTaskService>();
+	const agentTestChatService = mock<AgentTestChatService>();
 	const controller = new AgentChatController(
 		taskCancellation,
 		agentExecutionOrchestratorService,
 		agentTestRunService,
-		mock<AgentTestChatService>(),
+		agentTestChatService,
 		checkpointStorage,
 		mock<CredentialsService>(),
 		agentsService as unknown as AgentsService,
@@ -133,11 +136,14 @@ function makeController() {
 		plans,
 		goalBasedTelemetry,
 		agentTestScenariosService,
+		agentTaskService,
 	);
 
 	return {
 		plans,
+		agentTestChatService,
 		agentTestScenariosService,
+		agentTaskService,
 		taskCancellation,
 		controller,
 		agentsConfig,
@@ -250,9 +256,11 @@ describe('AgentChatController route access scopes', () => {
 describe('AgentChatController.generateTestScenarios', () => {
 	it('delegates to AgentTestScenariosService with params, user, and payload', async () => {
 		const { controller, agentTestScenariosService } = makeController();
-		agentTestScenariosService.generateTestScenarios.mockResolvedValue({
-			scenarios: ['Scenario A', 'Scenario B'],
-		});
+		const scenarios = [
+			{ prompt: 'Scenario A', source: { type: 'chat' as const } },
+			{ prompt: 'Scenario B', source: { type: 'chat' as const } },
+		];
+		agentTestScenariosService.generateTestScenarios.mockResolvedValue({ scenarios });
 
 		const result = await controller.generateTestScenarios(
 			{
@@ -263,7 +271,7 @@ describe('AgentChatController.generateTestScenarios', () => {
 			{ previousScenarios: ['Old scenario'] },
 		);
 
-		expect(result).toEqual({ scenarios: ['Scenario A', 'Scenario B'] });
+		expect(result).toEqual({ scenarios });
 		expect(agentTestScenariosService.generateTestScenarios).toHaveBeenCalledWith(
 			{ id: 'user-1' },
 			'project-1',
@@ -625,6 +633,7 @@ describe('AgentChatController session files', () => {
 				agentId: 'agent-1',
 				accessScope: 'project',
 				ownerId: null,
+				testTaskId: null,
 			}),
 		);
 		checkpointStorage.findSuspendedForThread.mockResolvedValue(
@@ -772,6 +781,95 @@ describe('AgentChatController chat message history', () => {
 		expect(checkpointStorage.findSuspendedForThread).not.toHaveBeenCalled();
 	});
 
+	it('reports the task that a schedule test session tests', async () => {
+		const { controller, agentsService, agentExecutionService } = makeController();
+		agentsService.findById.mockResolvedValue({ id: 'agent-1' } as never);
+		agentsService.getConversationHistory.mockResolvedValue({
+			messages: [],
+			activeExecutionId: null,
+		});
+		agentExecutionService.findThreadById.mockResolvedValue(
+			mock<AgentExecutionThread>({
+				projectId: 'project-1',
+				agentId: 'agent-1',
+				accessScope: 'user',
+				ownerId: 'user-1',
+				testTaskId: 'task-1',
+			}),
+		);
+		agentExecutionService.canUseDraftThread.mockResolvedValue(true);
+
+		const result = await controller.getChatMessages(
+			{
+				user: { id: 'user-1' },
+				params: { projectId: 'project-1', agentId: 'agent-1', threadId: 'thread-1' },
+			} as never,
+			mock<express.Response>(),
+		);
+
+		expect(result.testTaskId).toBe('task-1');
+	});
+
+	it.each([
+		{ testChat: true, testChatSimulator: { simulator: 'gym' as const }, simulator: 'gym' },
+		{
+			testChat: true,
+			testChatSimulator: { simulator: 'llm-mock' as const },
+			simulator: 'llm-mock',
+		},
+		{ testChat: true, testChatSimulator: null, simulator: undefined },
+		{ testChat: false, testChatSimulator: null, simulator: undefined },
+	])(
+		'reports the simulator $simulator of a chat with testChat $testChat',
+		async ({ testChat, testChatSimulator, simulator }) => {
+			const { controller, agentsService, agentExecutionService } = makeController();
+			agentsService.findById.mockResolvedValue({ id: 'agent-1' } as never);
+			agentsService.getConversationHistory.mockResolvedValue({
+				messages: [],
+				activeExecutionId: null,
+			});
+			agentExecutionService.findThreadById.mockResolvedValue(
+				mock<AgentExecutionThread>({
+					projectId: 'project-1',
+					agentId: 'agent-1',
+					accessScope: 'user',
+					ownerId: 'user-1',
+					testTaskId: null,
+					testChat,
+					testChatSimulator,
+				}),
+			);
+			agentExecutionService.canUseDraftThread.mockResolvedValue(true);
+
+			const result = await controller.getChatMessages(
+				{
+					user: { id: 'user-1' },
+					params: { projectId: 'project-1', agentId: 'agent-1', threadId: 'thread-1' },
+				} as never,
+				mock<express.Response>(),
+			);
+
+			expect(result.simulator).toBe(simulator);
+		},
+	);
+
+	it('reports the simulator of the current test chat with its messages', async () => {
+		const { controller, agentsService, agentExecutionService, agentTestChatService } =
+			makeController();
+		agentsService.findById.mockResolvedValue({ id: 'agent-1' } as never);
+		agentTestChatService.getTestChatMessages.mockResolvedValue([]);
+		agentExecutionService.findThreadById.mockResolvedValue(
+			mock<AgentExecutionThread>({ testChat: true, testChatSimulator: { simulator: 'gym' } }),
+		);
+
+		const result = await controller.getTestChatMessages({
+			user: { id: 'user-1' },
+			params: { projectId: 'project-1', agentId: 'agent-1' },
+		} as never);
+
+		expect(result.simulator).toBe('gym');
+	});
+
 	it('reads one page of turns when the query has a limit', async () => {
 		const { controller, agentsService } = makeController();
 		agentsService.findById.mockResolvedValue({ id: 'agent-1' } as never);
@@ -817,6 +915,7 @@ describe('AgentChatController chat message history', () => {
 					agentId: 'agent-1',
 					accessScope: 'project',
 					ownerId: null,
+					testTaskId: null,
 				}),
 			);
 			checkpointStorage.findSuspendedForThread.mockResolvedValue({
@@ -864,6 +963,7 @@ describe('AgentChatController chat message history', () => {
 				agentId: 'agent-1',
 				accessScope: 'project',
 				ownerId: null,
+				testTaskId: null,
 			}),
 		);
 		const request = {
@@ -1212,6 +1312,34 @@ describe('AgentChatController budget notice', () => {
 	});
 });
 
+describe('AgentChatController guardrail notice', () => {
+	it('emits a guardrail-notice event when the resumed preview run reports a failed review request', async () => {
+		const { controller, agentExecutionOrchestratorService } = makeController();
+		agentExecutionOrchestratorService.resumeForChat.mockImplementation(async function* (config) {
+			config.onGuardrailNotice?.({ code: 'guardrail.keywords.g1', reason: 'no_trigger' });
+			yield { type: 'finish', finishReason: 'stop' };
+		});
+
+		const writes: string[] = [];
+		await controller.chatResume(
+			{ params: { projectId: 'project-1' }, user: { id: 'user-1' } } as never,
+			makeSseResponse(writes),
+			'agent-1',
+			{ runId: 'run-1', toolCallId: 'tc-1', resumeData: { approved: true } } as never,
+		);
+
+		const events = writes
+			.filter((line) => line.startsWith('data: '))
+			.map((line) => JSON.parse(line.slice(6).trim()) as { type: string });
+		expect(events).toContainEqual({
+			type: 'guardrail-notice',
+			code: 'guardrail.keywords.g1',
+			outcome: 'approval-failed',
+			reason: 'no_trigger',
+		});
+	});
+});
+
 describe('AgentChatController execution cancellation', () => {
 	it.each([undefined, 'all', 'foreground'] as const)(
 		'forwards scope %s for the current preview execution',
@@ -1329,6 +1457,103 @@ describe('AgentChatController HITL cancellation', () => {
 	);
 });
 
+describe('AgentChatController task test turns', () => {
+	function readEvents(writes: string[]) {
+		return writes
+			.filter((line) => line.startsWith('data: '))
+			.map((line) => JSON.parse(line.slice(6).trim()) as { type: string; message?: string });
+	}
+
+	/** An accepted turn keeps its stream open, so the browser leaves once the turn is queued. */
+	async function sendUntilQueued(
+		controller: AgentChatController,
+		messageQueue: ReturnType<typeof makeController>['messageQueue'],
+		payload: Record<string, unknown>,
+	) {
+		const res = makeSseResponse([]);
+		const request = controller.chat(
+			{ params: { projectId: 'project-1' }, user: { id: 'user-1' } } as never,
+			res,
+			'agent-1',
+			payload as never,
+		);
+		await vi.waitFor(() => expect(messageQueue.enqueue).toHaveBeenCalled());
+		(res as unknown as EventEmitter).emit('close');
+		await request;
+	}
+
+	function prepareReady(agentTestRunService: AgentTestRunService) {
+		vi.spyOn(agentTestRunService, 'prepareDraftRun').mockResolvedValue({
+			status: 'ready',
+			sessionId: 'thread-1',
+			sessionMode: 'new',
+		});
+	}
+
+	it('queues the task message and the task id for a task test', async () => {
+		const { controller, agentTestRunService, agentTaskService, messageQueue } = makeController();
+		prepareReady(agentTestRunService);
+		agentTaskService.buildTaskTestMessage.mockResolvedValue(
+			'Summarize\n\nCurrent date and time: …',
+		);
+
+		await sendUntilQueued(controller, messageQueue, {
+			message: 'Summarize',
+			newSession: true,
+			testTaskId: 'task-1',
+		});
+
+		expect(agentTaskService.buildTaskTestMessage).toHaveBeenCalledWith(
+			'agent-1',
+			'task-1',
+			'Summarize',
+		);
+		expect(messageQueue.enqueue).toHaveBeenCalledWith(
+			expect.objectContaining({
+				payload: expect.objectContaining({
+					kind: 'preview',
+					message: 'Summarize\n\nCurrent date and time: …',
+					taskId: 'task-1',
+				}),
+			}),
+			expect.any(Function),
+		);
+	});
+
+	it('queues the message as typed without a task id', async () => {
+		const { controller, agentTestRunService, agentTaskService, messageQueue } = makeController();
+		prepareReady(agentTestRunService);
+
+		await sendUntilQueued(controller, messageQueue, { message: 'hi' });
+
+		expect(agentTaskService.buildTaskTestMessage).not.toHaveBeenCalled();
+		const [input] = messageQueue.enqueue.mock.calls[0];
+		expect(input.payload).toMatchObject({ message: 'hi' });
+		expect(input.payload).not.toHaveProperty('taskId');
+	});
+
+	it('rejects a task of another agent without queueing a turn', async () => {
+		const { controller, agentTestRunService, agentTaskService, messageQueue } = makeController();
+		prepareReady(agentTestRunService);
+		agentTaskService.buildTaskTestMessage.mockRejectedValue(
+			new NotFoundError('Task "task-9" not found'),
+		);
+		const writes: string[] = [];
+
+		await controller.chat(
+			{ params: { projectId: 'project-1' }, user: { id: 'user-1' } } as never,
+			makeSseResponse(writes),
+			'agent-1',
+			{ message: 'Summarize', newSession: true, testTaskId: 'task-9' } as never,
+		);
+
+		expect(messageQueue.enqueue).not.toHaveBeenCalled();
+		expect(readEvents(writes)).toContainEqual(
+			expect.objectContaining({ type: 'error', message: 'Task "task-9" not found' }),
+		);
+	});
+});
+
 describe('AgentChatController attachment cleanup on failed turns', () => {
 	const textAttachment = (fileName: string) => ({
 		fileName,
@@ -1366,7 +1591,7 @@ describe('AgentChatController attachment cleanup on failed turns', () => {
 	])('queues the chat mode with a preview message (mode: $mode)', async ({ mode, expected }) => {
 		const { controller, messageQueue } = makeController();
 		const { res } = makeCleanupSseResponse();
-		void controller.chat(
+		const request = controller.chat(
 			{ params: { projectId: 'project-1' }, user: { id: 'user-1' } } as never,
 			res,
 			'agent-1',
@@ -1383,6 +1608,7 @@ describe('AgentChatController attachment cleanup on failed turns', () => {
 		expect(payload).toMatchObject({ kind: 'preview', ...expected });
 		if (!mode) expect(payload).not.toHaveProperty('mode');
 		res.emit('close');
+		await request;
 	});
 
 	it('keeps accepted input and attachments when the waiting browser disconnects', async () => {

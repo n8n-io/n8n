@@ -1,5 +1,5 @@
-import type { McpServerToolField } from '@n8n/api-types';
-import type { User } from '@n8n/db';
+import type { CustomMcpWorkflowTriggerKind, McpServerToolField } from '@n8n/api-types';
+import type { OperationContext, User } from '@n8n/db';
 
 import type { WorkflowToolInputSchema } from '../utils/workflow-tool-input-schema';
 
@@ -18,7 +18,7 @@ export type { WorkflowToolInputSchema };
  * - `not_found`: the project does not own the workflow, or it is archived.
  * - `moved`: the workflow exists and is not archived, but another project owns it now.
  * - `not_published`: the workflow has no published version.
- * - `no_supported_trigger`: it has no trigger "When Executed by Another Workflow".
+ * - `no_supported_trigger`: it has no supported trigger node.
  * - `incompatible_nodes`: the trigger reaches a node that cannot run as a tool.
  * - `not_callable`: its sub-workflow policy does not allow calls from the project.
  */
@@ -53,11 +53,16 @@ export type WorkflowToolDescription =
 			name: string;
 			description: string | null;
 			inputSchema: WorkflowToolInputSchema;
+			/** The trigger that the tool starts with. */
+			trigger?: CustomMcpWorkflowTriggerKind;
+			/** The text of each input in the trigger, by input name, when the name differs from it. */
+			inputLabels?: Record<string, string>;
 			nodeNames: string[];
 	  }
 	| { callable: false; reason: WorkflowToolRefusal };
 
 export interface WorkflowToolDescribeOptions {
+	ctx?: OperationContext;
 	/** Fall back to the saved draft when the workflow has no published version. */
 	allowDraft?: boolean;
 }
@@ -75,6 +80,8 @@ export type WorkflowToolStartedRun = {
 	 * each server holds its slot until then.
 	 */
 	finished: Promise<void>;
+	/** The trigger that the run started with. */
+	trigger?: CustomMcpWorkflowTriggerKind;
 } & (
 	| { status: 'success'; output: unknown[] }
 	| {
@@ -107,9 +114,17 @@ export abstract class WorkflowToolPort {
 	 * Every workflow that the project owns, for the workflow picker, or only the given workflows.
 	 * A workflow that another project shares is not in the list. It does not run `check`.
 	 */
-	abstract list(projectId: string, workflowIds?: string[]): Promise<WorkflowToolListItem[]>;
+	abstract list(
+		projectId: string,
+		workflowIds?: string[],
+		ctx?: OperationContext,
+	): Promise<WorkflowToolListItem[]>;
 
-	abstract check(projectId: string, workflowId: string): Promise<WorkflowToolCheck>;
+	abstract check(
+		projectId: string,
+		workflowId: string,
+		ctx?: OperationContext,
+	): Promise<WorkflowToolCheck>;
 
 	abstract describe(
 		projectId: string,
@@ -128,11 +143,21 @@ export abstract class WorkflowToolPort {
 	): Promise<WorkflowToolInspection>;
 
 	/**
-	 * The inputs that the trigger "When Executed by Another Workflow" declares: of the published
-	 * version, or of the current version when the workflow is not published. Empty when the
-	 * project does not own the workflow or the workflow has no such trigger.
+	 * The inputs that the workflow's supported trigger declares: of the published version, or of
+	 * the current version when the workflow is not published. Empty when the project does not own
+	 * the workflow or the workflow has no supported trigger.
 	 */
 	abstract listInputs(projectId: string, workflowId: string): Promise<McpServerToolField[]>;
+
+	/**
+	 * The id of the published version of each workflow, for the record of a server publish. A
+	 * workflow that the project does not own, or that is not published, maps to `null`.
+	 */
+	abstract publishedVersionIds(
+		projectId: string,
+		workflowIds: string[],
+		ctx: OperationContext,
+	): Promise<Map<string, string | null>>;
 
 	/** Runs the published version in the mode `integrated`, with the credentials of the workflow. */
 	abstract run(

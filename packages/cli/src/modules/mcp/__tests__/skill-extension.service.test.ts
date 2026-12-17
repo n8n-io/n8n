@@ -20,6 +20,7 @@ import {
 	toSkillEntry,
 	toSkillName,
 } from '../tools/skills/skill-extension.service';
+import { McpSkillCodec } from '../tools/skills/skill-codec';
 
 const PROTOCOL_VERSION = '2026-07-28';
 
@@ -132,10 +133,9 @@ describe('toSkillEntry', () => {
 			skillService.readForMcp.mockResolvedValue(content(skill));
 			const skillEntry = toSkillEntry('skill_a1', skill);
 
-			const read = await connect(new McpSkillExtensionService(skillService, mock())).request(
-				'resources/read',
-				{ uri: skillEntry.uri },
-			);
+			const read = await connect(
+				new McpSkillExtensionService(skillService, new McpSkillCodec(), mock()),
+			).request('resources/read', { uri: skillEntry.uri });
 
 			expect(skillMarkdown(read.result.contents[0].text)).toEqual(skillEntry.frontmatter);
 		},
@@ -174,7 +174,9 @@ describe('toSkillEntry', () => {
 describe('McpSkillExtensionService', () => {
 	const skillService = mock<SkillService>();
 	const telemetry = mock<TelemetryProxy>();
-	const client = connect(new McpSkillExtensionService(skillService, telemetry));
+	const client = connect(
+		new McpSkillExtensionService(skillService, new McpSkillCodec(), telemetry),
+	);
 
 	beforeEach(() => {
 		vi.clearAllMocks();

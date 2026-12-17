@@ -22,6 +22,15 @@
 	}
 }
 
+/**
+ * Danger focus ring for a control with aria-invalid="true".
+ * Descendants inherit the variables, so a focus ring inside the control also uses them.
+ */
+@mixin invalid-focus-variables {
+	--focus--outline-color: var(--focus--outline-color--danger);
+	--focus--border-color: var(--focus--border-color--danger);
+}
+
 @mixin focus-ring-offset {
 	outline: var(--focus--border-width) solid var(--focus--border-color);
 	outline-offset: var(--spacing--5xs);

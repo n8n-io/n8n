@@ -2,6 +2,7 @@ import { APPROVAL_SUSPEND_SCHEMA } from '@n8n/agents';
 import type { BuiltTool } from '@n8n/agents';
 import {
 	AGENT_BUILDER_TOOL_NAMES,
+	callCarriesInputFiles,
 	instanceAiApprovalDetailsSchema,
 	instanceAiConfirmationSeveritySchema,
 	isDataTableWriteToolAction,
@@ -64,11 +65,6 @@ const ALWAYS_ASK_TOOLS: ReadonlySet<string> = new Set([
 	DOMAIN_TOOL_IDS.DELETE_CREDENTIAL,
 	// Without a target folder, the folder's workflows are archived with it.
 	DOMAIN_TOOL_IDS.DELETE_FOLDER,
-	// These can be undone, but each one stops or replaces a workflow that the user
-	// relies on, and requests for them are often unclear.
-	DOMAIN_TOOL_IDS.ARCHIVE_WORKFLOW,
-	DOMAIN_TOOL_IDS.UNPUBLISH_WORKFLOW,
-	DOMAIN_TOOL_IDS.RESTORE_WORKFLOW_VERSION,
 	// Archiving an Agent unpublishes it and stops its channels and schedules.
 	DOMAIN_TOOL_IDS.ARCHIVE_AGENT,
 ]);
@@ -145,6 +141,8 @@ export function routeApproval(
 	) {
 		return 'always-ask';
 	}
+	// A run with conversation files can send them to an outside service, so a person confirms it.
+	if (callCarriesInputFiles(approval.toolName, approval.args)) return 'always-ask';
 	if (LOW_RISK_TOOLS.has(approval.toolName)) return 'low-risk';
 	return 'judge';
 }
