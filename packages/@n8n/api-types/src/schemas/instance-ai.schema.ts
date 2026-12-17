@@ -9,6 +9,11 @@ import type { InstanceAiAutoApprovalDecider } from './instance-ai-approval.schem
 import { WorkflowExecuteModeList } from 'n8n-workflow';
 import { z } from 'zod';
 import { isoDateTime } from './iso-date-time.schema';
+import type {
+	InstanceAiEvalAgentSubAgentUsage,
+	InstanceAiEvalAgentTurnTiming,
+	InstanceAiEvalAgentUsage,
+} from './instance-ai-eval-agent-usage.schema';
 
 import type { AiPreferenceDto, AiPreferenceScope } from './ai-preference.schema';
 import { aiPreferenceScopeSchema } from './ai-preference.schema';
@@ -3828,11 +3833,18 @@ export interface InstanceAiEvalAgentExecutionResult {
 	errors: string[];
 	/** The agent's final assistant text for the turn. */
 	finalText: string;
+	/** The model the Agent ran on, as `<provider>/<model>`. */
 	model?: string;
 	finishReason?: string;
 	toolCalls: InstanceAiEvalAgentToolCallRecord[];
 	modelTurns: InstanceAiEvalAgentModelTurnRecord[];
-	usage?: { inputTokens?: number; outputTokens?: number };
+	/** The Agent's own model usage over every turn. Absent when no model call returned usage. */
+	usage?: InstanceAiEvalAgentUsage;
+	/**
+	 * One entry per user turn the Agent answered, in order. A turn with
+	 * background wakes is one entry, which ends with the last wake.
+	 */
+	turnTimings?: InstanceAiEvalAgentTurnTiming[];
 	seed: InstanceAiEvalAgentScenarioSeed;
 	skippedFeatures: InstanceAiEvalAgentSkippedFeature[];
 	mockedCredentials: InstanceAiEvalMockedCredential[];
@@ -3847,6 +3859,11 @@ export interface InstanceAiEvalAgentExecutionResult {
 	memory?: InstanceAiEvalAgentMemoryState;
 	/** Side-call model usage reported during the turn. Not in `usage`. */
 	sideCallUsage?: InstanceAiEvalAgentSideCallUsage[];
+	/**
+	 * The model calls of the sub-agents the Agent ran, delegated and background.
+	 * `usage` does not include them.
+	 */
+	subAgentUsage?: InstanceAiEvalAgentSubAgentUsage[];
 	/** The clock the Agent ran on, when the request pinned one. */
 	pinnedClock?: InstanceAiEvalAgentPinnedClock;
 	/**
