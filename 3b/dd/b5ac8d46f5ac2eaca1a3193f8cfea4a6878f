@@ -1,0 +1,27 @@
+packages/cli/src/modules/workflow-reviews.ee/__tests__/workflow-review-publish-guard.integration.test.ts
+  s_b8b70532fa106e::t_704d860b502dcf 340-341,356-357
+packages/cli/src/modules/workflow-reviews.ee/__tests__/workflow-review-move.integration.test.ts
+  s_b8b70532fa106e::t_704d860b502dcf 184-201
+  s_b8b70532fa106e::t_a0f80bc340d5f0 202-206,208-210,212-222
+  s_b8b70532fa106e::t_cf0d1992b0fd54 146,355
+packages/@n8n/db/src/repositories/workflow-review-request.repository.ts
+  s_b8b70532fa106e::t_3565dcad80376c 173,194-195,211
+packages/cli/src/modules/workflow-reviews.ee/workflow-review-publish-guard.service.ts
+  s_b8b70532fa106e::t_3565dcad80376c 61,72-75
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.5.2",
+  "base_commit_sha": "3bddb5ac8d46f5ac2eaca1a3193f8cfea4a6878f",
+  "prompts": {},
+  "sessions": {
+    "s_b8b70532fa106e": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "73d536cb-9801-442e-94e5-ecba4fe7dff6",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Jan K. <jan.kalkan@n8n.io>"
+    }
+  }
+}
