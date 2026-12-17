@@ -88,6 +88,7 @@ import * as securitySettingsApi from '@n8n/rest-api-client/api/security-settings
 import type { RedactionFloor } from '@n8n/api-types';
 import { hasPermission } from '@/app/utils/rbac/permissions';
 import WorkflowCustomTelemetryTags from '@/features/workflows/components/WorkflowSettings/WorkflowCustomTelemetryTags.vue';
+import WorkflowRedactionRules from '@/features/workflows/components/WorkflowSettings/WorkflowRedactionRules.vue';
 import WorkflowSettingsRowTitle from '@/features/workflows/components/WorkflowSettings/WorkflowSettingsRowTitle.vue';
 import { useWorkflowSettingsLayout } from '@/features/workflows/components/WorkflowSettings/useWorkflowSettingsLayout';
 import { useRemoteSearch } from '@n8n/composables/useRemoteSearch';
@@ -135,6 +136,7 @@ const nodeCreatorStore = useNodeCreatorStore();
 const posthogStore = usePostHog();
 const isLoading = ref(true);
 const hasCustomTelemetryTagErrors = ref(false);
+const hasRedactionRuleErrors = ref(false);
 const workflowCallerPolicyOptions = ref<Array<{ key: string; value: string }>>([]);
 const redactionToggleOptions = ref<Array<{ key: string; value: string }>>([
 	{
@@ -1077,17 +1079,36 @@ function redactionPolicyToSave(): WorkflowSettings.RedactionPolicy | undefined {
 	return unchanged ? originalRedactionPolicy.value : channelsToPolicy({ production, manual });
 }
 
+/**
+ * The redaction rules without the rows that have no value. Always an array and a boolean:
+ * the backend merges settings, so an absent key keeps the saved value.
+ */
+function redactionRulesToSave(): Pick<
+	IWorkflowSettings,
+	'redactionRules' | 'redactionRulesManual'
+> {
+	return {
+		redactionRules: (workflowSettings.value.redactionRules ?? []).filter((rule) =>
+			rule.value.trim(),
+		),
+		redactionRulesManual: workflowSettings.value.redactionRulesManual === true,
+	};
+}
+
 /** A copy of the settings as Save sends them, without the checks and messages of Save. */
 function settingsToSave(): IWorkflowSettings {
 	return {
 		...workflowSettings.value,
-		...(isRedactionSettingVisible.value && { redactionPolicy: redactionPolicyToSave() }),
+		...(isRedactionSettingVisible.value && {
+			redactionPolicy: redactionPolicyToSave(),
+			...redactionRulesToSave(),
+		}),
 	};
 }
 
 /** Saves the settings and closes the modal. Returns true only when the save succeeds. */
 const saveSettings = async (): Promise<boolean> => {
-	if (hasCustomTelemetryTagErrors.value) return false;
+	if (hasCustomTelemetryTagErrors.value || hasRedactionRuleErrors.value) return false;
 
 	// Set that the active state should be changed. Use a copy of the form, so that a failed
 	// save keeps the form as it was, with the instance maximum for the next timeout check.
@@ -1147,6 +1168,7 @@ const saveSettings = async (): Promise<boolean> => {
 
 	if (isRedactionSettingVisible.value) {
 		data.settings.redactionPolicy = redactionPolicyToSave();
+		Object.assign(data.settings, redactionRulesToSave());
 	}
 
 	isLoading.value = true;
@@ -2198,6 +2220,13 @@ onBeforeUnmount(() => {
 										</div>
 									</template>
 								</N8nSettingsRow>
+								<WorkflowRedactionRules
+									v-model="workflowSettings.redactionRules"
+									v-model:manual="workflowSettings.redactionRulesManual"
+									:layout="rowLayout"
+									:disabled="!isDataRedactionLicensed || isWorkflowSettingsReadOnly"
+									@validity-change="hasRedactionRuleErrors = $event"
+								/>
 							</template>
 						</N8nSettingsRowGroup>
 					</N8nSettingsSection>
@@ -2373,7 +2402,12 @@ onBeforeUnmount(() => {
 					@click="closeDialog"
 				/>
 				<N8nButton
-					:disabled="readOnlyEnv || !workflowPermissions.update || hasCustomTelemetryTagErrors"
+					:disabled="
+						readOnlyEnv ||
+						!workflowPermissions.update ||
+						hasCustomTelemetryTagErrors ||
+						hasRedactionRuleErrors
+					"
 					:label="i18n.baseText('workflowSettings.save')"
 					data-test-id="workflow-settings-save-button"
 					@click="saveSettings"

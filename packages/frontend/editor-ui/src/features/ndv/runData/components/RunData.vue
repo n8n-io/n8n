@@ -760,7 +760,9 @@ const pinButtonDisabledTooltip = computed(() => {
 		settingsStore.isEnterpriseFeatureEnabled[EnterpriseEditionFeature.DebugInEditor];
 	const canEditWorkflow =
 		!isArchivedWorkflow.value && getResourcePermissions(workflow?.scopes).workflow.update;
-	const canUseExecutionData = !redactionInfo?.isRedacted || redactionInfo.canReveal;
+	// Values hidden by workflow redaction rules must not be pinned as `[redacted]`.
+	const canUseExecutionData =
+		(!redactionInfo?.isRedacted || redactionInfo.canReveal) && !redactionInfo?.partial;
 
 	if (!currentExecution.value || !hasDebugInEditor || !canEditWorkflow || !canUseExecutionData) {
 		return i18n.baseText('ndv.pinData.disabled.execution');
