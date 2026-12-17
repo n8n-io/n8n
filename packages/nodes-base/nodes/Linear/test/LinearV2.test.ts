@@ -257,6 +257,7 @@ describe('Linear v2', () => {
 					query: expect.stringContaining('issue(id: $parentId) { attachments('),
 				}),
 				5,
+				250,
 			);
 			expect(result).toEqual([
 				[
@@ -284,6 +285,23 @@ describe('Linear v2', () => {
 				labels: { some: { id: { eq: 'label-1' } } },
 				priority: { eq: 0 },
 			});
+		});
+
+		it('getAll: keeps issue queries under the complexity limit and returns the exact limit', async () => {
+			requestAll.mockResolvedValue(Array.from({ length: 200 }, (_, id) => ({ id })));
+
+			const result = await run({
+				resource: 'issue',
+				operation: 'getAll',
+				returnAll: false,
+				limit: 120,
+				filters: {},
+			});
+
+			const [, body, limit, pageSize] = requestAll.mock.calls[0];
+			expect(body?.query).toContain('labels(first: 25)');
+			expect([limit, pageSize]).toEqual([120, 100]);
+			expect(result[0]).toHaveLength(120);
 		});
 
 		it('getAll: reads only the filters that the user added', async () => {
@@ -364,22 +382,82 @@ describe('Linear v2', () => {
 			});
 		});
 
-		it('filters locally and shows the team key when names repeat across teams', async () => {
-			request.mockResolvedValue(
-				page('workflowStates', [
-					{ id: 's1', name: 'Todo', team: { key: 'ENG' } },
-					{ id: 's2', name: 'Todo', team: { key: 'OPS' } },
-					{ id: 's3', name: 'Done', team: { key: 'ENG' } },
-				]),
-			);
+		it('lets Linear filter the records, so matches on later pages are found', async () => {
+			request.mockResolvedValue({
+				data: {
+					documents: {
+						nodes: [{ id: 'd1', title: 'Spec' }],
+						pageInfo: { hasNextPage: true, endCursor: 'c2' },
+					},
+				},
+			});
 
-			const result = await listSearch.getStates.call(ctx, 'todo');
+			const result = await listSearch.getDocuments.call(ctx, 'spec', 'c1');
 
-			expect(lastRequest(request).variables.filter).toBeUndefined();
-			expect(result.results).toEqual([
-				{ name: 'ENG — Todo', value: 's1' },
-				{ name: 'OPS — Todo', value: 's2' },
+			expect(lastRequest(request).query).toContain('$filter: DocumentFilter');
+			expect(lastRequest(request).variables).toEqual({
+				first: 50,
+				after: 'c1',
+				filter: { title: { containsIgnoreCase: 'spec' } },
+			});
+			expect(result).toEqual({ results: [{ name: 'Spec', value: 'd1' }], paginationToken: 'c2' });
+		});
+
+		describe('states', () => {
+			const states = page('workflowStates', [
+				{ id: 's1', name: 'Todo', team: { key: 'ENG' } },
+				{ id: 's2', name: 'Todo', team: { key: 'OPS' } },
 			]);
+			const withParameters = (parameters: IDataObject) =>
+				({
+					getCurrentNodeParameters: () => parameters,
+					getCurrentNodeParameter: (path: string) => get(get(parameters, path), 'value'),
+				}) as unknown as ILoadOptionsFunctions;
+
+			it('shows the team key when no team is selected', async () => {
+				request.mockResolvedValue(states);
+
+				const result = await listSearch.getStates.call(withParameters({}), 'todo');
+
+				expect(lastRequest(request).variables.filter).toEqual({
+					name: { containsIgnoreCase: 'todo' },
+				});
+				expect(result.results).toEqual([
+					{ name: 'ENG — Todo', value: 's1' },
+					{ name: 'OPS — Todo', value: 's2' },
+				]);
+			});
+
+			it('shows only the states of the selected team', async () => {
+				request.mockResolvedValue(states);
+
+				await listSearch.getStates.call(withParameters({ teamId: rl('team-1') }));
+
+				expect(lastRequest(request).variables.filter).toEqual({ team: { id: { eq: 'team-1' } } });
+			});
+
+			it('uses the team of the issue when an update keeps the team', async () => {
+				request
+					.mockResolvedValueOnce({ data: { issue: { team: { id: 'team-2' } } } })
+					.mockResolvedValueOnce(states);
+
+				await listSearch.getStates.call(
+					withParameters({ issueId: rl('CE-1'), updateFields: { stateId: rl('') } }),
+				);
+
+				expect(request.mock.calls[0][0]).toEqual(
+					expect.objectContaining({ variables: { id: 'CE-1' } }),
+				);
+				expect(lastRequest(request).variables.filter).toEqual({ team: { id: { eq: 'team-2' } } });
+			});
+
+			it('ignores a team set with an expression', async () => {
+				request.mockResolvedValue(states);
+
+				await listSearch.getStates.call(withParameters({ teamId: rl('={{ $json.team }}') }));
+
+				expect(lastRequest(request).variables.filter).toEqual({});
+			});
 		});
 	});
 

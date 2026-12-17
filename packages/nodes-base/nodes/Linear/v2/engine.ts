@@ -106,6 +106,21 @@ export const paginationProperties: INodeProperties[] = [
 	},
 ];
 
+/**
+ * Fetches all pages, or the pages up to the limit. Linear rejects a query above 10,000
+ * complexity points, so records with nested connections need a smaller page.
+ */
+export async function fetchAll(
+	ctx: IExecuteFunctions,
+	path: string,
+	body: { query: string; variables: IDataObject },
+	limit: number | undefined,
+	pageSize = 250,
+): Promise<IDataObject[]> {
+	const records = await linearApiRequestAllItems.call(ctx, `data.${path}`, body, limit, pageSize);
+	return limit ? records.slice(0, limit) : records;
+}
+
 export function readLimit(ctx: IExecuteFunctions, i: number): number | undefined {
 	return ctx.getNodeParameter('returnAll', i)
 		? undefined
@@ -289,11 +304,13 @@ export const getMany =
 		parent,
 		connection,
 		filters,
+		pageSize,
 	}: {
 		/** List the records of one parent, for example the comments of an issue */
 		parent?: INodeProperties;
 		/** Defaults to the plural of the entity */
 		connection?: string;
+		pageSize?: number;
 		filters?: {
 			type: string;
 			fields: INodeProperties[];
@@ -327,7 +344,7 @@ export const getMany =
 					path = `${parentField}.${name}`;
 				}
 				const body = { query: `query GetMany(${params.join(', ')}) { ${selection} }`, variables };
-				return await linearApiRequestAllItems.call(this, `data.${path}`, body, readLimit(this, i));
+				return await fetchAll(this, path, body, readLimit(this, i), pageSize);
 			},
 		};
 	};

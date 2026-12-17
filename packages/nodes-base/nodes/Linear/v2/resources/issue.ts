@@ -2,6 +2,7 @@ import {
 	archive,
 	create,
 	defineResource,
+	fetchAll,
 	getMany,
 	getOne,
 	idFilter,
@@ -28,8 +29,9 @@ import {
 	string,
 	text,
 } from '../properties';
-import { linearApiRequestAllItems } from '../../GenericFunctions';
-
+// Linear limits a query to 10,000 complexity points. A connection without `first`
+// counts as 50 records, so cap the labels and use a smaller page for issues: one issue
+// costs about 43 points, so a page of 100 issues costs about 4,300.
 export const ISSUE_FIELDS = `
 	id identifier title description priority estimate number url dueDate
 	archivedAt canceledAt completedAt createdAt updatedAt
@@ -37,10 +39,11 @@ export const ISSUE_FIELDS = `
 	creator { id displayName }
 	state { id name type }
 	team { id name }
-	labels { nodes { id name color } }
+	labels(first: 25) { nodes { id name color } }
 	cycle { id name }
 	project { id name }
 `;
+const ISSUE_PAGE_SIZE = 100;
 
 const priority = options(
 	'Priority',
@@ -91,6 +94,7 @@ export const issue = defineResource({
 		delete: remove(),
 		get: getOne(),
 		getAll: getMany({
+			pageSize: ISSUE_PAGE_SIZE,
 			filters: {
 				type: 'IssueFilter',
 				fields: [
@@ -131,12 +135,7 @@ export const issue = defineResource({
 					}`,
 					variables: { term: this.getNodeParameter('query', i) as string },
 				};
-				return await linearApiRequestAllItems.call(
-					this,
-					'data.searchIssues',
-					body,
-					readLimit(this, i),
-				);
+				return await fetchAll(this, 'searchIssues', body, readLimit(this, i), ISSUE_PAGE_SIZE);
 			},
 		},
 		unarchive: unarchive(),

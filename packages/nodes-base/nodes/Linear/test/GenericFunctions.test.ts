@@ -11,6 +11,7 @@ import {
 	capitalizeFirstLetter,
 	getCredentialType,
 	linearApiRequest,
+	linearApiRequestAllItems,
 	sort,
 } from '../GenericFunctions';
 
@@ -120,6 +121,43 @@ describe('Linear -> GenericFunctions', () => {
 				expected,
 				expect.anything(),
 			);
+		});
+	});
+
+	describe('linearApiRequestAllItems', () => {
+		const ctx = {
+			getNodeParameter: vi.fn().mockReturnValue('apiToken'),
+			getNode: vi.fn().mockReturnValue({}),
+			helpers: { httpRequestWithAuthentication: mockHttpRequestWithAuthentication },
+		} as unknown as IExecuteFunctions;
+		const page = (from: number, size: number, hasNextPage: boolean) => ({
+			data: {
+				issues: {
+					nodes: Array.from({ length: size }, (_, index) => ({ id: from + index })),
+					pageInfo: { hasNextPage, endCursor: `cursor-${from + size}` },
+				},
+			},
+		});
+
+		it('keeps the version 1 behavior: pages of 50 and the complete last page', async () => {
+			mockHttpRequestWithAuthentication.mockReset();
+			mockHttpRequestWithAuthentication
+				.mockResolvedValueOnce(page(0, 50, true))
+				.mockResolvedValueOnce(page(50, 50, true));
+
+			const result = await linearApiRequestAllItems.call(
+				ctx,
+				'data.issues',
+				{
+					query: 'query',
+					variables: {},
+				},
+				70,
+			);
+
+			expect(result).toHaveLength(100);
+			const firstBody = mockHttpRequestWithAuthentication.mock.calls[0][1].body;
+			expect(firstBody.variables.first).toBe(50);
 		});
 	});
 

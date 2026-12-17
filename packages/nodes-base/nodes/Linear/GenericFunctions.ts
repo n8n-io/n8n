@@ -84,15 +84,13 @@ export async function linearApiRequestAllItems(
 	propertyName: string,
 	body: IDataObject & { variables: IDataObject } = { variables: {} },
 	limit?: number,
+	pageSize = 50,
 ): Promise<IDataObject[]> {
 	const returnData: IDataObject[] = [];
 
-	// Linear allows up to 250 items per page. Use the largest page that still
-	// respects the limit to make fewer requests.
-	const MAX_PAGE_SIZE = 250;
 	const variables: IDataObject = {
 		...body.variables,
-		first: limit && limit < MAX_PAGE_SIZE ? limit : MAX_PAGE_SIZE,
+		first: limit && limit < pageSize ? limit : pageSize,
 		after: null,
 	};
 	const requestBody = { ...body, variables };
@@ -109,8 +107,9 @@ export async function linearApiRequestAllItems(
 		const nodes = get(responseData, nodesPath) as IDataObject[];
 		returnData.push(...nodes);
 		requestBody.variables.after = get(responseData, endCursorPath);
+		// Version 1 returns the complete last page, so it can return more items than the limit
 		if (limit && returnData.length >= limit) {
-			return returnData.slice(0, limit);
+			return returnData;
 		}
 	} while (get(responseData, hasNextPagePath));
 

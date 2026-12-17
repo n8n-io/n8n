@@ -274,7 +274,7 @@ export const issueFields: INodeProperties[] = [
 					},
 					{
 						name: 'Low',
-						value: 4,
+						value: 3,
 					},
 					{
 						name: 'No Priority',

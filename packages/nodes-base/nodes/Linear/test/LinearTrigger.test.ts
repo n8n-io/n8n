@@ -1,9 +1,10 @@
 import { createHmac } from 'crypto';
 
 import { mock } from 'vitest-mock-extended';
-import type { IWebhookFunctions } from 'n8n-workflow';
-import type { Mocked } from 'vitest';
+import type { IDataObject, IHookFunctions, IWebhookFunctions } from 'n8n-workflow';
+import type { MockInstance, Mocked } from 'vitest';
 
+import * as GenericFunctions from '../GenericFunctions';
 import { LinearTrigger } from '../LinearTrigger.node';
 
 describe('LinearTrigger', () => {
@@ -81,5 +82,67 @@ describe('LinearTrigger', () => {
 		const result = await node.webhook.call(webhookFunctions);
 
 		expect(result.workflowData).toEqual([[body]]);
+	});
+
+	it('should use the stored webhook secret instead of the credential signing secret', async () => {
+		webhookFunctions.getCredentials.mockResolvedValue({ signingSecret: 'credential-secret' });
+
+		mockRequest(signWith(secret));
+		expect((await node.webhook.call(webhookFunctions)).workflowData).toEqual([[body]]);
+
+		mockRequest(signWith('credential-secret'));
+		expect(await node.webhook.call(webhookFunctions)).toEqual({ noWebhookResponse: true });
+	});
+
+	describe('webhookMethods', () => {
+		const webhookUrl = 'https://n8n.example.com/webhook/linear';
+		let hookFunctions: Mocked<IHookFunctions>;
+		let staticData: IDataObject;
+		let request: MockInstance<typeof GenericFunctions.linearApiRequest>;
+
+		beforeEach(() => {
+			staticData = {};
+			hookFunctions = mock<IHookFunctions>();
+			hookFunctions.getWorkflowStaticData.mockReturnValue(staticData);
+			hookFunctions.getNodeWebhookUrl.mockReturnValue(webhookUrl);
+			hookFunctions.getNodeParameter.mockImplementation(
+				(name: string) => ({ teamId: 'team-1', resources: ['issue'] })[name] as never,
+			);
+			request = vi.spyOn(GenericFunctions, 'linearApiRequest');
+		});
+
+		afterEach(() => vi.restoreAllMocks());
+
+		it('create: stores the webhook ID and signing secret', async () => {
+			request.mockResolvedValue({
+				data: { webhookCreate: { success: true, webhook: { id: 'wh-1', secret: 'new-secret' } } },
+			});
+
+			expect(await node.webhookMethods.default.create.call(hookFunctions)).toBe(true);
+			expect(staticData).toEqual({ webhookId: 'wh-1', webhookSecret: 'new-secret' });
+		});
+
+		it('checkExists: stores the signing secret of an existing webhook', async () => {
+			request.mockResolvedValue({
+				data: {
+					webhooks: {
+						nodes: [
+							{ id: 'wh-2', url: webhookUrl, enabled: true, secret: 'old', team: { id: 'team-1' } },
+						],
+					},
+				},
+			});
+
+			expect(await node.webhookMethods.default.checkExists.call(hookFunctions)).toBe(true);
+			expect(staticData).toEqual({ webhookId: 'wh-2', webhookSecret: 'old' });
+		});
+
+		it('delete: clears the webhook ID and signing secret', async () => {
+			Object.assign(staticData, { webhookId: 'wh-1', webhookSecret: 'new-secret' });
+			request.mockResolvedValue({ data: { webhookDelete: { success: true } } });
+
+			expect(await node.webhookMethods.default.delete.call(hookFunctions)).toBe(true);
+			expect(staticData).toEqual({});
+		});
 	});
 });

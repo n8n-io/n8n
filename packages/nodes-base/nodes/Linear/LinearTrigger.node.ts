@@ -131,10 +131,6 @@ export class LinearTrigger implements INodeType {
 						name: 'Project',
 						value: 'project',
 					},
-					{
-						name: 'Team Membership',
-						value: 'teamMembership',
-					},
 				],
 				default: [],
 				required: true,

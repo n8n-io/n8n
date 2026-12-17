@@ -6,8 +6,9 @@ import { verifySignature as verifySignatureGeneric } from '../../utils/webhook-s
 /**
  * Verifies Linear's `linear-signature` header (HMAC-SHA256 of the raw body).
  *
- * The trigger passes the secret that `webhookCreate` returned. Webhooks created before
- * the trigger stored that secret use the signing secret from the credential.
+ * The trigger passes the secret of its webhook, which it stores when it creates or finds
+ * the webhook. Until a trigger is activated again after the update, no secret is stored,
+ * and the signing secret from the credential is used.
  */
 export async function verifySignature(
 	this: IWebhookFunctions,
