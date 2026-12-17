@@ -49,6 +49,16 @@ export interface SimulationWorld {
 	readonly backend: SimulationBackendId;
 
 	handleRequest(request: OutboundRequest, call: ToolCallContext): Promise<SimulatedReply>;
+
+	/**
+	 * Values the world sets in the credential that n8n builds for a credential type, for example
+	 * the secret the world signs its Slack events with. The values are never stored secrets.
+	 * `signal` aborts when the test run stops, so the world stops the lookup.
+	 */
+	credentialValues?(
+		credentialType: string,
+		call?: { signal?: AbortSignal },
+	): Promise<Record<string, string> | undefined>;
 }
 
 /** What a tool would have sent. Auth headers and secret-like values are removed. */

@@ -1,6 +1,7 @@
 import '../../openapi-extend';
 
 import { z } from 'zod';
+import { isoDateTime } from '../../schemas/iso-date-time.schema';
 
 import {
 	addProjectMembersFieldDocs,
@@ -17,8 +18,8 @@ export const projectMemberPublicSchema = z
 		email: z.string().openapi(projectMemberFieldDocs.email),
 		firstName: z.string().nullable().openapi(projectMemberFieldDocs.firstName),
 		lastName: z.string().nullable().openapi(projectMemberFieldDocs.lastName),
-		createdAt: z.string().datetime().openapi(projectMemberFieldDocs.createdAt),
-		updatedAt: z.string().datetime().openapi(projectMemberFieldDocs.updatedAt),
+		createdAt: isoDateTime().openapi(projectMemberFieldDocs.createdAt),
+		updatedAt: isoDateTime().openapi(projectMemberFieldDocs.updatedAt),
 		role: z.string().nullable().openapi(projectMemberFieldDocs.role),
 	})
 	.openapi(projectMemberDocs);

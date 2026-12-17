@@ -781,17 +781,6 @@ export class CanvasPage extends BasePage {
 		await this.page.keyboard.press(keyMap[direction]);
 	}
 
-	/**
-	 * Visit the workflow page with a specific timestamp for NPS survey testing.
-	 * Uses Playwright's clock API to set a fixed time.
-	 */
-	async visitWithTimestamp(timestamp: number): Promise<void> {
-		// Set fixed time using Playwright's clock API
-		await this.page.clock.setFixedTime(timestamp);
-
-		await this.openNewWorkflow();
-	}
-
 	async openNewWorkflow() {
 		await this.page.goto(ROUTES.NEW_WORKFLOW_PAGE);
 	}
@@ -814,6 +803,10 @@ export class CanvasPage extends BasePage {
 
 	async rightClickCanvas(): Promise<void> {
 		await this.canvasBody().click({ button: 'right' });
+	}
+
+	getNodeMenuItem(itemId: string): Locator {
+		return this.page.getByTestId(`canvas-node-menu-item-${itemId}`);
 	}
 
 	getContextMenuItem(itemId: string): Locator {

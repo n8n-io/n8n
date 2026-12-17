@@ -4,6 +4,7 @@ import type {
 	InstanceAiEnsureThreadResponse,
 	InstanceAiPermissions,
 	InstanceAiAdminSettingsUpdateRequest,
+	InstanceAiApprovalMode,
 	InstanceAiThreadInfo,
 } from '@n8n/api-types';
 import { request, type APIRequestContext, type Page } from '@playwright/test';
@@ -34,6 +35,7 @@ import { PromotionsApiHelper } from './promotions-api-helper';
 import { PublicApiHelper } from './public-api-helper';
 import { RoleApiHelper } from './role-api-helper';
 import { SecuritySettingsApiHelper } from './security-settings-api-helper';
+import { ServiceAccountApiHelper } from './service-account-api-helper';
 import { SkillsApiHelper } from './skills-api-helper';
 import { SourceControlApiHelper } from './source-control-api-helper';
 import { TagApiHelper } from './tag-api-helper';
@@ -92,6 +94,7 @@ export class ApiHelpers {
 	roles: RoleApiHelper;
 	sourceControl: SourceControlApiHelper;
 	securitySettings: SecuritySettingsApiHelper;
+	serviceAccounts: ServiceAccountApiHelper;
 	tokenExchange: TokenExchangeApiHelper;
 	trustedSources: TrustedSourceApiHelper;
 	instanceAi: InstanceAiApiHelper;
@@ -127,6 +130,7 @@ export class ApiHelpers {
 		this.roles = new RoleApiHelper(this);
 		this.sourceControl = new SourceControlApiHelper(this);
 		this.securitySettings = new SecuritySettingsApiHelper(this);
+		this.serviceAccounts = new ServiceAccountApiHelper(this);
 		this.tokenExchange = new TokenExchangeApiHelper(this);
 		this.trustedSources = new TrustedSourceApiHelper(this);
 		this.instanceAi = new InstanceAiApiHelper(this);
@@ -535,6 +539,18 @@ export class ApiHelpers {
 		if (!response.ok()) {
 			throw new TestError(
 				`PUT /rest/assistant/settings failed (${response.status()}): ${await response.text()}`,
+			);
+		}
+	}
+
+	/** Saves the approval mode of the current user. A user without a saved mode runs in Auto. */
+	async setInstanceAiApprovalMode(approvalMode: InstanceAiApprovalMode): Promise<void> {
+		const response = await this.request.put('/rest/assistant/preferences', {
+			data: { approvalMode },
+		});
+		if (!response.ok()) {
+			throw new TestError(
+				`PUT /rest/assistant/preferences failed (${response.status()}): ${await response.text()}`,
 			);
 		}
 	}

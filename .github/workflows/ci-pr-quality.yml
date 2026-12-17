@@ -13,6 +13,9 @@ on:
     types:
       - created
 
+permissions:
+  contents: read
+
 jobs:
   pr-policy:
     if: github.event_name != 'issue_comment'
@@ -105,6 +108,43 @@ jobs:
           script: .github/scripts/quality/merge-queue-guard.mjs
           github-token: ${{ secrets.GITHUB_TOKEN }}
 
+  handle-visual-approval-label:
+    name: Handle visual:approved
+    # Re-runs `Visual tests` when the label is added or removed, and removes a
+    # label that is invalid or that approved an older commit. Not a required
+    # check. The script writes only on same-repo PRs, because a fork PR's token
+    # is read-only here.
+    if: |
+      github.event_name == 'pull_request' &&
+      (((github.event.action == 'labeled' || github.event.action == 'unlabeled') &&
+        github.event.label.name == 'visual:approved') ||
+       (github.event.action == 'synchronize' &&
+        contains(github.event.pull_request.labels.*.name, 'visual:approved')))
+    runs-on: ubuntu-latest
+    # The script waits up to 40 minutes for the CI run to end before it re-runs
+    # `Visual tests`, because GitHub cannot re-run a job of a run in progress.
+    timeout-minutes: 45
+    # Changing the labels of a PR needs `pull-requests: write`. `issues: write`
+    # alone gets 403 from the labels endpoint.
+    permissions:
+      contents: read
+      pull-requests: write
+      actions: write
+      issues: read
+    steps:
+      # The job runs the PR's `.github/` scripts, like this workflow file itself.
+      # It runs no package or story code.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          sparse-checkout: .github
+          persist-credentials: false
+
+      - name: Handle the visual:approved label
+        uses: ./.github/actions/run-workflow-script
+        with:
+          script: .github/scripts/quality/handle-visual-approval-label.mjs
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+
   check-pr-size:
     name: PR Size Limit
     # Checks that the PR size doesn't exceed the limit (currently 1000 lines)
@@ -161,7 +201,7 @@ jobs:
 
       - name: Detect changed paths
         id: filter
-        uses: ./.github/actions/ci-filter
+        uses: n8n-io/github-actions/ci-filter@d3c50566b35c87930e92b7070b406eec0e1a4824 # v1.0.0
         with:
           mode: filter
           filters: |
@@ -232,7 +272,7 @@ jobs:
 
       - name: Detect changed paths
         id: filter
-        uses: ./.github/actions/ci-filter
+        uses: n8n-io/github-actions/ci-filter@d3c50566b35c87930e92b7070b406eec0e1a4824 # v1.0.0
         with:
           mode: filter
           filters: |
@@ -317,23 +357,37 @@ jobs:
 
   required-pr-quality-checks:
     name: Required PR Quality Checks
-    needs: [pr-policy, check-pr-size, check-merge-queue-guard, check-static-analysis, check-n8n-node, check-knip, check-do-not-merge]
-    if: always() && needs.pr-policy.result != 'skipped'
+    needs:
+      [
+        pr-policy,
+        check-pr-size,
+        check-merge-queue-guard,
+        changes,
+        check-static-analysis,
+        check-n8n-node,
+        check-knip,
+        check-do-not-merge,
+      ]
+    if: always() && (github.event_name == 'merge_group' || needs.pr-policy.result != 'skipped')
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
-      - name: Checkout CI filter
-        if: needs.pr-policy.outputs.skip-ci != 'true'
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          sparse-checkout: .github/actions/ci-filter
-          sparse-checkout-cone-mode: false
       - name: Validate required checks
         if: needs.pr-policy.outputs.skip-ci != 'true'
-        uses: ./.github/actions/ci-filter
+        uses: n8n-io/github-actions/ci-filter@d3c50566b35c87930e92b7070b406eec0e1a4824 # v1.0.0
         with:
           mode: validate
           job-results: ${{ toJSON(needs) }}
+      - name: Check required merge queue jobs
+        if: >-
+          github.event_name == 'merge_group' && (
+            needs.pr-policy.result != 'success' ||
+            needs.changes.result != 'success' ||
+            needs.check-static-analysis.result != 'success' ||
+            needs.check-knip.result != 'success')
+        run: |
+          echo '::error::The merge queue requires policy, change detection, static analysis and unused dependency checks.'
+          exit 1
       - name: Pass automated release PR
         if: needs.pr-policy.outputs.skip-ci == 'true'
         run: echo 'CI is not required for automated release PRs.'

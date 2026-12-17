@@ -25,4 +25,27 @@ describe('N8nV2 project operations', () => {
 			[{ success: true }],
 		),
 	);
+
+	harness.setupTest(
+		testData(
+			'should send the chosen role to the project user and return success for an empty response',
+			{
+				resource: 'project',
+				operation: 'changeUserRoleInProject',
+				projectId: 'project1',
+				userId: 'user1',
+				role: 'project:editor',
+			},
+			[
+				{
+					method: 'patch',
+					path: '/projects/project1/users/user1',
+					requestBody: { role: 'project:editor' },
+					statusCode: 204,
+					responseBody: '',
+				},
+			],
+			[{ success: true }],
+		),
+	);
 });

@@ -1,6 +1,6 @@
 import { Tool } from '@n8n/agents';
 import { AGENT_SESSION_ORIGINS, AGENT_SESSION_STATUSES } from '@n8n/api-types';
-import { z } from 'zod';
+import { z } from 'zod/v3';
 
 import { sanitizeInputSchema } from '../agent/sanitize-mcp-schemas';
 import type { AgentContextLookup, InstanceAiAgentContextReader } from '../types';

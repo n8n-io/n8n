@@ -3095,4 +3095,50 @@ describe('human review validation', () => {
 			).resolves.toEqual([expect.objectContaining({ code: 'incompatible_credential' })]);
 		});
 	});
+
+	it('reports invalid_value issues for enabled tools colliding with reserved catalog names', async () => {
+		const { service, agentRepository, nodeTypes } = makeService();
+		nodeTypes.getByNameAndVersion.mockReturnValue({
+			description: { properties: [] },
+		} as never);
+		agentRepository.findByIdAndProjectId.mockResolvedValue(
+			makeAgent({
+				...runnableConfig,
+				tools: [
+					{ type: 'custom', id: 'find_tools' },
+					{
+						type: 'node',
+						name: 'call tool',
+						node: {
+							nodeType: 'n8n-nodes-base.httpRequest',
+							nodeTypeVersion: 1,
+							nodeParameters: {},
+						},
+					},
+				],
+			}),
+		);
+
+		const result = await service.validateAgentConfiguration(
+			agentId,
+			projectId,
+			makeCredentialProvider([{ id: 'openai-main', type: 'openAiApi' }]),
+		);
+
+		expect(result.status).toBe('invalid');
+		expect(result.issues).toEqual(
+			expect.arrayContaining([
+				expect.objectContaining({
+					code: 'invalid_value',
+					path: 'tools.0.id',
+					capability: { kind: 'tool', id: 'find_tools', index: 0, toolType: 'custom' },
+				}),
+				expect.objectContaining({
+					code: 'invalid_value',
+					path: 'tools.1.name',
+					capability: { kind: 'tool', id: 'call_tool', index: 1, toolType: 'node' },
+				}),
+			]),
+		);
+	});
 });

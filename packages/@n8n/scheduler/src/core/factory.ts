@@ -49,7 +49,9 @@ export type SchedulerEventLevel = 'debug' | 'info' | 'warn' | 'error';
 /**
  * A task firing this far past its scheduled time is reported once, per fire. Kept
  * well above normal sub-second dispatch jitter so the warning flags a genuinely
- * late fire (a blocked event loop, a skewed clock) rather than routine load.
+ * late fire (such as a backlog after a restart or downtime, a job concurrency
+ * limit, a blocked event loop, slow database writes, or a clock difference)
+ * rather than routine load.
  */
 export const DEFAULT_DISPATCH_LAG_WARN_THRESHOLD_SECONDS = 30;
 
@@ -105,7 +107,8 @@ export interface SchedulerDeps {
 
 	/**
 	 * Warn through {@link onEvent} when a task fires at least this many seconds after
-	 * its scheduled time (a blocked event loop or a skewed clock). Defaults to
+	 * its scheduled time (for example due to a backlog, a concurrency limit, a
+	 * blocked event loop, slow database writes, or a clock difference). Defaults to
 	 * {@link DEFAULT_DISPATCH_LAG_WARN_THRESHOLD_SECONDS}.
 	 */
 	dispatchLagWarnThresholdSeconds?: number;
@@ -334,15 +337,33 @@ export function createScheduler(deps: SchedulerDeps): Scheduler & SchedulerPasse
 					timeoutSeconds: task.timeoutSeconds,
 				});
 			},
-			onDispatch: (taskType, lagSeconds) => {
+			onDispatch: (task, timing) => {
 				recordMetric(() => {
-					metrics.recordDispatch(taskType);
-					metrics.observeDispatchLagSeconds(taskType, lagSeconds);
+					metrics.recordDispatch(task.taskType);
+					metrics.observeDispatchLagSeconds(task.taskType, timing.lagSeconds);
 				});
-				if (lagSeconds >= dispatchLagWarnThresholdSeconds) {
+				if (timing.lagSeconds >= dispatchLagWarnThresholdSeconds) {
+					const claimLagSeconds = Math.round(timing.claimLagSeconds);
+					const possibleCauses = ['a blocked event loop', 'slow database writes'];
+					if (claimLagSeconds > 0) {
+						possibleCauses.push(
+							'a slow claim query',
+							'a backlog after a restart or downtime',
+							'a job concurrency limit',
+							'a clock difference',
+						);
+					}
 					emit('warn', 'Scheduler fired a task later than its scheduled time', {
-						taskType,
-						lagSeconds: Math.round(lagSeconds),
+						taskId: task.id,
+						jobId: task.jobId,
+						taskType: task.taskType,
+						lagSeconds: Math.round(timing.lagSeconds),
+						claimLagSeconds,
+						postClaimDelaySeconds: Math.round(timing.postClaimDelaySeconds),
+						possibleCauses,
+						runAt: task.runAt.toISOString(),
+						scheduledFor: task.scheduledFor.toISOString(),
+						attempts: task.attempts,
 					});
 				}
 			},
