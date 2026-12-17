@@ -72,6 +72,7 @@ import {
 	type AgentExecutionStopRequest,
 } from './entities/agent-execution.entity';
 import { AgentClusterService } from './agent-cluster.service';
+import { AgentQueueMetrics, type AgentTurnLocation } from './queue/agent-queue-metrics';
 import { isProjectAgent } from './entities/agent.entity';
 import type { MessageRecord, TimelineEvent } from './execution-recorder';
 import {
@@ -293,7 +294,14 @@ export class AgentExecutionService {
 		private readonly traceCollection: AgentTraceCollectionService,
 		private readonly eventService: EventService,
 		private readonly cluster: AgentClusterService,
-	) {}
+		private readonly queueMetrics: AgentQueueMetrics,
+	) {
+		this.queueMetrics.registerGauges({ localTurns: () => this.heartbeatTimers.size });
+	}
+
+	private get turnLocation(): AgentTurnLocation {
+		return this.cluster.isWorker ? 'worker' : 'main';
+	}
 
 	/**
 	 * The heartbeat calls this handler when it finds a stop request on the row
@@ -528,6 +536,7 @@ export class AgentExecutionService {
 		});
 		this.startHeartbeat(execution.id);
 		this.metrics.started(execution.id, metricsSubjectOf(params));
+		this.queueMetrics.record({ type: 'turn-started', location: this.turnLocation });
 		this.executionUpdateBroadcaster.notify({
 			projectId: params.projectId,
 			agentId: params.agentId,
@@ -1942,6 +1951,7 @@ export class AgentExecutionService {
 				run_type: params.telemetry.runType,
 				source: params.source,
 				turn_status: status === 'success' ? 'succeeded' : 'failed',
+				turn_location: this.turnLocation,
 				configuration: params.telemetry.configuration,
 				...buildAgentTurnMetrics(record),
 			});

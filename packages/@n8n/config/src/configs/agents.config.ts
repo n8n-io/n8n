@@ -247,7 +247,8 @@ export class AgentsConfig {
 	workerEnabled: boolean = false;
 
 	/**
-	 * Maximum number of agent turns that one worker runs at the same time. Only
+	 * Maximum number of agent turns that one worker runs at the same time.
+	 * Background sub-agents that run on the worker count toward this limit. Only
 	 * applies when `N8N_AGENTS_WORKER_ENABLED` is set.
 	 */
 	@Env('N8N_AGENTS_WORKER_CONCURRENCY', positiveIntSchema)
