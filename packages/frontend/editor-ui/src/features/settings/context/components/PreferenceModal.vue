@@ -10,7 +10,7 @@ import {
 	N8nDialog,
 	N8nDialogBody,
 	N8nDialogFooter,
-	N8nCombobox2,
+	N8nCombobox,
 	N8nFormInput,
 	N8nInputLabel,
 	N8nText,
@@ -360,7 +360,7 @@ watch(
 				:label="i18n.baseText('settings.context.preferences.modal.scope.label')"
 				color="text-dark"
 			>
-				<N8nCombobox2
+				<N8nCombobox
 					:model-value="form.scope"
 					:items="scopeItems"
 					:aria-label="i18n.baseText('settings.context.preferences.modal.scope.label')"
