@@ -3,6 +3,7 @@ import type {
 	McpServerConnectionsResponse,
 	McpServerPerson,
 	McpServerResponse,
+	McpServerUrlTarget,
 } from '@n8n/api-types';
 import { useToast } from '@n8n/composables/useToast';
 import {
@@ -11,6 +12,7 @@ import {
 	N8nBadge,
 	N8nButton,
 	N8nEmptyState,
+	N8nSettingsEnableRow,
 	N8nText,
 	N8nTimeAgo,
 	N8nTooltip,
@@ -22,7 +24,12 @@ import { computed, ref, useId } from 'vue';
 
 import { blocksWithoutClient } from '../composables/useMcpServerConnections';
 import { useMcpServerUrl } from '../composables/useMcpServerUrl';
-import { blockMcpServerUser, removeMcpServerUser, restoreMcpServerUser } from '../mcp-servers.api';
+import {
+	blockMcpServerUser,
+	removeMcpServerUser,
+	restoreMcpServerUser,
+	updateMcpServerSettings,
+} from '../mcp-servers.api';
 import { getMcpServerPermissions } from '../mcp-servers.permissions';
 
 // Block, Restore access, and Remove apply to the person: all of their clients at once.
@@ -51,6 +58,7 @@ type ConnectionRow = McpServerPerson & {
 	name: string;
 	/** `null` for a blocked person with no client. */
 	clientName: string | null;
+	target: McpServerUrlTarget | null;
 	firstUsedAt: string | null;
 	lastUsedAt: string | null;
 	blocked: boolean;
@@ -66,7 +74,7 @@ const rows = computed<ConnectionRow[]>(() => {
 	const blocked = new Set(props.connections.blocks.map((block) => block.userId));
 	const connectionRows = props.connections.connections.map((connection) => ({
 		...connection,
-		id: `${connection.userId}:${connection.oauthClientId}`,
+		id: `${connection.userId}:${connection.oauthClientId}:${connection.target}`,
 		name: displayName(connection),
 		blocked: blocked.has(connection.userId),
 	}));
@@ -75,6 +83,7 @@ const rows = computed<ConnectionRow[]>(() => {
 		id: block.userId,
 		name: displayName(block),
 		clientName: null,
+		target: null,
 		firstUsedAt: null,
 		lastUsedAt: null,
 		blocked: true,
@@ -131,6 +140,23 @@ function formatDate(value: string) {
 	const date = new Date(value);
 	const format = date.getFullYear() === new Date().getFullYear() ? dateFormat : dateWithYearFormat;
 	return format.format(date);
+}
+
+const savingAccess = ref(false);
+
+async function savePreviewAccess(enabled: boolean) {
+	savingAccess.value = true;
+	try {
+		const { projectId, id } = props.server;
+		await updateMcpServerSettings(rootStore.restApiContext, projectId, id, {
+			previewAccess: enabled ? 'members' : 'editors',
+		});
+		emit('changed');
+	} catch (error) {
+		toast.showError(error, i18n.baseText('mcpServers.connections.previewAccess.error'));
+	} finally {
+		savingAccess.value = false;
+	}
 }
 
 const busyUserId = ref<string | null>(null);
@@ -233,6 +259,14 @@ const removeDescription = computed(() => {
 
 <template>
 	<div :class="$style.tab" data-test-id="mcp-server-connections">
+		<N8nSettingsEnableRow
+			v-if="connections"
+			:title="i18n.baseText('mcpServers.connections.previewAccess')"
+			:description="i18n.baseText('mcpServers.connections.previewAccess.description')"
+			:enabled="connections.previewAccess === 'members'"
+			:disabled="!permissions.canUpdate || savingAccess || loading"
+			@update:enabled="savePreviewAccess"
+		/>
 		<N8nLoading v-if="!connections && loading" :rows="3" />
 		<N8nEmptyState
 			v-else-if="!connections && loadFailed"
@@ -323,9 +357,14 @@ const removeDescription = computed(() => {
 				</div>
 			</template>
 			<template #[`item.clientName`]="{ item }">
-				<N8nText size="small" data-test-id="mcp-server-connection-client">
-					{{ item.clientName ?? '–' }}
-				</N8nText>
+				<div :class="$style.client">
+					<N8nText size="small" data-test-id="mcp-server-connection-client">
+						{{ item.clientName ?? '–' }}
+					</N8nText>
+					<N8nBadge v-if="item.target === 'preview'" size="small">
+						{{ i18n.baseText('mcpServers.test') }}
+					</N8nBadge>
+				</div>
 			</template>
 			<template #[`item.firstUsedAt`]="{ item }">
 				<N8nText size="small">{{ item.firstUsedAt ? formatDate(item.firstUsedAt) : '–' }}</N8nText>
@@ -441,6 +480,7 @@ const removeDescription = computed(() => {
 	gap: var(--spacing--2xs);
 }
 
+.client,
 .person {
 	display: flex;
 	align-items: center;

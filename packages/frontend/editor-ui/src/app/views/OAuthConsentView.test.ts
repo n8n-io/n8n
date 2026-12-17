@@ -483,6 +483,11 @@ describe('OAuthConsentView', () => {
 				'Your role in the Sales project cannot connect to this MCP server. Ask an admin of the project for a role that can connect.',
 			],
 			[
+				'no_preview_access',
+				'Only people who can edit Sales tools can use its test URL.',
+				'Use the production URL, or ask a server editor to let project members use the test URL.',
+			],
+			[
 				'blocked',
 				'Your access to Sales tools is blocked',
 				'A builder of the Sales project blocked your access to this MCP server. Ask an admin of the project to restore it.',

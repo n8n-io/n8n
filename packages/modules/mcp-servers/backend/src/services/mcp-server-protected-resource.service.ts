@@ -32,11 +32,10 @@ export const MCP_SERVER_PREVIEW_SEGMENT = 'preview';
 
 const CONNECT_SCOPE: Scope = 'mcpServer:connect';
 
-/**
- * Only people who can edit a server can use its preview. The preview also asks for the connect
- * scope, so a global grant of the update scope alone does not open the preview of every project.
- */
-const PREVIEW_SCOPE: Scope = 'mcpServer:update';
+/** Both URLs require connect. By default, the test URL also requires update. */
+function editorsOnly({ server, target }: McpServerServed): boolean {
+	return target === 'preview' && server.previewAccess !== 'members';
+}
 
 /** A server as one of its URLs serves it: the published version, or the draft for the preview. */
 export type McpServerServed = { server: McpServerRecord; target: McpServerUrlTarget };
@@ -129,10 +128,11 @@ export class McpServerProtectedResource implements ProtectedResourceResolver {
 	 * block takes effect at once, also for an access token that is still valid. A block applies
 	 * to both URLs.
 	 */
-	async canConnect({ server, target }: McpServerServed, user: ResourcePrincipal): Promise<boolean> {
-		if (await this.blocks.isBlocked(server.id, user.id)) return false;
-		const scopes: Scope[] = target === 'preview' ? [PREVIEW_SCOPE, CONNECT_SCOPE] : [CONNECT_SCOPE];
-		return await this.projectScope.hasScopes(user, server.projectId, scopes);
+	async canConnect(served: McpServerServed, user: ResourcePrincipal): Promise<boolean> {
+		if (await this.blocks.isBlocked(served.server.id, user.id)) return false;
+		const scopes: Scope[] = [CONNECT_SCOPE];
+		if (editorsOnly(served)) scopes.push('mcpServer:update');
+		return await this.projectScope.hasScopes(user, served.server.projectId, scopes);
 	}
 
 	async resolveByUrl(value: string): Promise<ProtectedResource | undefined> {
@@ -191,9 +191,10 @@ export class McpServerProtectedResource implements ProtectedResourceResolver {
 
 	/** A block comes first: a blocked person can also have a role that cannot connect. */
 	private async describeRefusal(
-		{ server, target }: McpServerServed,
+		served: McpServerServed,
 		user: ResourcePrincipal,
 	): Promise<ConsentRefusal | undefined> {
+		const { server } = served;
 		const [withProject] = await this.servers.withProjects([server]);
 		if (!withProject) return undefined;
 		// The name of a personal project holds the email of its owner, so the screen gets no name.
@@ -204,8 +205,9 @@ export class McpServerProtectedResource implements ProtectedResourceResolver {
 			projectId: server.projectId,
 		});
 		if (!role) return { reason: 'not_member', projectName };
-		const reason: McpServerConnectRefusal =
-			target === 'preview' ? 'no_preview_access' : 'no_connect_scope';
+		const reason: McpServerConnectRefusal = editorsOnly(served)
+			? 'no_preview_access'
+			: 'no_connect_scope';
 		return { reason, projectName };
 	}
 }

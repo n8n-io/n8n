@@ -328,6 +328,52 @@ describe('Test URL of a custom MCP server', () => {
 		expect(response.statusCode).toBe(403);
 	});
 
+	it('applies changes to test URL access to a connected viewer without a publish', async () => {
+		const path = `/projects/${project.id}/mcp-servers/${serverId}`;
+		const agent = testServer.authAgentFor(editor);
+		const before = await agent.get(path).expect(200);
+		await agent.patch(`${path}/settings`).send({ previewAccess: 'members' }).expect(200);
+
+		const client = await connect(viewer);
+		expect((await client.listTools()).tools.map((tool) => tool.name)).toEqual(['plan_campaign']);
+		await agent.patch(`${path}/settings`).send({ previewAccess: 'editors' }).expect(200);
+		await expect(client.listTools()).rejects.toMatchObject({ code: 403 });
+		await client.close();
+		const after = await agent.get(path).expect(200);
+		expect(after.body.data.draftVersionId).toBe(before.body.data.draftVersionId);
+	});
+
+	it('shows both connections for the same client and blocks both URLs at once', async () => {
+		const published = await createMcpServer({
+			projectId: project.id,
+			name: 'Published tools',
+			slug: `published-${uuidv7().slice(-8)}`,
+		});
+		const path = `/projects/${project.id}/mcp-servers/${published.id}`;
+		const agent = testServer.authAgentFor(editor);
+		await agent.patch(`${path}/settings`).send({ previewAccess: 'members' }).expect(200);
+		const production = await connect(viewer, productionUrl(published.slug));
+		const preview = await connect(viewer, testUrl(published.slug));
+		await production.listTools();
+		await preview.listTools();
+
+		const { body } = await agent.get(`${path}/connections`).expect(200);
+		expect(body.data.previewAccess).toBe('members');
+		expect(body.data.connections).toHaveLength(2);
+		expect(body.data.connections).toEqual(
+			expect.arrayContaining([
+				expect.objectContaining({ userId: viewer.id, target: 'preview' }),
+				expect.objectContaining({ userId: viewer.id, target: 'published' }),
+			]),
+		);
+
+		await agent.post(`${path}/blocks`).send({ userId: viewer.id }).expect(200);
+		await expect(preview.listTools()).rejects.toMatchObject({ code: 403 });
+		await expect(production.listTools()).rejects.toMatchObject({ code: 403 });
+		await preview.close();
+		await production.close();
+	});
+
 	it('refuses a token of one URL on the other URL', async () => {
 		const published = await createMcpServer({
 			projectId: project.id,

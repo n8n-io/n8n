@@ -106,7 +106,7 @@ const BUILDER: Scope[] = [
 	'mcpServer:delete',
 	'mcpServer:publish',
 ];
-const VIEWER: Scope[] = ['mcpServer:read', 'mcpServer:list'];
+const VIEWER: Scope[] = ['mcpServer:read', 'mcpServer:list', 'mcpServer:connect'];
 
 // The Contents tab loads the tools. Its own test covers it.
 const McpServerContentsTabStub = defineComponent({
@@ -199,7 +199,11 @@ describe('McpServerView', () => {
 			...body,
 		}));
 		api.deleteMcpServer.mockResolvedValue(undefined);
-		api.listMcpServerConnections.mockResolvedValue({ connections: [], blocks: [] });
+		api.listMcpServerConnections.mockResolvedValue({
+			previewAccess: 'editors',
+			connections: [],
+			blocks: [],
+		});
 		api.listMcpServerToolCalls.mockResolvedValue({
 			items: [],
 			total: 0,
@@ -763,7 +767,19 @@ describe('McpServerView', () => {
 			expect(within(modal).getByRole('radio', { name: 'Production URL' })).toBeDisabled();
 		});
 
-		it('shows only the production URL in the Connect modal to a person who cannot edit the server', async () => {
+		it('offers the test URL to a viewer when the server allows project members', async () => {
+			api.listMcpServerConnections.mockResolvedValue({
+				previewAccess: 'members',
+				connections: [],
+				blocks: [],
+			});
+			await renderPage(VIEWER);
+			await userEvent.click(screen.getByTestId('mcp-server-connect-button'));
+			const modal = await screen.findByTestId('mcp-server-connect-modal');
+			expect(within(modal).getByRole('radio', { name: 'Test URL' })).toBeChecked();
+		});
+
+		it('shows only the production URL in the Connect modal to a viewer by default', async () => {
 			const user = userEvent.setup();
 			await renderPage(VIEWER);
 

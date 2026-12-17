@@ -1,4 +1,4 @@
-import type { ProjectType } from '@n8n/api-types';
+import type { McpServerPreviewAccess, ProjectType } from '@n8n/api-types';
 import {
 	BaseRepository,
 	isUniqueConstraintError,
@@ -18,7 +18,7 @@ import { McpServerPublishEvent } from '../entities/mcp-server-publish-event.enti
 import { McpServerReservedSlug } from '../entities/mcp-server-reserved-slug.entity';
 import { McpServerTool } from '../entities/mcp-server-tool.entity';
 import { McpServerVersion } from '../entities/mcp-server-version.entity';
-import { McpServer, type McpServerPreviewAccess } from '../entities/mcp-server.entity';
+import { McpServer } from '../entities/mcp-server.entity';
 
 class McpServerTable extends BaseRepository<McpServer> {
 	constructor(dataSource: DataSource, transactionRunner: TransactionRunner) {
@@ -338,6 +338,18 @@ export class McpServerRepository {
 				updatedAt: new Date(),
 			},
 		);
+	}
+
+	async setPreviewAccess(
+		projectId: string,
+		serverId: string,
+		previewAccess: McpServerPreviewAccess,
+		ctx: OperationContext = {},
+	): Promise<boolean> {
+		const result = await this.table
+			.managerFor(ctx)
+			.update(McpServer, { id: serverId, projectId, deletedAt: IsNull() }, { previewAccess });
+		return result.affected === 1;
 	}
 
 	/** Sets the delete date. The row stays, so that its slugs stay reserved. */

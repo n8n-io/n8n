@@ -4,6 +4,7 @@ import {
 	type McpServerToolCallSortDirection,
 	type McpServerToolCallsResponse,
 	type McpServerToolCallStatus,
+	type McpServerUrlTarget,
 } from '@n8n/api-types';
 import { useLatestFetch } from '@n8n/composables/useLatestFetch';
 import { useToast } from '@n8n/composables/useToast';
@@ -20,6 +21,7 @@ export interface McpServerToolCallFilterState {
 	toolName: string;
 	userId: string;
 	status: 'all' | McpServerToolCallStatus;
+	target: 'all' | McpServerUrlTarget;
 	/** Local datetime-local input value (`YYYY-MM-DDTHH:mm`), or empty. */
 	startDate: string;
 	/** Local datetime-local input value (`YYYY-MM-DDTHH:mm`), or empty. */
@@ -31,6 +33,7 @@ export function defaultToolCallFilters(): McpServerToolCallFilterState {
 		toolName: 'all',
 		userId: 'all',
 		status: 'all',
+		target: 'all',
 		startDate: '',
 		endDate: '',
 	};
@@ -77,6 +80,7 @@ export function useMcpServerToolCalls(
 			f.toolName !== 'all',
 			f.userId !== 'all',
 			f.status !== 'all',
+			f.target !== 'all',
 			Boolean(f.startDate),
 			Boolean(f.endDate),
 		].filter(Boolean).length;
@@ -97,6 +101,7 @@ export function useMcpServerToolCalls(
 					toolName: f.toolName === 'all' ? undefined : f.toolName,
 					userId: f.userId === 'all' ? undefined : f.userId,
 					status: f.status === 'all' ? undefined : f.status,
+					target: f.target === 'all' ? undefined : f.target,
 					startedAfter: toIsoDate(f.startDate),
 					startedBefore: toIsoDate(f.endDate, { endOfMinute: true }),
 					sortBy: sortBy.value,

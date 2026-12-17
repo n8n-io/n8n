@@ -16,6 +16,7 @@ import {
 	N8nIcon,
 	N8nLink,
 	N8nLoading2,
+	N8nSegmentControl,
 	N8nSelect2,
 	N8nText,
 	N8nTimeAgo,
@@ -65,6 +66,12 @@ const SORT_OPTION_MAP: Record<
 	'status:asc': { field: 'status', direction: 'asc' },
 	'status:desc': { field: 'status', direction: 'desc' },
 };
+
+const versionOptions = computed(() => [
+	{ value: 'all' as const, label: i18n.baseText('mcpServers.logs.version.all') },
+	{ value: 'published' as const, label: i18n.baseText('mcpServers.logs.version.published') },
+	{ value: 'preview' as const, label: i18n.baseText('mcpServers.test') },
+]);
 
 const sortOptions = computed(() => [
 	{ value: 'startedAt:desc', label: i18n.baseText('mcpServers.logs.sort.newest') },
@@ -118,6 +125,12 @@ const headers = computed<Array<TableHeader<McpServerToolCallResponse>>>(() => [
 		width: 100,
 	},
 	{
+		title: i18n.baseText('mcpServers.logs.version'),
+		key: 'versionNumber',
+		disableSort: true,
+		width: 100,
+	},
+	{
 		title: i18n.baseText('mcpServers.logs.column.status'),
 		key: 'status',
 		width: 108,
@@ -148,6 +161,13 @@ const dateTimeFormat = new Intl.DateTimeFormat(undefined, {
 function formatTimestamp(iso: string): string {
 	const parsed = new Date(iso);
 	return Number.isNaN(parsed.getTime()) ? iso : dateTimeFormat.format(parsed);
+}
+
+function formatVersion(versionNumber: number | null): string {
+	if (versionNumber === null) return '-';
+	return i18n.baseText('mcpServers.history.versionNumber', {
+		interpolate: { version: String(versionNumber) },
+	});
 }
 
 function formatDuration(durationMs: number): string {
@@ -220,6 +240,14 @@ defineExpose({ reload: () => logs.load() });
 				/>
 			</div>
 			<div :class="$style.controlsRight">
+				<N8nSegmentControl
+					:model-value="logs.filters.value.target"
+					:options="versionOptions"
+					size="small"
+					:aria-label="i18n.baseText('mcpServers.logs.version')"
+					data-test-id="mcp-server-logs-version"
+					@update:model-value="logs.setFilters({ ...logs.filters.value, target: $event })"
+				/>
 				<N8nSelect2
 					:model-value="selectedSortKey"
 					:items="sortOptions"
@@ -314,6 +342,12 @@ defineExpose({ reload: () => logs.load() });
 					{{ item.clientName }}
 				</N8nText>
 			</template>
+			<template #[`item.versionNumber`]="{ item }">
+				<N8nBadge v-if="item.isPreview" size="small">
+					{{ i18n.baseText('mcpServers.test') }}
+				</N8nBadge>
+				<N8nText v-else size="small">{{ formatVersion(item.versionNumber) }}</N8nText>
+			</template>
 			<template #[`item.status`]="{ item }">
 				<N8nTooltip v-if="item.errorMessage" :content-class="$style.errorTooltip">
 					<template #content>
@@ -389,6 +423,7 @@ defineExpose({ reload: () => logs.load() });
 .controlsLeft,
 .controlsRight {
 	display: flex;
+	flex-wrap: wrap;
 	align-items: center;
 	gap: var(--spacing--xs);
 }

@@ -29,6 +29,7 @@ import type {
 	McpServerToolDraftResponse,
 	McpServerToolDraftSource,
 	McpServerToolResponse,
+	McpServerUrlTarget,
 	McpServerVersionResponse,
 	McpServerWorkflowToolDraftResponse,
 	McpServersSettingsDto,
@@ -37,6 +38,7 @@ import type {
 	RestoreMcpServerVersionDto,
 	UpdateMcpServerDto,
 	UpdateMcpServerNodeToolDto,
+	UpdateMcpServerSettingsDto,
 	UpdateMcpServerToolDto,
 } from '@n8n/api-types';
 import { makeRestApiRequest, type IRestApiContext } from '@n8n/rest-api-client';
@@ -442,6 +444,15 @@ export async function listMcpServerConnections(
 	return await makeRestApiRequest(context, 'GET', `${serverPath(projectId, serverId)}/connections`);
 }
 
+export async function updateMcpServerSettings(
+	context: IRestApiContext,
+	projectId: string,
+	serverId: string,
+	body: UpdateMcpServerSettingsDto,
+): Promise<void> {
+	await makeRestApiRequest(context, 'PATCH', `${serverPath(projectId, serverId)}/settings`, body);
+}
+
 /** All clients of the person lose access at once. */
 export async function blockMcpServerUser(
 	context: IRestApiContext,
@@ -498,6 +509,7 @@ export interface ListMcpServerToolCallsParams {
 	toolName?: string;
 	userId?: string;
 	status?: McpServerToolCallStatus;
+	target?: McpServerUrlTarget;
 	startedAfter?: string;
 	startedBefore?: string;
 	sortBy?: McpServerToolCallSortBy;
@@ -517,6 +529,7 @@ export async function listMcpServerToolCalls(
 	if (params.toolName) query.toolName = params.toolName;
 	if (params.userId) query.userId = params.userId;
 	if (params.status) query.status = params.status;
+	if (params.target) query.target = params.target;
 	if (params.startedAfter) query.startedAfter = params.startedAfter;
 	if (params.startedBefore) query.startedBefore = params.startedBefore;
 	if (params.sortBy) query.sortBy = params.sortBy;

@@ -198,6 +198,7 @@ describe('GET /projects/:projectId/mcp-servers/:serverId/connections', () => {
 			.expect(200);
 
 		expect(response.body.data).toEqual({
+			previewAccess: 'editors',
 			// The last use first.
 			connections: [
 				{
@@ -205,6 +206,7 @@ describe('GET /projects/:projectId/mcp-servers/:serverId/connections', () => {
 					firstName: 'Tom',
 					lastName: 'Becker',
 					email: 'tom@acme.com',
+					target: 'published',
 					oauthClientId: CURSOR,
 					clientName: 'Cursor',
 					firstUsedAt: '2026-11-09T10:00:00.000Z',
@@ -215,6 +217,7 @@ describe('GET /projects/:projectId/mcp-servers/:serverId/connections', () => {
 					firstName: 'Maya',
 					lastName: 'Fischer',
 					email: 'maya@acme.com',
+					target: 'published',
 					oauthClientId: CLAUDE_CODE,
 					clientName: 'Claude Code',
 					firstUsedAt: '2026-11-07T10:00:00.000Z',
@@ -240,7 +243,13 @@ describe('GET /projects/:projectId/mcp-servers/:serverId/connections', () => {
 		await addConnection(maya, CURSOR, 'Cursor', new Date(), new Date());
 		await addConnection(tom, CURSOR, 'Cursor', new Date(), new Date());
 		// Tom stays active on `other`: the block on `server` must not lower the count of `other`.
-		await addConnection(tom, CURSOR, 'Cursor', new Date(), new Date(), other.id);
+		await createMcpServerConnection({
+			serverId: other.id,
+			userId: tom.id,
+			oauthClientId: CURSOR,
+			clientName: 'Cursor',
+			target: 'preview',
+		});
 		await ownerAgent.post(`${serverPath()}/blocks`).send({ userId: tom.id }).expect(200);
 
 		const projectList = await ownerAgent.get(`/projects/${project.id}/mcp-servers`).expect(200);
@@ -265,7 +274,7 @@ describe('GET /projects/:projectId/mcp-servers/:serverId/connections', () => {
 
 		const response = await ownerAgent.get(`${serverPath()}/connections`).expect(200);
 
-		expect(response.body.data).toEqual({ connections: [], blocks: [] });
+		expect(response.body.data).toEqual({ previewAccess: 'editors', connections: [], blocks: [] });
 	});
 
 	it.each([
@@ -288,6 +297,24 @@ describe('GET /projects/:projectId/mcp-servers/:serverId/connections', () => {
 
 		setFlag(false);
 		await ownerAgent.get(`${serverPath()}/connections`).expect(404);
+	});
+});
+
+describe('PATCH /projects/:projectId/mcp-servers/:serverId/settings', () => {
+	it.each([
+		['project:admin', 200],
+		['project:editor', 200],
+		['project:viewer', 403],
+		['project:chatUser', 403],
+	] as const)('answers %s with %i', async (role, status) => {
+		await agentFor(role)
+			.patch(`${serverPath()}/settings`)
+			.send({ previewAccess: 'members' })
+			.expect(status);
+	});
+
+	it('rejects an unknown access mode', async () => {
+		await ownerAgent.patch(`${serverPath()}/settings`).send({ previewAccess: 'all' }).expect(400);
 	});
 });
 
@@ -493,13 +520,14 @@ describe('the guards of the access routes', () => {
 	const routes = (userId: string) =>
 		[
 			['get', '/connections', undefined],
+			['patch', '/settings', { previewAccess: 'members' }],
 			['post', '/blocks', { userId }],
 			['delete', `/blocks/${userId}`, undefined],
 			['delete', `/connections/${userId}`, undefined],
 		] as const;
 
 	async function call(
-		method: 'get' | 'post' | 'delete',
+		method: 'get' | 'patch' | 'post' | 'delete',
 		path: string,
 		body: object | undefined,
 	): Promise<number> {
@@ -518,6 +546,10 @@ describe('the guards of the access routes', () => {
 		await ownerAgent.post(`${serverPath()}/blocks`).send({ userId: tom.id }).expect(200);
 		setFlag(false);
 
+		await ownerAgent
+			.patch(`${serverPath()}/settings`)
+			.send({ previewAccess: 'members' })
+			.expect(404);
 		await ownerAgent.post(`${serverPath()}/blocks`).send({ userId: maya.id }).expect(404);
 		await ownerAgent.delete(`${serverPath()}/blocks/${tom.id}`).expect(404);
 		await ownerAgent.delete(`${serverPath()}/connections/${tom.id}`).expect(404);

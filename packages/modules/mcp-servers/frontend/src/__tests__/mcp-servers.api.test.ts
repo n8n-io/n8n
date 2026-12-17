@@ -151,6 +151,7 @@ describe('tool call log request', () => {
 		await listMcpServerToolCalls(context, 'project-1', 'server-1', {
 			toolName: 'get_pipeline',
 			status: 'error',
+			target: 'preview',
 			sortBy: 'durationMs',
 			sortDirection: 'asc',
 			limit: 25,
@@ -164,6 +165,7 @@ describe('tool call log request', () => {
 			{
 				toolName: 'get_pipeline',
 				status: 'error',
+				target: 'preview',
 				sortBy: 'durationMs',
 				sortDirection: 'asc',
 				limit: 25,

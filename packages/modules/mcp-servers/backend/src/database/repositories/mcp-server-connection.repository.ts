@@ -154,8 +154,6 @@ export class McpServerConnectionRepository {
 			.select('connection.serverId', 'serverId')
 			.addSelect('COUNT(DISTINCT connection.userId)', 'count')
 			.where('connection.serverId IN (:...serverIds)', { serverIds })
-			// The connections list shows the server URL only, so the count does too.
-			.andWhere("connection.target = 'published'")
 			.andWhere('block.userId IS NULL')
 			.groupBy('connection.serverId')
 			.getRawMany<{ serverId: string; count: string | number }>();

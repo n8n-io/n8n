@@ -95,6 +95,11 @@ const serverId = computed(() =>
 );
 const permissions = computed(() => getMcpServerPermissions(projectId.value));
 const connections = useMcpServerConnections(projectId, serverId);
+const canUseTestUrl = computed(
+	() =>
+		permissions.value.canUpdate ||
+		(permissions.value.canConnect && connections.data.value?.previewAccess === 'members'),
+);
 /** The Assistant changes the server, so a project viewer does not get it. Artifact mode is already in the Assistant. */
 const canUseAssistant = computed(
 	() => !props.artifactMode && assistant.available.value && permissions.value.canUpdate,
@@ -585,6 +590,7 @@ defineExpose({ refresh });
 						:key="serverId"
 						:project-id="projectId"
 						:server-id="serverId"
+						:can-use-test-url="canUseTestUrl"
 						:assistant-available="canUseAssistant"
 						:refresh-key="contentsRefreshKey"
 						@build-with-assistant="onBuildWithAssistant"
@@ -608,7 +614,7 @@ defineExpose({ refresh });
 				<McpServerConnectModal
 					v-model:open="connectOpen"
 					:server="server"
-					:can-use-test-url="permissions.canUpdate"
+					:can-use-test-url="canUseTestUrl"
 				/>
 				<McpServerPublishDialog
 					v-model:open="publishOpen"
