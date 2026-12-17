@@ -88,4 +88,18 @@ describe('createEnvProxyFetch', () => {
 
 		expect(globalFetch).toHaveBeenCalledWith('https://models.dev/api.json', init);
 	});
+
+	it.each(['proxy:8080', ' '])(
+		'returns a fetch that rejects when HTTPS_PROXY is %j',
+		async (value) => {
+			vi.stubEnv('HTTPS_PROXY', value);
+
+			let proxyFetch: typeof fetch | undefined;
+			expect(() => {
+				proxyFetch = createEnvProxyFetch();
+			}).not.toThrow();
+
+			await expect(proxyFetch!(`${targetUrl}/api.json`)).rejects.toThrow();
+		},
+	);
 });

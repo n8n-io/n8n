@@ -505,6 +505,18 @@ describe('getCachedCatalog without an injected fetch', () => {
 		expect(tunnelTargets).toEqual([]);
 	});
 
+	it.each(['proxy:8080', ' '])('keeps the fallback when HTTPS_PROXY is %j', async (value) => {
+		vi.stubEnv('HTTPS_PROXY', value);
+		const catalog = await loadCatalog();
+
+		await expect(catalog.getCachedCatalog()).resolves.toBeUndefined();
+
+		expect(console.warn).toHaveBeenCalledWith(
+			expect.stringContaining('Failed to fetch model catalog'),
+			expect.anything(),
+		);
+	});
+
 	it('still uses an injected fetch when a proxy is set', async () => {
 		vi.stubEnv('HTTPS_PROXY', proxyUrl);
 		const injected = vi.fn<typeof fetch>().mockResolvedValue(Response.json({}));

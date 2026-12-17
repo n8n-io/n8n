@@ -24,6 +24,10 @@ function proxyEnvKey(): string | undefined {
  * backend's `proxy: 'env'` transport. `@n8n/agents` does not depend on
  * `@n8n/backend-network`, so it cannot use that transport. When no proxy is set,
  * the result is the global `fetch` with no change.
+ *
+ * This function does not throw. When a proxy variable is not a valid URL, the
+ * returned `fetch` rejects with the error, so callers keep their usual
+ * fallback for a failed request.
  */
 export function createEnvProxyFetch(): FetchFn {
 	const envKey = proxyEnvKey();
@@ -32,9 +36,17 @@ export function createEnvProxyFetch(): FetchFn {
 	}
 
 	if (cachedDispatcher?.envKey !== envKey) {
-		// eslint-disable-next-line n8n-local-rules/no-uncentralized-http -- standalone SDK cannot depend on @n8n/backend-network. This applies the same env proxy rules as the backend transport, for calls where the caller gave no fetch.
-		const { EnvHttpProxyAgent } = require('undici') as typeof Undici;
-		cachedDispatcher = { envKey, dispatcher: new EnvHttpProxyAgent() };
+		cachedDispatcher = undefined;
+		try {
+			// eslint-disable-next-line n8n-local-rules/no-uncentralized-http -- standalone SDK cannot depend on @n8n/backend-network. This applies the same env proxy rules as the backend transport, for calls where the caller gave no fetch.
+			const { EnvHttpProxyAgent } = require('undici') as typeof Undici;
+			cachedDispatcher = { envKey, dispatcher: new EnvHttpProxyAgent() };
+		} catch (error) {
+			// The async function turns the throw into a rejected promise, as a failed fetch does.
+			return async () => {
+				throw error;
+			};
+		}
 	}
 	const { dispatcher } = cachedDispatcher;
 
