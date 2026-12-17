@@ -29,11 +29,11 @@ describe('InsightsFoldStep', () => {
 				ledgerRow({ event: 'started', outcome: 'none' }),
 				ledgerRow({ source: 'instance_ai' }),
 				ledgerRow({ mode: 'unknown' }),
-				ledgerRow({ projectId: null }),
+				ledgerRow({ entityId: 'missing-project', projectId: null }),
 				ledgerRow({ entityId: 'deleted' }),
-				ledgerRow({ occurredAt: new Date(NaN) }),
-				ledgerRow({ runtimeMs: NaN }),
-				ledgerRow({ timeSavedMin: NaN }),
+				ledgerRow({ entityId: 'invalid-date', occurredAt: new Date(NaN) }),
+				ledgerRow({ entityId: 'invalid-duration', runtimeMs: NaN }),
+				ledgerRow({ entityId: 'invalid-duration', timeSavedMin: NaN }),
 				ledgerRow(),
 			],
 			ctx,
@@ -41,7 +41,12 @@ describe('InsightsFoldStep', () => {
 
 		expect(logger.scoped('insights').warn).toHaveBeenCalledWith(
 			expect.stringContaining('Skipped'),
-			{ rows: 5 },
+			{
+				rows: 5,
+				invalidDataWorkflowIds: ['invalid-date', 'invalid-duration'],
+				missingProjectWorkflowIds: ['missing-project'],
+				noSingleOwnerWorkflowIds: ['deleted'],
+			},
 		);
 		const periodStart = new Date('2026-01-02T03:00:00Z');
 		expect(periods.addHourlyDeltas).toHaveBeenCalledWith(

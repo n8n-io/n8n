@@ -50,15 +50,23 @@ export class InsightsFoldStep implements ExecutionLedgerFoldStep {
 
 		const runs: ProductionRun[] = [];
 		const workflowIds = new Set<string>();
+		const missingProjectWorkflowIds = new Set<string>();
+		const invalidDataWorkflowIds = new Set<string>();
+		const noSingleOwnerWorkflowIds = new Set<string>();
 		let skipped = 0;
 		for (const row of rows) {
 			if (!isLedgerFact(row) || !isInsightsProduction(row)) continue;
+			if (row.projectId === null) {
+				missingProjectWorkflowIds.add(row.entityId);
+				skipped++;
+				continue;
+			}
 			if (
-				row.projectId === null ||
 				!Number.isFinite(row.occurredAt.getTime()) ||
 				!Number.isInteger(row.runtimeMs) ||
 				!Number.isInteger(row.timeSavedMin)
 			) {
+				invalidDataWorkflowIds.add(row.entityId);
 				skipped++;
 				continue;
 			}
@@ -71,6 +79,7 @@ export class InsightsFoldStep implements ExecutionLedgerFoldStep {
 		for (const run of runs) {
 			const metaId = metaIds.get(run.entityId);
 			if (metaId === undefined) {
+				noSingleOwnerWorkflowIds.add(run.entityId);
 				skipped++;
 				continue;
 			}
@@ -79,8 +88,11 @@ export class InsightsFoldStep implements ExecutionLedgerFoldStep {
 		}
 
 		if (skipped > 0) {
-			this.logger.warn('Skipped Insights ledger rows with invalid data or no owner', {
+			this.logger.warn('Skipped Insights ledger rows', {
 				rows: skipped,
+				invalidDataWorkflowIds: [...invalidDataWorkflowIds],
+				missingProjectWorkflowIds: [...missingProjectWorkflowIds],
+				noSingleOwnerWorkflowIds: [...noSingleOwnerWorkflowIds],
 			});
 		}
 		const ordered = [...deltas.values()].sort(
