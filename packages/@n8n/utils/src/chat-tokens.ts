@@ -65,7 +65,11 @@ export function formatChatToken(token: ChatToken): string {
 }
 
 /** Splits message text into plain text and tokens, in order. */
-export function splitChatTokens(text: string, imageCount = 0): ChatTokenSegment[] {
+export function splitChatTokens(
+	text: string,
+	imageCount = 0,
+	imagesOnly = false,
+): ChatTokenSegment[] {
 	const segments: ChatTokenSegment[] = [];
 	let last = 0;
 	const pattern = imageCount
@@ -73,7 +77,7 @@ export function splitChatTokens(text: string, imageCount = 0): ChatTokenSegment[
 		: tokenPattern();
 	for (const match of text.matchAll(pattern)) {
 		const imageNumber = Number(match[3] ?? 0);
-		if (imageNumber > imageCount) continue;
+		if (imageNumber > imageCount || (imagesOnly && !imageNumber)) continue;
 		const index = match.index ?? 0;
 		if (index > last) segments.push({ type: 'text', text: text.slice(last, index) });
 		segments.push(

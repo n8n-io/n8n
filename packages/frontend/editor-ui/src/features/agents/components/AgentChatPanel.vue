@@ -182,7 +182,7 @@ const props = withDefaults(
 		 */
 		clientContext?: (message: { text: string }) => Record<string, unknown> | undefined;
 		/**
-		 * Turns on inline tokens in the composer, such as @-mentions. A token stays
+		 * Enables @-mentions in addition to inline images. A token stays
 		 * in the message text as `[@label](n8n-resource://…)`, and the sent message
 		 * shows it in place.
 		 */
@@ -897,9 +897,11 @@ const attachedFiles = ref<File[]>([]);
 const removingAttachments = ref(new Set<File | string>());
 
 const { previewUrl, inlineImages } = useAttachmentPreviews(() => attachedFiles.value);
-const composerTokens = computed(
-	() => props.inlineTokens && { ...props.inlineTokens, images: inlineImages },
-);
+const composerTokens = computed(() => ({
+	imagesOnly: !props.inlineTokens,
+	...props.inlineTokens,
+	images: inlineImages,
+}));
 const draftFileKeys = new WeakMap<File, number>();
 let nextDraftFileKey = 0;
 
@@ -1920,15 +1922,12 @@ function openFilePicker() {
 	chatInput.value?.openFilePicker();
 }
 
-/**
- * Returns the element of the composer that takes the text while it is mounted:
- * the textarea, or the rich editor with `inlineTokens`. For example to anchor a picker.
- */
+/** Returns the mounted editor element, for example to anchor a picker. */
 function getInputElement(): HTMLElement | undefined {
 	return chatInput.value?.getEditorElement();
 }
 
-/** The token commands of the composer, while `inlineTokens` is set. */
+/** The token commands of the mounted composer. */
 function getTokenEditor() {
 	return chatInput.value?.getTokenEditor();
 }
@@ -2073,6 +2072,7 @@ defineExpose({
 	messages: readonly(messages),
 	/** The chips staged with `addComposerAttachment`, until the message that sends them is accepted. */
 	composerAttachments: readonly(composerAttachments),
+	draftImageCount: computed(() => inlineImages().length),
 	isStreaming: computed(() => isStreaming.value),
 	/**
 	 * A live stream delivers the events of the run. `isStreaming` is also true for a run
@@ -2513,6 +2513,7 @@ onBeforeUnmount(() => {
 			<AgentChatMessageList
 				v-else
 				:messages="displayedMessages"
+				:images-only="composerTokens.imagesOnly"
 				:preparing-summary="preparingSummary"
 				:summary-missing="summaryMissing"
 				:messaging-state="displayedMessagingState"

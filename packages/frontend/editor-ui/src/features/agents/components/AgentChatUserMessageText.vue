@@ -10,7 +10,11 @@ import { useAttachmentPreviews } from '@/features/ai/shared/composables/useAttac
 import { chatResourceTokenIcon } from '@/features/ai/shared/utils/chatResourceTokens';
 
 /** The text of a user message, with each inline token, such as an @-mention, as a chip in place. */
-const props = defineProps<{ text: string; attachments?: ChatMessageAttachment[] }>();
+const props = defineProps<{
+	text: string;
+	attachments?: ChatMessageAttachment[];
+	imagesOnly?: boolean;
+}>();
 
 const i18n = useI18n();
 const attachmentUrl = inject(AGENT_ATTACHMENT_URL_KEY, null);
@@ -25,7 +29,7 @@ const thumbnails = computed(() =>
 		fileId && attachmentUrl ? attachmentUrl(fileId) : file && previewUrl(file),
 	),
 );
-const segments = computed(() => splitChatTokens(props.text, images.value.length));
+const segments = computed(() => splitChatTokens(props.text, images.value.length, props.imagesOnly));
 </script>
 
 <template>
