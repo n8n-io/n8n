@@ -3,24 +3,14 @@ import { computed, useCssModule } from 'vue';
 
 import Icon from '@n8n/design-system/components/N8nIcon/Icon.vue';
 
-import type { ComboboxItemOverflow, ComboboxItemSlots, ComboboxOptionBase } from './Combobox.types';
+import type { ComboboxItemSlots, ComboboxOptionBase } from './Combobox.types';
 import { ComboboxItem, ComboboxItemIndicator } from './reka-ui';
 
 defineOptions({ inheritAttrs: false });
 
 defineSlots<ComboboxItemSlots>();
 
-type ComboboxItemComponentProps = ComboboxOptionBase & {
-	/**
-	 * How the label fits when it is wider than the row.
-	 * @defaultValue 'truncate'
-	 */
-	itemOverflow?: ComboboxItemOverflow;
-};
-
-const props = withDefaults(defineProps<ComboboxItemComponentProps>(), {
-	itemOverflow: 'truncate',
-});
+const props = defineProps<ComboboxOptionBase>();
 const $style = useCssModule();
 
 /** Reka filters against a single string — join base text with optional keywords. */
@@ -32,7 +22,7 @@ const filterText = computed(() =>
 <template>
 	<ComboboxItem
 		v-if="props.value !== ''"
-		:class="[$style.root, props.itemOverflow === 'wrap' && $style.rootWrap]"
+		:class="$style.root"
 		:disabled="props.disabled"
 		:value="props.value"
 		:text-value="filterText"
@@ -44,13 +34,7 @@ const filterText = computed(() =>
 			<Icon v-if="props.icon" :icon="props.icon" :class="$style.itemLeading" size="large" />
 		</slot>
 
-		<span
-			:class="[
-				$style.itemText,
-				props.itemOverflow === 'truncate' ? $style.itemTextTruncate : $style.itemTextWrap,
-			]"
-			:data-overflow="props.itemOverflow"
-		>
+		<span :class="$style.itemText">
 			<slot name="item-label" :item="props">
 				{{ props.label }}
 			</slot>
@@ -66,7 +50,6 @@ const filterText = computed(() =>
 
 <style module lang="scss">
 @use '@n8n/design-system/css/mixins/floating-item' as floating-item;
-@use '@n8n/design-system/css/mixins/utils';
 
 .root {
 	@include floating-item.floating-item;
@@ -92,12 +75,6 @@ const filterText = computed(() =>
 	}
 }
 
-.rootWrap {
-	align-items: flex-start;
-	height: auto;
-	white-space: normal;
-}
-
 .itemLeading {
 	flex-shrink: 0;
 }
@@ -105,17 +82,9 @@ const filterText = computed(() =>
 .itemText {
 	flex: 1;
 	min-width: 0;
-}
-
-.itemTextTruncate {
-	@include utils.utils-ellipsis;
-}
-
-.itemTextWrap {
-	overflow: visible;
-	text-overflow: clip;
-	white-space: normal;
-	overflow-wrap: anywhere;
+	overflow: hidden;
+	text-overflow: ellipsis;
+	white-space: nowrap;
 }
 
 .itemIndicator,

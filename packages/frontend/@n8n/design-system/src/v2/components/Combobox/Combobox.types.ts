@@ -51,12 +51,6 @@ export type ComboboxProps = Omit<ComboboxRootProps<ComboboxValue>, 'dir' | 'open
 	Pick<ComboboxContentProps, 'side' | 'sideOffset' | 'align'> & {
 		size?: ComboboxSizes;
 		icon?: IconName;
-		/**
-		 * How a menu item label fits when it is wider than the row.
-		 * The closed field stays on one line.
-		 * @defaultValue 'truncate'
-		 */
-		itemOverflow?: ComboboxItemOverflow;
 		placeholder?: string;
 		autoFocus?: boolean;
 		emptyText?: string;
@@ -77,13 +71,6 @@ export type ComboboxEmits = ComboboxRootEmits<ComboboxValue | ComboboxValue[] | 
 };
 
 export type ComboboxSizes = InputSize;
-
-/**
- * How a menu item label fits when it is wider than the row.
- * `truncate` keeps one line and ends it with an ellipsis.
- * `wrap` lets the label use more than one line.
- */
-export type ComboboxItemOverflow = 'wrap' | 'truncate';
 
 type ComboboxItemUi = { class: string };
 

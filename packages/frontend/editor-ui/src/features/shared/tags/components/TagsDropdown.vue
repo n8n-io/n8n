@@ -317,7 +317,6 @@ onClickOutside(
 			ignore-filter
 			:loading="isLoading"
 			:placeholder="placeholder"
-			item-overflow="wrap"
 			:empty-text="isLoading ? '...' : emptyMessage"
 			:content-class="dropdownClasses"
 			data-test-id="tags-dropdown"
@@ -339,11 +338,6 @@ onClickOutside(
 </template>
 
 <style lang="scss">
-.tags-container {
-	// The previous tag field stopped at this height and scrolled.
-	--tags-input--max-height: 60px;
-}
-
 .tags-dropdown {
 	min-width: 224px;
 	max-width: 224px;
@@ -354,8 +348,5 @@ onClickOutside(
 	margin-top: var(--spacing--5xs);
 	color: var(--color--text--tint-1);
 	font-size: var(--font-size--2xs);
-	overflow: visible;
-	text-overflow: clip;
-	white-space: normal;
 }
 </style>
