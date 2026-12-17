@@ -13,6 +13,7 @@ import type {
 	SimulatedTool,
 	SimulationBackend,
 	SimulationWorld,
+	SimulatorScope,
 	ToolCallContext,
 } from '../tool-simulation.contracts';
 import {
@@ -63,7 +64,10 @@ export class GymSimulationBackend implements SimulationBackend {
 		this.logger = this.logger.scoped('agents');
 	}
 
-	async describeTools(agent: SimulatedAgent): Promise<ToolTestCapability[]> {
+	async describeTools(
+		agent: SimulatedAgent,
+		{ providers }: SimulatorScope = {},
+	): Promise<ToolTestCapability[]> {
 		const gym = this.gymProvider.get();
 		if (!gym) {
 			return agent.tools.map((tool) => ({
@@ -74,12 +78,15 @@ export class GymSimulationBackend implements SimulationBackend {
 				detail: GYM_MISSING,
 			}));
 		}
-		return await Promise.all(agent.tools.map(async (tool) => await this.describeTool(gym, tool)));
+		return await Promise.all(
+			agent.tools.map(async (tool) => await this.describeTool(gym, tool, providers)),
+		);
 	}
 
 	private async describeTool(
 		gym: AgentSimulationGym,
 		tool: SimulatedTool,
+		providers: string[] | undefined,
 	): Promise<ToolTestCapability> {
 		const simulated = {
 			toolName: tool.toolName,
@@ -89,13 +96,13 @@ export class GymSimulationBackend implements SimulationBackend {
 		if (PER_REQUEST_KINDS.has(tool.kind)) return simulated;
 		if (tool.kind === 'node' && tool.nodeType) {
 			if (HTTP_REQUEST_NODE_TYPES.has(tool.nodeType)) return simulated;
-			if (await gym.vendorForNodeType(tool.nodeType)) return simulated;
+			if (await gym.vendorForNodeType(tool.nodeType, providers)) return simulated;
 			return unsupportedTool(tool, `The test world does not have ${tool.nodeType} yet.`);
 		}
 		return unsupportedTool(tool, KIND_GAPS[tool.kind] ?? 'The test world cannot run this tool.');
 	}
 
-	async openWorld({ testChatId }: OpenWorldInput): Promise<SimulationWorld> {
+	async openWorld({ testChatId, providers }: OpenWorldInput): Promise<SimulationWorld> {
 		const gym = this.gymProvider.get();
 		if (!gym) throw new UnexpectedError(GYM_MISSING);
 		// A new world after a restart must not reuse a tenant a previous world held.
@@ -104,7 +111,8 @@ export class GymSimulationBackend implements SimulationBackend {
 		return {
 			worldId: tenant.id,
 			backend: this.id,
-			handleRequest: async (request, call) => await this.handleRequest(gym, tenant, request, call),
+			handleRequest: async (request, call) =>
+				await this.handleRequest(gym, tenant, request, { ...call, providers }),
 			credentialValues: async (credentialType, call) =>
 				await this.credentialValues(tenant, credentialType, call?.signal),
 		};
@@ -152,7 +160,7 @@ export class GymSimulationBackend implements SimulationBackend {
 		gym: AgentSimulationGym,
 		tenant: AgentSimulationGymTenant,
 		request: OutboundRequest,
-		{ signal, actionMode, nodeType }: ToolCallContext,
+		{ signal, actionMode, nodeType, providers }: ToolCallContext & SimulatorScope,
 	): Promise<SimulatedReply> {
 		// A stopped run neither starts nor waits for a reply. The session then blocks the call.
 		if (signal?.aborted) throw stoppedError();
@@ -185,7 +193,11 @@ export class GymSimulationBackend implements SimulationBackend {
 		const timer = setTimeout(() => deadline.abort(), GYM_CALL_TIMEOUT_MS);
 		const gymSignal = signal ? AbortSignal.any([signal, deadline.signal]) : deadline.signal;
 		try {
-			vendor = await untilSettled(gym.vendorForHost(host, nodeType), signal, deadline.signal);
+			vendor = await untilSettled(
+				gym.vendorForHost(host, nodeType, providers),
+				signal,
+				deadline.signal,
+			);
 			if (signal?.aborted) throw stoppedError();
 			// closeWorld can run while the Gym looks up the vendor.
 			if (!this.isOpen(tenant)) return WORLD_CLOSED;

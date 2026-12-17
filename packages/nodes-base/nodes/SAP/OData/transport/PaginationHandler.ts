@@ -4,6 +4,7 @@
  */
 
 import type { IDataObject } from 'n8n-workflow';
+import { OperationalError } from '@n8n/errors';
 import { sanitizeErrorMessage } from '../helpers/SecurityUtils';
 
 export const MAX_PAGES = 1000;
@@ -49,7 +50,9 @@ export interface IPaginationConfig {
 
 /**
  * Extract items from OData response
- * Supports both OData V2 (d.results) and V4 (value) formats
+ * Supports both OData V2 (d.results) and V4 (value) formats. Throws for a page
+ * with neither, such as a 200 with an empty body: taken as the last page it
+ * would end the paging with rows missing.
  *
  * @param responseData - Raw response from OData API
  * @returns Array of items from the response
@@ -70,8 +73,9 @@ export function extractItemsFromResponse(responseData: Record<string, unknown>):
 		// Single item in OData V2 format
 		items = [responseData.d as IDataObject];
 	} else {
-		// Raw response
-		items = Array.isArray(responseData) ? responseData : [responseData as IDataObject];
+		throw new OperationalError(
+			'The service answered a page without OData content (no "d" or "value"), so the result would be incomplete',
+		);
 	}
 
 	return items;

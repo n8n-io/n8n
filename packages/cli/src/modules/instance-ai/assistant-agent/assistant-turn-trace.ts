@@ -218,6 +218,8 @@ export class AssistantTurnTrace {
 
 	private outputText = '';
 
+	private stepEnded = false;
+
 	private suspension: SuspensionInfo | undefined;
 
 	private finished = false;
@@ -340,6 +342,11 @@ export class AssistantTurnTrace {
 		if (RESPONSE_CHUNK_TYPES.has(chunk.type)) this.recordFirstResponse();
 		switch (chunk.type) {
 			case 'text-delta':
+				// The chat shows the text of each step as its own block. Keep the blocks apart.
+				if (chunk.delta && this.stepEnded) {
+					if (this.outputText.trim()) this.outputText += '\n\n';
+					this.stepEnded = false;
+				}
 				this.outputText += chunk.delta;
 				// Only the first visible text decides the first visible state.
 				if (!this.sawText && chunk.delta.trim().length > 0) {
@@ -366,6 +373,9 @@ export class AssistantTurnTrace {
 				break;
 			case 'subagent-started':
 				this.signals.push({ kind: 'task-card' });
+				break;
+			case 'finish-step':
+				this.stepEnded = true;
 				break;
 			default:
 				break;

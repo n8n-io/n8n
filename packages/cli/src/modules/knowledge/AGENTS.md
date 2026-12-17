@@ -16,6 +16,11 @@
   `binary_data` rows in-transaction and delete external storage (disk/S3/Azure)
   post-commit. Collection moves and uploads lock the collection row on
   PostgreSQL and re-verify project ownership inside the deletion fence.
+- **Custom MCP server files:** `KnowledgeMcpServerFileService` serves the files
+  of custom MCP servers (table `knowledge_mcp_server_file`) without a sandbox.
+  The mcp-servers module checks the server and the user. A server delete is
+  soft, so no cascade runs: it calls `deleteAll`, which deletes the rows first
+  and the content after. Project and user deletes include these files.
 - **Disabled module:** when `N8N_DISABLED_MODULES=knowledge`, TypeORM omits
   knowledge entity metadata — guard any cross-module `KnowledgeFileRepository`
   access through `KnowledgeAvailabilityService`.

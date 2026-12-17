@@ -907,6 +907,132 @@ describe('OpenAI Responses Helper Functions', () => {
 			});
 		});
 
+		// Regression tests for N8N-12189: JSON Schema strict and description options must be sent
+		it('should include strict: true in JSON schema text format when enabled', async () => {
+			const executeFunctions = createExecuteFunctionsMock({});
+			const options = {
+				model: 'gpt-5-mini',
+				messages: [
+					{
+						role: 'user',
+						type: 'text',
+						content: 'Hello',
+					},
+				],
+				options: {
+					textFormat: {
+						textOptions: {
+							type: 'json_schema',
+							name: 'city_test',
+							schema:
+								'{"type":"object","properties":{"city":{"type":"string"},"country":{"type":"string"}},"required":["city","country"],"additionalProperties":false}',
+							strict: true,
+							verbosity: 'medium',
+						},
+					},
+				},
+				builtInTools: undefined,
+				tools: undefined,
+			};
+
+			const result = await createRequest.call(executeFunctions, 0, options);
+
+			expect(result.text).toEqual({
+				verbosity: 'medium',
+				format: {
+					type: 'json_schema',
+					name: 'city_test',
+					schema: {
+						type: 'object',
+						properties: { city: { type: 'string' }, country: { type: 'string' } },
+						required: ['city', 'country'],
+						additionalProperties: false,
+					},
+					strict: true,
+				},
+			});
+		});
+
+		it('should include strict: false in JSON schema text format when disabled', async () => {
+			const executeFunctions = createExecuteFunctionsMock({});
+			const options = {
+				model: 'gpt-5-mini',
+				messages: [
+					{
+						role: 'user',
+						type: 'text',
+						content: 'Hello',
+					},
+				],
+				options: {
+					textFormat: {
+						textOptions: {
+							type: 'json_schema',
+							name: 'city_test',
+							schema:
+								'{"type":"object","properties":{"city":{"type":"string"},"country":{"type":"string"}},"required":["city"]}',
+							description: '',
+							strict: false,
+							verbosity: 'medium',
+						},
+					},
+				},
+				builtInTools: undefined,
+				tools: undefined,
+			};
+
+			const result = await createRequest.call(executeFunctions, 0, options);
+
+			expect(result.text).toEqual({
+				verbosity: 'medium',
+				format: {
+					type: 'json_schema',
+					name: 'city_test',
+					schema: {
+						type: 'object',
+						properties: { city: { type: 'string' }, country: { type: 'string' } },
+						required: ['city'],
+					},
+					strict: false,
+				},
+			});
+		});
+
+		it('should include description in JSON schema text format when provided', async () => {
+			const executeFunctions = createExecuteFunctionsMock({});
+			const options = {
+				model: 'gpt-5-mini',
+				messages: [
+					{
+						role: 'user',
+						type: 'text',
+						content: 'Hello',
+					},
+				],
+				options: {
+					textFormat: {
+						textOptions: {
+							type: 'json_schema',
+							name: 'city_test',
+							schema: '{"type":"object","properties":{"city":{"type":"string"}}}',
+							description: 'City lookup result',
+							verbosity: 'medium',
+						},
+					},
+				},
+				builtInTools: undefined,
+				tools: undefined,
+			};
+
+			const result = await createRequest.call(executeFunctions, 0, options);
+
+			expect(result.text?.format).toMatchObject({
+				type: 'json_schema',
+				name: 'city_test',
+				description: 'City lookup result',
+			});
+		});
+
 		it('should handle text format configuration with JSON object', async () => {
 			const executeFunctions = createExecuteFunctionsMock({});
 			const options = {

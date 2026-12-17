@@ -60,12 +60,16 @@ import AttachmentPreview from '../components/AttachmentPreview.vue';
 import InstanceAiCanvasRunOverlay from '../components/InstanceAiCanvasRunOverlay.vue';
 import InstanceAiAgentPreview from '../components/InstanceAiAgentPreview.vue';
 import InstanceAiArtifactsPanel from '../components/InstanceAiArtifactsPanel.vue';
-import { CloudBrowserLiveViewsKey } from '../composables/useCloudBrowserLiveViews';
+import {
+	CloudBrowserControlKey,
+	CloudBrowserLiveViewsKey,
+} from '../composables/useCloudBrowserLiveViews';
 import { CloudBrowserTasksKey } from '../composables/useCloudBrowserTasks';
 import InstanceAiAppPreview from '../components/InstanceAiAppPreview.vue';
 import InstanceAiMcpServerEmptyState from '@/features/ai/instanceAi/components/InstanceAiMcpServerEmptyState.vue';
 import InstanceAiMcpServerPreview from '@/features/ai/instanceAi/components/InstanceAiMcpServerPreview.vue';
 import InstanceAiBrowserPreview from '@/features/ai/instanceAi/components/InstanceAiBrowserPreview.vue';
+import InstanceAiCloudBrowserUserActionPanel from '@/features/ai/instanceAi/components/InstanceAiCloudBrowserUserActionPanel.vue';
 import InstanceAiDataTablePreview from '../components/InstanceAiDataTablePreview.vue';
 import InstanceAiFixWithAiPanel from '../components/InstanceAiFixWithAiPanel.vue';
 import InstanceAiPostPublishPanel from '@/features/ai/instanceAi/components/InstanceAiPostPublishPanel.vue';
@@ -197,6 +201,10 @@ import { useAssistantArtifactThread } from './useAssistantArtifactThread';
 import { useAssistantWorkflowDrafts } from './useAssistantWorkflowDrafts';
 import { formatThreadTitle } from '@/features/agents/utils/thread-title';
 import { useAssistantSandboxFilesFlag } from '../composables/useAssistantSandboxFilesFlag';
+import {
+	provideAssistantSessionFiles,
+	useAssistantSessionFiles,
+} from '@/features/ai/instanceAi/composables/useAssistantSessionFiles';
 
 const props = defineProps<{ threadId: string; projectId: string }>();
 
@@ -621,6 +629,15 @@ const thread = useAssistantArtifactThread({
 	activeArtifactId: () => activeArtifactId.value,
 });
 provideArtifactThread(thread);
+provideAssistantSessionFiles(
+	useAssistantSessionFiles({
+		projectId: () => props.projectId,
+		threadId: () => props.threadId,
+		enabled: sessionFilesEnabled,
+		isNewSession,
+		isStreaming: () => panel.value?.isStreaming ?? false,
+	}),
+);
 useBuiltWorkflowViewedTelemetry({
 	threadId: props.threadId,
 	artifactTurns: () => thread.artifactTurns,
@@ -669,6 +686,8 @@ const {
 	activeJobs: activeBrowserJobs,
 	tasks: browserTasks,
 	stop: stopBrowserTask,
+	takeControl: takeBrowserControl,
+	returnControl: returnBrowserControl,
 } = useAssistantBrowserTasks(
 	() => panel.value?.backgroundJobs ?? [],
 	() => props.threadId,
@@ -697,10 +716,25 @@ const preview = useCanvasPreview({
 const canvasRunState = draftPreview.useCanvasRunState(preview);
 
 // Each active task loads a live view: the Browsers card shows it, and so does an open tab.
-const { views: browserLiveViews } = useAssistantBrowserLiveViews(
+const { views: browserLiveViews, setUserInControl } = useAssistantBrowserLiveViews(
 	() => activeBrowserJobs.value,
 	() => props.threadId,
 );
+
+// The browser tab and the Browsers card show at once who has control.
+provide(CloudBrowserControlKey, {
+	takeOver: async (jobId) => {
+		await takeBrowserControl(jobId);
+		setUserInControl(jobId, true);
+	},
+	returnControl: async (jobId, { note }) => {
+		await returnBrowserControl(jobId, note);
+		setUserInControl(jobId, false);
+		// The Assistant does not save logins yet.
+		return { ok: true, loginWillBeSaved: false };
+	},
+	findLoginToSave: async () => ({}),
+});
 
 // The Browsers card in the sidebar reads these.
 provide(CloudBrowserTasksKey, browserTasks);
@@ -1268,7 +1302,7 @@ function updateStagedNodes(attachment: InstanceAiNodesAttachment): void {
 							icon-size="large"
 							data-test-id="assistant-agent-artifacts-panel-toggle"
 							:aria-label="artifactsPanelToggleLabel"
-							:aria-pressed="showArtifactsPanel"
+							:aria-expanded="showArtifactsPanel"
 							@click="toggleArtifactsPanel"
 						/>
 					</N8nTooltip>
@@ -1319,7 +1353,6 @@ function updateStagedNodes(attachment: InstanceAiNodesAttachment): void {
 						:connected-triggers="[]"
 						channel="system"
 						:background-jobs-active="isCloudBrowserEnabled"
-						:session-files-enabled="sessionFilesEnabled"
 						:thinking-label="draftPreview.thinkingWord.value"
 						:stopped-label="i18n.baseText('instanceAi.agentTree.stoppedByUser')"
 						:client-context="clientContext"
@@ -1369,6 +1402,7 @@ function updateStagedNodes(attachment: InstanceAiNodesAttachment): void {
 							/>
 						</template>
 						<template #above-input>
+							<InstanceAiCloudBrowserUserActionPanel />
 							<LimitedModeNotice />
 							<CreditWarningBanner
 								v-if="creditsStore.isOutOfCredits || creditBanner.visible.value"

@@ -1,6 +1,7 @@
 import {
 	AI_GATEWAY_MANAGED_TAG,
 	getAgentModelProviderCredentialTypes,
+	stripSnapshotSuffix,
 	type AgentCatalogModel,
 	type AgentModelsUnavailableReason,
 	type AgentProviderModelsResponse,
@@ -21,7 +22,6 @@ import {
 import type { ModelChoice } from './builder/model-lookup.types';
 import { AgentDefaultModelResolverService } from './agent-default-model-resolver.service';
 import { CHAT_MODEL_NODE_PROVIDER } from './json-config/chat-model-node';
-import { stripSnapshotSuffix } from './utils/model-snapshot-alias';
 import { normalizeProviderModelId } from './utils/provider-model-id';
 
 function getProviderCredentialType(provider: string): string | undefined {
