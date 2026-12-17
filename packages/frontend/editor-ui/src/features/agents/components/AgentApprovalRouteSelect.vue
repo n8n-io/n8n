@@ -21,10 +21,6 @@ const props = withDefaults(
 		disabled?: boolean;
 		embedded?: boolean;
 		label?: string;
-		/** Button copy for adding a destination. Callers override this when the default does not fit. */
-		addLabel?: string;
-		/** Secondary line under the route label. Callers override this when the default does not fit. */
-		subtitle?: string;
 		approvalRequired?: boolean;
 		toolKey?: string;
 	}>(),
@@ -42,8 +38,6 @@ const label = computed(
 			props.approvalRequired === undefined ? 'agents.hitl.mcpRoute' : 'agents.hitl.route',
 		),
 );
-const addLabel = computed(() => props.addLabel ?? i18n.baseText('agents.hitl.addReview'));
-const subtitle = computed(() => props.subtitle ?? i18n.baseText('agents.hitl.destinationHint'));
 const approvalDestinationsEnabled = useAgentApprovalDestinationsEnabled();
 const group = computed(() => (props.embedded ? 'div' : N8nSettingsRowGroup));
 const editing = ref<AgentHitlConfiguration>();
@@ -138,9 +132,7 @@ watch(
 				>
 					<span>
 						<span :class="$style.label">{{ label }}</span>
-						<span :class="$style.subtitle" data-testid="agent-approval-subtitle">{{
-							subtitle
-						}}</span>
+						<span :class="$style.subtitle">{{ i18n.baseText('agents.hitl.destinationHint') }}</span>
 					</span>
 					<N8nIcon :icon="expanded ? 'chevron-up' : 'chevron-down'" />
 				</button>
@@ -149,7 +141,7 @@ watch(
 					embedded
 					hide-label
 					:label="label"
-					:add-label="addLabel"
+					:add-label="i18n.baseText('agents.hitl.addReview')"
 					:pills="selected"
 					:items="[]"
 					:disabled="disabled"
@@ -164,7 +156,7 @@ watch(
 							:disabled="disabled"
 							:exclude-ids="selectedIds"
 							existing
-							:label="addLabel"
+							:label="i18n.baseText('agents.hitl.addReview')"
 							test-id="agent-review-add"
 							@select="add"
 							@attach="attach"

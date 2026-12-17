@@ -574,14 +574,8 @@ describe('AgentGuardrailsSection', () => {
 			hidden.getComponent({ name: 'AgentBudgetPanel' }).props('approvalConfigurations'),
 		).toEqual([]);
 		expect(
-			hidden.getComponent({ name: 'AgentBudgetPanel' }).props('approvalContext'),
-		).toBeUndefined();
-		expect(
 			shown.getComponent({ name: 'AgentBudgetPanel' }).props('approvalConfigurations'),
 		).toEqual([review]);
-		expect(shown.getComponent({ name: 'AgentBudgetPanel' }).props('approvalContext')).toStrictEqual(
-			approvalContext,
-		);
 	});
 
 	it('forwards the review context and configurations into the guardrail modal', () => {

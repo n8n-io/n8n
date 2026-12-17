@@ -58,20 +58,6 @@ it('shows saved MCP approvers and lets users attach an existing approval', () =>
 	]);
 });
 
-it('uses a custom subtitle under the route label', async () => {
-	const { wrapper } = render({ type: 'configuration', configurationIds: ['workflow'] });
-	const subtitle = wrapper.get('[data-testid="agent-approval-subtitle"]');
-	expect(subtitle.text()).toBe('A workflow, a person or a group in one of your channels');
-	await wrapper.setProps({ subtitle: 'A workflow' });
-	expect(subtitle.text()).toBe('A workflow');
-});
-
-it('uses a custom add label on the destination button', async () => {
-	const { wrapper } = render({ type: 'configuration', configurationIds: ['workflow'] });
-	await wrapper.setProps({ addLabel: 'Choose workflow' });
-	expect(wrapper.getComponent(AgentApprovalDestinationMenu).props('label')).toBe('Choose workflow');
-});
-
 it('hides Send to until Require approval is on and starts collapsed each time', async () => {
 	const { wrapper } = render();
 	await wrapper.setProps({ approvalRequired: false });

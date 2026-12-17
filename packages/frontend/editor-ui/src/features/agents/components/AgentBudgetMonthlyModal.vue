@@ -1,21 +1,13 @@
 <script setup lang="ts">
-import type { AgentApprovalRoute, AgentHitlConfiguration } from '@n8n/api-types';
-import {
-	N8nButton,
-	N8nInputNumber,
-	N8nSegmentControl,
-	N8nSwitch,
-	N8nText,
-	type SegmentOption,
-} from '@n8n/design-system';
+import type { AgentHitlConfiguration } from '@n8n/api-types';
+import { N8nButton, N8nInputNumber, N8nSwitch, N8nText } from '@n8n/design-system';
+import { N8nOption, N8nSelect } from '@n8n/design-system/legacy';
 import { useI18n } from '@n8n/i18n';
 import { useSettingsStore } from '@n8n/stores/settings.store';
 import { computed, ref, watch } from 'vue';
 
 import type { AgentJsonConfig } from '../types';
 import { monthlyBudgetSave, parseBudgetAmount, snapAlertPercent } from '../utils/budget-config';
-import AgentApprovalRouteSelect from './AgentApprovalRouteSelect.vue';
-import type { AgentHitlContext } from './agent-hitl.types';
 import AgentModal from './modals/AgentModal.vue';
 import BudgetAlertSlider from './BudgetAlertSlider.vue';
 
@@ -25,18 +17,12 @@ const props = withDefaults(
 		config: AgentJsonConfig | null;
 		/** Editing locked (read-only builder): keep the modal view-only so a save cannot be dropped by the locked autosave. */
 		disabled?: boolean;
-		/** The agent's human-review configurations, for the alert destination picker. */
+		/** The agent's human-review configurations. Workflow entries fill the workflow select. */
 		approvalConfigurations?: AgentHitlConfiguration[];
-		/** Write access to the agent's configurations, so an empty picker can add a reviewer. */
-		approvalContext?: AgentHitlContext;
-		/** The agent's project: the destination menu lists its workflows. */
-		projectId?: string;
 	}>(),
 	{
 		disabled: false,
 		approvalConfigurations: () => [],
-		approvalContext: undefined,
-		projectId: undefined,
 	},
 );
 
@@ -63,23 +49,13 @@ const reviewErrorId = 'agent-budget-alert-review-error';
 const hasAmount = () => amount.value !== undefined;
 const alertEnabled = computed(() => hasAmount() && alertOn.value);
 const showDestination = computed(() => isCloud.value && alertEnabled.value);
-// Self-hosted alerts always use a workflow review. Cloud alerts use one only
-// when the user picks Workflow instead of Email.
-const showReviewField = computed(
+// Self-hosted alerts always use a workflow. Cloud alerts use one only when the user picks Workflow.
+const showWorkflowSelect = computed(
 	() => alertEnabled.value && (!isCloud.value || alertDestination.value === 'workflow'),
 );
-
-// The budget stores one review. A later pick replaces the previous id.
-const approvalRoute = computed<AgentApprovalRoute | undefined>(() =>
-	alertConfigurationId.value
-		? { type: 'configuration', configurationIds: [alertConfigurationId.value] }
-		: undefined,
+const workflowOptions = computed(() =>
+	props.approvalConfigurations.filter((configuration) => configuration.method === 'workflow'),
 );
-
-const destinationOptions = computed<Array<SegmentOption<AlertDestination>>>(() => [
-	{ value: 'email', label: i18n.baseText('agents.builder.budget.alert.option.email') },
-	{ value: 'workflow', label: i18n.baseText('agents.builder.budget.alert.option.workflow') },
-]);
 
 const alertPercentLabel = computed(() =>
 	i18n.baseText('agents.builder.budget.alert.percent', {
@@ -125,20 +101,22 @@ function onAlertDestination(value: AlertDestination) {
 	reviewError.value = false;
 }
 
-function onApprovalRoute(route: AgentApprovalRoute | undefined) {
+function onWorkflow(value: string) {
 	if (props.disabled) return;
-	const ids = route?.type === 'configuration' ? route.configurationIds : [];
-	alertConfigurationId.value = ids.at(-1) ?? '';
+	alertConfigurationId.value = value;
 	reviewError.value = false;
 }
 
 function save() {
-	if (showReviewField.value && !alertConfigurationId.value) {
+	if (showWorkflowSelect.value && !alertConfigurationId.value) {
 		reviewError.value = true;
-		reviewFieldRef.value?.querySelector<HTMLElement>('input, select, button')?.focus();
+		const workflow = reviewFieldRef.value?.querySelector<HTMLElement>(
+			'[data-testid="agent-budget-alert-workflow"]',
+		);
+		(workflow?.querySelector<HTMLElement>('input, select, button') ?? workflow)?.focus();
 		return;
 	}
-	const configurationId = showReviewField.value ? alertConfigurationId.value : '';
+	const configurationId = showWorkflowSelect.value ? alertConfigurationId.value : '';
 	emit(
 		'save',
 		monthlyBudgetSave(props.config, amount.value, {
@@ -196,59 +174,87 @@ function save() {
 					@update:model-value="onAlertToggle"
 				/>
 			</div>
-			<N8nSegmentControl
-				v-if="showDestination"
-				:model-value="alertDestination"
-				:options="destinationOptions"
-				:disabled="disabled"
-				size="small"
-				:class="$style.destination"
-				:aria-label="i18n.baseText('agents.builder.budget.alert.label')"
-				data-testid="agent-budget-alert-destination"
-				@update:model-value="onAlertDestination"
-			/>
 			<div v-if="alertEnabled" :class="$style.slider">
 				<N8nText size="small">
 					{{ alertPercentLabel }}
 				</N8nText>
 				<BudgetAlertSlider v-model="alertPercent" :disabled="disabled" :label="alertPercentLabel" />
-				<div
-					v-if="showReviewField"
-					ref="reviewFieldRef"
-					:class="$style.reviewField"
-					data-testid="agent-budget-alert-review"
-					:aria-invalid="reviewError ? 'true' : undefined"
-					:aria-describedby="reviewError ? reviewErrorId : undefined"
-				>
-					<AgentApprovalRouteSelect
-						v-if="approvalContext && projectId"
-						:model-value="approvalRoute"
-						:context="approvalContext"
-						:project-id="projectId"
+			</div>
+			<div
+				v-if="showDestination || showWorkflowSelect"
+				ref="reviewFieldRef"
+				:class="$style.selectGroup"
+				data-testid="agent-budget-alert-review"
+				:aria-invalid="reviewError ? 'true' : undefined"
+				:aria-describedby="reviewError ? reviewErrorId : undefined"
+			>
+				<div v-if="showDestination" :class="$style.selectRow">
+					<N8nText size="small" bold>
+						{{ i18n.baseText('agents.builder.budget.alert.review.label') }}
+						<N8nText color="primary" bold size="small">*</N8nText>
+					</N8nText>
+					<N8nSelect
+						:model-value="alertDestination"
 						:disabled="disabled"
-						:label="i18n.baseText('agents.builder.budget.alert.review.label')"
-						:add-label="i18n.baseText('agents.builder.budget.alert.review.choose')"
-						:subtitle="i18n.baseText('agents.builder.budget.alert.review.subtitle')"
-						@update:model-value="onApprovalRoute"
-					/>
-					<N8nText v-else size="small" :class="$style.hint">
-						{{ i18n.baseText('agents.builder.budget.alert.review.none') }}
-					</N8nText>
-					<N8nText
-						v-if="reviewError"
-						:id="reviewErrorId"
 						size="small"
-						color="danger"
-						role="alert"
-						data-testid="agent-budget-alert-review-error"
+						:class="$style.select"
+						:aria-label="i18n.baseText('agents.builder.budget.alert.review.label')"
+						data-testid="agent-budget-alert-destination"
+						@update:model-value="onAlertDestination"
 					>
-						{{ i18n.baseText('agents.builder.budget.alert.review.required') }}
+						<N8nOption
+							value="email"
+							:label="i18n.baseText('agents.builder.budget.alert.option.email')"
+						/>
+						<N8nOption
+							value="workflow"
+							:label="i18n.baseText('agents.builder.budget.alert.option.workflow')"
+						/>
+					</N8nSelect>
+				</div>
+				<div
+					v-if="showDestination && showWorkflowSelect"
+					:class="$style.divider"
+					aria-hidden="true"
+				/>
+				<div v-if="showWorkflowSelect" :class="$style.selectRow">
+					<N8nText size="small" bold>
+						{{
+							isCloud
+								? i18n.baseText('agents.builder.budget.alert.option.workflow')
+								: i18n.baseText('agents.builder.budget.alert.review.label')
+						}}
+						<N8nText color="primary" bold size="small">*</N8nText>
 					</N8nText>
-					<N8nText size="small" :class="$style.hint">
-						{{ i18n.baseText('agents.builder.budget.alert.review.hint') }}
-					</N8nText>
+					<N8nSelect
+						:model-value="alertConfigurationId || undefined"
+						:placeholder="i18n.baseText('agents.builder.budget.alert.review.choose')"
+						:disabled="disabled"
+						size="small"
+						:class="$style.select"
+						:aria-label="i18n.baseText('agents.builder.budget.alert.review.choose')"
+						data-testid="agent-budget-alert-workflow"
+						@update:model-value="onWorkflow"
+					>
+						<N8nOption
+							v-for="option in workflowOptions"
+							:key="option.id"
+							:value="option.id"
+							:label="option.name"
+						/>
+					</N8nSelect>
 				</div>
 			</div>
+			<N8nText
+				v-if="reviewError"
+				:id="reviewErrorId"
+				size="small"
+				color="danger"
+				role="alert"
+				data-testid="agent-budget-alert-review-error"
+			>
+				{{ i18n.baseText('agents.builder.budget.alert.review.required') }}
+			</N8nText>
 		</div>
 		<template #footerActions>
 			<N8nButton :disabled="disabled" data-testid="agent-budget-monthly-save" @click="save">
@@ -301,18 +307,6 @@ function save() {
 	gap: var(--spacing--4xs);
 }
 
-.destination {
-	align-self: flex-start;
-	width: fit-content;
-	max-width: 100%;
-
-	/* The track defaults to the full parent width. Size it to the options. */
-	:global([role='radiogroup']) {
-		flex: 0 0 auto;
-		width: auto;
-	}
-}
-
 .slider {
 	display: flex;
 	flex-direction: column;
@@ -322,10 +316,28 @@ function save() {
 	max-width: 100%;
 }
 
-.reviewField {
+.selectGroup {
 	display: flex;
 	flex-direction: column;
-	gap: var(--spacing--2xs);
-	margin-top: var(--spacing--2xs);
+	border: var(--border);
+	border-radius: var(--radius--md);
+}
+
+.selectRow {
+	display: flex;
+	align-items: center;
+	justify-content: space-between;
+	gap: var(--spacing--sm);
+	padding: var(--spacing--sm);
+}
+
+.divider {
+	height: var(--border-width);
+	background-color: var(--border-color--subtle);
+}
+
+.select {
+	flex: 0 1 50%;
+	min-width: 0;
 }
 </style>

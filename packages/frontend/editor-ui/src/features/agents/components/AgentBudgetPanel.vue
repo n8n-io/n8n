@@ -13,7 +13,6 @@ import type { AgentJsonConfig } from '../types';
 import { formatBudgetUsd, parseBudgetAmount } from '../utils/budget-config';
 import AgentBudgetMonthlyModal from './AgentBudgetMonthlyModal.vue';
 import AgentBudgetSessionModal from './AgentBudgetSessionModal.vue';
-import type { AgentHitlContext } from './agent-hitl.types';
 import AgentPanel from './AgentPanel.vue';
 import AgentPanelDisclosure from './AgentPanelDisclosure.vue';
 import shared from '../styles/agent-panel.module.scss';
@@ -26,16 +25,13 @@ const props = withDefaults(
 		disabled?: boolean;
 		/** Render the body and modals only, without the panel wrapper. */
 		embedded?: boolean;
-		/** The agent's human-review configurations, for the monthly alert destination picker. */
+		/** The agent's human-review configurations. Workflow entries fill the monthly alert picker. */
 		approvalConfigurations?: AgentHitlConfiguration[];
-		/** Write access to the agent's configurations, so the picker can add a reviewer. */
-		approvalContext?: AgentHitlContext;
 	}>(),
 	{
 		disabled: false,
 		embedded: false,
 		approvalConfigurations: () => [],
-		approvalContext: undefined,
 	},
 );
 
@@ -293,8 +289,6 @@ const sessionValue = computed(() => {
 			:config="config"
 			:disabled="disabled"
 			:approval-configurations="approvalConfigurations"
-			:approval-context="approvalContext"
-			:project-id="projectId"
 			@update:open="monthlyOpen = $event"
 			@save="emit('update:config', $event)"
 		/>

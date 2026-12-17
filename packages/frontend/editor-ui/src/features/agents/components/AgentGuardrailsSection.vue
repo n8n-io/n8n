@@ -326,7 +326,6 @@ function onModalRemove() {
 			:agent-id="agentId"
 			:disabled="disabled"
 			:approval-configurations="toolGuardrailsEnabled ? (config?.hitlConfigurations ?? []) : []"
-			:approval-context="toolGuardrailsEnabled ? approvalContext : undefined"
 			@update:config="emit('update:budget-config', $event)"
 		/>
 

@@ -533,62 +533,67 @@ function onRemove() {
 		@update:title="name = $event"
 	>
 		<div :class="$style.content">
-			<div :class="$style.group" data-testid="agent-guardrail-config-group">
-				<div :class="$style.field" data-testid="agent-guardrail-type-field">
-					<div :class="$style.inlineRow">
-						<N8nText size="medium" bold>
-							{{ i18n.baseText('agents.builder.guardrails.type.label') }}
-						</N8nText>
-						<N8nDropdownMenu
-							:items="kindMenuItems"
-							:disabled="disabled"
-							placement="bottom-end"
-							data-testid="agent-guardrail-type-menu"
-							@select="onKindMenuSelect"
-						>
-							<template #trigger>
-								<N8nButton
-									variant="outline"
-									size="small"
-									:disabled="disabled"
-									:class="$style.typeTrigger"
-									data-testid="agent-guardrail-type"
-								>
-									<span :class="$style.typeTriggerLabel">{{ selectedKindLabel }}</span>
-									<N8nIcon icon="chevron-down" size="small" color="text-light" />
-								</N8nButton>
-							</template>
-						</N8nDropdownMenu>
+			<div :class="$style.kindCard" data-testid="agent-guardrail-config-group">
+				<div :class="$style.kindHeader">
+					<div :class="$style.field" data-testid="agent-guardrail-type-field">
+						<div :class="$style.inlineRow">
+							<N8nText size="medium" bold>
+								{{ i18n.baseText('agents.builder.guardrails.type.label') }}
+							</N8nText>
+							<N8nDropdownMenu
+								:items="kindMenuItems"
+								:disabled="disabled"
+								placement="bottom-end"
+								data-testid="agent-guardrail-type-menu"
+								@select="onKindMenuSelect"
+							>
+								<template #trigger>
+									<N8nButton
+										variant="outline"
+										size="small"
+										:disabled="disabled"
+										:class="$style.typeTrigger"
+										data-testid="agent-guardrail-type"
+									>
+										<span :class="$style.typeTriggerLabel">{{ selectedKindLabel }}</span>
+										<N8nIcon icon="chevron-down" size="small" color="text-light" />
+									</N8nButton>
+								</template>
+							</N8nDropdownMenu>
+						</div>
 					</div>
-				</div>
 
-				<!-- In create mode, the builder picks where this guardrail runs. -->
-				<div v-if="!isEditing" :class="$style.field" data-testid="agent-guardrail-target-field">
-					<N8nText size="medium" bold>
-						{{ i18n.baseText('agents.builder.guardrails.target.label') }}
-					</N8nText>
-					<div :class="$style.targetToggle">
-						<button
-							type="button"
-							:class="[$style.targetOption, selectedTarget === 'tool' && $style.targetOptionActive]"
-							:disabled="disabled"
-							data-testid="agent-guardrail-target-tool"
-							@click="selectedTarget = 'tool'"
-						>
-							{{ i18n.baseText('agents.builder.guardrails.target.tool') }}
-						</button>
-						<button
-							type="button"
-							:class="[
-								$style.targetOption,
-								selectedTarget === 'model' && $style.targetOptionActive,
-							]"
-							:disabled="disabled"
-							data-testid="agent-guardrail-target-model"
-							@click="selectedTarget = 'model'"
-						>
-							{{ i18n.baseText('agents.builder.guardrails.target.model') }}
-						</button>
+					<!-- In create mode, the builder picks where this guardrail runs. -->
+					<div v-if="!isEditing" :class="$style.field" data-testid="agent-guardrail-target-field">
+						<N8nText size="medium" bold>
+							{{ i18n.baseText('agents.builder.guardrails.target.label') }}
+						</N8nText>
+						<div :class="$style.targetToggle">
+							<button
+								type="button"
+								:class="[
+									$style.targetOption,
+									selectedTarget === 'tool' && $style.targetOptionActive,
+								]"
+								:disabled="disabled"
+								data-testid="agent-guardrail-target-tool"
+								@click="selectedTarget = 'tool'"
+							>
+								{{ i18n.baseText('agents.builder.guardrails.target.tool') }}
+							</button>
+							<button
+								type="button"
+								:class="[
+									$style.targetOption,
+									selectedTarget === 'model' && $style.targetOptionActive,
+								]"
+								:disabled="disabled"
+								data-testid="agent-guardrail-target-model"
+								@click="selectedTarget = 'model'"
+							>
+								{{ i18n.baseText('agents.builder.guardrails.target.model') }}
+							</button>
+						</div>
 					</div>
 				</div>
 
@@ -1072,7 +1077,22 @@ function onRemove() {
 	background-color: transparent;
 }
 
-/* Stacks the type row with the kind card, and the trigger fields with the later blocks. */
+/* The type row and the kind fields share one card. The line between them stays inside it. */
+.kindCard {
+	display: flex;
+	flex-direction: column;
+	border: var(--border);
+	border-radius: var(--radius--md);
+}
+
+.kindHeader {
+	display: flex;
+	flex-direction: column;
+	gap: var(--spacing--sm);
+	padding: var(--spacing--sm);
+}
+
+/* Stacks the trigger fields with the later blocks. */
 .group {
 	display: flex;
 	flex-direction: column;
@@ -1120,8 +1140,6 @@ function onRemove() {
 	flex-direction: column;
 	gap: var(--spacing--2xs);
 	padding: var(--spacing--sm);
-	border: var(--border);
-	border-radius: var(--radius--md);
 }
 
 /* Label left, control right: the type field is one row, per the wireframe. */

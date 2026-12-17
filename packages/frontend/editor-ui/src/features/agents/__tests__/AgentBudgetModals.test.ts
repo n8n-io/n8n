@@ -153,52 +153,64 @@ describe('AgentBudgetMonthlyModal', () => {
 		).toBeDefined();
 	});
 
-	const RouteSelectStub = defineComponent({
-		name: 'AgentApprovalRouteSelect',
+	const SelectStub = defineComponent({
+		name: 'Select',
 		props: {
-			modelValue: { type: Object, default: undefined },
-			context: Object,
-			projectId: String,
+			modelValue: { type: String, default: undefined },
+			placeholder: { type: String, default: '' },
 			disabled: Boolean,
-			label: String,
-			addLabel: String,
-			subtitle: String,
 		},
 		emits: ['update:modelValue'],
-		template: '<div data-testid="agent-approval-route" />',
+		template: '<div><slot /></div>',
 	});
 
-	const N8nSegmentControlStub = defineComponent({
-		name: 'N8nSegmentControl',
-		props: {
-			modelValue: { type: String, default: '' },
-			options: { type: Array, default: () => [] },
-			disabled: Boolean,
-			size: { type: String, default: 'default' },
-		},
-		emits: ['update:modelValue'],
-		template: '<div data-testid="agent-budget-alert-destination" />',
+	const OptionStub = defineComponent({
+		name: 'Option',
+		props: { value: String, label: String },
+		template: '<span>{{ label }}</span>',
 	});
 
-	const reviewContext = { getConfig: () => null, saveConfiguration: vi.fn() };
+	const selectStubs = {
+		AgentModal: AgentModalStub,
+		Select: SelectStub,
+		N8nSelect: SelectStub,
+		Option: OptionStub,
+		N8nOption: OptionStub,
+	};
+
+	function workflowSelect(wrapper: ReturnType<typeof mount>) {
+		return wrapper
+			.findAllComponents(SelectStub)
+			.find((select) => select.attributes('data-testid') === 'agent-budget-alert-workflow');
+	}
 
 	function mountWithReview(props: Record<string, unknown> = {}) {
 		return mount(AgentBudgetMonthlyModal, {
 			props: { open: true, config: config(), ...props },
-			global: {
-				stubs: {
-					AgentModal: AgentModalStub,
-					AgentApprovalRouteSelect: RouteSelectStub,
-				},
-			},
+			global: { stubs: selectStubs },
 		});
 	}
 
-	it('requires a review, then saves only the latest review id', async () => {
+	it('requires a workflow, then saves the selected workflow id', async () => {
 		const wrapper = mountWithReview({
-			approvalContext: reviewContext,
-			projectId: 'project-1',
+			approvalConfigurations: [
+				{ id: 'rev-1', name: 'Budget alert to Slack', method: 'workflow', workflowId: 'wf-1' },
+				{
+					id: 'ch-1',
+					name: 'Slack channel',
+					method: 'channel',
+					channel: 'slack',
+					credentialId: 'c',
+					recipient: { kind: 'channel', id: 'C1' },
+				},
+			],
 		});
+		const workflow = workflowSelect(wrapper);
+		expect(workflow?.props('placeholder')).toBe('agents.builder.budget.alert.review.choose');
+		expect(wrapper.text()).toContain('Budget alert to Slack');
+		expect(wrapper.text()).not.toContain('Slack channel');
+		expect(wrapper.find('[data-testid="agent-budget-alert-destination"]').exists()).toBe(false);
+
 		const saveButton = wrapper.get('[data-testid="agent-budget-monthly-save"]');
 		await saveButton.trigger('click');
 		expect(wrapper.emitted('save')).toBeUndefined();
@@ -206,20 +218,12 @@ describe('AgentBudgetMonthlyModal', () => {
 			'agents.builder.budget.alert.review.required',
 		);
 
-		wrapper.getComponent(RouteSelectStub).vm.$emit('update:modelValue', {
-			type: 'configuration',
-			configurationIds: ['rev-1', 'rev-2'],
-		});
+		workflow?.vm.$emit('update:modelValue', 'rev-1');
 		await wrapper.vm.$nextTick();
-		expect(wrapper.getComponent(RouteSelectStub).props('modelValue')).toEqual({
-			type: 'configuration',
-			configurationIds: ['rev-2'],
-		});
 		expect(wrapper.find('[data-testid="agent-budget-alert-review-error"]').exists()).toBe(false);
-
 		await saveButton.trigger('click');
 		const saved = wrapper.emitted('save')?.[0]?.[0] as Partial<AgentJsonConfig>;
-		expect(saved.config?.guardrails?.budget?.alertConfigurationId).toBe('rev-2');
+		expect(saved.config?.guardrails?.budget?.alertConfigurationId).toBe('rev-1');
 	});
 
 	it('drops the review ref when the alert switch is turned off', async () => {
@@ -234,26 +238,13 @@ describe('AgentBudgetMonthlyModal', () => {
 		expect(saved.config?.guardrails?.budget?.alertConfigurationId).toBeUndefined();
 	});
 
-	it('passes a saved review to the route select as one id', () => {
+	it('selects a saved workflow in the workflow select', () => {
 		const withReview = config();
 		withReview.config!.guardrails!.budget!.alertConfigurationId = 'wf-1';
-		const wrapper = mountWithReview({
-			config: withReview,
-			approvalContext: reviewContext,
-			projectId: 'project-1',
-		});
-		expect(wrapper.getComponent(RouteSelectStub).props('modelValue')).toEqual({
-			type: 'configuration',
-			configurationIds: ['wf-1'],
-		});
-		expect(wrapper.getComponent(RouteSelectStub).props('label')).toBe(
+		const wrapper = mountWithReview({ config: withReview });
+		expect(workflowSelect(wrapper)?.props('modelValue')).toBe('wf-1');
+		expect(wrapper.get('[data-testid="agent-budget-alert-review"]').text()).toContain(
 			'agents.builder.budget.alert.review.label',
-		);
-		expect(wrapper.getComponent(RouteSelectStub).props('addLabel')).toBe(
-			'agents.builder.budget.alert.review.choose',
-		);
-		expect(wrapper.getComponent(RouteSelectStub).props('subtitle')).toBe(
-			'agents.builder.budget.alert.review.subtitle',
 		);
 	});
 
@@ -264,42 +255,50 @@ describe('AgentBudgetMonthlyModal', () => {
 
 		function mountCloud(props: Record<string, unknown> = {}) {
 			return mount(AgentBudgetMonthlyModal, {
-				props: {
-					open: true,
-					config: config(),
-					approvalContext: reviewContext,
-					projectId: 'project-1',
-					...props,
-				},
-				global: {
-					stubs: {
-						AgentModal: AgentModalStub,
-						SegmentControl: N8nSegmentControlStub,
-						N8nSegmentControl: N8nSegmentControlStub,
-						AgentApprovalRouteSelect: RouteSelectStub,
-					},
-				},
+				props: { open: true, config: config(), ...props },
+				global: { stubs: selectStubs },
 			});
+		}
+
+		function destinationSelect(wrapper: ReturnType<typeof mount>) {
+			return wrapper
+				.findAllComponents(SelectStub)
+				.find((select) => select.attributes('data-testid') === 'agent-budget-alert-destination');
 		}
 
 		it('keeps the alert switch and offers Email or Workflow', () => {
 			const wrapper = mountCloud();
 			expect(wrapper.getComponent(N8nSwitch).props('modelValue')).toBe(true);
-			const segment = wrapper.getComponent(N8nSegmentControlStub);
-			expect(segment.props('options')).toEqual([
-				{ value: 'email', label: 'agents.builder.budget.alert.option.email' },
-				{ value: 'workflow', label: 'agents.builder.budget.alert.option.workflow' },
-			]);
-			expect(segment.props('modelValue')).toBe('email');
-			expect(wrapper.findComponent(RouteSelectStub).exists()).toBe(false);
+			const destination = destinationSelect(wrapper);
+			expect(destination?.props('modelValue')).toBe('email');
+			expect(wrapper.text()).toContain('agents.builder.budget.alert.option.email');
+			expect(wrapper.text()).toContain('agents.builder.budget.alert.option.workflow');
+			expect(workflowSelect(wrapper)).toBeUndefined();
 		});
 
-		it('shows the empty hint instead of the route select when no review can be picked', async () => {
-			const wrapper = mountCloud({ approvalContext: undefined, projectId: undefined });
-			wrapper.getComponent(N8nSegmentControlStub).vm.$emit('update:modelValue', 'workflow');
+		it('lists workflow reviews and not channel reviews', async () => {
+			const wrapper = mountCloud({
+				approvalConfigurations: [
+					{ id: 'rev-1', name: 'Budget alert to Slack', method: 'workflow', workflowId: 'wf-1' },
+					{
+						id: 'ch-1',
+						name: 'Slack channel',
+						method: 'channel',
+						channel: 'slack',
+						credentialId: 'c',
+						recipient: { kind: 'channel', id: 'C1' },
+					},
+				],
+			});
+			destinationSelect(wrapper)?.vm.$emit('update:modelValue', 'workflow');
 			await wrapper.vm.$nextTick();
-			expect(wrapper.findComponent(RouteSelectStub).exists()).toBe(false);
-			expect(wrapper.text()).toContain('agents.builder.budget.alert.review.none');
+			const workflow = workflowSelect(wrapper);
+			expect(workflow?.props('placeholder')).toBe('agents.builder.budget.alert.review.choose');
+			expect(wrapper.text()).toContain('Budget alert to Slack');
+			expect(wrapper.text()).not.toContain('Slack channel');
+			expect(wrapper.get('[data-testid="agent-budget-alert-review"]').text()).toContain(
+				'agents.builder.budget.alert.option.workflow',
+			);
 		});
 
 		it('hydrates the switch off without a percent and Workflow when a review is saved', () => {
@@ -308,40 +307,37 @@ describe('AgentBudgetMonthlyModal', () => {
 			const offWrapper = mountCloud({ config: offConfig });
 			expect(offWrapper.getComponent(N8nSwitch).props('modelValue')).toBe(false);
 			expect(offWrapper.findComponent(N8nSlider).exists()).toBe(false);
-			expect(offWrapper.findComponent(N8nSegmentControlStub).exists()).toBe(false);
+			expect(destinationSelect(offWrapper)).toBeUndefined();
 
 			const workflowConfig = config();
 			workflowConfig.config!.guardrails!.budget!.alertConfigurationId = 'rev-1';
 			const workflowWrapper = mountCloud({ config: workflowConfig });
 			expect(workflowWrapper.getComponent(N8nSwitch).props('modelValue')).toBe(true);
-			expect(workflowWrapper.getComponent(N8nSegmentControlStub).props('modelValue')).toBe(
-				'workflow',
-			);
-			expect(workflowWrapper.getComponent(RouteSelectStub).props('modelValue')).toEqual({
-				type: 'configuration',
-				configurationIds: ['rev-1'],
-			});
+			expect(destinationSelect(workflowWrapper)?.props('modelValue')).toBe('workflow');
+			expect(workflowSelect(workflowWrapper)?.props('modelValue')).toBe('rev-1');
 		});
 
-		it('shows the route select only for Workflow and hides it when the switch is off', async () => {
+		it('shows the workflow select only for Workflow and hides it when the switch is off', async () => {
 			const wrapper = mountCloud();
 			expect(wrapper.findComponent(N8nSlider).exists()).toBe(true);
-			expect(wrapper.findComponent(RouteSelectStub).exists()).toBe(false);
+			expect(workflowSelect(wrapper)).toBeUndefined();
 
-			wrapper.getComponent(N8nSegmentControlStub).vm.$emit('update:modelValue', 'workflow');
+			destinationSelect(wrapper)?.vm.$emit('update:modelValue', 'workflow');
 			await wrapper.vm.$nextTick();
-			expect(wrapper.findComponent(RouteSelectStub).exists()).toBe(true);
+			expect(workflowSelect(wrapper)?.props('placeholder')).toBe(
+				'agents.builder.budget.alert.review.choose',
+			);
 
 			wrapper.getComponent(N8nSwitch).vm.$emit('update:modelValue', false);
 			await wrapper.vm.$nextTick();
 			expect(wrapper.findComponent(N8nSlider).exists()).toBe(false);
-			expect(wrapper.findComponent(N8nSegmentControlStub).exists()).toBe(false);
-			expect(wrapper.findComponent(RouteSelectStub).exists()).toBe(false);
+			expect(destinationSelect(wrapper)).toBeUndefined();
+			expect(workflowSelect(wrapper)).toBeUndefined();
 		});
 
-		it('validates on submit when Workflow is selected without a review', async () => {
+		it('validates on submit when Workflow is selected without a workflow', async () => {
 			const wrapper = mountCloud();
-			wrapper.getComponent(N8nSegmentControlStub).vm.$emit('update:modelValue', 'workflow');
+			destinationSelect(wrapper)?.vm.$emit('update:modelValue', 'workflow');
 			await wrapper.vm.$nextTick();
 
 			const saveButton = wrapper.get('[data-testid="agent-budget-monthly-save"]');
@@ -355,10 +351,7 @@ describe('AgentBudgetMonthlyModal', () => {
 			expect(review.attributes('aria-invalid')).toBe('true');
 			expect(review.attributes('aria-describedby')).toBe(error.attributes('id'));
 
-			wrapper.getComponent(RouteSelectStub).vm.$emit('update:modelValue', {
-				type: 'configuration',
-				configurationIds: ['rev-1'],
-			});
+			workflowSelect(wrapper)?.vm.$emit('update:modelValue', 'rev-1');
 			await wrapper.vm.$nextTick();
 			expect(wrapper.find('[data-testid="agent-budget-alert-review-error"]').exists()).toBe(false);
 			await saveButton.trigger('click');
@@ -376,19 +369,16 @@ describe('AgentBudgetMonthlyModal', () => {
 			expect(offSaved.config?.guardrails?.budget?.alertConfigurationId).toBeUndefined();
 
 			const emailWrapper = mountCloud({ config: withReview });
-			emailWrapper.getComponent(N8nSegmentControlStub).vm.$emit('update:modelValue', 'email');
+			destinationSelect(emailWrapper)?.vm.$emit('update:modelValue', 'email');
 			await emailWrapper.get('[data-testid="agent-budget-monthly-save"]').trigger('click');
 			const emailSaved = emailWrapper.emitted('save')?.[0]?.[0] as Partial<AgentJsonConfig>;
 			expect(emailSaved.config?.guardrails?.budget?.alertThresholdPercent).toBe(80);
 			expect(emailSaved.config?.guardrails?.budget?.alertConfigurationId).toBeUndefined();
 
 			const workflowWrapper = mountCloud();
-			workflowWrapper.getComponent(N8nSegmentControlStub).vm.$emit('update:modelValue', 'workflow');
+			destinationSelect(workflowWrapper)?.vm.$emit('update:modelValue', 'workflow');
 			await workflowWrapper.vm.$nextTick();
-			workflowWrapper.getComponent(RouteSelectStub).vm.$emit('update:modelValue', {
-				type: 'configuration',
-				configurationIds: ['rev-1'],
-			});
+			workflowSelect(workflowWrapper)?.vm.$emit('update:modelValue', 'rev-1');
 			await workflowWrapper.get('[data-testid="agent-budget-monthly-save"]').trigger('click');
 			const workflowSaved = workflowWrapper.emitted('save')?.[0]?.[0] as Partial<AgentJsonConfig>;
 			expect(workflowSaved.config?.guardrails?.budget?.alertThresholdPercent).toBe(80);
