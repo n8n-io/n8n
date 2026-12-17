@@ -1,5 +1,5 @@
 import type { SerializedCredential } from '@n8n/api-types';
-import { CredentialsFinderService, EventService, loginIdOf } from '@n8n/backend-services';
+import { CredentialsFinderService, EventService, loginOf } from '@n8n/backend-services';
 import type { CredentialsEntity, OperationContext, User } from '@n8n/db';
 import { Service } from '@n8n/di';
 import { NotFoundError, UnprocessableRequestError, UnexpectedError } from '@n8n/errors';
@@ -534,7 +534,7 @@ export class CredentialImporter {
 			supportsManagedAuth: this.credentialsOverwrites.supportsManagedAuth(saved.type),
 			usesManagedAuth: this.credentialsOverwrites.usesManagedAuth(saved.type, data),
 			managedAppVersion: this.credentialsOverwrites.getManagedAppVersion(saved.type, data),
-			loginId: loginIdOf(ctx),
+			...loginOf(ctx),
 		});
 	}
 
