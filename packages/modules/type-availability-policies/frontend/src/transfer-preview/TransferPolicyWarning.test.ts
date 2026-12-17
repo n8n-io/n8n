@@ -200,23 +200,33 @@ describe('TransferPolicyWarning', () => {
 
 	describe('when the move would unpublish because the target project requires a review', () => {
 		const flagged = { id: 'wf-1', name: 'Daily', reviewRequired: true as const };
+		const alsoFlagged = { id: 'wf-3', name: 'Monthly', reviewRequired: true as const };
 
 		it.each([
 			[
+				'workflow',
 				'workflow',
 				previewOf({ reviewRequired: true }),
 				'Moving will unpublish this workflow',
 				'Its published version needs an approved review in Marketing.',
 			],
 			[
+				'folder with one workflow',
 				'folder',
 				previewOf({ workflowsToUnpublish: [flagged] }),
 				'Moving will unpublish 1 workflow',
+				'Its published version needs an approved review in Marketing.',
+			],
+			[
+				'folder with two workflows',
+				'folder',
+				previewOf({ workflowsToUnpublish: [flagged, alsoFlagged] }),
+				'Moving will unpublish 2 workflows',
 				'Their published versions need an approved review in Marketing.',
 			],
 		] as const)(
 			'titles the unpublish and gives the reason for a %s',
-			(resourceType, preview, title, body) => {
+			(_case, resourceType, preview, title, body) => {
 				const { getByTestId } = renderComponent({ props: { resourceType, preview } });
 
 				expect(getByTestId(TITLE)).toHaveTextContent(title);
@@ -230,11 +240,13 @@ describe('TransferPolicyWarning', () => {
 			const { getByTestId } = renderComponent({
 				props: {
 					resourceType: 'folder',
-					preview: previewOf({ workflowsToUnpublish: [flagged, { id: 'wf-2', name: 'Weekly' }] }),
+					preview: previewOf({
+						workflowsToUnpublish: [flagged, alsoFlagged, { id: 'wf-2', name: 'Weekly' }],
+					}),
 				},
 			});
 
-			expect(getByTestId(TITLE)).toHaveTextContent('Moving will unpublish 2 workflows');
+			expect(getByTestId(TITLE)).toHaveTextContent('Moving will unpublish 3 workflows');
 			expect(getByTestId(WARNING)).toHaveTextContent(
 				"Marketing doesn't allow some nodes or credentials their published versions use. Their published versions need an approved review in Marketing.",
 			);

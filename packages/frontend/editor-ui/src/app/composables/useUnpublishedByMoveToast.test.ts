@@ -190,6 +190,21 @@ describe('useUnpublishedByMoveToast', () => {
 			);
 		});
 
+		it('should name the one workflow a required review unpublished', () => {
+			useUnpublishedByMoveToast().showForFolder(
+				{ unpublishedWorkflows: [{ id: 'w2', name: 'Second', reviewRequired: true }] },
+				'Team A',
+			);
+
+			expect(showMessageSpy).toHaveBeenCalledWith(
+				expect.objectContaining({ title: 'Workflow unpublished' }),
+			);
+			const { container } = renderComponent({ props: { vnode: shownMessage() } });
+			expect(container).toHaveTextContent(
+				"Team A requires an approved review to publish 'Second', so the move unpublished it.",
+			);
+		});
+
 		it('should list each blocked type once, however many workflows use it', () => {
 			useUnpublishedByMoveToast().showForFolder(result, 'Team A');
 

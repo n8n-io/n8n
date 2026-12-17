@@ -75,7 +75,11 @@ export function useUnpublishedByMoveToast() {
 		toast.showMessage({
 			type: 'warning',
 			duration: 0,
-			title: i18n.baseText('typeAvailabilityPolicies.transfer.unpublished.folder.title'),
+			title: i18n.baseText(
+				result.unpublishedWorkflows.length === 1 && reviewRequired.length === 1
+					? 'typeAvailabilityPolicies.transfer.unpublished.workflow.title'
+					: 'typeAvailabilityPolicies.transfer.unpublished.folder.title',
+			),
 			// VNodes, not a string: the toast renders strings as HTML, and names are user input.
 			message: h('div', [
 				refused.length > 0 &&
@@ -90,6 +94,7 @@ export function useUnpublishedByMoveToast() {
 					h(
 						'p',
 						i18n.baseText('workflowReviews.transfer.unpublished.folder.message', {
+							adjustToNumber: reviewRequired.length,
 							interpolate: { project: projectName, names: quote(reviewRequired) },
 						}),
 					),

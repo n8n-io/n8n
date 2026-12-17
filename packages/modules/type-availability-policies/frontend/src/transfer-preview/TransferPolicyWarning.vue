@@ -104,16 +104,19 @@ const policySentence = computed(() => {
 	return null;
 });
 
-const reviewSentence = computed(() =>
-	unpublishesForReview.value
-		? i18n.baseText(
-				resourceType === 'folder'
-					? 'workflowReviews.transfer.unpublish.folder'
-					: 'workflowReviews.transfer.unpublish.workflow',
-				{ interpolate: { project: projectName } },
-			)
-		: null,
-);
+const reviewSentence = computed(() => {
+	if (!unpublishesForReview.value) return null;
+	if (resourceType !== 'folder') {
+		return i18n.baseText('workflowReviews.transfer.unpublish.workflow', {
+			interpolate: { project: projectName },
+		});
+	}
+	const count = preview.workflowsToUnpublish.filter((w) => w.reviewRequired).length;
+	return i18n.baseText('workflowReviews.transfer.unpublish.folder', {
+		adjustToNumber: count,
+		interpolate: { project: projectName },
+	});
+});
 
 const checkFailedSentence = computed(() => {
 	if (!preview.checkFailed) return null;
