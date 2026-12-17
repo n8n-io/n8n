@@ -1,6 +1,5 @@
 import get from 'lodash/get';
 import isEqual from 'lodash/isEqual';
-import lt from 'lodash/lt';
 import pick from 'lodash/pick';
 import { NodeOperationError } from 'n8n-workflow';
 import type { IExecuteFunctions, INode, INodeExecutionData } from 'n8n-workflow';
@@ -8,6 +7,62 @@ import type { IExecuteFunctions, INode, INodeExecutionData } from 'n8n-workflow'
 import { compareItems, flattenKeys } from '@utils/utilities';
 
 import { prepareFieldsArray } from '../utils/utils';
+
+function getValueRank(value: unknown): number {
+	if (value === undefined) return 0;
+	if (value === null) return 1;
+	switch (typeof value) {
+		case 'boolean':
+			return 2;
+		case 'number':
+			return 3;
+		case 'string':
+			return 4;
+		case 'object':
+			return 5;
+		default:
+			return 6;
+	}
+}
+
+function stableStringify(value: unknown): string {
+	if (value === null || typeof value !== 'object') {
+		return JSON.stringify(value) ?? String(value);
+	}
+	if (Array.isArray(value)) {
+		return `[${value.map((item) => stableStringify(item)).join(',')}]`;
+	}
+	if (value instanceof Date) {
+		return `Date(${value.toISOString()})`;
+	}
+	const obj = value as Record<string, unknown>;
+	const entries = Object.keys(obj)
+		.sort()
+		.map((k) => `${JSON.stringify(k)}:${stableStringify(obj[k])}`);
+	return `{${entries.join(',')}}`;
+}
+
+function compareSortValues(a: unknown, b: unknown): number {
+	if (isEqual(a, b)) return 0;
+	const rankA = getValueRank(a);
+	const rankB = getValueRank(b);
+	if (rankA !== rankB) return rankA - rankB;
+
+	if (typeof a === 'number' && typeof b === 'number') {
+		if (Number.isNaN(a)) return Number.isNaN(b) ? 0 : -1;
+		if (Number.isNaN(b)) return 1;
+		return a - b;
+	}
+	if (typeof a === 'boolean' && typeof b === 'boolean') {
+		return Number(a) - Number(b);
+	}
+	if (typeof a === 'string' && typeof b === 'string') {
+		return a < b ? -1 : a > b ? 1 : 0;
+	}
+	const strA = stableStringify(a);
+	const strB = stableStringify(b);
+	return strA < strB ? -1 : strA > strB ? 1 : 0;
+}
 
 export const validateInputData = (
 	node: INode,
@@ -121,27 +176,15 @@ export function removeDuplicateInputItems(context: IExecuteFunctions, items: INo
 	);
 	//sort items using the compare keys
 	newItems.sort((a, b) => {
-		let result = 0;
-
 		for (const key of keys) {
-			let equal;
-			if (!disableDotNotation) {
-				equal = isEqual(get(a.json, key), get(b.json, key));
-			} else {
-				equal = isEqual(a.json[key], b.json[key]);
-			}
-			if (!equal) {
-				let lessThan;
-				if (!disableDotNotation) {
-					lessThan = lt(get(a.json, key), get(b.json, key));
-				} else {
-					lessThan = lt(a.json[key], b.json[key]);
-				}
-				result = lessThan ? -1 : 1;
-				break;
+			const valA = !disableDotNotation ? get(a.json, key) : a.json[key];
+			const valB = !disableDotNotation ? get(b.json, key) : b.json[key];
+			const cmp = compareSortValues(valA, valB);
+			if (cmp !== 0) {
+				return cmp;
 			}
 		}
-		return result;
+		return 0;
 	});
 
 	validateInputData(context.getNode(), newItems, keys, disableDotNotation);

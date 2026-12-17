@@ -59,6 +59,7 @@ describe('RemoveDuplicatesV2', () => {
 			{ json: { id: 1, name: 'Doe' } },
 		];
 
+		(executeFunctions.getNode as Mock).mockReturnValue({ typeVersion: 2 });
 		(executeFunctions.getInputData as Mock).mockReturnValue(items);
 		(executeFunctions.getNodeParameter as Mock).mockImplementation((paramName: string) => {
 			if (paramName === 'operation') return 'removeDuplicateInputItems';
@@ -81,6 +82,7 @@ describe('RemoveDuplicatesV2', () => {
 			{ json: { id: 3, name: 'Doe' } },
 		];
 
+		(executeFunctions.getNode as Mock).mockReturnValue({ typeVersion: 2 });
 		(executeFunctions.getInputData as Mock).mockReturnValue(items);
 		(executeFunctions.getNodeParameter as Mock).mockImplementation(
 			(paramName: string, itemIndex: number) => {
@@ -113,6 +115,7 @@ describe('RemoveDuplicatesV2', () => {
 			{ json: { id: 102, name: 'Item 2' } },
 		];
 
+		(executeFunctions.getNode as Mock).mockReturnValue({ typeVersion: 2 });
 		(executeFunctions.getInputData as Mock).mockReturnValue(items);
 		(executeFunctions.getNodeParameter as Mock).mockImplementation(
 			(paramName: string, itemIndex: number) => {
@@ -146,6 +149,7 @@ describe('RemoveDuplicatesV2', () => {
 			{ json: { id: 3 } },
 		];
 
+		(executeFunctions.getNode as Mock).mockReturnValue({ typeVersion: 2 });
 		(executeFunctions.getInputData as Mock).mockReturnValue(items);
 		(executeFunctions.getNodeParameter as Mock).mockImplementation(
 			(paramName: string, itemIndex: number) => {
@@ -171,6 +175,7 @@ describe('RemoveDuplicatesV2', () => {
 			{ json: { id: 4, type: 'B' } },
 		];
 
+		(executeFunctions.getNode as Mock).mockReturnValue({ typeVersion: 2 });
 		(executeFunctions.getInputData as Mock).mockReturnValue(items);
 		(executeFunctions.getNodeParameter as Mock).mockImplementation(
 			(paramName: string, itemIndex: number) => {
@@ -204,6 +209,7 @@ describe('RemoveDuplicatesV2', () => {
 			{ json: { id: 2, name: 'Jane' } },
 		];
 
+		(executeFunctions.getNode as Mock).mockReturnValue({ typeVersion: 2 });
 		(executeFunctions.getInputData as Mock).mockReturnValue(items);
 		(executeFunctions.getNodeParameter as Mock).mockImplementation((paramName: string) => {
 			if (paramName === 'operation') return 'clearDeduplicationHistory';
@@ -217,5 +223,63 @@ describe('RemoveDuplicatesV2', () => {
 		expect(result[0]).toHaveLength(2);
 		expect(result[0][0].json).toEqual({ id: 1, name: 'John' });
 		expect(result[0][1].json).toEqual({ id: 2, name: 'Jane' });
+	});
+
+	it('should remove duplicates when selected field contains null values', async () => {
+		const items: INodeExecutionData[] = [
+			{ json: { email: 'a@example.com' } },
+			{ json: { email: null } },
+			{ json: { email: 'b@example.com' } },
+			{ json: { email: 'a@example.com' } },
+			{ json: { email: null } },
+			{ json: { email: 'c@example.com' } },
+			{ json: { email: 'a@example.com' } },
+			{ json: { email: 'b@example.com' } },
+		];
+
+		(executeFunctions.getNode as Mock).mockReturnValue({ typeVersion: 2 });
+		(executeFunctions.getInputData as Mock).mockReturnValue(items);
+		(executeFunctions.getNodeParameter as Mock).mockImplementation((paramName: string) => {
+			if (paramName === 'operation') return 'removeDuplicateInputItems';
+			if (paramName === 'compare') return 'selectedFields';
+			if (paramName === 'fieldsToCompare') return 'email';
+			return undefined;
+		});
+
+		const result = await node.execute.call(executeFunctions);
+		expect(result).toHaveLength(1);
+		expect(result[0].map((item) => item.json.email)).toEqual([
+			'a@example.com',
+			null,
+			'b@example.com',
+			'c@example.com',
+		]);
+	});
+
+	it('should remove duplicates when selected field contains object values', async () => {
+		const items: INodeExecutionData[] = [
+			{ json: { location: { city: 'Pune' } } },
+			{ json: { location: { city: 'Delhi' } } },
+			{ json: { location: { city: 'Pune' } } },
+			{ json: { location: { city: 'Mumbai' } } },
+			{ json: { location: { city: 'Delhi' } } },
+		];
+
+		(executeFunctions.getNode as Mock).mockReturnValue({ typeVersion: 2 });
+		(executeFunctions.getInputData as Mock).mockReturnValue(items);
+		(executeFunctions.getNodeParameter as Mock).mockImplementation((paramName: string) => {
+			if (paramName === 'operation') return 'removeDuplicateInputItems';
+			if (paramName === 'compare') return 'selectedFields';
+			if (paramName === 'fieldsToCompare') return 'location';
+			return undefined;
+		});
+
+		const result = await node.execute.call(executeFunctions);
+		expect(result).toHaveLength(1);
+		expect(result[0].map((item) => item.json.location)).toEqual([
+			{ city: 'Pune' },
+			{ city: 'Delhi' },
+			{ city: 'Mumbai' },
+		]);
 	});
 });
