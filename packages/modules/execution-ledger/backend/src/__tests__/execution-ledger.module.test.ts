@@ -1,7 +1,7 @@
 import { ModuleRegistry } from '@n8n/backend-common';
 import { mockInstance } from '@n8n/backend-test-utils';
 import { ExecutionLedger } from '@n8n/backend-services';
-import { LifecycleMetadata, ModuleMetadata } from '@n8n/decorators';
+import { ModuleMetadata } from '@n8n/decorators';
 import { Container } from '@n8n/di';
 import { mock } from 'vitest-mock-extended';
 
@@ -65,19 +65,5 @@ describe('ExecutionLedgerModule', () => {
 			'ExecutionLedgerFoldTask',
 			'ExecutionLedgerParkedPruningTask',
 		]);
-	});
-
-	it('registers the ended handler for the workflow execute after event', async () => {
-		await new ExecutionLedgerModule().init();
-
-		const handlers = Container.get(LifecycleMetadata).getHandlers();
-
-		expect(handlers).toContainEqual(
-			expect.objectContaining({
-				eventName: 'workflowExecuteAfter',
-				methodName: 'handleWorkflowExecuteAfter',
-				handlerClass: expect.objectContaining({ name: 'ExecutionEndedHandler' }),
-			}),
-		);
 	});
 });

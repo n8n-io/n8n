@@ -27,6 +27,7 @@ import type {
 	RelatedAgentRun,
 	RelatedExecution,
 	WorkflowExecuteMode,
+	WorkflowExecutionSource,
 } from 'n8n-workflow';
 import {
 	redactExecutionError,
@@ -45,6 +46,7 @@ import { saveExecutionProgress } from './save-execution-progress';
 import {
 	databaseRetryDeadline,
 	determineFinalExecutionStatus,
+	ledgerEndedFactsForRun,
 	prepareExecutionDataForDbUpdate,
 	retryWhileDatabaseUnreachable,
 	saveExecutionOutcome,
@@ -65,9 +67,6 @@ import { getItemCountByConnectionType } from '@/utils/get-item-count-by-connecti
 import { getLastExecutedNodeData, getLastExecutedNodeRuns } from '@/workflow-helpers';
 import { WorkflowHookContextService } from '@/workflow-hook-context.service';
 import { WorkflowStaticDataService } from '@/workflows/workflow-static-data.service';
-
-/** Runs whose save, in this hook run, moved them from an unfinished to a terminal status. */
-const runsEndedBySave = new WeakSet<IRun>();
 
 @Service()
 class ModulesHooksRegistry {
@@ -99,7 +98,6 @@ class ModulesHooksRegistry {
 							retryOf: this.retryOf,
 							source,
 							executedInThisProcess,
-							endedByThisSave: runsEndedBySave.has(runData),
 						};
 
 						return await instance[methodName].call(instance, context);
@@ -715,12 +713,8 @@ function hookFunctionsSave(
 			executionId: this.executionId,
 			workflowId: this.workflowData.id,
 		});
-		runsEndedBySave.delete(fullRunData);
 		// Every retried write below shares one window, so an outage holds the run for one window.
 		const retryDeadline = databaseRetryDeadline();
-		const markEnded = ({ ended }: { ended: boolean }) => {
-			if (ended) runsEndedBySave.add(fullRunData);
-		};
 
 		await restoreBinaryDataId(fullRunData, this.executionId, this.mode);
 
@@ -785,6 +779,12 @@ function hookFunctionsSave(
 				finished: fullRunData.finished ?? false,
 				stoppedAt: fullRunData.stoppedAt,
 			};
+			const ledgerEnded = await ledgerEndedFactsForRun({
+				executionId: this.executionId,
+				workflow: this.workflowData,
+				run: fullRunData,
+				source,
+			});
 
 			if (isManualMode && !saveSettings.manual && !fullRunData.waitTill) {
 				/**
@@ -804,13 +804,15 @@ function hookFunctionsSave(
 				 */
 				if (!(await unsavedManualExecutionService.keep(this.executionId))) {
 					// The final status goes in the same write, so a crash sweep cannot finish the run again.
-					markEnded(
-						await retryWhileDatabaseUnreachable(
-							this.executionId,
-							async () =>
-								await executionPersistence.softDeleteWithOutcome(this.executionId, finalState),
-							retryDeadline,
-						),
+					await retryWhileDatabaseUnreachable(
+						this.executionId,
+						async () =>
+							ledgerEnded
+								? await executionPersistence.softDeleteWithOutcome(this.executionId, finalState, {
+										ledgerEnded,
+									})
+								: await executionPersistence.softDeleteWithOutcome(this.executionId, finalState),
+						retryDeadline,
 					);
 					return;
 				}
@@ -823,19 +825,18 @@ function hookFunctionsSave(
 					retryDeadline,
 				);
 				try {
-					markEnded(
-						await saveExecutionOutcome({
-							executionId: this.executionId,
-							workflowId: this.workflowData.id,
-							executionData: prepareFullExecutionData(),
-							// A canceled run writes its own outcome, like a worker does.
-							conditions:
-								fullRunData.status === 'canceled'
-									? { includeDeleted: true }
-									: { ...saveConditions, includeDeleted: true },
-							retryDeadline,
-						}),
-					);
+					await saveExecutionOutcome({
+						executionId: this.executionId,
+						workflowId: this.workflowData.id,
+						executionData: prepareFullExecutionData(),
+						// A canceled run writes its own outcome, like a worker does.
+						conditions:
+							fullRunData.status === 'canceled'
+								? { includeDeleted: true }
+								: { ...saveConditions, includeDeleted: true },
+						ledgerEnded,
+						retryDeadline,
+					});
 				} catch (error) {
 					// The run data is only kept for reading. Failing to keep it must not
 					// replace the run's own outcome.
@@ -864,20 +865,20 @@ function hookFunctionsSave(
 					);
 				}
 
-				markEnded(
-					await retryWhileDatabaseUnreachable(
-						this.executionId,
-						async () =>
-							await executionPersistence.deleteInFlightExecution(
-								{
-									workflowId: this.workflowData.id,
-									executionId: this.executionId,
-									storedAt: fullRunData.storedAt,
-								},
-								finalState,
-							),
-						retryDeadline,
-					),
+				const target = {
+					workflowId: this.workflowData.id,
+					executionId: this.executionId,
+					storedAt: fullRunData.storedAt,
+				};
+				await retryWhileDatabaseUnreachable(
+					this.executionId,
+					async () =>
+						ledgerEnded
+							? await executionPersistence.deleteInFlightExecution(target, finalState, {
+									ledgerEnded,
+								})
+							: await executionPersistence.deleteInFlightExecution(target, finalState),
+					retryDeadline,
 				);
 
 				return;
@@ -891,15 +892,14 @@ function hookFunctionsSave(
 				fullExecutionData.data.pushRefUserId = pushRefUserId;
 			}
 
-			markEnded(
-				await saveExecutionOutcome({
-					executionId: this.executionId,
-					workflowId: this.workflowData.id,
-					executionData: fullExecutionData,
-					conditions: saveConditions,
-					retryDeadline,
-				}),
-			);
+			await saveExecutionOutcome({
+				executionId: this.executionId,
+				workflowId: this.workflowData.id,
+				executionData: fullExecutionData,
+				conditions: saveConditions,
+				ledgerEnded,
+				retryDeadline,
+			});
 
 			await updateExistingExecutionMetadata(
 				this.executionId,
@@ -949,7 +949,6 @@ function hookFunctionsSaveWorker(
 			executionId: this.executionId,
 			workflowId: this.workflowData.id,
 		});
-		runsEndedBySave.delete(fullRunData);
 		// Every retried write below shares one window, so an outage holds the run for one window.
 		const retryDeadline = databaseRetryDeadline();
 
@@ -1036,10 +1035,15 @@ function hookFunctionsSaveWorker(
 				workflowId: this.workflowData.id,
 				executionData,
 				conditions: fullRunData.status === 'canceled' ? undefined : { requireNotCanceled: true },
+				ledgerEnded: await ledgerEndedFactsForRun({
+					executionId: this.executionId,
+					workflow: this.workflowData,
+					run: fullRunData,
+					source,
+				}),
 				retryDeadline,
 			});
 			wasUpdated = saved.updated;
-			if (saved.ended) runsEndedBySave.add(fullRunData);
 		} finally {
 			// Counted only when the write above lands, so completions stay in sync with the database.
 			if (wasUpdated) {
@@ -1066,6 +1070,7 @@ export function getLifecycleHooksForSubExecutions(
 	projectId?: string,
 	projectName?: string,
 	telemetryMetadata?: IWorkflowExecutionDataProcess['telemetryMetadata'],
+	source?: WorkflowExecutionSource,
 ): ExecutionLifecycleHooks {
 	const hooks = new ExecutionLifecycleHooks(mode, executionId, workflowData);
 	const saveSettings = toSaveSettings(workflowData.settings);
@@ -1074,7 +1079,7 @@ export function getLifecycleHooksForSubExecutions(
 	hookFunctionsWorkflowEvents(hooks, userId, projectId, projectName, undefined, telemetryMetadata);
 	hookFunctionsNodeEvents(hooks);
 	hookFunctionsFinalizeExecutionStatus(hooks);
-	hookFunctionsSave(hooks, { saveSettings, parentExecution });
+	hookFunctionsSave(hooks, { saveSettings, parentExecution, source });
 	hookFunctionsSaveProgress(hooks, { saveSettings });
 	hookFunctionsStatistics(hooks);
 	hookFunctionsPostExecute(hooks);
@@ -1117,7 +1122,8 @@ export function getLifecycleHooksForScalingWorker(
 	data: IWorkflowExecutionDataProcess,
 	executionId: string,
 ): ExecutionLifecycleHooks {
-	const { pushRef, retryOf, executionMode, workflowData, source } = data;
+	const { pushRef, retryOf, executionMode, workflowData } = data;
+	const source = data.source ?? data.executionData?.manualData?.source;
 	const suppressErrorWorkflow = resolveSuppressErrorWorkflow(data);
 	const hooks = new ExecutionLifecycleHooks(
 		executionMode,
@@ -1146,10 +1152,7 @@ export function getLifecycleHooksForScalingWorker(
 		hookFunctionsPush(hooks, optionalParameters, data.source);
 	}
 
-	Container.get(ModulesHooksRegistry).addHooks(
-		hooks,
-		source ?? data.executionData?.manualData?.source,
-	);
+	Container.get(ModulesHooksRegistry).addHooks(hooks, source);
 
 	return hooks;
 }
@@ -1158,13 +1161,14 @@ export function addScalingMainWorkflowEventHooks(
 	hooks: ExecutionLifecycleHooks,
 	data: IWorkflowExecutionDataProcess,
 ) {
+	const source = data.source ?? data.executionData?.manualData?.source;
 	// Read `parentAgentRun` here: the run that the end hook gets does not always contain it.
 	hookFunctionsWorkflowEvents(
 		hooks,
 		data.userId,
 		data.projectId,
 		data.projectName,
-		data.source,
+		source,
 		data.telemetryMetadata,
 		data.executionData?.parentAgentRun,
 		data.executionData?.startData?.triggerNodeType,
@@ -1178,7 +1182,8 @@ export function getLifecycleHooksForScalingMain(
 	data: IWorkflowExecutionDataProcess,
 	executionId: string,
 ): ExecutionLifecycleHooks {
-	const { pushRef, retryOf, executionMode, workflowData, source } = data;
+	const { pushRef, retryOf, executionMode, workflowData } = data;
+	const source = data.source ?? data.executionData?.manualData?.source;
 	const hooks = new ExecutionLifecycleHooks(
 		executionMode,
 		executionId,
@@ -1186,7 +1191,7 @@ export function getLifecycleHooksForScalingMain(
 		retryOf ?? undefined,
 	);
 	const saveSettings = toSaveSettings(workflowData.settings);
-	const optionalParameters = { pushRef, retryOf: retryOf ?? undefined, saveSettings };
+	const optionalParameters = { pushRef, retryOf: retryOf ?? undefined, saveSettings, source };
 	const executionRepository = Container.get(ExecutionRepository);
 	const executionPersistence = Container.get(ExecutionPersistence);
 	const unsavedManualExecutionService = Container.get(UnsavedManualExecutionService);
@@ -1229,19 +1234,31 @@ export function getLifecycleHooksForScalingMain(
 			(fullRunData.status !== 'success' && !saveSettings.error);
 
 		if (!isManualMode && shouldNotSave && !fullRunData.waitTill) {
-			await executionPersistence.deleteInFlightExecution(
-				{
-					workflowId: this.workflowData.id,
-					executionId: this.executionId,
-					storedAt: fullRunData.storedAt,
-				},
-				{
-					status: fullRunData.status,
-					// oxlint-disable-next-line typescript/no-deprecated
-					finished: fullRunData.finished ?? false,
-					stoppedAt: fullRunData.stoppedAt,
-				},
-			);
+			// If the worker save failed and WorkflowExecute swallowed the error, the execution row is
+			// still unfinished and this delete ends the run. The gate inserts an `ended` row only when
+			// this write ends the run, so no duplicate is written when the worker succeeded.
+			const target = {
+				workflowId: this.workflowData.id,
+				executionId: this.executionId,
+				storedAt: fullRunData.storedAt,
+			};
+			const finalState = {
+				status: fullRunData.status,
+				// oxlint-disable-next-line typescript/no-deprecated
+				finished: fullRunData.finished ?? false,
+				stoppedAt: fullRunData.stoppedAt,
+			};
+			const ledgerEnded = await ledgerEndedFactsForRun({
+				executionId: this.executionId,
+				workflow: this.workflowData,
+				run: fullRunData,
+				source,
+			});
+			if (ledgerEnded) {
+				await executionPersistence.deleteInFlightExecution(target, finalState, { ledgerEnded });
+			} else {
+				await executionPersistence.deleteInFlightExecution(target, finalState);
+			}
 		} else {
 			// Only save metadata if execution is being kept
 			await updateExistingExecutionMetadata(
@@ -1257,11 +1274,7 @@ export function getLifecycleHooksForScalingMain(
 	hooks.handlers.nodeExecuteBefore = [];
 	hooks.handlers.nodeExecuteAfter = [];
 
-	Container.get(ModulesHooksRegistry).addHooks(
-		hooks,
-		source ?? data.executionData?.manualData?.source,
-		{ executedInThisProcess: false },
-	);
+	Container.get(ModulesHooksRegistry).addHooks(hooks, source, { executedInThisProcess: false });
 
 	return hooks;
 }
@@ -1281,9 +1294,9 @@ export function getLifecycleHooksForRegularMain(
 		userId,
 		projectId,
 		projectName,
-		source,
 		telemetryMetadata,
 	} = data;
+	const source = data.source ?? data.executionData?.manualData?.source;
 	const suppressErrorWorkflow = resolveSuppressErrorWorkflow(data);
 	const hooks = new ExecutionLifecycleHooks(
 		executionMode,
@@ -1320,9 +1333,6 @@ export function getLifecycleHooksForRegularMain(
 	hookFunctionsSaveProgress(hooks, optionalParameters);
 	hookFunctionsStatistics(hooks, source);
 	hookFunctionsPostExecute(hooks);
-	Container.get(ModulesHooksRegistry).addHooks(
-		hooks,
-		source ?? data.executionData?.manualData?.source,
-	);
+	Container.get(ModulesHooksRegistry).addHooks(hooks, source);
 	return hooks;
 }

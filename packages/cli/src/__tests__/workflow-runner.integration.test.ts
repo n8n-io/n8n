@@ -1,5 +1,5 @@
 import type { Logger } from '@n8n/backend-common';
-import { EventService } from '@n8n/backend-services';
+import { EventService, ExecutionLedger } from '@n8n/backend-services';
 import { testDb, createWorkflow, mockInstance } from '@n8n/backend-test-utils';
 import { GlobalConfig } from '@n8n/config';
 import {
@@ -586,6 +586,44 @@ describe('processError', () => {
 		expect(stored?.status).toBe('crashed');
 	});
 
+	test('processError reads workflowId from hooks instead of querying the repository when preparing stalled ledger facts', async () => {
+		const workflow = await createWorkflow({}, owner);
+		const execution = await createExecution({ status: 'running', finished: false }, workflow);
+		const executionRepository = Container.get(ExecutionRepository);
+		const findOne = vi.spyOn(executionRepository, 'findOne');
+		const ledger = Container.get(ExecutionLedger);
+		const isEnabled = vi.spyOn(ledger, 'isEnabled', 'get').mockReturnValue(true);
+		const recordEnded = vi.spyOn(ledger, 'recordEndedInTransaction').mockResolvedValue();
+		const workflowHooks = new core.ExecutionLifecycleHooks('webhook', execution.id, workflow);
+		onTestFinished(() => {
+			isEnabled.mockRestore();
+			recordEnded.mockRestore();
+		});
+
+		globalConfig.executions.mode = 'regular';
+		await runner.processError(
+			new MaxStalledCountError(new Error('job stalled more than maxStalledCount')),
+			new Date(),
+			'webhook',
+			execution.id,
+			workflowHooks,
+		);
+
+		expect(findOne).not.toHaveBeenCalledWith({
+			where: { id: execution.id },
+			select: ['workflowId'],
+		});
+		expect(recordEnded).toHaveBeenCalledExactlyOnceWith(
+			expect.objectContaining({
+				executionId: execution.id,
+				workflowId: workflow.id,
+				outcome: 'crashed',
+				projectId: 'project-id',
+			}),
+			expect.objectContaining({ trx: expect.anything() }),
+		);
+	});
+
 	test('processError still finalizes and runs hooks when the crash announcement fails', async () => {
 		const workflow = await createWorkflow({}, owner);
 		const execution = await createExecution({ status: 'running', finished: false }, workflow);
@@ -616,7 +654,7 @@ describe('processError', () => {
 		const executionRepository = Container.get(ExecutionRepository);
 		const finalizeExecution = vi.spyOn(Container.get(ActiveExecutions), 'finalizeExecution');
 		const announce = vi.spyOn(Container.get(ExecutionCrashService), 'announceStalledExecution');
-		vi.spyOn(Container.get(ExecutionPersistence), 'updateExistingExecution').mockRejectedValue(
+		vi.spyOn(Container.get(ExecutionPersistence), 'saveExecutionOutcome').mockRejectedValueOnce(
 			new Error('stored data bundle is unreadable'),
 		);
 

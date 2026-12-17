@@ -2,7 +2,6 @@ import { Logger } from '@n8n/backend-common';
 import type { OperationContext } from '@n8n/db';
 import { Service } from '@n8n/di';
 import { UnexpectedError } from '@n8n/errors';
-import { ensureError } from '@n8n/utils/errors/ensure-error';
 import { ErrorReporter } from 'n8n-core';
 import type { ExecutionStatus, WorkflowExecuteMode } from 'n8n-workflow';
 
@@ -144,46 +143,6 @@ export class ExecutionLedger {
 		for (let i = 0; i < facts.length; i++) {
 			this.reportIfNoOwnerProject(results[i], facts[i]);
 		}
-	}
-
-	/**
-	 * Never rejects, so callers can drop the promise. Like workflow statistics, an insert that
-	 * is still running when the process exits is lost.
-	 */
-	async recordEnded(facts: ExecutionLedgerEndedFacts): Promise<void> {
-		if (!this.writer) return;
-
-		try {
-			this.reportIfNoOwnerProject(await this.writer.writeEnded(facts, {}), facts);
-		} catch (e) {
-			const error = ensureError(e);
-			const { executionId, workflowId } = facts;
-			// The text log format drops metadata, so the message carries the IDs and the cause.
-			this.logger.error(
-				`Failed to record the end of execution ${executionId} in the execution ledger: ${error.message}`,
-				{ executionId, workflowId, error },
-			);
-			this.errorReporter.error(error, {
-				extra: { executionId, workflowId },
-				shouldBeLogged: false,
-			});
-		}
-	}
-
-	/** Chained, so sweeps insert one row at a time and do not take the whole pool. */
-	private queuedWrites = Promise.resolve();
-
-	/**
-	 * For a sweep that ends many runs at once. Settles when these rows are written, for a
-	 * caller that is about to exit. Never rejects.
-	 */
-	async recordEndedInSequence(facts: ExecutionLedgerEndedFacts[]): Promise<void> {
-		if (!this.writer || facts.length === 0) return;
-
-		this.queuedWrites = this.queuedWrites.then(async () => {
-			for (const fact of facts) await this.recordEnded(fact);
-		});
-		await this.queuedWrites;
 	}
 
 	/** The row is written, but no project count includes it. */

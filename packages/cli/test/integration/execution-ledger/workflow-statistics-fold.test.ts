@@ -333,10 +333,9 @@ describe('workflow statistics fold step', () => {
 		};
 
 		it('writes the same counters from the fold as the previous writer did', async () => {
-			// With the module off, no ledger row exists, so the ended hook writes none either.
+			// With the module off, no ledger row exists and the status write opens no ledger write.
 			const ledger = Container.get(ExecutionLedger);
 			vi.spyOn(ledger, 'isEnabled', 'get').mockReturnValue(false);
-			vi.spyOn(ledger, 'recordEnded').mockResolvedValue();
 			await runScenarios();
 			await vi.waitFor(
 				async () => expect(toCounters(await findWorkflowStatistics(workflow.id))).toEqual(expected),
