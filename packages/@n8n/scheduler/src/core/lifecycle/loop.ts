@@ -71,7 +71,8 @@ function timeoutAfter(ms: number): { timedOut: Promise<typeof TIMED_OUT>; cancel
  * than replayed as a burst.
  *
  * A tick that finds no free slot ({@link ConcurrencyMode}) is dropped, never
- * queued, so backpressure sheds new work instead of stacking it. A pass that
+ * queued, so backpressure sheds new work instead of stacking it. {@link runNow}
+ * adds at most one pass beside the ticks. A pass that
  * outlives `timeoutMs` is abandoned: its slot is freed, its `AbortSignal`
  * aborted, and its eventual outcome discarded. Claims and leases keep an
  * abandoned pass safe; it rolls back at its next cancellation point, but until
@@ -100,14 +101,11 @@ export class Loop {
 
 	private stopped = false;
 
-	/** Set when {@link runNow} found no free slot: one more pass runs when a slot frees. */
-	private rerunPending = false;
+	/** The pass {@link runNow} started, while it runs. It takes no tick slot. */
+	private wakeup?: Promise<void>;
 
-	/** Set when a tick found only {@link runNow} passes in the slots: it runs as a tick pass when a slot frees. */
-	private tickDeferred = false;
-
-	/** In-flight passes a tick started, as opposed to {@link runNow}. */
-	private tickPassesInFlight = 0;
+	/** {@link runNow} was called while {@link wakeup} ran: run it once more when it ends. */
+	private wakeupAgain = false;
 
 	private readonly limit: number;
 
@@ -149,21 +147,28 @@ export class Loop {
 		for (const controller of this.inFlightControllers) {
 			controller.abort();
 		}
-		await Promise.all(this.inFlight);
+		await Promise.all([...this.inFlight, this.wakeup]);
 	}
 
 	/**
-	 * Run a pass now, off the timeline. The timeline does not change. When every
-	 * slot is taken, one more pass runs as soon as a slot frees, however many
-	 * calls arrive meanwhile. A stopped or unstarted loop ignores the call.
+	 * Run a pass now, off the timeline. These passes run one at a time, beside the
+	 * tick passes and outside their slots, so ticks behave as if they did not exist.
+	 * Calls made while one runs merge into one more pass when it ends.
+	 * A stopped or unstarted loop ignores the call.
 	 */
 	runNow(): void {
 		if (this.timeline === undefined || this.stopped) return;
-		if (this.inFlight.size < this.limit) {
-			this.occupySlot(false);
-		} else {
-			this.rerunPending = true;
+		if (this.wakeup) {
+			this.wakeupAgain = true;
+			return;
 		}
+		this.wakeup = this.runOnce().finally(() => {
+			this.wakeup = undefined;
+			if (this.wakeupAgain) {
+				this.wakeupAgain = false;
+				this.runNow();
+			}
+		});
 	}
 
 	private tick(): void {
@@ -175,36 +180,15 @@ export class Loop {
 		}
 	}
 
-	/**
-	 * Run the pass for one tick. When every slot is taken by an earlier tick, the
-	 * passes outlast the interval, so the tick is dropped. When only {@link runNow}
-	 * passes hold the slots, that is normal: the tick runs as soon as one ends.
-	 */
+	/** Run the pass for one tick, unless every slot is taken (then the tick is dropped). */
 	private launch(): void {
-		if (this.inFlight.size < this.limit) {
-			this.occupySlot(true);
-		} else if (this.tickPassesInFlight === 0) {
-			this.tickDeferred = true;
-		} else {
+		if (this.inFlight.size >= this.limit) {
 			this.hooks.onSkippedTick({ inFlight: this.inFlight.size, limit: this.limit });
+		} else {
+			const run = this.runOnce();
+			this.inFlight.add(run);
+			void run.finally(() => this.inFlight.delete(run));
 		}
-	}
-
-	private occupySlot(fromTick: boolean): void {
-		const run = this.runOnce();
-		this.inFlight.add(run);
-		if (fromTick) this.tickPassesInFlight++;
-		void run.finally(() => {
-			this.inFlight.delete(run);
-			if (fromTick) this.tickPassesInFlight--;
-			if (this.stopped || !(this.rerunPending || this.tickDeferred)) return;
-			// One pass serves both requests. A deferred tick keeps its tick status, so a
-			// tick it outlasts is reported as dropped.
-			const asTick = this.tickDeferred;
-			this.rerunPending = false;
-			this.tickDeferred = false;
-			this.occupySlot(asTick);
-		});
 	}
 
 	/** Run one pass raced against its timeout. Reports through hooks; never rejects. */

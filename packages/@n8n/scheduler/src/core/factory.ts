@@ -378,8 +378,14 @@ export function createScheduler(deps: SchedulerDeps): Scheduler & SchedulerPasse
 					);
 				}
 			},
-			// Called only by fires, which happen after the loops below exist.
-			onFireSettled: () => executorLoop.runNow(),
+			// A fire that started a whole tick late has a backlog behind it: claim
+			// again now instead of one task a tick. Called only by fires, which
+			// happen after the loops below exist.
+			onFireSettled: (lateMs) => {
+				if (lateMs >= lifecycleOptions.executorIntervalSeconds * Time.seconds.toMilliseconds) {
+					executorLoop.runNow();
+				}
+			},
 		},
 		createExecutorTracing(tracer),
 	);

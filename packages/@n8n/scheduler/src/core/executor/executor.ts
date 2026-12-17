@@ -95,11 +95,12 @@ export interface ExecutorHooks {
 
 	/**
 	 * A fire ended, whatever its outcome, so the task no longer holds a place under
-	 * its job's `concurrencyLimit`. The driver should claim again now: if it waits
-	 * for its next tick, a limited job runs at most once a tick, and a backlog of a
-	 * job that is due every tick never drains.
+	 * its job's `concurrencyLimit`. `lateMs` is how long after `runAt` the fire
+	 * started. A late fire means its job has a backlog: the driver should claim
+	 * again now, because a limited job claimed only on ticks runs at most once a
+	 * tick, and a backlog of a job that is due every tick never drains.
 	 */
-	onFireSettled?: () => void;
+	onFireSettled?: (lateMs: number) => void;
 }
 
 /**
@@ -248,13 +249,14 @@ export class Executor {
 		this.timer.schedule(task.runAt, () => {
 			// Drop before firing: once firing it's in-flight, not stop()'s to release.
 			this.claimedTaskById.delete(task.id);
+			const lateMs = this.timer.now() - task.runAt.getTime();
 			// Detached from the timer: swallow a mid-fire rejection so it isn't an
 			// unhandled rejection. The row stays `running` for the reaper.
 			this.fire(host, task)
 				.catch((error) => {
 					this.hooks.onFireError?.(task, error);
 				})
-				.finally(() => this.hooks.onFireSettled?.());
+				.finally(() => this.hooks.onFireSettled?.(lateMs));
 		});
 	}
 

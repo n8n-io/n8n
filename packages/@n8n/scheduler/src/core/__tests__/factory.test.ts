@@ -567,6 +567,28 @@ describe('createScheduler lifecycle', () => {
 		await scheduler.stop();
 	});
 
+	it('claims again after a run only when the run started late', async () => {
+		// An on-time run means the job has no backlog: the next tick claims soon enough,
+		// and an extra claim after every run would only add database load.
+		const { scheduler, taskStore } = makeScheduler();
+		taskStore.claimDueTasks
+			.mockImplementationOnce(async () => [claimedTask({ runAt: new Date(Date.now()) })])
+			.mockResolvedValue([]);
+		taskStore.beginDispatch.mockResolvedValue(1);
+		taskStore.completeTask.mockResolvedValue(1);
+		const execute = vi.fn().mockResolvedValue(undefined);
+		scheduler.registerTaskHandler('test-task', { execute });
+
+		scheduler.start();
+		// The first executor tick is at 2.5s, the next one at 7.5s.
+		await vi.advanceTimersByTimeAsync(3000);
+
+		expect(execute).toHaveBeenCalledTimes(1);
+		expect(taskStore.claimDueTasks).toHaveBeenCalledTimes(1);
+
+		await scheduler.stop();
+	});
+
 	it('start drives owner reconciliation on its cadence when reconciliation is composed', async () => {
 		const jobStore = mock<ReconciliationJobStore>();
 		jobStore.findOwnerTypes.mockResolvedValue([]);

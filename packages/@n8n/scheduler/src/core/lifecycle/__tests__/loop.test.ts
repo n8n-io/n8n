@@ -139,9 +139,9 @@ describe('Loop', () => {
 		await loop.stop();
 	});
 
-	it('runNow runs a pass at once, never past the slot limit, and never before start or after stop', async () => {
+	it('runNow runs one pass at a time, merges calls made meanwhile, and never runs before start or after stop', async () => {
 		const { pass, finish } = hangingPass();
-		const { loop, onSkippedTick } = makeLoop(pass);
+		const { loop } = makeLoop(pass);
 
 		loop.runNow();
 		expect(pass).not.toHaveBeenCalled();
@@ -150,13 +150,10 @@ describe('Loop', () => {
 		loop.runNow();
 		expect(pass).toHaveBeenCalledTimes(1);
 
-		// The only slot is taken: no second pass now, and it is not a dropped tick.
+		// The calls made while the pass runs merge into one more pass when it ends.
 		loop.runNow();
 		loop.runNow();
 		expect(pass).toHaveBeenCalledTimes(1);
-		expect(onSkippedTick).not.toHaveBeenCalled();
-
-		// The calls made while busy merge into one more pass when the slot frees.
 		finish(0);
 		await vi.advanceTimersByTimeAsync(0);
 		expect(pass).toHaveBeenCalledTimes(2);
@@ -168,6 +165,22 @@ describe('Loop', () => {
 		loop.runNow();
 		await stopping;
 		expect(pass).toHaveBeenCalledTimes(2);
+	});
+
+	it('runNow runs one pass at a time in concurrent mode too', async () => {
+		const { pass, finish } = hangingPass();
+		const { loop } = makeLoop(pass, [], { concurrency: 'concurrent', maxConcurrent: 10 });
+
+		loop.start();
+		for (let i = 0; i < 20; i++) loop.runNow();
+		expect(pass).toHaveBeenCalledTimes(1);
+
+		finish(0);
+		await vi.advanceTimersByTimeAsync(0);
+		expect(pass).toHaveBeenCalledTimes(2);
+
+		finish(1);
+		await loop.stop();
 	});
 
 	it('runNow while busy runs no more pass once the loop is stopped', async () => {
@@ -184,44 +197,23 @@ describe('Loop', () => {
 		expect(pass).toHaveBeenCalledTimes(1);
 	});
 
-	it('runs a tick that lands on a runNow pass right after it, without reporting a dropped tick', async () => {
+	it('a runNow pass takes no tick slot, so ticks run and are dropped as before', async () => {
 		const { pass, finish } = hangingPass();
 		const { loop, onSkippedTick } = makeLoop(pass);
 
 		loop.start();
 		loop.runNow();
-		// The 5000 tick finds the slot held by the runNow pass.
+		// The 5000 tick runs beside the runNow pass.
 		await vi.advanceTimersByTimeAsync(5000);
-		expect(pass).toHaveBeenCalledTimes(1);
+		expect(pass).toHaveBeenCalledTimes(2);
 		expect(onSkippedTick).not.toHaveBeenCalled();
 
-		finish(0);
-		await vi.advanceTimersByTimeAsync(0);
-		expect(pass).toHaveBeenCalledTimes(2);
-
-		finish(1);
-		await loop.stop();
-	});
-
-	it('runs a deferred tick as a tick pass, so a tick it outlasts is reported as dropped', async () => {
-		const { pass, finish } = hangingPass();
-		const { loop, onSkippedTick } = makeLoop(pass);
-
-		loop.start();
-		loop.runNow();
-		// The 5000 tick waits for the runNow pass and runs when it ends.
-		await vi.advanceTimersByTimeAsync(5000);
-		finish(0);
-		await vi.advanceTimersByTimeAsync(0);
-		expect(pass).toHaveBeenCalledTimes(2);
-
-		// The deferred tick pass outlasts the interval: the 15000 tick is dropped.
+		// The tick pass outlasts the interval: the 15000 tick is dropped.
 		await vi.advanceTimersByTimeAsync(INTERVAL_MS);
 		expect(onSkippedTick).toHaveBeenCalledWith({ inFlight: 1, limit: 1 });
-		finish(1);
-		await vi.advanceTimersByTimeAsync(0);
-		expect(pass).toHaveBeenCalledTimes(2);
 
+		finish(0);
+		finish(1);
 		await loop.stop();
 	});
 
