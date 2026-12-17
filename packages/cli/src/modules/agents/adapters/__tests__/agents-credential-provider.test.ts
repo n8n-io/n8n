@@ -33,20 +33,20 @@ describe('AgentsCredentialProvider', () => {
 	describe('resolveChatModelNode', () => {
 		it('builds the model in the project from the credential that the user can use', async () => {
 			const credentialsService = mock<CredentialsService>();
-			const credential = { id: 'cred-1', name: 'Vendor', type: 'vendorApi', isResolvable: false };
-			credentialsService.getCredentialsAUserCanUseInAWorkflow.mockResolvedValue([
-				credential,
-			] as never);
-			credentialsService.findAllCredentialIdsForProject.mockResolvedValue([credential] as never);
-			credentialsService.findAllGlobalCredentialIds.mockResolvedValue([]);
+			const credential = { id: 'cred-1', name: 'Vendor', type: 'vendorApi' };
+			credentialsService.findCredentialAnAgentCanUse.mockResolvedValue(credential);
 			vi.mocked(buildChatModelNodeModel).mockResolvedValue('built-model');
-			const provider = new AgentsCredentialProvider(credentialsService, 'proj-1', {
-				id: 'user-1',
-			} as User);
+			const user = { id: 'user-1' } as User;
+			const provider = new AgentsCredentialProvider(credentialsService, 'proj-1', user);
 
 			await expect(
 				provider.resolveChatModelNode('community/mistral-small-4', 'cred-1'),
 			).resolves.toBe('built-model');
+			expect(credentialsService.findCredentialAnAgentCanUse).toHaveBeenCalledWith(
+				'cred-1',
+				'proj-1',
+				user,
+			);
 			expect(buildChatModelNodeModel).toHaveBeenCalledWith({
 				projectId: 'proj-1',
 				credential: { id: 'cred-1', name: 'Vendor', type: 'vendorApi' },
@@ -56,7 +56,7 @@ describe('AgentsCredentialProvider', () => {
 
 		it('refuses a credential that the user cannot use in the project', async () => {
 			const credentialsService = mock<CredentialsService>();
-			credentialsService.getCredentialsAUserCanUseInAWorkflow.mockResolvedValue([]);
+			credentialsService.findCredentialAnAgentCanUse.mockResolvedValue(null);
 			const provider = new AgentsCredentialProvider(credentialsService, 'proj-1', {
 				id: 'user-1',
 			} as User);
