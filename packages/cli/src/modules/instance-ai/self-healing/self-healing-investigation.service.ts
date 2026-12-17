@@ -1,5 +1,6 @@
 import type { WorkflowSuggestionBaseline } from '@n8n/api-types';
 import { Logger } from '@n8n/backend-common';
+import { httpStatusFromError, isDnsFailure, isTransportFailure } from '@n8n/backend-network';
 import { InstanceAiConfig } from '@n8n/config';
 import { Time } from '@n8n/constants';
 import {
@@ -11,8 +12,9 @@ import {
 import type { PubSubCommandMap } from '@n8n/decorators';
 import { Service } from '@n8n/di';
 import { BadRequestError, ConflictError, ForbiddenError, NotFoundError } from '@n8n/errors';
-import { selfHealingOutputSchema } from '@n8n/instance-ai';
+import { isQuotaExhaustedError, selfHealingOutputSchema } from '@n8n/instance-ai';
 import { TELEMETRY_EVENT, type InferTelemetryProps } from '@n8n/telemetry';
+import { errorChain } from '@n8n/utils/errors/error-chain';
 import { scrubSecretsInText } from '@n8n/utils/scrub-secrets';
 import { InstanceSettings } from 'n8n-core';
 import { randomUUID } from 'node:crypto';
@@ -54,6 +56,32 @@ type SkipReason = NonNullable<
 		typeof TELEMETRY_EVENT.SELF_HEALING.SELF_HEALING_EVALUATED_FAILURE
 	>['skip_reason']
 >;
+
+function investigationErrorCode(error: unknown) {
+	// A credit failure can wrap a transport error or an HTTP 403.
+	if (isQuotaExhaustedError(error)) return 'quota_exhausted';
+
+	for (const cause of errorChain(error)) {
+		const status =
+			cause.httpStatusCode ?? cause.statusCode ?? cause.status ?? httpStatusFromError(cause);
+		if (status === 401) return 'authentication_failed';
+		if (status === 403) return 'permission_denied';
+		if (status === 429) return 'rate_limited';
+		if (status === 408 || status === 504 || cause.name === 'TimeoutError') return 'timeout';
+
+		switch (cause.code) {
+			case 'ETIMEDOUT':
+			case 'UND_ERR_CONNECT_TIMEOUT':
+			case 'UND_ERR_HEADERS_TIMEOUT':
+			case 'UND_ERR_BODY_TIMEOUT':
+				return 'timeout';
+		}
+		// Only pass the code. The transport helper also recognizes some messages.
+		if (isDnsFailure({ code: cause.code })) return 'dns_failed';
+		if (isTransportFailure({ code: cause.code })) return 'network_error';
+	}
+	return 'unknown';
+}
 
 /** A code that says why a run has no result. Never an error message. */
 function noResultReason(run?: SelfHealingRunResult, error?: unknown) {
@@ -213,8 +241,14 @@ export class SelfHealingInvestigationService {
 	private trackFinished(
 		investigation: SelfHealingInvestigation,
 		reason: string,
-		run?: SelfHealingRunResult,
-		result?: { id: string; outcome: SelfHealingResult['outcome'] } | null,
+		run: SelfHealingRunResult | undefined,
+		{
+			result,
+			error,
+		}: {
+			result?: { id: string; outcome: SelfHealingResult['outcome'] } | null;
+			error?: unknown;
+		},
 	) {
 		this.telemetry.track(TELEMETRY_EVENT.SELF_HEALING.SELF_HEALING_FINISHED_INVESTIGATION, {
 			investigation_id: investigation.id,
@@ -227,6 +261,9 @@ export class SelfHealingInvestigationService {
 			baseline_version_id: investigation.publishedVersionId,
 			outcome: result?.outcome ?? 'no_result',
 			termination_reason: reason,
+			...((reason === 'errored' || reason === 'not_started' || reason === 'save_failed') && {
+				error_code: investigationErrorCode(error),
+			}),
 			result_id: result?.id ?? null,
 			duration_seconds: run?.usage.durationSeconds ?? null,
 			turns: run?.usage.turns ?? null,
@@ -342,6 +379,7 @@ export class SelfHealingInvestigationService {
 			investigation,
 			noResultReason(completedRun, error),
 			completedRun,
+			error,
 		);
 	}
 
@@ -491,7 +529,7 @@ export class SelfHealingInvestigationService {
 			signal,
 		});
 		// No saved result means that the configuration was paused or deleted during the run.
-		this.trackFinished(investigation, saved ? 'completed' : 'not_saved', run, saved);
+		this.trackFinished(investigation, saved ? 'completed' : 'not_saved', run, { result: saved });
 	}
 
 	async cancel(investigation: SelfHealingInvestigation) {
@@ -527,12 +565,13 @@ export class SelfHealingInvestigationService {
 		investigation: SelfHealingInvestigation,
 		reason: string,
 		run?: SelfHealingRunResult,
+		error = run?.error,
 	) {
 		const finished = await this.investigations.finishWithoutResult(investigation.id);
 		// Another main can finish the investigation first. Then it sent the event.
 		// A deleted investigation has no other reporter.
 		if (finished || !(await this.investigations.findInvestigation(investigation.id))) {
-			this.trackFinished(investigation, reason, run);
+			this.trackFinished(investigation, reason, run, { error });
 		}
 		return finished;
 	}
