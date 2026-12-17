@@ -1,4 +1,6 @@
-import type { ToolTestCapability, ToolTestKind } from '@n8n/api-types';
+import type { ToolCallEvidence, ToolTestCapability, ToolTestKind } from '@n8n/api-types';
+
+import type { ToolActionMode } from './tool-action-classifier';
 
 /**
  * Contract between n8n and a simulation backend. Each test chat gets one world; every request a
@@ -9,15 +11,39 @@ export interface SimulationBackend {
 	readonly id: SimulationBackendId;
 
 	/** Which of the agent's tools this backend can serve. Called before a run. */
-	describeTools(agent: SimulatedAgent): Promise<ToolTestCapability[]>;
+	describeTools(agent: SimulatedAgent, scope?: SimulatorScope): Promise<ToolTestCapability[]>;
 
 	/** A test chat gets a new world after a restart or an expired cache. */
 	openWorld(input: OpenWorldInput): Promise<SimulationWorld>;
+
+	/**
+	 * Set to `true` when a world depends on the MCP server connections of the draft. Then a test
+	 * chat gets a new world when the saved connections change or its thread is removed. The
+	 * backend never receives the connections. Default: off.
+	 */
+	readonly worldDependsOnDraftConnections?: boolean;
+
+	/**
+	 * Deletes what a world holds, for example data it copied from a real service. n8n calls it
+	 * when the cached world expires (about 30 minutes after its last turn). When
+	 * `worldDependsOnDraftConnections` is set, n8n also calls it when it replaces the world and
+	 * when it finds on the chat's next turn that the thread was removed. It is not called at the
+	 * moment a thread is removed. Best effort: n8n logs a failure and does not retry. Optional.
+	 */
+	closeWorld?(worldId: string): Promise<void>;
 }
 
 export type SimulationBackendId = 'llm-mock' | 'shared-simulation-layer';
 
-export interface OpenWorldInput {
+/** What the simulator of a test chat may serve. */
+export interface SimulatorScope {
+	/** The AI Gym providers of the chat, for example `['slack']`. Absent: all of them. */
+	providers?: string[];
+}
+
+export interface OpenWorldInput extends SimulatorScope {
+	/** ID of the user who runs the test chat. */
+	ownerId: string;
 	testChatId: string;
 	agent: SimulatedAgent;
 	/** Can seed the world. */
@@ -29,6 +55,16 @@ export interface SimulationWorld {
 	readonly backend: SimulationBackendId;
 
 	handleRequest(request: OutboundRequest, call: ToolCallContext): Promise<SimulatedReply>;
+
+	/**
+	 * Values the world sets in the credential that n8n builds for a credential type, for example
+	 * the secret the world signs its Slack events with. The values are never stored secrets.
+	 * `signal` aborts when the test run stops, so the world stops the lookup.
+	 */
+	credentialValues?(
+		credentialType: string,
+		call?: { signal?: AbortSignal },
+	): Promise<Record<string, string> | undefined>;
 }
 
 /** What a tool would have sent. Auth headers and secret-like values are removed. */
@@ -62,6 +98,11 @@ export interface ToolCallContext {
 	toolName: string;
 	/** For example `n8n-nodes-base.slack`. */
 	nodeType?: string;
+	/**
+	 * `write_hold` when n8n holds the call as a send or change that the user can run later.
+	 * A backend that cannot tell a write from a read can use it to report `world_write`.
+	 */
+	actionMode?: ToolActionMode;
 	/** Aborts when the run stops, so a backend can stop waiting on (and paying for) a reply. */
 	signal?: AbortSignal;
 }
@@ -71,8 +112,11 @@ export type SimulatedReply =
 			outcome: 'served';
 			/** `world_state`: from seeded or earlier state. `made_up`: invented by an LLM. */
 			source: 'world_state' | 'made_up';
+			/** What this request did. Optional: a backend that cannot tell leaves it out. */
+			evidence?: ToolCallEvidence[];
 			status: number;
-			headers?: Record<string, string>;
+			/** A list keeps each value apart, for example one `set-cookie` value for each cookie. */
+			headers?: Record<string, string | string[]>;
 			body: unknown;
 	  }
 	/** For example a 501. Shown as a simulator gap, not an agent failure. */

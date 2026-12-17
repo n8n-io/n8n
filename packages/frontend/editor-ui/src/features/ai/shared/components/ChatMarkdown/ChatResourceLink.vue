@@ -1,8 +1,7 @@
 <script setup lang="ts">
 import { isArtifactLinkType, type useArtifactLinks } from '@/features/ai/instanceAi/artifactLinks';
-import { computed, inject } from 'vue';
+import { computed } from 'vue';
 import { useI18n } from '@n8n/i18n';
-import { INSTANCE_AI_EMBED_SUBJECT_KEY } from '@/features/ai/instanceAi/embed/instanceAiEmbed.types';
 import { N8nIcon, n8nHtml as vN8nHtml } from '@n8n/design-system';
 import {
 	buildAgentTestHref,
@@ -36,22 +35,24 @@ const props = defineProps<{
 	openAgentChatPreview?: (id: string, projectId: string) => boolean;
 	openSkillPreview?: (id: string) => boolean;
 	openAppPreview?: (id: string) => boolean;
+	openMcpServerPreview?: (id: string, projectId?: string) => boolean;
 	artifactLinks?: Pick<
 		ReturnType<typeof useArtifactLinks>,
 		'artifactHref' | 'routerPathHref' | 'toRouterPath'
 	>;
 }>();
 
-const embedSubject = inject(INSTANCE_AI_EMBED_SUBJECT_KEY, undefined);
 const i18n = useI18n();
 const testLabel = computed(() =>
-	embedSubject?.value.type === 'agent' && preview.value && props.label === 'Preview'
+	preview.value && props.label === 'Preview'
 		? i18n.baseText('agents.builder.chatMode.test')
 		: undefined,
 );
 
 const custom = computed(() =>
-	/^#?n8n-resource:\/\/(workflow|credential|data-table|agent|skill|app)\/(.+)$/.exec(props.href),
+	/^#?n8n-resource:\/\/(workflow|credential|data-table|agent|skill|app|mcp-server)\/(.+)$/.exec(
+		props.href,
+	),
 );
 
 const routerPath = computed(() => {
@@ -149,6 +150,9 @@ function handleClick(event: MouseEvent) {
 	if (type.value === 'workflow') switched = props.openWorkflowPreview?.(id.value);
 	if (type.value === 'skill') switched = props.openSkillPreview?.(id.value);
 	if (type.value === 'app') switched = props.openAppPreview?.(id.value);
+	if (type.value === 'mcp-server') {
+		switched = props.openMcpServerPreview?.(id.value, projectId.value);
+	}
 	if (projectId.value) {
 		if (type.value === 'data-table')
 			switched = props.openDataTablePreview?.(id.value, projectId.value);

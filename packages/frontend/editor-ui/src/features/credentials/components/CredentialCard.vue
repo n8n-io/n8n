@@ -1,5 +1,4 @@
 <script setup lang="ts">
-import { useCredentialDescriptionsExperiment } from '@/experiments/credentialDescriptions/useCredentialDescriptionsExperiment';
 import { computed, ref, useTemplateRef } from 'vue';
 import dateformat from 'dateformat';
 import { MODAL_CONFIRM } from '@/app/constants';
@@ -32,14 +31,13 @@ import type { Project } from '@n8n/rest-api-client';
 import { useContactAdminDialog } from '../composables/useContactAdminDialog';
 
 import {
-	N8nActionToggle,
+	N8nActionDropdown,
 	N8nBadge,
 	N8nButton,
 	N8nCard,
 	N8nText,
 	N8nTooltip,
 } from '@n8n/design-system';
-const { isEnabled: credentialDescriptionsEnabled } = useCredentialDescriptionsExperiment();
 
 const CREDENTIAL_LIST_ITEM_ACTIONS = {
 	OPEN: 'open',
@@ -127,7 +125,7 @@ const actions = computed(() => {
 	const items = [
 		{
 			label: locale.baseText('credentials.item.open'),
-			value: CREDENTIAL_LIST_ITEM_ACTIONS.OPEN,
+			id: CREDENTIAL_LIST_ITEM_ACTIONS.OPEN,
 		},
 	];
 
@@ -139,21 +137,21 @@ const actions = computed(() => {
 	) {
 		items.push({
 			label: locale.baseText('credentials.item.delete'),
-			value: CREDENTIAL_LIST_ITEM_ACTIONS.DELETE,
+			id: CREDENTIAL_LIST_ITEM_ACTIONS.DELETE,
 		});
 	}
 
 	if (credentialPermissions.value.move && projectsStore.isTeamProjectFeatureEnabled) {
 		items.push({
 			label: locale.baseText('credentials.item.move'),
-			value: CREDENTIAL_LIST_ITEM_ACTIONS.MOVE,
+			id: CREDENTIAL_LIST_ITEM_ACTIONS.MOVE,
 		});
 	}
 
 	if (isPrivateCredentialsEnabled.value && props.data.isResolvable && props.data.connectedByMe) {
 		items.push({
 			label: locale.baseText('credentials.item.disconnect'),
-			value: CREDENTIAL_LIST_ITEM_ACTIONS.DISCONNECT,
+			id: CREDENTIAL_LIST_ITEM_ACTIONS.DISCONNECT,
 		});
 	}
 
@@ -297,6 +295,7 @@ function moveResource() {
 				>
 					<N8nBadge>
 						<RestrictedNodePopover
+							telemetry-source="credential_card"
 							:kind="restriction.kind"
 							side="right"
 							marker-size="xsmall"
@@ -311,6 +310,7 @@ function moveResource() {
 						{{ locale.baseText('credentials.item.restricted') }}
 					</N8nBadge>
 					<ContactAdminModal
+						telemetry-source="credential_card"
 						v-model:open="isContactAdminOpen"
 						:kind="contactAdmin.kind"
 						:type-name="contactAdmin.subject"
@@ -348,7 +348,7 @@ function moveResource() {
 				/>
 			</span>
 		</div>
-		<N8nTooltip v-if="credentialDescriptionsEnabled && data.description" placement="top" as-child>
+		<N8nTooltip v-if="data.description" placement="top" as-child>
 			<template #content>{{ data.description }}</template>
 			<N8nText
 				tag="p"
@@ -391,12 +391,9 @@ function moveResource() {
 						{{ locale.baseText('credentials.item.connect') }}
 					</N8nButton>
 				</N8nTooltip>
-				<N8nActionToggle
-					data-test-id="credential-card-actions"
-					:actions="actions"
-					theme="dark"
-					@action="onAction"
-				/>
+				<span data-test-id="credential-card-actions">
+					<N8nActionDropdown :items="actions" placement="bottom-end" @select="onAction" />
+				</span>
 			</div>
 		</template>
 	</N8nCard>

@@ -1,4 +1,4 @@
-import type { User } from '@n8n/db';
+import type { User, WorkflowEntity, WorkflowRepository } from '@n8n/db';
 import { SKILL_READ_MAX_BYTES, type AgentTaskDto } from '@n8n/api-types';
 import { estimateObservationTokens } from '@n8n/agents';
 import { beforeEach, vi } from 'vitest';
@@ -6,6 +6,7 @@ import { mock } from 'vitest-mock-extended';
 
 import type { McpRegistryService } from '@/modules/mcp-registry/registry/mcp-registry.service';
 import { userHasScopes } from '@/permissions.ee/check-access';
+import type { WorkflowFinderService } from '@/workflows/workflow-finder.service';
 import { ForbiddenError, NotFoundError, UserError } from '@n8n/errors';
 
 import type { AgentConfigService } from '../agent-config.service';
@@ -39,7 +40,12 @@ function makeService() {
 	const agentSkillRefs = createAgentSkillRefsService();
 	const agentsSettingsService = mock<AgentsSettingsService>();
 	const agentConfigService = mock<AgentConfigService>();
+	const workflowRepository = mock<WorkflowRepository>();
+	const workflowFinderService = mock<WorkflowFinderService>();
 	agentsSettingsService.assertEnabled.mockResolvedValue(undefined);
+	workflowRepository.findManyByAgentToolReferences.mockResolvedValue([]);
+	workflowRepository.findByIds.mockResolvedValue([]);
+	workflowFinderService.findWorkflowIdsWithScopeForUser.mockResolvedValue(new Set());
 	const service = new AgentContextService(
 		agentsService,
 		agentSkillsService,
@@ -52,6 +58,8 @@ function makeService() {
 		agentSkillRefs,
 		agentsSettingsService,
 		agentConfigService,
+		workflowRepository,
+		workflowFinderService,
 	);
 	return {
 		service,
@@ -66,6 +74,8 @@ function makeService() {
 		agentSkillRefs,
 		agentsSettingsService,
 		agentConfigService,
+		workflowRepository,
+		workflowFinderService,
 	};
 }
 
@@ -124,7 +134,98 @@ describe('AgentContextService', () => {
 				published: true,
 				draftVersionId: 'draft-1',
 				activeVersionId: 'published-1',
+				hasUnpublishedChanges: true,
 			},
+		});
+	});
+
+	it('includes live publish state for attached workflow tools and skill-version drift in config lookup', async () => {
+		const { service, agentsService, agentSkillRefs, workflowRepository, workflowFinderService } =
+			makeService();
+		agentsService.findById.mockResolvedValue({
+			...agent,
+			versionId: 'v-1',
+			activeVersionId: 'v-1',
+			schema: storedAgentConfig({
+				name: 'Support Agent',
+				model: '',
+				instructions: 'Help users.',
+				tools: [
+					{ type: 'workflow', workflowId: 'wf-pub', workflow: 'Published helper' },
+					{ type: 'workflow', workflowId: 'wf-draft', workflow: 'Draft helper' },
+					{ type: 'workflow', workflowId: 'wf-hidden', workflow: 'Unreadable helper' },
+				],
+				skills: [{ type: 'skill', id: 'skill-1' }],
+			}),
+		} as ProjectAgent);
+		agentSkillRefs.findSkillVersions.mockResolvedValue({
+			'skill-1': { draft: 2, published: 1, latest: 2, pinned: false },
+		});
+		workflowRepository.findManyByAgentToolReferences.mockResolvedValue([
+			mock<WorkflowEntity>({ id: 'wf-pub', name: 'Published helper', activeVersionId: 'wf-v2' }),
+			mock<WorkflowEntity>({ id: 'wf-draft', name: 'Draft helper', activeVersionId: null }),
+			mock<WorkflowEntity>({
+				id: 'wf-hidden',
+				name: 'Unreadable helper',
+				activeVersionId: 'wf-v9',
+			}),
+		]);
+		workflowFinderService.findWorkflowIdsWithScopeForUser.mockResolvedValue(
+			new Set(['wf-pub', 'wf-draft']),
+		);
+		workflowRepository.findByIds.mockResolvedValue([
+			mock<WorkflowEntity>({
+				id: 'wf-pub',
+				name: 'Published helper',
+				activeVersionId: 'wf-v2',
+				versionId: 'wf-v2',
+				isArchived: false,
+			}),
+			mock<WorkflowEntity>({
+				id: 'wf-draft',
+				name: 'Draft helper',
+				activeVersionId: null,
+				versionId: 'wf-v1',
+				isArchived: false,
+			}),
+		]);
+
+		const result = await service.createReader(user, 'project-1').lookup({
+			type: 'config',
+			agentId: 'agent-1',
+		});
+
+		expect(workflowFinderService.findWorkflowIdsWithScopeForUser).toHaveBeenCalledWith(
+			['wf-pub', 'wf-draft', 'wf-hidden'],
+			user,
+			['workflow:read'],
+		);
+		expect(result).toMatchObject({
+			agent: {
+				id: 'agent-1',
+				published: true,
+				draftVersionId: 'v-1',
+				activeVersionId: 'v-1',
+				hasUnpublishedChanges: true,
+			},
+			workflowTools: [
+				{
+					workflowId: 'wf-pub',
+					name: 'Published helper',
+					published: true,
+					activeVersionId: 'wf-v2',
+					draftVersionId: 'wf-v2',
+					archived: false,
+				},
+				{
+					workflowId: 'wf-draft',
+					name: 'Draft helper',
+					published: false,
+					activeVersionId: null,
+					draftVersionId: 'wf-v1',
+					archived: false,
+				},
+			],
 		});
 	});
 
@@ -723,8 +824,24 @@ describe('AgentContextService', () => {
 		await expect(service.readArtifact(user, 'project-1', 'agent-1')).rejects.toThrow('Read failed');
 	});
 
+	it('returns no session data for an agent outside the project', async () => {
+		const { service, agentsService, agentExecutionService } = makeService();
+		agentsService.existsByIdAndProjectId.mockResolvedValue(false);
+		agentExecutionService.getThreads.mockResolvedValue({ threads: [], nextCursor: 'next' });
+
+		await expect(service.listSessions(user, 'project-1', 'instance-agent', {})).resolves.toEqual({
+			sessions: [],
+			nextCursor: null,
+		});
+		await expect(
+			service.readSession(user, 'project-1', 'instance-agent', 'thread-1'),
+		).resolves.toBeNull();
+		expect(agentExecutionService.getThreadDetail).not.toHaveBeenCalled();
+	});
+
 	it('scopes session reads to the user and checks access on each read', async () => {
-		const { service, agentExecutionService, agentsSettingsService } = makeService();
+		const { service, agentsService, agentExecutionService, agentsSettingsService } = makeService();
+		agentsService.existsByIdAndProjectId.mockResolvedValue(true);
 		agentExecutionService.getThreadDetail.mockResolvedValue(null);
 		expect(await service.readSession(user, 'project-1', 'agent-1', 'thread-1')).toBeNull();
 		expect(agentExecutionService.getThreadDetail).toHaveBeenCalledWith(
@@ -745,7 +862,8 @@ describe('AgentContextService', () => {
 	});
 
 	it('lists sessions for the user and checks access on each list', async () => {
-		const { service, agentExecutionService } = makeService();
+		const { service, agentsService, agentExecutionService } = makeService();
+		agentsService.existsByIdAndProjectId.mockResolvedValue(true);
 		agentExecutionService.getThreads.mockResolvedValue({ threads: [], nextCursor: 'next' });
 
 		await expect(

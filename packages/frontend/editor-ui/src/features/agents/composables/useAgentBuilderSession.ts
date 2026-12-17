@@ -80,6 +80,8 @@ function useSessionSelection(routeBacked: Readonly<Ref<boolean>>) {
 			locallyMintedSessionId.value === effectiveSessionId.value,
 	);
 
+	let routeUpdate: Promise<unknown> = Promise.resolve();
+
 	function selectSession(id: string, ephemeral = id === ephemeralSessionId.value) {
 		activeChatSessionId.value = id;
 		ephemeralSessionId.value = ephemeral ? id : null;
@@ -88,7 +90,12 @@ function useSessionSelection(routeBacked: Readonly<Ref<boolean>>) {
 		pendingRouteSessionId.value = id;
 		const query: LocationQueryRaw = { ...route.query, [CONTINUE_SESSION_ID_PARAM]: id };
 		if (ephemeral) delete query[NEW_SESSION_PARAM];
-		void router.replace({ query });
+		routeUpdate = router.replace({ query });
+	}
+
+	/** Waits until the last session selection is in the URL. */
+	async function waitForSessionInUrl() {
+		await routeUpdate;
 	}
 
 	function setSessionInUrl(id: string) {
@@ -122,6 +129,7 @@ function useSessionSelection(routeBacked: Readonly<Ref<boolean>>) {
 		currentSessionIsLocallyMinted,
 		setSessionInUrl,
 		clearContinueSessionParam,
+		waitForSessionInUrl,
 		onSessionPick,
 		onNewChat,
 		markSessionCreated,

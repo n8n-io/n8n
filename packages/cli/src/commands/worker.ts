@@ -3,7 +3,7 @@ import { DeploymentKeyRepository } from '@n8n/db';
 import { Command } from '@n8n/decorators';
 import { Container } from '@n8n/di';
 import { BinaryDataConfig } from 'n8n-core';
-import { z } from 'zod';
+import { z } from 'zod/v3';
 
 import { ActiveExecutions } from '@/active-executions';
 import { inE2ETests, N8N_VERSION } from '@/constants';
@@ -141,12 +141,14 @@ export class Worker extends BaseCommand<z.infer<typeof flagsSchema>> {
 		this.logger.debug('Data deduplication service init complete');
 		await this.initExternalHooks();
 		this.logger.debug('External hooks init complete');
-		await this.initEventBus();
-		this.logger.debug('Event bus init complete');
 		await this.initScalingService();
 		await this.initOrchestration();
 		this.logger.debug('Orchestration init complete');
 
+		await this.moduleRegistry.initModules(this.instanceSettings.instanceType);
+
+		await this.initEventBus();
+		this.logger.debug('Event bus init complete');
 		await Container.get(MessageEventBus).send(
 			new EventMessageGeneric({
 				eventName: 'n8n.worker.started',
@@ -155,8 +157,6 @@ export class Worker extends BaseCommand<z.infer<typeof flagsSchema>> {
 				},
 			}),
 		);
-
-		await this.moduleRegistry.initModules(this.instanceSettings.instanceType);
 
 		// Re-register pubsub event handlers after modules have been initialized
 		// As modules can add new event handlers we need to make sure they are registered

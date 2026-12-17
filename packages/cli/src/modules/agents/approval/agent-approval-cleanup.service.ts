@@ -34,14 +34,14 @@ export class AgentApprovalCleanupService {
 	 * Call it before a step that cannot be undone.
 	 */
 	async assertCanCleanupAgent(agentId: string): Promise<void> {
-		for (const job of await this.jobs.findUnconsumedApprovalsForAgent(agentId)) {
+		for (const job of await this.jobs.findUnconsumedApprovalsForAgent(agentId, {})) {
 			if ((await this.classify(job, agentId)).action === 'blocked')
 				throw new ConflictError(STILL_STOPPING);
 		}
 	}
 
 	async cleanupAgent(agentId: string, projectId: string, ownerId: string | null): Promise<void> {
-		const jobs = await this.jobs.findUnconsumedApprovalsForAgent(agentId);
+		const jobs = await this.jobs.findUnconsumedApprovalsForAgent(agentId, {});
 		for (const job of jobs) {
 			const state = await this.classify(job, agentId);
 			if (state.action === 'safe') continue;
@@ -59,7 +59,10 @@ export class AgentApprovalCleanupService {
 			if (job.parentRunId) await this.checkpoints.delete(job.parentRunId, agentId);
 		}
 		// No checkpoint can consume these receipts now. Active receipts stay and block the final delete.
-		await this.jobs.consumeSettledApprovals(jobs.map((job) => job.id));
+		await this.jobs.consumeSettledApprovals(
+			jobs.map((job) => job.id),
+			{},
+		);
 		if (!ownerId) return;
 		// Detach first, so no new run can use the owner while its history drains.
 		await this.owners.detachExecutionOwner(projectId, agentId, ownerId);

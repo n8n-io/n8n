@@ -19,7 +19,7 @@ describe('public API', () => {
 			'SkillSourceCredentials',
 			'SkillSourceCredentialsProxy',
 			'SkillSourceService',
-			'SkillSyncFlagGate',
+			'SkillSyncGate',
 			'SkillUsage',
 			'SkillUsageProxy',
 			'SkillsGate',
@@ -34,6 +34,7 @@ describe('public API', () => {
 			'skillScopeOf',
 			'skillSourceReasonOf',
 			'toSkillToolRefusal',
+			'withSkillWorkflowMentionHint',
 			'withTrimmedName',
 			'withUnsentSkillFiles',
 		]);

@@ -57,6 +57,10 @@ const outputSchema = {
 		.describe(
 			'Guidance for picking a result. Present when the match is ambiguous — for example when no exact match was found but multiple partials were returned, or when team projects are not licensed on this instance. When present, follow it before calling create_workflow_from_code.',
 		),
+	error: z
+		.string()
+		.optional()
+		.describe('Error message if the search failed. Present only on failure.'),
 } satisfies z.ZodRawShape;
 
 export const createSearchProjectsTool = (

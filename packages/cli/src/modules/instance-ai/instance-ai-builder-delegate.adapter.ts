@@ -69,6 +69,13 @@ export class InstanceAiBuilderDelegateAdapterService {
 				await this.builder.validateAgent(user, projectId, agentId, credentialProviderFor),
 			getCredentialDefaults: async (agentId) =>
 				await this.builder.getCredentialDefaults(user, projectId, agentId),
+			listAgentCredentials: async (agentId, credentialType) =>
+				await this.builder.listSetupCredentials(
+					user,
+					projectId,
+					credentialProviderFor(agentId),
+					credentialType,
+				),
 			trackCredentialRequest: (agentId, session, { credentialType, outcome }) => {
 				const properties = {
 					agent_id: agentId,

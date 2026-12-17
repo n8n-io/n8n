@@ -5,6 +5,7 @@ import {
 	instanceAiApprovalResumeSchema,
 	instanceAiConfirmationSeveritySchema,
 	projectSkillDetailsForModel,
+	SKILL_WORKFLOW_MENTION_HINT,
 	skillReferenceReadError,
 	SKILLS_MAX_PAGE_SIZE,
 	skillReferenceReadShape,
@@ -141,6 +142,7 @@ const importSourceAction = connectPublicSkillSourceSchema.extend({
 const sourceActions = [listSourcesAction, discoverSourceAction, importSourceAction] as const;
 
 type FullInput = z.infer<(typeof allActions)[number] | (typeof sourceActions)[number]>;
+export type SkillsToolAction = FullInput['action'];
 
 type WriteAction = 'create' | 'update' | 'delete';
 
@@ -435,17 +437,32 @@ export function createSkillsTool(context: InstanceAiContext) {
 				] as const);
 	const sources = context.skillService?.sources;
 	const inputSchema = sanitizeInputSchema(
-		z.discriminatedUnion('action', sources ? [...actions, ...sourceActions] : [...actions]),
+		z.discriminatedUnion(
+			'action',
+			context.branchReadOnly
+				? [listAction, getAction, ...(sources ? [listSourcesAction, discoverSourceAction] : [])]
+				: sources
+					? [...actions, ...sourceActions]
+					: [...actions],
+		),
 	);
 
 	return new Tool(DOMAIN_TOOL_IDS.SKILLS)
 		.description(
-			'Manage skills: list, get, create, update and delete. A skill is reusable instructions. ' +
-				'Before creating a new skill or building an agent, list existing skills (pass ' +
-				'attachableToAgentId for an agent) and reuse a matching skill instead of creating a ' +
-				'duplicate. This tool does not attach a skill to an agent.' +
+			(context.branchReadOnly
+				? 'Read skills: list and get. This instance is protected. Skill changes require a writable environment. A skill is reusable instructions.'
+				: 'Manage skills: list, get, create, update and delete. A skill is reusable instructions. ' +
+					'Before creating a new skill or building an agent, list existing skills (pass ' +
+					'attachableToAgentId for an agent) and reuse a matching skill instead of creating a ' +
+					'duplicate. This tool does not attach a skill to an agent.') +
+				(!context.branchReadOnly && context.skillService?.workflowsInSkillsEnabled === true
+					? ` ${SKILL_WORKFLOW_MENTION_HINT}`
+					: '') +
 				(sources
-					? ' List connected sources or preview a public GitHub link with discover-source. Show the check verdicts to the user. To connect the source, use import-from-source with the same URL, scope and revision, and the selected skills. Only skills that passed come in, and the result lists the others in failed. Review warnings and accept updates in Settings > Context > Skills.'
+					? ' List connected sources or preview a public GitHub link with discover-source. Show the check verdicts to the user.' +
+						(context.branchReadOnly
+							? ''
+							: ' To connect the source, use import-from-source with the same URL, scope and revision, and the selected skills. Only skills that passed come in, and the result lists the others in failed. Review warnings and accept updates in Settings > Context > Skills.')
 					: ''),
 		)
 		.input(inputSchema)

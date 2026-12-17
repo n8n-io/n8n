@@ -110,6 +110,20 @@ describe('ChatResourceLink', () => {
 		expect(openAppPreview).toHaveBeenCalledWith('app1');
 	});
 
+	it('opens the preview for a link to a known custom MCP server', () => {
+		const openMcpServerPreview = vi.fn(() => true);
+		const wrapper = mount(ChatResourceLink, {
+			props: {
+				href: '/projects/p1/mcp-servers/srv1',
+				label: 'Marketing tools',
+				resources: [{ type: 'mcp-server', id: 'srv1', name: 'Marketing tools' }],
+				openMcpServerPreview,
+			},
+		});
+		expect(click(wrapper.element).defaultPrevented).toBe(true);
+		expect(openMcpServerPreview).toHaveBeenCalledWith('srv1', 'p1');
+	});
+
 	it.each([
 		{ href: '/workflow/abc/debug/exec-1', type: 'workflow', id: 'abc' },
 		{ href: '/workflow/abc/executions', type: 'workflow', id: 'abc' },
@@ -205,6 +219,29 @@ describe('ChatResourceLink', () => {
 		});
 		expect(click(wrapper.element).defaultPrevented).toBe(true);
 		expect(preview).toHaveBeenCalledWith('abc', 'p1');
+	});
+
+	it.each([
+		'/projects/project-1/agents/agent-1/preview',
+		'/projects/project-1/agents/agent-1?openPreview=true',
+	])('renders agent Preview links as Test for %s', (href) => {
+		const wrapper = mount(ChatResourceLink, {
+			props: { href, label: 'Preview', labelHtml: 'Preview' },
+		});
+
+		expect(wrapper.text()).toBe('Test');
+	});
+
+	it('keeps the original label for non-agent-preview links and custom agent preview labels', () => {
+		const agentPageLink = mount(ChatResourceLink, {
+			props: { href: '/projects/project-1/agents/agent-1', label: 'Preview' },
+		});
+		expect(agentPageLink.text()).toBe('Preview');
+
+		const customLabelLink = mount(ChatResourceLink, {
+			props: { href: '/projects/project-1/agents/agent-1?openPreview=true', label: 'Try agent' },
+		});
+		expect(customLabelLink.text()).toBe('Try agent');
 	});
 
 	it.each([

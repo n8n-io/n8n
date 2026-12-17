@@ -2,6 +2,7 @@ import type { StoredWorkflowGraph } from '../graph';
 import type {
 	ExecutionMode,
 	ExecutionStatus,
+	LiveExecutionStatus,
 	ErrorSourceLink,
 	ParentLink,
 	StepError,
@@ -126,6 +127,33 @@ export interface ExecutionWithStepsView extends ExecutionView {
 	subExecutions: SubExecutionView[];
 }
 
+/** A light view of a step that only includes the status and the timing. */
+export interface StepProgressView {
+	id: string;
+	nodeId: string;
+	iteration: number;
+	status: StepStatus;
+	createdAt: string;
+	updatedAt: string;
+}
+
+/**
+ * Progress view of an execution and its steps. It omits `graph` and `workflow`,
+ * which grow with the workflow, and every step payload, which grows with the
+ * data.
+ */
+export interface ExecutionProgressView {
+	id: string;
+	workflowId: string;
+	status: ExecutionStatus;
+	createdAt: Date;
+	finishedAt: Date | null;
+	/** Every graph step of the execution, oldest first. */
+	steps: StepProgressView[];
+	/** The executions that the steps started, oldest first. */
+	subExecutions: SubExecutionView[];
+}
+
 /**
  * Persistence interface for the read path, held apart from `ExecutionStore` and
  * `StepStore` so a reader cannot reach a transition, and so read concerns
@@ -139,6 +167,8 @@ export interface ExecutionWithStepsView extends ExecutionView {
 export interface ExecutionViewStore {
 	listExecutionViews(query: ExecutionListQuery): Promise<ExecutionListItemView[]>;
 	countExecutionViews(query: ExecutionListQuery): Promise<number>;
+	/** How many executions are in each live status. A plain read: it locks no row. */
+	countLiveExecutions(): Promise<Record<LiveExecutionStatus, number>>;
 	/** Read view of one execution. Throws `ExecutionNotFoundError` if absent. */
 	loadExecutionView(id: string): Promise<ExecutionView>;
 
@@ -157,4 +187,13 @@ export interface ExecutionViewStore {
 	loadLatestExecutionWithStepsView(
 		filter: ExecutionListFilter,
 	): Promise<ExecutionWithStepsView | undefined>;
+
+	/**
+	 * A light read of one execution: its status, and the status and the timing
+	 * of each step. One query, as for `loadExecutionWithStepsView`. It reads no
+	 * step payload, and neither `graph` nor `workflow`.
+	 *
+	 * @throws {ExecutionNotFoundError} if absent.
+	 */
+	loadExecutionProgressView(id: string): Promise<ExecutionProgressView>;
 }

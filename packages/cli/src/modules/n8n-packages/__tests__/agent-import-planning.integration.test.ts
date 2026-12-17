@@ -1,9 +1,9 @@
+import { ModuleRegistry, LicenseState } from '@n8n/backend-common';
 import {
 	AI_GATEWAY_MANAGED_TAG,
 	AgentJsonConfigSchema,
 	type AgentJsonConfig,
 } from '@n8n/api-types';
-import { LicenseState } from '@n8n/backend-common';
 import {
 	createTeamProject,
 	createWorkflow,
@@ -21,6 +21,7 @@ import {
 	type User,
 } from '@n8n/db';
 import { Container } from '@n8n/di';
+import { InstanceWriteAccessService } from '@n8n/backend-services';
 import { ForbiddenError } from '@n8n/errors';
 import { DataSource } from '@n8n/typeorm';
 import { Credentials } from 'n8n-core';
@@ -29,6 +30,7 @@ import { ActiveWorkflowManager } from '@/active-workflow-manager';
 import { CredentialTypes } from '@/credential-types';
 import { AgentPolicyService } from '@/modules/agents/agent-policy.service';
 import { registerSkillUsage } from '@/modules/agents/register-skill-usage';
+import { SkillsGate } from '@/modules/skills';
 import { ChatIntegrationRegistry } from '@/modules/agents/integrations/agent-chat-integration';
 import { TeamsIntegration } from '@/modules/agents/integrations/platforms/teams/teams-integration';
 import { AgentHistoryRepository } from '@/modules/agents/repositories/agent-history.repository';
@@ -42,6 +44,7 @@ import {
 	deleteAllSkills,
 	deleteSkill,
 	findLatestSkillVersion,
+	findSkillIds,
 	toSkillContent,
 } from '@/modules/skills/testing';
 import { PolicyEnforcementService } from '@/policy/policy-enforcement.service';
@@ -56,6 +59,7 @@ import { looseAgentsFixture, writeAgentPackageFixture } from './fixtures/agent-p
 import { streamToBuffer } from './utils/tar-support';
 import { ImportOrchestrator, type ImportOrchestrationInput } from '../engine/import-orchestrator';
 import { WorkflowPackageImporter } from '../engine/workflow-package-importer';
+import { SkillImporter } from '../entities/skill/skill-importer';
 import type { PreparedAgent } from '../entities/agent/agent-import.types';
 import { TarPackageReader } from '../io/tar/tar-package-reader';
 import { TarPackageWriter } from '../io/tar/tar-package-writer';
@@ -77,6 +81,7 @@ beforeAll(async () => {
 	await testModules.loadModules(['skills', 'agents', 'n8n-packages']);
 	await testDb.init();
 	registerSkillUsage();
+	Container.get(ModuleRegistry).settings.set('agents', { enabled: true });
 	license.mockLicenseState(Container.get(LicenseState));
 	Container.get(ChatIntegrationRegistry).register(Container.get(TeamsIntegration));
 	planner = Container.get(ImportOrchestrator);
@@ -86,6 +91,7 @@ beforeAll(async () => {
 	otherProject = await createTeamProject('Other destination', user);
 }, 60_000);
 beforeEach(async () => {
+	Container.get(InstanceWriteAccessService).setReadOnly(false);
 	await agents.delete({});
 	// Skills belong to projects and outlive their Agents.
 	await deleteAllSkills();
@@ -97,7 +103,10 @@ beforeEach(async () => {
 		'SharedCredentials',
 	]);
 });
-afterEach(() => vi.restoreAllMocks());
+afterEach(() => {
+	Container.get(InstanceWriteAccessService).setReadOnly(false);
+	vi.restoreAllMocks();
+});
 afterAll(async () => await testDb.terminate());
 
 function agent(sourceAgentId: string, config: Partial<AgentJsonConfig> = {}): PreparedAgent {
@@ -687,6 +696,53 @@ function sharedSkill(id: string, scope: 'project' | 'instance', name = 'Review')
 	};
 }
 
+it.each(['create', 'update'] as const)(
+	'checks instance write settings when planning and applying a Skill %s',
+	async (action) => {
+		const skill = sharedSkill('skill_shared', 'project');
+		if (action === 'update') {
+			await createSkill({
+				id: skill.id,
+				projectId: project.id,
+				content: toSkillContent({ ...skill.skill, instructions: 'Earlier instructions.' }),
+			});
+		}
+		const request = input([agent('source', { skills: [{ type: 'skill', id: skill.id }] })]);
+		request.skills = [skill];
+		const plan = await planner.plan(request);
+		expect(plan.blockingIssues).toEqual([]);
+		const skillPlan = plan.agentPlan?.skills;
+		if (!skillPlan) throw new Error('Expected a Skill plan');
+		expect(skillPlan.shared).toHaveLength(1);
+		const before = await findLatestSkillVersion(skill.id);
+		const ids = await findSkillIds();
+
+		Container.get(InstanceWriteAccessService).setReadOnly(true);
+		await expect(planner.plan(request)).rejects.toThrow('protected instance');
+		await expect(Container.get(SkillImporter).applyShared(user, skillPlan)).rejects.toThrow(
+			'protected instance',
+		);
+		expect(await findLatestSkillVersion(skill.id)).toEqual(before);
+		expect(await findSkillIds()).toEqual(ids);
+	},
+);
+
+it('reports unavailable Skill dependencies before writes', async () => {
+	vi.spyOn(Container.get(SkillsGate), 'isEnabled', 'get').mockReturnValue(false);
+	const request = input([agent('source', { skills: [{ type: 'skill', id: 'skill_shared' }] })]);
+	request.skills = [sharedSkill('skill_shared', 'project')];
+	const before = await records();
+	const plan = await planner.plan(request);
+	expect(plan.blockingIssues).toEqual([
+		expect.objectContaining({
+			type: 'agent-invalid',
+			path: 'skills.skill_shared',
+			message: expect.stringContaining('unavailable'),
+		}),
+	]);
+	expect(await records()).toEqual(before);
+});
+
 it.each([
 	['project', 'projectSkill:create'],
 	['instance', 'skill:create'],
@@ -894,11 +950,11 @@ it('reports a rename that clashes with a skill of another Agent that follows the
 	const request = input([agent('source', { skills: [{ type: 'skill', id: 'skill_shared' }] })]);
 	request.skills = [sharedSkill('skill_shared', 'project', 'Pricing')];
 	const plan = await planner.plan(request);
-	expect(plan.blockingIssues).toEqual([
+	expect(await planner.blockingIssues([plan], { mode: 'check', apiKeyScopes: undefined })).toEqual([
 		expect.objectContaining({
 			type: 'agent-invalid',
 			path: 'skills.skill_shared',
-			message: expect.stringContaining('Cannot rename to "Pricing"'),
+			message: 'The Skill name conflicts with another Skill used by an Agent.',
 		}),
 	]);
 	await agents.delete({ id: 'follower' });

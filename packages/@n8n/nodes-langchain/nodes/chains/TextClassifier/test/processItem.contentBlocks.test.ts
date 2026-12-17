@@ -4,7 +4,7 @@ import type { ChatResult } from '@langchain/core/outputs';
 import { StructuredOutputParser } from '@langchain/classic/output_parsers';
 import type { IExecuteFunctions } from 'n8n-workflow';
 import { mock } from 'vitest-mock-extended';
-import { z } from 'zod';
+import { z } from 'zod/v3';
 
 import { processItem } from '../processItem';
 

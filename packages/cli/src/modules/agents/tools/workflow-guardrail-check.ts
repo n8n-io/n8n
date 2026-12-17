@@ -1,12 +1,14 @@
 import type { GuardrailResult } from '@n8n/ai-utilities/guardrails';
-import type { AgentToolGuardrailConfig } from '@n8n/api-types';
+import {
+	AGENT_DECISION_TRIGGER_NODE_TYPE,
+	getGuardrailCheckWorkflowIncompatibilityReason,
+	SUPPORTED_GUARDRAIL_CHECK_TRIGGERS,
+	WORKFLOW_TOOL_TRIGGER_DISPLAY_NAME,
+	type AgentToolGuardrailConfig,
+} from '@n8n/api-types';
 import { isRecord } from '@n8n/utils/is-record';
 
-import {
-	detectTriggerNode,
-	inferInputSchema,
-	validateCompatibility,
-} from '@/workflows/callable/callable-workflow-input';
+import { detectTriggerNode, inferInputSchema } from '@/workflows/callable/callable-workflow-input';
 
 import {
 	executeWorkflow,
@@ -14,7 +16,7 @@ import {
 	type WorkflowToolRunContext,
 } from './workflow-tool-factory';
 
-/** The check runs before every covered tool call, so it gets a tighter budget than a tool execution. */
+/** The check can run before and after a tool call, so it gets a tighter budget than a tool execution. */
 const GUARDRAIL_WORKFLOW_TIMEOUT_MS = 30_000;
 
 /** Metadata key that marks an execution as a guardrail check, for the re-entry guard in `executeAgent`. */
@@ -27,7 +29,11 @@ type WorkflowGuardrailConfig = Extract<AgentToolGuardrailConfig, { kind: 'workfl
  * schema mismatch, an error status, or a timeout all report an execution
  * failure, which stops the covered call like any other guardrail trip.
  */
-export type WorkflowGuardrailCheck = (toolName: string, input: unknown) => Promise<GuardrailResult>;
+export type WorkflowGuardrailCheck = (
+	toolName: string,
+	input: unknown,
+	stage?: 'before' | 'after',
+) => Promise<GuardrailResult>;
 
 export function createWorkflowGuardrailCheck(
 	guardrail: WorkflowGuardrailConfig,
@@ -35,7 +41,7 @@ export function createWorkflowGuardrailCheck(
 ): WorkflowGuardrailCheck {
 	const guardrailName = guardrail.name ?? guardrail.id;
 
-	return async (toolName, input) => {
+	return async (toolName, input, stage = 'before') => {
 		try {
 			// Reload on every call, like the workflow tools: a fixed or removed
 			// check workflow surfaces as a failure on the next call, not a stale one.
@@ -58,10 +64,57 @@ export function createWorkflowGuardrailCheck(
 				);
 			}
 
-			validateCompatibility(workflow);
-			const { node: triggerNode, triggerType } = detectTriggerNode(workflow);
-			const inputSchema = inferInputSchema(triggerNode, triggerType);
-			const checkInput = inputSchema.parse({ toolName, input, guardrailName });
+			// A guardrail check accepts the callable tool trigger and the
+			// decision trigger; body-node rules stay those of a callable run.
+			const incompatibility = getGuardrailCheckWorkflowIncompatibilityReason(workflow);
+			if (incompatibility) {
+				if (incompatibility.reason === 'incompatible_nodes') {
+					const names = (workflow.nodes ?? [])
+						.filter((node) => !node.disabled && incompatibility.nodeTypes.includes(node.type))
+						.map((node) => `${node.name} (${node.type})`)
+						.join(', ');
+					return failed(
+						guardrailName,
+						`The check workflow "${workflow.name}" contains nodes that aren't supported in a guardrail check: ${names}`,
+					);
+				}
+				return failed(
+					guardrailName,
+					`The check workflow "${workflow.name}" needs a '${WORKFLOW_TOOL_TRIGGER_DISPLAY_NAME}' or 'Request from agent' trigger`,
+				);
+			}
+			// Entry point: the first supported check trigger in node order,
+			// mirroring the workflow-tool scan.
+			const entryNode = (workflow.nodes ?? []).find((node) =>
+				(SUPPORTED_GUARDRAIL_CHECK_TRIGGERS as readonly string[]).includes(node.type),
+			);
+			if (!entryNode) {
+				return failed(
+					guardrailName,
+					`The check workflow "${workflow.name}" has no supported trigger`,
+				);
+			}
+
+			let checkInput: Record<string, unknown>;
+			if (entryNode.type === AGENT_DECISION_TRIGGER_NODE_TYPE) {
+				// The decision request contract: the trigger documents
+				// `$json.toolInput`, and the review routing sends this shape.
+				checkInput = {
+					toolName,
+					description: guardrailName,
+					toolInput: input,
+					stage,
+					requestedAt: new Date().toISOString(),
+				};
+			} else {
+				const { node: triggerNode, triggerType } = detectTriggerNode(workflow);
+				checkInput = inferInputSchema(triggerNode, triggerType).parse({
+					toolName,
+					input,
+					guardrailName,
+					stage,
+				});
+			}
 
 			const runContext: WorkflowToolRunContext = {
 				...context,
@@ -72,7 +125,7 @@ export function createWorkflowGuardrailCheck(
 					executionMetadata: { [GUARDRAIL_CHECK_FOR_KEY]: context.agentId },
 				}),
 			};
-			const result = await executeWorkflow(workflow, triggerNode, checkInput, runContext);
+			const result = await executeWorkflow(workflow, entryNode, checkInput, runContext);
 
 			if (result.error !== undefined || result.status !== 'success') {
 				return failed(
@@ -83,11 +136,22 @@ export function createWorkflowGuardrailCheck(
 
 			return {
 				guardrailName,
-				// Guardrails-node convention: any output item that reports a tripwire stops the call.
+				// Any output item that blocks the call stops it. `allowToolCall: false` is
+				// the plain-language field (lowercase accepted too); `tripwireTriggered` is
+				// the Guardrails-node convention and stays supported. A decision-trigger
+				// check answers with the approval contract's terminal item, so
+				// `{ approved: false }` is a refusal too.
 				tripwireTriggered: Object.values(result.data ?? {}).some(
 					(items) =>
 						Array.isArray(items) &&
-						items.some((item) => isRecord(item) && item.tripwireTriggered === true),
+						items.some(
+							(item) =>
+								isRecord(item) &&
+								(item.allowToolCall === false ||
+									item.allowtoolcall === false ||
+									item.tripwireTriggered === true ||
+									item.approved === false),
+						),
 				),
 				info: {},
 			};

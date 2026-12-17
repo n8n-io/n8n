@@ -5,6 +5,7 @@
 | Name | Type | Default | Nullable | Children | Parents | Comment |
 | ---- | ---- | ------- | -------- | -------- | ------- | ------- |
 | createdAt | timestamp(3) with time zone | CURRENT_TIMESTAMP(3) | false |  |  |  |
+| fromUserRequest | boolean | false | false |  |  | True when a user publish or unpublish of targetVersionId failed, so the retry that applies it fires the lifecycle hooks |
 | retryDelaySeconds | integer |  | true |  |  | Seconds after updatedAt when reconciliation retries the target; null means never |
 | targetVersionId | varchar(36) |  | false |  |  |  |
 | updatedAt | timestamp(3) with time zone | CURRENT_TIMESTAMP(3) | false |  |  |  |
@@ -17,6 +18,7 @@
 | FK_7b73bc41b329a0d7ad736f79bb2 | FOREIGN KEY | FOREIGN KEY ("workflowId") REFERENCES workflow_entity(id) ON DELETE CASCADE |
 | PK_7b73bc41b329a0d7ad736f79bb2 | PRIMARY KEY | PRIMARY KEY ("workflowId") |
 | workflow_publication_retry_state_createdAt_not_null | n | NOT NULL "createdAt" |
+| workflow_publication_retry_state_fromUserRequest_not_null | n | NOT NULL "fromUserRequest" |
 | workflow_publication_retry_state_targetVersionId_not_null | n | NOT NULL "targetVersionId" |
 | workflow_publication_retry_state_updatedAt_not_null | n | NOT NULL "updatedAt" |
 | workflow_publication_retry_state_workflowId_not_null | n | NOT NULL "workflowId" |
@@ -36,6 +38,7 @@ erDiagram
 
 "public.workflow_publication_retry_state" {
   timestamp_3__with_time_zone createdAt
+  boolean fromUserRequest
   integer retryDelaySeconds
   varchar_36_ targetVersionId
   timestamp_3__with_time_zone updatedAt

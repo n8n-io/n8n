@@ -137,6 +137,11 @@ describe('AgentValidationTooltip', () => {
 					path: 'tools.0.node.nodeParameters.url',
 					capability: { kind: 'tool', toolType: 'node', id: 'http_request', index: 0 },
 				},
+				{
+					code: 'invalid_value',
+					path: 'tools.1.node.nodeParameters.baseUrl',
+					capability: { kind: 'tool', toolType: 'node', id: 'http_request_v46', index: 1 },
+				},
 			],
 		});
 
@@ -486,4 +491,21 @@ describe('AgentValidationTooltip — restricted node types', () => {
 			'agents.builder.preview.issue.restrictedNodeType',
 		);
 	});
+});
+
+it('describes a decision trigger without exposing its configuration ID', () => {
+	const wrapper = mountTooltip({
+		action: 'publish',
+		issues: [
+			{
+				code: 'incompatible_reference',
+				path: 'hitlConfigurations.0.workflowId',
+				capability: { kind: 'humanReview', id: 'review_internal', index: 0 },
+				reason: 'no_decision_trigger',
+			},
+		],
+	});
+	expect(wrapper.text()).toContain('agents.hitl.title');
+	expect(wrapper.text()).toContain('agents.hitl.validation.noDecisionTrigger');
+	expect(wrapper.text()).not.toContain('review_internal');
 });

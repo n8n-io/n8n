@@ -127,6 +127,7 @@ export type {
 	RetrievedEpisodicMemoryEntry,
 	ObservationCapableMemory,
 	MemoryDescriptor,
+	MemoryClock,
 	MemoryConfig,
 	NewEpisodicMemoryCaptureCandidate,
 	ObservationLogMemoryConfig,
@@ -243,5 +244,9 @@ export type {
 	GuardrailModelCallContext,
 	GuardrailToolCallContext,
 	GuardrailDecision,
+	GuardrailModelCallDecision,
+	GuardrailModelCallOutcome,
+	GuardrailNotice,
 	GuardrailStop,
+	GuardrailToolCallOutcome,
 } from './sdk/guardrail';

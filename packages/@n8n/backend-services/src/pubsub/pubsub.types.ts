@@ -74,6 +74,7 @@ export namespace PubSub {
 		export type ResumeAgentWorkflowTool = ToCommand<'resume-agent-workflow-tool'>;
 		export type CancelAgentBackgroundJob = ToCommand<'cancel-agent-background-job'>;
 		export type WakeAgentBackgroundJob = ToCommand<'wake-agent-background-job'>;
+		export type ResetAgentTestRun = ToCommand<'reset-agent-test-run'>;
 		export type RelayChatStreamEvent = ToCommand<'relay-chat-stream-event'>;
 		export type RelayInstanceAiEvent = ToCommand<'relay-instance-ai-event'>;
 		export type RelayInstanceAiTaskControl = ToCommand<'relay-instance-ai-task-control'>;
@@ -91,7 +92,10 @@ export namespace PubSub {
 		export type SelfHealingFailure = ToCommand<'self-healing-failure'>;
 		export type ReloadAgentsSettings = ToCommand<'reload-agents-settings'>;
 		export type ReloadMcpSettings = ToCommand<'reload-mcp-settings'>;
+		export type ReloadMcpServersSettings = ToCommand<'reload-mcp-servers-settings'>;
 		export type ReloadSkillSyncSettings = ToCommand<'reload-skill-sync-settings'>;
+		export type ReloadKnowledgeCollectionsSettings =
+			ToCommand<'reload-knowledge-collections-settings'>;
 		export type ReloadAiPreferenceSettings = ToCommand<'reload-ai-preference-settings'>;
 		export type CancelTestRun = ToCommand<'cancel-test-run'>;
 		export type CancelCollection = ToCommand<'cancel-collection'>;
@@ -138,6 +142,7 @@ export namespace PubSub {
 		| Commands.ResumeAgentWorkflowTool
 		| Commands.CancelAgentBackgroundJob
 		| Commands.WakeAgentBackgroundJob
+		| Commands.ResetAgentTestRun
 		| Commands.RelayChatStreamEvent
 		| Commands.RelayInstanceAiEvent
 		| Commands.RelayInstanceAiTaskControl
@@ -157,7 +162,9 @@ export namespace PubSub {
 		| Commands.SelfHealingFailure
 		| Commands.ReloadAgentsSettings
 		| Commands.ReloadMcpSettings
+		| Commands.ReloadMcpServersSettings
 		| Commands.ReloadSkillSyncSettings
+		| Commands.ReloadKnowledgeCollectionsSettings
 		| Commands.ReloadAiPreferenceSettings
 		| Commands.CancelTestRun
 		| Commands.CancelCollection

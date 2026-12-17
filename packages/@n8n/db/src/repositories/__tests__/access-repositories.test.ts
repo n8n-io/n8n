@@ -335,6 +335,87 @@ describe('access repositories', () => {
 			});
 		});
 
+		it('chunks large credential id batches in findExistingCredentialIds and findCredentialNames', async () => {
+			const credentialIds = Array.from({ length: 10_005 }, (_, i) => `credential-${i}`);
+			manager.find
+				.mockResolvedValueOnce([{ id: 'credential-0' }])
+				.mockResolvedValueOnce([{ id: 'credential-10004' }]);
+
+			await expect(repository.findExistingCredentialIds(credentialIds)).resolves.toEqual([
+				'credential-0',
+				'credential-10004',
+			]);
+			expect(manager.find).toHaveBeenCalledTimes(2);
+			expect(manager.find).toHaveBeenNthCalledWith(1, CredentialsEntity, {
+				select: { id: true },
+				where: { id: In(credentialIds.slice(0, 10_000)) },
+			});
+			expect(manager.find).toHaveBeenNthCalledWith(2, CredentialsEntity, {
+				select: { id: true },
+				where: { id: In(credentialIds.slice(10_000)) },
+			});
+
+			manager.find.mockReset();
+			manager.find
+				.mockResolvedValueOnce([{ id: 'credential-0', name: 'First' }])
+				.mockResolvedValueOnce([{ id: 'credential-10004', name: 'Last' }]);
+
+			await expect(repository.findCredentialNames(credentialIds)).resolves.toEqual([
+				{ id: 'credential-0', name: 'First' },
+				{ id: 'credential-10004', name: 'Last' },
+			]);
+			expect(manager.find).toHaveBeenCalledTimes(2);
+			expect(manager.find).toHaveBeenNthCalledWith(1, CredentialsEntity, {
+				select: { id: true, name: true },
+				where: { id: In(credentialIds.slice(0, 10_000)) },
+			});
+			expect(manager.find).toHaveBeenNthCalledWith(2, CredentialsEntity, {
+				select: { id: true, name: true },
+				where: { id: In(credentialIds.slice(10_000)) },
+			});
+		});
+
+		it('deduplicates credential ids across chunk boundaries', async () => {
+			const uniqueIds = Array.from({ length: 10_005 }, (_, i) => `credential-${i}`);
+			// Place duplicates of 'credential-0' after index 10_000 so it would cross the chunk boundary without deduplication
+			const idsWithBoundaryDuplicate = [...uniqueIds, 'credential-0'];
+			manager.find
+				.mockResolvedValueOnce([{ id: 'credential-0' }])
+				.mockResolvedValueOnce([{ id: 'credential-10004' }]);
+
+			await expect(repository.findExistingCredentialIds(idsWithBoundaryDuplicate)).resolves.toEqual(
+				['credential-0', 'credential-10004'],
+			);
+			expect(manager.find).toHaveBeenCalledTimes(2);
+			expect(manager.find).toHaveBeenNthCalledWith(1, CredentialsEntity, {
+				select: { id: true },
+				where: { id: In(uniqueIds.slice(0, 10_000)) },
+			});
+			expect(manager.find).toHaveBeenNthCalledWith(2, CredentialsEntity, {
+				select: { id: true },
+				where: { id: In(uniqueIds.slice(10_000)) },
+			});
+
+			manager.find.mockReset();
+			manager.find
+				.mockResolvedValueOnce([{ id: 'credential-0', name: 'First' }])
+				.mockResolvedValueOnce([{ id: 'credential-10004', name: 'Last' }]);
+
+			await expect(repository.findCredentialNames(idsWithBoundaryDuplicate)).resolves.toEqual([
+				{ id: 'credential-0', name: 'First' },
+				{ id: 'credential-10004', name: 'Last' },
+			]);
+			expect(manager.find).toHaveBeenCalledTimes(2);
+			expect(manager.find).toHaveBeenNthCalledWith(1, CredentialsEntity, {
+				select: { id: true, name: true },
+				where: { id: In(uniqueIds.slice(0, 10_000)) },
+			});
+			expect(manager.find).toHaveBeenNthCalledWith(2, CredentialsEntity, {
+				select: { id: true, name: true },
+				where: { id: In(uniqueIds.slice(10_000)) },
+			});
+		});
+
 		it('maps owner projects by credential id', async () => {
 			const project = { id: 'project-1' };
 			manager.find.mockResolvedValue([

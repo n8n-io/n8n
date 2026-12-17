@@ -11,7 +11,7 @@ import { generateId } from '../../database/generate-id';
 import type { IStepExecutor } from '../../dependencies';
 import type { WorkflowGraph } from '../../graph';
 import type { LifecycleEvent } from '../../lifecycle-events';
-import { createInMemoryWorkQueues } from '../../queue';
+import { createInMemoryWorkQueueFactory } from '../../queue';
 import { noopExecutionResponseSender } from '../../response-channel';
 import { createEngineRuntime, type EngineRuntime } from '../../runtime';
 
@@ -77,7 +77,7 @@ describe('execution timeout (integration)', () => {
 			admittance: new AllowAllAdmittance(),
 			identityVerifier: new SharedSecretIdentityVerifier(secret),
 			responseSender: noopExecutionResponseSender,
-			queues: createInMemoryWorkQueues(),
+			workQueueFactory: createInMemoryWorkQueueFactory(),
 			externalDependencies: ({ executionStore }) => {
 				const cancelExecution = executionStore.cancelExecution.bind(executionStore);
 				let seen = 0;

@@ -2,7 +2,7 @@ import { BaseRepository, Settings, TransactionRunner, type OperationContext } fr
 import { Service } from '@n8n/di';
 import { DataSource, type EntityManager } from '@n8n/typeorm';
 import { jsonParse } from 'n8n-workflow';
-import { z } from 'zod';
+import { z } from 'zod/v3';
 
 import { ScimTokenConflictError } from '../scim.errors';
 

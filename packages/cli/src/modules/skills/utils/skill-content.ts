@@ -84,6 +84,7 @@ export type SkillMoveOptions = {
 	movingSourceId?: string;
 	/** The name the skill has after this request, when the same request renames it. */
 	nameAfterMove?: string;
+	contentAfterMove?: Partial<Pick<AgentSkill, 'instructions' | 'references'>>;
 	/** The scope `assertCanMove` checked. The move is refused if the skill left it since. */
 	checkedSource?: SkillTarget;
 	/**
@@ -133,6 +134,23 @@ export type McpSkillContent = {
 	origin?: { provider: SkillSourceType; access: 'public' | 'credential' };
 };
 
+/**
+ * Whether a custom MCP server of a project can serve a skill. `moved`: another project owns
+ * the skill now. `deleted`: the skill no longer exists.
+ */
+export type McpServerSkillCheck =
+	| { available: true; name: string; description: string; scope: 'project' | 'instance' }
+	| { available: false; reason: 'deleted' }
+	| { available: false; reason: 'moved' };
+
+/** A skill that the builder can add to a custom MCP server. */
+export type McpServerSkillOption = {
+	id: string;
+	name: string;
+	description: string;
+	scope: 'project' | 'instance';
+};
+
 /** One skill of an MCP list page. `content` is absent for a version that the caller knows. */
 export type McpSkillListItem = { id: string; versionId: string; content?: McpSkillContent };
 
@@ -169,6 +187,7 @@ const SYNCED_SOURCE_LABELS: Record<SkillSource, string | null> = {
 	assistant: null,
 	import: null,
 	github: 'GitHub',
+	api: null,
 };
 
 /** The name of the source of a synced skill. Undefined for a skill that n8n owns. */

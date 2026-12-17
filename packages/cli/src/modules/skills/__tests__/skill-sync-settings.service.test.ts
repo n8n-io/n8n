@@ -1,4 +1,4 @@
-import type { LicenseState } from '@n8n/backend-common';
+import type { LicenseState, Logger } from '@n8n/backend-common';
 import { InstanceSettingsLoaderConfig } from '@n8n/config';
 import type { OperationContext, Settings, SettingsRepository, TransactionRunner } from '@n8n/db';
 import { mock } from 'vitest-mock-extended';
@@ -40,14 +40,16 @@ function createService({
 		async (_ctx: OperationContext, work: (ctx: OperationContext) => Promise<unknown>) =>
 			await work({}),
 	);
+	const logger = mock<Logger>();
 	const service = new SkillSyncSettingsService(
 		config,
 		licenseState,
 		settingsRepository,
 		sourceRepository,
 		txRunner,
+		logger,
 	);
-	return { service, licenseState, settingsRepository };
+	return { service, licenseState, settingsRepository, sourceRepository, logger };
 }
 
 describe('SkillSyncSettingsService', () => {
@@ -111,6 +113,18 @@ describe('SkillSyncSettingsService', () => {
 
 		expect(service.isEnabled()).toBe(true);
 		expect(settingsRepository.getOrCreateWithReadLock).toHaveBeenCalledWith(KEY, 'true', true, {});
+	});
+
+	it('keeps the plan default and warns when the keep-on query fails', async () => {
+		const { service, sourceRepository, logger } = createService({ enterprise: true });
+		sourceRepository.hasAnySource.mockRejectedValue(new Error('db down'));
+
+		await expect(service.init()).resolves.toBeUndefined();
+
+		expect(service.isEnabled()).toBe(false);
+		expect(logger.warn).toHaveBeenCalledWith('Failed to keep Skill Sync on at startup', {
+			error: 'db down',
+		});
 	});
 
 	it('keeps a value that another main saved during startup', async () => {

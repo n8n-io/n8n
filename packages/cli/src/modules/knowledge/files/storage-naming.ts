@@ -1,5 +1,10 @@
-import type { AgentFileDto, KnowledgeCollectionFileDto } from '@n8n/api-types';
+import {
+	getKnowledgeContentFileName,
+	type AgentFileDto,
+	type KnowledgeCollectionFileDto,
+} from '@n8n/api-types';
 import { getPromptWorkspaceRoot, type SandboxProvider } from '@n8n/agents/sandbox';
+import { UnexpectedError } from '@n8n/errors';
 import path from 'node:path';
 
 import type { AgentFile, KnowledgeFile } from '../entities';
@@ -30,13 +35,6 @@ export function hasControlCharacter(value: string): boolean {
 	return false;
 }
 
-function sanitizePathCharacter(character: string): string {
-	if (character === '/' || character === '\\' || character.charCodeAt(0) < 32) {
-		return '_';
-	}
-	return character;
-}
-
 export function assertKnowledgePathSegment(segment: string, label: string): void {
 	if (
 		!segment ||
@@ -45,32 +43,45 @@ export function assertKnowledgePathSegment(segment: string, label: string): void
 		/[\\/]/.test(segment) ||
 		hasControlCharacter(segment)
 	) {
-		throw new Error(`Invalid ${label} for agent knowledge storage`);
+		throw new UnexpectedError(`Invalid ${label} for agent knowledge storage`);
 	}
 }
 
-function sanitizeStorageFileName(originalName: string): string {
-	const basename = path.basename(originalName);
-	const sanitized = Array.from(basename, sanitizePathCharacter).join('');
-	// `path.basename` passes through `.`, `..`, and empty names, which would
-	// resolve outside the scoped knowledge files directory when joined.
-	if (!sanitized || sanitized === '.' || sanitized === '..') {
-		throw new KnowledgeUploadError(
-			`Invalid knowledge file name "${originalName}"`,
-			'invalid_file_name',
-		);
+export function assertKnowledgeMirrorPath(mirrorPath: string, label: string): void {
+	const segments = mirrorPath.split('/');
+	// At most a collection directory and a file name.
+	if (segments.length > 2) {
+		throw new UnexpectedError(`Invalid ${label} for agent knowledge storage`);
 	}
-	return sanitized;
+	for (const segment of segments) {
+		assertKnowledgePathSegment(segment, label);
+	}
+}
+
+/** Undefined for a file at the root of the mirror. */
+export function getKnowledgeMirrorPathDir(mirrorPath: string): string | undefined {
+	const separator = mirrorPath.indexOf('/');
+	return separator === -1 ? undefined : mirrorPath.slice(0, separator);
 }
 
 export function toKnowledgeContentFileName(originalFileName: string): string {
-	const sanitizedName = sanitizeStorageFileName(originalFileName);
-	const extension = path.extname(sanitizedName).toLowerCase();
-	if (extension === '.pdf') {
-		const baseName = path.basename(sanitizedName, path.extname(sanitizedName));
-		return `${baseName}.txt`;
+	const contentFileName = getKnowledgeContentFileName(originalFileName);
+	if (contentFileName === undefined) {
+		throw new KnowledgeUploadError(
+			`Invalid knowledge file name "${originalFileName}"`,
+			'invalid_file_name',
+		);
 	}
-	return sanitizedName;
+	return contentFileName;
+}
+
+/**
+ * Undefined for a stored name that cannot be a file name. Every upload checks
+ * the name before the row is written, so only a row changed by hand fails.
+ * The read paths skip it, so that one row cannot stop the retrieval of the rest.
+ */
+export function tryKnowledgeContentFileName(storedName: string): string | undefined {
+	return getKnowledgeContentFileName(storedName);
 }
 
 export function toKnowledgeCollectionFileDto(file: KnowledgeFile): KnowledgeCollectionFileDto {

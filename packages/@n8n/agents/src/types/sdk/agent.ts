@@ -1,4 +1,5 @@
 import type { ProviderOptions } from '@ai-sdk/provider-utils';
+import type { ModelUsageCredential } from '@n8n/ai-utilities/model-usage';
 import type {
 	GenerateTextStepEndEvent,
 	GenerateTextStepStartEvent,
@@ -84,10 +85,16 @@ export type TypedModelConfig = {
 	[P in ProviderId]: { id: `${P}/${string}` } & ProviderCredentials<P>;
 }[ProviderId];
 
+type ModelFetchOptions = {
+	/** Host-supplied wrapper for this model's outbound requests. */
+	wrapFetch?: (baseFetch: typeof fetch) => typeof fetch;
+	/** The credential that pays for this model's calls, for model usage records. */
+	modelUsageCredential?: ModelUsageCredential;
+};
+
 export type ModelConfig =
 	| string
-	| TypedModelConfig
-	| { id: string; [k: string]: unknown }
+	| ((TypedModelConfig | { id: string; [k: string]: unknown }) & ModelFetchOptions)
 	// eslint-disable-next-line @typescript-eslint/no-redundant-type-constituents -- LanguageModel is semantically distinct from string
 	| LanguageModel;
 
@@ -114,6 +121,10 @@ export type StreamChunk = ContentMetadata &
 		| { type: 'input'; message: AgentDbMessage }
 		| { type: 'start-step' }
 		| { type: 'finish-step' }
+		| { type: 'model-input-check-start' }
+		| { type: 'model-input-check-end' }
+		| { type: 'model-output-check-start' }
+		| { type: 'model-output-check-end' }
 		| { type: 'usage'; usage: TokenUsage; model: string }
 		| { type: 'text-start'; id: string }
 		| { type: 'text-delta'; id: string; delta: string }
@@ -254,6 +265,8 @@ export interface AgentInputBoundary {
 }
 
 export interface ExecutionOptions {
+	/** Tool calls in thread history whose background work can still resume. */
+	pendingBackgroundToolCallIds?: readonly string[];
 	/** Allow tool calls. Defaults to true. Keep tool definitions for history replay when false. */
 	toolsEnabled?: boolean;
 	/**
@@ -323,6 +336,11 @@ export interface ExecutionOptions {
 	onThreadTitle?: (update: ThreadTitleUpdate) => void | Promise<void>;
 	/** Thread allowances supplied for this execution. Not stored in checkpoints. */
 	approvalContext?: ToolApprovalContext;
+	/**
+	 * Opaque value from the host for this run. The runtime passes it unchanged to
+	 * tool handlers as `ToolContext.hostContext`. It is not stored in checkpoints.
+	 */
+	hostContext?: unknown;
 	onStepStart?: (event: GenerateTextStepStartEvent) => void | Promise<void>;
 	onStepEnd?: (event: GenerateTextStepEndEvent) => void | Promise<void>;
 	/**
@@ -410,10 +428,13 @@ export interface PromptCachingConfig {
 
 export interface ToolResultEntry {
 	tool: string;
+	/** Real tool name when executed through a dispatcher such as `call_tool`. */
+	dispatchedTool?: string;
 	input: unknown;
 	output: unknown;
 	transformed?: boolean;
 	canceled?: boolean;
+	error?: string;
 }
 
 export interface GenerateResult {
@@ -467,6 +488,8 @@ export interface StreamResult {
 export interface ResumeOptions {
 	runId: string;
 	toolCallId: string;
+	/** For a single suspended call. Refresh history after it settles, then give the model this instruction. */
+	continuationInstruction?: string;
 	/** Merge these host metadata keys after the resume claim succeeds. Requires persistence. */
 	hostMetadata?: JSONObject;
 	/** @internal Host lifecycle hook invoked after the checkpoint claim succeeds. */
@@ -557,6 +580,11 @@ export type PendingToolCall = {
 			resumeSchema: JsonSchema7Type;
 			continuation?: JSONValue;
 			runId: string;
+			/**
+			 * If the input was schema-validated and then rewritten by a
+			 * before-stage guardrail redaction.
+			 */
+			inputRedacted?: true;
 	  }
 	| {
 			suspended: false;

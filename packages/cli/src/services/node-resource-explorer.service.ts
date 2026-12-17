@@ -33,6 +33,8 @@ import type {
 import { NodeHelpers } from 'n8n-workflow';
 
 import { CredentialsFinderService } from '@n8n/backend-services';
+import { CREDENTIAL_TO_MODEL_PROVIDER } from '@/utils/credential-model-provider';
+import { normalizeProviderModelId } from '@/modules/agents/utils/provider-model-id';
 import { NodeTypes } from '@/node-types';
 import { DynamicNodeParametersService } from '@/services/dynamic-node-parameters.service';
 import { getBase } from '@/workflow-execute-additional-data';
@@ -486,7 +488,10 @@ export class NodeResourceExplorerService {
 			// (It also covers a credential that can reach no value of this kind at all,
 			// where reporting the parameter gives the caller nothing to act on.)
 			if (listing.options.length === 0) continue;
-			if (listing.options.some((o) => o.value === candidate.currentValue)) continue;
+			const provider = CREDENTIAL_TO_MODEL_PROVIDER[params.credentialType] ?? params.credentialType;
+			const currentValue = normalizeProviderModelId(provider, candidate.currentValue);
+			if (listing.options.some((o) => normalizeProviderModelId(provider, o.value) === currentValue))
+				continue;
 
 			unavailable.push({
 				name: candidate.name,

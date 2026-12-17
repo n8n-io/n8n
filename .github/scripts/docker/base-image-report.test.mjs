@@ -1,5 +1,6 @@
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
 import {
 	IMAGES,
 	LINES,
@@ -8,7 +9,7 @@ import {
 	renderSummary,
 	resolveVersion,
 	statusOf,
-	versionsOf,
+	runtimeDistro,
 } from './base-image-report.mjs';
 
 const finding = (id, severity = 'HIGH', pkg = 'zlib') => ({
@@ -32,6 +33,7 @@ const runUrl = 'https://github.com/n8n-io/n8n/actions/runs/5';
 const prs = [
 	{ branch: 'base-image-refresh/daily', url: 'https://github.com/n8n-io/n8n/pull/45000' },
 	{ branch: 'base-image-refresh/review', url: 'https://github.com/n8n-io/n8n/pull/45001' },
+	{ branch: 'base-image-refresh/node', url: 'https://github.com/n8n-io/n8n/pull/45002' },
 ];
 const context = (results, nightlyKeys = new Set(['CVE-1 zlib'])) => ({
 	results,
@@ -49,7 +51,7 @@ describe('statusOf', () => {
 
 	it('links the daily or the review PR of a ready digest that removes the finding', () => {
 		const ready = (autoMerge) => ({
-			source: 'DHI_REF',
+			source: 'ALPINE_IMAGE',
 			status: 'ready',
 			autoMerge,
 			platforms: [platform([finding('CVE-1')])],
@@ -64,11 +66,27 @@ describe('statusOf', () => {
 		});
 	});
 
+	it('links the Node PR of a ready Node patch that removes the finding', () => {
+		const distroless = IMAGES.find((image) => image.name === 'runners-distroless');
+		const node = {
+			source: 'DEBIAN_BUILDER_IMAGE',
+			status: 'ready',
+			autoMerge: false,
+			group: 'node',
+			platforms: [platform([finding('CVE-1', 'HIGH', 'libatomic1')])],
+		};
+		const ctx = context([node], new Set(['CVE-1 libatomic1']));
+		assert.deepEqual(statusOf('CVE-1 libatomic1', distroless, ctx), {
+			status: 'pr-open',
+			link: 'https://github.com/n8n-io/n8n/pull/45002',
+		});
+	});
+
 	it('gives the gate status of a digest that removes the finding', () => {
 		const held = (status) => [
-			{ source: 'DHI_REF', status, platforms: [platform([finding('CVE-1')])] },
+			{ source: 'ALPINE_IMAGE', status, platforms: [platform([finding('CVE-1')])] },
 		];
-		assert.equal(statusOf('CVE-1 zlib', n8n, context(held('in-24h-gate'))).status, 'in-24h-gate');
+		assert.equal(statusOf('CVE-1 zlib', n8n, context(held('in-72h-gate'))).status, 'in-72h-gate');
 		assert.equal(
 			statusOf('CVE-1 zlib', n8n, context(held('unverified'))).status,
 			'publisher-check-failed',
@@ -82,7 +100,7 @@ describe('statusOf', () => {
 	it('links the run for a version update that removes the finding', () => {
 		const results = [
 			{
-				source: 'DHI_REF',
+				source: 'ALPINE_IMAGE',
 				status: 'version-update',
 				platforms: [platform([], [finding('CVE-1')])],
 				versionUpdate: { platforms: [platform([finding('CVE-1')])] },
@@ -97,22 +115,51 @@ describe('statusOf', () => {
 	it('tells a finding of the upstream image from a package that the base installs', () => {
 		const results = [
 			{
-				source: 'DHI_REF',
+				source: 'ALPINE_IMAGE',
 				status: 'no-upstream-fix',
-				platforms: [platform([], [finding('CVE-1')])],
+				platforms: [platform([], [finding('CVE-1', 'HIGH', 'musl')])],
 			},
 		];
-		assert.equal(statusOf('CVE-1 zlib', n8n, context(results)).status, 'no-upstream-fix');
+		const ctx = context(results, new Set(['CVE-1 musl']));
+		assert.equal(statusOf('CVE-1 musl', n8n, ctx).status, 'no-upstream-fix');
 		assert.equal(
 			statusOf('CVE-2 openssh', n8n, context(results, new Set(['CVE-2 openssh']))).status,
 			'needs-rebuild',
 		);
 	});
 
+	it('only reports a rebuild for packages that the base upgrades', () => {
+		const result = {
+			source: 'ALPINE_IMAGE',
+			status: 'no-upstream-fix',
+			platforms: [platform([], [finding('CVE-1')])],
+		};
+		assert.equal(statusOf('CVE-1 zlib', n8n, context([result])).status, 'no-upstream-fix');
+		const debian = IMAGES.find((image) => image.name === 'n8n-debian');
+		const packages = ['libc6', 'libzstd1', 'libssl3t64', 'bash'];
+		const remaining = packages.map((pkg) => finding('CVE-2', 'HIGH', pkg));
+		const upstream = { ...result, source: 'DEBIAN_IMAGE', platforms: [platform([], remaining)] };
+		const ctx = context([upstream], new Set(packages.map((pkg) => `CVE-2 ${pkg}`)));
+		assert.equal(statusOf('CVE-2 libc6', debian, ctx).status, 'needs-rebuild');
+		assert.equal(statusOf('CVE-2 libzstd1', debian, ctx).status, 'needs-rebuild');
+		assert.equal(statusOf('CVE-2 libssl3t64', debian, ctx).status, 'needs-rebuild');
+		assert.equal(statusOf('CVE-2 bash', debian, ctx).status, 'no-upstream-fix');
+	});
+
+	it('does not attribute other distroless packages to the Node builder', () => {
+		const image = IMAGES.find((image) => image.name === 'runners-distroless');
+		const result = {
+			source: 'DEBIAN_BUILDER_IMAGE',
+			status: 'ready',
+			platforms: [platform([finding('CVE-1')])],
+		};
+		assert.equal(statusOf('CVE-1 zlib', image, context([result])).status, 'needs-rebuild');
+	});
+
 	it('ignores the pins of other images', () => {
 		const results = [
 			{
-				source: 'DEBIAN_DHI_REF',
+				source: 'DEBIAN_IMAGE',
 				status: 'ready',
 				autoMerge: true,
 				platforms: [platform([finding('CVE-1')])],
@@ -189,59 +236,31 @@ describe('parseTags', () => {
 	});
 });
 
-describe('versionsOf', () => {
-	const tags = new Map([
-		['stable', 'c1'],
-		['n8n@2.49.5', 'c1'],
-		['n8n@2.50.0', 'c2'],
-		['n8n@3.3.0', 'c3'],
-		['n8n@3.10.0', 'c4'],
-		['n8n@3.4.0', 'c5'],
-		['n8n@3.5.0-rc.1', 'c6'],
-		['v3-rc', 'c6'],
-	]);
-
-	it('gives the version tag on the commit of a track tag', () => {
-		assert.deepEqual(versionsOf(LINES[0], tags), ['2.49.5']);
-	});
-
-	it('gives the release versions of a major, the newest first', () => {
-		const v3 = LINES.find((line) => line.line === 'v3');
-		assert.deepEqual(versionsOf(v3, tags), ['3.10.0', '3.4.0', '3.3.0']);
-	});
-
-	it('fails when the track tag does not exist', () => {
-		assert.throws(
-			() => versionsOf({ line: 'beta', track: 'beta' }, tags),
-			/beta tag does not exist/,
-		);
-	});
-});
-
 describe('resolveVersion', () => {
 	const tags = new Map([
 		['stable', 'c1'],
-		['n8n@2.49.5', 'c1'],
-		['n8n@3.3.0', 'c3'],
-		['n8n@3.4.0', 'c4'],
+		['beta', 'c2'],
+		['n8n@3.3.0', 'c1'],
+		['n8n@3.4.0', 'c1'],
+		['n8n@3.5.0', 'c2'],
+		['n8n@3.6.0', 'c3'],
 	]);
-	const stable = { line: 'stable', track: 'stable' };
-	const v3 = { line: 'v3', major: 3 };
+	const [stable, beta] = LINES;
 	const labels = (map) => (ref) => map[ref] ?? null;
 
-	it('returns the version when the image has the same version label', () => {
-		const label = labels({ 'n8nio/n8n:2.49.5': '2.49.5' });
-		assert.equal(resolveVersion(stable, tags, { label }), '2.49.5');
+	it('returns the newest version on each track commit', () => {
+		const label = labels({ 'n8nio/n8n:3.4.0': '3.4.0', 'n8nio/n8n:3.5.0': '3.5.0' });
+		assert.equal(resolveVersion(stable, tags, { label }), '3.4.0');
+		assert.equal(resolveVersion(beta, tags, { label }), '3.5.0');
 	});
 
 	it('fails when the image of a track version has another label', () => {
-		const label = labels({ 'n8nio/n8n:2.49.5': 'v3-nightly' });
+		const label = labels({ 'n8nio/n8n:3.4.0': 'nightly' });
 		assert.throws(() => resolveVersion(stable, tags, { label }), /matching version label/);
 	});
 
-	it('falls back to the version before a new tag without an image', () => {
-		const label = labels({ 'n8nio/n8n:3.3.0': '3.3.0' });
-		assert.equal(resolveVersion(v3, tags, { label }), '3.3.0');
+	it('fails when the track tag does not exist', () => {
+		assert.throws(() => resolveVersion(beta, new Map()), /beta tag does not exist/);
 	});
 });
 
@@ -261,6 +280,52 @@ describe('renderSummary', () => {
 		assert.match(
 			summary,
 			/\| stable \| `n8nio\/n8n:2\.48\.8` \| 0 \| 2 \| 0 \| 1 \| 0 \| pr-open: 2, no-upstream-fix: 1 \|/,
+		);
+	});
+});
+
+describe('runtimeDistro', () => {
+	const hcl = readFileSync(new URL('../../../docker/docker-bake.hcl', import.meta.url), 'utf8');
+	const sha = 'c'.repeat(40);
+	const at = `@sha256:${'a'.repeat(64)}`;
+	const pin = (name, ref) => `variable "${name}" {\n  default = "${ref}"\n}\n`;
+
+	it('gives a distro for each variant of the bake file', async () => {
+		for (const image of IMAGES) {
+			const distro = await runtimeDistro(image, 'master', { bakeFileAt: async () => hcl });
+			assert.match(distro ?? '', /^(alpine|debian)\//, image.name);
+		}
+	});
+
+	it('uses the Alpine pin from the build commit, not the release commit', async () => {
+		const release =
+			pin('RUNTIME_IMAGE', `n8nio/base:26.13.1-${sha}${at}`) +
+			pin('ALPINE_IMAGE', `alpine:3.24.3${at}`);
+		const built = pin('ALPINE_IMAGE', `alpine:3.23.1${at}`);
+		const bakes = { 'n8n@3.5.4': release, [sha]: built };
+		const distro = await runtimeDistro(n8n, 'n8n@3.5.4', { bakeFileAt: async (ref) => bakes[ref] });
+		assert.equal(distro, 'alpine/3.23');
+	});
+
+	it('uses the runtime source of older builds, not an unrelated builder pin', async () => {
+		const release = pin('RUNTIME_IMAGE', `n8nio/base:26.13.1-${sha}${at}`);
+		const built = [
+			pin('ALPINE_IMAGE', `alpine:3.24.3${at}`),
+			pin('OLD_RUNTIME', `node:26.13.1-alpine3.23-dev${at}`),
+			'target "base" {',
+			'  tags = tags(BASE_TAGS, "n8nio/base:${node_version(OLD_RUNTIME)}")',
+			'}',
+		].join('\n');
+		const bakeFileAt = async (ref) => (ref === sha ? built : release);
+		assert.equal(await runtimeDistro(n8n, 'n8n@3.5.4', { bakeFileAt }), 'alpine/3.23');
+	});
+
+	it('takes the OS of other runtimes from their own pin', async () => {
+		const bake = pin('DISTROLESS_BASE_IMAGE', `gcr.io/distroless/cc-debian13:latest${at}`);
+		const distroless = IMAGES.find((image) => image.name === 'runners-distroless');
+		assert.equal(
+			await runtimeDistro(distroless, 'master', { bakeFileAt: async () => bake }),
+			'debian/13',
 		);
 	});
 });

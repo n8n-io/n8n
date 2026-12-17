@@ -1,5 +1,5 @@
 import type { EventService } from '@n8n/backend-services';
-import type { ProjectRepository, TransactionRunner } from '@n8n/db';
+import type { Project, ProjectRepository, TransactionRunner } from '@n8n/db';
 import { mock } from 'vitest-mock-extended';
 
 import type { LoadNodesAndCredentials } from '@/load-nodes-and-credentials';
@@ -24,6 +24,7 @@ const NOTION = 'n8n-nodes-base.notion';
 const JIRA = 'n8n-nodes-base.jira';
 const GMAIL_TOOL = 'n8n-nodes-base.gmailTool';
 const COMMUNITY = 'n8n-nodes-community.thing';
+const ANTHROPIC = '@n8n/n8n-nodes-langchain.lmChatAnthropic';
 const NODE_TYPES = [SLACK, GMAIL, NOTION, JIRA];
 
 const UPDATED_AT = new Date('2026-11-20T10:00:00.000Z');
@@ -39,11 +40,12 @@ const deny = rule('deny');
 const allow = rule('allow');
 const delegate = rule('delegate');
 
-describe('TypeAvailabilityPolicyService.summarizeProjectPolicies', () => {
+describe('TypeAvailabilityPolicyService project policy reads', () => {
 	const scopeRepository = mock<TypeAvailabilityPolicyScopeRepository>();
 	const attachmentRepository = mock<TypeAvailabilityPolicyAttachmentRepository>();
 	const loadNodesAndCredentials = mock<LoadNodesAndCredentials>();
 	const nodeTypes = mock<NodeTypes>();
+	const projectRepository = mock<ProjectRepository>();
 
 	const service = new TypeAvailabilityPolicyService(
 		mock<TypeAvailabilityPolicyRepository>(),
@@ -54,7 +56,7 @@ describe('TypeAvailabilityPolicyService.summarizeProjectPolicies', () => {
 		mock<TypeAvailabilityPolicySnapshot>(),
 		loadNodesAndCredentials,
 		nodeTypes,
-		mock<ProjectRepository>(),
+		projectRepository,
 	);
 
 	let rulesByScope: Map<string, PolicyRule[]>;
@@ -79,7 +81,13 @@ describe('TypeAvailabilityPolicyService.summarizeProjectPolicies', () => {
 	}
 
 	function givenProjects(
-		...projects: Array<{ id: string; rules: PolicyRule[]; defaultAction?: PolicyAction }>
+		...projects: Array<{
+			id: string;
+			rules: PolicyRule[];
+			defaultAction?: PolicyAction;
+			name?: string;
+			team?: boolean;
+		}>
 	) {
 		for (const project of projects) rulesByScope.set(`scope-${project.id}`, project.rules);
 		scopeRepository.findProjectScopes.mockResolvedValue(
@@ -87,6 +95,18 @@ describe('TypeAvailabilityPolicyService.summarizeProjectPolicies', () => {
 				(project) =>
 					makeScope(`scope-${project.id}`, project.id, project.defaultAction) as ProjectPolicyScope,
 			),
+		);
+		const teamProjects = projects
+			.filter((project) => project.team !== false)
+			.map((project) => ({
+				id: project.id,
+				name: project.name ?? project.id,
+				icon: null,
+				memberCount: 0,
+			}));
+		projectRepository.findTeamProjectsWithMemberCount.mockResolvedValue(teamProjects);
+		projectRepository.findTeamProjects.mockResolvedValue(
+			teamProjects.map(({ id, name, icon }) => mock<Project>({ id, name, icon })),
 		);
 	}
 
@@ -116,11 +136,11 @@ describe('TypeAvailabilityPolicyService.summarizeProjectPolicies', () => {
 	});
 
 	const summarize = async (types = NODE_TYPES, hidden: string[] = []) =>
-		await service.summarizeProjectPolicies(NODE_TYPES_KIND, types, (verdicts, instanceRules) =>
+		await service.summarizeProjectPolicies(NODE_TYPES_KIND, types, (verdicts, rules) =>
 			listedNodeTypes(verdicts, {
 				resolveBaseName: (name) => nodeTypes.resolveBaseName(name),
 				hiddenTypes: new Set(hidden),
-				instanceRules,
+				rules,
 			}),
 		);
 	const projectSummary = (result: Awaited<ReturnType<typeof summarize>>, projectId = 'project-a') =>
@@ -143,8 +163,22 @@ describe('TypeAvailabilityPolicyService.summarizeProjectPolicies', () => {
 
 		expect(result.byProject.get('project-a')).toEqual({
 			updatedAt: UPDATED_AT,
-			summary: { restricted: 2, optedIn: 0, effective: { allowed: 1, restricted: 3 } },
+			summary: {
+				restricted: 2,
+				optedIn: 0,
+				effective: { allowed: 1, restricted: 3 },
+				version: 1,
+			},
 		});
+	});
+
+	it('reports the version of the project scope', async () => {
+		givenInstance([]);
+		givenProjects({ id: 'project-a', rules: [deny('p1', GMAIL)] });
+
+		const result = await summarize();
+
+		expect(projectSummary(result)?.version).toBe(1);
 	});
 
 	it('does not count a project rule on a type the instance already restricts', async () => {
@@ -287,6 +321,164 @@ describe('TypeAvailabilityPolicyService.summarizeProjectPolicies', () => {
 		expect(projectSummary(result)).toMatchObject({
 			restricted: 2,
 			effective: { allowed: 1, restricted: 2 },
+		});
+	});
+
+	describe('getProjectPoliciesByType', () => {
+		const byType = async (types = NODE_TYPES, hidden: string[] = []) =>
+			await service.getProjectPoliciesByType(NODE_TYPES_KIND, types, (verdicts, rules) =>
+				listedNodeTypes(verdicts, {
+					resolveBaseName: (name) => nodeTypes.resolveBaseName(name),
+					hiddenTypes: new Set(hidden),
+					rules,
+				}),
+			);
+		const project = (id: string, name = id) => ({ projectId: id, name, icon: null });
+		const empty = { projects: {}, types: {} };
+
+		it('lists the projects that restrict a type and the projects that opt in to it', async () => {
+			givenInstance([delegate('r1', NOTION)]);
+			givenProjects(
+				{ id: 'project-a', rules: [deny('p1', ANTHROPIC)] },
+				{ id: 'project-b', rules: [allow('p2', NOTION)] },
+				{ id: 'project-c', rules: [allow('p3', NOTION)] },
+			);
+
+			const result = await byType([...NODE_TYPES, ANTHROPIC]);
+
+			expect(result).toEqual({
+				projects: {
+					'project-a': project('project-a'),
+					'project-b': project('project-b'),
+					'project-c': project('project-c'),
+				},
+				types: {
+					[ANTHROPIC]: { restrictedBy: ['project-a'], optedInBy: [] },
+					[NOTION]: { restrictedBy: [], optedInBy: ['project-b', 'project-c'] },
+				},
+			});
+		});
+
+		it('lists a project deny on a type that the instance denies too', async () => {
+			givenInstance([deny('r1', SLACK)]);
+			givenProjects({ id: 'project-a', rules: [deny('p1', SLACK)] });
+
+			const result = await byType();
+
+			expect(result.types).toEqual({
+				[SLACK]: { restrictedBy: ['project-a'], optedInBy: [] },
+			});
+		});
+
+		it.each([
+			{ instance: 'allow', rules: [] },
+			{ instance: 'deny', rules: [deny('r1', SLACK)] },
+		])(
+			'gives no opt-in entry for an allow rule when the instance says $instance',
+			async ({ rules }) => {
+				givenInstance(rules);
+				givenProjects({ id: 'project-a', rules: [allow('p1', SLACK)] });
+
+				expect(await byType()).toEqual({
+					projects: { 'project-a': project('project-a') },
+					types: {},
+				});
+			},
+		);
+
+		it('lists a project with a deny default on each type that it does not allow', async () => {
+			givenInstance([delegate('r1', GMAIL)]);
+			givenProjects({ id: 'project-a', rules: [allow('p1', GMAIL)], defaultAction: 'deny' });
+
+			const result = await byType();
+
+			const restricted = { restrictedBy: ['project-a'], optedInBy: [] };
+			expect(result).toEqual({
+				projects: { 'project-a': project('project-a') },
+				types: {
+					[SLACK]: restricted,
+					[GMAIL]: { restrictedBy: [], optedInBy: ['project-a'] },
+					[NOTION]: restricted,
+					[JIRA]: restricted,
+				},
+			});
+		});
+
+		it('gives no type entry to a project with no rules and an allow default', async () => {
+			givenProjects({ id: 'project-a', rules: [] });
+
+			expect(await byType()).toEqual({
+				projects: { 'project-a': project('project-a') },
+				types: {},
+			});
+		});
+
+		it('uses the first project rule that matches', async () => {
+			givenInstance([delegate('r1', SLACK)]);
+			givenProjects({ id: 'project-a', rules: [allow('p1', SLACK), deny('p2', SLACK)] });
+
+			expect((await byType()).types).toEqual({
+				[SLACK]: { restrictedBy: [], optedInBy: ['project-a'] },
+			});
+		});
+
+		it('lists every type of a package that a project rule names', async () => {
+			givenProjects({ id: 'project-a', rules: [deny('p1', 'n8n-nodes-base', 'package')] });
+
+			const result = await byType([...NODE_TYPES, COMMUNITY]);
+
+			expect(Object.keys(result.types)).toEqual(NODE_TYPES);
+		});
+
+		it('leaves out a project that is not a team project', async () => {
+			givenProjects({ id: 'project-a', rules: [deny('p1', SLACK)], team: false });
+
+			expect(await byType()).toEqual(empty);
+		});
+
+		it('sends every team project, also one that no type entry refers to', async () => {
+			givenProjects(
+				{ id: 'project-a', rules: [deny('p1', SLACK)] },
+				{ id: 'project-b', rules: [allow('p2', SLACK)] },
+			);
+
+			expect(Object.keys((await byType()).projects)).toEqual(['project-a', 'project-b']);
+		});
+
+		it('gives no entry to a hidden type or a tool variant that follows its base', async () => {
+			givenProjects({ id: 'project-a', rules: [deny('p1', JIRA), deny('p2', GMAIL)] });
+
+			const result = await byType([...NODE_TYPES, GMAIL_TOOL], [JIRA]);
+
+			expect(Object.keys(result.types)).toEqual([GMAIL]);
+		});
+
+		it('orders the projects by name', async () => {
+			givenProjects(
+				{ id: 'project-a', rules: [deny('p1', SLACK)], name: 'Zeta' },
+				{ id: 'project-b', rules: [deny('p2', SLACK)], name: 'alpha' },
+			);
+
+			const result = await byType();
+
+			expect(result.types[SLACK].restrictedBy).toEqual(['project-b', 'project-a']);
+			expect(Object.keys(result.projects)).toEqual(['project-b', 'project-a']);
+		});
+
+		it('orders projects with the same name by id', async () => {
+			givenProjects(
+				{ id: 'project-b', rules: [deny('p1', SLACK)], name: 'Same' },
+				{ id: 'project-a', rules: [deny('p2', SLACK)], name: 'Same' },
+			);
+
+			const result = await byType();
+
+			expect(Object.keys(result.projects)).toEqual(['project-a', 'project-b']);
+			expect(result.types[SLACK].restrictedBy).toEqual(['project-a', 'project-b']);
+		});
+
+		it('has no entries when no project has a policy', async () => {
+			expect(await byType()).toEqual(empty);
 		});
 	});
 });

@@ -19,24 +19,31 @@ The module tells the editor if the open workflow can run on engine v2. Every ans
   node-type rule as the workflow check. The node creator uses it before the node exists.
 - `useEngineV2Compatibility` takes getters for the nodes, the connections and the settings of the
   workflow, because the document store belongs to the shell. It returns the reasons, the blocking
-  reasons and `isNodeTypeIncompatible`.
-- `EngineV2CompatibilityButton` shows the number of reasons, with a red icon when one blocks and a
-  yellow icon when all are warnings. The shell puts it above the node creator toolbar on editable
-  canvases, and at the top right on read-only canvases. A click opens
-  `EngineV2CompatibilityDialog`, which lists the blocking reasons first, then the warnings. The
-  list scrolls inside the dialog. Each entry's icon depends on its severity only, so a new reason
-  code needs no icon.
+  reasons, the groups and `isNodeTypeIncompatible`.
+- `groupEngineV2Reasons` (`src/engineV2Findings.ts`) puts the reasons of one node in one group. A
+  reason with no node is a group of its own. Every surface shows the number of groups as its
+  count. `findEngineV2Issues` runs the check without the engine gate, so workflow settings can
+  ask before the switch.
+- `confirmEngineV2Switch` asks the user to confirm the switch to engine v2. It is a message box,
+  so it opens above the workflow settings modal.
+- `EngineV2CompatibilityButton` shows the number of groups in a badge: red when one blocks, yellow
+  when all are warnings. The shell puts it above the node creator toolbar on editable canvases,
+  and at the top right on read-only canvases. A click opens the findings dialog through
+  `useEngineV2FindingsDialog`, the one open state that the button, the publish tooltip and
+  workflow settings share.
+- `EngineV2CompatibilityDialog` lists the groups, blocking ones first. Each finding says what
+  isn't supported and how to fix it. It emits `open-node` and `switch-to-v1`, and the shell does
+  both, because the module can't reach the canvas or the stores. The shell mounts it once on the
+  canvas. Each finding's icon depends on its severity only, so a new reason code needs no icon.
 - `src/engineV2ReasonText.ts` gives the text of each reason:
   - `REASON_TEXT_KEYS` has an entry for every code of the package, so the typecheck fails when
-    the package adds a code. An entry is a key in `en.json`, one key for each `kind` when a code
-    has two meanings, or `null`. A `temporary` reason adds "Run this workflow on Engine v1 for
-    now." Codes with the same text share a key.
-  - A `null` code shows the English `message` of the package. Use `null` when the `message` holds
-    details that a fixed string can't, such as a second node or a count. The dialog then shows no
-    node name before the `message` when the `message` already names the node.
-  - When the package adds a code, add its entry, and its key to `en.json` unless the entry is
-    `null`. When a package rule changes what its `message` says, change the string in the same
-    PR, or set the entry to `null`.
+    the package adds a code. An entry has a `reason` key and an optional `fix` key in `en.json`,
+    with separate keys for each `kind` when a code has two meanings. Codes with the same text share a
+    key. A code about one node setting uses `unsupportedNodeSetting`, which puts the setting's
+    name from `nodeSettings.<setting>.displayName` in the shared `nodeSetting` keys.
+  - Use static translations for known codes. The checker embeds counts and other node names in
+    English messages. The editor only shows these messages for unknown codes or kinds.
+  - The dialog shows identical findings once per node. It keeps different fixes and severities.
 - Tests replace the check with `mockEngineV2Compatibility` from
   `@n8n/frontend-module-engine-v2/__tests__/mocks`.
 
@@ -55,33 +62,11 @@ yet. Turbo builds them first; the bare pnpm form does not.
 
 ## Import rules
 
-- Depend on foundation and platform packages only (`@n8n/design-system`,
-  `@n8n/stores`, `@n8n/composables`, `@n8n/i18n`, `@n8n/rest-api-client`,
-  `@n8n/api-types`, `@n8n/permissions`, `n8n-workflow`,
-  `@n8n/frontend-module-sdk`). Never import another
-  `@n8n/frontend-module-*`, and never import `@/…` from the shell.
-- `@n8n/stores` and `@n8n/composables` are **subpath-only** — import
-  `@n8n/stores/settings.store`, not `@n8n/stores`.
-- The no-cross-module rule is currently a convention: the shared tsconfig base
-  omits sibling modules from `paths`, which blocks an accidental import but not
-  a deliberate one (declaring the dependency makes it typecheck clean). No
-  rule enforces it yet. CAT-3692 tracks the Oxlint rule that will.
+Import only the n8n platform packages that the guide lists. Never import another module or the shell.
+Rules and reasons: [Imports and boundaries](../../../@n8n/module-cli/frontend-module-guide.md#imports-and-boundaries).
+Exception: `src/engineV2Check.ts` imports `@n8n/workflow-engine-check`, which the guide does not list.
 
 ## Adding UI
 
-`vite.config.ts` already carries the three plugins a design-system consumer
-needs, so a `.vue` file compiles in tests without further setup:
-
-- `@vitejs/plugin-vue` — single-file components.
-- `unplugin-icons` — the `~icons/lucide/*` virtual modules behind `N8nIcon`.
-- `vite-svg-loader` — design-system's `custom/*.svg` icon components. Without
-  it an `.svg` import is a data-URI string, which Vue renders as a tag name.
-
-`src/__tests__/design-system-icons.test.ts` renders one icon of each kind, so a
-plugin dropped from `vite.config.ts` fails this package's own suite. Keep that
-test while the module renders any design-system component.
-
-SCSS goes in a scoped `<style lang="scss">` block, with tokens from
-design-system — `stylelint.config.mjs` holds this package to the same rules the
-shell uses. Route components must load lazily — see the note in
-`src/engine-v2.module.ts`.
+`vite.config.ts` calls the shared preset, so do not add plugins here. For plugins, icons, styles
+and route components, read [Adding UI](../../../@n8n/module-cli/frontend-module-guide.md#adding-ui).

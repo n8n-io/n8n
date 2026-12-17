@@ -1,6 +1,10 @@
 import { UNLIMITED_LICENSE_QUOTA } from '@n8n/constants';
 import { Service } from '@n8n/di';
-import { PROJECT_ADMIN_ROLE_SLUG, PROJECT_OWNER_ROLE_SLUG } from '@n8n/permissions';
+import {
+	GLOBAL_AGENT_ROLE_SLUG,
+	PROJECT_ADMIN_ROLE_SLUG,
+	PROJECT_OWNER_ROLE_SLUG,
+} from '@n8n/permissions';
 import type { EntityManager, FindOptionsWhere, SelectQueryBuilder } from '@n8n/typeorm';
 import { Brackets, DataSource, In, Not } from '@n8n/typeorm';
 import { UserError } from '@n8n/errors';
@@ -73,6 +77,10 @@ export class ProjectRepository extends BaseRepository<Project> {
 			},
 			{ isolationLevel: 'SERIALIZABLE' },
 		);
+	}
+
+	async findById(projectId: string, ctx: OperationContext = {}): Promise<Project | null> {
+		return await this.managerFor(ctx).findOneBy(Project, { id: projectId });
 	}
 
 	async getPersonalProjectForUser(userId: string, entityManager?: EntityManager) {
@@ -149,14 +157,16 @@ export class ProjectRepository extends BaseRepository<Project> {
 	}
 
 	/**
-	 * Returns every project. With `serviceAccountIds`, it hides the personal
-	 * projects of service accounts that are not in the list. An empty list hides
-	 * all of them. Team projects and the personal projects of people always stay.
+	 * Returns every project. With `serviceAccounts`, it keeps only the personal
+	 * projects of the service accounts that the filter names. Team projects and
+	 * the personal projects of people always stay.
 	 */
-	async findAllProjects(options: { serviceAccountIds?: string[] } = {}): Promise<Project[]> {
+	async findAllProjects(
+		options: { serviceAccounts?: ServiceAccountProjectFilter } = {},
+	): Promise<Project[]> {
 		const query = this.createQueryBuilder('project').leftJoin('project.creator', 'creator');
-		if (options.serviceAccountIds !== undefined) {
-			this.limitServiceAccountProjects(query, 'project', options.serviceAccountIds);
+		if (options.serviceAccounts !== undefined) {
+			this.limitServiceAccountProjects(query, 'project', options.serviceAccounts);
 		}
 		return await query.getMany();
 	}
@@ -369,7 +379,7 @@ export class ProjectRepository extends BaseRepository<Project> {
 			idsQuery.andWhere('p.type = :type', { type: options.type });
 		}
 
-		if (options.activated === true || options.serviceAccountIds !== undefined) {
+		if (options.activated === true || options.serviceAccounts !== undefined) {
 			idsQuery.leftJoin('p.creator', 'creator');
 		}
 
@@ -383,27 +393,38 @@ export class ProjectRepository extends BaseRepository<Project> {
 			);
 		}
 
-		if (options.serviceAccountIds !== undefined) {
-			this.limitServiceAccountProjects(idsQuery, 'p', options.serviceAccountIds);
+		if (options.serviceAccounts !== undefined) {
+			this.limitServiceAccountProjects(idsQuery, 'p', options.serviceAccounts);
 		}
 	}
 
 	/**
-	 * Keeps the personal projects of these service accounts only, and of no other.
-	 * The `creator` relation must already be joined on the query.
+	 * Keeps the personal projects of the service accounts that the filter names,
+	 * and of no other. It tells the kinds apart by the role of the owner, so the
+	 * query needs no list of IDs. The `creator` relation must already be joined.
 	 */
 	private limitServiceAccountProjects(
 		query: SelectQueryBuilder<Project>,
 		alias: string,
-		serviceAccountIds: string[],
+		{ agents, standalone, accountIds = [] }: ServiceAccountProjectFilter,
 	): void {
 		query.andWhere(
 			new Brackets((qb) => {
 				qb.where(`${alias}.type != :personalTypeLimit`, { personalTypeLimit: 'personal' })
 					.orWhere('creator.id IS NULL')
 					.orWhere('creator.kind != :serviceKind', { serviceKind: 'service' });
-				if (serviceAccountIds.length > 0) {
-					qb.orWhere('creator.id IN (:...serviceAccountIds)', { serviceAccountIds });
+				if (agents) {
+					qb.orWhere('creator.roleSlug = :agentRoleSlug', {
+						agentRoleSlug: GLOBAL_AGENT_ROLE_SLUG,
+					});
+				}
+				if (standalone) {
+					qb.orWhere('creator.roleSlug != :agentRoleSlug', {
+						agentRoleSlug: GLOBAL_AGENT_ROLE_SLUG,
+					});
+				}
+				if (accountIds.length > 0) {
+					qb.orWhere('creator.id IN (:...serviceAccountIds)', { serviceAccountIds: accountIds });
 				}
 			}),
 		);
@@ -446,8 +467,8 @@ export class ProjectRepository extends BaseRepository<Project> {
 			);
 		}
 
-		if (options.serviceAccountIds !== undefined) {
-			this.limitServiceAccountProjects(query, 'project', options.serviceAccountIds);
+		if (options.serviceAccounts !== undefined) {
+			this.limitServiceAccountProjects(query, 'project', options.serviceAccounts);
 		}
 	}
 
@@ -528,9 +549,22 @@ export interface ProjectListOptions {
 	type?: 'personal' | 'team';
 	activated?: boolean;
 	/**
-	 * Limits the personal projects of service accounts to those of these accounts.
-	 * Team projects and the personal projects of persons stay. An empty list leaves
-	 * out every service account project. `undefined` keeps all of them.
+	 * Limits the personal projects of service accounts to those that the filter
+	 * names. Team projects and the personal projects of persons stay.
+	 * `undefined` keeps all of them.
 	 */
-	serviceAccountIds?: string[];
+	serviceAccounts?: ServiceAccountProjectFilter;
+}
+
+/**
+ * Which personal projects of service accounts a project list keeps. The accounts
+ * of agents have the agent role. A standalone account has any other role.
+ */
+export interface ServiceAccountProjectFilter {
+	/** Keep the projects of every agent account. */
+	agents: boolean;
+	/** Keep the projects of every standalone account. */
+	standalone: boolean;
+	/** Also keep the projects of these accounts, for example the agents of a member's own projects. */
+	accountIds?: string[];
 }

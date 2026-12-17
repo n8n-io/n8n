@@ -5,7 +5,12 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { describe, it } from 'node:test';
 import { parse } from 'yaml';
-import { evaluateFilter, parseFilters } from '../actions/ci-filter/ci-filter.mjs';
+import {
+	evaluateFilter,
+	evaluatePolicy,
+	parsePolicyConfig,
+	parseSimplePolicyYaml,
+} from '@n8n/github-actions/ci-filter';
 
 /**
  * Validates the `.github/workflows` YAML that carries logic we cannot see in a
@@ -61,7 +66,7 @@ const resolveInputs = (workflow, callerInputs = {}) => {
  */
 const evaluateStepCondition = (
 	condition,
-	{ inputs = {}, env = {}, jobStatus = 'success' } = {},
+	{ inputs = {}, env = {}, jobStatus = 'success', needs = {}, eventName } = {},
 ) => {
 	const value = (token) => {
 		const term = token.trim();
@@ -93,6 +98,12 @@ const evaluateStepCondition = (
 
 		const envVar = term.match(/^env\.([\w-]+)$/);
 		if (envVar) return env[envVar[1]] ?? '';
+		if (term === 'github.event_name') return eventName;
+		const need = term.match(/^needs\.([\w-]+)\.(result|outputs)(?:\.([\w-]+))?$/);
+		if (need) {
+			const field = needs[need[1]]?.[need[2]];
+			return (need[3] ? field?.[need[3]] : field) ?? '';
+		}
 
 		assert.fail(`unsupported term in step condition: "${term}"`);
 	};
@@ -168,7 +179,7 @@ describe('evaluateStepCondition', () => {
 	});
 
 	it('rejects a term it cannot model', () => {
-		assert.throws(() => evaluateStepCondition('github.event_name'), /unsupported term/);
+		assert.throws(() => evaluateStepCondition('github.event.action'), /unsupported term/);
 	});
 });
 
@@ -180,7 +191,15 @@ describe('ownership workflow routing', () => {
 		'Evaluate reviews with the caller on master',
 	);
 
-	const runDispatch = (t, { owner = 'n8n-io', numbers = '123\n', failure = '' } = {}) => {
+	const runDispatch = (
+		t,
+		{
+			branch = 'feature/"$(exit 1)',
+			sha = 'abc123def456',
+			nodes = [{ number: 123, headRefOid: sha }],
+			failure = '',
+		} = {},
+	) => {
 		const directory = mkdtempSync(join(tmpdir(), 'ownership-dispatch-'));
 		t.after(() => rmSync(directory, { recursive: true, force: true }));
 		const log = join(directory, 'calls.jsonl');
@@ -192,7 +211,12 @@ const { appendFileSync } = require('node:fs');
 const args = process.argv.slice(2);
 appendFileSync(process.env.MOCK_LOG, JSON.stringify(args) + '\\n');
 if (args.includes(process.env.MOCK_FAILURE)) process.exit(1);
-if (args.includes('GET')) process.stdout.write(process.env.MOCK_NUMBERS);
+if (args.includes('graphql')) {
+	const nodes = JSON.parse(process.env.MOCK_NODES);
+	for (const node of nodes) {
+		process.stdout.write(JSON.stringify(node) + '\\n');
+	}
+}
 `,
 			{ mode: 0o755 },
 		);
@@ -202,14 +226,15 @@ if (args.includes('GET')) process.stdout.write(process.env.MOCK_NUMBERS);
 				PATH: `${directory}:${process.env.PATH}`,
 				GH_TOKEN: 'test-token',
 				GITHUB_REPOSITORY: 'n8n-io/n8n',
-				RUN_HEAD_OWNER: owner,
-				RUN_HEAD_BRANCH: 'feature/"$(exit 1)',
+				RUN_HEAD_BRANCH: branch,
+				RUN_HEAD_SHA: sha,
 				MOCK_LOG: log,
-				MOCK_NUMBERS: numbers,
+				MOCK_NODES: JSON.stringify(nodes),
 				MOCK_FAILURE: failure,
 			},
 		});
-		return readFileSync(log, 'utf8').trim().split('\n').map(JSON.parse);
+		const raw = readFileSync(log, 'utf8').trim();
+		return raw ? raw.split('\n').map(JSON.parse) : [];
 	};
 
 	it('uses base-branch callers and keeps the external pins in sync', () => {
@@ -229,38 +254,141 @@ if (args.includes('GET')) process.stdout.write(process.env.MOCK_NUMBERS);
 		assert.ok(reviews.jobs['dispatch-review'].steps.every((step) => !step.uses));
 	});
 
-	for (const owner of ['n8n-io', 'contributor']) {
-		it(`dispatches each open PR from ${owner} on master`, (t) => {
-			const [lookup, ...calls] = runDispatch(t, { owner, numbers: '123\n456\n' });
-			assert.ok(lookup.includes('--paginate'));
-			assert.ok(lookup.includes('state=open'));
-			assert.ok(lookup.includes(`head=${owner}:feature/"$(exit 1)`));
-			assert.deepEqual(
-				calls,
-				['123', '456'].map((number) => [
-					'api',
-					'-X',
-					'POST',
-					'repos/n8n-io/n8n/actions/workflows/ci-owners-required-reviews.yml/dispatches',
-					'-f',
-					'ref=master',
-					'-f',
-					`inputs[pr_number]=${number}`,
-				]),
-			);
+	it('dispatches each open PR matching head branch and commit SHA on master', (t) => {
+		const sha = 'abc123def456';
+		const [lookup, ...calls] = runDispatch(t, {
+			sha,
+			nodes: [
+				{ number: 123, headRefOid: sha },
+				{ number: 999, headRefOid: 'other-sha' },
+				{ number: 456, headRefOid: sha },
+			],
+		});
+		assert.ok(lookup.includes('graphql'));
+		assert.ok(lookup.includes('--paginate'));
+		assert.ok(lookup.includes('owner=n8n-io'));
+		assert.ok(lookup.includes('repo=n8n'));
+		assert.ok(lookup.includes('branch=feature/"$(exit 1)'));
+		assert.deepEqual(
+			calls,
+			['123', '456'].map((number) => [
+				'api',
+				'-X',
+				'POST',
+				'repos/n8n-io/n8n/actions/workflows/ci-owners-required-reviews.yml/dispatches',
+				'-f',
+				'ref=master',
+				'-f',
+				`inputs[pr_number]=${number}`,
+			]),
+		);
+	});
+
+	it('does not dispatch when no open PR matches', (t) => {
+		assert.equal(runDispatch(t, { nodes: [{ number: 999, headRefOid: 'other-sha' }] }).length, 1);
+	});
+
+	for (const missing of [{ branch: '' }, { sha: '' }]) {
+		it(`exits without calling gh when ${Object.keys(missing)[0]} is empty`, (t) => {
+			assert.deepEqual(runDispatch(t, missing), []);
 		});
 	}
 
-	it('does not dispatch when no open PR matches', (t) => {
-		assert.equal(runDispatch(t, { numbers: '' }).length, 1);
-	});
-
-	for (const failure of ['GET', 'POST']) {
+	for (const failure of ['graphql', 'POST']) {
 		it(`fails when the ${failure} request fails`, (t) => {
 			assert.throws(() => runDispatch(t, { failure }));
 		});
 	}
 });
+
+describe('merge queue gates', () => {
+	for (const [file, gate, required] of [
+		[
+			'ci-pr-quality.yml',
+			'required-pr-quality-checks',
+			['changes', 'check-static-analysis', 'check-knip'],
+		],
+		['ci-pull-requests.yml', 'required-checks', ['install-and-build', 'format-check']],
+	]) {
+		const workflow = workflowFile(file);
+		const job = workflow.jobs[gate];
+		const check = stepNamed(workflow, gate, 'Check required merge queue jobs');
+		const needs = Object.fromEntries(job.needs.map((name) => [name, { result: 'skipped' }]));
+		for (const name of ['pr-policy', ...required]) {
+			assert.ok(job.needs.includes(name), `${gate} needs ${name}`);
+			needs[name].result = 'success';
+		}
+		const queue = { eventName: 'merge_group', needs };
+		if (needs['install-and-build']) {
+			const outputs = Object.keys(workflow.jobs['install-and-build'].outputs);
+			needs['install-and-build'].outputs = Object.fromEntries(outputs.map((key) => [key, 'false']));
+		}
+
+		it(`${gate} accepts intentional skips and rejects missing required jobs`, () => {
+			assert.match(check.run, /exit 1/);
+			assert.equal(evaluateStepCondition(check.if, queue), false);
+			for (const name of ['pr-policy', ...required]) {
+				for (const result of ['failure', 'cancelled', 'skipped', undefined]) {
+					const plan = { ...queue, needs: { ...needs, [name]: { ...needs[name], result } } };
+					assert.equal(evaluateStepCondition(job.if, plan), true);
+					assert.equal(evaluateStepCondition(check.if, plan), true, `${name}: ${result}`);
+				}
+			}
+		});
+
+		it(`${gate} does not apply the queue policy to review runs`, () => {
+			const review = { eventName: 'pull_request', needs: { 'pr-policy': { result: 'skipped' } } };
+			assert.equal(evaluateStepCondition(job.if, review), false);
+			assert.equal(evaluateStepCondition(check.if, review), false);
+		});
+	}
+
+	it('requires every selected job but not the review-only E2E jobs', () => {
+		const workflow = workflowFile('ci-pull-requests.yml');
+		const gate = 'required-checks';
+		const check = stepNamed(workflow, gate, 'Check required merge queue jobs');
+		const policy = parsePolicyConfig(
+			readFileSync(new URL('../ci-filters/pull-requests.yml', import.meta.url), 'utf8'),
+		);
+		const { results } = evaluatePolicy(
+			policy,
+			[
+				'package.json',
+				'packages/@n8n/db/src/index.ts',
+				'.github/workflows/ci-pull-requests.yml',
+				'turbo.json',
+			],
+			{
+				eventName: 'merge_group',
+				repository: 'n8n-io/n8n',
+				isFork: false,
+				isDraft: false,
+				labels: [],
+			},
+		);
+		const needs = {};
+		const queue = { eventName: 'merge_group', needs };
+		for (const name of workflow.jobs[gate].needs) {
+			needs[name] = { result: 'success' };
+		}
+		needs['install-and-build'].outputs = Object.fromEntries(
+			Object.entries(results).map(([key, value]) => [key.replaceAll('-', '_'), String(value)]),
+		);
+		for (const name of ['e2e', 'e2e-engine', 'e2e-matrix', 'dev-server-smoke']) {
+			needs[name].result = 'skipped';
+		}
+		assert.equal(evaluateStepCondition(check.if, queue), false);
+		for (const [name, state] of Object.entries(needs)) {
+			if (state.result !== 'success') continue;
+			state.result = 'skipped';
+			assert.equal(evaluateStepCondition(check.if, queue), true, name);
+			state.result = 'success';
+		}
+	});
+});
+
+const aggregateCondition =
+	"always() && (github.event_name == 'merge_group' || needs.pr-policy.result != 'skipped')";
 
 describe('automated release PR CI bypass', () => {
 	const releasePrConjunction = [
@@ -300,7 +428,7 @@ describe('automated release PR CI bypass', () => {
 		assert.equal(ci.jobs['pr-policy'].uses, './.github/workflows/ci-pr-policy-reusable.yml');
 		assertUsesPrPolicy(ci.jobs['install-and-build']);
 		assertUsesPrPolicy(ci.jobs['format-check']);
-		assert.equal(ci.jobs['required-checks'].if, 'always()');
+		assert.equal(ci.jobs['required-checks'].if, aggregateCondition);
 		assertNeedsPrPolicy(ci.jobs['required-checks']);
 		assert.equal(
 			stepNamed(ci, 'required-checks', 'Validate required checks').if,
@@ -314,9 +442,10 @@ describe('automated release PR CI bypass', () => {
 		const quality = workflowFile('ci-pr-quality.yml');
 		assert.equal(quality.jobs['pr-policy'].uses, './.github/workflows/ci-pr-policy-reusable.yml');
 		assertUsesPrPolicy(quality.jobs.changes);
+		assertUsesPrPolicy(quality.jobs['check-n8n-node']);
 		assertUsesPrPolicy(quality.jobs['check-knip']);
 		assertUsesPrPolicy(quality.jobs['check-do-not-merge']);
-		assert.equal(quality.jobs['required-pr-quality-checks'].if, 'always()');
+		assert.equal(quality.jobs['required-pr-quality-checks'].if, aggregateCondition);
 		assertNeedsPrPolicy(quality.jobs['required-pr-quality-checks']);
 		assert.equal(
 			stepNamed(quality, 'required-pr-quality-checks', 'Validate required checks').if,
@@ -334,13 +463,158 @@ describe('automated release PR CI bypass', () => {
 	});
 });
 
+describe('draft and upper-stack draft PR CI gating', () => {
+	const ci = workflowFile('ci-pull-requests.yml');
+
+	it('triggers on ready_for_review so undrafted PRs run full CI and E2E', () => {
+		const types = triggersOf(ci).pull_request?.types ?? [];
+		assert.deepEqual(types, ['opened', 'synchronize', 'reopened', 'ready_for_review']);
+	});
+
+	it('skips all CI jobs on upper-stack drafts unless run-ci is applied', () => {
+		const prPolicyIf = ci.jobs['pr-policy'].if;
+		assert.match(prPolicyIf, /github\.event_name == 'pull_request'/);
+		assert.match(prPolicyIf, /github\.event\.pull_request\.draft == true/);
+		assert.match(
+			prPolicyIf,
+			/!contains\(github\.event\.pull_request\.labels\.\*\.name, 'run-ci'\)/,
+		);
+		for (const base of ['master', '3.x', '1.x', '2.x']) {
+			assert.ok(prPolicyIf.includes(`base.ref != '${base}'`), `missing ${base} check`);
+		}
+		for (const prefix of ['release/', 'release-candidate/', 'bundle/']) {
+			assert.ok(
+				prPolicyIf.includes(`!startsWith(github.event.pull_request.base.ref, '${prefix}')`),
+				`missing ${prefix} check`,
+			);
+		}
+		assert.match(ci.jobs['install-and-build'].if, /needs\.pr-policy\.result == 'success'/);
+		assert.match(ci.jobs['format-check'].if, /needs\.pr-policy\.result == 'success'/);
+		assert.equal(ci.jobs['required-checks'].if, aggregateCondition);
+	});
+
+	it('skips E2E jobs on draft PRs unless overridden by force labels', () => {
+		const rawPolicy = readFileSync(
+			new URL('../ci-filters/pull-requests.yml', import.meta.url),
+			'utf8',
+		);
+		const policy = parsePolicyConfig(rawPolicy);
+		const allE2eFiles = [
+			'packages/cli/src/workflow-runner.ts',
+			'packages/quality/efficiency/memory/idle/test.ts',
+		];
+		const prContext = {
+			eventName: 'pull_request',
+			repository: 'n8n-io/n8n',
+			isFork: false,
+			isDraft: false,
+			labels: [],
+		};
+
+		// Ready internal PR runs all E2E jobs + docker prep
+		const ready = evaluatePolicy(policy, allE2eFiles, prContext).results;
+		assert.equal(ready.e2e, true);
+		assert.equal(ready['engine-e2e'], true);
+		assert.equal(ready['e2e-performance'], true);
+		assert.equal(ready['prepare-docker'], true);
+
+		// Draft PR skips all E2E jobs + docker prep
+		const draft = evaluatePolicy(policy, allE2eFiles, { ...prContext, isDraft: true }).results;
+		assert.equal(draft.e2e, false);
+		assert.equal(draft['engine-e2e'], false);
+		assert.equal(draft['e2e-performance'], false);
+		assert.equal(draft['prepare-docker'], false);
+
+		// Force labels re-enable each E2E job and docker prep on drafts
+		for (const [label, filterName] of [
+			['force-e2e', 'e2e'],
+			['force-engine-e2e', 'engine-e2e'],
+			['run-perf-tests', 'e2e-performance'],
+		]) {
+			const forced = evaluatePolicy(policy, ['README.md'], {
+				...prContext,
+				isDraft: true,
+				labels: [label],
+			}).results;
+			assert.equal(forced[filterName], true, `${label} should enable ${filterName}`);
+			assert.equal(forced['prepare-docker'], true, `${label} should enable prepare-docker`);
+		}
+	});
+
+	it('grants issues: read to install-and-build for ready_for_review event lookups', () => {
+		assert.equal(ci.jobs['install-and-build'].permissions?.issues, 'read');
+	});
+});
+
+describe('PR CI policy contract (.github/ci-filters/pull-requests.yml)', () => {
+	const rawWorkflow = readFileSync(
+		new URL('../workflows/ci-pull-requests.yml', import.meta.url),
+		'utf8',
+	);
+	const rawPolicy = readFileSync(
+		new URL('../ci-filters/pull-requests.yml', import.meta.url),
+		'utf8',
+	);
+	const policy = parsePolicyConfig(rawPolicy);
+
+	it('parses identically with standard YAML and the zero-dep ci-filter parser', () => {
+		assert.deepEqual(parseSimplePolicyYaml(rawPolicy), parse(rawPolicy));
+	});
+
+	it('matches every filter key read by ci-pull-requests.yml with zero orphans', () => {
+		const referenced = new Set();
+		for (const match of rawWorkflow.matchAll(
+			/fromJSON\(steps\.ci-filter\.outputs\.results\)(?:\.([a-zA-Z0-9_-]+)|\['([^']+)'\])/g,
+		)) {
+			referenced.add(match[1] ?? match[2]);
+		}
+		assert.deepEqual([...referenced].sort(), [...policy.filters.keys()].sort());
+	});
+
+	it('does not build Docker on forks for internal-only E2E labels', () => {
+		const res = evaluatePolicy(policy, ['README.md'], {
+			eventName: 'pull_request',
+			repository: 'n8n-io/n8n',
+			isFork: true,
+			isDraft: false,
+			labels: ['force-engine-e2e', 'run-perf-tests'],
+		}).results;
+		assert.equal(res['engine-e2e'], false);
+		assert.equal(res['e2e-performance'], false);
+		assert.equal(res['prepare-docker'], false);
+	});
+
+	it('keeps the ci-filter action SHA pinned in sync with .github/scripts/package.json', () => {
+		const pkg = JSON.parse(readFileSync(new URL('./package.json', import.meta.url), 'utf8'));
+		const dep = pkg.devDependencies?.['@n8n/github-actions'] ?? '';
+		const depSha = dep.match(/#([0-9a-f]{40})$/)?.[1];
+		assert.ok(depSha, `@n8n/github-actions must be pinned to a 40-char SHA, got: ${dep}`);
+
+		for (const file of [
+			'ci-pull-requests.yml',
+			'ci-pr-quality.yml',
+			'ci-instance-ai-evals.yml',
+			'util-data-tooling.yml',
+		]) {
+			const raw = readFileSync(new URL(`../workflows/${file}`, import.meta.url), 'utf8');
+			const matches = [...raw.matchAll(/n8n-io\/github-actions\/ci-filter@([0-9a-f]{40})/g)];
+			assert.ok(matches.length > 0, `${file} has no pinned ci-filter action reference`);
+			for (const [, sha] of matches) {
+				assert.equal(sha, depSha, `${file} ci-filter SHA (${sha}) differs from package.json (${depSha})`);
+			}
+		}
+	});
+});
+
 describe('release SBOM validation in PR CI', () => {
 	const workflow = workflowFile('ci-pull-requests.yml');
 	const filterStep = stepNamed(workflow, 'install-and-build', 'Check for relevant changes');
-	const filters = parseFilters(filterStep.with.filters);
+	const policy = parsePolicyConfig(
+		readFileSync(new URL(`../../${filterStep.with.config}`, import.meta.url), 'utf8'),
+	);
 
 	it('runs live generation when the generator or license pipeline changes', () => {
-		const patterns = filters.get('sbom');
+		const patterns = policy.filters.get('sbom')?.paths;
 		assert.ok(patterns, 'PR CI has no SBOM path filter');
 		for (const file of [
 			'.github/scripts/package.json',
@@ -360,7 +634,7 @@ describe('release SBOM validation in PR CI', () => {
 
 	for (const file of ['package.json', 'pnpm-lock.yaml', 'pnpm-workspace.yaml']) {
 		it(`runs live generation when ${file} changes`, () => {
-			const patterns = filters.get('sbom');
+			const patterns = policy.filters.get('sbom')?.paths;
 			assert.ok(patterns, 'PR CI has no SBOM path filter');
 			assert.equal(evaluateFilter([file], patterns), true, file);
 		});
@@ -433,10 +707,6 @@ describe('release PR verification gate', () => {
 		const verify = workflow.jobs['verify-single-instance-npm-full'];
 		const create = workflow.jobs['create-release-pr'];
 		assert.equal(resolve.outputs.sha, '${{ steps.resolve.outputs.sha }}');
-		assert.equal(
-			resolve.steps.find((step) => step.uses?.startsWith('actions/checkout@')).with.ref,
-			'${{ inputs.base-branch }}',
-		);
 		assert.ok(verify.needs.includes('resolve-release-base'));
 		assert.ok(create.needs.includes('resolve-release-base'));
 		for (const name of ['Switch to base commit', 'Push the base branch']) {
@@ -452,6 +722,10 @@ describe('release PR verification gate', () => {
 		t.after(() => rmSync(directory, { recursive: true, force: true }));
 		const env = {
 			...process.env,
+			PATH: `${directory}:${process.env.PATH}`,
+			BASE_REF: 'release-candidate/2.x',
+			GH_RESPONSE: '',
+			GITHUB_REPOSITORY: 'n8n-io/n8n',
 			GIT_AUTHOR_NAME: 'Test User',
 			GIT_AUTHOR_EMAIL: 'test@example.com',
 			GIT_COMMITTER_NAME: 'Test User',
@@ -472,22 +746,37 @@ describe('release PR verification gate', () => {
 				env,
 				stdio: 'pipe',
 			});
-		git('init', '--initial-branch=selected-base');
+		git('init', '--initial-branch=release-candidate/2.x');
 		git('commit', '--allow-empty', '-m', 'Verified base');
 		const verifiedSha = git('rev-parse', 'HEAD');
-		runStep(stepNamed(workflow, 'resolve-release-base', 'Resolve base commit'));
+		writeFileSync(
+			join(directory, 'gh'),
+			`#!/bin/sh
+[ "$*" = 'api repos/n8n-io/n8n/commits/release-candidate%2F2.x --jq .sha' ] || exit 1
+printf '%s\\n' "$GH_RESPONSE"
+`,
+			{ mode: 0o755 },
+		);
+		const resolve = stepNamed(workflow, 'resolve-release-base', 'Resolve base commit');
+		assert.throws(() => runStep(resolve), /did not resolve to a commit SHA/);
+		env.GH_RESPONSE = verifiedSha;
+		runStep(resolve);
 		env.BASE_SHA = readFileSync(env.GITHUB_OUTPUT, 'utf8').trim().replace(/^sha=/, '');
 		assert.equal(env.BASE_SHA, verifiedSha);
 
 		git('commit', '--allow-empty', '-m', 'Later base');
-		assert.notEqual(git('rev-parse', 'selected-base'), verifiedSha);
+		assert.notEqual(git('rev-parse', 'release-candidate/2.x'), verifiedSha);
 		runStep(stepNamed(workflow, 'create-release-pr', 'Switch to base commit'));
 		assert.equal(git('rev-parse', 'HEAD'), verifiedSha);
 
 		const remote = join(directory, 'remote.git');
 		git('init', '--bare', remote);
 		git('remote', 'add', 'origin', remote);
-		git('update-ref', 'refs/remotes/origin/selected-base', git('rev-parse', 'selected-base'));
+		git(
+			'update-ref',
+			'refs/remotes/origin/release-candidate/2.x',
+			git('rev-parse', 'release-candidate/2.x'),
+		);
 		writeFileSync(join(directory, 'version.txt'), '1.0.1');
 		runStep(stepNamed(workflow, 'create-release-pr', 'Push the base branch'));
 		assert.equal(git('--git-dir', remote, 'rev-parse', 'refs/heads/release/1.0.1'), verifiedSha);
@@ -615,26 +904,7 @@ describe('test-e2e-reusable.yml', () => {
 });
 
 describe('unpublished package handling', () => {
-	const scheduledCheck = workflowFile('ci-detect-new-packages.yml');
 	const releasePublish = workflowFile('release-publish.yml');
-
-	it('checks unpublished packages every two hours on Mondays and Tuesdays', () => {
-		const check = stepNamed(scheduledCheck, 'detect-new-packages', 'Check unpublished packages');
-		const notify = stepNamed(
-			scheduledCheck,
-			'detect-new-packages',
-			'Notify Developer Platform alerts channel',
-		);
-
-		assert.deepEqual(triggersOf(scheduledCheck).schedule, [{ cron: '15 */2 * * 1' }]);
-		assert.match(check.run, /detect-new-packages\.mjs --report-only --strict/);
-		assert.equal(notify.if, "steps.detect.outputs.packages != '[]'");
-		assert.match(notify.run, /--channel '#alerts-developer-platforms'/);
-		assert.ok(notify.run.includes(String.raw`\(.name)`));
-		assert.ok(notify.run.includes(String.raw`\(.path)`));
-		assert.match(notify.run, /\/actions\/workflows\/release-publish-new-package\.yml\|/);
-		assert.match(notify.run, /\/actions\/runs\/.*\|View the check>/);
-	});
 
 	it('uses a setup-only dist-tag for the initial publish', () => {
 		const setup = workflowFile('release-publish-new-package.yml');
@@ -651,9 +921,96 @@ describe('unpublished package handling', () => {
 		assert.equal(releasePublish.jobs['setup-trusted-publishing'], undefined);
 		assert.deepEqual(publish.needs, ['determine-version-info']);
 		assert.equal(publish.if, 'github.event.pull_request.merged == true');
+	});
+
+	it('isolates workflow_dispatch in release-publish.yml to verify-trusted-publishing only', () => {
+		const { jobs } = releasePublish;
 		assert.equal(
-			publish.steps.some((step) => step.run?.includes('detect-new-packages.mjs')),
-			false,
+			jobs['verify-trusted-publishing'].if,
+			"github.event_name == 'workflow_dispatch' && (github.ref == 'refs/heads/master' || startsWith(github.ref, 'refs/heads/release/'))",
 		);
+		assert.equal(
+			jobs['determine-version-info'].if,
+			"github.event_name == 'pull_request' && github.event.pull_request.merged == true",
+		);
+
+		for (const [name, job] of Object.entries(jobs)) {
+			if (name === 'verify-trusted-publishing' || name === 'determine-version-info') continue;
+			const needs = Array.isArray(job.needs) ? job.needs : job.needs ? [job.needs] : [];
+			assert.ok(
+				needs.includes('determine-version-info'),
+				`Job '${name}' must depend on determine-version-info so workflow_dispatch skips it`,
+			);
+			if (typeof job.if === 'string' && job.if.includes('always()')) {
+				assert.ok(
+					job.if.includes('github.event.pull_request.merged == true') ||
+						job.if.includes("needs.publish-to-npm.result == 'success'"),
+					`Job '${name}' uses always() without guarding against workflow_dispatch`,
+				);
+			}
+		}
+	});
+});
+
+describe('release volume jobs', () => {
+	const { jobs } = workflowFile('release-publish.yml');
+	const VOLUME_WORKFLOWS = [
+		'release-build-volume-reusable.yml',
+		'release-build-volumes-reusable.yml',
+		'release-upload-volume-reusable.yml',
+		'release-upload-volumes-reusable.yml',
+	].map((file) => `./.github/workflows/${file}`);
+	const UPLOAD_WORKFLOW = './.github/workflows/release-upload-volume-reusable.yml';
+	const UPLOADS_WORKFLOW = './.github/workflows/release-upload-volumes-reusable.yml';
+
+	it('gives each volume upload its own concurrency group', () => {
+		const upload = workflowFile('release-upload-volume-reusable.yml').jobs.upload;
+		const architectureVolumes = Object.values(
+			workflowFile('release-upload-volumes-reusable.yml').jobs,
+		)
+			.filter((job) => job.uses === UPLOAD_WORKFLOW)
+			.map((job) => job.with.volume);
+		const volumesOf = (job) => {
+			if (job.uses === UPLOAD_WORKFLOW) {
+				return [job.with.volume];
+			}
+			if (job.uses === UPLOADS_WORKFLOW) {
+				return architectureVolumes.map((volume) =>
+					volume.replaceAll('${{ inputs.volume }}', job.with.volume),
+				);
+			}
+			return [];
+		};
+		const volumes = Object.values(jobs).flatMap(volumesOf);
+
+		assert.equal(
+			upload.concurrency.group,
+			'release-volume-upload-${{ inputs.tag }}-${{ inputs.volume }}',
+		);
+		assert.ok(volumes.length > 0, 'release-publish.yml has no volume upload job');
+		assert.deepEqual(
+			volumes.filter((volume, index) => volumes.indexOf(volume) !== index),
+			[],
+			'Two uploads with the same volume share a concurrency group, which cancels a pending upload',
+		);
+	});
+
+	it('reports each failed volume job as a volume failure', () => {
+		const notifyScript = stepNamed({ jobs }, 'notify-on-failure', 'Notify Slack').run;
+		const volumeJobPattern = new RegExp(
+			notifyScript.match(/all\(\.\[\]; \.key \| test\("([^"]+)"\)\)/)[1],
+		);
+		const volumeJobNames = Object.keys(jobs).filter(
+			(name) => VOLUME_WORKFLOWS.includes(jobs[name].uses) || /-volumes?$/.test(name),
+		);
+
+		assert.ok(volumeJobNames.length > 0, 'release-publish.yml has no volume job');
+		for (const name of volumeJobNames) {
+			assert.ok(
+				jobs['notify-on-failure'].needs.includes(name),
+				`notify-on-failure must need ${name}`,
+			);
+			assert.match(name, volumeJobPattern, `the Slack summary must treat ${name} as a volume job`);
+		}
 	});
 });

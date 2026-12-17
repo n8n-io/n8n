@@ -28,6 +28,9 @@ withDefaults(defineProps<Props>(), {
 		>
 			{{ title }}
 		</N8nText>
+		<span v-if="$slots.titleSuffix" :class="$style.titleSuffix">
+			<slot name="titleSuffix" />
+		</span>
 		<div v-if="$slots.actions" :class="$style.actions">
 			<slot name="actions" />
 		</div>
@@ -51,6 +54,17 @@ withDefaults(defineProps<Props>(), {
 	flex: 0 0 auto;
 }
 
+.titleSuffix {
+	display: inline-flex;
+	align-items: center;
+	margin-inline: var(--spacing--3xs) auto;
+
+	// A consumer can pass the slot and render nothing in it
+	&:empty {
+		display: none;
+	}
+}
+
 .actions {
 	display: flex;
 	align-items: center;
@@ -58,9 +72,8 @@ withDefaults(defineProps<Props>(), {
 	margin-left: auto;
 	padding-left: var(--spacing--xs);
 
-	// Style all buttons and action toggles to have consistent icon colors
-	:global(.n8n-icon-button),
-	:global(.action-toggle) {
+	// Give standalone header actions the primary hover color.
+	:global(.n8n-icon-button) {
 		color: var(--color--text--shade-1);
 
 		&:hover {

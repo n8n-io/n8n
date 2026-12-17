@@ -191,7 +191,7 @@ describe('PublicApiOAuthStrategy', () => {
 
 				expect(await strategy.authenticate(req)).toEqual({
 					outcome: 'rejected',
-					challenge: 'Bearer, error="invalid_token", error_description="unknown-issuer"',
+					challenge: 'Bearer error="invalid_token", error_description="unknown-issuer"',
 				});
 			});
 		});

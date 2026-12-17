@@ -1,3 +1,4 @@
+import type { ClusterInfoResponse } from '@n8n/api-types';
 import { ensureError } from '@n8n/utils/errors/ensure-error';
 import { isRecord } from '@n8n/utils/is-record';
 import { sleep } from '@n8n/utils/sleep';
@@ -12,10 +13,30 @@ import { nanoid } from 'nanoid';
 
 const OWNER_EMAIL = 'deployment-probe@example.com';
 const OWNER_PASSWORD = 'DeploymentProbe123';
+const DEFAULT_OWNER: ProbeOwnerCredentials = {
+	email: OWNER_EMAIL,
+	firstName: 'Deployment',
+	lastName: 'Probe',
+	password: OWNER_PASSWORD,
+};
 const STANDARD_RUNNER_TITLE = 'n8n task runners';
 const STANDARD_RUNNER_USER = 'runner';
 const DISTROLESS_RUNNER_TITLE = 'n8n task runners (distroless)';
 const DISTROLESS_RUNNER_USER = '65532:65532';
+
+export interface ProbeOwnerCredentials {
+	email: string;
+	firstName: string;
+	lastName: string;
+	password: string;
+}
+
+export interface DeploymentProbeOptions {
+	owner?: ProbeOwnerCredentials;
+	browserId?: string;
+	readinessTimeoutMs?: number;
+	echoPrefix?: string;
+}
 
 export interface DeploymentRequestOptions {
 	method?: 'GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE' | 'HEAD';
@@ -24,8 +45,53 @@ export interface DeploymentRequestOptions {
 	timeout?: number;
 }
 
+export interface SignInOptions {
+	expectExistingOwner?: boolean;
+	readinessTimeoutMs?: number;
+}
+
 export interface SignInResult {
 	version: string;
+}
+
+export interface HealthCheckResult {
+	status: number;
+	body: unknown;
+	text: string;
+	readinessStatus: number;
+}
+
+export interface SettingsResult {
+	status: number;
+	ok: boolean;
+	data: Record<string, unknown>;
+	text: string;
+}
+
+export interface EchoWebhookOptions {
+	method?: 'GET' | 'POST';
+	headerAuthCredential?: { id: string; name: string };
+	echoPrefix?: string;
+}
+
+export interface EchoWebhookWorkflow {
+	workflowId: string;
+	webhookPath: string;
+}
+
+export interface WebhookTriggerOptions extends DeploymentRequestOptions {
+	query?: Record<string, string>;
+	retryNotFound?: boolean;
+	maxNotFoundRetries?: number;
+	retryDelayMs?: number;
+	retryTimeoutMs?: number;
+}
+
+export interface WebhookResponse {
+	status: number;
+	ok: boolean;
+	body: unknown;
+	text: string;
 }
 
 export interface WebhookRunResult {
@@ -33,6 +99,19 @@ export interface WebhookRunResult {
 	webhookPath: string;
 	token: string;
 	responseBody: Record<string, unknown>;
+}
+
+export interface WorkflowSnapshot {
+	id: string;
+	name: string;
+	active: boolean;
+}
+
+export interface CredentialSnapshot {
+	id: string;
+	name: string;
+	type: string;
+	data: Record<string, unknown>;
 }
 
 export interface CodeRunResult {
@@ -61,6 +140,21 @@ export interface ReadExecutionResult {
 	status: string;
 	finished: boolean;
 	runData: Record<string, unknown>;
+}
+
+export interface ExecutionDetail extends ReadExecutionResult {
+	workflowId: string;
+}
+
+export interface SettledExecutionResult extends ReadExecutionResult {
+	error: unknown;
+}
+
+export interface BinaryRoundTripWorkflow {
+	workflowId: string;
+	webhookPath: string;
+	payload: string;
+	expectedExtracted: string;
 }
 
 export interface BinaryRoundTripResult {
@@ -133,6 +227,29 @@ function toIdString(value: unknown): string {
 	return '';
 }
 
+const PRE_CONNECT_ERROR_PATTERN =
+	/\b(ECONNREFUSED|EHOSTUNREACH|ENETUNREACH|EAI_AGAIN|ENOTFOUND)\b/i;
+const IDEMPOTENT_TRANSIENT_ERROR_PATTERN = /\b(ECONNRESET|EPIPE)\b|socket hang up/i;
+
+function formatErrorText(error: unknown, depth = 0): string {
+	if (!(error instanceof Error)) return String(error);
+	const code = 'code' in error && typeof error.code === 'string' ? ` ${error.code}` : '';
+	const cause =
+		depth < 2 && error.cause !== undefined ? ` ${formatErrorText(error.cause, depth + 1)}` : '';
+	return `${error.message}${code}${cause}`;
+}
+
+function isRetryableWebhookError(error: unknown, method: string): boolean {
+	const text = formatErrorText(error);
+	if (PRE_CONNECT_ERROR_PATTERN.test(text)) {
+		return true;
+	}
+	if (method === 'GET' || method === 'HEAD') {
+		return IDEMPOTENT_TRANSIENT_ERROR_PATTERN.test(text);
+	}
+	return false;
+}
+
 async function parseJsonBody(response: APIResponse): Promise<{ body: unknown; text: string }> {
 	const text = await response.text();
 	try {
@@ -150,25 +267,63 @@ async function parseJsonBody(response: APIResponse): Promise<{ body: unknown; te
 export class DeploymentProbe {
 	readonly baseUrl: string;
 	private readonly cookies = new Map<string, string>();
+	private readonly extraContexts = new Map<string, APIRequestContext>();
+	private readonly owner: ProbeOwnerCredentials;
+	private readonly browserId: string;
+	private readonly readinessTimeoutMs: number;
+	private readonly echoPrefix: string;
 
 	private constructor(
 		baseUrl: string,
 		private readonly context: APIRequestContext,
+		options: DeploymentProbeOptions = {},
 	) {
 		this.baseUrl = baseUrl;
+		this.owner = options.owner ?? DEFAULT_OWNER;
+		this.browserId = options.browserId ?? 'deployment-probe';
+		this.readinessTimeoutMs = options.readinessTimeoutMs ?? 15_000;
+		this.echoPrefix = options.echoPrefix ?? 'probe';
 	}
 
-	static async create(baseUrl: string): Promise<DeploymentProbe> {
+	static async create(
+		baseUrl: string,
+		options: DeploymentProbeOptions = {},
+	): Promise<DeploymentProbe> {
 		const normalized = normalizeBaseUrl(baseUrl);
 		const context = await request.newContext({
 			baseURL: normalized,
 			ignoreHTTPSErrors: true,
 		});
-		return new DeploymentProbe(normalized, context);
+		return new DeploymentProbe(normalized, context, options);
 	}
 
 	async dispose(): Promise<void> {
-		await this.context.dispose();
+		const contexts = [this.context, ...this.extraContexts.values()];
+		this.extraContexts.clear();
+		const results = await Promise.allSettled(contexts.map(async (ctx) => await ctx.dispose()));
+		const firstRejected = results.find(
+			(result): result is PromiseRejectedResult => result.status === 'rejected',
+		);
+		if (firstRejected) {
+			throw ensureError(firstRejected.reason);
+		}
+	}
+
+	private async contextForUrl(targetBaseUrl: string): Promise<APIRequestContext> {
+		const normalized = normalizeBaseUrl(targetBaseUrl);
+		if (normalized === this.baseUrl) {
+			return this.context;
+		}
+		const existing = this.extraContexts.get(normalized);
+		if (existing) {
+			return existing;
+		}
+		const created = await request.newContext({
+			baseURL: normalized,
+			ignoreHTTPSErrors: true,
+		});
+		this.extraContexts.set(normalized, created);
+		return created;
 	}
 
 	private captureCookies(response: APIResponse): void {
@@ -196,11 +351,12 @@ export class DeploymentProbe {
 	async fetch(relativePath: string, options: DeploymentRequestOptions = {}): Promise<APIResponse> {
 		const method = options.method ?? 'GET';
 		const headers: Record<string, string> = {
-			'browser-id': 'deployment-probe',
+			'browser-id': this.browserId,
 			...options.headers,
 		};
 		const cookie = this.cookieHeader();
-		if (cookie && !('cookie' in headers)) {
+		const hasCookieHeader = Object.keys(headers).some((key) => key.toLowerCase() === 'cookie');
+		if (cookie && !hasCookieHeader) {
 			headers.cookie = cookie;
 		}
 
@@ -237,6 +393,22 @@ export class DeploymentProbe {
 		return { id, versionId };
 	}
 
+	async readWorkflow(workflowId: string): Promise<WorkflowSnapshot> {
+		const response = await this.fetch(`rest/workflows/${workflowId}`);
+		const { body, text } = await parseJsonBody(response);
+		if (!response.ok()) {
+			throw new Error(
+				`GET rest/workflows/${workflowId} failed (${response.status()}): ${text.slice(0, 400)}`,
+			);
+		}
+		const data = unwrapData(body);
+		return {
+			id: toIdString(data.id),
+			name: typeof data.name === 'string' ? data.name : '',
+			active: data.active === true,
+		};
+	}
+
 	async createCredential(credential: {
 		name: string;
 		type: string;
@@ -258,6 +430,23 @@ export class DeploymentProbe {
 		return { id, name: credential.name };
 	}
 
+	async readCredentialWithData(credentialId: string): Promise<CredentialSnapshot> {
+		const response = await this.fetch(`rest/credentials/${credentialId}?includeData=true`);
+		const { body, text } = await parseJsonBody(response);
+		if (!response.ok()) {
+			throw new Error(
+				`GET rest/credentials/${credentialId}?includeData=true failed (${response.status()}): ${text.slice(0, 400)}`,
+			);
+		}
+		const data = unwrapData(body);
+		return {
+			id: toIdString(data.id),
+			name: typeof data.name === 'string' ? data.name : '',
+			type: typeof data.type === 'string' ? data.type : '',
+			data: isRecord(data.data) ? data.data : {},
+		};
+	}
+
 	async activateWorkflow(workflowId: string, versionId: string): Promise<void> {
 		let response = await this.fetch(`rest/workflows/${workflowId}/activate`, {
 			method: 'POST',
@@ -277,50 +466,119 @@ export class DeploymentProbe {
 		}
 	}
 
-	async triggerWebhook(
+	private async sendWebhookRequest(
+		ctx: APIRequestContext,
 		webhookPath: string,
-		options: DeploymentRequestOptions & {
-			query?: Record<string, string>;
-			maxNotFoundRetries?: number;
-			retryDelayMs?: number;
-		} = {},
+		options: WebhookTriggerOptions = {},
 	): Promise<APIResponse> {
-		const maxNotFoundRetries = options.maxNotFoundRetries ?? 20;
+		const method = options.method ?? 'GET';
+		const retryNotFound = options.retryNotFound ?? true;
+		const maxNotFoundRetries = retryNotFound ? (options.maxNotFoundRetries ?? 20) : 0;
 		const retryDelayMs = options.retryDelayMs ?? 250;
+		const retryDeadline =
+			Date.now() + (options.retryTimeoutMs ?? Math.max(30_000, options.timeout ?? 0));
 		const queryString = options.query ? `?${new URLSearchParams(options.query).toString()}` : '';
 		const targetPath = `webhook/${normalizeRelativePath(webhookPath)}${queryString}`;
 
-		let lastResponse: APIResponse | undefined;
 		for (let attempt = 0; attempt <= maxNotFoundRetries; attempt++) {
-			lastResponse = await this.fetch(targetPath, {
-				method: options.method ?? 'GET',
-				headers: options.headers,
-				data: options.data,
-				timeout: options.timeout,
-			});
-			if (lastResponse.status() !== 404 || attempt === maxNotFoundRetries) {
-				return lastResponse;
+			let response: APIResponse;
+			try {
+				response = await ctx.fetch(targetPath, {
+					method,
+					headers: options.headers,
+					data: options.data,
+					timeout: options.timeout,
+				});
+			} catch (error) {
+				const remainingMs = retryDeadline - Date.now();
+				if (
+					attempt === maxNotFoundRetries ||
+					remainingMs <= 0 ||
+					!isRetryableWebhookError(error, method)
+				) {
+					throw error;
+				}
+				await sleep(Math.min(retryDelayMs, remainingMs));
+				continue;
 			}
-			await sleep(retryDelayMs);
+
+			const remainingMs = retryDeadline - Date.now();
+			if (response.status() !== 404 || attempt === maxNotFoundRetries || remainingMs <= 0) {
+				return response;
+			}
+			await sleep(Math.min(retryDelayMs, remainingMs));
 		}
 
-		return lastResponse!;
+		throw new Error(`No response received from ${targetPath}`);
+	}
+
+	async triggerWebhook(
+		webhookPath: string,
+		options: WebhookTriggerOptions = {},
+	): Promise<APIResponse> {
+		return await this.sendWebhookRequest(this.context, webhookPath, options);
+	}
+
+	async triggerWebhookAt(
+		targetBaseUrl: string,
+		webhookPath: string,
+		options: WebhookTriggerOptions = {},
+	): Promise<WebhookResponse> {
+		const ctx = await this.contextForUrl(targetBaseUrl);
+		const response = await this.sendWebhookRequest(ctx, webhookPath, options);
+		const parsed = await parseJsonBody(response);
+		return {
+			status: response.status(),
+			ok: response.ok(),
+			body: parsed.body,
+			text: parsed.text,
+		};
+	}
+
+	/** Check `/healthz` and `/healthz/readiness`. */
+	async checkHealth(): Promise<HealthCheckResult> {
+		const healthRes = await this.fetch('healthz');
+		const { body, text } = await parseJsonBody(healthRes);
+		const readinessRes = await this.fetch('healthz/readiness');
+		return {
+			status: healthRes.status(),
+			body,
+			text,
+			readinessStatus: readinessRes.status(),
+		};
+	}
+
+	/** Read `/rest/settings` using the probe's current session cookies. */
+	async readSettings(): Promise<SettingsResult> {
+		const response = await this.fetch('rest/settings');
+		const { body, text } = await parseJsonBody(response);
+		return {
+			status: response.status(),
+			ok: response.ok(),
+			data: response.ok() ? unwrapData(body) : {},
+			text,
+		};
 	}
 
 	/** Check readiness, complete owner setup if needed, and log in via REST API. */
-	async signIn(): Promise<SignInResult> {
-		const readinessDeadline = Date.now() + 15_000;
+	async signIn(options: SignInOptions = {}): Promise<SignInResult> {
+		const readinessDeadline = Date.now() + (options.readinessTimeoutMs ?? this.readinessTimeoutMs);
 		let ready = false;
 		let lastReadinessStatus = 0;
 		let lastReadinessBody = '';
 
 		while (Date.now() < readinessDeadline) {
-			const res = await this.fetch('healthz/readiness');
-			lastReadinessStatus = res.status();
-			lastReadinessBody = await res.text();
-			if (res.ok()) {
-				ready = true;
-				break;
+			try {
+				const res = await this.fetch('healthz/readiness');
+				lastReadinessStatus = res.status();
+				lastReadinessBody = await res.text();
+				if (res.ok()) {
+					ready = true;
+					break;
+				}
+			} catch (error) {
+				lastReadinessStatus = 0;
+				lastReadinessBody = error instanceof Error ? error.message : String(error);
 			}
 			await sleep(250);
 		}
@@ -342,13 +600,18 @@ export class DeploymentProbe {
 		const needsOwnerSetup = userManagement.showSetupOnFirstLoad !== false;
 
 		if (needsOwnerSetup) {
+			if (options.expectExistingOwner) {
+				throw new Error(
+					'Expected existing owner account to persist across upgrade, but n8n requested initial owner setup',
+				);
+			}
 			const setupRes = await this.fetch('rest/owner/setup', {
 				method: 'POST',
 				data: {
-					email: OWNER_EMAIL,
-					firstName: 'Deployment',
-					lastName: 'Probe',
-					password: OWNER_PASSWORD,
+					email: this.owner.email,
+					firstName: this.owner.firstName,
+					lastName: this.owner.lastName,
+					password: this.owner.password,
 				},
 			});
 			if (!setupRes.ok()) {
@@ -363,16 +626,16 @@ export class DeploymentProbe {
 		let loginRes = await this.fetch('rest/login', {
 			method: 'POST',
 			data: {
-				emailOrLdapLoginId: OWNER_EMAIL,
-				password: OWNER_PASSWORD,
+				emailOrLdapLoginId: this.owner.email,
+				password: this.owner.password,
 			},
 		});
 		if (!loginRes.ok()) {
 			loginRes = await this.fetch('rest/login', {
 				method: 'POST',
 				data: {
-					email: OWNER_EMAIL,
-					password: OWNER_PASSWORD,
+					email: this.owner.email,
+					password: this.owner.password,
 				},
 			});
 		}
@@ -401,31 +664,50 @@ export class DeploymentProbe {
 		return { version };
 	}
 
-	/** Import and activate a workflow, trigger its production webhook, and verify the response. */
-	async runWebhook(): Promise<WebhookRunResult> {
-		const token = nanoid(10);
-		const webhookId = nanoid(12);
-		const webhookPath = `probe-webhook-${nanoid(8).toLowerCase()}`;
+	async createEchoWebhookWorkflow(
+		methodOrOptions: 'GET' | 'POST' | EchoWebhookOptions = 'GET',
+	): Promise<EchoWebhookWorkflow> {
+		const options =
+			typeof methodOrOptions === 'string' ? { method: methodOrOptions } : methodOrOptions;
+		const method = options.method ?? 'GET';
+		const echoPrefix = options.echoPrefix ?? this.echoPrefix;
+		const headerAuthCredential = options.headerAuthCredential;
+		const suffix = nanoid(8).toLowerCase();
+		const webhookPath = `${echoPrefix}-webhook-${suffix}`;
+		const webhookParameters: Record<string, unknown> = {
+			httpMethod: method,
+			path: webhookPath,
+			responseMode: 'lastNode',
+			responseData: 'firstEntryJson',
+			options: {},
+		};
+		if (headerAuthCredential) {
+			webhookParameters.authentication = 'headerAuth';
+		}
+
+		const webhookNode: Record<string, unknown> = {
+			id: 'webhook',
+			name: 'Webhook',
+			type: 'n8n-nodes-base.webhook',
+			typeVersion: 2,
+			position: [0, 0],
+			webhookId: nanoid(12),
+			parameters: webhookParameters,
+		};
+		if (headerAuthCredential) {
+			webhookNode.credentials = {
+				httpHeaderAuth: {
+					id: headerAuthCredential.id,
+					name: headerAuthCredential.name,
+				},
+			};
+		}
 
 		const { id: workflowId, versionId } = await this.createWorkflow({
-			name: `Deployment Probe Webhook (${token})`,
+			name: `Probe Webhook (${suffix})`,
 			active: false,
 			nodes: [
-				{
-					id: 'webhook',
-					name: 'Webhook',
-					type: 'n8n-nodes-base.webhook',
-					typeVersion: 2,
-					position: [0, 0],
-					webhookId,
-					parameters: {
-						httpMethod: 'GET',
-						path: webhookPath,
-						responseMode: 'lastNode',
-						responseData: 'firstEntryJson',
-						options: {},
-					},
-				},
+				webhookNode,
 				{
 					id: 'set',
 					name: 'Edit Fields',
@@ -438,7 +720,7 @@ export class DeploymentProbe {
 								{
 									id: 'echo',
 									name: 'echo',
-									value: "={{ 'probe:' + $json.query.token }}",
+									value: `={{ '${echoPrefix}:' + $json.query.token }}`,
 									type: 'string',
 								},
 							],
@@ -454,15 +736,23 @@ export class DeploymentProbe {
 		});
 
 		await this.activateWorkflow(workflowId, versionId);
+		return { workflowId, webhookPath };
+	}
+
+	/** Import and activate a workflow, trigger its production webhook, and verify the response. */
+	async runWebhook(): Promise<WebhookRunResult> {
+		const token = nanoid(10);
+		const { workflowId, webhookPath } = await this.createEchoWebhookWorkflow();
+		const expectedEcho = `${this.echoPrefix}:${token}`;
 
 		const response = await this.triggerWebhook(webhookPath, { query: { token } });
 		const { body, text } = await parseJsonBody(response);
 		if (!response.ok()) {
 			throw new Error(`Webhook probe failed (${response.status()}): ${text.slice(0, 400)}`);
 		}
-		if (!isRecord(body) || body.echo !== `probe:${token}`) {
+		if (!isRecord(body) || body.echo !== expectedEcho) {
 			throw new Error(
-				`Webhook probe response mismatch. Expected echo="probe:${token}", got: ${text.slice(0, 400)}`,
+				`Webhook probe response mismatch. Expected echo="${expectedEcho}", got: ${text.slice(0, 400)}`,
 			);
 		}
 
@@ -560,23 +850,22 @@ export class DeploymentProbe {
 		return { workflowId, webhookPath, responseBody: body };
 	}
 
-	/** Read the finished execution for `workflowId` back via REST API. */
-	async readExecution(
+	private async waitForSettledExecutions(
 		workflowId: string,
-		options: ReadExecutionOptions = {},
-	): Promise<ReadExecutionResult> {
+		expectedCount: number,
+		options: ReadExecutionOptions & { failOnNonSuccess?: boolean },
+		caller: 'readExecution' | 'readSettledExecution' | 'readExecutions',
+	): Promise<Array<{ executionId: string; status: string }>> {
 		const timeoutMs = options.timeoutMs ?? 15_000;
 		const pollIntervalMs = options.pollIntervalMs ?? 250;
 		const deadline = Date.now() + timeoutMs;
 
 		const params = new URLSearchParams({
 			filter: JSON.stringify({ workflowId }),
-			limit: '5',
+			limit: String(Math.max(5, expectedCount + 2)),
 		});
 
-		let settledId: string | undefined;
-		let settledStatus: string | undefined;
-
+		let lastCompletedCount = 0;
 		while (Date.now() < deadline) {
 			const listRes = await this.fetch(`rest/executions?${params.toString()}`);
 			const { body, text } = await parseJsonBody(listRes);
@@ -591,6 +880,7 @@ export class DeploymentProbe {
 					? body
 					: [];
 
+			const completed: Array<{ executionId: string; status: string }> = [];
 			for (const entry of results) {
 				if (!isRecord(entry)) continue;
 				const status = typeof entry.status === 'string' ? entry.status : '';
@@ -600,71 +890,226 @@ export class DeploymentProbe {
 					status === 'crashed' ||
 					status === 'canceled'
 				) {
-					settledId = toIdString(entry.id);
-					settledStatus = status;
-					break;
+					const executionId = toIdString(entry.id);
+					if (executionId) {
+						completed.push({ executionId, status });
+					}
 				}
 			}
 
-			if (settledId) break;
+			if (options.failOnNonSuccess) {
+				const failed = completed.find((entry) => entry.status !== 'success');
+				if (failed) {
+					throw new Error(
+						`${caller}: execution ${failed.executionId} for workflow ${workflowId} finished with status "${failed.status}"`,
+					);
+				}
+			}
+
+			lastCompletedCount = completed.length;
+			if (completed.length >= expectedCount) {
+				return completed.slice(0, expectedCount);
+			}
+
 			await sleep(pollIntervalMs);
 		}
 
-		if (!settledId) {
-			throw new Error(
-				`readExecution: no finished execution for workflow ${workflowId} within ${timeoutMs}ms`,
-			);
-		}
-		if (settledStatus !== 'success') {
-			throw new Error(
-				`readExecution: execution ${settledId} for workflow ${workflowId} finished with status "${settledStatus}"`,
-			);
+		throw new Error(
+			`${caller}: expected ${expectedCount} settled execution(s) for workflow ${workflowId} within ${timeoutMs}ms, found ${lastCompletedCount}`,
+		);
+	}
+
+	private async fetchExecutionDetail(
+		executionId: string,
+		fallbackStatus: string,
+		options: { allowMissingDetail: boolean },
+	): Promise<{
+		result: SettledExecutionResult & { workflowId: string };
+		parseError: string | null;
+	}> {
+		const detailRes = await this.fetch(`rest/executions/${executionId}`);
+		if (options.allowMissingDetail && detailRes.status() === 404) {
+			return {
+				result: {
+					executionId,
+					workflowId: '',
+					status: fallbackStatus,
+					finished: false,
+					runData: {},
+					error: null,
+				},
+				parseError: null,
+			};
 		}
 
-		const detailRes = await this.fetch(`rest/executions/${settledId}`);
 		const { body: detailBody, text: detailText } = await parseJsonBody(detailRes);
 		if (!detailRes.ok()) {
 			throw new Error(
-				`GET rest/executions/${settledId} failed (${detailRes.status()}): ${detailText.slice(0, 400)}`,
+				`GET rest/executions/${executionId} failed (${detailRes.status()}): ${detailText.slice(0, 400)}`,
 			);
 		}
 
 		const detail = unwrapData(detailBody);
 		const finished = Boolean(detail.finished);
-		const status = typeof detail.status === 'string' ? detail.status : '';
-		if (!finished || status !== 'success') {
-			throw new Error(
-				`readExecution: execution ${settledId} is not a finished success (finished=${String(finished)}, status=${status})`,
-			);
+		const status = typeof detail.status === 'string' ? detail.status : fallbackStatus;
+
+		let parsedData: unknown = null;
+		let parseError: string | null = null;
+		if (typeof detail.data === 'string') {
+			if (detail.data.trim().length > 0) {
+				try {
+					parsedData = flatted.parse(detail.data);
+				} catch (error: unknown) {
+					parseError = error instanceof Error ? error.message : String(error);
+				}
+			}
+		} else {
+			parsedData = detail.data;
 		}
 
-		const parsedData: unknown =
-			typeof detail.data === 'string' ? flatted.parse(detail.data) : detail.data;
 		const resultData =
 			isRecord(parsedData) && isRecord(parsedData.resultData) ? parsedData.resultData : null;
-		const runData = resultData && isRecord(resultData.runData) ? resultData.runData : null;
-		if (!runData || Object.keys(runData).length === 0) {
-			throw new Error(`readExecution: execution ${settledId} has no runData`);
-		}
+		const runData = resultData && isRecord(resultData.runData) ? resultData.runData : {};
 
 		return {
-			executionId: settledId,
-			status,
-			finished,
-			runData,
+			result: {
+				executionId: toIdString(detail.id) || executionId,
+				workflowId: toIdString(detail.workflowId),
+				status,
+				finished,
+				runData,
+				error: resultData?.error ?? null,
+			},
+			parseError,
 		};
 	}
 
-	/** Write binary data in one node and read it in a later node. */
-	async roundTripBinary(): Promise<BinaryRoundTripResult> {
+	/** Read the latest settled execution (success or failure) for `workflowId` via REST API. */
+	async readSettledExecution(
+		workflowId: string,
+		options: ReadExecutionOptions = {},
+	): Promise<SettledExecutionResult> {
+		const [{ executionId, status }] = await this.waitForSettledExecutions(
+			workflowId,
+			1,
+			options,
+			'readSettledExecution',
+		);
+		const { result } = await this.fetchExecutionDetail(executionId, status, {
+			allowMissingDetail: status !== 'success',
+		});
+		return {
+			executionId: result.executionId,
+			status: result.status,
+			finished: result.finished,
+			runData: result.runData,
+			error: result.error,
+		};
+	}
+
+	/** Read the finished execution for `workflowId` back via REST API. */
+	async readExecution(
+		workflowId: string,
+		options: ReadExecutionOptions = {},
+	): Promise<ReadExecutionResult> {
+		const [{ executionId, status }] = await this.waitForSettledExecutions(
+			workflowId,
+			1,
+			options,
+			'readExecution',
+		);
+		if (status !== 'success') {
+			throw new Error(
+				`readExecution: execution ${executionId} for workflow ${workflowId} finished with status "${status}"`,
+			);
+		}
+
+		const { result: settled, parseError } = await this.fetchExecutionDetail(executionId, status, {
+			allowMissingDetail: false,
+		});
+		if (!settled.finished || settled.status !== 'success') {
+			throw new Error(
+				`readExecution: execution ${settled.executionId} for workflow ${workflowId} is not a finished success (finished=${String(settled.finished)}, status=${settled.status})`,
+			);
+		}
+		if (parseError) {
+			throw new Error(
+				`readExecution: failed to parse execution ${settled.executionId} data: ${parseError}`,
+			);
+		}
+		if (Object.keys(settled.runData).length === 0) {
+			throw new Error(`readExecution: execution ${settled.executionId} has no runData`);
+		}
+
+		return {
+			executionId: settled.executionId,
+			status: settled.status,
+			finished: settled.finished,
+			runData: settled.runData,
+		};
+	}
+
+	/** Wait for `expectedCount` successful executions for `workflowId` and read their details. */
+	async readExecutions(
+		workflowId: string,
+		expectedCount = 1,
+		timeoutMs = 30_000,
+	): Promise<ReadExecutionResult[]> {
+		const settled = await this.waitForSettledExecutions(
+			workflowId,
+			expectedCount,
+			{ timeoutMs, failOnNonSuccess: true },
+			'readExecutions',
+		);
+
+		const summaries: ReadExecutionResult[] = [];
+		for (const { executionId, status } of settled) {
+			const { result, parseError } = await this.fetchExecutionDetail(executionId, status, {
+				allowMissingDetail: false,
+			});
+			if (parseError) {
+				throw new Error(
+					`readExecutions: failed to parse execution ${executionId} data: ${parseError}`,
+				);
+			}
+			summaries.push({
+				executionId: result.executionId,
+				status: result.status,
+				finished: result.finished,
+				runData: result.runData,
+			});
+		}
+
+		return summaries;
+	}
+
+	async readExecutionById(executionId: string): Promise<ExecutionDetail> {
+		const { result, parseError } = await this.fetchExecutionDetail(executionId, '', {
+			allowMissingDetail: false,
+		});
+		if (parseError) {
+			throw new Error(
+				`readExecutionById: failed to parse execution ${executionId} data: ${parseError}`,
+			);
+		}
+		return {
+			executionId: result.executionId,
+			workflowId: result.workflowId,
+			status: result.status,
+			finished: result.finished,
+			runData: result.runData,
+		};
+	}
+
+	async createBinaryRoundTripWorkflow(): Promise<BinaryRoundTripWorkflow> {
 		const token = nanoid(10);
-		const payload = `binary-probe-${token}`;
+		const payload = `${this.echoPrefix}-binary-${token}`;
 		const expectedExtracted = `${payload}:written`;
 		const webhookId = nanoid(12);
-		const webhookPath = `probe-binary-${nanoid(8).toLowerCase()}`;
+		const webhookPath = `${this.echoPrefix}-binary-${nanoid(8).toLowerCase()}`;
 
 		const { id: workflowId, versionId } = await this.createWorkflow({
-			name: `Deployment Probe Binary (${token})`,
+			name: `Probe Binary (${token})`,
 			active: false,
 			nodes: [
 				{
@@ -752,6 +1197,13 @@ export class DeploymentProbe {
 		});
 
 		await this.activateWorkflow(workflowId, versionId);
+		return { workflowId, webhookPath, payload, expectedExtracted };
+	}
+
+	/** Write binary data in one node and read it in a later node. */
+	async roundTripBinary(): Promise<BinaryRoundTripResult> {
+		const { workflowId, webhookPath, payload, expectedExtracted } =
+			await this.createBinaryRoundTripWorkflow();
 
 		const response = await this.triggerWebhook(webhookPath, {
 			method: 'POST',
@@ -774,6 +1226,48 @@ export class DeploymentProbe {
 			payload,
 			extracted: expectedExtracted,
 		};
+	}
+
+	async downloadBinaryData(binaryDataId: string): Promise<string> {
+		const params = new URLSearchParams({ id: binaryDataId, action: 'download' });
+		const response = await this.fetch(`rest/binary-data?${params.toString()}`);
+		const text = await response.text();
+		if (!response.ok()) {
+			throw new Error(
+				`GET rest/binary-data failed (${response.status()}) for id "${binaryDataId}": ${text.slice(0, 400)}`,
+			);
+		}
+		return text;
+	}
+
+	async waitForClusterInstances(
+		predicate: (info: ClusterInfoResponse) => boolean,
+		timeoutMs = 60_000,
+	): Promise<ClusterInfoResponse> {
+		const deadline = Date.now() + timeoutMs;
+		let lastInfo: ClusterInfoResponse | undefined;
+
+		while (Date.now() < deadline) {
+			const response = await this.fetch('rest/instance-registry');
+			const { body, text } = await parseJsonBody(response);
+			if (!response.ok()) {
+				throw new Error(
+					`GET rest/instance-registry failed (${response.status()}): ${text.slice(0, 400)}`,
+				);
+			}
+			const data = unwrapData(body);
+			if (Array.isArray(data.instances)) {
+				lastInfo = data as unknown as ClusterInfoResponse;
+				if (predicate(lastInfo)) {
+					return lastInfo;
+				}
+			}
+			await sleep(500);
+		}
+
+		throw new Error(
+			`Cluster registry did not satisfy expected topology within ${timeoutMs}ms. Last response: ${JSON.stringify(lastInfo)}`,
+		);
 	}
 }
 

@@ -2,7 +2,10 @@ import { expect, type Locator, type Page, type Response } from '@playwright/test
 
 import { BasePage } from './BasePage';
 import { hoverToReveal } from '../utils/retry-utils';
+import { AgentChatEmptyState } from './components/agent-chat-empty-state';
+import { AgentChatTranscript } from './components/agent-chat-transcript';
 import { CredentialModal } from './components/CredentialModal';
+import { ExecutionPreviewDialog } from './components/execution-preview-dialog';
 import { InstanceAiSidebar } from './components/InstanceAiSidebar';
 import { InstanceAiWorkflowSetup } from './components/InstanceAiWorkflowSetup';
 
@@ -10,6 +13,9 @@ export class InstanceAiPage extends BasePage {
 	readonly sidebar: InstanceAiSidebar;
 	readonly workflowSetup: InstanceAiWorkflowSetup;
 	readonly credentialModal: CredentialModal;
+	readonly executionPreviewDialog: ExecutionPreviewDialog;
+	readonly agentChatEmptyState: AgentChatEmptyState;
+	readonly agentChatTranscript: AgentChatTranscript;
 
 	constructor(page: Page) {
 		super(page);
@@ -18,6 +24,13 @@ export class InstanceAiPage extends BasePage {
 			page.getByTestId('instance-ai-workflow-setup'),
 		);
 		this.credentialModal = CredentialModal.fromPage(page);
+		this.executionPreviewDialog = new ExecutionPreviewDialog(page);
+		this.agentChatEmptyState = new AgentChatEmptyState(
+			page.locator('[data-testid="agent-n8n-chat-empty-state"]'),
+		);
+		this.agentChatTranscript = new AgentChatTranscript(
+			page.getByRole('region', { name: 'Messages', exact: true }),
+		);
 	}
 
 	private get container(): Locator {
@@ -101,6 +114,11 @@ export class InstanceAiPage extends BasePage {
 
 	async gotoThread(threadId: string): Promise<void> {
 		await this.page.goto(`/assistant/${threadId}`);
+	}
+
+	async gotoAgentChat(agentId: string, threadId?: string): Promise<void> {
+		const path = `/assistant/agents/${agentId}`;
+		await this.page.goto(threadId ? `${path}/${threadId}` : path);
 	}
 
 	/** Thread id of the conversation currently open, read from the URL. */
@@ -198,6 +216,16 @@ export class InstanceAiPage extends BasePage {
 
 	getAssistantMessageText(text: string | RegExp): Locator {
 		return this.getAssistantMessages().getByText(text);
+	}
+
+	/**
+	 * Text in the answer of an assistant message. When a run ends, the thinking step
+	 * label can show the same text while it fades out, so this locator skips that label.
+	 */
+	getAssistantAnswerText(text: string | RegExp): Locator {
+		return this.getAssistantMessageText(text).and(
+			this.container.locator(':not([data-test-id="ai-thinking-step-label"])'),
+		);
 	}
 
 	/**
@@ -381,6 +409,10 @@ export class InstanceAiPage extends BasePage {
 
 	getPreviewCanvasNodes(): Locator {
 		return this.getPreviewCanvas().locator('[data-test-id="canvas-node"]');
+	}
+
+	getPreviewCanvasStickies(): Locator {
+		return this.getPreviewCanvas().getByTestId('sticky');
 	}
 
 	getPreviewRunningNodes(): Locator {
@@ -624,6 +656,19 @@ export class InstanceAiPage extends BasePage {
 	 */
 	getPreviewNdvOutputPanel(): Locator {
 		return this.page.getByRole('dialog').getByTestId('output-panel');
+	}
+
+	// ── Executions ────────────────────────────────────────────────────────────────
+
+	getExecutionsMenuButton(): Locator {
+		return this.getPreviewCanvas().getByTestId('workflow-executions-menu-button');
+	}
+
+	/** The menu content is teleported to the body, outside the artifact. */
+	getExecutionsMenuItems(): Locator {
+		return this.page
+			.getByTestId('workflow-executions-menu')
+			.getByTestId('workflow-executions-menu-item');
 	}
 
 	// ── Artifacts ─────────────────────────────────────────────────────
