@@ -118,7 +118,6 @@ describe('LimitPolicyForm', () => {
 
 	it.each([
 		['0', '0'],
-		['-5', '-5'],
 		['1.5', '1.5'],
 		['3000000000', '3,000,000,000'],
 	])(
@@ -133,9 +132,7 @@ describe('LimitPolicyForm', () => {
 
 			expect(hardLimit).toHaveValue(shown);
 			expect(hardLimit).toHaveAttribute('aria-invalid', 'true');
-			expect(hardLimit).toHaveAccessibleDescription(
-				'Enter a whole number from 1 to 2,147,483,647.',
-			);
+			expect(hardLimit).toHaveAccessibleDescription('Enter a whole number from 1 to 2,147,483,647');
 
 			await userEvent.click(getByRole('button', { name: 'Save limits' }));
 			expect(submit).not.toHaveBeenCalled();

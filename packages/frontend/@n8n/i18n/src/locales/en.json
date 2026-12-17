@@ -9248,7 +9248,7 @@
 	"executionLimits.limitFields.period.month": "Monthly",
 	"executionLimits.limitFields.hardLimit.title": "Hard limit",
 	"executionLimits.limitFields.hardLimit.description": "Workflows pause once they reach it.",
-	"executionLimits.limitFields.hardLimit.invalid": "Enter a whole number from 1 to {max}.",
+	"executionLimits.limitFields.hardLimit.invalid": "Enter a whole number from 1 to {max}",
 	"executionLimits.limitFields.hardLimit.remove": "Remove limit",
 	"executionLimits.limitFields.hardLimit.suffix.day": "per day",
 	"executionLimits.limitFields.hardLimit.suffix.week": "per week",

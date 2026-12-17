@@ -35,20 +35,16 @@ const fields = useTemplateRef('fields');
 const draft = shallowRef<T>(props.value);
 const hasPendingEdit = ref(false);
 const isSaving = ref(false);
-const hardLimitError = computed(() => {
-	const { maxExecutions } = draft.value;
-	if (
-		maxExecutions === null ||
-		executionLimitMaxExecutionsSchema.safeParse(maxExecutions).success
-	) {
-		return undefined;
-	}
-	return i18n.baseText('executionLimits.limitFields.hardLimit.invalid', {
-		interpolate: {
-			max: new Intl.NumberFormat(i18n.locale).format(EXECUTION_LIMIT_MAX_EXECUTIONS_CEILING),
-		},
-	});
+const invalidHardLimitMessage = i18n.baseText('executionLimits.limitFields.hardLimit.invalid', {
+	interpolate: {
+		max: new Intl.NumberFormat(i18n.locale).format(EXECUTION_LIMIT_MAX_EXECUTIONS_CEILING),
+	},
 });
+const hardLimitError = computed(() =>
+	executionLimitMaxExecutionsSchema.nullable().safeParse(draft.value.maxExecutions).success
+		? undefined
+		: invalidHardLimitMessage,
+);
 const fieldErrors = computed<Partial<Record<keyof T, string>>>(() =>
 	hardLimitError.value ? { ...props.errors, maxExecutions: hardLimitError.value } : props.errors,
 );
