@@ -3952,7 +3952,7 @@
 	"projects.move.republishFailed.folder.message": "n8n couldn't republish these workflows after the move, so they're now unpublished:",
 	"projects.move.republishFailed.folder.item": "'{name}': {reason}",
 	"workflowReviews.transfer.unpublish.workflow": "Its published version needs an approved review in {project}.",
-	"workflowReviews.transfer.unpublish.folder": "Its published version needs an approved review in {project}. | Their published versions need an approved review in {project}.",
+	"workflowReviews.transfer.unpublish.folder": "One published version needs an approved review in {project}. | Their published versions need an approved review in {project}.",
 	"workflowReviews.transfer.unpublished.workflow.message": "{project} requires an approved review to publish '{name}', so the move unpublished it.",
 	"workflowReviews.transfer.unpublished.folder.message": "{project} requires an approved review to publish {names}, so the move unpublished it. | {project} requires an approved review to publish these workflows, so the move unpublished them: {names}.",
 	"typeAvailabilityPolicies.restrictedNodes.title": "An administrator blocked these nodes:",

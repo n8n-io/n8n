@@ -215,7 +215,7 @@ describe('TransferPolicyWarning', () => {
 				'folder',
 				previewOf({ workflowsToUnpublish: [flagged] }),
 				'Moving will unpublish 1 workflow',
-				'Its published version needs an approved review in Marketing.',
+				'One published version needs an approved review in Marketing.',
 			],
 			[
 				'folder with two workflows',
@@ -249,6 +249,20 @@ describe('TransferPolicyWarning', () => {
 			expect(getByTestId(TITLE)).toHaveTextContent('Moving will unpublish 3 workflows');
 			expect(getByTestId(WARNING)).toHaveTextContent(
 				"Marketing doesn't allow some nodes or credentials their published versions use. Their published versions need an approved review in Marketing.",
+			);
+		});
+
+		it('says which version needs a review when a folder has one review and one policy unpublish', () => {
+			const { getByTestId } = renderComponent({
+				props: {
+					resourceType: 'folder',
+					preview: previewOf({ workflowsToUnpublish: [flagged, { id: 'wf-2', name: 'Weekly' }] }),
+				},
+			});
+
+			expect(getByTestId(TITLE)).toHaveTextContent('Moving will unpublish 2 workflows');
+			expect(getByTestId(WARNING)).toHaveTextContent(
+				"Marketing doesn't allow some nodes or credentials their published versions use. One published version needs an approved review in Marketing.",
 			);
 		});
 
