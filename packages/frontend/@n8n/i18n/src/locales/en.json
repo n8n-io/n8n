@@ -11551,7 +11551,7 @@
 	"agentQuality.models.retryLabel": "Retry {model}",
 	"agentQuality.models.applied": "Applied to the draft. It goes live when you publish.",
 	"agentQuality.models.keepCurrent": "Keep current",
-	"agentQuality.models.keepCurrentLabel": "Keep the current model instead of {model}",
+	"agentQuality.models.keepCurrentLabel": "Keep current instead of {model}",
 	"agentQuality.decision.published": "Published from Quality · {user} · {date}",
 	"agentQuality.decision.undone": "Undone · {user} · {date}",
 	"agentQuality.decision.dismissed": "Dismissed · {user} · {date}",

@@ -4,7 +4,7 @@ import { ref } from 'vue';
 
 import { createComponentRenderer } from '@/__tests__/render';
 
-import AgentChatExampleButton from '../AgentChatExampleButton.vue';
+import AgentChatExampleButton from '@/features/agents/components/quality/AgentChatExampleButton.vue';
 
 const flag = ref(true);
 const canUpdate = ref(true);

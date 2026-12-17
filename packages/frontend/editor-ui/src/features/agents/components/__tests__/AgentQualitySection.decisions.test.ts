@@ -9,7 +9,7 @@ import { mockedStore } from '@/__tests__/utils';
 import { convertToDisplayDate } from '@/app/utils/formatters/dateFormatter';
 import { useAgentQualityDecisionsStore } from '@/features/agents/agentQualityDecisions.store';
 
-import AgentQualitySection from '../AgentQualitySection.vue';
+import AgentQualitySection from '@/features/agents/components/AgentQualitySection.vue';
 
 const NOW_KEY = 'openai/gpt@c1';
 const TRIED_KEY = 'openrouter/nova@c2';

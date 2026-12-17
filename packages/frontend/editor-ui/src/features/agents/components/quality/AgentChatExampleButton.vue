@@ -68,12 +68,20 @@ async function toggle() {
 </template>
 
 <style module lang="scss">
-// A quiet outline icon. It gets the text colour when the chat is an example, never a fill.
+// Quiet when off. An example gets a dark disc, as the thumbs up in Sessions, so the state does not
+// depend on colour only.
 .button {
-	color: var(--text-color--subtle);
+	--button--color: var(--text-color--subtle);
 }
 
 .active {
-	color: var(--text-color);
+	--button--color: var(--text-color--inverse);
+	--button--color--background: var(--background--inverse);
+	border-radius: var(--radius--full);
+
+	&:hover:not(:disabled) {
+		--button--color: var(--text-color--inverse);
+		--button--color--background: var(--background--inverse);
+	}
 }
 </style>
