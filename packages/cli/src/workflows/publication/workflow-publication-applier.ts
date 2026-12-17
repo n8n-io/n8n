@@ -31,12 +31,15 @@ import {
 	formatNodeFailures,
 } from '@/workflows/publication/format-node-failures';
 import { healNodeIds } from '@/workflows/publication/heal-node-ids';
-import { PublicationLifecycleHooks } from '@/workflows/publication/publication-lifecycle-hooks';
+import {
+	isUserRequested,
+	PublicationLifecycleHooks,
+} from '@/workflows/publication/publication-lifecycle-hooks';
 import type {
 	PublicationResult,
 	TriggerPublicationStatus,
 } from '@/workflows/publication/publication-result';
-import { computeTriggerDiff, type TriggerDiff } from '@/workflows/publication/trigger-diff';
+import { computeTriggerDiff } from '@/workflows/publication/trigger-diff';
 import { TriggerNodeIdTooLongError } from '@/workflows/publication/trigger-node-id-too-long.error';
 import {
 	isTriggerLikeNodeType,
@@ -64,7 +67,7 @@ type PartitionedVersion = { runnable: WorkflowTriggerVersion; unresolvable: Unre
  * e.g. the n8n Trigger's "Instance Started" event fires exactly for the
  * leader's startup pass. Records from before the `reason` column existed
  * default to `publish` at the DB level, i.e. today's `update` behavior.
- * A first publication overrides `publish` or `transfer` → `activate`; see
+ * A first publication overrides `publish` → `activate`; see
  * {@link WorkflowPublicationApplier.resolveActivationMode}.
  */
 const ACTIVATION_MODE_BY_REASON: Record<WorkflowPublicationReason, WorkflowActivateMode> = {
@@ -74,22 +77,6 @@ const ACTIVATION_MODE_BY_REASON: Record<WorkflowPublicationReason, WorkflowActiv
 	[WorkflowPublicationReason.Reconcile]: 'update',
 	[WorkflowPublicationReason.Transfer]: 'update',
 };
-
-/** Whether a user asked for the publication; records from before the `reason` column count as `publish`. */
-function isUserIntent(record: WorkflowPublicationOutbox): boolean {
-	const reason = record.reason ?? WorkflowPublicationReason.Publish;
-	return (
-		reason === WorkflowPublicationReason.Publish || reason === WorkflowPublicationReason.Transfer
-	);
-}
-
-/** Removes every old trigger and adds every new one, so unchanged triggers also register again. */
-function replaceAllTriggers(oldTriggers: INode[], newTriggers: INode[]): TriggerDiff {
-	return {
-		toRemove: new Set(oldTriggers.map((node) => node.id)),
-		toAdd: new Set(newTriggers.map((node) => node.id)),
-	};
-}
 
 /**
  * Reconciles a workflow's triggers to a published version, one outbox record at
@@ -212,10 +199,9 @@ export class WorkflowPublicationApplier {
 		const triggerKinds = this.workflowTriggerActivator.getTriggerKinds(desiredTriggerNodes);
 
 		const versionChanged = oldVersion !== null && oldVersion.versionId !== newVersion.versionId;
-		const { toAdd, toRemove } =
-			record.reason === WorkflowPublicationReason.Transfer
-				? replaceAllTriggers(oldTriggerCandidates, desiredTriggerNodes)
-				: computeTriggerDiff(oldTriggerCandidates, desiredTriggerNodes, { versionChanged });
+		const { toAdd, toRemove } = computeTriggerDiff(oldTriggerCandidates, desiredTriggerNodes, {
+			versionChanged,
+		});
 
 		this.logger.debug(
 			`Calculated trigger diff for workflow publication: ${toAdd.size} to add, ${toRemove.size} to remove`,
@@ -291,7 +277,7 @@ export class WorkflowPublicationApplier {
 				const activationMode = this.resolveActivationMode(record, oldVersion);
 				// A user publication keeps the full attempt budget even when a retry note exists.
 				let retriedNodeIds = new Set<INode['id']>();
-				if (!isUserIntent(record)) {
+				if (!isUserRequested(record)) {
 					retriedNodeIds = await this.triggerStatusRepository.findRetriedTriggerNodeIds(
 						record.workflowId,
 						newVersion.versionId,
@@ -693,7 +679,7 @@ export class WorkflowPublicationApplier {
 		record: WorkflowPublicationOutbox,
 		oldVersion: WorkflowHistory | null,
 	): WorkflowActivateMode {
-		if (isUserIntent(record) && oldVersion === null) return 'activate';
+		if (isUserRequested(record) && oldVersion === null) return 'activate';
 		return ACTIVATION_MODE_BY_REASON[record.reason ?? WorkflowPublicationReason.Publish];
 	}
 
