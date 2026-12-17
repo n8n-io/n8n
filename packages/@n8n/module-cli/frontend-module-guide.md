@@ -744,6 +744,35 @@ Correct the Vue template findings by hand.
 
 The `eslint-disable` comments for `vue/*` rules work unchanged: Vize reads them.
 
+## Adding UI
+
+`vite.config.ts` calls the shared preset, `frontendModuleViteConfig()` from
+`@n8n/frontend-vite-config/module`. Only vitest reads this file, because the shell bundles a module
+from source. The preset holds three plugins. Thus a `.vue` file that renders a design-system
+component compiles in a test with no more setup:
+
+- `@vitejs/plugin-vue` compiles single-file components.
+- `unplugin-icons` gives the `~icons/lucide/*` virtual modules that `N8nIcon` uses.
+- `vite-svg-loader` gives the `custom/*.svg` icon components of design-system. Without this plugin,
+  an `.svg` import is a data-URI string. Vue then renders that string as a tag name, and jsdom
+  rejects it.
+
+Change these plugins in the preset, not in the `vite.config.ts` of one module.
+
+The CLI writes `src/__tests__/design-system-icons.test.ts`. This test renders one icon of each kind.
+If the preset loses a plugin, the test suite of the module fails. Keep this test while the module
+renders a design-system component.
+
+Put styles in a scoped `<style lang="scss">` block, and use the tokens of design-system.
+`stylelint.config.mjs` exports `frontendConfig` from `@n8n/stylelint-config/frontend`. editor-ui
+uses the same config.
+
+```sh
+pnpm turbo lint:styles --filter=@n8n/frontend-module-my-feature   # .scss, .sass and .vue files
+```
+
+Load each route component lazily. "Import-light descriptors" gives the reasons.
+
 ## Tests
 
 ```sh
@@ -753,8 +782,8 @@ pnpm --filter @n8n/frontend-module-my-feature test:dev     # watch
 
 Put each test next to its code (`my-feature.store.test.ts`). editor-ui uses the same convention.
 
-`vite.config.ts` already holds `@vitejs/plugin-vue` and the shared source aliases. A `.vue` file
-then compiles in a test with no more setup.
+The preset in `vite.config.ts` holds the Vue and icon plugins and the shared source aliases. A
+`.vue` file then compiles in a test with no more setup. "Adding UI" tells you more.
 
 `src/__tests__/setup.ts` imports the shared jsdom harness, `@n8n/vitest-config/setup/frontend`.
 That harness gives the observers, `matchMedia`, canvas, timers and the teardown guards. The file
