@@ -7,6 +7,8 @@ import type { RelatedAgentRun } from 'n8n-workflow';
 
 import { AgentRepository } from './repositories/agent.repository';
 
+type FoundAgentRun = Extract<ExecutionAgentRun, { status: 'found' }>;
+
 /** Names the agent that started an execution, for the execution page. */
 @Service()
 export class AgentRunAttributionService {
@@ -48,6 +50,45 @@ export class AgentRunAttributionService {
 				agent.projectId !== null &&
 				(await this.projectScopeService.hasScopes(user, agent.projectId, ['agent:read'])),
 		};
+	}
+
+	/**
+	 * The agent of each service account in `accountIds`, for a page of executions.
+	 * An account that belongs to no agent is not in the result. Checks each project once.
+	 * Returns an empty map when the agents module is not active.
+	 */
+	async resolveAccounts(user: User, accountIds: string[]): Promise<Map<string, FoundAgentRun>> {
+		if (accountIds.length === 0 || !this.moduleRegistry.isActive('agents')) return new Map();
+
+		const agents = await this.agentRepository.findNamesAndProjectsByIdentityIds(accountIds);
+
+		const projectIds = [
+			...new Set(agents.flatMap(({ projectId }) => (projectId === null ? [] : [projectId]))),
+		];
+		const openableProjects = new Set(
+			(
+				await Promise.all(
+					projectIds.map(async (projectId) =>
+						(await this.projectScopeService.hasScopes(user, projectId, ['agent:read']))
+							? [projectId]
+							: [],
+					),
+				)
+			).flat(),
+		);
+
+		return new Map(
+			agents.map((agent) => [
+				agent.identityId,
+				{
+					status: 'found',
+					agentId: agent.id,
+					projectId: agent.projectId,
+					name: agent.name,
+					canOpen: agent.projectId !== null && openableProjects.has(agent.projectId),
+				},
+			]),
+		);
 	}
 
 	/** The name of the person who asked the agent. None when the account is gone or has no name. */

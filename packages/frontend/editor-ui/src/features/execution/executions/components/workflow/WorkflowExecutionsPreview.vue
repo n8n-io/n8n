@@ -4,6 +4,7 @@ import WorkflowExecutionAnnotationTags from './WorkflowExecutionAnnotationTags.e
 import ExecutionPreviewHeader from './ExecutionPreviewHeader.vue';
 import ExecutionPreviewHost from './ExecutionPreviewHost.vue';
 import ExecutionRunBy from '@/features/execution/executions/components/ExecutionRunBy.vue';
+import type { ExecutionRunBy as RunBy } from '@n8n/api-types';
 import { createExecutionDataId, useExecutionDataStore } from '@/app/stores/executionData.store';
 import type { IExecutionUIData } from '@/features/execution/executions/composables/useExecutionHelpers';
 import { useExecutionHelpers } from '@/features/execution/executions/composables/useExecutionHelpers';
@@ -31,7 +32,8 @@ import { useSelfHealingStatus } from '@/features/shared/selfHealing/useSelfHeali
 import { N8nButton, N8nSpinner, N8nText } from '@n8n/design-system';
 
 const props = defineProps<{
-	execution?: ExecutionSummary;
+	/** From the execution list when it has the execution, so it can carry `runBy`. */
+	execution?: ExecutionSummary & { runBy?: RunBy };
 }>();
 
 const emit = defineEmits<{
@@ -122,9 +124,14 @@ const isAnnotationEnabled = computed(
 	() => settingsStore.isEnterpriseFeatureEnabled[EnterpriseEditionFeature.AdvancedExecutionFilters],
 );
 
-const agentRun = computed(
-	() => useExecutionDataStore(createExecutionDataId(executionId.value)).execution?.agentRun,
-);
+// The agent comes from the execution data, so it also shows for runs older than
+// the list column. A user, or the agent of a sub-execution, comes from the list.
+const runBy = computed<RunBy | undefined>(() => {
+	const agentRun = useExecutionDataStore(createExecutionDataId(executionId.value)).execution
+		?.agentRun;
+	if (agentRun) return { kind: 'agent', agent: agentRun };
+	return props.execution?.runBy;
+});
 
 const activeExecution = computed(() => {
 	return executionsStore.activeExecution as ExecutionSummary & {
@@ -200,8 +207,8 @@ async function onVote(vote: AnnotationVote | null) {
 			@stop="handleStopClick"
 			@vote="onVote"
 		>
-			<template v-if="agentRun" #statusDetails>
-				<ExecutionRunBy :agent-run="agentRun" data-test-id="execution-preview-agent-run" />
+			<template v-if="runBy" #statusDetails>
+				<ExecutionRunBy :run-by="runBy" data-test-id="execution-preview-agent-run" />
 			</template>
 			<template v-if="isAnnotationEnabled" #tags>
 				<WorkflowExecutionAnnotationTags :execution="headerExecution" />

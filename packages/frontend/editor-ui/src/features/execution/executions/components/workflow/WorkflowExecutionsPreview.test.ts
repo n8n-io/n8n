@@ -1025,12 +1025,48 @@ describe('WorkflowExecutionsPreview.vue', () => {
 			expect(getByTestId('execution-preview-agent-run')).toHaveTextContent(text);
 		});
 
-		it('shows nothing when no agent started the execution', () => {
+		it('shows nothing when no account is recorded', () => {
 			seedAgentRun(undefined);
 
-			const { queryByTestId } = renderComponent({ props: { execution: executionData } });
+			const { queryByTestId } = renderComponent({
+				props: { execution: { ...executionData, mode: 'webhook' } },
+			});
 
 			expect(queryByTestId('execution-preview-agent-run')).not.toBeInTheDocument();
+		});
+
+		it('shows the user from the execution list when no agent started the execution', () => {
+			seedAgentRun(undefined);
+
+			const { getByTestId } = renderComponent({
+				props: {
+					execution: {
+						...executionData,
+						runBy: { kind: 'user', firstName: 'Ada', lastName: 'Lovelace' },
+					},
+				},
+			});
+
+			expect(getByTestId('execution-preview-agent-run')).toHaveTextContent(
+				'Started by Ada Lovelace',
+			);
+		});
+
+		it('prefers the agent from the execution data over the list entry', () => {
+			seedAgentRun({ status: 'deleted' });
+
+			const { getByTestId } = renderComponent({
+				props: {
+					execution: {
+						...executionData,
+						runBy: { kind: 'user', firstName: 'Ada', lastName: 'Lovelace' },
+					},
+				},
+			});
+
+			expect(getByTestId('execution-preview-agent-run')).toHaveTextContent(
+				'Started by a deleted agent',
+			);
 		});
 	});
 });
