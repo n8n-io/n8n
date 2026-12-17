@@ -71,15 +71,20 @@ const groupLabel = computed(() => {
 
 .step {
 	position: relative;
-	margin-left: calc(var(--spacing--md) + var(--spacing--3xs) - var(--spacing--4xs));
+	margin-inline-start: calc(var(--spacing--md) + var(--spacing--3xs) - var(--spacing--4xs));
 	padding-block: calc((var(--height--md) - 1lh) / 2);
 
 	&::before,
 	&::after {
 		content: '';
 		position: absolute;
-		left: calc(-0.5 * var(--spacing--md) - var(--spacing--3xs));
+		inset-inline-start: calc(-0.5 * var(--spacing--md) - var(--spacing--3xs));
 		transform: translateX(-50%);
+	}
+
+	&:dir(rtl)::before,
+	&:dir(rtl)::after {
+		transform: translateX(50%);
 	}
 
 	&::before {
