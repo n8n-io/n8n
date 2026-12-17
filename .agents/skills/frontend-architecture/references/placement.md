@@ -38,17 +38,20 @@ Read this when you create a file and its place is not clear.
      `@n8n/design-system` for pure UI.
 
 Choose the place of a new file by its users now. Move existing code only as
-SKILL.md section 5 says. Do not share code in advance. Two copies of a small function are better than a shared file with one
+"Imports between features" below says. Do not share code in advance. Two copies of a small function are better than a shared file with one
 user.
 
 Do not add new shared helpers to `editor-ui/src/app`. It is the shell.
 
-## A component folder
+## A component file or a component folder
 
-In editor-ui, give each new component its own folder. The folder holds the
-component, its test, and the files that only it uses: a composable, utils,
-or child components. Do not move an old component into a folder (see "Next
-to an old file").
+Put a new component next to its siblings, in the layout that the folder
+already uses. Most editor-ui components are flat files today. Do not move
+an old component into a folder.
+
+Give a new component its own folder only when it brings files that only it
+uses: a composable, utils, or child components. The folder holds the
+component, its test and those files.
 
 ```txt
 components/SkillFilters/
@@ -70,7 +73,7 @@ components/SkillFilters/
 
 When you add code to a large old file, do not move the old file into a new
 folder. A move changes each importer and hides the real diff. Put the new
-files in a folder next to it:
+files next to it, in a folder when there is more than one:
 
 ```txt
 views/
@@ -82,9 +85,9 @@ views/
       useExternalUpdateNotice.test.ts
 ```
 
-If the old component already has its own folder, put the folder of the new
-component in its `components/` folder:
-`WorkflowSettings/components/ErrorEmailSetting/ErrorEmailSetting.vue`.
+If the old component already has its own folder, put the new component in
+its `components/` folder:
+`WorkflowSettings/components/ErrorEmailSetting.vue`.
 
 ## A feature folder in editor-ui
 
@@ -98,3 +101,23 @@ features/<area>/<feature>/
   composables/                # composables that several components use
   views/
 ```
+
+## Imports between features
+
+In `editor-ui/src/features` (a feature is a folder at
+`features/<area>/<feature>`):
+
+- You can import a store, an API file, a type or a domain composable of a
+  different feature. Prefer these to its components and internal helpers.
+- When you reuse a component of a different feature, import it. Do not move
+  it to `features/shared/` unless the user asks, or your task changes that
+  component anyway.
+- If feature A imports feature B, new code in B does not import A.
+- Shared code never imports a feature.
+
+In a frontend module (`packages/modules/<name>/frontend`):
+
+- A module never imports `@/…` or another module. It cannot use
+  `features/shared/`.
+- Code that a module and editor-ui both need goes to a shared package, such
+  as `@n8n/composables`, `@n8n/stores` or `@n8n/design-system`.

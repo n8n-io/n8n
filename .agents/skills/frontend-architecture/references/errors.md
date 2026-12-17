@@ -23,11 +23,12 @@ component calls a store action directly, the component decides.
   not show a second toast. If it shows no toast, the caller shows the failure,
   also when it returns `false`.
 - `console.error(error)` goes to Sentry when Sentry is on:
-  `app/plugins/sentry.ts` captures the `error` level, and its `beforeSend`
-  drops some network errors. Do not add a second `captureException` for the
-  same error.
+  `app/plugins/sentry.ts` captures the `error` level. Do not add a second
+  `captureException` for the same error. Sentry drops the second event as a
+  duplicate, so its tags never arrive.
 - Do not use `handleError` from `app/composables/useErrorHandler.ts` in new
-  code. It calls `console.error` and `captureException`, so Sentry gets the
-  error two times. Use `useToast().showError` and one `console.error`.
+  code. It calls `console.error` and then `captureException` with tags, and
+  the tagged event is the one that Sentry drops. Use
+  `useToast().showError` and one `console.error`.
 - Reset the loading flag in `finally`.
 - Do not show an error from a late response when the input changed.
