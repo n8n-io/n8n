@@ -6,6 +6,7 @@
   "main": "index.ts",
   "scripts": {
     "stack": "tsx ./n8n-start-stack.ts",
+    "stack:prepare": "tsx ./prepare-stack-templates.ts",
     "stack:help": "tsx ./n8n-start-stack.ts --help",
     "stack:sqlite": "TESTCONTAINERS_REUSE_ENABLE=true npm run stack",
     "stack:postgres": "TESTCONTAINERS_REUSE_ENABLE=true npm run stack -- --postgres",
@@ -43,7 +44,7 @@
     "@testcontainers/postgresql": "catalog:",
     "@testcontainers/redis": "catalog:",
     "get-port": "^7.1.0",
-    "ioredis": "5.3.2",
+    "ioredis": "catalog:",
     "mockserver-client": "^5.15.0",
     "kafkajs": "catalog:",
     "testcontainers": "catalog:",

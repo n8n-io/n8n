@@ -1,6 +1,6 @@
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
-import type { z } from 'zod';
+import type { z } from 'zod/v4';
 
 interface ParseInput<T> {
 	schema: z.ZodType<T>;

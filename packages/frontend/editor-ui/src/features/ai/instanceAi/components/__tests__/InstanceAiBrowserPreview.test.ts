@@ -5,14 +5,16 @@ import { defineComponent, h, reactive } from 'vue';
 import type { RouteLocationRaw } from 'vue-router';
 
 import { createComponentRenderer } from '@/__tests__/render';
-import { VIEWS } from '@/app/constants';
+import { VIEWS } from '@n8n/frontend-constants/views';
 import { CLOUD_BROWSER_LOGIN_TO_SAVE_TIMEOUT } from '@/app/constants/durations';
 import { convertToDisplayDate } from '@/app/utils/formatters/dateFormatter';
 
 import type { CloudBrowserLiveView } from '../../composables/useCloudBrowserLiveViews';
 import {
+	CloudBrowserControlKey,
 	CloudBrowserLiveViewRefreshKey,
 	CloudBrowserLiveViewsKey,
+	threadCloudBrowserControl,
 } from '../../composables/useCloudBrowserLiveViews';
 import {
 	fetchCloudBrowserLoginToSave,
@@ -30,7 +32,6 @@ vi.mock('../../instanceAi.api', () => ({
 	postCloudBrowserTakeOver: vi.fn(),
 	postCloudBrowserReturnControl: vi.fn(),
 }));
-vi.mock('../../instanceAi.store', () => ({ useThread: () => ({ id: 'thread-1' }) }));
 vi.mock('@n8n/composables/useToast', () => ({
 	useToast: () => ({ showError, showMessage }),
 }));
@@ -92,6 +93,7 @@ const RouterLinkStub = defineComponent({
 function render(
 	view: CloudBrowserLiveView | undefined,
 	props: { userAction?: { reason: string; isLoginRequest?: boolean } } = {},
+	{ withControl = true }: { withControl?: boolean } = {},
 ) {
 	const liveViews = reactive(new Map<string, CloudBrowserLiveView>());
 	if (view) liveViews.set('task-1', view);
@@ -103,6 +105,9 @@ function render(
 			provide: {
 				[CloudBrowserLiveViewsKey as symbol]: liveViews,
 				[CloudBrowserLiveViewRefreshKey as symbol]: refreshLiveView,
+				...(withControl && {
+					[CloudBrowserControlKey as symbol]: threadCloudBrowserControl(() => 'thread-1'),
+				}),
 			},
 		},
 	});
@@ -206,6 +211,25 @@ describe('InstanceAiBrowserPreview', () => {
 			expect(banner).toHaveTextContent('Log in to the shop, please');
 			expect(getByTestId('instance-ai-browser-preview-overlay')).toHaveClass('overlayVisible');
 			expect(queryByTestId('instance-ai-browser-preview-done')).not.toBeInTheDocument();
+		});
+
+		it('offers no take over where the view gives no control of the browser', () => {
+			const { getByTestId, queryByTestId } = render(live, {}, { withControl: false });
+
+			expect(getByTestId('instance-ai-browser-preview-frame')).toHaveClass('viewOnly');
+			expect(queryByTestId('instance-ai-browser-preview-overlay')).not.toBeInTheDocument();
+		});
+
+		it('stays read-only without control of the browser when the user took over elsewhere', () => {
+			const { getByTestId, queryByTestId } = render(
+				{ ...live, userHasTakenOver: true },
+				{},
+				{ withControl: false },
+			);
+
+			expect(getByTestId('instance-ai-browser-preview-frame')).toHaveClass('viewOnly');
+			expect(queryByTestId('instance-ai-browser-preview-done')).not.toBeInTheDocument();
+			expect(queryByTestId('instance-ai-browser-preview-banner')).not.toBeInTheDocument();
 		});
 	});
 
@@ -323,6 +347,7 @@ describe('InstanceAiBrowserPreview', () => {
 		it('returns control without a note dialog after the agent asked', async () => {
 			const { getByTestId, queryByTestId, refreshLiveView } = render(live, { userAction });
 			await fireEvent.click(getByTestId('instance-ai-browser-preview-take-over'));
+			await flushPromises();
 
 			await fireEvent.click(getByTestId('instance-ai-browser-preview-done'));
 			await flushPromises();

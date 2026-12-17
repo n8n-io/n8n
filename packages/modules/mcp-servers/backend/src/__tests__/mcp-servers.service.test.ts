@@ -1,17 +1,19 @@
 import type { EventService, ProjectScopeService } from '@n8n/backend-services';
-import type { OperationContext, TransactionRunner } from '@n8n/db';
 import { BadRequestError, NotFoundError } from '@n8n/errors';
 import { mock } from 'vitest-mock-extended';
 
-import type { McpServer } from '../database/entities/mcp-server.entity';
+import type {
+	McpServerRecord,
+	McpServerRepository,
+} from '../database/repositories/mcp-server.repository';
 import type { McpServerBlockRepository } from '../database/repositories/mcp-server-block.repository';
 import type { McpServerConnectionRepository } from '../database/repositories/mcp-server-connection.repository';
 import type { McpServerToolRepository } from '../database/repositories/mcp-server-tool.repository';
-import type { McpServerRepository } from '../database/repositories/mcp-server.repository';
 import { McpServerNotFoundError } from '../errors/mcp-server-not-found.error';
 import { McpServerUrlReservedError } from '../errors/mcp-server-url-reserved.error';
 import { McpServerUrlTakenError } from '../errors/mcp-server-url-taken.error';
 import type { RefreshTokenPort } from '../ports/refresh-token.port';
+import type { McpServerDraftsService } from '../services/mcp-server-drafts.service';
 import type { McpServerProtectedResource } from '../services/mcp-server-protected-resource.service';
 import { McpServersService } from '../services/mcp-servers.service';
 
@@ -19,13 +21,18 @@ const PROJECT_ID = 'project-1';
 const SERVER_ID = '0190a8d6-4a2e-7000-8000-000000000001';
 const ACTOR = { userId: 'user-1', source: 'ui' as const };
 const NOW = new Date('2026-12-04T12:00:00.000Z');
+const VERSION_ID = '0190a8d6-4a2e-7000-8000-0000000000f1';
 
-function serverRow(overrides: Partial<McpServer> = {}): McpServer {
-	return mock<McpServer>({
+function serverRow(overrides: Partial<McpServerRecord> = {}): McpServerRecord {
+	return mock<McpServerRecord>({
 		id: SERVER_ID,
+		versionId: VERSION_ID,
+		draftVersionId: VERSION_ID,
 		projectId: PROJECT_ID,
 		name: 'Sales tools',
 		slug: 'sales-tools',
+		publishedSlug: 'sales-tools',
+		pointer: 'draft',
 		description: 'Old description',
 		createdById: 'user-1',
 		createdAt: new Date('2026-12-04T11:00:00.000Z'),
@@ -44,12 +51,21 @@ function setup() {
 	const events = mock<EventService>();
 	const resources = mock<McpServerProtectedResource>();
 	const refreshTokens = mock<RefreshTokenPort>();
-	const txRunner = mock<TransactionRunner>();
+	const drafts = mock<McpServerDraftsService>();
 
-	txRunner.run.mockImplementation(
-		async <T>(ctx: OperationContext, fn: (ctx: OperationContext) => Promise<T>) => await fn(ctx),
-	);
+	servers.findInProject.mockResolvedValue(serverRow());
+	// Each save writes the changes to a new draft and publishes it.
+	drafts.save.mockImplementation(async (_projectId, _serverId, { changes = {} }, apply) => ({
+		server: serverRow(changes),
+		previous: serverRow(),
+		result: apply
+			? await apply({ serverId: SERVER_ID, versionId: 'new-draft', previous: serverRow(), ctx: {} })
+			: undefined,
+	}));
 	resources.serverUrl.mockImplementation(({ slug }) => `https://n8n.test/mcp-servers/${slug}`);
+	resources.publishedUrl.mockImplementation(({ publishedSlug }) =>
+		publishedSlug === null ? null : `https://n8n.test/mcp-servers/${publishedSlug}`,
+	);
 	servers.withProjects.mockImplementation(async (rows) =>
 		rows.map((server) => ({ server, project: { name: 'Marketing', type: 'team' as const } })),
 	);
@@ -65,9 +81,9 @@ function setup() {
 		events,
 		resources,
 		refreshTokens,
-		txRunner,
+		drafts,
 	);
-	return { service, servers, tools, connections, blocks, events, refreshTokens };
+	return { service, servers, tools, connections, blocks, events, refreshTokens, drafts };
 }
 
 describe('McpServersService telemetry', () => {
@@ -80,9 +96,7 @@ describe('McpServersService telemetry', () => {
 	});
 
 	it('emits mcp-server-updated when name and/or description changes without a slug change', async () => {
-		const { service, servers, events } = setup();
-		const updated = serverRow({ name: 'Renamed', description: 'New desc' });
-		servers.update.mockResolvedValue(updated);
+		const { service, events } = setup();
 
 		await service.update(
 			PROJECT_ID,
@@ -99,11 +113,7 @@ describe('McpServersService telemetry', () => {
 	});
 
 	it('emits both mcp-server-url-changed and mcp-server-updated when one save changes URL and name', async () => {
-		const { service, servers, events } = setup();
-		const current = serverRow({ slug: 'sales-tools' });
-		const updated = serverRow({ name: 'Revenue tools', slug: 'revenue-tools' });
-		servers.findInProjectForUpdate.mockResolvedValue(current);
-		servers.changeSlug.mockResolvedValue(updated);
+		const { service, events } = setup();
 
 		await service.update(
 			PROJECT_ID,
@@ -125,9 +135,7 @@ describe('McpServersService telemetry', () => {
 	});
 
 	it('emits only mcp-server-url-changed when only the slug changes', async () => {
-		const { service, servers, events } = setup();
-		servers.findInProjectForUpdate.mockResolvedValue(serverRow({ slug: 'sales-tools' }));
-		servers.changeSlug.mockResolvedValue(serverRow({ slug: 'new-slug' }));
+		const { service, events } = setup();
 
 		await service.update(PROJECT_ID, SERVER_ID, { slug: 'new-slug' }, ACTOR);
 
@@ -144,7 +152,7 @@ describe('McpServersService telemetry', () => {
 			serverRow({ createdAt: new Date('2026-12-04T11:30:00.000Z') }),
 		);
 		servers.softDelete.mockResolvedValue(true);
-		tools.countByServers.mockResolvedValue(new Map([[SERVER_ID, 5]]));
+		tools.countByVersions.mockResolvedValue(new Map([[VERSION_ID, 5]]));
 
 		await service.delete(PROJECT_ID, SERVER_ID, ACTOR);
 
@@ -158,9 +166,9 @@ describe('McpServersService telemetry', () => {
 	});
 
 	it('emits only mcp-server-created on successful create (no failure event)', async () => {
-		const { service, servers, events } = setup();
+		const { service, servers, drafts, events } = setup();
 		servers.projectExists.mockResolvedValue(true);
-		servers.create.mockResolvedValue(serverRow());
+		drafts.create.mockResolvedValue(serverRow());
 
 		await service.create(
 			PROJECT_ID,
@@ -177,10 +185,10 @@ describe('McpServersService telemetry', () => {
 
 	describe('builder action failure events', () => {
 		it('emits create_server failure without serverId and rethrows the exact error', async () => {
-			const { service, servers, events } = setup();
+			const { service, servers, drafts, events } = setup();
 			const urlTaken = new McpServerUrlTakenError();
 			servers.projectExists.mockResolvedValue(true);
-			servers.create.mockRejectedValue(urlTaken);
+			drafts.create.mockRejectedValue(urlTaken);
 			const assistantActor = { userId: 'user-1', source: 'assistant' as const, threadId: 't-1' };
 
 			await expect(
@@ -232,10 +240,9 @@ describe('McpServersService telemetry', () => {
 		});
 
 		it('emits change_url failure with serverId when DTO includes a slug change', async () => {
-			const { service, servers, events } = setup();
+			const { service, drafts, events } = setup();
 			const reserved = new McpServerUrlReservedError();
-			servers.findInProjectForUpdate.mockResolvedValue(serverRow({ slug: 'sales-tools' }));
-			servers.changeSlug.mockRejectedValue(reserved);
+			drafts.save.mockRejectedValue(reserved);
 			const mcpActor = { userId: 'user-2', source: 'mcp' as const };
 
 			await expect(
@@ -286,10 +293,10 @@ describe('McpServersService telemetry', () => {
 		});
 
 		it('sends no failure event when create saved the server and the response read throws', async () => {
-			const { service, servers, events } = setup();
+			const { service, servers, drafts, events } = setup();
 			const readError = new Error('read failed');
 			servers.projectExists.mockResolvedValue(true);
-			servers.create.mockResolvedValue(serverRow());
+			drafts.create.mockResolvedValue(serverRow());
 			servers.withProjects.mockRejectedValue(readError);
 
 			await expect(
@@ -306,7 +313,7 @@ describe('McpServersService telemetry', () => {
 		it('emits delete_server failure and keeps the server when the tool count throws', async () => {
 			const { service, servers, tools, refreshTokens, events } = setup();
 			servers.findInProject.mockResolvedValue(serverRow());
-			tools.countByServers.mockRejectedValue(new Error('read failed'));
+			tools.countByVersions.mockRejectedValue(new Error('read failed'));
 
 			await expect(service.delete(PROJECT_ID, SERVER_ID, ACTOR)).rejects.toThrow('read failed');
 

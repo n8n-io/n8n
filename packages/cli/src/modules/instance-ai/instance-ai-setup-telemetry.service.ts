@@ -45,7 +45,7 @@ function extractModelName(model: string): string {
 /**
  * Reports the n8n Assistant setup funnel: which components an admin configured
  * through the UI, and the once-per-instance setup completion. Listens to
- * `instance-ai-settings-updated` so the settings service stays free of
+ * `assistant-settings-updated` so the settings service stays free of
  * telemetry concerns; saves that carry no credential selections (e.g.
  * multi-main reloads) are ignored. Never throws into its callers: telemetry
  * must not fail a settings save or module init.
@@ -72,7 +72,7 @@ export class InstanceAiSetupTelemetryService {
 		this.config = globalConfig.instanceAi;
 		this.deploymentConfig = globalConfig.deployment;
 
-		eventService.on('instance-ai-settings-updated', ({ credentialSelections }) => {
+		eventService.on('assistant-settings-updated', ({ credentialSelections }) => {
 			if (!credentialSelections) return;
 			void this.reportSetupChanges(
 				credentialSelections.previous,

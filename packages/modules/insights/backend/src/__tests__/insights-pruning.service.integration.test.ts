@@ -6,10 +6,12 @@ import {
 	testModules,
 } from '@n8n/backend-test-utils';
 import { Container } from '@n8n/di';
+import { DataSource, type Repository } from '@n8n/typeorm';
 import { DateTime } from 'luxon';
 import { mock } from 'vitest-mock-extended';
 
 import { createCompactedInsightsEvent, createMetadata } from '../testing/db-utils';
+import { InsightsByPeriod } from '../insights-by-period.entity';
 import { InsightsByPeriodRepository } from '../insights-by-period.repository';
 import { InsightsPruningService } from '../insights-pruning.service';
 import { InsightsConfig } from '../insights.config';
@@ -38,6 +40,7 @@ afterAll(async () => {
 describe('InsightsPruningService', () => {
 	let insightsConfig: InsightsConfig;
 	let insightsByPeriodRepository: InsightsByPeriodRepository;
+	let insightsByPeriodTable: Repository<InsightsByPeriod>;
 	let insightsPruningService: InsightsPruningService;
 
 	beforeAll(async () => {
@@ -45,6 +48,7 @@ describe('InsightsPruningService', () => {
 		insightsConfig.maxAgeDays = 10;
 		insightsConfig.pruneCheckIntervalHours = 1;
 		insightsByPeriodRepository = Container.get(InsightsByPeriodRepository);
+		insightsByPeriodTable = Container.get(DataSource).getRepository(InsightsByPeriod);
 		insightsPruningService = new InsightsPruningService(
 			insightsByPeriodRepository,
 			insightsConfig,
@@ -71,7 +75,7 @@ describe('InsightsPruningService', () => {
 		await insightsPruningService.pruneInsights();
 
 		// ASSERT
-		await expect(insightsByPeriodRepository.count()).resolves.toBe(0);
+		await expect(insightsByPeriodTable.count()).resolves.toBe(0);
 	});
 
 	test('insights newer than maxAgeDays do not get pruned', async () => {
@@ -93,7 +97,7 @@ describe('InsightsPruningService', () => {
 		await insightsPruningService.pruneInsights();
 
 		// ASSERT
-		expect(await insightsByPeriodRepository.count()).toBe(1);
+		expect(await insightsByPeriodTable.count()).toBe(1);
 	});
 
 	test.each<{ config: number; result: number }>([

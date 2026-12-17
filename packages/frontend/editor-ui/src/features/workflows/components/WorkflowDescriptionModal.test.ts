@@ -94,6 +94,7 @@ describe('WorkflowDescriptionModal', () => {
 		} as IWorkflowDb);
 		workflowsStore.workflowId = 'test-workflow-id';
 		uiStore.markStateClean();
+		uiStore.modalsById = { [WORKFLOW_DESCRIPTION_MODAL_KEY]: { open: true } };
 	});
 
 	afterEach(() => {
@@ -193,6 +194,9 @@ describe('WorkflowDescriptionModal', () => {
 				workflow_id: 'test-workflow-id',
 				description: 'New description',
 			});
+			await vi.waitFor(() =>
+				expect(uiStore.closeModal).toHaveBeenCalledWith(WORKFLOW_DESCRIPTION_MODAL_KEY),
+			);
 		});
 
 		it('should save empty string when description is cleared', async () => {
@@ -418,6 +422,8 @@ describe('WorkflowDescriptionModal', () => {
 					'Problem updating workflow description',
 				);
 			});
+
+			expect(uiStore.closeModal).not.toHaveBeenCalled();
 		});
 
 		it('should keep text on error', async () => {

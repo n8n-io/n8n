@@ -44,9 +44,11 @@ jobs:
           private-key: ${{ secrets.N8N_ASSISTANT_PRIVATE_KEY }}
 
       # The script reads only `.github/` and the root OWNERS file, which cone
-      # mode always includes.
+      # mode always includes. Pin to the base commit so scripts run from base.
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
+          ref: ${{ github.event.pull_request.base.sha }}
+          persist-credentials: false
           sparse-checkout: .github
 
       - name: Assign reviewer teams

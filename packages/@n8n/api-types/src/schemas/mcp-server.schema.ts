@@ -2,6 +2,7 @@ import type { Scope } from '@n8n/permissions';
 import { isRecord } from '@n8n/utils/is-record';
 import { jsonSizeExceeds } from '@n8n/utils/json/json-size-exceeds';
 import { z } from 'zod';
+import { isoDateTime } from './iso-date-time.schema';
 
 import {
 	AgentPersonalisationConfigSchema,
@@ -138,7 +139,7 @@ export type McpServerToolInputMode = z.infer<typeof mcpServerToolInputModeSchema
 /** Settings of a trigger input filled by the AI client. `mode` defaults to `'ai'` for older rows. */
 export const mcpServerToolAiInputSettingsSchema = z
 	.object({
-		mode: z.literal('ai').default('ai'),
+		mode: z.literal('ai').prefault('ai'),
 		description: mcpServerToolInputDescriptionSchema,
 		required: z.boolean(),
 	})
@@ -171,7 +172,7 @@ const mcpServerToolFixedValueSchema = z
 	.superRefine((value, ctx) => {
 		if (jsonDepthExceeds(value, MCP_SERVER_TOOL_FIXED_VALUE_MAX_DEPTH)) {
 			ctx.addIssue({
-				code: z.ZodIssueCode.custom,
+				code: 'custom',
 				message: `A fixed value can nest at most ${MCP_SERVER_TOOL_FIXED_VALUE_MAX_DEPTH} levels deep.`,
 				fatal: true,
 			});
@@ -179,7 +180,7 @@ const mcpServerToolFixedValueSchema = z
 		}
 		if (jsonSizeExceeds(value, MCP_SERVER_TOOL_FIXED_VALUE_MAX_BYTES)) {
 			ctx.addIssue({
-				code: z.ZodIssueCode.custom,
+				code: 'custom',
 				message: `A fixed value can be at most ${MCP_SERVER_TOOL_FIXED_VALUE_MAX_BYTES} bytes as JSON.`,
 				fatal: true,
 			});
@@ -288,16 +289,24 @@ export const MCP_SERVER_CONSENT_TYPE = 'mcp-server';
 export const mcpServerConnectRefusalSchema = z.enum(['not_member', 'no_connect_scope', 'blocked']);
 export type McpServerConnectRefusal = z.infer<typeof mcpServerConnectRefusalSchema>;
 
+/**
+ * The id of a server version. A write sends the draft version id that the client last saw, and
+ * n8n refuses the write with 409 when the draft moved since.
+ */
+export const mcpServerDraftVersionIdSchema = z.guid();
+
 export const mcpServerSchema = z.object({
-	id: z.string().uuid(),
+	id: z.guid(),
 	projectId: z.string(),
 	/** The owner project. The UI names it where it says who can connect. */
 	project: z.object({ name: z.string(), type: projectTypeSchema }),
 	name: mcpServerNameSchema,
 	slug: mcpServerSlugSchema,
 	description: z.string(),
-	createdAt: z.string().datetime(),
-	updatedAt: z.string().datetime(),
+	/** The version that the editor shows. Each save moves it. */
+	draftVersionId: mcpServerDraftVersionIdSchema,
+	createdAt: isoDateTime(),
+	updatedAt: isoDateTime(),
 });
 export type McpServerResponse = z.infer<typeof mcpServerSchema>;
 
@@ -317,7 +326,7 @@ export type McpServerListItem = z.infer<typeof mcpServerListItemSchema>;
  * team project, or the owner of a personal project. It is `null` for an owner with no name.
  */
 export const mcpServerSharePublicSchema = z.object({
-	id: z.string().uuid(),
+	id: z.guid(),
 	slug: mcpServerSlugSchema,
 	name: z.string(),
 	serverUrl: z.string(),
@@ -353,8 +362,8 @@ export type McpServerSlugAvailability = z.infer<typeof mcpServerSlugAvailability
  * are the name and the description of the skill. A skill keeps its own text.
  */
 export const mcpServerToolSchema = z.object({
-	id: z.string().uuid(),
-	serverId: z.string().uuid(),
+	id: z.guid(),
+	serverId: z.guid(),
 	kind: mcpServerToolKindSchema,
 	targetId: z.string().nullable(),
 	toolName: z.string(),
@@ -364,8 +373,8 @@ export const mcpServerToolSchema = z.object({
 	brokenReason: mcpServerToolBrokenReasonSchema.nullable(),
 	nodeName: z.string().optional(),
 	nodeType: z.string().optional(),
-	createdAt: z.string().datetime(),
-	updatedAt: z.string().datetime(),
+	createdAt: isoDateTime(),
+	updatedAt: isoDateTime(),
 });
 export type McpServerToolResponse = z.infer<typeof mcpServerToolSchema>;
 
@@ -513,7 +522,7 @@ export type McpServerDetailResponse = z.infer<typeof mcpServerDetailSchema>;
 export const mcpServerToolDraftResponseSchema = z.object({
 	status: z.enum(['drafted', 'not_available']),
 	tool: mcpServerToolSchema,
-	inputDescriptions: z.record(z.string()).optional(),
+	inputDescriptions: z.record(z.string(), z.string()).optional(),
 });
 export type McpServerToolDraftResponse = z.infer<typeof mcpServerToolDraftResponseSchema>;
 
@@ -526,7 +535,7 @@ export const mcpServerWorkflowToolDraftResponseSchema = z.object({
 	status: z.enum(['drafted', 'not_available']),
 	toolName: mcpServerToolNameSchema.optional(),
 	description: z.string().optional(),
-	inputDescriptions: z.record(z.string()).optional(),
+	inputDescriptions: z.record(z.string(), z.string()).optional(),
 });
 export type McpServerWorkflowToolDraftResponse = z.infer<
 	typeof mcpServerWorkflowToolDraftResponseSchema
@@ -571,7 +580,7 @@ export type McpServerAgentToolCandidate = z.infer<typeof mcpServerAgentToolCandi
 
 /** A person in the Connections tab. A service account never connects, so every row is a person. */
 export const mcpServerPersonSchema = z.object({
-	userId: z.string().uuid(),
+	userId: z.guid(),
 	firstName: z.string().nullable(),
 	lastName: z.string().nullable(),
 	email: z.string().nullable(),
@@ -581,14 +590,14 @@ export type McpServerPerson = z.infer<typeof mcpServerPersonSchema>;
 export const mcpServerConnectionSchema = mcpServerPersonSchema.extend({
 	oauthClientId: z.string(),
 	clientName: z.string(),
-	firstUsedAt: z.string().datetime(),
-	lastUsedAt: z.string().datetime(),
+	firstUsedAt: isoDateTime(),
+	lastUsedAt: isoDateTime(),
 });
 export type McpServerConnectionResponse = z.infer<typeof mcpServerConnectionSchema>;
 
 export const mcpServerBlockSchema = mcpServerPersonSchema.extend({
-	blockedById: z.string().uuid().nullable(),
-	blockedAt: z.string().datetime(),
+	blockedById: z.guid().nullable(),
+	blockedAt: isoDateTime(),
 });
 export type McpServerBlockResponse = z.infer<typeof mcpServerBlockSchema>;
 
@@ -616,7 +625,7 @@ export type McpServerToolCallSortDirection = z.infer<typeof mcpServerToolCallSor
 /** One logged tool call on a custom MCP server. */
 export const mcpServerToolCallSchema = z.object({
 	id: z.number().int(),
-	toolId: z.string().uuid().nullable(),
+	toolId: z.guid().nullable(),
 	toolName: z.string(),
 	toolKind: mcpServerToolKindSchema,
 	targetId: z.string().nullable(),
@@ -629,7 +638,7 @@ export const mcpServerToolCallSchema = z.object({
 	executionId: z.string().nullable(),
 	/** Safe error summary returned to the client on failure. `null` on success. */
 	errorMessage: z.string().nullable(),
-	startedAt: z.string().datetime(),
+	startedAt: isoDateTime(),
 });
 export type McpServerToolCallResponse = z.infer<typeof mcpServerToolCallSchema>;
 

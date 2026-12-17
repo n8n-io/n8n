@@ -10,10 +10,10 @@ import { useI18n } from '@n8n/i18n';
 import { useRouter } from 'vue-router';
 import {
 	LOCAL_STORAGE_ACTIVATION_FLAG,
-	VIEWS,
 	WORKFLOW_ACTIVE_MODAL_KEY,
 	WORKFLOW_SETTINGS_MODAL_KEY,
 } from '@/app/constants';
+import { VIEWS } from '@n8n/frontend-constants/views';
 
 import {
 	N8nButton,

@@ -5,7 +5,7 @@ import type { DependencyType, ResolvedDependency } from '@n8n/api-types';
 import { useI18n } from '@n8n/i18n';
 import uniqBy from 'lodash/uniqBy';
 import { useDependencies } from '@/app/composables/useDependencies';
-import { VIEWS } from '@/app/constants';
+import { VIEWS } from '@n8n/frontend-constants/views';
 import { useUIStore } from '@/app/stores/ui.store';
 import { AGENT_BUILDER_VIEW } from '@/features/agents/constants';
 import type { EventBus } from '@n8n/utils/event-bus';

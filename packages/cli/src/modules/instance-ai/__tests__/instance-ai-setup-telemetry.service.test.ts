@@ -75,7 +75,7 @@ describe('InstanceAiSetupTelemetryService', () => {
 	describe('event subscription', () => {
 		it('reports changes carried by the settings-updated event and ignores events without selections', async () => {
 			const [eventName, handler] = eventService.on.mock.calls[0];
-			expect(eventName).toBe('instance-ai-settings-updated');
+			expect(eventName).toBe('assistant-settings-updated');
 
 			handler({ mcpSettingsChanged: false });
 			handler({

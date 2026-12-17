@@ -13,7 +13,7 @@ import { randomUUID } from 'node:crypto';
 import { getCatalogModelId } from '@n8n/agents';
 import type { AnthropicThinkingEffort, FetchFn, ModelConfig } from '@n8n/agents';
 import { extractJsonCandidate } from '@n8n/ai-utilities/llm-output';
-import type { z } from 'zod';
+import type { z } from 'zod/v3';
 
 import { createEvalAgent, extractText } from './eval-agents';
 import type { HelperModelUsageReport, HelperUsageHook } from '../types';

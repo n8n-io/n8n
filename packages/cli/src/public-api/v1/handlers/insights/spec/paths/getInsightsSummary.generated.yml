@@ -13,6 +13,7 @@ parameters:
       format: date-time
       description: ISO 8601 start date. Defaults to 7 days ago.
     required: false
+    description: ISO 8601 start date. Defaults to 7 days ago.
     name: startDate
     in: query
   - schema:
@@ -20,6 +21,7 @@ parameters:
       format: date-time
       description: ISO 8601 end date. Defaults to now.
     required: false
+    description: ISO 8601 end date. Defaults to now.
     name: endDate
     in: query
   - schema:
@@ -27,6 +29,7 @@ parameters:
       description: Project identifier to filter insights by project.
       example: VmwOO9HeTEj20kxM
     required: false
+    description: Project identifier to filter insights by project.
     name: projectId
     in: query
 responses:

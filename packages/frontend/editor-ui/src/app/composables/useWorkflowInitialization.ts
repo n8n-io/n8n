@@ -26,7 +26,8 @@ import { useReadyToRunWorkflowsStore } from '@/experiments/readyToRunWorkflows/s
 import { useTelemetry } from '@n8n/composables/useTelemetry';
 import { useExecutionDebugging } from '@/features/execution/executions/composables/useExecutionDebugging';
 import { getSampleWorkflowByTemplateId } from '@/features/workflows/templates/utils/workflowSamples';
-import { EnterpriseEditionFeature, VIEWS } from '@/app/constants';
+import { EnterpriseEditionFeature } from '@/app/constants';
+import { VIEWS } from '@n8n/frontend-constants/views';
 import type { IWorkflowDb } from '@/Interface';
 import {
 	useWorkflowDocumentStore,
@@ -268,7 +269,7 @@ export function useWorkflowInitialization(
 		}
 	}
 
-	async function openWorkflow(data: IWorkflowDb) {
+	async function openWorkflow(data: IWorkflowDb, isSaved?: boolean) {
 		const validationResult = safeParseWorkflowStructure({
 			nodes: data.nodes,
 			connections: data.connections,
@@ -295,7 +296,7 @@ export function useWorkflowInitialization(
 		}
 
 		try {
-			const { workflowDocumentStore } = await initializeWorkspace(data);
+			const { workflowDocumentStore } = await initializeWorkspace(data, isSaved);
 			currentWorkflowDocumentStore.value = workflowDocumentStore;
 		} catch (error) {
 			// Using error instead of warn so that unexpected errors are captured by Sentry

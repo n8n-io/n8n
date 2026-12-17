@@ -8,13 +8,14 @@ import { AGENT_SESSION_DETAIL_VIEW } from '../constants';
 import { AGENT_SUMMARY_WAIT_TIMEOUT } from '@/app/constants/durations';
 import {
 	AGENT_CHAT_DATA_ATTACHMENT_ACCEPT,
-	AGENT_SANDBOX_FILES_FLAG,
+	AI_GATEWAY_MANAGED_TAG,
 	APPROVAL_TOOL_NAME,
 	N8N_CHAT_ACTION_TOOL_NAME,
 	WAIT_TOOL_NAME,
 } from '@n8n/api-types';
 import type {
 	AgentChatQueueItem,
+	AgentConfigValidationIssue,
 	AgentBackgroundJobDto,
 	AgentSseEvent,
 	ProviderAttachmentCapabilities,
@@ -45,12 +46,8 @@ enableAutoUnmount(afterEach);
 type PanelVm = { sendMessageFromOutside: (message: string, files?: File[]) => void };
 type FocusVm = { focusOpenInteraction: () => void; isAwaitingUserApproval: boolean };
 const isMacOsMock = ref(false);
-const sessionFilesFlag = vi.hoisted(() => ({ value: true }));
 vi.mock('@/app/stores/posthog.store', () => ({
-	usePostHog: () => ({
-		isFeatureEnabled: (flag?: string) =>
-			flag === AGENT_SANDBOX_FILES_FLAG ? sessionFilesFlag.value : false,
-	}),
+	usePostHog: () => ({ isFeatureEnabled: () => false }),
 }));
 
 vi.mock('@n8n/composables/useDeviceSupport', () => ({
@@ -79,6 +76,32 @@ const clearBudgetNoticesMock = vi.fn((codes: ReadonlySet<string>) => {
 	});
 });
 const isStreamingMock = ref(false);
+const lowBalanceNudgeMock = ref<{ level: 'low'; balance: number; runsLeft: number }>();
+const checkLowBalanceAfterReplyMock = vi.fn();
+let lowBalanceChatKeyMock: (() => string | undefined) | undefined;
+vi.mock('@/experiments/gatewayCreditsTopUpNudges/composables/useLowBalanceChatNudge', () => ({
+	useLowBalanceChatNudge: (
+		_placement: string,
+		options: { currentChatKey?: () => string | undefined },
+	) => {
+		lowBalanceChatKeyMock = options.currentChatKey;
+		return {
+			nudge: computed(() => lowBalanceNudgeMock.value),
+			checkAfterReply: checkLowBalanceAfterReplyMock,
+			dismiss: () => {
+				lowBalanceNudgeMock.value = undefined;
+			},
+		};
+	},
+}));
+vi.mock('@/experiments/gatewayCreditsTopUpNudges/components/LowBalanceChatCard.vue', () => ({
+	default: {
+		name: 'LowBalanceChatCard',
+		props: ['nudge', 'subject', 'source'],
+		template: '<div data-testid="low-balance-chat-card" />',
+	},
+}));
+const sessionTestTaskIdMock = ref<string>();
 const isSubmittingMock = ref(false);
 const isLoadingHistoryMock = ref(false);
 const trackSubmittedMessageMock = vi.fn();
@@ -131,11 +154,6 @@ vi.mock('../composables/useAgentBackgroundJobs', () => ({
 }));
 vi.mock('@n8n/stores/useRootStore', () => ({
 	useRootStore: () => ({ restApiContext: { baseUrl: '/rest' } }),
-}));
-const getSessionFilesMock = vi.fn();
-vi.mock('../composables/useAgentApi', async (importOriginal) => ({
-	...(await importOriginal<typeof import('../composables/useAgentApi')>()),
-	getSessionFiles: async (...args: unknown[]) => await getSessionFilesMock(...args),
 }));
 let onHistoryLoaded: ((count: number) => void) | undefined;
 let onAgentUnavailable: (() => void) | undefined;
@@ -225,12 +243,13 @@ vi.mock('@n8n/design-system', async (importOriginal) => ({
 	N8nCard: { template: '<div><slot /></div>' },
 	N8nDropdownMenu: { template: '<div><slot name="trigger" /></div>' },
 	N8nHoverCard: { template: '<div><slot name="trigger" /></div>' },
-	N8nIcon: { name: 'N8nIcon', props: ['icon', 'spin'], template: '<i />' },
+	N8nSpinner: { name: 'N8nSpinner', props: ['type', 'size'], template: '<span />' },
+	N8nIcon: { name: 'N8nIcon', props: ['icon'], template: '<i />' },
 	N8nIconButton: {
 		emits: ['click'],
 		template: '<button v-bind="$attrs" @click="$emit(\'click\')" />',
 	},
-	N8nScrollArea: { template: '<div><slot /></div>' },
+	N8nScrollArea: (await importOriginal<typeof import('@n8n/design-system')>()).N8nScrollArea,
 	N8nChatScrollArea: {
 		name: 'N8nChatScrollArea',
 		template: '<div data-test-id="chat-scroll-area"><slot /><slot name="input" /></div>',
@@ -337,7 +356,7 @@ vi.mock('../components/AgentChatMessageList.vue', async () => {
 			name: 'AgentChatMessageList',
 			// Renders the message-actions slot once, as the real list does for a finished reply.
 			template:
-				'<div data-testid="message-list-stub" :data-extension-keys="extensionKeys"><slot name="message-actions" :message="{ id: \'reply-1\' }" execution-id="exec-1" /><slot name="status" /></div>',
+				'<div data-testid="message-list-stub" :data-extension-keys="extensionKeys"><slot name="message-actions" :message="{ id: \'reply-1\' }" execution-id="exec-1" /><slot name="reply-end" /><slot name="status" /></div>',
 			props: [
 				'messages',
 				'messagingState',
@@ -413,6 +432,7 @@ vi.mock('../composables/useAgentChatStream', () => ({
 			cancelAndSteer: cancelAndSteerMock,
 			dismissFatalError: vi.fn(),
 			clearBudgetNotices: clearBudgetNoticesMock,
+			sessionTestTaskId: sessionTestTaskIdMock,
 		};
 	},
 }));
@@ -444,6 +464,8 @@ describe('AgentChatPanel', () => {
 		isReorderingQueueMock.value = false;
 		messagesMock.value = [];
 		isStreamingMock.value = false;
+		lowBalanceNudgeMock.value = undefined;
+		sessionTestTaskIdMock.value = undefined;
 		isSubmittingMock.value = false;
 		isLoadingHistoryMock.value = false;
 		queuedMessagesMock.value = [];
@@ -473,12 +495,15 @@ describe('AgentChatPanel', () => {
 			acceptedMimeTypes: string;
 			beforeSend: NonNullable<InstanceType<typeof AgentChatPanel>['$props']['beforeSend']>;
 			backgroundJobsActive: boolean;
+			scheduleTestDisabledReason: string;
+			scheduleTestValidationIssues: AgentConfigValidationIssue[];
 			increaseBudget: (payload: {
 				field: 'monthlyBudgetUsd' | 'sessionCostCapUsd';
 				amount: number;
 			}) => Promise<boolean>;
 			channel: AgentChatChannel;
 			centerEmptyState: boolean;
+			animateComposerMove: boolean;
 			newSession: boolean;
 			clientContext: (message: { text: string }) => Record<string, unknown> | undefined;
 			placeholder: string;
@@ -588,6 +613,7 @@ describe('AgentChatPanel', () => {
 				undefined,
 				expect.any(Function),
 				undefined,
+				undefined,
 			);
 			sendMessageMock.mock.lastCall?.[2]?.();
 			await nextTick();
@@ -651,6 +677,7 @@ describe('AgentChatPanel', () => {
 				[file],
 				expect.any(Function),
 				undefined,
+				undefined,
 			);
 			expect(messagesMock.value.at(-1)?.status).toBe('error');
 			wrapper.unmount();
@@ -686,6 +713,7 @@ describe('AgentChatPanel', () => {
 					'Find the invoice',
 					withFile ? [file] : undefined,
 					expect.any(Function),
+					undefined,
 					undefined,
 				);
 				wrapper.unmount();
@@ -945,6 +973,28 @@ describe('AgentChatPanel', () => {
 			expect(isCentered(wrapper)).toBe(true);
 			expect(wrapper.find('[data-testid="empty-state-stub"]').exists()).toBe(true);
 		});
+
+		it.each([true, false])(
+			'keeps focus on the composer when the first send moves it to the bottom (animated: %s)',
+			async (animateComposerMove) => {
+				sendMessageMock.mockReturnValue(new Promise(() => {}));
+				const wrapper = mountPanel(
+					{ centerEmptyState: true, animateComposerMove, newSession: true },
+					document.body,
+				);
+				try {
+					wrapper.get('textarea').element.focus();
+
+					(wrapper.vm as unknown as PanelVm).sendMessageFromOutside('hello agent');
+					await flushPromises();
+
+					expect(isCentered(wrapper)).toBe(false);
+					expect(document.activeElement).toBe(wrapper.get('textarea').element);
+				} finally {
+					wrapper.unmount();
+				}
+			},
+		);
 
 		it('hides the empty state while the history loads in other hosts', () => {
 			isLoadingHistoryMock.value = true;
@@ -1300,6 +1350,7 @@ describe('AgentChatPanel', () => {
 			[userFile],
 			expect.any(Function),
 			undefined,
+			undefined,
 		);
 		wrapper.unmount();
 	});
@@ -1476,146 +1527,6 @@ describe('AgentChatPanel', () => {
 		wrapper.unmount();
 	});
 
-	describe('session files', () => {
-		const toggle = '[data-test-id="agent-session-files-toggle"]';
-		const file = {
-			fileId: 'f-1',
-			fileName: 'reports/q1.csv',
-			mimeType: 'text/csv',
-			sizeBytes: 3,
-			source: 'sandbox',
-			createdAt: '2026-10-29T10:00:00.000Z',
-		};
-
-		// The icon button is stubbed here, so emit its click event.
-		const open = async (wrapper: ReturnType<typeof mountPanel>) => {
-			(wrapper.findComponent(toggle) as VueWrapper).vm.$emit('click', new MouseEvent('click'));
-			await flushPromises();
-		};
-
-		beforeEach(() => {
-			sessionFilesFlag.value = true;
-			getSessionFilesMock.mockReset();
-			getSessionFilesMock.mockResolvedValue({ files: [file] });
-		});
-
-		it('shows the toggle for a session on every channel', () => {
-			expect(mountPanel({ continueSessionId: 't1' }).find(toggle).exists()).toBe(true);
-			expect(
-				mountPanel({ continueSessionId: 't1', channel: 'n8n-chat' }).find(toggle).exists(),
-			).toBe(true);
-			expect(mountPanel({ continueSessionId: 't1', channel: 'system' }).find(toggle).exists()).toBe(
-				true,
-			);
-			expect(mountPanel().find(toggle).exists()).toBe(false);
-		});
-
-		it('shows the toggle after the host controls of the footer', () => {
-			const wrapper = mountPanel({ continueSessionId: 't1', channel: 'system' }, undefined, {
-				'footer-start': '<button data-testid="host-menu" />',
-			});
-
-			const html = wrapper.html();
-			expect(html.indexOf('data-testid="host-menu"')).toBeLessThan(
-				html.indexOf('data-test-id="agent-session-files-toggle"'),
-			);
-		});
-
-		it('lists system agent files with links to the system download route', async () => {
-			const wrapper = mountPanel({ continueSessionId: 't1', channel: 'system' });
-
-			await open(wrapper);
-
-			expect(getSessionFilesMock).toHaveBeenCalledWith(
-				{ baseUrl: '/rest' },
-				'p1',
-				'a1',
-				't1',
-				'system',
-			);
-			expect(wrapper.find('[data-test-id="session-file-link"]').attributes('href')).toContain(
-				'/agents/system/a1/chat/attachments/f-1',
-			);
-		});
-
-		it('hides the toggle when the flag is off', () => {
-			sessionFilesFlag.value = false;
-
-			expect(mountPanel({ continueSessionId: 't1' }).find(toggle).exists()).toBe(false);
-		});
-
-		it('lists the files with a download link when opened', async () => {
-			const wrapper = mountPanel({ continueSessionId: 't1' });
-
-			await open(wrapper);
-
-			expect(getSessionFilesMock).toHaveBeenCalledWith(
-				{ baseUrl: '/rest' },
-				'p1',
-				'a1',
-				't1',
-				'chat',
-			);
-			const link = wrapper.find('[data-test-id="session-file-link"]');
-			expect(link.text()).toBe('reports/q1.csv');
-			expect(link.attributes('download')).toBe('q1.csv');
-			expect(link.attributes('href')).toContain('/chat/attachments/f-1?threadId=t1');
-		});
-
-		it('lists n8n Chat files with links to the n8n Chat download route', async () => {
-			const wrapper = mountPanel({ continueSessionId: 't1', channel: 'n8n-chat' });
-
-			await open(wrapper);
-
-			expect(getSessionFilesMock).toHaveBeenCalledWith(
-				{ baseUrl: '/rest' },
-				'p1',
-				'a1',
-				't1',
-				'n8n-chat',
-			);
-			expect(wrapper.find('[data-test-id="session-file-link"]').attributes('href')).toContain(
-				'/n8n-chat/attachments/f-1',
-			);
-		});
-
-		it('closes and clears the list when the session changes', async () => {
-			const wrapper = mountPanel({ continueSessionId: 't1', channel: 'n8n-chat' });
-			await open(wrapper);
-
-			await wrapper.setProps({ continueSessionId: 't2' });
-
-			expect(wrapper.find('[data-test-id="session-file-link"]').exists()).toBe(false);
-		});
-
-		it('ignores a failed request of the previous session', async () => {
-			const previous = createDeferredPromise<{ files: Array<typeof file> }>();
-			getSessionFilesMock.mockReturnValueOnce(previous.promise);
-			const wrapper = mountPanel({ continueSessionId: 't1' });
-			await open(wrapper);
-
-			await wrapper.setProps({ continueSessionId: 't2' });
-			await open(wrapper);
-			previous.reject(new Error('network'));
-			await flushPromises();
-
-			expect(wrapper.find('[data-test-id="session-files-error"]').exists()).toBe(false);
-			expect(wrapper.find('[data-test-id="session-file-link"]').exists()).toBe(true);
-		});
-
-		it('reloads the open list when a turn ends', async () => {
-			const wrapper = mountPanel({ continueSessionId: 't1' });
-			await open(wrapper);
-
-			isStreamingMock.value = true;
-			await nextTick();
-			isStreamingMock.value = false;
-			await flushPromises();
-
-			expect(getSessionFilesMock).toHaveBeenCalledTimes(2);
-		});
-	});
-
 	it('renders the attach button in the composer footer when the model accepts attachments', () => {
 		const wrapper = mountPanel();
 
@@ -1667,6 +1578,7 @@ describe('AgentChatPanel', () => {
 			'updated',
 			undefined,
 			expect.any(Function),
+			undefined,
 			undefined,
 		);
 		wrapper.unmount();
@@ -1866,6 +1778,7 @@ describe('AgentChatPanel', () => {
 				'original',
 				[expect.any(File)],
 				expect.any(Function),
+				undefined,
 				undefined,
 			);
 			const files = sendMessageMock.mock.calls[0][1];
@@ -2675,9 +2588,16 @@ describe('AgentChatPanel', () => {
 			}
 		});
 
-		it('shows new running jobs', () => {
+		it('shows new running jobs', async () => {
 			backgroundJobsMock.value = [job];
 			const wrapper = mountPanel({ backgroundJobsActive: true, continueSessionId: 't1' });
+			const panel = wrapper.get('[data-testid="agent-background-jobs"]');
+			expect(panel.get('button').getComponent({ name: 'N8nSpinner' }).props('type')).toBe('dots');
+
+			await panel.get('button').trigger('click');
+			expect(
+				panel.get('[data-status="running"]').getComponent({ name: 'N8nSpinner' }).props('type'),
+			).toBe('dots');
 
 			expect(wrapper.get('[data-testid="agent-background-jobs"] button').text()).not.toContain(
 				'Stopped',
@@ -3130,7 +3050,6 @@ describe('AgentChatPanel', () => {
 			expect(workflow.get('[role="img"]').attributes('aria-label')).toBe('Waiting');
 			expect(workflow.findComponent({ name: 'N8nIcon' }).props()).toMatchObject({
 				icon: 'circle',
-				spin: false,
 			});
 			const link = wrapper.get('[data-testid="agent-background-jobs-trace"]');
 			expect(link.text()).toBe('View trace');
@@ -3190,7 +3109,6 @@ describe('AgentChatPanel', () => {
 			expect(statusIcon.attributes('aria-label')).toBe(label);
 			expect(statusIcon.findComponent({ name: 'N8nIcon' }).props()).toMatchObject({
 				icon,
-				spin: false,
 			});
 			wrapper.unmount();
 		});
@@ -3379,6 +3297,7 @@ describe('AgentChatPanel', () => {
 			undefined,
 			expect.any(Function),
 			undefined,
+			undefined,
 		);
 		expect(events).toEqual(['beforeSend', 'sendMessage']);
 	});
@@ -3405,9 +3324,15 @@ describe('AgentChatPanel', () => {
 			await flushPromises();
 
 			expect(events).toEqual(['beforeSend', 'clientContext']);
-			expect(sendMessageMock).toHaveBeenCalledWith('hello', undefined, expect.any(Function), {
-				timeZone: 'Europe/Helsinki',
-			});
+			expect(sendMessageMock).toHaveBeenCalledWith(
+				'hello',
+				undefined,
+				expect.any(Function),
+				{
+					timeZone: 'Europe/Helsinki',
+				},
+				undefined,
+			);
 			wrapper.unmount();
 		});
 
@@ -3482,6 +3407,7 @@ describe('AgentChatPanel', () => {
 			undefined,
 			expect.any(Function),
 			undefined,
+			undefined,
 		);
 		expect(wrapper.emitted('initial-consumed')).toBeUndefined();
 		expect(trackSubmittedMessageMock).not.toHaveBeenCalled();
@@ -3515,6 +3441,7 @@ describe('AgentChatPanel', () => {
 			[file],
 			expect.any(Function),
 			undefined,
+			undefined,
 		);
 		wrapper.unmount();
 	});
@@ -3535,6 +3462,7 @@ describe('AgentChatPanel', () => {
 			[file],
 			expect.any(Function),
 			undefined,
+			undefined,
 		);
 		wrapper.unmount();
 	});
@@ -3553,6 +3481,7 @@ describe('AgentChatPanel', () => {
 			'Summarise the tickets that came in this morning',
 			undefined,
 			expect.any(Function),
+			undefined,
 			undefined,
 		);
 		sendMessageMock.mock.lastCall?.[2]?.();
@@ -3585,6 +3514,7 @@ describe('AgentChatPanel', () => {
 			undefined,
 			expect.any(Function),
 			undefined,
+			undefined,
 		);
 		const onAccepted = sendMessageMock.mock.lastCall?.[2];
 		expect(onAccepted).toBeTypeOf('function');
@@ -3601,6 +3531,170 @@ describe('AgentChatPanel', () => {
 			'User typed something new',
 		);
 		wrapper.unmount();
+	});
+
+	it('sends the task id of an outside message with that message only', async () => {
+		sendMessageMock.mockResolvedValue('sent');
+		const wrapper = mountPanel({ newSession: true });
+		const panel = wrapper.vm as unknown as {
+			sendMessageFromOutside: (
+				message: string,
+				files?: File[],
+				clientContext?: Record<string, unknown>,
+				scheduleTest?: { taskId: string },
+			) => void;
+		};
+
+		panel.sendMessageFromOutside('Summarize', undefined, undefined, { taskId: 'task-1' });
+		await flushPromises();
+		sendMessageMock.mock.lastCall?.[2]?.();
+		await flushPromises();
+		panel.sendMessageFromOutside('Follow up');
+		await flushPromises();
+
+		expect(sendMessageMock).toHaveBeenNthCalledWith(
+			1,
+			'Summarize',
+			undefined,
+			expect.any(Function),
+			undefined,
+			{ taskId: 'task-1' },
+		);
+		expect(sendMessageMock).toHaveBeenNthCalledWith(
+			2,
+			'Follow up',
+			undefined,
+			expect.any(Function),
+			undefined,
+			undefined,
+		);
+		wrapper.unmount();
+	});
+
+	describe('schedule test sessions', () => {
+		it('locks the composer and offers a new test or a new chat', async () => {
+			sessionTestTaskIdMock.value = 'task-1';
+			const wrapper = mountPanel();
+			const chatInput = wrapper.findComponent({ name: 'ChatInputBase' });
+
+			expect(chatInput.props('disabled')).toBe(true);
+			expect(chatInput.props('placeholder')).toBe('');
+			chatInput.vm.$emit('update:modelValue', 'Follow up');
+			await nextTick();
+			expect(chatInput.props('canSubmit')).toBe(false);
+
+			await wrapper.get('[data-testid="agent-schedule-test-run-again"]').trigger('click');
+			await wrapper.get('[data-testid="agent-schedule-test-chat"]').trigger('click');
+
+			expect(wrapper.emitted('schedule-test-run-again')).toEqual([['task-1']]);
+			expect(wrapper.emitted('schedule-test-chat')).toHaveLength(1);
+			wrapper.unmount();
+		});
+
+		it('keeps Stop while the test runs', async () => {
+			sessionTestTaskIdMock.value = 'task-1';
+			isStreamingMock.value = true;
+			const wrapper = mountPanel();
+			const chatInput = wrapper.findComponent({ name: 'ChatInputBase' });
+
+			expect(chatInput.props('showStopButton')).toBe(true);
+			chatInput.vm.$emit('stop');
+			await flushPromises();
+
+			expect(stopGeneratingMock).toHaveBeenCalledTimes(1);
+			wrapper.unmount();
+		});
+
+		it('keeps Stop with leftover draft text, because the locked composer cannot clear it', async () => {
+			sessionTestTaskIdMock.value = 'task-1';
+			isStreamingMock.value = true;
+			const wrapper = mountPanel({ inputDraft: 'Left over' });
+			await nextTick();
+
+			expect(wrapper.findComponent({ name: 'ChatInputBase' }).props('showStopButton')).toBe(true);
+			wrapper.unmount();
+		});
+
+		it('keeps inline approvals', async () => {
+			sessionTestTaskIdMock.value = 'task-1';
+			messagesMock.value = [
+				{
+					...openInteractiveMessage(),
+					interactive: {
+						toolName: APPROVAL_TOOL_NAME,
+						toolCallId: 'tc-1',
+						runId: 'run-1',
+						input: { type: 'approval', toolName: 'send_message', args: {} },
+					},
+				},
+			];
+			const wrapper = mountPanel({ continueSessionId: 't1' });
+			await nextTick();
+
+			expect(wrapper.find('[data-testid="agent-chat-approvals"]').exists()).toBe(true);
+			wrapper.unmount();
+		});
+
+		it('offers no resend after a failed test, so the locked composer gets no text', async () => {
+			sessionTestTaskIdMock.value = 'task-1';
+			messagesMock.value = [
+				{ id: 'user', role: 'user', content: 'Summarize the inbox' },
+				{
+					id: 'error',
+					role: 'assistant',
+					content: 'The model finished without returning an answer.',
+					status: 'error',
+				},
+			];
+			const wrapper = mountPanel();
+			await flushPromises();
+			const list = wrapper.findComponent({ name: 'AgentChatMessageList' });
+
+			expect(list.props('retryMessageId')).toBeUndefined();
+			list.vm.$emit('retry', 'user');
+			await flushPromises();
+			expect(sendMessageMock).not.toHaveBeenCalled();
+			expect(wrapper.findComponent({ name: 'ChatInputBase' }).props('modelValue')).toBe('');
+			wrapper.unmount();
+		});
+
+		it('disables Run again while Preview cannot open', async () => {
+			sessionTestTaskIdMock.value = 'task-1';
+			const issues: AgentConfigValidationIssue[] = [
+				{ code: 'missing_required', path: 'model', capability: { kind: 'agent' } },
+			];
+			const wrapper = mountPanel({
+				scheduleTestDisabledReason: 'Fix the agent first',
+				scheduleTestValidationIssues: issues,
+			});
+			const runAgain = wrapper.get('[data-testid="agent-schedule-test-run-again"]');
+
+			expect(runAgain.attributes('disabled')).toBeDefined();
+			// Focusable, so keyboard users reach the tooltip.
+			expect(runAgain.attributes('focusable-when-disabled')).toBeDefined();
+			const tooltip = wrapper
+				.findComponent({ name: 'AgentScheduleTestNotice' })
+				.findComponent({ name: 'AgentValidationTooltip' });
+			expect(tooltip.props()).toMatchObject({
+				disabled: false,
+				fallback: 'Fix the agent first',
+				action: 'preview',
+				issues,
+			});
+			await runAgain.trigger('click');
+			await wrapper.get('[data-testid="agent-schedule-test-chat"]').trigger('click');
+			expect(wrapper.emitted('schedule-test-run-again')).toBeUndefined();
+			expect(wrapper.emitted('schedule-test-chat')).toHaveLength(1);
+			wrapper.unmount();
+		});
+
+		it('shows no notice in a normal session', () => {
+			const wrapper = mountPanel();
+
+			expect(wrapper.find('[data-testid="agent-schedule-test-notice"]').exists()).toBe(false);
+			expect(wrapper.findComponent({ name: 'ChatInputBase' }).props('disabled')).toBe(false);
+			wrapper.unmount();
+		});
 	});
 
 	it('submits an outside message while the current stream runs', async () => {
@@ -3624,6 +3718,7 @@ describe('AgentChatPanel', () => {
 			'Test these instructions',
 			undefined,
 			expect.any(Function),
+			undefined,
 			undefined,
 		);
 		sendMessageMock.mock.lastCall?.[2]?.();
@@ -3730,6 +3825,7 @@ describe('AgentChatPanel', () => {
 			[file],
 			expect.any(Function),
 			undefined,
+			undefined,
 		);
 		sendMessageMock.mock.lastCall?.[2]?.();
 		await nextTick();
@@ -3753,6 +3849,7 @@ describe('AgentChatPanel', () => {
 			'keep this draft',
 			undefined,
 			expect.any(Function),
+			undefined,
 			undefined,
 		);
 		wrapper.unmount();
@@ -3792,6 +3889,7 @@ describe('AgentChatPanel', () => {
 				'edited draft',
 				outcome === 'busy' ? [file, nextFile] : [nextFile],
 				expect.any(Function),
+				undefined,
 				undefined,
 			);
 			wrapper.unmount();
@@ -4033,6 +4131,7 @@ describe('AgentChatPanel', () => {
 					[file],
 					expect.any(Function),
 					undefined,
+					undefined,
 				);
 			} finally {
 				wrapper.unmount();
@@ -4064,6 +4163,33 @@ describe('AgentChatPanel', () => {
 			expect(document.activeElement).toBe(
 				wrapper.get('[data-testid="agent-chat-approvals"] button').element,
 			);
+		} finally {
+			wrapper.unmount();
+		}
+	});
+
+	it('keeps the open approval card and its options in one scroll viewport', async () => {
+		messagesMock.value = [
+			{
+				...openInteractiveMessage(),
+				interactive: {
+					toolName: APPROVAL_TOOL_NAME,
+					toolCallId: 'tc-1',
+					runId: 'run-1',
+					input: { type: 'approval', toolName: 'send_message', args: {} },
+				},
+			},
+		];
+		const wrapper = mountPanel();
+		try {
+			await flushPromises();
+			// jsdom has no layout. The 60vh limit is the guard against a card taller than the panel.
+			const viewport = wrapper.get('[data-reka-scroll-area-viewport]');
+			expect(viewport.attributes('style')).toContain('max-height: 60vh');
+			const approvals = viewport.get('[data-testid="agent-chat-approvals"]');
+			expect(approvals.find('article').exists()).toBe(true);
+			expect(approvals.find('[data-test-id="approval-card-allow-once"]').exists()).toBe(true);
+			expect(approvals.find('[data-test-id="approval-card-deny"]').exists()).toBe(true);
 		} finally {
 			wrapper.unmount();
 		}
@@ -4493,6 +4619,7 @@ describe('AgentChatPanel', () => {
 			undefined,
 			expect.any(Function),
 			undefined,
+			undefined,
 		);
 		expect(cancelAndSteerMock).not.toHaveBeenCalled();
 	});
@@ -4558,6 +4685,7 @@ describe('AgentChatPanel', () => {
 			'something new',
 			undefined,
 			expect.any(Function),
+			undefined,
 			undefined,
 		);
 	});
@@ -4648,7 +4776,13 @@ describe('AgentChatPanel', () => {
 		expect(chatInput.props('canSubmit')).toBe(true);
 		chatInput.vm.$emit('submit');
 		await flushPromises();
-		expect(sendMessageMock).toHaveBeenCalledWith('', [file], expect.any(Function), undefined);
+		expect(sendMessageMock).toHaveBeenCalledWith(
+			'',
+			[file],
+			expect.any(Function),
+			undefined,
+			undefined,
+		);
 		sendMessageMock.mock.lastCall?.[2]?.();
 		await nextTick();
 		expect(chatInput.props('showStopButton')).toBe(true);
@@ -4755,6 +4889,7 @@ describe('AgentChatPanel', () => {
 				[supported],
 				expect.any(Function),
 				undefined,
+				undefined,
 			);
 		});
 
@@ -4822,6 +4957,7 @@ describe('AgentChatPanel', () => {
 				'',
 				[csv],
 				expect.any(Function),
+				undefined,
 				undefined,
 			);
 		});
@@ -4940,6 +5076,46 @@ describe('AgentChatPanel', () => {
 				).toBe(false);
 				expect(html.indexOf('host-mode-toggle')).toBeLessThan(
 					html.indexOf('data-testid="chat-input"'),
+				);
+			});
+
+			it('shows the composer-replacement slot in place of the composer and keeps the draft', async () => {
+				const showOffer = ref(false);
+				const router = createRouter({
+					history: createMemoryHistory(),
+					routes: [{ path: '/', component: { template: '<div />' } }],
+				});
+				const wrapper = mount(
+					defineComponent({
+						setup: () => () =>
+							h(
+								AgentChatPanel,
+								{
+									projectId: 'p1',
+									agentId: 'a1',
+									agentConfig: defaultAgentConfig,
+									agentStatus: 'draft',
+									connectedTriggers: [],
+								},
+								showOffer.value
+									? { 'composer-replacement': () => h('div', { 'data-testid': 'host-offer' }) }
+									: {},
+							),
+					}),
+					{ global: { plugins: [router, i18nInstance] } },
+				);
+				wrapper.findComponent({ name: 'ChatInputBase' }).vm.$emit('update:modelValue', 'My draft');
+
+				showOffer.value = true;
+				await nextTick();
+				expect(wrapper.find('[data-testid="host-offer"]').exists()).toBe(true);
+				expect(wrapper.findComponent({ name: 'ChatInputBase' }).exists()).toBe(false);
+
+				showOffer.value = false;
+				await nextTick();
+				expect(wrapper.find('[data-testid="host-offer"]').exists()).toBe(false);
+				expect(wrapper.findComponent({ name: 'ChatInputBase' }).props('modelValue')).toBe(
+					'My draft',
 				);
 			});
 
@@ -5435,6 +5611,7 @@ describe('AgentChatPanel', () => {
 				undefined,
 				expect.any(Function),
 				clientContext,
+				undefined,
 			);
 			expect(wrapper.emitted('message-accepted')).toEqual([
 				[{ text: 'use these', files: [], clientContext }],
@@ -5448,6 +5625,7 @@ describe('AgentChatPanel', () => {
 				'next message',
 				undefined,
 				expect.any(Function),
+				undefined,
 				undefined,
 			);
 		});
@@ -5489,6 +5667,7 @@ describe('AgentChatPanel', () => {
 				undefined,
 				expect.any(Function),
 				clientContext,
+				undefined,
 			);
 			expect(wrapper.emitted('message-accepted')).toEqual([
 				[{ text: 'use these', files: [], clientContext }],
@@ -5512,6 +5691,7 @@ describe('AgentChatPanel', () => {
 				undefined,
 				expect.any(Function),
 				{ sentText: 'Fix [@Orders](n8n-resource://workflow/1)' },
+				undefined,
 			);
 		});
 
@@ -5534,6 +5714,7 @@ describe('AgentChatPanel', () => {
 					undefined,
 					expect.any(Function),
 					clientContext,
+					undefined,
 				);
 				expect(wrapper.emitted('message-accepted')).toEqual([
 					[{ text: 'fix it', files: [], clientContext }],
@@ -5571,9 +5752,15 @@ describe('AgentChatPanel', () => {
 			await flushPromises();
 			await flushPromises();
 
-			expect(sendMessageMock).toHaveBeenCalledWith('go', undefined, expect.any(Function), {
-				workflowId: 'new',
-			});
+			expect(sendMessageMock).toHaveBeenCalledWith(
+				'go',
+				undefined,
+				expect.any(Function),
+				{
+					workflowId: 'new',
+				},
+				undefined,
+			);
 		});
 
 		it('keeps the chips when the server does not accept the message', async () => {
@@ -5602,6 +5789,174 @@ describe('AgentChatPanel', () => {
 			expect(composerVm(wrapper).isDirty()).toBe(false);
 		});
 	});
+
+	describe('low Gateway credits card', () => {
+		const managedAgentConfig: AgentJsonConfig = {
+			...defaultAgentConfig,
+			credential: AI_GATEWAY_MANAGED_TAG,
+		};
+
+		async function toggleStreaming() {
+			isStreamingMock.value = true;
+			await nextTick();
+			isStreamingMock.value = false;
+			await nextTick();
+		}
+
+		/** Sends a message that the server accepts. */
+		async function sendAccepted(wrapper: ReturnType<typeof mountPanel>) {
+			sendMessageMock.mockImplementationOnce(
+				async (_text: string, _files: unknown, onAccepted?: () => void) => {
+					onAccepted?.();
+					return 'sent';
+				},
+			);
+			(wrapper.vm as unknown as PanelVm).sendMessageFromOutside('Hi');
+			await flushPromises();
+		}
+
+		async function finishReply(wrapper: ReturnType<typeof mountPanel>) {
+			await sendAccepted(wrapper);
+			await toggleStreaming();
+		}
+
+		it('checks the balance after a reply in the builder chat for the open session', async () => {
+			const wrapper = mountPanel({
+				agentConfig: managedAgentConfig,
+				continueSessionId: 'session-1',
+			});
+
+			await finishReply(wrapper);
+
+			expect(checkLowBalanceAfterReplyMock).toHaveBeenCalledExactlyOnceWith({
+				chatKey: 'session-1',
+				usesGatewayCredits: true,
+			});
+			expect(lowBalanceChatKeyMock?.()).toBe('session-1');
+		});
+
+		it('does not check the balance when loading the history of a chat ends', async () => {
+			mountPanel({ agentConfig: managedAgentConfig, continueSessionId: 'session-1' });
+
+			// Loading the history turns streaming on and off without a reply.
+			await toggleStreaming();
+
+			expect(checkLowBalanceAfterReplyMock).not.toHaveBeenCalled();
+		});
+
+		it('does not check the balance after a send that the server did not accept', async () => {
+			const wrapper = mountPanel({
+				agentConfig: managedAgentConfig,
+				continueSessionId: 'session-1',
+			});
+			sendMessageMock.mockResolvedValueOnce('busy');
+			(wrapper.vm as unknown as PanelVm).sendMessageFromOutside('Hi');
+			await flushPromises();
+
+			await toggleStreaming();
+
+			expect(checkLowBalanceAfterReplyMock).not.toHaveBeenCalled();
+		});
+
+		it('does not check the balance when the user opens another chat during the reply', async () => {
+			const wrapper = mountPanel({
+				agentConfig: managedAgentConfig,
+				continueSessionId: 'session-1',
+			});
+			isStreamingMock.value = true;
+			await sendAccepted(wrapper);
+
+			await wrapper.setProps({ continueSessionId: 'session-2' });
+			isStreamingMock.value = false;
+			await nextTick();
+
+			expect(checkLowBalanceAfterReplyMock).not.toHaveBeenCalled();
+		});
+
+		it('checks the balance again after the reply of a queued message', async () => {
+			const wrapper = mountPanel({
+				agentConfig: managedAgentConfig,
+				continueSessionId: 'session-1',
+			});
+			isStreamingMock.value = true;
+			await sendAccepted(wrapper);
+			// The server queues the message behind the reply that is streaming.
+			queuedMessagesMock.value = [
+				{
+					id: 'queue-1',
+					message: 'Hi',
+					attachments: [],
+					steeringExecutionId: null,
+					createdAt: new Date().toISOString(),
+				},
+			];
+			isStreamingMock.value = false;
+			await nextTick();
+			expect(checkLowBalanceAfterReplyMock).toHaveBeenCalledTimes(1);
+
+			// The queued message runs.
+			queuedMessagesMock.value = [];
+			await toggleStreaming();
+
+			expect(checkLowBalanceAfterReplyMock).toHaveBeenCalledTimes(2);
+		});
+
+		it('checks the balance after the first reply of a new chat', async () => {
+			const wrapper = mountPanel({ agentConfig: managedAgentConfig });
+			isStreamingMock.value = true;
+			await sendAccepted(wrapper);
+
+			// The first message creates the session.
+			await wrapper.setProps({ continueSessionId: 'session-new' });
+			isStreamingMock.value = false;
+			await nextTick();
+
+			expect(checkLowBalanceAfterReplyMock).toHaveBeenCalledExactlyOnceWith(
+				expect.objectContaining({ chatKey: 'session-new' }),
+			);
+		});
+
+		it('tells the check that a model with its own credential does not use Gateway credits', async () => {
+			const wrapper = mountPanel({ agentConfig: { ...defaultAgentConfig, credential: 'cred-1' } });
+
+			await finishReply(wrapper);
+
+			expect(checkLowBalanceAfterReplyMock).toHaveBeenCalledWith(
+				expect.objectContaining({ usesGatewayCredits: false }),
+			);
+		});
+
+		it.each(['system', 'n8n-chat'] as const)(
+			'does not check the balance or show the card in the %s channel',
+			async (channel) => {
+				lowBalanceNudgeMock.value = { level: 'low', balance: 0.2, runsLeft: 0 };
+				messagesMock.value = [
+					{ id: 'assistant-1', role: 'assistant', content: 'Done', status: 'success' },
+				];
+				const wrapper = mountPanel({ agentConfig: managedAgentConfig, channel });
+
+				await finishReply(wrapper);
+
+				expect(checkLowBalanceAfterReplyMock).not.toHaveBeenCalled();
+				expect(wrapper.find('[data-testid="low-balance-chat-card"]').exists()).toBe(false);
+			},
+		);
+
+		it('shows the card at the end of the last reply and keeps it while the next reply streams', async () => {
+			messagesMock.value = [
+				{ id: 'assistant-1', role: 'assistant', content: 'Done', status: 'success' },
+			];
+			lowBalanceNudgeMock.value = { level: 'low', balance: 0.2, runsLeft: 0 };
+			const wrapper = mountPanel({ agentConfig: managedAgentConfig });
+			await nextTick();
+			expect(wrapper.find('[data-testid="low-balance-chat-card"]').exists()).toBe(true);
+
+			isStreamingMock.value = true;
+			await nextTick();
+
+			expect(wrapper.find('[data-testid="low-balance-chat-card"]').exists()).toBe(true);
+		});
+	});
 });
 
 describe('AgentTestDock stream lifecycle', () => {
@@ -5611,6 +5966,7 @@ describe('AgentTestDock stream lifecycle', () => {
 		isStreamingMock.value = true;
 		isCancellingMock.value = false;
 		fatalErrorMock.value = null;
+		lowBalanceNudgeMock.value = undefined;
 	});
 
 	function mountPreviewDock() {
@@ -5658,6 +6014,7 @@ describe('AgentTestDock stream lifecycle', () => {
 				'Message from the dock',
 				undefined,
 				expect.any(Function),
+				undefined,
 				undefined,
 			);
 		} finally {

@@ -6,7 +6,7 @@
  * tool is a thin wrapper: it validates the input and calls the host.
  */
 import { Tool } from '@n8n/agents';
-import { z } from 'zod';
+import { z } from 'zod/v3';
 
 import { ORCHESTRATION_TOOL_IDS } from '../tool-ids';
 

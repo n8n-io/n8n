@@ -10,7 +10,7 @@ import {
 	categoryList,
 	type NodeTypeParser,
 } from '@n8n/ai-utilities/node-catalog';
-import { z } from 'zod';
+import { z } from 'zod/v3';
 
 const GetSuggestedNodesSchema = z.object({
 	categories: z

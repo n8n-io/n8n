@@ -127,7 +127,7 @@ vi.mock('./ProjectMembersRoleCell.vue', () => ({
 	},
 }));
 
-// Mock ProjectMembersActionsCell component to avoid dependence on design-system ActionToggle
+// Mock ProjectMembersActionsCell component to avoid dependence on design-system ActionDropdown
 vi.mock('./ProjectMembersActionsCell.vue', () => ({
 	default: {
 		name: 'ProjectMembersActionsCell',

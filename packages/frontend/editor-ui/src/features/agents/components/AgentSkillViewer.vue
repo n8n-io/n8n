@@ -24,7 +24,7 @@ import { useTelemetry } from '@n8n/composables/useTelemetry';
 import { TELEMETRY_EVENT } from '@n8n/telemetry';
 
 import type { Rule, RuleGroup } from '@/Interface';
-import { VIEWS } from '@/app/constants';
+import { VIEWS } from '@n8n/frontend-constants/views';
 import { WORKFLOWS_IN_SKILLS_EXPERIMENT } from '@/app/constants/experiments';
 import { usePostHog } from '@/app/stores/posthog.store';
 import type { AgentSkill, AgentSkillReference } from '../types';
@@ -79,6 +79,16 @@ function onReadOnlyLinkClick(link: HTMLAnchorElement, event: MouseEvent) {
 	const { handled, path } = readSkillFileLink(link.getAttribute('href'));
 	if (!handled) return;
 	event.preventDefault();
+	if (path !== undefined) emit('select:path', path);
+}
+
+function onEditorLinkClick(event: MouseEvent) {
+	if (props.readOnly || !(event.target instanceof Element)) return;
+	if (window.getSelection()?.isCollapsed === false) return;
+	const href = event.target.closest('a')?.getAttribute('href');
+	if (!href) return;
+	const paths = (props.skill.references ?? []).map((reference) => reference.path);
+	const path = resolveSkillFileLink(href, props.selectedPath, paths);
 	if (path !== undefined) emit('select:path', path);
 }
 const telemetry = useTelemetry();
@@ -377,7 +387,7 @@ function onDiagramRenderEnd(outcome: SkillMermaidResult['outcome']) {
 </script>
 
 <template>
-	<div :class="$style.panel" data-testid="agent-skill-viewer">
+	<div :class="$style.panel" data-testid="agent-skill-viewer" @click="onEditorLinkClick">
 		<template v-if="props.readOnly && isSkillFileSelected">
 			<N8nInputLabel
 				:class="$style.readOnlyField"

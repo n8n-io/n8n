@@ -1061,6 +1061,42 @@ describe('ExecutionRecorder — node-tool $fromAI resolution', () => {
 			},
 		});
 	});
+
+	it('keeps __proto__ keys in recorded input and redacts inside them', () => {
+		const registry = buildToolRegistry([nodeTool('send', 'n8n-nodes-base.http', {})]);
+		const rec = new ExecutionRecorder(registry);
+
+		rec.record({
+			type: 'tool-call',
+			toolCallId: 't1',
+			toolName: 'send',
+			input: JSON.parse('{"__proto__":{"password":"plain-secret-password","note":"hi"}}'),
+		} as never);
+
+		const tc = rec.getMessageRecord().timeline.find((e) => e.type === 'tool-call')!;
+		expect(Object.getPrototypeOf(tc.input)).toBe(Object.prototype);
+		expect(JSON.stringify(tc.input)).toBe('{"__proto__":{"password":"[REDACTED]","note":"hi"}}');
+	});
+
+	it('does not resolve templates to inherited values for keys the LLM did not provide', () => {
+		const registry = buildToolRegistry([
+			nodeTool('send', 'n8n-nodes-base.http', {
+				full: "={{ $fromAI('toString', 'Value', 'string') }}",
+				inline: "=Value: {{ $fromAI('constructor', 'Value', 'string') }}",
+				json: '={{ $json.constructor }}',
+			}),
+		]);
+		const rec = new ExecutionRecorder(registry);
+
+		rec.record({ type: 'tool-call', toolCallId: 't1', toolName: 'send', input: {} } as never);
+
+		const tc = rec.getMessageRecord().timeline.find((e) => e.type === 'tool-call')!;
+		expect(tc.nodeParameters).toEqual({
+			full: "={{ $fromAI('toString', 'Value', 'string') }}",
+			inline: "=Value: {{ $fromAI('constructor', 'Value', 'string') }}",
+			json: '={{ $json.constructor }}',
+		});
+	});
 });
 
 describe('ExecutionRecorder — workflow-tool timeline tags', () => {
@@ -1651,5 +1687,47 @@ describe('ExecutionRecorder — durable timeline events', () => {
 			endTime: 20,
 			output: { name: 'Ada' },
 		});
+	});
+
+	it('unwraps call_tool calls to the target workflow tool name, input, and registry metadata', () => {
+		const registry = new Map([
+			[
+				'notify_team',
+				{
+					kind: 'workflow' as const,
+					workflowId: 'wf-1',
+					workflowName: 'Notify Team',
+					triggerType: 'executeWorkflowTrigger',
+				},
+			],
+		]);
+		const recorder = new ExecutionRecorder(registry);
+		recorder.record({
+			type: 'tool-call',
+			toolCallId: 'tc-catalog',
+			toolName: 'call_tool',
+			input: { tool: 'notify_team', arguments: { id: '42', data: { reason: 'outage' } } },
+		} as StreamChunk);
+		recorder.record({
+			type: 'tool-result',
+			toolCallId: 'tc-catalog',
+			toolName: 'call_tool',
+			output: { executionId: 'exec-99', ok: true },
+		});
+
+		const result = recorder.getMessageRecord();
+		expect(result.timeline).toEqual([
+			expect.objectContaining({
+				type: 'tool-call',
+				kind: 'workflow',
+				name: 'notify_team',
+				toolCallId: 'tc-catalog',
+				input: { id: '42', data: { reason: 'outage' } },
+				workflowId: 'wf-1',
+				workflowName: 'Notify Team',
+				workflowExecutionId: 'exec-99',
+				success: true,
+			}),
+		]);
 	});
 });

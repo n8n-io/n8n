@@ -4,7 +4,6 @@ import {
 	createRunExecutionData,
 	isTrimmedNodeExecutionData,
 } from 'n8n-workflow';
-import { UUID_V7_PATTERN } from '@n8n/constants';
 import { CANCELLABLE_EXECUTION_STATUSES } from './executions.constants';
 import type {
 	ITaskData,
@@ -16,7 +15,6 @@ import type {
 	INodeTypeBaseDescription,
 	INodeExecutionData,
 	IWorkflowDataProxyAdditionalKeys,
-	WorkflowEngineType,
 } from 'n8n-workflow';
 import type { INodeUi, IWorkflowDb } from '@/Interface';
 import type { WorkflowObjectAccessors } from '@/app/types/workflow';
@@ -42,6 +40,8 @@ import { useWorkflowExecutionStateStore } from '@/app/stores/workflowExecutionSt
 import { createWorkflowDocumentId } from '@/app/stores/workflowDocument.store';
 import { useRootStore } from '@n8n/stores/useRootStore';
 import { i18n } from '@n8n/i18n';
+import type { NotificationOptions } from '@n8n/composables/useToast';
+import type { SelfHealingResultOutcome } from '@n8n/api-types';
 import { h, type FunctionalComponent } from 'vue';
 import NodeExecutionErrorMessage from '@/app/components/NodeExecutionErrorMessage.vue';
 import { isGatewayTrialRequestCostLimitError } from '@/features/ai/gateway/gatewayErrors';
@@ -241,27 +241,26 @@ export function hasTrimmedRunData(runData: IRunData) {
 	return Object.keys(runData).some((nodeName) => hasTrimmedTaskData(runData[nodeName]));
 }
 
-/**
- * Check whether an execution ID belongs to engine v2.
- *
- * The ID shape names the engine, as in the backend: engine v2 uses a UUID v7,
- * and v1 uses a number. No push message or REST response names the engine.
- */
-export function isEngineV2ExecutionId(executionId: string): boolean {
-	return UUID_V7_PATTERN.test(executionId);
+export { isEngineV2ExecutionId, getExecutionEngine } from './executionEngine';
+
+/** Self-healing and the Assistant offer fixes only for executions with these statuses. */
+export function isFailedExecutionStatus(status: ExecutionStatus): boolean {
+	return status === 'error' || status === 'crashed';
 }
 
-/** The engine that ran an execution, read from its ID. */
-export function getExecutionEngine(executionId: string): WorkflowEngineType {
-	return isEngineV2ExecutionId(executionId) ? 'v2' : 'v1';
+/** Labels an open self-healing result with the same words as the Inbox. */
+export function getSelfHealingBadgeLabel(outcome: SelfHealingResultOutcome): string {
+	return i18n.baseText(
+		outcome === 'needs_you'
+			? 'executionsList.selfHealing.needsAttention'
+			: 'executionsList.selfHealing.fixReady',
+	);
 }
 
-export function executionRetryMessage(executionStatus: ExecutionStatus):
-	| {
-			title: string;
-			type: 'error' | 'info' | 'success';
-	  }
-	| undefined {
+export function executionRetryMessage({
+	status: executionStatus,
+	data,
+}: Pick<IExecutionResponse, 'status' | 'data'>): Partial<NotificationOptions> | undefined {
 	if (executionStatus === 'success') {
 		return {
 			title: i18n.baseText('executionsList.showMessage.retrySuccess.title'),
@@ -298,8 +297,11 @@ export function executionRetryMessage(executionStatus: ExecutionStatus):
 	}
 
 	if (executionStatus === 'error') {
+		// The response has no run data when the user cannot read the workflow's executions.
+		const resultData = data?.resultData;
 		return {
 			title: i18n.baseText('executionsList.showMessage.retryError.title'),
+			...(resultData?.error && { message: getExecutionErrorMessage(resultData) }),
 			type: 'error',
 		};
 	}

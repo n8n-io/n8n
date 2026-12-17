@@ -8,12 +8,18 @@ import {
 import type { InstanceAiAutoApprovalDecider } from './instance-ai-approval.schema';
 import { WorkflowExecuteModeList } from 'n8n-workflow';
 import { z } from 'zod';
+import { isoDateTime } from './iso-date-time.schema';
+import type {
+	InstanceAiEvalAgentSubAgentUsage,
+	InstanceAiEvalAgentTurnTiming,
+	InstanceAiEvalAgentUsage,
+} from './instance-ai-eval-agent-usage.schema';
 
 import type { AiPreferenceDto, AiPreferenceScope } from './ai-preference.schema';
 import { aiPreferenceScopeSchema } from './ai-preference.schema';
 import { assistantArtifactTypeSchema } from './assistant-thread-tabs.schema';
 import { appNameSchema, appNamespaceSchema, appPreviewElementSchema } from './app.schema';
-import { MAX_APP_BINDINGS } from './app-binding.schema';
+import { MAX_APP_BINDINGS, type AppBinding } from './app-binding.schema';
 import { folderNameSchema } from './folder.schema';
 import type { McpRegistryServerIconResponse } from './mcp-registry.schema';
 import { StrictTimeZoneSchema, TimeZoneSchema } from './timezone.schema';
@@ -25,6 +31,7 @@ import {
 	resolveBuilderToolName,
 } from '../builder-tool-names';
 import { agentSkillSchema } from '../agents/agent-skill.schema';
+import type { AgentBackgroundJobDto } from '../agents/background-job';
 import { clientMintedAgentIdSchema } from '../agents/dto';
 import type { McpToolPermissions } from './mcp-tool-permissions.schema';
 import { threadTitleSearchSchema } from './thread-title-search.schema';
@@ -188,6 +195,24 @@ export function buildDataTablesSessionGrantKey(action: string): string {
 /** Thread grant for a table the Assistant created in this thread. */
 export function buildOwnedDataTableGrantKey(dataTableId: string): string {
 	return `data-tables:owned:${encodeURIComponent(dataTableId)}`;
+}
+
+/**
+ * Builds the thread-level "always allow" grant key for binding one resource to
+ * one app. The permissions are part of the key, so approving read access never
+ * approves write access to the same resource.
+ */
+export function buildAppBindSessionGrantKey(appId: string, binding: AppBinding): string {
+	const resourceId =
+		binding.kind === 'workflow'
+			? binding.workflowId
+			: binding.kind === 'dataTable'
+				? binding.dataTableId
+				: binding.agentId;
+	const permissions = binding.kind === 'workflow' ? [] : [...binding.permissions].sort();
+	return `apps:bind:${[appId, binding.kind, resourceId, permissions.join(',')]
+		.map(encodeURIComponent)
+		.join(':')}`;
 }
 
 // --- Workflow-setup skips ---
@@ -585,7 +610,7 @@ export const reasoningDeltaPayloadSchema = z.object({
 export const toolCallPayloadSchema = z.object({
 	toolCallId: z.string(),
 	toolName: z.string(),
-	args: z.record(z.unknown()),
+	args: z.record(z.string(), z.unknown()),
 });
 
 /** Emitted when a tool call's arguments BEGIN streaming — args arrive later
@@ -598,7 +623,7 @@ export const toolInputStartPayloadSchema = z.object({
 
 export const toolResultPayloadSchema = z.object({
 	toolCallId: z.string(),
-	result: z.unknown(),
+	result: z.unknown().optional(),
 });
 
 export const toolErrorPayloadSchema = z.object({
@@ -666,9 +691,9 @@ const exactHttpOriginSchema = z
  */
 export const credentialSetupHintSchema = z.object({
 	template: z.object({
-		headers: z.record(z.string()).optional(),
-		qs: z.record(z.string()).optional(),
-		body: z.record(z.unknown()).optional(),
+		headers: z.record(z.string(), z.string()).optional(),
+		qs: z.record(z.string(), z.string()).optional(),
+		body: z.record(z.string(), z.unknown()).optional(),
 	}),
 	placeholders: z.array(credentialPlaceholderDefSchema).min(1),
 	/** The provider page where the user creates/copies the secret. Not rendered
@@ -727,10 +752,11 @@ export const workflowSetupNodeSchema = z.object({
 		name: z.string(),
 		type: z.string(),
 		typeVersion: z.number(),
-		parameters: z.record(z.unknown()),
+		parameters: z.record(z.string(), z.unknown()),
 		// `id` is null only when `__aiGatewayManaged` is true
 		credentials: z
 			.record(
+				z.string(),
 				z.union([
 					z.object({ id: z.string(), name: z.string() }),
 					z.object({ id: z.null(), name: z.string(), __aiGatewayManaged: z.literal(true) }),
@@ -760,7 +786,7 @@ export const workflowSetupNodeSchema = z.object({
 			error: z.string().optional(),
 		})
 		.optional(),
-	parameterIssues: z.record(z.array(z.string())).optional(),
+	parameterIssues: z.record(z.string(), z.array(z.string())).optional(),
 	editableParameters: z
 		.array(
 			z.object({
@@ -948,7 +974,7 @@ export type AppBlueprintResume = z.infer<typeof appBlueprintResumeSchema>;
 export const instanceAiTargetApprovalSchema = z.object({
 	toolName: z.string(),
 	displayName: z.string().optional(),
-	args: z.unknown(),
+	args: z.unknown().optional(),
 });
 export type InstanceAiTargetApproval = z.infer<typeof instanceAiTargetApprovalSchema>;
 
@@ -959,13 +985,13 @@ export const testListenerCardSchema = z.object({
 		.array(
 			z.object({
 				nodeName: z.string().min(1),
-				url: z.string().url(),
+				url: z.url(),
 				method: z.string().min(1),
 			}),
 		)
 		.min(1),
 	/** ISO timestamp at which the listener deregisters itself. */
-	deadlineAt: z.string().datetime(),
+	deadlineAt: isoDateTime(),
 });
 
 /** One question of the ask-user card (`inputType=questions`). */
@@ -996,7 +1022,7 @@ export const confirmationRequestPayloadSchema = z.object({
 		.describe('Unique ID linking input-related telemetry events in a confirmation session'),
 	toolCallId: z.string().describe('Correlates to the tool-call that needs approval'),
 	toolName: z.string(),
-	args: z.record(z.unknown()),
+	args: z.record(z.string(), z.unknown()),
 	severity: instanceAiConfirmationSeveritySchema,
 	message: z.string().describe('Human-readable description of the action'),
 	approvalDetails: instanceAiApprovalDetailsSchema.optional(),
@@ -1166,7 +1192,7 @@ export const errorPayloadSchema = z.object({
 // Plain object schema: { type: "object", properties: { ... } }
 const mcpObjectInputSchema = z.object({
 	type: z.literal('object'),
-	properties: z.record(z.unknown()),
+	properties: z.record(z.string(), z.unknown()),
 	required: z.array(z.string()).optional(),
 });
 
@@ -1200,7 +1226,7 @@ export type McpTool = z.infer<typeof mcpToolSchema>;
 
 export const mcpToolCallRequestSchema = z.object({
 	name: z.string(),
-	arguments: z.record(z.unknown()),
+	arguments: z.record(z.string(), z.unknown()),
 });
 export type McpToolCallRequest = z.infer<typeof mcpToolCallRequestSchema>;
 
@@ -1312,6 +1338,44 @@ export const assistantTracePayloadSchema = z.object({
 
 export type AssistantTracePayload = z.infer<typeof assistantTracePayloadSchema>;
 
+const instanceAiNodeVersionValueSchema = z.union([z.string(), z.boolean()]);
+
+/** What a node version change did to one setting. */
+const instanceAiNodeVersionOutcomeSchema = z.object({
+	kind: z.enum(['setAside', 'changedDefault', 'mapped']),
+	/** Parameter path, for example `options.compression`. Shortened. */
+	parameter: z.string(),
+	/** UI label: the display name of a top-level parameter, or the path of a nested one. Shortened. */
+	label: z.string(),
+	/** A boolean, or masked and shortened text. */
+	oldValue: instanceAiNodeVersionValueSchema,
+	/** Absent for `setAside`. */
+	newValue: instanceAiNodeVersionValueSchema.optional(),
+});
+export type InstanceAiNodeVersionOutcome = z.infer<typeof instanceAiNodeVersionOutcomeSchema>;
+
+/**
+ * One node whose version changed in a save of the Assistant, when the save can compare the two
+ * versions (same node type, both versions installed). `outcomes` lists the values that did not
+ * carry over, the defaults that changed and the values that the model mapped. It can be empty.
+ */
+const instanceAiNodeVersionChangeSchema = z.object({
+	nodeName: z.string(),
+	fromVersion: z.number(),
+	toVersion: z.number(),
+	outcomes: z.array(instanceAiNodeVersionOutcomeSchema),
+	/** Past the limits of a save, the number of rows of this node that are not listed. */
+	outcomesOmitted: z.number().optional(),
+});
+export type InstanceAiNodeVersionChange = z.infer<typeof instanceAiNodeVersionChangeSchema>;
+
+export const instanceAiNodeVersionChangesResultSchema = z.object({
+	nodeVersionChanges: z.array(instanceAiNodeVersionChangeSchema).optional(),
+});
+export type InstanceAiNodeVersionChangesResult = z.infer<
+	typeof instanceAiNodeVersionChangesResultSchema
+>;
+
 /**
  * One entry of the setup panel checklist. Service-keyed (one row per
  * credential type, fanned out to all nodes that use it via `nodeBindings`),
@@ -1370,10 +1434,10 @@ const workflowDraftNodeSchema = z
 		type: z.string(),
 		typeVersion: z.number(),
 		position: z.tuple([z.number(), z.number()]),
-		parameters: z.record(z.unknown()).optional(),
+		parameters: z.record(z.string(), z.unknown()).optional(),
 		disabled: z.boolean().optional(),
 	})
-	.passthrough();
+	.loose();
 
 const workflowDraftConnectionSchema = z.object({
 	node: z.string(),
@@ -1386,7 +1450,8 @@ export const instanceAiWorkflowDraftSchema = z.object({
 	name: z.string(),
 	nodes: z.array(workflowDraftNodeSchema),
 	connections: z.record(
-		z.record(z.array(z.array(workflowDraftConnectionSchema).nullable().optional())),
+		z.string(),
+		z.record(z.string(), z.array(z.array(workflowDraftConnectionSchema).nullable().optional())),
 	),
 	nodeGroups: z.array(nodeGroupSchema).optional(),
 });
@@ -1765,7 +1830,7 @@ export const INSTANCE_AI_APP_TARGETS_METADATA_KEY = 'instanceAiAppTargets';
 export const INSTANCE_AI_PENDING_APP_TARGET_METADATA_KEY = 'instanceAiPendingAppTarget';
 
 export const instanceAiAppTargetSchema = z.object({
-	appId: z.string().uuid(),
+	appId: z.guid(),
 	projectId: z.string().min(1),
 	name: z.string().max(255).optional(),
 });
@@ -1774,7 +1839,7 @@ export type InstanceAiAppTarget = z.infer<typeof instanceAiAppTargetSchema>;
 /** An app that a page hands off to a thread. A pending app has no row yet. */
 export const instanceAiAppSubjectSchema = z.object({
 	type: z.literal('app'),
-	id: z.string().uuid(),
+	id: z.guid(),
 	projectId: z.string().min(1).max(64),
 	name: z.string().max(255).optional(),
 	/** The first build creates the app under this id. */
@@ -1792,7 +1857,7 @@ export type InstanceAiAgentSubject = z.infer<typeof instanceAiAgentSubjectSchema
 export const INSTANCE_AI_MCP_SERVER_TARGET_METADATA_KEY = 'instanceAiMcpServerTarget';
 
 export const instanceAiMcpServerTargetSchema = z.object({
-	serverId: z.string().uuid(),
+	serverId: z.guid(),
 	projectId: z.string().min(1),
 	name: z.string().max(255).optional(),
 });
@@ -1801,7 +1866,7 @@ export type InstanceAiMcpServerTarget = z.infer<typeof instanceAiMcpServerTarget
 /** A custom MCP server that its page hands off to a thread. A thread works on one server. */
 export const instanceAiMcpServerSubjectSchema = z.object({
 	type: z.literal('mcpServer'),
-	id: z.string().uuid(),
+	id: z.guid(),
 	projectId: z.string().min(1).max(64),
 	name: z.string().max(255).optional(),
 });
@@ -1896,9 +1961,9 @@ export const instanceAiCredentialHandoffContextSchema = z.object({
 		/** The provider's key page from the recipe (where the user creates/copies
 		 *  the secret) — distinct from documentationUrl, the n8n docs page of the
 		 *  credential type. The thread directs the user there. */
-		docsUrl: z.string().url().max(2048).optional(),
-		documentationUrl: z.string().url().max(2048).optional(),
-		oauthRedirectUrl: z.string().url().max(2048).optional(),
+		docsUrl: z.url().max(2048).optional(),
+		documentationUrl: z.url().max(2048).optional(),
+		oauthRedirectUrl: z.url().max(2048).optional(),
 	}),
 });
 export type InstanceAiCredentialHandoffContext = z.infer<
@@ -2083,7 +2148,7 @@ export const MAX_INSTANCE_AI_ATTACHMENTS_PER_MESSAGE = 10;
 const instanceAiPromptVersionSchema = z.string().trim().min(1).max(128);
 
 export class InstanceAiSendMessageRequest extends Z.class({
-	message: z.string().default(''),
+	message: z.string().prefault(''),
 	attachments: z
 		.array(instanceAiAttachmentSchema)
 		.max(MAX_INSTANCE_AI_ATTACHMENTS_PER_MESSAGE)
@@ -2104,7 +2169,7 @@ export class InstanceAiSendMessageRequest extends Z.class({
 	 * does not read it.
 	 */
 	subject: instanceAiThreadSubjectSchema.optional(),
-	/** Pin a published prompt profile. Omit to use the backend experiment assignment. */
+	/** Pin a published prompt profile. */
 	promptVersion: instanceAiPromptVersionSchema.optional(),
 	/** Eval override: observer threshold for THIS thread, so driving compaction
 	 *  for one case does not lower it for every conversation on the instance. */
@@ -2167,9 +2232,13 @@ export interface InstanceAiCloudBrowserLoginToSaveResponse {
  * - `canvas_action_button` — Instance AI button on the workflow canvas
  * - `canvas_choice_prompt` — empty-canvas choice prompt that opens Instance AI
  * - `node_error_view` — "Ask AI" from a node error / failed-execution view
+ * - `node_version_banner` - "Fix with Assistant" on the banner that shows after a node version change
+ * - `workflow_menu` - "Review with Assistant" in the workflow editor's menu
  * - `workflow_error_nudge` — nudge on a workflow error toast that opens the Assistant to fix the run
  * - `credential_edit` — credential setup help from the credential edit modal
  * - `credentials_list` — credential setup help from the credentials list
+ * - `executions_list` — "Fix with Assistant" in the menu of a failed execution in the executions list
+ * - `execution_preview` — "Fix with Assistant" in the header of a failed execution preview
  * - `agent_builder_page` — Instance AI hand-off from the agent builder
  * - `app_builder_page` — Instance AI hand-off from the app builder
  * - `mcp_server_page` — the Assistant panel or hand-off of a custom MCP server page
@@ -2194,9 +2263,13 @@ export const INSTANCE_AI_THREAD_SOURCES = [
 	'canvas_action_button',
 	'canvas_choice_prompt',
 	'node_error_view',
+	'node_version_banner',
+	'workflow_menu',
 	'workflow_error_nudge',
 	'credential_edit',
 	'credentials_list',
+	'executions_list',
+	'execution_preview',
 	'agent_builder_page',
 	'app_builder_page',
 	'mcp_server_page',
@@ -2245,6 +2318,10 @@ export type InstanceAiThreadSourcePersisted =
  *   change request, dropped into the composer
  * - `handoff_migration_report`: fix one migration report finding, from the
  *   finding row or after an automated migration left work behind
+ * - `handoff_node_version_change` - the values and defaults that a node version
+ *   change left behind, from the banner in the node settings
+ * - `handoff_workflow_review` - a review of the whole workflow, from "Review with
+ *   Assistant" in the workflow editor's menu
  * - `handoff_unpublished_workflows_reminder` — get one workflow from the unpublished workflows reminder running
  * - `cloud_onboarding_build` — a Cloud onboarding prompt the owner chooses to send or edit
  * - `template_adjustment` — "start from this template and help me adapt it",
@@ -2261,6 +2338,8 @@ export type InstanceAiThreadSourcePersisted =
  *   after a build, accepted with Tab; lands mid-thread
  * - `preferences_suggestion` — the "Suggest preferences" message from the empty
  *   AI preferences page, put in the composer for the user to send
+ * - `post_publish_error_notifications`: "Set up error notifications" in the card
+ *   that the thread shows after the agent publishes a workflow; lands mid-thread
  */
 export const INSTANCE_AI_PREFILL_TYPES = [
 	'handoff_self_healing_report',
@@ -2270,6 +2349,8 @@ export const INSTANCE_AI_PREFILL_TYPES = [
 	'handoff_setup_panel_execute',
 	'handoff_agent_change_request',
 	'handoff_migration_report',
+	'handoff_node_version_change',
+	'handoff_workflow_review',
 	'handoff_unpublished_workflows_reminder', // Experiment cleanup (P-GROX-1813 unpublished workflows reminder)
 	// Experiment cleanup (162_onboarding_builds_prompt)
 	'cloud_onboarding_build',
@@ -2283,6 +2364,7 @@ export const INSTANCE_AI_PREFILL_TYPES = [
 	'preferences_suggestion', // Experiment cleanup (127_preferences_empty_state)
 	'mcp_server_build_prompt',
 	'mcp_server_suggestion',
+	'post_publish_error_notifications',
 ] as const;
 export type InstanceAiPrefillType = (typeof INSTANCE_AI_PREFILL_TYPES)[number];
 
@@ -2319,7 +2401,7 @@ const instanceAiSourceContextSchema = z
 	});
 
 export class InstanceAiEnsureThreadRequest extends Z.class({
-	threadId: z.string().uuid().optional(),
+	threadId: z.guid().optional(),
 	projectId: z.string().min(1),
 	source: z.enum(INSTANCE_AI_THREAD_SOURCES),
 	origin: z.enum(INSTANCE_AI_THREAD_ORIGINS).optional(),
@@ -2336,7 +2418,7 @@ export class InstanceAiPersistPendingAgentRequest extends Z.class({
 	projectId: z.string().min(1),
 	agentId: clientMintedAgentIdSchema,
 	name: z.string().min(1),
-	config: z.record(z.unknown()).optional(),
+	config: z.record(z.string(), z.unknown()).optional(),
 }) {}
 
 export class InstanceAiEventsQuery extends Z.class({
@@ -2358,9 +2440,9 @@ export class InstanceAiThreadMessagesQuery extends Z.class({
 		.int()
 		.min(1)
 		.max(INSTANCE_AI_THREAD_MESSAGES_MAX_LIMIT)
-		.default(INSTANCE_AI_THREAD_MESSAGES_DEFAULT_LIMIT),
+		.prefault(INSTANCE_AI_THREAD_MESSAGES_DEFAULT_LIMIT),
 	/** Offset paging for `raw` reads. Rich reads page with `cursor`. */
-	page: z.coerce.number().int().nonnegative().max(INSTANCE_AI_THREAD_MESSAGES_MAX_PAGE).default(0),
+	page: z.coerce.number().int().nonnegative().max(INSTANCE_AI_THREAD_MESSAGES_MAX_PAGE).prefault(0),
 	/** `nextCursor` of the previous rich read: returns the messages before it. */
 	cursor: z.string().min(1).max(512).optional(),
 	raw: z.enum(['true', 'false']).optional(),
@@ -2586,7 +2668,7 @@ export interface InstanceAiThreadListResponse {
 }
 
 export class InstanceAiThreadHistoryQuery extends Z.class({
-	limit: z.coerce.number().int().min(1).max(100).default(30),
+	limit: z.coerce.number().int().min(1).max(100).prefault(30),
 	search: threadTitleSearchSchema,
 	cursor: z.string().min(1).max(256).optional(),
 }) {}
@@ -2730,7 +2812,11 @@ export interface InstanceAiConfirmResponse {
 // Settings types (runtime-configurable subset of InstanceAiConfig)
 // ---------------------------------------------------------------------------
 
-const instanceAiPermissionModeSchema = z.enum(['require_approval', 'always_allow', 'blocked']);
+export const instanceAiPermissionModeSchema = z.enum([
+	'require_approval',
+	'always_allow',
+	'blocked',
+]);
 
 export type InstanceAiPermissionMode = z.infer<typeof instanceAiPermissionModeSchema>;
 
@@ -2879,6 +2965,11 @@ export const INSTANCE_AI_MODEL_CREDENTIAL_TYPES = [
 	'openRouterApi',
 	'cohereApi',
 	'customModelEndpointApi',
+	'aws',
+	'awsAssumeRole',
+	'googleVertexAiApi',
+	'azureOpenAiApi',
+	'azureEntraCognitiveServicesOAuth2Api',
 ] as const;
 
 export const INSTANCE_AI_SEARCH_CREDENTIAL_TYPES = ['braveSearchApi', 'searXngApi'] as const;
@@ -2917,8 +3008,12 @@ export interface InstanceAiEnvManagedFields {
 	/** The switches below are set by env vars, which win over saved values. */
 	enabled: boolean;
 	sandboxEnabled: boolean;
+	sandboxEgressEnabled: boolean;
 	browserUseEnabled: boolean;
 	cloudBrowserEnabled: boolean;
+	mcpAccessEnabled: boolean;
+	/** The approval settings that an env var sets, which win over saved values. */
+	permissions: Array<keyof InstanceAiPermissions>;
 }
 
 /**
@@ -2940,6 +3035,8 @@ export interface InstanceAiAdminSettingsResponse {
 	permissions: InstanceAiPermissions;
 	mcpAccessEnabled: boolean;
 	sandboxEnabled: boolean;
+	/** Whether Assistant sandboxes can reach the internet. */
+	sandboxEgressEnabled: boolean;
 	sandboxProvider: InstanceAiSandboxProvider;
 	daytonaCredentialId: string | null;
 	n8nSandboxCredentialId: string | null;
@@ -3044,6 +3141,26 @@ export const instanceAiConnectionSchema = z.object({
 });
 export type InstanceAiConnectionUpdate = z.infer<typeof instanceAiConnectionSchema>;
 
+/** The name of each model connection that n8n saved before connections had names. */
+export const INSTANCE_AI_LEGACY_MODEL_CONNECTION_NAME = 'n8n Assistant model';
+
+export const instanceAiModelConnectionSchema = instanceAiConnectionSchema.extend({
+	/**
+	 * The saved connection that this payload writes to.
+	 * A string updates that connection in place. `null` creates a connection.
+	 * When the field is missing, the server keeps the rule of older clients.
+	 */
+	id: z.string().min(1).nullable().optional(),
+	/** The name of the connection. When the field is missing, the server keeps the current name. */
+	name: z.string().trim().min(3).max(128).optional(),
+	/**
+	 * `false` saves the connection and its model, and does not switch the Assistant to it.
+	 * When the field is missing or `true`, the connection becomes the connection in use.
+	 */
+	use: z.boolean().optional(),
+});
+export type InstanceAiModelConnectionUpdate = z.infer<typeof instanceAiModelConnectionSchema>;
+
 export class InstanceAiAdminSettingsUpdateRequest extends Z.class({
 	enabled: z.boolean().optional(),
 	permissions: instanceAiPermissionsSchema
@@ -3056,6 +3173,7 @@ export class InstanceAiAdminSettingsUpdateRequest extends Z.class({
 	mcpServers: z.string().optional(),
 	mcpAccessEnabled: z.boolean().optional(),
 	sandboxEnabled: z.boolean().optional(),
+	sandboxEgressEnabled: z.boolean().optional(),
 	sandboxProvider: instanceAiSandboxProviderSchema.optional(),
 	sandboxImage: z.string().optional(),
 	sandboxTimeout: z.number().int().positive().optional(),
@@ -3063,13 +3181,13 @@ export class InstanceAiAdminSettingsUpdateRequest extends Z.class({
 	n8nSandboxCredentialId: z.string().nullable().optional(),
 	searchCredentialId: z.string().nullable().optional(),
 	modelCredentialId: z.string().nullable().optional(),
-	modelConnection: instanceAiConnectionSchema.nullable().optional(),
+	modelConnection: instanceAiModelConnectionSchema.nullable().optional(),
 	sandboxConnection: instanceAiConnectionSchema.nullable().optional(),
 	searchConnection: instanceAiConnectionSchema.nullable().optional(),
 	modelName: z.string().trim().min(1).nullable().optional(),
 	modelApiFormat: instanceAiModelApiFormatSchema.optional(),
 	searchDisabled: z.boolean().optional(),
-	n8nSandboxServiceUrl: z.string().url().nullable().optional(),
+	n8nSandboxServiceUrl: z.url().nullable().optional(),
 	browserUseEnabled: z.boolean().optional(),
 	cloudBrowserEnabled: z.boolean().optional(),
 	cloudBrowserSavedLoginsMode: instanceAiSavedLoginsModeSchema.optional(),
@@ -3090,7 +3208,8 @@ export const instanceAiVerificationFailureSchema = z.enum([
 export type InstanceAiVerificationFailure = z.infer<typeof instanceAiVerificationFailureSchema>;
 
 export class InstanceAiVerifyModelRequest extends Z.class({
-	connection: instanceAiConnectionSchema.optional(),
+	/** The check reads only `id` of the fields that a model connection adds. */
+	connection: instanceAiModelConnectionSchema.optional(),
 	/** An instance credential to check before it is assigned. `connection` wins over it. */
 	credentialId: z.string().min(1).optional(),
 	modelName: z.string().trim().min(1).optional(),
@@ -3101,7 +3220,7 @@ export class InstanceAiVerifyModelRequest extends Z.class({
 export class InstanceAiVerifySandboxRequest extends Z.class({
 	provider: instanceAiSandboxProviderSchema.optional(),
 	connection: instanceAiConnectionSchema.optional(),
-	serviceUrl: z.string().url().optional(),
+	serviceUrl: z.url().optional(),
 }) {}
 
 export class InstanceAiVerifySearchRequest extends Z.class({
@@ -3126,6 +3245,15 @@ export interface InstanceAiProviderConnection {
 	id: string;
 	name: string;
 	type: string;
+	/** Model connections only. The model that the connection ran last. `null` when n8n has no record. */
+	modelName?: string | null;
+	/** Model connections only. The API format saved with `modelName`. Missing means `auto`. */
+	modelApiFormat?: InstanceAiModelApiFormat;
+	/**
+	 * Model connections only. A value that is not a secret and tells connections of one type apart:
+	 * the host of the endpoint, the region, or the project ID. Only for a caller with `credential:manageInstance`.
+	 */
+	detail?: string | null;
 }
 
 // ---------------------------------------------------------------------------
@@ -3285,21 +3413,6 @@ export const INSTANCE_AI_CONVERSATION_HISTORY_ENABLED_VARIANT = 'variant';
 export const INSTANCE_AI_DRAFT_WORKFLOW_PREVIEW_FLAG = '137_instance_ai_draft_workflow_preview';
 export const INSTANCE_AI_DRAFT_WORKFLOW_PREVIEW_ENABLED_VARIANT = 'variant';
 
-/**
- * Selects the concise reply style (`concise@1`) for Instance AI runs. Off by
- * default. `N8N_INSTANCE_AI_PROMPT_VERSION` pins a profile for the whole
- * instance and takes precedence over this flag.
- */
-export const INSTANCE_AI_CONCISE_STYLE_FLAG = '124_instance_ai_concise_style';
-export const INSTANCE_AI_CONCISE_STYLE_ENABLED_VARIANT = 'variant';
-
-/**
- * Rollout flag for approval modes: the Manual and Auto selector in the chat.
- * Off means every user stays in Manual. On means a user without a saved
- * choice gets Auto.
- */
-export const INSTANCE_AI_APPROVAL_MODES_FLAG = '144_instance_ai_approval_modes';
-
 export const INSTANCE_AI_EMPTY_PREFERENCES_NOTE_FLAG = '147_assistant_empty_preferences_note';
 
 export const INSTANCE_AI_SETUP_PANEL_FLAG = '118_instance_ai_setup_overhaul';
@@ -3310,8 +3423,21 @@ export const INSTANCE_AI_SETUP_PANEL_ENABLED_VARIANT = 'variant';
  *  action and the `nodeTypes` filter on `list_workflows`. */
 export const INSTANCE_AI_NODE_USAGE_FLAG = '109_instance_ai_node_usage';
 
+/**
+ * Rollout flag of the node version picker. The editor reads the same key. On the backend it
+ * gates the node version change list in the save result of the Assistant.
+ */
+export const NODE_VERSION_PICKER_FLAG = '154_node_version_picker';
+
 /** Rollout gate for cloud browser use in the n8n Assistant. */
 export const INSTANCE_AI_CLOUD_BROWSER_FLAG = '129_instance_ai_cloud_browser';
+
+/**
+ * Instance-level PostHog flag for the sandbox files of the Assistant on the
+ * Agents runtime: import, share and list conversation files in its sandbox.
+ * Project agents use `AGENT_SANDBOX_FILES_FLAG`.
+ */
+export const INSTANCE_AI_SANDBOX_FILES_FLAG = '170_assistant_sandbox_files';
 
 /**
  * Records a credential field that was rewritten (e.g. routed to the eval wire
@@ -3480,7 +3606,7 @@ export interface InstanceAiEvalSimAdminResult {
 export class InstanceAiEvalSimRequestRequest extends Z.class({
 	tenant: z.string().min(1).max(128),
 	method: z.enum(['GET', 'POST', 'PUT', 'PATCH', 'DELETE']),
-	url: z.string().url().max(4096),
+	url: z.url().max(4096),
 	headers: z.record(z.string(), z.string()).optional(),
 	body: z.union([z.record(z.string(), z.unknown()), z.array(z.unknown()), z.string()]).optional(),
 }) {}
@@ -3587,7 +3713,7 @@ export const instanceAiEvalAgentRunOptionsSchema = z.object({
 	configOverrides: z.record(z.string(), z.unknown()).optional(),
 	/** The time the Agent sees as now, so a date-dependent case gives the same
 	 *  result on any day. Omitted: the real clock. */
-	now: z.string().datetime({ offset: true }).optional(),
+	now: isoDateTime({ offset: true }).optional(),
 	/** The timezone the Agent sees with `now`. Omitted: the instance timezone. */
 	timezone: StrictTimeZoneSchema.optional(),
 	/** Runs the Agent as the builder preview chat: preview chat policy, preview
@@ -3620,7 +3746,7 @@ export type InstanceAiEvalAgentApprovalPolicy = z.infer<
 >;
 
 export const instanceAiEvalAgentThreadTurnSchema = z.object({
-	threadId: z.string().uuid(),
+	threadId: z.guid(),
 	/** The simulated user. A plain id: integration-style ids turn episodic memory off. */
 	resourceId: z.string().min(1).max(255),
 	/** The user's message. Required to continue a thread. Omitted on a thread's
@@ -3683,6 +3809,23 @@ export interface InstanceAiEvalAgentSideCallUsage {
 	cost?: number;
 }
 
+/** One parent turn that received the results of settled background jobs. */
+export interface InstanceAiEvalAgentBackgroundWake {
+	/** The jobs whose results this wake delivered. */
+	jobs: Array<Pick<AgentBackgroundJobDto, 'title' | 'status'>>;
+	/** The parent's reply in this wake turn. */
+	finalText: string;
+	/** The entries of `toolCalls` that this wake added. They follow the entries of earlier turns. */
+	toolCallCount: number;
+}
+
+/** The wake turns that ran after a turn started background jobs. */
+export interface InstanceAiEvalAgentBackgroundWakes {
+	/** The parent's reply before the first wake, usually a progress message. */
+	firstReplyText: string;
+	wakes: InstanceAiEvalAgentBackgroundWake[];
+}
+
 export interface InstanceAiEvalAgentExecutionResult {
 	runId: string;
 	/** The run completed without framework/model errors. Tool-level errors live on toolCalls[].error. */
@@ -3690,11 +3833,18 @@ export interface InstanceAiEvalAgentExecutionResult {
 	errors: string[];
 	/** The agent's final assistant text for the turn. */
 	finalText: string;
+	/** The model the Agent ran on, as `<provider>/<model>`. */
 	model?: string;
 	finishReason?: string;
 	toolCalls: InstanceAiEvalAgentToolCallRecord[];
 	modelTurns: InstanceAiEvalAgentModelTurnRecord[];
-	usage?: { inputTokens?: number; outputTokens?: number };
+	/** The Agent's own model usage over every turn. Absent when no model call returned usage. */
+	usage?: InstanceAiEvalAgentUsage;
+	/**
+	 * One entry per user turn the Agent answered, in order. A turn with
+	 * background wakes is one entry, which ends with the last wake.
+	 */
+	turnTimings?: InstanceAiEvalAgentTurnTiming[];
 	seed: InstanceAiEvalAgentScenarioSeed;
 	skippedFeatures: InstanceAiEvalAgentSkippedFeature[];
 	mockedCredentials: InstanceAiEvalMockedCredential[];
@@ -3709,8 +3859,19 @@ export interface InstanceAiEvalAgentExecutionResult {
 	memory?: InstanceAiEvalAgentMemoryState;
 	/** Side-call model usage reported during the turn. Not in `usage`. */
 	sideCallUsage?: InstanceAiEvalAgentSideCallUsage[];
+	/**
+	 * The model calls of the sub-agents the Agent ran, delegated and background.
+	 * `usage` does not include them.
+	 */
+	subAgentUsage?: InstanceAiEvalAgentSubAgentUsage[];
 	/** The clock the Agent ran on, when the request pinned one. */
 	pinnedClock?: InstanceAiEvalAgentPinnedClock;
+	/**
+	 * Set when the turn started background jobs and the parent woke to receive
+	 * their results. `finalText` is then the reply of the last wake, and
+	 * `toolCalls`, `modelTurns` and `usage` include every wake turn.
+	 */
+	backgroundWakes?: InstanceAiEvalAgentBackgroundWakes;
 }
 
 export class InstanceAiEvalAgentExecutionRequest extends Z.class({
@@ -3747,7 +3908,7 @@ export class InstanceAiEvalAgentExecutionRequest extends Z.class({
  * options, the credential tests and the workflow runs that the Assistant starts.
  */
 export class InstanceAiEvalThreadSimRequest extends Z.class({
-	threadId: z.string().uuid(),
+	threadId: z.guid(),
 	/** The AI Gym tenant that holds the accounts of the thread's user. */
 	simTenant: z.string().min(1).max(64),
 	/** The simulated services the user has an account on. A request to any other host goes out as usual. */
@@ -3755,7 +3916,7 @@ export class InstanceAiEvalThreadSimRequest extends Z.class({
 }) {}
 
 export class InstanceAiEvalCredentialAllowlistRequest extends Z.class({
-	threadId: z.string().uuid(),
+	threadId: z.guid(),
 	/**
 	 * Credential IDs the thread's builder context may see. `list()` results are
 	 * filtered to this set — an empty array means the thread sees no credentials.
@@ -3777,9 +3938,9 @@ export class InstanceAiEvalCredentialAllowlistRequest extends Z.class({
  * stand-in, so the eval checks the captured secret without the real provider.
  */
 export class InstanceAiEvalCredentialTestTargetRequest extends Z.class({
-	threadId: z.string().uuid(),
+	threadId: z.guid(),
 	credentialType: z.string().min(1),
-	baseUrl: z.string().url(),
+	baseUrl: z.url(),
 	/** Credential field the stand-in URL is written into. */
 	urlField: z.string().min(1),
 }) {}
@@ -3789,7 +3950,7 @@ export class InstanceAiEvalCredentialTestTargetRequest extends Z.class({
  * harness can set up the thread before the first turn.
  */
 export class InstanceAiAssistantEvalCreateThreadRequest extends Z.class({
-	threadId: z.string().uuid(),
+	threadId: z.guid(),
 	projectId: z.string().min(1),
 	/** Where the thread comes from. The route stores it in the thread metadata for the trace. */
 	source: z.enum(INSTANCE_AI_THREAD_SOURCES).optional(),
@@ -3816,8 +3977,8 @@ export const instanceAiEvalSeedArtifactIdSchema = z.string().min(8).max(64);
 const instanceAiEvalSeedWorkflowSchema = z.object({
 	id: z.string().min(1).max(64),
 	name: z.string().min(1).max(255),
-	nodes: z.array(z.record(z.unknown())).max(500),
-	connections: z.record(z.unknown()),
+	nodes: z.array(z.record(z.string(), z.unknown())).max(500),
+	connections: z.record(z.string(), z.unknown()),
 	/** Publish the workflow once restored, so a case starts from a live automation.
 	 *  Its node credentials must name credentials the thread's project holds, or
 	 *  activation refuses the workflow and the restore fails. */
@@ -4040,7 +4201,7 @@ const instanceAiEvalSeedKnowledgeFilesSchema = z
 		for (const [index, file] of files.entries()) {
 			if (seen.has(file.name)) {
 				ctx.addIssue({
-					code: z.ZodIssueCode.custom,
+					code: 'custom',
 					path: [index, 'name'],
 					message: `Duplicate knowledge file name "${file.name}"; an agent's files are named uniquely`,
 				});
@@ -4059,7 +4220,7 @@ export const instanceAiEvalSeedAgentSchema = z
 		/** Carries the agent's display name as `config.name`. */
 		config: AgentJsonConfigSchema,
 		/** Skill bodies keyed by the ids `config.skills[].id` references. */
-		skills: z.record(agentSkillSchema).optional(),
+		skills: z.record(z.string(), agentSkillSchema).optional(),
 		/** Custom tool bodies keyed by the ids `config.tools[]` custom refs use, as the
 		 *  agent row stores them: the key is the tool's descriptor name. */
 		tools: instanceAiEvalAgentToolBodiesSchema.optional(),
@@ -4077,7 +4238,7 @@ export const instanceAiEvalSeedAgentSchema = z
 			// `constructor` as a present body, restoring an agent with none.
 			if (!Object.hasOwn(agent.skills ?? {}, skill.id)) {
 				ctx.addIssue({
-					code: z.ZodIssueCode.custom,
+					code: 'custom',
 					path: ['config', 'skills', index, 'id'],
 					message: `Seed agent references skill "${skill.id}" but carries no body for it under \`skills\``,
 				});
@@ -4086,7 +4247,7 @@ export const instanceAiEvalSeedAgentSchema = z
 		for (const [index, tool] of (agent.config.tools ?? []).entries()) {
 			if (tool.type === 'custom' && !Object.hasOwn(agent.tools ?? {}, tool.id)) {
 				ctx.addIssue({
-					code: z.ZodIssueCode.custom,
+					code: 'custom',
 					path: ['config', 'tools', index, 'id'],
 					message: `Seed agent references custom tool "${tool.id}" but carries no body for it under \`tools\``,
 				});
@@ -4095,7 +4256,7 @@ export const instanceAiEvalSeedAgentSchema = z
 		for (const [id, body] of Object.entries(agent.tools ?? {})) {
 			if (body.descriptor.name !== id) {
 				ctx.addIssue({
-					code: z.ZodIssueCode.custom,
+					code: 'custom',
 					path: ['tools', id, 'descriptor', 'name'],
 					message: `Seed agent custom tool "${id}" is named "${body.descriptor.name}"; a tool is stored under its own name`,
 				});
@@ -4103,7 +4264,7 @@ export const instanceAiEvalSeedAgentSchema = z
 		}
 		if (agent.config.tasks?.length) {
 			ctx.addIssue({
-				code: z.ZodIssueCode.custom,
+				code: 'custom',
 				path: ['config', 'tasks'],
 				message: 'Seed agent declares tasks, which a seed cannot carry bodies for — remove them',
 			});
@@ -4127,10 +4288,10 @@ export function findSeedKnowledgeFileIssues(
 }
 
 export class InstanceAiEvalRestoreThreadRequest extends Z.class({
-	threadId: z.string().uuid(),
+	threadId: z.guid(),
 	/** Native agent message log (ISO `createdAt`), stored verbatim. May be empty
 	 *  when the request only seeds data tables (TRUST-311 scenario seeding). */
-	messages: z.array(z.record(z.unknown())).max(1000),
+	messages: z.array(z.record(z.string(), z.unknown())).max(1000),
 	/** Folders created first, parents before children, in the thread's project.
 	 *  Workflows reference them by `parentFolderId`. The folder-only rules (unique
 	 *  ids, declared parents, no cycles) hold here, so any caller of the schema
@@ -4143,7 +4304,7 @@ export class InstanceAiEvalRestoreThreadRequest extends Z.class({
 		.superRefine((folders, ctx) => {
 			if (!folders) return;
 			for (const message of findSeedFolderIssues({ folders })) {
-				ctx.addIssue({ code: z.ZodIssueCode.custom, message });
+				ctx.addIssue({ code: 'custom', message });
 			}
 		}),
 	/** Data tables the workflows reference; recreated first so ids can be rewritten. */
@@ -4163,13 +4324,13 @@ export class InstanceAiEvalRestoreThreadRequest extends Z.class({
 			// and the harness remaps ids through a Set, so duplicates collapse to ONE
 			// fresh id and the second `create` aborts the whole restore on the pinned id.
 			for (const message of findSeedKnowledgeFileIssues(agents)) {
-				ctx.addIssue({ code: z.ZodIssueCode.custom, message });
+				ctx.addIssue({ code: 'custom', message });
 			}
 			const seenIds = new Set<string>();
 			for (const [index, agent] of agents.entries()) {
 				if (seenIds.has(agent.id)) {
 					ctx.addIssue({
-						code: z.ZodIssueCode.custom,
+						code: 'custom',
 						path: [index, 'id'],
 						message: `Duplicate seed agent id "${agent.id}" — each seeded agent is created at its pinned id, so the second would abort the restore`,
 					});
@@ -4181,13 +4342,13 @@ export class InstanceAiEvalRestoreThreadRequest extends Z.class({
 					const path = [index, 'config', 'subAgents', 'agents', refIndex, 'agentId'];
 					if (ref.agentId === agent.id) {
 						ctx.addIssue({
-							code: z.ZodIssueCode.custom,
+							code: 'custom',
 							path,
 							message: `Seed agent "${agent.id}" cannot use itself as a sub-agent`,
 						});
 					} else if (!seenIds.has(ref.agentId)) {
 						ctx.addIssue({
-							code: z.ZodIssueCode.custom,
+							code: 'custom',
 							path,
 							message: `Seed agent "${agent.id}" references sub-agent "${ref.agentId}", which is not included in the seed`,
 						});
@@ -4212,15 +4373,15 @@ export const instanceAiEvalFailedExecutionEnvelopeSchema = z.object({
 		executionId: z.string().min(1),
 		workflowId: z.string().min(1),
 		workflowVersionId: z.string().nullable(),
-		createdAt: z.string().datetime(),
-		startedAt: z.string().datetime(),
-		stoppedAt: z.string().datetime(),
+		createdAt: isoDateTime(),
+		startedAt: isoDateTime(),
+		stoppedAt: isoDateTime(),
 	}),
 	execution: z.object({
 		mode: z.enum(WorkflowExecuteModeList),
 		status: z.enum(['error', 'crashed']),
 		finished: z.literal(false),
-		workflowData: z.unknown(),
+		workflowData: z.unknown().optional(),
 		data: z.string().min(1),
 	}),
 });
@@ -4237,12 +4398,12 @@ export interface InstanceAiEvalFailedExecutionSummary {
 }
 
 export class InstanceAiEvalExportExecutionRequest extends Z.class({
-	threadId: z.string().uuid(),
+	threadId: z.guid(),
 	executionId: z.string().min(1),
 }) {}
 
 export class InstanceAiEvalRestoreExecutionRequest extends Z.class({
-	threadId: z.string().uuid(),
+	threadId: z.guid(),
 	workflowId: z.string().min(1),
 	envelope: instanceAiEvalFailedExecutionEnvelopeSchema,
 }) {}
@@ -4286,7 +4447,7 @@ export function findUnbackedSeedWorkflowTools(payload: {
  * table is scoped to the thread's project server-side.
  */
 export class InstanceAiEvalSeedDataTableRowsRequest extends Z.class({
-	threadId: z.string().uuid(),
+	threadId: z.guid(),
 	/** Id of the (already existing) data table whose rows are reset. */
 	tableId: z.string().min(8).max(64),
 	/** The exact row set the table should hold after seeding (may be empty to

@@ -1,5 +1,6 @@
 // Experiment cleanup (P-GROX-1813 unpublished workflows reminder)
-import { nextTick, watch } from 'vue';
+import { tryOnScopeDispose } from '@vueuse/core';
+import { nextTick, watch, type WatchStopHandle } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
 
 import { nodeViewEventBus } from '@/app/event-bus';
@@ -15,21 +16,27 @@ export function useUnpublishedWorkflowsReminderRouteAction(
 	const route = useRoute();
 	const router = useRouter();
 
-	/**
-	 * From another workflow, the canvas stays mounted and the route changes before the new
-	 * workflow loads. Publish saves first, so an early publish would save the workflow that is
-	 * still loading.
-	 */
-	function publishWhenLoaded(targetWorkflowId: unknown) {
+	let stopWaitingForLoad: WatchStopHandle | undefined;
+	tryOnScopeDispose(() => stopWaitingForLoad?.());
+
+	/** Drops the action so a reload does not repeat it, then opens the modal. */
+	function publish() {
+		const { action: _action, ...query } = route.query;
+		void router.replace({ query });
 		// The header reads the new workflow on the next tick.
-		const publish = async () => {
-			await nextTick();
-			nodeViewEventBus.emit('publishWorkflow');
-		};
+		void nextTick(() => nodeViewEventBus.emit('publishWorkflow'));
+	}
+
+	/** Keeps the action in the route until publish runs, so the next canvas can run it if this one unmounts. */
+	function handleRouteAction() {
+		if (route.query.action !== UNPUBLISHED_WORKFLOWS_REMINDER_ROUTE_ACTION) return;
+		stopWaitingForLoad?.();
+		const targetWorkflowId = route.params.workflowId;
 		if (isWorkflowLoaded(targetWorkflowId)) {
-			void publish();
+			publish();
 			return;
 		}
+		// Publish saves first, so wait until the workflow is loaded.
 		const stop = watch(
 			() => [isWorkflowLoaded(targetWorkflowId), route.params.workflowId] as const,
 			([loaded, routeWorkflowId]) => {
@@ -40,17 +47,10 @@ export function useUnpublishedWorkflowsReminderRouteAction(
 				}
 				if (!loaded) return;
 				stop();
-				void publish();
+				publish();
 			},
 		);
-	}
-
-	/** Runs the action when the route has it, and drops it so a reload does not repeat it. */
-	function handleRouteAction() {
-		if (route.query.action !== UNPUBLISHED_WORKFLOWS_REMINDER_ROUTE_ACTION) return;
-		publishWhenLoaded(route.params.workflowId);
-		const { action: _action, ...query } = route.query;
-		void router.replace({ query });
+		stopWaitingForLoad = stop;
 	}
 
 	return { handleRouteAction };

@@ -1,17 +1,21 @@
 import { isRecord } from '@n8n/utils/is-record';
 import { escapeXmlText } from '@n8n/utils/string/escape-xml';
 import {
+	NodeApiError,
 	NodeOperationError,
 	decodePathValue,
+	getCredentialAllowedDomains,
 	jsonParse,
 	requestPath,
 	requestUrl,
 	sanitizeXmlName,
 	toPathSegment,
+	type Failure,
 	type IExecuteFunctions,
 	type IHookFunctions,
 	type IHttpRequestMethods,
 	type ILoadOptionsFunctions,
+	type INodeParameterResourceLocator,
 	type IPollFunctions,
 	type IRequestOptions,
 	type IDataObject,
@@ -46,11 +50,6 @@ export function webDavPath(path: string): RequestPath {
 export function outputPath(path: string): string {
 	return `/${path.split('/').filter(Boolean).join('/')}`;
 }
-
-export const RESOURCETYPE_PROPFIND_BODY = `<?xml version="1.0"?>
-<d:propfind xmlns:d="DAV:">
-  <d:prop><d:resourcetype/></d:prop>
-</d:propfind>`;
 
 export async function readMultistatus(xml: string): Promise<Array<Record<string, unknown>>> {
 	const data: unknown = await parseStringPromise(xml, {
@@ -147,6 +146,7 @@ export async function nextCloudApiRequest(
 	encoding?: null,
 	query?: IDataObject,
 	endpointMode: NextCloudEndpointMode = 'webdav',
+	fullResponse = false,
 ) {
 	const credentialType = nextCloudCredentialType.call(this);
 	const credentials = await this.getCredentials<{ webDavUrl: string }>(credentialType);
@@ -172,6 +172,21 @@ export async function nextCloudApiRequest(
 		options.encoding = null;
 	}
 
+	if (fullResponse) {
+		options.resolveWithFullResponse = true;
+	}
+
+	const allowedDomains = getCredentialAllowedDomains({
+		node: this.getNode(),
+		credentialData: credentials,
+		credentialOwnedSurface: true,
+		nodeEndpointUrl: webDavUrl,
+	});
+
+	if (allowedDomains) {
+		options.allowedDomains = allowedDomains;
+	}
+
 	const root = nextCloudRootUrl(webDavUrl);
 	const requestOptions = {
 		...options,
@@ -189,17 +204,49 @@ export async function nextCloudApiRequest(
 		requestOptions,
 	);
 
-	if (typeof response === 'string' && response.includes('<b>Fatal error</b>')) {
+	const responseBody: unknown = fullResponse && isRecord(response) ? response.body : response;
+	if (typeof responseBody === 'string' && responseBody.includes('<b>Fatal error</b>')) {
 		throw new NodeOperationError(
 			this.getNode(),
 			"NextCloud responded with a 'Fatal error', check description for more details",
 			{
-				description: `Server response:\n${response}`,
+				description: `Server response:\n${responseBody}`,
 			},
 		);
 	}
 
 	return response;
+}
+
+export type ErrorOptions = { itemIndex?: number; failure?: Failure };
+
+/** The server time from the Date header. A file at `folder` throws with `errorOptions`. */
+export async function readFolder(
+	this: NextCloudContext,
+	folder: string,
+	errorOptions: ErrorOptions = {},
+): Promise<{ serverTime: number }> {
+	const response: unknown = await nextCloudApiRequest.call(
+		this,
+		'PROPFIND',
+		webDavPath(folder),
+		ITEM_PROPFIND_BODY,
+		{ 'Content-Type': 'application/xml', Depth: '0' },
+		undefined,
+		undefined,
+		'webdav',
+		true,
+	);
+	const body = isRecord(response) ? String(response.body) : '';
+	const headers = isRecord(response) && isRecord(response.headers) ? response.headers : {};
+	const [self] = await readMultistatus(body);
+	if (self && toWebDavItem(self).type === 'file') {
+		throw new NodeOperationError(this.getNode(), `"${folder}" is a file, not a folder`, {
+			...errorOptions,
+			description: 'Set "Folder" to the folder that holds the file.',
+		});
+	}
+	return { serverTime: Math.floor(Date.parse(String(headers.date)) / 1000) };
 }
 
 async function fetchUserId(this: NextCloudContext): Promise<string> {
@@ -250,8 +297,10 @@ export async function nextCloudUserId(this: NextCloudContext): Promise<string> {
 	return await pending;
 }
 
+export const FILES_ONLY = '<d:not><d:is-collection/></d:not>';
+
 export function searchCondition(
-	operator: 'eq' | 'like' | 'gt' | 'lt',
+	operator: 'eq' | 'like' | 'gt' | 'lt' | 'gte' | 'lte',
 	prop: string,
 	literal: string | number,
 ) {
@@ -259,19 +308,19 @@ export function searchCondition(
 }
 
 /**
- * Runs a WebDAV SEARCH in the user's folder at `folderSegments`, newest first. Nextcloud ignores
+ * Runs a WebDAV SEARCH in the user's folder at `folder`, newest first. Nextcloud ignores
  * the depth, so the search always includes the subfolders.
  */
 export async function searchFiles(
 	this: NextCloudContext,
-	folderSegments: string[],
+	folder: string,
 	where: string,
 	limit?: number,
 ): Promise<IDataObject[]> {
 	// Nextcloud reads a relative scope href as it is and never decodes it (SearchDAV
 	// PathHelper::getPathFromUri), so the names stay raw. toPathSegment only rejects "." and "..".
-	const scope = [await nextCloudUserId.call(this), ...folderSegments].map((segment) =>
-		decodePathValue(toPathSegment(segment)),
+	const scope = [await nextCloudUserId.call(this), ...folder.split('/').filter(Boolean)].map(
+		(segment) => decodePathValue(toPathSegment(segment)),
 	);
 	const nresults =
 		limit === undefined ? '' : `<d:limit><d:nresults>${limit}</d:nresults></d:limit>`;
@@ -306,4 +355,64 @@ export async function searchFiles(
 		'dav',
 	);
 	return (await readMultistatus(response)).map(toWebDavItem);
+}
+
+/** The path starts at the credential URL. */
+export async function readItem(this: NextCloudContext, path: string): Promise<IDataObject> {
+	const [response] = await readMultistatus(
+		await nextCloudApiRequest.call(this, 'PROPFIND', webDavPath(path), ITEM_PROPFIND_BODY, {
+			'Content-Type': 'application/xml',
+			Depth: '0',
+		}),
+	);
+	if (!response) {
+		throw new NodeOperationError(
+			this.getNode(),
+			`Nextcloud returned no item for "${outputPath(path)}"`,
+		);
+	}
+	return toWebDavItem(response);
+}
+
+/** The file that a File resource locator points to, or undefined when no file has that path or ID. */
+export async function findFile(
+	this: NextCloudContext,
+	file: INodeParameterResourceLocator,
+	errorOptions: ErrorOptions,
+): Promise<IDataObject | undefined> {
+	const value = String(file.value ?? '');
+	let item: IDataObject | undefined;
+
+	if (file.mode === 'id') {
+		const id = value.trim();
+		// The resource locator does not check a value that comes from an expression
+		if (!/^\d+$/.test(id)) {
+			throw new NodeOperationError(this.getNode(), `"${id}" is not a valid file ID`, {
+				...errorOptions,
+				description: 'A file ID is a number, like the fileId field that Search returns.',
+			});
+		}
+		[item] = await searchFiles.call(this, '/', searchCondition('eq', 'oc:fileid', id));
+	} else {
+		item = await readItem.call(this, value).catch((error) => {
+			if (error instanceof NodeApiError && error.httpCode === '404') return undefined;
+			throw error;
+		});
+	}
+
+	if (item?.type === 'folder') {
+		throw new NodeOperationError(
+			this.getNode(),
+			`"${String(item.path)}" is a folder, not a file`,
+			errorOptions,
+		);
+	}
+	return item;
+}
+
+export function missingFileMessage(file: INodeParameterResourceLocator): string {
+	const value = String(file.value ?? '');
+	return file.mode === 'id'
+		? `No file has the ID ${value.trim()}`
+		: `The file "${outputPath(value)}" does not exist`;
 }

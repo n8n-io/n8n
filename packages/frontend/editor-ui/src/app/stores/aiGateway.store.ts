@@ -1,7 +1,7 @@
 import { computed, ref } from 'vue';
 import { defineStore } from 'pinia';
 import { isMcpAiGatewayAuthentication, type INode } from 'n8n-workflow';
-import type { AiGatewayConfigDto, AiGatewayUsageEntry } from '@n8n/api-types';
+import type { AiGatewayConfigDto, AiGatewayUsageEntry, AiGatewayWalletState } from '@n8n/api-types';
 import { STORES } from '@n8n/stores';
 import { useRootStore } from '@n8n/stores/useRootStore';
 import { useSettingsStore } from '@n8n/stores/settings.store';
@@ -103,6 +103,8 @@ export const useAiGatewayStore = defineStore(STORES.AI_GATEWAY, () => {
 	const balance = ref<number | undefined>(undefined);
 	const budget = ref<number | undefined>(undefined);
 	const hasEverToppedUp = ref<boolean | undefined>(undefined);
+	const walletState = ref<AiGatewayWalletState | undefined>(undefined);
+	const autoTopUpEnabled = ref<boolean | undefined>(undefined);
 	const creditsLabelKey = computed((): 'generic.freeCredits' | 'generic.n8nCredits' =>
 		usesFreeCreditsLabel(hasEverToppedUp.value, balance.value)
 			? 'generic.freeCredits'
@@ -141,6 +143,8 @@ export const useAiGatewayStore = defineStore(STORES.AI_GATEWAY, () => {
 			balance.value = data.balance;
 			budget.value = data.budget;
 			hasEverToppedUp.value = data.hasEverToppedUp;
+			walletState.value = data.state;
+			autoTopUpEnabled.value = data.autoTopUpEnabled;
 			fetchError.value = null;
 		} catch (error) {
 			fetchError.value = toError(error);
@@ -318,6 +322,8 @@ export const useAiGatewayStore = defineStore(STORES.AI_GATEWAY, () => {
 		balance,
 		budget,
 		hasEverToppedUp,
+		walletState,
+		autoTopUpEnabled,
 		creditsLabelKey,
 		usageEntries,
 		usageTotal,

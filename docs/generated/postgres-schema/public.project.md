@@ -149,6 +149,7 @@ erDiagram
   varchar_32_ taskId
   json taskStop
   varchar_36_ taskVersionId FK
+  varchar_32_ testTaskId
   varchar_255_ title
   integer totalCompletionTokens
   double_precision totalCost
@@ -270,9 +271,12 @@ erDiagram
   uuid createdById FK
   timestamp_3__with_time_zone deletedAt
   text description
+  uuid draftVersionId
   uuid id
   varchar_128_ name
+  varchar_16_ previewAccess
   varchar_36_ projectId FK
+  uuid publishedVersionId
   varchar_128_ slug
   timestamp_3__with_time_zone updatedAt
 }

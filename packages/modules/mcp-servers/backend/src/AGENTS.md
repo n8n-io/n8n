@@ -1,8 +1,8 @@
 # AGENTS.md
 
 Guidance for the custom MCP servers backend module (`packages/modules/mcp-servers/backend`).
-Read the [modules AGENTS.md](../../../AGENTS.md), the [cli AGENTS.md](../../../../cli/AGENTS.md),
-and the [root AGENTS.md](../../../../../AGENTS.md) for repo-wide conventions.
+Read the [modules AGENTS.md](../../../AGENTS.md) and the
+[root AGENTS.md](../../../../../AGENTS.md) for repo-wide conventions.
 
 ## What the module owns
 

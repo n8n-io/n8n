@@ -3,7 +3,6 @@ import type { IWorkflowDb } from '@/Interface';
 import type { PermissionsRecord } from '@n8n/permissions';
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue';
 import {
-	VIEWS,
 	WORKFLOW_PUBLISH_MODAL_KEY,
 	WORKFLOW_HISTORY_NAME_VERSION_MODAL_KEY,
 	WORKFLOW_HISTORY_VERSION_UNPUBLISH,
@@ -11,6 +10,7 @@ import {
 	AutoSaveState,
 	EnterpriseEditionFeature,
 } from '@/app/constants';
+import { VIEWS } from '@n8n/frontend-constants/views';
 import {
 	type ActionDropdownItem,
 	N8nActionDropdown,
@@ -33,6 +33,7 @@ import {
 import { nodeViewEventBus } from '@/app/event-bus';
 import CollaborationPane from '@/features/collaboration/collaboration/components/CollaborationPane.vue';
 import TimeAgo from '../TimeAgo.vue';
+import LowBalanceHeaderNotice from '@/experiments/gatewayCreditsTopUpNudges/components/LowBalanceHeaderNotice.vue';
 import { useCollaborationStore } from '@/features/collaboration/collaboration/collaboration.store';
 import { ProjectTypes } from '@/features/collaboration/projects/projects.types';
 import { useProjectsStore } from '@/features/collaboration/projects/projects.store';
@@ -971,6 +972,7 @@ onBeforeUnmount(() => {
 				@submit-changes="onSubmitChangesFromBanner"
 			/>
 		</div>
+		<LowBalanceHeaderNotice v-if="!isNewWorkflow" :workflow-id="props.id" />
 		<div v-if="!shouldHidePublishButton" :class="$style.publishButtonWrapper">
 			<div :class="$style.buttonGroup">
 				<N8nTooltip as-child :disabled="isPublishTooltipDisabled" :show-after="300" :offset="15">

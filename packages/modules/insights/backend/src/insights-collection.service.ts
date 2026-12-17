@@ -226,10 +226,11 @@ export class InsightsCollectionService {
 
 		if (metadataToUpsert.length > 0) {
 			this.logger.debug(`Saving ${metadataToUpsert.length} insights metadata for workflows`);
-			await this.insightsMetadataRepository.upsertWorkflowMetadata(metadataToUpsert);
+			await this.insightsMetadataRepository.upsertWorkflowMetadata(metadataToUpsert, {});
 
 			const upsertMetadata = await this.insightsMetadataRepository.findByWorkflowIds(
 				metadataToUpsert.map((metadata) => metadata.workflowId),
+				{},
 			);
 			for (const metadata of upsertMetadata) {
 				this.cachedMetadata.set(metadata.workflowId, metadata);
@@ -266,7 +267,7 @@ export class InsightsCollectionService {
 		if (events.length === 0) return;
 
 		this.logger.debug(`Inserting ${events.length} insights raw`);
-		await this.insightsRawRepository.insert(events);
+		await this.insightsRawRepository.insertEvents(events, {});
 	}
 
 	async flushEvents() {

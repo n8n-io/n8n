@@ -11,6 +11,7 @@ import { formatThreadTitle } from '@/features/agents/utils/thread-title';
 import { computed, provide, ref, watch } from 'vue';
 import { useRouter } from 'vue-router';
 
+import { useDocumentTitle } from '@/app/composables/useDocumentTitle';
 import AgentSessionTimelineHeader from '@/features/agents/components/AgentSessionTimelineHeader.vue';
 import AgentSessionTimelinePanel from '@/features/agents/components/AgentSessionTimelinePanel.vue';
 import { SESSION_TIMELINE_SHOW_COST_KEY } from '@/features/agents/components/agentChatInjectionKeys';
@@ -160,17 +161,19 @@ const breadcrumbItems = computed<PathItem[]>(() => [
 	},
 ]);
 
-const sessionTitle = computed(() => {
-	const known = threadsStore.threadsById.get(props.threadId);
-	const title = formatThreadTitle(
-		{
-			title: summary.value?.title ?? known?.title ?? null,
-			firstMessage: summary.value?.firstMessage ?? known?.firstMessage,
-		},
-		i18n.baseText('agents.builder.chat.newChat.label'),
-	);
-	return truncate(title, 64);
+const threadTitle = computed(() => {
+	const known = threadsStore.threadsById.get(props.threadId) ?? summary.value;
+	return known ? formatThreadTitle(known, '') || undefined : undefined;
 });
+
+const documentTitle = useDocumentTitle();
+watch(threadTitle, (title) => documentTitle.set(title ?? i18n.baseText('instanceAi.view.title')), {
+	immediate: true,
+});
+
+const sessionTitle = computed(() =>
+	truncate(threadTitle.value ?? i18n.baseText('agents.builder.chat.newChat.label'), 64),
+);
 
 const sessionOptions = computed<
 	Array<DropdownMenuItemProps<string, { date: string; active: boolean }>>

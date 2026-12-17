@@ -195,6 +195,7 @@ describe('AgentExecutionThreadRepository task stops', () => {
 			'draft-chat:test',
 			stop.pause.id,
 			stop.generation.jobIds,
+			{},
 		);
 		expect(
 			(await db.getRepository(AgentBackgroundJob).findOneByOrFail({ id: completed.id }))
@@ -249,6 +250,7 @@ describe('AgentExecutionThreadRepository task stops', () => {
 					timeoutAt: new Date(Date.now() + 60000),
 				},
 				5,
+				{},
 			),
 		).resolves.toBe(true);
 		const plan = await plans.createActivePlan(

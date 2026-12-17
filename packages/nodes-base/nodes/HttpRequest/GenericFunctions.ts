@@ -119,12 +119,12 @@ function redact<T = unknown>(obj: T, secrets: string[]): T {
 	if (Array.isArray(obj)) {
 		return obj.map((item) => redact(item, secrets)) as T;
 	} else if (isObject(obj)) {
-		const result: IDataObject = {};
-		for (const [key, value] of Object.entries(obj)) {
-			const redactedKey = redactString(key, secrets);
-			result[redactedKey] = redact(value, secrets);
-		}
-		return result as T;
+		return Object.fromEntries(
+			Object.entries(obj).map(([key, value]) => [
+				redactString(key, secrets),
+				redact(value, secrets),
+			]),
+		) as T;
 	}
 
 	return obj;

@@ -563,6 +563,22 @@ describe('CredentialsFinderService', () => {
 			expect(accessRepository.findProjectCredentialIdsForUser).toHaveBeenCalled();
 		});
 
+		it.each([{ ignoreGlobalUseScope: false }, { ignoreGlobalUseScope: true }])(
+			'excludes see-only roles when checking usability (%o)',
+			async (options) => {
+				accessRepository.findProjectCredentialIdsForUser.mockResolvedValue(new Set());
+
+				await service.findUnusableCredentialsForUser(member, ['credential-1'], options);
+
+				expect(roleService.rolesWithScope).toHaveBeenCalledWith(
+					'project',
+					['credential:read'],
+					expect.any(Function),
+					expect.arrayContaining(['credential:update']),
+				);
+			},
+		);
+
 		it('counts a global credential as usable when instance-wide access is ignored', async () => {
 			accessRepository.findGlobalProjectCredentialIds.mockResolvedValue(['global-credential']);
 

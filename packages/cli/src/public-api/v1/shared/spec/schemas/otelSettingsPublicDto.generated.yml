@@ -32,14 +32,14 @@ properties:
     example: authorization=Bearer my-token,x-tenant-id=acme
   tracesSampleRate:
     type: number
-    description: The ratio of traces to sample, between 0 (none) and 1 (all).
     minimum: 0
     maximum: 1
+    description: The ratio of traces to sample, between 0 (none) and 1 (all).
     example: 1
   startupConnectivityTimeoutMs:
     type: integer
-    description: How long, in milliseconds, to wait when checking the collector is reachable. Also used as the timeout for the test-trace endpoint.
     minimum: 0
+    description: How long, in milliseconds, to wait when checking the collector is reachable. Also used as the timeout for the test-trace endpoint.
     example: 2000
   includeNodeSpans:
     type: boolean

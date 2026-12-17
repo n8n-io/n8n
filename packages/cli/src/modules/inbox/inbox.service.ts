@@ -11,6 +11,7 @@ import {
 	type InboxState,
 	type ListInboxQueryDto,
 	type ListInboxResponse,
+	isoDateTime,
 } from '@n8n/api-types';
 import { Logger } from '@n8n/backend-common';
 import type { User } from '@n8n/db';
@@ -32,7 +33,7 @@ const cursorSchema = z
 		state: inboxStateSchema,
 		category: inboxCategorySchema.optional(),
 		after: z.object({
-			updatedAt: z.string().datetime(),
+			updatedAt: isoDateTime(),
 			type: inboxSourceTypeSchema,
 			id: z.string().min(1).max(128),
 		}),

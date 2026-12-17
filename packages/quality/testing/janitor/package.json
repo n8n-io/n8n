@@ -14,8 +14,7 @@
   ],
   "scripts": {
     "clean": "rimraf dist .turbo",
-    "build": "tsc",
-    "build:unchecked": "tsc --noCheck",
+    "build:test-tooling": "tsc",
     "dev": "tsc --watch",
     "test": "vitest run",
     "test:unit": "vitest run",

@@ -12,7 +12,11 @@ import type { INode, INodeTypeDescription } from 'n8n-workflow';
 import { getActiveCredentialTypes } from 'n8n-workflow';
 import { UserError } from '@n8n/errors';
 
-import { CredentialsFinderService, type UnusableCredential } from '@n8n/backend-services';
+import {
+	CredentialsFinderService,
+	type CredentialUsabilityOptions,
+	type UnusableCredential,
+} from '@n8n/backend-services';
 import { NodeTypes } from '@/node-types';
 import { OwnershipService } from '@/services/ownership.service';
 import { ProjectService } from '@/services/project.service.ee';
@@ -178,7 +182,7 @@ export class CredentialsPermissionChecker {
 	private async findUnusable(
 		user: User | null,
 		credentialIds: string[],
-		options: { ignoreGlobalUseScope?: boolean } = {},
+		options: CredentialUsabilityOptions = {},
 	): Promise<UnusableCredentials> {
 		const { instanceScopedIds, projectScopedIds } = await this.partitionByUsageScope(credentialIds);
 
@@ -249,12 +253,31 @@ export class CredentialsPermissionChecker {
 	async resolveInaccessibleCredentialIdsForUser(
 		user: User,
 		credentialIds: string[],
-		options: { ignoreGlobalUseScope?: boolean } = {},
+		options: CredentialUsabilityOptions = {},
 	): Promise<string[]> {
 		const unusable = CredentialsPermissionChecker.flatten(
 			await this.findUnusable(user, credentialIds, options),
 		);
 		return unusable.map((c) => c.id);
+	}
+
+	/**
+	 * {@link resolveInaccessibleCredentialIdsForUser}, split by whether each
+	 * credential still exists. Nobody can use a deleted credential, so redaction
+	 * has to tell the two apart to decide who can reveal the data.
+	 */
+	async partitionInaccessibleCredentialIdsForUser(
+		user: User,
+		credentialIds: string[],
+		options: CredentialUsabilityOptions = {},
+	): Promise<{ inaccessible: string[]; deleted: string[] }> {
+		const unusable = CredentialsPermissionChecker.flatten(
+			await this.findUnusable(user, credentialIds, options),
+		);
+		return {
+			inaccessible: unusable.filter((c) => c.exists).map((c) => c.id),
+			deleted: unusable.filter((c) => !c.exists).map((c) => c.id),
+		};
 	}
 
 	/**
