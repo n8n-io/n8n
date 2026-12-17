@@ -100,6 +100,12 @@ export class Loop {
 
 	private stopped = false;
 
+	/** Set when {@link runNow} or a tick found no free slot: one more pass runs when a slot frees. */
+	private rerunPending = false;
+
+	/** In-flight passes a tick started, as opposed to {@link runNow}. */
+	private tickPassesInFlight = 0;
+
 	private readonly limit: number;
 
 	constructor(
@@ -144,13 +150,16 @@ export class Loop {
 	}
 
 	/**
-	 * Run a pass now, off the timeline, when a slot is free. The timeline does
-	 * not change. A busy, stopped or unstarted loop ignores the call: the work is
-	 * picked up by a pass in flight or by the next tick.
+	 * Run a pass now, off the timeline. The timeline does not change. When every
+	 * slot is taken, one more pass runs as soon as a slot frees, however many
+	 * calls arrive meanwhile. A stopped or unstarted loop ignores the call.
 	 */
 	runNow(): void {
-		if (this.timeline !== undefined && !this.stopped && this.inFlight.size < this.limit) {
-			this.occupySlot();
+		if (this.timeline === undefined || this.stopped) return;
+		if (this.inFlight.size < this.limit) {
+			this.occupySlot(false);
+		} else {
+			this.rerunPending = true;
 		}
 	}
 
@@ -163,19 +172,33 @@ export class Loop {
 		}
 	}
 
-	/** Run the pass for one tick, unless every slot is taken (then the tick is dropped). */
+	/**
+	 * Run the pass for one tick. When every slot is taken by an earlier tick, the
+	 * passes outlast the interval, so the tick is dropped. When only {@link runNow}
+	 * passes hold the slots, that is normal: the tick runs as soon as one ends.
+	 */
 	private launch(): void {
-		if (this.inFlight.size >= this.limit) {
-			this.hooks.onSkippedTick({ inFlight: this.inFlight.size, limit: this.limit });
+		if (this.inFlight.size < this.limit) {
+			this.occupySlot(true);
+		} else if (this.tickPassesInFlight === 0) {
+			this.rerunPending = true;
 		} else {
-			this.occupySlot();
+			this.hooks.onSkippedTick({ inFlight: this.inFlight.size, limit: this.limit });
 		}
 	}
 
-	private occupySlot(): void {
+	private occupySlot(fromTick: boolean): void {
 		const run = this.runOnce();
 		this.inFlight.add(run);
-		void run.finally(() => this.inFlight.delete(run));
+		if (fromTick) this.tickPassesInFlight++;
+		void run.finally(() => {
+			this.inFlight.delete(run);
+			if (fromTick) this.tickPassesInFlight--;
+			if (this.rerunPending && !this.stopped) {
+				this.rerunPending = false;
+				this.occupySlot(false);
+			}
+		});
 	}
 
 	/** Run one pass raced against its timeout. Reports through hooks; never rejects. */
