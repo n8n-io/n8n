@@ -60,9 +60,10 @@ function convertMaxExecutions(
 	from: ExecutionLimitPeriodUnit,
 	to: ExecutionLimitPeriodUnit,
 ) {
-	if (!executionLimitMaxExecutionsSchema.safeParse(maxExecutions).success) return maxExecutions;
+	const validLimit = executionLimitMaxExecutionsSchema.safeParse(maxExecutions);
+	if (!validLimit.success) return maxExecutions;
 	const converted = Math.round(
-		(maxExecutions * EXECUTION_LIMIT_NOMINAL_DAYS_PER_PERIOD[to]) /
+		(validLimit.data * EXECUTION_LIMIT_NOMINAL_DAYS_PER_PERIOD[to]) /
 			EXECUTION_LIMIT_NOMINAL_DAYS_PER_PERIOD[from],
 	);
 	return clamp(converted, 1, EXECUTION_LIMIT_MAX_EXECUTIONS_CEILING);
