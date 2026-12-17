@@ -54,7 +54,7 @@ vi.mock('@n8n/design-system', async () => {
 	return {
 		N8nText: { template: '<span><slot /></span>' },
 		N8nSelect2: itemSelect('N8nSelect2'),
-		N8nCombobox2: itemSelect('N8nCombobox2'),
+		N8nCombobox: itemSelect('N8nCombobox'),
 	};
 });
 
@@ -189,7 +189,7 @@ describe('AgentApprovalSelector', () => {
 		await wrapper.setProps({ options: OPTIONS });
 
 		expect(wrapper.find('[data-testid="approval-mode"]').exists()).toBe(false);
-		expect(wrapper.findComponent({ name: 'N8nCombobox2' }).props('modelValue')).toEqual([
+		expect(wrapper.findComponent({ name: 'N8nCombobox' }).props('modelValue')).toEqual([
 			'send_dm',
 			'send_channel_message',
 		]);
@@ -202,7 +202,7 @@ describe('AgentApprovalSelector', () => {
 		});
 
 		wrapper
-			.findComponent({ name: 'N8nCombobox2' })
+			.findComponent({ name: 'N8nCombobox' })
 			.vm.$emit('update:modelValue', ['send_dm', 'foo']);
 		await nextTick();
 
@@ -218,7 +218,7 @@ describe('AgentApprovalSelector', () => {
 		});
 
 		wrapper
-			.findComponent({ name: 'N8nCombobox2' })
+			.findComponent({ name: 'N8nCombobox' })
 			.vm.$emit('update:modelValue', ['send_dm', 'foo']);
 		await nextTick();
 
@@ -233,7 +233,7 @@ describe('AgentApprovalSelector', () => {
 			options: [],
 		});
 
-		wrapper.findComponent({ name: 'N8nCombobox2' }).vm.$emit('update:modelValue', ['foo']);
+		wrapper.findComponent({ name: 'N8nCombobox' }).vm.$emit('update:modelValue', ['foo']);
 		await nextTick();
 
 		expect(wrapper.emitted('update:modelValue')?.at(-1)).toEqual([{ mode: 'selected', tools: [] }]);
@@ -246,7 +246,7 @@ describe('AgentApprovalSelector', () => {
 			selectionOnly: true,
 		});
 
-		wrapper.findComponent({ name: 'N8nCombobox2' }).vm.$emit('update:modelValue', ['send_dm']);
+		wrapper.findComponent({ name: 'N8nCombobox' }).vm.$emit('update:modelValue', ['send_dm']);
 		await nextTick();
 
 		expect(wrapper.emitted('update:modelValue')?.at(-1)).toEqual([
@@ -260,7 +260,7 @@ describe('AgentApprovalSelector', () => {
 			selectionOnly: true,
 		});
 
-		wrapper.findComponent({ name: 'N8nCombobox2' }).vm.$emit('update:modelValue', []);
+		wrapper.findComponent({ name: 'N8nCombobox' }).vm.$emit('update:modelValue', []);
 		await nextTick();
 
 		expect(wrapper.emitted('update:modelValue')?.at(-1)).toEqual([{ mode: 'selected', tools: [] }]);

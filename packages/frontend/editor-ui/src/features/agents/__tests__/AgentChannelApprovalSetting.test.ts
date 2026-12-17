@@ -63,7 +63,7 @@ vi.mock('@n8n/design-system', async () => {
 			`,
 		}),
 		N8nSelect2: itemSelect('N8nSelect2'),
-		N8nCombobox2: itemSelect('N8nCombobox2', 'channel-approval-option'),
+		N8nCombobox: itemSelect('N8nCombobox', 'channel-approval-option'),
 	};
 });
 

@@ -76,7 +76,7 @@ vi.mock('@n8n/design-system', async () => {
 		N8nText: { template: '<span><slot /></span>' },
 		N8nTooltip: { template: '<span><slot /></span>' },
 		N8nSelect2: itemSelect,
-		N8nCombobox2: itemSelect,
+		N8nCombobox: itemSelect,
 	};
 });
 

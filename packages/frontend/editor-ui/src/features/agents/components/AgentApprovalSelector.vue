@@ -8,7 +8,7 @@
  * server, a channel takes them from the integration catalog.
  */
 import { computed, ref, watch } from 'vue';
-import { N8nCombobox2, N8nSelect2, N8nText } from '@n8n/design-system';
+import { N8nCombobox, N8nSelect2, N8nText } from '@n8n/design-system';
 import { useI18n } from '@n8n/i18n';
 import type { AgentApproval } from '@n8n/api-types';
 
@@ -165,7 +165,7 @@ function handleSelectedUpdate(value: string | string[] | undefined) {
 			<slot name="controls" :mode="approvalMode" />
 		</div>
 
-		<N8nCombobox2
+		<N8nCombobox
 			v-if="props.selectionOnly || approvalMode === 'selected'"
 			:id="`${props.testIdPrefix}-tools`"
 			:model-value="displayedEntries"
