@@ -5,11 +5,13 @@ import type {
 	IDataObject,
 	INodeCredentials,
 	INodeType,
+	IRunData,
+	ITaskData,
 	IVersionedNodeType,
 	IWorkflowBase,
 	IWorkflowExecuteAdditionalData,
 } from 'n8n-workflow';
-import { createRunExecutionData, Workflow } from 'n8n-workflow';
+import { createRunExecutionData, jsonParse, Workflow } from 'n8n-workflow';
 import { createServer, type IncomingMessage, type Server } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { dirname } from 'node:path';
@@ -430,6 +432,32 @@ describe('AI Agent (integration)', () => {
 			expect.objectContaining(memoryCall('loadMemoryVariables')),
 			expect.objectContaining(modelCall),
 			expect.objectContaining(memoryCall('saveContext')),
+		]);
+	});
+
+	it('reads the chat model call under the agent run, with the same source, data and token usage as engine v1', async () => {
+		const graph = converter.convert(agentWorkflow);
+
+		const { execution, view } = await runWorkflow(graph, [[{ json: {} }]], 'manual');
+
+		expect(execution.status).toBe('completed');
+		const v2RunData = toV1RunExecutionData(graph, view.steps ?? [], {
+			journal: view.journal ?? [],
+		}).resultData.runData;
+		// As engine v1 saves it: the JSON drops the `undefined` fields.
+		const v1RunData = jsonParse<IRunData>(
+			JSON.stringify((await runOnEngineV1()).data.resultData.runData),
+		);
+		const comparable = ({ source, data, executionStatus }: ITaskData) => ({
+			source,
+			data,
+			executionStatus,
+		});
+		expect(v2RunData['Chat Model']?.map(comparable)).toEqual(
+			v1RunData['Chat Model']?.map(comparable),
+		);
+		expect(v2RunData['Chat Model']?.[0]?.source).toEqual([
+			expect.objectContaining({ previousNode: 'AI Agent', previousNodeRun: 0 }),
 		]);
 	});
 

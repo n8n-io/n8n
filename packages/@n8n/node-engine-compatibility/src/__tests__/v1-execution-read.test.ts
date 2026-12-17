@@ -1,4 +1,10 @@
-import type { StepDetail, StepProgressDetail, StepStatus, WorkflowGraph } from '@n8n/engine';
+import type {
+	StepDetail,
+	StepJournalEntryDetail,
+	StepProgressDetail,
+	StepStatus,
+	WorkflowGraph,
+} from '@n8n/engine';
 import type { ExecutionStatus } from 'n8n-workflow';
 import { describe, expect, it } from 'vitest';
 
@@ -262,7 +268,7 @@ describe('toV1RunExecutionData', () => {
 	it('carries the pin data the run used, so the canvas marks those nodes as pinned', () => {
 		const pinData = { Set: [{ json: { pinned: true } }] };
 
-		const data = toV1RunExecutionData(graph, [step()], pinData);
+		const data = toV1RunExecutionData(graph, [step()], { pinData });
 
 		expect(data.resultData.pinData).toEqual(pinData);
 	});
@@ -273,8 +279,8 @@ describe('toV1RunExecutionData', () => {
 
 	describe('execution links', () => {
 		it('notes the parent execution on the trigger task, as v1 does for a sub-workflow', () => {
-			const data = toV1RunExecutionData(graph, [step()], undefined, {
-				parent: { executionId: 'exec-parent', workflowId: 'wf-parent' },
+			const data = toV1RunExecutionData(graph, [step()], {
+				links: { parent: { executionId: 'exec-parent', workflowId: 'wf-parent' } },
 			});
 
 			expect(data.resultData.runData.Trigger[0].metadata).toEqual({
@@ -283,12 +289,11 @@ describe('toV1RunExecutionData', () => {
 		});
 
 		it('notes the sub-execution on the step that started it', () => {
-			const data = toV1RunExecutionData(
-				graph,
-				[step(), step({ id: 'step-2', nodeId: 's' })],
-				undefined,
-				{ subExecutions: [{ stepId: 'step-2', executionId: 'exec-sub', workflowId: 'wf-sub' }] },
-			);
+			const data = toV1RunExecutionData(graph, [step(), step({ id: 'step-2', nodeId: 's' })], {
+				links: {
+					subExecutions: [{ stepId: 'step-2', executionId: 'exec-sub', workflowId: 'wf-sub' }],
+				},
+			});
 
 			expect(data.resultData.runData.Trigger[0].metadata).toBeUndefined();
 			expect(data.resultData.runData.Set[0].metadata).toEqual({
@@ -298,8 +303,10 @@ describe('toV1RunExecutionData', () => {
 		});
 
 		it('ignores a sub-execution whose step is not reported', () => {
-			const data = toV1RunExecutionData(graph, [step()], undefined, {
-				subExecutions: [{ stepId: 'step-9', executionId: 'exec-sub', workflowId: 'wf-sub' }],
+			const data = toV1RunExecutionData(graph, [step()], {
+				links: {
+					subExecutions: [{ stepId: 'step-9', executionId: 'exec-sub', workflowId: 'wf-sub' }],
+				},
 			});
 
 			expect(data.resultData.runData.Trigger[0].metadata).toBeUndefined();
@@ -769,5 +776,297 @@ describe('toV1RunsByNodeId', () => {
 			subExecution: { executionId: 'sub-1', workflowId: 'wf-sub' },
 			subExecutionsCount: 1,
 		});
+	});
+});
+
+describe('toV1RunExecutionData with an agent step', () => {
+	// Trigger ──► AI Agent, with the tool "Calculator" and the chat model "Model" as sub-nodes.
+	const agentGraph: WorkflowGraph = {
+		nodes: [
+			{ id: 't', name: 'Trigger', type: 'trigger' },
+			{ id: 'a', name: 'AI Agent', type: 'v1-node' },
+		],
+		edges: [{ from: 't', to: 'a', outputIndex: 0, inputIndex: 0 }],
+	};
+
+	const at = (ms: number) => new Date(Date.parse('2026-08-25T10:00:00.000Z') + ms).toISOString();
+
+	const trigger = step({ id: 'trigger', createdAt: at(0), updatedAt: at(10) });
+	const agent = (overrides: Partial<StepDetail> = {}) =>
+		step({
+			id: 'agent',
+			nodeId: 'a',
+			kind: 'graph',
+			outputs: [[{ json: { output: 'The answer is 5' } }]],
+			createdAt: at(20),
+			updatedAt: at(900),
+			...overrides,
+		});
+
+	const toolCall = (callId: string, input: Record<string, number>) => ({
+		actionType: 'ExecutionNodeAction',
+		id: callId,
+		nodeName: 'Calculator',
+		type: 'ai_tool',
+		input,
+		metadata: { itemIndex: 0 },
+	});
+
+	const tool = (
+		id: string,
+		round: number,
+		position: number,
+		startMs: number,
+		overrides: Partial<StepDetail> = {},
+	) =>
+		step({
+			id,
+			nodeId: 'calc',
+			kind: 'spawned',
+			declaringStepId: 'agent',
+			round,
+			position,
+			actionContext: toolCall(`call-${id}`, { a: position, b: round }),
+			outputs: [[{ json: { response: String(position + round) } }]],
+			createdAt: at(startMs),
+			updatedAt: at(startMs + 50),
+			...overrides,
+		});
+
+	const modelCall = (
+		id: string,
+		round: number,
+		startMs: number,
+		overrides: Record<string, unknown> = {},
+		attempt = 1,
+	): StepJournalEntryDetail => ({
+		id,
+		stepId: 'agent',
+		attempt,
+		round,
+		payload: {
+			type: 'sub-node-run',
+			node: 'Model',
+			parentNode: 'AI Agent',
+			connectionType: 'ai_languageModel',
+			startTime: Date.parse(at(startMs)),
+			executionTime: 40,
+			status: 'success',
+			output: [[{ json: { tokenUsage: { totalTokens: 10 } } }]],
+			...overrides,
+		},
+		createdAt: at(startMs + 40),
+	});
+
+	// Round 0: the model asks for two parallel tool calls. Round 1: one more call.
+	// Round 2: the model gives the answer.
+	const twoRoundSteps = [
+		trigger,
+		agent(),
+		tool('tool-0-0', 0, 0, 100),
+		tool('tool-0-1', 0, 1, 100),
+		tool('tool-1-0', 1, 0, 300),
+	];
+	const twoRoundJournal = [
+		modelCall('j1', 0, 30),
+		modelCall('j2', 1, 200),
+		modelCall('j3', 2, 400),
+	];
+
+	it('reports each tool call as a run of the tool, under the agent run, with the tool arguments as input', () => {
+		const { runData } = toV1RunExecutionData(agentGraph, twoRoundSteps, {
+			journal: twoRoundJournal,
+		}).resultData;
+
+		expect(runData.Calculator).toHaveLength(3);
+		expect(runData.Calculator[0]).toMatchObject({
+			executionStatus: 'success',
+			source: [{ previousNode: 'AI Agent', previousNodeOutput: 0, previousNodeRun: 0 }],
+			inputOverride: { ai_tool: [[{ json: { a: 0, b: 0 } }]] },
+			data: { ai_tool: [[{ json: { response: '0' } }]] },
+			startTime: Date.parse(at(100)),
+			executionTime: 50,
+		});
+		expect(runData.Calculator.map((run) => run.inputOverride?.ai_tool?.[0]?.[0]?.json)).toEqual([
+			{ a: 0, b: 0 },
+			{ a: 1, b: 0 },
+			{ a: 0, b: 1 },
+		]);
+	});
+
+	it('reports each chat model call of the journal as a run of the model, with its token usage', () => {
+		const { runData } = toV1RunExecutionData(agentGraph, twoRoundSteps, {
+			journal: twoRoundJournal,
+		}).resultData;
+
+		expect(runData.Model).toHaveLength(3);
+		expect(runData.Model[0]).toEqual({
+			executionStatus: 'success',
+			executionIndex: expect.any(Number),
+			source: [{ previousNode: 'AI Agent', previousNodeRun: 0 }],
+			data: { ai_languageModel: [[{ json: { tokenUsage: { totalTokens: 10 } } }]] },
+			startTime: Date.parse(at(30)),
+			executionTime: 40,
+		});
+	});
+
+	it('orders the sub-node runs by start time after the graph runs, and keeps one run for the agent', () => {
+		const { runData, lastNodeExecuted } = toV1RunExecutionData(agentGraph, twoRoundSteps, {
+			journal: twoRoundJournal,
+		}).resultData;
+
+		expect(runData['AI Agent']).toHaveLength(1);
+		const order = Object.entries(runData)
+			.flatMap(([name, tasks]) => tasks.map((task) => [task.executionIndex, name] as const))
+			.sort(([a], [b]) => a - b)
+			.map(([, name]) => name);
+		expect(order).toEqual([
+			'Trigger',
+			'AI Agent',
+			'Model',
+			'Calculator',
+			'Calculator',
+			'Model',
+			'Calculator',
+			'Model',
+		]);
+		expect(lastNodeExecuted).toBe('AI Agent');
+	});
+
+	it('reports the chat model calls of every attempt of a retried agent step', () => {
+		const failedCall = modelCall(
+			'j0',
+			0,
+			25,
+			{
+				status: 'error',
+				output: undefined,
+				error: { name: 'NodeApiError', message: 'Rate limit', details: null },
+			},
+			1,
+		);
+
+		const { runData, error } = toV1RunExecutionData(agentGraph, twoRoundSteps, {
+			journal: [failedCall, ...twoRoundJournal.map((entry) => ({ ...entry, attempt: 2 }))],
+		}).resultData;
+
+		expect(runData.Model.map((run) => run.executionStatus)).toEqual([
+			'error',
+			'success',
+			'success',
+			'success',
+		]);
+		expect(runData.Model[0].error).toMatchObject({ message: 'Rate limit' });
+		expect(error).toBeUndefined();
+	});
+
+	it('reports the agent run at its loop pass as the source of the calls it made in that pass', () => {
+		const { runData } = toV1RunExecutionData(
+			agentGraph,
+			[trigger, agent({ iteration: 1 }), tool('tool-0-0', 0, 0, 100)],
+			{ journal: [modelCall('j1', 0, 30)] },
+		).resultData;
+
+		expect(runData.Calculator[0].source).toEqual([
+			{ previousNode: 'AI Agent', previousNodeOutput: 0, previousNodeRun: 1 },
+		]);
+		expect(runData.Model[0].source).toEqual([{ previousNode: 'AI Agent', previousNodeRun: 1 }]);
+	});
+
+	it('names the agent as the node that ended the execution when it failed with the error of a failed tool', () => {
+		const toolError = { name: 'NodeOperationError', message: 'Division by zero', details: null };
+
+		const { runData, error, lastNodeExecuted } = toV1RunExecutionData(agentGraph, [
+			trigger,
+			agent({ status: 'failed', outputs: null, error: toolError, updatedAt: at(500) }),
+			tool('tool-0-0', 0, 0, 100, { status: 'failed', outputs: null, error: toolError }),
+		]).resultData;
+
+		expect(runData.Calculator[0].executionStatus).toBe('error');
+		expect(lastNodeExecuted).toBe('AI Agent');
+		expect(error).toMatchObject({ message: 'Division by zero' });
+	});
+
+	it('keeps the agent as the last node when a tool failed and the agent went on with the error as the tool result', () => {
+		const toolError = { name: 'NodeOperationError', message: 'Division by zero', details: null };
+
+		const { runData, error, lastNodeExecuted } = toV1RunExecutionData(agentGraph, [
+			trigger,
+			agent(),
+			tool('tool-0-0', 0, 0, 100, { status: 'failed', outputs: null, error: toolError }),
+		]).resultData;
+
+		expect(runData.Calculator[0].executionStatus).toBe('error');
+		expect(error).toBeUndefined();
+		expect(lastNodeExecuted).toBe('AI Agent');
+	});
+
+	it('names the agent as the node that ended the execution when it went on after a tool failed and then failed for another reason', () => {
+		const toolError = { name: 'NodeOperationError', message: 'Division by zero', details: null };
+		const modelError = { name: 'NodeApiError', message: 'Rate limit', details: null };
+
+		const { runData, error, lastNodeExecuted } = toV1RunExecutionData(agentGraph, [
+			trigger,
+			agent({ status: 'failed', outputs: null, error: modelError, updatedAt: at(500) }),
+			tool('tool-0-0', 0, 0, 100, { status: 'failed', outputs: null, error: toolError }),
+		]).resultData;
+
+		expect(runData.Calculator[0].executionStatus).toBe('error');
+		expect(lastNodeExecuted).toBe('AI Agent');
+		expect(error).toMatchObject({ message: 'Rate limit' });
+	});
+
+	it('does not report a tool call or a model call whose agent step is not reported', () => {
+		const { runData } = toV1RunExecutionData(
+			agentGraph,
+			[trigger, agent({ status: 'queued' }), tool('tool-0-0', 0, 0, 100)],
+			{ journal: [modelCall('j1', 0, 30)] },
+		).resultData;
+
+		expect(Object.keys(runData)).toEqual(['Trigger']);
+	});
+
+	it('does not report a tool step that is still queued', () => {
+		const { runData } = toV1RunExecutionData(agentGraph, [
+			trigger,
+			agent({ status: 'waiting' }),
+			tool('tool-0-0', 0, 0, 100, { status: 'queued', outputs: null }),
+		]).resultData;
+
+		expect(runData.Calculator).toBeUndefined();
+	});
+
+	it('notes a sub-execution of a tool on the run of the tool', () => {
+		const { runData } = toV1RunExecutionData(
+			agentGraph,
+			[trigger, agent(), tool('tool-0-0', 0, 0, 100)],
+			{
+				links: {
+					subExecutions: [{ stepId: 'tool-0-0', executionId: 'sub-1', workflowId: 'wf-sub' }],
+				},
+			},
+		).resultData;
+
+		expect(runData.Calculator[0].metadata).toEqual({
+			subExecution: { executionId: 'sub-1', workflowId: 'wf-sub' },
+			subExecutionsCount: 1,
+		});
+	});
+
+	it('ignores a journal entry that is not a sub-node run', () => {
+		const { runData } = toV1RunExecutionData(agentGraph, [trigger, agent()], {
+			journal: [
+				{
+					id: 'j1',
+					stepId: 'agent',
+					attempt: 1,
+					round: 0,
+					payload: { type: 'other' },
+					createdAt: at(30),
+				},
+			],
+		}).resultData;
+
+		expect(Object.keys(runData)).toEqual(['Trigger', 'AI Agent']);
 	});
 });

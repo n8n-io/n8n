@@ -3,6 +3,7 @@ import { PostgreSqlContainer, type StartedPostgreSqlContainer } from '@testconta
 import postgresVersions from 'n8n-containers/postgres-versions.json';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 
+import type { JsonValue } from '../../common';
 import type { StepSlots, StepStatus } from '../../execution/execution.types';
 import { createDataSource } from '../data-source';
 import { WorkflowExecution } from '../entities/workflow-execution.entity';
@@ -123,9 +124,10 @@ describe('step kinds and workflow_step_round (integration)', () => {
 		stepId: string;
 		executionId: string;
 		round: number;
+		actions?: JsonValue[];
 	}): Promise<void> {
 		const repo = dataSource.getRepository(WorkflowStepRound);
-		await repo.save(repo.create({ ...record, actions: [], payload: {} }));
+		await repo.save(repo.create({ actions: [], ...record, payload: {} }));
 	}
 
 	/**
@@ -565,18 +567,55 @@ describe('step kinds and workflow_step_round (integration)', () => {
 			expect(byNode.map(({ id }) => id)).toEqual([graph.id]);
 		});
 
-		it('is not in the steps of the execution view', async () => {
+		it('is in the steps of the execution view, with the context of its action', async () => {
 			const { executionId, declaringStepId } = await setup();
+			await saveRound({
+				stepId: declaringStepId,
+				executionId,
+				round: 0,
+				actions: [
+					{ nodeId: 'tool', inputs: { kind: 'inputItem', itemIndex: 0 }, context: { call: 1 } },
+					{ nodeId: 'tool', inputs: { kind: 'inputItem', itemIndex: 0 }, context: { call: 2 } },
+				],
+			});
 			await seedSpawnedStep({
 				executionId,
 				declaringStepId,
 				nodeId: 'tool',
+				position: 1,
 				status: 'failed',
 			});
 
 			const { steps } = await viewStore().loadExecutionWithStepsView(executionId);
 
-			expect(steps.map(({ nodeId }) => nodeId)).toEqual(['agent']);
+			expect(steps).toEqual([
+				expect.objectContaining({
+					nodeId: 'agent',
+					kind: 'graph',
+					declaringStepId: null,
+					round: null,
+					position: null,
+					actionContext: null,
+				}),
+				expect.objectContaining({
+					nodeId: 'tool',
+					kind: 'spawned',
+					declaringStepId,
+					round: 0,
+					position: 1,
+					actionContext: { call: 2 },
+					status: 'failed',
+				}),
+			]);
+		});
+
+		it('is not in the steps of the progress view', async () => {
+			const { executionId, declaringStepId } = await setup();
+			await seedSpawnedStep({ executionId, declaringStepId, nodeId: 'tool', status: 'failed' });
+
+			const progress = await viewStore().loadExecutionProgressView(executionId);
+
+			expect(progress.steps.map(({ nodeId }) => nodeId)).toEqual(['agent']);
 		});
 
 		it('is loaded with its kind, declaring step, round and position', async () => {
