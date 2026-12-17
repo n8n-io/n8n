@@ -661,6 +661,15 @@ export {
 	agentFeedbackToolInputSchema,
 	INSTANCE_AI_EVAL_SCENARIO_HINTS_MAX_LENGTH,
 } from './schemas/instance-ai.schema';
+export {
+	addInstanceAiEvalAgentUsage,
+	instanceAiEvalAgentSubAgentUsageSchema,
+	instanceAiEvalAgentTurnTimingSchema,
+	instanceAiEvalAgentUsageSchema,
+	type InstanceAiEvalAgentSubAgentUsage,
+	type InstanceAiEvalAgentTurnTiming,
+	type InstanceAiEvalAgentUsage,
+} from './schemas/instance-ai-eval-agent-usage.schema';
 
 export type {
 	InstanceAiPromptConfiguration,
@@ -1227,6 +1236,7 @@ export {
 export type { InstanceAiEventLifecycle } from './schemas/instance-ai-event-lifecycle';
 export * from './inbox';
 export * from './model-priority';
+export * from './model-snapshot';
 
 export {
 	RsaPublicJwkSchema,
@@ -1273,6 +1283,9 @@ export {
 
 export {
 	AGENT_SAFE_TESTING_FLAG,
+	AGENT_TEST_CHAT_SIMULATOR_FLAG,
+	testChatSimulatorSchema,
+	type TestChatSimulator,
 	toolCallRouteSchema,
 	toolCallReasonSchema,
 	toolCallEvidenceSchema,

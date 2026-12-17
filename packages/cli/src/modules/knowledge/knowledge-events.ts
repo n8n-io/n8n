@@ -12,6 +12,12 @@ export interface KnowledgeEventMap {
 		agentIds: string[];
 		reason: KnowledgeCollectionRemovalReason;
 	};
+
+	/** An admin turned collections on or off for the instance. `agentIds` are the agents that use a collection. */
+	'knowledge-collections-switch-changed': {
+		enabled: boolean;
+		agentIds: string[];
+	};
 }
 
 declare module '@n8n/backend-services' {

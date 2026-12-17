@@ -474,7 +474,7 @@ export function useAgentTelemetry() {
 	}
 
 	function trackOpenedKnowledgeFile(params: {
-		source: 'agent' | 'collection';
+		source: 'agent' | 'collection' | 'mcp_server';
 		fileType: KnowledgeFileKind;
 		truncated: boolean;
 	}) {
@@ -504,6 +504,13 @@ export function useAgentTelemetry() {
 	function trackViewedKnowledgeCollections(params: { collectionCount: number }) {
 		safeTrack(TELEMETRY_EVENT.AGENTS.USER_VIEWED_KNOWLEDGE_COLLECTIONS, {
 			collection_count: params.collectionCount,
+			...common(),
+		});
+	}
+
+	function trackToggledKnowledgeCollections(params: { state: boolean }) {
+		safeTrack(TELEMETRY_EVENT.AGENTS.USER_TOGGLED_KNOWLEDGE_COLLECTIONS, {
+			state: params.state,
 			...common(),
 		});
 	}
@@ -585,6 +592,7 @@ export function useAgentTelemetry() {
 		trackOpenedKnowledgeFile,
 		trackFailedKnowledgeUpload,
 		trackViewedKnowledgeCollections,
+		trackToggledKnowledgeCollections,
 		trackStartedCreatingKnowledgeCollection,
 		trackCreatedKnowledgeCollection,
 		trackFailedKnowledgeCollectionUpload,

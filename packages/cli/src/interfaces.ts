@@ -30,6 +30,7 @@ import type PCancelable from 'p-cancelable';
 
 import type { ActiveWorkflowManager } from '@/active-workflow-manager';
 import type { ExternalHooks } from '@/external-hooks';
+import type { LicenseRenewalHealth } from '@/license';
 
 export interface ICredentialsTypeData {
 	[key: string]: CredentialLoadingDetails;
@@ -282,7 +283,7 @@ export interface ILicenseReadResponse {
 	license: {
 		planId: string;
 		planName: string;
-	};
+	} & LicenseRenewalHealth;
 }
 
 export interface ILicensePostResponse extends ILicenseReadResponse {

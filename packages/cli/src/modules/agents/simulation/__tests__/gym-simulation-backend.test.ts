@@ -179,7 +179,18 @@ describe('GymSimulationBackend', () => {
 			nodeType: 'n8n-nodes-base.slack',
 		});
 
-		expect(gym.vendorForHost).toHaveBeenCalledWith('slack.com', 'n8n-nodes-base.slack');
+		expect(gym.vendorForHost).toHaveBeenCalledWith('slack.com', 'n8n-nodes-base.slack', undefined);
+	});
+
+	it('limits the Gym to the providers of the chat', async () => {
+		const { backend, gym } = setup();
+		const world = await backend.openWorld({ ...openInput, providers: ['slack'] });
+
+		await backend.describeTools(agent, { providers: ['slack'] });
+		await world.handleRequest(post('only Slack'), call);
+
+		expect(gym.vendorForNodeType).toHaveBeenCalledWith('n8n-nodes-base.slackTool', ['slack']);
+		expect(gym.vendorForHost).toHaveBeenCalledWith('slack.com', undefined, ['slack']);
 	});
 
 	it('keeps each set-cookie value apart instead of joining them into one cookie', async () => {
