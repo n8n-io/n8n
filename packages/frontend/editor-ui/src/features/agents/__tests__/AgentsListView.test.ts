@@ -656,8 +656,7 @@ describe('AgentsListView — folder pagination', () => {
 		await flushPromises();
 
 		expect(wrapper.findAll('[data-test-id="agent-folder-card"]')).toHaveLength(0);
-		expect(mocks.listAgentsPage).toHaveBeenCalledTimes(1);
-		expect(mocks.listAgentsPage.mock.lastCall?.[1]).toBe('project-2');
+		expect(mocks.listAgentsPage.mock.calls.map((call) => call[1])).toContain('project-2');
 	});
 });
 

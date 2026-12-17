@@ -134,7 +134,7 @@ export const useWorkflowsListStore = defineStore(STORES.WORKFLOWS_LIST, () => {
 		includeFolders = false,
 		onlySharedWithMe = false,
 	): Promise<{ data: WorkflowListResource[]; count: number }> {
-		return await fetchWorkflowsRange(
+		const response = await fetchWorkflowsRange(
 			projectId,
 			{ skip: (page - 1) * pageSize, take: pageSize },
 			sortBy,
@@ -142,9 +142,15 @@ export const useWorkflowsListStore = defineStore(STORES.WORKFLOWS_LIST, () => {
 			includeFolders,
 			onlySharedWithMe,
 		);
+		totalWorkflowCount.value = response.count;
+		executionBlockedCounts.value = response.executionBlockedCounts;
+		return { data: response.data, count: response.count };
 	}
 
-	/** Like `fetchWorkflowsPageWithCount`, but starts at any row, for lists that load more on scroll */
+	/**
+	 * Fetches a range of rows, for lists that load more on scroll. It does not change the counts
+	 * of the store, so a list can drop the response of a request that a newer one replaced.
+	 */
 	async function fetchWorkflowsRange(
 		projectId: string | undefined,
 		range: { skip: number; take: number },
@@ -152,7 +158,11 @@ export const useWorkflowsListStore = defineStore(STORES.WORKFLOWS_LIST, () => {
 		filters: WorkflowListFilters = {},
 		includeFolders = false,
 		onlySharedWithMe = false,
-	): Promise<{ data: WorkflowListResource[]; count: number }> {
+	): Promise<{
+		data: WorkflowListResource[];
+		count: number;
+		executionBlockedCounts?: WorkflowExecutionBlockCounts;
+	}> {
 		const filter = { ...filters, projectId };
 		const options = { ...range, sortBy };
 
@@ -164,8 +174,6 @@ export const useWorkflowsListStore = defineStore(STORES.WORKFLOWS_LIST, () => {
 			onlySharedWithMe ? onlySharedWithMe : undefined,
 		);
 		const { count, data } = response;
-		totalWorkflowCount.value = count;
-		executionBlockedCounts.value = response.executionBlockedCounts;
 		// Also set fetched workflows to store
 		// When fetching workflows from overview page, they don't have resource property
 		// so in order to filter out folders, we need to check if resource is not folder
@@ -179,7 +187,7 @@ export const useWorkflowsListStore = defineStore(STORES.WORKFLOWS_LIST, () => {
 					versionId: '',
 				});
 			});
-		return { data, count };
+		return { data, count, executionBlockedCounts: response.executionBlockedCounts };
 	}
 
 	async function fetchWorkflowsPage(

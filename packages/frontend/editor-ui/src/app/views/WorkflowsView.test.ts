@@ -109,6 +109,25 @@ let workflowsListStore: ReturnType<typeof mockedStore<typeof useWorkflowsListSto
 let settingsStore: ReturnType<typeof mockedStore<typeof useSettingsStore>>;
 let projectPages: ReturnType<typeof useProjectPages>;
 
+/**
+ * The view fetches ranges of rows. Most tests give the rows as pages, so the range stub answers
+ * from the page stub, with the counts that the test sets on the store.
+ */
+function answerRangesFromPages(
+	store: ReturnType<typeof mockedStore<typeof useWorkflowsListStore>>,
+) {
+	store.fetchWorkflowsRange.mockImplementation(async (projectId, range, ...rest) => ({
+		data: await store.fetchWorkflowsPage(
+			projectId,
+			Math.floor(range.skip / range.take) + 1,
+			range.take,
+			...rest,
+		),
+		count: store.totalWorkflowCount,
+		executionBlockedCounts: store.executionBlockedCounts,
+	}));
+}
+
 const renderComponent = createComponentRenderer(WorkflowsView, {
 	global: {
 		plugins: [router],
@@ -131,6 +150,7 @@ describe('WorkflowsView', () => {
 		pinia = createTestingPinia({ initialState });
 		foldersStore = mockedStore(useFoldersStore);
 		workflowsListStore = mockedStore(useWorkflowsListStore);
+		answerRangesFromPages(workflowsListStore);
 		settingsStore = mockedStore(useSettingsStore);
 
 		workflowsListStore.fetchWorkflowsPage.mockResolvedValue([]);
@@ -716,6 +736,7 @@ describe('WorkflowsView', () => {
 			foldersStore.totalWorkflowCount = 0;
 			foldersStore.fetchTotalWorkflowsAndFoldersCount.mockResolvedValue(0);
 			workflowsListStore = mockedStore(useWorkflowsListStore);
+			answerRangesFromPages(workflowsListStore);
 
 			workflowsListStore.fetchWorkflowsPage.mockResolvedValue([]);
 			workflowsListStore.fetchActiveWorkflows.mockResolvedValue([]);
@@ -757,6 +778,7 @@ describe('Folders', () => {
 		pinia = createTestingPinia({ initialState });
 		foldersStore = mockedStore(useFoldersStore);
 		workflowsListStore = mockedStore(useWorkflowsListStore);
+		answerRangesFromPages(workflowsListStore);
 		settingsStore = mockedStore(useSettingsStore);
 
 		settingsStore.isFoldersFeatureEnabled = true;
@@ -831,11 +853,7 @@ describe('Folders', () => {
 		foldersStore.totalWorkflowCount = 3;
 		const NEXT_WORKFLOW: WorkflowListResource = { ...TEST_WORKFLOW_RESOURCE, id: '3' };
 		workflowsListStore.fetchWorkflowsPage.mockResolvedValue([TEST_WORKFLOW_RESOURCE]);
-		// The batch repeats a loaded row, which moved between batches
-		workflowsListStore.fetchWorkflowsRange.mockResolvedValue({
-			count: 3,
-			data: [TEST_WORKFLOW_RESOURCE, TEST_FOLDER_RESOURCE, NEXT_WORKFLOW],
-		});
+		workflowsListStore.totalWorkflowCount = 3;
 		const { getByTestId } = renderComponent({
 			pinia,
 			global: {
@@ -858,15 +876,61 @@ describe('Folders', () => {
 		await waitAllPromises();
 		expect(getByTestId('resource-ids')).toHaveTextContent('1');
 
+		// The batch repeats a loaded row, which moved between batches
+		workflowsListStore.fetchWorkflowsRange.mockResolvedValue({
+			count: 3,
+			data: [TEST_WORKFLOW_RESOURCE, TEST_FOLDER_RESOURCE, NEXT_WORKFLOW],
+		});
 		await userEvent.click(getByTestId('load-more'));
 		await waitAllPromises();
 
 		// The batch starts after the one loaded row
-		expect(workflowsListStore.fetchWorkflowsRange.mock.calls[0][1]).toEqual({
+		expect(workflowsListStore.fetchWorkflowsRange.mock.calls.at(-1)?.[1]).toEqual({
 			skip: 1,
 			take: DEFAULT_WORKFLOW_PAGE_SIZE,
 		});
 		expect(getByTestId('resource-ids')).toHaveTextContent(/^1,2,3$/);
+	});
+
+	it('keeps the count of the current list when a replaced load-more answers last', async () => {
+		workflowsListStore.fetchWorkflowsPage.mockResolvedValue([TEST_WORKFLOW_RESOURCE]);
+		workflowsListStore.totalWorkflowCount = 60;
+		const { getByTestId } = renderComponent({
+			pinia,
+			global: {
+				stubs: {
+					ResourcesListLayout: {
+						props: ['resources', 'initialize', 'totalItems'],
+						emits: ['load-more'],
+						mounted() {
+							void (this as unknown as { initialize: () => Promise<void> }).initialize();
+						},
+						template: `<div>
+							<span data-test-id="total">{{ totalItems }}</span>
+							<button data-test-id="load-more" @click="$emit('load-more')" />
+							<button data-test-id="refresh" @click="initialize()" />
+						</div>`,
+					},
+				},
+			},
+		});
+		await waitAllPromises();
+
+		let answerLoadMore!: (value: { data: WorkflowListResource[]; count: number }) => void;
+		workflowsListStore.fetchWorkflowsRange.mockImplementationOnce(
+			async () => await new Promise((resolve) => (answerLoadMore = resolve)),
+		);
+		await userEvent.click(getByTestId('load-more'));
+
+		// The list changes, for example to another project, before the batch answers.
+		workflowsListStore.totalWorkflowCount = 5;
+		await userEvent.click(getByTestId('refresh'));
+		await waitAllPromises();
+		expect(getByTestId('total')).toHaveTextContent(/^5$/);
+
+		answerLoadMore({ data: [], count: 60 });
+		await waitAllPromises();
+		expect(getByTestId('total')).toHaveTextContent(/^5$/);
 	});
 
 	it('should refresh every loaded batch in ranges the server accepts', async () => {
@@ -877,10 +941,6 @@ describe('Folders', () => {
 		const workflows = (from: number, to: number) =>
 			Array.from({ length: to - from + 1 }, (_, i) => workflow(from + i));
 		foldersStore.totalWorkflowCount = 200;
-		workflowsListStore.fetchWorkflowsPage.mockImplementation(
-			async (_projectId, page = 1, pageSize = DEFAULT_WORKFLOW_PAGE_SIZE) =>
-				workflows((page - 1) * pageSize + 1, page * pageSize),
-		);
 		workflowsListStore.fetchWorkflowsRange.mockImplementation(async (_projectId, range) => ({
 			count: 200,
 			data: workflows(range.skip + 1, range.skip + range.take),
@@ -910,17 +970,14 @@ describe('Folders', () => {
 		await userEvent.click(getByTestId('load-more'));
 		await waitAllPromises();
 		expect(getByTestId('resource-count')).toHaveTextContent(/^150$/);
-		workflowsListStore.fetchWorkflowsPage.mockClear();
 		workflowsListStore.fetchWorkflowsRange.mockClear();
 
 		await userEvent.click(getByTestId('refresh'));
 		await waitAllPromises();
 
 		// The workflows endpoint takes at most 100 rows a request.
-		expect(
-			workflowsListStore.fetchWorkflowsPage.mock.calls.map((call) => call.slice(1, 3)),
-		).toEqual([[1, 100]]);
 		expect(workflowsListStore.fetchWorkflowsRange.mock.calls.map((call) => call[1])).toEqual([
+			{ skip: 0, take: 100 },
 			{ skip: 100, take: 50 },
 		]);
 		expect(getByTestId('resource-count')).toHaveTextContent(/^150$/);
@@ -1206,6 +1263,7 @@ describe('Simplified Layout', () => {
 		pinia = createTestingPinia({ initialState });
 		foldersStore = mockedStore(useFoldersStore);
 		workflowsListStore = mockedStore(useWorkflowsListStore);
+		answerRangesFromPages(workflowsListStore);
 
 		workflowsListStore.fetchWorkflowsPage.mockResolvedValue([]);
 		workflowsListStore.fetchActiveWorkflows.mockResolvedValue([]);
@@ -1333,6 +1391,7 @@ describe('onboarding loading state', () => {
 		pinia = createTestingPinia({ initialState });
 		foldersStore = mockedStore(useFoldersStore);
 		workflowsListStore = mockedStore(useWorkflowsListStore);
+		answerRangesFromPages(workflowsListStore);
 
 		workflowsListStore.fetchWorkflowsPage.mockResolvedValue([]);
 		workflowsListStore.fetchActiveWorkflows.mockResolvedValue([]);
@@ -1472,6 +1531,7 @@ describe('project MCP access action', () => {
 	beforeEach(async () => {
 		pinia = createTestingPinia({ initialState });
 		workflowsListStore = mockedStore(useWorkflowsListStore);
+		answerRangesFromPages(workflowsListStore);
 		foldersStore = mockedStore(useFoldersStore);
 		settingsStore = mockedStore(useSettingsStore);
 		workflowsListStore.fetchWorkflowsPage.mockResolvedValue([]);

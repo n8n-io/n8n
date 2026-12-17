@@ -34,9 +34,9 @@ import { DEBOUNCE_TIME } from '@/app/constants';
 import { useDependencies } from '@/app/composables/useDependencies';
 import {
 	type BatchRange,
-	fetchRanges,
+	joinRanges,
 	useLoadMoreBatches,
-} from '@/app/composables/useLoadMoreBatches';
+} from '@n8n/composables/useLoadMoreBatches';
 
 const i18n = useI18n();
 const route = useRoute();
@@ -158,31 +158,27 @@ const fetchDataTablesRange = async (range: BatchRange) => {
 	return await dataTableStore.fetchDataTablesRange(projectId, range, filter, sortBy);
 };
 
-// Counts the refreshes, so only the latest one changes the list.
-let latestRefresh = 0;
+const stopLoading = () => {
+	delayedLoading.cancel();
+	loading.value = false;
+};
 
 const fetchDataTables = async () => {
-	const refresh = ++latestRefresh;
-	const ranges = batches.startRefresh();
+	delayedLoading();
 	try {
-		delayedLoading();
 		// The list changes once, when every range is in, so it never shows a part of the rows.
-		const response = await fetchRanges(ranges, fetchDataTablesRange);
-		if (refresh !== latestRefresh) return;
-		dataTableStore.setDataTables(response);
-		void fetchDependencyCounts(
-			response.data.map((dt) => dt.id),
-			'dataTable',
-		);
+		await batches.refresh(fetchDataTablesRange, (pages) => {
+			const response = joinRanges(pages);
+			dataTableStore.setDataTables(response);
+			void fetchDependencyCounts(
+				response.data.map((dt) => dt.id),
+				'dataTable',
+			);
+			stopLoading();
+		});
 	} catch (error) {
-		if (refresh !== latestRefresh) return;
+		stopLoading();
 		toast.showError(error, 'Error loading data tables');
-	} finally {
-		batches.endRefresh();
-		if (refresh === latestRefresh) {
-			delayedLoading.cancel();
-			loading.value = false;
-		}
 	}
 };
 

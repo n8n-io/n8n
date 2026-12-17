@@ -347,6 +347,35 @@ describe('AppsListView', () => {
 		expect(await findAllByTestId('app-card')).toHaveLength(2);
 	});
 
+	it('reloads a long list in ranges that the server accepts', async () => {
+		vi.mocked(listApps).mockImplementation(
+			async (_context, _projectId, { skip = 0, take = 50 }) => ({
+				data: Array.from({ length: take }, (_, index) => app(`${skip + index}`)),
+				count: 400,
+			}),
+		);
+		const { findAllByTestId, getByTestId } = renderComponent();
+		await findAllByTestId('app-card');
+		for (let batch = 1; batch < 6; batch++) {
+			await userEvent.click(getByTestId('load-more'));
+			await waitFor(async () =>
+				expect(await findAllByTestId('app-card')).toHaveLength((batch + 1) * 50),
+			);
+		}
+		vi.mocked(listApps).mockClear();
+
+		await userEvent.click(getByTestId('delete-1'));
+
+		// The server takes at most 250 rows a request, so 300 rows load in three requests.
+		await waitFor(() => expect(listApps).toHaveBeenCalledTimes(3));
+		expect(vi.mocked(listApps).mock.calls.map(([, , { skip, take }]) => ({ skip, take }))).toEqual([
+			{ skip: 0, take: 100 },
+			{ skip: 100, take: 100 },
+			{ skip: 200, take: 100 },
+		]);
+		await waitFor(async () => expect(await findAllByTestId('app-card')).toHaveLength(300));
+	});
+
 	it('removes a deleted app and reloads the list', async () => {
 		const { findAllByTestId, getByTestId } = renderComponent();
 		await findAllByTestId('app-card');

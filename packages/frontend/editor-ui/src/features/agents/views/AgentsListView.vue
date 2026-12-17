@@ -10,7 +10,7 @@ import { getResourcePermissions } from '@n8n/permissions';
 import { PROJECT_ROOT } from 'n8n-workflow';
 import { useToast } from '@n8n/composables/useToast';
 import { DEBOUNCE_TIME, DEFAULT_WORKFLOW_PAGE_SIZE } from '@/app/constants';
-import { type BatchRange, useLoadMoreBatches } from '@/app/composables/useLoadMoreBatches';
+import { type BatchRange, useLoadMoreBatches } from '@n8n/composables/useLoadMoreBatches';
 import { getDebounceTime, useDebounce } from '@n8n/composables/useDebounce';
 import { useProjectsStore } from '@/features/collaboration/projects/projects.store';
 import { useSourceControlStore } from '@/features/integrations/sourceControl.ee/sourceControl.store';
@@ -217,8 +217,6 @@ function buildListFilter() {
 	return Object.keys(filter).length > 0 ? filter : undefined;
 }
 
-let fetchGeneration = 0;
-
 interface AgentsListRequest {
 	projectId: string | undefined;
 	folderId: string | null;
@@ -241,14 +239,9 @@ function getListRequest(): AgentsListRequest {
 
 /**
  * Fetches the folders and Agents in a range of list rows. Like the workflows list, the list
- * shows folders first, and Agents fill the remaining rows. Returns `null` when `isCurrent`
- * reports that a newer request started.
+ * shows folders first, and Agents fill the remaining rows.
  */
-async function fetchListRange(
-	request: AgentsListRequest,
-	{ skip, take }: BatchRange,
-	isCurrent: () => boolean = () => true,
-) {
+async function fetchListRange(request: AgentsListRequest, { skip, take }: BatchRange) {
 	const folderPage =
 		request.projectId && request.includeFolders
 			? await getProjectFolders(
@@ -272,8 +265,6 @@ async function fetchListRange(
 				)
 			: { data: [], count: 0 };
 
-	if (!isCurrent()) return null;
-
 	const agentSlots = take - folderPage.data.length;
 	const fetchOptions = {
 		offset: Math.max(0, skip - folderPage.count),
@@ -295,78 +286,65 @@ async function fetchListRange(
 }
 
 async function fetchAgents() {
-	const requestGeneration = ++fetchGeneration;
-	if (!canListAgents.value) return;
+	if (!canListAgents.value) {
+		// A list request in progress belongs to a page that the user cannot list now.
+		batches.cancel();
+		return;
+	}
 	const request = getListRequest();
-	const shouldDelayLoading = allAgents.value.length > 0 || folders.value.length > 0;
 	const delayedLoading = debounce(() => {
-		if (requestGeneration === fetchGeneration) loading.value = true;
+		loading.value = true;
 	}, getDebounceTime(DEBOUNCE_TIME.INPUT.SEARCH));
+	const stopLoading = () => {
+		delayedLoading.cancel();
+		loading.value = false;
+	};
 
-	if (shouldDelayLoading) {
+	if (allAgents.value.length > 0 || folders.value.length > 0) {
 		delayedLoading();
 	} else {
 		loading.value = true;
 	}
 
-	const ranges = batches.startRefresh();
 	try {
-		// The server caps the rows of one request, so a long list loads in several ranges.
-		const pages = await Promise.all(
-			ranges.map(
-				async (range) =>
-					await fetchListRange(request, range, () => requestGeneration === fetchGeneration),
-			),
-		);
-		const page = pages.every((entry): entry is NonNullable<typeof entry> => entry !== null)
-			? {
-					folders: pages.flatMap((entry) => entry.folders),
-					agents: pages.flatMap((entry) => entry.agents),
-					folderCount: pages.at(-1)?.folderCount ?? 0,
-					agentCount: pages.at(-1)?.agentCount ?? 0,
+		const current = await batches.refresh(
+			async (range) => await fetchListRange(request, range),
+			async (pages, isCurrent) => {
+				const folderCount = pages.at(-1)?.folderCount ?? 0;
+				const agentCount = pages.at(-1)?.agentCount ?? 0;
+				let archivedAgentsExist = false;
+
+				if (
+					!request.search &&
+					!request.filter?.includeArchived &&
+					agentCount === 0 &&
+					folderCount === 0 &&
+					!request.filter?.parentFolderId
+				) {
+					const archivedOptions = {
+						offset: 0,
+						limit: 1,
+						filter: { ...request.filter, includeArchived: true },
+					};
+					const archivedPage = request.projectId
+						? await listAgentsPage(rootStore.restApiContext, request.projectId, archivedOptions)
+						: await listAgentsPageGlobal(rootStore.restApiContext, archivedOptions);
+					if (!isCurrent()) return;
+					archivedAgentsExist = archivedPage.count > 0;
 				}
-			: null;
 
-		if (!page || requestGeneration !== fetchGeneration) {
-			return;
-		}
-
-		let archivedAgentsExist = false;
-
-		if (
-			!request.search &&
-			!request.filter?.includeArchived &&
-			page.agentCount === 0 &&
-			page.folderCount === 0 &&
-			!request.filter?.parentFolderId
-		) {
-			const archivedOptions = {
-				offset: 0,
-				limit: 1,
-				filter: { ...request.filter, includeArchived: true },
-			};
-			const archivedPage = request.projectId
-				? await listAgentsPage(rootStore.restApiContext, request.projectId, archivedOptions)
-				: await listAgentsPageGlobal(rootStore.restApiContext, archivedOptions);
-			archivedAgentsExist = archivedPage.count > 0;
-		}
-
-		if (requestGeneration !== fetchGeneration) {
-			return;
-		}
-
-		folders.value = page.folders;
-		allAgents.value = page.agents;
-		totalItems.value = page.folderCount + page.agentCount;
-		hasArchivedAgents.value = archivedAgentsExist;
+				folders.value = pages.flatMap((page) => page.folders);
+				allAgents.value = pages.flatMap((page) => page.agents);
+				totalItems.value = folderCount + agentCount;
+				hasArchivedAgents.value = archivedAgentsExist;
+			},
+		);
+		// A newer refresh owns the loading state now.
+		if (current) stopLoading();
+		else delayedLoading.cancel();
 	} catch (error) {
-		if (requestGeneration === fetchGeneration) {
-			toast.showError(error, locale.baseText('agents.list.loadError'));
-		}
-	} finally {
-		batches.endRefresh();
-		delayedLoading.cancel();
-		if (requestGeneration === fetchGeneration) loading.value = false;
+		stopLoading();
+		toast.showError(error, locale.baseText('agents.list.loadError'));
 	}
 }
 
@@ -377,7 +355,6 @@ async function loadMoreAgents() {
 			folders.value.length + allAgents.value.length,
 			async (range) => await fetchListRange(request, range),
 			(page) => {
-				if (!page) return true;
 				totalItems.value = page.folderCount + page.agentCount;
 				// A row can move between batches if it changed since the last request
 				const loadedFolderIds = new Set(folders.value.map(({ id }) => id));

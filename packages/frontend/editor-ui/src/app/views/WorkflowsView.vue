@@ -27,8 +27,11 @@ import WorkflowTagsDropdown from '@/features/shared/tags/components/WorkflowTags
 import { useAutoScrollOnDrag } from '@/app/composables/useAutoScrollOnDrag';
 import { getDebounceTime, useDebounce } from '@n8n/composables/useDebounce';
 import { useDocumentTitle } from '@/app/composables/useDocumentTitle';
-import { useLatestFetch } from '@n8n/composables/useLatestFetch';
-import { type BatchRange, useLoadMoreBatches } from '@/app/composables/useLoadMoreBatches';
+import {
+	type BatchRange,
+	joinRanges,
+	useLoadMoreBatches,
+} from '@n8n/composables/useLoadMoreBatches';
 import type {
 	DragTarget,
 	DropTarget,
@@ -127,7 +130,6 @@ import type { DropdownMenuItemProps, PathItem } from '@n8n/design-system';
 import { useI18n } from '@n8n/i18n';
 import { getResourcePermissions } from '@n8n/permissions';
 import { createEventBus } from '@n8n/utils/event-bus';
-import debounce from 'lodash/debounce';
 import isEqual from 'lodash/isEqual';
 import { type IUser, PROJECT_ROOT } from 'n8n-workflow';
 import { computed, onBeforeUnmount, onMounted, ref, useTemplateRef, watch } from 'vue';
@@ -214,7 +216,6 @@ const typeAvailabilityPoliciesStore = useTypeAvailabilityPoliciesStore();
 const documentTitle = useDocumentTitle();
 const { callDebounced } = useDebounce();
 const projectPages = useProjectPages();
-const { next: nextFetch } = useLatestFetch();
 const { fetchDependencyCounts } = useDependencies();
 const { fetchWorkflowStatuses } = useSelfHealingStatus();
 const { readOnlyEnv, projectPermissions } = useWorkflowsEmptyState();
@@ -711,20 +712,20 @@ const isWontExecuteFilterActive = computed(
 	() => typeAvailabilityPoliciesStore.isEnabled && filters.value.executionBlockedBy.length > 0,
 );
 
-// The cause counts of the page on screen. Every page fetch writes the store, a stale one too,
-// so the view copies them behind the same check as the page.
+// The counts of the list on screen. They change only with its rows, so the response of a
+// request that a newer one replaced cannot change them.
+const totalCount = ref(0);
 const executionBlockedCounts = ref<WorkflowExecutionBlockCounts | undefined>();
 
 // With no match, the empty filtered list already says so; a warning would be a false alarm.
 const showWontExecuteCallout = computed(
-	() =>
-		isWontExecuteFilterActive.value && !loading.value && workflowsListStore.totalWorkflowCount > 0,
+	() => isWontExecuteFilterActive.value && !loading.value && totalCount.value > 0,
 );
 
 // The callout explains the filter and can clear it, so the list's "may be hidden" tip is not needed.
 // The callout hides while the list loads. The tip stays hidden then too, so it does not flash.
 const wontExecuteCalloutFilters = computed(() =>
-	isWontExecuteFilterActive.value && (loading.value || workflowsListStore.totalWorkflowCount > 0)
+	isWontExecuteFilterActive.value && (loading.value || totalCount.value > 0)
 		? ['executionBlockedBy']
 		: [],
 );
@@ -1075,10 +1076,10 @@ const getWorkflowsListQuery = () => {
 	};
 };
 
-/** Fetches the batch after the loaded rows */
-const fetchWorkflowsBatch = async (range: BatchRange) => {
+/** Fetches a range of rows. Only the caller changes the list, after it checks the response. */
+const fetchWorkflowsRange = async (range: BatchRange) => {
 	const query = getWorkflowsListQuery();
-	const { data } = await workflowsListStore.fetchWorkflowsRange(
+	return await workflowsListStore.fetchWorkflowsRange(
 		query.projectId,
 		range,
 		query.sortBy,
@@ -1086,7 +1087,6 @@ const fetchWorkflowsBatch = async (range: BatchRange) => {
 		query.includeFolders,
 		query.onlySharedWithMe,
 	);
-	return data;
 };
 
 const onResourcesFetched = (resources: WorkflowListResource[]) => {
@@ -1139,76 +1139,45 @@ watch(
 );
 
 const fetchWorkflows = async () => {
-	const isCurrent = nextFetch();
-	const [firstRange, ...moreRanges] = batches.startRefresh();
-
-	// We debounce here so that fast enough fetches don't trigger
-	// the placeholder graphics for a few milliseconds, which would cause a flicker
-	const delayedLoading = debounce(() => {
-		loading.value = true;
-	}, 300);
+	const stopLoading = () => {
+		loading.value = false;
+		breadcrumbsLoading.value = false;
+	};
 
 	const routeProjectId = route.params?.projectId as string | undefined;
 	const parentFolder = (route.params?.folderId as string) || undefined;
 
 	try {
-		const query = getWorkflowsListQuery();
-		// The first range is the first page; the server caps the rows of one request.
-		const [firstPage, ...morePages] = await Promise.all([
-			workflowsListStore.fetchWorkflowsPage(
-				query.projectId,
-				1,
-				firstRange.take,
-				query.sortBy,
-				query.filters,
-				query.includeFolders,
-				query.onlySharedWithMe,
-			),
-			...moreRanges.map(fetchWorkflowsBatch),
-		]);
-		const fetchedResources = [...firstPage, ...morePages.flat()];
+		await batches.refresh(fetchWorkflowsRange, async (pages, isCurrent) => {
+			const { data: fetchedResources, count } = joinRanges(pages);
+			onResourcesFetched(fetchedResources);
 
-		if (!isCurrent()) return [];
-		executionBlockedCounts.value = workflowsListStore.executionBlockedCounts;
+			// This is for the case when user lands straight on a folder page
+			const isCurrentFolderCached = foldersStore.breadcrumbsCache[parentFolder ?? ''] !== undefined;
+			if (parentFolder && !isCurrentFolderCached && routeProjectId) {
+				breadcrumbsLoading.value = true;
+				await foldersStore.getFolderPath(routeProjectId, parentFolder);
+				if (!isCurrent()) return;
+			}
 
-		onResourcesFetched(fetchedResources);
+			workflowsAndFolders.value = fetchedResources;
+			totalCount.value = count;
+			executionBlockedCounts.value = pages.at(-1)?.executionBlockedCounts;
 
-		// This is for the case when user lands straight on a folder page
-		const isCurrentFolderCached = foldersStore.breadcrumbsCache[parentFolder ?? ''] !== undefined;
-		const needToFetchFolderPath = parentFolder && !isCurrentFolderCached && routeProjectId;
-
-		if (needToFetchFolderPath) {
-			breadcrumbsLoading.value = true;
-			await foldersStore.getFolderPath(routeProjectId, parentFolder);
-			breadcrumbsLoading.value = false;
-		}
-
-		workflowsAndFolders.value = fetchedResources;
-
-		// Toggle ownership cards visibility only after we have fetched the workflows
-		showCardsBadge.value =
-			projectPages.isOverviewSubPage ||
-			projectPages.isSharedSubPage ||
-			filters.value.search !== '' ||
-			filters.value.tags.length > 0 ||
-			isWontExecuteFilterActive.value;
-
-		return fetchedResources;
+			// Toggle ownership cards visibility only after we have fetched the workflows
+			showCardsBadge.value =
+				projectPages.isOverviewSubPage ||
+				projectPages.isSharedSubPage ||
+				filters.value.search !== '' ||
+				filters.value.tags.length > 0 ||
+				isWontExecuteFilterActive.value;
+			stopLoading();
+		});
 	} catch (error) {
-		if (!isCurrent()) return [];
+		stopLoading();
 		toast.showError(error, i18n.baseText('workflows.list.error.fetching'));
 		// redirect to the project page if the folder is not found
 		void router.push({ name: VIEWS.PROJECTS_FOLDERS, params: { projectId: routeProjectId } });
-		return [];
-	} finally {
-		batches.endRefresh();
-		delayedLoading.cancel();
-		if (isCurrent()) {
-			loading.value = false;
-			if (breadcrumbsLoading.value) {
-				breadcrumbsLoading.value = false;
-			}
-		}
 	}
 };
 
@@ -1216,8 +1185,9 @@ const loadMoreWorkflows = async () => {
 	try {
 		await batches.loadMore(
 			workflowsAndFolders.value.length,
-			fetchWorkflowsBatch,
-			(fetchedResources) => {
+			fetchWorkflowsRange,
+			({ data: fetchedResources, count }) => {
+				totalCount.value = count;
 				// A row can move between batches if it changed since the last request
 				const loadedKeys = new Set(workflowsAndFolders.value.map((r) => `${r.resource}:${r.id}`));
 				const newResources = fetchedResources.filter(
@@ -2549,7 +2519,7 @@ const onNameSubmit = async (name: string) => {
 		:resources-loading-more="batches.isLoadingMore.value"
 		:resources-load-more-failed="batches.loadMoreFailed.value"
 		:custom-page-size="DEFAULT_WORKFLOW_PAGE_SIZE"
-		:total-items="workflowsListStore.totalWorkflowCount"
+		:total-items="totalCount"
 		:dont-perform-sorting-and-filtering="true"
 		:has-empty-state="foldersStore.totalWorkflowCount === 0 && !currentFolderId"
 		:filters-explained-by-callout="wontExecuteCalloutFilters"
@@ -2595,7 +2565,7 @@ const onNameSubmit = async (name: string) => {
 		<template #callout>
 			<WontExecuteCallout
 				v-if="showWontExecuteCallout"
-				:count="workflowsListStore.totalWorkflowCount"
+				:count="totalCount"
 				:causes="filters.executionBlockedBy"
 				:cause-counts="executionBlockedCounts"
 				:class="$style['easy-ai-workflow-callout']"

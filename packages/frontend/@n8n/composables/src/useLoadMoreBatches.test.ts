@@ -1,4 +1,30 @@
-import { fetchRanges, MAX_RANGE_TAKE, useLoadMoreBatches } from './useLoadMoreBatches';
+import {
+	joinRanges,
+	MAX_RANGE_TAKE,
+	useLoadMoreBatches,
+	type BatchRange,
+} from './useLoadMoreBatches';
+
+/** The ranges that a refresh asks for */
+async function refreshRanges(batches: ReturnType<typeof useLoadMoreBatches>) {
+	const ranges: BatchRange[] = [];
+	await batches.refresh(
+		async (range) => {
+			ranges.push(range);
+			return await Promise.resolve(range);
+		},
+		() => {},
+	);
+	return ranges;
+}
+
+/** A refresh that waits until the test resolves it */
+function pendingRefresh(batches: ReturnType<typeof useLoadMoreBatches>) {
+	let resolve!: () => void;
+	const commit = vi.fn();
+	const done = batches.refresh(async () => await new Promise<void>((r) => (resolve = r)), commit);
+	return { done, commit, resolve: () => resolve() };
+}
 
 describe('useLoadMoreBatches', () => {
 	it('marks a failed batch until the next batch or refresh', async () => {
@@ -28,7 +54,7 @@ describe('useLoadMoreBatches', () => {
 		const batches = useLoadMoreBatches(50);
 		await batches.loadMore(50, vi.fn().mockResolvedValue([]), vi.fn());
 
-		expect(batches.startRefresh()).toEqual([{ skip: 0, take: 100 }]);
+		expect(await refreshRanges(batches)).toEqual([{ skip: 0, take: 100 }]);
 	});
 
 	it('should split a refresh into ranges that the server accepts', async () => {
@@ -37,20 +63,17 @@ describe('useLoadMoreBatches', () => {
 		await batches.loadMore(50, vi.fn().mockResolvedValue([]), append);
 		await batches.loadMore(100, vi.fn().mockResolvedValue([]), append);
 
-		expect(batches.startRefresh()).toEqual([
+		expect(await refreshRanges(batches)).toEqual([
 			{ skip: 0, take: MAX_RANGE_TAKE },
 			{ skip: 100, take: 50 },
 		]);
 	});
 
 	it('should join the rows of the ranges in order, with the last count', async () => {
-		const result = await fetchRanges(
-			[
-				{ skip: 0, take: 2 },
-				{ skip: 2, take: 2 },
-			],
-			async ({ skip }) => ({ data: [skip, skip + 1], count: 10 + skip }),
-		);
+		const result = joinRanges([
+			{ data: [0, 1], count: 10 },
+			{ data: [2, 3], count: 12 },
+		]);
 
 		expect(result).toEqual({ data: [0, 1, 2, 3], count: 12 });
 	});
@@ -61,18 +84,19 @@ describe('useLoadMoreBatches', () => {
 
 		batches.reset();
 
-		expect(batches.startRefresh()).toEqual([{ skip: 0, take: 50 }]);
+		expect(await refreshRanges(batches)).toEqual([{ skip: 0, take: 50 }]);
 	});
 
 	it('should not load more while a refresh is in progress', async () => {
 		const batches = useLoadMoreBatches(50);
 		const fetchBatch = vi.fn();
 
-		batches.startRefresh();
+		const refresh = pendingRefresh(batches);
 		await batches.loadMore(50, fetchBatch, vi.fn());
 		expect(fetchBatch).not.toHaveBeenCalled();
 
-		batches.endRefresh();
+		refresh.resolve();
+		await refresh.done;
 		await batches.loadMore(50, fetchBatch, vi.fn());
 		expect(fetchBatch).toHaveBeenCalled();
 	});
@@ -87,7 +111,7 @@ describe('useLoadMoreBatches', () => {
 			async () => await new Promise<string[]>((resolve) => (resolveBatch = resolve)),
 			append,
 		);
-		batches.startRefresh();
+		void pendingRefresh(batches);
 		resolveBatch(['row']);
 		await loading;
 
@@ -110,7 +134,7 @@ describe('useLoadMoreBatches', () => {
 		await loading;
 
 		expect(append).not.toHaveBeenCalled();
-		expect(batches.startRefresh()).toEqual([{ skip: 0, take: 50 }]);
+		expect(await refreshRanges(batches)).toEqual([{ skip: 0, take: 50 }]);
 	});
 
 	it('should drop the error of a batch that a refresh replaced', async () => {
@@ -122,7 +146,7 @@ describe('useLoadMoreBatches', () => {
 			async () => await new Promise<string[]>((_, reject) => (rejectBatch = reject)),
 			vi.fn(),
 		);
-		batches.startRefresh();
+		void pendingRefresh(batches);
 		rejectBatch(new Error('stale'));
 
 		await expect(loading).resolves.toBeUndefined();
@@ -169,5 +193,67 @@ describe('useLoadMoreBatches', () => {
 		void batches.loadMore(50, fetchBatch, vi.fn());
 
 		expect(fetchBatch).toHaveBeenCalledTimes(1);
+	});
+
+	it('commits only the latest refresh', async () => {
+		const batches = useLoadMoreBatches(50);
+		const first = pendingRefresh(batches);
+		const second = pendingRefresh(batches);
+
+		second.resolve();
+		expect(await second.done).toBe(true);
+		first.resolve();
+		expect(await first.done).toBe(false);
+
+		expect(second.commit).toHaveBeenCalledOnce();
+		expect(first.commit).not.toHaveBeenCalled();
+	});
+
+	it('commits no refresh that a reset or cancel replaced', async () => {
+		const batches = useLoadMoreBatches(50);
+		const reset = pendingRefresh(batches);
+		batches.reset();
+		reset.resolve();
+		expect(await reset.done).toBe(false);
+
+		const cancelled = pendingRefresh(batches);
+		batches.cancel();
+		cancelled.resolve();
+		expect(await cancelled.done).toBe(false);
+
+		expect(reset.commit).not.toHaveBeenCalled();
+		expect(cancelled.commit).not.toHaveBeenCalled();
+	});
+
+	it('passes the pages in order and lets the commit check again after its own requests', async () => {
+		const batches = useLoadMoreBatches(150);
+		let isCurrentAfterCommit: boolean | undefined;
+
+		await batches.refresh(
+			async ({ skip }) => await Promise.resolve(skip),
+			(pages, isCurrent) => {
+				expect(pages).toEqual([0, 100]);
+				batches.cancel();
+				isCurrentAfterCommit = isCurrent();
+			},
+		);
+
+		expect(isCurrentAfterCommit).toBe(false);
+	});
+
+	it('passes on the error of the current refresh and drops the error of a stale one', async () => {
+		const batches = useLoadMoreBatches(50);
+		await expect(
+			batches.refresh(async () => await Promise.reject(new Error('failed')), vi.fn()),
+		).rejects.toThrow('failed');
+
+		let reject!: (error: Error) => void;
+		const stale = batches.refresh(
+			async () => await new Promise<never>((_, r) => (reject = r)),
+			vi.fn(),
+		);
+		batches.cancel();
+		reject(new Error('stale'));
+		await expect(stale).resolves.toBe(false);
 	});
 });
