@@ -200,6 +200,10 @@ function contextEntryFor(context: InstanceAiHandoffContext): ContextEntry | unde
 	// The workflow attachment already shows the workflow the reminder is about.
 	if (context.source === 'unpublished-workflows-reminder') return undefined;
 	// EOF Experiment cleanup
+	// Experiment cleanup (P-GROX-1970 manual workflow runs on its own)
+	// The workflow attachment already shows the workflow to make run on its own.
+	if (context.source === 'manual-workflow-runs-on-its-own') return undefined;
+	// EOF Experiment cleanup
 
 	if (context.source === 'agent-preview') {
 		return {

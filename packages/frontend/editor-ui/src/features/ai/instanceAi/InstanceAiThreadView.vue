@@ -108,6 +108,10 @@ import { useAgentEvalsStore } from '@/features/agents/agentEvals.store';
 import { useIsAgentWorking } from './composables/useIsAgentWorking';
 import { useAgentReturnContextStore } from '@/features/agents/agentReturnContext.store';
 import { useTestAgentPreviewFlag } from '@/features/agents/composables/useTestAgentPreviewFlag';
+// Experiment cleanup (P-GROX-1970 manual workflow runs on its own)
+import ManualWorkflowScheduleOffer from '@/experiments/manualWorkflowRunsOnItsOwn/components/ManualWorkflowScheduleOffer.vue';
+import { useManualWorkflowScheduleOffer } from '@/experiments/manualWorkflowRunsOnItsOwn/composables/useManualWorkflowScheduleOffer';
+// EOF Experiment cleanup
 
 const props = defineProps<{ threadId: string }>();
 
@@ -150,6 +154,15 @@ function onThreadMissing() {
 function onAgentAttachmentRestored(attachment: InstanceAiAgentAttachment) {
 	preview.openAgentPreview(attachment.id, attachment.projectId);
 }
+
+// Experiment cleanup (P-GROX-1970 manual workflow runs on its own)
+const {
+	offer: manualScheduleOffer,
+	onWorkflowSucceeded: onManualWorkflowSucceeded,
+	accept: acceptManualScheduleOffer,
+	dismiss: dismissManualScheduleOffer,
+} = useManualWorkflowScheduleOffer(thread);
+// EOF Experiment cleanup
 
 // --- Fix-with-AI offer (failure data emitted by the artifact host) ---
 const failedRun = ref<WorkflowFailuresReport | null>(null);
@@ -1056,6 +1069,16 @@ function handleNewThreadClick() {
 						/>
 					</template>
 					<template #inline-offers>
+						<!-- Experiment cleanup (P-GROX-1970 manual workflow runs on its own) -->
+						<Transition name="confirmation-slide">
+							<ManualWorkflowScheduleOffer
+								v-if="manualScheduleOffer"
+								:workflow-name="manualScheduleOffer.name"
+								@schedule="acceptManualScheduleOffer"
+								@dismiss="dismissManualScheduleOffer"
+							/>
+						</Transition>
+						<!-- EOF Experiment cleanup -->
 						<Transition name="confirmation-slide">
 							<InstanceAiFixWithAiPanel
 								v-if="activeFixWithAiOffer"
@@ -1181,6 +1204,7 @@ function handleNewThreadClick() {
 								:execution-result="preview.activeWorkflowExecutionResult.value"
 								@initial-node-id-consumed="consumeAgentReturnNodeId"
 								@workflow-failures="handleWorkflowFailures"
+								@workflow-succeeded="onManualWorkflowSucceeded"
 								@workflow-loaded="handleSavedWorkflowLoaded"
 							/>
 							<InstanceAiWorkflowDraftPreview

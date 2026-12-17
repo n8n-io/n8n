@@ -15,7 +15,8 @@ interface UseInstanceAiWorkflowPreviewExecutionOptions {
 	workflowId: () => string;
 	executionResult: () => ExecutionResult | undefined;
 	reportWorkflowFailures: (executionId: string, workflowId: string) => void;
-	reportWorkflowSuccess?: (workflowId: string) => void;
+	/** `byUser` is false for a run that the Assistant started. */
+	reportWorkflowSuccess?: (workflowId: string, byUser: boolean) => void;
 	/** Pane the artifact renders in. Its size gates the logs panel auto-open. */
 	paneElement: () => HTMLElement | null;
 }
@@ -243,7 +244,7 @@ export function useInstanceAiWorkflowPreviewExecution(
 		if (event.type !== 'executionFinished') return;
 		if (event.data.workflowId !== options.workflowId()) return;
 		if (event.data.status === 'success') {
-			options.reportWorkflowSuccess?.(event.data.workflowId);
+			options.reportWorkflowSuccess?.(event.data.workflowId, event.data.source !== 'instance_ai');
 			return;
 		}
 		if (event.data.status !== 'error' && event.data.status !== 'crashed') return;

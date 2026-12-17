@@ -53,7 +53,7 @@ const emit = defineEmits<{
 	'initial-node-id-consumed': [];
 	'workflow-failures': [report: WorkflowFailuresReport];
 	/** A later run of the workflow succeeded, so an earlier failure is stale. */
-	'workflow-succeeded': [workflowId: string];
+	'workflow-succeeded': [workflowId: string, byUser: boolean];
 	'workflow-loaded': [workflowId: string];
 }>();
 
@@ -120,7 +120,7 @@ const { restoreExecutionResult } = useInstanceAiWorkflowPreviewExecution({
 	workflowId: () => props.workflowId,
 	executionResult: () => props.executionResult,
 	reportWorkflowFailures,
-	reportWorkflowSuccess: (workflowId) => emit('workflow-succeeded', workflowId),
+	reportWorkflowSuccess: (workflowId, byUser) => emit('workflow-succeeded', workflowId, byUser),
 	paneElement: () => paneElement.value,
 });
 

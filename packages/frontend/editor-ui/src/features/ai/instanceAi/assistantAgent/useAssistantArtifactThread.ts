@@ -106,25 +106,29 @@ export function useAssistantArtifactThread(options: UseAssistantArtifactThreadOp
 
 	const archivedWorkflowIds = computed(() => findArchivedAssistantWorkflowIds(options.messages()));
 
-	const { producedArtifacts, resourceNameIndex } = useResourceRegistry(() => artifactTurns.value, {
-		workflowNameLookup: (id) => workflowsListStore.getWorkflowById(id)?.name,
-		archivedWorkflowIds: () => archivedWorkflowIds.value,
-		pendingWorkflowAttachment: () => options.pendingWorkflowAttachment,
-		agentBuilderTarget: () => options.agentTargets?.()?.bound ?? undefined,
-		pendingAgentTarget: () => {
-			const pending = options.agentTargets?.()?.pending;
-			return pending ? { ...pending, name: i18n.baseText('agents.new.defaultName') } : undefined;
+	const { producedArtifacts, producedArtifactOrigins, resourceNameIndex } = useResourceRegistry(
+		() => artifactTurns.value,
+		{
+			workflowNameLookup: (id) => workflowsListStore.getWorkflowById(id)?.name,
+			archivedWorkflowIds: () => archivedWorkflowIds.value,
+			pendingWorkflowAttachment: () => options.pendingWorkflowAttachment,
+			agentBuilderTarget: () => options.agentTargets?.()?.bound ?? undefined,
+			pendingAgentTarget: () => {
+				const pending = options.agentTargets?.()?.pending;
+				return pending ? { ...pending, name: i18n.baseText('agents.new.defaultName') } : undefined;
+			},
+			agentBuilderTargets: () => [...(options.agentTargets?.()?.targets ?? [])],
+			appTargets: options.appTargets,
+			mcpServerTarget: options.mcpServerTarget,
 		},
-		agentBuilderTargets: () => [...(options.agentTargets?.()?.targets ?? [])],
-		appTargets: options.appTargets,
-		mcpServerTarget: options.mcpServerTarget,
-	});
+	);
 
 	const thread: ArtifactThread = reactive({
 		id: options.threadId,
 		projectId: options.projectId,
 		artifactTurns,
 		producedArtifacts,
+		producedArtifactOrigins,
 		resourceNameIndex,
 		pendingWorkflowAttachment: options.pendingWorkflowAttachment ?? null,
 		hydrationStatus: computed(() => (isHydratingThread.value ? 'hydrating' : 'ready')),

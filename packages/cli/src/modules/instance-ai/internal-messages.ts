@@ -51,6 +51,12 @@ export const UNPUBLISHED_WORKFLOWS_REMINDER_CONTEXT_OPEN_TAG =
 export const UNPUBLISHED_WORKFLOWS_REMINDER_CONTEXT_CLOSE_TAG =
 	'</unpublished-workflows-reminder-context>';
 // EOF Experiment cleanup
+// Experiment cleanup (P-GROX-1970 manual workflow runs on its own)
+export const MANUAL_WORKFLOW_RUNS_ON_ITS_OWN_CONTEXT_OPEN_TAG =
+	'<manual-workflow-runs-on-its-own-context>';
+export const MANUAL_WORKFLOW_RUNS_ON_ITS_OWN_CONTEXT_CLOSE_TAG =
+	'</manual-workflow-runs-on-its-own-context>';
+// EOF Experiment cleanup
 
 /**
  * Wraps what is going on in this instance — what exists here, what changed lately, and what has
@@ -126,7 +132,7 @@ export function buildWorkflowTestRequestBlock(workflowId: string): string {
  * content is the workflow context).
  */
 const TASK_CONTEXT_BLOCK =
-	/^(?:<thread-context>\n[\s\S]*?\n<\/thread-context>|<running-tasks>\n[\s\S]*?\n<\/running-tasks>|<planned-task-follow-up[\s\S]*?\n<\/planned-task-follow-up>|<planning-blueprint>\n[\s\S]*?\n<\/planning-blueprint>|<background-task-completed>\n[\s\S]*?\n<\/background-task-completed>|<workflow-verification-follow-up>\n[\s\S]*?\n<\/workflow-verification-follow-up>|<workflow-setup-required>\n[\s\S]*?\n<\/workflow-setup-required>|<workflow-setup-state>\n[\s\S]*?\n<\/workflow-setup-state>|<workflow-test-request>\n[\s\S]*?\n<\/workflow-test-request>|<editor-context>\n[\s\S]*?\n<\/editor-context>|<credential-context>\n[\s\S]*?\n<\/credential-context>|<agent-preview-context>\n[\s\S]*?\n<\/agent-preview-context>|<migration-report-context>\n[\s\S]*?\n<\/migration-report-context>|<unpublished-workflows-reminder-context>\n[\s\S]*?\n<\/unpublished-workflows-reminder-context>|<instance-context>\n[\s\S]*?\n<\/instance-context>|<thread-artifacts>\n[\s\S]*?\n<\/thread-artifacts>|<cloud-browser-task-completed>\n[\s\S]*?\n<\/cloud-browser-task-completed>|<background-tasks-ended>\n[\s\S]*?\n<\/background-tasks-ended>)(?:\n\n|$)/;
+	/^(?:<thread-context>\n[\s\S]*?\n<\/thread-context>|<running-tasks>\n[\s\S]*?\n<\/running-tasks>|<planned-task-follow-up[\s\S]*?\n<\/planned-task-follow-up>|<planning-blueprint>\n[\s\S]*?\n<\/planning-blueprint>|<background-task-completed>\n[\s\S]*?\n<\/background-task-completed>|<workflow-verification-follow-up>\n[\s\S]*?\n<\/workflow-verification-follow-up>|<workflow-setup-required>\n[\s\S]*?\n<\/workflow-setup-required>|<workflow-setup-state>\n[\s\S]*?\n<\/workflow-setup-state>|<workflow-test-request>\n[\s\S]*?\n<\/workflow-test-request>|<editor-context>\n[\s\S]*?\n<\/editor-context>|<credential-context>\n[\s\S]*?\n<\/credential-context>|<agent-preview-context>\n[\s\S]*?\n<\/agent-preview-context>|<migration-report-context>\n[\s\S]*?\n<\/migration-report-context>|<unpublished-workflows-reminder-context>\n[\s\S]*?\n<\/unpublished-workflows-reminder-context>|<manual-workflow-runs-on-its-own-context>\n[\s\S]*?\n<\/manual-workflow-runs-on-its-own-context>|<instance-context>\n[\s\S]*?\n<\/instance-context>|<thread-artifacts>\n[\s\S]*?\n<\/thread-artifacts>|<cloud-browser-task-completed>\n[\s\S]*?\n<\/cloud-browser-task-completed>|<background-tasks-ended>\n[\s\S]*?\n<\/background-tasks-ended>)(?:\n\n|$)/;
 
 /**
  * Captures the leading JSON line inside a thread-artifacts block (hand-off

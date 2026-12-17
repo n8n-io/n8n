@@ -205,6 +205,10 @@ import {
 	provideAssistantSessionFiles,
 	useAssistantSessionFiles,
 } from '@/features/ai/instanceAi/composables/useAssistantSessionFiles';
+// Experiment cleanup (P-GROX-1970 manual workflow runs on its own)
+import ManualWorkflowScheduleOffer from '@/experiments/manualWorkflowRunsOnItsOwn/components/ManualWorkflowScheduleOffer.vue';
+import { useManualWorkflowScheduleOffer } from '@/experiments/manualWorkflowRunsOnItsOwn/composables/useManualWorkflowScheduleOffer';
+// EOF Experiment cleanup
 
 const props = defineProps<{ threadId: string; projectId: string }>();
 
@@ -638,6 +642,15 @@ provideAssistantSessionFiles(
 		isStreaming: () => panel.value?.isStreaming ?? false,
 	}),
 );
+
+// Experiment cleanup (P-GROX-1970 manual workflow runs on its own)
+const {
+	offer: manualScheduleOffer,
+	onWorkflowSucceeded: onManualWorkflowSucceeded,
+	accept: acceptManualScheduleOffer,
+	dismiss: dismissManualScheduleOffer,
+} = useManualWorkflowScheduleOffer(thread);
+// EOF Experiment cleanup
 useBuiltWorkflowViewedTelemetry({
 	threadId: props.threadId,
 	artifactTurns: () => thread.artifactTurns,
@@ -866,8 +879,9 @@ function handleWorkflowFailures(report: WorkflowFailuresReport): void {
 	failedRun.value = report;
 }
 
-function handleWorkflowSucceeded(workflowId: string): void {
+function handleWorkflowSucceeded(workflowId: string, byUser: boolean): void {
 	if (failedRun.value?.workflowId === workflowId) failedRun.value = null;
+	void onManualWorkflowSucceeded(workflowId, byUser); // Experiment cleanup (P-GROX-1970 manual workflow runs on its own)
 }
 
 function dismissFixWithAiOffer(): void {
@@ -1383,14 +1397,25 @@ function updateStagedNodes(attachment: InstanceAiNodesAttachment): void {
 							/>
 						</template>
 						<!-- Passed only with an offer, so the chat keeps its empty state and spacing. -->
-						<template v-if="activeFixWithAiOffer" #inline-offers>
+						<template v-if="activeFixWithAiOffer || manualScheduleOffer" #inline-offers>
 							<InstanceAiFixWithAiPanel
+								v-if="activeFixWithAiOffer"
 								:node-name="activeFixWithAiOffer.errors[0].nodeName"
 								:error-message="activeFixWithAiOffer.errors[0].errorMessage"
 								:failed-count="activeFixWithAiOffer.errors.length"
 								@fix-with-ai="handleFixWithAiFromOffer"
 								@dismiss="dismissFixWithAiOffer"
 							/>
+							<!-- Experiment cleanup (P-GROX-1970 manual workflow runs on its own) -->
+							<Transition name="confirmation-slide">
+								<ManualWorkflowScheduleOffer
+									v-if="manualScheduleOffer"
+									:workflow-name="manualScheduleOffer.name"
+									@schedule="acceptManualScheduleOffer"
+									@dismiss="dismissManualScheduleOffer"
+								/>
+							</Transition>
+							<!-- EOF Experiment cleanup -->
 						</template>
 						<template v-if="activePostPublishWorkflowId" #composer-replacement>
 							<InstanceAiPostPublishPanel
