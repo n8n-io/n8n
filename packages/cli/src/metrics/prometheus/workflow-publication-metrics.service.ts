@@ -195,6 +195,11 @@ export class PrometheusWorkflowPublicationMetricsService implements PrometheusMe
 			help: 'Total number of workflows re-enqueued by reconciliation because their published version diverged from the active version.',
 		});
 
+		const ownerMismatch = new promClient.Counter({
+			name: `${prefix}workflow_publication_reconciliation_owner_mismatch_workflows_total`,
+			help: 'Total number of workflows re-enqueued by reconciliation because their published project was no longer an owner.',
+		});
+
 		const statusDrift = new promClient.Counter({
 			name: `${prefix}workflow_publication_reconciliation_status_drift_workflows_total`,
 			help: 'Total number of workflows re-enqueued by reconciliation because a trigger-status row was recorded for a version other than the active one.',
@@ -219,6 +224,7 @@ export class PrometheusWorkflowPublicationMetricsService implements PrometheusMe
 				deficientCount,
 				surplusCount,
 				versionSkewCount,
+				ownerMismatchCount,
 				statusDriftCount,
 				unreportedCount,
 				durationMs,
@@ -226,6 +232,7 @@ export class PrometheusWorkflowPublicationMetricsService implements PrometheusMe
 				deficient.inc(deficientCount);
 				surplus.inc(surplusCount);
 				versionSkew.inc(versionSkewCount);
+				ownerMismatch.inc(ownerMismatchCount);
 				statusDrift.inc(statusDriftCount);
 				unreported.inc(unreportedCount);
 				duration.observe({ result }, durationMs * Time.milliseconds.toSeconds);
