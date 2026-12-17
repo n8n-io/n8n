@@ -261,6 +261,19 @@ export class QueuedTurnRunner implements AgentTurnRunner {
 		}
 	}
 
+	/**
+	 * Number of turns that a caller of this process waits for or follows now,
+	 * wherever the turn runs. This process holds the request of the caller
+	 * while a worker runs the turn, so shutdown must wait for these too.
+	 */
+	get followedCount(): number {
+		let count = 0;
+		for (const turn of this.watched.values()) {
+			if (turn.waiting || turn.listeners.size > 0) count++;
+		}
+		return count;
+	}
+
 	private async release(turnId: string): Promise<void> {
 		const turn = this.watched.get(turnId);
 		if (!turn) return;
