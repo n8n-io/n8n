@@ -3,6 +3,7 @@ import { createTestingPinia } from '@pinia/testing';
 import { screen, waitFor } from '@testing-library/vue';
 import userEvent from '@testing-library/user-event';
 import type { ServiceAccountResponse } from '@n8n/api-types';
+import { useRolesStore } from '@n8n/stores/roles.store';
 import { createComponentRenderer } from '@/__tests__/render';
 import ServiceAccountsTab from '@/features/settings/users/components/ServiceAccountsTab.vue';
 
@@ -36,6 +37,19 @@ vi.mock('@/features/settings/users/components/ServiceAccountsTable.vue', () => (
 	}),
 }));
 
+// The dialog has its own tests. This stub reports a new account.
+vi.mock('@/features/settings/users/components/CreateServiceAccountDialog.vue', () => ({
+	default: defineComponent({
+		props: { open: { type: Boolean, required: true } },
+		emits: ['update:open', 'created'],
+		template: `
+			<div v-if="open" data-test-id="create-service-account-dialog">
+				<button data-test-id="dialog-created" @click="$emit('created')" />
+			</div>
+		`,
+	}),
+}));
+
 const account = (overrides: Partial<ServiceAccountResponse> = {}): ServiceAccountResponse => ({
 	id: 'sa-1',
 	name: 'Deploy bot',
@@ -49,9 +63,8 @@ const account = (overrides: Partial<ServiceAccountResponse> = {}): ServiceAccoun
 	...overrides,
 });
 
-const renderComponent = createComponentRenderer(ServiceAccountsTab, {
-	pinia: createTestingPinia(),
-});
+const pinia = createTestingPinia();
+const renderComponent = createComponentRenderer(ServiceAccountsTab, { pinia });
 
 describe('ServiceAccountsTab', () => {
 	beforeEach(() => {
@@ -86,6 +99,74 @@ describe('ServiceAccountsTab', () => {
 		await userEvent.click(await screen.findByRole('button', { name: 'Create service account' }));
 
 		expect(await screen.findByTestId('create-service-account-dialog')).toBeInTheDocument();
+	});
+
+	it('gives the search box an accessible name', async () => {
+		renderComponent();
+
+		expect(
+			await screen.findByRole('textbox', { name: 'Search service accounts' }),
+		).toBeInTheDocument();
+	});
+
+	it('shows an error when the roles cannot load', async () => {
+		vi.mocked(useRolesStore(pinia).fetchRoles).mockRejectedValueOnce(new Error('network'));
+
+		renderComponent();
+
+		await waitFor(() =>
+			expect(toast.showError).toHaveBeenCalledWith(
+				expect.any(Error),
+				expect.stringContaining('roles'),
+			),
+		);
+		expect(await screen.findByText('Deploy bot')).toBeInTheDocument();
+	});
+
+	it('clears the search after a create, so the new account and the new count show', async () => {
+		const { emitted } = renderComponent();
+		await screen.findByText('Deploy bot');
+		const input = screen.getByPlaceholderText('Search by name…');
+		api.getServiceAccounts.mockResolvedValue({ items: [], count: 0 });
+		await userEvent.type(input, 'zzz');
+		await screen.findByText('No service accounts match your search.');
+		api.getServiceAccounts.mockResolvedValue({
+			items: [account({ id: 'sa-2', name: 'New bot' }), account()],
+			count: 2,
+		});
+
+		await userEvent.click(screen.getByTestId('create-service-account-button'));
+		await userEvent.click(screen.getByTestId('dialog-created'));
+
+		expect(await screen.findByText('New bot')).toBeInTheDocument();
+		expect(input).toHaveValue('');
+		expect(api.getServiceAccounts).toHaveBeenLastCalledWith(expect.anything(), {
+			skip: 0,
+			take: 10,
+			search: undefined,
+		});
+		expect(emitted().count).toEqual([[1], [2]]);
+	});
+
+	it('keeps the count of a newer load when an older load answers last', async () => {
+		let answerFirst: (value: unknown) => void = () => {};
+		api.getServiceAccounts
+			.mockImplementationOnce(async () => await new Promise((resolve) => (answerFirst = resolve)))
+			.mockResolvedValueOnce({ items: [], count: 0 })
+			.mockResolvedValueOnce({ items: [account()], count: 5 });
+		const { emitted } = renderComponent();
+		await waitFor(() => expect(api.getServiceAccounts).toHaveBeenCalledTimes(1));
+		const input = screen.getByPlaceholderText('Search by name…');
+
+		// A search, then a cleared search: the third load has no search and answers first.
+		await userEvent.type(input, 'x');
+		await waitFor(() => expect(api.getServiceAccounts).toHaveBeenCalledTimes(2));
+		await userEvent.clear(input);
+		await waitFor(() => expect(emitted().count).toEqual([[5]]));
+		answerFirst({ items: [account()], count: 3 });
+		await new Promise((resolve) => setTimeout(resolve, 0));
+
+		expect(emitted().count).toEqual([[5]]);
 	});
 
 	it('searches by name through the API, and says when nothing matches', async () => {

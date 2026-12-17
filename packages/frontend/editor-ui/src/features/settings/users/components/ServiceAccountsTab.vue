@@ -26,6 +26,9 @@ const rolesStore = useRolesStore();
 const { showError } = useToast();
 /** A search sends a request for each pause in typing. Only the newest one may show its result. */
 const listFetch = useLatestFetch();
+/** Each load gets a higher number. The heading shows the count of the newest load without a search. */
+let lastLoad = 0;
+let lastCountLoad = 0;
 
 const list = ref<ServiceAccountListResponse>({ items: [], count: 0 });
 const loading = ref(true);
@@ -42,6 +45,7 @@ const isEmpty = computed(() => loaded.value && list.value.count === 0 && !loaded
 
 async function load({ page, itemsPerPage }: TableOptions = tableOptions.value) {
 	const isLatest = listFetch.next();
+	const loadNumber = ++lastLoad;
 	// Read the search now: the user can type on while the request runs.
 	const term = search.value.trim();
 	loading.value = true;
@@ -53,7 +57,11 @@ async function load({ page, itemsPerPage }: TableOptions = tableOptions.value) {
 		});
 		// The total of all accounts is right for the heading even when a newer request replaced
 		// this one, for example when the user typed a search before the first load ended.
-		if (!term) emit('count', result.count);
+		// But an older load that answers last must not replace the count of a newer load.
+		if (!term && loadNumber > lastCountLoad) {
+			lastCountLoad = loadNumber;
+			emit('count', result.count);
+		}
 		if (!isLatest()) return;
 		list.value = result;
 		loadedSearch.value = term;
@@ -70,14 +78,33 @@ const debouncedSearch = useDebounceFn(() => {
 	void load();
 }, getDebounceTime(DEBOUNCE_TIME.INPUT.SEARCH));
 
+/**
+ * Clears the search and shows the first page. The list is newest first, so the new account
+ * shows at the top, and the heading gets the new count.
+ */
+async function onCreated() {
+	search.value = '';
+	tableOptions.value.page = 0;
+	await load();
+}
+
 function onSearch(value: string) {
 	search.value = value;
 	void debouncedSearch();
 }
 
+/** Without the roles, the list shows the IDs of custom roles, so the user must know. */
+async function loadRoles() {
+	try {
+		await rolesStore.fetchRoles();
+	} catch (error) {
+		showError(error, i18n.baseText('settings.serviceAccounts.roles.error'));
+	}
+}
+
 onMounted(async () => {
 	// The role column and the role picker show the names of custom roles.
-	if (!rolesStore.roles.global.length) void rolesStore.fetchRoles();
+	if (!rolesStore.roles.global.length) void loadRoles();
 	await load();
 });
 </script>
@@ -99,6 +126,7 @@ onMounted(async () => {
 					:class="$style.search"
 					:model-value="search"
 					:placeholder="i18n.baseText('settings.serviceAccounts.search.placeholder')"
+					:aria-label="i18n.baseText('settings.serviceAccounts.search.label')"
 					clearable
 					data-test-id="service-accounts-search"
 					@update:model-value="onSearch"
@@ -130,7 +158,7 @@ onMounted(async () => {
 				@update:options="load"
 			/>
 		</template>
-		<CreateServiceAccountDialog v-model:open="createOpen" @created="load()" />
+		<CreateServiceAccountDialog v-model:open="createOpen" @created="onCreated" />
 	</div>
 </template>
 
