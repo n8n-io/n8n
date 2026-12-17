@@ -176,9 +176,12 @@ function buildReadNode(provider: DigestProvider, name: string): WorkflowNode {
 			type: 'n8n-nodes-base.microsoftOutlook',
 			typeVersion: 2,
 			position: [240, 0],
+			// The messages of the whole mailbox include Junk Email and Deleted Items. The inbox folder
+			// gives the same mail as the Gmail node, and `inbox` is a well-known folder name.
 			parameters: {
-				resource: 'message',
+				resource: 'folderMessage',
 				operation: 'getAll',
+				folderId: { __rl: true, mode: 'id', value: 'inbox' },
 				returnAll: false,
 				limit: 10,
 				filtersUI: { values: { filterBy: 'filters', filters: { readStatus: 'unread' } } },

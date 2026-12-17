@@ -159,11 +159,14 @@ describe('buildDailyInboxDigestWorkflow', () => {
 		expect(send?.parameters).toMatchObject({ operation: 'send', sendTo: 'me@example.com' });
 	});
 
-	it('reads only the unread emails of Outlook, and sends the digest as plain text', () => {
+	it('reads only the unread emails of the Outlook inbox, and sends the digest as plain text', () => {
 		const [, read] = build({ provider: 'outlook' }).nodes ?? [];
 		const send = build({ provider: 'outlook' }).nodes?.at(-1);
 
 		expect(read?.parameters).toMatchObject({
+			resource: 'folderMessage',
+			operation: 'getAll',
+			folderId: { mode: 'id', value: 'inbox' },
 			filtersUI: { values: { filterBy: 'filters', filters: { readStatus: 'unread' } } },
 		});
 		expect(send?.parameters).toMatchObject({ additionalFields: { bodyContentType: 'Text' } });
