@@ -1,6 +1,7 @@
 import { NodeConnectionTypes, isTriggerNodeType, type INode } from 'n8n-workflow';
 
 import {
+	AGENT_TOOL_NODE_TYPE,
 	AI_AGENT_NODE_TYPE,
 	MIN_AI_AGENT_VERSION,
 	findSubNodeDenial,
@@ -42,12 +43,17 @@ export function findSubNodeReasons(
 }
 
 function findRootReasons(node: INode): EngineV2Reason[] {
-	if (node.type !== AI_AGENT_NODE_TYPE || node.typeVersion >= MIN_AI_AGENT_VERSION) return [];
+	if (node.type !== AI_AGENT_NODE_TYPE) return [];
+	return agentVersionReasons(node, 'an AI Agent node');
+}
+
+function agentVersionReasons(node: INode, what: string): EngineV2Reason[] {
+	if (node.typeVersion >= MIN_AI_AGENT_VERSION) return [];
 	return [
 		temporaryReason(
 			node,
 			'AI_AGENT_VERSION',
-			`it is an AI Agent node of version ${node.typeVersion}, and engine v2 runs only version ${MIN_AI_AGENT_VERSION} or later`,
+			`it is ${what} of version ${node.typeVersion}, and engine v2 runs only version ${MIN_AI_AGENT_VERSION} or later`,
 		),
 	];
 }
@@ -101,6 +107,10 @@ function findLinkReasons(link: SubNodeLink): EngineV2Reason[] {
 		reasons.push(
 			temporaryReason(subNode, 'AI_TOOL_ERROR_SETTING', 'it is a tool with an "On Error" setting'),
 		);
+	}
+
+	if (subNode.type === AGENT_TOOL_NODE_TYPE) {
+		reasons.push(...agentVersionReasons(subNode, 'an AI Agent Tool node'));
 	}
 
 	const denial = findSubNodeDenial(subNode.type, connectionType);

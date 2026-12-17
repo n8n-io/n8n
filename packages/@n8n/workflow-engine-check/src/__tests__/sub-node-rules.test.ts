@@ -28,6 +28,11 @@ const calculator = (extra: Partial<INode> = {}) =>
 const httpRequestTool = (extra: Partial<INode> = {}) =>
 	node('HTTP Request', 'n8n-nodes-base.httpRequestTool', { typeVersion: 4.2, ...extra });
 
+const slackApproval = (extra: Partial<INode> = {}) =>
+	node('Slack Approval', 'n8n-nodes-base.slackHitlTool', { typeVersion: 2.3, ...extra });
+const agentTool = (extra: Partial<INode> = {}) =>
+	node('Research Agent', '@n8n/n8n-nodes-langchain.agentTool', { typeVersion: 3, ...extra });
+
 const to = (target: string, type: string, index = 0): INodeConnections => ({
 	[type]: [[{ node: target, type: type as NodeConnectionType, index }]],
 });
@@ -98,6 +103,53 @@ describe('sub-node rules', () => {
 		});
 	});
 
+	it('reports an AI Agent v3 with a tool behind an approval tool as eligible', () => {
+		const workflow = agentWorkflow([
+			[chatModel(), 'ai_languageModel'],
+			[slackApproval(), 'ai_tool'],
+		]);
+		workflow.nodes.push(calculator());
+		workflow.connections.Calculator = to('Slack Approval', 'ai_tool');
+
+		expect(checkEngineV2Eligibility(workflow)).toEqual({ eligible: true, reasons: [] });
+	});
+
+	it('reports an AI Agent v3 with an AI Agent Tool v3 that has its own chat model and tool as eligible', () => {
+		const workflow = agentWorkflow([
+			[chatModel(), 'ai_languageModel'],
+			[agentTool(), 'ai_tool'],
+		]);
+		workflow.nodes.push(chatModel('Inner Model'), calculator());
+		workflow.connections['Inner Model'] = to('Research Agent', 'ai_languageModel');
+		workflow.connections.Calculator = to('Research Agent', 'ai_tool');
+
+		expect(checkEngineV2Eligibility(workflow)).toEqual({ eligible: true, reasons: [] });
+	});
+
+	it('refuses a tool that engine v2 does not run behind an approval tool', () => {
+		const workflow = agentWorkflow([
+			[chatModel(), 'ai_languageModel'],
+			[slackApproval(), 'ai_tool'],
+		]);
+		workflow.nodes.push(node('Old HTTP', '@n8n/n8n-nodes-langchain.toolHttpRequest'));
+		workflow.connections['Old HTTP'] = to('Slack Approval', 'ai_tool');
+
+		expect(blocking(workflow)).toEqual([
+			{ code: 'AI_TOOL_NOT_SUPPORTED', kind: 'temporary', nodeName: 'Old HTTP' },
+		]);
+	});
+
+	it('refuses an AI Agent Tool before version 3', () => {
+		const workflow = agentWorkflow([
+			[chatModel(), 'ai_languageModel'],
+			[agentTool({ typeVersion: 2.2 }), 'ai_tool'],
+		]);
+
+		expect(blocking(workflow)).toEqual([
+			{ code: 'AI_AGENT_VERSION', kind: 'temporary', nodeName: 'Research Agent' },
+		]);
+	});
+
 	it('refuses an AI Agent before version 3', () => {
 		expect(
 			blocking(
@@ -122,18 +174,6 @@ describe('sub-node rules', () => {
 		[
 			'a tool of a node that engine v2 does not run',
 			node('Message an Agent', 'n8n-nodes-base.messageAnAgentTool'),
-			'ai_tool',
-			'AI_TOOL_NOT_SUPPORTED',
-		],
-		[
-			'an AI Agent as a tool',
-			node('Research Agent', '@n8n/n8n-nodes-langchain.agentTool', { typeVersion: 3 }),
-			'ai_tool',
-			'AI_TOOL_NOT_SUPPORTED',
-		],
-		[
-			'a human review tool',
-			node('Slack Approval', 'n8n-nodes-base.slackHitlTool'),
 			'ai_tool',
 			'AI_TOOL_NOT_SUPPORTED',
 		],

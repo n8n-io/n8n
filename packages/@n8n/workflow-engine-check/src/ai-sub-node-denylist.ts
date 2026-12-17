@@ -8,6 +8,9 @@ export const AI_AGENT_NODE_TYPE = '@n8n/n8n-nodes-langchain.agent';
 /** Versions before 3 run the agent loop inside the node, so engine v2 cannot spawn its tools. */
 export const MIN_AI_AGENT_VERSION = 3;
 
+/** An AI Agent as a tool. It declares its own tool calls like the AI Agent, from the same version. */
+export const AGENT_TOOL_NODE_TYPE = '@n8n/n8n-nodes-langchain.agentTool';
+
 export interface AiSubNodeDenylistEntry {
 	/** A node type. `*` matches any text. */
 	type: string;
@@ -47,18 +50,6 @@ export const AI_SUB_NODE_DENYLIST: readonly AiSubNodeDenylistEntry[] = [
 		code: 'AI_WORKFLOW_TOOL',
 		cause: 'it is a Call n8n Workflow tool',
 		ticket: 'CET-780',
-	},
-	{
-		type: `${AI}agentTool`,
-		code: 'AI_TOOL_NOT_SUPPORTED',
-		cause: 'it is an AI Agent as a tool',
-		ticket: 'CET-1304',
-	},
-	{
-		type: 'n8n-nodes-base.*HitlTool',
-		code: 'AI_TOOL_NOT_SUPPORTED',
-		cause: 'it is a human review tool, which waits for an approval',
-		ticket: 'CET-1304',
 	},
 	{
 		type: `${AI}chatHitlTool`,
