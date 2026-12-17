@@ -311,6 +311,18 @@ export class ProjectRepository extends BaseRepository<Project> {
 		return await query.getMany();
 	}
 
+	async findAllProjectsByExactName(
+		name: string,
+		options: Pick<ProjectListOptions, 'type' | 'serviceAccounts'>,
+	): Promise<Project[]> {
+		const query = this.createQueryBuilder('project')
+			.leftJoin('project.creator', 'creator')
+			.where('LOWER(project.name) = LOWER(:name)', { name });
+		this.applyFilters(query, options);
+		this.applyActivationOrder(query);
+		return await query.getMany();
+	}
+
 	async findAllProjectsAndCount(options: ProjectListOptions): Promise<[Project[], number]> {
 		const query = this.createQueryBuilder('project').leftJoin('project.creator', 'creator');
 
