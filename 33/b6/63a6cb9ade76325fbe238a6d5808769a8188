@@ -1,0 +1,19 @@
+packages/quality/testing/playwright/tests/e2e/service-accounts/fixtures.ts
+  s_1f69244fdaddd0::t_d5eb07746dcd9e 53,60
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "33b663a6cb9ade76325fbe238a6d5808769a8188",
+  "prompts": {},
+  "sessions": {
+    "s_1f69244fdaddd0": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "91ed4983-2691-4680-a55c-bfe5680ff70f",
+        "model": "claude-fable-5-2"
+      },
+      "human_author": "Andreas Fitzek <andreas.fitzek@n8n.io>"
+    }
+  }
+}

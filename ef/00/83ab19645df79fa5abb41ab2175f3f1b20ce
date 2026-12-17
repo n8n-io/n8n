@@ -1,0 +1,33 @@
+packages/cli/src/executions/pre-execution-checks/__tests__/credentials-permission-checker.test.ts
+  s_e6bf957dae2e40::t_b7ae1830838e78 12,1590-1644
+packages/cli/src/executions/pre-execution-checks/credentials-permission-checker.ts
+  s_e6bf957dae2e40::t_1242ecb05a2dd3 3-8,305-328
+packages/cli/src/modules/redaction/executions/__tests__/execution-redaction.personal-workflow-global-use.integration.test.ts
+  s_e6bf957dae2e40::t_54f45dc6f9fa6f 1-201
+packages/cli/src/modules/redaction/executions/execution-redaction.service.ts
+  s_e6bf957dae2e40::t_3fa8a64cbbbfca 384-388,401-404,406-409,411-418,420,422-432,435-447,449-454,506-541
+packages/cli/src/workflows/__tests__/workflow-creation.service.test.ts
+  s_e6bf957dae2e40::t_102e51f1ebcd4b 185-213,481-518
+packages/cli/src/workflows/workflow-creation.service.ts
+  s_e6bf957dae2e40::t_3427a5e2f89111 15,87-112,157,288-292,301
+packages/cli/test/integration/credentials/credential-access-consistency.test.ts
+  s_e6bf957dae2e40::t_adc31395471d19 1-300
+packages/cli/test/integration/workflows/workflows.controller.ee.test.ts
+  s_e6bf957dae2e40::t_442be1344ceb79 1129-1174
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "ef0083ab19645df79fa5abb41ab2175f3f1b20ce",
+  "prompts": {},
+  "sessions": {
+    "s_e6bf957dae2e40": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "582d9301-0fb2-4216-a030-68d91c0ce9df",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Yuliia Pominchuk <yuliia.pominchuk@n8n.io>"
+    }
+  }
+}

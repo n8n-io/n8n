@@ -1,0 +1,14 @@
+packages/cli/src/modules/agents/agent-execution.service.ts
+  h_23d60aac2fe72e 1137
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "277495c1190db8ed674b7ee4b972cd940b41be57",
+  "prompts": {},
+  "humans": {
+    "h_23d60aac2fe72e": {
+      "author": "Michael Drury <michael.drury@n8n.io>"
+    }
+  }
+}

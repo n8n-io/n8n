@@ -1,0 +1,16 @@
+packages/cli/src/modules/agents/__tests__/from-json-config.test.ts
+  h_23d60aac2fe72e 915-979
+packages/cli/src/modules/agents/json-config/from-json-config.ts
+  h_23d60aac2fe72e 31,326,332,343,382-398,435,437-439,453,460
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "04ee0ea9d5f09ba14b1474d30b1e5e5c6d602b56",
+  "prompts": {},
+  "humans": {
+    "h_23d60aac2fe72e": {
+      "author": "Michael Drury <michael.drury@n8n.io>"
+    }
+  }
+}
