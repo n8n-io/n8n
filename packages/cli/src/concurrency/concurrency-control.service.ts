@@ -229,10 +229,7 @@ export class ConcurrencyControlService {
 
 		if (executionIdsToCancel.length === 0) return;
 
-		const { canceled, recorded } =
-			await this.executionCancelService.markAsCanceled(executionIdsToCancel);
-		// Only `execute-batch` calls this, right before it exits.
-		await recorded;
+		const { canceled } = await this.executionCancelService.markAsCanceled(executionIdsToCancel);
 
 		this.logger.info('Canceled enqueued executions with response promises', {
 			executionIds: canceled.map(({ id }) => id),
