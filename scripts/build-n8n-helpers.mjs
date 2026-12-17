@@ -28,6 +28,29 @@ export function formatBuildFailure(error) {
 	return lines.join('\n');
 }
 
+export function reportBuildFailure(error, { writeError, chalk }) {
+	writeError(chalk.red('\n🛑 BUILD PROCESS FAILED!'));
+	writeError(chalk.red('An error occurred during the build process:'));
+	writeError(chalk.dim(formatBuildFailure(error)));
+
+	const exitCode = error?.exitCode;
+	return Number.isInteger(exitCode) && exitCode >= 1 && exitCode <= 255 ? exitCode : 1;
+}
+
+export async function packAndExtractLinuxBindings(bindings, { pack, extract }) {
+	await withTemporaryDirectory('n8n-napi-bindings-', async (directory) => {
+		const specs = bindings.map(({ spec }) => spec);
+		const tarballs = await pack(specs, directory);
+		for (const { binding, spec, expected } of bindings) {
+			const tarball = tarballs.find(({ id }) => id === spec);
+			if (tarball?.integrity !== expected) {
+				throw new Error(`${spec} does not match the pnpm-lock.yaml integrity`);
+			}
+			await extract(binding, tarball, directory);
+		}
+	});
+}
+
 export async function withTemporaryDirectory(prefix, useDirectory) {
 	const directory = await mkdtemp(join(tmpdir(), prefix));
 	try {
