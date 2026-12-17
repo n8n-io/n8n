@@ -2,6 +2,7 @@
 import WorkflowExecutionAnnotationPanel from './WorkflowExecutionAnnotationPanel.ee.vue';
 import WorkflowExecutionAnnotationTags from './WorkflowExecutionAnnotationTags.ee.vue';
 import ExecutionPreviewHost from './ExecutionPreviewHost.vue';
+import ExecutionRunBy from '@/features/execution/executions/components/ExecutionRunBy.vue';
 import { useExecutionDebugging } from '../../composables/useExecutionDebugging';
 import type { IExecutionUIData } from '../../composables/useExecutionHelpers';
 import { useExecutionHelpers } from '../../composables/useExecutionHelpers';
@@ -140,6 +141,10 @@ async function onAddToDatasetClick() {
 
 const isAnnotationEnabled = computed(
 	() => settingsStore.isEnterpriseFeatureEnabled[EnterpriseEditionFeature.AdvancedExecutionFilters],
+);
+
+const agentRun = computed(
+	() => useExecutionDataStore(createExecutionDataId(executionId.value)).execution?.agentRun,
 );
 
 const hasAnnotation = computed(
@@ -395,6 +400,10 @@ const onVoteClick = async (voteValue: AnnotationVote) => {
 							</N8nText>
 						</template>
 					</N8nText>
+					<template v-if="agentRun">
+						<N8nText color="text-base" size="medium"> | </N8nText>
+						<ExecutionRunBy :agent-run="agentRun" data-test-id="execution-preview-agent-run" />
+					</template>
 				</div>
 				<div v-if="execution.mode === 'retry'" :class="$style.executionDetailsRetry">
 					<N8nText color="text-base" size="small">
