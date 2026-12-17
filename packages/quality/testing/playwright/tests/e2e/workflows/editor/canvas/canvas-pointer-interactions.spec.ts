@@ -335,6 +335,25 @@ test.describe(
 
 				expect(await getBox(n8n, 'Wait')).toEqual(before);
 			});
+
+			// Vue Flow 1 also selected only this node: the browser sends a click to the node
+			test('should select only the node when a drag from its input handle ends on the node', async ({
+				n8n,
+			}) => {
+				await n8n.canvas.selectAll();
+				const handle = await getLocatorBox(n8n.canvas.getNodeInputHandle('Wait'));
+				const from = {
+					x: handle.x + handle.width * INPUT_HANDLE_PART_ON_NODE,
+					y: handle.y + handle.height / 2,
+				};
+
+				await drag(n8n, from, await getCentre(n8n.canvas.nodeByName('Wait')));
+
+				await expect(n8n.canvas.nodeByName('Wait')).toHaveClass(/selected/);
+				for (const name of ['Manual', 'Set', 'Set1']) {
+					await expect(n8n.canvas.nodeByName(name)).not.toHaveClass(/selected/);
+				}
+			});
 		});
 	},
 );
