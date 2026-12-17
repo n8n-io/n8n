@@ -7,7 +7,10 @@
 			"name": "When clicking \"Execute Workflow\"",
 			"type": "n8n-nodes-base.manualTrigger",
 			"typeVersion": 1,
-			"position": [0, 0]
+			"position": [
+				0,
+				0
+			]
 		},
 		{
 			"parameters": {
@@ -24,7 +27,10 @@
 			"name": "Ticket Create",
 			"type": "n8n-nodes-base.freshdesk",
 			"typeVersion": 1,
-			"position": [300, 0],
+			"position": [
+				300,
+				0
+			],
 			"credentials": {
 				"freshdeskApi": {
 					"id": "1",
@@ -45,7 +51,10 @@
 			"name": "Ticket Update",
 			"type": "n8n-nodes-base.freshdesk",
 			"typeVersion": 1,
-			"position": [300, 150],
+			"position": [
+				300,
+				150
+			],
 			"credentials": {
 				"freshdeskApi": {
 					"id": "1",
@@ -63,7 +72,10 @@
 			"name": "Ticket Get",
 			"type": "n8n-nodes-base.freshdesk",
 			"typeVersion": 1,
-			"position": [300, 300],
+			"position": [
+				300,
+				300
+			],
 			"credentials": {
 				"freshdeskApi": {
 					"id": "1",
@@ -77,13 +89,19 @@
 				"operation": "getAll",
 				"returnAll": false,
 				"limit": 2,
-				"options": {}
+				"options": {
+					"orderBy": "created_at",
+					"order": "asc"
+				}
 			},
 			"id": "freshdesk-3",
 			"name": "Ticket Get Many",
 			"type": "n8n-nodes-base.freshdesk",
 			"typeVersion": 1,
-			"position": [300, 450],
+			"position": [
+				300,
+				450
+			],
 			"credentials": {
 				"freshdeskApi": {
 					"id": "1",
@@ -102,7 +120,10 @@
 			"name": "Ticket Get All",
 			"type": "n8n-nodes-base.freshdesk",
 			"typeVersion": 1,
-			"position": [300, 600],
+			"position": [
+				300,
+				600
+			],
 			"credentials": {
 				"freshdeskApi": {
 					"id": "1",
@@ -120,7 +141,10 @@
 			"name": "Ticket Delete",
 			"type": "n8n-nodes-base.freshdesk",
 			"typeVersion": 1,
-			"position": [300, 750],
+			"position": [
+				300,
+				750
+			],
 			"credentials": {
 				"freshdeskApi": {
 					"id": "1",
@@ -140,7 +164,10 @@
 			"name": "Contact Create",
 			"type": "n8n-nodes-base.freshdesk",
 			"typeVersion": 1,
-			"position": [300, 900],
+			"position": [
+				300,
+				900
+			],
 			"credentials": {
 				"freshdeskApi": {
 					"id": "1",
@@ -158,7 +185,10 @@
 			"name": "Contact Get",
 			"type": "n8n-nodes-base.freshdesk",
 			"typeVersion": 1,
-			"position": [300, 1050],
+			"position": [
+				300,
+				1050
+			],
 			"credentials": {
 				"freshdeskApi": {
 					"id": "1",
@@ -176,7 +206,10 @@
 			"name": "Contact Get Many",
 			"type": "n8n-nodes-base.freshdesk",
 			"typeVersion": 1,
-			"position": [300, 1200],
+			"position": [
+				300,
+				1200
+			],
 			"credentials": {
 				"freshdeskApi": {
 					"id": "1",
@@ -197,7 +230,10 @@
 			"name": "Contact Update",
 			"type": "n8n-nodes-base.freshdesk",
 			"typeVersion": 1,
-			"position": [300, 1350],
+			"position": [
+				300,
+				1350
+			],
 			"credentials": {
 				"freshdeskApi": {
 					"id": "1",
@@ -215,7 +251,10 @@
 			"name": "Contact Delete",
 			"type": "n8n-nodes-base.freshdesk",
 			"typeVersion": 1,
-			"position": [300, 1500],
+			"position": [
+				300,
+				1500
+			],
 			"credentials": {
 				"freshdeskApi": {
 					"id": "1",
