@@ -10,7 +10,7 @@ import {
 } from '@n8n/backend-services';
 
 import { CredentialTypePolicyRestrictionsProvider } from '../credential-restrictions.provider';
-import { NodeTypePolicyInstalledTypeRestrictionsProvider } from '../installed-type-restrictions.provider';
+import { TypeAvailabilityPolicyInstalledTypeRestrictionsProvider } from '../installed-type-restrictions.provider';
 import { NodeTypePolicyRestrictedTypesProvider } from '../restricted-node-types.provider';
 import { TypeAvailabilityPolicySnapshot } from '../type-availability-policy-snapshot';
 // Importing the module runs the @BackendModule decorator, registering its metadata.
@@ -19,14 +19,14 @@ import { TypeAvailabilityPoliciesModule } from '../type-availability-policies.mo
 describe('TypeAvailabilityPoliciesModule', () => {
 	const provider = mock<NodeTypePolicyRestrictedTypesProvider>();
 	const snapshot = mock<TypeAvailabilityPolicySnapshot>();
-	const installedTypesProvider = mock<NodeTypePolicyInstalledTypeRestrictionsProvider>();
+	const installedTypesProvider = mock<TypeAvailabilityPolicyInstalledTypeRestrictionsProvider>();
 	const credentialRestrictionsProvider = mock<CredentialTypePolicyRestrictionsProvider>();
 
 	beforeEach(() => {
 		vi.clearAllMocks();
 		Container.set(NodeTypePolicyRestrictedTypesProvider, provider);
 		Container.set(TypeAvailabilityPolicySnapshot, snapshot);
-		Container.set(NodeTypePolicyInstalledTypeRestrictionsProvider, installedTypesProvider);
+		Container.set(TypeAvailabilityPolicyInstalledTypeRestrictionsProvider, installedTypesProvider);
 		Container.set(CredentialTypePolicyRestrictionsProvider, credentialRestrictionsProvider);
 	});
 

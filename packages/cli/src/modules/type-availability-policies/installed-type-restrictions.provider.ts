@@ -41,7 +41,7 @@ export function toRestrictedTypes(
 }
 
 @Service()
-export class NodeTypePolicyInstalledTypeRestrictionsProvider
+export class TypeAvailabilityPolicyInstalledTypeRestrictionsProvider
 	implements InstalledTypeRestrictionsProvider
 {
 	constructor(

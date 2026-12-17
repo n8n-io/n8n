@@ -6,7 +6,7 @@ import type { PolicyEnforcementService } from '@/policy/policy-enforcement.servi
 
 import { CREDENTIAL_TYPES_KIND, NODE_TYPES_KIND } from '../constants';
 import {
-	NodeTypePolicyInstalledTypeRestrictionsProvider,
+	TypeAvailabilityPolicyInstalledTypeRestrictionsProvider,
 	toRestrictedTypes,
 } from '../installed-type-restrictions.provider';
 import type {
@@ -100,7 +100,7 @@ describe('toRestrictedTypes', () => {
 	});
 });
 
-describe('NodeTypePolicyInstalledTypeRestrictionsProvider', () => {
+describe('TypeAvailabilityPolicyInstalledTypeRestrictionsProvider', () => {
 	const EXAMPLE_API = 'exampleApi';
 	const OTHER_API = 'otherApi';
 	const PACKAGE_CREDENTIALS = [EXAMPLE_API, OTHER_API];
@@ -108,7 +108,7 @@ describe('NodeTypePolicyInstalledTypeRestrictionsProvider', () => {
 	const service = mock<TypeAvailabilityPolicyService>();
 	const licenseState = mock<LicenseState>();
 	const policyEnforcementService = mock<PolicyEnforcementService>();
-	const provider = new NodeTypePolicyInstalledTypeRestrictionsProvider(
+	const provider = new TypeAvailabilityPolicyInstalledTypeRestrictionsProvider(
 		service,
 		licenseState,
 		policyEnforcementService,

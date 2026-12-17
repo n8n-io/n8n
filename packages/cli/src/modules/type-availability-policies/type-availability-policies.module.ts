@@ -50,11 +50,11 @@ export class TypeAvailabilityPoliciesModule implements ModuleInterface {
 			Container.get(CredentialTypePolicyRestrictionsProvider),
 		);
 
-		const { NodeTypePolicyInstalledTypeRestrictionsProvider } = await import(
+		const { TypeAvailabilityPolicyInstalledTypeRestrictionsProvider } = await import(
 			'./installed-type-restrictions.provider.js'
 		);
 		Container.get(InstalledTypeRestrictionsProxy).registerProvider(
-			Container.get(NodeTypePolicyInstalledTypeRestrictionsProvider),
+			Container.get(TypeAvailabilityPolicyInstalledTypeRestrictionsProvider),
 		);
 
 		// Loaded before the process takes work, so the first decision already reads memory.

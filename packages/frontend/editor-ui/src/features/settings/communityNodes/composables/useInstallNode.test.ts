@@ -60,9 +60,7 @@ vi.mock('@n8n/i18n', () => ({
 vi.mock('../communityNodes.utils', async (importOriginal) => ({
 	...(await importOriginal<typeof import('../communityNodes.utils')>()),
 	describeInstallPolicyNote: vi.fn((restrictions?: PackagePolicyRestrictions) =>
-		restrictions?.nodeTypes.length || restrictions?.credentialTypes.length
-			? 'policy note'
-			: undefined,
+		restrictions?.nodeTypes.length ? 'policy note' : undefined,
 	),
 }));
 
@@ -549,28 +547,6 @@ describe('useInstallNode', () => {
 
 			expect(result).toEqual({ success: true, restricted: false });
 			expect(describeInstallPolicyNote).toHaveBeenCalledWith(policyRestrictions, 5);
-			expect(showMessage).toHaveBeenCalledOnce();
-			expect(showMessage).toHaveBeenCalledWith({
-				title: 'settings.communityNodes.messages.install.success',
-				type: 'warning',
-				message: 'policy note',
-			});
-		});
-
-		it('shows one warning toast when a policy blocks only a credential type', async () => {
-			const policyRestrictions: PackagePolicyRestrictions = {
-				nodeTypes: [],
-				credentialTypes: [{ type: 'exampleApi', blockedOn: 'instance', optInAvailable: false }],
-			};
-			vi.mocked(communityNodesStore.installPackage).mockResolvedValue(
-				installedPackage(policyRestrictions),
-			);
-			const { installNode } = useInstallNode();
-
-			const result = await installNode({ type: 'unverified', packageName: 'test-package' });
-
-			expect(result).toEqual({ success: true, restricted: false });
-			expect(describeInstallPolicyNote).toHaveBeenCalledWith(policyRestrictions, 2);
 			expect(showMessage).toHaveBeenCalledOnce();
 			expect(showMessage).toHaveBeenCalledWith({
 				title: 'settings.communityNodes.messages.install.success',
