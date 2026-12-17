@@ -127,9 +127,10 @@ type TranslatedProperty = INodeProperties & {
 	 * event shortcuts of the trigger disappear from the nodes panel. So the translated copy keeps
 	 * the English label here, and the node creator reads it.
 	 *
-	 * How to remove it: find the events parameter by its `name`, which is never translated. The
-	 * names in the built-in trigger nodes are `event`, `events`, `triggerOn`, `updates`, `eventsUi`,
-	 * `topic` and `trigger`. Then delete this field and `getEnglishDisplayName` in the editor.
+	 * How to remove it (ticket API-782): find the events parameter by its `name`, which is never
+	 * translated. The names in the built-in trigger nodes are `event`, `events`, `triggerOn`,
+	 * `updates`, `eventsUi`, `topic` and `trigger`. Then delete this field and
+	 * `getEnglishDisplayName` in the editor.
 	 *
 	 * Why this is not done now: a match by name also finds parameters that the label match does not
 	 * find, for example in the Form.io Trigger and the Nextcloud Trigger. Thus it changes the nodes

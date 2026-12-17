@@ -668,8 +668,17 @@ export const getThemedValue = <T extends string>(
 
 /**
  * A parameter with the English copy of its label. The backend sets `englishDisplayName` on a
- * parameter whose label it translates. The field is internal and temporary, and is not part of
- * the types of `n8n-workflow`.
+ * parameter whose label it translates, only when the instance runs with `N8N_CANVAS_ONLY=true`
+ * and with translation files in the folder of `N8N_LOCALES_DIR`.
+ *
+ * Why this type is here, and the field is not on `INodeProperties` of `n8n-workflow`:
+ * - `INodeProperties` is the contract for node authors. A field there shows to each author, and
+ *   a node could set it. No node sets this field. Only the backend writes it, into the
+ *   translated copy of a description.
+ * - The field has one reader, `getEnglishDisplayName`.
+ * - The field is a workaround. A field on a public type is difficult to remove.
+ *
+ * The ticket API-782 removes the field.
  */
 export type ParameterWithEnglishDisplayName = INodeProperties & { englishDisplayName?: string };
 
