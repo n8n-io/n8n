@@ -532,6 +532,10 @@ const isExecutionInTerminalState = computed(() =>
 	isTerminalExecutionStatus(currentExecution.value?.status ?? undefined),
 );
 
+// Workflow redaction rules replaced values with `[redacted]`. Do not pin or edit those.
+const isExecutionPartiallyRedacted = computed(
+	() => currentExecution.value?.data?.redactionInfo?.partial === true,
+);
 const isExecutionRedacted = computed(
 	() =>
 		hasNodeRun.value &&
@@ -750,8 +754,7 @@ const pinButtonDisabled = computed(
 		hasNoData.value ||
 		hasBinaryData.value ||
 		isReadOnly.value ||
-		// Workflow redaction rules replaced values with `[redacted]`. Do not pin those.
-		currentExecution.value?.data?.redactionInfo?.partial === true,
+		isExecutionPartiallyRedacted.value,
 );
 
 const pinButtonDisabledTooltip = computed(() => {
@@ -1706,7 +1709,8 @@ defineExpose({ enterEditMode });
 						canPinData &&
 						!isReadOnlyRoute &&
 						!readOnlyEnv &&
-						!isExecutionRedacted
+						!isExecutionRedacted &&
+						!isExecutionPartiallyRedacted
 					"
 					v-show="!editMode.enabled"
 					:title="i18n.baseText('runData.editOutput')"

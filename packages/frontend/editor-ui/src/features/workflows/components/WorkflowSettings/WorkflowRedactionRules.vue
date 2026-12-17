@@ -46,7 +46,7 @@ const ruleErrors = computed(() => rules.value.map(isInvalidPattern));
 
 // A field name matches a key exactly, so a path or an expression never matches.
 const looksLikePath = ({ kind, value }: RedactionRule) =>
-	kind === 'fieldName' && /[.${]/.test(value);
+	kind === 'fieldName' && /[.$[{]/.test(value);
 
 watch(
 	() => ruleErrors.value.some(Boolean),
