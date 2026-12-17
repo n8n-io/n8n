@@ -223,7 +223,7 @@ describe('moving a published workflow into a project that requires reviews', () 
 
 	test.each([
 		[
-			'only its draft has an approved review there',
+			'only its draft has an approved review',
 			async () => {
 				const { workflow, draftVersionId } = await createPublishedWorkflow(member);
 				await reviewInProject(teamProject, workflow.id, draftVersionId);
@@ -231,7 +231,7 @@ describe('moving a published workflow into a project that requires reviews', () 
 			},
 		],
 		[
-			'its live version has a closed review with requested changes there',
+			'its live version has a closed review with requested changes',
 			async () => {
 				const { workflow, liveVersionId } = await createPublishedWorkflow(member);
 				await reviewInProject(teamProject, workflow.id, liveVersionId, {
@@ -242,7 +242,7 @@ describe('moving a published workflow into a project that requires reviews', () 
 			},
 		],
 		[
-			'its live version has an open review there',
+			'its live version has an open review',
 			async () => {
 				const { workflow, liveVersionId } = await createPublishedWorkflow(member);
 				await reviewInProject(teamProject, workflow.id, liveVersionId, {

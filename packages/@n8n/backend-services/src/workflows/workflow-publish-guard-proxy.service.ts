@@ -11,7 +11,7 @@ export interface WorkflowPublishGuard {
 
 	/**
 	 * The workflows that must stay unpublished after a move into `project`, because their
-	 * published version needs an approved review there.
+	 * published version has no approved review.
 	 */
 	findWorkflowsRequiringReviewAfterMove(
 		versions: Array<{ workflowId: string; versionId: string }>,

@@ -207,17 +207,17 @@ export class WorkflowReviewRequestRepository extends BaseRepository<WorkflowRevi
 					'request',
 					'request.id = requestWorkflow.workflowReviewRequestId',
 				)
-				.select('requestWorkflow.workflowVersionId', 'versionId')
+				.select('requestWorkflow.workflowId', 'workflowId')
+				.addSelect('requestWorkflow.workflowVersionId', 'versionId')
 				.where('request.decision = :decision', { decision })
 				.andWhere('requestWorkflow.workflowVersionId IN (:...versionIds)', {
 					versionIds: chunk.map(({ versionId }) => versionId),
 				})
-				.getRawMany<{ versionId: string }>();
+				.getRawMany<{ workflowId: string; versionId: string }>();
 
-			// A version id is the primary key of a history row, so it names one workflow.
-			const approvedVersionIds = new Set(rows.map((row) => row.versionId));
+			const approvedPairs = new Set(rows.map((row) => `${row.workflowId}:${row.versionId}`));
 			for (const { workflowId, versionId } of chunk) {
-				if (approvedVersionIds.has(versionId)) approved.add(workflowId);
+				if (approvedPairs.has(`${workflowId}:${versionId}`)) approved.add(workflowId);
 			}
 		}
 
