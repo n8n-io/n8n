@@ -2171,6 +2171,7 @@ describe('TelemetryEventRelay', () => {
 		it('should buffer on `public-api-invoked` event', () => {
 			const event: RelayEventMap['public-api-invoked'] = {
 				userId: 'user123',
+				userKind: 'person',
 				route: 'GET /workflows',
 				result: '2xx',
 				apiVersion: 'v1',
@@ -2182,6 +2183,7 @@ describe('TelemetryEventRelay', () => {
 
 			expect(telemetry.trackPublicApiInvocation).toHaveBeenCalledWith({
 				user_id: 'user123',
+				user_kind: 'person',
 				route: 'GET /workflows',
 				result: '2xx',
 				api_version: 'v1',
@@ -2189,6 +2191,27 @@ describe('TelemetryEventRelay', () => {
 				user_agent: 'n8n-cli',
 			});
 		});
+
+		it.each(['service', 'person'] as const)(
+			'should pass on the kind of a %s caller on `public-api-invoked` event',
+			(userKind) => {
+				const event: RelayEventMap['public-api-invoked'] = {
+					userId: 'user123',
+					userKind,
+					route: 'GET /workflows',
+					result: '2xx',
+					apiVersion: 'v1',
+					userAgent: 'n8n-cli',
+					client: 'editor_ui',
+				};
+
+				eventService.emit('public-api-invoked', event);
+
+				expect(telemetry.trackPublicApiInvocation).toHaveBeenCalledWith(
+					expect.objectContaining({ user_id: 'user123', user_kind: userKind }),
+				);
+			},
+		);
 
 		it('should buffer on `internal-api-invoked` event', () => {
 			const event: RelayEventMap['internal-api-invoked'] = {

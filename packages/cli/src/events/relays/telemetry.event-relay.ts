@@ -1680,6 +1680,7 @@ export class TelemetryEventRelay extends EventRelay {
 
 	private publicApiInvoked({
 		userId,
+		userKind,
 		route,
 		result,
 		apiVersion,
@@ -1688,6 +1689,7 @@ export class TelemetryEventRelay extends EventRelay {
 	}: RelayEventMap['public-api-invoked']) {
 		this.telemetry.trackPublicApiInvocation({
 			user_id: userId,
+			user_kind: userKind,
 			route,
 			result,
 			api_version: apiVersion,

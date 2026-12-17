@@ -414,6 +414,7 @@ onBeforeUnmount(() => {
 									data-menu-items
 									v-bind="scrollMaskAttrs"
 								>
+									<!-- @vue-expect-error The item id type has no bound, but Vue types `key` as `PropertyKey`. -->
 									<template v-for="(child, childIndex) in props.children" :key="child.id">
 										<N8nDropdownMenuItem
 											v-bind="child"
@@ -471,6 +472,7 @@ onBeforeUnmount(() => {
 								data-menu-items
 								v-bind="scrollMaskAttrs"
 							>
+								<!-- @vue-expect-error The item id type has no bound, but Vue types `key` as `PropertyKey`. -->
 								<template v-for="(child, childIndex) in props.children" :key="child.id">
 									<N8nDropdownMenuItem
 										v-bind="child"
