@@ -723,6 +723,8 @@ export type RelayEventMap = ModuleEventMap & {
 
 	'public-api-invoked': {
 		userId: string;
+		/** Whether the caller is a person or a service account. */
+		userKind: UserKind;
 		route: string;
 		result: PublicApiResult;
 		apiVersion: string;
@@ -1621,6 +1623,12 @@ export type RelayEventMap = ModuleEventMap & {
 		clientId: string;
 		reason: ServiceAccountLoginFailureReason;
 		clientIp: string;
+	};
+
+	/** A surface admitted a request of a service account: the token was accepted and the resource authorized the account. */
+	'service-account-request-accepted': {
+		serviceAccountId: string;
+		surface: SurfaceId;
 	};
 
 	// #endregion
