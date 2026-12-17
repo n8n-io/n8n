@@ -75,6 +75,7 @@ import {
 import { AgentClusterService } from './agent-cluster.service';
 import { AgentTurnTimeoutError } from './agent-turn-timeout.error';
 import { AgentQueueMetrics, type AgentTurnLocation } from './queue/agent-queue-metrics';
+import { isInAgentTurnJob } from './queue/agent-turn-job-context';
 import { isProjectAgent } from './entities/agent.entity';
 import type { MessageRecord, TimelineEvent } from './execution-recorder';
 import {
@@ -233,6 +234,9 @@ export class AgentExecutionService {
 	private static readonly logDeletionBatchSize = 500;
 
 	private readonly heartbeatTimers = new Map<string, NodeJS.Timeout>();
+
+	/** Turns of this process that an `agent-turns` job started, see `runAsAgentTurnJob`. */
+	private readonly agentTurnJobExecutions = new Set<string>();
 
 	/** Thread of each turn that runs in this process, for durable stop requests. */
 	private readonly activeExecutions = new Map<string, { agentId: string; threadId: string }>();
@@ -742,10 +746,11 @@ export class AgentExecutionService {
 	/**
 	 * Mark the turns that still run in this process as interrupted, then stop
 	 * them. The process is about to exit, so the turns cannot finish. Returns
-	 * the number of rows that this call marked.
+	 * the number of rows that this call marked. With `agentTurnJobsOnly`, only
+	 * the turns that an `agent-turns` job started.
 	 */
-	async interruptLocalExecutions(): Promise<number> {
-		const executionIds = this.localExecutionIds();
+	async interruptLocalExecutions(options: { agentTurnJobsOnly?: boolean } = {}): Promise<number> {
+		const executionIds = this.localExecutionIds(options);
 		if (executionIds.length === 0) return 0;
 		const ownerKey = this.cluster.instanceKey ?? undefined;
 		let interrupted = 0;
@@ -863,6 +868,7 @@ export class AgentExecutionService {
 		}, AGENT_EXECUTION_HEARTBEAT_INTERVAL_MS);
 		timer.unref();
 		this.heartbeatTimers.set(executionId, timer);
+		if (isInAgentTurnJob()) this.agentTurnJobExecutions.add(executionId);
 	}
 
 	private applyDurableStop(executionId: string, stopRequest: AgentExecutionStopRequest): void {
@@ -930,6 +936,7 @@ export class AgentExecutionService {
 		const timer = this.heartbeatTimers.get(executionId);
 		if (timer) clearInterval(timer);
 		this.heartbeatTimers.delete(executionId);
+		this.agentTurnJobExecutions.delete(executionId);
 		const timeout = this.turnTimeouts.get(executionId);
 		if (timeout) clearTimeout(timeout);
 		this.turnTimeouts.delete(executionId);
@@ -938,9 +945,13 @@ export class AgentExecutionService {
 		this.metrics.stopped(executionId);
 	}
 
-	/** Ids of the turns that run in this process. */
-	localExecutionIds(): string[] {
-		return [...this.heartbeatTimers.keys()];
+	/**
+	 * Ids of the turns that run in this process. With `agentTurnJobsOnly`, only
+	 * the turns that an `agent-turns` job started.
+	 */
+	localExecutionIds({ agentTurnJobsOnly = false }: { agentTurnJobsOnly?: boolean } = {}): string[] {
+		const ids = [...this.heartbeatTimers.keys()];
+		return agentTurnJobsOnly ? ids.filter((id) => this.agentTurnJobExecutions.has(id)) : ids;
 	}
 
 	private ensureTimelineSnapshotWrite(executionId: string): void {

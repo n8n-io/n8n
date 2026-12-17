@@ -15,6 +15,7 @@ import { AgentWorkflowToolResumeService } from '../agent-workflow-tool-resume.se
 import { WebhookChannelService } from '../integrations/platforms/webhook/webhook-channel.service';
 import { AgentBackgroundJobService } from '../background/agent-background-job.service';
 import { AgentQueueMetrics } from './agent-queue-metrics';
+import { runAsAgentTurnJob } from './agent-turn-job-context';
 import { AgentWorkerCapacity } from './agent-worker-capacity.service';
 import { AgentTurnPlacement } from './agent-turn-placement.service';
 import { AgentTurnQueue } from './agent-turn-queue.service';
@@ -126,7 +127,7 @@ export class AgentQueueLifecycle {
 	private async counted(run: () => Promise<void>): Promise<void> {
 		this.capacity.jobStarted();
 		try {
-			await run();
+			await runAsAgentTurnJob(run);
 		} finally {
 			this.capacity.jobFinished();
 		}

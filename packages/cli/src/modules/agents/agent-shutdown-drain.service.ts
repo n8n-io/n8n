@@ -9,6 +9,7 @@ import { AgentClusterService } from './agent-cluster.service';
 import { AgentExecutionService } from './agent-execution.service';
 import { AgentBackgroundJobService } from './background/agent-background-job.service';
 import { InProcessTurnRunner } from './queue/in-process-turn-runner';
+import { AgentWorkerCapacity } from './queue/agent-worker-capacity.service';
 import { QueuedTurnRunner } from './queue/queued-turn-runner';
 
 export const BACKGROUND_JOB_SHUTDOWN_ERROR =
@@ -18,7 +19,8 @@ export const BACKGROUND_JOB_SHUTDOWN_ERROR =
  * Lets running agent turns and background sub-agents finish when a main
  * shuts down. Work that does not finish in time is marked interrupted or
  * failed, so that no row stays `running` until the sweeper finds it.
- * Workers leave their turns to `ScalingService`.
+ * Workers drain only their `agent-turns` jobs, and leave the turns of
+ * workflow jobs to `ScalingService`.
  */
 @Service()
 export class AgentShutdownDrain {
@@ -38,6 +40,7 @@ export class AgentShutdownDrain {
 		private readonly backgroundJobs: AgentBackgroundJobService,
 		private readonly inProcessTurns: InProcessTurnRunner,
 		private readonly queuedTurns: QueuedTurnRunner,
+		private readonly capacity: AgentWorkerCapacity,
 	) {
 		this.logger = this.logger.scoped('agents');
 	}
@@ -53,22 +56,26 @@ export class AgentShutdownDrain {
 		};
 	}
 
+	private get budgetMs() {
+		return (
+			this.globalConfig.generic.gracefulShutdownTimeout *
+			Time.seconds.toMilliseconds *
+			AgentShutdownDrain.DRAIN_BUDGET_RATIO
+		);
+	}
+
 	/** Runs before the default handlers, which close the channels and the registry entry that turns use. */
 	@OnShutdown(HIGHEST_SHUTDOWN_PRIORITY)
 	async drain(): Promise<void> {
-		// A worker runs agent turns only inside workflow jobs. `ScalingService`
-		// waits for those jobs, and a running job may still need to start a turn,
-		// so the worker neither refuses nor cuts turns here. If the process exits
-		// with a turn still running, the sweeper on the leader interrupts its row.
-		if (this.cluster.isWorker) return;
+		if (this.cluster.isWorker) {
+			await this.drainAgentTurnJobs();
+			return;
+		}
 
 		// New turns, also the child turns of new background jobs, now fail at once.
 		this.executionService.beginShutdown();
 
-		const budgetMs =
-			this.globalConfig.generic.gracefulShutdownTimeout *
-			Time.seconds.toMilliseconds *
-			AgentShutdownDrain.DRAIN_BUDGET_RATIO;
+		const budgetMs = this.budgetMs;
 		const deadline = Date.now() + budgetMs;
 
 		let remaining = this.remaining();
@@ -101,6 +108,49 @@ export class AgentShutdownDrain {
 			...remaining,
 			interrupted,
 			failedJobs,
+		});
+	}
+
+	/**
+	 * A worker runs agent turns in two kinds of jobs. `ScalingService` waits for
+	 * workflow jobs, and a running workflow job may still need to start a turn,
+	 * so the worker neither refuses those turns nor cuts them here. If the
+	 * process exits with one still running, the sweeper on the leader interrupts
+	 * its row.
+	 *
+	 * The `agent-turns` jobs are this drain's work. The queue is already paused,
+	 * so no new job starts. Wait for the running ones, then interrupt the turns
+	 * they started that are still running.
+	 */
+	private async drainAgentTurnJobs(): Promise<void> {
+		const budgetMs = this.budgetMs;
+		const deadline = Date.now() + budgetMs;
+		const remaining = () => ({
+			jobs: this.capacity.activeJobs,
+			turns: this.executionService.localExecutionIds({ agentTurnJobsOnly: true }).length,
+		});
+
+		let left = remaining();
+		const busy = () => left.jobs > 0 || left.turns > 0;
+		if (busy()) {
+			this.logger.info('Waiting for running agent turn jobs to finish before shutdown', {
+				...left,
+				budgetMs,
+			});
+		}
+		while (busy() && Date.now() < deadline) {
+			await sleep(Math.min(AgentShutdownDrain.POLL_INTERVAL_MS, deadline - Date.now()));
+			left = remaining();
+		}
+		if (!busy()) return;
+
+		const interrupted =
+			left.turns > 0
+				? await this.executionService.interruptLocalExecutions({ agentTurnJobsOnly: true })
+				: 0;
+		this.logger.warn('Stopped agent turn jobs that did not finish before shutdown', {
+			...left,
+			interrupted,
 		});
 	}
 }
