@@ -1,0 +1,115 @@
+import { z } from 'zod';
+
+import { isoDateTime } from '../../schemas/iso-date-time.schema';
+import { Z } from '../../zod-class';
+import { createTakeValidator, paginationSchema } from '../pagination/pagination.dto';
+
+/**
+ * A time range of finished calls: `from` included, `to` excluded. The server rejects a range
+ * that ends before it starts, or that starts before the retention period.
+ */
+const rangeShape = {
+	from: isoDateTime({ offset: true }),
+	to: isoDateTime({ offset: true }),
+};
+
+export const MODEL_USAGE_CALL_SORT_KEYS = [
+	'finishedAt',
+	'estimatedCostUsd',
+	'durationMs',
+	'inputTokens',
+	'outputTokens',
+	'provider',
+	'model',
+] as const;
+
+export type ModelUsageCallSortKey = (typeof MODEL_USAGE_CALL_SORT_KEYS)[number];
+
+/** The groups that the summary ranks by estimated cost. */
+export const MODEL_USAGE_TOP_GROUPS = ['workflow', 'agent', 'user', 'credential', 'model'] as const;
+
+export type ModelUsageTopGroup = (typeof MODEL_USAGE_TOP_GROUPS)[number];
+
+export class ModelUsageRangeQueryDto extends Z.class(rangeShape) {}
+
+export class ModelUsageCallsQueryDto extends Z.class({
+	...rangeShape,
+	...paginationSchema,
+	take: createTakeValidator(100, false, 25),
+	sortBy: z.enum(MODEL_USAGE_CALL_SORT_KEYS).default('finishedAt'),
+	sortOrder: z.enum(['asc', 'desc']).default('desc'),
+}) {}
+
+export interface ModelUsageTotals {
+	calls: number;
+	/** Calls without an estimated cost. They are left out of `costUsd`. */
+	unpricedCalls: number;
+	inputTokens: number;
+	outputTokens: number;
+	cacheReadTokens: number;
+	/** Estimated, in US dollars. */
+	costUsd: number;
+}
+
+export interface ModelUsageGroup extends ModelUsageTotals {
+	/** The ID of the workflow, agent, user or credential, or `provider/model`. */
+	key: string;
+	/** The name to show, or `''` when the target no longer exists. */
+	label: string;
+}
+
+export interface ModelUsageDay extends ModelUsageTotals {
+	/** The UTC day, `YYYY-MM-DD`. */
+	date: string;
+}
+
+export interface ModelUsageSummaryResponse {
+	totals: ModelUsageTotals;
+	/** One entry for each UTC day with calls, oldest first. */
+	daily: ModelUsageDay[];
+	/** The five most expensive entries of each group. */
+	top: Record<ModelUsageTopGroup, ModelUsageGroup[]>;
+}
+
+/** One call in the calls list. */
+export interface ModelUsageCallItem {
+	callId: string;
+	startedAt: string | null;
+	finishedAt: string;
+	durationMs: number | null;
+	callerType: 'node' | 'agent' | 'instance-ai' | 'unknown';
+	capturedBy: 'langchain' | 'ai-sdk' | 'http' | null;
+	workflowId: string | null;
+	workflowName: string | null;
+	executionId: string | null;
+	executionMode: string | null;
+	nodeName: string | null;
+	agentId: string | null;
+	threadId: string | null;
+	projectId: string | null;
+	projectName: string | null;
+	userId: string | null;
+	userEmail: string | null;
+	/** Who pays for the call: its user, or the publisher of the workflow for a production run. */
+	accountableUserId: string | null;
+	credentialId: string | null;
+	credentialName: string | null;
+	/** Set when n8n pays for the call instead of a credential. */
+	managedBy: 'aiGateway' | 'assistant' | null;
+	provider: string;
+	model: string;
+	inputTokens: number;
+	outputTokens: number;
+	reasoningTokens: number;
+	cacheReadTokens: number;
+	cacheWriteTokens: number;
+	/** Whether n8n estimated the tokens because the response did not report them. */
+	usageEstimated: boolean;
+	/** Estimated, in US dollars. `null` when the call has no price. */
+	estimatedCostUsd: number | null;
+}
+
+export interface ModelUsageCallsResponse {
+	count: number;
+	items: ModelUsageCallItem[];
+}

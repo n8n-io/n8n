@@ -243,6 +243,21 @@ export {
 	type ProjectUsageWithPolicySource,
 } from './execution-limits/project-execution-usage.dto';
 
+export {
+	MODEL_USAGE_CALL_SORT_KEYS,
+	MODEL_USAGE_TOP_GROUPS,
+	ModelUsageCallsQueryDto,
+	ModelUsageRangeQueryDto,
+	type ModelUsageCallItem,
+	type ModelUsageCallSortKey,
+	type ModelUsageCallsResponse,
+	type ModelUsageDay,
+	type ModelUsageGroup,
+	type ModelUsageSummaryResponse,
+	type ModelUsageTopGroup,
+	type ModelUsageTotals,
+} from './model-usage/model-usage.dto';
+
 export { CommunityRegisteredRequestDto } from './license/community-registered-request.dto';
 
 export {

@@ -22,6 +22,13 @@ export class ModelUsageModule implements ModuleInterface {
 		setModelUsageSink(this.collector);
 	}
 
+	/** Tells the settings page whether calls are recorded, and how far back it can read them. */
+	async settings() {
+		const { ModelUsageConfig } = await import('./model-usage.config.js');
+		const { enabled, retentionDays } = Container.get(ModelUsageConfig);
+		return { enabled, retentionDays };
+	}
+
 	async entities() {
 		const { ModelUsageEntity } = await import('./database/entities/model-usage.entity.js');
 		return [ModelUsageEntity];
