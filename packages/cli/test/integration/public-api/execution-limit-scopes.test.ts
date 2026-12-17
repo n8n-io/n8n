@@ -1,4 +1,5 @@
 import { ModuleRegistry } from '@n8n/backend-common';
+import { EventService } from '@n8n/backend-services';
 import { ExecutionLimitAssignmentService } from '@n8n/backend-module-execution-limits';
 import { createTeamProject, testDb } from '@n8n/backend-test-utils';
 import { LICENSE_FEATURES } from '@n8n/constants';
@@ -25,6 +26,15 @@ const policyTable = () =>
 	Container.get(DataSource).getRepository<{ id: string; name: string | null }>(
 		'ExecutionLimitPolicy',
 	);
+const auditTable = () =>
+	Container.get(DataSource).getRepository<{
+		action: string;
+		policyId: string;
+		projectId: string | null;
+		scope: string | null;
+		after: unknown;
+		updatedBy: string | null;
+	}>('ExecutionLimitAudit');
 const assignmentTable = () =>
 	Container.get(DataSource).getRepository<{ policyId: string; projectId: string }>(
 		'ExecutionLimitPolicyAssignment',
@@ -75,7 +85,7 @@ describe('Public API /api/v1/execution-limits/scopes/:scope', () => {
 	);
 
 	test.each([NEW_PROJECTS, PERSONAL_PROJECTS])(
-		'assigns a named policy to %s, then removes it with null',
+		'assigns a named policy to %s, then removes it with DELETE',
 		async (scopePath) => {
 			const policyId = await createPolicy('Standard');
 			const expected = {
@@ -87,12 +97,67 @@ describe('Public API /api/v1/execution-limits/scopes/:scope', () => {
 			expect(assigned.body).toEqual(expected);
 			expect((await agent().get(scopePath)).body).toEqual(expected);
 
-			const removed = await agent().put(scopePath).send({ policyId: null });
-			expect(removed.statusCode).toBe(200);
-			expect(removed.body).toEqual({ policy: null });
+			const removed = await agent().delete(scopePath);
+			expect(removed.statusCode).toBe(204);
+			expect(removed.body).toEqual({});
 			expect((await agent().get(scopePath)).body).toEqual({ policy: null });
 		},
 	);
+
+	test.each([NEW_PROJECTS, PERSONAL_PROJECTS])(
+		'returns 204 for %s when it has no policy and records nothing',
+		async (scopePath) => {
+			const reported: unknown[] = [];
+			const listener = (event: unknown) => reported.push(event);
+			const eventService = Container.get(EventService);
+			eventService.on('execution-limit-policy-assignments-updated', listener);
+
+			try {
+				const response = await agent().delete(scopePath);
+
+				expect(response.statusCode).toBe(204);
+				expect(reported).toEqual([]);
+				expect(await auditTable().count()).toBe(0);
+			} finally {
+				eventService.off('execution-limit-policy-assignments-updated', listener);
+			}
+		},
+	);
+
+	test('reports a removed scope policy with an unassigned audit row and event', async () => {
+		const policyId = await createPolicy();
+		expect((await agent().put(NEW_PROJECTS).send({ policyId })).statusCode).toBe(200);
+		const reported: unknown[] = [];
+		const listener = (event: unknown) => reported.push(event);
+		const eventService = Container.get(EventService);
+		eventService.on('execution-limit-policy-assignments-updated', listener);
+
+		try {
+			expect((await agent().delete(NEW_PROJECTS)).statusCode).toBe(204);
+
+			expect(reported).toEqual([
+				{
+					userId: owner.id,
+					publicApi: 'other',
+					action: 'unassigned',
+					target: 'newProjects',
+					policyId,
+					projectCount: null,
+				},
+			]);
+			expect(await auditTable().findBy({ action: 'unassigned' })).toEqual([
+				expect.objectContaining({
+					policyId,
+					projectId: null,
+					scope: 'newProjects',
+					after: null,
+					updatedBy: owner.id,
+				}),
+			]);
+		} finally {
+			eventService.off('execution-limit-policy-assignments-updated', listener);
+		}
+	});
 
 	test('gives the scope policy to a new team project and keeps the policy of an existing project', async () => {
 		const existing = await createTeamProject();
@@ -118,6 +183,7 @@ describe('Public API /api/v1/execution-limits/scopes/:scope', () => {
 			expect(
 				(await agent().put(`/execution-limits/scopes/${scope}`).send({ policyId })).statusCode,
 			).toBe(400);
+			expect((await agent().delete(`/execution-limits/scopes/${scope}`)).statusCode).toBe(400);
 		},
 	);
 
@@ -158,6 +224,7 @@ describe('Public API /api/v1/execution-limits/scopes/:scope access', () => {
 	const routes = [
 		{ method: 'get', write: false },
 		{ method: 'put', write: true, body: { policyId: null } },
+		{ method: 'delete', write: true },
 	] as const;
 
 	// Valid input, so validation cannot answer before the check under test.

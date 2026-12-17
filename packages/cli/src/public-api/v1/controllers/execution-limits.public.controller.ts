@@ -310,4 +310,25 @@ export class ExecutionLimitsPublicController {
 			await assignments.assignPolicyToScope(dto.policyId, scope, publicApiActor(req)),
 		);
 	}
+
+	@Delete('/scopes/:scope')
+	@Licensed(LICENSE_FEATURES.EXECUTION_LIMITS)
+	@ApiKeyScope('executionLimit:update')
+	@GlobalScope('executionLimit:update')
+	@ApiSummary('Preview: Remove the execution limit policy of a scope')
+	@ApiDescription(
+		`${PREVIEW}Removes the named policy of the scope. When you remove the policy of the \`newProjects\` scope, new team projects get no policy, and existing team projects keep their policy. When you remove the policy of the \`personalProjects\` scope, personal projects have no limit of their own. When the scope has no policy, returns 204 and changes nothing. Supported scopes are \`newProjects\` and \`personalProjects\`. Another scope returns 400.`,
+	)
+	@ApiTags(tags)
+	@ApiResponse(204)
+	@ApiErrorResponse(400)
+	@ApiErrorResponse(503)
+	async deleteExecutionLimitScopePolicy(
+		req: PublicApiRequest,
+		_res: Response,
+		@Param('scope', executionLimitPolicyScopeParamSchema)
+		scope: ExecutionLimitPolicyAssignableScope,
+	): Promise<void> {
+		await (await this.assignments()).unassignPolicyFromScope(scope, publicApiActor(req));
+	}
 }
