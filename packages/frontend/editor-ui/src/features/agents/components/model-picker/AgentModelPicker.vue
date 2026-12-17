@@ -737,9 +737,11 @@ defineExpose({ open: openPicker });
 			</N8nDropdownMenu>
 		</div>
 
+		<!-- One size above the default: the provider column takes room from the model list. -->
 		<AgentModalMultiStep
 			:open="open"
 			:step="step"
+			size="3xlarge"
 			:title="dialogTitle"
 			:show-back="canGoBack"
 			:show-footer="step === 'credential' && Boolean(credentialProvider)"
@@ -853,7 +855,14 @@ defineExpose({ open: openPicker });
 						<template #prefix><N8nIcon icon="search" /></template>
 					</N8nInput>
 					<!-- Features and cost in one menu, so the toolbar keeps to the search and one button. -->
-					<N8nDropdownMenu :items="filterItems" placement="bottom-end" @select="selectFilter">
+					<!-- A fixed width: the chosen row's hidden "selected" text would otherwise resize the menu. -->
+					<N8nDropdownMenu
+						:items="filterItems"
+						placement="bottom-end"
+						width="11rem"
+						:extra-popper-class="$style.filterMenu"
+						@select="selectFilter"
+					>
 						<template #trigger>
 							<!-- Large, so it is as tall as the search. -->
 							<N8nButton
@@ -1118,6 +1127,10 @@ $form-fade-clearance: var(--spacing--xl);
 .warningText.warningText {
 	color: var(--text-color--warning);
 	white-space: normal;
+}
+
+.filterMenu.filterMenu {
+	width: var(--n8n--dropdown-menu-width);
 }
 
 .credentialMenu {
