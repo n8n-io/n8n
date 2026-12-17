@@ -82,7 +82,7 @@ export class ExecutionLimitPoliciesPublicController {
 	@GlobalScope('executionLimit:read')
 	@ApiSummary('Preview: List the execution limit policies')
 	@ApiDescription(
-		`${PREVIEW}Returns the named execution limit policies, sorted by name, with the number of projects that have each policy.`,
+		`${PREVIEW}Returns the named execution limit policies, sorted by name. Each policy has \`projectCount\`, the number of team projects that have it, and \`scopes\`, the scopes that use it.`,
 	)
 	@ApiTags(tags)
 	@ApiResponse(200, ExecutionLimitPolicyListDto)
@@ -107,7 +107,7 @@ export class ExecutionLimitPoliciesPublicController {
 	@GlobalScope('executionLimit:update')
 	@ApiSummary('Preview: Create an execution limit policy')
 	@ApiDescription(
-		`${PREVIEW}Creates a named policy with no projects. The maximum cannot be above the instance limit when the policy period fits in the instance period. The name must not be used by another policy.`,
+		`${PREVIEW}Creates a named policy with no projects and no scopes, so \`projectCount\` is 0 and \`scopes\` is empty. The maximum cannot be above the instance limit when the policy period fits in the instance period. The name must not be used by another policy.`,
 	)
 	@ApiTags(tags)
 	@ApiResponse(201, ExecutionLimitPolicyDto)
@@ -126,7 +126,9 @@ export class ExecutionLimitPoliciesPublicController {
 	@ApiKeyScope('executionLimit:read')
 	@GlobalScope('executionLimit:read')
 	@ApiSummary('Preview: Retrieve an execution limit policy')
-	@ApiDescription(`${PREVIEW}Returns one named policy and the number of projects that have it.`)
+	@ApiDescription(
+		`${PREVIEW}Returns one named policy, with \`projectCount\`, the number of team projects that have it, and \`scopes\`, the scopes that use it. When \`scopes\` has \`personalProjects\`, the policy applies to all personal projects.`,
+	)
 	@ApiTags(tags)
 	@ApiResponse(200, ExecutionLimitPolicyDto)
 	@ApiErrorResponse(404)
@@ -145,7 +147,7 @@ export class ExecutionLimitPoliciesPublicController {
 	@GlobalScope('executionLimit:update')
 	@ApiSummary('Preview: Update an execution limit policy')
 	@ApiDescription(
-		`${PREVIEW}Changes the given fields of a policy. Fields that are not in the body keep their values. A new period or maximum applies to each project of the policy. A changed maximum cannot be above the instance limit when the policy period fits in the instance period.`,
+		`${PREVIEW}Changes the given fields of a policy. Fields that are not in the body keep their values. A new period or maximum applies to each project of the policy. A changed maximum cannot be above the instance limit when the policy period fits in the instance period. The response has the current \`projectCount\` and \`scopes\` of the policy.`,
 	)
 	@ApiTags(tags)
 	@ApiResponse(200, ExecutionLimitPolicyDto)
@@ -188,7 +190,7 @@ export class ExecutionLimitPoliciesPublicController {
 	@GlobalScope('executionLimit:update')
 	@ApiSummary('Preview: Duplicate an execution limit policy')
 	@ApiDescription(
-		`${PREVIEW}Creates a policy with the period and maximum of this policy and a new name. The copy has no projects.`,
+		`${PREVIEW}Creates a policy with the period and maximum of this policy and a new name. The copy has no projects and no scopes, so \`projectCount\` is 0 and \`scopes\` is empty.`,
 	)
 	@ApiTags(tags)
 	@ApiResponse(201, ExecutionLimitPolicyDto)
@@ -221,7 +223,9 @@ export class ExecutionLimitPoliciesPublicController {
 		@Query query: ExecutionLimitPolicyPageQueryDto,
 	): Promise<ExecutionLimitPolicyProjectListDto> {
 		const { offset, limit } = resolveOffsetPagination(query);
-		const { items, count } = await (await this.assignments()).listProjectsOfPolicy(policyId, {
+		const { items, count } = await (
+			await this.assignments()
+		).listProjectsOfPolicy(policyId, {
 			offset,
 			limit,
 		});
@@ -250,11 +254,9 @@ export class ExecutionLimitPoliciesPublicController {
 		@Param('policyId', executionLimitPolicyIdParamSchema) policyId: string,
 		@Body dto: AssignExecutionLimitPolicyProjectsDto,
 	): Promise<void> {
-		await (await this.assignments()).assignPolicyToProjects(
-			policyId,
-			dto.projectIds,
-			publicApiActor(req),
-		);
+		await (
+			await this.assignments()
+		).assignPolicyToProjects(policyId, dto.projectIds, publicApiActor(req));
 	}
 
 	@Delete('/:policyId/projects')
@@ -275,10 +277,8 @@ export class ExecutionLimitPoliciesPublicController {
 		@Param('policyId', executionLimitPolicyIdParamSchema) policyId: string,
 		@Query query: UnassignExecutionLimitPolicyProjectsQueryDto,
 	): Promise<void> {
-		await (await this.assignments()).unassignPolicyFromProjects(
-			policyId,
-			query.projectIds,
-			publicApiActor(req),
-		);
+		await (
+			await this.assignments()
+		).unassignPolicyFromProjects(policyId, query.projectIds, publicApiActor(req));
 	}
 }
