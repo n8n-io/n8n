@@ -1,3 +1,4 @@
+import { usageOfBody } from './formats';
 import { parseRecord } from './json';
 
 /** How much of the start and of the end of a JSON text too large to keep is kept, in characters. */
@@ -116,7 +117,12 @@ function identityOf(start: string) {
  * own. A usage object one or more levels deep leaves closing brackets after it, which are dropped.
  * When the keys after it still do not parse, the usage object is read alone.
  */
-function usageObjectOf(end: string) {
+function usageObjectOf(end: string, identity: Record<string, string>) {
+	// A match counts only when it holds usage: a `usage` key can also be a plain field, such as in
+	// echoed metadata. Then an earlier match is tried.
+	const isUsage = (value: Record<string, unknown> | undefined) =>
+		value !== undefined && usageOfBody({ ...identity, ...value }) !== undefined;
+
 	for (const key of USAGE_KEYS) {
 		let at = end.length;
 		for (let tries = 0; tries < MAX_USAGE_KEY_TRIES; tries++) {
@@ -125,12 +131,12 @@ function usageObjectOf(end: string) {
 			let text = `{${end.slice(at)}`.trimEnd();
 			for (let dropped = 0; dropped <= MAX_CLOSING_BRACKETS; dropped++) {
 				const value = parseRecord(text);
-				if (value) return value;
+				if (isUsage(value)) return value;
 				if (!/[}\]]$/.test(text)) break;
 				text = text.slice(0, -1).trimEnd();
 			}
 			const usage = usageValueOf(end, at, key);
-			if (usage) return usage;
+			if (isUsage(usage)) return usage;
 		}
 	}
 	return undefined;
@@ -163,8 +169,9 @@ export function createLargeJson(): LargeJson {
 			endLength = end.length;
 		},
 		body() {
-			const usage = usageObjectOf(endParts.join('').slice(-KEPT_SIZE));
-			return usage && { ...identityOf(start), ...usage };
+			const identity = identityOf(start);
+			const usage = usageObjectOf(endParts.join('').slice(-KEPT_SIZE), identity);
+			return usage && { ...identity, ...usage };
 		},
 	};
 }
