@@ -765,6 +765,9 @@ const isTagOperation = (op: PartialUpdateOperation) =>
 
 const isSettingsOperation = (op: PartialUpdateOperation) => op.type === 'setWorkflowSettings';
 
+const setsNodePosition = (op: PartialUpdateOperation) =>
+	op.type === 'setNodePosition' || (op.type === 'addNode' && op.node.position !== undefined);
+
 /**
  * Operations that cannot leave a required subnode input unsatisfied: they touch
  * neither connections nor the parameters a conditional `inputs` expression reads.
@@ -1383,11 +1386,7 @@ export const createUpdateWorkflowTool = (
 					settingsGuardDependencies,
 				);
 
-				if (
-					result.nodeGroupsChanged &&
-					result.workflow.nodeGroups?.length &&
-					!strictOperations.some((op) => op.type === 'setNodePosition')
-				) {
+				if (result.nodeGroupsChanged && !strictOperations.some(setsNodePosition)) {
 					try {
 						await layoutUpdatedGroups(result.workflow, existingWorkflow.nodeGroups, nodeTypes);
 					} catch (error) {

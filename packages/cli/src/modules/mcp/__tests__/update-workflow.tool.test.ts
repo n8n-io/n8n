@@ -170,15 +170,14 @@ describe('update-workflow MCP tool', () => {
 			if (type === '@n8n/n8n-nodes-langchain.agentTool') {
 				return { description: { group: ['transform'], outputs: [NodeConnectionTypes.AiTool] } };
 			}
-			// Group validation reads the node group. Layout also needs the node's ports.
-			return {
+			return mock<INodeType>({
 				description: {
 					group: ['transform'],
 					properties: [],
 					inputs: [NodeConnectionTypes.Main],
 					outputs: [NodeConnectionTypes.Main],
 				},
-			};
+			});
 		}) as typeof nodeTypes.getByNameAndVersion);
 		collaborationService = mockInstance(CollaborationService, {
 			ensureWorkflowEditable: vi.fn().mockResolvedValue(undefined),
@@ -571,8 +570,36 @@ describe('update-workflow MCP tool', () => {
 			expect(x2 - x1).toBeGreaterThan(400);
 		});
 
+		test('restores the automatic layout when the last group is removed', async () => {
+			const existing = buildExistingWorkflow();
+			existing.nodes[0].position = [48, 128];
+			existing.nodes[1].position = [272, 128];
+			existing.nodeGroups = [{ id: 'g1', name: 'Group', nodeIds: ['a', 'b'] }];
+			findWorkflowMock.mockResolvedValue(existing);
+
+			await callHandler({
+				workflowId: 'wf-1',
+				operations: [{ type: 'setNodeGroups', nodeGroups: [] }],
+			});
+
+			const saved = updateMock.mock.calls[0][1] as WorkflowEntity;
+			expect(saved.nodes.map((node) => node.position)).toEqual([
+				[0, 0],
+				[224, 0],
+			]);
+		});
+
 		test.each([
 			{ layout: 'custom', x: 200, moves: [] },
+			{
+				layout: 'addNode',
+				x: 224,
+				moves: [
+					{ type: 'removeNode', nodeName: 'B' },
+					{ type: 'addNode', node: makeNode({ name: 'B', position: [224, 0] }) },
+					{ type: 'addConnection', source: 'A', target: 'B' },
+				],
+			},
 			{
 				layout: 'explicitly requested',
 				x: 224,
