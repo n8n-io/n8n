@@ -243,7 +243,21 @@ export class InstanceAiVerificationService {
 		assertCanCheckDraft(user, request.connection);
 		let provider: string | null = null;
 		try {
-			if (request.native) {
+			const environmentProvider = this.settingsService.environmentSearchProvider;
+			if (environmentProvider === 'disabled') throw new Error('Web search is disabled');
+			if (
+				environmentProvider &&
+				(request.connection || (request.native && environmentProvider !== 'native'))
+			) {
+				throw new Error('The environment sets the web search provider');
+			}
+			if (
+				environmentProvider === 'native' &&
+				!(await this.settingsService.isNativeSearchEnabled())
+			) {
+				throw new Error('Native web search is not enabled');
+			}
+			if (request.native || environmentProvider === 'native') {
 				if (request.connection) throw new Error('Select only one web search option');
 				const model = await this.settingsService.resolveNativeSearchModel();
 				if (!model) throw new Error('The selected model does not support native web search');

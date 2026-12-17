@@ -637,6 +637,7 @@ export class InstanceAiSettingsService {
 		const modelConnectionEnvConfigured = this.hasEnvironmentModelConnection();
 		const sandboxEnvConfigured = this.hasEnvironmentSandboxConnection();
 		const searchEnvConfigured = this.hasEnvironmentSearchConnection();
+		const searchProvider = this.environmentSearchProvider;
 		const directEnvironmentConfig = !isManaged;
 		const sandboxProvider = normalizeSandboxProvider(
 			directEnvironmentConfig && sandboxEnvConfigured
@@ -671,8 +672,12 @@ export class InstanceAiSettingsService {
 			modelEnvConfigured: modelConnectionEnvConfigured,
 			sandboxEnvConfigured,
 			searchEnvConfigured,
-			searchDisabled: directEnvironmentConfig && searchEnvConfigured ? false : this.searchDisabled,
-			searchNative: !isManaged && !searchEnvConfigured && this.searchNative,
+			searchDisabled:
+				directEnvironmentConfig && searchEnvConfigured
+					? searchProvider === 'disabled'
+					: this.searchDisabled,
+			searchNative:
+				!isManaged && (searchEnvConfigured ? searchProvider === 'native' : this.searchNative),
 			searchNativeAvailable: credentialSelection.searchNativeAvailable ?? false,
 			n8nSandboxServiceUrl: this.environmentN8nSandboxServiceUrl
 				? null
@@ -701,9 +706,9 @@ export class InstanceAiSettingsService {
 							: Boolean(c.n8nSandboxServiceApiKey.trim()),
 				},
 				search: {
-					provider: Boolean(c.braveSearchApiKey.trim() || c.searxngUrl.trim()),
-					apiKey: Boolean(c.braveSearchApiKey.trim()),
-					url: Boolean(c.searxngUrl.trim()),
+					provider: searchEnvConfigured,
+					apiKey: searchProvider ? searchProvider === 'brave' : Boolean(c.braveSearchApiKey.trim()),
+					url: searchProvider ? searchProvider === 'searxng' : Boolean(c.searxngUrl.trim()),
 				},
 				enabled: this.isEnvManagedSetting('enabled'),
 				sandboxEnabled: this.isEnvManagedSetting('sandboxEnabled'),
@@ -1608,23 +1613,24 @@ export class InstanceAiSettingsService {
 
 	/** Native search uses the instance model only, never a user's fallback credential. */
 	async isNativeSearchEnabled(): Promise<boolean> {
+		if (!this.isDirectSelfManaged() || this.permissions.webSearch !== 'always_allow') return false;
+		const fromEnv = this.environmentSearchProvider === 'native';
 		if (
-			!this.isDirectSelfManaged() ||
-			!this.searchNative ||
-			this.searchDisabled ||
-			this.permissions.webSearch !== 'always_allow' ||
-			this.hasEnvironmentSearchConnection()
+			!fromEnv &&
+			(!this.searchNative || this.searchDisabled || this.hasEnvironmentSearchConnection())
 		)
 			return false;
 		return await this.withPersistedAdminSettings(async (ctx, settings) => {
+			if (this.withEnvironmentPermissions(settings.permissions ?? {}).webSearch !== 'always_allow')
+				return false;
 			if (
-				settings.searchNative !== true ||
-				settings.searchDisabled ||
-				this.withEnvironmentPermissions(settings.permissions ?? {}).webSearch !== 'always_allow' ||
-				(await this.instanceCredentialBroker.getAssignedCredentialId(
-					INSTANCE_AI_SEARCH_CREDENTIAL_POLICY,
-					ctx,
-				))
+				!fromEnv &&
+				(settings.searchNative !== true ||
+					settings.searchDisabled ||
+					(await this.instanceCredentialBroker.getAssignedCredentialId(
+						INSTANCE_AI_SEARCH_CREDENTIAL_POLICY,
+						ctx,
+					)))
 			)
 				return false;
 			return Boolean(await this.nativeSearchModel(settings, ctx));
@@ -1647,7 +1653,9 @@ export class InstanceAiSettingsService {
 		settings: PersistedAdminSettings,
 		ctx: OperationContext,
 	): Promise<ModelConfig | null> {
-		if (!this.isDirectSelfManaged() || this.hasEnvironmentSearchConnection()) return null;
+		if (!this.isDirectSelfManaged()) return null;
+		if (this.hasEnvironmentSearchConnection() && this.environmentSearchProvider !== 'native')
+			return null;
 		const format = this.environmentModelApiFormat ?? settings.modelApiFormat;
 		let modelName: string;
 		let provider: string;
@@ -1695,6 +1703,15 @@ export class InstanceAiSettingsService {
 
 	async resolveSearchConfig(): Promise<{ braveApiKey?: string; searxngUrl?: string }> {
 		const { braveSearchApiKey, searxngUrl } = this.config;
+		switch (this.environmentSearchProvider) {
+			case 'native':
+			case 'disabled':
+				return {};
+			case 'brave':
+				return { braveApiKey: braveSearchApiKey };
+			case 'searxng':
+				return { searxngUrl };
+		}
 		const envConfig = {
 			braveApiKey: braveSearchApiKey || undefined,
 			searxngUrl: searxngUrl || undefined,
@@ -2372,8 +2389,21 @@ export class InstanceAiSettingsService {
 		return Boolean(this.environmentN8nSandboxServiceUrl.trim());
 	}
 
+	/** An explicit choice never falls back to another provider. */
+	get environmentSearchProvider() {
+		if (!this.isDirectSelfManaged()) return undefined;
+		const { searchProvider, braveSearchApiKey, searxngUrl } = this.config;
+		if (searchProvider === 'brave' && !braveSearchApiKey.trim()) return 'disabled';
+		if (searchProvider === 'searxng' && !searxngUrl.trim()) return 'disabled';
+		return searchProvider;
+	}
+
 	private hasEnvironmentSearchConnection(): boolean {
-		return Boolean(this.config.braveSearchApiKey.trim() || this.config.searxngUrl.trim());
+		return Boolean(
+			this.environmentSearchProvider ||
+				this.config.braveSearchApiKey.trim() ||
+				this.config.searxngUrl.trim(),
+		);
 	}
 
 	private isDirectSelfManaged(): boolean {

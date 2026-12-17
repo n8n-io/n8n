@@ -192,16 +192,21 @@ const modelSectionWarning = computed(
 
 const nativeSearch = computed(() => isSelfManaged.value && searchState.value === 'native');
 const searchDescription = computed(() => {
-	if (isSearchEnvManaged.value) return i18n.baseText('settings.n8nAgent.search.env.description');
-	if (!nativeSearch.value) return i18n.baseText('settings.n8nAgent.search.description');
-	return store.settings?.searchNativeAvailable
+	const envDescription = i18n.baseText('settings.n8nAgent.search.env.description');
+	if (!nativeSearch.value) {
+		return isSearchEnvManaged.value
+			? envDescription
+			: i18n.baseText('settings.n8nAgent.search.description');
+	}
+	const description = store.settings?.searchNativeAvailable
 		? i18n.baseText('settings.n8nAgent.search.nativeDescription')
 		: i18n.baseText('instanceAi.onboarding.search.unavailable');
+	return isSearchEnvManaged.value ? `${description} ${envDescription}` : description;
 });
 const searchValue = computed(() => {
 	if (nativeSearch.value) return i18n.baseText('instanceAi.onboarding.search.nativeValue');
-	if (isSearchEnvManaged.value) return i18n.baseText('instanceAi.onboarding.foundOnServer');
 	if (searchState.value === 'disabled') return i18n.baseText('instanceAi.onboarding.disabled');
+	if (isSearchEnvManaged.value) return i18n.baseText('instanceAi.onboarding.foundOnServer');
 	return searchCredential.value ? credentialTypeLabel(searchCredential.value.type) : '';
 });
 
@@ -336,13 +341,20 @@ function groupSummary(group: PermissionGroup) {
 	// against `require_approval` counts an untouched Preferences group, whose
 	// default is `always_allow`, as an exception.
 	const exceptions = group.keys.filter(
-		(key) => store.getPermission(key) !== DEFAULT_INSTANCE_AI_PERMISSIONS[key],
+		(key) => effectivePermission(key) !== DEFAULT_INSTANCE_AI_PERMISSIONS[key],
 	).length;
 	if (exceptions === 0) return i18n.baseText('settings.n8nAgent.permissions.group.default');
 	if (exceptions === 1) return i18n.baseText('settings.n8nAgent.permissions.group.exception');
 	return i18n.baseText('settings.n8nAgent.permissions.group.exceptions', {
 		interpolate: { count: exceptions },
 	});
+}
+
+function effectivePermission(key: keyof InstanceAiPermissions) {
+	const mode = store.getPermission(key);
+	// Native search cannot ask for approval. Do not change the saved permission.
+	if (key === 'webSearch' && nativeSearch.value && mode === 'require_approval') return 'blocked';
+	return mode;
 }
 
 function permissionOptionsFor(key: keyof InstanceAiPermissions) {
@@ -971,7 +983,7 @@ const { isLoading: isSavingModelTraining, executeImmediate: handleModelTrainingT
 										>
 											<N8nSelect2
 												:items="permissionItems(key)"
-												:model-value="store.getPermission(key)"
+												:model-value="effectivePermission(key)"
 												size="small"
 												:disabled="
 													store.isSaving ||

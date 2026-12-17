@@ -128,6 +128,7 @@ describe('InstanceAiSettingsService', () => {
 			n8nSandboxServiceApiKey: '',
 			mcpServers: '',
 			browserMcp: false,
+			searchProvider: undefined,
 			braveSearchApiKey: '',
 			searxngUrl: '',
 			daytonaApiUrl: '',
@@ -202,6 +203,43 @@ describe('InstanceAiSettingsService', () => {
 				type: 'openAiApi',
 				data: { apiKey: 'key' },
 			});
+		});
+
+		it('runs native search with only environment settings on direct self-hosted instances', async () => {
+			persistedSettingsValue = undefined;
+			vi.stubEnv('N8N_INSTANCE_AI_MODEL', 'openai/gpt-5.4');
+			Object.assign(globalConfig.instanceAi, {
+				model: 'openai/gpt-5.4',
+				modelApiKey: 'key',
+				searchProvider: 'native',
+				permissions: 'webSearch=always_allow',
+			});
+			service = createService();
+			expect(await service.isNativeSearchEnabled()).toBe(true);
+			aiService.isProxyEnabled.mockReturnValue(true);
+			expect(await service.isNativeSearchEnabled()).toBe(false);
+		});
+
+		it('uses environment-native search without overwriting the saved search choice', async () => {
+			globalConfig.instanceAi.searchProvider = 'native';
+			globalConfig.instanceAi.braveSearchApiKey = 'unused';
+			persistedSettingsValue = JSON.stringify({ modelName: 'gpt-5.4', searchDisabled: true });
+			await service.reloadFromDb();
+			expect(await service.isNativeSearchEnabled()).toBe(false);
+			await service.updateAdminSettings({ permissions: { webSearch: 'always_allow' } });
+			expect(await service.getAdminSettings()).toMatchObject({
+				searchEnvConfigured: true,
+				searchNative: true,
+				searchDisabled: false,
+				searchNativeAvailable: true,
+			});
+			expect(await service.isNativeSearchEnabled()).toBe(true);
+			expect(await service.resolveSearchConfig()).toEqual({});
+			globalConfig.instanceAi.searchProvider = undefined;
+			globalConfig.instanceAi.braveSearchApiKey = '';
+			service = createService();
+			await service.reloadFromDb();
+			expect((await service.getAdminSettings()).searchDisabled).toBe(true);
 		});
 
 		it('rejects opt-in instead of changing the approval setting', async () => {
@@ -3178,6 +3216,31 @@ describe('InstanceAiSettingsService', () => {
 	});
 
 	describe('search credential', () => {
+		it.each([
+			['brave', { braveApiKey: 'env-key' }],
+			['searxng', { searxngUrl: 'https://search.example.com' }],
+			['disabled', {}],
+		] as const)('uses only the selected search provider: %s', async (provider, expected) => {
+			globalConfig.instanceAi.searchProvider = provider;
+			globalConfig.instanceAi.braveSearchApiKey = 'env-key';
+			globalConfig.instanceAi.searxngUrl = 'https://search.example.com';
+			expect(await service.resolveSearchConfig()).toEqual(expected);
+			expect((await service.getAdminSettings()).searchDisabled).toBe(provider === 'disabled');
+		});
+
+		it('locks search without falling back when the selected provider lacks its key', async () => {
+			globalConfig.instanceAi.searchProvider = 'brave';
+			globalConfig.instanceAi.searxngUrl = 'https://search.example.com';
+			expect(await service.resolveSearchConfig()).toEqual({});
+			expect(await service.getAdminSettings()).toMatchObject({
+				searchEnvConfigured: true,
+				searchDisabled: true,
+			});
+			await expect(service.updateAdminSettings({ searchDisabled: false })).rejects.toThrow(
+				'searchDisabled',
+			);
+		});
+
 		it('uses environment search settings without resolving the stored credential', async () => {
 			globalConfig.instanceAi.braveSearchApiKey = 'env-key';
 			globalConfig.instanceAi.searxngUrl = 'https://search.example.com';

@@ -1852,11 +1852,13 @@ const stepLede = computed(() => {
 										label: i18n.baseText('instanceAi.onboarding.search.label'),
 										description: i18n.baseText('instanceAi.onboarding.search.description'),
 										value: props.searchValue,
+										locked: searchEnvManaged,
 									},
 								]"
 								:key="item.id"
 								type="button"
 								:class="$style.summaryRow"
+								:disabled="item.locked"
 								@click="emit('edit', item.id)"
 							>
 								<span :class="$style.summaryCopy">
@@ -1866,7 +1868,7 @@ const stepLede = computed(() => {
 								<N8nText step="xs" color="text-light" :class="$style.mono">
 									{{ item.value }}
 								</N8nText>
-								<N8nIcon icon="chevron-right" size="small" color="text-light" />
+								<N8nIcon v-if="!item.locked" icon="chevron-right" size="small" color="text-light" />
 							</button>
 						</div>
 						<N8nText size="small" color="text-light" align="center">
@@ -2159,12 +2161,16 @@ const stepLede = computed(() => {
 	cursor: pointer;
 }
 
+.summaryRow:disabled {
+	cursor: default;
+}
+
 .summaryRow:first-child {
 	border-top: 0;
 }
 
 @media (hover: hover) and (pointer: fine) {
-	.summaryRow:hover {
+	.summaryRow:enabled:hover {
 		background: var(--background--hover);
 	}
 }
