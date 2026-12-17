@@ -4,8 +4,6 @@ import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'nod
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import {
-	GATE_MS,
-	NODE_PINS,
 	SOURCES,
 	applyGate,
 	classifyNoFix,
@@ -54,17 +52,17 @@ const report = (vulnerabilities, packages = []) => ({
 });
 
 const pin = readPin(
-	`variable "DHI_REF" {\n  default = "dhi.io/node:26.13.0-alpine3.24-dev@${digest('a')}"\n}\n`,
-	'DHI_REF',
+	`variable "ALPINE_IMAGE" {\n  default = "alpine:3.24.3@${digest('a')}"\n}\n`,
+	'ALPINE_IMAGE',
 );
 
 describe('readPin', () => {
 	it('splits a pin into repository, tag and digest', () => {
 		assert.deepEqual(pin, {
-			name: 'DHI_REF',
-			ref: `dhi.io/node:26.13.0-alpine3.24-dev@${digest('a')}`,
-			repository: 'dhi.io/node',
-			tag: '26.13.0-alpine3.24-dev',
+			name: 'ALPINE_IMAGE',
+			ref: `alpine:3.24.3@${digest('a')}`,
+			repository: 'alpine',
+			tag: '3.24.3',
 			digest: digest('a'),
 		});
 	});
@@ -84,7 +82,16 @@ describe('readPin', () => {
 
 	it('reads every source from the bake file', () => {
 		const hcl = readFileSync(new URL('../../../docker/docker-bake.hcl', import.meta.url), 'utf8');
-		for (const name of SOURCES) assert.equal(readPin(hcl, name).name, name);
+		const pins = SOURCES.map((name) => readPin(hcl, name));
+		assert.deepEqual(pins.map((pin) => pin.repository).sort(), [
+			'alpine',
+			'debian',
+			'gcr.io/distroless/cc-debian13',
+			'node',
+			'python',
+			'python',
+		]);
+		assert.equal(pins.find((pin) => pin.repository === 'node').name, 'DEBIAN_BUILDER_IMAGE');
 	});
 });
 
@@ -92,13 +99,14 @@ describe('distroOf', () => {
 	const at = `@sha256:${'a'.repeat(64)}`;
 
 	it('reads the Alpine version', () => {
-		assert.equal(distroOf(`dhi.io/node:26.13.1-alpine3.24-dev${at}`), 'alpine/3.24');
+		assert.equal(distroOf(`alpine:3.24.3${at}`), 'alpine/3.24');
+		assert.equal(distroOf('alpine:3.24'), 'alpine/3.24');
 		assert.equal(distroOf(`python:3.13.18-alpine3.24${at}`), 'alpine/3.24');
 		assert.equal(distroOf('node:26.13.1-alpine3.24'), 'alpine/3.24');
 	});
 
 	it('reads the Debian version from the number or the code name', () => {
-		assert.equal(distroOf(`dhi.io/node:26.13.1-debian13-dev${at}`), 'debian/13');
+		assert.equal(distroOf(`debian:trixie-slim${at}`), 'debian/13');
 		assert.equal(distroOf(`gcr.io/distroless/cc-debian13:latest${at}`), 'debian/13');
 		assert.equal(distroOf(`python:3.13.18-slim-trixie${at}`), 'debian/13');
 		assert.equal(distroOf(`node:26.13.1-trixie-slim${at}`), 'debian/13');
@@ -126,7 +134,7 @@ describe('scanProblem', () => {
 		assert.equal(scanProblem(report('alpine', 48)), null);
 	});
 
-	it('rejects a scan without an OS, as Trivy gives for the DHI Alpine os-release', () => {
+	it('rejects a scan without an OS', () => {
 		assert.equal(scanProblem(report('none')), 'Trivy detected no OS');
 		assert.equal(scanProblem(report(undefined)), 'Trivy detected no OS');
 	});
@@ -203,7 +211,7 @@ describe('evaluateSource', () => {
 	it('reports a newer digest that removes a finding as a candidate', () => {
 		const result = evaluateSource(pin, digest('c'), scans([finding('CVE-1', 'openssl')], []));
 		assert.equal(result.status, 'candidate');
-		assert.equal(result.newest, `dhi.io/node:26.13.0-alpine3.24-dev@${digest('c')}`);
+		assert.equal(result.newest, `alpine:3.24.3@${digest('c')}`);
 	});
 
 	it('reports a newer digest that removes no finding', () => {
@@ -230,21 +238,21 @@ describe('evaluateSource without a newer digest', () => {
 
 describe('movingTagOf', () => {
 	it('drops the patch number', () => {
-		assert.equal(movingTagOf('26.13.0-alpine3.24-dev'), '26.13-alpine3.24-dev');
+		assert.equal(movingTagOf('3.24.3'), '3.24');
 		assert.equal(movingTagOf('3.13.18-slim-trixie'), '3.13-slim-trixie');
 		assert.equal(movingTagOf('26.13.0'), '26.13');
 	});
 
 	it('returns null for a tag without a patch number', () => {
 		assert.equal(movingTagOf('latest'), null);
-		assert.equal(movingTagOf('26.13-alpine3.24-dev'), null);
+		assert.equal(movingTagOf('trixie-slim'), null);
 	});
 });
 
 describe('classifyNoFix', () => {
-	const noFix = { source: 'DHI_REF', status: 'no-fix', platforms: [] };
+	const noFix = { source: 'ALPINE_IMAGE', status: 'no-fix', platforms: [] };
 	const moving = (removed) => ({
-		ref: `dhi.io/node:26.13-alpine3.24-dev@${digest('d')}`,
+		ref: `alpine:3.24@${digest('d')}`,
 		platforms: [{ platform: 'linux/amd64', removed, added: [], addedPackages: [] }],
 	});
 	const fixed = { id: 'CVE-1', pkg: 'openssl', severity: 'HIGH' };
@@ -252,7 +260,7 @@ describe('classifyNoFix', () => {
 	it('asks for a version update when the moving tag removes a finding', () => {
 		const result = classifyNoFix(noFix, moving([fixed]));
 		assert.equal(result.status, 'version-update');
-		assert.equal(result.versionUpdate.ref, `dhi.io/node:26.13-alpine3.24-dev@${digest('d')}`);
+		assert.equal(result.versionUpdate.ref, `alpine:3.24@${digest('d')}`);
 	});
 
 	it('reports no upstream fix when the moving tag removes nothing', () => {
@@ -312,7 +320,7 @@ describe('newerVersions', () => {
 
 describe('retag', () => {
 	it('changes the Node version of a tag and keeps the variant', () => {
-		assert.equal(retag('26.13.0-alpine3.24-dev', '26.13.0', '26.13.1'), '26.13.1-alpine3.24-dev');
+		assert.equal(retag('26.13.0-alpine3.24', '26.13.0', '26.13.1'), '26.13.1-alpine3.24');
 		assert.equal(retag('26.13.0-trixie-slim', '26.13.0', '26.13.1'), '26.13.1-trixie-slim');
 	});
 
@@ -323,28 +331,22 @@ describe('retag', () => {
 });
 
 describe('findNodePatch', () => {
-	const bake = (version = '26.13.0', debianTag = `${version}-debian13-dev`) =>
+	const bake = (version = '26.13.0', debianTag = `${version}-trixie-slim`) =>
 		[
 			`variable "NODE_VERSION" { default = "${version}" }`,
-			`variable "DHI_REF" {\n  default = "dhi.io/node:${version}-alpine3.24-dev@${digest('a')}"\n}`,
-			`variable "DEBIAN_DHI_REF" {\n  default = "dhi.io/node:${debianTag}@${digest('b')}"\n}`,
 			`variable "BUILDER_IMAGE" {\n  default = "node:${version}-alpine3.24@${digest('c')}"\n}`,
-			`variable "DEBIAN_BUILDER_IMAGE" {\n  default = "node:${version}-trixie-slim@${digest('d')}"\n}`,
+			`variable "DEBIAN_BUILDER_IMAGE" {\n  default = "node:${debianTag}@${digest('d')}"\n}`,
 		].join('\n');
 	const releases = [
 		{ version: 'v26.13.2', security: false },
 		{ version: 'v26.13.1', security: true },
 		{ version: 'v26.13.0', security: false },
 	];
-	// Every tag of 26.13.1 exists. 26.13.2 has no Debian DHI image yet.
+	// Every tag of 26.13.1 exists. 26.13.2 has no Debian image yet.
 	const published = new Set([
-		'dhi.io/node:26.13.1-alpine3.24-dev',
-		'dhi.io/node:26.13.1-debian13-dev',
 		'node:26.13.1-alpine3.24',
 		'node:26.13.1-trixie-slim',
-		'dhi.io/node:26.13.2-alpine3.24-dev',
 		'node:26.13.2-alpine3.24',
-		'node:26.13.2-trixie-slim',
 	]);
 	const resolve = (repository, tag) =>
 		published.has(`${repository}:${tag}`) ? digest(tag.endsWith('slim') ? 'f' : 'e') : null;
@@ -358,26 +360,15 @@ describe('findNodePatch', () => {
 		assert.deepEqual(
 			patch.pins.map(({ pin, tag }) => [pin.name, tag]),
 			[
-				['DHI_REF', '26.13.1-alpine3.24-dev'],
-				['DEBIAN_DHI_REF', '26.13.1-debian13-dev'],
 				['BUILDER_IMAGE', '26.13.1-alpine3.24'],
 				['DEBIAN_BUILDER_IMAGE', '26.13.1-trixie-slim'],
 			],
 		);
 		assert.deepEqual(patch.waiting, {
 			version: '26.13.2',
-			tags: ['dhi.io/node:26.13.2-debian13-dev'],
+			tags: ['node:26.13.2-trixie-slim'],
 			security: true,
 		});
-	});
-
-	it('covers all the Node pins', () => {
-		assert.deepEqual(NODE_PINS, [
-			'DHI_REF',
-			'DEBIAN_DHI_REF',
-			'BUILDER_IMAGE',
-			'DEBIAN_BUILDER_IMAGE',
-		]);
 	});
 
 	it('marks a skipped security patch', () => {
@@ -393,7 +384,7 @@ describe('findNodePatch', () => {
 		assert.equal(patch.to, null);
 		assert.deepEqual(patch.pins, []);
 		assert.equal(patch.waiting.version, '26.13.2');
-		assert.equal(patch.waiting.tags.length, 4);
+		assert.equal(patch.waiting.tags.length, 2);
 	});
 
 	it('returns null when nodejs.org has no newer patch', () => {
@@ -412,7 +403,7 @@ describe('findNodePatch', () => {
 		assert.equal(patch.to, '26.14.2');
 		assert.equal(patch.kind, 'minor');
 		assert.equal(patch.security, true);
-		assert.equal(patch.pins[0].tag, '26.14.2-alpine3.24-dev');
+		assert.equal(patch.pins[0].tag, '26.14.2-alpine3.24');
 	});
 
 	it('takes a newer patch while the newer minor waits for a Node pin', () => {
@@ -421,12 +412,12 @@ describe('findNodePatch', () => {
 		assert.equal(patch.to, '26.13.1');
 		assert.equal(patch.kind, 'patch');
 		assert.equal(patch.waiting.version, '26.14.2');
-		assert.equal(patch.waiting.tags.length, 4);
+		assert.equal(patch.waiting.tags.length, 2);
 	});
 
 	it('changes nothing when a Node pin is on another version', () => {
-		const patch = findNodePatch(bake('26.13.0', '26.13.1-debian13-dev'), releases, resolve);
-		assert.deepEqual(patch.misaligned, ['DEBIAN_DHI_REF']);
+		const patch = findNodePatch(bake('26.13.0', '26.13.1-trixie-slim'), releases, resolve);
+		assert.deepEqual(patch.misaligned, ['DEBIAN_BUILDER_IMAGE']);
 		assert.deepEqual(patch.pins, []);
 	});
 });
@@ -464,20 +455,20 @@ describe('holdNodePatch', () => {
 	});
 
 	it('keeps a complete Node patch ready', () => {
-		const results = [member('DHI_REF', 'ready'), member('BUILDER_IMAGE', 'ready')];
+		const results = [member('DEBIAN_BUILDER_IMAGE', 'ready'), member('BUILDER_IMAGE', 'ready')];
 		assert.deepEqual(holdNodePatch(results), results);
 	});
 
 	it('holds every Node pin while one is not ready, and leaves the other sources', () => {
 		const other = { source: 'PYTHON_IMAGE', status: 'ready' };
-		const [dhi, builder, python] = holdNodePatch([
-			member('DHI_REF', 'ready'),
-			member('BUILDER_IMAGE', 'in-24h-gate'),
+		const [debian, builder, python] = holdNodePatch([
+			member('DEBIAN_BUILDER_IMAGE', 'ready'),
+			member('BUILDER_IMAGE', 'in-72h-gate'),
 			other,
 		]);
-		assert.equal(dhi.status, 'in-24h-gate');
-		assert.deepEqual(dhi.heldBy, ['BUILDER_IMAGE']);
-		assert.equal(builder.status, 'in-24h-gate');
+		assert.equal(debian.status, 'in-72h-gate');
+		assert.deepEqual(debian.heldBy, ['BUILDER_IMAGE']);
+		assert.equal(builder.status, 'in-72h-gate');
 		assert.equal(builder.heldBy, undefined);
 		assert.equal(python, other);
 	});
@@ -490,18 +481,13 @@ describe('reviewReasons', () => {
 		assert.deepEqual(reviewReasons({ platforms: platforms([]), publisher: {} }), []);
 	});
 
-	it('gives each reason for a review, and none for a DHI log time', () => {
+	it('gives each reason for a review', () => {
 		assert.deepEqual(
 			reviewReasons({
 				platforms: platforms(['curl']),
 				gateSkipped: true,
-				publisher: { timeSource: 'dhi-log' },
 			}),
-			['a pin adds packages to the image', 'a manual run skipped the 24-hour gate'],
-		);
-		assert.deepEqual(
-			reviewReasons({ platforms: platforms([]), publisher: { timeSource: 'dhi-log' } }),
-			[],
+			['a pin adds packages to the image', 'a manual run skipped the 72-hour gate'],
 		);
 	});
 
@@ -513,26 +499,30 @@ describe('reviewReasons', () => {
 describe('applyGate', () => {
 	const now = Date.parse('2026-11-19T12:00:00Z');
 	const candidate = (addedPackages = []) => ({
-		source: 'DHI_REF',
+		source: 'ALPINE_IMAGE',
 		status: 'candidate',
 		platforms: [{ platform: 'linux/amd64', removed: [], added: [], addedPackages }],
 	});
-	const publisher = (publishedAt, verified = true) => ({ publisher: 'dhi', verified, publishedAt });
+	const publisher = (publishedAt, verified = true) => ({
+		publisher: 'docker-official',
+		verified,
+		publishedAt,
+	});
 	const hoursAgo = (hours) => new Date(now - hours * 60 * 60 * 1000).toISOString();
 
 	it('keeps a digest with a failed publisher check out', () => {
-		const result = applyGate(candidate(), publisher(hoursAgo(48), false), { now, skipGate: true });
+		const result = applyGate(candidate(), publisher(hoursAgo(96), false), { now, skipGate: true });
 		assert.equal(result.status, 'unverified');
 	});
 
-	it('keeps a digest younger than 24 hours in the gate', () => {
-		const result = applyGate(candidate(), publisher(hoursAgo(23)), { now, skipGate: false });
-		assert.equal(result.status, 'in-24h-gate');
+	it('holds an upstream digest until it is 72 hours old', () => {
+		const published = publisher('2026-11-16T12:00:00.001Z');
+		const result = applyGate(candidate(), published, { now, skipGate: false });
+		assert.equal(result.status, 'in-72h-gate');
 	});
 
-	it('releases a digest at exactly 24 hours', () => {
-		const publishedAt = new Date(now - GATE_MS).toISOString();
-		const result = applyGate(candidate(), publisher(publishedAt), { now, skipGate: false });
+	it('releases a digest at exactly 72 hours', () => {
+		const result = applyGate(candidate(), publisher(hoursAgo(72)), { now, skipGate: false });
 		assert.equal(result.status, 'ready');
 		assert.equal(result.autoMerge, true);
 	});
@@ -543,7 +533,7 @@ describe('applyGate', () => {
 	});
 
 	it('skips the gate on a manual run, without auto-merge', () => {
-		const young = applyGate(candidate(), publisher(hoursAgo(1)), { now, skipGate: true });
+		const young = applyGate(candidate(), publisher(hoursAgo(48)), { now, skipGate: true });
 		const unknown = applyGate(candidate(), publisher(null), { now, skipGate: true });
 		for (const result of [young, unknown]) {
 			assert.equal(result.status, 'ready');
@@ -552,22 +542,22 @@ describe('applyGate', () => {
 		}
 	});
 
-	it('keeps auto-merge on a manual run for a digest older than 24 hours', () => {
-		const result = applyGate(candidate(), publisher(hoursAgo(48)), { now, skipGate: true });
+	it('keeps auto-merge on a manual run for a digest older than 72 hours', () => {
+		const result = applyGate(candidate(), publisher(hoursAgo(96)), { now, skipGate: true });
 		assert.equal(result.autoMerge, true);
 		assert.equal(result.gateSkipped, false);
 	});
 
 	it('puts a ready digest in the daily or the review group', () => {
-		const daily = applyGate(candidate(), publisher(hoursAgo(48)), { now, skipGate: false });
-		const review = applyGate(candidate(), publisher(hoursAgo(1)), { now, skipGate: true });
+		const daily = applyGate(candidate(), publisher(hoursAgo(96)), { now, skipGate: false });
+		const review = applyGate(candidate(), publisher(hoursAgo(48)), { now, skipGate: true });
 		assert.equal(daily.group, 'daily');
 		assert.equal(review.group, 'review');
 	});
 
-	it('puts a Node patch in the node group with auto-merge after 24 hours', () => {
+	it('puts a Node patch in the node group with auto-merge after 72 hours', () => {
 		const patch = { ...candidate(), nodePatch: { from: '26.13.0', to: '26.13.1' } };
-		const result = applyGate(patch, publisher(hoursAgo(48)), { now, skipGate: false });
+		const result = applyGate(patch, publisher(hoursAgo(96)), { now, skipGate: false });
 		assert.equal(result.status, 'ready');
 		assert.equal(result.autoMerge, true);
 		assert.equal(result.group, 'node');
@@ -576,44 +566,13 @@ describe('applyGate', () => {
 
 	it('keeps a Node patch in the node group without auto-merge when it skipped the gate', () => {
 		const patch = { ...candidate(), nodePatch: { from: '26.13.0', to: '26.13.1' } };
-		const result = applyGate(patch, publisher(hoursAgo(1)), { now, skipGate: true });
+		const result = applyGate(patch, publisher(hoursAgo(48)), { now, skipGate: true });
 		assert.equal(result.autoMerge, false);
 		assert.equal(result.group, 'node');
 	});
 
-	it('keeps auto-merge on for a publish time from the DHI log', () => {
-		const result = applyGate(
-			candidate(),
-			{ ...publisher(hoursAgo(48)), timeSource: 'dhi-log' },
-			{ now, skipGate: false },
-		);
-		assert.equal(result.status, 'ready');
-		assert.equal(result.autoMerge, true);
-		assert.equal(result.group, 'daily');
-	});
-
-	it('keeps a digest with a DHI log time younger than 24 hours in the gate', () => {
-		const result = applyGate(
-			candidate(),
-			{ ...publisher(hoursAgo(5)), timeSource: 'dhi-log' },
-			{ now, skipGate: false },
-		);
-		assert.equal(result.status, 'in-24h-gate');
-	});
-
-	it('keeps auto-merge on for a Node patch with a publish time from the DHI log', () => {
-		const patch = { ...candidate(), nodePatch: { from: '26.13.0', to: '26.13.1' } };
-		const result = applyGate(
-			patch,
-			{ ...publisher(hoursAgo(48)), timeSource: 'dhi-log' },
-			{ now, skipGate: false },
-		);
-		assert.equal(result.autoMerge, true);
-		assert.equal(result.group, 'node');
-	});
-
 	it('turns auto-merge off for a digest that adds a package', () => {
-		const result = applyGate(candidate(['curl']), publisher(hoursAgo(48)), {
+		const result = applyGate(candidate(['curl']), publisher(hoursAgo(96)), {
 			now,
 			skipGate: false,
 		});
@@ -627,8 +586,8 @@ describe('readEarlierResults', () => {
 		const dir = mkdtempSync(path.join(tmpdir(), 'earlier-candidates-'));
 		t.after(() => rmSync(dir, { recursive: true, force: true }));
 		for (const [id, content] of [
-			['1', JSON.stringify([{ source: 'DHI_REF' }])],
-			['2', JSON.stringify([{ source: 'DEBIAN_DHI_REF' }])],
+			['1', JSON.stringify([{ source: 'ALPINE_IMAGE' }])],
+			['2', JSON.stringify([{ source: 'DEBIAN_IMAGE' }])],
 			['3', 'not json'],
 		]) {
 			mkdirSync(path.join(dir, id));
@@ -636,7 +595,7 @@ describe('readEarlierResults', () => {
 		}
 		mkdirSync(path.join(dir, '4'));
 		const sources = readEarlierResults(dir).map((result) => result.source);
-		assert.deepEqual(sources.sort(), ['DEBIAN_DHI_REF', 'DHI_REF']);
+		assert.deepEqual(sources.sort(), ['ALPINE_IMAGE', 'DEBIAN_IMAGE']);
 	});
 
 	it('returns no results without a directory', () => {
@@ -647,19 +606,19 @@ describe('readEarlierResults', () => {
 
 describe('seenDigests', () => {
 	it('collects the newest and the gated digests of each tag', () => {
-		const tag = 'dhi.io/node:26.13.1-alpine3.24-dev';
+		const tag = 'alpine:3.24.3';
 		const seen = seenDigests([
-			{ source: 'DHI_REF', newest: `${tag}@${digest('a')}` },
+			{ source: 'ALPINE_IMAGE', newest: `${tag}@${digest('a')}` },
 			{
-				source: 'DHI_REF',
+				source: 'ALPINE_IMAGE',
 				newest: `${tag}@${digest('b')}`,
 				notPinned: { newest: `${tag}@${digest('c')}` },
 			},
 			{ source: 'NODE_VERSION', newest: '26.13.0' },
-			{ source: 'DEBIAN_DHI_REF', newest: `dhi.io/node:26.13.1-debian13-dev@${digest('d')}` },
+			{ source: 'DEBIAN_IMAGE', newest: `debian:trixie-slim@${digest('d')}` },
 		]);
 		assert.deepEqual([...seen.get(tag)], [digest('a'), digest('b'), digest('c')]);
-		assert.deepEqual([...seen.get('dhi.io/node:26.13.1-debian13-dev')], [digest('d')]);
+		assert.deepEqual([...seen.get('debian:trixie-slim')], [digest('d')]);
 		assert.equal(seen.size, 2);
 	});
 });
@@ -668,15 +627,15 @@ describe('pickFallback', () => {
 	const now = Date.parse('2026-12-02T02:00:00Z');
 	const checked = (char, publishedAt, verified = true) => ({
 		digest: digest(char),
-		publisher: { publisher: 'dhi', verified, publishedAt },
+		publisher: { publisher: 'distroless', verified, publishedAt },
 	});
 
-	it('takes the newest earlier digest that passed the 24-hour gate', () => {
+	it('takes the newest earlier digest that passed the 72-hour gate', () => {
 		const fallback = pickFallback(
 			[
-				checked('a', '2026-11-29T14:28:33.000Z'),
-				checked('b', '2026-11-30T21:03:47.000Z'),
-				checked('c', '2026-12-01T20:00:00.000Z'),
+				checked('a', '2026-11-28T14:28:33.000Z'),
+				checked('b', '2026-11-29T02:00:00.000Z'),
+				checked('c', '2026-11-29T02:00:00.001Z'),
 			],
 			now,
 		);
@@ -686,8 +645,8 @@ describe('pickFallback', () => {
 	it('skips a digest with a failed publisher check or no publish time', () => {
 		const fallback = pickFallback(
 			[
-				checked('a', '2026-11-29T14:28:33.000Z'),
-				checked('b', '2026-11-30T21:03:47.000Z', false),
+				checked('a', '2026-11-28T14:28:33.000Z'),
+				checked('b', '2026-11-29T02:00:00.000Z', false),
 				checked('c', null),
 			],
 			now,
@@ -702,13 +661,17 @@ describe('pickFallback', () => {
 });
 
 describe('withNotPinned', () => {
-	const tag = 'dhi.io/node:26.13.1-alpine3.24-dev';
-	const earlier = { source: 'DHI_REF', status: 'ready', newest: `${tag}@${digest('b')}` };
+	const tag = 'gcr.io/distroless/cc-debian13:latest';
+	const earlier = {
+		source: 'DISTROLESS_BASE_IMAGE',
+		status: 'ready',
+		newest: `${tag}@${digest('b')}`,
+	};
 
 	it('keeps the newest digest that is in the gate on the result', () => {
 		const result = withNotPinned(earlier, {
-			source: 'DHI_REF',
-			status: 'in-24h-gate',
+			source: 'DISTROLESS_BASE_IMAGE',
+			status: 'in-72h-gate',
 			newest: `${tag}@${digest('c')}`,
 			publisher: { verified: true, publishedAt: '2026-12-01T20:00:00.000Z' },
 		});
@@ -716,7 +679,7 @@ describe('withNotPinned', () => {
 		assert.equal(result.newest, `${tag}@${digest('b')}`);
 		assert.deepEqual(result.notPinned, {
 			newest: `${tag}@${digest('c')}`,
-			status: 'in-24h-gate',
+			status: 'in-72h-gate',
 			publishedAt: '2026-12-01T20:00:00.000Z',
 			error: null,
 		});
@@ -724,7 +687,7 @@ describe('withNotPinned', () => {
 
 	it('keeps the error of a newest digest that failed the publisher check', () => {
 		const result = withNotPinned(earlier, {
-			source: 'DHI_REF',
+			source: 'DISTROLESS_BASE_IMAGE',
 			status: 'unverified',
 			newest: `${tag}@${digest('c')}`,
 			publisher: { verified: false, publishedAt: null, error: 'no signatures found' },
@@ -738,8 +701,8 @@ describe('withNotPinned', () => {
 describe('notPinnedReason', () => {
 	it('names why the run did not pin the newest digest', () => {
 		assert.equal(
-			notPinnedReason({ status: 'in-24h-gate', publishedAt: '2026-12-01T20:00:00.000Z' }),
-			'is less than 24 hours old (published 2026-12-01T20:00:00.000Z)',
+			notPinnedReason({ status: 'in-72h-gate', publishedAt: '2026-12-01T20:00:00.000Z' }),
+			'is less than 72 hours old (published 2026-12-01T20:00:00.000Z)',
 		);
 		assert.equal(
 			notPinnedReason({ status: 'unverified', error: 'no signatures found' }),
@@ -753,7 +716,7 @@ describe('notPinnedReason', () => {
 	});
 
 	it('covers each status that gets a fallback', () => {
-		assert.deepEqual(FALLBACK_STATUSES, ['in-24h-gate', 'unverified', 'no-publish-time']);
+		assert.deepEqual(FALLBACK_STATUSES, ['in-72h-gate', 'unverified', 'no-publish-time']);
 	});
 });
 
@@ -773,23 +736,23 @@ describe('renderSummary', () => {
 		]);
 		const ready = applyGate(
 			result,
-			{ publisher: 'dhi', verified: true, publishedAt: '2026-11-17T00:00:00.000Z' },
-			{ now: Date.parse('2026-11-19T00:00:00Z'), skipGate: false },
+			{ publisher: 'docker-official', verified: true, publishedAt: '2026-11-17T00:00:00.000Z' },
+			{ now: Date.parse('2026-11-20T00:00:00Z'), skipGate: false },
 		);
 		const summary = renderSummary([ready, evaluateSource(pin, digest('a'), [])]);
 		assert.match(
 			summary,
-			/\| `DHI_REF` \| ready \| 2026-11-17T00:00:00.000Z \| no \| linux\/amd64 \| 1 C \/ 0 H \/ 0 M \/ 0 L \/ 0 U \| 0 C \/ 0 H \/ 0 M \/ 0 L \/ 0 U \| 0 C \/ 0 H \/ 0 M \/ 0 L \/ 0 U \| curl \|/,
+			/\| `ALPINE_IMAGE` \| ready \| 2026-11-17T00:00:00.000Z \| no \| linux\/amd64 \| 1 C \/ 0 H \/ 0 M \/ 0 L \/ 0 U \| 0 C \/ 0 H \/ 0 M \/ 0 L \/ 0 U \| 0 C \/ 0 H \/ 0 M \/ 0 L \/ 0 U \| curl \|/,
 		);
 		assert.match(
 			summary,
-			/\| `DHI_REF` \| ready \| 2026-11-17T00:00:00.000Z \| no \| linux\/arm64 \| 0 C \/ 1 H \/ 0 M \/ 0 L \/ 0 U \| 0 C \/ 0 H \/ 0 M \/ 0 L \/ 0 U \| 0 C \/ 0 H \/ 0 M \/ 0 L \/ 0 U \| - \|/,
+			/\| `ALPINE_IMAGE` \| ready \| 2026-11-17T00:00:00.000Z \| no \| linux\/arm64 \| 0 C \/ 1 H \/ 0 M \/ 0 L \/ 0 U \| 0 C \/ 0 H \/ 0 M \/ 0 L \/ 0 U \| 0 C \/ 0 H \/ 0 M \/ 0 L \/ 0 U \| - \|/,
 		);
-		assert.match(summary, /\| `DHI_REF` \| current \| - \| - \| - \| - \| - \| - \| - \|/);
+		assert.match(summary, /\| `ALPINE_IMAGE` \| current \| - \| - \| - \| - \| - \| - \| - \|/);
 	});
 
 	it('lists the newest digests that the run did not pin', () => {
-		const newest = `dhi.io/node:26.13.1-alpine3.24-dev@${digest('c')}`;
+		const newest = `alpine:3.24.3@${digest('c')}`;
 		const result = {
 			...evaluateSource(pin, digest('a'), []),
 			notPinned: { newest, status: 'unverified', publishedAt: null, error: 'no signatures found' },
@@ -798,7 +761,7 @@ describe('renderSummary', () => {
 		assert.match(summary, /### Earlier digests/);
 		assert.ok(
 			summary.includes(
-				`- \`DHI_REF\`: the newest digest \`${newest}\` failed the publisher check (no signatures found).`,
+				`- \`ALPINE_IMAGE\`: the newest digest \`${newest}\` failed the publisher check (no signatures found).`,
 			),
 		);
 		assert.doesNotMatch(renderSummary([evaluateSource(pin, digest('a'), [])]), /Earlier digests/);
@@ -807,9 +770,9 @@ describe('renderSummary', () => {
 	it('lists the sources that need a version update', () => {
 		const fixed = { id: 'CVE-1', pkg: 'openssl', severity: 'HIGH' };
 		const versionUpdate = classifyNoFix(
-			{ source: 'DHI_REF', status: 'no-fix', platforms: [] },
+			{ source: 'ALPINE_IMAGE', status: 'no-fix', platforms: [] },
 			{
-				ref: 'dhi.io/node:26.13-alpine3.24-dev@sha256:d',
+				ref: 'alpine:3.24@sha256:d',
 				platforms: [
 					{ platform: 'linux/amd64', removed: [fixed], added: [], addedPackages: [] },
 					{ platform: 'linux/arm64', removed: [fixed], added: [], addedPackages: [] },
@@ -820,43 +783,48 @@ describe('renderSummary', () => {
 		assert.match(summary, /### Needs a person/);
 		assert.match(
 			summary,
-			/- `DHI_REF`: version update needed\. `dhi\.io\/node:26\.13-alpine3\.24-dev@sha256:d` removes 0 C \/ 1 H \/ 0 M \/ 0 L \/ 0 U\./,
+			/- `ALPINE_IMAGE`: version update needed\. `alpine:3\.24@sha256:d` removes 0 C \/ 1 H \/ 0 M \/ 0 L \/ 0 U\./,
 		);
 	});
 
 	it('lists the Node patch with its status and the patch that waits', () => {
 		const nodePatch = { from: '26.13.0', to: '26.13.1', kind: 'patch', security: true };
 		const results = [
-			{ source: 'DHI_REF', status: 'ready', platforms: [], nodePatch },
-			{ source: 'BUILDER_IMAGE', status: 'in-24h-gate', platforms: [], nodePatch },
+			{ source: 'DEBIAN_BUILDER_IMAGE', status: 'ready', platforms: [], nodePatch },
+			{ source: 'BUILDER_IMAGE', status: 'in-72h-gate', platforms: [], nodePatch },
 		];
 		const summary = renderSummary(results, {
 			...nodePatch,
-			waiting: { version: '26.13.2', tags: ['dhi.io/node:26.13.2-debian13-dev'] },
+			waiting: { version: '26.13.2', tags: ['node:26.13.2-trixie-slim'] },
 		});
 		assert.match(summary, /### Node update/);
 		assert.match(
 			summary,
-			/- Node `26\.13\.0` → `26\.13\.1` \(patch update, security release\): `DHI_REF` ready, `BUILDER_IMAGE` in-24h-gate\./,
+			/- Node `26\.13\.0` → `26\.13\.1` \(patch update, security release\): `DEBIAN_BUILDER_IMAGE` ready, `BUILDER_IMAGE` in-72h-gate\./,
 		);
-		assert.match(summary, /- Node `26\.13\.2` waits for: `dhi\.io\/node:26\.13\.2-debian13-dev`\./);
+		assert.match(summary, /- Node `26\.13\.2` waits for: `node:26\.13\.2-trixie-slim`\./);
 		assert.doesNotMatch(summary, /Needs a person/);
 	});
 
 	it('lists Node pins that are not aligned', () => {
-		const summary = renderSummary([], { from: '26.13.0', misaligned: ['DEBIAN_DHI_REF'] });
+		const summary = renderSummary([], { from: '26.13.0', misaligned: ['DEBIAN_BUILDER_IMAGE'] });
 		assert.match(
 			summary,
-			/- The Node pins do not all use `NODE_VERSION` `26\.13\.0`: `DEBIAN_DHI_REF`\./,
+			/- The Node pins do not all use `NODE_VERSION` `26\.13\.0`: `DEBIAN_BUILDER_IMAGE`\./,
 		);
 	});
 
 	it('lists the publisher errors', () => {
 		const unverified = applyGate(
 			evaluateSource(pin, digest('c'), []),
-			{ publisher: 'dhi', verified: false, publishedAt: null, error: 'no signatures found' },
+			{
+				publisher: 'docker-official',
+				verified: false,
+				publishedAt: null,
+				error: 'the builder is missing',
+			},
 			{ now: 0, skipGate: false },
 		);
-		assert.match(renderSummary([unverified]), /- `DHI_REF`: no signatures found/);
+		assert.match(renderSummary([unverified]), /- `ALPINE_IMAGE`: the builder is missing/);
 	});
 });

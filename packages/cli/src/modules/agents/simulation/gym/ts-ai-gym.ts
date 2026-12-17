@@ -18,6 +18,8 @@ interface ProviderIndex {
 	/** The service that answers a host that several services share, whatever the node. */
 	sharedHostDefaults: Set<string>;
 	providerOf: Map<string, string>;
+	/** The IDs of all built-in providers. */
+	providerIds: Set<string>;
 }
 
 interface LoadedGym {
@@ -33,14 +35,18 @@ interface LoadedGym {
 export class TsAiGym implements AgentSimulationGym {
 	private loading: Promise<LoadedGym> | undefined;
 
+	/** The provider lists that this process logged already, so each one logs once. */
+	private readonly warnedProviderLists = new Set<string>();
+
 	constructor(private readonly logger: Logger) {
 		this.logger = this.logger.scoped('agents');
 	}
 
 	async vendorForNodeType(nodeType: string, providers?: string[]): Promise<string | undefined> {
 		const { index } = await this.load();
+		const scope = this.scopeOf(index, providers);
 		const vendor = index.byNodeType.get(nodeType);
-		return vendor && inScope(index, vendor, providers) ? vendor : undefined;
+		return vendor && inScope(index, vendor, scope) ? vendor : undefined;
 	}
 
 	async vendorForHost(
@@ -49,8 +55,9 @@ export class TsAiGym implements AgentSimulationGym {
 		providers?: string[],
 	): Promise<string | undefined> {
 		const { index } = await this.load();
+		const scope = this.scopeOf(index, providers);
 		const candidates = candidatesFor(index, normalizeHost(host)).filter((vendor) =>
-			inScope(index, vendor, providers),
+			inScope(index, vendor, scope),
 		);
 		if (candidates.length < 2) return candidates[0];
 		const shared = candidates.find((vendor) => index.sharedHostDefaults.has(vendor));
@@ -80,6 +87,29 @@ export class TsAiGym implements AgentSimulationGym {
 		} catch {
 			// A Gym that did not load has nothing to close.
 		}
+	}
+
+	/**
+	 * The providers of a chat without the IDs that the Gym does not know. A typo in the flag
+	 * payload must not block every tool. When no ID is known, every built-in provider is in
+	 * scope. Each list logs once.
+	 */
+	private scopeOf(index: ProviderIndex, providers: string[] | undefined): string[] | undefined {
+		if (!providers) return undefined;
+		const unknownProviders = providers.filter((id) => !index.providerIds.has(id));
+		if (unknownProviders.length === 0) return providers;
+		const known = providers.filter((id) => index.providerIds.has(id));
+		const listKey = providers.join('\u0000');
+		if (!this.warnedProviderLists.has(listKey)) {
+			this.warnedProviderLists.add(listKey);
+			this.logger.warn(
+				known.length > 0
+					? 'The test chat names an unknown provider of the TypeScript AI Gym. The test chat ignores it.'
+					: 'The test chat names only unknown providers of the TypeScript AI Gym. The test chat uses every built-in provider.',
+				{ unknownProviders, knownProviders: [...index.providerIds] },
+			);
+		}
+		return known.length > 0 ? known : undefined;
 	}
 
 	/** A failed load is final: the package does not change while the process runs. */
@@ -134,8 +164,10 @@ function indexProviders(manifest: GymManifest): ProviderIndex {
 		byHostSuffix: [],
 		sharedHostDefaults: new Set(),
 		providerOf: new Map(),
+		providerIds: new Set(),
 	};
 	for (const provider of manifest.providers) {
+		index.providerIds.add(provider.id);
 		for (const [nodeType, service] of Object.entries(provider.n8n.nodeTypes)) {
 			index.byNodeType.set(nodeType, service);
 		}

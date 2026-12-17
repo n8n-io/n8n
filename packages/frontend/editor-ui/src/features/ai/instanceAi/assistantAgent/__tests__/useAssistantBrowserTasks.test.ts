@@ -3,10 +3,20 @@ import { effectScope, ref } from 'vue';
 
 import { useAssistantBrowserTasks } from '@/features/ai/instanceAi/assistantAgent/useAssistantBrowserTasks';
 
-const { cancelSystemAgentBackgroundJob } = vi.hoisted(() => ({
+const {
+	cancelSystemAgentBackgroundJob,
+	returnSystemAgentBackgroundJobBrowserControl,
+	takeSystemAgentBackgroundJobBrowserControl,
+} = vi.hoisted(() => ({
 	cancelSystemAgentBackgroundJob: vi.fn(),
+	returnSystemAgentBackgroundJobBrowserControl: vi.fn(),
+	takeSystemAgentBackgroundJobBrowserControl: vi.fn(),
 }));
-vi.mock('@/features/agents/composables/useAgentApi', () => ({ cancelSystemAgentBackgroundJob }));
+vi.mock('@/features/agents/composables/useAgentApi', () => ({
+	cancelSystemAgentBackgroundJob,
+	returnSystemAgentBackgroundJobBrowserControl,
+	takeSystemAgentBackgroundJobBrowserControl,
+}));
 
 const { showError } = vi.hoisted(() => ({ showError: vi.fn() }));
 vi.mock('@n8n/composables/useToast', () => ({ useToast: () => ({ showError }) }));
@@ -41,20 +51,88 @@ function setup(jobs: AgentBackgroundJobDto[]) {
 describe('useAssistantBrowserTasks', () => {
 	beforeEach(() => {
 		cancelSystemAgentBackgroundJob.mockReset();
+		returnSystemAgentBackgroundJobBrowserControl.mockReset();
+		takeSystemAgentBackgroundJobBrowserControl.mockReset();
 		showError.mockReset();
+	});
+
+	it('gives the user control of the browser of the job', async () => {
+		const { takeControl } = setup([job()]);
+
+		await takeControl('job-1');
+
+		expect(takeSystemAgentBackgroundJobBrowserControl).toHaveBeenCalledWith(
+			restApiContext,
+			'assistant',
+			'thread-1',
+			'job-1',
+		);
+	});
+
+	// The job list can be older than the job, so the server decides if the job waits for the user.
+	it.each([
+		['runs', job()],
+		[
+			'waits for the user',
+			job({
+				status: 'suspended',
+				userAction: {
+					runId: 'background-approval:job-1',
+					toolCallId: 'token-1',
+					suspendPayload: { type: 'userAction', reason: 'Sign in.' },
+				},
+			}),
+		],
+	])('gives control back with the note through one route when the job %s', async (_, current) => {
+		const { returnControl } = setup([current]);
+
+		await returnControl('job-1', 'Use the work account.');
+
+		expect(returnSystemAgentBackgroundJobBrowserControl).toHaveBeenCalledWith(
+			restApiContext,
+			'assistant',
+			'thread-1',
+			'job-1',
+			'Use the work account.',
+		);
 	});
 
 	it('shows running and suspended browser jobs, and marks a suspended one as needing the user', () => {
 		const { tasks, activeJobs } = setup([
 			job(),
 			job({ id: 'job-2', title: 'Log in', status: 'suspended' }),
+			job({
+				id: 'job-7',
+				title: 'Sign in',
+				status: 'suspended',
+				userAction: {
+					runId: 'background-job-job-7',
+					toolCallId: 'token-1',
+					suspendPayload: { type: 'userAction', reason: 'Sign in to the shop.' },
+				},
+			}),
+			// The user took control without a request, and the job waits for them to give it back.
+			job({
+				id: 'job-8',
+				title: 'Compare prices',
+				status: 'suspended',
+				userAction: {
+					runId: 'background-job-job-8',
+					toolCallId: 'token-2',
+					suspendPayload: {
+						type: 'userAction',
+						reason: 'Finish what you are doing in the browser, then give control back.',
+						requestedBy: 'user',
+					},
+				},
+			}),
 			job({ id: 'job-3', status: 'completed' }),
 			job({ id: 'job-4', status: 'paused' }),
 			job({ id: 'job-5', subAgentId: 'other-agent' }),
 			job({ id: 'job-6', kind: 'workflow', subAgentId: undefined }),
 		]);
 
-		expect(activeJobs.value.map(({ id }) => id)).toEqual(['job-1', 'job-2']);
+		expect(activeJobs.value.map(({ id }) => id)).toEqual(['job-1', 'job-2', 'job-7', 'job-8']);
 		expect(tasks.value).toEqual([
 			{
 				agentId: 'assistant-browser',
@@ -70,6 +148,21 @@ describe('useAssistantBrowserTasks', () => {
 				state: 'running',
 				sessionKey: 'job-2',
 				waitsForApproval: true,
+			},
+			{
+				agentId: 'assistant-browser',
+				taskId: 'job-7',
+				title: 'Sign in',
+				state: 'running',
+				sessionKey: 'job-7',
+				userAction: { reason: 'Sign in to the shop.', userHasControl: true },
+			},
+			{
+				agentId: 'assistant-browser',
+				taskId: 'job-8',
+				title: 'Compare prices',
+				state: 'running',
+				sessionKey: 'job-8',
 			},
 		]);
 	});

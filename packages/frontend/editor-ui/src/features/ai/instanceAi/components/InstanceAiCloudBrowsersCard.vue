@@ -12,7 +12,11 @@ import {
 	CloudBrowserLiveViewsKey,
 	embeddedLiveViewUrl,
 } from '../composables/useCloudBrowserLiveViews';
-import { CloudBrowserTasksKey, type CloudBrowserTask } from '../composables/useCloudBrowserTasks';
+import {
+	CloudBrowserTasksKey,
+	userHasControl,
+	type CloudBrowserTask,
+} from '../composables/useCloudBrowserTasks';
 import { useThread } from '../instanceAi.store';
 
 const i18n = useI18n();
@@ -35,6 +39,7 @@ const stateIcons: Record<CloudBrowserTask['state'], { icon: IconName; className:
 	done: { icon: 'circle-check', className: 'doneIcon' },
 	failed: { icon: 'circle-x', className: 'failedIcon' },
 };
+const waitingIcon = { icon: 'circle-pause' as IconName, className: 'runningIcon' };
 
 // A running task the instance no longer runs (for example after a restart) is not shown.
 const rows = computed(() =>
@@ -46,7 +51,10 @@ const rows = computed(() =>
 			const view = liveViews?.get(task.taskId);
 			return {
 				task,
-				stateIcon: stateIcons[task.state],
+				stateIcon:
+					task.state === 'running' && (task.userAction || task.waitsForApproval)
+						? waitingIcon
+						: stateIcons[task.state],
 				subtitle: subtitleOf(task),
 				liveViewUrl:
 					task.state === 'running' && view?.status === 'live'
@@ -62,16 +70,20 @@ function stopTask(taskId: string) {
 	else void thread?.cancelBackgroundTask(taskId);
 }
 
+function hasControl(task: CloudBrowserTask): boolean {
+	return userHasControl(task, liveViews?.get(task.taskId));
+}
+
 function subtitleOf(task: CloudBrowserTask): string {
 	if (task.state === 'done') return i18n.baseText('instanceAi.cloudBrowser.doneWaitingToSend');
 	if (task.state === 'failed') return i18n.baseText('instanceAi.cloudBrowser.failedWaitingToSend');
 	const view = liveViews?.get(task.taskId);
-	// After the user takes over, also when the agent asked for them.
-	if (view?.status === 'live' && view.userHasTakenOver) {
-		return i18n.baseText('instanceAi.cloudBrowser.youHaveControl');
-	}
+	// The agent waits for the user, also when they have control of the browser already.
 	if (task.userAction || task.waitsForApproval) {
 		return i18n.baseText('instanceAi.cloudBrowser.needsYou');
+	}
+	if (view?.status === 'live' && view.userHasTakenOver) {
+		return i18n.baseText('instanceAi.cloudBrowser.youHaveControl');
 	}
 	if (view?.status === 'live') return i18n.baseText('instanceAi.cloudBrowser.working');
 	if (view?.status === 'disconnected') return i18n.baseText('instanceAi.cloudBrowser.disconnected');
@@ -97,10 +109,11 @@ function subtitleOf(task: CloudBrowserTask): string {
 				<div :class="$style.header">
 					<span :class="$style.titleLine" aria-hidden="true">
 						<N8nSpinner
-							v-if="task.state === 'running'"
+							v-if="task.state === 'running' && !task.userAction && !task.waitsForApproval"
 							type="dots"
 							:class="$style[stateIcon.className]"
 							size="small"
+							data-test-id="instance-ai-cloud-browser-spinner"
 						/>
 						<N8nIcon
 							v-else
@@ -151,7 +164,13 @@ function subtitleOf(task: CloudBrowserTask): string {
 						@click="openCloudBrowserTab?.(task.taskId)"
 					>
 						<span :class="$style.openButton">
-							{{ i18n.baseText('instanceAi.cloudBrowser.openBrowser') }}
+							{{
+								i18n.baseText(
+									task.userAction?.reason && !hasControl(task)
+										? 'instanceAi.cloudBrowser.takeOver'
+										: 'instanceAi.cloudBrowser.openBrowser',
+								)
+							}}
 						</span>
 					</button>
 				</div>
