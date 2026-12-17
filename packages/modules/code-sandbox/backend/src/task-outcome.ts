@@ -2,6 +2,8 @@ import type { CodeTaskResult } from '@n8n/code-task-contract';
 import { OperationalError } from '@n8n/errors';
 import type { CodeTaskDoneEvent, CodeTaskErrorEvent, CodeTaskEvent } from '@n8n/sandbox-client';
 
+import type { TaskMetrics } from './task-metrics';
+
 export type CodeTaskTerminalEvent = CodeTaskDoneEvent | CodeTaskErrorEvent;
 
 /** A finished task with the valid content of its result file. */
@@ -21,11 +23,16 @@ export class CodeTaskOutcomeUnknownError extends OperationalError {
 
 export async function readTaskOutcome(
 	events: AsyncIterable<CodeTaskEvent>,
+	metrics: TaskMetrics,
 	signal?: AbortSignal,
 ): Promise<CodeTaskTerminalEvent> {
 	try {
 		for await (const event of events) {
-			if (event.type === 'done' || event.type === 'error') return event;
+			if (event.type === 'accepted') metrics.start('run');
+			if (event.type === 'done' || event.type === 'error') {
+				metrics.start('outputs');
+				return event;
+			}
 		}
 	} catch (error) {
 		if (signal?.aborted) throw error; // n8n cancelled, so outcome does not matter

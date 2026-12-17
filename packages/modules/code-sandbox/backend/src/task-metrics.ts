@@ -1,0 +1,109 @@
+import type { CodeTaskErrorEvent } from '@n8n/sandbox-client';
+
+import { CodeSandboxesFullError } from './scope-client';
+import { CodeTaskOutcomeUnknownError, type CodeTaskOutcome } from './task-outcome';
+
+type Phase = 'prepare' | 'create' | 'send' | 'wait' | 'run' | 'outputs';
+type ErrorCode =
+	| Exclude<CodeTaskErrorEvent['code'], 'cancelled'>
+	| 'capacity_timeout'
+	| 'outcome_unknown'
+	| 'output_error'
+	| 'other';
+type Outcome =
+	| { outcome: 'success' | 'cancelled' }
+	| { outcome: 'user_error' | 'system_error'; errorCode: ErrorCode };
+
+export interface CodeSandboxMetricsEventMap {
+	'code-sandbox-task-finished': Outcome & {
+		durationMs: number;
+		phasesMs: Partial<Record<Phase, number>>;
+		retries: number;
+	};
+}
+
+declare module '@n8n/backend-services' {
+	interface EventMap extends CodeSandboxMetricsEventMap {}
+}
+
+export function taskOutcome(event: CodeTaskOutcome): Outcome {
+	if (event.type === 'done') {
+		return event.result.status === 'success'
+			? { outcome: 'success' }
+			: { outcome: 'user_error', errorCode: 'user_error' };
+	}
+	// Do not use arbitrary strings from the service as metric labels.
+	switch (event.code) {
+		case 'cancelled':
+			return { outcome: 'cancelled' };
+		case 'user_error':
+			return { outcome: 'user_error', errorCode: event.code };
+		case 'invalid':
+		case 'output_limit':
+		case 'crashed':
+		case 'timeout':
+			return { outcome: 'system_error', errorCode: event.code };
+		default:
+			return { outcome: 'system_error', errorCode: 'other' };
+	}
+}
+
+/** One task runs its phases in sequence. A retry can repeat a phase. */
+export class TaskMetrics {
+	private readonly started = performance.now();
+	// No phase is active while the scope client selects the next shard.
+	private activePhase?: { name: Phase; started: number } = {
+		name: 'prepare',
+		started: this.started,
+	};
+	private readonly phasesMs: Partial<Record<Phase, number>> = {};
+	private retries = 0;
+	private retryAfter429Pending = false;
+
+	stop(now = performance.now()) {
+		if (!this.activePhase) return;
+
+		const { name, started } = this.activePhase;
+		const elapsedMs = now - started;
+		const previousMs = this.phasesMs[name] ?? 0;
+		this.phasesMs[name] = previousMs + elapsedMs;
+		this.activePhase = undefined;
+	}
+
+	start(phase: Phase) {
+		const now = performance.now();
+		this.stop(now);
+		this.activePhase = { name: phase, started: now };
+
+		if (phase === 'send' && this.retryAfter429Pending) {
+			this.retries++;
+			this.retryAfter429Pending = false;
+		}
+	}
+
+	/** Count the retry only if we send another request before the deadline. */
+	record429() {
+		this.stop();
+		this.retryAfter429Pending = true;
+	}
+
+	failure(error: unknown, signal?: AbortSignal): Outcome {
+		if (signal?.aborted) return { outcome: 'cancelled' };
+		let errorCode: ErrorCode = 'other';
+		if (error instanceof CodeSandboxesFullError) errorCode = 'capacity_timeout';
+		else if (error instanceof CodeTaskOutcomeUnknownError) errorCode = 'outcome_unknown';
+		else if (this.activePhase?.name === 'outputs') errorCode = 'output_error';
+		return { outcome: 'system_error', errorCode };
+	}
+
+	finish(outcome: Outcome) {
+		const now = performance.now();
+		this.stop(now);
+		return {
+			...outcome,
+			durationMs: now - this.started,
+			phasesMs: this.phasesMs,
+			retries: this.retries,
+		};
+	}
+}
