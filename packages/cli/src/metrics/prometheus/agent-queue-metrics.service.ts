@@ -7,8 +7,7 @@ import { AgentQueueMetrics } from '@/modules/agents/queue/agent-queue-metrics';
 import type { PrometheusMetricsCollector } from './base';
 
 /**
- * Agent turn metrics for queue mode: where turns run, fallbacks to mains and
- * fallbacks held back,
+ * Agent turn metrics: where turns run, turns that wait or get rejected,
  * dropped cross-process relays, timed-out turns, and the agent turn queue depth.
  */
 @Service()
@@ -32,33 +31,27 @@ export class PrometheusAgentQueueMetricsService implements PrometheusMetricsColl
 			labelNames: ['location'],
 		});
 
-		const fallbacks = new promClient.Counter({
-			name: `${prefix}agent_turn_fallbacks_total`,
-			help: 'Agent turns that a main ran because no agent worker took them in time.',
-			labelNames: ['path'],
-		});
-
 		const turnsHeld = new promClient.Counter({
 			name: `${prefix}agent_turns_held_total`,
-			help: 'Checks in which a main left an agent turn in the queue, by reason: workers-progressing (busy, not stuck), main-at-limit (N8N_AGENTS_MAIN_FALLBACK_TURNS or N8N_AGENTS_MAIN_MAX_TURNS reached) or main-memory-high (above N8N_AGENTS_MAIN_MEMORY_HOLD_LEVEL).',
+			help: 'Checks in which a main left an agent turn in the queue, by reason: main-at-limit (N8N_AGENTS_MAIN_MAX_TURNS reached) or main-memory-high (above N8N_MEMORY_GUARD_HOLD_LEVEL).',
 			labelNames: ['reason'],
 		});
 
 		const streamsSkipped = new promClient.Counter({
 			name: `${prefix}agent_streams_skipped_total`,
-			help: 'Chat messages that a main accepted without a live stream, by reason: main-memory-high (above N8N_AGENTS_MAIN_MEMORY_HOLD_LEVEL) or main-at-stream-limit (N8N_AGENTS_MAIN_MAX_STREAMS reached).',
+			help: 'Chat messages that a main accepted without a live stream, by reason: main-memory-high (above N8N_MEMORY_GUARD_HOLD_LEVEL) or main-at-stream-limit (200 live streams reached).',
 			labelNames: ['reason'],
 		});
 
 		const intakeRejected = new promClient.Counter({
 			name: `${prefix}agent_messages_rejected_total`,
-			help: 'Chat messages that a main rejected, because it accepted N8N_AGENTS_MAIN_MAX_INTAKE messages at the same time for too long.',
+			help: 'Chat messages that a main rejected, because it accepted N8N_AGENTS_MAIN_MAX_TURNS messages at the same time for too long.',
 		});
 		intakeRejected.inc(0);
 
 		const turnsRejected = new promClient.Counter({
 			name: `${prefix}agent_turns_rejected_total`,
-			help: 'Agent turns that a main rejected with a busy error, by reason: queue-full (N8N_AGENTS_QUEUE_MAX_WAITING reached), wait-too-long (not started within N8N_AGENTS_QUEUE_MAX_WAIT) or main-at-limit (no agent worker, and the main had no room).',
+			help: 'Agent turns that a main rejected with a busy error, by reason: queue-full (200 turns already wait), wait-too-long (not started within 60 seconds), main-at-limit (no agent worker, and the main had no room) or main-memory-high (not started within 60 seconds while above N8N_MEMORY_GUARD_HOLD_LEVEL).',
 			labelNames: ['reason'],
 		});
 
@@ -78,9 +71,6 @@ export class PrometheusAgentQueueMetricsService implements PrometheusMetricsColl
 			switch (event.type) {
 				case 'turn-started':
 					turnsStarted.inc({ location: event.location });
-					break;
-				case 'fallback':
-					fallbacks.inc({ path: event.path });
 					break;
 				case 'turn-held':
 					turnsHeld.inc({ reason: event.reason });

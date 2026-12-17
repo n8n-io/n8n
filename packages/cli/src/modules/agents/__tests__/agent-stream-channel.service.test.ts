@@ -1,6 +1,6 @@
 import { mockLogger } from '@n8n/backend-test-utils';
 import { RedisClientService } from '@n8n/backend-services';
-import type { AgentsConfig, GlobalConfig } from '@n8n/config';
+import type { GlobalConfig } from '@n8n/config';
 import { Container } from '@n8n/di';
 import type { Redis } from 'ioredis';
 import { EventEmitter } from 'node:events';
@@ -27,7 +27,6 @@ describe('AgentStreamChannel', () => {
 			createClient: () => client as unknown as Redis,
 		} as unknown as RedisClientService);
 		const channel = new AgentStreamChannel(
-			{ queueModeEnabled: true } as AgentsConfig,
 			testCluster({ queue: true }),
 			{ redis: { prefix: 'n8n' } } as GlobalConfig,
 			mockLogger(),

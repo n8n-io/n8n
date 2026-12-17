@@ -5,8 +5,8 @@ import { randomUUID } from 'node:crypto';
 
 import { expect, test } from '../../../fixtures/base';
 
-// One main and one agent worker. The main sends chat turns to the worker. When
-// the worker is gone, the main runs the turns itself.
+// One main and one worker, with no agent settings. The main sends chat turns to
+// the worker. When the worker is gone, the main runs the turns itself.
 test.use({
 	capability: {
 		workers: 1,
@@ -15,8 +15,6 @@ test.use({
 			N8N_ENABLED_MODULES: 'agents',
 			TEST_ISOLATION: 'agent-queue-workers',
 			N8N_COMMUNITY_PACKAGES_ENABLED: 'false',
-			N8N_AGENTS_QUEUE_MODE_ENABLED: 'true',
-			N8N_AGENTS_WORKER_ENABLED: 'true',
 			// The drain waits 70% of this window before it marks turns interrupted.
 			N8N_GRACEFUL_SHUTDOWN_TIMEOUT: '10',
 		},

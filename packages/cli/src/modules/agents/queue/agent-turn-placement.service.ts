@@ -6,7 +6,6 @@ import { InstanceRegistryProxyService } from '@n8n/backend-services';
 
 import { AgentClusterService } from '../agent-cluster.service';
 import type { AgentQueueDispatch } from '../types/agent-queued-message';
-import type { AgentTurnHoldReason } from './agent-queue-metrics';
 import { AgentTurnGate } from './agent-turn-gate.service';
 import { AgentTurnQueue } from './agent-turn-queue.service';
 
@@ -33,33 +32,24 @@ const WORKER_PLATFORMS: ReadonlySet<string> = new Set(['slack', 'teams', 'telegr
  * Decides where an agent turn runs: on an agent worker, or on this main.
  * Whether this main has room for a turn is the job of `AgentTurnGate`.
  *
- * Mains send worker kinds to workers when the flag is on and a worker with
- * the `agent-turns` capability is registered. When no such worker exists, a
- * main runs the turn itself, within the limits of the gate.
+ * In queue mode, mains send worker kinds to workers whenever a worker with
+ * the `agent-turns` capability is registered. There is no flag. When no such
+ * worker exists, a main runs the turn itself, within the limits of the gate.
  *
- * While an agent worker is registered, a main runs no worker-kind turn by
- * default: turns wait in the agent queue, and n8n rejects them when they wait
- * too long. `N8N_AGENTS_MAIN_FALLBACK_TURNS` lets a main take over turns
- * that waited longer than `FALLBACK_WAIT_MS`, but only when the workers are
- * stuck. Busy workers are not stuck: they still start or finish jobs. See
- * `mayFallBack`.
+ * While an agent worker is registered, a main runs no worker-kind turn: turns
+ * wait in the agent queue, and n8n rejects them when they wait too long.
  *
  * Every process still claims through the database, so a wrong guess here can
  * only delay a turn, not run it twice.
  */
 @Service()
 export class AgentTurnPlacement {
-	/** A turn must wait this long before a main may take it over from the workers. */
-	static readonly FALLBACK_WAIT_MS = 30_000;
-
 	/** How long a registry read about agent workers stays valid. */
 	static readonly WORKER_CHECK_TTL_MS = 5_000;
 
 	private workerCheck?: { at: number; available: boolean };
 
 	private workerCheckInFlight?: Promise<boolean>;
-
-	private fallbackClaims = 0;
 
 	constructor(
 		private readonly agentsConfig: AgentsConfig,
@@ -69,21 +59,20 @@ export class AgentTurnPlacement {
 		private readonly gate: AgentTurnGate,
 	) {}
 
-	/** True on a main that may send turns to workers. */
+	/** True on a main in queue mode. It sends turns to agent workers while one is registered. */
 	get dispatchEnabled(): boolean {
-		return (
-			this.cluster.isMain &&
-			this.cluster.shouldRelayAcrossProcesses() &&
-			this.agentsConfig.queueModeEnabled
-		);
+		return this.cluster.isMain && this.cluster.shouldRelayAcrossProcesses();
 	}
 
-	/** True on a worker that runs agent turns. */
+	/**
+	 * True on a worker in queue mode that runs agent turns. A worker with
+	 * `N8N_AGENTS_WORKER_CONCURRENCY=0` runs none.
+	 */
 	get runsTurnsOnWorker(): boolean {
 		return (
 			this.cluster.isWorker &&
 			this.cluster.shouldRelayAcrossProcesses() &&
-			this.agentsConfig.workerEnabled
+			this.agentsConfig.workerConcurrency > 0
 		);
 	}
 
@@ -100,11 +89,6 @@ export class AgentTurnPlacement {
 	isWorkerKind(kind: QueuedTurnKind, platform?: string): boolean {
 		if (kind === 'integration') return platform !== undefined && WORKER_PLATFORMS.has(platform);
 		return WORKER_KINDS.has(kind);
-	}
-
-	/** Number of worker-kind turns that a main ran because no worker took them. */
-	get fallbackCount(): number {
-		return this.fallbackClaims;
 	}
 
 	/**
@@ -131,29 +115,26 @@ export class AgentTurnPlacement {
 	}
 
 	/**
-	 * Whether this process may claim a queued message now. A true result on a
-	 * main counts as a taken turn until the turn starts, see `AgentTurnGate.CLAIM_START_MS`.
+	 * Whether this process may claim a queued message now. A main leaves the
+	 * turns of agent workers to them. A true result on a main counts as a taken
+	 * turn until the turn starts, see `AgentTurnGate.CLAIM_START_MS`.
 	 */
 	async mayClaim(kind: QueuedTurnKind, queuedAt: Date, platform?: string): Promise<boolean> {
 		if (this.cluster.isWorker) return this.runsTurnsOnWorker && this.isWorkerKind(kind, platform);
-		if (!(await this.goesToWorker(kind, platform))) {
-			return this.gate.mayStartQueued(queuedAt.getTime());
-		}
-		return await this.mayFallBack(queuedAt.getTime(), 'queued-message');
+		if (await this.goesToWorker(kind, platform)) return false;
+		return this.gate.mayStartQueued(queuedAt.getTime());
 	}
 
 	/**
 	 * Whether too many turns already wait, so n8n must reject a new turn of
 	 * this kind. Turns for agent workers count in the shared agent queue, up to
-	 * `N8N_AGENTS_QUEUE_MAX_WAITING`. Turns for this main count in the gate of
+	 * `AgentTurnGate.MAX_WAITING`. Turns for this main count in the gate of
 	 * this main, up to the same limit. A true result counts as a rejection, so
 	 * call it only right before a reject.
 	 */
 	async queueFull(toWorker: boolean): Promise<boolean> {
-		const limit = this.agentsConfig.queueMaxWaiting;
-		if (limit <= 0) return false;
 		const waiting = toWorker ? await this.turnQueue.waitingCount() : this.gate.waiting();
-		if (waiting < limit) return false;
+		if (waiting < AgentTurnGate.MAX_WAITING) return false;
 		this.gate.rejected('queue-full');
 		return true;
 	}
@@ -164,42 +145,6 @@ export class AgentTurnPlacement {
 			return this.gate.retryAfterSeconds(await this.turnQueue.waitingCount());
 		}
 		return this.gate.retryAfterSeconds();
-	}
-
-	/**
-	 * Whether this main may take over a worker turn that was sent at `sentAt`
-	 * and that no worker took. The turn must have waited at least
-	 * `FALLBACK_WAIT_MS`. While an agent worker is registered, these must also
-	 * hold:
-	 * - no agent job started or ended in that time, so the workers are stuck,
-	 *   not busy,
-	 * - this main runs fewer agent turns than `N8N_AGENTS_MAIN_FALLBACK_TURNS`.
-	 *   The default of 0 means a main never takes over from a running worker.
-	 * The limits of the gate apply with or without a worker.
-	 * A true result counts as a fallback, so call it only right before a claim.
-	 */
-	async mayFallBack(sentAt: number, path: 'queued-message' | 'request'): Promise<boolean> {
-		const now = Date.now();
-		if (now - sentAt < AgentTurnPlacement.FALLBACK_WAIT_MS) return false;
-		if (await this.workersAvailable()) {
-			const progressAt = this.turnQueue.lastProgressAt;
-			if (progressAt !== undefined && now - progressAt < AgentTurnPlacement.FALLBACK_WAIT_MS) {
-				return this.hold('workers-progressing');
-			}
-			if (this.gate.turnsHere(now) >= this.agentsConfig.mainFallbackTurns) {
-				return this.hold('main-at-limit');
-			}
-		}
-		// An agent worker also asks here, for a request that it sent itself. Its own job limit applies.
-		if (this.dispatchEnabled && !this.gate.tryTake()) return false;
-		this.fallbackClaims++;
-		this.cluster.metrics.record({ type: 'fallback', path });
-		return true;
-	}
-
-	private hold(reason: AgentTurnHoldReason): false {
-		this.cluster.metrics.record({ type: 'turn-held', reason });
-		return false;
 	}
 
 	private async readWorkers(): Promise<boolean> {

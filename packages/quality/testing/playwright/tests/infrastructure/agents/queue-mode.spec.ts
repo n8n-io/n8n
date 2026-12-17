@@ -5,8 +5,8 @@ import { randomUUID } from 'node:crypto';
 
 import { expect, test } from '../../../fixtures/base';
 
-// One main and one worker. The main runs agent turns; the worker must not
-// change how turns finish, stop or recover.
+// One main and one worker that runs no agent turns. The main runs agent turns;
+// the worker must not change how turns finish, stop or recover.
 test.use({
 	capability: {
 		workers: 1,
@@ -15,6 +15,7 @@ test.use({
 			N8N_ENABLED_MODULES: 'agents',
 			TEST_ISOLATION: 'agent-queue-mode',
 			N8N_COMMUNITY_PACKAGES_ENABLED: 'false',
+			N8N_AGENTS_WORKER_CONCURRENCY: '0',
 			// The drain waits 70% of this window before it marks turns interrupted.
 			N8N_GRACEFUL_SHUTDOWN_TIMEOUT: '10',
 		},

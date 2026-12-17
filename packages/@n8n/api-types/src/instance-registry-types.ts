@@ -37,9 +37,6 @@ export type InstanceRegistration = z.infer<typeof instanceRegistrationSchema>;
 /** Capability of a worker that runs agent turns. */
 export const AGENT_TURNS_CAPABILITY = 'agent-turns';
 
-/** Capability of a main that sends agent turns to workers (`N8N_AGENTS_QUEUE_MODE_ENABLED`). */
-export const AGENT_QUEUE_DISPATCH_CAPABILITY = 'agent-queue-dispatch';
-
 const ClusterVersionMismatchSchema = z.object({
 	versions: z.array(
 		z.object({

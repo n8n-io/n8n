@@ -131,7 +131,7 @@ function makeController() {
 	userRepository.findByIdWithRole.mockImplementation(
 		async (id) => ({ id, disabled: false }) as unknown as User,
 	);
-	const turns = testTurns({ agentsConfig, streams: previewStreams });
+	const turns = testTurns({ streams: previewStreams });
 	const controller = new AgentChatController(
 		taskCancellation,
 		agentExecutionOrchestratorService,

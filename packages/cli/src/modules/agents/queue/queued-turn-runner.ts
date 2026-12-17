@@ -1,6 +1,5 @@
 import type { AgentSseEvent } from '@n8n/api-types';
 import { Logger } from '@n8n/backend-common';
-import { AgentsConfig } from '@n8n/config';
 import { Service } from '@n8n/di';
 import { UnexpectedError } from '@n8n/errors';
 import { jsonParse } from 'n8n-workflow';
@@ -56,7 +55,7 @@ interface WatchedTurn {
  *
  * On the main, `start` stores the input of the turn in an `agent_turn_request`
  * row and sends a request job. It resolves when a worker claims the row. When
- * no worker claims the row within `N8N_AGENTS_QUEUE_MAX_WAIT`, the main claims
+ * no worker claims the row within `AgentTurnGate.MAX_WAIT_MS`, the main claims
  * it, so that no worker runs it, and `start` rejects the turn.
  *
  * The worker sends the entries of the turn on a Redis channel of the turn,
@@ -91,7 +90,6 @@ export class QueuedTurnRunner implements AgentTurnRunner {
 
 	constructor(
 		private readonly logger: Logger,
-		private readonly agentsConfig: AgentsConfig,
 		private readonly cluster: AgentClusterService,
 		private readonly placement: AgentTurnPlacement,
 		private readonly gate: AgentTurnGate,
@@ -145,13 +143,12 @@ export class QueuedTurnRunner implements AgentTurnRunner {
 				throw new AgentTurnNotAdmittedError('queue-full', await this.placement.retryAfterSeconds());
 			}
 
-			const maxWaitMs = this.agentsConfig.queueMaxWaitSeconds * 1_000;
-			if (!mustRun && maxWaitMs > 0) {
+			if (!mustRun) {
 				maxWaitTimer = setTimeout(() => {
 					this.giveUp(turnId, 'wait-too-long').catch((error: unknown) => {
 						this.logger.warn('Failed to stop the wait for an agent worker', { turnId, error });
 					});
-				}, maxWaitMs);
+				}, AgentTurnGate.MAX_WAIT_MS);
 				maxWaitTimer.unref();
 			}
 			await claimed;

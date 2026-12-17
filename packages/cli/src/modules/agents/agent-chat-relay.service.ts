@@ -128,15 +128,15 @@ export class AgentChatRelayService {
 	 * Enqueue a chat message and relay its execution to the browser stream.
 	 * `accept` validates the request and stores attachments. It returns nothing after it sends its own error.
 	 *
-	 * Only `N8N_AGENTS_MAIN_MAX_INTAKE` messages run `accept` and the enqueue at
+	 * Only `N8N_AGENTS_MAIN_MAX_TURNS` messages run `accept` and the enqueue at
 	 * the same time. Other messages wait for a place, and get a `main_busy`
 	 * error when no place is free in time. The message is then not saved.
 	 *
-	 * A message gets a `queue_full` error when `N8N_AGENTS_QUEUE_MAX_WAITING`
+	 * A message gets a `queue_full` error when `AgentTurnGate.MAX_WAITING`
 	 * turns already wait: in the agent queue for a message that goes to an
 	 * agent worker, else on this main. It is not saved either.
 	 *
-	 * When the memory of this main is high, or it has `N8N_AGENTS_MAIN_MAX_STREAMS`
+	 * When the memory of this main is high, or it has `AgentTurnGate.MAX_STREAMS`
 	 * live streams, the message is accepted but the stream closes right after
 	 * `message-queued`. The client then loads the reply from the recorded
 	 * history, as it does after a lost stream.

@@ -6,28 +6,14 @@ import { AgentTurnGate, requestTurnClass, TURN_PRIORITY } from '../queue/agent-t
 
 function setup({
 	mainMaxTurns = 20,
-	mainMaxIntake = 0,
-	mainMaxStreams = 0,
-	queueMaxWaiting = 0,
-	queueMaxWaitSeconds = 60,
 	memoryHigh = false,
 	localTurns = 0,
 }: {
 	mainMaxTurns?: number;
-	mainMaxIntake?: number;
-	mainMaxStreams?: number;
-	queueMaxWaiting?: number;
-	queueMaxWaitSeconds?: number;
 	memoryHigh?: boolean;
 	localTurns?: number;
 } = {}) {
-	const config = {
-		mainMaxTurns,
-		mainMaxIntake,
-		mainMaxStreams,
-		queueMaxWaiting,
-		queueMaxWaitSeconds,
-	} as AgentsConfig;
+	const config = { mainMaxTurns } as AgentsConfig;
 	const metrics = new AgentQueueMetrics();
 	const running = { turns: localTurns };
 	metrics.registerGauges({ localTurns: () => running.turns });
@@ -92,24 +78,25 @@ describe('AgentTurnGate', () => {
 
 		it('rejects a turn that waits longer than the wait limit', async () => {
 			vi.useFakeTimers();
-			const { gate, events } = setup({ mainMaxTurns: 1, localTurns: 1, queueMaxWaitSeconds: 2 });
+			const { gate, events } = setup({ mainMaxTurns: 1, localTurns: 1 });
 			const waiting = gate.waitForRoom('chat');
-			await vi.advanceTimersByTimeAsync(2_000 + AgentTurnGate.RECHECK_MS);
+			await vi.advanceTimersByTimeAsync(AgentTurnGate.MAX_WAIT_MS + AgentTurnGate.RECHECK_MS);
 			expect(await waiting).toMatchObject({ admitted: false, reason: 'wait-too-long' });
 			expect(events).toContainEqual({ type: 'turn-rejected', reason: 'wait-too-long' });
 		});
 
 		it('tells low memory apart from a busy main when it rejects', async () => {
 			vi.useFakeTimers();
-			const { gate } = setup({ localTurns: 1, memoryHigh: true, queueMaxWaitSeconds: 1 });
+			const { gate } = setup({ localTurns: 1, memoryHigh: true });
 			const waiting = gate.waitForRoom('chat');
-			await vi.advanceTimersByTimeAsync(1_000 + AgentTurnGate.RECHECK_MS);
+			await vi.advanceTimersByTimeAsync(AgentTurnGate.MAX_WAIT_MS + AgentTurnGate.RECHECK_MS);
 			expect(await waiting).toMatchObject({ admitted: false, reason: 'main-memory-high' });
 		});
 
 		it('rejects a new turn at once when too many turns wait', async () => {
-			const { gate, events } = setup({ mainMaxTurns: 1, localTurns: 1, queueMaxWaiting: 1 });
-			void gate.waitForRoom('chat');
+			vi.useFakeTimers();
+			const { gate, events } = setup({ mainMaxTurns: 1, localTurns: 1 });
+			for (let i = 0; i < AgentTurnGate.MAX_WAITING; i++) void gate.waitForRoom('chat');
 			const rejected = await gate.waitForRoom('chat');
 			expect(rejected).toMatchObject({ admitted: false, reason: 'queue-full' });
 			expect(events).toContainEqual({ type: 'turn-rejected', reason: 'queue-full' });
@@ -117,15 +104,10 @@ describe('AgentTurnGate', () => {
 
 		it('waits with no limit for work that must not be lost', async () => {
 			vi.useFakeTimers();
-			const { gate, running } = setup({
-				mainMaxTurns: 1,
-				localTurns: 1,
-				queueMaxWaiting: 1,
-				queueMaxWaitSeconds: 1,
-			});
-			void gate.waitForRoom('chat');
+			const { gate, running } = setup({ mainMaxTurns: 1, localTurns: 1 });
+			for (let i = 0; i < AgentTurnGate.MAX_WAITING; i++) void gate.waitForRoom('chat');
 			const resume = gate.waitForRoom('resume', { untilRoom: true });
-			await vi.advanceTimersByTimeAsync(10_000);
+			await vi.advanceTimersByTimeAsync(AgentTurnGate.MAX_WAIT_MS + 10_000);
 			running.turns = 0;
 			await vi.advanceTimersByTimeAsync(AgentTurnGate.RECHECK_MS);
 			expect(await resume).toEqual({ admitted: true });
@@ -218,9 +200,9 @@ describe('AgentTurnGate', () => {
 		});
 
 		it('opens no more live streams than the limit, and frees a place when one closes', () => {
-			const { gate, events } = setup({ mainMaxStreams: 2 });
+			const { gate, events } = setup();
 			const first = gate.openStream();
-			expect(gate.openStream()).toBeDefined();
+			for (let i = 1; i < AgentTurnGate.MAX_STREAMS; i++) expect(gate.openStream()).toBeDefined();
 			expect(gate.openStream()).toBeUndefined();
 			expect(events).toEqual([{ type: 'stream-skipped', reason: 'main-at-stream-limit' }]);
 
@@ -232,14 +214,18 @@ describe('AgentTurnGate', () => {
 	});
 
 	describe('enterIntake', () => {
-		it('applies no limit with a limit of 0', async () => {
-			const { gate } = setup({ mainMaxIntake: 0 });
+		it('has as many places as the turn limit', async () => {
+			vi.useFakeTimers();
+			const { gate } = setup({ mainMaxTurns: 2 });
 			expect(await gate.enterIntake(signal())).toBeDefined();
 			expect(await gate.enterIntake(signal())).toBeDefined();
+			const third = gate.enterIntake(signal());
+			vi.advanceTimersByTime(AgentTurnGate.INTAKE_WAIT_MS);
+			expect(await third).toBeUndefined();
 		});
 
 		it('lets a waiting message in, in order, when a place is freed', async () => {
-			const { gate } = setup({ mainMaxIntake: 1 });
+			const { gate } = setup({ mainMaxTurns: 1 });
 			const leave = await gate.enterIntake(signal());
 			const order: string[] = [];
 			const second = gate.enterIntake(signal()).then((r) => {
@@ -264,7 +250,7 @@ describe('AgentTurnGate', () => {
 
 		it('rejects a message that waits too long', async () => {
 			vi.useFakeTimers();
-			const { gate, events } = setup({ mainMaxIntake: 1 });
+			const { gate, events } = setup({ mainMaxTurns: 1 });
 			const leave = await gate.enterIntake(signal());
 			const waiting = gate.enterIntake(signal());
 			vi.advanceTimersByTime(AgentTurnGate.INTAKE_WAIT_MS);
@@ -276,7 +262,7 @@ describe('AgentTurnGate', () => {
 		});
 
 		it('drops a waiting message when its request is aborted', async () => {
-			const { gate, events } = setup({ mainMaxIntake: 1 });
+			const { gate, events } = setup({ mainMaxTurns: 1 });
 			const leave = await gate.enterIntake(signal());
 			const controller = new AbortController();
 			const waiting = gate.enterIntake(controller.signal);
@@ -292,10 +278,10 @@ describe('AgentTurnGate', () => {
 
 	describe('retryAfterSeconds', () => {
 		it('grows with the share of the waiting limit in use, within bounds', () => {
-			const { gate } = setup({ queueMaxWaiting: 100 });
+			const { gate } = setup();
 			for (let i = 0; i < 20; i++) {
 				const empty = gate.retryAfterSeconds(0);
-				const full = gate.retryAfterSeconds(100);
+				const full = gate.retryAfterSeconds(AgentTurnGate.MAX_WAITING);
 				expect(empty).toBeGreaterThanOrEqual(AgentTurnGate.MIN_RETRY_AFTER_SECONDS);
 				expect(empty).toBeLessThanOrEqual(6);
 				expect(full).toBeGreaterThanOrEqual(96);

@@ -1,4 +1,4 @@
-import { AgentsConfig } from '@n8n/config';
+import { MemoryGuardConfig } from '@n8n/config';
 import { Service } from '@n8n/di';
 
 import {
@@ -11,8 +11,9 @@ import {
  * Tells whether the memory of this main is too high to take more agent work.
  *
  * A main also serves the UI and webhooks, and usually has a fixed memory
- * limit. Above `N8N_AGENTS_MAIN_MEMORY_HOLD_LEVEL` it starts no agent turn and
- * opens no live chat stream, so that agent load cannot end the process.
+ * limit. Above `N8N_MEMORY_GUARD_HOLD_LEVEL` it starts no agent turn and
+ * opens no live chat stream, so that agent load cannot end the process. This
+ * check runs whether or not the memory guard itself is on.
  */
 @Service()
 export class AgentMainMemory {
@@ -23,11 +24,11 @@ export class AgentMainMemory {
 
 	private reading?: { at: number; high: boolean };
 
-	constructor(private readonly agentsConfig: AgentsConfig) {}
+	constructor(private readonly memoryGuardConfig: MemoryGuardConfig) {}
 
 	/** True when memory use is at or above the hold level. A level of 1 turns the check off. */
 	isHigh(): boolean {
-		const level = this.agentsConfig.mainMemoryHoldLevel;
+		const level = this.memoryGuardConfig.holdLevel;
 		if (level >= 1) return false;
 		const now = Date.now();
 		if (this.reading && now - this.reading.at < AgentMainMemory.READ_TTL_MS) {

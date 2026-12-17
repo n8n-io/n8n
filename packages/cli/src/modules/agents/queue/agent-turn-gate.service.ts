@@ -96,12 +96,13 @@ function once(fn: () => void): () => void {
  *
  * The gate holds four limits of this process:
  * - running agent turns, `N8N_AGENTS_MAIN_MAX_TURNS`,
- * - memory use, `N8N_AGENTS_MAIN_MEMORY_HOLD_LEVEL`,
- * - chat messages that are accepted at the same time, `N8N_AGENTS_MAIN_MAX_INTAKE`,
- * - live chat streams, `N8N_AGENTS_MAIN_MAX_STREAMS`.
+ * - memory use, `N8N_MEMORY_GUARD_HOLD_LEVEL`, see `AgentMainMemory`,
+ * - chat messages that are accepted at the same time, also `N8N_AGENTS_MAIN_MAX_TURNS`,
+ * - live chat streams, `MAX_STREAMS`.
  *
  * A turn over a limit waits in priority order, for at most the wait of its
  * class. n8n then rejects it with a busy error and a `Retry-After` time.
+ * At most `MAX_WAITING` turns wait.
  * The limits are per process. With more than one main, each main has its
  * own room. Turns that wait for an agent worker are counted in the shared
  * agent queue instead, see `AgentTurnPlacement.queueFull`.
@@ -129,8 +130,32 @@ export class AgentTurnGate {
 	/** How often waiting turns check for room. A check reads two counters, so it is cheap. */
 	static readonly RECHECK_MS = 250;
 
+	/**
+	 * How long a chat or a channel request waits for its turn to start, here or
+	 * on an agent worker, before n8n rejects it with a busy error.
+	 */
+	static readonly MAX_WAIT_MS = 60_000;
+
 	/** How long a background turn waits for room before n8n gives up on it. */
 	static readonly BACKGROUND_MAX_WAIT_MS = 5 * 60_000;
+
+	/**
+	 * Maximum number of turns that wait to start. Turns for this main count on
+	 * this main. Turns for agent workers count in the shared agent queue. Over
+	 * the limit, n8n rejects chats and channel requests with a busy error.
+	 *
+	 * A stand-in for 3 × the agent turn slots of all workers. Mains cannot
+	 * see how many slots the workers have, because the instance registry only
+	 * holds capability names.
+	 */
+	static readonly MAX_WAITING = 200;
+
+	/**
+	 * Maximum number of live chat streams that this main keeps open. Over the
+	 * limit, n8n still accepts the message, and the chat loads the reply when
+	 * it's ready.
+	 */
+	static readonly MAX_STREAMS = 200;
 
 	/** Bounds of the `Retry-After` time that n8n sends with a busy rejection. */
 	static readonly MIN_RETRY_AFTER_SECONDS = 5;
@@ -182,8 +207,7 @@ export class AgentTurnGate {
 		}
 		if (this.waiters.length === 0 && this.admit(now)) return { admitted: true };
 		if (abortSignal?.aborted) return this.refusal('left');
-		const limit = this.agentsConfig.queueMaxWaiting;
-		if (!untilRoom && limit > 0 && this.waiting() >= limit) {
+		if (!untilRoom && this.waiting() >= AgentTurnGate.MAX_WAITING) {
 			this.rejected('queue-full');
 			return this.refusal('queue-full');
 		}
@@ -229,14 +253,6 @@ export class AgentTurnGate {
 		return this.admit(now, queuedAt);
 	}
 
-	/**
-	 * Take room for a turn without waiting, such as a takeover from a worker.
-	 * A true result counts as a taken turn.
-	 */
-	tryTake(): boolean {
-		return this.waiters.length === 0 && this.admit(Date.now());
-	}
-
 	/** True while a queued message waits for room. The caller then checks the queue when a turn ends. */
 	get hasHeldTurns(): boolean {
 		this.dropStaleHolds(Date.now());
@@ -257,14 +273,15 @@ export class AgentTurnGate {
 
 	/**
 	 * Open a live chat stream on this process. Returns the function that closes
-	 * it, or `undefined` when memory is high or `N8N_AGENTS_MAIN_MAX_STREAMS`
-	 * streams are open. The message is then still accepted, and the chat loads
-	 * the reply from the recorded history.
+	 * it, or `undefined` when memory is high or `MAX_STREAMS` streams are open.
+	 * The message is then still accepted, and the chat loads the reply from the
+	 * recorded history.
 	 */
 	openStream(): (() => void) | undefined {
 		if (this.memory.isHigh()) return this.skipStream('main-memory-high');
-		const limit = this.agentsConfig.mainMaxStreams;
-		if (limit > 0 && this.liveStreams >= limit) return this.skipStream('main-at-stream-limit');
+		if (this.liveStreams >= AgentTurnGate.MAX_STREAMS) {
+			return this.skipStream('main-at-stream-limit');
+		}
 		this.liveStreams++;
 		return once(() => {
 			this.liveStreams--;
@@ -272,17 +289,17 @@ export class AgentTurnGate {
 	}
 
 	/**
-	 * Take one of the `N8N_AGENTS_MAIN_MAX_INTAKE` places that accept chat
-	 * messages. Accepting a message runs permission, agent and credential
-	 * checks, so a burst of messages could use all of the CPU. When all places
-	 * are taken, wait in order for up to `INTAKE_WAIT_MS`.
+	 * Take one of the places that accept chat messages. There are as many
+	 * places as `N8N_AGENTS_MAIN_MAX_TURNS`. Accepting a message runs
+	 * permission, agent and credential checks, so a burst of messages could use
+	 * all of the CPU. When all places are taken, wait in order for up to
+	 * `INTAKE_WAIT_MS`.
 	 *
 	 * Returns the function that frees the place, or `undefined` when no place
 	 * was free in time or the request was aborted.
 	 */
 	async enterIntake(abortSignal: AbortSignal): Promise<(() => void) | undefined> {
-		const limit = this.agentsConfig.mainMaxIntake;
-		if (limit <= 0) return () => {};
+		const limit = this.agentsConfig.mainMaxTurns;
 		if (abortSignal.aborted) return undefined;
 		if (this.intakeRunning < limit) {
 			this.intakeRunning++;
@@ -314,9 +331,9 @@ export class AgentTurnGate {
 	 * the waiting limit in use, and has a random spread of 20%, so that
 	 * rejected callers do not all come back at the same time.
 	 */
-	retryAfterSeconds(waiting = this.waiting(), limit = this.agentsConfig.queueMaxWaiting): number {
+	retryAfterSeconds(waiting = this.waiting()): number {
 		const { MIN_RETRY_AFTER_SECONDS: min, MAX_RETRY_AFTER_SECONDS: max } = AgentTurnGate;
-		const share = limit > 0 ? Math.min(1, waiting / limit) : 0;
+		const share = Math.min(1, waiting / AgentTurnGate.MAX_WAITING);
 		const base = min + share * (max - min);
 		const spread = 1 + (Math.random() * 0.4 - 0.2);
 		return Math.round(Math.min(max, Math.max(min, base * spread)));
@@ -328,9 +345,9 @@ export class AgentTurnGate {
 	}
 
 	private maxWaitMs(turnClass: AgentTurnClass): number {
-		if (turnClass === 'background') return AgentTurnGate.BACKGROUND_MAX_WAIT_MS;
-		const seconds = this.agentsConfig.queueMaxWaitSeconds;
-		return seconds > 0 ? seconds * 1_000 : Number.POSITIVE_INFINITY;
+		return turnClass === 'background'
+			? AgentTurnGate.BACKGROUND_MAX_WAIT_MS
+			: AgentTurnGate.MAX_WAIT_MS;
 	}
 
 	/** Start the waiting turns that fit, in priority order, and reject the overdue ones. */

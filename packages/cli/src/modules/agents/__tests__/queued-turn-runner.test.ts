@@ -1,7 +1,6 @@
-import type { AgentsConfig } from '@n8n/config';
 import { mock } from 'vitest-mock-extended';
 
-import type { AgentTurnGate } from '../queue/agent-turn-gate.service';
+import { AgentTurnGate } from '../queue/agent-turn-gate.service';
 import type { AgentTurnPlacement } from '../queue/agent-turn-placement.service';
 import type { AgentTurnQueue } from '../queue/agent-turn-queue.service';
 import type { AgentWebhookRespondRequest } from '../queue/agent-turn-request.types';
@@ -17,9 +16,7 @@ const webhook: AgentWebhookRespondRequest = {
 	approvalBaseUrl: 'https://n8n.example.com/agent-webhook/agent-1',
 };
 
-function setup(
-	options: { queueFull?: boolean; queueMaxWaitSeconds?: number; turnQueue?: AgentTurnQueue } = {},
-) {
+function setup(options: { queueFull?: boolean; turnQueue?: AgentTurnQueue } = {}) {
 	const placement = mock<AgentTurnPlacement>({
 		dispatchEnabled: true,
 		workersAvailable: async () => true,
@@ -35,7 +32,6 @@ function setup(
 		requests,
 		channel: fake.channel,
 		turnQueue: options.turnQueue,
-		agentsConfig: mock<AgentsConfig>({ queueMaxWaitSeconds: options.queueMaxWaitSeconds ?? 0 }),
 	});
 	return { ...turns, requests, rows, gate, ...fake };
 }
@@ -107,7 +103,7 @@ describe('QueuedTurnRunner', () => {
 	it('rejects a turn that no worker claims within the max wait, and keeps workers off it', async () => {
 		useFakeTimers();
 		const turnQueue = mock<AgentTurnQueue>({ enqueueRequest: async () => {} });
-		const { queued, handlers, rows, gate } = setup({ turnQueue, queueMaxWaitSeconds: 5 });
+		const { queued, handlers, rows, gate } = setup({ turnQueue });
 		const run = vi.fn(async () => ({}));
 		handlers.handle('webhook-respond', { mode: 'result', run });
 
@@ -115,7 +111,7 @@ describe('QueuedTurnRunner', () => {
 		const failed = expect(started).rejects.toEqual(
 			new AgentTurnNotAdmittedError('wait-too-long', 12),
 		);
-		await vi.advanceTimersByTimeAsync(5_000);
+		await vi.advanceTimersByTimeAsync(AgentTurnGate.MAX_WAIT_MS);
 		await failed;
 		expect(gate.rejected).toHaveBeenCalledWith('wait-too-long');
 		expect(rows.size).toBe(0);

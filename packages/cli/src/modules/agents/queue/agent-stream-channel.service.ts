@@ -1,6 +1,6 @@
 import type { AgentSseEvent } from '@n8n/api-types';
 import { Logger } from '@n8n/backend-common';
-import { AgentsConfig, GlobalConfig } from '@n8n/config';
+import { GlobalConfig } from '@n8n/config';
 import { OnShutdown } from '@n8n/decorators';
 import { Container, Service } from '@n8n/di';
 import type { Cluster, Redis } from 'ioredis';
@@ -70,7 +70,6 @@ export class AgentStreamChannel {
 	private readonly handlers = new Map<string, (message: string) => void>();
 
 	constructor(
-		private readonly agentsConfig: AgentsConfig,
 		private readonly cluster: AgentClusterService,
 		globalConfig: GlobalConfig,
 		private readonly logger: Logger,
@@ -84,14 +83,11 @@ export class AgentStreamChannel {
 	}
 
 	/**
-	 * True when streams use this channel. Mains with agent queue mode read it,
+	 * True when streams use this channel. Every main in queue mode reads it,
 	 * so every process that can run a turn for them writes to it.
 	 */
 	get enabled(): boolean {
-		if (!this.cluster.shouldRelayAcrossProcesses()) return false;
-		return this.cluster.isWorker
-			? this.agentsConfig.workerEnabled
-			: this.agentsConfig.queueModeEnabled;
+		return this.cluster.shouldRelayAcrossProcesses();
 	}
 
 	/** Subscribe on a main. Each batch of a queue ID that `wants` accepts goes to `handler`. */

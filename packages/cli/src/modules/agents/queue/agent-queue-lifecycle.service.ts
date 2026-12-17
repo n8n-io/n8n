@@ -1,4 +1,4 @@
-import { AGENT_QUEUE_DISPATCH_CAPABILITY, AGENT_TURNS_CAPABILITY } from '@n8n/api-types';
+import { AGENT_TURNS_CAPABILITY } from '@n8n/api-types';
 import { Logger } from '@n8n/backend-common';
 import { InstanceRegistryProxyService } from '@n8n/backend-services';
 import { AgentsConfig } from '@n8n/config';
@@ -24,8 +24,8 @@ import { QueuedTurnRunner } from './queued-turn-runner';
 /**
  * Starts and stops agent queue mode on this process.
  *
- * A main opens the agent queue so that it can send drain jobs, and advertises
- * that it dispatches. A worker opens the queue, pulls drain jobs, and
+ * A main opens the agent queue so that it can send jobs. A worker opens the
+ * queue, pulls jobs, and
  * advertises the `agent-turns` capability only once it can take work. On
  * shutdown the worker withdraws the capability first, so mains stop sending
  * it turns while its running turns drain.
@@ -71,8 +71,7 @@ export class AgentQueueLifecycle {
 		if (!this.placement.dispatchEnabled) return;
 		await this.turnQueue.init();
 		this.startStaleRequestSweep();
-		await this.advertise(AGENT_QUEUE_DISPATCH_CAPABILITY);
-		this.logger.info('Agent queue mode is on. This main sends agent turns to agent workers.');
+		this.logger.info('This main sends agent turns to workers while a worker can take them.');
 	}
 
 	async startOnWorker(): Promise<void> {

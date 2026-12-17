@@ -1,4 +1,4 @@
-import { AGENT_QUEUE_DISPATCH_CAPABILITY, AGENT_TURNS_CAPABILITY } from '@n8n/api-types';
+import { AGENT_TURNS_CAPABILITY } from '@n8n/api-types';
 import { mockLogger } from '@n8n/backend-test-utils';
 import { InstanceRegistryProxyService } from '@n8n/backend-services';
 import type { AgentsConfig } from '@n8n/config';
@@ -61,17 +61,16 @@ describe('AgentQueueLifecycle', () => {
 		});
 	});
 
-	it('does nothing on a main without the flag', async () => {
+	it('does nothing on a main outside queue mode', async () => {
 		await setup({ dispatchEnabled: false }).startOnMain();
 		expect(turnQueue.init).not.toHaveBeenCalled();
 		expect(registry.localCapabilities()).toEqual([]);
 	});
 
-	it('opens the queue and advertises dispatch on a main with the flag', async () => {
+	it('opens the queue on a main in queue mode, and advertises nothing', async () => {
 		await setup({ dispatchEnabled: true }).startOnMain();
 		expect(turnQueue.init).toHaveBeenCalledOnce();
-		expect(registry.localCapabilities()).toEqual([AGENT_QUEUE_DISPATCH_CAPABILITY]);
-		expect(refreshRegistration).toHaveBeenCalledOnce();
+		expect(registry.localCapabilities()).toEqual([]);
 	});
 
 	it('removes stale turn requests only on the leader', async () => {
@@ -87,7 +86,7 @@ describe('AgentQueueLifecycle', () => {
 		await follower.stop();
 	});
 
-	it('does nothing on a worker without the worker flag', async () => {
+	it('does nothing on a worker that runs no agent turns', async () => {
 		await setup({ runsTurnsOnWorker: false }).startOnWorker();
 		expect(turnQueue.process).not.toHaveBeenCalled();
 		expect(consumer.startOnWorker).not.toHaveBeenCalled();

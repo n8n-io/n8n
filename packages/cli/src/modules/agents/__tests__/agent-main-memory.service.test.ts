@@ -1,4 +1,4 @@
-import type { AgentsConfig } from '@n8n/config';
+import type { MemoryGuardConfig } from '@n8n/config';
 
 import { readMemoryUsage } from '@/memory-guard/memory-usage';
 
@@ -13,9 +13,9 @@ vi.mock('@/memory-guard/memory-usage', () => ({
 describe('AgentMainMemory', () => {
 	const read = vi.mocked(readMemoryUsage);
 
-	const setup = (mainMemoryHoldLevel: number, utilization: number) => {
+	const setup = (holdLevel: number, utilization: number) => {
 		read.mockReturnValue({ utilization, usedBytes: 0, limitBytes: 0 });
-		return new AgentMainMemory({ mainMemoryHoldLevel } as AgentsConfig);
+		return new AgentMainMemory({ holdLevel } as MemoryGuardConfig);
 	};
 
 	beforeEach(() => read.mockReset());

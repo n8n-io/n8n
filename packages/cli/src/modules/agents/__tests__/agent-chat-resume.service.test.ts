@@ -1,5 +1,4 @@
 import { AGENT_CHAT_ERROR_CODES } from '@n8n/api-types';
-import type { AgentsConfig } from '@n8n/config';
 import type { User, UserRepository } from '@n8n/db';
 import { jsonParse } from 'n8n-workflow';
 import { EventEmitter } from 'node:events';
@@ -13,7 +12,7 @@ import {
 import type { AgentExecutionOrchestratorService } from '../agent-execution-orchestrator.service';
 import type { FlushableResponse } from '../agent-sse-stream';
 import type { AgentTestRunService } from '../agent-test-run.service';
-import type { AgentTurnGate } from '../queue/agent-turn-gate.service';
+import { AgentTurnGate } from '../queue/agent-turn-gate.service';
 import type { AgentTurnPlacement } from '../queue/agent-turn-placement.service';
 import type { AgentTurnQueue } from '../queue/agent-turn-queue.service';
 import type { AgentChatResumeRequest } from '../queue/agent-turn-request.types';
@@ -66,15 +65,7 @@ describe('AgentChatResumeService', () => {
 	let testRuns: ReturnType<typeof mock<AgentTestRunService>>;
 	let service: AgentChatResumeService;
 
-	function setup({
-		workers,
-		turnQueue,
-		queueMaxWaitSeconds = 0,
-	}: {
-		workers: boolean;
-		turnQueue?: AgentTurnQueue;
-		queueMaxWaitSeconds?: number;
-	}) {
+	function setup({ workers, turnQueue }: { workers: boolean; turnQueue?: AgentTurnQueue }) {
 		const placement = mock<AgentTurnPlacement>({
 			dispatchEnabled: true,
 			queueFull: async () => false,
@@ -96,7 +87,6 @@ describe('AgentChatResumeService', () => {
 				waitForRoom: async () => ({ admitted: true }),
 				rejected: vi.fn(),
 			}),
-			agentsConfig: mock<AgentsConfig>({ queueMaxWaitSeconds }),
 			turnQueue,
 			requests,
 			channel,
@@ -165,11 +155,11 @@ describe('AgentChatResumeService', () => {
 		useFakeTimers();
 		// No worker takes the job.
 		const turnQueue = mock<AgentTurnQueue>({ enqueueRequest: async () => {} });
-		const { requests, rows } = setup({ workers: true, turnQueue, queueMaxWaitSeconds: 10 });
+		const { requests, rows } = setup({ workers: true, turnQueue });
 		const writes: string[] = [];
 
 		const relayed = service.relay(makeSseResponse(writes), request);
-		await vi.advanceTimersByTimeAsync(10_000);
+		await vi.advanceTimersByTimeAsync(AgentTurnGate.MAX_WAIT_MS);
 		await relayed;
 
 		expect(testRuns.resumePreparedDraftRun).not.toHaveBeenCalled();

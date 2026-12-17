@@ -5,27 +5,25 @@ export type AgentTurnLocation = 'main' | 'worker';
 
 /**
  * Why a main left a queued turn in the queue:
- * - `workers-progressing`: agent workers still start or finish jobs, so they are busy, not stuck.
- * - `main-at-limit`: this main already runs `N8N_AGENTS_MAIN_FALLBACK_TURNS` or
- *   `N8N_AGENTS_MAIN_MAX_TURNS` agent turns.
- * - `main-memory-high`: the memory of this main is above `N8N_AGENTS_MAIN_MEMORY_HOLD_LEVEL`.
+ * - `main-at-limit`: this main already runs `N8N_AGENTS_MAIN_MAX_TURNS` agent turns.
+ * - `main-memory-high`: the memory of this main is above `N8N_MEMORY_GUARD_HOLD_LEVEL`.
  */
-export type AgentTurnHoldReason = 'workers-progressing' | 'main-at-limit' | 'main-memory-high';
+export type AgentTurnHoldReason = 'main-at-limit' | 'main-memory-high';
 
 /**
  * Why a main opened no live stream for an accepted chat message:
- * - `main-memory-high`: the memory of this main is above `N8N_AGENTS_MAIN_MEMORY_HOLD_LEVEL`.
- * - `main-at-stream-limit`: this main already has `N8N_AGENTS_MAIN_MAX_STREAMS` live streams.
+ * - `main-memory-high`: the memory of this main is above `N8N_MEMORY_GUARD_HOLD_LEVEL`.
+ * - `main-at-stream-limit`: this main already has `AgentTurnGate.MAX_STREAMS` live streams.
  */
 export type AgentStreamSkipReason = 'main-memory-high' | 'main-at-stream-limit';
 
 /**
  * Why a main rejected an agent turn with a busy error:
- * - `queue-full`: `N8N_AGENTS_QUEUE_MAX_WAITING` turns already wait for a worker.
- * - `wait-too-long`: no process started the turn within `N8N_AGENTS_QUEUE_MAX_WAIT`.
+ * - `queue-full`: `AgentTurnGate.MAX_WAITING` turns already wait.
+ * - `wait-too-long`: no process started the turn within `AgentTurnGate.MAX_WAIT_MS`.
  * - `main-at-limit`: this process has no room for the turn.
  * - `main-memory-high`: the turn waited too long while the memory of this
- *   process was above `N8N_AGENTS_MAIN_MEMORY_HOLD_LEVEL`. Low memory on the
+ *   process was above `N8N_MEMORY_GUARD_HOLD_LEVEL`. Low memory on the
  *   server, not agent load alone, can cause this.
  */
 export type AgentTurnRejectReason =
@@ -36,7 +34,6 @@ export type AgentTurnRejectReason =
 
 export type AgentQueueMetricEvent =
 	| { type: 'turn-started'; location: AgentTurnLocation }
-	| { type: 'fallback'; path: 'queued-message' | 'request' }
 	/** A main left a turn in the queue. Counts each check, not each turn. */
 	| { type: 'turn-held'; reason: AgentTurnHoldReason }
 	/** A main accepted a chat message but opened no live stream. */

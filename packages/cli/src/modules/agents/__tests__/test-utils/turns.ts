@@ -1,5 +1,4 @@
 import { mockLogger } from '@n8n/backend-test-utils';
-import type { AgentsConfig } from '@n8n/config';
 import { mock } from 'vitest-mock-extended';
 
 import type { Publisher, Subscriber } from '@n8n/backend-services';
@@ -26,7 +25,6 @@ export interface TestTurnsOptions {
 	placement?: AgentTurnPlacement;
 	/** Defaults to a gate that admits every turn. */
 	gate?: AgentTurnGate;
-	agentsConfig?: AgentsConfig;
 	/** Defaults to a queue that hands each request job to the worker side at once. */
 	turnQueue?: AgentTurnQueue;
 	/** Defaults to an in-memory table, see `fakeRequests`. */
@@ -102,7 +100,6 @@ export function testTurns(options: TestTurnsOptions = {}) {
 		});
 	const queued: QueuedTurnRunner = new QueuedTurnRunner(
 		mockLogger(),
-		options.agentsConfig ?? mock<AgentsConfig>({ queueMaxWaitSeconds: 0 }),
 		cluster,
 		placement,
 		gate,
