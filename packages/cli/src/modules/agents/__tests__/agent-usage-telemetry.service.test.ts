@@ -29,11 +29,11 @@ describe('AgentUsageTelemetryService', () => {
 		service.trackAgentExecution({ agent_id: 'agent-1', run_type: 'test', message_count: 1 });
 
 		const [flusher] = telemetryProxy.addBufferFlusher.mock.calls[0];
-		flusher();
+		flusher('shutdown');
 
 		expect(spyTrack).toHaveBeenCalledWith(
 			TELEMETRY_EVENT.AGENTS.AGENT_EXECUTION_COUNT,
-			expect.objectContaining({ agent_id: 'agent-1', message_count: 1 }),
+			expect.objectContaining({ agent_id: 'agent-1', message_count: 1, flush_reason: 'shutdown' }),
 		);
 		expect(service.getAgentExecutionCountsBuffer()).toEqual({});
 	});
@@ -120,6 +120,7 @@ describe('AgentUsageTelemetryService', () => {
 				TELEMETRY_EVENT.AGENTS.AGENT_EXECUTION_COUNT,
 				{
 					event_version: '3',
+					flush_reason: 'scheduled',
 					agent_id: 'agent-1',
 					run_type: 'test',
 					first_message_at: firstMessageAt,
@@ -199,6 +200,7 @@ describe('AgentUsageTelemetryService', () => {
 
 			expect(spyTrack).toHaveBeenCalledWith(TELEMETRY_EVENT.AGENTS.AGENT_EXECUTION_COUNT, {
 				event_version: '3',
+				flush_reason: 'scheduled',
 				agent_id: 'agent-1',
 				run_type: 'test',
 				message_count: 0,
@@ -245,6 +247,7 @@ describe('AgentUsageTelemetryService', () => {
 
 			expect(spyTrack).toHaveBeenCalledWith(TELEMETRY_EVENT.AGENTS.AGENT_EXECUTION_COUNT, {
 				event_version: '3',
+				flush_reason: 'scheduled',
 				agent_id: 'agent-1',
 				user_id: 'user-1',
 				run_type: 'test',
@@ -256,6 +259,7 @@ describe('AgentUsageTelemetryService', () => {
 			});
 			expect(spyTrack).toHaveBeenCalledWith(TELEMETRY_EVENT.AGENTS.AGENT_EXECUTION_COUNT, {
 				event_version: '3',
+				flush_reason: 'scheduled',
 				agent_id: 'agent-1',
 				run_type: 'test',
 				message_count: 0,
@@ -352,6 +356,7 @@ describe('AgentUsageTelemetryService', () => {
 			expect(spyTrack).toHaveBeenCalledTimes(1);
 			expect(payload).toEqual({
 				event_version: '1',
+				flush_reason: 'scheduled',
 				agent_id: 'agent-1',
 				user_id: 'user-1',
 				...configuration,

@@ -1,6 +1,7 @@
 import { z } from 'zod/v4';
 
 import { defineTelemetryEvents } from '../define';
+import { flushReasonSchema } from '../schemas';
 
 // Keep in sync with `SurfaceIdSchema` in @n8n/inbound-auth.
 const surfaceSchema = z.enum([
@@ -102,6 +103,7 @@ export const SERVICE_ACCOUNTS_TELEMETRY = defineTelemetryEvents({
 		userIdOptional: true,
 		properties: z.object({
 			service_account_id: z.string().describe('Internal id of the service account'),
+			flush_reason: flushReasonSchema,
 			logins: z.number().int().nonnegative().describe('Successful logins in the window'),
 			logins_by_surface: z
 				.string()

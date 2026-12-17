@@ -1,7 +1,7 @@
 import { z } from 'zod/v4';
 
 import { defineTelemetryEvents } from '../define';
-import { publicApiClientSchema } from '../schemas';
+import { flushReasonSchema, publicApiClientSchema } from '../schemas';
 
 const callCounts = z.record(z.string(), z.number().int().positive());
 
@@ -29,6 +29,7 @@ export const PUBLIC_API_TELEMETRY = defineTelemetryEvents({
 			'Six-hourly pulse of Public API calls, one event per user who called the API in the window, also sent on shutdown. Routes are named by their pattern, for example `GET /workflows/{workflowId}`, never by the URL that was called.',
 		properties: z.object({
 			user_id: z.string(),
+			flush_reason: flushReasonSchema,
 			total_calls: z.number().int().positive(),
 			first: z.iso.datetime().describe('Time of the first call in the window'),
 			endpoints: z

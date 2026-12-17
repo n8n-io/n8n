@@ -3,6 +3,7 @@ import { OutboundHttp } from '@n8n/backend-network';
 import {
 	InstanceRegistryProxyService,
 	PostHogClient,
+	type TelemetryBufferFlusher,
 	TelemetryProxy,
 	type TelemetryTracker,
 } from '@n8n/backend-services';
@@ -15,7 +16,7 @@ import {
 } from '@n8n/db';
 import { LOWEST_SHUTDOWN_PRIORITY, OnShutdown } from '@n8n/decorators';
 import { Container, Service } from '@n8n/di';
-import type { InferTelemetryProps, TelemetryEventDef } from '@n8n/telemetry';
+import type { InferTelemetryProps, TelemetryEventDef, TelemetryFlushReason } from '@n8n/telemetry';
 import { redactTelemetryProperties, TELEMETRY_EVENT } from '@n8n/telemetry';
 import type RudderStack from '@rudderstack/rudder-sdk-node';
 import type { AxiosRequestConfig } from 'axios';
@@ -153,7 +154,7 @@ export class Telemetry implements TelemetryTracker {
 
 	private internalApiInvocationsBuffer = newInternalApiInvocationsBuffer();
 
-	private readonly bufferFlushers: (() => void)[] = [];
+	private readonly bufferFlushers: TelemetryBufferFlusher[] = [];
 
 	/** Event names already reported by `warnAboutMissingUserId`, so each one is said once. */
 	private readonly eventsMissingUserId = new Set<string>();
@@ -256,17 +257,19 @@ export class Telemetry implements TelemetryTracker {
 
 	/**
 	 * Sends the events buffered in this process and empties the buffers. Does
-	 * nothing while diagnostics are off, because nothing buffers then.
+	 * nothing while diagnostics are off, because nothing buffers then. Each event
+	 * gets `flush_reason`, so the warehouse can tell scheduled rows from shutdown rows.
+	 * Only the shutdown step gives a reason other than `scheduled`.
 	 */
-	flushBuffers(): void {
+	flushBuffers(reason: TelemetryFlushReason = 'scheduled'): void {
 		if (!this.rudderStack) {
 			return;
 		}
 
-		this.flushWorkflowExecutionCounts();
-		for (const flush of this.bufferFlushers) flush();
-		this.flushPublicApiInvocations();
-		this.flushInternalApiInvocations();
+		this.flushWorkflowExecutionCounts(reason);
+		for (const flush of this.bufferFlushers) flush(reason);
+		this.flushPublicApiInvocations(reason);
+		this.flushInternalApiInvocations(reason);
 	}
 
 	/**
@@ -300,12 +303,13 @@ export class Telemetry implements TelemetryTracker {
 		this.track('pulse', pulsePacket);
 	}
 
-	private flushPublicApiInvocations() {
+	private flushPublicApiInvocations(reason: TelemetryFlushReason) {
 		for (const userId of Object.keys(this.publicApiInvocationsBuffer)) {
 			const entry = this.publicApiInvocationsBuffer[userId];
 			if (entry.total_calls > 0) {
 				this.track(TELEMETRY_EVENT.PUBLIC_API.PUBLIC_API_USAGE, {
 					user_id: userId,
+					flush_reason: reason,
 					total_calls: entry.total_calls,
 					first: entry.first.toISOString(),
 					endpoints: JSON.stringify(entry.endpoints),
@@ -319,7 +323,7 @@ export class Telemetry implements TelemetryTracker {
 		this.publicApiInvocationsBuffer = {};
 	}
 
-	private flushInternalApiInvocations() {
+	private flushInternalApiInvocations(reason: TelemetryFlushReason) {
 		const entry = this.internalApiInvocationsBuffer;
 		if (entry.total_calls === 0) {
 			this.internalApiInvocationsBuffer = newInternalApiInvocationsBuffer();
@@ -327,6 +331,7 @@ export class Telemetry implements TelemetryTracker {
 		}
 
 		this.track(TELEMETRY_EVENT.INTERNAL_API.INTERNAL_API_USAGE, {
+			flush_reason: reason,
 			total_calls: entry.total_calls,
 			first: entry.first.toISOString(),
 			routes: JSON.stringify([...entry.routeCalls.values()]),
@@ -336,7 +341,7 @@ export class Telemetry implements TelemetryTracker {
 		this.internalApiInvocationsBuffer = newInternalApiInvocationsBuffer();
 	}
 
-	private flushWorkflowExecutionCounts() {
+	private flushWorkflowExecutionCounts(reason: TelemetryFlushReason) {
 		const workflowIdsToReport = Object.keys(this.executionCountsBuffer).filter((workflowId) => {
 			const data = this.executionCountsBuffer[workflowId];
 			const sum =
@@ -360,6 +365,7 @@ export class Telemetry implements TelemetryTracker {
 
 			this.track('Workflow execution count', {
 				event_version: '3',
+				flush_reason: reason,
 				workflow_id: workflowId,
 				...counts,
 				trigger_counts: triggerCountRows,
@@ -527,7 +533,7 @@ export class Telemetry implements TelemetryTracker {
 		return this.rudderStack !== undefined;
 	}
 
-	addBufferFlusher(flusher: () => void): void {
+	addBufferFlusher(flusher: TelemetryBufferFlusher): void {
 		this.bufferFlushers.push(flusher);
 	}
 
@@ -538,7 +544,7 @@ export class Telemetry implements TelemetryTracker {
 
 	@OnShutdown(LOWEST_SHUTDOWN_PRIORITY)
 	async stopTracking(): Promise<void> {
-		this.flushBuffers();
+		this.flushBuffers('shutdown');
 		await Promise.all([this.postHog.stop(), this.flushQueueBeforeExit()]);
 	}
 

@@ -20,6 +20,16 @@ export const publicApiClientSchema = z
 	);
 export type PublicApiClient = z.infer<typeof publicApiClientSchema>;
 
+/** The triggers that make a process send its buffered usage counts. Add a value here for a new trigger. */
+const TELEMETRY_FLUSH_REASONS = ['scheduled', 'shutdown'] as const;
+export type TelemetryFlushReason = (typeof TELEMETRY_FLUSH_REASONS)[number];
+export const flushReasonSchema = z
+	.enum(TELEMETRY_FLUSH_REASONS)
+	.optional()
+	.describe(
+		"Why the process sent the buffered counts. 'scheduled' is the six-hourly flush. 'shutdown' is the flush when the process stops. Absent on rows sent before this field was added.",
+	);
+
 export const publicApiFields = z.object({
 	public_api: z.boolean().describe('Whether the request came through the public API'),
 	public_api_client: publicApiClientSchema.optional(),

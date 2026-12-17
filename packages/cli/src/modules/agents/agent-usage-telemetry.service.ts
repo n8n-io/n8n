@@ -1,6 +1,6 @@
 import { TelemetryProxy } from '@n8n/backend-services';
 import { Service } from '@n8n/di';
-import { TELEMETRY_EVENT } from '@n8n/telemetry';
+import { TELEMETRY_EVENT, type TelemetryFlushReason } from '@n8n/telemetry';
 
 import type {
 	AgentRunTelemetryType,
@@ -60,12 +60,12 @@ export class AgentUsageTelemetryService {
 	private agentSessionMetricsBuffer: IAgentSessionMetricsBuffer = {};
 
 	constructor(private readonly telemetry: TelemetryProxy) {
-		telemetry.addBufferFlusher(() => this.flush());
+		telemetry.addBufferFlusher((reason) => this.flush(reason));
 	}
 
-	flush(): void {
-		this.flushAgentExecutionCounts();
-		this.flushAgentSessionMetrics();
+	flush(reason: TelemetryFlushReason = 'scheduled'): void {
+		this.flushAgentExecutionCounts(reason);
+		this.flushAgentSessionMetrics(reason);
 	}
 
 	private getAgentExecutionCountsBufferKey(
@@ -76,7 +76,7 @@ export class AgentUsageTelemetryService {
 		return userId ? `${agentId}:${runType}:${userId}` : `${agentId}:${runType}`;
 	}
 
-	private flushAgentExecutionCounts() {
+	private flushAgentExecutionCounts(reason: TelemetryFlushReason) {
 		const keysToReport = Object.keys(this.agentExecutionCountsBuffer).filter((bufferKey) => {
 			const data = this.agentExecutionCountsBuffer[bufferKey];
 			return data.message_count + data.token_count + data.tool_call_count > 0;
@@ -89,6 +89,7 @@ export class AgentUsageTelemetryService {
 			const { agent_id, user_id, run_type, ...counts } = this.agentExecutionCountsBuffer[bufferKey];
 			this.telemetry.track(TELEMETRY_EVENT.AGENTS.AGENT_EXECUTION_COUNT, {
 				event_version: '3',
+				flush_reason: reason,
 				agent_id,
 				...(user_id ? { user_id } : {}),
 				run_type,
@@ -109,12 +110,13 @@ export class AgentUsageTelemetryService {
 		].join(':');
 	}
 
-	private flushAgentSessionMetrics() {
+	private flushAgentSessionMetrics(reason: TelemetryFlushReason) {
 		for (const bucket of Object.values(this.agentSessionMetricsBuffer)) {
 			if (Object.keys(bucket.sessions).length === 0) continue;
 
 			this.telemetry.track(TELEMETRY_EVENT.AGENTS.AGENT_SESSION_METRICS, {
 				event_version: '1',
+				flush_reason: reason,
 				agent_id: bucket.agent_id,
 				...(bucket.user_id ? { user_id: bucket.user_id } : {}),
 				...(bucket.agent_type ? { agent_type: bucket.agent_type } : {}),

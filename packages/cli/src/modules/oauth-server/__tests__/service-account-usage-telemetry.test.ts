@@ -222,6 +222,19 @@ describe('service account usage telemetry', () => {
 		}
 	});
 
+	it('sends the flush reason with each row', () => {
+		login('account-a', 'public-api');
+
+		telemetry.flushBuffers('shutdown');
+
+		const reasons = rudderStack.track.mock.calls
+			.map(([payload]) => payload)
+			.filter((payload) => payload.event === EVENT_NAME)
+			.map(({ properties }) => (properties as { flush_reason: string }).flush_reason);
+		expect(logger.warn).not.toHaveBeenCalled();
+		expect(reasons).toEqual(['shutdown']);
+	});
+
 	describe('event definition', () => {
 		it('accepts every surface that a login can have', () => {
 			for (const surface of SurfaceIdSchema.options) {
