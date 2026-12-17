@@ -17,7 +17,7 @@ const sources = computed(() =>
 );
 const groupLabel = computed(() => {
 	const count = sources.value.length;
-	if (count <= 2) return undefined;
+	if (count <= 2) return '';
 	return i18n.baseText('instanceAi.activitySummary.references', {
 		adjustToNumber: count,
 		interpolate: { count: String(count) },
