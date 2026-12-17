@@ -918,6 +918,24 @@ describe('NodeSettings', () => {
 			await waitFor(() => expect(calls).toEqual(['save at v1', 'save at v2']));
 		});
 
+		it('moves a deprecated node with pending edits in one save, as the server refuses the save before it', async () => {
+			const { findByTestId, workflowDocumentStore } = renderVersioned({
+				nodeTypes: [{ ...typeV1, deprecated: true }, typeV2],
+			});
+			const calls: string[] = [];
+			saveCurrentWorkflow.mockReset().mockImplementation(async () => {
+				const version = workflowDocumentStore.getNodeByName(httpNode.name)?.typeVersion;
+				calls.push(`save at v${version}`);
+				return await Promise.resolve(version !== 1);
+			});
+			Object.assign(useUIStore(), { stateIsDirty: true });
+
+			await fireEvent.click(await findByTestId('node-version-select'));
+
+			await waitFor(() => expect(calls).toEqual(['save at v2']));
+			expect(workflowDocumentStore.getNodeByName(httpNode.name)?.typeVersion).toBe(2);
+		});
+
 		it('disables the picker while the save runs', async () => {
 			let finishSave: (saved: boolean) => void = () => {};
 			saveCurrentWorkflow

@@ -56,12 +56,12 @@ export function usePolicyViolationToast() {
 		const matcher = subjectType ? NODE_MATCHER[subjectType] : undefined;
 		if (subject === undefined || !matcher) return [];
 
+		const nodes = useWorkflowDocumentStore(documentId).allNodes.filter(matcher(subject));
+		if (kind !== POLICY_VIOLATION_KIND.nodeTypeDeprecated) return nodes.map((node) => node.id);
 		// Nodes of the same type on a supported version are fine, so the jump skips them.
-		const onlyDeprecated = kind === POLICY_VIOLATION_KIND.nodeTypeDeprecated;
-		return useWorkflowDocumentStore(documentId)
-			.allNodes.filter(matcher(subject))
-			.filter((node) => !onlyDeprecated || nodeTypesStore.isNodeDeprecated(node))
-			.map((node) => node.id);
+		// Node types loaded before the deprecation mark no node, so the jump then keeps them all.
+		const deprecated = nodes.filter((node) => nodeTypesStore.isNodeDeprecated(node));
+		return (deprecated.length > 0 ? deprecated : nodes).map((node) => node.id);
 	}
 
 	function showPolicyViolationToast(

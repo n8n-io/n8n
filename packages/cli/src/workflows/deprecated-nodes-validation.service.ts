@@ -186,8 +186,12 @@ export class DeprecatedNodesValidationService {
 				baseType.description.defaultVersion,
 			);
 			return latest !== undefined && latest > typeVersion;
-		} catch {
+		} catch (error) {
 			// A failed lookup only costs the version wording: the save is refused either way.
+			this.logger.debug('Could not look up the supported versions of a deprecated node', {
+				nodeType,
+				error,
+			});
 			return false;
 		}
 	}

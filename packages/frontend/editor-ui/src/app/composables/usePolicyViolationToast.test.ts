@@ -302,7 +302,10 @@ describe('usePolicyViolationToast', () => {
 			subjectType: 'nodeType',
 		};
 
-		function showOnSlackNodesOnTwoVersions(violation = deprecatedVersionViolation) {
+		function showOnSlackNodesOnTwoVersions(
+			violation = deprecatedVersionViolation,
+			{ markedDeprecated = true } = {},
+		) {
 			const workflow = createTestWorkflow({
 				id: 'w1',
 				nodes: [
@@ -317,7 +320,7 @@ describe('usePolicyViolationToast', () => {
 					name: SLACK_NODE_TYPE,
 					displayName: 'Slack',
 					version: 1,
-					deprecated: true,
+					deprecated: markedDeprecated,
 				}),
 				mockNodeTypeDescription({ name: SLACK_NODE_TYPE, displayName: 'Slack', version: 2 }),
 			]);
@@ -367,6 +370,23 @@ describe('usePolicyViolationToast', () => {
 
 			expect(emitSpy).toHaveBeenCalledWith('nodes:select', {
 				ids: ['slack-v1'],
+				panIntoView: true,
+			});
+
+			emitSpy.mockRestore();
+		});
+
+		it('jumps to every node of the type when the loaded node types mark none as deprecated', async () => {
+			versionPickerFlag.enabled = true;
+			const emitSpy = vi.spyOn(canvasEventBus, 'emit');
+
+			const { getByTestId } = showOnSlackNodesOnTwoVersions(deprecatedVersionViolation, {
+				markedDeprecated: false,
+			});
+			await userEvent.click(getByTestId('policy-violation-jump'));
+
+			expect(emitSpy).toHaveBeenCalledWith('nodes:select', {
+				ids: ['slack-v1', 'slack-v2'],
 				panIntoView: true,
 			});
 

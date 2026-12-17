@@ -290,5 +290,20 @@ describe('NodeVersionPicker', () => {
 			await userEvent.click(within(dialog).getByRole('button', { name: 'Update' }));
 			expect(emitted('update')).toEqual([[2]]);
 		});
+
+		it('keeps the no-undo text when the version changes while the dialog is open', async () => {
+			const { rerender } = renderComponent({
+				props: { currentVersion: 1, latest: 2, versions: [2, 1], deprecated: [1] },
+			});
+
+			await pick('2');
+			const dialog = await screen.findByRole('dialog');
+			await rerender({ currentVersion: 2 });
+
+			expect(dialog).toHaveTextContent(
+				"You can't undo this update, because the current version is deprecated.",
+			);
+			expect(dialog).not.toHaveTextContent(UNDO_TEXT);
+		});
 	});
 });

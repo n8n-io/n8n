@@ -36,6 +36,8 @@ const i18n = useI18n();
 
 // Stays set after the dialog closes, so the title keeps the version during the close animation.
 const pendingVersion = ref<number>();
+// Set at select time too: the version changes while the dialog closes.
+const pendingNoUndo = ref(false);
 const isConfirmOpen = ref(false);
 
 const label = computed(() =>
@@ -88,6 +90,7 @@ const items = computed(() => {
 function onSelect(version: SelectValue | undefined) {
 	if (typeof version !== 'number' || version === props.currentVersion) return;
 	pendingVersion.value = version;
+	pendingNoUndo.value = isCurrentDeprecated.value;
 	isConfirmOpen.value = true;
 }
 
@@ -180,7 +183,7 @@ function onOpenChange(open: boolean) {
 				<N8nDialogDescription as-child>
 					<div :class="$style.dialogText">
 						<p>{{ i18n.baseText('nodeSettings.versionPicker.confirm.carryOver') }}</p>
-						<p v-if="isCurrentDeprecated">
+						<p v-if="pendingNoUndo">
 							{{ i18n.baseText('nodeSettings.versionPicker.confirm.noUndo') }}
 						</p>
 						<p v-else>{{ i18n.baseText('nodeSettings.versionPicker.confirm.undo') }}</p>

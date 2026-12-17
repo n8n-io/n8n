@@ -281,7 +281,7 @@ const versionChoices = computed(() => {
 		(version) => nodeTypesStore.getNodeType(type, version)?.hidden === true,
 		(version) => nodeTypesStore.isNodeDeprecated({ type, typeVersion: version }),
 		typeVersion,
-		// The server reads the base description. The newest version copies it in every node that ships today.
+		// The server reads the base description. Where the newest version leaves it out, the result is the same while the default is the highest version.
 		nodeTypesStore.getNodeType(type)?.defaultVersion,
 	);
 });
@@ -902,7 +902,14 @@ const applyNodeVersion = async (targetVersion: number) => {
 	isSavingVersion.value = true;
 	try {
 		// Save pending edits first, so the version history holds the state from before the change.
-		if (uiStore.stateIsDirty && !(await workflowSaving.saveCurrentWorkflow())) return;
+		// The server refuses a save that still holds the deprecated version, so that move saves once.
+		if (
+			uiStore.stateIsDirty &&
+			!isDeprecated.value &&
+			!(await workflowSaving.saveCurrentWorkflow())
+		) {
+			return;
+		}
 		// The user may have opened another node while the save ran.
 		if (node.value?.id !== nodeId || !setNodeVersion(targetVersion)) return;
 		// Save again, so the version change is its own history entry.

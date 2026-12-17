@@ -36,6 +36,13 @@ describe('DeprecatedNodesValidationService', () => {
 			}
 			return nodeTypeFor(type, false);
 		});
+		// Real shapes, so the version lookup runs instead of failing in the catch.
+		nodeTypes.resolveBaseName.mockImplementation((type) => ({
+			baseName: type,
+			isSyntheticTool: false,
+		}));
+		nodeTypes.getByName.mockImplementation((type) => nodeTypes.getByNameAndVersion(type));
+		nodeTypes.getSupportedVersions.mockReturnValue([1]);
 
 		validator = new DeprecatedNodesValidationService(logger, nodesConfig, nodeTypes);
 	});
@@ -321,9 +328,13 @@ describe('DeprecatedNodesValidationService', () => {
 				return nodeTypeFor(type, false);
 			});
 
+			nodeTypes.getSupportedVersions.mockReturnValue([1, 2]);
+
 			const before = makeNode({ id: 'a', type: 'n8n-nodes-base.myNode', typeVersion: 2 });
 			const after = { ...before, typeVersion: 1 };
-			expect(() => validator.validateOnUpdate([after], [before])).toThrow(/Cannot use/);
+			expect(() => validator.validateOnUpdate([after], [before])).toThrow(
+				/Version 1 of the .* node is deprecated/,
+			);
 		});
 
 		it('allows migrating a deprecated typeVersion forward, including parameter changes', () => {
