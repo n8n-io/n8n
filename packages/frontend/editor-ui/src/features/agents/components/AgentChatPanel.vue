@@ -51,6 +51,8 @@ import {
 	acceptedMimeTypesFromCapabilities,
 	AGENT_CHAT_DATA_ATTACHMENT_ACCEPT,
 	AI_GATEWAY_MANAGED_TAG,
+	agentUserActionSuspendSchema,
+	type AgentBackgroundJobDto,
 } from '@n8n/api-types';
 import LowBalanceChatCard from '@/experiments/gatewayCreditsTopUpNudges/components/LowBalanceChatCard.vue';
 import { useLowBalanceChatNudge } from '@/experiments/gatewayCreditsTopUpNudges/composables/useLowBalanceChatNudge';
@@ -664,8 +666,20 @@ const {
 	focusInput,
 });
 
+/**
+ * The user took control of the job's browser without a request. The job waits for them to give
+ * it back, but nothing asks them for anything, so it shows as running.
+ */
+function isUserTakeover(job: Pick<AgentBackgroundJobDto, 'status' | 'userAction'>): boolean {
+	return (
+		job.status === 'suspended' &&
+		agentUserActionSuspendSchema.safeParse(job.userAction?.suspendPayload).data?.requestedBy ===
+			'user'
+	);
+}
 const backgroundRunningCount = computed(
-	() => backgroundJobs.value.filter((job) => job.status === 'running').length,
+	() =>
+		backgroundJobs.value.filter((job) => job.status === 'running' || isUserTakeover(job)).length,
 );
 const backgroundInProgress = computed(
 	() => backgroundRunningCount.value > 0 || backgroundStoppingIds.value.size > 0,
@@ -680,7 +694,13 @@ const backgroundTitle = computed(() => {
 		});
 	}
 
-	if (backgroundJobs.value.some((job) => job.status === 'suspended')) {
+	const suspended = backgroundJobs.value.filter(
+		(job) => job.status === 'suspended' && !isUserTakeover(job),
+	);
+	if (suspended.some((job) => job.userAction)) {
+		return locale.baseText('agents.chat.backgroundTasks.status.waitingForYou');
+	}
+	if (suspended.length > 0) {
 		return locale.baseText('agents.chat.backgroundTasks.status.suspended');
 	}
 
@@ -728,6 +748,10 @@ const backgroundJobStatuses = computed(() => ({
 	suspended: {
 		icon: 'circle-pause',
 		label: locale.baseText('agents.chat.backgroundTasks.status.suspended'),
+	},
+	waitingForYou: {
+		icon: 'circle-pause',
+		label: locale.baseText('agents.chat.backgroundTasks.status.waitingForYou'),
 	},
 }));
 
@@ -818,6 +842,9 @@ const backgroundJobRows = computed(() =>
 		else if (stopped) indicator = backgroundJobStatuses.value.paused;
 		else if (job.kind === 'workflow' && job.status === 'running')
 			indicator = backgroundJobStatuses.value.waiting;
+		else if (isUserTakeover(job)) indicator = backgroundJobStatuses.value.running;
+		else if (job.status === 'suspended' && job.userAction)
+			indicator = backgroundJobStatuses.value.waitingForYou;
 		return {
 			...job,
 			stopping,
