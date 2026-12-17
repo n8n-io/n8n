@@ -45,7 +45,7 @@ import {
 	N8nButton,
 	N8nCallout,
 	N8nCheckbox,
-	N8nCombobox2,
+	N8nCombobox,
 	N8nEnterpriseReadinessBadge,
 	N8nIcon,
 	N8nInput,
@@ -1602,7 +1602,7 @@ onMounted(async () => {
 						size="small"
 						color="text-base"
 					/>
-					<N8nCombobox2
+					<N8nCombobox
 						:model-value="filters.agentId || undefined"
 						size="medium"
 						clearable
@@ -1622,7 +1622,7 @@ onMounted(async () => {
 						size="small"
 						color="text-base"
 					/>
-					<N8nCombobox2
+					<N8nCombobox
 						:model-value="filters.createdById || undefined"
 						size="medium"
 						clearable
@@ -1639,7 +1639,7 @@ onMounted(async () => {
 						size="small"
 						color="text-base"
 					/>
-					<N8nCombobox2
+					<N8nCombobox
 						:model-value="filters.sourceIds"
 						size="medium"
 						multiple

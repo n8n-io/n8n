@@ -14,7 +14,7 @@ import {
 	N8nDialogBody,
 	N8nDialogFooter,
 	N8nFormInput,
-	N8nCombobox2,
+	N8nCombobox,
 	N8nInputLabel,
 	N8nText,
 	type IconOrEmoji,
@@ -379,7 +379,7 @@ watch(
 					:label="i18n.baseText('settings.context.collections.modal.project.label')"
 					color="text-dark"
 				>
-					<N8nCombobox2
+					<N8nCombobox
 						v-model="form.projectId"
 						:items="projectItems"
 						size="large"
