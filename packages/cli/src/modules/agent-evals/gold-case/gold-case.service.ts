@@ -1,5 +1,6 @@
 import type { GoldCaseRecord, GoldCaseState } from '@n8n/api-types';
-import type { User, UserRepository } from '@n8n/db';
+import { UserRepository } from '@n8n/db';
+import type { User } from '@n8n/db';
 import { Service } from '@n8n/di';
 import { BadRequestError, ConflictError, NotFoundError } from '@n8n/errors';
 import { truncate } from '@n8n/utils/string/truncate';
@@ -110,13 +111,17 @@ export class GoldCaseService {
 
 	/** Replaces the goal of a gold case. The user edits the goal that n8n found. */
 	async setGoal(
-		_user: User,
+		user: User,
 		projectId: string,
 		agentId: string,
 		threadId: string,
 		goal: string,
 	): Promise<{ goal: string }> {
 		await assertAgentInProject(this.agents, projectId, agentId);
+		const readable = await this.readableSessions.of(user.id, projectId, agentId, [threadId]);
+		if (!readable.has(threadId)) {
+			throw new NotFoundError(`Gold case for session "${threadId}" not found`);
+		}
 		if (!(await this.repository.updateGoal(agentId, threadId, goal))) {
 			throw new NotFoundError(`Gold case for session "${threadId}" not found`);
 		}

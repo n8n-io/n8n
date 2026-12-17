@@ -1,5 +1,5 @@
 import { Person, type User, type UserRepository } from '@n8n/db';
-import { BadRequestError, NotFoundError } from '@n8n/errors';
+import { NotFoundError } from '@n8n/errors';
 import { mock } from 'vitest-mock-extended';
 
 import type { AgentPublishHistoryRepository } from '@/modules/agents/repositories/agent-publish-history.repository';
@@ -181,7 +181,7 @@ describe('QualityDecisionService', () => {
 					comparisonId: COMPARISON_ID,
 					modelKey: BASELINE,
 				}),
-			).rejects.toThrow(new BadRequestError('The model is not a candidate of this comparison.'));
+			).rejects.toThrow('The model is not a candidate of this comparison.');
 			expect(dismissals.upsert).not.toHaveBeenCalled();
 		});
 
