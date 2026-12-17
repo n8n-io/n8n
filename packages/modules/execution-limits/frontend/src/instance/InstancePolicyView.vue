@@ -14,6 +14,7 @@ import { computed, onMounted, ref } from 'vue';
 import { useRouter } from 'vue-router';
 
 import LimitPolicyForm from '../components/LimitPolicyForm.vue';
+import { useExecutionLimitsAccess } from '../composables/useExecutionLimitsAccess';
 import { EXECUTION_LIMITS_VIEW } from '../execution-limits.constants';
 import InstancePolicyBadge from './InstancePolicyBadge.vue';
 import { useInstanceLimitStore } from './instance-limit.store';
@@ -24,6 +25,7 @@ const toast = useToast();
 const store = useInstanceLimitStore();
 const settingsStore = useSettingsStore();
 const documentTitle = useDocumentTitle({ releaseChannel: settingsStore.settings.releaseChannel });
+const { canUpdateExecutionLimits } = useExecutionLimitsAccess();
 
 const formKey = ref(0);
 const isRemoveOpen = ref(false);
@@ -102,7 +104,7 @@ onMounted(async () => {
 				</template>
 			</N8nSettingsPageHeader>
 			<N8nButton
-				v-if="hasSavedLimit"
+				v-if="hasSavedLimit && canUpdateExecutionLimits"
 				variant="outline"
 				size="medium"
 				icon="trash-2"
@@ -116,6 +118,7 @@ onMounted(async () => {
 			:key="formKey"
 			:value="store.instanceLimit"
 			:submit="saveInstanceLimit"
+			:disabled="!canUpdateExecutionLimits"
 		/>
 		<N8nAlertDialog
 			:open="isRemoveOpen"
