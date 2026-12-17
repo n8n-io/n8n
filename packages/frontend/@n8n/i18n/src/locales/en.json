@@ -8298,6 +8298,8 @@
 	"instanceAi.onboarding.search.nativeValue": "Model provider",
 	"instanceAi.onboarding.search.nativeDescription": "The Assistant uses your model credential to search without asking for approval for each query. Your provider may charge for searches.",
 	"instanceAi.onboarding.search.nativeSuccess": "Your model provider supports web search",
+	"instanceAi.onboarding.search.permissionEnv": "Web search is off. Set webSearch=always_allow in N8N_INSTANCE_AI_PERMISSIONS and restart n8n to enable it.",
+	"instanceAi.onboarding.search.permissionRequired": "Web search is off. In Assistant settings, set “Search the web” to “Allow” under Web.",
 	"instanceAi.onboarding.search.unavailable": "Web search is unavailable with this model. Choose another model or search provider.",
 	"instanceAi.onboarding.search.disable": "Disable web search",
 	"instanceAi.onboarding.search.searxngDescription": "Free, open-source search you host yourself. No API key required.",

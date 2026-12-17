@@ -62,9 +62,9 @@ const sandboxValue = computed(() => {
 const searchValue = computed(() => {
 	if (configuration.searchState.value === 'notset') return notSet.value;
 	if (configuration.searchState.value === 'native') {
-		return store.settings?.searchNativeAvailable
-			? i18n.baseText('instanceAi.onboarding.search.nativeValue')
-			: i18n.baseText('instanceAi.onboarding.search.unavailable');
+		return i18n.baseText(
+			configuration.nativeSearchWarning.value ?? 'instanceAi.onboarding.search.nativeValue',
+		);
 	}
 	if (configuration.searchState.value === 'disabled') {
 		return i18n.baseText('instanceAi.onboarding.disabled');

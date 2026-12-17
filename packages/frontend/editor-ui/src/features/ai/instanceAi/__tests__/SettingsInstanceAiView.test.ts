@@ -1208,6 +1208,31 @@ describe('SettingsInstanceAiView', () => {
 			},
 		);
 
+		it.each([
+			[false, 'permissionRequired'],
+			[true, 'permissionEnv'],
+		] as const)('explains why native search is off (permission managed: %s)', (managed, key) => {
+			store.$patch({
+				settings: {
+					searchEnvConfigured: true,
+					searchNative: true,
+					searchNativeAvailable: true,
+					permissions: { webSearch: 'require_approval' },
+					envManaged: {
+						model: { provider: false, apiKey: false, baseUrl: false, model: false },
+						sandbox: { provider: false, serviceUrl: false, apiKey: false },
+						search: { provider: true, apiKey: false, url: false },
+						permissions: managed ? ['webSearch'] : [],
+					},
+				},
+			});
+			vi.mocked(fetchSettings).mockResolvedValue(store.settings!);
+			const { getByTestId } = renderComponent();
+			expect(getByTestId('n8n-agent-search-row')).toHaveTextContent(
+				`instanceAi.onboarding.search.${key}`,
+			);
+		});
+
 		it('fetches credential types on mount so deep links can render connection fields', () => {
 			renderComponent();
 

@@ -261,6 +261,29 @@ describe('InstanceAiSettingsService', () => {
 			},
 		);
 
+		it('uses the native default after an unrelated permission edit before setup', async () => {
+			await service.updateAdminSettings({ permissions: { fetchUrl: 'blocked' } });
+			expect(service.getPermissions().webSearch).toBe('require_approval');
+			globalConfig.instanceAi.searchProvider = 'native';
+			service = createService();
+			await service.loadFromDb();
+			expect(await service.isNativeSearchEnabled()).toBe(true);
+			expect(logger.warn).not.toHaveBeenCalledWith(expect.stringContaining('Native web search'));
+		});
+
+		it.each(['require_approval', 'blocked'] as const)(
+			'warns at startup when a saved %s permission prevents native search',
+			async (webSearch) => {
+				await service.updateAdminSettings({ permissions: { webSearch } });
+				globalConfig.instanceAi.searchProvider = 'native';
+				await service.loadFromDb();
+				expect(await service.isNativeSearchEnabled()).toBe(false);
+				expect(logger.warn).toHaveBeenCalledWith(
+					expect.stringContaining(`Native web search is off because webSearch=${webSearch}`),
+				);
+			},
+		);
+
 		it('rejects opt-in instead of changing the approval setting', async () => {
 			await expect(service.updateAdminSettings({ searchNative: true })).rejects.toThrow(
 				'Always allow',
@@ -2302,13 +2325,13 @@ describe('InstanceAiSettingsService', () => {
 			});
 		});
 
-		it('saves the full permission set when one permission changes', async () => {
+		it('preserves the executeNode default without saving the web search default', async () => {
 			await service.updateAdminSettings({ permissions: { runWorkflow: 'blocked' } });
 			await service.loadFromDb();
 
-			expect(jsonParse(persistedSettingsValue ?? '{}')).toMatchObject({
-				permissions: { ...DEFAULT_INSTANCE_AI_PERMISSIONS, runWorkflow: 'blocked' },
-			});
+			const saved = jsonParse(persistedSettingsValue ?? '{}');
+			expect(saved).toMatchObject({ permissions: { runWorkflow: 'blocked' } });
+			expect(saved).not.toHaveProperty('permissions.webSearch');
 			expect((await service.getAdminSettings()).permissions.executeNode).toBe(
 				DEFAULT_INSTANCE_AI_PERMISSIONS.executeNode,
 			);
@@ -2348,7 +2371,7 @@ describe('InstanceAiSettingsService', () => {
 			expect(service.isMcpAccessEnabled()).toBe(false);
 			expect(jsonParse(persistedSettingsValue ?? '{}')).toEqual({
 				mcpAccessEnabled: false,
-				permissions: { ...DEFAULT_INSTANCE_AI_PERMISSIONS, createWorkflow: 'always_allow' },
+				permissions: expect.objectContaining({ createWorkflow: 'always_allow' }),
 				modelName: null,
 			});
 		});
