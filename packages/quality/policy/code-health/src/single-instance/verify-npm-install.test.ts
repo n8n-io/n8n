@@ -36,9 +36,10 @@ describe('expectedNpmDuplicateReason', () => {
 					attributedCopy('@microsoft/agents-hosting', '3.25.75'),
 					attributedCopy('@modelcontextprotocol/core', '^4.2.0'),
 					attributedCopy('@modelcontextprotocol/server', '^4.2.0'),
+					attributedCopy('@vercel/cli-config', '^4.6.6'),
 				],
 			}),
-		).toContain('MCP v2 requires Zod 4');
+		).toContain('@vercel/cli-config require Zod 4');
 	});
 
 	it('rejects form-data duplicates even from the previously allowed origins', () => {
