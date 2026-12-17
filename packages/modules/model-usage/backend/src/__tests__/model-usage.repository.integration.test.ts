@@ -503,6 +503,15 @@ describe('ModelUsageRepository', () => {
 				]);
 			});
 
+			it('keeps groups that tie in the order of their keys', async () => {
+				await repository.insertIgnoringDuplicates(
+					['c', 'a', 'b'].map((workflowId) => row({ finishedAt: at('01T10:00:00'), workflowId })),
+					{},
+				);
+
+				expect((await top('workflow')).map(({ key }) => key)).toEqual(['a', 'b']);
+			});
+
 			it('ranks users by who pays, with their email', async () => {
 				const runner = await createUser('runner');
 				const publisher = await createUser('publisher');

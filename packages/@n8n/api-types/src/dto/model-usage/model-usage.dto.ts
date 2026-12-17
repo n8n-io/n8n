@@ -36,7 +36,10 @@ export class ModelUsageRangeQueryDto extends Z.class(rangeShape) {}
 export class ModelUsageCallsQueryDto extends Z.class({
 	...rangeShape,
 	...paginationSchema,
-	take: createTakeValidator(100, false, 25),
+	// At least 1: a query with a limit of 0 has no limit at all, and would read every call.
+	take: createTakeValidator(100, false, 25).refine((take) => take >= 1, {
+		message: 'Param `take` must be at least 1',
+	}),
 	sortBy: z.enum(MODEL_USAGE_CALL_SORT_KEYS).default('finishedAt'),
 	sortOrder: z.enum(['asc', 'desc']).default('desc'),
 }) {}

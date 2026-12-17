@@ -390,6 +390,8 @@ export class ModelUsageRepository {
 			// TypeORM does not quote a plain alias in ORDER BY, and Postgres would lowercase it.
 			.orderBy(manager.connection.driver.escape('costUsd'), 'DESC')
 			.addOrderBy(manager.connection.driver.escape('calls'), 'DESC')
+			// A stable order, so groups that tie keep their place from one request to the next.
+			.addOrderBy(key, 'ASC')
 			.limit(limit)
 			.getRawMany<Record<string, unknown>>();
 		return rows.map((raw) => ({

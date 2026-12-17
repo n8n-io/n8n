@@ -395,7 +395,7 @@ export type FrontendModuleSettings = {
 	'model-usage'?: {
 		/** Whether n8n records the AI model calls of this instance. */
 		enabled: boolean;
-		/** How many days n8n keeps the recorded calls. A read range cannot start earlier. */
+		/** How many days n8n keeps the recorded calls. A read range can be at most this long. */
 		retentionDays: number;
 	};
 

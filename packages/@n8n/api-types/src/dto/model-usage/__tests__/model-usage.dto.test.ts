@@ -40,6 +40,10 @@ describe('ModelUsageCallsQueryDto', () => {
 		).toMatchObject({ skip: 50, take: 100, sortBy: 'estimatedCostUsd', sortOrder: 'asc' });
 	});
 
+	test('rejects a page of 0 calls, which would read every call of the range', () => {
+		expect(ModelUsageCallsQueryDto.safeParse({ ...range, take: '0' }).success).toBe(false);
+	});
+
 	test('rejects a sort key that is not offered', () => {
 		expect(ModelUsageCallsQueryDto.safeParse({ ...range, sortBy: 'userEmail' }).success).toBe(
 			false,
