@@ -369,15 +369,16 @@ function onSandboxEgressToggle(enabled: boolean) {
 									i18n.baseText('agents.builder.advanced.reasoningEffort.label')
 								}}</N8nText>
 							</div>
-							<N8nSelect2
-								:model-value="reasoningLevel"
-								:items="reasoningLevelItems"
-								size="medium"
-								:disabled="props.disabled || isReasoningUnavailable"
-								:class="shared.settingControlShort"
-								data-testid="agent-reasoning-effort-select"
-								@update:model-value="onReasoningLevelChange"
-							/>
+							<div :class="shared.settingControlShort">
+								<N8nSelect2
+									:model-value="reasoningLevel"
+									:items="reasoningLevelItems"
+									size="medium"
+									:disabled="props.disabled || isReasoningUnavailable"
+									data-testid="agent-reasoning-effort-select"
+									@update:model-value="onReasoningLevelChange"
+								/>
+							</div>
 						</div>
 					</div>
 				</div>
@@ -435,15 +436,16 @@ function onSandboxEgressToggle(enabled: boolean) {
 									i18n.baseText('agents.builder.advanced.promptCachingTtl.label')
 								}}</N8nText>
 							</div>
-							<N8nSelect2
-								:model-value="anthropicTtl"
-								:items="anthropicTtlItems"
-								size="medium"
-								:disabled="props.disabled"
-								:class="shared.settingControlShort"
-								data-testid="agent-prompt-caching-ttl-select"
-								@update:model-value="onAnthropicTtlChange"
-							/>
+							<div :class="shared.settingControlShort">
+								<N8nSelect2
+									:model-value="anthropicTtl"
+									:items="anthropicTtlItems"
+									size="medium"
+									:disabled="props.disabled"
+									data-testid="agent-prompt-caching-ttl-select"
+									@update:model-value="onAnthropicTtlChange"
+								/>
+							</div>
 						</div>
 					</div>
 				</div>
