@@ -1,0 +1,145 @@
+<script lang="ts" setup>
+import { computed } from 'vue';
+import dateformat from 'dateformat';
+import type { ServiceAccountResponse } from '@n8n/api-types';
+import { N8nBadge, N8nIcon, N8nText } from '@n8n/design-system';
+import { N8nDataTableServer } from '@n8n/design-system/legacy';
+import type { TableHeader, TableOptions } from '@n8n/design-system/legacy';
+import { useI18n } from '@n8n/i18n';
+import TimeAgo from '@/app/components/TimeAgo.vue';
+import { useServiceAccountRoles } from '@/features/settings/users/composables/useServiceAccountRoles';
+
+const props = defineProps<{
+	items: ServiceAccountResponse[];
+	count: number;
+	loading?: boolean;
+}>();
+
+const emit = defineEmits<{
+	'update:options': [payload: TableOptions];
+}>();
+
+const tableOptions = defineModel<TableOptions>('tableOptions', {
+	default: () => ({ page: 0, itemsPerPage: 10, sortBy: [] }),
+});
+
+const i18n = useI18n();
+const { roleLabel } = useServiceAccountRoles();
+
+// The list API pages but does not sort, so no column sorts.
+const headers = computed<Array<TableHeader<ServiceAccountResponse>>>(() => [
+	{
+		title: i18n.baseText('settings.serviceAccounts.table.name'),
+		key: 'name',
+		width: 380,
+		disableSort: true,
+	},
+	{
+		title: i18n.baseText('settings.serviceAccounts.table.role'),
+		key: 'role',
+		width: 160,
+		disableSort: true,
+	},
+	{
+		title: i18n.baseText('settings.serviceAccounts.table.lastUsed'),
+		key: 'lastUsedAt',
+		width: 160,
+		disableSort: true,
+	},
+	{
+		title: i18n.baseText('settings.serviceAccounts.table.created'),
+		key: 'createdAt',
+		width: 140,
+		disableSort: true,
+	},
+]);
+</script>
+
+<template>
+	<N8nDataTableServer
+		v-model:page="tableOptions.page"
+		v-model:items-per-page="tableOptions.itemsPerPage"
+		:sort-by="tableOptions.sortBy"
+		:headers="headers"
+		:items="props.items"
+		:items-length="props.count"
+		:loading="props.loading"
+		data-test-id="service-accounts-table"
+		@update:options="emit('update:options', $event)"
+	>
+		<template #[`item.name`]="{ item }">
+			<div :class="$style.account">
+				<span :class="$style.avatar" aria-hidden="true">
+					<N8nIcon icon="key-round" color="text-base" />
+				</span>
+				<div :class="$style.name">
+					<div :class="$style.title">
+						<N8nText color="text-dark" data-test-id="service-account-name">{{ item.name }}</N8nText>
+						<N8nBadge
+							v-if="item.disabled"
+							variant="outline"
+							size="small"
+							data-test-id="service-account-disabled"
+						>
+							{{ i18n.baseText('settings.serviceAccounts.status.disabled') }}
+						</N8nBadge>
+					</div>
+					<N8nText v-if="item.description" step="xs" color="text-light" :class="$style.ellipsis">{{
+						item.description
+					}}</N8nText>
+				</div>
+			</div>
+		</template>
+		<template #[`item.role`]="{ item }">
+			<N8nText color="text-dark">{{ roleLabel(item.role) }}</N8nText>
+		</template>
+		<template #[`item.lastUsedAt`]="{ item }">
+			<N8nText color="text-dark" data-test-id="service-account-last-used">
+				<TimeAgo v-if="item.lastUsedAt" :date="item.lastUsedAt" capitalize />
+				<template v-else>{{ i18n.baseText('settings.serviceAccounts.lastUsed.never') }}</template>
+			</N8nText>
+		</template>
+		<template #[`item.createdAt`]="{ item }">
+			<N8nText color="text-dark">{{ dateformat(item.createdAt, 'd mmm yyyy') }}</N8nText>
+		</template>
+	</N8nDataTableServer>
+</template>
+
+<style lang="scss" module>
+@use '@n8n/design-system/css/mixins/utils';
+
+.account {
+	display: flex;
+	align-items: center;
+	gap: var(--spacing--sm);
+	min-width: 0;
+}
+
+.avatar {
+	display: flex;
+	flex-shrink: 0;
+	align-items: center;
+	justify-content: center;
+	width: var(--spacing--xl);
+	height: var(--spacing--xl);
+	border: var(--border);
+	border-radius: 50%;
+}
+
+.name {
+	display: flex;
+	flex-direction: column;
+	gap: var(--spacing--5xs);
+	min-width: 0;
+}
+
+.title {
+	display: flex;
+	align-items: center;
+	gap: var(--spacing--2xs);
+}
+
+.ellipsis {
+	@include utils.utils-ellipsis;
+}
+</style>
