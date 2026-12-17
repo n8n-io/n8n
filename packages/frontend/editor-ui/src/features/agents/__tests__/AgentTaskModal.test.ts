@@ -159,11 +159,20 @@ const stubs = {
 		template:
 			'<textarea v-bind="$attrs" :value="modelValue" :data-show-toolbar="showToolbar" @input="$emit(\'update:modelValue\', $event.target.value)" />',
 	},
+	// N8nSelect2 and N8nCombobox take their choices from `items`, not from a
+	// slot. A select with no options ignores `fireEvent.update`, so the stub
+	// renders one option per item.
 	Select: {
-		props: ['modelValue'],
+		props: ['modelValue', 'items', 'size'],
 		emits: ['update:modelValue'],
 		template:
-			'<select v-bind="$attrs" :value="modelValue" @change="$emit(\'update:modelValue\', $event.target.value)"><slot /></select>',
+			'<select v-bind="$attrs" :value="modelValue" @change="$emit(\'update:modelValue\', $event.target.value)"><option v-for="item in items || []" :key="String(item.value)" :value="item.value">{{ item.label }}</option></select>',
+	},
+	Combobox: {
+		props: ['modelValue', 'items'],
+		emits: ['update:modelValue'],
+		template:
+			'<select v-bind="$attrs" :value="modelValue" @change="$emit(\'update:modelValue\', $event.target.value)"><option v-for="item in items || []" :key="String(item.value)" :value="item.value">{{ item.label }}</option></select>',
 	},
 	Option: { props: ['value', 'label'], template: '<option :value="value">{{ label }}</option>' },
 };
@@ -521,7 +530,7 @@ describe('AgentTaskModal', () => {
 			});
 
 			// Let the awaited timezone list land and re-render its options, so the
-			// stubbed <select> can actually take the value below. Fake timers rule out
+			// stubbed select can actually take the value below. Fake timers rule out
 			// `waitFor`, but the load is pure microtasks.
 			await Promise.resolve();
 			await nextTick();
