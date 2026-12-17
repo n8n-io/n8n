@@ -400,6 +400,11 @@ interface PreparedConnection {
 	 * `null` creates one. When it is missing, the assigned connection is the target.
 	 */
 	targetId?: string | null;
+	/**
+	 * The redacted fields came from the assigned credential, which was read without
+	 * the credential policy. A named connection is read through the policy.
+	 */
+	restoredFromAssigned: boolean;
 	expectedCredentialId: string | null;
 	expectedCredentialName?: string;
 	expectedCredentialType?: string;
@@ -1285,6 +1290,7 @@ export class InstanceAiSettingsService {
 		return {
 			event: existing ? 'update' : 'create',
 			targetId: target.targetId,
+			restoredFromAssigned: existing !== null && target.targetId === undefined,
 			expectedCredentialId: current?.id ?? null,
 			expectedCredentialName: current?.name,
 			expectedCredentialType: current?.type,
@@ -1450,12 +1456,12 @@ export class InstanceAiSettingsService {
 		prepared: PreparedConnection | undefined,
 	): Promise<InstanceAiConnectionUpdate> {
 		if (!prepared) throw new UnexpectedError('Prepared provider connection is missing');
-		// Verification sends the restored secret out; a named target was judged when it was read.
-		const { id, type } = prepared.credential;
-		if (id && prepared.event === 'update' && prepared.targetId === undefined) {
+		const { id, type, data } = prepared.credential;
+		// Verification sends the restored secret to the provider.
+		if (prepared.restoredFromAssigned && id) {
 			await this.instanceCredentialBroker.enforceUse({ id, type });
 		}
-		return { type, data: prepared.credential.data };
+		return { type, data };
 	}
 
 	/** The saved model connections, each with the model that it ran last. */

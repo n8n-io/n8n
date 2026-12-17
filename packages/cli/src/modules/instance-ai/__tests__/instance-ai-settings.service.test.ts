@@ -3584,6 +3584,65 @@ describe('InstanceAiSettingsService', () => {
 			).resolves.toEqual({ type: 'openAiApi', data: { apiKey } });
 		});
 
+		it.each([
+			[
+				'model',
+				async () =>
+					await service.resolveModelConnectionForVerification({
+						type: 'openAiApi',
+						data: { apiKey: '__redacted__' },
+					}),
+				{ id: 'model-credential', type: 'openAiApi' },
+			],
+			[
+				'sandbox',
+				async () =>
+					await service.resolveSandboxConnectionForVerification({
+						type: 'httpHeaderAuth',
+						data: { name: 'x-api-key', value: '__redacted__' },
+					}),
+				{ id: 'sandbox-credential', type: 'httpHeaderAuth' },
+			],
+			[
+				'search',
+				async () =>
+					await service.resolveSearchConnectionForVerification({
+						type: 'braveSearchApi',
+						data: { apiKey: '__redacted__' },
+					}),
+				{ id: 'search-credential', type: 'braveSearchApi' },
+			],
+		])(
+			'checks the credential policy before it restores %s fields from the assigned credential',
+			async (_case, verify, credential) => {
+				const violation = new Error('Blocked by the credential policy');
+				instanceCredentialBroker.enforceUse.mockRejectedValue(violation);
+
+				await expect(verify()).rejects.toBe(violation);
+				expect(instanceCredentialBroker.enforceUse).toHaveBeenCalledWith(credential);
+			},
+		);
+
+		it.each([
+			['a draft that names a connection', 'other-credential', 'openAiApi'],
+			['a draft of a new connection', null, 'openAiApi'],
+			['a draft of another type than the assigned connection', undefined, 'anthropicApi'],
+		])('does not check the credential policy again for %s', async (_case, id, type) => {
+			instanceCredentialBroker.resolveAvailableForUse.mockResolvedValue({
+				id: 'other-credential',
+				name: 'Other',
+				type: 'openAiApi',
+				data: { apiKey: 'key-of-other-credential' },
+			});
+
+			await service.resolveModelConnectionForVerification(
+				{ id, type, data: { apiKey: 'draft-key' } } as never,
+				connectionManager,
+			);
+
+			expect(instanceCredentialBroker.enforceUse).not.toHaveBeenCalled();
+		});
+
 		it('rejects a missing prepared connection', async () => {
 			await expect(
 				service.resolveModelConnectionForVerification(undefined as never),

@@ -222,4 +222,16 @@ describe('InstanceCredentialBroker', () => {
 		expect(credentialsService.decrypt).toHaveBeenCalledWith(credential, true);
 		expect(credentialsService.decryptForUse).not.toHaveBeenCalled();
 	});
+
+	it('checks the credential policy for a credential as the system', async () => {
+		const credential = { id: 'credential-id', type: 'openAiApi' };
+
+		await broker.enforceUse(credential);
+
+		expect(credentialsService.enforceCredentialUse).toHaveBeenCalledWith(
+			credential,
+			{ kind: 'system', reason: 'instance-credential' },
+			null,
+		);
+	});
 });
