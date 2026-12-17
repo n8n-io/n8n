@@ -62,6 +62,7 @@ const start: ErrorWorkflowStart = {
 	callerContext: { hostMode: 'error', projectId: 'project-of-failed' },
 	// Not the default, so a starter that ignores the host value fails the start test.
 	resolveErrorWorkflowOnFailure: true,
+	deadline: '2026-11-23T11:00:00.000Z',
 };
 
 function setup({
@@ -189,7 +190,7 @@ describe('ErrorWorkflowStarter', () => {
 		expect(resolve).toHaveBeenCalledWith(expect.objectContaining({ hasParent: false }));
 	});
 
-	it('starts the error execution in production mode, with the link and the context the host returned', async () => {
+	it('starts the error execution in production mode, with the link, the context and the deadline the host returned', async () => {
 		const { starter, startExecution, executionStore } = setup();
 
 		expect(await starter.start('failed-exec')).toBe('started');
@@ -204,6 +205,7 @@ describe('ErrorWorkflowStarter', () => {
 			callerContext: { hostMode: 'error', projectId: 'project-of-failed' },
 			errorSource: { executionId: 'failed-exec', workflowId: 'wf-failed' },
 			resolveErrorWorkflowOnFailure: true,
+			deadline: '2026-11-23T11:00:00.000Z',
 		});
 		// The start clears the marker in its own transaction.
 		expect(executionStore.clearErrorWorkflowDue).not.toHaveBeenCalled();

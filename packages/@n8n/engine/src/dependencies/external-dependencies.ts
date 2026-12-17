@@ -239,6 +239,11 @@ export interface ErrorWorkflowStart {
 	callerContext: CallerContext;
 	/** Whether a failure of the error execution resolves an error workflow of its own. */
 	resolveErrorWorkflowOnFailure: boolean;
+	/**
+	 * The error execution's own deadline, ISO-8601, from its workflow's settings.
+	 * Missing or `null` means none.
+	 */
+	deadline?: string | null;
 }
 
 /** No error workflow runs. The decision is final, so the engine does not ask again. */
