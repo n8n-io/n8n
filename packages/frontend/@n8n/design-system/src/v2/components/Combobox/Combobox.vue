@@ -63,6 +63,7 @@ const props = withDefaults(defineProps<ComboboxProps>(), {
 	sideOffset: 4,
 	align: 'start',
 	clearable: false,
+	itemOverflow: 'truncate',
 	loading: false,
 	teleported: true,
 	resetSearchTermOnBlur: true,
@@ -606,6 +607,7 @@ function onInputBlur() {
 								<N8nComboboxItem
 									v-bind="item"
 									:icon-size="leadingIconSize"
+									:item-overflow="itemOverflow"
 									:stroke-width="iconStrokeWidth"
 								>
 									<template v-if="$slots['item-leading']" #item-leading="{ ui }">

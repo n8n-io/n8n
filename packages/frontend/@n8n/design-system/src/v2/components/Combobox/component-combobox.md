@@ -50,6 +50,7 @@ Use `type: 'group'` for sections. The `label` is optional. Each group maps to it
 - `disabled?: boolean` — Disable interaction
 - `required?: boolean` — Mark the field as required (reka-ui root)
 - `icon?: IconOrEmoji` — Leading visual in the trigger when no selected item icon is available. An object is an icon or an emoji.
+- `itemOverflow?: 'wrap' | 'truncate'` — How a menu item label fits when it is wider than the menu. `truncate` keeps the label on one line and ends it with an ellipsis. `wrap` breaks the label onto more than one line. Default: `truncate`. The closed field stays on one line. `N8nComboboxItem` accepts the same prop when the `item` slot replaces the default row.
 - `resetSearchTermOnBlur?: boolean` — Reset search text on blur | reka default: `true`
 - `resetSearchTermOnSelect?: boolean` — Reset search text on select | reka default: `true`
 - `openOnClick?: boolean` — Open dropdown when input is clicked | reka default: `false`

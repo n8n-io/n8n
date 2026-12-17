@@ -1144,3 +1144,46 @@ export const WithForm = {
 		},
 	},
 } satisfies Story;
+
+const overflowItems: ComboboxItemType[] = [
+	{ label: 'OK', value: 'ok' },
+	{
+		label: 'Quarterly automation rollout for customer onboarding',
+		value: 'long-1',
+	},
+	{
+		label: 'Failed to refresh OAuth token for the connected CRM workspace',
+		value: 'long-2',
+	},
+];
+
+export const ItemOverflow = {
+	name: 'Item overflow',
+	render: () => ({
+		components: { Combobox },
+		setup() {
+			const truncateValue = ref<string>();
+			const wrapValue = ref<string>();
+			return { overflowItems, truncateValue, wrapValue };
+		},
+		template: `
+		<div style="display: flex; gap: var(--spacing--lg); align-items: flex-start;">
+			<div style="width: 160px;">
+				<Combobox
+					:items="overflowItems"
+					v-model="truncateValue"
+					placeholder="Truncate"
+				/>
+			</div>
+			<div style="width: 160px;">
+				<Combobox
+					:items="overflowItems"
+					v-model="wrapValue"
+					item-overflow="wrap"
+					placeholder="Wrap"
+				/>
+			</div>
+		</div>
+		`,
+	}),
+} satisfies Story;

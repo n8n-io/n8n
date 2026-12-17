@@ -72,6 +72,14 @@ export type ComboboxProps = Omit<
 	align?: ComboboxContentProps['align'];
 	/** Leading visual when the selected item has no icon. */
 	icon?: IconOrEmoji;
+	/**
+	 * How a menu item label fits when it is wider than the menu.
+	 * `wrap` breaks the label onto more than one line.
+	 * `truncate` keeps the label on one line and ends it with an ellipsis.
+	 * The closed field stays on one line.
+	 * @default 'truncate'
+	 */
+	itemOverflow?: ComboboxItemOverflow;
 	placeholder?: string;
 	autoFocus?: boolean;
 	emptyText?: string;
@@ -106,6 +114,12 @@ export type ComboboxEmits = ComboboxRootEmits<ComboboxValue | ComboboxValue[] | 
 };
 
 export type ComboboxSizes = InputSize;
+
+/**
+ * How a menu item label fits when it is wider than the menu.
+ * The closed field stays on one line.
+ */
+export type ComboboxItemOverflow = 'wrap' | 'truncate';
 
 type ComboboxItemUi = { class: string; size?: IconSize; strokeWidth?: number };
 
