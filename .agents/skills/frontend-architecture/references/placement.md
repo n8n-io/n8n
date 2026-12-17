@@ -54,12 +54,14 @@ uses: a composable, utils, or child components. The folder holds the
 component, its test and those files.
 
 ```txt
-components/SkillFilters/
-  SkillFilters.vue
-  SkillFilters.test.ts        # when n8n:unit-testing asks for one
-  useSkillFilters.ts          # the entity
-  skillFilters.utils.ts       # rules with no Vue
-  components/                 # children that only SkillFilters uses
+components/SkillList/
+  SkillList.vue               # creates the entity and gives it to children
+  SkillList.test.ts           # when n8n:unit-testing asks for one
+  useSkills.ts                # the entity: skills, filters, visibleSkills
+  skills.utils.ts             # rules with no Vue
+  components/                 # children that only SkillList uses
+    SkillFilters.vue
+    SkillTable.vue
 ```
 
 - The folder has the name of the component.
