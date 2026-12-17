@@ -199,5 +199,14 @@ describe('WorkflowSettings read-only states', () => {
 			expectControls(rendered, CONTROLS, 'disabled');
 			expect(getSaveButton(rendered)).toBeDisabled();
 		});
+
+		// The lock icon means a redaction policy or a redaction permission, not a read-only workflow.
+		it('shows no lock icon on the redaction rows', async () => {
+			setupAllRows(['workflow:read']);
+
+			const rendered = await renderSettings();
+
+			expect(rendered.baseElement.querySelector('[data-icon="lock"]')).toBeNull();
+		});
 	});
 });
