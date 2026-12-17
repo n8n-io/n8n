@@ -67,7 +67,7 @@ const describedBy = computed(() =>
 					<N8nText
 						v-if="description"
 						:id="descriptionId"
-						size="small"
+						step="sm"
 						color="text-light"
 						:class="$style.line"
 						:title="description"
