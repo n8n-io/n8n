@@ -6,6 +6,7 @@ import { useSettingsStore } from '@n8n/stores/settings.store';
 import { useUsersStore } from '@n8n/stores/users.store';
 import { PERSONAL_SELF_HEALING_VIEW } from '@n8n/frontend-constants/self-healing';
 import { INBOX_VIEW } from '@n8n/frontend-module-inbox';
+import { CHAT_VIEW } from '@/features/ai/chatHub/constants';
 import { mockedStore } from '@/__tests__/utils';
 import { VIEWS } from '@n8n/frontend-constants/views';
 import { useUIStore } from '@/app/stores/ui.store';
@@ -20,6 +21,7 @@ import { DATA_TABLE_DETAILS } from '@/features/core/dataTable/constants';
 import type { RecentChatItem } from '@/features/agents/n8nChatPage/mergeRecentChats';
 import {
 	ASSISTANT_ITEM_ID,
+	CHAT_HUB_ITEM_ID,
 	INBOX_ITEM_ID,
 	OVERVIEW_ITEM_ID,
 	PROJECTS_ITEM_ID,
@@ -50,6 +52,11 @@ vi.mock('vue-router', async (importOriginal) => {
 // The settings pages depend on many stores. The tests give the list by hand.
 const settingsSections = ref<SettingsSectionGroup[]>([]);
 const handleSettingsItemSelect = vi.fn();
+const chatHubPermission = vi.hoisted(() => ({ granted: true }));
+vi.mock('@/app/utils/rbac/permissions', () => ({
+	hasPermission: vi.fn(() => chatHubPermission.granted),
+}));
+
 vi.mock('@/app/composables/useSettingsItems', () => ({
 	useSettingsItems: () => ({ settingsSections, handleSettingsItemSelect }),
 }));
@@ -102,6 +109,7 @@ describe('useAppNavigation', () => {
 		route.current = reactive({ name: VIEWS.WORKFLOWS, params: {}, query: {} });
 		assistantAvailable.value = true;
 		recentChats.value = [];
+		chatHubPermission.granted = true;
 
 		projectsStore = mockedStore(useProjectsStore);
 		projectsStore.isTeamProjectFeatureEnabled = true;
@@ -147,25 +155,23 @@ describe('useAppNavigation', () => {
 	});
 
 	describe('rail items', () => {
-		it('lists Assistant, Overview, Inbox, Projects, then Personal', () => {
+		it('lists Assistant, Overview, Inbox, then Personal', () => {
 			const { nav } = setup();
 
 			expect(nav.railItems.value.map((item) => item.id)).toEqual([
 				ASSISTANT_ITEM_ID,
 				OVERVIEW_ITEM_ID,
 				INBOX_ITEM_ID,
-				PROJECTS_ITEM_ID,
 				projectItemId('personal-1'),
 			]);
 			expect(nav.railItems.value.map((item) => item.group)).toEqual([
 				'main',
 				'main',
 				'main',
-				'main',
 				'project',
 			]);
-			// Projects has no page of its own: it opens its panel.
-			expect(nav.railItemById(PROJECTS_ITEM_ID)?.to).toBeUndefined();
+			// The sidebar lists the projects under their own heading, so no rail item opens them.
+			expect(nav.railItemById(PROJECTS_ITEM_ID)).toBeUndefined();
 		});
 
 		it('is solo only when the license has neither team projects nor folders', () => {
@@ -219,13 +225,34 @@ describe('useAppNavigation', () => {
 			expect(ids).not.toContain(INBOX_ITEM_ID);
 		});
 
-		it('leaves out Projects and team projects without the team projects feature', () => {
+		it('adds Chat Hub after the Inbox when its feature and permission are there', () => {
+			settingsStore.isChatFeatureEnabled = true;
+			const { nav } = setup();
+
+			const ids = nav.railItems.value.map((item) => item.id);
+			expect(ids.indexOf(CHAT_HUB_ITEM_ID)).toBe(ids.indexOf(INBOX_ITEM_ID) + 1);
+			expect(nav.railItemById(CHAT_HUB_ITEM_ID)?.to).toEqual({ name: CHAT_VIEW });
+			// The Assistant does not replace Chat Hub: each has its own check.
+			assistantAvailable.value = false;
+			expect(nav.railItemById(CHAT_HUB_ITEM_ID)).toBeDefined();
+		});
+
+		it('leaves out Chat Hub without its feature or its permission', () => {
+			settingsStore.isChatFeatureEnabled = false;
+			const { nav } = setup();
+			expect(nav.railItemById(CHAT_HUB_ITEM_ID)).toBeUndefined();
+
+			settingsStore.isChatFeatureEnabled = true;
+			chatHubPermission.granted = false;
+			expect(setup().nav.railItemById(CHAT_HUB_ITEM_ID)).toBeUndefined();
+		});
+
+		it('leaves out team projects without the team projects feature', () => {
 			projectsStore.isTeamProjectFeatureEnabled = false;
 			mockedStore(useFavoritesStore).favorites = [favorite('team-b', 'project', 'Beta')];
 			const { nav } = setup();
 
 			expect(nav.railItems.value.filter((item) => item.group === 'project')).toHaveLength(1);
-			expect(nav.railItemById(PROJECTS_ITEM_ID)).toBeUndefined();
 		});
 	});
 
@@ -358,10 +385,6 @@ describe('useAppNavigation', () => {
 				rootTo: { name: VIEWS.HOMEPAGE },
 				page: expect.objectContaining({ id: VIEWS.CREDENTIALS }),
 			});
-		});
-
-		it('gives the Projects panel no links, because it shows its own list', () => {
-			expect(setup().nav.sectionsFor(PROJECTS_ITEM_ID)).toEqual([]);
 		});
 	});
 
@@ -634,11 +657,8 @@ describe('useAppNavigation', () => {
 			expect(panel?.sections[0].links[1].preview).toBeUndefined();
 		});
 
-		it('makes the Inbox standalone, because its page lists its own items', () => {
-			const { nav } = setup();
-
-			expect(nav.railItemById(INBOX_ITEM_ID)?.standalone).toBe(true);
-			expect(nav.sectionsFor(INBOX_ITEM_ID)).toEqual([]);
+		it('gives the Inbox no links, because its page lists its own items', () => {
+			expect(setup().nav.sectionsFor(INBOX_ITEM_ID)).toEqual([]);
 		});
 	});
 });

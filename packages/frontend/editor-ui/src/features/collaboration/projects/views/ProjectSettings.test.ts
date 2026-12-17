@@ -543,6 +543,23 @@ describe('ProjectSettings', () => {
 			expect(mockShowMessage).toHaveBeenCalledTimes(2);
 			expect(querySaveButton()).not.toBeInTheDocument();
 		});
+
+		it('keeps unsaved edits when the store loads the same project again', async () => {
+			const { getByTestId } = renderComponent();
+			const actualInput = getInput(getByTestId('project-settings-name-input'));
+			await userEvent.type(actualInput, ' Edited');
+
+			// A section change updates the route, so the store fetches the project again.
+			const savedProject = projectsStore.currentProject!;
+			projectsStore.currentProject = { ...savedProject };
+			await nextTick();
+			expect(actualInput.value).toBe('Test Project Edited');
+
+			// Another project still resets the form.
+			projectsStore.currentProject = { ...savedProject, id: '456', name: 'Other Project' };
+			await nextTick();
+			expect(actualInput.value).toBe('Other Project');
+		});
 	});
 
 	describe('Validation and error handling', () => {

@@ -33,13 +33,6 @@ const railItems = reactive<AppNavRailItem[]>([
 		group: 'main',
 		testId: 'app-nav-overview',
 	},
-	{
-		id: 'projects',
-		label: 'Projects',
-		icon: { type: 'icon', value: 'layers' },
-		group: 'main',
-		testId: 'app-nav-projects',
-	},
 ]);
 
 const favorites = ref<AppNavSection>({ id: 'overview-favorites', title: 'Starred', links: [] });
@@ -67,11 +60,8 @@ vi.mock('./useAppNavigation', async (importOriginal) => ({
 		railItems: computed(() => [...railItems]),
 		activeItemId: computed(() => activeItemId.value),
 		isSolo: computed(() => isSolo.value),
-		isFullViewPage: computed(() => false),
 		sectionsFor,
-		railItemById: (id: string | null | undefined) => railItems.find((item) => item.id === id),
 		projects: computed(() => navProjects.value),
-		panelOverride: computed(() => null),
 		settingsPanel: computed(() => settingsPanel.value),
 		selectSettingsLink,
 	}),
@@ -166,8 +156,6 @@ describe('AppNavigation', () => {
 				'data-active',
 				'true',
 			);
-			// The projects show under their own heading, so Projects is no top item.
-			expect(within(sidebar).queryByTestId('app-nav-projects')).not.toBeInTheDocument();
 			expect(within(sidebar).getByTestId('account-menu')).toBeInTheDocument();
 			expect(within(sidebar).getByTestId('source-control')).toBeInTheDocument();
 			expect(within(sidebar).getByTestId('mcp-discovery')).toBeInTheDocument();
@@ -376,12 +364,11 @@ describe('AppNavigation', () => {
 			await waitFor(() => expect(result.queryByTestId('app-nav-overlay')).not.toBeInTheDocument());
 		};
 
-		it('shows the rail of icons, without Projects', () => {
+		it('shows the rail of icons', () => {
 			const { getByTestId, queryByTestId } = setup({ collapsed: true });
 
 			const rail = getByTestId('app-nav-rail');
 			expect(within(rail).getByTestId('app-nav-overview')).toHaveAttribute('aria-current', 'page');
-			expect(within(rail).queryByTestId('app-nav-projects')).not.toBeInTheDocument();
 			expect(queryByTestId('app-nav-sidebar')).not.toBeInTheDocument();
 		});
 

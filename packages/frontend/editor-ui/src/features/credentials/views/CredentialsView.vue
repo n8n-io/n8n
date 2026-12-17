@@ -58,6 +58,7 @@ import {
 
 import { N8nCheckbox, N8nInputLabel } from '@n8n/design-system';
 import { N8nOption, N8nSelect } from '@n8n/design-system/legacy';
+import { useCanReceiveShares } from '@/features/collaboration/projects/composables/useCanReceiveShares';
 const props = defineProps<{
 	credentialId?: string;
 }>();
@@ -416,10 +417,12 @@ const onScopeChange = (scope: { ownership: ResourceOwnership; homeProject: strin
 
 // Home shows the scope menu when there is more than one scope to pick: the user has team
 // projects, or a link opened the shared items.
+const { canReceiveShares } = useCanReceiveShares();
 const showScopeMenu = computed(
 	() =>
 		overview.isOverviewSubPage &&
 		(projectsStore.myProjects.some((project) => project.type === ProjectTypes.Team) ||
+			canReceiveShares.value ||
 			!!filters.value.ownership),
 );
 

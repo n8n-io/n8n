@@ -9,13 +9,8 @@ import {
 	useTemplateRef,
 	watch,
 } from 'vue';
-import { RouterLink, useRoute, useRouter } from 'vue-router';
-import {
-	StorageSerializers,
-	useEventListener,
-	useLocalStorage,
-	useMutationObserver,
-} from '@vueuse/core';
+import { RouterLink, useRoute } from 'vue-router';
+import { useEventListener, useMutationObserver } from '@vueuse/core';
 import {
 	N8nIcon,
 	N8nLogo,
@@ -67,7 +62,6 @@ import {
 	ASSISTANT_ITEM_ID,
 	INBOX_ITEM_ID,
 	OVERVIEW_ITEM_ID,
-	PROJECTS_ITEM_ID,
 	projectItemId,
 	useAppNavigation,
 	type AppNavLink,
@@ -76,7 +70,6 @@ import {
 import { useNavigationPeek } from './useNavigationPeek';
 
 const route = useRoute();
-const router = useRouter();
 const i18n = useI18n();
 const telemetry = useTelemetry();
 const settingsStore = useSettingsStore();
@@ -126,11 +119,8 @@ const {
 	railItems,
 	activeItemId,
 	isSolo,
-	isFullViewPage,
 	sectionsFor,
-	railItemById,
 	projects,
-	panelOverride,
 	settingsPanel,
 	selectSettingsLink,
 } = useAppNavigation();
@@ -141,27 +131,6 @@ const SETTINGS_PANEL_ID = 'settings';
 const isExpanded = computed(() => !(uiStore.sidebarMenuCollapsed ?? false));
 // The collapsed rail shows icons only. Its names show as tooltips.
 
-// Pinning a floating panel keeps showing that item until the next navigation. A navigation
-// does not close the floating panel: it stays until the pointer leaves for the page, so a
-// click on the rail does not make it flash open and shut.
-const pinnedItemId = ref<string | null>(null);
-// A page opened from the Projects panel keeps that panel, even for a project with its own
-// rail item, so the list does not change under the pointer. The panel also stays while the
-// user moves inside project pages, for example into a folder. A page outside a project,
-// or a click on the rail, shows the panel of its own item. A full-view page, such as a
-// workflow, docks no panel.
-let keepProjectsPanel = false;
-watch(
-	() => route.fullPath,
-	() => {
-		const staysInProject =
-			pinnedItemId.value === PROJECTS_ITEM_ID && typeof route.params.projectId === 'string';
-		pinnedItemId.value =
-			!isFullViewPage.value && (keepProjectsPanel || staysInProject) ? PROJECTS_ITEM_ID : null;
-		keepProjectsPanel = false;
-	},
-);
-
 // One sidebar lists every item and the pages of the open item. Collapsed, it leaves only the
 // rail of icons, and hovering an item floats its panel. A settings page always shows the
 // whole sidebar with the settings pages, whatever the collapse setting.
@@ -171,12 +140,6 @@ const homeBack = computed(() => ({
 	label: i18n.baseText('appNavigation.back.home'),
 	to: { name: VIEWS.HOMEPAGE },
 }));
-// A pinned item can leave the rail without a navigation, such as an unstarred project.
-watch(railItems, (items) => {
-	if (pinnedItemId.value !== null && !items.some((item) => item.id === pinnedItemId.value)) {
-		pinnedItemId.value = null;
-	}
-});
 const peek = useNavigationPeek({
 	enabled: () => !isDocked.value,
 	carryOver: true,
@@ -263,38 +226,10 @@ function onFocusOut(event: FocusEvent) {
 	peek.close();
 }
 
-// Only the collapsed rail floats a panel. The sidebar lists the pages itself.
-const panelItemId = computed(() => (isDocked.value ? null : peek.peekItemId.value));
-// In the rail, an item without a page, such as Projects, is the selected item while the user
-// is in the pages they opened from it. Otherwise the item of the open page is.
-const pagelessItemId = computed(() => {
-	if (isDocked.value) return null;
-	const item = railItemById(pinnedItemId.value);
-	return item !== undefined && item.to === undefined ? item.id : null;
-});
-const selectedItemId = computed(() => pagelessItemId.value ?? activeItemId.value);
-// Insights is current on its page, unless a rail item without a page of its own is selected.
-const isInsightsSelected = computed(() => isInsightsActive.value && pagelessItemId.value === null);
-const panelItem = computed(() => railItemById(panelItemId.value));
 const showsSettings = computed(() => settingsPanel.value !== null);
-// A team project's settings slide over the panel that shows the project: the Projects panel,
-// or the project's own panel.
-const panelSettings = computed(() => {
-	const override = panelOverride.value;
-	const itemId = panelItem.value?.id;
-	if (!override || !itemId) return null;
-	return itemId === PROJECTS_ITEM_ID || itemId === projectItemId(override.projectId)
-		? override
-		: null;
-});
-
+// The rail keeps only the fixed places. Projects, favorites and chats are in the overlay. The
+// sidebar lists the projects under their own heading.
 const mainItems = computed(() => railItems.value.filter((item) => item.group === 'main'));
-// The rail keeps only the fixed places. Projects, favorites and chats are in the overlay.
-const railMainItems = computed(() =>
-	mainItems.value.filter((item) => item.id !== PROJECTS_ITEM_ID),
-);
-// The sidebar lists the projects under their own heading, so Projects is no top item there.
-const sidebarItems = computed(() => mainItems.value.filter((item) => item.id !== PROJECTS_ITEM_ID));
 // The recent chats show in their own section on every page, as in the old sidebar.
 const chatsSection = computed(() =>
 	sectionsFor(ASSISTANT_ITEM_ID).find((section) => section.id === 'assistant-chats'),
@@ -334,7 +269,6 @@ function toggle() {
 	// The settings list stays open, so the collapse setting has nothing to change there.
 	if (settingsPanel.value) return;
 	skipSwapFade.value = isOverlayOpen.value;
-	pinnedItemId.value = null;
 	peek.close();
 	uiStore.toggleSidebarMenuCollapse();
 }
@@ -415,82 +349,11 @@ function continueRailDrag() {
 
 onBeforeUnmount(() => stopRailDrag?.());
 
-function onSidebarItemClick(item: AppNavRailItem) {
-	keepProjectsPanel = false;
-	pinnedItemId.value = null;
+function onItemClick(item: AppNavRailItem) {
 	if (item.id === ASSISTANT_ITEM_ID) agentTelemetry.trackClickedSidebarItem({ item: 'new_chat' });
 }
 
-function onRailItemClick(item: AppNavRailItem) {
-	keepProjectsPanel = false;
-	if (item.id === ASSISTANT_ITEM_ID) agentTelemetry.trackClickedSidebarItem({ item: 'new_chat' });
-	// An item with a page shows its own panel, even when its page is already open.
-	if (item.to) {
-		pinnedItemId.value = null;
-		return;
-	}
-	// An item without a page, such as Projects, floats its panel instead, and the item counts
-	// as the selected one.
-	if (item.id === PROJECTS_ITEM_ID) openProjectsPage();
-	pinnedItemId.value = item.id;
-	peek.open(item.id);
-}
-
-// Like a tab, Projects returns to the last page the user opened from it. A page of a project
-// with its own rail item belongs to that item, so it does not count. The page stays across
-// reloads, like the open projects in the panel.
-const lastProjectsPage = useLocalStorage<{ projectId: string; path: string } | null>(
-	'appNavigation.lastProjectsPage',
-	null,
-	{ serializer: StorageSerializers.object },
-);
-const hasOwnRailItem = (projectId: string) => railItemById(projectItemId(projectId)) !== undefined;
-watch([() => route.fullPath, selectedItemId], () => {
-	const projectId = route.params.projectId;
-	if (selectedItemId.value !== PROJECTS_ITEM_ID || isFullViewPage.value) return;
-	if (typeof projectId !== 'string' || hasOwnRailItem(projectId)) return;
-	lastProjectsPage.value = { projectId, path: route.fullPath };
-});
-
-// A saved page can go stale: its project can leave the list, or an update can remove the page,
-// so the path no longer opens a page of the project.
-function canReturnTo(page: { projectId: string; path: string }) {
-	if (hasOwnRailItem(page.projectId)) return false;
-	if (!projects.value.some((project) => project.id === page.projectId)) return false;
-	return router.resolve(page.path).params.projectId === page.projectId;
-}
-
-// Projects opens its last page, or the workflows of the first project in its list. The click
-// keeps the page while Projects is already the selected item, and on a full-view page, such
-// as a shared workflow, so it does not move the user away.
-function openProjectsPage() {
-	if (isFullViewPage.value) return;
-	// In a project's settings, the click leads back out to the project, and the list shows again.
-	if (selectedItemId.value === PROJECTS_ITEM_ID && panelSettings.value) {
-		keepProjectsPanel = true;
-		void router.push(panelSettings.value.back.to);
-		return;
-	}
-	if (selectedItemId.value === PROJECTS_ITEM_ID) return;
-	const last = lastProjectsPage.value;
-	const target = last && canReturnTo(last) ? last.path : projects.value[0]?.to;
-	if (last && target !== last.path) lastProjectsPage.value = null;
-	if (!target || router.resolve(target).fullPath === route.fullPath) return;
-	keepProjectsPanel = true;
-	void router.push(target);
-}
-
-function onLinkNavigate(link: AppNavLink, event?: Event) {
-	// Only a plain click on a link to another page navigates here, and the next route change
-	// clears the flag. A modifier click opens a new tab and leaves this route as it is.
-	const isPlainClick =
-		!(event instanceof MouseEvent) ||
-		(event.button === 0 && !event.metaKey && !event.ctrlKey && !event.shiftKey && !event.altKey);
-	keepProjectsPanel =
-		isPlainClick &&
-		panelItemId.value === PROJECTS_ITEM_ID &&
-		link.to !== undefined &&
-		router.resolve(link.to).fullPath !== route.fullPath;
+function onLinkNavigate(link: AppNavLink) {
 	// A settings link can run its own action, such as the Gateway credits top-up.
 	if (showsSettings.value) void selectSettingsLink(link.id);
 	// A starred workflow can live in any project, so it opens without a current project.
@@ -684,39 +547,28 @@ onBeforeUnmount(() => {
 				</button>
 				<div :class="$style.railGroup">
 					<N8nTooltip
-						v-for="item in railMainItems"
+						v-for="item in mainItems"
 						:key="item.id"
 						:content="item.label"
 						placement="right"
 						:disabled="false"
 						:show-after="600"
 					>
-						<!-- An item without a page, such as Projects, is a button that opens its panel. -->
-						<component
-							:is="item.to ? RouterLink : 'button'"
+						<RouterLink
 							:to="item.to"
-							:type="item.to ? undefined : 'button'"
-							:class="[
-								$style.railItem,
-								{
-									[$style.railItemActive]: item.id === selectedItemId,
-									[$style.railItemPeeked]:
-										item.id !== selectedItemId && item.id === peek.peekItemId.value,
-								},
-							]"
+							:class="[$style.railItem, { [$style.railItemActive]: item.id === activeItemId }]"
 							:aria-label="item.label"
 							:aria-current="item.id === activeItemId ? 'page' : undefined"
-							:aria-expanded="item.to ? undefined : item.id === peek.peekItemId.value"
 							:data-test-id="item.testId"
 							:data-item-id="item.id"
-							@click="onRailItemClick(item)"
+							@click="onItemClick(item)"
 						>
 							<span :class="$style.railIcon">
 								<ProjectIcon
 									:icon="item.icon"
 									size="small"
 									border-less
-									:color="item.id === selectedItemId ? 'text-dark' : 'text-light'"
+									:color="item.id === activeItemId ? 'text-dark' : 'text-light'"
 								/>
 								<span
 									v-if="item.id === INBOX_ITEM_ID && hasOpenInboxItems"
@@ -724,7 +576,7 @@ onBeforeUnmount(() => {
 									data-test-id="app-nav-inbox-dot"
 								/>
 							</span>
-						</component>
+						</RouterLink>
 					</N8nTooltip>
 				</div>
 				<div :class="$style.account">
@@ -740,7 +592,7 @@ onBeforeUnmount(() => {
 					>
 						<RouterLink
 							:to="{ name: VIEWS.INSIGHTS }"
-							:class="[$style.railItem, { [$style.railItemActive]: isInsightsSelected }]"
+							:class="[$style.railItem, { [$style.railItemActive]: isInsightsActive }]"
 							:aria-label="i18n.baseText('mainSidebar.insights')"
 							:aria-current="isInsightsActive ? 'page' : undefined"
 							data-test-id="app-nav-insights"
@@ -751,7 +603,7 @@ onBeforeUnmount(() => {
 									:icon="insightsIcon"
 									size="small"
 									border-less
-									:color="isInsightsSelected ? 'text-dark' : 'text-light'"
+									:color="isInsightsActive ? 'text-dark' : 'text-light'"
 								/>
 							</span>
 						</RouterLink>
@@ -797,7 +649,7 @@ onBeforeUnmount(() => {
 				@resizeend="isResizing = false"
 			>
 				<AppNavigationSidebar
-					:items="sidebarItems"
+					:items="mainItems"
 					:selected-item-id="sidebarSelectedId"
 					:selected-sections="[]"
 					:chats="chatsSection"
@@ -808,10 +660,10 @@ onBeforeUnmount(() => {
 					:create-project-disabled-reason="createProjectDisabledReason"
 					:has-open-inbox-items="hasOpenInboxItems"
 					:is-insights-available="isInsightsAvailable"
-					:is-insights-selected="isInsightsSelected"
+					:is-insights-selected="isInsightsActive"
 					@toggle="toggle"
 					@search="openCommandBar"
-					@item-click="onSidebarItemClick"
+					@item-click="onItemClick"
 					@navigate="onLinkNavigate"
 					@create-project="onCreateProject"
 					@insights-click="onInsightsClick"
@@ -851,7 +703,7 @@ onBeforeUnmount(() => {
 				@mouseleave="onOverlayLeave"
 			>
 				<AppNavigationSidebar
-					:items="sidebarItems"
+					:items="mainItems"
 					:selected-item-id="sidebarSelectedId"
 					:selected-sections="[]"
 					:chats="chatsSection"
@@ -862,11 +714,11 @@ onBeforeUnmount(() => {
 					:create-project-disabled-reason="createProjectDisabledReason"
 					:has-open-inbox-items="hasOpenInboxItems"
 					:is-insights-available="isInsightsAvailable"
-					:is-insights-selected="isInsightsSelected"
+					:is-insights-selected="isInsightsActive"
 					is-overlay
 					@toggle="toggle"
 					@search="openCommandBar"
-					@item-click="onSidebarItemClick"
+					@item-click="onItemClick"
 					@navigate="onLinkNavigate"
 					@create-project="onCreateProject"
 					@insights-click="onInsightsClick"
@@ -957,8 +809,7 @@ $panel-width: 240px;
 	--rail-item--state-color: transparent;
 	background-color: var(--rail-item--state-color);
 
-	&:hover,
-	&.railItemPeeked {
+	&:hover {
 		--rail-item--state-color: var(--background--hover);
 	}
 

@@ -146,6 +146,7 @@ import {
 	N8nText,
 } from '@n8n/design-system';
 import { N8nOption, N8nSelect } from '@n8n/design-system/legacy';
+import { useCanReceiveShares } from '@/features/collaboration/projects/composables/useCanReceiveShares';
 
 const SEARCH_DEBOUNCE_TIME = getDebounceTime(DEBOUNCE_TIME.INPUT.SEARCH);
 const FILTERS_DEBOUNCE_TIME = 100;
@@ -1119,10 +1120,12 @@ const onScopeChange = (scope: { ownership: ResourceOwnership; homeProject: strin
 
 // Home shows the scope menu when there is more than one scope to pick: the user has team
 // projects, or a link opened the shared items.
+const { canReceiveShares } = useCanReceiveShares();
 const showScopeMenu = computed(
 	() =>
 		projectPages.isOverviewSubPage &&
 		(projectsStore.myProjects.some((project) => project.type === ProjectTypes.Team) ||
+			canReceiveShares.value ||
 			filters.value.ownership !== ''),
 );
 

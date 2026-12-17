@@ -6,6 +6,8 @@ import { useI18n } from '@n8n/i18n';
 import { useSettingsStore } from '@n8n/stores/settings.store';
 import { INBOX_VIEW, isInboxRoute } from '@n8n/frontend-module-inbox';
 import { VIEWS } from '@n8n/frontend-constants/views';
+import { CHAT_VIEW } from '@/features/ai/chatHub/constants';
+import { hasPermission } from '@/app/utils/rbac/permissions';
 import { useUIStore } from '@/app/stores/ui.store';
 import { useSettingsItems } from '@/app/composables/useSettingsItems';
 import { processDynamicTabs } from '@/app/utils/modules/tabUtils';
@@ -57,16 +59,11 @@ export type AppNavRailItem = {
 	id: string;
 	label: string;
 	icon: IconOrEmoji;
-	/** Where the item goes. An item without a route opens its panel instead. */
-	to?: RouteLocationRaw;
+	/** Where the item goes */
+	to: RouteLocationRaw;
 	/** `main` items sit above the divider and `project` items below it. */
 	group: 'main' | 'project';
 	testId: string;
-	/**
-	 * The item's page lists its own items, such as the Inbox, so the item opens no panel. The
-	 * page shows the list as a part of its content.
-	 */
-	standalone?: boolean;
 };
 
 export type AppNavLink = {
@@ -143,6 +140,11 @@ export type AppNavProject = {
 export const ASSISTANT_ITEM_ID = 'assistant';
 export const OVERVIEW_ITEM_ID = 'overview';
 export const INBOX_ITEM_ID = 'inbox';
+export const CHAT_HUB_ITEM_ID = 'chat-hub';
+/**
+ * The active item of a team project that has no rail item of its own. The rail has no item for
+ * it: the sidebar lists the project under the projects heading.
+ */
 export const PROJECTS_ITEM_ID = 'projects';
 export const PROJECT_ITEM_PREFIX = 'project:';
 
@@ -246,6 +248,12 @@ export function useAppNavigation() {
 	const { pagesFor: settingsPagesFor, groupsFor: settingsGroupsFor } = useProjectSettingsPages();
 
 	const isInboxVisible = computed(() => settingsStore.settings.inbox?.enabled === true);
+	// Chat Hub has its own license and permission, separate from the Assistant.
+	const isChatHubAvailable = computed(
+		() =>
+			settingsStore.isChatFeatureEnabled &&
+			hasPermission(['rbac'], { rbac: { scope: 'chatHub:message' } }),
+	);
 
 	const favoritesStore = useFavoritesStore();
 	const favoriteNavItems = useFavoriteNavItems();
@@ -312,20 +320,19 @@ export function useAppNavigation() {
 				to: { name: INBOX_VIEW },
 				group: 'main',
 				testId: 'app-nav-inbox',
-				standalone: true,
 			});
 		}
-		// Lists every project by name. Without team projects, Personal is the only project.
-		if (projectsStore.isTeamProjectFeatureEnabled) {
+		// Chat Hub pages use their own layout and sidebar, so the item only links to them.
+		if (isChatHubAvailable.value) {
 			items.push({
-				id: PROJECTS_ITEM_ID,
-				label: i18n.baseText('projects.menu.title'),
-				icon: { type: 'icon', value: 'package' },
+				id: CHAT_HUB_ITEM_ID,
+				label: i18n.baseText('projects.menu.chat'),
+				icon: { type: 'icon', value: 'message-circle' },
+				to: { name: CHAT_VIEW },
 				group: 'main',
-				testId: 'app-nav-projects',
+				testId: 'app-nav-chat-hub',
 			});
 		}
-
 		const personalId = projectsStore.personalProject?.id;
 		if (personalId) {
 			items.push({
@@ -376,11 +383,8 @@ export function useAppNavigation() {
 		if (projectId) {
 			const id = projectItemId(projectId);
 			if (railItems.value.some((item) => item.id === id)) return id;
-			// A project without a rail item of its own belongs to the Projects item.
-			if (
-				teamProjects.value.some((project) => project.id === projectId) &&
-				railItems.value.some((item) => item.id === PROJECTS_ITEM_ID)
-			) {
+			// A team project without a rail item of its own shows only in the projects list.
+			if (teamProjects.value.some((project) => project.id === projectId)) {
 				return PROJECTS_ITEM_ID;
 			}
 		}
@@ -674,8 +678,6 @@ export function useAppNavigation() {
 			// "Shared with you" is the "Shared with me" filter on Overview, so it has no link here.
 			return [{ id: 'overview-pages', links: pages }, favoritesSection()];
 		}
-		// The Projects panel shows its own list instead of links.
-		if (itemId === PROJECTS_ITEM_ID) return [];
 		if (itemId.startsWith(PROJECT_ITEM_PREFIX)) {
 			const project = findProject(itemId.slice(PROJECT_ITEM_PREFIX.length));
 			if (!project) return [];

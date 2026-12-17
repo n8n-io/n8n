@@ -614,9 +614,14 @@ const onRequireApprovalUpdate = (value: SelectValue | undefined) => {
 // direct page load), so project-scoped data like the pool settings is fetched here too.
 watch(
 	() => projectsStore.currentProject,
-	async () => {
+	async (project, previousProject) => {
 		if (suppressNextSync.value) {
 			suppressNextSync.value = false;
+			return;
+		}
+		// A section change updates the route, so the store fetches the same project again. Keep
+		// the unsaved edits: the user did not leave the project settings.
+		if (isDirty.value && project && project.id === previousProject?.id) {
 			return;
 		}
 		resetFormData();
