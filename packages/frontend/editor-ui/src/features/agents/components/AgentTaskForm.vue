@@ -452,55 +452,59 @@ defineExpose({ save, remove, previewObjective, saving, deleting, visibleNameErro
 				<N8nText color="primary" bold size="small">*</N8nText>
 			</N8nText>
 			<div :class="$style.scheduleRow">
-				<N8nSelect2
-					:model-value="frequency"
-					:items="frequencyOptions"
-					:class="$style.frequencySelect"
-					size="large"
-					data-testid="agent-task-frequency"
-					@update:model-value="onFrequencyChange"
-				/>
+				<div :class="$style.frequencySelect">
+					<N8nSelect2
+						:model-value="frequency"
+						:items="frequencyOptions"
+						size="large"
+						data-testid="agent-task-frequency"
+						@update:model-value="onFrequencyChange"
+					/>
+				</div>
 
 				<template v-if="frequency === 'weekly'">
 					<N8nText size="small" color="text-light">
 						{{ i18n.baseText('agents.builder.tasks.schedule.on') }}
 					</N8nText>
-					<N8nSelect2
-						:model-value="dayOfWeek"
-						:items="dayOfWeekOptions"
-						:class="$style.daySelect"
-						size="large"
-						data-testid="agent-task-day-of-week"
-						@update:model-value="onDayOfWeekChange"
-					/>
+					<div :class="$style.daySelect">
+						<N8nSelect2
+							:model-value="dayOfWeek"
+							:items="dayOfWeekOptions"
+							size="large"
+							data-testid="agent-task-day-of-week"
+							@update:model-value="onDayOfWeekChange"
+						/>
+					</div>
 				</template>
 
 				<template v-if="frequency === 'monthly'">
 					<N8nText size="small" color="text-light">
 						{{ i18n.baseText('agents.builder.tasks.schedule.onDay') }}
 					</N8nText>
-					<N8nSelect2
-						:model-value="dayOfMonth"
-						:items="dayOfMonthOptions"
-						:class="$style.daySelect"
-						size="large"
-						data-testid="agent-task-day-of-month"
-						@update:model-value="onDayOfMonthChange"
-					/>
+					<div :class="$style.daySelect">
+						<N8nSelect2
+							:model-value="dayOfMonth"
+							:items="dayOfMonthOptions"
+							size="large"
+							data-testid="agent-task-day-of-month"
+							@update:model-value="onDayOfMonthChange"
+						/>
+					</div>
 				</template>
 
 				<template v-if="showTime">
 					<N8nText size="small" color="text-light">
 						{{ i18n.baseText('agents.builder.tasks.schedule.at') }}
 					</N8nText>
-					<N8nSelect2
-						:model-value="selectedTime"
-						:items="timeOptions"
-						:class="$style.timeSelect"
-						size="large"
-						data-testid="agent-task-time"
-						@update:model-value="onTimeChange"
-					/>
+					<div :class="$style.timeSelect">
+						<N8nSelect2
+							:model-value="selectedTime"
+							:items="timeOptions"
+							size="large"
+							data-testid="agent-task-time"
+							@update:model-value="onTimeChange"
+						/>
+					</div>
 				</template>
 
 				<template v-if="frequency === 'hourly'">
