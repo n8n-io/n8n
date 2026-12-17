@@ -393,6 +393,22 @@ describe('ExecutionRecorder', () => {
 			expect(recorder.getMessageRecord().error).toBe('Thinking blocks cannot be modified');
 		});
 
+		it('saves the message of a provider response body, as the chat stream shows it', () => {
+			const recorder = new ExecutionRecorder();
+			const responseBody = JSON.stringify({
+				error: { message: 'Switch to using your own credential to continue.' },
+			});
+
+			recorder.record({
+				type: 'error',
+				error: Object.assign(new Error('Bad Request'), { responseBody }),
+			});
+
+			expect(recorder.getMessageRecord().error).toBe(
+				'Switch to using your own credential to continue.',
+			);
+		});
+
 		it('captures text → tool call → text in order', () => {
 			const recorder = new ExecutionRecorder();
 
