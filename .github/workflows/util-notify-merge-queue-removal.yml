@@ -17,6 +17,13 @@ jobs:
   notify:
     runs-on: ubuntu-latest
     permissions:
+<<<<<<< HEAD
+=======
+      contents: read
+      actions: write
+      checks: read
+      issues: write
+>>>>>>> 61a7c60ac (build(core): Exclude the Sentry CLI from n8n and runner images (#47883))
       pull-requests: write
     # MERGE/ALREADY_MERGED are successful exits, MANUAL is the author's own doing
     if: ${{ !contains(fromJSON('["MERGE", "ALREADY_MERGED", "MANUAL"]'), github.event.reason) }}
