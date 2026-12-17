@@ -84,7 +84,6 @@ export class AgentSerializer {
 		definition: AgentDefinition,
 		integrations: Agent['integrations'],
 	): SerializedAgent {
-		// Skills travel as their own package entries. An imported Agent follows the latest version.
 		const config = definition.schema
 			? {
 					...definition.schema,
@@ -92,9 +91,6 @@ export class AgentSerializer {
 					hitlConfigurations: definition.schema.hitlConfigurations?.map((interaction) =>
 						interaction.method === 'channel' ? { ...interaction, credentialId: '' } : interaction,
 					),
-					...(definition.schema.skills
-						? { skills: definition.schema.skills.map(({ type, id }) => ({ type, id })) }
-						: {}),
 				}
 			: null;
 		const content = serializedAgentSchema.parse(

@@ -16,7 +16,7 @@ import {
 	promotionProviderTypeCapabilities,
 	supportsPromotionAuthType,
 } from '@n8n/api-types';
-import { EventService, loginIdOf } from '@n8n/backend-services';
+import { EventService, loginOf } from '@n8n/backend-services';
 import type { OperationContext, User } from '@n8n/db';
 import { Service } from '@n8n/di';
 import { Cipher } from 'n8n-core';
@@ -75,7 +75,7 @@ export class PromotionProvidersService {
 					outcome: observed.ok ? 'success' : 'failed',
 					...(!observed.ok && { failureKind: observed.failureKind }),
 					durationMs: observed.durationMs,
-					loginId: loginIdOf(ctx),
+					...loginOf(ctx),
 				}),
 		);
 	}
@@ -181,7 +181,7 @@ export class PromotionProvidersService {
 					outcome: observed.ok ? 'success' : 'failed',
 					...(!observed.ok && { failureKind: observed.failureKind }),
 					durationMs: observed.durationMs,
-					loginId: loginIdOf(ctx),
+					...loginOf(ctx),
 				}),
 		);
 	}
@@ -249,7 +249,7 @@ export class PromotionProvidersService {
 			providerType: provider.type,
 			authType: provider.authType,
 			hostBaseUrl: gitHostBaseUrl(provider),
-			loginId: loginIdOf(ctx),
+			...loginOf(ctx),
 		});
 	}
 

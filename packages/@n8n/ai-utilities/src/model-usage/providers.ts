@@ -47,6 +47,10 @@ const PROVIDER_BY_CREDENTIAL: ReadonlyMap<string, string> = new Map([
 	['vercelAiGatewayApi', 'vercel'],
 	['lemonadeApi', 'lemonade'],
 	['huggingFaceApi', 'huggingface'],
+	// Not catalog hosts, so their calls stay unpriced. Both use the OpenAI client, so without
+	// these entries the calls would show as `openai` and get OpenAI prices.
+	['databricksOAuth2Api', 'databricks'],
+	['customModelEndpointApi', 'custom-endpoint'],
 ]);
 
 /** One provider name for pricing and identity. AI SDK names carry a transport, as in `openai.chat`. */
@@ -67,7 +71,8 @@ export function providerFromCredentials(credentialTypes: string[]): string | und
 
 /**
  * The node credential that pays for a call: the slot of `credentialType` when the caller knows
- * it, else the node's only model credential. Undefined when the choice is not clear.
+ * it, else the node's only model credential, else the node's only credential (AWS for Bedrock, a
+ * Google service account for Vertex). Undefined when the choice is not clear.
  */
 export function credentialFromNode(
 	credentials: INodeCredentials | undefined,
@@ -77,8 +82,10 @@ export function credentialFromNode(
 
 	let slotType = credentialType;
 	if (slotType === undefined) {
-		const modelSlotTypes = Object.keys(credentials).filter((type) => providerFromCredential(type));
+		const slotTypes = Object.keys(credentials);
+		const modelSlotTypes = slotTypes.filter((type) => providerFromCredential(type));
 		if (modelSlotTypes.length === 1) slotType = modelSlotTypes[0];
+		else if (modelSlotTypes.length === 0 && slotTypes.length === 1) slotType = slotTypes[0];
 	}
 	const slot =
 		slotType !== undefined && Object.hasOwn(credentials, slotType)

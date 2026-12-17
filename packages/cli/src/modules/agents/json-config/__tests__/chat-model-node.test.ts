@@ -486,6 +486,25 @@ describe('listChatModelNodeModels', () => {
 		);
 	});
 
+	it('skips a model whose id an agent cannot save', async () => {
+		givenInstalledNodes([NODE_WITH_ROUTED_MODELS]);
+		const service = givenNodeParameters();
+		service.getOptionsViaLoadOptionsByPath.mockResolvedValue([
+			{ name: 'Llama 3 70B', value: 'Llama 3 70B' },
+			{ name: 'Broken', value: ' Llama 3' },
+		]);
+
+		const models = await listChatModelNodeModels({
+			userId: 'user-1',
+			projectId: 'project-1',
+			credential,
+		});
+
+		expect(models, 'an id with a leading space fails the model check of the agent').toEqual([
+			{ name: 'Llama 3 70B', value: 'Llama 3 70B' },
+		]);
+	});
+
 	it('lists the fixed options of the model field without a request', async () => {
 		givenInstalledNodes([NODE_WITH_FIXED_MODELS]);
 		const service = givenNodeParameters();

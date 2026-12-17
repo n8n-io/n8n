@@ -95,6 +95,8 @@ export namespace PubSub {
 		export type ReloadMcpSettings = ToCommand<'reload-mcp-settings'>;
 		export type ReloadMcpServersSettings = ToCommand<'reload-mcp-servers-settings'>;
 		export type ReloadSkillSyncSettings = ToCommand<'reload-skill-sync-settings'>;
+		export type ReloadKnowledgeCollectionsSettings =
+			ToCommand<'reload-knowledge-collections-settings'>;
 		export type ReloadAiPreferenceSettings = ToCommand<'reload-ai-preference-settings'>;
 		export type CancelTestRun = ToCommand<'cancel-test-run'>;
 		export type CancelCollection = ToCommand<'cancel-collection'>;
@@ -164,6 +166,7 @@ export namespace PubSub {
 		| Commands.ReloadMcpSettings
 		| Commands.ReloadMcpServersSettings
 		| Commands.ReloadSkillSyncSettings
+		| Commands.ReloadKnowledgeCollectionsSettings
 		| Commands.ReloadAiPreferenceSettings
 		| Commands.CancelTestRun
 		| Commands.CancelCollection
