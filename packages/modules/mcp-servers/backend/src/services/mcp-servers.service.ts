@@ -151,12 +151,17 @@ export class McpServersService {
 		) {
 			throw new McpServerNotFoundError();
 		}
-		const { server } = await this.drafts.save(
+		await this.toolsService.assertCanRestoreAgents(user, {
 			projectId,
 			serverId,
-			{ userId: user.id, seenDraftVersionId: draftVersionId, restoreVersionId: versionId },
-			async (draft) => await this.toolsService.assertCanRestoreAgents(user, draft),
-		);
+			versionId,
+			draftVersionId,
+		});
+		const { server } = await this.drafts.save(projectId, serverId, {
+			userId: user.id,
+			seenDraftVersionId: draftVersionId,
+			restoreVersionId: versionId,
+		});
 		return await this.withProject(server);
 	}
 

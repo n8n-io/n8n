@@ -1675,14 +1675,30 @@ export class McpServerToolsService {
 		}
 	}
 
-	async assertCanRestoreAgents(user: User, { versionId, previous, ctx }: McpServerDraft) {
-		const restored = await this.tools.listByVersionAndKind(versionId, 'agent', ctx);
+	/**
+	 * Refuses a restore that adds an agent to the draft when the user cannot add agents. Runs before
+	 * the save transaction, because the scope check reads on its own connection. The save then
+	 * refuses the restore when the draft is no longer `draftVersionId`.
+	 */
+	async assertCanRestoreAgents(
+		user: User,
+		{
+			projectId,
+			serverId,
+			versionId,
+			draftVersionId,
+		}: { projectId: string; serverId: string; versionId: string; draftVersionId: string },
+	): Promise<void> {
+		const agentsOf = async (id: string) =>
+			(await this.tools.listByVersionAndKind(id, 'agent')).filter(
+				(tool) => tool.serverId === serverId,
+			);
+		const restored = await agentsOf(versionId);
 		if (restored.length === 0) return;
 
-		const current = await this.tools.listByVersionAndKind(previous.draftVersionId, 'agent', ctx);
-		const currentIds = targetIdsOf(current, 'agent');
+		const currentIds = targetIdsOf(await agentsOf(draftVersionId), 'agent');
 		if (restored.some((tool) => !currentIds.has(tool.targetId))) {
-			await this.assertCanAddAgents(user, previous.projectId);
+			await this.assertCanAddAgents(user, projectId);
 		}
 	}
 
