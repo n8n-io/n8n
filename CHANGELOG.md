@@ -1,3 +1,18 @@
+## [3.7.2](https://github.com/n8n-io/n8n/compare/n8n@3.7.1...n8n@3.7.2) (2026-12-17)
+
+
+### Bug Fixes
+
+* **ai-builder:** Hide the empty Assistant while the onboarding prompt loads ([#47823](https://github.com/n8n-io/n8n/issues/47823)) ([f723f50](https://github.com/n8n-io/n8n/commit/f723f50386e62be1fd6a60974b50b83e267003ef))
+* **core, editor:** Let users who can share credentials reveal executions that used a deleted credential ([#47805](https://github.com/n8n-io/n8n/issues/47805)) ([ce6931a](https://github.com/n8n-io/n8n/commit/ce6931a81d357d2c20eb730d442a19b43796f0fb))
+* **editor:** Show the trigger panel icons at one size and line up the names ([#47852](https://github.com/n8n-io/n8n/issues/47852)) ([93ef961](https://github.com/n8n-io/n8n/commit/93ef96117e978644712b783cadb38de5b6b05c45))
+
+
+### Features
+
+* **editor:** Show model guardrail checks and reply when one stops the run ([#47788](https://github.com/n8n-io/n8n/issues/47788)) ([2457c09](https://github.com/n8n-io/n8n/commit/2457c092a6e7357c5abe44fde2d5f6974fe141d2))
+
+
 ## [3.7.1](https://github.com/n8n-io/n8n/compare/n8n@3.7.0...n8n@3.7.1) (2026-12-16)
 
 
