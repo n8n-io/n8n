@@ -70,6 +70,7 @@ export const playwrightCorpus = [
 	'manual-partial-execution.json',
 	'partial-execution-disabled-pinned-parent.json',
 	'send-and-wait-step-bound.json',
+	'send-and-wait-step-bound-agent.json',
 	'send-and-wait-telegram-chat-approval.json',
 	'simple-webhook-test.json',
 	'subworkflow-parent-no-wait.json',
