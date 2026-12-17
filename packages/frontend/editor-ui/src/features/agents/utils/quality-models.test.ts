@@ -28,6 +28,7 @@ const summary = (
 	createdAt,
 	baselineModelKey,
 	modelKeys,
+	modelKeysWithRuns: modelKeys,
 	repeats: 1,
 	totalRuns: 4,
 	finishedRuns: 4,
@@ -121,6 +122,24 @@ describe('pickTriedComparisons', () => {
 		expect(picked.map(({ summary: { id }, modelKey }) => [id, modelKey])).toEqual([
 			['check', 'anthropic/a@c2'],
 			['check', 'google/b@c3'],
+		]);
+	});
+
+	it('keeps the older result of a model that a cap-stopped check did not run', () => {
+		const picked = pickTriedComparisons(
+			[
+				summary('manual-b', '2026-12-01T10:00:00Z', ['google/b@c3']),
+				summary('check', '2026-12-02T10:00:00Z', ['anthropic/a@c2', 'google/b@c3'], NOW_KEY, {
+					trigger: 'schedule',
+					modelKeysWithRuns: ['anthropic/a@c2'],
+				}),
+			],
+			NOW_KEY,
+		);
+
+		expect(picked.map(({ summary: { id }, modelKey }) => [id, modelKey])).toEqual([
+			['check', 'anthropic/a@c2'],
+			['manual-b', 'google/b@c3'],
 		]);
 	});
 

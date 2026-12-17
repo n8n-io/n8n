@@ -7,8 +7,7 @@ const USER_TABLE = 'user';
 
 /**
  * The schedule of the quality checks of an agent. A check replays the gold cases on the models that the
- * user tried, under a spend cap. A comparison also stores what started it and its cap. No release
- * contains these columns: the feature is behind a flag.
+ * user tried, under a spend cap. A comparison also stores what started it and its cap.
  */
 export class CreateAgentQualityCheckSchedule1797410981875 implements ReversibleMigration {
 	async up({ schemaBuilder: { createTable, addColumns, column } }: MigrationContext) {

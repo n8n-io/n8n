@@ -87,14 +87,20 @@ export class ModelComparisonService {
 		const comparisons = await this.comparisons.listByAgent(agentId);
 		const counts = await this.runs.countByComparisons(comparisons.map(({ id }) => id));
 		return comparisons.map((comparison) => {
-			const { total, finished } = counts.get(comparison.id) ?? { total: 0, finished: 0 };
+			const { total, finished, modelKeysWithRuns } = counts.get(comparison.id) ?? {
+				total: 0,
+				finished: 0,
+				modelKeysWithRuns: [],
+			};
+			const modelKeys = comparison.models.map(modelKeyOf);
 			return {
 				id: comparison.id,
 				status: comparison.status,
 				trigger: comparison.trigger,
 				createdAt: comparison.createdAt.toISOString(),
 				baselineModelKey: modelKeyOf(comparison.baseline),
-				modelKeys: comparison.models.map(modelKeyOf),
+				modelKeys,
+				modelKeysWithRuns: modelKeys.filter((key) => modelKeysWithRuns.includes(key)),
 				repeats: comparison.repeats,
 				totalRuns: total,
 				finishedRuns: finished,

@@ -105,12 +105,28 @@ describe('QualityCheckTaskHandler', () => {
 
 	it('removes a job whose schedule is gone, and records nothing', async () => {
 		schedules.find.mockResolvedValue(null);
+		registrar.reconcile.mockResolvedValue();
 
 		const decision = await handler().execute(task, report);
 
 		expect(decision).toBe(NOT_DISPATCHED);
 		expect(registrar.reconcile).toHaveBeenCalledWith('agent-1');
 		expect(schedules.recordOutcome).not.toHaveBeenCalled();
+	});
+
+	it('does not wait for the removal of a job whose schedule is gone', async () => {
+		schedules.find.mockResolvedValue(null);
+		registrar.reconcile.mockReturnValue(new Promise(() => {}));
+
+		expect(await handler().execute(task, report)).toBe(NOT_DISPATCHED);
+	});
+
+	it('only logs a failed removal of a job whose schedule is gone', async () => {
+		schedules.find.mockResolvedValue(null);
+		registrar.reconcile.mockRejectedValue(new Error('db down'));
+
+		expect(await handler().execute(task, report)).toBe(NOT_DISPATCHED);
+		await vi.waitFor(() => expect(logger.warn).toHaveBeenCalled());
 	});
 
 	it('skips a check of an unpublished agent', async () => {

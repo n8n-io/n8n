@@ -48,6 +48,17 @@ describe('AgentQualityCheckSchedule', () => {
 		expect(emitted('save')).toEqual([[{ cadence: 'weekly', spendCapUsd: 5 }]]);
 	});
 
+	it('goes back to the default cap when the next agent has no schedule', async () => {
+		const { getByTestId, emitted, rerender } = renderComponent({
+			props: { schedule: schedule({ cadence: 'disabled', spendCapUsd: 80 }), disabledReason: null },
+		});
+
+		await rerender({ schedule: null, disabledReason: null });
+		await fireEvent.update(getByTestId('agent-quality-check-cadence'), 'weekly');
+
+		expect(emitted('save')).toEqual([[{ cadence: 'weekly', spendCapUsd: 5 }]]);
+	});
+
 	it('shows the cap while the checks are off, so it is set before they turn on', () => {
 		const { getByTestId } = renderComponent({
 			props: { schedule: schedule({ cadence: 'disabled' }), disabledReason: null },

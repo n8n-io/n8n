@@ -130,11 +130,12 @@ export function useQualityModels(options: {
 	}
 
 	/** Makes the rows of the comparisons of the agent, and drops the rows that no comparison backs. */
-	async function refresh() {
+	/** A silent refresh (the background poll) shows no toast: a failure would show one on each tick. */
+	async function refresh({ silent = false }: { silent?: boolean } = {}) {
 		try {
 			await comparisonsStore.list(options.projectId(), options.agentId());
 		} catch (error) {
-			toast.showError(error, i18n.baseText('agentQuality.models.loadError'));
+			if (!silent) toast.showError(error, i18n.baseText('agentQuality.models.loadError'));
 			return;
 		} finally {
 			loaded.value = true;
@@ -185,7 +186,7 @@ export function useQualityModels(options: {
 	let listPoll: ReturnType<typeof setInterval> | undefined;
 	function startListPoll() {
 		listPoll ??= setInterval(() => {
-			void refresh();
+			void refresh({ silent: true });
 		}, LIST_POLL_INTERVAL_MS);
 	}
 

@@ -33,6 +33,7 @@ import {
 } from './constants';
 import { modelKeyOf } from './model-key';
 import { GoldCaseConversationRunner } from '../gold-case/gold-case-conversation.service';
+import { GoldCaseRepository } from '../repositories/gold-case.repository';
 import { ModelComparisonRepository } from '../repositories/model-comparison.repository';
 import {
 	ModelComparisonRunRepository,
@@ -114,6 +115,7 @@ export class ModelComparisonRunner {
 		private readonly goalChecker: SessionGoalChecker,
 		private readonly threads: AgentExecutionThreadRepository,
 		private readonly budget: ComparisonBudget,
+		private readonly goldCases: GoldCaseRepository,
 	) {}
 
 	/**
@@ -709,8 +711,9 @@ export class ModelComparisonRunner {
 
 	/**
 	 * Deletes the scheduled comparisons of the agent that ended before this one, with their replay
-	 * sessions. Only the newest check is kept, so the checks do not fill the sessions list. A failure is
-	 * logged: the old comparison then stays until the next check.
+	 * sessions. Only the newest check is kept, so the checks do not fill the sessions list. A session
+	 * that a gold case reads is kept. A failure is logged: the old comparison then stays until the next
+	 * check.
 	 */
 	private async pruneScheduled(job: Job): Promise<void> {
 		const { agentId, projectId, comparisonId } = job;
@@ -726,10 +729,14 @@ export class ModelComparisonRunner {
 				const sessionIds = (await this.runs.listByComparison(id)).flatMap(({ sessionId }) =>
 					sessionId ? [sessionId] : [],
 				);
-				// The replay sessions belong to the user who started the old check.
-				const owner = old.createdBy ?? job.user.id;
-				for (const sessionId of sessionIds) {
-					await executions.deleteThread(projectId, agentId, sessionId, owner);
+				const goldThreadIds = await this.goldCases.findThreadIds(agentId, sessionIds);
+				// A session is deleted as its owner. A user who replays a check owns those sessions.
+				const sessions = await this.threads.findManyByIds(
+					sessionIds.filter((sessionId) => !goldThreadIds.has(sessionId)),
+				);
+				for (const session of sessions) {
+					const owner = session.ownerId ?? old.createdBy ?? job.user.id;
+					await executions.deleteThread(projectId, agentId, session.id, owner);
 				}
 				await this.comparisons.remove(agentId, id);
 			}

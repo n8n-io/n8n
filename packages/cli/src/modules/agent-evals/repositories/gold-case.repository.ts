@@ -74,6 +74,20 @@ export class GoldCaseRepository {
 		return await this.table.managerFor(ctx).findOneBy(AgentGoldCase, { agentId, threadId });
 	}
 
+	/** The sessions of the list that a gold case of the agent reads. */
+	async findThreadIds(
+		agentId: string,
+		threadIds: string[],
+		ctx: OperationContext = {},
+	): Promise<Set<string>> {
+		if (threadIds.length === 0) return new Set();
+		const rows = await this.table.managerFor(ctx).find(AgentGoldCase, {
+			where: { agentId, threadId: In(threadIds) },
+			select: ['threadId'],
+		});
+		return new Set(rows.map(({ threadId }) => threadId));
+	}
+
 	async remove(agentId: string, threadId: string, ctx: OperationContext = {}): Promise<void> {
 		await this.table.managerFor(ctx).delete(AgentGoldCase, { agentId, threadId });
 	}

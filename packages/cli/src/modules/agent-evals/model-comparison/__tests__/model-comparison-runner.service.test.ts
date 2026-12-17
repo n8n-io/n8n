@@ -5,6 +5,7 @@ import { BadRequestError, ConflictError } from '@n8n/errors';
 import { mock } from 'vitest-mock-extended';
 
 import { AgentExecutionService } from '@/modules/agents/agent-execution.service';
+import type { AgentExecutionThread } from '@/modules/agents/entities/agent-execution-thread.entity';
 import type { AgentExecutionThreadRepository } from '@/modules/agents/repositories/agent-execution-thread.repository';
 import type { AgentExecutionRepository } from '@/modules/agents/repositories/agent-execution.repository';
 import { HttpGuardService } from '@/modules/mcp-guard/http-guard.service';
@@ -15,6 +16,7 @@ import type {
 	GoldCaseConversation,
 	GoldCaseConversationRunner,
 } from '../../gold-case/gold-case-conversation.service';
+import type { GoldCaseRepository } from '../../repositories/gold-case.repository';
 import type {
 	ComparisonRow,
 	ModelComparisonRepository,
@@ -90,6 +92,7 @@ describe('ModelComparisonRunner', () => {
 	const goalChecker = mock<SessionGoalChecker>();
 	const threads = mock<AgentExecutionThreadRepository>();
 	const budget = mock<ComparisonBudget>();
+	const goldCases = mock<GoldCaseRepository>();
 	const logger = mock<Logger>();
 	const conversationRun = vi.fn<GoldCaseConversationRunner['run']>();
 	const conversation = { run: conversationRun } as unknown as GoldCaseConversationRunner;
@@ -116,6 +119,7 @@ describe('ModelComparisonRunner', () => {
 			goalChecker,
 			threads,
 			budget,
+			goldCases,
 		));
 
 	const start = async (models = [CANDIDATE]) =>
@@ -145,6 +149,10 @@ describe('ModelComparisonRunner', () => {
 		outcome = () => ({});
 
 		threads.renameOwned.mockResolvedValue(true);
+		threads.findManyByIds.mockImplementation(
+			async (ids) => ids.map((id) => ({ id, ownerId: null })) as AgentExecutionThread[],
+		);
+		goldCases.findThreadIds.mockResolvedValue(new Set());
 		mcpEndRun.mockReset().mockResolvedValue(undefined);
 		httpEndRun.mockReset().mockResolvedValue(undefined);
 		Container.set(McpGuardService, { endRun: mcpEndRun } as unknown as McpGuardService);
@@ -1302,6 +1310,46 @@ describe('ModelComparisonRunner', () => {
 			]);
 			expect(comparisons.remove).toHaveBeenCalledWith('agent-1', 'old');
 			expect(comparisons.remove).not.toHaveBeenCalledWith('agent-1', 'cmp-1');
+		});
+
+		it('deletes each session of an earlier check as the owner of the session', async () => {
+			comparisons.listScheduledIdsBefore.mockResolvedValue(['old']);
+			comparisons.find.mockResolvedValue({ id: 'old', createdBy: 'user-0' } as ComparisonRow);
+			runs.listByComparison.mockImplementation(async (id) =>
+				id === 'old'
+					? ([{ sessionId: 's1' }, { sessionId: 's2' }] as RunRow[])
+					: [...rows.values()],
+			);
+			threads.findManyByIds.mockResolvedValue([
+				{ id: 's1', ownerId: 'user-0' },
+				{ id: 's2', ownerId: 'user-2' },
+			] as AgentExecutionThread[]);
+
+			await startScheduled(10);
+			await vi.waitFor(() => expect(comparisons.remove).toHaveBeenCalled());
+
+			expect(deleteThread.mock.calls).toEqual([
+				['project-1', 'agent-1', 's1', 'user-0'],
+				['project-1', 'agent-1', 's2', 'user-2'],
+			]);
+		});
+
+		it('keeps a session of an earlier check that a gold case reads', async () => {
+			comparisons.listScheduledIdsBefore.mockResolvedValue(['old']);
+			comparisons.find.mockResolvedValue({ id: 'old', createdBy: 'user-0' } as ComparisonRow);
+			runs.listByComparison.mockImplementation(async (id) =>
+				id === 'old'
+					? ([{ sessionId: 's1' }, { sessionId: 's2' }] as RunRow[])
+					: [...rows.values()],
+			);
+			goldCases.findThreadIds.mockResolvedValue(new Set(['s1']));
+
+			await startScheduled(10);
+			await vi.waitFor(() => expect(comparisons.remove).toHaveBeenCalled());
+
+			expect(goldCases.findThreadIds).toHaveBeenCalledWith('agent-1', ['s1', 's2']);
+			expect(deleteThread.mock.calls).toEqual([['project-1', 'agent-1', 's2', 'user-0']]);
+			expect(comparisons.remove).toHaveBeenCalledWith('agent-1', 'old');
 		});
 
 		it('does not delete anything when a manual comparison ends', async () => {

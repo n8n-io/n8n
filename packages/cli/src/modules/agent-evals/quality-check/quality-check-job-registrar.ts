@@ -88,10 +88,11 @@ export class QualityCheckJobRegistrar {
 	/** When the next check of the agent runs. `null` when it has no job or the scheduler is off. */
 	async nextRunAt(agentId: string): Promise<Date | null> {
 		if (!this.isEnabled()) return null;
-		const states = await this.scheduledJobRepository.findScheduleStatesByOwnerType(
-			this.owner.ownerType,
+		const [job] = await this.scheduledJobRepository.findManyByOwner(
+			this.scheduledJobRepository.manager,
+			this.owner.owner(agentId),
 		);
-		return states.find(({ ownerId }) => ownerId === agentId)?.nextRunAt ?? null;
+		return job?.nextRunAt ?? null;
 	}
 
 	private async deprovisionAll(): Promise<void> {

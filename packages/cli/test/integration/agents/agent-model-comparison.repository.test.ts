@@ -384,11 +384,32 @@ describe('ModelComparisonRunRepository', () => {
 		await repo.update(firstRuns[2].id, { status: 'cancelled' });
 		await repo.update(firstRuns[3].id, { status: 'running' });
 		await repo.update(secondRuns[0].id, { status: 'completed' });
+		const [cancelledOnly] = await repo.insertMany([
+			{
+				comparisonId: first.id,
+				goldCaseId: null,
+				originalThreadId: 'thread-1',
+				caseTitle: 'Where is my order?',
+				modelKey: 'anthropic/claude-sonnet-4@cred-2',
+				model: 'anthropic/claude-sonnet-4',
+				isBaseline: false,
+				repeatIndex: 0,
+			},
+		]);
+		await repo.update(cancelledOnly.id, { status: 'cancelled' });
 
 		const counts = await repo.countByComparisons([first.id, second.id, empty.id]);
 
-		expect(counts.get(first.id)).toEqual({ total: 5, finished: 3 });
-		expect(counts.get(second.id)).toEqual({ total: 2, finished: 1 });
+		expect(counts.get(first.id)).toEqual({
+			total: 6,
+			finished: 4,
+			modelKeysWithRuns: ['openai/gpt-4o@cred-1'],
+		});
+		expect(counts.get(second.id)).toEqual({
+			total: 2,
+			finished: 1,
+			modelKeysWithRuns: ['openai/gpt-4o@cred-1'],
+		});
 		expect(counts.has(empty.id)).toBe(false);
 		expect(await repo.countByComparisons([])).toEqual(new Map());
 	});

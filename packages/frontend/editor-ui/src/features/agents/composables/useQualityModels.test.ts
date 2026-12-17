@@ -82,6 +82,7 @@ const summary = (
 	createdAt: '2026-12-10T10:00:00Z',
 	baselineModelKey: NOW_KEY,
 	modelKeys: [TRIED_KEY],
+	modelKeysWithRuns: [TRIED_KEY],
 	repeats: 1,
 	totalRuns: 4,
 	finishedRuns: 4,
@@ -189,6 +190,19 @@ describe('useQualityModels', () => {
 			scope.stop();
 			await vi.advanceTimersByTimeAsync(30_000);
 			expect(comparisons.list.mock.calls.length).toBe(calls + 1);
+		});
+
+		it('shows no error toast when a background poll fails', async () => {
+			vi.useFakeTimers();
+			const { scope } = setup();
+			await flushPromises();
+			showError.mockClear();
+			comparisons.list.mockRejectedValue(new Error('offline'));
+
+			await vi.advanceTimersByTimeAsync(60_000);
+
+			expect(showError).not.toHaveBeenCalled();
+			scope.stop();
 		});
 
 		it('does not poll when the flag is off', async () => {

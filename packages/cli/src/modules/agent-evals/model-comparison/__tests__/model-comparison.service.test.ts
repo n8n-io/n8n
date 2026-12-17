@@ -153,7 +153,18 @@ describe('ModelComparisonService', () => {
 				comparison('cmp-2', { status: 'running', trigger: 'schedule' }),
 				comparison('cmp-1'),
 			]);
-			runs.countByComparisons.mockResolvedValue(new Map([['cmp-2', { total: 3, finished: 2 }]]));
+			runs.countByComparisons.mockResolvedValue(
+				new Map([
+					[
+						'cmp-2',
+						{
+							total: 3,
+							finished: 2,
+							modelKeysWithRuns: ['openai/gpt-4o-mini@c1', 'anthropic/claude-sonnet-4@c2'],
+						},
+					],
+				]),
+			);
 
 			const list = await service().list('project-1', 'agent-1');
 
@@ -169,11 +180,18 @@ describe('ModelComparisonService', () => {
 					createdAt: '2026-12-04T10:00:00.000Z',
 					baselineModelKey: 'openai/gpt-4o-mini@c1',
 					modelKeys: ['openai/gpt-4o@c1', 'anthropic/claude-sonnet-4@c2'],
+					// The baseline is not a candidate, and a candidate with no run has no numbers.
+					modelKeysWithRuns: ['anthropic/claude-sonnet-4@c2'],
 					repeats: 2,
 					totalRuns: 3,
 					finishedRuns: 2,
 				},
-				expect.objectContaining({ id: 'cmp-1', totalRuns: 0, finishedRuns: 0 }),
+				expect.objectContaining({
+					id: 'cmp-1',
+					totalRuns: 0,
+					finishedRuns: 0,
+					modelKeysWithRuns: [],
+				}),
 			]);
 		});
 	});

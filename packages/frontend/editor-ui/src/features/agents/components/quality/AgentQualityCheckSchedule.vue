@@ -34,7 +34,8 @@ const cap = ref(props.schedule?.spendCapUsd ?? DEFAULT_CAP_USD);
 watch(
 	() => props.schedule?.spendCapUsd,
 	(value) => {
-		if (value !== undefined) cap.value = value;
+		// No schedule (another agent, or none saved yet) starts from the default cap.
+		cap.value = value ?? DEFAULT_CAP_USD;
 	},
 );
 

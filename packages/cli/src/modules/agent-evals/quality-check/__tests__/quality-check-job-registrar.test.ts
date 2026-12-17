@@ -1,7 +1,7 @@
 import type { Logger } from '@n8n/backend-common';
 import type { GlobalConfig } from '@n8n/config';
 import { ScheduledJobMisfirePolicy } from '@n8n/constants';
-import type { ScheduledJobRepository } from '@n8n/db';
+import type { ScheduledJob, ScheduledJobRepository } from '@n8n/db';
 import { mock } from 'vitest-mock-extended';
 
 import { AgentQualityCheckScheduledJobOwner } from '@/scheduling/agent-quality-check-scheduled-job-owner';
@@ -47,7 +47,7 @@ describe('QualityCheckJobRegistrar', () => {
 		schedules.find.mockResolvedValue(row());
 		schedules.listActive.mockResolvedValue([row()]);
 		scheduledJobRepository.findOwnerIds.mockResolvedValue([]);
-		scheduledJobRepository.findScheduleStatesByOwnerType.mockResolvedValue([]);
+		scheduledJobRepository.findManyByOwner.mockResolvedValue([]);
 		provisioner.provision.mockResolvedValue({
 			inserted: [],
 			redefined: [],
@@ -147,17 +147,24 @@ describe('QualityCheckJobRegistrar', () => {
 	describe('nextRunAt', () => {
 		it('reads the next run of the job of the agent', async () => {
 			const next = new Date('2026-12-21T09:00:00.000Z');
-			scheduledJobRepository.findScheduleStatesByOwnerType.mockResolvedValue([
-				{ ownerId: 'agent-2', nextRunAt: new Date(0), runnable: true, lastDispatchedAt: null },
-				{ ownerId: AGENT_ID, nextRunAt: next, runnable: true, lastDispatchedAt: null },
+			scheduledJobRepository.findManyByOwner.mockResolvedValue([
+				{ nextRunAt: next } as ScheduledJob,
 			]);
 
 			expect(await makeRegistrar().nextRunAt(AGENT_ID)).toEqual(next);
+			expect(scheduledJobRepository.findManyByOwner).toHaveBeenCalledWith(
+				scheduledJobRepository.manager,
+				OWNER,
+			);
+		});
+
+		it('is null when the agent has no job', async () => {
+			expect(await makeRegistrar().nextRunAt(AGENT_ID)).toBeNull();
 		});
 
 		it('is null when the scheduler is off', async () => {
 			expect(await makeRegistrar(false).nextRunAt(AGENT_ID)).toBeNull();
-			expect(scheduledJobRepository.findScheduleStatesByOwnerType).not.toHaveBeenCalled();
+			expect(scheduledJobRepository.findManyByOwner).not.toHaveBeenCalled();
 		});
 	});
 });

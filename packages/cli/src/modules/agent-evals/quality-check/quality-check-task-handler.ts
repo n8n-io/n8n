@@ -67,7 +67,7 @@ export class QualityCheckTaskHandler implements TaskHandler {
 		const schedule = await this.schedules.find(agentId);
 		if (!schedule || schedule.cadence === 'disabled') {
 			// The job outlived its schedule. Remove it, so it does not fire again.
-			await this.registrar.reconcile(agentId);
+			this.selfHeal(agentId);
 			return report.notDispatched();
 		}
 
@@ -104,6 +104,19 @@ export class QualityCheckTaskHandler implements TaskHandler {
 			});
 		}
 		return report.dispatched();
+	}
+
+	/**
+	 * Removes the stale job behind this occurrence. Not awaited: the reconcile deletes the task that runs
+	 * now, and the scheduler would report a lost lease.
+	 */
+	private selfHeal(agentId: string): void {
+		void this.registrar.reconcile(agentId).catch((error) => {
+			this.logger.warn('Failed to reconcile a quality check job with no schedule', {
+				agentId,
+				error: getErrorMessage(error),
+			});
+		});
 	}
 
 	private async start(schedule: QualityCheckScheduleRow): Promise<{ id: string }> {
