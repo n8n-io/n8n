@@ -277,13 +277,13 @@ describe('ProjectService', () => {
 			await linkUserToProject(await createUser(), viewer, 'project:admin');
 		});
 
-		it('lists only team projects with all requested scopes when IDs are omitted', async () => {
+		it("lists the user's projects with all requested scopes, including their personal project, when IDs are omitted", async () => {
 			const ids = await projectService.getProjectIdsWithScope(user, ['workflow:create']);
 
-			expect(ids.sort()).toEqual([admin.id, editor.id].sort());
+			expect(ids.sort()).toEqual([personal.id, admin.id, editor.id].sort());
 		});
 
-		it('includes the personal project when its ID is supplied', async () => {
+		it('keeps only the supplied projects with all requested scopes', async () => {
 			const ids = await projectService.getProjectIdsWithScope(
 				user,
 				['workflow:create'],

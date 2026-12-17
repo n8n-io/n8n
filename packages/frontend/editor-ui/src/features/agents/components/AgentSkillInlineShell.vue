@@ -32,13 +32,13 @@ defineSlots<{
 	min-height: 0;
 }
 
-/* The skill editor scrolls its own panes, so the body does not scroll. */
+/* Only scroll the shell when notices leave too little space for the editor. */
 .body {
 	display: flex;
 	flex-direction: column;
 	flex: 1;
 	min-height: 0;
-	overflow: hidden;
+	overflow: auto;
 }
 
 .footer {
