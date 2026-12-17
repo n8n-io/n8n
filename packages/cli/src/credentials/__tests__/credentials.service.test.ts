@@ -3639,18 +3639,34 @@ describe('CredentialsService', () => {
 						});
 					});
 
-					it('is true for stored data that is not an object, when the credential type is not installed', async () => {
+					it('keeps the list item, with empty data, when the stored data is not an object', async () => {
 						vi.spyOn(Credentials.prototype, 'getData').mockResolvedValue(
 							null as unknown as ICredentialDataDecryptedObject,
 						);
-						credentialTypes.getByName.mockImplementation(() => {
-							throw new Error('Unknown type');
-						});
 
 						const result = await listWithUpdateScope();
 
 						expect(result).toHaveLength(1);
+						expect(result[0].data).toEqual({});
 						expect(result[0].needsSetup).toBe(true);
+					});
+
+					it('is false, with empty data, for a private credential whose data cannot be read', async () => {
+						vi.spyOn(Credentials.prototype, 'getData').mockRejectedValue(
+							new CredentialDataError(
+								mock<Credentials>({ id: regularCredential.id }),
+								CREDENTIAL_ERRORS.DECRYPTION_FAILED,
+							),
+						);
+						connectionStatusProxy.findMyConnections.mockResolvedValue(new Map());
+
+						const result = await listWithUpdateScope({
+							...regularCredential,
+							isResolvable: true,
+						} as CredentialsEntity);
+
+						expect(result[0].data).toEqual({});
+						expect(result[0].needsSetup).toBe(false);
 					});
 
 					it('is not sent without the credential:update scope', async () => {
@@ -3664,23 +3680,29 @@ describe('CredentialsService', () => {
 						expect(result[0]).not.toHaveProperty('needsSetup');
 					});
 
-					it('falls back to the stored data when the rule fails, and reports the failure once', async () => {
-						vi.spyOn(Credentials.prototype, 'getData').mockResolvedValue({ apiKey: '' });
-						const typeError = new Error('broken type');
-						credentialsHelper.getCredentialsProperties.mockImplementation(() => {
-							throw typeError;
-						});
+					it.each([
+						{ stored: { apiKey: '' }, needsSetup: true },
+						{ stored: { apiKey: 'key' }, needsSetup: false },
+					])(
+						'falls back to the stored data $stored when the rule fails, and reports the failure once',
+						async ({ stored, needsSetup }) => {
+							vi.spyOn(Credentials.prototype, 'getData').mockResolvedValue(stored);
+							const typeError = new Error('broken type');
+							credentialsHelper.getCredentialsProperties.mockImplementation(() => {
+								throw typeError;
+							});
 
-						const result = await listWithUpdateScope();
+							const result = await listWithUpdateScope();
 
-						expect(result).toHaveLength(1);
-						expect(result[0].needsSetup).toBe(true);
-						expect(errorReporter.error).toHaveBeenCalledTimes(1);
-						expect(errorReporter.error).toHaveBeenCalledWith(typeError, {
-							extra: { credentialId: regularCredential.id },
-							tags: { credentialType: regularCredential.type },
-						});
-					});
+							expect(result).toHaveLength(1);
+							expect(result[0].needsSetup).toBe(needsSetup);
+							expect(errorReporter.error).toHaveBeenCalledTimes(1);
+							expect(errorReporter.error).toHaveBeenCalledWith(typeError, {
+								extra: { credentialId: regularCredential.id },
+								tags: { credentialType: regularCredential.type },
+							});
+						},
+					);
 				});
 			});
 
