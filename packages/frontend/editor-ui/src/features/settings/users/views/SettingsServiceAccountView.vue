@@ -225,13 +225,18 @@ onMounted(load);
 				@update:model-value="onTabChange"
 			/>
 
+			<!-- v-show keeps the tab mounted, so a save that ends after a tab change still updates the
+				page. -->
 			<ServiceAccountIdentity
-				v-if="activeTab === 'identity'"
+				v-show="activeTab === 'identity'"
 				:account="account"
 				@updated="onUpdated"
 			/>
 
-			<N8nSettingsSection v-else :title="i18n.baseText('settings.serviceAccounts.secrets.title')">
+			<N8nSettingsSection
+				v-if="activeTab === 'secrets'"
+				:title="i18n.baseText('settings.serviceAccounts.secrets.title')"
+			>
 				<div :class="$style.toolbar">
 					<div :class="$style.counter">
 						<N8nText step="xs" color="text-base" role="status" data-test-id="client-secrets-count">

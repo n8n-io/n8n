@@ -51,17 +51,30 @@ function savedValue(account: ServiceAccountResponse, field: Field): string {
 }
 
 /**
- * A field follows the account only while the user has not changed it. Thus a save of one field,
- * or a reload after a disable, does not remove what the user types in another field.
+ * The value of each field that the server has, or will have when the queued saves end. A change
+ * is compared with this value and not with the account, because the account changes only when a
+ * save returns. Thus a change back to the saved value while a save runs is saved too.
+ */
+const committed: Record<Field, string> = { name: '', description: '', role: '' };
+/** The number of queued saves of each field. */
+const pending: Record<Field, number> = { name: 0, description: 0, role: 0 };
+/** The newest account that a save returned or that the page gave. */
+let serverAccount = props.account;
+
+/**
+ * A field follows the account only while the user has not changed it and no save of it runs.
+ * Thus a save of one field, or a reload after a disable, does not remove what the user types in
+ * another field.
  */
 watch(
 	() => props.account,
 	(next, previous) => {
+		serverAccount = next;
 		for (const field of FIELDS) {
+			if (pending[field] > 0) continue;
 			const value = fieldRefs[field];
-			if (!previous || value.value === savedValue(previous, field)) {
-				value.value = savedValue(next, field);
-			}
+			if (!previous || value.value === committed[field]) value.value = savedValue(next, field);
+			committed[field] = savedValue(next, field);
 		}
 	},
 	{ immediate: true },
@@ -74,18 +87,25 @@ watch(name, () => {
 /** The saves run one after the other, so an older answer cannot replace a newer one. */
 let saves: Promise<void> = Promise.resolve();
 
-function save(payload: UpdateServiceAccountPayload): Promise<void> {
-	saves = saves.then(async () => await runSave(payload));
+function save(field: Field, value: string): Promise<void> {
+	committed[field] = value;
+	pending[field]++;
+	saves = saves.then(async () => await runSave(field, value));
 	return saves;
 }
 
-/** Saves one field. On an error, only that field shows its saved value again. */
-async function runSave(payload: UpdateServiceAccountPayload) {
-	const fields = FIELDS.filter((field) => payload[field] !== undefined);
+/** Saves one field. On an error, the field shows its saved value again. */
+async function runSave(field: Field, value: string) {
 	try {
-		const updated = await updateServiceAccount(rootStore.restApiContext, props.account.id, payload);
-		// The saved fields show the value of the server, for example without the spaces.
-		for (const field of fields) fieldRefs[field].value = savedValue(updated, field);
+		const updated = await updateServiceAccount(rootStore.restApiContext, props.account.id, {
+			[field]: value,
+		});
+		serverAccount = updated;
+		pending[field]--;
+		// The field shows the value of the server, unless the user changed it again.
+		if (fieldRefs[field].value.trim() === value)
+			fieldRefs[field].value = savedValue(updated, field);
+		if (pending[field] === 0) committed[field] = savedValue(updated, field);
 		emit('updated', updated);
 		showToast({
 			type: 'success',
@@ -93,9 +113,21 @@ async function runSave(payload: UpdateServiceAccountPayload) {
 			message: updated.name,
 		});
 	} catch (error) {
-		for (const field of fields) fieldRefs[field].value = savedValue(props.account, field);
+		pending[field]--;
+		const saved = savedValue(serverAccount, field);
+		if (fieldRefs[field].value.trim() === value) fieldRefs[field].value = saved;
+		if (committed[field] === value) committed[field] = saved;
 		showError(error, i18n.baseText('settings.serviceAccounts.identity.saveError'));
 	}
+}
+
+/** Saves the trimmed value when it changed. Otherwise the field shows the saved value. */
+async function commit(field: Field, value: string) {
+	if (value === committed[field]) {
+		fieldRefs[field].value = value;
+		return;
+	}
+	await save(field, value);
 }
 
 async function onNameBlur() {
@@ -104,17 +136,16 @@ async function onNameBlur() {
 		nameError.value = i18n.baseText('settings.serviceAccounts.createDialog.name.required');
 		return;
 	}
-	if (trimmed !== props.account.name) await save({ name: trimmed });
+	await commit('name', trimmed);
 }
 
 async function onDescriptionBlur() {
-	const trimmed = description.value.trim();
-	if (trimmed !== (props.account.description ?? '')) await save({ description: trimmed });
+	await commit('description', description.value.trim());
 }
 
 async function onRoleChange(value: string) {
 	role.value = value;
-	if (value !== props.account.role) await save({ role: value });
+	await commit('role', value);
 }
 
 const created = computed(() => {

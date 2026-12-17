@@ -258,6 +258,56 @@ describe('ServiceAccountIdentity', () => {
 		expect(descriptionInput()).toHaveValue('Ships releases');
 	});
 
+	it('saves a change back to the saved role while the first save runs', async () => {
+		const first = createDeferredPromise<ServiceAccountResponse>();
+		api.updateServiceAccount.mockReturnValueOnce(first.promise);
+		const role = () => screen.getByTestId('service-account-identity-role');
+		renderComponent({ props: { account: account() } });
+
+		await userEvent.selectOptions(role(), 'role:workflow-reader');
+		// The user changes their mind before the first save returns.
+		await userEvent.selectOptions(role(), 'global:member');
+		first.resolve(account({ role: 'role:workflow-reader' }));
+
+		await waitFor(() => expect(api.updateServiceAccount).toHaveBeenCalledTimes(2));
+		expect(api.updateServiceAccount).toHaveBeenLastCalledWith(expect.anything(), 'sa-1', {
+			role: 'global:member',
+		});
+		await waitFor(() => expect(role()).toHaveValue('global:member'));
+	});
+
+	it('saves a name changed back to the saved one while the first save runs', async () => {
+		const first = createDeferredPromise<ServiceAccountResponse>();
+		api.updateServiceAccount.mockReturnValueOnce(first.promise);
+		renderComponent({ props: { account: account() } });
+
+		await userEvent.clear(nameInput());
+		await userEvent.type(nameInput(), 'Release bot');
+		await fireEvent.blur(nameInput());
+		await userEvent.clear(nameInput());
+		await userEvent.type(nameInput(), 'Deploy bot');
+		await fireEvent.blur(nameInput());
+		first.resolve(account({ name: 'Release bot' }));
+
+		await waitFor(() => expect(api.updateServiceAccount).toHaveBeenCalledTimes(2));
+		expect(api.updateServiceAccount).toHaveBeenLastCalledWith(expect.anything(), 'sa-1', {
+			name: 'Deploy bot',
+		});
+		await waitFor(() => expect(nameInput()).toHaveValue('Deploy bot'));
+	});
+
+	it('removes spaces that change nothing, and the field still follows the account', async () => {
+		const { rerender } = renderComponent({ props: { account: account() } });
+
+		await userEvent.type(nameInput(), '  ');
+		await fireEvent.blur(nameInput());
+
+		expect(api.updateServiceAccount).not.toHaveBeenCalled();
+		expect(nameInput()).toHaveValue('Deploy bot');
+		await rerender({ account: account({ name: 'Renamed elsewhere' }) });
+		expect(nameInput()).toHaveValue('Renamed elsewhere');
+	});
+
 	it('shows the fields read-only without the right to change the account', () => {
 		permissions.canUpdate = false;
 		renderComponent({ props: { account: account() } });
