@@ -23,18 +23,19 @@ import { useI18n } from '@n8n/i18n';
 import { useRBACStore } from '@n8n/stores/rbac.store';
 import { useSettingsStore } from '@n8n/stores/settings.store';
 import { useRootStore } from '@n8n/stores/useRootStore';
-import { nextTick, onMounted, reactive, ref, type ComponentPublicInstance } from 'vue';
+import { computed, nextTick, onMounted, reactive, ref, type ComponentPublicInstance } from 'vue';
 import { I18nT } from 'vue-i18n';
 import { useRouter } from 'vue-router';
 
 import { useLatestFetch } from '@n8n/composables/useLatestFetch';
 import PromotionEnvironmentCard from '../components/PromotionEnvironmentCard.vue';
 import PromotionEnvironmentRemoveDialog from '../components/PromotionEnvironmentRemoveDialog.vue';
+import PromotionProjectEnvironmentsRow from '../components/PromotionProjectEnvironmentsRow.vue';
 import PromotionReviewsSection from '../components/PromotionReviewsSection.vue';
 import PromotionSettingsRows from '../components/PromotionSettingsRows.vue';
 import { useInstanceProtection } from '../composables/useInstanceProtection';
 import { usePromotionCheckout } from '../composables/usePromotionCheckout';
-import { isProjectEnvironmentsEnabled } from '../promotionProjectEnvironments';
+import { isProjectEnvironmentsAvailable } from '../promotionProjectEnvironments';
 import {
 	ENVIRONMENTS_PLAN_DOCS_URL,
 	PROMOTIONS_ENVIRONMENT_ADD_VIEW,
@@ -58,8 +59,8 @@ const rbacStore = useRBACStore();
 const canManageSettings = rbacStore.hasScope('promotions:manageEnvironments');
 const showProjectAccess =
 	PROJECT_ACCESS_SETTINGS_ON_ENVIRONMENTS_PAGE.length > 0 && canManageSettings;
-// The list page sends the admin back while the stored setting is off, so the row shows only when it is on.
-const showProjectEnvironments = ref(false);
+const showProjectEnvironments = computed(isProjectEnvironmentsAvailable);
+const projectEnvironmentsEnabled = ref(false);
 const documentTitle = useDocumentTitle({ releaseChannel: settingsStore.settings.releaseChannel });
 const { next: nextLoad } = useLatestFetch();
 const { connectErrors, canConnect, connect } = usePromotionCheckout();
@@ -107,12 +108,8 @@ async function load() {
 
 onMounted(async () => {
 	documentTitle.set(i18n.baseText('settings.promotions.title'));
-	await Promise.all([load(), loadProtection(), loadProjectEnvironments()]);
+	await Promise.all([load(), loadProtection()]);
 });
-
-async function loadProjectEnvironments() {
-	showProjectEnvironments.value = await isProjectEnvironmentsEnabled();
-}
 
 async function testConnection(environment: PromotionEnvironment) {
 	busy.set(environment.id, 'connect');
@@ -268,12 +265,14 @@ async function onRemoved() {
 					</template>
 				</N8nSettingsRow>
 			</N8nSettingsRowGroup>
-			<!-- Project environments are on whenever they are available, so the row has no switch. -->
+			<!-- Like publish reviews on the Security page: the switch, then the entry row while it is on. -->
 			<N8nSettingsRowGroup v-if="showProjectEnvironments">
+				<PromotionProjectEnvironmentsRow v-model:enabled="projectEnvironmentsEnabled" />
 				<N8nSettingsRow
+					v-if="projectEnvironmentsEnabled"
 					clickable
-					:title="i18n.baseText('settings.promotions.projectEnvironments.title')"
-					:description="i18n.baseText('settings.promotions.projectEnvironments.description')"
+					:title="i18n.baseText('settings.promotions.projectEnvironments.viewAll.title')"
+					:description="i18n.baseText('settings.promotions.projectEnvironments.viewAll.description')"
 					data-test-id="promotion-project-environments-row"
 					data-attr="promotion-project-environments-row"
 					@click="router.push({ name: PROMOTIONS_PROJECT_ENVIRONMENTS_VIEW })"
