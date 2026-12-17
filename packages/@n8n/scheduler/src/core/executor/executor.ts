@@ -246,6 +246,7 @@ export class Executor {
 	private scheduleClaimed(host: string, task: ClaimedTask): void {
 		// Track before scheduling so a shutdown before it fires still releases it.
 		this.claimedTaskById.set(task.id, { host, task });
+		const claimedAt = this.timer.now();
 		this.timer.schedule(task.runAt, () => {
 			// Drop before firing: once firing it's in-flight, not stop()'s to release.
 			this.claimedTaskById.delete(task.id);
@@ -253,17 +254,11 @@ export class Executor {
 			const lateMs = claimedAt - task.runAt.getTime();
 			// Detached from the timer: swallow a mid-fire rejection so it isn't an
 			// unhandled rejection. The row stays `running` for the reaper.
-<<<<<<< HEAD
-			this.fire(host, task).catch((error) => {
-				this.hooks.onFireError?.(task, error);
-			});
-=======
-			this.fire(host, task, claimedAt)
+			this.fire(host, task)
 				.catch((error) => {
 					this.hooks.onFireError?.(task, error);
 				})
 				.finally(() => this.hooks.onFireSettled?.(lateMs));
->>>>>>> 1924f93f9 (fix(core): Claim the next due scheduler task as soon as a run ends (#47965))
 		});
 	}
 
