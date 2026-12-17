@@ -13,6 +13,7 @@ import {
 	capabilityRegistry,
 	componentRegistry,
 	type SkillPicker,
+	type SkillViewer,
 	type SlotToolConnectionItem,
 	type TypeDescriptions,
 } from '@n8n/frontend-module-sdk';
@@ -218,6 +219,7 @@ function tool(overrides: Partial<McpServerToolResponse> = {}): McpServerToolResp
 		draftSource: 'defaults',
 		position: 0,
 		brokenReason: null,
+		unpublishedChange: null,
 		createdAt: '2026-11-24T10:00:00.000Z',
 		updatedAt: '2026-11-24T10:00:00.000Z',
 		...overrides,
@@ -274,7 +276,15 @@ function server(
 		project: { name: 'Marketing', type: 'team' },
 		name: 'Marketing tools',
 		slug: 'marketing-tools',
+		publishedSlug: 'marketing-tools',
 		description,
+		draftVersionId: '0198a7a4-0000-7000-8000-00000000d1af',
+		publishState: {
+			status: 'published',
+			hasPendingChanges: false,
+			publishedVersionNumber: 1,
+			draftVersionId: '0198a7a4-0000-7000-8000-00000000d1af',
+		},
 		createdAt: '2026-11-24T10:00:00.000Z',
 		updatedAt: '2026-11-24T10:00:00.000Z',
 		tools,
@@ -382,9 +392,9 @@ afterEach(() => {
 
 describe('McpServerContentsTab', () => {
 	describe('panels layout', () => {
-		it('renders Description, Capabilities, and Skills panels with the Tools, Workflows and Agents rows', async () => {
+		it('renders Description and one Capabilities panel with Tools, Skills, Workflows, and n8n Agents in order', async () => {
 			api.getMcpServer.mockResolvedValue(server([tool()], true, 'Use for campaign metrics.'));
-			const { findByTestId } = await render();
+			const { findByTestId, queryByTestId } = await render();
 
 			const descriptionPanel = await findByTestId('mcp-server-description-panel');
 			expect(descriptionPanel).toHaveTextContent('Description');
@@ -392,17 +402,42 @@ describe('McpServerContentsTab', () => {
 				'AI clients get this text as the instructions of the server.',
 			);
 
-			const capabilitiesPanel = await findByTestId('mcp-server-capabilities-panel');
-			expect(capabilitiesPanel).toHaveTextContent('Capabilities');
-			expect(capabilitiesPanel).toHaveTextContent('Each item is a tool that AI clients can call.');
-			expect(capabilitiesPanel).toHaveTextContent('Workflows');
-			expect(await findByTestId('mcp-server-row-agents')).toHaveTextContent('Add agent');
-			expect(await findByTestId('mcp-server-row-tools')).toHaveTextContent('Add tool');
+			expect(queryByTestId('mcp-server-skills-panel')).not.toBeInTheDocument();
 
-			const skillsPanel = await findByTestId('mcp-server-skills-panel');
-			expect(skillsPanel).toHaveTextContent('Skills');
-			expect(skillsPanel).toHaveTextContent('AI clients read skills as resources.');
-			expect(skillsPanel).not.toHaveTextContent('Skills reach clients');
+			const capabilitiesPanel = await findByTestId('mcp-server-capabilities-panel');
+			const group = capabilitiesPanel.querySelector('[data-divider="between"]');
+			expect(group).not.toBeNull();
+			const rows = Array.from(group!.children).filter((child) => child.hasAttribute('data-item'));
+			expect(rows.map((row) => row.getAttribute('data-test-id'))).toEqual([
+				'mcp-server-row-tools',
+				'mcp-server-row-skills',
+				'mcp-server-row-workflows',
+				'mcp-server-row-agents',
+			]);
+
+			expect(rows[0]).toHaveTextContent('Tools');
+			expect(rows[0]).toHaveTextContent('Nodes that AI clients can call as tools.');
+			expect(within(rows[0] as HTMLElement).getByTestId('mcp-server-add-tool')).toHaveTextContent(
+				/^Add$/,
+			);
+
+			expect(rows[1]).toHaveTextContent('Skills');
+			expect(rows[1]).toHaveTextContent('AI clients read skills as resources.');
+			expect(within(rows[1] as HTMLElement).getByTestId('mcp-server-add-skill')).toHaveTextContent(
+				/^Add$/,
+			);
+
+			expect(rows[2]).toHaveTextContent('Workflows');
+			expect(rows[2]).toHaveTextContent('Workflows that AI clients can run as tools.');
+			expect(within(rows[2] as HTMLElement).getByTestId('mcp-tool-chip')).toHaveTextContent(
+				'get_campaign_numbers',
+			);
+
+			expect(rows[3]).toHaveTextContent('n8n Agents');
+			expect(rows[3]).toHaveTextContent('Agents that AI clients can call as tools.');
+			expect(within(rows[3] as HTMLElement).getByTestId('mcp-server-add-agent')).toHaveTextContent(
+				/^Add$/,
+			);
 		});
 	});
 
@@ -1499,6 +1534,59 @@ describe('McpServerContentsTab', () => {
 		});
 	});
 
+	describe('unpublished changes', () => {
+		it('tells the page that the draft changed after a remove and after a save', async () => {
+			api.getMcpServer.mockResolvedValue(server([tool()]));
+			api.removeTool.mockResolvedValue(undefined);
+			// A save answers with no pencil. Only the list compares with the published version.
+			api.updateTool.mockImplementation(async (_ctx, _projectId, _serverId, _toolId, body) =>
+				tool({ ...body, unpublishedChange: null }),
+			);
+			const { findByTestId, emitted } = await render();
+
+			await userEvent.click(await findByTestId('mcp-tool-chip'));
+			await editModalTitle('get_numbers');
+			api.getMcpServer.mockResolvedValue(server([tool({ unpublishedChange: 'changed' })]));
+			await userEvent.click(await screen.findByTestId('mcp-tool-dialog-save'));
+			await waitFor(() => expect(emitted('draft-changed')).toHaveLength(1));
+			expect(await screen.findByTestId('mcp-tool-chip-unpublished')).toBeInTheDocument();
+
+			await userEvent.click(screen.getByTestId('mcp-tool-chip'));
+			await userEvent.click(await screen.findByTestId('mcp-tool-dialog-remove'));
+			await waitFor(() => expect(emitted('draft-changed')).toHaveLength(2));
+		});
+
+		it('drops the pencil of a chip after a reload when the tool is published', async () => {
+			api.getMcpServer.mockResolvedValueOnce(server([tool({ unpublishedChange: 'added' })]));
+			const { findByTestId, rerender } = await render();
+			await findByTestId('mcp-tool-chip-unpublished');
+
+			api.getMcpServer.mockResolvedValueOnce(server([tool()]));
+			await rerender({ refreshKey: 1 });
+
+			await waitFor(() =>
+				expect(screen.queryByTestId('mcp-tool-chip-unpublished')).not.toBeInTheDocument(),
+			);
+		});
+
+		it('shows only "Not published yet" on a chip of a server that was never published', async () => {
+			api.getMcpServer.mockResolvedValue({
+				...server([tool({ unpublishedChange: 'added' })]),
+				publishState: {
+					status: 'unpublished',
+					hasPendingChanges: true,
+					publishedVersionNumber: null,
+					draftVersionId: '0198a7a4-0000-7000-8000-00000000d1af',
+				},
+			});
+			const { findByTestId } = await render();
+
+			await userEvent.hover(await findByTestId('mcp-tool-chip'));
+			expect((await screen.findAllByText('Not published yet')).length).toBeGreaterThan(0);
+			expect(screen.queryByText('Added since the last publish')).not.toBeInTheDocument();
+		});
+	});
+
 	describe('a failed request', () => {
 		it('keeps the chip when the remove fails', async () => {
 			api.getMcpServer.mockResolvedValue(server([tool()]));
@@ -2405,8 +2493,104 @@ describe('McpServerContentsTab', () => {
 			expect(skillsRow).toHaveTextContent('Brand voice');
 			expect(skillsRow).toHaveTextContent('Old rules');
 			expect(skillsRow).not.toHaveTextContent('get_campaign_numbers');
-			const capabilities = await findByTestId('mcp-server-capabilities-panel');
-			expect(capabilities).not.toHaveTextContent('Brand voice');
+			const workflowsRow = await findByTestId('mcp-server-row-workflows');
+			expect(workflowsRow).toHaveTextContent('get_campaign_numbers');
+			expect(workflowsRow).not.toHaveTextContent('Brand voice');
+		});
+
+		describe('with the skill editor of the shell', () => {
+			const skillViewer = { open: vi.fn<SkillViewer['open']>() };
+
+			beforeEach(() => {
+				skillViewer.open.mockReset();
+				capabilityRegistry.provide(capabilities.skillViewer, skillViewer);
+			});
+
+			it('opens a skill in the shared skill editor and not in the dialog', async () => {
+				skillViewer.open.mockResolvedValue(true);
+				api.getMcpServer.mockResolvedValue(server([brandVoice]));
+				const { findByTestId, queryByTestId } = await render();
+
+				const row = await findByTestId('mcp-server-row-skills');
+				await userEvent.click(within(row).getByText('Brand voice'));
+
+				await waitFor(() => expect(skillViewer.open).toHaveBeenCalledTimes(1));
+				const [options] = skillViewer.open.mock.calls[0];
+				expect(options.skillId).toBe('skill-1');
+				expect(options.removeLabel).toBe('Remove');
+				expect(queryByTestId('mcp-skill-dialog')).not.toBeInTheDocument();
+				expect(api.getToolDetail).not.toHaveBeenCalled();
+			});
+
+			it('removes the skill from the server when the editor asks for it', async () => {
+				skillViewer.open.mockResolvedValue(true);
+				api.getMcpServer.mockResolvedValue(server([brandVoice]));
+				const { findByTestId } = await render();
+
+				const row = await findByTestId('mcp-server-row-skills');
+				await userEvent.click(within(row).getByText('Brand voice'));
+				await waitFor(() => expect(skillViewer.open).toHaveBeenCalledTimes(1));
+				await skillViewer.open.mock.calls[0][0].onRemove?.();
+
+				expect(api.removeTool).toHaveBeenCalledWith(
+					expect.anything(),
+					PROJECT_ID,
+					SERVER_ID,
+					brandVoice.id,
+				);
+			});
+
+			it('gives no remove action to a user who cannot change the server', async () => {
+				permissions.canUpdate = false;
+				skillViewer.open.mockResolvedValue(true);
+				api.getMcpServer.mockResolvedValue(server([brandVoice]));
+				const { findByTestId } = await render();
+
+				const row = await findByTestId('mcp-server-row-skills');
+				await userEvent.click(within(row).getByText('Brand voice'));
+
+				await waitFor(() => expect(skillViewer.open).toHaveBeenCalledTimes(1));
+				expect(skillViewer.open.mock.calls[0][0].onRemove).toBeUndefined();
+			});
+
+			it('cancels the open when the user leaves the tab before the skill loads', async () => {
+				skillViewer.open.mockResolvedValue(true);
+				api.getMcpServer.mockResolvedValue(server([brandVoice]));
+				const { findByTestId, unmount } = await render();
+
+				const row = await findByTestId('mcp-server-row-skills');
+				await userEvent.click(within(row).getByText('Brand voice'));
+				await waitFor(() => expect(skillViewer.open).toHaveBeenCalledTimes(1));
+				const { signal } = skillViewer.open.mock.calls[0][0];
+				expect(signal?.aborted).toBe(false);
+
+				unmount();
+
+				expect(signal?.aborted).toBe(true);
+			});
+
+			it('opens the dialog when the editor cannot load the skill', async () => {
+				skillViewer.open.mockResolvedValue(false);
+				api.getMcpServer.mockResolvedValue(server([brandVoice]));
+				api.getToolDetail.mockResolvedValue(skillDetail());
+				const { findByTestId } = await render();
+
+				const row = await findByTestId('mcp-server-row-skills');
+				await userEvent.click(within(row).getByText('Brand voice'));
+
+				expect(await findByTestId('mcp-skill-dialog')).toBeInTheDocument();
+			});
+
+			it('opens a broken skill in the dialog, so the user can remove it', async () => {
+				api.getMcpServer.mockResolvedValue(server([gone]));
+				const { findByTestId } = await render();
+
+				const row = await findByTestId('mcp-server-row-skills');
+				await userEvent.click(within(row).getByText('Old rules'));
+
+				expect(await findByTestId('mcp-skill-dialog')).toBeInTheDocument();
+				expect(skillViewer.open).not.toHaveBeenCalled();
+			});
 		});
 
 		it('opens the read-only dialog of a skill with its text, files, and a link to the skill', async () => {
@@ -2440,13 +2624,13 @@ describe('McpServerContentsTab', () => {
 			expect(link).toHaveAttribute('target', '_blank');
 		});
 
-		it('hides the Skills panel while skills are off', async () => {
+		it('hides the Skills group while skills are off', async () => {
 			settings.isSkillsEnabled = false;
 			api.getMcpServer.mockResolvedValue(server([tool(), brandVoice]));
 			const { findByTestId, queryByTestId } = await render();
 
 			await findByTestId('mcp-server-capabilities-panel');
-			expect(queryByTestId('mcp-server-skills-panel')).not.toBeInTheDocument();
+			expect(queryByTestId('mcp-server-row-skills')).not.toBeInTheDocument();
 		});
 
 		it('shows the new name and description of a skill after a reload', async () => {
@@ -2598,7 +2782,8 @@ describe('McpServerContentsTab', () => {
 				{ id: 'skill-1', name: 'Brand voice' },
 				{ id: 'skill-3', name: 'Accessibility check' },
 			]);
-			expect(api.getMcpServer).toHaveBeenCalledTimes(1);
+			// The first load, and the read of the pencils after the save. The chip comes from the add.
+			await waitFor(() => expect(api.getMcpServer).toHaveBeenCalledTimes(2));
 		});
 
 		it('shows an error and keeps the skills when the server refuses a skill', async () => {
@@ -2632,7 +2817,7 @@ describe('McpServerContentsTab', () => {
 			api.getMcpServer.mockResolvedValue(server([tool(), brandVoice]));
 			api.getToolDetail.mockResolvedValue(skillDetail());
 			const { findByTestId } = await render({ path: `/${query}` });
-			await findByTestId('mcp-server-skills-panel');
+			await findByTestId('mcp-server-row-skills');
 			await flushPromisesAndTicks();
 
 			const dialog = screen.queryByTestId('mcp-skill-dialog');
@@ -2736,13 +2921,14 @@ describe('McpServerContentsTab', () => {
 		});
 	});
 
-	it('shows the "+ Add workflow" action in Capabilities for an empty server', async () => {
+	it('shows the "+ Add" action for Workflows in Capabilities for an empty server', async () => {
 		api.getMcpServer.mockResolvedValue(server([]));
 		const { findByTestId } = await render();
 
 		const capabilities = await findByTestId('mcp-server-capabilities-panel');
 		const addButton = within(capabilities).getByTestId('mcp-server-add-workflow');
-		expect(addButton).toHaveTextContent('Add workflow');
+		expect(addButton).toHaveTextContent(/^Add$/);
+		expect(addButton).toHaveAttribute('aria-label', 'Add workflow');
 	});
 
 	describe('the Assistant', () => {
@@ -2762,7 +2948,7 @@ describe('McpServerContentsTab', () => {
 			).not.toBeInTheDocument();
 			expect(
 				within(getByTestId('mcp-server-capabilities-panel')).getByTestId('mcp-server-add-workflow'),
-			).toHaveTextContent('Add workflow');
+			).toHaveTextContent(/^Add$/);
 
 			await userEvent.click(getByTestId('mcp-server-build-with-assistant-button'));
 
@@ -2967,13 +3153,13 @@ describe('McpServerContentsTab', () => {
 			return result;
 		}
 
-		it('shows the agent tools in the Agents row, and hides "Add agent" without the agent permissions', async () => {
+		it('shows the agent tools in the n8n Agents row, and hides "Add agent" without the agent permissions', async () => {
 			permissions.canAddAgents = false;
 			api.getMcpServer.mockResolvedValue(server([tool(), agentTool]));
 			const { findByTestId, queryByTestId } = await render();
 
 			const row = await findByTestId('mcp-server-row-agents');
-			expect(row).toHaveTextContent('Agents');
+			expect(row).toHaveTextContent('n8n Agents');
 			expect(within(row).getByTestId('mcp-tool-chip')).toHaveTextContent('write_post');
 			expect(queryByTestId('mcp-server-add-agent')).not.toBeInTheDocument();
 		});

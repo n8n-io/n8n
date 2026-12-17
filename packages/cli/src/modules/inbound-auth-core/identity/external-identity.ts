@@ -34,6 +34,19 @@ function nonEmptyString(value: unknown): string | undefined {
 	return nonEmptyStringExact(value)?.trim();
 }
 
+const MAX_SUB_IDENTITY_LENGTH = 255;
+const CONTROL_CHARACTER = /\p{Cc}/u;
+
+// Audit shows the value as the token holds it, so an unusable value is dropped, not repaired.
+function toSubIdentity(value: unknown): string | undefined {
+	const subIdentity = nonEmptyStringExact(value);
+	if (subIdentity === undefined) return undefined;
+	if (subIdentity.length > MAX_SUB_IDENTITY_LENGTH || CONTROL_CHARACTER.test(subIdentity)) {
+		return undefined;
+	}
+	return subIdentity;
+}
+
 function toScopes(value: unknown): string[] {
 	const parts =
 		typeof value === 'string'
@@ -80,6 +93,12 @@ async function translateClaimsWith(
 		};
 	}
 
+	// A source that was cached before the mapping had this field has no claim name to read.
+	const subIdentity =
+		typeof mapping.subIdentity === 'string' && Object.hasOwn(claims, mapping.subIdentity)
+			? toSubIdentity(claims[mapping.subIdentity])
+			: undefined;
+
 	const read = async (source: string) => await readClaim(claims, source, logger, resolve);
 	const email = nonEmptyString(await read(mapping.email))?.toLowerCase();
 
@@ -99,6 +118,7 @@ async function translateClaimsWith(
 			emailVerified: toVerified(await read(mapping.emailVerified)),
 			displayName: nonEmptyString(await read(mapping.displayName)),
 			clientId: nonEmptyString(await read(mapping.clientId)),
+			subIdentity,
 			scopes: toScopes(await read(mapping.scopes)),
 			assurance,
 			raw: claims,

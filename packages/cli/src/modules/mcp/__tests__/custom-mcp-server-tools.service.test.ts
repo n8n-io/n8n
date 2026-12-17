@@ -43,7 +43,15 @@ const serverResponse: McpServerResponse = {
 	project: { name: 'Sales', type: 'team' },
 	name: 'Sales tools',
 	slug: 'sales-tools',
+	publishedSlug: 'sales-tools',
 	description: 'Pipeline helpers for sales.',
+	draftVersionId: '7b0c2a52-3c1f-4f53-9a51-0c0d8c3a0a03',
+	publishState: {
+		status: 'published',
+		hasPendingChanges: false,
+		publishedVersionNumber: 1,
+		draftVersionId: '7b0c2a52-3c1f-4f53-9a51-0c0d8c3a0a03',
+	},
 	createdAt: '2026-11-24T10:00:00.000Z',
 	updatedAt: '2026-11-24T11:00:00.000Z',
 };
@@ -64,6 +72,7 @@ const workflowTool: McpServerToolResponse = {
 	draftSource: 'edited',
 	position: 0,
 	brokenReason: null,
+	unpublishedChange: null,
 	createdAt: '2026-11-24T10:05:00.000Z',
 	updatedAt: '2026-11-24T10:05:00.000Z',
 };

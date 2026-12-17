@@ -1,6 +1,10 @@
 import type { TrustedSourceConfigV1 } from '../../trusted-source-config';
+import type { StoredBeforeSubIdentity } from './stored-document';
 
-/** A fully-specified v1 document, used by the migration-chain test harness. */
+/**
+ * A v1 document as a row stored it before the sub-identity settings existed. The migration-chain
+ * test harness uses it.
+ */
 export const trustedSourceConfigV1Fixture = {
 	version: 1,
 	authentication: {
@@ -10,6 +14,7 @@ export const trustedSourceConfigV1Fixture = {
 		verification: { mode: 'jwt' },
 		algorithms: ['RS256', 'ES256'],
 		allowedTokenTypes: ['at+jwt', 'application/at+jwt'],
+		missingTokenType: 'reject',
 		maxTokenLifetimeSeconds: 3600,
 		clockSkewSeconds: 30,
 	},
@@ -28,4 +33,4 @@ export const trustedSourceConfigV1Fixture = {
 		provision: { human: 'off' },
 		roleMapping: { mode: 'off', instanceRoleRules: [], projectRoleRules: [] },
 	},
-} satisfies TrustedSourceConfigV1;
+} satisfies StoredBeforeSubIdentity<TrustedSourceConfigV1>;

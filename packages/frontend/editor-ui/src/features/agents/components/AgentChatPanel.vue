@@ -28,6 +28,7 @@ import {
 	N8nTooltip,
 	type IconName,
 	N8nChatScrollArea,
+	N8nScrollArea,
 	type ChatInputTokenQueryEnd,
 	type ChatScrollAreaExposed,
 	type N8nChatInputTokenOptions,
@@ -37,7 +38,6 @@ import { useI18n } from '@n8n/i18n';
 import {
 	type AgentChatMode,
 	type AgentChatQueueItem,
-	type AgentSessionFile,
 	type AgentBuilderOpenSuspension,
 	type AgentSseEvent,
 	type AgentConfigValidationIssue,
@@ -90,7 +90,6 @@ import InteractiveCard from './interactive/InteractiveCard.vue';
 import AgentChatPlan from './AgentChatPlan.vue';
 import AgentChatTaskStopNotice from './AgentChatTaskStopNotice.vue';
 import AgentScheduleTestNotice from './AgentScheduleTestNotice.vue';
-import SessionFilesList from './SessionFilesList.vue';
 import { isRetryableChatError } from '../utils/errors';
 import { formatAgentElapsedTime } from '../utils/agent-elapsed-time';
 import {
@@ -118,11 +117,11 @@ import { TIME } from '@/app/constants/durations';
 import { useAgentChatTaskControls } from '../composables/useAgentChatTaskControls';
 import {
 	getChatAttachmentUrl,
-	getSessionFiles,
 	resetAgentTestRun,
 	type AgentChatChannel,
 } from '../composables/useAgentApi';
 import { useAgentTestRunTools } from '@/features/agents/composables/useAgentTestRunTools';
+import type { AgentTestSimulationBackend } from '@/features/agents/components/chatMode/testSimulationBackend';
 import { useAgentSafeTestingFlag } from '@/features/agents/composables/useAgentSafeTestingFlag';
 import { AGENT_ATTACHMENT_URL_KEY } from './agentChatInjectionKeys';
 import ToolApprovalCard from '@/features/ai/shared/components/ToolApprovalCard.vue';
@@ -156,11 +155,6 @@ const props = withDefaults(
 		beforeSend?: (message: AgentChatSend) => Promise<void> | void;
 		inputDraft?: string;
 		backgroundJobsActive?: boolean;
-		/**
-		 * Shows the session files list. Set it when the backend gives this agent
-		 * sandbox files, so that the list can show the files the agent made.
-		 */
-		sessionFilesEnabled?: boolean;
 		/** `'chat'` (default) talks to the builder's draft/test chat; `'n8n-chat'` talks to the published n8n Chat channel; `'system'` talks to a system agent, such as the n8n Assistant. */
 		channel?: AgentChatChannel;
 		/** Safe-testing execution mode for preview chats (`'test'` or `'live'`). Omitted when the flag is off. */
@@ -321,8 +315,11 @@ const emit = defineEmits<{
 }>();
 
 defineSlots<{
-	/** Replaces the default empty state. */
-	'empty-state'?: () => unknown;
+	/**
+	 * Replaces the default empty state. `simulationBackend` is the simulator of a
+	 * safe test chat, or `undefined` while the server does not report it.
+	 */
+	'empty-state'?: (props: { simulationBackend: AgentTestSimulationBackend | undefined }) => unknown;
 	/** Content between the transcript and the composer, for example offers. */
 	'inline-offers'?: () => unknown;
 	/** Content docked above the composer, for example a checklist. */
@@ -1953,11 +1950,6 @@ function handleChipRemove(id: string) {
 	emit('composer-attachment-removed', id);
 }
 
-// Session files: every channel has the list route. The host decides if the agent has them.
-const showSessionFilesToggle = computed(
-	() => props.sessionFilesEnabled && Boolean(props.continueSessionId),
-);
-
 const safeTestingFlag = useAgentSafeTestingFlag();
 const isSafeTestingEnabled = computed(() => props.channel === 'chat' && safeTestingFlag.value);
 const testRunConfigKey = computed(() => {
@@ -1968,7 +1960,11 @@ const testRunConfigKey = computed(() => {
 		webSearch: props.agentConfig.config?.webSearch?.enabled ?? false,
 	});
 });
-const { tools: testRunTools, refresh: refreshTestRunTools } = useAgentTestRunTools({
+const {
+	tools: testRunTools,
+	backend: testRunBackend,
+	refresh: refreshTestRunTools,
+} = useAgentTestRunTools({
 	projectId: toRef(props, 'projectId'),
 	agentId: toRef(props, 'agentId'),
 	enabled: isSafeTestingEnabled,
@@ -2022,64 +2018,6 @@ async function onNewTestRun() {
 		if (request === testRunResetRequest) isResettingTestRun.value = false;
 	}
 }
-const sessionFilesOpen = ref(false);
-const sessionFiles = ref<AgentSessionFile[]>([]);
-const sessionFilesLoading = ref(false);
-const sessionFilesError = ref(false);
-
-function sessionFileHref(fileId: string) {
-	return getChatAttachmentUrl(
-		rootStore.restApiContext,
-		props.projectId,
-		props.agentId,
-		fileId,
-		props.channel,
-		props.continueSessionId,
-	);
-}
-
-async function loadSessionFiles() {
-	const threadId = props.continueSessionId;
-	const { channel } = props;
-	if (!threadId) return;
-	sessionFilesLoading.value = true;
-	sessionFilesError.value = false;
-	try {
-		const { files } = await getSessionFiles(
-			rootStore.restApiContext,
-			props.projectId,
-			props.agentId,
-			threadId,
-			channel,
-		);
-		if (props.continueSessionId === threadId) sessionFiles.value = files;
-	} catch {
-		// A response for a previous session must not change the state of the open one.
-		if (props.continueSessionId === threadId) sessionFilesError.value = true;
-	} finally {
-		if (props.continueSessionId === threadId) sessionFilesLoading.value = false;
-	}
-}
-
-async function toggleSessionFiles() {
-	sessionFilesOpen.value = !sessionFilesOpen.value;
-	if (sessionFilesOpen.value) await loadSessionFiles();
-}
-
-// A turn stores its sandbox files before it ends, so reload when the stream stops.
-watch(isStreaming, async (streaming) => {
-	if (!streaming && sessionFilesOpen.value) await loadSessionFiles();
-});
-watch(
-	() => props.continueSessionId,
-	() => {
-		sessionFilesOpen.value = false;
-		sessionFiles.value = [];
-		sessionFilesError.value = false;
-		sessionFilesLoading.value = false;
-	},
-);
-
 defineExpose({
 	focusInput,
 	getConversationMarkdown,
@@ -2146,13 +2084,6 @@ onBeforeUnmount(() => {
 		<DefineInput>
 			<div :class="$style.inputArea">
 				<slot name="above-input" />
-				<SessionFilesList
-					v-if="sessionFilesOpen"
-					:files="sessionFiles"
-					:file-href="sessionFileHref"
-					:loading="sessionFilesLoading"
-					:error="sessionFilesError"
-				/>
 				<div
 					v-if="showBackgroundJobs"
 					ref="backgroundJobCard"
@@ -2264,38 +2195,44 @@ onBeforeUnmount(() => {
 						@stop="stopTasks"
 					/>
 					<!-- Approvals in Test Run follow the same card flow: resume keeps the thread's SimulationSession so approved calls stay simulated. -->
-					<div ref="approvalCards" :class="$style.approvalCards" data-testid="agent-chat-approvals">
-						<ToolApprovalCard
-							v-if="pendingApproval"
-							:key="pendingApproval.toolCallId"
-							:input="pendingApproval.input"
-							:agent-name="agentConfig?.name"
-							:tools="agentConfig?.tools"
-							@submit="
-								resume({
-									runId: pendingApproval.runId,
-									toolCallId: pendingApproval.toolCallId,
-									resumeData: $event,
-								})
-							"
-						/>
-						<InteractiveCard
-							v-else-if="composerCard"
-							:key="composerCard.toolCallId"
-							:payload="composerCard"
-							@submit="resumeComposerCard"
-						/>
-						<ToolApprovalCard
-							v-else-if="backgroundApproval"
-							:key="`${backgroundApproval.id}:${backgroundApproval.approval.toolCallId}`"
-							:input="backgroundApproval.input"
-							:task-title="backgroundApproval.title"
-							:agent-name="agentConfig?.name"
-							:tools="agentConfig?.tools"
-							:disabled="pendingBackgroundResponses.has(backgroundApproval.approval.toolCallId)"
-							@submit="respondToBackgroundApproval(backgroundApproval.approval, $event)"
-						/>
-					</div>
+					<N8nScrollArea as-child edge-fade="y" max-height="60vh" :class="$style.approvalScroll">
+						<div
+							ref="approvalCards"
+							:class="$style.approvalCards"
+							data-testid="agent-chat-approvals"
+						>
+							<ToolApprovalCard
+								v-if="pendingApproval"
+								:key="pendingApproval.toolCallId"
+								:input="pendingApproval.input"
+								:agent-name="agentConfig?.name"
+								:tools="agentConfig?.tools"
+								@submit="
+									resume({
+										runId: pendingApproval.runId,
+										toolCallId: pendingApproval.toolCallId,
+										resumeData: $event,
+									})
+								"
+							/>
+							<InteractiveCard
+								v-else-if="composerCard"
+								:key="composerCard.toolCallId"
+								:payload="composerCard"
+								@submit="resumeComposerCard"
+							/>
+							<ToolApprovalCard
+								v-else-if="backgroundApproval"
+								:key="`${backgroundApproval.id}:${backgroundApproval.approval.toolCallId}`"
+								:input="backgroundApproval.input"
+								:task-title="backgroundApproval.title"
+								:agent-name="agentConfig?.name"
+								:tools="agentConfig?.tools"
+								:disabled="pendingBackgroundResponses.has(backgroundApproval.approval.toolCallId)"
+								@submit="respondToBackgroundApproval(backgroundApproval.approval, $event)"
+							/>
+						</div>
+					</N8nScrollArea>
 				</div>
 				<slot v-else-if="$slots['composer-replacement']" name="composer-replacement" />
 				<div v-else :class="$style.composer">
@@ -2420,23 +2357,8 @@ onBeforeUnmount(() => {
 									@click.stop="chatInput?.openFilePicker()"
 								/>
 							</N8nTooltip>
-							<!-- Before the files toggle: a host menu such as the Assistant "+" menu replaces the attach button. -->
+							<!-- A host menu such as the Assistant "+" menu replaces the attach button. -->
 							<slot name="footer-start" :disabled="isComposerBlocked" />
-							<N8nTooltip
-								v-if="showSessionFilesToggle"
-								:content="locale.baseText('agents.chat.sessionFiles.title')"
-								placement="top"
-							>
-								<N8nIconButton
-									variant="ghost"
-									:icon="sessionFilesOpen ? 'folder-open' : 'folder'"
-									icon-size="large"
-									:aria-label="locale.baseText('agents.chat.sessionFiles.title')"
-									:aria-expanded="sessionFilesOpen"
-									data-test-id="agent-session-files-toggle"
-									@click.stop="toggleSessionFiles"
-								/>
-							</N8nTooltip>
 						</template>
 						<template v-if="$slots['composer-actions'] || isSafeTestingEnabled" #right-actions>
 							<AgentNewTestRunButton
@@ -2514,7 +2436,7 @@ onBeforeUnmount(() => {
 		</div>
 
 		<template v-if="isCenteredEmpty">
-			<slot name="empty-state">
+			<slot name="empty-state" :simulation-backend="testRunBackend">
 				<AgentChatEmptyState :agent-config="agentConfig" :icon="emptyStateIcon" />
 			</slot>
 			<div v-if="isSafeTestingEnabled && testRunTools.length > 0" :class="$style.testRunNotices">
@@ -2541,7 +2463,7 @@ onBeforeUnmount(() => {
 				"
 			>
 				<div :class="isSafeTestingEnabled ? $style.testRunEmpty : $style.emptyPassthrough">
-					<slot name="empty-state">
+					<slot name="empty-state" :simulation-backend="testRunBackend">
 						<AgentChatEmptyState :agent-config="agentConfig" :icon="emptyStateIcon" />
 					</slot>
 					<div
@@ -2729,8 +2651,18 @@ onBeforeUnmount(() => {
 	border-bottom-style: dashed;
 }
 
+.approvalScroll {
+	width: auto;
+	height: auto;
+	margin: calc(-1 * var(--spacing--4xs));
+}
+
 .approvalCards {
 	position: relative;
+	/* The padding keeps the card shadow visible in the scroll box. */
+	padding: var(--spacing--4xs);
+	/* Approval details scroll on their own. Keep room for the card header and up to 3 options. */
+	--approval-card--body--max-height: calc(60vh - var(--height--lg) * 6);
 }
 
 .backgroundJobList {

@@ -1,3 +1,4 @@
+import { isDeepStrictEqual } from 'node:util';
 import { z } from 'zod/v4';
 
 import { parse } from '../parse';
@@ -37,6 +38,8 @@ const schemaSchema: z.ZodType<Schema> = z.lazy(() =>
 			items: schemaSchema.optional(),
 			properties: z.record(z.string(), schemaSchema).optional(),
 			anyOf: z.array(schemaSchema).optional(),
+			oneOf: z.array(schemaSchema).optional(),
+			discriminator: z.object({ propertyName: z.string() }).optional(),
 			required: z.array(z.string()).optional(),
 		})
 		.loose(),
@@ -112,6 +115,72 @@ function readTags(envelope: unknown): SpecTag[] {
 	return childTags;
 }
 
+function propertyParameters(schema: Schema): ApiParameter[] {
+	const required = schema.required ?? [];
+	return Object.entries(schema.properties ?? {})
+		.filter(([, property]) => property.readOnly !== true)
+		.map(([name, property]) => ({
+			name,
+			location: 'body',
+			required: required.includes(name),
+			deprecated: property.deprecated === true,
+			schema: property,
+			description: property.description,
+		}));
+}
+
+const selectorValuesOf = (variant: Schema, property: string) =>
+	variant.properties?.[property]?.enum?.filter((value) => typeof value === 'string') ?? [];
+
+const withoutDescription = ({ description, ...schema }: Schema) => schema;
+
+const isSameField = (known: ApiParameter, parameter: ApiParameter) =>
+	known.required === parameter.required &&
+	isDeepStrictEqual(withoutDescription(known.schema), withoutDescription(parameter.schema));
+
+function variantParameters(
+	variants: Schema[],
+	property: string,
+	blockers: string[],
+): ApiParameter[] {
+	const allValues = variants.flatMap((variant) => selectorValuesOf(variant, property));
+	const fields = new Map<string, { parameter: ApiParameter; values: string[] }>();
+	for (const variant of variants) {
+		const values = selectorValuesOf(variant, property);
+		if (values.length === 0) blockers.push(`variant without "${property}"`);
+		for (const parameter of propertyParameters(variant)) {
+			if (parameter.name === property) continue;
+			const known = fields.get(parameter.name);
+			if (!known) {
+				fields.set(parameter.name, { parameter, values: [...values] });
+			} else if (isSameField(known.parameter, parameter)) {
+				known.values.push(...values);
+				if (known.parameter.description === undefined) known.parameter = parameter;
+			} else {
+				blockers.push(`variant field "${parameter.name}"`);
+			}
+		}
+	}
+
+	const description = variants
+		.map((variant) => variant.properties?.[property]?.description)
+		.find((text) => typeof text === 'string');
+	const selector: ApiParameter = {
+		name: property,
+		location: 'body',
+		required: true,
+		deprecated: false,
+		schema: { type: 'string', enum: allValues, default: allValues[0] },
+		...(description === undefined ? {} : { description }),
+	};
+	const parameters = [...fields.values()].map(({ parameter, values }) =>
+		values.length === allValues.length
+			? parameter
+			: { ...parameter, variantOf: { property, values } },
+	);
+	return [selector, ...parameters];
+}
+
 function readBodyParameters(operation: Operation, blockers: string[]): ApiParameter[] {
 	const { requestBody } = operation;
 	if (!requestBody) return [];
@@ -122,18 +191,10 @@ function readBodyParameters(operation: Operation, blockers: string[]): ApiParame
 		return [];
 	}
 
-	if (body.properties) {
-		const required = body.required ?? [];
-		return Object.entries(body.properties)
-			.filter(([, schema]) => schema.readOnly !== true)
-			.map(([name, schema]) => ({
-				name,
-				location: 'body',
-				required: required.includes(name),
-				deprecated: schema.deprecated === true,
-				schema,
-				description: schema.description,
-			}));
+	if (body.properties) return propertyParameters(body);
+
+	if (body.oneOf && body.discriminator) {
+		return variantParameters(body.oneOf, body.discriminator.propertyName, blockers);
 	}
 
 	return [

@@ -972,6 +972,8 @@ export class AgentRuntime {
 		if (!state.reachedStopCondition && state.iterationCount >= state.maxIterations) {
 			state.lastFinishReason = 'max-iterations';
 		}
+		// A final tool batch may have no next model call. Exclude masked results from the saved size.
+		ctx.list.clearUnseenToolHosts();
 		return await sink.finishComplete({
 			list: ctx.list,
 			options: ctx.options,
@@ -1158,6 +1160,7 @@ export class AgentRuntime {
 		ctx.list.clearToolContinuationInstruction();
 		// Before the response joins the list, so the measurement matches the request.
 		await this.memory.recordModelCallUsage(ctx.list, turn.usage);
+		ctx.list.clearUnseenToolHosts();
 		for (const message of ctx.list.inputDelta()) ctx.acceptedInputIds.add(message.id);
 
 		state.lastFinishReason = turn.finishReason;

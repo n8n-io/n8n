@@ -78,6 +78,7 @@ import {
 	N8nMenuItem,
 	N8nSpinner,
 	N8nText,
+	N8nTooltip,
 	type IMenuItem,
 } from '@n8n/design-system';
 import { usePrivateCredentials } from '@/features/resolvers/composables/usePrivateCredentials';
@@ -552,6 +553,11 @@ onMounted(async () => {
 					// if the credential contains required fields.
 					showValidationWarning.value = true;
 				} else {
+					// The policy of the credential's project starts to load only after the credential loads.
+					if (policyProjectId.value) {
+						await typeAvailabilityPoliciesStore.fetchForProject(policyProjectId.value);
+					}
+					if (isUnmounted || !modalOpen.value || isTestBlockedByPolicy.value) return;
 					await retestCredential();
 				}
 			}
@@ -850,7 +856,7 @@ const policyProjectId = computed(() => {
 	return currentCredential.value.homeProject?.id ?? homeProject.value?.id;
 });
 
-const projectBeforeEdit = typeAvailabilityPoliciesStore.requestedProjectId;
+const sourceBeforeEdit = typeAvailabilityPoliciesStore.requestedSource;
 
 watch(
 	policyProjectId,
@@ -861,13 +867,20 @@ watch(
 );
 
 onBeforeUnmount(() => {
-	if (projectBeforeEdit && projectBeforeEdit !== policyProjectId.value) {
-		void typeAvailabilityPoliciesStore.fetchForProject(projectBeforeEdit);
+	if (sourceBeforeEdit && sourceBeforeEdit.projectId !== policyProjectId.value) {
+		void typeAvailabilityPoliciesStore.fetchForSource(sourceBeforeEdit);
 	}
 });
 
-const { restriction: credentialTypeRestriction } = useCredentialTypeRestriction(
-	() => credentialTypeName.value,
+const { restriction: credentialTypeRestriction, isRestricted: isCredentialTypeRestricted } =
+	useCredentialTypeRestriction(() => credentialTypeName.value);
+
+// The backend refuses a test of a restricted type.
+const canRunCredentialTest = computed(
+	() => isCredentialTestable.value && !isCredentialTypeRestricted.value,
+);
+const isTestBlockedByPolicy = computed(
+	() => isCredentialTestable.value && isCredentialTypeRestricted.value,
 );
 
 function scrollToTop() {
@@ -1041,7 +1054,7 @@ async function persistCredential(): Promise<
 			setCredentialPropertyDefaults();
 		}
 
-		if (isCredentialTestable.value) {
+		if (canRunCredentialTest.value) {
 			isTesting.value = true;
 			// Add the full data including defaults for testing
 			credentialDetails.data = credentialData.value;
@@ -1074,7 +1087,7 @@ async function persistCredential(): Promise<
 
 		if (isOAuthType.value) {
 			trackProperties.is_valid = !!isOAuthConnected.value;
-		} else if (isCredentialTestable.value) {
+		} else if (canRunCredentialTest.value) {
 			trackProperties.is_valid = !!testedSuccessfully.value;
 		}
 
@@ -1624,7 +1637,7 @@ async function onAuthTypeChanged(payload: CredentialModeOption): Promise<void> {
 
 		pendingAuthType.value = payload.type;
 		// Also update credential name but only if the default name is still used
-		if (!hasUserSpecifiedName.value) {
+		if (!hasUserSpecifiedName.value && !modalOptions.value?.suggestedName) {
 			const newDefaultName = await credentialsStore.getNewCredentialName({
 				credentialTypeName: defaultCredentialTypeName.value,
 			});
@@ -1720,6 +1733,21 @@ const { width } = useElementSize(credNameRef);
 						in-dialog
 						data-test-id="credential-edit-dependents"
 					/>
+					<N8nTooltip
+						v-if="isTestBlockedByPolicy"
+						:content="i18n.baseText('credentialEdit.credentialEdit.testConnection.restricted')"
+						as-child
+						placement="bottom"
+					>
+						<N8nButton
+							variant="outline"
+							disabled
+							focusable-when-disabled
+							data-test-id="credential-test-connection-button"
+						>
+							{{ i18n.baseText('credentialEdit.credentialEdit.testConnection') }}
+						</N8nButton>
+					</N8nTooltip>
 					<SaveButton
 						v-if="showHeaderSaveButton"
 						:class="$style.saveButton"

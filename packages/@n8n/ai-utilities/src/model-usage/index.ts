@@ -17,6 +17,14 @@ export {
 	type ModelApiFormat,
 } from './model-call-detector';
 export {
+	createUsageReader,
+	parseProviderUsage,
+	type ParsedUsage,
+	type TokenCounter,
+	type UsageReader,
+	type UsageReaderOptions,
+} from './provider-usage';
+export {
 	credentialFromNode,
 	isModelUsageCredential,
 	normalizeProvider,

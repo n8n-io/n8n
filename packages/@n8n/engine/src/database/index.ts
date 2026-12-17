@@ -6,6 +6,7 @@ export {
 	WorkflowExecution,
 	WorkflowSeededStep,
 	WorkflowStepExecution,
+	WorkflowStepJournal,
 	WorkflowStepRound,
 } from './entities';
 export { TypeOrmExecutionViewStore } from './typeorm-execution-view-store';
