@@ -11,7 +11,11 @@ function latestVersion(version: unknown): number {
 	return Math.max(0, ...version.filter((value): value is number => typeof value === 'number'));
 }
 
-/** Names whose highest-version description is `hidden`, read as the frontend reads them. */
+/**
+ * Names whose highest-version description is `hidden`, read as the frontend reads them.
+ * Gateway credits actions are hidden from the node panel only. Admins must still see them
+ * on the policy pages, because the Agent MCP check applies the policy to them.
+ */
 export function hiddenNodeTypeNames(descriptions: unknown): Set<string> {
 	if (!Array.isArray(descriptions)) return new Set();
 
@@ -23,7 +27,10 @@ export function hiddenNodeTypeNames(descriptions: unknown): Set<string> {
 		const current = latest.get(name);
 		const version = latestVersion(description.version);
 		if (current && current.version >= version) continue;
-		latest.set(name, { version, hidden: description.hidden === true });
+		latest.set(name, {
+			version,
+			hidden: description.hidden === true && description.gatewayAction !== true,
+		});
 	}
 
 	return new Set([...latest].flatMap(([name, { hidden }]) => (hidden ? [name] : [])));

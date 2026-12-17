@@ -29,6 +29,10 @@ const withoutNodeTypes = (
 	return (nodeId) => !excludedSet.has(nodeId) && (nodeFilter?.(nodeId) ?? true);
 };
 
+/** Gateway credits actions are Agent MCP servers, not nodes to build with. */
+const isGatewayAction = (description: INodeTypeDescription): boolean =>
+	'gatewayAction' in description && description.gatewayAction === true;
+
 const isBuiltinNodeId = (nodeId: string): boolean =>
 	BUILTIN_NODES_PACKAGES.some((pkg) => nodeId.startsWith(`${pkg}.`));
 
@@ -168,6 +172,9 @@ export class NodeCatalogService {
 	 */
 	private descriptionsById = new Map<string, INodeTypeDescription[]>();
 
+	/** Types that search never offers. A direct lookup still resolves them. */
+	private searchExcludedNodeTypes: string[] = [];
+
 	private initPromise: Promise<void> | undefined;
 
 	/**
@@ -291,7 +298,10 @@ export class NodeCatalogService {
 					: searchCodeBuilderNodes(nodeTypeParser, searchQueries);
 		}
 
-		const result = state.search(queries, withoutNodeTypes(nodeFilter, disabledNodeTypes));
+		const result = state.search(
+			queries,
+			withoutNodeTypes(nodeFilter, [...disabledNodeTypes, ...this.searchExcludedNodeTypes]),
+		);
 		state.cache.set(cacheKey, result);
 		return result;
 	}
@@ -720,6 +730,7 @@ export class NodeCatalogService {
 	}
 
 	private indexDescriptions(descriptions: INodeTypeDescription[]): void {
+		this.searchExcludedNodeTypes = descriptions.filter(isGatewayAction).map(({ name }) => name);
 		this.descriptionsById.clear();
 		for (const description of descriptions) {
 			const existing = this.descriptionsById.get(description.name);

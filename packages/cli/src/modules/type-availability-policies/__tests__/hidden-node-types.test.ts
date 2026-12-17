@@ -20,6 +20,15 @@ describe('hiddenNodeTypeNames', () => {
 
 		expect([...names]).toEqual(['b']);
 	});
+
+	it('keeps Gateway credits actions listed, so admins can set a policy for them', () => {
+		const names = hiddenNodeTypeNames([
+			{ name: '@n8n/mcp-registry.searchTheWeb', version: 1, hidden: true, gatewayAction: true },
+			{ name: '@n8n/mcp-registry.oldServer', version: 1, hidden: true },
+		]);
+
+		expect([...names]).toEqual(['@n8n/mcp-registry.oldServer']);
+	});
 });
 
 describe('HiddenNodeTypes', () => {

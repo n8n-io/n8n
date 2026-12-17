@@ -862,7 +862,8 @@ export class InstanceAiAdapterService {
 			projectId,
 			agentId,
 		);
-		return getCredentialIdAllowlist
+		// Both runtimes pass a callback. Only eval threads with an allowlist need the wrapper.
+		return getCredentialIdAllowlist?.() !== undefined
 			? scopeCredentialProvider(provider, getCredentialIdAllowlist)
 			: provider;
 	}
