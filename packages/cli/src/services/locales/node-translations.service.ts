@@ -1,5 +1,6 @@
 import { Logger } from '@n8n/backend-common';
 import { Service } from '@n8n/di';
+import type { INodeTypeDescription } from 'n8n-workflow';
 import { readdir } from 'node:fs/promises';
 import path from 'node:path';
 
@@ -18,12 +19,26 @@ const FILE_EXTENSION = '.json';
 const MAX_FILE_SIZE_MB = 10;
 
 /**
- * Holds the node and credential translation files of each language of the locales folder. The
- * files stay in memory, because n8n applies them again after each change of the installed nodes.
+ * Volume mounts add hidden entries, for example `..data` of a Kubernetes ConfigMap. The check
+ * also keeps the file of a type in the folder of its language.
+ */
+const isVisibleType = (type: string) =>
+	type.split('/').every((segment) => segment !== '' && !segment.startsWith('.'));
+
+type LocaleFolder = {
+	folder: string;
+	/** The locales folder with its symlinks resolved. */
+	realLocalesDir: string;
+};
+
+/**
+ * Reads the node and credential translation files of each language of the locales folder. It
+ * keeps no file in memory, because the text of all nodes in all languages uses much memory. So a
+ * change of a file can show before the next start of n8n, but only in a part of the editor.
  */
 @Service()
 export class NodeTranslationsService {
-	private readonly locales = new Map<string, LocaleTranslationFiles>();
+	private readonly locales = new Map<string, LocaleFolder>();
 
 	constructor(private readonly logger: Logger) {}
 
@@ -31,13 +46,28 @@ export class NodeTranslationsService {
 		this.locales.clear();
 	}
 
+	/** @param realLocalesDir The locales folder with its symlinks resolved. */
+	addLocale(code: string, folder: string, realLocalesDir: string): void {
+		this.locales.set(code, { folder, realLocalesDir });
+	}
+
+	/** Returns false for a language that the locales folder does not supply. */
+	hasLocale(code: string): boolean {
+		return this.locales.has(code);
+	}
+
 	/**
-	 * Reads the files of one language folder. A bad file never throws. Its node or credential
-	 * type shows English text.
+	 * Reads all files of one language and returns a translator for one pass over the
+	 * descriptions, or nothing for a language that the locales folder does not supply. A bad file
+	 * never throws. Its node or credential type shows English text.
 	 *
-	 * @param realLocalesDir The locales folder with its symlinks resolved.
+	 * The caller must not keep the translator, because it holds the files of the language.
 	 */
-	async loadLocale(code: string, folder: string, realLocalesDir: string): Promise<void> {
+	async loadTranslator(code: string): Promise<DescriptionTranslator | undefined> {
+		const locale = this.locales.get(code);
+		if (!locale) return undefined;
+
+		const { folder, realLocalesDir } = locale;
 		const files: LocaleTranslationFiles = { nodes: new Map(), credentials: new Map() };
 
 		const nodesDir = path.join(folder, NODES_FOLDER);
@@ -56,16 +86,28 @@ export class NodeTranslationsService {
 			if (content) files.credentials.set(type, content);
 		}
 
-		this.locales.set(code, files);
+		return new DescriptionTranslator(files);
 	}
 
 	/**
-	 * Returns a translator for one pass over the descriptions, or nothing for a language that
-	 * the locales folder does not supply.
+	 * Translates one description with the file of its node type, and reads no other file. Returns
+	 * the description itself if the language or the node type has no file that n8n can use.
 	 */
-	createTranslator(code: string): DescriptionTranslator | undefined {
-		const files = this.locales.get(code);
-		return files ? new DescriptionTranslator(files) : undefined;
+	async translateNode(
+		code: string,
+		description: INodeTypeDescription,
+	): Promise<INodeTypeDescription> {
+		const locale = this.locales.get(code);
+		const type = description.name;
+		if (!locale || !isVisibleType(type)) return description;
+
+		const file = path.join(locale.folder, NODES_FOLDER, type + FILE_EXTENSION);
+		const result = await readLocaleFile(file, locale.realLocalesDir, MAX_FILE_SIZE_MB);
+		// No warning for a bad file, because `loadTranslator` gives it and a request must not repeat it.
+		if (result.status !== 'ok') return description;
+
+		const nodes = new Map([[type, toNodeTranslationFile(result.content)]]);
+		return new DescriptionTranslator({ nodes, credentials: new Map() }).translateNode(description);
 	}
 
 	/** Returns the type of each JSON file of a folder, which is its path without the extension. */
@@ -83,10 +125,8 @@ export class NodeTranslationsService {
 		return (
 			entries
 				.filter((entry) => entry.endsWith(FILE_EXTENSION))
-				.map((entry) => entry.split(path.sep))
-				// Volume mounts add hidden entries, for example `..data` of a Kubernetes ConfigMap.
-				.filter((segments) => segments.every((segment) => !segment.startsWith('.')))
-				.map((segments) => segments.join('/').slice(0, -FILE_EXTENSION.length))
+				.map((entry) => entry.split(path.sep).join('/').slice(0, -FILE_EXTENSION.length))
+				.filter(isVisibleType)
 				// Sort, so that each main instance gets the same result.
 				.sort()
 		);

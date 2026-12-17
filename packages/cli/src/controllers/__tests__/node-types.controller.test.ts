@@ -5,7 +5,6 @@ import { mock } from 'vitest-mock-extended';
 
 import type { NodeTypes } from '@/node-types';
 import type { LocalesService } from '@/services/locales/locales.service';
-import { DescriptionTranslator, toNodeTranslationFile } from '@/services/locales/node-translations';
 import type { NodeTranslationsService } from '@/services/locales/node-translations.service';
 
 import { NodeTypesController } from '../node-types.controller';
@@ -19,12 +18,14 @@ describe('NodeTypesController', () => {
 	const nodeTranslationsService = mock<NodeTranslationsService>();
 	const controller = new NodeTypesController(nodeTypes, localesService, nodeTranslationsService);
 
-	const spanishFiles = {
-		nodes: new Map([
-			['n8n-nodes-base.gmail', toNodeTranslationFile({ header: { displayName: 'Correo' } })],
-			['n8n-nodes-base.gmailTool', toNodeTranslationFile({ header: { displayName: 'Útil' } })],
-		]),
-		credentials: new Map(),
+	/** The locales folder supplies Spanish, with a file for the Gmail node. */
+	const supplySpanish = () => {
+		nodeTranslationsService.hasLocale.mockImplementation((code) => code === 'es');
+		nodeTranslationsService.translateNode.mockImplementation(async (code, node) =>
+			code === 'es' && node.name.startsWith('n8n-nodes-base.gmail')
+				? { ...node, displayName: 'Correo' }
+				: node,
+		);
 	};
 
 	const requestOf = (userLocale?: string) =>
@@ -46,9 +47,7 @@ describe('NodeTypesController', () => {
 
 	it('translates a description with the files of a language of the locales folder', async () => {
 		localesService.getDefaultLocale.mockReturnValue('es');
-		nodeTranslationsService.createTranslator.mockImplementation((code) =>
-			code === 'es' ? new DescriptionTranslator(spanishFiles) : undefined,
-		);
+		supplySpanish();
 
 		const descriptions = await controller.getNodeTypesByIdentifier(requestOf(), mock<Response>(), {
 			identifiers: [
@@ -68,7 +67,7 @@ describe('NodeTypesController', () => {
 
 	it('uses the translations of the node package for each other language', async () => {
 		localesService.getDefaultLocale.mockReturnValue('de');
-		nodeTranslationsService.createTranslator.mockReturnValue(undefined);
+		nodeTranslationsService.hasLocale.mockReturnValue(false);
 
 		const descriptions = await controller.getNodeTypesByIdentifier(requestOf(), mock<Response>(), {
 			identifiers: ['n8n-nodes-base.gmail@1'],
@@ -81,9 +80,7 @@ describe('NodeTypesController', () => {
 
 	it('translates into the language of the user', async () => {
 		localesService.getDefaultLocale.mockReturnValue('de');
-		nodeTranslationsService.createTranslator.mockImplementation((code) =>
-			code === 'es' ? new DescriptionTranslator(spanishFiles) : undefined,
-		);
+		supplySpanish();
 
 		const descriptions = await controller.getNodeInfo(
 			mock<AuthenticatedRequest>({
