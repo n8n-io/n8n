@@ -9,6 +9,7 @@
  */
 
 import { $, echo, fs, chalk } from 'zx';
+import { createRequire } from 'module';
 import path from 'path';
 
 // Check if running in a CI environment
@@ -35,7 +36,16 @@ const config = {
 };
 
 // Define backend patches to keep during deployment
-const PATCHES_TO_KEEP = ['pdfjs-dist', 'pkce-challenge', 'bull', 'lodash', '@n8n/tournament', 'weaviate-client'];
+const PATCHES_TO_KEEP = [
+	'pdfjs-dist',
+	'pkce-challenge',
+	'bull',
+	'lodash',
+	'@n8n/tournament',
+	'weaviate-client',
+	'@icetee/ftp',
+	'@n8n/typeorm',
+];
 
 // #endregion ===== Configuration =====
 
@@ -227,6 +237,27 @@ if (process.env.CI !== 'true') {
 			}
 		}
 	}
+}
+
+// A dropped runtime patch can break a node only in the deployed closure, not in the workspace.
+echo(chalk.yellow('INFO: Loading all n8n-nodes-base nodes from the deployed closure...'));
+{
+	const nodesBaseDir = path.join(config.compiledAppDir, 'node_modules', 'n8n-nodes-base');
+	const { n8n } = await fs.readJson(path.join(nodesBaseDir, 'package.json'));
+	const requireNode = createRequire(path.join(nodesBaseDir, 'package.json'));
+	const failures = [];
+	for (const nodeFile of n8n.nodes) {
+		try {
+			requireNode(path.join(nodesBaseDir, nodeFile));
+		} catch (error) {
+			failures.push(`  - ${nodeFile}: ${error.message}`);
+		}
+	}
+	if (failures.length > 0) {
+		echo(chalk.red(`ERROR: ${failures.length} nodes failed to load:\n${failures.join('\n')}`));
+		process.exit(1);
+	}
+	echo(chalk.green(`✅ Loaded ${n8n.nodes.length} nodes`));
 }
 
 // Calculate output size
