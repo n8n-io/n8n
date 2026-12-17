@@ -198,6 +198,30 @@ describe('upsertGuardrail', () => {
 		expect(update.config?.guardrails?.tools).toHaveLength(1);
 		expect(update.config?.guardrails?.main).toHaveLength(1);
 	});
+
+	it('drops the original kind when an edit keeps the id and changes the kind', () => {
+		const base = configWith(
+			[keywordsTool({ id: 'shared', keywords: ['old'] })],
+			[keywordsModel({ id: 'shared', keywords: ['old'] })],
+		);
+		const next: UnifiedGuardrail = {
+			kind: 'pii',
+			id: 'shared',
+			type: 'all',
+			events: ['beforeTool', 'before'],
+		} as UnifiedGuardrail;
+
+		const update = upsertGuardrail(base, next, {
+			id: 'shared',
+			kind: 'keywords',
+		}) as AgentJsonConfig;
+		expect(update.config?.guardrails?.tools).toEqual([
+			expect.objectContaining({ id: 'shared', kind: 'pii', type: 'all' }),
+		]);
+		expect(update.config?.guardrails?.main).toEqual([
+			expect.objectContaining({ id: 'shared', kind: 'pii' }),
+		]);
+	});
 });
 
 describe('removeGuardrail', () => {

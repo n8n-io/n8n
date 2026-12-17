@@ -329,16 +329,8 @@ function eventsForEntry(
 	return guardrailEventsForEntry(kind, target, stage);
 }
 
-/** Build a `UnifiedGuardrail` from a persisted entry (or pair), attaching its events. */
-function unifyToolEntry(tool: AgentToolGuardrailConfig): UnifiedGuardrail {
-	const { stage, ...rest } = tool;
-	return { ...rest, events: eventsForEntry(tool.kind, 'tool', stage) } as UnifiedGuardrail;
-}
-
-function unifyModelEntry(model: AgentModelGuardrailConfig): UnifiedGuardrail {
-	const { stage, ...rest } = model;
-	return { ...rest, events: eventsForEntry(model.kind, 'model', stage) } as UnifiedGuardrail;
-}
+/** The saved identity of a guardrail, used to find the entry an edit replaces. */
+export type GuardrailIdentity = { id: string; kind: AgentToolGuardrailKind };
 
 /**
  * Pair `guardrails.tools` and `guardrails.main` entries that share `id` +
@@ -359,24 +351,13 @@ export function configuredGuardrails(config: AgentJsonConfig | null): UnifiedGua
 	for (const tool of tools) {
 		const key = `${tool.id}:${tool.kind}`;
 		const model = modelById.get(key);
-		if (model) {
-			modelById.delete(key);
-			const { stage: toolStage, ...toolRest } = tool;
-			const { stage: modelStage, ...modelRest } = model;
-			result.push({
-				...toolRest,
-				...modelRest,
-				events: [
-					...eventsForEntry(tool.kind, 'tool', toolStage),
-					...eventsForEntry(model.kind, 'model', modelStage),
-				],
-			} as UnifiedGuardrail);
-		} else {
-			result.push(unifyToolEntry(tool));
-		}
+		if (model) modelById.delete(key);
+		const unified = unifyGuardrailPair(tool, model);
+		if (unified) result.push(unified);
 	}
 	for (const model of modelById.values()) {
-		result.push(unifyModelEntry(model));
+		const unified = unifyGuardrailPair(undefined, model);
+		if (unified) result.push(unified);
 	}
 	return result;
 }
@@ -438,6 +419,7 @@ export function withGuardrails(
 export function upsertGuardrail(
 	config: AgentJsonConfig | null,
 	next: UnifiedGuardrail,
+	previous?: GuardrailIdentity,
 ): Partial<AgentJsonConfig> {
 	return withGuardrails(
 		config,
@@ -445,6 +427,7 @@ export function upsertGuardrail(
 			configuredToolGuardrails(config),
 			configuredModelGuardrails(config),
 			next,
+			previous,
 		),
 	);
 }
@@ -463,29 +446,56 @@ export function removeGuardrail(
 	);
 }
 
-/** Merge a paired tool and/or model entry into one `UnifiedGuardrail`. */
+/** Drop `stage` so a persisted entry can carry `events` instead. */
+function withoutStage<T extends { stage?: StoredGuardrailStage }>(entry: T): Omit<T, 'stage'> {
+	const { stage: _stage, ...rest } = entry;
+	return rest;
+}
+
+/**
+ * Merge a tool entry and the model entry that shares its id and kind into one
+ * `UnifiedGuardrail`. Model fields win where both sides set the same field.
+ * Either side may be absent.
+ */
 export function unifyGuardrailPair(
 	tool: AgentToolGuardrailConfig | undefined,
 	model: AgentModelGuardrailConfig | undefined,
 ): UnifiedGuardrail | null {
 	if (!tool && !model) return null;
-	const events: GuardrailRunEvent[] = [];
-	if (tool) events.push(...eventsForEntry(tool.kind, 'tool', tool.stage));
-	if (model) events.push(...eventsForEntry(model.kind, 'model', model.stage));
-	const { stage: _toolStage, ...toolRest } = tool ?? { kind: model!.kind, id: model!.id };
-	const { stage: _modelStage, ...modelRest } = model ?? ({} as Partial<AgentModelGuardrailConfig>);
-	return { ...toolRest, ...modelRest, events } as UnifiedGuardrail;
+	const events: GuardrailRunEvent[] = [
+		...(tool ? eventsForEntry(tool.kind, 'tool', tool.stage) : []),
+		...(model ? eventsForEntry(model.kind, 'model', model.stage) : []),
+	];
+	return {
+		...(tool ? withoutStage(tool) : {}),
+		...(model ? withoutStage(model) : {}),
+		events,
+	} as UnifiedGuardrail;
 }
 
+/**
+ * Upsert one `UnifiedGuardrail` into both lists. `previous` is the identity
+ * the edit started from. A kind change keeps the id, so matching only the new
+ * kind would append a second entry and the schema would reject the duplicate
+ * id. Drop the original pair first.
+ */
 export function applyGuardrailToLists(
 	tools: AgentToolGuardrailConfig[],
 	main: AgentModelGuardrailConfig[],
 	next: UnifiedGuardrail,
+	previous?: GuardrailIdentity,
 ): { tools: AgentToolGuardrailConfig[]; main: AgentModelGuardrailConfig[] } {
+	const replaced =
+		previous && (previous.id !== next.id || previous.kind !== next.kind)
+			? {
+					tools: tools.filter((entry) => entry.id !== previous.id || entry.kind !== previous.kind),
+					main: main.filter((entry) => entry.id !== previous.id || entry.kind !== previous.kind),
+				}
+			: { tools, main };
 	const { tool: nextTool, model: nextModel } = toPersistedEntries(next);
 	return {
-		tools: upsertList(tools, nextTool, next.id, next.kind),
-		main: upsertList(main, nextModel, next.id, next.kind),
+		tools: upsertList(replaced.tools, nextTool, next.id, next.kind),
+		main: upsertList(replaced.main, nextModel, next.id, next.kind),
 	};
 }
 

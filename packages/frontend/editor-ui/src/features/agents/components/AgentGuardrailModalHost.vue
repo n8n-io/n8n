@@ -100,11 +100,13 @@ function commit(result: { tools: AgentToolGuardrailConfig[]; main: AgentModelGua
 
 function onSave(guardrail: UnifiedGuardrail) {
 	if (toValue(props.data.disabled)) return;
+	const original = props.data.guardrail;
 	commit(
 		applyGuardrailToLists(
 			props.data.getGuardrails(),
 			props.data.getModelGuardrails?.() ?? [],
 			guardrail,
+			original ? { id: original.id, kind: original.kind } : undefined,
 		),
 	);
 }

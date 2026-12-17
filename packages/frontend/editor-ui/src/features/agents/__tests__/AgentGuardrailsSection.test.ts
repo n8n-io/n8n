@@ -496,6 +496,26 @@ describe('AgentGuardrailsSection', () => {
 		expect(updates.config?.guardrails?.tools).toEqual([replacement, PII_GUARDRAIL]);
 	});
 
+	it('replaces the original kind when an edit keeps the id and changes the kind', async () => {
+		const wrapper = mountSection();
+
+		await wrapper.findAll('[data-testid="agent-guardrails-chip"]')[0].trigger('click');
+		wrapper.getComponent({ name: 'AgentGuardrailModal' }).vm.$emit('save', {
+			kind: 'pii',
+			id: KEYWORDS_GUARDRAIL.id,
+			name: 'Block secrets',
+			type: 'all',
+			events: ['beforeTool', 'afterTool'],
+		});
+
+		const updates = wrapper.emitted('update:config')?.[0]?.[0] as AgentJsonConfig;
+		const tools = updates.config?.guardrails?.tools ?? [];
+		expect(tools.filter((entry) => entry.id === KEYWORDS_GUARDRAIL.id)).toEqual([
+			expect.objectContaining({ id: KEYWORDS_GUARDRAIL.id, kind: 'pii', type: 'all' }),
+		]);
+		expect(tools).toHaveLength(2);
+	});
+
 	it('appends a new guardrail on modal save from create mode', async () => {
 		const wrapper = mountSection();
 

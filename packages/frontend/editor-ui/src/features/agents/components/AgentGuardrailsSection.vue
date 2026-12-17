@@ -162,7 +162,15 @@ function onOpenGuardrail(guardrail: UnifiedGuardrail) {
 }
 
 function onModalSave(guardrail: UnifiedGuardrail) {
-	emit('update:config', upsertGuardrail(props.config, guardrail));
+	const editing = editingGuardrail.value;
+	emit(
+		'update:config',
+		upsertGuardrail(
+			props.config,
+			guardrail,
+			editing ? { id: editing.id, kind: editing.kind } : undefined,
+		),
+	);
 }
 
 function onRemoveGuardrail(guardrail: UnifiedGuardrail) {

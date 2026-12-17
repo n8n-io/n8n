@@ -173,6 +173,43 @@ describe('AgentGuardrailModalHost', () => {
 		]);
 	});
 
+	it('drops the original kind when the saved guardrail keeps the id and changes the kind', () => {
+		const tools: AgentToolGuardrailConfig[] = [SAVED_GUARDRAIL];
+		const main: AgentModelGuardrailConfig[] = [
+			{ kind: 'keywords', id: 'g1', stage: 'before', keywords: ['secret'] },
+		];
+		const onUpdateAllGuardrails = vi.fn();
+		const wrapper = mount(AgentGuardrailModalHost, {
+			global: { plugins: [createTestingPinia()] },
+			props: {
+				modalName: 'agentGuardrailModal',
+				data: {
+					guardrail: SAVED_GUARDRAIL,
+					getGuardrails: () => tools,
+					getModelGuardrails: () => main,
+					getTools: () => [] as AgentJsonToolRef[],
+					onUpdateGuardrails: vi.fn(),
+					onUpdateAllGuardrails,
+					onExit: vi.fn(),
+				},
+			},
+		});
+
+		wrapper.getComponent({ name: 'AgentGuardrailModal' }).vm.$emit('save', {
+			kind: 'pii',
+			id: 'g1',
+			type: 'all',
+			events: ['beforeTool', 'before'],
+		});
+
+		const result = onUpdateAllGuardrails.mock.calls[0]?.[0] as {
+			tools: AgentToolGuardrailConfig[];
+			main: AgentModelGuardrailConfig[];
+		};
+		expect(result.tools).toEqual([{ kind: 'pii', id: 'g1', type: 'all', stage: 'before' }]);
+		expect(result.main).toEqual([{ kind: 'pii', id: 'g1', type: 'all', stage: 'before' }]);
+	});
+
 	it('closes and exits through the onExit callback on any close', () => {
 		const { wrapper, onExit } = mountHost();
 
