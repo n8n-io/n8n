@@ -289,7 +289,9 @@ describe('WorkflowsView', () => {
 			insightsStore.isSummaryEnabled = true;
 			// The summary hides itself when it has no data and does not load.
 			insightsStore.weeklySummary.isLoading = true;
-			onTestFinished(async () => await router.replace('/'));
+			onTestFinished(async () => {
+				await router.replace('/');
+			});
 
 			await vi.mocked(useProjectPages).withImplementation(useActualProjectPages, async () => {
 				const { queryByTestId } = renderComponent({ pinia });
