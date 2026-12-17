@@ -69,6 +69,10 @@ export const tryToParseBoolean = (value: unknown): value is boolean => {
 	});
 };
 
+// A timezone that Date.parse() understands: a name such as UTC, GMT or EST, or an offset after the time
+const TIMEZONE_IN_DATE_REGEX =
+	/(?:\d|\b)(?:Z|UTC?|GMT|[ECMP][SD]T)\b|\d:\d{2}(?::\d{2}(?:\.\d+)?)?\s*(?:[AP]M\s*)?[+-]\d/i;
+
 export const tryToParseDateTime = (value: unknown, defaultZone?: string): DateTime => {
 	if (DateTime.isDateTime(value) && value.isValid) {
 		// Ignore the defaultZone if the value is already a DateTime
@@ -103,7 +107,14 @@ export const tryToParseDateTime = (value: unknown, defaultZone?: string): DateTi
 		return sqlDate;
 	}
 
-	const parsedDateTime = DateTime.fromMillis(Date.parse(dateString), { zone: defaultZone });
+	const timestamp = Date.parse(dateString);
+	// Date.parse() reads a date without a timezone in the server timezone.
+	// Keep the written date and time, and put them in the target timezone instead.
+	const parsedDateTime = TIMEZONE_IN_DATE_REGEX.test(dateString)
+		? DateTime.fromMillis(timestamp, { zone: defaultZone })
+		: DateTime.fromMillis(timestamp, { zone: 'system' }).setZone(defaultZone, {
+				keepLocalTime: true,
+			});
 	if (parsedDateTime.isValid) {
 		return parsedDateTime;
 	}
