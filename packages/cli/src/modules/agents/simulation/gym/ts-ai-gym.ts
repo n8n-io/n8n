@@ -84,7 +84,9 @@ export class TsAiGym implements AgentSimulationGym {
 	): Promise<GymCredentialFields | undefined> {
 		const { index } = await this.load();
 		const fields = index.byCredentialType.get(credentialType);
-		return fields && inScope(index, fields.vendor, providers) ? fields : undefined;
+		return fields && inScope(index, fields.vendor, this.scopeOf(index, providers))
+			? fields
+			: undefined;
 	}
 
 	async openTenant(id: string): Promise<AgentSimulationGymTenant> {

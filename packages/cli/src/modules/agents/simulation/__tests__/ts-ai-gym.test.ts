@@ -80,5 +80,22 @@ describe('TsAiGym', () => {
 			await expect(gym.credentialFields('chatApi', [])).resolves.toBeUndefined();
 			await expect(gym.credentialFields('otherApi')).resolves.toBeUndefined();
 		});
+
+		it('ignores an unknown provider ID in the scope, as the routing of a request does', async () => {
+			// No ID is known: every built-in provider is in scope.
+			await expect(gym.credentialFields('chatApi', ['chta'])).resolves.toEqual({
+				vendor: 'chat',
+				signingSecretField: 'signatureSecret',
+			});
+			await expect(gym.credentialFields('ticketsApi', ['chta'])).resolves.toEqual({
+				vendor: 'tickets',
+				urlFields: { domain: 'https://gym.tickets.example.com' },
+			});
+			// One ID is known: only its provider is in scope.
+			await expect(gym.credentialFields('chatApi', ['chat', 'tikets'])).resolves.toMatchObject({
+				vendor: 'chat',
+			});
+			await expect(gym.credentialFields('ticketsApi', ['chat', 'tikets'])).resolves.toBeUndefined();
+		});
 	});
 });
