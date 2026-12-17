@@ -1556,6 +1556,31 @@ describe('LogStreamingEventRelay', () => {
 			});
 		});
 
+		it('should log on `trusted-source-service-account-provisioned` event with the trusted source and no person', () => {
+			eventService.emit('trusted-source-service-account-provisioned', {
+				serviceAccountId: 'sa-1',
+				serviceAccountName: 'Deploy bot',
+				role: 'global:member',
+				sourceId: 'source-1',
+				issuer: 'https://idp.example.com',
+				subject: 'client-a@clients',
+			});
+
+			expect(eventBus.sendAuditEvent).toHaveBeenCalledWith({
+				eventName: 'n8n.audit.service-account.provisioned',
+				// No person created the account, so the event names the system as the actor.
+				payload: {
+					userId: null,
+					serviceAccountId: 'sa-1',
+					serviceAccountName: 'Deploy bot',
+					role: 'global:member',
+					sourceId: 'source-1',
+					issuer: 'https://idp.example.com',
+					subject: 'client-a@clients',
+				},
+			});
+		});
+
 		it('should log on `service-account-login-succeeded` event', () => {
 			const event: RelayEventMap['service-account-login-succeeded'] = {
 				serviceAccountId: 'sa-1',

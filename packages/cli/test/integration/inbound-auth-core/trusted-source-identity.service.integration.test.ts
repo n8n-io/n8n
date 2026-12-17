@@ -5,8 +5,13 @@ import { RoleMappingProxyService } from '@n8n/backend-services/auth';
 import { createTeamProject, linkUserToProject, testDb, testModules } from '@n8n/backend-test-utils';
 import {
 	PersonRepository,
+	Project,
+	ProjectRelation,
 	ProjectRelationRepository,
 	ProjectRepository,
+	ServiceAccount,
+	ServiceAccountDetails,
+	ServiceAccountRepository,
 	UserRepository,
 } from '@n8n/db';
 import { Container } from '@n8n/di';
@@ -21,7 +26,7 @@ import {
 	type Verified,
 } from '@n8n/inbound-auth';
 import type { ResourceGrant, SecurityContext } from '@n8n/permissions';
-import { DataSource, type Repository } from '@n8n/typeorm';
+import { DataSource, QueryFailedError, type Repository } from '@n8n/typeorm';
 import { Cipher } from 'n8n-core';
 import { randomUUID } from 'node:crypto';
 
@@ -30,10 +35,12 @@ import { TrustedSourceEntity } from '@/modules/inbound-auth-core/database/entiti
 import { TrustedSourceIdentityRepository } from '@/modules/inbound-auth-core/database/repositories/trusted-source-identity.repository';
 import { TrustedSourceIdentityService } from '@/modules/inbound-auth-core/identity/trusted-source-identity.service';
 import { TrustedSourceDbStore } from '@/modules/inbound-auth-core/trusted-source.store';
+import { OAuthClient } from '@/modules/oauth-server/database/entities/oauth-client.entity';
 import { ProvisioningRoleMappingProvider } from '@/modules/provisioning.ee/role-mapping-provider.ee';
 import { RoleResolverService } from '@/modules/provisioning.ee/role-resolver.service.ee';
 import { UserService } from '@/services/user.service';
 
+import { createCustomRoleWithScopeSlugs } from '../shared/db/roles';
 import { createAdmin, createMember, createOwner, createUser } from '../shared/db/users';
 import { LicenseMocker } from '../shared/license';
 
@@ -142,7 +149,8 @@ const rejectReason = (result: Result<SecurityContext>) => (result.ok ? 'ok' : re
 const secondsAgo = (seconds: number) => new Date(Math.floor(Date.now() / 1000 - seconds) * 1000);
 
 beforeAll(async () => {
-	await testModules.loadModules(['inbound-auth-core']);
+	// The OAuth server holds the clients of service accounts: a provisioned account must have none.
+	await testModules.loadModules(['inbound-auth-core', 'oauth-server']);
 	await testDb.init();
 	// The provisioning module registers this on init; the test loads only inbound-auth-core.
 	Container.get(RoleMappingProxyService).registerProvider(
@@ -153,6 +161,8 @@ beforeAll(async () => {
 	const license = new LicenseMocker();
 	license.mockLicenseState(Container.get(LicenseState));
 	license.enable('feat:advancedPermissions');
+	// Without it, a custom role is refused for its license and not for its scopes.
+	license.enable('feat:customRoles');
 
 	cipher = Container.get(Cipher);
 	cacheService = Container.get(CacheService);
@@ -663,14 +673,17 @@ describe('TrustedSourceIdentityService (integration)', () => {
 			projectRoleRules: [],
 			fallbackInstanceRole: 'global:member',
 		};
-		const jit: Partial<TrustedSourceIdentity> = { provision: { person: 'jit' }, roleMapping };
+		const jit: Partial<TrustedSourceIdentity> = {
+			provision: { person: 'jit', service: 'off' },
+			roleMapping,
+		};
 
 		it.each([1, 2] as const)(
 			'creates a user with a personal project and a jit binding from config v%s',
 			async (version) => {
 				const source = await seedSource(jit, 'admin', version);
 				expect(source.config.version).toBe(3);
-				expect(source.config.identity.provision).toEqual({ person: 'jit' });
+				expect(source.config.identity.provision).toEqual({ person: 'jit', service: 'off' });
 
 				const context = expectOk(
 					await service.identify(
@@ -842,7 +855,7 @@ describe('TrustedSourceIdentityService (integration)', () => {
 		const jitSource = async (roleMapping: TrustedSourceIdentity['roleMapping']) =>
 			await seedSource({
 				linkByEmail: 'verified-only',
-				provision: { person: 'jit' },
+				provision: { person: 'jit', service: 'off' },
 				roleMapping,
 			});
 		const claims = (sub: string, email: string, groups: string[]) => ({
@@ -1203,7 +1216,7 @@ describe('TrustedSourceIdentityService (integration)', () => {
 
 		/** A source that invents an email for a machine token, so that provisioning creates a person for it. */
 		const inventsEmail: Partial<TrustedSourceIdentity> = {
-			provision: { person: 'jit' },
+			provision: { person: 'jit', service: 'off' },
 			roleMapping: {
 				mode: 'on-provision',
 				instanceRoleRules: [],
@@ -1288,15 +1301,108 @@ describe('TrustedSourceIdentityService (integration)', () => {
 				expect(await readBinding(source, 'auth0|u1')).toMatchObject({ provenance: 'jit' });
 			});
 
-			it('keeps a machine client that is already bound to a person', async () => {
+			describe('on the system source, where the subject is an account id', () => {
+				const ownMachineToken = (accountId: string) => ({
+					sub: accountId,
+					client_id: 'client-a',
+					gty: 'client-credentials',
+					jti: 'token-1',
+				});
+				const ownPersonToken = (accountId: string) => ({
+					sub: accountId,
+					client_id: 'client-a',
+					jti: 'token-1',
+				});
+
+				it('accepts a token whose kind is the kind of its account', async () => {
+					const source = await seedSource({ subject: 'n8n-user-id' }, 'system');
+					const account = await createUser({ kind: 'service' });
+					const member = await createMember();
+
+					const machine = expectOk(
+						await service.identify(verified(source, ownMachineToken(account.id))),
+					);
+					const person = expectOk(
+						await service.identify(verified(source, ownPersonToken(member.id))),
+					);
+
+					expect(machine.subject).toMatchObject({ id: account.id, type: 'service' });
+					expect(person.subject).toMatchObject({ id: member.id, type: 'person' });
+				});
+
+				it('refuses a token with no mark of a machine for a service account', async () => {
+					const source = await seedSource({ subject: 'n8n-user-id' }, 'system');
+					const account = await createUser({ kind: 'service' });
+					const warn = vi.spyOn(Logger.prototype, 'warn');
+
+					const result = await service.identify(verified(source, ownPersonToken(account.id)));
+
+					expect(result).toEqual({
+						ok: false,
+						reason: 'invalid-kind',
+						detail: 'a person token cannot act as a service account',
+					});
+					expect(warn).toHaveBeenCalledWith(expect.any(String), {
+						sourceId: source.id,
+						userId: account.id,
+					});
+				});
+
+				it('refuses a machine token for a person', async () => {
+					const source = await seedSource({ subject: 'n8n-user-id' }, 'system');
+					const member = await createMember();
+					const warn = vi.spyOn(Logger.prototype, 'warn');
+
+					const result = await service.identify(verified(source, ownMachineToken(member.id)));
+
+					expect(result).toEqual({
+						ok: false,
+						reason: 'invalid-kind',
+						detail: 'a service token cannot act as a person',
+					});
+					expect(warn).toHaveBeenCalledWith(expect.any(String), {
+						sourceId: source.id,
+						userId: member.id,
+						subject: member.id,
+					});
+				});
+
+				it('reports a disabled account before the kind', async () => {
+					const source = await seedSource({ subject: 'n8n-user-id' }, 'system');
+					const account = await createUser({ kind: 'service' });
+					await Container.get(ServiceAccountRepository).setDisabled(account.id, true);
+
+					const result = await service.identify(verified(source, ownPersonToken(account.id)));
+
+					expect(rejectReason(result)).toBe('user-disabled');
+				});
+			});
+
+			it('refuses a machine client whose subject is linked to a person, and logs the source and the subject', async () => {
 				const source = await seedSource(inventsEmail);
 				const member = await createMember();
-				await bind(source, machineToken.sub, member.id, { provenance: 'jit' });
+				const lastSeenAt = secondsAgo(7 * 86400);
+				await bind(source, machineToken.sub, member.id, { provenance: 'jit', lastSeenAt });
+				const warn = vi.spyOn(Logger.prototype, 'warn');
 
-				const context = expectOk(await service.identify(verified(source, machineToken)));
+				const result = await service.identify(verified(source, machineToken));
 
-				expect(context.subject).toMatchObject({ id: member.id, type: 'person' });
-				expect(await bindings.count()).toBe(1);
+				expect(result).toEqual({
+					ok: false,
+					reason: 'invalid-kind',
+					detail: 'a service token cannot act as a person',
+				});
+				// The subject is how an admin finds the person account that stands in for the machine.
+				expect(warn).toHaveBeenCalledWith(expect.any(String), {
+					sourceId: source.id,
+					userId: member.id,
+					subject: machineToken.sub,
+				});
+				expect(await readBinding(source, machineToken.sub)).toMatchObject({
+					userId: member.id,
+					lastSeenAt,
+				});
+				expect(await users.count()).toBe(1);
 			});
 
 			it.each([
@@ -1347,6 +1453,561 @@ describe('TrustedSourceIdentityService (integration)', () => {
 				expect(context.clientId).toBe('client-a');
 				expect(await readBinding(source, machineToken.sub)).toMatchObject({ provenance: 'jit' });
 			});
+		});
+	});
+
+	describe('service account provisioning', () => {
+		const FLAG = 'N8N_ENV_FEAT_SERVICE_ACCOUNTS';
+		const PROVISIONED = 'trusted-source-service-account-provisioned';
+		const isMachine = '{{ $claims.gty === "client-credentials" }}';
+		const machineToken = {
+			sub: 'client-a@clients',
+			gty: 'client-credentials',
+			jti: 'token-1',
+		};
+
+		type RoleMappingInput = Partial<TrustedSourceIdentity['roleMapping']>;
+
+		const instanceRule = (role: string, expression = isMachine): RoleMappingRule => ({
+			id: 'r1',
+			expression,
+			role,
+			enabled: true,
+		});
+
+		/** A source that provisions service accounts. People get no account from it by default. */
+		const provisioningSource = async (
+			roleMapping: RoleMappingInput = {},
+			identity: Partial<TrustedSourceIdentity> = {},
+		) =>
+			await seedSource({
+				provision: { person: 'off', service: 'jit' },
+				roleMapping: {
+					mode: 'on-provision',
+					fallbackInstanceRole: 'global:member',
+					instanceRoleRules: [],
+					projectRoleRules: [],
+					...roleMapping,
+				},
+				...identity,
+			});
+
+		/** Everything that provisioning writes. The suite keeps projects between tests, so compare snapshots. */
+		const counts = async () => {
+			const { manager } = Container.get(DataSource);
+			return {
+				accounts: await manager.count(ServiceAccount),
+				details: await manager.count(ServiceAccountDetails),
+				projects: await manager.count(Project),
+				relations: await manager.count(ProjectRelation),
+				links: await bindings.count(),
+				clients: await manager.count(OAuthClient),
+			};
+		};
+
+		const accountOf = async (id: string) =>
+			(await Container.get(ServiceAccountRepository).findStandaloneAccountById(id))!;
+		const roleOf = async (userId: string) => (await users.findByIdWithRole(userId))?.role.slug;
+		const provisionedEvents = () =>
+			emit.mock.calls.filter(([name]) => String(name) === PROVISIONED);
+
+		beforeEach(() => {
+			vi.stubEnv(FLAG, 'true');
+		});
+
+		afterEach(() => {
+			vi.unstubAllEnvs();
+		});
+
+		it('creates a service account with a personal project and a jit binding, and runs the request as it', async () => {
+			const team = await createTeamProject();
+			const source = await provisioningSource({
+				projectRoleRules: [
+					{
+						id: 'p1',
+						expression: isMachine,
+						role: 'project:editor',
+						projectId: team.id,
+						enabled: true,
+					},
+				],
+			});
+
+			const context = expectOk(
+				await service.identify(verified(source, { ...machineToken, name: 'Deploy bot' })),
+			);
+
+			const account = await accountOf(context.subject.id);
+			expect(account).toMatchObject({
+				kind: 'service',
+				disabled: false,
+				role: { slug: 'global:member' },
+				details: { name: 'Deploy bot', createdById: null },
+			});
+			expect(context).toMatchObject({
+				subject: { id: account.id, type: 'service', role: { slug: 'global:member' } },
+				subIdentityId: 'token-1',
+			});
+			expect(
+				await Container.get(ProjectRepository).getPersonalProjectForUser(account.id),
+			).toMatchObject({ name: 'Deploy bot' });
+			const relations = await Container.get(ProjectRelationRepository).find({
+				where: { userId: account.id },
+				relations: { role: true },
+			});
+			expect(relations.map(({ projectId, role }) => ({ projectId, role: role.slug }))).toEqual(
+				expect.arrayContaining([
+					{ projectId: team.id, role: 'project:editor' },
+					expect.objectContaining({ role: 'project:personalOwner' }),
+				]),
+			);
+			expect(relations).toHaveLength(2);
+			expect(await readBinding(source, machineToken.sub)).toMatchObject({
+				provenance: 'jit',
+				status: 'active',
+				userId: account.id,
+			});
+			// The account cannot log in at the token endpoint of n8n.
+			expect(
+				await Container.get(DataSource).manager.countBy(OAuthClient, {
+					serviceAccountId: account.id,
+				}),
+			).toBe(0);
+		});
+
+		it('names the trusted source, the subject, the account and its role in the event, and no person', async () => {
+			const source = await provisioningSource();
+
+			const context = expectOk(
+				await service.identify(verified(source, { ...machineToken, name: 'Deploy bot' })),
+			);
+
+			expect(emit).toHaveBeenCalledWith(PROVISIONED, {
+				serviceAccountId: context.subject.id,
+				serviceAccountName: 'Deploy bot',
+				role: 'global:member',
+				sourceId: source.id,
+				issuer: source.issuer,
+				subject: machineToken.sub,
+			});
+		});
+
+		it('resolves a later token of the subject to the same account and creates nothing', async () => {
+			const source = await provisioningSource();
+			const first = expectOk(await service.identify(verified(source, machineToken)));
+			const before = await counts();
+
+			const second = expectOk(
+				await service.identify(verified(source, { ...machineToken, jti: 'token-2' })),
+			);
+
+			expect(second.subject.id).toBe(first.subject.id);
+			expect(await counts()).toEqual(before);
+			expect(provisionedEvents()).toHaveLength(1);
+		});
+
+		it.each([
+			['the display name', { name: 'Deploy bot', client_id: 'client-a' }, 'Deploy bot'],
+			['the client id when the token has no display name', { client_id: 'client-a' }, 'client-a'],
+			['the subject when the token has neither', {}, machineToken.sub],
+			[
+				'the client id when the display name holds only format characters',
+				{ name: '‮​', client_id: 'client-a' },
+				'client-a',
+			],
+			[
+				'the client id when the display name holds only an invisible filler',
+				{ name: 'ㅤ', client_id: 'client-a' },
+				'client-a',
+			],
+			[
+				'the display name without its control and format characters',
+				{ name: 'De ploy\u0000 bot‮' },
+				'Deploy bot',
+			],
+			[
+				'the first 128 characters of a long display name',
+				{ name: 'a'.repeat(200) },
+				'a'.repeat(128),
+			],
+		])('names the account after %s', async (_label, claims, name) => {
+			const source = await provisioningSource();
+
+			const context = expectOk(
+				await service.identify(verified(source, { ...machineToken, ...claims })),
+			);
+
+			expect((await accountOf(context.subject.id)).details.name).toBe(name);
+		});
+
+		it('gives the account a visible name when no claim holds a visible character', async () => {
+			const source = await provisioningSource();
+
+			const context = expectOk(
+				await service.identify(verified(source, { ...machineToken, sub: 'ㅤ' })),
+			);
+
+			const { name } = (await accountOf(context.subject.id)).details;
+			expect(name).toMatch(/[\p{L}\p{N}]/u);
+			expect(name).not.toContain('ㅤ');
+		});
+
+		it.each<[string, () => Promise<RoleMappingInput>]>([
+			[
+				'a rule gives the admin role',
+				async () => ({ instanceRoleRules: [instanceRule('global:admin')] }),
+			],
+			[
+				'the fallback role is the admin role',
+				async () => ({ fallbackInstanceRole: 'global:admin' }),
+			],
+			[
+				'a rule gives a custom role with a scope that a service account cannot have',
+				async () => {
+					const role = await createCustomRoleWithScopeSlugs(['tag:read', 'user:create'], {
+						roleType: 'global',
+					});
+					return { instanceRoleRules: [instanceRule(role.slug)] };
+				},
+			],
+			[
+				'a rule gives block access',
+				async () => ({ instanceRoleRules: [instanceRule(BLOCK_ACCESS_ASSIGNMENT)] }),
+			],
+			[
+				'the fallback is block access',
+				async () => ({ fallbackInstanceRole: BLOCK_ACCESS_ASSIGNMENT }),
+			],
+		])('refuses the token and creates nothing when %s', async (_label, roleMapping) => {
+			const source = await provisioningSource(await roleMapping());
+			const before = await counts();
+
+			const result = await service.identify(verified(source, machineToken));
+
+			expect(rejectReason(result)).toBe('no-role');
+			expect(await counts()).toEqual(before);
+			expect(provisionedEvents()).toHaveLength(0);
+		});
+
+		it('gives the account a custom role that holds only scopes a service account can have', async () => {
+			const role = await createCustomRoleWithScopeSlugs(['tag:read', 'variable:read'], {
+				roleType: 'global',
+			});
+			const source = await provisioningSource({ instanceRoleRules: [instanceRule(role.slug)] });
+
+			const context = expectOk(await service.identify(verified(source, machineToken)));
+
+			expect(await roleOf(context.subject.id)).toBe(role.slug);
+			// The first request must already hold the scopes of the role.
+			expect(context.subject.role.scopes.map(({ slug }) => slug).sort()).toEqual([
+				'tag:read',
+				'variable:read',
+			]);
+			expect(emit).toHaveBeenCalledWith(PROVISIONED, expect.objectContaining({ role: role.slug }));
+		});
+
+		it('lets a role rule read the kind of the token', async () => {
+			const source = await provisioningSource(
+				{
+					instanceRoleRules: [instanceRule(BLOCK_ACCESS_ASSIGNMENT, '{{ $kind === "service" }}')],
+				},
+				{ provision: { person: 'jit', service: 'jit' } },
+			);
+			const before = await counts();
+
+			const machine = await service.identify(verified(source, machineToken));
+			const person = expectOk(
+				await service.identify(
+					verified(source, { sub: 'alice', email: 'alice@example.com', email_verified: true }),
+				),
+			);
+
+			expect(rejectReason(machine)).toBe('no-role');
+			expect((await counts()).accounts).toBe(before.accounts);
+			expect(person.subject.type).toBe('person');
+		});
+
+		describe('with continuous role mapping', () => {
+			const inGroup = '{{ $claims.groups.includes("ops") }}';
+			const token = { ...machineToken, groups: ['ops'] };
+
+			const boundAccount = async (roleMapping: RoleMappingInput) => {
+				const source = await provisioningSource({ mode: 'continuous', ...roleMapping });
+				const account = await createUser({ kind: 'service' });
+				await bind(source, machineToken.sub, account.id, { provenance: 'jit' });
+				return { source, account };
+			};
+
+			it.each<[string, () => Promise<string>]>([
+				['the admin role', async () => 'global:admin'],
+				[
+					'a custom role with a scope that a service account cannot have',
+					async () =>
+						(
+							await createCustomRoleWithScopeSlugs(['tag:read', 'user:create'], {
+								roleType: 'global',
+							})
+						).slug,
+				],
+			])(
+				'refuses a token whose rules give the account %s and leaves its role',
+				async (_label, role) => {
+					const { source, account } = await boundAccount({
+						instanceRoleRules: [instanceRule(await role(), inGroup)],
+					});
+
+					const result = await service.identify(verified(source, token));
+
+					expect(rejectReason(result)).toBe('no-role');
+					expect(await roleOf(account.id)).toBe('global:member');
+					expect(emit).not.toHaveBeenCalledWith(
+						'sso-user-instance-role-updated',
+						expect.anything(),
+					);
+				},
+			);
+
+			it('writes a mapped role that a service account can have', async () => {
+				const role = await createCustomRoleWithScopeSlugs(['tag:read'], { roleType: 'global' });
+				const { source, account } = await boundAccount({
+					instanceRoleRules: [instanceRule(role.slug, inGroup)],
+				});
+
+				const context = expectOk(await service.identify(verified(source, token)));
+
+				expect(context.subject.role.slug).toBe(role.slug);
+				expect(await roleOf(account.id)).toBe(role.slug);
+			});
+
+			// With the kind read, the request is refused for its kind. Without it, the role limit must hold alone.
+			it.each([
+				['read', 'true', 'invalid-kind'],
+				['not read', '', 'no-role'],
+			])(
+				'keeps a person role away from a service account that a concurrent first request bound, with the kind %s',
+				async (_label, flag, reason) => {
+					vi.stubEnv(FLAG, flag);
+					const email = 'alice@example.com';
+					const source = await provisioningSource(
+						{ mode: 'continuous', instanceRoleRules: [instanceRule('global:admin', inGroup)] },
+						{ linkByEmail: 'verified-only' },
+					);
+					await createUser({ email });
+					const account = await createUser({ kind: 'service' });
+					// The row of the other request lands in the same transaction, as in the link-by-email race.
+					const repository = Container.get(TrustedSourceIdentityRepository);
+					const original = repository.insertIfAbsent.bind(repository);
+					vi.spyOn(repository, 'insertIfAbsent').mockImplementationOnce(async (row, ctx) => {
+						await original({ ...row, userId: account.id, provenance: 'jit' }, ctx);
+						await original(row, ctx);
+					});
+
+					const result = await service.identify(
+						verified(source, { sub: 'shared', email, email_verified: true, groups: ['ops'] }),
+					);
+
+					expect(rejectReason(result)).toBe(reason);
+					expect(await roleOf(account.id)).toBe('global:member');
+				},
+			);
+		});
+
+		it('refuses a person token for a subject that is linked to a service account, and logs the source', async () => {
+			const source = await provisioningSource();
+			const account = expectOk(await service.identify(verified(source, machineToken))).subject;
+			const lastSeenAt = secondsAgo(7 * 86400);
+			await bindings.update({ sourceId: source.id, subject: machineToken.sub }, { lastSeenAt });
+			const warn = vi.spyOn(Logger.prototype, 'warn');
+
+			// The same subject, with no claim that marks a machine.
+			const result = await service.identify(verified(source, { sub: machineToken.sub, jti: 't2' }));
+
+			expect(result).toEqual({
+				ok: false,
+				reason: 'invalid-kind',
+				detail: 'a person token cannot act as a service account',
+			});
+			// The exact metadata: the line must hold nothing from the token.
+			expect(warn).toHaveBeenCalledWith(expect.any(String), {
+				sourceId: source.id,
+				userId: account.id,
+			});
+			expect((await readBinding(source, machineToken.sub)).lastSeenAt?.getTime()).toBe(
+				lastSeenAt.getTime(),
+			);
+		});
+
+		it('provisions a service account for the subject after its person account is deleted', async () => {
+			const source = await provisioningSource();
+			const member = await createMember();
+			await bind(source, machineToken.sub, member.id, { provenance: 'jit' });
+			expect(rejectReason(await service.identify(verified(source, machineToken)))).toBe(
+				'invalid-kind',
+			);
+
+			// The deletion of the account removes its link, so the subject is free again.
+			await users.delete({ id: member.id });
+			const context = expectOk(await service.identify(verified(source, machineToken)));
+
+			expect(context.subject.type).toBe('service');
+			expect(await readBinding(source, machineToken.sub)).toMatchObject({
+				userId: context.subject.id,
+				provenance: 'jit',
+			});
+		});
+
+		it('refuses a first token without a sub-identity on a source that requires one, and creates nothing', async () => {
+			const source = await provisioningSource({}, { missingSubIdentity: 'refuse' });
+			const before = await counts();
+			const { jti: _jti, ...withoutTokenId } = machineToken;
+
+			const result = await service.identify(verified(source, withoutTokenId));
+
+			expect(rejectReason(result)).toBe('not-an-access-token');
+			expect(await counts()).toEqual(before);
+		});
+
+		// Guards: a refusal is also the result before provisioning exists.
+		it.each([
+			['is longer than 255 characters', 'a'.repeat(256)],
+			['holds a control character', 'client\u0000a'],
+			['holds a format character', 'client‮a'],
+		])('creates no account for a subject that %s', async (_label, sub) => {
+			const source = await provisioningSource();
+			const before = await counts();
+
+			const result = await service.identify(verified(source, { ...machineToken, sub }));
+
+			expect(rejectReason(result)).toBe('provision-refused');
+			expect(await counts()).toEqual(before);
+		});
+
+		it('provisions an account for a subject of 255 characters', async () => {
+			const source = await provisioningSource();
+			const sub = 'a'.repeat(255);
+
+			const context = expectOk(await service.identify(verified(source, { ...machineToken, sub })));
+
+			expect(await readBinding(source, sub)).toMatchObject({ userId: context.subject.id });
+		});
+
+		it('applies the subject limits to service tokens only', async () => {
+			const source = await provisioningSource();
+			const member = await createMember();
+			const sub = 'a'.repeat(256);
+			await bind(source, sub, member.id);
+
+			const context = expectOk(await service.identify(verified(source, { sub })));
+
+			expect(context.subject.id).toBe(member.id);
+		});
+
+		it('creates no service account for a person token', async () => {
+			const source = await provisioningSource();
+			const before = await counts();
+
+			const result = await service.identify(
+				verified(source, { sub: 'alice', email: 'alice@example.com', email_verified: true }),
+			);
+
+			expect(rejectReason(result)).toBe('provision-refused');
+			expect(await counts()).toEqual(before);
+		});
+
+		it('provisions nothing when the service accounts feature is off', async () => {
+			vi.stubEnv(FLAG, '');
+			const source = await provisioningSource();
+			const before = await counts();
+
+			const result = await service.identify(verified(source, machineToken));
+
+			expect(rejectReason(result)).toBe('provision-refused');
+			expect(await counts()).toEqual(before);
+		});
+
+		it('refuses a token of a provisioned account that an admin disabled', async () => {
+			const source = await provisioningSource();
+			const first = expectOk(await service.identify(verified(source, machineToken)));
+			await Container.get(ServiceAccountRepository).setDisabled(first.subject.id, true);
+			const before = await counts();
+
+			const result = await service.identify(verified(source, machineToken));
+
+			expect(rejectReason(result)).toBe('user-disabled');
+			expect(await counts()).toEqual(before);
+		});
+
+		it('does not run a request again after an error that is not a lost race', async () => {
+			const source = await provisioningSource();
+			const before = await counts();
+			const findBySubject = vi
+				.spyOn(Container.get(TrustedSourceIdentityRepository), 'findBySubject')
+				.mockRejectedValueOnce(new Error('connection lost'));
+
+			await expect(service.identify(verified(source, machineToken))).rejects.toThrow(
+				'connection lost',
+			);
+
+			expect(findBySubject).toHaveBeenCalledTimes(1);
+			expect(await counts()).toEqual(before);
+		});
+
+		it('provisions one time when a unique conflict is not a link of another request', async () => {
+			const source = await provisioningSource();
+			const before = await counts();
+			const conflict = new QueryFailedError(
+				'INSERT',
+				[],
+				Object.assign(new Error('duplicate key value'), { code: '23505' }),
+			);
+			const create = vi
+				.spyOn(Container.get(TrustedSourceIdentityRepository), 'createServiceAccountWithBinding')
+				.mockRejectedValueOnce(conflict);
+
+			await expect(service.identify(verified(source, machineToken))).rejects.toBe(conflict);
+
+			expect(create).toHaveBeenCalledTimes(1);
+			expect(await counts()).toEqual(before);
+			expect(provisionedEvents()).toHaveLength(0);
+		});
+
+		it('does not run the request of a person again after it loses a race on the email', async () => {
+			const email = 'alice@example.com';
+			const source = await provisioningSource(
+				{},
+				{ linkByEmail: 'verified-only', provision: { person: 'jit', service: 'jit' } },
+			);
+			await createUser({ email });
+			// This request finds no person, as if the other request had not committed yet.
+			const findUserByEmail = vi
+				.spyOn(Container.get(TrustedSourceIdentityRepository), 'findUserByEmail')
+				.mockResolvedValueOnce(null);
+
+			await expect(
+				service.identify(verified(source, { sub: 'alice', email, email_verified: true })),
+			).rejects.toThrow();
+
+			expect(findUserByEmail).toHaveBeenCalledTimes(1);
+			expect(await bindings.count()).toBe(0);
+		});
+
+		it('resolves to the account of a concurrent first request and keeps no second account', async () => {
+			const source = await provisioningSource();
+			const first = expectOk(await service.identify(verified(source, machineToken)));
+			const before = await counts();
+			// This request reads no binding, as if the first request had not committed yet.
+			const findBySubject = vi
+				.spyOn(Container.get(TrustedSourceIdentityRepository), 'findBySubject')
+				.mockResolvedValueOnce(null);
+
+			const second = expectOk(
+				await service.identify(verified(source, { ...machineToken, jti: 'token-2' })),
+			);
+
+			expect(second.subject.id).toBe(first.subject.id);
+			expect(findBySubject).toHaveBeenCalledTimes(2);
+			expect(await counts()).toEqual(before);
+			expect(provisionedEvents()).toHaveLength(1);
 		});
 	});
 });
