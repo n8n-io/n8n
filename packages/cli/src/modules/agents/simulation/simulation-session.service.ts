@@ -149,6 +149,9 @@ export class SimulationSessionService {
 	 */
 	async getSession(params: SessionOwner): Promise<SimulationSession | undefined> {
 		const key = sessionKey(params);
+		// A turn that opens the world now caches its session at the end. A restore that runs during
+		// the open would cache another world of the chat, and one of the two worlds is lost.
+		await this.opening.get(key)?.catch(() => undefined);
 		await this.dropIfStale(key);
 		// Another main can have run the last turn of the chat and saved its world. A session without
 		// a world holds no held actions, so a restored world replaces it.
