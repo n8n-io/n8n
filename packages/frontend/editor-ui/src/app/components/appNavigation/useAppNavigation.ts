@@ -656,7 +656,9 @@ export function useAppNavigation() {
 					label: entry.menuItem.label,
 					icon:
 						entry.resourceType === 'project'
-							? projectIcon(findProject(entry.resourceId)?.icon)
+							? projectIcon(
+									projectsStore.myProjects.find((project) => project.id === entry.resourceId)?.icon,
+								)
 							: (FAVORITE_ICONS[entry.resourceType] ?? DEFAULT_PAGE_ICON),
 					to,
 					active: isFavoriteActive(to),
