@@ -16,6 +16,9 @@ const ADD_COLUMN_MIGRATION_NAME = 'AddIsMcpVersionToWorkflowHistory1797424539679
 // More than two chunks of 500, so the loop crosses two chunk borders.
 const UNTOUCHED_MCP_VERSION_COUNT = 1_201;
 
+// Above the byte budget of one chunk, so the chunk holds this version alone.
+const LARGE_NODES = JSON.stringify('x'.repeat(33 * 1024 * 1024));
+
 const SAVED_AT = '2026-01-01 10:00:00.000';
 const WRITTEN_LATER_AT = '2026-01-01 10:00:02.000';
 
@@ -30,6 +33,7 @@ describe('BackfillIsMcpVersionInWorkflowHistory Migration', () => {
 	const humanVersion = randomUUID();
 	const mcpInsideAuthorsVersion = randomUUID();
 	const mcpWrittenLaterVersion = randomUUID();
+	const largeMcpVersion = randomUUID();
 
 	const table = (name: string) => context.escape.tableName(name);
 	const column = (name: string) => context.escape.columnName(name);
@@ -38,11 +42,12 @@ describe('BackfillIsMcpVersionInWorkflowHistory Migration', () => {
 		versionId: string,
 		authors: string,
 		updatedAt: string = SAVED_AT,
+		nodes = '[]',
 	): Promise<void> {
 		await context.runQuery(
 			`INSERT INTO ${table('workflow_history')} (${column('versionId')}, ${column('workflowId')}, nodes, connections, authors, ${column('createdAt')}, ${column('updatedAt')})
-			 VALUES (:versionId, :workflowId, '[]', '{}', :authors, :createdAt, :updatedAt)`,
-			{ versionId, workflowId, authors, createdAt: SAVED_AT, updatedAt },
+			 VALUES (:versionId, :workflowId, :nodes, '{}', :authors, :createdAt, :updatedAt)`,
+			{ versionId, workflowId, nodes, authors, createdAt: SAVED_AT, updatedAt },
 		);
 	}
 
@@ -76,6 +81,7 @@ describe('BackfillIsMcpVersionInWorkflowHistory Migration', () => {
 		await insertVersion(humanVersion, 'Alice');
 		await insertVersion(mcpInsideAuthorsVersion, 'Alice (via MCP) and Bob');
 		await insertVersion(mcpWrittenLaterVersion, 'Alice (via MCP)', WRITTEN_LATER_AT);
+		await insertVersion(largeMcpVersion, 'Alice (via MCP)', SAVED_AT, LARGE_NODES);
 
 		// Release the connection: on SQLite the migration waits for its write lock.
 		await context.queryRunner.release();
@@ -91,7 +97,7 @@ describe('BackfillIsMcpVersionInWorkflowHistory Migration', () => {
 	});
 
 	it('flags exactly the MCP versions with no write after their insert', async () => {
-		expect(await flaggedVersionIds()).toEqual([...untouchedMcpVersions].sort());
+		expect(await flaggedVersionIds()).toEqual([...untouchedMcpVersions, largeMcpVersion].sort());
 	});
 
 	it('leaves a version renamed between a revert of both migrations and a new upgrade unflagged', async () => {
@@ -110,6 +116,27 @@ describe('BackfillIsMcpVersionInWorkflowHistory Migration', () => {
 		await runSingleMigration(MIGRATION_NAME);
 		context = createTestMigrationContext(dataSource);
 
-		expect(await flaggedVersionIds()).toEqual([...stillUntouched].sort());
+		expect(await flaggedVersionIds()).toEqual([...stillUntouched, largeMcpVersion].sort());
+	});
+
+	it('clears the flag on a version renamed between a stopped run and a new run', async () => {
+		const flaggedBefore = await flaggedVersionIds();
+		const [renamedVersion, ...stillFlagged] = flaggedBefore;
+		await context.queryRunner.release();
+		await undoLastSingleMigration();
+		context = createTestMigrationContext(dataSource);
+		await context.runQuery(
+			`UPDATE ${table('workflow_history')} SET ${column('isMcpVersion')} = TRUE WHERE authors LIKE '% (via MCP)' AND ${column('updatedAt')} <= ${column('createdAt')}`,
+		);
+		await context.runQuery(
+			`UPDATE ${table('workflow_history')} SET name = 'Renamed by Alice', ${column('updatedAt')} = :updatedAt WHERE ${column('versionId')} = :versionId`,
+			{ updatedAt: WRITTEN_LATER_AT, versionId: renamedVersion },
+		);
+		await context.queryRunner.release();
+
+		await runSingleMigration(MIGRATION_NAME);
+		context = createTestMigrationContext(dataSource);
+
+		expect(await flaggedVersionIds()).toEqual(stillFlagged);
 	});
 });
