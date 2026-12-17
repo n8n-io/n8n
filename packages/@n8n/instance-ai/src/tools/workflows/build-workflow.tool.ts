@@ -1194,11 +1194,11 @@ export function createBuildWorkflowTool(context: InstanceAiContext) {
 			);
 			informational = partitionedWarnings.informational;
 
-			const failSourceValidation = async (blocking: ValidationWarning[]) =>
-				await handleValidationFailure({
+			if (partitionedWarnings.blocking.length > 0) {
+				return await handleValidationFailure({
 					abortSignal: ctx.abortSignal,
 					context,
-					blocking,
+					blocking: partitionedWarnings.blocking,
 					informational,
 					reason: 'workflow_source_validation_failed',
 					guidance:
@@ -1215,9 +1215,6 @@ export function createBuildWorkflowTool(context: InstanceAiContext) {
 					withEscalation,
 					targetEngine,
 				});
-
-			if (partitionedWarnings.blocking.length > 0) {
-				return await failSourceValidation(partitionedWarnings.blocking);
 			}
 
 			const json = compiled.workflow;
@@ -1524,8 +1521,7 @@ export function createBuildWorkflowTool(context: InstanceAiContext) {
 				const buildChanges = savedWorkflowSnapshot
 					? computeChangedNodeNames(json, savedWorkflowSnapshot)
 					: undefined;
-				const inlineCredentials = detectCodeNodeSecrets(json, buildChanges);
-				if (inlineCredentials.length > 0) return await failSourceValidation(inlineCredentials);
+				informational.push(...detectCodeNodeSecrets(json, buildChanges));
 
 				const changedNodeNames = !sameWork
 					? buildChanges

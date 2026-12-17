@@ -286,8 +286,9 @@ describe('createBuildWorkflowTool', () => {
 		vi.mocked(analyzeWorkflow).mockResolvedValue([]);
 	});
 
-	it('rejects an inline credential without returning its value', async () => {
+	it('saves with an inline credential warning without returning the value', async () => {
 		const workflow = structuredClone(generatedWorkflow);
+		workflow.nodes[0].name = 'Verify';
 		workflow.nodes[0].type = 'n8n-nodes-base.code';
 		workflow.nodes[0].parameters = { jsCode: 'const ADMIN_SECRET = "example-value";' };
 		vi.mocked(compileWorkflowSource).mockResolvedValueOnce({
@@ -301,10 +302,10 @@ describe('createBuildWorkflowTool', () => {
 			filePath,
 		});
 
-		expect(result.success).toBe(false);
-		expect(result.errors).toContainEqual(expect.stringContaining('HARDCODED_CREDENTIALS'));
+		expect(result.success).toBe(true);
+		expect(result.workflowId).toBe('wf-1');
+		expect(result.warnings).toContainEqual(expect.stringMatching(/HARDCODED_CREDENTIALS.*Verify/));
 		expect(JSON.stringify(result)).not.toContain('example-value');
-		expect(context.workflowService.createFromWorkflowJSON).not.toHaveBeenCalled();
 	});
 
 	// The field that caused the misreport: `projectId` was advertised here as "Project

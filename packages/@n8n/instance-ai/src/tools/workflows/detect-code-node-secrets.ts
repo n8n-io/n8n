@@ -74,8 +74,8 @@ export function detectCodeNodeSecrets(
 			code: 'HARDCODED_CREDENTIALS',
 			nodeName: node.name,
 			parameterPath,
-			severity: 'warning',
-			message: `Remove the inline credential from ${parameterPath}. Use a node that supports credentials, such as HTTP Request, Webhook, or Crypto.`,
+			severity: 'informational',
+			message: `Check ${parameterPath} in "${node.name}" for a possible inline credential. If it is a credential, move the authenticated step to HTTP Request, Webhook, or Crypto.`,
 		});
 	}
 	return warnings;
