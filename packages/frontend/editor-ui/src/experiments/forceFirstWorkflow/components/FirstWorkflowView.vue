@@ -31,6 +31,7 @@ import {
 	type QuestionAnswer,
 	type QuestionId,
 } from '@/experiments/forceFirstWorkflow/questions';
+import { CANVAS_PAN_INTO_VIEW_DURATION } from '@/app/constants/durations';
 import { DEFAULT_NODE_SIZE } from '@/app/utils/nodeViewUtils';
 import { useSkipPublishModal } from '@/experiments/forceFirstWorkflow/composables/useSkipPublishModal';
 import { useForceFirstWorkflowStore } from '@/experiments/forceFirstWorkflow/stores/forceFirstWorkflow.store';
@@ -267,6 +268,10 @@ async function skip() {
 	await leave();
 }
 
+// The view glides to the fitted view. The CSS transition of the pane in the styles has the same duration.
+const FIT_DURATION_MS = CANVAS_PAN_INTO_VIEW_DURATION;
+const prefersReducedMotion = () => window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
+
 let shownNodeIds = new Set<string>();
 
 /** Puts the saved nodes into the open document. The canvas then follows without a reload. */
@@ -280,20 +285,23 @@ function showLatestWorkflow() {
 
 	const nodeIds = new Set(nodes.map((node) => node.id));
 	const hasNewNode = [...nodeIds].some((id) => !shownNodeIds.has(id));
+	// The first nodes have no earlier view to move from, so the view jumps to them.
+	const isFirstFit = shownNodeIds.size === 0;
 	shownNodeIds = nodeIds;
+	const fitOptions = { duration: isFirstFit || prefersReducedMotion() ? 0 : FIT_DURATION_MS };
 
 	if (hasNewNode) {
 		// The canvas can fit its nodes only after it has measured them, and a fit right after the
 		// nodes change uses the old sizes. With the connections set on init, the canvas waits until
 		// all its nodes have a size, and then it fits them.
 		canvasEventBus.emit('setConnections:onNodesInit', connections);
-		canvasEventBus.emit('fitView:onNodesInit');
+		canvasEventBus.emit('fitView:onNodesInit', fitOptions);
 		return;
 	}
 
 	// The canvas reports its nodes as measured only when a node is new. Without a new node, all of
 	// them have a size already, and the canvas has them after the next frame.
-	requestAnimationFrame(() => canvasEventBus.emit('fitView'));
+	requestAnimationFrame(() => canvasEventBus.emit('fitView', fitOptions));
 }
 
 // The canvas loads the version saved when it opened. Answers saved while it loaded come in here.
@@ -1086,6 +1094,13 @@ async function onPublished() {
 	:global(.vue-flow__transformationpane) {
 		translate: var(--canvas--shift-x, 0) var(--canvas--shift-y, 0);
 		scale: var(--canvas--scale, 1);
+
+		// The shift and the shrink move with the glide of the fit.
+		@media (prefers-reduced-motion: no-preference) {
+			transition:
+				translate var(--duration--snappy) ease,
+				scale var(--duration--snappy) ease;
+		}
 	}
 
 	// The chat is a sheet at the bottom, so the canvas ends where the sheet starts.
