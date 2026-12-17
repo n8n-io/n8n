@@ -272,7 +272,9 @@ async function onRemoved() {
 					v-if="projectEnvironmentsEnabled"
 					clickable
 					:title="i18n.baseText('settings.promotions.projectEnvironments.viewAll.title')"
-					:description="i18n.baseText('settings.promotions.projectEnvironments.viewAll.description')"
+					:description="
+						i18n.baseText('settings.promotions.projectEnvironments.viewAll.description')
+					"
 					data-test-id="promotion-project-environments-row"
 					data-attr="promotion-project-environments-row"
 					@click="router.push({ name: PROMOTIONS_PROJECT_ENVIRONMENTS_VIEW })"
