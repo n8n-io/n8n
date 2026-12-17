@@ -76,16 +76,9 @@ RUN --mount=type=bind,from=node-source,target=/tools set -eu; \
         \( -name 'msl.*' -o -name 'mvg.*' -o -name 'pcd.*' -o -name 'svg.*' -o -name 'url.*' \) \
         -print -quit)"
 
-# Remove this step with the new runtime pin. The current pin includes Node and
-# npm, and QScanner needs the Alpine ID in the standard image.
-ARG ENABLE_POINTER_COMPRESSION
-RUN rm -f /usr/bin/node /usr/bin/nodejs /usr/bin/node-gyp /usr/bin/npm /usr/bin/npx /usr/local/bin/node && \
-    rm -rf /usr/lib/node_modules/npm && \
-    if [ "$ENABLE_POINTER_COMPRESSION" = false ] && grep -q '^ID="dhi"$' /etc/os-release; then \
-        sed -i 's/^ID="dhi"$/ID="alpine"/' /etc/os-release; \
-    fi
 COPY --from=node-source /usr/local/bin /usr/local/bin
 COPY --from=npm-runtime /usr/local/lib /usr/local/lib
+ARG ENABLE_POINTER_COMPRESSION
 RUN node --version \
     && node -e 'const want = process.env.ENABLE_POINTER_COMPRESSION === "true", got = Boolean(process.config.variables.v8_enable_pointer_compression); if (process.execPath !== "/usr/local/bin/node") throw new Error("expected /usr/local/bin/node, got " + process.execPath); if (!/-n8n\.\d+$/.test(process.versions.v8)) throw new Error("V8 " + process.versions.v8 + " has no n8n patch suffix"); if (want !== got) throw new Error("pointer compression is " + (got ? "on" : "off") + ", expected " + (want ? "on" : "off"));' \
     && ln -sf /usr/local/bin/node /usr/bin/node
