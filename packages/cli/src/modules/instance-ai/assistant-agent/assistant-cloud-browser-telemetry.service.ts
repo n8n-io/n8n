@@ -21,7 +21,7 @@ type SessionEvent<TType extends SystemAgentCloudBrowserSessionEvent['type']> = E
 	{ type: TType }
 >;
 
-const SESSION_CLOSE_REASONS = {
+const SESSION_END_REASONS = {
 	replaced: 'replaced',
 	runEnded: 'task_ended',
 	shutdown: 'shutdown',
@@ -124,7 +124,7 @@ export class AssistantCloudBrowserTelemetryService {
 				this.telemetry.track(TELEMETRY_EVENT.INSTANCE_AI.BROWSER_SESSION_ENDED, {
 					...session,
 					duration_ms: event.durationMs,
-					close_reason: SESSION_CLOSE_REASONS[event.reason],
+					end_reason: SESSION_END_REASONS[event.reason],
 					opened_with_saved_login: event.openedWithSavedLogin,
 				});
 				return;

@@ -625,7 +625,7 @@ export const INSTANCE_AI_TELEMETRY = defineTelemetryEvents({
 			opened_with_saved_login: z
 				.boolean()
 				.describe('The session opened with a saved login. The same value is on its started event'),
-			close_reason: z
+			end_reason: z
 				.enum([
 					'replaced',
 					'task_ended',

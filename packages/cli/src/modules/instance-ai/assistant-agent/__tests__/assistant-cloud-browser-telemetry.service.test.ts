@@ -139,7 +139,7 @@ describe('trackSessionEvent', () => {
 		]);
 	});
 
-	it('tracks a session that ended, with its duration, its close reason and whether it used a saved login', () => {
+	it('tracks a session that ended, with its duration, its end reason and whether it used a saved login', () => {
 		expect(
 			trackedCalls({
 				...sessionJob,
@@ -154,7 +154,7 @@ describe('trackSessionEvent', () => {
 				{
 					...sessionProperties,
 					duration_ms: 4200,
-					close_reason: 'task_ended',
+					end_reason: 'task_ended',
 					opened_with_saved_login: true,
 				},
 			],
