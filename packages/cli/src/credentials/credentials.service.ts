@@ -41,7 +41,12 @@ import { ensureError } from '@n8n/utils/errors/ensure-error';
 import { isRecord } from '@n8n/utils/is-record';
 import cloneDeep from 'lodash/cloneDeep';
 import isEqual from 'lodash/isEqual';
-import { CredentialDataError, Credentials, ErrorReporter } from 'n8n-core';
+import {
+	CredentialDataError,
+	Credentials,
+	ErrorReporter,
+	UnrecognizedCredentialTypeError,
+} from 'n8n-core';
 import type {
 	CredentialInformation,
 	ICredentialDataDecryptedObject,
@@ -1145,9 +1150,11 @@ export class CredentialsService {
 	/**
 	 * True when a credential has no data to connect with. Unreadable or malformed data counts as
 	 * empty; the error is not reported here, because a caller such as the "Won't execute" filter
-	 * would report it again on every request. The type's own defaults are filled in first, the way
-	 * a run does (`CredentialsHelper.applyDefaultsAndOverwrites`), so a credential left at its
-	 * defaults, such as Ollama's default base URL with no API key, does not count as empty.
+	 * would report it again on every request. A required field's own default is filled in first,
+	 * the way a run does (`CredentialsHelper.applyDefaultsAndOverwrites`), so a credential left at
+	 * its defaults, such as Ollama's default base URL with no API key, does not count as empty. An
+	 * optional field's default, such as GitHub's public server URL, is cosmetic and is left alone,
+	 * so it cannot make an unset credential look filled.
 	 */
 	async hasNoData(credential: CredentialsEntity): Promise<boolean> {
 		let data: ICredentialDataDecryptedObject;
@@ -1159,24 +1166,40 @@ export class CredentialsService {
 		}
 		if (!isRecord(data)) return true;
 
-		// Only a required field's own default counts: a run fills in every field's default
-		// (`CredentialsHelper.applyDefaultsAndOverwrites`), but an optional field's default, such as
-		// GitHub's public server URL, is cosmetic and must not make an unset credential look filled.
+		let properties: INodeProperties[];
+		try {
+			properties = this.credentialsHelper.getCredentialsProperties(credential.type);
+		} catch (error) {
+			// An uninstalled package can leave its credentials behind. Their properties, and so
+			// their defaults, are not available; judge the stored data alone, rather than failing
+			// the whole request for every other credential.
+			if (error instanceof UnrecognizedCredentialTypeError) return isCredentialDataEmpty(data);
+			throw error;
+		}
+
 		const withRequiredDefaults = { ...data };
-		for (const property of this.credentialsHelper.getCredentialsProperties(credential.type)) {
+		for (const property of properties) {
+			if (!property.required) continue;
 			const value = withRequiredDefaults[property.name];
+			const isUnset = value === undefined || value === null || value === '';
 			const hasDefault =
 				property.default !== undefined && property.default !== null && property.default !== '';
-			if (
-				property.required &&
-				hasDefault &&
-				(value === undefined || value === null || value === '')
-			) {
+			if (isUnset && hasDefault) {
 				withRequiredDefaults[property.name] = property.default as CredentialInformation;
 			}
 		}
 
-		return isCredentialDataEmpty(withRequiredDefaults);
+		// A single filled-in required field is not enough: every required field a form would
+		// still show must have a value too, or a credential such as FTP's, with its port defaulted
+		// but no host, would wrongly look ready to connect with.
+		const hasUnmetRequiredField = properties.some((property) => {
+			if (!property.required) return false;
+			const value = withRequiredDefaults[property.name];
+			const isUnset = value === undefined || value === null || value === '';
+			return isUnset && displayParameter(withRequiredDefaults, property, null, null);
+		});
+
+		return hasUnmetRequiredField || isCredentialDataEmpty(withRequiredDefaults);
 	}
 
 	async updateDescription(

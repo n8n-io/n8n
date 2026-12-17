@@ -33,7 +33,13 @@ import {
 import type { PolicyCleared } from '@n8n/decorators';
 import type { SecurityContext } from '@n8n/permissions';
 import type { EntityManager } from '@n8n/typeorm';
-import { CREDENTIAL_ERRORS, CredentialDataError, Credentials, type ErrorReporter } from 'n8n-core';
+import {
+	CREDENTIAL_ERRORS,
+	CredentialDataError,
+	Credentials,
+	type ErrorReporter,
+	UnrecognizedCredentialTypeError,
+} from 'n8n-core';
 import { OAuth2Api } from 'n8n-nodes-base/credentials/OAuth2Api.credentials';
 import {
 	CREDENTIAL_BLANKING_VALUE,
@@ -1478,6 +1484,44 @@ describe('CredentialsService', () => {
 			]);
 
 			await expect(service.hasNoData(ollamaCredential)).resolves.toBe(true);
+		});
+
+		it('still counts a credential as needing setup when only one required field has a default', async () => {
+			// FTP: `port` is required with a default, `host` is required with none. A placeholder
+			// credential with neither set must not look ready just because `port` fills in.
+			vi.spyOn(Credentials.prototype, 'getData').mockResolvedValueOnce({});
+			credentialsHelper.getCredentialsProperties.mockReturnValue([
+				{ displayName: 'Host', name: 'host', type: 'string', required: true, default: '' },
+				{ displayName: 'Port', name: 'port', type: 'number', required: true, default: 21 },
+			]);
+
+			await expect(service.hasNoData(ollamaCredential)).resolves.toBe(true);
+		});
+
+		it('does not count a credential as needing setup for a required field a form would not show', async () => {
+			vi.spyOn(Credentials.prototype, 'getData').mockResolvedValueOnce({ resource: 'file' });
+			credentialsHelper.getCredentialsProperties.mockReturnValue([
+				{ displayName: 'Resource', name: 'resource', type: 'string', required: true, default: '' },
+				{
+					displayName: 'Folder',
+					name: 'folder',
+					type: 'string',
+					required: true,
+					default: '',
+					displayOptions: { show: { resource: ['folder'] } },
+				},
+			]);
+
+			await expect(service.hasNoData(ollamaCredential)).resolves.toBe(false);
+		});
+
+		it('judges the stored data alone when the credential type is no longer installed', async () => {
+			vi.spyOn(Credentials.prototype, 'getData').mockResolvedValueOnce({ apiKey: 'secret' });
+			credentialsHelper.getCredentialsProperties.mockImplementation(() => {
+				throw new UnrecognizedCredentialTypeError(ollamaCredential.type);
+			});
+
+			await expect(service.hasNoData(ollamaCredential)).resolves.toBe(false);
 		});
 
 		it('counts unreadable data as empty, as the credentials list shows it', async () => {
