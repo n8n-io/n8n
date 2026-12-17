@@ -225,10 +225,7 @@ describe('execution ledger ended rows', () => {
 		it('writes an ended row with no project for a canceled run', async () => {
 			const executionId = await createRunningExecution('trigger', unowned);
 
-			const { recorded } = await Container.get(ExecutionCancelService).markAsCanceled([
-				executionId,
-			]);
-			await recorded;
+			await Container.get(ExecutionCancelService).markAsCanceled([executionId]);
 
 			const rows = await collectEndedRows(1);
 			expect(rows).toHaveLength(1);
@@ -270,9 +267,8 @@ describe('execution ledger ended rows', () => {
 			await collectEndedRows(1);
 
 			const cancelService = Container.get(ExecutionCancelService);
-			const { recorded } = await cancelService.markAsCanceled([...runningIds, finishedId]);
-			await recorded;
-			await (await cancelService.markAsCanceled(runningIds)).recorded;
+			await cancelService.markAsCanceled([...runningIds, finishedId]);
+			await cancelService.markAsCanceled(runningIds);
 
 			const rows = (await claimAllLedgerRows()).filter((row) => row.event === 'ended');
 			expect(rows.map((row) => row.executionId).sort()).toEqual([...runningIds].sort());
