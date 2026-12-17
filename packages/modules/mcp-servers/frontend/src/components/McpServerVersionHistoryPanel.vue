@@ -26,7 +26,7 @@ import {
 } from '@n8n/design-system';
 import { useI18n } from '@n8n/i18n';
 import { useRootStore } from '@n8n/stores/useRootStore';
-import { computed, onBeforeUnmount, ref, watch } from 'vue';
+import { computed, nextTick, onBeforeUnmount, ref, useId, useTemplateRef, watch } from 'vue';
 
 import {
 	listMcpServerPublishEvents,
@@ -123,19 +123,17 @@ onBeforeUnmount(latestFetch.invalidate);
 const restoring = ref<{ version: McpServerVersionResponse; draftVersionId: string } | null>(null);
 const editing = ref<McpServerVersionResponse | null>(null);
 const versionName = ref('');
+const nameInput = useTemplateRef<{ focus: () => void }>('nameInput');
+const nameErrorId = useId();
+const nameSubmitted = ref(false);
+const nameInvalid = computed(() => nameSubmitted.value && !versionName.value.trim());
 const description = ref('');
 const saving = ref(false);
 
-function actions(version: McpServerVersionResponse) {
-	return [
-		{
-			id: 'restore',
-			label: i18n.baseText('workflowHistory.item.actions.restore'),
-			disabled: version.isDraft,
-		},
-		{ id: 'name', label: i18n.baseText('generic.nameVersion') },
-	];
-}
+const actions = computed(() => [
+	{ id: 'restore', label: i18n.baseText('workflowHistory.item.actions.restore') },
+	{ id: 'name', label: i18n.baseText('generic.nameVersion') },
+]);
 
 function onAction(action: string, version: McpServerVersionResponse | null) {
 	if (!version) return;
@@ -143,6 +141,7 @@ function onAction(action: string, version: McpServerVersionResponse | null) {
 		restoring.value = { version, draftVersionId: props.server.draftVersionId };
 		return;
 	}
+	nameSubmitted.value = false;
 	editing.value = version;
 	versionName.value = version.labelName ?? '';
 	description.value = version.labelDescription ?? '';
@@ -170,9 +169,15 @@ async function restore() {
 
 async function saveName() {
 	const version = editing.value;
+	if (!version || !props.canUpdate || saving.value) return;
+	nameSubmitted.value = true;
+	if (nameInvalid.value) {
+		await nextTick();
+		nameInput.value?.focus();
+		return;
+	}
 	const name = versionName.value.trim();
 	const note = description.value.trim();
-	if (!version || !props.canUpdate || saving.value || !name) return;
 	saving.value = true;
 	try {
 		await nameMcpServerVersion(
@@ -238,9 +243,9 @@ async function saveName() {
 						}}</N8nText>
 					</div>
 					<N8nActionDropdown
-						v-if="canUpdate && row.version"
+						v-if="canUpdate && row.version && !row.version.isDraft"
 						:aria-label="i18n.baseText('mcpServers.history.actions')"
-						:items="actions(row.version)"
+						:items="actions"
 						placement="bottom-end"
 						activator-size="small"
 						@select="onAction($event, row.version)"
@@ -299,11 +304,17 @@ async function saveName() {
 				>
 					<N8nInput
 						id="mcp-version-name"
+						ref="nameInput"
 						v-model="versionName"
+						:aria-invalid="nameInvalid ? 'true' : undefined"
+						:aria-describedby="nameInvalid ? nameErrorId : undefined"
 						:maxlength="MCP_SERVER_VERSION_NAME_MAX_LENGTH"
 						:disabled="saving"
 						@keydown.enter.prevent="saveName"
 					/>
+					<N8nText v-if="nameInvalid" :id="nameErrorId" size="small" color="danger">
+						{{ i18n.baseText('mcpServers.history.nameRequired') }}
+					</N8nText>
 				</N8nInputLabel>
 				<N8nInputLabel
 					:label="i18n.baseText('mcpServers.publish.dialog.description')"
@@ -330,7 +341,7 @@ async function saveName() {
 					variant="solid"
 					:label="i18n.baseText('generic.save')"
 					:loading="saving"
-					:disabled="!versionName.trim() || saving"
+					:disabled="saving"
 					@click="saveName"
 				/>
 			</N8nDialogFooter>
@@ -339,15 +350,18 @@ async function saveName() {
 </template>
 
 <style lang="scss" module>
+@use '@n8n/design-system/css/mixins/mixins' as scrollbar-mixins;
+
 .panel {
 	position: absolute;
-	inset: 0 0 0 auto;
+	inset-block: 0;
+	inset-inline-end: 0;
 	z-index: 1;
 	display: flex;
 	flex-direction: column;
 	width: min(22.5rem, 100%);
 	background: var(--background--surface);
-	border-left: var(--border);
+	border-inline-start: var(--border);
 	box-shadow: var(--shadow--lg);
 }
 
@@ -364,7 +378,11 @@ async function saveName() {
 
 .list {
 	overflow-y: auto;
+	overscroll-behavior: contain;
+	scrollbar-gutter: stable;
 	padding: var(--spacing--xs) 0;
+
+	@include scrollbar-mixins.scroll-bar;
 
 	ol {
 		margin: 0;
@@ -394,11 +412,11 @@ async function saveName() {
 }
 
 .draft::before {
-	background: var(--color--yellow-500);
+	background: var(--icon-color--warning);
 }
 
 .live::before {
-	background: var(--color--mint-600);
+	background: var(--icon-color--success);
 }
 
 .details {

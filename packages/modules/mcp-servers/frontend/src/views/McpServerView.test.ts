@@ -1563,16 +1563,22 @@ describe('McpServerView', () => {
 		it('lets an editor change a version name and description without publishing', async () => {
 			await renderPage([...VIEWER, 'mcpServer:update']);
 			await openHistory();
-			const [, live] = await screen.findAllByRole('button', { name: 'Version actions' });
-			await userEvent.click(live);
+			await userEvent.click(await screen.findByRole('button', { name: 'Version actions' }));
 			expect(screen.queryByText('Publish version')).not.toBeInTheDocument();
 			await userEvent.click(await screen.findByText('Name version'));
 			const dialog = within(await screen.findByRole('dialog', { name: 'Name version' }));
 			const name = dialog.getByDisplayValue('Sales release');
 			const description = dialog.getByDisplayValue('Added pipeline numbers');
 			await userEvent.clear(name);
-			expect(dialog.getByRole('button', { name: 'Save' })).toBeDisabled();
+			await userEvent.type(name, '   ');
+			await userEvent.click(dialog.getByRole('button', { name: 'Save' }));
+			expect(name).toHaveFocus();
+			expect(name).toHaveAttribute('aria-invalid', 'true');
+			expect(name).toHaveAccessibleDescription('Enter a version name');
+			expect(api.nameMcpServerVersion).not.toHaveBeenCalled();
 			await userEvent.type(name, '  Initial release ');
+			expect(name).not.toHaveAttribute('aria-invalid');
+			expect(dialog.queryByText('Enter a version name')).not.toBeInTheDocument();
 			await userEvent.clear(description);
 			await userEvent.type(description, ' Added tools ');
 			await userEvent.click(dialog.getByRole('button', { name: 'Save' }));
@@ -1593,14 +1599,10 @@ describe('McpServerView', () => {
 			api.restoreMcpServerVersion.mockResolvedValue(restored);
 			await renderPage();
 			await openHistory();
-			const [current, live] = await screen.findAllByRole('button', { name: 'Version actions' });
-			await userEvent.click(current);
-			expect(await screen.findByRole('menuitem', { name: 'Restore version' })).toHaveAttribute(
-				'aria-disabled',
-				'true',
-			);
-			await userEvent.keyboard('{Escape}');
-			await userEvent.click(live);
+			const panel = within(await screen.findByRole('complementary', { name: 'Version history' }));
+			const [current, live] = await panel.findAllByRole('listitem');
+			expect(within(current).queryByRole('button')).not.toBeInTheDocument();
+			await userEvent.click(within(live).getByRole('button', { name: 'Version actions' }));
 			await userEvent.click(await screen.findByText('Restore version'));
 			expect(api.restoreMcpServerVersion).not.toHaveBeenCalled();
 			const dialog = within(await screen.findByRole('dialog', { name: 'Restore Sales release?' }));

@@ -3090,6 +3090,7 @@
 	"mcpServers.history.unpublished": "Unpublished",
 	"mcpServers.history.actions": "Version actions",
 	"mcpServers.history.editDescription": "Give this version a name and a description",
+	"mcpServers.history.nameRequired": "Enter a version name",
 	"mcpServers.history.nameError": "Couldn't save the version details. Try again.",
 	"mcpServers.history.nameSuccess": "Version details saved",
 	"mcpServers.history.restoreTitle": "Restore {version}?",

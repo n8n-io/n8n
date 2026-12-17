@@ -522,6 +522,32 @@ describe('Publish scope of custom MCP servers', () => {
 			.expect(status);
 	});
 
+	it('checks agent permissions only when a restore adds an agent to the draft', async () => {
+		const created = await createServer();
+		const path = `${serversPath()}/${created.id}`;
+		const restorePath = `${path}/versions/${created.draftVersionId}/restore`;
+		const tool = await createMcpServerTool({
+			serverId: created.id,
+			kind: 'agent',
+			targetId: 'agent-1',
+			toolName: 'write_copy',
+		});
+		const role = await createCustomRoleWithScopeSlugs(['mcpServer:read', 'mcpServer:update']);
+		const editor = await agentWithRole(role.slug as AssignableProjectRole);
+
+		const saved = await ownerAgent.patch(path).send({ name: 'New draft' }).expect(200);
+		await editor
+			.post(restorePath)
+			.send({ draftVersionId: saved.body.data.draftVersionId })
+			.expect(200);
+
+		await ownerAgent.delete(`${path}/tools/${tool.key}`).expect(200);
+		const { draftVersionId } = await getServer(created.id);
+		await editor.post(restorePath).send({ draftVersionId }).expect(403);
+		expect((await getServer(created.id)).draftVersionId).toBe(draftVersionId);
+		await ownerAgent.post(restorePath).send({ draftVersionId }).expect(200);
+	});
+
 	it('lets a viewer read the changeset', async () => {
 		const created = await createServer();
 		const agent = await agentWithRole('project:viewer');

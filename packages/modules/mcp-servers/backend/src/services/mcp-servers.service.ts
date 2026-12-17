@@ -33,6 +33,7 @@ import type {
 import { McpServerDraftsService } from './mcp-server-drafts.service';
 import { McpServerProtectedResource } from './mcp-server-protected-resource.service';
 import { McpServerPublishService } from './mcp-server-publish.service';
+import { McpServerToolsService } from './mcp-server-tools.service';
 
 function toResponse(server: McpServerRecord, project: McpServerProject): McpServerResponse {
 	return {
@@ -72,6 +73,7 @@ export class McpServersService {
 		private readonly drafts: McpServerDraftsService,
 		private readonly publishing: McpServerPublishService,
 		private readonly files: McpServerFilePort,
+		private readonly toolsService: McpServerToolsService,
 	) {}
 
 	async create(
@@ -141,7 +143,7 @@ export class McpServersService {
 		serverId: string,
 		versionId: string,
 		draftVersionId: string,
-		userId: string,
+		user: User,
 	): Promise<McpServerResponse> {
 		if (
 			!this.isServerId(serverId) ||
@@ -149,11 +151,12 @@ export class McpServersService {
 		) {
 			throw new McpServerNotFoundError();
 		}
-		const { server } = await this.drafts.save(projectId, serverId, {
-			userId,
-			seenDraftVersionId: draftVersionId,
-			restoreVersionId: versionId,
-		});
+		const { server } = await this.drafts.save(
+			projectId,
+			serverId,
+			{ userId: user.id, seenDraftVersionId: draftVersionId, restoreVersionId: versionId },
+			async (draft) => await this.toolsService.assertCanRestoreAgents(user, draft),
+		);
 		return await this.withProject(server);
 	}
 

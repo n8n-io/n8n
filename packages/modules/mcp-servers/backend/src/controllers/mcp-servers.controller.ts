@@ -170,7 +170,7 @@ export class McpServersController {
 			serverId,
 			versionId,
 			dto.draftVersionId,
-			req.user.id,
+			req.user,
 		);
 		setDraftVersionHeader(res, server.draftVersionId);
 		return server;

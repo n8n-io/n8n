@@ -1675,6 +1675,17 @@ export class McpServerToolsService {
 		}
 	}
 
+	async assertCanRestoreAgents(user: User, { versionId, previous, ctx }: McpServerDraft) {
+		const restored = await this.tools.listByVersionAndKind(versionId, 'agent', ctx);
+		if (restored.length === 0) return;
+
+		const current = await this.tools.listByVersionAndKind(previous.draftVersionId, 'agent', ctx);
+		const currentIds = targetIdsOf(current, 'agent');
+		if (restored.some((tool) => !currentIds.has(tool.targetId))) {
+			await this.assertCanAddAgents(user, previous.projectId);
+		}
+	}
+
 	private async assertCanAddAgents(user: User, projectId: string): Promise<void> {
 		if (!(await this.agents.canAddAgents(user, projectId))) {
 			throw new ForbiddenError(
