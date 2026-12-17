@@ -188,6 +188,17 @@ These only run if specific files changed:
 | `packages/@n8n/instance-ai/src/**`, `packages/@n8n/instance-ai/skills/**`, `packages/@n8n/instance-ai/knowledge-base/**`, `packages/@n8n/instance-ai/evaluations/**`, `packages/cli/src/modules/instance-ai/**`, `packages/core/src/execution-engine/eval-mock-helpers.ts`, `packages/@n8n/agents/src/**` | `ci-instance-ai-evals.yml` | on PR `opened` / `reopened` / `ready_for_review` |
 | `docker/get-n8n.sh`, `docker/get-n8n-compose.yml`, `docker/test-get-n8n.sh` | `test-get-n8n.yml`          | any        |
 
+### OAuth scope check
+
+The `Check for removed OAuth scopes` step in `install-and-build` runs when the
+`credential-scopes` filter matches (credential folders of `nodes-base` and
+`nodes-langchain`, and the scope-check scripts). It also runs in the merge
+queue. It compares the credential metadata of the build with the
+`credentials-*.json` assets of the latest GitHub release, which
+`sbom-generation-callable.yml` attaches. A removed scope fails the step. To
+record an intended removal, add it to
+`packages/nodes-base/credentials/scope-removals.json`.
+
 ### Pushes to an open PR
 
 A push to an open PR tests only the commits after the newest PR commit that
