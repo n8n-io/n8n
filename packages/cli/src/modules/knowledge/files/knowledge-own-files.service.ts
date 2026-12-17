@@ -1,0 +1,190 @@
+import type {
+	AgentFileDto,
+	KnowledgeCollectionFileDto,
+	KnowledgeFileContentDto,
+} from '@n8n/api-types';
+import { Service } from '@n8n/di';
+import { NotFoundError } from '@n8n/errors';
+
+import { KnowledgeCollectionCatalogService } from '../collections/knowledge-collection-catalog.service';
+import { KnowledgeCollectionFileService } from '../collections/knowledge-collection-file.service';
+import type { KnowledgeCollection } from '../entities';
+import { KnowledgeAvailabilityService } from '../knowledge-availability.service';
+import type { KnowledgeConsumerScope } from '../knowledge-consumer-scope';
+import { KnowledgeCollectionFileRepository } from '../repositories/knowledge-collection-file.repository';
+import { KnowledgeCollectionRepository } from '../repositories/knowledge-collection.repository';
+import {
+	KnowledgeFileService,
+	type KnowledgeFileUploadResult,
+	type KnowledgeWriteRunner,
+} from './knowledge-file.service';
+import { KnowledgeStorageUsageService } from './knowledge-storage-usage.service';
+import { cleanupUploadedTempFiles } from './knowledge-upload.middleware';
+import { toKnowledgeCollectionFileDto } from './storage-naming';
+
+/** The agent of an upload, as the first upload needs it to create the private collection. */
+export interface KnowledgeOwnFilesUploader {
+	/** The id of the service account of the agent. */
+	identityId: string;
+	agentName: string;
+	/** The user who uploads. */
+	createdById: string | null;
+}
+
+/** The own files of one agent. The caller checks access to the agent. */
+export interface KnowledgeOwnFiles {
+	list(): Promise<AgentFileDto[]>;
+	/** Removes the multer temp files it was given, also when the upload is rejected. */
+	upload(
+		files: Express.Multer.File[],
+		uploader: KnowledgeOwnFilesUploader,
+		writeFence: KnowledgeWriteRunner,
+	): Promise<KnowledgeFileUploadResult[]>;
+	readContent(fileId: string): Promise<KnowledgeFileContentDto>;
+	/** Returns false when the agent has no file with this id, so nothing was deleted. */
+	delete(fileId: string, writeFence: KnowledgeWriteRunner): Promise<boolean>;
+}
+
+/**
+ * Selects where the own files of an agent are. With collections on, new files go
+ * in the private collection of the agent, and the files in `agent_files` stay
+ * readable. With collections off, they are in the `agent_files` table. Callers
+ * do not read the collections flag themselves.
+ */
+@Service()
+export class KnowledgeOwnFilesService {
+	constructor(
+		private readonly availabilityService: KnowledgeAvailabilityService,
+		private readonly knowledgeFileService: KnowledgeFileService,
+		private readonly catalogService: KnowledgeCollectionCatalogService,
+		private readonly collectionFileService: KnowledgeCollectionFileService,
+		private readonly collectionRepository: KnowledgeCollectionRepository,
+		private readonly collectionFileRepository: KnowledgeCollectionFileRepository,
+		private readonly storageUsage: KnowledgeStorageUsageService,
+	) {}
+
+	async ownFiles(scope: KnowledgeConsumerScope): Promise<KnowledgeOwnFiles> {
+		if (await this.availabilityService.isCollectionsEnabled()) {
+			return this.privateCollectionFiles(scope);
+		}
+
+		return this.agentFiles(scope);
+	}
+
+	private agentFiles(scope: KnowledgeConsumerScope): KnowledgeOwnFiles {
+		return {
+			list: async () => await this.knowledgeFileService.listFiles(scope),
+			upload: async (files, _uploader, writeFence) =>
+				await this.knowledgeFileService.uploadFiles(scope, files, writeFence),
+			readContent: async (fileId) => {
+				const content = await this.knowledgeFileService.readFileContent(scope, fileId);
+				if (!content) {
+					throw new NotFoundError('Knowledge file not found');
+				}
+
+				return content;
+			},
+			delete: async (fileId, writeFence) =>
+				await this.knowledgeFileService.deleteFile(scope, fileId, writeFence),
+		};
+	}
+
+	/**
+	 * The first upload creates the private collection. Until the files in
+	 * `agent_files` move to the private collection, this also reads them, and they
+	 * count for the upload checks. Remove `agentFiles` here after the move.
+	 */
+	private privateCollectionFiles(scope: KnowledgeConsumerScope): KnowledgeOwnFiles {
+		const { agentId } = scope;
+		const agentFiles = this.agentFiles(scope);
+		const findCollection = async () =>
+			await this.collectionRepository.findPrivateByAgentId(agentId, {});
+
+		return {
+			// The files in `agent_files` are older, so they come first.
+			list: async () => {
+				const collection = await findCollection();
+				const files = collection
+					? await this.collectionFileRepository.findByCollectionId(collection.id, {})
+					: [];
+				return [
+					...(await agentFiles.list()),
+					...files.map((file) => toAgentFileDto(toKnowledgeCollectionFileDto(file), agentId)),
+				];
+			},
+			upload: async (files, { identityId, agentName, createdById }, writeFence) => {
+				// Not in the transaction of the file rows: a failed upload leaves an empty collection.
+				let collection: KnowledgeCollection;
+				let existingAgentFiles: AgentFileDto[];
+				try {
+					await this.storageUsage.assertAgentHasRoomForFiles(
+						agentId,
+						files.reduce((total, file) => total + file.size, 0),
+						{},
+					);
+					existingAgentFiles = await agentFiles.list();
+					collection = await this.catalogService.getOrCreatePrivate({
+						agentId,
+						agentName,
+						identityId,
+						createdById,
+					});
+				} catch (error) {
+					await cleanupUploadedTempFiles(files);
+					throw error;
+				}
+				const results = await this.collectionFileService.uploadPrivateFiles(collection, files, {
+					createdById,
+					writeFence,
+					agentFiles: existingAgentFiles.map(({ fileName, fileSizeBytes }) => ({
+						name: fileName,
+						fileSizeBytes,
+					})),
+				});
+				return results.map(({ file, contentHash }) => ({
+					file: toAgentFileDto(file, agentId),
+					contentHash,
+				}));
+			},
+			readContent: async (fileId) => {
+				const collection = await findCollection();
+				if (collection) {
+					try {
+						return await this.collectionFileService.readPrivateFileContent(collection, fileId);
+					} catch (error) {
+						if (!(error instanceof NotFoundError)) {
+							throw error;
+						}
+					}
+				}
+
+				return await agentFiles.readContent(fileId);
+			},
+			// The fence of the agent guards the mirror refresh of `agent_files` only. A collection
+			// delete removes the row without a fence, as on the collection routes.
+			delete: async (fileId, writeFence) => {
+				const collection = await findCollection();
+				if (
+					collection &&
+					(await this.collectionFileService.deletePrivateFile(collection, fileId))
+				) {
+					return true;
+				}
+
+				return await agentFiles.delete(fileId, writeFence);
+			},
+		};
+	}
+}
+
+/** The agent routes show a file of the private collection as a file of the agent. */
+function toAgentFileDto(file: KnowledgeCollectionFileDto, agentId: string): AgentFileDto {
+	return {
+		id: file.id,
+		agentId,
+		fileName: file.fileName,
+		mimeType: file.mimeType,
+		fileSizeBytes: file.fileSizeBytes,
+		createdAt: file.createdAt,
+	};
+}

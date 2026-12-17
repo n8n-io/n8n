@@ -169,6 +169,29 @@ export class KnowledgeStorageUsageService {
 		}));
 	}
 
+	/**
+	 * The linked collections of each agent plus its private collection. While collections are
+	 * off, the own files of an agent are in `agent_files` only, so no caller reads the private
+	 * collection then.
+	 */
+	private async findCollectionIdsWithPrivate(
+		agentIds: string[],
+		ctx: OperationContext,
+	): Promise<Map<string, string[]>> {
+		const collectionIdsByAgentId = await this.collectionRepository.findCollectionIdsByAgentIds(
+			agentIds,
+			ctx,
+		);
+		const privateIds = await this.collectionRepository.findPrivateIdsByAgentIds(agentIds, ctx);
+		for (const [agentId, privateId] of privateIds) {
+			collectionIdsByAgentId.set(agentId, [
+				...(collectionIdsByAgentId.get(agentId) ?? []),
+				privateId,
+			]);
+		}
+		return collectionIdsByAgentId;
+	}
+
 	/** The same few queries for any number of agents. A collection that two links reach counts once. */
 	private async getUsedBytesByAgentId(
 		agentIds: string[],
@@ -177,7 +200,7 @@ export class KnowledgeStorageUsageService {
 	): Promise<Map<string, number>> {
 		const ownTotals = await this.fileRepository.getKnowledgeTotalsByAgentIds(agentIds, ctx);
 		const collectionIdsByAgentId = collectionsEnabled
-			? await this.collectionRepository.findCollectionIdsByAgentIds(agentIds, ctx)
+			? await this.findCollectionIdsWithPrivate(agentIds, ctx)
 			: new Map<string, string[]>();
 		const fileTotals = await this.collectionRepository.findFileTotals(
 			[...new Set([...collectionIdsByAgentId.values()].flat())],

@@ -13,6 +13,7 @@ import type {
 	KnowledgeCollectionLinkChange,
 } from '@/modules/knowledge/collections/knowledge-collection-catalog.service';
 import type { KnowledgeFileCleanupService } from '@/modules/knowledge/files/knowledge-file-cleanup.service';
+import { KnowledgeOwnFilesService } from '@/modules/knowledge/files/knowledge-own-files.service';
 import type {
 	KnowledgeFileService,
 	KnowledgeFileUploadResult,
@@ -31,6 +32,7 @@ vi.unmock('node:fs/promises');
 const agentId = 'agent-1';
 const projectId = 'project-1';
 const scope: KnowledgeConsumerScope = { kind: 'agent', projectId, agentId };
+const user = mock<User>({ id: 'user-1' });
 
 function makeMulterFile(overrides: Partial<Express.Multer.File> = {}): Express.Multer.File {
 	return {
@@ -76,7 +78,9 @@ describe('AgentKnowledgeService', () => {
 	let service: AgentKnowledgeService;
 
 	function makeService(
-		knowledgeAvailabilityService: KnowledgeAvailabilityService = makeKnowledgeAvailabilityService(),
+		knowledgeAvailabilityService: KnowledgeAvailabilityService = makeKnowledgeAvailabilityService({
+			collectionsFlag: false,
+		}),
 	) {
 		return new AgentKnowledgeService(
 			agentRepository,
@@ -86,6 +90,16 @@ describe('AgentKnowledgeService', () => {
 			projectDeletion,
 			knowledgeFileCleanupService,
 			collectionCatalogService,
+			// A real selector: with collections off, it uses the mocked `agent_files` service.
+			new KnowledgeOwnFilesService(
+				knowledgeAvailabilityService,
+				knowledgeFileService,
+				mock(),
+				mock(),
+				mock(),
+				mock(),
+				mock(),
+			),
 			logger,
 		);
 	}
@@ -120,7 +134,9 @@ describe('AgentKnowledgeService', () => {
 			return [uploadedFile];
 		});
 
-		await expect(service.uploadFiles(agentId, projectId, files)).resolves.toEqual([uploadedFile]);
+		await expect(service.uploadFiles(user, agentId, projectId, files)).resolves.toEqual([
+			uploadedFile,
+		]);
 
 		expect(knowledgeFileService.uploadFiles).toHaveBeenCalledWith(
 			scope,
@@ -256,7 +272,10 @@ describe('AgentKnowledgeService', () => {
 	});
 
 	it.each([
-		['uploadFiles', async () => await service.uploadFiles(agentId, projectId, [makeMulterFile()])],
+		[
+			'uploadFiles',
+			async () => await service.uploadFiles(user, agentId, projectId, [makeMulterFile()]),
+		],
 		['listFiles', async () => await service.listFiles(agentId, projectId)],
 		['readFileContent', async () => await service.readFileContent(agentId, projectId, 'file-1')],
 		['warmKnowledgeSandbox', async () => await service.warmKnowledgeSandbox(agentId, projectId)],
@@ -274,7 +293,10 @@ describe('AgentKnowledgeService', () => {
 	});
 
 	it.each([
-		['uploadFiles', async () => await service.uploadFiles(agentId, projectId, [makeMulterFile()])],
+		[
+			'uploadFiles',
+			async () => await service.uploadFiles(user, agentId, projectId, [makeMulterFile()]),
+		],
 		['deleteFile', async () => await service.deleteFile(agentId, projectId, 'file-1')],
 	])('rejects %s for an archived agent, and still lists its files', async (_name, call) => {
 		agentRepository.findByIdAndProjectId.mockResolvedValue({
@@ -299,7 +321,7 @@ describe('AgentKnowledgeService', () => {
 			await writeFile(tempFilePath, 'hello');
 
 			await expect(
-				service.uploadFiles(agentId, projectId, [makeMulterFile({ path: tempFilePath })]),
+				service.uploadFiles(user, agentId, projectId, [makeMulterFile({ path: tempFilePath })]),
 			).rejects.toThrow(NotFoundError);
 
 			await expect(access(tempFilePath)).rejects.toThrow();
@@ -316,7 +338,7 @@ describe('AgentKnowledgeService', () => {
 		it.each([
 			[
 				'uploadFiles',
-				async () => await service.uploadFiles(agentId, projectId, [makeMulterFile()]),
+				async () => await service.uploadFiles(user, agentId, projectId, [makeMulterFile()]),
 			],
 			[
 				'uploadTextFiles',
@@ -354,7 +376,6 @@ describe('AgentKnowledgeService', () => {
 	});
 
 	describe('collections', () => {
-		const user = mock<User>({ id: 'user-1' });
 		const collectionRef = { projectId, collectionId: 'collection-1' };
 
 		it('lists the collections of an agent of the project', async () => {
