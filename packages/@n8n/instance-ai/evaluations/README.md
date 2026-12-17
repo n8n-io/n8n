@@ -518,8 +518,7 @@ Comparison is logged and skipped on any LangSmith failure — it never fails the
 
 With `--assistant-runtime agents`, the harness drives the Assistant agent on the
 Agents runtime instead of the Instance AI runtime (`--assistant-runtime instance-ai`,
-the default). The same cases run on both runtimes,
-except compaction cases (see below).
+the default). The same cases run on both runtimes, compaction cases included.
 Lane setup reads `/rest/module-settings` and stops when
 `assistantAgentEnabled` is not true.
 
