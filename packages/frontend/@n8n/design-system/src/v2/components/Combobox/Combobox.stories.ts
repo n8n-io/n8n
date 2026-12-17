@@ -1217,6 +1217,8 @@ export const MenuWidth = {
 			const shortTrigger = ref<string>();
 			const shortContent = ref<string>();
 			const customWidth = ref<string>();
+			const narrowerWidth = ref<string>();
+			const maxWidthOnly = ref<string>();
 			return {
 				overflowItems,
 				shortMenuItems,
@@ -1226,6 +1228,8 @@ export const MenuWidth = {
 				shortTrigger,
 				shortContent,
 				customWidth,
+				narrowerWidth,
+				maxWidthOnly,
 			};
 		},
 		template: `
@@ -1287,8 +1291,30 @@ export const MenuWidth = {
 					/>
 				</div>
 			</N8nInputLabel>
+			<N8nInputLabel label="Custom Width Narrower Than the Input (300px Menu, 400px Input)">
+				<div style="width: 400px;">
+					<Combobox
+						:items="overflowItems"
+						v-model="narrowerWidth"
+						content-class="combobox-menu-narrow"
+						placeholder="Search"
+					/>
+				</div>
+			</N8nInputLabel>
+			<N8nInputLabel label="Custom Max Width (240px Menu, 400px Input)">
+				<div style="width: 400px;">
+					<Combobox
+						:items="overflowItems"
+						v-model="maxWidthOnly"
+						content-class="combobox-menu-max"
+						placeholder="Search"
+					/>
+				</div>
+			</N8nInputLabel>
 			<component is="style">
 				.combobox-menu-custom { --n8n-combobox--content-width: 280px; }
+				.combobox-menu-narrow { --n8n-combobox--content-width: 300px; }
+				.combobox-menu-max { --n8n-combobox--content-max-width: 240px; }
 			</component>
 		</div>
 		`,

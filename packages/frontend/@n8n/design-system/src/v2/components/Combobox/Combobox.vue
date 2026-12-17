@@ -870,9 +870,14 @@ function onInputBlur() {
 	display: flex;
 	flex-direction: column;
 	width: var(--n8n-combobox--content-width, var(--reka-combobox-trigger-width, max-content));
+	// A smaller width or max-width token must win over the input width.
+	// min-width beats width and max-width, so the fallback uses those tokens first.
 	min-width: var(
 		--n8n-combobox--content-min-width,
-		var(--reka-combobox-trigger-width, var(--spacing--4xl))
+		min(
+			var(--n8n-combobox--content-width, var(--reka-combobox-trigger-width)),
+			var(--n8n-combobox--content-max-width, var(--reka-combobox-trigger-width))
+		)
 	);
 	max-width: var(
 		--n8n-combobox--content-max-width,

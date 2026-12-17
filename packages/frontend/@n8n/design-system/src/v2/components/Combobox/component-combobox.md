@@ -66,7 +66,7 @@ Use `type: 'group'` for sections. The `label` is optional. Each group maps to it
 Set a token on the dropdown content, or on an ancestor of the menu, to override `menuWidth`. When a token is unset, the menu uses `menuWidth`.
 
 - `--n8n-combobox--content-width` Width of the menu. | `trigger`: the input width. `content`: `max-content`
-- `--n8n-combobox--content-min-width` Minimum width of the menu. | `trigger`: the input width. `content`: `--spacing--4xl`
+- `--n8n-combobox--content-min-width` Minimum width of the menu. | `trigger`: the smaller of the width token (or the input width) and the max-width token (or the input width). `content`: `--spacing--4xl`
 - `--n8n-combobox--content-max-width` Maximum width of the menu. | `trigger`: the input width. `content`: `none`
 
 **UI Props**
