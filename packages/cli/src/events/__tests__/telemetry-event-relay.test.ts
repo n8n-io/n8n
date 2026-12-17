@@ -1285,11 +1285,11 @@ describe('TelemetryEventRelay', () => {
 			});
 
 			it.each([
-				['an instance admin', instanceAdmin, 'instance_admin'],
-				['a user without the instance-wide scope', projectAdmin, 'project_admin'],
+				['an instance admin', 'instance_admin', instanceAdmin],
+				['a user without the instance-wide scope', 'project_admin', projectAdmin],
 			] as const)(
 				'should report %s who saves a project policy as %s',
-				async (_, user, actingAs) => {
+				async (_, actingAs, user) => {
 					userRepository.findByIdWithRole.mockResolvedValueOnce(user);
 
 					eventService.emit('node-type-policy-saved', savedEvent('node-types', 'project-1'));
