@@ -873,6 +873,8 @@ describe('SystemAgentChatController', () => {
 				);
 				// The user did not ask to save the login.
 				expect(cloudBrowserSessions.markLoginToSave).not.toHaveBeenCalled();
+				// The user was not asked, so they also did not decline.
+				expect(cloudBrowserSessions.markLoginSaveDeclined).not.toHaveBeenCalled();
 			});
 
 			it.each([
@@ -903,8 +905,63 @@ describe('SystemAgentChatController', () => {
 					expect(cloudBrowserSessions.markLoginToSave.mock.invocationCallOrder[0]).toBeLessThan(
 						systemAgents.resumeBackgroundJob.mock.invocationCallOrder[0],
 					);
+					expect(cloudBrowserSessions.markLoginSaveDeclined).not.toHaveBeenCalled();
 				},
 			);
+
+			it('records that the user chose not to save the login, before it answers a job that waits', async () => {
+				const { controller, systemAgents, backgroundJobService, cloudBrowserSessions } = setup();
+				backgroundJobService.findJobOfThread.mockResolvedValue(jobWith({ status: 'suspended' }));
+				backgroundJobService.getOpenSuspension.mockResolvedValue(openSuspension('userAction'));
+
+				await expect(
+					controller.returnBackgroundJobCloudBrowserControl(request(jobParams), mock<Response>(), {
+						shouldSaveLogin: false,
+					}),
+				).resolves.toEqual({ userInControl: false, loginWillBeSaved: false });
+
+				expect(cloudBrowserSessions.markLoginSaveDeclined).toHaveBeenCalledExactlyOnceWith(
+					'child-thread-1',
+					'user-1',
+				);
+				expect(cloudBrowserSessions.markLoginToSave).not.toHaveBeenCalled();
+				// The session can end as soon as the agent continues, so the choice must be there first.
+				expect(cloudBrowserSessions.markLoginSaveDeclined.mock.invocationCallOrder[0]).toBeLessThan(
+					systemAgents.resumeBackgroundJob.mock.invocationCallOrder[0],
+				);
+			});
+
+			it('records that the user chose not to save the login, before it gives control back to a job that runs', async () => {
+				const { controller, backgroundJobService, cloudBrowserSessions } = setup();
+				backgroundJobService.findJobOfThread.mockResolvedValue(jobWith({}));
+
+				await expect(
+					controller.returnBackgroundJobCloudBrowserControl(request(jobParams), mock<Response>(), {
+						shouldSaveLogin: false,
+					}),
+				).resolves.toEqual({ userInControl: false, loginWillBeSaved: false });
+
+				expect(cloudBrowserSessions.markLoginSaveDeclined).toHaveBeenCalledExactlyOnceWith(
+					'child-thread-1',
+					'user-1',
+				);
+				expect(cloudBrowserSessions.markLoginSaveDeclined.mock.invocationCallOrder[0]).toBeLessThan(
+					cloudBrowserSessions.returnControlToAgent.mock.invocationCallOrder[0],
+				);
+			});
+
+			it('records no declined save for a job that has no thread yet', async () => {
+				const { controller, backgroundJobService, cloudBrowserSessions } = setup();
+				backgroundJobService.findJobOfThread.mockResolvedValue(jobWith({ childThreadId: null }));
+
+				await expect(
+					controller.returnBackgroundJobCloudBrowserControl(request(jobParams), mock<Response>(), {
+						shouldSaveLogin: false,
+					}),
+				).resolves.toEqual({ userInControl: false, loginWillBeSaved: false });
+
+				expect(cloudBrowserSessions.markLoginSaveDeclined).not.toHaveBeenCalled();
+			});
 
 			it('saves no login for a job that has no thread yet', async () => {
 				const { controller, backgroundJobService, cloudBrowserSessions } = setup();

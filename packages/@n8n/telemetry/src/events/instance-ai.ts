@@ -571,10 +571,20 @@ export const INSTANCE_AI_TELEMETRY = defineTelemetryEvents({
 			runtime: assistantRuntime,
 		}),
 	},
+	BROWSER_TASK_STARTED: {
+		name: 'AI Assistant browser task started',
+		description:
+			'The n8n Assistant started a cloud browser task as a background job. Agents runtime only. Fires once for each task.',
+		properties: z.object({
+			user_id: z.string(),
+			thread_id: z.string(),
+			task_id: z.string().describe('The background job of the task'),
+		}),
+	},
 	BROWSER_TASK_ENDED: {
 		name: 'AI Assistant browser task ended',
 		description:
-			'A cloud browser task of the n8n Assistant ended, and its result went to the Assistant. Agents runtime only. Fires once for each task when the result is sent. When sending fails and is tried again, the event can fire again.',
+			'A cloud browser task of the n8n Assistant ended: it completed, failed, timed out or was cancelled. Agents runtime only. Fires once for each task when its background job ends, also when its result never reaches the Assistant.',
 		properties: z.object({
 			user_id: z.string(),
 			thread_id: z.string(),
@@ -588,6 +598,140 @@ export const INSTANCE_AI_TELEMETRY = defineTelemetryEvents({
 				.number()
 				.nullable()
 				.describe('From the start of the task to its end. Null when the end time is not known'),
+		}),
+	},
+	BROWSER_SESSION_STARTED: {
+		name: 'AI Assistant browser session started',
+		description:
+			'A cloud browser task of the n8n Assistant opened a browser session. Agents runtime only. Fires once for each session. A task can open more than one session, or none.',
+		properties: z.object({
+			user_id: z.string(),
+			thread_id: z.string(),
+			task_id: z.string().describe('The background job of the task'),
+			session_id: z.string().describe('The session. The same id is on its ended event'),
+			uses_saved_login: z.boolean().describe('The session opened with a saved login'),
+		}),
+	},
+	BROWSER_SESSION_ENDED: {
+		name: 'AI Assistant browser session ended',
+		description:
+			'A browser session of an n8n Assistant cloud browser task ended. Agents runtime only. Fires once for each session. A task can open more than one session, or none. Does not fire for a session that is open when n8n stops without a shutdown.',
+		properties: z.object({
+			user_id: z.string(),
+			thread_id: z.string(),
+			task_id: z.string().describe('The background job of the task'),
+			session_id: z.string().describe('The session. The same id is on its started event'),
+			duration_ms: z.number().describe('From the open of the session to its end'),
+			close_reason: z
+				.enum([
+					'replaced',
+					'task_ended',
+					'shutdown',
+					'idle_timeout',
+					'user_control_timeout',
+					'connection_lost',
+				])
+				.describe(
+					"Why the session ended. 'replaced': the task opened a new session. 'task_ended': the run of the task ended. 'shutdown': n8n stopped. 'idle_timeout': the browser was not used for too long. 'user_control_timeout': the user had control for too long. 'connection_lost': the connection to the browser dropped",
+				),
+		}),
+	},
+	BROWSER_SAVED_LOGIN_UPDATED: {
+		name: 'AI Assistant browser saved login updated',
+		description:
+			'The user chose to save or not to save a cloud browser login of the n8n Assistant, or n8n removed a saved login, or the user deleted one. Fires once for each login of a browser session that ends, and once for each saved login that the user deletes in their settings. Does not fire for a session where n8n did not ask the user whether to save the login. Agents runtime only, except for deletes in the settings, which fire for any runtime.',
+		properties: z.object({
+			user_id: z.string(),
+			thread_id: z
+				.string()
+				.optional()
+				.describe('The thread of the task. Absent for a delete in the settings'),
+			task_id: z
+				.string()
+				.optional()
+				.describe('The background job of the task. Absent for a delete in the settings'),
+			session_id: z
+				.string()
+				.optional()
+				.describe('The browser session. Absent for a delete in the settings'),
+			result: z
+				.enum(['saved', 'save_declined', 'save_failed', 'removed', 'deleted'])
+				.describe(
+					"'saved': the user chose to save the login, and it was saved. 'save_declined': n8n asked the user whether to save the login, and they chose not to. 'save_failed': the user chose to save it, and it was not saved. 'removed': n8n deleted a saved login after a session used it. 'deleted': the user deleted it in their settings",
+				),
+			reason: z
+				.enum([
+					'not_allowed_by_setting',
+					'provider_error',
+					'session_disconnected',
+					'other_sites_not_cleared',
+				])
+				.optional()
+				.describe(
+					"Why the save failed, or why the login was removed. 'not_allowed_by_setting': when the session ended, the saved login setting did not allow the site, or saved logins were off. 'provider_error': the provider did not save it. 'session_disconnected': the connection dropped after the session loaded another site, so n8n could not clear it. 'other_sites_not_cleared': n8n could not clear the other sites that the session loaded. Only for 'save_failed' and 'removed'",
+				),
+		}),
+	},
+	CLOUD_BROWSER_CONFIGURATION_CHANGED: {
+		name: 'AI Assistant cloud browser configuration changed',
+		description:
+			'Whether the n8n Assistant can use the cloud browser on this instance, and the rules for saved logins. Fires one time for each instance, with the source initial, and then each time one of the properties changes. A restart does not fire it again. Does not fire while the n8n Assistant is off. The last event of an instance gives its current configuration.',
+		properties: z.object({
+			source: z
+				.enum(['initial', 'admin', 'system'])
+				.describe(
+					"'initial': the first report of the instance. 'admin': an admin saved the Assistant settings. 'system': something else changed it, for example the rollout or an environment variable",
+				),
+			cloud_browser_state: z
+				.enum(['available', 'disabled_by_admin', 'not_rolled_out', 'unsupported'])
+				.describe(
+					"'available': the Assistant can use the cloud browser. 'disabled_by_admin': an admin turned it off in the settings. 'not_rolled_out': the rollout flag is off for the instance. 'unsupported': the instance cannot run it, because it has no AI gateway browser use or it runs more than one main",
+				),
+			saved_logins_mode: z
+				.enum(['off', 'all', 'only', 'except'])
+				.describe(
+					"The sites where users can save a login. 'off': no site. 'all': all sites. 'only': only the listed sites. 'except': all sites but the listed ones",
+				),
+			saved_login_site_count: z
+				.number()
+				.describe("The number of listed sites for 'only' and 'except'"),
+		}),
+	},
+	USER_INITIATED_BROWSER_TAKEOVER: {
+		name: 'User initiated browser takeover',
+		description:
+			'The user took control of the cloud browser of an n8n Assistant task, before the Assistant asked them to. Agents runtime only. Does not fire when the user already has control.',
+		properties: z.object({
+			user_id: z.string(),
+			thread_id: z.string(),
+			task_id: z.string().describe('The background job of the task'),
+			session_id: z.string().describe('The browser session, as on its started and ended events'),
+		}),
+	},
+	ASSISTANT_INITIATED_BROWSER_TAKEOVER: {
+		name: 'Assistant initiated browser takeover',
+		description:
+			'The n8n Assistant asked the user to take control of the cloud browser of a task, for example to sign in. Agents runtime only. Does not fire when the user already took control.',
+		properties: z.object({
+			user_id: z.string(),
+			thread_id: z.string(),
+			task_id: z.string().describe('The background job of the task'),
+			session_id: z.string().describe('The browser session, as on its started and ended events'),
+			is_login_request: z.boolean().describe('The Assistant asked the user to sign in'),
+		}),
+	},
+	USER_RETURNED_BROWSER_CONTROL: {
+		name: 'User returned browser control',
+		description:
+			'The user gave control of the cloud browser of an n8n Assistant task back to the Assistant. Agents runtime only. Does not fire when the task ended first, or when the session closed while the user had control.',
+		properties: z.object({
+			user_id: z.string(),
+			thread_id: z.string(),
+			task_id: z.string().describe('The background job of the task'),
+			session_id: z.string().describe('The browser session, as on its started and ended events'),
+			initiated_by: z
+				.enum(['user', 'assistant'])
+				.describe('Who asked first for the user to have control'),
 		}),
 	},
 	DEFAULT_EDITOR_PREFERENCE_CHANGED: {

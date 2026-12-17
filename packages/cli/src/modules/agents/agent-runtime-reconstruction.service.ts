@@ -126,6 +126,7 @@ import { createGetEnvironmentTool } from './tools/environment-tool';
 import { createMarkSessionFailedTool } from './tools/mark-session-failed.tool';
 import { CLOUD_BROWSER_START_SESSION_TOOL_NAME } from './cloud-browser/cloud-browser.constants';
 import { SystemAgentRegistry } from './system-agents/system-agent-registry';
+import type { SystemAgentCloudBrowserJob } from './system-agents/system-agent.types';
 import { createSendFeedbackTool } from './tools/send-feedback.tool';
 import { AgentTraceCollectionService } from './agent-trace-collection.service';
 import { createReadBinaryDataTool } from './tools/read-binary-data.tool';
@@ -253,6 +254,8 @@ export interface ReconstructAgentRuntimeParams extends AgentRuntimeAssets {
 	attributionUserId?: string;
 	/** The thread of the turn that delegated this run. Only delegated runs have one. */
 	parentThreadId?: string;
+	/** The background job that runs this run. Only background runs have one. */
+	backgroundJobId?: string;
 	/**
 	 * The stored agent's service account (`agents.identityId`). Workflow tools stamp it
 	 * for attribution in log events only. Absent for inline agents.
@@ -434,6 +437,19 @@ function workflowToolAttribution({
 			? { delegatingAgentId: parentAgentIdForDelegation }
 			: {}),
 	};
+}
+
+/** The background job of the run. Only a job's run reports what happens in its browser. */
+function backgroundJobOf({
+	agentId,
+	user,
+	parentThreadId,
+	backgroundJobId,
+}: Pick<RuntimeDependencies, 'agentId' | 'user' | 'parentThreadId' | 'backgroundJobId'>):
+	| SystemAgentCloudBrowserJob
+	| undefined {
+	if (!backgroundJobId || !user || !parentThreadId) return undefined;
+	return { agentId, userId: user.id, parentThreadId, jobId: backgroundJobId };
 }
 
 /** The guardrail kinds whose check runs on an LLM rather than a local pattern. */
@@ -1574,6 +1590,8 @@ export class AgentRuntimeReconstructionService {
 		projectId,
 		parentAgentIdForDelegation,
 		parentThreadId,
+		backgroundJobId,
+		user,
 	}: RuntimeDependencies): Promise<RuntimeHooks> {
 		const [
 			{ createCloudBrowserTools, getCloudBrowserPendingInputMessages },
@@ -1589,6 +1607,7 @@ export class AgentRuntimeReconstructionService {
 		const availability = Container.get(CloudBrowserAvailabilityService);
 		const sessions = Container.get(CloudBrowserSessionManager);
 		const systemAgent = Container.get(SystemAgentRegistry).get(parentAgentIdForDelegation);
+		const job = backgroundJobOf({ agentId, user, parentThreadId, backgroundJobId });
 		const browserTools = await createCloudBrowserTools({
 			sessions,
 			isAvailable: async () =>
@@ -1633,6 +1652,9 @@ export class AgentRuntimeReconstructionService {
 			},
 			reportLoginResults: async (threadId, results) =>
 				await systemAgent?.onCloudBrowserLoginsSettled?.(agentId, threadId, results),
+			onSessionEvent: (event) => {
+				if (job) systemAgent?.onCloudBrowserSessionEvent?.({ ...job, ...event });
+			},
 			agentId,
 			projectId,
 			logger: this.logger,

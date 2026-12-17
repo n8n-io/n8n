@@ -47,7 +47,7 @@ describe('cloud browser API', () => {
 			expect(result).toEqual({ ok: true, loginWillBeSaved: false });
 		});
 
-		it('leaves out an empty note and a save of false', async () => {
+		it('leaves out an empty note and sends the choice not to save the login', async () => {
 			makeRestApiRequestSpy.mockResolvedValue({ ok: true, loginWillBeSaved: false });
 
 			await postCloudBrowserReturnControl(context, 'thread-1', 'task-1', {
@@ -55,7 +55,21 @@ describe('cloud browser API', () => {
 				shouldSaveLogin: false,
 			});
 
-			expect(makeRestApiRequestSpy).toHaveBeenCalledWith(context, 'POST', path, {});
+			expect(makeRestApiRequestSpy).toHaveBeenCalledWith(context, 'POST', path, {
+				shouldSaveLogin: false,
+			});
+		});
+
+		it('leaves out the save choice when the user made none', async () => {
+			makeRestApiRequestSpy.mockResolvedValue({ ok: true, loginWillBeSaved: false });
+
+			await postCloudBrowserReturnControl(context, 'thread-1', 'task-1', {
+				note: 'I signed in',
+				shouldSaveLogin: undefined,
+			});
+
+			// `toStrictEqual` fails when the body has a `shouldSaveLogin` key with no value.
+			expect(makeRestApiRequestSpy.mock.calls[0][3]).toStrictEqual({ note: 'I signed in' });
 		});
 
 		it('sends the note and the save choice', async () => {

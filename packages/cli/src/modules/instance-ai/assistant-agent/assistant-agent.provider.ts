@@ -51,8 +51,10 @@ import { nanoid } from 'nanoid';
 
 import type {
 	SystemAgentAfterThreadDeletion,
+	SystemAgentBackgroundJobScope,
 	SystemAgentCloudBrowserAttribution,
 	SystemAgentCloudBrowserAllowedCredentials,
+	SystemAgentCloudBrowserSessionEvent,
 	SystemAgentCloudBrowserCredentialPolicy,
 	SystemAgentCloudBrowserLoginResult,
 	SystemAgentCloudBrowserSiteApprovalPolicy,
@@ -132,11 +134,8 @@ import {
 import { AssistantThreadTabsService } from './assistant-thread-tabs.service';
 import { AssistantTurnTracer, type AssistantTurnTrace } from './assistant-turn-trace';
 import { ASSISTANT_BROWSER_AGENT, ASSISTANT_BROWSER_AGENT_ID } from './assistant-browser-agent';
-import {
-	cloudBrowserJobOutcome,
-	formatBackgroundJobResults,
-	isCloudBrowserJob,
-} from './assistant-background-job-results';
+import { AssistantCloudBrowserTelemetryService } from './assistant-cloud-browser-telemetry.service';
+import { formatBackgroundJobResults, isCloudBrowserJob } from './assistant-background-job-results';
 import {
 	ASSISTANT_AGENT_ID,
 	ASSISTANT_AGENT_NAME,
@@ -268,6 +267,7 @@ export class AssistantAgentProvider implements SystemAgentProvider<AssistantSand
 		private readonly usageService: AssistantUsageService,
 		private readonly eventService: EventService,
 		private readonly postHogClient: PostHogClient,
+		private readonly cloudBrowserTelemetry: AssistantCloudBrowserTelemetryService,
 	) {
 		this.logger = logger.scoped('instance-ai');
 		this.aiConfig = globalConfig.ai;
@@ -288,6 +288,8 @@ export class AssistantAgentProvider implements SystemAgentProvider<AssistantSand
 
 	/** The browser is supported on this instance and enabled for the browser sub-agent. */
 	private async isCloudBrowserAvailableForTurn(turn: SystemAgentTurn<AssistantSandboxLease>) {
+		// The rollout can change while the instance runs. A turn is where the Assistant sees it.
+		void this.cloudBrowserTelemetry.reportConfiguration('system');
 		return (
 			turn.cloudBrowserSupported && (await this.isCloudBrowserEnabled(ASSISTANT_BROWSER_AGENT_ID))
 		);
@@ -327,6 +329,18 @@ export class AssistantAgentProvider implements SystemAgentProvider<AssistantSand
 		this.cloudBrowserLoginsByJobThread.set(threadId, results);
 	}
 
+	onCloudBrowserSessionEvent(event: SystemAgentCloudBrowserSessionEvent): void {
+		if (event.agentId !== ASSISTANT_BROWSER_AGENT_ID) return;
+		this.cloudBrowserTelemetry.trackSessionEvent(event);
+	}
+
+	onBackgroundJobEnded(
+		scope: SystemAgentBackgroundJobScope,
+		job: SystemAgentEndedBackgroundJob,
+	): void {
+		if (isCloudBrowserJob(job)) this.cloudBrowserTelemetry.trackTaskEnded(scope, job);
+	}
+
 	/**
 	 * A session of the browser sub-agent uses the Assistant credits: the gateway bills the
 	 * Assistant thread, and the job's thread is the task.
@@ -346,24 +360,7 @@ export class AssistantAgentProvider implements SystemAgentProvider<AssistantSand
 	}
 
 	/** A browser job reports back in the browser task block. Any other job gets a plain report. */
-	formatBackgroundJobsMessage({
-		user,
-		thread,
-		jobs,
-	}: {
-		user: User;
-		thread: SystemAgentThread;
-		jobs: SystemAgentEndedBackgroundJob[];
-	}): string {
-		for (const job of jobs.filter(isCloudBrowserJob)) {
-			this.telemetry.track(TELEMETRY_EVENT.INSTANCE_AI.BROWSER_TASK_ENDED, {
-				user_id: user.id,
-				thread_id: thread.id,
-				task_id: job.id,
-				outcome: cloudBrowserJobOutcome(job),
-				duration_ms: job.settledAt ? job.settledAt.getTime() - job.createdAt.getTime() : null,
-			});
-		}
+	formatBackgroundJobsMessage({ jobs }: { jobs: SystemAgentEndedBackgroundJob[] }): string {
 		const loginsByJobThread = new Map(
 			jobs.flatMap(({ childThreadId }) => {
 				const logins = childThreadId && this.cloudBrowserLoginsByJobThread.get(childThreadId);
@@ -1250,6 +1247,10 @@ export class AssistantAgentProvider implements SystemAgentProvider<AssistantSand
 					'Too many background tasks are running in this conversation. Wait for one to finish.',
 			};
 		}
+		this.cloudBrowserTelemetry.trackTaskStarted(
+			{ userId: turn.user.id, threadId: turn.thread.id },
+			receipt.jobId,
+		);
 		return { status: 'started', taskId: receipt.jobId };
 	}
 

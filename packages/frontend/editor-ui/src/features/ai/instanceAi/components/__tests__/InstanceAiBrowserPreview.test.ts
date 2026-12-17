@@ -419,7 +419,7 @@ describe('InstanceAiBrowserPreview', () => {
 			expect(queryByTestId('instance-ai-browser-preview-note-dialog')).not.toBeInTheDocument();
 			expect(postCloudBrowserReturnControl).toHaveBeenCalledWith({}, 'thread-1', 'task-1', {
 				note: undefined,
-				shouldSaveLogin: false,
+				shouldSaveLogin: undefined,
 			});
 			expect(getByTestId('instance-ai-browser-preview-frame')).toHaveClass('viewOnly');
 		});
@@ -499,7 +499,7 @@ describe('InstanceAiBrowserPreview', () => {
 
 			expect(postCloudBrowserReturnControl).toHaveBeenCalledWith({}, 'thread-1', 'task-1', {
 				note: undefined,
-				shouldSaveLogin: false,
+				shouldSaveLogin: undefined,
 			});
 			expect(queryByTestId('instance-ai-browser-preview-note-dialog')).not.toBeInTheDocument();
 			expect(queryByTestId('instance-ai-browser-preview-banner')).not.toBeInTheDocument();
@@ -517,7 +517,7 @@ describe('InstanceAiBrowserPreview', () => {
 
 			expect(postCloudBrowserReturnControl).toHaveBeenCalledWith({}, 'thread-1', 'task-1', {
 				note: 'I accepted the cookies',
-				shouldSaveLogin: false,
+				shouldSaveLogin: undefined,
 			});
 			expect(queryByTestId('instance-ai-browser-preview-note-dialog')).not.toBeInTheDocument();
 		});
@@ -820,7 +820,7 @@ describe('InstanceAiBrowserPreview', () => {
 				{},
 				'thread-1',
 				'task-1',
-				{ note: undefined, shouldSaveLogin: false },
+				{ note: undefined, shouldSaveLogin: undefined },
 			);
 		});
 
@@ -836,7 +836,7 @@ describe('InstanceAiBrowserPreview', () => {
 				{},
 				'thread-1',
 				'task-1',
-				{ note: undefined, shouldSaveLogin: false },
+				{ note: undefined, shouldSaveLogin: undefined },
 			);
 		});
 
@@ -863,7 +863,7 @@ describe('InstanceAiBrowserPreview', () => {
 					{},
 					'thread-1',
 					'task-1',
-					{ note: undefined, shouldSaveLogin: false },
+					{ note: undefined, shouldSaveLogin: undefined },
 				);
 			} finally {
 				vi.useRealTimers();
@@ -920,7 +920,7 @@ describe('InstanceAiBrowserPreview', () => {
 			expect(fetchCloudBrowserLoginToSave).not.toHaveBeenCalled();
 			expect(postCloudBrowserReturnControl).toHaveBeenCalledWith({}, 'thread-1', 'task-1', {
 				note: undefined,
-				shouldSaveLogin: false,
+				shouldSaveLogin: undefined,
 			});
 		});
 
@@ -972,12 +972,13 @@ describe('InstanceAiBrowserPreview', () => {
 			});
 		});
 
-		it('returns control without saving when the user skips', async () => {
+		it('returns control with the choice not to save when the user skips', async () => {
 			const { getByTestId, queryByTestId } = await takeOverAndFinish(liveWithLogin, loginRequest);
 
 			await fireEvent.click(getByTestId('instance-ai-browser-preview-save-login-skip'));
 			await flushPromises();
 
+			// `false` tells the server that the user was asked. No dialog sends no choice.
 			expect(postCloudBrowserReturnControl).toHaveBeenCalledExactlyOnceWith(
 				{},
 				'thread-1',

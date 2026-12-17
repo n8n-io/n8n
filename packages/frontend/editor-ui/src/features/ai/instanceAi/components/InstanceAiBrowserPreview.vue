@@ -266,7 +266,11 @@ async function findLoginToSave(): Promise<InstanceAiCloudBrowserLoginToSaveRespo
 	}
 }
 
-async function returnControl(userNote?: string, shouldSaveLogin = false) {
+/** `shouldSaveLogin` is set only when the user answered the save dialog. */
+async function returnControl({
+	note: userNote,
+	shouldSaveLogin,
+}: { note?: string; shouldSaveLogin?: boolean } = {}) {
 	if (isBusy.value || !control) return;
 	isBusy.value = true;
 	const domain = loginDomainToSave.value;
@@ -512,7 +516,7 @@ function showSaveLoginResult(loginWillBeSaved: boolean, domain: string | undefin
 									:disabled="!note.trim()"
 									:loading="isBusy"
 									data-test-id="instance-ai-browser-preview-note-submit"
-									@click="returnControl(note.trim())"
+									@click="returnControl({ note: note.trim() })"
 								>
 									{{ i18n.baseText('instanceAi.cloudBrowser.noteSubmit') }}
 								</N8nButton>
@@ -565,7 +569,7 @@ function showSaveLoginResult(loginWillBeSaved: boolean, domain: string | undefin
 									size="medium"
 									:disabled="isBusy"
 									data-test-id="instance-ai-browser-preview-save-login-skip"
-									@click="returnControl()"
+									@click="returnControl({ shouldSaveLogin: false })"
 								>
 									{{ i18n.baseText('instanceAi.cloudBrowser.saveLoginSkip') }}
 								</N8nButton>
@@ -574,7 +578,7 @@ function showSaveLoginResult(loginWillBeSaved: boolean, domain: string | undefin
 									size="medium"
 									:loading="isBusy"
 									data-test-id="instance-ai-browser-preview-save-login-submit"
-									@click="returnControl(undefined, true)"
+									@click="returnControl({ shouldSaveLogin: true })"
 								>
 									{{ i18n.baseText('instanceAi.cloudBrowser.saveLoginSubmit') }}
 								</N8nButton>

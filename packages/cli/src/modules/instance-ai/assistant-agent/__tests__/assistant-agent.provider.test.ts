@@ -7,7 +7,7 @@ import {
 } from '@n8n/api-types';
 import type { Logger } from '@n8n/backend-common';
 import type { GlobalConfig } from '@n8n/config';
-import type { User, UserRepository } from '@n8n/db';
+import type { SettingsRepository, User, UserRepository } from '@n8n/db';
 import { hasGlobalScope } from '@n8n/permissions';
 import { UnexpectedError, UserError } from '@n8n/errors';
 
@@ -27,11 +27,13 @@ import type {
 	SystemAgentThread,
 	SystemAgentThreadScope,
 } from '@/modules/agents/system-agents/system-agent.types';
+import type { SystemAgentRegistrationService } from '@/modules/agents/system-agents/system-agent-registration.service';
 import type { SystemAgentTurnEventsService } from '@/modules/agents/system-agents/system-agent-turn-events.service';
 import type { EventService, PostHogClient, TelemetryProxy } from '@n8n/backend-services';
 
 import type { InstanceAiCreditService } from '../../instance-ai-credit.service';
 import { InstanceAiErrorReporterService } from '../../instance-ai-error-reporter.service';
+import { AssistantCloudBrowserTelemetryService } from '../assistant-cloud-browser-telemetry.service';
 import { buildThreadArtifactsBlock, buildThreadContextBlock } from '../../internal-messages';
 import type { InstanceAiSettingsService } from '../../instance-ai-settings.service';
 import type { InstanceAiAdapterService } from '../../instance-ai.adapter.service';
@@ -156,6 +158,16 @@ function setup() {
 		usageService,
 		eventService,
 		postHogClient,
+		// The real class, so that the tests see the events that the provider sends through it.
+		new AssistantCloudBrowserTelemetryService(
+			logger,
+			eventService,
+			telemetry,
+			settingsService,
+			mock<SystemAgentRegistrationService>(),
+			postHogClient,
+			mock<SettingsRepository>(),
+		),
 	);
 	return {
 		postHogClient,
@@ -392,58 +404,87 @@ describe('AssistantAgentProvider', () => {
 		});
 	});
 
-	describe('formatBackgroundJobsMessage', () => {
-		it('reports each ended browser job to telemetry, with its outcome and duration, and no other job', () => {
+	describe('ended background jobs', () => {
+		const endedJob = (overrides: Partial<SystemAgentEndedBackgroundJob> = {}) =>
+			({
+				id: 'job-1',
+				title: 'Check prices',
+				status: 'completed',
+				subAgentId: 'assistant-browser',
+				result: 'succeeded: the price is 10 EUR',
+				error: null,
+				files: null,
+				skippedFiles: null,
+				createdAt: new Date('2026-12-09T10:00:00Z'),
+				settledAt: new Date('2026-12-09T10:01:30Z'),
+				...overrides,
+			}) as SystemAgentEndedBackgroundJob;
+		const scope = { userId: 'user-1', threadId: 'thread-1' };
+
+		it('writes the result message of the jobs and sends no telemetry', () => {
 			const { provider, telemetry } = setup();
-			const createdAt = new Date('2026-12-09T10:00:00Z');
-			const job = (overrides: Partial<SystemAgentEndedBackgroundJob>) =>
-				({
-					id: 'job-1',
-					title: 'Check prices',
-					status: 'completed',
-					subAgentId: 'assistant-browser',
-					result: 'succeeded: the price is 10 EUR',
-					error: null,
-					files: null,
-					skippedFiles: null,
-					createdAt,
-					settledAt: new Date('2026-12-09T10:01:30Z'),
-					...overrides,
-				}) as SystemAgentEndedBackgroundJob;
 
 			const message = provider.formatBackgroundJobsMessage({
-				user,
-				thread: thread as SystemAgentThread,
-				jobs: [
-					job({}),
-					job({ id: 'job-2', status: 'cancelled', result: null, settledAt: null }),
-					job({ id: 'job-3', subAgentId: 'other-agent' }),
-				],
+				jobs: [endedJob(), endedJob({ id: 'job-3', subAgentId: 'other-agent' })],
 			});
 
 			expect(message).toContain('<task taskId="job-1" outcome="succeeded">');
+			expect(message).toContain('<task taskId="job-3" status="completed">');
+			expect(telemetry.track).not.toHaveBeenCalled();
+		});
+
+		it('reports a browser job that ended to telemetry', () => {
+			const { provider, telemetry } = setup();
+
+			provider.onBackgroundJobEnded(scope, endedJob());
+
 			expect(telemetry.track.mock.calls).toEqual([
 				[
 					TELEMETRY_EVENT.INSTANCE_AI.BROWSER_TASK_ENDED,
-					{
-						user_id: 'user-1',
-						thread_id: 'thread-1',
-						task_id: 'job-1',
-						outcome: 'succeeded',
-						duration_ms: 90000,
-					},
-				],
-				[
-					TELEMETRY_EVENT.INSTANCE_AI.BROWSER_TASK_ENDED,
-					{
-						user_id: 'user-1',
-						thread_id: 'thread-1',
-						task_id: 'job-2',
-						outcome: 'cancelled',
-						duration_ms: null,
-					},
+					expect.objectContaining({ task_id: 'job-1' }),
 				],
 			]);
+		});
+
+		it('reports no job of another sub-agent to telemetry', () => {
+			const { provider, telemetry } = setup();
+
+			provider.onBackgroundJobEnded(scope, endedJob({ subAgentId: 'other-agent' }));
+
+			expect(telemetry.track).not.toHaveBeenCalled();
+		});
+	});
+
+	describe('onCloudBrowserSessionEvent', () => {
+		const sessionEvent = (agentId: string) => ({
+			agentId,
+			userId: 'user-1',
+			parentThreadId: 'thread-1',
+			jobId: 'job-1',
+			sessionId: 'session-1',
+			type: 'sessionStarted' as const,
+			usesSavedLogin: true,
+		});
+
+		it('reports a session event of the browser sub-agent to telemetry', () => {
+			const { provider, telemetry } = setup();
+
+			provider.onCloudBrowserSessionEvent(sessionEvent('assistant-browser'));
+
+			expect(telemetry.track.mock.calls).toEqual([
+				[
+					TELEMETRY_EVENT.INSTANCE_AI.BROWSER_SESSION_STARTED,
+					expect.objectContaining({ session_id: 'session-1' }),
+				],
+			]);
+		});
+
+		it('reports no session event of another agent to telemetry', () => {
+			const { provider, telemetry } = setup();
+
+			provider.onCloudBrowserSessionEvent(sessionEvent('other-agent'));
+
+			expect(telemetry.track).not.toHaveBeenCalled();
 		});
 	});
 
@@ -481,7 +522,7 @@ describe('AssistantAgentProvider', () => {
 				settledAt: new Date('2026-12-09T10:01:00Z'),
 			}) as SystemAgentEndedBackgroundJob;
 		const format = (provider: AssistantAgentProvider, jobs: SystemAgentEndedBackgroundJob[]) =>
-			provider.formatBackgroundJobsMessage({ user, thread: thread as SystemAgentThread, jobs });
+			provider.formatBackgroundJobsMessage({ jobs });
 
 		it('reports the logins of the browser job once, with the result of that job', () => {
 			const { provider } = setup();
@@ -862,7 +903,7 @@ describe('AssistantAgentProvider', () => {
 				createCredential?: InstanceAiPermissions['createCredential'];
 			} = {},
 		) {
-			const { provider, turnEnvironment, settingsService, postHogClient } = setup();
+			const { provider, turnEnvironment, settingsService, postHogClient, telemetry } = setup();
 			settingsService.isCloudBrowserEnabled.mockReturnValue(enabled);
 			settingsService.getPermissions.mockReturnValue({
 				fetchUrl,
@@ -873,7 +914,13 @@ describe('AssistantAgentProvider', () => {
 			await provider.prepareTurn(turn);
 			const runtime: AssistantTurnRuntime = turnEnvironment.create.mock.calls[0][1];
 			if (!runtime.cloudBrowser) throw new Error('The turn runtime has no cloud browser');
-			return { provider, cloudBrowser: runtime.cloudBrowser };
+			return { provider, telemetry, cloudBrowser: runtime.cloudBrowser };
+		}
+
+		/** The "task started" events that telemetry got. A turn sends other events too. */
+		function taskStartedEvents(telemetry: ReturnType<typeof setup>['telemetry']) {
+			const taskStarted: unknown = TELEMETRY_EVENT.INSTANCE_AI.BROWSER_TASK_STARTED;
+			return telemetry.track.mock.calls.filter(([event]) => event === taskStarted);
 		}
 
 		async function cloudBrowserOf(
@@ -901,7 +948,7 @@ describe('AssistantAgentProvider', () => {
 			const turn = startTurn({
 				startBackgroundJob: vi.fn(async () => startedJob),
 			});
-			const cloudBrowser = await cloudBrowserOf(turn);
+			const { cloudBrowser, telemetry } = await setupCloudBrowser(turn);
 
 			await expect(
 				cloudBrowser.startTask(
@@ -924,6 +971,12 @@ describe('AssistantAgentProvider', () => {
 					'Start URL: https://example.com/pricing',
 				].join('\n'),
 			});
+			expect(taskStartedEvents(telemetry)).toEqual([
+				[
+					TELEMETRY_EVENT.INSTANCE_AI.BROWSER_TASK_STARTED,
+					{ user_id: 'user-1', thread_id: 'thread-1', task_id: 'job-1' },
+				],
+			]);
 		});
 
 		it('removes secrets from every field it passes to the job', async () => {
@@ -971,13 +1024,14 @@ describe('AssistantAgentProvider', () => {
 			const turn = startTurn({
 				startBackgroundJob: vi.fn(async () => ({ status: 'limit-reached' as const })),
 			});
-			const cloudBrowser = await cloudBrowserOf(turn);
+			const { cloudBrowser, telemetry } = await setupCloudBrowser(turn);
 
 			await expect(cloudBrowser.startTask(task, mock())).resolves.toEqual({
 				status: 'rejected',
 				message:
 					'Too many background tasks are running in this conversation. Wait for one to finish.',
 			});
+			expect(taskStartedEvents(telemetry)).toEqual([]);
 		});
 
 		describe('with credentials to create', () => {

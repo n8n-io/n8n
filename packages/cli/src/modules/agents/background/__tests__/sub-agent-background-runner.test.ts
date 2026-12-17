@@ -171,6 +171,8 @@ describe('resumePaused', () => {
 			expect.objectContaining({
 				runtimeSnapshot: 'saved-configuration',
 				planTask: { planId: 'plan-1', planTaskId: 'task-1' },
+				// The restored run must still know its job, or its browser events have no job.
+				backgroundJobId: 'job-1',
 			}),
 		);
 		expect(jobRepository.resumeIfPaused).toHaveBeenCalledWith(
@@ -296,10 +298,12 @@ describe('resumePaused', () => {
 		});
 		// The approved run keeps "for session" answers and its budget in the parent thread.
 		// The caller passes no cap, so the run takes the cap saved at the first run.
+		// The run also keeps the id of its job.
 		expect(runner.resumeForeground.mock.lastCall?.[1]).toMatchObject({
 			rootSessionId: 'thread-1',
 			rootSessionCapUsd: 2,
 			budgetForwarded: true,
+			backgroundJobId: 'job-1',
 		});
 	});
 

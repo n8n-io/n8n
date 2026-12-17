@@ -3,6 +3,10 @@ import { z } from 'zod/v3';
 
 vi.mock('@n8n/instance-ai', () => {
 	return {
+		// The controller imports the browser telemetry of the Assistant. Its imports read these
+		// two constants when the module loads.
+		CLOUD_BROWSER_SUMMARY_MAX_LENGTH: 1000,
+		UNTRUSTED_CONTENT_DOCTRINE: '',
 		workflowLoopStateSchema: z.string(),
 		attemptRecordSchema: z.object({}),
 		workflowBuildOutcomeSchema: z.string(),
@@ -47,7 +51,7 @@ import {
 	MAX_TOTAL_ATTACHMENT_BASE64_BYTES,
 } from '@n8n/api-types';
 import type { GlobalConfig } from '@n8n/config';
-import type { AuthenticatedRequest } from '@n8n/db';
+import type { AuthenticatedRequest, SettingsRepository } from '@n8n/db';
 import { ControllerRegistryMetadata } from '@n8n/decorators';
 import { Container } from '@n8n/di';
 import type { Scope } from '@n8n/permissions';
@@ -56,9 +60,13 @@ import { createDeferredPromise } from '@n8n/utils/promise/deferred-promise';
 import type { Response } from 'express';
 import { mock } from 'vitest-mock-extended';
 
+import type { Logger } from '@n8n/backend-common';
+import { AssistantCloudBrowserTelemetryService } from '../assistant-agent/assistant-cloud-browser-telemetry.service';
+
 import { BadRequestError, ConflictError, ForbiddenError, NotFoundError } from '@n8n/errors';
 import type { ProjectService } from '@/services/project.service.ee';
-import type { EventService, TelemetryProxy } from '@n8n/backend-services';
+import type { EventService, PostHogClient, TelemetryProxy } from '@n8n/backend-services';
+import type { SystemAgentRegistrationService } from '@/modules/agents/system-agents/system-agent-registration.service';
 
 import type { InstanceAiBrowserSessionService } from '../browser/instance-ai-browser-session.service';
 import type { DurableEventLog } from '../event-bus/durable-event-log';
@@ -136,6 +144,15 @@ describe('InstanceAiController', () => {
 		telemetry,
 		cloudBrowserService,
 		eventService,
+		new AssistantCloudBrowserTelemetryService(
+			mock<Logger>({ scoped: vi.fn().mockReturnThis() }),
+			eventService,
+			telemetry,
+			settingsService,
+			mock<SystemAgentRegistrationService>(),
+			mock<PostHogClient>(),
+			mock<SettingsRepository>(),
+		),
 	);
 
 	const req = mock<AuthenticatedRequest>({ user: { id: USER_ID } });
@@ -1469,6 +1486,21 @@ describe('InstanceAiController', () => {
 
 			expect(result).toEqual({ ok: true });
 			expect(cloudBrowserService.deleteSavedLogin).toHaveBeenCalledWith(USER_ID, 'ctx-1');
+			expect(telemetry.track.mock.calls).toStrictEqual([
+				[
+					TELEMETRY_EVENT.INSTANCE_AI.BROWSER_SAVED_LOGIN_UPDATED,
+					{ user_id: 'user-1', result: 'deleted' },
+				],
+			]);
+		});
+
+		it('should not report a deleted saved login when the delete fails', async () => {
+			cloudBrowserService.deleteSavedLogin.mockRejectedValueOnce(new Error('The delete failed'));
+
+			await expect(controller.deleteSavedLogin(req, res, 'ctx-1')).rejects.toThrow(
+				'The delete failed',
+			);
+			expect(telemetry.track).not.toHaveBeenCalled();
 		});
 
 		it('should not delete a saved login when Instance AI is disabled', async () => {
@@ -2255,6 +2287,7 @@ describe('InstanceAiController — durable-log SSE replay', () => {
 		mock<TelemetryProxy>(),
 		mock<InstanceAiCloudBrowserService>(),
 		mock<EventService>(),
+		mock<AssistantCloudBrowserTelemetryService>(),
 	);
 
 	beforeEach(() => {

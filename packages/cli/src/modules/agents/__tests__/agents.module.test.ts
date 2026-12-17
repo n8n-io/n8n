@@ -50,6 +50,7 @@ import { AgentWorkflowDependencyRepository } from '../repositories/agent-workflo
 import { AgentSkillUsage } from '../agent-skill-usage';
 import { AgentServiceAccountUsage } from '../agent-service-account-usage';
 import { AgentKnowledgeChangeListener } from '../knowledge-change.listener';
+import { SystemAgentBackgroundJobListener } from '../system-agents/system-agent-background-job.listener';
 import { AgentKnowledgeSandboxProvider } from '../knowledge-sandbox-provider.adapter';
 import { AgentRepository } from '../repositories/agent.repository';
 import { AgentSecureRuntime } from '../runtime/agent-secure-runtime';
@@ -95,6 +96,8 @@ function setUpContainerForInit() {
 	Container.set(AgentKnowledgeSandboxProvider, knowledgeSandboxProvider);
 	const knowledgeChangeListener = mock<AgentKnowledgeChangeListener>();
 	Container.set(AgentKnowledgeChangeListener, knowledgeChangeListener);
+	const systemAgentBackgroundJobListener = mock<SystemAgentBackgroundJobListener>();
+	Container.set(SystemAgentBackgroundJobListener, systemAgentBackgroundJobListener);
 	Container.set(FavoriteResourceResolverRegistry, mock<FavoriteResourceResolverRegistry>());
 	Container.set(AgentCredentialDependencyRepository, mock<AgentCredentialDependencyRepository>());
 	Container.set(AgentWorkflowDependencyRepository, mock<AgentWorkflowDependencyRepository>());
@@ -144,6 +147,7 @@ function setUpContainerForInit() {
 		knowledgeSandboxProviderProxy,
 		knowledgeSandboxProvider,
 		knowledgeChangeListener,
+		systemAgentBackgroundJobListener,
 		serviceAccountUsageProxy,
 		serviceAccountUsage,
 	};
@@ -390,6 +394,14 @@ describe('AgentsModule', () => {
 
 			expect(knowledgeSandboxProviderProxy.register).toHaveBeenCalledWith(knowledgeSandboxProvider);
 			expect(knowledgeChangeListener.init).toHaveBeenCalledOnce();
+		});
+
+		it('listens for the end of background jobs of system agents', async () => {
+			const { systemAgentBackgroundJobListener } = setUpContainerForInit();
+
+			await module.init();
+
+			expect(systemAgentBackgroundJobListener.init).toHaveBeenCalledOnce();
 		});
 
 		it('tells core which agent acts as a service account', async () => {

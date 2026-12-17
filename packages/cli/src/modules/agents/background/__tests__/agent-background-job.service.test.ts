@@ -153,6 +153,11 @@ function setup(options: { backgroundTasksEnabled?: boolean } = {}) {
 	};
 }
 
+/** The events that tell that a background job ended, in the order of their emit. */
+function jobEndedEvents(eventService: ReturnType<typeof setup>['eventService']) {
+	return eventService.emit.mock.calls.filter(([name]) => name === 'agent-background-job-ended');
+}
+
 const registerParams = {
 	id: 'job-1',
 	parentAgentId: 'agent-1',
@@ -1005,6 +1010,40 @@ describe('settle', () => {
 		expect(wakeService.requestWake).toHaveBeenCalledWith('thread-1');
 	});
 
+	it('tells one time that the job ended when the settle wins', async () => {
+		const { service, jobRepository, eventService } = setup();
+		jobRepository.findById.mockResolvedValue(makeJob({ status: 'failed' }));
+
+		await service.settle('job-1', { status: 'failed', error: 'boom' });
+
+		expect(jobEndedEvents(eventService)).toEqual([
+			['agent-background-job-ended', { jobId: 'job-1' }],
+		]);
+	});
+
+	it('tells that the job ended also when the job cannot be read after the settle', async () => {
+		const { service, jobRepository, eventService } = setup();
+		jobRepository.findById.mockRejectedValue(new Error('database unavailable'));
+
+		await expect(service.settle('job-1', { status: 'failed', error: 'boom' })).resolves.toBe(true);
+
+		expect(jobEndedEvents(eventService)).toEqual([
+			['agent-background-job-ended', { jobId: 'job-1' }],
+		]);
+	});
+
+	it('does not tell that the job ended when another writer settled it first', async () => {
+		const { service, jobRepository, eventService } = setup();
+		jobRepository.findById.mockResolvedValue(makeJob({ status: 'cancelled' }));
+		jobRepository.settleIfActive.mockResolvedValue(false);
+
+		await expect(service.settle('job-1', { status: 'completed', result: 'done' })).resolves.toBe(
+			false,
+		);
+
+		expect(jobEndedEvents(eventService)).toEqual([]);
+	});
+
 	it('settles the job even when the wake request fails', async () => {
 		const failing = setup({ backgroundTasksEnabled: true });
 		const wakeService = mock<AgentWakeService>();
@@ -1541,7 +1580,7 @@ describe('result consumption updates', () => {
 describe('cancel', () => {
 	afterEach(() => Container.reset());
 
-	it('tells that the run of a suspended sub-agent job ended when the job is cancelled', async () => {
+	it('tells that a suspended sub-agent job and its run ended when the job is cancelled', async () => {
 		const { service, jobRepository, eventService } = setup();
 		const job = makeJob({ id: 'suspended', status: 'suspended', childThreadId: 'child-thread-9' });
 		jobRepository.findByParentThread.mockResolvedValue([job]);
@@ -1550,6 +1589,7 @@ describe('cancel', () => {
 		await service.cancelForSession('agent-1', 'thread-1');
 
 		expect(eventService.emit.mock.calls).toEqual([
+			['agent-background-job-ended', { jobId: 'suspended' }],
 			['agent-run-ended', { threadId: 'child-thread-9' }],
 		]);
 	});
@@ -1798,7 +1838,7 @@ describe('cancel', () => {
 	});
 
 	it('returns already-settled when the claim loses', async () => {
-		const { service, jobRepository, publisher } = setup();
+		const { service, jobRepository, publisher, eventService } = setup();
 		jobRepository.findByParentThread.mockResolvedValue([makeJob()]);
 		jobRepository.settleIfActive.mockResolvedValue(false);
 		const controller = new AbortController();
@@ -1813,6 +1853,7 @@ describe('cancel', () => {
 		);
 		expect(controller.signal.aborted).toBe(false);
 		expect(publisher.publishCommand).not.toHaveBeenCalled();
+		expect(jobEndedEvents(eventService)).toEqual([]);
 	});
 });
 
@@ -2312,7 +2353,7 @@ describe('cancel — workflow jobs', () => {
 	});
 
 	it('stops the execution, then claims the row', async () => {
-		const { service, jobRepository } = setup();
+		const { service, jobRepository, eventService } = setup();
 		jobRepository.findByParentThread.mockResolvedValue([makeWorkflowJob()]);
 		const executionService = mock<ExecutionService>();
 		Container.set(ExecutionService, executionService);
@@ -2330,10 +2371,24 @@ describe('cancel — workflow jobs', () => {
 		expect(executionService.stop.mock.invocationCallOrder[0]).toBeLessThan(
 			jobRepository.settleIfActive.mock.invocationCallOrder[0],
 		);
+		expect(jobEndedEvents(eventService)).toEqual([
+			['agent-background-job-ended', { jobId: 'wf-job-1' }],
+		]);
+	});
+
+	it('does not tell that the job ended when the stopped execution settled the row first', async () => {
+		const { service, jobRepository, eventService } = setup();
+		jobRepository.findByParentThread.mockResolvedValue([makeWorkflowJob()]);
+		jobRepository.settleIfActive.mockResolvedValue(false);
+		Container.set(ExecutionService, mock<ExecutionService>());
+
+		expect(await service.cancel('thread-1', 'wf-job-1')).toBe('cancelled');
+
+		expect(jobEndedEvents(eventService)).toEqual([]);
 	});
 
 	it('reports already-settled and leaves the row to reconciliation when the execution already finished', async () => {
-		const { service, jobRepository } = setup();
+		const { service, jobRepository, eventService } = setup();
 		jobRepository.findByParentThread.mockResolvedValue([makeWorkflowJob()]);
 		const executionService = mock<ExecutionService>();
 		executionService.stop.mockRejectedValue(new WorkflowOperationError('already finished'));
@@ -2341,6 +2396,7 @@ describe('cancel — workflow jobs', () => {
 
 		expect(await service.cancel('thread-1', 'wf-job-1')).toBe('already-settled');
 		expect(jobRepository.settleIfActive).not.toHaveBeenCalled();
+		expect(jobEndedEvents(eventService)).toEqual([]);
 	});
 
 	it('logs and rethrows an unexpected stop failure with the row still running', async () => {

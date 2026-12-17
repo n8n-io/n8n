@@ -43,6 +43,7 @@ import {
 	safeErrorDetails,
 	type CloudBrowserLoginReporter,
 	type CloudBrowserSavedLoginPolicy,
+	type CloudBrowserSessionHooks,
 	type CloudBrowserStartedSession,
 	type CloudBrowserWindowChange,
 	type CloudBrowserSessionManager,
@@ -263,6 +264,7 @@ export async function createCloudBrowserTools({
 	sessionAttribution,
 	isSavedLoginAllowed: savedLoginPolicy = async () => false,
 	reportLoginResults,
+	onSessionEvent,
 	agentId,
 	projectId,
 	logger,
@@ -280,6 +282,8 @@ export async function createCloudBrowserTools({
 	isSavedLoginAllowed?: CloudBrowserSavedLoginPolicy;
 	/** Gets what happened to the logins of a thread's sessions, when the run of the thread ends. */
 	reportLoginResults?: CloudBrowserLoginReporter;
+	/** Gets each event of the sessions that a run of the thread opens. */
+	onSessionEvent?: CloudBrowserSessionHooks['onSessionEvent'];
 	agentId: string;
 	/** The project of the agent. An instance agent has none. */
 	projectId?: string;
@@ -673,7 +677,7 @@ export async function createCloudBrowserTools({
 			session = await sessions.start(
 				{ userId, agentId, threadId, attribution },
 				{ proxyCountry, loginDomain, savedLogin },
-				{ isSavedLoginAllowed: savedLoginPolicy, reportLoginResults },
+				{ isSavedLoginAllowed: savedLoginPolicy, reportLoginResults, onSessionEvent },
 			);
 		} catch (error) {
 			logger.warn('Failed to open a cloud browser session', {

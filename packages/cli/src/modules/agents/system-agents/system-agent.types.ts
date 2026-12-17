@@ -26,7 +26,10 @@ import type {
 	CloudBrowserRequestAttribution,
 	CloudBrowserSiteApprovalPolicy,
 } from '../cloud-browser/cloud-browser-session-provider';
-import type { CloudBrowserLoginSaveResult } from '../cloud-browser/cloud-browser-session-manager';
+import type {
+	CloudBrowserLoginSaveResult,
+	CloudBrowserSessionEvent,
+} from '../cloud-browser/cloud-browser-session-manager';
 import type { AgentBackgroundJob } from '../entities/agent-background-job.entity';
 import type { AgentExecutionThread } from '../entities/agent-execution-thread.entity';
 import type { ToolRegistry } from '../tool-registry';
@@ -398,6 +401,12 @@ export interface SystemAgentThreadScope {
 	thread: AgentExecutionThread;
 }
 
+/** The user and the thread of the turn that started a background job. */
+export interface SystemAgentBackgroundJobScope {
+	userId: string;
+	threadId: string;
+}
+
 /** The thread that a user deletes, with the Agents memory that still holds its state. */
 export interface SystemAgentThreadDeletionScope {
 	agentId: string;
@@ -589,6 +598,21 @@ export interface SystemAgentProvider<TLease = unknown> {
 		results: SystemAgentCloudBrowserLoginResult[],
 	): void | Promise<void>;
 	/**
+	 * Called for each event of a cloud browser session of a background job: the session started
+	 * or ended, the user got control or gave it back, a login was saved, not saved or removed. A
+	 * job can open more than one session. Only in the process that runs the browser. A session
+	 * that is open when the process stops without a shutdown gets no end event.
+	 */
+	onCloudBrowserSessionEvent?(event: SystemAgentCloudBrowserSessionEvent): void;
+	/**
+	 * Called once when a background job of this agent ends: it completed, failed, timed out or
+	 * was cancelled. Called also when its result never reaches the agent.
+	 */
+	onBackgroundJobEnded?(
+		scope: SystemAgentBackgroundJobScope,
+		job: SystemAgentEndedBackgroundJob,
+	): void;
+	/**
 	 * Who pays for a cloud browser session that `agentId` opens. `agentId` can be
 	 * this agent or one of its sub-agents. Return `undefined` to bill the agent, as
 	 * for a project agent. An error stops the session from opening.
@@ -667,6 +691,20 @@ export interface SystemAgentBackgroundJobRequest {
 
 /** What happened to one cloud browser login when its session ended. */
 export type SystemAgentCloudBrowserLoginResult = CloudBrowserLoginSaveResult;
+
+/** The background job whose run uses the cloud browser. */
+export interface SystemAgentCloudBrowserJob {
+	/** The sub-agent that runs the job. */
+	agentId: string;
+	userId: string;
+	/** The thread of the turn that started the job. */
+	parentThreadId: string;
+	jobId: string;
+}
+
+/** An event of a cloud browser session, with the background job that opened the session. */
+export type SystemAgentCloudBrowserSessionEvent = SystemAgentCloudBrowserJob &
+	CloudBrowserSessionEvent;
 
 /** A background job that ended: it completed, failed, timed out or was cancelled. */
 export type SystemAgentEndedBackgroundJob = Pick<

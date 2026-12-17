@@ -7,7 +7,10 @@ import { agentUserActionResumeSchema, cloudBrowserSavedLoginResumeSchema } from 
 import { mock } from 'vitest-mock-extended';
 import { z } from 'zod/v3';
 
-import type { CloudBrowserSessionManager } from '../cloud-browser-session-manager';
+import type {
+	CloudBrowserSessionEvent,
+	CloudBrowserSessionManager,
+} from '../cloud-browser-session-manager';
 import type {
 	CloudBrowserAllowedCredentials,
 	CloudBrowserCredentialPolicy,
@@ -890,6 +893,37 @@ describe('createCloudBrowserTools', () => {
 			expect(output).toEqual(modelText('{"url":"https://example.com/"}'));
 			// The hostname was allowed before, so nothing new is allowed for the session.
 			expect(sessions.allowHostname).not.toHaveBeenCalled();
+		});
+
+		it('gives the events of the session that it opens to the agent that made the tools', async () => {
+			const received: CloudBrowserSessionEvent[] = [];
+			tools = await createCloudBrowserTools({
+				sessions,
+				isAvailable,
+				siteApprovalPolicy,
+				credentials,
+				isSavedLoginAllowed,
+				reportLoginResults,
+				onSessionEvent: (event) => received.push(event),
+				agentId: 'agent-1',
+				projectId: 'project-1',
+				logger,
+			});
+			// Like the manager: the session sends its events to the hook that it got at the start.
+			sessions.start.mockImplementation(async (_scope, _options, hooks) => {
+				hooks?.onSessionEvent?.({
+					type: 'sessionStarted',
+					usesSavedLogin: false,
+					sessionId: 'events-1',
+				});
+				return { id: 'sess-1', regionId: 'us-east-1' };
+			});
+
+			await callTool('browser_start_session', { url: 'https://example.com' });
+
+			expect(received).toEqual([
+				{ type: 'sessionStarted', usesSavedLogin: false, sessionId: 'events-1' },
+			]);
 		});
 
 		it('tells the model where sites see the browser, before the page', async () => {

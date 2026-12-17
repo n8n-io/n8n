@@ -17,11 +17,14 @@ import type { AiService } from '@/services/ai.service';
 import type { CredentialsService } from '@/credentials/credentials.service';
 import type { WorkflowFinderService } from '@/workflows/workflow-finder.service';
 import { makeKnowledgeAvailabilityService } from '@/modules/knowledge/__tests__/test-utils/knowledge-availability.service';
-import type { WorkflowRepository } from '@n8n/db';
+import type { User, WorkflowRepository } from '@n8n/db';
 
 import type { AgentChatAttachmentService } from '../agent-chat-attachment.service';
 import type { KnowledgeRetrievalService } from '@/modules/knowledge/retrieval/knowledge-retrieval.service';
-import { AgentRuntimeReconstructionService } from '../agent-runtime-reconstruction.service';
+import {
+	AgentRuntimeReconstructionService,
+	type ReconstructAgentRuntimeParams,
+} from '../agent-runtime-reconstruction.service';
 import { AgentTraceCollectionService } from '../agent-trace-collection.service';
 import { CloudBrowserAvailabilityService } from '../cloud-browser/cloud-browser-availability.service';
 import { CloudBrowserSessionManager } from '../cloud-browser/cloud-browser-session-manager';
@@ -122,7 +125,13 @@ async function reconstruct(
 	{
 		runtimeProfile = 'sub-agent',
 		parentAgentId = 'assistant',
-	}: { runtimeProfile?: 'top-level' | 'sub-agent' | 'inline'; parentAgentId?: string } = {},
+		run = {},
+	}: {
+		runtimeProfile?: 'top-level' | 'sub-agent' | 'inline';
+		parentAgentId?: string;
+		/** What the run knows about its user, its parent thread and its background job. */
+		run?: Pick<ReconstructAgentRuntimeParams, 'user' | 'parentThreadId' | 'backgroundJobId'>;
+	} = {},
 ) {
 	return await service.reconstructFromResolvedSource({
 		config,
@@ -137,6 +146,7 @@ async function reconstruct(
 		runType: 'production',
 		allowBackgroundTasks: false,
 		allowPlanTools: false,
+		...run,
 	});
 }
 
@@ -348,14 +358,17 @@ describe('AgentRuntimeReconstructionService — cloud browser', () => {
 
 	describe('saved login policy', () => {
 		/** Opens a session in a run of the browser sub-agent, and returns the login hooks that it got. */
-		async function loginHooksOfSession(provider: SystemAgentProvider) {
+		async function loginHooksOfSession(
+			provider: SystemAgentProvider,
+			run?: Pick<ReconstructAgentRuntimeParams, 'user' | 'parentThreadId' | 'backgroundJobId'>,
+		) {
 			const { service } = setup();
 			const systemAgents = new SystemAgentRegistry();
 			systemAgents.register(provider);
 			Container.set(SystemAgentRegistry, systemAgents);
 			const sessions = Container.get(CloudBrowserSessionManager);
 			vi.mocked(sessions.start).mockRejectedValue(new Error('stop here'));
-			await reconstruct(service);
+			await reconstruct(service, { run });
 			const startTool = builtAgent.tool.mock.calls
 				.flatMap(([tool]) => (Array.isArray(tool) ? tool : [tool]))
 				.find((tool) => (tool as unknown as { name: string }).name === 'browser_start_session') as
@@ -396,6 +409,82 @@ describe('AgentRuntimeReconstructionService — cloud browser', () => {
 			expect(onCloudBrowserLoginsSettled).toHaveBeenCalledWith('browser-agent', 'thread-1', [
 				{ domain: 'github.com', status: 'saved' },
 			]);
+		});
+
+		describe('session events', () => {
+			const backgroundRun = {
+				backgroundJobId: 'job-1',
+				user: mock<User>({ id: 'user-1' }),
+				parentThreadId: 'parent-thread-1',
+			};
+
+			it('gives each session event to the system agent, with the background job of the run', async () => {
+				const onCloudBrowserSessionEvent = vi.fn();
+				const { onSessionEvent } = await loginHooksOfSession(
+					mock<SystemAgentProvider>({ agentId: 'assistant', onCloudBrowserSessionEvent }),
+					backgroundRun,
+				);
+
+				onSessionEvent?.({ type: 'sessionStarted', usesSavedLogin: true, sessionId: 'session-1' });
+				onSessionEvent?.({
+					type: 'userReturnedControl',
+					initiatedBy: 'agent',
+					sessionId: 'session-1',
+				});
+
+				expect(onCloudBrowserSessionEvent.mock.calls).toEqual([
+					[
+						{
+							agentId: 'browser-agent',
+							userId: 'user-1',
+							parentThreadId: 'parent-thread-1',
+							jobId: 'job-1',
+							type: 'sessionStarted',
+							usesSavedLogin: true,
+							sessionId: 'session-1',
+						},
+					],
+					[
+						{
+							agentId: 'browser-agent',
+							userId: 'user-1',
+							parentThreadId: 'parent-thread-1',
+							jobId: 'job-1',
+							type: 'userReturnedControl',
+							initiatedBy: 'agent',
+							sessionId: 'session-1',
+						},
+					],
+				]);
+			});
+
+			it.each([
+				['no background job', { ...backgroundRun, backgroundJobId: undefined }],
+				['no user', { ...backgroundRun, user: undefined }],
+				['no parent thread', { ...backgroundRun, parentThreadId: undefined }],
+			])('gives no session event to the system agent for a run with %s', async (_, run) => {
+				const onCloudBrowserSessionEvent = vi.fn();
+				const { onSessionEvent } = await loginHooksOfSession(
+					mock<SystemAgentProvider>({ agentId: 'assistant', onCloudBrowserSessionEvent }),
+					run,
+				);
+
+				onSessionEvent?.({ type: 'userTookControl', sessionId: 'session-1' });
+
+				expect(onCloudBrowserSessionEvent).not.toHaveBeenCalled();
+			});
+
+			it('accepts a session event when the system agent does not listen for them', async () => {
+				const provider = mock<SystemAgentProvider>({ agentId: 'assistant' });
+				// A mock answers every method, so the hook must be removed to be absent.
+				provider.onCloudBrowserSessionEvent = undefined;
+				const { onSessionEvent } = await loginHooksOfSession(provider, backgroundRun);
+				if (!onSessionEvent) throw new Error('The session got no event hook');
+
+				expect(() =>
+					onSessionEvent({ type: 'userTookControl', sessionId: 'session-1' }),
+				).not.toThrow();
+			});
 		});
 
 		it('asks the system agent about the site for the agent that runs', async () => {

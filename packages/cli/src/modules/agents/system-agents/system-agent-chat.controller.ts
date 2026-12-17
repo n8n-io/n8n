@@ -569,6 +569,9 @@ export class SystemAgentChatController {
 			payload.shouldSaveLogin === true && job.childThreadId
 				? await this.cloudBrowserSessions.markLoginToSave(job.childThreadId, req.user.id)
 				: false;
+		if (payload.shouldSaveLogin === false && job.childThreadId) {
+			await this.cloudBrowserSessions.markLoginSaveDeclined(job.childThreadId, req.user.id);
+		}
 		if (userAction) {
 			await this.systemAgents.resumeBackgroundJob({
 				user: req.user,

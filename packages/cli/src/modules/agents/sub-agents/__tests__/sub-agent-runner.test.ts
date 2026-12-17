@@ -917,6 +917,31 @@ describe('SubAgentRunner', () => {
 		);
 	});
 
+	it('gives the background job id to child reconstruction only for a background run', async () => {
+		await runner.run(spawnRequest, {
+			parentAgentId,
+			projectId,
+			credentialProvider,
+			runType: 'production',
+			backgroundJobId: 'job-1',
+		});
+
+		expect(reconstructionService.reconstructFromResolvedSource).toHaveBeenLastCalledWith(
+			expect.objectContaining({ backgroundJobId: 'job-1' }),
+		);
+
+		await runner.run(spawnRequest, {
+			parentAgentId,
+			projectId,
+			credentialProvider,
+			runType: 'production',
+		});
+
+		expect(
+			reconstructionService.reconstructFromResolvedSource.mock.lastCall?.[0],
+		).not.toHaveProperty('backgroundJobId');
+	});
+
 	it('uses the saved n8n agent id as memory owner and records parent linkage', async () => {
 		sourceResolver.resolveForRuntime.mockResolvedValue({
 			...runtimeSource,

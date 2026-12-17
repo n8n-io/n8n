@@ -445,6 +445,9 @@ export class SubAgentRunner {
 				budgetForwarded: context.budgetForwarded,
 				user: context.user,
 				parentThreadId: operation.request.parentThreadId,
+				...(context.backgroundJobId !== undefined
+					? { backgroundJobId: context.backgroundJobId }
+					: {}),
 				instrumentation: context.instrumentation,
 				...(sandboxPrincipalHash !== undefined ? { sandboxPrincipalHash } : {}),
 				...(context.parentWorkspaceHandle !== undefined

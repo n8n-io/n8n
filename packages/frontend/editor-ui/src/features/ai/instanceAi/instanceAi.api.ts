@@ -175,7 +175,7 @@ export async function postCloudBrowserReturnControl(
 		context,
 		'POST',
 		`/instance-ai/chat/${threadId}/tasks/${taskId}/cloud-browser-return-control`,
-		{ ...(note && { note }), ...(shouldSaveLogin && { shouldSaveLogin }) },
+		{ ...(note && { note }), ...(shouldSaveLogin !== undefined && { shouldSaveLogin }) },
 	);
 }
 

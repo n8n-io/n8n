@@ -62,6 +62,11 @@ export class InstanceAiModule implements ModuleInterface {
 			'./instance-ai-setup-telemetry.service.js'
 		);
 		await Container.get(InstanceAiSetupTelemetryService).recordSetupCompletedIfNeeded();
+		// Instantiating it registers its listeners for the server start and for settings updates.
+		const { AssistantCloudBrowserTelemetryService } = await import(
+			'./assistant-agent/assistant-cloud-browser-telemetry.service.js'
+		);
+		Container.get(AssistantCloudBrowserTelemetryService);
 		await import('./instance-ai.controller.js');
 		await import('./assistant.controller.js');
 		await import('./assistant-usage/assistant-usage.controller.js');

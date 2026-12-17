@@ -82,6 +82,11 @@ export class AgentsModule implements ModuleInterface {
 		const { AgentDependencyIndexListener } = await import('./agent-dependency-index.listener.js');
 		Container.get(AgentDependencyIndexListener).init();
 
+		const { SystemAgentBackgroundJobListener } = await import(
+			'./system-agents/system-agent-background-job.listener.js'
+		);
+		Container.get(SystemAgentBackgroundJobListener).init();
+
 		const { AgentExecutionService } = await import('./agent-execution.service.js');
 		Container.get(AgentExecutionService);
 

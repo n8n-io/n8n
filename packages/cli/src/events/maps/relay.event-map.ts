@@ -1632,6 +1632,11 @@ export type RelayEventMap = ModuleEventMap & {
 		threadId: string;
 	};
 
+	/** A background job of an agent ended: it completed, failed, timed out or was cancelled. Fires once for each job. */
+	'agent-background-job-ended': {
+		jobId: string;
+	};
+
 	'agent-archived': {
 		user: UserLike;
 		agentId: string;

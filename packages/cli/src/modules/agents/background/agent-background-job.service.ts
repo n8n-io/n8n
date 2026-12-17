@@ -354,6 +354,8 @@ export class AgentBackgroundJobService {
 		try {
 			const settled = await this.jobRepository.settleIfActive(jobId, settlement, expected, {});
 			releaseController = settled;
+			// Before the job is read again: the job ended also when that read fails.
+			if (settled) this.emitJobEnded(jobId);
 
 			const job = await this.findJob(jobId);
 
@@ -1123,6 +1125,7 @@ export class AgentBackgroundJobService {
 			{},
 		);
 		if (!claimed) return 'already-settled';
+		this.emitJobEnded(jobId);
 		this.updateBroadcaster.notifyBackgroundJobsUpdated(job.parentAgentId, job.parentThreadId);
 
 		const controller = this.abortControllers.get(jobId);
@@ -1268,6 +1271,11 @@ export class AgentBackgroundJobService {
 					wakeParent: options.wakeParent || registration.cancelRequest?.wakeParent,
 				};
 		}
+	}
+
+	/** Call only from the caller whose settle ended the job, so that the event fires once. */
+	private emitJobEnded(jobId: string) {
+		this.eventService.emit('agent-background-job-ended', { jobId });
 	}
 
 	private async findJob(jobId: string): Promise<AgentBackgroundJob | null> {
@@ -1553,6 +1561,7 @@ export class AgentBackgroundJobService {
 			{},
 		);
 		if (settled) {
+			this.emitJobEnded(job.id);
 			this.updateBroadcaster.notifyBackgroundJobsUpdated(job.parentAgentId, job.parentThreadId);
 		}
 		// Reconciliation still needs the receipt to close a suspended approval call.

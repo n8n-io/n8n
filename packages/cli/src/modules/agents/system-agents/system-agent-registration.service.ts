@@ -8,6 +8,7 @@ import {
 	AgentServiceAccountService,
 	type InstanceAgentCreationReason,
 } from '../agent-service-account.service';
+import { CloudBrowserAvailabilityService } from '../cloud-browser/cloud-browser-availability.service';
 import { AgentRepository } from '../repositories/agent.repository';
 import { SystemAgentRegistry } from './system-agent-registry';
 import type { SystemAgentProvider } from './system-agent.types';
@@ -28,10 +29,19 @@ export class SystemAgentRegistrationService {
 		private readonly serviceAccountService: ServiceAccountService,
 		private readonly transactionRunner: TransactionRunner,
 		private readonly agentServiceAccount: AgentServiceAccountService,
+		private readonly cloudBrowserAvailability: CloudBrowserAvailabilityService,
 	) {}
 
 	isRegistered(agentId: string): boolean {
 		return this.registry.has(agentId);
+	}
+
+	/**
+	 * Whether this instance can run a cloud browser. A turn gets the same answer in
+	 * `cloudBrowserSupported`. This is for a module that needs it when no turn runs.
+	 */
+	isCloudBrowserSupported(): boolean {
+		return this.cloudBrowserAvailability.isSupportedOnInstance();
 	}
 
 	/** Register a provider and make sure its instance agent row exists. */
