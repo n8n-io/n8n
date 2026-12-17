@@ -160,7 +160,7 @@ describe('PromotionProjectPicker', () => {
 		);
 	});
 
-	it('shows no match of an earlier search when a search fails', async () => {
+	it('shows none of the earlier projects when a search fails', async () => {
 		const fetchPage = vi.fn(async (search: string) => {
 			if (search === 'x') throw new Error('Network error');
 			return page([billing, finance]);
@@ -201,5 +201,18 @@ describe('PromotionProjectPicker', () => {
 			'This repository holds several projects.',
 		);
 		expect(itemNames(menu)).toEqual(['No project selected']);
+	});
+
+	it('loads nothing after the admin closes the list during a search', async () => {
+		const fetchPage = vi.fn().mockResolvedValue(page([billing]));
+		renderPicker({ props: { fetchPage } });
+		const menu = await openPicker();
+
+		await userEvent.type(within(menu).getByPlaceholderText('Search projects'), 'x');
+		await waitFor(() => expect(fetchPage).toHaveBeenLastCalledWith('x', 0));
+		await userEvent.keyboard('{Escape}');
+		await new Promise((resolve) => setTimeout(resolve, 400));
+
+		expect(fetchPage).toHaveBeenCalledTimes(2);
 	});
 });

@@ -643,6 +643,19 @@ describe('PromotionProjectEnvironmentsView', () => {
 				expect(api.fetchPromotionApplyPackageProjects).toHaveBeenCalledTimes(2);
 			});
 
+			it('reads the repository once for a search and a pick in the same list', async () => {
+				api.fetchPromotionApplyPackageProjects.mockResolvedValue(repositoryProject(false));
+				renderView();
+
+				const menu = await openPicker('Spare');
+				await within(menu).findByRole('menuitem', { name: 'Returns' });
+				await userEvent.type(within(menu).getByPlaceholderText('Search projects'), 'Ret');
+				await userEvent.click(await within(menu).findByRole('menuitem', { name: 'Returns' }));
+
+				expect(await screen.findByTestId('promotion-project-change-dialog')).toBeVisible();
+				expect(api.fetchPromotionApplyPackageProjects).toHaveBeenCalledTimes(1);
+			});
+
 			it('offers only the current project when the environment has one', async () => {
 				renderView();
 

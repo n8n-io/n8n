@@ -73,7 +73,7 @@ const projectChange = ref<{
 }>();
 const instanceEnvironmentNames = ref<Partial<Record<PromotionDirection, string>>>({});
 type ApplyPackageProjects = PromotionApplyPackageProjectListPublicDto['data'];
-/** The repository read of the open Apply picker. Each open reads again; a search or a pick reuses it. */
+/** The repository read of the open Apply picker. An empty search reads again; a search or a pick reuses it. */
 const applyReads = new Map<string, Promise<ApplyPackageProjects>>();
 const removal = ref<PromotionEnvironmentSummary>();
 let dialogTriggerEnvironmentId: string | undefined;
@@ -277,7 +277,6 @@ async function onProjectChange(
 			return;
 		}
 		if (packaged?.missing) {
-			// The missing projects dialog creates the project with every field from the repository.
 			const { missing, ...full } = packaged;
 			pendingLink.value = { environment, project: full };
 			missingDialogOpen.value = true;
