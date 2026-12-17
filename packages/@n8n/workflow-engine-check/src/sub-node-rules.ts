@@ -6,7 +6,7 @@ import {
 	TOOL_WORKFLOW_NODE_TYPE,
 	isSupportedSubNodeType,
 } from './ai-node-allowlist';
-import { finalReason, makeReason, temporaryReason } from './reason';
+import { finalReason, temporaryReason } from './reason';
 import { readSubNodeTrees, type SubNodeLink, type SubNodeTreeProblem } from './sub-node-trees';
 import type { EngineV2EligibilityWorkflow, EngineV2Reason } from './types';
 
@@ -136,12 +136,11 @@ function unsupportedSubNodeReason(subNode: INode, connectionType: string): Engin
 				'engine v2 runs only some tools, and this tool is not one of them',
 			);
 		default:
-			return makeReason({
-				code: 'AI_NODE',
-				kind: 'temporary',
-				node: subNode,
-				problem: `Engine v2 does not run the "${subNode.name}" node yet.`,
-			});
+			return temporaryReason(
+				subNode,
+				'AI_NODE',
+				'engine v2 does not run this sub-node on this connection type',
+			);
 	}
 }
 

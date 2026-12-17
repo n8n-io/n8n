@@ -16,7 +16,7 @@ function matchesEntry(nodeType: string, entry: NodeTypeDenylistEntry): boolean {
 }
 
 function findDenialCode(nodeType: string): EngineV2ReasonCode | undefined {
-	// The sub-node rules check where these types connect and which version they have.
+	// The sub-node rules check where these types connect.
 	if (isSupportedAiNodeType(nodeType)) return undefined;
 	const entry = NODE_TYPE_DENYLIST.find((candidate) => matchesEntry(nodeType, candidate));
 	if (entry) return entry.code;
@@ -27,10 +27,7 @@ function findDenialCode(nodeType: string): EngineV2ReasonCode | undefined {
 /**
  * Reports whether engine v2 can run a node of this type, wherever the node is in the workflow.
  * The editor asks this before the node exists, for example in the node creator.
- *
- * It knows only the type. So it accepts the AI Agent of every version, and every tool
- * from `n8n-nodes-base`. The workflow check refuses an AI Agent before version 3, and a
- * tool that engine v2 does not run, when the workflow connects them.
+ * Checks that look at the node version or the node settings happen later.
  */
 export function isNodeTypeSupported(nodeType: string): boolean {
 	return findDenialCode(nodeType) === undefined;

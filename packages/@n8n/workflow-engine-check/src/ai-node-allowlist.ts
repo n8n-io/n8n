@@ -34,9 +34,6 @@ export function isSupportedSubNodeType(nodeType: string, connectionType: string)
 /**
  * Reports whether engine v2 runs this AI node type in some place of a workflow. This is a
  * type-only check: it does not look at the node version or at where the node connects.
- * The node-type rule uses it to let these types through. `findSubNodeReasons` in
- * `sub-node-rules.ts` then refuses an AI Agent below `MIN_AI_AGENT_VERSION` and a
- * sub-node on a connection type that does not support it.
  */
 export function isSupportedAiNodeType(nodeType: string): boolean {
 	return (
