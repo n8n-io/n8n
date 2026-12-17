@@ -490,6 +490,7 @@ watch(
 	<div
 		:class="[
 			$style.dataDisplay,
+			'ph-no-capture',
 			{
 				[$style.highlight]: highlight,
 				[$style.lightHeader]: headerBgColor === 'light',
