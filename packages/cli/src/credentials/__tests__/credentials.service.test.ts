@@ -60,6 +60,7 @@ import type { InstanceCredentialUseRegistry } from '@/credentials/instance-crede
 import * as validation from '@/credentials/validation';
 import type { CredentialsHelper } from '@/credentials-helper';
 import type { CredentialsOverwrites } from '@/credentials-overwrites';
+import { ManagedAppUnavailableError } from '@/errors/managed-app-unavailable.error';
 import type { PolicyActor } from '@/policy/policy-enforcement-backend';
 import type { PolicyEnforcementService } from '@/policy/policy-enforcement.service';
 import { PolicyViolationError } from '@/policy/policy-violation.error';
@@ -1528,6 +1529,16 @@ describe('CredentialsService', () => {
 			});
 
 			await expect(service.hasNoData(ollamaCredential)).resolves.toBe(false);
+		});
+
+		it('counts a credential bound to a removed managed app as needing setup, instead of failing the caller', async () => {
+			vi.spyOn(Credentials.prototype, 'getData').mockResolvedValueOnce({ oauthTokenData: 'token' });
+			credentialsHelper.getCredentialsProperties.mockReturnValue(ollamaProperties);
+			credentialsOverwrites.applyOverwrite.mockImplementation(() => {
+				throw new ManagedAppUnavailableError('Reconnect the credential to continue.');
+			});
+
+			await expect(service.hasNoData(ollamaCredential)).resolves.toBe(true);
 		});
 
 		it('does not count a credential as needing setup for a required field a form would not show', async () => {

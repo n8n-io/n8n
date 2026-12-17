@@ -74,6 +74,7 @@ import { CredentialTypes } from '@/credential-types';
 import { createCredentialsFromCredentialsEntity, CredentialsHelper } from '@/credentials-helper';
 import { CredentialsOverwrites } from '@/credentials-overwrites';
 import { CredentialNotFoundError } from '@/errors/credential-not-found.error';
+import { ManagedAppUnavailableError } from '@/errors/managed-app-unavailable.error';
 import { CredentialsPermissionChecker } from '@/executions/pre-execution-checks/credentials-permission-checker';
 import { BadRequestError, ConflictError, ForbiddenError, NotFoundError } from '@n8n/errors';
 import { ExternalHooks } from '@/external-hooks';
@@ -1181,7 +1182,15 @@ export class CredentialsService {
 
 		// Overwrites are never stored in the DB, and the editor strips them before saving; a run
 		// fills them in with `applyOverwrite`, the same way `applyDefaultsAndOverwrites` does.
-		const withOverwrites = this.credentialsOverwrites.applyOverwrite(credential.type, data);
+		let withOverwrites: ICredentialDataDecryptedObject;
+		try {
+			withOverwrites = this.credentialsOverwrites.applyOverwrite(credential.type, data);
+		} catch (error) {
+			// Bound to a managed app the overwrites no longer hold: a run fails too, until the
+			// credential is reconnected.
+			if (error instanceof ManagedAppUnavailableError) return true;
+			throw error;
+		}
 
 		const withRequiredDefaults = { ...withOverwrites };
 		for (const property of properties) {
