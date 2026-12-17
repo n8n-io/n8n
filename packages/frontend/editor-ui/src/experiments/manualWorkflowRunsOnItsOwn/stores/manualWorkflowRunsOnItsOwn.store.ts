@@ -86,6 +86,7 @@ export const useManualWorkflowRunsOnItsOwnStore = defineStore(
 				getExperimentTelemetryPayload(MANUAL_WORKFLOW_RUNS_ON_ITS_OWN_EXPERIMENT, variant, {
 					surface,
 					workflow_id: workflowId,
+					user_activated: usersStore.userActivated,
 				}),
 			);
 		}

@@ -43,8 +43,9 @@ vi.mock('@/features/ai/instanceAi/composables/useInstanceAiAvailability', () => 
 	useInstanceAiReady: () => assistantReady,
 }));
 
+const usersStore = { currentUser: { id: 'user-1' }, userActivated: false };
 vi.mock('@n8n/stores/users.store', () => ({
-	useUsersStore: () => ({ currentUser: { id: 'user-1' } }),
+	useUsersStore: () => usersStore,
 }));
 
 const manualTrigger = { type: 'n8n-nodes-base.manualTrigger', name: 'When clicking Execute' };
@@ -72,6 +73,7 @@ describe('useManualWorkflowRunsOnItsOwnStore', () => {
 		shownToasts.length = 0;
 		variant = MANUAL_WORKFLOW_RUNS_ON_ITS_OWN_EXPERIMENT.variant;
 		assistantReady.value = true;
+		usersStore.userActivated = false;
 		document = {
 			workflowId: 'wf-1',
 			name: 'Weekly sales report',
@@ -102,9 +104,19 @@ describe('useManualWorkflowRunsOnItsOwnStore', () => {
 						workflow_id: 'wf-1',
 						variant: 'variant',
 						[`$feature/${FLAG}`]: 'variant',
+						user_activated: false,
 					}),
 				],
 			]);
+		});
+
+		it('reports whether the user was already activated at exposure', () => {
+			usersStore.userActivated = true;
+			const store = useManualWorkflowRunsOnItsOwnStore();
+
+			store.showSuccessToastWithOffer(DOCUMENT_ID, 'title');
+
+			expect(exposures()[0][1]).toMatchObject({ user_activated: true });
 		});
 
 		it('keeps the usual toast for control but counts the exposure', () => {

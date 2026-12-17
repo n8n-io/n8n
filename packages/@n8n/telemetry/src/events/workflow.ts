@@ -462,6 +462,11 @@ export const WORKFLOW_TELEMETRY = defineTelemetryEvents({
 			'$feature/173_manual_workflow_runs_on_its_own': manualWorkflowRunsOnItsOwnVariant,
 			surface: manualWorkflowRunsOnItsOwnSurface,
 			workflow_id: z.string(),
+			user_activated: z
+				.boolean()
+				.describe(
+					'The user had a successful production run of a workflow before exposure (user setting `userActivated`, as the editor knows it). Lets the analysis keep only users who were not activated at exposure',
+				),
 		}),
 	},
 	USER_CLICKED_MANUAL_WORKFLOW_RUNS_ON_ITS_OWN: {
