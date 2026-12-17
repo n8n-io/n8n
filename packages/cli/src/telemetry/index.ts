@@ -40,7 +40,6 @@ import { summarizeFootprint } from './cluster-footprint';
 /** A full queue of 500 events takes under 2 s on a healthy server. */
 const SHUTDOWN_FLUSH_TIMEOUT_MS = 10_000;
 
-/** Why a process sends its buffered counts. Older rows of `Workflow execution count` have no reason. */
 type FlushReason = 'scheduled' | 'shutdown';
 
 type ExecutionTrackDataKey =
