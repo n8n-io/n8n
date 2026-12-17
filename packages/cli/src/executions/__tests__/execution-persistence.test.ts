@@ -242,6 +242,20 @@ describe('ExecutionPersistence', () => {
 				expect(jsonStore.write).not.toHaveBeenCalled();
 			});
 
+			it('calls onInserted with the new ID in the insert transaction', async () => {
+				const mockTx = createMockTransaction();
+				executionRepository.runInTransaction = createMockRunInTransaction(mockTx);
+				const onInserted = vi.fn(async () => {
+					// The transaction has not committed yet, so other connections cannot see the row.
+					expect(mockTx.insert).toHaveBeenCalledOnce();
+					expect(dbStore.write).not.toHaveBeenCalled();
+				});
+
+				await executionPersistence.createRecordWithoutRun(createPayload, {}, { onInserted });
+
+				expect(onInserted).toHaveBeenCalledExactlyOnceWith('exec-1');
+			});
+
 			it('persists the byte size the store reports and emits it on the write event', async () => {
 				const mockTx = createMockTransaction();
 				executionRepository.runInTransaction = createMockRunInTransaction(mockTx);
@@ -549,6 +563,29 @@ describe('ExecutionPersistence', () => {
 					status: 'new',
 				});
 				// ...and its out-of-band blob is cleared after commit, keyed by the old (tombstone) id.
+				expect(jsonStore.delete).toHaveBeenCalledWith([
+					{ workflowId: 'workflow-123', executionId: 'exec-old', storedAt: 'fs' },
+				]);
+			});
+
+			it('hands the tombstone blob delete to the caller that commits later', async () => {
+				const fsPersistence = createPersistenceService('fs');
+				const mockTx = createMockTransaction();
+				mockTx.findOne.mockResolvedValue(mockTombstone('fs'));
+				executionRepository.runInTransaction = createMockRunInTransaction(mockTx);
+				const deferred: Array<() => Promise<void>> = [];
+
+				await fsPersistence.createRecordWithoutRun(
+					payloadWithKey,
+					{},
+					{ deferUntilCommitted: (task) => deferred.push(task) },
+				);
+
+				expect(jsonStore.delete).not.toHaveBeenCalled();
+				expect(deferred).toHaveLength(1);
+
+				await deferred[0]();
+
 				expect(jsonStore.delete).toHaveBeenCalledWith([
 					{ workflowId: 'workflow-123', executionId: 'exec-old', storedAt: 'fs' },
 				]);

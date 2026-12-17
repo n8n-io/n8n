@@ -1,6 +1,7 @@
 import { TELEMETRY_EVENT } from '@n8n/telemetry';
 import { computed, ref } from 'vue';
-import { EnterpriseEditionFeature, VIEWS } from '@/app/constants';
+import { EnterpriseEditionFeature } from '@/app/constants';
+import { VIEWS } from '@n8n/frontend-constants/views';
 import { AGENTS_MODULE_NAME } from '@/features/agents/constants';
 import { useCreateAgent } from '@/features/agents/composables/useCreateAgent';
 import { INSTANCE_AI_VIEW } from '@/features/ai/instanceAi/constants';
@@ -27,6 +28,8 @@ import type { Scope } from '@n8n/permissions';
 import type { RouteLocationRaw } from 'vue-router';
 import { updatedIconSet, type IconName } from '@n8n/design-system';
 import { useCreateApp } from '@n8n/frontend-module-apps';
+import { useOpenCreateMcpServerDialog } from '@n8n/frontend-module-mcp-servers';
+import { customMcpServersEnabled } from '@/experiments/customMcpServers/customMcpServersEnabled';
 
 type ProjectIcon = IconName | { type: 'icon'; value: IconName } | { type: 'emoji'; value: string };
 
@@ -62,6 +65,7 @@ export const useGlobalEntityCreation = () => {
 	const DATA_TABLE_MENU_ID = 'data-table';
 	const AGENTS_MENU_ID = 'agent';
 	const APPS_MENU_ID = 'app';
+	const MCP_SERVERS_MENU_ID = 'mcp-server';
 	const INSTANCE_AI_THREAD_MENU_ID = 'instance-ai-thread';
 	const FOLDER_MENU_ID = 'folder';
 	const DEFAULT_ICON: IconName = 'layers';
@@ -80,6 +84,7 @@ export const useGlobalEntityCreation = () => {
 	const telemetry = useTelemetry();
 	const { createAgent } = useCreateAgent();
 	const { createApp } = useCreateApp();
+	const openCreateMcpServerDialog = useOpenCreateMcpServerDialog();
 
 	const isCreatingProject = ref(false);
 
@@ -109,6 +114,12 @@ export const useGlobalEntityCreation = () => {
 	const isAppsModuleActive = computed(() => settingsStore.isAppsEnabled);
 	const disabledApp = (scopes: Scope[] = []): boolean =>
 		sourceControlStore.preferences.branchReadOnly || !getResourcePermissions(scopes).app?.create;
+
+	// The flag and the admin switch.
+	const isMcpServersEnabled = computed(() => customMcpServersEnabled());
+	const disabledMcpServer = (scopes: Scope[] = []): boolean =>
+		sourceControlStore.preferences.branchReadOnly ||
+		!getResourcePermissions(scopes).mcpServer?.create;
 
 	const isInstanceAiAvailable = useInstanceAiAvailable();
 
@@ -239,6 +250,7 @@ export const useGlobalEntityCreation = () => {
 		const credentialTitle = i18n.baseText('projects.menu.create.credential');
 		const agentTitle = i18n.baseText('projects.menu.create.agent');
 		const appTitle = i18n.baseText('projects.menu.create.app');
+		const mcpServerTitle = i18n.baseText('projects.menu.create.mcpServer');
 		const projectTitle = i18n.baseText('projects.menu.create.project');
 		const instanceAiTrailing = instanceAiThreadItem.value ? [instanceAiThreadItem.value] : [];
 		const variableTrailing = variableItem.value ? [variableItem.value] : [];
@@ -286,6 +298,15 @@ export const useGlobalEntityCreation = () => {
 								id: APPS_MENU_ID,
 								title: appTitle,
 								disabled: disabledApp(projectsStore.personalProject?.scopes),
+							},
+						]
+					: []),
+				...(isMcpServersEnabled.value
+					? [
+							{
+								id: MCP_SERVERS_MENU_ID,
+								title: mcpServerTitle,
+								disabled: disabledMcpServer(projectsStore.personalProject?.scopes),
 							},
 						]
 					: []),
@@ -341,6 +362,15 @@ export const useGlobalEntityCreation = () => {
 								id: APPS_MENU_ID,
 								title: appTitle,
 								disabled: disabledApp(projectsStore.personalProject?.scopes),
+							},
+						]
+					: []),
+				...(isMcpServersEnabled.value
+					? [
+							{
+								id: MCP_SERVERS_MENU_ID,
+								title: mcpServerTitle,
+								disabled: disabledMcpServer(projectsStore.personalProject?.scopes),
 							},
 						]
 					: []),
@@ -488,6 +518,36 @@ export const useGlobalEntityCreation = () => {
 						},
 					]
 				: []),
+			...(isMcpServersEnabled.value
+				? [
+						{
+							id: MCP_SERVERS_MENU_ID,
+							title: mcpServerTitle,
+							disabled: sourceControlStore.preferences.branchReadOnly,
+							...(!sourceControlStore.preferences.branchReadOnly && {
+								submenu: [
+									{
+										id: 'mcp-server-title',
+										title: i18n.baseText('projects.menu.create.in'),
+										disabled: true,
+									},
+									{
+										id: 'mcp-server-personal',
+										title: i18n.baseText('projects.menu.personal'),
+										icon: 'user' as const,
+										disabled: disabledMcpServer(projectsStore.personalProject?.scopes),
+									},
+									...displayProjects.value.map((project) => ({
+										id: `mcp-server-${project.id}`,
+										title: project.name as string,
+										icon: isProjectIcon(project.icon) ? project.icon : DEFAULT_ICON,
+										disabled: disabledMcpServer(project.scopes),
+									})),
+								],
+							}),
+						},
+					]
+				: []),
 			{
 				id: CREATE_PROJECT_ID,
 				title: projectTitle,
@@ -602,6 +662,15 @@ export const useGlobalEntityCreation = () => {
 					? (projectsStore.personalProject?.id ?? '')
 					: id.slice('app-'.length);
 			createApp(projectId);
+			return;
+		}
+
+		if (id === MCP_SERVERS_MENU_ID || (id.startsWith('mcp-server-') && id !== 'mcp-server-title')) {
+			const projectId =
+				id === MCP_SERVERS_MENU_ID || id === 'mcp-server-personal'
+					? (projectsStore.personalProject?.id ?? '')
+					: id.slice('mcp-server-'.length);
+			void openCreateMcpServerDialog(projectId);
 			return;
 		}
 

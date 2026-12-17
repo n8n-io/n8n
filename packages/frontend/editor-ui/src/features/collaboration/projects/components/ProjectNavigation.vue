@@ -1,7 +1,7 @@
 <script lang="ts" setup>
 import { useDocumentVisibility } from '@/app/composables/useDocumentVisibility';
 import { useGlobalEntityCreation } from '@/app/composables/useGlobalEntityCreation';
-import { VIEWS } from '@/app/constants';
+import { VIEWS } from '@n8n/frontend-constants/views';
 import { sourceControlEventBus } from '@/features/integrations/sourceControl.ee/sourceControl.eventBus';
 import { promotionEventBus } from '@n8n/frontend-module-promotions';
 import { useUsersStore } from '@n8n/stores/users.store';
@@ -24,14 +24,16 @@ import {
 } from '@/features/ai/instanceAi/constants';
 import { useInstanceAiAvailable } from '@/features/ai/instanceAi/composables/useInstanceAiAvailability';
 import { useInstanceAiStore } from '@/features/ai/instanceAi/instanceAi.store';
-import { INBOX_VIEW } from '@n8n/frontend-module-inbox';
+import { INBOX_VIEW, isInboxRoute, useInboxStore } from '@n8n/frontend-module-inbox';
 import {
 	AGENT_N8N_CHAT_VIEW,
 	AGENT_N8N_CHAT_RECENT_THREADS_LIMIT,
 } from '@/features/agents/constants';
 import N8nChatHintPopover from '@/features/agents/components/N8nChatHintPopover.vue';
-import { useAgentsN8nChatFlag } from '@/features/agents/composables/useAgentsN8nChatFlag';
-import { useAgentsInChat } from '@/features/agents/composables/useAgentsN8nChatVariantC';
+import {
+	useAgentsN8nChatAvailable,
+	useAgentsN8nChatEntry,
+} from '@/features/agents/composables/useAgentsN8nChatAvailable';
 import { useAssistantAgentThreadsStore } from '@/features/ai/instanceAi/assistantAgent/assistantAgentThreads.store';
 import { useInstanceAiSettingsStore } from '@/features/ai/instanceAi/instanceAiSettings.store';
 import { useAgentTelemetry } from '@/features/agents/composables/useAgentTelemetry';
@@ -48,10 +50,9 @@ import { hasPermission } from '@/app/utils/rbac/permissions';
 
 const PROJECTS_COLLAPSED_KEY = 'n8n:sidebar:projects-collapsed';
 const INSTANCE_AI_CHATS_COLLAPSED_KEY = 'n8n:sidebar:instance-ai-chats-collapsed';
-// Clear .home horizontal padding (8px expanded, 6px collapsed) + 1px sidebar border + 4px gap
+// Clear the expanded .home padding (8px) + 1px sidebar border + 4px gap
 // so the popover and its caret sit outside the sidebar border.
-const SIDEBAR_HINT_SIDE_OFFSET_EXPANDED = 13;
-const SIDEBAR_HINT_SIDE_OFFSET_COLLAPSED = 11;
+const SIDEBAR_HINT_SIDE_OFFSET = 13;
 
 type Props = {
 	collapsed: boolean;
@@ -65,14 +66,15 @@ const route = useRoute();
 const globalEntityCreation = useGlobalEntityCreation();
 
 const projectsStore = useProjectsStore();
+const inboxStore = useInboxStore();
 const settingsStore = useSettingsStore();
 const usersStore = useUsersStore();
 const favoritesStore = useFavoritesStore();
 const instanceAiStore = useInstanceAiStore();
 const agentThreadsStore = useAgentN8nChatThreadsStore();
-const isAgentsN8nChatFlag = useAgentsN8nChatFlag();
-// Variant C keeps agents out of the chat list, the icons and the "New chat" hint.
-const isAgentsInChat = useAgentsInChat();
+// Variant C keeps the "New chat" entry. Agent threads and the hint stay out of Chat.
+const isAgentsN8nChatEntry = useAgentsN8nChatEntry();
+const isAgentsN8nChatAvailable = useAgentsN8nChatAvailable();
 const assistantAgentThreadsStore = useAssistantAgentThreadsStore();
 const instanceAiSettingsStore = useInstanceAiSettingsStore();
 const agentTelemetry = useAgentTelemetry();
@@ -116,9 +118,10 @@ watch(
 	{ immediate: true },
 );
 watch(
-	[isInstanceAiNavVisible, isAgentsInChat],
-	([visible, flagOn]) => {
-		if (visible && flagOn) void agentThreadsStore.fetchRecent(AGENT_N8N_CHAT_RECENT_THREADS_LIMIT);
+	[isInstanceAiNavVisible, isAgentsN8nChatAvailable],
+	([visible, available]) => {
+		if (visible && available)
+			void agentThreadsStore.fetchRecent(AGENT_N8N_CHAT_RECENT_THREADS_LIMIT);
 	},
 	{ immediate: true },
 );
@@ -135,7 +138,8 @@ const { onDocumentVisible } = useDocumentVisibility();
 onDocumentVisible(() => {
 	if (!isInstanceAiNavVisible.value) return;
 	void instanceAiStore.loadThreads();
-	if (isAgentsInChat.value) void agentThreadsStore.fetchRecent(AGENT_N8N_CHAT_RECENT_THREADS_LIMIT);
+	if (isAgentsN8nChatAvailable.value)
+		void agentThreadsStore.fetchRecent(AGENT_N8N_CHAT_RECENT_THREADS_LIMIT);
 	if (instanceAiSettingsStore.isAssistantAgentEnabled)
 		void assistantAgentThreadsStore.fetchRecent();
 });
@@ -194,8 +198,8 @@ const hasFavorites = computed(() => favoritesStore.favorites.length > 0);
 
 const instanceAi = computed<IMenuItem>(() => ({
 	id: 'instance-ai',
-	icon: isAgentsN8nChatFlag.value ? 'message-square-plus' : 'n8n-assistant',
-	label: isAgentsN8nChatFlag.value
+	icon: isAgentsN8nChatEntry.value ? 'message-square-plus' : 'n8n-assistant',
+	label: isAgentsN8nChatEntry.value
 		? locale.baseText('instanceAi.thread.new')
 		: locale.baseText('projects.menu.instanceAi'),
 	route: { to: { name: INSTANCE_AI_VIEW } },
@@ -236,7 +240,15 @@ function onChatItemClick(item: RecentChatItem): void {
 	});
 }
 
-const isInboxVisible = computed(() => settingsStore.settings.inbox?.enabled === true);
+const isInboxVisible = computed(() => inboxStore.enabled);
+
+function refreshInboxCount() {
+	// Inbox manages its own list and counts. A reload would lose the current page.
+	if (isInboxVisible.value && !isInboxRoute(route)) void inboxStore.fetchSummary();
+}
+
+watch(isInboxVisible, refreshInboxCount, { immediate: true });
+onDocumentVisible(refreshInboxCount);
 
 const inbox = computed<IMenuItem>(() => ({
 	id: 'inbox',
@@ -277,13 +289,11 @@ onBeforeUnmount(() => {
 			<N8nChatHintPopover
 				v-if="isInstanceAiNavVisible"
 				hint="new_chat_sidebar"
-				:active="isAgentsInChat"
+				:active="isAgentsN8nChatAvailable && !props.collapsed"
 				:title="locale.baseText('agents.n8nChatHint.newChatSidebar.title')"
 				:body="locale.baseText('agents.n8nChatHint.newChatSidebar.body')"
 				side="right"
-				:side-offset="
-					props.collapsed ? SIDEBAR_HINT_SIDE_OFFSET_COLLAPSED : SIDEBAR_HINT_SIDE_OFFSET_EXPANDED
-				"
+				:side-offset="SIDEBAR_HINT_SIDE_OFFSET"
 			>
 				<N8nMenuItem
 					:item="instanceAi"
@@ -327,6 +337,7 @@ onBeforeUnmount(() => {
 			<N8nMenuItem
 				v-if="isInboxVisible"
 				:item="inbox"
+				:count="inboxStore.openCount ?? undefined"
 				:compact="props.collapsed"
 				:active="sidebarActiveTabId === 'inbox'"
 				data-test-id="project-inbox-menu-item"
@@ -421,7 +432,7 @@ onBeforeUnmount(() => {
 						scroll-label-on-overflow
 						@click="onChatItemClick(item)"
 					>
-						<template v-if="isAgentsN8nChatFlag" #icon>
+						<template v-if="isAgentsN8nChatEntry" #icon>
 							<RecentChatIcon :item="item" />
 						</template>
 					</N8nMenuItem>

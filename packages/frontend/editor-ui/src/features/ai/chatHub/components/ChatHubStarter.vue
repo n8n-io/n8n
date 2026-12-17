@@ -5,7 +5,7 @@ import { hasPermission } from '@/app/utils/rbac/permissions';
 import { EnterpriseEditionFeature } from '@/app/constants';
 import { INVITE_USER_MODAL_KEY } from '@/features/settings/users/users.constants';
 import { usePageRedirectionHelper } from '@/app/composables/usePageRedirectionHelper';
-import { N8nButton, N8nCard, N8nHeading, N8nIcon, N8nLink, N8nText } from '@n8n/design-system';
+import { N8nButton, N8nCard, N8nIcon, N8nLink, N8nText } from '@n8n/design-system';
 import { useI18n } from '@n8n/i18n';
 import { computed, useId } from 'vue';
 import { I18nT } from 'vue-i18n';
@@ -56,9 +56,9 @@ function handleUpgradeClick() {
 	<Transition name="welcome-fade" mode="out-in">
 		<div v-if="showWelcomeScreen" key="welcome" :class="$style.welcomeContent">
 			<div :class="$style.header">
-				<N8nHeading tag="h2" bold size="xlarge">
+				<N8nText tag="h2" bold step="xl">
 					{{ i18n.baseText('chatHub.welcome.header') }}
-				</N8nHeading>
+				</N8nText>
 				<N8nText size="large" color="text-light">
 					{{ i18n.baseText('chatHub.welcome.subtitle') }}
 				</N8nText>

@@ -1,10 +1,10 @@
 import type { IExecutionResponse } from '@n8n/db';
 import type {
 	ExecutionResult,
-	InstanceAiConversationFile,
 	InstanceAiSkippedFile,
 	InstanceAiSkippedFiles,
 	InstanceAiStoreWorkflowFile,
+	InstanceAiStoredWorkflowFile,
 	InstanceAiWorkflowFileSource,
 } from '@n8n/instance-ai';
 import {
@@ -38,10 +38,15 @@ export interface ItemFilesContext {
 	combinedBinaryMode: boolean;
 }
 
-/** The file context of the items of a saved execution. */
+/**
+ * The file context of the items of a saved execution. `grantedBinaryIds` are the
+ * binaries that this caller granted to the run. Never pass the grant that is
+ * saved on the execution: it was given to the user who started the run, and
+ * any user who can read the run would get it.
+ */
 export function executionFilesContext(
 	execution: IExecutionResponse,
-	grantedBinaryIds = execution.data?.binaryDataAccess,
+	grantedBinaryIds?: string[],
 ): ItemFilesContext {
 	return {
 		source: {
@@ -81,33 +86,72 @@ export function countItemFiles(
 	return count;
 }
 
+export interface StoreItemFilesOptions extends ItemFilesContext {
+	/**
+	 * The binary ids of the inputs of the run. A binary with one of them is looked
+	 * up even when the cap is full, because it can give its conversation file
+	 * instead of a new file.
+	 */
+	inputBinaryIds?: readonly string[];
+	/**
+	 * List a conversation file that the run passed on unchanged, marked
+	 * `passedOn`. By default `files` lists only new files, as with project agents.
+	 */
+	listPassedOn?: boolean;
+	/** Called with each binary that has a conversation file, including a file passed on. */
+	onStored?: (binary: IBinaryData, fileId: string) => void;
+}
+
 /**
  * Store the files of some execution items as conversation files, one time for
- * each binary and at most `MAX_RUN_OUTPUT_FILES` of them. `limitReason` is the
- * reason of a file over that cap.
+ * each binary and at most `MAX_RUN_OUTPUT_FILES` new files. A conversation file
+ * that the run passed on is not a new file, so it does not count against the
+ * cap. `limitReason` is the reason of a file over that cap.
  */
 export async function storeItemFiles(
 	items: Iterable<ItemWithFiles>,
 	storeFile: InstanceAiStoreWorkflowFile,
 	limitReason: string,
-	context: ItemFilesContext,
-): Promise<{ files?: InstanceAiConversationFile[]; skippedFiles?: InstanceAiSkippedFiles }> {
-	const files: InstanceAiConversationFile[] = [];
+	options: StoreItemFilesOptions,
+): Promise<{ files?: InstanceAiStoredWorkflowFile[]; skippedFiles?: InstanceAiSkippedFiles }> {
+	const inputBinaryIds = new Set(options.inputBinaryIds);
+	const files: InstanceAiStoredWorkflowFile[] = [];
+	let newFiles = 0;
 	const skippedFiles: InstanceAiSkippedFile[] = [];
 	let skippedTotal = 0;
 	const skip = (file: InstanceAiSkippedFile) => {
 		skippedTotal++;
 		if (skippedFiles.length < MAX_RUN_SKIPPED_FILES) skippedFiles.push(file);
 	};
-	for (const [key, binary] of uniqueBinaries(items, context.combinedBinaryMode)) {
-		if (files.length >= MAX_RUN_OUTPUT_FILES) {
+	for (const [key, binary] of uniqueBinaries(items, options.combinedBinaryMode)) {
+		const atCap = newFiles >= MAX_RUN_OUTPUT_FILES;
+		if (atCap && !(binary.id && inputBinaryIds.has(binary.id))) {
 			skip({ fileName: binary.fileName ?? key, reason: limitReason });
 			continue;
 		}
-		const stored = await storeFile(binary, context.source);
-		if (!stored) continue;
-		if ('reason' in stored) skip(stored);
-		else files.push(stored);
+		// At the cap, a renamed input file must not become a new file that no result names.
+		const stored = atCap
+			? await storeFile(binary, options.source, { passedOnOnly: true })
+			: await storeFile(binary, options.source);
+		if (stored && 'reason' in stored) {
+			skip(stored);
+			continue;
+		}
+		if (atCap && !stored?.passedOn) {
+			skip({ fileName: binary.fileName ?? key, reason: limitReason });
+			continue;
+		}
+		if (!stored) {
+			skip({ fileName: binary.fileName ?? key, reason: 'the file could not be stored' });
+			continue;
+		}
+		options.onStored?.(binary, stored.fileId);
+		if (!stored.passedOn) {
+			newFiles++;
+			files.push(stored);
+		} else if (options.listPassedOn) {
+			files.push(stored);
+		}
 	}
 	return {
 		...(files.length > 0 ? { files } : {}),
@@ -124,7 +168,10 @@ export async function storeItemFiles(
 export async function storeRunOutputFiles(
 	execution: IExecutionResponse,
 	storeOutputFile: InstanceAiStoreWorkflowFile,
-	options: { nodeTypes: INodeTypes; grantedBinaryIds?: string[] },
+	options: {
+		nodeTypes: INodeTypes;
+		grantedBinaryIds?: string[];
+	} & Pick<StoreItemFilesOptions, 'inputBinaryIds'>,
 ): Promise<Pick<ExecutionResult, 'files' | 'skippedFiles'>> {
 	// A run that waits or failed did not return its result.
 	if (execution.status !== 'success' || getExecutionRedaction(execution)) return {};
@@ -132,7 +179,10 @@ export async function storeRunOutputFiles(
 		lastNodeOutputItems(execution, options.nodeTypes),
 		storeOutputFile,
 		`one run returns at most ${MAX_RUN_OUTPUT_FILES} files`,
-		executionFilesContext(execution, options.grantedBinaryIds),
+		{
+			...executionFilesContext(execution, options.grantedBinaryIds),
+			inputBinaryIds: options.inputBinaryIds,
+		},
 	);
 }
 
@@ -201,4 +251,12 @@ function itemBinaries(item: ItemWithFiles, combined: boolean): [string, IBinaryD
 		for (let index = children.length - 1; index >= 0; index--) stack.push(children[index]);
 	}
 	return binaries;
+}
+
+/** The stored binary ids of the items, for `StoreItemFilesOptions.inputBinaryIds`. */
+export function binaryIdsOf(items: Iterable<{ binary?: IBinaryKeyData }>): string[] {
+	const ids: string[] = [];
+	// Input items carry their files in `binary`, whatever the binary mode.
+	for (const [, binary] of uniqueBinaries(items, false)) if (binary.id) ids.push(binary.id);
+	return ids;
 }

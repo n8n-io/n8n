@@ -2,6 +2,7 @@ import type { Scope } from '@n8n/permissions';
 import { isRecord } from '@n8n/utils/is-record';
 import { jsonSizeExceeds } from '@n8n/utils/json/json-size-exceeds';
 import { z } from 'zod';
+import { isoDateTime } from './iso-date-time.schema';
 
 import {
 	AgentPersonalisationConfigSchema,
@@ -72,7 +73,28 @@ export const mcpServerDescriptionSchema = z.string().trim().max(MCP_SERVER_DESCR
  * A tool of the server cannot take these names.
  */
 export const MCP_SERVER_SKILL_TOOL_NAMES = { list: 'list_skills', read: 'read_skill' } as const;
-const reservedToolNames: ReadonlySet<string> = new Set(Object.values(MCP_SERVER_SKILL_TOOL_NAMES));
+/**
+ * The tools that read the files of a server, for a client that does not read MCP resources.
+ * A tool of the server cannot take these names.
+ */
+export const MCP_SERVER_RESOURCE_TOOL_NAMES = {
+	list: 'list_resources',
+	read: 'read_resource',
+} as const;
+const reservedToolNames: ReadonlySet<string> = new Set([
+	...Object.values(MCP_SERVER_SKILL_TOOL_NAMES),
+	...Object.values(MCP_SERVER_RESOURCE_TOOL_NAMES),
+]);
+
+/** A file that a builder uploaded to a server. The server serves it to AI clients. */
+export interface McpServerFileDto {
+	id: string;
+	fileName: string;
+	mimeType: string;
+	/** The size of the upload. A PDF is served as its extracted text, which is smaller. */
+	fileSizeBytes: number;
+	createdAt: string;
+}
 
 export function isReservedMcpServerToolName(name: string): boolean {
 	return reservedToolNames.has(name);
@@ -85,7 +107,7 @@ export const mcpServerToolNameSchema = z
 	.regex(/^[a-z0-9_]+$/, 'Use lowercase letters, numbers, and underscores.')
 	.refine(
 		(name) => !isReservedMcpServerToolName(name),
-		'The server uses this name for its skills.',
+		'The server uses this name for its skills or files.',
 	);
 
 const FALLBACK_MCP_SERVER_TOOL_NAME = 'tool';
@@ -138,7 +160,7 @@ export type McpServerToolInputMode = z.infer<typeof mcpServerToolInputModeSchema
 /** Settings of a trigger input filled by the AI client. `mode` defaults to `'ai'` for older rows. */
 export const mcpServerToolAiInputSettingsSchema = z
 	.object({
-		mode: z.literal('ai').default('ai'),
+		mode: z.literal('ai').prefault('ai'),
 		description: mcpServerToolInputDescriptionSchema,
 		required: z.boolean(),
 	})
@@ -171,7 +193,7 @@ const mcpServerToolFixedValueSchema = z
 	.superRefine((value, ctx) => {
 		if (jsonDepthExceeds(value, MCP_SERVER_TOOL_FIXED_VALUE_MAX_DEPTH)) {
 			ctx.addIssue({
-				code: z.ZodIssueCode.custom,
+				code: 'custom',
 				message: `A fixed value can nest at most ${MCP_SERVER_TOOL_FIXED_VALUE_MAX_DEPTH} levels deep.`,
 				fatal: true,
 			});
@@ -179,7 +201,7 @@ const mcpServerToolFixedValueSchema = z
 		}
 		if (jsonSizeExceeds(value, MCP_SERVER_TOOL_FIXED_VALUE_MAX_BYTES)) {
 			ctx.addIssue({
-				code: z.ZodIssueCode.custom,
+				code: 'custom',
 				message: `A fixed value can be at most ${MCP_SERVER_TOOL_FIXED_VALUE_MAX_BYTES} bytes as JSON.`,
 				fatal: true,
 			});
@@ -288,26 +310,78 @@ export const MCP_SERVER_CONSENT_TYPE = 'mcp-server';
 export const mcpServerConnectRefusalSchema = z.enum(['not_member', 'no_connect_scope', 'blocked']);
 export type McpServerConnectRefusal = z.infer<typeof mcpServerConnectRefusalSchema>;
 
+/**
+ * The id of a server version. A write sends the draft version id that the client last saw, and
+ * n8n refuses the write with 409 when the draft moved since.
+ */
+export const mcpServerDraftVersionIdSchema = z.guid();
+
+export const MCP_SERVER_VERSION_NAME_MAX_LENGTH = 128;
+export const MCP_SERVER_VERSION_DESCRIPTION_MAX_LENGTH = 2000;
+
+const historyEntry = z.object({
+	// eslint-disable-next-line id-denylist -- The version number, not the row ID.
+	number: z.number().int().positive().nullable(),
+	labelName: z.string().nullable(),
+	author: z.string().nullable(),
+	createdAt: isoDateTime(),
+});
+
+export const mcpServerVersionSchema = historyEntry.extend({
+	id: mcpServerDraftVersionIdSchema,
+	labelDescription: z.string().nullable(),
+	isDraft: z.boolean(),
+	isPublished: z.boolean(),
+});
+export type McpServerVersionResponse = z.infer<typeof mcpServerVersionSchema>;
+
+export const mcpServerPublishEventSchema = historyEntry.extend({
+	id: z.number().int(),
+	versionId: mcpServerDraftVersionIdSchema,
+	event: z.enum(['published', 'unpublished']),
+});
+export type McpServerPublishEventResponse = z.infer<typeof mcpServerPublishEventSchema>;
+
+/**
+ * The publish state of a server. `published`: the server URL serves a version. `hasPendingChanges`:
+ * the draft differs from the published version. A new version of a workflow or an agent of a tool
+ * does not set it, because a tool follows the current version of its workflow or agent.
+ */
+export const mcpServerPublishStateSchema = z.object({
+	status: z.enum(['unpublished', 'published']),
+	hasPendingChanges: z.boolean(),
+	publishedVersionNumber: z.number().int().positive().nullable(),
+	draftVersionId: mcpServerDraftVersionIdSchema,
+});
+export type McpServerPublishState = z.infer<typeof mcpServerPublishStateSchema>;
+
 export const mcpServerSchema = z.object({
-	id: z.string().uuid(),
+	id: z.guid(),
 	projectId: z.string(),
 	/** The owner project. The UI names it where it says who can connect. */
 	project: z.object({ name: z.string(), type: projectTypeSchema }),
 	name: mcpServerNameSchema,
+	/** The slug of the draft. The server URL uses it only after the next publish. */
 	slug: mcpServerSlugSchema,
+	/** The slug of the published version, which the server URL serves now. `null` when not published. */
+	publishedSlug: mcpServerSlugSchema.nullable(),
 	description: z.string(),
-	createdAt: z.string().datetime(),
-	updatedAt: z.string().datetime(),
+	/** The version that the editor shows. Each save moves it. */
+	draftVersionId: mcpServerDraftVersionIdSchema,
+	publishState: mcpServerPublishStateSchema,
+	createdAt: isoDateTime(),
+	updatedAt: isoDateTime(),
 });
 export type McpServerResponse = z.infer<typeof mcpServerSchema>;
 
 /**
- * One server in the list, with the number of its items and the number of people with an active
- * connection. Both are `null` when the user can list the servers of the project but cannot read
- * them. The items come from the detail route.
+ * One server in the list, with the number of its items, of its files, and of the people with an
+ * active connection. All three are `null` when the user can list the servers of the project but
+ * cannot read them. The items come from the detail route.
  */
 export const mcpServerListItemSchema = mcpServerSchema.extend({
 	toolCount: z.number().int().nonnegative().nullable(),
+	fileCount: z.number().int().nonnegative().nullable(),
 	connectionCount: z.number().int().nonnegative().nullable(),
 });
 export type McpServerListItem = z.infer<typeof mcpServerListItemSchema>;
@@ -317,7 +391,7 @@ export type McpServerListItem = z.infer<typeof mcpServerListItemSchema>;
  * team project, or the owner of a personal project. It is `null` for an owner with no name.
  */
 export const mcpServerSharePublicSchema = z.object({
-	id: z.string().uuid(),
+	id: z.guid(),
 	slug: mcpServerSlugSchema,
 	name: z.string(),
 	serverUrl: z.string(),
@@ -353,8 +427,8 @@ export type McpServerSlugAvailability = z.infer<typeof mcpServerSlugAvailability
  * are the name and the description of the skill. A skill keeps its own text.
  */
 export const mcpServerToolSchema = z.object({
-	id: z.string().uuid(),
-	serverId: z.string().uuid(),
+	id: z.guid(),
+	serverId: z.guid(),
 	kind: mcpServerToolKindSchema,
 	targetId: z.string().nullable(),
 	toolName: z.string(),
@@ -362,12 +436,64 @@ export const mcpServerToolSchema = z.object({
 	draftSource: mcpServerToolDraftSourceSchema,
 	position: z.number().int(),
 	brokenReason: mcpServerToolBrokenReasonSchema.nullable(),
+	/** How the tool differs from the published version. `null` when it does not differ. */
+	unpublishedChange: z.enum(['added', 'changed']).nullable(),
 	nodeName: z.string().optional(),
 	nodeType: z.string().optional(),
-	createdAt: z.string().datetime(),
-	updatedAt: z.string().datetime(),
+	createdAt: isoDateTime(),
+	updatedAt: isoDateTime(),
 });
 export type McpServerToolResponse = z.infer<typeof mcpServerToolSchema>;
+
+/** A field of the server in the published version and in the draft. `published` is `null` before the first publish. */
+const mcpServerChangesetFieldSchema = z.object({
+	published: z.string().nullable(),
+	draft: z.string(),
+});
+
+/**
+ * One capability that the draft adds, removes, or changes. `key` stays the same across versions.
+ * `changed`: the name, the description, the inputs, or the target differ.
+ * `previousName` is the name in the published version, `null` for an added capability.
+ */
+export const mcpServerChangesetCapabilitySchema = z.object({
+	key: z.guid(),
+	kind: mcpServerToolKindSchema,
+	name: z.string(),
+	previousName: z.string().nullable(),
+	change: z.enum(['added', 'removed', 'changed']),
+});
+export type McpServerChangesetCapability = z.infer<typeof mcpServerChangesetCapabilitySchema>;
+
+/**
+ * A workflow or an agent of a draft tool that blocks the publish. `not_published`: it has no
+ * published version. `cannot_be_called`: another reason makes the tool broken.
+ */
+export const mcpServerPublishBlockerSchema = z.object({
+	toolKey: z.guid(),
+	toolName: z.string(),
+	kind: z.enum(['workflow', 'agent']),
+	targetId: z.string(),
+	targetName: z.string().nullable(),
+	reason: z.enum(['not_published', 'cannot_be_called']),
+	brokenReason: mcpServerToolBrokenReasonSchema,
+});
+export type McpServerPublishBlocker = z.infer<typeof mcpServerPublishBlockerSchema>;
+
+/**
+ * The difference between the draft and the published version. Unchanged capabilities are not in
+ * the list. Before the first publish, every capability of the draft is `added`.
+ */
+export const mcpServerChangesetSchema = z.object({
+	draftVersionId: mcpServerDraftVersionIdSchema,
+	publishedVersionNumber: z.number().int().positive().nullable(),
+	name: mcpServerChangesetFieldSchema,
+	slug: mcpServerChangesetFieldSchema,
+	description: mcpServerChangesetFieldSchema,
+	capabilities: z.array(mcpServerChangesetCapabilitySchema),
+	blockers: z.array(mcpServerPublishBlockerSchema),
+});
+export type McpServerChangeset = z.infer<typeof mcpServerChangesetSchema>;
 
 export const mcpServerToolFieldTypeSchema = z.enum([
 	'string',
@@ -513,7 +639,7 @@ export type McpServerDetailResponse = z.infer<typeof mcpServerDetailSchema>;
 export const mcpServerToolDraftResponseSchema = z.object({
 	status: z.enum(['drafted', 'not_available']),
 	tool: mcpServerToolSchema,
-	inputDescriptions: z.record(z.string()).optional(),
+	inputDescriptions: z.record(z.string(), z.string()).optional(),
 });
 export type McpServerToolDraftResponse = z.infer<typeof mcpServerToolDraftResponseSchema>;
 
@@ -526,7 +652,7 @@ export const mcpServerWorkflowToolDraftResponseSchema = z.object({
 	status: z.enum(['drafted', 'not_available']),
 	toolName: mcpServerToolNameSchema.optional(),
 	description: z.string().optional(),
-	inputDescriptions: z.record(z.string()).optional(),
+	inputDescriptions: z.record(z.string(), z.string()).optional(),
 });
 export type McpServerWorkflowToolDraftResponse = z.infer<
 	typeof mcpServerWorkflowToolDraftResponseSchema
@@ -571,7 +697,7 @@ export type McpServerAgentToolCandidate = z.infer<typeof mcpServerAgentToolCandi
 
 /** A person in the Connections tab. A service account never connects, so every row is a person. */
 export const mcpServerPersonSchema = z.object({
-	userId: z.string().uuid(),
+	userId: z.guid(),
 	firstName: z.string().nullable(),
 	lastName: z.string().nullable(),
 	email: z.string().nullable(),
@@ -581,14 +707,14 @@ export type McpServerPerson = z.infer<typeof mcpServerPersonSchema>;
 export const mcpServerConnectionSchema = mcpServerPersonSchema.extend({
 	oauthClientId: z.string(),
 	clientName: z.string(),
-	firstUsedAt: z.string().datetime(),
-	lastUsedAt: z.string().datetime(),
+	firstUsedAt: isoDateTime(),
+	lastUsedAt: isoDateTime(),
 });
 export type McpServerConnectionResponse = z.infer<typeof mcpServerConnectionSchema>;
 
 export const mcpServerBlockSchema = mcpServerPersonSchema.extend({
-	blockedById: z.string().uuid().nullable(),
-	blockedAt: z.string().datetime(),
+	blockedById: z.guid().nullable(),
+	blockedAt: isoDateTime(),
 });
 export type McpServerBlockResponse = z.infer<typeof mcpServerBlockSchema>;
 
@@ -616,7 +742,7 @@ export type McpServerToolCallSortDirection = z.infer<typeof mcpServerToolCallSor
 /** One logged tool call on a custom MCP server. */
 export const mcpServerToolCallSchema = z.object({
 	id: z.number().int(),
-	toolId: z.string().uuid().nullable(),
+	toolId: z.guid().nullable(),
 	toolName: z.string(),
 	toolKind: mcpServerToolKindSchema,
 	targetId: z.string().nullable(),
@@ -629,7 +755,7 @@ export const mcpServerToolCallSchema = z.object({
 	executionId: z.string().nullable(),
 	/** Safe error summary returned to the client on failure. `null` on success. */
 	errorMessage: z.string().nullable(),
-	startedAt: z.string().datetime(),
+	startedAt: isoDateTime(),
 });
 export type McpServerToolCallResponse = z.infer<typeof mcpServerToolCallSchema>;
 
@@ -645,9 +771,116 @@ export const mcpServerToolCallsResponseSchema = z.object({
 });
 export type McpServerToolCallsResponse = z.infer<typeof mcpServerToolCallsResponseSchema>;
 
-/** Where a builder action came from. Telemetry and the Assistant tool use it. */
-export const mcpServerActionSourceSchema = z.enum(['ui', 'assistant']);
+/** Where a builder action came from. Telemetry, the Assistant tool, and n8n MCP tools use it. */
+export const mcpServerActionSourceSchema = z.enum(['ui', 'assistant', 'mcp']);
 export type McpServerActionSource = z.infer<typeof mcpServerActionSourceSchema>;
+
+/** Client IDs shown on the share page and Connect modal setup picker. */
+export const MCP_SERVER_SHARE_CLICK_CLIENTS = [
+	'claude-code',
+	'codex',
+	'gemini-cli',
+	'claude-ai',
+	'chatgpt',
+	'mistral-vibe',
+	'antigravity',
+	'cursor',
+	'devin',
+	'vscode',
+] as const;
+export const mcpServerShareClickClientSchema = z.enum(MCP_SERVER_SHARE_CLICK_CLIENTS);
+export type McpServerShareClickClient = z.infer<typeof mcpServerShareClickClientSchema>;
+
+/** Setup actions a person can click on the share page or Connect modal. */
+export const MCP_SERVER_SHARE_CLICK_METHODS = [
+	'deep_link',
+	'copy_command',
+	'copy_sign_in_command',
+	'copy_url',
+	'copy_config',
+] as const;
+export const mcpServerShareClickMethodSchema = z.enum(MCP_SERVER_SHARE_CLICK_METHODS);
+export type McpServerShareClickMethod = z.infer<typeof mcpServerShareClickMethodSchema>;
+
+/** Why a custom MCP server tool call did not finish with a result. */
+export const MCP_SERVER_TOOL_ERROR_REASONS = [
+	'invalid_input',
+	'busy',
+	'refused',
+	'not_found',
+	'run_error',
+	'still_running',
+	'unexpected',
+] as const;
+export const mcpServerToolErrorReasonSchema = z.enum(MCP_SERVER_TOOL_ERROR_REASONS);
+export type McpServerToolErrorReason = z.infer<typeof mcpServerToolErrorReasonSchema>;
+
+/** Why a target refused to run a tool call (mirrors workflow, agent, and node refusal reasons). */
+export const MCP_SERVER_TOOL_REFUSAL_REASONS = [
+	'not_found',
+	'moved',
+	'not_published',
+	'no_supported_trigger',
+	'incompatible_nodes',
+	'not_callable',
+	'agents_disabled',
+	'node_unavailable',
+	'credential_unavailable',
+	'invalid_fixed_value',
+] as const;
+export const mcpServerToolRefusalReasonSchema = z.enum(MCP_SERVER_TOOL_REFUSAL_REASONS);
+export type McpServerToolRefusalReason = z.infer<typeof mcpServerToolRefusalReasonSchema>;
+
+/**
+ * Outcomes counted per MCP method in the hourly runtime summary. `no_credential` and `expired`
+ * are part of a healthy sign-in, so they stay apart from the other refused tokens.
+ */
+export const MCP_SERVER_REQUEST_OUTCOMES = [
+	'ok',
+	'no_credential',
+	'expired',
+	'audience_mismatch',
+	'unauthorized',
+	'forbidden',
+	'not_found',
+	'disabled',
+	'bad_request',
+	'unknown_tool',
+	'rpc_error',
+	'error',
+] as const;
+export const mcpServerRequestOutcomeSchema = z.enum(MCP_SERVER_REQUEST_OUTCOMES);
+export type McpServerRequestOutcome = z.infer<typeof mcpServerRequestOutcomeSchema>;
+
+/** OAuth steps counted for custom MCP server resources in the hourly runtime summary. */
+export const MCP_SERVER_OAUTH_STEPS = [
+	'register',
+	'authorize',
+	'consent',
+	'token',
+	'refresh',
+] as const;
+export const mcpServerOAuthStepSchema = z.enum(MCP_SERVER_OAUTH_STEPS);
+export type McpServerOAuthStep = z.infer<typeof mcpServerOAuthStepSchema>;
+
+/**
+ * Outcomes of an OAuth step in the hourly runtime summary. The `consent` step uses `approved`,
+ * `denied` and `refused`. The other steps use the rest.
+ */
+export const MCP_SERVER_OAUTH_OUTCOMES = [
+	'ok',
+	'approved',
+	'denied',
+	'refused',
+	'invalid_request',
+	'invalid_target',
+	'invalid_grant',
+	'unavailable',
+	'limit_reached',
+	'error',
+] as const;
+export const mcpServerOAuthOutcomeSchema = z.enum(MCP_SERVER_OAUTH_OUTCOMES);
+export type McpServerOAuthOutcome = z.infer<typeof mcpServerOAuthOutcomeSchema>;
 
 /**
  * The project scope of each action on custom MCP servers. The REST routes and the n8n Assistant
@@ -659,6 +892,13 @@ export const MCP_SERVER_ACTION_SCOPES = {
 	read: 'mcpServer:read',
 	update: 'mcpServer:update',
 	delete: 'mcpServer:delete',
+	// The changeset is part of the server page. The publish has its own scope.
+	changeset: 'mcpServer:read',
+	versions: 'mcpServer:read',
+	publishEvents: 'mcpServer:read',
+	restoreVersion: 'mcpServer:update',
+	nameVersion: 'mcpServer:update',
+	publish: 'mcpServer:publish',
 	// The workflow picker and every tool change are a change of the server.
 	toolCandidates: 'mcpServer:update',
 	readTool: 'mcpServer:read',
@@ -669,6 +909,11 @@ export const MCP_SERVER_ACTION_SCOPES = {
 	// The skill picker and a skill add are a change of the server. A skill leaves with `removeTool`.
 	skillCandidates: 'mcpServer:update',
 	addSkills: 'mcpServer:update',
+	// A file upload or delete is a change of the server.
+	listFiles: 'mcpServer:read',
+	readFile: 'mcpServer:read',
+	uploadFiles: 'mcpServer:update',
+	deleteFile: 'mcpServer:update',
 	listConnections: 'mcpServer:read',
 	listToolCalls: 'mcpServer:read',
 	// Block, restore access, and remove change who can use the server.

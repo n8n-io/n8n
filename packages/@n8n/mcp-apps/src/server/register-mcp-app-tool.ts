@@ -4,7 +4,7 @@ import type {
 	ToolCallback,
 } from '@modelcontextprotocol/sdk/server/mcp.js';
 import { isRecord } from '@n8n/utils/is-record';
-import type z from 'zod';
+import type z from 'zod/v3';
 
 import { RESOURCE_URI_META_KEY } from './constants';
 

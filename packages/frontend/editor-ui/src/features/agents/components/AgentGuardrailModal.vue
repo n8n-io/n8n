@@ -2,7 +2,6 @@
 import { TOOL_GUARDRAIL_PII_ENTITIES } from '@n8n/api-types';
 import type {
 	AgentHitlConfiguration,
-	AgentToolGuardrailConfig,
 	AgentToolGuardrailKind,
 	AgentToolGuardrailToolRef,
 	ToolGuardrailPiiEntity,
@@ -11,12 +10,13 @@ import type {
 import {
 	N8nButton,
 	N8nCallout,
+	N8nCheckbox,
 	N8nDropdownMenu,
 	N8nIcon,
 	N8nInput,
 	N8nInputNumber,
 	N8nSegmentControl,
-	N8nSwitch2,
+	N8nSwitch,
 	N8nText,
 } from '@n8n/design-system';
 import { N8nOption, N8nSelect } from '@n8n/design-system/legacy';
@@ -26,13 +26,20 @@ import { computed, nextTick, ref, watch } from 'vue';
 
 import type { AgentJsonToolRef } from '../types';
 import {
+	GUARDRAIL_RUN_EVENTS,
 	guardrailAllowedResponses,
+	guardrailAllowedStages,
 	guardrailDefaultResponse,
+	guardrailCreateEvents,
+	guardrailDefaultToolEvents,
 	guardrailKindLabelKey,
 	guardrailResponseLabelKey,
+	hasToolEvents,
 	piiEntityLabelKey,
 	slugifyGuardrailId,
 	TOOL_GUARDRAIL_KINDS,
+	type GuardrailRunEvent,
+	type UnifiedGuardrail,
 } from '../utils/guardrails';
 import type { AgentHitlContext } from './agent-hitl.types';
 import type { ApprovalDestination } from '../utils/approvalDestination';
@@ -40,12 +47,13 @@ import AgentModal from './modals/AgentModal.vue';
 import AgentApprovalDestinationMenu from './AgentApprovalDestinationMenu.vue';
 import AgentTagInput from './AgentTagInput.vue';
 import AgentWorkflowPicker from './AgentWorkflowPicker.vue';
+import { useAgentToolTelemetry } from '../composables/useAgentToolTelemetry';
 
 const props = withDefaults(
 	defineProps<{
 		open: boolean;
 		/** The saved entry in edit mode. Absent in create mode. */
-		guardrail?: AgentToolGuardrailConfig | null;
+		guardrail?: UnifiedGuardrail | null;
 		/** Preselected kind in create mode. */
 		kind?: AgentToolGuardrailKind;
 		/** The agent's configured tools, for the "Which tools" picker. */
@@ -56,6 +64,8 @@ const props = withDefaults(
 		approvalContext?: AgentHitlContext;
 		/** The agent's project: the check workflow picker lists its workflows. */
 		projectId?: string;
+		/** The agent that owns the guardrail, for telemetry. */
+		agentId?: string;
 		/** Ids of guardrails that already exist, so a create cannot duplicate one. */
 		existingIds?: string[];
 		disabled?: boolean;
@@ -67,17 +77,19 @@ const props = withDefaults(
 		approvalConfigurations: () => [],
 		approvalContext: undefined,
 		projectId: undefined,
+		agentId: undefined,
 		disabled: false,
 	},
 );
 
 const emit = defineEmits<{
 	'update:open': [value: boolean];
-	save: [guardrail: AgentToolGuardrailConfig];
+	save: [guardrail: UnifiedGuardrail];
 	remove: [];
 }>();
 
 const i18n = useI18n();
+const toolTelemetry = useAgentToolTelemetry(() => props.agentId);
 
 const isEditing = computed(() => props.guardrail !== null);
 
@@ -94,6 +106,10 @@ const allowSubdomains = ref(false);
 const prompt = ref('');
 const threshold = ref<number | undefined>();
 const response = ref<ToolGuardrailResponse>('block');
+/** The loaded entry stored its response, so an unchanged save keeps writing it. */
+const responseStored = ref(false);
+/** Checked "Where it runs" events. Empty until the form opens. */
+const events = ref<GuardrailRunEvent[]>([]);
 const approvalConfigurationId = ref('');
 const checkWorkflowId = ref('');
 const toolScope = ref<'all' | 'selected'>('all');
@@ -115,8 +131,13 @@ function resetKindFields() {
 	allowSubdomains.value = false;
 	prompt.value = '';
 	threshold.value = undefined;
-	// The new kind presets its own default response and drops the old target.
+	// The new kind presets its own default response and its create-mode events.
+	// An edit keeps the kind's default tool events.
 	response.value = guardrailDefaultResponse(selectedKind.value);
+	responseStored.value = false;
+	events.value = props.guardrail
+		? guardrailDefaultToolEvents(selectedKind.value)
+		: guardrailCreateEvents(selectedKind.value);
 	approvalConfigurationId.value = '';
 	checkWorkflowId.value = '';
 }
@@ -163,6 +184,10 @@ watch(
 			}
 		}
 		response.value = guardrail?.response ?? guardrailDefaultResponse(selectedKind.value);
+		responseStored.value = guardrail?.response !== undefined;
+		// An edit checks the opened entry's events. The other side starts clear.
+		// Create mode checks both model events and the kind's default tool events.
+		events.value = guardrail ? [...guardrail.events] : guardrailCreateEvents(selectedKind.value);
 		approvalConfigurationId.value = guardrail?.approvalConfigurationId ?? '';
 		toolScope.value = guardrail?.tools ? 'selected' : 'all';
 		selectedToolKeys.value = (guardrail?.tools ?? []).map(toolRefKey);
@@ -247,6 +272,31 @@ const responseOptions = computed(() =>
 	})),
 );
 
+/** A checkbox shows only when that kind can run at that event. */
+const visibleEvents = computed(() =>
+	GUARDRAIL_RUN_EVENTS.filter((event) =>
+		guardrailAllowedStages(selectedKind.value, event.target).includes(event.stage),
+	),
+);
+
+const hasToolEvent = computed(() =>
+	events.value.some((id) => id === 'beforeTool' || id === 'afterTool'),
+);
+
+function setEvent(id: GuardrailRunEvent, checked: boolean) {
+	const next = new Set(events.value);
+	if (!checked) {
+		next.delete(id);
+	} else {
+		next.add(id);
+	}
+	events.value = [...next];
+}
+
+/** An older or hand-edited config can carry a response that the kind does not allow. */
+const responseInvalid = computed(
+	() => !guardrailAllowedResponses(selectedKind.value).some((value) => value === response.value),
+);
 // Channel destinations have no notify-only delivery yet, so a channel approval
 // would never route; the picker offers workflow destinations only.
 const approvalConfigurationOptions = computed(() =>
@@ -284,7 +334,9 @@ const piiEntityOptions = computed(() =>
 
 /** Light client checks; the backend schema stays the authority on save. */
 const canSave = computed(() => {
-	if (toolScope.value === 'selected' && selectedTools.value.length === 0) return false;
+	if (events.value.length === 0 || responseInvalid.value) return false;
+	if (hasToolEvent.value && toolScope.value === 'selected' && selectedTools.value.length === 0)
+		return false;
 	if (selectedKind.value === 'keywords' && keywords.value.length === 0) return false;
 	if (selectedKind.value === 'pii' && !(piiType.value === 'all' || piiEntities.value.length > 0))
 		return false;
@@ -322,8 +374,13 @@ const approvalTargetError = computed(
 	() =>
 		submitted.value && response.value === 'approval' && approvalConfigurationId.value.length === 0,
 );
+const eventsError = computed(() => submitted.value && events.value.length === 0);
 const toolsError = computed(
-	() => submitted.value && toolScope.value === 'selected' && selectedTools.value.length === 0,
+	() =>
+		hasToolEvent.value &&
+		submitted.value &&
+		toolScope.value === 'selected' &&
+		selectedTools.value.length === 0,
 );
 
 /** Focus the first failing control, in field order. */
@@ -338,9 +395,13 @@ function focusFirstInvalid(): boolean {
 					? 'agent-guardrail-threshold'
 					: approvalTargetError.value
 						? 'agent-guardrail-approval-configuration'
-						: toolsError.value
-							? 'agent-guardrail-tools-picker'
-							: undefined;
+						: eventsError.value
+							? 'agent-guardrail-events'
+							: toolsError.value
+								? 'agent-guardrail-tools-picker'
+								: responseInvalid.value
+									? 'agent-guardrail-response'
+									: undefined;
 	if (!testId) return false;
 	const root = document.querySelector<HTMLElement>(`[data-testid="${testId}"]`);
 	if (!root) return false;
@@ -351,30 +412,29 @@ function focusFirstInvalid(): boolean {
 /**
  * The response field, narrowed to the kind the config carries: the picker only
  * offers the kind's allowed responses, so the cast is a narrowing, not a guess.
+ * A kept default writes nothing, unless the loaded entry stored it.
  */
 function responseField<K extends AgentToolGuardrailKind>(kind: K) {
 	const allowed = guardrailAllowedResponses(kind);
+	if (!responseStored.value && response.value === guardrailDefaultResponse(kind)) return {};
 	return { response: response.value as (typeof allowed)[number] };
 }
 
-function buildConfig(): AgentToolGuardrailConfig {
-	// The id is stable across edits; a create derives it from the name.
-	// An edit of the same kind keeps the saved stage: dropping it would
-	// silently broaden or narrow the guardrail's enforcement. A kind switch
-	// leaves the stage unset, so the kind's preset scope applies.
-	const stage =
-		props.guardrail && props.guardrail.kind === selectedKind.value && props.guardrail.stage
-			? { stage: props.guardrail.stage }
-			: {};
+function buildGuardrail(): UnifiedGuardrail {
+	const id =
+		props.guardrail?.id ??
+		slugifyGuardrailId(name.value, selectedKind.value, [...(props.existingIds ?? [])]);
 	const shared = {
-		id:
-			props.guardrail?.id ?? slugifyGuardrailId(name.value, selectedKind.value, props.existingIds),
-		...stage,
+		id,
+		events: [...events.value],
 		...(name.value.trim() ? { name: name.value.trim() } : {}),
 		...(response.value === 'approval' && approvalConfigurationId.value
 			? { approvalConfigurationId: approvalConfigurationId.value }
 			: {}),
-		...(toolScope.value === 'selected' ? { tools: selectedTools.value } : {}),
+		// Tool selection only applies when a tool event is selected.
+		...(hasToolEvents(events.value) && toolScope.value === 'selected'
+			? { tools: selectedTools.value }
+			: {}),
 	};
 
 	switch (selectedKind.value) {
@@ -435,7 +495,7 @@ function onSave() {
 		focusFirstInvalid();
 		return;
 	}
-	emit('save', buildConfig());
+	emit('save', buildGuardrail());
 	emit('update:open', false);
 }
 
@@ -526,7 +586,7 @@ function onRemove() {
 									<N8nText size="small">
 										{{ i18n.baseText('agents.builder.guardrails.pii.all') }}
 									</N8nText>
-									<N8nSwitch2
+									<N8nSwitch
 										:model-value="piiType === 'all'"
 										:disabled="disabled"
 										size="small"
@@ -618,7 +678,7 @@ function onRemove() {
 							<N8nText size="medium">
 								{{ i18n.baseText('agents.builder.guardrails.urls.blockUserinfo.label') }}
 							</N8nText>
-							<N8nSwitch2
+							<N8nSwitch
 								:model-value="blockUserinfo"
 								:disabled="disabled"
 								size="small"
@@ -631,7 +691,7 @@ function onRemove() {
 							<N8nText size="medium">
 								{{ i18n.baseText('agents.builder.guardrails.urls.allowSubdomains.label') }}
 							</N8nText>
-							<N8nSwitch2
+							<N8nSwitch
 								:model-value="allowSubdomains"
 								:disabled="disabled"
 								size="small"
@@ -659,6 +719,7 @@ function onRemove() {
 								"
 								data-testid="agent-guardrail-check-workflow"
 								@update:model-value="checkWorkflowId = $event"
+								@created="toolTelemetry.trackGuardrailCheckWorkflowCreated"
 							/>
 							<N8nText size="small" :class="$style.hint">
 								{{ i18n.baseText('agents.builder.guardrails.workflow.checkWorkflow.hint') }}
@@ -741,6 +802,8 @@ function onRemove() {
 						:model-value="response"
 						size="small"
 						:disabled="disabled"
+						:aria-invalid="responseInvalid"
+						:aria-describedby="responseInvalid ? 'agent-guardrail-response-error' : undefined"
 						data-testid="agent-guardrail-response"
 						@update:model-value="response = $event"
 					>
@@ -751,6 +814,15 @@ function onRemove() {
 							:label="option.label"
 						/>
 					</N8nSelect>
+					<N8nText
+						v-if="responseInvalid"
+						id="agent-guardrail-response-error"
+						size="small"
+						color="danger"
+						:class="$style.hint"
+					>
+						{{ i18n.baseText('agents.builder.guardrails.validation.response') }}
+					</N8nText>
 				</div>
 
 				<div v-if="response === 'approval'" :class="$style.field">
@@ -800,7 +872,28 @@ function onRemove() {
 					/>
 				</div>
 
-				<div :class="$style.field">
+				<div :class="$style.field" data-testid="agent-guardrail-events">
+					<N8nText size="medium" bold>
+						{{ i18n.baseText('agents.builder.guardrails.events.label') }}
+						<N8nText color="primary" bold size="small">*</N8nText>
+					</N8nText>
+					<div :class="$style.events">
+						<N8nCheckbox
+							v-for="event in visibleEvents"
+							:key="event.id"
+							:label="i18n.baseText(event.labelKey)"
+							:model-value="events.includes(event.id)"
+							:disabled="disabled"
+							:data-testid="`agent-guardrail-event-${event.id}`"
+							@update:model-value="setEvent(event.id, $event === true)"
+						/>
+					</div>
+					<N8nText size="small" :color="eventsError ? 'danger' : undefined" :class="$style.hint">
+						{{ i18n.baseText('agents.builder.guardrails.events.hint') }}
+					</N8nText>
+				</div>
+
+				<div v-if="hasToolEvent" :class="$style.field">
 					<div :class="$style.switchRow">
 						<div :class="$style.switchLabel">
 							<N8nText size="medium" bold>
@@ -812,7 +905,7 @@ function onRemove() {
 							</N8nText>
 						</div>
 						<!-- On, the guardrail covers every tool. Off narrows to the picked list below. -->
-						<N8nSwitch2
+						<N8nSwitch
 							:model-value="toolScope === 'all'"
 							:disabled="disabled"
 							size="small"
@@ -822,6 +915,9 @@ function onRemove() {
 						/>
 					</div>
 					<template v-if="toolScope === 'selected'">
+						<N8nText size="small" :class="$style.hint">
+							{{ i18n.baseText('agents.builder.guardrails.tools.selectedHint') }}
+						</N8nText>
 						<N8nSelect
 							v-if="toolOptions.length > 0"
 							:model-value="selectedToolKeys"
@@ -856,7 +952,12 @@ function onRemove() {
 					</template>
 				</div>
 
-				<N8nCallout theme="info" slim data-testid="agent-guardrail-tools-callout">
+				<N8nCallout
+					v-if="hasToolEvent"
+					theme="info"
+					slim
+					data-testid="agent-guardrail-tools-callout"
+				>
 					{{ i18n.baseText('agents.builder.guardrails.tools.callout') }}
 				</N8nCallout>
 			</div>
@@ -912,7 +1013,7 @@ function onRemove() {
 }
 
 /* An outlined group of related fields, per the modal wireframe: the guardrail
-   type groups with its kind options, the trigger stage groups with the tool
+   type groups with its kind options, the run events group with the tool
    scope. */
 .group {
 	display: flex;
@@ -928,6 +1029,12 @@ function onRemove() {
 	height: 1px;
 	background-color: var(--border-color--subtle);
 	margin-inline: calc(var(--spacing--sm) * -1);
+}
+
+.events {
+	display: flex;
+	flex-direction: column;
+	gap: var(--spacing--2xs);
 }
 
 .kindOptions {

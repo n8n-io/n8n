@@ -126,7 +126,7 @@ async function onMenuSelect(action: MenuAction) {
 		</N8nButton>
 		<N8nActionDropdown
 			:items="menuItems"
-			:disabled="busy"
+			:disabled="busy || !version"
 			placement="bottom-end"
 			data-test-id="app-publish-menu"
 			@select="onMenuSelect"
@@ -136,7 +136,7 @@ async function onMenuSelect(action: MenuAction) {
 					:class="$style.toggle"
 					variant="outline"
 					icon="chevron-down"
-					:disabled="busy"
+					:disabled="busy || !version"
 					:aria-label="i18n.baseText('apps.publish.menuAriaLabel')"
 					data-test-id="app-publish-menu-trigger"
 				/>

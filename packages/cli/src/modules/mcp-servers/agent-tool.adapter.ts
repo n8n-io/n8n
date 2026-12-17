@@ -1,4 +1,5 @@
 import { Logger, ModuleRegistry } from '@n8n/backend-common';
+import { ensureError } from '@n8n/utils/errors/ensure-error';
 import {
 	AgentToolPort,
 	type AgentToolCaller,
@@ -9,7 +10,7 @@ import {
 	type AgentToolRunOptions,
 	type AgentToolRunResult,
 } from '@n8n/backend-module-mcp-servers';
-import type { User } from '@n8n/db';
+import type { OperationContext, User } from '@n8n/db';
 import { Container, Service } from '@n8n/di';
 import { UserError } from '@n8n/errors';
 import { randomUUID } from 'node:crypto';
@@ -98,10 +99,10 @@ export class AgentToolAdapter extends AgentToolPort {
 		return await userHasScopes(user, ['agent:list', 'agent:execute'], false, { projectId });
 	}
 
-	async list(projectId: string): Promise<AgentToolListItem[]> {
+	async list(projectId: string, ctx?: OperationContext): Promise<AgentToolListItem[]> {
 		if (!this.agentsEnabled()) return [];
 		const { agents, runRequiresApproval } = await agentServices();
-		const projectAgents = await agents.findByProjectId(projectId);
+		const projectAgents = await agents.findByProjectId(projectId, ctx);
 		return projectAgents
 			.filter((agent) => !agent.isArchived)
 			.map((agent) => ({
@@ -116,11 +117,11 @@ export class AgentToolAdapter extends AgentToolPort {
 	async describe(
 		projectId: string,
 		agentId: string,
-		options?: { allowDraft?: boolean },
+		options?: { allowDraft?: boolean; ctx?: OperationContext },
 	): Promise<AgentToolDescription> {
 		if (!this.agentsEnabled()) return { callable: false, reason: 'agents_disabled' };
 		const { agents, runRequiresApproval } = await agentServices();
-		const agent = await agents.findById(agentId);
+		const agent = await agents.findById(agentId, undefined, options?.ctx);
 		if (!agent || agent.isArchived) return { callable: false, reason: 'not_found' };
 		if (agent.projectId !== projectId) return { callable: false, reason: 'moved' };
 		const published = publishedConfig(agent);
@@ -132,6 +133,18 @@ export class AgentToolAdapter extends AgentToolPort {
 			name: agent.name,
 			description: (published ?? agent.schema)?.description || null,
 		};
+	}
+
+	async publishedVersionIds(
+		projectId: string,
+		agentIds: string[],
+		ctx: OperationContext,
+	): Promise<Map<string, string | null>> {
+		if (!this.agentsEnabled()) return new Map(agentIds.map((id) => [id, null]));
+		const { agents } = await agentServices();
+		const projectAgents = await agents.findByProjectId(projectId, ctx);
+		const versions = new Map(projectAgents.map((agent) => [agent.id, agent.activeVersionId]));
+		return new Map(agentIds.map((id) => [id, versions.get(id) ?? null]));
 	}
 
 	async inspect(projectId: string, agentId: string, user: User): Promise<AgentToolInspection> {
@@ -149,7 +162,7 @@ export class AgentToolAdapter extends AgentToolPort {
 		agentId: string,
 		{ message, sessionId }: AgentToolRunInput,
 		caller: AgentToolCaller,
-		{ waitMs, maxRunMs }: AgentToolRunOptions,
+		{ waitMs, maxRunMs, onHardStop }: AgentToolRunOptions,
 	): Promise<AgentToolRunResult> {
 		const described = await this.describe(projectId, agentId);
 		if (!described.callable) return { status: 'refused', reason: described.reason };
@@ -161,6 +174,7 @@ export class AgentToolAdapter extends AgentToolPort {
 			(await this.ownsSession(services, { sessionId, projectId, agentId, resourceId }));
 		const threadId = continued ? sessionId : `${agentId}:mcp-server:${randomUUID()}`;
 		const controller = new AbortController();
+		const startedAt = Date.now();
 		const stream = services.orchestrator.executeForChatPublished({
 			agentId,
 			projectId,
@@ -178,7 +192,17 @@ export class AgentToolAdapter extends AgentToolPort {
 			abortSignal: controller.signal,
 		});
 
-		const hardStop = setTimeout(() => controller.abort(services.SESSION_STOPPED_REASON), maxRunMs);
+		const hardStop = setTimeout(() => {
+			controller.abort(services.SESSION_STOPPED_REASON);
+			// Telemetry only. A throw in a timer is an uncaught exception on main.
+			try {
+				onHardStop?.(Math.max(0, Date.now() - startedAt));
+			} catch (error) {
+				this.logger.warn('Could not record the hard stop of an agent tool run', {
+					error: ensureError(error).message,
+				});
+			}
+		}, maxRunMs);
 		const outcome = this.readAnswer(stream, async () => {
 			const execution = await services.executions.findLatestSuspendedRun(threadId);
 			if (execution) {

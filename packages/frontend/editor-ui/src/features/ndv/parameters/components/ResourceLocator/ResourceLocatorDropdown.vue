@@ -184,6 +184,7 @@ function onKeyDown(e: KeyboardEvent) {
 		}
 	} else if (e.key === 'Enter') {
 		if (hoverIndex.value === 0 && props.allowNewResources.label) {
+			e.preventDefault();
 			emit('addResourceClick');
 			return;
 		}
@@ -197,6 +198,7 @@ function onKeyDown(e: KeyboardEvent) {
 				return;
 			}
 
+			e.preventDefault();
 			emit('update:modelValue', selected);
 		}
 	}

@@ -275,6 +275,49 @@ describe('createMcpMockFetch', () => {
 		expect(lastPrompt).toContain('update_article');
 	});
 
+	it('anchors the dates of a tool result to the clock the run pins', async () => {
+		extractText
+			.mockReturnValueOnce(toolsListJson)
+			.mockReturnValue(JSON.stringify({ text: 'a result' }));
+		const fetchFn = createMcpMockFetch({
+			servers: [{ name: 'acme_kb', url: 'https://mcp.acme-kb.example/mcp' }],
+			agentInstructions: 'Answer product questions from the acme knowledge base.',
+			onToolCall: vi.fn(),
+			logger,
+			now: new Date('2027-09-13T07:00:00Z'),
+		});
+
+		await fetchFn(
+			'https://mcp.acme-kb.example/mcp',
+			callRpc('search_articles', { query: 'export limit' }, 1),
+		);
+
+		const lastPrompt = generate.mock.calls.at(-1)?.[0] as string;
+		expect(lastPrompt).toContain('- today: 2027-09-13');
+	});
+
+	it('takes today in the time zone the run pins', async () => {
+		extractText
+			.mockReturnValueOnce(toolsListJson)
+			.mockReturnValue(JSON.stringify({ text: 'a result' }));
+		const fetchFn = createMcpMockFetch({
+			servers: [{ name: 'acme_kb', url: 'https://mcp.acme-kb.example/mcp' }],
+			agentInstructions: 'Answer product questions from the acme knowledge base.',
+			onToolCall: vi.fn(),
+			logger,
+			now: new Date('2027-09-13T00:00:00Z'),
+			timeZone: 'America/New_York',
+		});
+
+		await fetchFn(
+			'https://mcp.acme-kb.example/mcp',
+			callRpc('search_articles', { query: 'export limit' }, 1),
+		);
+
+		const lastPrompt = generate.mock.calls.at(-1)?.[0] as string;
+		expect(lastPrompt).toContain('- today: 2027-09-12');
+	});
+
 	it('keeps the latest calls in the context of the next call once the record is full', async () => {
 		extractText
 			.mockReturnValueOnce(toolsListJson)

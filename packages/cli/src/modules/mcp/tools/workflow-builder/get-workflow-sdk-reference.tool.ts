@@ -3,29 +3,22 @@ import type { User } from '@n8n/db';
 import z from 'zod';
 
 import { MCP_GET_SDK_REFERENCE_TOOL } from './constants';
-import { getSdkReferenceContent, type SdkReferenceSection } from './sdk-reference-content';
+import {
+	getSdkReferenceContent,
+	SDK_REFERENCE_SECTIONS,
+	type SdkReferenceSection,
+} from './sdk-reference-content';
 import { USER_CALLED_MCP_TOOL_EVENT } from '../../mcp.constants';
 import type { ToolDefinition, UserCalledMCPToolEventPayload } from '../../mcp.types';
 
-const VALID_SECTIONS: SdkReferenceSection[] = [
-	'patterns',
-	'patterns_detailed',
-	'expressions',
-	'functions',
-	'rules',
-	'import',
-	'guidelines',
-	'design',
-	'groups',
-	'all',
-];
+const VALID_SECTIONS: SdkReferenceSection[] = SDK_REFERENCE_SECTIONS;
 
 const inputSchema = {
 	section: z
 		.enum(VALID_SECTIONS as [string, ...string[]])
 		.optional()
 		.describe(
-			'Optional section to retrieve. Omit this for the full reference, or use a section for targeted lookup.',
+			'Optional section to retrieve. Omit this for the full reference, which is what a workflow build needs. Use a section only to read one part again.',
 		),
 } satisfies z.ZodRawShape;
 
@@ -44,7 +37,7 @@ export const createGetWorkflowSdkReferenceTool = (
 	name: MCP_GET_SDK_REFERENCE_TOOL.toolName,
 	config: {
 		description:
-			'Required reference when building a workflow, and only then. Call this BEFORE writing workflow code to learn workflow(), trigger()/node(), .add()/.to(), expr(), and credential patterns.',
+			'Required reference when building a workflow, and only then. Call this once, with no section, BEFORE writing workflow code to learn workflow(), trigger()/node(), .add()/.to(), expr(), and credential patterns.',
 		inputSchema,
 		outputSchema,
 		annotations: {

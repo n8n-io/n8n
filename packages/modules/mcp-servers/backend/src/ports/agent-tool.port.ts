@@ -1,5 +1,5 @@
 import type { McpServerAgentToolCandidate, McpServerAgentUnavailableReason } from '@n8n/api-types';
-import type { User } from '@n8n/db';
+import type { OperationContext, User } from '@n8n/db';
 
 export type AgentToolRefusal = 'not_published' | 'not_found' | 'moved' | 'agents_disabled';
 
@@ -37,6 +37,8 @@ export interface AgentToolRunInput {
 export interface AgentToolRunOptions {
 	waitMs: number;
 	maxRunMs: number;
+	/** Called when `maxRunMs` aborts a run that is still going. */
+	onHardStop?: (durationMs: number) => void;
 }
 
 type AgentToolStartedRun = { finished: Promise<void>; sessionId: string } & (
@@ -52,15 +54,25 @@ export type AgentToolRunResult =
 export abstract class AgentToolPort {
 	abstract canAddAgents(user: User, projectId: string): Promise<boolean>;
 
-	abstract list(projectId: string): Promise<AgentToolListItem[]>;
+	abstract list(projectId: string, ctx?: OperationContext): Promise<AgentToolListItem[]>;
 
 	abstract describe(
 		projectId: string,
 		agentId: string,
-		options?: { allowDraft?: boolean },
+		options?: { allowDraft?: boolean; ctx?: OperationContext },
 	): Promise<AgentToolDescription>;
 
 	abstract inspect(projectId: string, agentId: string, user: User): Promise<AgentToolInspection>;
+
+	/**
+	 * The id of the published version of each agent, for the record of a server publish. An agent
+	 * that the project does not own, or that is not published, maps to `null`.
+	 */
+	abstract publishedVersionIds(
+		projectId: string,
+		agentIds: string[],
+		ctx: OperationContext,
+	): Promise<Map<string, string | null>>;
 
 	abstract run(
 		projectId: string,

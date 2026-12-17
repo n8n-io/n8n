@@ -12,6 +12,7 @@ import {
 	ProjectRepository,
 	WorkflowRepository,
 	UserRepository,
+	type UserKind,
 } from '@n8n/db';
 import { LOWEST_SHUTDOWN_PRIORITY, OnShutdown } from '@n8n/decorators';
 import { Container, Service } from '@n8n/di';
@@ -83,6 +84,8 @@ interface IExecutionsBuffer {
 
 interface IPublicApiInvocationProperties {
 	user_id: string;
+	/** Whether the caller is a person or a service account. */
+	user_kind: UserKind;
 	route: string;
 	result: PublicApiResult;
 	api_version: string;
@@ -99,6 +102,7 @@ interface IPublicApiRouteCalls {
 }
 
 interface IPublicApiInvocationsBufferEntry {
+	user_kind: UserKind;
 	total_calls: number;
 	first: Date;
 	endpoints: Record<string, number>;
@@ -306,6 +310,7 @@ export class Telemetry implements TelemetryTracker {
 			if (entry.total_calls > 0) {
 				this.track(TELEMETRY_EVENT.PUBLIC_API.PUBLIC_API_USAGE, {
 					user_id: userId,
+					user_kind: entry.user_kind,
 					total_calls: entry.total_calls,
 					first: entry.first.toISOString(),
 					endpoints: JSON.stringify(entry.endpoints),
@@ -473,9 +478,10 @@ export class Telemetry implements TelemetryTracker {
 	trackPublicApiInvocation(properties: IPublicApiInvocationProperties) {
 		if (!this.rudderStack) return;
 
-		const { user_id, route, result, user_agent, client } = properties;
+		const { user_id, user_kind, route, result, user_agent, client } = properties;
 
 		const entry = (this.publicApiInvocationsBuffer[user_id] ??= {
+			user_kind,
 			total_calls: 0,
 			first: new Date(),
 			endpoints: {},
@@ -684,7 +690,7 @@ export class Telemetry implements TelemetryTracker {
 			return;
 		}
 
-		if (typeof event !== 'string' && !user_id) {
+		if (typeof event !== 'string' && !user_id && !event.userIdOptional) {
 			this.warnAboutMissingUserId(eventName);
 		}
 

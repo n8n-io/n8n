@@ -8,6 +8,7 @@ import type {
 	DropdownMenuSlots,
 } from './DropdownMenu.types';
 import N8nDropdownMenuItem from './DropdownMenuItem.vue';
+import N8nDropdownMenuLoadMore from './DropdownMenuLoadMore.vue';
 
 defineOptions({ name: 'N8nDropdownMenuItems' });
 
@@ -16,6 +17,8 @@ withDefaults(
 		items: Array<DropdownMenuItemProps<T, D>>;
 		loading?: boolean;
 		loadingItemCount?: number;
+		hasMore?: boolean;
+		loadingMore?: boolean;
 		emptyText?: string;
 		highlightedIndex?: number;
 		openSubMenuIndex?: number;
@@ -27,6 +30,8 @@ withDefaults(
 	{
 		loading: false,
 		loadingItemCount: 3,
+		hasMore: false,
+		loadingMore: false,
 		emptyText: 'No items',
 		highlightedIndex: -1,
 		openSubMenuIndex: -1,
@@ -39,6 +44,7 @@ const emit = defineEmits<{
 	search: [searchTerm: string, itemId: T];
 	'submenu:toggle': [index: number, open: boolean];
 	'item-mouseup': [item: DropdownMenuItemProps<T, D>];
+	'load-more': [itemId?: T];
 }>();
 
 const slots =
@@ -71,6 +77,7 @@ const $style = useCssModule();
 			</slot>
 		</template>
 		<template v-else>
+			<!-- @vue-expect-error The item id type has no bound, but Vue types `key` as `PropertyKey`. -->
 			<template v-for="(item, index) in items" :key="item.id">
 				<slot name="item" :item="item">
 					<N8nDropdownMenuItem
@@ -83,6 +90,7 @@ const $style = useCssModule();
 						:divided="item.divided && index > 0"
 						@select="emit('select', $event)"
 						@search="(term: string, itemId: T) => emit('search', term, itemId)"
+						@load-more="(itemId: T) => emit('load-more', itemId)"
 						@update:sub-menu-open="(open: boolean) => emit('submenu:toggle', index, open)"
 						@pointermove="onItemHover?.(index)"
 						@mouseup="emit('item-mouseup', item)"
@@ -99,6 +107,12 @@ const $style = useCssModule();
 					</N8nDropdownMenuItem>
 				</slot>
 			</template>
+			<N8nDropdownMenuLoadMore
+				v-if="hasMore"
+				:item-count="items.length"
+				:loading="loadingMore"
+				@load-more="emit('load-more')"
+			/>
 		</template>
 	</div>
 </template>

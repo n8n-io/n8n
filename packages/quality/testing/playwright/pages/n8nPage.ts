@@ -4,10 +4,6 @@ import { AgentBuilderPage } from './AgentBuilderPage';
 import { AgentSessionsPage } from './AgentSessionsPage';
 import { AIAssistantPage } from './AIAssistantPage';
 import { CanvasPage } from './CanvasPage';
-import { ChatHubChatPage } from './ChatHubChatPage';
-import { ChatHubPersonalAgentsPage } from './ChatHubPersonalAgentsPage';
-import { ChatHubSettingsPage } from './ChatHubSettingsPage';
-import { ChatHubWorkflowAgentsPage } from './ChatHubWorkflowAgentsPage';
 import { CommunityNodesPage } from './CommunityNodesPage';
 import { AIBuilderPage } from './components/AIBuilderPage';
 import { BaseModal } from './components/BaseModal';
@@ -32,11 +28,11 @@ import { KeycloakLoginPage } from './KeycloakLoginPage';
 import { MfaLoginPage } from './MfaLoginPage';
 import { MfaSetupModal } from './MfaSetupModal';
 import { NodeDetailsViewPage } from './NodeDetailsViewPage';
-import { NpsSurveyPage } from './NpsSurveyPage';
 import { InstancePolicyPage } from './instance-policy-page';
 import { OAuthConsentPage } from './OAuthConsentPage';
 import { ProjectSettingsPage } from './ProjectSettingsPage';
 import { PromotionPreviewPage } from './promotion-preview-page';
+import { UnpublishedWorkflowsReminderModal } from './unpublished-workflows-reminder-modal';
 import { SecretsProviderSettingsPage } from './SecretsProviderSettingsPage';
 import { SecuritySettingsPage } from './SecuritySettingsPage';
 import { SettingsEnvironmentPage } from './SettingsEnvironmentPage';
@@ -90,10 +86,6 @@ export class n8nPage {
 	readonly agentBuilder: AgentBuilderPage;
 	readonly agentSessions: AgentSessionsPage;
 	readonly canvas: CanvasPage;
-	readonly chatHubChat: ChatHubChatPage;
-	readonly chatHubPersonalAgents: ChatHubPersonalAgentsPage;
-	readonly chatHubSettings: ChatHubSettingsPage;
-	readonly chatHubWorkflowAgents: ChatHubWorkflowAgentsPage;
 	readonly communityNodes: CommunityNodesPage;
 	readonly demo: DemoPage;
 	readonly instanceAi: InstanceAiPage;
@@ -101,7 +93,6 @@ export class n8nPage {
 	readonly keycloakLogin: KeycloakLoginPage;
 	readonly mfaLogin: MfaLoginPage;
 	readonly ndv: NodeDetailsViewPage;
-	readonly npsSurvey: NpsSurveyPage;
 	readonly oauthConsent: OAuthConsentPage;
 	readonly projectSettings: ProjectSettingsPage;
 	readonly promotionPreview: PromotionPreviewPage;
@@ -142,6 +133,7 @@ export class n8nPage {
 
 	// Modals
 	readonly workflowActivationModal: WorkflowActivationModal;
+	readonly unpublishedWorkflowsReminderModal: UnpublishedWorkflowsReminderModal;
 	readonly workflowCredentialSetupModal: WorkflowCredentialSetupModal;
 	readonly workflowSettingsModal: WorkflowSettingsModal;
 	readonly workflowSharingModal: WorkflowSharingModal;
@@ -183,10 +175,6 @@ export class n8nPage {
 		this.agentBuilder = new AgentBuilderPage(page);
 		this.agentSessions = new AgentSessionsPage(page);
 		this.canvas = new CanvasPage(page);
-		this.chatHubChat = new ChatHubChatPage(page);
-		this.chatHubPersonalAgents = new ChatHubPersonalAgentsPage(page);
-		this.chatHubSettings = new ChatHubSettingsPage(page);
-		this.chatHubWorkflowAgents = new ChatHubWorkflowAgentsPage(page);
 		this.communityNodes = new CommunityNodesPage(page);
 		this.demo = new DemoPage(page);
 		this.instanceAi = new InstanceAiPage(page);
@@ -194,7 +182,6 @@ export class n8nPage {
 		this.keycloakLogin = new KeycloakLoginPage(page);
 		this.mfaLogin = new MfaLoginPage(page);
 		this.ndv = new NodeDetailsViewPage(page);
-		this.npsSurvey = new NpsSurveyPage(page);
 		this.oauthConsent = new OAuthConsentPage(page);
 		this.projectSettings = new ProjectSettingsPage(page);
 		this.promotionPreview = new PromotionPreviewPage(page);
@@ -235,6 +222,7 @@ export class n8nPage {
 
 		// Modals
 		this.workflowActivationModal = new WorkflowActivationModal(page);
+		this.unpublishedWorkflowsReminderModal = new UnpublishedWorkflowsReminderModal(page);
 		this.workflowCredentialSetupModal = new WorkflowCredentialSetupModal(page);
 		this.workflowSettingsModal = new WorkflowSettingsModal(page);
 		this.sourceControlPushModal = new SourceControlPushModal(page);

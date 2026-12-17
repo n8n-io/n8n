@@ -2,6 +2,7 @@ import { AGENTS_N8N_CHAT_FLAG } from '@n8n/api-types';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { setActivePinia, createPinia } from 'pinia';
 import { TELEMETRY_EVENT } from '@n8n/telemetry';
+import { useSettingsStore } from '@n8n/stores/settings.store';
 import { usePostHog } from '@/app/stores/posthog.store';
 import { useAgentTelemetry } from '../composables/useAgentTelemetry';
 
@@ -380,6 +381,7 @@ describe('useAgentTelemetry', () => {
 	});
 
 	it('trackClickedSidebarItem fires "new_chat" with no chat_type and the current variant', () => {
+		useSettingsStore().settings.activeModules = ['agents'];
 		usePostHog().overrides = { [AGENTS_N8N_CHAT_FLAG]: { value: 'variant-a' } };
 
 		useAgentTelemetry().trackClickedSidebarItem({ item: 'new_chat' });
@@ -395,6 +397,7 @@ describe('useAgentTelemetry', () => {
 	});
 
 	it('trackClickedSidebarItem fires "chat" with chat_type and the current variant', () => {
+		useSettingsStore().settings.activeModules = ['agents'];
 		usePostHog().overrides = { [AGENTS_N8N_CHAT_FLAG]: { value: 'variant-a' } };
 
 		useAgentTelemetry().trackClickedSidebarItem({ item: 'chat', chatType: 'agent' });
@@ -452,4 +455,26 @@ describe('useAgentTelemetry', () => {
 			{ agent_id: 'ag-1', item_name: itemName, push_ref: 'session-xyz' },
 		);
 	});
+
+	it.each([false, true])(
+		'trackGeneratedTestScenarios tracks is_regenerate=%s with agent_id and push_ref',
+		(isRegenerate) => {
+			useAgentTelemetry().trackGeneratedTestScenarios({ agentId: 'ag-1', isRegenerate });
+			expect(trackMock).toHaveBeenCalledExactlyOnceWith(
+				TELEMETRY_EVENT.AGENTS.USER_GENERATED_TEST_SCENARIOS,
+				{ agent_id: 'ag-1', is_regenerate: isRegenerate, push_ref: 'session-xyz' },
+			);
+		},
+	);
+
+	it.each([0, 2])(
+		'trackSelectedTestScenario tracks scenario_index=%i with agent_id and push_ref',
+		(scenarioIndex) => {
+			useAgentTelemetry().trackSelectedTestScenario({ agentId: 'ag-1', scenarioIndex });
+			expect(trackMock).toHaveBeenCalledExactlyOnceWith(
+				TELEMETRY_EVENT.AGENTS.USER_SELECTED_TEST_SCENARIO,
+				{ agent_id: 'ag-1', scenario_index: scenarioIndex, push_ref: 'session-xyz' },
+			);
+		},
+	);
 });

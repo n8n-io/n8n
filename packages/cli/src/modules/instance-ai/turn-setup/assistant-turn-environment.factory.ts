@@ -12,8 +12,6 @@ import { GlobalConfig, type AiConfig, type InstanceAiConfig } from '@n8n/config'
 import { type User } from '@n8n/db';
 import { Container, Service } from '@n8n/di';
 import {
-	assertInstanceAiPromptVersion,
-	CONCISE_PROMPT_VERSION,
 	createLazyRuntimeWorkspace,
 	resolvePromptProfile,
 	describePromptProfile,
@@ -71,25 +69,6 @@ import {
 /** Marks traces of instances that opted out, so the training pipeline can skip them. */
 const MODEL_TRAINING_OPT_OUT_TAG = 'model-training-opt-out';
 
-/**
- * Normalises `N8N_INSTANCE_AI_PROMPT_VERSION`. Blank and absent both mean "no
- * pin" and must become `undefined`: passing `''` on to `resolvePromptProfile`
- * would report a fallback from an empty version instead of a clean default
- * selection.
- *
- * An unknown version throws, so a typo fails the run loudly rather than
- * silently serving the default profile. Resolved at the point of use, not
- * cached at construction: a module `init()` that throws takes the whole n8n
- * process down with it, and an optional Instance AI pin must not cost the
- * instance its webhooks and executions.
- */
-export function resolveOperatorPromptVersion(configured: string | undefined): string | undefined {
-	const version = configured?.trim();
-	if (!version) return undefined;
-	assertInstanceAiPromptVersion(version);
-	return version;
-}
-
 /** What the shared turn setup returns for one run. */
 export interface AssistantTurnEnvironment {
 	context: InstanceAiContext;
@@ -104,6 +83,8 @@ export interface AssistantTurnEnvironment {
 	nodeUsageEnabled: boolean;
 	skillScope: InstanceAiSkillScope;
 	preferencesNoteVariant?: string;
+	// Experiment cleanup (P-GROX-1813 unpublished workflows reminder)
+	unpublishedWorkflowsReminderEnabled?: boolean;
 }
 
 export interface AssistantTurnEnvironmentParams {
@@ -119,6 +100,8 @@ export interface AssistantTurnEnvironmentParams {
 	instanceContextGates?: InstanceContextGates;
 	experimentGates?: InstanceAiFeatureFlags;
 	tracing?: InstanceAiTraceContext;
+	/** True when the chat shows the node version change list under the save step. */
+	nodeVersionChangesShownInChat?: boolean;
 }
 
 export type AssistantProxyRunConfig = Awaited<
@@ -233,6 +216,15 @@ export class AssistantTurnEnvironmentFactory {
 		throw assistantCreditsExhaustedError();
 	}
 
+	/**
+	 * The main model, for a sub-agent run that a turn of the thread started. Like
+	 * a turn, it stops first when the user has no credits left.
+	 */
+	async resolveSubAgentModel(user: User, threadId: string): Promise<ModelConfig> {
+		await this.assertAssistantCreditsAvailable(user);
+		return await this.modelService.resolveAgentModelConfig(user, { threadId });
+	}
+
 	areMcpConnectionsAvailable(): boolean {
 		return (
 			Container.get(ModuleRegistry).isActive('mcp-registry') &&
@@ -274,6 +266,7 @@ export class AssistantTurnEnvironmentFactory {
 			instanceContextGates,
 			experimentGates,
 			tracing,
+			nodeVersionChangesShownInChat,
 		} = params;
 		const { memory } = runtime;
 		const thread = await memory.getThread(threadId);
@@ -317,16 +310,16 @@ export class AssistantTurnEnvironmentFactory {
 			configEvalsEnabled,
 			conversationHistoryEnabled,
 			draftWorkflowPreviewEnabled,
-			conciseStyleEnabled,
 			setupPanelEnabled,
 			setupPanelVariant,
 			folderExplorationEnabled,
-			credentialDescriptionsEnabled,
+			nodeVersionChangesEnabled,
 			assistantSkillsEnabled,
 			skillSourcesEnabled,
 			workflowsInSkillsEnabled,
 			preferencesNoteVariant,
 			customMcpServersEnabled,
+			unpublishedWorkflowsReminderEnabled, // Experiment cleanup (P-GROX-1813 unpublished workflows reminder)
 		} = gates;
 		runtime.turnState.setSetupPanelEnabled(setupPanelEnabled);
 		// Resumed segments use the gates bound to the original turn.
@@ -337,12 +330,16 @@ export class AssistantTurnEnvironmentFactory {
 			: undefined;
 		// The operator pin sits below the request pin and the thread's own selection,
 		// so evals and in-flight conversations keep the profile they started on.
+		const turnVersion = runtime.turnState.getPromptVersion();
 		const selectedPrompt = resolvePromptProfile({
-			version:
-				runtime.turnState.getPromptVersion() ??
-				resolveOperatorPromptVersion(this.instanceAiConfig.promptVersion) ??
-				(conciseStyleEnabled ? CONCISE_PROMPT_VERSION : undefined),
+			version: turnVersion ?? (this.instanceAiConfig.promptVersion?.trim() || undefined),
 		});
+		if (turnVersion === undefined && selectedPrompt.fallbackFrom) {
+			this.logger.warn('Unknown N8N_INSTANCE_AI_PROMPT_VERSION. Using the default prompt.', {
+				requestedVersion: selectedPrompt.fallbackFrom,
+				fallbackVersion: selectedPrompt.profile.version,
+			});
+		}
 		// Read per run so a settings change applies to the next message.
 		const allowSendingParameterValues = await this.aiUsageService.isParameterValueSharingAllowed();
 		// The frontend writes the exit to thread metadata when the agent calls `leave-onboarding` or
@@ -366,6 +363,7 @@ export class AssistantTurnEnvironmentFactory {
 				this.turnOverrides.shouldBypassCredentialTest(threadId, credentialId),
 			getCredentialTestTarget: (credentialType: string) =>
 				this.turnOverrides.getCredentialTestTarget(threadId, credentialType),
+			runNodeRequests: async (work) => await this.turnOverrides.runNodeRequests(threadId, work),
 			configEvalsEnabled,
 			setupPanelVariant,
 			mcpConnectionsAvailable,
@@ -373,8 +371,9 @@ export class AssistantTurnEnvironmentFactory {
 			instanceContextEnabled,
 			conversationHistory,
 			folderExplorationEnabled,
+			nodeVersionChangesEnabled,
+			nodeVersionChangesShownInChat,
 			onboardingThread,
-			credentialDescriptionsEnabled,
 			assistantSkillsEnabled,
 			skillSourcesEnabled,
 			customMcpServersEnabled,
@@ -409,8 +408,8 @@ export class AssistantTurnEnvironmentFactory {
 		// Auto mode reviews an approval before its card shows. Manual mode keeps every card,
 		// and keeps a user's MCP settings as they are. In Auto, a user's MCP settings can only
 		// make the admin's stricter, so an admin's Ask first still reaches the review.
-		const approvalMode = this.approvalModeService.resolveMode(user, gates.approvalModesEnabled);
-		if (gates.approvalModesEnabled) context.approvalMode = approvalMode;
+		const approvalMode = this.approvalModeService.resolveMode(user);
+		context.approvalMode = approvalMode;
 		context.enforceAdminMcpPermissions = approvalMode === 'auto';
 		if (approvalMode === 'auto') {
 			context.approvalReviewer = this.approvalReviewerFactory.create({
@@ -486,6 +485,7 @@ export class AssistantTurnEnvironmentFactory {
 		const domainTracker = createDomainAccessTracker({
 			grantedKeys: sessionGrants,
 			persistGrant: grantSessionToolApproval,
+			trustedDomains: this.settingsService.getTrustedDomains(),
 		});
 		runtime.onDomainAccessTracker(domainTracker);
 		context.domainAccessTracker = domainTracker;
@@ -525,6 +525,7 @@ export class AssistantTurnEnvironmentFactory {
 		let runtimeWorkspace: Workspace | undefined;
 		let workspaceRoot: string | undefined;
 		let fallbackWorkspaceRoot: string | undefined;
+		let sandboxNetworkAccessDisabled = false;
 
 		if (sandboxStatus.workflowBuilderAvailable) {
 			const sandboxConfig = await this.instanceAiErrorReporter.withBoundary(
@@ -539,6 +540,7 @@ export class AssistantTurnEnvironmentFactory {
 				// accept paths under the Daytona root.
 				workspaceRoot = PORTABLE_WORKSPACE_ROOT;
 				fallbackWorkspaceRoot = DAYTONA_WORKSPACE_ROOT;
+				sandboxNetworkAccessDisabled = sandboxConfig.egress === 'none';
 
 				const scopeWorkspaceForAgent = async (
 					workspace: Workspace | undefined,
@@ -586,7 +588,7 @@ export class AssistantTurnEnvironmentFactory {
 		// remediation reasons, node error strings) — scrub at the boundary so a
 		// new call site can't leak by omission.
 		context.trackTelemetry = (eventName, properties) => {
-			this.telemetry.track(eventName, redactTelemetryProperties(properties));
+			this.telemetry.track(eventName, redactTelemetryProperties(properties, { redactDates: true }));
 		};
 		const orchestrationContext: OrchestrationContext = {
 			threadId,
@@ -605,7 +607,10 @@ export class AssistantTurnEnvironmentFactory {
 			eventBus: runtime.eventBus,
 			logger: this.logger,
 			trackTelemetry: (eventName, properties) => {
-				this.telemetry.track(eventName, redactTelemetryProperties(properties));
+				this.telemetry.track(
+					eventName,
+					redactTelemetryProperties(properties, { redactDates: true }),
+				);
 			},
 			// Aggregate on the instance-AI thread (not the `ia-builder:` session
 			// thread) so the credit service's per-thread display total and FE push
@@ -650,6 +655,7 @@ export class AssistantTurnEnvironmentFactory {
 			workflowTaskService: workflowTasks,
 			workspace: runtimeWorkspace,
 			workspaceRoot,
+			sandboxNetworkAccessDisabled,
 			nodeDefinitionDirs: nodeDefDirs.length > 0 ? nodeDefDirs : undefined,
 			domainContext: context,
 		};
@@ -700,6 +706,7 @@ export class AssistantTurnEnvironmentFactory {
 			nodeUsageEnabled,
 			skillScope,
 			preferencesNoteVariant,
+			unpublishedWorkflowsReminderEnabled, // Experiment cleanup (P-GROX-1813 unpublished workflows reminder)
 		};
 	}
 

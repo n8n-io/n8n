@@ -334,6 +334,7 @@ function getTokenEditor() {
 	if (!tokenEditor) return undefined;
 	return {
 		insertToken: tokenEditor.insertToken,
+		insertImages: tokenEditor.insertImages,
 		removeEmptyTrigger: tokenEditor.removeEmptyTrigger,
 		dismissTrigger: tokenEditor.dismissTrigger,
 		insertText: tokenEditor.insertText,
@@ -413,6 +414,8 @@ defineExpose({
 					:max-length="maxLength"
 					:trigger="tokens.trigger"
 					:icon="tokens.icon"
+					:images="tokens.images"
+					:images-only="tokens.imagesOnly"
 					:block-canvas-shortcuts="blockCanvasShortcuts"
 					:input-test-id="inputTestId"
 					:min-rows="effectiveLayout() === 'single-line' ? 1 : autosizeRows.minRows"
@@ -605,8 +608,15 @@ defineExpose({
 	gap: var(--spacing--2xs);
 }
 
+/* In a narrow composer the start controls wrap, so the send button stays visible. */
+.leftActions {
+	min-width: 0;
+	flex-wrap: wrap;
+}
+
 .rightActions {
 	margin-left: auto;
+	flex-shrink: 0;
 }
 
 // Common styles

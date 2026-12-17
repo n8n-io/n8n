@@ -1,0 +1,124 @@
+type: object
+properties:
+  id:
+    type: string
+    minLength: 1
+    maxLength: 36
+  name:
+    type: string
+  scope:
+    type: string
+    enum:
+      - instance
+      - projects
+  remote:
+    type: object
+    properties:
+      schemaVersion:
+        type: number
+        enum:
+          - 1
+      remoteUrl:
+        type: string
+        minLength: 1
+      repositoryPath:
+        type: string
+        description: The stored repository path of a Git host remote. URL-encode it before you use it as repositoryId to list branches. Requests do not accept it.
+    required:
+      - schemaVersion
+      - remoteUrl
+    additionalProperties: false
+  provider:
+    type: object
+    properties:
+      id:
+        type: string
+        minLength: 1
+        maxLength: 36
+      name:
+        type: string
+      type:
+        type: string
+        enum:
+          - git
+          - gitlab
+      authType:
+        type: string
+        enum:
+          - ssh-key
+          - token
+      createdAt:
+        type: string
+        format: date-time
+      updatedAt:
+        type: string
+        format: date-time
+    required:
+      - id
+      - name
+      - type
+      - authType
+      - createdAt
+      - updatedAt
+  projects:
+    type: array
+    items:
+      type: object
+      properties:
+        id:
+          type: string
+          minLength: 1
+          maxLength: 36
+        name:
+          type: string
+      required:
+        - id
+        - name
+    description: The linked team projects with their names, ordered by project ID. Always empty for scope instance.
+  createdAt:
+    type: string
+    format: date-time
+  updatedAt:
+    type: string
+    format: date-time
+  direction:
+    type: string
+    enum:
+      - apply
+  settings:
+    type: object
+    properties:
+      schemaVersion:
+        type: number
+        enum:
+          - 1
+      branchName:
+        type: string
+        minLength: 1
+        maxLength: 255
+    required:
+      - schemaVersion
+      - branchName
+    additionalProperties: false
+  checkout:
+    type: object
+    properties:
+      hasCheckout:
+        type: boolean
+      matchesEnvironment:
+        type: boolean
+    required:
+      - hasCheckout
+      - matchesEnvironment
+required:
+  - id
+  - name
+  - scope
+  - remote
+  - provider
+  - projects
+  - createdAt
+  - updatedAt
+  - direction
+  - settings
+  - checkout

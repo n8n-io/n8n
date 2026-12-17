@@ -6,7 +6,6 @@ import type {
 	INodeExecutionData,
 	INodeType,
 	INodeTypeDescription,
-	JsonObject,
 } from 'n8n-workflow';
 import {
 	NodeApiError,
@@ -21,15 +20,18 @@ import { URLSearchParams } from 'url';
 import { parseString } from 'xml2js';
 
 import {
+	ITEM_PROPFIND_BODY,
 	nextCloudApiRequest,
 	nextCloudCredentialType,
 	nextCloudRootUrl,
+	ocsError,
 	parseFolderList,
 	webDavPath,
 	type NextCloudEndpointMode,
 } from './GenericFunctions';
 import { wrapData } from '../../utils/utilities';
 import * as createFromText from './actions/file/createFromText.operation';
+import * as update from './actions/file/update.operation';
 import * as search from './actions/folder/search.operation';
 
 export class NextCloud implements INodeType {
@@ -156,6 +158,12 @@ export class NextCloud implements INodeType {
 						value: 'share',
 						description: 'Share a file',
 						action: 'Share a file',
+					},
+					{
+						name: 'Update',
+						value: 'update',
+						description: "Replace a file's content or rename it",
+						action: 'Update a file',
 					},
 					{
 						name: 'Upload',
@@ -403,6 +411,11 @@ export class NextCloud implements INodeType {
 			//         file:createFromText
 			// ----------------------------------
 			...createFromText.description,
+
+			// ----------------------------------
+			//         file:update
+			// ----------------------------------
+			...update.description,
 
 			// ----------------------------------
 			//         file:upload
@@ -951,6 +964,16 @@ export class NextCloud implements INodeType {
 					continue;
 				}
 
+				if (resource === 'file' && operation === 'update') {
+					returnData.push(
+						...this.helpers.constructExecutionMetaData(
+							wrapData(await update.execute.call(this, i)),
+							{ itemData: { item: i } },
+						),
+					);
+					continue;
+				}
+
 				if (resource === 'folder' && operation === 'search') {
 					returnData.push(
 						...this.helpers.constructExecutionMetaData(
@@ -1001,6 +1024,12 @@ export class NextCloud implements INodeType {
 
 						requestMethod = 'PROPFIND';
 						endpoint = webDavPath(this.getNodeParameter('path', i) as string);
+						if (nodeVersion >= 1.2) {
+							// Without a body Nextcloud returns its default props, which never include oc:fileid
+							body = ITEM_PROPFIND_BODY;
+							headers['Content-Type'] = 'application/xml';
+							headers.Depth = '1';
+						}
 					}
 				}
 
@@ -1346,13 +1375,7 @@ export class NextCloud implements INodeType {
 									}
 
 									if (data.ocs.meta.status !== 'ok') {
-										return reject(
-											new NodeApiError(
-												this.getNode(),
-												(data.ocs.meta.message as JsonObject) ||
-													(data.ocs.meta.status as JsonObject),
-											),
-										);
+										return reject(ocsError(this.getNode(), data.ocs.meta));
 									}
 
 									if (!data?.ocs?.data || typeof data.ocs.data !== 'object') {
@@ -1388,12 +1411,7 @@ export class NextCloud implements INodeType {
 									}
 
 									if (data.ocs.meta.status !== 'ok') {
-										return reject(
-											new NodeApiError(
-												this.getNode(),
-												(data.ocs.meta.message || data.ocs.meta.status) as JsonObject,
-											),
-										);
+										return reject(ocsError(this.getNode(), data.ocs.meta));
 									}
 
 									if (operation === 'delete' || operation === 'update') {
@@ -1426,16 +1444,10 @@ export class NextCloud implements INodeType {
 									}
 
 									if (data.ocs.meta.status !== 'ok') {
-										return reject(
-											new NodeApiError(this.getNode(), data.ocs.meta.message as JsonObject),
-										);
+										return reject(ocsError(this.getNode(), data.ocs.meta));
 									}
 
-									if (typeof data.ocs.data.users.element === 'string') {
-										resolve([data.ocs.data.users.element] as IDataObject[]);
-									} else {
-										resolve(data.ocs.data.users.element as IDataObject[]);
-									}
+									resolve([data.ocs.data.users.element ?? []].flat() as IDataObject[]);
 								},
 							);
 						});

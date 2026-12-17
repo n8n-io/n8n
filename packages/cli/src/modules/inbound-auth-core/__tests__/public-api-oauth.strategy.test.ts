@@ -1,5 +1,5 @@
 import type { Logger } from '@n8n/backend-common';
-import { JwtService } from '@n8n/backend-services';
+import { JwtService, type EventService } from '@n8n/backend-services';
 import type { AuthenticatedRequest, User, UserRepository } from '@n8n/db';
 import type { AuthenticationPipeline, AuthenticationService } from '@n8n/inbound-auth';
 import { getApiKeyScopesForRole, type Scope, type SecurityContext } from '@n8n/permissions';
@@ -66,7 +66,12 @@ beforeEach(() => {
 	});
 	strategy = new PublicApiOAuthStrategy(
 		resource,
-		new InboundResourceAdmission(pipeline, authenticationService, mock<Logger>()),
+		new InboundResourceAdmission(
+			pipeline,
+			authenticationService,
+			mock<Logger>(),
+			mock<EventService>(),
+		),
 		jwtService,
 		userRepository,
 	);
@@ -191,7 +196,7 @@ describe('PublicApiOAuthStrategy', () => {
 
 				expect(await strategy.authenticate(req)).toEqual({
 					outcome: 'rejected',
-					challenge: 'Bearer, error="invalid_token", error_description="unknown-issuer"',
+					challenge: 'Bearer error="invalid_token", error_description="unknown-issuer"',
 				});
 			});
 		});

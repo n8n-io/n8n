@@ -11,6 +11,19 @@ patterns as the interface develops.
 - Put all user-facing text in i18n.
 - Test responsive layouts at 375 by 667 pixels and in light and dark themes.
 
+## Settings copy
+
+- Start labels for behavior and permission settings with a verb. Describe what
+  the agent does or allows: `Reply only when @mentioned`, `Require approval`,
+  or `Allow messages from`.
+- For a switch, describe what happens when it is on. For a selector, read the
+  label with its default and its options: `Allow messages from` works with
+  `Anyone`, a Slack user, or a Slack channel.
+- Use a short name for a plain field, such as `Credential`. Use a question only
+  when it makes a choice clearer, as in `Where can this skill be added?`.
+- Keep helper text short. Explain scope, a consequence, or an exception. Do not
+  repeat the label. Use the same term for the same concept across Agent surfaces.
+
 ## Breadcrumbs
 
 Show the project icon before the project name in Agent builder and session
@@ -139,8 +152,11 @@ The Build/Test experiment variants use one chat area in the standalone Agents UI
 Keep the full Assistant and its Agent artifacts unchanged. Users outside the experiments keep the
 current layout. Keep each chat mounted when the mode changes. Preserve each
 draft, session, and active response.
-Put the grouped Build/Test selector first in the composer toolbar. Use wrench
-and flask icons. Show a purple active state in both themes. Stop the discovery
+Put the grouped Build/Test selector in its own row, directly above the composer.
+Do not put it in the composer toolbar: the send button must fit in a 320-pixel
+chat. Show the scroll-to-bottom button on the same line, centered. In a narrow
+chat, move the button right only as far as it must to clear the selector. Use
+wrench and flask icons. Show a purple active state in both themes. Stop the discovery
 pulse after the first message. Disable the pulse for reduced motion.
 
 In the wide variants, start chat at 65% and configuration at 35% of the
@@ -154,8 +170,8 @@ Do not cap configuration at a fixed maximum width. Below 680 pixels of available
 workspace, fill the viewport with one panel at a time, above the sidebar. Measure
 the original workspace to keep this layout stable when the sidebar is open.
 Close either chat to show the full-width configuration. Use Chat to reopen the
-selected mode. Keep both panels mounted. Keep the mode selector and composer
-actions inside the input at narrow widths. Show the same preview disclaimer
+selected mode. Keep both panels mounted. Keep the mode selector row and the
+composer actions inside the chat panel at narrow widths. Show the same preview disclaimer
 below both composers, including empty chats. Use the same footer spacing.
 
 Keep both composers at the same fixed height. Put the placeholder and prompt text
@@ -221,6 +237,10 @@ can update the Agent. Confirm session deletion and return to the session list.
 Disable session actions until the current session loads. Disable export and
 delete while their request runs.
 
+Show `Fix with Assistant` below execution errors and expanded capability error
+callouts when the user can edit the Agent and Assistant setup is complete.
+Open the Agent builder with the session in the Assistant composer.
+
 ## Fix with Assistant
 
 In the standalone Agents UI, open or reuse the Assistant in the left panel.
@@ -249,13 +269,25 @@ Use `AgentItemContextMenu` for removable configuration chips. It wraps the
 Design System context menu and shows one destructive `Remove` action.
 Keep normal-click editing and existing modal removal controls.
 
+Collection and skill chips on the agent page, and file chips on the collection
+page, use `AgentRemovableChip` instead of a context menu. It shows a round,
+solid `x` button on the top-right corner of the chip on hover and keyboard
+focus, and always on touch screens. The `x` removes a collection or a skill at once. On a file chip, the
+`x` deletes the file and opens the file deletion confirmation first. The `x` is
+not shown under edit locks and read-only access. A reader can still open the
+item.
+
 In the standalone Agent Builder, put `Activate` or `Deactivate` before `Remove`
-for tools, workflow references, skills, sub-agents, and schedules. Use `play` for
+for tools, workflow references, sub-agents, and schedules. Use `play` for
 `Activate`, `timer` for `Deactivate`, and `trash-2` for `Remove`.
 Put `Remove` in a separate group below a divider.
 Keep these actions out of inline Agent editors and channel,
 MCP, vector store, and memory menus. Schedules use this menu instead of a modal
 switch. Activation edits the draft and takes effect in production after publish.
+
+Schedules also show `Test now` with the `flask-conical` icon before
+`Activate` or `Deactivate`. When `Test now` is disabled, show an `info` icon on
+the item with the same tooltip as the Test button beside the Agent title.
 
 Keep deactivated items editable and removable. Use the same reduced opacity as
 a disabled Design System button. Apply it to the whole chip in both themes.
@@ -300,10 +332,36 @@ found, no supported trigger, not published) show behind a warning icon instead.
 
 Only project skills can use workflows. In an instance skill, the add workflow
 button stays visible but is disabled, with the note `Workflows can be added
-only to project scoped skills.` Typing `@` does not open the workflow list. When a saved
+only to skills in a project.` Typing `@` does not open the workflow list. When a saved
 project skill mentions workflows, the scope menu disables the other scopes,
 with a note that tells the user to remove the workflows first. The saved scope
 stays enabled.
+
+## Schedule tests
+
+Put an icon-only ghost `flask-conical` button after each schedule chip. Use
+`flask-conical` for every test action, so `play` only means `Activate`. The
+button's tooltip is `Test in Preview`. The button, `Test now` in the chip menu,
+and `Preview` in the schedule modal start a new Preview session. The first
+message is the objective, in the format of a scheduled run. A test always uses
+the saved schedule: `Preview` in the schedule modal ignores unsaved edits. A new
+schedule that is not saved yet has no task to test, so its `Preview` is disabled
+with the tooltip `Save the schedule to test it`. Disable these actions when the Test button
+beside the Agent title is disabled, and show the same tooltip. Deactivated
+schedules stay testable.
+
+A schedule test runs once, like the scheduled run. Lock the composer of its
+session, and show the notice `Schedule test: runs once, like the real schedule.`
+above it. Do not show a disabled field without an explanation. The notice has
+two actions. `Run again` starts a new test of the same schedule with its saved
+objective. Disable `Run again` when the Test button beside the Agent title is
+disabled, and show the same tooltip with its validation problems. Keep the
+disabled button focusable, so keyboard users reach the tooltip. `Chat with the agent` starts a
+new, normal Preview session. Do not offer Retry after a failed test, because a
+retry is a follow-up message. `Run again` repeats the test. Keep Stop
+available while the test runs. Keep inline approval cards. The server marks the
+session as a schedule test and refuses new messages, so the lock stays after a
+reload and when the user opens the session from Preview history.
 
 ## Modal patterns
 
@@ -344,6 +402,17 @@ Put reply controls in Conversations and approval controls in Agent permissions. 
 the credential selector outside these groups. Use inset dividers between rows.
 Keep each control on the right and its full description on the left. Keep the
 approval action selector inside its setting row.
+For Slack chat access, use one full-width field below the label and description.
+Use the same medium, filterable `N8nSelect` as the approval action selector.
+Show `Anyone` only as the placeholder. Load the first page when the picker opens.
+For chat access and approvals, list only channels the connected Slack bot has joined.
+Keep loaded channels and users in memory until the user leaves Agents or reloads.
+Filter loaded results as the user types. Offer Load more when unread pages remain,
+even when the loaded pages have no matches. Show selections as removable pills.
+Keep it open when users select a result. Return to `Anyone` when the user removes
+the last pill. Show Slack rate limits separately from access errors.
+Keep Retry visible below the results. Use full-width dividers between permission
+rows, but not between the picker and its pills.
 When channel approval is on, show a full-width action picker directly below
 Actions that need approval. Do not show a mode picker or helper text for this
 field. Show saved approval for all actions as a selection of every action.
@@ -411,6 +480,10 @@ Return to Guardrails after a guardrail edit. Keep MCP configuration on one page.
 Do not add top padding or a top margin to a modal's first content wrapper. The
 shell supplies that space. Use the flush body only for a full-bleed workspace.
 The workspace must then own all of its edge spacing.
+Use `body-tone="subtle"` for read-only text, such as the knowledge file
+viewer. It colors the body and removes the footer divider. Put notices about
+the whole body in the `headerNotice` slot, so they stay in view. The tone
+colors the notices too.
 Keep the shell's bottom body padding when a footer is present. Leave
 `--spacing--md` between the last form control and the footer divider, including
 after scrolling to the end. Do not add this space again in individual forms.
@@ -487,6 +560,11 @@ under category headings. Hide the category tabs until the search is cleared.
 Keep the outer modal body fixed on picker steps. Show a list scrollbar only
 when the list content overflows. Do not show a scrollbar for an empty state.
 
+A workflow dropdown, such as the guardrail Check workflow field, offers
+`Create workflow` as a footer action when the user can create workflows. It
+creates the same sample workflow as the tool picker, selects it, and opens it in
+a new tab.
+
 In the Channels picker, show a short description under each channel name. It
 says what the channel does and what setup needs. Use small, muted text.
 
@@ -502,14 +580,15 @@ a direct pill edit. Save, Cancel, and Close exit the complete flow.
 
 ### Exceptions
 
-| Case                      | Exception                                                                                                                                                                                                      |
-| ------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Skills                    | Use `fit` with a 52rem content width. Keep it narrower than `full`. Use the flush Agent body so the file workspace does not get double padding. Keep the file navigation and editor inside the scrolling body. |
-| Dangerous confirmation    | Keep its explicit Cancel and primary actions. Examples are Agent, file, and session deletion; unpublish; revert; eval regeneration; LangSmith export; and managed Slack app removal.                           |
-| Channel removal           | Use `AgentChannelRemoveConfirmation`. It stacks over the channel modal and matches the Agent confirmation. Slack adds its app deletion choice in the slot.                                                     |
-| Small utility dialog      | Keep an appropriate small size. Use Cancel and one bottom-right primary action. JSON import and Agent duplication use this rule.                                                                               |
-| Channel platform setup    | A platform-owned setup action can stay in the inline modal content. The Agent shell still owns navigation and dismissal.                                                                                       |
-| Memory                    | Do not migrate Memory into this pattern in this change.                                                                                                                                                        |
+| Case                   | Exception                                                                                                                                                                                                      |
+| ---------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Skills                 | Use `fit` with a 52rem content width. Keep it narrower than `full`. Use the flush Agent body so the file workspace does not get double padding. Keep the file navigation and editor inside the scrolling body. |
+| Dangerous confirmation | Keep its explicit Cancel and primary actions. Examples are Agent, file, and session deletion; unpublish; revert; eval regeneration; LangSmith export; and managed Slack app removal.                           |
+| Channel removal        | Use `AgentChannelRemoveConfirmation`. It stacks over the channel modal and matches the Agent confirmation. Slack adds its app deletion choice in the slot.                                                     |
+| Knowledge file viewer  | A file is deleted, not removed: its one collection or agent loses it. Use a ghost `Delete file` with `trash-2` in the danger text color, and no Cancel. It opens the file deletion confirmation.               |
+| Small utility dialog   | Keep an appropriate small size. Use Cancel and one bottom-right primary action. JSON import and Agent duplication use this rule.                                                                               |
+| Channel platform setup | A platform-owned setup action can stay in the inline modal content. The Agent shell still owns navigation and dismissal.                                                                                       |
+| Memory                 | Do not migrate Memory into this pattern in this change.                                                                                                                                                        |
 
 When the skills module is on, `Add skill` starts with the `Skills` picker. The
 picker shows only skills that the Agent can use: skills of its project and
@@ -558,9 +637,15 @@ and returns to the upload screen.
 Existing skills open in the editor. Keep the body field order: When to use this
 skill, What the skill does, and Allowed tools. Use `Save skill` to confirm.
 
-Show the selected scope in the skill header. The Change scope menu lists only
-other scopes. After a new selection, keep the previous scope available so the
+Show the selected location in the skill header. A new skill picks its location
+in the `Change location` menu of the header. The menu lists only the other
+locations. After a new selection, keep the previous location available so the
 user can undo the selection before they save.
+
+A saved skill does not use that menu. It shows `Move`, which opens the move
+dialog, the same dialog that moves a workflow. The move applies at once and
+sends only the new location, so empty or invalid fields do not block it. The
+editor stays open, and the user's unsaved edits stay unsaved.
 
 ### Review checklist
 
@@ -648,6 +733,25 @@ The acknowledgement uses the normal message queue. Disable tools and steering
 for this reply. Composer Stop controls only the current response, including
 the acknowledgement. Discard older queued input when Stop starts. Process later
 messages after the acknowledgement. Restart completion is best effort.
+
+## Safe testing empty state
+
+Use `AgentTestRunEmptyState` in the Preview dock and the standalone Preview
+page when safe testing is on. Keep the free space above and put the content by
+the composer. Do not show a centred hero: users read centred text as a
+description of the Agent.
+
+Show a small `Test your agent safely` box first. Its text depends on the
+simulation backend that the test-run tools route reports: the Gym uses a test
+copy of the apps, the LLM mock makes up the replies, and with no simulator the
+app calls are blocked. When the server does not report a backend, do not name
+one. Below the box, show `Try a scenario or write your own` and up to
+four scenario cards. Generate the scenarios when the empty state opens. Cache
+them for each saved Agent version. A click on a card sends its prompt through
+the host send, so the composer draft stays. Focus moves to the composer. Show
+a channel scenario's source, for example `#support`, as a small tag above the
+prompt. Show the generic starter chips only when the Agent cannot generate
+scenarios or generation fails.
 
 ## Extend this document
 
@@ -801,3 +905,10 @@ Flush pending editor changes before opening the publish dialog. Keep the selecte
 saved version fixed while the dialog is open. Later edits remain in the draft.
 Editing version details does not create another saved version. Restoring a version
 creates a new draft without copying the version name or description.
+
+## Workflow links beside selectors
+
+Whenever a control selects or references a workflow, place a ghost `N8nIconButton`
+with the `external-link` icon (`size="small"`) directly beside the selector to
+open that workflow in a new tab. Hide the button when no workflow is selected.
+Use `agents.toolConfig.workflow.target.open` for its `title` and `aria-label`.

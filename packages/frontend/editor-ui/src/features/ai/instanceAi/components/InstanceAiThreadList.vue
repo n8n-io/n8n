@@ -1,5 +1,5 @@
 <script lang="ts" setup>
-import { N8nButton, N8nText } from '@n8n/design-system';
+import { N8nButton, N8nIcon, N8nText } from '@n8n/design-system';
 import type { ActionDropdownItem, DropdownMenuItemProps } from '@n8n/design-system';
 import { useI18n } from '@n8n/i18n';
 import type { InstanceAiThreadSummary, SystemAgentThreadSummary } from '@n8n/api-types';
@@ -15,8 +15,9 @@ import { useToast } from '@n8n/composables/useToast';
 import ChatHistoryDropdown, {
 	type ChatHistoryItemData,
 } from '@/features/ai/shared/components/ChatHistoryDropdown.vue';
+import { useCanExecuteAnyAgent } from '@/features/agents/composables/useAgentPermissions';
+import { useAgentsN8nChatAvailable } from '@/features/agents/composables/useAgentsN8nChatAvailable';
 import { useAgentsN8nChatFlag } from '@/features/agents/composables/useAgentsN8nChatFlag';
-import { useAgentsInChat } from '@/features/agents/composables/useAgentsN8nChatVariantC';
 import RecentChatIcon from '@/features/agents/n8nChatPage/components/RecentChatIcon.vue';
 import { useAgentN8nChatThreadsStore } from '@/features/agents/n8nChatPage/n8nChatThreads.store';
 import { useMergedChatHistory } from '@/features/agents/n8nChatPage/useMergedChatHistory';
@@ -67,8 +68,9 @@ const i18n = useI18n();
 const router = useRouter();
 const route = useRoute();
 const toast = useToast();
-const isAgentsN8nChatFlag = useAgentsInChat();
+const isAgentsN8nChatAvailable = useAgentsN8nChatAvailable();
 const isChatFlagOn = useAgentsN8nChatFlag();
+const canExecuteAnyAgent = useCanExecuteAnyAgent();
 // An embedding host that scopes or disables navigation has no route for an agent
 // thread to land on — show only the Assistant threads it asked for, same as before
 // n8n Chat threads existed.
@@ -76,16 +78,18 @@ const isScoped = computed(() => Boolean(props.filter) || !props.navigate);
 const agentThreadsStore = useAgentN8nChatThreadsStore();
 const assistantAgentThreadsStore = useAssistantAgentThreadsStore();
 const instanceAiSettingsStore = useInstanceAiSettingsStore();
-const showChatIcons = computed(() => isAgentsN8nChatFlag.value && !isScoped.value);
+const showChatIcons = computed(() => isAgentsN8nChatAvailable.value && !isScoped.value);
 // Variant C keeps the row icons (the Assistant glyph) but no agent threads.
-const showLeadingIcons = computed(() => isChatFlagOn.value && !isScoped.value);
+const showLeadingIcons = computed(
+	() => isChatFlagOn.value && canExecuteAnyAgent.value && !isScoped.value,
+);
 // Falls back to the route param when omitted (the page's own use).
 const activeThreadId = computed(
 	() =>
 		props.activeThreadId ??
 		(typeof route.params.threadId === 'string' ? route.params.threadId : undefined),
 );
-// With n8n Chat on, the dropdown shows the same few recent chats as the sidebar; "View all"
+// When n8n Chat is available, the dropdown shows the same few recent chats as the sidebar; "View all"
 // leads to the full, paged list. Reads the store directly, rather than the `history` below:
 // `useMergedChatHistory`'s `enabled` option needs this to be built before it hands `history`
 // back.
@@ -149,6 +153,8 @@ const threadActions: Array<ActionDropdownItem<'rename' | 'delete'>> = [
 
 const agentActions = agentThreadActions(i18n);
 
+const RETRY_ITEM_ID = '__retry__';
+const VIEW_ALL_ITEM_ID = '__view-all__';
 const AGENT_ITEM_ID_PREFIX = 'agent:';
 const ASSISTANT_AGENT_ITEM_ID_PREFIX = 'assistant-agent:';
 
@@ -241,6 +247,30 @@ const menuItems = computed<Array<DropdownMenuItemProps<string, ChatHistoryItemDa
 		};
 	}),
 );
+
+const trailingItems = computed<Array<DropdownMenuItemProps<string, ChatHistoryItemData>>>(() => {
+	if (scopedItems.value.length === 0) return [];
+	const items: Array<DropdownMenuItemProps<string, ChatHistoryItemData>> = [];
+	if (error.value && !isLoading.value) {
+		items.push({
+			id: RETRY_ITEM_ID,
+			label: i18n.baseText('generic.retry'),
+			testId: 'instance-ai-thread-list-retry',
+			keepOpen: true,
+			divided: true,
+		});
+	}
+	if (props.navigate) {
+		items.push({
+			id: VIEW_ALL_ITEM_ID,
+			label: i18n.baseText('instanceAi.threads.viewAll'),
+			icon: { type: 'icon', value: 'list' },
+			testId: 'instance-ai-view-all-threads',
+			divided: true,
+		});
+	}
+	return items;
+});
 
 const itemsById = computed(
 	() => new Map(scopedItems.value.map((item) => [itemRowId(item), item] as const)),
@@ -403,6 +433,14 @@ function handleThreadSelect(threadId: string) {
 }
 
 function handleMenuSelect(itemId: string) {
+	if (itemId === RETRY_ITEM_ID) {
+		loadMore();
+		return;
+	}
+	if (itemId === VIEW_ALL_ITEM_ID) {
+		openAllThreads();
+		return;
+	}
 	if (props.disabled) return;
 	if (!isPrefixedRowId(itemId)) {
 		handleThreadSelect(itemId);
@@ -455,6 +493,7 @@ function handleThreadAction(action: string, itemId: string) {
 		ref="historyDropdownRef"
 		:model-value="menuOpen"
 		:items="menuItems"
+		:trailing-items="trailingItems"
 		:loading="isLoading && scopedItems.length === 0"
 		:max-height="props.maxHeight"
 		:search-placeholder="i18n.baseText('instanceAi.threads.searchPlaceholder')"
@@ -475,7 +514,18 @@ function handleThreadAction(action: string, itemId: string) {
 		</template>
 
 		<template v-if="showLeadingIcons" #item-leading="{ item, ui }">
-			<RecentChatIcon :class="ui.class" :item="itemsById.get(item.id)" />
+			<RecentChatIcon
+				v-if="itemsById.has(item.id)"
+				:class="ui.class"
+				:item="itemsById.get(item.id)"
+			/>
+			<N8nIcon
+				v-else-if="item.icon?.type === 'icon'"
+				:class="ui.class"
+				:icon="item.icon.value"
+				color="text-light"
+				size="large"
+			/>
 		</template>
 
 		<template #loading>
@@ -541,31 +591,18 @@ function handleThreadAction(action: string, itemId: string) {
 			/>
 		</template>
 
-		<template #footer>
-			<div v-if="scopedItems.length > 0 && (isLoading || error || navigate)" :class="$style.footer">
-				<div v-if="scopedItems.length > 0 && isLoading" :class="$style.status" role="status">
+		<template v-if="scopedItems.length > 0 && (isLoading || error)" #footer>
+			<div :class="$style.footer">
+				<div v-if="isLoading" :class="$style.status" role="status">
 					<N8nText size="small" color="text-light">
 						{{ i18n.baseText('instanceAi.threads.loading') }}
 					</N8nText>
 				</div>
-				<div v-else-if="scopedItems.length > 0 && error" :class="$style.status" role="alert">
+				<div v-else :class="$style.status" role="alert">
 					<N8nText size="small" color="text-light">
 						{{ i18n.baseText('instanceAi.threads.loadError') }}
 					</N8nText>
-					<N8nButton variant="ghost" size="xsmall" @click="loadMore">
-						{{ i18n.baseText('generic.retry') }}
-					</N8nButton>
 				</div>
-				<N8nButton
-					v-if="navigate"
-					variant="ghost"
-					icon="list"
-					data-test-id="instance-ai-view-all-threads"
-					:class="$style.viewAll"
-					@click="openAllThreads"
-				>
-					{{ i18n.baseText('instanceAi.threads.viewAll') }}
-				</N8nButton>
 			</div>
 		</template>
 	</ChatHistoryDropdown>
@@ -618,11 +655,5 @@ function handleThreadAction(action: string, itemId: string) {
 
 .footer .status {
 	flex: 1;
-}
-
-.viewAll {
-	flex: 1;
-	width: 100%;
-	justify-content: flex-start;
 }
 </style>

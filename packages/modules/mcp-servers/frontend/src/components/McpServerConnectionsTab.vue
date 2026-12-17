@@ -283,7 +283,7 @@ const removeDescription = computed(() => {
 								:aria-describedby="!canShare ? shareDisabledReasonId : undefined"
 								data-test-id="mcp-server-connections-share"
 								data-attr="mcp-server-connections-share"
-								@click="copyShareLink(server)"
+								@click="copyShareLink(server, 'connections_tab')"
 							/>
 						</N8nTooltip>
 					</div>

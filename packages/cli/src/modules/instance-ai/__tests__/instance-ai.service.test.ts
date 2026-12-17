@@ -17,9 +17,6 @@ vi.mock('@n8n/instance-ai', async () => {
 		resolvePromptProfile: profiles.resolvePromptProfile,
 		MAX_STEPS: profiles.MAX_STEPS,
 		createThreadApprovalContext: profiles.createThreadApprovalContext,
-		assertInstanceAiPromptVersion: profiles.assertInstanceAiPromptVersion,
-		CONCISE_PROMPT_VERSION: profiles.CONCISE_PROMPT_VERSION,
-		SELF_HEALING_PROFILE_VERSION: profiles.SELF_HEALING_PROFILE_VERSION,
 		RunStateRegistry: profiles.RunStateRegistry,
 		describePromptProfile: profiles.describePromptProfile,
 		setTracePromptVersion: vi.fn(),
@@ -241,6 +238,7 @@ vi.mock('@/permissions.ee/check-access', () => ({
 
 import {
 	createRuntimeSkillSource,
+	OutputLimitReachedError,
 	type ScopedMemoryTaskEvent,
 	type SerializableAgentState,
 } from '@n8n/agents';
@@ -283,7 +281,6 @@ import {
 	type TraceStatus,
 	type WorkflowVerificationObligation,
 } from '@n8n/instance-ai';
-import { createDeferredPromise } from '@n8n/utils/promise/deferred-promise';
 import type { ErrorReporter } from 'n8n-core';
 import type { Mock, MockedFunction } from 'vitest';
 import { mock } from 'vitest-mock-extended';
@@ -299,18 +296,10 @@ import {
 } from '../instance-ai-terminal-outcome.service';
 import { INSTANCE_AI_RUN_TIMEOUT_REASON } from '../liveness/instance-ai-liveness.service';
 import { InstanceAiRunLimitError } from '../instance-ai-run-limit.error';
-import { InstanceAiSettingsService } from '../instance-ai-settings.service';
 import { InstanceAiSkillsService } from '../instance-ai-skills.service';
 import { InstanceAiService } from '../instance-ai.service';
 import { buildRunStoppedMessage } from '../internal-messages';
 import { InstanceAiSandboxService } from '../sandbox';
-import type {
-	SelfHealingAgentService,
-	SelfHealingRunInput,
-	SelfHealingRunOptions,
-	SelfHealingRunResult,
-} from '../self-healing/self-healing-agent.service';
-import type { InstanceAiTracingService } from '../tracing/instance-ai-tracing.service';
 import { RunStateRegistry } from '@n8n/instance-ai';
 import { AssistantTurnEnvironmentFactory } from '../turn-setup/assistant-turn-environment.factory';
 import { AssistantTurnInputBuilder } from '../turn-setup/assistant-turn-input.builder';
@@ -453,12 +442,6 @@ function queuedMemoryTaskEvent(): ScopedMemoryTaskEvent {
 }
 
 const fakeUser = { id: 'user-1' } as User;
-
-/** The settings of a Cloud instance below the Enterprise plan, which sends reply and error text. */
-const telemetryContentSettings = (canSendContent = true) => ({
-	canSendContentInTelemetry: () => canSendContent,
-	telemetryContent: InstanceAiSettingsService.prototype.telemetryContent,
-});
 
 const TURN_ENVIRONMENT_FIELDS = [
 	'logger',
@@ -702,7 +685,7 @@ type TerminalGuardOrderServiceInternals = {
 	) => Promise<void>;
 	trackInFlightExecution: (
 		promise: Promise<unknown>,
-		context?: { threadId: string; runId: string },
+		context: { threadId: string; runId: string },
 	) => void;
 	processResumedStream: (
 		agent: unknown,
@@ -735,10 +718,7 @@ function createTerminalGuardOrderService(): TerminalGuardOrderServiceInternals {
 	const service = Object.create(
 		InstanceAiService.prototype,
 	) as unknown as TerminalGuardOrderServiceInternals;
-	Object.assign(service, {
-		agentFactory: { disconnectMcpClients: vi.fn(async () => {}) },
-		settingsService: telemetryContentSettings(),
-	});
+	Object.assign(service, { agentFactory: { disconnectMcpClients: vi.fn(async () => {}) } });
 	service.runState = {
 		setPromptVersion: vi.fn(),
 		setSetupPanelEnabled: vi.fn(),
@@ -858,7 +838,7 @@ function stubInitialRunSurface(
 		buildOrchestratorAgentStreamOptions: vi.fn(() => ({})),
 		cloudBrowserTaskService: stubCloudBrowserTaskService(),
 		// Off by default, so the end of a run never reaches the cloud browser.
-		settingsService: { ...telemetryContentSettings(), isCloudBrowserEnabled: () => false },
+		settingsService: { isCloudBrowserEnabled: () => false },
 		cloudBrowserService: { isAvailable: async () => false },
 		domainAccessTrackersByThread: new Map(),
 	});
@@ -943,6 +923,7 @@ describe('InstanceAiService — runtime workspace setup', () => {
 				getAdminSettings: Mock;
 				getSandboxStatus: Mock;
 				getPermissions: Mock;
+				getTrustedDomains: Mock;
 			};
 			aiService: { isProxyEnabled: Mock };
 			adapterService: {
@@ -1008,6 +989,7 @@ describe('InstanceAiService — runtime workspace setup', () => {
 				unavailableReason: null,
 			})),
 			getPermissions: vi.fn(() => ({})),
+			getTrustedDomains: vi.fn(() => new Set<string>()),
 		};
 		service.aiService = { isProxyEnabled: vi.fn(() => false) };
 		service.adapterService = {
@@ -1075,7 +1057,11 @@ describe('InstanceAiService — runtime workspace setup', () => {
 		service.browserSessionService = { findMcpServer: vi.fn(() => undefined) };
 		service.threadGrantRepo = { findKeys: vi.fn(async () => new Set<string>()) };
 		service.sandboxService = new InstanceAiSandboxService({
-			config: { sandboxEnabled: true, sandboxProvider: 'daytona' } as InstanceAiConfig,
+			config: {
+				sandboxEnabled: true,
+				sandboxEgressEnabled: true,
+				sandboxProvider: 'daytona',
+			} as InstanceAiConfig,
 			logger: { debug: vi.fn(), info: vi.fn(), warn: vi.fn(), error: vi.fn() },
 			errorReporter: { error: vi.fn() } as unknown as ErrorReporter,
 			runState: {
@@ -1262,16 +1248,13 @@ describe('InstanceAiService — runtime workspace setup', () => {
 		expect(setupSandboxWorkspace).not.toHaveBeenCalled();
 	});
 
-	// [assistant skills flag, pinned version, concise flag, expected profile]
+	// [assistant skills flag, pinned version, expected profile]
 	it.each([
-		[false, undefined, false, 'default@1'],
-		[true, 'concise@1', false, 'concise@1'],
-		[true, 'retired@1', false, 'default@1'],
-		// Any pin beats the concise flag.
-		[false, undefined, true, 'concise@1'],
-		[false, 'default@1', true, 'default@1'],
-	] as const)('selects profile (%s, %s, %s) as %s', async (...row) => {
-		const [enabled, version, concise, profile] = row;
+		[false, undefined, 'default@1'],
+		[true, 'default@1', 'default@1'],
+		[true, 'retired@1', 'default@1'],
+	] as const)('selects profile (%s, %s) as %s', async (...row) => {
+		const [enabled, version, profile] = row;
 		const service = Object.create(InstanceAiService.prototype) as unknown as {
 			createExecutionEnvironment: (
 				user: User,
@@ -1297,6 +1280,7 @@ describe('InstanceAiService — runtime workspace setup', () => {
 				getAdminSettings: Mock;
 				getSandboxStatus: Mock;
 				getPermissions: Mock;
+				getTrustedDomains: Mock;
 			};
 			aiService: { isProxyEnabled: Mock };
 			adapterService: {
@@ -1362,6 +1346,7 @@ describe('InstanceAiService — runtime workspace setup', () => {
 				unavailableReason: null,
 			})),
 			getPermissions: vi.fn(() => ({})),
+			getTrustedDomains: vi.fn(() => new Set<string>()),
 		};
 		service.aiService = { isProxyEnabled: vi.fn(() => false) };
 		service.adapterService = {
@@ -1371,7 +1356,6 @@ describe('InstanceAiService — runtime workspace setup', () => {
 				configEvalsEnabled: true,
 				conversationHistoryEnabled: false,
 				draftWorkflowPreviewEnabled: false,
-				conciseStyleEnabled: concise,
 				nodeUsageEnabled: false,
 				folderExplorationEnabled: true,
 				assistantSkillsEnabled: enabled,
@@ -1424,7 +1408,11 @@ describe('InstanceAiService — runtime workspace setup', () => {
 		service.browserSessionService = { findMcpServer: vi.fn(() => undefined) };
 		service.threadGrantRepo = { findKeys: vi.fn(async () => new Set<string>()) };
 		service.sandboxService = new InstanceAiSandboxService({
-			config: { sandboxEnabled: true, sandboxProvider: 'daytona' } as InstanceAiConfig,
+			config: {
+				sandboxEnabled: true,
+				sandboxEgressEnabled: true,
+				sandboxProvider: 'daytona',
+			} as InstanceAiConfig,
 			logger: { debug: vi.fn(), info: vi.fn(), warn: vi.fn(), error: vi.fn() },
 			errorReporter: { error: vi.fn() } as unknown as ErrorReporter,
 			runState: {
@@ -1627,333 +1615,7 @@ describe('InstanceAiService — memory task observer', () => {
 	});
 });
 
-describe('InstanceAiService — self-healing launcher', () => {
-	const input: SelfHealingRunInput = {
-		user: fakeUser,
-		baseline: mock({
-			backgroundUserId: fakeUser.id,
-			workflowId: 'workflow-1',
-			projectId: 'project-1',
-		}),
-		configurationId: 1,
-		includeSubWorkflows: false,
-		executionId: 'execution-1',
-	};
-	const lifecycle = {
-		threadId: 'persisted-thread',
-		runId: 'persisted-run',
-		onComplete: vi.fn(),
-	};
-
-	function createLauncher() {
-		return Object.assign(
-			Object.create(InstanceAiService.prototype) as {
-				startSelfHealingRun: InstanceAiService['startSelfHealingRun'];
-				shutdown: InstanceAiService['shutdown'];
-				stopRunsForQuotaExhaustion: (user: User) => void;
-			},
-			{
-				selfHealingAgent: {
-					assertEnabled: vi.fn(),
-					execute: vi.fn<SelfHealingAgentService['execute']>(),
-				},
-				runState: new RunStateRegistry<User>((user) => user.id),
-				finalizingSelfHealingRuns: new Set<string>(),
-				liveness: {
-					shutdown: vi.fn(),
-					clearThreadState: vi.fn(),
-					consumeRunTimeout: vi.fn(() => ({ timedOut: false })),
-				},
-				instanceAiConfig: { maxConcurrentRuns: 5, maxConcurrentRunsPerUser: 3 },
-				inFlightExecutions: new Set<Promise<unknown>>(),
-				logger: { debug: vi.fn(), warn: vi.fn() },
-				eventService: { emit: vi.fn() },
-				eventBus: { clear: vi.fn() },
-				eventLog: { flushAll: vi.fn(async () => {}) },
-				backgroundTasks: {
-					cancelAll: vi.fn(() => []),
-					cancelThread: vi.fn(() => []),
-					listRunningTasks: vi.fn(() => []),
-				},
-				cloudBrowserTaskService: stubCloudBrowserTaskService(),
-				cancelAwaitingApprovalPlan: vi.fn(),
-				suspendedThreads: { dropPendingConfirmationsForThread: vi.fn() },
-				gatewayService: { disconnectAll: vi.fn() },
-				agentFactory: { disconnectMcpClients: vi.fn(async () => {}) },
-				browserSessionService: { shutdown: vi.fn(async () => {}) },
-				domainAccessTrackersByThread: new Map(),
-				instanceAiErrorReporter: createInstanceAiErrorReporterMock(),
-				sandboxService: mock<InstanceAiSandboxService>(),
-				tracing: mock<InstanceAiTracingService>(),
-				publishRunFinish: vi.fn(),
-				emitRunMetrics: vi.fn(),
-				createExecutionEnvironment: vi.fn(),
-				executeRun: vi.fn(),
-				refineTitleIfNeeded: vi.fn(),
-			},
-		);
-	}
-
-	function completedRun(options: SelfHealingRunOptions): SelfHealingRunResult {
-		return {
-			threadId: options.threadId,
-			runId: options.runId,
-			status: 'completed',
-			usage: {
-				credits: null,
-				turns: null,
-				durationSeconds: null,
-			},
-		};
-	}
-
-	it('tracks setup through completion and releases the shared run registration', async () => {
-		const service = createLauncher();
-		const pending = createDeferredPromise<SelfHealingRunResult>();
-		service.selfHealingAgent.execute.mockReturnValue(pending.promise);
-
-		const run = service.startSelfHealingRun(input, lifecycle);
-		const options = service.selfHealingAgent.execute.mock.calls[0][1];
-		expect(service.runState.activeRunCountForUser(fakeUser.id)).toBe(1);
-		expect(service.inFlightExecutions.size).toBe(1);
-		expect(options.sandbox).toBe(service.sandboxService);
-		expect(options.tracing).toBe(service.tracing);
-		expect(options.signal).toBe(
-			service.runState.getActiveRun(options.threadId)?.abortController.signal,
-		);
-		expect(options.threadId).toBe(lifecycle.threadId);
-		expect(options.runId).toBe(lifecycle.runId);
-		expect(options.onComplete).toBe(lifecycle.onComplete);
-
-		const result = completedRun(options);
-		pending.resolve(result);
-		expect(await run).toBe(result);
-		expect(service.runState.activeRunCount()).toBe(0);
-		expect(service.inFlightExecutions.size).toBe(0);
-		expect(service.liveness.clearThreadState).toHaveBeenLastCalledWith(options.threadId);
-		expect(service.createExecutionEnvironment).not.toHaveBeenCalled();
-		expect(service.executeRun).not.toHaveBeenCalled();
-		expect(service.refineTitleIfNeeded).not.toHaveBeenCalled();
-	});
-
-	it('requests the proxy token with the self-healing billing user ID', async () => {
-		const createProxyRunConfig = vi.fn(async () => ({}));
-		const service = Object.assign(createLauncher(), {
-			turnEnvironment: { createProxyRunConfig },
-		});
-		service.selfHealingAgent.execute.mockImplementation(async (_input, options) => {
-			await options.createProxyRunConfig();
-			return completedRun(options);
-		});
-
-		await service.startSelfHealingRun(input, lifecycle);
-
-		expect(createProxyRunConfig).toHaveBeenCalledWith({ id: 'self_healing' });
-	});
-
-	it('applies concurrency admission before registering an internal run', async () => {
-		const service = createLauncher();
-		service.instanceAiConfig.maxConcurrentRunsPerUser = 1;
-		service.runState.startRun({ threadId: 'existing', user: fakeUser });
-
-		await expect(service.startSelfHealingRun(input, lifecycle)).rejects.toThrow(
-			InstanceAiRunLimitError,
-		);
-
-		expect(service.selfHealingAgent.execute).not.toHaveBeenCalled();
-		expect(service.runState.activeRunCount()).toBe(1);
-	});
-
-	it.each([false, true])('handles quota exhaustion with finalizing=%s', async (finalizing) => {
-		const service = createLauncher();
-		const pending = createDeferredPromise<SelfHealingRunResult>();
-		service.selfHealingAgent.execute.mockImplementation(async (_input, options) => {
-			if (finalizing) options.onFinalizing();
-			await pending.promise;
-			return {
-				...completedRun(options),
-				status: options.signal.aborted ? 'cancelled' : 'completed',
-			};
-		});
-		const run = service.startSelfHealingRun(input, lifecycle);
-		const options = service.selfHealingAgent.execute.mock.calls[0][1];
-		const other = service.runState.startRun({ threadId: 'other-chat', user: fakeUser });
-
-		service.stopRunsForQuotaExhaustion(fakeUser);
-
-		expect(options.signal.aborted).toBe(!finalizing);
-		expect(other.abortController.signal.aborted).toBe(true);
-		pending.resolve(completedRun(options));
-		expect((await run).status).toBe(finalizing ? 'completed' : 'cancelled');
-		expect(service.finalizingSelfHealingRuns.size).toBe(0);
-		expect(service.runState.getActiveRunId(options.threadId)).toBeUndefined();
-	});
-
-	it('checks the gate before registering a run', async () => {
-		const service = createLauncher();
-		service.selfHealingAgent.assertEnabled.mockImplementation(() => {
-			throw new Error('Unavailable');
-		});
-
-		await expect(service.startSelfHealingRun(input, lifecycle)).rejects.toThrow('Unavailable');
-
-		expect(service.runState.activeRunCount()).toBe(0);
-		expect(service.selfHealingAgent.execute).not.toHaveBeenCalled();
-	});
-
-	it('releases registration and shutdown tracking after a setup rejection', async () => {
-		const service = createLauncher();
-		service.selfHealingAgent.execute.mockRejectedValue(new Error('Storage unavailable'));
-
-		await expect(service.startSelfHealingRun(input, lifecycle)).rejects.toThrow(
-			'Storage unavailable',
-		);
-		await service.shutdown();
-
-		expect(service.runState.activeRunCount()).toBe(0);
-		expect(service.inFlightExecutions.size).toBe(0);
-	});
-
-	it.each([false, true])(
-		'lets shutdown abort with finalizing=%s and waits for cleanup',
-		async (finalizing) => {
-			const service = createLauncher();
-			const cleanup = createDeferredPromise<undefined>();
-			service.selfHealingAgent.execute.mockImplementation(async (_input, options) => {
-				if (finalizing) options.onFinalizing();
-				await new Promise<void>((resolve) =>
-					options.signal.addEventListener('abort', () => resolve(), { once: true }),
-				);
-				await cleanup.promise;
-				return { ...completedRun(options), status: 'cancelled', reason: options.getAbortReason() };
-			});
-			const run = service.startSelfHealingRun(input, lifecycle);
-			let shutDown = false;
-			const shutdown = service.shutdown().then(() => {
-				shutDown = true;
-			});
-			await new Promise<void>((resolve) => setImmediate(resolve));
-			expect(service.selfHealingAgent.execute.mock.calls[0][1].signal.aborted).toBe(true);
-			expect(shutDown).toBe(false);
-
-			cleanup.resolve(undefined);
-			expect(await run).toMatchObject({ status: 'cancelled', reason: 'service_shutdown' });
-			await shutdown;
-			expect(service.inFlightExecutions.size).toBe(0);
-		},
-	);
-
-	it('preserves finish reasons without starting chat title work', async () => {
-		const service = createLauncher();
-		service.selfHealingAgent.execute.mockImplementation(async (_input, options) => {
-			const result = { ...completedRun(options), finishReason: 'length' as const };
-			options.onFinish(result, 'model-1');
-			return result;
-		});
-
-		const result = await service.startSelfHealingRun(input, lifecycle);
-
-		expect(service.publishRunFinish).toHaveBeenCalledWith(
-			result.threadId,
-			result.runId,
-			'completed',
-			'length',
-			undefined,
-			fakeUser.id,
-			{
-				modelId: 'model-1',
-				promptVersion: 'self-healing-v1',
-			},
-		);
-		expect(service.refineTitleIfNeeded).not.toHaveBeenCalled();
-	});
-
-	it.each(['completed', 'cancelled'] as const)(
-		'publishes shutdown cancellation once and preserves the %s result',
-		async (status) => {
-			const service = createLauncher();
-			const settle = createDeferredPromise<undefined>();
-			service.selfHealingAgent.execute.mockImplementation(async (_input, options) => {
-				await settle.promise;
-				const result = { ...completedRun(options), status };
-				options.onFinish(result, 'model-1');
-				return result;
-			});
-			const run = service.startSelfHealingRun(input, lifecycle);
-			service.tracing.finalizeRunTracing.mockImplementation(async () => {
-				settle.resolve(undefined);
-				await run;
-			});
-
-			await service.shutdown();
-			const result = await run;
-
-			expect(result.status).toBe(status);
-			expect(service.publishRunFinish).toHaveBeenCalledExactlyOnceWith(
-				result.threadId,
-				result.runId,
-				'cancelled',
-				'service_shutdown',
-				undefined,
-				undefined,
-				{ promptVersion: undefined },
-			);
-			expect(service.emitRunMetrics).toHaveBeenCalledExactlyOnceWith(
-				result.threadId,
-				status,
-				expect.objectContaining({ modelId: 'model-1' }),
-			);
-		},
-	);
-
-	it('uses the shared timeout classification for internal cancellation', async () => {
-		const service = createLauncher();
-		service.liveness.consumeRunTimeout.mockReturnValue({ timedOut: true });
-		service.selfHealingAgent.execute.mockImplementation(async (_input, options) => ({
-			...completedRun(options),
-			status: 'cancelled',
-			reason: options.getAbortReason(),
-		}));
-
-		expect(await service.startSelfHealingRun(input, lifecycle)).toMatchObject({
-			reason: INSTANCE_AI_RUN_TIMEOUT_REASON,
-		});
-	});
-
-	it('keeps the cancellation event when shutdown starts before the run settles', async () => {
-		const service = createLauncher();
-		const settle = createDeferredPromise<undefined>();
-		service.selfHealingAgent.execute.mockImplementation(async (_input, options) => {
-			await settle.promise;
-			const result = {
-				...completedRun(options),
-				status: 'cancelled' as const,
-				reason: options.getAbortReason(),
-			};
-			options.onFinish(result, 'model-1');
-			return result;
-		});
-		const run = service.startSelfHealingRun(input, lifecycle);
-		const options = service.selfHealingAgent.execute.mock.calls[0][1];
-		service.runState.getActiveRun(options.threadId)?.abortController.abort();
-
-		const shutdown = service.shutdown();
-		settle.resolve(undefined);
-		await shutdown;
-		const result = await run;
-
-		expect(service.publishRunFinish).toHaveBeenCalledExactlyOnceWith(
-			result.threadId,
-			result.runId,
-			'cancelled',
-			'user_cancelled',
-			undefined,
-			fakeUser.id,
-			{ modelId: 'model-1', promptVersion: 'self-healing-v1' },
-		);
-		expect(service.emitRunMetrics).toHaveBeenCalledTimes(1);
-	});
-
+describe('InstanceAiService — internal thread access', () => {
 	it('rejects an actor who tries to use a producer thread as ordinary chat', async () => {
 		const service = Object.assign(createTerminalGuardOrderService(), {
 			startRun: InstanceAiService.prototype.startRun,
@@ -1988,7 +1650,7 @@ describe('InstanceAiService — self-healing launcher', () => {
 			expect.any(String),
 			[],
 			fakeUser.id,
-			expect.objectContaining({ errorMessage: 'Not authorized for this thread' }),
+			expect.objectContaining({ errorSource: 'exception' }),
 		);
 		expect(createContext).not.toHaveBeenCalled();
 		expect(service.agentMemory.getThreadProjectId).not.toHaveBeenCalled();
@@ -2152,9 +1814,9 @@ describe('InstanceAiService — run start', () => {
 			undefined,
 			'UTC',
 			undefined,
-			'concise@1',
+			'default@1',
 		);
-		expect(service.runState.setPromptVersion).toHaveBeenLastCalledWith('thread-a', 'concise@1');
+		expect(service.runState.setPromptVersion).toHaveBeenLastCalledWith('thread-a', 'default@1');
 		service.startRun(fakeUser, 'thread-a', 'continue');
 		expect(service.runState.setPromptVersion).toHaveBeenLastCalledWith('thread-a', undefined);
 	});
@@ -2369,11 +2031,11 @@ describe('InstanceAiService — expired data pruning', () => {
 
 type ExpiredThreadPruneServiceInternals = {
 	pruneExpiredThreads: (signal?: AbortSignal) => Promise<void>;
-	clearThreadState: MockedFunction<(threadId: string) => Promise<void>>;
+	clearThreadState: MockedFunction<(threadId: string, userId?: string) => Promise<void>>;
 	memoryService: {
 		cleanupExpiredThreads: MockedFunction<
 			(
-				onThreadDeleted?: (threadId: string) => Promise<void>,
+				onThreadDeleted?: (threadId: string, actorId: string | undefined) => Promise<void>,
 				signal?: AbortSignal,
 			) => Promise<number>
 		>;
@@ -2397,14 +2059,15 @@ describe('InstanceAiService — expired thread pruning', () => {
 	it('delegates to the memory service and clears state for deleted threads', async () => {
 		const service = createExpiredThreadPruneService();
 		service.memoryService.cleanupExpiredThreads.mockImplementation(async (onThreadDeleted) => {
-			await onThreadDeleted?.('thread-1');
+			await onThreadDeleted?.('thread-1', 'user-1');
 			return 1;
 		});
 
 		await service.pruneExpiredThreads();
 
 		expect(service.memoryService.cleanupExpiredThreads).toHaveBeenCalledTimes(1);
-		expect(service.clearThreadState).toHaveBeenCalledWith('thread-1');
+		// The owner lets sandbox cleanup authenticate through the Daytona proxy.
+		expect(service.clearThreadState).toHaveBeenCalledWith('thread-1', 'user-1');
 	});
 
 	it('passes the signal to the memory service', async () => {
@@ -2535,6 +2198,8 @@ type ResolveConfirmationServiceInternals = {
 	pendingConfirmationRepo: {
 		isPastExpiry: Mock<(...args: [string, string, Date]) => Promise<boolean>>;
 	};
+	agentMemory: { getThreadProjectId: Mock };
+	eventService: { emit: Mock };
 	logger: { debug: Mock; warn: Mock; error: Mock; info: Mock };
 };
 
@@ -2561,6 +2226,8 @@ function createResolveConfirmationService(): ResolveConfirmationServiceInternals
 	service.suspendedThreads = {
 		dropPendingConfirmation: vi.fn(async () => {}),
 	};
+	service.agentMemory = { getThreadProjectId: vi.fn(async () => 'project-1') };
+	service.eventService = { emit: vi.fn() };
 	service.logger = {
 		debug: vi.fn(),
 		warn: vi.fn(),
@@ -2735,6 +2402,41 @@ describe('InstanceAiService — resolveConfirmation', () => {
 		expect(service.runState.rejectPendingConfirmation).not.toHaveBeenCalled();
 		expect(service.cancelRun).not.toHaveBeenCalled();
 		expect(service.suspendedThreads.dropPendingConfirmation).toHaveBeenCalledWith('req-1');
+		// A sub-agent card does not name its tool.
+		await vi.waitFor(() =>
+			expect(service.eventService.emit).toHaveBeenCalledWith('assistant-approval-decided', {
+				user: expect.objectContaining({ id: 'user-1' }),
+				threadId: 'thread-1',
+				runId: 'run-1',
+				projectId: 'project-1',
+				approved: true,
+				scope: 'once',
+				decidedBy: 'user',
+			}),
+		);
+	});
+
+	it('records the answer to a card with the run that raised it, not a newer run', async () => {
+		const service = createResolveConfirmationService();
+		service.revalidateActiveUser.mockResolvedValue({ id: 'user-1' } as unknown as User);
+		service.runState.getPendingConfirmation.mockReturnValue({
+			userId: 'user-1',
+			threadId: 'thread-1',
+			runId: 'run-1',
+		});
+		service.runState.resolvePendingConfirmation.mockReturnValue(true);
+		// The user sent another message before answering the card.
+		service.runState.getActiveRunId.mockReturnValue('run-2');
+
+		const result = await service.resolveConfirmation('user-1', 'req-1', approval);
+
+		expect(result).toEqual({ ok: true, runId: 'run-2' });
+		await vi.waitFor(() =>
+			expect(service.eventService.emit).toHaveBeenCalledWith(
+				'assistant-approval-decided',
+				expect.objectContaining({ threadId: 'thread-1', runId: 'run-1' }),
+			),
+		);
 	});
 
 	it('refuses a click on a confirmation whose row is already past its expiry', async () => {
@@ -2855,12 +2557,18 @@ describe('InstanceAiService — suspended run user revalidation', () => {
 		);
 	});
 
-	it('records the answer to the card as Assistant usage', async () => {
+	it('records the answer to the card as Assistant usage and as an audit event', async () => {
 		const service = Object.assign(createSuspendedRunResumeService(), {
 			agentMemory: { getThreadProjectId: vi.fn(async () => 'project-1') },
 			usageService: { recordAction: vi.fn(async () => {}) },
+			eventService: { emit: vi.fn() },
 		});
 		service.revalidateActiveUser.mockResolvedValue(fakeUser);
+		const suspended = service.runState.findSuspendedByRequestId('req-1');
+		service.runState.findSuspendedByRequestId = vi.fn(() => ({
+			...suspended,
+			suspendPayload: { message: 'Delete the workflow?', severity: 'destructive' },
+		}));
 
 		await service.resumeSuspendedRun('user-1', 'req-1', { approved: false });
 
@@ -2870,6 +2578,47 @@ describe('InstanceAiService — suspended run user revalidation', () => {
 				{ type: 'card-answered', data: { toolName: 'workflows', approved: false } },
 			),
 		);
+		expect(service.eventService.emit).toHaveBeenCalledWith('assistant-approval-decided', {
+			user: expect.objectContaining({ id: fakeUser.id }),
+			threadId: 'thread-a',
+			runId: 'run-1',
+			projectId: 'project-1',
+			toolName: 'workflows',
+			approved: false,
+			scope: 'once',
+			decidedBy: 'user',
+		});
+	});
+
+	it('records no audit event when the user defers a workflow setup card', async () => {
+		const service = Object.assign(createSuspendedRunResumeService(), {
+			agentMemory: { getThreadProjectId: vi.fn(async () => 'project-1') },
+			usageService: { recordAction: vi.fn(async () => {}) },
+			eventService: { emit: vi.fn() },
+		});
+		service.revalidateActiveUser.mockResolvedValue(fakeUser);
+
+		await service.resumeSuspendedRun('user-1', 'req-1', { approved: false });
+
+		await vi.waitFor(() => expect(service.usageService.recordAction).toHaveBeenCalled());
+		expect(service.eventService.emit).not.toHaveBeenCalled();
+	});
+
+	it('records no audit event for the answers to a question card', async () => {
+		const service = Object.assign(createSuspendedRunResumeService(), {
+			agentMemory: { getThreadProjectId: vi.fn(async () => 'project-1') },
+			usageService: { recordAction: vi.fn(async () => {}) },
+			eventService: { emit: vi.fn() },
+		});
+		service.revalidateActiveUser.mockResolvedValue(fakeUser);
+
+		await service.resumeSuspendedRun('user-1', 'req-1', {
+			approved: true,
+			answers: [{ questionId: 'q-1', selectedOptions: ['a'] }],
+		});
+
+		await vi.waitFor(() => expect(service.usageService.recordAction).toHaveBeenCalled());
+		expect(service.eventService.emit).not.toHaveBeenCalled();
 	});
 
 	it('stamps the browser extension dimensions on the approval-resume trace', async () => {
@@ -3116,7 +2865,7 @@ describe('InstanceAiService — suspended run user revalidation', () => {
 				threadId: 'thread-a',
 				runId: 'run-1',
 				status: 'errored',
-				errorInfo: { errorMessage: 'Agent rebuild failed', errorSource: 'exception' },
+				errorInfo: { errorSource: 'exception' },
 			}),
 		);
 		expect(service.runState.clearActiveRun).toHaveBeenCalled();
@@ -3426,7 +3175,7 @@ describe('InstanceAiService — terminal response guard wiring', () => {
 
 	it('persists the resumed-run fallback error before cleanup', async () => {
 		const service = createTerminalGuardOrderService();
-		service.runState.getPromptConfiguration.mockReturnValue({ version: 'concise@1' });
+		service.runState.getPromptConfiguration.mockReturnValue({ version: 'fixture@1' });
 		const abortController = new AbortController();
 		vi.mocked(resumeAgentRun).mockImplementationOnce(async (_agent, _data, resumeOptions) => {
 			const onResumeClaimed = resumeOptions.onResumeClaimed;
@@ -3455,21 +3204,20 @@ describe('InstanceAiService — terminal response guard wiring', () => {
 			run_id: 'run-1',
 			status: 'error',
 			user_id: 'user-1',
-			prompt_version: 'concise@1',
+			prompt_version: 'fixture@1',
 		});
 		expect(service.telemetry.track).toHaveBeenCalledWith('Builder generation errored', {
 			thread_id: 'thread-a',
 			run_id: 'run-1',
-			error_message: 'provider failed',
 			error_source: 'exception',
 			user_id: 'user-1',
-			prompt_version: 'concise@1',
+			prompt_version: 'fixture@1',
 		});
 	});
 
 	it('includes the resolved model id on resumed-run telemetry', async () => {
 		const service = createTerminalGuardOrderService();
-		service.runState.getPromptConfiguration.mockReturnValue({ version: 'concise@1' });
+		service.runState.getPromptConfiguration.mockReturnValue({ version: 'fixture@1' });
 		const abortController = new AbortController();
 		mockClaimedResumeResult({
 			status: 'completed',
@@ -3495,7 +3243,7 @@ describe('InstanceAiService — terminal response guard wiring', () => {
 
 		expect(service.telemetry.track).toHaveBeenCalledWith('instance_ai_run_finished', {
 			thread_id: 'thread-a',
-			prompt_version: 'concise@1',
+			prompt_version: 'fixture@1',
 			run_id: 'run-1',
 			status: 'completed',
 			user_id: 'user-1',
@@ -3628,51 +3376,14 @@ describe('InstanceAiService — terminal response guard wiring', () => {
 		expect(service.telemetry.track).toHaveBeenCalledWith('Builder generation errored', {
 			thread_id: 'thread-a',
 			run_id: 'run-1',
-			error_message: 'model overloaded',
 			error_source: 'stream',
 			user_id: 'user-1',
 			prompt_version: 'default@1',
 		});
 	});
 
-	it('scrubs secrets from the "Builder generation errored" message', async () => {
+	it('sends "Builder generation errored" without the error text', async () => {
 		const service = createTerminalGuardOrderService();
-		const abortController = new AbortController();
-		mockClaimedResumeResult({
-			status: 'errored',
-			agentRunId: 'agent-run-1',
-			text: Promise.resolve(''),
-			error: new Error(
-				'provider rejected key sk-ant-api03-AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA',
-			),
-			workSummary: emptyWorkSummary(),
-		});
-
-		await service.processResumedStream(
-			{},
-			{},
-			{
-				runId: 'run-1',
-				agentRunId: 'agent-run-1',
-				threadId: 'thread-a',
-				user: fakeUser,
-				toolCallId: 'tool-call-1',
-				signal: abortController.signal,
-				abortController,
-			},
-		);
-
-		expect(service.telemetry.track).toHaveBeenCalledWith(
-			'Builder generation errored',
-			expect.objectContaining({
-				error_message: 'provider rejected key [REDACTED]',
-			}),
-		);
-	});
-
-	it('sends "Builder generation errored" without the error text when the instance must not send content', async () => {
-		const service = createTerminalGuardOrderService();
-		Object.assign(service, { settingsService: telemetryContentSettings(false) });
 		const abortController = new AbortController();
 		mockClaimedResumeResult({
 			status: 'errored',
@@ -3703,9 +3414,8 @@ describe('InstanceAiService — terminal response guard wiring', () => {
 		expect(errored?.[1]).not.toHaveProperty('error_message');
 	});
 
-	it('sends "Builder sent message" without the reply text when the instance must not send content', async () => {
+	it('sends "Builder sent message" without the reply text', async () => {
 		const service = createTerminalGuardOrderService();
-		Object.assign(service, { settingsService: telemetryContentSettings(false) });
 		const abortController = new AbortController();
 		mockClaimedResumeResult({
 			status: 'completed',
@@ -3732,6 +3442,38 @@ describe('InstanceAiService — terminal response guard wiring', () => {
 			([event]) => event === 'Builder sent message',
 		);
 		expect(sent?.[1]).toStrictEqual({ thread_id: 'thread-a' });
+	});
+
+	it('sends an intermediate "Builder sent message" without the text when a resumed run suspends', async () => {
+		const service = createTerminalGuardOrderService();
+		vi.spyOn(service.terminalOutcome, 'evaluateWaitingResponse').mockResolvedValue(undefined);
+		const abortController = new AbortController();
+		mockClaimedResumeResult({
+			status: 'suspended',
+			agentRunId: 'agent-run-1',
+			text: Promise.resolve('One question first.'),
+			workSummary: emptyWorkSummary(),
+			suspension: { toolCallId: 'tool-call-1', requestId: 'req-1', suspendPayload: {} },
+		});
+
+		await service.processResumedStream(
+			{},
+			{},
+			{
+				runId: 'run-1',
+				agentRunId: 'agent-run-1',
+				threadId: 'thread-a',
+				user: fakeUser,
+				toolCallId: 'tool-call-1',
+				signal: abortController.signal,
+				abortController,
+			},
+		);
+
+		const sent = service.telemetry.track.mock.calls.find(
+			([event]) => event === 'Builder sent message',
+		);
+		expect(sent?.[1]).toStrictEqual({ thread_id: 'thread-a', is_intermediate: true });
 	});
 
 	it('records the tokens of a resumed run as Assistant usage', async () => {
@@ -3782,7 +3524,7 @@ describe('InstanceAiService — terminal response guard wiring', () => {
 
 	it('claims credits when a resumed run completes', async () => {
 		const service = createTerminalGuardOrderService();
-		service.runState.getPromptConfiguration.mockReturnValue({ version: 'concise@1' });
+		service.runState.getPromptConfiguration.mockReturnValue({ version: 'fixture@1' });
 		const abortController = new AbortController();
 		service.creditService.claimRunUsage.mockImplementationOnce(async () => {
 			service.runState.getPromptConfiguration.mockReturnValue({ version: 'default@1' });
@@ -3817,17 +3559,16 @@ describe('InstanceAiService — terminal response guard wiring', () => {
 		);
 		expect(service.telemetry.track).toHaveBeenCalledWith('Builder sent message', {
 			thread_id: 'thread-a',
-			message: 'done',
-			prompt_version: 'concise@1',
+			prompt_version: 'fixture@1',
 		});
 		expect(service.telemetry.track).toHaveBeenCalledWith('Builder satisfied user intent', {
 			thread_id: 'thread-a',
-			prompt_version: 'concise@1',
+			prompt_version: 'fixture@1',
 		});
 		// user_id must be present so the heartbeat event reaches PostHog
 		expect(service.telemetry.track).toHaveBeenCalledWith('instance_ai_run_finished', {
 			thread_id: 'thread-a',
-			prompt_version: 'concise@1',
+			prompt_version: 'fixture@1',
 			run_id: 'run-1',
 			status: 'completed',
 			user_id: 'user-1',
@@ -4926,7 +4667,7 @@ describe('InstanceAiService — run error reporter lifecycle', () => {
 
 	it('does not acquire local ownership when checkpoint claiming returns an error stream', async () => {
 		const service = createTerminalGuardOrderService();
-		service.runState.getPromptConfiguration.mockReturnValue({ version: 'concise@1' });
+		service.runState.getPromptConfiguration.mockReturnValue({ version: 'fixture@1' });
 		const abortController = new AbortController();
 		const suspendedTracing = { id: 'suspended-trace' };
 		const resumeTracing = {
@@ -4987,15 +4728,14 @@ describe('InstanceAiService — run error reporter lifecycle', () => {
 			run_id: 'run-1',
 			status: 'error',
 			user_id: 'user-1',
-			prompt_version: 'concise@1',
+			prompt_version: 'fixture@1',
 		});
 		expect(service.telemetry.track).toHaveBeenCalledWith('Builder generation errored', {
 			thread_id: 'thread-a',
 			run_id: 'run-1',
-			error_message: 'checkpoint unavailable',
 			error_source: 'stream',
 			user_id: 'user-1',
-			prompt_version: 'concise@1',
+			prompt_version: 'fixture@1',
 		});
 		expect(service.tracing.finalizeRunTracing).not.toHaveBeenCalled();
 		expect(service.tracing.finalizeMessageTraceRoot).not.toHaveBeenCalled();
@@ -5081,7 +4821,6 @@ describe('InstanceAiService — run error reporter lifecycle', () => {
 		expect(service.telemetry.track).toHaveBeenCalledWith('Builder generation errored', {
 			thread_id: 'thread-a',
 			run_id: 'run-1',
-			error_message: 'Invalid resume payload: data must NOT have additional properties',
 			error_source: 'exception',
 			user_id: 'user-1',
 		});
@@ -5250,7 +4989,7 @@ describe('InstanceAiService — run error reporter lifecycle', () => {
 			callOrder.push('maybeStartWorkflowSetupFollowUp');
 		});
 		Object.assign(service, {
-			settingsService: { ...telemetryContentSettings(), isCloudBrowserEnabled: () => true },
+			settingsService: { isCloudBrowserEnabled: () => true },
 			cloudBrowserService: { isAvailable: async () => true },
 		});
 		service.cloudBrowserTaskService = {
@@ -5300,10 +5039,7 @@ describe('InstanceAiService — run error reporter lifecycle', () => {
 			service.taskProjector = { syncFromWorkflowLoop: vi.fn(async () => {}) };
 			service.maybeStartWorkflowSetupFollowUp = vi.fn(async () => {});
 			Object.assign(service, {
-				settingsService: {
-					...telemetryContentSettings(),
-					isCloudBrowserEnabled: () => cloudBrowserEnabled,
-				},
+				settingsService: { isCloudBrowserEnabled: () => cloudBrowserEnabled },
 				cloudBrowserService: { isAvailable: async () => isAvailable },
 			});
 			service.cloudBrowserTaskService = stubCloudBrowserTaskService();
@@ -5334,7 +5070,7 @@ describe('InstanceAiService — run error reporter lifecycle', () => {
 			service.maybeStartWorkflowSetupFollowUp = vi.fn(async () => {});
 			service.finalizeRun = vi.fn(async () => {});
 			Object.assign(service, {
-				settingsService: { ...telemetryContentSettings(), isCloudBrowserEnabled: () => true },
+				settingsService: { isCloudBrowserEnabled: () => true },
 				cloudBrowserService: { isAvailable: async () => true },
 			});
 			const abortController = new AbortController();
@@ -5363,7 +5099,7 @@ describe('InstanceAiService — run error reporter lifecycle', () => {
 		service.maybeStartWorkflowSetupFollowUp = vi.fn(async () => {});
 		service.finalizeRun = vi.fn(async () => {});
 		Object.assign(service, {
-			settingsService: { ...telemetryContentSettings(), isCloudBrowserEnabled: () => true },
+			settingsService: { isCloudBrowserEnabled: () => true },
 			cloudBrowserService: { isAvailable: async () => true },
 		});
 		service.cloudBrowserTaskService = {
@@ -5482,7 +5218,7 @@ describe('InstanceAiService — run error reporter lifecycle', () => {
 			service.agentMemory = { saveMessages: vi.fn(async () => {}) };
 			service.cloudBrowserTaskService = stubCloudBrowserTaskService();
 			Object.assign(service, {
-				settingsService: { ...telemetryContentSettings(), isCloudBrowserEnabled: () => true },
+				settingsService: { isCloudBrowserEnabled: () => true },
 				cloudBrowserService: { isAvailable: async () => true },
 			});
 			mockClaimedResumeResult({
@@ -5773,7 +5509,7 @@ describe('InstanceAiService run input gates', () => {
 		);
 
 		expect(recordMessage).toHaveBeenCalledTimes(1);
-		expect(recordMessage).toHaveBeenCalledWith('user-1', 'thread-1');
+		expect(recordMessage).toHaveBeenCalledWith(fakeUser, 'thread-1', 'run-1');
 	});
 
 	it.each([true, false])(
@@ -7877,7 +7613,7 @@ describe('InstanceAiService — instance-context turn event', () => {
 			persistence: {
 				threadId: 'thread-1',
 				resourceId: fakeUser.id,
-				hostMetadata: { promptVersion: 'concise@1' },
+				hostMetadata: { promptVersion: 'fixture@1' },
 			},
 		};
 		function createRecoveryService() {
@@ -7977,7 +7713,7 @@ describe('InstanceAiService — instance-context turn event', () => {
 					undefined,
 					saved.instanceContext,
 				);
-				expect(checkpoint.persistence?.hostMetadata?.promptVersion).toBe('concise@1');
+				expect(checkpoint.persistence?.hostMetadata?.promptVersion).toBe('fixture@1');
 				instanceContext = restored.state.instanceContext!;
 			}
 		}
@@ -8153,6 +7889,7 @@ describe('InstanceAiService — Assistant usage', () => {
 				recordAutoApproval: Mock;
 			};
 			threadTabsService: { showArtifactTab: Mock };
+			eventService: { emit: Mock };
 			logger: { warn: Mock };
 			createBrowserCredentialSetupTracker: Mock;
 			isRunDebugEnabled: Mock;
@@ -8169,6 +7906,7 @@ describe('InstanceAiService — Assistant usage', () => {
 			recordAutoApproval: vi.fn(async () => {}),
 		};
 		service.threadTabsService = { showArtifactTab: vi.fn(async () => {}) };
+		service.eventService = { emit: vi.fn() };
 		service.logger = { warn: vi.fn() };
 		service.createBrowserCredentialSetupTracker = vi.fn();
 		service.isRunDebugEnabled = vi.fn(() => false);
@@ -8178,20 +7916,26 @@ describe('InstanceAiService — Assistant usage', () => {
 	it('records a message of the user in the working project of the thread', async () => {
 		const service = createUsageService();
 
-		service.recordMessage('user-1', 'thread-1');
+		service.recordMessage(fakeUser, 'thread-1', 'run-1');
 
 		await vi.waitFor(() =>
 			expect(service.usageService.recordAction).toHaveBeenCalledWith(scope, {
 				type: 'message-sent',
 			}),
 		);
+		expect(service.eventService.emit).toHaveBeenCalledWith('assistant-message-sent', {
+			user: expect.objectContaining({ id: fakeUser.id }),
+			threadId: 'thread-1',
+			runId: 'run-1',
+			projectId: 'project-1',
+		});
 	});
 
 	it('logs and continues when the project of the thread does not load', async () => {
 		const service = createUsageService();
 		service.agentMemory.getThreadProjectId.mockRejectedValue(new Error('db down'));
 
-		service.recordMessage('user-1', 'thread-1');
+		service.recordMessage(fakeUser, 'thread-1');
 
 		await vi.waitFor(() =>
 			expect(service.logger.warn).toHaveBeenCalledWith('Failed to record Assistant usage', {
@@ -8228,6 +7972,16 @@ describe('InstanceAiService — Assistant usage', () => {
 				toolName: 'workflows',
 				decidedBy: 'judge',
 			});
+		});
+		expect(service.eventService.emit).toHaveBeenCalledWith('assistant-approval-decided', {
+			user: expect.objectContaining({ id: fakeUser.id }),
+			threadId: 'thread-1',
+			runId: 'run-1',
+			projectId: 'project-1',
+			toolName: 'workflows',
+			approved: true,
+			scope: 'once',
+			decidedBy: 'judge',
 		});
 	});
 
@@ -8285,5 +8039,28 @@ describe('InstanceAiService — Assistant usage', () => {
 		await vi.waitFor(() =>
 			expect(service.usageService.recordTokens).toHaveBeenCalledWith(scope, usage),
 		);
+	});
+});
+
+describe('InstanceAiService — attachments of a failed turn', () => {
+	it('keeps the files when the model only reached its output limit', () => {
+		const service = Object.create(InstanceAiService.prototype) as unknown as {
+			shouldDropTurnAttachments: (args: {
+				turnHadAttachments: boolean;
+				producedNoOutput: boolean;
+				error: unknown;
+			}) => boolean;
+		};
+		const failedTurn = { turnHadAttachments: true, producedNoOutput: true };
+
+		expect(service.shouldDropTurnAttachments({ ...failedTurn, error: new Error('refused') })).toBe(
+			true,
+		);
+		expect(
+			service.shouldDropTurnAttachments({
+				...failedTurn,
+				error: new OutputLimitReachedError('limit reached', 32_000),
+			}),
+		).toBe(false);
 	});
 });

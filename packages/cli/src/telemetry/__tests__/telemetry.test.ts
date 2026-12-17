@@ -661,6 +661,7 @@ describe('Telemetry', () => {
 
 			telemetry.trackPublicApiInvocation({
 				user_id: 'user1',
+				user_kind: 'person',
 				route: 'GET /workflows',
 				result: '2xx',
 				api_version: 'v1',
@@ -670,6 +671,7 @@ describe('Telemetry', () => {
 
 			telemetry.trackPublicApiInvocation({
 				user_id: 'user1',
+				user_kind: 'person',
 				route: 'GET /workflows',
 				result: '2xx',
 				api_version: 'v1',
@@ -679,6 +681,7 @@ describe('Telemetry', () => {
 
 			telemetry.trackPublicApiInvocation({
 				user_id: 'user1',
+				user_kind: 'person',
 				route: 'POST /executions',
 				result: '2xx',
 				api_version: 'v1',
@@ -700,6 +703,7 @@ describe('Telemetry', () => {
 		test('should count calls per route, result and caller', () => {
 			telemetry.trackPublicApiInvocation({
 				user_id: 'user1',
+				user_kind: 'person',
 				route: 'GET /workflows/{workflowId}',
 				result: '2xx',
 				api_version: 'v1',
@@ -708,6 +712,7 @@ describe('Telemetry', () => {
 
 			telemetry.trackPublicApiInvocation({
 				user_id: 'user1',
+				user_kind: 'person',
 				route: 'GET /workflows/{workflowId}',
 				result: '4xx',
 				api_version: 'v1',
@@ -716,6 +721,7 @@ describe('Telemetry', () => {
 
 			telemetry.trackPublicApiInvocation({
 				user_id: 'user1',
+				user_kind: 'person',
 				route: 'GET /workflows/{workflowId}',
 				result: '2xx',
 				api_version: 'v1',
@@ -733,6 +739,7 @@ describe('Telemetry', () => {
 		test('should handle missing user_agent', () => {
 			telemetry.trackPublicApiInvocation({
 				user_id: 'user1',
+				user_kind: 'person',
 				route: 'GET /workflows',
 				result: '2xx',
 				api_version: 'v1',
@@ -748,6 +755,7 @@ describe('Telemetry', () => {
 		test('should track multiple users independently', () => {
 			telemetry.trackPublicApiInvocation({
 				user_id: 'user1',
+				user_kind: 'person',
 				route: 'GET /workflows',
 				result: '2xx',
 				api_version: 'v1',
@@ -757,6 +765,7 @@ describe('Telemetry', () => {
 
 			telemetry.trackPublicApiInvocation({
 				user_id: 'user2',
+				user_kind: 'person',
 				route: 'POST /executions',
 				result: '2xx',
 				api_version: 'v1',
@@ -808,6 +817,7 @@ describe('Telemetry', () => {
 			({ client, clients, endpointsByClient, routes }) => {
 				telemetry.trackPublicApiInvocation({
 					user_id: 'user1',
+					user_kind: 'person',
 					route: 'GET /workflows',
 					result: '2xx',
 					api_version: 'v1',
@@ -816,6 +826,7 @@ describe('Telemetry', () => {
 
 				telemetry.trackPublicApiInvocation({
 					user_id: 'user1',
+					user_kind: 'person',
 					route: 'GET /workflows',
 					result: '2xx',
 					api_version: 'v1',
@@ -824,6 +835,7 @@ describe('Telemetry', () => {
 
 				telemetry.trackPublicApiInvocation({
 					user_id: 'user1',
+					user_kind: 'person',
 					route: 'GET /executions',
 					result: '2xx',
 					api_version: 'v1',
@@ -834,6 +846,7 @@ describe('Telemetry', () => {
 
 				expect(buffer).toStrictEqual({
 					user1: {
+						user_kind: 'person',
 						clients,
 						total_calls: 3,
 						endpoints: {
@@ -855,6 +868,7 @@ describe('Telemetry', () => {
 
 			telemetry.trackPublicApiInvocation({
 				user_id: 'user1',
+				user_kind: 'person',
 				route: 'GET /workflows',
 				result: '2xx',
 				api_version: 'v1',
@@ -1054,8 +1068,11 @@ describe('Telemetry', () => {
 					properties: expect.objectContaining({
 						user_id: 'user-1',
 						tool_name: 'validate_agent',
-						parameters: { agentId: '[REDACTED]', settings: { apiKey: '[REDACTED]' } },
-						results: { success: false, error: 'Agent "[REDACTED]" not found' },
+						parameters: {
+							agentId: '[REDACTED:secret]',
+							settings: { apiKey: '[REDACTED:secret]' },
+						},
+						results: { success: false, error: 'Agent "[REDACTED:secret]" not found' },
 					}),
 				}),
 			);
@@ -1339,6 +1356,22 @@ describe('Telemetry', () => {
 
 				expect(missingUserIdWarnings(logger)).toHaveLength(0);
 			});
+
+			test('should stay quiet for an event that has no user_id on purpose', () => {
+				const INSTANCE_TELEMETRY = defineTelemetryEvents({
+					INSTANCE_TESTED_ENTRY: {
+						name: 'Instance tested entry',
+						description: 'Fires when an instance-level registry entry is exercised in tests.',
+						userIdOptional: true,
+						properties: z.object({ count: z.number() }),
+					},
+				});
+				const { logger, instance } = buildTelemetry();
+
+				instance.track(INSTANCE_TELEMETRY.INSTANCE_TESTED_ENTRY, { count: 1 });
+
+				expect(missingUserIdWarnings(logger)).toHaveLength(0);
+			});
 		});
 	});
 
@@ -1412,6 +1445,7 @@ describe('Telemetry', () => {
 		test('should send the buffered events and empty the buffers', () => {
 			telemetry.trackPublicApiInvocation({
 				user_id: 'user1',
+				user_kind: 'person',
 				route: 'GET /workflows',
 				result: '2xx',
 				api_version: 'v1',
@@ -1434,6 +1468,60 @@ describe('Telemetry', () => {
 			);
 			expect(spyTrack).not.toHaveBeenCalledWith('pulse', expect.anything());
 			expect(telemetry.getPublicApiInvocationsBuffer()).toEqual({});
+		});
+
+		test.each(['service', 'person'] as const)(
+			'should add the kind of a %s caller to its Public API usage report',
+			(userKind) => {
+				const firstCall = fakeTestSystemTime('2022-01-01 12:00:00');
+				telemetry.trackPublicApiInvocation({
+					user_id: 'user1',
+					user_kind: userKind,
+					route: 'GET /workflows',
+					result: '2xx',
+					api_version: 'v1',
+					user_agent: 'n8n-cli/1.0',
+					client: 'other',
+				});
+
+				telemetry.flushBuffers();
+
+				// The full report is compared, so a change to a different property fails too.
+				expect(spyTrack).toHaveBeenCalledWith(TELEMETRY_EVENT.PUBLIC_API.PUBLIC_API_USAGE, {
+					user_id: 'user1',
+					user_kind: userKind,
+					total_calls: 1,
+					first: firstCall.toISOString(),
+					endpoints: JSON.stringify({ 'GET /workflows': 1 }),
+					endpoints_by_client: JSON.stringify({ editor_ui: {}, n8n_node: {}, n8n_cli: {} }),
+					routes: JSON.stringify([
+						{ route: 'GET /workflows', result: '2xx', caller: 'other', calls: 1 },
+					]),
+					user_agents: JSON.stringify({ 'n8n-cli/1.0': 1 }),
+					clients: JSON.stringify({ editor_ui: 0, n8n_node: 0, n8n_cli: 0, other: 1 }),
+				});
+			},
+		);
+
+		test('should keep the kind of each caller in its own Public API usage report', () => {
+			const call = {
+				route: 'GET /workflows',
+				result: '2xx',
+				api_version: 'v1',
+				client: 'other',
+			} as const;
+			telemetry.trackPublicApiInvocation({ ...call, user_id: 'account1', user_kind: 'service' });
+			telemetry.trackPublicApiInvocation({ ...call, user_id: 'user1', user_kind: 'person' });
+
+			telemetry.flushBuffers();
+
+			const kindByUser = spyTrack.mock.calls
+				.filter(([event]) => event === TELEMETRY_EVENT.PUBLIC_API.PUBLIC_API_USAGE)
+				.map(([, report]) => [report.user_id, report.user_kind]);
+			expect(kindByUser).toEqual([
+				['account1', 'service'],
+				['user1', 'person'],
+			]);
 		});
 
 		test('should send the trigger counts of a workflow as a list', () => {
@@ -1500,6 +1588,7 @@ describe('Telemetry', () => {
 			telemetry.trackWorkflowExecution({ workflow_id: '1', is_manual: true, success: true });
 			telemetry.trackPublicApiInvocation({
 				user_id: 'user1',
+				user_kind: 'person',
 				route: 'GET /workflows',
 				result: '2xx',
 				api_version: 'v1',
@@ -1519,6 +1608,7 @@ describe('Telemetry', () => {
 		test('should send a Public API usage report that passes its registry schema', () => {
 			telemetry.trackPublicApiInvocation({
 				user_id: 'user1',
+				user_kind: 'person',
 				route: 'GET /workflows/{workflowId}',
 				result: '4xx',
 				api_version: 'v1',
@@ -1630,6 +1720,7 @@ describe('Telemetry', () => {
 		test('should send the buffered events before it drains the queue', async () => {
 			telemetry.trackPublicApiInvocation({
 				user_id: 'user1',
+				user_kind: 'person',
 				route: 'GET /workflows',
 				result: '2xx',
 				api_version: 'v1',

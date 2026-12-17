@@ -1,7 +1,7 @@
 import { useEngineV2FindingsDialog } from '@n8n/frontend-module-engine-v2';
 import { useRoute, useRouter } from 'vue-router';
 
-import { VIEWS } from '@/app/constants';
+import { VIEWS } from '@n8n/frontend-constants/views';
 
 /**
  * Opens the engine v2 findings of a workflow. The dialog lives on the canvas, because "Go to

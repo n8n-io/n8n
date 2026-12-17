@@ -1,7 +1,7 @@
 import { EventService } from '@n8n/backend-services';
 import { Service } from '@n8n/di';
 
-import type { McpServer } from '../database/entities/mcp-server.entity';
+import type { McpServerRecord } from '../database/repositories/mcp-server.repository';
 import { McpServerConnectionRepository } from '../database/repositories/mcp-server-connection.repository';
 import { OAuthClientNamePort } from '../ports/oauth-client-name.port';
 
@@ -26,8 +26,14 @@ export class McpServerConnectionRecorder {
 		private readonly events: EventService,
 	) {}
 
-	async recordUse(server: McpServer, userId: string, clientId: string): Promise<void> {
-		const key = { serverId: server.id, userId, oauthClientId: clientId };
+	async recordUse(server: McpServerRecord, userId: string, clientId: string): Promise<void> {
+		// Only the server URL records connections today. The preview URL will pass `preview`.
+		const key = {
+			serverId: server.id,
+			userId,
+			oauthClientId: clientId,
+			target: 'published' as const,
+		};
 		const now = new Date();
 		const existing = await this.connections.findForClient(key);
 		if (existing) {
@@ -47,7 +53,12 @@ export class McpServerConnectionRecorder {
 			.slice(0, CLIENT_NAME_MAX_LENGTH)
 			.join('');
 		if (await this.connections.insertFirstUse(key, server.slug, clientName, now)) {
-			this.events.emit('mcp-server-connected', { serverId: server.id, userId, clientName });
+			this.events.emit('mcp-server-connected', {
+				serverId: server.id,
+				userId,
+				clientName,
+				isCreator: typeof server.createdById === 'string' && server.createdById === userId,
+			});
 		}
 	}
 }

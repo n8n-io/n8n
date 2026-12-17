@@ -5,13 +5,16 @@ import { BadRequestError, ForbiddenError } from '@n8n/errors';
 import { mock } from 'vitest-mock-extended';
 
 import type { McpServerTool } from '../database/entities/mcp-server-tool.entity';
-import type { McpServer } from '../database/entities/mcp-server.entity';
+import type {
+	McpServerRecord,
+	McpServerRepository,
+} from '../database/repositories/mcp-server.repository';
 import type { McpServerToolRepository } from '../database/repositories/mcp-server-tool.repository';
-import type { McpServerRepository } from '../database/repositories/mcp-server.repository';
 import { McpServerAgentToolTakenError } from '../errors/mcp-server-agent-tool-taken.error';
 import { McpServerToolNameTakenError } from '../errors/mcp-server-tool-name-taken.error';
 import { McpServerToolsService } from '../services/mcp-server-tools.service';
 import { mockMcpServerPorts } from './test-utils/ports';
+import { fakeDraft, fakeMcpServerDrafts } from './test-utils/drafts';
 
 const PROJECT_ID = 'project-1';
 const SERVER_ID = '7b0c2a52-3c1f-4f53-9a51-0c0d8c3a0a01';
@@ -33,6 +36,7 @@ function toolRow(overrides: Partial<McpServerTool> = {}): McpServerTool {
 		createdAt: new Date(),
 		updatedAt: new Date(),
 		...overrides,
+		key: overrides.key ?? overrides.id ?? TOOL_ID,
 	});
 }
 
@@ -41,10 +45,10 @@ function setup(existing: McpServerTool[] = []) {
 	const tools = mock<McpServerToolRepository>();
 	const { workflows, textDrafts, agents, skills } = mockMcpServerPorts();
 	const events = mock<EventService>();
-	servers.findInProject.mockResolvedValue(mock<McpServer>({ id: SERVER_ID }));
-	tools.listByServer.mockResolvedValue(existing);
+	servers.findInProject.mockResolvedValue(mock<McpServerRecord>({ id: SERVER_ID }));
+	tools.listByVersion.mockResolvedValue(existing);
 	agents.canAddAgents.mockResolvedValue(true);
-	tools.addAgentTool.mockImplementation(async (serverId, tool) =>
+	tools.addAgentTool.mockImplementation(async ({ serverId }, tool) =>
 		toolRow({ serverId, targetId: tool.agentId, ...tool }),
 	);
 	const service = new McpServerToolsService(
@@ -57,6 +61,7 @@ function setup(existing: McpServerTool[] = []) {
 		agents,
 		mockMcpServerPorts().nodes,
 		skills,
+		fakeMcpServerDrafts(),
 	);
 	return { service, tools, agents, textDrafts, events };
 }
@@ -130,15 +135,21 @@ describe('McpServerToolsService.addAgentTool', () => {
 
 		await service.addAgentTool(USER, PROJECT_ID, SERVER_ID, 'agent-9', ACTOR);
 
-		expect(tools.addAgentTool).toHaveBeenCalledWith(SERVER_ID, {
-			agentId: 'agent-9',
-			toolName: 'copywriter_agent_2',
-			description: 'Writes posts.',
-		});
+		expect(tools.addAgentTool).toHaveBeenCalledWith(
+			fakeDraft(SERVER_ID),
+			{
+				agentId: 'agent-9',
+				toolName: 'copywriter_agent_2',
+				description: 'Writes posts.',
+			},
+			{},
+		);
 		expect(events.emit).toHaveBeenCalledWith('mcp-server-tool-added', {
 			...ACTOR,
 			serverId: SERVER_ID,
+			toolId: expect.any(String),
 			toolKind: 'agent',
+			draftSource: 'defaults',
 		});
 	});
 
@@ -161,6 +172,17 @@ describe('McpServerToolsService.addAgentTool', () => {
 		},
 	);
 
+	it('refuses an unpublished agent when allowDraft is false', async () => {
+		const { service, tools, agents } = setup();
+		agents.describe.mockResolvedValue({ callable: false, reason: 'not_published' });
+
+		await expect(
+			service.addAgentTool(USER, PROJECT_ID, SERVER_ID, 'agent-9', ACTOR, { allowDraft: false }),
+		).rejects.toThrow(BadRequestError);
+		expect(agents.describe).toHaveBeenCalledWith(PROJECT_ID, 'agent-9', { allowDraft: false });
+		expect(tools.addAgentTool).not.toHaveBeenCalled();
+	});
+
 	it('keeps the text of the add step', async () => {
 		const { service, tools, agents } = setup();
 		agents.describe.mockResolvedValue({ callable: true, name: 'Copywriter', description: null });
@@ -171,12 +193,16 @@ describe('McpServerToolsService.addAgentTool', () => {
 			draftSource: 'ai',
 		});
 
-		expect(tools.addAgentTool).toHaveBeenCalledWith(SERVER_ID, {
-			agentId: 'agent-9',
-			toolName: 'write_post',
-			description: 'Drafted text.',
-			draftSource: 'ai',
-		});
+		expect(tools.addAgentTool).toHaveBeenCalledWith(
+			fakeDraft(SERVER_ID),
+			{
+				agentId: 'agent-9',
+				toolName: 'write_post',
+				description: 'Drafted text.',
+				draftSource: 'ai',
+			},
+			{},
+		);
 	});
 
 	it('refuses an agent that the server already has', async () => {
@@ -240,7 +266,7 @@ describe('McpServerToolsService permission to add agents', () => {
 describe('McpServerToolsService with an agent tool', () => {
 	it('refuses Generate on an agent tool to a user who cannot list and run the agents of the project', async () => {
 		const { service, tools, agents, textDrafts } = setup();
-		tools.findInServer.mockResolvedValue(toolRow());
+		tools.findInVersion.mockResolvedValue(toolRow());
 		agents.canAddAgents.mockResolvedValue(false);
 
 		await expect(
@@ -256,7 +282,7 @@ describe('McpServerToolsService with an agent tool', () => {
 		['not_published', 'not_published'],
 	] as const)('reports the refusal %s as the broken reason %s', async (refusal, broken) => {
 		const { service, tools, agents } = setup();
-		tools.findInServer.mockResolvedValue(toolRow());
+		tools.findInVersion.mockResolvedValue(toolRow());
 		agents.describe.mockResolvedValue({ callable: false, reason: refusal });
 
 		const tool = await service.getTool(PROJECT_ID, SERVER_ID, TOOL_ID);
@@ -266,7 +292,7 @@ describe('McpServerToolsService with an agent tool', () => {
 
 	it('reports an agent that is callable with a tool that needs an approval as broken', async () => {
 		const { service, tools, agents } = setup();
-		tools.findInServer.mockResolvedValue(toolRow());
+		tools.findInVersion.mockResolvedValue(toolRow());
 		agents.describe.mockResolvedValue({
 			callable: true,
 			reason: 'needs_approval',
@@ -281,7 +307,7 @@ describe('McpServerToolsService with an agent tool', () => {
 
 	it('gives the agent name in the tool detail', async () => {
 		const { service, tools, agents } = setup();
-		tools.findInServer.mockResolvedValue(toolRow());
+		tools.findInVersion.mockResolvedValue(toolRow());
 		agents.describe.mockResolvedValue({ callable: true, name: 'Copywriter', description: null });
 		agents.inspect.mockResolvedValue({ sourceName: 'Copywriter' });
 		const user = mock<User>();
@@ -300,8 +326,8 @@ describe('McpServerToolsService with an agent tool', () => {
 
 	it('drafts from the agent name and description only', async () => {
 		const { service, tools, agents, textDrafts } = setup();
-		tools.findInServer.mockResolvedValue(toolRow());
-		tools.updateInServerFromCurrent.mockImplementation(async (_s, _t, build) =>
+		tools.findInVersion.mockResolvedValue(toolRow());
+		tools.updateInVersionFromCurrent.mockImplementation(async (_s, _t, build) =>
 			toolRow(build(toolRow())),
 		);
 		agents.describe.mockResolvedValue({
@@ -326,7 +352,7 @@ describe('McpServerToolsService with an agent tool', () => {
 
 	it('refuses a draft of an input description', async () => {
 		const { service, tools, textDrafts } = setup();
-		tools.findInServer.mockResolvedValue(toolRow());
+		tools.findInVersion.mockResolvedValue(toolRow());
 		textDrafts.isAvailable.mockResolvedValue(true);
 
 		await expect(

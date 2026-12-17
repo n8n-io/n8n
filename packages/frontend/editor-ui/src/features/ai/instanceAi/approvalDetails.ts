@@ -527,6 +527,12 @@ const approvalTitleKeys = new Map<string, BaseTextKey>(
 			'instanceAi.tools.custom-mcp-servers.delete.imperativeWithResource',
 			'instanceAi.tools.custom-mcp-servers.add-tools.imperative',
 			'instanceAi.tools.custom-mcp-servers.add-tools.imperativeWithResource',
+			'instanceAi.tools.custom-mcp-servers.add-agent-tool.imperative',
+			'instanceAi.tools.custom-mcp-servers.add-agent-tool.imperativeWithResource',
+			'instanceAi.tools.custom-mcp-servers.add-node-tool.imperative',
+			'instanceAi.tools.custom-mcp-servers.add-node-tool.imperativeWithResource',
+			'instanceAi.tools.custom-mcp-servers.update-node-tool.imperative',
+			'instanceAi.tools.custom-mcp-servers.update-node-tool.imperativeWithResource',
 			'instanceAi.tools.custom-mcp-servers.update-tool.imperative',
 			'instanceAi.tools.custom-mcp-servers.update-tool.imperativeWithResource',
 			'instanceAi.tools.custom-mcp-servers.generate.imperative',
@@ -543,6 +549,8 @@ const approvalTitleKeys = new Map<string, BaseTextKey>(
 			'instanceAi.tools.workflow_builder_build_workflow.imperative',
 			'instanceAi.tools.workflow_builder_build_workflow.imperativeWithResource',
 			'instanceAi.tools.build-workflow-with-agent.imperative',
+			'instanceAi.tools.bind_app_resource.imperative',
+			'instanceAi.tools.bind_app_resource.imperativeWithResource',
 		] satisfies BaseTextKey[]
 	).map((key) => [key, key]),
 );

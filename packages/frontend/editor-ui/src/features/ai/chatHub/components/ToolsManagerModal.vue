@@ -6,12 +6,12 @@ import { useUIStore } from '@/app/stores/ui.store';
 import ToolListItem from './ToolListItem.vue';
 import NodeToolSettingsContent from '@/features/shared/toolConfig/NodeToolSettingsContent.vue';
 import {
+	N8nSpinner,
 	N8nButton,
 	N8nDialog,
 	N8nDialogBody,
 	N8nDialogHeader,
 	N8nDialogTitle,
-	N8nHeading,
 	N8nIcon,
 	N8nIconButton,
 	N8nInlineTextEdit,
@@ -44,6 +44,7 @@ import { useRestrictedNodeWarning } from '@/features/shared/nodeCreator/composab
 import { RestrictedTypeCallout } from '@n8n/frontend-module-type-availability-policies';
 import { useChatToolRestriction } from '@/features/ai/chatHub/composables/useChatToolRestriction';
 import { partitionLast } from '@n8n/utils/sort/partition-last';
+import { matchesAllTerms } from '@n8n/utils/search/matches-all-terms';
 
 defineOptions({ inheritAttrs: false });
 
@@ -179,25 +180,19 @@ const filteredConfiguredTools = computed(() => {
 	if (!debouncedSearchQuery.value) {
 		return tools.value;
 	}
-	const query = debouncedSearchQuery.value.toLowerCase();
 	return tools.value.filter((tool) => {
 		const def = tool.definition;
 		const nodeType = nodeTypesStore.getNodeType(def.type, def.typeVersion);
-		const nameMatch = def.name.toLowerCase().includes(query);
-		const typeMatch = nodeType?.displayName.toLowerCase().includes(query);
-		return nameMatch || typeMatch;
+		return matchesAllTerms(debouncedSearchQuery.value, [def.name, nodeType?.displayName]);
 	});
 });
 
 const matchingAvailableTools = computed(() => {
 	const base = !debouncedSearchQuery.value
 		? availableToolTypes.value
-		: availableToolTypes.value.filter((nodeType) => {
-				const query = debouncedSearchQuery.value.toLowerCase();
-				const nameMatch = nodeType.displayName.toLowerCase().includes(query);
-				const descMatch = nodeType.description?.toLowerCase().includes(query);
-				return nameMatch || descMatch;
-			});
+		: availableToolTypes.value.filter((nodeType) =>
+				matchesAllTerms(debouncedSearchQuery.value, [nodeType.displayName, nodeType.description]),
+			);
 
 	if (!debouncedSearchQuery.value) return base;
 
@@ -460,17 +455,17 @@ function onDialogOpenUpdate(open: boolean) {
 					:class="$style.emptyState"
 					data-test-id="chat-tools-manager-loading"
 				>
-					<N8nIcon icon="loader-circle" size="large" spin />
+					<N8nSpinner type="dots" size="large" />
 				</div>
 				<template v-else>
 					<div v-if="configuredToolItems.length > 0" :class="$style.section">
-						<N8nHeading size="small" color="text-light" tag="h3">
+						<N8nText step="sm" color="text-light" tag="h3">
 							{{
 								i18n.baseText('chatHub.toolsManager.configuredTools', {
 									interpolate: { count: tools.length },
 								})
 							}}
-						</N8nHeading>
+						</N8nText>
 						<div>
 							<ToolListItem
 								v-for="{ tool, nodeType } in configuredToolItems"
@@ -488,13 +483,13 @@ function onDialogOpenUpdate(open: boolean) {
 					</div>
 
 					<div v-if="filteredAvailableTools.length > 0" :class="$style.section">
-						<N8nHeading size="small" color="text-light" tag="h3">
+						<N8nText step="sm" color="text-light" tag="h3">
 							{{
 								i18n.baseText('chatHub.toolsManager.availableTools', {
 									interpolate: { count: availableToolTypes.length },
 								})
 							}}
-						</N8nHeading>
+						</N8nText>
 						<div>
 							<ToolListItem
 								v-for="nodeType in filteredAvailableTools"

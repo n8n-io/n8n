@@ -228,13 +228,14 @@ describe('processRunExecutionData', () => {
 		await workflowExecute.processRunExecutionData(workflow);
 
 		// ASSERT
-		expect(runHook).toHaveBeenCalledTimes(6);
-		expect(runHook).toHaveBeenNthCalledWith(1, 'workflowExecuteBefore', expect.any(Array));
-		expect(runHook).toHaveBeenNthCalledWith(2, 'nodeExecuteBefore', expect.any(Array));
-		expect(runHook).toHaveBeenNthCalledWith(3, 'nodeExecuteAfter', expect.any(Array));
-		expect(runHook).toHaveBeenNthCalledWith(4, 'nodeExecuteBefore', expect.any(Array));
-		expect(runHook).toHaveBeenNthCalledWith(5, 'nodeExecuteAfter', expect.any(Array));
-		expect(runHook).toHaveBeenNthCalledWith(6, 'workflowExecuteAfter', expect.any(Array));
+		expect(runHook).toHaveBeenCalledTimes(7);
+		expect(runHook).toHaveBeenNthCalledWith(1, 'workflowExecuteStart', expect.any(Array));
+		expect(runHook).toHaveBeenNthCalledWith(2, 'workflowExecuteBefore', expect.any(Array));
+		expect(runHook).toHaveBeenNthCalledWith(3, 'nodeExecuteBefore', expect.any(Array));
+		expect(runHook).toHaveBeenNthCalledWith(4, 'nodeExecuteAfter', expect.any(Array));
+		expect(runHook).toHaveBeenNthCalledWith(5, 'nodeExecuteBefore', expect.any(Array));
+		expect(runHook).toHaveBeenNthCalledWith(6, 'nodeExecuteAfter', expect.any(Array));
+		expect(runHook).toHaveBeenNthCalledWith(7, 'workflowExecuteAfter', expect.any(Array));
 	});
 
 	describe('a handler that throws at workflowExecuteBefore', () => {
@@ -276,7 +277,11 @@ describe('processRunExecutionData', () => {
 
 			expect(result.data.resultData.error?.message).toBe(blocked.message);
 			expect(result.data.resultData.failedBeforeStart).toBe('contextHook');
-			expect(hooks).toEqual(['workflowExecuteBefore', 'workflowExecuteAfter']);
+			expect(hooks).toEqual([
+				'workflowExecuteStart',
+				'workflowExecuteBefore',
+				'workflowExecuteAfter',
+			]);
 		});
 
 		const blockedStartData = () =>
@@ -339,7 +344,7 @@ describe('processRunExecutionData', () => {
 				restartExecutionId: 'resumed-execution',
 			});
 
-			expect(hooks[0]).toBe('workflowExecuteResume');
+			expect(hooks.slice(0, 2)).toEqual(['workflowExecuteStart', 'workflowExecuteResume']);
 			expect(result.data.resultData.error?.message).toBe(blocked.message);
 			expect(result.data.resultData.failedBeforeStart).toBeUndefined();
 		});
@@ -386,7 +391,11 @@ describe('processRunExecutionData', () => {
 
 			expect(result.data.resultData.error?.message).toBe(blocked.message);
 			expect(result.data.resultData.failedBeforeStart).toBe('contextHook');
-			expect(hooks).toEqual(['workflowExecuteBefore', 'workflowExecuteAfter']);
+			expect(hooks).toEqual([
+				'workflowExecuteStart',
+				'workflowExecuteBefore',
+				'workflowExecuteAfter',
+			]);
 		});
 
 		test('is reported ahead of the workflow issues', async () => {
@@ -469,6 +478,7 @@ describe('processRunExecutionData', () => {
 				node: typeof hook[1][0] === 'string' ? hook[1][0] : undefined,
 			})),
 		).toEqual([
+			{ name: 'workflowExecuteStart' },
 			{ name: 'workflowExecuteBefore' },
 			{ name: 'nodeExecuteBefore', node: 'trigger' },
 			{ name: 'nodeExecuteAfter', node: 'trigger' },
@@ -699,7 +709,11 @@ describe('processRunExecutionData', () => {
 				/^The 'node' node has issues:\n- Parameter "Required Text" is required\.$/,
 			);
 			expect(result.data.resultData.failedBeforeStart).toBe('invalidWorkflow');
-			expect(hookNames()).toEqual(['workflowExecuteBefore', 'workflowExecuteAfter']);
+			expect(hookNames()).toEqual([
+				'workflowExecuteStart',
+				'workflowExecuteBefore',
+				'workflowExecuteAfter',
+			]);
 		});
 
 		test('does not complain about nodes with issue past the destination node', async () => {
@@ -1105,94 +1119,102 @@ describe('processRunExecutionData', () => {
 			});
 		});
 
-		test('executes requested tools in the order the actions were requested', async () => {
-			// ARRANGE
-			const executionOrder: string[] = [];
-			let response: EngineResponse | undefined;
+		test.each(['v0', 'v1', undefined] as const)(
+			'executes requested tools in request order before the requesting node resumes (executionOrder %s)',
+			async (workflowExecutionOrder) => {
+				// ARRANGE
+				const executionOrder: string[] = [];
+				let response: EngineResponse | undefined;
 
-			const recordingTool = (name: string): INodeType => ({
-				...passThroughNode,
-				async execute(this: IExecuteFunctions): Promise<INodeExecutionData[][]> {
-					executionOrder.push(name);
-					return [this.getInputData()];
-				},
-			});
+				const recordingTool = (name: string): INodeType => ({
+					...passThroughNode,
+					async execute(this: IExecuteFunctions): Promise<INodeExecutionData[][]> {
+						executionOrder.push(name);
+						return [this.getInputData()];
+					},
+				});
 
-			const toolNames = ['tool1', 'tool2', 'tool3'];
-			const toolNodes = toolNames.map((name) => createNodeData({ name, type: `${name}Type` }));
+				const toolNames = ['tool1', 'tool2', 'tool3'];
+				const toolNodes = toolNames.map((name) => createNodeData({ name, type: `${name}Type` }));
 
-			const nodeTypeWithRequests = modifyNode(passThroughNode)
-				.return({
-					actions: toolNames.map((nodeName, index) => ({
-						actionType: 'ExecutionNodeAction',
-						nodeName,
-						input: { query: nodeName },
-						type: 'ai_tool',
-						id: `action_${index}`,
-						metadata: { itemIndex: 0 },
-					})),
-					metadata: {},
-				})
-				.return((r) => {
-					response = r;
-					return [[{ json: { done: true } }]];
-				})
-				.done();
+				const nodeTypeWithRequests = modifyNode(passThroughNode)
+					.return({
+						actions: toolNames.map((nodeName, index) => ({
+							actionType: 'ExecutionNodeAction',
+							nodeName,
+							input: { query: nodeName },
+							type: 'ai_tool',
+							id: `action_${index}`,
+							metadata: { itemIndex: 0 },
+						})),
+						metadata: {},
+					})
+					.return((r) => {
+						executionOrder.push('nodeWithRequests');
+						// The engine keeps filling in the run data after this call, so copy what the node saw
+						response = structuredClone(r);
+						return [[{ json: { done: true } }]];
+					})
+					.done();
 
-			const nodeWithRequests = createNodeData({
-				name: 'nodeWithRequests',
-				type: 'nodeWithRequests',
-			});
+				const nodeWithRequests = createNodeData({
+					name: 'nodeWithRequests',
+					type: 'nodeWithRequests',
+				});
 
-			const nodeTypes = NodeTypes({
-				...nodeTypeArguments,
-				nodeWithRequests: { type: nodeTypeWithRequests, sourcePath: '' },
-				...Object.fromEntries(
-					toolNames.map((name) => [`${name}Type`, { type: recordingTool(name), sourcePath: '' }]),
-				),
-			});
+				const nodeTypes = NodeTypes({
+					...nodeTypeArguments,
+					nodeWithRequests: { type: nodeTypeWithRequests, sourcePath: '' },
+					...Object.fromEntries(
+						toolNames.map((name) => [`${name}Type`, { type: recordingTool(name), sourcePath: '' }]),
+					),
+				});
 
-			const graph = new DirectedGraph().addNodes(nodeWithRequests, ...toolNodes);
-			for (const toolNode of toolNodes) {
-				graph.addConnections({ from: toolNode, to: nodeWithRequests, type: 'ai_tool' });
-			}
-			const workflow = graph.toWorkflow({
-				name: '',
-				active: false,
-				nodeTypes,
-				settings: { executionOrder: 'v1' },
-			});
+				const graph = new DirectedGraph().addNodes(nodeWithRequests, ...toolNodes);
+				for (const toolNode of toolNodes) {
+					graph.addConnections({ from: toolNode, to: nodeWithRequests, type: 'ai_tool' });
+				}
+				const workflow = graph.toWorkflow({
+					name: '',
+					active: false,
+					nodeTypes,
+					settings: { executionOrder: workflowExecutionOrder },
+				});
 
-			const executionData = createRunExecutionData({
-				startData: { startNodes: [{ name: nodeWithRequests.name, sourceData: null }] },
-				executionData: {
-					nodeExecutionStack: [
-						{
-							data: { main: [[{ json: { prompt: 'test prompt' } }]] },
-							node: nodeWithRequests,
-							source: { main: [{ previousNode: 'Start' }] },
-						},
-					],
-				},
-			});
+				const executionData = createRunExecutionData({
+					startData: { startNodes: [{ name: nodeWithRequests.name, sourceData: null }] },
+					executionData: {
+						nodeExecutionStack: [
+							{
+								data: { main: [[{ json: { prompt: 'test prompt' } }]] },
+								node: nodeWithRequests,
+								source: { main: [{ previousNode: 'Start' }] },
+							},
+						],
+					},
+				});
 
-			const workflowExecute = new WorkflowExecute(additionalData, executionMode, executionData);
+				const workflowExecute = new WorkflowExecute(additionalData, executionMode, executionData);
 
-			// ACT
-			const result = await workflowExecute.processRunExecutionData(workflow);
+				// ACT
+				const result = await workflowExecute.processRunExecutionData(workflow);
 
-			// ASSERT
-			// Tools run in request order, not reversed by the LIFO execution stack
-			expect(executionOrder).toEqual(toolNames);
+				// ASSERT
+				// Tools run in request order, and the requesting node resumes only after all of them
+				expect(executionOrder).toEqual([...toolNames, 'nodeWithRequests']);
 
-			// The responses handed back to the requesting node stay aligned with that order
-			expect((response?.actionResponses ?? []).map((r) => r.action.nodeName)).toEqual(toolNames);
+				// The responses handed back to the requesting node stay aligned with that order
+				expect((response?.actionResponses ?? []).map((r) => r.action.nodeName)).toEqual(toolNames);
 
-			// ...and so does what the logs panel sorts on
-			const runData = result.data.resultData.runData;
-			const executionIndexes = toolNames.map((name) => runData[name][0].executionIndex);
-			expect(executionIndexes).toEqual([...executionIndexes].sort((a, b) => a - b));
-		});
+				// ...and so does what the logs panel sorts on
+				const runData = result.data.resultData.runData;
+				const executionIndexes = toolNames.map((name) => runData[name][0].executionIndex);
+				expect(executionIndexes).toEqual([...executionIndexes].sort((a, b) => a - b));
+
+				// Each response carries the output of a tool that ran, not its placeholder run
+				expect(response?.actionResponses.every((r) => r.data.data !== undefined)).toBe(true);
+			},
+		);
 
 		test('skips waiting tools processing when parent node cannot be found', async () => {
 			// ARRANGE

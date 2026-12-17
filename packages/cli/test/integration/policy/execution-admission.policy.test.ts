@@ -4,6 +4,12 @@
  * A refused run must leave no execution row and no ledger row, and must not reach the
  * `workflow.preExecute` hook. A run that already has a row must not be evaluated again.
  */
+import { DynamicStructuredTool } from '@langchain/core/tools';
+import { Logger, ModuleRegistry } from '@n8n/backend-common';
+import {
+	ExecutionLimitsService,
+	ExecutionLimitsSnapshot,
+} from '@n8n/backend-module-execution-limits';
 import { CacheService } from '@n8n/backend-services';
 import {
 	createActiveWorkflow,
@@ -14,6 +20,8 @@ import {
 	setActiveVersion,
 	testDb,
 } from '@n8n/backend-test-utils';
+import { ExecutionsConfig } from '@n8n/config';
+import { LICENSE_FEATURES } from '@n8n/constants';
 import {
 	ExecutionRepository,
 	PollerStateRepository,
@@ -31,23 +39,41 @@ import type {
 } from '@n8n/decorators';
 import { PolicyCheck, PolicyCheckMetadata } from '@n8n/decorators';
 import { Container } from '@n8n/di';
+import { McpServer, QueuedExecutionStrategy } from '@n8n/n8n-nodes-langchain/mcp/core';
 import { createDispatchReporter } from '@n8n/scheduler';
+import { DataSource } from '@n8n/typeorm';
 import { createDeferredPromise } from '@n8n/utils/promise/deferred-promise';
+import type { DirectoryLoader } from 'n8n-core';
+import { UnrecognizedNodeTypeError } from 'n8n-core';
 import {
+	CHAT_TRIGGER_NODE_TYPE,
+	FORM_TRIGGER_NODE_TYPE,
 	createRunExecutionData,
+	NodeConnectionTypes,
 	type IExecuteResponsePromiseData,
 	type INode,
+	type INodeType,
+	type INodeTypeDescription,
+	type ISupplyDataFunctions,
 	type IWorkflowBase,
+	type SupplyData,
 	type WorkflowExecuteMode,
 } from 'n8n-workflow';
+import path from 'node:path';
 import { agent as testAgent } from 'supertest';
 import { v4 as uuid } from 'uuid';
 import type { MockInstance } from 'vitest';
+import { z } from 'zod/v3';
 
-import { claimAllLedgerRows } from '@n8n/backend-module-execution-ledger/testing';
+import {
+	claimAllLedgerRows,
+	foldAllLedgerRows,
+} from '@n8n/backend-module-execution-ledger/testing';
 import { ActiveExecutions } from '@/active-executions';
 import { ExternalHooks } from '@/external-hooks';
+import { LoadNodesAndCredentials } from '@/load-nodes-and-credentials';
 import { PolicyCheckFailedError } from '@/policy/policy-check-failed.error';
+import { PolicyEnforcementService } from '@/policy/policy-enforcement.service';
 import { POLICY_REFUSAL_CODE } from '@/policy/policy-refusal-response.error';
 import { PolicyViolationError } from '@/policy/policy-violation.error';
 import { JobProcessor } from '@/scaling/job-processor';
@@ -74,6 +100,8 @@ import {
 
 const CHECK_ID = 'test-execution-admission-deny';
 const VIOLATION_KIND = 'test-execution-admission-denied';
+
+type ExecutionStrategy = Parameters<McpServer['setExecutionStrategy']>[0];
 
 const deniedMessage = (workflowId: string) => `Admitting workflow ${workflowId} is blocked`;
 
@@ -117,7 +145,7 @@ class ExecutionAdmissionDenyCheck implements RegisteredPolicyCheck {
 // `endpointGroups` makes `setupTestServer` initialize the modules. Without it nothing is enforced.
 const testServer = utils.setupTestServer({
 	endpointGroups: ['workflows', 'executions', 'publicApi'],
-	modules: ['policy-infrastructure', 'execution-ledger'],
+	modules: ['policy-infrastructure', 'execution-ledger', 'execution-limits'],
 });
 
 let owner: User;
@@ -147,6 +175,7 @@ beforeAll(async () => {
 			'n8n-nodes-base.errorTrigger',
 			'n8n-nodes-base.stopAndError',
 			'n8n-nodes-base.webhook',
+			'n8n-nodes-base.formTrigger',
 		]),
 	);
 	await utils.initBinaryDataService();
@@ -160,7 +189,6 @@ beforeEach(async () => {
 	deniedWorkflowIds.clear();
 	resettingWorkflowIds.clear();
 	seenContexts.length = 0;
-	checkThrows = false;
 
 	await testDb.truncate(['ExecutionEntity', 'WorkflowEntity', 'SharedWorkflow']);
 	await claimAllLedgerRows();
@@ -175,6 +203,7 @@ beforeEach(async () => {
 });
 
 afterEach(() => {
+	checkThrows = false;
 	vi.restoreAllMocks();
 });
 
@@ -305,6 +334,7 @@ describe('trigger', () => {
 			{
 				artifact: { kind: 'workflow', id: workflow.id, name: 'Trigger allowed' },
 				projectId: sharing.projectId,
+				projectType: 'personal',
 				mode: 'trigger',
 				source: null,
 				engine: 'v1',
@@ -643,6 +673,399 @@ describe('live webhook', () => {
 	});
 });
 
+describe('live triggers', () => {
+	const MCP_TRIGGER_NAME = 'MCP Server Trigger';
+	const MCP_ACCEPT = 'application/json, text/event-stream';
+	const LANGCHAIN_PACKAGE = '@n8n/n8n-nodes-langchain';
+	const langchainDist = path.resolve(__dirname, '../../../../@n8n/nodes-langchain/dist/nodes');
+
+	const spyToolRun = vi.fn<(message: string) => void>();
+	let webhookAgent: SuperAgentTest;
+	let mcpServer: McpServer;
+	let directStrategy: ExecutionStrategy;
+	let executionsMode: ExecutionsConfig['mode'];
+
+	/** A tool sub-node that records each run, so a test can prove the tool did not run. */
+	class SpyTool implements INodeType {
+		description: INodeTypeDescription = {
+			displayName: 'Spy Tool',
+			name: 'toolSpy',
+			group: ['transform'],
+			version: 1,
+			description: '',
+			defaults: { name: 'Spy Tool' },
+			inputs: [],
+			outputs: [NodeConnectionTypes.AiTool],
+			properties: [],
+		};
+
+		async supplyData(this: ISupplyDataFunctions): Promise<SupplyData> {
+			return {
+				response: new DynamicStructuredTool({
+					name: 'echo',
+					description: 'Echoes the message',
+					schema: z.object({ message: z.string() }),
+					func: async ({ message }) => {
+						spyToolRun(message);
+						return `Echo: ${message}`;
+					},
+				}),
+			};
+		}
+	}
+
+	/** Load both real triggers from the langchain package with the spy tool. */
+	function registerTriggerNodes() {
+		// eslint-disable-next-line @typescript-eslint/no-require-imports
+		const { McpTrigger } = require(`${langchainDist}/mcp/McpTrigger/McpTrigger.node.js`) as {
+			McpTrigger: new () => INodeType;
+		};
+		// eslint-disable-next-line @typescript-eslint/no-require-imports
+		const { ChatTrigger } = require(`${langchainDist}/trigger/ChatTrigger/ChatTrigger.node.js`) as {
+			ChatTrigger: new () => INodeType;
+		};
+		const nodes: Record<string, INodeType> = {
+			chatTrigger: new ChatTrigger(),
+			mcpTrigger: new McpTrigger(),
+			toolSpy: new SpyTool(),
+		};
+
+		Container.get(LoadNodesAndCredentials).loaders[LANGCHAIN_PACKAGE] = {
+			getNode: (nodeType: string) => {
+				const type = nodes[nodeType];
+				if (!type) throw new UnrecognizedNodeTypeError(LANGCHAIN_PACKAGE, nodeType);
+				return { type, sourcePath: '' };
+			},
+			known: { nodes: {}, credentials: {} },
+		} as unknown as DirectoryLoader;
+	}
+
+	beforeAll(async () => {
+		registerTriggerNodes();
+		await Container.get(CacheService).init();
+		const server = new WebhookServer();
+		await server.start();
+		webhookAgent = testAgent(server.app) as unknown as SuperAgentTest;
+
+		mcpServer = McpServer.instance(Container.get(Logger));
+		// eslint-disable-next-line @typescript-eslint/no-require-imports
+		const { DirectExecutionStrategy } = require(
+			`${langchainDist}/mcp/McpTrigger/execution/DirectExecutionStrategy.js`,
+		) as { DirectExecutionStrategy: new () => ExecutionStrategy };
+		directStrategy = new DirectExecutionStrategy();
+		executionsMode = Container.get(ExecutionsConfig).mode;
+	});
+
+	beforeEach(() => {
+		spyToolRun.mockClear();
+	});
+
+	afterEach(() => {
+		Container.get(ExecutionsConfig).mode = executionsMode;
+		mcpServer.setExecutionStrategy(directStrategy);
+	});
+
+	const createMcpWorkflow = async () => {
+		const mcpPath = uuid();
+		const trigger: INode = {
+			id: uuid(),
+			name: MCP_TRIGGER_NAME,
+			type: `${LANGCHAIN_PACKAGE}.mcpTrigger`,
+			typeVersion: 2,
+			position: [0, 0],
+			webhookId: uuid(),
+			parameters: { authentication: 'none', path: mcpPath },
+		};
+		const tool: INode = {
+			id: uuid(),
+			name: 'Spy Tool',
+			type: `${LANGCHAIN_PACKAGE}.toolSpy`,
+			typeVersion: 1,
+			position: [200, 0],
+			parameters: {},
+		};
+		const workflow = await createActiveWorkflow(
+			{
+				name: 'MCP Server Trigger',
+				nodes: [trigger, tool],
+				connections: {
+					[tool.name]: {
+						ai_tool: [[{ node: trigger.name, type: NodeConnectionTypes.AiTool, index: 0 }]],
+					},
+				},
+			},
+			owner,
+		);
+		await Container.get(WebhookRepository).insert({
+			workflowId: workflow.id,
+			webhookPath: mcpPath,
+			method: 'POST',
+			node: trigger.name,
+		});
+
+		let requestId = 0;
+		const post = async (message: object, sessionId?: string) => {
+			const request = webhookAgent
+				.post(`/mcp/${mcpPath}`)
+				.set('Accept', MCP_ACCEPT)
+				.set('Content-Type', 'application/json');
+			if (sessionId) request.set('mcp-session-id', sessionId);
+			return await request
+				.buffer(true)
+				.parse((res, callback) => {
+					let text = '';
+					res.setEncoding('utf8');
+					res.on('data', (chunk: string) => (text += chunk));
+					res.on('end', () => callback(null, text));
+				})
+				.send({ jsonrpc: '2.0', id: ++requestId, ...message });
+		};
+
+		/** Reads the JSON-RPC message from a JSON body or from an SSE `data:` line. */
+		const rpcMessage = (body: unknown): { result?: unknown; error?: unknown } => {
+			const text = String(body);
+			const dataLine = text.split('\n').find((line) => line.startsWith('data:'));
+			return JSON.parse(dataLine ? dataLine.slice('data:'.length) : text);
+		};
+
+		const initialize = async () => {
+			const response = await post({
+				method: 'initialize',
+				params: {
+					protocolVersion: '2025-03-26',
+					capabilities: {},
+					clientInfo: { name: 'admission-test', version: '1.0.0' },
+				},
+			});
+			expect(response.status, String(response.body)).toBe(200);
+			const sessionId = response.headers['mcp-session-id'];
+			expect(sessionId).toEqual(expect.any(String));
+			return sessionId as string;
+		};
+
+		const listTools = async (sessionId: string) => {
+			const response = await post({ method: 'tools/list', params: {} }, sessionId);
+			expect(response.status).toBe(200);
+			return rpcMessage(response.body).result;
+		};
+
+		const callTool = async (sessionId: string, message: string) => {
+			const response = await post(
+				{ method: 'tools/call', params: { name: 'echo', arguments: { message } } },
+				sessionId,
+			);
+			expect(response.status).toBe(200);
+			return rpcMessage(response.body).result;
+		};
+
+		return { workflow, initialize, listTools, callTool };
+	};
+
+	describe('after one run reaches the instance limit', () => {
+		const limitMessage = expect.stringContaining(
+			'The execution limit of this instance is reached (1 of 1)',
+		);
+
+		beforeAll(async () => {
+			testServer.license.enable(LICENSE_FEATURES.EXECUTION_LIMITS);
+			await Container.get(ModuleRegistry).registerFoldSteps();
+			await claimAllLedgerRows();
+			const limits = Container.get(ExecutionLimitsService);
+			await limits.updateInstanceLimits(
+				{ periodUnit: 'month', maxExecutions: 1 },
+				{ userId: owner.id, publicApi: false },
+			);
+			const workflow = await createOwnedWorkflow('First run');
+			const executionId = await workflowExecutionService.runWorkflow(
+				workflow,
+				triggerNode(workflow),
+				[[{ json: {} }]],
+				await getBase({ workflowId: workflow.id }),
+				'trigger',
+			);
+			expect((await waitForStatus({ id: executionId }, ['success', 'error'])).status).toBe(
+				'success',
+			);
+
+			// The ledger writes in the background. Wait for the fold, then for the usage cache.
+			await vi.waitFor(
+				async () => {
+					await foldAllLedgerRows();
+					expect((await limits.getInstanceUsage()).usage.executions).toBe(1);
+				},
+				{ timeout: 5000 },
+			);
+			const context = contextFor(workflow.id);
+			assert(context, 'The first run must go through execution admission');
+			await vi.waitFor(
+				async () => {
+					const decision =
+						await Container.get(PolicyEnforcementService).evaluateExecutionAdmission(context);
+					expect(decision.violations).toMatchObject([
+						{ kind: 'execution-limit', usage: 1, limit: 1 },
+					]);
+				},
+				{ timeout: 10000, interval: 100 },
+			);
+		});
+
+		beforeEach(() => {
+			testServer.license.enable(LICENSE_FEATURES.EXECUTION_LIMITS);
+		});
+
+		afterAll(async () => {
+			const db = Container.get(DataSource);
+			const assignment = await db
+				.getRepository<{ scope: string; policyId: string }>('ExecutionLimitPolicyScopeAssignment')
+				.findOneBy({ scope: 'instance' });
+			if (!assignment) return;
+
+			// Deleting the policy also removes its scope assignment.
+			await db.getRepository('ExecutionLimitPolicy').delete({ id: assignment.policyId });
+			await Container.get(ExecutionLimitsSnapshot).reload();
+		});
+
+		test('refuses the next run after the ledger fold updates the cached usage', async () => {
+			const workflow = await createOwnedWorkflow('Next run');
+
+			await expect(startRun(workflow, 'trigger')).rejects.toMatchObject({
+				violations: [{ kind: 'execution-limit', scope: 'instance', usage: 1, limit: 1 }],
+			});
+			await expectNoRun(workflow.id);
+		});
+
+		const publishTrigger = async (
+			trigger: Pick<INode, 'name' | 'type' | 'typeVersion' | 'parameters'>,
+			suffix = '',
+		) => {
+			const webhookId = uuid();
+			const node: INode = { ...trigger, id: uuid(), position: [0, 0], webhookId };
+			const workflow = await createActiveWorkflow({ nodes: [node], connections: {} }, owner);
+			const webhookPath = webhookId + suffix;
+			await Container.get(WebhookRepository).insert({
+				workflowId: workflow.id,
+				webhookPath,
+				method: 'POST',
+				node: node.name,
+			});
+			return { workflow, webhookPath };
+		};
+
+		test('refuses a form submission with the limit and retry time', async () => {
+			const { workflow, webhookPath } = await publishTrigger({
+				name: 'Form Trigger',
+				type: FORM_TRIGGER_NODE_TYPE,
+				typeVersion: 2.6,
+				parameters: {
+					authentication: 'none',
+					formTitle: 'Contact',
+					responseMode: 'onReceived',
+					formFields: { values: [{ fieldLabel: 'Name', fieldType: 'text' }] },
+					options: {},
+				},
+			});
+
+			const response = await webhookAgent.post(`/form/${webhookPath}`).field('field-0', 'Sam');
+
+			expect(response.status).toBe(429);
+			expect(response.body.message).toEqual(limitMessage);
+			expect(Number(response.headers['retry-after'])).toBeGreaterThan(0);
+			await expectNoRun(workflow.id);
+		});
+
+		test('refuses a chat message with the limit and retry time', async () => {
+			const { workflow, webhookPath } = await publishTrigger(
+				{
+					name: 'Chat Trigger',
+					type: CHAT_TRIGGER_NODE_TYPE,
+					typeVersion: 1.3,
+					parameters: { public: true, mode: 'hostedChat', authentication: 'none', options: {} },
+				},
+				'/chat',
+			);
+
+			const response = await webhookAgent.post(`/webhook/${webhookPath}`).send({
+				action: 'sendMessage',
+				sessionId: uuid(),
+				chatInput: 'Hello',
+			});
+
+			expect(response.status).toBe(429);
+			expect(response.body.message).toEqual(limitMessage);
+			expect(Number(response.headers['retry-after'])).toBeGreaterThan(0);
+			await expectNoRun(workflow.id);
+		});
+
+		test('returns the limit to the MCP client without running the tool', async () => {
+			const { workflow, initialize, callTool } = await createMcpWorkflow();
+			const sessionId = await initialize();
+
+			const result = await callTool(sessionId, 'blocked');
+
+			expect(result).toEqual({ isError: true, content: [{ type: 'text', text: limitMessage }] });
+			expect(spyToolRun).not.toHaveBeenCalled();
+			await expectNoRun(workflow.id);
+		});
+	});
+
+	describe('MCP Server Trigger tool call in regular mode', () => {
+		test('refuses a tool call before the tool runs, and keeps the session usable', async () => {
+			const { workflow, initialize, listTools, callTool } = await createMcpWorkflow();
+			deniedWorkflowIds.add(workflow.id);
+
+			const sessionId = await initialize();
+			const result = await callTool(sessionId, 'blocked');
+
+			expect(result).toEqual({
+				isError: true,
+				content: [{ type: 'text', text: deniedMessage(workflow.id) }],
+			});
+			expect(spyToolRun).not.toHaveBeenCalled();
+			await expectNoRun(workflow.id);
+			expect(await listTools(sessionId)).toEqual({
+				tools: [expect.objectContaining({ name: 'echo' })],
+			});
+		});
+
+		test('runs an admitted tool call and evaluates admission one time', async () => {
+			const { workflow, initialize, callTool } = await createMcpWorkflow();
+
+			const sessionId = await initialize();
+			const result = await callTool(sessionId, 'allowed');
+
+			expect(result).toEqual({ content: [{ type: 'text', text: 'Echo: allowed' }] });
+			expect(spyToolRun).toHaveBeenCalledWith('allowed');
+			const execution = await waitForStatus({ workflowId: workflow.id }, ['success', 'error']);
+			expect(execution.status).toBe('success');
+			expect(seenContexts.filter((context) => context.artifact.id === workflow.id)).toHaveLength(1);
+			expect(preExecuteHook).toHaveBeenCalledTimes(1);
+		});
+	});
+
+	describe('MCP Server Trigger tool call in queue mode', () => {
+		test('refuses a tool call at once, without a pending worker call', async () => {
+			Container.get(ExecutionsConfig).mode = 'queue';
+			mcpServer.setExecutionStrategy(
+				new QueuedExecutionStrategy(mcpServer.getPendingCallsManager(), 250),
+			);
+			const { workflow, initialize, callTool } = await createMcpWorkflow();
+			deniedWorkflowIds.add(workflow.id);
+
+			const sessionId = await initialize();
+			const result = await callTool(sessionId, 'blocked');
+
+			expect(result).toEqual({
+				isError: true,
+				content: [{ type: 'text', text: deniedMessage(workflow.id) }],
+			});
+			expect(mcpServer.pendingResponseCount).toBe(0);
+			expect(mcpServer.getPendingCallsManager().hasForSession(sessionId)).toBe(false);
+			expect(spyToolRun).not.toHaveBeenCalled();
+			await expectNoRun(workflow.id);
+		});
+	});
+});
+
 describe('sub-workflow', () => {
 	test('refuses the child, stores no child run and fails the parent', async () => {
 		// A team project, so a check that got the parent's project would fail.
@@ -667,7 +1090,11 @@ describe('sub-workflow', () => {
 		const parentExecution = await waitForStatus({ id: parentExecutionId }, ['error', 'success']);
 
 		expect(parentExecution.status).toBe('error');
-		expect(contextFor(child.id)).toMatchObject({ projectId: childProject.id, mode: 'integrated' });
+		expect(contextFor(child.id)).toMatchObject({
+			projectId: childProject.id,
+			projectType: 'team',
+			mode: 'integrated',
+		});
 		expect(await executionRepository.countBy({ workflowId: child.id })).toBe(0);
 		expect((await claimAllLedgerRows()).filter((row) => row.entityId === child.id)).toEqual([]);
 		// The hook ran for the parent only.
@@ -724,7 +1151,10 @@ describe('error workflow', () => {
 			failedProject,
 		);
 
-		expect(contextFor(errorWorkflow.id)?.projectId).toBe(errorSharing.projectId);
+		expect(contextFor(errorWorkflow.id)).toMatchObject({
+			projectId: errorSharing.projectId,
+			projectType: 'personal',
+		});
 		expect(errorSharing.projectId).not.toBe(failedProject.id);
 	});
 });

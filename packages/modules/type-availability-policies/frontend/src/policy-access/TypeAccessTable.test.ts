@@ -5,8 +5,14 @@ import userEvent from '@testing-library/user-event';
 import { describe, it, expect } from 'vitest';
 
 import TypeAccessTable, { type TypeAccessTableRow } from './TypeAccessTable.vue';
+import {
+	INSTANCE_ACCESS_OPTIONS,
+	OPT_IN_ACCESS_OPTIONS,
+	PROJECT_ACCESS_OPTIONS,
+} from './accessOptions';
 import { findPopupItem, MENU_ITEM, OPTION, popupLabels } from '../__tests__/popups';
-import { accessFilter, rowCheckbox } from '../__tests__/table';
+import { FINANCE } from '../__tests__/projects';
+import { accessFilter, allRowsCheckbox, pageCheckbox, rowCheckbox } from '../__tests__/table';
 
 const row = (
 	name: string,
@@ -20,6 +26,7 @@ const row = (
 	access,
 	matchedRuleId: null,
 	editable,
+	options: INSTANCE_ACCESS_OPTIONS,
 	checking: false,
 	icon: { type: 'icon', name: 'key-round' },
 	usage,
@@ -54,8 +61,7 @@ const setup = (rows = ROWS, props: Partial<InstanceType<typeof TypeAccessTable>[
 		props: {
 			rows,
 			loading: false,
-			searchPlaceholder: 'Search credentials',
-			noMatchText: 'No credentials match your search or filter',
+			kind: 'credential',
 			...props,
 		},
 	});
@@ -113,6 +119,7 @@ describe('TypeAccessTable source filter', () => {
 		expect(popupLabels(MENU_ITEM)).toEqual([
 			'All (2)',
 			'Allowed (1)',
+			'Projects decide (0)',
 			'Restricted (1)',
 			'All (2)',
 			'Built-in (1)',
@@ -122,9 +129,10 @@ describe('TypeAccessTable source filter', () => {
 		await userEvent.click(await findPopupItem(MENU_ITEM, 'Community (1)'));
 		await openFilter(getByRole);
 
-		expect(popupLabels(MENU_ITEM).slice(0, 3)).toEqual([
+		expect(popupLabels(MENU_ITEM).slice(0, 4)).toEqual([
 			'All (1)',
 			'Allowed (0)',
+			'Projects decide (0)',
 			'Restricted (1)',
 		]);
 	});
@@ -152,7 +160,7 @@ describe('TypeAccessTable source filter', () => {
 			]),
 		);
 		await openFilter(getByRole);
-		expect(popupLabels(MENU_ITEM).slice(3)).toEqual(['All (1)', 'Built-in (0)', 'Community (1)']);
+		expect(popupLabels(MENU_ITEM).slice(4)).toEqual(['All (1)', 'Built-in (0)', 'Community (1)']);
 		await userEvent.click(await findPopupItem(MENU_ITEM, 'Built-in (0)'));
 		await waitFor(() => expect(queryByTestId('instance-policy-no-match')).toBeInTheDocument());
 	});
@@ -163,7 +171,12 @@ describe('TypeAccessTable source filter', () => {
 		expect(accessFilter(getByRole)).toHaveAccessibleName('Filter by access');
 		await openFilter(getByRole);
 
-		expect(popupLabels(MENU_ITEM)).toEqual(['All (2)', 'Allowed (1)', 'Restricted (1)']);
+		expect(popupLabels(MENU_ITEM)).toEqual([
+			'All (2)',
+			'Allowed (1)',
+			'Projects decide (0)',
+			'Restricted (1)',
+		]);
 	});
 });
 
@@ -196,7 +209,7 @@ describe('TypeAccessTable', () => {
 		expect(await findPopupItem(MENU_ITEM, 'All (3)')).toBeInTheDocument();
 		expect(await findPopupItem(MENU_ITEM, 'Allowed (2)')).toBeInTheDocument();
 		expect(await findPopupItem(MENU_ITEM, 'Restricted (1)')).toBeInTheDocument();
-		expect(popupLabels(MENU_ITEM)).not.toContain('Open to project opt-in (0)');
+		expect(await findPopupItem(MENU_ITEM, 'Projects decide (0)')).toBeInTheDocument();
 	});
 
 	it('shows only the rows with the chosen access value', async () => {
@@ -255,11 +268,10 @@ describe('TypeAccessTable', () => {
 		).filter(
 			(element) => element.tabIndex >= 0 && follows(filter, element) && follows(element, firstRow),
 		);
-		const headers = ['Name', 'Access', 'Projects', 'Uses', 'Workflows', 'Active workflows'];
-		// The select controls come before the sort headers, and the checkbox of the first row after them.
+		const headers = ['Name', 'Access', 'Uses', 'Workflows', 'Active workflows'];
+		// The header checkbox comes before the sort headers, and the checkbox of the first row after them.
 		expect(reachedBetween).toEqual([
-			getByRole('button', { name: 'Select all 3 rows' }),
-			getByRole('checkbox', { name: 'Select all rows on this page' }),
+			allRowsCheckbox(getByRole),
 			...headers.map((name) => getByRole('button', { name })),
 			rowCheckbox(getByRole, 'Airtable API'),
 		]);
@@ -376,7 +388,7 @@ describe('TypeAccessTable', () => {
 	});
 
 	it('shows the usage of each row, and no value for an unknown usage', () => {
-		const { getByRole, getByTestId } = setup([
+		const { getByRole, getByTestId, queryByRole } = setup([
 			row('bitlyApi', 'Bitly API', 'allow', true, {
 				uses: 3,
 				workflows: 2,
@@ -386,9 +398,11 @@ describe('TypeAccessTable', () => {
 			row('notionApi', 'Notion API'),
 		]);
 
-		for (const title of ['Projects', 'Uses', 'Workflows', 'Active workflows']) {
+		for (const title of ['Uses', 'Workflows', 'Active workflows']) {
 			expect(getByRole('columnheader', { name: title })).toBeInTheDocument();
 		}
+		// The project count of the usage gave way to the Projects column of project policies.
+		expect(queryByRole('columnheader', { name: 'Projects' })).not.toBeInTheDocument();
 		const usageCells = within(getByTestId('instance-policy-table'))
 			.getAllByRole('row')
 			.slice(1)
@@ -399,9 +413,151 @@ describe('TypeAccessTable', () => {
 					.map((cell) => cell.textContent?.trim()),
 			);
 		expect(usageCells).toEqual([
-			['1', '3', '2', '1'],
-			['—', '—', '—', '—'],
+			['3', '2', '1'],
+			['—', '—', '—'],
 		]);
+	});
+
+	describe('Projects column', () => {
+		const MARKETING = { projectId: 'marketing', name: 'Marketing', icon: null };
+		const SALES = { projectId: 'sales', name: 'Sales', icon: null };
+
+		const withProjects = (
+			name: string,
+			displayName: string,
+			restrictedBy: TypeAccessTableRow['restrictedBy'],
+			access: TypeAccessTableRow['access'] = 'allow',
+		) => ({ ...row(name, displayName, access), restrictedBy });
+
+		const PROJECT_ROWS = [
+			withProjects('anthropicApi', 'Anthropic', [FINANCE]),
+			withProjects('notionApi', 'Notion API', [FINANCE, SALES]),
+			withProjects('slackApi', 'Slack API', [FINANCE, MARKETING, SALES]),
+			withProjects('zoomApi', 'Zoom API', []),
+			withProjects('asanaApi', 'Asana API', null),
+		];
+
+		const columnTitles = (getByTestId: (id: string) => HTMLElement) =>
+			within(getByTestId('instance-policy-table'))
+				.getAllByRole('columnheader')
+				// The sorted column shows an arrow after its title.
+				.map((header) => header.textContent?.replace(/[↑↓]/g, '').trim());
+
+		it('shows the projects that restrict each type after the Access column', () => {
+			const { getByTestId } = setup(PROJECT_ROWS, {
+				showProjectPolicies: true,
+				projectCount: 3,
+			});
+
+			expect(columnTitles(getByTestId)).toEqual([
+				'',
+				'Name',
+				'Access',
+				'Projects',
+				'Uses',
+				'Workflows',
+				'Active workflows',
+			]);
+			expect(getByTestId('instance-policy-projects-anthropicApi')).toHaveTextContent(
+				'Restricted in Finance Automation',
+			);
+			expect(getByTestId('instance-policy-projects-notionApi')).toHaveTextContent(
+				'Restricted in 2 projects',
+			);
+			expect(getByTestId('instance-policy-projects-slackApi')).toHaveTextContent(
+				'Restricted in all 3 projects',
+			);
+		});
+
+		it('shows no value for a type that no project restricts, or whose lists are not known', () => {
+			const { getByTestId } = setup(PROJECT_ROWS, {
+				showProjectPolicies: true,
+				projectCount: 3,
+			});
+
+			for (const name of ['zoomApi', 'asanaApi']) {
+				const cell = getByTestId(`instance-policy-projects-${name}`);
+				expect(cell).toHaveTextContent('—');
+				expect(cell.tagName).not.toBe('BUTTON');
+			}
+		});
+
+		it('shows no value for a type that the instance restricts in every project', () => {
+			const { getByTestId } = setup([withProjects('bitlyApi', 'Bitly API', [FINANCE], 'deny')], {
+				showProjectPolicies: true,
+				projectCount: 3,
+			});
+
+			const cell = getByTestId('instance-policy-projects-bitlyApi');
+			expect(cell).toHaveTextContent('—');
+			expect(cell.tagName).not.toBe('BUTTON');
+		});
+
+		it('mutes the name of a restricted type and of a type that projects decide', () => {
+			const { getByTestId } = setup(
+				[
+					withProjects('slackApi', 'Slack API', [FINANCE]),
+					withProjects('bitlyApi', 'Bitly API', [FINANCE], 'deny'),
+					withProjects('ftp', 'FTP', [FINANCE, SALES], 'delegate'),
+				],
+				{ showProjectPolicies: true, projectCount: 3 },
+			);
+
+			expect(getByTestId('instance-policy-name-slackApi')).toHaveClass('text-dark');
+			expect(getByTestId('instance-policy-name-bitlyApi')).toHaveClass('text-light');
+			expect(getByTestId('instance-policy-name-ftp')).toHaveClass('text-light');
+			// Projects decide the type, so the projects that restrict it still show.
+			expect(getByTestId('instance-policy-projects-ftp')).toHaveTextContent(
+				'Restricted in 2 projects',
+			);
+		});
+
+		it('says when every project opts in to a type open to project opt-in', async () => {
+			const { getByRole, emitted } = setup(
+				[withProjects('airtableApi', 'Airtable API', [], 'delegate')],
+				{ showProjectPolicies: true, projectCount: 3 },
+			);
+
+			await userEvent.click(
+				getByRole('button', { name: 'Airtable API: Not restricted in any project. Show projects' }),
+			);
+
+			expect(emitted('openProjects')).toEqual([['airtableApi', 'Airtable API']]);
+		});
+
+		it('shows no value for a type open to project opt-in when there is no team project', () => {
+			const { getByTestId } = setup([withProjects('airtableApi', 'Airtable API', [], 'delegate')], {
+				showProjectPolicies: true,
+				projectCount: 0,
+			});
+
+			const cell = getByTestId('instance-policy-projects-airtableApi');
+			expect(cell).toHaveTextContent('—');
+			expect(cell.tagName).not.toBe('BUTTON');
+		});
+
+		it('has no Projects column unless asked', () => {
+			const { getByTestId, queryByTestId } = setup(PROJECT_ROWS, { projectCount: 3 });
+
+			expect(columnTitles(getByTestId)).not.toContain('Projects');
+			expect(queryByTestId('instance-policy-projects-anthropicApi')).not.toBeInTheDocument();
+		});
+
+		it('asks for the projects of a type on a click, and does not open the row', async () => {
+			const { getByRole, emitted } = setup(PROJECT_ROWS, {
+				showProjectPolicies: true,
+				projectCount: 3,
+			});
+
+			const trigger = getByRole('button', {
+				name: 'Anthropic: Restricted in Finance Automation. Show projects',
+			});
+			expect(trigger).toHaveAttribute('aria-haspopup', 'dialog');
+			await userEvent.click(trigger);
+
+			expect(emitted('openProjects')).toEqual([['anthropicApi', 'Anthropic']]);
+			expect(emitted('open')).toBeUndefined();
+		});
 	});
 
 	it('names each Access dropdown after its row', () => {
@@ -420,6 +576,31 @@ describe('TypeAccessTable', () => {
 		expect(emitted('change')).toEqual([['airtableApi', 'deny', 'Airtable API']]);
 	});
 
+	it('offers Allowed, Projects decide and Restricted on the instance, each with its help line', async () => {
+		const { getByTestId } = setup();
+
+		await userEvent.click(accessTrigger(getByTestId, 'airtableApi'));
+
+		await findPopupItem(MENU_ITEM, 'Projects decide');
+		expect(popupLabels(MENU_ITEM)).toEqual(['Allowed', 'Projects decide', 'Restricted']);
+		expect(
+			[...document.querySelectorAll(MENU_ITEM)].map((item) => item.textContent?.trim()),
+		).toEqual([
+			'AllowedProjects can restrict it',
+			'Projects decideRestricted until a project allows it',
+			"RestrictedProjects can't allow it",
+		]);
+	});
+
+	it('emits Projects decide for a row', async () => {
+		const { getByTestId, emitted } = setup();
+
+		await userEvent.click(accessTrigger(getByTestId, 'airtableApi'));
+		await userEvent.click(await findPopupItem(MENU_ITEM, 'Projects decide'));
+
+		expect(emitted('change')).toEqual([['airtableApi', 'delegate', 'Airtable API']]);
+	});
+
 	it('emits open for a click on a row, but not for a click on its Access menu', async () => {
 		const { getByTestId, getByText, emitted } = setup();
 
@@ -430,12 +611,12 @@ describe('TypeAccessTable', () => {
 		expect(emitted('open')).toEqual([['notionApi']]);
 	});
 
-	it('offers the opt-in filter when a row has that access', async () => {
+	it('counts the rows that projects decide on in the filter', async () => {
 		const { getByRole } = setup([...ROWS, row('slackApi', 'Slack API', 'delegate')]);
 
 		await openFilter(getByRole);
 
-		expect(await findPopupItem(MENU_ITEM, 'Open to project opt-in (1)')).toBeInTheDocument();
+		expect(await findPopupItem(MENU_ITEM, 'Projects decide (1)')).toBeInTheDocument();
 	});
 
 	it('goes back to the first page when the search changes', async () => {
@@ -478,11 +659,11 @@ describe('TypeAccessTable', () => {
 		expect(rowNames(table)).toEqual(remainingRows.map(({ displayName }) => displayName));
 	});
 
-	it('shows a type that a rule leaves open to project opt-in as read-only', () => {
-		const { getByTestId } = setup([row('slackApi', 'Slack API', 'delegate', false)]);
+	it('shows a read-only row without a menu', () => {
+		const { getByTestId } = setup([row('slackApi', 'Slack API', 'deny', false)]);
 
 		const cell = getByTestId('instance-policy-access-slackApi');
-		expect(cell).toHaveTextContent('Open to project opt-in');
+		expect(cell).toHaveTextContent('Restricted');
 		expect(within(cell).queryByRole('button')).not.toBeInTheDocument();
 	});
 
@@ -627,6 +808,16 @@ describe('TypeAccessTable', () => {
 			);
 		});
 
+		it('names the node types in the search and in the message on the Nodes tab', async () => {
+			const { getByPlaceholderText, getByTestId } = setup(ROWS, { kind: 'node' });
+
+			await fireEvent.update(getByPlaceholderText('Search nodes'), 'zzz');
+
+			expect(getByTestId('instance-policy-no-match')).toHaveTextContent(
+				'No nodes match your search or filter',
+			);
+		});
+
 		it('shows the message when an access change takes the last row out of the filter', async () => {
 			const { getByRole, getByTestId, rerender } = setup();
 			await openFilter(getByRole);
@@ -683,7 +874,7 @@ describe('TypeAccessTable', () => {
 
 			expect(rowCheckbox(getByRole, 'Bitly API')).toBeEnabled();
 			expect(rowCheckbox(getByRole, 'Slack API')).toBeDisabled();
-			expect(getByRole('checkbox', { name: 'Select all rows on this page' })).toBeInTheDocument();
+			expect(allRowsCheckbox(getByRole)).toBeInTheDocument();
 		});
 
 		it('shows the bar with the count and the actions, and announces the count', async () => {
@@ -728,6 +919,26 @@ describe('TypeAccessTable', () => {
 			]);
 		});
 
+		it('lets projects decide on the selected types, only on a page that can set it', async () => {
+			const { getByRole, getByTestId, emitted } = setup();
+			await userEvent.click(rowCheckbox(getByRole, 'Airtable API'));
+
+			await userEvent.click(getByTestId('policy-bulk-delegate'));
+
+			expect(emitted('bulkChange')).toEqual([
+				[[{ name: 'airtableApi', label: 'Airtable API' }], 'delegate'],
+			]);
+		});
+
+		it('has no Let projects decide action for rows that cannot have it', async () => {
+			const projectRows = ROWS.map((r) => ({ ...r, options: PROJECT_ACCESS_OPTIONS }));
+			const { getByRole, queryByTestId } = setup(projectRows);
+
+			await userEvent.click(rowCheckbox(getByRole, 'Airtable API'));
+
+			expect(queryByTestId('policy-bulk-delegate')).not.toBeInTheDocument();
+		});
+
 		it('disables the action that would change no selected row', async () => {
 			const { getByRole, getByTestId } = setup();
 
@@ -753,7 +964,7 @@ describe('TypeAccessTable', () => {
 
 		it('selects the rows of the page from the page checkbox, and keeps the rows of other pages', async () => {
 			const { getByRole, getByTestId } = setup(TWO_PAGES);
-			const selectAll = () => getByRole('checkbox', { name: 'Select all rows on this page' });
+			const selectAll = () => pageCheckbox(getByRole);
 			const bar = () => within(getByTestId('selected-items-info'));
 
 			await userEvent.click(selectAll());
@@ -776,7 +987,7 @@ describe('TypeAccessTable', () => {
 
 			await openFilter(getByRole);
 			await userEvent.click(await findPopupItem(MENU_ITEM, 'Restricted (1)'));
-			await userEvent.click(getByRole('checkbox', { name: 'Select all rows on this page' }));
+			await userEvent.click(allRowsCheckbox(getByRole));
 			expect(within(getByTestId('selected-items-info')).getByText('1 row selected')).toBeVisible();
 
 			await userEvent.click(getByTestId('policy-bulk-allow'));
@@ -786,47 +997,92 @@ describe('TypeAccessTable', () => {
 		});
 
 		describe('select all rows on every page', () => {
-			it('selects the rows that the admin can change on every page', async () => {
-				const { getByRole, getByTestId } = setup(TWO_PAGES);
-				const selectAll = getByRole('button', { name: 'Select all 31 rows' });
+			it('offers to select the rows that the admin can change on every page, then to clear them', async () => {
+				const { getByRole, getByTestId, queryByTestId } = setup(TWO_PAGES);
+				expect(queryByTestId('data-table-select-all')).not.toBeInTheDocument();
 
-				await userEvent.click(selectAll);
+				await userEvent.click(pageCheckbox(getByRole));
+				// The 25 rows of the first page, without the read-only row.
+				expect(getByTestId('data-table-select-all')).toHaveTextContent(
+					'All 24 credentials on this page are selected.',
+				);
+
+				const action = getByRole('button', { name: 'Select all 31 credentials' });
+				expect(action).toHaveAttribute('data-attr', 'instance-policy-select-all');
+				await userEvent.click(action);
 
 				expect(
 					within(getByTestId('selected-items-info')).getByText('31 rows selected'),
 				).toBeVisible();
-				expect(selectAll).toHaveAttribute('aria-disabled', 'true');
-				expect(selectAll).toHaveFocus();
+				expect(getByTestId('data-table-select-all')).toHaveTextContent(
+					'All 31 credentials are selected.',
+				);
+				// The same button now clears the selection, so the focus stays on it.
+				expect(action).toHaveTextContent('Clear selection');
+				expect(action).toHaveFocus();
 			});
 
 			it('selects only the rows that the search and the filter show, and keeps the others', async () => {
-				const { getByRole, getByTestId, getByPlaceholderText, emitted } = setup(TWO_PAGES);
+				const { getByRole, getByTestId, getByPlaceholderText, emitted } = setup([
+					...TWO_PAGES,
+					row('other', 'Other API'),
+				]);
 
-				await userEvent.click(rowCheckbox(getByRole, 'Type 00'));
+				// The search hides Other API, and the filter hides Restricted type.
+				await userEvent.click(rowCheckbox(getByRole, 'Other API'));
+				await userEvent.click(rowCheckbox(getByRole, 'Restricted type'));
 				await fireEvent.update(getByPlaceholderText('Search credentials'), 'type');
 				await openFilter(getByRole);
-				await userEvent.click(await findPopupItem(MENU_ITEM, 'Restricted (1)'));
-				await userEvent.click(getByRole('button', { name: 'Select all 1 row' }));
+				await userEvent.click(await findPopupItem(MENU_ITEM, 'Allowed (30)'));
+				await userEvent.click(pageCheckbox(getByRole));
+				await userEvent.click(getByRole('button', { name: 'Select all 30 credentials' }));
 
 				expect(
-					within(getByTestId('selected-items-info')).getByText('2 rows selected'),
+					within(getByTestId('selected-items-info')).getByText('32 rows selected'),
 				).toBeVisible();
 				await userEvent.click(getByTestId('policy-bulk-allow'));
-				expect(emitted('bulkChange')).toEqual([
-					[
-						[
-							{ name: 'type0', label: 'Type 00' },
-							{ name: 'restricted', label: 'Restricted type' },
-						],
-						'allow',
-					],
+				const [[types]] = emitted<[Array<{ name: string }>]>('bulkChange');
+				expect(types).toHaveLength(32);
+				expect(types.slice(0, 2)).toEqual([
+					{ name: 'other', label: 'Other API' },
+					{ name: 'restricted', label: 'Restricted type' },
 				]);
 			});
 
-			it('is not shown when no row can change', () => {
-				const { queryByTestId } = setup([row('readOnly', 'Read only', 'delegate', false)]);
+			it('does not say that all rows are selected when a selected row is hidden', async () => {
+				const { getByRole, getByTestId } = setup(TWO_PAGES);
 
-				expect(queryByTestId('instance-policy-select-all')).not.toBeInTheDocument();
+				// One hidden row and 29 of the 30 shown rows: as many as the filter shows, but not all.
+				await userEvent.click(rowCheckbox(getByRole, 'Restricted type'));
+				await openFilter(getByRole);
+				await userEvent.click(await findPopupItem(MENU_ITEM, 'Allowed (30)'));
+				await userEvent.click(pageCheckbox(getByRole));
+				await fireEvent.click(getByTestId('pagination-next'));
+				for (const name of ['Type 25', 'Type 26', 'Type 27', 'Type 28']) {
+					await userEvent.click(rowCheckbox(getByRole, name));
+				}
+				await fireEvent.click(getByTestId('pagination-prev'));
+
+				expect(getByTestId('data-table-select-all')).toHaveTextContent(
+					'All 25 credentials on this page are selected.',
+				);
+				expect(getByRole('button', { name: 'Select all 30 credentials' })).toBeInTheDocument();
+			});
+
+			it('names the node types on the Nodes tab', async () => {
+				const { getByRole, getByTestId } = setup(TWO_PAGES, { kind: 'node' });
+
+				await userEvent.click(pageCheckbox(getByRole));
+
+				expect(getByTestId('data-table-select-all')).toHaveTextContent(
+					'All 24 nodes on this page are selected.',
+				);
+			});
+
+			it('disables the page checkbox when no row can change', () => {
+				const { getByRole } = setup([row('readOnly', 'Read only', 'delegate', false)]);
+
+				expect(allRowsCheckbox(getByRole)).toBeDisabled();
 			});
 		});
 
@@ -839,9 +1095,7 @@ describe('TypeAccessTable', () => {
 			expect(queryByTestId('selected-items-info')).not.toBeInTheDocument();
 			expect(rowCheckbox(getByRole, 'Bitly API')).toHaveAttribute('aria-checked', 'false');
 			expect(getByTestId('policy-bulk-status')).toHaveTextContent('Selection cleared');
-			await waitFor(() =>
-				expect(getByRole('checkbox', { name: 'Select all rows on this page' })).toHaveFocus(),
-			);
+			await waitFor(() => expect(allRowsCheckbox(getByRole)).toHaveFocus());
 		});
 
 		it('keeps the focus on the action while it runs, then moves it to the select-all checkbox', async () => {
@@ -858,9 +1112,21 @@ describe('TypeAccessTable', () => {
 			expect(allow).toHaveFocus();
 
 			await rerender({ bulkBusy: false, selection: [] });
-			await waitFor(() =>
-				expect(getByRole('checkbox', { name: 'Select all rows on this page' })).toHaveFocus(),
-			);
+			await waitFor(() => expect(allRowsCheckbox(getByRole)).toHaveFocus());
+		});
+
+		it('moves the focus to the access filter when no row on the page can change after the action', async () => {
+			const { getByRole, getByTestId, rerender } = setup();
+			await userEvent.click(rowCheckbox(getByRole, 'Bitly API'));
+			getByTestId('policy-bulk-allow').focus();
+
+			await rerender({
+				rows: ROWS.map((r) => ({ ...r, editable: false })),
+				selection: [],
+			});
+
+			expect(allRowsCheckbox(getByRole)).toBeDisabled();
+			await waitFor(() => expect(accessFilter(getByRole)).toHaveFocus());
 		});
 
 		it('clears the selection when the admin presses Escape in the bar', async () => {
@@ -896,7 +1162,12 @@ describe('TypeAccessTable', () => {
 
 			expect(queryByRole('columnheader', { name: 'Set by' })).not.toBeInTheDocument();
 			await openFilter(getByRole);
-			expect(popupLabels(MENU_ITEM)).toEqual(['All (3)', 'Allowed (1)', 'Restricted (2)']);
+			expect(popupLabels(MENU_ITEM)).toEqual([
+				'All (3)',
+				'Allowed (1)',
+				'Projects decide (0)',
+				'Restricted (2)',
+			]);
 			expect(getByTestId('instance-policy-table')).not.toHaveTextContent('This project');
 		});
 
@@ -921,6 +1192,7 @@ describe('TypeAccessTable', () => {
 				'All (1)',
 				'Allowed (1)',
 				'Restricted (0)',
+				'Restricted by default (0)',
 				'Set by this project (0)',
 				'Locked by instance (0)',
 			]);
@@ -938,6 +1210,55 @@ describe('TypeAccessTable', () => {
 			await waitFor(() => expect(rowNames(getByTestId('instance-policy-table'))).toEqual([name]));
 		});
 
+		describe('a type that the instance leaves to projects', () => {
+			const OPT_IN_ROWS = [
+				{
+					...row('airtableApi', 'Airtable API', 'allow'),
+					options: PROJECT_ACCESS_OPTIONS,
+					setBy: 'instance' as const,
+				},
+				{
+					...row('notionApi', 'Notion API', 'deny'),
+					options: OPT_IN_ACCESS_OPTIONS,
+					setBy: 'instance' as const,
+				},
+				{
+					...row('slackApi', 'Slack API', 'allow'),
+					options: OPT_IN_ACCESS_OPTIONS,
+					setBy: 'project' as const,
+				},
+			];
+
+			it('shows Restricted by default and offers Allowed or Restricted by default', async () => {
+				const { getByTestId } = setup(OPT_IN_ROWS, { showSetBy: true });
+
+				expect(accessTrigger(getByTestId, 'notionApi')).toHaveTextContent('Restricted by default');
+				await userEvent.click(accessTrigger(getByTestId, 'slackApi'));
+
+				await findPopupItem(MENU_ITEM, 'Restricted by default');
+				expect(popupLabels(MENU_ITEM)).toEqual(['Allowed', 'Restricted by default']);
+			});
+
+			it('counts it under Restricted by default only', async () => {
+				const { getByTestId, getByRole } = setup(OPT_IN_ROWS, { showSetBy: true });
+
+				await openFilter(getByRole);
+				expect(popupLabels(MENU_ITEM)).toEqual([
+					'All (3)',
+					'Allowed (2)',
+					'Restricted (0)',
+					'Restricted by default (1)',
+					'Set by this project (1)',
+					'Locked by instance (0)',
+				]);
+
+				await userEvent.click(await findPopupItem(MENU_ITEM, 'Restricted by default (1)'));
+				await waitFor(() =>
+					expect(rowNames(getByTestId('instance-policy-table'))).toEqual(['Notion API']),
+				);
+			});
+		});
+
 		it('counts the filters by the rows that the search keeps', async () => {
 			const { getByRole, getByPlaceholderText } = setup(SET_BY_ROWS, { showSetBy: true });
 
@@ -949,6 +1270,7 @@ describe('TypeAccessTable', () => {
 					'All (1)',
 					'Allowed (0)',
 					'Restricted (1)',
+					'Restricted by default (0)',
 					'Set by this project (0)',
 					'Locked by instance (1)',
 				]),
@@ -989,7 +1311,7 @@ describe('TypeAccessTable', () => {
 			});
 
 			expect(queryByRole('checkbox')).not.toBeInTheDocument();
-			expect(queryByTestId('instance-policy-select-all')).not.toBeInTheDocument();
+			expect(queryByTestId('data-table-select-all')).not.toBeInTheDocument();
 			expect(queryByTestId('selected-items-info')).not.toBeInTheDocument();
 		});
 
@@ -1012,23 +1334,6 @@ describe('TypeAccessTable', () => {
 			for (const title of ['Uses', 'Workflows', 'Active workflows']) {
 				expect(getByRole('columnheader', { name: title })).toBeInTheDocument();
 			}
-		});
-
-		it('shows the name as text that only code can focus when it is not openable', async () => {
-			const { getByTestId, queryByTestId, emitted } = setup(ROWS, { openable: false });
-			const airtableRow = rowOf(getByTestId, 'Airtable API');
-			const name = airtableRow.querySelector<HTMLElement>('[data-type-name="airtableApi"]')!;
-
-			expect(queryByTestId('instance-policy-open-airtableApi')).not.toBeInTheDocument();
-			expect(name.tagName).toBe('DIV');
-			expect(name).toHaveAttribute('tabindex', '-1');
-			name.focus();
-			expect(name).toHaveFocus();
-
-			await userEvent.click(name);
-			// A usage cell: it would open the type if the table were openable.
-			await userEvent.click(airtableRow.querySelectorAll('td')[3]);
-			expect(emitted('open')).toBeUndefined();
 		});
 	});
 });

@@ -6,6 +6,7 @@ import { AddMcpServerAgentToolDto } from '../add-mcp-server-agent-tool.dto';
 import { AddMcpServerNodeToolDto } from '../add-mcp-server-node-tool.dto';
 import { AddMcpServerToolsDto } from '../add-mcp-server-tools.dto';
 import { BlockMcpServerUserDto } from '../block-mcp-server-user.dto';
+import { TrackMcpServerShareClickDto } from '../track-mcp-server-share-click.dto';
 import { CreateMcpServerDto } from '../create-mcp-server.dto';
 import { DraftMcpServerAgentToolDto } from '../draft-mcp-server-agent-tool.dto';
 import { DraftMcpServerToolDto } from '../draft-mcp-server-tool.dto';
@@ -405,5 +406,27 @@ describe('MCP server DTOs', () => {
 		expect(ListMcpServerToolCallsDto.safeParse({ offset: -1 }).success).toBe(false);
 		expect(ListMcpServerToolCallsDto.safeParse({ offset: 10_000 }).success).toBe(true);
 		expect(ListMcpServerToolCallsDto.safeParse({ offset: 10_001 }).success).toBe(false);
+	});
+
+	it('accepts known client and method for public share clicks and rejects unknown values or extra keys', () => {
+		expect(TrackMcpServerShareClickDto.parse({ client: 'claude-ai', method: 'deep_link' })).toEqual(
+			{
+				client: 'claude-ai',
+				method: 'deep_link',
+			},
+		);
+		expect(
+			TrackMcpServerShareClickDto.safeParse({ client: 'unknown', method: 'deep_link' }).success,
+		).toBe(false);
+		expect(
+			TrackMcpServerShareClickDto.safeParse({ client: 'cursor', method: 'open' }).success,
+		).toBe(false);
+		expect(
+			TrackMcpServerShareClickDto.safeParse({
+				client: 'cursor',
+				method: 'copy_url',
+				extra: 'nope',
+			}).success,
+		).toBe(false);
 	});
 });

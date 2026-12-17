@@ -283,6 +283,24 @@ describe('planPush', () => {
 		expect(plan.toUpdate).toEqual([]);
 	});
 
+	it('treats a changed simSetup as an update', () => {
+		const plan = planPush(
+			[item('c', { simSetup: { source: 'new', services: ['slack'] } })],
+			{ 'c.json': body({ simSetup: { source: 'old', services: ['slack'] } }) },
+			{ c: 5 },
+		);
+		expect(plan.toUpdate.map((u) => u.item.fileSlug)).toEqual(['c']);
+	});
+
+	it('leaves the stored simSetup as it is when the disk case has none', () => {
+		const plan = planPush(
+			[item('c')],
+			{ 'c.json': body({ simSetup: { source: 'stored', services: ['slack'] } }) },
+			{ c: 5 },
+		);
+		expect(plan.unchanged.map((c) => c.fileSlug)).toEqual(['c']);
+	});
+
 	it('ignores tags differences (the suite export returns them empty)', () => {
 		const plan = planPush(
 			[item('c', { tags: ['build', 'ai'] })],

@@ -16,3 +16,6 @@ Nothing fails the build when a paid feature ships ungated, so this is review-onl
   `getMainPlan()` alone — they check only each entitlement's dates, not the
   cert's validity, so an expired cert still looks paid; gate on `getValue()`
   or `isLicensed()` first
+- Renewal success worked out around `License.renewIfDue()` or `renew()` (flags,
+  `isRenewalDue()` before the call): the SDK calls `onLicenseRenewed` after
+  every successful renewal, so record success there

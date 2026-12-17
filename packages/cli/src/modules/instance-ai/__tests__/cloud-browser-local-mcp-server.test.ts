@@ -11,7 +11,7 @@ import {
 import { OperationalError } from '@n8n/errors';
 import type { Mock } from 'vitest';
 import { mock } from 'vitest-mock-extended';
-import { z } from 'zod';
+import { z } from 'zod/v3';
 
 import {
 	CLOUD_BROWSER_TOOLS,
@@ -355,6 +355,23 @@ describe('CloudBrowserLocalMcpServer', () => {
 				'refuses %s, which has no host, and opens no session',
 				async (url) => {
 					const { sessionProvider, start } = setup();
+
+					const result = await start({ url });
+
+					expect(result).toEqual(noHostResult);
+					expect(sessionProvider.createSession).not.toHaveBeenCalled();
+				},
+			);
+
+			it.each([
+				'javascript://example.com/%0Adocument.title',
+				'chrome://settings',
+				'ftp://example.com/file.txt',
+			])(
+				'refuses %s, which is not an http or https URL, and opens no session even when every site is allowed',
+				async (url) => {
+					const { sessionProvider, domainGate, start } = setup();
+					domainGate.permissionMode = 'always_allow';
 
 					const result = await start({ url });
 

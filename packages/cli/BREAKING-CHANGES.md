@@ -4,6 +4,35 @@ This list shows all the versions which include breaking changes and how to upgra
 
 # Unreleased
 
+## System tasks
+
+n8n no longer reads `N8N_SCHEDULER_SYSTEM_TASKS_ENABLED`.
+While the durable scheduler is enabled, internal maintenance jobs always run on it.
+If you set this variable to `false` to keep these jobs on the in-process timers, they now run on the durable scheduler.
+To keep the in-process timers, set `N8N_SCHEDULER_ENABLED=false`. This setting also moves schedules and poll triggers to the in-memory scheduler.
+Give every instance the same `N8N_SCHEDULER_ENABLED` value.
+If an instance that runs these jobs on in-process timers and an instance that runs them on the durable scheduler run at the same time, a job can run twice at the same time.
+Remove `N8N_SCHEDULER_SYSTEM_TASKS_ENABLED` from your configuration.
+
+If you downgrade to a version from 2.41.0 that is older than this version, make sure that the older version runs these jobs on the durable scheduler.
+Set `N8N_SCHEDULER_SYSTEM_TASKS_ENABLED=true` and `N8N_SCHEDULER_ENABLED=true` on it.
+`N8N_SCHEDULER_SYSTEM_TASKS_ENABLED` is `false` by default before 3.5.0. `N8N_SCHEDULER_ENABLED` is `false` by default before 2.45.0.
+If the older version runs these jobs on in-process timers, it skips each job that this version stored, and these jobs stop.
+To keep the in-process timers on the older version, stop all instances and delete the rows where `"ownerType" = 'system-task'` from `scheduled_job` before you start the older version.
+On SQLite, run `PRAGMA foreign_keys = ON` first so the related rows in `scheduled_task` are deleted with them.
+From this version, an instance on in-process timers does not skip the stored jobs.
+
+This version removes the `n8n_system_task_provision_check_failures_total` metric.
+It also removes the `provisioned_elsewhere` and `aborted` values of the `reason` label of `n8n_system_task_runs_skipped_total`.
+
+## MongoDB nodes
+
+The MongoDB, MongoDB Chat Memory, and MongoDB Atlas Vector Store nodes now use version 7.9.1 of the MongoDB Node.js driver.
+This driver does not support MongoDB server 4.2 or earlier.
+Connections to these servers fail with `MongoServerSelectionError`.
+Upgrade your MongoDB server to version 4.4 or later before you upgrade n8n.
+MongoDB 4.2 reached end of life in April 2023.
+
 ## Design system package
 
 `@n8n/design-system` no longer exports components and composables that use Element Plus from its root entry.
@@ -114,6 +143,7 @@ Such an Apply still returns `blocked`.
 
 A Promote or an Apply with missing dependencies now stops, returns the list and changes nothing.
 To continue without them, send `confirmMissingDependencies: true` with the Promote or with the Apply Continue.
+In the CLI, use `--confirm-missing-dependencies`.
 The instance Promote now returns a `status`, as the selective Promote does.
 
 # 3.0.0
@@ -136,11 +166,11 @@ If you mount a volume at `~/.n8n/binaryData`, n8n does not start: mount it at `~
 
 ### What changed?
 
-n8n is no longer published to npm. The `n8n` package on npm stays at the last 2.x release and is marked as deprecated. The official Docker image is the only supported way to run n8n.
+n8n is no longer published to npm. The `n8n` package on npm stays at the last 2.x release and is marked as deprecated. Docker is the only supported way to run n8n. Use our one-line Docker install: https://docs.n8n.io/deploy/host-n8n
 
 ### When is action necessary?
 
-If you run n8n from the npm package, move to the Docker image before you update. Reuse your existing database and encryption key. See https://docs.n8n.io/deploy/host-n8n
+If you run n8n from the npm package, move to Docker before you update. Use our one-line Docker install: https://docs.n8n.io/deploy/host-n8n. Copy your existing `~/.n8n` data directory into the data volume of the install, which n8n mounts at `/home/node/.n8n`. Connect to the same external database if you use one, and set `N8N_ENCRYPTION_KEY` to your current encryption key.
 
 ### What changed?
 

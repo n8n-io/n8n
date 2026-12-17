@@ -1,16 +1,16 @@
 import type { TypeAccessChange } from '@n8n/api-types';
 import { useLatestFetch } from '@n8n/composables/useLatestFetch';
 import { ResponseError } from '@n8n/rest-api-client';
-import { shallowReactive } from 'vue';
+import { markRaw, shallowReactive } from 'vue';
 
+import { usePendingTypeAccess } from './usePendingTypeAccess';
 import type { PolicyRuleWarnings } from '../type-availability-policies.api';
 import { POLICY_KINDS, type RestrictedTypeKind } from '../type-availability-policies.constants';
 
 type PolicyLoadState = 'idle' | 'loading' | 'loaded' | 'failed';
 
 export type PolicySaveResult =
-	/** `accessError` is set when the policy saved but the access of its types could not be read. */
-	| { status: 'saved'; version: number; warnings: PolicyRuleWarnings; accessError?: unknown }
+	| { status: 'saved'; version: number; warnings: PolicyRuleWarnings }
 	/**
 	 * The state now holds the newer policy, and nothing was saved. `accessError` is set when the
 	 * access of its types could not be read.
@@ -47,17 +47,26 @@ export function toTypeAccessSnapshot<E extends { name: string }>(
  * instance, or one project) supplies one source, so the state itself does not know the scope.
  * `P` is the policy of one scope, and `E` is one entry of the access of its types.
  */
-export type PolicyAccessSource<P extends { version: number }, E extends { name: string }> = {
+export type PolicyAccessSource<
+	P extends { version: number; scopeId: string | null },
+	E extends { name: string },
+> = {
 	readPolicy: (kind: RestrictedTypeKind) => Promise<P>;
 	readAccess: (kind: RestrictedTypeKind) => Promise<TypeAccessSnapshot<E>>;
-	/** Fails with 409 when `version` is not the current version of the policy. */
+	/**
+	 * Returns the saved policy and the access of its types under that version. Fails with 409 when
+	 * `version` is not the current version of the policy.
+	 */
 	writeAccess: (
 		kind: RestrictedTypeKind,
 		changes: readonly TypeAccessChange[],
 		version: number,
-	) => Promise<P & { warnings: PolicyRuleWarnings }>;
-	/** Runs when a read or a save brings a newer policy version of a scope than the state held. */
-	onPolicyChanged?: () => void;
+	) => Promise<{ policy: P & { warnings: PolicyRuleWarnings }; access: TypeAccessSnapshot<E> }>;
+	/**
+	 * Runs when a read or a save brings a newer policy version than the state held, or the policy of
+	 * another scope.
+	 */
+	onPolicyChanged?: (kind: RestrictedTypeKind) => void;
 };
 
 const isConflict = (error: unknown) =>
@@ -67,9 +76,10 @@ const isConflict = (error: unknown) =>
  * Loads, reads and saves the policy of one scope. Saves of one kind run one at a time, and a
  * conflict reloads the policy. Call it inside a store, because it holds state.
  */
-export function usePolicyAccessState<P extends { version: number }, E extends { name: string }>(
-	source: PolicyAccessSource<P, E>,
-) {
+export function usePolicyAccessState<
+	P extends { version: number; scopeId: string | null },
+	E extends { name: string },
+>(source: PolicyAccessSource<P, E>) {
 	const policies: Record<RestrictedTypeKind, P | null> = shallowReactive({
 		node: null,
 		credential: null,
@@ -98,8 +108,6 @@ export function usePolicyAccessState<P extends { version: number }, E extends { 
 	// tells which answer is current.
 	const accessReads = { node: useLatestFetch(), credential: useLatestFetch() };
 
-	// After a failed read the snapshot can be older than the policy. A reader that must not show a
-	// saved change as lost compares the two versions.
 	const typeAccess = shallowReactive<Record<RestrictedTypeKind, TypeAccessSnapshot<E> | null>>({
 		node: null,
 		credential: null,
@@ -108,6 +116,19 @@ export function usePolicyAccessState<P extends { version: number }, E extends { 
 		node: false,
 		credential: false,
 	});
+	/**
+	 * `false` when a failed read left the access older than the policy. Old access misses the rules of
+	 * the newer policy, so a reader that must not act on it checks it.
+	 */
+	const isCurrent = (kind: RestrictedTypeKind) =>
+		typeAccess[kind]?.version === policies[kind]?.version;
+
+	// The table and the access dialog share the picks of each kind, so both show a change that saves.
+	const pendingAccess = markRaw({
+		node: usePendingTypeAccess(),
+		credential: usePendingTypeAccess(),
+	});
+
 	// A failed read can leave a snapshot of the current version that misses the types installed since.
 	const accessReadFailed: Record<RestrictedTypeKind, boolean> = { node: false, credential: false };
 
@@ -134,16 +155,41 @@ export function usePolicyAccessState<P extends { version: number }, E extends { 
 		}
 	}
 
+	/**
+	 * Stores the access that a save returned, and ends the reads that still run, so an older answer
+	 * does not replace it.
+	 */
+	function acceptWrittenAccess(kind: RestrictedTypeKind, access: TypeAccessSnapshot<E>): void {
+		// A newer policy came from a load, whose own read brings the access of that version.
+		const newest = Math.max(typeAccess[kind]?.version ?? -1, policies[kind]?.version ?? -1);
+		if (access.version < newest) return;
+
+		accessReads[kind].invalidate();
+		typeAccess[kind] = access;
+		accessLoading[kind] = false;
+		accessReadFailed[kind] = false;
+	}
+
 	function accept(kind: RestrictedTypeKind, policy: P): void {
 		const current = policies[kind];
+		// A scope that was deleted and added again restarts at version 1, so versions compare only
+		// inside one scope. A policy that has no scope yet is at version 0.
+		const newScope =
+			current !== null && policy.scopeId !== null && policy.scopeId !== current.scopeId;
 		// Versions only increase, so a late answer to an older request does not replace a newer policy.
-		if (current && policy.version < current.version) return;
+		if (current && !newScope && policy.version < current.version) return;
 
 		policies[kind] = policy;
-		if (current && policy.version > current.version) {
+		if (newScope) {
+			// The access of the old scope does not describe the new policy, at any version.
+			accessReads[kind].invalidate();
+			typeAccess[kind] = null;
+			accessLoading[kind] = false;
+		}
+		if (current && (newScope || policy.version > current.version)) {
 			// A new version may come from a fix to the policy documents, so the next save tries again.
 			notEditable[kind] = false;
-			source.onPolicyChanged?.();
+			source.onPolicyChanged?.(kind);
 		}
 	}
 
@@ -154,7 +200,7 @@ export function usePolicyAccessState<P extends { version: number }, E extends { 
 	async function syncTypeAccess(kind: RestrictedTypeKind): Promise<unknown> {
 		const current = policies[kind];
 		if (!current) return null;
-		if (typeAccess[kind]?.version === current.version && !accessReadFailed[kind]) return null;
+		if (isCurrent(kind) && !accessReadFailed[kind]) return null;
 		return await loadTypeAccess(kind);
 	}
 
@@ -220,9 +266,9 @@ export function usePolicyAccessState<P extends { version: number }, E extends { 
 		// A rejected save must not block the saves after it.
 		saveQueues[kind] = run.catch(() => undefined);
 		const result = await run;
-		if (result.status !== 'saved' && result.status !== 'changed') return result;
+		if (result.status !== 'changed') return result;
 
-		// Outside the queue, so the next save does not wait for a read that its own result replaces.
+		// Outside the queue, so the next save does not wait for this read.
 		const accessError = await syncTypeAccess(kind);
 		return accessError === null ? result : { ...result, accessError };
 	}
@@ -242,10 +288,11 @@ export function usePolicyAccessState<P extends { version: number }, E extends { 
 
 		const saveEpoch = epoch;
 		try {
-			const result = await source.writeAccess(kind, changes, current.version);
+			const { policy, access } = await source.writeAccess(kind, changes, current.version);
 			if (saveEpoch !== epoch) return { status: 'dropped' };
-			accept(kind, result);
-			return { status: 'saved', version: result.version, warnings: result.warnings };
+			accept(kind, policy);
+			acceptWrittenAccess(kind, access);
+			return { status: 'saved', version: policy.version, warnings: policy.warnings };
 		} catch (error) {
 			// A write of the last project does not report to the page of the next one.
 			if (saveEpoch !== epoch) return { status: 'dropped' };
@@ -291,6 +338,7 @@ export function usePolicyAccessState<P extends { version: number }, E extends { 
 			notEditable[kind] = false;
 			accessLoading[kind] = false;
 			accessReadFailed[kind] = false;
+			pendingAccess[kind].clear();
 			// A save that waits in the queue belongs to the old scope too.
 			generations[kind]++;
 			loadRequests[kind]++;
@@ -305,6 +353,8 @@ export function usePolicyAccessState<P extends { version: number }, E extends { 
 		notEditable,
 		typeAccess,
 		accessLoading,
+		pendingAccess,
+		isCurrent,
 		load,
 		loadAccess,
 		setAccess,

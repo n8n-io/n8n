@@ -29,23 +29,29 @@ import {
 const i18n = useI18n();
 const router = useRouter();
 const documentTitle = useDocumentTitle();
-const { entryRouteName } = usePolicyAdminAccess();
+const { entryRouteName, canManageProjectPolicies } = usePolicyAdminAccess();
 const { counts, load: loadCounts } = useInstancePolicyCounts();
 const { projects, load: loadProjects } = useProjectPolicies();
 
 const countsText = computed(() => {
 	const loaded = counts.value;
 	if (!loaded) return null;
-	return (['node', 'credential'] as const)
-		.map((kind) => {
-			const { restricted, optIn, total } = loaded[kind];
-			const suffix = optIn > 0 ? 'CountWithOptIn' : 'Count';
-			return i18n.baseText(`typeAvailabilityPolicies.landing.${kind}${suffix}`, {
-				adjustToNumber: total,
-				interpolate: { restricted, optIn, total },
-			});
-		})
-		.join(' · ');
+	const parts = (['node', 'credential'] as const).map((kind) => {
+		const { restricted, total } = loaded[kind];
+		return i18n.baseText(`typeAvailabilityPolicies.landing.${kind}Count`, {
+			adjustToNumber: total,
+			interpolate: { restricted, total },
+		});
+	});
+	const projectsDecide = loaded.node.optIn + loaded.credential.optIn;
+	if (projectsDecide > 0) {
+		parts.push(
+			i18n.baseText('typeAvailabilityPolicies.landing.projectsDecide', {
+				interpolate: { count: projectsDecide },
+			}),
+		);
+	}
+	return parts.join(' · ');
 });
 
 function onBack() {
@@ -64,7 +70,7 @@ onMounted(() => {
 	}
 	documentTitle.set(i18n.baseText('typeAvailabilityPolicies.landing.title'));
 	void loadCounts();
-	void loadProjects();
+	if (canManageProjectPolicies.value) void loadProjects();
 });
 </script>
 
@@ -72,7 +78,6 @@ onMounted(() => {
 	<N8nSettingsLayout
 		show-back
 		:back-label="i18n.baseText('typeAvailabilityPolicies.backToPolicies')"
-		:class="$style.layout"
 		data-test-id="policies-landing-view"
 		@back="onBack"
 	>
@@ -123,14 +128,10 @@ onMounted(() => {
 				</N8nSettingsRow>
 			</N8nSettingsRowGroup>
 		</N8nSettingsSection>
-		<ProjectPoliciesSection v-if="projects" :projects="projects" @reload="loadProjects" />
+		<ProjectPoliciesSection
+			v-if="canManageProjectPolicies && projects"
+			:projects="projects"
+			@reload="loadProjects"
+		/>
 	</N8nSettingsLayout>
 </template>
-
-<style lang="scss" module>
-@use '../settings-subpage';
-
-.layout {
-	@include settings-subpage.layout;
-}
-</style>

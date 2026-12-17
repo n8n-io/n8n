@@ -707,6 +707,8 @@ export interface IRequestOptions {
 	rejectUnauthorized?: boolean;
 	proxy?: string | AxiosProxyConfig;
 	simple?: boolean;
+	/** HTTP status codes to accept in addition to 2xx responses. */
+	acceptedStatusCodes?: number[];
 	gzip?: boolean;
 	resolveWithFullResponse?: boolean;
 
@@ -884,9 +886,10 @@ export type ICredentialTestFunction = (
 
 export interface ICredentialTestFunctions {
 	logger: Logger;
-	helpers: SSHTunnelFunctions & {
-		request: (uriOrObject: string | object, options?: object) => Promise<any>;
-	};
+	helpers: SSHTunnelFunctions &
+		Pick<RequestHelperFunctions, 'getSecureEgressFilter'> & {
+			request: (uriOrObject: string | object, options?: object) => Promise<any>;
+		};
 }
 
 export interface BaseHelperFunctions {
@@ -1355,6 +1358,8 @@ export type CredentialCheckResult = {
 	credentials: CredentialCheckStatus[];
 };
 
+export type ExecutionAdmissionResult = { allowed: true } | { allowed: false; message: string };
+
 /**
  * The authoritative root-workflow nodes to check, taken from the SAME workflow snapshot
  * that is executing — the published version on a live webhook, the execution snapshot on a
@@ -1544,6 +1549,67 @@ export interface IExecuteSingleFunctions extends BaseExecutionFunctions {
 		};
 }
 
+/**
+ * Who runs a node, for the records of its model calls. Mirrors `ModelCallContext` of
+ * `@n8n/ai-utilities/model-usage`, because `n8n-workflow` cannot depend on that package.
+ */
+export interface ModelUsageNodeContext {
+	callerType: 'node';
+	workflowId?: string;
+	executionId?: string;
+	/** Mode of the run that started the work, so a sub-workflow reports its parent's mode. */
+	executionMode?: string;
+	nodeName: string;
+	nodeType: string;
+	projectId?: string;
+	userId?: string;
+}
+
+/** Who pays for a model call: a credential, or a key that n8n manages. */
+export type ModelUsageNodeCredential = { id: string } | { managedBy: 'aiGateway' | 'assistant' };
+
+/** Who made a model call. Mirrors `ModelCallContext` of `@n8n/ai-utilities/model-usage`. */
+export interface ModelUsageCallContext {
+	callerType: 'node' | 'agent' | 'instance-ai' | 'unknown';
+	workflowId?: string;
+	executionId?: string;
+	executionMode?: string;
+	nodeName?: string;
+	nodeType?: string;
+	agentId?: string;
+	threadId?: string;
+	projectId?: string;
+	userId?: string;
+	credential?: ModelUsageNodeCredential;
+}
+
+/**
+ * One model call, ready to store. Mirrors `ModelUsageRecord` of `@n8n/ai-utilities/model-usage`,
+ * which documents each field. A type test in that package keeps the two the same.
+ */
+export interface ModelUsageNodeRecord {
+	id: string;
+	provider: string;
+	model: string;
+	providerResponseId?: string;
+	inputTokens: number;
+	outputTokens: number;
+	reasoningTokens?: number;
+	cacheReadTokens?: number;
+	cacheWriteTokens?: number;
+	units?: Partial<Record<'webSearchCall' | 'fileSearchCall' | 'codeExecutionCall', number>>;
+	startedAt?: Date;
+	finishedAt: Date;
+	capturedBy?: 'langchain' | 'ai-sdk' | 'http';
+	credential?: ModelUsageNodeCredential;
+	context: ModelUsageCallContext;
+}
+
+/** Receives the model calls that nodes report. Must not block and must not throw. */
+export interface ModelUsageNodeSink {
+	write(record: ModelUsageNodeRecord): void;
+}
+
 export type ISupplyDataFunctions = ExecuteFunctions.GetNodeParameterFn &
 	FunctionsBaseWithRequiredKeys<'getMode'> &
 	Pick<
@@ -1575,6 +1641,10 @@ export type ISupplyDataFunctions = ExecuteFunctions.GetNodeParameterFn &
 			/** Omit to read a tool run whose input was already recorded. */
 			inputData?: INodeExecutionData[][];
 		}): ISupplyDataFunctions;
+		/** Who runs this node, for the records of its model calls. */
+		getModelUsageContext?(): ModelUsageNodeContext;
+		/** Where this node reports its model calls. `undefined` while model usage capture is off. */
+		getModelUsageSink?(): ModelUsageNodeSink | undefined;
 	};
 
 export interface IExecutePaginationFunctions extends IExecuteSingleFunctions {
@@ -1789,6 +1859,7 @@ export interface IWebhookFunctions extends FunctionsBaseWithRequiredKeys<'getMod
 	 * execution is enqueued.
 	 */
 	checkTriggerCredentialStatus(): Promise<CredentialCheckResult | undefined>;
+	checkExecutionAdmission(): Promise<ExecutionAdmissionResult>;
 	getInputConnectionData(
 		connectionType: AINodeConnectionType,
 		itemIndex: number,
@@ -2920,14 +2991,35 @@ export interface INodeIssues {
 	[key: string]: undefined | boolean | INodeIssueObjectProperty;
 }
 
+/**
+ * One thing that a node version offers and an earlier version does not. Result of
+ * `getNodeVersionAdditions`.
+ * `path` is the parameter name, or `collection.option` for a direct option of a top-level collection.
+ */
+export type NodeVersionAddition =
+	| { kind: 'parameter'; path: string; displayName: string }
+	| {
+			/** A new choice in the dropdown of a parameter that both versions have. */
+			kind: 'value';
+			path: string;
+			/** Display name of the parameter that has the dropdown. */
+			displayName: string;
+			value: string | number | boolean;
+			valueDisplayName: string;
+	  };
+
 /** Result of `carryOverNodeParameters`. */
 export interface NodeParametersCarryOver {
 	/** Parameters to save on the node for the target version. Most default values are left out. */
 	parameters: INodeParameters;
 	/**
 	 * Values that the target version cannot keep.
-	 * `name` is a display label, for example `options.compression` or `rules.values[0].kind`.
+	 * `name` is the internal path as text, for example `options.compression` or `rules.values[0].kind`.
 	 * Do not use it as a lodash path, because a saved key can contain a dot. Use `path`.
+	 * `displayName` is the text to show: the display name of a top-level parameter, or for a nested
+	 * value the labels of each level joined with ` > `, for example `Options > Compression` or
+	 * `Headers > Header 2 > Name`. A level without a label shows its internal name.
+	 * Nested values that would get the same label show `name`.
 	 * The values are raw user data. Do not log them.
 	 */
 	setAside: Array<{
@@ -2948,6 +3040,15 @@ export interface NodeParametersCarryOver {
 	}>;
 	/** Parameter issues of the node in the target version. */
 	issues: INodeIssues | null;
+	/**
+	 * Credential types on the node that the current version uses and the target version does not use.
+	 * These are keys of `node.credentials`.
+	 * If the types that the current version uses are not known, every key that the target version does not use is listed.
+	 * If the types that the target version uses are not known, the list is empty.
+	 * The list holds no credential id, name or data.
+	 * The entries stay on the node. A consumer must check them against the current node state.
+	 */
+	droppedCredentials: string[];
 }
 
 export interface IWorkflowIssues {
@@ -3473,7 +3574,7 @@ export interface IWorkflowDataProxyData {
 export type IWorkflowExecutionCustomData = {
 	set(key: string, value: string): void;
 	setAll(obj: Record<string, string>): void;
-	get(key: string): string;
+	get(key: string): string | undefined;
 	getAll(): Record<string, string>;
 };
 
@@ -3738,6 +3839,12 @@ export interface ITaskMetadata {
 	 */
 	preserveSourceOverwrite?: boolean;
 	preservedSourceOverwrite?: ISourceData;
+	/**
+	 * Identifies one wait of a node that sends approval buttons. The button references sign it,
+	 * so a button resumes only the wait that sent it. Persisted for waiting executions, so the
+	 * key must not be renamed.
+	 */
+	approvalWaitId?: string;
 	/**
 	 * Indicates that this node execution is resuming from a previous pause (e.g., AI agent
 	 * resuming after tool execution). When true, the nodeExecuteBefore hook is skipped to
@@ -4010,6 +4117,7 @@ export interface IWorkflowExecutionDataProcess {
 	userId?: string;
 	projectId?: string;
 	projectName?: string;
+	projectType?: 'personal' | 'team';
 	/**
 	 * Who initiated this run. Unset means a regular user-initiated run;
 	 * `'instance_ai'` when the AI assistant ran the workflow on the user's
@@ -4205,6 +4313,7 @@ export interface IWorkflowExecuteAdditionalData {
 	) => Promise<N8nOAuth2ValidationResult>;
 	establishTriggerIdentity?(token: string, resource: string, subject?: string): Promise<void>;
 	checkTriggerCredentialStatus?(): Promise<CredentialCheckResult | undefined>;
+	checkExecutionAdmission?(): Promise<ExecutionAdmissionResult>;
 	currentNodeExecutionIndex: number;
 	httpResponse?: express.Response;
 	httpRequest?: express.Request;
@@ -4777,6 +4886,7 @@ export interface IUserSettings {
 	easyAIWorkflowOnboarded?: boolean;
 	userClaimedAiCredits?: boolean;
 	dismissedCallouts?: Record<string, boolean>;
+	locale?: string;
 	instanceAi?: {
 		credentialId?: string | null;
 		modelName?: string;
@@ -4793,6 +4903,13 @@ export interface IUserSettings {
 	assistantPreferencesNote?: {
 		impressions: number;
 		lastShownAt: number;
+	};
+	// Experiment cleanup (P-GROX-1813 unpublished workflows reminder)
+	unpublishedWorkflowsReminder?: {
+		/** Server time (ms) when the unpublished workflows reminder modal last opened. */
+		lastShownAt: number;
+		/** The workflows that the modal showed then, in its order. The workflow cards highlight them. */
+		shownWorkflowIds: string[];
 	};
 }
 

@@ -5,7 +5,9 @@ import { i18n as locale } from '@n8n/i18n';
 import { useNodeSpecificationValues } from '../../composables/useNodeSpecificationValues';
 import { N8nIcon, N8nInputLabel, N8nLink, N8nText } from '@n8n/design-system';
 import { N8nOption, N8nSelect } from '@n8n/design-system/legacy';
+import ParameterNewTag from '../ParameterNewTag.vue';
 interface Props {
+	path: string;
 	initialValue: string;
 	fieldsToMap: ResourceMapperFields['fields'];
 	inputSize: 'small' | 'medium';
@@ -112,6 +114,7 @@ defineExpose({
 			:size="labelSize"
 			color="text-dark"
 		>
+			<template #labelSuffix><ParameterNewTag :path="path" /></template>
 			<div class="mt-5xs">
 				<N8nSelect
 					:model-value="selected"
@@ -138,7 +141,7 @@ defineExpose({
 			</div>
 			<div class="mt-5xs">
 				<N8nText v-if="loading" size="small">
-					<N8nIcon icon="refresh-cw" size="xsmall" :spin="true" />
+					<N8nIcon icon="refresh-cw" size="xsmall" :class="$style.spinning" />
 					{{
 						locale.baseText('resourceMapper.fetchingFields.message', {
 							interpolate: {
@@ -158,3 +161,11 @@ defineExpose({
 		</N8nInputLabel>
 	</div>
 </template>
+
+<style lang="scss" module>
+@use '@n8n/design-system/css/mixins/motion';
+
+.spinning {
+	@include motion.spin;
+}
+</style>

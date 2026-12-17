@@ -3,6 +3,7 @@ import { Container } from '@n8n/di';
 
 import { McpServerAccessController } from '../controllers/mcp-server-access.controller';
 import { McpServerRuntimeController } from '../controllers/mcp-server-runtime.controller';
+import { McpServerShareController } from '../controllers/mcp-server-share.controller';
 import { McpServerToolCallsController } from '../controllers/mcp-server-tool-calls.controller';
 import { McpServerToolsController } from '../controllers/mcp-server-tools.controller';
 import { McpServersListController } from '../controllers/mcp-servers-list.controller';
@@ -97,6 +98,23 @@ describe('McpServerRuntimeController routes', () => {
 			expect(route.skipAuth).toBe(true);
 			expect(route.accessScope).toBeUndefined();
 			expect(route.ipRateLimit).toEqual({ limit: 100 });
+		},
+	);
+});
+
+describe('McpServerShareController routes', () => {
+	const PUBLIC_HANDLERS = new Set(['publicShare', 'publicShareClick']);
+
+	it.each(routesOf(McpServerShareController))(
+		'$handlerName enforces the expected auth and IP rate limit rules',
+		({ handlerName, route }) => {
+			expect(route.accessScope).toBeUndefined();
+			if (PUBLIC_HANDLERS.has(handlerName)) {
+				expect(route.skipAuth).toBe(true);
+				expect(route.ipRateLimit).toEqual({ limit: 60, windowMs: 60_000 });
+			} else {
+				expect(route.skipAuth).toBeFalsy();
+			}
 		},
 	);
 });

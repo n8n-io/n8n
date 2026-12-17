@@ -1,6 +1,7 @@
 import '../../openapi-extend';
 
 import { z } from 'zod';
+import { isoDateTime } from '../../schemas/iso-date-time.schema';
 
 import {
 	listTestRunsQueryFieldDocs,
@@ -21,8 +22,8 @@ export const testRunFinalResultSchema = z.enum(['success', 'error', 'warning']);
 export const testRunSummaryPublicSchema = z.object({
 	id: z.string().openapi(testRunFieldDocs.id),
 	status: testRunStatusSchema,
-	runAt: z.string().datetime().nullable(),
-	completedAt: z.string().datetime().nullable(),
+	runAt: isoDateTime().nullable(),
+	completedAt: isoDateTime().nullable(),
 	metrics: nullableObjectGuardSchema<Record<string, number | boolean>>().openapi(
 		testRunFieldDocs.metrics,
 	),
@@ -32,8 +33,8 @@ export const testRunSummaryPublicSchema = z.object({
 	),
 	finalResult: testRunFinalResultSchema.nullable().openapi(testRunFieldDocs.finalResult),
 	testCaseCount: z.number().int().openapi(testRunFieldDocs.testCaseCount),
-	createdAt: z.string().datetime(),
-	updatedAt: z.string().datetime(),
+	createdAt: isoDateTime(),
+	updatedAt: isoDateTime(),
 });
 
 export type TestRunSummaryPublic = z.infer<typeof testRunSummaryPublicSchema>;
@@ -54,7 +55,7 @@ export class ListTestRunsQueryPublicDto extends Z.class({
 export class CreatedTestRunPublicDto extends Z.class({
 	id: z.string().openapi(testRunFieldDocs.id),
 	status: testRunStatusSchema,
-	createdAt: z.string().datetime(),
+	createdAt: isoDateTime(),
 }) {}
 
 export const testCaseExecutionStatusSchema = z.enum([
@@ -71,8 +72,8 @@ export type TestCaseExecutionStatusPublic = z.infer<typeof testCaseExecutionStat
 export const testCaseExecutionPublicSchema = z.object({
 	id: z.string().openapi(testCaseExecutionFieldDocs.id),
 	status: testCaseExecutionStatusSchema,
-	runAt: z.string().datetime().nullable(),
-	completedAt: z.string().datetime().nullable(),
+	runAt: isoDateTime().nullable(),
+	completedAt: isoDateTime().nullable(),
 	metrics: nullableObjectGuardSchema<Record<string, number | boolean>>().openapi(
 		testCaseExecutionFieldDocs.metrics,
 	),

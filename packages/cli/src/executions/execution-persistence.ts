@@ -65,6 +65,16 @@ export type CreateExecutionOptions = {
 	projectId?: string;
 	/** For rows that copy a run from elsewhere: that run is not a run of this instance. */
 	skipLedger?: true;
+	/**
+	 * Runs in the insert transaction, before other connections can see the row.
+	 * The insert can still roll back after it, so the caller must undo its effects on failure.
+	 */
+	onInserted?: (executionId: string) => Promise<void>;
+	/**
+	 * Receives work that must wait until the caller's own transaction commits.
+	 * Without it, the work runs when the insert returns.
+	 */
+	deferUntilCommitted?: (task: () => Promise<void>) => void;
 };
 
 /** A context that carries the admission token of the run. */
@@ -194,6 +204,7 @@ export class ExecutionPersistence {
 				reclaimedTombstone = await this.reclaimTombstone(tx, executionEntity.deduplicationKey);
 				const { identifiers } = await tx.insert(ExecutionEntity, executionEntity);
 				const executionId = String(identifiers[0].id);
+				await options.onInserted?.(executionId);
 				const ref = { workflowId: id, executionId };
 				if (storedAt !== 'db') failedCreate.blobTarget = { ...ref, storedAt };
 
@@ -239,7 +250,10 @@ export class ExecutionPersistence {
 
 			// Clear the reclaimed tombstone's blob only now, once the replacement has
 			// committed (blob deletes are not transactional; see the method).
-			await this.deleteReclaimedTombstoneData(reclaimedTombstone);
+			const deleteTombstoneData = async () =>
+				await this.deleteReclaimedTombstoneData(reclaimedTombstone);
+			if (options.deferUntilCommitted) options.deferUntilCommitted(deleteTombstoneData);
+			else await deleteTombstoneData();
 
 			return executionId;
 		} catch (error) {
