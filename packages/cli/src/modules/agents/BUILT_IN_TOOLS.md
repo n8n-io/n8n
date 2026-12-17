@@ -11,6 +11,7 @@ Keep the number of built-in tools low. A long tool list costs tokens and makes t
 - Check the list in this document first.
 - Extend an existing tool when it covers the use case. Do not add a similar tool.
 - Update this document when you add, remove, or change a built-in tool.
+- Put the name constant in a lightweight constants module, and add it to `tools/reserved-tool-names.ts`, so that save and publish reject a user tool or a vector store with that name.
 
 ## Tool visibility
 
