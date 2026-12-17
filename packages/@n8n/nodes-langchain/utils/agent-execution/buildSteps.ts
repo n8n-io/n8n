@@ -498,8 +498,11 @@ export function buildSteps(
 		if (!tool.data) continue;
 
 		const toolId = tool.action.id;
-		if (seenToolIds.has(toolId)) continue;
-		seenToolIds.add(toolId);
+		const hasRealToolId = Boolean(toolId) && toolId !== 'unknown';
+		if (hasRealToolId) {
+			if (seenToolIds.has(toolId)) continue;
+			seenToolIds.add(toolId);
+		}
 
 		const providerMetadata = extractProviderMetadata(tool.action.metadata);
 		const toolName = resolveToolName(tool);

@@ -2253,6 +2253,28 @@ describe('buildSteps', () => {
 				{ type: 'tool_use', id: 'call_dup_1', name: 'Calculator', input: { expression: '2+2' } },
 			]);
 		});
+
+		it('should keep parallel tool calls that share the placeholder "unknown" or empty toolCallId', () => {
+			const response: EngineResponse<RequestResponseMetadata> = {
+				actionResponses: [
+					buildToolResponse('Calculator', 'unknown', { expression: '1+1' }, {}, { result: '2' }),
+					buildToolResponse('Calculator', 'unknown', { expression: '2+2' }, {}, { result: '4' }),
+					buildToolResponse('Calculator', '', { expression: '3+3' }, {}, { result: '6' }),
+					buildToolResponse('Calculator', '', { expression: '4+4' }, {}, { result: '8' }),
+				],
+				metadata: {},
+			};
+
+			const result = buildSteps(response, itemIndex);
+
+			expect(result).toHaveLength(4);
+			expect(result.map((s) => s.observation)).toEqual([
+				'[{"result":"2"}]',
+				'[{"result":"4"}]',
+				'[{"result":"6"}]',
+				'[{"result":"8"}]',
+			]);
+		});
 	});
 
 	describe('Anthropic thinking block tool arguments', () => {
