@@ -12,15 +12,13 @@ import { useI18n } from '@n8n/i18n';
 import { useToast } from '@n8n/composables/useToast';
 import { EnterpriseEditionFeature } from '@/app/constants';
 import { VIEWS } from '@n8n/frontend-constants/views';
-import { LOCAL_STORAGE_EXECUTIONS_EXPAND_GROUPS } from '@/app/constants/localStorage';
 import { useInjectWorkflowId } from '@/app/composables/useInjectWorkflowId';
 import { getResourcePermissions } from '@n8n/permissions';
 import { useSettingsStore } from '@n8n/stores/settings.store';
 import { useWorkflowsListStore } from '@/app/stores/workflowsList.store';
 import type { AnnotationVote, ExecutionSummary } from 'n8n-workflow';
-import { computed, ref } from 'vue';
+import { computed } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
-import { useLocalStorage } from '@vueuse/core';
 import { useExecutionsStore } from '@/features/execution/executions/executions.store';
 import { useEvaluationsWizardSidepanelStore } from '@/features/ai/evaluation.ee/wizardSidepanel.store';
 import { useAddExecutionToDataset } from '@/features/ai/evaluation.ee/composables/useAddExecutionToDataset';
@@ -30,14 +28,7 @@ import { isFailedExecutionStatus } from '@/features/execution/executions/executi
 import { useSelfHealingEntry } from '@/features/shared/selfHealing/useSelfHealingEntry';
 import { useSelfHealingStatus } from '@/features/shared/selfHealing/useSelfHealingStatus';
 
-import {
-	N8nButton,
-	N8nPopover,
-	N8nSpinner,
-	N8nSwitch,
-	N8nText,
-	N8nTooltip,
-} from '@n8n/design-system';
+import { N8nButton, N8nSpinner, N8nText } from '@n8n/design-system';
 
 const props = defineProps<{
 	execution?: ExecutionSummary;
@@ -53,10 +44,6 @@ const route = useRoute();
 const router = useRouter();
 const locale = useI18n();
 const { showError } = useToast();
-const expandGroupsByDefault = useLocalStorage(LOCAL_STORAGE_EXECUTIONS_EXPAND_GROUPS, false, {
-	writeDefaults: false,
-});
-const isViewOptionsOpen = ref(false);
 
 const executionHelpers = useExecutionHelpers();
 const workflowsListStore = useWorkflowsListStore();
@@ -259,38 +246,6 @@ async function onVote(vote: AnnotationVote | null) {
 					v-if="isAnnotationEnabled && activeExecution"
 					:execution="activeExecution"
 				/>
-
-				<N8nPopover
-					v-model:open="isViewOptionsOpen"
-					side="bottom"
-					align="end"
-					:enable-scrolling="false"
-					:content-class="$style.viewOptions"
-				>
-					<template #trigger>
-						<N8nTooltip
-							:content="locale.baseText('executionDetails.viewOptions.title')"
-							placement="bottom"
-							:disabled="isViewOptionsOpen"
-							as-child
-						>
-							<N8nButton
-								variant="outline"
-								icon="sliders-horizontal"
-								icon-only
-								:aria-label="locale.baseText('executionDetails.viewOptions.title')"
-								data-test-id="execution-preview-view-options"
-							/>
-						</N8nTooltip>
-					</template>
-					<template #content>
-						<N8nSwitch
-							v-model="expandGroupsByDefault"
-							:label="locale.baseText('executionDetails.viewOptions.expandGroups')"
-							data-test-id="execution-preview-expand-groups"
-						/>
-					</template>
-				</N8nPopover>
 			</template>
 		</ExecutionPreviewHeader>
 
@@ -299,7 +254,7 @@ async function onVote(vote: AnnotationVote | null) {
 			:workflow-id="workflowId"
 			:execution-id="executionId"
 			:node-id="nodeId"
-			:expand-groups-by-default="expandGroupsByDefault"
+			:expand-groups-by-default="executionsStore.expandGroupsByDefault"
 		/>
 	</div>
 </template>
@@ -330,10 +285,5 @@ async function onVote(vote: AnnotationVote | null) {
 	width: 240px;
 	margin-top: var(--spacing--lg);
 	text-align: center;
-}
-
-.viewOptions {
-	display: flex;
-	padding: var(--spacing--xs);
 }
 </style>

@@ -218,6 +218,8 @@ describe('WorkflowCanvas', () => {
 
 		await rerender({ groupExpansionMode: 'all' });
 		await waitFor(() => expect(otherNode()).toBeInTheDocument());
+		const vueFlow = useVueFlow('canvas');
+		expect(vueFlow.getSelectedNodes.value).toHaveLength(0);
 		await waitFor(() =>
 			expect(
 				container.querySelector('[data-id="[1/outputs/main/0][2/inputs/main/0]"]'),
@@ -237,19 +239,15 @@ describe('WorkflowCanvas', () => {
 		await waitFor(() => expect(otherNode()).not.toBeInTheDocument());
 		expect(failedNode()).toBeInTheDocument();
 
-		// Switching to another workflow document also reinitializes the group view.
+		// A new document must not inherit the expanded state of a group with the same ID.
 		const nextWorkflow = createTestWorkflow({
 			id: '2',
 			nodes: [createTestNode({ id: '3', name: 'Next node' })],
 			connections: {},
-			nodeGroups: [{ id: 'g3', name: 'Next group', nodeIds: ['3'] }],
+			nodeGroups: [{ id: 'g1', name: 'Next group', nodeIds: ['3'] }],
 		});
 		setupWorkflow(nextWorkflow);
-		await waitFor(() =>
-			expect(
-				container.querySelector(`[data-id="${CANVAS_NODE_GROUP_ID_PREFIX}g3"]`),
-			).toBeInTheDocument(),
-		);
+		await waitFor(() => expect(container).toHaveTextContent('Next group'));
 		expect(container.querySelector('[data-id="3"]')).not.toBeInTheDocument();
 	});
 
@@ -301,9 +299,15 @@ describe('WorkflowCanvas', () => {
 			expect(vueFlow.getSelectedNodes.value.map(({ id }) => id)).toEqual([groupNodeId]),
 		);
 
-		// Collapsing also drops a standalone selected member when the header was not selected.
+		// Opening another group must not turn a direct member selection into a group selection.
+		vueFlow.removeSelectedNodes(vueFlow.getSelectedNodes.value);
+		vueFlow.addSelectedNodes([vueFlow.findNode('1')!]);
+		await waitFor(() => expect(vueFlow.getSelectedNodes.value.map(({ id }) => id)).toEqual(['1']));
 		await rerender({ groupExpansionMode: 'all' });
 		await waitFor(() => expect(container.querySelector('[data-id="2"]')).toBeInTheDocument());
+		expect(vueFlow.getSelectedNodes.value.map(({ id }) => id)).toEqual(['1']);
+
+		// Collapsing also drops a standalone selected member when the header was not selected.
 		vueFlow.removeSelectedNodes(vueFlow.getSelectedNodes.value);
 		vueFlow.addSelectedNodes([vueFlow.findNode('2')!]);
 		await waitFor(() => expect(vueFlow.getSelectedNodes.value.map(({ id }) => id)).toEqual(['2']));

@@ -1,6 +1,6 @@
 import { describe, expect } from 'vitest';
 import userEvent from '@testing-library/user-event';
-import { within } from '@testing-library/vue';
+import { waitFor, within } from '@testing-library/vue';
 import { faker } from '@faker-js/faker';
 import { createRouter, createWebHistory, RouterLink } from 'vue-router';
 import { randomInt, type ExecutionSummary, type AnnotationVote } from 'n8n-workflow';
@@ -13,6 +13,7 @@ import { VIEWS } from '@n8n/frontend-constants/views';
 import { AGENT_BUILDER_VIEW } from '@/features/agents/constants';
 import { WorkflowIdKey } from '@/app/constants/injectionKeys';
 import { LOCAL_STORAGE_EXECUTIONS_EXPAND_GROUPS } from '@/app/constants/localStorage';
+import { useExecutionsStore } from '../../executions.store';
 import { useWorkflowsListStore } from '@/app/stores/workflowsList.store';
 import { useSourceControlStore } from '@/features/integrations/sourceControl.ee/sourceControl.store';
 import { useCollaborationStore } from '@/features/collaboration/collaboration/collaboration.store';
@@ -28,7 +29,6 @@ import { STORES } from '@n8n/stores';
 import { nextTick, computed, ref } from 'vue';
 import type { WorkflowVersion } from '@n8n/rest-api-client/api/workflowHistory';
 import { TELEMETRY_EVENT } from '@n8n/telemetry';
-import { waitFor } from '@testing-library/vue';
 import { setSelfHealingAvailability } from '@/features/shared/selfHealing/selfHealing.test.utils';
 import {
 	clearSelfHealingStatusCache,
@@ -164,9 +164,9 @@ const renderComponent = createComponentRenderer(WorkflowExecutionsPreview, {
 			// passes and assert the wiring instead of driving the popup.
 			N8nTooltip: {
 				name: 'N8nTooltip',
-				props: { disabled: Boolean, content: String, asChild: Boolean },
+				props: ['disabled', 'content'],
 				template:
-					'<div :data-tooltip-disabled="disabled" :data-tooltip-content="content" :data-tooltip-as-child="asChild"><slot /></div>',
+					'<div :data-tooltip-disabled="disabled" :data-tooltip-content="content"><slot /></div>',
 			},
 		},
 		plugins: [router],
@@ -314,42 +314,16 @@ describe('WorkflowExecutionsPreview.vue', () => {
 		expect(getByTestId('stop-execution')).toBeDisabled();
 	});
 
-	it('remembers the group expansion preference across execution previews', async () => {
-		localStorage.removeItem(LOCAL_STORAGE_EXECUTIONS_EXPAND_GROUPS);
+	it('restores the saved group preference and updates the open preview when it changes', async () => {
+		localStorage.setItem(LOCAL_STORAGE_EXECUTIONS_EXPAND_GROUPS, 'true');
 		try {
-			const first = renderComponent({
-				props: { execution: { ...executionData, status: 'success' } },
-			});
-			const viewOptionsButton = first.getByRole('button', { name: 'View options' });
-			const viewOptionsTooltip = viewOptionsButton.closest('[data-tooltip-content]');
-			expect(viewOptionsTooltip).toHaveAttribute('data-tooltip-content', 'View options');
-			expect(viewOptionsTooltip).toHaveAttribute('data-tooltip-as-child', 'true');
-			expect(viewOptionsTooltip).toHaveAttribute('data-tooltip-disabled', 'false');
+			const { getByTestId } = renderComponent({ props: { execution: executionData } });
+			const host = getByTestId('execution-preview-host');
+			expect(host).toHaveAttribute('data-expand-groups', 'true');
 
-			await userEvent.click(viewOptionsButton);
-			expect(viewOptionsTooltip).toHaveAttribute('data-tooltip-disabled', 'true');
-
-			const expandGroups = await first.findByRole('switch', { name: 'Expand groups by default' });
-			expect(expandGroups).not.toBeChecked();
-			await userEvent.click(expandGroups);
-			expect(first.getByTestId('execution-preview-host')).toHaveAttribute(
-				'data-expand-groups',
-				'true',
-			);
-
-			await userEvent.click(viewOptionsButton);
-			expect(viewOptionsTooltip).toHaveAttribute('data-tooltip-disabled', 'false');
-			first.unmount();
-
-			const second = renderComponent({
-				props: { execution: { ...executionData, id: 'another-execution', status: 'success' } },
-			});
-			await userEvent.click(second.getByRole('button', { name: 'View options' }));
-			expect(await second.findByRole('switch', { name: 'Expand groups by default' })).toBeChecked();
-			expect(second.getByTestId('execution-preview-host')).toHaveAttribute(
-				'data-expand-groups',
-				'true',
-			);
+			useExecutionsStore().expandGroupsByDefault = false;
+			await nextTick();
+			expect(host).toHaveAttribute('data-expand-groups', 'false');
 		} finally {
 			localStorage.removeItem(LOCAL_STORAGE_EXECUTIONS_EXPAND_GROUPS);
 		}
@@ -537,7 +511,6 @@ describe('WorkflowExecutionsPreview.vue', () => {
 		expect(ellipsisButton).toBeInTheDocument();
 		expect(getByTestId('annotation-tags-container')).toBeInTheDocument();
 		expect(getByTestId('execution-preview-vote-buttons')).toBeInTheDocument();
-		expect(getByTestId('execution-preview-view-options')).toBeInTheDocument();
 
 		// Should show badge with custom data count
 		const badge = ellipsisButton.querySelector('.badge');

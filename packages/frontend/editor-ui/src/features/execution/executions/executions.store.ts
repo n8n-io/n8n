@@ -1,4 +1,5 @@
 import { defineStore } from 'pinia';
+import { useLocalStorage } from '@vueuse/core';
 import { computed, ref } from 'vue';
 import cloneDeep from 'lodash/cloneDeep';
 import type {
@@ -28,6 +29,7 @@ import {
 	getDefaultExecutionFilters,
 	isEngineV2ExecutionId,
 } from './executions.utils';
+import { LOCAL_STORAGE_EXECUTIONS_EXPAND_GROUPS } from '@/app/constants/localStorage';
 import { useProjectsStore } from '@/features/collaboration/projects/projects.store';
 import { useSettingsStore } from '@n8n/stores/settings.store';
 
@@ -41,6 +43,9 @@ export const useExecutionsStore = defineStore('executions', () => {
 	const itemsPerPage = ref(10);
 
 	const activeExecution = ref<ExecutionSummary | null>(null);
+	const expandGroupsByDefault = useLocalStorage(LOCAL_STORAGE_EXECUTIONS_EXPAND_GROUPS, false, {
+		writeDefaults: false,
+	});
 
 	const filters = ref<ExecutionFilterType>(getDefaultExecutionFilters());
 	const savedFilters: Record<string, ExecutionFilterType> = {};
@@ -219,7 +224,7 @@ export const useExecutionsStore = defineStore('executions', () => {
 			// completed rows alone, so a page appended below must leave that set alone.
 			if (page !== 'more') currentExecutionsById.value = {};
 			data.results.forEach((execution) => {
-				if (['new', 'running'].includes(execution.status as string)) {
+				if (['new', 'running'].includes(execution.status)) {
 					delete executionsById.value[execution.id];
 					addCurrentExecution(execution);
 				} else {
@@ -438,6 +443,7 @@ export const useExecutionsStore = defineStore('executions', () => {
 		currentExecutions,
 		currentExecutionsByWorkflowId,
 		activeExecution,
+		expandGroupsByDefault,
 		fetchExecutions,
 		loadMoreExecutions,
 		refreshExecutions,

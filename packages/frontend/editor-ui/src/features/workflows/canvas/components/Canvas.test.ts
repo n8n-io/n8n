@@ -625,26 +625,26 @@ describe('Canvas', () => {
 		});
 	});
 
-	it('should include group title bars in select all', async () => {
+	it('includes the title bar and hidden members of a collapsed group in select all', async () => {
+		workflowDocumentStore.setNodeGroups([{ id: 'g1', name: 'Group 1', nodeIds: ['node-1'] }]);
 		const node = createCanvasNodeElement({ id: 'node-1' });
-		const groupNode = createCanvasGroupNode();
+		const groupNode = createCanvasGroupNode({ isCollapsed: true });
 		const eventBus = createEventBus<CanvasEventBusEvents>();
 
 		const { container } = renderComponent({
-			props: {
-				nodes: [node, groupNode],
-				eventBus,
-			},
+			props: { nodes: [{ ...node, hidden: true }, groupNode], eventBus },
+			global: { provide: { [NodeGroupViewKey as symbol]: createNodeGroupViewMock(true) } },
 		});
 
-		await waitFor(() => expect(container.querySelectorAll('.vue-flow__node')).toHaveLength(2));
+		await waitFor(() =>
+			expect(container.querySelector('[data-id="group:g1"]')).toBeInTheDocument(),
+		);
 
 		const { getSelectedNodes } = useVueFlow(canvasId);
 		eventBus.emit('nodes:selectAll');
+		await nextTick();
 
-		await waitFor(() =>
-			expect(getSelectedNodes.value.map(({ id }) => id).sort()).toEqual([groupNode.id, node.id]),
-		);
+		expect(getSelectedNodes.value.map(({ id }) => id).sort()).toEqual([groupNode.id, node.id]);
 	});
 
 	it('should clear selected members but keep the title bar selected when their group is collapsed', async () => {
