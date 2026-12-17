@@ -16,6 +16,7 @@ import { isQuotaExhaustedError, selfHealingOutputSchema } from '@n8n/instance-ai
 import { TELEMETRY_EVENT, type InferTelemetryProps } from '@n8n/telemetry';
 import { errorChain } from '@n8n/utils/errors/error-chain';
 import { scrubSecretsInText } from '@n8n/utils/scrub-secrets';
+import { RetryError } from 'ai';
 import { InstanceSettings } from 'n8n-core';
 import { randomUUID } from 'node:crypto';
 
@@ -57,7 +58,8 @@ type SkipReason = NonNullable<
 	>['skip_reason']
 >;
 
-function investigationErrorCode(error: unknown) {
+function investigationErrorCode(failure: unknown) {
+	const error = RetryError.isInstance(failure) ? failure.lastError : failure;
 	// A credit failure can wrap a transport error or an HTTP 403.
 	if (isQuotaExhaustedError(error)) return 'quota_exhausted';
 
@@ -67,7 +69,8 @@ function investigationErrorCode(error: unknown) {
 		if (status === 401) return 'authentication_failed';
 		if (status === 403) return 'permission_denied';
 		if (status === 429) return 'rate_limited';
-		if (status === 408 || status === 504 || cause.name === 'TimeoutError') return 'timeout';
+		if (status === 408 || status === 504) return 'timeout';
+		if (cause.name === 'TimeoutError' || cause.name === 'ModelStreamStallError') return 'timeout';
 
 		switch (cause.code) {
 			case 'ETIMEDOUT':
@@ -262,7 +265,7 @@ export class SelfHealingInvestigationService {
 			outcome: result?.outcome ?? 'no_result',
 			termination_reason: reason,
 			...((reason === 'errored' || reason === 'not_started' || reason === 'save_failed') && {
-				error_code: investigationErrorCode(error),
+				error_code: investigationErrorCode(reason === 'errored' ? run?.error : error),
 			}),
 			result_id: result?.id ?? null,
 			duration_seconds: run?.usage.durationSeconds ?? null,
@@ -565,7 +568,7 @@ export class SelfHealingInvestigationService {
 		investigation: SelfHealingInvestigation,
 		reason: string,
 		run?: SelfHealingRunResult,
-		error = run?.error,
+		error?: unknown,
 	) {
 		const finished = await this.investigations.finishWithoutResult(investigation.id);
 		// Another main can finish the investigation first. Then it sent the event.

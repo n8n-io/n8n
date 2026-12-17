@@ -1,6 +1,7 @@
 import type { SelfHealingConfigurationRepository } from '../database/self-healing-configuration.repository';
 import type { SelfHealingConfigurationService } from '../self-healing-configuration.service';
 import type { SelfHealingConfiguration } from '../database/self-healing-configuration.entity';
+import { ModelStreamStallError } from '@n8n/agents';
 import type { WorkflowSuggestionBaseline } from '@n8n/api-types';
 import type { Logger } from '@n8n/backend-common';
 import type { InstanceAiConfig } from '@n8n/config';
@@ -16,6 +17,7 @@ import { BadRequestError, ConflictError, ForbiddenError } from '@n8n/errors';
 import { selfHealingOutputSchema, type CredentialResolutionResult } from '@n8n/instance-ai';
 import { createDeferredPromise } from '@n8n/utils/promise/deferred-promise';
 import { TELEMETRY_EVENT } from '@n8n/telemetry';
+import { RetryError } from 'ai';
 import type { InstanceSettings } from 'n8n-core';
 import { mock } from 'vitest-mock-extended';
 
@@ -961,13 +963,35 @@ describe('SelfHealingInvestigationService', () => {
 			}
 		});
 
+		it('reports the run error when the first attempt to finish the investigation fails', async () => {
+			run.status = 'errored';
+			run.error = assistantCreditsExhaustedError();
+			const cleanupError = new Error('Database unavailable');
+			investigations.finishWithoutResult.mockRejectedValueOnce(cleanupError);
+
+			await expect(startAndFinish()).rejects.toBe(cleanupError);
+
+			expect(tracked(SELF_HEALING_FINISHED_INVESTIGATION)).toEqual([
+				expect.objectContaining({ termination_reason: 'errored', error_code: 'quota_exhausted' }),
+			]);
+		});
+
 		it.each([
 			['quota_exhausted', assistantCreditsExhaustedError()],
+			[
+				'quota_exhausted',
+				new RetryError({
+					message: 'Retry failed',
+					reason: 'errorNotRetryable',
+					errors: [{ statusCode: 503 }, assistantCreditsExhaustedError()],
+				}),
+			],
 			['quota_exhausted', { statusCode: 403, cause: assistantCreditsExhaustedError() }],
 			['authentication_failed', { statusCode: 401 }],
 			['permission_denied', { response: { status: 403 } }],
 			['rate_limited', { status: 429 }],
 			['timeout', { cause: { code: 'ETIMEDOUT' } }],
+			['timeout', new ModelStreamStallError(30_000)],
 			['dns_failed', { code: 'ENOTFOUND' }],
 			['network_error', new TypeError('Fetch failed', { cause: { code: 'ECONNRESET' } })],
 			['unknown', { errorCode: 'private value', message: 'quota_exhausted' }],
