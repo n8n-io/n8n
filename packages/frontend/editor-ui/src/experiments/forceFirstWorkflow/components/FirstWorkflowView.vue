@@ -1,10 +1,15 @@
 <script lang="ts" setup>
 import { computed, onBeforeUnmount, onMounted, ref, useTemplateRef, watch } from 'vue';
-import { useElementBounding, useElementSize, useMediaQuery, useResizeObserver } from '@vueuse/core';
+import {
+	useElementBounding,
+	useElementSize,
+	useMediaQuery,
+	useResizeObserver,
+	useStorage,
+} from '@vueuse/core';
 import { useRouter } from 'vue-router';
 import { N8nButton, N8nText } from '@n8n/design-system';
 import { useI18n, type BaseTextKey } from '@n8n/i18n';
-import { useStorage } from '@n8n/composables/useStorage';
 import { useToast } from '@n8n/composables/useToast';
 import { useUsersStore } from '@n8n/stores/users.store';
 import { LOCAL_STORAGE_ACTIVATION_FLAG } from '@/app/constants';
@@ -19,6 +24,7 @@ import { usePushConnectionStore } from '@/app/stores/pushConnection.store';
 import { useUIStore } from '@/app/stores/ui.store';
 import { useWorkflowsStore } from '@/app/stores/workflows.store';
 import { useWorkflowsListStore } from '@/app/stores/workflowsList.store';
+import { useProjectsStore } from '@/features/collaboration/projects/projects.store';
 import { useCredentialOAuth } from '@/features/credentials/composables/useCredentialOAuth';
 import type { ICredentialsResponse } from '@/features/credentials/credentials.types';
 import { useCredentialsStore } from '@/features/credentials/credentials.store';
@@ -37,6 +43,7 @@ import { useSkipPublishModal } from '@/experiments/forceFirstWorkflow/composable
 import { useForceFirstWorkflowStore } from '@/experiments/forceFirstWorkflow/stores/forceFirstWorkflow.store';
 import {
 	buildDailyInboxDigestWorkflow,
+	digestSettings,
 	DEFAULT_DIGEST_OPTIONS,
 	type DailyInboxDigestOptions,
 	MAILBOX_CREDENTIAL_TYPE,
@@ -99,6 +106,7 @@ const toast = useToast();
 const usersStore = useUsersStore();
 const workflowsStore = useWorkflowsStore();
 const workflowsListStore = useWorkflowsListStore();
+const projectsStore = useProjectsStore();
 const uiStore = useUIStore();
 const pushConnectionStore = usePushConnectionStore();
 const credentialsStore = useCredentialsStore();
@@ -203,13 +211,25 @@ function showConnect(target: ConnectTarget) {
 	flowMessages.value.push({ id: nextMessageId++, role: 'connect', target });
 }
 
+// The flow has its own success state, so the "workflow is active" modal must not open on top of it.
+// The flow marks the modal as seen while it is open, and it puts the old value back when it closes.
+// Each use makes a new reference, and its writes are synchronous. The flow puts the old value back
+// while it closes, and a write that waits for the next tick would not happen, because the component
+// is gone by then.
+const activationModalFlag = () =>
+	useStorage<string | null>(LOCAL_STORAGE_ACTIVATION_FLAG, null, undefined, {
+		flush: 'sync',
+		writeDefaults: false,
+	});
+let activationModalFlagBefore: string | null = null;
+
 onMounted(async () => {
 	// This route has no layout that opens the push connection. A test run fails without it.
 	pushConnectionStore.pushConnect();
 	forceFirstWorkflowStore.trackExposure();
-	// The flow has its own success state. Mark the one-time "workflow is active" modal as seen
-	// so it does not open on top of it.
-	useStorage(LOCAL_STORAGE_ACTIVATION_FLAG).value = 'true';
+	const flag = activationModalFlag();
+	activationModalFlagBefore = flag.value;
+	flag.value = 'true';
 
 	creation = openWorkflow();
 	await creation;
@@ -223,7 +243,14 @@ let creation: Promise<void> | undefined;
  * a new one when the user has none that the flow can use.
  */
 async function openWorkflow() {
-	const createWorkflow = async () => await workflowsStore.createNewWorkflow(buildWorkflow());
+	const createWorkflow = async () => {
+		// Without a project, the new workflow goes into the one that the user opened last.
+		if (!projectsStore.personalProject) await projectsStore.getPersonalProject();
+		return await workflowsStore.createNewWorkflow({
+			...buildWorkflow(),
+			projectId: projectsStore.personalProject?.id,
+		});
+	};
 
 	try {
 		const userId = usersStore.currentUserId;
@@ -237,6 +264,7 @@ async function openWorkflow() {
 							name,
 							nodes,
 							connections,
+							settings: digestSettings(),
 							versionId: currentVersionId,
 						});
 					},
@@ -315,6 +343,9 @@ function onCanvasLoaded() {
 	showLatestWorkflow();
 }
 
+// A save that failed leaves the canvas behind the answers. The test would then run an old version.
+const hasUnsavedAnswers = ref(false);
+
 async function applyAnswers() {
 	await creation;
 	if (!workflowId.value || !versionId.value) return;
@@ -328,8 +359,10 @@ async function applyAnswers() {
 		});
 		versionId.value = updated.versionId;
 		latestWorkflow.value = { nodes: updated.nodes, connections: updated.connections };
+		hasUnsavedAnswers.value = false;
 		showLatestWorkflow();
 	} catch (error) {
+		hasUnsavedAnswers.value = true;
 		toast.showError(error, i18n.baseText('generic.error'));
 	}
 }
@@ -896,14 +929,23 @@ async function goBackFromStep() {
 	stage.value = 'questions';
 }
 
-onBeforeUnmount(() => stopWatchingCredentials?.());
+onBeforeUnmount(() => {
+	stopWatchingCredentials?.();
+	activationModalFlag().value = activationModalFlagBefore;
+});
 
 /** Runs the Publish button of the canvas, with its checks and its dialogs. */
 function publish() {
 	nodeViewEventBus.emit('publishWorkflow');
 }
 
-function runTest() {
+async function runTest() {
+	// Each save builds the workflow from all the answers, so a new save makes up for the failed one.
+	if (hasUnsavedAnswers.value) {
+		await syncCanvas();
+		if (hasUnsavedAnswers.value) return;
+	}
+
 	isTesting.value = true;
 	testRequest.value++;
 }
@@ -915,7 +957,8 @@ function onTested(succeeded: boolean, message?: string) {
 	isTesting.value = false;
 	hasTested.value = true;
 	isTestSuccessful.value = succeeded;
-	forceFirstWorkflowStore.trackStepCompleted('test', succeeded);
+	// A test in the Slack phase comes after the publish, so it is not a step of the funnel.
+	if (phase.value === 'build') forceFirstWorkflowStore.trackStepCompleted('test', succeeded);
 
 	// A passed test needs no message. The Publish step comes next and says it.
 	if (!succeeded) {
@@ -958,7 +1001,11 @@ async function onPublished() {
 			<FirstWorkflowTopBar :class="$style.topBar" :show-skip="stage !== 'live'" @skip="skip" />
 
 			<main :class="$style.stage">
-				<section ref="chatCard" :class="$style.chat" data-test-id="first-workflow-chat">
+				<section
+					ref="chatCard"
+					:class="[$style.chat, 'ignore-key-press-canvas']"
+					data-test-id="first-workflow-chat"
+				>
 					<!-- When the intro folds away, the name of the workflow stays at the top, over the chat. -->
 					<header
 						:class="[$style.title, { [$style.titleShown]: hasStarted }]"
@@ -1095,7 +1142,7 @@ async function onPublished() {
 	--chat--width: 28rem;
 
 	position: relative;
-	width: 100vw;
+	width: 100%;
 	height: 100vh;
 	overflow: hidden;
 	background: var(--color--background--light-2);
@@ -1114,8 +1161,8 @@ async function onPublished() {
 		// The shift and the shrink move with the glide of the fit.
 		@media (prefers-reduced-motion: no-preference) {
 			transition:
-				translate var(--duration--snappy) ease,
-				scale var(--duration--snappy) ease;
+				translate var(--duration--snappy) var(--easing--ease-out),
+				scale var(--duration--snappy) var(--easing--ease-out);
 		}
 	}
 
@@ -1161,6 +1208,7 @@ async function onPublished() {
 	pointer-events: auto;
 	background: var(--background--surface);
 	border: var(--border);
+	background-clip: padding-box;
 	border-radius: var(--radius--lg);
 	box-shadow: var(--shadow--md);
 

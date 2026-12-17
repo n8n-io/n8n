@@ -1,11 +1,15 @@
 import { createTestingPinia } from '@pinia/testing';
 import { fireEvent, waitFor } from '@testing-library/vue';
+import { flushPromises } from '@vue/test-utils';
 import { defineComponent, h } from 'vue';
 
 import { createComponentRenderer } from '@/__tests__/render';
 import { nodeViewEventBus } from '@/app/event-bus';
+import { LOCAL_STORAGE_ACTIVATION_FLAG } from '@/app/constants';
 import { useWorkflowsStore } from '@/app/stores/workflows.store';
 import { useWorkflowsListStore } from '@/app/stores/workflowsList.store';
+import { useProjectsStore } from '@/features/collaboration/projects/projects.store';
+import type { Project } from '@/features/collaboration/projects/projects.types';
 import { useUsersStore } from '@n8n/stores/users.store';
 
 import { useForceFirstWorkflowStore } from '@/experiments/forceFirstWorkflow/stores/forceFirstWorkflow.store';
@@ -65,12 +69,17 @@ const renderComponent = createComponentRenderer(FirstWorkflowView, {
 
 interface RenderViewOptions {
 	userId?: string;
+	/** The personal project of the user, as the projects store has it. */
+	personalProjectId?: string;
 	/** What the workflow list has for the id that the flow remembers. */
 	storedDraft?: Record<string, unknown>;
 }
 
-function renderView({ userId, storedDraft }: RenderViewOptions = {}) {
+function renderView({ userId, storedDraft, personalProjectId }: RenderViewOptions = {}) {
 	const pinia = createTestingPinia();
+	if (personalProjectId) {
+		useProjectsStore(pinia).personalProject = { id: personalProjectId } as Project;
+	}
 	if (userId) useUsersStore(pinia).currentUserId = userId;
 	if (storedDraft) {
 		vi.mocked(useWorkflowsListStore(pinia).fetchWorkflow).mockResolvedValue(
@@ -180,7 +189,13 @@ describe('FirstWorkflowView', () => {
 			await waitFor(() =>
 				expect(view.workflowsStore.updateWorkflow).toHaveBeenCalledWith(
 					'wf-old',
-					expect.objectContaining({ nodes: [], versionId: 'v-old' }),
+					expect.objectContaining({
+						nodes: [],
+						versionId: 'v-old',
+						settings: expect.objectContaining({
+							timezone: Intl.DateTimeFormat().resolvedOptions().timeZone,
+						}),
+					}),
 				),
 			);
 			expect(view.workflowsStore.createNewWorkflow).not.toHaveBeenCalled();
@@ -562,6 +577,110 @@ describe('FirstWorkflowView', () => {
 			await waitFor(() => expect(view.getByTestId('first-workflow-published')).toBeInTheDocument());
 			expect(view.getByTestId('first-workflow-add-slack')).toBeInTheDocument();
 			await waitFor(() => expect(lastSavedNodeTypes(view)).not.toContain('n8n-nodes-base.slack'));
+		});
+	});
+
+	describe('the project of the draft', () => {
+		it('makes the draft in the personal project, not in the project that the user opened last', async () => {
+			const view = renderView({ personalProjectId: 'personal-1' });
+
+			await waitFor(() =>
+				expect(view.workflowsStore.createNewWorkflow).toHaveBeenCalledWith(
+					expect.objectContaining({
+						projectId: 'personal-1',
+						settings: expect.objectContaining({
+							timezone: Intl.DateTimeFormat().resolvedOptions().timeZone,
+						}),
+					}),
+				),
+			);
+		});
+	});
+
+	describe('the activation modal of the editor', () => {
+		beforeEach(() => localStorage.clear());
+
+		it('is marked as seen while the flow is open, and the flag is removed when the flow closes', async () => {
+			const view = renderView();
+
+			await waitFor(() => expect(localStorage.getItem(LOCAL_STORAGE_ACTIVATION_FLAG)).toBe('true'));
+			view.unmount();
+
+			expect(localStorage.getItem(LOCAL_STORAGE_ACTIVATION_FLAG)).toBeNull();
+		});
+
+		it('gets the value of the user back when the flow closes', async () => {
+			localStorage.setItem(LOCAL_STORAGE_ACTIVATION_FLAG, 'false');
+			const view = renderView();
+
+			await waitFor(() => expect(localStorage.getItem(LOCAL_STORAGE_ACTIVATION_FLAG)).toBe('true'));
+			view.unmount();
+
+			expect(localStorage.getItem(LOCAL_STORAGE_ACTIVATION_FLAG)).toBe('false');
+		});
+	});
+
+	describe('the keys of the canvas', () => {
+		it('leave the number keys to the chat', () => {
+			const view = renderView();
+
+			expect(view.getByTestId('first-workflow-chat')).toHaveClass('ignore-key-press-canvas');
+		});
+	});
+
+	describe('when the workflow cannot be saved', () => {
+		/** Connects the mailbox while the next save fails, and then presses Test. */
+		async function pressTestAfterFailedSave(view: View, saveWorksAgain: boolean) {
+			await answerTheQuestions(view);
+			const updateWorkflow = vi.mocked(view.workflowsStore.updateWorkflow);
+			updateWorkflow.mockRejectedValueOnce(new Error('offline'));
+			await connect(view, 'first-workflow-test-button');
+			if (!saveWorksAgain) updateWorkflow.mockRejectedValue(new Error('offline'));
+			const savesBefore = updateWorkflow.mock.calls.length;
+
+			await fireEvent.click(view.getByTestId('first-workflow-test-button'));
+
+			await waitFor(() => expect(updateWorkflow.mock.calls.length).toBe(savesBefore + 1));
+			await flushPromises();
+			// The canvas reports a result only when the flow started a test.
+			await fireEvent.click(view.getByTestId('canvas-test-passed'));
+		}
+
+		it('saves again when the user presses Test, and then runs the test', async () => {
+			const view = renderView();
+
+			await pressTestAfterFailedSave(view, true);
+
+			await waitFor(() => expect(view.getByTestId('first-workflow-publish')).toBeInTheDocument());
+		});
+
+		it('does not run the test while the save keeps failing', async () => {
+			const view = renderView();
+
+			await pressTestAfterFailedSave(view, false);
+
+			expect(view.queryByTestId('first-workflow-publish')).not.toBeInTheDocument();
+			expect(view.getByTestId('first-workflow-test-button')).toBeInTheDocument();
+		});
+	});
+
+	describe('the test step of the funnel', () => {
+		it('counts once for the first workflow, and not again for a test after Slack is added', async () => {
+			const view = renderView();
+			await reachTheLivePage(view);
+			await fireEvent.click(view.getByTestId('first-workflow-add-slack'));
+			await connect(view, 'first-workflow-slack-kind');
+			await fireEvent.click(view.getByTestId('first-workflow-slack-kind-skip'));
+			await waitFor(() =>
+				expect(view.getByTestId('first-workflow-test-button')).toBeInTheDocument(),
+			);
+
+			await runTestWith(view, 'canvas-test-passed');
+
+			const testSteps = vi
+				.mocked(view.forceFirstWorkflowStore.trackStepCompleted)
+				.mock.calls.filter(([step]) => step === 'test');
+			expect(testSteps).toHaveLength(1);
 		});
 	});
 });
