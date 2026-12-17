@@ -1276,24 +1276,15 @@ returns "not found".
 
 ## `promotion-settings get` / `update`
 
-Decide who can approve promotion reviews in their own projects, and whether
-every promote needs a review. Instance owners and admins can always approve.
-Project admins and editors can always promote, apply, and read the reviews of
-their projects.
+Decide whether every promote needs a review. Instance owners and admins can
+always approve. Project admins and editors can promote and apply in their
+projects, read the reviews of their projects, and approve the reviews of their
+projects in which they made no promotion run.
 
 ```bash
 n8n-cli promotion-settings get
-n8n-cli promotion-settings update --who-can-approve=projectAdminsAndEditors
 n8n-cli promotion-settings update --require-approval=alwaysRequired
 ```
-
-`--who-can-approve` takes one of these values:
-
-| Value | Who can approve in their projects |
-|-------|---------------------------------|
-| `instanceAdmins` | Nobody below instance admin (default) |
-| `projectAdmins` | Project admins |
-| `projectAdminsAndEditors` | Project admins and editors |
 
 `--require-approval` takes one of these values:
 
@@ -1302,6 +1293,4 @@ n8n-cli promotion-settings update --require-approval=alwaysRequired
 | `whenConfigured` | Each Promote environment uses its own `createBranchOnPromotion` setting (default) |
 | `alwaysRequired` | Every promote pushes a new branch. With a `gitlab` provider, it also opens a merge request. With a `git` provider, n8n cannot see the review and cannot stop direct pushes |
 
-A setting that you leave out keeps its value. `--who-can-approve` decides which
-of the project admin and project editor roles hold the approve scope. Custom
-project roles keep their own scopes.
+A setting that you leave out keeps its value.
