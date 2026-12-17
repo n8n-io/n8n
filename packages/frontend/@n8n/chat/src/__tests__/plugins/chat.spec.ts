@@ -353,6 +353,69 @@ describe('ChatPlugin', () => {
 			},
 		);
 
+		it('keeps messages sent while empty history loads for the same session', async () => {
+			vi.mocked(window.localStorage.getItem).mockReturnValue('session');
+			await chatStore.startNewSession?.();
+			const history = Promise.withResolvers<LoadPreviousSessionResponse>();
+			vi.mocked(api.loadPreviousSession).mockReturnValueOnce(history.promise);
+			vi.mocked(api.sendMessage).mockResolvedValueOnce({ output: 'Hi!' });
+
+			const pending = chatStore.loadPreviousSession?.();
+			await chatStore.sendMessage('Hello!');
+			history.resolve({ data: [] });
+			await pending;
+
+			expect(chatStore.messages.value).toMatchObject([{ text: 'Hello!' }, { text: 'Hi!' }]);
+		});
+
+		it('keeps the active session when a previous conversation loads late', async () => {
+			const history = Promise.withResolvers<LoadPreviousSessionResponse>();
+			vi.mocked(api.loadPreviousSession).mockReturnValueOnce(history.promise);
+			vi.mocked(window.localStorage.getItem).mockReturnValue('previous');
+			const pending = chatStore.loadPreviousSession?.();
+
+			vi.mocked(window.localStorage.getItem).mockReturnValue('active');
+			await chatStore.startNewSession?.();
+			history.resolve({
+				data: [
+					{
+						id: ['HumanMessage'],
+						kwargs: { content: 'Previous question', additional_kwargs: {} },
+						lc: 1,
+						type: 'constructor',
+					},
+				],
+			});
+
+			await expect(pending).resolves.toBe('active');
+			expect(chatStore.messages.value).toEqual([]);
+			expect(chatStore.currentSessionId.value).toBe('active');
+			expect(window.localStorage.setItem).not.toHaveBeenCalledWith(
+				localStorageSessionIdKey,
+				'previous',
+			);
+		});
+
+		it('keeps the latest session when history requests finish in reverse order', async () => {
+			const first = Promise.withResolvers<LoadPreviousSessionResponse>();
+			vi.mocked(api.loadPreviousSession)
+				.mockReturnValueOnce(first.promise)
+				.mockResolvedValueOnce({ data: [] });
+			vi.mocked(window.localStorage.getItem).mockReturnValue('first');
+			const pending = chatStore.loadPreviousSession?.();
+
+			vi.mocked(window.localStorage.getItem).mockReturnValue('second');
+			await chatStore.loadPreviousSession?.();
+			first.resolve({ data: [] });
+			await pending;
+
+			expect(chatStore.currentSessionId.value).toBe('second');
+			expect(window.localStorage.setItem).toHaveBeenLastCalledWith(
+				localStorageSessionIdKey,
+				'second',
+			);
+		});
+
 		it('should create new session if no previous session exists', async () => {
 			(window.localStorage.getItem as ReturnType<typeof vi.fn>).mockReturnValueOnce(null);
 			vi.mocked(api.loadPreviousSession).mockResolvedValueOnce({ data: [] });
