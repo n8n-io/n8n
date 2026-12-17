@@ -1,4 +1,5 @@
 import { createTestingPinia } from '@pinia/testing';
+import userEvent from '@testing-library/user-event';
 
 import { createComponentRenderer } from '@/__tests__/render';
 import { findHostEventRenderer } from '@/features/ai/shared/agentsChat/interactionRegistry';
@@ -70,15 +71,28 @@ describe('assistant host event extensions', () => {
 describe('AssistantWebSources', () => {
 	const renderComponent = createComponentRenderer(AssistantWebSources);
 
-	it('shows web links at the end of the reply with a plain title or host name', () => {
+	it.each([1, 2])('shows %i links without a disclosure button', (count) => {
+		const sources = [{ url: 'https://example.org' }, { url: 'https://example.net' }];
+		const event = hostEvent('web-sources', { sources: sources.slice(0, count) });
+		const { getAllByRole, queryByRole } = renderComponent({ props: { event } });
+		expect(queryByRole('button')).not.toBeInTheDocument();
+		expect(getAllByRole('link')).toHaveLength(count);
+	});
+
+	it('shows the reference count and reveals links when expanded', async () => {
 		const event = hostEvent('web-sources', {
 			sources: [
 				{ url: 'https://example.org/docs', title: '<b>Docs</b>' },
 				{ url: 'http://example.net/help' },
+				{ url: 'https://example.com' },
 			],
 		});
 		expect(findHostEventRenderer(event, assistantHostEventExtensions)?.placement).toBe('end');
-		const { getByRole } = renderComponent({ props: { event } });
+		const { getByRole, findByRole } = renderComponent({ props: { event } });
+		const toggle = getByRole('button', { name: '3 references' });
+		expect(toggle).toHaveAttribute('aria-expanded', 'false');
+		await userEvent.click(toggle);
+		expect(await findByRole('link', { name: 'example.net' })).toBeVisible();
 		const link = getByRole('link', { name: '<b>Docs</b>' });
 		expect(link).toHaveAttribute('href', 'https://example.org/docs');
 		expect(link).toHaveAttribute('rel', 'noopener noreferrer');

@@ -1,4 +1,5 @@
 <script lang="ts" setup>
+import { N8nAiActivityStepGroup } from '@n8n/design-system';
 import { useI18n } from '@n8n/i18n';
 import { computed } from 'vue';
 
@@ -14,11 +15,23 @@ const sources = computed(() =>
 		label: title || new URL(url).hostname,
 	})),
 );
+const groupLabel = computed(() => {
+	const count = sources.value.length;
+	if (count <= 2) return undefined;
+	return i18n.baseText('instanceAi.activitySummary.references', {
+		adjustToNumber: count,
+		interpolate: { count: String(count) },
+	});
+});
 </script>
 
 <template>
-	<div v-if="sources.length" :class="$style.sources">
-		<strong>{{ i18n.baseText('agents.builder.skills.references.title') }}</strong>
+	<component
+		:is="groupLabel ? N8nAiActivityStepGroup : 'div'"
+		v-if="sources.length"
+		:class="$style.sources"
+		:label="groupLabel"
+	>
 		<a
 			v-for="source in sources"
 			:key="source.url"
@@ -28,15 +41,26 @@ const sources = computed(() =>
 		>
 			{{ source.label }}
 		</a>
-	</div>
+	</component>
 </template>
 
 <style module lang="scss">
 .sources {
-	display: grid;
-	gap: var(--spacing--4xs);
 	margin-top: var(--spacing--sm);
-	font-size: var(--font-size--sm);
-	overflow-wrap: anywhere;
+
+	a {
+		display: block;
+		width: fit-content;
+		margin-top: var(--spacing--4xs);
+		font-size: var(--font-size--xs);
+		overflow-wrap: anywhere;
+		color: var(--text-color--subtler);
+
+		&:hover,
+		&:focus-visible {
+			text-decoration: underline 1px;
+			text-underline-offset: 3px;
+		}
+	}
 }
 </style>
