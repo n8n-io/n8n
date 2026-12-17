@@ -429,6 +429,23 @@ describe('ExecutionRecorder', () => {
 			);
 		});
 
+		it('saves the provider body message under a workflow wrapper that copies its message', () => {
+			const recorder = new ExecutionRecorder();
+			const responseBody = JSON.stringify({
+				error: { message: 'Switch to using your own credential to continue.' },
+			});
+			const providerError = Object.assign(new Error('Bad Request'), { responseBody });
+
+			recorder.record({
+				type: 'error',
+				error: new OperationalError('Bad Request', { cause: providerError }),
+			});
+
+			expect(recorder.getMessageRecord().error).toBe(
+				'Switch to using your own credential to continue.',
+			);
+		});
+
 		it('saves the error message when the provider body message is not text', () => {
 			const recorder = new ExecutionRecorder();
 			const responseBody = JSON.stringify({
