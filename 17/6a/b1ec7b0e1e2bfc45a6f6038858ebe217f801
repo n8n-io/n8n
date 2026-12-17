@@ -1,0 +1,42 @@
+docs/generated/postgres-schema/README.md
+  h_23d60aac2fe72e 48,1014
+docs/generated/postgres-schema/public.agent_execution_threads.md
+  h_23d60aac2fe72e 199
+docs/generated/postgres-schema/public.agent_wakeup_timer.md
+  h_23d60aac2fe72e 13,27,34,64
+docs/generated/sqlite-schema/README.md
+  h_23d60aac2fe72e 47,995
+docs/generated/sqlite-schema/agent_execution_threads.md
+  h_23d60aac2fe72e 198
+docs/generated/sqlite-schema/agent_wakeup_timer.md
+  h_23d60aac2fe72e 9,24,38,65
+packages/@n8n/api-types/src/agents/types.ts
+  h_23d60aac2fe72e 859-860,865
+packages/@n8n/db/src/migrations/common/1797343200000-CreateAgentWakeupTimerTable.ts
+  h_23d60aac2fe72e 6,32-36
+packages/cli/src/modules/agents/agent-execution.service.ts
+  h_23d60aac2fe72e 1182
+packages/cli/src/modules/agents/entities/agent-wakeup-timer.entity.ts
+  h_23d60aac2fe72e 15,69-76
+packages/cli/src/modules/agents/repositories/agent-wakeup-timer.repository.ts
+  h_23d60aac2fe72e 5,23,49
+packages/cli/src/modules/agents/scheduling/__tests__/agent-wakeup-timer.service.test.ts
+  h_23d60aac2fe72e 7,48,63,103-104,126,271,273,290-295,358-390,427-430
+packages/cli/src/modules/agents/scheduling/__tests__/wakeup-timer-tools.test.ts
+  h_23d60aac2fe72e 97,117,127,132-169
+packages/cli/src/modules/agents/scheduling/agent-wakeup-timer.service.ts
+  h_23d60aac2fe72e 7,19,46,60,65-70,72,74-82,92-95,112,162,189,208,218,221-222,235-239,254-255,320-331,334-337,339,382-384,402-410,414,416,429-447,477,490-491,498,512,529,548,553,557,567,580
+packages/cli/src/modules/agents/scheduling/wakeup-timer-tools.ts
+  h_23d60aac2fe72e 38-44,66,69,97,155,162
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "176ab1ec7b0e1e2bfc45a6f6038858ebe217f801",
+  "prompts": {},
+  "humans": {
+    "h_23d60aac2fe72e": {
+      "author": "Michael Drury <michael.drury@n8n.io>"
+    }
+  }
+}

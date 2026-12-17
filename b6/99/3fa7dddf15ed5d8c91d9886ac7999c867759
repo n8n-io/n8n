@@ -1,0 +1,29 @@
+packages/quality/testing/playwright/tests/e2e/inbound-auth/fixtures.ts
+  s_1f69244fdaddd0::t_2ac19647adf2ea 26
+packages/quality/testing/playwright/tests/e2e/service-accounts/fixtures.ts
+  s_1f69244fdaddd0::t_2ac19647adf2ea 177
+  s_1f69244fdaddd0::t_0a8bed451de509 7-12,19,84,100-104,110-124,146-151,161
+packages/quality/testing/playwright/tests/e2e/service-accounts/service-account-surfaces.spec.ts
+  s_1f69244fdaddd0::t_2ac19647adf2ea 5,7,29-33,35-39
+  s_1f69244fdaddd0::t_c56fa0e689c837 3,42-44,46,77-78,93-94,104-105,250,258
+packages/quality/testing/playwright/fixtures/capabilities.ts
+  s_1f69244fdaddd0::t_59d64aed7efd33 57
+packages/quality/testing/playwright/services/service-account-api-helper.ts
+  s_1f69244fdaddd0::t_2391394328b128 14-15,17
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "b6993fa7dddf15ed5d8c91d9886ac7999c867759",
+  "prompts": {},
+  "sessions": {
+    "s_1f69244fdaddd0": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "91ed4983-2691-4680-a55c-bfe5680ff70f",
+        "model": "claude-fable-5-2"
+      },
+      "human_author": null
+    }
+  }
+}

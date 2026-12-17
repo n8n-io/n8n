@@ -1,0 +1,43 @@
+packages/nodes-base/nodes/N8n/v2/N8nV2.node.ts
+  s_2162df85ea7748::t_415043c26896b6 12,18
+  s_2162df85ea7748::t_88745ab4211bb3 16-17,19-25,56
+packages/cli/src/public-api/v1/handlers/executions/spec/paths/stopManyExecutions.generated.yml
+  ai_agent 40,45
+packages/nodes-base/nodes/N8n/v2/generated/credential.generated.ts
+  ai_agent 40-91,102-144,147,326-493,511-699
+packages/nodes-base/nodes/N8n/test/v2/node/execution.test.ts
+  s_2162df85ea7748::t_88745ab4211bb3 81-102,125-151
+  s_2162df85ea7748::t_4db39fe75c2285 103-124
+packages/@n8n/api-types/src/dto/executions/stop-many-executions-public.dto.ts
+  s_2162df85ea7748::t_88745ab4211bb3 39,43
+packages/cli/src/public-api/v1/handlers/credentials/spec/paths/transferCredential.generated.yml
+  ai_agent 4,26
+packages/@n8n/api-types/src/dto/credentials/credential-public.dto.ts
+  s_2162df85ea7748::t_88745ab4211bb3 133,140
+packages/cli/src/public-api/v1/controllers/credentials.public.controller.ts
+  s_2162df85ea7748::t_88745ab4211bb3 467
+packages/nodes-base/nodes/N8n/v2/ArrayPayloads.ts
+  s_2162df85ea7748::t_415043c26896b6 1-18
+packages/nodes-base/nodes/N8n/v2/generated/execution.generated.ts
+  ai_agent 29-38,70-113,502-843
+packages/nodes-base/nodes/N8n/v2/overrides.ts
+  s_2162df85ea7748::t_88745ab4211bb3 74-75,119-125
+packages/cli/src/public-api/v1/handlers/credentials/spec/paths/updateCredential.generated.yml
+  ai_agent 57
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.5.2",
+  "base_commit_sha": "f8cedd2c0e7e47339b5d24f09f0e59207324adb8",
+  "prompts": {},
+  "sessions": {
+    "s_2162df85ea7748": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "1136bc48-e874-4f6f-b0ac-91c4668d4046",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Dmitrii Kulikov <dmitrii.kulikov@n8n.io>"
+    }
+  }
+}

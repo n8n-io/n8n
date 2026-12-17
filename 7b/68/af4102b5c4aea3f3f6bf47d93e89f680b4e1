@@ -1,0 +1,14 @@
+packages/frontend/editor-ui/src/features/ai/shared/agentsChat/__tests__/turnParts.test.ts
+  h_f8b427917eda26 105-136
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "7b68af4102b5c4aea3f3f6bf47d93e89f680b4e1",
+  "prompts": {},
+  "humans": {
+    "h_f8b427917eda26": {
+      "author": "heymynameisrob <robhough180@gmail.com>"
+    }
+  }
+}
