@@ -1,0 +1,19 @@
+packages/cli/src/modules/agents/simulation/__tests__/ts-ai-gym.test.ts
+  s_fcc2f1042c31f2::t_0eded1e58ffff4 1-84
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "4c07e0e76f1c458255a3e44ec48888c1b955ac26",
+  "prompts": {},
+  "sessions": {
+    "s_fcc2f1042c31f2": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "65c37069-4b88-4ccf-9a7c-a37c2380d8be",
+        "model": "unknown"
+      },
+      "human_author": "Thiago Pacheco <hi@sudoish.com>"
+    }
+  }
+}
