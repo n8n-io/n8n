@@ -12,17 +12,25 @@ import { AiPreferenceRequestDto } from './ai-preference-request.dto';
 
 const { content } = AiPreferenceRequestDto.schema.shape;
 
-function stripNullIds(body: unknown): unknown {
-	if (!isRecord(body)) {
-		return body;
-	}
+const aiPreferenceIdKeys = ['userId', 'projectId'] as const;
+type AiPreferenceIdKey = (typeof aiPreferenceIdKeys)[number];
 
-	const nullableKeyIds = ['userId', 'projectId'];
+const isAiPreferenceIdKey = (key: string): key is AiPreferenceIdKey =>
+	aiPreferenceIdKeys.includes(key as AiPreferenceIdKey);
 
-	const filteredEntries = Object.entries(body).filter(
-		([key, value]) => !(nullableKeyIds.includes(key) && value === null),
-	);
-	return Object.fromEntries(filteredEntries);
+function stripNullIds(requiredIdByScope: Partial<Record<string, AiPreferenceIdKey>>) {
+	return (body: unknown): unknown => {
+		if (!isRecord(body)) {
+			return body;
+		}
+
+		const requiredId = typeof body.scope === 'string' ? requiredIdByScope[body.scope] : undefined;
+
+		const filteredEntries = Object.entries(body).filter(
+			([key, value]) => !(isAiPreferenceIdKey(key) && key !== requiredId && value === null),
+		);
+		return Object.fromEntries(filteredEntries);
+	};
 }
 
 const userAiPreferenceFields = {
@@ -70,7 +78,7 @@ const instanceAiPreferenceBody = z
 	.openapi('InstanceAiPreference', { description: 'A preference for all users of the instance.' });
 
 const createAiPreferencePublicSchema = z.preprocess(
-	stripNullIds,
+	stripNullIds({ project: 'projectId' }),
 	z.discriminatedUnion('scope', [
 		createUserAiPreferenceBody,
 		projectAiPreferenceBody,
@@ -79,7 +87,7 @@ const createAiPreferencePublicSchema = z.preprocess(
 );
 
 const updateAiPreferencePublicSchema = z.preprocess(
-	stripNullIds,
+	stripNullIds({ user: 'userId', project: 'projectId' }),
 	z.discriminatedUnion('scope', [
 		updateUserAiPreferenceBody,
 		projectAiPreferenceBody,
