@@ -272,3 +272,46 @@ export interface QualityCheckSchedule {
 	lastError: string | null;
 	lastComparisonId: string | null;
 }
+
+// ---------------------------------------------------------------------------
+// Quality decisions
+// ---------------------------------------------------------------------------
+
+/** A model that a user published from a comparison, or a publish that a later publish undid. */
+export interface PublishDecision {
+	modelKey: string;
+	decision: 'published' | 'undone';
+	/** `null` when the user is gone. */
+	userId: string | null;
+	userName: string;
+	/** ISO time of the decision. */
+	at: string;
+	comparisonId: string;
+}
+
+/** A candidate that a user dismissed for one baseline. */
+export interface ModelDismissal {
+	baselineKey: string;
+	modelKey: string;
+	userId: string | null;
+	/** `null` when the user is gone. */
+	userName: string | null;
+	/** ISO time of the dismissal. */
+	at: string;
+	comparisonId: string;
+}
+
+export interface QualityDecisions {
+	published: PublishDecision[];
+	dismissals: ModelDismissal[];
+}
+
+export class DismissModelDto extends Z.class({
+	comparisonId: z.string().uuid(),
+	modelKey: z.string().min(1).max(512),
+}) {}
+
+export class UndoModelDismissalDto extends Z.class({
+	baselineKey: z.string().min(1).max(512),
+	modelKey: z.string().min(1).max(512),
+}) {}

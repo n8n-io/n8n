@@ -1139,6 +1139,8 @@ export {
 	MODEL_COMPARISON_MIN_REPEATS,
 	StartModelComparisonDto,
 	ReplayModelComparisonDto,
+	DismissModelDto,
+	UndoModelDismissalDto,
 	modelComparisonStatusSchema,
 	modelComparisonTriggerSchema,
 	qualityCheckCadenceSchema,
@@ -1167,6 +1169,9 @@ export type {
 	QualityCheckCadence,
 	QualityCheckOutcome,
 	QualityCheckSchedule,
+	PublishDecision,
+	ModelDismissal,
+	QualityDecisions,
 } from './schemas/agent-model-comparison.schema';
 
 export {
