@@ -99,8 +99,8 @@ export class TaskBrokerServer {
 
 		this.configureRoutes();
 
-		if (!inTest) {
-			await this.setupErrorHandlers();
+		if (!inTest && this.globalConfig.sentry.backendDsn) {
+			await setupSentryExpressErrorHandler(this.app);
 		}
 	}
 
@@ -160,12 +160,6 @@ export class TaskBrokerServer {
 		this.server.on('upgrade', this.handleUpgradeRequest);
 
 		this.taskBrokerWsServer.start();
-	}
-
-	private async setupErrorHandlers() {
-		if (this.globalConfig.sentry.backendDsn) {
-			await setupSentryExpressErrorHandler(this.app);
-		}
 	}
 
 	private setupCommonMiddlewares() {

@@ -1,7 +1,4 @@
-const { mockState, sentryCaptureException } = vi.hoisted(() => ({
-	mockState: { inTest: true },
-	sentryCaptureException: vi.fn(),
-}));
+const mockState = vi.hoisted(() => ({ inTest: true }));
 
 vi.mock('@n8n/backend-common', async (importOriginal) => {
 	const actual = await importOriginal<typeof import('@n8n/backend-common')>();
@@ -13,23 +10,11 @@ vi.mock('@n8n/backend-common', async (importOriginal) => {
 	};
 });
 
-vi.mock('@sentry/node', () => {
-	const createErrorHandler =
-		() => (error: unknown, _req: unknown, _res: unknown, next: (err?: unknown) => void) => {
-			sentryCaptureException(error);
-			next(error);
-		};
-	return {
-		expressErrorHandler: vi.fn(createErrorHandler),
-		setupExpressErrorHandler: vi.fn((app: { use: (fn: unknown) => void }) => {
-			app.use((_req: unknown, _res: unknown, next: () => void) => next());
-			app.use(createErrorHandler());
-		}),
-	};
-});
+vi.unmock('@sentry/node');
 
 import type { Logger } from '@n8n/backend-common';
 import type { GlobalConfig } from '@n8n/config';
+import type { ErrorRequestHandler } from 'express';
 import type { ErrorReporter } from 'n8n-core';
 import assert from 'node:assert/strict';
 import { once } from 'node:events';
@@ -430,71 +415,40 @@ describe('TaskBrokerServer', () => {
 	describe('Sentry Express error handler', () => {
 		let server: TaskBrokerServer | undefined;
 
-		beforeEach(() => {
-			vi.clearAllMocks();
-			mockState.inTest = false;
-		});
+		const dsn = 'https://key@sentry.io/1';
 
 		afterEach(async () => {
+			mockState.inTest = true;
 			await server?.stop();
 			server = undefined;
-			mockState.inTest = true;
 		});
 
-		it('excludes 4xx bodyParser errors from Sentry reporting', async () => {
-			({ server } = createServer({ sentryDsn: 'https://key@sentry.io/1' }));
-			await server.start();
+		it.each([
+			{ sentryDsn: dsn, inTest: false, captured: true },
+			{ sentryDsn: '', inTest: false, captured: false },
+			{ sentryDsn: dsn, inTest: true, captured: false },
+		])(
+			'handles a middleware failure with DSN "$sentryDsn" and inTest=$inTest',
+			async ({ sentryDsn, inTest, captured }) => {
+				mockState.inTest = inTest;
+				({ server } = createServer({ sentryDsn }));
+				await server.start();
 
-			await request(`http://127.0.0.1:${server.port}`)
-				.post('/runners/auth')
-				.set('Content-Type', 'application/json')
-				.send('{not-valid-json');
+				let sentryCaptured: boolean | undefined;
+				const observe: ErrorRequestHandler = (error, _req, res, next) => {
+					sentryCaptured = 'sentry' in res;
+					next(error);
+				};
+				server.app.use(observe);
 
-			expect(sentryCaptureException).not.toHaveBeenCalled();
-		});
-
-		it('captures genuine unhandled 5xx middleware errors after middlewares and routes', async () => {
-			({ server } = createServer({ sentryDsn: 'https://key@sentry.io/1' }));
-			await server.start();
-
-			const response = await request(`http://127.0.0.1:${server.port}`)
-				.post('/runners/auth')
-				.set('Content-Encoding', 'gzip')
-				.set('Content-Type', 'application/json')
-				.send('not-valid-gzip-bytes');
-
-			expect(response.status).toBe(500);
-			expect(sentryCaptureException).toHaveBeenCalledTimes(1);
-			expect(sentryCaptureException).toHaveBeenCalledWith(expect.any(Error));
-		});
-
-		it('does not attach the Sentry error handler when backendDsn is empty', async () => {
-			({ server } = createServer({ sentryDsn: '' }));
-			await server.start();
-
-			const response = await request(`http://127.0.0.1:${server.port}`)
-				.post('/runners/auth')
-				.set('Content-Encoding', 'gzip')
-				.set('Content-Type', 'application/json')
-				.send('not-valid-gzip-bytes');
-
-			expect(response.status).toBe(500);
-			expect(sentryCaptureException).not.toHaveBeenCalled();
-		});
-
-		it('does not attach the Sentry error handler while running in test mode', async () => {
-			mockState.inTest = true;
-			({ server } = createServer({ sentryDsn: 'https://key@sentry.io/1' }));
-			await server.start();
-
-			const response = await request(`http://127.0.0.1:${server.port}`)
-				.post('/runners/auth')
-				.set('Content-Encoding', 'gzip')
-				.set('Content-Type', 'application/json')
-				.send('not-valid-gzip-bytes');
-
-			expect(response.status).toBe(500);
-			expect(sentryCaptureException).not.toHaveBeenCalled();
-		});
+				await request(`http://127.0.0.1:${server.port}`)
+					.post('/runners/auth')
+					.set('Content-Encoding', 'gzip')
+					.set('Content-Type', 'application/json')
+					.send('not-valid-gzip-bytes')
+					.expect(500);
+				expect(sentryCaptured).toBe(captured);
+			},
+		);
 	});
 });

@@ -54,9 +54,32 @@ function isPositiveStatusCode(value: unknown): boolean {
 	return Number.isFinite(code) && code > 0;
 }
 
-function isTlsOrProtocolErrorCode(value: unknown): boolean {
-	// Stryker disable next-line ConditionalExpression: TypeScript type guard narrowing unknown to string before RegExp.test
-	return typeof value === 'string' && TLS_OR_PROTOCOL_ERROR_CODE_RE.test(value);
+function isExpectedRequestError(error: unknown): boolean {
+	return (
+		error instanceof UserError ||
+		error instanceof AuthError ||
+		isHttpRequestError(error) ||
+		httpStatusFromError(error) !== undefined ||
+		(isRecord(error) &&
+			typeof error.code === 'string' &&
+			TLS_OR_PROTOCOL_ERROR_CODE_RE.test(error.code))
+	);
+}
+
+function isExpectedCredentialTestError(error: unknown): boolean {
+	// The transport and DNS guards already follow causes.
+	if (isExpectedRequestError(error) || isTransportFailure(error) || isDnsFailure(error)) {
+		return true;
+	}
+	// Stryker disable next-line ConditionalExpression: Non-null primitives also fall through without a routing status.
+	if (!isRecord(error)) return false;
+
+	const { cause, context, httpCode } = error;
+	return (
+		isExpectedRequestError(cause) ||
+		isPositiveStatusCode(httpCode) ||
+		(isRecord(context) && isRecord(context.data) && isPositiveStatusCode(context.data.status))
+	);
 }
 
 /** Auth-probe green verdict: states what a 2xx proves without claiming the
@@ -402,50 +425,6 @@ export class CredentialsTester {
 	}
 
 	/**
-	 * Expected user credential test failures — upstream HTTP error responses,
-	 * network/DNS/TLS errors, and auth/user errors — should not be reported to
-	 * Sentry. Only unexpected internal errors are reported.
-	 */
-	private isExpectedCredentialTestError(error: unknown): boolean {
-		if (
-			error instanceof UserError ||
-			error instanceof AuthError ||
-			isHttpRequestError(error) ||
-			isTransportFailure(error) ||
-			isDnsFailure(error) ||
-			httpStatusFromError(error) !== undefined
-		) {
-			return true;
-		}
-		// Stryker disable next-line ConditionalExpression,BlockStatement: TypeScript type guard narrowing unknown to Record before property reads; non-nullish primitives fall through to return false
-		if (!isRecord(error)) {
-			return false;
-		}
-
-		if (
-			isPositiveStatusCode(error.httpCode) ||
-			(isRecord(error.context) &&
-				isRecord(error.context.data) &&
-				isPositiveStatusCode(error.context.data.status)) ||
-			isTlsOrProtocolErrorCode(error.code)
-		) {
-			return true;
-		}
-
-		const { cause } = error;
-		if (
-			cause instanceof UserError ||
-			cause instanceof AuthError ||
-			isHttpRequestError(cause) ||
-			httpStatusFromError(cause) !== undefined
-		) {
-			return true;
-		}
-
-		return isRecord(cause) && isTlsOrProtocolErrorCode(cause.code);
-	}
-
-	/**
 	 * Execute a request-based credential test through the declarative routing
 	 * engine. The `authProbe` verdict treats 401/403 as rejection, 2xx as
 	 * success, and everything else (wrong test URL, unreachable service) as
@@ -620,7 +599,7 @@ export class CredentialsTester {
 			await workflow.expression.acquireIsolate();
 			response = await routingNode.runNode();
 		} catch (error) {
-			if (!this.isExpectedCredentialTestError(error)) {
+			if (!isExpectedCredentialTestError(error)) {
 				this.errorReporter.error(error);
 			}
 			if (verdict === 'authProbe') {

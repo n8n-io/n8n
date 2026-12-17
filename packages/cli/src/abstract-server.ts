@@ -153,10 +153,6 @@ export abstract class AbstractServer {
 		this.app.use(Container.get(PublicHttpService).router);
 	}
 
-	private async setupErrorHandlers() {
-		await setupSentryExpressErrorHandler(this.app);
-	}
-
 	private setupCommonMiddlewares() {
 		// Compress the response data
 		this.app.use(compression());
@@ -405,7 +401,7 @@ export abstract class AbstractServer {
 		await this.configure();
 
 		if (!inTest) {
-			await this.setupErrorHandlers();
+			await setupSentryExpressErrorHandler(this.app);
 
 			this.logger.info(`Version: ${N8N_VERSION}`);
 

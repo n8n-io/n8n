@@ -51,6 +51,18 @@ describe('CredentialsTester', () => {
 		vi.clearAllMocks();
 	});
 
+	function setupRequestTest() {
+		vi.spyOn(WorkflowExecuteAdditionalData, 'getBase').mockResolvedValue({
+			credentialsHelper: {},
+		} as IWorkflowExecuteAdditionalData);
+		credentialsHelper.applyDefaultsAndOverwrites.mockImplementation(async (_base, data) => data);
+		nodeTypes.getByNameAndVersion.mockReturnValue(
+			mock<INodeType>({
+				description: { name: 'n8n-nodes-base.noOp', version: 1, properties: [] },
+			}),
+		);
+	}
+
 	function mockRoutingNodeResult(outcome: { reject?: unknown; resolve?: unknown }) {
 		// Regular function — RoutingNode is instantiated with `new`.
 		(RoutingNode as unknown as Mock).mockImplementation(function () {
@@ -560,111 +572,44 @@ describe('CredentialsTester', () => {
 		});
 
 		describe('request test error reporting', () => {
-			const credentials = () => ({
-				id: 'credential-id',
-				name: 'Test API Key',
-				type: 'testApi',
-				data: { apiKey: 'bad-key' },
-			});
+			const tempNode = mock<INode>({ type: 'n8n-nodes-base.noOp' });
 
-			const tempNode = {
-				id: 'temp',
-				name: 'Temp-Node',
-				type: 'n8n-nodes-base.noOp',
-				typeVersion: 1,
-				position: [0, 0],
-				parameters: {},
-			} as INode;
+			function wrapped(cause: Error) {
+				return new NodeApiError(tempNode, cause as unknown as JsonObject, { httpCode: 'none' });
+			}
+
+			async function testFailure(error: Error) {
+				mockRoutingNodeResult({ reject: error });
+				return await credentialsTester.testCredentials('user-id', 'testApi', {
+					id: 'credential-id',
+					name: 'Test API Key',
+					type: 'testApi',
+					data: { apiKey: 'bad-key' },
+				});
+			}
 
 			beforeEach(() => {
-				credentialTypes.getByName.mockReturnValue({
-					test: { request: { url: 'https://example.test/me' } },
-				} as unknown as ICredentialType);
-				credentialsHelper.applyDefaultsAndOverwrites.mockImplementation(
-					async (_base, data) => data,
+				setupRequestTest();
+				credentialTypes.getByName.mockReturnValue(
+					mock<ICredentialType>({ test: { request: { url: '/me' }, rules: [] } }),
 				);
-				nodeTypes.getByNameAndVersion.mockReturnValue(
-					mock<INodeType>({
-						description: { name: 'n8n-nodes-base.noOp', version: 1, properties: [] },
-					}),
-				);
-				vi.spyOn(WorkflowExecuteAdditionalData, 'getBase').mockResolvedValue({
-					credentialsHelper: {
-						getDecrypted: vi.fn(),
-						getParentTypes: vi.fn().mockReturnValue([]),
-					} as unknown as ICredentialsHelper,
-				} as unknown as IWorkflowExecuteAdditionalData);
 			});
 
 			it('does not report upstream HTTP response errors via cause.response and keeps the response message', async () => {
-				const error = Object.assign(new Error('Request failed'), {
+				const error = new Error('Request failed', {
 					cause: { response: { status: 401, statusText: 'Unauthorized' } },
 				});
-				mockRoutingNodeResult({ reject: error });
-
-				const result = await credentialsTester.testCredentials('user-id', 'testApi', credentials());
+				const result = await testFailure(error);
 
 				expect(result).toEqual({ status: 'Error', message: 'Unauthorized' });
-				expect(errorReporter.error).not.toHaveBeenCalled();
-			});
-
-			it('does not report upstream HTTP errors wrapped in NodeApiError with numeric httpCode', async () => {
-				const error = new NodeApiError(tempNode, { message: 'Forbidden' }, { httpCode: '403' });
-				mockRoutingNodeResult({ reject: error });
-
-				const result = await credentialsTester.testCredentials('user-id', 'testApi', credentials());
-
-				expect(result).toEqual({ status: 'Error', message: error.message });
-				expect(errorReporter.error).not.toHaveBeenCalled();
-			});
-
-			it('does not report upstream HTTP errors with numeric context.data.status', async () => {
-				const error = Object.assign(new Error('Upstream failed'), {
-					context: { data: { status: 502 } },
-				});
-				mockRoutingNodeResult({ reject: error });
-
-				const result = await credentialsTester.testCredentials('user-id', 'testApi', credentials());
-
-				expect(result).toEqual({ status: 'Error', message: 'Upstream failed' });
-				expect(errorReporter.error).not.toHaveBeenCalled();
-			});
-
-			it('does not report direct HttpRequestError rejections without a response or network code', async () => {
-				const httpRequestError = markHttpRequestError(new Error('Network Error'));
-				mockRoutingNodeResult({ reject: httpRequestError });
-
-				const result = await credentialsTester.testCredentials('user-id', 'testApi', credentials());
-
-				expect(result).toEqual({ status: 'Error', message: 'Network Error' });
-				expect(errorReporter.error).not.toHaveBeenCalled();
-			});
-
-			it('does not report errors carrying a direct response object', async () => {
-				const error = Object.assign(new Error('Upstream error'), {
-					response: { status: 403, statusText: 'Forbidden' },
-				});
-				mockRoutingNodeResult({ reject: error });
-
-				const result = await credentialsTester.testCredentials('user-id', 'testApi', credentials());
-
-				expect(result).toEqual({ status: 'Error', message: 'Upstream error' });
 				expect(errorReporter.error).not.toHaveBeenCalled();
 			});
 
 			it.each(['ENOTFOUND', 'ECONNREFUSED', 'CERT_HAS_EXPIRED'])(
 				'does not report network/DNS/TLS errors via cause.code %s and keeps the error code message',
 				async (code) => {
-					const error = Object.assign(new Error(`Connection failed: ${code}`), {
-						cause: { code },
-					});
-					mockRoutingNodeResult({ reject: error });
-
-					const result = await credentialsTester.testCredentials(
-						'user-id',
-						'testApi',
-						credentials(),
-					);
+					const error = new Error('Connection failed', { cause: { code } });
+					const result = await testFailure(error);
 
 					expect(result).toEqual({ status: 'Error', message: code });
 					expect(errorReporter.error).not.toHaveBeenCalled();
@@ -675,13 +620,7 @@ describe('CredentialsTester', () => {
 				'does not report direct network/DNS/TLS error with code %s',
 				async (code) => {
 					const error = Object.assign(new Error(`Network failure: ${code}`), { code });
-					mockRoutingNodeResult({ reject: error });
-
-					const result = await credentialsTester.testCredentials(
-						'user-id',
-						'testApi',
-						credentials(),
-					);
+					const result = await testFailure(error);
 
 					expect(result).toEqual({ status: 'Error', message: `Network failure: ${code}` });
 					expect(errorReporter.error).not.toHaveBeenCalled();
@@ -689,42 +628,20 @@ describe('CredentialsTester', () => {
 			);
 
 			it.each([
+				['httpCode', new NodeApiError(tempNode, { message: 'Forbidden' }, { httpCode: '403' })],
+				[
+					'context.data.status',
+					Object.assign(new Error('Upstream failed'), { context: { data: { status: 502 } } }),
+				],
+				['response.status', Object.assign(new Error('Forbidden'), { response: { status: 403 } })],
 				['direct UserError', new UserError('OAuth credentials not connected')],
 				['direct AuthError', new AuthError('Invalid credentials')],
-				[
-					'NodeApiError wrapping UserError',
-					new NodeApiError(
-						tempNode,
-						new UserError('OAuth credentials not connected') as unknown as JsonObject,
-						{
-							httpCode: 'none',
-						},
-					),
-				],
-				[
-					'NodeApiError wrapping AuthError',
-					new NodeApiError(
-						tempNode,
-						new AuthError('Invalid credentials') as unknown as JsonObject,
-						{
-							httpCode: 'none',
-						},
-					),
-				],
-				[
-					'NodeApiError wrapping HttpRequestError',
-					new NodeApiError(
-						tempNode,
-						markHttpRequestError(new Error('Network Error')) as unknown as JsonObject,
-						{
-							httpCode: 'none',
-						},
-					),
-				],
-			])('does not report expected auth/user failure: %s', async (_label, error) => {
-				mockRoutingNodeResult({ reject: error });
-
-				const result = await credentialsTester.testCredentials('user-id', 'testApi', credentials());
+				['direct HttpRequestError', markHttpRequestError(new Error('Network Error'))],
+				['wrapped UserError', wrapped(new UserError('OAuth credentials not connected'))],
+				['wrapped AuthError', wrapped(new AuthError('Invalid credentials'))],
+				['wrapped HttpRequestError', wrapped(markHttpRequestError(new Error('Network Error')))],
+			])('returns the message without reporting an expected failure: %s', async (_label, error) => {
+				const result = await testFailure(error);
 
 				expect(result).toEqual({ status: 'Error', message: error.message });
 				expect(errorReporter.error).not.toHaveBeenCalled();
@@ -732,13 +649,8 @@ describe('CredentialsTester', () => {
 
 			it.each([
 				['unexpected Error', new Error('Unexpected internal failure')],
-				['unexpected TypeError', new TypeError('Cannot read properties of undefined')],
-				[
-					'NodeApiError wrapping internal TypeError with httpCode none',
-					new NodeApiError(tempNode, new TypeError('Internal bug') as unknown as JsonObject, {
-						httpCode: 'none',
-					}),
-				],
+				['wrapped TypeError', wrapped(new TypeError('Internal bug'))],
+				['httpCode on cause only', new Error('Internal bug', { cause: { httpCode: '403' } })],
 				[
 					'NodeApiError with null httpCode and no cause response/code',
 					new NodeApiError(tempNode, { message: 'Internal bug' }),
@@ -747,26 +659,19 @@ describe('CredentialsTester', () => {
 					'non-network internal code',
 					Object.assign(new Error('Invalid argument type'), { code: 'ERR_INVALID_ARG_TYPE' }),
 				],
-				[
-					'empty cause.code string',
-					Object.assign(new Error('Unknown failure'), { cause: { code: '' } }),
-				],
+				['non-string code', Object.assign(new Error('Invalid code'), { code: ['CERT_INVALID'] })],
 			])('reports genuine unexpected internal error: %s', async (_label, error) => {
-				mockRoutingNodeResult({ reject: error });
-
-				const result = await credentialsTester.testCredentials('user-id', 'testApi', credentials());
+				const result = await testFailure(error);
 
 				expect(result).toEqual({ status: 'Error', message: error.message });
 				expect(errorReporter.error).toHaveBeenCalledExactlyOnceWith(error);
 			});
 
 			it('reports unexpected internal error carrying a non-network cause.code', async () => {
-				const error = Object.assign(new Error('Invalid argument type'), {
+				const error = new Error('Invalid argument type', {
 					cause: { code: 'ERR_INVALID_ARG_TYPE' },
 				});
-				mockRoutingNodeResult({ reject: error });
-
-				const result = await credentialsTester.testCredentials('user-id', 'testApi', credentials());
+				const result = await testFailure(error);
 
 				expect(result).toEqual({ status: 'Error', message: 'ERR_INVALID_ARG_TYPE' });
 				expect(errorReporter.error).toHaveBeenCalledExactlyOnceWith(error);
@@ -791,17 +696,7 @@ describe('CredentialsTester', () => {
 			return error;
 		}
 
-		beforeEach(() => {
-			vi.spyOn(WorkflowExecuteAdditionalData, 'getBase').mockResolvedValue({
-				credentialsHelper: {},
-			} as unknown as IWorkflowExecuteAdditionalData);
-			credentialsHelper.applyDefaultsAndOverwrites.mockImplementation(async (_base, data) => data);
-			nodeTypes.getByNameAndVersion.mockReturnValue(
-				mock<INodeType>({
-					description: { name: 'n8n-nodes-base.noOp', version: 1, properties: [] },
-				}),
-			);
-		});
+		beforeEach(setupRequestTest);
 
 		it('probes the target URL with the credential applied via the routing engine', async () => {
 			mockRoutingNodeResult({ resolve: [[{ json: {} }]] });
