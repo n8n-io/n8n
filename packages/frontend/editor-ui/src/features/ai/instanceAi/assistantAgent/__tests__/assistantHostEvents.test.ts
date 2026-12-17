@@ -6,6 +6,7 @@ import type { AgentsChatHostEvent } from '@/features/ai/shared/agentsChat/types'
 
 import AssistantInstanceContextHostEvent from '../AssistantInstanceContextHostEvent.vue';
 import AssistantStatusHostEvent from '../AssistantStatusHostEvent.vue';
+import AssistantWebSources from '@/features/ai/instanceAi/assistantAgent/AssistantWebSources.vue';
 import {
 	assistantHostEventExtensions,
 	assistantInstanceContextExtension,
@@ -64,6 +65,36 @@ describe('assistant host event extensions', () => {
 			);
 		}
 	});
+});
+
+describe('AssistantWebSources', () => {
+	const renderComponent = createComponentRenderer(AssistantWebSources);
+
+	it('shows web links at the end of the reply with a plain title or host name', () => {
+		const event = hostEvent('web-sources', {
+			sources: [
+				{ url: 'https://example.org/docs', title: '<b>Docs</b>' },
+				{ url: 'http://example.net/help' },
+			],
+		});
+		expect(findHostEventRenderer(event, assistantHostEventExtensions)?.placement).toBe('end');
+		const { getByRole } = renderComponent({ props: { event } });
+		const link = getByRole('link', { name: '<b>Docs</b>' });
+		expect(link).toHaveAttribute('href', 'https://example.org/docs');
+		expect(link).toHaveAttribute('rel', 'noopener noreferrer');
+		expect(getByRole('link', { name: 'example.net' })).toHaveAttribute(
+			'href',
+			'http://example.net/help',
+		);
+	});
+
+	it.each(['file:///docs', '/docs', 'https://user@example.org', null])(
+		'ignores an invalid stored source: %s',
+		(url) => {
+			const event = hostEvent('web-sources', { sources: [{ url }] });
+			expect(findHostEventRenderer(event, assistantHostEventExtensions)).toBeUndefined();
+		},
+	);
 });
 
 describe('AssistantInstanceContextHostEvent', () => {

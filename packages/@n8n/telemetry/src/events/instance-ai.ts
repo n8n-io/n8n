@@ -41,11 +41,11 @@ const setupSnapshotProps = {
 	sandbox_source: z.enum(['ui', 'env', 'none']),
 	sandbox_type: z.enum(['n8n-sandbox', 'daytona']).nullable(),
 	web_search_source: z
-		.enum(['ui', 'env', 'disabled', 'none'])
+		.enum(['ui', 'env', 'disabled', 'none', 'native'])
 		.describe(
-			"'disabled' means the admin explicitly turned web search off, which counts as decided",
+			"'native' uses the model provider. 'disabled' means the admin turned web search off, which counts as decided",
 		),
-	web_search_provider: z.enum(['brave', 'searxng']).nullable(),
+	web_search_provider: z.enum(['brave', 'searxng', 'native']).nullable(),
 };
 
 /** Shared by the events that fire when the user leaves with an active run. */
@@ -877,9 +877,9 @@ export const INSTANCE_AI_TELEMETRY = defineTelemetryEvents({
 		description:
 			'An admin saved an n8n Assistant web search connection (PUT /assistant/settings), covering the first connect, later changes, and same-provider key rotations: first connects are rows where previous_provider is absent. Explicitly disabling web search does not emit this; that decision is visible as web_search_source "disabled" on the snapshot events.',
 		properties: z.object({
-			provider: z.enum(['brave', 'searxng']),
+			provider: z.enum(['brave', 'searxng', 'native']),
 			previous_provider: z
-				.enum(['brave', 'searxng'])
+				.enum(['brave', 'searxng', 'native'])
 				.optional()
 				.describe(
 					'Absent when nothing was configured before — an absent value marks a first connect',

@@ -5,10 +5,11 @@ import type {
 	InstanceAiWebSearchSource,
 } from '@n8n/api-types';
 
-export type InstanceAiSearchState = 'set' | 'env' | 'disabled' | 'notset';
+export type InstanceAiSearchState = 'set' | 'env' | 'disabled' | 'native' | 'notset';
 
 const SEARCH_STATE_BY_SOURCE: Record<InstanceAiWebSearchSource, InstanceAiSearchState> = {
 	ui: 'set',
+	native: 'native',
 	env: 'env',
 	disabled: 'disabled',
 	none: 'notset',

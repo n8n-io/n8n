@@ -162,7 +162,10 @@ export class InstanceAiSetupTelemetryService {
 					: null;
 			return { web_search_source: 'env', web_search_provider: provider };
 		}
-		return { web_search_source: source, web_search_provider: null };
+		return {
+			web_search_source: source,
+			web_search_provider: source === 'native' ? 'native' : null,
+		};
 	}
 
 	/**
@@ -228,12 +231,17 @@ export class InstanceAiSetupTelemetryService {
 		next: AdminCredentialSelection,
 		connectionUpdated: boolean,
 	): Promise<void> {
-		const changed = connectionUpdated || previous.searchCredentialId !== next.searchCredentialId;
-		if (!changed || !next.searchCredentialId) return;
+		const changed =
+			connectionUpdated ||
+			previous.searchCredentialId !== next.searchCredentialId ||
+			previous.searchNative !== next.searchNative;
+		if (!changed || !(next.searchCredentialId || next.searchNative)) return;
 		const [provider, previousProvider] = await Promise.all([
-			this.searchProviderForCredential(next.searchCredentialId),
-			this.searchProviderForCredential(previous.searchCredentialId),
-		]);
+			next.searchNative ? 'native' : this.searchProviderForCredential(next.searchCredentialId),
+			previous.searchNative
+				? 'native'
+				: this.searchProviderForCredential(previous.searchCredentialId),
+		] as const);
 		if (!provider) return;
 		this.telemetry.track(TELEMETRY_EVENT.INSTANCE_AI.USER_CONFIGURED_AI_ASSISTANT_WEB_SEARCH, {
 			provider,

@@ -281,7 +281,10 @@ export class AssistantTurnEnvironmentFactory {
 			);
 		}
 
-		const adminSettings = await this.settingsService.getAdminSettings();
+		// The native search check below resolves the model only for an opted-in instance.
+		const adminSettings = await this.settingsService.getAdminSettings({
+			includeSearchCapability: false,
+		});
 		const browserUseEnabledGlobally = adminSettings.browserUseEnabled;
 		const mcpConnectionsAvailable = this.areMcpConnectionsAvailable();
 
@@ -398,6 +401,9 @@ export class AssistantTurnEnvironmentFactory {
 		}
 
 		context.permissions = this.settingsService.getPermissions();
+		if (adminSettings.searchNative && !proxyBaseUrl) {
+			context.nativeWebSearch = await this.settingsService.isNativeSearchEnabled();
+		}
 		if (this.instanceWriteAccess.isReadOnly()) {
 			context.permissions = applyBranchReadOnlyOverrides(context.permissions);
 			context.branchReadOnly = true;

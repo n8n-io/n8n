@@ -56,7 +56,7 @@ export function buildSetupSnapshot(
 		sandbox_source: state.sandboxSource,
 		sandbox_type: state.sandboxType,
 		web_search_source: state.webSearchSource,
-		web_search_provider: searchProvider,
+		web_search_provider: state.webSearchSource === 'native' ? 'native' : searchProvider,
 	};
 }
 

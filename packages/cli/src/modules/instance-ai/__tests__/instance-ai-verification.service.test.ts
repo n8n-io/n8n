@@ -8,8 +8,15 @@ import { mock } from 'vitest-mock-extended';
 
 const raceWithAbortMock = vi.hoisted(() => vi.fn());
 
-vi.mock('@n8n/agents', () => ({ createModel: vi.fn(), raceWithAbort: raceWithAbortMock }));
-vi.mock('ai', () => ({ generateText: vi.fn() }));
+vi.mock('@n8n/agents', async (importOriginal) => ({
+	providerTools: (await importOriginal<typeof import('@n8n/agents')>()).providerTools,
+	createModel: vi.fn(),
+	raceWithAbort: raceWithAbortMock,
+}));
+vi.mock('ai', async (importOriginal) => ({
+	...(await importOriginal<typeof import('ai')>()),
+	generateText: vi.fn(),
+}));
 vi.mock('@n8n/instance-ai', () => ({ createSandbox: vi.fn(), createWorkspace: vi.fn() }));
 vi.mock('@n8n/ai-utilities', () => ({ braveSearch: vi.fn(), searxngSearch: vi.fn() }));
 vi.mock('@/utils/ai-proxy-fetch', () => ({
@@ -389,6 +396,47 @@ describe('InstanceAiVerificationService', () => {
 	});
 
 	describe('verifySearch', () => {
+		it('verifies Anthropic with the saved model and counts sources', async () => {
+			settingsService.resolveNativeSearchModel.mockResolvedValue('anthropic/claude-sonnet-4-6');
+			generateTextMock.mockResolvedValue({
+				toolResults: [{ toolName: 'web_search', providerExecuted: true }],
+				sources: [{ url: 'https://n8n.io' }],
+			} as never);
+			await expect(service.verifySearch(user, { native: true })).resolves.toEqual({
+				ok: true,
+				resultCount: 1,
+			});
+			expect(createModelMock).toHaveBeenCalledWith(
+				'anthropic/claude-sonnet-4-6',
+				expect.any(Function),
+			);
+			expect(generateTextMock).toHaveBeenCalledWith(
+				expect.objectContaining({
+					tools: {
+						web_search: expect.objectContaining({
+							id: 'anthropic.web_search_20250305',
+							args: { maxUses: 1 },
+						}),
+					},
+				}),
+			);
+		});
+
+		it('requires evidence of a provider search, not just a generated answer', async () => {
+			settingsService.resolveNativeSearchModel.mockResolvedValue('openai/gpt-5.4');
+			generateTextMock.mockResolvedValue({ toolResults: [], text: 'n8n' } as never);
+			await expect(service.verifySearch(user, { native: true })).resolves.toMatchObject({
+				ok: false,
+			});
+			expect(generateTextMock).toHaveBeenCalledWith(
+				expect.objectContaining({
+					tools: {
+						web_search: expect.objectContaining({ type: 'provider', id: 'openai.web_search' }),
+					},
+				}),
+			);
+		});
+
 		it('verifies a Brave draft with restored credential data', async () => {
 			const connection = { type: 'braveSearchApi', data: { apiKey: '__redacted__' } };
 			settingsService.resolveSearchConnectionForVerification.mockResolvedValue({
