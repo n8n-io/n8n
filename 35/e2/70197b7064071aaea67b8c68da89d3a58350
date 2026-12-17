@@ -1,0 +1,26 @@
+packages/frontend/editor-ui/src/features/agents/components/AgentSessionFilesDropdown.vue
+  h_f8b427917eda26 1-76
+packages/frontend/editor-ui/src/features/agents/components/AgentTestChatPage.vue
+  h_f8b427917eda26 78,174
+packages/frontend/editor-ui/src/features/agents/components/AgentTestDock.vue
+  h_f8b427917eda26 30-32,132-145,320-325,396
+packages/frontend/editor-ui/src/features/agents/composables/useAgentSessionFiles.ts
+  h_f8b427917eda26 1-106
+packages/frontend/editor-ui/src/features/agents/utils/sessionFile.ts
+  h_f8b427917eda26 1-50
+packages/frontend/editor-ui/src/features/ai/instanceAi/components/InstanceAiArtifactsPanel.vue
+  h_f8b427917eda26 15,451,456
+packages/frontend/editor-ui/src/features/ai/instanceAi/composables/useAssistantSessionFiles.ts
+  h_f8b427917eda26 1,3-6,9,18,23,28,32-36
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "35e270197b7064071aaea67b8c68da89d3a58350",
+  "prompts": {},
+  "humans": {
+    "h_f8b427917eda26": {
+      "author": "heymynameisrob <robhough180@gmail.com>"
+    }
+  }
+}

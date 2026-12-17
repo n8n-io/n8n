@@ -1,0 +1,23 @@
+packages/@n8n/cli/src/__tests__/promotion-command-wiring.test.ts
+  s_56e5503c2c98a0::t_d8f3388891a2ac 237-249,251-262,264-278,280-281
+packages/@n8n/cli/package.json
+  s_56e5503c2c98a0::t_d8f3388891a2ac 73
+packages/@n8n/cli/docs/commands/promotions.md
+  s_56e5503c2c98a0::t_a5fe987fd04a3c 40-41
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.5.2",
+  "base_commit_sha": "a62cf79e7353569b5e1f500267ed38be3dac5c85",
+  "prompts": {},
+  "sessions": {
+    "s_56e5503c2c98a0": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "42ac7ab1-ab20-462b-943c-29433b645c84",
+        "model": "claude-sonnet-5-5"
+      },
+      "human_author": "Sandra Zollner <sandra.zollner@n8n.io>"
+    }
+  }
+}

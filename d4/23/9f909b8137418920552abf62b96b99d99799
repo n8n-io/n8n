@@ -1,0 +1,78 @@
+docs/generated/postgres-schema/README.md
+  h_23d60aac2fe72e 48,309,1010-1027
+packages/cli/src/modules/agents/repositories/agent-wakeup-timer.repository.ts
+  h_23d60aac2fe72e 1-387
+packages/cli/src/modules/agents/scheduling/agent-wakeup-timer-job.ts
+  h_23d60aac2fe72e 1-38
+packages/core/src/execution-engine/__tests__/scheduled-task-manager.test.ts
+  h_23d60aac2fe72e 282-302
+packages/cli/src/scheduling/__tests__/durable-scheduler.test.ts
+  h_23d60aac2fe72e 19,59,95
+packages/cli/src/modules/agents/agents.module.ts
+  h_23d60aac2fe72e 353,406
+packages/cli/src/modules/agents/agent-change-publisher.service.ts
+  h_23d60aac2fe72e 15
+docs/generated/sqlite-schema/agent_execution_threads.md
+  h_23d60aac2fe72e 23,74,191-208
+packages/cli/test/integration/scheduling/durable-scheduler-lifecycle.test.ts
+  h_23d60aac2fe72e 12,86
+packages/@n8n/api-types/src/agents/dto.ts
+  h_23d60aac2fe72e 85,1340-1376
+packages/cli/src/services/ownership-transfer/ownership-transfer.manifest.json
+  h_23d60aac2fe72e 87-91
+docs/generated/postgres-schema/public.agent_wakeup_timer.md
+  h_23d60aac2fe72e 1-104
+packages/@n8n/api-types/src/agents/types.ts
+  h_23d60aac2fe72e 859-878
+docs/generated/sqlite-schema/agent_wakeup_timer.md
+  h_23d60aac2fe72e 1-106
+packages/cli/src/scheduling/__tests__/durable-job-provisioner.test.ts
+  h_23d60aac2fe72e 17,72,102
+packages/cli/src/scheduling/durable-job-provisioner.ts
+  h_23d60aac2fe72e 33,138,144-149
+packages/cli/src/modules/agents/entities/agent-wakeup-timer.entity.ts
+  h_23d60aac2fe72e 1-102
+packages/cli/test/integration/scheduling/system-task-runner.test.ts
+  h_23d60aac2fe72e 21,118,133,145
+packages/frontend/editor-ui/src/features/agents/components/AgentSessionListItem.vue
+  h_23d60aac2fe72e 111-112
+packages/@n8n/api-types/src/agents/background-job.ts
+  h_23d60aac2fe72e 6,50-51
+packages/@n8n/decorators/src/pubsub/pubsub.event-map.ts
+  h_23d60aac2fe72e 456-465
+packages/@n8n/backend-services/src/pubsub/pubsub.constants.ts
+  h_23d60aac2fe72e 64
+packages/@n8n/constants/src/scheduler.ts
+  h_23d60aac2fe72e 172-175
+packages/cli/src/scheduling/durable-scheduler.ts
+  h_23d60aac2fe72e 19,50,86-91
+packages/cli/src/scheduling/agent-session-scheduled-job-owner.ts
+  h_23d60aac2fe72e 1-71
+docs/generated/postgres-schema/public.agent_execution_threads.md
+  h_23d60aac2fe72e 12,75,192-209
+packages/cli/src/scheduling/scheduled-job-owner-registry.ts
+  h_23d60aac2fe72e 5,17,23-26
+docs/generated/sqlite-schema/README.md
+  h_23d60aac2fe72e 47,290,991-1008
+packages/cli/src/scheduling/__tests__/agent-session-scheduled-job-owner.test.ts
+  h_23d60aac2fe72e 1-41
+packages/@n8n/backend-services/src/pubsub/pubsub.types.ts
+  h_23d60aac2fe72e 106,175
+packages/@n8n/db/src/migrations/common/1797354026548-CreateAgentWakeupTimerTable.ts
+  h_23d60aac2fe72e 1-62
+packages/core/src/execution-engine/scheduled-task-manager.ts
+  h_23d60aac2fe72e 150-179
+packages/cli/src/modules/agents/repositories/agent-execution-thread.repository.ts
+  h_23d60aac2fe72e 31,489-497,503-508,510-515,519-528
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "d4239f909b8137418920552abf62b96b99d99799",
+  "prompts": {},
+  "humans": {
+    "h_23d60aac2fe72e": {
+      "author": "Michael Drury <michael.drury@n8n.io>"
+    }
+  }
+}

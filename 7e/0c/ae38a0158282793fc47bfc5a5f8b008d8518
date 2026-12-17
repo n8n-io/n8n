@@ -1,0 +1,127 @@
+packages/cli/src/services/pruning/workflow-history-compaction-mcp.task.ts
+  s_82602b635e12d4::t_81de43cdb83991 22
+  s_82602b635e12d4::t_a8c42a5a072809 14
+  s_82602b635e12d4::t_32a943d84ca4e7 1-13,15-21,23-33
+packages/cli/test/integration/database/repositories/workflow-history.repository.test.ts
+  s_82602b635e12d4::t_0014f2de5b2528 750-771,773-907,911-919,921-923,930-938,940-943,946-984,997-1092,1094-1103,1105-1149,1209-1228
+  s_82602b635e12d4::t_85c996370de469 939,944-945
+  s_82602b635e12d4::t_d0bbc537df4a65 17
+  s_82602b635e12d4::t_eef1a099b50c7e 985-996
+  s_82602b635e12d4::t_801c073470a3ee 1150-1208
+  s_82602b635e12d4::t_01e16533c9f1f0 5,11,15,21-22,772,1093,1104
+  s_82602b635e12d4::t_1b91026b98aa13 51,53
+  s_82602b635e12d4::t_4250e4e148c796 908-910,920,924-929
+packages/cli/src/workflows/workflow.service.ts
+  s_82602b635e12d4::t_440c3bbed75508 1596-1600
+packages/@n8n/db/src/repositories/workflow-history.repository.ts
+  s_82602b635e12d4::t_4ca3031c72669d 311
+  s_82602b635e12d4::t_9347a700e5c4f9 316
+  s_82602b635e12d4::t_c5c38946de5398 267
+  s_82602b635e12d4::t_c7c2a941654136 397,407,534
+  s_82602b635e12d4::t_731a42921a0983 4,25-27,205-208,210-228,231-232,236,238-239,243,248-249,251-257,259-266,268,271,274-286,289-294,296-299,301-310,312-315,317-396,411,413-420,426-431,434-453,496,510
+  s_82602b635e12d4::t_568afc9f4eb277 287-288,295,300,432-433
+  s_82602b635e12d4::t_90265901d66614 41,144
+  s_82602b635e12d4::t_4250e4e148c796 398-406,408-410,412
+  s_82602b635e12d4::t_2b8ee8a78531ce 421-425,527-528
+  s_82602b635e12d4::t_8467b5eb719a33 525-526,532
+  s_82602b635e12d4::t_80b4b38ab20a8e 533
+packages/cli/src/services/pruning/__tests__/workflow-history-compaction-mcp.task.test.ts
+  s_82602b635e12d4::t_d89fe1540f7bec 10,15
+  s_82602b635e12d4::t_a8c42a5a072809 12
+  s_82602b635e12d4::t_9ce42d17e33219 1-9,11,13-14,16-26
+packages/@n8n/db/src/migrations/common/1797424539977-BackfillIsMcpVersionInWorkflowHistory.ts
+  s_82602b635e12d4::t_a52035cbc2c99d 47-66
+  s_82602b635e12d4::t_390283837b99c9 3-9,12-18,20-45
+  s_82602b635e12d4::t_8af16a0a8f451c 1-2,10,67
+  s_82602b635e12d4::t_470cd71761ff3e 11,19,46
+packages/workflow/src/workflow-diff.ts
+  s_82602b635e12d4::t_4250e4e148c796 327
+packages/@n8n/db/src/migrations/common/1797424539679-AddIsMcpVersionToWorkflowHistory.ts
+  s_82602b635e12d4::t_f352010cca229e 11,14
+  s_82602b635e12d4::t_8af16a0a8f451c 1-2,7,12,25,29
+  s_82602b635e12d4::t_35794836d39952 6
+  s_82602b635e12d4::t_a1202c946f76a7 3-5,9-10,13,15,24,26,28
+  s_82602b635e12d4::t_3eb37c0d0b03cd 21-23
+  s_82602b635e12d4::t_8244361162705f 8,16-20,27
+packages/@n8n/db/src/entities/workflow-history.ts
+  s_82602b635e12d4::t_a05e9de2ca4332 38-41
+packages/cli/src/workflows/workflow-history/workflow-history.service.ts
+  s_82602b635e12d4::t_90265901d66614 284,316-321,323
+packages/cli/src/scheduling/system-tasks/main-system-tasks.ts
+  s_82602b635e12d4::t_32a943d84ca4e7 17-19,30
+packages/cli/src/services/pruning/__tests__/workflow-history-compaction.service.test.ts
+  s_82602b635e12d4::t_95619188839249 355,389-392
+  s_82602b635e12d4::t_72bba2fea9730e 373-387,398
+  s_82602b635e12d4::t_0c1625107acff6 1,268-270,272-276,278-286,288-354,356-372,388,393-397
+  s_82602b635e12d4::t_020dad6f7c167f 271,277,287
+  s_82602b635e12d4::t_0893c106f6a45a 399
+packages/cli/src/scheduling/system-tasks/__tests__/main-system-tasks.test.ts
+  s_82602b635e12d4::t_18064701085cca 10,53,86
+packages/cli/src/services/pruning/workflow-history-compaction.service.ts
+  s_82602b635e12d4::t_32a943d84ca4e7 270-271,303-306
+  s_82602b635e12d4::t_12c06c022ca29c 16-21,24-30,65,150-175,177-187,227-230,237-238,240,242-254,257-258,260,262-268,272,278-281,283,297,307-308
+  s_82602b635e12d4::t_641e7f769e3ae8 176,239,256,259,261,275-277
+  s_82602b635e12d4::t_b31c5500785c02 22-23
+  s_82602b635e12d4::t_0c1625107acff6 188
+  s_82602b635e12d4::t_aafdbc5a496862 255
+  s_82602b635e12d4::t_8f49952fe4a78b 269
+  s_82602b635e12d4::t_2405a7b7a0574f 273-274
+packages/cli/test/integration/workflows/workflow.service.test.ts
+  s_82602b635e12d4::t_a4ae2acc78f26e 591
+  s_82602b635e12d4::t_c478dd7ac9264c 586-588,590,592-610
+  s_82602b635e12d4::t_743f1a4cc03d52 589
+packages/cli/test/migration/1797424539977-backfill-is-mcp-version-in-workflow-history.test.ts
+  s_82602b635e12d4::t_e7d1b58587a44b 1-5,7-13,15-95,115
+  s_82602b635e12d4::t_b76925f7c733ad 14
+  s_82602b635e12d4::t_342fddcce12837 6
+  s_82602b635e12d4::t_8b9e10b6ceb417 96-114
+packages/cli/src/workflows/workflow-history/__tests__/workflow-history.service.test.ts
+  s_82602b635e12d4::t_95619188839249 162,188,213,238
+  s_82602b635e12d4::t_d7ef7cf2ecb665 313-328,587,591-601,608-614
+  s_82602b635e12d4::t_eef1a099b50c7e 602-607
+  s_82602b635e12d4::t_da10efce3d4e2b 615
+docs/generated/postgres-schema/README.md
+  s_82602b635e12d4::t_db14a8c870bdb0 2653
+docs/generated/postgres-schema/public.workflow_entity.md
+  s_82602b635e12d4::t_bae9b2105a716f 129
+docs/generated/postgres-schema/public.workflow_history.md
+  s_82602b635e12d4::t_628d093bbca1b6 12,31,65
+docs/generated/postgres-schema/public.workflow_publication_trigger_status.md
+  s_82602b635e12d4::t_5fcf3669e47afd 63
+docs/generated/postgres-schema/public.workflow_publish_history.md
+  s_82602b635e12d4::t_9860e3f7bdde62 77
+docs/generated/postgres-schema/public.workflow_published_version.md
+  s_82602b635e12d4::t_11a3538545fe4d 50
+docs/generated/postgres-schema/public.workflow_review_request_workflow.md
+  s_82602b635e12d4::t_b2f4a786cfcd4a 57
+docs/generated/sqlite-schema/README.md
+  s_82602b635e12d4::t_dba96be881f005 2636
+docs/generated/sqlite-schema/workflow_entity.md
+  s_82602b635e12d4::t_fe720c6d39b9a6 128
+docs/generated/sqlite-schema/workflow_history.md
+  s_82602b635e12d4::t_ef23e137643498 9,23,68
+docs/generated/sqlite-schema/workflow_publication_trigger_status.md
+  s_82602b635e12d4::t_14307f8c3e5fc5 69
+docs/generated/sqlite-schema/workflow_publish_history.md
+  s_82602b635e12d4::t_4d50da8fc0abdb 85
+docs/generated/sqlite-schema/workflow_published_version.md
+  s_82602b635e12d4::t_42256a9e120713 62
+docs/generated/sqlite-schema/workflow_review_request_workflow.md
+  s_82602b635e12d4::t_2b5ef8ff2129ff 66
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "7e0cae38a0158282793fc47bfc5a5f8b008d8518",
+  "prompts": {},
+  "sessions": {
+    "s_82602b635e12d4": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "983b6f7c-05a1-45fe-b860-e5d2bf944b19",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Veljko Terzic <veljko.terzic@n8n.io>"
+    }
+  }
+}

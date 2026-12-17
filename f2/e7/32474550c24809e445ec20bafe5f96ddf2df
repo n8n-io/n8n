@@ -1,0 +1,44 @@
+packages/modules/execution-limits/frontend/vite.config.ts
+  s_a7028c707eaa2b::t_0eb67744d83fac 1,3
+packages/@n8n/module-cli/src/frontend.mjs
+  s_a7028c707eaa2b::t_feaa3a9bebafca 7,41,94
+packages/modules/type-availability-policies/frontend/stylelint.config.mjs
+  s_a7028c707eaa2b::t_0eb67744d83fac 1,3
+packages/modules/insights/frontend/package.json
+  s_a7028c707eaa2b::t_0eb67744d83fac 18-19
+turbo.json
+  s_a7028c707eaa2b::t_8b7bb2de72386a 248-292
+packages/@n8n/module-cli/frontend-module-guide.md
+  s_a7028c707eaa2b::t_663597c721a51b 125-128
+packages/modules/otel/frontend/package.json
+  s_a7028c707eaa2b::t_0eb67744d83fac 18-19
+packages/modules/execution-limits/frontend/tsconfig.json
+  s_a7028c707eaa2b::t_0eb67744d83fac 3-4
+packages/modules/mcp/frontend/oxlint.config.mts
+  s_a7028c707eaa2b::t_0eb67744d83fac 4
+packages/@n8n/module-cli/src/conformance.test.mjs
+  s_a7028c707eaa2b::t_f4c4057177d75f 29-39,57-58,93-100
+  s_a7028c707eaa2b::t_cf8d9547f5d1ff 1-28,40-56,59-92,101-140
+packages/modules/execution-limits/frontend/src/__tests__/setup.ts
+  s_a7028c707eaa2b::t_0eb67744d83fac 1-3
+packages/@n8n/module-cli/src/scaffold.mjs
+  s_a7028c707eaa2b::t_feaa3a9bebafca 36-45,50
+packages/modules/execution-limits/frontend/stylelint.config.mjs
+  s_a7028c707eaa2b::t_0eb67744d83fac 1,3
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "f2e732474550c24809e445ec20bafe5f96ddf2df",
+  "prompts": {},
+  "sessions": {
+    "s_a7028c707eaa2b": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "927aa11a-8661-4db5-9562-d93637d2c8e5",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "alex <alex@n8n.io>"
+    }
+  }
+}
