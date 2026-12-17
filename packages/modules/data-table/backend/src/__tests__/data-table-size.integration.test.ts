@@ -579,6 +579,70 @@ describe('Data Table Size Tests', () => {
 				expect(scan).toHaveBeenCalledTimes(2);
 			});
 
+			describe('estimate added to a cached scan', () => {
+				// One row with this value is estimated at 64 bytes of overhead plus 100 bytes.
+				const data = { text: 'x'.repeat(100) };
+				const filter = (condition: 'lte' | 'eq', value: number) => ({
+					type: 'and' as const,
+					filters: [{ columnName: 'n', condition, value }],
+				});
+
+				it.each([
+					[
+						'update without returned rows',
+						async (id: string) =>
+							await dataTableService.updateRows(id, project1.id, {
+								filter: filter('lte', 3),
+								data,
+							}),
+						3 * 164,
+					],
+					[
+						'update with returned rows',
+						async (id: string) =>
+							await dataTableService.updateRows(
+								id,
+								project1.id,
+								{ filter: filter('lte', 3), data },
+								true,
+							),
+						3 * 164,
+					],
+					[
+						'upsert that updates',
+						async (id: string) =>
+							await dataTableService.upsertRow(id, project1.id, { filter: filter('lte', 2), data }),
+						2 * 164,
+					],
+					[
+						'upsert that inserts',
+						async (id: string) =>
+							await dataTableService.upsertRow(id, project1.id, { filter: filter('eq', 99), data }),
+						164,
+					],
+				])('%s', async (_, write, expectedBytes) => {
+					const { id } = await dataTableService.createDataTable(project1.id, {
+						name: 'estimate',
+						columns: [
+							{ name: 'n', type: 'number' },
+							{ name: 'text', type: 'string' },
+						],
+					});
+					await dataTableService.insertRows(id, project1.id, [{ n: 1 }, { n: 2 }, { n: 3 }]);
+					config.warningThreshold = ALWAYS_SCAN;
+					const validator = Container.get(DataTableSizeValidator);
+					validator.reset();
+					const fetch = async () => await dataTableStorageService.findDataTablesSize();
+					const before = await validator.getCachedSizeData(fetch);
+					expect(before).toMatchObject({ measurement: 'used' });
+
+					await write(id);
+
+					const after = await validator.getCachedSizeData(fetch);
+					expect(after.totalBytes - before.totalBytes).toBe(expectedBytes);
+				});
+			});
+
 			describe('after a scan timed out', () => {
 				const timeout = Object.assign(new Error('canceling statement due to statement timeout'), {
 					driverError: { code: '57014' },

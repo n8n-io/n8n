@@ -16,6 +16,7 @@ import {
 	ObjectLiteral,
 	EntityManager,
 	DeleteQueryBuilder,
+	QueryFailedError,
 } from '@n8n/typeorm';
 import {
 	DataTableColumnJsType,
@@ -37,11 +38,9 @@ import {
 	escapeLikeSpecials,
 	extractInsertedIds,
 	extractReturningData,
-	getPostgresErrorCode,
 	isValidColumnName,
 	normalizeRows,
 	normalizeValueForDatabase,
-	POSTGRES_LOCK_NOT_AVAILABLE,
 	quoteIdentifier,
 	toSqliteGlobFromPercent,
 	toTableName,
@@ -552,7 +551,8 @@ export class DataTableRowsRepository {
 	}
 
 	/**
-	 * Returns null when another transaction holds the table for longer than the lock timeout.
+	 * Returns null when TRUNCATE fails, for example when another transaction holds the table
+	 * for longer than the lock timeout, or when the database role lacks the TRUNCATE privilege.
 	 * A long wait for the exclusive lock would block every read that queues behind it.
 	 */
 	private async truncateRows(
@@ -569,8 +569,9 @@ export class DataTableRowsRepository {
 			const [{ lock_timeout: previousLockTimeout }]: Array<{ lock_timeout: string }> =
 				await em.query("SELECT current_setting('lock_timeout') AS lock_timeout");
 			await em.query(`SET LOCAL lock_timeout = ${CLEAR_ROWS_LOCK_TIMEOUT_MS}`);
-			// TRUNCATE does not return a row count, so lock before counting to keep the count exact.
-			await em.query(`LOCK TABLE ${quotedTable} IN ACCESS EXCLUSIVE MODE`);
+			// TRUNCATE does not return a row count, so lock out writes before counting to keep the
+			// count exact. This lock does not block reads: they wait only for the TRUNCATE itself.
+			await em.query(`LOCK TABLE ${quotedTable} IN SHARE ROW EXCLUSIVE MODE`);
 			const [{ count }]: Array<{ count: number | string }> = await em.query(
 				`SELECT COUNT(*) AS count FROM ${quotedTable}`,
 			);
@@ -580,7 +581,7 @@ export class DataTableRowsRepository {
 			return { deletedCount: Number(count) };
 		} catch (error) {
 			await em.query(`ROLLBACK TO SAVEPOINT ${savepoint}`);
-			if (getPostgresErrorCode(error) === POSTGRES_LOCK_NOT_AVAILABLE) return null;
+			if (error instanceof QueryFailedError) return null;
 			throw error;
 		}
 	}
@@ -609,9 +610,12 @@ export class DataTableRowsRepository {
 		});
 		for (const column of columns) columnNames.get(column.dataTableId)?.push(column.name);
 
-		const toLiteral = (value: string) => `'${value.replace(/'/g, "''")}'`;
+		const parameters: string[] = [];
 		const selects = dataTableIds.map((id) => {
 			const quotedTable = quoteIdentifier(toTableName(id), 'postgres');
+			parameters.push(id, quotedTable);
+			const idParameter = `$${parameters.length - 1}::text`;
+			const tableParameter = `$${parameters.length}::regclass`;
 			// Per column, pg_column_size reads the stored size of a TOAST value without fetching
 			// it. On the whole row it would fetch every TOAST value.
 			const rowBytes = [
@@ -620,13 +624,14 @@ export class DataTableRowsRepository {
 					(name) => `COALESCE(pg_column_size(t.${quoteIdentifier(name, 'postgres')}), 0)`,
 				),
 			].join(' + ');
-			return `SELECT ${toLiteral(id)} AS data_table_id,
+			return `SELECT ${idParameter} AS data_table_id,
 				(SELECT COALESCE(SUM(${rowBytes}), 0) FROM ${quotedTable} AS t)
-				+ pg_indexes_size(${toLiteral(quotedTable)}::regclass) AS table_bytes`;
+				+ pg_indexes_size(${tableParameter}) AS table_bytes`;
 		});
 
 		const rows: Array<{ data_table_id: string; table_bytes: number | string }> = await em.query(
 			selects.join('\nUNION ALL\n'),
+			parameters,
 		);
 
 		for (const row of rows) sizes.set(row.data_table_id, Number(row.table_bytes));
