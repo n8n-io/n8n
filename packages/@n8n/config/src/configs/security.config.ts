@@ -171,11 +171,13 @@ export class SecurityConfig {
 
 	/**
 	 * Whether credentials can sign in with the Azure managed identity of the host that runs n8n,
-	 * for example the Microsoft Entra Agent ID credential. Off by default. The identity belongs to
-	 * the instance: when this is on, each user who can save such a credential can use it.
+	 * for example the Microsoft Entra Agent ID credential. The identity belongs to the instance:
+	 * when this is on, each user who can save such a credential can use it.
+	 *
+	 * On by default for the proof of concept only. Change the default to `false` before a release.
 	 */
 	@Env('N8N_AZURE_MANAGED_IDENTITY_ACCESS_ENABLED')
-	azureManagedIdentityAccess: boolean = false;
+	azureManagedIdentityAccess: boolean = true;
 
 	/**
 	 * Whether to enable hooks (like pre-commit hooks) for the Git node.

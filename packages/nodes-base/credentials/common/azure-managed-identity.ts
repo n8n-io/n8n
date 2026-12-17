@@ -11,7 +11,7 @@ const CLIENT_ID = /^[0-9a-fA-F]{8}-([0-9a-fA-F]{4}-){3}[0-9a-fA-F]{12}$/;
  *
  * The identity belongs to the n8n instance, not to a user. Each user who can save a
  * credential that calls this function can sign in as that identity, so the owner of
- * the instance must turn it on with `N8N_AZURE_MANAGED_IDENTITY_ACCESS_ENABLED`.
+ * the instance can turn it off with `N8N_AZURE_MANAGED_IDENTITY_ACCESS_ENABLED=false`.
  *
  * `clientId` selects a user-assigned identity. Without it, the host uses its
  * system-assigned identity.

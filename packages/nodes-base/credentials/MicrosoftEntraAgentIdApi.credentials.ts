@@ -210,7 +210,7 @@ export class MicrosoftEntraAgentIdApi implements ICredentialType {
 		},
 		{
 			displayName:
-				'The blueprint must have a federated credential that trusts the managed identity. An administrator of this n8n instance must turn on the access to the managed identity.',
+				'The blueprint must have a federated credential that trusts the managed identity. The identity belongs to this n8n instance, not to one user.',
 			name: 'managedIdentityNotice',
 			type: 'notice',
 			default: '',
