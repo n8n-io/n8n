@@ -11,7 +11,13 @@ import { mock } from 'vitest-mock-extended';
 import { N8N_VERSION, SETTINGS_LICENSE_RENEWAL_HEALTH_KEY } from '@/constants';
 import { License } from '@/license';
 
-vi.mock('@n8n_io/license-sdk');
+vi.mock('@n8n_io/license-sdk', async (importOriginal) => {
+	const actual = await importOriginal<typeof import('@n8n_io/license-sdk')>();
+	return {
+		...vi.mockObject(actual),
+		getRenewalErrorKind: actual.getRenewalErrorKind,
+	};
+});
 
 const MOCK_SERVER_URL = 'https://server.com/v1';
 const MOCK_RENEW_OFFSET = 259200;
@@ -822,13 +828,76 @@ describe('License', () => {
 				},
 			);
 
-			// Oversized error messages are truncated to 1000 characters when stored
-			vi.advanceTimersByTime(HOUR_MS);
+			// Oversized error messages are truncated to 1000 characters when stored,
+			// while the daily ERROR log retains the full error message
+			vi.advanceTimersByTime(24 * HOUR_MS);
 			const longErrorMessage = 'e'.repeat(1200);
 			vi.mocked(manager.renewIfDue).mockRejectedValueOnce(new Error(longErrorMessage));
 			await expect(lic.renewIfDue()).rejects.toThrow(longErrorMessage);
 			expect((await lic.getRenewalHealth()).lastRenewalError).toBe('e'.repeat(1000));
+			expect(logger.error).toHaveBeenCalledTimes(3);
+			expect(logger.error).toHaveBeenLastCalledWith(
+				`License renewal has been failing for over 24 hours (expiresAt=${EXPIRY_ISO}, lastRenewalSuccessAt=${initialSuccessIso}): ${longErrorMessage}`,
+				{
+					expiresAt: EXPIRY_ISO,
+					lastRenewalSuccessAt: initialSuccessIso,
+					renewalFailingSince: firstFailureIso,
+					error: longErrorMessage,
+				},
+			);
 		});
+
+		it.each([
+			{
+				description: 'network failure',
+				error: Object.assign(new Error('Connection Error: ECONNREFUSED'), { kind: 'network' }),
+				expectedKind: 'network',
+			},
+			{
+				description: 'TLS failure',
+				error: Object.assign(new Error('Connection Error: SELF_SIGNED_CERT'), { kind: 'tls' }),
+				expectedKind: 'tls',
+			},
+			{
+				description: 'license refusal',
+				error: Object.assign(new Error('License renewal failed (403 Forbidden)'), {
+					kind: 'refused',
+				}),
+				expectedKind: 'refused',
+			},
+			{
+				description: 'HTTP 5xx server error',
+				error: Object.assign(new Error('License renewal failed (503 Service Unavailable)'), {
+					kind: 'server',
+				}),
+				expectedKind: 'server',
+			},
+			{
+				description: 'error without kind (does not infer from message)',
+				error: new Error('Connection Error: ECONNREFUSED'),
+				expectedKind: undefined,
+			},
+			{
+				description: 'error with unrecognized kind',
+				error: Object.assign(new Error('Unexpected renewal error'), { kind: 'other' }),
+				expectedKind: undefined,
+			},
+		])(
+			'passes $expectedKind to renewal failure callbacks for $description',
+			async ({ error, expectedKind }) => {
+				const { repo } = createInMemorySettingsRepo();
+				const { license: lic, manager } = await createLicenseInstance(repo);
+				vi.mocked(manager.isRenewalDue).mockReturnValue(true);
+				const onFailure = vi.fn();
+				lic.onRenewalFailure(onFailure);
+
+				vi.mocked(manager.renewIfDue).mockRejectedValueOnce(error);
+				await expect(lic.renewIfDue()).rejects.toThrow(error.message);
+
+				expect(onFailure).toHaveBeenCalledTimes(1);
+				expect(onFailure).toHaveBeenCalledWith(expectedKind);
+			},
+		);
 
 		it('persists failure state across restarts and shares it across multi-main instances', async () => {
 			const { repo } = createInMemorySettingsRepo();
