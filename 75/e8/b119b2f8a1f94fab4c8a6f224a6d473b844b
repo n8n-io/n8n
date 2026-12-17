@@ -1,0 +1,23 @@
+packages/cli/src/modules/workflow-reviews.ee/__tests__/workflow-review-move.integration.test.ts
+  s_b8b70532fa106e::t_e456dbe43dae66 226,234,245
+packages/@n8n/db/src/repositories/workflow-review-request.repository.ts
+  s_b8b70532fa106e::t_e456dbe43dae66 210-211,216,218,220
+packages/@n8n/backend-services/src/workflows/workflow-publish-guard-proxy.service.ts
+  s_b8b70532fa106e::t_e456dbe43dae66 14
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.5.2",
+  "base_commit_sha": "75e8b119b2f8a1f94fab4c8a6f224a6d473b844b",
+  "prompts": {},
+  "sessions": {
+    "s_b8b70532fa106e": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "73d536cb-9801-442e-94e5-ecba4fe7dff6",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Jan K. <jan.kalkan@n8n.io>"
+    }
+  }
+}
