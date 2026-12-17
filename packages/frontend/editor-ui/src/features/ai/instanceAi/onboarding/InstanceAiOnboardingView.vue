@@ -155,6 +155,7 @@ onMounted(async () => {
 			:model-value="modelValue"
 			:sandbox-value="sandboxValue"
 			:search-value="searchValue"
+			:search-locked="searchEnvConfigured"
 			@setup="startAt()"
 			@setup-later="setUpLater"
 			@open-step="editStep"

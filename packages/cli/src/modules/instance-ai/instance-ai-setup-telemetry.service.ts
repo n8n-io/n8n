@@ -155,6 +155,12 @@ export class InstanceAiSetupTelemetryService {
 			};
 		}
 		if (source === 'env') {
+			if (response.searchDisabled) return { web_search_source: 'env', web_search_provider: null };
+			if (response.searchNative) return { web_search_source: 'env', web_search_provider: 'native' };
+			const selected = this.settingsService.environmentSearchProvider;
+			if (selected === 'brave' || selected === 'searxng') {
+				return { web_search_source: 'env', web_search_provider: selected };
+			}
 			const provider = this.config.braveSearchApiKey.trim()
 				? 'brave'
 				: this.config.searxngUrl.trim()

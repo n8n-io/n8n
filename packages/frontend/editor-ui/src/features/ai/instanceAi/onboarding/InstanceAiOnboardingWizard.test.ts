@@ -1738,6 +1738,15 @@ describe('InstanceAiOnboardingWizard', () => {
 		expect(queryByTestId('assistant-existing-credential')).toBeNull();
 	});
 
+	it('locks environment search in the setup summary', async () => {
+		const { pinia } = setupStore({ searchEnvConfigured: true });
+		const { findByText } = renderWizard({ pinia, props: { step: 'done' } });
+
+		expect(
+			(await findByText('instanceAi.onboarding.search.label')).closest('button'),
+		).toBeDisabled();
+	});
+
 	it('opens summary rows for editing and completes from the done step', async () => {
 		const { pinia } = setupStore();
 		const { emitted, findByText, getByTestId } = renderWizard({
