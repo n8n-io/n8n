@@ -833,6 +833,7 @@ const gatewayActionsOffer = useGatewayActionsOffer({
 			panel.value?.messages.findLast((message) => message.role === 'user')?.content ?? '',
 		),
 	isStreaming: () => panel.value?.isBusy ?? true,
+	canSend: () => !creditsStore.isOutOfCredits,
 	attachedSlugs: gatewayActionSlugs,
 	hiddenSlugs: menuGatewayActionSlugs,
 });

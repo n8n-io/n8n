@@ -227,6 +227,7 @@ const gatewayActionsOffer = useGatewayActionsOffer({
 	artifactTurns: () => thread.artifactTurns,
 	requestText: () => thread.messages.findLast((message) => message.role === 'user')?.content ?? '',
 	isStreaming: () => isAgentWorking.value,
+	canSend: () => !creditsStore.isOutOfCredits && instanceAiSettingsStore.isWorkflowBuilderAvailable,
 	attachedSlugs: () => store.composerGatewayActionSlugs,
 	hiddenSlugs: () => store.menuGatewayActionSlugs,
 });
