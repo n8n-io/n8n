@@ -1,5 +1,6 @@
 <script lang="ts" setup>
 import { ref, watch } from 'vue';
+import { useRouter } from 'vue-router';
 import { ROLE } from '@n8n/api-types';
 import {
 	N8nButton,
@@ -13,10 +14,12 @@ import {
 	N8nSelect2,
 	N8nText,
 } from '@n8n/design-system';
+import { VIEWS } from '@n8n/frontend-constants/views';
 import { useI18n } from '@n8n/i18n';
 import { useToast } from '@n8n/composables/useToast';
 import { createServiceAccount } from '@n8n/rest-api-client';
 import { useRootStore } from '@n8n/stores/useRootStore';
+import { SERVICE_ACCOUNT_ROUTE_PARAM } from '@/features/settings/users/users.constants';
 import { useServiceAccountRoles } from '@/features/settings/users/composables/useServiceAccountRoles';
 
 const open = defineModel<boolean>('open', { required: true });
@@ -26,6 +29,7 @@ const emit = defineEmits<{
 }>();
 
 const i18n = useI18n();
+const router = useRouter();
 const rootStore = useRootStore();
 const { showToast, showError } = useToast();
 const { roleOptions } = useServiceAccountRoles();
@@ -50,7 +54,7 @@ watch(name, () => {
 	nameError.value = null;
 });
 
-/** Creates the account. The list then shows it. */
+/** Creates the account, then opens its page, where the admin generates a client secret. */
 async function onSubmit() {
 	if (submitting.value) return;
 	if (!name.value.trim()) {
@@ -71,6 +75,10 @@ async function onSubmit() {
 			type: 'success',
 			title: i18n.baseText('settings.serviceAccounts.createDialog.created'),
 			message: account.name,
+		});
+		await router.push({
+			name: VIEWS.SERVICE_ACCOUNT_SETTINGS,
+			params: { [SERVICE_ACCOUNT_ROUTE_PARAM]: account.id },
 		});
 	} catch (error) {
 		showError(error, i18n.baseText('settings.serviceAccounts.createDialog.error'));

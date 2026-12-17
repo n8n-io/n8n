@@ -10,10 +10,17 @@ import ServiceAccountsTab from '@/features/settings/users/components/ServiceAcco
 const api = vi.hoisted(() => ({
 	getServiceAccounts: vi.fn(),
 	createServiceAccount: vi.fn(),
+	createServiceAccountCredential: vi.fn(),
 }));
 vi.mock('@n8n/rest-api-client', async (importOriginal) => ({
 	...(await importOriginal<object>()),
 	...api,
+}));
+
+const router = vi.hoisted(() => ({ push: vi.fn() }));
+vi.mock('vue-router', async (importOriginal) => ({
+	...(await importOriginal<typeof import('vue-router')>()),
+	useRouter: () => router,
 }));
 
 const toast = vi.hoisted(() => ({ showToast: vi.fn(), showError: vi.fn() }));
@@ -22,15 +29,16 @@ vi.mock('@n8n/composables/useToast', () => ({ useToast: () => toast }));
 // The search waits for the user to stop typing. The tests do not wait.
 vi.mock('@n8n/composables/useDebounce', () => ({ getDebounceTime: () => 0 }));
 
-// The table has its own tests. This stub renders the names.
+// The table has its own tests. This stub renders the names and lets a test open an account.
 vi.mock('@/features/settings/users/components/ServiceAccountsTable.vue', () => ({
 	default: defineComponent({
 		props: { items: { type: Array, required: true } },
-		emits: ['update:options'],
+		emits: ['open', 'update:options'],
 		template: `
 			<ul data-test-id="service-accounts-table">
 				<li v-for="item in items" :key="item.id">
 					{{ item.name }}
+					<button :data-test-id="'open-' + item.id" @click="$emit('open', item)" />
 				</li>
 			</ul>
 		`,
@@ -256,6 +264,17 @@ describe('ServiceAccountsTab', () => {
 
 		await waitFor(() => expect(api.getServiceAccounts).toHaveBeenCalledTimes(2));
 		expect(emitted().count).toEqual([[7]]);
+	});
+
+	it('opens the page of an account', async () => {
+		renderComponent();
+
+		await userEvent.click(await screen.findByTestId('open-sa-1'));
+
+		expect(router.push).toHaveBeenCalledWith({
+			name: 'ServiceAccountSettings',
+			params: { serviceAccountId: 'sa-1' },
+		});
 	});
 
 	it('shows an error and no empty state when the list cannot load', async () => {
