@@ -408,7 +408,8 @@ export abstract class BaseCommand<F = never> {
 	 * The license only gates writing new data to Azure. On n8n Cloud the platform sets the
 	 * mode and the user cannot change it, so instead of exiting, return and let the caller
 	 * write new data to `fallbackMode`. Existing Azure data stays readable while the
-	 * container is configured.
+	 * container is configured. After a license renewal, the instance keeps writing to
+	 * `fallbackMode` until it restarts.
 	 */
 	private onUnlicensedAzureStorage(
 		kind: 'binary data' | 'execution data',
@@ -417,7 +418,7 @@ export abstract class BaseCommand<F = never> {
 	) {
 		if (this.globalConfig.deployment.type === 'cloud') {
 			this.logger.warn(
-				`The license does not cover Azure Blob ${kind} storage. Storing new ${kind} in \`${fallbackMode}\` mode because this is an n8n Cloud deployment. Existing ${kind} in Azure stays readable.`,
+				`The license does not cover Azure Blob ${kind} storage. Storing new ${kind} in \`${fallbackMode}\` mode because this is an n8n Cloud deployment. Existing ${kind} in Azure stays readable. Restart the instance after renewing the license to write new ${kind} to Azure again.`,
 			);
 			return;
 		}

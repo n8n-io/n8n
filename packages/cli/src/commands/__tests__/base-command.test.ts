@@ -1,10 +1,13 @@
 import { LicenseState, Logger, ModuleRegistry, ModulesConfig } from '@n8n/backend-common';
+import { ExecutionDataJsonStore } from '@n8n/backend-services';
 import { mockInstance } from '@n8n/backend-test-utils';
-import { AzureBlobConfig, ObjectStoreConfig } from '@n8n/blob-storage';
+import { AzureBlobConfig, AzureByteStore, ObjectStoreConfig } from '@n8n/blob-storage';
+import { AzureBlobService } from '@n8n/blob-storage/azure-blob';
 import { GlobalConfig } from '@n8n/config';
 import { SystemTaskMetadata } from '@n8n/decorators';
 import { Container } from '@n8n/di';
 import {
+	BinaryDataBlobManager,
 	BinaryDataConfig,
 	BinaryDataService,
 	ExecutionContextHookRegistry,
@@ -27,10 +30,6 @@ class TestCommand extends BaseCommand {
 	protected async initObjectStoreIfConfigured() {
 		return undefined;
 	}
-
-	protected async initAzureStoreIfConfigured() {
-		return undefined;
-	}
 }
 
 mockInstance(GlobalConfig, {
@@ -45,6 +44,8 @@ mockInstance(ModulesConfig);
 mockInstance(ModuleRegistry);
 mockInstance(ExecutionContextHookRegistry);
 const binaryDataService = mockInstance(BinaryDataService);
+const executionDataJsonStore = mockInstance(ExecutionDataJsonStore);
+const azureBlobService = mockInstance(AzureBlobService);
 mockInstance(DatabaseManager);
 const licenseState = mockInstance(LicenseState);
 const storageConfig = mockInstance(StorageConfig, { mode: 'database' });
@@ -153,21 +154,15 @@ describe('initBinaryDataService', () => {
 		const originalExecutionsMode = executions.mode;
 
 		let exit: ReturnType<typeof vi.spyOn>;
-		let initBlobManagers: ReturnType<typeof vi.spyOn>;
 
 		beforeEach(() => {
 			exit = vi.spyOn(process, 'exit').mockImplementation(() => {
 				throw new Error('process.exit');
 			});
-			initBlobManagers = vi
-				.spyOn(
-					TestCommand.prototype as unknown as { initBinaryDataBlobManagers: () => Promise<void> },
-					'initBinaryDataBlobManagers',
-				)
-				.mockResolvedValue(undefined);
 			licenseState.isBinaryDataAzureLicensed.mockReturnValue(false);
 			licenseState.isExecutionDataAzureLicensed.mockReturnValue(false);
 			azureBlobConfig.containerName = 'n8n-data';
+			azureBlobService.init.mockResolvedValue(undefined);
 		});
 
 		afterEach(() => {
@@ -209,11 +204,33 @@ describe('initBinaryDataService', () => {
 				);
 				expect(binaryDataConfig.mode).toBe(expectedBinaryMode);
 				expect(storageConfig.mode).toBe(expectedExecutionDataMode);
-				// Azure is still registered for reads when configured, but no longer required
-				expect(initBlobManagers).toHaveBeenCalledWith({ s3: false, azure: false });
+				expect(azureBlobService.init).toHaveBeenCalledTimes(1);
+				expect(binaryDataService.setManager).toHaveBeenCalledWith(
+					'azure',
+					expect.any(BinaryDataBlobManager),
+				);
+				expect(executionDataJsonStore.registerByteStore).toHaveBeenCalledWith(
+					'az',
+					expect.any(AzureByteStore),
+				);
 				expect(binaryDataService.init).toHaveBeenCalled();
 			},
 		);
+
+		it('should still start on n8n Cloud in fallback mode when connecting to Azure fails', async () => {
+			binaryDataConfig.mode = 'azure';
+			storageConfig.mode = 'azure';
+			deployment.type = 'cloud';
+			executions.mode = 'regular';
+			azureBlobService.init.mockRejectedValue(new Error('Azure unavailable'));
+
+			await new TestCommand().initBinaryDataService();
+
+			expect(exit).not.toHaveBeenCalled();
+			expect(binaryDataService.setManager).not.toHaveBeenCalledWith('azure', expect.anything());
+			expect(executionDataJsonStore.registerByteStore).not.toHaveBeenCalled();
+			expect(binaryDataService.init).toHaveBeenCalled();
+		});
 
 		it.each([
 			['binary data', () => (binaryDataConfig.mode = 'azure')],
