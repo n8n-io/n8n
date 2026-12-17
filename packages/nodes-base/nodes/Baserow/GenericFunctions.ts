@@ -172,6 +172,7 @@ export async function baserowApiRequestAllItems(
 	method: IHttpRequestMethods,
 	endpoint: RequestPath,
 	credentialType: string,
+	itemIndex: number,
 	body: IDataObject,
 	qs: IDataObject = {},
 ): Promise<IDataObject[]> {
@@ -181,8 +182,8 @@ export async function baserowApiRequestAllItems(
 	qs.page = 1;
 	qs.size = 100;
 
-	const returnAll = this.getNodeParameter('returnAll', 0, false);
-	const limit = this.getNodeParameter('limit', 0, 0);
+	const returnAll = this.getNodeParameter('returnAll', itemIndex, false);
+	const limit = this.getNodeParameter('limit', itemIndex, 0);
 
 	do {
 		responseData = await baserowApiRequest.call(this, method, endpoint, credentialType, body, qs);
