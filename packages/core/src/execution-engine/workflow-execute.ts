@@ -83,6 +83,7 @@ import {
 	buildGatewayCreditsFallbackHint,
 	getErrorItem,
 	getGatewayCreditsFallbackCandidates,
+	hasGatewayCreditsFallbackNodes,
 	isGatewayCreditsFallbackHint,
 	isCredentialFailure,
 	selectFailedCandidates,
@@ -158,6 +159,9 @@ export class WorkflowExecute {
 
 	/** Nodes that switched to Gateway credits after their own credential failed. */
 	private readonly gatewayCreditsFallbackNodes = new Set<string>();
+
+	/** Whether the workflow has a node with the Gateway credits backup, by workflow. */
+	private readonly gatewayCreditsFallbackInWorkflow = new WeakMap<Workflow, boolean>();
 
 	/** Nodes that ran on Gateway credits once in this execution, also when that run failed. */
 	private readonly gatewayCreditsFallbackTried = new Set<string>();
@@ -1962,6 +1966,14 @@ export class WorkflowExecute {
 				this.abortController.signal,
 				subNodeExecutionResults,
 			);
+
+		// Most workflows have no node with the backup. Check that once, and skip the rest.
+		let hasFallbackNodes = this.gatewayCreditsFallbackInWorkflow.get(workflow);
+		if (hasFallbackNodes === undefined) {
+			hasFallbackNodes = hasGatewayCreditsFallbackNodes(workflow);
+			this.gatewayCreditsFallbackInWorkflow.set(workflow, hasFallbackNodes);
+		}
+		if (!hasFallbackNodes) return await run();
 
 		const candidates = getGatewayCreditsFallbackCandidates(workflow, executionData.node);
 		if (candidates.length === 0) return await run();

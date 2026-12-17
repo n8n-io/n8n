@@ -12,6 +12,7 @@ import { mock } from 'vitest-mock-extended';
 import {
 	getErrorItem,
 	getGatewayCreditsFallbackCandidates,
+	hasGatewayCreditsFallbackNodes,
 	isCredentialFailure,
 	selectFailedCandidates,
 	switchToGatewayCredits,
@@ -77,6 +78,24 @@ describe('gateway credits fallback helpers', () => {
 		test('returns false for other errors', () => {
 			expect(isCredentialFailure(new Error('Cannot read properties of undefined'))).toBe(false);
 			expect(isCredentialFailure(undefined)).toBe(false);
+		});
+	});
+
+	describe('hasGatewayCreditsFallbackNodes', () => {
+		test('returns true when a node has the backup on', () => {
+			const workflow = buildWorkflow(
+				nodeWithCredentials('A'),
+				nodeWithCredentials('B', ownCredential()),
+			);
+			expect(hasGatewayCreditsFallbackNodes(workflow)).toBe(true);
+		});
+
+		test('returns false when no node has the backup on', () => {
+			const workflow = buildWorkflow(
+				nodeWithCredentials('A'),
+				nodeWithCredentials('B', ownCredential(false)),
+			);
+			expect(hasGatewayCreditsFallbackNodes(workflow)).toBe(false);
 		});
 	});
 

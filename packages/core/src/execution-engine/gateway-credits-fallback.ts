@@ -46,6 +46,14 @@ function getFallbackCredentialTypes(node: INode): string[] {
 }
 
 /**
+ * Whether a node of the workflow has the Gateway credits backup turned on. When no
+ * node has it, the engine runs the nodes without the backup logic.
+ */
+export function hasGatewayCreditsFallbackNodes(workflow: Workflow): boolean {
+	return Object.values(workflow.nodes).some(hasFallbackSlot);
+}
+
+/**
  * The node and the sub-nodes it uses (chat models, tools, memory, and their own
  * sub-nodes) that have a credential slot with the Gateway credits backup turned on.
  */
