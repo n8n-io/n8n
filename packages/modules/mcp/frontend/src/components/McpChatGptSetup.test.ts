@@ -191,7 +191,7 @@ describe('McpChatGptSetup', () => {
 
 			expect(platformOption(result, 'Desktop')).toHaveAttribute('aria-checked', 'true');
 			expect(platformOption(result, 'Web')).toHaveAttribute('aria-checked', 'false');
-			expect(result.getByText(DESKTOP_SCOPE)).toBeVisible();
+			expect(result.queryByText(DESKTOP_SCOPE)).not.toBeInTheDocument();
 			const steps = result.getByTestId('mcp-chatgpt-steps');
 			expect(within(steps).getAllByRole('listitem')).toHaveLength(4);
 			expect(steps).toHaveTextContent(

@@ -102,9 +102,6 @@ const testPrompt = computed(() => i18n.baseText('settings.mcp.connectDialog.chat
 						<span :data-attr="`mcp-chatgpt-platform-${option.value}`">{{ option.label }}</span>
 					</template>
 				</N8nSegmentControl>
-				<N8nText v-if="!isWeb" tag="p" step="sm" color="text-light">
-					{{ i18n.baseText('settings.mcp.connectDialog.chatgpt.desktop.description') }}
-				</N8nText>
 			</div>
 		</template>
 	</N8nItem>

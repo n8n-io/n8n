@@ -5685,7 +5685,6 @@
 	"settings.mcp.connectDialog.chatgpt.platform.label": "Where you use ChatGPT",
 	"settings.mcp.connectDialog.chatgpt.platform.web": "Web",
 	"settings.mcp.connectDialog.chatgpt.platform.desktop": "Desktop",
-	"settings.mcp.connectDialog.chatgpt.desktop.description": "For local Work and Codex sessions",
 	"settings.mcp.connectDialog.chatgpt.copyUrl.title": "Copy your n8n server URL",
 	"settings.mcp.connectDialog.chatgpt.web.openPlugins.title": "Open Plugins in ChatGPT",
 	"settings.mcp.connectDialog.chatgpt.web.openPlugins.button": "Open Plugins",
