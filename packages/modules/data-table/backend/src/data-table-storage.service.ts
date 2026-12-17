@@ -19,7 +19,7 @@ const USED_STORAGE_SCAN_TIMEOUT_MS = 2 * Time.seconds.toMilliseconds;
 // A scan that waits behind a schema change or a clear must not count as a slow scan.
 const USED_STORAGE_SCAN_LOCK_TIMEOUT_MS = 200;
 const USED_STORAGE_SCAN_PAUSE_AFTER_TIMEOUT_MS = 10 * Time.minutes.toMilliseconds;
-const USED_STORAGE_SCAN_RETRY_AFTER_DELETE_ROWS_MS = 1 * Time.minutes.toMilliseconds;
+const USED_STORAGE_SCAN_RETRY_AFTER_FREEING_MS = 1 * Time.minutes.toMilliseconds;
 
 @Service()
 export class DataTableStorageService {
@@ -49,14 +49,12 @@ export class DataTableStorageService {
 	}
 
 	/**
-	 * Clear and delete table make the table files smaller, so the next scan is fast. After
-	 * deleting rows the scan reads the same pages, so it retries at most once per minute.
+	 * Freed storage can make the next scan fast enough, but not always: a clear of a small
+	 * table, or a clear that falls back to DELETE, leaves the slow tables as they are. So a
+	 * freeing action ends the pause at most once per minute.
 	 */
-	endUsedStorageScanPause(cause: 'delete-rows' | 'clear-or-delete-table') {
-		if (
-			cause === 'clear-or-delete-table' ||
-			Date.now() - this.usedStorageScanPausedAt >= USED_STORAGE_SCAN_RETRY_AFTER_DELETE_ROWS_MS
-		) {
+	endUsedStorageScanPause() {
+		if (Date.now() - this.usedStorageScanPausedAt >= USED_STORAGE_SCAN_RETRY_AFTER_FREEING_MS) {
 			this.usedStorageScanPausedUntil = 0;
 		}
 	}

@@ -690,39 +690,38 @@ describe('Data Table Size Tests', () => {
 					driverError: { code: '57014' },
 				});
 
-				it('scans again right after a clear', async () => {
-					const id = await createTableWithRows('timeout-then-clear');
-					vi.spyOn(Date, 'now').mockReturnValue(0);
-					vi.spyOn(
-						Container.get(DataTableRowsRepository),
-						'measureUsedStorage',
-					).mockRejectedValueOnce(timeout);
-					expect((await measure(ALWAYS_SCAN)).measurement).toBe('allocated');
-
-					await dataTableService.clearRows(id, project1.id);
-
-					expect((await measure(ALWAYS_SCAN)).measurement).toBe('used');
-				});
-
-				it('scans again after deleting rows only when the pause is one minute old', async () => {
-					const id = await createTableWithRows('timeout-then-delete');
+				it.each([
+					[
+						'a clear of a small table',
+						async (_largeId: string, smallId: string) =>
+							await dataTableService.clearRows(smallId, project1.id),
+					],
+					[
+						'deleting rows',
+						async (largeId: string, _smallId: string, n: number) =>
+							await dataTableService.deleteRows(largeId, project1.id, {
+								filter: { type: 'and', filters: [{ columnName: 'n', condition: 'eq', value: n }] },
+							}),
+					],
+				])('scans again after %s only when the pause is one minute old', async (_, free) => {
+					const largeId = await createTableWithRows('timeout-large');
+					const { id: smallId } = await dataTableService.createDataTable(project1.id, {
+						name: 'timeout-small',
+						columns: [{ name: 'n', type: 'number' }],
+					});
 					const now = vi.spyOn(Date, 'now').mockReturnValue(0);
 					vi.spyOn(
 						Container.get(DataTableRowsRepository),
 						'measureUsedStorage',
 					).mockRejectedValueOnce(timeout);
 					expect((await measure(ALWAYS_SCAN)).measurement).toBe('allocated');
-					const deleteRow = async (n: number) =>
-						await dataTableService.deleteRows(id, project1.id, {
-							filter: { type: 'and', filters: [{ columnName: 'n', condition: 'eq', value: n }] },
-						});
 
 					now.mockReturnValue(60 * 1000 - 1);
-					await deleteRow(1);
+					await free(largeId, smallId, 1);
 					expect((await measure(ALWAYS_SCAN)).measurement).toBe('allocated');
 
 					now.mockReturnValue(60 * 1000);
-					await deleteRow(2);
+					await free(largeId, smallId, 2);
 					expect((await measure(ALWAYS_SCAN)).measurement).toBe('used');
 				});
 			});

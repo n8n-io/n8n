@@ -303,6 +303,63 @@ describe('DataTableSizeValidator', () => {
 		});
 	});
 
+	describe('recordGrowth during a measurement', () => {
+		const MB = 1024 * 1024;
+		const time1 = new Date('2024-01-01T00:00:00Z');
+		const afterCacheDuration = new Date('2024-01-01T00:00:01.001Z');
+		const withinCacheDuration = new Date('2024-01-01T00:00:01.500Z');
+
+		const sizeData = (totalBytes: number, measurement: 'allocated' | 'used') => ({
+			totalBytes,
+			measurement,
+			dataTables: {
+				dt1: { id: 'dt1', name: 'Table', projectId: 'p1', projectName: 'P', sizeBytes: totalBytes },
+			},
+		});
+
+		const startSlowMeasurement = () => {
+			let finish: (value: ReturnType<typeof sizeData>) => void = () => {};
+			fetchSizeFn.mockImplementationOnce(
+				async () => await new Promise((resolve) => (finish = resolve)),
+			);
+			const measurement = validator.getCachedSizeData(fetchSizeFn, afterCacheDuration);
+			return { measurement, finish: (value: ReturnType<typeof sizeData>) => finish(value) };
+		};
+
+		it('adds growth recorded during the measurement to its result', async () => {
+			fetchSizeFn.mockResolvedValueOnce(sizeData(90 * MB, 'used'));
+			await validator.getCachedSizeData(fetchSizeFn, time1);
+			const { measurement, finish } = startSlowMeasurement();
+
+			validator.recordGrowth('dt1', 1 * MB);
+			finish(sizeData(92 * MB, 'used'));
+
+			await expect(measurement).resolves.toMatchObject({
+				totalBytes: 93 * MB,
+				dataTables: { dt1: { sizeBytes: 93 * MB } },
+			});
+			await expect(
+				validator.getCachedSizeData(fetchSizeFn, withinCacheDuration),
+			).resolves.toMatchObject({ totalBytes: 93 * MB });
+			expect(fetchSizeFn).toHaveBeenCalledTimes(2);
+		});
+
+		it('keeps the result of a measurement while writes finish during it', async () => {
+			fetchSizeFn.mockResolvedValueOnce(sizeData(50 * MB, 'allocated'));
+			await validator.getCachedSizeData(fetchSizeFn, time1);
+			const { measurement, finish } = startSlowMeasurement();
+
+			validator.recordGrowth('dt1', 1 * MB);
+			finish(sizeData(60 * MB, 'used'));
+			await measurement;
+
+			await expect(
+				validator.getCachedSizeData(fetchSizeFn, withinCacheDuration),
+			).resolves.toMatchObject({ totalBytes: 61 * MB });
+			expect(fetchSizeFn).toHaveBeenCalledTimes(2);
+		});
+	});
+
 	describe('recordRowsDeleted', () => {
 		const time1 = new Date('2024-01-01T00:00:00Z');
 		const time2 = new Date('2024-01-01T00:00:00.500Z');

@@ -16,6 +16,7 @@ export class DataTableSizeValidator {
 	private cachedSizeData: DataTablesStorageData | undefined;
 	private pendingCheck: Promise<DataTablesStorageData> | null = null;
 	private generation = 0;
+	private readonly growthDuringMeasurement = new Map<string, number>();
 
 	constructor(
 		private readonly globalConfig: GlobalConfig,
@@ -40,20 +41,35 @@ export class DataTableSizeValidator {
 		if (this.pendingCheck) return await this.pendingCheck;
 		if (!this.shouldRefresh(now)) return this.cachedSizeData!;
 
-		const generation = this.generation;
-		const check = fetchSizeDataFn();
+		const check = this.measure(fetchSizeDataFn, now);
 		this.pendingCheck = check;
 		try {
-			const result = await check;
-			// After a reset, the result can still hold storage that a clear or a delete freed.
-			if (generation === this.generation) {
-				this.cachedSizeData = result;
-				this.lastCheck = now;
-			}
-			return result;
+			return await check;
 		} finally {
 			if (this.pendingCheck === check) this.pendingCheck = null;
 		}
+	}
+
+	private async measure(
+		fetchSizeDataFn: () => Promise<DataTablesStorageData>,
+		now: Date,
+	): Promise<DataTablesStorageData> {
+		const generation = this.generation;
+		this.growthDuringMeasurement.clear();
+		const result = await fetchSizeDataFn();
+
+		// After a reset, the result can still hold storage that a clear or a delete freed.
+		if (generation !== this.generation) return result;
+
+		// The measurement can miss writes that finished while it ran. Counting a write twice is safe.
+		let measured = result;
+		for (const [dataTableId, bytes] of this.growthDuringMeasurement) {
+			measured = withGrowth(measured, dataTableId, bytes);
+		}
+		this.growthDuringMeasurement.clear();
+		this.cachedSizeData = measured;
+		this.lastCheck = now;
+		return measured;
 	}
 
 	async validateSize(
@@ -105,22 +121,25 @@ export class DataTableSizeValidator {
 	recordGrowth(dataTableId: string, estimatedBytes: number) {
 		const cached = this.cachedSizeData;
 
+		// A reset here would throw away the running measurement, and parallel writes could
+		// then throw away every scan.
+		if (this.pendingCheck) {
+			this.growthDuringMeasurement.set(
+				dataTableId,
+				(this.growthDuringMeasurement.get(dataTableId) ?? 0) + estimatedBytes,
+			);
+			if (cached?.measurement === 'used') {
+				this.cachedSizeData = withGrowth(cached, dataTableId, estimatedBytes);
+			}
+			return;
+		}
+
 		if (cached?.measurement !== 'used') {
 			this.reset();
 			return;
 		}
 
-		const table = cached.dataTables[dataTableId];
-		this.cachedSizeData = {
-			...cached,
-			totalBytes: cached.totalBytes + estimatedBytes,
-			dataTables: table
-				? {
-						...cached.dataTables,
-						[dataTableId]: { ...table, sizeBytes: table.sizeBytes + estimatedBytes },
-					}
-				: cached.dataTables,
-		};
+		this.cachedSizeData = withGrowth(cached, dataTableId, estimatedBytes);
 	}
 
 	/**
@@ -137,5 +156,21 @@ export class DataTableSizeValidator {
 		this.lastCheck = undefined;
 		this.cachedSizeData = undefined;
 		this.pendingCheck = null;
+		this.growthDuringMeasurement.clear();
 	}
+}
+
+function withGrowth(
+	data: DataTablesStorageData,
+	dataTableId: string,
+	bytes: number,
+): DataTablesStorageData {
+	const table = data.dataTables[dataTableId];
+	return {
+		...data,
+		totalBytes: data.totalBytes + bytes,
+		dataTables: table
+			? { ...data.dataTables, [dataTableId]: { ...table, sizeBytes: table.sizeBytes + bytes } }
+			: data.dataTables,
+	};
 }

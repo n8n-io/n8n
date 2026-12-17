@@ -1052,7 +1052,7 @@ export class DataTableService {
 	}
 
 	private onStorageFreed(cause: 'delete-rows' | 'clear-or-delete-table') {
-		this.dataTableStorageService.endUsedStorageScanPause(cause);
+		this.dataTableStorageService.endUsedStorageScanPause();
 		if (cause === 'delete-rows') {
 			this.dataTableSizeValidator.recordRowsDeleted();
 		} else {
