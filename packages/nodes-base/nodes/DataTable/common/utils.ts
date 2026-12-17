@@ -29,8 +29,9 @@ const DATA_TABLE_NAME_PAGE_SIZE = 100;
 export async function findDataTableByName(
 	ctx: IExecuteFunctions | ILoadOptionsFunctions,
 	name: string,
+	aggregateProxy?: IDataTableProjectAggregateService,
 ): Promise<{ id: string; name: string } | undefined> {
-	const aggregateProxy = await getDataTableAggregateProxy(ctx);
+	aggregateProxy ??= await getDataTableAggregateProxy(ctx);
 	const normalizedName = name.toLowerCase();
 	const matches: Array<{ id: string; name: string }> = [];
 
