@@ -12,7 +12,7 @@ import { randomUUID } from 'node:crypto';
 
 import { indexColumnsInOrder } from './shared/index-columns';
 
-const MIGRATION_NAME = 'AddLeaseIdAndKeyColumns1797420045585';
+const MIGRATION_NAME = 'AddLeaseIdAndKeyColumns1797506734335';
 
 const isSqlite = (process.env.DB_TYPE ?? 'sqlite') === 'sqlite';
 

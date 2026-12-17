@@ -7,7 +7,7 @@ type SchemaBuilder = MigrationContext['schemaBuilder'];
  *
  * No unique index or foreign key may cover `lease.leaseSessionId`, `lease.fencingToken` or `lease.revokedAt`: updates to them then do not conflict with the `FOR KEY SHARE` lock of a fence check, and holder updates keep the `FOR NO KEY UPDATE` lock.
  */
-export class AddLeaseIdAndKeyColumns1797420045585 implements ReversibleMigration {
+export class AddLeaseIdAndKeyColumns1797506734335 implements ReversibleMigration {
 	async up(context: MigrationContext) {
 		await context.schemaBuilder.dropTable('lease');
 		await createLeaseTableWithIdAndKeyColumns(context);
