@@ -72,6 +72,7 @@ import {
 
 import { CredentialTypes } from '@/credential-types';
 import { createCredentialsFromCredentialsEntity, CredentialsHelper } from '@/credentials-helper';
+import { CredentialsOverwrites } from '@/credentials-overwrites';
 import { CredentialNotFoundError } from '@/errors/credential-not-found.error';
 import { CredentialsPermissionChecker } from '@/executions/pre-execution-checks/credentials-permission-checker';
 import { BadRequestError, ConflictError, ForbiddenError, NotFoundError } from '@n8n/errors';
@@ -281,6 +282,7 @@ export class CredentialsService {
 		private readonly userRepository: UserRepository,
 		private readonly credentialsFinderService: CredentialsFinderService,
 		private readonly credentialsHelper: CredentialsHelper,
+		private readonly credentialsOverwrites: CredentialsOverwrites,
 		private readonly externalSecretsConfig: ExternalSecretsConfig,
 		private readonly externalSecretsProviderAccessCheckService: SecretsProviderAccessCheckService,
 		private readonly connectionStatusProxy: CredentialConnectionStatusProxy,
@@ -1177,7 +1179,11 @@ export class CredentialsService {
 			throw error;
 		}
 
-		const withRequiredDefaults = { ...data };
+		// Overwrites are never stored in the DB, and the editor strips them before saving; a run
+		// fills them in with `applyOverwrite`, the same way `applyDefaultsAndOverwrites` does.
+		const withOverwrites = this.credentialsOverwrites.applyOverwrite(credential.type, data);
+
+		const withRequiredDefaults = { ...withOverwrites };
 		for (const property of properties) {
 			if (!property.required) continue;
 			const value = withRequiredDefaults[property.name];

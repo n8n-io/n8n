@@ -59,6 +59,7 @@ import { CredentialsService } from '@/credentials/credentials.service';
 import type { InstanceCredentialUseRegistry } from '@/credentials/instance-credential-use.registry';
 import * as validation from '@/credentials/validation';
 import type { CredentialsHelper } from '@/credentials-helper';
+import type { CredentialsOverwrites } from '@/credentials-overwrites';
 import type { PolicyActor } from '@/policy/policy-enforcement-backend';
 import type { PolicyEnforcementService } from '@/policy/policy-enforcement.service';
 import { PolicyViolationError } from '@/policy/policy-violation.error';
@@ -132,6 +133,7 @@ describe('CredentialsService', () => {
 	const userRepository = mock<UserRepository>();
 	const credentialsFinderService = mock<CredentialsFinderService>();
 	const credentialsHelper = mock<CredentialsHelper>();
+	const credentialsOverwrites = mock<CredentialsOverwrites>();
 	const externalSecretsConfig = mock<ExternalSecretsConfig>();
 	const externalSecretsProviderAccessCheckService = mock<SecretsProviderAccessCheckService>();
 	const connectionStatusProxy = mock<CredentialConnectionStatusProxy>();
@@ -160,6 +162,7 @@ describe('CredentialsService', () => {
 		userRepository,
 		credentialsFinderService,
 		credentialsHelper,
+		credentialsOverwrites,
 		externalSecretsConfig,
 		externalSecretsProviderAccessCheckService,
 		connectionStatusProxy,
@@ -175,6 +178,7 @@ describe('CredentialsService', () => {
 
 	beforeEach(() => {
 		vi.resetAllMocks();
+		credentialsOverwrites.applyOverwrite.mockImplementation((_type, data) => data);
 		policyEnforcementService.enforceCredentialSave.mockResolvedValue(cleared);
 		credentialDependencyService.resolveExternalSecretsStoreDependencyFilter.mockResolvedValue(
 			undefined,
@@ -1496,6 +1500,34 @@ describe('CredentialsService', () => {
 			]);
 
 			await expect(service.hasNoData(ollamaCredential)).resolves.toBe(true);
+		});
+
+		it('does not count a required field that an admin overwrite fills in', async () => {
+			// An OAuth1 admin overwrite for `consumerKey`/`consumerSecret` is never stored in the DB;
+			// the editor strips it before saving, and only a run fills it in, via `applyOverwrite`.
+			vi.spyOn(Credentials.prototype, 'getData').mockResolvedValueOnce({});
+			credentialsHelper.getCredentialsProperties.mockReturnValue([
+				{
+					displayName: 'Consumer Key',
+					name: 'consumerKey',
+					type: 'string',
+					required: true,
+					default: '',
+				},
+				{
+					displayName: 'Consumer Secret',
+					name: 'consumerSecret',
+					type: 'string',
+					required: true,
+					default: '',
+				},
+			]);
+			credentialsOverwrites.applyOverwrite.mockReturnValue({
+				consumerKey: 'overwritten-key',
+				consumerSecret: 'overwritten-secret',
+			});
+
+			await expect(service.hasNoData(ollamaCredential)).resolves.toBe(false);
 		});
 
 		it('does not count a credential as needing setup for a required field a form would not show', async () => {
