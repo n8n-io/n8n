@@ -215,6 +215,12 @@ describe('agent-sse-stream — stringifyError (via error chunk)', () => {
 		expect(events).toEqual([{ type: 'error', message: 'something broke' }]);
 	});
 
+	it('shows the "send it again" text for an interrupted turn, not the internal reason', async () => {
+		const error = new AgentExecutionInterruptedError('Agent turn interrupted by shutdown');
+		const events = await collectEvents([{ type: 'error', error }]);
+		expect(events).toEqual([{ type: 'error', message: INTERRUPTED_REPLY_TEXT }]);
+	});
+
 	it('JSON-stringifies a plain object error', async () => {
 		const error = { code: 'TIMEOUT', retryAfter: 30 };
 		const events = await collectEvents([{ type: 'error', error }]);

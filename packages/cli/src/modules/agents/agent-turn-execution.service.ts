@@ -24,6 +24,7 @@ import { AgentExecutionRecordingError } from './agent-execution-recording.error'
 import { AgentTurnAlreadyRunningError } from './agent-turn-already-running.error';
 import { AgentChatExecutionService } from './agent-chat-execution.service';
 import { SESSION_STOPPED_REASON } from './agent-session-stop-reason';
+import { isAgentExecutionInterrupted } from './agent-execution-interrupted.error';
 import { AgentKnowledgeUsageTracker } from './agent-knowledge-usage-tracker';
 import { AgentMessageQueueService } from './agent-message-queue.service';
 import { AgentMessageSteeringService } from './agent-message-steering.service';
@@ -374,6 +375,20 @@ export class AgentTurnExecutionService {
 					yield event;
 				}
 				continue;
+			}
+
+			// The runtime reports an abort mid-stream as a plain abort error chunk. When
+			// shutdown or a lost heartbeat interrupted the turn, report that reason
+			// instead, so the chat replies show the "send it again" text.
+			const abortReason = turn.options.abortSignal?.reason;
+			if (
+				chunk.type === 'error' &&
+				turn.options.abortSignal?.aborted &&
+				isAgentExecutionInterrupted(abortReason) &&
+				!isAgentExecutionInterrupted(chunk.error)
+			) {
+				const { isAbortError } = await import('@n8n/agents');
+				if (isAbortError(chunk.error)) chunk = { ...chunk, error: abortReason };
 			}
 
 			// Report requested stops consistently across chat and integration streams.

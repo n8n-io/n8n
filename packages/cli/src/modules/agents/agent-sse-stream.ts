@@ -363,6 +363,8 @@ function apiCallErrorMessage(error: unknown): string | undefined {
 
 function stringifyError(error: unknown): string {
 	try {
+		// Same text chat platforms post, not the internal reason for the stop.
+		if (isAgentExecutionInterrupted(error)) return INTERRUPTED_REPLY_TEXT;
 		// Its provider body sits on `cause`. Show the readable message instead.
 		if (error instanceof PromptCacheParamsError) return error.message;
 		const gatewayMessage = apiCallErrorMessage(error);

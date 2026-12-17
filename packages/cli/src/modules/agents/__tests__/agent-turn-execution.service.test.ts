@@ -17,6 +17,7 @@ import { mock } from 'vitest-mock-extended';
 
 import type { AgentKnowledgeUsageTracker } from '../agent-knowledge-usage-tracker';
 import type { AgentChatExecutionService } from '../agent-chat-execution.service';
+import { AgentExecutionInterruptedError } from '../agent-execution-interrupted.error';
 import type { AgentExecutionService, RecordMessageParams } from '../agent-execution.service';
 import type { AgentMessageQueueService } from '../agent-message-queue.service';
 import type { AgentMessageSteeringService } from '../agent-message-steering.service';
@@ -442,6 +443,39 @@ describe('onBeforeFinalize', () => {
 			});
 		},
 	);
+
+	it('reports the interrupt reason instead of the abort chunk of a turn cut off mid-stream', async () => {
+		const controller = new AbortController();
+		const interrupted = new AgentExecutionInterruptedError('Shutting down');
+		const abortChunk = new Error('Agent run was aborted');
+		abortChunk.name = 'AbortError';
+		const { chunks } = await runTurn(
+			[
+				{ type: 'error', error: abortChunk },
+				{ type: 'finish', finishReason: 'error' },
+			],
+			{ abortController: controller, beforeStream: () => controller.abort(interrupted) },
+		);
+
+		expect(chunks).toContainEqual({ type: 'error', error: interrupted });
+	});
+
+	it('keeps a real failure that arrives after an interrupt', async () => {
+		const controller = new AbortController();
+		const failure = new Error('model failed');
+		const { chunks } = await runTurn(
+			[
+				{ type: 'error', error: failure },
+				{ type: 'finish', finishReason: 'error' },
+			],
+			{
+				abortController: controller,
+				beforeStream: () => controller.abort(new AgentExecutionInterruptedError('Shutting down')),
+			},
+		);
+
+		expect(chunks).toContainEqual({ type: 'error', error: failure });
+	});
 
 	it('stores the turn when the hook fails', async () => {
 		const { executions } = await runTurn([{ type: 'finish', finishReason: 'stop' }], {
