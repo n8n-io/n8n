@@ -3639,17 +3639,27 @@ describe('CredentialsService', () => {
 						});
 					});
 
-					it('keeps the list item, with empty data, when the stored data is not an object', async () => {
-						vi.spyOn(Credentials.prototype, 'getData').mockResolvedValue(
-							null as unknown as ICredentialDataDecryptedObject,
-						);
+					it.each([
+						{ isResolvable: false, needsSetup: true },
+						{ isResolvable: true, needsSetup: false },
+					])(
+						'keeps the list item, with empty data, when the stored data is not an object (isResolvable: $isResolvable)',
+						async ({ isResolvable, needsSetup }) => {
+							vi.spyOn(Credentials.prototype, 'getData').mockResolvedValue(
+								null as unknown as ICredentialDataDecryptedObject,
+							);
+							connectionStatusProxy.findMyConnections.mockResolvedValue(new Map());
 
-						const result = await listWithUpdateScope();
+							const result = await listWithUpdateScope({
+								...regularCredential,
+								isResolvable,
+							} as CredentialsEntity);
 
-						expect(result).toHaveLength(1);
-						expect(result[0].data).toEqual({});
-						expect(result[0].needsSetup).toBe(true);
-					});
+							expect(result).toHaveLength(1);
+							expect(result[0].data).toEqual({});
+							expect(result[0].needsSetup).toBe(needsSetup);
+						},
+					);
 
 					it('is false, with empty data, for a private credential whose data cannot be read', async () => {
 						vi.spyOn(Credentials.prototype, 'getData').mockRejectedValue(
