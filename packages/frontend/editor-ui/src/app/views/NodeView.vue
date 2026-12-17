@@ -383,8 +383,9 @@ const showEmptyCanvasComposer = computed(
 		isInstanceAiReady.value &&
 		buildManuallyByDefaultStore.isComposerVariant,
 );
-const isCanvasEmpty = computed(() => (workflowDocumentStore?.value?.allNodes ?? []).length === 0);
 // EOF Experiment cleanup
+
+const isCanvasEmpty = computed(() => (workflowDocumentStore?.value?.allNodes ?? []).length === 0);
 
 const runWorkflowButtonType = computed(() =>
 	isDemoRoute.value ? 'secondary' : executionButtonType.value,
@@ -796,7 +797,7 @@ const surveyTimer = useTimeoutFn(
 useEventListener(
 	() => (surveyTimer.isPending.value ? window : null),
 	['pointerdown', 'pointermove', 'keydown', 'wheel'],
-	surveyTimer.start,
+	() => surveyTimer.start(),
 	{ capture: true, passive: true },
 );
 watch([workflowId, isCanvasEmpty], surveyTimer.stop);
