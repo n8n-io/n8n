@@ -308,6 +308,14 @@ const meta = {
 			source: { type: 'dynamic' },
 		},
 	},
+	argTypes: {
+		menuWidth: {
+			control: 'select',
+			options: ['trigger', 'content'],
+			description:
+				'How the menu width is chosen. Default is trigger, which matches the input. Content width tokens override this.',
+		},
+	},
 } satisfies GenericMeta<typeof Combobox>;
 export default meta;
 
@@ -342,7 +350,7 @@ export const Items = {
 } satisfies Story;
 
 export const LongList = {
-	name: 'Long list',
+	name: 'Long List',
 	render: () => ({
 		components: { Combobox },
 		setup() {
@@ -938,7 +946,7 @@ export const WithKeywords = {
 } satisfies Story;
 
 export const WithIconsAndEmojis = {
-	name: 'With Icons and Emojis',
+	name: 'With Icons And Emojis',
 	render: (args) => ({
 		components: { Combobox, N8nInputLabel },
 		setup() {
@@ -1158,31 +1166,130 @@ const overflowItems: ComboboxItemType[] = [
 ];
 
 export const ItemOverflow = {
-	name: 'Item overflow',
+	name: 'Item Overflow',
 	render: () => ({
-		components: { Combobox },
+		components: { Combobox, N8nInputLabel },
 		setup() {
 			const truncateValue = ref<string>();
 			const wrapValue = ref<string>();
 			return { overflowItems, truncateValue, wrapValue };
 		},
 		template: `
-		<div style="display: flex; gap: var(--spacing--lg); align-items: flex-start;">
-			<div style="width: 160px;">
-				<Combobox
-					:items="overflowItems"
-					v-model="truncateValue"
-					placeholder="Truncate"
-				/>
-			</div>
-			<div style="width: 160px;">
-				<Combobox
-					:items="overflowItems"
-					v-model="wrapValue"
-					item-overflow="wrap"
-					placeholder="Wrap"
-				/>
-			</div>
+		<div style="display: flex; flex-direction: column; gap: var(--spacing--lg);">
+			<N8nInputLabel label="Truncate">
+				<div style="width: 160px;">
+					<Combobox
+						:items="overflowItems"
+						v-model="truncateValue"
+						placeholder="Truncate"
+					/>
+				</div>
+			</N8nInputLabel>
+			<N8nInputLabel label="Wrap">
+				<div style="width: 160px;">
+					<Combobox
+						:items="overflowItems"
+						v-model="wrapValue"
+						item-overflow="wrap"
+						placeholder="Wrap"
+					/>
+				</div>
+			</N8nInputLabel>
+		</div>
+		`,
+	}),
+} satisfies Story;
+
+const shortMenuItems: ComboboxItemType[] = [
+	{ label: 'OK', value: 'ok' },
+	{ label: 'Done', value: 'done' },
+	{ label: 'Sync', value: 'sync' },
+];
+
+export const MenuWidth = {
+	name: 'Menu Width',
+	render: () => ({
+		components: { Combobox, N8nInputLabel },
+		setup() {
+			const triggerNarrow = ref<string>();
+			const triggerWide = ref<string>();
+			const contentNarrow = ref<string>();
+			const shortTrigger = ref<string>();
+			const shortContent = ref<string>();
+			const customWidth = ref<string>();
+			return {
+				overflowItems,
+				shortMenuItems,
+				triggerNarrow,
+				triggerWide,
+				contentNarrow,
+				shortTrigger,
+				shortContent,
+				customWidth,
+			};
+		},
+		template: `
+		<div style="display: flex; flex-direction: column; gap: var(--spacing--lg);">
+			<N8nInputLabel label="Matches the Input (160px)">
+				<div style="width: 160px;">
+					<Combobox
+						:items="overflowItems"
+						v-model="triggerNarrow"
+						placeholder="Search"
+					/>
+				</div>
+			</N8nInputLabel>
+			<N8nInputLabel label="Matches the Input (320px)">
+				<div style="width: 320px;">
+					<Combobox
+						:items="overflowItems"
+						v-model="triggerWide"
+						placeholder="Search"
+					/>
+				</div>
+			</N8nInputLabel>
+			<N8nInputLabel label="Sizes to the Item Labels (160px Input)">
+				<div style="width: 160px;">
+					<Combobox
+						:items="overflowItems"
+						v-model="contentNarrow"
+						menu-width="content"
+						placeholder="Search"
+					/>
+				</div>
+			</N8nInputLabel>
+			<N8nInputLabel label="Short Labels Still Match the Input (320px)">
+				<div style="width: 320px;">
+					<Combobox
+						:items="shortMenuItems"
+						v-model="shortTrigger"
+						placeholder="Search"
+					/>
+				</div>
+			</N8nInputLabel>
+			<N8nInputLabel label="Short Labels, Sizes to the Items (320px Input)">
+				<div style="width: 320px;">
+					<Combobox
+						:items="shortMenuItems"
+						v-model="shortContent"
+						menu-width="content"
+						placeholder="Search"
+					/>
+				</div>
+			</N8nInputLabel>
+			<N8nInputLabel label="Custom Width (280px Menu, 160px Input)">
+				<div style="width: 160px;">
+					<Combobox
+						:items="overflowItems"
+						v-model="customWidth"
+						content-class="combobox-menu-custom"
+						placeholder="Search"
+					/>
+				</div>
+			</N8nInputLabel>
+			<component is="style">
+				.combobox-menu-custom { --n8n-combobox--content-width: 280px; }
+			</component>
 		</div>
 		`,
 	}),

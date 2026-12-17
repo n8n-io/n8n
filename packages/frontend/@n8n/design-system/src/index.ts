@@ -51,6 +51,7 @@ export type {
 	ComboboxGroupItem,
 	ComboboxItem,
 	ComboboxItemOverflow,
+	ComboboxMenuWidth,
 	ComboboxItemSlots,
 	ComboboxOptionBase,
 	ComboboxProps,

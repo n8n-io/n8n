@@ -51,6 +51,7 @@ Use `type: 'group'` for sections. The `label` is optional. Each group maps to it
 - `required?: boolean` — Mark the field as required (reka-ui root)
 - `icon?: IconOrEmoji` — Leading visual in the trigger when no selected item icon is available. An object is an icon or an emoji.
 - `itemOverflow?: 'wrap' | 'truncate'` — How a menu item label fits when it is wider than the menu. `truncate` keeps the label on one line and ends it with an ellipsis. `wrap` breaks the label onto more than one line. Default: `truncate`. The closed field stays on one line. `N8nComboboxItem` accepts the same prop when the `item` slot replaces the default row.
+- `menuWidth?: 'trigger' | 'content'` — How the menu width is chosen. `trigger` matches the input width. `content` sizes the menu to its item labels and keeps it at least `--spacing--4xl` wide. Default: `trigger`. The content width tokens override either value.
 - `resetSearchTermOnBlur?: boolean` — Reset search text on blur | reka default: `true`
 - `resetSearchTermOnSelect?: boolean` — Reset search text on select | reka default: `true`
 - `openOnClick?: boolean` — Open dropdown when input is clicked | reka default: `false`
@@ -59,6 +60,14 @@ Use `type: 'group'` for sections. The `label` is optional. Each group maps to it
 - `loading?: boolean` — Show `N8nSpinner` (dots, medium) in place of the clear button and the popup button. In multiple mode the spinner stays at the end of the tags field while the tags scroll. The anchor sets `aria-busy`. The spinner's accessible name is "Searching". Set this while replacing `items` from a remote search. Default: `false`
 - `teleported?: boolean` — Whether to teleport the dropdown to body. Default: `true`
 - `portalTarget?: string | HTMLElement` — Portal target element (e.g. pop-out window's `document.body`). When set, portals content to the specified element.
+
+**Content tokens**
+
+Set a token on the dropdown content, or on an ancestor of the menu, to override `menuWidth`. When a token is unset, the menu uses `menuWidth`.
+
+- `--n8n-combobox--content-width` Width of the menu. | `trigger`: the input width. `content`: `max-content`
+- `--n8n-combobox--content-min-width` Minimum width of the menu. | `trigger`: the input width. `content`: `--spacing--4xl`
+- `--n8n-combobox--content-max-width` Maximum width of the menu. | `trigger`: the input width. `content`: `none`
 
 **UI Props**
 

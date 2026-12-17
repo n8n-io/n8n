@@ -5,6 +5,12 @@ import type { IconSize } from '../../../types/icon';
 
 export type ComboboxValue = string;
 
+/**
+ * How the menu width is chosen.
+ * The content width tokens override this.
+ */
+export type ComboboxMenuWidth = 'trigger' | 'content';
+
 export type ComboboxOptionBase<TValue extends ComboboxValue = ComboboxValue> = {
 	type?: 'item';
 	value: TValue;
@@ -80,6 +86,14 @@ export type ComboboxProps = Omit<
 	 * @default 'truncate'
 	 */
 	itemOverflow?: ComboboxItemOverflow;
+	/**
+	 * How the menu width is chosen.
+	 * `trigger` matches the input width.
+	 * `content` sizes the menu to its item labels. The menu stays at least `--spacing--4xl` wide.
+	 * The content width tokens override either value.
+	 * @default 'trigger'
+	 */
+	menuWidth?: ComboboxMenuWidth;
 	placeholder?: string;
 	autoFocus?: boolean;
 	emptyText?: string;

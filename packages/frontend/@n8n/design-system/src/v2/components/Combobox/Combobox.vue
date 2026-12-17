@@ -64,6 +64,7 @@ const props = withDefaults(defineProps<ComboboxProps>(), {
 	align: 'start',
 	clearable: false,
 	itemOverflow: 'truncate',
+	menuWidth: 'trigger',
 	loading: false,
 	teleported: true,
 	resetSearchTermOnBlur: true,
@@ -574,7 +575,12 @@ function onInputBlur() {
 		>
 			<ComboboxContent
 				position="popper"
-				:class="[$style.comboboxContent, props.contentClass]"
+				:class="[
+					$style.comboboxContent,
+					props.menuWidth === 'content' && $style.menuWidthContent,
+					props.contentClass,
+				]"
+				:data-menu-width="props.menuWidth"
 				:align="props.align"
 				:side="props.side"
 				:side-offset="props.sideOffset"
@@ -863,17 +869,32 @@ function onInputBlur() {
 
 	display: flex;
 	flex-direction: column;
-	min-width: var(--reka-combobox-trigger-width);
+	width: var(--n8n-combobox--content-width, var(--reka-combobox-trigger-width, max-content));
+	min-width: var(
+		--n8n-combobox--content-min-width,
+		var(--reka-combobox-trigger-width, var(--spacing--4xl))
+	);
+	max-width: var(
+		--n8n-combobox--content-max-width,
+		var(--n8n-combobox--content-width, var(--reka-combobox-trigger-width, none))
+	);
 	max-height: min(
 		var(--combobox-content--max-height),
 		var(--reka-combobox-content-available-height, 75dvh)
 	);
 }
 
+.menuWidthContent {
+	width: var(--n8n-combobox--content-width, max-content);
+	min-width: var(--n8n-combobox--content-min-width, var(--spacing--4xl));
+	max-width: var(--n8n-combobox--content-max-width, none);
+}
+
 .comboboxViewport {
 	--combobox-viewport--padding: var(--spacing--4xs);
 
 	flex: 1 1 auto;
+	min-width: 0;
 	min-height: 0;
 	overflow-y: auto;
 	padding: var(--combobox-viewport--padding);
