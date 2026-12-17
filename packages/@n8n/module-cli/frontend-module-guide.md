@@ -122,6 +122,10 @@ packages/modules/my-feature/frontend/
 Add the directories and files that you need: `views/`, `components/`, `composables/`,
 `my-feature.api.ts` and `my-feature.constants.ts`.
 
+Do not change the config files and the `package.json` `scripts` that the scaffolder writes.
+`packages/@n8n/module-cli/src/conformance.test.mjs` compares them with the templates for each
+module. If your module must differ, add an entry with a reason to `EXCEPTIONS` in that test.
+
 Only `.module.ts` must have an infix, the same as on the backend. Use an infix on the other files
 also. A module with many files is then easy to search.
 
