@@ -9356,7 +9356,7 @@
 	"executionLimits.limitSummary.label.month": "{count} execution per month | {count} executions per month",
 	"executionLimits.noLimit": "No limit",
 	"executionLimits.limitFields.period.title": "Period",
-	"executionLimits.limitFields.period.description": "How often the hard and alert limits start over.",
+	"executionLimits.limitFields.period.description": "How often the hard limit starts over.",
 	"executionLimits.limitFields.period.day": "Daily",
 	"executionLimits.limitFields.period.week": "Weekly",
 	"executionLimits.limitFields.period.month": "Monthly",
