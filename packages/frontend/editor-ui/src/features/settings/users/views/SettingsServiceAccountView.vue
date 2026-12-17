@@ -127,8 +127,10 @@ onMounted(load);
 </script>
 
 <template>
+	<!-- Full width: the table of secrets is wider than the default 720px column. -->
 	<N8nSettingsLayout
 		show-back
+		full-width
 		:back-label="i18n.baseText('settings.serviceAccounts.detail.back')"
 		data-test-id="service-account-page"
 		@back="goBack"
