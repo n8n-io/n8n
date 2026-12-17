@@ -105,7 +105,7 @@ describe('getGenericHints', () => {
 		expect(hints).toEqual([
 			{
 				message:
-					'This node runs multiple times, once for each input item. Use ‘Execute Once’ in the node settings if you want to run it only once.',
+					"This node runs multiple times, once for each input item. Use 'Execute Once' in the node settings if you want to run it only once.",
 				location: 'outputPane',
 			},
 		]);
@@ -144,7 +144,7 @@ describe('getGenericHints', () => {
 		expect(hints).toEqual([
 			{
 				message:
-					"An expression is used in 'Fields to Set' in field 1, did you mean to use it in the value instead?",
+					"An expression is used in 'Fields to Set' in field 1. Did you mean to use it in the value instead?",
 				whenToDisplay: 'beforeExecution',
 				location: 'outputPane',
 			},
@@ -181,7 +181,7 @@ describe('getGenericHints', () => {
 		expect(hints).toEqual([
 			{
 				message:
-					"An expression is used in 'Fields to Set' in fields 1, 3, did you mean to use it in the value instead?",
+					"An expression is used in 'Fields to Set' in fields 1, 3. Did you mean to use it in the value instead?",
 				whenToDisplay: 'beforeExecution',
 				location: 'outputPane',
 			},
