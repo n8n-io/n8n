@@ -87,6 +87,22 @@ const N8nFormInputStub = defineComponent({
 });
 
 describe('AgentSkillViewer', () => {
+	it('opens a different file at the top of the content pane', async () => {
+		const wrapper = mountViewer({
+			skill: {
+				name: 'Report',
+				description: 'Send the report',
+				instructions: 'Run it.',
+				references: [{ path: 'scripts/run.py', content: 'print(1)' }],
+			},
+		});
+		wrapper.element.scrollTop = 500;
+
+		await wrapper.setProps({ selectedPath: 'scripts/run.py' });
+
+		expect(wrapper.element.scrollTop).toBe(0);
+	});
+
 	it('shows script files as plain text and offers binary assets for download', async () => {
 		const wrapper = mountViewer({
 			readOnly: true,
