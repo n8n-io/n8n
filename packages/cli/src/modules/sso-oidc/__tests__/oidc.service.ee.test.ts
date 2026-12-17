@@ -18,9 +18,7 @@ import type {
 } from '@n8n/db';
 import { Container } from '@n8n/di';
 import { mock } from 'vitest-mock-extended';
-import { sign } from 'jsonwebtoken';
 import type { Cipher, InstanceSettings } from 'n8n-core';
-import { generateKeyPairSync } from 'node:crypto';
 import * as client from 'openid-client';
 
 vi.mock('openid-client', async (importOriginal) => {
@@ -39,7 +37,6 @@ import {
 	trustedSourceConfigSchemaFor,
 	type TrustedSource,
 } from '@n8n/inbound-auth';
-import { TrustedSourceDiscoveryService } from '@/modules/inbound-auth-core/trusted-source-discovery.service';
 import {
 	SsoTrustedSourceConflictError,
 	TrustedSourceDbStore,
@@ -73,7 +70,6 @@ describe('OidcService', () => {
 	let trustedSourceSync: OidcTrustedSourceSyncService;
 	let store: Mocked<TrustedSourceDbStore>;
 	let invalidateSourceCache: Mock<() => Promise<void>>;
-	let sourceDiscovery: Mocked<TrustedSourceDiscoveryService>;
 
 	const mockOidcConfig = {
 		clientId: 'test-client-id',
@@ -151,9 +147,6 @@ describe('OidcService', () => {
 			changes: [],
 			invalidateCache: invalidateSourceCache,
 		});
-		// Every settings save also refreshes the discovery of the source.
-		sourceDiscovery = mockInstance(TrustedSourceDiscoveryService);
-		sourceDiscovery.refresh.mockResolvedValue();
 		trustedSourceSync = new OidcTrustedSourceSyncService(
 			logger,
 			moduleRegistry,
@@ -618,7 +611,7 @@ describe('OidcService', () => {
 			);
 		});
 
-		it('writes the source first in the transaction of the settings and the method, clears the cache before the switch, and refreshes discovery last', async () => {
+		it('writes the source first in the transaction of the settings and the method, and clears the cache before the switch', async () => {
 			// Only a transaction callback receives this context, so a write that has it ran inside it.
 			const saveCtx = { trx: {} } as OperationContext;
 			const steps: string[] = [];
@@ -654,9 +647,6 @@ describe('OidcService', () => {
 			publishCommand.mockImplementation(async () => {
 				steps.push(`broadcast, in memory: ${inMemoryClientId()}`);
 			});
-			sourceDiscovery.refresh.mockImplementation(async (sourceId) => {
-				steps.push(`discovery refreshed: ${sourceId}`);
-			});
 
 			await oidcService.updateConfig(oidcSettings({ clientId: 'new-client' }));
 
@@ -668,24 +658,7 @@ describe('OidcService', () => {
 				'cache cleared, in memory: ',
 				'changes reported',
 				'broadcast, in memory: new-client',
-				'discovery refreshed: source-1',
 			]);
-		});
-
-		it('saves and warns when the discovery refresh fails', async () => {
-			sourceDiscovery.refresh.mockRejectedValue(new Error('connection lost'));
-
-			await expect(
-				oidcService.updateConfig(oidcSettings({ clientId: 'new-client' })),
-			).resolves.toBeUndefined();
-
-			expect(sourceDiscovery.refresh).toHaveBeenCalledWith('source-1');
-			expect(logger.warn).toHaveBeenCalledWith(
-				'Could not refresh the discovery documents of the OIDC trusted source',
-				{ id: 'source-1', reason: 'connection lost' },
-			);
-			expect(oidcService.getRedactedConfig().clientId).toBe('new-client');
-			expect(publishCommand).toHaveBeenCalled();
 		});
 
 		it('fails before the discovery and writes nothing when the inbound-auth-core module is not active', async () => {
@@ -712,7 +685,6 @@ describe('OidcService', () => {
 			);
 			expect(store.saveSsoLoginInTransaction).not.toHaveBeenCalled();
 			expect(settingsRepository.upsertByKey).not.toHaveBeenCalled();
-			expect(sourceDiscovery.refresh).not.toHaveBeenCalled();
 		});
 
 		it.each([
@@ -736,7 +708,6 @@ describe('OidcService', () => {
 			expect(invalidateSourceCache).not.toHaveBeenCalled();
 			expect(reportSaved).not.toHaveBeenCalled();
 			expect(publishCommand).not.toHaveBeenCalled();
-			expect(sourceDiscovery.refresh).not.toHaveBeenCalled();
 		});
 	});
 
@@ -1778,8 +1749,11 @@ describe('OidcService', () => {
 			vi.stubEnv('N8N_ENV_FEAT_SSO_TRUSTED_SOURCE', 'true');
 			vi.mocked(jwtService.sign).mockImplementation((_purpose, payload) => JSON.stringify(payload));
 			vi.mocked(jwtService.verify).mockImplementation((_purpose, token) => JSON.parse(token));
-			// openid-client discovery reads the stored document, with no network call.
-			vi.mocked(client.discovery).mockImplementation(actualClient.discovery);
+			// Live discovery, as with the flag off: the provider gives the discovery document.
+			vi.mocked(client.discovery).mockImplementation(
+				async (_server, clientId, metadata) =>
+					new actualClient.Configuration(discoveryDocument, clientId, metadata),
+			);
 			store.findSsoLoginSource.mockResolvedValue(sourceWith());
 			vi.mocked(client.authorizationCodeGrant).mockResolvedValue(tokensWith('id-token', claims));
 			vi.mocked(authIdentityRepository.findOne).mockResolvedValue(mock<AuthIdentity>({ user }));
@@ -1810,24 +1784,29 @@ describe('OidcService', () => {
 			expect(store.findSsoLoginSource).not.toHaveBeenCalled();
 		});
 
-		it('starts the login with the settings and the discovery document of the source', async () => {
+		it('starts the login with the settings of the source and live discovery', async () => {
 			const { url } = await startLogin();
 
+			expect(client.discovery).toHaveBeenCalledWith(
+				new URL(sourceSettings.discoveryEndpoint),
+				'source-client',
+				'source-secret',
+				undefined,
+				{ [client.customFetch]: customFetch },
+			);
 			expect(`${url.origin}${url.pathname}`).toBe(`${ISSUER}/authorize`);
 			expect(url.searchParams.get('client_id')).toBe('source-client');
 			expect(url.searchParams.get('prompt')).toBe('consent');
 			expect(url.searchParams.get('acr_values')).toBe('mfa');
 			expect(url.searchParams.get('scope')).toBe('openid email profile groups');
-			expect(customFetch).not.toHaveBeenCalled();
 		});
 
-		it('logs the user in with the source: stored document and one code exchange', async () => {
+		it('logs the user in with the settings of the source and one code exchange', async () => {
 			const { url, state, nonce, plainNonce } = await startLogin();
 
 			const result = await oidcService.loginUser(callbackUrl, state, nonce);
 
 			expect(result).toEqual({ user, idToken: 'id-token' });
-			expect(customFetch).not.toHaveBeenCalled();
 			expect(client.authorizationCodeGrant).toHaveBeenCalledTimes(1);
 			const [configuration] = vi.mocked(client.authorizationCodeGrant).mock.calls[0];
 			expect(configuration.serverMetadata().token_endpoint).toBe(`${ISSUER}/token`);
@@ -1841,6 +1820,21 @@ describe('OidcService', () => {
 				expectedState: url.searchParams.get('state'),
 				expectedNonce: plainNonce,
 			});
+		});
+
+		it('keeps the discovery of the source settings, and runs it again when they change', async () => {
+			vi.mocked(client.discovery).mockClear();
+			await startLogin();
+			await startLogin();
+			expect(client.discovery).toHaveBeenCalledTimes(1);
+
+			store.findSsoLoginSource.mockResolvedValue(
+				sourceWith({}, { ...sourceSettings, clientId: 'other-client' }),
+			);
+			const { url } = await startLogin();
+
+			expect(client.discovery).toHaveBeenCalledTimes(2);
+			expect(url.searchParams.get('client_id')).toBe('other-client');
 		});
 
 		it('takes emailVerifiedRequired from the source', async () => {
@@ -1857,22 +1851,6 @@ describe('OidcService', () => {
 			expect(authIdentityRepository.save).not.toHaveBeenCalled();
 		});
 
-		const withDocument = (document: Partial<typeof discoveryDocument>) => () =>
-			store.findSsoLoginSource.mockResolvedValue(
-				sourceWith({
-					metadata: {
-						version: 1,
-						documents: [
-							{
-								kind: 'openid-configuration',
-								fetchedAt,
-								document: { issuer: ISSUER, ...document },
-							},
-						],
-					},
-				}),
-			);
-
 		const unusableSources: [string, () => void, string][] = [
 			[
 				'the inbound-auth-core module is not active',
@@ -1883,16 +1861,6 @@ describe('OidcService', () => {
 				'no single source holds the login',
 				() => store.findSsoLoginSource.mockResolvedValue(undefined),
 				'no single trusted source holds the OIDC login',
-			],
-			[
-				'the source has no discovery document',
-				() => store.findSsoLoginSource.mockResolvedValue(sourceWith({ metadata: null })),
-				'the trusted source has no OIDC discovery document',
-			],
-			[
-				'the discovery document has no token endpoint',
-				withDocument({ authorization_endpoint: `${ISSUER}/authorize` }),
-				'the OIDC discovery document of the trusted source has no authorization or token endpoint',
 			],
 		];
 
@@ -1923,9 +1891,9 @@ describe('OidcService', () => {
 		});
 
 		it.each(['error', 'unchecked'] as const)(
-			'logs the user in with the stored documents of a source with status %s',
+			'logs the user in from a source with status %s and no stored documents',
 			async (status) => {
-				store.findSsoLoginSource.mockResolvedValue(sourceWith({ status }));
+				store.findSsoLoginSource.mockResolvedValue(sourceWith({ status, metadata: null }));
 				const { state, nonce } = await startLogin();
 
 				await expect(oidcService.loginUser(callbackUrl, state, nonce)).resolves.toEqual({
@@ -1965,96 +1933,13 @@ describe('OidcService', () => {
 			expect(authIdentityRepository.findOne).not.toHaveBeenCalled();
 		});
 
-		describe('Microsoft Entra ID with many tenants', () => {
-			const TENANT_ID = '9188040d-6c67-4c5b-b112-36a304b66dad';
-			const ENTRA_ISSUER = 'https://login.microsoftonline.com/{tenantid}/v2.0';
-			const tokenEndpoint = 'https://login.microsoftonline.com/common/oauth2/v2.0/token';
-			const { privateKey } = generateKeyPairSync('rsa', { modulusLength: 2048 });
-
-			beforeEach(() => {
-				store.findSsoLoginSource.mockResolvedValue(
-					sourceWith(
-						{
-							issuer: ENTRA_ISSUER,
-							metadata: {
-								version: 1,
-								documents: [
-									{
-										kind: 'openid-configuration',
-										fetchedAt,
-										document: {
-											issuer: ENTRA_ISSUER,
-											authorization_endpoint:
-												'https://login.microsoftonline.com/common/oauth2/v2.0/authorize',
-											token_endpoint: tokenEndpoint,
-											jwks_uri: 'https://login.microsoftonline.com/common/discovery/v2.0/keys',
-										},
-									},
-								],
-							},
-						},
-						// As live discovery, openid-client knows Entra ID only from an issuer-style endpoint.
-						{
-							...sourceSettings,
-							discoveryEndpoint: 'https://login.microsoftonline.com/common/v2.0',
-						},
-					),
-				);
-				vi.mocked(client.authorizationCodeGrant).mockImplementation(
-					actualClient.authorizationCodeGrant,
-				);
-			});
-
-			/** The token endpoint gives an ID token from the tenant `iss`, with `tid` set to TENANT_ID. */
-			const loginWithTokenFrom = async (iss: string) => {
-				const state = oidcService.generateState();
-				const nonce = oidcService.generateNonce();
-				const idToken = sign(
-					{ iss, tid: TENANT_ID, aud: 'source-client', nonce: nonce.plaintext, ...claims },
-					privateKey,
-					{ algorithm: 'RS256', expiresIn: 300 },
-				);
-				customFetch.mockResolvedValue(
-					new Response(
-						JSON.stringify({
-							access_token: 'access-token',
-							token_type: 'bearer',
-							id_token: idToken,
-						}),
-						{ headers: { 'content-type': 'application/json' } },
-					),
-				);
-				const url = new URL(callbackUrl);
-				url.searchParams.set('state', state.plaintext);
-				return await oidcService.loginUser(url, state.signed, nonce.signed);
-			};
-
-			it('logs in with a token from the tenant that the tid claim names, with no discovery request', async () => {
-				const result = await loginWithTokenFrom(
-					`https://login.microsoftonline.com/${TENANT_ID}/v2.0`,
-				);
-
-				expect(result).toEqual({ user, idToken: expect.any(String) });
-				// The token request is the only network call.
-				expect(customFetch).toHaveBeenCalledTimes(1);
-				expect(customFetch).toHaveBeenCalledWith(tokenEndpoint, expect.anything());
-			});
-
-			it('refuses a token from a tenant that the tid claim does not name', async () => {
-				await expect(
-					loginWithTokenFrom('https://login.microsoftonline.com/other-tenant/v2.0'),
-				).rejects.toThrow('Invalid authorization code');
-			});
-		});
-
 		describe('logout', () => {
-			it('builds the logout URL from the source settings and the stored end_session_endpoint', async () => {
+			it('builds the logout URL from the source settings and live discovery', async () => {
 				const url = await oidcService.generateEndSessionUrl('stored-id-token');
 
 				expect(url && `${url.origin}${url.pathname}`).toBe(`${ISSUER}/logout`);
 				expect(url?.searchParams.get('id_token_hint')).toBe('stored-id-token');
 				expect(url?.searchParams.get('client_id')).toBe('source-client');
-				expect(customFetch).not.toHaveBeenCalled();
 			});
 
 			it('keeps the sign-out local when the source turns RP-initiated logout off', async () => {
@@ -2068,21 +1953,16 @@ describe('OidcService', () => {
 				await expect(oidcService.generateEndSessionUrl('stored-id-token')).resolves.toBeUndefined();
 			});
 
-			it.each([['the source has no discovery document', () => sourceWith({ metadata: null })]])(
-				'keeps the sign-out local and warns when %s',
-				async (_case, source) => {
-					store.findSsoLoginSource.mockResolvedValue(source());
+			it('keeps the sign-out local and warns when no single source holds the login', async () => {
+				store.findSsoLoginSource.mockResolvedValue(undefined);
 
-					await expect(
-						oidcService.generateEndSessionUrl('stored-id-token'),
-					).resolves.toBeUndefined();
+				await expect(oidcService.generateEndSessionUrl('stored-id-token')).resolves.toBeUndefined();
 
-					expect(logger.warn).toHaveBeenCalledWith(
-						expect.stringMatching(/^OIDC RP-initiated logout skipped: /),
-					);
-					expect(client.discovery).not.toHaveBeenCalled();
-				},
-			);
+				expect(logger.warn).toHaveBeenCalledWith(
+					'OIDC RP-initiated logout skipped: no single trusted source holds the OIDC login',
+				);
+				expect(client.discovery).not.toHaveBeenCalled();
+			});
 		});
 
 		describe('test mode', () => {
@@ -2101,7 +1981,6 @@ describe('OidcService', () => {
 				expect(`${url.origin}${url.pathname}`).toBe(`${ISSUER}/authorize`);
 				expect(url.searchParams.get('client_id')).toBe('source-client');
 				expect(result).toEqual({ claims, userInfo: claims });
-				expect(customFetch).not.toHaveBeenCalled();
 			});
 
 			it('tells the admin why the source cannot be tested', async () => {
