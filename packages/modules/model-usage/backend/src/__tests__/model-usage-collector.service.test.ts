@@ -9,6 +9,7 @@ import type {
 } from '../database/repositories/model-usage.repository';
 import { ModelUsageCollector } from '../model-usage-collector.service';
 import type { ExecutionPublishers } from '../execution-publishers.service';
+import type { ModelUsagePricing } from '../pricing/model-usage-pricing.service';
 
 const FLUSH_INTERVAL_MS = 5_000;
 
@@ -45,6 +46,7 @@ describe('ModelUsageCollector', () => {
 		insertIgnoringDuplicates: Mock<ModelUsageRepository['insertIgnoringDuplicates']>;
 	};
 	let executionPublishers: { publishersOf: Mock<ExecutionPublishers['publishersOf']> };
+	let pricing: { priceRow: Mock<ModelUsagePricing['priceRow']> };
 	let collector: ModelUsageCollector;
 	const logger = { warn: vi.fn(), error: vi.fn(), scoped: vi.fn() };
 	logger.scoped.mockReturnValue(logger);
@@ -57,11 +59,13 @@ describe('ModelUsageCollector', () => {
 		vi.useFakeTimers();
 		repository = { insertIgnoringDuplicates: vi.fn().mockResolvedValue(undefined) };
 		executionPublishers = { publishersOf: vi.fn().mockResolvedValue(new Map()) };
+		pricing = { priceRow: vi.fn().mockReturnValue(null) };
 		logger.warn.mockClear();
 		logger.error.mockClear();
 		collector = new ModelUsageCollector(
 			repository as unknown as ModelUsageRepository,
 			executionPublishers as unknown as ExecutionPublishers,
+			pricing as unknown as ModelUsagePricing,
 			logger as unknown as Logger,
 		);
 		collector.start();
@@ -154,6 +158,47 @@ describe('ModelUsageCollector', () => {
 		await vi.advanceTimersByTimeAsync(FLUSH_INTERVAL_MS);
 
 		expect(executionPublishers.publishersOf).not.toHaveBeenCalled();
+	});
+
+	it('stores the cost of each call, and NULL for a call that has no prices yet', async () => {
+		pricing.priceRow.mockImplementation((row) => (row.model === 'gpt-4o' ? 0.25 : null));
+
+		collector.write(record('priced'));
+		collector.write(record('unpriced', { model: 'unknown-model' }));
+		await vi.advanceTimersByTimeAsync(FLUSH_INTERVAL_MS);
+
+		expect(
+			insertedRows().map(({ callId, estimatedCostUsd }) => ({ callId, estimatedCostUsd })),
+		).toEqual([
+			{ callId: 'priced', estimatedCostUsd: 0.25 },
+			{ callId: 'unpriced', estimatedCostUsd: null },
+		]);
+	});
+
+	it('prices a call of a failed batch when it is written again, and keeps a price it has', async () => {
+		repository.insertIgnoringDuplicates
+			.mockRejectedValueOnce(new Error('database down'))
+			.mockResolvedValue(undefined);
+		pricing.priceRow
+			.mockImplementation(() => 0.5)
+			.mockImplementationOnce(() => 0.25)
+			.mockImplementationOnce(() => null);
+		collector.write(record('priced-first'));
+		collector.write(record('priced-on-retry'));
+
+		await vi.advanceTimersByTimeAsync(2 * FLUSH_INTERVAL_MS);
+
+		expect(repository.insertIgnoringDuplicates).toHaveBeenCalledTimes(2);
+		expect(
+			repository.insertIgnoringDuplicates.mock.calls[1][0].map(({ callId, estimatedCostUsd }) => ({
+				callId,
+				estimatedCostUsd,
+			})),
+		).toEqual([
+			{ callId: 'priced-first', estimatedCostUsd: 0.25 },
+			{ callId: 'priced-on-retry', estimatedCostUsd: 0.5 },
+		]);
+		expect(pricing.priceRow).toHaveBeenCalledTimes(3);
 	});
 
 	it('writes a full batch at once, without waiting for the timer', async () => {
