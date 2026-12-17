@@ -131,6 +131,17 @@ describe('LimitPolicyForm', () => {
 		},
 	);
 
+	it('converts from the saved limit after a save', async () => {
+		const { getByRole, rerender } = render({ value: { periodUnit: 'month', maxExecutions: 1 } });
+
+		await userEvent.click(getByRole('radio', { name: 'Daily' }));
+		await userEvent.click(getByRole('button', { name: 'Save limits' }));
+		await rerender({ value: { periodUnit: 'day', maxExecutions: 1 } });
+		await userEvent.click(getByRole('radio', { name: 'Monthly' }));
+
+		expect(getByRole('spinbutton', { name: 'Hard limit' })).toHaveValue('30');
+	});
+
 	it('keeps the draft and the save bar when the save fails', async () => {
 		const submit = vi.fn().mockRejectedValue(new Error('Request failed'));
 		const { getByRole, getByText } = render({ submit });

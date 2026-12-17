@@ -43,7 +43,7 @@ const hasUnsavedChanges = computed(
 watch(
 	() => props.value,
 	(value, previousValue) => {
-		if (isSameLimit(draft.value, previousValue)) {
+		if (isSameLimit(draft.value, previousValue) || isSameLimit(draft.value, value)) {
 			draft.value = value;
 		}
 	},
