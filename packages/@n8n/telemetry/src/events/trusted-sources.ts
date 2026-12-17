@@ -152,7 +152,7 @@ export const TRUSTED_SOURCES_TELEMETRY = defineTelemetryEvents({
 	INSTANCE_CHECKED_SSO_TRUSTED_SOURCE_AT_STARTUP: {
 		name: 'Instance checked SSO trusted source at startup',
 		description:
-			'At the start of a main instance, the step that keeps the trusted source of the SSO login in line with the saved SAML or OIDC settings finished. Reports on each start of each main instance that has settings for the protocol, so it shows whether the upgrade gave the saved settings their trusted source. An instance with no settings for the protocol reports only when the step removes the login of the protocol from a source, for example after environment variables turn OIDC off. For OIDC, a failure also reports `OIDC trusted source sync failed`.',
+			'At the start of a main instance, the step that keeps the trusted source of the SSO login in line with the saved SAML or OIDC settings finished. Reports on each start of each main instance that has settings for the protocol, so it shows whether the upgrade gave the saved settings their trusted source. An instance with no settings for the protocol reports when a source still holds the login of the protocol, for example after environment variables turn OIDC off, and when the step fails or a save changes the settings during the start. For OIDC, a failure also reports `OIDC trusted source sync failed`.',
 		properties: z.object({
 			protocol: z.enum(['saml', 'oidc']),
 			outcome: z

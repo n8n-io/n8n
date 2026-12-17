@@ -125,7 +125,8 @@ export class OidcTrustedSourceSyncService {
 	 * the source. Settings that name no provider remove the OIDC login from the sources, as the
 	 * environment variables write them when OIDC is off. Runs on each start. When the source already
 	 * matches, it costs two reads and no network call. It never rejects, and it never writes the
-	 * settings row. It reports the outcome when OIDC settings are saved, or when it removed the login.
+	 * settings row. It reports the outcome when OIDC settings are saved, when a source still holds
+	 * the login while no settings name a provider, and when the step fails.
 	 */
 	async syncOnStartup(sources: StartupSyncSources): Promise<void> {
 		const context: FailureContext = { hadSource: null, loginEnabled: null };
