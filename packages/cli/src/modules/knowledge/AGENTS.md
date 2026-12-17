@@ -16,6 +16,10 @@
   `binary_data` rows in-transaction and delete external storage (disk/S3/Azure)
   post-commit. Collection moves and uploads lock the collection row on
   PostgreSQL and re-verify project ownership inside the deletion fence.
+- **Private collections:** a private collection (`kind = 'agent'`) is in the
+  personal project of the service account of its agent. It is hidden: a query
+  for shared collections filters on `kind = 'shared'`, never on `projectId`,
+  so the project routes answer 404 and an agent cannot link it.
 - **Custom MCP server files:** `KnowledgeMcpServerFileService` serves the files
   of custom MCP servers (table `knowledge_mcp_server_file`) without a sandbox.
   The mcp-servers module checks the server and the user. A server delete is

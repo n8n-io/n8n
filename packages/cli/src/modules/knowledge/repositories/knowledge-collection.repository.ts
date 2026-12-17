@@ -48,12 +48,15 @@ export class KnowledgeCollectionRepository {
 		return await this.table.managerFor(ctx).existsBy(KnowledgeCollection, { projectId, name });
 	}
 
-	async findByIdAndProjectId(
+	/** A private collection is never returned, so the project routes do not show it. */
+	async findSharedByIdAndProjectId(
 		id: string,
 		projectId: string,
 		ctx: OperationContext,
 	): Promise<KnowledgeCollection | null> {
-		return await this.table.managerFor(ctx).findOneBy(KnowledgeCollection, { id, projectId });
+		return await this.table
+			.managerFor(ctx)
+			.findOneBy(KnowledgeCollection, { id, projectId, kind: 'shared' });
 	}
 
 	/** The ids of the agents that use the collection. */
@@ -96,7 +99,7 @@ export class KnowledgeCollectionRepository {
 		});
 	}
 
-	/** Returns up to `limit` shared collections that have a home project, sorted by id, after `afterId`. */
+	/** Returns up to `limit` shared collections, sorted by id, after `afterId`. */
 	async findSharedSnapshotPage(
 		afterId: string | null,
 		limit: number,
@@ -107,7 +110,6 @@ export class KnowledgeCollectionRepository {
 			.createQueryBuilder(KnowledgeCollection, 'collection')
 			.select(['collection.id', 'collection.projectId'])
 			.where('collection.kind = :kind', { kind: 'shared' })
-			.andWhere('collection.projectId IS NOT NULL')
 			.orderBy('collection.id', 'ASC')
 			.limit(limit);
 
@@ -117,7 +119,7 @@ export class KnowledgeCollectionRepository {
 
 		const collections = await query.getMany();
 
-		return collections.flatMap(({ id, projectId }) => (projectId ? [{ id, projectId }] : []));
+		return collections.map(({ id, projectId }) => ({ id, projectId }));
 	}
 
 	/** The ids of the collections that each agent uses. An agent without collections is not in the map. */
@@ -407,19 +409,14 @@ export class KnowledgeCollectionRepository {
 		await this.table.managerFor(ctx).delete(KnowledgeCollection, { id, projectId, kind: 'shared' });
 	}
 
-	/**
-	 * Adds the home project and the totals to each collection. A collection
-	 * without a home project is left out: only shared collections have one.
-	 */
+	/** Adds the home project and the totals to each collection. */
 	private async summarize(
 		collections: KnowledgeCollection[],
 		ctx: OperationContext,
 	): Promise<KnowledgeCollectionSummary[]> {
 		const manager = this.table.managerFor(ctx);
 		const collectionIds = collections.map((collection) => collection.id);
-		const projectIds = [
-			...new Set(collections.flatMap((collection) => collection.projectId ?? [])),
-		];
+		const projectIds = [...new Set(collections.map((collection) => collection.projectId))];
 
 		if (projectIds.length === 0) {
 			return [];
@@ -432,7 +429,7 @@ export class KnowledgeCollectionRepository {
 		]);
 
 		return collections.flatMap((collection) => {
-			const homeProject = collection.projectId ? homeProjects.get(collection.projectId) : undefined;
+			const homeProject = homeProjects.get(collection.projectId);
 
 			if (!homeProject) {
 				return [];

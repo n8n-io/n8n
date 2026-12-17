@@ -75,7 +75,7 @@ function makeService({ collectionsFlag = true }: { collectionsFlag?: boolean } =
 		mock<KnowledgeCollection>({ id: 'collection-1' }),
 	);
 	collectionRepository.findSharedSummaryById.mockResolvedValue(summary);
-	collectionRepository.findByIdAndProjectId.mockResolvedValue(collection);
+	collectionRepository.findSharedByIdAndProjectId.mockResolvedValue(collection);
 	collectionRepository.findSharedSummaries.mockResolvedValue([summary]);
 	collectionRepository.isNameTakenInProject.mockResolvedValue(false);
 	collectionRepository.findFileTotals.mockResolvedValue(new Map());
@@ -353,7 +353,7 @@ describe('KnowledgeCollectionCatalogService', () => {
 
 		it('answers not found and reads no totals when the collection is not in the project', async () => {
 			const { service, collectionRepository } = makeService();
-			collectionRepository.findByIdAndProjectId.mockResolvedValue(null);
+			collectionRepository.findSharedByIdAndProjectId.mockResolvedValue(null);
 
 			await expect(service.get(user, ref)).rejects.toThrow(NotFoundError);
 			expect(collectionRepository.findSharedSummaryById).not.toHaveBeenCalled();
@@ -365,7 +365,7 @@ describe('KnowledgeCollectionCatalogService', () => {
 			const { service, collectionRepository } = makeService();
 
 			await expect(service.getInProject(user, ref, 'agent:read')).resolves.toBe(collection);
-			expect(collectionRepository.findByIdAndProjectId).toHaveBeenCalledWith(
+			expect(collectionRepository.findSharedByIdAndProjectId).toHaveBeenCalledWith(
 				ref.collectionId,
 				ref.projectId,
 				{},
@@ -376,7 +376,7 @@ describe('KnowledgeCollectionCatalogService', () => {
 			const { service, collectionRepository } = makeService({ collectionsFlag: false });
 
 			await expect(service.getInProject(user, ref, 'agent:read')).rejects.toThrow(NotFoundError);
-			expect(collectionRepository.findByIdAndProjectId).not.toHaveBeenCalled();
+			expect(collectionRepository.findSharedByIdAndProjectId).not.toHaveBeenCalled();
 		});
 
 		it('refuses a user without the scope and reads nothing', async () => {
@@ -385,13 +385,13 @@ describe('KnowledgeCollectionCatalogService', () => {
 
 			await expect(service.getInProject(user, ref, 'agent:update')).rejects.toThrow(ForbiddenError);
 			expect(userHasScopes).toHaveBeenCalledWith(user, ['agent:update'], false, { projectId });
-			expect(collectionRepository.findByIdAndProjectId).not.toHaveBeenCalled();
+			expect(collectionRepository.findSharedByIdAndProjectId).not.toHaveBeenCalled();
 		});
 
 		// The repository finds a collection only in its home project.
 		it('answers not found when the repository finds no collection in the project', async () => {
 			const { service, collectionRepository } = makeService();
-			collectionRepository.findByIdAndProjectId.mockResolvedValue(null);
+			collectionRepository.findSharedByIdAndProjectId.mockResolvedValue(null);
 
 			await expect(service.getInProject(user, ref, 'agent:read')).rejects.toThrow(NotFoundError);
 		});
@@ -414,7 +414,7 @@ describe('KnowledgeCollectionCatalogService', () => {
 
 		it('reads no agents when the collection is not in the project', async () => {
 			const { service, collectionRepository, storageUsage } = makeService();
-			collectionRepository.findByIdAndProjectId.mockResolvedValue(null);
+			collectionRepository.findSharedByIdAndProjectId.mockResolvedValue(null);
 
 			await expect(service.listAgentsWithUsage(user, ref)).rejects.toThrow(NotFoundError);
 			expect(storageUsage.getUsageOfCollectionAgents).not.toHaveBeenCalled();
@@ -508,7 +508,7 @@ describe('KnowledgeCollectionCatalogService', () => {
 
 			await service.update(user, projectId, 'collection-1', changes);
 
-			expect(collectionRepository.findByIdAndProjectId).toHaveBeenCalledWith(
+			expect(collectionRepository.findSharedByIdAndProjectId).toHaveBeenCalledWith(
 				'collection-1',
 				'project-1',
 				{},
@@ -648,7 +648,7 @@ describe('KnowledgeCollectionCatalogService', () => {
 
 		it('returns not found for a collection that is not in the project', async () => {
 			const { service, collectionRepository } = makeService();
-			collectionRepository.findByIdAndProjectId.mockResolvedValue(null);
+			collectionRepository.findSharedByIdAndProjectId.mockResolvedValue(null);
 
 			await expect(service.update(user, projectId, 'collection-1', changes)).rejects.toThrow(
 				NotFoundError,
@@ -663,7 +663,7 @@ describe('KnowledgeCollectionCatalogService', () => {
 			await expect(service.update(user, projectId, 'collection-1', changes)).rejects.toThrow(
 				ForbiddenError,
 			);
-			expect(collectionRepository.findByIdAndProjectId).not.toHaveBeenCalled();
+			expect(collectionRepository.findSharedByIdAndProjectId).not.toHaveBeenCalled();
 		});
 
 		it('returns not found when collections are off', async () => {
@@ -1077,7 +1077,7 @@ describe('KnowledgeCollectionCatalogService', () => {
 
 		it('answers not found and writes nothing when the collection is not in the project', async () => {
 			const { service, collectionRepository } = makeService();
-			collectionRepository.findByIdAndProjectId.mockResolvedValue(null);
+			collectionRepository.findSharedByIdAndProjectId.mockResolvedValue(null);
 
 			await expect(service[method](user, ref, 'agent-1', writeFence)).rejects.toThrow(
 				NotFoundError,
