@@ -97,8 +97,33 @@ nodes and custom nodes. A trigger node is a separate node type and has its own f
   default name.
 - One file applies to all versions of a node. A key that a version does not have is ignored for
   that version.
-- A value is a string, or an object that maps each English text to its translation. The object is
-  for a key that more than one parameter uses with different English text.
+- A value is a string. A translation never depends on the English text, so a change of the
+  English text does not remove a translation.
+- A node can have more than one parameter with the same name, each for a different resource or
+  operation. A key can name the resource, the operation, or the two, directly after the name of
+  the parameter:
+
+  ```
+  messageId.displayName
+  messageId.resource.draft.displayName
+  messageId.operation.get.displayName
+  messageId.resource.draft.operation.get.displayName
+  ```
+
+  The most specific key applies: first a key with the resource and the operation, then a key
+  with the resource, then a key with the operation, then the key with only the name. A parameter
+  that shows for more than one resource or operation uses the first of them that has a key. The
+  resource and the operation of a parameter also apply to its options and to its fields.
+- The words `resource` and `operation` have this meaning only in the second position of a key.
+  The first position is always the name of a parameter, so a parameter with the name of a
+  resource, or with the name `resource`, gives no conflict.
+- Parameters with the same name that the resource and the operation do not separate share one
+  key. They show one translation, or English if the file does not have the key. In the built-in
+  nodes, 5,894 of 111,092 keys have more than one English text. The resource and the operation
+  separate 4,770 of them. Some of the other 1,124 keys have text that is different only between
+  versions of a node.
+- A credential type has no resource and no operation, so a credential file has only keys that
+  start with the name and the path of a parameter.
 - The text is plain text. No character needs an escape.
 
 **Startup.** The backend writes the English type files as before. Then, for each available
@@ -123,6 +148,19 @@ flowchart LR
 The editor requests the type files of the language of the user, or of the default language. For
 English it requests the files without a code. The editor reads node text from the descriptions,
 as it does for English, and has no lookup of node translations.
+
+**Text is not input for a decision.** A translation must never make a function of the editor
+unavailable. The copy of a description holds the translated text in the same fields as the English
+text. So code in the editor that makes a decision on a text of a description would get a
+translation. The rule is: code makes decisions on parameter names, option values and node types,
+and not on text that a user sees. Search and sort order use the translated text, because the user
+sees it.
+
+Some code must decide on an English label, because the description has no other data for the
+decision. An example is the node creator, which finds a trigger node by the word "trigger" in its
+name. For this code, the copy keeps the English label of a node and of a parameter in
+`englishDisplayName`, next to each translated label. The function `getEnglishDisplayName` in the
+editor returns this text. A label without a translation has no such field.
 
 **Serving.** n8n never serves the locales folder itself. The folder stays private to the n8n
 process. At startup, the backend reads the files, checks them, and writes its own copies into the
@@ -192,7 +230,7 @@ it because the value would grow with each language and each file. A folder with 
 needs one path, and the files that exist are the configuration.
 
 **A file for each version of a node.** We rejected it because the old mechanism has no version
-support either, most text is the same in all versions, and an object value covers the differences.
+support either, and most text is the same in all versions.
 A file for one version could be added later with no breaking change.
 
 **A fallback request for the English descriptions in the browser.** We rejected it because the
@@ -206,6 +244,22 @@ of each user.
 **A field in `package.json` that lists the translation files of a package.** We rejected it because
 a fixed path needs no field and no lint rule, and it matches the fixed layout of the locales
 folder.
+
+**A value that maps each English text to its translation, for a key that more than one parameter
+uses.** It separates all parameters with the same name. We rejected it because it ties each
+translation to the English text: a change of the English text removes the translation, and a
+file in one language must contain the text of a different language.
+
+**The condition of a parameter in brackets in the key, or a number for each parameter with the
+same name.** We rejected the brackets because a key would not be only names with dots between
+them, and a condition can have many fields. We rejected the number because a new parameter in an
+update of a node moves each translation after it to a different parameter.
+
+**English text in the descriptions, with a translation on request.** The editor would keep the
+English descriptions, and each place that shows a text would ask for its translation. A place that
+does not ask shows English, so a translation can never change a decision. We rejected it because
+each label needs this request, and also the search, the sort order and the default name of a new
+node. It is the lookup in the editor that the first alternative describes.
 
 **The feature in each mode of n8n.** We rejected it for now, because n8n ships no translations and
 the full editor has many more strings than the canvas. The limit keeps the surface that operators
@@ -234,12 +288,16 @@ must translate, and that n8n must support, small.
   subtitles, error messages, and the text of tool variants of nodes for AI agents.
 - An old version of a node can show a mix of translated and English text, because its file comes
   from the keys of all versions.
-- A translation for a changed English text does not apply when the file uses an object value. The
-  parameter shows English, so a stale translation is visible.
+- A change of an English text does not remove its translation. The translation can then be
+  stale, and nothing shows this. The script that writes the English files shows the new text.
 - The format of the node files, the folder layout and the key prefixes are a contract with
   operators and node authors. A change to them needs a migration path.
 - The old mechanism for node translations has no use and can be removed.
 - A change of the language of a user applies when the editor loads the type files again.
+- Code in the editor that makes a decision on `displayName` gets a translation. Nothing in the
+  design stops such code, so a test or a lint rule must find it. Such code must use
+  `getEnglishDisplayName`. A lint rule for the editor, and a test of the core functions of the
+  canvas with a language that translates each text, are follow-up work.
 
 ## Links
 

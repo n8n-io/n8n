@@ -89,6 +89,7 @@ describe('DescriptionTranslator', () => {
 
 		expect(translated).toEqual({
 			displayName: 'Correo Gmail',
+			englishDisplayName: 'Gmail',
 			name: GMAIL,
 			description: 'Usa la API de Gmail',
 			version: 2,
@@ -96,6 +97,7 @@ describe('DescriptionTranslator', () => {
 			properties: [
 				{
 					displayName: 'Recurso',
+					englishDisplayName: 'Resource',
 					name: 'resource',
 					type: 'options',
 					default: 'message',
@@ -114,11 +116,18 @@ describe('DescriptionTranslator', () => {
 				{ ...messageId, placeholder: 'ID de ejemplo' },
 			],
 		});
-		expect(translator.getSummary()).toEqual({
-			unmatchedFiles: [],
-			unmatchedKeys: 0,
-			unmatchedEnglishTexts: 0,
+		expect(translator.getSummary()).toEqual({ unmatchedFiles: [], unmatchedKeys: 0 });
+	});
+
+	it('keeps no English label for a label without a translation', () => {
+		const translator = createTranslator({
+			[GMAIL]: { header: { description: 'Usa la API de Gmail' }, nodeView: {} },
 		});
+
+		const translated = translator.translateNode(gmail([messageId]));
+
+		expect(translated).not.toHaveProperty('englishDisplayName');
+		expect(translated.properties[0]).not.toHaveProperty('englishDisplayName');
 	});
 
 	describe('the default name of a new node', () => {
@@ -168,32 +177,163 @@ describe('DescriptionTranslator', () => {
 		});
 	});
 
-	it('gives two parameters with the same key the translation of their English text', () => {
-		const translator = createTranslator({
-			[GMAIL]: {
-				nodeView: {
-					'messageId.displayName': {
-						'Message ID': 'ID del mensaje',
-						'Draft ID': 'ID del borrador',
-						'Thread ID': 'ID del hilo',
+	describe('parameters with the same name', () => {
+		const labelId: INodeProperties = {
+			...messageId,
+			displayName: 'Label ID',
+			displayOptions: { show: { resource: ['label'] } },
+		};
+		const labelsOf = (translator: DescriptionTranslator, properties: INodeProperties[]) =>
+			translator.translateNode(gmail(properties)).properties.map(({ displayName }) => displayName);
+
+		it('gives each parameter the translation of the key with its resource', () => {
+			const translator = createTranslator({
+				[GMAIL]: {
+					nodeView: {
+						'messageId.displayName': 'ID',
+						'messageId.resource.message.displayName': 'ID del mensaje',
+						'messageId.resource.draft.displayName': 'ID del borrador',
 					},
 				},
-			},
+			});
+
+			// The parameter for labels has no key of its own, and uses the key without a resource
+			expect(labelsOf(translator, [messageId, draftId, labelId])).toEqual([
+				'ID del mensaje',
+				'ID del borrador',
+				'ID',
+			]);
+			expect(translator.getSummary()).toEqual({ unmatchedFiles: [], unmatchedKeys: 0 });
 		});
 
-		const { properties } = translator.translateNode(
-			gmail([messageId, draftId, { ...messageId, displayName: 'Label ID' }]),
-		);
+		it.each([
+			[
+				'the key with the resource and the operation',
+				['resource.message.operation.get', 'resource.message', 'operation.get', ''],
+				'resource.message.operation.get',
+			],
+			['the key with the resource', ['resource.message', 'operation.get', ''], 'resource.message'],
+			['the key with the operation', ['operation.get', ''], 'operation.get'],
+			['the key with only the name', [''], ''],
+		])('uses %s first', (_case, contexts, expected) => {
+			const key = (context: string) =>
+				['messageId', context, 'displayName'].filter((part) => part !== '').join('.');
+			const translator = createTranslator({
+				[GMAIL]: {
+					nodeView: Object.fromEntries(contexts.map((context) => [key(context), key(context)])),
+				},
+			});
+			const property: INodeProperties = {
+				...messageId,
+				displayOptions: { show: { resource: ['message'], operation: ['get'] } },
+			};
 
-		expect(properties.map(({ displayName }) => displayName)).toEqual([
-			'ID del mensaje',
-			'ID del borrador',
-			'Label ID',
-		]);
-		expect(translator.getSummary()).toEqual({
-			unmatchedFiles: [],
-			unmatchedKeys: 0,
-			unmatchedEnglishTexts: 1,
+			expect(labelsOf(translator, [property])).toEqual([key(expected)]);
+			// A key that a more specific key hides still matches the parameter
+			expect(translator.getSummary().unmatchedKeys).toBe(0);
+		});
+
+		it('uses the first resource of a parameter that has a key', () => {
+			const property: INodeProperties = {
+				...messageId,
+				displayOptions: { show: { resource: ['thread', 'message', 'draft'] } },
+			};
+			const translator = createTranslator({
+				[GMAIL]: {
+					nodeView: {
+						'messageId.resource.draft.displayName': 'ID del borrador',
+						'messageId.resource.message.displayName': 'ID del mensaje',
+					},
+				},
+			});
+
+			expect(labelsOf(translator, [property])).toEqual(['ID del mensaje']);
+		});
+
+		it('applies the resource of a parameter to its options and to its fields', () => {
+			const operation = (resource: string, action: string): INodeProperties => ({
+				displayName: 'Operation',
+				name: 'operation',
+				type: 'options',
+				default: 'get',
+				displayOptions: { show: { resource: [resource] } },
+				options: [{ name: 'Get', value: 'get', action }],
+			});
+			const translator = createTranslator({
+				[GMAIL]: {
+					nodeView: {
+						'operation.options.get.displayName': 'Obtener',
+						'operation.resource.draft.options.get.action': 'Obtener un borrador',
+						'operation.resource.message.options.get.action': 'Obtener un mensaje',
+					},
+				},
+			});
+
+			const { properties } = translator.translateNode(
+				gmail([operation('draft', 'Get a draft'), operation('message', 'Get a message')]),
+			);
+
+			expect(properties.map(({ options }) => options)).toEqual([
+				[{ name: 'Obtener', value: 'get', action: 'Obtener un borrador' }],
+				[{ name: 'Obtener', value: 'get', action: 'Obtener un mensaje' }],
+			]);
+		});
+
+		it('gives no conflict with a parameter that has the name of a resource or of a key word', () => {
+			const parameter = (name: string, displayName: string): INodeProperties => ({
+				displayName,
+				name,
+				type: 'string',
+				default: '',
+			});
+			const resource: INodeProperties = {
+				...parameter('resource', 'Resource'),
+				type: 'options',
+				options: [{ name: 'Draft', value: 'draft' }],
+			};
+			const translator = createTranslator({
+				[GMAIL]: {
+					nodeView: {
+						'draft.displayName': 'Parámetro borrador',
+						'operation.displayName': 'Operación',
+						'resource.displayName': 'Recurso',
+						'resource.options.draft.displayName': 'Borrador',
+						'messageId.resource.draft.displayName': 'ID del borrador',
+					},
+				},
+			});
+
+			const { properties } = translator.translateNode(
+				gmail([
+					parameter('draft', 'Draft'),
+					parameter('operation', 'Operation'),
+					resource,
+					draftId,
+				]),
+			);
+
+			expect(properties.map(({ displayName }) => displayName)).toEqual([
+				'Parámetro borrador',
+				'Operación',
+				'Recurso',
+				'ID del borrador',
+			]);
+			expect(properties[2].options).toEqual([{ name: 'Borrador', value: 'draft' }]);
+			expect(translator.getSummary().unmatchedKeys).toBe(0);
+		});
+
+		it('counts a key with a resource that no parameter has, and a value that is not a string', () => {
+			const translator = createTranslator({
+				[GMAIL]: {
+					nodeView: {
+						'messageId.resource.thread.displayName': 'ID del hilo',
+						'messageId.displayName': { 'Message ID': 'ID del mensaje' },
+					},
+				},
+			});
+
+			expect(labelsOf(translator, [messageId, draftId])).toEqual(['Message ID', 'Draft ID']);
+			expect(translator.getSummary().unmatchedKeys).toBe(2);
 		});
 	});
 
@@ -260,7 +400,13 @@ describe('DescriptionTranslator', () => {
 				placeholder: 'Añadir campo',
 				default: {},
 				options: [
-					{ displayName: 'Con copia', name: 'cc', type: 'string', default: '' },
+					{
+						displayName: 'Con copia',
+						englishDisplayName: 'CC',
+						name: 'cc',
+						type: 'string',
+						default: '',
+					},
 					{
 						displayName: 'Format',
 						name: 'format',
@@ -284,7 +430,15 @@ describe('DescriptionTranslator', () => {
 					{
 						displayName: 'Condiciones',
 						name: 'conditions',
-						values: [{ displayName: 'Campo', name: 'field', type: 'string', default: '' }],
+						values: [
+							{
+								displayName: 'Campo',
+								englishDisplayName: 'Field',
+								name: 'field',
+								type: 'string',
+								default: '',
+							},
+						],
 					},
 				],
 			},
@@ -325,11 +479,7 @@ describe('DescriptionTranslator', () => {
 		expect(versionOne.properties[0].placeholder).toBe('172ce2c4a72cc243');
 		expect(versionTwo.properties[0].displayName).toBe('ID de la etiqueta');
 		// `header.subtitle`, `removed.displayName`, and `messageId.placeholder` with a value of a wrong type
-		expect(translator.getSummary()).toEqual({
-			unmatchedFiles: [],
-			unmatchedKeys: 3,
-			unmatchedEnglishTexts: 0,
-		});
+		expect(translator.getSummary()).toEqual({ unmatchedFiles: [], unmatchedKeys: 3 });
 	});
 
 	it('keeps the English text for an empty translation', () => {
@@ -391,6 +541,7 @@ describe('DescriptionTranslator', () => {
 			properties: [
 				{
 					displayName: 'Región',
+					englishDisplayName: 'Region',
 					name: 'region',
 					type: 'options',
 					default: 'eu',

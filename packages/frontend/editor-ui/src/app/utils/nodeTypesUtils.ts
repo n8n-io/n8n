@@ -665,3 +665,25 @@ export const getThemedValue = <T extends string>(
 
 	return value[theme];
 };
+
+/**
+ * Returns the English label of a node type or a parameter. `displayName` can hold a translation,
+ * so code that makes a decision on the label must use this text. Text that a user sees, searches
+ * or sorts uses `displayName`.
+ *
+ * Why this function exists: the node creator finds a trigger node by the word "trigger" in its
+ * label, and the events parameter by the labels "Event", "Events" and "Trigger On". A translated
+ * label removed the trigger and its events from the nodes panel, so a user could not add the
+ * trigger. A translation must never make a function of the editor unavailable.
+ *
+ * When the labels are different: only when the instance runs with `N8N_CANVAS_ONLY=true` and
+ * with translation files in the folder of `N8N_LOCALES_DIR`. The backend then sets
+ * `englishDisplayName` on each label that it translates. In each other case the field is not
+ * set, and this function returns `displayName`.
+ */
+export function getEnglishDisplayName(item: {
+	displayName: string;
+	englishDisplayName?: string;
+}): string {
+	return item.englishDisplayName ?? item.displayName;
+}

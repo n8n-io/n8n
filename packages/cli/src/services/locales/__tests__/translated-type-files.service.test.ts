@@ -139,15 +139,21 @@ describe('TranslatedTypeFilesService', () => {
 			'Slack',
 		]);
 		expect(readTypeFile('nodes.es.json')[0].properties).toEqual([
-			{ displayName: 'Recurso', name: 'resource', type: 'string', default: '' },
+			{
+				displayName: 'Recurso',
+				englishDisplayName: 'Resource',
+				name: 'resource',
+				type: 'string',
+				default: '',
+			},
 		]);
 		expect(readTypeFile('credentials.es.json')[0].properties[0].displayName).toBe('ID de cliente');
 		// A language without node files gets a copy with the English text
 		expect(readTypeFile('nodes.de.json')).toEqual(TYPES.nodes);
 		expect(readTypeFile('credentials.de.json')).toEqual(TYPES.credentials);
 		expect(messages('info')).toEqual([
-			'Applied the node translations of the locale "de". Files that match no installed node or credential type: 0. Keys that match no parameter: 0. English texts that match no parameter: 0.',
-			'Applied the node translations of the locale "es". Files that match no installed node or credential type: 2 (nodes/n8n-nodes-base.gmailTool.json, nodes/n8n-nodes-base.notInstalled.json). Keys that match no parameter: 1. English texts that match no parameter: 0.',
+			'Applied the node translations of the locale "de". Files that match no installed node or credential type: 0. Keys that match no parameter: 0.',
+			'Applied the node translations of the locale "es". Files that match no installed node or credential type: 2 (nodes/n8n-nodes-base.gmailTool.json, nodes/n8n-nodes-base.notInstalled.json). Keys that match no parameter: 1.',
 		]);
 		expect(messages('warn')).toEqual([]);
 	});
