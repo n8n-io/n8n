@@ -1097,11 +1097,6 @@ export function getLifecycleHooksForScalingWorker(
 	return hooks;
 }
 
-/**
- * Adds the handlers that send the workflow start and end events for a run that main puts
- * into the queue. Main uses these handlers in its scaling hooks. Main also adds them to the
- * hooks that record a failed enqueue, because then its own end hook does not run.
- */
 export function addScalingMainWorkflowEventHooks(
 	hooks: ExecutionLifecycleHooks,
 	data: IWorkflowExecutionDataProcess,

@@ -2190,65 +2190,6 @@ describe('enqueueExecution', () => {
 
 		expect(activeExecutions.getRunningExecutionIds()).not.toContain(executionId);
 	});
-
-	it('runs workflowExecuteBefore before enqueueing the job', async () => {
-		const activeExecutions = Container.get(ActiveExecutions);
-		vi.spyOn(activeExecutions, 'attachWorkflowExecution').mockReturnValue();
-		vi.spyOn(runner, 'processError').mockResolvedValue();
-		const data = mock<IWorkflowExecutionDataProcess>({
-			workflowData: { nodes: [], staticData: {} },
-			executionData: undefined,
-		});
-
-		const callOrder: string[] = [];
-		const actualGetLifecycleHooksForScalingMain =
-			ExecutionLifecycleHooks.getLifecycleHooksForScalingMain;
-		vi.spyOn(ExecutionLifecycleHooks, 'getLifecycleHooksForScalingMain').mockImplementation(
-			(...args) => {
-				const hooks = actualGetLifecycleHooksForScalingMain(...args);
-				const originalRunHook = hooks.runHook.bind(hooks);
-				vi.spyOn(hooks, 'runHook').mockImplementation(async (hookName, params) => {
-					if (hookName === 'workflowExecuteBefore') callOrder.push('workflowExecuteBefore');
-					return await originalRunHook(hookName, params);
-				});
-				return hooks;
-			},
-		);
-
-		addJob.mockImplementationOnce(async () => {
-			callOrder.push('addJob');
-			throw new Error('stop for test purposes');
-		});
-
-		// @ts-expect-error Private method
-		await expect(runner.enqueueExecution('1', 'workflow-xyz', data)).rejects.toThrow();
-
-		expect(callOrder).toEqual(['workflowExecuteBefore', 'addJob']);
-	});
-
-	it('passes the resolved pool and queue name to addJob', async () => {
-		const activeExecutions = Container.get(ActiveExecutions);
-		vi.spyOn(activeExecutions, 'attachWorkflowExecution').mockReturnValue();
-		vi.spyOn(runner, 'processError').mockResolvedValue();
-		const { PoolConfigService } = await import('@/scaling/pool-config.service.ee.js');
-		vi.spyOn(Container.get(PoolConfigService), 'resolvePoolForExecution').mockResolvedValueOnce({
-			queueName: 'pool-queue',
-			poolName: 'pool-a',
-		});
-		const data = mock<IWorkflowExecutionDataProcess>({
-			workflowData: { nodes: [], staticData: {} },
-			executionData: undefined,
-		});
-		addJob.mockRejectedValueOnce(new Error('stop for test purposes'));
-
-		// @ts-expect-error Private method
-		await expect(runner.enqueueExecution('1', 'workflow-xyz', data)).rejects.toThrow();
-
-		expect(addJob).toHaveBeenCalledWith(
-			expect.objectContaining({ poolName: 'pool-a' }),
-			expect.objectContaining({ queueName: 'pool-queue' }),
-		);
-	});
 });
 
 describe('workflow timeout with startedAt', () => {

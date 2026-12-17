@@ -962,7 +962,7 @@ export class WorkflowRunner {
 		//       Check if they get retried by default and how often.
 		let job: Job | undefined;
 		let lifecycleHooks: ExecutionLifecycleHooks;
-		let startHookRan = false;
+		let startHookCalled = false;
 		try {
 			const { queueName, poolName } = await this.poolConfigService.resolvePoolForExecution(data);
 
@@ -997,7 +997,7 @@ export class WorkflowRunner {
 			// the queue first, the worker can start before the save is complete.
 			// Normally also workflow should be supplied here but as it only used for sending
 			// data to editor-UI is not needed.
-			startHookRan = true;
+			startHookCalled = true;
 			await lifecycleHooks.runHook('workflowExecuteBefore', [undefined, data.executionData]);
 
 			job = await this.scalingService.addJob(jobData, { priority: realtime ? 50 : 100, queueName });
@@ -1007,7 +1007,7 @@ export class WorkflowRunner {
 			const lifecycleHooks = getLifecycleHooksForScalingWorker(data, executionId);
 			// The start hook on main sent the workflow start event. The job is not in the queue,
 			// so the end hook of main does not run. Add the handler that sends the end event.
-			if (startHookRan) addScalingMainWorkflowEventHooks(lifecycleHooks, data);
+			if (startHookCalled) addScalingMainWorkflowEventHooks(lifecycleHooks, data);
 			// Without a job, no worker can have run a node.
 			const failedBeforeStart =
 				job === undefined &&
