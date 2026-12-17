@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, useSlots, watchEffect } from 'vue';
+import { computed, watchEffect } from 'vue';
 
 import { useI18n } from '../../composables/useI18n';
 import N8nExternalLink from '../N8nExternalLink';
@@ -39,7 +39,16 @@ const props = withDefaults(defineProps<SettingsPageHeaderProps>(), {
 	headingTag: 'h1',
 });
 
-const slots = useSlots();
+export interface SettingsPageHeaderSlots {
+	/** Content before the title and the description, for example an avatar or an icon. */
+	leading?: () => unknown;
+	/** Content after the title, on the same row, for example a status badge. */
+	titleTrailing?: () => unknown;
+	/** Custom description markup. Replaces the `description` prop. */
+	description?: () => unknown;
+}
+
+const slots = defineSlots<SettingsPageHeaderSlots>();
 const { t } = useI18n();
 
 const hasDescription = computed(() => Boolean(props.description || slots.description));
@@ -68,47 +77,52 @@ if (import.meta.env.DEV) {
 
 <template>
 	<header :class="$style.header">
-		<div v-if="slots.titleTrailing" :class="$style.titleRow">
-			<N8nText :tag="headingTag" :class="$style.title" step="xl" color="text-dark">
+		<div v-if="slots.leading" :class="$style.leading" data-test-id="settings-page-header-leading">
+			<slot name="leading" />
+		</div>
+		<div :class="$style.text">
+			<div v-if="slots.titleTrailing" :class="$style.titleRow">
+				<N8nText :tag="headingTag" :class="$style.title" step="xl" color="text-dark">
+					{{ title }}
+				</N8nText>
+				<slot name="titleTrailing" />
+			</div>
+			<N8nText v-else :tag="headingTag" :class="$style.title" step="xl" color="text-dark">
 				{{ title }}
 			</N8nText>
-			<slot name="titleTrailing" />
-		</div>
-		<N8nText v-else :tag="headingTag" :class="$style.title" step="xl" color="text-dark">
-			{{ title }}
-		</N8nText>
-		<p v-if="hasDescription || showDocsLink" :class="$style.description">
-			<slot name="description">
-				<N8nText v-if="description" size="medium" color="text-base">{{ description }}</N8nText>
-			</slot>
-			<!--
+			<p v-if="hasDescription || showDocsLink" :class="$style.description">
+				<slot name="description">
+					<N8nText v-if="description" size="medium" color="text-base">{{ description }}</N8nText>
+				</slot>
+				<!--
 				The separating space sits OUTSIDE the nowrap docs phrase so the whole "leading copy +
 				link + icon" can wrap to the next line as a single unit; only added after a description.
 				The link sits inside the N8nText so it inherits the description's font and line height.
 			-->
-			<template v-if="showDocsLink"
-				>{{ hasDescription ? ' ' : ''
-				}}<N8nText size="medium" color="text-base" :class="$style.docsPhrase"
-					>{{ resolvedDocsLeadingText
-					}}<N8nExternalLink
-						inline
-						size="small"
-						:href="docsUrl || undefined"
-						:disabled="docsUrl ? undefined : true"
-						data-test-id="settings-page-header-docs"
-						>{{ resolvedDocsLabel }}</N8nExternalLink
-					></N8nText
-				></template
-			>
-		</p>
+				<template v-if="showDocsLink"
+					>{{ hasDescription ? ' ' : ''
+					}}<N8nText size="medium" color="text-base" :class="$style.docsPhrase"
+						>{{ resolvedDocsLeadingText
+						}}<N8nExternalLink
+							inline
+							size="small"
+							:href="docsUrl || undefined"
+							:disabled="docsUrl ? undefined : true"
+							data-test-id="settings-page-header-docs"
+							>{{ resolvedDocsLabel }}</N8nExternalLink
+						></N8nText
+					></template
+				>
+			</p>
+		</div>
 	</header>
 </template>
 
 <style lang="scss" module>
 .header {
 	display: flex;
-	flex-direction: column;
-	gap: var(--spacing--2xs);
+	align-items: center;
+	gap: var(--spacing--sm);
 	width: 100%;
 	/* The header column stays capped even when the layout content is full-width. */
 	max-width: var(--settings-content--max-width, 45rem);
@@ -117,6 +131,19 @@ if (import.meta.env.DEV) {
 	 * (`.content > header + *`), not by an external margin here, so it stays deterministic
 	 * and never relies on margin-collapsing.
 	 */
+}
+
+.leading {
+	display: flex;
+	flex-shrink: 0;
+}
+
+.text {
+	display: flex;
+	flex: 1;
+	flex-direction: column;
+	gap: var(--spacing--2xs);
+	min-width: 0;
 }
 
 .title {

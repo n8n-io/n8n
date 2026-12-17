@@ -14,6 +14,7 @@ import {
 	N8nCallout,
 	N8nCopyInput,
 	N8nEmptyState,
+	N8nIcon,
 	N8nSettingsLayout,
 	N8nSettingsPageHeader,
 	N8nSettingsSection,
@@ -127,10 +128,8 @@ onMounted(load);
 </script>
 
 <template>
-	<!-- Full width: the table of secrets is wider than the default 720px column. -->
 	<N8nSettingsLayout
 		show-back
-		full-width
 		:back-label="i18n.baseText('settings.serviceAccounts.detail.back')"
 		data-test-id="service-account-page"
 		@back="goBack"
@@ -150,6 +149,12 @@ onMounted(load);
 				:description="account.description ?? undefined"
 				:show-docs-link="false"
 			>
+				<!-- The same placeholder as in the list, until accounts get their own icons. -->
+				<template #leading>
+					<span :class="$style.avatar" aria-hidden="true">
+						<N8nIcon icon="key-round" size="large" color="text-base" />
+					</span>
+				</template>
 				<template #titleTrailing>
 					<N8nBadge v-if="account.disabled" variant="outline" size="small">
 						{{ i18n.baseText('settings.serviceAccounts.status.disabled') }}
@@ -279,6 +284,16 @@ onMounted(load);
 </template>
 
 <style lang="scss" module>
+.avatar {
+	display: flex;
+	align-items: center;
+	justify-content: center;
+	width: var(--spacing--2xl);
+	height: var(--spacing--2xl);
+	border: var(--border);
+	border-radius: 50%;
+}
+
 .toolbar {
 	display: flex;
 	flex-wrap: wrap;

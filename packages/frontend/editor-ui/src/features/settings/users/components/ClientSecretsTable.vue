@@ -32,38 +32,40 @@ const STATUS_LABEL = {
 	revoked: 'settings.serviceAccounts.secrets.status.revoked',
 } as const satisfies Record<ServiceAccountCredentialResponse['status'], string>;
 
+// The columns add up to 718px, the width of the settings page column, so that the table does
+// not scroll sideways. The table shares out any extra width. A long name shows an ellipsis.
 const headers = computed<Array<TableHeader<ServiceAccountCredentialResponse>>>(() => [
 	{
 		title: i18n.baseText('settings.serviceAccounts.secrets.columns.name'),
 		key: 'name',
-		width: 260,
+		width: 190,
 		disableSort: true,
 	},
 	{
 		title: i18n.baseText('settings.serviceAccounts.secrets.columns.status'),
 		key: 'status',
-		width: 110,
+		width: 100,
 		disableSort: true,
 	},
 	{
 		title: i18n.baseText('settings.serviceAccounts.secrets.columns.created'),
 		key: 'createdAt',
-		width: 130,
+		width: 110,
 		disableSort: true,
 	},
 	{
 		title: i18n.baseText('settings.serviceAccounts.secrets.columns.lastUsed'),
 		key: 'lastUsedAt',
-		width: 140,
+		width: 120,
 		disableSort: true,
 	},
 	{
 		title: i18n.baseText('settings.serviceAccounts.secrets.columns.expires'),
 		key: 'expiresAt',
-		width: 130,
+		width: 110,
 		disableSort: true,
 	},
-	{ title: '', key: 'actions', align: 'end', width: 100, disableSort: true },
+	{ title: '', key: 'actions', align: 'end', width: 88, disableSort: true },
 ]);
 
 const formatDate = (iso: string) => dateformat(iso, 'd mmm yyyy');
@@ -82,8 +84,10 @@ const formatDate = (iso: string) => dateformat(iso, 'd mmm yyyy');
 	>
 		<template #[`item.name`]="{ item }">
 			<div :class="$style.name">
-				<N8nText color="text-dark" bold>{{ item.name }}</N8nText>
-				<N8nText v-if="item.revokedAt" size="small" color="text-light">
+				<N8nText color="text-dark" bold :class="$style.ellipsis" :title="item.name">{{
+					item.name
+				}}</N8nText>
+				<N8nText v-if="item.revokedAt" step="xs" color="text-light">
 					{{ i18n.baseText('settings.serviceAccounts.secrets.status.revoked') }}
 					{{ formatDate(item.revokedAt) }}
 				</N8nText>
@@ -133,9 +137,16 @@ const formatDate = (iso: string) => dateformat(iso, 'd mmm yyyy');
 </template>
 
 <style lang="scss" module>
+@use '@n8n/design-system/css/mixins/utils';
+
 .name {
 	display: flex;
 	flex-direction: column;
 	gap: var(--spacing--5xs);
+	min-width: 0;
+}
+
+.ellipsis {
+	@include utils.utils-ellipsis;
 }
 </style>

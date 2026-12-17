@@ -1,6 +1,7 @@
 import type { Meta, StoryObj } from '@storybook/vue3-vite';
 
 import N8nExternalLink from '../N8nExternalLink';
+import N8nIcon from '../N8nIcon';
 import N8nText from '../N8nText';
 import N8nSettingsPageHeader from './SettingsPageHeader.vue';
 
@@ -123,5 +124,29 @@ export const LongDescription: Story = {
 		description:
 			'Description of the page explaining what it does, followed up by a link to full feature documentation as the next sentence. It should not be overly long, rather 1-2 sentences.',
 		docsUrl: 'https://docs.n8n.io',
+	},
+};
+
+/** A leading visual, for example the avatar of the resource that the page shows. */
+export const WithLeading: Story = {
+	render: (args) => ({
+		components: { N8nSettingsPageHeader, N8nIcon },
+		setup: () => ({ args }),
+		template: frame(`
+			<N8nSettingsPageHeader v-bind="args">
+				<template #leading>
+					<span
+						style="display: flex; align-items: center; justify-content: center; width: var(--spacing--2xl); height: var(--spacing--2xl); border: var(--border); border-radius: 50%;"
+					>
+						<N8nIcon icon="key-round" size="large" color="text-base" />
+					</span>
+				</template>
+			</N8nSettingsPageHeader>
+		`),
+	}),
+	args: {
+		title: 'Deploy bot',
+		description: 'Deploys workflows from the release pipeline.',
+		showDocsLink: false,
 	},
 };

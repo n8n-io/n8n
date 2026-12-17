@@ -24,6 +24,26 @@ describe('N8nSettingsPageHeader', () => {
 		expect(title.parentElement).toBe(trailing.parentElement);
 	});
 
+	it('renders the leading slot before the title and the description', () => {
+		render(N8nSettingsPageHeader, {
+			props: { title: 'Deploy bot', description: 'Deploys workflows.', showDocsLink: false },
+			slots: { leading: '<span data-test-id="avatar">Icon</span>' },
+		});
+
+		const leading = screen.getByTestId('settings-page-header-leading');
+		const title = screen.getByText('Deploy bot');
+		expect(leading).toContainElement(screen.getByTestId('avatar'));
+		expect(leading.compareDocumentPosition(title) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+		expect(leading).not.toContainElement(title);
+		expect(leading).not.toContainElement(screen.getByText('Deploys workflows.'));
+	});
+
+	it('renders no leading wrapper without the leading slot', () => {
+		render(N8nSettingsPageHeader, { props: { title: 'This instance', showDocsLink: false } });
+
+		expect(screen.queryByTestId('settings-page-header-leading')).not.toBeInTheDocument();
+	});
+
 	it('renders the title with the requested heading tag', () => {
 		render(N8nSettingsPageHeader, {
 			props: { title: 'This instance', headingTag: 'h2', showDocsLink: false },
