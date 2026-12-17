@@ -50,7 +50,8 @@ export class AgentEvalsModule implements ModuleInterface {
 			'./agent-eval-interrupted-run-sweep.service.js'
 		);
 		const { InstanceSettings } = await import('n8n-core');
-		if (Container.get(InstanceSettings).isLeader) Container.get(AgentEvalInterruptedRunSweep).start();
+		if (Container.get(InstanceSettings).isLeader)
+			Container.get(AgentEvalInterruptedRunSweep).start();
 
 		// Same for model comparisons: a restart ends their background job. The sweep only ends comparisons
 		// with no heartbeat, so it keeps the ones that another main runs. The store above is set first,

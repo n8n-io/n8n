@@ -56,9 +56,9 @@ describe('AgentTurnRequestRepository', () => {
 		const future = new Date(Date.now() + 60_000);
 		expect(await repository.removeOlderThan({ claimed: past, pending: past })).toBe(0);
 		expect(await repository.isPending(kept)).toBe(true);
-		expect(
-			await repository.removeOlderThan({ claimed: future, pending: future }),
-		).toBeGreaterThan(0);
+		expect(await repository.removeOlderThan({ claimed: future, pending: future })).toBeGreaterThan(
+			0,
+		);
 		expect(await repository.isPending(kept)).toBe(false);
 	});
 

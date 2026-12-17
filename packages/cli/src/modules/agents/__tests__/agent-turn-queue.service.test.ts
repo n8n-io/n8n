@@ -21,7 +21,12 @@ function setup() {
 	Object.assign(turnQueue, { queue: bull });
 	const handlers = mock<AgentTurnJobHandlers>();
 	turnQueue.process(5, handlers);
-	return { turnQueue, bull, handlers, processJob: async (job: Partial<Bull.Job>) => await processJob(job) };
+	return {
+		turnQueue,
+		bull,
+		handlers,
+		processJob: async (job: Partial<Bull.Job>) => await processJob(job),
+	};
 }
 
 describe('AgentTurnQueue', () => {
