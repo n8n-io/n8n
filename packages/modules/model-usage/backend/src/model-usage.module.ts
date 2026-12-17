@@ -11,6 +11,10 @@ export class ModelUsageModule implements ModuleInterface {
 	private collector: ModelUsageCollector | undefined;
 
 	async init() {
+		// Also with capture off: the calls recorded before stay readable until pruning deletes them.
+		// Only the main server mounts REST controllers, so workers never serve these routes.
+		await import('./model-usage.controller.js');
+
 		const { ModelUsageConfig } = await import('./model-usage.config.js');
 		// With capture off, the module records nothing: no sink, no request hook.
 		if (!Container.get(ModelUsageConfig).enabled) return;

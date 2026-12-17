@@ -1,0 +1,146 @@
+import { BadRequestError } from '@n8n/errors';
+import { mock } from 'vitest-mock-extended';
+
+import type {
+	CallWithNames,
+	ModelUsageRepository,
+} from '../database/repositories/model-usage.repository';
+import { ModelUsageConfig } from '../model-usage.config';
+import { ModelUsageService } from '../model-usage.service';
+
+const day = (date: string, calls: number, costUsd: number, unpricedCalls = 0) => ({
+	date,
+	calls,
+	unpricedCalls,
+	inputTokens: calls * 10,
+	outputTokens: calls,
+	cacheReadTokens: 0,
+	costUsd,
+});
+
+describe('ModelUsageService', () => {
+	let repository: ReturnType<typeof mock<ModelUsageRepository>>;
+	let service: ModelUsageService;
+
+	beforeEach(() => {
+		repository = mock<ModelUsageRepository>();
+		repository.listCalls.mockResolvedValue({ count: 0, items: [] });
+		repository.dailyTotals.mockResolvedValue([]);
+		repository.totalsByGroup.mockResolvedValue([]);
+		const config = new ModelUsageConfig();
+		config.retentionDays = 31;
+		service = new ModelUsageService(repository, config);
+	});
+
+	const range = { from: '2026-12-01T00:00:00.000Z', to: '2026-12-17T00:00:00.000Z' };
+	const page = { skip: 0, take: 25, sortBy: 'finishedAt', sortOrder: 'desc' } as const;
+
+	describe('time range', () => {
+		it('passes the range as dates', async () => {
+			await service.listCalls({ ...range, ...page });
+
+			expect(repository.listCalls).toHaveBeenCalledWith(
+				{ from: new Date(range.from), to: new Date(range.to), ...page },
+				{},
+			);
+		});
+
+		it.each([
+			['ends when it starts', range.from, range.from],
+			['ends before it starts', range.to, range.from],
+		])('rejects a range that %s', async (_name, from, to) => {
+			const summary = service.getSummary({ from, to });
+
+			await expect(summary).rejects.toThrow(BadRequestError);
+			await expect(summary).rejects.toThrow('The time range must end after it starts');
+		});
+
+		it('accepts a range as long as the retention period, and rejects a longer one', async () => {
+			const from = '2026-11-16T00:00:00.000Z';
+
+			await expect(
+				service.getSummary({ from, to: '2026-12-17T00:00:00.000Z' }),
+			).resolves.toBeDefined();
+			await expect(service.getSummary({ from, to: '2026-12-17T00:00:00.001Z' })).rejects.toThrow(
+				BadRequestError,
+			);
+			expect(repository.dailyTotals).toHaveBeenCalledTimes(1);
+		});
+	});
+
+	it('returns each call with its dates as text', async () => {
+		const call = mock<CallWithNames>({
+			callId: 'call-1',
+			startedAt: new Date('2026-12-02T10:00:00.000Z'),
+			finishedAt: new Date('2026-12-02T10:00:01.500Z'),
+			workflowName: 'Support bot',
+			credentialName: null,
+			estimatedCostUsd: null,
+		});
+		repository.listCalls.mockResolvedValue({ count: 7, items: [call] });
+
+		const { count, items } = await service.listCalls({ ...range, ...page });
+
+		expect(count).toBe(7);
+		expect(items[0]).toMatchObject({
+			callId: 'call-1',
+			startedAt: '2026-12-02T10:00:00.000Z',
+			finishedAt: '2026-12-02T10:00:01.500Z',
+			workflowName: 'Support bot',
+			credentialName: null,
+			estimatedCostUsd: null,
+		});
+	});
+
+	it('sums the days into the totals, and reads the top five of each group one after another', async () => {
+		repository.dailyTotals.mockResolvedValue([
+			day('2026-12-01', 2, 0.5, 1),
+			day('2026-12-02', 3, 0.25),
+		]);
+		const order: string[] = [];
+		repository.totalsByGroup.mockImplementation(async ({ groupBy }) => {
+			order.push(`start ${groupBy}`);
+			await Promise.resolve();
+			order.push(`end ${groupBy}`);
+			return [{ key: `${groupBy}-1`, label: '', ...day('', 1, 0.1) }];
+		});
+
+		const summary = await service.getSummary(range);
+
+		expect(summary.totals).toEqual({
+			calls: 5,
+			unpricedCalls: 1,
+			inputTokens: 50,
+			outputTokens: 5,
+			cacheReadTokens: 0,
+			costUsd: 0.75,
+		});
+		expect(summary.daily.map(({ date }) => date)).toEqual(['2026-12-01', '2026-12-02']);
+		expect(Object.keys(summary.top)).toEqual(['workflow', 'agent', 'user', 'credential', 'model']);
+		expect(repository.totalsByGroup).toHaveBeenCalledWith(
+			expect.objectContaining({ groupBy: 'user', limit: 5 }),
+			{},
+		);
+		// Never two at once: each one reads the whole range.
+		expect(order).toEqual(
+			['workflow', 'agent', 'user', 'credential', 'model'].flatMap((group) => [
+				`start ${group}`,
+				`end ${group}`,
+			]),
+		);
+	});
+
+	it('gives zero totals for a range without calls', async () => {
+		const summary = await service.getSummary(range);
+
+		expect(summary.totals).toEqual({
+			calls: 0,
+			unpricedCalls: 0,
+			inputTokens: 0,
+			outputTokens: 0,
+			cacheReadTokens: 0,
+			costUsd: 0,
+		});
+		expect(summary.daily).toEqual([]);
+	});
+});

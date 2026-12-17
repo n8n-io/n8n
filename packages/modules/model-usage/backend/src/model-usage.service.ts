@@ -1,0 +1,137 @@
+import type {
+	ModelUsageCallItem,
+	ModelUsageCallsQueryDto,
+	ModelUsageCallsResponse,
+	ModelUsageRangeQueryDto,
+	ModelUsageSummaryResponse,
+	ModelUsageTotals,
+} from '@n8n/api-types';
+import { Time } from '@n8n/constants';
+import { Service } from '@n8n/di';
+import { BadRequestError } from '@n8n/errors';
+
+import {
+	type CallWithNames,
+	ModelUsageRepository,
+	type TimeRange,
+	type TopGroup,
+} from './database/repositories/model-usage.repository';
+import { ModelUsageConfig } from './model-usage.config';
+
+/** The number of entries in each list of top spenders. */
+const TOP_GROUP_SIZE = 5;
+
+const TOP_GROUPS: TopGroup[] = ['workflow', 'agent', 'user', 'credential', 'model'];
+
+const NO_USAGE: ModelUsageTotals = {
+	calls: 0,
+	unpricedCalls: 0,
+	inputTokens: 0,
+	outputTokens: 0,
+	cacheReadTokens: 0,
+	costUsd: 0,
+};
+
+const sumTotals = (days: ModelUsageTotals[]): ModelUsageTotals =>
+	days.reduce(
+		(sum, day) => ({
+			calls: sum.calls + day.calls,
+			unpricedCalls: sum.unpricedCalls + day.unpricedCalls,
+			inputTokens: sum.inputTokens + day.inputTokens,
+			outputTokens: sum.outputTokens + day.outputTokens,
+			cacheReadTokens: sum.cacheReadTokens + day.cacheReadTokens,
+			costUsd: sum.costUsd + day.costUsd,
+		}),
+		NO_USAGE,
+	);
+
+/** The fields that the API returns for a call. A new column stays internal until it is added here. */
+const toCallItem = (call: CallWithNames): ModelUsageCallItem => ({
+	callId: call.callId,
+	startedAt: call.startedAt?.toISOString() ?? null,
+	finishedAt: call.finishedAt.toISOString(),
+	durationMs: call.durationMs,
+	callerType: call.callerType,
+	capturedBy: call.capturedBy,
+	workflowId: call.workflowId,
+	workflowName: call.workflowName,
+	executionId: call.executionId,
+	executionMode: call.executionMode,
+	nodeName: call.nodeName,
+	agentId: call.agentId,
+	threadId: call.threadId,
+	projectId: call.projectId,
+	projectName: call.projectName,
+	userId: call.userId,
+	userEmail: call.userEmail,
+	accountableUserId: call.accountableUserId,
+	credentialId: call.credentialId,
+	credentialName: call.credentialName,
+	managedBy: call.managedBy,
+	provider: call.provider,
+	model: call.model,
+	inputTokens: call.inputTokens,
+	outputTokens: call.outputTokens,
+	reasoningTokens: call.reasoningTokens,
+	cacheReadTokens: call.cacheReadTokens,
+	cacheWriteTokens: call.cacheWriteTokens,
+	usageEstimated: call.usageEstimated,
+	estimatedCostUsd: call.estimatedCostUsd,
+});
+
+/** Builds the responses of the model usage API from the stored calls. */
+@Service()
+export class ModelUsageService {
+	constructor(
+		private readonly repository: ModelUsageRepository,
+		private readonly config: ModelUsageConfig,
+	) {}
+
+	/** One page of the calls in the range. */
+	async listCalls({
+		from,
+		to,
+		...page
+	}: ModelUsageCallsQueryDto): Promise<ModelUsageCallsResponse> {
+		const { count, items } = await this.repository.listCalls(
+			{ ...this.rangeOf({ from, to }), ...page },
+			{},
+		);
+		return { count, items: items.map(toCallItem) };
+	}
+
+	/** The totals, the daily series and the top spenders of the range. */
+	async getSummary(query: ModelUsageRangeQueryDto): Promise<ModelUsageSummaryResponse> {
+		const range = this.rangeOf(query);
+		// The total of the range is the sum of its days, so no other query reads the range again.
+		const daily = await this.repository.dailyTotals(range, {});
+		// One query at a time: each one reads the whole range, and together they would take
+		// connections of the pool from the rest of n8n.
+		const top = {} as ModelUsageSummaryResponse['top'];
+		for (const groupBy of TOP_GROUPS) {
+			top[groupBy] = await this.repository.totalsByGroup(
+				{ ...range, groupBy, limit: TOP_GROUP_SIZE },
+				{},
+			);
+		}
+		return { totals: sumTotals(daily), daily, top };
+	}
+
+	/**
+	 * The range to read. It must end after it starts, and be no longer than the retention
+	 * period: n8n deletes older calls, so a longer range would show less than it asks for.
+	 */
+	private rangeOf({ from, to }: { from: string; to: string }): TimeRange {
+		const range = { from: new Date(from), to: new Date(to) };
+		if (range.to <= range.from) {
+			throw new BadRequestError('The time range must end after it starts');
+		}
+		const { retentionDays } = this.config;
+		if (range.to.getTime() - range.from.getTime() > retentionDays * Time.days.toMilliseconds) {
+			throw new BadRequestError(
+				`The time range can be at most ${retentionDays} days, the period that n8n keeps model calls`,
+			);
+		}
+		return range;
+	}
+}
