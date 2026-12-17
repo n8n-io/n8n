@@ -4,8 +4,11 @@
  */
 export type LandingMetricId = 'goals' | 'cost' | 'time';
 export type LandingTone = 'better' | 'worse' | 'same';
-/** What the Quality tab shows under now: a note when there are too few examples, or nothing. */
-export type ImproveSlotState = 'few' | 'none';
+/**
+ * What the Quality tab shows under now: a scheduled check that runs, a note when there are too few
+ * examples, or nothing.
+ */
+export type ImproveSlotState = 'checking' | 'few' | 'none';
 
 /** A change in words, before i18n: a percent up or down, or a count of goals. */
 export type LandingDelta =

@@ -3,7 +3,8 @@
  * The top of the Quality tab, as separate cards in one column grid:
  *
  * 1. The model of now.
- * 2. Under now, a subtle note when there are too few examples to compare.
+ * 2. Under now, one of: a scheduled check that still runs, or a subtle note that there are too few
+ *    examples to compare.
  * 3. The models the builder tests, under "Testing other models", once there is one.
  * 4. "Try another model", which adds a model to the third card.
  *
@@ -17,6 +18,11 @@ import AgentModelSelector from '@/features/agents/components/AgentModelSelector.
 import AgentQualityModelTable, {
 	type ModelTableRow,
 } from '@/features/agents/components/quality/AgentQualityModelTable.vue';
+import AgentRunTile from '@/features/agents/components/runs/AgentRunTile.vue';
+import type {
+	AgentRunLineData,
+	AgentRunPhase,
+} from '@/features/agents/components/runs/agentRunTile.types';
 import type {
 	AgentCredentialsByProvider,
 	AgentModelProvider,
@@ -25,12 +31,21 @@ import type {
 } from '@/features/agents/model-providers';
 import type { ImproveSlotState } from '@/features/agents/utils/quality-landing';
 
+export interface CheckRun {
+	phase: AgentRunPhase;
+	lines: AgentRunLineData[];
+	focusLineId?: string;
+	startedAt?: number;
+}
+
 const props = defineProps<{
 	/** The model of now. */
 	baselineRows: ModelTableRow[];
 	/** The models the builder tests. */
 	triedRows: ModelTableRow[];
 	state: ImproveSlotState;
+	/** The run tile of the check, when `state` is `checking`. */
+	checkRun?: CheckRun;
 	selectedId: string;
 	projectId: string;
 	/** The models you can still try, for the model selector. */
@@ -85,8 +100,25 @@ const note = computed(() => i18n.baseText('agentQuality.models.note.few'));
 			:enter-active-class="$style.blockEnter"
 			:leave-active-class="$style.blockLeave"
 		>
+			<!-- A scheduled check that still runs: its run tile is the card. -->
 			<div
-				v-if="state === 'few'"
+				v-if="state === 'checking'"
+				key="checking"
+				role="status"
+				data-test-id="agent-quality-checking"
+			>
+				<AgentRunTile
+					v-if="checkRun"
+					:title="i18n.baseText('agentQuality.models.note.checking')"
+					:phase="checkRun.phase"
+					:lines="checkRun.lines"
+					:focus-line-id="checkRun.focusLineId"
+					:started-at="checkRun.startedAt"
+				/>
+			</div>
+
+			<div
+				v-else-if="state === 'few'"
 				:key="state"
 				:class="$style.note"
 				data-test-id="agent-quality-note"

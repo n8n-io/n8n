@@ -25,6 +25,8 @@ vi.mock('@/features/agents/composables/useQualityModels', () => ({
 		tryPicked: vi.fn(),
 		retry: vi.fn(),
 		remove: vi.fn(),
+		isChecking: computed(() => false),
+		checkRun: computed(() => undefined),
 	}),
 }));
 vi.mock('@/features/agents/components/AgentModelComparisonReport.vue', () => ({

@@ -11557,6 +11557,7 @@
 	"agentQuality.models.intro": "We continuously check your agent with different models to see if it performs better.",
 	"agentQuality.models.baselineTitle": "At launch and now",
 	"agentQuality.models.testingTitle": "Testing other models",
+	"agentQuality.models.note.checking": "Checking other models on your examples",
 	"agentQuality.models.note.few": "We need a few more sessions before we can compare models on your examples.",
 	"agentQuality.models.tryDisabled": "You can try other models after a few more sessions",
 	"agentQuality.models.loadError": "Could not load the models you tried",
