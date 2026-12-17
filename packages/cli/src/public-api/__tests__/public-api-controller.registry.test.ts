@@ -19,6 +19,7 @@ import {
 	ProjectScope,
 	Query,
 	RequiresUserQuota,
+	StreamJsonResponse,
 } from '@n8n/decorators';
 import type { Controller, MultipartUploadLimits } from '@n8n/decorators';
 import { Container, Service } from '@n8n/di';
@@ -450,6 +451,39 @@ describe('PublicApiControllerRegistry', () => {
 
 			expect(response.text).toBe('');
 			expect(response.headers['content-type']).toBeUndefined();
+		});
+	});
+
+	describe('streamed JSON response', () => {
+		class StreamedWidgetDto extends Z.class({
+			name: z.string(),
+			data: z.custom<Record<string, unknown>>(
+				(value) => typeof value === 'object' && value !== null,
+			),
+		}) {}
+
+		it('sends the DTO output as chunked JSON and replaces a circular reference', async () => {
+			const data: Record<string, unknown> = { rows: [1, 2] };
+			data.self = data;
+
+			@Service()
+			class WidgetsPublicController {
+				@Get('/')
+				@ApiResponse(200, StreamedWidgetDto)
+				@StreamJsonResponse()
+				list() {
+					return { name: 'widget', data, internal: 'secret' };
+				}
+			}
+			markPublicApiController(WidgetsPublicController as Controller, '/widgets');
+
+			const response = await request(activate()).get('/api/v1/widgets').expect(200);
+
+			expect(response.text).toBe(
+				'{"name":"widget","data":{"rows":[1,2],"self":"[Circular Reference]"}}',
+			);
+			expect(response.headers['content-type']).toBe('application/json; charset=utf-8');
+			expect(response.headers['transfer-encoding']).toBe('chunked');
 		});
 	});
 
