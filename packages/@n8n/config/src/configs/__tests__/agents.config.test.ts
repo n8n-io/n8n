@@ -47,6 +47,29 @@ describe('AgentsConfig sandbox egress policy', () => {
 	});
 });
 
+describe('AgentsConfig turn timeout', () => {
+	afterEach(() => {
+		vi.unstubAllEnvs();
+		vi.restoreAllMocks();
+		Container.reset();
+	});
+
+	it('accepts the longest timeout that a Node.js timer can wait for', () => {
+		vi.stubEnv('N8N_AGENTS_TURN_TIMEOUT', '2147483');
+		Container.reset();
+		expect(Container.get(AgentsConfig).turnTimeoutSeconds).toBe(2_147_483);
+	});
+
+	it('falls back to no limit for a longer timeout, which a timer would fire at once', () => {
+		const warnSpy = vi.spyOn(console, 'warn').mockImplementation(() => {});
+		vi.stubEnv('N8N_AGENTS_TURN_TIMEOUT', '2147484');
+		Container.reset();
+
+		expect(Container.get(AgentsConfig).turnTimeoutSeconds).toBe(0);
+		expect(warnSpy).toHaveBeenCalled();
+	});
+});
+
 describe('AgentsConfig approvals', () => {
 	afterEach(() => {
 		vi.unstubAllEnvs();

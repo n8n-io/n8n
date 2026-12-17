@@ -5,6 +5,9 @@ import { CommaSeparatedStringArray } from '../custom-types';
 import { Config, Env } from '../decorators';
 import { nonnegativeIntSchema, positiveIntSchema } from '../schemas';
 
+/** A Node.js timer fires at once for a delay above 2^31 - 1 ms. */
+const MAX_TIMER_SECONDS = Math.floor((2 ** 31 - 1) / 1000);
+
 export const AGENT_SANDBOX_EGRESS_POLICIES = ['disabled', 'opt-in', 'opt-out'] as const;
 export type AgentSandboxEgressPolicy = (typeof AGENT_SANDBOX_EGRESS_POLICIES)[number];
 const agentSandboxEgressPolicySchema = z.enum(AGENT_SANDBOX_EGRESS_POLICIES);
@@ -269,7 +272,8 @@ export class AgentsConfig {
 	 * Maximum time, in seconds, that one agent turn can run. n8n stops a turn that
 	 * runs longer and marks it as failed. A turn that waits for a tool approval
 	 * ends while it waits, so the wait doesn't count. Set to `0` for no limit.
+	 * The maximum is 2147483 (about 24 days).
 	 */
-	@Env('N8N_AGENTS_TURN_TIMEOUT', nonnegativeIntSchema)
+	@Env('N8N_AGENTS_TURN_TIMEOUT', nonnegativeIntSchema.max(MAX_TIMER_SECONDS))
 	turnTimeoutSeconds: number = 0;
 }

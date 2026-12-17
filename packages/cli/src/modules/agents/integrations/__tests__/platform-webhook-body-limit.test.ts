@@ -6,6 +6,8 @@ describe('isPlatformWebhookPath', () => {
 	it.each([
 		'/rest/projects/p1/agents/v2/a1/webhooks/slack',
 		'/rest/projects/p1/agents/v2/a1/webhooks/telegram/',
+		// Express routes the path without regard to case.
+		'/REST/Projects/p1/Agents/V2/a1/WEBHOOKS/slack',
 	])('matches the platform webhook route %s', (path) => {
 		expect(isPlatformWebhookPath(path, restPrefix)).toBe(true);
 	});

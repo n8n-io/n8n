@@ -19,10 +19,15 @@ export function limitPlatformWebhookBodySize() {
 	);
 }
 
-/** Matches `/<rest>/projects/:projectId/agents/v2/:agentId/webhooks/:platform`. */
+/**
+ * Matches `/<rest>/projects/:projectId/agents/v2/:agentId/webhooks/:platform`.
+ * Express matches routes without regard to case, so this does too.
+ */
 export function isPlatformWebhookPath(path: string, restPrefix: string) {
-	if (!path.startsWith(restPrefix)) return false;
-	const parts = path.slice(restPrefix.length).replace(/\/$/, '').split('/');
+	const lowerPath = path.toLowerCase();
+	const lowerPrefix = restPrefix.toLowerCase();
+	if (!lowerPath.startsWith(lowerPrefix)) return false;
+	const parts = lowerPath.slice(lowerPrefix.length).replace(/\/$/, '').split('/');
 	return (
 		parts.length === 6 &&
 		parts[1] === 'agents' &&
