@@ -1,17 +1,19 @@
 import type { McpServerNodeTool } from '@n8n/api-types';
 import type { Logger } from '@n8n/backend-common';
-import type { CollectionPort } from '../ports/collection.port';
 import type { EventService } from '@n8n/backend-services';
 import type { User } from '@n8n/db';
 import { BadRequestError } from '@n8n/errors';
 import { mock } from 'vitest-mock-extended';
 
 import type { McpServerTool } from '../database/entities/mcp-server-tool.entity';
-import type { McpServer } from '../database/entities/mcp-server.entity';
+import type {
+	McpServerRecord,
+	McpServerRepository,
+} from '../database/repositories/mcp-server.repository';
 import type { McpServerToolRepository } from '../database/repositories/mcp-server-tool.repository';
-import type { McpServerRepository } from '../database/repositories/mcp-server.repository';
 import { McpServerToolsService } from '../services/mcp-server-tools.service';
 import { mockMcpServerPorts } from './test-utils/ports';
+import { FAKE_DRAFT_VERSION_ID, fakeDraft, fakeMcpServerDrafts } from './test-utils/drafts';
 
 const PROJECT_ID = 'project-1';
 const SERVER_ID = '7b0c2a52-3c1f-4f53-9a51-0c0d8c3a0a01';
@@ -44,6 +46,7 @@ function toolRow(overrides: Partial<McpServerTool> = {}): McpServerTool {
 		createdAt: new Date(),
 		updatedAt: new Date(),
 		...overrides,
+		key: overrides.key ?? overrides.id ?? TOOL_ID,
 	});
 }
 
@@ -52,16 +55,16 @@ function setup(existing: McpServerTool[] = []) {
 	const tools = mock<McpServerToolRepository>();
 	const ports = mockMcpServerPorts();
 	const events = mock<EventService>();
-	servers.findInProject.mockResolvedValue(mock<McpServer>({ id: SERVER_ID }));
-	tools.listByServer.mockResolvedValue(existing);
-	tools.findInServer.mockImplementation(
-		async (_serverId, toolId) => existing.find((tool) => tool.id === toolId) ?? null,
+	servers.findInProject.mockResolvedValue(mock<McpServerRecord>({ id: SERVER_ID }));
+	tools.listByVersion.mockResolvedValue(existing);
+	tools.findInVersion.mockImplementation(
+		async (_versionId, key) => existing.find((tool) => tool.key === key) ?? null,
 	);
-	tools.addNodeTool.mockImplementation(async (serverId, { node, ...tool }) =>
+	tools.addNodeTool.mockImplementation(async ({ serverId }, { node, ...tool }) =>
 		toolRow({ serverId, ...tool, toolData: { node } }),
 	);
-	tools.updateInServer.mockImplementation(async (serverId, toolId, changes) =>
-		toolRow({ serverId, id: toolId, ...changes }),
+	tools.updateInVersion.mockImplementation(async (_versionId, key, changes) =>
+		toolRow({ serverId: SERVER_ID, id: key, key, ...changes }),
 	);
 	ports.nodes.check.mockResolvedValue({ ok: true, description: 'Post a message in Slack' });
 	ports.nodes.unavailableReason.mockResolvedValue(null);
@@ -75,7 +78,8 @@ function setup(existing: McpServerTool[] = []) {
 		ports.agents,
 		ports.nodes,
 		ports.skills,
-		mock<CollectionPort>(),
+		ports.collections,
+		fakeMcpServerDrafts(),
 	);
 	return { service, tools, nodes: ports.nodes, events };
 }
@@ -89,11 +93,15 @@ describe('McpServerToolsService.addNodeTool', () => {
 		await service.addNodeTool(USER, PROJECT_ID, SERVER_ID, slackNode(), ACTOR);
 
 		expect(nodes.check).toHaveBeenCalledWith(USER, PROJECT_ID, slackNode());
-		expect(tools.addNodeTool).toHaveBeenCalledWith(SERVER_ID, {
-			toolName: 'send_a_message_in_slack_2',
-			description: 'Post a message in Slack',
-			node: slackNode(),
-		});
+		expect(tools.addNodeTool).toHaveBeenCalledWith(
+			fakeDraft(SERVER_ID),
+			{
+				toolName: 'send_a_message_in_slack_2',
+				description: 'Post a message in Slack',
+				node: slackNode(),
+			},
+			{},
+		);
 		expect(events.emit).toHaveBeenCalledWith('mcp-server-tool-added', {
 			...ACTOR,
 			serverId: SERVER_ID,
@@ -142,11 +150,16 @@ describe('McpServerToolsService.updateNodeTool', () => {
 
 		await service.updateNodeTool(USER, PROJECT_ID, SERVER_ID, TOOL_ID, node, ACTOR);
 
-		expect(tools.updateInServer).toHaveBeenCalledWith(SERVER_ID, TOOL_ID, {
-			toolName: 'post_message',
-			description: 'Update a message in Slack',
-			toolData: { node },
-		});
+		expect(tools.updateInVersion).toHaveBeenCalledWith(
+			FAKE_DRAFT_VERSION_ID,
+			TOOL_ID,
+			{
+				toolName: 'post_message',
+				description: 'Update a message in Slack',
+				toolData: { node },
+			},
+			{},
+		);
 		expect(events.emit).toHaveBeenCalledWith('mcp-server-tool-updated', {
 			...ACTOR,
 			serverId: SERVER_ID,
@@ -165,10 +178,11 @@ describe('McpServerToolsService.updateNodeTool', () => {
 		const renamed = { ...slackNode(), name: 'Notify team' };
 
 		await service.updateNodeTool(USER, PROJECT_ID, SERVER_ID, TOOL_ID, renamed, ACTOR);
-		expect(tools.updateInServer).toHaveBeenLastCalledWith(
-			SERVER_ID,
+		expect(tools.updateInVersion).toHaveBeenLastCalledWith(
+			FAKE_DRAFT_VERSION_ID,
 			TOOL_ID,
 			expect.objectContaining({ toolName: 'notify_team' }),
+			{},
 		);
 
 		await service.updateNodeTool(
@@ -182,10 +196,11 @@ describe('McpServerToolsService.updateNodeTool', () => {
 			},
 			ACTOR,
 		);
-		expect(tools.updateInServer).toHaveBeenLastCalledWith(
-			SERVER_ID,
+		expect(tools.updateInVersion).toHaveBeenLastCalledWith(
+			FAKE_DRAFT_VERSION_ID,
 			TOOL_ID,
 			expect.objectContaining({ toolName: 'post_update_2' }),
+			{},
 		);
 	});
 
@@ -195,7 +210,7 @@ describe('McpServerToolsService.updateNodeTool', () => {
 		await expect(
 			service.updateNodeTool(USER, PROJECT_ID, SERVER_ID, TOOL_ID, slackNode(), ACTOR),
 		).rejects.toThrow(BadRequestError);
-		expect(tools.updateInServer).not.toHaveBeenCalled();
+		expect(tools.updateInVersion).not.toHaveBeenCalled();
 	});
 });
 
@@ -243,6 +258,6 @@ describe('McpServerToolsService node tool reads and edits', () => {
 		await expect(
 			service.updateTool(PROJECT_ID, SERVER_ID, TOOL_ID, { toolName: 'other_name' }, ACTOR),
 		).rejects.toThrow(BadRequestError);
-		expect(tools.updateInServer).not.toHaveBeenCalled();
+		expect(tools.updateInVersion).not.toHaveBeenCalled();
 	});
 });

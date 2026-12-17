@@ -10,13 +10,17 @@ import {
 } from '@n8n/db';
 import { Container } from '@n8n/di';
 import { UserError } from '@n8n/errors';
-import type { LeaseKind } from '@n8n/leases';
+import type { LeaseKind, LeaseMetrics } from '@n8n/leases';
 import { UnknownLeaseKindError } from '@n8n/leases';
 import { InstanceSettings } from 'n8n-core';
 import { mock } from 'vitest-mock-extended';
 
+import { DatabaseLeaseProvider } from '../database-lease-provider';
 import type { LeaseTransaction } from '../durable-lease.service';
 import { DurableLeaseService } from '../durable-lease.service';
+import { LeaseMetricsSink } from '../lease-metrics-sink';
+
+vi.mock('../database-lease-provider', { spy: true });
 
 describe('DurableLeaseService', () => {
 	const validTimings = {
@@ -32,6 +36,7 @@ describe('DurableLeaseService', () => {
 		backoffMaxSeconds: 300,
 		syncLockSeconds: 30,
 		handoverSeconds: 30,
+		disarmGraceSeconds: 10,
 	};
 	const UUID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 
@@ -184,6 +189,16 @@ describe('DurableLeaseService', () => {
 		).toThrow('N8N_LEASES_HANDOVER_SECONDS must be at least 26 seconds');
 	});
 
+	it('names both settings and both values when the hand-over is below the disarm grace', () => {
+		const attempt = () => build({ handoverSeconds: 30, disarmGraceSeconds: 31 });
+
+		expect(attempt).toThrow(UserError);
+		expect(attempt).toThrow('N8N_LEASES_HANDOVER_SECONDS');
+		expect(attempt).toThrow('N8N_LEASES_DISARM_GRACE_SECONDS');
+		expect(attempt).toThrow('30');
+		expect(attempt).toThrow('31');
+	});
+
 	it.each([
 		['a lease length above the hand-over', { leaseSeconds: 31 }, 'N8N_LEASES_LEASE_SECONDS'],
 		[
@@ -256,5 +271,28 @@ describe('DurableLeaseService', () => {
 			expect.objectContaining({ leaseKind: 'kind-a', claimingSessionId: inserted.id }),
 			{},
 		);
+	});
+
+	describe('metrics', () => {
+		it('passes no-op metrics to the provider when nothing is bound', () => {
+			build();
+
+			expect(DatabaseLeaseProvider).toHaveBeenLastCalledWith(
+				expect.objectContaining({ metrics: expect.objectContaining({ recording: false }) }),
+			);
+		});
+
+		it('resolves the bound sink once and passes its metrics to the provider', () => {
+			const bound = mock<LeaseMetrics>({ recording: true });
+			const resolve = vi.fn(() => bound);
+			Container.set(LeaseMetricsSink, { resolve });
+
+			build();
+
+			expect(resolve).toHaveBeenCalledTimes(1);
+			expect(DatabaseLeaseProvider).toHaveBeenLastCalledWith(
+				expect.objectContaining({ metrics: bound }),
+			);
+		});
 	});
 });

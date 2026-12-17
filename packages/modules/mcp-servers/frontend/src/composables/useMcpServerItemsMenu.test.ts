@@ -188,6 +188,23 @@ describe('useMcpServerItemsMenu', () => {
 		expect(windowOpenSpy).toHaveBeenCalledWith('/resolved-href', '_blank', 'noopener,noreferrer');
 	});
 
+	it('opens a collection in its server project in a new tab', () => {
+		const { openServerItem } = useMcpServerItemsMenu();
+
+		openServerItem(serverRef, {
+			id: 'item-1',
+			kind: 'collection',
+			targetId: 'c1',
+			toolName: 'FAQ',
+		});
+
+		expect(resolve).toHaveBeenCalledWith({
+			name: VIEWS.KNOWLEDGE_COLLECTION,
+			params: { collectionProjectId: 'project-1', collectionId: 'c1' },
+		});
+		expect(windowOpenSpy).toHaveBeenCalledWith('/resolved-href', '_blank', 'noopener,noreferrer');
+	});
+
 	it('opens the server page with the tool modal query for a node tool', () => {
 		const { openServerItem } = useMcpServerItemsMenu();
 

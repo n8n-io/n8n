@@ -6,6 +6,7 @@ import { N8nButton, N8nEmptyState, N8nIcon } from '@n8n/design-system';
 import { VIEWS } from '@n8n/frontend-constants/views';
 import { useI18n } from '@n8n/i18n';
 
+import type { KnowledgeCollectionTelemetrySource } from '@/features/agents/composables/useAgentTelemetry';
 import CollectionModal from '@/features/shared/knowledge/CollectionModal.vue';
 import { useCollectionPermissions } from '@/features/shared/knowledge/useCollectionPermissions';
 import ToolsConnectionModal from '@/features/shared/toolsConnection/ToolsConnectionModal.vue';
@@ -40,9 +41,11 @@ const props = defineProps<{
 	addDisabledReason?: string;
 	/** The note under the project field of the create modal. */
 	projectHint?: string;
+	telemetrySource?: KnowledgeCollectionTelemetrySource;
 }>();
 
 const emit = defineEmits<{
+	create: [];
 	toggle: [collectionId: string, added: boolean];
 	created: [collection: KnowledgeCollectionDto];
 }>();
@@ -108,6 +111,11 @@ function onToggle(item: ToolConnectionItem, added: boolean) {
 	if (item.kind === 'collection') emit('toggle', item.collectionId, added);
 }
 
+function openCreate() {
+	emit('create');
+	createOpen.value = true;
+}
+
 function onCreated(collection: KnowledgeCollectionDto) {
 	createOpen.value = false;
 	emit('created', collection);
@@ -129,6 +137,9 @@ function openManageCollections() {
 		data-testid="agent-collections-picker"
 		@update:open="open = $event"
 	>
+		<template v-if="$slots.headerNotice" #headerNotice>
+			<slot name="headerNotice" />
+		</template>
 		<div :class="$style.picker">
 			<ToolsConnectionModal
 				:open="open"
@@ -149,7 +160,7 @@ function openManageCollections() {
 				iconless-rows
 				persistent-scrollbar
 				@update:search-query="searchQuery = $event"
-				@create="createOpen = true"
+				@create="openCreate"
 				@connect="onToggle($event, true)"
 				@disconnect="onToggle($event, false)"
 			>
@@ -162,7 +173,7 @@ function openManageCollections() {
 							canCreate ? i18n.baseText('agents.builder.collections.picker.create') : undefined
 						"
 						data-testid="agent-collections-picker-empty"
-						@click:button="createOpen = true"
+						@click:button="openCreate"
 					/>
 				</template>
 			</ToolsConnectionModal>
@@ -184,6 +195,7 @@ function openManageCollections() {
 		v-model:open="createOpen"
 		:project-id="projectId"
 		:project-hint="projectHint"
+		:telemetry-source="telemetrySource"
 		stacked
 		@created="onCreated"
 	/>

@@ -106,9 +106,7 @@ export class McpServersModule implements ModuleInterface {
 		const { McpServersSettingsService } = await import(
 			'./services/mcp-servers-settings.service.js'
 		);
-		return {
-			enabled: Container.get(McpServersSettingsService).isEnabled(),
-		};
+		return { enabled: Container.get(McpServersSettingsService).isEnabled() };
 	}
 
 	async entities() {
@@ -117,6 +115,10 @@ export class McpServersModule implements ModuleInterface {
 			'./database/entities/mcp-server-reserved-slug.entity.js'
 		);
 		const { McpServerTool } = await import('./database/entities/mcp-server-tool.entity.js');
+		const { McpServerVersion } = await import('./database/entities/mcp-server-version.entity.js');
+		const { McpServerPublishEvent } = await import(
+			'./database/entities/mcp-server-publish-event.entity.js'
+		);
 		const { McpServerToolCall } = await import(
 			'./database/entities/mcp-server-tool-call.entity.js'
 		);
@@ -127,6 +129,8 @@ export class McpServersModule implements ModuleInterface {
 		return [
 			McpServer,
 			McpServerReservedSlug,
+			McpServerVersion,
+			McpServerPublishEvent,
 			McpServerTool,
 			McpServerToolCall,
 			McpServerConnection,

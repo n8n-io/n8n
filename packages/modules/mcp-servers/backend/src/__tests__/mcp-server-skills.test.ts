@@ -1,29 +1,34 @@
 import type { Logger } from '@n8n/backend-common';
 import type { EventService } from '@n8n/backend-services';
-import type { CollectionPort } from '../ports/collection.port';
 import type { User } from '@n8n/db';
 import { BadRequestError } from '@n8n/errors';
 import { mock } from 'vitest-mock-extended';
 
 import type { McpServerTool } from '../database/entities/mcp-server-tool.entity';
-import type { McpServer } from '../database/entities/mcp-server.entity';
+import type {
+	McpServerRecord,
+	McpServerRepository,
+} from '../database/repositories/mcp-server.repository';
 import type { McpServerToolRepository } from '../database/repositories/mcp-server-tool.repository';
-import type { McpServerRepository } from '../database/repositories/mcp-server.repository';
 import { McpServerSkillTakenError } from '../errors/mcp-server-skill-taken.error';
 import { McpServerToolNameTakenError } from '../errors/mcp-server-tool-name-taken.error';
 import type { SkillCheck } from '../ports/skill.port';
 import { McpServerToolsService } from '../services/mcp-server-tools.service';
 import { mockMcpServerPorts } from './test-utils/ports';
+import { fakeDraft, fakeMcpServerDrafts } from './test-utils/drafts';
 
 const PROJECT_ID = 'project-1';
 const SERVER_ID = '7b0c2a52-3c1f-4f53-9a51-0c0d8c3a0a01';
 const TOOL_ID = '7b0c2a52-3c1f-4f53-9a51-0c0d8c3a0a02';
+const VERSION_ID = '7b0c2a52-3c1f-4f53-9a51-0c0d8c3a0a03';
 const actor = { userId: 'user-1', source: 'ui' as const };
 const user = mock<User>({ id: 'user-1' });
 
 function skillRow(skillId: string, overrides: Partial<McpServerTool> = {}): McpServerTool {
 	return {
 		id: `row-${skillId}`,
+		key: overrides.key ?? overrides.id ?? `row-${skillId}`,
+		versionId: VERSION_ID,
 		serverId: SERVER_ID,
 		kind: 'skill',
 		targetId: skillId,
@@ -47,10 +52,15 @@ function setup(rows: McpServerTool[] = []) {
 	const tools = mock<McpServerToolRepository>();
 	const events = mock<EventService>();
 	const ports = mockMcpServerPorts();
-	servers.findInProject.mockResolvedValue(mock<McpServer>({ id: SERVER_ID }));
-	tools.listByServer.mockResolvedValue(rows);
-	tools.listByServerAndKind.mockImplementation(async (_serverId, kind) =>
-		rows.filter((row) => row.kind === kind),
+	servers.findInProject.mockResolvedValue(
+		mock<McpServerRecord>({ id: SERVER_ID, projectId: PROJECT_ID, versionId: VERSION_ID }),
+	);
+	// Only the version of the server has rows, so a read of the wrong version finds none.
+	tools.listByVersion.mockImplementation(async (versionId) =>
+		versionId === VERSION_ID ? rows : [],
+	);
+	tools.listByVersionAndKind.mockImplementation(async (versionId, kind) =>
+		versionId === VERSION_ID ? rows.filter((row) => row.kind === kind) : [],
 	);
 	tools.addSkills.mockImplementation(async (_serverId, items) =>
 		items.map((item, index) =>
@@ -72,7 +82,8 @@ function setup(rows: McpServerTool[] = []) {
 		ports.agents,
 		ports.nodes,
 		ports.skills,
-		mock<CollectionPort>(),
+		ports.collections,
+		fakeMcpServerDrafts(),
 	);
 	return { service, tools, events, skills: ports.skills };
 }
@@ -140,14 +151,18 @@ describe('McpServerToolsService with skills', () => {
 			const added = await service.addSkills(user, PROJECT_ID, SERVER_ID, ['a', 'a'], actor);
 
 			expect(skills.check).toHaveBeenCalledWith(PROJECT_ID, ['a'], user);
-			expect(tools.addSkills).toHaveBeenCalledWith(SERVER_ID, [
-				{
-					skillId: 'a',
-					key: 'skill:a',
-					description: 'Brand voice description',
-					toolData: { skillName: 'Brand voice' },
-				},
-			]);
+			expect(tools.addSkills).toHaveBeenCalledWith(
+				fakeDraft(SERVER_ID),
+				[
+					{
+						skillId: 'a',
+						key: 'skill:a',
+						description: 'Brand voice description',
+						toolData: { skillName: 'Brand voice' },
+					},
+				],
+				{},
+			);
 			expect(added).toMatchObject([{ kind: 'skill', targetId: 'a', toolName: 'Brand voice' }]);
 			expect(events.emit).toHaveBeenCalledWith('mcp-server-tool-added', {
 				...actor,
@@ -258,7 +273,7 @@ describe('McpServerToolsService with skills', () => {
 		it('returns the content of the skill for the read-only dialog', async () => {
 			const row = skillRow('a', { id: TOOL_ID });
 			const { service, tools, skills } = setup([row]);
-			tools.findInServer.mockResolvedValue(row);
+			tools.findInVersion.mockResolvedValue(row);
 			skills.check.mockResolvedValue(new Map([['a', available('Brand voice')]]));
 			const content = {
 				skillId: 'a',
@@ -290,7 +305,7 @@ describe('McpServerToolsService with skills', () => {
 		it('hides the content and the source name when the user cannot read the skill', async () => {
 			const row = skillRow('a', { id: TOOL_ID });
 			const { service, tools, skills } = setup([row]);
-			tools.findInServer.mockResolvedValue(row);
+			tools.findInVersion.mockResolvedValue(row);
 			skills.check.mockResolvedValue(new Map([['a', available('Brand voice')]]));
 			skills.content.mockResolvedValue(null);
 
@@ -305,7 +320,7 @@ describe('McpServerToolsService with skills', () => {
 		it('refuses a skill before it checks the Assistant', async () => {
 			const row = skillRow('a', { id: TOOL_ID });
 			const { service, tools } = setup([row]);
-			tools.findInServer.mockResolvedValue(row);
+			tools.findInVersion.mockResolvedValue(row);
 
 			await expect(service.draftTool(user, PROJECT_ID, SERVER_ID, TOOL_ID, actor)).rejects.toThrow(
 				BadRequestError,
@@ -317,7 +332,7 @@ describe('McpServerToolsService with skills', () => {
 		it('refuses to change a skill, because a skill keeps its own text', async () => {
 			const row = skillRow('a', { id: TOOL_ID });
 			const { service, tools } = setup([row]);
-			tools.findInServer.mockResolvedValue(row);
+			tools.findInVersion.mockResolvedValue(row);
 
 			await expect(
 				service.updateTool(PROJECT_ID, SERVER_ID, TOOL_ID, { description: 'New' }, actor),

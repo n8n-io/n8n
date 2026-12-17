@@ -1,13 +1,14 @@
 import {
 	AddMcpServerAgentToolDto,
-	AddMcpServerNodeToolDto,
 	AddMcpServerCollectionsDto,
+	AddMcpServerNodeToolDto,
 	AddMcpServerSkillsDto,
 	AddMcpServerToolsDto,
 	DraftMcpServerAgentToolDto,
 	DraftMcpServerToolDto,
 	DraftMcpServerWorkflowToolDto,
 	MCP_SERVER_ACTION_SCOPES,
+	McpServerDraftVersionQueryDto,
 	McpServerSkillCandidatesQueryDto,
 	UpdateMcpServerNodeToolDto,
 	UpdateMcpServerToolDto,
@@ -25,8 +26,12 @@ import {
 	RestController,
 } from '@n8n/decorators';
 
+import type { Response } from 'express';
+
 import { CustomMcpServersGate } from '../services/custom-mcp-servers-gate';
+import { McpServerDraftsService } from '../services/mcp-server-drafts.service';
 import { McpServerToolsService } from '../services/mcp-server-tools.service';
+import { setDraftVersionHeader } from './draft-version-header';
 
 type ToolsRequest = AuthenticatedRequest<{ projectId: string; serverId: string }>;
 type ToolRequest = AuthenticatedRequest<{ projectId: string; serverId: string; toolId: string }>;
@@ -41,6 +46,7 @@ export class McpServerToolsController {
 	constructor(
 		private readonly gate: CustomMcpServersGate,
 		private readonly toolsService: McpServerToolsService,
+		private readonly drafts: McpServerDraftsService,
 	) {}
 
 	/** The shared knowledge collections of the project. A collection is removed as a tool. */
@@ -57,15 +63,30 @@ export class McpServerToolsController {
 
 	@Post('/collections')
 	@ProjectScope(MCP_SERVER_ACTION_SCOPES.addCollections)
-	async addCollections(req: ToolsRequest, _res: unknown, @Body dto: AddMcpServerCollectionsDto) {
+	async addCollections(req: ToolsRequest, res: Response, @Body dto: AddMcpServerCollectionsDto) {
 		await this.gate.assertEnabled();
-		return await this.toolsService.addCollections(
-			req.user,
-			req.params.projectId,
-			req.params.serverId,
-			dto.collectionIds,
-			{ userId: req.user.id, source: 'ui' },
+		return await this.write(
+			res,
+			async () =>
+				await this.toolsService.addCollections(
+					req.user,
+					req.params.projectId,
+					req.params.serverId,
+					dto.collectionIds,
+					{ userId: req.user.id, source: 'ui' },
+					dto.draftVersionId,
+				),
 		);
+	}
+
+	/**
+	 * Runs a write and sends the new draft version id in the `ETag` header. The client sends it
+	 * back as `draftVersionId` with its next save, so its own second save gets no 409.
+	 */
+	private async write<T>(res: Response, fn: () => Promise<T>): Promise<T> {
+		const { result, draftVersionId } = await this.drafts.capture(fn);
+		setDraftVersionHeader(res, draftVersionId);
+		return result;
 	}
 
 	@Get('/tool-candidates')
@@ -94,14 +115,19 @@ export class McpServerToolsController {
 
 	@Post('/skills')
 	@ProjectScope(MCP_SERVER_ACTION_SCOPES.addSkills)
-	async addSkills(req: ToolsRequest, _res: unknown, @Body dto: AddMcpServerSkillsDto) {
+	async addSkills(req: ToolsRequest, res: Response, @Body dto: AddMcpServerSkillsDto) {
 		await this.gate.assertEnabled();
-		return await this.toolsService.addSkills(
-			req.user,
-			req.params.projectId,
-			req.params.serverId,
-			dto.skillIds,
-			{ userId: req.user.id, source: 'ui' },
+		return await this.write(
+			res,
+			async () =>
+				await this.toolsService.addSkills(
+					req.user,
+					req.params.projectId,
+					req.params.serverId,
+					dto.skillIds,
+					{ userId: req.user.id, source: 'ui' },
+					dto.draftVersionId,
+				),
 		);
 	}
 
@@ -118,16 +144,20 @@ export class McpServerToolsController {
 
 	@Post('/agent-tools')
 	@ProjectScope(MCP_SERVER_ACTION_SCOPES.addTools)
-	async addAgent(req: ToolsRequest, _res: unknown, @Body dto: AddMcpServerAgentToolDto) {
+	async addAgent(req: ToolsRequest, res: Response, @Body dto: AddMcpServerAgentToolDto) {
 		await this.gate.assertEnabled();
 		const { agentId, ...options } = dto;
-		return await this.toolsService.addAgentTool(
-			req.user,
-			req.params.projectId,
-			req.params.serverId,
-			agentId,
-			{ userId: req.user.id, source: 'ui' },
-			options,
+		return await this.write(
+			res,
+			async () =>
+				await this.toolsService.addAgentTool(
+					req.user,
+					req.params.projectId,
+					req.params.serverId,
+					agentId,
+					{ userId: req.user.id, source: 'ui' },
+					options,
+				),
 		);
 	}
 
@@ -146,28 +176,38 @@ export class McpServerToolsController {
 
 	@Post('/node-tools')
 	@ProjectScope(MCP_SERVER_ACTION_SCOPES.addTools)
-	async addNode(req: ToolsRequest, _res: unknown, @Body dto: AddMcpServerNodeToolDto) {
+	async addNode(req: ToolsRequest, res: Response, @Body dto: AddMcpServerNodeToolDto) {
 		await this.gate.assertEnabled();
-		return await this.toolsService.addNodeTool(
-			req.user,
-			req.params.projectId,
-			req.params.serverId,
-			dto.node,
-			{ userId: req.user.id, source: 'ui' },
+		return await this.write(
+			res,
+			async () =>
+				await this.toolsService.addNodeTool(
+					req.user,
+					req.params.projectId,
+					req.params.serverId,
+					dto.node,
+					{ userId: req.user.id, source: 'ui' },
+					dto.draftVersionId,
+				),
 		);
 	}
 
 	@Put('/node-tools/:toolId')
 	@ProjectScope(MCP_SERVER_ACTION_SCOPES.updateTool)
-	async updateNode(req: ToolRequest, _res: unknown, @Body dto: UpdateMcpServerNodeToolDto) {
+	async updateNode(req: ToolRequest, res: Response, @Body dto: UpdateMcpServerNodeToolDto) {
 		await this.gate.assertEnabled();
-		return await this.toolsService.updateNodeTool(
-			req.user,
-			req.params.projectId,
-			req.params.serverId,
-			req.params.toolId,
-			dto.node,
-			{ userId: req.user.id, source: 'ui' },
+		return await this.write(
+			res,
+			async () =>
+				await this.toolsService.updateNodeTool(
+					req.user,
+					req.params.projectId,
+					req.params.serverId,
+					req.params.toolId,
+					dto.node,
+					{ userId: req.user.id, source: 'ui' },
+					dto.draftVersionId,
+				),
 		);
 	}
 
@@ -185,22 +225,27 @@ export class McpServerToolsController {
 
 	@Post('/tools')
 	@ProjectScope(MCP_SERVER_ACTION_SCOPES.addTools)
-	async add(req: ToolsRequest, _res: unknown, @Body dto: AddMcpServerToolsDto) {
+	async add(req: ToolsRequest, res: Response, @Body dto: AddMcpServerToolsDto) {
 		await this.gate.assertEnabled();
-		return await this.toolsService.addWorkflowTools(
-			req.params.projectId,
-			req.params.serverId,
-			dto.workflowIds,
-			{ userId: req.user.id, source: 'ui' },
-			{
-				allowDraft: true,
-				...(dto.toolName !== undefined ? { toolName: dto.toolName } : {}),
-				...(dto.description !== undefined ? { description: dto.description } : {}),
-				...(dto.draftSource !== undefined ? { draftSource: dto.draftSource } : {}),
-				...(dto.inputDescriptions !== undefined
-					? { inputDescriptions: dto.inputDescriptions }
-					: {}),
-			},
+		return await this.write(
+			res,
+			async () =>
+				await this.toolsService.addWorkflowTools(
+					req.params.projectId,
+					req.params.serverId,
+					dto.workflowIds,
+					{ userId: req.user.id, source: 'ui' },
+					{
+						allowDraft: true,
+						draftVersionId: dto.draftVersionId,
+						...(dto.toolName !== undefined ? { toolName: dto.toolName } : {}),
+						...(dto.description !== undefined ? { description: dto.description } : {}),
+						...(dto.draftSource !== undefined ? { draftSource: dto.draftSource } : {}),
+						...(dto.inputDescriptions !== undefined
+							? { inputDescriptions: dto.inputDescriptions }
+							: {}),
+					},
+				),
 		);
 	}
 
@@ -220,14 +265,18 @@ export class McpServerToolsController {
 
 	@Patch('/tools/:toolId')
 	@ProjectScope(MCP_SERVER_ACTION_SCOPES.updateTool)
-	async update(req: ToolRequest, _res: unknown, @Body dto: UpdateMcpServerToolDto) {
+	async update(req: ToolRequest, res: Response, @Body dto: UpdateMcpServerToolDto) {
 		await this.gate.assertEnabled();
-		return await this.toolsService.updateTool(
-			req.params.projectId,
-			req.params.serverId,
-			req.params.toolId,
-			dto,
-			{ userId: req.user.id, source: 'ui' },
+		return await this.write(
+			res,
+			async () =>
+				await this.toolsService.updateTool(
+					req.params.projectId,
+					req.params.serverId,
+					req.params.toolId,
+					dto,
+					{ userId: req.user.id, source: 'ui' },
+				),
 		);
 	}
 
@@ -237,28 +286,37 @@ export class McpServerToolsController {
 	 */
 	@Post('/tools/:toolId/draft')
 	@ProjectScope(MCP_SERVER_ACTION_SCOPES.draftTool)
-	async draft(req: ToolRequest, _res: unknown, @Body dto: DraftMcpServerToolDto) {
+	async draft(req: ToolRequest, res: Response, @Body dto: DraftMcpServerToolDto) {
 		await this.gate.assertEnabled();
-		return await this.toolsService.draftTool(
-			req.user,
-			req.params.projectId,
-			req.params.serverId,
-			req.params.toolId,
-			{ userId: req.user.id, source: 'ui' },
-			dto.field,
-			{ persist: dto.persist, inputName: dto.inputName },
+		return await this.write(
+			res,
+			async () =>
+				await this.toolsService.draftTool(
+					req.user,
+					req.params.projectId,
+					req.params.serverId,
+					req.params.toolId,
+					{ userId: req.user.id, source: 'ui' },
+					dto.field,
+					{ persist: dto.persist, inputName: dto.inputName, draftVersionId: dto.draftVersionId },
+				),
 		);
 	}
 
 	@Delete('/tools/:toolId')
 	@ProjectScope(MCP_SERVER_ACTION_SCOPES.removeTool)
-	async remove(req: ToolRequest) {
+	async remove(req: ToolRequest, res: Response, @Query query: McpServerDraftVersionQueryDto) {
 		await this.gate.assertEnabled();
-		await this.toolsService.removeTool(
-			req.params.projectId,
-			req.params.serverId,
-			req.params.toolId,
-			{ userId: req.user.id, source: 'ui' },
+		await this.write(
+			res,
+			async () =>
+				await this.toolsService.removeTool(
+					req.params.projectId,
+					req.params.serverId,
+					req.params.toolId,
+					{ userId: req.user.id, source: 'ui' },
+					query.draftVersionId,
+				),
 		);
 	}
 }

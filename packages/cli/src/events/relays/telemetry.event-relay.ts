@@ -440,7 +440,11 @@ export class TelemetryEventRelay extends EventRelay {
 			'trusted-source-updated': (event) => this.trustedSourceUpdated(event),
 			'trusted-source-deleted': (event) => this.trustedSourceDeleted(event),
 			'trusted-source-healthy': (event) => this.trustedSourceHealthy(event),
+			'trusted-source-unhealthy': (event) => this.trustedSourceUnhealthy(event),
+			'sso-trusted-source-changed': (event) => this.ssoTrustedSourceChanged(event),
+			'sso-trusted-source-startup-checked': (event) => this.ssoTrustedSourceStartupChecked(event),
 			'trusted-source-first-authenticated': (event) => this.trustedSourceFirstAuthenticated(event),
+			'oidc-trusted-source-sync-failed': (event) => this.oidcTrustedSourceSyncFailed(event),
 			'app-created': (event) => this.appCreated(event),
 			'app-deleted': (event) => this.appDeleted(event),
 			'app-published': (event) => this.appPublished(event),
@@ -1271,6 +1275,44 @@ export class TelemetryEventRelay extends EventRelay {
 		});
 	}
 
+	private trustedSourceUnhealthy({ sourceId, reason }: RelayEventMap['trusted-source-unhealthy']) {
+		this.telemetry.track(TELEMETRY_EVENT.TRUSTED_SOURCES.TRUSTED_SOURCE_BECAME_UNHEALTHY, {
+			source_id: sourceId,
+			reason,
+		});
+	}
+
+	private ssoTrustedSourceChanged({
+		protocol,
+		origin,
+		sourceId,
+		change,
+	}: RelayEventMap['sso-trusted-source-changed']) {
+		this.telemetry.track(TELEMETRY_EVENT.TRUSTED_SOURCES.SSO_SETTINGS_CHANGED_TRUSTED_SOURCE, {
+			source_id: sourceId,
+			protocol,
+			origin,
+			change,
+		});
+	}
+
+	private ssoTrustedSourceStartupChecked({
+		protocol,
+		outcome,
+		reason,
+		loginEnabled,
+	}: RelayEventMap['sso-trusted-source-startup-checked']) {
+		this.telemetry.track(
+			TELEMETRY_EVENT.TRUSTED_SOURCES.INSTANCE_CHECKED_SSO_TRUSTED_SOURCE_AT_STARTUP,
+			{
+				protocol,
+				outcome,
+				reason: reason ?? null,
+				login_enabled: loginEnabled,
+			},
+		);
+	}
+
 	private trustedSourceFirstAuthenticated({
 		sourceId,
 		surface,
@@ -1282,6 +1324,18 @@ export class TelemetryEventRelay extends EventRelay {
 				surface,
 			},
 		);
+	}
+
+	private oidcTrustedSourceSyncFailed({
+		reason,
+		hadSource,
+		loginEnabled,
+	}: RelayEventMap['oidc-trusted-source-sync-failed']) {
+		this.telemetry.track(TELEMETRY_EVENT.TRUSTED_SOURCES.OIDC_TRUSTED_SOURCE_SYNC_FAILED, {
+			reason,
+			had_source: hadSource,
+			login_enabled: loginEnabled,
+		});
 	}
 
 	// #endregion
@@ -2348,6 +2402,11 @@ export class TelemetryEventRelay extends EventRelay {
 			agents_created: counts.agents.created,
 			agents_updated: counts.agents.updated,
 			agents_skipped: counts.agents.skipped,
+			skills_created: counts.skills?.created ?? 0,
+			skills_updated: counts.skills?.updated ?? 0,
+			skills_unchanged: counts.skills?.unchanged ?? 0,
+			skills_skipped: counts.skills?.skipped ?? 0,
+			skills_deleted: counts.skills?.deleted ?? 0,
 			workflow_id_policy: options.workflowIdPolicy,
 			credential_matching_mode: options.credentialMatchingMode,
 			credential_missing_mode: options.credentialMissingMode,
@@ -2962,7 +3021,7 @@ export class TelemetryEventRelay extends EventRelay {
 
 			// Location settings
 			timezone: this.globalConfig.generic.timezone,
-			default_locale: this.globalConfig.defaultLocale,
+			default_locale: this.globalConfig.localization.defaultLocale,
 
 			// Feature settings
 			personalization_enabled: this.globalConfig.personalization.enabled,
@@ -3280,8 +3339,11 @@ export class TelemetryEventRelay extends EventRelay {
 		targetUserOldStatus,
 		migrationStrategy,
 		targetUserId,
+		targetUserKind,
 		migrationUserId,
 	}: RelayEventMap['user-deleted']) {
+		// Telemetry of service accounts has its own ticket.
+		if (targetUserKind === 'service') return;
 		this.telemetry.track('User deleted user', {
 			// A system deletion, for example by SCIM, has no acting user.
 			// RudderStack then gets the event under the instance id, PostHog
@@ -3358,13 +3420,19 @@ export class TelemetryEventRelay extends EventRelay {
 		this.telemetry.track(TELEMETRY_EVENT.AUTH.USER_LOGGED_OUT, { user_id: user.id });
 	}
 
-	private userLoggedIn({ user, authenticationMethod, usedMfa }: RelayEventMap['user-logged-in']) {
+	private userLoggedIn({
+		user,
+		authenticationMethod,
+		usedMfa,
+		ssoLoginPath,
+	}: RelayEventMap['user-logged-in']) {
 		// The embedded editor signs in through token exchange and reports its own events.
 		if (authenticationMethod === 'token-exchange') return;
 		this.telemetry.track(TELEMETRY_EVENT.AUTH.USER_LOGGED_IN, {
 			user_id: user.id,
 			authentication_method: authenticationMethod,
 			used_mfa: usedMfa ?? false,
+			...(ssoLoginPath && { sso_login_path: ssoLoginPath }),
 		});
 	}
 

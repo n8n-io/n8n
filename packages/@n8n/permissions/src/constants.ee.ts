@@ -74,6 +74,7 @@ export const RESOURCES = {
 	user: [
 		'resetPassword',
 		'changeRole',
+		'changeLocale',
 		'enforceMfa',
 		'generateInviteLink',
 		...DEFAULT_OPERATIONS,
@@ -132,7 +133,7 @@ export const RESOURCES = {
 	otel: ['manage'] as const,
 	workflowSettings: ['manage'] as const,
 	trustedSource: [...DEFAULT_OPERATIONS] as const,
-	serviceAccount: ['create', 'read', 'list'] as const,
+	serviceAccount: ['create', 'read', 'update', 'delete', 'list'] as const,
 } as const;
 
 export const API_KEY_RESOURCES = {
@@ -168,7 +169,7 @@ export const API_KEY_RESOURCES = {
 	otel: ['manage'] as const,
 	ldap: ['manage', 'sync'] as const,
 	project: ['create', 'update', 'delete', 'list', 'export', 'manageMembers'] as const,
-	user: ['read', 'list', 'create', 'changeRole', 'delete'] as const,
+	user: ['read', 'list', 'create', 'changeRole', 'changeLocale', 'delete'] as const,
 	execution: ['delete', 'read', 'retry', 'list', 'stop'] as const,
 	executionLimit: ['read', 'update'] as const,
 	testRun: ['read', 'list', 'create', 'cancel'] as const,
@@ -289,8 +290,12 @@ export const SERVICE_ACCOUNT_ALLOWED_SCOPES = [
 	'eventBusDestination:read',
 	'eventBusDestination:test',
 	'eventBusDestination:update',
+	'executionLimit:read',
+	'executionLimit:update',
 	'logStreaming:manage',
 	'otel:manage',
+	'projectExecutionLimit:read',
+	'projectExecutionLimit:update',
 	'securitySettings:manage',
 	'sourceControl:manage',
 	'workflowSettings:manage',

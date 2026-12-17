@@ -91,7 +91,7 @@ async function onToggle(collectionId: string, added: boolean) {
 async function onCreated(collection: KnowledgeCollectionDto) {
 	const { href } = router.resolve({
 		name: VIEWS.KNOWLEDGE_COLLECTION,
-		params: { projectId: props.data.projectId, collectionId: collection.id },
+		params: { collectionProjectId: props.data.projectId, collectionId: collection.id },
 	});
 	window.open(href, '_blank', 'noopener');
 	await load();

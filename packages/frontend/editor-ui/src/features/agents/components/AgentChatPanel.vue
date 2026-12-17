@@ -28,6 +28,7 @@ import {
 	N8nTooltip,
 	type IconName,
 	N8nChatScrollArea,
+	N8nScrollArea,
 	type ChatInputTokenQueryEnd,
 	type ChatScrollAreaExposed,
 	type N8nChatInputTokenOptions,
@@ -37,9 +38,9 @@ import { useI18n } from '@n8n/i18n';
 import {
 	type AgentChatMode,
 	type AgentChatQueueItem,
-	type AgentSessionFile,
 	type AgentBuilderOpenSuspension,
 	type AgentSseEvent,
+	type AgentConfigValidationIssue,
 	type ProviderAttachmentCapabilities,
 	APPROVAL_TOOL_NAME,
 	WAIT_TOOL_NAME,
@@ -49,10 +50,11 @@ import {
 	getProviderAttachmentCapabilities,
 	acceptedMimeTypesFromCapabilities,
 	AGENT_CHAT_DATA_ATTACHMENT_ACCEPT,
-	AGENT_SANDBOX_FILES_FLAG,
+	AI_GATEWAY_MANAGED_TAG,
 } from '@n8n/api-types';
+import LowBalanceChatCard from '@/experiments/gatewayCreditsTopUpNudges/components/LowBalanceChatCard.vue';
+import { useLowBalanceChatNudge } from '@/experiments/gatewayCreditsTopUpNudges/composables/useLowBalanceChatNudge';
 import { useRootStore } from '@n8n/stores/useRootStore';
-import { usePostHog } from '@/app/stores/posthog.store';
 import { useToast } from '@n8n/composables/useToast';
 import { useDeviceSupport } from '@n8n/composables/useDeviceSupport';
 import ChatInputBase from '@/features/ai/shared/components/ChatInputBase.vue';
@@ -87,7 +89,7 @@ import AgentChatMessageList from './AgentChatMessageList.vue';
 import InteractiveCard from './interactive/InteractiveCard.vue';
 import AgentChatPlan from './AgentChatPlan.vue';
 import AgentChatTaskStopNotice from './AgentChatTaskStopNotice.vue';
-import SessionFilesList from './SessionFilesList.vue';
+import AgentScheduleTestNotice from './AgentScheduleTestNotice.vue';
 import { isRetryableChatError } from '../utils/errors';
 import { formatAgentElapsedTime } from '../utils/agent-elapsed-time';
 import {
@@ -98,6 +100,7 @@ import {
 import type {
 	AgentChatSend,
 	AgentContinueLoadedEvent,
+	AgentScheduleTest,
 	AgentUsageUpdate,
 	AgentSendToAssistantEvent,
 	AgentJsonConfig,
@@ -114,11 +117,11 @@ import { TIME } from '@/app/constants/durations';
 import { useAgentChatTaskControls } from '../composables/useAgentChatTaskControls';
 import {
 	getChatAttachmentUrl,
-	getSessionFiles,
 	resetAgentTestRun,
 	type AgentChatChannel,
 } from '../composables/useAgentApi';
 import { useAgentTestRunTools } from '@/features/agents/composables/useAgentTestRunTools';
+import type { AgentTestSimulationBackend } from '@/features/agents/components/chatMode/testSimulationBackend';
 import { useAgentSafeTestingFlag } from '@/features/agents/composables/useAgentSafeTestingFlag';
 import { AGENT_ATTACHMENT_URL_KEY } from './agentChatInjectionKeys';
 import ToolApprovalCard from '@/features/ai/shared/components/ToolApprovalCard.vue';
@@ -220,6 +223,12 @@ const props = withDefaults(
 		 * not blocked; use `beforeSend` to refuse them.
 		 */
 		disabled?: boolean;
+		/** Why a schedule test cannot run again now, for example while the agent builds. */
+		scheduleTestDisabledReason?: string;
+		/** The problems that keep the agent from running, for the Run again tooltip. */
+		scheduleTestValidationIssues?: AgentConfigValidationIssue[];
+		/** Run again is loading the schedule and opening its new session. */
+		scheduleTestRunning?: boolean;
 		/** Replaces the generic "Thinking" of the thinking blocks. The Assistant sets it. */
 		thinkingLabel?: string;
 		/** Replaces the generic "Session stopped" of a stopped turn. The Assistant sets it. */
@@ -271,6 +280,10 @@ const emit = defineEmits<{
 	'first-user-message': [text: string | undefined];
 	/** The agent became unavailable in this channel (unpublished before send, or mid-run/resume). */
 	'agent-unavailable': [];
+	/** Test the schedule of this schedule test session again, in a new session. */
+	'schedule-test-run-again': [taskId: string];
+	/** Leave a schedule test session for a new, normal session. */
+	'schedule-test-chat': [];
 	/**
 	 * The server accepted a new message. Answers to an open card do not emit this.
 	 * `clientContext` is the context sent with it: the `clientContext` prop, then
@@ -302,8 +315,11 @@ const emit = defineEmits<{
 }>();
 
 defineSlots<{
-	/** Replaces the default empty state. */
-	'empty-state'?: () => unknown;
+	/**
+	 * Replaces the default empty state. `simulationBackend` is the simulator of a
+	 * safe test chat, or `undefined` while the server does not report it.
+	 */
+	'empty-state'?: (props: { simulationBackend: AgentTestSimulationBackend | undefined }) => unknown;
 	/** Content between the transcript and the composer, for example offers. */
 	'inline-offers'?: () => unknown;
 	/** Content docked above the composer, for example a checklist. */
@@ -339,6 +355,8 @@ defineSlots<{
 	'user-message-references'?: (props: { message: ChatMessage }) => unknown;
 	/** Content below the composer or an approval card. */
 	'composer-footer'?: () => unknown;
+	/** A card that takes the place of the composer. An approval card still wins. The draft stays. */
+	'composer-replacement'?: () => unknown;
 }>();
 
 const locale = useI18n();
@@ -381,6 +399,7 @@ const {
 	dismissFatalError,
 	dismissWarning,
 	clearBudgetNotices,
+	sessionTestTaskId,
 } = useAgentChatStream({
 	projectId: toRef(props, 'projectId'),
 	agentId: toRef(props, 'agentId'),
@@ -476,7 +495,7 @@ async function loadChatAttachmentFile(attachment: ChatMessageAttachment): Promis
 
 async function startQueueEdit(item: AgentChatQueueItem) {
 	// A disabled composer could not send the message again, so it stays queued.
-	if (props.disabled || hasDraft.value || isQueueItemBusy(item) || isSubmissionBlocked.value) {
+	if (isInputLocked.value || hasDraft.value || isQueueItemBusy(item) || isSubmissionBlocked.value) {
 		return;
 	}
 	queueExpanded.value = true;
@@ -1079,12 +1098,17 @@ const hasDraft = computed(
 	() => inputText.value.trim().length > 0 || attachedFiles.value.length > 0,
 );
 const isPreparingToSend = ref(false);
+/** A schedule test runs once, like the scheduled run, so its session takes no typed input. */
+const isInputLocked = computed(() => props.disabled || !!sessionTestTaskId.value);
+function runScheduleTestAgain() {
+	if (sessionTestTaskId.value) emit('schedule-test-run-again', sessionTestTaskId.value);
+}
 /**
  * The composer takes no input while the host disables it, a send starts, or a
  * queued message moves back into it.
  */
 const isComposerBlocked = computed(
-	() => props.disabled || isPreparingToSend.value || !!editingQueueId.value,
+	() => isInputLocked.value || isPreparingToSend.value || !!editingQueueId.value,
 );
 let disposed = false;
 let queuedExternalMessage: string | undefined;
@@ -1096,6 +1120,8 @@ let handoffPreview: ChatMessage | undefined;
 let externalAttachedFiles: File[] = [];
 // The client context a hand-off sends with its own message only, on top of the `clientContext` prop.
 let externalClientContext: Record<string, unknown> | undefined;
+// The schedule a hand-off tests. It goes with the hand-off's own message only.
+let externalScheduleTest: AgentScheduleTest | undefined;
 
 type SubmitResult = 'sent' | 'busy' | 'rejected';
 
@@ -1181,7 +1207,8 @@ const isSubmissionBlocked = computed(
 		hasBudgetStop.value,
 );
 const retryMessageId = computed(() => {
-	if (!isRetryableChatError(messages.value.at(-1))) return undefined;
+	// A schedule test takes no follow-up. Run again repeats it.
+	if (sessionTestTaskId.value || !isRetryableChatError(messages.value.at(-1))) return undefined;
 	return messages.value.findLast((message) => message.role === CHAT_MESSAGE_ROLE.USER)?.id;
 });
 const retryDisabled = computed(
@@ -1235,7 +1262,8 @@ const hasInFlightToolCalls = computed(() =>
 );
 const showStop = computed(
 	() =>
-		!hasDraft.value &&
+		// A locked session takes no typed input, so leftover draft text cannot hide Stop.
+		(!hasDraft.value || isInputLocked.value) &&
 		!isLoadingHistory.value &&
 		(isStreaming.value ||
 			isCancelling.value ||
@@ -1245,6 +1273,9 @@ const showStop = computed(
 );
 
 const chatPlaceholder = computed(() => {
+	// The schedule test notice explains the lock. A placeholder would invite typing.
+	if (sessionTestTaskId.value) return '';
+
 	if (queuedMessages.value.length > 0) {
 		return locale.baseText(
 			isMacOs
@@ -1413,7 +1444,42 @@ watch(
 	{ flush: 'pre' },
 );
 
-watch(isStreaming, (v) => emit('update:streaming', v));
+watch(isStreaming, (v) => emit('update:streaming', v), { immediate: true });
+
+// Only the builder test chat shows the card. The credits stop notice already
+// covers an empty balance, so the card only warns early.
+const lowBalanceChatKey = () => props.continueSessionId ?? `new:${props.agentId}`;
+const lowBalanceNudge = useLowBalanceChatNudge('agent_chat', {
+	includeEmpty: false,
+	currentChatKey: lowBalanceChatKey,
+});
+const lowBalanceCard = computed(() =>
+	props.channel === 'chat' ? lowBalanceNudge.nudge.value : undefined,
+);
+// Loading a chat's history also turns streaming on and off. So only a chat in which
+// the server accepted a message from this panel gets the check after a stream ends.
+type LowBalanceReplyChat = { agentId: string; sessionId?: string };
+let openChatHasAcceptedMessage = false;
+function isOpenChat(chat: LowBalanceReplyChat) {
+	if (chat.agentId !== props.agentId) return false;
+	return chat.sessionId === undefined || chat.sessionId === props.continueSessionId;
+}
+watch(
+	() => [props.agentId, props.continueSessionId] as const,
+	([agentId], [previousAgentId, previousSessionId]) => {
+		// A new chat gets its session id from its first message. It stays the same chat.
+		if (agentId === previousAgentId && previousSessionId === undefined) return;
+		openChatHasAcceptedMessage = false;
+	},
+);
+watch(isStreaming, (streaming, wasStreaming) => {
+	if (streaming || !wasStreaming || props.channel !== 'chat') return;
+	if (!openChatHasAcceptedMessage) return;
+	void lowBalanceNudge.checkAfterReply({
+		chatKey: lowBalanceChatKey(),
+		usesGatewayCredits: props.agentConfig?.credential === AI_GATEWAY_MANAGED_TAG,
+	});
+});
 watch(
 	() => messages.value.find((message) => message.role === CHAT_MESSAGE_ROLE.USER)?.content,
 	(text) => emit('first-user-message', text),
@@ -1434,6 +1500,7 @@ watch(
 	() => {
 		queuedExternalMessage = undefined;
 		externalClientContext = undefined;
+		externalScheduleTest = undefined;
 		handoffPreview = undefined;
 		editingQueueId.value = undefined;
 		queueExpanded.value = false;
@@ -1454,6 +1521,7 @@ function consumeQueuedExternalMessage(message: string) {
 	if (queuedExternalMessage !== message) return;
 	queuedExternalMessage = undefined;
 	externalClientContext = undefined;
+	externalScheduleTest = undefined;
 	emit('initial-consumed');
 }
 
@@ -1519,6 +1587,7 @@ async function submitDraft(
 	const ownedHandoffPreview = options.fromQueuedMessage ? handoffPreview : undefined;
 	if (ownedHandoffPreview) handoffPreview = undefined;
 	const ownedClientContext = options.fromQueuedMessage ? externalClientContext : undefined;
+	const ownedScheduleTest = options.fromQueuedMessage ? externalScheduleTest : undefined;
 	const hadNoMessagesBeforeSend = messages.value.length === 0;
 	const isCurrentTarget = captureTarget();
 
@@ -1542,6 +1611,7 @@ async function submitDraft(
 		...options,
 		handoffPreview: ownedHandoffPreview,
 		clientContext: ownedClientContext,
+		scheduleTest: ownedScheduleTest,
 	});
 }
 
@@ -1561,6 +1631,8 @@ interface SendRequest {
 	handoffPreview?: ChatMessage;
 	/** Sent with this message only, on top of the `clientContext` prop. */
 	clientContext?: Record<string, unknown>;
+	/** The schedule that this message tests. */
+	scheduleTest?: AgentScheduleTest;
 }
 
 async function sendRequest(request: SendRequest): Promise<SubmitResult> {
@@ -1571,6 +1643,7 @@ async function sendRequest(request: SendRequest): Promise<SubmitResult> {
 		staleControlledDraft,
 		handoffPreview: ownedHandoffPreview,
 		clientContext: ownedClientContext,
+		scheduleTest,
 	} = request;
 	const hadNoMessagesBeforeSend = messages.value.length === 0;
 	const isCurrentTarget = captureTarget();
@@ -1611,10 +1684,12 @@ async function sendRequest(request: SendRequest): Promise<SubmitResult> {
 			ownedClientContext ? { ...hostClientContext, ...ownedClientContext } : hostClientContext,
 		);
 		const sentFiles = files.length > 0 ? files : undefined;
+		const sentChat = { agentId: props.agentId, sessionId: props.continueSessionId };
 		const onAccepted = (queueId?: string) => {
 			// Admission belongs to the originating request, even if its panel has since changed.
 			if (!accepted) notifyHostOnAcceptance?.();
 			accepted = true;
+			if (isOpenChat(sentChat)) openChatHasAcceptedMessage = true;
 			if (!isCurrentTarget()) return;
 			// The retry is the wallet re-check: drop the stale credits stop. A
 			// wallet still empty stops this run with a fresh notice.
@@ -1642,7 +1717,7 @@ async function sendRequest(request: SendRequest): Promise<SubmitResult> {
 			consumeQueuedExternalMessage(text);
 		};
 		emitMessageSending({ text, files, clientContext });
-		const sending = sendMessage(text, sentFiles, onAccepted, clientContext);
+		const sending = sendMessage(text, sentFiles, onAccepted, clientContext, scheduleTest);
 		isPreparingToSend.value = false;
 		const result = await sending;
 		// A send the server never accepted (busy, failed, lost) won't bring the real
@@ -1710,10 +1785,12 @@ function sendMessageFromOutside(
 	message: string,
 	files?: File[],
 	clientContext?: Record<string, unknown>,
+	scheduleTest?: AgentScheduleTest,
 ) {
 	queuedExternalMessage = message;
 	externalAttachedFiles = files ?? [];
 	externalClientContext = clientContext;
+	externalScheduleTest = scheduleTest;
 	// Staged as the composer's own attachments, with the same count and size checks
 	// as a picked file: `onSubmit` reads `attachedFiles`, so they ride along with
 	// every retry `submitQueuedExternalMessage` makes while blocked.
@@ -1751,6 +1828,7 @@ async function submitQueuedExternalMessage() {
 		queuedExternalMessage = undefined;
 		// The draft is the user's now, so the hand-off's context does not go with it.
 		externalClientContext = undefined;
+		externalScheduleTest = undefined;
 		firstMessagePreview.value = undefined;
 		// The files stay in the composer as the user's draft now.
 		externalAttachedFiles = [];
@@ -1872,13 +1950,6 @@ function handleChipRemove(id: string) {
 	emit('composer-attachment-removed', id);
 }
 
-// Session files: every channel has the list route.
-const posthog = usePostHog();
-const showSessionFilesToggle = computed(
-	() =>
-		posthog.isFeatureEnabled(AGENT_SANDBOX_FILES_FLAG) === true && Boolean(props.continueSessionId),
-);
-
 const safeTestingFlag = useAgentSafeTestingFlag();
 const isSafeTestingEnabled = computed(() => props.channel === 'chat' && safeTestingFlag.value);
 const testRunConfigKey = computed(() => {
@@ -1889,7 +1960,11 @@ const testRunConfigKey = computed(() => {
 		webSearch: props.agentConfig.config?.webSearch?.enabled ?? false,
 	});
 });
-const { tools: testRunTools, refresh: refreshTestRunTools } = useAgentTestRunTools({
+const {
+	tools: testRunTools,
+	backend: testRunBackend,
+	refresh: refreshTestRunTools,
+} = useAgentTestRunTools({
 	projectId: toRef(props, 'projectId'),
 	agentId: toRef(props, 'agentId'),
 	enabled: isSafeTestingEnabled,
@@ -1943,64 +2018,6 @@ async function onNewTestRun() {
 		if (request === testRunResetRequest) isResettingTestRun.value = false;
 	}
 }
-const sessionFilesOpen = ref(false);
-const sessionFiles = ref<AgentSessionFile[]>([]);
-const sessionFilesLoading = ref(false);
-const sessionFilesError = ref(false);
-
-function sessionFileHref(fileId: string) {
-	return getChatAttachmentUrl(
-		rootStore.restApiContext,
-		props.projectId,
-		props.agentId,
-		fileId,
-		props.channel,
-		props.continueSessionId,
-	);
-}
-
-async function loadSessionFiles() {
-	const threadId = props.continueSessionId;
-	const { channel } = props;
-	if (!threadId) return;
-	sessionFilesLoading.value = true;
-	sessionFilesError.value = false;
-	try {
-		const { files } = await getSessionFiles(
-			rootStore.restApiContext,
-			props.projectId,
-			props.agentId,
-			threadId,
-			channel,
-		);
-		if (props.continueSessionId === threadId) sessionFiles.value = files;
-	} catch {
-		// A response for a previous session must not change the state of the open one.
-		if (props.continueSessionId === threadId) sessionFilesError.value = true;
-	} finally {
-		if (props.continueSessionId === threadId) sessionFilesLoading.value = false;
-	}
-}
-
-async function toggleSessionFiles() {
-	sessionFilesOpen.value = !sessionFilesOpen.value;
-	if (sessionFilesOpen.value) await loadSessionFiles();
-}
-
-// A turn stores its sandbox files before it ends, so reload when the stream stops.
-watch(isStreaming, async (streaming) => {
-	if (!streaming && sessionFilesOpen.value) await loadSessionFiles();
-});
-watch(
-	() => props.continueSessionId,
-	() => {
-		sessionFilesOpen.value = false;
-		sessionFiles.value = [];
-		sessionFilesError.value = false;
-		sessionFilesLoading.value = false;
-	},
-);
-
 defineExpose({
 	focusInput,
 	getConversationMarkdown,
@@ -2042,6 +2059,8 @@ defineExpose({
 		() => isStreaming.value || isSubmissionBlocked.value || hasOpenInteraction.value,
 	),
 	isLoadingHistory: computed(() => isLoadingHistory.value),
+	/** The background jobs of the thread. Empty while `backgroundJobsActive` is off. */
+	backgroundJobs: computed(() => backgroundJobs.value),
 });
 
 onMounted(() => {
@@ -2065,13 +2084,6 @@ onBeforeUnmount(() => {
 		<DefineInput>
 			<div :class="$style.inputArea">
 				<slot name="above-input" />
-				<SessionFilesList
-					v-if="sessionFilesOpen"
-					:files="sessionFiles"
-					:file-href="sessionFileHref"
-					:loading="sessionFilesLoading"
-					:error="sessionFilesError"
-				/>
 				<div
 					v-if="showBackgroundJobs"
 					ref="backgroundJobCard"
@@ -2183,47 +2195,65 @@ onBeforeUnmount(() => {
 						@stop="stopTasks"
 					/>
 					<!-- Approvals in Test Run follow the same card flow: resume keeps the thread's SimulationSession so approved calls stay simulated. -->
-					<div ref="approvalCards" :class="$style.approvalCards" data-testid="agent-chat-approvals">
-						<ToolApprovalCard
-							v-if="pendingApproval"
-							:key="pendingApproval.toolCallId"
-							:input="pendingApproval.input"
-							:agent-name="agentConfig?.name"
-							:tools="agentConfig?.tools"
-							@submit="
-								resume({
-									runId: pendingApproval.runId,
-									toolCallId: pendingApproval.toolCallId,
-									resumeData: $event,
-								})
-							"
-						/>
-						<InteractiveCard
-							v-else-if="composerCard"
-							:key="composerCard.toolCallId"
-							:payload="composerCard"
-							@submit="resumeComposerCard"
-						/>
-						<ToolApprovalCard
-							v-else-if="backgroundApproval"
-							:key="`${backgroundApproval.id}:${backgroundApproval.approval.toolCallId}`"
-							:input="backgroundApproval.input"
-							:task-title="backgroundApproval.title"
-							:agent-name="agentConfig?.name"
-							:tools="agentConfig?.tools"
-							:disabled="pendingBackgroundResponses.has(backgroundApproval.approval.toolCallId)"
-							@submit="respondToBackgroundApproval(backgroundApproval.approval, $event)"
-						/>
-					</div>
+					<N8nScrollArea as-child edge-fade="y" max-height="60vh" :class="$style.approvalScroll">
+						<div
+							ref="approvalCards"
+							:class="$style.approvalCards"
+							data-testid="agent-chat-approvals"
+						>
+							<ToolApprovalCard
+								v-if="pendingApproval"
+								:key="pendingApproval.toolCallId"
+								:input="pendingApproval.input"
+								:agent-name="agentConfig?.name"
+								:tools="agentConfig?.tools"
+								@submit="
+									resume({
+										runId: pendingApproval.runId,
+										toolCallId: pendingApproval.toolCallId,
+										resumeData: $event,
+									})
+								"
+							/>
+							<InteractiveCard
+								v-else-if="composerCard"
+								:key="composerCard.toolCallId"
+								:payload="composerCard"
+								@submit="resumeComposerCard"
+							/>
+							<ToolApprovalCard
+								v-else-if="backgroundApproval"
+								:key="`${backgroundApproval.id}:${backgroundApproval.approval.toolCallId}`"
+								:input="backgroundApproval.input"
+								:task-title="backgroundApproval.title"
+								:agent-name="agentConfig?.name"
+								:tools="agentConfig?.tools"
+								:disabled="pendingBackgroundResponses.has(backgroundApproval.approval.toolCallId)"
+								@submit="respondToBackgroundApproval(backgroundApproval.approval, $event)"
+							/>
+						</div>
+					</N8nScrollArea>
 				</div>
+				<slot v-else-if="$slots['composer-replacement']" name="composer-replacement" />
 				<div v-else :class="$style.composer">
+					<AgentScheduleTestNotice
+						v-if="sessionTestTaskId"
+						:class="$style.scheduleTestNotice"
+						:run-again-disabled-reason="scheduleTestDisabledReason"
+						:run-again-validation-issues="scheduleTestValidationIssues"
+						:run-again-loading="scheduleTestRunning"
+						@run-again="runScheduleTestAgain"
+						@chat="emit('schedule-test-chat')"
+					/>
 					<ChatInputBase
 						ref="chatInput"
 						v-model="inputText"
 						:block-canvas-shortcuts="false"
 						:placeholder="chatPlaceholder"
 						:placeholder-preview="
-							queuedMessages.length === 0 ? props.placeholderPreview : undefined
+							queuedMessages.length === 0 && !sessionTestTaskId
+								? props.placeholderPreview
+								: undefined
 						"
 						:composer-height="composerHeight"
 						:max-length="maxLength"
@@ -2234,7 +2264,7 @@ onBeforeUnmount(() => {
 						:show-attach="showAttach"
 						:show-attach-button="false"
 						:accepted-mime-types="acceptedMimeTypes"
-						:can-submit="!props.disabled && !isSubmissionBlocked && hasDraft"
+						:can-submit="!isInputLocked && !isSubmissionBlocked && hasDraft"
 						:disabled="isComposerBlocked"
 						data-testid="chat-input"
 						@submit="onSubmit"
@@ -2250,7 +2280,7 @@ onBeforeUnmount(() => {
 								:displayed-items="queueDisplayItems"
 								:expanded="queueExpanded"
 								:is-reordering="isReorderingQueue"
-								:can-edit="!props.disabled && !hasDraft && !isSubmissionBlocked"
+								:can-edit="!isInputLocked && !hasDraft && !isSubmissionBlocked"
 								:steer-action="queueSteerAction"
 								:can-steer="canSteer"
 								:can-drag-queue-item="canDragQueueItem"
@@ -2327,23 +2357,8 @@ onBeforeUnmount(() => {
 									@click.stop="chatInput?.openFilePicker()"
 								/>
 							</N8nTooltip>
-							<!-- Before the files toggle: a host menu such as the Assistant "+" menu replaces the attach button. -->
+							<!-- A host menu such as the Assistant "+" menu replaces the attach button. -->
 							<slot name="footer-start" :disabled="isComposerBlocked" />
-							<N8nTooltip
-								v-if="showSessionFilesToggle"
-								:content="locale.baseText('agents.chat.sessionFiles.title')"
-								placement="top"
-							>
-								<N8nIconButton
-									variant="ghost"
-									:icon="sessionFilesOpen ? 'folder-open' : 'folder'"
-									icon-size="large"
-									:aria-label="locale.baseText('agents.chat.sessionFiles.title')"
-									:aria-expanded="sessionFilesOpen"
-									data-test-id="agent-session-files-toggle"
-									@click.stop="toggleSessionFiles"
-								/>
-							</N8nTooltip>
 						</template>
 						<template v-if="$slots['composer-actions'] || isSafeTestingEnabled" #right-actions>
 							<AgentNewTestRunButton
@@ -2421,7 +2436,7 @@ onBeforeUnmount(() => {
 		</div>
 
 		<template v-if="isCenteredEmpty">
-			<slot name="empty-state">
+			<slot name="empty-state" :simulation-backend="testRunBackend">
 				<AgentChatEmptyState :agent-config="agentConfig" :icon="emptyStateIcon" />
 			</slot>
 			<div v-if="isSafeTestingEnabled && testRunTools.length > 0" :class="$style.testRunNotices">
@@ -2448,7 +2463,7 @@ onBeforeUnmount(() => {
 				"
 			>
 				<div :class="isSafeTestingEnabled ? $style.testRunEmpty : $style.emptyPassthrough">
-					<slot name="empty-state">
+					<slot name="empty-state" :simulation-backend="testRunBackend">
 						<AgentChatEmptyState :agent-config="agentConfig" :icon="emptyStateIcon" />
 					</slot>
 					<div
@@ -2468,13 +2483,13 @@ onBeforeUnmount(() => {
 				:project-id="projectId"
 				:agent-id="agentId"
 				:session-id="continueSessionId"
+				:reply-end-key="lowBalanceCard ? 'low-balance' : undefined"
 				:can-send-to-assistant="canSendToAssistant"
 				:dismissed-fix-tool-call-ids="dismissedFixToolCallIds"
 				:can-increase-budget="canIncreaseBudget"
 				:budget-increase-pending="budgetIncreasePending"
 				:retry-message-id="retryMessageId"
 				:retry-disabled="retryDisabled"
-				:has-older-messages="hasOlderMessages"
 				:loading-older-messages="isLoadingOlderMessages"
 				:load-older-messages-failed="loadOlderMessagesFailed"
 				:thinking-label="props.thinkingLabel"
@@ -2515,6 +2530,14 @@ onBeforeUnmount(() => {
 						@retry="stopTasks"
 					/>
 					<slot name="inline-offers" />
+				</template>
+				<template v-if="lowBalanceCard" #reply-end>
+					<LowBalanceChatCard
+						:nudge="lowBalanceCard"
+						subject="agent"
+						source="agent_chat"
+						@dismiss="lowBalanceNudge.dismiss"
+					/>
 				</template>
 			</AgentChatMessageList>
 			<template #input>
@@ -2582,6 +2605,10 @@ onBeforeUnmount(() => {
 	flex-direction: column;
 }
 
+.scheduleTestNotice {
+	margin-bottom: var(--spacing--2xs);
+}
+
 /* As wide as its content, so the scroll-to-bottom button can share its line. */
 .composerHeader {
 	display: flex;
@@ -2624,8 +2651,18 @@ onBeforeUnmount(() => {
 	border-bottom-style: dashed;
 }
 
+.approvalScroll {
+	width: auto;
+	height: auto;
+	margin: calc(-1 * var(--spacing--4xs));
+}
+
 .approvalCards {
 	position: relative;
+	/* The padding keeps the card shadow visible in the scroll box. */
+	padding: var(--spacing--4xs);
+	/* Approval details scroll on their own. Keep room for the card header and up to 3 options. */
+	--approval-card--body--max-height: calc(60vh - var(--height--lg) * 6);
 }
 
 .backgroundJobList {

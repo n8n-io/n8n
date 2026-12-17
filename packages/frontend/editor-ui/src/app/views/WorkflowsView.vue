@@ -28,6 +28,8 @@ import type {
 	WorkflowListEventMap,
 } from '@/features/core/folders/folders.types';
 import { useDependencies } from '@/app/composables/useDependencies';
+import { isSelfHealingEnabled } from '@/features/collaboration/projects/projects.utils';
+import { useSelfHealingStatus } from '@/features/shared/selfHealing/useSelfHealingStatus';
 import { useFolders } from '@/features/core/folders/composables/useFolders';
 import { useMessage } from '@/app/composables/useMessage';
 import { useProjectPages } from '@/features/collaboration/projects/composables/useProjectPages';
@@ -92,12 +94,15 @@ import {
 	type ToggleWorkflowsMcpAccessResponse,
 } from '@n8n/frontend-module-mcp';
 import {
-	parseExecutionBlockCauses,
 	useTypeAvailabilityPoliciesStore,
 	WontExecuteCallout,
 	WontExecuteFilter,
 } from '@n8n/frontend-module-type-availability-policies';
-import type { WorkflowExecutionBlockCause } from '@n8n/api-types';
+import {
+	parseExecutionBlockCauses,
+	type WorkflowExecutionBlockCause,
+	type WorkflowExecutionBlockCounts,
+} from '@n8n/api-types';
 import {
 	type Project,
 	type ProjectSharingData,
@@ -193,15 +198,19 @@ const { callDebounced } = useDebounce();
 const projectPages = useProjectPages();
 const { next: nextFetch } = useLatestFetch();
 const { fetchDependencyCounts } = useDependencies();
+const { fetchWorkflowStatuses } = useSelfHealingStatus();
 const { readOnlyEnv, projectPermissions } = useWorkflowsEmptyState();
 const { hasKnownInstanceContent } = useEmptyStateDetection();
 const emptinessResolved = ref(false);
+// The shared page counts only shared workflows, so it never shows onboarding.
+const isOnboardingPage = computed(
+	() => projectPages.isOverviewSubPage && !projectPages.isSharedSubPage,
+);
 
 // Pinia state persists across in-app navigation, so any already-known content
 // keeps the chrome instant; only a hard page load starts with unknown counts.
 const deferChromeForOnboarding = computed(
-	() =>
-		projectPages.isOverviewSubPage && !hasKnownInstanceContent.value && !emptinessResolved.value,
+	() => isOnboardingPage.value && !hasKnownInstanceContent.value && !emptinessResolved.value,
 );
 
 // We render component in a loading state until initialization is done
@@ -595,10 +604,22 @@ const isWontExecuteFilterActive = computed(
 	() => typeAvailabilityPoliciesStore.isEnabled && filters.value.executionBlockedBy.length > 0,
 );
 
+// The cause counts of the page on screen. Every page fetch writes the store, a stale one too,
+// so the view copies them behind the same check as the page.
+const executionBlockedCounts = ref<WorkflowExecutionBlockCounts | undefined>();
+
 // With no match, the empty filtered list already says so; a warning would be a false alarm.
 const showWontExecuteCallout = computed(
 	() =>
 		isWontExecuteFilterActive.value && !loading.value && workflowsListStore.totalWorkflowCount > 0,
+);
+
+// The callout explains the filter and can clear it, so the list's "may be hidden" tip is not needed.
+// The callout hides while the list loads. The tip stays hidden then too, so it does not flash.
+const wontExecuteCalloutFilters = computed(() =>
+	isWontExecuteFilterActive.value && (loading.value || workflowsListStore.totalWorkflowCount > 0)
+		? ['executionBlockedBy']
+		: [],
 );
 
 const hasFilters = computed(() => {
@@ -615,6 +636,8 @@ const hasFilters = computed(() => {
 // inform the user how to reveal them
 const showArchivedOnlyHint = computed(() => {
 	return (
+		!loading.value &&
+		foldersStore.workflowsCountLoaded &&
 		workflowsAndFolders.value.length === 0 &&
 		!hasFilters.value &&
 		!filters.value.showArchived &&
@@ -666,6 +689,22 @@ const hasActiveCallouts = computed(() => {
  * WATCHERS, STORE SUBSCRIPTIONS AND EVENT BUS HANDLERS
  */
 
+const visibleWorkflowIds = computed(() =>
+	workflowsAndFolders.value
+		.filter((r) => r.resource === 'workflow' || r.resource === undefined)
+		.map((r) => r.id),
+);
+
+watch(
+	[() => isSelfHealingEnabled(), visibleWorkflowIds],
+	([enabled, workflowIds]) => {
+		if (enabled && workflowIds.length > 0) {
+			void fetchWorkflowStatuses(workflowIds);
+		}
+	},
+	{ immediate: true },
+);
+
 watch([() => route.params?.projectId, () => route.name], async () => {
 	loading.value = true;
 	// Re-resolve emptiness for the new surface; while chrome is deferred the
@@ -675,6 +714,14 @@ watch([() => route.params?.projectId, () => route.name], async () => {
 		void initialize();
 	}
 });
+
+// On the shared page, count only shared workflows, so the empty state and archived hint are correct.
+const fetchTotalCount = async (folderId = currentFolderId.value) =>
+	await foldersStore.fetchTotalWorkflowsAndFoldersCount(
+		route.params.projectId as string | undefined,
+		folderId ?? undefined,
+		projectPages.isSharedSubPage,
+	);
 
 let isClearingSearchOnFolderChange = false;
 
@@ -691,13 +738,7 @@ watch(
 		} finally {
 			isClearingSearchOnFolderChange = false;
 		}
-		await Promise.all([
-			fetchWorkflows(),
-			foldersStore.fetchTotalWorkflowsAndFoldersCount(
-				route.params.projectId as string | undefined,
-				currentFolderId.value ?? undefined,
-			),
-		]);
+		await Promise.all([fetchWorkflows(), fetchTotalCount()]);
 	},
 );
 
@@ -712,13 +753,7 @@ async function onPromotionApplied() {
 }
 
 const refreshWorkflows = async () => {
-	await Promise.all([
-		fetchWorkflows(),
-		foldersStore.fetchTotalWorkflowsAndFoldersCount(
-			route.params.projectId as string | undefined,
-			currentFolderId.value ?? undefined,
-		),
-	]);
+	await Promise.all([fetchWorkflows(), fetchTotalCount()]);
 };
 
 const onFolderCreated = async (payload: { projectId: string }) => {
@@ -738,10 +773,7 @@ const onFolderDeleted = async (payload: {
 		currentFolderId.value === payload.folderId
 			? (folderInfo?.parentFolder ?? null)
 			: currentFolderId.value;
-	await foldersStore.fetchTotalWorkflowsAndFoldersCount(
-		route.params.projectId as string | undefined,
-		nextFolderId ?? undefined,
-	);
+	await fetchTotalCount(nextFolderId);
 
 	// If the deleted folder is the current folder, navigate to the parent folder
 	if (currentFolderId.value === payload.folderId) {
@@ -856,26 +888,19 @@ const initialize = async () => {
 		currentFolderId.value = route.params.folderId as string | null;
 
 		// Fetched in parallel to avoid a second round-trip on first run
-		const emptinessUnknown = projectPages.isOverviewSubPage && !hasKnownInstanceContent.value;
+		const emptinessUnknown = isOnboardingPage.value && !hasKnownInstanceContent.value;
 
 		await Promise.all([
 			fetchWorkflows(),
 			workflowsListStore.fetchActiveWorkflows(),
 			usageStore.getLicenseInfo(),
-			foldersStore.fetchTotalWorkflowsAndFoldersCount(
-				route.params.projectId as string | undefined,
-				currentFolderId.value ?? undefined,
-			),
+			fetchTotalCount(),
 			...(emptinessUnknown ? [fetchEmptyStateData()] : []),
 		]);
 
 		// Stale case: stores showed content but the fresh workflow count is 0,
 		// so the remaining counts are still needed to pick the right state.
-		if (
-			!emptinessUnknown &&
-			foldersStore.totalWorkflowCount === 0 &&
-			projectPages.isOverviewSubPage
-		) {
+		if (!emptinessUnknown && foldersStore.totalWorkflowCount === 0 && isOnboardingPage.value) {
 			loading.value = true;
 			await fetchEmptyStateData();
 		}
@@ -950,6 +975,7 @@ const fetchWorkflows = async () => {
 		);
 
 		if (!isCurrent()) return [];
+		executionBlockedCounts.value = workflowsListStore.executionBlockedCounts;
 
 		foldersStore.cacheFolders(
 			fetchedResources
@@ -2309,6 +2335,7 @@ const onNameSubmit = async (name: string) => {
 		:total-items="workflowsListStore.totalWorkflowCount"
 		:dont-perform-sorting-and-filtering="true"
 		:has-empty-state="foldersStore.totalWorkflowCount === 0 && !currentFolderId"
+		:filters-explained-by-callout="wontExecuteCalloutFilters"
 		@click:add="addWorkflow"
 		@update:search="onSearchUpdated"
 		@update:filters="onFiltersUpdated"
@@ -2333,6 +2360,7 @@ const onNameSubmit = async (name: string) => {
 				v-if="showWontExecuteCallout"
 				:count="workflowsListStore.totalWorkflowCount"
 				:causes="filters.executionBlockedBy"
+				:cause-counts="executionBlockedCounts"
 				:class="$style['easy-ai-workflow-callout']"
 				@clear="onClearWontExecuteFilter"
 			/>

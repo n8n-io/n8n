@@ -57,9 +57,9 @@ describe('McpServerSnapshotService', () => {
 		const { service, gate, servers, tools, connections, blocks, toolsService } = setup();
 		gate.isEnabled.mockResolvedValue(true);
 		servers.listActiveForSnapshot.mockResolvedValue([
-			{ id: 's1', projectId: 'p1' },
-			{ id: 's2', projectId: 'p1' },
-			{ id: 's3', projectId: 'p2' },
+			{ id: 's1', projectId: 'p1', versionId: 'v-s1' },
+			{ id: 's2', projectId: 'p1', versionId: 'v-s2' },
+			{ id: 's3', projectId: 'p2', versionId: 'v-s3' },
 		]);
 		servers.countServersWithoutTools.mockResolvedValue(1);
 		tools.listByActiveServers.mockResolvedValue([
@@ -67,6 +67,7 @@ describe('McpServerSnapshotService', () => {
 			mock<McpServerTool>({ id: 't2', serverId: 's1', kind: 'agent' }),
 			mock<McpServerTool>({ id: 't3', serverId: 's2', kind: 'workflow' }),
 			mock<McpServerTool>({ id: 't4', serverId: 's2', kind: 'skill' }),
+			mock<McpServerTool>({ id: 't5', serverId: 's2', kind: 'collection' }),
 		]);
 		connections.countActiveConnections.mockResolvedValue(7);
 		blocks.countBlockedPeople.mockResolvedValue(2);
@@ -79,7 +80,7 @@ describe('McpServerSnapshotService', () => {
 			serverCount: 3,
 			projectCount: 2,
 			serversWithoutTools: 1,
-			toolCountByKind: { workflow: 2, node: 0, agent: 1, skill: 1, collection: 0 },
+			toolCountByKind: { workflow: 2, node: 0, agent: 1, skill: 1, collection: 1 },
 			brokenToolCountByReason: { deleted: 1, not_published: 2 },
 			activeConnectionCount: 7,
 			blockedPersonCount: 2,

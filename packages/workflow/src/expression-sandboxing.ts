@@ -4,7 +4,7 @@ import {
 	type TournamentHooks,
 	astBuilders as b,
 	astVisit,
-} from '@n8n/tournament';
+} from '@n8n/tournament/transform';
 
 import {
 	ExpressionClassExtensionError,

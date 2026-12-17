@@ -6,6 +6,7 @@ import {
 	clearMcpServerTables,
 	createMcpServer,
 	findMcpServerTools,
+	pointMcpServerUrlToVersion,
 } from '@n8n/backend-module-mcp-servers/testing';
 import {
 	CacheService,
@@ -37,10 +38,9 @@ import { setupTestServer } from '@test-integration/utils';
  * A builder adds a knowledge collection to a custom MCP server, and a real MCP client (the
  * official SDK, streamable HTTP, a real token of the n8n sign-in) reads its files as resources.
  */
-// `setupTestServer` accepts only modules with routes of their own. Knowledge must load before it,
-// so that its entities exist when the database starts.
+// Load the collection entities and the Agents availability adapter before the database starts.
 beforeAll(async () => {
-	await testModules.loadModules(['knowledge']);
+	await testModules.loadModules(['knowledge', 'agents']);
 });
 
 const testServer = setupTestServer({
@@ -117,11 +117,11 @@ async function writeTextFile(collectionId: string, fileName: string, content: st
 	return response.body.data as { id: string; fileName: string; mimeType: string };
 }
 
-async function addCollections(user: User, collectionIds: string[]) {
+async function addCollections(user: User, collectionIds: string[], draftVersionId?: string) {
 	return await testServer
 		.authAgentFor(user)
 		.post(`${serverPath()}/collections`)
-		.send({ collectionIds });
+		.send({ collectionIds, draftVersionId });
 }
 
 /** A one-page PDF with the text "Refunds within 30 days". */
@@ -268,6 +268,27 @@ describe('Adding a collection to a server', () => {
 		]);
 	});
 
+	it('returns the new draft ID and rejects a collection add from a stale draft', async () => {
+		const pricing = await insertCollection('Pricing', project.id);
+		const returns = await insertCollection('Returns', project.id);
+		const before = await testServer.authAgentFor(editor).get(serverPath()).expect(200);
+		const draftId = before.body.data.draftVersionId as string;
+
+		const added = await addCollections(editor, [pricing], draftId);
+		expect(added.status).toBe(200);
+		const afterAdd = JSON.parse(added.headers.etag) as string;
+		expect(afterAdd).not.toBe(draftId);
+		expect((await addCollections(editor, [returns], draftId)).status).toBe(409);
+		expect(await findMcpServerTools(serverId)).toEqual([
+			expect.objectContaining({
+				key: added.body.data[0].id,
+				versionId: afterAdd,
+				targetId: pricing,
+			}),
+		]);
+		expect((await addCollections(editor, [returns], afterAdd)).status).toBe(200);
+	});
+
 	it('refuses a collection of another project, a viewer, and collections that are off', async () => {
 		const budgets = await insertCollection('Budgets', otherProject.id);
 		const pricing = await insertCollection('Pricing', project.id);
@@ -295,12 +316,16 @@ describe('Adding a collection to a server', () => {
 });
 
 describe('Collection files with a real MCP client', () => {
-	it('lists and reads the files as resources, and refuses a file of another collection', async () => {
+	it('lists and reads files from the published version, but not a collection in the draft', async () => {
 		const pricing = await insertCollection('Pricing', project.id);
 		const other = await insertCollection('Internal', project.id);
 		const policy = await writeTextFile(pricing, 'policy.md', '# Refunds\nWithin 30 days.');
-		const secret = await writeTextFile(other, 'secret.txt', 'not on the server');
-		await addCollections(editor, [pricing]);
+		const secret = await writeTextFile(other, 'secret.txt', 'not published');
+		const published = await addCollections(editor, [pricing]);
+		expect(published.status).toBe(200);
+		expect((await addCollections(editor, [other])).status).toBe(200);
+		// The builder sees both collections. The published URL must serve only the first.
+		await pointMcpServerUrlToVersion(serverId, JSON.parse(published.headers.etag) as string);
 
 		const client = await connect(viewer);
 		expect(client.getServerCapabilities()).toHaveProperty('resources');

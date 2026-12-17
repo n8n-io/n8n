@@ -27,6 +27,7 @@ describe('AiUsageService', () => {
 	beforeEach(() => {
 		vi.clearAllMocks();
 		globalConfig.ai.allowSendingParameterValues = true;
+		globalConfig.ai.allowModelTraining = undefined;
 	});
 
 	describe('isParameterValueSharingAllowed()', () => {
@@ -176,6 +177,26 @@ describe('AiUsageService', () => {
 			license.isEnterprisePlan.mockReturnValue(true);
 			expect(await aiUsageService.isModelTrainingAllowed()).toBe(false);
 			expect(settingsRepository.findByKey).not.toHaveBeenCalled();
+		});
+
+		// The env value is the opposite of both the stored choice and the plan default.
+		it.each([
+			[false, 'true', false],
+			[true, 'false', true],
+		])(
+			'should return the env value %s over the stored choice %s and the plan',
+			async (fromEnv, stored, isEnterprise) => {
+				globalConfig.ai.allowModelTraining = fromEnv;
+				license.isEnterprisePlan.mockReturnValue(isEnterprise);
+				cacheService.get.mockResolvedValue(stored);
+
+				expect(await aiUsageService.isModelTrainingAllowed()).toBe(fromEnv);
+				expect(aiUsageService.isModelTrainingManagedByEnv).toBe(true);
+			},
+		);
+
+		it('should not be managed by env when the env var is unset', () => {
+			expect(aiUsageService.isModelTrainingManagedByEnv).toBe(false);
 		});
 	});
 

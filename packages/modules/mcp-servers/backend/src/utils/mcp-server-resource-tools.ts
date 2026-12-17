@@ -1,5 +1,5 @@
 import { MCP_SERVER_RESOURCE_TOOL_NAMES } from '@n8n/api-types';
-import { z } from 'zod';
+import { z } from 'zod/v3';
 
 import type { CollectionFile } from '../ports/collection.port';
 import { collectionFileUri } from './mcp-server-collection-item';

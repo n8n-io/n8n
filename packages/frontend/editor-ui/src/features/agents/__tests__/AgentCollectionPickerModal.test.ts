@@ -146,7 +146,7 @@ describe('AgentCollectionPickerModal', () => {
 		await waitFor(() => expect(data.onAttach).toHaveBeenCalledWith('c3'));
 		expect(resolve).toHaveBeenCalledWith({
 			name: VIEWS.KNOWLEDGE_COLLECTION,
-			params: { projectId: 'p1', collectionId: 'c3' },
+			params: { collectionProjectId: 'p1', collectionId: 'c3' },
 		});
 		expect(window.open).toHaveBeenCalledWith('/collection', '_blank', 'noopener');
 	});

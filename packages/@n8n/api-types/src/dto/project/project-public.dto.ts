@@ -1,9 +1,11 @@
 import '../../openapi-extend';
 
 import { z } from 'zod';
+import { isoDateTime } from '../../schemas/iso-date-time.schema';
 
 import {
 	createdProjectFieldDocs,
+	createProjectFieldDocs,
 	createProjectReadOnlyFieldDocs,
 	projectFieldDocs,
 	projectIconOpenApi,
@@ -42,8 +44,8 @@ export const projectPublicSchema = z.object({
 	description: z.string().nullable().openapi(projectFieldDocs.description),
 	customTelemetryTags: z.array(projectCustomTelemetryTagPublicSchema),
 	creatorId: z.string().nullable().openapi(projectFieldDocs.creatorId),
-	createdAt: z.string().datetime().openapi(projectFieldDocs.createdAt),
-	updatedAt: z.string().datetime().openapi(projectFieldDocs.updatedAt),
+	createdAt: isoDateTime().openapi(projectFieldDocs.createdAt),
+	updatedAt: isoDateTime().openapi(projectFieldDocs.updatedAt),
 });
 
 export type ProjectPublic = z.infer<typeof projectPublicSchema>;
@@ -69,12 +71,14 @@ export class CreateProjectPublicDto extends Z.class(
 				'Project ID. The server generates an ID when omitted. An ID that is in use returns HTTP 409.',
 			example: projectFieldDocs.id.example,
 		}),
-		icon: projectIconSchema.nullable().optional(),
+		icon: projectIconSchema.nullable().optional().openapi(createProjectFieldDocs.icon),
 		description: projectDescriptionSchema
 			.nullable()
 			.optional()
 			.openapi(projectFieldDocs.description),
-		customTelemetryTags: projectCustomTelemetryTagsSchema.optional(),
+		customTelemetryTags: projectCustomTelemetryTagsSchema
+			.optional()
+			.openapi(createProjectFieldDocs.customTelemetryTags),
 		type: readOnlyPublicSchema(createProjectReadOnlyFieldDocs.type),
 	},
 	{ strict: true },

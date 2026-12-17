@@ -1,5 +1,6 @@
 import type { Mock } from 'vitest';
-import { z } from 'zod';
+import { z } from 'zod/v3';
+import { z as z4 } from 'zod';
 
 import type { BuiltTelemetry, BuiltTool, InterruptibleToolContext, ToolContext } from '../../types';
 import { Tool, wrapToolForApproval } from '../tool';
@@ -602,5 +603,29 @@ describe('wrapToolForApproval — telemetry propagation', () => {
 
 		expect(capturedCtx?.runId).toBe('parent-run-2');
 		expect(capturedCtx?.toolCallId).toBe('tool-call-2');
+	});
+});
+
+describe('wrapToolForApproval with zod 4 interrupt schemas', () => {
+	it('accepts the tool payload and the approval payload', () => {
+		const tool = new Tool('ask')
+			.description('Ask the user')
+			.input(z4.object({ question: z4.string() }))
+			.suspend(z4.object({ question: z4.string() }))
+			.resume(z4.object({ answer: z4.string() }))
+			.handler(async ({ question }) => await Promise.resolve(question))
+			.build();
+
+		const wrapped = wrapToolForApproval(tool, { requireApproval: true });
+		const suspendSchema = wrapped.suspendSchema as z4.ZodType;
+		const resumeSchema = wrapped.resumeSchema as z4.ZodType;
+
+		expect(suspendSchema.safeParse({ question: 'Why?' }).success).toBe(true);
+		expect(suspendSchema.safeParse({ type: 'approval', toolName: 'ask', args: {} }).success).toBe(
+			true,
+		);
+		expect(suspendSchema.safeParse({ type: 'other' }).success).toBe(false);
+		expect(resumeSchema.safeParse({ answer: 'Because' }).success).toBe(true);
+		expect(resumeSchema.safeParse({ approved: true }).success).toBe(true);
 	});
 });

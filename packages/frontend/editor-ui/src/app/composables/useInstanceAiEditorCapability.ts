@@ -8,6 +8,7 @@ export type InstanceAiEditorActionSource =
 	| 'credentials_list'
 	| 'node_error_view'
 	| 'node_version_banner'
+	| 'workflow_menu'
 	| 'workflow_error_nudge';
 
 /**

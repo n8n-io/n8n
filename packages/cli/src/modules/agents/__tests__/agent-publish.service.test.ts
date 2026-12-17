@@ -7,7 +7,12 @@ import type { ToolDescriptor } from '@n8n/agents';
 import type { AgentJsonConfig } from '@n8n/api-types';
 import { mockLogger } from '@n8n/backend-test-utils';
 import { Person } from '@n8n/db';
-import type { TransactionRunner, OperationContext, Transaction } from '@n8n/db';
+import type {
+	CredentialsRepository,
+	TransactionRunner,
+	OperationContext,
+	Transaction,
+} from '@n8n/db';
 import type { SecurityContext } from '@n8n/permissions';
 import { Container } from '@n8n/di';
 import { TELEMETRY_EVENT } from '@n8n/telemetry';
@@ -184,6 +189,7 @@ function makeService({ isKnowledgeActive = true } = {}) {
 				telemetry,
 				mock<InstanceSettings>(),
 				mock<EventService>(),
+				mock<CredentialsRepository>(),
 			),
 			skillVersionTelemetry,
 		),
@@ -201,6 +207,8 @@ function makeService({ isKnowledgeActive = true } = {}) {
 		publishHistory,
 		makeKnowledgeAvailabilityService({ isKnowledgeActive }),
 		skillVersionTelemetry,
+		mock<InstanceSettings>(),
+		mock<CredentialsRepository>(),
 	);
 
 	return {
@@ -722,7 +730,7 @@ describe('AgentPublishService', () => {
 				agent_id: agentId,
 				project_id: projectId,
 				user_id: person.id,
-				event_version: '1',
+				event_version: '2',
 				trigger: 'explicit',
 				version_id: versionId,
 			}),
@@ -964,7 +972,7 @@ describe('AgentPublishService', () => {
 
 		expect(telemetry.track).toHaveBeenCalledWith(
 			TELEMETRY_EVENT.AGENTS.MCP_PUBLISHED_AGENT,
-			expect.objectContaining({ agent_id: agentId, event_version: '1', trigger: 'explicit' }),
+			expect.objectContaining({ agent_id: agentId, event_version: '2', trigger: 'explicit' }),
 		);
 		expect(telemetry.track).not.toHaveBeenCalledWith(
 			TELEMETRY_EVENT.AGENTS.BUILDER_PUBLISHED_AGENT,
@@ -1181,7 +1189,7 @@ describe('AgentPublishService', () => {
 					user_id: person.id,
 					changed_parts: ['instructions', 'name', 'config'],
 					changed_settings: ['tool_concurrency', 'max_iterations'],
-					event_version: '2',
+					event_version: '3',
 					has_published_version: true,
 				}),
 			);

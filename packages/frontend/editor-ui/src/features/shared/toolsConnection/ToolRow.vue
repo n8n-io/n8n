@@ -129,32 +129,53 @@ const isActivationBlocked = computed(
 const rowRef = ref<HTMLElement | null>(null);
 
 /**
- * Skill descriptions can be long, so a skill row cuts its description to two lines. The full
- * text shows in a tooltip, but only when the text is cut.
+ * Skill and collection rows cut long descriptions to two lines, and collection rows cut names to
+ * one line. A cut text shows in full in a tooltip.
  */
-const clampsDescription = computed(() => props.item.kind === 'skill');
+const clampsDescription = computed(
+	() => props.item.kind === 'skill' || props.item.kind === 'collection',
+);
+const clampsTitle = computed(() => props.item.kind === 'collection');
 const descriptionRef = ref<InstanceType<typeof N8nText> | null>(null);
+const titleRef = ref<InstanceType<typeof N8nText> | null>(null);
 const isDescriptionTruncated = ref(false);
+const isTitleTruncated = ref(false);
+
+function isCut(element: unknown) {
+	return (
+		element instanceof HTMLElement &&
+		(element.scrollHeight > element.clientHeight + 1 ||
+			element.scrollWidth > element.clientWidth + 1)
+	);
+}
 
 function measureDescription() {
-	const element: unknown = descriptionRef.value?.$el;
-	isDescriptionTruncated.value =
-		element instanceof HTMLElement && element.scrollHeight > element.clientHeight + 1;
+	isDescriptionTruncated.value = isCut(descriptionRef.value?.$el);
+}
+
+function measureTitle() {
+	isTitleTruncated.value = isCut(titleRef.value?.$el);
 }
 
 onMounted(() => {
 	if (clampsDescription.value) measureDescription();
+	if (clampsTitle.value) measureTitle();
 });
 useResizeObserver(
 	computed(() => (clampsDescription.value ? descriptionRef.value?.$el : null)),
 	measureDescription,
 );
+useResizeObserver(
+	computed(() => (clampsTitle.value ? titleRef.value?.$el : null)),
+	measureTitle,
+);
 watch(
-	() => props.item.description,
+	() => [props.item.title, props.item.description],
 	async () => {
-		if (!clampsDescription.value) return;
+		if (!clampsDescription.value && !clampsTitle.value) return;
 		await nextTick();
-		measureDescription();
+		if (clampsDescription.value) measureDescription();
+		if (clampsTitle.value) measureTitle();
 	},
 );
 
@@ -283,7 +304,24 @@ function handleConnect() {
 					<ToolIcon v-if="!isIconless" :source="resolvedIcon" :fallback-icon="placeholderIcon" />
 					<span :class="$style.text">
 						<span :class="$style.titleRow">
-							<N8nText :class="$style.title" tag="span" bold>{{ item.title }}</N8nText>
+							<N8nTooltip
+								:disabled="!isTitleTruncated"
+								as-child
+								placement="top-start"
+								:content-class="$style.fullTextTooltip"
+							>
+								<template #content>{{ item.title }}</template>
+								<N8nText
+									ref="titleRef"
+									:class="[$style.title, clampsTitle && $style.titleClamped]"
+									tag="span"
+									bold
+									:data-cut="isTitleTruncated || undefined"
+									:tabindex="isTitleTruncated && !isRowNavigable ? 0 : undefined"
+									data-test-id="tools-connection-row-title"
+									>{{ item.title }}</N8nText
+								>
+							</N8nTooltip>
 							<N8nTooltip
 								v-if="item.verified"
 								:content="i18n.baseText('communityNodeInfo.approved')"
@@ -311,7 +349,7 @@ function handleConnect() {
 							:disabled="!isDescriptionTruncated"
 							as-child
 							placement="top-start"
-							:content-class="$style.descriptionTooltip"
+							:content-class="$style.fullTextTooltip"
 						>
 							<template #content>{{ item.description }}</template>
 							<N8nText
@@ -321,6 +359,7 @@ function handleConnect() {
 								size="small"
 								color="text-light"
 								:data-cut="isDescriptionTruncated || undefined"
+								:tabindex="isDescriptionTruncated && !isRowNavigable ? 0 : undefined"
 								data-test-id="tools-connection-row-description"
 							>
 								{{ item.description }}
@@ -374,6 +413,7 @@ function handleConnect() {
 				as-child
 				:content="addDisabledReason"
 				:disabled="!addDisabledReason"
+				:show-after="0"
 				placement="top"
 			>
 				<N8nButton
@@ -501,6 +541,8 @@ function handleConnect() {
 </template>
 
 <style lang="scss" module>
+@use '@n8n/design-system/css/mixins/utils';
+
 .row {
 	display: flex;
 	align-items: center;
@@ -626,6 +668,11 @@ function handleConnect() {
 	overflow-wrap: anywhere;
 }
 
+.titleClamped {
+	min-width: 0;
+	@include utils.utils-ellipsis;
+}
+
 .verifiedIcon {
 	flex-shrink: 0;
 	vertical-align: middle;
@@ -647,7 +694,7 @@ function handleConnect() {
 	overflow: hidden;
 }
 
-.descriptionTooltip {
+.fullTextTooltip {
 	max-width: calc(var(--spacing--5xl) * 2);
 	white-space: pre-line;
 	overflow-wrap: anywhere;

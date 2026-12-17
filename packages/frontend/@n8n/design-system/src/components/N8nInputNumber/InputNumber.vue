@@ -48,6 +48,7 @@ const props = withDefaults(defineProps<InputNumberProps>(), {
 	step: 1,
 	stepSnapping: false,
 	useGrouping: false,
+	align: 'start',
 });
 
 const isControlsRight = computed(() => props.controls && props.controlsPosition === 'right');
@@ -189,6 +190,7 @@ const sizeClass = computed(() => sizes[props.size ?? 'medium']);
 			{
 				[$style.isDisabled]: props.disabled,
 				[$style.isControlsBoth]: isControlsBoth,
+				[$style.alignEnd]: props.align === 'end',
 			},
 		]"
 	>
@@ -219,6 +221,10 @@ const sizeClass = computed(() => sizes[props.size ?? 'medium']);
 			@paste="onPaste"
 			@blur="emit('blur', $event)"
 		/>
+
+		<span v-if="$slots.suffix" :class="$style.suffix">
+			<slot name="suffix" />
+		</span>
 
 		<NumberFieldIncrement v-if="isControlsBoth" as-child>
 			<slot name="increment" :ui="{ class: [$style.button, $style.buttonIncrement].join(' ') }">
@@ -328,6 +334,11 @@ const sizeClass = computed(() => sizes[props.size ?? 'medium']);
 	padding-inline: var(--spacing--3xs);
 }
 
+.alignEnd .input {
+	text-align: end;
+	font-variant-numeric: tabular-nums;
+}
+
 .prefix {
 	display: flex;
 	align-items: center;
@@ -335,6 +346,13 @@ const sizeClass = computed(() => sizes[props.size ?? 'medium']);
 	padding-left: var(--input--padding);
 	color: var(--color--text--shade-1);
 	opacity: 0.7;
+}
+
+.suffix {
+	display: flex;
+	align-items: center;
+	flex-shrink: 0;
+	padding-right: var(--input--padding);
 }
 
 .button {

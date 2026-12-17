@@ -168,6 +168,7 @@ const addAgentToolAction = z.object({
 const nodeToolInputSchema = mcpServerNodeToolSchema.extend({
 	credentials: z
 		.record(
+			z.string(),
 			z.object({
 				id: z.string().optional(),
 				name: z.string(),

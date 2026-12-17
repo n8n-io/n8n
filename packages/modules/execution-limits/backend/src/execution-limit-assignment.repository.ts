@@ -1,3 +1,4 @@
+import type { ResolvedProjectLimit } from '@n8n/api-types';
 import {
 	BaseRepository,
 	chunkIds,
@@ -15,13 +16,7 @@ import {
 	type ExecutionLimitPolicyScope,
 } from './execution-limit-policy-scope-assignment.entity';
 import { ExecutionLimitPolicy } from './execution-limit-policy.entity';
-import type {
-	ExecutionLimits,
-	LimitPolicyRef,
-	Page,
-	PageRequest,
-	ProjectOfPolicy,
-} from './execution-limits.types';
+import type { ExecutionLimits, Page, PageRequest, ProjectOfPolicy } from './execution-limits.types';
 
 /** A policy with its values. */
 export type PolicyLimitsRow = ExecutionLimits & {
@@ -265,7 +260,10 @@ export class ExecutionLimitAssignmentRepository {
 	}
 
 	/** Reads a shared policy, or scoped limits (project or instance): a `null` name. */
-	async findPolicyRef(policyId: string, ctx: OperationContext): Promise<LimitPolicyRef | null> {
+	async findPolicyRef(
+		policyId: string,
+		ctx: OperationContext,
+	): Promise<ResolvedProjectLimit['policy'] | null> {
 		const row = await this.table.managerFor(ctx).findOne(ExecutionLimitPolicy, {
 			where: { id: policyId },
 			select: { id: true, name: true },

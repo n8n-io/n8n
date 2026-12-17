@@ -22,6 +22,7 @@ import { isValueExpression } from '@/app/utils/nodeTypesUtils';
 import { useNodeHelpers } from '@/app/composables/useNodeHelpers';
 import { useNodeSettingsParameters } from '@/features/ndv/settings/composables/useNodeSettingsParameters';
 import { useResolvedExpression } from '@/app/composables/useResolvedExpression';
+import { useFocusedNode } from '@/app/composables/useFocusedNode';
 import {
 	type CodeExecutionMode,
 	type CodeNodeEditorLanguage,
@@ -33,7 +34,7 @@ import {
 import { useEnvironmentsStore } from '@/features/settings/environments.ee/environments.store';
 import { htmlEditorEventBus } from '@/app/event-bus';
 import { hasFocusOnInput, isFocusableEl } from '@/app/utils/typesUtils';
-import type { INodeUi, TargetNodeParameterContext } from '@/Interface';
+import type { TargetNodeParameterContext } from '@/Interface';
 import { useTelemetry } from '@n8n/composables/useTelemetry';
 import { computedAsync } from '@vueuse/core';
 import { useExecutionData } from '@/features/execution/executions/composables/useExecutionData';
@@ -43,12 +44,8 @@ import ExperimentalNodeDetailsDrawer from '@/features/workflows/canvas/experimen
 import { useExperimentalNdvStore } from '@/features/workflows/canvas/experimental/experimentalNdv.store';
 import { injectNDVStore } from '@/features/ndv/shared/ndv.store';
 import ExperimentalFocusPanelHeader from '@/features/workflows/canvas/experimental/components/ExperimentalFocusPanelHeader.vue';
-import { type ContextMenuAction } from '@/features/shared/contextMenu/composables/useContextMenuItems';
-import {
-	CanvasNodeRenderType,
-	isCanvasGroupNode,
-	type CanvasNodeOrGroup,
-} from '@/features/workflows/canvas/canvas.types';
+import { type CanvasMenuAction } from '@/features/workflows/canvas/composables/useCanvasMenuItems';
+import { type CanvasNodeOrGroup } from '@/features/workflows/canvas/canvas.types';
 import { useCanvasOperations } from '@/app/composables/useCanvasOperations';
 import { useSetupPanelStore } from '@/features/setupPanel/setupPanel.store';
 
@@ -64,7 +61,7 @@ const props = defineProps<{
 const emit = defineEmits<{
 	focus: [];
 	saveKeyboardShortcut: [event: KeyboardEvent];
-	contextMenuAction: [action: ContextMenuAction, nodeIds: string[]];
+	canvasMenuAction: [action: CanvasMenuAction, nodeIds: string[]];
 }>();
 
 // ESLint: false positive
@@ -127,19 +124,7 @@ const isDisplayed = computedAsync(async () => {
 	);
 }, true);
 
-const node = computed<INodeUi | undefined>(() => {
-	if (!experimentalNdvStore.isNdvInFocusPanelEnabled || resolvedParameter.value) {
-		return resolvedParameter.value?.node;
-	}
-
-	const selected = props.selectedNodes[0];
-
-	return selected &&
-		!isCanvasGroupNode(selected) &&
-		selected.data?.render.type === CanvasNodeRenderType.Default
-		? (workflowDocumentStore?.value?.allNodes ?? []).find((n) => n.id === selected.id)
-		: undefined;
-});
+const node = useFocusedNode(() => props.selectedNodes);
 const multipleNodesSelected = computed(() => props.selectedNodes.length > 1);
 
 const isDeprecated = computed(() => !!node.value && nodeTypesStore.isNodeDeprecated(node.value));
@@ -572,7 +557,7 @@ function onRenameNode(value: string) {
 			:node-ids="selectedNodeIds"
 			:is-read-only="isReadOnly"
 			@open-ndv="onOpenNdv"
-			@context-menu-action="(action, nodeIds) => emit('contextMenuAction', action, nodeIds)"
+			@canvas-menu-action="(action, nodeIds) => emit('canvasMenuAction', action, nodeIds)"
 		/>
 		<div v-else :class="[$style.content, $style.emptyContent]">
 			<div :class="$style.focusParameterWrapper">

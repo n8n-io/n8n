@@ -38,14 +38,14 @@ export const serializedDataTableSchema = z
 		columns.forEach((column, index) => {
 			if (reservedColumnNames.has(column.name.toLowerCase())) {
 				ctx.addIssue({
-					code: z.ZodIssueCode.custom,
+					code: 'custom',
 					path: ['columns', index, 'name'],
 					message: `"${column.name}" is a reserved system column name`,
 				});
 			}
 			if (seen.has(column.name)) {
 				ctx.addIssue({
-					code: z.ZodIssueCode.custom,
+					code: 'custom',
 					path: ['columns', index, 'name'],
 					message: `duplicate column name "${column.name}"`,
 				});

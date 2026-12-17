@@ -44,11 +44,18 @@ function getErrorObjectText(value: unknown): string | undefined {
 /**
  * Pull an authentication error from the response data.
  */
-export function getAuthError(body: {
-	error: string;
-	error_description?: string;
-}): Error | undefined {
-	const message: unknown = ERROR_RESPONSES[body.error] ?? body.error_description ?? body.error;
+export function getAuthError(body: unknown): Error | undefined {
+	if (!isRecord(body)) return undefined;
+
+	const knownError =
+		typeof body.error === 'string' && Object.hasOwn(ERROR_RESPONSES, body.error)
+			? ERROR_RESPONSES[body.error]
+			: undefined;
+	const errorDescription =
+		typeof body.error_description === 'string' && body.error_description
+			? body.error_description
+			: undefined;
+	const message: unknown = knownError ?? errorDescription ?? body.error;
 
 	if (!message) return undefined;
 	if (typeof message === 'string') return new AuthError(message, body);

@@ -142,7 +142,7 @@ export function useMcpServerItemsMenu() {
 				if (item.targetId && !item.brokenReason) {
 					const { href } = router.resolve({
 						name: VIEWS.KNOWLEDGE_COLLECTION,
-						params: { projectId: server.projectId, collectionId: item.targetId },
+						params: { collectionProjectId: server.projectId, collectionId: item.targetId },
 					});
 					window.open(href, '_blank', 'noopener,noreferrer');
 				}
