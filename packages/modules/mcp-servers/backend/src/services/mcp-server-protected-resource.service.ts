@@ -32,6 +32,7 @@ export const MCP_SERVERS_SURFACE = 'mcp-servers';
 export const MCP_SERVER_PREVIEW_SEGMENT = 'preview';
 
 const CONNECT_SCOPE: Scope = 'mcpServer:connect';
+export const EDITOR_PREVIEW_SCOPES: Scope[] = [CONNECT_SCOPE, 'mcpServer:update'];
 
 /** Both URLs require connect. By default, the test URL also requires update. */
 function editorsOnly({ server, target }: McpServerServed): boolean {
@@ -121,8 +122,7 @@ export class McpServerProtectedResource implements ProtectedResourceResolver {
 	 */
 	async canConnect(served: McpServerServed, user: ResourcePrincipal): Promise<boolean> {
 		if (await this.blocks.isBlocked(served.server.id, user.id)) return false;
-		const scopes: Scope[] = [CONNECT_SCOPE];
-		if (editorsOnly(served)) scopes.push('mcpServer:update');
+		const scopes: Scope[] = editorsOnly(served) ? EDITOR_PREVIEW_SCOPES : [CONNECT_SCOPE];
 		return await this.projectScope.hasScopes(user, served.server.projectId, scopes);
 	}
 
@@ -205,9 +205,11 @@ export class McpServerProtectedResource implements ProtectedResourceResolver {
 			projectId: server.projectId,
 		});
 		if (!role) return { reason: 'not_member', projectName };
-		const reason: McpServerConnectRefusal = editorsOnly(served)
-			? 'no_preview_access'
-			: 'no_connect_scope';
+		const reason: McpServerConnectRefusal =
+			editorsOnly(served) &&
+			(await this.projectScope.hasScopes(user, server.projectId, [CONNECT_SCOPE]))
+				? 'no_preview_access'
+				: 'no_connect_scope';
 		return { reason, projectName };
 	}
 }

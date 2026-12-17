@@ -3024,6 +3024,7 @@
 	"mcpServers.test": "Test",
 	"mcpServers.connections.previewAccess": "Project members can use the test URL",
 	"mcpServers.connections.previewAccess.description": "The test URL serves the draft. When this is off, only people who can edit the server can use it.",
+	"mcpServers.connections.previewAccess.noPermission": "Only people who can edit the server can change this setting",
 	"mcpServers.connections.previewAccess.error": "Couldn't update access to the test URL. Try again.",
 	"mcpServers.connections.load.error": "Could not load the connections",
 	"mcpServers.connections.load.retry": "Try again",

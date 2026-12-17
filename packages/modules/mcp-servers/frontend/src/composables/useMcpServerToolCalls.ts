@@ -74,17 +74,20 @@ export function useMcpServerToolCalls(
 	/** Counts in-flight loads, including silent polls, so auto-refresh ticks do not overlap. */
 	let activeRequests = 0;
 
-	const activeFilterCount = computed(() => {
+	const popoverFilterCount = computed(() => {
 		const f = filters.value;
 		return [
 			f.toolName !== 'all',
 			f.userId !== 'all',
 			f.status !== 'all',
-			f.target !== 'all',
 			Boolean(f.startDate),
 			Boolean(f.endDate),
 		].filter(Boolean).length;
 	});
+
+	const hasActiveFilters = computed(
+		() => filters.value.target !== 'all' || popoverFilterCount.value > 0,
+	);
 
 	async function load({ silent = false } = {}) {
 		const isLatest = latestFetch.next();
@@ -126,6 +129,10 @@ export function useMcpServerToolCalls(
 		filters.value = { ...next };
 		page.value = 0;
 		void load();
+	}
+
+	function resetPopoverFilters() {
+		setFilters({ ...defaultToolCallFilters(), target: filters.value.target });
 	}
 
 	function resetFilters() {
@@ -182,7 +189,8 @@ export function useMcpServerToolCalls(
 		loading,
 		loadFailed,
 		filters,
-		activeFilterCount,
+		popoverFilterCount,
+		hasActiveFilters,
 		sortBy,
 		sortDirection,
 		page,
@@ -190,6 +198,7 @@ export function useMcpServerToolCalls(
 		autoRefresh,
 		load,
 		setFilters,
+		resetPopoverFilters,
 		resetFilters,
 		setSort,
 		setPage,

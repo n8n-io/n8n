@@ -100,7 +100,7 @@ const connections = useMcpServerConnections(projectId, serverId);
 const canUseTestUrl = computed(
 	() =>
 		permissions.value.canUpdate ||
-		(permissions.value.canConnect && connections.data.value?.previewAccess === 'members'),
+		(permissions.value.canPreviewAsMember && connections.data.value?.previewAccess === 'members'),
 );
 /** The Assistant changes the server, so a project viewer does not get it. Artifact mode is already in the Assistant. */
 const canUseAssistant = computed(
@@ -217,6 +217,7 @@ const menuActions = computed(() => {
 /** Keeps a response only while the route still shows the server that it is for. */
 function applyResponse(response: McpServerResponse) {
 	if (response.id !== serverId.value) return;
+	if (server.value?.slug !== response.slug) void connections.load();
 	latestFetch.invalidate();
 	server.value = response;
 }
@@ -386,7 +387,6 @@ async function onRename(changes: { name?: string; slug?: string; expectedSlug?: 
 				changes.slug ? 'mcpServers.rename.urlSuccess' : 'mcpServers.rename.success',
 			),
 		});
-		if (changes.slug) await connections.load();
 	} catch (error) {
 		if (changes.slug && error instanceof ResponseError && error.httpStatusCode === 409) {
 			const result = await checkMcpServerSlug(

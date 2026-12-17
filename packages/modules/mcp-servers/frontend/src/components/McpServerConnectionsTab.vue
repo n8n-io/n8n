@@ -271,6 +271,11 @@ const removeDescription = computed(() => {
 			:description="i18n.baseText('mcpServers.connections.previewAccess.description')"
 			:enabled="connections.previewAccess === 'members'"
 			:disabled="!permissions.canUpdate || savingAccess || loading"
+			:disabled-reason="
+				permissions.canUpdate
+					? undefined
+					: i18n.baseText('mcpServers.connections.previewAccess.noPermission')
+			"
 			@update:enabled="savePreviewAccess"
 		/>
 		<N8nLoading v-if="!connections && loading" :rows="3" />

@@ -103,6 +103,7 @@ describe('McpServerConnectionsTab', () => {
 		const { emitted } = render({ connections: [], blocks: [] });
 		const toggle = screen.getByRole('switch', { name: 'Project members can use the test URL' });
 		expect(toggle).not.toBeChecked();
+		expect(toggle).not.toHaveAccessibleDescription();
 		await userEvent.click(toggle);
 		expect(api.updateMcpServerSettings).toHaveBeenCalledWith(
 			expect.anything(),
@@ -180,7 +181,11 @@ describe('McpServerConnectionsTab', () => {
 		});
 
 		expect(screen.getByText('Tom Becker')).toBeInTheDocument();
-		expect(screen.getByRole('switch')).toBeDisabled();
+		const toggle = screen.getByRole('switch');
+		expect(toggle).toBeDisabled();
+		expect(toggle).toHaveAccessibleDescription(
+			'Only people who can edit the server can change this setting',
+		);
 		expect(screen.queryByText('Block')).not.toBeInTheDocument();
 		expect(screen.queryByText('Restore access')).not.toBeInTheDocument();
 		expect(screen.queryByText('Remove')).not.toBeInTheDocument();

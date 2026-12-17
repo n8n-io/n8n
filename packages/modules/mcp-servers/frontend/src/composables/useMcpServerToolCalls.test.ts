@@ -77,7 +77,7 @@ describe('useMcpServerToolCalls', () => {
 				offset: 0,
 			}),
 		);
-		expect(logs.activeFilterCount.value).toBe(4);
+		expect(logs.popoverFilterCount.value).toBe(3);
 
 		logs.setPage(1, 25);
 		await flushPromises();
@@ -93,6 +93,6 @@ describe('useMcpServerToolCalls', () => {
 				target: undefined,
 			}),
 		);
-		expect(logs.activeFilterCount.value).toBe(0);
+		expect(logs.hasActiveFilters.value).toBe(false);
 	});
 });

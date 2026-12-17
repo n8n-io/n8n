@@ -313,20 +313,61 @@ describe('PATCH /projects/:projectId/mcp-servers/:serverId/settings', () => {
 			.expect(status);
 	});
 
+	it('keeps only editors on the test URL without changing production connections', async () => {
+		const settings = `${serverPath()}/settings`;
+		await ownerAgent.patch(settings).send({ previewAccess: 'members' }).expect(200);
+		const client = { serverId: server.id, oauthClientId: CURSOR, clientName: 'Cursor' };
+		for (const user of [maya, tom, roleUsers['project:editor'], owner]) {
+			await createMcpServerConnection({ ...client, userId: user.id, target: 'preview' });
+		}
+		await createMcpServerConnection({ ...client, userId: maya.id, target: 'published' });
+
+		await ownerAgent.patch(settings).send({ previewAccess: 'editors' }).expect(200);
+
+		const { body } = await ownerAgent.get(`${serverPath()}/connections`).expect(200);
+		expect(body.data.connections).toHaveLength(3);
+		expect(body.data.connections).toEqual(
+			expect.arrayContaining([
+				expect.objectContaining({ userId: owner.id, target: 'preview' }),
+				expect.objectContaining({ userId: roleUsers['project:editor'].id, target: 'preview' }),
+				expect.objectContaining({ userId: maya.id, target: 'published' }),
+			]),
+		);
+		const list = await ownerAgent.get(`/projects/${project.id}/mcp-servers`).expect(200);
+		expect(list.body.data).toMatchObject([{ id: server.id, connectionCount: 3 }]);
+	});
+
 	it('rejects an unknown access mode', async () => {
 		await ownerAgent.patch(`${serverPath()}/settings`).send({ previewAccess: 'all' }).expect(400);
 	});
 });
 
-describe('POST /projects/:projectId/mcp-servers/:serverId/revert', () => {
-	it('ends test URL tokens when reverting a slug change but keeps production tokens', async () => {
-		await ownerAgent.patch(serverPath()).send({ slug: 'new-draft' }).expect(200);
+describe('Changing the draft URL', () => {
+	it.each(['revert', 'restore'])('ends only test connections and tokens on %s', async (action) => {
+		const original = await ownerAgent.get(serverPath()).expect(200);
+		const saved = await ownerAgent.patch(serverPath()).send({ slug: 'new-draft' }).expect(200);
+		const client = {
+			serverId: server.id,
+			userId: owner.id,
+			oauthClientId: CURSOR,
+			clientName: 'Cursor',
+		};
+		await createMcpServerConnection({ ...client, target: 'preview' });
+		await createMcpServerConnection({ ...client, target: 'published' });
 		await addRefreshToken(owner, resourceUrl(server.slug), 'production');
 		await addRefreshToken(owner, `${resourceUrl('new-draft')}/preview`, 'draft');
 		await addRefreshToken(owner, `${resourceUrl(server.slug)}/preview`, 'old-preview');
 
-		await ownerAgent.post(`${serverPath()}/revert`).expect(200);
+		if (action === 'revert') {
+			await ownerAgent.post(`${serverPath()}/revert`).expect(200);
+		} else {
+			await ownerAgent
+				.post(`${serverPath()}/versions/${original.body.data.draftVersionId}/restore`)
+				.send({ draftVersionId: saved.body.data.draftVersionId })
+				.expect(200);
+		}
 
+		expect(await connectionRows()).toMatchObject([{ ...client, target: 'published' }]);
 		expect(await refreshTokens()).toEqual(['production']);
 	});
 });

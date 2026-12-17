@@ -800,18 +800,28 @@ describe('McpServerView', () => {
 			expect(within(modal).queryByTestId('mcp-client-setup')).not.toBeInTheDocument();
 		});
 
-		it('shows only the production URL in the Connect modal to a viewer by default', async () => {
-			const user = userEvent.setup();
-			await renderPage(VIEWER);
+		it.each([
+			{ scenario: 'by default', previewAccess: 'editors', readOnly: false },
+			{ scenario: 'on a read-only branch', previewAccess: 'members', readOnly: true },
+		])(
+			'shows only the production URL in the Connect modal to a viewer $scenario',
+			async ({ previewAccess, readOnly }) => {
+				api.listMcpServerConnections.mockResolvedValue({
+					previewAccess,
+					connections: [],
+					blocks: [],
+				});
+				await renderPage(VIEWER, readOnly);
 
-			await user.click(screen.getByTestId('mcp-server-connect-button'));
-			const modal = await screen.findByTestId('mcp-server-connect-modal');
+				await userEvent.click(screen.getByTestId('mcp-server-connect-button'));
+				const modal = await screen.findByTestId('mcp-server-connect-modal');
 
-			expect(within(modal).queryByTestId('mcp-server-url-target')).not.toBeInTheDocument();
-			expect(
-				within(within(modal).getByTestId('mcp-client-setup-steps')).getAllByRole('textbox')[0],
-			).toHaveValue('http://localhost:5678/mcp-servers/sales-tools');
-		});
+				expect(within(modal).queryByRole('radio', { name: 'Test URL' })).not.toBeInTheDocument();
+				expect(
+					within(within(modal).getByTestId('mcp-client-setup-steps')).getAllByRole('textbox')[0],
+				).toHaveValue('http://localhost:5678/mcp-servers/sales-tools');
+			},
+		);
 
 		it('copies the production URL with the published slug while the draft has a new slug', async () => {
 			api.getMcpServer.mockResolvedValue({ ...server, slug: 'revenue-tools' });
@@ -1732,9 +1742,20 @@ describe('McpServerView', () => {
 		});
 
 		it('confirms the restore of an older version and refreshes the server and tools', async () => {
-			const restored = { ...server, name: 'Previous name', draftVersionId: 'new-draft' };
+			const restored = {
+				...server,
+				name: 'Previous name',
+				slug: 'previous',
+				draftVersionId: 'new-draft',
+			};
+			api.listMcpServerConnections.mockResolvedValueOnce({
+				previewAccess: 'editors',
+				connections: [{ userId: 'editor', oauthClientId: 'cursor', target: 'preview' }],
+				blocks: [],
+			});
 			api.restoreMcpServerVersion.mockResolvedValue(restored);
 			await renderPage();
+			expect(await screen.findByText('Access 1')).toBeInTheDocument();
 			await openHistory();
 			const panel = within(await screen.findByRole('complementary', { name: 'Version history' }));
 			const [current, live] = await panel.findAllByRole('listitem');
@@ -1753,6 +1774,7 @@ describe('McpServerView', () => {
 				{ draftVersionId: server.draftVersionId },
 			);
 			expect(await screen.findByRole('heading', { name: 'Previous name' })).toBeVisible();
+			expect(await screen.findByText('Access 0')).toBeInTheDocument();
 			expect(screen.getByTestId('mcp-server-contents')).toHaveAttribute('data-refresh-key', '1');
 			expect(screen.queryByText('Current draft')).not.toBeInTheDocument();
 		});

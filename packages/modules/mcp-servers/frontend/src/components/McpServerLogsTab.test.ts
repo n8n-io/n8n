@@ -291,27 +291,31 @@ describe('McpServerLogsTab', () => {
 		expect(startedButton.closest('th')).toHaveAttribute('aria-sort', 'ascending');
 	});
 
-	it('renders Reset filters in the filter popover as a keyboard-focusable button', async () => {
+	it('excludes Version from the popover count and reset', async () => {
 		api.listMcpServerToolCalls.mockResolvedValue(makeResponse([makeCall()]));
 
 		renderComponent({ props: { server } });
 		await screen.findByTestId('mcp-server-logs-table');
 
+		const published = screen.getByRole('radio', { name: 'Published' });
+		await userEvent.click(published);
+		expect(screen.queryByTestId('mcp-server-logs-filter-badge')).not.toBeInTheDocument();
+
 		await userEvent.click(screen.getByTestId('mcp-server-logs-filter-trigger'));
 		const startInput = await screen.findByTestId('mcp-server-logs-filter-start-date');
 		await fireEvent.update(startInput, '2026-11-25T10:00');
+		expect(screen.getByTestId('mcp-server-logs-filter-badge')).toHaveTextContent('1');
 
 		const resetButton = await screen.findByTestId('mcp-server-logs-filter-reset');
 		expect(resetButton.tagName).toBe('BUTTON');
 
 		await userEvent.click(resetButton);
-		await waitFor(() =>
-			expect(api.listMcpServerToolCalls).toHaveBeenLastCalledWith(
-				expect.anything(),
-				server.projectId,
-				server.id,
-				expect.objectContaining({ startedAfter: undefined }),
-			),
+		expect(published).toBeChecked();
+		expect(api.listMcpServerToolCalls).toHaveBeenLastCalledWith(
+			expect.anything(),
+			server.projectId,
+			server.id,
+			expect.objectContaining({ target: 'published', startedAfter: undefined }),
 		);
 	});
 

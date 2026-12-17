@@ -15,7 +15,8 @@ import {
 	linkUserToProject,
 	testDb,
 } from '@n8n/backend-test-utils';
-import { AgentToolPort } from '@n8n/backend-module-mcp-servers';
+import { ProtectedResourceRegistry } from '@n8n/backend-services/auth';
+import { AgentToolPort, OAuthClientNamePort } from '@n8n/backend-module-mcp-servers';
 import {
 	clearMcpServerTables,
 	createMcpServer,
@@ -27,6 +28,7 @@ import {
 import type { Project, User } from '@n8n/db';
 import { Container } from '@n8n/di';
 import { LocalAuthorizationServer } from '@n8n/inbound-auth';
+import type { AssignableProjectRole } from '@n8n/permissions';
 import { DataSource } from '@n8n/typeorm';
 import type { INode, IRun } from 'n8n-workflow';
 import type { AddressInfo } from 'node:net';
@@ -309,6 +311,17 @@ describe('Test URL of a custom MCP server', () => {
 		expect(response.headers['www-authenticate']).toMatch(/insufficient_scope/);
 	});
 
+	it('explains whether a member needs connect permission or access to the test URL', async () => {
+		const role = await createCustomRoleWithScopeSlugs(['mcpServer:read']);
+		const reader = await createMember();
+		await linkUserToProject(reader, project, role.slug as AssignableProjectRole);
+		const resource = await Container.get(ProtectedResourceRegistry).getByResourceUrl(testUrl());
+		if (!resource) throw new Error('The server has no test URL');
+
+		expect(await resource.describeRefusal?.(viewer)).toMatchObject({ reason: 'no_preview_access' });
+		expect(await resource.describeRefusal?.(reader)).toMatchObject({ reason: 'no_connect_scope' });
+	});
+
 	it('refuses a global update grant without the connect scope and without a project role', async () => {
 		const manageRole = await createCustomRoleWithScopeSlugs(['mcpServer:update'], {
 			roleType: 'global',
@@ -341,6 +354,23 @@ describe('Test URL of a custom MCP server', () => {
 		await client.close();
 		const after = await agent.get(path).expect(200);
 		expect(after.body.data.draftVersionId).toBe(before.body.data.draftVersionId);
+	});
+
+	it('does not add a viewer when access changes during the first test request', async () => {
+		const path = `/projects/${project.id}/mcp-servers/${serverId}`;
+		const agent = testServer.authAgentFor(editor);
+		await agent.patch(`${path}/settings`).send({ previewAccess: 'members' }).expect(200);
+		// The client name lookup runs after admission and before the first connection write.
+		vi.spyOn(Container.get(OAuthClientNamePort), 'getName').mockImplementationOnce(async () => {
+			await agent.patch(`${path}/settings`).send({ previewAccess: 'editors' }).expect(200);
+			return 'Claude Code';
+		});
+
+		const response = await listToolsRequest(testUrl(), await tokenFor(viewer, testUrl()));
+
+		expect(response.statusCode).toBe(200);
+		const { body } = await agent.get(`${path}/connections`).expect(200);
+		expect(body.data).toMatchObject({ previewAccess: 'editors', connections: [] });
 	});
 
 	it('shows both connections for the same client and blocks both URLs at once', async () => {

@@ -261,11 +261,11 @@ defineExpose({ reload: () => logs.load() });
 				/>
 				<McpServerLogsFilter
 					:model-value="logs.filters.value"
-					:active-count="logs.activeFilterCount.value"
+					:active-count="logs.popoverFilterCount.value"
 					:tools="filterTools"
 					:callers="filterCallers"
 					@update:model-value="logs.setFilters"
-					@reset="logs.resetFilters"
+					@reset="logs.resetPopoverFilters"
 				/>
 			</div>
 		</div>
@@ -280,7 +280,7 @@ defineExpose({ reload: () => logs.load() });
 			@click:button="logs.load()"
 		/>
 		<N8nEmptyState
-			v-else-if="logs.data.value && total === 0 && logs.activeFilterCount.value === 0"
+			v-else-if="logs.data.value && total === 0 && !logs.hasActiveFilters.value"
 			:icon="{ type: 'icon', value: 'scroll-text' }"
 			:heading="i18n.baseText('mcpServers.logs.empty.heading')"
 			:description="i18n.baseText('mcpServers.logs.empty.description')"
