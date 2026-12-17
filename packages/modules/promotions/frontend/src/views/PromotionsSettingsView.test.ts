@@ -502,6 +502,21 @@ describe('PromotionsSettingsView', () => {
 
 		expect(environmentsSettings.setProtected).toHaveBeenCalledWith(false);
 		expect(toggle).not.toBeChecked();
+		expect(showMessage).toHaveBeenCalledWith({
+			title: 'Instance protection turned off',
+			message: 'Users can edit workflows and agents again.',
+			type: 'success',
+		});
+
+		await userEvent.click(toggle);
+
+		expect(environmentsSettings.setProtected).toHaveBeenLastCalledWith(true);
+		expect(toggle).toBeChecked();
+		expect(showMessage).toHaveBeenLastCalledWith({
+			title: 'Instance protected',
+			message: 'No one can edit workflows or agents on this instance.',
+			type: 'success',
+		});
 	});
 
 	it('keeps the protection state when saving fails', async () => {
@@ -516,6 +531,7 @@ describe('PromotionsSettingsView', () => {
 
 		expect(environmentsSettings.setProtected).toHaveBeenCalled();
 		expect(toggle).toBeChecked();
+		expect(showMessage).not.toHaveBeenCalled();
 	});
 
 	describe('project environments setting', () => {

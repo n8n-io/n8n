@@ -4,7 +4,7 @@ import { fileURLToPath } from 'node:url';
 
 import { editLines, lineIndex, repoRoot, ScaffoldError, writeTemplates } from './scaffold.mjs';
 
-const TEMPLATE_DIR = fileURLToPath(new URL('templates/frontend', import.meta.url));
+export const FRONTEND_TEMPLATE_DIR = fileURLToPath(new URL('templates/frontend', import.meta.url));
 
 /** The four files each registration edits. `root` makes them addressable in a test fixture. */
 export const registrationFiles = (root) => {
@@ -38,7 +38,7 @@ const bindingSource = (manifest, binding) => {
 };
 
 /** template file, then the path in the new package. */
-const files = (name) => [
+export const frontendFiles = (name) => [
 	['package.json.template', 'package.json'],
 	['tsconfig.json.template', 'tsconfig.json'],
 	['tsconfig.vite.json.template', 'tsconfig.vite.json'],
@@ -91,7 +91,7 @@ export const createFrontend = ({ name, packageDir, substitutions, root = repoRoo
 		);
 	}
 
-	writeTemplates(TEMPLATE_DIR, packageDir, files(name), substitutions);
+	writeTemplates(FRONTEND_TEMPLATE_DIR, packageDir, frontendFiles(name), substitutions);
 
 	const edits = [];
 	const record = (path, note) => edits.push({ path, note });
