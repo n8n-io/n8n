@@ -163,13 +163,14 @@ describe('useGatewayActionsOffer', () => {
 			await flushPromises();
 
 			expect(offer.value).toBeNull();
+			expect(fetchMcpRegistryCatalog).not.toHaveBeenCalled();
+			expect(getAgent).not.toHaveBeenCalled();
 			expect(adoptionNudges.trackExposure).toHaveBeenCalledWith('assistant_offer');
 		});
 
-		it('tracks no exposure when no offer applies', async () => {
-			getAgent.mockResolvedValue(agent({ instructions: 'Add each form entry to a sheet' }));
-			const { requestText } = setup();
-			requestText.value = 'Build a form helper';
+		it('tracks no exposure without Gateway credits', async () => {
+			aiGateway.balance = 0;
+			setup();
 			await flushPromises();
 
 			expect(adoptionNudges.trackExposure).not.toHaveBeenCalled();
@@ -292,13 +293,13 @@ describe('useGatewayActionsOffer', () => {
 		expect(offer.value).toBeNull();
 	});
 
-	it('does not count the previous Agent while loading a new one', async () => {
+	it('clears the previous offer while loading a new Agent', async () => {
 		const { isStreaming, offer, artifactTurns } = setup();
 		await flushPromises();
 		expect(offer.value).not.toBeNull();
 		isStreaming.value = true;
 		await flushPromises();
-		adoptionNudges.trackExposure.mockClear();
+
 		getAgent.mockResolvedValue(
 			agent({
 				instructions: 'Summarize the news',
@@ -310,9 +311,9 @@ describe('useGatewayActionsOffer', () => {
 			turn('assistant', 'agent-reply', [agentChange('agent-change-2', 'agent-2')]),
 		];
 		isStreaming.value = false;
+		expect(offer.value).toBeNull();
 		await flushPromises();
 		expect(offer.value).toBeNull();
-		expect(adoptionNudges.trackExposure).not.toHaveBeenCalled();
 	});
 
 	it('keeps the offer of a newer Agent when the load of an older one fails later', async () => {
@@ -358,20 +359,24 @@ describe('useGatewayActionsOffer', () => {
 			expect(offer.value?.chips.map(({ slug }) => slug)).toEqual([searchTheWeb.slug]);
 		});
 
-		// Most answers name no task: they must not cost a wallet or Agent request.
-		// That reply is about the workflow, so an earlier Agent of the thread is not the target.
-		it('offers nothing when the reply changed a workflow', async () => {
-			getAgent.mockResolvedValue(agent({ instructions: 'Answer support questions' }));
-			const { offer, artifactTurns, requestText } = setup();
+		it.each([
+			workflowBuild,
+			{ ...workflowBuild, result: undefined, error: 'Stopped' },
+			{ ...workflowBuild, result: { success: false } },
+			{ ...workflowBuild, toolName: 'agent_builder_select_agent', result: { agentId: 'agent-2' } },
+		])('does not reuse the previous Agent after $toolName ($result)', async (call) => {
+			const { offer, artifactTurns, isStreaming } = setup({ isStreaming: true });
 			artifactTurns.value = [
 				...agentReply,
 				turn('user', 'question'),
-				turn('assistant', 'build-reply', [workflowBuild]),
+				turn('assistant', 'reply', [call]),
 			];
-			requestText.value = 'Build a workflow that gets the news';
+			isStreaming.value = false;
 			await flushPromises();
 
 			expect(offer.value).toBeNull();
+			expect(getAgent).not.toHaveBeenCalled();
+			expect(adoptionNudges.trackExposure).not.toHaveBeenCalled();
 		});
 
 		it('loads nothing more when the question names no task', async () => {

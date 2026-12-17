@@ -128,6 +128,7 @@ describe('useBlankAgentGatewayActions', () => {
 		await flushPromises();
 
 		expect(chips.value).toEqual([]);
+		expect(fetchMcpRegistryCatalog).not.toHaveBeenCalled();
 		expect(adoptionNudges.trackExposure).toHaveBeenCalledWith('blank_agent');
 	});
 

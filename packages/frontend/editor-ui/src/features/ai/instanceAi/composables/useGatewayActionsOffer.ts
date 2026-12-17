@@ -8,11 +8,6 @@ import { useGatewayCreditsAdoptionNudgesStore } from '@/experiments/gatewayCredi
 import { getAgent } from '@/features/agents/composables/useAgentApi';
 import type { ArtifactTurn } from '@/features/ai/instanceAi/artifactTurns';
 import {
-	getLatestBuildResult,
-	getLatestWorkflowSetupResult,
-	getLatestWorkflowUpdateResult,
-} from '@/features/ai/instanceAi/canvasPreview.utils';
-import {
 	agentChangeOf,
 	agentToOfferNodes,
 	getGatewayActionsOffer,
@@ -39,8 +34,13 @@ type OfferTarget = { id: string; projectId: string; key: string };
 
 /** The Agent that the turns built or changed last. */
 function latestTargetIn(turns: readonly ArtifactTurn[]): OfferTarget | null {
+	// Only a text-only reply can refer back to a previous build. Stop at the last
+	// reply with tool calls, even if a workflow failed or the user selected another Agent.
+	let sawToolCall = false;
 	for (let i = turns.length - 1; i >= 0; i--) {
-		const { toolCalls } = turns[i];
+		const { role, toolCalls } = turns[i];
+		if (role === 'user' && sawToolCall) return null;
+		if (toolCalls.length > 0) sawToolCall = true;
 		for (let j = toolCalls.length - 1; j >= 0; j--) {
 			const agent = agentChangeOf(toolCalls[j]);
 			if (agent)
@@ -48,14 +48,6 @@ function latestTargetIn(turns: readonly ArtifactTurn[]): OfferTarget | null {
 		}
 	}
 	return null;
-}
-
-function changedWorkflow(turns: readonly ArtifactTurn[]): boolean {
-	return (
-		getLatestBuildResult(turns) !== undefined ||
-		getLatestWorkflowUpdateResult(turns) !== undefined ||
-		getLatestWorkflowSetupResult(turns) !== undefined
-	);
 }
 
 function hasFailedAgentCall(turns: readonly ArtifactTurn[]): boolean {
@@ -92,12 +84,9 @@ export function useGatewayActionsOffer(options: UseGatewayActionsOfferOptions) {
 		return turns.slice(turns.findLastIndex((turn) => turn.role === 'user') + 1);
 	});
 	const replyTarget = computed(() => latestTargetIn(replyTurns.value));
-	// Under a reply that only answers, the offer is for the Agent the thread built last.
-	// A reply that changed a workflow is about that workflow, not about an earlier Agent.
 	const target = computed(() => {
-		if (replyTarget.value) return replyTarget.value;
-		if (replyTurns.value.length === 0 || changedWorkflow(replyTurns.value)) return null;
-		return latestTargetIn(toValue(options.artifactTurns));
+		if (replyTurns.value.length === 0) return null;
+		return replyTarget.value ?? latestTargetIn(toValue(options.artifactTurns));
 	});
 	// An Agent build has no run of its own, so it counts unless a test call of the
 	// Agent in the reply failed.
@@ -132,14 +121,14 @@ export function useGatewayActionsOffer(options: UseGatewayActionsOfferOptions) {
 			// Do not count an exposure for the next build using the previous build's nodes.
 			builtNodes.value = undefined;
 			const current = target.value;
-			if (!candidate || !current) return;
+			if (!candidate || !current || !adoptionNudgesStore.shouldShowNudges) return;
 			await loadActions();
 			if (current.key !== target.value?.key || !isCandidate.value) return;
-			// An answer offers only for a question that names a task, so most answers load nothing more.
+			// Skip the Agent request when the question names no task.
 			if (!replyTarget.value && matchGatewayActions(actions.value, requestText).length === 0) {
 				return;
 			}
-			await Promise.all([aiGatewayStore.fetchWallet(), loadBuiltNodes(current)]);
+			await loadBuiltNodes(current);
 		},
 		{ immediate: true },
 	);
@@ -162,9 +151,16 @@ export function useGatewayActionsOffer(options: UseGatewayActionsOfferOptions) {
 		return offer;
 	});
 
-	// Counts the control group too, which gets no offer.
+	// Count eligible replies in both groups before matching against the variant-only catalog.
 	watch(
-		() => applicableOffer.value !== null,
+		isCandidate,
+		(candidate) => {
+			if (candidate) void aiGatewayStore.fetchWallet();
+		},
+		{ immediate: true },
+	);
+	watch(
+		() => isCandidate.value && (aiGatewayStore.balance ?? 0) > 0,
 		(applies) => {
 			if (applies) adoptionNudgesStore.trackExposure('assistant_offer');
 		},

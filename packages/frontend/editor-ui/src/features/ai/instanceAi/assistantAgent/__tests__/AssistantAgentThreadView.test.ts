@@ -676,8 +676,9 @@ vi.mock('../../composables/useGatewayActionsOffer', async () => {
 });
 vi.mock('../../components/InstanceAiGatewayActionsOffer.vue', () => ({
 	default: defineComponent({
+		props: { showMoreTools: Boolean },
 		emits: ['addAll', 'dismiss', 'moreTools'],
-		setup(_props, { emit }) {
+		setup(props, { emit }) {
 			return () =>
 				h('div', { 'data-test-id': 'gateway-actions-offer-stub' }, [
 					h('button', { 'data-test-id': 'gateway-actions-add-all', onClick: () => emit('addAll') }),
@@ -685,20 +686,22 @@ vi.mock('../../components/InstanceAiGatewayActionsOffer.vue', () => ({
 						'data-test-id': 'gateway-actions-dismiss',
 						onClick: () => emit('dismiss'),
 					}),
-					h('button', {
-						'data-test-id': 'gateway-actions-more-tools',
-						onClick: () => emit('moreTools'),
-					}),
+					props.showMoreTools &&
+						h('button', {
+							'data-test-id': 'gateway-actions-more-tools',
+							onClick: () => emit('moreTools'),
+						}),
 				]);
 		},
 	}),
 }));
+const mentionsAvailable = vi.hoisted(() => vi.fn(() => true));
 vi.mock(
 	'@/features/ai/assistant-at-mentions/composables/useAssistantMentionAvailability',
 	async () => {
 		const { computed } = await import('vue');
 		return {
-			useAssistantMentionAvailability: () => ({ isAvailable: computed(() => true) }),
+			useAssistantMentionAvailability: () => ({ isAvailable: computed(mentionsAvailable) }),
 		};
 	},
 );
@@ -4067,6 +4070,17 @@ describe('AssistantAgentThreadView', () => {
 				chips: [readWebPage],
 			};
 			expect(await findByTestId('gateway-actions-offer-stub')).toBeInTheDocument();
+		});
+
+		it('hides More tools while the @ menu is unavailable', async () => {
+			mentionsAvailable.mockReturnValueOnce(false);
+			gatewayActionsOffer.current = { targetId: 'agent-1', chips: [readWebPage] };
+			const { findByTestId, queryByTestId } = renderView({
+				props: { threadId: 'thread-1', projectId: 'project-1' },
+			});
+
+			expect(await findByTestId('gateway-actions-add-all')).toBeInTheDocument();
+			expect(queryByTestId('gateway-actions-more-tools')).not.toBeInTheDocument();
 		});
 
 		it('opens the @ menu for more tools', async () => {
