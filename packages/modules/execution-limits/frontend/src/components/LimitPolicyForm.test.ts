@@ -117,13 +117,13 @@ describe('LimitPolicyForm', () => {
 	);
 
 	it.each([
-		['0', '0'],
-		['1.5', '1.5'],
-		['-', ''],
-		['3000000000', '3,000,000,000'],
+		['0', '0', 'Enter a whole number of 1 or more'],
+		['1.5', '1.5', 'Enter a whole number of 1 or more'],
+		['-', '', 'Enter a whole number of 1 or more'],
+		['3000000000', '3,000,000,000', 'Enter 2,147,483,647 or less'],
 	])(
 		'keeps a typed hard limit of %s, shows an error and does not save it',
-		async (typed, shown) => {
+		async (typed, shown, error) => {
 			const { getByRole, submit } = render();
 			const hardLimit = getByRole('spinbutton', { name: 'Hard limit' });
 
@@ -133,7 +133,7 @@ describe('LimitPolicyForm', () => {
 
 			expect(hardLimit).toHaveValue(shown);
 			expect(hardLimit).toHaveAttribute('aria-invalid', 'true');
-			expect(hardLimit).toHaveAccessibleDescription('Enter a whole number from 1 to 2,147,483,647');
+			expect(hardLimit).toHaveAccessibleDescription(error);
 
 			await userEvent.click(getByRole('button', { name: 'Save limits' }));
 			expect(submit).not.toHaveBeenCalled();
