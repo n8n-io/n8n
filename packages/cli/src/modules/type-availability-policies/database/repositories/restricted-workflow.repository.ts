@@ -1,6 +1,7 @@
 import {
 	BaseRepository,
 	CredentialsEntity,
+	type CredentialDependencyInfo,
 	SharedWorkflow,
 	TransactionRunner,
 	WorkflowDependency,
@@ -13,6 +14,8 @@ import { DataSource, type SelectQueryBuilder } from '@n8n/typeorm';
 
 import { restrictedTypeMatch, type RestrictedTypes } from './restricted-type-match';
 import { runningVersionRows } from './running-version-rows';
+
+const DISABLED_KEY = 'disabled' satisfies keyof CredentialDependencyInfo;
 
 class WorkflowDependencyTable extends BaseRepository<WorkflowDependency> {
 	constructor(dataSource: DataSource, transactionRunner: TransactionRunner) {
@@ -90,8 +93,9 @@ export class RestrictedWorkflowRepository {
 	}
 
 	/**
-	 * The workflows whose running version uses a credential id with no credential. A delete
-	 * removes the credential row, but not the index rows of the workflows that use it.
+	 * The workflows whose running version uses a credential id with no credential, on a node
+	 * that is not disabled. A delete removes the credential row, but not the index rows of the
+	 * workflows that use it. A run skips a disabled node, so its credential does not stop the run.
 	 */
 	missingCredentialWorkflowIdsQuery(ctx: OperationContext): WorkflowIdsQuery {
 		const subQuery = this.runningDependencies(ctx, 'missingCredential', 'credentialId')
@@ -101,7 +105,8 @@ export class RestrictedWorkflowRepository {
 				'missingCredentialEntity',
 				'missingCredentialEntity.id = missingCredential.dependencyKey',
 			)
-			.andWhere('missingCredentialEntity.id IS NULL');
+			.andWhere('missingCredentialEntity.id IS NULL')
+			.andWhere(this.onEnabledNode('missingCredential', ctx));
 
 		return { query: subQuery.getQuery(), parameters: subQuery.getParameters() };
 	}
@@ -154,6 +159,14 @@ export class RestrictedWorkflowRepository {
 			.andWhere(condition, parameters);
 
 		return { query: subQuery.getQuery(), parameters: subQuery.getParameters() };
+	}
+
+	/** Keeps the rows that the index did not flag as rows of a disabled node. */
+	private onEnabledNode(alias: string, ctx: OperationContext): string {
+		// The space before `->>` lets TypeORM quote the column name.
+		return this.isPostgres(ctx)
+			? `${alias}.dependencyInfo ->> '${DISABLED_KEY}' IS NULL`
+			: `json_extract(${alias}.dependencyInfo, '$.${DISABLED_KEY}') IS NULL`;
 	}
 
 	private isPostgres(ctx: OperationContext): boolean {

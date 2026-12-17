@@ -470,6 +470,46 @@ describe('WorkflowIndexService', () => {
 			);
 		});
 
+		it('flags the credential rows of a disabled node only', async () => {
+			mockWorkflowDependencyRepository.updateDependenciesForWorkflow.mockResolvedValue(true);
+
+			const workflow = createWorkflow([
+				createNode({
+					id: 'node-1',
+					type: 'n8n-nodes-base.httpRequest',
+					disabled: true,
+					credentials: { httpAuth: { id: 'cred-1', name: 'Basic Auth' } },
+				}),
+				createNode({
+					id: 'node-2',
+					type: 'n8n-nodes-base.httpRequest',
+					disabled: false,
+					credentials: { httpAuth: { id: 'cred-2', name: 'Basic Auth' } },
+				}),
+			]);
+
+			await service.updateIndexForDraft(workflow);
+
+			expect(mockWorkflowDependencyRepository.updateDependenciesForWorkflow).toHaveBeenCalledWith(
+				'workflow-123',
+				expect.objectContaining({
+					dependencies: expect.arrayContaining([
+						expect.objectContaining({
+							dependencyType: 'credentialId',
+							dependencyKey: 'cred-1',
+							dependencyInfo: { nodeId: 'node-1', nodeVersion: 1, disabled: true },
+						}),
+						expect.objectContaining({
+							dependencyType: 'credentialId',
+							dependencyKey: 'cred-2',
+							dependencyInfo: { nodeId: 'node-2', nodeVersion: 1 },
+						}),
+					]),
+				}),
+				{},
+			);
+		});
+
 		it('should skip credentials with null or empty id', async () => {
 			mockWorkflowDependencyRepository.updateDependenciesForWorkflow.mockResolvedValue(true);
 

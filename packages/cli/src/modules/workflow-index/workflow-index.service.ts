@@ -1,7 +1,7 @@
 import { Logger } from '@n8n/backend-common';
 import { EventService } from '@n8n/backend-services';
 import { WorkflowsConfig } from '@n8n/config';
-import type { IWorkflowDb } from '@n8n/db';
+import type { CredentialDependencyInfo, IWorkflowDb } from '@n8n/db';
 import { WorkflowDependencies, WorkflowDependencyRepository, WorkflowRepository } from '@n8n/db';
 import { Service } from '@n8n/di';
 import { ErrorReporter, SpanStatus, Tracing } from 'n8n-core';
@@ -310,10 +310,16 @@ export class WorkflowIndexService {
 			if (!id) {
 				continue;
 			}
+			// Only the node's own `disabled` counts, as in the check before a run. An enabled
+			// sub-node of a disabled node keeps a row without the flag.
 			dependencyUpdates.add({
 				dependencyType: 'credentialId',
 				dependencyKey: id,
-				dependencyInfo: { nodeId: node.id, nodeVersion: node.typeVersion },
+				dependencyInfo: {
+					nodeId: node.id,
+					nodeVersion: node.typeVersion,
+					...(node.disabled === true && { disabled: true }),
+				} satisfies CredentialDependencyInfo,
 			});
 		}
 	}
