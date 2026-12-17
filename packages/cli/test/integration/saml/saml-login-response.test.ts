@@ -1,4 +1,5 @@
 import type { SamlPreferences } from '@n8n/api-types';
+import { createTeamProject, getProjectRoleForUser } from '@n8n/backend-test-utils';
 import { PersonRepository, SettingsRepository } from '@n8n/db';
 import { Container } from '@n8n/di';
 import { randomBytes } from 'crypto';
@@ -37,6 +38,7 @@ type LoginResponseFields = {
 	destination: string;
 	recipient: string;
 	email: string;
+	projectRole?: string;
 	/** Set only on the outer Response element, not in the assertion */
 	outerInResponseTo?: string;
 };
@@ -100,6 +102,7 @@ function buildLoginResponseXml(id: string, fields: LoginResponseFields, issuer: 
 		attribute(`${claims}/firstname`, 'Saml'),
 		attribute(`${claims}/lastname`, 'User'),
 		attribute(`${claims}/upn`, fields.email),
+		fields.projectRole ? attribute('n8n_projects', fields.projectRole) : '',
 		'</saml:AttributeStatement>',
 		'</saml:Assertion>',
 		'</samlp:Response>',
@@ -213,6 +216,28 @@ describe('POST /sso/saml/acs with a signed login response', () => {
 		expect(response.status).toBe(302);
 		expect(hasAuthCookie(response)).toBe(true);
 		await expect(Container.get(PersonRepository).findByEmail(email)).resolves.not.toBeNull();
+	});
+
+	// IAM-2134: The IdP omits the attribute when it removes the last project role.
+	test('removes the last project membership when the next login omits n8n_projects', async ({
+		onTestFinished,
+	}) => {
+		const provisioning = Container.get(ProvisioningService);
+		const config = await provisioning.getConfig();
+		config.scopesProvisionProjectRoles = true;
+		onTestFinished(async () => await provisioning.init());
+
+		const { id, email } = await createMember();
+		const project = await createTeamProject();
+		await postLoginResponse(
+			await createLoginResponse({ email, projectRole: `${project.id}:editor` }),
+		);
+		expect(await getProjectRoleForUser(project.id, id)).toBe('project:editor');
+
+		const response = await postLoginResponse(await createLoginResponse({ email }));
+
+		expect(hasAuthCookie(response)).toBe(true);
+		expect(await getProjectRoleForUser(project.id, id)).toBeUndefined();
 	});
 
 	test('rejects a response for another service provider', async () => {
