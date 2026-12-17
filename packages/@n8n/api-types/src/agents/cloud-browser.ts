@@ -68,7 +68,7 @@ export const cloudBrowserSavedLoginApprovalSchema = z.object({
 		/** The registrable domain of the login, for example "github.com". */
 		domain: z.string(),
 		/** When the user saved the login. */
-		savedAt: z.string().datetime(),
+		savedAt: z.iso.datetime(),
 	}),
 });
 
