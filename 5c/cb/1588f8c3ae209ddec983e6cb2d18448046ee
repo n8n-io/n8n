@@ -1,0 +1,22 @@
+packages/cli/src/controllers/e2e.controller.ts
+  h_a348dde7c02e89 2,49-50,219,247,600-615
+packages/cli/src/modules/instance-ai/__tests__/instance-ai-test.controller.test.ts
+  h_a348dde7c02e89 18,174-176,178,192-201,203-205
+packages/cli/src/modules/instance-ai/instance-ai-test.controller.ts
+  h_a348dde7c02e89 2,6,51,53,55-62,73,75-76
+packages/quality/testing/playwright/pages/InstanceAiPage.ts
+  h_a348dde7c02e89 221-230
+packages/quality/testing/playwright/tests/e2e/instance-ai/instance-ai-confirmations.spec.ts
+  h_a348dde7c02e89 122
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "5ccb1588f8c3ae209ddec983e6cb2d18448046ee",
+  "prompts": {},
+  "humans": {
+    "h_a348dde7c02e89": {
+      "author": "r00gm <raul00gm@gmail.com>"
+    }
+  }
+}

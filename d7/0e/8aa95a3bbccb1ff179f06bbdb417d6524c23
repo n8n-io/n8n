@@ -1,0 +1,24 @@
+packages/frontend/editor-ui/src/features/agents/__tests__/AgentSessionListItem.spec.ts
+  h_23d60aac2fe72e 30,78,84-86,92-101
+packages/frontend/editor-ui/src/features/agents/__tests__/AgentSessionTimelinePanel.spec.ts
+  h_23d60aac2fe72e 862,875,884,899,920
+packages/frontend/editor-ui/src/features/agents/__tests__/SessionTimelinePill.test.ts
+  h_23d60aac2fe72e 56-67
+packages/frontend/editor-ui/src/features/agents/components/AgentSessionListItem.vue
+  h_23d60aac2fe72e 65-67,258,310-327,450-461
+packages/frontend/editor-ui/src/features/agents/components/AgentSessionTimelinePanel.vue
+  h_23d60aac2fe72e 56
+packages/frontend/editor-ui/src/features/agents/views/AgentSessionsListView.vue
+  h_23d60aac2fe72e 440-441,446,507
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "d70e8aa95a3bbccb1ff179f06bbdb417d6524c23",
+  "prompts": {},
+  "humans": {
+    "h_23d60aac2fe72e": {
+      "author": "Michael Drury <michael.drury@n8n.io>"
+    }
+  }
+}

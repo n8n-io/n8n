@@ -1,0 +1,19 @@
+packages/@n8n/engine/src/runtime/__tests__/local-lifecycle-event-publisher.integration.test.ts
+  s_9802cac1c0181e::t_1105958eae7fab 1-265
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.5.2",
+  "base_commit_sha": "cd8e1a131ee7b157574bb542c1c018eeb0fc810d",
+  "prompts": {},
+  "sessions": {
+    "s_9802cac1c0181e": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "f8a46a67-8814-4e0a-9264-ac39b732aae7",
+        "model": "claude-fable-5-2"
+      },
+      "human_author": "Lorent Lempereur <lorent.lempereur@n8n.io>"
+    }
+  }
+}

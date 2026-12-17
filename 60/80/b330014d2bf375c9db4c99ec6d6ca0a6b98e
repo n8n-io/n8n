@@ -1,0 +1,20 @@
+packages/@n8n/instance-ai/src/stream/__tests__/map-chunk.test.ts
+  h_a348dde7c02e89 977
+packages/@n8n/instance-ai/src/stream/map-chunk.ts
+  h_a348dde7c02e89 155-156,161
+packages/frontend/@n8n/i18n/src/locales/en.json
+  h_a348dde7c02e89 10027
+packages/frontend/editor-ui/src/features/ai/instanceAi/__tests__/InstanceAiMessage.test.ts
+  h_a348dde7c02e89 351,359,371
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "6080b330014d2bf375c9db4c99ec6d6ca0a6b98e",
+  "prompts": {},
+  "humans": {
+    "h_a348dde7c02e89": {
+      "author": "r00gm <raul00gm@gmail.com>"
+    }
+  }
+}
