@@ -61,7 +61,7 @@ function estimateInputTokens(request: Record<string, unknown>, countTokens: Toke
 function streamedText(choice: unknown): string {
 	const { delta, text } = asRecord(choice);
 	// Compatible servers name streamed reasoning `reasoning_content` (DeepSeek) or `reasoning`
-	// (OpenRouter, vLLM, Ollama).
+	// (OpenRouter, vLLM, Ollama). Some vLLM versions send the same text in both, so only one counts.
 	const {
 		content,
 		refusal,
@@ -70,9 +70,8 @@ function streamedText(choice: unknown): string {
 		tool_calls: toolCalls,
 		function_call: functionCall,
 	} = asRecord(delta);
-	const parts = [content, refusal, reasoningContent, reasoning, text].map(
-		(part) => asString(part) ?? '',
-	);
+	const streamedReasoning = asString(reasoningContent) ?? asString(reasoning);
+	const parts = [content, refusal, streamedReasoning, text].map((part) => asString(part) ?? '');
 	return parts.join('') + textOfToolCalls(toolCalls) + textOfFunctionCall(functionCall);
 }
 

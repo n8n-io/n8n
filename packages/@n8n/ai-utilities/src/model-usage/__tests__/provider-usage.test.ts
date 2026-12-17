@@ -827,6 +827,18 @@ describe('createUsageReader', () => {
 			).toMatchObject({ outputTokens: 2 + 1 });
 		});
 
+		it('counts reasoning once when a server streams it in both reasoning fields', () => {
+			// Some vLLM versions sent both names during the rename.
+			const both = sse(
+				chunk({ reasoning_content: 'think hard', reasoning: 'think hard' }),
+				chunk({ content: 'Hi' }),
+			);
+
+			expect(
+				readInChunks(both, 1_000_000, { requestBody: request, countTokens: words }),
+			).toMatchObject({ outputTokens: 2 + 1 });
+		});
+
 		it('counts each prompt of a batch on its own, also nested token IDs', () => {
 			const completion = sse({ id: 'cmpl-2', object: 'text_completion', choices: [{ text: '' }] });
 			const read = (prompt: unknown) =>
