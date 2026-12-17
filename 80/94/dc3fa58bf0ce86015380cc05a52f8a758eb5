@@ -1,0 +1,28 @@
+packages/frontend/@n8n/i18n/src/locales/en.json
+  s_bc8c702bc683f3::t_4d60140f681655 9281
+packages/frontend/@n8n/rest-api-client/src/api/projects.ts
+  s_bc8c702bc683f3::t_f4643163fa8700 19-20
+packages/frontend/editor-ui/src/features/collaboration/projects/views/ProjectSettings.vue
+  s_bc8c702bc683f3::t_f4643163fa8700 4-6,74,140-160,176-177,180-193,218-219,226-230,662,668-672,674-675,813-814
+  s_bc8c702bc683f3::t_d37e26947f84db 794-798,802-808
+  s_bc8c702bc683f3::t_89fac004dff301 799-801
+packages/frontend/editor-ui/src/features/collaboration/projects/views/ProjectSettings.test.ts
+  s_bc8c702bc683f3::t_dd9978fcde5335 41-46,111,143,1847-2010
+  s_bc8c702bc683f3::t_6de0113171c743 2011
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "8094dc3fa58bf0ce86015380cc05a52f8a758eb5",
+  "prompts": {},
+  "sessions": {
+    "s_bc8c702bc683f3": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "a087ce62-0d73-438b-beff-a537416206c9",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Yuliia Pominchuk <yuliia.pominchuk@n8n.io>"
+    }
+  }
+}
