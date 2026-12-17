@@ -618,6 +618,16 @@ export class WorkflowExecutionService {
 			Reflect.deleteProperty(payload, 'runData');
 		}
 
+		// With redaction rules on manual runs, the editor holds `[redacted]` instead of the
+		// real values and would replay them as node input.
+		// ponytail: drop the run data, so every "Execute step" is a full run.
+		// Upgrade path: load the real run data of the previous execution on the server.
+		const { redactionRules, redactionRulesManual } = workflowData.settings ?? {};
+		if (redactionRulesManual === true && redactionRules?.length) {
+			Reflect.deleteProperty(payload, 'runData');
+			Reflect.deleteProperty(payload, 'dirtyNodeNames');
+		}
+
 		let data: IWorkflowExecutionDataProcess | undefined;
 
 		// Case 1: Partial execution to a destination node, and we have enough runData to start the execution.

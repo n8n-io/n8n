@@ -367,6 +367,10 @@ function hookFunctionsPush(
 	// resume rebuilds the hooks and restarts the counter at 0.
 	let nodeEventSequence = 0;
 
+	// Values that workflow redaction rules marked in the nodes pushed so far. Each push
+	// sees one node, so later nodes need them to hide copies of these values.
+	const knownValues = new Set<string>();
+
 	hooks.addHandler('nodeExecuteBefore', function (nodeName, data) {
 		const { executionId } = this;
 		// Push data to session which started workflow before each
@@ -443,6 +447,7 @@ function hookFunctionsPush(
 			const result = await redactionProxy.processExecution(dummy, {
 				user,
 				keepOriginal: true,
+				knownValues,
 			});
 			if (result !== dummy) {
 				dataToSend = result.data.resultData.runData[nodeName][0];
@@ -504,6 +509,7 @@ function hookFunctionsPush(
 				const result = await redactionProxy.processExecution(dummy, {
 					user,
 					keepOriginal: true,
+					knownValues,
 				});
 				runDataToStringify =
 					result !== dummy ? result.data.resultData.runData : data.resultData.runData;

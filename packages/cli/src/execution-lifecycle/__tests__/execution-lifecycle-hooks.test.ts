@@ -1221,6 +1221,7 @@ describe('Execution Lifecycle Hooks', () => {
 				expect(redactionProxy.processExecution).toHaveBeenCalledWith(expect.anything(), {
 					user: pushOwner,
 					keepOriginal: true,
+					knownValues: expect.any(Set),
 				});
 				expect(push.send).toHaveBeenCalledWith(
 					expect.objectContaining({ type: 'nodeExecuteAfterData' }),
