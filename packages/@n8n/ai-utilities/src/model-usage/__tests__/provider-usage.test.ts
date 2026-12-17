@@ -471,6 +471,25 @@ describe('parseProviderUsage', () => {
 				outputTokens: 1300,
 			});
 		});
+
+		it('reads the usage of a completed event over 1 MB whose keys follow the response', () => {
+			// The key order of servers built on the openai-python types.
+			const body = sse({
+				type: 'response.completed',
+				response: {
+					id: 'resp_big',
+					object: 'response',
+					output: [{ type: 'image_generation_call', result: image }],
+					usage: { input_tokens: 10, output_tokens: 1300 },
+					metadata: {},
+				},
+				sequence_number: 42,
+			});
+
+			const expected = { provider: 'openai', providerResponseId: 'resp_big', outputTokens: 1300 };
+			expect(parseProviderUsage(body)).toMatchObject(expected);
+			expect(readInChunks(body, 4096)).toMatchObject(expected);
+		});
 	});
 
 	it('reads bytes given as a Uint8Array or an ArrayBuffer', () => {

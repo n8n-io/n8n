@@ -29,6 +29,39 @@ function endOfString(text: string, at: number) {
 	return -1;
 }
 
+/** Where the JSON object or list that starts at `at` closes, or -1 when the text ends first. */
+function endOfContainer(text: string, at: number) {
+	let depth = 0;
+	for (let index = at; index < text.length; index++) {
+		const char = text[index];
+		if (char === '"') {
+			index = endOfString(text, index);
+			if (index === -1) return -1;
+		} else if (char === '{' || char === '[') {
+			depth++;
+		} else if (char === '}' || char === ']') {
+			depth--;
+			if (depth === 0) return index;
+		}
+	}
+	return -1;
+}
+
+/**
+ * The usage object alone, without the keys after it. The keys after it can close objects that
+ * start before the kept text and then go on, as in `…},"sequence_number":42}`.
+ */
+function usageValueOf(end: string, keyAt: number, key: string) {
+	let at = keyAt + key.length;
+	while (WHITESPACE.has(end[at])) at++;
+	if (end[at] !== ':') return undefined;
+	at++;
+	while (WHITESPACE.has(end[at])) at++;
+	if (end[at] !== '{') return undefined;
+	const close = endOfContainer(end, at);
+	return close === -1 ? undefined : parseRecord(`{${key}:${end.slice(at, close + 1)}}`);
+}
+
 /**
  * The first string value of each identity key of the response, in the start of the text. Only the
  * keys of the response itself count: a nested key, such as the type of an output item or a key of
@@ -81,6 +114,7 @@ function identityOf(start: string) {
 /**
  * The usage object and the keys after it, read from the end of the text as an object of their
  * own. A usage object one or more levels deep leaves closing brackets after it, which are dropped.
+ * When the keys after it still do not parse, the usage object is read alone.
  */
 function usageObjectOf(end: string) {
 	for (const key of USAGE_KEYS) {
@@ -95,6 +129,8 @@ function usageObjectOf(end: string) {
 				if (!/[}\]]$/.test(text)) break;
 				text = text.slice(0, -1).trimEnd();
 			}
+			const usage = usageValueOf(end, at, key);
+			if (usage) return usage;
 		}
 	}
 	return undefined;
