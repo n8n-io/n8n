@@ -1227,7 +1227,14 @@ describe('open suspension', () => {
 	afterEach(() => vi.useRealTimers());
 
 	/** A job of a system agent, or of a project agent, whose run waits on one call with this payload. */
-	function waitFor(suspendPayload: unknown, { systemAgent = true } = {}) {
+	function waitFor(
+		suspendPayload: unknown,
+		{
+			systemAgent = true,
+			toolName = 'browser_click',
+			input = {},
+		}: { systemAgent?: boolean; toolName?: string; input?: unknown } = {},
+	) {
 		const context = setup();
 		context.systemAgents.has.calledWith('agent-1').mockReturnValue(systemAgent);
 		vi.spyOn(context.service, 'getCheckpoint').mockResolvedValue({
@@ -1237,7 +1244,14 @@ describe('open suspension', () => {
 			expiresAt,
 			checkpoint: {
 				pendingToolCalls: {
-					call: { suspended: true, runId: 'child-run', toolCallId: 'call', suspendPayload },
+					call: {
+						suspended: true,
+						runId: 'child-run',
+						toolCallId: 'call',
+						toolName,
+						input,
+						suspendPayload,
+					},
 				},
 				messageList: { messages: [] },
 			},
@@ -1322,6 +1336,75 @@ describe('open suspension', () => {
 			{ status: 'suspended', timeoutAt: job.timeoutAt },
 			{},
 		);
+	});
+
+	it.each([
+		[
+			'fails a job that waits for a user action of an ended tool',
+			'suspended',
+			userActionPayload,
+			'browser_click',
+			true,
+		],
+		[
+			'fails a stopped job that waited for a user action of an ended tool',
+			'paused',
+			userActionPayload,
+			'browser_click',
+			true,
+		],
+		[
+			'keeps a job that waits for a user action of another tool',
+			'suspended',
+			userActionPayload,
+			'send_email',
+			false,
+		],
+		[
+			'keeps a job that waits for an approval',
+			'suspended',
+			approvalPayload,
+			'browser_click',
+			false,
+		],
+		// A tool from the tool catalog suspends under `call_tool`, with its own name in the input.
+		[
+			'fails a job that waits for a user action of an ended tool from the tool catalog',
+			'suspended',
+			userActionPayload,
+			'call_tool',
+			true,
+			{ tool: 'browser_request_user_action', arguments: { reason: 'Sign in' } },
+		],
+		[
+			'keeps a job that waits for a user action of another tool from the tool catalog',
+			'suspended',
+			userActionPayload,
+			'call_tool',
+			false,
+			{ tool: 'send_email', arguments: {} },
+		],
+	] as const)('%s', async (_, status, payload, toolName, fails, input: unknown = {}) => {
+		const { service, jobRepository } = waitFor(payload, { toolName, input });
+		const job = makeJob({ status, timeoutAt: new Date(1000) });
+		jobRepository.findWaitingSubAgentJobs.mockResolvedValue([job]);
+		jobRepository.findById.mockResolvedValue(job);
+
+		await service.failUserActionsOfEndedTools(
+			(name) => name.startsWith('browser_'),
+			'The browser closed.',
+		);
+
+		if (fails) {
+			expect(jobRepository.settleIfActive).toHaveBeenCalledWith(
+				'job-1',
+				{ status: 'failed', error: 'The browser closed.' },
+				{ status, timeoutAt: job.timeoutAt },
+				{},
+			);
+		} else {
+			expect(jobRepository.settleIfActive).not.toHaveBeenCalled();
+		}
 	});
 
 	it.each([
