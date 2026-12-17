@@ -1,4 +1,5 @@
 import type { BuiltTool, StreamChunk } from '@n8n/agents';
+import { OperationalError } from '@n8n/errors';
 
 import { buildApprovalArgs, ExecutionRecorder, type TimelineEvent } from '../execution-recorder';
 import { buildToolRegistry } from '../tool-registry';
@@ -407,6 +408,41 @@ describe('ExecutionRecorder', () => {
 			expect(recorder.getMessageRecord().error).toBe(
 				'Switch to using your own credential to continue.',
 			);
+		});
+
+		it('saves the message of the workflow wrapper, not the provider body under it', () => {
+			const recorder = new ExecutionRecorder();
+			const responseBody = JSON.stringify({
+				error: { message: 'Invalid schema for response_format' },
+			});
+			const providerError = Object.assign(new Error('Bad Request'), { responseBody });
+
+			recorder.record({
+				type: 'error',
+				error: new OperationalError("Couldn't get structured output matching the schema", {
+					cause: providerError,
+				}),
+			});
+
+			expect(recorder.getMessageRecord().error).toBe(
+				"Couldn't get structured output matching the schema",
+			);
+		});
+
+		it('saves the error message when the provider body message is not text', () => {
+			const recorder = new ExecutionRecorder();
+			const responseBody = JSON.stringify({
+				statusCode: 400,
+				message: ['field x invalid'],
+				error: 'Bad Request',
+			});
+
+			recorder.record({
+				type: 'error',
+				error: Object.assign(new Error('Bad Request'), { responseBody }),
+			});
+
+			expect(recorder.getMessageRecord().error).toBe('Bad Request');
 		});
 
 		it('captures text → tool call → text in order', () => {

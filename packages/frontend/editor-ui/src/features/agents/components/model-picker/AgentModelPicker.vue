@@ -457,6 +457,8 @@ const credentialFlow = ref<{
 	returnStep: 'list' | null;
 	/** The provider list is the picker's first page, so it has no Back. */
 	root?: boolean;
+	/** The user chose the provider in the credential step, so Back returns to that choice. */
+	chosenHere?: boolean;
 } | null>(null);
 const credentialProvider = computed(() => credentialFlow.value?.provider);
 
@@ -514,7 +516,7 @@ function chooseFirstProvider() {
 function chooseCredentialProvider(provider: string | undefined) {
 	if (credentialFlow.value && provider && isAgentModelProvider(provider)) {
 		// A new object, so a credential wait that ends later sees that the flow changed.
-		credentialFlow.value = { ...credentialFlow.value, provider };
+		credentialFlow.value = { ...credentialFlow.value, provider, chosenHere: true };
 	}
 }
 
@@ -529,8 +531,8 @@ function goBack() {
 	const flow = credentialFlow.value;
 	if (step.value !== 'credential' || !flow) return;
 	// A provider that the user chose in this step goes back to the choice.
-	if (flow.provider && flow.returnStep) {
-		credentialFlow.value = { ...flow, provider: undefined };
+	if (flow.provider && flow.chosenHere) {
+		credentialFlow.value = { ...flow, provider: undefined, chosenHere: false };
 		void focusProviderSearch();
 		return;
 	}
