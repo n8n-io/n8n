@@ -1,5 +1,5 @@
 import { findCustomModelDefaults, hasCustomModelDefaults } from '@n8n/api-types';
-import { z } from 'zod';
+import { z } from 'zod/v3';
 
 // The known-model map is in `@n8n/api-types`, because the editor reads it too.
 export { hasCustomModelDefaults };

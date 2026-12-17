@@ -6,6 +6,7 @@ import type {
 	KnowledgeCollectionFileDto,
 	KnowledgeCollectionFileListResponse,
 	KnowledgeCollectionListResponse,
+	KnowledgeCollectionTransferPreviewDto,
 	KnowledgeFileContentDto,
 	UpdateKnowledgeCollectionDto,
 } from '@n8n/api-types';
@@ -75,6 +76,34 @@ export async function deleteCollection(
 	);
 }
 
+export async function getCollectionTransferPreview(
+	context: IRestApiContext,
+	projectId: string,
+	collectionId: string,
+	destinationProjectId: string,
+): Promise<KnowledgeCollectionTransferPreviewDto> {
+	return await makeRestApiRequest<KnowledgeCollectionTransferPreviewDto>(
+		context,
+		'GET',
+		`/projects/${projectId}/knowledge/collections/${collectionId}/transfer-preview`,
+		{ destinationProjectId },
+	);
+}
+
+export async function transferCollection(
+	context: IRestApiContext,
+	projectId: string,
+	collectionId: string,
+	destinationProjectId: string,
+): Promise<KnowledgeCollectionDto> {
+	return await makeRestApiRequest<KnowledgeCollectionDto>(
+		context,
+		'PUT',
+		`/projects/${projectId}/knowledge/collections/${collectionId}/transfer`,
+		{ destinationProjectId },
+	);
+}
+
 export async function getCollection(
 	context: IRestApiContext,
 	projectId: string,
@@ -114,6 +143,25 @@ export async function uploadCollectionFiles(
 		context,
 		'POST',
 		`/projects/${projectId}/knowledge/collections/${collectionId}/files`,
+		formData,
+	);
+}
+
+/** The new file gets a new id. */
+export async function replaceCollectionFile(
+	context: IRestApiContext,
+	projectId: string,
+	collectionId: string,
+	fileId: string,
+	file: File,
+): Promise<KnowledgeCollectionFileDto> {
+	const formData = new FormData();
+	formData.append('files', file);
+
+	return await makeRestApiRequest<KnowledgeCollectionFileDto>(
+		context,
+		'PUT',
+		`/projects/${projectId}/knowledge/collections/${collectionId}/files/${fileId}`,
 		formData,
 	);
 }

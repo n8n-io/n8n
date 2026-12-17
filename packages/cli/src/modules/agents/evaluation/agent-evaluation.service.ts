@@ -4,7 +4,7 @@ import {
 	type InstanceAiEvalAgentPinnedClock,
 	type InstanceAiEvalAgentRunOptions,
 } from '@n8n/api-types';
-import { Service } from '@n8n/di';
+import { Container, Service } from '@n8n/di';
 import { ExecutionsConfig } from '@n8n/config';
 import { TransactionRunner, type User } from '@n8n/db';
 import { UserError } from '@n8n/errors';
@@ -13,7 +13,10 @@ import { CredentialsService } from '@/credentials/credentials.service';
 import { userHasScopes } from '@/permissions.ee/check-access';
 
 import { AgentChatAttachmentService } from '../agent-chat-attachment.service';
-import { AgentRuntimeReconstructionService } from '../agent-runtime-reconstruction.service';
+import {
+	AgentRuntimeReconstructionService,
+	type ReconstructedAgentRuntime,
+} from '../agent-runtime-reconstruction.service';
 import {
 	encodeAgentSandboxHostMetadata,
 	hashAgentSandboxPrincipal,
@@ -21,7 +24,9 @@ import {
 import { AgentSkillRefsService } from '../agent-skill-refs.service';
 import { AgentsSettingsService } from '../agents-settings.service';
 import { AgentBackgroundJobService } from '../background/agent-background-job.service';
+import { budgetChargeOptions, withBudgetGuardrail } from '../budget-guardrail';
 import { AgentExecutionLogStore } from '../execution-log/agent-execution-log-store';
+import { formatWakeMessage } from '../background/background-job-messages';
 import { Agent, type ProjectAgent } from '../entities/agent.entity';
 import { sanitizeToolName } from '../json-config/agent-config-composition';
 import { fromAgentDocument, toAgentDocument } from '../json-config/agent-document';
@@ -29,15 +34,39 @@ import type { AgentSkillRefs } from '../json-config/agent-document';
 import { AgentBackgroundJobRepository } from '../repositories/agent-background-job.repository';
 import { AgentExecutionThreadRepository } from '../repositories/agent-execution-thread.repository';
 import { AgentRepository } from '../repositories/agent.repository';
+import { withToolGuardrails } from '../tool-guardrails';
 import { environmentTimeZone } from '../tools/environment-tool';
 import { createAgentCredentialProvider } from '../utils/agent-credential-provider';
 import type {
+	AgentEvaluationBackgroundJobs,
 	AgentRuntimeInstrumentation,
 	AgentEvaluationPreparationResult,
+	AgentEvaluationRuntime,
 	AgentEvaluationSkippedFeature,
 } from './agent-evaluation.contracts';
 import { EvalAgentMemoryReader, type StoredMemory } from './agent-evaluation-memory-reader';
 import { pruneConfigForEval, summarizeTools } from './evaluation-config';
+
+/** Production attaches these on the turn. Eval generate options do not carry them. */
+function evalRunOptions(runtime: ReconstructedAgentRuntime): AgentEvaluationRuntime['runOptions'] {
+	return (options, scope) => {
+		const budgetInput = {
+			budget: runtime.budget,
+			sessionId: scope.sessionId,
+			agentId: scope.agentId,
+			...(runtime.modelCredentialGatewayManaged ? { modelCredentialGatewayManaged: true } : {}),
+		};
+		return withToolGuardrails(withBudgetGuardrail(options, budgetInput), {
+			toolGuardrails: runtime.toolGuardrails,
+			toolRegistry: runtime.toolRegistry,
+			guardrailModel: runtime.guardrailModel,
+			guardrailModelId: runtime.guardrailModelId,
+			budget: budgetChargeOptions(budgetInput),
+			guardrailWorkflowContext: runtime.guardrailWorkflowContext,
+			guardrailApproval: runtime.guardrailApproval,
+		});
+	};
+}
 
 type EvalThreadDeletionRefs = Extract<
 	Awaited<ReturnType<AgentExecutionThreadRepository['deleteSession']>>,
@@ -166,6 +195,36 @@ export class AgentEvaluationService {
 		if (refs.length > 0) await this.executionLogs.delete(refs);
 	}
 
+	/**
+	 * The background jobs of an eval thread. Production wakes cannot run for an
+	 * eval thread, so the eval harness waits on this state and runs the wake
+	 * turns itself on its instrumented runtime.
+	 */
+	async evalBackgroundJobs(threadId: string): Promise<AgentEvaluationBackgroundJobs> {
+		// Settles orphaned rows first, so a lost run does not look like a running job.
+		const jobs = await this.backgroundJobs.listForThread(threadId);
+		const unreceived = (
+			await this.backgroundJobRepository.findWakeableUnconsumed(threadId, {})
+		).filter((job) => job.status !== 'suspended');
+		return {
+			running: jobs.filter((job) => job.status === 'running').length,
+			awaitingApproval: jobs.filter((job) => job.status === 'suspended').length,
+			unreceived: unreceived.map(({ id, title, status }) => ({ id, title, status })),
+			...(unreceived.length > 0 ? { wakeMessage: formatWakeMessage(unreceived) } : {}),
+		};
+	}
+
+	/** Run an eval wake turn as an active wake of the thread, so it gets no duplicate cues. */
+	async runEvalWake<T>(threadId: string, run: () => Promise<T>): Promise<T> {
+		const { AgentWakeService } = await import('../background/agent-wake.service.js');
+		return await Container.get(AgentWakeService).runAsActiveWake(threadId, run);
+	}
+
+	/** Mark background results as received after an eval wake turn delivered them. */
+	async consumeEvalBackgroundResults(threadId: string, jobIds: string[]): Promise<void> {
+		await this.backgroundJobs.markMailConsumed(threadId, jobIds);
+	}
+
 	private async collectThreadLineage(
 		rootThreadId: string,
 		rootAgentId: string,
@@ -292,7 +351,7 @@ export class AgentEvaluationService {
 			abortSignal,
 		);
 		return await raceWithAbort(async () => {
-			const { agent } = await this.reconstruction.reconstructFromAgentEntity(
+			const runtime = await this.reconstruction.reconstructFromAgentEntity(
 				{ ...snapshot, skills },
 				createAgentCredentialProvider(this.credentials, projectId, user, snapshot.agent.id),
 				'test',
@@ -303,9 +362,9 @@ export class AgentEvaluationService {
 				hashAgentSandboxPrincipal({ type: 'n8n-user', userId: user.id }),
 				{ abortSignal, previewChat },
 			);
-			if (abortSignal?.aborted) await agent.close();
+			if (abortSignal?.aborted) await runtime.agent.close();
 			throwIfAborted(abortSignal);
-			return agent;
+			return { agent: runtime.agent, runOptions: evalRunOptions(runtime) };
 		}, abortSignal);
 	}
 

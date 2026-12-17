@@ -45,7 +45,7 @@ export const wrappedComponentBans = [
 		library: 'reka-ui',
 		prefixes: ['Combobox'],
 		allowedFolders: ['v2/components/Combobox'],
-		replacement: 'N8nCombobox2',
+		replacement: 'N8nCombobox',
 	},
 	{
 		library: 'reka-ui',

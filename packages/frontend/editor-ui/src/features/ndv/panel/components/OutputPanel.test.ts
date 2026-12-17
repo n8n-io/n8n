@@ -4,9 +4,10 @@ import {
 	createTestWorkflow,
 	createTestWorkflowExecutionResponse,
 	defaultNodeDescriptions,
+	mockNodeTypeDescription,
 } from '@/__tests__/mocks';
 import { createComponentRenderer } from '@/__tests__/render';
-import { SET_NODE_TYPE } from '@/app/constants';
+import { AGENT_NODE_TYPE, SET_NODE_TYPE } from '@/app/constants';
 import { WorkflowDocumentStoreKey, WorkflowIdKey } from '@/app/constants/injectionKeys';
 import { useNodeTypesStore } from '@/app/stores/nodeTypes.store';
 import {
@@ -17,7 +18,9 @@ import { useWorkflowExecutionStateStore } from '@/app/stores/workflowExecutionSt
 import { useNDVStore } from '@/features/ndv/shared/ndv.store';
 import { useI18n } from '@n8n/i18n';
 import { createTestingPinia } from '@pinia/testing';
-import { createRunExecutionData } from 'n8n-workflow';
+import { waitFor, within } from '@testing-library/vue';
+import { flushPromises } from '@vue/test-utils';
+import { createRunExecutionData, NodeConnectionTypes, NodeOperationError } from 'n8n-workflow';
 import { computed, shallowRef } from 'vue';
 import OutputPanel from './OutputPanel.vue';
 
@@ -161,5 +164,214 @@ describe('OutputPanel read-only actions (GOV-117)', () => {
 		const { getByTestId } = renderOutputPanel(false, true);
 
 		expect(getByTestId('ndv-unpin-data')).toBeInTheDocument();
+	});
+});
+
+describe('OutputPanel AI logs tab on error', () => {
+	const MEMORY_NODE_NAME = 'Postgres Chat Memory';
+	const MEMORY_NODE_TYPE = '@n8n/n8n-nodes-langchain.memoryPostgresChat';
+
+	afterEach(async () => {
+		await flushPromises();
+		await vi.dynamicImportSettled();
+	});
+
+	function createAgentWorkflowFixture() {
+		const agentNode = createTestNode({ name: 'AI Agent', type: AGENT_NODE_TYPE });
+		const memoryNode = createTestNode({ name: MEMORY_NODE_NAME, type: MEMORY_NODE_TYPE });
+		const workflow = createTestWorkflow({
+			nodes: [agentNode, memoryNode],
+			connections: {
+				[MEMORY_NODE_NAME]: {
+					[NodeConnectionTypes.AiMemory]: [
+						[{ node: agentNode.name, type: NodeConnectionTypes.AiMemory, index: 0 }],
+					],
+				},
+			},
+		});
+
+		const erroredExecution = createTestWorkflowExecutionResponse({
+			workflowData: workflow,
+			status: 'error',
+			data: createRunExecutionData({
+				resultData: {
+					lastNodeExecuted: agentNode.name,
+					runData: {
+						[agentNode.name]: [
+							createTestTaskData({
+								executionIndex: 0,
+								executionStatus: 'error',
+								error: new NodeOperationError(memoryNode, `Error in sub-node ${MEMORY_NODE_NAME}`, {
+									description: 'The service refused the connection - perhaps it is offline',
+									functionality: 'configuration-node',
+								}),
+							}),
+						],
+						[MEMORY_NODE_NAME]: [
+							createTestTaskData({
+								executionIndex: 1,
+								executionStatus: 'error',
+								source: [{ previousNode: agentNode.name, previousNodeRun: 0 }],
+								error: new NodeOperationError(
+									memoryNode,
+									'The service refused the connection - perhaps it is offline',
+								),
+								data: {
+									[NodeConnectionTypes.AiMemory]: [[]],
+								},
+							}),
+						],
+					},
+				},
+			}),
+		});
+
+		const successfulExecution = createTestWorkflowExecutionResponse({
+			workflowData: workflow,
+			status: 'success',
+			data: createRunExecutionData({
+				resultData: {
+					lastNodeExecuted: agentNode.name,
+					runData: {
+						[agentNode.name]: [
+							createTestTaskData({
+								executionIndex: 0,
+								executionStatus: 'success',
+								data: { main: [[{ json: { output: 'Hello' } }]] },
+							}),
+						],
+						[MEMORY_NODE_NAME]: [
+							createTestTaskData({
+								executionIndex: 1,
+								executionStatus: 'success',
+								source: [{ previousNode: agentNode.name, previousNodeRun: 0 }],
+								data: { [NodeConnectionTypes.AiMemory]: [[{ json: { messages: [] } }]] },
+							}),
+						],
+					},
+				},
+			}),
+		});
+
+		return { agentNode, memoryNode, workflow, erroredExecution, successfulExecution };
+	}
+
+	function renderAgentOutputPanel(initialState: 'none' | 'error' | 'success') {
+		const pinia = createTestingPinia({ stubActions: false });
+		const fixture = createAgentWorkflowFixture();
+		const documentId = createWorkflowDocumentId(fixture.workflow.id);
+		const documentStore = useWorkflowDocumentStore(documentId);
+		documentStore.hydrate(fixture.workflow);
+
+		useNodeTypesStore().setNodeTypes([
+			...defaultNodeDescriptions,
+			mockNodeTypeDescription({ name: AGENT_NODE_TYPE, version: 1 }),
+			mockNodeTypeDescription({ name: MEMORY_NODE_TYPE, version: 1 }),
+		]);
+		useNDVStore(documentId).setActiveNodeName(fixture.agentNode.name, 'other');
+
+		const executionStateStore = useWorkflowExecutionStateStore(documentId);
+		const initialExecution =
+			initialState === 'error'
+				? fixture.erroredExecution
+				: initialState === 'success'
+					? fixture.successfulExecution
+					: null;
+		executionStateStore.setWorkflowExecutionData(initialExecution);
+
+		const rendered = createComponentRenderer(OutputPanel, {
+			pinia,
+			props: { runIndex: 0, pushRef: 'pushRef', displayMode: 'schema' },
+			global: {
+				provide: {
+					[WorkflowIdKey as symbol]: computed(() => fixture.workflow.id),
+					[WorkflowDocumentStoreKey as symbol]: shallowRef(documentStore),
+				},
+			},
+		})();
+
+		return { ...rendered, executionStateStore, fixture };
+	}
+
+	it('opens the logs tab by default and displays the sub-node error when mounted with an errored AI node', async () => {
+		const { getByTestId, findByRole } = renderAgentOutputPanel('error');
+
+		await waitFor(() => {
+			const toggle = getByTestId('ai-output-mode-select');
+			const radios = within(toggle).getAllByRole('radio');
+			expect(radios).toHaveLength(2);
+			expect(radios[0]).toHaveAttribute('aria-checked', 'false');
+			expect(radios[1]).toHaveAttribute('aria-checked', 'true');
+		});
+		expect(getByTestId('ndv-output-panel')).toHaveAttribute('data-output-type', 'logs');
+
+		const errorMessages = within(getByTestId('ndv-output-panel')).getAllByTestId(
+			'node-error-message',
+		);
+		expect(errorMessages[0]).toHaveTextContent('Error in sub-node');
+		expect(errorMessages[0]).toHaveTextContent(MEMORY_NODE_NAME);
+
+		const logTree = await findByRole('tree');
+		expect(within(logTree).getByText('AI Agent')).toBeInTheDocument();
+		expect(within(logTree).getByText(MEMORY_NODE_NAME)).toBeInTheDocument();
+	});
+
+	it('opens the regular tab by default when mounted with a successful AI node run', () => {
+		const { getByTestId, queryByRole, queryByTestId } = renderAgentOutputPanel('success');
+
+		const toggle = getByTestId('ai-output-mode-select');
+		const radios = within(toggle).getAllByRole('radio');
+		expect(radios).toHaveLength(2);
+		expect(radios[0]).toHaveAttribute('aria-checked', 'true');
+		expect(radios[1]).toHaveAttribute('aria-checked', 'false');
+		expect(getByTestId('ndv-output-panel')).toHaveAttribute('data-output-type', 'regular');
+		expect(queryByTestId('node-error-message')).not.toBeInTheDocument();
+		expect(queryByRole('tree')).not.toBeInTheDocument();
+	});
+
+	it('switches to the logs tab when an error occurs while the output panel is already open', async () => {
+		const { getByTestId, queryByTestId, findByRole, executionStateStore, fixture } =
+			renderAgentOutputPanel('none');
+
+		expect(queryByTestId('ai-output-mode-select')).not.toBeInTheDocument();
+		expect(getByTestId('ndv-output-panel')).toHaveAttribute('data-output-type', 'regular');
+
+		executionStateStore.setWorkflowExecutionData(fixture.erroredExecution);
+
+		await waitFor(() => {
+			const toggle = getByTestId('ai-output-mode-select');
+			const radios = within(toggle).getAllByRole('radio');
+			expect(radios).toHaveLength(2);
+			expect(radios[0]).toHaveAttribute('aria-checked', 'false');
+			expect(radios[1]).toHaveAttribute('aria-checked', 'true');
+		});
+		expect(getByTestId('ndv-output-panel')).toHaveAttribute('data-output-type', 'logs');
+
+		const errorMessages = within(getByTestId('ndv-output-panel')).getAllByTestId(
+			'node-error-message',
+		);
+		expect(errorMessages[0]).toHaveTextContent('Error in sub-node');
+		expect(errorMessages[0]).toHaveTextContent(MEMORY_NODE_NAME);
+
+		const logTree = await findByRole('tree');
+		expect(within(logTree).getByText('AI Agent')).toBeInTheDocument();
+		expect(within(logTree).getByText(MEMORY_NODE_NAME)).toBeInTheDocument();
+	});
+
+	it('stays on the regular tab when a run succeeds while the output panel is already open', async () => {
+		const { getByTestId, queryByRole, executionStateStore, fixture } =
+			renderAgentOutputPanel('none');
+
+		executionStateStore.setWorkflowExecutionData(fixture.successfulExecution);
+
+		await waitFor(() => {
+			const toggle = getByTestId('ai-output-mode-select');
+			const radios = within(toggle).getAllByRole('radio');
+			expect(radios).toHaveLength(2);
+			expect(radios[0]).toHaveAttribute('aria-checked', 'true');
+			expect(radios[1]).toHaveAttribute('aria-checked', 'false');
+		});
+		expect(getByTestId('ndv-output-panel')).toHaveAttribute('data-output-type', 'regular');
+		expect(queryByRole('tree')).not.toBeInTheDocument();
 	});
 });

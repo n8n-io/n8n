@@ -1,5 +1,5 @@
 import jwt from 'jsonwebtoken';
-import type { z } from 'zod';
+import type { z } from 'zod/v3';
 
 /**
  * Floor for a shared secret. One value authenticates a whole plane, so a

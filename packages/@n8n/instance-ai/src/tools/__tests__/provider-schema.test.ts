@@ -1,6 +1,6 @@
 import type { BuiltTool } from '@n8n/agents';
 import { zodSchema } from 'ai';
-import { z } from 'zod';
+import { z } from 'zod/v3';
 
 import { createOrchestrationTools, createOrchestratorDomainTools } from '..';
 import type { InstanceAiContext, OrchestrationContext } from '../../types';

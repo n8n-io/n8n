@@ -75,6 +75,7 @@ export {
 	type FencedTransactionLimits,
 	type HeldLeaseToken,
 	type LeaseAssignment,
+	type LeaseHoldEnding,
 	type LeaseHolderFence,
 	type StoredLeaseDigest,
 } from './lease.repository';
@@ -137,6 +138,11 @@ export {
 export { WorkflowPublicationOutboxRepository } from './workflow-publication-outbox.repository';
 export { WorkflowPublicationRetryStateRepository } from './workflow-publication-retry-state.repository';
 export {
+	WorkflowTriggerRegistrationRepository,
+	type WorkflowTriggerRegistrationPosition,
+	type WorkflowTriggerRegistrationRow,
+} from './workflow-trigger-registration.repository';
+export {
 	WorkflowPublicationTriggerStatusRepository,
 	type TriggerStatusRow,
 } from './workflow-publication-trigger-status.repository';
@@ -179,6 +185,10 @@ export {
 export { WebhookRepository } from './webhook.repository';
 export { PersonRepository, type CloudHooksPeople } from './person.repository';
 export { ServiceAccountRepository } from './service-account.repository';
+export {
+	ServiceAccountClientCredentialRepository,
+	type NewServiceAccountClientCredential,
+} from './service-account-client-credential.repository';
 export { UserRepository } from './user.repository';
 export { SecretsProviderConnectionRepository } from './secrets-provider-connection.repository.ee';
 export { ProjectSecretsProviderAccessRepository } from './project-secrets-provider-access.repository.ee';

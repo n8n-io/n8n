@@ -3,9 +3,9 @@ import { Container } from '@n8n/di';
 import { DataSource } from '@n8n/typeorm';
 import { v7 as uuidv7 } from 'uuid';
 
+import { PromotionEnvironment } from '../database/entities/promotion-environment.entity';
 import { PromotionProvider } from '../database/entities/promotion-provider.entity';
 import { PromotionEnvironmentProjectRepository } from '../database/repositories/promotion-environment-project.repository';
-import { PromotionEnvironmentRepository } from '../database/repositories/promotion-environment.repository';
 import { createProjectEnvironment, insertTokenProvider } from './utils/promotion-fixtures';
 
 let linkRepository: PromotionEnvironmentProjectRepository;
@@ -22,7 +22,7 @@ afterAll(async () => {
 
 beforeEach(async () => {
 	await linkRepository.delete({});
-	await Container.get(PromotionEnvironmentRepository).delete({});
+	await Container.get(DataSource).getRepository(PromotionEnvironment).delete({});
 	await Container.get(DataSource).getRepository(PromotionProvider).delete({});
 });
 

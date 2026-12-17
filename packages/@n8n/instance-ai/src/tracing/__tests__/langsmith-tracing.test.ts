@@ -844,8 +844,8 @@ describe('createInstanceAiTraceContext', () => {
 
 	it.each([
 		{ approvalMode: 'auto', recorded: 'auto' },
-		// The run has no mode when the approval modes are not available.
-		{ approvalMode: undefined, recorded: 'unavailable' },
+		// A run that is not a chat turn has no mode.
+		{ approvalMode: undefined, recorded: undefined },
 	] as const)(
 		'stamps approval_mode "$recorded" on root and actor runs',
 		async ({ approvalMode, recorded }) => {
@@ -861,9 +861,9 @@ describe('createInstanceAiTraceContext', () => {
 			setTraceApprovalMode(tracing, approvalMode);
 
 			for (const run of [tracing!.rootRun, actorRun]) {
-				expect(run.metadata).toHaveProperty('approval_mode', recorded);
+				expect(run.metadata?.approval_mode).toBe(recorded);
 				const span = agentsMock.getSpans().find((entry) => entry.id === run.otelSpanId);
-				expect(span?.attributes).toHaveProperty('langsmith.metadata.approval_mode', recorded);
+				expect(span?.attributes?.['langsmith.metadata.approval_mode']).toBe(recorded);
 			}
 		},
 	);
@@ -1788,7 +1788,7 @@ describe('createInstanceAiTraceContext', () => {
 		});
 
 		expect(tracing).toBeDefined();
-		setTracePromptVersion(tracing, 'concise@1');
+		setTracePromptVersion(tracing, 'fixture@1');
 
 		const continuedTracing = await continueInstanceAiTraceContext(tracing!, {
 			threadId: 'thread-1',
@@ -1811,7 +1811,7 @@ describe('createInstanceAiTraceContext', () => {
 		expect(continuedTracing.rootRun.metadata).toEqual(
 			expect.objectContaining({
 				'instance_ai.canonical_name': 'instance-ai.orchestrator_resume',
-				prompt_version: 'concise@1',
+				prompt_version: 'fixture@1',
 			}),
 		);
 		expect(continuedTracing.rootRun.metadata).toEqual(
@@ -1831,7 +1831,7 @@ describe('createInstanceAiTraceContext', () => {
 		expect(continuedTracing.orchestratorRun.metadata).toEqual(
 			expect.objectContaining({
 				'instance_ai.canonical_name': 'instance-ai.agent.orchestrator',
-				prompt_version: 'concise@1',
+				prompt_version: 'fixture@1',
 			}),
 		);
 	});

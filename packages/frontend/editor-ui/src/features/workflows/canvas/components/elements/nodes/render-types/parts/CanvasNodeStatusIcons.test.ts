@@ -18,6 +18,7 @@ import {
 import { useNodeTypesStore } from '@/app/stores/nodeTypes.store';
 import { useTypeAvailabilityPoliciesStore } from '@n8n/frontend-module-type-availability-policies';
 import { useCredentialsStore } from '@/features/credentials/credentials.store';
+import { createTestProject } from '@/features/collaboration/projects/__tests__/utils';
 import {
 	CanvasNodeDirtiness,
 	CanvasNodeRenderType,
@@ -66,6 +67,11 @@ const renderComponent = createComponentRenderer(CanvasNodeStatusIcons, {
 });
 
 const mockedUseRoute = vi.mocked(useRoute);
+
+// A tooltip also renders a visually hidden copy of its text for screen readers.
+async function expectTooltipLine(text: string) {
+	expect((await screen.findAllByText(text)).length).toBeGreaterThan(0);
+}
 
 describe('CanvasNodeStatusIcons', () => {
 	let nodeTypesStore: MockedStore<typeof useNodeTypesStore>;
@@ -446,39 +452,120 @@ describe('CanvasNodeStatusIcons', () => {
 
 	describe('restricted node type', () => {
 		beforeEach(() => {
+			restrict({ scope: 'instance' });
+			typeAvailabilityPoliciesStore.policyProject = null;
+		});
+
+		function restrict({
+			scope,
+			optInAvailable = false,
+		}: { scope: 'instance' | 'project'; optInAvailable?: boolean }) {
 			typeAvailabilityPoliciesStore.getNodeTypeAvailability.mockReturnValue({
 				name: 'n8n-nodes-base.slack',
 				available: false,
-				scope: 'instance',
+				scope,
+				optInAvailable,
 			});
-		});
+		}
 
-		it('should render the lock badge for a restricted node type', () => {
-			const { queryByTestId } = renderComponent({
+		function renderSlackNode({ readOnly = false }: { readOnly?: boolean } = {}) {
+			return renderComponent({
 				global: {
 					provide: {
 						...createCanvasProvide(),
-						...createCanvasNodeProvide({ data: { type: 'n8n-nodes-base.slack' } }),
+						...createCanvasNodeProvide({ readOnly, data: { type: 'n8n-nodes-base.slack' } }),
 					},
 				},
 			});
+		}
+
+		async function hoverLock(options: { readOnly?: boolean } = {}) {
+			const { getByTestId } = renderSlackNode(options);
+			await userEvent.hover(getByTestId('node-restricted').firstElementChild!);
+		}
+
+		it('should render the lock badge for a restricted node type', () => {
+			const { queryByTestId } = renderSlackNode();
 
 			expect(queryByTestId('node-restricted')).toBeInTheDocument();
 		});
 
 		it('should keep the lock badge ahead of the not-installed badge', () => {
 			nodeTypesStore.getIsNodeInstalled = vi.fn().mockReturnValue(false);
-			const { queryByTestId } = renderComponent({
-				global: {
-					provide: {
-						...createCanvasProvide(),
-						...createCanvasNodeProvide({ data: { type: 'n8n-nodes-base.slack' } }),
-					},
-				},
-			});
+			const { queryByTestId } = renderSlackNode();
 
 			expect(queryByTestId('node-restricted')).toBeInTheDocument();
 			expect(queryByTestId('node-not-installed')).not.toBeInTheDocument();
+		});
+
+		it('should name the instance scope and the next step in the tooltip', async () => {
+			await hoverLock();
+
+			await expectTooltipLine('Restricted on this instance');
+			await expectTooltipLine('Contact an instance admin or replace the node to continue.');
+		});
+
+		it.each([
+			{
+				scope: 'project' as const,
+				optInAvailable: false,
+				readOnly: false,
+				title: 'Restricted in this project',
+				nextStep: 'Contact a project admin or replace the node to continue.',
+			},
+			{
+				scope: 'instance' as const,
+				optInAvailable: true,
+				readOnly: false,
+				title: 'Restricted on this instance',
+				nextStep:
+					'A project admin can allow it for this project. Contact one or replace the node to continue.',
+			},
+			{
+				scope: 'instance' as const,
+				optInAvailable: false,
+				readOnly: true,
+				title: 'Restricted on this instance',
+				nextStep: 'Contact an instance admin to continue.',
+			},
+			{
+				scope: 'project' as const,
+				optInAvailable: false,
+				readOnly: true,
+				title: 'Restricted in this project',
+				nextStep: 'Contact a project admin to continue.',
+			},
+			{
+				scope: 'instance' as const,
+				optInAvailable: true,
+				readOnly: true,
+				title: 'Restricted on this instance',
+				nextStep: 'A project admin can allow it for this project. Contact one to continue.',
+			},
+		])(
+			'should name the next step for a node in a team project: %j',
+			async ({ scope, optInAvailable, readOnly, title, nextStep }) => {
+				restrict({ scope, optInAvailable });
+				typeAvailabilityPoliciesStore.policyProject = createTestProject({ id: 'project-1' });
+
+				await hoverLock({ readOnly });
+
+				await expectTooltipLine(title);
+				await expectTooltipLine(nextStep);
+				if (readOnly) {
+					expect(screen.queryByText(/replace the node/)).not.toBeInTheDocument();
+				}
+			},
+		);
+
+		it('should not render the lock badge for an allowed node type', () => {
+			typeAvailabilityPoliciesStore.getNodeTypeAvailability.mockReturnValue({
+				name: 'n8n-nodes-base.slack',
+				available: true,
+			});
+			const { queryByTestId } = renderSlackNode();
+
+			expect(queryByTestId('node-restricted')).not.toBeInTheDocument();
 		});
 	});
 
@@ -546,11 +633,9 @@ describe('CanvasNodeStatusIcons', () => {
 
 			await userEvent.hover(getByTestId('node-credential-type-restricted').firstElementChild!);
 
-			// The tooltip also renders a visually hidden copy for screen readers.
-			const matches = await screen.findAllByText(
+			await expectTooltipLine(
 				"Slack API credentials are restricted on this instance. Workflows can't use them.",
 			);
-			expect(matches.length).toBeGreaterThan(0);
 		});
 
 		it('should render nothing for an allowed credential type', () => {

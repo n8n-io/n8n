@@ -19,7 +19,7 @@
  */
 import { spawn, spawnSync } from 'node:child_process';
 import { mkdirSync, readFileSync, rmSync } from 'node:fs';
-import { dirname, relative, resolve } from 'node:path';
+import { dirname, relative, resolve, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
@@ -162,7 +162,10 @@ async function provision(dbType) {
 function buildDsn(dbType, provisioned, docker) {
 	if (dbType === 'sqlite') {
 		// tbls reads the file directly; under Docker it lives in the /work mount.
-		const filePath = docker ? `/work/${relative(REPO_ROOT, provisioned.file)}` : provisioned.file;
+		// The container is Linux, so a Windows host path needs forward slashes.
+		const filePath = docker
+			? `/work/${relative(REPO_ROOT, provisioned.file).split(sep).join('/')}`
+			: provisioned.file;
 		return `sqlite://${filePath}`;
 	}
 	const conn = provisioned.dataSourceOptions;

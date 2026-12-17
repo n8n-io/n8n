@@ -1,5 +1,5 @@
 import { Config, Env, positiveIntSchema } from '@n8n/config';
-import { z } from 'zod';
+import { z } from 'zod/v3';
 
 /** Normalized to origin + path without a trailing slash; query and fragment are dropped. */
 const baseUrlSchema = z

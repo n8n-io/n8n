@@ -30,7 +30,6 @@ describe('isNonImpactful', () => {
 		'.gitattributes',
 		'.gitignore',
 		'OWNERS',
-		'cubic.yaml',
 		'codecov.yml',
 		'.poutine.yml',
 		'agent-harness.lock.json',

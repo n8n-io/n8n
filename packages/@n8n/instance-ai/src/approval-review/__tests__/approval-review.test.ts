@@ -1,6 +1,6 @@
 import { isZodSchema, wrapToolForApproval } from '@n8n/agents';
 import type { BuiltTool, InterruptibleToolContext } from '@n8n/agents';
-import { z } from 'zod';
+import { z } from 'zod/v3';
 
 import { createDomainAccessTracker } from '../../domain-access';
 import { ApprovalJudgeError } from '../../errors/approval-judge.error';

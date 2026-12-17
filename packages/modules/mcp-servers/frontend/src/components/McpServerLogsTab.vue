@@ -399,7 +399,6 @@ defineExpose({ reload: () => logs.load() });
 
 .toolName {
 	display: block;
-	font-family: var(--font-family--monospace);
 	overflow: hidden;
 	text-overflow: ellipsis;
 	white-space: nowrap;

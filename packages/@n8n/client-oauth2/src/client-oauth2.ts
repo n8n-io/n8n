@@ -201,7 +201,13 @@ export class ClientOAuth2 {
 			throw new ResponseError(response.status, response.data);
 		}
 
-		return this.parseResponseBody<ClientOAuth2TokenData>(response);
+		// Some providers (such as Zoho and GitHub) return OAuth2 errors with HTTP 200.
+		const body = this.parseResponseBody<ClientOAuth2TokenData>(response);
+		const authErr = getAuthError(body);
+
+		if (authErr && !body.access_token) throw authErr;
+
+		return body;
 	}
 
 	/**

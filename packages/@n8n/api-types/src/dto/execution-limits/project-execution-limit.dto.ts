@@ -7,7 +7,7 @@ import {
 	executionLimitPolicyIdSchema,
 	type ExecutionLimitPeriodUnit,
 } from '../../schemas/execution-limit-settings.schema';
-import { Z } from '../../zod-class';
+import { Z, type DtoParseParams } from '../../zod-class';
 
 const projectExecutionLimitShape = {
 	source: z.enum(['none', 'project', 'policy']).openapi({
@@ -51,7 +51,9 @@ const putProjectExecutionLimitSchema = z.discriminatedUnion('source', [
 			}),
 		})
 		.strict()
-		.openapi({ description: 'Limits for this project only.' }),
+		.openapi('PutProjectExecutionLimitFromProject', {
+			description: 'Limits for this project only.',
+		}),
 	z
 		.object({
 			source: z.literal('policy'),
@@ -61,7 +63,7 @@ const putProjectExecutionLimitSchema = z.discriminatedUnion('source', [
 			}),
 		})
 		.strict()
-		.openapi({ description: 'A named policy.' }),
+		.openapi('PutProjectExecutionLimitFromPolicy', { description: 'A named policy.' }),
 ]);
 
 /** `source: project` sets limits for this project only, `source: policy` gives it a named policy. */
@@ -69,8 +71,8 @@ export type PutProjectExecutionLimitDto = z.infer<typeof putProjectExecutionLimi
 export const PutProjectExecutionLimitDto = class {
 	static schema = putProjectExecutionLimitSchema;
 
-	static safeParse(data: unknown) {
-		return putProjectExecutionLimitSchema.safeParse(data);
+	static safeParse(data: unknown, params?: DtoParseParams) {
+		return putProjectExecutionLimitSchema.safeParse(data, params);
 	}
 
 	static parse(data: unknown): PutProjectExecutionLimitDto {

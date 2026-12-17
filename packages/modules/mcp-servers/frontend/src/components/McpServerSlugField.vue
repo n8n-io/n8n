@@ -55,9 +55,9 @@ defineExpose({
 				@keydown.enter="emit('submit')"
 			/>
 		</N8nInputLabel>
-		<code :class="$style.url" :data-test-id="`${testIdPrefix}-url`">
+		<span :class="$style.url" :data-test-id="`${testIdPrefix}-url`">
 			{{ serverUrl(finalSlug || i18n.baseText('mcpServers.create.url.placeholder')) }}
-		</code>
+		</span>
 		<N8nText
 			v-if="slugError"
 			:id="helperId"
@@ -92,7 +92,6 @@ defineExpose({
 
 .url {
 	margin-top: var(--spacing--4xs);
-	font-family: var(--font-family--monospace);
 	font-size: var(--font-size--2xs);
 	color: var(--text-color--subtle);
 	word-break: break-all;
