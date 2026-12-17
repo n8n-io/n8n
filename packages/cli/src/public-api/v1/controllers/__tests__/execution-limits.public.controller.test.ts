@@ -142,7 +142,7 @@ describe('ExecutionLimitsPublicController with the module disabled', () => {
 			ServiceUnavailableError,
 		);
 		await expect(
-			controller.putExecutionLimitScopePolicy(req, res, 'newProjects', { policyId: null }),
+			controller.putExecutionLimitScopePolicy(req, res, 'newProjects', { policyId: 'policy-1' }),
 		).rejects.toThrow(ServiceUnavailableError);
 
 		expect(moduleRegistry.isActive).toHaveBeenCalledWith('execution-limits');

@@ -212,18 +212,20 @@ describe('Public API /api/v1/execution-limits/scopes/:scope', () => {
 		expect((await agent().get(NEW_PROJECTS)).body.policy).toBeNull();
 	});
 
-	test('rejects a body with no policyId or with unknown fields with 400', async () => {
+	test('rejects a null or missing policyId, or unknown fields, with 400', async () => {
+		const policyId = await createPolicy();
+
 		expect((await agent().put(NEW_PROJECTS).send({})).statusCode).toBe(400);
-		expect((await agent().put(NEW_PROJECTS).send({ policyId: null, other: true })).statusCode).toBe(
-			400,
-		);
+		expect((await agent().put(NEW_PROJECTS).send({ policyId: null })).statusCode).toBe(400);
+		expect((await agent().put(NEW_PROJECTS).send({ policyId, other: true })).statusCode).toBe(400);
+		expect((await agent().get(NEW_PROJECTS)).body).toEqual({ policy: null });
 	});
 });
 
 describe('Public API /api/v1/execution-limits/scopes/:scope access', () => {
 	const routes = [
 		{ method: 'get', write: false },
-		{ method: 'put', write: true, body: { policyId: null } },
+		{ method: 'put', write: true, body: { policyId: randomUUID() } },
 		{ method: 'delete', write: true },
 	] as const;
 
