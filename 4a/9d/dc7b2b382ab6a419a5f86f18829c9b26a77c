@@ -1,0 +1,33 @@
+packages/cli/src/services/locales/translated-type-files.service.ts
+  s_7e9d002e1bb303::t_06e24d9e379459 71,74
+packages/cli/src/services/locales/__tests__/translated-type-files.service.test.ts
+  s_7e9d002e1bb303::t_780339fef2f438 155-156
+packages/frontend/editor-ui/docs/adr/ADR-20261208-load-operator-translations-from-a-locales-folder-in-canvas-only-mode.md
+  s_7e9d002e1bb303::t_c654c0f00cef13 100-126,233,248-257,291-292
+packages/cli/src/services/locales/node-translations.ts
+  s_7e9d002e1bb303::t_5397e4181e5817 136,269
+  s_7e9d002e1bb303::t_06e24d9e379459 10-24,50,54-72,78-89,91-96,98,101,104-105,115-116,130-135,137-154,158,162,165-168,174,177,181-183,189,192,196,200,205-207,216,224,261,265,267-268,270,289,306-312,329-332,334
+packages/cli/src/services/locales/__tests__/node-translations.test.ts
+  s_7e9d002e1bb303::t_780339fef2f438 119,180-195,198-206,209-229,231-336,482
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "4a9ddc7b2b382ab6a419a5f86f18829c9b26a77c",
+  "prompts": {},
+  "humans": {
+    "h_c63dce324dfc7b": {
+      "author": "konstantintieber <konstantin.tieber@n8n.io>"
+    }
+  },
+  "sessions": {
+    "s_7e9d002e1bb303": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "e008c38a-e1d9-47d3-a1ab-b14beb1d4475",
+        "model": "claude-fable-5-2"
+      },
+      "human_author": "konstantintieber <konstantin.tieber@n8n.io>"
+    }
+  }
+}
