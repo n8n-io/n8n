@@ -1,3 +1,5 @@
+import { N8N_NODE_CONFIG } from '../n8n-node.config';
+import { overridesModuleSchema } from '../overrides';
 import { resolveOperations } from '../resolve-operations';
 import type { Spec, SpecOperation, SpecTag } from '../types';
 
@@ -34,6 +36,7 @@ describe('resolveOperations', () => {
 				}),
 			),
 			{},
+			N8N_NODE_CONFIG.spec,
 		);
 
 		expect(rows.map((row) => row.resource)).toEqual([
@@ -50,6 +53,7 @@ describe('resolveOperations', () => {
 				operation('deleteExecution', { tag: tag('Executions') }),
 			),
 			{ getExecution: { default: true } },
+			N8N_NODE_CONFIG.spec,
 			'execution',
 		);
 
@@ -60,6 +64,7 @@ describe('resolveOperations', () => {
 		const { rows, errors } = resolveOperations(
 			spec(operation('getWorkflow'), operation('deleteWorkflow')),
 			{ getWorkflow: { default: true }, deleteWorkflow: { exclude: 'Not reviewed yet' } },
+			N8N_NODE_CONFIG.spec,
 			'workflow',
 		);
 
@@ -71,6 +76,7 @@ describe('resolveOperations', () => {
 		const { errors } = resolveOperations(
 			spec(operation('getWorkflow')),
 			{ getWorkflow: { default: true }, getWorkflw: { exclude: 'Not reviewed yet' } },
+			N8N_NODE_CONFIG.spec,
 			'workflow',
 		);
 
@@ -80,17 +86,42 @@ describe('resolveOperations', () => {
 	});
 
 	it('should report an empty reason in exclude', () => {
-		const { errors } = resolveOperations(spec(operation('getWorkflow')), {
-			getWorkflow: { exclude: '  ' },
-		});
+		const { errors } = resolveOperations(
+			spec(operation('getWorkflow')),
+			{
+				getWorkflow: { exclude: '  ' },
+			},
+			N8N_NODE_CONFIG.spec,
+		);
 
 		expect(errors).toEqual(['exclude: "getWorkflow" has no reason.']);
+	});
+
+	it('should give the operation the summary of its entry', () => {
+		const { rows, errors } = resolveOperations(
+			spec(operation('createUser')),
+			{ createUser: { summary: 'Create a user', default: true } },
+			N8N_NODE_CONFIG.spec,
+			'workflow',
+		);
+
+		expect(errors).toEqual([]);
+		expect(rows[0].operation.summary).toBe('Create a user');
+	});
+
+	it('should refuse an empty summary in an entry', () => {
+		const { success } = overridesModuleSchema.safeParse({
+			overrides: { createUser: { summary: '  ' } },
+		});
+
+		expect(success).toBe(false);
 	});
 
 	it('should report an operation with a blocker that is not in exclude', () => {
 		const { errors } = resolveOperations(
 			spec(operation('exportPackage', { blockers: ['application/gzip response'] })),
 			{ exportPackage: { default: true } },
+			N8N_NODE_CONFIG.spec,
 			'workflow',
 		);
 
@@ -103,6 +134,7 @@ describe('resolveOperations', () => {
 		const { errors } = resolveOperations(
 			spec(operation('exportPackage', { blockers: ['application/gzip response'] })),
 			{ exportPackage: { exclude: 'The generator cannot read a gzip response' } },
+			N8N_NODE_CONFIG.spec,
 		);
 
 		expect(errors).toEqual([]);
@@ -122,6 +154,7 @@ describe('resolveOperations', () => {
 				operation('getDiscover', { parameters: [resourceParameter(false)] }),
 			),
 			{ getDiscover: { default: true } },
+			N8N_NODE_CONFIG.spec,
 			'workflow',
 		);
 
@@ -152,6 +185,7 @@ describe('resolveOperations', () => {
 		const { rows, errors } = resolveOperations(
 			spec(operation('addUsersToProject', { parameters: [relations] })),
 			{ addUsersToProject: { flatten: 'relations', default: true } },
+			N8N_NODE_CONFIG.spec,
 			'workflow',
 		);
 
@@ -169,6 +203,49 @@ describe('resolveOperations', () => {
 				name: 'role',
 				location: 'body',
 				property: 'relations[0].role',
+				required: false,
+				deprecated: false,
+				schema: { type: 'string' },
+			},
+		]);
+	});
+
+	it('should replace a flattened list body with the fields of one item in the first list element', () => {
+		const body = {
+			name: 'body',
+			location: 'wholeBody' as const,
+			required: true,
+			deprecated: false,
+			schema: {
+				type: 'array',
+				items: {
+					type: 'object',
+					required: ['email'],
+					properties: { email: { type: 'string' }, role: { type: 'string' } },
+				},
+			},
+		};
+		const { rows, errors } = resolveOperations(
+			spec(operation('createUser', { parameters: [body] })),
+			{ createUser: { flatten: 'body', default: true } },
+			N8N_NODE_CONFIG.spec,
+			'workflow',
+		);
+
+		expect(errors).toEqual([]);
+		expect(rows[0].operation.parameters).toEqual([
+			{
+				name: 'email',
+				location: 'body',
+				property: '[0].email',
+				required: true,
+				deprecated: false,
+				schema: { type: 'string' },
+			},
+			{
+				name: 'role',
+				location: 'body',
+				property: '[0].role',
 				required: false,
 				deprecated: false,
 				schema: { type: 'string' },
@@ -194,6 +271,7 @@ describe('resolveOperations', () => {
 		const { rows, errors } = resolveOperations(
 			spec(operation('generateAudit', { parameters: [additionalOptions] })),
 			{ generateAudit: { flatten: 'additionalOptions', default: true } },
+			N8N_NODE_CONFIG.spec,
 			'workflow',
 		);
 
@@ -239,22 +317,56 @@ describe('resolveOperations', () => {
 		};
 		const { errors } = resolveOperations(
 			spec(
-				operation('createUser', { parameters: [list('body', 'wholeBody')] }),
+				operation('updateUser', {
+					parameters: [{ ...list('body', 'wholeBody'), schema: { type: 'object' } }],
+				}),
 				operation('createTags', { parameters: [name, list('tags')] }),
 				operation('addUsersToProject', { parameters: [idempotencyKey, list('relations')] }),
 			),
 			{
-				createUser: { flatten: 'body', default: true },
+				updateUser: { flatten: 'body', default: true },
 				createTags: { flatten: 'tags' },
 				addUsersToProject: { flatten: 'relation' },
 			},
+			N8N_NODE_CONFIG.spec,
 			'workflow',
 		);
 
 		expect(errors).toEqual([
-			'flatten: "createUser" has no body field "body" that is an object or a list of objects.',
+			'flatten: "updateUser" has no body field "body" that is an object or a list of objects.',
 			'flatten: "createTags" gets two fields with the name "name".',
 			'flatten: "addUsersToProject" has no body field "relation" that is an object or a list of objects.',
+		]);
+	});
+
+	it('should report a pagination entry with a cursor operation or without the query parameters', () => {
+		const query = (name: string) => ({
+			name,
+			location: 'query' as const,
+			required: false,
+			deprecated: false,
+			schema: { type: 'string' },
+		});
+		const { errors } = resolveOperations(
+			spec(
+				operation('getWorkflows', { paginated: true, parameters: [query('skip'), query('take')] }),
+				operation('listFolders', { parameters: [query('take')] }),
+				operation('listTags', { parameters: [{ ...query('skip'), location: 'body' }] }),
+			),
+			{
+				getWorkflows: { pagination: 'offset', default: true },
+				listFolders: { pagination: 'offset' },
+				listTags: { pagination: 'offset' },
+			},
+			N8N_NODE_CONFIG.spec,
+			'workflow',
+		);
+
+		expect(errors).toEqual([
+			'pagination: "getWorkflows" already has cursor pagination.',
+			'pagination: "listFolders" has no query parameter "skip".',
+			'pagination: "listTags" has no query parameter "skip".',
+			'pagination: "listTags" has no query parameter "take".',
 		]);
 	});
 
@@ -265,6 +377,7 @@ describe('resolveOperations', () => {
 				operation('publishWorkflow', { summary: 'Publish a workflow' }),
 			),
 			{ publishWorkflow: { default: true } },
+			N8N_NODE_CONFIG.spec,
 			'workflow',
 		);
 
@@ -280,6 +393,7 @@ describe('resolveOperations', () => {
 				operation('publishWorkflow', { summary: 'Publish a workflow' }),
 			),
 			{ publishWorkflow: { default: true } },
+			N8N_NODE_CONFIG.spec,
 			'workflow',
 		);
 
@@ -296,6 +410,7 @@ describe('resolveOperations', () => {
 				activateWorkflow: { exclude: 'Deprecated, use publishWorkflow' },
 				publishWorkflow: { default: true },
 			},
+			N8N_NODE_CONFIG.spec,
 			'workflow',
 		);
 
@@ -318,6 +433,7 @@ describe('resolveOperations', () => {
 				getCredentialTypePolicyAttachments: { default: true },
 				getNodeTypePolicyAttachments: { default: true },
 			},
+			N8N_NODE_CONFIG.spec,
 			'credentialTypePolicy',
 		);
 
@@ -325,9 +441,13 @@ describe('resolveOperations', () => {
 	});
 
 	it('should mark only the operation with default: true as the default', () => {
-		const { rows } = resolveOperations(spec(operation('getWorkflow'), operation('getWorkflows')), {
-			getWorkflows: { default: true },
-		});
+		const { rows } = resolveOperations(
+			spec(operation('getWorkflow'), operation('getWorkflows')),
+			{
+				getWorkflows: { default: true },
+			},
+			N8N_NODE_CONFIG.spec,
+		);
 
 		expect(rows.map((row) => row.isDefault)).toEqual([false, true]);
 	});
@@ -340,6 +460,7 @@ describe('resolveOperations', () => {
 				operation('getTag', { tag: tag('Tag') }),
 			),
 			{ getWorkflow: { default: true }, getWorkflows: { default: true } },
+			N8N_NODE_CONFIG.spec,
 		);
 
 		expect(errors).toEqual([
@@ -350,9 +471,13 @@ describe('resolveOperations', () => {
 	});
 
 	it('should need no defaults when the node has no operations', () => {
-		const { errors } = resolveOperations(spec(operation('getWorkflow')), {
-			getWorkflow: { exclude: 'Not reviewed yet' },
-		});
+		const { errors } = resolveOperations(
+			spec(operation('getWorkflow')),
+			{
+				getWorkflow: { exclude: 'Not reviewed yet' },
+			},
+			N8N_NODE_CONFIG.spec,
+		);
 
 		expect(errors).toEqual([]);
 	});
@@ -366,6 +491,7 @@ describe('resolveOperations', () => {
 				getWorkflow: { default: true },
 				deleteWorkflow: { fields: { workflowId: { type: 'string' } } },
 			},
+			N8N_NODE_CONFIG.spec,
 			'workflow',
 		);
 

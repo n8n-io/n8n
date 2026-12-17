@@ -25,7 +25,8 @@ export class ScimTransferTargetsQueryDto extends Z.class({
 		// No project name, full name or email is longer.
 		.max(255)
 		.optional()
-		.transform((value) => value || undefined),
+		.transform((value) => value || undefined)
+		.optional(),
 	/** Returns only this section. Without `type`, the response has both sections. */
 	type: scimTransferTargetTypeSchema.optional(),
 	skip: paginationSchema.skip,

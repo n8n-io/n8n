@@ -376,7 +376,8 @@ const N8NOAuthMetadataV2Schema = N8NOAuthMetadataBaseSchema.extend({
  * and the legacy path in `N8NIdentifier`, when no legacy seals remain.
  */
 const LegacyN8NOAuthMetadataSchema = N8NOAuthMetadataBaseSchema.extend({
-	version: z.undefined(),
+	// zod 4.6 requires a `z.undefined()` key unless it is optional. A legacy seal has no `version`.
+	version: z.undefined().optional(),
 	grant: OAuthResourceGrantSchema.optional(),
 });
 

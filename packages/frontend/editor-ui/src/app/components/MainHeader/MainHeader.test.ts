@@ -81,8 +81,17 @@ const renderComponent = createComponentRenderer(MainHeader, {
 	global: {
 		stubs: {
 			WorkflowDetails: {
-				props: ['id', 'tags', 'name', 'currentFolder', 'isArchived', 'description'],
-				template: '<div data-test-id="workflow-details-stub"></div>',
+				props: [
+					'id',
+					'tags',
+					'name',
+					'currentFolder',
+					'isArchived',
+					'description',
+					'showExecutionsMenu',
+				],
+				template:
+					'<div data-test-id="workflow-details-stub"><span v-if="showExecutionsMenu" data-test-id="workflow-executions-menu-stub" /></div>',
 			},
 			TabBar: { template: '<div></div>' },
 		},
@@ -135,6 +144,18 @@ describe('MainHeader', () => {
 
 		const workflowDetails = getByTestId('workflow-details-stub');
 		expect(workflowDetails).toBeInTheDocument();
+	});
+
+	it('does not show the executions menu by default', () => {
+		const { queryByTestId } = renderComponent();
+
+		expect(queryByTestId('workflow-executions-menu-stub')).not.toBeInTheDocument();
+	});
+
+	it('shows the executions menu with show-executions-menu', () => {
+		const { getByTestId } = renderComponent({ props: { showExecutionsMenu: true } });
+
+		expect(getByTestId('workflow-executions-menu-stub')).toBeInTheDocument();
 	});
 
 	// Especially important because WorkflowHeaderDraftPublishActions.vue child component of MainHeader

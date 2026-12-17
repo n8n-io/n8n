@@ -14,10 +14,17 @@ export const snapshotSkillReferenceSchema = z
 	.strict();
 
 export const serializedVersionedAgentSchema = serializedAgentSchema.extend({
+	// Not `.pipe()`: zod 4 types reject it because the output of the first schema holds the defaults
+	// that the input of the second schema leaves optional.
 	config: AgentJsonConfigBaseSchema.extend({
 		skills: z.array(snapshotSkillReferenceSchema).optional(),
 	})
-		.pipe(AgentJsonConfigSchema)
+		.transform((config, ctx) => {
+			const result = AgentJsonConfigSchema.safeParse(config);
+			if (result.success) return result.data;
+			for (const issue of result.error.issues) ctx.addIssue({ ...issue });
+			return z.NEVER;
+		})
 		.nullable(),
 });
 

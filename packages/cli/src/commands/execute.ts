@@ -5,7 +5,7 @@ import { Container } from '@n8n/di';
 import type { IWorkflowBase, IWorkflowExecutionDataProcess } from 'n8n-workflow';
 import { ExecutionBaseError } from 'n8n-workflow';
 import { UnexpectedError, UserError } from '@n8n/errors';
-import { z } from 'zod';
+import { z } from 'zod/v3';
 
 import { ActiveExecutions } from '@/active-executions';
 import { isPolicyCheckFailure } from '@/policy/policy-check-failed.error';

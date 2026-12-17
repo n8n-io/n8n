@@ -79,8 +79,20 @@ The sandbox service mounts this volume at `/mnt/code-runtime`. It holds:
 - the license notices of the software that it holds,
 - the runtime registry.
 
-The archive name is `code-runtime-n8n-js-<version>-<architecture>`. The version
+The archive name is `n8n-code-runtime-js-<version>-<architecture>`. The version
 is in lower case, with each `+` replaced by `_`.
+
+Each n8n release attaches the archive and its `<archive>.sigstore.json` for
+`amd64` and `arm64` to its GitHub Release. n8n downloads the archive from this
+URL, so do not change the archive name:
+
+```
+https://github.com/n8n-io/n8n/releases/download/n8n@<release-version>/n8n-code-runtime-js-<archive-version>-<architecture>.tar.gz
+```
+
+`<release-version>` is the n8n version as it is, for example `2.42.0-RC.1+build5`.
+`<archive-version>` is the version in the archive name, for example
+`2.42.0-rc.1_build5`.
 
 This package does not name the volume. The publisher of the archive gives the
 volume the name `code-runtime-n8n-js-<version>`, without the architecture. n8n

@@ -34,7 +34,7 @@ export class InstanceAiConfig {
 
 	/** LLM model in provider/model format, or a bare model name for a custom endpoint. */
 	@Env('N8N_INSTANCE_AI_MODEL')
-	model: string = 'anthropic/claude-opus-5-5';
+	model: string = 'anthropic/claude-sonnet-5-5';
 
 	/**
 	 * Base URL for an OpenAI-compatible endpoint, for example `http://localhost:1234/v1` for LM Studio. An `openai/` model on a custom endpoint gets no default reasoning effort from n8n, so the model's default applies; explicitly configured effort is still sent.
@@ -161,6 +161,25 @@ export class InstanceAiConfig {
 	mcpServers: string = '';
 
 	/**
+	 * Whether users can connect the n8n Assistant to servers from the MCP registry. When set, it
+	 * overrides the choice in Settings > Assistant, and admins can't change it there. This is
+	 * separate from `N8N_MCP_ACCESS_ENABLED`, which controls the instance-level MCP server.
+	 */
+	@Env('N8N_INSTANCE_AI_MCP_ACCESS_ENABLED')
+	mcpAccessEnabled: boolean = true;
+
+	/**
+	 * Approval settings for n8n Assistant actions, as a comma-separated list of `action=mode`
+	 * pairs, for example `fetchUrl=blocked,webSearch=blocked`. The mode is one of
+	 * `require_approval`, `always_allow`, or `blocked`. Each action you list overrides its choice in
+	 * Settings > Assistant, and admins can't change it there. Blocking `runWorkflow` also blocks
+	 * `executeNode` unless you list it. n8n ignores a pair it doesn't recognize, or a second pair for
+	 * the same action, and logs a warning that lists the known actions.
+	 */
+	@Env('N8N_INSTANCE_AI_PERMISSIONS')
+	permissions: string = '';
+
+	/**
 	 * Token threshold for Observer to trigger compression of message history.
 	 * Applies only when `N8N_INSTANCE_AI_OBSERVATION_MAX_WINDOW_TOKENS` is `0` and n8n can't find the model's context window.
 	 * Otherwise, thresholds are shares of the model's window or of the max window, whichever is smaller.
@@ -260,6 +279,13 @@ export class InstanceAiConfig {
 	@Env('N8N_INSTANCE_AI_SANDBOX_ENABLED')
 	sandboxEnabled: boolean = false;
 
+	/**
+	 * Whether n8n Assistant sandboxes can reach the internet. Set to false to block outbound network access from them. When set, it overrides the choice in Settings > Assistant, and admins can't change it there.
+	 * With the shared volume or the prebuilt Daytona snapshot for your n8n version, sandbox setup works without network access.
+	 */
+	@Env('N8N_INSTANCE_AI_SANDBOX_EGRESS_ENABLED')
+	sandboxEgressEnabled: boolean = true;
+
 	/** Sandbox provider: 'n8n-sandbox' for n8n sandbox service, 'daytona' for Daytona-backed containers. */
 	@Env('N8N_INSTANCE_AI_SANDBOX_PROVIDER')
 	sandboxProvider: string = 'n8n-sandbox';
@@ -280,9 +306,9 @@ export class InstanceAiConfig {
 	@Env('N8N_SANDBOX_SERVICE_API_KEY')
 	n8nSandboxServiceApiKey: string = '';
 
-	/** Docker image for the Daytona sandbox (default: daytonaio/sandbox:0.5.0). */
+	/** Docker image for the Daytona sandbox. */
 	@Env('N8N_INSTANCE_AI_SANDBOX_IMAGE')
-	sandboxImage: string = 'daytonaio/sandbox:0.5.0';
+	sandboxImage: string = 'daytonaio/sandbox:0.11.0';
 
 	/**
 	 * Overrides the full Daytona snapshot name used to create sandboxes (e.g.
@@ -296,10 +322,6 @@ export class InstanceAiConfig {
 	/** Default command timeout in the sandbox (milliseconds). */
 	@Env('N8N_INSTANCE_AI_SANDBOX_TIMEOUT')
 	sandboxTimeout: number = 5 * Time.minutes.toMilliseconds;
-
-	/** Prefix prepended to every Daytona sandbox name (e.g. `eval-baseline-daily`); also surfaced as a `name_prefix` label. */
-	@Env('N8N_INSTANCE_AI_SANDBOX_NAME_PREFIX')
-	sandboxNamePrefix: string = '';
 
 	/**
 	 * When true, sandboxes are created ephemeral: the provider deletes them once idle instead
@@ -438,15 +460,8 @@ export class InstanceAiConfig {
 	maxOutputTokens: number = 0;
 
 	/**
-	 * Pin every Instance AI run on this instance to one published prompt profile
-	 * (e.g. `concise@1`). Empty keeps the backend experiment assignment.
-	 *
-	 * Instance-wide on purpose, so the two system prompts never fragment the
-	 * prompt cache within one instance. A request-level `promptVersion` and a
-	 * value already selected for the thread both still win, so an eval keeps the
-	 * profile it pinned. Checkpoints do not store this pin, so a suspended run
-	 * that resumes after you change it uses the new value. An unknown version
-	 * fails the run, and n8n keeps serving everything else.
+	 * Sets the prompt profile for n8n Assistant runs that don't specify a version.
+	 * When unset, n8n uses `default@1`. If the version is unavailable, n8n logs a warning and uses `default@1`.
 	 */
 	@Env('N8N_INSTANCE_AI_PROMPT_VERSION')
 	promptVersion: string = '';

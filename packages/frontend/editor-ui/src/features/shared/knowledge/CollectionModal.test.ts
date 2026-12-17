@@ -1,14 +1,17 @@
 import { createComponentRenderer } from '@/__tests__/render';
-import { getDropdownItems, type MockedStore, mockedStore } from '@/__tests__/utils';
+import { type MockedStore, mockedStore } from '@/__tests__/utils';
 import { createTestingPinia } from '@pinia/testing';
 import { STORES } from '@n8n/stores';
 import userEvent from '@testing-library/user-event';
-import { waitFor, within } from '@testing-library/vue';
+import { screen, waitFor, within } from '@testing-library/vue';
 import {
 	KNOWLEDGE_COLLECTION_DESCRIPTION_MAX_LENGTH,
 	KNOWLEDGE_COLLECTION_NAME_MAX_LENGTH,
 	type KnowledgeCollectionDto,
+	type ProjectIcon,
 } from '@n8n/api-types';
+import { useRootStore } from '@n8n/stores/useRootStore';
+import { TELEMETRY_EVENT } from '@n8n/telemetry';
 import { ResponseError } from '@n8n/rest-api-client';
 import { createDeferredPromise } from '@n8n/utils/promise/deferred-promise';
 
@@ -16,6 +19,11 @@ import { useProjectsStore } from '@/features/collaboration/projects/projects.sto
 import { useCollectionsStore } from '@/features/shared/knowledge/collections.store';
 
 import CollectionModal from './CollectionModal.vue';
+
+const track = vi.fn();
+vi.mock('@n8n/composables/useTelemetry', () => ({
+	useTelemetry: () => ({ track }),
+}));
 
 const showError = vi.fn();
 const showMessage = vi.fn();
@@ -48,6 +56,39 @@ vi.mock('vue-router', () => ({
 	RouterLink: vi.fn(),
 }));
 
+type ProjectFixture = {
+	id: string;
+	name: string;
+	type: string;
+	scopes: string[];
+	icon: ProjectIcon | null;
+};
+
+const myProjects: ProjectFixture[] = [
+	{
+		id: 'personal-1',
+		name: 'Me <me@n8n.io>',
+		type: 'personal',
+		scopes: ['agent:update'],
+		icon: null,
+	},
+	// Project admins and editors both hold `agent:update`.
+	{
+		id: 'p-write',
+		name: 'Support team',
+		type: 'team',
+		scopes: ['agent:update'],
+		icon: null,
+	},
+	{
+		id: 'p-read',
+		name: 'Viewers only',
+		type: 'team',
+		scopes: ['agent:read'],
+		icon: null,
+	},
+];
+
 const initialState = {
 	[STORES.PROJECTS]: {
 		personalProject: {
@@ -57,12 +98,7 @@ const initialState = {
 			icon: null,
 			scopes: ['agent:update'],
 		},
-		myProjects: [
-			{ id: 'personal-1', name: 'Me <me@n8n.io>', type: 'personal', scopes: ['agent:update'] },
-			// Project admins and editors both hold `agent:update`.
-			{ id: 'p-write', name: 'Support team', type: 'team', scopes: ['agent:update'] },
-			{ id: 'p-read', name: 'Viewers only', type: 'team', scopes: ['agent:read'] },
-		],
+		myProjects,
 	},
 };
 
@@ -92,6 +128,11 @@ function descriptionInput(getByTestId: (id: string) => HTMLElement) {
 	return getByTestId('collection-description-input').querySelector('textarea')!;
 }
 
+/** The chevron opens the menu. A click on the search field selects the first project. */
+async function openProjectMenu(select: HTMLElement) {
+	await userEvent.click(within(select).getByRole('button', { name: 'Show popup' }));
+}
+
 async function fillForm(
 	getByTestId: (id: string) => HTMLElement,
 	name: string,
@@ -106,8 +147,129 @@ describe('CollectionModal', () => {
 		pinia = createTestingPinia({ initialState });
 		collectionsStore = mockedStore(useCollectionsStore);
 		collectionsStore.createCollection.mockResolvedValue(created);
+		mockedStore(useRootStore).pushRef = 'push-ref-1';
 		showError.mockReset();
 		showMessage.mockReset();
+		track.mockReset();
+	});
+
+	describe('telemetry', () => {
+		it('sends no event when the dialog opens', () => {
+			renderModal({ props: { open: true, telemetrySource: { source: 'settings' } }, pinia });
+
+			expect(track).not.toHaveBeenCalled();
+		});
+
+		it('tracks the created collection after the server saved it', async () => {
+			const { getByTestId } = renderModal({
+				props: { open: true, telemetrySource: { source: 'agent', agentId: 'agent-1' } },
+				pinia,
+			});
+			track.mockClear();
+
+			await fillForm(getByTestId, 'Customer support', 'Refunds and pricing');
+			await userEvent.click(getByTestId('collection-modal-submit'));
+
+			await waitFor(() =>
+				expect(track).toHaveBeenCalledExactlyOnceWith(
+					TELEMETRY_EVENT.AGENTS.USER_CREATED_KNOWLEDGE_COLLECTION,
+					{
+						collection_id: 'c1',
+						project_id: 'personal-1',
+						source: 'agent',
+						agent_id: 'agent-1',
+						push_ref: 'push-ref-1',
+					},
+				),
+			);
+		});
+
+		it('tracks the created collection when the dialog opened again during the save', async () => {
+			const pending = createDeferredPromise<KnowledgeCollectionDto>();
+			collectionsStore.createCollection.mockReturnValue(pending.promise);
+			const { getByTestId, rerender, emitted } = renderModal({
+				props: { open: true, telemetrySource: { source: 'settings' } },
+				pinia,
+			});
+			track.mockClear();
+
+			await fillForm(getByTestId, 'Customer support', 'Refunds and pricing');
+			await userEvent.click(getByTestId('collection-modal-submit'));
+			await rerender({ open: false });
+			await rerender({ open: true });
+			track.mockClear();
+			pending.resolve(created);
+
+			await waitFor(() =>
+				expect(track).toHaveBeenCalledExactlyOnceWith(
+					TELEMETRY_EVENT.AGENTS.USER_CREATED_KNOWLEDGE_COLLECTION,
+					{
+						collection_id: 'c1',
+						project_id: 'personal-1',
+						source: 'settings',
+						push_ref: 'push-ref-1',
+					},
+				),
+			);
+			expect(emitted('created')).toBeUndefined();
+		});
+
+		it('tracks the source from when the save started when the source changed during the save', async () => {
+			const pending = createDeferredPromise<KnowledgeCollectionDto>();
+			collectionsStore.createCollection.mockReturnValue(pending.promise);
+			const { getByTestId, rerender } = renderModal({
+				props: { open: true, telemetrySource: { source: 'agent', agentId: 'agent-1' } },
+				pinia,
+			});
+			track.mockClear();
+
+			await fillForm(getByTestId, 'Customer support', 'Refunds and pricing');
+			await userEvent.click(getByTestId('collection-modal-submit'));
+			await rerender({ telemetrySource: { source: 'agent', agentId: 'agent-2' } });
+			pending.resolve(created);
+
+			await waitFor(() =>
+				expect(track).toHaveBeenCalledExactlyOnceWith(
+					TELEMETRY_EVENT.AGENTS.USER_CREATED_KNOWLEDGE_COLLECTION,
+					{
+						collection_id: 'c1',
+						project_id: 'personal-1',
+						source: 'agent',
+						agent_id: 'agent-1',
+						push_ref: 'push-ref-1',
+					},
+				),
+			);
+		});
+
+		it('tracks no created collection when the create fails', async () => {
+			collectionsStore.createCollection.mockRejectedValue(new Error('offline'));
+			const { getByTestId } = renderModal({
+				props: { open: true, telemetrySource: { source: 'settings' } },
+				pinia,
+			});
+			track.mockClear();
+
+			await fillForm(getByTestId, 'Customer support', 'Refunds and pricing');
+			await userEvent.click(getByTestId('collection-modal-submit'));
+
+			await waitFor(() => expect(showError).toHaveBeenCalled());
+			expect(track).not.toHaveBeenCalled();
+		});
+
+		it('tracks no created collection for an edit', async () => {
+			collectionsStore.updateCollection.mockResolvedValue({ ...created, name: 'Renamed' });
+			const { getByTestId } = renderModal({
+				props: { open: true, collection: created, telemetrySource: { source: 'settings' } },
+				pinia,
+			});
+
+			await userEvent.type(nameInput(getByTestId), ' 2');
+			await userEvent.click(getByTestId('collection-modal-submit'));
+
+			await waitFor(() => expect(collectionsStore.updateCollection).toHaveBeenCalled());
+			expect(track).not.toHaveBeenCalled();
+		});
 	});
 
 	it('shows the form with its labels and help texts', () => {
@@ -144,9 +306,10 @@ describe('CollectionModal', () => {
 	it('offers the personal project first, then the team projects where the user can edit agents', async () => {
 		const { getByTestId } = renderModal({ props: { open: true }, pinia });
 
-		const items = await getDropdownItems(getByTestId('collection-project-select'));
+		const select = getByTestId('collection-project-select');
+		await openProjectMenu(select);
 
-		expect(Array.from(items).map((item) => item.textContent?.trim())).toEqual([
+		expect(screen.getAllByRole('option').map((item) => item.textContent?.trim())).toEqual([
 			'Personal project',
 			'Support team',
 		]);
@@ -155,28 +318,30 @@ describe('CollectionModal', () => {
 	it('filters the projects by the name that the user types', async () => {
 		const { getByTestId } = renderModal({ props: { open: true }, pinia });
 
-		const items = await getDropdownItems(getByTestId('collection-project-select'));
-		await userEvent.keyboard('supp');
+		const select = getByTestId('collection-project-select');
+		await openProjectMenu(select);
+		const input = within(select).getByRole('combobox');
+		await userEvent.clear(input);
+		await userEvent.type(input, 'supp');
 
 		await waitFor(() =>
-			expect(
-				Array.from(items)
-					.filter((item) => (item as HTMLElement).style.display !== 'none')
-					.map((item) => item.textContent?.trim()),
-			).toEqual(['Support team']),
+			expect(screen.getAllByRole('option').map((item) => item.textContent?.trim())).toEqual([
+				'Support team',
+			]),
 		);
 	});
 
 	it('says so when no project matches the search', async () => {
 		const { getByTestId } = renderModal({ props: { open: true }, pinia });
 
-		await getDropdownItems(getByTestId('collection-project-select'));
-		await userEvent.keyboard('zzz');
+		const select = getByTestId('collection-project-select');
+		await openProjectMenu(select);
+		const input = within(select).getByRole('combobox');
+		await userEvent.clear(input);
+		await userEvent.type(input, 'zzz');
 
 		await waitFor(() =>
-			expect(document.querySelector('.el-select-dropdown__empty')).toHaveTextContent(
-				'No projects match your search',
-			),
+			expect(screen.getByRole('status')).toHaveTextContent('No projects match your search'),
 		);
 	});
 
@@ -212,12 +377,35 @@ describe('CollectionModal', () => {
 		});
 	});
 
+	it('shows a project emoji in the menu and in the closed field', async () => {
+		const state = structuredClone(initialState);
+		const team = state[STORES.PROJECTS].myProjects.find((project) => project.id === 'p-write');
+		if (team) team.icon = { type: 'emoji', value: '🚀' };
+		const emojiPinia = createTestingPinia({ initialState: state });
+
+		const { getByTestId } = renderModal({ props: { open: true }, pinia: emojiPinia });
+		const select = getByTestId('collection-project-select');
+		await openProjectMenu(select);
+		const teamOption = screen
+			.getAllByRole('option')
+			.find((item) => item.textContent?.includes('Support team'));
+
+		expect(teamOption).toHaveTextContent('🚀');
+		await userEvent.click(teamOption!);
+
+		expect(select).toHaveTextContent('🚀');
+		expect(within(select).getByRole('combobox')).toHaveValue('Support team');
+	});
+
 	it('creates the collection in the team project that the user picks', async () => {
 		const { getByTestId } = renderModal({ props: { open: true }, pinia });
 		await fillForm(getByTestId, 'Customer support', 'Refunds and pricing');
 
-		const items = await getDropdownItems(getByTestId('collection-project-select'));
-		const team = Array.from(items).find((item) => item.textContent?.includes('Support team'));
+		const select = getByTestId('collection-project-select');
+		await openProjectMenu(select);
+		const team = screen
+			.getAllByRole('option')
+			.find((item) => item.textContent?.includes('Support team'));
 		await userEvent.click(team!);
 		await userEvent.click(getByTestId('collection-modal-submit'));
 
@@ -244,7 +432,7 @@ describe('CollectionModal', () => {
 		});
 		const select = within(getByTestId('collection-project-select'));
 		expect(select.getByRole('combobox')).toBeDisabled();
-		expect(getByTestId('collection-project-select')).toHaveTextContent('Support team');
+		expect(select.getByRole('combobox')).toHaveValue('Support team');
 
 		await fillForm(getByTestId, 'Customer support', 'Refunds and pricing');
 		await userEvent.click(getByTestId('collection-modal-submit'));
@@ -291,8 +479,10 @@ describe('CollectionModal', () => {
 		await userEvent.click(getByTestId('collection-modal-submit'));
 		await waitFor(() => expect(getByTestId('collection-name-error')).toBeInTheDocument());
 
-		const items = await getDropdownItems(getByTestId('collection-project-select'));
-		const team = Array.from(items).find((item) => item.textContent?.includes('Support team'));
+		await openProjectMenu(getByTestId('collection-project-select'));
+		const team = screen
+			.getAllByRole('option')
+			.find((item) => item.textContent?.includes('Support team'));
 		await userEvent.click(team!);
 
 		expect(queryByTestId('collection-name-error')).toBeNull();
@@ -559,64 +749,6 @@ describe('CollectionModal', () => {
 			expect(nameInput(getByTestId)).toHaveValue('');
 			expect(getByTestId('collection-project-select')).toBeInTheDocument();
 			expect(getByTestId('collection-modal-submit')).toHaveTextContent('Create collection');
-		});
-	});
-
-	describe('in description-only mode', () => {
-		const existing: KnowledgeCollectionDto = {
-			...created,
-			id: 'c7',
-			name: 'Support knowledge base',
-			description: 'Every help-centre article',
-			homeProject: { id: 'p-write', name: 'Support team', type: 'team' },
-		};
-		const described: KnowledgeCollectionDto = {
-			...existing,
-			description: 'Help-centre articles and macros',
-		};
-
-		function renderDescriptionOnly() {
-			return renderModal({
-				props: { open: true, collection: existing, descriptionOnly: true },
-				pinia,
-			});
-		}
-
-		beforeEach(() => {
-			collectionsStore.updateCollection.mockResolvedValue(described);
-		});
-
-		it('shows the name of the collection as the header and no name field', () => {
-			const { getByTestId, getByRole, queryByTestId } = renderDescriptionOnly();
-
-			expect(getByRole('heading', { name: 'Support knowledge base' })).toBeInTheDocument();
-			expect(getByTestId('collection-modal')).not.toHaveTextContent('Edit collection');
-			expect(queryByTestId('collection-name-input')).toBeNull();
-			expect(descriptionInput(getByTestId)).toHaveValue('Every help-centre article');
-		});
-
-		it('saves a description change without the name field', async () => {
-			const { getByTestId, emitted } = renderDescriptionOnly();
-
-			await userEvent.clear(descriptionInput(getByTestId));
-			await userEvent.type(descriptionInput(getByTestId), 'Help-centre articles and macros');
-			await userEvent.click(getByTestId('collection-modal-submit'));
-
-			expect(collectionsStore.updateCollection).toHaveBeenCalledWith('p-write', 'c7', {
-				description: 'Help-centre articles and macros',
-			});
-			await waitFor(() => expect(emitted('saved')).toEqual([[described]]));
-			expect(emitted('update:open')).toEqual([[false]]);
-		});
-
-		it('shows the required error and saves nothing when the user clears the description', async () => {
-			const { getByTestId, getAllByText } = renderDescriptionOnly();
-
-			await userEvent.clear(descriptionInput(getByTestId));
-			await userEvent.click(getByTestId('collection-modal-submit'));
-
-			expect(getAllByText('This field is required')).toHaveLength(1);
-			expect(collectionsStore.updateCollection).not.toHaveBeenCalled();
 		});
 	});
 });

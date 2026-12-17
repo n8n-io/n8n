@@ -1,4 +1,5 @@
 import type { SerializableAgentState } from '@n8n/agents';
+import { unwrapToolCatalogCall } from '@n8n/api-types';
 import type { OperationContext } from '@n8n/db';
 import { Service } from '@n8n/di';
 
@@ -61,7 +62,13 @@ export class AgentConversationStateService {
 			.flatMap((message) => ('content' in message ? message.content : []))
 			.flatMap((block) =>
 				block.type === 'tool-call' && block.state === 'resolved'
-					? [{ toolCallId: block.toolCallId, toolName: block.toolName, output: block.output }]
+					? [
+							{
+								toolCallId: block.toolCallId,
+								toolName: unwrapToolCatalogCall(block.toolName, block.input).toolName,
+								output: block.output,
+							},
+						]
 					: [],
 			);
 		return {

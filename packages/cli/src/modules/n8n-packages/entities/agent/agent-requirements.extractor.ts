@@ -31,7 +31,7 @@ export class AgentRequirementsExtractor {
 		const nodes = nodeTools.map(({ node }) => ({
 			type: node.nodeType,
 			typeVersion: node.nodeTypeVersion,
-			parameters: node.nodeParameters,
+			parameters: node.nodeParameters ?? {},
 		}));
 		const workflowIds = new Set(
 			extractAgentWorkflowRefs(config).map((tool) => {

@@ -31,6 +31,7 @@ import {
 } from './credentials-auto-assign';
 import { validateDataTableReferencesForWorkflow } from './data-table-validation';
 import { getErrorCode } from './error-code.utils';
+import { createHttpCredentialCheck, type ReadCredential } from './http-credential-warnings';
 import { validateScheduleTriggerIntervals } from './schedule-trigger-validation';
 import { sanitizeSkillsUsed, SKILLS_USED_PARAM_DESCRIPTION } from './skills-used';
 import { topLevelItemsWarning } from './top-level-items-warning';
@@ -62,6 +63,7 @@ import {
 const MAX_WORKFLOW_DESCRIPTION_LENGTH = 255;
 
 export type CreateWorkflowFromCodeToolOptions = {
+	readCredential?: ReadCredential;
 	/**
 	 * Reports which of the workflow's node types are verified community nodes
 	 * that are not installed here, so creation can warn that the workflow will
@@ -93,7 +95,7 @@ const buildInputSchema = (maxWorkflowCodeLength: number) =>
 			.string()
 			.max(maxWorkflowCodeLength)
 			.describe(
-				`Full TypeScript/JavaScript workflow code using the n8n Workflow SDK. Must be validated first with ${CODE_BUILDER_VALIDATE_TOOL.toolName}. Max ${maxWorkflowCodeLength} characters.`,
+				`Full workflow code using the n8n Workflow SDK. Max ${maxWorkflowCodeLength} characters.`,
 			),
 		skillsUsed: z.array(z.string()).optional().describe(SKILLS_USED_PARAM_DESCRIPTION),
 		name: z
@@ -343,7 +345,7 @@ export const createCreateWorkflowFromCodeTool = (
 ): ToolDefinition<CreateWorkflowFromCodeInputSchema> => ({
 	name: MCP_CREATE_WORKFLOW_FROM_CODE_TOOL.toolName,
 	config: {
-		description: `Create a workflow in n8n from validated SDK code. This tool expects code that already follows the n8n Workflow SDK patterns and has passed ${CODE_BUILDER_VALIDATE_TOOL.toolName}. If code fails to parse, call get_workflow_sdk_reference, rewrite the code using the reference, validate again, then retry creation. If the user named a target project, resolve it via search_projects before calling this tool; when projectId is omitted, the workflow is created in the user's personal project. If the user named a target folder, resolve it via search_folders. If you used n8n skills while preparing this workflow, pass their identifiers in skillsUsed. After creation, always tell the user which project — and folder, if any — the workflow landed in (see the targetProject and targetFolder fields in the response).`,
+		description: `Create a workflow in n8n from n8n Workflow SDK code. This tool validates the code before it saves, so do not call ${CODE_BUILDER_VALIDATE_TOOL.toolName} first. If the code fails to parse, read the error (call get_workflow_sdk_reference if you have not read it), fix the code, and call this tool again. If the response has warnings, repair them with update_workflow. If the user named a target project, resolve it via search_projects before calling this tool; when projectId is omitted, the workflow is created in the user's personal project. If the user named a target folder, resolve it via search_folders. If you used n8n skills while preparing this workflow, pass their identifiers in skillsUsed. After creation, always tell the user which project — and folder, if any — the workflow landed in (see the targetProject and targetFolder fields in the response).`,
 		inputSchema: buildInputSchema(options.maxWorkflowCodeLength ?? MAX_WORKFLOW_CODE_LENGTH),
 		outputSchema,
 		annotations: {
@@ -563,8 +565,10 @@ export const createCreateWorkflowFromCodeTool = (
 				options.installToolAvailable,
 			);
 
+			const checkCredentials = createHttpCredentialCheck(options.readCredential);
 			const warnings = [
 				...result.warnings,
+				...(await checkCredentials(savedWorkflow.nodes)),
 				...(ceilingWarning ? [ceilingWarning] : []),
 				...uninstalledWarnings,
 			];
@@ -636,7 +640,7 @@ export const createCreateWorkflowFromCodeTool = (
 			}
 
 			const hint = getSdkReferenceHint(error, {
-				afterReference: `Rewrite the code, call ${CODE_BUILDER_VALIDATE_TOOL.toolName} until it returns valid=true, then call ${MCP_CREATE_WORKFLOW_FROM_CODE_TOOL.toolName} again.`,
+				afterReference: `Fix the code and call ${MCP_CREATE_WORKFLOW_FROM_CODE_TOOL.toolName} again.`,
 			});
 			const output = {
 				error: errorMessage,

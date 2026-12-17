@@ -10,12 +10,6 @@ import {
 	ENABLE_POSTHOG_AUTOCAPTURE_EXPERIMENT,
 	EXPERIMENTS_TO_TRACK,
 } from '@/app/constants/experiments';
-// Experiment cleanup (133_agent_builder_experiment_cohort)
-import {
-	getAgentBuilderExperimentEnrollment,
-	isAgentBuilderExperiment,
-} from '@/experiments/agentBuilder/enrollment';
-// EOF Experiment cleanup
 
 /**
  * The experiments that the feature-flag store tracks, and their rules. The store
@@ -24,15 +18,6 @@ import {
  */
 export const registerExperimentTracking = () => {
 	const rules: Record<string, ExperimentTrackingRule> = {};
-
-	// Experiment cleanup (133_agent_builder_experiment_cohort)
-	// The cohort flag enrols a user in at most one agent builder experiment.
-	for (const name of EXPERIMENTS_TO_TRACK.filter(isAgentBuilderExperiment)) {
-		rules[name] = {
-			shouldTrack: (getVariant) => getAgentBuilderExperimentEnrollment(getVariant)?.name === name,
-		};
-	}
-	// EOF Experiment cleanup
 
 	// Experiment cleanup (123_surface_mcp_to_claude_trial_users)
 	rules[MCP_DISCOVERY_EXPERIMENT.name] = {
