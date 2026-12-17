@@ -51,6 +51,34 @@ describe('CodeSandboxClient deletes', () => {
 	});
 });
 
+describe('CodeSandboxClient.deleteGroup', () => {
+	const config = { url: 'http://sandbox', apiKey: 'key' } as CodeSandboxConfig;
+
+	afterEach(() => vi.restoreAllMocks());
+
+	it('deletes the code sandboxes of the group, with the grace period and the signal', async () => {
+		const deleteCodeSandboxGroup = vi
+			.spyOn(SandboxClient.prototype, 'deleteCodeSandboxGroup')
+			.mockResolvedValue();
+		const { signal } = new AbortController();
+
+		await new CodeSandboxClient(config, mockLogger()).deleteGroup('g1', 150, signal);
+
+		expect(deleteCodeSandboxGroup).toHaveBeenCalledExactlyOnceWith('g1', {
+			gracePeriodSeconds: 150,
+			signal,
+		});
+	});
+
+	it('passes on a failed delete', async () => {
+		const aborted = new SandboxServiceError('Request aborted', 0);
+		vi.spyOn(SandboxClient.prototype, 'deleteCodeSandboxGroup').mockRejectedValue(aborted);
+		const client = new CodeSandboxClient(config, mockLogger());
+
+		await expect(client.deleteGroup('g1', 0, AbortSignal.abort())).rejects.toBe(aborted);
+	});
+});
+
 describe('CodeSandboxClient.runTask', () => {
 	const config = {
 		url: 'http://sandbox',

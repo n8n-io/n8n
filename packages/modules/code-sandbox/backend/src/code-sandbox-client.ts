@@ -59,6 +59,16 @@ export class CodeSandboxClient {
 	}
 
 	/**
+	 * Deletes all sandboxes of the group. With a grace period of 0, resolves when the service
+	 * deleted them, which stops their tasks. Above 0, resolves when the service accepted the
+	 * delete: the tasks that run get this time to finish, and the sandboxes take no new task.
+	 * A group with no sandbox is a success. `signal` stops the request and its retries.
+	 */
+	async deleteGroup(group: string, gracePeriodSeconds: number, signal: AbortSignal): Promise<void> {
+		await this.client.deleteCodeSandboxGroup(group, { gracePeriodSeconds, signal });
+	}
+
+	/**
 	 * Runs the task and returns its outcome. A finished task has the valid content of its
 	 * result file, and its outputs are deleted from the sandbox.
 	 *
