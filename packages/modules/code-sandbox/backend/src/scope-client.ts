@@ -79,6 +79,17 @@ export class ScopeClient {
 		}
 	}
 
+	/**
+	 * Closes the group of an execution that stopped and that has a globally unique id. Unlike
+	 * `closeExecutionGroup`, it sends the delete also when this process started no task in the
+	 * group: all instances build the same group, so the sandboxes can be of another instance.
+	 */
+	closeGloballyUniqueExecutionGroup(executionId: string, stop: ExecutionStop): void {
+		const group = this.executionGroup(executionId, true);
+		this.openGroups.delete(group);
+		this.groupDeleteSender.send(group, stop);
+	}
+
 	/** Marks the group of the scope as open. A scope with no group marks nothing. */
 	private openGroupOf(scopeKey: ScopeKey): void {
 		const group = this.sandboxGroup(scopeKey);

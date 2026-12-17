@@ -9,6 +9,7 @@ import type {
 	ExecutionResponseSender,
 	IStepExecutor,
 	LifecycleEventCallback,
+	LifecycleEventPublisher,
 	WorkQueueFactory,
 } from '@n8n/engine';
 import {
@@ -37,6 +38,7 @@ import { CredentialsHelper } from '@/credentials-helper';
 import { NodeTypesProxy } from '@n8n/backend-services';
 
 import { EngineAdditionalDataBuilder } from './engine-additional-data';
+import { EngineCodeSandboxGroupCloser } from './engine-code-sandbox-group-closer';
 import { EngineControlPlaneTransport } from './control-plane/engine-control-plane-transport';
 import { EngineCredentialsClient } from './credentials/engine-credentials-client';
 import { createErrorWorkflowResolver } from './workflow-resolve/engine-error-workflow-resolver';
@@ -103,6 +105,7 @@ export class EngineV2Runtime {
 		private readonly additionalDataBuilder: EngineAdditionalDataBuilder,
 		private readonly binaryDataService: BinaryDataService,
 		private readonly metricsConfig: PrometheusMetricsConfig,
+		private readonly codeSandboxGroupCloser: EngineCodeSandboxGroupCloser,
 	) {
 		this.logger = this.logger.scoped('engine-v2');
 		this.dataTablesHttp = transport.forScope('data-tables:use');
@@ -110,11 +113,13 @@ export class EngineV2Runtime {
 
 	async init(options: EngineV2RuntimeOptions): Promise<void> {
 		try {
+			const codeSandboxGroupClosePublisher = await this.codeSandboxGroupCloser.createPublisher();
+
 			await this.initDb();
 
 			await this.initMetrics(options);
 
-			this.initEngine(options);
+			this.initEngine(options, codeSandboxGroupClosePublisher);
 
 			await this.initServer();
 		} catch (error) {
@@ -162,12 +167,10 @@ export class EngineV2Runtime {
 		this.metrics.registerPool(() => readPoolStats(dataSource), this.engineConfig.databasePoolSize);
 	}
 
-	private initEngine({
-		responseSender,
-		lifecycleEventSender,
-		workQueueFactory,
-		roles,
-	}: EngineV2RuntimeOptions): void {
+	private initEngine(
+		{ responseSender, lifecycleEventSender, workQueueFactory, roles }: EngineV2RuntimeOptions,
+		localLifecycleEventPublisher: LifecycleEventPublisher | undefined,
+	): void {
 		assert(this.dataSource, 'Engine v2 cannot start without a data source');
 
 		const stopping = new AbortController();
@@ -204,6 +207,7 @@ export class EngineV2Runtime {
 				lifecycleEventCallback: lifecycleEventSender
 					? async (events, signal) => await lifecycleEventSender.send(events, signal)
 					: undefined,
+				localLifecycleEventPublisher,
 				// The same call the v1 hard delete makes: one prefix per run, safe to repeat.
 				deleteExecutionFiles: async ({ workflowId, executionId }) =>
 					await this.binaryDataService.deleteMany([
