@@ -33,7 +33,6 @@ import {
 
 const props = defineProps<{
 	open: boolean;
-	mode: 'enable' | 'edit';
 	settings: PublicApiRateLimitSettings;
 	defaults: PublicApiRateLimitSettingsResponse['defaults'];
 	envManagedFields: Array<keyof PublicApiRateLimitSettings>;
@@ -98,17 +97,17 @@ const hasErrors = computed(() =>
 const isEmpty = computed(() => hasNoLimits(inputs.value));
 const showFixMessage = computed(() => submitted.value && hasErrors.value);
 const isEnabledLocked = computed(() => props.envManagedFields.includes('enabled'));
-const canDisable = computed(() => props.mode === 'edit' && !isEnabledLocked.value);
+const canDisable = computed(() => props.settings.enabled && !isEnabledLocked.value);
 const willDisable = computed(() => canDisable.value && isEmpty.value && !hasErrors.value);
 
 const title = computed(() =>
-	props.mode === 'enable'
-		? i18n.baseText('settings.security.rateLimits.dialog.enable.title')
-		: i18n.baseText('settings.security.rateLimits.dialog.edit.title'),
+	props.settings.enabled
+		? i18n.baseText('settings.security.rateLimits.dialog.edit.title')
+		: i18n.baseText('settings.security.rateLimits.dialog.enable.title'),
 );
 
 const primaryLabel = computed(() => {
-	if (props.mode === 'enable') {
+	if (!props.settings.enabled) {
 		return i18n.baseText('settings.security.rateLimits.dialog.enable.button');
 	}
 	return willDisable.value

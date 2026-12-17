@@ -4,13 +4,11 @@ import { createTestingPinia } from '@pinia/testing';
 import { setActivePinia } from 'pinia';
 import { screen, waitFor } from '@testing-library/vue';
 import userEvent from '@testing-library/user-event';
-import { createRouter, createWebHistory } from 'vue-router';
 
 import { createComponentRenderer } from '@/__tests__/render';
 import { mockedStore } from '@/__tests__/utils';
-import { VIEWS } from '@n8n/frontend-constants/views';
 
-import ApiKeyRateLimitsSection from './ApiKeyRateLimitsSection.vue';
+import ApiKeyRateLimitsRow from './ApiKeyRateLimitsRow.vue';
 import { RATE_LIMIT_ROW_KEYS } from './rateLimits';
 
 const getSettings = vi.fn();
@@ -58,20 +56,12 @@ const pinia = createTestingPinia();
 setActivePinia(pinia);
 const settingsStore = mockedStore(useSettingsStore);
 
-const router = createRouter({
-	history: createWebHistory(),
-	routes: [{ path: '/settings/api', name: VIEWS.API_SETTINGS, component: { template: '<div />' } }],
-});
-
-const renderSection = createComponentRenderer(ApiKeyRateLimitsSection, {
-	pinia,
-	global: { plugins: [router], stubs: { RouterLink: false } },
-});
+const renderRow = createComponentRenderer(ApiKeyRateLimitsRow, { pinia });
 
 async function renderLoaded(overrides: Partial<PublicApiRateLimitSettingsResponse> = {}) {
 	getSettings.mockResolvedValue(response(overrides));
-	const result = renderSection();
-	await waitFor(() => expect(result.getByTestId('rate-limits-toggle')).toBeInTheDocument());
+	const result = renderRow();
+	await waitFor(() => expect(result.getByTestId('rate-limits-row')).toBeInTheDocument());
 	return result;
 }
 
@@ -84,83 +74,51 @@ async function clearAllLimits() {
 	}
 }
 
-describe('ApiKeyRateLimitsSection', () => {
+describe('ApiKeyRateLimitsRow', () => {
 	beforeEach(() => {
 		vi.clearAllMocks();
 		settingsStore.isPublicApiEnabled = true;
 		updateSettings.mockImplementation(async (_context, data) => response(data));
 	});
 
-	describe('the section', () => {
-		it('names the section after the Public API', async () => {
-			const { getByText } = await renderLoaded();
+	describe('the row', () => {
+		it('names the row after the API limits', async () => {
+			const { getByTestId } = await renderLoaded();
 
-			expect(getByText('Public API Limits')).toBeInTheDocument();
-		});
-
-		it('names the toggle after its row', async () => {
-			const { getByRole } = await renderLoaded();
-
-			expect(getByRole('switch', { name: 'Enable API key rate limits' })).toBeInTheDocument();
-		});
-
-		it('links the description to the API keys page and the rate limits docs', async () => {
-			const { getByTestId, getByRole } = await renderLoaded();
-
-			expect(getByTestId('rate-limits-description')).toHaveTextContent(
-				'Cap how many requests your public API keys can make with rate limits',
+			expect(getByTestId('rate-limits-row')).toHaveTextContent(
+				'API limitsSet API limits for every API key on the instance.',
 			);
-			const apiKeysLink = getByTestId('rate-limits-api-keys-link');
-			expect(apiKeysLink).toHaveTextContent('API keys');
-			expect(apiKeysLink).toHaveAttribute('href', '/settings/api');
-			const docsLink = getByRole('link', { name: 'rate limits' });
-			expect(docsLink).toHaveAttribute('href', 'https://docs.n8n.io/connect/n8n-api/rate-limits');
-			expect(docsLink).toHaveAttribute('target', '_blank');
 		});
 
-		it('does not show the limits while rate limiting is off', async () => {
-			const { queryByTestId } = await renderLoaded();
+		it('shows no limits while rate limiting is off', async () => {
+			const { getByTestId } = await renderLoaded();
 
-			expect(queryByTestId('rate-limits-summary-allEndpoints')).not.toBeInTheDocument();
+			expect(getByTestId('rate-limits-count')).toHaveTextContent('No limits');
 		});
 
-		it('shows the limits while rate limiting is on', async () => {
+		it('counts the limits that are set while rate limiting is on', async () => {
 			const { getByTestId } = await renderLoaded({ enabled: true, endpointWriteLimit: 0 });
 
-			expect(getByTestId('rate-limits-summary-allEndpoints')).toHaveTextContent(
-				'1,200 reads · 600 writes / 60 seconds',
-			);
-			expect(getByTestId('rate-limits-summary-individualEndpoints')).toHaveTextContent(
-				'1,000 reads / 60 seconds · no limit on writes',
-			);
+			expect(getByTestId('rate-limits-count')).toHaveTextContent('3 limits');
 		});
 
-		it('turns rate limiting off with the toggle and keeps the limits', async () => {
-			const { getByTestId } = await renderLoaded({ enabled: true });
-
-			await userEvent.click(getByTestId('rate-limits-toggle'));
-
-			await waitFor(() =>
-				expect(updateSettings).toHaveBeenCalledWith({}, { ...settingsOf, enabled: false }),
-			);
-		});
-
-		it('hides the section and shows an error when the settings cannot be loaded', async () => {
+		it('hides the row and shows an error when the settings cannot be loaded', async () => {
 			getSettings.mockRejectedValue(new Error('boom'));
-			const { queryByTestId } = renderSection();
+			const { queryByTestId } = renderRow();
 
 			await waitFor(() => expect(showError).toHaveBeenCalled());
-			expect(queryByTestId('rate-limits-section')).not.toBeInTheDocument();
+			expect(queryByTestId('rate-limits-row')).not.toBeInTheDocument();
 		});
 
 		it('shows an error when the settings cannot be saved', async () => {
 			updateSettings.mockRejectedValue(new Error('boom'));
 			const { getByTestId } = await renderLoaded({ enabled: true });
 
-			await userEvent.click(getByTestId('rate-limits-toggle'));
+			await userEvent.click(getByTestId('rate-limits-row'));
+			await userEvent.click(screen.getByTestId('rate-limits-save'));
 
 			await waitFor(() => expect(showError).toHaveBeenCalled());
-			expect(getByTestId('rate-limits-summary-allEndpoints')).toBeInTheDocument();
+			expect(getByTestId('rate-limits-count')).toHaveTextContent('4 limits');
 		});
 	});
 
@@ -168,7 +126,7 @@ describe('ApiKeyRateLimitsSection', () => {
 		it('describes the limits in the dialog', async () => {
 			const { getByTestId } = await renderLoaded();
 
-			await userEvent.click(getByTestId('rate-limits-toggle'));
+			await userEvent.click(getByTestId('rate-limits-row'));
 
 			expect(
 				screen.getByText(
@@ -180,7 +138,7 @@ describe('ApiKeyRateLimitsSection', () => {
 		it('shows the reset icon on the reset all button', async () => {
 			const { getByTestId } = await renderLoaded({ enabled: true, globalReadLimit: 5 });
 
-			await userEvent.click(getByTestId('rate-limits-edit'));
+			await userEvent.click(getByTestId('rate-limits-row'));
 
 			expect(
 				screen.getByTestId('rate-limits-reset-all').querySelector('[data-icon="undo-2"]'),
@@ -190,7 +148,7 @@ describe('ApiKeyRateLimitsSection', () => {
 		it('names each limit and window input after its group and kind', async () => {
 			const { getByTestId } = await renderLoaded();
 
-			await userEvent.click(getByTestId('rate-limits-toggle'));
+			await userEvent.click(getByTestId('rate-limits-row'));
 
 			expect(limitInput('endpointWrite')).toHaveAccessibleName('Individual endpoints: Write limit');
 			expect(screen.getByTestId('rate-limits-window-globalRead')).toHaveAccessibleName(
@@ -201,7 +159,7 @@ describe('ApiKeyRateLimitsSection', () => {
 		it('opens the dialog with the stored values and turns rate limiting on when saved', async () => {
 			const { getByTestId } = await renderLoaded();
 
-			await userEvent.click(getByTestId('rate-limits-toggle'));
+			await userEvent.click(getByTestId('rate-limits-row'));
 
 			expect(limitInput('globalRead').value).toBe('1200');
 			await userEvent.click(screen.getByTestId('rate-limits-save'));
@@ -209,23 +167,23 @@ describe('ApiKeyRateLimitsSection', () => {
 			await waitFor(() =>
 				expect(updateSettings).toHaveBeenCalledWith({}, { ...settingsOf, enabled: true }),
 			);
-			expect(getByTestId('rate-limits-summary-allEndpoints')).toBeInTheDocument();
+			expect(getByTestId('rate-limits-count')).toHaveTextContent('4 limits');
 		});
 
 		it('keeps rate limiting off when the dialog is cancelled', async () => {
-			const { getByTestId, queryByTestId } = await renderLoaded();
+			const { getByTestId } = await renderLoaded();
 
-			await userEvent.click(getByTestId('rate-limits-toggle'));
+			await userEvent.click(getByTestId('rate-limits-row'));
 			await userEvent.click(screen.getByTestId('rate-limits-cancel'));
 
 			expect(updateSettings).not.toHaveBeenCalled();
-			expect(queryByTestId('rate-limits-summary-allEndpoints')).not.toBeInTheDocument();
+			expect(getByTestId('rate-limits-count')).toHaveTextContent('No limits');
 		});
 
 		it('does not turn rate limiting on while no limit is set', async () => {
 			const { getByTestId } = await renderLoaded();
 
-			await userEvent.click(getByTestId('rate-limits-toggle'));
+			await userEvent.click(getByTestId('rate-limits-row'));
 			await clearAllLimits();
 
 			expect(screen.getByTestId('rate-limits-save')).toBeDisabled();
@@ -234,7 +192,7 @@ describe('ApiKeyRateLimitsSection', () => {
 		it('turns rate limiting off when every limit is cleared in the edit dialog', async () => {
 			const { getByTestId } = await renderLoaded({ enabled: true });
 
-			await userEvent.click(getByTestId('rate-limits-edit'));
+			await userEvent.click(getByTestId('rate-limits-row'));
 			await clearAllLimits();
 			const save = screen.getByTestId('rate-limits-save');
 			expect(save).toHaveTextContent('Disable limits');
@@ -258,7 +216,7 @@ describe('ApiKeyRateLimitsSection', () => {
 		it('shows an error for an invalid limit and does not save', async () => {
 			const { getByTestId } = await renderLoaded({ enabled: true });
 
-			await userEvent.click(getByTestId('rate-limits-edit'));
+			await userEvent.click(getByTestId('rate-limits-row'));
 			await userEvent.clear(limitInput('globalRead'));
 			await userEvent.type(limitInput('globalRead'), 'abc');
 			await userEvent.tab();
@@ -274,7 +232,7 @@ describe('ApiKeyRateLimitsSection', () => {
 		it('warns when a per-endpoint limit is above the all-endpoints limit', async () => {
 			const { getByTestId } = await renderLoaded({ enabled: true });
 
-			await userEvent.click(getByTestId('rate-limits-edit'));
+			await userEvent.click(getByTestId('rate-limits-row'));
 			await userEvent.clear(limitInput('endpointRead'));
 			await userEvent.type(limitInput('endpointRead'), '5000');
 
@@ -291,8 +249,7 @@ describe('ApiKeyRateLimitsSection', () => {
 				envManagedFields: ['enabled', 'globalReadLimit'],
 			});
 
-			expect(getByTestId('rate-limits-toggle')).toBeDisabled();
-			await userEvent.click(getByTestId('rate-limits-edit'));
+			await userEvent.click(getByTestId('rate-limits-row'));
 			expect(limitInput('globalRead')).toBeDisabled();
 			expect(limitInput('globalWrite')).not.toBeDisabled();
 		});
@@ -300,7 +257,7 @@ describe('ApiKeyRateLimitsSection', () => {
 		it('does not offer to turn rate limiting off when an environment variable turns it on', async () => {
 			const { getByTestId } = await renderLoaded({ enabled: true, envManagedFields: ['enabled'] });
 
-			await userEvent.click(getByTestId('rate-limits-edit'));
+			await userEvent.click(getByTestId('rate-limits-row'));
 			await clearAllLimits();
 
 			const save = screen.getByTestId('rate-limits-save');
@@ -315,7 +272,7 @@ describe('ApiKeyRateLimitsSection', () => {
 				envManagedFields: ['globalReadWindowSeconds'],
 			});
 
-			await userEvent.click(getByTestId('rate-limits-edit'));
+			await userEvent.click(getByTestId('rate-limits-row'));
 			await userEvent.clear(limitInput('globalRead'));
 			await userEvent.type(limitInput('globalRead'), '5');
 			const reset = screen.getByTestId('rate-limits-reset-globalRead');
@@ -328,14 +285,17 @@ describe('ApiKeyRateLimitsSection', () => {
 			);
 		});
 
-		it('explains how to change the limits when an environment variable turns them on', async () => {
-			const { getByTestId } = await renderLoaded({ enabled: true, envManagedFields: ['enabled'] });
+		it('locks the row and explains why when an environment variable turns the limits off', async () => {
+			const { getByTestId } = await renderLoaded({ envManagedFields: ['enabled'] });
 
-			await userEvent.hover(getByTestId('rate-limits-toggle').parentElement!);
+			await userEvent.click(getByTestId('rate-limits-row'));
+			await userEvent.hover(getByTestId('rate-limits-count'));
 
+			expect(getByTestId('rate-limits-row')).toHaveAttribute('aria-disabled', 'true');
+			expect(screen.queryByTestId('rate-limits-dialog')).not.toBeInTheDocument();
 			expect(
 				await screen.findByText(
-					'These limits are set through an environment variable. To change them or turn them off, edit the variable.',
+					'An environment variable turns these limits off. To turn them on, edit the variable.',
 				),
 			).toBeInTheDocument();
 		});
@@ -346,7 +306,7 @@ describe('ApiKeyRateLimitsSection', () => {
 				envManagedFields: ['globalReadLimit'],
 			});
 
-			await userEvent.click(getByTestId('rate-limits-edit'));
+			await userEvent.click(getByTestId('rate-limits-row'));
 			await userEvent.hover(limitInput('globalRead').parentElement!);
 
 			expect(
@@ -362,18 +322,14 @@ describe('ApiKeyRateLimitsSection', () => {
 			settingsStore.isPublicApiEnabled = false;
 		});
 
-		it('locks the toggle and the edit button', async () => {
+		it('locks the row and explains that the limits do not apply', async () => {
 			const { getByTestId } = await renderLoaded({ enabled: true });
 
-			expect(getByTestId('rate-limits-toggle')).toBeDisabled();
-			expect(getByTestId('rate-limits-edit')).toBeDisabled();
-		});
+			await userEvent.click(getByTestId('rate-limits-row'));
+			await userEvent.hover(getByTestId('rate-limits-count'));
 
-		it('explains that the limits do not apply', async () => {
-			const { getByTestId } = await renderLoaded({ enabled: true, envManagedFields: ['enabled'] });
-
-			await userEvent.hover(getByTestId('rate-limits-toggle').parentElement!);
-
+			expect(getByTestId('rate-limits-row')).toHaveAttribute('aria-disabled', 'true');
+			expect(screen.queryByTestId('rate-limits-dialog')).not.toBeInTheDocument();
 			expect(
 				await screen.findByText(
 					'API keys are turned off on this instance, so these limits do not apply.',

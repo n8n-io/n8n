@@ -30,7 +30,7 @@ import { useUsersStore } from '@n8n/stores/users.store';
 import { usePageRedirectionHelper } from '@/app/composables/usePageRedirectionHelper';
 import DataRedactionSection from './DataRedactionSection.vue';
 import WorkflowReviewsSection from './WorkflowReviewsSection.vue';
-import ApiKeyRateLimitsSection from './rateLimits/ApiKeyRateLimitsSection.vue';
+import ApiKeyRateLimitsRow from './rateLimits/ApiKeyRateLimitsRow.vue';
 import { PUBLIC_API_RATE_LIMIT_SETTINGS_FLAG } from './rateLimits/rateLimits';
 import { usePostHog } from '@/app/stores/posthog.store';
 import { useExecutionLimitsAccess } from '@n8n/frontend-module-execution-limits';
@@ -451,12 +451,13 @@ const sharingCountText = computed(() => {
 		</N8nSettingsSection>
 
 		<N8nSettingsSection
-			v-if="canReadExecutionLimits"
-			:title="i18n.baseText('settings.security.executionLimits.section')"
-			data-test-id="security-execution-limits-section"
+			v-if="canReadExecutionLimits || isRateLimitSettingsEnabled"
+			:title="i18n.baseText('settings.security.limits.section')"
+			data-test-id="security-limits-section"
 		>
 			<N8nSettingsRowGroup>
 				<N8nSettingsRow
+					v-if="canReadExecutionLimits"
 					clickable
 					:title="i18n.baseText('settings.security.executionLimits.title')"
 					data-test-id="security-execution-limits-row"
@@ -479,10 +480,9 @@ const sharingCountText = computed(() => {
 						<N8nSettingsRowConfigure :value="i18n.baseText('generic.configure')" />
 					</template>
 				</N8nSettingsRow>
+				<ApiKeyRateLimitsRow v-if="isRateLimitSettingsEnabled" />
 			</N8nSettingsRowGroup>
 		</N8nSettingsSection>
-
-		<ApiKeyRateLimitsSection v-if="isRateLimitSettingsEnabled" />
 
 		<N8nAlertDialog
 			:open="showPublishingDialog"

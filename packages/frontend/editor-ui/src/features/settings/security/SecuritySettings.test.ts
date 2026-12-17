@@ -125,7 +125,7 @@ describe('SecuritySettings', () => {
 
 			const row = getByRole('button', { name: 'Workflow limits' });
 			expect(row).toHaveTextContent('Configure');
-			expect(getByTestId('security-execution-limits-section')).toHaveTextContent('Limits');
+			expect(getByTestId('security-limits-section')).toHaveTextContent('Limits');
 			expect(within(row).getByTestId('security-execution-limits-preview-badge')).toHaveTextContent(
 				'Preview',
 			);
@@ -134,10 +134,10 @@ describe('SecuritySettings', () => {
 			expect(routerPush).toHaveBeenCalledWith({ name: 'ExecutionLimitsView' });
 		});
 
-		it('hides the workflow limits section when the user cannot read execution limits', () => {
+		it('hides the Limits section when no limits row applies to the user', () => {
 			const { queryByTestId } = renderView();
 
-			expect(queryByTestId('security-execution-limits-section')).not.toBeInTheDocument();
+			expect(queryByTestId('security-limits-section')).not.toBeInTheDocument();
 		});
 
 		it('renders the Limits section after the review sections', async () => {
@@ -149,7 +149,7 @@ describe('SecuritySettings', () => {
 			const { findByTestId, getByTestId } = renderView();
 
 			const reviewsSection = await findByTestId('security-workflow-reviews-section');
-			const limitsSection = getByTestId('security-execution-limits-section');
+			const limitsSection = getByTestId('security-limits-section');
 
 			expect(reviewsSection.compareDocumentPosition(limitsSection)).toBe(
 				Node.DOCUMENT_POSITION_FOLLOWING,
@@ -188,24 +188,41 @@ describe('SecuritySettings', () => {
 		});
 	});
 
-	describe('API key rate limits', () => {
-		it('does not show the section while its feature flag is off', async () => {
+	describe('API limits', () => {
+		it('does not show the row while its feature flag is off', async () => {
 			mockedStore(usePostHog).isFeatureEnabled.mockReturnValue(false);
 			const { queryByTestId } = renderView();
 
 			await waitFor(() => expect(getSecuritySettings).toHaveBeenCalled());
 
-			expect(queryByTestId('rate-limits-section')).not.toBeInTheDocument();
+			expect(queryByTestId('rate-limits-row')).not.toBeInTheDocument();
 		});
 
-		it('shows the section while its feature flag is on', async () => {
-			const posthogStore = mockedStore(usePostHog);
-			posthogStore.isFeatureEnabled.mockImplementation(
+		it('shows the row after the workflow limits row in the Limits section', async () => {
+			executionLimitsAccess.canRead = true;
+			mockedStore(usePostHog).isFeatureEnabled.mockImplementation(
 				(flag) => flag === PUBLIC_API_RATE_LIMIT_SETTINGS_FLAG,
 			);
-			const { findByTestId } = renderView();
+			const { findByTestId, getByTestId } = renderView();
 
-			expect(await findByTestId('rate-limits-section')).toBeInTheDocument();
+			const apiRow = await findByTestId('rate-limits-row');
+
+			expect(within(getByTestId('security-limits-section')).getByTestId('rate-limits-row')).toBe(
+				apiRow,
+			);
+			expect(getByTestId('security-execution-limits-row').compareDocumentPosition(apiRow)).toBe(
+				Node.DOCUMENT_POSITION_FOLLOWING,
+			);
+		});
+
+		it('shows the Limits section with only the API limits row to a user who cannot read workflow limits', async () => {
+			mockedStore(usePostHog).isFeatureEnabled.mockImplementation(
+				(flag) => flag === PUBLIC_API_RATE_LIMIT_SETTINGS_FLAG,
+			);
+			const { findByTestId, queryByTestId } = renderView();
+
+			expect(await findByTestId('rate-limits-row')).toBeInTheDocument();
+			expect(queryByTestId('security-execution-limits-row')).not.toBeInTheDocument();
 		});
 	});
 
