@@ -630,6 +630,22 @@ describe('selection of node types', () => {
 		assert.deepEqual(result.files, []);
 	});
 
+	it('does not suggest a tool variant for an unknown node type', () => {
+		const result = runCommand({
+			nodes: [
+				nodeVersion({ name: 'n8n-nodes-base.slack', displayName: 'Slack', usableAsTool: true }),
+				nodeVersion({ name: 'n8n-nodes-base.slackTool', displayName: 'Slack Tool' }),
+			],
+			requestedNodes: ['n8n-nodes-base.slackTol'],
+		});
+
+		assert.equal(result.status, 1);
+		assert.equal(
+			result.stderr,
+			'Unknown node type "n8n-nodes-base.slackTol". Similar node types: n8n-nodes-base.slack.\n',
+		);
+	});
+
 	it('tells the operator to check nodes.json when no type is similar', () => {
 		const result = runCommand({
 			nodes: [nodeVersion()],

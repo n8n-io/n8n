@@ -18,9 +18,7 @@ function groupByNodeType(nodes) {
 
 function selectNodeTypes(requestedNodes, nodeVersionsByType) {
 	if (requestedNodes.length === 0) {
-		const types = [...nodeVersionsByType.keys()]
-			.filter((type) => findToolBaseType(type, nodeVersionsByType) === undefined)
-			.sort();
+		const types = findSelectableNodeTypes(nodeVersionsByType).sort();
 		return { types, triggerHints: [] };
 	}
 
@@ -39,9 +37,16 @@ function selectNodeTypes(requestedNodes, nodeVersionsByType) {
 	return { types: uniqueTypes.sort(), triggerHints };
 }
 
+/** The node types that the operator can select. Tool variants are not selectable. */
+function findSelectableNodeTypes(nodeVersionsByType) {
+	return [...nodeVersionsByType.keys()].filter(
+		(type) => findToolBaseType(type, nodeVersionsByType) === undefined,
+	);
+}
+
 function validateRequestedType(type, nodeVersionsByType) {
 	if (!nodeVersionsByType.has(type)) {
-		throw new Error(unknownNodeTypeMessage(type, nodeVersionsByType.keys()));
+		throw new Error(unknownNodeTypeMessage(type, findSelectableNodeTypes(nodeVersionsByType)));
 	}
 
 	const baseType = findToolBaseType(type, nodeVersionsByType);
