@@ -260,6 +260,7 @@ erDiagram
   datetime_3_ createdAt
   varchar_8_ emoji
   varchar_128_ id PK
+  boolean isReplay
   boolean isTestChat
   varchar ownerId FK
   varchar_36_ parentAgentId
@@ -334,16 +335,13 @@ erDiagram
 }
 "agent_quality_check_schedule" {
   varchar_36_ agentId PK
-  TEXT baseline
   varchar_16_ cadence
   datetime_3_ createdAt
   varchar lastComparisonId
   TEXT lastError
   varchar_32_ lastOutcome
   datetime_3_ lastRunAt
-  TEXT models
   varchar_36_ projectId
-  INTEGER repeats
   varchar runAsUserId FK
   REAL spendCapUsd
   datetime_3_ updatedAt

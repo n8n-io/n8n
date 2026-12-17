@@ -7,7 +7,7 @@
 import type { QualityCheckCadence } from '@n8n/api-types';
 import { useToast } from '@n8n/composables/useToast';
 import { useI18n } from '@n8n/i18n';
-import { computed, watch } from 'vue';
+import { computed, useTemplateRef, watch } from 'vue';
 
 import { useAgentComparisonsStore } from '@/features/agents/agentComparisons.store';
 import AgentPanel from '@/features/agents/components/AgentPanel.vue';
@@ -19,6 +19,8 @@ const props = defineProps<{
 	agentId: string;
 	/** Checks run only for a published agent. */
 	isPublished: boolean;
+	/** The user cannot change the agent. */
+	disabled?: boolean;
 }>();
 
 const i18n = useI18n();
@@ -27,6 +29,7 @@ const comparisonsStore = useAgentComparisonsStore();
 const enabled = useAgentsModelComparisonFlag();
 
 const schedule = computed(() => comparisonsStore.schedule);
+const form = useTemplateRef<InstanceType<typeof AgentQualityCheckSchedule>>('form');
 
 /** Turning checks off is always fine. Turning them on needs a published agent. */
 const disabledReason = computed(() => {
@@ -52,6 +55,8 @@ async function save(body: { cadence: QualityCheckCadence; spendCapUsd: number })
 		await comparisonsStore.saveSchedule(props.projectId, props.agentId, body);
 	} catch (error) {
 		toast.showError(error, i18n.baseText('agentQuality.check.saveError'));
+		// The schedule did not change, so the form shows the saved cap again.
+		form.value?.resetCap();
 	}
 }
 </script>
@@ -63,8 +68,10 @@ async function save(body: { cadence: QualityCheckCadence; spendCapUsd: number })
 		data-test-id="agent-quality-settings"
 	>
 		<AgentQualityCheckSchedule
+			ref="form"
 			:schedule="schedule"
 			:disabled-reason="disabledReason"
+			:read-only="disabled"
 			@save="save"
 		/>
 	</AgentPanel>

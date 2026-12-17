@@ -67,7 +67,7 @@ type Main = { runner: SystemTaskRunner; scheduler: DurableScheduler };
 
 type MainOptions = {
 	hostId: string;
-	/** `N8N_SCHEDULER_SYSTEM_TASKS_ENABLED` on this main. */
+	/** `N8N_SCHEDULER_ENABLED` on this main. */
 	durable: boolean;
 	leader?: boolean;
 };
@@ -92,8 +92,7 @@ describe('system task runner across mains over one database', () => {
 			...base,
 			scheduler: {
 				...base.scheduler,
-				enabled: true,
-				enabledForSystemTasks: durable,
+				enabled: durable,
 				materializationIntervalSeconds: 1,
 				executorIntervalSeconds: 1,
 				reaperIntervalSeconds: 1,
@@ -235,36 +234,26 @@ describe('system task runner across mains over one database', () => {
 		expect(runs).toEqual([DURABLE_RUN]);
 	}, 30_000);
 
-	it('runs a task on the leader timer only while no main stores its durable job', async () => {
+	it('runs a task on the leader timer while another main stores its durable job', async () => {
 		const legacy = await boot({ hostId: 'main-legacy', durable: false });
 		await retryUntil(() => expect(runs).toEqual([TIMER_RUN]));
 
 		await boot({ hostId: 'main-durable', durable: true, leader: false });
-		const emit = vi.spyOn(eventService, 'emit');
+		expect(await storedJobs()).toBe(1);
 		await takeOverAgain(legacy);
 
-		await retryUntil(() =>
-			expect(emit).toHaveBeenCalledWith('system-task-run-skipped', {
-				name: TASK_NAME,
-				reason: 'provisioned_elsewhere',
-			}),
-		);
-		expect(runs).toEqual([TIMER_RUN]);
+		await retryUntil(() => expect(runs).toEqual([TIMER_RUN, TIMER_RUN]));
 	});
 
-	it('removes the stored job on a flag-off boot and runs the task on the timer once it is gone', async () => {
+	it('removes the stored job on a boot with the durable scheduler off', async () => {
 		await boot({ hostId: 'main-durable', durable: true, leader: false });
 		expect(await storedJobs()).toBe(1);
 		expect(await storedOccurrences()).toBe(1);
 
-		const legacy = await boot({ hostId: 'main-legacy', durable: false });
+		await boot({ hostId: 'main-legacy', durable: false });
 
 		expect(await storedJobs()).toBe(0);
 		expect(await storedOccurrences()).toBe(0);
-
-		// The takeover run at boot is skipped while the stored job still exists.
-		await takeOverAgain(legacy);
-		await retryUntil(() => expect(runs).toEqual([TIMER_RUN]));
 	});
 
 	it("hands a run that outlives its lease to the other main and ignores the stalled main's late finish", async () => {
@@ -310,28 +299,5 @@ describe('system task runner across mains over one database', () => {
 			claimedBy: 'main-b',
 			attempts: 1,
 		});
-	}, 30_000);
-
-	it('resumes the leader timer once the reconciliation sweep quarantines a job no main runs', async () => {
-		const legacy = await boot({ hostId: 'main-legacy', durable: false });
-		await retryUntil(() => expect(runs).toEqual([TIMER_RUN]));
-
-		// The only flag-on main leaves. Its job stays, so the timer skips until the sweep acts.
-		const durable = await boot({ hostId: 'main-durable', durable: true, leader: false });
-		await durable.runner.shutdown();
-		await durable.scheduler.stop();
-
-		legacy.scheduler.start();
-		await retryUntil(
-			async () =>
-				expect(await jobRepo.findManyByOwner(jobRepo.manager, OWNER)).toMatchObject([
-					{ orphanedAt: expect.anything() },
-				]),
-			LOOPS,
-		);
-
-		await takeOverAgain(legacy);
-
-		await retryUntil(() => expect(runs).toEqual([TIMER_RUN, TIMER_RUN]));
 	}, 30_000);
 });

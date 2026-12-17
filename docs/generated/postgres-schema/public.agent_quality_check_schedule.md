@@ -5,16 +5,13 @@
 | Name | Type | Default | Nullable | Children | Parents | Comment |
 | ---- | ---- | ------- | -------- | -------- | ------- | ------- |
 | agentId | varchar(36) |  | false |  | [public.agents](public.agents.md) |  |
-| baseline | json |  | false |  |  | Model and credential of the agent at the save |
 | cadence | varchar(16) |  | false |  |  | disabled, weekly or monthly. Disabled keeps the settings and has no job |
 | createdAt | timestamp(3) with time zone | CURRENT_TIMESTAMP(3) | false |  |  |  |
 | lastComparisonId | uuid |  | true |  |  | The comparison of the last check that started |
 | lastError | text |  | true |  |  |  |
 | lastOutcome | varchar(32) |  | true |  |  | started, or why the last check did not start |
 | lastRunAt | timestamp(3) with time zone |  | true |  |  |  |
-| models | json |  | false |  |  | The candidate models, copied at the save |
 | projectId | varchar(36) |  | false |  |  |  |
-| repeats | integer |  | false |  |  |  |
 | runAsUserId | uuid |  | true |  | [public.user](public.user.md) | The user who saved the schedule. Checks run as this user |
 | spendCapUsd | double precision |  | false |  |  | A check starts no run above this cost |
 | updatedAt | timestamp(3) with time zone | CURRENT_TIMESTAMP(3) | false |  |  |  |
@@ -28,12 +25,9 @@
 | FK_510d1ebfe65a9339699c8ea08bf | FOREIGN KEY | FOREIGN KEY ("runAsUserId") REFERENCES "user"(id) ON DELETE SET NULL |
 | PK_49f4b4e5b0c5c58c45089519c82 | PRIMARY KEY | PRIMARY KEY ("agentId") |
 | agent_quality_check_schedule_agentId_not_null | n | NOT NULL "agentId" |
-| agent_quality_check_schedule_baseline_not_null | n | NOT NULL baseline |
 | agent_quality_check_schedule_cadence_not_null | n | NOT NULL cadence |
 | agent_quality_check_schedule_createdAt_not_null | n | NOT NULL "createdAt" |
-| agent_quality_check_schedule_models_not_null | n | NOT NULL models |
 | agent_quality_check_schedule_projectId_not_null | n | NOT NULL "projectId" |
-| agent_quality_check_schedule_repeats_not_null | n | NOT NULL repeats |
 | agent_quality_check_schedule_spendCapUsd_not_null | n | NOT NULL "spendCapUsd" |
 | agent_quality_check_schedule_updatedAt_not_null | n | NOT NULL "updatedAt" |
 
@@ -53,16 +47,13 @@ erDiagram
 
 "public.agent_quality_check_schedule" {
   varchar_36_ agentId FK
-  json baseline
   varchar_16_ cadence
   timestamp_3__with_time_zone createdAt
   uuid lastComparisonId
   text lastError
   varchar_32_ lastOutcome
   timestamp_3__with_time_zone lastRunAt
-  json models
   varchar_36_ projectId
-  integer repeats
   uuid runAsUserId FK
   double_precision spendCapUsd
   timestamp_3__with_time_zone updatedAt

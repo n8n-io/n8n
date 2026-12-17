@@ -156,7 +156,7 @@ async function mountReport(current: ModelComparisonReport | null = report()) {
 describe('AgentModelComparisonReport', () => {
 	beforeEach(() => {
 		state.reports = {};
-		state.load.mockReset().mockResolvedValue(undefined);
+		state.load.mockReset().mockImplementation(async () => state.reports['cmp-1']);
 		state.cancel.mockReset().mockResolvedValue(true);
 		state.replay.mockReset().mockResolvedValue({ id: 'cmp-1' });
 		state.routerPush.mockReset();
@@ -406,6 +406,25 @@ describe('AgentModelComparisonReport', () => {
 			expect(
 				wrapper.get('[data-test-id="agent-quality-detail-replay"]').attributes('aria-label'),
 			).toContain('agentQuality.detail.replayLabel');
+		});
+
+		it('ends the replay when a poll finds a final status', async () => {
+			const wrapper = await mountReport();
+			await wrapper.get('[data-test-id="agent-quality-detail-replay"]').trigger('click');
+			await flushPromises();
+			state.reports['cmp-1'] = replayingReport();
+			await state.pollingFetch?.();
+			await flushPromises();
+			expect(wrapper.find('[data-test-id="agent-quality-change-detail"]').exists()).toBe(true);
+
+			state.reports['cmp-1'] = report();
+			await state.pollingFetch?.();
+			await flushPromises();
+
+			// A later run of the comparison shows its run tiles, not the lanes of a replay.
+			state.reports['cmp-1'] = replayingReport();
+			await flushPromises();
+			expect(wrapper.find('[data-test-id="agent-quality-change-detail"]').exists()).toBe(false);
 		});
 	});
 

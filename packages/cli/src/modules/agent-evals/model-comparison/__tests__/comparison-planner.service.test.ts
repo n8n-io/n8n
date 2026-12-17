@@ -79,7 +79,7 @@ describe('ModelComparisonPlanner', () => {
 			repeats?: number;
 			goldCaseIds?: string[];
 		},
-		options = { resolveGoals: true },
+		options: { resolveGoals: boolean; onlyCandidates?: boolean } = { resolveGoals: true },
 	) =>
 		await planner().plan(user, 'project-1', 'agent-1', { models: [CANDIDATE], ...input }, options);
 
@@ -194,6 +194,20 @@ describe('ModelComparisonPlanner', () => {
 			await expect(result).rejects.toThrow(
 				`This comparison needs 201 runs. The limit is ${MAX_RUNS_PER_COMPARISON}. Pick fewer cases, models or repeats.`,
 			);
+		});
+
+		it('counts only the candidate runs for a replay, which keeps the baseline runs', async () => {
+			usage.findUsageByThreadId.mockResolvedValue([{ cost: 0.1 }] as never);
+			// 67 cases x 3 models is over the limit with the baseline, and 134 runs without it.
+			source.listForAgent.mockResolvedValue(rows(67));
+
+			const result = await plan(
+				{ models: [CANDIDATE, OTHER], repeats: 1 },
+				{ resolveGoals: true, onlyCandidates: true },
+			);
+
+			expect(result.totalRuns).toBe(67 * 2);
+			expect(result.estimatedCostUsd).toBeCloseTo(0.1 * 67 * 2, 10);
 		});
 
 		it.each([MIN_REPEATS - 1, MAX_REPEATS + 1, 2.5])('refuses %s repeats', async (repeats) => {

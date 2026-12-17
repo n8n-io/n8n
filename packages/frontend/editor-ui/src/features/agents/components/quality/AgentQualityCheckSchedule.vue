@@ -18,6 +18,8 @@ const props = defineProps<{
 	schedule: QualityCheckSchedule | null;
 	/** Why the checks cannot be set now. `null` when they can. */
 	disabledReason: string | null;
+	/** The user cannot change the agent: the controls show the schedule, read-only. */
+	readOnly?: boolean;
 }>();
 
 const emit = defineEmits<{
@@ -60,10 +62,22 @@ function setCap(value: number | null | undefined) {
 }
 
 function saveCap() {
-	if (cap.value !== props.schedule?.spendCapUsd) {
+	// With no schedule yet, the cap waits for the first cadence: a save would store a schedule that
+	// runs nothing.
+	if (!props.schedule) return;
+	if (cap.value !== props.schedule.spendCapUsd) {
 		emit('save', { cadence: cadence.value, spendCapUsd: cap.value });
 	}
 }
+
+/** Shows the saved cap again, after the server refused a new one. */
+function resetCap() {
+	cap.value = props.schedule?.spendCapUsd ?? DEFAULT_CAP_USD;
+}
+
+defineExpose({ resetCap });
+
+const controlsDisabled = computed(() => props.readOnly === true || props.disabledReason !== null);
 
 const formatDate = (iso: string) =>
 	new Date(iso).toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' });
@@ -92,7 +106,7 @@ const status = computed(() => {
 				id="agent-quality-check-cadence"
 				:model-value="cadence"
 				:items="items"
-				:disabled="disabledReason !== null"
+				:disabled="controlsDisabled"
 				size="small"
 				:class="$style.control"
 				data-test-id="agent-quality-check-cadence"
@@ -111,7 +125,7 @@ const status = computed(() => {
 				:max="QUALITY_CHECK_MAX_SPEND_CAP_USD"
 				:precision="2"
 				:controls="false"
-				:disabled="disabledReason !== null"
+				:disabled="controlsDisabled"
 				size="small"
 				:class="$style.control"
 				@update:model-value="setCap"

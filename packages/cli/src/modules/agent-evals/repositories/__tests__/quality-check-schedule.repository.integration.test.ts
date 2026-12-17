@@ -48,9 +48,6 @@ function scheduleOf(
 		cadence: 'weekly',
 		spendCapUsd: 5,
 		runAsUserId: owner.id,
-		baseline: MODEL,
-		models: [CANDIDATE],
-		repeats: 1,
 		...overrides,
 	};
 }
@@ -68,7 +65,6 @@ describe('QualityCheckScheduleRepository', () => {
 			cadence: 'weekly',
 			spendCapUsd: 5,
 			runAsUserId: owner.id,
-			models: [CANDIDATE],
 			lastOutcome: null,
 		});
 	});

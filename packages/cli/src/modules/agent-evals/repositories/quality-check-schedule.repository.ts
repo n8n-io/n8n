@@ -15,14 +15,7 @@ export type QualityCheckScheduleRow = AgentQualityCheckSchedule;
 
 export type NewQualityCheckSchedule = Pick<
 	QualityCheckScheduleRow,
-	| 'agentId'
-	| 'projectId'
-	| 'cadence'
-	| 'spendCapUsd'
-	| 'runAsUserId'
-	| 'baseline'
-	| 'models'
-	| 'repeats'
+	'agentId' | 'projectId' | 'cadence' | 'spendCapUsd' | 'runAsUserId'
 >;
 
 export interface QualityCheckOutcomePatch {

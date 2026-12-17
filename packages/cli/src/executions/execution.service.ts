@@ -5,7 +5,7 @@ import {
 	EventService,
 	ExecutionRedactionServiceProxy,
 	WorkflowVersionedSettingsService,
-	loginIdOf,
+	loginOf,
 } from '@n8n/backend-services';
 import { GlobalConfig } from '@n8n/config';
 import type {
@@ -53,6 +53,7 @@ import { ActiveExecutions } from '@/active-executions';
 import { BinaryDataAccessService } from '@/binary-data/binary-data-access.service';
 import { ConcurrencyControlService } from '@/concurrency/concurrency-control.service';
 import { AbortedExecutionRetryError } from '@/errors/aborted-execution-retry.error';
+import { EngineV2ExecutionRetryError } from '@/errors/engine-v2-execution-retry.error';
 import { MissingExecutionStopError } from '@/errors/missing-execution-stop.error';
 import { QueuedExecutionRetryError } from '@/errors/queued-execution-retry.error';
 import {
@@ -307,6 +308,8 @@ export class ExecutionService {
 		},
 		ctx: OperationContext = {},
 	): Promise<RetriedExecution> {
+		if (isExecutionIdV2(executionId)) throw new EngineV2ExecutionRetryError();
+
 		const execution = await this.executionPersistence.findWithUnflattenedData(
 			executionId,
 			sharedWorkflowIds,
@@ -474,7 +477,7 @@ export class ExecutionService {
 			projectId,
 			projectName,
 			source: 'user-retry',
-			loginId: loginIdOf(ctx),
+			...loginOf(ctx),
 		});
 
 		const summary: RetriedExecution = {

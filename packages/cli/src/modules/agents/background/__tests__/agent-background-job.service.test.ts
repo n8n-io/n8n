@@ -25,6 +25,7 @@ import type { AgentBackgroundJobRepository } from '../../repositories/agent-back
 import type { AgentExecutionRepository } from '../../repositories/agent-execution.repository';
 import type { AgentMessageRepository } from '../../repositories/agent-message.repository';
 import type { AgentFileBridge } from '../../agent-file-bridge.service';
+import type { SystemAgentRegistry } from '../../system-agents/system-agent-registry';
 import type { AgentMessageEntity } from '../../entities/agent-message.entity';
 import type { AgentExecution } from '../../entities/agent-execution.entity';
 import {
@@ -114,6 +115,7 @@ function setup(options: { backgroundTasksEnabled?: boolean } = {}) {
 
 	const cancellation = mock<AgentExecutionThreadRepository>();
 	const plans = mock<AgentPlanRepository>();
+	const systemAgents = mock<SystemAgentRegistry>();
 	const service = new AgentBackgroundJobService(
 		cancellation,
 		jobRepository,
@@ -128,6 +130,7 @@ function setup(options: { backgroundTasksEnabled?: boolean } = {}) {
 		plans,
 		fileBridge,
 		eventService,
+		systemAgents,
 	);
 	cancellation.findProjectId.mockResolvedValue('project-1');
 
@@ -146,6 +149,7 @@ function setup(options: { backgroundTasksEnabled?: boolean } = {}) {
 		logger,
 		updateBroadcaster,
 		eventService,
+		systemAgents,
 	};
 }
 
@@ -1212,6 +1216,290 @@ describe('listCurrentGroupForThread', () => {
 	it('returns no group when the thread has no jobs', async () => {
 		const { service } = setup();
 		expect(await service.listCurrentGroupForThread('agent-1', 'thread-1')).toEqual([]);
+	});
+});
+
+describe('open suspension', () => {
+	const approvalPayload = { type: 'approval', toolName: 'browser_navigate' };
+	const userActionPayload = { type: 'userAction', reason: 'Sign in to Todoist.' };
+	const expiresAt = new Date('2030-01-05T00:00:00Z');
+
+	afterEach(() => vi.useRealTimers());
+
+	/** A job of a system agent, or of a project agent, whose run waits on one call with this payload. */
+	function waitFor(
+		suspendPayload: unknown,
+		{
+			systemAgent = true,
+			toolName = 'browser_click',
+			input = {},
+		}: { systemAgent?: boolean; toolName?: string; input?: unknown } = {},
+	) {
+		const context = setup();
+		context.systemAgents.has.calledWith('agent-1').mockReturnValue(systemAgent);
+		vi.spyOn(context.service, 'getCheckpoint').mockResolvedValue({
+			runId: 'child-run',
+			serializedState: 'state',
+			updatedAt: new Date(0),
+			expiresAt,
+			checkpoint: {
+				pendingToolCalls: {
+					call: {
+						suspended: true,
+						runId: 'child-run',
+						toolCallId: 'call',
+						toolName,
+						input,
+						suspendPayload,
+					},
+				},
+				messageList: { messages: [] },
+			},
+		} as never);
+		return context;
+	}
+
+	it.each([
+		['an approval of a system agent', approvalPayload, true, 'approval'],
+		['an approval of a project agent', approvalPayload, false, 'approval'],
+		['a user action of a system agent', userActionPayload, true, 'userAction'],
+		['a user action of a project agent', userActionPayload, false, undefined],
+		['a workflow wait', { type: 'workflow_wait' }, true, undefined],
+	])('reads %s', async (_, payload, systemAgent, kind) => {
+		const { service } = waitFor(payload, { systemAgent });
+
+		const input = await service.getOpenSuspension(makeJob({ status: 'suspended' }));
+
+		expect(input?.kind).toBe(kind);
+	});
+
+	it.each([
+		['an approval until its checkpoint expires', approvalPayload, expiresAt],
+		[
+			'a user action without a time limit until its checkpoint expires',
+			userActionPayload,
+			expiresAt,
+		],
+		[
+			'a user action until its deadline',
+			{ ...userActionPayload, expiresAt: '2030-01-01T00:30:00.000Z' },
+			new Date('2030-01-01T00:30:00Z'),
+		],
+		[
+			'a user action no longer than its checkpoint is kept',
+			{ ...userActionPayload, expiresAt: '2030-01-20T00:00:00.000Z' },
+			expiresAt,
+		],
+		[
+			'an approval until its deadline',
+			{ ...approvalPayload, expiresAt: '2030-01-01T00:30:00.000Z' },
+			new Date('2030-01-01T00:30:00Z'),
+		],
+		[
+			'an approval whose deadline is not a date until its checkpoint expires',
+			{ ...approvalPayload, expiresAt: 'soon' },
+			expiresAt,
+		],
+	])('suspends a job that waits for %s', async (_, payload, deadline) => {
+		vi.useFakeTimers({ now: new Date('2030-01-01T00:00:00Z'), toFake: ['Date'] });
+		const { service, jobRepository } = waitFor(payload);
+		jobRepository.findById.mockResolvedValue(makeJob());
+		jobRepository.suspendIfRunning.mockResolvedValue(true);
+
+		expect(await service.suspend('job-1')).toBe(true);
+		expect(jobRepository.suspendIfRunning).toHaveBeenCalledWith(
+			'job-1',
+			deadline,
+			'child-run',
+			'state',
+			{},
+		);
+	});
+
+	it('keeps the deadline of a user action when the job is read again later', async () => {
+		vi.useFakeTimers({ now: new Date('2030-01-01T00:00:00Z'), toFake: ['Date'] });
+		const { service } = waitFor({ ...userActionPayload, expiresAt: '2030-01-01T00:30:00.000Z' });
+		const job = makeJob({ status: 'suspended' });
+
+		const first = await service.getOpenSuspension(job);
+		vi.setSystemTime(new Date('2030-01-01T00:20:00Z'));
+		const second = await service.getOpenSuspension(job);
+
+		expect(first?.expiresAt).toEqual(new Date('2030-01-01T00:30:00Z'));
+		expect(second?.expiresAt).toEqual(first?.expiresAt);
+	});
+
+	it.each([
+		['an approval', approvalPayload, 'Approval expired'],
+		['a user action', userActionPayload, 'User action expired'],
+	])('ends a timed out job that waits for %s with its own message', async (_, payload, error) => {
+		const { service, jobRepository } = waitFor(payload);
+		const job = makeJob({ status: 'suspended', timeoutAt: new Date(1000) });
+		jobRepository.findActivePastTimeout.mockResolvedValue([job]);
+		jobRepository.findById.mockResolvedValue(job);
+
+		await service.reconcile();
+
+		expect(jobRepository.settleIfActive).toHaveBeenCalledWith(
+			'job-1',
+			{ status: 'failed', error },
+			{ status: 'suspended', timeoutAt: job.timeoutAt },
+			{},
+		);
+	});
+
+	it.each([
+		[
+			'fails a job that waits for a user action of an ended tool',
+			'suspended',
+			userActionPayload,
+			'browser_click',
+			true,
+		],
+		[
+			'fails a stopped job that waited for a user action of an ended tool',
+			'paused',
+			userActionPayload,
+			'browser_click',
+			true,
+		],
+		[
+			'keeps a job that waits for a user action of another tool',
+			'suspended',
+			userActionPayload,
+			'send_email',
+			false,
+		],
+		[
+			'keeps a job that waits for an approval',
+			'suspended',
+			approvalPayload,
+			'browser_click',
+			false,
+		],
+		// A tool from the tool catalog suspends under `call_tool`, with its own name in the input.
+		[
+			'fails a job that waits for a user action of an ended tool from the tool catalog',
+			'suspended',
+			userActionPayload,
+			'call_tool',
+			true,
+			{ tool: 'browser_request_user_action', arguments: { reason: 'Sign in' } },
+		],
+		[
+			'keeps a job that waits for a user action of another tool from the tool catalog',
+			'suspended',
+			userActionPayload,
+			'call_tool',
+			false,
+			{ tool: 'send_email', arguments: {} },
+		],
+	] as const)('%s', async (_, status, payload, toolName, fails, input: unknown = {}) => {
+		const { service, jobRepository } = waitFor(payload, { toolName, input });
+		const job = makeJob({ status, timeoutAt: new Date(1000) });
+		jobRepository.findWaitingSubAgentJobs.mockResolvedValue([job]);
+		jobRepository.findById.mockResolvedValue(job);
+
+		await service.failSuspensionsOfEndedTools(
+			(name, kind) => kind === 'userAction' && name.startsWith('browser_'),
+			'The browser closed.',
+		);
+
+		if (fails) {
+			expect(jobRepository.settleIfActive).toHaveBeenCalledWith(
+				'job-1',
+				{ status: 'failed', error: 'The browser closed.' },
+				{ status, timeoutAt: job.timeoutAt },
+				{},
+			);
+		} else {
+			expect(jobRepository.settleIfActive).not.toHaveBeenCalled();
+		}
+	});
+
+	it.each([
+		['an approval', approvalPayload, 'approval'],
+		['a user action', userActionPayload, 'userAction'],
+	] as const)(
+		'gives the called tool and %s to the check of an ended tool',
+		async (_, payload, kind) => {
+			const { service, jobRepository } = waitFor(payload, {
+				toolName: 'browser_create_credential',
+			});
+			const job = makeJob({ status: 'suspended', timeoutAt: new Date(1000) });
+			jobRepository.findWaitingSubAgentJobs.mockResolvedValue([job]);
+			jobRepository.findById.mockResolvedValue(job);
+			const isEnded = vi.fn().mockReturnValue(true);
+
+			await service.failSuspensionsOfEndedTools(isEnded, 'The browser closed.');
+
+			expect(isEnded).toHaveBeenCalledWith('browser_create_credential', kind);
+			expect(jobRepository.settleIfActive).toHaveBeenCalledWith(
+				'job-1',
+				{ status: 'failed', error: 'The browser closed.' },
+				{ status: 'suspended', timeoutAt: job.timeoutAt },
+				{},
+			);
+		},
+	);
+
+	it.each([
+		['does not suspend', 'running', undefined],
+		['does not pause after Stop all', 'running', 'stop-1'],
+	])('%s a job of a project agent that waits for a user action', async (_, status, stop) => {
+		const { service, jobRepository, checkpointStorage } = waitFor(userActionPayload, {
+			systemAgent: false,
+		});
+		jobRepository.findById.mockResolvedValue(
+			makeJob({ status: status as 'running', pauseRequestId: stop ?? null }),
+		);
+		jobRepository.suspendIfRunning.mockResolvedValue(true);
+		jobRepository.pauseIfRequested.mockResolvedValue(true);
+		checkpointStorage.markUserPaused.mockResolvedValue(true);
+
+		expect(await service.suspend('job-1')).toBe(false);
+		expect(checkpointStorage.markUserPaused).not.toHaveBeenCalled();
+		expect(jobRepository.suspendIfRunning).not.toHaveBeenCalled();
+	});
+
+	it.each([
+		['an approval', approvalPayload],
+		['a user action', userActionPayload],
+	])('pauses a job of a system agent that waits for %s after Stop all', async (_, payload) => {
+		const { service, jobRepository, checkpointStorage } = waitFor(payload);
+		jobRepository.findById.mockResolvedValue(
+			makeJob({ status: 'running', pauseRequestId: 'stop-1' }),
+		);
+		checkpointStorage.markUserPaused.mockResolvedValue(true);
+		jobRepository.pauseIfRequested.mockResolvedValue(true);
+
+		expect(await service.suspend('job-1')).toBe(true);
+		expect(checkpointStorage.markUserPaused).toHaveBeenCalledTimes(1);
+		expect(jobRepository.pauseIfRequested).toHaveBeenCalledWith(
+			expect.objectContaining({ id: 'job-1' }),
+			expect.any(String),
+			'child-run',
+			'state',
+			{},
+		);
+		expect(jobRepository.suspendIfRunning).not.toHaveBeenCalled();
+	});
+
+	it.each([
+		['an approval', approvalPayload, 'approval', 'userAction'],
+		['a user action', userActionPayload, 'userAction', 'approval'],
+	])('lists %s in its own field', async (_, payload, shown, absent) => {
+		const { service, jobRepository } = waitFor(payload);
+		const job = makeJob({ status: 'suspended' });
+		jobRepository.findGroupCandidates.mockResolvedValue([job]);
+		jobRepository.findById.mockResolvedValue(job);
+
+		const [listed] = await service.listCurrentGroupForThread('agent-1', 'thread-1');
+
+		expect(listed).toMatchObject({
+			[shown]: { runId: 'background-job-job-1', suspendPayload: payload },
+		});
+		expect(listed).not.toHaveProperty(absent);
 	});
 });
 

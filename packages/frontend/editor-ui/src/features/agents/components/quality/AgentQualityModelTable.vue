@@ -1,8 +1,8 @@
 <script setup lang="ts">
 /**
- * One card of model rows on the Improve tab, with the metrics as columns. The tab stacks three of
- * them: at launch and now, our suggestion, and the models the builder tests. All cards share one
- * grid template, so their columns line up from card to card.
+ * One card of model rows on the Quality tab, with the metrics as columns. The tab stacks two of
+ * them: the model of now, and the models the builder tests. All cards share one grid template, so
+ * their columns line up from card to card.
  *
  * The first column carries the role of a row in bold, with the model under it in secondary text.
  * Each cell shows the value and, under it, how it moved against now. `wins` marks the best value
@@ -10,9 +10,8 @@
  *
  * The model rows of all cards are one radio group (`radioName`): a click on a row, or the arrow
  * keys, select it. The selected row grows a taller second line: a sentence on the switch, View
- * details and Apply to draft. Our suggestion always carries the purple tint (`tone="suggestion"`);
- * a selected row of another card takes a light grey tint. A row applied to the draft keeps its
- * second line, with Undo.
+ * details and Apply to draft. A selected row takes a light grey tint. A row applied to the draft
+ * keeps its second line, with Undo.
  */
 import { N8nButton, N8nIconButton, N8nText } from '@n8n/design-system';
 import { useI18n } from '@n8n/i18n';
@@ -34,9 +33,9 @@ import {
 
 export interface ModelTableRow {
 	id: string;
-	/** `launch` is history and cannot be selected. */
-	kind: 'launch' | 'now' | 'model';
-	/** The role of the row, in bold: "Now", "Suggestion", "Tried". */
+	/** Only a `model` row can be selected. */
+	kind: 'now' | 'model';
+	/** The role of the row, in bold: "Now", or the model name. */
 	label: string;
 	/** The model, in secondary text under the label. */
 	model?: string;
@@ -75,10 +74,6 @@ const props = defineProps<{
 	tableLabel: string;
 	/** The column headers over the card. The first card of the tab carries them. */
 	showHead?: boolean;
-	/** `suggestion` tints the card purple. Purple marks our suggestion and nothing else. */
-	tone?: 'suggestion';
-	/** An example stopped reaching its goal: the row of now leads to it. */
-	needsYou?: boolean;
 }>();
 
 const emit = defineEmits<{
@@ -88,7 +83,6 @@ const emit = defineEmits<{
 	apply: [];
 	undo: [];
 	retry: [id: string];
-	openConversation: [];
 }>();
 
 const i18n = useI18n();
@@ -102,10 +96,8 @@ const METRICS = [
 const selectable = (row: ModelTableRow) => row.kind === 'model' && !row.running && !row.failed;
 const isSelected = (row: ModelTableRow) => selectable(row) && row.id === props.selectedId;
 /** A finished model row grows a second line when selected, or while it is applied. */
-const hasDetail = (row: ModelTableRow) =>
-	selectable(row) || (row.kind === 'now' && Boolean(props.needsYou));
-const detailOpen = (row: ModelTableRow) =>
-	row.kind === 'now' ? Boolean(props.needsYou) : Boolean(row.applied) || isSelected(row);
+const hasDetail = (row: ModelTableRow) => selectable(row);
+const detailOpen = (row: ModelTableRow) => Boolean(row.applied) || isSelected(row);
 
 function select(row: ModelTableRow) {
 	if (selectable(row)) emit('select', row.id);
@@ -147,10 +139,6 @@ function formatDelta(delta: LandingDelta | null): string {
 				delta.direction === 'fewer' ? 'agentQuality.landing.fewer' : 'agentQuality.landing.more',
 				{ interpolate: { count: String(delta.count) } },
 			);
-		case 'stopped':
-			return i18n.baseText('agentQuality.landing.stoppedToday', {
-				interpolate: { count: String(delta.count) },
-			});
 		case 'same':
 			return i18n.baseText('agentQuality.landing.same');
 	}
@@ -181,7 +169,7 @@ function formatDelta(delta: LandingDelta | null): string {
 			<TransitionGroup
 				tag="div"
 				role="rowgroup"
-				:class="[$style.card, { [$style.suggestionCard]: tone === 'suggestion' }]"
+				:class="$style.card"
 				:enter-from-class="$style.itemHidden"
 				:leave-to-class="$style.itemHidden"
 				:enter-active-class="$style.itemEnter"
@@ -200,7 +188,6 @@ function formatDelta(delta: LandingDelta | null): string {
 								$style.row,
 								$style.modelRow,
 								{
-									[$style.launch]: row.kind === 'launch',
 									[$style.selectable]: selectable(row),
 									[$style.selected]: isSelected(row),
 								},
@@ -231,7 +218,7 @@ function formatDelta(delta: LandingDelta | null): string {
 								<N8nText
 									step="sm"
 									bold
-									:color="row.kind === 'launch' ? 'text-base' : 'text-dark'"
+									color="text-dark"
 									data-test-id="agent-quality-model-label"
 									>{{ row.label }}</N8nText
 								>
@@ -310,7 +297,7 @@ function formatDelta(delta: LandingDelta | null): string {
 										<span v-if="slot.cell" :class="$style.stack">
 											<N8nText
 												step="sm"
-												:color="row.kind === 'launch' ? 'text-base' : 'text-dark'"
+												color="text-dark"
 												:class="[$style.number, { [$style.win]: row.wins?.includes(slot.cell.id) }]"
 												:data-win="row.wins?.includes(slot.cell.id) ? 'true' : undefined"
 												data-test-id="agent-quality-model-value"
@@ -354,23 +341,11 @@ function formatDelta(delta: LandingDelta | null): string {
 							<div :class="$style.detailClip">
 								<div :class="$style.detailLine">
 									<N8nText step="sm" color="text-base" data-test-id="agent-quality-model-summary">{{
-										row.kind === 'now'
-											? i18n.baseText('agentQuality.models.needsYou')
-											: row.applied
-												? i18n.baseText('agentQuality.models.applied')
-												: row.summary
+										row.applied ? i18n.baseText('agentQuality.models.applied') : row.summary
 									}}</N8nText>
 									<span :class="$style.detailActions">
 										<N8nButton
-											v-if="row.kind === 'now'"
-											variant="outline"
-											size="small"
-											data-test-id="agent-quality-open-conversation"
-											@click.stop="emit('openConversation')"
-											>{{ i18n.baseText('agentQuality.landing.openConversation') }}</N8nButton
-										>
-										<N8nButton
-											v-else-if="row.applied"
+											v-if="row.applied"
 											variant="outline"
 											size="small"
 											:aria-label="
@@ -442,7 +417,6 @@ function formatDelta(delta: LandingDelta | null): string {
 
 <style module lang="scss">
 $row-line: var(--border-width) solid var(--border-color--subtle);
-$tint: var(--assistant--color--highlight-1);
 
 // The table sizes to the panel, so the label column gives way first in a narrow panel.
 .wrap {
@@ -514,16 +488,6 @@ $tint: var(--assistant--color--highlight-1);
 }
 
 .clipSelected::before {
-	opacity: 1;
-}
-
-// Our suggestion keeps its purple tint, selected or not. Only its second line comes and goes.
-.suggestionCard .clip::before {
-	background: linear-gradient(
-		to right,
-		color-mix(in srgb, #{$tint} 8%, transparent),
-		color-mix(in srgb, #{$tint} 3%, transparent)
-	);
 	opacity: 1;
 }
 
@@ -622,7 +586,7 @@ $tint: var(--assistant--color--highlight-1);
 	white-space: nowrap;
 }
 
-// The best value of a metric among the suggestions: a quiet weight, no color or badge.
+// The best value of a metric among the rows: a quiet weight, no color or badge.
 .win {
 	font-weight: var(--font-weight--bold);
 }

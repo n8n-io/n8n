@@ -1,6 +1,6 @@
 import type { QualityCheckSchedule } from '@n8n/api-types';
 import { fireEvent } from '@testing-library/vue';
-import { defineComponent } from 'vue';
+import { defineComponent, ref } from 'vue';
 
 import { createComponentRenderer } from '@/__tests__/render';
 
@@ -27,8 +27,6 @@ const schedule = (overrides: Partial<QualityCheckSchedule> = {}): QualityCheckSc
 	cadence: 'weekly',
 	spendCapUsd: 5,
 	runAsUserId: 'user-1',
-	models: [],
-	repeats: 1,
 	nextRunAt: '2026-12-21T09:00:00.000Z',
 	lastRunAt: null,
 	lastOutcome: null,
@@ -106,6 +104,51 @@ describe('AgentQualityCheckSchedule', () => {
 		expect(getByTestId('agent-quality-check-status').textContent).toContain(
 			'it would cost more than the cap',
 		);
+	});
+
+	it('does not save a cap before checks are turned on the first time', async () => {
+		const { getByTestId, emitted } = renderComponent({
+			props: { schedule: null, disabledReason: null },
+		});
+
+		const input = getByTestId('agent-quality-check-cap').querySelector('input');
+		if (!input) throw new Error('no cap input');
+		await fireEvent.update(input, '20');
+		await fireEvent.blur(input);
+
+		expect(emitted('save')).toBeUndefined();
+	});
+
+	it('shows the saved cap again when it is reset', async () => {
+		// The panel calls `resetCap` after the server refused a new cap.
+		const Host = defineComponent({
+			components: { AgentQualityCheckSchedule },
+			setup: () => ({ form: ref<{ resetCap: () => void }>(), saved: schedule({ spendCapUsd: 5 }) }),
+			template: `<div>
+				<AgentQualityCheckSchedule ref="form" :schedule="saved" :disabled-reason="null" />
+				<button data-test-id="reset" @click="form?.resetCap()" />
+			</div>`,
+		});
+		const { getByTestId } = createComponentRenderer(Host, {
+			global: { stubs: { N8nSelect2: SelectStub, Select: SelectStub } },
+		})();
+		const input = getByTestId('agent-quality-check-cap').querySelector('input');
+		if (!input) throw new Error('no cap input');
+		await fireEvent.update(input, '1');
+		await fireEvent.blur(input);
+
+		await fireEvent.click(getByTestId('reset'));
+
+		expect(input.value).toBe('5.00');
+	});
+
+	it('is read-only for a user who cannot change the agent', () => {
+		const { getByTestId } = renderComponent({
+			props: { schedule: schedule(), disabledReason: null, readOnly: true },
+		});
+
+		expect(getByTestId('agent-quality-check-cadence')).toBeDisabled();
+		expect(getByTestId('agent-quality-check-cap').querySelector('input')).toBeDisabled();
 	});
 
 	it('cannot be changed when a reason is given', () => {

@@ -58,6 +58,10 @@ export class GoldCaseService {
 			user.id,
 		);
 		if (!detail) throw new NotFoundError(`Session "${threadId}" not found`);
+		// The user turns of a replay come from a simulated user, so they are not an example.
+		if (detail.thread.isReplay) {
+			throw new BadRequestError('A replay of a model comparison cannot be a gold case.');
+		}
 		const session = toAgentSessionDetail(detail);
 		if (session.executions.at(-1)?.status === 'error') {
 			throw new BadRequestError('A failed session cannot be a gold case.');

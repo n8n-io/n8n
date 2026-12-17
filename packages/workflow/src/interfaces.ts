@@ -1565,6 +1565,51 @@ export interface ModelUsageNodeContext {
 	userId?: string;
 }
 
+/** Who pays for a model call: a credential, or a key that n8n manages. */
+export type ModelUsageNodeCredential = { id: string } | { managedBy: 'aiGateway' | 'assistant' };
+
+/** Who made a model call. Mirrors `ModelCallContext` of `@n8n/ai-utilities/model-usage`. */
+export interface ModelUsageCallContext {
+	callerType: 'node' | 'agent' | 'instance-ai' | 'unknown';
+	workflowId?: string;
+	executionId?: string;
+	executionMode?: string;
+	nodeName?: string;
+	nodeType?: string;
+	agentId?: string;
+	threadId?: string;
+	projectId?: string;
+	userId?: string;
+	credential?: ModelUsageNodeCredential;
+}
+
+/**
+ * One model call, ready to store. Mirrors `ModelUsageRecord` of `@n8n/ai-utilities/model-usage`,
+ * which documents each field. A type test in that package keeps the two the same.
+ */
+export interface ModelUsageNodeRecord {
+	id: string;
+	provider: string;
+	model: string;
+	providerResponseId?: string;
+	inputTokens: number;
+	outputTokens: number;
+	reasoningTokens?: number;
+	cacheReadTokens?: number;
+	cacheWriteTokens?: number;
+	units?: Partial<Record<'webSearchCall' | 'fileSearchCall' | 'codeExecutionCall', number>>;
+	startedAt?: Date;
+	finishedAt: Date;
+	capturedBy?: 'langchain' | 'ai-sdk' | 'http';
+	credential?: ModelUsageNodeCredential;
+	context: ModelUsageCallContext;
+}
+
+/** Receives the model calls that nodes report. Must not block and must not throw. */
+export interface ModelUsageNodeSink {
+	write(record: ModelUsageNodeRecord): void;
+}
+
 export type ISupplyDataFunctions = ExecuteFunctions.GetNodeParameterFn &
 	FunctionsBaseWithRequiredKeys<'getMode'> &
 	Pick<
@@ -1598,6 +1643,8 @@ export type ISupplyDataFunctions = ExecuteFunctions.GetNodeParameterFn &
 		}): ISupplyDataFunctions;
 		/** Who runs this node, for the records of its model calls. */
 		getModelUsageContext?(): ModelUsageNodeContext;
+		/** Where this node reports its model calls. `undefined` while model usage capture is off. */
+		getModelUsageSink?(): ModelUsageNodeSink | undefined;
 	};
 
 export interface IExecutePaginationFunctions extends IExecuteSingleFunctions {
@@ -4835,6 +4882,7 @@ export interface IUserSettings {
 	easyAIWorkflowOnboarded?: boolean;
 	userClaimedAiCredits?: boolean;
 	dismissedCallouts?: Record<string, boolean>;
+	locale?: string;
 	instanceAi?: {
 		credentialId?: string | null;
 		modelName?: string;

@@ -27,11 +27,11 @@ export const agentExecutionIdParamSchema = stringIdParamSchema('The ID of the ag
 export const agentVersionIdParamSchema = stringIdParamSchema('The ID of the agent version.');
 export const skillIdParamSchema = stringIdParamSchema('The ID of the skill.');
 export const workflowVersionIdParamSchema = stringIdParamSchema('The ID of the workflow version');
-export const testRunIdParamSchema = stringIdParamSchema('The ID of the test run.');
+export const testRunIdParamSchema = stringIdParamSchema('The ID of the test run');
 export const projectIdParamSchema = stringIdParamSchema('The ID of the project');
 export const tagIdParamSchema = stringIdParamSchema('The ID of the tag');
-export const folderIdParamSchema = stringIdParamSchema('The ID of the folder.');
-export const userIdParamSchema = stringIdParamSchema('The ID of the user.');
+export const folderIdParamSchema = stringIdParamSchema('The ID of the folder');
+export const userIdParamSchema = stringIdParamSchema('The ID of the user');
 export const userIdentifierParamSchema = z
 	.string()
 	.refine((value) => validator.isUUID(value) || validator.isEmail(value), {
@@ -41,7 +41,7 @@ export const userIdentifierParamSchema = z
 export const userUuidParamSchema = z
 	.string()
 	.refine((value) => validator.isUUID(value), { message: 'must be a valid ID' })
-	.openapi({ param: { description: 'The ID of the user.' } });
+	.openapi({ param: { description: 'The ID of the user' } });
 export const aiPreferenceIdParamSchema = z
 	.string()
 	.refine((value) => validator.isUUID(value), { message: 'must be a valid ID' })

@@ -20,7 +20,12 @@ import {
 
 const DATE_TIME_MASK = 'YYYY-MM-DD HH:mm';
 
-const props = defineProps<{ modelValue: AgentSessionFilters; showReplays?: boolean }>();
+const props = defineProps<{
+	modelValue: AgentSessionFilters;
+	showReplays?: boolean;
+	/** Offer the replay switch. Only model comparisons make replays. */
+	offerReplays?: boolean;
+}>();
 
 const emit = defineEmits<{
 	filterChanged: [value: AgentSessionFilters];
@@ -214,7 +219,7 @@ function reset() {
 
 				<!-- Comparisons replay chats. They are not chats of users, so they are hidden by default. -->
 				<N8nCheckbox
-					v-if="props.showReplays !== undefined"
+					v-if="props.offerReplays"
 					:model-value="props.showReplays"
 					:label="i18n.baseText('agentSessions.filters.showReplays')"
 					data-test-id="agent-sessions-filter-show-replays"

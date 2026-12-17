@@ -249,9 +249,6 @@ export interface QualityCheckSchedule {
 	spendCapUsd: number;
 	/** The user who saved the schedule. The checks run as this user. */
 	runAsUserId: string | null;
-	/** The models that a check tries, copied from the tried models when the schedule was saved. */
-	models: ModelRef[];
-	repeats: number;
 	/** `null` when the schedule is disabled or the scheduler is off. */
 	nextRunAt: string | null;
 	lastRunAt: string | null;

@@ -7,7 +7,7 @@ const USER_TABLE = 'user';
 
 /**
  * The schedule of the quality checks of an agent. A check replays the gold cases on the models that the
- * user tried, under a spend cap. A comparison also stores what started it and its cap.
+ * user tried when the check starts, under a spend cap. A comparison also stores what started it and its cap.
  */
 export class CreateAgentQualityCheckSchedule1797410981875 implements ReversibleMigration {
 	async up({ schemaBuilder: { createTable, addColumns, column } }: MigrationContext) {
@@ -23,9 +23,6 @@ export class CreateAgentQualityCheckSchedule1797410981875 implements ReversibleM
 				column('runAsUserId').uuid.comment(
 					'The user who saved the schedule. Checks run as this user',
 				),
-				column('baseline').json.notNull.comment('Model and credential of the agent at the save'),
-				column('models').json.notNull.comment('The candidate models, copied at the save'),
-				column('repeats').int.notNull,
 				column('lastComparisonId').uuid.comment('The comparison of the last check that started'),
 				column('lastRunAt').timestampTimezone(),
 				column('lastOutcome').varchar(32).comment('started, or why the last check did not start'),

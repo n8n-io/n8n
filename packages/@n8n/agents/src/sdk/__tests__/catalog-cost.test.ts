@@ -81,6 +81,10 @@ describe('getModelCost', () => {
 		['a model that the vendor does not have', 'openai/openai/not-a-model'],
 		['a model without a price', 'openai/openai/unpriced-model'],
 		['a model that no one lists', 'openai/not-a-model'],
+		['a vendor that names an object property', 'openai/constructor/x'],
+		['a vendor that names the prototype', 'openai/__proto__/x'],
+		['a provider that names the prototype', '__proto__/gpt-5.5'],
+		['a model that names an object property', 'openai/toString'],
 	])('gives no price for %s', async (_name, modelId) => {
 		expect(await getModelCost(modelId, fetchMock)).toBeUndefined();
 	});

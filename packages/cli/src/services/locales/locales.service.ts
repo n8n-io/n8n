@@ -149,7 +149,7 @@ export class LocalesService {
 		return this.toAvailableCode(defaultLocale) ?? 'en';
 	}
 
-	private toAvailableCode(code: string): string | undefined {
+	toAvailableCode(code: string): string | undefined {
 		const canonicalCode = toLocaleCode(code);
 		const isAvailable =
 			canonicalCode === 'en' || (canonicalCode !== undefined && this.locales.has(canonicalCode));

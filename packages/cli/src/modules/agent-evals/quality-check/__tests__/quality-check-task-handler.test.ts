@@ -14,6 +14,10 @@ import type {
 import type { ModelComparisonRunner } from '../../model-comparison/model-comparison-runner.service';
 import type { ModelComparisonFlagGate } from '../../model-comparison-flag-gate';
 import type {
+	ComparisonRow,
+	ModelComparisonRepository,
+} from '../../repositories/model-comparison.repository';
+import type {
 	QualityCheckScheduleRepository,
 	QualityCheckScheduleRow,
 } from '../../repositories/quality-check-schedule.repository';
@@ -25,6 +29,18 @@ vi.mock('@/permissions.ee/check-access', () => ({ userHasScopes: vi.fn() }));
 const NOW = { model: 'openai/gpt-4o-mini', credential: 'c1' };
 const A = { model: 'openai/gpt-4o', credential: 'c1' };
 const B = { model: 'anthropic/claude-sonnet-4', credential: 'c2' };
+const C = { model: 'google/gemini-2.5-pro', credential: 'c3' };
+
+/** A completed manual comparison of one model against the model of now. */
+const tried = (model: typeof A, createdAt: string, repeats = 1) =>
+	({
+		status: 'completed',
+		trigger: 'manual',
+		baseline: NOW,
+		models: [model],
+		repeats,
+		createdAt: new Date(createdAt),
+	}) as ComparisonRow;
 
 describe('QualityCheckTaskHandler', () => {
 	const logger = mock<Logger>();
@@ -35,6 +51,7 @@ describe('QualityCheckTaskHandler', () => {
 	const planner = mock<ModelComparisonPlanner>();
 	const runner = mock<ModelComparisonRunner>();
 	const registrar = mock<QualityCheckJobRegistrar>();
+	const comparisons = mock<ModelComparisonRepository>();
 	const report = createDispatchReporter(() => {});
 	const DISPATCHED = report.dispatched();
 	const NOT_DISPATCHED = report.notDispatched();
@@ -50,6 +67,7 @@ describe('QualityCheckTaskHandler', () => {
 			planner,
 			runner,
 			registrar,
+			comparisons,
 		);
 
 	const task = { id: 1, jobId: 2, payload: { agentId: 'agent-1' } } as unknown as ClaimedTask;
@@ -61,13 +79,12 @@ describe('QualityCheckTaskHandler', () => {
 			cadence: 'weekly',
 			spendCapUsd: 5,
 			runAsUserId: 'user-1',
-			baseline: NOW,
-			models: [A, B],
-			repeats: 1,
 			...overrides,
 		}) as QualityCheckScheduleRow;
 
 	const outcome = () => schedules.recordOutcome.mock.calls.at(-1)?.[1];
+
+	const PLAN = { estimatedCostUsd: 1 } as ComparisonPlan;
 
 	beforeEach(() => {
 		vi.clearAllMocks();
@@ -80,7 +97,12 @@ describe('QualityCheckTaskHandler', () => {
 		planner.baselineOf.mockResolvedValue(NOW);
 		planner.countCases.mockResolvedValue(2);
 		planner.usableCandidates.mockImplementation(async (_user, _project, _agent, models) => models);
-		planner.plan.mockResolvedValue({ estimatedCostUsd: 1 } as ComparisonPlan);
+		planner.plan.mockResolvedValue(PLAN);
+		// A was tried last, so it comes first.
+		comparisons.listByAgent.mockResolvedValue([
+			tried(B, '2026-12-01T10:00:00Z'),
+			tried(A, '2026-12-02T10:00:00Z'),
+		]);
 		runner.start.mockResolvedValue({ id: 'cmp-9' });
 	});
 
@@ -92,8 +114,10 @@ describe('QualityCheckTaskHandler', () => {
 			'project-1',
 			'agent-1',
 			{ models: [A, B], repeats: 1 },
-			{ trigger: 'schedule', spendCapUsd: 5 },
+			// The plan of the cap check goes along, so the start does not plan again.
+			{ trigger: 'schedule', spendCapUsd: 5, plan: PLAN },
 		);
+		expect(planner.plan).toHaveBeenCalledTimes(1);
 		expect(decision).toBe(DISPATCHED);
 		expect(outcome()).toMatchObject({
 			lastOutcome: 'started',
@@ -172,8 +196,12 @@ describe('QualityCheckTaskHandler', () => {
 		expect(runner.start).not.toHaveBeenCalled();
 	});
 
-	it('drops a saved model that is now the model of the agent', async () => {
-		planner.baselineOf.mockResolvedValue(A);
+	it('checks a model that was tried after the save, with no new save', async () => {
+		comparisons.listByAgent.mockResolvedValue([
+			tried(B, '2026-12-01T10:00:00Z'),
+			tried(A, '2026-12-02T10:00:00Z'),
+			tried(C, '2026-12-03T10:00:00Z'),
+		]);
 
 		await handler().execute(task, report);
 
@@ -181,12 +209,21 @@ describe('QualityCheckTaskHandler', () => {
 			user,
 			'project-1',
 			'agent-1',
-			{ models: [B], repeats: 1 },
+			{ models: [C, A, B], repeats: 1 },
 			expect.anything(),
 		);
 	});
 
-	it('drops a saved model whose credential the user can no longer use', async () => {
+	it('skips a check when no model was tried on the model of the agent now', async () => {
+		planner.baselineOf.mockResolvedValue(C);
+
+		await handler().execute(task, report);
+
+		expect(outcome()?.lastOutcome).toBe('skipped-no-models');
+		expect(runner.start).not.toHaveBeenCalled();
+	});
+
+	it('drops a tried model whose credential the user can no longer use', async () => {
 		planner.usableCandidates.mockResolvedValue([A]);
 
 		await handler().execute(task, report);
@@ -200,7 +237,7 @@ describe('QualityCheckTaskHandler', () => {
 		);
 	});
 
-	it('skips a check when no saved model is left', async () => {
+	it('skips a check when no tried model is left', async () => {
 		planner.usableCandidates.mockResolvedValue([]);
 
 		await handler().execute(task, report);
@@ -251,7 +288,10 @@ describe('QualityCheckTaskHandler', () => {
 	});
 
 	it('fits the check to the run limit with fewer repeats', async () => {
-		schedules.find.mockResolvedValue(schedule({ repeats: 3 }));
+		comparisons.listByAgent.mockResolvedValue([
+			tried(B, '2026-12-01T10:00:00Z', 3),
+			tried(A, '2026-12-02T10:00:00Z'),
+		]);
 		// (1 + 2) x 3 x 30 = 270 runs. With 2 repeats it is 180.
 		planner.countCases.mockResolvedValue(30);
 

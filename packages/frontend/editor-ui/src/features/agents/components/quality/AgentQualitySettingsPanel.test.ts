@@ -21,14 +21,19 @@ vi.mock('@/features/agents/agentComparisons.store', () => ({
 }));
 
 const showError = vi.hoisted(() => vi.fn());
+const resetCap = vi.hoisted(() => vi.fn());
 vi.mock('@n8n/composables/useToast', () => ({ useToast: () => ({ showError }) }));
 
 // The schedule control has its own test. Here it only passes on what it saves.
 const ScheduleStub = defineComponent({
 	name: 'AgentQualityCheckSchedule',
-	props: ['schedule', 'disabledReason'],
+	props: ['schedule', 'disabledReason', 'readOnly'],
 	emits: ['save'],
+	setup(_props, { expose }) {
+		expose({ resetCap });
+	},
 	template: `<button data-test-id="schedule-stub" :data-reason="disabledReason ?? ''"
+		:data-read-only="String(readOnly)"
 		@click="$emit('save', { cadence: 'weekly', spendCapUsd: 5 })" />`,
 });
 
@@ -78,6 +83,15 @@ describe('AgentQualitySettingsPanel', () => {
 		await flushPromises();
 
 		expect(showError).toHaveBeenCalled();
+		// The form shows the saved cap again, not the refused one.
+		expect(resetCap).toHaveBeenCalled();
+	});
+
+	it('shows the schedule read-only to a user who cannot change the agent', async () => {
+		const { getByTestId } = renderComponent({ props: { ...props, disabled: true } });
+		await flushPromises();
+
+		expect(getByTestId('schedule-stub').dataset.readOnly).toBe('true');
 	});
 
 	it('cannot turn checks on for an agent that is not published', async () => {

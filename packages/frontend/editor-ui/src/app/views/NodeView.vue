@@ -11,7 +11,9 @@ import {
 	onBeforeUnmount,
 	shallowRef,
 	useTemplateRef,
+	inject,
 } from 'vue';
+import { CanvasLayerDepthKey } from '@/app/constants/injectionKeys';
 import { useEditorContext } from '@/app/composables/useEditorContext';
 import { onBeforeRouteLeave, useRoute, useRouter } from 'vue-router';
 import WorkflowCanvas from '@/features/workflows/canvas/components/WorkflowCanvas.vue';
@@ -149,7 +151,7 @@ import { useWorkflowExtraction } from '@/app/composables/useWorkflowExtraction';
 import { useAgentRequestStore } from '@n8n/stores/useAgentRequestStore';
 import { needsAgentInput } from '@/app/utils/nodes/nodeTransforms';
 import { useLogsStore } from '@/app/stores/logs.store';
-import { canvasEventBus } from '@/features/workflows/canvas/canvas.eventBus';
+import { injectCanvasEventBus } from '@/features/workflows/canvas/canvas.eventBus';
 import CanvasChatButton from '@/features/workflows/canvas/components/elements/buttons/CanvasChatButton.vue';
 import { useFocusPanelStore } from '@/app/stores/focusPanel.store';
 import { useEvaluationsWizardSidepanelStore } from '@/features/ai/evaluation.ee/wizardSidepanel.store';
@@ -203,6 +205,7 @@ const LazySetupWorkflowCredentialsButton = defineAsyncComponent(
 );
 
 const $style = useCssModule();
+const canvasEventBus = injectCanvasEventBus();
 const router = useRouter();
 const route = useRoute();
 const { canOpenNDV } = usePostMessageControls();
@@ -419,8 +422,12 @@ const isWriterAnotherTab = computed(() => {
 
 const showFallbackNodes = computed(() => triggerNodes.value.length === 0);
 
+const canvasLayerDepth = inject(CanvasLayerDepthKey, 0);
+/** A canvas is covered when a layer opens above its own layer. */
+const isCanvasCovered = computed(() => uiStore.canvasCoverCount > canvasLayerDepth);
+
 const keyBindingsEnabled = computed(() => {
-	return !ndvStore.value.activeNode && uiStore.activeModals.length === 0;
+	return !ndvStore.value.activeNode && uiStore.activeModals.length === 0 && !isCanvasCovered.value;
 });
 
 const isLogsPanelOpen = computed(() => logsStore.isOpen);
@@ -1896,7 +1903,15 @@ const workflowProjectId = computed(
 		projectsStore.personalProject?.id,
 );
 
-useTypeAvailability(workflowProjectId);
+// An unsaved or imported workflow can carry an id the server does not know. The store keys the
+// answer by project, so the workflow is passed only with its own home project.
+const policyWorkflowId = computed(() =>
+	!workflowsStore.isNewWorkflow && workflowDocumentStore?.value?.homeProject?.id
+		? workflowId.value
+		: undefined,
+);
+
+useTypeAvailability(workflowProjectId, policyWorkflowId);
 
 watch(
 	() => {
@@ -2157,7 +2172,7 @@ onBeforeUnmount(() => {
 	<div :class="$style.wrapper">
 		<WorkflowCanvas
 			v-if="!isLoading"
-			:id="workflowDocumentStore?.workflowId"
+			:id="workflowDocumentStore?.documentId"
 			ref="canvas"
 			:fallback-nodes="fallbackNodes"
 			:show-fallback-nodes="showFallbackNodes"

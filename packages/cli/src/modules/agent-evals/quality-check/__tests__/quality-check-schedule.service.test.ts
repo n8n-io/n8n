@@ -39,6 +39,7 @@ describe('QualityCheckScheduleService', () => {
 	const tried = {
 		id: 'cmp-1',
 		status: 'completed',
+		trigger: 'manual',
 		baseline: NOW,
 		models: [TRIED],
 		repeats: 1,
@@ -71,7 +72,7 @@ describe('QualityCheckScheduleService', () => {
 	});
 
 	describe('save', () => {
-		it('saves a weekly schedule with the tried models, as the user who saves it', async () => {
+		it('saves a weekly schedule as the user who saves it, after a plan of the tried models', async () => {
 			const saved = await service().save(user, 'project-1', 'agent-1', {
 				cadence: 'weekly',
 				spendCapUsd: 5,
@@ -83,9 +84,6 @@ describe('QualityCheckScheduleService', () => {
 				cadence: 'weekly',
 				spendCapUsd: 5,
 				runAsUserId: 'user-1',
-				baseline: NOW,
-				models: [TRIED],
-				repeats: 1,
 			});
 			expect(planner.plan).toHaveBeenCalledWith(
 				user,
@@ -95,7 +93,7 @@ describe('QualityCheckScheduleService', () => {
 				{ resolveGoals: false },
 			);
 			expect(registrar.reconcile).toHaveBeenCalledWith('agent-1');
-			expect(saved).toMatchObject({ cadence: 'weekly', spendCapUsd: 5, models: [TRIED] });
+			expect(saved).toMatchObject({ cadence: 'weekly', spendCapUsd: 5 });
 		});
 
 		it('refuses a weekly schedule for an agent that is not published', async () => {
@@ -142,26 +140,12 @@ describe('QualityCheckScheduleService', () => {
 			});
 
 			expect(schedules.upsert).toHaveBeenCalledWith(
-				expect.objectContaining({ cadence: 'disabled', spendCapUsd: 3, models: [] }),
+				expect.objectContaining({ cadence: 'disabled', spendCapUsd: 3 }),
 			);
+			expect(comparisons.listByAgent).not.toHaveBeenCalled();
 			expect(planner.plan).not.toHaveBeenCalled();
 			expect(registrar.reconcile).toHaveBeenCalledWith('agent-1');
 			expect(saved.nextRunAt).toBeNull();
-		});
-
-		it('keeps the saved models when a schedule is disabled', async () => {
-			schedules.find.mockResolvedValue({
-				models: [TRIED],
-				repeats: 2,
-				baseline: NOW,
-			} as QualityCheckScheduleRow);
-			comparisons.listByAgent.mockResolvedValue([]);
-
-			await service().save(user, 'project-1', 'agent-1', { cadence: 'disabled', spendCapUsd: 3 });
-
-			expect(schedules.upsert).toHaveBeenCalledWith(
-				expect.objectContaining({ models: [TRIED], repeats: 2 }),
-			);
 		});
 
 		it('refuses an agent of another project', async () => {
@@ -207,7 +191,7 @@ describe('QualityCheckScheduleService', () => {
 			).rejects.toThrow('gold cases');
 		});
 
-		it('leaves out a tried model whose credential the user cannot use', async () => {
+		it('plans the check without a tried model whose credential the user cannot use', async () => {
 			const OTHER = { model: 'anthropic/claude', credential: 'c-of-another-user' };
 			comparisons.listByAgent.mockResolvedValue([
 				tried,
@@ -221,7 +205,31 @@ describe('QualityCheckScheduleService', () => {
 				TRIED,
 				OTHER,
 			]);
-			expect(schedules.upsert).toHaveBeenCalledWith(expect.objectContaining({ models: [TRIED] }));
+			expect(planner.plan).toHaveBeenCalledWith(
+				user,
+				'project-1',
+				'agent-1',
+				{ models: [TRIED], repeats: 1 },
+				{ resolveGoals: false },
+			);
+		});
+
+		it('counts the models of a completed scheduled check as tried', async () => {
+			const OTHER = { model: 'anthropic/claude', credential: 'c2' };
+			// The user removed the manual comparisons. The scheduled check still shows both models.
+			comparisons.listByAgent.mockResolvedValue([
+				{ ...tried, id: 'check', trigger: 'schedule', models: [TRIED, OTHER] },
+			]);
+
+			await service().save(user, 'project-1', 'agent-1', { cadence: 'weekly', spendCapUsd: 5 });
+
+			expect(planner.plan).toHaveBeenCalledWith(
+				user,
+				'project-1',
+				'agent-1',
+				{ models: [TRIED, OTHER], repeats: 1 },
+				{ resolveGoals: false },
+			);
 		});
 
 		it('refuses a check when the user can use no tried model', async () => {
@@ -257,7 +265,7 @@ describe('QualityCheckScheduleService', () => {
 			await service().save(user, 'project-1', 'agent-1', { cadence: 'disabled', spendCapUsd: 5 });
 
 			expect(schedules.upsert).toHaveBeenCalledWith(
-				expect.objectContaining({ cadence: 'disabled', models: [] }),
+				expect.objectContaining({ cadence: 'disabled' }),
 			);
 		});
 	});
@@ -270,8 +278,6 @@ describe('QualityCheckScheduleService', () => {
 				cadence: 'weekly',
 				spendCapUsd: 5,
 				runAsUserId: 'user-1',
-				models: [TRIED],
-				repeats: 1,
 				lastRunAt: null,
 				lastOutcome: null,
 				lastError: null,
@@ -284,8 +290,6 @@ describe('QualityCheckScheduleService', () => {
 				cadence: 'weekly',
 				spendCapUsd: 5,
 				runAsUserId: 'user-1',
-				models: [TRIED],
-				repeats: 1,
 				nextRunAt: next.toISOString(),
 				lastRunAt: null,
 				lastOutcome: null,

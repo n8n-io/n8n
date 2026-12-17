@@ -32,7 +32,7 @@ export interface DetailRow {
 	changed: boolean;
 }
 
-/** A change smaller than this is the same, as on the rows of the Improve page. */
+/** A change smaller than this is the same, as on the rows of the Quality tab. */
 const MOVED_SHARE = 0.05;
 
 const mean = (values: number[]): number | null =>

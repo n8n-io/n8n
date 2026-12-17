@@ -25,12 +25,12 @@ import {
 	WorkflowRepository,
 	WorkflowTagMappingRepository,
 } from '@n8n/db';
-import { GLOBAL_MEMBER_SCOPES } from '@n8n/permissions';
+import { GLOBAL_MEMBER_SCOPES, GLOBAL_OWNER_SCOPES } from '@n8n/permissions';
 import { Container } from '@n8n/di';
 import { DataSource } from '@n8n/typeorm';
 import type { InstanceSettings } from 'n8n-core';
 import { mkdtempSync } from 'node:fs';
-import { cp, mkdtemp, rm, writeFile } from 'node:fs/promises';
+import { cp, mkdir, mkdtemp, readdir, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { vi } from 'vitest';
@@ -48,6 +48,7 @@ import {
 	buildWorkflowReferencingVariables,
 	executeWorkflowNode,
 } from '@/modules/n8n-packages/__tests__/utils/test-builders';
+import { gitBlobSha } from '@/modules/n8n-packages';
 import { N8nPackagesService } from '@/modules/n8n-packages/n8n-packages.service';
 import { packageManifestSchema } from '@/modules/n8n-packages/spec/manifest.schema';
 import { TagService } from '@/services/tag.service';
@@ -1568,6 +1569,61 @@ describe('resources in the preview', () => {
 		}
 	}, 60_000);
 
+	it('shows the credential that Apply writes in the Apply details, with the revision of the branch file', async () => {
+		const owner = await createOwner();
+		const project = await createTeamProject('Billing', owner);
+		const credential = await saveCredential(
+			{
+				name: 'Billing API',
+				type: 'httpHeaderAuth',
+				data: { name: 'Authorization', value: '={{ $json.token }}' },
+			},
+			{ project, role: 'credential:owner' },
+		);
+		await buildWorkflowReferencingCredential({ name: 'Charge customers', project, credential });
+		const environments = await createInstanceEnvironments(['apply']);
+		await exportPreviewBaseline(environments.apply, owner);
+		// The branch file holds a plain value that the credential type does not declare.
+		const { dir, git } = await (sourceFixture ??= createSourceFixture());
+		const [relativePath] = (await readdir(dir, { recursive: true })).filter((file) =>
+			file.endsWith(`-${credential.id}${path.sep}credential.json`),
+		);
+		const filePath = path.join(dir, relativePath);
+		const file = JSON.parse(await readFile(filePath, 'utf8'));
+		const branchContent = `${JSON.stringify(
+			{ ...file, data: { ...file.data, extra: 'plain-value' } },
+			null,
+			2,
+		)}\n`;
+		await writeFile(filePath, branchContent);
+		await git.add('--all').commit('Add a plain value to the credential');
+		await git.push('origin', 'HEAD:refs/heads/main');
+		const agent = server.publicApiAgentWithCookie(owner);
+		const key = `credential:${credential.id}`;
+
+		for (const endpoint of [
+			`/promotions/projects/${project.id}/changes/apply`,
+			`/promotions/environments/${environments.apply.id}/changes`,
+		]) {
+			const { commitSha } = (await agent.get(endpoint).expect(200)).body;
+			const { body } = await agent
+				.post(`${endpoint}/details`)
+				.send({ commitSha, keys: [key] })
+				.expect(200);
+
+			expect(body.details).toEqual([
+				expect.objectContaining({
+					key,
+					after: expect.objectContaining({
+						id: credential.id,
+						data: { value: '={{ $json.token }}' },
+					}),
+					revision: expect.objectContaining({ after: gitBlobSha(branchContent) }),
+				}),
+			]);
+		}
+	}, 30_000);
+
 	it('returns both sides of a project whose id has a colon', async () => {
 		const owner = await createOwner();
 		const projects = Container.get(ProjectRepository);
@@ -1598,6 +1654,48 @@ describe('resources in the preview', () => {
 		]);
 		expect(body.missingKeys).toEqual([]);
 	}, 30_000);
+
+	it("leaves out a credential on the branch that the user can't read, on the whole-instance Apply", async () => {
+		const owner = await createOwner();
+		const project = await createTeamProject('Billing', owner);
+		const payments = await createTeamProject('Payments', owner);
+		const credential = await saveCredential(
+			{
+				name: 'Payments API',
+				type: 'httpHeaderAuth',
+				data: { name: 'Authorization', value: '={{ $json.token }}' },
+			},
+			{ project: payments, role: 'credential:owner' },
+		);
+		const charge = await buildWorkflowReferencingCredential({
+			name: 'Charge customers',
+			project,
+			credential,
+		});
+		const environments = await createInstanceEnvironments(['promote', 'apply']);
+		await exportPreviewBaseline(environments.promote, owner);
+		// Only a custom instance role can apply the whole instance without reading every credential.
+		const instanceRole = await createCustomRoleWithScopeSlugs(
+			GLOBAL_OWNER_SCOPES.filter((scope) => scope !== 'credential:read'),
+			{ roleType: 'global' },
+		);
+		const applier = await createUser({ role: instanceRole });
+		const agent = server.publicApiAgentWithCookie(applier);
+		const endpoint = `/promotions/environments/${environments.apply.id}/changes`;
+		const credentialKey = `credential:${credential.id}`;
+		const workflowKey = `workflow:${charge.id}`;
+
+		const { commitSha } = (await agent.get(endpoint).expect(200)).body;
+		const { body } = await agent
+			.post(`${endpoint}/details`)
+			.send({ commitSha, keys: [credentialKey, workflowKey] })
+			.expect(200);
+
+		expect(body).toEqual({
+			missingKeys: [credentialKey],
+			details: [expect.objectContaining({ key: workflowKey })],
+		});
+	});
 
 	it('loads details before the first promotion when the repository holds only a README', async () => {
 		const owner = await createOwner();
@@ -1650,6 +1748,28 @@ describe('resources in the preview', () => {
 				after: expect.objectContaining({ name: 'Invoice' }),
 			}),
 		]);
+	}, 30_000);
+
+	it('fails with 400 and names the file when a file at the commit of the change list cannot be read', async () => {
+		const owner = await createOwner();
+		const project = await createTeamProject('Finance', owner);
+		const workflow = await createWorkflow({ name: 'Invoice', nodes: [], connections: {} }, project);
+		const environments = await createInstanceEnvironments(['apply']);
+		await exportPreviewBaseline(environments.apply, owner);
+		const { dir, git } = await (sourceFixture ??= createSourceFixture());
+		await mkdir(path.join(dir, 'n8n', 'tags', 'broken-t1'), { recursive: true });
+		await writeFile(path.join(dir, 'n8n', 'tags', 'broken-t1', 'tag.json'), 'not json');
+		await git.add('--all').commit('Add a broken tag file');
+		await git.push('origin', 'HEAD:refs/heads/main');
+		const commitSha = await remoteHead();
+
+		const { body } = await server
+			.publicApiAgentWithCookie(owner)
+			.post(`/promotions/projects/${project.id}/changes/apply/details`)
+			.send({ commitSha, keys: [`workflow:${workflow.id}`] })
+			.expect(400);
+
+		expect(body.message).toBe('Package tag file at tags/broken-t1/tag.json is not valid JSON.');
 	}, 30_000);
 
 	it('fails with 400 when the branch does not hold the commit of the change list', async () => {

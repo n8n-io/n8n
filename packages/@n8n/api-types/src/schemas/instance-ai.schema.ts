@@ -9,6 +9,11 @@ import type { InstanceAiAutoApprovalDecider } from './instance-ai-approval.schem
 import { WorkflowExecuteModeList } from 'n8n-workflow';
 import { z } from 'zod';
 import { isoDateTime } from './iso-date-time.schema';
+import type {
+	InstanceAiEvalAgentSubAgentUsage,
+	InstanceAiEvalAgentTurnTiming,
+	InstanceAiEvalAgentUsage,
+} from './instance-ai-eval-agent-usage.schema';
 
 import type { AiPreferenceDto, AiPreferenceScope } from './ai-preference.schema';
 import { aiPreferenceScopeSchema } from './ai-preference.schema';
@@ -2164,7 +2169,7 @@ export class InstanceAiSendMessageRequest extends Z.class({
 	 * does not read it.
 	 */
 	subject: instanceAiThreadSubjectSchema.optional(),
-	/** Pin a published prompt profile. Omit to use the backend experiment assignment. */
+	/** Pin a published prompt profile. */
 	promptVersion: instanceAiPromptVersionSchema.optional(),
 	/** Eval override: observer threshold for THIS thread, so driving compaction
 	 *  for one case does not lower it for every conversation on the instance. */
@@ -3408,14 +3413,6 @@ export const INSTANCE_AI_CONVERSATION_HISTORY_ENABLED_VARIANT = 'variant';
 export const INSTANCE_AI_DRAFT_WORKFLOW_PREVIEW_FLAG = '137_instance_ai_draft_workflow_preview';
 export const INSTANCE_AI_DRAFT_WORKFLOW_PREVIEW_ENABLED_VARIANT = 'variant';
 
-/**
- * Selects the concise reply style (`concise@1`) for Instance AI runs. Off by
- * default. `N8N_INSTANCE_AI_PROMPT_VERSION` pins a profile for the whole
- * instance and takes precedence over this flag.
- */
-export const INSTANCE_AI_CONCISE_STYLE_FLAG = '124_instance_ai_concise_style';
-export const INSTANCE_AI_CONCISE_STYLE_ENABLED_VARIANT = 'variant';
-
 export const INSTANCE_AI_EMPTY_PREFERENCES_NOTE_FLAG = '147_assistant_empty_preferences_note';
 
 export const INSTANCE_AI_SETUP_PANEL_FLAG = '118_instance_ai_setup_overhaul';
@@ -3836,11 +3833,18 @@ export interface InstanceAiEvalAgentExecutionResult {
 	errors: string[];
 	/** The agent's final assistant text for the turn. */
 	finalText: string;
+	/** The model the Agent ran on, as `<provider>/<model>`. */
 	model?: string;
 	finishReason?: string;
 	toolCalls: InstanceAiEvalAgentToolCallRecord[];
 	modelTurns: InstanceAiEvalAgentModelTurnRecord[];
-	usage?: { inputTokens?: number; outputTokens?: number };
+	/** The Agent's own model usage over every turn. Absent when no model call returned usage. */
+	usage?: InstanceAiEvalAgentUsage;
+	/**
+	 * One entry per user turn the Agent answered, in order. A turn with
+	 * background wakes is one entry, which ends with the last wake.
+	 */
+	turnTimings?: InstanceAiEvalAgentTurnTiming[];
 	seed: InstanceAiEvalAgentScenarioSeed;
 	skippedFeatures: InstanceAiEvalAgentSkippedFeature[];
 	mockedCredentials: InstanceAiEvalMockedCredential[];
@@ -3855,6 +3859,11 @@ export interface InstanceAiEvalAgentExecutionResult {
 	memory?: InstanceAiEvalAgentMemoryState;
 	/** Side-call model usage reported during the turn. Not in `usage`. */
 	sideCallUsage?: InstanceAiEvalAgentSideCallUsage[];
+	/**
+	 * The model calls of the sub-agents the Agent ran, delegated and background.
+	 * `usage` does not include them.
+	 */
+	subAgentUsage?: InstanceAiEvalAgentSubAgentUsage[];
 	/** The clock the Agent ran on, when the request pinned one. */
 	pinnedClock?: InstanceAiEvalAgentPinnedClock;
 	/**

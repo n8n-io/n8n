@@ -15,6 +15,7 @@ import { modelKeyOf } from './model-key';
 import { assertAgentInProject } from '../agent-access';
 import { ReadableSessions } from '../gold-case/readable-sessions';
 import { ModelComparisonRunner } from './model-comparison-runner.service';
+import { ReplaySessions } from './replay-sessions';
 import {
 	ModelComparisonRepository,
 	type ComparisonRow,
@@ -47,6 +48,7 @@ export class ModelComparisonService {
 		private readonly agents: AgentRepository,
 		private readonly readableSessions: ReadableSessions,
 		private readonly goldCases: GoldCaseRepository,
+		private readonly replaySessions: ReplaySessions,
 	) {}
 
 	/**
@@ -61,11 +63,12 @@ export class ModelComparisonService {
 	): Promise<ModelComparisonReport> {
 		await assertAgentInProject(this.agents, projectId, agentId);
 		const comparison = await this.findOrThrow(agentId, id);
-		const goals = new Map<string, string>();
-		for (const { threadId, goal } of await this.goldCases.listByAgent(agentId)) {
-			if (goal) goals.set(threadId, goal);
-		}
-		const report = buildReport(comparison, await this.runs.listByComparison(id), goals);
+		const runs = await this.runs.listByComparison(id);
+		// The UI polls the report while a run is live, so it reads only the goals of these sessions.
+		const goals = await this.goldCases.findGoalsByThreads(agentId, [
+			...new Set(runs.map(({ originalThreadId }) => originalThreadId)),
+		]);
+		const report = buildReport(comparison, runs, goals);
 		const readable = await this.readableSessions.of(user.id, projectId, agentId, [
 			...report.cases.map(({ originalThreadId }) => originalThreadId),
 			...report.skipped.map(({ threadId }) => threadId),
@@ -111,7 +114,8 @@ export class ModelComparisonService {
 	/**
 	 * Stops the job of a running comparison and waits for it to end, so that it writes no row after the
 	 * delete. A comparison that is still unfinished after that is refused: its job did not end in time,
-	 * or another main runs it. The runs and the recordings go with the row.
+	 * or another main runs it. The runs and the recordings go with the row, and then the replay
+	 * sessions of the runs.
 	 */
 	async remove(projectId: string, agentId: string, id: string): Promise<void> {
 		await assertAgentInProject(this.agents, projectId, agentId);
@@ -125,7 +129,9 @@ export class ModelComparisonService {
 				);
 			}
 		}
+		const sessionIds = (await this.runs.listByComparison(id)).map(({ sessionId }) => sessionId);
 		await this.comparisons.remove(agentId, id);
+		await this.replaySessions.delete(projectId, agentId, sessionIds);
 	}
 
 	/** `true` when a running job was stopped. */

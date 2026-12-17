@@ -75,6 +75,7 @@ export class KnowledgeModule implements ModuleInterface {
 			KnowledgeCollection,
 			SharedKnowledgeCollection,
 			KnowledgeFile,
+			KnowledgeMcpServerFile,
 			KnowledgeVectorStore,
 			AgentKnowledgeDependency,
 		} = await import('./entities/index.js');
@@ -84,6 +85,7 @@ export class KnowledgeModule implements ModuleInterface {
 			KnowledgeCollection,
 			SharedKnowledgeCollection,
 			KnowledgeFile,
+			KnowledgeMcpServerFile,
 			KnowledgeVectorStore,
 			AgentKnowledgeDependency,
 		];

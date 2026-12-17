@@ -11,6 +11,7 @@ const comparison = (overrides: Partial<ComparisonRow>) =>
 	({
 		id: `cmp-${clock}`,
 		status: 'completed',
+		trigger: 'manual',
 		baseline: NOW,
 		models: [A],
 		repeats: 1,
@@ -33,13 +34,31 @@ describe('pickTriedModels', () => {
 		expect(result.repeats).toBe(2);
 	});
 
-	it('leaves out comparisons that did not complete, have more models, or another baseline', () => {
+	it('leaves out comparisons that did not complete, manual ones with more models, or another baseline', () => {
 		const result = pickTriedModels(
 			[
 				comparison({ models: [A], status: 'failed' }),
 				comparison({ models: [A, B] }),
 				comparison({ models: [B], baseline: OLD }),
 			],
+			'openai/gpt-4o-mini@c1',
+		);
+
+		expect(result.models).toEqual([]);
+	});
+
+	it('counts each model of a completed scheduled check', () => {
+		const result = pickTriedModels(
+			[comparison({ trigger: 'schedule', models: [A, B], repeats: 2 })],
+			'openai/gpt-4o-mini@c1',
+		);
+
+		expect(result).toEqual({ models: [A, B], repeats: 2 });
+	});
+
+	it('leaves out a scheduled check that did not complete', () => {
+		const result = pickTriedModels(
+			[comparison({ trigger: 'schedule', models: [A, B], status: 'failed' })],
 			'openai/gpt-4o-mini@c1',
 		);
 

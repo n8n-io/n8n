@@ -12,10 +12,12 @@ import { userHasScopes } from '@/permissions.ee/check-access';
 import { fitCheck, tooManyRuns } from './fit-check';
 import { QUALITY_CHECK_TASK_TYPE, isQualityCheckJobPayload } from './quality-check-job';
 import { QualityCheckJobRegistrar } from './quality-check-job-registrar';
+import { pickTriedModels } from './tried-models';
 import { ModelComparisonPlanner } from '../model-comparison/comparison-planner.service';
 import { modelKeyOf } from '../model-comparison/model-key';
 import { ModelComparisonRunner } from '../model-comparison/model-comparison-runner.service';
 import { ModelComparisonFlagGate } from '../model-comparison-flag-gate';
+import { ModelComparisonRepository } from '../repositories/model-comparison.repository';
 import {
 	QualityCheckScheduleRepository,
 	type QualityCheckScheduleRow,
@@ -52,6 +54,7 @@ export class QualityCheckTaskHandler implements TaskHandler {
 		private readonly planner: ModelComparisonPlanner,
 		private readonly runner: ModelComparisonRunner,
 		private readonly registrar: QualityCheckJobRegistrar,
+		private readonly comparisons: ModelComparisonRepository,
 	) {
 		this.logger = this.logger.scoped('scheduler');
 	}
@@ -132,21 +135,17 @@ export class QualityCheckTaskHandler implements TaskHandler {
 			);
 		}
 
-		// A swap can make a saved model the model of the agent, and a credential can go away.
+		// The models that are tried now, on the model of the agent now. A credential can go away.
 		const baselineKey = modelKeyOf(await this.planner.baselineOf(agentId, projectId));
-		const candidates = await this.planner.usableCandidates(
-			user,
-			projectId,
-			agentId,
-			schedule.models.filter((model) => modelKeyOf(model) !== baselineKey),
-		);
+		const tried = pickTriedModels(await this.comparisons.listByAgent(agentId), baselineKey);
+		const candidates = await this.planner.usableCandidates(user, projectId, agentId, tried.models);
 		if (candidates.length === 0) {
-			throw new SkipCheck('skipped-no-models', 'No saved model is left to check.');
+			throw new SkipCheck('skipped-no-models', 'No tried model is left to check.');
 		}
 
 		// New gold cases since the save can push the check above the run limit.
 		const cases = await this.planner.countCases(user, projectId, agentId);
-		const input = fitCheck(candidates, schedule.repeats, cases);
+		const input = fitCheck(candidates, Math.max(tried.repeats, 1), cases);
 		if (!input) throw new SkipCheck('skipped-unavailable', tooManyRuns(cases));
 
 		const plan = await this.planner.plan(user, projectId, agentId, input, {
@@ -164,6 +163,7 @@ export class QualityCheckTaskHandler implements TaskHandler {
 		return await this.runner.start(user, projectId, agentId, input, {
 			trigger: 'schedule',
 			spendCapUsd: schedule.spendCapUsd,
+			plan,
 		});
 	}
 

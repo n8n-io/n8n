@@ -7,6 +7,7 @@ import { useQualityModels } from './useQualityModels';
 
 const NOW_KEY = 'openai/gpt-4o@c1';
 const TRIED_KEY = 'anthropic/claude-sonnet-4@c2';
+const OTHER_KEY = 'google/gemini-2.5-pro@c3';
 
 const state = vi.hoisted(() => ({
 	summaries: [] as unknown[],
@@ -30,6 +31,9 @@ vi.mock('@/features/agents/composables/useAgentsModelComparisonFlag', () => ({
 }));
 const goldCases = vi.hoisted(() => ({ load: vi.fn(), goldCases: [{ id: 'g1' }, { id: 'g2' }] }));
 const showError = vi.hoisted(() => vi.fn());
+const startPolling = vi.hoisted(() => vi.fn());
+/** The fetch of each polling, so a test can run it. */
+const pollFetches = vi.hoisted(() => [] as Array<() => Promise<{ status: string }>>);
 
 vi.mock('@/features/agents/agentComparisons.store', () => ({
 	useAgentComparisonsStore: () => ({
@@ -66,7 +70,10 @@ vi.mock('@/features/agents/composables/useComparisonRunTiles', () => ({
 	useComparisonRunTiles: () => ({ tiles: ref([]), settled: ref(false) }),
 }));
 vi.mock('@/features/agents/composables/useComparisonPolling', () => ({
-	useComparisonPolling: () => ({ start: vi.fn(), stop: vi.fn() }),
+	useComparisonPolling: (fetch: () => Promise<{ status: string }>) => {
+		pollFetches.push(fetch);
+		return { start: startPolling, stop: vi.fn() };
+	},
 }));
 vi.mock('@n8n/stores/users.store', () => ({ useUsersStore: () => ({ currentUserId: 'user-1' }) }));
 vi.mock('@n8n/composables/useToast', () => ({ useToast: () => ({ showError }) }));
@@ -129,6 +136,7 @@ function setup(currentModelKey: string | undefined = NOW_KEY) {
 describe('useQualityModels', () => {
 	beforeEach(() => {
 		vi.clearAllMocks();
+		pollFetches.length = 0;
 		state.summaries = [];
 		state.reports = reactive({}) as Record<string, unknown>;
 		comparisons.list.mockResolvedValue(undefined);
@@ -175,6 +183,55 @@ describe('useQualityModels', () => {
 
 			expect(isChecking.value).toBe(false);
 			expect(checkRun.value).toBeUndefined();
+			scope.stop();
+		});
+
+		it('loads the report of a completed check once for all its rows', async () => {
+			state.summaries = [
+				summary('check', {
+					trigger: 'schedule',
+					modelKeys: [TRIED_KEY, OTHER_KEY],
+					modelKeysWithRuns: [TRIED_KEY, OTHER_KEY],
+				}),
+			];
+			comparisons.load.mockImplementation(async () => report('check'));
+
+			const { tried, scope } = setup();
+			await flushPromises();
+			expect(tried.value).toHaveLength(2);
+
+			await Promise.all(pollFetches.map(async (fetch) => await fetch()));
+
+			expect(comparisons.load).toHaveBeenCalledTimes(1);
+			scope.stop();
+		});
+
+		it('does not load again a report that is over', async () => {
+			state.summaries = [summary('cmp-1')];
+			state.reports = { 'cmp-1': report('cmp-1') };
+
+			const { scope } = setup();
+			await flushPromises();
+			await Promise.all(pollFetches.map(async (fetch) => await fetch()));
+
+			expect(comparisons.load).not.toHaveBeenCalled();
+			scope.stop();
+		});
+
+		it('lists the comparisons again as soon as the running check is over', async () => {
+			state.summaries = [
+				summary('check', { trigger: 'schedule', status: 'running', modelKeys: [TRIED_KEY] }),
+			];
+			state.reports['check'] = report('check', { status: 'running' });
+
+			const { scope } = setup();
+			await flushPromises();
+			const calls = comparisons.list.mock.calls.length;
+
+			state.reports['check'] = report('check', { status: 'completed' });
+			await flushPromises();
+
+			expect(comparisons.list.mock.calls.length).toBe(calls + 1);
 			scope.stop();
 		});
 
@@ -398,5 +455,83 @@ describe('useQualityModels', () => {
 		expect(comparisons.cancel).not.toHaveBeenCalled();
 		expect(comparisons.remove).toHaveBeenCalledTimes(1);
 		scope.stop();
+	});
+
+	it('reads the rows again when the model of now changes, without loading the examples again', async () => {
+		const { model, scope } = setup();
+		await flushPromises();
+		comparisons.list.mockClear();
+		goldCases.load.mockClear();
+
+		model.value = 'openai/gpt-4.1@c1';
+		await flushPromises();
+
+		expect(comparisons.list).toHaveBeenCalledTimes(1);
+		expect(goldCases.load).not.toHaveBeenCalled();
+		scope.stop();
+	});
+
+	it('keeps the rows of the newest read when an older read ends after it', async () => {
+		const { model, tried, scope } = setup();
+		await flushPromises();
+
+		let endOlder: () => void = () => {};
+		let endNewer: () => void = () => {};
+		comparisons.list
+			.mockImplementationOnce(
+				async () =>
+					await new Promise<void>((resolve) => {
+						endOlder = () => {
+							state.summaries = [];
+							resolve();
+						};
+					}),
+			)
+			.mockImplementationOnce(
+				async () =>
+					await new Promise<void>((resolve) => {
+						endNewer = () => {
+							state.summaries = [summary('cmp-1')];
+							resolve();
+						};
+					}),
+			);
+		state.reports = { 'cmp-1': report('cmp-1') };
+
+		model.value = 'openai/gpt-4.1@c1';
+		await flushPromises();
+		model.value = NOW_KEY;
+		await flushPromises();
+
+		endNewer();
+		await flushPromises();
+		expect(tried.value).toHaveLength(1);
+
+		endOlder();
+		await flushPromises();
+		expect(tried.value).toHaveLength(1);
+		scope.stop();
+	});
+
+	it('makes no row when the read ends after the scope is gone', async () => {
+		let end: () => void = () => {};
+		comparisons.list.mockImplementationOnce(
+			async () =>
+				await new Promise<void>((resolve) => {
+					end = () => {
+						state.summaries = [summary('cmp-1')];
+						resolve();
+					};
+				}),
+		);
+		state.reports = { 'cmp-1': report('cmp-1') };
+		const { scope } = setup();
+		await flushPromises();
+
+		scope.stop();
+		end();
+		await flushPromises();
+
+		expect(startPolling).not.toHaveBeenCalled();
 	});
 });

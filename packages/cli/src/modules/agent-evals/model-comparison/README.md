@@ -60,7 +60,7 @@ leaves both out for a session that the user cannot read, as it does for the case
 | `agent_model_comparison` | One request: the baseline, the candidate models, the repeats and the status. |
 | `agent_model_comparison_run` | One replay of one case on one model. Its session, verdict, cost, tokens, latency and deviations. |
 | `agent_model_comparison_recording` | The reads that the first baseline run of a case recorded. Deleted with the comparison. |
-| `agent_quality_check_schedule` | One row for each agent with scheduled checks: the cadence, the spend cap, the user the checks run as, the tried models and the outcome of the last check. |
+| `agent_quality_check_schedule` | One row for each agent with scheduled checks: the cadence, the spend cap, the user the checks run as and the outcome of the last check. |
 
 A run keeps the original session and a title of the case, so the report stays readable after the user
 removes a gold case. The replayed sessions stay when a comparison is deleted.
@@ -79,7 +79,7 @@ All routes are under `/projects/:projectId/agents/v2/:agentId`. Every handler ch
 | `GET model-comparisons`, `GET model-comparisons/:id` | `agent:read` |
 | `POST model-comparisons/:id/cancel`, `DELETE model-comparisons/:id` | `agent:update` |
 | `GET quality-check-schedule` | `agent:read` |
-| `PUT quality-check-schedule` | `agent:execute` |
+| `PUT quality-check-schedule` | `agent:update` (the service also checks `agent:execute`, because the checks run as the user who saves) |
 | `DELETE quality-check-schedule` | `agent:update` |
 
 ## Rules
@@ -119,26 +119,30 @@ All routes are under `/projects/:projectId/agents/v2/:agentId`. Every handler ch
 `../quality-check/` runs a comparison on a schedule (TRUST-1600). A user saves `weekly`, `monthly` or
 `disabled`, with a spend cap of more than 0 and at most 100 USD.
 
-- The save copies the tried models: the newest completed one-model comparison of each model against the
-  model of now. The checks run as the user who saves. A `weekly` or `monthly` save is refused when the
-  agent is not published, no model was tried, the check cannot fit the run limit, the cost cannot be
-  estimated, the estimate is above the cap, or the durable scheduler is off. A `disabled` save is
-  always accepted.
+- A check reads the tried models when it starts: the newest completed comparison of each model against
+  the model of now. A manual comparison counts when it has one model. A completed scheduled check
+  counts for each of its models. So a model that the user tries later is in the next check, with no
+  new save. The checks run as the user who saves. A `weekly` or `monthly` save is refused when the
+  agent is not published, no model was tried, the check of the models of now cannot fit the run limit,
+  the cost cannot be estimated, the estimate is above the cap, or the durable scheduler is off. A
+  `disabled` save is always accepted.
 - A check holds every tried model, so it can be larger than each comparison that tried them. It is
   fitted to the limits: at most 10 models (the newest), then fewer repeats, then fewer models. When one
   model on one repeat is still above 200 runs, the save is refused and a due check is skipped.
 - The job has the owner type `agent-quality-check`. Its time comes from the agent id, so checks of many
-  agents do not start at the same moment. A missed check is skipped.
+  agents do not start at the same moment. Missed checks (n8n was down) run once, late.
 - When a check is due, the handler skips it, with a reason on the schedule, when the agent is not
-  published, the user is gone, disabled or cannot run the agent, the flag is off for the user, no saved model is left, the
-  estimate is above the cap, or the comparison cannot start. It drops a saved model that is now the
-  model of the agent, and a model whose credential the user cannot use.
+  published, the user is gone, disabled or cannot run the agent, the flag is off for the user, no tried
+  model is left, the estimate is above the cap, or the comparison cannot start. It drops a model whose
+  credential the user cannot use.
 - A check is one comparison with all the tried models, marked `trigger: 'schedule'`. It starts no run
   after its runs cost the cap. A run with no price counts at the cost of the original session of its
   case. A run that was cancelled before it started counts nothing. Up to 3 runs that are in flight can go above the cap. A comparison that the cap stopped is
   `completed`, with the reason in `error`.
-- When a check ends `completed`, the older scheduled comparisons of the agent and their replay sessions
-  are deleted. A failed or cancelled check keeps them. Manual comparisons stay.
+- When a check ends `completed` and every model of it has a finished run, the older scheduled
+  comparisons of the agent and their replay sessions are deleted. A session that a gold case reads is
+  kept. A failed or cancelled check keeps them, and so does a check that the cap stopped before a model
+  ran. Manual comparisons stay.
 
 ## Limits
 

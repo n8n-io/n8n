@@ -99,8 +99,7 @@ function makeStepStore(createGraphSteps = vi.fn()): StepStore {
 		loadAllGraphSteps: vi.fn().mockResolvedValue([]),
 		loadGraphStepsByNodeIds: vi.fn().mockResolvedValue([]),
 		loadWaitingSteps: vi.fn().mockResolvedValue([]),
-		countSettledGraphSteps: vi.fn(),
-		hasFailedGraphSteps: vi.fn(),
+		countFinishedGraphSteps: vi.fn(),
 		loadFailedGraphSteps: vi.fn().mockResolvedValue([]),
 	};
 }

@@ -564,6 +564,7 @@ describe('AgentExecutionRepository', () => {
 					Container.get(AgentPlanRepository),
 					mock<AgentFileBridge>(),
 					mock<EventService>(),
+					new SystemAgentRegistry(),
 				);
 				const runner = new SubAgentBackgroundRunner(
 					new SubAgentRunner(
@@ -605,7 +606,7 @@ describe('AgentExecutionRepository', () => {
 				const job = await Container.get(DataSource)
 					.getRepository(AgentBackgroundJob)
 					.findOneByOrFail({ id: receipt.jobId });
-				const approval = await main.service.getApproval(job);
+				const approval = await main.service.getOpenSuspension(job);
 				if (!approval) throw new Error('Expected a pending approval');
 				return { job, approval };
 			};
@@ -2971,6 +2972,7 @@ describe('AgentExecutionRepository', () => {
 				registry.register({
 					agentId: systemAgentId,
 					name: 'Test System Agent',
+					visibility: 'user',
 					authorizeUser: async () => true,
 					authorize: async () => true,
 					prepareTurn: vi.fn(),
@@ -3160,6 +3162,7 @@ describe('AgentExecutionRepository', () => {
 			registry.register({
 				agentId: systemAgentId,
 				name: 'Test System Agent',
+				visibility: 'user',
 				authorizeUser: async () => true,
 				authorize: async () => true,
 				prepareTurn: vi.fn(),
@@ -4866,6 +4869,27 @@ describe('AgentExecutionRepository', () => {
 				);
 				expect(new Set(result.threads.map(({ id }) => id))).toEqual(new Set(ids));
 			}
+		});
+
+		it('leaves out the sessions that a model comparison replayed with excludeReplays', async () => {
+			const chat = await createThread({ sessionNumber: 1 });
+			const replay = await createThread({ sessionNumber: 2 });
+			expect(await threadRepo.markReplay(replay.id)).toBe(true);
+			expect(await threadRepo.markReplay('missing-thread')).toBe(false);
+			const list = async (filters: AgentSessionQueryFilters) =>
+				(
+					await threadRepo.findByProjectIdPaginated(
+						projectId,
+						agentId,
+						'00000000-0000-4000-8000-000000000001',
+						20,
+						undefined,
+						filters,
+					)
+				).threads.map(({ id }) => id);
+
+			expect(await list({ excludeReplays: true })).toEqual([chat.id]);
+			expect(new Set(await list({}))).toEqual(new Set([chat.id, replay.id]));
 		});
 
 		it('keeps only the sessions owned by the requesting user with scope=mine', async () => {

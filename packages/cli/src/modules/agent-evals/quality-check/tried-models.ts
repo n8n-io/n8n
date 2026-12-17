@@ -5,7 +5,9 @@ import type { ComparisonRow } from '../repositories/model-comparison.repository'
 
 /**
  * The models that the user tried, as the Quality tab shows them: the newest completed comparison of
- * each model against the model of now, one model in each. A check tries these models again.
+ * each model against the model of now. A manual comparison counts when it has one model. A scheduled
+ * check counts for each of its models, so the models stay tried when the user removes the manual
+ * comparisons. A check tries these models again. The newest model comes first.
  */
 export function pickTriedModels(
 	comparisons: ComparisonRow[],
@@ -18,14 +20,16 @@ export function pickTriedModels(
 	const models: ModelRef[] = [];
 	let repeats = 0;
 	for (const comparison of newestFirst) {
-		const [candidate, ...others] = comparison.models;
-		if (comparison.status !== 'completed' || !candidate || others.length > 0) continue;
+		if (comparison.status !== 'completed') continue;
 		if (modelKeyOf(comparison.baseline) !== baselineKey) continue;
-		const key = modelKeyOf(candidate);
-		if (seen.has(key)) continue;
-		seen.add(key);
-		models.push(candidate);
-		repeats = Math.max(repeats, comparison.repeats);
+		if (comparison.trigger !== 'schedule' && comparison.models.length !== 1) continue;
+		for (const candidate of comparison.models) {
+			const key = modelKeyOf(candidate);
+			if (seen.has(key)) continue;
+			seen.add(key);
+			models.push(candidate);
+			repeats = Math.max(repeats, comparison.repeats);
+		}
 	}
 	return { models, repeats };
 }

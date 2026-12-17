@@ -95,7 +95,10 @@ const metrics = computed(() =>
 );
 const settled = ref(false);
 
-/** The builder started a replay on this page. The page of the change stays while it runs. */
+/**
+ * The builder started a replay on this page. The page of the change stays while it runs. It ends
+ * when a read of the report after the replay finds a final status.
+ */
 const replaying = ref(false);
 
 /**
@@ -169,9 +172,19 @@ const STATUS_KEYS = {
 	cancelled: 'agentComparison.status.cancelled',
 } as const satisfies Record<ModelComparisonStatus, BaseTextKey>;
 
+const FINAL_STATUSES: ReadonlySet<ModelComparisonStatus> = new Set([
+	'completed',
+	'failed',
+	'cancelled',
+]);
+
 async function fetchReport() {
 	try {
-		return await comparisonsStore.load(projectId.value, agentId.value, comparisonId.value);
+		const loaded = await comparisonsStore.load(projectId.value, agentId.value, comparisonId.value);
+		// The server sets the comparison to `running` before the replay request returns, so a final
+		// status here means that the replay is over.
+		if (replaying.value && FINAL_STATUSES.has(loaded.status)) replaying.value = false;
+		return loaded;
 	} catch (error) {
 		// Polling retries. Only the first failure, with no report on the page, needs a message.
 		if (!report.value) toast.showError(error, i18n.baseText('agentComparison.report.loadError'));
@@ -191,7 +204,7 @@ async function replay(goldCaseIds?: string[]) {
 		return;
 	}
 	replaying.value = true;
-	await fetchReport().catch(() => undefined);
+	// The first poll reads the report at once.
 	polling.start();
 }
 

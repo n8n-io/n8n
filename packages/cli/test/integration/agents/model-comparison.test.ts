@@ -340,7 +340,7 @@ describe('model comparison on the real agent runtime', () => {
 			vi.restoreAllMocks();
 		});
 
-		it('runs a check of the tried models, then a capped check replaces it', async () => {
+		it('runs a check of the tried models; a capped check keeps it, a full check replaces both', async () => {
 			const { owner, project, agent, credential, goldCase } = await createAgentWithGoldCase();
 			await publish(agent.id);
 			// The scripted model has no price. The cap needs an estimate, so the original session gets a
@@ -362,7 +362,6 @@ describe('model comparison on the real agent runtime', () => {
 				agent.id,
 				{ cadence: 'weekly', spendCapUsd: 50 },
 			);
-			expect(saved.models).toEqual([tried]);
 			expect(saved.nextRunAt).not.toBeNull();
 
 			const decision = await Container.get(QualityCheckTaskHandler).execute(
@@ -377,7 +376,8 @@ describe('model comparison on the real agent runtime', () => {
 			const first = await Container.get(ModelComparisonRepository).find(agent.id, firstCheck);
 			expect(first).toMatchObject({ trigger: 'schedule', spendCapUsd: 50, status: 'completed' });
 
-			// A cap below the cost of one run stops the check after its first run.
+			// A cap below the cost of one run stops the check after its first run, before the tried model
+			// runs. The first check keeps the result of that model.
 			const capped = await Container.get(ModelComparisonRunner).start(
 				owner,
 				project.id,
@@ -386,16 +386,29 @@ describe('model comparison on the real agent runtime', () => {
 				{ trigger: 'schedule', spendCapUsd: 0.000_001 },
 			);
 			await waitForEnd(agent.id, capped.id);
-			await vi.waitFor(
-				async () =>
-					expect(
-						await Container.get(ModelComparisonRepository).find(agent.id, firstCheck),
-					).toBeNull(),
-				{ timeout: 30_000, interval: 250 },
-			);
-
 			const cappedRow = await Container.get(ModelComparisonRepository).find(agent.id, capped.id);
 			expect(cappedRow).toMatchObject({ status: 'completed', error: SPEND_CAP_USED_UP });
+			expect(
+				await Container.get(ModelComparisonRepository).find(agent.id, firstCheck),
+			).not.toBeNull();
+
+			// A check where every model runs replaces both earlier checks.
+			const full = await Container.get(ModelComparisonRunner).start(
+				owner,
+				project.id,
+				agent.id,
+				{ models: [tried], repeats: 1 },
+				{ trigger: 'schedule', spendCapUsd: 50 },
+			);
+			await waitForEnd(agent.id, full.id);
+			await vi.waitFor(
+				async () => {
+					const repo = Container.get(ModelComparisonRepository);
+					expect(await repo.find(agent.id, firstCheck)).toBeNull();
+					expect(await repo.find(agent.id, capped.id)).toBeNull();
+				},
+				{ timeout: 30_000, interval: 250 },
+			);
 			// The manual comparison stays.
 			expect(
 				await Container.get(ModelComparisonRepository).find(agent.id, manual.id),

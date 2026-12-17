@@ -262,6 +262,7 @@ erDiagram
   timestamp_3__with_time_zone createdAt
   varchar_8_ emoji
   varchar_128_ id
+  boolean isReplay
   boolean isTestChat
   uuid ownerId FK
   varchar_36_ parentAgentId
@@ -336,16 +337,13 @@ erDiagram
 }
 "public.agent_quality_check_schedule" {
   varchar_36_ agentId FK
-  json baseline
   varchar_16_ cadence
   timestamp_3__with_time_zone createdAt
   uuid lastComparisonId
   text lastError
   varchar_32_ lastOutcome
   timestamp_3__with_time_zone lastRunAt
-  json models
   varchar_36_ projectId
-  integer repeats
   uuid runAsUserId FK
   double_precision spendCapUsd
   timestamp_3__with_time_zone updatedAt

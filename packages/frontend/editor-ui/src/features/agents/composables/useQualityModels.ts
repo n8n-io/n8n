@@ -100,11 +100,35 @@ export function useQualityModels(options: {
 	const entries = shallowRef<Map<string, Entry>>(new Map());
 	const starting = ref(false);
 	const loaded = ref(false);
+	/** The newest call of `refresh`. An older call that ends later must not make the rows. */
+	let refreshToken = 0;
+	let disposed = false;
 
 	const exampleCount = computed(() => goldCasesStore.goldCases.length);
 
 	function disposeEntry(entry: Entry) {
 		entry.scope.stop();
+	}
+
+	/** The loads in flight. The rows of one scheduled check share its comparison, so they share one load. */
+	const loading = new Map<string, Promise<ModelComparisonReport>>();
+
+	/** Loads a report once. A report that is over does not change, so it is not loaded again. */
+	async function loadReport(
+		projectId: string,
+		agentId: string,
+		comparisonId: string,
+	): Promise<{ status: string }> {
+		const known = comparisonsStore.reports[comparisonId];
+		if (known && isOver(known.status)) return known;
+		let pending = loading.get(comparisonId);
+		if (!pending) {
+			pending = comparisonsStore
+				.load(projectId, agentId, comparisonId)
+				.finally(() => loading.delete(comparisonId));
+			loading.set(comparisonId, pending);
+		}
+		return await pending;
 	}
 
 	/** The run tile of one comparison, for the lines of `modelKeys`, polled until it is over. */
@@ -120,9 +144,7 @@ export function useQualityModels(options: {
 				ref(modelKeys),
 			);
 			// The first fetch loads the report. The polling goes on until the comparison is over.
-			useComparisonPolling(
-				async () => await comparisonsStore.load(projectId, agentId, comparisonId),
-			).start();
+			useComparisonPolling(async () => await loadReport(projectId, agentId, comparisonId)).start();
 			return computed(() => rowTile(tiles.value));
 		});
 		if (!tile) throw new Error('The scope of a model row did not start.');
@@ -132,14 +154,19 @@ export function useQualityModels(options: {
 	/** Makes the rows of the comparisons of the agent, and drops the rows that no comparison backs. */
 	/** A silent refresh (the background poll) shows no toast: a failure would show one on each tick. */
 	async function refresh({ silent = false }: { silent?: boolean } = {}) {
+		const token = ++refreshToken;
+		const isStale = () => disposed || token !== refreshToken;
 		try {
 			await comparisonsStore.list(options.projectId(), options.agentId());
 		} catch (error) {
-			if (!silent) toast.showError(error, i18n.baseText('agentQuality.models.loadError'));
+			if (!silent && !isStale()) {
+				toast.showError(error, i18n.baseText('agentQuality.models.loadError'));
+			}
 			return;
 		} finally {
-			loaded.value = true;
+			if (!isStale()) loaded.value = true;
 		}
+		if (isStale()) return;
 		const wanted = pickTriedComparisons(comparisonsStore.summaries, options.currentModelKey());
 		const next = new Map<string, Entry>();
 		for (const { summary, modelKey } of wanted) {
@@ -182,6 +209,15 @@ export function useQualityModels(options: {
 	}
 
 	const checkRun = computed<RowTile | undefined>(() => check.value?.tile());
+
+	// The check polls its report. When the report says it is over, the rows take its results now, not
+	// at the next read of the list.
+	watch(
+		() => (check.value ? comparisonsStore.reports[check.value.comparisonId]?.status : undefined),
+		(status) => {
+			if (isOver(status)) void refresh({ silent: true });
+		},
+	);
 
 	let listPoll: ReturnType<typeof setInterval> | undefined;
 	function startListPoll() {
@@ -278,7 +314,7 @@ export function useQualityModels(options: {
 	}
 
 	watch(
-		[options.projectId, options.agentId, options.currentModelKey],
+		[options.projectId, options.agentId],
 		async ([projectId, agentId]) => {
 			if (!projectId || !agentId) return;
 			void ensureLoaded(projectId);
@@ -293,7 +329,14 @@ export function useQualityModels(options: {
 		{ immediate: true },
 	);
 
+	// Only the rows depend on the model of now: the examples stay the same.
+	watch(options.currentModelKey, async () => {
+		if (!options.projectId() || !options.agentId()) return;
+		await refresh();
+	});
+
 	onScopeDispose(() => {
+		disposed = true;
 		for (const entry of entries.value.values()) disposeEntry(entry);
 		entries.value = new Map();
 		if (check.value) disposeEntry(check.value);

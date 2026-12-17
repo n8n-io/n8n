@@ -5,7 +5,7 @@
  * removes it. A click on any other state makes the session a gold case. The parent owns the state
  * and the request.
  */
-import { N8nIcon, N8nText, N8nTooltip } from '@n8n/design-system';
+import { N8nButton, N8nIconButton, N8nText, N8nTooltip } from '@n8n/design-system';
 import { useI18n, type BaseTextKey } from '@n8n/i18n';
 import { computed } from 'vue';
 
@@ -52,40 +52,59 @@ const TOOLTIP_BODY_KEYS = {
 } as const satisfies Record<GoldCaseUiState, BaseTextKey>;
 
 const isGold = computed(() => props.state === 'gold');
+const ariaLabel = computed(() => i18n.baseText(ARIA_KEYS[props.state]));
 </script>
 
 <template>
 	<N8nTooltip placement="bottom">
-		<!-- A native button: the Figma pill and the bare medal are not a variant of N8nButton. -->
-		<button
-			type="button"
-			:class="[
-				$style.toggle,
-				props.variant === 'pill' ? $style.pill : $style.icon,
-				{ [$style.gold]: isGold && props.variant !== 'thumb' },
-				{
-					[$style.thumb]: props.variant === 'thumb',
-					[$style.kept]: isGold && props.variant === 'thumb',
-				},
-			]"
+		<N8nIconButton
+			v-if="props.variant === 'thumb'"
+			variant="ghost"
+			size="small"
+			icon="thumbs-up"
+			:class="[$style.thumb, { [$style.kept]: isGold }]"
 			:disabled="props.disabled"
-			:aria-label="i18n.baseText(ARIA_KEYS[props.state])"
+			:aria-label="ariaLabel"
+			:aria-pressed="isGold"
+			:data-state="props.state"
+			data-test-id="agent-gold-case-toggle"
+			@click.stop="emit('toggle')"
+		/>
+		<N8nIconButton
+			v-else-if="props.variant === 'icon'"
+			variant="ghost"
+			size="small"
+			:class="[$style.toggle, $style.icon, { [$style.gold]: isGold }]"
+			:disabled="props.disabled"
+			:aria-label="ariaLabel"
 			:aria-pressed="isGold"
 			:data-state="props.state"
 			data-test-id="agent-gold-case-toggle"
 			@click.stop="emit('toggle')"
 		>
-			<N8nIcon v-if="props.variant === 'thumb'" icon="thumbs-up" size="large" />
-			<AgentGoldMedalIcon v-else :filled="isGold" />
-			<N8nText
-				v-if="props.variant === 'pill'"
-				size="small"
-				bold
-				:color="isGold ? 'warning' : 'text-base'"
-			>
+			<template #icon>
+				<AgentGoldMedalIcon :filled="isGold" />
+			</template>
+		</N8nIconButton>
+		<N8nButton
+			v-else
+			variant="outline"
+			size="medium"
+			:class="[$style.toggle, $style.pill, { [$style.gold]: isGold }]"
+			:disabled="props.disabled"
+			:aria-label="ariaLabel"
+			:aria-pressed="isGold"
+			:data-state="props.state"
+			data-test-id="agent-gold-case-toggle"
+			@click.stop="emit('toggle')"
+		>
+			<template #icon>
+				<AgentGoldMedalIcon :filled="isGold" />
+			</template>
+			<N8nText size="small" bold :color="isGold ? 'warning' : 'text-base'">
 				{{ i18n.baseText(PILL_KEYS[props.state]) }}
 			</N8nText>
-		</button>
+		</N8nButton>
 		<template #content>
 			<div :class="$style.tooltip">
 				<span :class="$style.tooltipTitle">
@@ -98,79 +117,47 @@ const isGold = computed(() => props.state === 'gold');
 </template>
 
 <style module lang="scss">
-@use '@n8n/design-system/css/mixins/_focus.scss' as focus;
-
 .toggle {
-	display: inline-flex;
-	align-items: center;
-	justify-content: center;
-	gap: var(--spacing--2xs);
-	padding: 0;
-	border: var(--border-width) var(--border-style) transparent;
-	background: transparent;
-	color: var(--color--text--tint-1);
-	font: inherit;
-	cursor: pointer;
+	--button--color: var(--color--text--tint-1);
 
 	&:hover:not(:disabled) {
-		color: var(--color--warning);
+		--button--color: var(--color--warning);
 	}
-
-	@include focus.focus-visible-ring-offset;
-
-	&:disabled {
-		cursor: not-allowed;
-		opacity: 0.6;
-	}
-}
-
-.gold {
-	color: var(--color--warning);
 }
 
 .icon {
-	width: var(--spacing--md);
-	height: var(--spacing--md);
-	border-radius: var(--radius--full);
-	font-size: var(--font-size--lg);
+	--button--font-size: var(--font-size--lg);
 }
 
-// The Figma pill: a dark gold fill and a gold border around the medal and the label.
-.pill {
-	height: var(--spacing--xl);
-	padding: 0 var(--spacing--sm);
-	border-radius: var(--radius--full);
-	font-size: var(--font-size--sm);
-
-	&.gold {
-		border-color: var(--callout--border-color--warning);
-		background-color: var(--callout--color--background--warning);
-	}
-
-	&:not(.gold) {
-		border-color: var(--border-color);
-	}
+.toggle.gold {
+	--button--color: var(--color--warning);
 }
 
 // Your own thumbs up: quiet when off, a dark disc when it keeps the example.
 .thumb {
-	color: var(--text-color--subtler);
+	--button--color: var(--text-color--subtler);
+	--button--font-size: var(--font-size--lg);
 
 	&:hover:not(:disabled) {
-		color: var(--text-color);
+		--button--color: var(--text-color);
 	}
 }
 
-.kept {
-	width: var(--spacing--lg);
-	height: var(--spacing--lg);
+.thumb.kept {
+	--button--color: var(--text-color--inverse);
+	--button--color--background: var(--background--inverse);
 	border-radius: var(--radius--full);
-	background: var(--background--inverse);
-	color: var(--text-color--inverse);
 
 	&:hover:not(:disabled) {
-		color: var(--text-color--inverse);
+		--button--color: var(--text-color--inverse);
+		--button--color--background: var(--background--inverse);
 	}
+}
+
+// The Figma pill: a dark gold fill and a gold border around the medal and the label.
+.toggle.pill.gold {
+	--button--border-color: var(--callout--border-color--warning);
+	--button--color--background: var(--callout--color--background--warning);
 }
 
 .tooltip {

@@ -173,6 +173,9 @@ import AgentBuilderIntro from '../components/AgentBuilderIntro.vue';
 import AgentAssistantPanelEmptyState from '@/experiments/agentBuilderFullWidthAiPanel/components/AgentAssistantPanelEmptyState.vue';
 import type { SetupTask } from '../components/AgentSetupTasks/agentSetupTasks.registry';
 import AgentTestHeader from '../components/AgentTestHeader.vue';
+import AgentSessionFilesDropdown from '../components/AgentSessionFilesDropdown.vue';
+import { useAgentSandboxFilesFlag } from '../composables/useAgentSandboxFilesFlag';
+import { useAgentSessionFiles } from '../composables/useAgentSessionFiles';
 import AgentTestChatPage from '../components/AgentTestChatPage.vue';
 import AgentRunSidePane from '../components/AgentRunSidePane.vue';
 import AgentTestDock from '../components/AgentTestDock.vue';
@@ -1004,6 +1007,19 @@ function onSessionPick(sessionId: string) {
 	selectSession(sessionId);
 }
 
+/** The standalone preview page has no dock, so its header shows the session files. **/
+const standalonePreviewStreaming = ref(false);
+const sessionFilesFlag = useAgentSandboxFilesFlag();
+const standaloneSessionFiles = useAgentSessionFiles({
+	projectId,
+	agentId,
+	channel: 'chat',
+	threadId: effectiveSessionId,
+	enabled: computed(() => isStandalonePreview.value && sessionFilesFlag.value),
+	isNewSession: currentSessionIsEphemeral,
+	isStreaming: standalonePreviewStreaming,
+});
+
 const { dismissedToolCallIds: dismissedFixToolCallIds, trackAcceptedFixHandoff: trackFixHandoff } =
 	useFixWithAssistantCalloutDismissal(effectiveSessionId);
 trackAcceptedFixHandoff = trackFixHandoff;
@@ -1120,6 +1136,8 @@ const isSafeTestingEnabled = useAgentSafeTestingFlag();
 const panelChatMode = computed<'test' | undefined>(() =>
 	isSafeTestingEnabled.value ? 'test' : undefined,
 );
+/** Test scenarios are cached for each saved agent version. */
+const testScenariosVersionKey = computed(() => agent.value?.versionId ?? configHash.value ?? null);
 const heldActionsState = useAgentHeldActions({
 	projectId,
 	agentId,
@@ -3697,7 +3715,16 @@ useKeybindings({
 			@new-session="startNewPreviewSession"
 			@session-select="pickPreviewSession"
 			@view-trace="viewPreviewTrace"
-		/>
+		>
+			<template #actions>
+				<AgentSessionFilesDropdown
+					v-if="standaloneSessionFiles.files.value.length > 0"
+					:files="standaloneSessionFiles.files.value"
+					:file-href="standaloneSessionFiles.fileHref"
+					size="medium"
+				/>
+			</template>
+		</AgentTestHeader>
 		<AgentBuilderHeader
 			v-else
 			v-show="!compactChatLayout || showConfiguration"
@@ -3916,16 +3943,22 @@ useKeybindings({
 					@initial-consumed="taskPreviewPrompt = undefined"
 					@schedule-test-run-again="onRunScheduleTestAgain"
 					@schedule-test-chat="startNewPreviewSession"
+					@update:streaming="standalonePreviewStreaming = $event"
 				>
-					<template v-if="isSafeTestingEnabled" #empty-state="{ sendPrompt }">
+					<template v-if="isSafeTestingEnabled" #empty-state="{ sendPrompt, simulationBackend }">
 						<AgentTestRunEmptyState
 							:agent-config="localConfig"
-							:agent-name="localConfig?.name || agentName"
+							:project-id="projectId"
+							:agent-id="agentId"
+							:version-key="testScenariosVersionKey"
+							:before-generate="beforeTestScenariosGenerate"
+							:simulation-backend="simulationBackend"
 							@select-prompt="sendPrompt"
 						/>
 					</template>
 					<template v-if="isSafeTestingEnabled" #after-reply="{ groupId, toolCalls, complete }">
 						<AgentHeldActionsTray
+							:reply-id="groupId"
 							:actions="extractHeldActions(toolCalls)"
 							:committed="heldActionsState.committedByReply.value[groupId]"
 							:busy="heldActionsState.committingReplyId.value === groupId"
@@ -4096,10 +4129,17 @@ useKeybindings({
 							@schedule-test-run-again="onRunScheduleTestAgain"
 							@schedule-test-chat="startNewPreviewSession"
 						>
-							<template v-if="isSafeTestingEnabled" #empty-state="{ sendPrompt }">
+							<template
+								v-if="isSafeTestingEnabled"
+								#empty-state="{ sendPrompt, simulationBackend }"
+							>
 								<AgentTestRunEmptyState
 									:agent-config="localConfig"
-									:agent-name="localConfig?.name || agentName"
+									:project-id="projectId"
+									:agent-id="agentId"
+									:version-key="testScenariosVersionKey"
+									:before-generate="beforeTestScenariosGenerate"
+									:simulation-backend="simulationBackend"
 									@select-prompt="sendPrompt"
 								/>
 							</template>
@@ -4108,6 +4148,7 @@ useKeybindings({
 							</template>
 							<template v-if="isSafeTestingEnabled" #after-reply="{ groupId, toolCalls, complete }">
 								<AgentHeldActionsTray
+									:reply-id="groupId"
 									:actions="extractHeldActions(toolCalls)"
 									:committed="heldActionsState.committedByReply.value[groupId]"
 									:busy="heldActionsState.committingReplyId.value === groupId"
@@ -4128,6 +4169,7 @@ useKeybindings({
 			:error="heldActionsState.commitError.value"
 			@confirm="heldActionsState.confirmCommit"
 			@cancel="heldActionsState.cancelConfirmModal"
+			@close-auto-focus="heldActionsState.onConfirmModalCloseAutoFocus"
 		/>
 	</div>
 </template>
@@ -4301,6 +4343,11 @@ useKeybindings({
 }
 
 .aiDockFullWidth {
+	// Restore the default conversation max-width inside the full-width dock
+	// so the empty state and chat do not stretch across wide viewports.
+	--instance-ai-chat-max-width: initial;
+	--instance-ai-input-max-width: initial;
+	--agent-chat-max-width: initial;
 	width: 100%;
 	border-right-color: transparent;
 }

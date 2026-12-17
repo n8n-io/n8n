@@ -1,17 +1,16 @@
 /**
- * The numbers of the Improve tab: one row for each model on the examples, and how each one moved
+ * The numbers of the Quality tab: one row for each model on the examples, and how each one moved
  * against the model of now. Pure, so the rules stay testable without the page.
  */
 export type LandingMetricId = 'goals' | 'cost' | 'time';
 export type LandingTone = 'better' | 'worse' | 'same';
-/** What the Improve tab shows under now: a suggestion, a check that runs, or a short note. */
-export type ImproveSlotState = 'suggestion' | 'checking' | 'few' | 'none';
+/** What the Quality tab shows under now: a note when there are too few examples, or nothing. */
+export type ImproveSlotState = 'few' | 'none';
 
 /** A change in words, before i18n: a percent up or down, or a count of goals. */
 export type LandingDelta =
 	| { kind: 'percent'; direction: 'up' | 'down'; percent: number }
 	| { kind: 'goals'; direction: 'more' | 'fewer'; count: number }
-	| { kind: 'stopped'; count: number }
 	| { kind: 'same' };
 
 export interface LandingValue {
@@ -29,8 +28,9 @@ function percentDelta(from: number, to: number): LandingDelta | null {
 	return { kind: 'percent', direction: percent < 0 ? 'down' : 'up', percent: Math.abs(percent) };
 }
 
+/** A conversation time for people: `18s`, `64s`, `9m 00s`. A value that is not a time reads `0s`. */
 export function formatChatTime(ms: number): string {
-	const seconds = Math.round(ms / 1000);
+	const seconds = Number.isFinite(ms) && ms > 0 ? Math.round(ms / 1000) : 0;
 	if (seconds < 90) return `${seconds}s`;
 	return `${Math.floor(seconds / 60)}m ${String(seconds % 60).padStart(2, '0')}s`;
 }
@@ -43,7 +43,7 @@ export function formatChatCost(usd: number): string {
 /** The fewest examples that a comparison needs. The backend refuses to run with none. */
 export const MIN_EXAMPLES_TO_TRY = 1;
 
-/** What the Improve tab shows under now: a note when there are too few examples to compare. */
+/** What the Quality tab shows under now: a note when there are too few examples to compare. */
 export function improveSlotState(exampleCount: number): ImproveSlotState {
 	return exampleCount < MIN_EXAMPLES_TO_TRY ? 'few' : 'none';
 }
@@ -63,6 +63,20 @@ export interface ModelCell {
 	/** `null` on the row of now, and on rows that show no change, such as "At launch". */
 	delta: LandingDelta | null;
 	tone: LandingTone;
+}
+
+/**
+ * How many more goals the model reached than the model of now. Cancelled runs do not count, so the
+ * two models can have a different number of runs: then the rates decide, scaled to the runs of the
+ * model. A different rate is never shown as no change.
+ */
+function goalsDiff(numbers: ModelNumbers, now: ModelNumbers): number {
+	if (numbers.total === now.total) return numbers.reached - now.reached;
+	const rate = (value: ModelNumbers) => (value.total ? value.reached / value.total : 0);
+	const rateDiff = rate(numbers) - rate(now);
+	if (rateDiff === 0) return 0;
+	const count = Math.max(1, Math.round(Math.abs(rateDiff) * numbers.total));
+	return rateDiff > 0 ? count : -count;
 }
 
 const percentTone = (delta: LandingDelta): LandingTone =>
@@ -85,7 +99,7 @@ export function modelCells(numbers: ModelNumbers, now?: ModelNumbers): ModelCell
 			{ id: 'time', value: time, delta: null, tone: 'same' },
 		];
 	}
-	const diff = numbers.reached - now.reached;
+	const diff = goalsDiff(numbers, now);
 	const goalsDelta: LandingDelta =
 		diff === 0
 			? { kind: 'same' }
@@ -141,31 +155,4 @@ export function metricWinners(
 	pick('cost', (numbers) => (numbers.costUsd === null ? null : -numbers.costUsd));
 	pick('time', (numbers) => (numbers.durationMs === null ? null : -numbers.durationMs));
 	return winners;
-}
-
-/** What a switch does, as the two parts of its sentence: the goals, then the cost or the time. */
-export type SwitchPart =
-	| { kind: 'goals'; delta: LandingDelta }
-	| { kind: 'cost' | 'time'; delta: LandingDelta };
-
-/**
- * The two parts that sum up a switch. When the goals move, they lead and the cost follows. When
- * they hold, the cost (or the time, if the cost holds too) leads, and "same goals" follows.
- */
-export function switchParts(cells: ModelCell[]): [SwitchPart, SwitchPart] | null {
-	const byId = (id: LandingMetricId) => cells.find((cell) => cell.id === id)?.delta;
-	const goals = byId('goals');
-	const cost = byId('cost');
-	const time = byId('time');
-	if (!goals) return null;
-	// The cost leads, unless it holds and the time moves. A value that is not measured has no change.
-	const money: SwitchPart | null =
-		cost && (cost.kind !== 'same' || !time || time.kind === 'same')
-			? { kind: 'cost', delta: cost }
-			: time
-				? { kind: 'time', delta: time }
-				: null;
-	if (!money) return null;
-	const goalsPart: SwitchPart = { kind: 'goals', delta: goals };
-	return goals.kind === 'same' ? [money, goalsPart] : [goalsPart, money];
 }

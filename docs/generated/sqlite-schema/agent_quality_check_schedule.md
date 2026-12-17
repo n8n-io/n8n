@@ -6,7 +6,7 @@
 <summary><strong>Table Definition</strong></summary>
 
 ```sql
-CREATE TABLE "agent_quality_check_schedule" ("agentId" varchar(36) PRIMARY KEY NOT NULL, "projectId" varchar(36) NOT NULL, "cadence" varchar(16) NOT NULL, "spendCapUsd" real NOT NULL, "runAsUserId" varchar, "baseline" text NOT NULL, "models" text NOT NULL, "repeats" integer NOT NULL, "lastComparisonId" varchar, "lastRunAt" datetime(3), "lastOutcome" varchar(32), "lastError" text, "createdAt" datetime(3) NOT NULL DEFAULT (STRFTIME('%Y-%m-%d %H:%M:%f', 'NOW')), "updatedAt" datetime(3) NOT NULL DEFAULT (STRFTIME('%Y-%m-%d %H:%M:%f', 'NOW')), CONSTRAINT "CHK_agent_quality_check_schedule_cadence" CHECK ("cadence" IN ('disabled', 'weekly', 'monthly')), CONSTRAINT "FK_49f4b4e5b0c5c58c45089519c82" FOREIGN KEY ("agentId") REFERENCES "agents" ("id") ON DELETE CASCADE, CONSTRAINT "FK_510d1ebfe65a9339699c8ea08bf" FOREIGN KEY ("runAsUserId") REFERENCES "user" ("id") ON DELETE SET NULL)
+CREATE TABLE "agent_quality_check_schedule" ("agentId" varchar(36) PRIMARY KEY NOT NULL, "projectId" varchar(36) NOT NULL, "cadence" varchar(16) NOT NULL, "spendCapUsd" real NOT NULL, "runAsUserId" varchar, "lastComparisonId" varchar, "lastRunAt" datetime(3), "lastOutcome" varchar(32), "lastError" text, "createdAt" datetime(3) NOT NULL DEFAULT (STRFTIME('%Y-%m-%d %H:%M:%f', 'NOW')), "updatedAt" datetime(3) NOT NULL DEFAULT (STRFTIME('%Y-%m-%d %H:%M:%f', 'NOW')), CONSTRAINT "CHK_agent_quality_check_schedule_cadence" CHECK ("cadence" IN ('disabled', 'weekly', 'monthly')), CONSTRAINT "FK_49f4b4e5b0c5c58c45089519c82" FOREIGN KEY ("agentId") REFERENCES "agents" ("id") ON DELETE CASCADE, CONSTRAINT "FK_510d1ebfe65a9339699c8ea08bf" FOREIGN KEY ("runAsUserId") REFERENCES "user" ("id") ON DELETE SET NULL)
 ```
 
 </details>
@@ -16,16 +16,13 @@ CREATE TABLE "agent_quality_check_schedule" ("agentId" varchar(36) PRIMARY KEY N
 | Name | Type | Default | Nullable | Children | Parents | Comment |
 | ---- | ---- | ------- | -------- | -------- | ------- | ------- |
 | agentId | varchar(36) |  | false |  | [agents](agents.md) |  |
-| baseline | TEXT |  | false |  |  |  |
 | cadence | varchar(16) |  | false |  |  |  |
 | createdAt | datetime(3) | STRFTIME('%Y-%m-%d %H:%M:%f', 'NOW') | false |  |  |  |
 | lastComparisonId | varchar |  | true |  |  |  |
 | lastError | TEXT |  | true |  |  |  |
 | lastOutcome | varchar(32) |  | true |  |  |  |
 | lastRunAt | datetime(3) |  | true |  |  |  |
-| models | TEXT |  | false |  |  |  |
 | projectId | varchar(36) |  | false |  |  |  |
-| repeats | INTEGER |  | false |  |  |  |
 | runAsUserId | varchar |  | true |  | [user](user.md) |  |
 | spendCapUsd | REAL |  | false |  |  |  |
 | updatedAt | datetime(3) | STRFTIME('%Y-%m-%d %H:%M:%f', 'NOW') | false |  |  |  |
@@ -56,16 +53,13 @@ erDiagram
 
 "agent_quality_check_schedule" {
   varchar_36_ agentId PK
-  TEXT baseline
   varchar_16_ cadence
   datetime_3_ createdAt
   varchar lastComparisonId
   TEXT lastError
   varchar_32_ lastOutcome
   datetime_3_ lastRunAt
-  TEXT models
   varchar_36_ projectId
-  INTEGER repeats
   varchar runAsUserId FK
   REAL spendCapUsd
   datetime_3_ updatedAt

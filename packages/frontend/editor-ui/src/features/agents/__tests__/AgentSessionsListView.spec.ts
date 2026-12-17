@@ -238,7 +238,7 @@ vi.mock('../components/AgentSessionFlagCard.vue', () => ({
 vi.mock('../components/AgentSessionsFilter.vue', () => ({
 	default: {
 		name: 'AgentSessionsFilter',
-		props: ['showReplays'],
+		props: ['showReplays', 'offerReplays'],
 		emits: ['filterChanged', 'update:showReplays'],
 		template:
 			"<button data-test-id=\"agent-sessions-filter\" @click=\"$emit('filterChanged', { status: 'error', origin: 'all', startDate: '', endDate: '' })\" />",
@@ -253,9 +253,10 @@ vi.mock('@n8n/composables/useClipboard', () => ({
 	useClipboard: () => ({ copy: clipboardCopy }),
 }));
 
-vi.mock('@/features/agents/composables/useAgentsModelComparisonFlag', () => ({
-	useAgentsModelComparisonFlag: () => examples.enabled,
-}));
+vi.mock('@/features/agents/composables/useAgentsModelComparisonFlag', async () => {
+	const { computed } = await import('vue');
+	return { useAgentsModelComparisonFlag: () => computed(() => examples.enabled.value) };
+});
 
 vi.mock('@/features/agents/agentGoldCases.store', () => ({
 	useAgentGoldCasesStore: () => ({
@@ -438,19 +439,26 @@ describe('AgentSessionsListView', () => {
 			expect(examples.load).not.toHaveBeenCalled();
 		});
 
-		it('hides replays until the filter shows them', async () => {
-			const wrapper = await mountView({
-				threads: [
-					makeThread({ id: 'chat', title: 'Refund question' }),
-					makeThread({ id: 'replay', title: 'Replay: openai/gpt-5.4-mini #1' }),
-				],
-			});
-			expect(titles(wrapper)).toEqual(['Refund question']);
+		it('asks the server for the replays when the filter shows them', async () => {
+			const wrapper = await mountView({ threads: [makeThread({ title: 'Refund question' })] });
 
 			wrapper.getComponent({ name: 'AgentSessionsFilter' }).vm.$emit('update:showReplays', true);
 			await flushPromises();
 
-			expect(titles(wrapper)).toEqual(['Refund question', 'Replay: openai/gpt-5.4-mini #1']);
+			expect(setFilters).toHaveBeenCalledWith(
+				'project-1',
+				'agent-1',
+				expect.objectContaining({ showReplays: true }),
+			);
+		});
+
+		it('offers no replay switch without the comparison flag', async () => {
+			examples.enabled.value = false;
+			const wrapper = await mountView({ threads: [makeThread({ title: 'Refund question' })] });
+
+			expect(wrapper.getComponent({ name: 'AgentSessionsFilter' }).props('offerReplays')).toBe(
+				false,
+			);
 		});
 
 		it('toggles a session as an example from its thumbs up', async () => {

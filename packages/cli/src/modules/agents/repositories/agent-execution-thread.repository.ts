@@ -483,6 +483,7 @@ export class AgentExecutionThreadRepository extends BaseRepository<AgentExecutio
 			this.applyOriginFilter(query, filters.origin);
 		}
 		if (filters.previewOnly) this.applyPreviewFilter(query);
+		if (filters.excludeReplays) query.andWhere('thread.isReplay = :isReplay', { isReplay: false });
 	}
 
 	private applyStatusFilter(
@@ -772,6 +773,12 @@ export class AgentExecutionThreadRepository extends BaseRepository<AgentExecutio
 	/** Returns false when the thread does not exist. */
 	async markTestChat(threadId: string): Promise<boolean> {
 		const result = await this.update({ id: threadId }, { testChat: true });
+		return (result.affected ?? 0) > 0;
+	}
+
+	/** Marks a session of a model comparison. `false` when the session does not exist yet. */
+	async markReplay(threadId: string): Promise<boolean> {
+		const result = await this.update({ id: threadId }, { isReplay: true });
 		return (result.affected ?? 0) > 0;
 	}
 

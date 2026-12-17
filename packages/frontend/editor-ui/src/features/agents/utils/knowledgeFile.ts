@@ -7,6 +7,9 @@ export type KnowledgeFileSummary = Pick<
 	'id' | 'fileName' | 'mimeType' | 'fileSizeBytes'
 >;
 
+/** The fields that the file list shows, for agent files and collection files. */
+export type KnowledgeFileListItem = KnowledgeFileSummary & Pick<AgentFileDto, 'createdAt'>;
+
 export type KnowledgeFileKind = 'csv' | 'markdown' | 'pdf' | 'txt' | 'other';
 
 export function getKnowledgeFileKind(

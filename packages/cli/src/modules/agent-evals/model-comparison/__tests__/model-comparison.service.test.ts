@@ -13,6 +13,7 @@ import type {
 } from '../../repositories/model-comparison-run.repository';
 import type { ReadableSessions } from '../../gold-case/readable-sessions';
 import type { GoldCaseRepository } from '../../repositories/gold-case.repository';
+import type { ReplaySessions } from '../replay-sessions';
 import { ModelComparisonService } from '../model-comparison.service';
 import type { ModelComparisonRunner } from '../model-comparison-runner.service';
 
@@ -64,13 +65,22 @@ describe('ModelComparisonService', () => {
 	const agents = mock<AgentRepository>();
 	const readableSessions = mock<ReadableSessions>();
 	const goldCases = mock<GoldCaseRepository>();
+	const replaySessions = mock<ReplaySessions>();
 	const service = () =>
-		new ModelComparisonService(comparisons, runs, runner, agents, readableSessions, goldCases);
+		new ModelComparisonService(
+			comparisons,
+			runs,
+			runner,
+			agents,
+			readableSessions,
+			goldCases,
+			replaySessions,
+		);
 
 	beforeEach(() => {
 		vi.clearAllMocks();
 		runs.listByComparison.mockResolvedValue([]);
-		goldCases.listByAgent.mockResolvedValue([]);
+		goldCases.findGoalsByThreads.mockResolvedValue(new Map());
 		agents.existsByIdAndProjectId.mockResolvedValue(true);
 		readableSessions.of.mockImplementation(async (_user, _project, _agent, ids) => new Set(ids));
 	});
@@ -122,15 +132,20 @@ describe('ModelComparisonService', () => {
 					verdictReason: 'Private detail.',
 				} as RunRow,
 			]);
-			goldCases.listByAgent.mockResolvedValue([
-				{ threadId: 'thread-1', goal: 'Find the order' },
-				{ threadId: 'thread-2', goal: 'Secret goal' },
-			] as never);
+			goldCases.findGoalsByThreads.mockResolvedValue(
+				new Map([
+					['thread-1', 'Find the order'],
+					['thread-2', 'Secret goal'],
+				]),
+			);
 			readableSessions.of.mockResolvedValue(new Set(['thread-1']));
 
 			const report = await service().get(user, 'project-1', 'agent-1', 'cmp-1');
 
-			expect(goldCases.listByAgent).toHaveBeenCalledWith('agent-1');
+			expect(goldCases.findGoalsByThreads).toHaveBeenCalledWith('agent-1', [
+				'thread-1',
+				'thread-2',
+			]);
 			const [readable, hidden] = report.cases;
 			expect(readable.goal).toBe('Find the order');
 			expect(readable.byModel['openai/gpt-4o@c1'][0].verdictReason).toBe('It found the order.');
@@ -224,6 +239,30 @@ describe('ModelComparisonService', () => {
 
 			expect(runner.stop).toHaveBeenCalledWith('agent-1', 'cmp-1');
 			expect(comparisons.remove).toHaveBeenCalledWith('agent-1', 'cmp-1');
+		});
+
+		it('deletes the replay sessions of the runs after the comparison', async () => {
+			comparisons.find.mockResolvedValue(comparison('cmp-1', { status: 'completed' }));
+			runs.listByComparison.mockResolvedValue([
+				{ ...run('r1', 'completed'), sessionId: 'session-1' } as RunRow,
+				{ ...run('r2', 'cancelled'), sessionId: null } as RunRow,
+			]);
+			const order: string[] = [];
+			comparisons.remove.mockImplementation(async () => {
+				order.push('remove');
+				return true;
+			});
+			replaySessions.delete.mockImplementation(async () => {
+				order.push('sessions');
+			});
+
+			await service().remove('project-1', 'agent-1', 'cmp-1');
+
+			expect(replaySessions.delete).toHaveBeenCalledWith('project-1', 'agent-1', [
+				'session-1',
+				null,
+			]);
+			expect(order).toEqual(['remove', 'sessions']);
 		});
 
 		it('refuses a comparison that is still running after the stop, and removes nothing', async () => {

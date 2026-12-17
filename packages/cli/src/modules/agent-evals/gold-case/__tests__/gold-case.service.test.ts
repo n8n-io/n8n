@@ -126,6 +126,16 @@ describe('GoldCaseService', () => {
 		},
 	);
 
+	it('refuses a session that a model comparison replayed', async () => {
+		const replay = detail([execution('Where is my order?')]);
+		getThreadDetail.mockResolvedValue({ ...replay, thread: { ...replay.thread, isReplay: true } });
+
+		await expect(
+			service().setState(user, 'project-1', 'agent-1', 'thread-1', 'gold'),
+		).rejects.toThrow('A replay of a model comparison cannot be a gold case.');
+		expect(repository.upsert).not.toHaveBeenCalled();
+	});
+
 	it('refuses a session without a user message', async () => {
 		getThreadDetail.mockResolvedValue(detail([execution(null)]));
 
