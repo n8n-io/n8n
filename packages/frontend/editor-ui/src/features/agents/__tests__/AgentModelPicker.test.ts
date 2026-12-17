@@ -452,7 +452,12 @@ describe('AgentModelPicker', () => {
 		);
 		await user.click(badge);
 		const menu = await screen.findByRole('menu');
-		expect(menu).toHaveTextContent('GPT Mini is not available with this credential');
+		// A row that cannot be chosen, so it can show the warning icon.
+		const warning = within(menu).getByRole('menuitem', {
+			name: 'GPT Mini is not available with this credential',
+		});
+		expect(warning).toHaveAttribute('aria-disabled', 'true');
+		expect(warning.querySelector('[data-icon="triangle-alert"]')).not.toBeNull();
 		// The user can still switch to a credential that runs the model.
 		expect(within(menu).getByRole('menuitem', { name: /Gateway credits/ })).toBeInTheDocument();
 	});
