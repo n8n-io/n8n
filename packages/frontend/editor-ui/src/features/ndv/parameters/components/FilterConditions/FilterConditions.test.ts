@@ -136,7 +136,7 @@ describe('FilterConditions.vue', () => {
 		const combinators = await findAllByTestId('filter-combinator-select');
 
 		expect(combinators).toHaveLength(3);
-		expect(combinators[0].querySelector('input')).toHaveValue('OR');
+		expect(within(combinators[0]).getByTestId('select-trigger')).toHaveTextContent('OR');
 		expect(combinators[1]).toHaveTextContent('OR');
 
 		expect(conditions).toHaveLength(4);

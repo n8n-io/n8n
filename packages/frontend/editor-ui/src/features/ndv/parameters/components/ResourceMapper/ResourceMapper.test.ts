@@ -9,6 +9,7 @@ import { mockedStore, waitAllPromises } from '@/__tests__/utils';
 import ResourceMapper from './ResourceMapper.vue';
 import merge from 'lodash/merge';
 import userEvent from '@testing-library/user-event';
+import { screen, within } from '@testing-library/vue';
 import { createComponentRenderer } from '@/__tests__/render';
 import type { MockInstance } from 'vitest';
 import { useProjectsStore } from '@/features/collaboration/projects/projects.store';
@@ -184,8 +185,12 @@ describe('ResourceMapper.vue', () => {
 	it('renders correctly in read only mode', async () => {
 		const { getByTestId } = readOnlyWithSavedSchema();
 		await waitAllPromises();
-		expect(getByTestId('mapping-mode-select').querySelector('input')).toBeDisabled();
-		expect(getByTestId('matching-column-select').querySelector('input')).toBeDisabled();
+		expect(
+			within(getByTestId('mapping-mode-select')).getByTestId('select-trigger'),
+		).toHaveAttribute('data-disabled');
+		expect(
+			within(getByTestId('matching-column-select')).getByTestId('select-trigger'),
+		).toHaveAttribute('data-disabled');
 		expect(getByTestId('mapping-fields-container').querySelector('input')).toBeDisabled();
 	});
 
@@ -275,7 +280,8 @@ describe('ResourceMapper.vue', () => {
 	});
 
 	it('renders multi-key match selector properly', async () => {
-		const { container, getByTestId } = renderComponent(
+		const user = userEvent.setup();
+		const { getByTestId } = renderComponent(
 			{
 				props: {
 					parameter: createTestNodeProperties({
@@ -293,7 +299,9 @@ describe('ResourceMapper.vue', () => {
 		);
 		await waitAllPromises();
 		expect(getByTestId('resource-mapper-container')).toBeInTheDocument();
-		expect(container.querySelector('.el-select__tags')).toBeInTheDocument();
+		await user.click(within(getByTestId('matching-column-select')).getByTestId('select-trigger'));
+		expect(await screen.findByTestId('matching-column-option-id')).toBeInTheDocument();
+		expect(screen.getByTestId('matching-column-option-Username')).toBeInTheDocument();
 	});
 
 	it('does not render mapping mode selector if it is disabled', async () => {
@@ -341,7 +349,8 @@ describe('ResourceMapper.vue', () => {
 		// Id should be the first field in the list
 		expect(container.querySelector('.parameter-item')).toContainHTML('id (using to match)');
 		// Select Last Name as matching column
-		await user.click(getByTestId('matching-column-option-Last name'));
+		await user.click(within(getByTestId('matching-column-select')).getByTestId('select-trigger'));
+		await user.click(await screen.findByTestId('matching-column-option-Last name'));
 		// Now, last name should be the first field in the list
 		expect(container.querySelector('.parameter-item div.title')).toHaveTextContent(
 			'Last name (using to match)',
@@ -369,12 +378,13 @@ describe('ResourceMapper.vue', () => {
 		);
 		await waitAllPromises();
 		expect(getByTestId('resource-mapper-container')).toBeInTheDocument();
-		await user.click(getByTestId('matching-column-option-Username'));
+		await user.click(within(getByTestId('matching-column-select')).getByTestId('select-trigger'));
+		await user.click(await screen.findByTestId('matching-column-option-Username'));
 
 		// Both matching columns (id and Username) should be rendered in the dropdown
 		expect(
-			getByTestId('matching-column-select').querySelector('.el-select  > div'),
-		).toHaveTextContent('idUsername');
+			within(getByTestId('matching-column-select')).getByTestId('select-trigger'),
+		).toHaveTextContent('id, Username');
 		// All selected columns should have correct labels
 		expect(getAllByText('id (using to match)')[0]).toBeInTheDocument();
 		expect(getAllByText('Username (using to match)')[0]).toBeInTheDocument();
@@ -382,7 +392,8 @@ describe('ResourceMapper.vue', () => {
 	});
 
 	it('uses field words defined in node definition', async () => {
-		const { getByText } = renderComponent(
+		const user = userEvent.setup();
+		const { getByText, getByTestId } = renderComponent(
 			{
 				props: {
 					parameter: createTestNodeProperties({
@@ -402,9 +413,11 @@ describe('ResourceMapper.vue', () => {
 		);
 
 		await waitAllPromises();
-		expect(getByText('Set the value for each foo')).toBeInTheDocument();
+		// Mode descriptions render in the menu.
+		await user.click(within(getByTestId('mapping-mode-select')).getByTestId('select-trigger'));
+		expect(await screen.findByText('Set the value for each foo')).toBeInTheDocument();
 		expect(
-			getByText('Look for incoming data that matches the foos in the service'),
+			screen.getByText('Look for incoming data that matches the foos in the service'),
 		).toBeInTheDocument();
 		expect(getByText('Foos to match on')).toBeInTheDocument();
 		expect(
@@ -886,7 +899,60 @@ describe('ResourceMapper.vue', () => {
 		);
 		await waitAllPromises();
 
-		expect(getByTestId('matching-column-select').querySelector('input')).toHaveValue('name');
+		expect(
+			within(getByTestId('matching-column-select')).getByTestId('select-trigger'),
+		).toHaveTextContent('name');
+	});
+
+	it('keeps a saved matching column that left the schema so the user can clear it', async () => {
+		const user = userEvent.setup();
+		const { getByTestId } = renderComponent(
+			{
+				props: {
+					node: createTestNode({
+						parameters: {
+							columns: {
+								mappingMode: 'defineBelow',
+								matchingColumns: ['id', 'old_col'],
+								schema: [
+									{
+										id: 'id',
+										displayName: 'id',
+										required: true,
+										defaultMatch: true,
+										display: true,
+										type: 'string',
+										canBeUsedToMatch: true,
+										readOnly: false,
+										removed: false,
+									},
+								],
+							},
+						},
+					}),
+					parameter: createTestNodeProperties({
+						name: 'columns',
+						typeOptions: {
+							resourceMapper: {
+								resourceMapperMethod: 'getMappingColumns',
+								mode: 'upsert',
+								multiKeyMatch: true,
+							},
+						},
+					}),
+				},
+			},
+			{ merge: true },
+		);
+		await waitAllPromises();
+
+		const trigger = within(getByTestId('matching-column-select')).getByTestId('select-trigger');
+		expect(trigger).toHaveTextContent('id, old_col');
+		await user.click(trigger);
+		expect(await screen.findByTestId('matching-column-option-old_col')).toBeInTheDocument();
+		await user.click(screen.getByTestId('matching-column-option-old_col'));
+		expect(trigger).toHaveTextContent('id');
+		expect(trigger).not.toHaveTextContent('old_col');
 	});
 
 	it('ADO-5197: deletion must not mutate props.node.parameters in place', async () => {
@@ -966,7 +1032,7 @@ describe('ResourceMapper.vue', () => {
 		});
 		await waitAllPromises();
 
-		const input = container.querySelectorAll('input')[1]; // the first input is the mapping mode selector
+		const input = container.querySelector('input');
 		expect(input).toHaveValue('bar');
 	});
 });

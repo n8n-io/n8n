@@ -9,8 +9,7 @@ import { computed, reactive, watch } from 'vue';
 import { i18n as locale } from '@n8n/i18n';
 import { useNodeSpecificationValues } from '../../composables/useNodeSpecificationValues';
 import ParameterOptions from '../ParameterOptions.vue';
-import { N8nInputLabel, N8nNotice, N8nText } from '@n8n/design-system';
-import { N8nOption, N8nSelect } from '@n8n/design-system/legacy';
+import { N8nInputLabel, N8nNotice, N8nSelect2, N8nText } from '@n8n/design-system';
 interface Props {
 	parameter: INodeProperties;
 	initialValue: string[];
@@ -21,6 +20,7 @@ interface Props {
 	loading: boolean;
 	serviceName: string;
 	refreshInProgress: boolean;
+	// Callers still pass this. N8nSelect2 always portals the menu.
 	teleported?: boolean;
 	isReadOnly?: boolean;
 }
@@ -128,6 +128,31 @@ const parameterActions = computed<Array<{ label: string; value: string; disabled
 	},
 );
 
+function selectedMatchingColumnIds(selected: unknown): string[] {
+	if (Array.isArray(selected)) {
+		return selected.filter((id): id is string => typeof id === 'string' && id !== '');
+	}
+	if (typeof selected === 'string' && selected !== '') {
+		return [selected];
+	}
+	return [];
+}
+
+const matchingColumnItems = computed(() => {
+	const items = availableMatchingFields.value.map((field) => ({
+		value: field.id,
+		label: field.displayName,
+	}));
+	const knownIds = new Set(items.map((item) => item.value));
+	// Keep a saved column that left the schema. The user can then clear it.
+	for (const id of selectedMatchingColumnIds(state.selected)) {
+		if (knownIds.has(id)) continue;
+		knownIds.add(id);
+		items.push({ value: id, label: id });
+	}
+	return items;
+});
+
 const fetchingFieldsLabel = computed<string>(() => {
 	return locale.baseText('resourceMapper.fetchingFields.message', {
 		interpolate: {
@@ -136,11 +161,17 @@ const fetchingFieldsLabel = computed<string>(() => {
 	});
 });
 
-function onSelectionChange(value: string | string[]) {
+function isStringList(value: unknown): value is string[] {
+	return Array.isArray(value) && value.every((entry) => typeof entry === 'string');
+}
+
+function onSelectionChange(value: unknown) {
 	if (resourceMapperTypeOptions.value?.multiKeyMatch === true) {
-		state.selected = value as string[];
+		if (!isStringList(value)) return;
+		state.selected = value;
 	} else {
-		state.selected = value as string;
+		if (typeof value !== 'string') return;
+		state.selected = value;
 	}
 	emitValueChanged();
 }
@@ -191,23 +222,19 @@ defineExpose({
 					@update:model-value="onParameterActionSelected"
 				/>
 			</template>
-			<N8nSelect
+			<N8nSelect2
 				:multiple="resourceMapperTypeOptions?.multiKeyMatch === true"
 				:model-value="state.selected"
+				:items="matchingColumnItems"
 				:size="props.inputSize"
 				:disabled="loading || isReadOnly"
-				:teleported="teleported"
+				content-class="ignore-key-press-canvas"
 				@update:model-value="onSelectionChange"
 			>
-				<N8nOption
-					v-for="field in availableMatchingFields"
-					:key="field.id"
-					:value="field.id"
-					:data-test-id="`matching-column-option-${field.id}`"
-				>
-					{{ field.displayName }}
-				</N8nOption>
-			</N8nSelect>
+				<template #item-label="{ item }">
+					<span :data-test-id="`matching-column-option-${item.value}`">{{ item.label }}</span>
+				</template>
+			</N8nSelect2>
 			<N8nText size="small">
 				{{ fieldDescription }}
 			</N8nText>

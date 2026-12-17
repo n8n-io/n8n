@@ -32,8 +32,7 @@ import type { WorkflowDataCreate } from '@n8n/rest-api-client/api/workflows';
 import { useDocumentVisibility } from '@/app/composables/useDocumentVisibility';
 import { useToast } from '@n8n/composables/useToast';
 
-import { N8nIcon, N8nInput, N8nLink, N8nText, N8nTooltip } from '@n8n/design-system';
-import { N8nOption, N8nSelect } from '@n8n/design-system/legacy';
+import { N8nIcon, N8nInput, N8nLink, N8nSelect2, N8nText, N8nTooltip } from '@n8n/design-system';
 export interface Props {
 	modelValue: INodeParameterResourceLocator;
 	eventBus?: EventBus;
@@ -205,8 +204,28 @@ async function onDrop(data: string) {
 	emit('drop', data);
 }
 
+const modeItems = computed(() =>
+	supportedModes.value.map((mode) => ({
+		value: mode.name,
+		label: getModeLabel(mode) || mode.name,
+		disabled: props.isValueExpression && mode.name === 'list',
+	})),
+);
+
+function modeOptionTitle(value: string | number): string {
+	if (props.isValueExpression && value === 'list') {
+		return i18n.baseText('resourceLocator.mode.list.disabled.title');
+	}
+	return '';
+}
+
 function onModeSwitched(mode: ResourceLocatorModes) {
 	emit('update:modelValue', getUpdatedModePayload(mode));
+}
+
+function onModeSelect(value: unknown) {
+	if (typeof value !== 'string') return;
+	onModeSwitched(value);
 }
 function onKeyDown(e: KeyboardEvent) {
 	if (isDropdownVisible.value) {
@@ -372,29 +391,26 @@ const onAddResourceClicked = async () => {
 				}"
 			>
 				<div :class="$style.modeSelector">
-					<N8nSelect
+					<N8nSelect2
 						:model-value="selectedMode"
+						:items="modeItems"
 						:size="inputSize"
 						:disabled="isReadOnly"
 						:placeholder="i18n.baseText('resourceLocator.modeSelector.placeholder')"
+						menu-width="content"
+						content-class="ignore-key-press-canvas"
 						data-test-id="rlc-mode-selector"
-						@update:model-value="onModeSwitched"
+						@update:model-value="onModeSelect"
 					>
-						<N8nOption
-							v-for="mode in supportedModes"
-							:key="mode.name"
-							:value="mode.name"
-							:label="getModeLabel(mode)"
-							:disabled="isValueExpression && mode.name === 'list'"
-							:title="
-								isValueExpression && mode.name === 'list'
-									? i18n.baseText('resourceLocator.mode.list.disabled.title')
-									: ''
-							"
-						>
-							{{ getModeLabel(mode) }}
-						</N8nOption>
-					</N8nSelect>
+						<template #item-label="{ item }">
+							<span
+								:data-test-id="`mode-${item.value}`"
+								:title="modeOptionTitle(item.value) || undefined"
+							>
+								{{ item.label }}
+							</span>
+						</template>
+					</N8nSelect2>
 				</div>
 
 				<div :class="$style.inputContainer" data-test-id="rlc-input-container">
