@@ -210,6 +210,20 @@ describe('ContactAdminModal', () => {
 		expect(await findByTestId('contact-admin-list')).toBeInTheDocument();
 	});
 
+	it('looks up the instance admins when the audience changes to instance while open', async () => {
+		const usersStore = setup([owner]);
+		track.mockClear();
+		const { rerender, findByTestId } = renderComponent({ props: { audience: 'project' } });
+		await waitAllPromises();
+		expect(usersStore.fetchUsers).not.toHaveBeenCalled();
+
+		await rerender({ audience: 'instance' });
+
+		expect(await findByTestId('contact-admin-list')).toHaveTextContent('Ada Lovelace');
+		expect(usersStore.fetchUsers).toHaveBeenCalledTimes(1);
+		expect(track).toHaveBeenCalledTimes(1);
+	});
+
 	it('falls back to a generic hint when the owner lookup yields nothing', async () => {
 		setup([], vi.fn().mockRejectedValue(new Error('forbidden')));
 		const { findByTestId } = renderComponent();
@@ -333,6 +347,19 @@ describe('ContactAdminModal', () => {
 				'href',
 				'mailto:grace@example.com?subject=Access%20request%20for%20the%20Slack%20node',
 			);
+		});
+
+		it('lists the project admins at once when the audience changes to project during an owner lookup', async () => {
+			setup(
+				[owner],
+				vi.fn(async () => await new Promise<IUser[]>(() => {})),
+			);
+			mockPolicyProject({ type: 'team', relations: [projectAdmin] });
+			const { rerender, findByTestId } = renderComponent();
+
+			await rerender({ audience: 'project' });
+
+			expect(await findByTestId('contact-admin-list')).toHaveTextContent('Grace Hopper');
 		});
 
 		it('lists the instance owners and admins as instance admins when the project has no admin of its own', async () => {

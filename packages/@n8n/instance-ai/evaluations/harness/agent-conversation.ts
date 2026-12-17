@@ -11,6 +11,7 @@
 // ---------------------------------------------------------------------------
 
 import type {
+	InstanceAiEvalAgentBackgroundWake,
 	InstanceAiEvalAgentExecutionResult,
 	InstanceAiEvalAgentMemoryState,
 	InstanceAiEvalAgentThreadTurn,
@@ -303,8 +304,17 @@ function throwIfTurnOutOfStep(
 function userTurnsOf(turns: AgentConversationTurn[]): AgentUserTurn[] {
 	return turns.flatMap(({ userMessage, result }): AgentUserTurn[] => [
 		{ role: 'user', text: userMessage },
-		...(result.finalText ? [{ role: 'assistant' as const, text: result.finalText }] : []),
+		...agentRepliesOf(result).map((text) => ({ role: 'assistant' as const, text })),
 	]);
+}
+
+/** Every reply the Agent sent for one user message: the first reply, then each wake's. */
+function agentRepliesOf(result: InstanceAiEvalAgentExecutionResult): string[] {
+	const background = result.backgroundWakes;
+	const replies = background
+		? [background.firstReplyText, ...background.wakes.map((wake) => wake.finalText)]
+		: [result.finalText];
+	return replies.filter((text) => text.length > 0);
 }
 
 function sumOptional(values: Array<number | undefined>): number | undefined {
@@ -402,8 +412,8 @@ function approvalStep(call: ToolCallRecord): TranscriptStep[] {
 	];
 }
 
-function stepsOf(result: InstanceAiEvalAgentExecutionResult): TranscriptStep[] {
-	const toolSteps = result.toolCalls.flatMap((call): TranscriptStep[] => [
+function toolStepsOf(calls: ToolCallRecord[]): TranscriptStep[] {
+	return calls.flatMap((call): TranscriptStep[] => [
 		...approvalStep(call),
 		{
 			kind: 'tool-call',
@@ -413,28 +423,65 @@ function stepsOf(result: InstanceAiEvalAgentExecutionResult): TranscriptStep[] {
 			...(call.error ? { error: call.error } : {}),
 		},
 	]);
-	return [...toolSteps, { kind: 'agent-text', text: result.finalText }];
+}
+
+/**
+ * The transcript turns of one result. A turn that started background jobs
+ * adds one turn for each wake, after the first reply, with no user message.
+ */
+function turnsOf(
+	userMessage: string,
+	result: InstanceAiEvalAgentExecutionResult,
+): TranscriptTurn[] {
+	const background = result.backgroundWakes;
+	if (!background) {
+		return [
+			{ userMessage, steps: [...toolStepsOf(result.toolCalls), agentText(result.finalText)] },
+		];
+	}
+	const wakeCallCount = background.wakes.reduce((sum, wake) => sum + wake.toolCallCount, 0);
+	let offset = result.toolCalls.length - wakeCallCount;
+	const firstSteps = toolStepsOf(result.toolCalls.slice(0, offset));
+	const wakeTurns = background.wakes.map((wake): TranscriptTurn => {
+		const calls = result.toolCalls.slice(offset, offset + wake.toolCallCount);
+		offset += wake.toolCallCount;
+		return {
+			heading: wakeHeading(wake),
+			backgroundWake: true,
+			steps: [...toolStepsOf(calls), agentText(wake.finalText)],
+		};
+	});
+	return [
+		{ userMessage, steps: [...firstSteps, agentText(background.firstReplyText)] },
+		...wakeTurns,
+	];
+}
+
+function agentText(text: string): TranscriptStep {
+	return { kind: 'agent-text', text };
+}
+
+function wakeHeading(wake: InstanceAiEvalAgentBackgroundWake): string {
+	const jobs = wake.jobs.map((job) => `${JSON.stringify(job.title)} (${job.status})`).join(', ');
+	return `Background jobs settled: ${jobs}. The Agent woke to receive their results. No user message was sent.`;
 }
 
 /** The judge's transcript. Each session of a `sessions` scenario starts with a heading. */
 export function conversationTranscript(conversation: AgentConversation): TranscriptTurn[] {
 	const marked = conversation.usesSessions;
 	return conversation.sessions.flatMap((session, sessionIndex) =>
-		session.turns.map(
-			(turn, turnIndex): TranscriptTurn => ({
-				...(marked && turnIndex === 0
-					? {
-							heading: `## Session ${String(sessionIndex + 1)} (a new chat thread, same user)`,
-						}
-					: {}),
-				userMessage: turn.userMessage,
-				steps: stepsOf(turn.result),
-			}),
-		),
+		session.turns.flatMap((turn, turnIndex): TranscriptTurn[] => {
+			const [first, ...wakes] = turnsOf(turn.userMessage, turn.result);
+			const heading =
+				marked && turnIndex === 0
+					? `## Session ${String(sessionIndex + 1)} (a new chat thread, same user)`
+					: undefined;
+			return [{ ...(heading ? { heading } : {}), ...first }, ...wakes];
+		}),
 	);
 }
 
 /** A single-shot run as a one-turn transcript. */
 export function singleTurnTranscript(result: InstanceAiEvalAgentExecutionResult): TranscriptTurn[] {
-	return [{ userMessage: result.seed.openingMessage, steps: stepsOf(result) }];
+	return turnsOf(result.seed.openingMessage, result);
 }

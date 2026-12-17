@@ -10,6 +10,9 @@ name: 'Util: Data Tooling'
 on:
   workflow_dispatch:
 
+permissions:
+  contents: read
+
 jobs:
   sqlite-export-sqlite-import:
     name: sqlite database export -> sqlite database import
@@ -20,7 +23,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
       - name: Check for db changes
-        uses: ./.github/actions/ci-filter
+        uses: n8n-io/github-actions/ci-filter@d3c50566b35c87930e92b7070b406eec0e1a4824 # v1.0.0
         id: paths-filter
         with:
           mode: filter
@@ -54,7 +57,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
       - name: Check for db changes
-        uses: ./.github/actions/ci-filter
+        uses: n8n-io/github-actions/ci-filter@d3c50566b35c87930e92b7070b406eec0e1a4824 # v1.0.0
         id: paths-filter
         with:
           mode: filter

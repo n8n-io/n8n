@@ -1,6 +1,6 @@
 {
   "name": "@n8n/n8n-nodes-langchain",
-  "version": "3.6.0",
+  "version": "3.7.0",
   "description": "",
   "main": "index.js",
   "exports": {
@@ -207,6 +207,7 @@
   "devDependencies": {
     "@n8n/eslint-config": "workspace:*",
     "@n8n/eslint-plugin-community-nodes": "workspace:*",
+    "@n8n/tournament": "workspace:*",
     "@n8n/vitest-config": "workspace:*",
     "@types/basic-auth": "catalog:",
     "@types/express": "catalog:",
@@ -298,7 +299,7 @@
     "lodash": "catalog:",
     "mammoth": "1.12.3",
     "mime-types": "catalog:",
-    "mongodb": "^6.17.0",
+    "mongodb": "catalog:",
     "mysql2": "catalog:",
     "n8n-core": "workspace:*",
     "n8n-nodes-base": "workspace:*",

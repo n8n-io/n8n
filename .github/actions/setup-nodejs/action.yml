@@ -401,6 +401,7 @@ runs:
       if: ${{ inputs.build-command != '' }}
       env:
         BUILD_COMMAND: ${{ inputs.build-command }}
+        N8N_BUILD_DEPS_INSTALLED: ${{ steps.install-deps.outcome == 'success' && inputs.install-command == 'pnpm install --frozen-lockfile' }}
       run: |
         $BUILD_COMMAND --summarize
         node .github/scripts/send-build-stats.mjs || true

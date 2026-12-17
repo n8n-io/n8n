@@ -25,8 +25,8 @@ export const MAX_SESSIONS = 5;
  *  its memory is on when the seeded config has it on. A case without `agentRun`
  *  is an assistant build, as before. `configOverrides` is sent as it is on every
  *  turn of the run; turn memory off with `{ memory: { enabled: false } }`. */
-export const AgentRunSchema = z
-	.object({
+export const AgentRunSchema = z.strictObject(
+	{
 		/** The seed id of the Agent under test. Defaults to the first seeded Agent. */
 		agent: z.string().min(1).optional(),
 		configOverrides: instanceAiEvalAgentRunOptionsSchema.shape.configOverrides,
@@ -39,10 +39,14 @@ export const AgentRunSchema = z
 		 *  accepted so stored cases load; `selectCases` warns about it. */
 		keepMemory: z.boolean().optional(),
 		previewChat: instanceAiEvalAgentRunOptionsSchema.shape.previewChat,
-	})
-	.strict(
-		'agentRun takes only agent, configOverrides, now, timezone and previewChat. Any agentRun runs the seeded Agent directly, so there is no mode — remove it',
-	);
+	},
+	{
+		error: (issue) =>
+			issue.code === 'unrecognized_keys'
+				? 'agentRun takes only agent, configOverrides, now, timezone and previewChat. Any agentRun runs the seeded Agent directly, so there is no mode — remove it'
+				: undefined,
+	},
+);
 
 export type AgentRun = z.infer<typeof AgentRunSchema>;
 
@@ -101,7 +105,7 @@ export function agentRunOptions(testCase: AgentRunOptionsCase) {
 export const AgentUserTurnsSchema = z
 	.object({
 		goal: z.string().min(1),
-		maxTurns: z.number().int().min(1).max(MAX_USER_TURNS).default(DEFAULT_MAX_USER_TURNS),
+		maxTurns: z.number().int().min(1).max(MAX_USER_TURNS).prefault(DEFAULT_MAX_USER_TURNS),
 	})
 	.strict();
 
@@ -123,14 +127,14 @@ export const AgentExpectationsSchema = z.array(z.string().min(1)).superRefine((l
 	for (const [index, text] of list.entries()) {
 		if (text.includes(EXPECTATION_KEY_SEPARATOR)) {
 			ctx.addIssue({
-				code: z.ZodIssueCode.custom,
+				code: 'custom',
 				path: [index],
 				message: separatorMessage(`expectation "${text}"`),
 			});
 		}
 		if (seen.has(text)) {
 			ctx.addIssue({
-				code: z.ZodIssueCode.custom,
+				code: 'custom',
 				path: [index],
 				message: `expectation "${text}" is listed twice — each expectation is graded as its own unit, keyed by its text`,
 			});

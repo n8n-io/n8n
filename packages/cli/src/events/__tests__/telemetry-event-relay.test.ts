@@ -144,7 +144,7 @@ describe('TelemetryEventRelay', () => {
 			timezone: 'UTC',
 			releaseChannel: 'stable',
 		},
-		defaultLocale: 'en',
+		localization: { defaultLocale: 'en' },
 		personalization: {
 			enabled: true,
 		},
@@ -4667,6 +4667,19 @@ describe('TelemetryEventRelay', () => {
 			});
 		});
 
+		it('should send no telemetry on `user-deleted` for a service account', () => {
+			eventService.emit('user-deleted', {
+				user: { id: 'user123', role: { slug: GLOBAL_OWNER_ROLE.slug } },
+				publicApi: false,
+				targetUserOldStatus: 'active',
+				targetUserId: 'sa-1',
+				targetUserKind: 'service',
+			});
+
+			expect(telemetry.track).not.toHaveBeenCalledWith('User deleted user', expect.anything());
+			expect(telemetry.identify).not.toHaveBeenCalledWith(expect.anything(), 'sa-1');
+		});
+
 		it('should track on `user-deleted` event', () => {
 			const event: RelayEventMap['user-deleted'] = {
 				user: {
@@ -4678,6 +4691,7 @@ describe('TelemetryEventRelay', () => {
 				},
 				publicApi: false,
 				targetUserOldStatus: 'active',
+				targetUserKind: 'person',
 				migrationStrategy: 'transfer_data',
 				targetUserId: 'user456',
 				migrationUserId: 'user789',
@@ -4707,6 +4721,7 @@ describe('TelemetryEventRelay', () => {
 				source: 'scim',
 				publicApi: false,
 				targetUserOldStatus: 'active',
+				targetUserKind: 'person',
 				migrationStrategy: 'delete_data',
 				targetUserId: 'user456',
 			};
@@ -7429,6 +7444,19 @@ describe('TelemetryEventRelay', () => {
 			expect(telemetry.track).toHaveBeenCalledWith(
 				TELEMETRY_EVENT.TRUSTED_SOURCES.TRUSTED_SOURCE_AUTHENTICATED_FIRST_REQUEST,
 				{ source_id: 'source-1', surface: 'instance-mcp' },
+			);
+		});
+
+		it('should track on `oidc-trusted-source-sync-failed` event', () => {
+			eventService.emit('oidc-trusted-source-sync-failed', {
+				reason: 'discovery_failed',
+				hadSource: true,
+				loginEnabled: null,
+			});
+
+			expect(telemetry.track).toHaveBeenCalledWith(
+				TELEMETRY_EVENT.TRUSTED_SOURCES.OIDC_TRUSTED_SOURCE_SYNC_FAILED,
+				{ reason: 'discovery_failed', had_source: true, login_enabled: null },
 			);
 		});
 

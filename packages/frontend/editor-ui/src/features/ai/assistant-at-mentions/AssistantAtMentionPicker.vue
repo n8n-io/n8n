@@ -211,9 +211,29 @@ function toMenuItem(item: AssistantMentionItem, searchMode: boolean): MentionMen
 	};
 }
 
+function sourceErrorItems(errorItemId: string, divided: boolean): MentionMenuItem[] {
+	return [
+		{
+			id: errorItemId,
+			label: i18n.baseText('instanceAi.mentions.loadError'),
+			disabled: true,
+			divided,
+		},
+		{
+			id: RETRY_SOURCES_ITEM_ID,
+			label: i18n.baseText('generic.retry'),
+			keepOpen: true,
+		},
+	];
+}
+
 const menuItems = computed<MentionMenuItem[]>(() => {
 	if (props.query.trim()) {
-		return sources.searchResults.value.map((item) => toMenuItem(item, true)).filter(isMenuItem);
+		const results = sources.searchResults.value
+			.map((item) => toMenuItem(item, true))
+			.filter(isMenuItem);
+		if (results.length === 0 || sources.providerErrors.value.size === 0) return results;
+		return [...results, ...sourceErrorItems('state:search-error', true)];
 	}
 
 	const sections = sources.browseSections.value.map((section) => ({
@@ -232,18 +252,7 @@ const menuItems = computed<MentionMenuItem[]>(() => {
 				!sources.isBrowsing.value &&
 				sources.providerErrors.value.has('workflows');
 			if (!failedToLoadWorkflows) return [];
-			return [
-				{
-					id: 'state:workflows-error',
-					label: i18n.baseText('instanceAi.mentions.loadError'),
-					disabled: true,
-				},
-				{
-					id: RETRY_SOURCES_ITEM_ID,
-					label: i18n.baseText('generic.retry'),
-					keepOpen: true,
-				},
-			];
+			return sourceErrorItems('state:workflows-error', false);
 		}
 		return section.items;
 	});
@@ -597,17 +606,6 @@ defineExpose({ handleExternalKeydown, getOpenMetrics, flushEmptySearch });
 			>
 				{{ nodeCountOf(item.data.item) }}
 			</N8nText>
-		</template>
-		<template
-			v-if="query.trim() && menuItems.length > 0 && sources.providerErrors.value.size > 0"
-			#footer
-		>
-			<div :class="$style.errorState">
-				<N8nText size="small">{{ i18n.baseText('instanceAi.mentions.loadError') }}</N8nText>
-				<N8nButton size="small" variant="outline" @click="retrySources">
-					{{ i18n.baseText('generic.retry') }}
-				</N8nButton>
-			</div>
 		</template>
 	</N8nDropdownMenu>
 </template>

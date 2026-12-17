@@ -95,6 +95,20 @@ describe('InboundAuthPipeline', () => {
 			});
 		});
 
+		it('names the login of a service account', async () => {
+			identity.identify.mockResolvedValue({
+				ok: true,
+				value: { ...context, subIdentityId: 'token-1' },
+			});
+
+			await pipeline.run(extracted);
+
+			expect(logger.debug).toHaveBeenCalledWith(
+				expect.any(String),
+				expect.objectContaining({ loginId: 'token-1' }),
+			);
+		});
+
 		it('never writes the bearer token, the external subject or the email', async () => {
 			await pipeline.run(extracted);
 

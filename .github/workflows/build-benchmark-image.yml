@@ -11,10 +11,16 @@ on:
       - 'pnpm-workspace.yaml'
       - '.github/workflows/build-benchmark-image.yml'
 
+permissions:
+  contents: read
+
 jobs:
   build:
     if: github.repository == 'n8n-io/n8n' && github.ref == 'refs/heads/master'
     runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      packages: write
 
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1

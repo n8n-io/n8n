@@ -15,6 +15,7 @@ import { UrlService } from '@n8n/backend-services';
 
 import { AiPreferenceSettingsService } from './ai-preference-settings.service';
 import { AiUsageService } from './ai-usage.service';
+import { LocalesService } from './locales/locales.service';
 import { WorkflowReviewPolicyService } from './workflow-review-policy.service';
 
 import config from '@/config';
@@ -50,6 +51,9 @@ export type PublicFrontendSettings = {
 
 	/** Used to localize login page UI */
 	defaultLocale: FrontendSettings['defaultLocale'];
+
+	/** Used to load the translations of the login page UI */
+	availableLocales: FrontendSettings['availableLocales'];
 
 	/** Used to bypass authentication on the workflows/demo page */
 	previewMode: FrontendSettings['previewMode'];
@@ -151,6 +155,7 @@ export class FrontendService {
 		private readonly workflowReviewPolicyService: WorkflowReviewPolicyService,
 		private readonly inboxService: InboxService,
 		private readonly aiPreferenceSettingsService: AiPreferenceSettingsService,
+		private readonly localesService: LocalesService,
 	) {
 		loadNodesAndCredentials.addPostProcessor(async () => await this.generateTypes());
 		credentialsOverwrites.registerReloadHandler(async () => await this.generateTypes());
@@ -273,7 +278,8 @@ export class FrontendService {
 			},
 			personalizationSurveyEnabled:
 				this.globalConfig.personalization.enabled && this.globalConfig.diagnostics.enabled,
-			defaultLocale: this.globalConfig.defaultLocale,
+			defaultLocale: this.localesService.getDefaultLocale(),
+			availableLocales: this.localesService.getAvailableLocales(),
 			userManagement: {
 				// oxlint-disable-next-line typescript/no-deprecated
 				quota: this.license.getUsersLimit(),
@@ -373,6 +379,7 @@ export class FrontendService {
 				},
 				customRoles: false,
 				personalSpacePolicy: false,
+				executionLimits: false,
 				dataRedaction: false,
 				otelCustomSpanAttributes: false,
 				workflowReviews: false,
@@ -609,6 +616,7 @@ export class FrontendService {
 			namedVersions: this.license.isLicensed(LICENSE_FEATURES.NAMED_VERSIONS),
 			customRoles: this.licenseState.isCustomRolesLicensed(),
 			personalSpacePolicy: this.licenseState.isPersonalSpacePolicyLicensed(),
+			executionLimits: this.licenseState.isExecutionLimitsLicensed(),
 			dataRedaction: this.licenseState.isDataRedactionLicensed(),
 			otelCustomSpanAttributes: this.licenseState.isOtelCustomSpanAttributesLicensed(),
 			workflowReviews: this.licenseState.isWorkflowReviewsLicensed(),
@@ -748,6 +756,7 @@ export class FrontendService {
 		// Get full settings to ensure all required properties are initialized
 		const {
 			defaultLocale,
+			availableLocales,
 			userManagement: { authenticationMethod, showSetupOnFirstLoad, smtpSetup, passwordMinLength },
 			sso: { saml: ssoSaml, ldap: ssoLdap, oidc: ssoOidc },
 			authCookie,
@@ -761,6 +770,7 @@ export class FrontendService {
 		const publicSettings: PublicFrontendSettings = {
 			settingsMode: 'public',
 			defaultLocale,
+			availableLocales,
 			userManagement: {
 				authenticationMethod,
 				showSetupOnFirstLoad,

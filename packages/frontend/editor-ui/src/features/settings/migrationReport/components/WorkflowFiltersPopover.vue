@@ -3,7 +3,7 @@ import {
 	N8nBadge,
 	N8nButton,
 	N8nCheckbox,
-	N8nCombobox2,
+	N8nCombobox,
 	N8nPopover,
 	N8nSegmentControl,
 	N8nText,
@@ -293,7 +293,7 @@ const publishedOptions = computed<Array<{ value: PublishedFilter; label: string 
 						{{ i18n.baseText('settings.migrationReport.detail.filters.owner') }}
 					</N8nText>
 					<!-- A combobox: a rule can list many owners, and the user can search them. -->
-					<N8nCombobox2
+					<N8nCombobox
 						size="small"
 						:class="$style.select"
 						:items="ownerItems"
@@ -307,7 +307,7 @@ const publishedOptions = computed<Array<{ value: PublishedFilter; label: string 
 					<N8nText size="small" color="text-dark" bold>
 						{{ i18n.baseText('settings.migrationReport.detail.filters.project') }}
 					</N8nText>
-					<N8nCombobox2
+					<N8nCombobox
 						size="small"
 						:class="$style.select"
 						:items="projectItems"

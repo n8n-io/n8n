@@ -483,7 +483,7 @@ function parseBuilderWriteConfig(incoming: unknown, currentConfig: AgentJsonConf
 			success: false as const,
 			error: new z.ZodError([
 				{
-					code: z.ZodIssueCode.custom,
+					code: 'custom',
 					path: ['model'],
 					message: 'Model cannot be cleared once set',
 				},
@@ -1444,7 +1444,7 @@ export class AgentsBuilderToolsService {
 					renameLegacyWriteConfigKey,
 					z.object({
 						config: z
-							.preprocess(parseJsonStringInput, z.record(z.unknown()))
+							.preprocess(parseJsonStringInput, z.record(z.string(), z.unknown()))
 							.describe('Top-level fields to set'),
 						baseConfigHash: z.string().nullable().describe(BASE_CONFIG_HASH_FIELD_DESCRIPTION),
 					}),

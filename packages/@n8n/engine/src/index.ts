@@ -32,7 +32,9 @@ export type {
 	CancelExecutionResponse,
 	EngineErrorResponse,
 	ExecutionSnapshot,
+	ExecutionProgressSnapshot,
 	StepDetail,
+	StepProgressDetail,
 	SubExecutionDetail,
 } from './server';
 export type {
@@ -125,6 +127,7 @@ export type {
 	StepExecutionRequest,
 	StepInputSources,
 	StepExecutionResult,
+	StepJournalAppender,
 	SubExecutionDeclaration,
 	SubExecutionMode,
 } from './dependencies';
@@ -205,7 +208,10 @@ export type {
 	WaitDeclaration,
 	WorkflowDocument,
 	ActionDeclaration,
+	ActionOutcome,
 	ActionsDeclaration,
+	Continuation,
+	ContinuationRound,
 } from './execution';
 
 export { retentionPolicyFromHours } from './retention';

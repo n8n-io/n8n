@@ -47,6 +47,7 @@ import type { WorkflowService } from '@/workflows/workflow.service';
 import { buildInvalidAiToolSourceErrorResponse } from './connection-structure-check';
 import { MCP_UPDATE_WORKFLOW_TOOL } from './constants';
 import { validateCredentialReferences } from './credential-validation';
+import { createHttpCredentialCheck, type ReadCredential } from './http-credential-warnings';
 import {
 	autoPopulateNodeCredentials,
 	trackAutoassignOutcomes,
@@ -1178,6 +1179,7 @@ export const createUpdateWorkflowTool = (
 		 * extra check. Supplied only when the caller can read the migration report.
 		 */
 		readMigrationFindings?: ReadWorkflowMigrationFindings;
+		readCredential?: ReadCredential;
 	} = {},
 	logger: Logger,
 	postSaveMetrics: McpPostSaveMetricsService,
@@ -1382,6 +1384,10 @@ export const createUpdateWorkflowTool = (
 					workflowUpdateData,
 					existingWorkflow,
 					nodeTypes,
+				);
+				const checkCredentials = createHttpCredentialCheck(options.readCredential);
+				validationWarnings.push(
+					...(await checkCredentials(workflowUpdateData.nodes, existingWorkflow.nodes)),
 				);
 
 				for (const link of addedSubnodeLinks) {

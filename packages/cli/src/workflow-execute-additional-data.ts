@@ -55,6 +55,7 @@ import type {
 } from 'n8n-workflow';
 import {
 	ManualExecutionCancelledError,
+	SystemShutdownExecutionCancelledError,
 	Workflow,
 	createRunExecutionData,
 	isTriggerNodeType,
@@ -773,6 +774,8 @@ async function startExecution(
 	let hooks: ExecutionLifecycleHooks | undefined;
 	// Why the run stopped, while no node of the sub-workflow can have run.
 	let blockedReason: ExecutionBlockedReason | undefined = 'startFailed';
+	// A draining worker refused the run, so it ends as canceled, not failed.
+	let isRefusedForShutdown = false;
 
 	let data;
 	try {
@@ -894,6 +897,17 @@ async function startExecution(
 
 		const runExecutionData = runData.executionData as IRunExecutionData;
 
+		// The engine runs the first node at once, so a cancel after the start can come too late
+		// to stop it. Nothing awaits between this check and the attach below.
+		if (activeExecutions.isRefusingNewInProcessExecutions()) {
+			isRefusedForShutdown = true;
+			Container.get(Logger).warn(
+				'Refused to start a sub-workflow because the worker is shutting down',
+				{ executionId, workflowId: workflowData.id },
+			);
+			throw new SystemShutdownExecutionCancelledError(executionId);
+		}
+
 		// Execute the workflow
 		const workflowExecute = new WorkflowExecute(
 			additionalDataIntegrated,
@@ -922,6 +936,7 @@ async function startExecution(
 			startTime,
 		);
 		if (blockedReason) fullRunData.data.resultData.failedBeforeStart = blockedReason;
+		if (isRefusedForShutdown) fullRunData.status = 'canceled';
 		// The failed run is a new object without the recorded start data.
 		(fullRunData.data.startData ??= {}).triggerNodeType =
 			runData.executionData?.startData?.triggerNodeType;
@@ -945,7 +960,9 @@ async function startExecution(
 			fullExecutionData.workflowId = workflowData.id;
 		}
 
-		activeExecutions.finalizeExecution(executionId, fullRunData);
+		// Other failures unregister before the save. A draining worker can then exit before
+		// a detached run's failure is saved.
+		if (!isRefusedForShutdown) activeExecutions.finalizeExecution(executionId, fullRunData);
 
 		// The engine's own save may have finished the run already. Only the write that did records `ended`.
 		const saveFailure = async () => {
@@ -999,6 +1016,10 @@ async function startExecution(
 		} catch (recordError) {
 			logUnrecordedFailure(recordError);
 		}
+
+		// A draining worker can exit as soon as nothing is registered, and a detached caller
+		// does not wait for this run, so unregister a refused run only after its save.
+		if (isRefusedForShutdown) activeExecutions.finalizeExecution(executionId, fullRunData);
 
 		// The engine mutates `runData.executionData` in place, so a mid-run crash may leave
 		// credential flags on already-executed tasks.

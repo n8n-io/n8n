@@ -1,6 +1,6 @@
 import type { CloudBrowserLiveView, CloudBrowserSessionClosedReason } from '@n8n/api-types';
 import { Logger } from '@n8n/backend-common';
-import { EventService } from '@n8n/backend-services';
+import { EventService, PushProxy } from '@n8n/backend-services';
 import { OnShutdown } from '@n8n/decorators';
 import { Service } from '@n8n/di';
 import { BaseError, UserError } from '@n8n/errors';
@@ -69,6 +69,7 @@ export class CloudBrowserSessionManager {
 		private readonly aiGatewayProvider: AiGatewayCloudBrowserSessionProvider,
 		eventService: EventService,
 		private readonly logger: Logger,
+		private readonly push: PushProxy,
 	) {
 		// No session outlives the run that it was opened for.
 		eventService.on('agent-run-ended', async ({ threadId }) => await this.release(threadId));
@@ -250,6 +251,12 @@ export class CloudBrowserSessionManager {
 				const closed = windows.indexOf(change.pageId);
 				if (change.type === 'closed' && closed !== -1) windows.splice(closed, 1);
 				this.moveToCurrentWindow(connected);
+				// The live view link shows one window, so its viewer needs a new link.
+				// Only the user of the session gets the link.
+				this.push.sendToUsers(
+					{ type: 'agentCloudBrowserWindowChanged', data: { threadId: connected.scope.threadId } },
+					[connected.scope.userId],
+				);
 			};
 
 			this.logger.info('Cloud browser session started', {

@@ -14,7 +14,7 @@ import { trackAndReturnToolError } from './tool-error.utils';
 const MAX_RESULTS = 100;
 
 const inputSchema = {
-	resourceType: folderResourceTypeSchema.default('workflow'),
+	resourceType: folderResourceTypeSchema.prefault('workflow'),
 	projectId: z.string().describe('The ID of the project to search folders in'),
 	query: z.string().optional().describe('Filter folders by name (case-insensitive partial match)'),
 	limit: createLimitSchema(MAX_RESULTS),

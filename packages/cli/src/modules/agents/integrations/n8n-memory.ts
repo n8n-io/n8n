@@ -24,6 +24,7 @@ import {
 	type EpisodicMemorySearchOptions,
 	type EpisodicMemoryStatus,
 	type EpisodicMemoryTaskLockHandle,
+	type MemoryClock,
 	type MemoryDescriptor,
 	type NewEpisodicMemoryCaptureCandidate,
 	type NewEpisodicMemoryEntry,
@@ -126,7 +127,8 @@ export class N8nMemory {
 		return metadata;
 	}
 
-	getImplementation(agentId: string) {
+	/** `clock` dates memory, see `MemoryClock`. Default: the real clock. */
+	getImplementation(agentId: string, clock?: MemoryClock) {
 		return new N8nMemoryImpl(
 			agentId,
 			this.threadRepository,
@@ -140,6 +142,7 @@ export class N8nMemory {
 			this.memoryEntryLockRepository,
 			this.memoryEntrySourceRepository,
 			this.memoryScopeRepository,
+			clock,
 		);
 	}
 }
@@ -171,6 +174,8 @@ export class N8nMemoryImpl
 		private readonly memoryEntryLockRepository: AgentMemoryEntryLockRepository,
 		private readonly memoryEntrySourceRepository: AgentMemoryEntrySourceRepository,
 		private readonly memoryScopeRepository: AgentMemoryScopeRepository,
+		/** Dates memory. Task locks keep the real clock: the database compares them with its time. */
+		private readonly clock?: MemoryClock,
 	) {}
 
 	readonly episodic: BuiltEpisodicMemoryCaptureStore['episodic'] = {
@@ -673,6 +678,7 @@ export class N8nMemoryImpl
 				agentId: this.agentId,
 				...candidateData,
 				resourceId,
+				...(this.clock && { createdAt: this.clock() }),
 			},
 			{},
 		);
@@ -924,6 +930,7 @@ export class N8nMemoryImpl
 			episodicWriteScopeId(scope),
 			reflection,
 			{},
+			this.clock?.(),
 		);
 		return {
 			...applied,

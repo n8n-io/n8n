@@ -1,5 +1,5 @@
 import { OutputParserException, StructuredOutputParser } from '@langchain/core/output_parsers';
-import { z } from 'zod';
+import { z } from 'zod/v3';
 
 import type { GuardrailModelRunner, GuardrailResult, LlmGuardrailConfig } from './types';
 import { GuardrailError } from './types';

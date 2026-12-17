@@ -17,6 +17,7 @@ import {
 	dbStatementStartLiteral,
 	dbStatementStartPlusMsLiteral,
 	dbTxNowLiteral,
+	parseDbTime,
 } from '../utils/dialect-time';
 import { BaseRepository } from './base-repository';
 import { type OperationContext, TransactionRunner } from '../services/transaction';
@@ -39,6 +40,8 @@ export interface ClaimableLease {
 	key: string;
 	data: Record<string, unknown>;
 	failedStartAttempts: number;
+	revokedAt: Date | null;
+	lockedAt: Date;
 }
 
 export interface LeaseAssignment {
@@ -54,6 +57,12 @@ export interface LeaseHolderFence {
 	leaseSessionId: string;
 	fencingToken: number;
 }
+
+export type LeaseHoldEnding =
+	| { type: 'released' }
+	| { type: 'start-failed'; error: string }
+	| { type: 'start-given-back' }
+	| { type: 'run-failed'; error: string; backoffSeconds: number };
 
 export type FencedTransactionLimits =
 	| { transactionTimeoutMs: number }
@@ -75,6 +84,8 @@ export interface StoredLeaseDigest {
 	key: string;
 	dataHash: string;
 	removed: boolean;
+	held: boolean;
+	revoked: boolean;
 }
 
 export interface LeaseRemovalResult {
@@ -92,6 +103,9 @@ const REPLACE_CHUNK_SIZE = 100;
 const REMOVE_CHUNK_SIZE = 500;
 
 const MARK_LOCK_TIMEOUT_MS = 2000;
+
+// Length of the lastError column.
+const LAST_ERROR_MAX_LENGTH = 2048;
 
 const isLockTimeoutError = (error: unknown): boolean => {
 	if (!(error instanceof QueryFailedError)) return false;
@@ -145,7 +159,7 @@ export class LeaseRepository {
 		return row !== undefined;
 	}
 
-	/** Locks and returns up to `limit` claimable leases, never-attempted first, then by next attempt time and key. */
+	/** Locks and returns up to `limit` claimable leases, never-attempted first, then by next attempt time and key, each with the database time of this statement. */
 	async lockAndFetchClaimable(
 		filter: ClaimableFilter,
 		limit: number,
@@ -162,11 +176,16 @@ export class LeaseRepository {
 		if (this.isPostgres) {
 			query.setLock('pessimistic_write').setOnLocked('skip_locked');
 		}
-		const rows = await query.getMany();
-		return rows.map((row) => ({
+		query.addSelect(dbStatementStartLiteral(this.isPostgres), 'lockedAt');
+		const { entities, raw } = await query.getRawAndEntities<{ lockedAt: Date | string }>();
+		if (raw.length === 0) return [];
+		const lockedAt = parseDbTime(raw[0].lockedAt);
+		return entities.map((row) => ({
 			key: row.key,
 			data: row.data,
 			failedStartAttempts: row.failedStartAttempts,
+			revokedAt: row.revokedAt,
+			lockedAt,
 		}));
 	}
 
@@ -231,13 +250,24 @@ export class LeaseRepository {
 		return result.affected === 1;
 	}
 
-	/** Removes the holder when the fence matches and keeps the attempt count, so the backoff of the claim still applies; deletes the row instead when sync marked it removed. */
-	async releaseIfStillHeld(fence: LeaseHolderFence, ctx: OperationContext): Promise<boolean> {
+	/** Removes the holder when the fence matches and writes the row as the ending decides; deletes the row instead when sync marked it removed. */
+	async releaseIfStillHeld(
+		fence: LeaseHolderFence,
+		ending: LeaseHoldEnding,
+		ctx: OperationContext,
+	): Promise<boolean> {
 		assertNonNegativeSafeInteger(fence.fencingToken, 'fencingToken');
+		if (
+			ending.type === 'run-failed' &&
+			(!Number.isFinite(ending.backoffSeconds) || ending.backoffSeconds < 0)
+		) {
+			// The backoff goes into the SQL text as a literal, so it is validated first.
+			throw new UnexpectedError('backoffSeconds must be finite and non-negative');
+		}
 		return await this.table.runInTransaction(ctx, async (manager) => {
 			const lockQuery = manager
 				.createQueryBuilder(Lease, 'l')
-				.select(['l.key', 'l.removedAt'])
+				.select(['l.key', 'l.removedAt', 'l.revokedAt'])
 				.where(
 					'l.leaseKind = :leaseKind AND l.key = :key AND l.leaseSessionId = :leaseSessionId AND l.fencingToken = :fencingToken',
 					fence,
@@ -256,14 +286,49 @@ export class LeaseRepository {
 					.execute();
 				return true;
 			}
+			// Sync reset this row for new data, so the old holder's failure does not apply to it.
+			const effective: LeaseHoldEnding = row?.revokedAt ? { type: 'released' } : ending;
 			const query = manager
 				.createQueryBuilder()
 				.update(Lease)
-				.set({ leaseSessionId: null, readyAt: null });
+				.set(this.getColumnValuesToReleaseWithEnding(effective));
 			this.whereFenceMatches(query, fence);
 			const result = await query.execute();
 			return result.affected === 1;
 		});
+	}
+
+	private getColumnValuesToReleaseWithEnding(
+		ending: LeaseHoldEnding,
+	): QueryDeepPartialEntity<Lease> {
+		const cleared = { leaseSessionId: null, readyAt: null };
+		switch (ending.type) {
+			case 'released':
+				return cleared;
+			case 'start-failed':
+				return {
+					...cleared,
+					// Postgres text columns reject NUL characters.
+					lastError: ending.error.replaceAll('\u0000', '').slice(0, LAST_ERROR_MAX_LENGTH),
+					lastErrorAt: () => dbStatementStartLiteral(this.isPostgres),
+				};
+			case 'start-given-back':
+				// The holder never had a fair start, so the attempt is not counted against the lease.
+				return {
+					...cleared,
+					failedStartAttempts: () =>
+						'CASE WHEN "failedStartAttempts" > 0 THEN "failedStartAttempts" - 1 ELSE 0 END',
+					nextStartAttemptAt: null,
+				};
+			case 'run-failed':
+				return {
+					...cleared,
+					nextStartAttemptAt: () =>
+						dbStatementStartPlusMsLiteral(this.isPostgres, ending.backoffSeconds * 1000),
+					lastError: ending.error.replaceAll('\u0000', '').slice(0, LAST_ERROR_MAX_LENGTH),
+					lastErrorAt: () => dbStatementStartLiteral(this.isPostgres),
+				};
+		}
 	}
 
 	/** Returns the key, token and revoked mark of each lease of the kind that the session holds; on Postgres the database cancels the read after `timeoutMs`. */
@@ -398,7 +463,7 @@ export class LeaseRepository {
 		return rows.map((row) => row.key);
 	}
 
-	/** Returns the stored data hash and removal mark of each key that has a lease row. */
+	/** Returns the stored data hash, removal mark, holder presence and revoke mark of each key that has a lease row. */
 	async fetchStoredDigests(
 		leaseKind: string,
 		keys: readonly string[],
@@ -409,12 +474,18 @@ export class LeaseRepository {
 		for (const batch of chunk(keys, DIGEST_CHUNK_SIZE)) {
 			const rows = await manager
 				.createQueryBuilder(Lease, 'l')
-				.select(['l.key', 'l.dataHash', 'l.removedAt'])
+				.select(['l.key', 'l.dataHash', 'l.removedAt', 'l.leaseSessionId', 'l.revokedAt'])
 				.where('l.leaseKind = :leaseKind', { leaseKind })
 				.andWhere('l.key IN (:...keys)', { keys: batch })
 				.getMany();
 			for (const row of rows) {
-				digests.push({ key: row.key, dataHash: row.dataHash, removed: row.removedAt !== null });
+				digests.push({
+					key: row.key,
+					dataHash: row.dataHash,
+					removed: row.removedAt !== null,
+					held: row.leaseSessionId !== null,
+					revoked: row.revokedAt !== null,
+				});
 			}
 		}
 		return digests;

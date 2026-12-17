@@ -1,24 +1,32 @@
 import { isRecord } from '@n8n/utils/is-record';
 
-import { UnexpectedError, type JsonValue } from '../common';
-import { createNodeLabeler } from '../graph';
+import type { JsonValue } from '../common';
+import { labelNode } from '../graph';
 import type { LifecycleEventPublisherFactory } from '../lifecycle-events';
 import type { RoundRecordedEvent, StepMessage, WorkQueuePublisher } from '../queue';
 import type { ExecutionRecord, ExecutionStore } from './execution-store';
 import { isLiveExecutionStatus } from './execution.types';
 import { loadStepAndExecution } from './load-step-and-execution';
+import { missingRoundError, resumeDeclaringStep, waitedRound } from './round-resume';
 import { refreshLiveStatusAndAnnounceWait } from './step-events';
+import { StepInvariantError } from './step-invariant.error';
 import type { StepRecord, StepStore } from './step-store';
 import { validateStepContext } from './validate-step-context';
 
 /**
- * Handles the `round:recorded` orchestration event: creates one spawned step
- * for each action of the round that the step waits on, and announces each new
- * step with `step:ready`. The orchestrator creates the spawned steps, as it
- * creates graph steps, so no step lands in an execution that has ended.
+ * Starts the round that a declaring step waits on, on the `round:recorded`
+ * orchestration event.
+ *
+ * Creates one spawned step for each action of the round, and announces each
+ * new step with `step:ready`. The orchestrator creates the spawned steps, as it
+ * creates graph steps, so no step lands in an execution that has ended. The
+ * last spawned step to settle wakes the declaring step, see
+ * `resumeAfterSettledRound`. A round without actions has no such step, so the
+ * handler wakes the declaring step itself.
  *
  * Safe to repeat. A spawned step is unique per declaring step, round and
- * position, so a second run creates and announces nothing.
+ * position, and the wake is a compare-and-set. So a repeated run creates or
+ * announces no step a second time.
  *
  * An action whose target node is not in the graph makes the handler throw
  * before it creates any step.
@@ -39,15 +47,16 @@ export class RoundRecordedHandler {
 
 		if (!isLiveExecutionStatus(execution.status)) return;
 
-		// A step that no longer waits on a round was woken, failed or cancelled.
-		// Its round has nothing left to spawn.
-		const wait = step.status === 'waiting' ? step.waitDeclaration : null;
-		if (!wait || !('round' in wait)) return;
+		// A repeated event can find the step already woken, failed or cancelled, or
+		// waiting on a later round, which it then starts.
+		const round = waitedRound(step);
+		if (round !== null) await this.startRound(execution, step, round);
 
-		await this.createSpawnedSteps(execution, step, wait.round);
-
-		// The round write set the step `waiting`, and the new steps are `queued`.
-		// Until this refresh, the execution can read `waiting`.
+		// Between the round write and this event, another refresh can find only
+		// waiting steps and set the execution `waiting`. The new spawned steps, or
+		// the woken step, are `queued`, so this refresh sets it back to `running`.
+		// A repeated event refreshes too, because an earlier attempt can stop
+		// after the wake and before its refresh.
 		await refreshLiveStatusAndAnnounceWait(
 			this.executionStore,
 			this.lifecycleEventPublisherFactory,
@@ -55,26 +64,37 @@ export class RoundRecordedHandler {
 		);
 	}
 
-	private async createSpawnedSteps(
+	private async startRound(
 		execution: ExecutionRecord,
 		step: StepRecord,
 		round: number,
 	): Promise<void> {
 		const record = await this.stepStore.loadRound(step.id, round);
-		if (!record) {
-			const nodeLabel = createNodeLabeler(execution.graph)(step.nodeId);
-			throw new UnexpectedError(
-				`step ${step.id} of node ${nodeLabel} waits on round ${round}, which does not exist`,
-			);
-		}
+		if (!record) throw missingRoundError(execution, step, round);
 
+		if (record.actions.length > 0) {
+			await this.createSpawnedSteps(execution, step, round, record.actions);
+		} else {
+			// No spawned step will settle and wake the step, so wake it here.
+			const { stepStore, stepQueue } = this;
+			await resumeDeclaringStep({ stepStore, stepQueue }, execution, step, round);
+		}
+	}
+
+	private async createSpawnedSteps(
+		execution: ExecutionRecord,
+		step: StepRecord,
+		round: number,
+		actions: JsonValue[],
+	): Promise<void> {
 		const graphNodeIds = new Set(execution.graph.nodes.map((node) => node.id));
+		// A repeated event creates no step: the store skips the steps that exist.
 		const created = await this.stepStore.createSpawnedSteps({
 			executionId: execution.id,
 			declaringStepId: step.id,
 			iteration: step.iteration,
 			round,
-			nodeIds: record.actions.map((action, position) =>
+			nodeIds: actions.map((action, position) =>
 				actionTarget(execution, graphNodeIds, step, round, position, action),
 			),
 		});
@@ -102,12 +122,13 @@ function actionTarget(
 	const nodeId = isRecord(action) && typeof action.nodeId === 'string' ? action.nodeId : '';
 	if (nodeId !== '' && graphNodeIds.has(nodeId)) return nodeId;
 
-	const labelNode = createNodeLabeler(execution.graph);
-	const declared = `step ${step.id} of node ${labelNode(step.nodeId)} declared action ${position} of round ${round}`;
+	const declared = `declared action ${position} of round ${round}`;
 	if (nodeId === '') {
-		throw new UnexpectedError(`${declared} without a target node`);
+		throw new StepInvariantError(execution, step, `${declared} without a target node`);
 	}
-	throw new UnexpectedError(
-		`${declared} with target node ${labelNode(nodeId)}, which is not in the graph`,
+	throw new StepInvariantError(
+		execution,
+		step,
+		`${declared} with target node ${labelNode(execution.graph, nodeId)}, which is not in the graph`,
 	);
 }

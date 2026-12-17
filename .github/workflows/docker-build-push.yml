@@ -107,6 +107,9 @@ on:
         type: boolean
         default: false
 
+permissions:
+  contents: read
+
 jobs:
   determine-build-context:
     name: Determine Build Context

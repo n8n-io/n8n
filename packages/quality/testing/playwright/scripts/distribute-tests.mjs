@@ -313,7 +313,10 @@ async function orchestrate() {
 		)
 		// The order of the specs changes the packing.
 		.sort((a, b) => a.path.localeCompare(b.path));
-	const metrics = loadMetrics(orchestration.metricsPath, rootDir);
+	const metrics = {
+		...loadMetrics(orchestration.metricsPath, rootDir),
+		...loadMetrics(process.env.PLAYWRIGHT_LIVE_METRICS, rootDir),
+	};
 	return distributeShards(specs, shards, metrics, orchestration);
 }
 

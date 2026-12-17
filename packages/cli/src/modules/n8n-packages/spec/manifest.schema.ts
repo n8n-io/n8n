@@ -28,7 +28,7 @@ export const manifestEntrySchema = z.object({
 });
 
 export const workflowManifestEntrySchema = manifestEntrySchema.extend({
-	isArchived: z.boolean().default(false),
+	isArchived: z.boolean().prefault(false),
 });
 
 type ManifestEntryList = Array<z.infer<typeof manifestEntrySchema>>;
@@ -43,7 +43,7 @@ function assertNoDuplicateIds(
 	for (const entry of entries) {
 		if (seen.has(entry.id)) {
 			ctx.addIssue({
-				code: z.ZodIssueCode.custom,
+				code: 'custom',
 				message: `Duplicate ${label} id in manifest: ${entry.id}`,
 			});
 		}
@@ -57,7 +57,7 @@ const manifestFieldsSchema = z.object({
 		EXTENDED_FORMAT_VERSION,
 		SKILL_SNAPSHOT_FORMAT_VERSION,
 	]),
-	preferences: z.array(manifestEntrySchema.extend({ id: z.string().uuid() })).optional(),
+	preferences: z.array(manifestEntrySchema.extend({ id: z.guid() })).optional(),
 	sourceN8nVersion: z.string().min(1),
 	sourceId: z.string().min(1),
 	workflows: z.array(workflowManifestEntrySchema).optional(),
@@ -77,7 +77,7 @@ function validateManifest(manifest: z.infer<typeof manifestFieldsSchema>, ctx: z
 	assertNoDuplicateIds(manifest.preferences, 'Preference', ctx);
 	if (manifest.preferences !== undefined && manifest.packageFormatVersion === FORMAT_VERSION) {
 		ctx.addIssue({
-			code: z.ZodIssueCode.custom,
+			code: 'custom',
 			message: `Preferences require package format ${EXTENDED_FORMAT_VERSION}.`,
 		});
 	}
@@ -88,7 +88,7 @@ function validateManifest(manifest: z.infer<typeof manifestFieldsSchema>, ctx: z
 			manifest.selectedSkillIds.some((id) => !ids.has(id))
 		) {
 			ctx.addIssue({
-				code: z.ZodIssueCode.custom,
+				code: 'custom',
 				message: 'Explicit Skill selection requires format 2 or later and matching Skill entries',
 			});
 		}
@@ -100,7 +100,7 @@ function validateManifest(manifest: z.infer<typeof manifestFieldsSchema>, ctx: z
 		manifest.selectedSkillIds === undefined
 	) {
 		ctx.addIssue({
-			code: z.ZodIssueCode.custom,
+			code: 'custom',
 			message: `Skills without an Agent require an explicit selectedSkillIds array in format ${manifest.packageFormatVersion}.`,
 		});
 	}
@@ -121,6 +121,9 @@ export const packageManifestSchema = z
 		// Reject new manifest fields until this reader supports them.
 		manifestFieldsSchema
 			.extend({ packageFormatVersion: z.literal(EXTENDED_FORMAT_VERSION) })
+			.strict(),
+		manifestFieldsSchema
+			.extend({ packageFormatVersion: z.literal(SKILL_SNAPSHOT_FORMAT_VERSION) })
 			.strict(),
 	])
 	.superRefine(validateManifest);
