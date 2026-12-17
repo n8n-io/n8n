@@ -57,7 +57,7 @@ const COLUMNS: Array<{ table: string; column: string; from: 128 | 255 }> = [
  * no index rebuild. Narrowing back stops before any change when a stored id
  * does not fit, because cutting an id would break the rows keyed on it.
  */
-export class WidenAgentThreadIdColumns1797001595000 implements ReversibleMigration {
+export class WidenAgentThreadIdColumns1797514104349 implements ReversibleMigration {
 	async up(context: MigrationContext) {
 		await setWidths(
 			context,
