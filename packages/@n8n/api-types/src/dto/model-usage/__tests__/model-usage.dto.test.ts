@@ -12,6 +12,7 @@ describe('ModelUsageRangeQueryDto', () => {
 		['without an end', { from: range.from }],
 		['with a date only', { ...range, from: '2026-12-01' }],
 		['with text that is no date', { ...range, to: 'yesterday' }],
+		['with an impossible offset', { ...range, to: '2026-12-17T00:00:00+25:00' }],
 	])('rejects a range %s', (_name, query) => {
 		expect(ModelUsageRangeQueryDto.safeParse(query).success).toBe(false);
 	});

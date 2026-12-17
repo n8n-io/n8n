@@ -9,10 +9,13 @@ import { createTakeValidator, paginationSchema } from '../pagination/pagination.
  * that does not end after it starts, or that is longer than the retention period (plus one day,
  * for calendar ranges).
  */
-const rangeShape = {
-	from: isoDateTime({ offset: true }),
-	to: isoDateTime({ offset: true }),
-};
+// The pattern lets an impossible offset such as `+25:00` through, so the parse is checked too.
+const dateTime = isoDateTime({ offset: true }).refine(
+	(value) => !Number.isNaN(Date.parse(value)),
+	'Invalid datetime',
+);
+
+const rangeShape = { from: dateTime, to: dateTime };
 
 export const MODEL_USAGE_CALL_SORT_KEYS = [
 	'finishedAt',
