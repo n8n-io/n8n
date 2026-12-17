@@ -9,7 +9,7 @@ import {
 	N8nButton,
 	N8nCallout,
 	N8nText,
-	N8nCombobox2,
+	N8nCombobox,
 	N8nDialog,
 	N8nDialogBody,
 	N8nDialogFooter,
@@ -357,7 +357,7 @@ onMounted(async () => {
 
 				<div v-if="showScopeField">
 					<N8nInputLabel :label="i18n.baseText('variables.modal.scope.label')" color="text-dark">
-						<N8nCombobox2
+						<N8nCombobox
 							:model-value="scopeValue"
 							:items="scopeItems"
 							size="large"
