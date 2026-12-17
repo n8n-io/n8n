@@ -1,0 +1,57 @@
+packages/cli/test/integration/workflows/workflow.service.ee.test.ts
+  s_b8b70532fa106e::t_b64a583f97bb2f 49-50
+packages/cli/src/workflows/__tests__/workflow.service.ee.test.ts
+  s_b8b70532fa106e::t_a344074a296afc 1930-1932,1934,1937,1981
+  s_b8b70532fa106e::t_1676fa97ebb3fe 21-25,59,63-64,88-89,1974-1980,1982-1992
+packages/@n8n/api-types/src/transfer-preview.ts
+  s_b8b70532fa106e::t_fd2f8c2481ecb9 18-19,25-30
+packages/cli/src/modules/workflow-reviews.ee/workflow-review-requirement.service.ts
+  s_b8b70532fa106e::t_a86fb5d944cab8 1-2,25-39,41
+  s_b8b70532fa106e::t_7507e94de7c97c 40
+packages/cli/src/modules/workflow-reviews.ee/__tests__/workflow-review-move.integration.test.ts
+  s_b8b70532fa106e::t_eebcea2e64f150 1-11,17-74,76-90,92,94-105,107-128,135-371,374-399
+  s_b8b70532fa106e::t_74c4e1b2cbe8d8 12-16,91,93,129-134
+  s_b8b70532fa106e::t_3a3ceb9273b168 75
+packages/cli/src/events/relays/log-streaming.event-relay.ts
+  s_b8b70532fa106e::t_77e790aa81e092 567-568,579
+packages/cli/src/events/__tests__/log-streaming-event-relay.test.ts
+  s_b8b70532fa106e::t_2fc7b57dc0fbaf 622-651
+packages/cli/src/workflows/workflow.service.ee.ts
+  s_b8b70532fa106e::t_194bd50cbb13a8 27,51-57,133-140,178-179
+  s_b8b70532fa106e::t_189f77c8e7c1d7 62,76,869-870,941-947,955-956,1184,1245-1251,1268-1271,1347-1362,1364-1431,1436,1438,1440,1456-1483
+  s_b8b70532fa106e::t_6d8d9ba4876965 1070
+  s_b8b70532fa106e::t_a453d0fb3147d7 13
+  s_b8b70532fa106e::t_d161ab69062913 992-995,1000-1001,1051-1053,1055,1057-1067,1079-1082,1086-1101
+packages/cli/src/events/relays/telemetry.event-relay.ts
+  s_b8b70532fa106e::t_77e790aa81e092 2313,2321
+packages/@n8n/db/src/repositories/workflow-review-request.repository.ts
+  s_b8b70532fa106e::t_4e5d67ebb194ef 14,203-233,235,237-240
+  s_b8b70532fa106e::t_07657d48a474d1 234,236
+packages/@n8n/backend-services/src/workflows/workflow-publish-guard-proxy.service.ts
+  s_b8b70532fa106e::t_54a472663221d0 44-46
+  s_b8b70532fa106e::t_82646cbb60e0ff 1,11-19,39-43
+packages/cli/src/events/maps/relay.event-map.ts
+  s_b8b70532fa106e::t_77e790aa81e092 344-347
+packages/cli/src/modules/workflow-reviews.ee/workflow-review-publish-guard.service.ts
+  s_b8b70532fa106e::t_39274b5482da63 2,58-83
+packages/cli/src/public-api/v1/controllers/workflows.public.controller.ts
+  s_b8b70532fa106e::t_3241075adbf6fe 654,663-666
+packages/@n8n/api-types/src/transfer-result.ts
+  s_b8b70532fa106e::t_fd2f8c2481ecb9 11-13
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.5.2",
+  "base_commit_sha": "01c41866ef236dee9f2ae21d9e3fbc196c53b167",
+  "prompts": {},
+  "sessions": {
+    "s_b8b70532fa106e": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "73d536cb-9801-442e-94e5-ecba4fe7dff6",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Jan K. <jan.kalkan@n8n.io>"
+    }
+  }
+}
