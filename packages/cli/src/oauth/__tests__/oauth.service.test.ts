@@ -2556,7 +2556,8 @@ describe('OauthService', () => {
 		// IAM-2144: Calendly requires S256 even when the client has a secret.
 		it('should include an S256 challenge in the Calendly authorization URL', async () => {
 			const { ClientOAuth2 } = await import('@n8n/client-oauth2');
-			const actual = await vi.importActual<typeof import('@n8n/client-oauth2')>('@n8n/client-oauth2');
+			const actual =
+				await vi.importActual<typeof import('@n8n/client-oauth2')>('@n8n/client-oauth2');
 			vi.mocked(ClientOAuth2).mockImplementationOnce(actual.ClientOAuth2);
 			const pkceChallenge = await import('pkce-challenge');
 			vi.mocked(pkceChallenge.default).mockResolvedValue({
