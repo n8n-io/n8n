@@ -22,6 +22,9 @@ import type {
 
 const execFileAsync = promisify(execFile);
 const MAX_COMPILED_CACHE_ENTRIES = 128;
+const DEFAULT_TENANT_ID = 'default';
+const VALID_TENANT_ID_PATTERN = /^[a-zA-Z0-9][a-zA-Z0-9._-]{0,127}$/;
+const SCOPED_WORKFLOW_PREFIX_PATTERN = /^hp_[0-9a-f]{16}_/;
 
 export class HpEngineRequestError extends Error {
 	constructor(
@@ -128,8 +131,66 @@ export class HpEngineClient {
 		return this.engineConfig.hpEngineBaseUrl.replace(/\/+$/, '');
 	}
 
+	private hasExplicitTenantId(): boolean {
+		return this.engineConfig.hpEngineTenantId.length > 0;
+	}
+
+	/**
+	 * Returns the validated tenant ID for `X-Tenant-Id` requests.
+	 */
+	getTenantId(): string {
+		const raw = this.engineConfig.hpEngineTenantId;
+		if (raw.length === 0) {
+			return DEFAULT_TENANT_ID;
+		}
+		if (!VALID_TENANT_ID_PATTERN.test(raw)) {
+			throw new HpEngineRequestError(
+				'N8N_HP_ENGINE_TENANT_ID must be 1-128 characters matching [a-zA-Z0-9._-] and start with an alphanumeric character',
+			);
+		}
+		return raw;
+	}
+
+	private getTenantWorkflowPrefix(): string {
+		const tenantId = this.getTenantId();
+		const digest = createHash('sha256').update(tenantId).digest('hex').slice(0, 16);
+		return `hp_${digest}_`;
+	}
+
+	/**
+	 * Maps a local n8n workflow ID to a tenant-scoped `wfrt-rs` workflow ID
+	 * when `N8N_HP_ENGINE_TENANT_ID` is configured, preventing workflow registry
+	 * collisions across tenants sharing one `wfrt-rs` server.
+	 */
+	toRemoteWorkflowId(workflowId: string): string {
+		if (!this.hasExplicitTenantId()) {
+			return workflowId;
+		}
+		return `${this.getTenantWorkflowPrefix()}${workflowId}`;
+	}
+
+	/**
+	 * Unwraps a `wfrt-rs` workflow ID back to the local n8n workflow ID.
+	 * Returns `null` if the remote ID belongs to another tenant's namespace.
+	 */
+	fromRemoteWorkflowId(remoteWorkflowId: string): string | null {
+		if (!this.hasExplicitTenantId()) {
+			if (SCOPED_WORKFLOW_PREFIX_PATTERN.test(remoteWorkflowId)) {
+				return null;
+			}
+			return remoteWorkflowId;
+		}
+		const prefix = this.getTenantWorkflowPrefix();
+		if (!remoteWorkflowId.startsWith(prefix)) {
+			return null;
+		}
+		return remoteWorkflowId.slice(prefix.length);
+	}
+
 	private getHeaders(contentType?: string): Record<string, string> {
-		const headers: Record<string, string> = {};
+		const headers: Record<string, string> = {
+			'x-tenant-id': this.getTenantId(),
+		};
 		if (this.engineConfig.hpEngineAdminToken) {
 			headers.authorization = `Bearer ${this.engineConfig.hpEngineAdminToken}`;
 		}
@@ -149,8 +210,9 @@ export class HpEngineClient {
 			throw new HpEngineRequestError('N8N_HP_ENGINE_WFC_BINARY_PATH is not configured');
 		}
 
+		const remoteWorkflowId = this.toRemoteWorkflowId(workflowData.id);
 		const workflowJson = JSON.stringify({
-			id: workflowData.id,
+			id: remoteWorkflowId,
 			name: workflowData.name,
 			nodes: workflowData.nodes,
 			connections: workflowData.connections,
@@ -185,13 +247,14 @@ export class HpEngineClient {
 	 * Compiles and hot-deploys a workflow to `wfrt-rs` if its content hash changed.
 	 */
 	async ensureWorkflowDeployed(workflowData: IWorkflowBase): Promise<void> {
+		const remoteWorkflowId = this.toRemoteWorkflowId(workflowData.id);
 		const { hash, wfbc } = await this.compileWorkflow(workflowData);
-		if (this.deployedVersionByWorkflow.get(workflowData.id) === hash) {
+		if (this.deployedVersionByWorkflow.get(remoteWorkflowId) === hash) {
 			return;
 		}
-		await this.deployWorkflow(workflowData.id, wfbc);
-		await this.setWorkflowActive(workflowData.id, true);
-		this.deployedVersionByWorkflow.set(workflowData.id, hash);
+		await this.deployWorkflow(remoteWorkflowId, wfbc);
+		await this.setWorkflowActive(remoteWorkflowId, true);
+		this.deployedVersionByWorkflow.set(remoteWorkflowId, hash);
 	}
 
 	async deployWorkflow(workflowId: string, wfbc: Uint8Array): Promise<HpDeployWorkflowResult> {
@@ -235,8 +298,10 @@ export class HpEngineClient {
 	}
 
 	async startExecution(input: HpStartExecutionInput): Promise<HpStartExecutionResult> {
+		const tenantId = this.getTenantId();
 		const payload: Record<string, unknown> = {
-			workflow_id: input.workflowId,
+			workflow_id: this.toRemoteWorkflowId(input.workflowId),
+			tenant_id: tenantId,
 			...(input.executionId !== undefined ? { execution_id: input.executionId } : {}),
 			...(input.mode !== undefined ? { mode: input.mode } : {}),
 			...(input.input !== undefined ? { input: input.input } : {}),
@@ -281,6 +346,9 @@ export class HpEngineClient {
 		if (response.status === 408 || response.status === 204) {
 			return { timedOut: true, outcome: null };
 		}
+		if (response.status === 403 || response.status === 404) {
+			return { timedOut: false, outcome: null };
+		}
 		const text = await response.text().catch(() => '');
 		if (!response.ok) {
 			throw new HpEngineRequestError(
@@ -299,11 +367,12 @@ export class HpEngineClient {
 	}
 
 	async getExecution(executionId: string): Promise<HpExecutionRecord | null> {
+		const expectedTenantId = this.getTenantId();
 		const response = await this.fetchAdmin(
 			'GET',
 			`/_admin/executions/${encodeURIComponent(executionId)}`,
 		);
-		if (response.status === 404) return null;
+		if (response.status === 403 || response.status === 404) return null;
 		const text = await response.text().catch(() => '');
 		if (!response.ok) {
 			throw new HpEngineRequestError(
@@ -312,15 +381,22 @@ export class HpEngineClient {
 			);
 		}
 		const parsed: unknown = text ? JSON.parse(text) : null;
-		return isRecord(parsed) ? parseExecutionRecord(parsed) : null;
+		if (!isRecord(parsed)) return null;
+		const record = parseExecutionRecord(parsed);
+		if (record.tenantId !== expectedTenantId) return null;
+		return record;
 	}
 
 	async cancelExecution(executionId: string): Promise<boolean> {
+		// Verify execution ownership before requesting cancellation.
+		const owned = await this.getExecution(executionId);
+		if (!owned) return false;
+
 		const response = await this.fetchAdmin(
 			'POST',
-			`/_admin/executions/${encodeURIComponent(executionId)}/cancel`,
+			`/_admin/cancel/${encodeURIComponent(executionId)}`,
 		);
-		if (response.status === 404) return false;
+		if (response.status === 403 || response.status === 404) return false;
 		return response.ok;
 	}
 
