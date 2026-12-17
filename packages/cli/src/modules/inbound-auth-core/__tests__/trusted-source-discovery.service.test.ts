@@ -476,6 +476,29 @@ describe('TrustedSourceDiscoveryService', () => {
 			});
 		});
 
+		it.each([
+			['without', ssoIssuer],
+			['with', `${ssoIssuer}/`],
+		])(
+			'adds the OIDC well-known path to an SSO endpoint %s a trailing slash that has no well-known path, as openid-client does',
+			async (_, endpoint) => {
+				const document = {
+					issuer: ssoIssuer,
+					jwks_uri: ssoCerts,
+					authorization_endpoint: `${ssoIssuer}/auth`,
+					token_endpoint: `${ssoIssuer}/token`,
+				};
+				serve(ssoEndpoint, document);
+				serve(ssoCerts, { keys: [jwk] });
+
+				await refresh(ssoSource({ issuer: ssoIssuer, discoveryEndpoint: endpoint }));
+
+				expect(requested(ssoFetch)).toEqual([ssoEndpoint, ssoCerts]);
+				expect(recorded()).toMatchObject({ status: 'healthy', lastError: null });
+				expect(kinds()).toEqual(['openid-configuration', 'jwks']);
+			},
+		);
+
 		it('fetches a stored metadata URL that is the SSO endpoint only once, through the SSO transport', async () => {
 			// The SSO save keeps the endpoint as entered and writes the metadata URL normalized.
 			const endpoint = 'https://IdP.example/.well-known/openid-configuration';
