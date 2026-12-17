@@ -285,6 +285,22 @@ describe('GoldCaseService', () => {
 	});
 
 	describe('setGoal', () => {
+		beforeEach(() => {
+			threads.findManyByIds.mockResolvedValue([thread('thread-1')]);
+		});
+
+		it('does not write when the user cannot read the session', async () => {
+			threads.findManyByIds.mockResolvedValue([
+				thread('thread-1', { accessScope: 'user', ownerId: 'user-2' }),
+			]);
+
+			await expect(
+				service().setGoal(user, 'project-1', 'agent-1', 'thread-1', 'x'),
+			).rejects.toThrow(NotFoundError);
+
+			expect(repository.updateGoal).not.toHaveBeenCalled();
+		});
+
 		it('checks the agent first and refuses a session without a gold case', async () => {
 			repository.updateGoal.mockResolvedValue(false);
 
