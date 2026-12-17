@@ -3,7 +3,12 @@ import userEvent from '@testing-library/user-event';
 import { within } from '@testing-library/vue';
 import { faker } from '@faker-js/faker';
 import { createRouter, createWebHistory, RouterLink } from 'vue-router';
-import { randomInt, type ExecutionSummary, type AnnotationVote } from 'n8n-workflow';
+import {
+	randomInt,
+	type ExecutionSummary,
+	type AnnotationVote,
+	type WorkflowExecuteMode,
+} from 'n8n-workflow';
 import { useSettingsStore } from '@n8n/stores/settings.store';
 import { useUIStore } from '@/app/stores/ui.store';
 import { DEBUG_PAYWALL_MODAL_KEY } from '@/features/execution/executions/executions.constants';
@@ -943,9 +948,10 @@ describe('WorkflowExecutionsPreview.vue', () => {
 	describe('agent run', () => {
 		const previewPath = `/workflow/${executionData.workflowId}/executions/${executionData.id}`;
 
-		const seedRunBy = (runBy?: ExecutionRunBy) => {
+		const seedRunBy = (runBy?: ExecutionRunBy, mode: WorkflowExecuteMode = 'manual') => {
 			useExecutionDataStore(createExecutionDataId(executionData.id)).setExecution({
 				id: executionData.id,
+				mode,
 				data: { resultData: { runData: {} } },
 				runBy,
 			} as unknown as IExecutionResponse);
@@ -1030,14 +1036,20 @@ describe('WorkflowExecutionsPreview.vue', () => {
 			expect(getByTestId('execution-preview-agent-run')).toHaveTextContent(text);
 		});
 
-		it('shows nothing when no account is recorded', () => {
-			seedRunBy(undefined);
+		it('shows nothing for a manual execution with no recorded account', () => {
+			seedRunBy(undefined, 'manual');
 
-			const { queryByTestId } = renderComponent({
-				props: { execution: { ...executionData, mode: 'webhook' } },
-			});
+			const { queryByTestId } = renderComponent({ props: { execution: executionData } });
 
 			expect(queryByTestId('execution-preview-agent-run')).not.toBeInTheDocument();
+		});
+
+		it('names the source when no account started the execution', () => {
+			seedRunBy(undefined, 'webhook');
+
+			const { getByTestId } = renderComponent({ props: { execution: executionData } });
+
+			expect(getByTestId('execution-preview-agent-run')).toHaveTextContent('Started by a webhook');
 		});
 
 		it('shows the user from the execution, also when the list does not have it', () => {
