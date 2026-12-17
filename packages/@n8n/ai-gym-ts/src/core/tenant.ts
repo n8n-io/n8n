@@ -1,6 +1,16 @@
 import { randomBytes } from 'node:crypto';
 
-import { bearerToken, isAdminPath, json, parseTarget, textBodyBytes, withBody } from './http';
+import {
+	authToken,
+	basicCredentials,
+	bearerToken,
+	isAdminPath,
+	json,
+	parseTarget,
+	type RequestTarget,
+	textBodyBytes,
+	withBody,
+} from './http';
 import type { ProviderAuth, ProviderDefinition } from './provider';
 import { type ServiceContext, type ServiceDefinition, unknownTenant } from './service';
 import {
@@ -263,10 +273,7 @@ export class Tenant {
 			this.secrets.set(service, secret);
 		}
 		const auth = this.services.auth(service);
-		return {
-			...definition.mintCredential(this.context, token, secret),
-			...(auth ? { header: auth.header, prefix: auth.prefix } : {}),
-		};
+		return { ...definition.mintCredential(this.context, token, secret), ...signInFields(auth) };
 	}
 
 	/**
@@ -420,6 +427,12 @@ export class Tenant {
 		return this.tokens.get(token) === service;
 	}
 
+	/** The token of the request, where the sign-in type of the service puts it. */
+	requestToken(service: string, request: RequestTarget): string {
+		const auth = this.services.auth(service);
+		return auth ? authToken(request, auth) : bearerToken(request);
+	}
+
 	mintUrlToken(prefix: string): string {
 		return `${prefix}gymr_${this.key}_${randomBytes(4).toString('hex')}`;
 	}
@@ -446,8 +459,11 @@ export class Tenant {
 		if (isAdminPath(target.path)) {
 			return this.logged(service.slug, target, '', false, json(404, adminPath));
 		}
-		if (this.isForeignToken(bearerToken(target, this.services.auth(service.slug)))) {
+		if (this.isForeignToken(this.requestToken(service.slug, target))) {
 			return this.logged(service.slug, target, '', false, unknownTenant());
+		}
+		if (this.hasOtherBasicUser(service.slug, target)) {
+			return this.logged(service.slug, target, '', false, json(401, otherBasicUser));
 		}
 		// Refuse a large text body before it is parsed.
 		if ((textBodyBytes(request.body) ?? 0) > this.limits.maxBodyBytes) {
@@ -511,6 +527,17 @@ export class Tenant {
 		if (this.destroyed) throw new Error(`tenant ${this.id} was destroyed`);
 	}
 
+	/**
+	 * `true` when the service uses basic auth and the request signs in with another user name.
+	 * The token is then empty, as for a request without a token, so the Gym says why.
+	 */
+	private hasOtherBasicUser(service: string, request: RequestTarget): boolean {
+		const auth = this.services.auth(service);
+		if (auth?.type !== 'basic') return false;
+		const basic = basicCredentials(request);
+		return basic !== undefined && basic.username !== auth.username;
+	}
+
 	private isForeignToken(token: string): boolean {
 		const minted = GYM_TOKEN.exec(token);
 		return minted !== null && minted[1] !== this.key;
@@ -542,6 +569,10 @@ class TenantContext implements ServiceContext {
 
 	ownsToken(service: string, token: string): boolean {
 		return this.tenant.ownsToken(service, token);
+	}
+
+	ownsRequest(service: string, request: RequestTarget): boolean {
+		return this.tenant.ownsToken(service, this.tenant.requestToken(service, request));
 	}
 
 	mintUrlToken(prefix: string): string {
@@ -684,6 +715,14 @@ class EventLog {
 	}
 }
 
+/** What n8n needs to sign a request in the way of the sign-in type of the service. */
+function signInFields(auth: ProviderAuth | undefined): Partial<CredentialResult> {
+	if (!auth) return {};
+	if (auth.type === 'basic') return { type: 'basic', username: auth.username };
+	if (auth.type === 'query') return { type: 'query', param: auth.param };
+	return { header: auth.header, prefix: auth.prefix };
+}
+
 /** The key of the tenant in a token that a tenant of a Gym minted. */
 const GYM_TOKEN = /gym_([0-9a-f]{14})_[0-9a-f]+$/;
 
@@ -691,6 +730,12 @@ const requestTooLarge = {
 	ok: false,
 	error: 'request_too_large',
 	detail: "the request body is larger than the gym's request buffer",
+};
+
+const otherBasicUser = {
+	ok: false,
+	error: 'basic_user_mismatch',
+	detail: 'the basic auth user name is not the one that the service declares',
 };
 
 const capacityExceeded = { ok: false, error: 'gym_capacity_exceeded' };

@@ -146,6 +146,7 @@ export const overrides = {
 	assignExecutionLimitPolicyProjects: { exclude: 'Not reviewed yet' },
 	createExecutionLimitPolicy: { exclude: 'Not reviewed yet' },
 	deleteExecutionLimitPolicy: { exclude: 'Not reviewed yet' },
+	deleteExecutionLimitScopePolicy: { exclude: 'Not reviewed yet' },
 	deleteProjectExecutionLimit: { exclude: 'Not reviewed yet' },
 	duplicateExecutionLimitPolicy: { exclude: 'Not reviewed yet' },
 	getExecutionLimitPolicy: { exclude: 'Not reviewed yet' },

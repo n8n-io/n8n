@@ -5364,6 +5364,9 @@ importers:
       '@n8n/agents':
         specifier: workspace:*
         version: link:../@n8n/agents
+      '@n8n/ai-gym-ts':
+        specifier: workspace:*
+        version: link:../@n8n/ai-gym-ts
       '@n8n/ai-node-sdk':
         specifier: workspace:*
         version: link:../@n8n/ai-node-sdk
@@ -5512,8 +5515,8 @@ importers:
         specifier: 'catalog:'
         version: 1.27.0
       '@n8n_io/license-sdk':
-        specifier: 4.5.0
-        version: 4.5.0
+        specifier: 4.7.0
+        version: 4.7.0
       '@opentelemetry/api':
         specifier: 1.9.1
         version: 1.9.1
@@ -8713,9 +8716,6 @@ importers:
       '@n8n/typescript-config':
         specifier: workspace:*
         version: link:../../../@n8n/typescript-config
-      '@n8n/vitest-config':
-        specifier: workspace:*
-        version: link:../../../@n8n/vitest-config
       '@testing-library/jest-dom':
         specifier: catalog:frontend
         version: 6.9.1
@@ -8728,9 +8728,6 @@ importers:
       '@types/lodash':
         specifier: 'catalog:'
         version: 4.17.17
-      '@vitejs/plugin-vue':
-        specifier: catalog:frontend
-        version: 6.1.1(vite@8.3.7(@types/node@20.19.41)(esbuild@0.28.1)(jiti@2.6.1)(sass-embedded@1.98.0)(sass@1.98.0)(terser@5.16.1)(tsx@4.19.3)(yaml@2.8.3))(vue@3.5.47(typescript@6.0.2))
       oxlint:
         specifier: 'catalog:'
         version: 1.93.0(oxlint-tsgolint@7.0.2007)
@@ -14842,8 +14839,8 @@ packages:
     resolution: {integrity: sha512-xCELByG49K24I1rVx6o3FueAH1+cu66d7ojoQepkbfsphIK0HLZisTCZ3/MmgtZUjvXMUI0Ekg46NWHvMMcJtQ==}
     engines: {node: '>=20.15', pnpm: '>=8.14'}
 
-  '@n8n_io/license-sdk@4.5.0':
-    resolution: {integrity: sha512-yMQnYoRMtV10MJaAV9L5Rf/nsFnVcfmxhpuXznHDTuLJ5iyCnGDTZzSb/vs/Rin15p/DELQxBxvISo4XMQQssw==}
+  '@n8n_io/license-sdk@4.7.0':
+    resolution: {integrity: sha512-b8av08d86KIfTrnCqMoyc5YCBTfGJdOVAMlFzy03ZvaHOZ5XeAzZ8kN8yRElCL5hB2NfDajgewjiC8gtZ/oPhA==}
     engines: {node: '>=22.19.0'}
 
   '@napi-rs/canvas-android-arm64@1.0.11':
@@ -33610,7 +33607,7 @@ snapshots:
 
   '@n8n_io/ai-assistant-sdk@1.27.0': {}
 
-  '@n8n_io/license-sdk@4.5.0':
+  '@n8n_io/license-sdk@4.7.0':
     dependencies:
       node-machine-id: 1.1.12
       undici: 8.14.1

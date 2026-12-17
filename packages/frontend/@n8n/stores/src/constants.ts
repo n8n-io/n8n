@@ -71,6 +71,9 @@ export const STORES = {
 	// Experiment cleanup (P-GROX-1813 unpublished workflows reminder)
 	EXPERIMENT_UNPUBLISHED_WORKFLOWS_REMINDER: 'unpublishedWorkflowsReminder',
 	// EOF Experiment cleanup
+	// Experiment cleanup (169_clarify_publishing)
+	EXPERIMENT_CLARIFY_PUBLISHING: 'clarifyPublishing',
+	// EOF Experiment cleanup
 	EXPERIMENT_GATEWAY_CREDITS_TOP_UP_NUDGES: 'gatewayCreditsTopUpNudges',
 	EXPERIMENT_GATEWAY_CREDITS_ADOPTION_NUDGES: 'gatewayCreditsAdoptionNudges',
 	EXPERIMENT_GATEWAY_CREDITS_BYOK_FALLBACK: 'gatewayCreditsByokFallback',

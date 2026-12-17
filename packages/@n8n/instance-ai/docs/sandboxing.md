@@ -67,7 +67,7 @@ admin settings or environment variables. Proxy mode gets short-lived provider
 tokens from the managed AI service.
 
 In direct mode, Instance AI builds from the configured image. The default image
-is `daytonaio/sandbox:0.5.0`. In proxy mode, it uses an explicit snapshot or the
+is `daytonaio/sandbox:0.11.0`. In proxy mode, it uses an explicit snapshot or the
 versioned snapshot `n8n/instance-ai:<n8nVersion>`. Proxy mode cannot upload an
 image-build context. A missing or unusable snapshot therefore fails sandbox
 creation.
@@ -360,7 +360,7 @@ roots. If n8n cannot create the link, the tools use `/home/daytona/workspace`.
 | `N8N_SANDBOX_SERVICE_API_KEY`                   | empty                     | n8n sandbox service API key                                                   |
 | `DAYTONA_API_URL`                               | empty                     | Daytona API URL                                                               |
 | `DAYTONA_API_KEY`                               | empty                     | Daytona API key for direct mode                                               |
-| `N8N_INSTANCE_AI_SANDBOX_IMAGE`                 | `daytonaio/sandbox:0.5.0` | Daytona base image                                                            |
+| `N8N_INSTANCE_AI_SANDBOX_IMAGE`                 | `daytonaio/sandbox:0.11.0` | Daytona base image                                                            |
 | `N8N_INSTANCE_AI_SANDBOX_SNAPSHOT`              | empty                     | Daytona proxy snapshot override                                               |
 | `N8N_INSTANCE_AI_SANDBOX_TIMEOUT`               | `300000`                  | Default command timeout in milliseconds                                       |
 | `N8N_INSTANCE_AI_BUILDER_SANDBOX_TTL_MS`        | `900000`                  | In-process idle cache TTL; `0` disables eviction                              |
