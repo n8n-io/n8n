@@ -52,6 +52,16 @@ describe('useAgentGoldCasesStore', () => {
 		expect(store.stateFor('unknown')).toBe('empty');
 	});
 
+	it('sends one request for concurrent loads of the same agent', async () => {
+		listGoldCases.mockResolvedValue([record('t1', 'gold')]);
+		const store = useAgentGoldCasesStore();
+
+		await Promise.all([store.load('project-1', 'agent-1'), store.load('project-1', 'agent-1')]);
+
+		expect(listGoldCases).toHaveBeenCalledTimes(1);
+		expect(store.stateFor('t1')).toBe('gold');
+	});
+
 	it('answers the goal of a session, and null when the goal or the session is unknown', async () => {
 		listGoldCases.mockResolvedValue([record('t1', 'gold', 'Find the order'), record('t2', 'gold')]);
 		const store = useAgentGoldCasesStore();

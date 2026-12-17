@@ -2,7 +2,7 @@ import type { QualityDecisions } from '@n8n/api-types';
 import type { IRestApiContext } from '@n8n/rest-api-client';
 import { makeRestApiRequest } from '@n8n/rest-api-client';
 
-// The routes are gated per user on `101_agent_evals` server-side, like the eval routes.
+// The routes are gated per user on `165_agents_model_comparison` server-side, like the eval routes.
 const decisionsPath = (projectId: string, agentId: string) =>
 	`/projects/${projectId}/agents/v2/${agentId}/quality-decisions`;
 

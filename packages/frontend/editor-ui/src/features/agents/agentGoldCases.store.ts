@@ -47,7 +47,19 @@ export const useAgentGoldCasesStore = defineStore('agentGoldCases', () => {
 		return loadedKey.value === `${projectId}:${agentId}`;
 	}
 
+	// The request in flight for an agent. A second load of the same agent returns it.
+	const inFlight = new Map<string, Promise<void>>();
+
 	async function load(projectId: string, agentId: string): Promise<void> {
+		const key = `${projectId}:${agentId}`;
+		const running = inFlight.get(key);
+		if (running) return await running;
+		const request = fetchRecords(projectId, agentId).finally(() => inFlight.delete(key));
+		inFlight.set(key, request);
+		return await request;
+	}
+
+	async function fetchRecords(projectId: string, agentId: string): Promise<void> {
 		const key = `${projectId}:${agentId}`;
 		latestKey = key;
 		if (loadedKey.value !== key) loadedKey.value = null;
@@ -110,7 +122,8 @@ export const useAgentGoldCasesStore = defineStore('agentGoldCases', () => {
 			throw error;
 		}
 		try {
-			await load(projectId, agentId);
+			// Not `load`: a request in flight may have read the list before this change.
+			await fetchRecords(projectId, agentId);
 		} catch {
 			// The state is saved. The ids come with the next load.
 		}
