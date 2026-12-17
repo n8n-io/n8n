@@ -76,8 +76,10 @@ const tokenEndpoint = computed(() => `${rootStore.urlBaseEditor.replace(/\/$/, '
 				/>
 			</N8nInputLabel>
 			<N8nInputLabel :label="i18n.baseText('settings.serviceAccounts.createDialog.clientSecret')">
+				<!-- redact keeps the secret out of session recordings. -->
 				<N8nCopyInput
 					:value="props.generated.clientSecret"
+					redact
 					:label="i18n.baseText('settings.serviceAccounts.createDialog.clientSecret')"
 					:copy-label="i18n.baseText('settings.serviceAccounts.createDialog.copy')"
 					:copied-label="i18n.baseText('settings.serviceAccounts.createDialog.copied')"

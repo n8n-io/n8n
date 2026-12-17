@@ -122,6 +122,10 @@ describe('SettingsServiceAccountView', () => {
 		expect(within(reveal).getByRole('textbox', { name: 'Client secret' })).toHaveValue(
 			'the-generated-secret',
 		);
+		// Session recordings must not capture the secret. The client ID is not a secret.
+		expect(
+			within(reveal).getByRole('textbox', { name: 'Client secret' }).closest('.ph-no-capture'),
+		).not.toBeNull();
 		expect(api.createServiceAccountCredential).toHaveBeenCalledWith(expect.anything(), 'sa-1', {
 			name: 'Production releases',
 		});
