@@ -111,6 +111,7 @@ function onHardLimitBlur() {
 }
 
 function removeHardLimit() {
+	isHardLimitTextEmpty.value = true;
 	hardLimitInput.value?.blur();
 	model.value = { ...model.value, maxExecutions: null };
 	hardLimitInput.value?.focus();

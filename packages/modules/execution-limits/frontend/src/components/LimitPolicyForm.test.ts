@@ -63,6 +63,18 @@ describe('LimitPolicyForm', () => {
 		expect(submit).not.toHaveBeenCalled();
 	});
 
+	it('shows no hard limit error after the user removes a limit during an edit', async () => {
+		const { getByRole } = render({ value: { periodUnit: 'month', maxExecutions: null } });
+		const hardLimit = getByRole('spinbutton', { name: 'Hard limit' });
+
+		await userEvent.type(hardLimit, '5');
+		await userEvent.click(getByRole('button', { name: 'Remove limit' }));
+		await userEvent.tab();
+
+		expect(hardLimit).toHaveValue('');
+		expect(hardLimit).not.toHaveAttribute('aria-invalid');
+	});
+
 	it('submits the draft, blocks the buttons while it saves, and hides the bar after the saved limit arrives', async () => {
 		let resolveSubmit = () => {};
 		const submit = vi.fn(
