@@ -1,0 +1,296 @@
+packages/frontend/editor-ui/src/features/shared/knowledge/collections.store.ts
+  s_32c01d2cfa50dc::t_ae89fad6668313 13,21,183-189,207
+packages/@n8n/workflow-sdk/src/generate-types/generate-zod-schemas.test.ts
+  s_32c01d2cfa50dc::t_ae89fad6668313 1-2,112-137,139-143
+packages/frontend/editor-ui/src/app/constants/experiments.ts
+  s_32c01d2cfa50dc::t_ae89fad6668313 321-328,394-396
+packages/modules/mcp/frontend/src/components/McpChatGptSetup.test.ts
+  s_32c01d2cfa50dc::t_ae89fad6668313 1-278
+packages/frontend/editor-ui/src/app/composables/usePushConnection/handlers/executionFinished.ts
+  s_32c01d2cfa50dc::t_ae89fad6668313 11-16,139-151,200-202,252-254,570-581,594-596,606-613,626-628,684-686
+packages/workflow/test/node-helpers.carry-over.test.ts
+  s_32c01d2cfa50dc::t_ae89fad6668313 96,128,159-164,420-425,592,798,807-812,821,834,1185-1190,1194,1202-1670
+  s_32c01d2cfa50dc::t_c8ca0b3862882d 1671-1672
+packages/modules/execution-limits/frontend/src/__tests__/setup.ts
+  s_32c01d2cfa50dc::t_ae89fad6668313 1-3
+packages/modules/mcp/frontend/src/components/McpConnectClientDialog.vue
+  s_32c01d2cfa50dc::t_ae89fad6668313 30,317-323,424
+packages/frontend/editor-ui/src/features/settings/context/module.descriptor.ts
+  s_32c01d2cfa50dc::t_ae89fad6668313 2,7-10,20-22,24,29-37,109-110
+packages/@n8n/instance-ai/src/tools/workflows/__tests__/node-version-changes.test.ts
+  s_32c01d2cfa50dc::t_ae89fad6668313 143,167,333,513,567,602,816,873,915,953,974,1102
+packages/frontend/editor-ui/src/features/ndv/settings/components/NodeVersionChangeBanner.vue
+  s_32c01d2cfa50dc::t_ae89fad6668313 133
+packages/@n8n/instance-ai/src/tools/workflows/node-version-changes.ts
+  s_32c01d2cfa50dc::t_ae89fad6668313 273
+packages/@n8n/workflow-sdk/src/validation/node-parameter-schema/schema-validator.ts
+  s_32c01d2cfa50dc::t_ae89fad6668313 353-354
+packages/quality/testing/playwright/tests/e2e/workflows/editor/execution/previous-nodes.spec.ts
+  s_32c01d2cfa50dc::t_ae89fad6668313 11,15-19,23,28
+packages/frontend/editor-ui/src/app/App.vue
+  s_32c01d2cfa50dc::t_ae89fad6668313 26-28,170-172
+packages/frontend/editor-ui/src/features/shared/knowledge/useCollectionsAvailability.ts
+  s_32c01d2cfa50dc::t_ae89fad6668313 6,11,14-19,36-41
+packages/cli/src/__tests__/license.test.ts
+  s_32c01d2cfa50dc::t_ae89fad6668313 14-20,831-833,838-847,850-900
+  s_32c01d2cfa50dc::t_7e0882c51c2f88 901
+packages/@n8n/backend-common/src/license-state.ts
+  s_32c01d2cfa50dc::t_ae89fad6668313 6,69
+packages/cli/src/modules/agents/knowledge-change.listener.ts
+  s_32c01d2cfa50dc::t_ae89fad6668313 35-40
+packages/frontend/editor-ui/src/features/workflows/workflowHistory/components/usePublishedByDetails.ts
+  s_32c01d2cfa50dc::t_ae89fad6668313 2-4,13-15
+packages/workflow/src/node-helpers.ts
+  s_32c01d2cfa50dc::t_ae89fad6668313 1781-1813,1818-1819,1893-1921
+packages/frontend/editor-ui/src/features/workflows/workflowHistory/views/WorkflowHistory.vue
+  s_32c01d2cfa50dc::t_ae89fad6668313 14-16,69-71
+packages/@n8n/api-types/src/knowledge/collections/knowledge-collections-settings.dto.ts
+  s_32c01d2cfa50dc::t_ae89fad6668313 1-7
+packages/frontend/editor-ui/src/features/workflows/components/WorkflowPublishModal.test.ts
+  s_32c01d2cfa50dc::t_ae89fad6668313 10-11,377-431
+packages/frontend/editor-ui/src/app/components/MainHeader/WorkflowHeaderDraftPublishActions.vue
+  s_32c01d2cfa50dc::t_ae89fad6668313 22-25,78-82,112-114,124-126,527-535,540,571-575,584,593,602,683-699,804,977-993,1032-1045,1081-1084,1088,1129-1133,1235-1261
+  s_32c01d2cfa50dc::t_9388cea8123af0 1262
+packages/@n8n/api-types/src/frontend-settings.ts
+  s_32c01d2cfa50dc::t_ae89fad6668313 557-562
+  s_32c01d2cfa50dc::t_e680927566f57b 556
+packages/frontend/editor-ui/src/features/settings/context/components/PreferenceModal.vue
+  s_32c01d2cfa50dc::t_ae89fad6668313 13,17,203-208,211-214,363-366,369-370
+packages/frontend/editor-ui/src/experiments/clarifyPublishing/components/ClarifyPublishingToastNudge.test.ts
+  s_32c01d2cfa50dc::t_ae89fad6668313 1-230
+docker/docker-bake.hcl
+  s_32c01d2cfa50dc::t_ae89fad6668313 22
+packages/modules/inbox/frontend/README.md
+  s_32c01d2cfa50dc::t_ae89fad6668313 69-70,74-75
+packages/modules/insights/frontend/README.md
+  s_32c01d2cfa50dc::t_ae89fad6668313 33-34,38-39
+packages/nodes-base/nodes/Stripe/__tests__/handleListing.test.ts
+  s_32c01d2cfa50dc::t_ae89fad6668313 1-45
+packages/frontend/editor-ui/src/experiments/clarifyPublishing/stores/clarifyPublishing.store.test.ts
+  s_32c01d2cfa50dc::t_ae89fad6668313 1-435
+packages/modules/mcp-servers/frontend/README.md
+  s_32c01d2cfa50dc::t_ae89fad6668313 23-24,28-29
+packages/@n8n/telemetry/src/events/agents.ts
+  s_32c01d2cfa50dc::t_ae89fad6668313 1720-1728
+packages/modules/execution-limits/frontend/README.md
+  s_32c01d2cfa50dc::t_ae89fad6668313 23-24,34-35
+packages/cli/src/modules/knowledge/__tests__/knowledge-availability.service.test.ts
+  s_32c01d2cfa50dc::t_ae89fad6668313 87-92,104-112
+  s_32c01d2cfa50dc::t_f9e28116cbdb7d 113
+packages/modules/log-streaming.ee/frontend/README.md
+  s_32c01d2cfa50dc::t_ae89fad6668313 29-30,34-35
+packages/frontend/editor-ui/src/features/shared/knowledge/useCollectionsAvailability.test.ts
+  s_32c01d2cfa50dc::t_ae89fad6668313 39,57-59,86,100-107,111
+  s_32c01d2cfa50dc::t_470191ab171d43 108-110,112
+packages/@n8n/api-types/src/schemas/instance-ai.schema.ts
+  s_32c01d2cfa50dc::t_ae89fad6668313 1348-1351
+packages/frontend/editor-ui/src/features/shared/knowledge/CollectionModal.vue
+  s_32c01d2cfa50dc::t_ae89fad6668313 133-134,138-139,141,143,304
+packages/modules/mcp/frontend/README.md
+  s_32c01d2cfa50dc::t_ae89fad6668313 23-24,28-29
+packages/cli/src/modules/knowledge/__tests__/test-utils/knowledge-availability.service.ts
+  s_32c01d2cfa50dc::t_ae89fad6668313 3,9,26,38-39,60-61
+packages/modules/execution-limits/frontend/vite.config.ts
+  s_32c01d2cfa50dc::t_ae89fad6668313 1,3
+packages/@n8n/workflow-sdk/src/validation/node-parameter-schema/resolve-schema.test.ts
+  s_32c01d2cfa50dc::t_ae89fad6668313 477
+packages/modules/otel/frontend/README.md
+  s_32c01d2cfa50dc::t_ae89fad6668313 33-34
+packages/frontend/editor-ui/src/experiments/clarifyPublishing/components/ClarifyPublishingToastNudge.vue
+  s_32c01d2cfa50dc::t_ae89fad6668313 1-167
+packages/modules/otel/frontend/package.json
+  s_32c01d2cfa50dc::t_ae89fad6668313 18-19
+packages/modules/execution-limits/frontend/stylelint.config.mjs
+  s_32c01d2cfa50dc::t_ae89fad6668313 1,3
+packages/modules/execution-limits/frontend/tsconfig.json
+  s_32c01d2cfa50dc::t_ae89fad6668313 3-4
+packages/nodes-base/nodes/Stripe/helpers.ts
+  s_32c01d2cfa50dc::t_ae89fad6668313 142-143
+packages/@n8n/backend-services/src/pubsub/pubsub.types.ts
+  s_32c01d2cfa50dc::t_ae89fad6668313 97-98,167
+packages/@n8n/module-cli/frontend-module-guide.md
+  s_32c01d2cfa50dc::t_ae89fad6668313 125-128,747-775,785-786
+packages/@n8n/module-cli/src/conformance.test.mjs
+  s_32c01d2cfa50dc::t_ae89fad6668313 1-140
+packages/frontend/editor-ui/src/features/ndv/settings/components/NodeVersionChangeBanner.test.ts
+  s_32c01d2cfa50dc::t_ae89fad6668313 169,175,266-267,430-431,689-690
+packages/frontend/editor-ui/src/features/settings/context/components/CollectionDescriptionPanel.vue
+  s_32c01d2cfa50dc::t_ae89fad6668313 1-136
+packages/cli/src/modules/agents/__tests__/knowledge-change.listener.test.ts
+  s_32c01d2cfa50dc::t_ae89fad6668313 37-38,193-206
+  s_32c01d2cfa50dc::t_7810eca5f6d3cd 207
+packages/frontend/@n8n/i18n/src/locales/en.json
+  s_32c01d2cfa50dc::t_ae89fad6668313 5462,5487-5491,5779-5817,7743-7785
+packages/frontend/editor-ui/src/app/components/WorkflowCard.vue
+  s_32c01d2cfa50dc::t_ae89fad6668313 23-26,129-131
+packages/frontend/editor-ui/src/features/workflows/components/ActivationModal.vue
+  s_32c01d2cfa50dc::t_ae89fad6668313 9-11,38-40
+packages/frontend/editor-ui/src/app/components/MainHeader/WorkflowHeaderDraftPublishActions.test.ts
+  s_32c01d2cfa50dc::t_ae89fad6668313 12,59-63,3050-3422
+packages/frontend/editor-ui/src/features/agents/composables/useAgentTelemetry.ts
+  s_32c01d2cfa50dc::t_ae89fad6668313 511-517,595
+packages/frontend/editor-ui/src/features/workflows/components/WorkflowPublishModal.vue
+  s_32c01d2cfa50dc::t_ae89fad6668313 17-21,46-48,93-114,328,403
+packages/frontend/editor-ui/src/features/workflows/workflowHistory/components/WorkflowPublishTimelineContent.vue
+  s_32c01d2cfa50dc::t_ae89fad6668313 4-6,34-36
+packages/modules/api-keys/frontend/README.md
+  s_32c01d2cfa50dc::t_ae89fad6668313 57-58,62-63
+packages/modules/insights/frontend/package.json
+  s_32c01d2cfa50dc::t_ae89fad6668313 18-19
+packages/modules/mcp/frontend/src/components/McpChatGptSetup.vue
+  s_32c01d2cfa50dc::t_ae89fad6668313 1-331
+packages/modules/instance-registry/frontend/README.md
+  s_32c01d2cfa50dc::t_ae89fad6668313 18-19
+turbo.json
+  s_32c01d2cfa50dc::t_ae89fad6668313 247-299
+packages/frontend/editor-ui/src/features/workflows/workflowHistory/components/WorkflowHistoryPublishedTooltip.vue
+  s_32c01d2cfa50dc::t_ae89fad6668313 4-6,37-39
+packages/@n8n/backend-common/src/__tests__/license-state.test.ts
+  s_32c01d2cfa50dc::t_ae89fad6668313 5,103,105-111,123-124,127-128
+packages/cli/src/modules/knowledge/collections/knowledge-collections-settings.service.ts
+  s_32c01d2cfa50dc::t_ae89fad6668313 1-120
+packages/@n8n/module-cli/src/templates/frontend/README.md.template
+  s_32c01d2cfa50dc::t_ae89fad6668313 23-24,28-29
+packages/cli/src/license.ts
+  s_32c01d2cfa50dc::t_f85471bd9b003c 17-22
+  s_32c01d2cfa50dc::t_ae89fad6668313 23,72,307,310,396
+packages/@n8n/decorators/src/pubsub/pubsub.event-map.ts
+  s_32c01d2cfa50dc::t_ae89fad6668313 68
+packages/cli/src/modules/knowledge/knowledge-events.ts
+  s_32c01d2cfa50dc::t_ae89fad6668313 15-20
+packages/cli/src/modules/knowledge/repositories/knowledge-collection.repository.ts
+  s_32c01d2cfa50dc::t_ae89fad6668313 69-77,189-191
+  s_32c01d2cfa50dc::t_ac880c185a66dc 192
+packages/cli/test/integration/knowledge/knowledge-collections-settings.api.test.ts
+  s_32c01d2cfa50dc::t_ae89fad6668313 1-221
+packages/frontend/editor-ui/src/experiments/clarifyPublishing/components/ClarifyPublishingHeaderMessage.vue
+  s_32c01d2cfa50dc::t_ae89fad6668313 1-47
+packages/modules/apps/frontend/README.md
+  s_32c01d2cfa50dc::t_ae89fad6668313 23-24,28-29
+packages/modules/type-availability-policies/frontend/stylelint.config.mjs
+  s_32c01d2cfa50dc::t_ae89fad6668313 1,3
+packages/frontend/editor-ui/src/features/settings/context/views/CollectionView.vue
+  s_32c01d2cfa50dc::t_ae89fad6668313 36,49,81-83,85-87,156-158,231-266,572,584,602-610
+  s_32c01d2cfa50dc::t_babf90904c6a67 611
+packages/modules/mcp/frontend/src/mcp.constants.ts
+  s_32c01d2cfa50dc::t_ae89fad6668313 5-6
+packages/modules/promotions/frontend/README.md
+  s_32c01d2cfa50dc::t_ae89fad6668313 34-35,39-40
+packages/frontend/editor-ui/src/experiments/clarifyPublishing/composables/useClarifyPublishingI18n.ts
+  s_32c01d2cfa50dc::t_ae89fad6668313 1-125
+packages/frontend/editor-ui/src/features/shared/knowledge/collections.api.ts
+  s_32c01d2cfa50dc::t_ae89fad6668313 9,40-48
+  s_32c01d2cfa50dc::t_64e2020450b3ca 49-51
+packages/frontend/editor-ui/src/features/workflows/workflowHistory/components/WorkflowHistoryVersionUnpublishModal.vue
+  s_32c01d2cfa50dc::t_ae89fad6668313 5-7,34-36
+packages/modules/mcp/frontend/src/components/McpConnectClientDialog.test.ts
+  s_32c01d2cfa50dc::t_ae89fad6668313 13,19-22,69-76,168-172,174-193,195-207,209,211-336,405-414
+  s_32c01d2cfa50dc::t_b35ac688e00e4f 415
+packages/@n8n/module-cli/src/frontend.mjs
+  s_32c01d2cfa50dc::t_ae89fad6668313 7,41,94
+packages/frontend/editor-ui/src/features/settings/context/module.descriptor.test.ts
+  s_32c01d2cfa50dc::t_ae89fad6668313 160,163,253-292
+  s_32c01d2cfa50dc::t_835a536236b6d2 293
+packages/cli/src/modules/knowledge/knowledge.module.ts
+  s_32c01d2cfa50dc::t_ae89fad6668313 19,23-25,27,36-37,71-75,82
+packages/@n8n/telemetry/src/events/workflow.ts
+  s_32c01d2cfa50dc::t_ae89fad6668313 35-43,366-389
+  s_32c01d2cfa50dc::t_a47ec5915a96a4 390
+packages/cli/src/metrics/prometheus/license-metrics.service.ts
+  s_32c01d2cfa50dc::t_ae89fad6668313 1,10-17,23-24,62,65-70
+packages/@n8n/api-types/src/knowledge/collections/index.ts
+  s_32c01d2cfa50dc::t_ae89fad6668313 4
+packages/cli/src/modules/knowledge/collections/knowledge-collections-settings.controller.ts
+  s_32c01d2cfa50dc::t_ae89fad6668313 1-22
+packages/frontend/editor-ui/src/features/settings/context/views/CollectionView.test.ts
+  s_32c01d2cfa50dc::t_ae89fad6668313 200,218-228,273,277-278,908,914,1041,1049,1059-1074,1112,1118-1128,1130,1132,1134-1160,1162-1196,1198-1204,1207-1208,1210-1211,1213-1224,1226,1228-1229,1231-1237,1240-1263,1265,1278-1282,1289,1292,1300-1303,1307,1387-1388,1404-1418,1422,1429-1444
+packages/cli/src/modules/knowledge/collections/knowledge-collection-catalog.service.ts
+  s_32c01d2cfa50dc::t_ae89fad6668313 47,98,138
+  s_32c01d2cfa50dc::t_800802802dc8f6 139
+packages/frontend/editor-ui/src/app/composables/usePushConnection/handlers/executionFinished.test.ts
+  s_32c01d2cfa50dc::t_ae89fad6668313 15,54-57,1280-1438
+  s_32c01d2cfa50dc::t_8905f0b1c7bf8a 1439
+packages/frontend/editor-ui/src/features/settings/context/views/SettingsCollectionsView.vue
+  s_32c01d2cfa50dc::t_ae89fad6668313 10-11,15,18,30-33,44-55,136-150,158,180-187,189-195,197,199-245,287-291
+  s_32c01d2cfa50dc::t_7c5949efe11746 292-293
+packages/@n8n/backend-common/src/types.ts
+  s_32c01d2cfa50dc::t_ae89fad6668313 9-10,27
+packages/frontend/editor-ui/src/features/workflows/workflowHistory/components/WorkflowHistoryListItem.vue
+  s_32c01d2cfa50dc::t_ae89fad6668313 9-11,57-59
+packages/cli/src/modules/knowledge/__tests__/knowledge.module.test.ts
+  s_32c01d2cfa50dc::t_ae89fad6668313 19,39-45,104-105,138
+packages/frontend/@n8n/stores/src/constants.ts
+  s_32c01d2cfa50dc::t_ae89fad6668313 74-76
+packages/frontend/editor-ui/src/features/settings/context/views/SettingsContextView.vue
+  s_32c01d2cfa50dc::t_ae89fad6668313 18-21,45-48,191-202
+  s_32c01d2cfa50dc::t_ebdc2f30de9829 203-204
+packages/@n8n/config/test/config.test.ts
+  s_32c01d2cfa50dc::t_ae89fad6668313 820
+packages/modules/mcp/frontend/src/components/McpSetupHint.test.ts
+  s_32c01d2cfa50dc::t_ae89fad6668313 1-68
+packages/quality/testing/playwright/tests/e2e/workflows/editor/expressions/inline.spec.ts
+  s_32c01d2cfa50dc::t_ae89fad6668313 39,43-51,53-55,57-62
+packages/workflow/src/interfaces.ts
+  s_32c01d2cfa50dc::t_ae89fad6668313 3017,3019-3022
+packages/frontend/editor-ui/src/experiments/clarifyPublishing/composables/useClarifyPublishingI18n.test.ts
+  s_32c01d2cfa50dc::t_ae89fad6668313 1-137
+packages/frontend/editor-ui/src/experiments/clarifyPublishing/composables/useClarifyPublishingHeader.ts
+  s_32c01d2cfa50dc::t_ae89fad6668313 1-80
+packages/modules/mcp/frontend/src/components/McpSetupHint.vue
+  s_32c01d2cfa50dc::t_ae89fad6668313 1-60
+packages/@n8n/workflow-sdk/src/validation/node-parameter-schema/schema-validator.test.ts
+  s_32c01d2cfa50dc::t_ae89fad6668313 411,433-440
+  s_32c01d2cfa50dc::t_9b8c6feb18816b 441-442
+packages/cli/src/modules/knowledge/collections/__tests__/knowledge-collection-catalog.service.test.ts
+  s_32c01d2cfa50dc::t_ae89fad6668313 32,131
+packages/modules/roles/frontend/README.md
+  s_32c01d2cfa50dc::t_ae89fad6668313 48-49,53-54
+packages/modules/mcp/frontend/oxlint.config.mts
+  s_32c01d2cfa50dc::t_ae89fad6668313 4
+packages/@n8n/module-cli/src/scaffold.mjs
+  s_32c01d2cfa50dc::t_ae89fad6668313 36-45,50
+packages/@n8n/instance-ai/src/tools/workflows/__tests__/build-workflow.tool.test.ts
+  s_32c01d2cfa50dc::t_ae89fad6668313 703
+packages/frontend/editor-ui/src/features/workflows/workflowHistory/components/WorkflowHistoryVersionSelect.test.ts
+  s_32c01d2cfa50dc::t_ae89fad6668313 1-2,56-60
+packages/cli/src/modules/knowledge/knowledge-availability.service.ts
+  s_32c01d2cfa50dc::t_ae89fad6668313 2,7,11,28-32,51-52,55-57,64-74,79-84
+packages/frontend/editor-ui/src/features/settings/context/components/PreferenceModal.test.ts
+  s_32c01d2cfa50dc::t_ae89fad6668313 3,7,90-95,98-100,113,116-118,121,124-126,129,134,137,142,145,148-149,152,170,173,191-192,195,213-234,607,659
+packages/cli/src/metrics/prometheus/__tests__/license-metrics.service.test.ts
+  s_32c01d2cfa50dc::t_ae89fad6668313 1,10-17,21,64,71-78,99-126,129-131,134-140,147,151-158
+packages/frontend/editor-ui/src/features/settings/context/views/SettingsContextView.test.ts
+  s_32c01d2cfa50dc::t_ae89fad6668313 18,30-33,61,183-204
+  s_32c01d2cfa50dc::t_126a08ca27abac 205
+packages/modules/engine-v2/frontend/README.md
+  s_32c01d2cfa50dc::t_ae89fad6668313 65-67,71-72
+packages/cli/test/integration/scheduling/license-renewal-multi-main.test.ts
+  s_32c01d2cfa50dc::t_ae89fad6668313 129-136
+packages/@n8n/config/src/configs/instance-settings-loader.config.ts
+  s_32c01d2cfa50dc::t_ae89fad6668313 178-187
+packages/frontend/editor-ui/src/features/settings/context/views/SettingsCollectionsView.test.ts
+  s_32c01d2cfa50dc::t_ae89fad6668313 32-48,140-143,148-149,192,541-634
+  s_32c01d2cfa50dc::t_0d41013a878c1d 635
+packages/cli/src/modules/knowledge/knowledge.config.ts
+  s_32c01d2cfa50dc::t_ae89fad6668313 41-42
+packages/frontend/editor-ui/src/app/views/WorkflowsView.vue
+  s_32c01d2cfa50dc::t_ae89fad6668313 112-114,163-165
+packages/frontend/editor-ui/src/experiments/clarifyPublishing/stores/clarifyPublishing.store.ts
+  s_32c01d2cfa50dc::t_ae89fad6668313 1-234
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "de8a5a36d0feaf8afe22469694af49c8365e4b22",
+  "prompts": {},
+  "sessions": {
+    "s_32c01d2cfa50dc": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "5dda29bc-35d6-4471-9793-e69f49ba6d35",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Jessie Auguste <jessie.auguste@n8n.io>"
+    }
+  }
+}
