@@ -8,10 +8,13 @@ import {
 	WRITE_TODOS_TOOL_NAME,
 } from '@n8n/agents';
 import {
+	findAgentToolNameCollisions,
+	getVectorStoreToolName,
 	N8N_CHAT_ACTION_TOOL_NAME,
 	N8N_CHAT_CONTEXT_TOOL_NAME,
 	RESERVED_TOOL_CATALOG_NAMES,
 } from '@n8n/api-types';
+import type { AgentJsonConfig, ReservedToolNameCollision } from '@n8n/api-types';
 
 import { BACKGROUND_JOBS_TOOL_NAME } from '../background/background-job-messages';
 import {
@@ -33,6 +36,12 @@ import {
 	SEND_FEEDBACK_TOOL_NAME,
 	WEB_SEARCH_TOOL_NAME,
 } from './built-in-tool-names';
+
+export interface VectorStoreToolNameCollision {
+	index: number;
+	storeName: string;
+	toolName: string;
+}
 
 // Fixed names of built-in tools the runtime attaches, some only on a condition. A user tool or vector
 // store tool with one of these names makes `Agent.build()` fail once the built-in tool attaches.
@@ -67,4 +76,21 @@ const STATIC_RESERVED_TOOL_NAMES: ReadonlySet<string> = new Set<string>([
 
 export function isReservedToolName(name: string): boolean {
 	return STATIC_RESERVED_TOOL_NAMES.has(name) || isIntegrationToolName(name);
+}
+
+export function findReservedToolNameCollisions(
+	config: Pick<AgentJsonConfig, 'tools'>,
+): ReservedToolNameCollision[] {
+	return findAgentToolNameCollisions(config, isReservedToolName);
+}
+
+export function findReservedVectorStoreToolNameCollisions(
+	config: Pick<AgentJsonConfig, 'vectorStores'>,
+): VectorStoreToolNameCollision[] {
+	const collisions: VectorStoreToolNameCollision[] = [];
+	(config.vectorStores ?? []).forEach((store, index) => {
+		const toolName = getVectorStoreToolName(store.name);
+		if (isReservedToolName(toolName)) collisions.push({ index, storeName: store.name, toolName });
+	});
+	return collisions;
 }

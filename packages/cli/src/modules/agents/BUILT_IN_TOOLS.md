@@ -53,7 +53,10 @@ runtime rules still control whether the tools are attached.
 attaches them. Their names enter the eager list with them, so on an agent
 that does not get them, a user tool with one of these names stays deferred.
 A user tool never shares a name with an attached built-in tool: the SDK
-refuses two static tools with one name when the agent builds. The runtime
+refuses two static tools with one name when the agent builds. Save and publish
+reject a user tool, or a vector store whose `search_<name>` tool, with a built-in
+name. An agent saved before this check still runs until the built-in tool
+attaches. The runtime
 sets the eager list once more after it attaches them, because the builder
 replaces the list on each call. Nothing else tells the model that an agent
 has knowledge, so the knowledge tools must not hide behind a tool search.

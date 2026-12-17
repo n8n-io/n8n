@@ -1,7 +1,6 @@
 import { reconcileNativeWebSearch } from '@n8n/ai-utilities/agent-config';
 import {
 	AgentJsonConfigSchema,
-	findReservedToolCatalogNameCollisions,
 	findVectorStoreToolNameCollisions,
 	formatAgentConfigZodError,
 	sanitizeAgentJsonConfig,
@@ -27,6 +26,10 @@ import {
 	type AgentConfigSetting,
 } from './agent-modification-telemetry.service';
 import { AgentPolicyService } from './agent-policy.service';
+import {
+	findReservedToolNameCollisions,
+	findReservedVectorStoreToolNameCollisions,
+} from './tools/reserved-tool-names';
 import { AgentSkillRefsService } from './agent-skill-refs.service';
 import type { Agent, ProjectAgent } from './entities/agent.entity';
 import { ChatIntegrationRegistry } from './integrations/agent-chat-integration';
@@ -71,6 +74,23 @@ export interface ConfigReplacement {
 	previousIntegrations: NonNullable<Agent['integrations']>;
 	changedParts: AgentConfigPart[];
 	changedSettings: AgentConfigSetting[];
+}
+
+/** Returns an error when a tool or vector store tool name collides with a built-in tool or another tool. */
+function findToolNameError(config: AgentJsonConfig): string | undefined {
+	const reservedToolNameCollisions = findReservedToolNameCollisions(config);
+	if (reservedToolNameCollisions.length > 0) {
+		return `Tool name is reserved for a built-in tool: ${reservedToolNameCollisions.map(({ name }) => name).join(', ')}`;
+	}
+	const reservedVectorStoreToolNameCollisions = findReservedVectorStoreToolNameCollisions(config);
+	if (reservedVectorStoreToolNameCollisions.length > 0) {
+		return `Vector store tool name is reserved for a built-in tool: ${reservedVectorStoreToolNameCollisions.map(({ toolName }) => toolName).join(', ')}`;
+	}
+	const vectorStoreToolNameCollisions = findVectorStoreToolNameCollisions(config);
+	if (vectorStoreToolNameCollisions.length > 0) {
+		return `Vector store tool name collides with an existing tool: ${vectorStoreToolNameCollisions.join(', ')}`;
+	}
+	return undefined;
 }
 
 @Service()
@@ -226,6 +246,9 @@ export class AgentConfigPreparationService {
 			}
 			await this.validateAgentDestinations(prepared.config, projectId, user, planned);
 			await normalizeWorkflowToolRefs(this.workflowRepository, prepared.config, projectId);
+			// A legacy workflow reference gets its runtime name only now.
+			const toolNameError = findToolNameError(prepared.config);
+			if (toolNameError) throw new UserError(toolNameError);
 			await this.validateWorkflowDestinations(prepared.config, projectId, user, planned);
 		}
 		return { definition: prepared, credentialProvider };
@@ -396,6 +419,9 @@ export class AgentConfigPreparationService {
 			);
 		}
 		await normalizeWorkflowToolRefs(this.workflowRepository, validatedConfig, projectId);
+		// A legacy workflow reference gets its runtime name only now.
+		const toolNameError = findToolNameError(validatedConfig);
+		if (toolNameError) throw new UserError(`Invalid agent config: ${toolNameError}`);
 
 		return { validatedConfig, credentialProvider };
 	}
@@ -415,21 +441,8 @@ export class AgentConfigPreparationService {
 
 		const config = parsed.data;
 
-		const reservedToolCollisions = findReservedToolCatalogNameCollisions(config);
-		if (reservedToolCollisions.length > 0) {
-			return {
-				valid: false,
-				error: `Tool name is reserved for the tool catalog: ${reservedToolCollisions.map(({ name }) => name).join(', ')}`,
-			};
-		}
-
-		const toolNameCollisions = findVectorStoreToolNameCollisions(config);
-		if (toolNameCollisions.length > 0) {
-			return {
-				valid: false,
-				error: `Vector store tool name collides with an existing tool: ${toolNameCollisions.join(', ')}`,
-			};
-		}
+		const toolNameError = findToolNameError(config);
+		if (toolNameError) return { valid: false, error: toolNameError };
 
 		try {
 			validateNodeToolExpressions(config.tools);

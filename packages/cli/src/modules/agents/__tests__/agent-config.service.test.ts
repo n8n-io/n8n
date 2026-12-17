@@ -272,6 +272,25 @@ describe('AgentConfigService', () => {
 			);
 		});
 
+		it('rejects a legacy workflow ref that resolves to a reserved tool name', async () => {
+			const { configPreparation, credentialsService, workflowRepository } = makeService();
+			const definition: CompleteAgentDefinition = {
+				name: baseConfig.name,
+				config: { ...baseConfig, tools: [{ type: 'workflow', workflow: 'wf-1' }] },
+				tools: {},
+				tasks: new Map(),
+			};
+			vi.spyOn(configPreparation, 'validateDefinition').mockResolvedValue(definition);
+			mockAccessibleCredentials(credentialsService, ['model-credential']);
+			workflowRepository.findManyByAgentToolReferences.mockResolvedValue([
+				{ id: 'wf-1', name: 'read_file' },
+			] as never);
+
+			await expect(
+				configPreparation.prepareDefinition(agentId, definition, projectId, user),
+			).rejects.toThrow('Tool name is reserved for a built-in tool: read_file');
+		});
+
 		it('rejects an inaccessible explicit node credential before gateway reconciliation', async () => {
 			const { configPreparation, nodeToolAiGatewayService } = makeService();
 			const inaccessibleCredential = {
@@ -359,6 +378,43 @@ describe('AgentConfigService', () => {
 			expect(result).toEqual({
 				valid: false,
 				error: 'Node tool configs must not include inputSchema.',
+			});
+		});
+
+		it('rejects a user tool named like a built-in tool', async () => {
+			const { service } = makeService();
+
+			const result = await service.validateConfig({
+				...baseConfig,
+				tools: [{ type: 'custom', id: 'read_file' }],
+			});
+
+			expect(result).toEqual({
+				valid: false,
+				error: 'Tool name is reserved for a built-in tool: read_file',
+			});
+		});
+
+		it('rejects a vector store whose derived tool name is a built-in tool name', async () => {
+			const { service } = makeService();
+
+			const result = await service.validateConfig({
+				...baseConfig,
+				vectorStores: [
+					{
+						provider: 'qdrant',
+						name: 'text',
+						credential: 'qdrant-cred',
+						useWhen: 'Search text',
+						embedding: { model: 'openai/text-embedding-3-small', credential: 'embed-cred' },
+						collectionName: 'text',
+					},
+				],
+			});
+
+			expect(result).toEqual({
+				valid: false,
+				error: 'Vector store tool name is reserved for a built-in tool: search_text',
 			});
 		});
 
@@ -1311,6 +1367,27 @@ describe('AgentConfigService', () => {
 			expect(credentialsService.findAllCredentialIdsForProject).not.toHaveBeenCalled();
 			const saved = agentRepository.saveDraftFenced.mock.calls.at(-1)?.[0] as ProjectAgent;
 			expect((saved.schema as AgentJsonConfig).credential).toBe('user-cred');
+		});
+
+		it('rejects a legacy workflow ref that resolves to a reserved tool name', async () => {
+			const { service, agentRepository, workflowRepository } = makeService();
+			agentRepository.findByIdAndProjectId.mockResolvedValue(makeAgent());
+			workflowRepository.findManyByAgentToolReferences.mockResolvedValue([
+				{ id: 'wf-1', name: 'read_file' },
+			] as never);
+
+			await expect(
+				service.updateConfig(
+					agentId,
+					projectId,
+					{ ...baseConfig, tools: [{ type: 'workflow', workflow: 'wf-1' }] },
+					user,
+					byUser,
+				),
+			).rejects.toThrow(
+				'Invalid agent config: Tool name is reserved for a built-in tool: read_file',
+			);
+			expect(agentRepository.saveDraftFenced).not.toHaveBeenCalled();
 		});
 
 		it('normalizes active legacy workflow refs and handles reactivation', async () => {
