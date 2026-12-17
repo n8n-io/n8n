@@ -144,7 +144,10 @@ function makeController() {
 			messageQueue,
 			previewStreams,
 			agentChatAttachmentService,
-			mock<AgentTurnPlacement>({ mayOpenStream: () => true }),
+			mock<AgentTurnPlacement>({
+				enterIntake: async () => () => {},
+				openStream: () => () => {},
+			}),
 		),
 		plans,
 		goalBasedTelemetry,
@@ -156,8 +159,9 @@ function makeController() {
 			agentExecutionOrchestratorService,
 			new AgentRemoteTurnService(
 				mockLogger(),
+				agentsConfig,
 				testCluster(),
-				mock<AgentTurnPlacement>({ dispatchEnabled: false }),
+				mock<AgentTurnPlacement>({ dispatchEnabled: false, mayRunHere: () => true }),
 				mock<AgentTurnQueue>(),
 				mock<AgentTurnRequestRepository>(),
 				previewStreams,
