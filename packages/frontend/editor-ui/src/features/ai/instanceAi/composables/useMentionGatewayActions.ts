@@ -19,14 +19,18 @@ export function useMentionGatewayActions(options: {
 	const adoptionNudgesStore = useGatewayCreditsAdoptionNudgesStore();
 	const { actions, load } = useGatewayActionChips();
 
-	watch(
+	const eligible = computed(
 		() =>
 			adoptionNudgesStore.isInExperiment &&
 			toValue(options.menuOpen) &&
 			settingsStore.isAiGatewayEnabled,
+	);
+
+	watch(
+		eligible,
 		(open) => {
 			if (!open) return;
-			void load();
+			if (adoptionNudgesStore.shouldShowNudges) void load();
 			void aiGatewayStore.fetchWallet();
 		},
 		{ immediate: true },
@@ -39,12 +43,9 @@ export function useMentionGatewayActions(options: {
 		return actions.value.filter((action) => !attached.has(action.slug));
 	});
 
-	// Counts the control group too, which opens the menu and sees no actions.
+	// The control group has no action catalog. Apply the same balance check to both groups.
 	watch(
-		() =>
-			adoptionNudgesStore.isInExperiment &&
-			toValue(options.menuOpen) &&
-			applicableActions.value.length > 0,
+		() => eligible.value && (aiGatewayStore.balance ?? 0) > 0,
 		(applies) => {
 			if (applies) adoptionNudgesStore.trackExposure('assistant_mention_picker');
 		},
