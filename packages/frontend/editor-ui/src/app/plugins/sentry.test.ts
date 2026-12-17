@@ -243,8 +243,9 @@ describe('shouldReportError', () => {
 		],
 		['AxiosError', new AxiosError('Network Error')],
 		['ResizeObserver error', new Error('ResizeObserver loop limit exceeded')],
-	])('returns false for %s', (_, error) => {
+	])('filters %s before capture and before send', (_, error) => {
 		expect(shouldReportError(error)).toBe(false);
+		expect(beforeSend(createErrorEvent(), { originalException: error })).toBeNull();
 	});
 
 	it.each([
@@ -601,26 +602,6 @@ describe('beforeSend', () => {
 		},
 	);
 
-	it('should return null for ResponseError with httpStatusCode === NO_NETWORK_ERROR_CODE', () => {
-		const event = createErrorEvent();
-		const hint = {
-			originalException: new ResponseError('Network unavailable', {
-				httpStatusCode: NO_NETWORK_ERROR_CODE,
-			}),
-		};
-		expect(beforeSend(event, hint)).toBeNull();
-	});
-
-	it('should return null for ResponseError with errorCode === NO_NETWORK_ERROR_CODE', () => {
-		const event = createErrorEvent();
-		const hint = {
-			originalException: new ResponseError('Offline', {
-				errorCode: NO_NETWORK_ERROR_CODE,
-			}),
-		};
-		expect(beforeSend(event, hint)).toBeNull();
-	});
-
 	it.each([500, 502, 503])(
 		'should report genuine ResponseError with 5xx httpStatusCode (%i)',
 		(httpStatusCode) => {
@@ -680,18 +661,6 @@ describe('beforeSend', () => {
 		expect(beforeSend(event, { originalException: error })).toEqual(event);
 	});
 
-	it('should return null when originalException matches ignoredErrors by instance only', () => {
-		const event = createErrorEvent();
-		const hint = { originalException: new AxiosError('Request failed with status code 500') };
-		expect(beforeSend(event, hint)).toBeNull();
-	});
-
-	it('should return null when originalException matches ignoredErrors by instance and message regex (ResizeObserver)', () => {
-		const event = createErrorEvent();
-		const hint = { originalException: new Error('ResizeObserver loop limit exceeded') };
-		expect(beforeSend(event, hint)).toBeNull();
-	});
-
 	it.each([
 		'Failed to fetch dynamically imported module: https://example.com/assets/RunDataSearch-abc.js',
 		'error loading dynamically imported module: https://example.com/assets/RunDataSearch-abc.js',
@@ -710,11 +679,13 @@ describe('beforeSend', () => {
 		expect(beforeSend(event, hint)).toEqual(event);
 	});
 
-	it('should scrub PII and secrets from request URL, headers, breadcrumbs, extra, and exception messages', () => {
+	it('keeps only the redacted URL and method on requests and scrubs other event fields', () => {
 		const event = createErrorEvent({
 			request: {
 				url: 'https://app.n8n.cloud/workflow/123?token=secret-token&email=jane@example.com#hash',
+				method: 'GET',
 				headers: {
+					Referer: 'https://example.com/rest?tags[]=prod&search=private',
 					Authorization: 'Bearer eyJhbGciOiJIUzI1NiJ9.payload.sig',
 					'X-Csrf-Token': 'csrf-value',
 					'X-Custom': 'contact jane@example.com',
@@ -755,12 +726,7 @@ describe('beforeSend', () => {
 		expect(result).toEqual({
 			request: {
 				url: 'https://app.n8n.cloud/workflow/123?token=REDACTED&email=REDACTED',
-				headers: {
-					Authorization: '[REDACTED]',
-					'X-Csrf-Token': '[REDACTED]',
-					'X-Custom': 'contact [REDACTED]',
-					'Content-Type': 'application/json',
-				},
+				method: 'GET',
 			},
 			breadcrumbs: [
 				{
@@ -806,14 +772,6 @@ describe('beforeSend', () => {
 			},
 			exception: { values: [{ type: 'Error' }] },
 		});
-		expect(urlOnlyResult?.request).not.toHaveProperty('data');
-
-		const headersOnlyEvent = createErrorEvent({
-			request: { headers: { Authorization: 'Bearer secret' } },
-		});
-		expect(beforeSend(headersOnlyEvent, { originalException: new Error('boom') })).toEqual({
-			request: { headers: { Authorization: '[REDACTED]' } },
-		});
 	});
 
 	it('should scrub PII and secrets from event.tags while preserving non-string primitives', () => {
@@ -838,85 +796,21 @@ describe('beforeSend', () => {
 		});
 	});
 
-	it('should scrub request data, strip request cookies, and redact query_string variants', () => {
-		const objectBodyEvent = createErrorEvent({
+	it.each([
+		{ query_string: '?code=private' },
+		{ query_string: [['code', 'private']] satisfies Array<[string, string]> },
+		{ query_string: { code: 'private' } },
+	])('omits request bodies, cookies and separate query data: $query_string', (query) => {
+		const event = createErrorEvent({
 			request: {
-				url: 'https://app.n8n.cloud/rest/workflows',
-				query_string: 'token=secret-token&email=jane@example.com',
-				cookies: { 'n8n-auth': 'jwt-cookie-value' },
-				data: {
-					password: 'my-password',
-					owner: 'jane@example.com',
-					safeFlag: true,
-				},
+				url: '/rest/workflows',
+				data: { name: 'private' },
+				cookies: { 'n8n-auth': 'private' },
+				...query,
 			},
 		});
 
-		const objectBodyResult = beforeSend(objectBodyEvent, {
-			originalException: new Error('boom'),
-		});
-
-		expect(objectBodyResult?.request).toEqual({
-			url: 'https://app.n8n.cloud/rest/workflows',
-			query_string: 'token=REDACTED&email=REDACTED',
-			data: {
-				password: '[REDACTED]',
-				owner: '[REDACTED]',
-				safeFlag: true,
-			},
-		});
-		expect(objectBodyResult?.request).not.toHaveProperty('cookies');
-
-		const leadingQuestionMarkEvent = createErrorEvent({
-			request: {
-				query_string: '?code=oauth-secret&state=opaque',
-				data: 'Bearer sk-ant-api03-aaaaaaaaaaaaaaaa for jane@example.com',
-			},
-		});
-		expect(
-			beforeSend(leadingQuestionMarkEvent, { originalException: new Error('boom') })?.request,
-		).toEqual({
-			query_string: '?code=REDACTED&state=REDACTED',
-			data: '[REDACTED] for [REDACTED]',
-		});
-
-		const emptyQueryEvent = createErrorEvent({
-			request: { query_string: '' },
-		});
-		expect(beforeSend(emptyQueryEvent, { originalException: new Error('boom') })?.request).toEqual({
-			query_string: '',
-		});
-
-		const tupleQueryEvent = createErrorEvent({
-			request: {
-				query_string: [
-					['token', 'secret-token'],
-					['email', 'jane@example.com'],
-				],
-			},
-		});
-		expect(beforeSend(tupleQueryEvent, { originalException: new Error('boom') })?.request).toEqual({
-			query_string: [
-				['token', '[REDACTED]'],
-				['email', '[REDACTED]'],
-			],
-		});
-
-		const recordQueryEvent = createErrorEvent({
-			request: {
-				query_string: {
-					token: 'secret-token',
-					email: 'jane@example.com',
-				},
-			},
-		});
-		expect(beforeSend(recordQueryEvent, { originalException: new Error('boom') })?.request).toEqual(
-			{
-				query_string: {
-					token: '[REDACTED]',
-					email: '[REDACTED]',
-				},
-			},
-		);
+		const result = beforeSend(event, { originalException: new Error('boom') });
+		expect(result?.request).toEqual({ url: '/rest/workflows' });
 	});
 });
