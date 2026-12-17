@@ -11,7 +11,7 @@ import ParameterOverrideSelectableList from './ParameterInputOverrides/Parameter
 import { useI18n } from '@n8n/i18n';
 import { useToast } from '@n8n/composables/useToast';
 import { injectNDVStore } from '@/features/ndv/shared/ndv.store';
-import { getMappedResult, getMultipleDataPathPrefix } from '@/app/utils/mappingUtils';
+import { getFixedMappingPrefix, getMappedResult } from '@/app/utils/mappingUtils';
 import {
 	hasExpressionMapping,
 	hasOnlyListMode,
@@ -364,7 +364,8 @@ function measurePrefix(field: HTMLInputElement | HTMLTextAreaElement, prefix: st
 }
 
 function getStickyOffset(target: HTMLElement): XYPosition {
-	if (props.parameter.requiresDataPath !== 'multiple' || typeof props.value !== 'string') {
+	const prefix = getFixedMappingPrefix(props.parameter, props.value);
+	if (!prefix && props.parameter.requiresDataPath !== 'multiple') {
 		return [PREVIEW_INSET, PREVIEW_INSET];
 	}
 
@@ -375,17 +376,25 @@ function getStickyOffset(target: HTMLElement): XYPosition {
 	const rect = field.getBoundingClientRect();
 	const left = rect.left - targetRect.left;
 	const top = rect.top - targetRect.top;
-	const prefix = getMultipleDataPathPrefix(props.value);
 	if (!prefix) return [left + PREVIEW_INSET, top + PREVIEW_INSET];
+
+	// Reveal the line where the drop appends the field before positioning the preview.
+	if (field instanceof HTMLTextAreaElement) {
+		field.scrollTop = field.scrollHeight - field.clientHeight;
+	}
 
 	// A table header can be much wider than its preview pill.
 	const preview = document
 		.querySelector('[data-drag-preview="mapping"] > *')
 		?.getBoundingClientRect();
-	const [x, y] = measurePrefix(field, prefix);
+	// Never copy a masked value into the measurement element.
+	const visiblePrefix = props.parameter.typeOptions?.password
+		? prefix.replace(/[^\n]/gu, '•')
+		: prefix;
+	const [x, y] = measurePrefix(field, visiblePrefix);
 	const maxX = rect.width - (preview?.width ?? 0) - PREVIEW_INSET;
 	const maxY = rect.height - (preview?.height ?? 0) - PREVIEW_INSET;
-	// The mirror includes padding, which Chromium also counts in clientLeft for inputs.
+	// The marker offsets already include the field's padding.
 	return [
 		left + Math.max(PREVIEW_INSET, Math.min(x - field.scrollLeft, maxX)),
 		top + Math.max(PREVIEW_INSET, Math.min(y - field.scrollTop, maxY)),

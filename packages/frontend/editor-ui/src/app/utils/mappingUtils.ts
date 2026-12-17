@@ -93,9 +93,18 @@ export function propertyNameFromExpression(expression: string, forceBracketAcces
 	return propPath;
 }
 
-export function getMultipleDataPathPrefix(value: NodeParameterValueType): string {
-	if (typeof value === 'string' && (value.trim() === '=' || value.trim() === '')) return '';
-	return `${value}, `;
+export function getFixedMappingPrefix(
+	parameter: INodeProperties,
+	value: NodeParameterValueType,
+): string {
+	if (parameter.requiresDataPath === 'single') return '';
+	if (parameter.requiresDataPath === 'multiple') {
+		if (typeof value === 'string' && (value.trim() === '=' || value.trim() === '')) return '';
+		return `${value}, `;
+	}
+
+	if (!value || value === '=' || typeof value === 'object') return '';
+	return ['string', 'json'].includes(parameter.type) ? `${value} ` : '';
 }
 
 export function getMappedResult(
@@ -109,19 +118,16 @@ export function getMappedResult(
 			: prevParamValue;
 
 	if (parameter.requiresDataPath) {
-		if (parameter.requiresDataPath === 'multiple') {
-			const propertyName = propertyNameFromExpression(newParamValue, true);
-			return getMultipleDataPathPrefix(prevValue) + propertyName;
-		}
-
-		return propertyNameFromExpression(newParamValue);
-	} else if (typeof prevValue === 'string' && isExpression(prevValue) && prevValue.length > 1) {
-		return `${prevValue} ${newParamValue}`;
-	} else if (prevValue && ['string', 'json'].includes(parameter.type)) {
-		return prevValue === '=' || typeof prevValue === 'object'
-			? `=${newParamValue}`
-			: `=${prevValue} ${newParamValue}`;
+		const propertyName = propertyNameFromExpression(
+			newParamValue,
+			parameter.requiresDataPath === 'multiple',
+		);
+		return getFixedMappingPrefix(parameter, prevValue) + propertyName;
 	}
 
-	return `=${newParamValue}`;
+	if (isExpression(prevValue) && prevValue.length > 1) {
+		return `${prevValue} ${newParamValue}`;
+	}
+
+	return `=${getFixedMappingPrefix(parameter, prevValue)}${newParamValue}`;
 }

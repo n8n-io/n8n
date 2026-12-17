@@ -300,7 +300,7 @@ describe('ParameterInputFull.vue', () => {
 		expect(emitted().hover).toEqual([[true], [false]]);
 	});
 
-	describe('drag ghost position on a fixed multiple-fields input', () => {
+	describe('drag ghost position on a fixed input', () => {
 		const targetRect = new DOMRect(85, 190, 360, 150);
 		const inputRect = { left: 100, top: 200, width: 300, height: 30 };
 		const ghostWidth = 40;
@@ -360,14 +360,14 @@ describe('ParameterInputFull.vue', () => {
 				markerX = 90,
 				markerY = 0,
 				scrollLeft = 0,
-				scrollTop = 0,
+				scrollHeight = rect.height,
 			}: {
 				parameter?: typeof fieldsParameter;
 				rect?: typeof inputRect;
 				markerX?: number;
 				markerY?: number;
 				scrollLeft?: number;
-				scrollTop?: number;
+				scrollHeight?: number;
 			} = {},
 		) => {
 			startMappingDrag();
@@ -377,7 +377,9 @@ describe('ParameterInputFull.vue', () => {
 
 			const field = getByRole('textbox');
 			Object.assign(field.style, fieldStyle);
-			Object.assign(field, { scrollLeft, scrollTop });
+			field.scrollLeft = scrollLeft;
+			vi.spyOn(field, 'clientHeight', 'get').mockReturnValue(rect.height);
+			vi.spyOn(field, 'scrollHeight', 'get').mockReturnValue(scrollHeight);
 			vi.spyOn(field, 'getBoundingClientRect').mockReturnValue(
 				new DOMRect(rect.left, rect.top, rect.width, rect.height),
 			);
@@ -422,19 +424,37 @@ describe('ParameterInputFull.vue', () => {
 			expect(stickyPosition).toEqual([inputRect.left + 90, inputRect.top + 3]);
 		});
 
+		it('snaps after a fixed string and the space before the mapped expression', async () => {
+			const stickyPosition = await hoverDropTarget('Hello', {
+				parameter: createTestNodeProperties({ name: 'value', type: 'string' }),
+				markerX: 50,
+			});
+
+			expect(stickyPosition).toEqual([inputRect.left + 50, inputRect.top + 3]);
+			expect(mirror.textContent).toBe('Hello ');
+		});
+
+		it('measures a masked textarea without copying its value into the mirror', async () => {
+			await hoverDropTarget('abc\ndef', {
+				parameter: createTestNodeProperties({ type: 'string', typeOptions: { password: true } }),
+			});
+
+			expect(mirror.textContent).toBe('•••\n••••');
+		});
+
 		it('accounts for horizontal scroll', async () => {
 			const stickyPosition = await hoverDropTarget('name, email', { markerX: 310, scrollLeft: 65 });
 
 			expect(stickyPosition).toEqual([inputRect.left + 245, inputRect.top + 3]);
 		});
 
-		it('snaps the ghost after the last line of a multiline value', async () => {
-			const textareaRect = { ...inputRect, height: 100 };
+		it('scrolls to the last line before positioning the ghost', async () => {
+			const textareaRect = { ...inputRect, height: 68 };
 			const stickyPosition = await hoverDropTarget('name,\nemail', {
 				rect: textareaRect,
 				markerX: 55,
 				markerY: 58,
-				scrollTop: 18,
+				scrollHeight: 86,
 			});
 
 			expect(mirror.textContent).toBe('name,\nemail, ');

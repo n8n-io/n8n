@@ -147,13 +147,33 @@ test.describe(
 			await n8n.ndv.selectInputNode('Set');
 		});
 
-		for (const { description, fields, minRowsAbove } of [
-			{ description: 'existing fields', fields: 'firstName, email', minRowsAbove: 0 },
-			// The first line wraps, so the last field is at least two rows down.
+		test('previews a mapping after fixed text in a Set assignment', async ({ n8n }) => {
+			await n8n.start.fromImportedWorkflow('schedule-trigger-with-set-nodes.json');
+			await n8n.canvas.openNode('Set');
+			await n8n.ndv.inputPanel.switchDisplayMode('table');
+			const field = n8n.ndv.getParameterInputTextbox('value');
+			await field.fill('Hello');
+			await field.blur();
+			await expect(field).toHaveValue('Hello');
+			const expected = await n8n.interactions.getMappingTextEnd(field, 'Hello ');
+
+			await n8n.ndv.inputPanel.getTableHeader(0).hover();
+			await n8n.page.mouse.down();
+			await field.hover();
+			const preview = n8n.interactions.getMappingPreview();
+			await expect(preview).toHaveText('input');
+			await expect
+				.poll(async () => Math.abs((await preview.boundingBox())!.x - expected.x))
+				.toBeLessThan(2);
+			await n8n.page.mouse.up();
+			await expect(n8n.ndv.getInlineExpressionEditorInput()).toHaveText('Hello {{ $json.input }}');
+		});
+
+		for (const { description, fields } of [
+			{ description: 'existing fields', fields: 'firstName, email' },
 			{
 				description: 'soft-wrapped fields',
-				fields: `${'longName, '.repeat(12)}\nemail`,
-				minRowsAbove: 2,
+				fields: `${'longName, '.repeat(6)}region, city,\nemail`,
 			},
 		]) {
 			test(`previews a wide table header after ${description} before appending it`, async ({
@@ -195,25 +215,10 @@ test.describe(
 				const field = n8n.ndv.getParameterInputTextbox('fieldsToInclude');
 				await expect(header).toHaveText('department');
 				await expect(field).toHaveValue(fields);
-				const { expectedX, top, bottom, lineHeight } = await field.evaluate(
-					async (input: HTMLInputElement | HTMLTextAreaElement) => {
-						await document.fonts.ready;
-						const style = getComputedStyle(input);
-						const context = document.createElement('canvas').getContext('2d')!;
-						context.font = style.font;
-						const rect = input.getBoundingClientRect();
-						const lastLine = input.value.split('\n').at(-1);
-						return {
-							expectedX:
-								rect.left +
-								parseFloat(style.paddingLeft) +
-								context.measureText(`${lastLine}, `).width,
-							top: rect.top,
-							bottom: rect.bottom,
-							lineHeight: parseFloat(style.lineHeight) || 0,
-						};
-					},
-				);
+				const lastLine = fields.split('\n').at(-1);
+				const expected = await n8n.interactions.getMappingTextEnd(field, `${lastLine}, `);
+				await expect(field).toHaveJSProperty('scrollTop', 0);
+				expect(expected.overflow > 0).toBe(fields.includes('\n'));
 
 				await header.hover();
 				await n8n.page.mouse.down();
@@ -221,13 +226,15 @@ test.describe(
 				const preview = n8n.interactions.getMappingPreview();
 				await expect(preview).toHaveText('department');
 				await expect
-					.poll(async () => Math.abs((await preview.boundingBox())!.x - expectedX))
+					.poll(async () => Math.abs((await preview.boundingBox())!.x - expected.x))
 					.toBeLessThan(2);
 				const { y, height } = (await preview.boundingBox())!;
-				// The last line can be below the visible part of the textarea.
-				const maxY = bottom - height - 3;
-				expect(y).toBeGreaterThanOrEqual(Math.min(top + lineHeight * minRowsAbove, maxY));
-				expect(y).toBeLessThanOrEqual(maxY);
+				const box = (await field.boundingBox())!;
+				expect(y).toBeGreaterThanOrEqual(box.y);
+				expect(y + height).toBeLessThanOrEqual(box.y + box.height);
+				// The pill must sit beside email, not over city on the preceding line.
+				await expect(field).toHaveJSProperty('scrollTop', expected.overflow);
+				expect(Math.abs(y + height / 2 - expected.lineCenter)).toBeLessThan(4);
 				await n8n.page.mouse.up();
 				await expect(field).toHaveValue(`${fields}, department`);
 			});
