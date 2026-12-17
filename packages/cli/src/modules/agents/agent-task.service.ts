@@ -560,6 +560,17 @@ export class AgentTaskService {
 			holderId: request.holderId,
 			heldUntil: new Date(request.heldUntil),
 		};
+		// The run may have waited for room longer than the lock lasts, and a later
+		// tick may have taken the lock since. Renew it first, and run only while
+		// it is still ours. The renewal only matches this holder, so it fails
+		// once another run holds the lock.
+		if (!(await this.taskRunLockRepository.renew(lock, TASK_RUN_LOCK_TTL_MS))) {
+			this.logger.warn('[AgentTaskService] Skipping a task run whose lock another run took', {
+				taskId: lock.taskId,
+				agentId: lock.agentId,
+			});
+			return;
+		}
 		// The agent can change between the lock and the claim. Read it again.
 		const agent = await this.agentRepository.findOne({ where: { id: request.agentId } });
 		const snapshot = agent?.activeVersionId

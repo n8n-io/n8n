@@ -1,6 +1,6 @@
 import { BaseRepository, TransactionRunner } from '@n8n/db';
 import { Service } from '@n8n/di';
-import { DataSource, IsNull, LessThan } from '@n8n/typeorm';
+import { DataSource, IsNull, LessThan, Not } from '@n8n/typeorm';
 
 import { AgentTurnRequest } from '../entities/agent-turn-request.entity';
 import type { AgentTurnRequestPayload } from '../queue/agent-turn-request.types';
@@ -43,9 +43,20 @@ export class AgentTurnRequestRepository {
 		await this.table.delete({ id });
 	}
 
-	/** Remove requests that no process finished, for example after a crash. */
-	async removeOlderThan(cutoff: Date): Promise<number> {
-		const result = await this.table.delete({ createdAt: LessThan(cutoff) });
-		return result.affected ?? 0;
+	/**
+	 * Remove requests that no process finished, for example after a crash.
+	 * Pending rows get their own, longer cutoff: a turn that waits for a worker
+	 * keeps its row while all agent workers are held or down.
+	 */
+	async removeOlderThan(cutoffs: { claimed: Date; pending: Date }): Promise<number> {
+		const claimed = await this.table.delete({
+			claimedBy: Not(IsNull()),
+			createdAt: LessThan(cutoffs.claimed),
+		});
+		const pending = await this.table.delete({
+			claimedBy: IsNull(),
+			createdAt: LessThan(cutoffs.pending),
+		});
+		return (claimed.affected ?? 0) + (pending.affected ?? 0);
 	}
 }

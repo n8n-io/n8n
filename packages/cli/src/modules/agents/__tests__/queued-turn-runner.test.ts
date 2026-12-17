@@ -217,9 +217,113 @@ describe('QueuedTurnRunner', () => {
 		expect(listening()).toEqual([]);
 	});
 
-	it('removes stale rows', () => {
+	it('removes stale rows, and keeps pending rows longer than claimed ones', () => {
 		const { queued, requests } = setup();
 		queued.removeStaleRequests();
-		expect(requests.removeOlderThan).toHaveBeenCalledWith(expect.any(Date));
+		const [cutoffs] = requests.removeOlderThan.mock.calls[0];
+		expect(cutoffs.pending.getTime()).toBeLessThan(cutoffs.claimed.getTime());
+	});
+
+	it('sends the job of a turn that must run again when no worker claims it, and stops waiting', async () => {
+		useFakeTimers();
+		// The first job is lost, for example with a worker that crashed.
+		const turnQueue = mock<AgentTurnQueue>({ enqueueRequest: vi.fn(async () => {}) });
+		const { queued, rows, listening } = setup({ turnQueue });
+
+		let done = false;
+		const started = queued
+			.start({ turnId: 'turn-1', payload: { kind: 'wake' } as never, mustRun: true })
+			.then(() => {
+				done = true;
+			});
+		await vi.advanceTimersByTimeAsync(QueuedTurnRunner.MUST_RUN_RECHECK_MS - 1);
+		expect(done).toBe(false);
+		await vi.advanceTimersByTimeAsync(1);
+		await started;
+
+		expect(turnQueue.enqueueRequest).toHaveBeenCalledTimes(2);
+		expect(turnQueue.enqueueRequest).toHaveBeenLastCalledWith('turn-1', 1, { again: true });
+		// The row keeps the turn for the job that was sent again.
+		expect(rows.get('turn-1')?.claimedBy).toBeNull();
+		expect(listening()).toEqual([]);
+	});
+
+	it('does not send the job again when a worker claimed the turn', async () => {
+		useFakeTimers();
+		const turnQueue = mock<AgentTurnQueue>({ enqueueRequest: vi.fn(async () => {}) });
+		const { queued, requests } = setup({ turnQueue });
+
+		const started = queued.start({
+			turnId: 'turn-1',
+			payload: { kind: 'wake' } as never,
+			mustRun: true,
+		});
+		await vi.advanceTimersByTimeAsync(0);
+		// A worker claimed the row, but its `claimed` message is late.
+		await requests.claim('turn-1', 'worker-1');
+		await vi.advanceTimersByTimeAsync(QueuedTurnRunner.MUST_RUN_RECHECK_MS);
+		await started;
+
+		expect(turnQueue.enqueueRequest).toHaveBeenCalledOnce();
+	});
+
+	it('sends a cancel to the worker when the caller leaves while a worker claims the turn', async () => {
+		const worker: { fake?: ReturnType<typeof setup> } = {};
+		// A worker claims the row, but its `claimed` message has not come yet.
+		const turnQueue = mock<AgentTurnQueue>({
+			enqueueRequest: async (turnId) => {
+				await worker.fake?.requests.claim(turnId, 'worker-1');
+			},
+		});
+		const fake = setup({ turnQueue });
+		worker.fake = fake;
+		const cancel = vi.spyOn(fake.channel, 'cancel');
+
+		const started = fake.queued.start({ turnId: 'turn-1', payload: webhook });
+		await vi.waitFor(() => expect(fake.rows.get('turn-1')?.claimedBy).toBe('worker-1'));
+		await fake.queued.cancel('turn-1');
+		await started;
+
+		expect(cancel).toHaveBeenCalledWith('turn-1');
+	});
+
+	it('does not start a turn on the worker when its cancel comes during the claim', async () => {
+		const turnQueue = mock<AgentTurnQueue>({ enqueueRequest: async () => {} });
+		const { queued, handlers, requests, channel } = setup({ turnQueue });
+		await queued.startWorker();
+		const run = vi.fn(async () => ({}));
+		handlers.handle('webhook-respond', { mode: 'result', run });
+		await requests.createPending('turn-1', webhook);
+
+		// The cancel comes while the claim reads the database.
+		const claim = requests.claim.getMockImplementation()!;
+		requests.claim.mockImplementationOnce(async (id, instanceKey) => {
+			await channel.cancel(id);
+			return await claim(id, instanceKey);
+		});
+		await queued.runJob('turn-1');
+
+		expect(run).not.toHaveBeenCalled();
+	});
+
+	it('lets a scheduled task wait for a worker as long as a background turn waits for room', async () => {
+		useFakeTimers();
+		const turnQueue = mock<AgentTurnQueue>({ enqueueRequest: async () => {} });
+		const { queued } = setup({ turnQueue });
+
+		let outcome: unknown;
+		const started = queued
+			.start({ turnId: 'turn-1', payload: { kind: 'task-run' } as never })
+			.catch((error: unknown) => {
+				outcome = error;
+			});
+		await vi.advanceTimersByTimeAsync(AgentTurnGate.MAX_WAIT_MS);
+		expect(outcome).toBeUndefined();
+
+		await vi.advanceTimersByTimeAsync(
+			AgentTurnGate.BACKGROUND_MAX_WAIT_MS - AgentTurnGate.MAX_WAIT_MS,
+		);
+		await started;
+		expect(outcome).toMatchObject({ reason: 'wait-too-long' });
 	});
 });

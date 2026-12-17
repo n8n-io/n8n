@@ -1125,6 +1125,22 @@ describe('AgentTaskService', () => {
 			}
 		});
 
+		it('does not run when another run took the lock while this one waited for room', async () => {
+			arrangePublishedTask();
+			(agentExecutionOrchestratorService.executeForTaskPublished as Mock).mockReturnValue(
+				emptyStream(),
+			);
+			// The lock expired during the wait, and a later tick holds it now.
+			taskRunLockRepository.renew.mockResolvedValue(false);
+
+			await expect(service.startScheduledRun(AGENT_ID, 'task-1')).resolves.toBe('started');
+			await flushAsyncWork();
+
+			expect(agentExecutionOrchestratorService.executeForTaskPublished).not.toHaveBeenCalled();
+			// The lock belongs to the other run now.
+			expect(taskRunLockRepository.release).not.toHaveBeenCalled();
+		});
+
 		it('propagates a lock-acquisition error without starting a run', async () => {
 			arrangePublishedTask();
 			taskRunLockRepository.acquire.mockRejectedValue(new Error('db down'));

@@ -12,6 +12,7 @@ import { AgentTurnGate, requestTurnClass, TURN_PRIORITY } from './agent-turn-gat
 import { AgentTurnHandlers } from './agent-turn-handlers.service';
 import { AgentTurnPlacement } from './agent-turn-placement.service';
 import { AgentTurnQueue } from './agent-turn-queue.service';
+import type { AgentTurnRequestPayload } from './agent-turn-request.types';
 import {
 	type AgentTurnEnd,
 	type AgentTurnEntry,
@@ -55,8 +56,10 @@ interface WatchedTurn {
  *
  * On the main, `start` stores the input of the turn in an `agent_turn_request`
  * row and sends a request job. It resolves when a worker claims the row. When
- * no worker claims the row within `AgentTurnGate.MAX_WAIT_MS`, the main claims
- * it, so that no worker runs it, and `start` rejects the turn.
+ * no worker claims the row within the wait of its class, see
+ * `AgentTurnGate.maxWaitMs`, the main claims it, so that no worker runs it, and
+ * `start` rejects the turn. A turn that must run is never rejected: after
+ * `MUST_RUN_RECHECK_MS` the main sends its job again and stops waiting.
  *
  * The worker sends the entries of the turn on a Redis channel of the turn,
  * with a heartbeat while the turn runs. A claimed turn that sends nothing for
@@ -76,8 +79,21 @@ export class QueuedTurnRunner implements AgentTurnRunner {
 	/** How long a worker collects entries before it sends them in one message. */
 	static readonly BATCH_WINDOW_MS = 50;
 
-	/** Rows older than this are left over from a crash. */
+	/**
+	 * When no worker claimed a turn that must run within this time, the main
+	 * sends its job again and stops waiting. The row keeps the turn.
+	 */
+	static readonly MUST_RUN_RECHECK_MS = 5 * 60_000;
+
+	/** Claimed rows older than this are left over from a crash. */
 	static readonly STALE_REQUEST_MS = 60 * 60 * 1_000;
+
+	/**
+	 * Pending rows older than this are left over from a main that crashed while
+	 * it waited. Longer than `STALE_REQUEST_MS`, so that a turn that waits while
+	 * all agent workers are held or down keeps its row.
+	 */
+	static readonly STALE_PENDING_REQUEST_MS = 24 * 60 * 60 * 1_000;
 
 	/** Turns that this main waits for, by turn ID. */
 	private readonly watched = new Map<string, WatchedTurn>();
@@ -132,25 +148,29 @@ export class QueuedTurnRunner implements AgentTurnRunner {
 		// The caller sees the rejection through `start`.
 		claimed.catch(() => {});
 
+		const turnClass = requestTurnClass(payload.kind);
+		const priority = TURN_PRIORITY[turnClass];
 		let maxWaitTimer: NodeJS.Timeout | undefined;
 		try {
 			try {
 				await this.requests.createPending(turnId, payload);
-				await this.turnQueue.enqueueRequest(turnId, TURN_PRIORITY[requestTurnClass(payload.kind)]);
+				await this.turnQueue.enqueueRequest(turnId, priority);
 			} catch (error) {
 				this.logger.warn('Failed to send an agent turn to a worker', { turnId, error });
 				await this.removeQuietly(turnId);
 				throw new AgentTurnNotAdmittedError('queue-full', await this.placement.retryAfterSeconds());
 			}
 
-			if (!mustRun) {
-				maxWaitTimer = setTimeout(() => {
-					this.giveUp(turnId, 'wait-too-long').catch((error: unknown) => {
-						this.logger.warn('Failed to stop the wait for an agent worker', { turnId, error });
-					});
-				}, AgentTurnGate.MAX_WAIT_MS);
-				maxWaitTimer.unref();
-			}
+			maxWaitTimer = mustRun
+				? setTimeout(() => {
+						void this.sendAgain(turnId, priority).finally(() => turn.waiting?.claimed());
+					}, QueuedTurnRunner.MUST_RUN_RECHECK_MS)
+				: setTimeout(() => {
+						this.giveUp(turnId, 'wait-too-long').catch((error: unknown) => {
+							this.logger.warn('Failed to stop the wait for an agent worker', { turnId, error });
+						});
+					}, AgentTurnGate.maxWaitMs(turnClass));
+			maxWaitTimer.unref();
 			await claimed;
 		} finally {
 			clearTimeout(maxWaitTimer);
@@ -165,11 +185,7 @@ export class QueuedTurnRunner implements AgentTurnRunner {
 			await this.giveUp(turnId, 'left');
 			return;
 		}
-		try {
-			await this.channel.cancel(turnId);
-		} catch (error) {
-			this.logger.warn('Failed to send the cancel of an agent turn', { turnId, error });
-		}
+		await this.sendCancel(turnId);
 	}
 
 	/**
@@ -191,7 +207,32 @@ export class QueuedTurnRunner implements AgentTurnRunner {
 			return;
 		}
 		this.onClaimed(turn, turnId);
-		if (reason === 'left') await this.cancel(turnId);
+		// Not through `cancel`: `start` has not cleared `waiting` yet, so `cancel`
+		// would come back here, and no cancel would reach the worker.
+		if (reason === 'left') await this.sendCancel(turnId);
+	}
+
+	private async sendCancel(turnId: string): Promise<void> {
+		try {
+			await this.channel.cancel(turnId);
+		} catch (error) {
+			this.logger.warn('Failed to send the cancel of an agent turn', { turnId, error });
+		}
+	}
+
+	/**
+	 * Send the job of a must-run turn again while no worker has claimed it. Its
+	 * first job may be lost, for example with a worker that crashed. The row
+	 * still holds the turn, and the claim keeps it from running twice.
+	 */
+	private async sendAgain(turnId: string, priority: number): Promise<void> {
+		try {
+			if (!(await this.requests.isPending(turnId))) return;
+			this.logger.warn('No agent worker took a turn that must run, sending it again', { turnId });
+			await this.turnQueue.enqueueRequest(turnId, priority, { again: true });
+		} catch (error) {
+			this.logger.warn('Failed to send an agent turn to a worker again', { turnId, error });
+		}
 	}
 
 	/** Read the channel of a turn once, however many callers follow it. */
@@ -298,8 +339,12 @@ export class QueuedTurnRunner implements AgentTurnRunner {
 	 * them. The leader runs this on a timer, see `AgentQueueLifecycle`.
 	 */
 	removeStaleRequests(): void {
-		const cutoff = new Date(Date.now() - QueuedTurnRunner.STALE_REQUEST_MS);
-		this.requests.removeOlderThan(cutoff).catch((error: unknown) => {
+		const now = Date.now();
+		const cutoffs = {
+			claimed: new Date(now - QueuedTurnRunner.STALE_REQUEST_MS),
+			pending: new Date(now - QueuedTurnRunner.STALE_PENDING_REQUEST_MS),
+		};
+		this.requests.removeOlderThan(cutoffs).catch((error: unknown) => {
 			this.logger.debug('Failed to remove stale agent turn requests', { error });
 		});
 	}
@@ -331,23 +376,32 @@ export class QueuedTurnRunner implements AgentTurnRunner {
 	private async runClaimed(turnId: string): Promise<void> {
 		const claimant = this.cluster.instanceKey;
 		if (!claimant) return;
-		const payload = await this.requests.claim(turnId, claimant);
-		// The main gave up on the turn, or another worker has it.
-		if (!payload) return;
-
+		// Before the claim, so that a cancel that comes during the claim stops the turn.
 		const abort = new AbortController();
 		this.runningHere.set(turnId, abort);
+		let payload: AgentTurnRequestPayload | null = null;
+		try {
+			payload = await this.requests.claim(turnId, claimant);
+		} finally {
+			// The main gave up on the turn, or another worker has it.
+			if (!payload) this.runningHere.delete(turnId);
+		}
+		if (!payload) return;
+
 		const out = new TurnMessageSender(this.channel, turnKey(turnId), this.logger);
 		out.send({ type: 'claimed' });
 		const heartbeat = setInterval(() => out.heartbeat(), QueuedTurnRunner.HEARTBEAT_MS);
 		heartbeat.unref();
 		let sequence = 0;
 		try {
-			const end: AgentTurnEnd = await this.handlers.run(
-				payload,
-				{ turnId, abortSignal: abort.signal },
-				(event: AgentSseEvent) => out.entry({ sequence: ++sequence, event }),
-			);
+			// A cancel that came during the claim: the turn does not start.
+			const end: AgentTurnEnd = abort.signal.aborted
+				? { outcome: 'cancelled' }
+				: await this.handlers.run(
+						payload,
+						{ turnId, abortSignal: abort.signal },
+						(event: AgentSseEvent) => out.entry({ sequence: ++sequence, event }),
+					);
 			out.entry({
 				sequence: ++sequence,
 				end: abort.signal.aborted ? { outcome: 'cancelled' } : end,

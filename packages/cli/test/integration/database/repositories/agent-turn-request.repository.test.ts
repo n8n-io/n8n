@@ -52,9 +52,30 @@ describe('AgentTurnRequestRepository', () => {
 		await repository.remove(removed);
 		expect(await repository.claim(removed, 'instance-a')).toBeNull();
 
-		expect(await repository.removeOlderThan(new Date(Date.now() - 60_000))).toBe(0);
+		const past = new Date(Date.now() - 60_000);
+		const future = new Date(Date.now() + 60_000);
+		expect(await repository.removeOlderThan({ claimed: past, pending: past })).toBe(0);
 		expect(await repository.isPending(kept)).toBe(true);
-		expect(await repository.removeOlderThan(new Date(Date.now() + 60_000))).toBeGreaterThan(0);
+		expect(
+			await repository.removeOlderThan({ claimed: future, pending: future }),
+		).toBeGreaterThan(0);
 		expect(await repository.isPending(kept)).toBe(false);
+	});
+
+	it('keeps an old pending request longer than an old claimed one', async () => {
+		const pending = uuid();
+		const claimed = uuid();
+		await repository.createPending(pending, payload);
+		await repository.createPending(claimed, payload);
+		await repository.claim(claimed, 'worker-1');
+
+		const past = new Date(Date.now() - 60_000);
+		const future = new Date(Date.now() + 60_000);
+		expect(await repository.removeOlderThan({ claimed: future, pending: past })).toBe(1);
+
+		// The claimed row is gone. The pending row still waits for a worker.
+		expect(await repository.claim(claimed, 'worker-2')).toBeNull();
+		expect(await repository.isPending(pending)).toBe(true);
+		await repository.remove(pending);
 	});
 });

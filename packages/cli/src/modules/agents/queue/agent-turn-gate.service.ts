@@ -216,7 +216,7 @@ export class AgentTurnGate {
 			const waiter: Waiter = {
 				priority: TURN_PRIORITY[turnClass],
 				enqueuedAt: now,
-				deadline: untilRoom ? Number.POSITIVE_INFINITY : now + this.maxWaitMs(turnClass),
+				deadline: untilRoom ? Number.POSITIVE_INFINITY : now + AgentTurnGate.maxWaitMs(turnClass),
 				finish: (granted, reason) => {
 					abortSignal?.removeEventListener('abort', onAbort);
 					const index = this.waiters.indexOf(waiter);
@@ -344,7 +344,8 @@ export class AgentTurnGate {
 		this.metrics.record({ type: 'turn-rejected', reason });
 	}
 
-	private maxWaitMs(turnClass: AgentTurnClass): number {
+	/** How long a turn of this class waits for room, here or on an agent worker. */
+	static maxWaitMs(turnClass: AgentTurnClass): number {
 		return turnClass === 'background'
 			? AgentTurnGate.BACKGROUND_MAX_WAIT_MS
 			: AgentTurnGate.MAX_WAIT_MS;
