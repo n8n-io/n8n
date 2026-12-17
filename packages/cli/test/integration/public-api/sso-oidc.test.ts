@@ -5,7 +5,6 @@ import { Container } from '@n8n/di';
 import { vi } from 'vitest';
 
 import { FeatureNotLicensedError } from '@/errors/feature-not-licensed.error';
-import { TrustedSourceDiscoveryService } from '@/modules/inbound-auth-core/trusted-source-discovery.service';
 import { TrustedSourceDbStore } from '@/modules/inbound-auth-core/trusted-source.store';
 import {
 	OIDC_CLIENT_SECRET_REDACTED_VALUE,
@@ -73,8 +72,6 @@ describe('OIDC SSO configuration in Public API', () => {
 	beforeEach(async () => {
 		await testDb.truncate(['User', 'TrustedSourceEntity']);
 		setManagedByEnv(false);
-		// Each settings save also refreshes the discovery of the source. No test here reaches a provider.
-		vi.spyOn(Container.get(TrustedSourceDiscoveryService), 'refresh').mockResolvedValue();
 		await resetOidcConfig();
 		owner = await createOwnerWithApiKey();
 	});

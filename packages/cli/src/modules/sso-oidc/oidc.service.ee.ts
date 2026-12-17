@@ -17,8 +17,7 @@ import {
 } from '@n8n/db';
 import { OnPubSubEvent } from '@n8n/decorators';
 import { Container, Service } from '@n8n/di';
-import type { AuthorizationServerMetadata, TrustedSource } from '@n8n/inbound-auth';
-import { ensureError } from '@n8n/utils/errors/ensure-error';
+import type { TrustedSource } from '@n8n/inbound-auth';
 import { isRecord } from '@n8n/utils/is-record';
 import { randomUUID } from 'crypto';
 import { Cipher, InstanceSettings } from 'n8n-core';
@@ -27,7 +26,6 @@ import type * as openidClientTypes from 'openid-client';
 import { inspect } from 'util';
 
 import { BadRequestError, ForbiddenError, UserError } from '@n8n/errors';
-import { TrustedSourceDiscoveryService } from '@/modules/inbound-auth-core/trusted-source-discovery.service';
 import { TrustedSourceDbStore } from '@/modules/inbound-auth-core/trusted-source.store';
 import { buildOidcClaimsContext } from '@/modules/provisioning.ee/claims-context.builder';
 import { ProvisioningService } from '@/modules/provisioning.ee/provisioning.service.ee';
@@ -83,21 +81,11 @@ const DEFAULT_OIDC_RUNTIME_CONFIG: OidcRuntimeConfig = {
 	discoveryEndpoint: new URL('http://n8n.io/not-set'),
 };
 
-/** The settings of one login step. `source` is set when the trusted source decides the login. */
-type OidcLogin = { config: OidcRuntimeConfig; source?: TrustedSource };
+/** The settings of one login step. */
+type OidcLogin = { config: OidcRuntimeConfig };
 
 /** A login, or a connection test. A test tells the admin why it cannot run. */
 type OidcLoginMode = 'login' | 'test';
-
-/**
- * The stored document is JSON that passed the metadata schema, so openid-client can read it. The
- * login needs the two endpoints of the code flow.
- */
-const isUsableServerMetadata = (
-	document: AuthorizationServerMetadata,
-): document is AuthorizationServerMetadata & openidClientTypes.ServerMetadata =>
-	typeof document.authorization_endpoint === 'string' &&
-	typeof document.token_endpoint === 'string';
 
 /**
  * Serialises arbitrary error causes for logging. `util.inspect` is circular-ref
@@ -523,33 +511,31 @@ export class OidcService {
 	 * `end_session_endpoint`, in which case sign-out is local to n8n only.
 	 */
 	async generateEndSessionUrl(idToken: string): Promise<URL | undefined> {
-		if (isSsoLoginThroughTrustedSourceEnabled()) return await this.sourceEndSessionUrl(idToken);
+		const config = await this.logoutConfig();
 
 		// RP-Initiated Logout is opt-in: when disabled, sign-out stays local to n8n.
-		if (!this.oidcConfig.rpInitiatedLogoutEnabled) {
+		if (!config?.rpInitiatedLogoutEnabled) {
 			return undefined;
 		}
 
 		await this.loadOpenIdClient();
-		const configuration = await this.getOidcConfiguration();
+		const configuration = await this.getOidcConfiguration(config);
 		return this.buildEndSessionUrl(configuration, idToken);
 	}
 
 	/**
-	 * The logout URL from the settings and the discovery document of the source. The n8n session
-	 * is already gone, so when the source cannot be used, sign-out stays local to n8n.
+	 * The settings for the logout URL. With the SSO trusted source flag on, they come from the
+	 * source. The n8n session is already gone, so when the source cannot be used, sign-out stays
+	 * local to n8n.
 	 */
-	private async sourceEndSessionUrl(idToken: string): Promise<URL | undefined> {
+	private async logoutConfig(): Promise<OidcRuntimeConfig | undefined> {
+		if (!isSsoLoginThroughTrustedSourceEnabled()) return this.oidcConfig;
 		const read = await this.readLoginSource();
-		if (read.ok && !read.settings.rpInitiatedLogoutEnabled) return undefined;
-
-		await this.loadOpenIdClient();
-		const stored = read.ok ? await this.storedConfiguration(read.source, read.settings) : read;
-		if (!stored.ok) {
-			this.logger.warn(`OIDC RP-initiated logout skipped: ${stored.cause}`);
+		if (!read.ok) {
+			this.logger.warn(`OIDC RP-initiated logout skipped: ${read.cause}`);
 			return undefined;
 		}
-		return this.buildEndSessionUrl(stored.configuration, idToken);
+		return { ...read.settings, discoveryEndpoint: new URL(read.settings.discoveryEndpoint) };
 	}
 
 	private buildEndSessionUrl(
@@ -902,23 +888,6 @@ export class OidcService {
 		}
 
 		await this.broadcastReloadOIDCConfigurationCommand();
-
-		// Last, so that the network call does not delay the switch. The login reads the discovery
-		// document of the source, and the background task can add it up to one hour later. Awaited,
-		// so that a connection test right after the save finds the document.
-		await this.refreshDiscovery(source.id);
-	}
-
-	/** Discovery of the source now. A failure is logged and does not fail the saved change. */
-	private async refreshDiscovery(sourceId: string): Promise<void> {
-		try {
-			await Container.get(TrustedSourceDiscoveryService).refresh(sourceId);
-		} catch (error) {
-			this.logger.warn('Could not refresh the discovery documents of the OIDC trusted source', {
-				id: sourceId,
-				reason: ensureError(error).message,
-			});
-		}
 	}
 
 	/** SSO methods switch only to email; turning OIDC off while another method is active keeps it. */
@@ -1005,19 +974,16 @@ export class OidcService {
 		}
 		const read = await this.readLoginSource();
 		if (!read.ok) throw this.refuse(mode, read.cause);
-		const { source, settings } = read;
-		return {
-			source,
-			config: { ...settings, discoveryEndpoint: new URL(settings.discoveryEndpoint) },
-		};
+		const { settings } = read;
+		return { config: { ...settings, discoveryEndpoint: new URL(settings.discoveryEndpoint) } };
 	}
 
 	/**
 	 * The trusted source that holds the OIDC login, with its settings. Read from the database on
-	 * each call, as the SAML login does, so a save on another instance applies at once. As for
-	 * SAML, the status does not count: a failed discovery run keeps the documents of the last good
-	 * run, and the login uses them. `cause` is in plain words, because test mode shows it to the
-	 * admin.
+	 * each call, as the SAML login does, so a save on another instance applies at once. The login
+	 * takes only the settings from the source and runs discovery as before, so the status and the
+	 * stored documents of the source do not count. `cause` is in plain words, because test mode
+	 * shows it to the admin.
 	 */
 	private async readLoginSource(): Promise<
 		{ ok: true; source: TrustedSource; settings: OidcConfigDto } | { ok: false; cause: string }
@@ -1049,18 +1015,13 @@ export class OidcService {
 	}
 
 	/**
-	 * The openid-client configuration for `login`. The settings row uses live discovery, as
-	 * before. The source uses the discovery document stored on it, with no network call.
+	 * The openid-client configuration for `login`, from live discovery as before. With the SSO
+	 * trusted source flag on, the discovery endpoint, client ID and secret come from the source.
 	 */
 	private async configurationFor(
 		login: OidcLogin,
 		mode: OidcLoginMode,
 	): Promise<openidClientTypes.Configuration> {
-		if (login.source) {
-			const stored = await this.storedConfiguration(login.source, login.config);
-			if (!stored.ok) throw this.refuse(mode, stored.cause);
-			return stored.configuration;
-		}
 		// Test mode reads the settings for each test, so it also runs discovery each time, as before.
 		if (mode === 'test') {
 			return await this.createProxyAwareConfiguration(
@@ -1069,88 +1030,33 @@ export class OidcService {
 				login.config.clientSecret,
 			);
 		}
-		return await this.getOidcConfiguration();
+		return await this.getOidcConfiguration(login.config);
 	}
 
 	/**
-	 * The configuration from the `openid-configuration` document that discovery stored on the source.
-	 * openid-client discovery reads it from a fetch that gives the stored document, with no network
-	 * call. Thus openid-client applies the same provider rules as live discovery, for example for
-	 * Microsoft Entra ID.
+	 * The configuration from discovery for `config`, kept for one hour. A change of the discovery
+	 * endpoint, client ID or secret runs discovery again.
 	 */
-	private async storedConfiguration(
-		source: TrustedSource,
-		{
-			clientId,
-			clientSecret,
-			discoveryEndpoint,
-		}: { clientId: string; clientSecret: string; discoveryEndpoint: string | URL },
-	): Promise<
-		{ ok: true; configuration: openidClientTypes.Configuration } | { ok: false; cause: string }
-	> {
-		const stored = source.metadata?.documents.find(
-			(document) => document.kind === 'openid-configuration',
-		);
-		if (stored?.kind !== 'openid-configuration') {
-			return { ok: false, cause: 'the trusted source has no OIDC discovery document' };
-		}
-		const { document } = stored;
-		if (document.issuer !== source.issuer) {
-			return {
-				ok: false,
-				cause: 'the OIDC discovery document of the trusted source names another issuer',
-			};
-		}
-		if (!isUsableServerMetadata(document)) {
-			return {
-				ok: false,
-				cause:
-					'the OIDC discovery document of the trusted source has no authorization or token endpoint',
-			};
-		}
-
-		try {
-			// Discovery makes one request: the request for the discovery document.
-			const storedDocument: openidClientTypes.CustomFetch = async () =>
-				new Response(JSON.stringify(document), {
-					headers: { 'content-type': 'application/json' },
-				});
-			const configuration = await this.openidClient.discovery(
-				new URL(discoveryEndpoint),
-				clientId,
-				clientSecret,
-				undefined,
-				{ [this.openidClient.customFetch]: storedDocument },
-			);
-			// The same fetch as live discovery, for the token and userinfo calls.
-			configuration[this.openidClient.customFetch] = this.ssoCustomFetch();
-			return { ok: true, configuration };
-		} catch (error) {
-			return {
-				ok: false,
-				cause: `the OIDC discovery document of the trusted source is not usable (${ensureError(error).message})`,
-			};
-		}
-	}
-
-	private async getOidcConfiguration(): Promise<openidClientTypes.Configuration> {
+	private async getOidcConfiguration(
+		config: OidcRuntimeConfig = this.oidcConfig,
+	): Promise<openidClientTypes.Configuration> {
 		const now = Date.now();
 		if (
 			this.cachedOidcConfiguration === undefined ||
 			now >= this.cachedOidcConfiguration.validTill.getTime() ||
-			this.oidcConfig.discoveryEndpoint.toString() !==
+			config.discoveryEndpoint.toString() !==
 				this.cachedOidcConfiguration.discoveryEndpoint.toString() ||
-			this.oidcConfig.clientId !== this.cachedOidcConfiguration.clientId ||
-			this.oidcConfig.clientSecret !== this.cachedOidcConfiguration.clientSecret
+			config.clientId !== this.cachedOidcConfiguration.clientId ||
+			config.clientSecret !== this.cachedOidcConfiguration.clientSecret
 		) {
 			const configPromise = this.createProxyAwareConfiguration(
-				this.oidcConfig.discoveryEndpoint,
-				this.oidcConfig.clientId,
-				this.oidcConfig.clientSecret,
+				config.discoveryEndpoint,
+				config.clientId,
+				config.clientSecret,
 			);
 
 			const cacheEntry = {
-				...this.oidcConfig,
+				...config,
 				configuration: configPromise,
 				validTill: new Date(Date.now() + 60 * 60 * 1000), // Cache for 1 hour
 			};

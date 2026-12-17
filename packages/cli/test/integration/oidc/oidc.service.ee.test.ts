@@ -39,7 +39,6 @@ beforeAll(async () => {
 
 import { BadRequestError, ForbiddenError, UserError } from '@n8n/errors';
 import { License } from '@/license';
-import { TrustedSourceDiscoveryService } from '@/modules/inbound-auth-core/trusted-source-discovery.service';
 import { ProvisioningService } from '@/modules/provisioning.ee/provisioning.service.ee';
 import { OIDC_CLIENT_SECRET_REDACTED_VALUE } from '@/modules/sso-oidc/constants';
 import { OidcService } from '@/modules/sso-oidc/oidc.service.ee';
@@ -51,11 +50,6 @@ beforeAll(async () => {
 	await testModules.loadModules(['inbound-auth-core']);
 	await testDb.init();
 	await Container.get(CacheService).init();
-});
-
-beforeEach(() => {
-	// Each settings save also refreshes the discovery of the source. No test here reaches a provider.
-	vi.spyOn(Container.get(TrustedSourceDiscoveryService), 'refresh').mockResolvedValue();
 });
 
 afterAll(async () => {
