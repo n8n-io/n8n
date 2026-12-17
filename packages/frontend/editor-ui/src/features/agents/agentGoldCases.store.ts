@@ -47,13 +47,14 @@ export const useAgentGoldCasesStore = defineStore('agentGoldCases', () => {
 		return loadedKey.value === `${projectId}:${agentId}`;
 	}
 
-	// The request in flight for an agent. A second load of the same agent returns it.
+	// The request in flight for an agent. A second load of the same agent returns it, but only while
+	// no other agent was requested after it: that request already drops its own response.
 	const inFlight = new Map<string, Promise<void>>();
 
 	async function load(projectId: string, agentId: string): Promise<void> {
 		const key = `${projectId}:${agentId}`;
 		const running = inFlight.get(key);
-		if (running) return await running;
+		if (running && latestKey === key) return await running;
 		const request = fetchRecords(projectId, agentId).finally(() => inFlight.delete(key));
 		inFlight.set(key, request);
 		return await request;
