@@ -169,8 +169,8 @@ describe('AgentsModule n8n Chat route', () => {
 	});
 });
 
-describe('AgentsModule project tabs', () => {
-	it('keeps Preview badge metadata on overview and project tabs', () => {
+describe('AgentsModule Preview markings', () => {
+	it('shows no Preview badge on the overview and project tabs', () => {
 		const overviewTab = AgentsModule.projectTabs?.overview?.find(
 			(tab) => tab.value === AGENTS_LIST_VIEW,
 		);
@@ -178,7 +178,16 @@ describe('AgentsModule project tabs', () => {
 			(tab) => tab.value === PROJECT_AGENTS,
 		);
 
-		expect(overviewTab?.hasPreviewBadge).toBe(true);
-		expect(projectTab?.hasPreviewBadge).toBe(true);
+		expect(overviewTab).toBeDefined();
+		expect(projectTab).toBeDefined();
+		expect(overviewTab).not.toHaveProperty('hasPreviewBadge');
+		expect(projectTab).not.toHaveProperty('hasPreviewBadge');
+	});
+
+	it('shows no Preview badge on the Agents settings page', () => {
+		const settingsPage = AgentsModule.settingsPages?.find((page) => page.id === 'settings-agents');
+
+		expect(settingsPage).toBeDefined();
+		expect(settingsPage).not.toHaveProperty('preview');
 	});
 });

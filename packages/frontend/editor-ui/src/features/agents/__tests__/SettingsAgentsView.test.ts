@@ -121,6 +121,12 @@ it('loads the disabled setting and saves enable and disable choices', async () =
 	expect(useSettingsStore().moduleSettings.agents?.enabled).toBe(false);
 });
 
+it('shows no Preview badge in the page header', async () => {
+	const { findByRole, getByTestId } = render();
+	await findByRole('switch', { name: 'Enable Agents' });
+	expect(getByTestId('agents-settings')).not.toHaveTextContent('Preview');
+});
+
 it('keeps the saved choice when the update fails', async () => {
 	const error = new Error('Save failed');
 	vi.mocked(updateAgentsSettings).mockRejectedValue(error);
