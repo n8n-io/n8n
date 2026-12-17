@@ -34,7 +34,7 @@ export class InstanceAiConfig {
 
 	/** LLM model in provider/model format, or a bare model name for a custom endpoint. */
 	@Env('N8N_INSTANCE_AI_MODEL')
-	model: string = 'anthropic/claude-opus-5-5';
+	model: string = 'anthropic/claude-sonnet-5-5';
 
 	/**
 	 * Base URL for an OpenAI-compatible endpoint, for example `http://localhost:1234/v1` for LM Studio. An `openai/` model on a custom endpoint gets no default reasoning effort from n8n, so the model's default applies; explicitly configured effort is still sent.
@@ -306,9 +306,9 @@ export class InstanceAiConfig {
 	@Env('N8N_SANDBOX_SERVICE_API_KEY')
 	n8nSandboxServiceApiKey: string = '';
 
-	/** Docker image for the Daytona sandbox (default: daytonaio/sandbox:0.5.0). */
+	/** Docker image for the Daytona sandbox. */
 	@Env('N8N_INSTANCE_AI_SANDBOX_IMAGE')
-	sandboxImage: string = 'daytonaio/sandbox:0.5.0';
+	sandboxImage: string = 'daytonaio/sandbox:0.11.0';
 
 	/**
 	 * Overrides the full Daytona snapshot name used to create sandboxes (e.g.

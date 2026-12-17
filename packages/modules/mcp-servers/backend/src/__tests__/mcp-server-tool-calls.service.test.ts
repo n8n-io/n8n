@@ -4,11 +4,13 @@ import { mock } from 'vitest-mock-extended';
 
 import type { McpServerToolCall } from '../database/entities/mcp-server-tool-call.entity';
 import type { McpServerTool } from '../database/entities/mcp-server-tool.entity';
-import type { McpServer } from '../database/entities/mcp-server.entity';
+import type {
+	McpServerRecord,
+	McpServerRepository,
+} from '../database/repositories/mcp-server.repository';
 import type { McpServerConnectionRepository } from '../database/repositories/mcp-server-connection.repository';
 import type { McpServerToolCallRepository } from '../database/repositories/mcp-server-tool-call.repository';
 import type { McpServerToolRepository } from '../database/repositories/mcp-server-tool.repository';
-import type { McpServerRepository } from '../database/repositories/mcp-server.repository';
 import { McpServerNotFoundError } from '../errors/mcp-server-not-found.error';
 import { McpServerToolCallsService } from '../services/mcp-server-tool-calls.service';
 
@@ -44,6 +46,9 @@ function makeCall(overrides: Partial<McpServerToolCall> = {}): McpServerToolCall
 	) as McpServerToolCall;
 }
 
+const VERSION_ID = '0190a8d6-4a2e-7000-8000-0000000000c1';
+const TOOL_KEY = '0190a8d6-4a2e-7000-8000-0000000000a1';
+
 describe('McpServerToolCallsService', () => {
 	const servers = mock<McpServerRepository>();
 	const tools = mock<McpServerToolRepository>();
@@ -54,11 +59,21 @@ describe('McpServerToolCallsService', () => {
 
 	beforeEach(() => {
 		vi.clearAllMocks();
-		servers.findInProject.mockResolvedValue({ id: SERVER_ID, projectId: PROJECT_ID } as McpServer);
-		tools.listByServer.mockResolvedValue([
-			{ toolName: 'create_deal' } as McpServerTool,
-			{ toolName: 'get_pipeline' } as McpServerTool,
-		]);
+		servers.findInProject.mockResolvedValue({
+			id: SERVER_ID,
+			projectId: PROJECT_ID,
+			versionId: VERSION_ID,
+		} as McpServerRecord);
+		tools.listByVersion.mockResolvedValue([]);
+		tools.keysByRowIds.mockResolvedValue(new Map());
+		tools.listByVersion.mockImplementation(async (versionId) =>
+			versionId === VERSION_ID
+				? [
+						{ toolName: 'create_deal' } as McpServerTool,
+						{ toolName: 'get_pipeline' } as McpServerTool,
+					]
+				: [],
+		);
 		toolCalls.listFilterOptions.mockResolvedValue({
 			toolNames: ['get_pipeline', 'removed_tool'],
 			userIds: [USER_TOM, USER_MAYA],
@@ -84,6 +99,9 @@ describe('McpServerToolCallsService', () => {
 	});
 
 	it('returns tool calls with resolved callers, sorted filter options, and null caller for deleted users', async () => {
+		tools.keysByRowIds.mockResolvedValue(
+			new Map([['0190a8d6-4a2e-7000-8000-0000000000b1', TOOL_KEY]]),
+		);
 		toolCalls.listByServer.mockResolvedValue({
 			items: [
 				makeCall({ id: 2, userId: USER_MAYA, status: 'success', executionId: 'exec-42' }),
@@ -125,11 +143,14 @@ describe('McpServerToolCallsService', () => {
 			offset: 5,
 		});
 
+		expect(tools.listByVersion).toHaveBeenCalledWith(VERSION_ID);
+		expect(tools.keysByRowIds).toHaveBeenCalledWith(['0190a8d6-4a2e-7000-8000-0000000000b1']);
 		expect(result.total).toBe(2);
 		expect(result.items).toEqual([
 			{
 				id: 2,
-				toolId: '0190a8d6-4a2e-7000-8000-0000000000b1',
+				// The stable key that the tools API returns, not the row id of the version that ran.
+				toolId: TOOL_KEY,
 				toolName: 'get_pipeline',
 				toolKind: 'workflow',
 				targetId: 'wf-1',

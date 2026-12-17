@@ -395,11 +395,23 @@ describe('TrustedSourceDiscoveryService', () => {
 				arrange: () => source({ status: 'healthy' }),
 			},
 			{
-				when: 'discovery fails',
+				when: 'discovery fails again for a source in error',
 				recorded: 'error',
 				arrange: () => {
 					client.fetchJwks.mockRejectedValue(new Error('JWKS unreachable'));
-					return source();
+					return source({ status: 'error' });
+				},
+			},
+			{
+				when: 'discovery fails for a system-managed source',
+				recorded: 'error',
+				arrange: () => {
+					localServer.getMetadata.mockRejectedValue(new Error('No local authorization server'));
+					return source({
+						managedBy: 'system',
+						status: 'healthy',
+						authentication: { keys: { kind: 'local-keystore' } },
+					});
 				},
 			},
 			{
@@ -491,6 +503,62 @@ describe('TrustedSourceDiscoveryService', () => {
 				'Could not write the discovery result of a trusted source',
 				{ id: src.id, error },
 			);
+			expect(eventService.emit).not.toHaveBeenCalled();
+		});
+	});
+
+	describe('unhealthy event', () => {
+		const refresh = async (src: TrustedSource) => {
+			store.getById.mockResolvedValue(src);
+			await service.refresh(src.id);
+		};
+
+		it.each(['unchecked', 'healthy'] as const)(
+			'emits trusted-source-unhealthy once when a %s admin source fails discovery',
+			async (status) => {
+				client.fetchJwks.mockRejectedValue(new Error('JWKS at "x" has no usable signing keys'));
+				const src = source({ status });
+
+				await refresh(src);
+
+				expect(eventService.emit).toHaveBeenCalledTimes(1);
+				expect(eventService.emit).toHaveBeenCalledWith('trusted-source-unhealthy', {
+					sourceId: src.id,
+					reason: 'invalid_metadata',
+				});
+			},
+		);
+
+		it('names a failed request as the reason', async () => {
+			client.fetchOpenIdConfiguration.mockRejectedValue(
+				new Error(
+					'Request to "https://idp.example/.well-known/openid-configuration" failed: ECONNREFUSED',
+				),
+			);
+			const src = source({ status: 'healthy' });
+
+			await refresh(src);
+
+			expect(eventService.emit).toHaveBeenCalledWith('trusted-source-unhealthy', {
+				sourceId: src.id,
+				reason: 'request_failed',
+			});
+		});
+
+		it('keeps the reason out of the discovery result that the store records', async () => {
+			client.fetchJwks.mockRejectedValue(new Error('JWKS unreachable'));
+
+			await refresh(source());
+
+			expect(recorded()).toEqual({ status: 'error', lastError: 'JWKS unreachable' });
+		});
+
+		it('emits nothing when the lease was lost before the error was written', async () => {
+			client.fetchJwks.mockRejectedValue(new Error('JWKS unreachable'));
+			store.recordDiscovery.mockResolvedValue(false);
+
+			await refresh(source({ status: 'healthy' }));
+
 			expect(eventService.emit).not.toHaveBeenCalled();
 		});
 	});

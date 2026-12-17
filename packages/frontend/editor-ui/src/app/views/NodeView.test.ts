@@ -1,6 +1,6 @@
 import { createTestNode, createTestWorkflow, mockNodeTypeDescription } from '@/__tests__/mocks';
 import type { AddedNodesAndConnections } from '@/Interface';
-import { cleanup, waitFor } from '@testing-library/vue';
+import { cleanup, waitFor, within } from '@testing-library/vue';
 import { flushPromises } from '@vue/test-utils';
 import userEvent from '@testing-library/user-event';
 import {
@@ -21,7 +21,9 @@ import { useNodeTypesStore } from '../stores/nodeTypes.store';
 import { useSourceControlStore } from '@/features/integrations/sourceControl.ee/sourceControl.store';
 import { useSettingsStore } from '@n8n/stores/settings.store';
 import { useRBACStore } from '@n8n/stores/rbac.store';
-import { renderComponent } from '@/__tests__/render';
+import { createComponentRenderer, renderComponent } from '@/__tests__/render';
+import AboutModal from '@/app/components/AboutModal.vue';
+import { useInstanceRegistryStore } from '@n8n/frontend-module-instance-registry';
 import NodeView from './NodeView.vue';
 import {
 	NODE_CREATOR_OPEN_SOURCES,
@@ -153,6 +155,7 @@ vi.mock('@/features/ndv/shared/views/NodeDetailsView.vue', () => ({
 }));
 
 describe('NodeView', () => {
+	const renderAboutModal = createComponentRenderer(AboutModal);
 	const loopReplacementBatch: AddedNodesAndConnections = {
 		nodes: [
 			{ type: SPLIT_IN_BATCHES_NODE_TYPE, name: 'Loop Over Items' },
@@ -1245,6 +1248,25 @@ describe('NodeView', () => {
 			await findByTestId('canvas-stub-copy');
 			expect(queryByTestId('n8n-logo')).not.toBeInTheDocument();
 		});
+	});
+
+	it.each([
+		['Linux', '{Control>}{Alt>}o{/Alt}{/Control}'],
+		['Macintosh', '{Meta>}{Alt>}o{/Alt}{/Meta}'],
+	])('opens the About dialog with the canvas shortcut on %s and closes it', async (os, keys) => {
+		vi.spyOn(navigator, 'userAgent', 'get').mockReturnValue(os);
+		vi.spyOn(useInstanceRegistryStore(), 'fetchClusterInfo').mockResolvedValue();
+		renderNodeView();
+		const { findByRole, queryByRole } = renderAboutModal();
+		const about = { name: 'About n8n' };
+		expect(queryByRole('dialog', about)).not.toBeInTheDocument();
+
+		await userEvent.keyboard(keys);
+		const dialog = await findByRole('dialog', about);
+		expect(dialog).toBeVisible();
+
+		await userEvent.click(within(dialog).getByRole('button', { name: 'Close dialog' }));
+		await waitFor(() => expect(queryByRole('dialog', about)).not.toBeInTheDocument());
 	});
 
 	describe('Modal prefetch', () => {

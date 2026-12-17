@@ -13,23 +13,28 @@ async function expectNoChangesToCommit(n8n: n8nPage) {
 	await n8n.notifications.waitForNotificationAndClose('No changes to commit', { timeout: 10000 });
 }
 
-// Skipped: These tests are flaky. Re-enable when PAY-4365 is resolved.
-// https://linear.app/n8n/issue/PAY-4365/bug-source-control-operations-fail-in-multi-main-deployment
 test.describe(
-	'Push resources to Git',
+	'Push resources to Git @licensed @db:reset',
 	{
 		annotation: [{ type: 'owner', description: 'Lifecycle & Governance' }],
 	},
 	() => {
-		test.fixme();
+		test.describe.configure({ mode: 'serial' });
 
 		let gitRepo: GitRepoHelper;
 
-		test.beforeEach(async ({ n8n, services }) => {
-			await n8n.api.enableFeature('sourceControl');
-			await n8n.api.enableFeature('variables');
-
-			gitRepo = await setupGitRepo(n8n, services.gitea);
+		test.beforeEach(async ({ n8n, api, services, createApiForMain, mainUrls }) => {
+			// License overrides apply only to the main that receives the request.
+			const mainApis = mainUrls.length
+				? await Promise.all(mainUrls.map(async (_, index) => await createApiForMain(index)))
+				: [api];
+			await Promise.all(
+				mainApis.map(async (mainApi) => {
+					await mainApi.enableFeature('sourceControl');
+					await mainApi.enableFeature('variables');
+				}),
+			);
+			gitRepo = await setupGitRepo(n8n, services.gitea, api);
 		});
 
 		test('should push a new workflow', async ({ n8n }) => {
@@ -41,6 +46,7 @@ test.describe(
 				active: false,
 			});
 			await n8n.navigate.toWorkflow(workflow.id);
+			await n8n.canvas.waitForCanvasReady();
 
 			// check modal
 			await n8n.sideBar.getSourceControlPushButton().click();
@@ -54,7 +60,7 @@ test.describe(
 			await expect(workflowCheckbox).toBeChecked();
 
 			// push and wait for commit to be indexed
-			await gitRepo.pushAndWait(n8n, 'Add test workflow with manual trigger');
+			await gitRepo.pushAndWait(n8n, 'Add test workflow');
 			await expectPushSuccess(n8n);
 
 			// check no changes to commit
@@ -125,7 +131,7 @@ test.describe(
 			await n8n.sourceControlPushModal.selectAllFilesInModal();
 
 			// Push all resources
-			await n8n.sourceControlPushModal.push('Add all resource types');
+			await gitRepo.pushAndWait(n8n, 'Add all resource types');
 			await expectPushSuccess(n8n);
 		});
 
@@ -156,8 +162,10 @@ test.describe(
 
 			// modify and delete resources
 			await n8n.navigate.toWorkflow(workflow.id);
+			await n8n.canvas.waitForCanvasReady();
+			const saved = n8n.canvas.waitForSaveWorkflowCompleted({ timeout: 15000 });
 			await n8n.canvas.addNode(MANUAL_TRIGGER_NODE_NAME);
-			await n8n.canvas.waitForSaveWorkflowCompleted();
+			await saved;
 
 			await n8n.api.credentials.deleteCredential(credential.id);
 
@@ -236,8 +244,10 @@ test.describe(
 
 			// modify workflow A
 			await n8n.navigate.toWorkflow(workflowA.id);
+			await n8n.canvas.waitForCanvasReady();
+			const saved = n8n.canvas.waitForSaveWorkflowCompleted({ timeout: 15000 });
 			await n8n.canvas.addNode(MANUAL_TRIGGER_NODE_NAME);
-			await n8n.canvas.waitForSaveWorkflowCompleted();
+			await saved;
 
 			// check resources
 			await n8n.navigate.toHome();
@@ -247,6 +257,10 @@ test.describe(
 			await expect(n8n.sourceControlPushModal.getFileCheckboxByName('Workflow A')).toBeVisible();
 			await expect(n8n.sourceControlPushModal.getFileCheckboxByName('Workflow B')).toBeVisible();
 			await expect(n8n.sourceControlPushModal.getFileCheckboxByName('Workflow C')).toBeHidden();
+			await expect(
+				n8n.sourceControlPushModal.getStatusBadge('Workflow A', 'Modified'),
+			).toBeVisible();
+			await expect(n8n.sourceControlPushModal.getStatusBadge('Workflow B', 'New')).toBeVisible();
 
 			await n8n.sourceControlPushModal.selectFile('Workflow A');
 			await n8n.sourceControlPushModal.selectFile('Workflow B');
