@@ -152,6 +152,32 @@ describe('FormstackTrigger > deliveries from Formstack', () => {
 		expect(result.workflowData).toBeDefined();
 	});
 
+	it('should accept deliveries for a webhook registered without a handshake key', async () => {
+		formstackWebhooks.push({ id: '7', url: webhookUrl });
+		staticData.webhookId = '7';
+		staticData.webhookSecret = 'secret-that-formstack-never-saved';
+
+		const result = await deliver(formstackDelivery());
+
+		expect(response.status).not.toHaveBeenCalledWith(401);
+		expect(result.workflowData).toEqual([
+			[{ json: { FormID: '5512345', UniqueID: '1122334455', name: 'Jane' } }],
+		]);
+	});
+
+	it('should register the webhook again when the stored webhook is not at Formstack', async () => {
+		formstackWebhooks.push({ id: '8', url: webhookUrl, handshake_key: 'other-key' });
+		staticData.webhookId = '7';
+		staticData.webhookHandshakeKey = 'stored-key';
+
+		await publish();
+
+		expect(formstackWebhooks).toEqual([
+			expect.objectContaining({ url: webhookUrl, handshake_key: staticData.webhookHandshakeKey }),
+		]);
+		expect(staticData.webhookHandshakeKey).not.toBe('stored-key');
+	});
+
 	it('should keep the webhook when a handshake key is stored', async () => {
 		await publish();
 		const registered = [...formstackWebhooks];

@@ -4,13 +4,16 @@ import { verifySignature as verifySignatureGeneric } from '../../utils/webhook-s
 
 /**
  * Verifies the handshake key that Formstack adds as `HandshakeKey` to each delivery.
+ * Webhooks registered without a handshake key are accepted until the workflow is published again.
  */
 export function verifyHandshakeKey(this: IWebhookFunctions): boolean {
 	const handshakeKey = this.getWorkflowStaticData('node').webhookHandshakeKey;
-	const received = (this.getBodyData() as IDataObject).HandshakeKey;
+	const body = this.getBodyData() as IDataObject | null | undefined;
+	const received = body && typeof body === 'object' ? body.HandshakeKey : undefined;
 
 	return verifySignatureGeneric({
 		getExpectedSignature: () => (typeof handshakeKey === 'string' ? handshakeKey : null),
 		getActualSignature: () => (typeof received === 'string' ? received : null),
+		skipIfNoExpectedSignature: true,
 	});
 }

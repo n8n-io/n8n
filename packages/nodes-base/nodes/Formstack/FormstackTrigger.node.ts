@@ -118,8 +118,12 @@ export class FormstackTrigger implements INodeType {
 				);
 				if (!matching.length) return false;
 
-				if (typeof webhookData.webhookHandshakeKey === 'string') {
-					webhookData.webhookId = matching[0].id;
+				const isStoredWebhook = matching.some(
+					(webhook) =>
+						webhookData.webhookId !== undefined &&
+						String(webhook.id) === String(webhookData.webhookId),
+				);
+				if (isStoredWebhook && typeof webhookData.webhookHandshakeKey === 'string') {
 					return true;
 				}
 
@@ -127,6 +131,7 @@ export class FormstackTrigger implements INodeType {
 					await apiRequest.call(this, 'DELETE', requestPath`webhook/${webhook.id as string}.json`);
 				}
 				delete webhookData.webhookId;
+				delete webhookData.webhookHandshakeKey;
 				delete webhookData.webhookSecret;
 				return false;
 			},
