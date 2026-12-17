@@ -68,7 +68,7 @@ const source = computed((): { label: string; to?: RouteLocationRaw } => {
 
 <template>
 	<div :class="$style.source">
-		<N8nLink v-if="source.to" :to="source.to" size="small" data-test-id="model-usage-call-source">
+		<N8nLink v-if="source.to" :to="source.to" size="medium" data-test-id="model-usage-call-source">
 			{{ source.label }}
 		</N8nLink>
 		<N8nText v-else step="sm" data-test-id="model-usage-call-source">{{ source.label }}</N8nText>

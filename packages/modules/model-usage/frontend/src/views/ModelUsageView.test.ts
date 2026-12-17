@@ -107,7 +107,7 @@ describe('ModelUsageView', () => {
 		expect(queryByTestId('model-usage-summary')).not.toBeInTheDocument();
 	});
 
-	it('says costs are not known yet when no call has a price', async () => {
+	it('says costs are not available yet when no call has a price', async () => {
 		vi.mocked(getModelUsageSummary).mockResolvedValue(summary(3, 3));
 		const { getByTestId, queryByTestId } = renderView();
 		await waitAllPromises();
@@ -123,7 +123,7 @@ describe('ModelUsageView', () => {
 		const { getByTestId, getByRole } = renderView();
 		await waitAllPromises();
 
-		expect(getByTestId('model-usage-error')).toHaveTextContent('Could not load AI usage');
+		expect(getByTestId('model-usage-error')).toHaveTextContent("Couldn't load AI usage");
 
 		await fireEvent.click(getByRole('button', { name: 'Retry' }));
 

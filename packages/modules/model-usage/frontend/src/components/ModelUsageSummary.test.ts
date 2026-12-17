@@ -47,7 +47,7 @@ describe('ModelUsageSummary', () => {
 
 		expect(getByTestId('model-usage-summary-cost')).toHaveTextContent('$12.50');
 		expect(getByTestId('model-usage-summary-unpriced')).toHaveTextContent(
-			'Without 1 call that has no price',
+			'Excludes 1 call without a price',
 		);
 	});
 });

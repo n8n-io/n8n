@@ -80,7 +80,7 @@ describe('ModelUsageSpendChart', () => {
 		expect(callbacks?.label?.call({} as never, item)).toBe('$1.50');
 		expect(callbacks?.afterLabel?.call({} as never, item)).toEqual([
 			'3 calls',
-			'Without 1 call that has no price',
+			'Excludes 1 call without a price',
 		]);
 	});
 });

@@ -8,7 +8,7 @@ import {
 	N8nSelect2,
 	N8nSettingsLayout,
 	N8nSettingsPageHeader,
-	N8nText,
+	N8nSettingsSection,
 	type SelectOptionBase,
 	type SelectValue,
 } from '@n8n/design-system';
@@ -162,17 +162,14 @@ onMounted(() => {
 						:top="store.summary.top"
 						:refreshing="store.loading"
 					/>
-					<section :class="$style.section">
-						<N8nText tag="h2" step="md" bold color="text-dark">
-							{{ i18n.baseText('modelUsage.calls.title') }}
-						</N8nText>
+					<N8nSettingsSection :title="i18n.baseText('modelUsage.calls.title')">
 						<ModelUsageCallsTable
 							:calls="store.calls"
 							:page="store.callsPage"
 							:loading="store.callsLoading"
 							@update:page="onPageChange"
 						/>
-					</section>
+					</N8nSettingsSection>
 				</template>
 			</template>
 		</div>
@@ -196,11 +193,5 @@ onMounted(() => {
 
 .range {
 	width: calc(var(--spacing--4xl) + var(--spacing--xl));
-}
-
-.section {
-	display: flex;
-	flex-direction: column;
-	gap: var(--spacing--sm);
 }
 </style>

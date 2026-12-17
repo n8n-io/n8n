@@ -11,9 +11,11 @@ const smallUsdFormat = new Intl.NumberFormat(undefined, {
 	maximumFractionDigits: 4,
 });
 const usdFormat = new Intl.NumberFormat(undefined, { style: 'currency', currency: 'USD' });
+// A 24-hour time with a leading zero, such as `04:19`, for a technical audience.
 const dateTimeFormat = new Intl.DateTimeFormat(undefined, {
 	dateStyle: 'medium',
 	timeStyle: 'short',
+	hourCycle: 'h23',
 });
 
 export function formatCount(value: number): string {

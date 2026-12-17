@@ -90,6 +90,8 @@ function costOf(entry: ModelUsageGroup): string {
 </template>
 
 <style lang="scss" module>
+@use '@n8n/design-system/css/mixins/utils';
+
 .groups {
 	display: grid;
 	/* 216px, so the five groups fit one row on a common laptop screen. */
@@ -125,9 +127,7 @@ function costOf(entry: ModelUsageGroup): string {
 }
 
 .label {
-	overflow: hidden;
-	text-overflow: ellipsis;
-	white-space: nowrap;
+	@include utils.utils-ellipsis;
 }
 
 /* Each digit keeps one width, so the costs line up. */

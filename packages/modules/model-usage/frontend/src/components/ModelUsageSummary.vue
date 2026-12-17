@@ -70,7 +70,7 @@ const cards = computed(() => [
 			</N8nText>
 			<N8nText
 				v-if="card.key === 'cost' && unpricedNote"
-				step="2xs"
+				step="xs"
 				color="text-light"
 				data-test-id="model-usage-summary-unpriced"
 			>
@@ -102,10 +102,10 @@ const cards = computed(() => [
 	flex-direction: column;
 	gap: var(--spacing--4xs);
 	padding: var(--spacing--md) var(--spacing--lg);
-	border-left: var(--border);
+	border-inline-start: var(--border);
 
 	&:first-child {
-		border-left: 0;
+		border-inline-start: 0;
 	}
 }
 
