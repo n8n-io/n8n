@@ -79,6 +79,22 @@ describe('GoldCaseRepository', () => {
 		expect(await repo().findByIds(agent.id, [])).toEqual([]);
 	});
 
+	it('finds the stored goals of the named sessions of one agent only', async () => {
+		const { owner, agent, other } = await setup();
+		const withGoal = await repo().upsert(input(agent.id, owner.id, 'thread-1'));
+		await repo().setGoal(withGoal.id, 'Find the order');
+		await repo().upsert(input(agent.id, owner.id, 'thread-2'));
+		const unnamed = await repo().upsert(input(agent.id, owner.id, 'thread-3'));
+		await repo().setGoal(unnamed.id, 'Not asked for');
+		const theirs = await repo().upsert(input(other.id, owner.id, 'thread-1'));
+		await repo().setGoal(theirs.id, 'Goal of another agent');
+
+		const goals = await repo().findGoalsByThreads(agent.id, ['thread-1', 'thread-2']);
+
+		expect(goals).toEqual(new Map([['thread-1', 'Find the order']]));
+		expect(await repo().findGoalsByThreads(agent.id, [])).toEqual(new Map());
+	});
+
 	it('finds a row by session and removes only that session', async () => {
 		const { owner, agent } = await setup();
 		await repo().upsert(input(agent.id, owner.id, 'thread-1'));
@@ -261,6 +277,32 @@ describe('ModelComparisonRepository', () => {
 
 		await repo().update(created.id, { status: 'cancelled' });
 		expect(await repo().hasUnfinished(agent.id)).toBe(false);
+	});
+
+	it('claims only a finished comparison of the agent for a replay, once', async () => {
+		const { owner, agent, other } = await setup();
+		const created = await create(agent.id, owner.id);
+		const startedAt = new Date('2026-12-04T10:00:00.000Z');
+
+		// A queued comparison is not finished.
+		expect(await repo().claimForReplay(agent.id, created.id)).toBe(false);
+
+		await repo().update(created.id, {
+			status: 'failed',
+			error: 'Old error',
+			startedAt,
+			finishedAt: new Date('2026-12-04T11:00:00.000Z'),
+		});
+		expect(await repo().claimForReplay(other.id, created.id)).toBe(false);
+		expect(await repo().claimForReplay(agent.id, created.id)).toBe(true);
+		// The second claim finds it running.
+		expect(await repo().claimForReplay(agent.id, created.id)).toBe(false);
+
+		const saved = await repo().find(agent.id, created.id);
+		expect(saved?.status).toBe('running');
+		expect(saved?.error).toBeNull();
+		expect(saved?.finishedAt).toBeNull();
+		expect(saved?.startedAt?.getTime()).toBeGreaterThan(startedAt.getTime());
 	});
 
 	it('removes a comparison with its runs and recordings, only for its agent', async () => {

@@ -89,6 +89,9 @@ export function useQualityModels(options: {
 	const entries = shallowRef<Map<string, Entry>>(new Map());
 	const starting = ref(false);
 	const loaded = ref(false);
+	/** The newest call of `refresh`. An older call that ends later must not make the rows. */
+	let refreshToken = 0;
+	let disposed = false;
 
 	const exampleCount = computed(() => goldCasesStore.goldCases.length);
 
@@ -119,14 +122,17 @@ export function useQualityModels(options: {
 
 	/** Makes the rows of the comparisons of the agent, and drops the rows that no comparison backs. */
 	async function refresh() {
+		const token = ++refreshToken;
+		const isStale = () => disposed || token !== refreshToken;
 		try {
 			await comparisonsStore.list(options.projectId(), options.agentId());
 		} catch (error) {
-			toast.showError(error, i18n.baseText('agentQuality.models.loadError'));
+			if (!isStale()) toast.showError(error, i18n.baseText('agentQuality.models.loadError'));
 			return;
 		} finally {
-			loaded.value = true;
+			if (!isStale()) loaded.value = true;
 		}
+		if (isStale()) return;
 		const wanted = pickTriedComparisons(comparisonsStore.summaries, options.currentModelKey());
 		const next = new Map<string, Entry>();
 		for (const summary of wanted) {
@@ -228,7 +234,7 @@ export function useQualityModels(options: {
 	}
 
 	watch(
-		[options.projectId, options.agentId, options.currentModelKey],
+		[options.projectId, options.agentId],
 		async ([projectId, agentId]) => {
 			if (!projectId || !agentId) return;
 			void ensureLoaded(projectId);
@@ -242,7 +248,14 @@ export function useQualityModels(options: {
 		{ immediate: true },
 	);
 
+	// Only the rows depend on the model of now: the examples stay the same.
+	watch(options.currentModelKey, async () => {
+		if (!options.projectId() || !options.agentId()) return;
+		await refresh();
+	});
+
 	onScopeDispose(() => {
+		disposed = true;
 		for (const entry of entries.value.values()) disposeEntry(entry);
 		entries.value = new Map();
 	});

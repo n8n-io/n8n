@@ -1,7 +1,7 @@
 import type { ModelComparisonStatus, ModelRef, SkippedCase } from '@n8n/api-types';
 import { BaseRepository, TransactionRunner, type OperationContext } from '@n8n/db';
 import { Service } from '@n8n/di';
-import { DataSource, In, LessThan } from '@n8n/typeorm';
+import { DataSource, In, LessThan, Not } from '@n8n/typeorm';
 import { validate as isUuid, v7 as uuidv7 } from 'uuid';
 
 import { AgentModelComparison } from '../entities/agent-model-comparison.entity';
@@ -122,6 +122,23 @@ export class ModelComparisonRepository {
 		return await this.table
 			.managerFor(ctx)
 			.exists(AgentModelComparison, { where: { agentId, status: In(UNFINISHED) } });
+	}
+
+	/**
+	 * Sets a finished comparison of the agent back to `running` for a replay, in one conditional update.
+	 * `false` when the comparison is unfinished: another replay or job has it. The heartbeat is written
+	 * too, so that a sweep does not end the comparison before its job starts.
+	 */
+	async claimForReplay(agentId: string, id: string, ctx: OperationContext = {}): Promise<boolean> {
+		const now = new Date();
+		const result = await this.table
+			.managerFor(ctx)
+			.update(
+				AgentModelComparison,
+				{ id, agentId, status: Not(In(UNFINISHED)) },
+				{ status: 'running', error: null, startedAt: now, finishedAt: null, updatedAt: now },
+			);
+		return (result.affected ?? 0) > 0;
 	}
 
 	/** The runs and the recordings go with it (foreign key cascade). */

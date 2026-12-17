@@ -1,11 +1,12 @@
 import type { Logger } from '@n8n/backend-common';
-import type { User } from '@n8n/db';
+import type { OperationContext, TransactionRunner, User } from '@n8n/db';
 import { Container } from '@n8n/di';
 import { BadRequestError, ConflictError } from '@n8n/errors';
 import { mock } from 'vitest-mock-extended';
 
 import type { AgentExecutionThreadRepository } from '@/modules/agents/repositories/agent-execution-thread.repository';
 import type { AgentExecutionRepository } from '@/modules/agents/repositories/agent-execution.repository';
+import type { AgentRepository } from '@/modules/agents/repositories/agent.repository';
 import { HttpGuardService } from '@/modules/mcp-guard/http-guard.service';
 import { McpGuardService } from '@/modules/mcp-guard/mcp-guard.service';
 import { ReplayRecording, ReplayStore } from '@/modules/mcp-guard/replay-store';
@@ -84,6 +85,9 @@ describe('ModelComparisonRunner', () => {
 	const goalChecker = mock<SessionGoalChecker>();
 	const threads = mock<AgentExecutionThreadRepository>();
 	const budget = mock<ComparisonBudget>();
+	const agents = mock<AgentRepository>();
+	const txContext = { tx: 'replay' } as unknown as OperationContext;
+	const txRunner = mock<TransactionRunner>();
 	const logger = mock<Logger>();
 	const conversationRun = vi.fn<GoldCaseConversationRunner['run']>();
 	const conversation = { run: conversationRun } as unknown as GoldCaseConversationRunner;
@@ -110,6 +114,8 @@ describe('ModelComparisonRunner', () => {
 			goalChecker,
 			threads,
 			budget,
+			agents,
+			txRunner,
 		));
 
 	const start = async (models = [CANDIDATE]) =>
@@ -139,6 +145,8 @@ describe('ModelComparisonRunner', () => {
 		outcome = () => ({});
 
 		threads.renameOwned.mockResolvedValue(true);
+		agents.existsByIdAndProjectId.mockResolvedValue(true);
+		txRunner.run.mockImplementation(async (_ctx, work) => await work(txContext));
 		mcpEndRun.mockReset().mockResolvedValue(undefined);
 		httpEndRun.mockReset().mockResolvedValue(undefined);
 		Container.set(McpGuardService, { endRun: mcpEndRun } as unknown as McpGuardService);
@@ -1090,6 +1098,7 @@ describe('ModelComparisonRunner', () => {
 			} as ComparisonRow);
 			runs.listByComparison.mockResolvedValue([stored('case-1', true), stored('case-1', false)]);
 			runs.deleteCandidateRuns.mockResolvedValue();
+			comparisons.claimForReplay.mockResolvedValue(true);
 			vi.spyOn(replayStore, 'loadRecording').mockResolvedValue(new ReplayRecording());
 		});
 
@@ -1102,9 +1111,12 @@ describe('ModelComparisonRunner', () => {
 				'project-1',
 				'agent-1',
 				{ models: [CANDIDATE], repeats: 2, goldCaseIds: ['case-1'] },
-				{ resolveGoals: false },
+				{ resolveGoals: false, onlyCandidates: true },
 			);
-			expect(runs.deleteCandidateRuns).toHaveBeenCalledWith('cmp-1', ['case-1']);
+			expect(comparisons.claimForReplay).toHaveBeenCalledWith('agent-1', 'cmp-1');
+			// The delete and the insert share one transaction.
+			expect(runs.deleteCandidateRuns).toHaveBeenCalledWith('cmp-1', ['case-1'], txContext);
+			expect(runs.insertMany).toHaveBeenCalledWith(expect.any(Array), txContext);
 			// Only the tried model runs again, as many times as the comparison repeats.
 			const inserted = runs.insertMany.mock.calls[0][0];
 			expect(inserted).toHaveLength(2);
@@ -1113,8 +1125,8 @@ describe('ModelComparisonRunner', () => {
 			).toBe(true);
 			expect(conversationRun).toHaveBeenCalledTimes(2);
 			expect(replayStore.loadRecording).toHaveBeenCalledWith('cmp-1:case-1');
-			expect(comparisonStatuses()).toEqual(['running', 'completed']);
-			expect(comparisons.update.mock.calls[0][1]).toMatchObject({ error: null, finishedAt: null });
+			// The claim set it to `running`.
+			expect(comparisonStatuses()).toEqual(['completed']);
 		});
 
 		it('replays only the examples that were asked for', async () => {
@@ -1132,7 +1144,7 @@ describe('ModelComparisonRunner', () => {
 				'project-1',
 				'agent-1',
 				expect.objectContaining({ goldCaseIds: ['case-2'] }),
-				{ resolveGoals: false },
+				{ resolveGoals: false, onlyCandidates: true },
 			);
 		});
 
@@ -1162,7 +1174,82 @@ describe('ModelComparisonRunner', () => {
 
 			await expect(replay()).rejects.toThrow('recorded reads');
 			expect(runs.deleteCandidateRuns).not.toHaveBeenCalled();
+			expect(comparisons.update).toHaveBeenCalledWith('cmp-1', {
+				status: 'completed',
+				error: undefined,
+				startedAt: undefined,
+				finishedAt: undefined,
+			});
+		});
+
+		it('sets the comparison back to how it ended when the plan is refused', async () => {
+			const startedAt = new Date(1);
+			const finishedAt = new Date(2);
+			comparisons.find.mockResolvedValue({
+				id: 'cmp-1',
+				models: [CANDIDATE],
+				repeats: 2,
+				status: 'failed',
+				error: 'Old error',
+				startedAt,
+				finishedAt,
+			} as ComparisonRow);
+			planner.plan.mockRejectedValue(new BadRequestError('Over the budget'));
+
+			await expect(replay()).rejects.toThrow('Over the budget');
+
+			expect(comparisons.update).toHaveBeenCalledWith('cmp-1', {
+				status: 'failed',
+				error: 'Old error',
+				startedAt,
+				finishedAt,
+			});
+			expect(runs.deleteCandidateRuns).not.toHaveBeenCalled();
+		});
+
+		it('refuses when another replay has claimed the comparison, and plans nothing', async () => {
+			comparisons.claimForReplay.mockResolvedValue(false);
+
+			await expect(replay()).rejects.toBeInstanceOf(ConflictError);
+
+			expect(planner.plan).not.toHaveBeenCalled();
 			expect(comparisons.update).not.toHaveBeenCalled();
+		});
+
+		it('refuses an agent of another project before it reads the comparison', async () => {
+			agents.existsByIdAndProjectId.mockResolvedValue(false);
+
+			await expect(replay()).rejects.toThrow('not found');
+
+			expect(comparisons.find).not.toHaveBeenCalled();
+			expect(comparisons.claimForReplay).not.toHaveBeenCalled();
+		});
+
+		it('keeps the old runs and fails the comparison when no example has a goal', async () => {
+			planner.resolveGoals.mockResolvedValue({
+				cases: [],
+				skipped: [
+					{ goldCaseId: 'case-1', threadId: 'thread-1', caseTitle: '', reason: 'No goal.' },
+				],
+			});
+
+			await replay();
+			await finished();
+
+			expect(comparisonStatuses()).toEqual(['failed']);
+			expect(runs.deleteCandidateRuns).not.toHaveBeenCalled();
+			expect(runs.insertMany).not.toHaveBeenCalled();
+		});
+
+		it('fails the comparison when the new runs cannot be stored, and runs nothing', async () => {
+			runs.insertMany.mockRejectedValue(new Error('insert failed'));
+
+			await replay();
+			await finished();
+
+			expect(comparisonStatuses()).toEqual(['failed']);
+			expect(runs.deleteCandidateRuns).toHaveBeenCalledWith('cmp-1', ['case-1'], txContext);
+			expect(conversationRun).not.toHaveBeenCalled();
 		});
 
 		it('ends the comparison as cancelled when it is cancelled during the replay', async () => {

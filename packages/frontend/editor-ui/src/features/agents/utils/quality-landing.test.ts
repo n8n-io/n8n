@@ -6,13 +6,28 @@ import {
 	improveSlotState,
 	metricWinners,
 	modelCells,
-	switchParts,
 	type ModelNumbers,
 } from './quality-landing';
 
 const now: ModelNumbers = { reached: 4, total: 5, costUsd: 0.044, durationMs: 445_000 };
 
 describe('modelCells', () => {
+	it('compares the goals by rate when the models have a different number of runs', () => {
+		// 4 of 5 against 4 of 4: the same count, but a higher rate.
+		const [goals] = modelCells({ ...now, reached: 4, total: 4 }, now);
+		expect(goals.delta).toEqual({ kind: 'goals', direction: 'more', count: 1 });
+		expect(goals.tone).toBe('better');
+
+		// 2 of 4 against 4 of 5: the rate is lower by 30 points.
+		const [fewer] = modelCells({ ...now, reached: 2, total: 4 }, now);
+		expect(fewer.delta).toEqual({ kind: 'goals', direction: 'fewer', count: 1 });
+		expect(fewer.tone).toBe('worse');
+
+		// 8 of 10 against 4 of 5: the same rate.
+		const [same] = modelCells({ ...now, reached: 8, total: 10 }, now);
+		expect(same.delta).toEqual({ kind: 'same' });
+	});
+
 	it('shows no change on a row without a model to compare with', () => {
 		const cells = modelCells(now);
 		expect(cells.map((cell) => cell.delta)).toEqual([null, null, null]);
@@ -100,40 +115,15 @@ describe('metricWinners', () => {
 	});
 });
 
-describe('switchParts', () => {
-	it('leads with the cost when the goals hold', () => {
-		const parts = switchParts(modelCells({ ...now, costUsd: 0.0084 }, now));
-		expect(parts?.map((part) => part.kind)).toEqual(['cost', 'goals']);
-	});
-
-	it('leads with the goals when they move', () => {
-		const parts = switchParts(modelCells({ ...now, reached: 5, costUsd: 0.061 }, now));
-		expect(parts?.map((part) => part.kind)).toEqual(['goals', 'cost']);
-	});
-
-	it('names the time when the cost holds and the time moves', () => {
-		const parts = switchParts(modelCells({ ...now, durationMs: 200_000 }, now));
-		expect(parts?.map((part) => part.kind)).toEqual(['time', 'goals']);
-	});
-
-	it('names the time when the cost is unknown', () => {
-		const parts = switchParts(modelCells({ ...now, costUsd: null, durationMs: 200_000 }, now));
-		expect(parts?.map((part) => part.kind)).toEqual(['time', 'goals']);
-	});
-
-	it('has no sentence when neither the cost nor the time can be compared', () => {
-		expect(switchParts(modelCells({ ...now, costUsd: null, durationMs: null }, now))).toBeNull();
-	});
-
-	it('has no sentence for a row without changes', () => {
-		expect(switchParts(modelCells(now))).toBeNull();
-	});
-});
-
 describe('formatters', () => {
 	it('pads the seconds of a long time', () => {
 		expect(formatChatTime(540_000)).toBe('9m 00s');
 		expect(formatChatTime(64_000)).toBe('64s');
+	});
+
+	it('reads a time that is not a number or below zero as no time', () => {
+		expect(formatChatTime(Number.NaN)).toBe('0s');
+		expect(formatChatTime(-5_000)).toBe('0s');
 	});
 
 	it('keeps four decimals under a cent', () => {

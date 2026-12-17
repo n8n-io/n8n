@@ -117,9 +117,12 @@ async function toggleExample(thread: AgentExecutionThread) {
 }
 
 // Comparisons replay chats as "Replay: <model> #n". They are not chats of users, so the list hides
-// them until the builder asks for them in the filter.
+// them until the builder asks for them in the filter. Only comparisons make replays, so the list
+// hides nothing (and the filter has no switch) when comparisons are off.
+// TODO: match on a replay field of the sessions API once it has one, not on the title.
 const showReplays = ref(false);
-const isReplay = (thread: AgentExecutionThread) => Boolean(thread.title?.startsWith('Replay: '));
+const isReplay = (thread: AgentExecutionThread) =>
+	isComparisonFlagEnabled.value && Boolean(thread.title?.startsWith('Replay: '));
 const isExample = (thread: AgentExecutionThread) =>
 	exampleEnabled.value && goldCasesStore.stateFor(thread.id) === 'gold';
 
@@ -628,6 +631,7 @@ async function onFiltersChange(value: AgentSessionFilters) {
 			</div>
 			<AgentSessionsFilter
 				v-model:show-replays="showReplays"
+				:offer-replays="isComparisonFlagEnabled"
 				:model-value="sessionsStore.filters"
 				@filter-changed="onFiltersChange"
 			/>

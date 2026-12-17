@@ -1,25 +1,25 @@
 <script setup lang="ts">
 /**
- * The agent's Quality tab: the model of now, and the models that the builder tried on the examples
+ * The agent's Quality tab (labelled "Improve"): the model of now, and the models that the builder tried on the examples
  * (the gold cases), each with its numbers: goals reached, cost and time for each chat. "Try another
  * model" replays the examples with that model in a real comparison. The row shows a run tile while
  * the comparison runs, then its numbers. A finished model opens its comparison from the `comparison`
  * query, and "Apply to draft" sets the model of the agent.
  */
 import { useI18n } from '@n8n/i18n';
-import { computed, ref, shallowRef } from 'vue';
+import { computed, onBeforeUnmount, ref, shallowRef } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
 
 import AgentModelComparisonReport from '@/features/agents/components/AgentModelComparisonReport.vue';
 import AgentQualityLanding from '@/features/agents/components/quality/AgentQualityLanding.vue';
 import type { ModelTableRow } from '@/features/agents/components/quality/AgentQualityModelTable.vue';
+import { useAgentRunSidePane } from '@/features/agents/composables/useAgentRunSidePane';
 import { useModelCatalog } from '@/features/agents/composables/useModelCatalog';
 import { useQualityModels } from '@/features/agents/composables/useQualityModels';
 import { resolveModelCapabilities } from '@/features/agents/provider-capabilities';
 import type { AgentJsonConfig } from '@/features/agents/types';
 import { COMPARISON_QUERY_PARAM } from '@/features/agents/constants';
 import type { AppliedTry } from '@/features/agents/utils/applied-try';
-import type { HistoryResult } from '@/features/agents/utils/comparison-format';
 import { sanitizeModelId } from '@/features/agents/utils/model-string';
 import { normalizeWebSearchForModelChange } from '@/features/agents/utils/nativeWebSearch';
 import { normalizePromptCachingForModelChange } from '@/features/agents/utils/promptCaching';
@@ -27,10 +27,8 @@ import {
 	improveSlotState,
 	metricWinners,
 	modelCells,
-	switchParts,
 	type LandingDelta,
 	type ModelCell,
-	type ModelNumbers,
 } from '@/features/agents/utils/quality-landing';
 import { normalizeReasoningForModelChange } from '@/features/agents/utils/reasoning';
 
@@ -48,6 +46,11 @@ const i18n = useI18n();
 const route = useRoute();
 const router = useRouter();
 const { catalog } = useModelCatalog();
+const sidePane = useAgentRunSidePane();
+
+// The side pane is module state. A run that a comparison opened must not stay over the test chat
+// when the builder leaves the tab.
+onBeforeUnmount(() => sidePane.close());
 
 const queryString = (key: string) => {
 	const value = route.query[key];
@@ -317,18 +320,6 @@ function applyModel(modelKey: string): boolean {
 	return true;
 }
 
-/** What the change does, from the same cells as its row. */
-function historyResultOf(numbers: ModelNumbers, now: ModelNumbers | null): HistoryResult {
-	const parts = switchParts(modelCells(numbers, now ?? undefined));
-	const goals = parts?.find((part) => part.kind === 'goals')?.delta;
-	if (goals?.kind === 'goals') return goals.direction === 'more' ? 'higherGoals' : 'lowerGoals';
-	const money = parts?.find((part) => part.kind !== 'goals');
-	if (money?.delta.kind === 'percent' && money.delta.direction === 'down') {
-		return money.kind === 'time' ? 'faster' : 'lowerCost';
-	}
-	return 'noChange';
-}
-
 /** What Undo puts back: the parts of the config that Apply to draft can change. */
 interface UndoApply {
 	modelKey: string;
@@ -359,7 +350,6 @@ function onApply() {
 		modelKey: row.modelKey,
 		model: row.model,
 		sourceReportId: row.comparisonId,
-		result: historyResultOf(row.numbers, row.baselineNumbers),
 	});
 }
 

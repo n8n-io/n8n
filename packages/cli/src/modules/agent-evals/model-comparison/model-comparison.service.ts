@@ -61,11 +61,12 @@ export class ModelComparisonService {
 	): Promise<ModelComparisonReport> {
 		await assertAgentInProject(this.agents, projectId, agentId);
 		const comparison = await this.findOrThrow(agentId, id);
-		const goals = new Map<string, string>();
-		for (const { threadId, goal } of await this.goldCases.listByAgent(agentId)) {
-			if (goal) goals.set(threadId, goal);
-		}
-		const report = buildReport(comparison, await this.runs.listByComparison(id), goals);
+		const runs = await this.runs.listByComparison(id);
+		// The UI polls the report while a run is live, so it reads only the goals of these sessions.
+		const goals = await this.goldCases.findGoalsByThreads(agentId, [
+			...new Set(runs.map(({ originalThreadId }) => originalThreadId)),
+		]);
+		const report = buildReport(comparison, runs, goals);
 		const readable = await this.readableSessions.of(user.id, projectId, agentId, [
 			...report.cases.map(({ originalThreadId }) => originalThreadId),
 			...report.skipped.map(({ threadId }) => threadId),

@@ -17,12 +17,13 @@ export const useAgentComparisonsStore = defineStore('agentComparisons', () => {
 	const summaries = ref<ModelComparisonSummary[]>([]);
 	const reports = ref<Record<string, ModelComparisonReport>>({});
 
+	/** The newest call of `list`, so that an older response that ends later does not win. */
+	let listToken = 0;
+
 	async function list(projectId: string, agentId: string): Promise<void> {
-		summaries.value = await comparisonsApi.listComparisons(
-			rootStore.restApiContext,
-			projectId,
-			agentId,
-		);
+		const token = ++listToken;
+		const next = await comparisonsApi.listComparisons(rootStore.restApiContext, projectId, agentId);
+		if (token === listToken) summaries.value = next;
 	}
 
 	async function load(

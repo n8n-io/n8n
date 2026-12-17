@@ -346,5 +346,89 @@ describe('useComparisonRunTiles', () => {
 				vi.useRealTimers();
 			}
 		});
+
+		it('does not play back a session whose read ends after the scope is gone', async () => {
+			vi.useFakeTimers();
+			try {
+				const current = ref(runningReport('running'));
+				let endRead: (value: ThreadDetail) => void = () => {};
+				const load = vi
+					.fn<(sessionId: string) => Promise<ThreadDetail>>()
+					.mockRejectedValueOnce(new Error('not yet'))
+					.mockImplementationOnce(
+						async () =>
+							await new Promise<ThreadDetail>((resolve) => {
+								endRead = resolve;
+							}),
+					);
+				const scope = effectScope();
+				const { tiles } = scope.run(() => useComparisonRunTiles(current, load))!;
+				await flushPromises();
+
+				current.value = runningReport('completed');
+				await flushPromises();
+				scope.stop();
+				const lines = tiles.value[0].lines;
+				endRead(detail());
+				await flushPromises();
+				await vi.advanceTimersByTimeAsync(10_000);
+
+				expect(vi.getTimerCount()).toBe(0);
+				expect(tiles.value[0].lines).toEqual(lines);
+			} finally {
+				vi.useRealTimers();
+			}
+		});
+
+		it('reads a finished session again after a failed read', async () => {
+			vi.useFakeTimers();
+			try {
+				const load = vi
+					.fn<(sessionId: string) => Promise<ThreadDetail>>()
+					.mockRejectedValueOnce(new Error('offline'))
+					.mockResolvedValue(detail());
+				const scope = effectScope();
+				const { tiles } = scope.run(() =>
+					useComparisonRunTiles(ref(runningReport('completed')), load),
+				)!;
+				await flushPromises();
+				expect(load).toHaveBeenCalledTimes(1);
+
+				await vi.advanceTimersByTimeAsync(2500);
+
+				expect(load).toHaveBeenCalledTimes(2);
+				expect(tiles.value[0].lines.find((line) => line.id === 'terra')).toMatchObject({
+					kind: 'achieved',
+					text: 'Yes, it is CET-221.',
+				});
+				scope.stop();
+			} finally {
+				vi.useRealTimers();
+			}
+		});
+
+		it('says that the conversation could not be read after a few failed reads', async () => {
+			vi.useFakeTimers();
+			try {
+				const load = vi.fn(async (): Promise<ThreadDetail> => {
+					throw new Error('offline');
+				});
+				const scope = effectScope();
+				const { tiles } = scope.run(() =>
+					useComparisonRunTiles(ref(runningReport('completed')), load),
+				)!;
+				await flushPromises();
+				await vi.advanceTimersByTimeAsync(10_000);
+
+				expect(load).toHaveBeenCalledTimes(3);
+				expect(tiles.value[0].lines.find((line) => line.id === 'terra')).toMatchObject({
+					kind: 'achieved',
+					text: 'agentRunTile.line.unreadable',
+				});
+				scope.stop();
+			} finally {
+				vi.useRealTimers();
+			}
+		});
 	});
 });

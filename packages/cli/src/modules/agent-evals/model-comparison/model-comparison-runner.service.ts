@@ -1,6 +1,6 @@
 import type { ModelRef, ReplayModelComparisonDto, StartModelComparisonDto } from '@n8n/api-types';
 import { Logger } from '@n8n/backend-common';
-import type { User } from '@n8n/db';
+import { TransactionRunner, type User } from '@n8n/db';
 import { OnShutdown } from '@n8n/decorators';
 import { Container, Service } from '@n8n/di';
 import { BadRequestError, ConflictError, NotFoundError, UnexpectedError } from '@n8n/errors';
@@ -9,6 +9,7 @@ import pLimit from 'p-limit';
 
 import { AgentExecutionThreadRepository } from '@/modules/agents/repositories/agent-execution-thread.repository';
 import { AgentExecutionRepository } from '@/modules/agents/repositories/agent-execution.repository';
+import { AgentRepository } from '@/modules/agents/repositories/agent.repository';
 import { ReplayRecording, ReplayStore } from '@/modules/mcp-guard/replay-store';
 
 import { BUDGET_USED_UP, ComparisonBudget } from './comparison-budget';
@@ -26,8 +27,12 @@ import {
 	STOP_TIMEOUT_MS,
 } from './constants';
 import { modelKeyOf } from './model-key';
+import { assertAgentInProject } from '../agent-access';
 import { GoldCaseConversationRunner } from '../gold-case/gold-case-conversation.service';
-import { ModelComparisonRepository } from '../repositories/model-comparison.repository';
+import {
+	ModelComparisonRepository,
+	type ComparisonRow,
+} from '../repositories/model-comparison.repository';
 import {
 	ModelComparisonRunRepository,
 	type NewRun,
@@ -92,6 +97,8 @@ export class ModelComparisonRunner {
 		private readonly goalChecker: SessionGoalChecker,
 		private readonly threads: AgentExecutionThreadRepository,
 		private readonly budget: ComparisonBudget,
+		private readonly agents: AgentRepository,
+		private readonly txRunner: TransactionRunner,
 	) {}
 
 	/**
@@ -193,14 +200,53 @@ export class ModelComparisonRunner {
 		comparisonId: string,
 		input: ReplayModelComparisonDto,
 	): Promise<{ id: string }> {
+		await assertAgentInProject(this.agents, projectId, agentId);
 		await this.sweepStale();
 		if (await this.comparisons.hasUnfinished(agentId)) throw this.agentBusy();
 		const comparison = await this.comparisons.find(agentId, comparisonId);
 		if (!comparison) throw new NotFoundError(`Comparison "${comparisonId}" not found`);
+		// The claim comes before the checks below, which await. A second replay of this comparison, also
+		// from another main, then fails here and cannot share the budget or delete the runs of this one.
+		if (!(await this.comparisons.claimForReplay(agentId, comparisonId))) throw this.agentBusy();
 
-		// The examples that the tried models ran on, limited to the ones that were asked for.
+		let plan: ComparisonPlan;
+		try {
+			plan = await this.planReplay(user, projectId, agentId, comparison, input);
+		} catch (error) {
+			// Nothing changed yet, so the comparison goes back to how it ended.
+			await this.comparisons.update(comparisonId, {
+				status: comparison.status,
+				error: comparison.error,
+				startedAt: comparison.startedAt,
+				finishedAt: comparison.finishedAt,
+			});
+			throw error;
+		}
+		const controller = new AbortController();
+		const done = this.runReplayJob({
+			comparisonId,
+			user,
+			projectId,
+			agentId,
+			plan,
+			candidatesByKey: new Map(plan.candidates.map((ref) => [modelKeyOf(ref), ref])),
+			signal: controller.signal,
+			budgetUsedUp: false,
+		}).finally(() => this.jobs.delete(comparisonId));
+		this.jobs.set(comparisonId, { controller, done });
+		return { id: comparisonId };
+	}
+
+	/** The plan of a replay: the examples that the tried models ran on, limited to the ones asked for. */
+	private async planReplay(
+		user: User,
+		projectId: string,
+		agentId: string,
+		comparison: ComparisonRow,
+		input: ReplayModelComparisonDto,
+	): Promise<ComparisonPlan> {
 		const wanted = input.goldCaseIds?.length ? new Set(input.goldCaseIds) : undefined;
-		const rows = await this.runs.listByComparison(comparisonId);
+		const rows = await this.runs.listByComparison(comparison.id);
 		const goldCaseIds = [
 			...new Set(
 				rows.flatMap((row) =>
@@ -216,42 +262,19 @@ export class ModelComparisonRunner {
 		// Without the recorded reads, every read would go to the real service at another time, and the
 		// new runs would not compare with the baseline.
 		for (const goldCaseId of goldCaseIds) {
-			if (!(await this.replayStore.loadRecording(`${comparisonId}:${goldCaseId}`))) {
+			if (!(await this.replayStore.loadRecording(`${comparison.id}:${goldCaseId}`))) {
 				throw new BadRequestError(
 					'The recorded reads of an example are gone, so it cannot be replayed. Run the comparison again.',
 				);
 			}
 		}
-
-		const plan = await this.planner.plan(
+		return await this.planner.plan(
 			user,
 			projectId,
 			agentId,
 			{ models: comparison.models, repeats: comparison.repeats, goldCaseIds },
-			{ resolveGoals: false },
+			{ resolveGoals: false, onlyCandidates: true },
 		);
-		await this.runs.deleteCandidateRuns(
-			comparisonId,
-			plan.cases.map(({ goldCaseId }) => goldCaseId),
-		);
-		await this.comparisons.update(comparisonId, {
-			status: 'running',
-			error: null,
-			finishedAt: null,
-		});
-		const controller = new AbortController();
-		const done = this.runReplayJob({
-			comparisonId,
-			user,
-			projectId,
-			agentId,
-			plan,
-			candidatesByKey: new Map(plan.candidates.map((ref) => [modelKeyOf(ref), ref])),
-			signal: controller.signal,
-			budgetUsedUp: false,
-		}).finally(() => this.jobs.delete(comparisonId));
-		this.jobs.set(comparisonId, { controller, done });
-		return { id: comparisonId };
 	}
 
 	/** Aborts the job of a comparison of this agent. `false` when no such job is running. */
@@ -411,11 +434,19 @@ export class ModelComparisonRunner {
 				agentId,
 				job.plan.cases,
 			);
+			// The old runs stay until here, so a replay that fails before has not lost them.
 			if (cases.length === 0 && !signal.aborted) throw noCaseToReplay(skipped);
 			const plan = { ...job.plan, cases };
 			const rows = signal.aborted
 				? []
-				: await this.runs.insertMany(this.runRows(comparisonId, plan, true));
+				: await this.txRunner.run({}, async (ctx) => {
+						await this.runs.deleteCandidateRuns(
+							comparisonId,
+							cases.map(({ goldCaseId }) => goldCaseId),
+							ctx,
+						);
+						return await this.runs.insertMany(this.runRows(comparisonId, plan, true), ctx);
+					});
 			for (const planned of plan.cases) {
 				if (signal.aborted || job.budgetUsedUp) break;
 				const limit = pLimit(MAX_PARALLEL_RUNS);

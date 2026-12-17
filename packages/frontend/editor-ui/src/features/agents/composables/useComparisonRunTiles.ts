@@ -40,6 +40,8 @@ const REASON_MAX_LENGTH = 160;
 const CHECKING_MS = 700;
 /** Time between two reads of the session of a run that goes on. */
 const LIVE_READ_MS = 2000;
+/** How many times the tile reads the session of a finished run before it gives up. */
+const FINAL_READ_ATTEMPTS = 3;
 
 export interface SessionStep {
 	role: 'user' | 'agent';
@@ -124,10 +126,16 @@ export function useComparisonRunTiles(
 		i18n.baseText('agentRunTile.line.wanted', { interpolate: { goal } });
 	const usedTool = (tool: string) =>
 		i18n.baseText('agentRunTile.line.usedTool', { interpolate: { tool } });
+	const unreadable = i18n.baseText('agentRunTile.line.unreadable');
 
 	const sessions = ref<Record<string, SessionStep[]>>({});
 	/** Sessions that were read after their run ended. Only these are complete. */
 	const finalRead = ref<Record<string, true>>({});
+	/** Sessions that could not be read after their run ended, even after a few tries. */
+	const readFailed = ref<Record<string, true>>({});
+	const readAttempts = new Map<string, number>();
+	/** The scope is gone: reads that end now must not change state or start timers. */
+	let disposed = false;
 	/** Runs whose steps this page showed while they went on. They do not play back at the end. */
 	const liveSeen = ref<Record<string, true>>({});
 	const liveTimers = new Map<string, ReturnType<typeof setInterval>>();
@@ -181,6 +189,7 @@ export function useComparisonRunTiles(
 		liveLoading.add(sessionId);
 		try {
 			const steps = sessionSteps(await loadSession(sessionId), usedTool);
+			if (disposed) return;
 			// The read after the end is complete. A late live read must not replace it.
 			if (finalRead.value[sessionId]) return;
 			if (steps.length > (sessions.value[sessionId]?.length ?? 0)) {
@@ -223,6 +232,7 @@ export function useComparisonRunTiles(
 		loading.add(sessionId);
 		try {
 			const detail = await loadSession(sessionId);
+			if (disposed) return;
 			sessions.value = { ...sessions.value, [sessionId]: sessionSteps(detail, usedTool) };
 			finalRead.value = { ...finalRead.value, [sessionId]: true };
 			durations.value = {
@@ -235,8 +245,19 @@ export function useComparisonRunTiles(
 			// A run that showed its steps live has nothing left to play.
 			if (seenRunning.value[run.runId] && !liveSeen.value[run.runId]) play(row, modelKey, run);
 		} catch {
-			// The line keeps the verdict without a reason. A failed read is not worth a message.
-			sessions.value = { ...sessions.value, [sessionId]: [] };
+			if (disposed) return;
+			const attempts = (readAttempts.get(sessionId) ?? 0) + 1;
+			readAttempts.set(sessionId, attempts);
+			if (attempts < FINAL_READ_ATTEMPTS) {
+				const timer = setTimeout(() => {
+					timers.delete(timer);
+					void fetchSession(row, modelKey, run);
+				}, LIVE_READ_MS);
+				timers.add(timer);
+				return;
+			}
+			// The line shows the verdict, and says that the conversation could not be read.
+			readFailed.value = { ...readFailed.value, [sessionId]: true };
 			finalRead.value = { ...finalRead.value, [sessionId]: true };
 		} finally {
 			loading.delete(sessionId);
@@ -271,6 +292,7 @@ export function useComparisonRunTiles(
 	);
 
 	onScopeDispose(() => {
+		disposed = true;
 		for (const timer of timers) clearInterval(timer);
 		for (const timer of liveTimers.values()) clearInterval(timer);
 		liveTimers.clear();
@@ -303,10 +325,11 @@ export function useComparisonRunTiles(
 		const lastReply = [...steps].reverse().find((step) => step.kind === 'agent');
 		const reason = run.verdictReason ? plainReason(run.verdictReason) : '';
 		if (reason) return { ...base, kind: verdictKind(run), text: reason };
+		const failedRead = run.sessionId && readFailed.value[run.sessionId];
 		return {
 			...base,
 			kind: verdictKind(run),
-			text: lastReply?.text ?? '',
+			text: lastReply?.text ?? (failedRead ? unreadable : ''),
 			...(lastReply ? { step: lastReply.step } : {}),
 		};
 	}

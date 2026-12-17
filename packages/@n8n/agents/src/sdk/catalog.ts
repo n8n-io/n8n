@@ -345,11 +345,22 @@ export async function getModelCost(
 	const catalog = await getCachedCatalog({ fetch });
 	if (!catalog) return undefined;
 
-	const own = catalog[provider]?.models[modelName]?.cost;
+	const own = modelInfoOf(catalog, provider, modelName)?.cost;
 	if (own) return own;
 	const slash = modelName.indexOf('/');
 	if (slash <= 0) return undefined;
-	return catalog[modelName.slice(0, slash)]?.models[modelName.slice(slash + 1)]?.cost;
+	return modelInfoOf(catalog, modelName.slice(0, slash), modelName.slice(slash + 1))?.cost;
+}
+
+/** Own keys only: the names come from the user, and `__proto__` or `constructor` must not resolve. */
+function modelInfoOf(
+	catalog: ProviderCatalog,
+	provider: string,
+	modelName: string,
+): ModelInfo | undefined {
+	if (!Object.hasOwn(catalog, provider)) return undefined;
+	const { models } = catalog[provider];
+	return models && Object.hasOwn(models, modelName) ? models[modelName] : undefined;
 }
 
 /**
@@ -366,7 +377,7 @@ export async function getModelContextWindow(
 
 	const { provider, model: modelName } = splitModelId(modelId);
 
-	return catalog[provider]?.models[modelName]?.limits?.context;
+	return modelInfoOf(catalog, provider, modelName)?.limits?.context;
 }
 
 /**

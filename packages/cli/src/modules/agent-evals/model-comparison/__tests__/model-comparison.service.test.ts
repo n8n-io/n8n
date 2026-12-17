@@ -68,7 +68,7 @@ describe('ModelComparisonService', () => {
 	beforeEach(() => {
 		vi.clearAllMocks();
 		runs.listByComparison.mockResolvedValue([]);
-		goldCases.listByAgent.mockResolvedValue([]);
+		goldCases.findGoalsByThreads.mockResolvedValue(new Map());
 		agents.existsByIdAndProjectId.mockResolvedValue(true);
 		readableSessions.of.mockImplementation(async (_user, _project, _agent, ids) => new Set(ids));
 	});
@@ -115,15 +115,20 @@ describe('ModelComparisonService', () => {
 					verdictReason: 'Private detail.',
 				} as RunRow,
 			]);
-			goldCases.listByAgent.mockResolvedValue([
-				{ threadId: 'thread-1', goal: 'Find the order' },
-				{ threadId: 'thread-2', goal: 'Secret goal' },
-			] as never);
+			goldCases.findGoalsByThreads.mockResolvedValue(
+				new Map([
+					['thread-1', 'Find the order'],
+					['thread-2', 'Secret goal'],
+				]),
+			);
 			readableSessions.of.mockResolvedValue(new Set(['thread-1']));
 
 			const report = await service().get(user, 'project-1', 'agent-1', 'cmp-1');
 
-			expect(goldCases.listByAgent).toHaveBeenCalledWith('agent-1');
+			expect(goldCases.findGoalsByThreads).toHaveBeenCalledWith('agent-1', [
+				'thread-1',
+				'thread-2',
+			]);
 			const [readable, hidden] = report.cases;
 			expect(readable.goal).toBe('Find the order');
 			expect(readable.byModel['openai/gpt-4o@c1'][0].verdictReason).toBe('It found the order.');

@@ -1,10 +1,9 @@
 <script setup lang="ts">
 /**
- * The top of the Improve tab, as separate cards in one column grid:
+ * The top of the Quality tab, as separate cards in one column grid:
  *
- * 1. At launch and now.
- * 2. Under now, one of: our suggestion, joined to now by a short dashed line; a check that still
- *    runs; or a subtle note that no model did better, or that there are too few examples.
+ * 1. The model of now.
+ * 2. Under now, a subtle note when there are too few examples to compare.
  * 3. The models the builder tests, under "Testing other models", once there is one.
  * 4. "Try another model", which adds a model to the third card.
  *
@@ -18,11 +17,6 @@ import AgentModelSelector from '@/features/agents/components/AgentModelSelector.
 import AgentQualityModelTable, {
 	type ModelTableRow,
 } from '@/features/agents/components/quality/AgentQualityModelTable.vue';
-import AgentRunTile from '@/features/agents/components/runs/AgentRunTile.vue';
-import type {
-	AgentRunLineData,
-	AgentRunPhase,
-} from '@/features/agents/components/runs/agentRunTile.types';
 import type {
 	AgentCredentialsByProvider,
 	AgentModelProvider,
@@ -31,31 +25,18 @@ import type {
 } from '@/features/agents/model-providers';
 import type { ImproveSlotState } from '@/features/agents/utils/quality-landing';
 
-export interface CheckRun {
-	phase: AgentRunPhase;
-	lines: AgentRunLineData[];
-	focusLineId?: string;
-	startedAt?: number;
-}
-
 const props = defineProps<{
-	/** At launch and now. */
+	/** The model of now. */
 	baselineRows: ModelTableRow[];
-	/** Our suggestion, when `state` is `suggestion`. */
-	suggestionRows?: ModelTableRow[];
 	/** The models the builder tests. */
 	triedRows: ModelTableRow[];
 	state: ImproveSlotState;
-	/** The run tile of the check, when `state` is `checking`. */
-	checkRun?: CheckRun;
 	selectedId: string;
 	projectId: string;
 	/** The models you can still try, for the model selector. */
 	tryModels: AgentModelsByProvider;
 	tryCredentials: AgentCredentialsByProvider | null;
 	modelsLoading: boolean;
-	/** An example stopped reaching its goal: the row of now leads to it. */
-	needsYou?: boolean;
 }>();
 
 const emit = defineEmits<{
@@ -67,7 +48,6 @@ const emit = defineEmits<{
 	retry: [id: string];
 	pickModel: [selection: AgentModelSelection];
 	selectCredential: [provider: AgentModelProvider, credentialId: string | null];
-	openConversation: [];
 }>();
 
 const i18n = useI18n();
@@ -96,8 +76,6 @@ const note = computed(() => i18n.baseText('agentQuality.models.note.few'));
 			:radio-name="radioName"
 			:table-label="i18n.baseText('agentQuality.models.baselineTitle')"
 			show-head
-			:needs-you="needsYou"
-			@open-conversation="emit('openConversation')"
 		/>
 
 		<Transition
@@ -107,46 +85,8 @@ const note = computed(() => i18n.baseText('agentQuality.models.note.few'));
 			:enter-active-class="$style.blockEnter"
 			:leave-active-class="$style.blockLeave"
 		>
-			<!-- Our suggestion hangs from now on a short dashed line. -->
 			<div
-				v-if="state === 'suggestion' && suggestionRows?.length"
-				key="suggestion"
-				:class="$style.suggestion"
-				data-test-id="agent-quality-suggestion"
-			>
-				<span :class="$style.connector" aria-hidden="true" />
-				<AgentQualityModelTable
-					:rows="suggestionRows"
-					:selected-id="selectedId"
-					:radio-name="radioName"
-					:table-label="i18n.baseText('agentQuality.models.role.suggestion')"
-					tone="suggestion"
-					@select="emit('select', $event)"
-					@open="emit('open', $event)"
-					@apply="emit('apply')"
-					@undo="emit('undo')"
-				/>
-			</div>
-
-			<!-- A check that still runs: its run tile is the card, with no line to now yet. -->
-			<div
-				v-else-if="state === 'checking'"
-				key="checking"
-				role="status"
-				data-test-id="agent-quality-checking"
-			>
-				<AgentRunTile
-					v-if="checkRun"
-					:title="i18n.baseText('agentQuality.models.note.checking')"
-					:phase="checkRun.phase"
-					:lines="checkRun.lines"
-					:focus-line-id="checkRun.focusLineId"
-					:started-at="checkRun.startedAt"
-				/>
-			</div>
-
-			<div
-				v-else-if="state === 'few'"
+				v-if="state === 'few'"
 				:key="state"
 				:class="$style.note"
 				data-test-id="agent-quality-note"
@@ -242,20 +182,6 @@ const note = computed(() => i18n.baseText('agentQuality.models.note.few'));
 
 .intro {
 	margin: 0;
-}
-
-// The dashed line takes the place of the gap between now and the suggestion.
-.suggestion {
-	display: flex;
-	flex-direction: column;
-	align-items: stretch;
-	margin-top: calc(-1 * var(--spacing--md));
-}
-
-.connector {
-	align-self: center;
-	height: var(--spacing--xl);
-	border-left: var(--border-width) dashed var(--border-color);
 }
 
 // A subtle card under now: no shadow, a quiet fill, and one line of plain words.
