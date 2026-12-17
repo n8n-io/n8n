@@ -1338,7 +1338,7 @@ describe('SettingsUsersView', () => {
 			vi
 				.spyOn(permissions, 'hasPermission')
 				.mockImplementation(
-					(features: string[], options?: PermissionTypeOptions) =>
+					(features, options) =>
 						features.includes('rbac') && scopes.includes(options?.rbac?.scope as string),
 				);
 

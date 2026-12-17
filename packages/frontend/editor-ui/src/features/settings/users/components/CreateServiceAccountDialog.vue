@@ -70,6 +70,7 @@ async function onSubmit() {
 		showToast({
 			type: 'success',
 			title: i18n.baseText('settings.serviceAccounts.createDialog.created'),
+			message: account.name,
 		});
 	} catch (error) {
 		showError(error, i18n.baseText('settings.serviceAccounts.createDialog.error'));
@@ -116,10 +117,10 @@ async function onSubmit() {
 					<N8nText
 						v-if="nameError"
 						id="service-account-name-error"
-						size="small"
+						step="xs"
 						color="danger"
-						role="alert"
 						tag="div"
+						data-test-id="service-account-name-error"
 					>
 						{{ nameError }}
 					</N8nText>
@@ -152,7 +153,7 @@ async function onSubmit() {
 							data-test-id="service-account-role-select"
 						/>
 					</N8nInputLabel>
-					<N8nText size="small" color="text-light">
+					<N8nText step="xs" color="text-light">
 						{{ i18n.baseText('settings.serviceAccounts.createDialog.role.hint') }}
 					</N8nText>
 				</div>

@@ -62,14 +62,16 @@ describe('CreateServiceAccountDialog', () => {
 		await userEvent.click(submit);
 
 		const input = screen.getByPlaceholderText('Deploy bot');
-		expect(screen.getByRole('alert')).toHaveTextContent('Enter a name for this service account');
+		expect(screen.getByTestId('service-account-name-error')).toHaveTextContent(
+			'Enter a name for this service account',
+		);
 		expect(input).toHaveAttribute('aria-invalid', 'true');
 		expect(input).toHaveAttribute('aria-describedby', 'service-account-name-error');
 		expect(input).toHaveFocus();
 		expect(api.createServiceAccount).not.toHaveBeenCalled();
 
 		await userEvent.type(input, 'Deploy bot');
-		expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+		expect(screen.queryByTestId('service-account-name-error')).not.toBeInTheDocument();
 	});
 
 	it('creates the account, closes and tells the list to reload', async () => {
@@ -84,7 +86,7 @@ describe('CreateServiceAccountDialog', () => {
 			role: 'global:member',
 		});
 		expect(toast.showToast).toHaveBeenCalledWith(
-			expect.objectContaining({ title: 'Service account created' }),
+			expect.objectContaining({ title: 'Service account created', message: 'Deploy bot' }),
 		);
 		expect(emitted().created).toHaveLength(1);
 		expect(emitted()['update:open']).toEqual([[false]]);

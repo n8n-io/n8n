@@ -68,7 +68,7 @@ const headers = computed<Array<TableHeader<ServiceAccountResponse>>>(() => [
 		@update:options="emit('update:options', $event)"
 	>
 		<template #[`item.name`]="{ item }">
-			<div :class="[$style.account, item.disabled && $style.disabled]">
+			<div :class="$style.account">
 				<span :class="$style.avatar" aria-hidden="true">
 					<N8nIcon icon="key-round" color="text-base" />
 				</span>
@@ -84,13 +84,9 @@ const headers = computed<Array<TableHeader<ServiceAccountResponse>>>(() => [
 							{{ i18n.baseText('settings.serviceAccounts.status.disabled') }}
 						</N8nBadge>
 					</div>
-					<N8nText
-						v-if="item.description"
-						size="small"
-						color="text-light"
-						:class="$style.ellipsis"
-						>{{ item.description }}</N8nText
-					>
+					<N8nText v-if="item.description" step="xs" color="text-light" :class="$style.ellipsis">{{
+						item.description
+					}}</N8nText>
 				</div>
 			</div>
 		</template>
@@ -117,10 +113,6 @@ const headers = computed<Array<TableHeader<ServiceAccountResponse>>>(() => [
 	align-items: center;
 	gap: var(--spacing--sm);
 	min-width: 0;
-}
-
-.disabled {
-	opacity: 0.6;
 }
 
 .avatar {

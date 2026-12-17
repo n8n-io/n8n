@@ -1,7 +1,7 @@
 <script lang="ts" setup>
 import { computed, onMounted, ref } from 'vue';
 import { useDebounceFn } from '@vueuse/core';
-import type { ServiceAccountListResponse, ServiceAccountResponse } from '@n8n/api-types';
+import type { ServiceAccountListResponse } from '@n8n/api-types';
 import { getDebounceTime } from '@n8n/composables/useDebounce';
 import { useLatestFetch } from '@n8n/composables/useLatestFetch';
 import { useToast } from '@n8n/composables/useToast';
