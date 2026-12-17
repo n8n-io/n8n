@@ -8178,6 +8178,34 @@ describe('TelemetryEventRelay', () => {
 			);
 		});
 
+		it('tracks a publish with the version and the capability counts', () => {
+			mcpEventService.emit('mcp-server-published', {
+				serverId: 'server-1',
+				projectId: 'project-1',
+				userId: 'user-1',
+				versionNumber: 4,
+				capabilityCount: 6,
+				changedCapabilityCount: 2,
+				firstPublish: false,
+				source: 'ui',
+			});
+
+			expect(telemetry.track).toHaveBeenCalledExactlyOnceWith(
+				TELEMETRY_EVENT.CUSTOM_MCP_SERVERS.USER_PUBLISHED_CUSTOM_MCP_SERVER,
+				{
+					server_id: 'server-1',
+					project_id: 'project-1',
+					user_id: 'user-1',
+					version_number: 4,
+					capability_count: 6,
+					changed_capability_count: 2,
+					first_publish: false,
+					source: 'ui',
+					thread_id: undefined,
+				},
+			);
+		});
+
 		it('tracks a URL change with the server and the count of connections', () => {
 			mcpEventService.emit('mcp-server-url-changed', {
 				serverId: 'server-1',

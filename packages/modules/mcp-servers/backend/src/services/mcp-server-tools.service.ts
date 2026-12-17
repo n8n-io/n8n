@@ -6,6 +6,7 @@ import {
 	mcpServerSchema,
 	type McpServerAgentToolCandidate,
 	type McpServerNodeTool,
+	type McpServerPublishBlocker,
 	type McpServerSkillCandidatesResponse,
 	type McpServerToolBrokenReason,
 	type McpServerToolCandidate,
@@ -21,7 +22,7 @@ import {
 } from '@n8n/api-types';
 import { Logger } from '@n8n/backend-common';
 import { EventService } from '@n8n/backend-services';
-import type { User } from '@n8n/db';
+import type { OperationContext, User } from '@n8n/db';
 import { Service } from '@n8n/di';
 import { BadRequestError, ForbiddenError, PaymentRequiredError } from '@n8n/errors';
 
@@ -52,6 +53,7 @@ import {
 	type WorkflowToolRefusal,
 } from '../ports/workflow-tool.port';
 import { classifyMcpServerBuilderError } from '../utils/mcp-server-builder-error';
+import { diffCapabilities } from '../utils/mcp-server-changeset';
 import type {
 	McpServerActor,
 	McpServerBuilderAction,
@@ -155,6 +157,7 @@ function isId(value: string): boolean {
 function toToolResponse(
 	tool: McpServerTool,
 	brokenReason: McpServerToolBrokenReason | null,
+	unpublishedChange: McpServerToolResponse['unpublishedChange'] = null,
 ): McpServerToolResponse {
 	const node = tool.kind === 'node' ? readNodeTool(tool.toolData) : null;
 	return {
@@ -167,6 +170,7 @@ function toToolResponse(
 		draftSource: tool.draftSource,
 		position: tool.position,
 		brokenReason,
+		unpublishedChange,
 		...(node && { nodeName: node.name, nodeType: node.nodeType }),
 		createdAt: tool.createdAt.toISOString(),
 		updatedAt: tool.updatedAt.toISOString(),
@@ -228,6 +232,13 @@ function addedInputSettings(
 	return settings.size > 0 ? writeInputSettings(settings) : undefined;
 }
 
+/** A workflow, agent, or skill that a published version uses, with its live version. */
+export type McpServerDependency = {
+	kind: 'workflow' | 'agent' | 'skill';
+	id: string;
+	versionId: string | null;
+};
+
 /** The tools of a server: the workflow picker, add, edit, and remove. */
 @Service()
 export class McpServerToolsService {
@@ -249,15 +260,41 @@ export class McpServerToolsService {
 		return await this.textDrafts.isAvailable(user);
 	}
 
-	/** The tools of the draft of a server, in their order. Each tool says if it is broken, and why. */
+	/**
+	 * The tools of the draft of a server, in their order. Each tool says if it is broken, and why, and
+	 * how it differs from the published version.
+	 */
 	async listTools(projectId: string, serverId: string): Promise<McpServerToolResponse[]> {
-		return await this.listToolsOf(await this.findServer(projectId, serverId));
+		const server = await this.findServer(projectId, serverId);
+		const [tools, published] = await Promise.all([
+			this.tools.listByVersion(server.versionId),
+			server.publishedVersionId === server.versionId
+				? null
+				: server.publishedVersionId
+					? this.tools.listByVersion(server.publishedVersionId)
+					: [],
+		]);
+		const changes = new Map(
+			published === null
+				? []
+				: diffCapabilities(tools, published).flatMap(({ key, change }) =>
+						change === 'removed' ? [] : [[key, change] as const],
+					),
+		);
+		return await this.toToolResponses(projectId, tools, changes);
 	}
 
 	/** The tools of the version that the record holds, for example the published version. */
 	async listToolsOf(server: McpServerRecord): Promise<McpServerToolResponse[]> {
-		const { projectId } = server;
 		const tools = await this.tools.listByVersion(server.versionId);
+		return await this.toToolResponses(server.projectId, tools, new Map());
+	}
+
+	private async toToolResponses(
+		projectId: string,
+		tools: McpServerTool[],
+		changes: Map<string, McpServerToolResponse['unpublishedChange']>,
+	): Promise<McpServerToolResponse[]> {
 		const skillChecks = await this.checkSkills(projectId, tools);
 		// Each check loads a published workflow version, so a large server checks a few at a time.
 		const responses: McpServerToolResponse[] = [];
@@ -265,15 +302,104 @@ export class McpServerToolsService {
 			const batch = tools.slice(i, i + CHECK_BATCH_SIZE);
 			responses.push(
 				...(await Promise.all(
-					batch.map(async (tool) =>
-						tool.kind === 'skill'
+					batch.map(async (tool) => ({
+						...(tool.kind === 'skill'
 							? toSkillResponse(tool, skillChecks.get(tool.targetId ?? ''))
-							: toToolResponse(tool, await this.brokenReason(projectId, tool)),
-					),
+							: toToolResponse(tool, await this.brokenReason(projectId, tool))),
+						unpublishedChange: changes.get(tool.key) ?? null,
+					})),
 				)),
 			);
 		}
 		return responses;
+	}
+
+	/**
+	 * The workflows and agents of a version that stop its publish: a workflow or an agent that is
+	 * not published, or that a tool cannot call for another reason.
+	 */
+	async publishBlockers(
+		projectId: string,
+		versionId: string,
+		ctx: OperationContext = {},
+	): Promise<McpServerPublishBlocker[]> {
+		const tools = (await this.tools.listByVersion(versionId, ctx)).filter(
+			(tool): tool is McpServerTool & { kind: 'workflow' | 'agent'; targetId: string } =>
+				(tool.kind === 'workflow' || tool.kind === 'agent') && tool.targetId !== null,
+		);
+		const broken: Array<{ tool: (typeof tools)[number]; reason: McpServerToolBrokenReason }> = [];
+		for (let i = 0; i < tools.length; i += CHECK_BATCH_SIZE) {
+			const batch = tools.slice(i, i + CHECK_BATCH_SIZE);
+			const reasons = await Promise.all(
+				batch.map(async (tool) => await this.brokenReason(projectId, tool, ctx)),
+			);
+			batch.forEach((tool, index) => {
+				const reason = reasons[index];
+				if (reason) broken.push({ tool, reason });
+			});
+		}
+		if (broken.length === 0) return [];
+		const workflowIds = broken.flatMap(({ tool }) =>
+			tool.kind === 'workflow' ? tool.targetId : [],
+		);
+		const [workflows, agents] = await Promise.all([
+			workflowIds.length > 0 ? this.workflows.list(projectId, workflowIds, ctx) : [],
+			broken.some(({ tool }) => tool.kind === 'agent') ? this.agents.list(projectId, ctx) : [],
+		]);
+		const names = new Map<string, string>([
+			...workflows.map(({ workflowId, name }) => [`workflow:${workflowId}`, name] as const),
+			...agents.map(({ agentId, name }) => [`agent:${agentId}`, name] as const),
+		]);
+		return broken.map(({ tool, reason }) => ({
+			toolKey: tool.key,
+			toolName: tool.toolName,
+			kind: tool.kind,
+			targetId: tool.targetId,
+			targetName: names.get(`${tool.kind}:${tool.targetId}`) ?? null,
+			reason: reason === 'not_published' ? 'not_published' : 'cannot_be_called',
+			brokenReason: reason,
+		}));
+	}
+
+	/** The workflow, agent, and skill versions that the tools of a version use now. */
+	async liveDependencies(
+		projectId: string,
+		versionId: string,
+		ctx: OperationContext,
+	): Promise<McpServerDependency[]> {
+		const tools = await this.tools.listByVersion(versionId, ctx);
+		const idsOf = (kind: McpServerToolKind) =>
+			tools.flatMap((tool) => (tool.kind === kind && tool.targetId ? tool.targetId : []));
+		const workflowIds = idsOf('workflow');
+		const agentIds = idsOf('agent');
+		const skillIds = idsOf('skill');
+		const [workflowVersions, agentVersions, skillVersions] = await Promise.all([
+			workflowIds.length > 0
+				? this.workflows.publishedVersionIds(projectId, workflowIds, ctx)
+				: new Map<string, string | null>(),
+			agentIds.length > 0
+				? this.agents.publishedVersionIds(projectId, agentIds, ctx)
+				: new Map<string, string | null>(),
+			skillIds.length > 0 ? this.skills.liveVersionIds(skillIds, ctx) : new Map<string, string>(),
+		]);
+		return [
+			...workflowIds.map((id) => ({
+				kind: 'workflow' as const,
+				id,
+				versionId: workflowVersions.get(id) ?? null,
+			})),
+			...agentIds.map((id) => ({
+				kind: 'agent' as const,
+				id,
+				versionId: agentVersions.get(id) ?? null,
+			})),
+			// A server serves the latest version of a skill, so the event records that version.
+			...skillIds.map((id) => ({
+				kind: 'skill' as const,
+				id,
+				versionId: skillVersions.get(id) ?? null,
+			})),
+		];
 	}
 
 	/** One check for every skill of the server. */
@@ -1582,6 +1708,7 @@ export class McpServerToolsService {
 	private async brokenReason(
 		projectId: string,
 		tool: McpServerTool,
+		ctx?: OperationContext,
 	): Promise<McpServerToolBrokenReason | null> {
 		if (tool.kind === 'node') {
 			const node = readNodeTool(tool.toolData);
@@ -1590,9 +1717,9 @@ export class McpServerToolsService {
 		if (!tool.targetId) return null;
 		switch (tool.kind) {
 			case 'workflow':
-				return await this.workflowBrokenReason(projectId, tool, tool.targetId);
+				return await this.workflowBrokenReason(projectId, tool, tool.targetId, ctx);
 			case 'agent': {
-				const described = await this.agents.describe(projectId, tool.targetId);
+				const described = await this.agents.describe(projectId, tool.targetId, { ctx });
 				return described.callable
 					? (described.reason ?? null)
 					: toAgentBrokenReason(described.reason);
@@ -1606,14 +1733,15 @@ export class McpServerToolsService {
 		projectId: string,
 		tool: McpServerTool,
 		workflowId: string,
+		ctx?: OperationContext,
 	): Promise<McpServerToolBrokenReason | null> {
 		const settings = readInputSettings(tool.toolData);
 		const hasFixedInput = [...settings.values()].some((setting) => setting.mode === 'fixed');
 		if (!hasFixedInput) {
-			const check = await this.workflows.check(projectId, workflowId);
+			const check = await this.workflows.check(projectId, workflowId, ctx);
 			return check.callable ? null : toBrokenReason(check.reason);
 		}
-		const described = await this.workflows.describe(projectId, workflowId);
+		const described = await this.workflows.describe(projectId, workflowId, { ctx });
 		if (!described.callable) return toBrokenReason(described.reason);
 		return invalidFixedInputs(described.inputSchema, settings).length > 0
 			? 'invalid_fixed_value'

@@ -6,7 +6,6 @@ import type {
 	McpServerRecord,
 	McpServerRepository,
 } from '../database/repositories/mcp-server.repository';
-import type { McpServerBlockRepository } from '../database/repositories/mcp-server-block.repository';
 import type { McpServerConnectionRepository } from '../database/repositories/mcp-server-connection.repository';
 import type { McpServerToolRepository } from '../database/repositories/mcp-server-tool.repository';
 import { McpServerNotFoundError } from '../errors/mcp-server-not-found.error';
@@ -15,6 +14,7 @@ import { McpServerUrlTakenError } from '../errors/mcp-server-url-taken.error';
 import type { RefreshTokenPort } from '../ports/refresh-token.port';
 import type { McpServerDraftsService } from '../services/mcp-server-drafts.service';
 import type { McpServerProtectedResource } from '../services/mcp-server-protected-resource.service';
+import type { McpServerPublishService } from '../services/mcp-server-publish.service';
 import { McpServersService } from '../services/mcp-servers.service';
 
 const PROJECT_ID = 'project-1';
@@ -46,15 +46,15 @@ function setup() {
 	const servers = mock<McpServerRepository>();
 	const tools = mock<McpServerToolRepository>();
 	const connections = mock<McpServerConnectionRepository>();
-	const blocks = mock<McpServerBlockRepository>();
 	const projectScopeService = mock<ProjectScopeService>();
 	const events = mock<EventService>();
 	const resources = mock<McpServerProtectedResource>();
 	const refreshTokens = mock<RefreshTokenPort>();
 	const drafts = mock<McpServerDraftsService>();
+	const publishing = mock<McpServerPublishService>();
 
 	servers.findInProject.mockResolvedValue(serverRow());
-	// Each save writes the changes to a new draft and publishes it.
+	// Each save writes the changes to a new draft.
 	drafts.save.mockImplementation(async (_projectId, _serverId, { changes = {} }, apply) => ({
 		server: serverRow(changes),
 		previous: serverRow(),
@@ -70,20 +70,19 @@ function setup() {
 		rows.map((server) => ({ server, project: { name: 'Marketing', type: 'team' as const } })),
 	);
 	connections.listByServer.mockResolvedValue([]);
-	blocks.listByServer.mockResolvedValue([]);
 
 	const service = new McpServersService(
 		servers,
 		tools,
 		connections,
-		blocks,
 		projectScopeService,
 		events,
 		resources,
 		refreshTokens,
 		drafts,
+		publishing,
 	);
-	return { service, servers, tools, connections, blocks, events, refreshTokens, drafts };
+	return { service, servers, tools, connections, events, refreshTokens, drafts };
 }
 
 describe('McpServersService telemetry', () => {
@@ -112,7 +111,7 @@ describe('McpServersService telemetry', () => {
 		});
 	});
 
-	it('emits both mcp-server-url-changed and mcp-server-updated when one save changes URL and name', async () => {
+	it('emits only mcp-server-updated when one save changes URL and name, because the URL waits for the publish', async () => {
 		const { service, events } = setup();
 
 		await service.update(
@@ -122,28 +121,21 @@ describe('McpServersService telemetry', () => {
 			ACTOR,
 		);
 
-		expect(events.emit).toHaveBeenCalledWith('mcp-server-url-changed', {
-			...ACTOR,
-			serverId: SERVER_ID,
-			connectionCount: 0,
-		});
-		expect(events.emit).toHaveBeenCalledWith('mcp-server-updated', {
+		expect(events.emit).toHaveBeenCalledExactlyOnceWith('mcp-server-updated', {
 			...ACTOR,
 			serverId: SERVER_ID,
 			fields: ['name'],
 		});
 	});
 
-	it('emits only mcp-server-url-changed when only the slug changes', async () => {
-		const { service, events } = setup();
+	it('emits no event and ends no connection when only the slug of the draft changes', async () => {
+		const { service, events, connections, refreshTokens } = setup();
 
 		await service.update(PROJECT_ID, SERVER_ID, { slug: 'new-slug' }, ACTOR);
 
-		expect(events.emit).toHaveBeenCalledExactlyOnceWith('mcp-server-url-changed', {
-			...ACTOR,
-			serverId: SERVER_ID,
-			connectionCount: 0,
-		});
+		expect(events.emit).not.toHaveBeenCalled();
+		expect(connections.deleteForServer).not.toHaveBeenCalled();
+		expect(refreshTokens.deleteForResource).not.toHaveBeenCalled();
 	});
 
 	it('emits mcp-server-deleted with serverAgeSeconds and toolCount', async () => {

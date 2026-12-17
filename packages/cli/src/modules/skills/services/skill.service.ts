@@ -474,6 +474,15 @@ export class SkillService {
 		return { count: page.count, skills: await this.mcpListItems(page.skills, isKnown) };
 	}
 
+	/** The id of the latest version of each skill, keyed by skill id, for a custom MCP server. */
+	async latestVersionIdsForMcpServer(
+		skillIds: string[],
+		ctx: OperationContext,
+	): Promise<Map<string, string>> {
+		if (skillIds.length === 0) return new Map();
+		return await this.skillRepository.findLatestVersionIds(skillIds, ctx);
+	}
+
 	/**
 	 * The latest saved version of these skills, in the given order, for one MCP list page.
 	 * Reads no content for a version that `isKnown` accepts.

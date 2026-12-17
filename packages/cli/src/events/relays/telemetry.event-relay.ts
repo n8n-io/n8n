@@ -459,6 +459,7 @@ export class TelemetryEventRelay extends EventRelay {
 			'mcp-server-created': (event) => this.mcpServerCreated(event),
 			'mcp-server-updated': (event) => this.mcpServerUpdated(event),
 			'mcp-server-url-changed': (event) => this.mcpServerUrlChanged(event),
+			'mcp-server-published': (event) => this.mcpServerPublished(event),
 			'mcp-server-deleted': (event) => this.mcpServerDeleted(event),
 			'mcp-server-tool-added': (event) => this.mcpServerToolAdded(event),
 			'mcp-server-tool-updated': (event) => this.mcpServerToolUpdated(event),
@@ -733,6 +734,30 @@ export class TelemetryEventRelay extends EventRelay {
 			server_id: serverId,
 			user_id: userId,
 			fields,
+			source,
+			thread_id: threadId,
+		});
+	}
+
+	private mcpServerPublished({
+		serverId,
+		projectId,
+		userId,
+		versionNumber,
+		capabilityCount,
+		changedCapabilityCount,
+		firstPublish,
+		source,
+		threadId,
+	}: RelayEventMap['mcp-server-published']) {
+		this.telemetry.track(TELEMETRY_EVENT.CUSTOM_MCP_SERVERS.USER_PUBLISHED_CUSTOM_MCP_SERVER, {
+			server_id: serverId,
+			project_id: projectId,
+			user_id: userId,
+			version_number: versionNumber,
+			capability_count: capabilityCount,
+			changed_capability_count: changedCapabilityCount,
+			first_publish: firstPublish,
 			source,
 			thread_id: threadId,
 		});
