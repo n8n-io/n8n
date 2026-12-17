@@ -10,6 +10,7 @@
 import { $, echo, fs, chalk } from 'zx';
 import { parseAllDocuments } from 'yaml';
 import { useGitBashPaths } from './zx-git-bash-paths.mjs';
+import { formatBuildFailure, withTemporaryDirectory } from './build-n8n-helpers.mjs';
 import {
 	rewriteTaskRunnerImporter,
 	linuxBindingTargets,
@@ -19,7 +20,6 @@ import {
 import { createRequire } from 'node:module';
 import path from 'path';
 import { fileURLToPath } from 'node:url';
-import os from 'os';
 
 // Check if running in a CI environment
 const isCI = process.env.CI === 'true';
@@ -80,36 +80,6 @@ function printDivider() {
 	echo(chalk.gray('-----------------------------------------------'));
 }
 
-// A failed command can print more than a CI log holds. Keep the end of the
-// output, where the failure is.
-const MAX_FAILURE_OUTPUT_CHARS = 4000;
-
-function truncateFailureOutput(text) {
-	if (text.length <= MAX_FAILURE_OUTPUT_CHARS) return text;
-	return `(truncated)\n${text.slice(-MAX_FAILURE_OUTPUT_CHARS)}`;
-}
-
-// Report what locates a failed command: captured stderr, the error message and
-// the exit code. Print no error object and no environment variables.
-function formatBuildFailure(error) {
-	if (error === null || typeof error !== 'object') return String(error);
-
-	const stderr = typeof error.stderr === 'string' ? error.stderr.trim() : '';
-	let message = typeof error.message === 'string' ? error.message.trim() : '';
-	// zx repeats the stderr at the start of its message and ends the message with
-	// the exit code and signal, which are printed as separate lines below.
-	if (stderr && message.startsWith(stderr)) message = message.slice(stderr.length).trim();
-	message = message.replace(/(?:\n\s*(?:exit code|signal):[^\n]*)+$/, '').trim();
-
-	const lines = [];
-	if (stderr) lines.push(`stderr:\n${truncateFailureOutput(stderr)}`);
-	if (message) lines.push(`message:\n${truncateFailureOutput(message)}`);
-	if (typeof error.code === 'string') lines.push(`code: ${error.code}`);
-	if (error.signal) lines.push(`signal: ${error.signal}`);
-	if (error.exitCode != null) lines.push(`exit code: ${error.exitCode}`);
-	return lines.join('\n');
-}
-
 // #endregion ===== Helper Functions =====
 
 // #region ===== Main Build Process =====
@@ -143,7 +113,7 @@ try {
 	await buildProcess;
 
 	echo(chalk.green('✅ pnpm install and build completed'));
-} catch {
+} catch (error) {
 	console.error(chalk.red('\n🛑 BUILD PROCESS FAILED!'));
 	console.error(chalk.red('An error occurred during the build process:'));
 	console.error(chalk.dim(formatBuildFailure(error)));
@@ -315,9 +285,8 @@ async function prepareNativePackages() {
 			return { binding, spec, expected };
 		});
 
-		// Run npm only once per wrapper. Check every tarball before extraction.
-		const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'n8n-napi-bindings-'));
-		try {
+		// Run npm once per wrapper and remove its tarballs after extraction or failure.
+		await withTemporaryDirectory('n8n-napi-bindings-', async (dir) => {
 			const specs = bindings.map(({ spec }) => spec);
 			const { stdout } =
 				await $`npm pack ${specs} --ignore-scripts --pack-destination ${dir} --json`;
@@ -331,11 +300,7 @@ async function prepareNativePackages() {
 				await fs.ensureDir(bindingDir);
 				await $`tar -xzf ${path.join(dir, tarball.filename)} -C ${bindingDir} --strip-components=1`;
 			}
-		} finally {
-			await fs.remove(dir);
-		}
-	} finally {
-		await fs.remove(bindingTarballDir).catch(() => {});
+		});
 	}
 	await Promise.all([addLinuxBindings('@napi-rs/canvas'), addLinuxBindings('@napi-rs/image')]);
 	echo(chalk.green('✅ Linux bindings added'));
