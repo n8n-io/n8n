@@ -256,6 +256,20 @@ describe('CloudBrowserSessionManager', () => {
 		expect(provider.releaseSession).not.toHaveBeenCalled();
 	});
 
+	it('keeps the credentials of a run, with no session, until the run ends', async () => {
+		const allowed = {
+			projectId: 'project-1',
+			credentials: [{ type: 'openAiApi', name: 'OpenAI', secretFields: ['apiKey'] }],
+		};
+		manager.setAllowedCredentials('thread-1', allowed);
+
+		eventService.emit('agent-run-ended', { threadId: 'thread-2' });
+		expect(manager.getAllowedCredentialsOf('thread-1')).toEqual(allowed);
+
+		eventService.emit('agent-run-ended', { threadId: 'thread-1' });
+		expect(manager.getAllowedCredentialsOf('thread-1')).toBeUndefined();
+	});
+
 	it('ends the session on release, also when the provider fails', async () => {
 		const { toolkit, connection } = fakeToolkit();
 		createBrowserTools.mockReturnValue(toolkit);
@@ -436,6 +450,36 @@ describe('CloudBrowserSessionManager', () => {
 			expect(manager.closedReason('thread-1')).toBe('userControlTimeout');
 		});
 
+		it('keeps the session for 30 minutes while a credential card waits for the user', async () => {
+			const { toolkit, connection } = fakeToolkit();
+			createBrowserTools.mockReturnValue(toolkit);
+			await manager.start(scope);
+
+			// Like browser_create_credential: it opens the card inside its call.
+			await manager.use('thread-1', async () => manager.keepForCredentialApproval('thread-1'));
+			await vi.advanceTimersByTimeAsync(USER_CONTROL_MS - 1000);
+			expect(connection.disconnect).not.toHaveBeenCalled();
+			await vi.advanceTimersByTimeAsync(1000);
+
+			expect(connection.disconnect).toHaveBeenCalledTimes(1);
+			expect(manager.closedReason('thread-1')).toBe('idleTimeout');
+		});
+
+		it('goes back to the idle time of 15 minutes with the next tool call after a credential card', async () => {
+			const { toolkit, connection } = fakeToolkit();
+			createBrowserTools.mockReturnValue(toolkit);
+			await manager.start(scope);
+			await manager.use('thread-1', async () => manager.keepForCredentialApproval('thread-1'));
+
+			await toolkitOf('thread-1');
+			await vi.advanceTimersByTimeAsync(IDLE_MS - 1000);
+			expect(connection.disconnect).not.toHaveBeenCalled();
+			await vi.advanceTimersByTimeAsync(1000);
+
+			expect(connection.disconnect).toHaveBeenCalledTimes(1);
+			expect(manager.closedReason('thread-1')).toBe('idleTimeout');
+		});
+
 		it('goes back to the idle time of 15 minutes when the user gives control back', async () => {
 			const { toolkit, connection } = fakeToolkit();
 			createBrowserTools.mockReturnValue(toolkit);
@@ -596,6 +640,171 @@ describe('CloudBrowserSessionManager', () => {
 			manager.returnControlToAgent('thread-1');
 			manager.giveControlToUser('thread-1', 'user-1');
 			expect(manager.shouldTellAgentToWait('thread-1')).toBe(true);
+		});
+	});
+
+	describe('secrets buffer', () => {
+		beforeEach(() => {
+			createBrowserTools.mockImplementation(() => fakeToolkit().toolkit);
+		});
+
+		it('keeps the captured fields of each credentials key apart', async () => {
+			await manager.start(scope);
+			const buffer = manager.secretsBuffer('thread-1');
+
+			buffer?.capture('openai', 'apiKey', 'sk-1');
+			buffer?.capture('openai', 'orgId', 'org-1');
+			buffer?.capture('github', 'token', 'ghp-1');
+
+			expect(buffer?.getFields('openai')).toEqual(
+				new Map([
+					['apiKey', 'sk-1'],
+					['orgId', 'org-1'],
+				]),
+			);
+			expect(buffer?.getFields('github')).toEqual(new Map([['token', 'ghp-1']]));
+		});
+
+		it('keeps the last value when a field is captured again', async () => {
+			await manager.start(scope);
+			const buffer = manager.secretsBuffer('thread-1');
+
+			buffer?.capture('openai', 'apiKey', 'sk-old');
+			buffer?.capture('openai', 'apiKey', 'sk-new');
+
+			expect(buffer?.getFields('openai')?.get('apiKey')).toBe('sk-new');
+		});
+
+		it('clears one credentials key and keeps the others', async () => {
+			await manager.start(scope);
+			const buffer = manager.secretsBuffer('thread-1');
+			buffer?.capture('openai', 'apiKey', 'sk-1');
+			buffer?.capture('github', 'token', 'ghp-1');
+
+			buffer?.clear('openai');
+
+			expect(buffer?.getFields('openai')).toBeUndefined();
+			expect(manager.secretsBuffer('thread-1')?.getFields('github')?.get('token')).toBe('ghp-1');
+		});
+
+		it('gives the secrets of the session to each read of its buffer', async () => {
+			await manager.start(scope);
+
+			manager.secretsBuffer('thread-1')?.capture('openai', 'apiKey', 'sk-1');
+
+			expect(manager.secretsBuffer('thread-1')?.getFields('openai')?.get('apiKey')).toBe('sk-1');
+		});
+
+		it('gives no buffer for a thread without a session', () => {
+			expect(manager.secretsBuffer('thread-1')).toBeUndefined();
+		});
+
+		it('keeps the secrets of a thread out of the buffer of another thread', async () => {
+			await manager.start(scope);
+			await manager.start({ ...scope, threadId: 'thread-2' });
+
+			manager.secretsBuffer('thread-1')?.capture('openai', 'apiKey', 'sk-1');
+
+			expect(manager.secretsBuffer('thread-2')?.getFields('openai')).toBeUndefined();
+		});
+
+		it('starts a new session of the thread with an empty buffer', async () => {
+			await manager.start(scope);
+			manager.secretsBuffer('thread-1')?.capture('openai', 'apiKey', 'sk-1');
+
+			await manager.start(scope);
+
+			expect(manager.secretsBuffer('thread-1')?.getFields('openai')).toBeUndefined();
+		});
+
+		it('empties a buffer that a call still holds when its session ends', async () => {
+			await manager.start(scope);
+			const buffer = manager.secretsBuffer('thread-1');
+			buffer?.capture('openai', 'apiKey', 'sk-1');
+
+			await manager.release('thread-1');
+
+			expect(buffer?.getFields('openai')).toBeUndefined();
+			expect(manager.secretsBuffer('thread-1')).toBeUndefined();
+		});
+
+		it('keeps a capture through the buffer of an ended session out of the next session', async () => {
+			await manager.start(scope);
+			const oldBuffer = manager.secretsBuffer('thread-1', 'old.example.com');
+			await manager.release('thread-1');
+			await manager.start(scope);
+
+			oldBuffer?.capture('openai', 'apiKey', 'sk-late');
+
+			expect(manager.secretsBuffer('thread-1')?.getFields('openai')).toBeUndefined();
+			expect(manager.secretSourceHostnames('thread-1', 'openai')).toEqual([]);
+		});
+
+		it('empties the fields that a call still holds when its session ends', async () => {
+			await manager.start(scope);
+			manager.secretsBuffer('thread-1')?.capture('openai', 'apiKey', 'sk-1');
+			const fields = manager.secretsBuffer('thread-1')?.getFields('openai');
+
+			await manager.release('thread-1');
+
+			expect(fields?.size).toBe(0);
+		});
+
+		it('empties the buffer when the run of the thread ends', async () => {
+			await manager.start(scope);
+			const buffer = manager.secretsBuffer('thread-1');
+			buffer?.capture('openai', 'apiKey', 'sk-1');
+
+			eventService.emit('agent-run-ended', { threadId: 'thread-1' });
+			await vi.waitFor(() => expect(provider.releaseSession).toHaveBeenCalled());
+
+			expect(buffer?.getFields('openai')).toBeUndefined();
+		});
+
+		it('records the hostnames that the secrets of each credentials key came from', async () => {
+			await manager.start(scope);
+
+			manager.secretsBuffer('thread-1', 'platform.openai.com')?.capture('openai', 'apiKey', 'sk');
+			manager.secretsBuffer('thread-1', 'auth.openai.com')?.capture('openai', 'orgId', 'org');
+			manager.secretsBuffer('thread-1', 'platform.openai.com')?.capture('openai', 'apiKey', 'sk');
+			manager.secretsBuffer('thread-1', 'github.com')?.capture('github', 'token', 'ghp');
+
+			expect(manager.secretSourceHostnames('thread-1', 'openai')).toEqual([
+				'platform.openai.com',
+				'auth.openai.com',
+			]);
+			expect(manager.secretSourceHostnames('thread-1', 'github')).toEqual(['github.com']);
+		});
+
+		it('records no hostname for a capture without one', async () => {
+			await manager.start(scope);
+
+			manager.secretsBuffer('thread-1')?.capture('openai', 'apiKey', 'sk');
+
+			expect(manager.secretSourceHostnames('thread-1', 'openai')).toEqual([]);
+		});
+
+		it('forgets the hostnames of a credentials key when it is cleared or its session ends', async () => {
+			await manager.start(scope);
+			const buffer = manager.secretsBuffer('thread-1', 'platform.openai.com');
+			buffer?.capture('openai', 'apiKey', 'sk');
+			buffer?.capture('github', 'token', 'ghp');
+
+			buffer?.clear('openai');
+
+			expect(manager.secretSourceHostnames('thread-1', 'openai')).toEqual([]);
+			await manager.release('thread-1');
+			expect(manager.secretSourceHostnames('thread-1', 'github')).toEqual([]);
+		});
+
+		it('empties the buffer when the session is released as idle', async () => {
+			await manager.start(scope);
+			const buffer = manager.secretsBuffer('thread-1');
+			buffer?.capture('openai', 'apiKey', 'sk-1');
+
+			await vi.advanceTimersByTimeAsync(IDLE_MS);
+
+			expect(buffer?.getFields('openai')).toBeUndefined();
 		});
 	});
 

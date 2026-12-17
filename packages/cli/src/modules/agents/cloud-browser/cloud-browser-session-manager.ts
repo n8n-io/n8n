@@ -4,11 +4,12 @@ import { EventService, PushProxy } from '@n8n/backend-services';
 import { OnShutdown } from '@n8n/decorators';
 import { Service } from '@n8n/di';
 import { BaseError, UserError } from '@n8n/errors';
-import type { BrowserToolkit } from '@n8n/mcp-browser';
+import type { BrowserToolkit, SecretsBuffer } from '@n8n/mcp-browser';
 import { ensureError } from '@n8n/utils/errors/ensure-error';
 
 import { AiGatewayCloudBrowserSessionProvider } from './ai-gateway-cloud-browser-session-provider';
 import type {
+	CloudBrowserAllowedCredentials,
 	CloudBrowserSession,
 	CloudBrowserSessionOptions,
 	CloudBrowserSessionProvider,
@@ -50,7 +51,22 @@ interface ConnectedSession {
 	/** Tool calls that have not returned yet. The idle timer runs only when this is zero. */
 	pendingCalls: number;
 	sessionControl: SessionControl;
+	/**
+	 * Secrets captured from pages of this session, by credentials key. They stay in this
+	 * process and go with the session.
+	 */
+	secrets: Map<string, CapturedSecrets>;
+	/** A credential card waits for the user, so the session gets the user control timeout. */
+	waitsForCredentialApproval: boolean;
 	idleTimer?: NodeJS.Timeout;
+}
+
+/** The secrets of one credentials key. */
+interface CapturedSecrets {
+	/** The values by field. */
+	fields: Map<string, string>;
+	/** The hostnames of the pages that the values came from, so the user can check them. */
+	sourceHostnames: Set<string>;
 }
 
 /**
@@ -93,15 +109,23 @@ export class CloudBrowserSessionManager {
 	 */
 	private readonly userNotes = new Map<string, string[]>();
 
+	/**
+	 * The credentials that the run of a thread can create. Kept by thread, so a new session of
+	 * the run can create them too. Kept in memory, like the secrets they are made from.
+	 */
+	private readonly allowedCredentials = new Map<string, CloudBrowserAllowedCredentials>();
+
 	constructor(
 		private readonly aiGatewayProvider: AiGatewayCloudBrowserSessionProvider,
 		eventService: EventService,
 		private readonly logger: Logger,
 		private readonly push: PushProxy,
 	) {
-		// No session outlives the run that it was opened for. Nothing reads its notes after it.
+		// No session outlives the run that it was opened for. Nothing reads its notes or its
+		// credentials after it.
 		eventService.on('agent-run-ended', async ({ threadId }) => {
 			this.userNotes.delete(threadId);
+			this.allowedCredentials.delete(threadId);
 			await this.release(threadId);
 		});
 	}
@@ -138,6 +162,8 @@ export class CloudBrowserSessionManager {
 		}
 
 		connected.pendingCalls += 1;
+		// A new call means the credential card is answered, so the idle timeout applies again.
+		connected.waitsForCredentialApproval = false;
 		clearTimeout(connected.idleTimer);
 		try {
 			return await fn(connected.toolkit);
@@ -259,6 +285,34 @@ export class CloudBrowserSessionManager {
 		return true;
 	}
 
+	/**
+	 * The secrets buffer of the thread's session, or `undefined` without a session. Read it in
+	 * the function given to `use`, so it belongs to the session that the call runs on.
+	 * A value captured through it is recorded as coming from `pageHostname`.
+	 */
+	secretsBuffer(threadId: string, pageHostname?: string): SecretsBuffer | undefined {
+		const secrets = this.sessions.get(threadId)?.secrets;
+		if (!secrets) return undefined;
+		return {
+			capture(credentialsKey, field, value) {
+				const captured = secrets.get(credentialsKey) ?? {
+					fields: new Map<string, string>(),
+					sourceHostnames: new Set<string>(),
+				};
+				captured.fields.set(field, value);
+				if (pageHostname) captured.sourceHostnames.add(pageHostname);
+				secrets.set(credentialsKey, captured);
+			},
+			getFields: (credentialsKey) => secrets.get(credentialsKey)?.fields,
+			clear: (credentialsKey) => secrets.delete(credentialsKey),
+		};
+	}
+
+	/** The hostnames of the pages that the secrets of `credentialsKey` came from. */
+	secretSourceHostnames(threadId: string, credentialsKey: string): string[] {
+		return [...(this.sessions.get(threadId)?.secrets.get(credentialsKey)?.sourceHostnames ?? [])];
+	}
+
 	/** How many windows the session of the thread has open. */
 	windowCount(threadId: string): number {
 		return this.sessions.get(threadId)?.windows.length ?? 0;
@@ -331,6 +385,26 @@ export class CloudBrowserSessionManager {
 		};
 	}
 
+	/**
+	 * Keeps the session open for the user control timeout, not the idle timeout, while a credential
+	 * card waits. The captured secrets close with the session, so an Allow after the idle timeout
+	 * would find no secret.
+	 */
+	keepForCredentialApproval(threadId: string) {
+		const connected = this.sessions.get(threadId);
+		if (connected) connected.waitsForCredentialApproval = true;
+	}
+
+	/** Lets the run of the thread create these credentials, until the run ends. */
+	setAllowedCredentials(threadId: string, allowed: CloudBrowserAllowedCredentials) {
+		this.allowedCredentials.set(threadId, allowed);
+	}
+
+	/** The credentials that the run of the thread can create. None when the run lists none. */
+	getAllowedCredentialsOf(threadId: string): CloudBrowserAllowedCredentials | undefined {
+		return this.allowedCredentials.get(threadId);
+	}
+
 	/** Why the session of the thread closed, unless the agent or its run closed it. */
 	closedReason(threadId: string): CloudBrowserSessionClosedReason | undefined {
 		return this.closedReasons.get(threadId);
@@ -374,6 +448,8 @@ export class CloudBrowserSessionManager {
 				windowReportedToAgent: activePageId,
 				pendingCalls: 0,
 				sessionControl: AGENT_CONTROL,
+				waitsForCredentialApproval: false,
+				secrets: new Map(),
 			};
 			// The connection uses this hook to clear its own state, so ours runs after it.
 			const onDisconnect = adapter.onDisconnect;
@@ -464,6 +540,9 @@ export class CloudBrowserSessionManager {
 		if (!connected) return;
 		this.sessions.delete(threadId);
 		clearTimeout(connected.idleTimer);
+		// A call that still holds the buffer or its fields must not find the secrets after the session ended.
+		for (const { fields } of connected.secrets.values()) fields.clear();
+		connected.secrets.clear();
 		// The session ends with its connection, also when the provider cannot be reached.
 		try {
 			await connected.toolkit.connection.disconnect();
@@ -500,6 +579,7 @@ export class CloudBrowserSessionManager {
 			return;
 
 		const userInControl = connected.sessionControl.controlledBy === 'user';
+		const waitsForUser = userInControl || connected.waitsForCredentialApproval;
 		connected.idleTimer = setTimeout(
 			async () => {
 				this.logger.info('Releasing idle cloud browser session', {
@@ -509,7 +589,7 @@ export class CloudBrowserSessionManager {
 				});
 				await this.releaseBecause(connected, userInControl ? 'userControlTimeout' : 'idleTimeout');
 			},
-			userInControl ? CLOUD_BROWSER_USER_CONTROL_TIMEOUT_MS : CLOUD_BROWSER_SESSION_IDLE_TIMEOUT_MS,
+			waitsForUser ? CLOUD_BROWSER_USER_CONTROL_TIMEOUT_MS : CLOUD_BROWSER_SESSION_IDLE_TIMEOUT_MS,
 		);
 		// The timer alone must not keep the process running.
 		connected.idleTimer.unref();
