@@ -1028,7 +1028,7 @@
     "sanitize-html": "catalog:",
     "semver": "catalog:",
     "simple-git": "catalog:",
-    "snowflake-sdk": "3.3.0",
+    "snowflake-sdk": "3.4.0",
     "ssh2-sftp-client": "12.1.0",
     "tar": "catalog:",
     "tmp-promise": "catalog:",
