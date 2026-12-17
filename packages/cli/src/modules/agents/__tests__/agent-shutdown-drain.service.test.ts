@@ -5,6 +5,8 @@ import { mock } from 'vitest-mock-extended';
 import type { AgentExecutionService } from '../agent-execution.service';
 import { AgentShutdownDrain, BACKGROUND_JOB_SHUTDOWN_ERROR } from '../agent-shutdown-drain.service';
 import type { AgentBackgroundJobService } from '../background/agent-background-job.service';
+import type { InProcessTurnRunner } from '../queue/in-process-turn-runner';
+import type { QueuedTurnRunner } from '../queue/queued-turn-runner';
 import { testCluster } from './test-utils/cluster';
 
 describe('AgentShutdownDrain', () => {
@@ -14,6 +16,7 @@ describe('AgentShutdownDrain', () => {
 	const setup = (
 		localIds: () => string[],
 		backgroundRuns: () => number = () => 0,
+		requestTurns: () => number = () => 0,
 		instanceType: 'main' | 'worker' = 'main',
 	) => {
 		const executionService = mock<AgentExecutionService>();
@@ -22,12 +25,18 @@ describe('AgentShutdownDrain', () => {
 		const backgroundJobs = mock<AgentBackgroundJobService>();
 		Object.defineProperty(backgroundJobs, 'localRunCount', { get: backgroundRuns });
 		backgroundJobs.stopLocalRuns.mockResolvedValue(1);
+		const inProcessTurns = mock<InProcessTurnRunner>();
+		Object.defineProperty(inProcessTurns, 'runningCount', { get: requestTurns });
+		const queuedTurns = mock<QueuedTurnRunner>();
+		Object.defineProperty(queuedTurns, 'runningCount', { get: () => 0 });
 		const drain = new AgentShutdownDrain(
 			mockLogger(),
 			globalConfig,
 			executionService,
 			testCluster({ queue: true, instanceType }),
 			backgroundJobs,
+			inProcessTurns,
+			queuedTurns,
 		);
 		return { drain, executionService, backgroundJobs };
 	};
@@ -71,12 +80,38 @@ describe('AgentShutdownDrain', () => {
 	});
 
 	it('leaves the turns of workflow jobs on a worker to the job drain', async () => {
-		const { drain, executionService } = setup(() => ['execution-1'], undefined, 'worker');
+		const { drain, executionService } = setup(
+			() => ['execution-1'],
+			undefined,
+			undefined,
+			'worker',
+		);
 
 		await drain.drain();
 
 		// A running job may still start a turn, and the job wait lets turns finish.
 		expect(executionService.beginShutdown).not.toHaveBeenCalled();
+		expect(executionService.interruptLocalExecutions).not.toHaveBeenCalled();
+	});
+
+	it('waits for request turns that have no execution yet', async () => {
+		let requestTurns = 1;
+		const { drain, executionService } = setup(
+			() => [],
+			() => 0,
+			() => requestTurns,
+		);
+
+		let finished = false;
+		const done = drain.drain().then(() => {
+			finished = true;
+		});
+		await vi.advanceTimersByTimeAsync(1_000);
+		expect(finished).toBe(false);
+		requestTurns = 0;
+		await vi.advanceTimersByTimeAsync(AgentShutdownDrain.POLL_INTERVAL_MS);
+		await done;
+
 		expect(executionService.interruptLocalExecutions).not.toHaveBeenCalled();
 	});
 

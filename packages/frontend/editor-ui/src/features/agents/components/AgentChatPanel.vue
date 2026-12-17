@@ -77,6 +77,7 @@ import {
 	AGENTS_CHAT_INTERACTION_EXTENSIONS,
 	type AgentsChatInteractionExtension,
 } from '@/features/ai/shared/agentsChat/interactionRegistry';
+import AgentChatBusyNotice from './AgentChatBusyNotice.vue';
 import AgentChatEmptyState from './AgentChatEmptyState.vue';
 import AgentNewTestRunButton from './AgentNewTestRunButton.vue';
 import AgentTestRunToolsNotice from './AgentTestRunToolsNotice.vue';
@@ -399,6 +400,8 @@ const {
 	resume,
 	cancelAndSteer,
 	dismissFatalError,
+	serverBusy,
+	dismissServerBusy,
 	dismissWarning,
 	clearBudgetNotices,
 	sessionTestTaskId,
@@ -2469,6 +2472,10 @@ onBeforeUnmount(() => {
 					</N8nTooltip>
 				</template>
 			</N8nCallout>
+		</div>
+
+		<div v-if="serverBusy" :class="$style.warningBanner">
+			<AgentChatBusyNotice :notice="serverBusy" @dismiss="dismissServerBusy" />
 		</div>
 
 		<template v-if="isCenteredEmpty">
