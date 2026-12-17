@@ -1,0 +1,45 @@
+packages/cli/test/integration/database/repositories/account-repositories.test.ts
+  s_06fc01faaa3b18::t_d61a3b2cf2d80d 177-185
+packages/cli/src/events/relays/redactable.ts
+  h_435b1d7d3e52c0 1-38
+packages/cli/src/utils/to-user-like.ts
+  h_435b1d7d3e52c0 1,13-16,18-23
+  s_06fc01faaa3b18::t_b9cb50d568ca1f 5-8
+  s_06fc01faaa3b18::t_6a07a2c426445a 12
+  s_06fc01faaa3b18::t_268abd017b59d0 17
+packages/@n8n/decorators/src/redactable.ts
+  h_435b1d7d3e52c0 11,29
+packages/cli/src/events/__tests__/log-streaming-event-relay.test.ts
+  s_06fc01faaa3b18::t_b1f27f2f7e81bf 2-11,2791,2817,2828-2861,4416,4436,6199-6319
+  s_06fc01faaa3b18::t_b2d9ad5f2c83fa 6320
+packages/cli/src/utils/__tests__/to-user-like.test.ts
+  s_06fc01faaa3b18::t_bebcdabdbfbe76 9,24,28,35-46,49-50,53
+packages/@n8n/decorators/src/__tests__/redactable.test.ts
+  s_06fc01faaa3b18::t_cb378fe34fe7ae 15-16,204-237
+  s_06fc01faaa3b18::t_7eca8ae4e1479d 238
+packages/cli/src/events/relays/log-streaming.event-relay.ts
+  s_06fc01faaa3b18::t_d6e1fc63e9f361 16
+packages/cli/src/types/user-like.types.ts
+  h_435b1d7d3e52c0 1-2,12
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "324f4894803e1163c45cf1485ea7a06706500f64",
+  "prompts": {},
+  "humans": {
+    "h_435b1d7d3e52c0": {
+      "author": "Andreas Fitzek <andreas.fitzek@n8n.io>"
+    }
+  },
+  "sessions": {
+    "s_06fc01faaa3b18": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "83d840de-c309-4fa0-91bd-d328e00c5080",
+        "model": "claude-fable-5-2"
+      },
+      "human_author": "Andreas Fitzek <andreas.fitzek@n8n.io>"
+    }
+  }
+}
