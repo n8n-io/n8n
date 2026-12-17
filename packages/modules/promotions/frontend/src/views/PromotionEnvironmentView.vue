@@ -212,6 +212,9 @@ function pickType(type: PromotionProviderType) {
 }
 
 function onProviderSaved(change: PromotionProviderChange) {
+	if (sharedProvider.value?.id === change.id) {
+		sharedProvider.value = { ...sharedProvider.value, name: change.name };
+	}
 	if (!loaded.value) {
 		createdProviderId.value = change.id;
 		return;
