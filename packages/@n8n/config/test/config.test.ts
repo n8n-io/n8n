@@ -817,6 +817,7 @@ describe('GlobalConfig', () => {
 			mcpAccessEnabled: false,
 			skillSyncManagedByEnv: false,
 			skillSyncEnabled: false,
+			knowledgeCollectionsManagedByEnv: false,
 			preferencesManagedByEnv: false,
 			preferencesEnabled: false,
 			communityPackagesManagedByEnv: false,
