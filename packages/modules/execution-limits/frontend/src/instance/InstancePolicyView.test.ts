@@ -5,6 +5,7 @@ import { makeRestApiRequest } from '@n8n/rest-api-client';
 import userEvent from '@testing-library/user-event';
 import { waitFor, within } from '@testing-library/vue';
 import { createPinia } from 'pinia';
+import { ref } from 'vue';
 import { EXECUTION_LIMITS_VIEW } from '../execution-limits.constants';
 import InstancePolicyView from './InstancePolicyView.vue';
 
@@ -13,6 +14,13 @@ const { push } = vi.hoisted(() => ({ push: vi.fn() }));
 vi.mock('vue-router', async (importOriginal) => ({
 	...(await importOriginal<typeof import('vue-router')>()),
 	useRouter: () => ({ push }),
+}));
+
+const executionLimitsAccess = vi.hoisted(() => ({ canUpdate: true }));
+vi.mock('../composables/useExecutionLimitsAccess', () => ({
+	useExecutionLimitsAccess: () => ({
+		canUpdateExecutionLimits: ref(executionLimitsAccess.canUpdate),
+	}),
 }));
 
 vi.mock('@n8n/rest-api-client', async (importOriginal) => ({
@@ -49,6 +57,7 @@ async function render(stored: InstanceExecutionLimitDto, put?: () => Promise<unk
 describe('InstancePolicyView', () => {
 	beforeEach(() => {
 		vi.clearAllMocks();
+		executionLimitsAccess.canUpdate = true;
 	});
 
 	it('shows the period and the hard limit from the server', async () => {
@@ -143,6 +152,18 @@ describe('InstancePolicyView', () => {
 		const { queryByRole } = await render({ periodUnit: 'month', maxExecutions: null });
 
 		expect(queryByRole('button', { name: 'Remove instance limits' })).not.toBeInTheDocument();
+	});
+
+	it('shows the saved limit as read-only without the update scope', async () => {
+		executionLimitsAccess.canUpdate = false;
+		const { getByRole, queryByRole } = await render({ periodUnit: 'month', maxExecutions: 1000 });
+
+		expect(getByRole('radio', { name: 'Monthly' })).toBeChecked();
+		expect(getByRole('radio', { name: 'Monthly' })).toBeDisabled();
+		expect(getByRole('spinbutton', { name: 'Hard limit' })).toHaveValue('1,000');
+		expect(getByRole('spinbutton', { name: 'Hard limit' })).toBeDisabled();
+		expect(queryByRole('button', { name: 'Remove instance limits' })).not.toBeInTheDocument();
+		expect(queryByRole('button', { name: 'Remove limit' })).not.toBeInTheDocument();
 	});
 
 	it('shows the API error in a toast and keeps the draft when the save fails', async () => {

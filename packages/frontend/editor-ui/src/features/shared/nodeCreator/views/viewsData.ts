@@ -76,6 +76,7 @@ import type {
 } from '@/Interface';
 import type { BaseTextKey } from '@n8n/i18n';
 import { useI18n } from '@n8n/i18n';
+import { useTriggerPickerScheduleFirstStore } from '@/experiments/triggerPickerScheduleFirst/stores/triggerPickerScheduleFirst.store'; // Experiment cleanup (P-GROX-1969 trigger picker schedule first)
 import camelCase from 'lodash/camelCase';
 import type { INodeTypeDescription, NodeConnectionType, Themed } from 'n8n-workflow';
 import { EVALUATION_TRIGGER_NODE_TYPE, isHitlToolType, NodeConnectionTypes } from 'n8n-workflow';
@@ -517,6 +518,16 @@ export function TriggerView(_nodes: SimplifiedNodeType[] = []) {
 			getAddEmptyGroupCommand(i18n),
 		],
 	};
+
+	// Experiment cleanup (P-GROX-1969 trigger picker schedule first)
+	// Treatment: "On a schedule" first, "On app event" second and "Trigger manually" third. The
+	// other triggers keep their order. Removal: drop this block.
+	if (useTriggerPickerScheduleFirstStore().isTreatment) {
+		const firstKeys = [SCHEDULE_TRIGGER_NODE_TYPE, DEFAULT_SUBCATEGORY, MANUAL_TRIGGER_NODE_TYPE];
+		const firstItems = firstKeys.flatMap((key) => view.items.filter((item) => item.key === key));
+		view.items = [...firstItems, ...view.items.filter((item) => !firstKeys.includes(item.key))];
+	}
+	// EOF Experiment cleanup
 
 	return view;
 }

@@ -1,6 +1,6 @@
 import type { SupportedCustomMcpWorkflowTrigger } from '@n8n/api-types';
 import { GlobalConfig, WorkflowsConfig } from '@n8n/config';
-import type { WorkflowEntity } from '@n8n/db';
+import type { OperationContext, WorkflowEntity } from '@n8n/db';
 import { Service } from '@n8n/di';
 import { isRecord } from '@n8n/utils/is-record';
 import { createDeferredPromise, type IDeferredPromise } from '@n8n/utils/promise/deferred-promise';
@@ -91,6 +91,7 @@ export type CallableWorkflowDescription =
 	| { callable: false; reason: CallableWorkflowRefusal };
 
 export interface CallableWorkflowDescribeOptions extends CallableWorkflowTriggerOptions {
+	ctx?: OperationContext;
 	/** Fall back to the saved draft when the workflow has no published version. */
 	allowDraft?: boolean;
 }
@@ -164,10 +165,11 @@ export class CallableWorkflowRunner {
 	async check(
 		projectId: string,
 		workflowId: string,
-		options?: CallableWorkflowTriggerOptions,
+		options?: CallableWorkflowTriggerOptions & { ctx?: OperationContext },
 	): Promise<CallableWorkflowCheck> {
 		const checked = await this.load(projectId, workflowId, {
 			preview: true,
+			ctx: options?.ctx,
 			supportedTriggers: options?.supportedTriggers,
 		});
 		// The entity stays in the runner, so a caller cannot hand it to its module.
@@ -182,6 +184,7 @@ export class CallableWorkflowRunner {
 	): Promise<CallableWorkflowDescription> {
 		const checked = await this.load(projectId, workflowId, {
 			preview: true,
+			ctx: options?.ctx,
 			allowDraft: options?.allowDraft,
 			supportedTriggers: options?.supportedTriggers,
 		});
@@ -389,10 +392,12 @@ export class CallableWorkflowRunner {
 		workflowId: string,
 		{
 			preview,
+			ctx,
 			allowDraft = false,
 			supportedTriggers,
 		}: {
 			preview: boolean;
+			ctx?: OperationContext;
 			allowDraft?: boolean;
 			supportedTriggers?: readonly SupportedCustomMcpWorkflowTrigger[];
 		},
@@ -406,16 +411,17 @@ export class CallableWorkflowRunner {
 			workflow = await this.workflowLoader.loadWorkflow(
 				projectId,
 				{ workflowId, workflowName: '' },
-				{ usePublishedVersion: true },
+				{ usePublishedVersion: true, ctx },
 			);
 		} catch (error) {
 			if (!(error instanceof CallableWorkflowUnavailableError)) throw error;
 			if (error.reason !== 'not_published') return { reason: 'not_found' };
 			// Ownership comes first, so only a workflow of the project reports "not published".
-			const draft = await this.workflowLoader.loadWorkflow(projectId, {
-				workflowId,
-				workflowName: '',
-			});
+			const draft = await this.workflowLoader.loadWorkflow(
+				projectId,
+				{ workflowId, workflowName: '' },
+				{ ctx },
+			);
 			if (!draft || !isOwnedBy(draft, projectId)) return { reason: 'not_found' };
 			if (!preview) return { reason: 'not_published' };
 			workflow = draft;
@@ -427,7 +433,7 @@ export class CallableWorkflowRunner {
 		if (incompatibility) return { reason: incompatibility };
 
 		if (preview) {
-			if (!(await this.subworkflowPolicyChecker.isCallableByProject(workflow, projectId))) {
+			if (!this.subworkflowPolicyChecker.isCallableByProject(workflow, projectId)) {
 				return { reason: 'not_callable' };
 			}
 			if (!published && !allowDraft) return { reason: 'not_published' };

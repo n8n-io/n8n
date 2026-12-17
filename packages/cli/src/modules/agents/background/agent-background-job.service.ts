@@ -427,12 +427,8 @@ export class AgentBackgroundJobService {
 			.digest('base64url')
 			.slice(0, 22);
 		// The deadline is a fixed time, so a stop and resume does not extend it.
-		const deadline = new Date(
-			getSuspensionDeadline(pending.suspendPayload) ?? Number.NaN,
-		).getTime();
-		const expiresAt = Number.isNaN(deadline)
-			? stored.expiresAt
-			: new Date(Math.min(stored.expiresAt.getTime(), deadline));
+		const deadline = getSuspensionDeadline(pending.suspendPayload);
+		const expiresAt = deadline && deadline < stored.expiresAt ? deadline : stored.expiresAt;
 		return { ...stored, pending, token, kind, expiresAt };
 	}
 
