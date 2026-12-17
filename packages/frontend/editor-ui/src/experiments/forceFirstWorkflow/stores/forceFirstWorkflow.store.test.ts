@@ -20,7 +20,7 @@ const usersStore = reactive({
 		settings: { userActivated: false, dismissedCallouts: {} as Record<string, boolean> },
 	} as {
 		createdAt?: string;
-		settings?: { userActivated: boolean; dismissedCallouts: Record<string, boolean> };
+		settings?: { userActivated?: boolean; dismissedCallouts?: Record<string, boolean> };
 	} | null,
 	isInstanceOwner: true,
 	isCalloutDismissed: (callout: string) =>

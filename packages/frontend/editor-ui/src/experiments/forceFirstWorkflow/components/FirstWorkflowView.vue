@@ -9,7 +9,7 @@ import {
 } from '@vueuse/core';
 import { useRouter } from 'vue-router';
 import { N8nButton, N8nText } from '@n8n/design-system';
-import { useI18n, type BaseTextKey } from '@n8n/i18n';
+import { useI18n } from '@n8n/i18n';
 import { useToast } from '@n8n/composables/useToast';
 import { useUsersStore } from '@n8n/stores/users.store';
 import { LOCAL_STORAGE_ACTIVATION_FLAG } from '@/app/constants';
@@ -31,7 +31,6 @@ import { useCredentialsStore } from '@/features/credentials/credentials.store';
 import { INSTANCE_AI_VIEW } from '@/features/ai/instanceAi/constants';
 import type { ForceFirstWorkflowStep } from '@/experiments/forceFirstWorkflow/constants';
 import {
-	PROVIDER_OPTIONS,
 	QUESTION_IDS,
 	formatTime,
 	type QuestionAnswer,
@@ -359,11 +358,6 @@ async function applyAnswers() {
 	}
 }
 
-function labelOf(options: ReadonlyArray<{ value: string; labelKey: BaseTextKey }>, value: string) {
-	const option = options.find((candidate) => candidate.value === value);
-	return option ? i18n.baseText(option.labelKey) : value;
-}
-
 /** Sets the digest options from one answer. */
 function applyAnswer(answer: QuestionAnswer) {
 	switch (answer.id) {
@@ -663,8 +657,6 @@ async function onAnswer(answer: QuestionAnswer) {
 	await syncCanvas();
 	if (isLastQuestion) askToConnectMailbox();
 }
-
-const providerLabel = () => labelOf(PROVIDER_OPTIONS, digestOptions.value.provider);
 
 /** The questions are answered. The user connects the mailbox before the test. */
 function askToConnectMailbox() {

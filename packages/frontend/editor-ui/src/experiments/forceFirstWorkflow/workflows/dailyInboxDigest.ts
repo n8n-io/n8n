@@ -347,7 +347,6 @@ function buildNodes(
 	names: DigestNodeNames,
 ): Array<NonNullable<WorkflowDataCreate['nodes']>[number]> {
 	const { format, hour, minute, weekdaysOnly, provider } = options;
-	const deliveryX = deliveryColumn(usesAi(format));
 
 	return [
 		{
