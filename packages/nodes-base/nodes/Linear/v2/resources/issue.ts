@@ -1,3 +1,6 @@
+import type { IDataObject } from 'n8n-workflow';
+
+import { normalizeTimelessDates } from '../../GenericFunctions';
 import {
 	archive,
 	create,
@@ -21,6 +24,7 @@ import {
 	STATE,
 	TEAM,
 	date,
+	dateTime,
 	locator,
 	multiSelect,
 	number,
@@ -44,6 +48,14 @@ export const ISSUE_FIELDS = `
 	project { id name }
 `;
 const ISSUE_PAGE_SIZE = 100;
+
+/** Adds an inclusive date range to a Linear filter, for example `createdAt: { gte, lte }` */
+function addRange(filter: IDataObject, field: string, from: unknown, to: unknown) {
+	const range: IDataObject = {};
+	if (from) range.gte = from as string;
+	if (to) range.lte = to as string;
+	if (Object.keys(range).length) filter[field] = range;
+}
 
 const priority = options(
 	'Priority',
@@ -100,25 +112,45 @@ export const issue = defineResource({
 				fields: [
 					ASSIGNEE,
 					CYCLE,
-					{
-						displayName: 'Label Name or ID',
-						name: 'labelId',
-						type: 'options',
+					multiSelect('Label Names or IDs', 'labelIds', 'getLabels', {
 						description:
-							'Choose from the list, or specify an ID using an <a href="https://docs.n8n.io/code/expressions/">expression</a>',
-						typeOptions: { loadOptionsMethod: 'getLabels' },
-						default: '',
-					},
+							'Issues with any of these labels. Choose from the list, or specify IDs using an <a href="https://docs.n8n.io/code/expressions/">expression</a>.',
+					}),
 					priority,
 					PROJECT,
+					string('Project Milestone ID', 'projectMilestoneId'),
 					STATE,
 					TEAM,
+					dateTime('Created After', 'createdAfter'),
+					dateTime('Created Before', 'createdBefore'),
+					dateTime('Updated After', 'updatedAfter'),
+					dateTime('Updated Before', 'updatedBefore'),
+					date('Due After', 'dueAfter'),
+					date('Due Before', 'dueBefore'),
 				],
-				build: ({ labelId, priority: level, ...ids }) => ({
-					...idFilter(ids),
-					...(labelId ? { labels: { some: { id: { eq: labelId } } } } : {}),
-					...(level !== undefined ? { priority: { eq: level } } : {}),
-				}),
+				build: ({
+					labelIds,
+					priority: level,
+					createdAfter,
+					createdBefore,
+					updatedAfter,
+					updatedBefore,
+					dueAfter,
+					dueBefore,
+					...ids
+				}) => {
+					const due: IDataObject = { dueAfter, dueBefore };
+					normalizeTimelessDates(due, ['dueAfter', 'dueBefore']);
+					const filter: IDataObject = idFilter(ids);
+					if (Array.isArray(labelIds) && labelIds.length) {
+						filter.labels = { some: { id: { in: labelIds } } };
+					}
+					if (level !== undefined) filter.priority = { eq: level };
+					addRange(filter, 'createdAt', createdAfter, createdBefore);
+					addRange(filter, 'updatedAt', updatedAfter, updatedBefore);
+					addRange(filter, 'dueDate', due.dueAfter, due.dueBefore);
+					return filter;
+				},
 			},
 		}),
 		search: {

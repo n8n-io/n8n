@@ -156,8 +156,11 @@ export const sort = (a: { name: string }, b: { name: string }) => {
  * Linear's `TimelessDate` scalar expects `YYYY-MM-DD`. The dateTime control and
  * expressions can give a full ISO timestamp, which the API rejects.
  */
-export function normalizeTimelessDates(fields: IDataObject): void {
-	for (const key of ['dueDate', 'targetDate']) {
+export function normalizeTimelessDates(
+	fields: IDataObject,
+	keys = ['dueDate', 'targetDate'],
+): void {
+	for (const key of keys) {
 		const value: unknown = fields[key];
 		if (typeof value === 'string' && value !== '') {
 			fields[key] = value.slice(0, 10);

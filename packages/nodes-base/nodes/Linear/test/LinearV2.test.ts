@@ -275,7 +275,16 @@ describe('Linear v2', () => {
 				resource: 'issue',
 				operation: 'getAll',
 				returnAll: true,
-				filters: { teamId: rl('team-1'), labelId: 'label-1', priority: 0 },
+				filters: {
+					teamId: rl('team-1'),
+					labelIds: ['label-1', 'label-2'],
+					priority: 0,
+					projectMilestoneId: 'milestone-1',
+					createdAfter: '2026-12-01T00:00:00.000Z',
+					updatedBefore: '2026-12-31T00:00:00.000Z',
+					dueAfter: DateTime.fromISO('2026-12-24T23:30:00.000+02:00', { setZone: true }),
+					dueBefore: '2027-01-15T00:00:00.000Z',
+				},
 			});
 
 			const [path, body, limit] = requestAll.mock.calls[0];
@@ -283,8 +292,12 @@ describe('Linear v2', () => {
 			expect(limit).toBeUndefined();
 			expect((body as { variables: IDataObject }).variables.filter).toEqual({
 				team: { id: { eq: 'team-1' } },
-				labels: { some: { id: { eq: 'label-1' } } },
+				projectMilestone: { id: { eq: 'milestone-1' } },
+				labels: { some: { id: { in: ['label-1', 'label-2'] } } },
 				priority: { eq: 0 },
+				createdAt: { gte: '2026-12-01T00:00:00.000Z' },
+				updatedAt: { lte: '2026-12-31T00:00:00.000Z' },
+				dueDate: { gte: '2026-12-24', lte: '2027-01-15' },
 			});
 		});
 
