@@ -14,6 +14,7 @@ import { STATUS_CODES } from 'node:http';
 import { Readable } from 'node:stream';
 
 import type { EvalLlmMockHandler, EvalMockHttpResponse } from './index';
+import { markSimulatedResponse } from './model-usage-context';
 
 // ---------------------------------------------------------------------------
 // Mock credentials
@@ -287,6 +288,8 @@ export async function callEvalMockHandler(
 ): Promise<unknown> {
 	const response = await handler(requestOptions, node);
 	if (!response) return undefined;
+	// Eval mocks and request guards both answer here. Their answer is not a model call.
+	markSimulatedResponse();
 
 	if (
 		response.statusCode >= 400 &&

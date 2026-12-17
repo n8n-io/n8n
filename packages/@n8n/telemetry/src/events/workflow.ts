@@ -26,6 +26,12 @@ const unpublishedWorkflowsReminderTreatmentProperties = {
 };
 // EOF Experiment cleanup
 
+// Experiment cleanup (P-GROX-1969 trigger picker schedule first)
+const triggerPickerScheduleFirstVariant = z
+	.enum(['control', 'variant'])
+	.describe('Variant of the 167_trigger_picker_schedule_first feature flag');
+// EOF Experiment cleanup
+
 export const WORKFLOW_TELEMETRY = defineTelemetryEvents({
 	USER_GROUPED_NODES: {
 		name: 'User grouped nodes',
@@ -70,6 +76,16 @@ export const WORKFLOW_TELEMETRY = defineTelemetryEvents({
 					'instance_ai',
 				])
 				.optional(),
+		}),
+	},
+	USER_OPENED_WORKFLOW_EXECUTIONS_MENU: {
+		name: 'User opened workflow executions menu',
+		description: 'The user opened the executions menu in the workflow header.',
+		properties: z.object({
+			workflow_id: z.string(),
+			execution_count: z
+				.number()
+				.describe('Number of executions loaded in the menu when the user opened it'),
 		}),
 	},
 	// Experiment cleanup: remove with emptyCanvasGroups (121_empty_canvas_groups).
@@ -323,6 +339,18 @@ export const WORKFLOW_TELEMETRY = defineTelemetryEvents({
 			resumed: z
 				.boolean()
 				.describe('true when it reopened the Assistant thread that an earlier click started'),
+		}),
+	},
+	// EOF Experiment cleanup
+	// Experiment cleanup (P-GROX-1969 trigger picker schedule first)
+	TRIGGER_PICKER_SCHEDULE_FIRST_EXPOSED: {
+		name: 'Trigger picker schedule first exposed',
+		description:
+			'Fires in every variant, including control, when the user opens the trigger list of the node creator. In the variant, the list shows On a schedule first, On app event second and Trigger manually third. Fires once per page load.',
+		properties: z.object({
+			variant: triggerPickerScheduleFirstVariant,
+			// eslint-disable-next-line @typescript-eslint/naming-convention -- PostHog feature property
+			'$feature/167_trigger_picker_schedule_first': triggerPickerScheduleFirstVariant,
 		}),
 	},
 	// EOF Experiment cleanup

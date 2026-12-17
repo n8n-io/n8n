@@ -4,20 +4,17 @@ import { useLatestFetch } from '@n8n/composables/useLatestFetch';
 import { useTelemetry } from '@n8n/composables/useTelemetry';
 import { useToast } from '@n8n/composables/useToast';
 import {
-	N8nActionDropdown,
 	N8nAlertDialog,
-	N8nBreadcrumbs,
 	N8nButton,
 	N8nEmptyState,
+	N8nIcon,
 	N8nTabs,
 	N8nText,
 	N8nTooltip,
 	N8nVisuallyHidden,
 	type ActionDropdownItem,
-	type PathItem,
 } from '@n8n/design-system';
 import { N8nLoading } from '@n8n/design-system/legacy';
-import { VIEWS } from '@n8n/frontend-constants/views';
 import { capabilities, capabilityRegistry } from '@n8n/frontend-module-sdk';
 import { useI18n } from '@n8n/i18n';
 import { ResponseError } from '@n8n/rest-api-client';
@@ -26,13 +23,18 @@ import { TELEMETRY_EVENT } from '@n8n/telemetry';
 import { computed, ref, useId, watch } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
 
+import CreateMcpServerDialog from '../components/CreateMcpServerDialog.vue';
 import McpServerConnectModal from '../components/McpServerConnectModal.vue';
 import McpServerConnectionsTab from '../components/McpServerConnectionsTab.vue';
 import McpServerContentsTab from '../components/McpServerContentsTab.vue';
+import McpServerHeader, { type McpServerMenuAction } from '../components/McpServerHeader.vue';
 import McpServerLogsTab from '../components/McpServerLogsTab.vue';
+import McpServerPublishButton from '../components/McpServerPublishButton.vue';
+import McpServerPublishDialog from '../components/McpServerPublishDialog.vue';
 import RenameMcpServerDialog from '../components/RenameMcpServerDialog.vue';
+import { useCreateMcpServerDialog } from '../composables/useCreateMcpServerDialog';
 import { useMcpServerConnections } from '../composables/useMcpServerConnections';
-import { useMcpServerUrl } from '../composables/useMcpServerUrl';
+import { liveSlug, useMcpServerUrl } from '../composables/useMcpServerUrl';
 import {
 	checkMcpServerSlug,
 	deleteMcpServer,
@@ -74,7 +76,10 @@ const rootStore = useRootStore();
 const telemetry = useTelemetry();
 const toast = useToast();
 const { serverUrl, copyServerUrl, copyShareLink } = useMcpServerUrl();
+const createDialog = useCreateMcpServerDialog();
 const latestFetch = useLatestFetch();
+/** Publish state loads after a tool change: only the newest response sets it. */
+const latestPublishStateFetch = useLatestFetch();
 const assistant = capabilityRegistry.use(capabilities.createMcpServerAssistantHandoff)();
 
 const projectId = computed(() =>
@@ -107,6 +112,7 @@ const renaming = ref(false);
 const renameSlugConflict = ref<{ slug: string; reason: 'taken' | 'reserved' } | null>(null);
 const deleteOpen = ref(false);
 const deleting = ref(false);
+const publishOpen = ref(false);
 
 /**
  * Distinct non-blocked people who have at least one connection on this server.
@@ -149,39 +155,33 @@ const selectedTab = computed(() => {
 	return MCP_SERVER_VIEW;
 });
 
-const breadcrumbs = computed<PathItem[]>(() => [
-	{
-		id: VIEWS.WORKFLOWS,
-		label: i18n.baseText('projects.menu.overview'),
-		href: router.resolve({ name: VIEWS.WORKFLOWS }).href,
-	},
-	{
-		id: MCP_SERVERS_LIST_VIEW,
-		label: i18n.baseText('mcpServers.tab'),
-		href: router.resolve({ name: MCP_SERVERS_LIST_VIEW }).href,
-	},
-	...(server.value ? [{ id: MCP_SERVER_VIEW, label: server.value.name }] : []),
-]);
-
-type MenuAction = 'rename' | 'copy-share-link' | 'copy-url' | 'delete';
-
 const menuActions = computed(() => {
-	const actions: Array<ActionDropdownItem<MenuAction>> = [];
+	const actions: Array<ActionDropdownItem<McpServerMenuAction>> = [];
 	if (permissions.value.canUpdate) {
-		actions.push({ id: 'rename', label: i18n.baseText('mcpServers.actions.rename') });
+		actions.push({
+			id: 'rename',
+			label: i18n.baseText('mcpServers.actions.rename'),
+			icon: 'pencil',
+		});
 	}
 	actions.push(
 		{
 			id: 'copy-share-link',
 			label: i18n.baseText('mcpServers.actions.copyShareLink'),
+			icon: 'link',
 			disabled: !canShare.value,
 		},
-		{ id: 'copy-url', label: i18n.baseText('mcpServers.actions.copyUrl') },
+		{
+			id: 'copy-url',
+			label: i18n.baseText('mcpServers.actions.copyUrl'),
+			icon: 'copy',
+		},
 	);
 	if (permissions.value.canDelete) {
 		actions.push({
 			id: 'delete',
 			label: i18n.baseText('mcpServers.actions.delete'),
+			icon: 'trash-2',
 			divided: true,
 			variant: 'destructive',
 		});
@@ -207,6 +207,7 @@ async function load({ silent = false } = {}) {
 		renameSlugConflict.value = null;
 		deleteOpen.value = false;
 		connectOpen.value = false;
+		publishOpen.value = false;
 	}
 	if (!silent) loading.value = true;
 	notFound.value = false;
@@ -265,11 +266,6 @@ async function openAssistant(prefill?: InstanceAiPrefillPayload) {
 	});
 }
 
-function onCopyServerUrl() {
-	if (!server.value) return;
-	void copyServerUrl(server.value, 'server_page');
-}
-
 async function onBuildWithAssistant() {
 	if (!server.value) return;
 	await openAssistant({
@@ -316,13 +312,21 @@ function openRename() {
 	void connections.load();
 }
 
-function onMenu(action: MenuAction) {
+function onMenu(action: McpServerMenuAction) {
 	if (action === 'rename') openRename();
 	if (action === 'copy-share-link' && server.value && canShare.value) {
 		void copyShareLink(server.value, 'server_menu');
 	}
 	if (action === 'copy-url' && server.value) void copyServerUrl(server.value, 'server_menu');
 	if (action === 'delete') deleteOpen.value = true;
+}
+
+async function onSwitchServer(nextServerId: string) {
+	if (!nextServerId || nextServerId === serverId.value) return;
+	await router.push({
+		name: MCP_SERVER_VIEW,
+		params: { projectId: projectId.value, serverId: nextServerId },
+	});
 }
 
 /** A double-click on the title opens the rename dialog. The title has no inline edit. */
@@ -401,8 +405,38 @@ async function onDelete() {
 	}
 }
 
-async function onBreadcrumbSelected(item: PathItem) {
-	if (item.id !== MCP_SERVER_VIEW) await router.push({ name: item.id });
+/**
+ * A tool add, edit, or remove moves the draft. The response of a tool change has no publish
+ * state, so the page loads the server again for it.
+ */
+async function onDraftChanged() {
+	const current = server.value;
+	if (!current) return;
+	const isLatest = latestPublishStateFetch.next();
+	try {
+		const next = await getMcpServer(rootStore.restApiContext, current.projectId, current.id);
+		if (!isLatest() || server.value?.id !== next.id) return;
+		server.value = {
+			...server.value,
+			draftVersionId: next.draftVersionId,
+			publishState: next.publishState,
+		};
+	} catch {
+		// The button keeps the last known state. The next load or save sets it again.
+	}
+}
+
+function onPublished(published: McpServerResponse) {
+	latestPublishStateFetch.invalidate();
+	applyResponse(published);
+	toast.showMessage({
+		type: 'success',
+		title: i18n.baseText('mcpServers.publish.success', {
+			interpolate: { version: String(published.publishState.publishedVersionNumber ?? '') },
+		}),
+	});
+	// The chips drop their pencil when the Build tab loads the tools again.
+	contentsRefreshKey.value++;
 }
 
 defineExpose({ refresh });
@@ -410,6 +444,18 @@ defineExpose({ refresh });
 
 <template>
 	<section :class="$style.editorColumn" data-test-id="mcp-server-page">
+		<McpServerHeader
+			v-if="server"
+			:server="server"
+			:project-id="projectId"
+			:menu-actions="menuActions"
+			:can-list="permissions.canList"
+			:can-create="permissions.canCreate"
+			:artifact-mode="props.artifactMode"
+			@menu-select="onMenu"
+			@switch-server="onSwitchServer"
+			@create-server="createDialog.open(projectId)"
+		/>
 		<div :class="$style.panelArea">
 			<div v-if="loading && !server" :class="$style.panelAreaContainer">
 				<N8nLoading :rows="3" />
@@ -427,110 +473,82 @@ defineExpose({ refresh });
 				/>
 			</div>
 			<template v-else-if="server">
-				<header :class="$style.headerRow" data-test-id="mcp-server-header">
-					<div :class="$style.headerContent">
-						<N8nBreadcrumbs
-							v-if="!props.artifactMode"
-							:items="breadcrumbs"
-							data-test-id="mcp-server-breadcrumbs"
-							@item-selected="onBreadcrumbSelected"
-						/>
-						<div :class="$style.titleRow">
-							<div :class="$style.title">
-								<N8nText
-									bold
-									tag="h1"
-									step="xl"
-									:class="$style.name"
-									data-test-id="mcp-server-name"
-									@dblclick="onTitleDoubleClick"
-								>
-									{{ server.name }}
-								</N8nText>
-								<div :class="$style.url">
-									<N8nText
-										size="small"
-										color="text-light"
-										:class="$style.urlText"
-										data-test-id="mcp-server-url"
-									>
-										{{ serverUrl(server.slug) }}
-									</N8nText>
-									<N8nTooltip :content="i18n.baseText('mcpServers.copyUrl.tooltip')">
-										<N8nButton
-											variant="ghost"
-											size="xsmall"
-											icon="copy"
-											:label="i18n.baseText('mcpServers.actions.copyUrlShort')"
-											data-test-id="mcp-server-copy-url"
-											data-attr="mcp-server-copy-url"
-											@click="onCopyServerUrl"
-										/>
-									</N8nTooltip>
-								</div>
+				<div :class="$style.identityHeaderRow" data-test-id="mcp-server-identity-header">
+					<div :class="$style.identityHeader">
+						<div :class="$style.identityContent">
+							<div :class="$style.serverIcon" aria-hidden="true" data-test-id="mcp-server-icon">
+								<N8nIcon icon="mcp" :size="24" />
 							</div>
-							<div :class="$style.actions">
+							<N8nText
+								tag="h1"
+								step="2xl"
+								bold
+								color="text-dark"
+								:class="$style.name"
+								data-test-id="mcp-server-name"
+								@dblclick="onTitleDoubleClick"
+							>
+								{{ server.name }}
+							</N8nText>
+						</div>
+						<div :class="$style.identityActions" data-test-id="mcp-server-identity-actions">
+							<N8nButton
+								v-if="canUseAssistant"
+								variant="outline"
+								size="small"
+								icon="n8n-assistant"
+								:label="i18n.baseText('mcpServers.assistant.open')"
+								data-test-id="mcp-server-assistant-button"
+								data-attr="mcp-server-assistant-button"
+								@click="openAssistant()"
+							/>
+							<N8nTooltip
+								as-child
+								:disabled="canShare"
+								:content="i18n.baseText('mcpServers.actions.share.noTools')"
+							>
 								<N8nButton
-									v-if="canUseAssistant"
 									variant="outline"
 									size="small"
-									icon="n8n-assistant"
-									:label="i18n.baseText('mcpServers.assistant.open')"
-									data-test-id="mcp-server-assistant-button"
-									data-attr="mcp-server-assistant-button"
-									@click="openAssistant()"
+									icon="plug"
+									:label="i18n.baseText('mcpServers.actions.connect')"
+									:disabled="!canShare"
+									focusable-when-disabled
+									:aria-describedby="!canShare ? shareDisabledReasonId : undefined"
+									data-test-id="mcp-server-connect-button"
+									data-attr="mcp-server-connect-button"
+									@click="connectOpen = true"
 								/>
-								<N8nTooltip
-									as-child
-									:disabled="canShare"
-									:content="i18n.baseText('mcpServers.actions.share.noTools')"
-								>
-									<N8nButton
-										variant="outline"
-										size="small"
-										icon="plug"
-										:label="i18n.baseText('mcpServers.actions.connect')"
-										:disabled="!canShare"
-										focusable-when-disabled
-										:aria-describedby="!canShare ? shareDisabledReasonId : undefined"
-										data-test-id="mcp-server-connect-button"
-										data-attr="mcp-server-connect-button"
-										@click="connectOpen = true"
-									/>
-								</N8nTooltip>
-								<N8nTooltip
-									as-child
-									:disabled="canShare"
-									:content="i18n.baseText('mcpServers.actions.share.noTools')"
-								>
-									<N8nButton
-										variant="outline"
-										size="small"
-										icon="share"
-										:label="i18n.baseText('mcpServers.actions.share')"
-										:disabled="!canShare"
-										focusable-when-disabled
-										:aria-describedby="!canShare ? shareDisabledReasonId : undefined"
-										data-test-id="mcp-server-share-button"
-										data-attr="mcp-server-share-button"
-										@click="copyShareLink(server, 'server_page')"
-									/>
-								</N8nTooltip>
-								<N8nVisuallyHidden v-if="!canShare" :id="shareDisabledReasonId">
-									{{ i18n.baseText('mcpServers.actions.share.noTools') }}
-								</N8nVisuallyHidden>
-								<span data-test-id="mcp-server-menu">
-									<N8nActionDropdown
-										:items="menuActions"
-										:aria-label="i18n.baseText('mcpServers.server.menu')"
-										placement="bottom-end"
-										@select="onMenu"
-									/>
-								</span>
-							</div>
+							</N8nTooltip>
+							<N8nTooltip
+								as-child
+								:disabled="canShare"
+								:content="i18n.baseText('mcpServers.actions.share.noTools')"
+							>
+								<N8nButton
+									variant="outline"
+									size="small"
+									icon="share"
+									:label="i18n.baseText('mcpServers.actions.share')"
+									:disabled="!canShare"
+									focusable-when-disabled
+									:aria-describedby="!canShare ? shareDisabledReasonId : undefined"
+									data-test-id="mcp-server-share-button"
+									data-attr="mcp-server-share-button"
+									@click="copyShareLink(server, 'server_page')"
+								/>
+							</N8nTooltip>
+							<N8nVisuallyHidden v-if="!canShare" :id="shareDisabledReasonId">
+								{{ i18n.baseText('mcpServers.actions.share.noTools') }}
+							</N8nVisuallyHidden>
+							<McpServerPublishButton
+								:publish-state="server.publishState"
+								:can-publish="permissions.canPublish"
+								@publish="publishOpen = true"
+							/>
 						</div>
 					</div>
-				</header>
+				</div>
 
 				<div :class="$style.tabsRow">
 					<div :class="$style.tabsRule">
@@ -556,6 +574,7 @@ defineExpose({ refresh });
 						@build-with-assistant="onBuildWithAssistant"
 						@server-updated="applyResponse"
 						@tools-changed="shareableToolCount = $event"
+						@draft-changed="onDraftChanged"
 					/>
 					<McpServerConnectionsTab
 						v-else-if="selectedTab === MCP_SERVER_CONNECTIONS_VIEW"
@@ -571,6 +590,12 @@ defineExpose({ refresh });
 				</div>
 
 				<McpServerConnectModal v-model:open="connectOpen" :server="server" />
+				<McpServerPublishDialog
+					v-model:open="publishOpen"
+					:project-id="server.projectId"
+					:server-id="server.id"
+					@published="onPublished"
+				/>
 				<RenameMcpServerDialog
 					v-model:open="renameOpen"
 					v-model:slug-conflict="renameSlugConflict"
@@ -588,7 +613,7 @@ defineExpose({ refresh });
 					:title="i18n.baseText('mcpServers.delete.title', { interpolate: { name: server.name } })"
 					:description="
 						i18n.baseText('mcpServers.delete.description', {
-							interpolate: { url: serverUrl(server.slug) },
+							interpolate: { url: serverUrl(liveSlug(server)) },
 						})
 					"
 					:action-label="i18n.baseText('mcpServers.delete.confirm')"
@@ -601,6 +626,7 @@ defineExpose({ refresh });
 				/>
 			</template>
 		</div>
+		<CreateMcpServerDialog v-if="!props.artifactMode" />
 	</section>
 </template>
 
@@ -640,63 +666,57 @@ defineExpose({ refresh });
 	}
 }
 
-.headerRow {
+.identityHeaderRow {
 	flex-shrink: 0;
 	display: flex;
+	align-items: center;
 	width: 100%;
 }
 
-.headerContent {
+.identityHeader {
 	display: flex;
-	flex-direction: column;
+	align-items: center;
+	justify-content: space-between;
 	gap: var(--spacing--sm);
+	flex-wrap: wrap;
 	box-sizing: border-box;
 	width: 100%;
 	max-width: var(--mcp-server--content-max-width);
 	margin: 0 auto;
-	padding: var(--spacing--lg) var(--mcp-server--content-padding-inline) var(--spacing--md);
+	padding: var(--spacing--2xl) var(--mcp-server--content-padding-inline) var(--spacing--xl);
 }
 
-.titleRow {
+.identityContent {
 	display: flex;
-	align-items: flex-start;
-	justify-content: space-between;
-	flex-wrap: wrap;
-	gap: var(--spacing--sm);
-}
-
-.title {
-	display: flex;
-	flex: 1;
-	flex-direction: column;
-	gap: var(--spacing--4xs);
+	align-items: center;
+	gap: var(--spacing--md);
+	flex: 1 1 var(--spacing--5xl);
 	min-width: 0;
+}
+
+.serverIcon {
+	display: flex;
+	align-items: center;
+	justify-content: center;
+	flex-shrink: 0;
+	width: var(--height--3xl);
+	height: var(--height--3xl);
+	border-radius: var(--radius--lg);
+	border: var(--border);
+	background-color: var(--background--subtle);
+	color: var(--text-color);
 }
 
 .name {
 	user-select: none;
+	overflow-wrap: anywhere;
 }
 
-.actions {
+.identityActions {
 	display: flex;
 	align-items: center;
 	flex-wrap: wrap;
 	gap: var(--spacing--2xs);
-}
-
-.url {
-	display: flex;
-	align-items: center;
-	gap: var(--spacing--2xs);
-	min-width: 0;
-}
-
-.urlText {
-	font-family: var(--font-family--monospace);
-	font-size: var(--font-size--2xs);
-	white-space: nowrap;
-	overflow: hidden;
-	text-overflow: ellipsis;
 }
 
 .tabsRow {
@@ -731,7 +751,8 @@ defineExpose({ refresh });
 }
 
 @include breakpoints.breakpoint('xs-only') {
-	.titleRow {
+	.identityHeader {
+		align-items: flex-start;
 		flex-direction: column;
 	}
 }

@@ -5,6 +5,7 @@ import { isoDateTime } from '../../schemas/iso-date-time.schema';
 
 import {
 	createdProjectFieldDocs,
+	createProjectFieldDocs,
 	createProjectReadOnlyFieldDocs,
 	projectFieldDocs,
 	projectIconOpenApi,
@@ -70,12 +71,14 @@ export class CreateProjectPublicDto extends Z.class(
 				'Project ID. The server generates an ID when omitted. An ID that is in use returns HTTP 409.',
 			example: projectFieldDocs.id.example,
 		}),
-		icon: projectIconSchema.nullable().optional(),
+		icon: projectIconSchema.nullable().optional().openapi(createProjectFieldDocs.icon),
 		description: projectDescriptionSchema
 			.nullable()
 			.optional()
 			.openapi(projectFieldDocs.description),
-		customTelemetryTags: projectCustomTelemetryTagsSchema.optional(),
+		customTelemetryTags: projectCustomTelemetryTagsSchema
+			.optional()
+			.openapi(createProjectFieldDocs.customTelemetryTags),
 		type: readOnlyPublicSchema(createProjectReadOnlyFieldDocs.type),
 	},
 	{ strict: true },

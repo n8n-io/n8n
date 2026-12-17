@@ -1,10 +1,13 @@
 import type {
+	KnowledgeFileContentDto,
+	McpServerFileDto,
 	AddMcpServerAgentToolDto,
 	AddMcpServerNodeToolDto,
 	CreateMcpServerDto,
 	DraftMcpServerAgentToolDto,
 	McpServerAgentToolCandidate,
 	McpServerBlockResponse,
+	McpServerChangeset,
 	McpServerConnectionsResponse,
 	McpServerDetailResponse,
 	McpServerListItem,
@@ -27,6 +30,7 @@ import type {
 	McpServerToolResponse,
 	McpServerWorkflowToolDraftResponse,
 	McpServersSettingsDto,
+	PublishMcpServerDto,
 	UpdateMcpServerDto,
 	UpdateMcpServerNodeToolDto,
 	UpdateMcpServerToolDto,
@@ -93,6 +97,33 @@ export async function deleteMcpServer(
 	serverId: string,
 ): Promise<void> {
 	await makeRestApiRequest(context, 'DELETE', `/projects/${projectId}/mcp-servers/${serverId}`);
+}
+
+/** The difference between the draft and the published version, and what blocks a publish. */
+export async function getMcpServerChangeset(
+	context: IRestApiContext,
+	projectId: string,
+	serverId: string,
+): Promise<McpServerChangeset> {
+	return await makeRestApiRequest(context, 'GET', `${serverPath(projectId, serverId)}/changeset`);
+}
+
+/**
+ * Publishes the draft. n8n answers 409 when the draft moved since `draftVersionId`, with the new
+ * changeset in `meta.changeset`, and 422 when a blocker exists, with the blockers in `meta.blockers`.
+ */
+export async function publishMcpServer(
+	context: IRestApiContext,
+	projectId: string,
+	serverId: string,
+	body: PublishMcpServerDto,
+): Promise<McpServerResponse> {
+	return await makeRestApiRequest(
+		context,
+		'POST',
+		`${serverPath(projectId, serverId)}/publish`,
+		body,
+	);
 }
 
 export async function listToolCandidates(
@@ -438,5 +469,57 @@ export async function listMcpServerToolCalls(
 		'GET',
 		`${serverPath(projectId, serverId)}/tool-calls`,
 		query,
+	);
+}
+
+/** The files that the server serves to AI clients. */
+export async function listMcpServerFiles(
+	context: IRestApiContext,
+	projectId: string,
+	serverId: string,
+): Promise<McpServerFileDto[]> {
+	return await makeRestApiRequest(context, 'GET', `${serverPath(projectId, serverId)}/files`);
+}
+
+export async function uploadMcpServerFiles(
+	context: IRestApiContext,
+	projectId: string,
+	serverId: string,
+	files: File[],
+): Promise<McpServerFileDto[]> {
+	const formData = new FormData();
+	for (const file of files) formData.append('files', file);
+	return await makeRestApiRequest(
+		context,
+		'POST',
+		`${serverPath(projectId, serverId)}/files`,
+		formData,
+	);
+}
+
+/** The stored text of a file. A PDF is its extracted text. */
+export async function getMcpServerFileContent(
+	context: IRestApiContext,
+	projectId: string,
+	serverId: string,
+	fileId: string,
+): Promise<KnowledgeFileContentDto & { file: McpServerFileDto }> {
+	return await makeRestApiRequest(
+		context,
+		'GET',
+		`${serverPath(projectId, serverId)}/files/${encodeURIComponent(fileId)}/content`,
+	);
+}
+
+export async function deleteMcpServerFile(
+	context: IRestApiContext,
+	projectId: string,
+	serverId: string,
+	fileId: string,
+): Promise<void> {
+	await makeRestApiRequest(
+		context,
+		'DELETE',
+		`${serverPath(projectId, serverId)}/files/${encodeURIComponent(fileId)}`,
 	);
 }

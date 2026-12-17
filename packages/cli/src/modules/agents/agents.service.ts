@@ -607,8 +607,8 @@ export class AgentsService {
 		return { schemaConfig, integrations: draftIntegrations };
 	}
 
-	async findByProjectId(projectId: string): Promise<Agent[]> {
-		return await this.agentRepository.findByProjectId(projectId);
+	async findByProjectId(projectId: string, ctx?: OperationContext): Promise<Agent[]> {
+		return await this.agentRepository.findByProjectId(projectId, ctx);
 	}
 
 	async findByProjectIdPaginated(
@@ -673,15 +673,23 @@ export class AgentsService {
 		}
 	}
 
+	async existsByIdAndProjectId(agentId: string, projectId: string): Promise<boolean> {
+		return await this.agentRepository.existsByIdAndProjectId(agentId, projectId);
+	}
+
 	/**
 	 * With `projectId`: scoped lookup (internal REST). Without it the agent is
 	 * resolved by ID alone in Public API, where `@ProjectScope` has already
 	 * authorized the user against the agent's project. Returns no instance agent
 	 */
-	async findById(agentId: string, projectId?: string): Promise<ProjectAgent | null> {
+	async findById(
+		agentId: string,
+		projectId?: string,
+		ctx?: OperationContext,
+	): Promise<ProjectAgent | null> {
 		return projectId
-			? await this.agentRepository.findByIdAndProjectId(agentId, projectId)
-			: await this.agentRepository.findById(agentId);
+			? await this.agentRepository.findByIdAndProjectId(agentId, projectId, ctx)
+			: await this.agentRepository.findById(agentId, ctx);
 	}
 
 	/** Keep an import's Agent state stable while its Skill dependencies are committed. */

@@ -170,7 +170,7 @@ export class SystemTaskRunner {
 				schedule,
 			});
 			this.instanceTaskRunner.add(task, schedule);
-		} else if (runOptions !== undefined && this.schedulerEnabled()) {
+		} else if (runOptions !== undefined && this.durableScheduler.isActive()) {
 			this.handOverToDurableScheduler({ task, schedule, runOptions });
 		} else {
 			this.logger.debug('System task will run on an in-memory timer', {
@@ -183,11 +183,6 @@ export class SystemTaskRunner {
 			this.leaderTaskRunner.add(task, schedule, {
 				runOnStart: leaderTimer?.runOnTakeover,
 				retryDelaySeconds: leaderTimer?.retryDelaySeconds,
-				// Another main can run this task durably. Skip while its job is stored.
-				shouldSkipRun:
-					runOptions !== undefined
-						? async () => await this.isProvisionedElsewhere(task)
-						: undefined,
 			});
 		}
 	}
@@ -213,24 +208,6 @@ export class SystemTaskRunner {
 			mode: 'durable',
 			intervalSeconds: schedule.kind === 'interval' ? schedule.intervalSeconds : undefined,
 		});
-	}
-
-	private async isProvisionedElsewhere(task: SystemTask): Promise<boolean> {
-		const provisioned = await this.jobRegistrar.isProvisioned(task.name);
-		if (provisioned) {
-			this.logger.debug('Skipped an in-memory system task run, its durable job is provisioned', {
-				name: task.name,
-			});
-			emitSystemTaskMetric(this.eventService, 'system-task-run-skipped', {
-				name: task.name,
-				reason: 'provisioned_elsewhere',
-			});
-		}
-		return provisioned;
-	}
-
-	private schedulerEnabled(): boolean {
-		return this.globalConfig.scheduler.enabledForSystemTasks && this.durableScheduler.isActive();
 	}
 
 	private reportFailure(message: string, task: Pick<SystemTask, 'name'>, error: unknown): void {
