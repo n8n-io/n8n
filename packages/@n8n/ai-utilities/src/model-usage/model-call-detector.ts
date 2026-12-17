@@ -198,7 +198,7 @@ function matchModelCallPath(path: string) {
 function fromBody(path: string, body: unknown): DetectedModelCall | undefined {
 	if (typeof body === 'string' && !mayBeModelCallText(body)) return undefined;
 	const parsed = bodyObject(body);
-	if (!parsed || !isModelCallBody(parsed) || NOT_MODEL_CALL_PATHS.test(path)) return undefined;
+	if (!parsed || !isModelCallBody(parsed)) return undefined;
 	const format = isGeminiContents(parsed.contents)
 		? 'gemini'
 		: (FORMAT_BY_PATH.find((rule) => rule.pattern.test(path))?.format ?? 'openai');
@@ -211,9 +211,10 @@ function fromBody(path: string, body: unknown): DetectedModelCall | undefined {
  */
 export function detectModelCall(url: string, body: unknown): DetectedModelCall | undefined {
 	const path = pathOf(url);
+	// First, so a large body on such a path is never parsed.
+	if (NOT_MODEL_CALL_PATHS.test(path)) return undefined;
 	const pathMatch = matchModelCallPath(path);
 	if (!pathMatch) return fromBody(path, body);
-	if (NOT_MODEL_CALL_PATHS.test(path)) return undefined;
 	// The path decides. The body is parsed once, without the look at its text first. An empty
 	// body is a list request on the same path (`GET /v1/chat/completions`).
 	const parsed = bodyObject(body);

@@ -410,6 +410,16 @@ describe('detectModelCall', () => {
 			expect(parse).not.toHaveBeenCalled();
 		});
 
+		it('never parses the body of a path that bills no tokens', () => {
+			const parse = vi.spyOn(JSON, 'parse');
+			const modelCallBody = JSON.stringify({ model: 'claude-sonnet-4-5', ...chat });
+
+			detectModelCall('https://api.anthropic.com/v1/messages/count_tokens', modelCallBody);
+			detectModelCall('https://proxy.example.com/v1/moderations', modelCallBody);
+
+			expect(parse).not.toHaveBeenCalled();
+		});
+
 		it('parses a body at most once', () => {
 			const parse = vi.spyOn(JSON, 'parse');
 
