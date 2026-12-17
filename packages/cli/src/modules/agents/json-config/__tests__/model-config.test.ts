@@ -160,6 +160,7 @@ describe('resolveCredentialAwareModelConfig', () => {
 				clientEmail: 'agent@example.iam.gserviceaccount.com',
 				privateKey: 'private-key',
 				...(sdk !== undefined && { sdk }),
+				modelUsageCredential: { id: 'vertex' },
 			});
 			expect(getCachedCatalog).toHaveBeenCalledWith({ fetch: expect.any(Function) });
 		},
@@ -197,6 +198,7 @@ describe('resolveCredentialAwareModelConfig', () => {
 			expect(result).toEqual({
 				id: 'vercel/anthropic/claude-sonnet-5.5',
 				apiKey: 'gateway-key',
+				modelUsageCredential: { id: 'cred-vercel' },
 			});
 		},
 	);
@@ -219,6 +221,39 @@ describe('resolveCredentialAwareModelConfig', () => {
 			id: 'openai/gpt-5',
 			apiKey: 'real-key',
 			baseURL: 'https://api.openai.com',
+			modelUsageCredential: { id: 'cred-123' },
+		});
+	});
+
+	describe('model usage credential', () => {
+		it('names the credential of an Ollama model, which skips the shared path', async () => {
+			const credentialProvider = mock<CredentialProvider>();
+			credentialProvider.resolve.mockResolvedValue({ baseUrl: 'http://localhost:11434' });
+
+			const result = await resolveCredentialAwareModelConfig(
+				'ollama/llama3',
+				'cred-ollama',
+				credentialProvider,
+			);
+
+			expect(result).toMatchObject({ modelUsageCredential: { id: 'cred-ollama' } });
+		});
+
+		it('keeps its own value when the stored credential data carries the field', async () => {
+			const credentialProvider = mock<CredentialProvider>();
+			// A provider without a field mapper passes the stored credential data through.
+			credentialProvider.resolve.mockResolvedValue({
+				apiKey: 'key',
+				modelUsageCredential: { managedBy: 'aiGateway' },
+			} as ResolvedCredential);
+
+			const result = await resolveCredentialAwareModelConfig(
+				'unmapped/model',
+				'cred-1',
+				credentialProvider,
+			);
+
+			expect(result).toMatchObject({ modelUsageCredential: { id: 'cred-1' } });
 		});
 	});
 
@@ -376,6 +411,7 @@ describe('resolveCredentialAwareModelConfig', () => {
 			// The gateway serves OpenAI's Responses API; without this the model
 			// factory infers /chat/completions from the baseURL.
 			apiStyle: 'responses',
+			modelUsageCredential: { managedBy: 'aiGateway' },
 		});
 	});
 

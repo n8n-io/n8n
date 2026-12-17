@@ -56,7 +56,7 @@ import {
 	EventService,
 	WorkflowMutationHooksProxy,
 	WorkflowPublishGuardProxy,
-	loginIdOf,
+	loginOf,
 } from '@n8n/backend-services';
 import { CredentialsService } from '@/credentials/credentials.service';
 import { EnterpriseCredentialsService } from '@/credentials/credentials.service.ee';
@@ -953,7 +953,7 @@ export class EnterpriseWorkflowService {
 			[workflow],
 			wasActive ? [workflowId] : [],
 			destinationProject,
-			{ publicApi: options?.publicApi ?? false, source: options?.source, loginId: loginIdOf(ctx) },
+			{ publicApi: options?.publicApi ?? false, source: options?.source, ...loginOf(ctx) },
 		);
 
 		// 8. share credentials into the destination project
@@ -1365,7 +1365,10 @@ export class EnterpriseWorkflowService {
 		workflows: WorkflowEntity[],
 		removedWorkflowIds: string[],
 		destinationProject: Project,
-		caller: Pick<RelayEventMap['workflow-deactivated'], 'publicApi' | 'source' | 'loginId'>,
+		caller: Pick<
+			RelayEventMap['workflow-deactivated'],
+			'publicApi' | 'source' | 'loginId' | 'loginSourceId'
+		>,
 	): Promise<Set<string>> {
 		const toUnpublish = new Map<string, WorkflowEntity>();
 		try {

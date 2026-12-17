@@ -130,7 +130,8 @@ export const CONTACT_DIALOG_COPY: Record<
 	{
 		title: BaseTextKey;
 		empty: BaseTextKey;
-		description: Record<RestrictedTypeKind | 'several', BaseTextKey>;
+		/** `general` is for a request that names no type. */
+		description: Record<RestrictedTypeKind | 'several' | 'general', BaseTextKey>;
 	}
 > = {
 	instance: {
@@ -140,6 +141,7 @@ export const CONTACT_DIALOG_COPY: Record<
 			node: 'typeAvailabilityPolicies.contactAdmin.description',
 			credential: 'typeAvailabilityPolicies.contactAdmin.credentialType.description',
 			several: 'typeAvailabilityPolicies.contactAdmin.several.description',
+			general: 'typeAvailabilityPolicies.contactAdmin.general.description',
 		},
 	},
 	project: {
@@ -149,6 +151,7 @@ export const CONTACT_DIALOG_COPY: Record<
 			node: 'typeAvailabilityPolicies.contactProjectAdmin.description',
 			credential: 'typeAvailabilityPolicies.contactProjectAdmin.credentialType.description',
 			several: 'typeAvailabilityPolicies.contactProjectAdmin.several.description',
+			general: 'typeAvailabilityPolicies.contactProjectAdmin.general.description',
 		},
 	},
 };
