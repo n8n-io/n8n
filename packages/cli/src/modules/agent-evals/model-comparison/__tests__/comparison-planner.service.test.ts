@@ -132,6 +132,7 @@ describe('ModelComparisonPlanner', () => {
 				expect.objectContaining({ goldCaseId: 'c001' }),
 			]);
 			expect(result.totalRuns).toBe(2 * 2 * DEFAULT_REPEATS);
+			expect(result.safeTestingEnabled).toBe(true);
 			expect(source.listForAgent).toHaveBeenCalledWith('agent-1');
 		});
 

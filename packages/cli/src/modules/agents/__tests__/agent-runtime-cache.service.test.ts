@@ -624,6 +624,28 @@ describe('AgentRuntimeCacheService', () => {
 			);
 		});
 
+		it('uses the flag value of the caller and does not read the flag again', async () => {
+			const { service, agentRepository, reconstructionService, safeTestingFlagGate } =
+				makeService();
+			const guardedRuntime = makeRuntime();
+			agentRepository.findByIdAndProjectId.mockResolvedValue(makeAgent());
+			reconstructionService.reconstructFromAgentEntity.mockResolvedValue(guardedRuntime);
+			// The flag reads as off now, as when a PostHog request fails.
+			safeTestingFlagGate.isEnabled.mockResolvedValue(false);
+			const params = { agentId, projectId, previewChat: true, user, safeTestingEnabled: true };
+
+			const first = await service.getRuntime(params);
+			const second = await service.getRuntime(params);
+
+			expect(safeTestingFlagGate.isEnabled).not.toHaveBeenCalled();
+			expect(reconstructionService.reconstructFromAgentEntity).toHaveBeenCalledTimes(1);
+			expect(reconstructOptions(reconstructionService.reconstructFromAgentEntity, 0)).toMatchObject(
+				{ previewChat: true, safeTestingEnabled: true },
+			);
+			expect(first.agent).toBe(guardedRuntime.agent);
+			expect(second.agent).toBe(guardedRuntime.agent);
+		});
+
 		it('does not read the flag outside the preview chat', async () => {
 			const { service, agentRepository, reconstructionService, safeTestingFlagGate } =
 				makeService();

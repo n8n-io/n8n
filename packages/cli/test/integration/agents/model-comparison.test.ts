@@ -21,6 +21,7 @@ import { ModelComparisonRunRepository } from '@/modules/agent-evals/repositories
 import { ModelComparisonRepository } from '@/modules/agent-evals/repositories/model-comparison.repository';
 import { storedAgentConfig } from '@/modules/agents/__tests__/test-utils/stored-agent-config';
 import { AgentExecutionService } from '@/modules/agents/agent-execution.service';
+import { AgentRuntimeReconstructionService } from '@/modules/agents/agent-runtime-reconstruction.service';
 
 import { createAgent } from '../shared/db/agents';
 import { saveCredential } from '../shared/db/credentials';
@@ -246,6 +247,35 @@ describe('model comparison on the real agent runtime', () => {
 		).rejects.toThrow(/safe testing/);
 
 		expect(await Container.get(ModelComparisonRepository).listByAgent(agent.id)).toEqual([]);
+	}, 180_000);
+
+	it('keeps the MCP guard on for every replay when the flag lookup fails after the plan', async () => {
+		const { owner, project, agent, credential } = await createAgentWithGoldCase();
+		// The plan gets the test variant. Each later lookup gets no flags, as when a PostHog request fails.
+		setSafeTesting(false);
+		vi.mocked(Container.get(PostHogClient).getFeatureFlags).mockResolvedValueOnce({
+			[AGENT_SAFE_TESTING_FLAG]: AGENT_SAFE_TESTING_TEST_VARIANT,
+		});
+		const reconstruct = vi.spyOn(
+			Container.get(AgentRuntimeReconstructionService),
+			'reconstructFromAgentEntity',
+		);
+
+		const { id } = await Container.get(ModelComparisonRunner).start(owner, project.id, agent.id, {
+			models: [{ model: 'openai/gpt-4o', credential: credential.id }],
+			repeats: 1,
+		});
+		await waitForEnd(agent.id, id);
+
+		expect((await Container.get(ModelComparisonRepository).find(agent.id, id))?.status).toBe(
+			'completed',
+		);
+		// Each runtime that a replay built has the guard on.
+		const guardOfEachRuntime = reconstruct.mock.calls.map(
+			([, , , , , , , , options]) => options?.safeTestingEnabled,
+		);
+		reconstruct.mockRestore();
+		expect(new Set(guardOfEachRuntime)).toEqual(new Set([true]));
 	}, 180_000);
 
 	it('cancels a comparison: the runs end cancelled and none completes after the cancel', async () => {

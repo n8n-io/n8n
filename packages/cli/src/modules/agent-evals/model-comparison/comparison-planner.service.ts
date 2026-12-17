@@ -51,6 +51,11 @@ export interface ComparisonPlan {
 	skipped: SkippedCase[];
 	totalRuns: number;
 	estimatedCostUsd: number | null;
+	/**
+	 * The safe testing flag of the user, read one time when the plan is made. Every replay runs with
+	 * this value, so a later change of the flag cannot turn the MCP guard off.
+	 */
+	safeTestingEnabled: boolean;
 }
 
 type GoalOutcome = { goal: string } | { reason: string };
@@ -93,7 +98,8 @@ export class ModelComparisonPlanner {
 	): Promise<ComparisonPlan> {
 		// A replay must never write to a real service. The MCP guard stops it, and the safe testing
 		// flag of the user turns the guard on in the replays.
-		if (!(await this.safeTestingFlagGate.isEnabled(user))) {
+		const safeTestingEnabled = await this.safeTestingFlagGate.isEnabled(user);
+		if (!safeTestingEnabled) {
 			throw new BadRequestError(
 				'Model comparisons need safe testing, which keeps replays away from real services. Safe testing is not on for you.',
 			);
@@ -181,6 +187,7 @@ export class ModelComparisonPlanner {
 			skipped,
 			totalRuns: cases.length * runsPerCase,
 			estimatedCostUsd,
+			safeTestingEnabled,
 		};
 	}
 

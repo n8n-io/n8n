@@ -79,6 +79,11 @@ export interface GetRuntimeParams {
 	 * the cache key, so a run without it never gets this runtime.
 	 */
 	modelOverride?: ModelOverride;
+	/**
+	 * The safe testing flag of `user`, when the caller already read it. A model comparison reads it one
+	 * time and gives it to every replay turn. When it is absent, the preview chat reads the flag.
+	 */
+	safeTestingEnabled?: boolean;
 }
 
 /** The run source with the model and credential of the override. The agent entity is not changed. */
@@ -304,11 +309,13 @@ export class AgentRuntimeCacheService {
 		}
 		const goalBasedFlags = await this.goalBasedFlags.resolveFlags();
 		// The safe testing flag turns the MCP guard on in the preview chat of a draft. Read it only for
-		// that runtime, which always has a user. Other runtimes do not wait for it.
+		// that runtime, which always has a user. Other runtimes do not wait for it. A caller that
+		// already read the flag gives its value, and the flag is not read again.
 		const safeTestingEnabled =
-			params.previewChat && !params.usePublishedVersion && params.user
+			params.safeTestingEnabled ??
+			(params.previewChat && !params.usePublishedVersion && params.user
 				? await this.safeTestingFlagGate.isEnabled(params.user)
-				: undefined;
+				: undefined);
 		const cacheKey = this.computeRuntimeCacheKey(params, goalBasedFlags, safeTestingEnabled);
 
 		const cached = this.runtimes.get(cacheKey);
