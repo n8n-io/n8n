@@ -114,17 +114,38 @@ const BUTTON_TEXT_FIELDS = ['multipleValueButtonText', 'addOptionalFieldButtonTe
 
 const append = (keys: string[], suffix: string) => keys.map((key) => `${key}${suffix}`);
 
-/**
- * Returns a copy with the translated label. The copy keeps the English label, because code in
- * the editor makes decisions on the English text, for example to find a trigger node.
- */
-function withTranslatedDisplayName<T extends { displayName: string; englishDisplayName?: string }>(
-	item: T,
-	displayName: string,
-): T {
-	if (displayName === item.displayName) return { ...item };
+/** A parameter in the translated copy of a description. */
+type TranslatedProperty = INodeProperties & {
+	/**
+	 * The English text of `displayName`, when `displayName` holds a translation. This field is
+	 * internal and temporary. It is not part of the types of `n8n-workflow`, and a node must not
+	 * set it. It exists only when the instance runs with `N8N_CANVAS_ONLY=true` and with
+	 * translation files in the folder of `N8N_LOCALES_DIR`.
+	 *
+	 * Why it exists: the node creator of the editor finds the events of a trigger node by the
+	 * English label of a parameter ("Event", "Events" or "Trigger On"). A translated label made the
+	 * event shortcuts of the trigger disappear from the nodes panel. So the translated copy keeps
+	 * the English label here, and the node creator reads it.
+	 *
+	 * How to remove it: find the events parameter by its `name`, which is never translated. The
+	 * names in the built-in trigger nodes are `event`, `events`, `triggerOn`, `updates`, `eventsUi`,
+	 * `topic` and `trigger`. Then delete this field and `getEnglishDisplayName` in the editor.
+	 *
+	 * Why this is not done now: a match by name also finds parameters that the label match does not
+	 * find, for example in the Form.io Trigger and the Nextcloud Trigger. Thus it changes the nodes
+	 * panel for all users, and not only in canvas-only mode. That change needs its own review.
+	 */
+	englishDisplayName?: string;
+};
 
-	return { ...item, displayName, englishDisplayName: item.displayName };
+/** Returns a copy with the translated label. The copy keeps the English label of a parameter. */
+function withTranslatedDisplayName(
+	property: INodeProperties,
+	displayName: string,
+): TranslatedProperty {
+	if (displayName === property.displayName) return { ...property };
+
+	return { ...property, displayName, englishDisplayName: property.displayName };
 }
 
 /**
@@ -261,7 +282,8 @@ export class DescriptionTranslator {
 		const displayName = header.translate(['displayName'], description.displayName);
 
 		return {
-			...withTranslatedDisplayName(description, displayName),
+			...description,
+			displayName,
 			description: header.translate(['description'], description.description),
 			defaults: this.translateDefaults(description, header, displayName),
 			// A parameter name or an option value never changes, because workflows store them.

@@ -1,5 +1,6 @@
 import { NodeConnectionTypes, type INodeProperties, type INodeTypeDescription } from 'n8n-workflow';
 import { useActionsGenerator } from './useActionsGeneration';
+import type { ParameterWithEnglishDisplayName } from '@/app/utils/nodeTypesUtils';
 import { usePostHog } from '@/app/stores/posthog.store';
 import { useSettingsStore } from '@n8n/stores/settings.store';
 import { createTestingPinia } from '@pinia/testing';
@@ -777,7 +778,7 @@ describe('useActionsGenerator', () => {
 		};
 
 		// The form in which the backend sends a translated label
-		const translatedEventsProperty: INodeProperties = {
+		const translatedEventsProperty: ParameterWithEnglishDisplayName = {
 			...eventsProperty,
 			displayName: 'Activar con',
 			englishDisplayName: 'Trigger On',
@@ -789,12 +790,10 @@ describe('useActionsGenerator', () => {
 		const translatedApp: INodeTypeDescription = {
 			...app,
 			displayName: 'Slack es',
-			englishDisplayName: 'Slack',
 		};
 		const translatedTrigger: INodeTypeDescription = {
 			...trigger,
 			displayName: 'Disparador de Slack',
-			englishDisplayName: 'Slack Trigger',
 			properties: [translatedEventsProperty],
 		};
 
@@ -841,6 +840,35 @@ describe('useActionsGenerator', () => {
 			],
 		])('gives the same nodes and actions with a translation of %s', (_case, translatedNodes) => {
 			expect(structureOf(translatedNodes)).toEqual(structureOf([app, trigger]));
+		});
+
+		it('finds a trigger by its group, and not by the word "trigger" in its label', () => {
+			const withGroupOnly = { ...trigger, name: 'n8n-nodes-base.acmeEvents', displayName: 'Acme' };
+			const withLabelOnly = {
+				...trigger,
+				name: 'n8n-nodes-base.acmeLabel',
+				displayName: 'Acme Trigger',
+				group: ['transform' as const],
+			};
+
+			const { actions } = structureOf([withGroupOnly, withLabelOnly]);
+
+			expect(actions[withGroupOnly.name].map(({ actionKey }) => actionKey)).toEqual([
+				'message',
+				'reaction_added',
+			]);
+			expect(actions[withLabelOnly.name]).toEqual([]);
+		});
+
+		it('shows no actions for a trigger without events and without the word "trigger"', () => {
+			const webhook = {
+				...trigger,
+				name: 'n8n-nodes-base.webhook',
+				displayName: 'Webhook',
+				properties: [],
+			};
+
+			expect(structureOf([webhook]).actions[webhook.name]).toEqual([]);
 		});
 	});
 });

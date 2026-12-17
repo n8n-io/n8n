@@ -149,6 +149,9 @@ The editor requests the type files of the language of the user, or of the defaul
 English it requests the files without a code. The editor reads node text from the descriptions,
 as it does for English, and has no lookup of node translations.
 
+The data worker of the editor (the experiment `163_frontend_data_worker`) is not supported. With
+the data worker, the editor loads the English type files, so the nodes panel shows English text.
+
 **Text is not input for a decision.** A translation must never make a function of the editor
 unavailable. The copy of a description holds the translated text in the same fields as the English
 text. So code in the editor that makes a decision on a text of a description would get a
@@ -156,11 +159,16 @@ translation. The rule is: code makes decisions on parameter names, option values
 and not on text that a user sees. Search and sort order use the translated text, because the user
 sees it.
 
-Some code must decide on an English label, because the description has no other data for the
-decision. An example is the node creator, which finds a trigger node by the word "trigger" in its
-name. For this code, the copy keeps the English label of a node and of a parameter in
-`englishDisplayName`, next to each translated label. The function `getEnglishDisplayName` in the
-editor returns this text. A label without a translation has no such field.
+The node creator finds a trigger node by its group, and not by the word "trigger" in its name.
+
+One decision in the editor still uses an English label: the node creator finds the events
+parameter of a trigger node by the labels "Event", "Events" and "Trigger On". For this code, the
+copy keeps the English label of a parameter in `englishDisplayName`, next to each translated
+label. The function `getEnglishDisplayName` in the editor returns this text. A label without a
+translation has no such field. The field is internal and temporary. It is not part of the types of
+`n8n-workflow`. When the node creator finds the events parameter by its name, the field and the
+function can be removed. That change is not part of this work, because it changes the nodes panel
+in each mode of n8n.
 
 **Serving.** n8n never serves the locales folder itself. The folder stays private to the n8n
 process. At startup, the backend reads the files, checks them, and writes its own copies into the
@@ -295,7 +303,8 @@ must translate, and that n8n must support, small.
 - The old mechanism for node translations has no use and can be removed.
 - A change of the language of a user applies when the editor loads the type files again.
 - Code in the editor that makes a decision on `displayName` gets a translation. Nothing in the
-  design stops such code, so a test or a lint rule must find it. Such code must use
+  design stops such code, so a test or a lint rule must find it. Such code must make its decision
+  on a parameter name, an option value, a node type or a node group. New code must not use
   `getEnglishDisplayName`. A lint rule for the editor, and a test of the core functions of the
   canvas with a language that translates each text, are follow-up work.
 

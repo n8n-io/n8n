@@ -2354,11 +2354,6 @@ export interface ICredentialsDisplayOptions {
 
 export interface INodeProperties {
 	displayName: string;
-	/**
-	 * The English text of `displayName`, when `displayName` holds a translation. n8n sets this
-	 * field. A node must not set it. Code that makes a decision on the label must read this text.
-	 */
-	englishDisplayName?: string;
 	name: string;
 	type: NodePropertyTypes;
 	typeOptions?: INodePropertyTypeOptions;
@@ -3096,11 +3091,6 @@ type NodeGroupType = 'input' | 'output' | 'organization' | 'schedule' | 'transfo
 
 export interface INodeTypeBaseDescription {
 	displayName: string;
-	/**
-	 * The English text of `displayName`, when `displayName` holds a translation. n8n sets this
-	 * field. A node must not set it. Code that makes a decision on the label must read this text.
-	 */
-	englishDisplayName?: string;
 	name: string;
 	icon?: Icon;
 	iconColor?: ThemeIconColor;

@@ -667,23 +667,22 @@ export const getThemedValue = <T extends string>(
 };
 
 /**
- * Returns the English label of a node type or a parameter. `displayName` can hold a translation,
- * so code that makes a decision on the label must use this text. Text that a user sees, searches
- * or sorts uses `displayName`.
- *
- * Why this function exists: the node creator finds a trigger node by the word "trigger" in its
- * label, and the events parameter by the labels "Event", "Events" and "Trigger On". A translated
- * label removed the trigger and its events from the nodes panel, so a user could not add the
- * trigger. A translation must never make a function of the editor unavailable.
- *
- * When the labels are different: only when the instance runs with `N8N_CANVAS_ONLY=true` and
- * with translation files in the folder of `N8N_LOCALES_DIR`. The backend then sets
- * `englishDisplayName` on each label that it translates. In each other case the field is not
- * set, and this function returns `displayName`.
+ * A parameter with the English copy of its label. The backend sets `englishDisplayName` on a
+ * parameter whose label it translates. The field is internal and temporary, and is not part of
+ * the types of `n8n-workflow`.
  */
-export function getEnglishDisplayName(item: {
-	displayName: string;
-	englishDisplayName?: string;
-}): string {
-	return item.englishDisplayName ?? item.displayName;
+export type ParameterWithEnglishDisplayName = INodeProperties & { englishDisplayName?: string };
+
+/**
+ * Returns the English label of a parameter. `displayName` can hold a translation.
+ *
+ * This function is temporary and has one caller: the node creator, which finds the events
+ * parameter of a trigger node by its English label. Do not add a caller. Make a decision on the
+ * name of a parameter, an option value, a node type or a node group, and not on a label.
+ *
+ * The comment on `englishDisplayName` in `packages/cli/src/services/locales/node-translations.ts`
+ * gives the reason for the field and the steps to remove it.
+ */
+export function getEnglishDisplayName(parameter: ParameterWithEnglishDisplayName): string {
+	return parameter.englishDisplayName ?? parameter.displayName;
 }

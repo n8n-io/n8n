@@ -184,8 +184,8 @@ function modeCategory(nodeTypeDescription: INodeTypeDescription): ActionTypeDesc
 
 function triggersCategory(nodeTypeDescription: INodeTypeDescription): ActionTypeDescription[] {
 	const matchingKeys = ['event', 'events', 'trigger on'];
-	// The English labels, because a translated label must not change which actions a node has.
-	const isTrigger = getEnglishDisplayName(nodeTypeDescription)?.toLowerCase().includes('trigger');
+	const isTrigger = nodeTypeDescription.group.includes('trigger');
+	// The English label, because a translated label must not change which events a trigger has.
 	const matchedProperty = nodeTypeDescription.properties.find((property) =>
 		matchingKeys.includes(getEnglishDisplayName(property)?.toLowerCase()),
 	);
