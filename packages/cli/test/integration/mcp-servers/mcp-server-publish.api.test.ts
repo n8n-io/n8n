@@ -5,6 +5,7 @@ import {
 } from '@n8n/api-types';
 import {
 	clearMcpServerTables,
+	createMcpServer,
 	createMcpServerTool,
 	findMcpServer,
 	findMcpServerPublishEvents,
@@ -669,15 +670,22 @@ describe('Publish scope of custom MCP servers', () => {
 	});
 
 	it('checks agent permissions when a revert adds an agent to the draft', async () => {
-		const created = await createServer();
-		const path = `${serversPath()}/${created.id}`;
+		// The fixture publishes the version, so the agent tool below is in the published version.
+		const serverId = uuidv7();
+		await createMcpServer({
+			id: serverId,
+			projectId: project.id,
+			name: 'Sales tools',
+			slug: 'sales-tools',
+			description: '',
+		});
+		const path = `${serversPath()}/${serverId}`;
 		const tool = await createMcpServerTool({
-			serverId: created.id,
+			serverId,
 			kind: 'agent',
 			targetId: 'agent-1',
 			toolName: 'write_copy',
 		});
-		await publish(created.id, created.draftVersionId);
 		const role = await createCustomRoleWithScopeSlugs([
 			'mcpServer:read',
 			'mcpServer:update',
@@ -686,9 +694,9 @@ describe('Publish scope of custom MCP servers', () => {
 		const publisher = await agentWithRole(role.slug as AssignableProjectRole);
 
 		await ownerAgent.delete(`${path}/tools/${tool.key}`).expect(200);
-		const { draftVersionId } = await getServer(created.id);
+		const { draftVersionId } = await getServer(serverId);
 		await publisher.post(`${path}/revert`).query({ draftVersionId }).expect(403);
-		expect((await getServer(created.id)).draftVersionId).toBe(draftVersionId);
+		expect((await getServer(serverId)).draftVersionId).toBe(draftVersionId);
 		await ownerAgent.post(`${path}/revert`).query({ draftVersionId }).expect(200);
 	});
 
