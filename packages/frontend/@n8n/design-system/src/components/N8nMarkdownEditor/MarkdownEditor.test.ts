@@ -235,6 +235,43 @@ describe('components/N8nMarkdownEditor', () => {
 		},
 	);
 
+	it('hooks into Tiptap MarkdownManager.encodeTextForMarkdown on serialize', async () => {
+		const { editor } = await renderEditor('');
+		const manager = editor.markdown;
+		if (!manager) throw new Error('Expected editor.markdown to be initialized');
+
+		expect(typeof Reflect.get(Object.getPrototypeOf(manager), 'encodeTextForMarkdown')).toBe(
+			'function',
+		);
+
+		const seenParents: Array<string | undefined> = [];
+		const original = Reflect.get(manager, 'encodeTextForMarkdown') as (
+			text: string,
+			node: { type?: string; text?: string },
+			parentNode?: { type?: string },
+		) => string;
+		const spy = vi.fn(
+			(
+				text: string,
+				node: { type?: string; text?: string },
+				parentNode?: { type?: string },
+			): string => {
+				seenParents.push(parentNode?.type);
+				return original(text, node, parentNode);
+			},
+		);
+		Reflect.set(manager, 'encodeTextForMarkdown', spy);
+
+		const serialized = manager.serialize({
+			type: 'doc',
+			content: [{ type: 'paragraph', content: [{ type: 'text', text: 'detect_anomalies' }] }],
+		});
+
+		expect(spy).toHaveBeenCalledTimes(1);
+		expect(seenParents).toEqual(['paragraph']);
+		expect(serialized).toBe('detect_anomalies');
+	});
+
 	it('preserves instruction text after a one-character edit', async () => {
 		// AGENT-1109: A UI edit must not change identifiers or placeholders.
 		const instructions =
@@ -284,6 +321,7 @@ describe('components/N8nMarkdownEditor', () => {
 		'\\* **item** with identifier_a',
 		'**github_\\*** and identifier_a',
 		'**github_\\*\\*** and identifier_a',
+		'**C:\\reports\\\\** and identifier_a',
 		'Use [run_bigquery](https://example.com/run_bigquery) with identifier_a',
 		'Use [a\\]b](https://example.com) with identifier_a',
 		'Use [see \\[1](https://example.com) with identifier_a',
