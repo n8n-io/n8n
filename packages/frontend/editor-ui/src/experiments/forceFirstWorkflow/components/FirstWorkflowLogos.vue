@@ -2,7 +2,7 @@
 import { N8nLogo } from '@n8n/design-system';
 import NodeIcon from '@/app/components/NodeIcon.vue';
 import { useNodeTypesStore } from '@/app/stores/nodeTypes.store';
-import { MAILBOX_NODE_TYPE } from '../workflows/dailyInboxDigest';
+import { MAILBOX_NODE_TYPE } from '@/experiments/forceFirstWorkflow/workflows/dailyInboxDigest';
 
 withDefaults(
 	defineProps<{
