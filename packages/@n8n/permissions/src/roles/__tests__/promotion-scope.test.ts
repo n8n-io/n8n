@@ -8,12 +8,12 @@ import {
 } from '@/roles/scopes/project-scopes.ee';
 import type { Scope } from '@/types.ee';
 
-const DEFAULT_SCOPES: Scope[] = [
+const ALL_PROMOTION_SCOPES: Scope[] = [
 	'promotions:promote',
 	'promotions:apply',
 	'promotions:readReviews',
+	'promotions:approveReviews',
 ];
-const ALL_PROMOTION_SCOPES: Scope[] = [...DEFAULT_SCOPES, 'promotions:approveReviews'];
 
 const promotionScopesOf = (scopes: Scope[]) =>
 	scopes.filter((scope) => scope.startsWith('promotions:')).sort();
@@ -22,8 +22,8 @@ describe('promotion scopes of the project roles', () => {
 	it.each([
 		['project admin', REGULAR_PROJECT_ADMIN_SCOPES],
 		['project editor', PROJECT_EDITOR_SCOPES],
-	])('gives the %s exactly promote, apply and readReviews', (_name, scopes) => {
-		expect(promotionScopesOf(scopes)).toEqual([...DEFAULT_SCOPES].sort());
+	])('gives the %s all four promotion scopes', (_name, scopes) => {
+		expect(promotionScopesOf(scopes)).toEqual([...ALL_PROMOTION_SCOPES].sort());
 	});
 
 	it.each([

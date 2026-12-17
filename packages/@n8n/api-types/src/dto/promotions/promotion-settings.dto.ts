@@ -1,22 +1,7 @@
 import '../../openapi-extend';
-import {
-	promotionProjectAccessSchema,
-	type PromotionProjectAccessSettings,
-} from '@n8n/permissions';
 import { z } from 'zod';
 
 import { Z } from '../../zod-class';
-
-const ACCESS_OPTIONS =
-	'`instanceAdmins`: only instance owners and admins. `projectAdmins`: also project admins, in their projects. `projectAdminsAndEditors`: also project admins and editors, in their projects.';
-
-// Rebuilt from the options with this package's zod, which `openapi-extend` extends. The schema
-// from `@n8n/permissions` can resolve to another zod copy that has no `.openapi()`.
-const accessSchema = z.enum(promotionProjectAccessSchema.options);
-
-const whoCanApprove = accessSchema.openapi({
-	description: `Who can approve the promotion reviews of a project. Project admins and editors can always see the reviews of their project. ${ACCESS_OPTIONS}`,
-});
 
 export const promotionRequireApprovalSchema = z.enum(['whenConfigured', 'alwaysRequired']);
 export type PromotionRequireApproval = z.infer<typeof promotionRequireApprovalSchema>;
@@ -36,7 +21,6 @@ const projectEnvironments = z.boolean().openapi({
 });
 
 export class PromotionSettingsPublicDto extends Z.class({
-	whoCanApprove,
 	reviewsEnabled,
 	requireApproval,
 	projectEnvironments,
@@ -45,7 +29,6 @@ export class PromotionSettingsPublicDto extends Z.class({
 /** Only the settings to change, so a change never overwrites a newer value of another setting. */
 export class UpdatePromotionSettingsDto extends Z.class(
 	{
-		whoCanApprove: whoCanApprove.optional(),
 		reviewsEnabled: reviewsEnabled.optional(),
 		requireApproval: requireApproval.optional(),
 		projectEnvironments: projectEnvironments.optional(),
@@ -53,7 +36,7 @@ export class UpdatePromotionSettingsDto extends Z.class(
 	{ strict: true },
 ) {}
 
-export type PromotionSettings = PromotionProjectAccessSettings & {
+export type PromotionSettings = {
 	reviewsEnabled: boolean;
 	requireApproval: PromotionRequireApproval;
 	projectEnvironments: boolean;

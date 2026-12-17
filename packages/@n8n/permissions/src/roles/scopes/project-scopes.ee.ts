@@ -106,6 +106,7 @@ export const REGULAR_PROJECT_ADMIN_SCOPES: Scope[] = [
 	'promotions:promote',
 	'promotions:apply',
 	'promotions:readReviews',
+	'promotions:approveReviews',
 ];
 
 export const PERSONAL_PROJECT_OWNER_SCOPES: Scope[] = [
@@ -266,6 +267,7 @@ export const PROJECT_EDITOR_SCOPES: Scope[] = [
 	'promotions:promote',
 	'promotions:apply',
 	'promotions:readReviews',
+	'promotions:approveReviews',
 ];
 
 export const PROJECT_VIEWER_SCOPES: Scope[] = [

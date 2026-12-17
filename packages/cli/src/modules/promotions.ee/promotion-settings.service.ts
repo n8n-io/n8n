@@ -5,19 +5,10 @@ import {
 	type PromotionSettings,
 	type UpdatePromotionSettingsDto,
 } from '@n8n/api-types';
-import { EventService, loginIdOf, RoleService } from '@n8n/backend-services';
+import { EventService, loginIdOf } from '@n8n/backend-services';
 import { type OperationContext, SettingsRepository, TransactionRunner } from '@n8n/db';
 import { Service } from '@n8n/di';
 import { ConflictError } from '@n8n/errors';
-import {
-	getPromotionScopesOfProjectRoles,
-	PROJECT_ADMIN_ROLE_SLUG,
-	PROJECT_EDITOR_ROLE_SLUG,
-	PROMOTION_PROJECT_ACCESS_SETTING_KEYS,
-	PROMOTION_PROJECT_ACCESS_SETTINGS,
-	PROMOTION_PROJECT_SCOPES,
-	readPromotionProjectAccess,
-} from '@n8n/permissions';
 
 import type { UserLike } from '@/types/user-like.types';
 
@@ -28,23 +19,16 @@ const REVIEWS_ENABLED_KEY = 'promotions.reviewsEnabled';
 const REQUIRE_APPROVAL_KEY = 'promotions.requireApproval';
 const PROJECT_ENVIRONMENTS_KEY = 'promotions.projectEnvironments';
 
-const PROMOTION_SETTINGS = [
-	...PROMOTION_PROJECT_ACCESS_SETTINGS,
-	'reviewsEnabled',
-	'requireApproval',
-	'projectEnvironments',
-] as const;
+const PROMOTION_SETTINGS = ['reviewsEnabled', 'requireApproval', 'projectEnvironments'] as const;
 type PromotionSetting = (typeof PROMOTION_SETTINGS)[number];
 
 const SETTING_KEYS = {
-	...PROMOTION_PROJECT_ACCESS_SETTING_KEYS,
 	reviewsEnabled: REVIEWS_ENABLED_KEY,
 	requireApproval: REQUIRE_APPROVAL_KEY,
 	projectEnvironments: PROJECT_ENVIRONMENTS_KEY,
 } as const satisfies Record<PromotionSetting, string>;
 
 const POLICY_SETTING_NAMES = {
-	whoCanApprove: 'promotions_who_can_approve',
 	reviewsEnabled: 'promotions_reviews_enabled',
 	requireApproval: 'promotions_require_approval',
 	projectEnvironments: 'promotions_project_environments',
@@ -64,7 +48,6 @@ export class PromotionSettingsService {
 	constructor(
 		private readonly settingsRepository: SettingsRepository,
 		private readonly txRunner: TransactionRunner,
-		private readonly roleService: RoleService,
 		private readonly eventService: EventService,
 		private readonly environmentRepository: PromotionEnvironmentRepository,
 	) {}
@@ -72,7 +55,6 @@ export class PromotionSettingsService {
 	async get(): Promise<PromotionSettings> {
 		const rows = await this.settingsRepository.findByKeys(Object.values(SETTING_KEYS));
 		return {
-			...readPromotionProjectAccess(rows),
 			reviewsEnabled: readReviewsEnabled(rows.find((r) => r.key === REVIEWS_ENABLED_KEY)?.value),
 			requireApproval: readRequireApproval(rows.find((r) => r.key === REQUIRE_APPROVAL_KEY)?.value),
 			projectEnvironments: rows.find((r) => r.key === PROJECT_ENVIRONMENTS_KEY)?.value === 'true',
@@ -136,14 +118,7 @@ export class PromotionSettingsService {
 		});
 
 		const after = await this.get();
-		// Report the change once it is saved. If the role update below fails, a retry finds
-		// nothing changed and would not report it.
 		this.emitChanges(actor, settings, before, after, ctx);
-		// Only whoCanApprove changes the roles. A retry with the same value still syncs,
-		// so it repairs a sync that failed.
-		if (PROMOTION_PROJECT_ACCESS_SETTINGS.some((s) => settings[s] !== undefined)) {
-			await this.syncProjectRoleScopes(after);
-		}
 
 		return after;
 	}
@@ -162,21 +137,6 @@ export class PromotionSettingsService {
 				)
 			: await this.settingsRepository.findByKeyInContext(PROJECT_ENVIRONMENTS_KEY, ctx);
 		return row?.value === 'true';
-	}
-
-	/**
-	 * Recomputes the setting-based promotion scopes of the system project roles.
-	 * The startup role sync uses the same function, so it repairs a sync that failed here.
-	 */
-	private async syncProjectRoleScopes(settings: PromotionSettings) {
-		const granted = getPromotionScopesOfProjectRoles(settings);
-
-		for (const slug of [PROJECT_ADMIN_ROLE_SLUG, PROJECT_EDITOR_ROLE_SLUG] as const) {
-			const toRemove = PROMOTION_PROJECT_SCOPES.filter((s) => !granted[slug].includes(s));
-			// Remove before adding. A scope that stays granted is never removed.
-			if (toRemove.length > 0) await this.roleService.removeScopesFromRole(slug, toRemove);
-			if (granted[slug].length > 0) await this.roleService.addScopesToRole(slug, granted[slug]);
-		}
 	}
 
 	private emitChanges(
