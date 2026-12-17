@@ -10721,6 +10721,80 @@ describe('createCredentialAdapter', () => {
 		});
 	});
 
+	describe('getCredentialFields', () => {
+		it('marks the fields that hold a secret', async () => {
+			const { credentialService } = createNodeAdapterServiceForTests([], {
+				loadNodesAndCredentials: {
+					getCredential: () => ({
+						type: {
+							name: 'httpHeaderAuth',
+							properties: [
+								{ name: 'name', displayName: 'Name', type: 'string' },
+								{
+									name: 'value',
+									displayName: 'Value',
+									type: 'string',
+									typeOptions: { password: true },
+								},
+							],
+						},
+					}),
+					knownCredentials: { httpHeaderAuth: {} },
+				},
+			});
+
+			expect(await credentialService.getCredentialFields!('httpHeaderAuth')).toEqual([
+				{
+					name: 'name',
+					displayName: 'Name',
+					type: 'string',
+					required: false,
+					description: undefined,
+				},
+				{
+					name: 'value',
+					displayName: 'Value',
+					type: 'string',
+					required: false,
+					description: undefined,
+					password: true,
+				},
+			]);
+		});
+
+		it('marks a json field whose values n8n hides', async () => {
+			const { credentialService } = createNodeAdapterServiceForTests([], {
+				loadNodesAndCredentials: {
+					getCredential: () => ({
+						type: {
+							name: 'httpCustomAuth',
+							properties: [
+								{
+									name: 'json',
+									displayName: 'JSON',
+									type: 'json',
+									typeOptions: { redactJsonLeaves: true },
+								},
+							],
+						},
+					}),
+					knownCredentials: { httpCustomAuth: {} },
+				},
+			});
+
+			expect(await credentialService.getCredentialFields!('httpCustomAuth')).toEqual([
+				{
+					name: 'json',
+					displayName: 'JSON',
+					type: 'json',
+					required: false,
+					description: undefined,
+					redactJsonLeaves: true,
+				},
+			]);
+		});
+	});
+
 	describe('getCredentialFillState', () => {
 		/** An adapter over a credential type declaring `properties` and holding `data`. */
 		const adapterFor = (

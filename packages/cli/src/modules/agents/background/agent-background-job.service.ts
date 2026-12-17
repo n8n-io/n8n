@@ -28,7 +28,6 @@ import { APPROVAL_EXPIRED_ERROR, hasApprovalExpired } from '../approval/approval
 import { getBackgroundApproval } from '../approval/decision-continuation';
 import { readReviewRequester, type AgentReviewRequester } from '../approval/review-requester';
 import type { AgentBackgroundJob } from '../entities/agent-background-job.entity';
-import { isUserActionSuspendPayload } from '../integrations/agent-chat-suspension-cards';
 import { N8NCheckpointStorage } from '../integrations/n8n-checkpoint-storage';
 import { SystemAgentRegistry } from '../system-agents/system-agent-registry';
 import {
@@ -43,7 +42,12 @@ import { AgentExecutionThreadRepository } from '../repositories/agent-execution-
 import { AgentExecutionRepository } from '../repositories/agent-execution.repository';
 import { AgentMessageRepository } from '../repositories/agent-message.repository';
 import { AgentPlanRepository } from '../repositories/agent-plan.repository';
-import { expiredMessage, getOpenSuspensionKind } from './background-job-open-suspension';
+import {
+	expiredMessage,
+	getOpenSuspensionKind,
+	getSuspensionDeadline,
+	type BackgroundJobOpenSuspensionKind,
+} from './background-job-open-suspension';
 import { formatPauseHandoff, REPLACED_PAUSE_GROUP_NOTICE } from './background-job-messages';
 import {
 	BACKGROUND_APPROVAL_RUN_PREFIX,
@@ -423,33 +427,32 @@ export class AgentBackgroundJobService {
 			.digest('base64url')
 			.slice(0, 22);
 		// The deadline is a fixed time, so a stop and resume does not extend it.
-		const deadline = isUserActionSuspendPayload(pending.suspendPayload)
-			? pending.suspendPayload.expiresAt
-			: undefined;
-		const expiresAt = deadline
-			? new Date(Math.min(stored.expiresAt.getTime(), new Date(deadline).getTime()))
-			: stored.expiresAt;
+		const deadline = getSuspensionDeadline(pending.suspendPayload);
+		const expiresAt = deadline && deadline < stored.expiresAt ? deadline : stored.expiresAt;
 		return { ...stored, pending, token, kind, expiresAt };
 	}
 
 	/**
-	 * Fails each suspended or paused job whose open user action is a call of a tool that
-	 * `isEndedTool` accepts, and tells its agent why. Other user actions stay open. For a tool
-	 * whose state ended with the old process, for example a browser session.
+	 * Fails each suspended or paused job that waits for something the old process held in memory,
+	 * so the answer of the user can no longer work. `isEnded` decides this from the called tool
+	 * and from what the job waits for: an approval or a user action.
 	 */
-	async failUserActionsOfEndedTools(isEndedTool: (toolName: string) => boolean, error: string) {
+	async failSuspensionsOfEndedTools(
+		isEnded: (toolName: string, kind: BackgroundJobOpenSuspensionKind) => boolean,
+		error: string,
+	) {
 		for (const job of await this.jobRepository.findWaitingSubAgentJobs({})) {
 			if (job.status !== 'suspended' && job.status !== 'paused') continue;
 			try {
 				const open = await this.getOpenSuspension(job);
-				if (open?.kind !== 'userAction' || !isEndedTool(calledToolName(open.pending))) continue;
+				if (!open || !isEnded(calledToolName(open.pending), open.kind)) continue;
 				await this.settle(
 					job.id,
 					{ status: 'failed', error },
 					{ status: job.status, timeoutAt: job.timeoutAt },
 				);
 			} catch (caught) {
-				this.logger.error('Failed to fail the user action of a background job', {
+				this.logger.error('Failed to fail the open suspension of a background job', {
 					jobId: job.id,
 					error: caught,
 				});

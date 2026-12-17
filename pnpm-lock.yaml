@@ -10905,6 +10905,9 @@ importers:
       '@n8n/oxlint-config':
         specifier: workspace:*
         version: link:../../@n8n/oxlint-config
+      '@n8n/typescript-config':
+        specifier: workspace:*
+        version: link:../../@n8n/typescript-config
       '@playwright/test':
         specifier: catalog:e2e
         version: 1.66.0
@@ -10935,6 +10938,9 @@ importers:
       '@n8n/tournament':
         specifier: workspace:*
         version: link:../../../@n8n/tournament
+      '@n8n/typescript-config':
+        specifier: workspace:*
+        version: link:../../../@n8n/typescript-config
       n8n:
         specifier: workspace:*
         version: link:../../../cli
@@ -11039,6 +11045,9 @@ importers:
       '@n8n/oxlint-config':
         specifier: workspace:*
         version: link:../../../@n8n/oxlint-config
+      '@n8n/typescript-config':
+        specifier: workspace:*
+        version: link:../../../@n8n/typescript-config
       oxlint:
         specifier: 'catalog:'
         version: 1.93.0(oxlint-tsgolint@7.0.2007)
@@ -11091,6 +11100,9 @@ importers:
       '@n8n/oxlint-config':
         specifier: workspace:*
         version: link:../../../@n8n/oxlint-config
+      '@n8n/typescript-config':
+        specifier: workspace:*
+        version: link:../../../@n8n/typescript-config
       '@types/markdown-it':
         specifier: 'catalog:'
         version: 14.2.0
@@ -11122,6 +11134,9 @@ importers:
       '@n8n/oxlint-config':
         specifier: workspace:*
         version: link:../../../@n8n/oxlint-config
+      '@n8n/typescript-config':
+        specifier: workspace:*
+        version: link:../../../@n8n/typescript-config
       '@n8n/vitest-config':
         specifier: workspace:*
         version: link:../../../@n8n/vitest-config
@@ -11232,6 +11247,9 @@ importers:
       '@n8n/oxlint-config':
         specifier: workspace:*
         version: link:../../../@n8n/oxlint-config
+      '@n8n/typescript-config':
+        specifier: workspace:*
+        version: link:../../../@n8n/typescript-config
       '@types/node':
         specifier: ^20.17.50
         version: 20.19.41
@@ -11295,6 +11313,9 @@ importers:
       '@n8n/test-impact':
         specifier: workspace:*
         version: link:../test-impact
+      '@n8n/typescript-config':
+        specifier: workspace:*
+        version: link:../../../@n8n/typescript-config
       '@n8n/utils':
         specifier: workspace:*
         version: link:../../../@n8n/utils
@@ -11410,6 +11431,9 @@ importers:
       '@n8n/oxlint-config':
         specifier: workspace:*
         version: link:../../../@n8n/oxlint-config
+      '@n8n/typescript-config':
+        specifier: workspace:*
+        version: link:../../../@n8n/typescript-config
       '@types/node':
         specifier: ^20.17.50
         version: 20.19.41
@@ -11625,6 +11649,9 @@ importers:
       '@n8n/oxlint-config':
         specifier: workspace:*
         version: link:../../../packages/@n8n/oxlint-config
+      '@n8n/typescript-config':
+        specifier: workspace:*
+        version: link:../../../packages/@n8n/typescript-config
       '@types/bcryptjs':
         specifier: 'catalog:'
         version: 2.4.2
