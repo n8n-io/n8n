@@ -1,0 +1,68 @@
+import type { ModelDismissal, PublishDecision, QualityDecisions } from '@n8n/api-types';
+import { useRootStore } from '@n8n/stores/useRootStore';
+import { defineStore } from 'pinia';
+import { ref } from 'vue';
+
+import * as decisionsApi from './agentQualityDecisions.api';
+
+/**
+ * The quality decisions of the agent that is open: which models the team published and which
+ * better models the team dismissed. Model keys are opaque strings.
+ */
+export const useAgentQualityDecisionsStore = defineStore('agentQualityDecisions', () => {
+	const rootStore = useRootStore();
+
+	const decisions = ref<QualityDecisions>({ published: [], dismissals: [] });
+
+	// The newest requested agent. A response for an agent that the user left is dropped.
+	let latestKey: string | null = null;
+
+	function publishedFor(modelKey: string): PublishDecision | undefined {
+		return decisions.value.published.find((decision) => decision.modelKey === modelKey);
+	}
+
+	function dismissalFor(baselineKey: string, modelKey: string): ModelDismissal | undefined {
+		return decisions.value.dismissals.find(
+			(dismissal) => dismissal.baselineKey === baselineKey && dismissal.modelKey === modelKey,
+		);
+	}
+
+	async function load(projectId: string, agentId: string): Promise<void> {
+		const key = `${projectId}:${agentId}`;
+		latestKey = key;
+		const loaded = await decisionsApi.getQualityDecisions(
+			rootStore.restApiContext,
+			projectId,
+			agentId,
+		);
+		if (latestKey === key) decisions.value = loaded;
+	}
+
+	async function dismiss(
+		projectId: string,
+		agentId: string,
+		comparisonId: string,
+		modelKey: string,
+	): Promise<void> {
+		await decisionsApi.dismissModel(rootStore.restApiContext, projectId, agentId, {
+			comparisonId,
+			modelKey,
+		});
+		await load(projectId, agentId);
+	}
+
+	async function undoDismissal(
+		projectId: string,
+		agentId: string,
+		baselineKey: string,
+		modelKey: string,
+	): Promise<void> {
+		await decisionsApi.undoModelDismissal(rootStore.restApiContext, projectId, agentId, {
+			baselineKey,
+			modelKey,
+		});
+		await load(projectId, agentId);
+	}
+
+	return { decisions, publishedFor, dismissalFor, load, dismiss, undoDismissal };
+});

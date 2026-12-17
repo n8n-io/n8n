@@ -4,12 +4,17 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { useAgentGoldCasesStore } from '@/features/agents/agentGoldCases.store';
 
-const { listGoldCases, setGoldCaseState } = vi.hoisted(() => ({
+const { listGoldCases, setGoldCaseState, updateGoal } = vi.hoisted(() => ({
 	listGoldCases: vi.fn(),
 	setGoldCaseState: vi.fn(),
+	updateGoal: vi.fn(),
 }));
 
-vi.mock('@/features/agents/agentGoldCases.api', () => ({ listGoldCases, setGoldCaseState }));
+vi.mock('@/features/agents/agentGoldCases.api', () => ({
+	listGoldCases,
+	setGoldCaseState,
+	updateGoal,
+}));
 vi.mock('@n8n/stores/useRootStore', () => ({
 	useRootStore: () => ({ restApiContext: { baseUrl: '/rest' } }),
 }));
@@ -24,6 +29,9 @@ const record = (
 	state,
 	firstUserMessage: `Message ${threadId}`,
 	goal,
+	createdBy: null,
+	createdByName: null,
+	source: 'manual',
 });
 
 describe('useAgentGoldCasesStore', () => {
@@ -145,5 +153,100 @@ describe('useAgentGoldCasesStore', () => {
 		await first;
 
 		expect(store.goldCases.map((item) => item.threadId)).toEqual(['t2']);
+	});
+
+	it('keeps the author and the source of a known record, and defaults them for a new one', async () => {
+		listGoldCases.mockResolvedValueOnce([
+			{ ...record('t1', 'rejected'), createdBy: 'u1', createdByName: 'Ada', source: 'automatic' },
+		]);
+		const store = useAgentGoldCasesStore();
+		await store.load('project-1', 'agent-1');
+		setGoldCaseState.mockResolvedValue({ state: 'gold' });
+		listGoldCases.mockRejectedValue(new Error('offline'));
+
+		await store.setState('project-1', 'agent-1', 't1', 'gold');
+		await store.setState('project-1', 'agent-1', 't2', 'gold');
+
+		expect(store.records.find((r) => r.threadId === 't1')).toMatchObject({
+			createdBy: 'u1',
+			createdByName: 'Ada',
+			source: 'automatic',
+		});
+		expect(store.records.find((r) => r.threadId === 't2')).toMatchObject({
+			createdBy: null,
+			createdByName: null,
+			source: 'manual',
+		});
+		expect(store.authorFor('t1')).toBe('Ada');
+		expect(store.authorFor('t2')).toBeNull();
+		expect(store.authorFor('unknown')).toBeNull();
+	});
+
+	it('shows the new goal at once and keeps it after the server accepted it', async () => {
+		listGoldCases.mockResolvedValueOnce([record('t1', 'gold', 'Old goal')]);
+		const store = useAgentGoldCasesStore();
+		await store.load('project-1', 'agent-1');
+		let accept: () => void = () => {};
+		updateGoal.mockReturnValue(
+			new Promise<{ goal: string }>((resolve) => {
+				accept = () => resolve({ goal: 'New goal' });
+			}),
+		);
+
+		const pending = store.setGoal('project-1', 'agent-1', 't1', 'New goal');
+
+		expect(store.goalFor('t1')).toBe('New goal');
+		accept();
+		await pending;
+		expect(updateGoal).toHaveBeenCalledWith(
+			{ baseUrl: '/rest' },
+			'project-1',
+			'agent-1',
+			't1',
+			'New goal',
+		);
+		expect(store.goalFor('t1')).toBe('New goal');
+	});
+
+	it('restores the goal and rethrows when the goal request fails', async () => {
+		listGoldCases.mockResolvedValueOnce([record('t1', 'gold', 'Old goal')]);
+		const store = useAgentGoldCasesStore();
+		await store.load('project-1', 'agent-1');
+		updateGoal.mockRejectedValue(new Error('refused'));
+
+		await expect(store.setGoal('project-1', 'agent-1', 't1', 'New goal')).rejects.toThrow(
+			'refused',
+		);
+
+		expect(store.goalFor('t1')).toBe('Old goal');
+	});
+
+	it('knows which agent is loaded', async () => {
+		listGoldCases.mockResolvedValue([]);
+		const store = useAgentGoldCasesStore();
+		expect(store.isLoadedFor('project-1', 'agent-1')).toBe(false);
+
+		await store.load('project-1', 'agent-1');
+		expect(store.isLoadedFor('project-1', 'agent-1')).toBe(true);
+		expect(store.isLoadedFor('project-1', 'agent-2')).toBe(false);
+
+		await store.load('project-1', 'agent-2');
+		expect(store.isLoadedFor('project-1', 'agent-1')).toBe(false);
+		expect(store.isLoadedFor('project-1', 'agent-2')).toBe(true);
+	});
+
+	it('is not loaded for an agent whose load failed, or is still pending', async () => {
+		const store = useAgentGoldCasesStore();
+		listGoldCases.mockRejectedValueOnce(new Error('offline'));
+		await expect(store.load('project-1', 'agent-1')).rejects.toThrow('offline');
+		expect(store.isLoadedFor('project-1', 'agent-1')).toBe(false);
+
+		listGoldCases.mockResolvedValueOnce([]);
+		await store.load('project-1', 'agent-1');
+		expect(store.isLoadedFor('project-1', 'agent-1')).toBe(true);
+		listGoldCases.mockReturnValueOnce(new Promise(() => {}));
+		void store.load('project-1', 'agent-2');
+		expect(store.isLoadedFor('project-1', 'agent-1')).toBe(false);
+		expect(store.isLoadedFor('project-1', 'agent-2')).toBe(false);
 	});
 });
