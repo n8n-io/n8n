@@ -200,7 +200,12 @@ describe('ApiKeyRateLimitsRow', () => {
 			await userEvent.click(getByTestId('rate-limits-row'));
 			await clearAllLimits();
 
-			expect(screen.getByTestId('rate-limits-save')).toBeDisabled();
+			const save = screen.getByTestId('rate-limits-save');
+			expect(save).toBeDisabled();
+			await userEvent.hover(save.parentElement!);
+			expect(
+				await screen.findByText('Set at least one limit to enable rate limiting.'),
+			).toBeInTheDocument();
 		});
 
 		it('turns rate limiting off when every limit is cleared in the edit dialog', async () => {
@@ -277,6 +282,15 @@ describe('ApiKeyRateLimitsRow', () => {
 			const save = screen.getByTestId('rate-limits-save');
 			expect(save).not.toHaveTextContent('Disable limits');
 			expect(save).toBeDisabled();
+			await userEvent.hover(save.parentElement!);
+			expect(
+				await screen.findByText(
+					'These limits are set through an environment variable. To change them or turn them off, edit the variable.',
+				),
+			).toBeInTheDocument();
+			expect(
+				screen.queryByText('Set at least one limit to enable rate limiting.'),
+			).not.toBeInTheDocument();
 		});
 
 		it('resets the editable field of a row whose other field is locked', async () => {

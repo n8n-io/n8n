@@ -8869,6 +8869,7 @@
 	"settings.security.rateLimits.dialog.disable": "Disable limits",
 	"settings.security.rateLimits.dialog.disableNote": "With no limits set, rate limiting is disabled.",
 	"settings.security.rateLimits.dialog.enableTooltip": "Set at least one limit to enable rate limiting.",
+	"settings.security.rateLimits.dialog.envLockedTooltip": "These limits are set through an environment variable. To change them or turn them off, edit the variable.",
 	"settings.security.rateLimits.dialog.error.limit": "Enter a whole number, 1 or more.",
 	"settings.security.rateLimits.dialog.error.window": "Enter a window in seconds, 1 or more.",
 	"settings.security.rateLimits.dialog.error.fix": "Fix the highlighted fields.",

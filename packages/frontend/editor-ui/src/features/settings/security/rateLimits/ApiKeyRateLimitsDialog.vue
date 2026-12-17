@@ -119,6 +119,12 @@ const primaryLabel = computed(() => {
 });
 
 const isPrimaryDisabled = computed(() => !canDisable.value && isEmpty.value && !hasErrors.value);
+// An environment variable keeps the limits on, so the save is blocked to stop the limits from being removed.
+const primaryDisabledReason = computed(() =>
+	wasEnabledOnOpen.value && isEnabledLocked.value
+		? i18n.baseText('settings.security.rateLimits.dialog.envLockedTooltip')
+		: i18n.baseText('settings.security.rateLimits.dialog.enableTooltip'),
+);
 
 function resetText(key: RateLimitRowKey) {
 	const limit = Number(
@@ -293,10 +299,7 @@ function save() {
 					data-test-id="rate-limits-cancel"
 					@click="emit('update:open', false)"
 				/>
-				<N8nTooltip
-					:disabled="!isPrimaryDisabled"
-					:content="i18n.baseText('settings.security.rateLimits.dialog.enableTooltip')"
-				>
+				<N8nTooltip :disabled="!isPrimaryDisabled" :content="primaryDisabledReason">
 					<N8nButton
 						:label="primaryLabel"
 						:disabled="isPrimaryDisabled"
