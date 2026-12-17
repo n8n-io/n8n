@@ -7,7 +7,21 @@ import type {
 	INodeTypeDescription,
 } from 'n8n-workflow';
 
-/** The content of one node file. Each value is a string, or an object with English text as key. */
+/**
+ * The content of one node file. Each value is a string.
+ *
+ * A key of `nodeView` starts with the name of a parameter. A node can have more than one
+ * parameter with the same name, each for a different resource or operation. A key can name the
+ * resource, the operation, or the two, directly after the name of the parameter:
+ *
+ *   messageId.displayName
+ *   messageId.resource.draft.displayName
+ *   messageId.operation.get.displayName
+ *   messageId.resource.draft.operation.get.displayName
+ *
+ * The words `resource` and `operation` have this meaning only in the second position of a key.
+ * So a parameter with the name of a resource, or with the name `resource`, gives no conflict.
+ */
 export type NodeTranslationFile = {
 	header: Record<string, unknown>;
 	nodeView: Record<string, unknown>;
@@ -26,8 +40,6 @@ export type TranslationSummary = {
 	unmatchedFiles: string[];
 	/** Count of keys that match no parameter. */
 	unmatchedKeys: number;
-	/** Count of object entries whose English text no parameter has. */
-	unmatchedEnglishTexts: number;
 };
 
 export const toNodeTranslationFile = (content: Record<string, unknown>): NodeTranslationFile => ({
@@ -35,52 +47,62 @@ export const toNodeTranslationFile = (content: Record<string, unknown>): NodeTra
 	nodeView: isRecord(content.nodeView) ? content.nodeView : {},
 });
 
-/** Looks up the translations of one file section and records which entries a text used. */
+/** Looks up the translations of one file section and records which keys a text used. */
 class TextTranslations {
 	private readonly usedKeys = new Set<string>();
 
-	private readonly usedEnglishTexts = new Map<string, Set<string>>();
+	/**
+	 * Each parameter name with a resource or an operation that the section has a key for, for
+	 * example `messageId.resource.draft`. Most sections have none, so a lookup tries one key.
+	 */
+	private readonly contexts = new Set<string>();
 
-	constructor(private readonly entries: Record<string, unknown>) {}
+	constructor(private readonly entries: Record<string, unknown>) {
+		for (const key of Object.keys(entries)) {
+			const [parameter, word, value, secondWord, secondValue] = key.split('.');
+			if (word === 'resource') {
+				this.contexts.add(`${parameter}.resource.${value}`);
+				if (secondWord === 'operation') {
+					this.contexts.add(`${parameter}.resource.${value}.operation.${secondValue}`);
+				}
+			} else if (word === 'operation') {
+				this.contexts.add(`${parameter}.operation.${value}`);
+			}
+		}
+	}
 
 	has(key: string): boolean {
 		return Object.hasOwn(this.entries, key);
 	}
 
-	/** Returns the English text if the section has no translation for it. */
-	translate(key: string, english: string): string {
-		if (!Object.hasOwn(this.entries, key)) return english;
-		const entry = this.entries[key];
-
-		if (typeof entry === 'string') {
-			this.usedKeys.add(key);
-			return entry === '' ? english : entry;
-		}
-		if (!isRecord(entry)) return english;
-
-		this.usedKeys.add(key);
-		if (!Object.hasOwn(entry, english)) return english;
-		const translation = entry[english];
-		if (typeof translation !== 'string') return english;
-
-		const used = this.usedEnglishTexts.get(key) ?? new Set<string>();
-		this.usedEnglishTexts.set(key, used.add(english));
-		return translation === '' ? english : translation;
+	hasContext(context: string): boolean {
+		return this.contexts.has(context);
 	}
 
-	countUnmatched(): { keys: number; englishTexts: number } {
-		let keys = 0;
-		let englishTexts = 0;
+	/**
+	 * Returns the translation of the first key that has one. Returns the English text if no key
+	 * has a translation.
+	 *
+	 * @param keys The keys for the text, with the most specific key first.
+	 */
+	translate(keys: string[], english: string): string {
+		let translation: string | undefined;
 
-		for (const [key, entry] of Object.entries(this.entries)) {
-			if (!this.usedKeys.has(key)) {
-				keys++;
-			} else if (isRecord(entry)) {
-				englishTexts += Object.keys(entry).length - (this.usedEnglishTexts.get(key)?.size ?? 0);
-			}
+		for (const key of keys) {
+			if (!Object.hasOwn(this.entries, key)) continue;
+			const entry = this.entries[key];
+			if (typeof entry !== 'string') continue;
+
+			// A key that a more specific key hides still matches a parameter.
+			this.usedKeys.add(key);
+			translation ??= entry;
 		}
 
-		return { keys, englishTexts };
+		return translation === undefined || translation === '' ? english : translation;
+	}
+
+	countUnmatchedKeys(): number {
+		return Object.keys(this.entries).filter((key) => !this.usedKeys.has(key)).length;
 	}
 }
 
@@ -89,6 +111,8 @@ type ParameterOption = INodePropertyOptions | INodeProperties | INodePropertyCol
 const PARAMETER_TEXT_FIELDS = ['description', 'placeholder', 'hint'] as const;
 const OPTION_TEXT_FIELDS = ['description', 'action'] as const;
 const BUTTON_TEXT_FIELDS = ['multipleValueButtonText', 'addOptionalFieldButtonText'] as const;
+
+const append = (keys: string[], suffix: string) => keys.map((key) => `${key}${suffix}`);
 
 /**
  * Returns a copy with the translated label. The copy keeps the English label, because code in
@@ -103,54 +127,84 @@ function withTranslatedDisplayName<T extends { displayName: string; englishDispl
 	return { ...item, displayName, englishDisplayName: item.displayName };
 }
 
+/**
+ * Returns the keys of a parameter of a node, with the most specific key first: the keys with a
+ * resource and an operation, the keys with a resource, the keys with an operation, and the name
+ * of the parameter. A parameter that shows for more than one resource or operation uses the
+ * first of them that has a key.
+ */
+function keysOfParameter(property: INodeProperties, translations: TextTranslations): string[] {
+	const { name } = property;
+	const show = property.displayOptions?.show;
+	const valuesOf = (field: 'resource' | 'operation') =>
+		(show?.[field] ?? []).filter((value): value is string => typeof value === 'string');
+	const resources = valuesOf('resource');
+	const operations = valuesOf('operation');
+
+	const contexts = [
+		...resources.flatMap((resource) =>
+			operations.map((operation) => `${name}.resource.${resource}.operation.${operation}`),
+		),
+		...resources.map((resource) => `${name}.resource.${resource}`),
+		...operations.map((operation) => `${name}.operation.${operation}`),
+	];
+
+	return [...contexts.filter((context) => translations.hasContext(context)), name];
+}
+
 function translateOption(
 	option: ParameterOption,
 	translations: TextTranslations,
-	parameterKey: string,
+	parameterKeys: string[],
 ): ParameterOption {
 	// A group of a fixed collection
 	if ('values' in option) {
-		const key = `${parameterKey}.options.${option.name}`;
+		const keys = append(parameterKeys, `.options.${option.name}`);
 		return {
 			...option,
-			displayName: translations.translate(`${key}.displayName`, option.displayName),
-			values: translateProperties(option.values, translations, `${key}.values.`),
+			displayName: translations.translate(append(keys, '.displayName'), option.displayName),
+			values: option.values.map((property) =>
+				translateProperty(property, translations, append(keys, `.values.${property.name}`)),
+			),
 		};
 	}
 
 	// An entry of a dropdown
 	if ('value' in option) {
-		const key = `${parameterKey}.options.${option.value}`;
+		const keys = append(parameterKeys, `.options.${option.value}`);
 		const translated = {
 			...option,
-			name: translations.translate(`${key}.displayName`, option.name),
+			name: translations.translate(append(keys, '.displayName'), option.name),
 		};
 		for (const field of OPTION_TEXT_FIELDS) {
 			const english = option[field];
-			if (english !== undefined)
-				translated[field] = translations.translate(`${key}.${field}`, english);
+			if (english !== undefined) {
+				translated[field] = translations.translate(append(keys, `.${field}`), english);
+			}
 		}
 		return translated;
 	}
 
 	// A field of a collection
-	return translateProperty(option, translations, `${parameterKey}.options.${option.name}`);
+	return translateProperty(option, translations, append(parameterKeys, `.options.${option.name}`));
 }
 
+/** @param keys The keys of the parameter, with the most specific key first. */
 function translateProperty(
 	property: INodeProperties,
 	translations: TextTranslations,
-	key: string,
+	keys: string[],
 ): INodeProperties {
 	const translated = withTranslatedDisplayName(
 		property,
-		translations.translate(`${key}.displayName`, property.displayName),
+		translations.translate(append(keys, '.displayName'), property.displayName),
 	);
 
 	for (const field of PARAMETER_TEXT_FIELDS) {
 		const english = property[field];
-		if (english !== undefined)
-			translated[field] = translations.translate(`${key}.${field}`, english);
+		if (english !== undefined) {
+			translated[field] = translations.translate(append(keys, `.${field}`), english);
+		}
 	}
 
 	const { typeOptions } = property;
@@ -159,7 +213,7 @@ function translateProperty(
 		for (const field of BUTTON_TEXT_FIELDS) {
 			const english = typeOptions[field];
 			if (english !== undefined) {
-				translatedTypeOptions[field] = translations.translate(`${key}.${field}`, english);
+				translatedTypeOptions[field] = translations.translate(append(keys, `.${field}`), english);
 			}
 		}
 		translated.typeOptions = translatedTypeOptions;
@@ -167,25 +221,11 @@ function translateProperty(
 
 	if (property.options) {
 		translated.options = property.options.map((option) =>
-			translateOption(option, translations, key),
+			translateOption(option, translations, keys),
 		);
 	}
 
 	return translated;
-}
-
-/**
- * Returns copies with translated text. A parameter name or an option value never changes,
- * because workflows store them.
- */
-function translateProperties(
-	properties: INodeProperties[],
-	translations: TextTranslations,
-	keyPrefix = '',
-): INodeProperties[] {
-	return properties.map((property) =>
-		translateProperty(property, translations, `${keyPrefix}${property.name}`),
-	);
 }
 
 /**
@@ -218,13 +258,16 @@ export class DescriptionTranslator {
 		}
 		const { header, nodeView } = translations;
 
-		const displayName = header.translate('displayName', description.displayName);
+		const displayName = header.translate(['displayName'], description.displayName);
 
 		return {
 			...withTranslatedDisplayName(description, displayName),
-			description: header.translate('description', description.description),
+			description: header.translate(['description'], description.description),
 			defaults: this.translateDefaults(description, header, displayName),
-			properties: translateProperties(description.properties, nodeView),
+			// A parameter name or an option value never changes, because workflows store them.
+			properties: description.properties.map((property) =>
+				translateProperty(property, nodeView, keysOfParameter(property, nodeView)),
+			),
 		};
 	}
 
@@ -243,7 +286,7 @@ export class DescriptionTranslator {
 		if (typeof englishName !== 'string') return defaults;
 
 		if (header.has('defaultName')) {
-			return { ...defaults, name: header.translate('defaultName', englishName) };
+			return { ...defaults, name: header.translate(['defaultName'], englishName) };
 		}
 
 		return englishName === description.displayName ? { ...defaults, name: displayName } : defaults;
@@ -260,7 +303,13 @@ export class DescriptionTranslator {
 			this.usedCredentials.set(credential.name, translations);
 		}
 
-		return { ...credential, properties: translateProperties(credential.properties, translations) };
+		// A credential type has no resource and no operation, so a parameter has one key.
+		return {
+			...credential,
+			properties: credential.properties.map((property) =>
+				translateProperty(property, translations, [property.name]),
+			),
+		};
 	}
 
 	getSummary(): TranslationSummary {
@@ -277,14 +326,11 @@ export class DescriptionTranslator {
 			...[...this.usedNodes.values()].flatMap(({ header, nodeView }) => [header, nodeView]),
 			...this.usedCredentials.values(),
 		];
-		let unmatchedKeys = 0;
-		let unmatchedEnglishTexts = 0;
-		for (const section of sections) {
-			const { keys, englishTexts } = section.countUnmatched();
-			unmatchedKeys += keys;
-			unmatchedEnglishTexts += englishTexts;
-		}
+		const unmatchedKeys = sections.reduce(
+			(count, section) => count + section.countUnmatchedKeys(),
+			0,
+		);
 
-		return { unmatchedFiles, unmatchedKeys, unmatchedEnglishTexts };
+		return { unmatchedFiles, unmatchedKeys };
 	}
 }

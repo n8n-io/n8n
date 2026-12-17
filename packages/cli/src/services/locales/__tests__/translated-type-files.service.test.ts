@@ -152,8 +152,8 @@ describe('TranslatedTypeFilesService', () => {
 		expect(readTypeFile('nodes.de.json')).toEqual(TYPES.nodes);
 		expect(readTypeFile('credentials.de.json')).toEqual(TYPES.credentials);
 		expect(messages('info')).toEqual([
-			'Applied the node translations of the locale "de". Files that match no installed node or credential type: 0. Keys that match no parameter: 0. English texts that match no parameter: 0.',
-			'Applied the node translations of the locale "es". Files that match no installed node or credential type: 2 (nodes/n8n-nodes-base.gmailTool.json, nodes/n8n-nodes-base.notInstalled.json). Keys that match no parameter: 1. English texts that match no parameter: 0.',
+			'Applied the node translations of the locale "de". Files that match no installed node or credential type: 0. Keys that match no parameter: 0.',
+			'Applied the node translations of the locale "es". Files that match no installed node or credential type: 2 (nodes/n8n-nodes-base.gmailTool.json, nodes/n8n-nodes-base.notInstalled.json). Keys that match no parameter: 1.',
 		]);
 		expect(messages('warn')).toEqual([]);
 	});

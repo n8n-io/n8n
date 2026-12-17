@@ -68,10 +68,10 @@ export class TranslatedTypeFilesService {
 				continue;
 			}
 
-			const { unmatchedFiles, unmatchedKeys, unmatchedEnglishTexts } = translator.getSummary();
+			const { unmatchedFiles, unmatchedKeys } = translator.getSummary();
 			const files = unmatchedFiles.length > 0 ? ` (${unmatchedFiles.join(', ')})` : '';
 			this.logger.info(
-				`Applied the node translations of the locale "${code}". Files that match no installed node or credential type: ${unmatchedFiles.length}${files}. Keys that match no parameter: ${unmatchedKeys}. English texts that match no parameter: ${unmatchedEnglishTexts}.`,
+				`Applied the node translations of the locale "${code}". Files that match no installed node or credential type: ${unmatchedFiles.length}${files}. Keys that match no parameter: ${unmatchedKeys}.`,
 			);
 		}
 	}

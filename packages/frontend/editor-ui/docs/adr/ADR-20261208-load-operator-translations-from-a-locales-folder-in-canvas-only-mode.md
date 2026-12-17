@@ -97,8 +97,33 @@ nodes and custom nodes. A trigger node is a separate node type and has its own f
   default name.
 - One file applies to all versions of a node. A key that a version does not have is ignored for
   that version.
-- A value is a string, or an object that maps each English text to its translation. The object is
-  for a key that more than one parameter uses with different English text.
+- A value is a string. A translation never depends on the English text, so a change of the
+  English text does not remove a translation.
+- A node can have more than one parameter with the same name, each for a different resource or
+  operation. A key can name the resource, the operation, or the two, directly after the name of
+  the parameter:
+
+  ```
+  messageId.displayName
+  messageId.resource.draft.displayName
+  messageId.operation.get.displayName
+  messageId.resource.draft.operation.get.displayName
+  ```
+
+  The most specific key applies: first a key with the resource and the operation, then a key
+  with the resource, then a key with the operation, then the key with only the name. A parameter
+  that shows for more than one resource or operation uses the first of them that has a key. The
+  resource and the operation of a parameter also apply to its options and to its fields.
+- The words `resource` and `operation` have this meaning only in the second position of a key.
+  The first position is always the name of a parameter, so a parameter with the name of a
+  resource, or with the name `resource`, gives no conflict.
+- Parameters with the same name that the resource and the operation do not separate share one
+  key. They show one translation, or English if the file does not have the key. In the built-in
+  nodes, 5,894 of 111,092 keys have more than one English text. The resource and the operation
+  separate 4,770 of them. Some of the other 1,124 keys have text that is different only between
+  versions of a node.
+- A credential type has no resource and no operation, so a credential file has only keys that
+  start with the name and the path of a parameter.
 - The text is plain text. No character needs an escape.
 
 **Startup.** The backend writes the English type files as before. Then, for each available
@@ -205,7 +230,7 @@ it because the value would grow with each language and each file. A folder with 
 needs one path, and the files that exist are the configuration.
 
 **A file for each version of a node.** We rejected it because the old mechanism has no version
-support either, most text is the same in all versions, and an object value covers the differences.
+support either, and most text is the same in all versions.
 A file for one version could be added later with no breaking change.
 
 **A fallback request for the English descriptions in the browser.** We rejected it because the
@@ -219,6 +244,16 @@ of each user.
 **A field in `package.json` that lists the translation files of a package.** We rejected it because
 a fixed path needs no field and no lint rule, and it matches the fixed layout of the locales
 folder.
+
+**A value that maps each English text to its translation, for a key that more than one parameter
+uses.** It separates all parameters with the same name. We rejected it because it ties each
+translation to the English text: a change of the English text removes the translation, and a
+file in one language must contain the text of a different language.
+
+**The condition of a parameter in brackets in the key, or a number for each parameter with the
+same name.** We rejected the brackets because a key would not be only names with dots between
+them, and a condition can have many fields. We rejected the number because a new parameter in an
+update of a node moves each translation after it to a different parameter.
 
 **English text in the descriptions, with a translation on request.** The editor would keep the
 English descriptions, and each place that shows a text would ask for its translation. A place that
@@ -253,8 +288,8 @@ must translate, and that n8n must support, small.
   subtitles, error messages, and the text of tool variants of nodes for AI agents.
 - An old version of a node can show a mix of translated and English text, because its file comes
   from the keys of all versions.
-- A translation for a changed English text does not apply when the file uses an object value. The
-  parameter shows English, so a stale translation is visible.
+- A change of an English text does not remove its translation. The translation can then be
+  stale, and nothing shows this. The script that writes the English files shows the new text.
 - The format of the node files, the folder layout and the key prefixes are a contract with
   operators and node authors. A change to them needs a migration path.
 - The old mechanism for node translations has no use and can be removed.
