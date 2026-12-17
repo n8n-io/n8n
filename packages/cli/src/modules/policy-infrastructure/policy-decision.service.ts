@@ -183,7 +183,7 @@ export class PolicyDecisionService implements PolicyEnforcementBackend {
 		actor: PolicyActor,
 	) {
 		const line = decisionAudit(input);
-		this.logger.warn(formatDecisionAuditMessage(line), line);
+		this.logger.warn(formatDecisionAuditMessage(line, input.decision.violations), line);
 		this.eventService.emit('policy-decision-blocked', { ...line, ...auditedActor(actor) });
 	}
 

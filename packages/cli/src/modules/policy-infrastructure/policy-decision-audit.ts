@@ -175,17 +175,27 @@ export function decisionAudit<Point extends EnforcementPoint>({
 }
 
 /** The default text console only prints the message, not the audit fields. */
-export function formatDecisionAuditMessage(line: PolicyDecisionAudit): string {
+export function formatDecisionAuditMessage(
+	line: PolicyDecisionAudit,
+	violations: readonly PolicyViolation[],
+): string {
 	if (line.outcome === 'checkFailure') {
 		return `Policy could not be verified for ${line.point}, so it was blocked`;
 	}
 
-	const kinds = new Set(line.violations.map(({ kind }) => kind));
+	const reasons = new Set(
+		violations.map(({ kind, scope, resetsAt }) => {
+			const fields = [scope && `scope=${scope}`, resetsAt && `resetsAt=${resetsAt}`].filter(
+				Boolean,
+			);
+			return fields.length > 0 ? `${kind}[${fields.join(' ')}]` : kind;
+		}),
+	);
 	const details = [
 		line.workflowId && `workflowId=${line.workflowId}`,
 		line.agentId && `agentId=${line.agentId}`,
 		line.projectId && `projectId=${line.projectId}`,
-		`violations=${[...kinds].join(', ')}`,
+		`violations=${[...reasons].join('+')}`,
 	].filter(Boolean);
 
 	return `Policy blocked ${line.point} (${details.join(', ')})`;

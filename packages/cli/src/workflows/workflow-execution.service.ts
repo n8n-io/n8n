@@ -237,7 +237,8 @@ export class WorkflowExecutionService {
 			({ admission } = await this.workflowRunner.prepareNewExecution(runData, true));
 		} catch (error) {
 			if (error instanceof PreExecuteBlockedError) {
-				const level = isPolicyRefusal(error.cause) ? 'debug' : 'error';
+				const policyRefusal = isPolicyRefusal(error.cause);
+				const level = policyRefusal ? 'debug' : 'error';
 				this.logger[level]('Blocked a polled execution before its row was committed', {
 					workflowId: workflowData.id,
 					nodeName: node.name,
@@ -257,6 +258,11 @@ export class WorkflowExecutionService {
 					if (!committed) {
 						this.logger.warn(
 							'Poll cursor commit skipped after a blocked execution: the poll no longer holds its lease',
+							{ workflowId: workflowData.id, nodeId: node.id, nodeName: node.name },
+						);
+					} else if (policyRefusal) {
+						this.logger.info(
+							`Skipped poll items after a policy refusal (workflowId=${workflowData.id}, nodeId=${node.id})`,
 							{ workflowId: workflowData.id, nodeId: node.id, nodeName: node.name },
 						);
 					}

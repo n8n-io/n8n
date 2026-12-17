@@ -540,6 +540,7 @@ describe('WorkflowExecutionService', () => {
 			expect(responsePromise.reject).toHaveBeenCalledWith(blocked);
 			expect(logger.error).not.toHaveBeenCalled();
 			expect(logger.warn).not.toHaveBeenCalled();
+			expect(logger.info).not.toHaveBeenCalled();
 			expect(logger.debug).toHaveBeenCalledWith(
 				'Blocked a polled execution before its row was committed',
 				expect.objectContaining({ workflowId: 'wf-1', pollIsBounded: true, error: blocked }),
@@ -576,16 +577,42 @@ describe('WorkflowExecutionService', () => {
 			expect(workflowRunner.run).not.toHaveBeenCalled();
 		});
 
-		test('rejects the response promise with the refusal cause before committing the cursor', async () => {
-			const blocked = new Error('execution limit reached');
-			const dbError = new Error('database unavailable');
-			workflowRunner.prepareNewExecution.mockRejectedValue(new PreExecuteBlockedError(blocked));
-			pollCursorService.commitCursorOnly.mockRejectedValue(dbError);
+		test.each([true, false, new Error('database unavailable')])(
+			'logs skipped items only if the cursor commit succeeds (commit result: %s)',
+			async (commitResult) => {
+				const blocked = new PolicyViolationError([
+					{
+						kind: 'execution-limit',
+						checkId: 'execution-limit',
+						message: 'Execution limit reached',
+					},
+				]);
+				workflowRunner.prepareNewExecution.mockRejectedValueOnce(
+					new PreExecuteBlockedError(blocked),
+				);
+				pollCursorService.commitCursorOnly.mockImplementationOnce(async () => {
+					expect(responsePromise.reject).toHaveBeenCalledWith(blocked);
+					expect(logger.info).not.toHaveBeenCalled();
+					if (commitResult instanceof Error) throw commitResult;
+					return commitResult;
+				});
 
-			await expect(runPolledWorkflow()).rejects.toBe(dbError);
+				const run = runPolledWorkflow();
+				if (commitResult instanceof Error) await expect(run).rejects.toBe(commitResult);
+				else await expect(run).resolves.toBeUndefined();
 
-			expect(responsePromise.reject).toHaveBeenCalledWith(blocked);
-		});
+				if (commitResult === true) {
+					expect(logger.info).toHaveBeenCalledExactlyOnceWith(
+						'Skipped poll items after a policy refusal (workflowId=wf-1, nodeId=node-1)',
+						{ workflowId: 'wf-1', nodeId: 'node-1', nodeName: 'Poll Node' },
+					);
+				} else {
+					expect(logger.info).not.toHaveBeenCalled();
+				}
+				expect(pollCursorService.commitWithExecution).not.toHaveBeenCalled();
+				expect(workflowRunner.run).not.toHaveBeenCalled();
+			},
+		);
 
 		test('rethrows unexpected preExecute-gate errors so they are not treated as a hook block', async () => {
 			const unexpected = new Error('failed to build workflow');

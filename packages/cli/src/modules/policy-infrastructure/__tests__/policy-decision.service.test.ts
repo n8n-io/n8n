@@ -216,18 +216,29 @@ const admissionContext: ExecutionAdmissionContext = {
 	engine: 'v1',
 };
 
-const executionLimitReached = {
-	kind: 'execution-limit',
-	checkId: 'execution-limit',
-	message: 'Execution limit reached',
-};
+const admissionViolations = [
+	{
+		kind: 'execution-limit',
+		checkId: 'execution-limit',
+		message: 'Project execution limit reached',
+		scope: 'project',
+		resetsAt: '2026-12-16T00:00:00.000Z',
+	},
+	{
+		kind: 'execution-limit',
+		checkId: 'execution-limit',
+		message: 'Instance execution limit reached',
+		scope: 'instance',
+		resetsAt: '2027-01-01T00:00:00.000Z',
+	},
+];
 
 @Service()
 class AdmissionCheck implements RegisteredPolicyCheck {
 	readonly id = 'admission';
 
 	async onExecutionAdmission(): Promise<PolicyCheckResult> {
-		return { violations: [executionLimitReached] };
+		return { violations: admissionViolations };
 	}
 }
 
@@ -427,7 +438,7 @@ describe('PolicyDecisionService', () => {
 
 			expect(audit).toHaveBeenCalledTimes(1);
 			expect(audit).toHaveBeenCalledWith(
-				'Policy blocked workflowSave (workflowId=wf-1, projectId=proj-1, violations=node-type-unavailable)',
+				'Policy blocked workflowSave (workflowId=wf-1, projectId=proj-1, violations=node-type-unavailable[scope=instance])',
 				{
 					point: 'workflowSave',
 					outcome: 'violation',
@@ -457,7 +468,7 @@ describe('PolicyDecisionService', () => {
 
 			expect(audit).toHaveBeenCalledTimes(1);
 			expect(audit.mock.calls[0][0]).toBe(
-				'Policy blocked workflowSave (projectId=proj-1, violations=node-type-unavailable)',
+				'Policy blocked workflowSave (projectId=proj-1, violations=node-type-unavailable[scope=instance]+node-type-unavailable)',
 			);
 			expect(audit.mock.calls[0][1]).toMatchObject({
 				checkIds: ['silent', 'node-types', 'other'],
@@ -645,7 +656,7 @@ describe('PolicyDecisionService', () => {
 			);
 			expect(audit).toHaveBeenCalledTimes(1);
 			expect(audit).toHaveBeenCalledWith(
-				'Policy blocked workflowSave (projectId=proj-1, violations=node-type-unavailable)',
+				'Policy blocked workflowSave (projectId=proj-1, violations=node-type-unavailable[scope=instance])',
 				expect.objectContaining({ violations: [slackAudited] }),
 			);
 		});
@@ -756,7 +767,7 @@ describe('PolicyDecisionService', () => {
 				unattended,
 			);
 
-			expect(decision.violations).toEqual([executionLimitReached]);
+			expect(decision.violations).toEqual(admissionViolations);
 		});
 
 		it('allows when no checks are registered', async () => {
@@ -820,13 +831,13 @@ describe('PolicyDecisionService', () => {
 		});
 
 		it('names a workflow admission by id and name, with no agent fields', async () => {
-			const { service, audit } = auditedServiceWith(AdmissionCheck);
+			const { service, audit, emit } = auditedServiceWith(AdmissionCheck);
 
 			await service.enforce('executionAdmission', admissionContext, unattended);
 
 			expect(audit).toHaveBeenCalledTimes(1);
 			expect(audit.mock.calls[0][0]).toBe(
-				'Policy blocked executionAdmission (workflowId=wf-1, projectId=proj-1, violations=execution-limit)',
+				'Policy blocked executionAdmission (workflowId=wf-1, projectId=proj-1, violations=execution-limit[scope=project resetsAt=2026-12-16T00:00:00.000Z]+execution-limit[scope=instance resetsAt=2027-01-01T00:00:00.000Z])',
 			);
 			expect(audit.mock.calls[0][1]).toMatchObject({
 				workflowId: 'wf-1',
@@ -834,6 +845,8 @@ describe('PolicyDecisionService', () => {
 				projectId: 'proj-1',
 			});
 			expect(audit.mock.calls[0][1]).not.toHaveProperty('agentId');
+			expect(emit.mock.calls[0][1]).not.toHaveProperty('violations.0.resetsAt');
+			expect(emit.mock.calls[0][1]).not.toHaveProperty('violations.1.resetsAt');
 		});
 
 		it('names an agent admission as an agent, with no workflow fields', async () => {
@@ -847,7 +860,7 @@ describe('PolicyDecisionService', () => {
 			await service.enforce('executionAdmission', agentContext, unattended);
 
 			expect(audit.mock.calls[0][0]).toBe(
-				'Policy blocked executionAdmission (agentId=agent-1, projectId=proj-1, violations=execution-limit)',
+				'Policy blocked executionAdmission (agentId=agent-1, projectId=proj-1, violations=execution-limit[scope=project resetsAt=2026-12-16T00:00:00.000Z]+execution-limit[scope=instance resetsAt=2027-01-01T00:00:00.000Z])',
 			);
 			expect(audit.mock.calls[0][1]).toMatchObject({
 				agentId: 'agent-1',
