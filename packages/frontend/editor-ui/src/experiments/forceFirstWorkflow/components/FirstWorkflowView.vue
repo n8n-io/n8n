@@ -62,6 +62,7 @@ import FirstWorkflowSlackKindCard from './FirstWorkflowSlackKindCard.vue';
 import FirstWorkflowQuestions from './FirstWorkflowQuestions.vue';
 import FirstWorkflowTopBar from './FirstWorkflowTopBar.vue';
 import FirstWorkflowLogos from './FirstWorkflowLogos.vue';
+import FirstWorkflowIntro from './FirstWorkflowIntro.vue';
 import FirstWorkflowWelcome from './FirstWorkflowWelcome.vue';
 
 type FlowStage = 'questions' | 'connect' | 'slackKind' | 'slackTarget' | 'test' | 'live';
@@ -994,6 +995,9 @@ async function onPublished() {
 						</div>
 
 						<div ref="conversationBody" :class="$style.conversation">
+							<!-- The headline and the explanation sit above the first question, and go after the first answer. -->
+							<FirstWorkflowIntro v-if="!hasStarted" />
+
 							<template v-for="item in visibleChatItems" :key="item.key">
 								<FirstWorkflowQuestions
 									v-if="item.kind === 'question'"
@@ -1152,10 +1156,8 @@ async function onPublished() {
 	display: flex;
 	flex-direction: column;
 	width: min(100%, var(--chat--width));
-	// The card has a height of its own, and the canvas shows above and below it.
-	height: 80vh;
-	max-height: 100%;
-	min-height: 0;
+	max-height: 90%;
+	min-height: 60vh;
 	pointer-events: auto;
 	background: var(--background--surface);
 	border: var(--border);
