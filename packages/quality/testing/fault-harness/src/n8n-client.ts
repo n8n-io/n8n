@@ -1,5 +1,7 @@
 import { sleep } from '@n8n/utils/sleep';
 
+import { until } from './process';
+
 const OWNER = { email: 'owner@example.com', password: 'SuperSecret123' };
 
 /** REST and webhook calls against the stack's main instance or load balancer. */
@@ -57,6 +59,13 @@ export class N8nClient {
 		return id;
 	}
 
+	/** Creates a credential and returns its id. */
+	async createCredential(name: string, type: string, data: Record<string, unknown>) {
+		const res = await this.request('POST', '/rest/credentials', { name, type, data });
+		if (res.status !== 200) throw new Error(`create credential: ${JSON.stringify(res.body)}`);
+		return (res.body as { data: { id: string } }).data.id;
+	}
+
 	/** Calls a production webhook; retries while the webhook is not registered yet, since activation can finish after its response. */
 	async webhook(path: string, payload: unknown = {}) {
 		const deadline = Date.now() + 15_000;
@@ -71,5 +80,40 @@ export class N8nClient {
 				return { status: res.status, body };
 			await sleep(250);
 		}
+	}
+
+	/** Waits until a production webhook path is registered, without starting the workflow. */
+	async waitForWebhook(path: string, timeoutMs = 15_000) {
+		await until(
+			`webhook ${path} registered`,
+			async () => {
+				const res = await fetch(`${this.baseUrl}/webhook/${path}`, {
+					method: 'OPTIONS',
+					headers: { origin: this.baseUrl, 'access-control-request-method': 'POST' },
+				});
+				return !(await res.text()).includes('is not registered');
+			},
+			timeoutMs,
+			250,
+		);
+	}
+
+	/** Fires a webhook without waiting; `result` settles with the response or the abort. */
+	webhookInBackground(path: string, payload: unknown = {}) {
+		const controller = new AbortController();
+		const startedAt = Date.now();
+		const result = fetch(`${this.baseUrl}/webhook/${path}`, {
+			method: 'POST',
+			headers: { 'content-type': 'application/json' },
+			body: JSON.stringify(payload),
+			signal: controller.signal,
+		})
+			.then(async (res) => ({
+				status: res.status,
+				body: await res.text(),
+				ms: Date.now() - startedAt,
+			}))
+			.catch((error: Error) => ({ status: 0, body: error.message, ms: Date.now() - startedAt }));
+		return { result, abort: () => controller.abort() };
 	}
 }
