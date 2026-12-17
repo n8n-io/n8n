@@ -1,0 +1,34 @@
+packages/cli/src/services/__tests__/auth.roles.service.test.ts
+  s_56e5503c2c98a0::t_44e57842467211 918,979,984
+  s_56e5503c2c98a0::t_f977eb2f047c6c 939-973
+packages/@n8n/permissions/src/public-api-permissions.ee.ts
+  s_56e5503c2c98a0::t_ad4cfe303a25cc 298-299
+packages/@n8n/permissions/src/roles/__tests__/promotion-project-access.test.ts
+  s_56e5503c2c98a0::t_ad4cfe303a25cc 3,6-9,32,55-63
+packages/@n8n/permissions/src/roles/__tests__/promotion-scope.test.ts
+  s_56e5503c2c98a0::t_ad4cfe303a25cc 16-19,25-26,34,38
+packages/@n8n/db/src/services/auth.roles.service.ts
+  s_56e5503c2c98a0::t_44e57842467211 181
+packages/cli/test/integration/public-api/promotions.test.ts
+  s_56e5503c2c98a0::t_98787617c7d798 322,325
+  s_56e5503c2c98a0::t_6cb5040d42be8b 29
+  s_56e5503c2c98a0::t_0e8b1b59550158 316,319-320,2884,2886,2897-2900,2908,2912,2915,2919-2922,2926,2930-2932,3063,3065
+packages/cli/src/modules/n8n-packages/n8n-packages.types.ts
+  s_56e5503c2c98a0::t_ad4cfe303a25cc 477
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.5.2",
+  "base_commit_sha": "fffc4cf33f38e8dc655a59d413f27577ae5f07d3",
+  "prompts": {},
+  "sessions": {
+    "s_56e5503c2c98a0": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "42ac7ab1-ab20-462b-943c-29433b645c84",
+        "model": "claude-sonnet-5-5"
+      },
+      "human_author": "Sandra Zollner <sandra.zollner@n8n.io>"
+    }
+  }
+}

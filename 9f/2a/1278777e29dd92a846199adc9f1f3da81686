@@ -1,0 +1,19 @@
+packages/cli/src/modules/redaction/executions/execution-redaction.service.ts
+  s_4f8332eb120f3a::t_82e859e19d4825 201
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "9f2a1278777e29dd92a846199adc9f1f3da81686",
+  "prompts": {},
+  "sessions": {
+    "s_4f8332eb120f3a": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "941149f6-633b-4fcc-9219-19ee3c724a97",
+        "model": "claude-fable-5-2"
+      },
+      "human_author": "Andreas Fitzek <andreas.fitzek@n8n.io>"
+    }
+  }
+}
