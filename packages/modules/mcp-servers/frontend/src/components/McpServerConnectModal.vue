@@ -13,10 +13,10 @@ import { computed } from 'vue';
 import { I18nT } from 'vue-i18n';
 
 import McpServerClientSetup from './McpServerClientSetup.vue';
-import { liveSlug, useMcpServerUrl } from '../composables/useMcpServerUrl';
+import { useMcpServerUrl } from '../composables/useMcpServerUrl';
 
 const props = defineProps<{
-	server: Pick<McpServerResponse, 'id' | 'name' | 'slug' | 'publishedSlug' | 'project'>;
+	server: Pick<McpServerResponse, 'id' | 'name' | 'publishedSlug' | 'project'>;
 }>();
 
 const open = defineModel<boolean>('open', { required: true });
@@ -24,29 +24,34 @@ const open = defineModel<boolean>('open', { required: true });
 const i18n = useI18n();
 const { serverUrl } = useMcpServerUrl();
 
-const setupServer = computed(() => ({
-	id: props.server.id,
-	name: props.server.name,
-	slug: liveSlug(props.server),
-	serverUrl: props.server.publishedSlug
-		? serverUrl(props.server.publishedSlug)
-		: `${serverUrl(props.server.slug)}/preview`,
-}));
+const setupServer = computed(() => {
+	const { id, name, publishedSlug } = props.server;
+	if (!publishedSlug) return null;
+	return { id, name, slug: publishedSlug, serverUrl: serverUrl(publishedSlug) };
+});
 </script>
 
 <template>
-	<N8nDialog v-model:open="open" size="large" data-test-id="mcp-server-connect-modal">
+	<N8nDialog
+		v-model:open="open"
+		:size="setupServer ? 'large' : 'small'"
+		data-test-id="mcp-server-connect-modal"
+	>
 		<N8nDialogHeader>
 			<div :class="$style.headerText">
 				<N8nDialogTitle>
 					{{ i18n.baseText('mcpServers.connect.title', { interpolate: { name: server.name } }) }}
 				</N8nDialogTitle>
 				<N8nDialogDescription>
-					{{ i18n.baseText('mcpServers.connect.description') }}
+					{{
+						i18n.baseText(
+							setupServer ? 'mcpServers.connect.description' : 'mcpServers.share.unpublished',
+						)
+					}}
 				</N8nDialogDescription>
 			</div>
 		</N8nDialogHeader>
-		<N8nDialogBody :class="$style.body">
+		<N8nDialogBody v-if="setupServer" :class="$style.body">
 			<N8nText size="small" color="text-light" tag="p" data-test-id="mcp-server-connect-who">
 				<I18nT
 					v-if="server.project.type === 'team'"

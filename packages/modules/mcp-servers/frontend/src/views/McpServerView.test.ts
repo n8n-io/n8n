@@ -1561,9 +1561,9 @@ describe('McpServerView', () => {
 			expect(screen.queryByTestId('mcp-server-publish-indicator')).not.toBeInTheDocument();
 			expect(dialog).not.toBeInTheDocument();
 			await userEvent.click(screen.getByTestId('mcp-server-connect-button'));
-			expect(
-				await screen.findByDisplayValue(/\/mcp-servers\/sales-tools\/preview$/),
-			).toBeInTheDocument();
+			const modal = await screen.findByRole('dialog', { name: 'Connect Sales tools' });
+			expect(modal).toHaveAccessibleDescription('This server is not published yet.');
+			expect(within(modal).queryByTestId('mcp-client-setup')).not.toBeInTheDocument();
 		});
 
 		it('restores the published draft and refreshes the tools only after confirmation', async () => {
@@ -1592,6 +1592,25 @@ describe('McpServerView', () => {
 			expect(screen.getByRole('button', { name: 'Published' })).toBeDisabled();
 			expect(contents.dataset.refreshKey).not.toBe(refreshKey);
 			expect(dialog).not.toBeInTheDocument();
+		});
+
+		it('enables Share on the Access tab when a revert restores a working tool', async () => {
+			route.name = MCP_SERVER_CONNECTIONS_VIEW;
+			api.getMcpServer.mockResolvedValueOnce({ ...server, tools: [] });
+			api.getMcpServer.mockResolvedValue(publishedServer);
+			api.revertMcpServer.mockResolvedValue({ ...publishedServer, tools: undefined });
+			await renderPage();
+			const share = screen.getByTestId('mcp-server-share-button');
+			expect(share).toHaveAccessibleDescription('Add a tool first');
+
+			await userEvent.click(screen.getByRole('button', { name: 'Publish options' }));
+			await userEvent.click(await screen.findByRole('menuitem', { name: 'Revert changes' }));
+			const dialog = await screen.findByRole('dialog', { name: 'Revert changes?' });
+			await userEvent.click(within(dialog).getByRole('button', { name: 'Revert changes' }));
+
+			await waitFor(() => expect(share).not.toHaveAttribute('aria-disabled'));
+			await userEvent.click(share);
+			expect(copy).toHaveBeenCalledWith('http://localhost:5678/mcp-share/sales-tools');
 		});
 
 		it('loads the publish state again when a tool change moves the draft', async () => {

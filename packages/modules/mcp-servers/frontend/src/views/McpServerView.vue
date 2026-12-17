@@ -125,6 +125,10 @@ const publishOpen = ref(false);
 const pendingAction = ref<
 	{ action: 'revert'; draftVersionId: string } | { action: 'unpublish' } | null
 >(null);
+// Keep the labels in place while the dialog closes.
+const dialogAction = computed<'revert' | 'unpublish'>(
+	(previous) => pendingAction.value?.action ?? previous ?? 'revert',
+);
 const submitting = ref(false);
 
 /**
@@ -476,6 +480,10 @@ async function confirmAction() {
 		if (pendingAction.value !== pending) return;
 		applyPublishState(updated);
 		pendingAction.value = null;
+		// Outside Build, no tools-changed event updates Share after a revert.
+		if (pending.action === 'revert' && selectedTab.value !== MCP_SERVER_VIEW) {
+			void load({ silent: true });
+		}
 		toast.showMessage({
 			type: 'success',
 			title: i18n.baseText(`mcpServers.${pending.action}.success`),
@@ -647,11 +655,10 @@ defineExpose({ refresh });
 					@published="onPublished"
 				/>
 				<N8nAlertDialog
-					v-if="pendingAction"
-					open
-					:title="i18n.baseText(`mcpServers.${pendingAction.action}.title`)"
-					:description="i18n.baseText(`mcpServers.${pendingAction.action}.description`)"
-					:action-label="i18n.baseText(`mcpServers.publish.menu.${pendingAction.action}`)"
+					:open="pendingAction !== null"
+					:title="i18n.baseText(`mcpServers.${dialogAction}.title`)"
+					:description="i18n.baseText(`mcpServers.${dialogAction}.description`)"
+					:action-label="i18n.baseText(`mcpServers.publish.menu.${dialogAction}`)"
 					:cancel-label="i18n.baseText('generic.cancel')"
 					action-variant="destructive"
 					:loading="submitting"
