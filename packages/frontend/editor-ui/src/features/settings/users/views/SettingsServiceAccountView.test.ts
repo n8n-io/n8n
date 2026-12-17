@@ -225,7 +225,7 @@ describe('SettingsServiceAccountView', () => {
 			),
 		);
 		expect(toast.showToast).toHaveBeenCalledWith(
-			expect.objectContaining({ title: 'Client secret revoked' }),
+			expect.objectContaining({ title: 'Client secret revoked', message: 'Secret c1' }),
 		);
 		expect(api.getServiceAccountCredentials).toHaveBeenCalledTimes(2);
 	});

@@ -139,9 +139,8 @@ async function onAction(account: ServiceAccountResponse, action: ServiceAccountA
 		await enableServiceAccount(rootStore.restApiContext, account.id);
 		showToast({
 			type: 'success',
-			title: i18n.baseText('settings.serviceAccounts.enabled', {
-				interpolate: { name: account.name },
-			}),
+			title: i18n.baseText('settings.serviceAccounts.enabled'),
+			message: account.name,
 		});
 		await load();
 	} catch (error) {
@@ -159,14 +158,14 @@ async function onConfirm() {
 			showToast({
 				type: 'success',
 				title: i18n.baseText('settings.serviceAccounts.disableDialog.done'),
+				message: account.name,
 			});
 		} else {
 			await deleteServiceAccount(rootStore.restApiContext, account.id);
 			showToast({
 				type: 'success',
-				title: i18n.baseText('settings.serviceAccounts.deleted', {
-					interpolate: { name: account.name },
-				}),
+				title: i18n.baseText('settings.serviceAccounts.deleted'),
+				message: account.name,
 			});
 		}
 		pending.value = null;

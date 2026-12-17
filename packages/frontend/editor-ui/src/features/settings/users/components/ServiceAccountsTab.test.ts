@@ -303,7 +303,7 @@ describe('ServiceAccountsTab', () => {
 			expect(api.disableServiceAccount).toHaveBeenCalledWith(expect.anything(), 'sa-1'),
 		);
 		expect(toast.showToast).toHaveBeenCalledWith(
-			expect.objectContaining({ title: 'Service account disabled' }),
+			expect.objectContaining({ title: 'Service account disabled', message: 'Deploy bot' }),
 		);
 		expect(api.getServiceAccounts).toHaveBeenCalledTimes(2);
 	});
@@ -322,7 +322,7 @@ describe('ServiceAccountsTab', () => {
 			expect(api.deleteServiceAccount).toHaveBeenCalledWith(expect.anything(), 'sa-1'),
 		);
 		expect(toast.showToast).toHaveBeenCalledWith(
-			expect.objectContaining({ title: 'Deploy bot deleted' }),
+			expect.objectContaining({ title: 'Service account deleted', message: 'Deploy bot' }),
 		);
 	});
 

@@ -103,6 +103,7 @@ async function onRevoke() {
 		showToast({
 			type: 'success',
 			title: i18n.baseText('settings.serviceAccounts.secrets.revoked'),
+			message: revoking.value.name,
 		});
 		revoking.value = null;
 		await loadCredentials();
@@ -162,12 +163,7 @@ onMounted(load);
 						/>
 					</div>
 					<div :class="$style.counter">
-						<N8nText
-							size="small"
-							color="text-base"
-							role="status"
-							data-test-id="client-secrets-count"
-						>
+						<N8nText step="xs" color="text-base" role="status" data-test-id="client-secrets-count">
 							{{
 								i18n.baseText('settings.serviceAccounts.secrets.activeCount', {
 									interpolate: {
@@ -212,7 +208,7 @@ onMounted(load);
 						}}
 					</N8nCallout>
 					<ClientSecretsTable :credentials="credentials" @revoke="revoking = $event" />
-					<N8nText size="small" color="text-base">
+					<N8nText step="xs" color="text-base">
 						{{
 							activeCount
 								? i18n.baseText('settings.serviceAccounts.secrets.rotateHint')
