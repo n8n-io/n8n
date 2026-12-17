@@ -187,6 +187,8 @@ const AUTHENTICATION_HEADLINE = 'Set the authentication again.';
 const GREEN_HEADLINE = 'All parameters are set.';
 const CLOSING_LINE = 'Results may differ from the last version.';
 
+const DOCS_LINK = 'node-version-change-docs-link';
+
 const main = (node: string, index = 0) => ({ node, type: NodeConnectionTypes.Main, index });
 
 const basicAuth = { httpBasicAuth: { id: '1', name: 'My Basic Auth' } };
@@ -202,7 +204,9 @@ const renderBanner = (
 		capability = {},
 		dataSharing = true,
 		setupCompleted = true,
+		nodeType = typeV2,
 	}: {
+		nodeType?: INodeTypeDescription;
 		capability?: InstanceAiEditorCapability;
 		dataSharing?: boolean;
 		setupCompleted?: boolean;
@@ -225,7 +229,7 @@ const renderBanner = (
 				parameters: { token: 'set' },
 				...nodeOverrides,
 			}),
-			nodeType: typeV2,
+			nodeType,
 			change: {
 				setAside: [],
 				changedDefaults: [],
@@ -503,6 +507,55 @@ describe('NodeVersionChangeBanner', () => {
 
 		expect(getByTestId('node-version-change-banner')).toHaveTextContent(RED_HEADLINE);
 		expect(getByTestId('node-version-change-unused-credential')).toHaveTextContent(CREDENTIAL_HINT);
+	});
+
+	it('links to the new version on the node docs page', () => {
+		const nodeType = {
+			...typeV2,
+			codex: {
+				resources: {
+					primaryDocumentation: [
+						{ url: 'https://docs.n8n.io/integrations/builtin/core-nodes/n8n-nodes-base.set/' },
+					],
+				},
+			},
+		};
+		const link = renderBanner({}, { typeVersion: 3.4 }, { nodeType }).getByTestId(DOCS_LINK);
+		expect(link).toHaveTextContent('Learn more');
+		expect(link).toHaveAttribute('target', '_blank');
+
+		const url = new URL(link.getAttribute('href') ?? '');
+		expect(url.origin + url.pathname).toBe(
+			'https://docs.n8n.io/integrations/builtin/core-nodes/n8n-nodes-base.set/',
+		);
+		expect(url.hash).toBe('#node-version-3.4');
+		expect(url.searchParams.get('utm_medium')).toBe('node_version_change_banner');
+	});
+
+	it('keeps a docs link from another site as it is', () => {
+		const nodeType = { ...typeV2, documentationUrl: 'https://example.com/docs#readme' };
+
+		expect(renderBanner({}, {}, { nodeType }).getByTestId(DOCS_LINK)).toHaveAttribute(
+			'href',
+			'https://example.com/docs#readme',
+		);
+	});
+
+	it('has no docs link when the node has no docs page', () => {
+		const { getByTestId, queryByTestId } = renderBanner();
+
+		expect(getByTestId('node-version-change-banner')).toBeInTheDocument();
+		expect(queryByTestId(DOCS_LINK)).not.toBeInTheDocument();
+	});
+
+	it('keeps the banner and the undo button when the docs link cannot be read', async () => {
+		const nodeType = { ...typeV2, documentationUrl: 'https://' };
+		const { getByTestId, queryByTestId, rerender } = renderBanner({}, {}, { nodeType });
+		await rerender({ canUndo: true });
+
+		expect(getByTestId('node-version-change-banner')).toHaveTextContent(GREEN_HEADLINE);
+		expect(getByTestId('node-version-change-undo')).toBeInTheDocument();
+		expect(queryByTestId(DOCS_LINK)).not.toBeInTheDocument();
 	});
 
 	describe('undo', () => {

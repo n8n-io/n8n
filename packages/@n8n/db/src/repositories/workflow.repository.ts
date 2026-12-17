@@ -55,6 +55,16 @@ import {
 
 export type WorkflowIdsQuery = { query: string; parameters: Record<string, unknown> };
 
+/** How the workflow list limits the workflows to the ones that the user can see. */
+export type WorkflowSharingOptions = {
+	scopes?: Scope[];
+	projectRoles?: string[];
+	workflowRoles?: string[];
+	isPersonalProject?: boolean;
+	personalProjectOwnerId?: string;
+	onlySharedWithMe?: boolean;
+};
+
 export type WorkflowCountByEngine = Record<'total' | 'active', Record<WorkflowEngineType, number>>;
 
 /** Postgres returns `COUNT` and `SUM` as strings. */
@@ -763,7 +773,10 @@ export class WorkflowRepository extends BaseRepository<WorkflowEntity> {
 		});
 	}
 
-	async findByIds(workflowIds: string[], { fields }: { fields?: string[] } = {}) {
+	async findByIds(
+		workflowIds: string[],
+		{ fields, ctx = {} }: { fields?: string[]; ctx?: OperationContext } = {},
+	) {
 		if (workflowIds.length === 0) {
 			return [];
 		}
@@ -778,7 +791,8 @@ export class WorkflowRepository extends BaseRepository<WorkflowEntity> {
 				options.select = [...new Set(['id', ...fields])] as FindOptionsSelect<WorkflowEntity>;
 			}
 
-			for (const workflow of await this.find(options)) workflows.set(workflow.id, workflow);
+			for (const workflow of await this.managerFor(ctx).find(WorkflowEntity, options))
+				workflows.set(workflow.id, workflow);
 		}
 
 		return [...workflows.values()];
@@ -837,14 +851,14 @@ export class WorkflowRepository extends BaseRepository<WorkflowEntity> {
 	async findOneByAgentToolReference(
 		projectId: string,
 		reference: { workflowId?: string; workflowName: string },
-		options: { withActiveVersion?: boolean } = {},
+		options: { withActiveVersion?: boolean; ctx?: OperationContext } = {},
 	) {
 		const workflowWhere: FindOptionsWhere<WorkflowEntity> =
 			reference.workflowId !== undefined
 				? { id: reference.workflowId }
 				: { name: reference.workflowName };
 
-		return await this.findOne({
+		return await this.managerFor(options.ctx ?? {}).findOne(WorkflowEntity, {
 			where: { ...workflowWhere, shared: { projectId } },
 			relations: options.withActiveVersion ? ['shared', 'activeVersion'] : ['shared'],
 		});
@@ -1238,14 +1252,7 @@ export class WorkflowRepository extends BaseRepository<WorkflowEntity> {
 	 */
 	async getWorkflowsAndFoldersWithCountWithSharingSubquery(
 		user: User,
-		sharingOptions: {
-			scopes?: Scope[];
-			projectRoles?: string[];
-			workflowRoles?: string[];
-			isPersonalProject?: boolean;
-			personalProjectOwnerId?: string;
-			onlySharedWithMe?: boolean;
-		},
+		sharingOptions: WorkflowSharingOptions,
 		options: WorkflowListQueryOptions = {},
 		accessibleProjectIds?: string[],
 	) {
@@ -1281,14 +1288,7 @@ export class WorkflowRepository extends BaseRepository<WorkflowEntity> {
 
 	private async getWorkflowsAndFoldersUnionWithSharingSubquery(
 		user: User,
-		sharingOptions: {
-			scopes?: Scope[];
-			projectRoles?: string[];
-			workflowRoles?: string[];
-			isPersonalProject?: boolean;
-			personalProjectOwnerId?: string;
-			onlySharedWithMe?: boolean;
-		},
+		sharingOptions: WorkflowSharingOptions,
 		options: WorkflowListQueryOptions = {},
 		accessibleProjectIds?: string[],
 	) {
@@ -1315,14 +1315,7 @@ export class WorkflowRepository extends BaseRepository<WorkflowEntity> {
 
 	private async getWorkflowsAndFoldersCountWithSharingSubquery(
 		user: User,
-		sharingOptions: {
-			scopes?: Scope[];
-			projectRoles?: string[];
-			workflowRoles?: string[];
-			isPersonalProject?: boolean;
-			personalProjectOwnerId?: string;
-			onlySharedWithMe?: boolean;
-		},
+		sharingOptions: WorkflowSharingOptions,
 		options: WorkflowListQueryOptions = {},
 		accessibleProjectIds?: string[],
 	) {
@@ -1345,14 +1338,7 @@ export class WorkflowRepository extends BaseRepository<WorkflowEntity> {
 
 	private buildBaseUnionQueryWithSharingSubquery(
 		user: User,
-		sharingOptions: {
-			scopes?: Scope[];
-			projectRoles?: string[];
-			workflowRoles?: string[];
-			isPersonalProject?: boolean;
-			personalProjectOwnerId?: string;
-			onlySharedWithMe?: boolean;
-		},
+		sharingOptions: WorkflowSharingOptions,
 		options: WorkflowListQueryOptions = {},
 		accessibleProjectIds?: string[],
 	) {
@@ -1510,14 +1496,7 @@ export class WorkflowRepository extends BaseRepository<WorkflowEntity> {
 	 */
 	async getManyAndCountWithSharingSubquery(
 		user: User,
-		sharingOptions: {
-			scopes?: Scope[];
-			projectRoles?: string[];
-			workflowRoles?: string[];
-			isPersonalProject?: boolean;
-			personalProjectOwnerId?: string;
-			onlySharedWithMe?: boolean;
-		},
+		sharingOptions: WorkflowSharingOptions,
 		options: WorkflowListQueryOptions = {},
 		/**
 		 * Tags and shares to return as JSON arrays in the same statement, instead of selecting
@@ -1538,18 +1517,31 @@ export class WorkflowRepository extends BaseRepository<WorkflowEntity> {
 	}
 
 	/**
+	 * Counts the workflows that `getManyAndCountWithSharingSubquery` returns for the same
+	 * arguments, but does not load them.
+	 */
+	async countWithSharingSubquery(
+		user: User,
+		sharingOptions: WorkflowSharingOptions,
+		options: WorkflowListQueryOptions = {},
+	): Promise<number> {
+		// The folder expansion changes the filter in place. A copy keeps the caller's filter as it is,
+		// because the caller can run the list query with that filter at the same time.
+		const countOptions = { ...options, filter: { ...options.filter } };
+		await this.expandParentFolderToSubtree(countOptions, { onSearch: false });
+		// Only the id is selected, so the query joins no folder, tag or owner that the count does not use.
+		return await this.getManyQueryWithSharingSubquery(user, sharingOptions, {
+			...countOptions,
+			select: { id: true },
+		}).getCount();
+	}
+
+	/**
 	 * Build a query that filters workflows based on sharing permissions using a subquery.
 	 */
 	private getManyQueryWithSharingSubquery(
 		user: User,
-		sharingOptions: {
-			scopes?: Scope[];
-			projectRoles?: string[];
-			workflowRoles?: string[];
-			isPersonalProject?: boolean;
-			personalProjectOwnerId?: string;
-			onlySharedWithMe?: boolean;
-		},
+		sharingOptions: WorkflowSharingOptions,
 		options: WorkflowListQueryOptions = {},
 	): SelectQueryBuilder<WorkflowEntity> {
 		const qb = this.createQueryBuilder('workflow');
@@ -1723,15 +1715,7 @@ export class WorkflowRepository extends BaseRepository<WorkflowEntity> {
 	 */
 	private buildSharedWorkflowIdsSubquery(
 		user: User,
-		sharingOptions: {
-			scopes?: Scope[];
-			projectRoles?: string[];
-			workflowRoles?: string[];
-			isPersonalProject?: boolean;
-			personalProjectOwnerId?: string;
-			onlySharedWithMe?: boolean;
-			projectId?: string;
-		},
+		sharingOptions: WorkflowSharingOptions & { projectId?: string },
 		// eslint-disable-next-line @typescript-eslint/no-explicit-any
 	): SelectQueryBuilder<any> {
 		return this.sharedWorkflowRepository.buildSharedWorkflowIdsSubquery(user, sharingOptions);
