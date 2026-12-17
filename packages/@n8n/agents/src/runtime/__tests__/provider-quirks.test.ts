@@ -1,3 +1,4 @@
+import { MockLanguageModelV3 } from 'ai/test';
 import { describe, it, expect } from 'vitest';
 
 import {
@@ -5,10 +6,9 @@ import {
 	applyToolProviderOptionDefaults,
 	fitThinkingBudgetIntoOutputLimit,
 	getProviderQuirks,
+	resolveBackgroundCallProviderOptions,
 	resolveDefaultMaxOutputTokens,
 } from '../model/provider-quirks';
-
-const OFFICIAL = { isOfficialApi: true };
 
 describe('getProviderQuirks', () => {
 	it('returns an empty object for an unknown provider', () => {
@@ -40,11 +40,7 @@ describe('applyToolProviderOptionDefaults', () => {
 describe('thinkingToProviderOptions', () => {
 	it('anthropic: budget-thinking model defaults budgetTokens to 10000', () => {
 		expect(
-			getProviderQuirks('anthropic').thinkingToProviderOptions?.(
-				{},
-				'anthropic/claude-sonnet-4-5',
-				OFFICIAL,
-			),
+			getProviderQuirks('anthropic').thinkingToProviderOptions?.({}, 'anthropic/claude-sonnet-4-5'),
 		).toEqual({
 			anthropic: { thinking: { type: 'enabled', budgetTokens: 10000 } },
 		});
@@ -55,7 +51,6 @@ describe('thinkingToProviderOptions', () => {
 			getProviderQuirks('anthropic').thinkingToProviderOptions?.(
 				{ mode: 'adaptive' },
 				'anthropic/claude-sonnet-5',
-				OFFICIAL,
 			),
 		).toEqual({
 			anthropic: {
@@ -69,27 +64,11 @@ describe('thinkingToProviderOptions', () => {
 		});
 	});
 
-	it('anthropic: omits blockBinding when the model does not call the official API', () => {
-		expect(
-			getProviderQuirks('anthropic').thinkingToProviderOptions?.(
-				{ mode: 'adaptive' },
-				'anthropic/claude-haiku-5-5',
-				{ isOfficialApi: false },
-			),
-		).toEqual({
-			anthropic: {
-				thinking: { type: 'adaptive', display: 'summarized' },
-				effort: 'medium',
-			},
-		});
-	});
-
 	it('anthropic: adaptive mode forwards explicit effort', () => {
 		expect(
 			getProviderQuirks('anthropic').thinkingToProviderOptions?.(
 				{ mode: 'adaptive', effort: 'high' },
 				'anthropic/claude-sonnet-5',
-				OFFICIAL,
 			),
 		).toEqual({
 			anthropic: {
@@ -110,7 +89,6 @@ describe('thinkingToProviderOptions', () => {
 			getProviderQuirks('anthropic').thinkingToProviderOptions?.(
 				{ budgetTokens: 4000 },
 				'anthropic/claude-sonnet-5',
-				OFFICIAL,
 			),
 		).toEqual({
 			anthropic: {
@@ -129,7 +107,6 @@ describe('thinkingToProviderOptions', () => {
 			getProviderQuirks('anthropic').thinkingToProviderOptions?.(
 				{ mode: 'adaptive' },
 				'anthropic/claude-sonnet-4-5',
-				OFFICIAL,
 			),
 		).toEqual({
 			anthropic: { thinking: { type: 'enabled', budgetTokens: 10000 } },
@@ -141,7 +118,6 @@ describe('thinkingToProviderOptions', () => {
 			getProviderQuirks('anthropic').thinkingToProviderOptions?.(
 				{ mode: 'enabled', effort: 'medium' },
 				'anthropic/claude-sonnet-4-5',
-				OFFICIAL,
 			),
 		).toEqual({
 			anthropic: {
@@ -156,7 +132,6 @@ describe('thinkingToProviderOptions', () => {
 			getProviderQuirks('anthropic').thinkingToProviderOptions?.(
 				{ mode: 'enabled', effort: 'medium', budgetTokens: 5000 },
 				'anthropic/claude-sonnet-4-5',
-				OFFICIAL,
 			),
 		).toEqual({
 			anthropic: {
@@ -166,16 +141,19 @@ describe('thinkingToProviderOptions', () => {
 		});
 	});
 
-	it('google-vertex-anthropic: emits Anthropic adaptive thinking under the anthropic namespace', () => {
+	it('google-vertex-anthropic: emits Anthropic adaptive thinking with drop_block', () => {
 		expect(
 			getProviderQuirks('google-vertex-anthropic').thinkingToProviderOptions?.(
 				{ mode: 'adaptive', effort: 'medium' },
 				'google-vertex-anthropic/claude-opus-4-8',
-				OFFICIAL,
 			),
 		).toEqual({
 			anthropic: {
-				thinking: { type: 'adaptive', display: 'summarized' },
+				thinking: {
+					type: 'adaptive',
+					display: 'summarized',
+					blockBinding: { prefixMismatchBehavior: 'drop_block' },
+				},
 				effort: 'medium',
 			},
 		});
@@ -188,10 +166,43 @@ describe('thinkingToProviderOptions', () => {
 		});
 	});
 
-	it('openai: defaults reasoningEffort to medium', () => {
+	it('aws-bedrock: forwards an explicit budget and effort to a budget-thinking Claude model', () => {
 		expect(
-			getProviderQuirks('openai').thinkingToProviderOptions?.({}, 'openai/gpt-5', OFFICIAL),
+			getProviderQuirks('aws-bedrock').thinkingToProviderOptions?.(
+				{ mode: 'enabled', budgetTokens: 4000, effort: 'low' },
+				'aws-bedrock/anthropic.claude-haiku-4-5-20251001-v1:0',
+			),
 		).toEqual({
+			amazonBedrock: {
+				reasoningConfig: { type: 'enabled', budgetTokens: 4000, maxReasoningEffort: 'low' },
+			},
+		});
+	});
+
+	it('aws-bedrock: sends adaptive defaults to an adaptive Claude model even when a token budget was configured', () => {
+		expect(
+			getProviderQuirks('aws-bedrock').thinkingToProviderOptions?.(
+				{ mode: 'enabled', budgetTokens: 5000, effort: 'low' },
+				'aws-bedrock/global.anthropic.claude-opus-4-6-v1',
+			),
+		).toEqual({
+			amazonBedrock: {
+				reasoningConfig: { type: 'adaptive', display: 'summarized', maxReasoningEffort: 'medium' },
+			},
+		});
+	});
+
+	it('aws-bedrock: sends no thinking options to a model that is not Claude', () => {
+		expect(
+			getProviderQuirks('aws-bedrock').thinkingToProviderOptions?.(
+				{ mode: 'adaptive' },
+				'aws-bedrock/amazon.nova-pro-v1:0',
+			),
+		).toEqual({});
+	});
+
+	it('openai: defaults reasoningEffort to medium', () => {
+		expect(getProviderQuirks('openai').thinkingToProviderOptions?.({}, 'openai/gpt-5')).toEqual({
 			openai: { reasoningEffort: 'medium', reasoningSummary: null },
 		});
 	});
@@ -201,7 +212,6 @@ describe('thinkingToProviderOptions', () => {
 			getProviderQuirks('openai').thinkingToProviderOptions?.(
 				{ reasoningEffort: 'medium' },
 				'openai/gpt-5.6-sol',
-				OFFICIAL,
 			),
 		).toEqual({
 			openai: { reasoningEffort: 'medium', reasoningSummary: null },
@@ -210,7 +220,6 @@ describe('thinkingToProviderOptions', () => {
 			getProviderQuirks('openai').thinkingToProviderOptions?.(
 				{ reasoningEffort: 'xhigh' },
 				'openai/gpt-5.6-sol',
-				OFFICIAL,
 			),
 		).toEqual({
 			openai: { reasoningEffort: 'xhigh', reasoningSummary: null },
@@ -222,7 +231,6 @@ describe('thinkingToProviderOptions', () => {
 			getProviderQuirks('google').thinkingToProviderOptions?.(
 				{ thinkingBudget: 2048, thinkingLevel: 'high' },
 				'google/gemini-3-pro',
-				OFFICIAL,
 			),
 		).toEqual({
 			google: { thinkingConfig: { thinkingBudget: 2048, thinkingLevel: 'high' } },
@@ -230,9 +238,7 @@ describe('thinkingToProviderOptions', () => {
 	});
 
 	it('xai: defaults reasoningEffort to high', () => {
-		expect(
-			getProviderQuirks('xai').thinkingToProviderOptions?.({}, 'xai/grok-4', OFFICIAL),
-		).toEqual({
+		expect(getProviderQuirks('xai').thinkingToProviderOptions?.({}, 'xai/grok-4')).toEqual({
 			xai: { reasoningEffort: 'high' },
 		});
 	});
@@ -244,7 +250,6 @@ describe('thinkingToProviderOptions', () => {
 					reasoningEffort: 'high',
 				},
 				'custom/Kimi-K3',
-				OFFICIAL,
 			),
 		).toEqual({
 			custom: { reasoningEffort: 'high' },
@@ -253,16 +258,16 @@ describe('thinkingToProviderOptions', () => {
 
 	it('ollama: forwards an explicit reasoning setting without a default', () => {
 		const options = getProviderQuirks('ollama').thinkingToProviderOptions;
-		expect(options?.({ reasoningEffort: 'none' }, 'ollama/gemma4:latest', OFFICIAL)).toEqual({
+		expect(options?.({ reasoningEffort: 'none' }, 'ollama/gemma4:latest')).toEqual({
 			ollama: { reasoningEffort: 'none' },
 		});
-		expect(options?.({}, 'ollama/gemma4:latest', OFFICIAL)).toEqual({});
+		expect(options?.({}, 'ollama/gemma4:latest')).toEqual({});
 	});
 
 	it('custom: omits reasoning effort when unset', () => {
-		expect(
-			getProviderQuirks('custom').thinkingToProviderOptions?.({}, 'custom/Kimi-K3', OFFICIAL),
-		).toEqual({});
+		expect(getProviderQuirks('custom').thinkingToProviderOptions?.({}, 'custom/Kimi-K3')).toEqual(
+			{},
+		);
 	});
 
 	it('moonshotai: maps reasoningEffort to providerOptions.moonshotai', () => {
@@ -272,7 +277,6 @@ describe('thinkingToProviderOptions', () => {
 					reasoningEffort: 'low',
 				},
 				'moonshotai/kimi-k3',
-				OFFICIAL,
 			),
 		).toEqual({
 			moonshotai: { reasoningEffort: 'low' },
@@ -331,6 +335,20 @@ describe('fitThinkingBudgetIntoOutputLimit', () => {
 		});
 	});
 
+	it('turns Bedrock thinking off when the limit cannot hold the minimum budget', () => {
+		const providerOptions = {
+			amazonBedrock: {
+				reasoningConfig: { type: 'enabled', budgetTokens: 10_000 },
+				serviceTier: 'priority',
+			},
+		};
+
+		expect(fitThinkingBudgetIntoOutputLimit(2_000, providerOptions)).toEqual({
+			maxOutputTokens: 2_000,
+			providerOptions: { amazonBedrock: { serviceTier: 'priority' } },
+		});
+	});
+
 	it.each<{ name: string; providerOptions?: Record<string, Record<string, unknown>> }>([
 		{
 			name: 'adaptive thinking',
@@ -338,10 +356,78 @@ describe('fitThinkingBudgetIntoOutputLimit', () => {
 		},
 		{ name: 'another provider', providerOptions: { openai: { reasoningEffort: 'high' } } },
 		{ name: 'no provider options' },
+		{
+			name: 'disabled thinking that keeps a budget',
+			providerOptions: {
+				amazonBedrock: { reasoningConfig: { type: 'disabled', budgetTokens: 4_000 } },
+			},
+		},
+		{
+			name: 'enabled thinking without a budget, as Amazon Nova takes it',
+			providerOptions: {
+				amazonBedrock: { reasoningConfig: { type: 'enabled', maxReasoningEffort: 'low' } },
+			},
+		},
 	])('gives the whole limit to the request with $name', ({ providerOptions }) => {
 		expect(fitThinkingBudgetIntoOutputLimit(5_000, providerOptions)).toEqual({
 			maxOutputTokens: 5_000,
 			providerOptions,
 		});
+	});
+});
+
+describe('resolveBackgroundCallProviderOptions', () => {
+	it.each([
+		'anthropic/claude-haiku-5-5',
+		'anthropic/claude-sonnet-5-5',
+		'anthropic/claude-opus-5-20261001',
+		'anthropic/claude-fable-5-2',
+		'anthropic/claude-haiku-6',
+		'google-vertex-anthropic/claude-haiku-5-5',
+		'google-vertex/claude-haiku-5-5',
+		'google-vertex/claude-sonnet-5-5@20261001',
+	] as const)('sets low effort for Claude 5+ model %s', (modelId) => {
+		expect(resolveBackgroundCallProviderOptions(modelId)).toEqual({
+			anthropic: { effort: 'low' },
+		});
+	});
+
+	it.each(['anthropic.messages', 'googleVertex.anthropic.messages'])(
+		'sets low effort for a pre-built %s Claude 5+ model',
+		(provider) => {
+			const model = new MockLanguageModelV3({ provider, modelId: 'claude-haiku-5-5' });
+
+			expect(resolveBackgroundCallProviderOptions(model)).toEqual({
+				anthropic: { effort: 'low' },
+			});
+		},
+	);
+
+	it('resolves an object ModelConfig with an explicit Vertex Anthropic sdk', () => {
+		expect(
+			resolveBackgroundCallProviderOptions({
+				id: 'google-vertex/claude-haiku-5-5',
+				sdk: '@ai-sdk/google-vertex/anthropic',
+			}),
+		).toEqual({ anthropic: { effort: 'low' } });
+	});
+
+	it.each([
+		// Thinking is off by default before Claude 5, so there is nothing to cap.
+		'anthropic/claude-sonnet-4-6',
+		'anthropic/claude-opus-4-8',
+		'anthropic/claude-haiku-4-5-20251001',
+		'anthropic/claude-sonnet-4-5',
+		'anthropic/claude-3-5-sonnet-20241022',
+		'google-vertex/claude-sonnet-4@20250514',
+		// Custom aliases may serve a model that rejects `effort`.
+		'anthropic/claude-team-memory',
+		'anthropic/claude-production',
+		'google-vertex/gemini-2.5-flash',
+		'openai/gpt-4o-mini',
+		'google/gemini-2.5-flash',
+		'openrouter/anthropic/claude-haiku-5-5',
+	] as const)('returns undefined for %s', (modelId) => {
+		expect(resolveBackgroundCallProviderOptions(modelId)).toBeUndefined();
 	});
 });

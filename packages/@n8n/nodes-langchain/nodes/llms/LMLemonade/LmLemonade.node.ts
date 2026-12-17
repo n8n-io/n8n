@@ -8,6 +8,11 @@ import {
 } from 'n8n-workflow';
 
 import type { LemonadeApiCredentialsType } from '../../../credentials/LemonadeApi.credentials';
+import {
+	bearerAuthHeaders,
+	getOpenAiClientIdentity,
+	withoutHostEnvHeaders,
+} from '../../../utils/host-env-guard';
 
 import { lemonadeDescription, lemonadeModel, lemonadeOptions } from './description';
 import {
@@ -85,10 +90,15 @@ export class LmLemonade implements INodeType {
 
 		// Build configuration object separately like official OpenAI node
 		const configuration: any = {
-			fetch: aiClientFetch,
-			baseURL: credentials.baseUrl,
+			fetch: withoutHostEnvHeaders(aiClientFetch, bearerAuthHeaders(credentials.apiKey)),
+			baseURL: credentials.baseUrl || 'http://localhost:8000/api/v1',
+			...getOpenAiClientIdentity(),
 			fetchOptions: {
-				dispatcher: getProxyAgent(credentials.baseUrl, {}, this.helpers.getSecureEgressFilter()),
+				dispatcher: getProxyAgent(
+					credentials.baseUrl || 'http://localhost:8000/api/v1',
+					{},
+					this.helpers.getSecureEgressFilter(),
+				),
 			},
 		};
 

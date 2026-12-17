@@ -43,6 +43,11 @@ export type UnusableCredential = {
 	ownerProject: Project | null;
 };
 
+export type CredentialUsabilityOptions = {
+	ignoreGlobalUseScope?: boolean;
+	excludeSeeOnlyRoles?: boolean;
+};
+
 @Service()
 export class CredentialsFinderService {
 	constructor(
@@ -297,18 +302,11 @@ export class CredentialsFinderService {
 	 * owner too, since nobody can use a row that is gone.
 	 *
 	 * A `null` user cannot use anything — every id comes back, described as it is.
-	 *
-	 * @param ignoreGlobalUseScope - answer for this user's own access only, as if
-	 * they held no instance-wide `credential:use`. Redaction asks this way: an
-	 * Owner must not see execution data through a grant nobody else has. Global
-	 * credentials still count, because every user may use them. Credentials
-	 * shared with a team project count for the owner and admins, because they
-	 * are implicit members of every team project.
 	 */
 	async findUnusableCredentialsForUser(
 		user: User | null,
 		credentialIds: string[],
-		{ ignoreGlobalUseScope = false }: { ignoreGlobalUseScope?: boolean } = {},
+		{ ignoreGlobalUseScope = false, excludeSeeOnlyRoles = true }: CredentialUsabilityOptions = {},
 	): Promise<UnusableCredential[]> {
 		if (credentialIds.length === 0) return [];
 
@@ -331,7 +329,7 @@ export class CredentialsFinderService {
 			CREDENTIAL_USABILITY_SCOPES,
 			// Ask for this user's own access, ignoring an instance-wide grant, so the
 			// answer matches what a colleague with no elevated scopes would get.
-			ignoreGlobalUseScope ? { ignoreGlobalOverride: true } : {},
+			{ ignoreGlobalOverride: ignoreGlobalUseScope, excludeSeeOnlyRoles },
 		);
 
 		return await this.describeCredentials(credentialIds.filter((id) => !usableIds.has(id)));

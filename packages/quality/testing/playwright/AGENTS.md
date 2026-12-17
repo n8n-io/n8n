@@ -1,6 +1,6 @@
 # Playwright instructions
 
-Read the [quality](../../AGENTS.md) and [testing](../AGENTS.md) instructions first. Use the [suite map](README.md#choose-a-suite) to choose a project.
+Read the [quality](../../AGENTS.md) instructions first. Use the [suite map](README.md#choose-a-suite) to choose a project.
 
 ## Place suites and shared tooling
 

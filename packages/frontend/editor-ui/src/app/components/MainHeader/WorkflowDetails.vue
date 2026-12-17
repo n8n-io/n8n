@@ -18,6 +18,7 @@ import { useFoldersStore } from '@/features/core/folders/folders.store';
 import type { PathItem } from '@n8n/design-system';
 import ActionsDropdownMenu from '@/app/components/MainHeader/ActionsDropdownMenu.vue';
 import WorkflowHeaderDraftPublishActions from '@/app/components/MainHeader/WorkflowHeaderDraftPublishActions.vue';
+import WorkflowExecutionsMenu from '@/features/execution/executions/components/workflow/WorkflowExecutionsMenu.vue';
 import { useI18n } from '@n8n/i18n';
 import { getResourcePermissions } from '@n8n/permissions';
 import {
@@ -31,7 +32,7 @@ import {
 } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
 
-import { N8nBadge, N8nInlineTextEdit } from '@n8n/design-system';
+import { N8nBadge, N8nBreadcrumbsCurrentItem, N8nInlineTextEdit } from '@n8n/design-system';
 import { useUIStore } from '@/app/stores/ui.store';
 import { useWorkflowsStore } from '@/app/stores/workflows.store';
 import { useWorkflowsListStore } from '@/app/stores/workflowsList.store';
@@ -44,6 +45,7 @@ const props = defineProps<{
 	currentFolder?: FolderShortInfo;
 	isArchived: IWorkflowDb['isArchived'];
 	description?: IWorkflowDb['description'];
+	showExecutionsMenu?: boolean;
 }>();
 
 const $style = useCssModule();
@@ -75,6 +77,9 @@ const isNewWorkflow = computed(() => {
 
 const workflowPermissions = computed(
 	() => getResourcePermissions(workflowDocumentStore?.value?.scopes).workflow,
+);
+const executionPermissions = computed(
+	() => getResourcePermissions(workflowDocumentStore?.value?.scopes).execution,
 );
 
 const readOnly = computed(
@@ -348,24 +353,23 @@ onBeforeUnmount(() => {
 				@item-selected="onBreadcrumbsItemSelected"
 			>
 				<template #append>
-					<span
-						v-if="projectsStore.currentProject ?? projectsStore.personalProject"
-						:class="$style['path-separator']"
-						>/</span
+					<N8nBreadcrumbsCurrentItem
+						:show-separator="!!(projectsStore.currentProject ?? projectsStore.personalProject)"
+						:separator-class="$style.pathSeparator"
 					>
-					<N8nInlineTextEdit
-						ref="renameInput"
-						:key="id"
-						placeholder="Workflow name"
-						data-test-id="workflow-name-input"
-						class="name"
-						:model-value="name"
-						:max-length="MAX_WORKFLOW_NAME_LENGTH"
-						max-width="100%"
-						:read-only="readOnlyActions"
-						:disabled="readOnlyActions"
-						@update:model-value="onNameSubmit"
-					/>
+						<N8nInlineTextEdit
+							ref="renameInput"
+							:key="id"
+							placeholder="Workflow name"
+							data-test-id="workflow-name-input"
+							:model-value="name"
+							:max-length="MAX_WORKFLOW_NAME_LENGTH"
+							max-width="100%"
+							:read-only="readOnlyActions"
+							:disabled="readOnlyActions"
+							@update:model-value="onNameSubmit"
+						/>
+					</N8nBreadcrumbsCurrentItem>
 				</template>
 			</FolderBreadcrumbs>
 		</div>
@@ -393,6 +397,12 @@ onBeforeUnmount(() => {
 		</span>
 
 		<ConnectionTracker class="actions">
+			<WorkflowExecutionsMenu
+				v-if="showExecutionsMenu && !isNewWorkflow"
+				:workflow-id="id"
+				:workflow-permissions="workflowPermissions"
+				:execution-permissions="executionPermissions"
+			/>
 			<WorkflowHeaderDraftPublishActions
 				:id="id"
 				:is-archived="isArchived"
@@ -404,8 +414,6 @@ onBeforeUnmount(() => {
 </template>
 
 <style scoped lang="scss">
-@use '@/app/css/variables' as *;
-
 $--header-spacing: 20px;
 
 .name-container {
@@ -423,13 +431,6 @@ $--header-spacing: 20px;
 	:deep([data-test-id='home-project']) {
 		flex-shrink: 0;
 	}
-}
-
-.name {
-	color: $custom-font-dark;
-	font-size: var(--font-size--sm);
-	padding: var(--spacing--3xs) var(--spacing--4xs) var(--spacing--4xs);
-	min-width: 0;
 }
 
 .spacer {
@@ -462,14 +463,8 @@ $--header-spacing: 20px;
 	container-name: workflow-header;
 }
 
-.path-separator {
-	font-size: var(--font-size--xl);
-	color: var(--color--foreground);
-	padding: var(--spacing--3xs) var(--spacing--4xs) var(--spacing--4xs);
-}
-
 @container workflow-header (max-width: 480px) {
-	.path-separator {
+	.pathSeparator {
 		display: none;
 	}
 

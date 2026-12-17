@@ -113,6 +113,21 @@ function isTokenLikeSegment(segment: string): boolean {
 	return segment.length >= 24 && /^[A-Za-z]+$/.test(segment);
 }
 
+/** Redact opaque path segments without treating URL delimiters as prose. */
+export function redactUrlPath(pathname: string, placeholder: string): string {
+	const segments = pathname.split('/');
+	return segments
+		.map((segment, index) => {
+			// Only the workflow ID on these n8n routes is a known 16-character nanoid.
+			const workflowId =
+				(index === 2 && segments[1] === 'workflow') ||
+				(index === 3 && segments[1] === 'rest' && segments[2] === 'workflows');
+			if (workflowId && /^[A-Za-z0-9]{16}$/.test(segment)) return segment;
+			return isTokenLikeSegment(segment) ? placeholder : segment;
+		})
+		.join('/');
+}
+
 /** Keep origin + path (token-like segments redacted) + query names; redact
  *  query values, drop userinfo and fragment. Unparseable ⇒ fully redacted. */
 function stripUrlSensitiveParts(
@@ -122,10 +137,7 @@ function stripUrlSensitiveParts(
 ): string {
 	try {
 		const url = new URL(match);
-		const pathname = url.pathname
-			.split('/')
-			.map((segment) => (isTokenLikeSegment(segment) ? placeholder : segment))
-			.join('/');
+		const pathname = redactUrlPath(url.pathname, placeholder);
 		const names = [...url.searchParams.keys()];
 		const query =
 			names.length > 0
@@ -231,12 +243,13 @@ function redactDeepValue(
 
 	if (value !== null && typeof value === 'object') {
 		const matches: Array<{ category: RedactionCategory }> = [];
-		const next: Record<string, unknown> = {};
-		for (const [key, item] of Object.entries(value)) {
-			const result = redactDeepValue(item, opts, depth + 1, key);
-			matches.push(...result.matches);
-			next[key] = result.value;
-		}
+		const next = Object.fromEntries(
+			Object.entries(value).map(([key, item]) => {
+				const result = redactDeepValue(item, opts, depth + 1, key);
+				matches.push(...result.matches);
+				return [key, result.value];
+			}),
+		);
 		return { value: next, matches };
 	}
 

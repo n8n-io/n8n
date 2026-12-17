@@ -64,13 +64,17 @@ export default {
 			throw new Error(`Assistant bundle version ${manifest.n8nVersion} does not match ${version}`);
 		}
 		const knowledgeBase = await readJson('knowledge-base/.manifest.json');
+		const sdkBundle = await readJson('.n8n-packages/manifest.json').catch(() => null);
 		if (
 			manifest.schemaVersion !== 1 ||
 			typeof manifest.workspaceFilesHash !== 'string' ||
 			!/^[a-f0-9]{12}$/.test(manifest.workspaceFilesHash) ||
 			manifest.packageJsonSha256 !== (await sha256(join(directory, 'package.json'))) ||
 			!knowledgeBase.contentHash ||
-			manifest.knowledgeBaseHash !== knowledgeBase.contentHash
+			manifest.knowledgeBaseHash !== knowledgeBase.contentHash ||
+			sdkBundle?.schemaVersion !== 1 ||
+			!Array.isArray(sdkBundle.packages) ||
+			sdkBundle.packages.length === 0
 		) {
 			throw new Error('Assistant bundle manifest does not match the staged workspace');
 		}

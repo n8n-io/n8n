@@ -26,6 +26,7 @@ import {
 	getSendAndWaitProperties,
 	SEND_AND_WAIT_WAITING_TOOLTIP,
 	sendAndWaitWebhook,
+	FORM_VERSION_OVERWRITE,
 } from '../../utils/sendAndWait/utils';
 
 const WHATSAPP_CREDENTIALS_TYPE = 'whatsAppApi';
@@ -36,8 +37,8 @@ export class WhatsApp implements INodeType {
 		name: 'whatsApp',
 		icon: 'file:whatsapp.svg',
 		group: ['output'],
-		version: [1, 1.1],
-		defaultVersion: 1.1,
+		version: [1, 1.1, 1.2],
+		defaultVersion: 1.2,
 		subtitle: '={{ $parameter["resource"] + ": " + $parameter["operation"] }}',
 		description: 'Access WhatsApp API',
 		defaults: {
@@ -83,6 +84,7 @@ export class WhatsApp implements INodeType {
 				noButtonStyle: true,
 				defaultApproveLabel: '✓ Approve',
 				defaultDisapproveLabel: '✗ Decline',
+				formVersion: FORM_VERSION_OVERWRITE['n8n-nodes-base.whatsApp'],
 			}).filter((p) => p.name !== 'subject'),
 		],
 	};

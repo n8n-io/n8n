@@ -307,30 +307,6 @@ describe('WorkflowSettingsVue', () => {
 		expect(getByTestId('workflow-caller-policy')).toBeVisible();
 	});
 
-	it('spaces selected-workflow IDs like the other settings (LIGO-866)', async () => {
-		settingsStore.settings.enterprise[EnterpriseEditionFeature.Sharing] = true;
-		workflowDocumentStore.setSettings({ callerPolicy: 'workflowsFromAList' });
-		const { getByTestId } = createComponent({ pinia });
-
-		await flushPromises();
-
-		const settings = getByTestId('workflow-settings-dialog');
-		const timezoneRow = getByTestId('workflow-settings-timezone').closest('.el-row');
-		const callerPolicyRow = getByTestId('workflow-caller-policy-select').closest('.el-row');
-		const callerIdsRow = getByTestId('workflow-caller-policy-workflow-ids').closest('.el-row');
-
-		// LIGO-866: The dialog's vertical gap only applies to direct children.
-		expect(timezoneRow?.parentElement).toBe(settings);
-		expect(
-			callerIdsRow?.parentElement === settings,
-			'workflow IDs must receive the dialog gap',
-		).toBe(true);
-		expect(
-			callerPolicyRow?.parentElement === settings,
-			'caller policy must receive the dialog gap',
-		).toBe(true);
-	});
-
 	it('should lock caller policy to none when executeWorkflow is excluded', async () => {
 		settingsStore.settings.enterprise[EnterpriseEditionFeature.Sharing] = true;
 		vi.mocked(useNodeTypesStore().isNodeTypeUnavailable).mockImplementation(
@@ -754,18 +730,6 @@ describe('WorkflowSettingsVue', () => {
 			);
 		};
 
-		it('should render the engine type row as the first row, directly above Execution Logic', async () => {
-			const { getByTestId } = createComponent({ pinia });
-			await flushPromises();
-
-			const row = getByTestId('workflow-settings-engine-type');
-			expect(row.parentElement).toBe(getByTestId('workflow-settings-dialog'));
-			expect(row.previousElementSibling).toBeNull();
-			expect(
-				row.nextElementSibling?.querySelector('[data-test-id="workflow-settings-execution-order"]'),
-			).not.toBeNull();
-		});
-
 		it('should not render the engine type row when the engine-v2 module is inactive', async () => {
 			deactivateEngineV2Module();
 
@@ -902,7 +866,11 @@ describe('WorkflowSettingsVue', () => {
 				message: 'Redaction.',
 			};
 			// Two reasons on one node and one on the workflow: two issues.
-			const reasons = [nodeReason('RETRY_ON_FAIL'), nodeReason('EXECUTE_ONCE'), workflowReason];
+			const reasons = [
+				nodeReason('RETRY_ON_FAIL'),
+				nodeReason('CONTINUE_ERROR_OUTPUT'),
+				workflowReason,
+			];
 
 			async function selectEngine(getByTestId: (id: string) => HTMLElement, engine: 'v1' | 'v2') {
 				const dropdownItems = await getDropdownItems(

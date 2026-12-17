@@ -342,6 +342,23 @@ describe('KnowledgeFileService', () => {
 		}
 	});
 
+	it('hashes one multer upload for callers that store it themselves', async () => {
+		const directory = await mkdtemp(path.join(tmpdir(), 'knowledge-hash-single-'));
+		try {
+			const filePath = path.join(directory, 'notes.txt');
+			await writeFile(filePath, 'hello');
+
+			await expect(
+				service.hashUploadedFileForTelemetry(makeMulterFile({ path: filePath })),
+			).resolves.toBe(knowledgeHash('hello'));
+			await expect(
+				makeService(false).hashUploadedFileForTelemetry(makeMulterFile({ path: filePath })),
+			).resolves.toBeUndefined();
+		} finally {
+			await rm(directory, { recursive: true, force: true });
+		}
+	});
+
 	it('does not hash uploads when telemetry is off', async () => {
 		service = makeService(false);
 		const directory = await mkdtemp(path.join(tmpdir(), 'knowledge-hash-disabled-'));
@@ -903,6 +920,40 @@ describe('KnowledgeFileService', () => {
 		expect(logger.warn).toHaveBeenCalledWith('Failed to delete knowledge file blobs', {
 			agentId,
 			error: 'delete failed',
+		});
+	});
+
+	describe('readFileContent', () => {
+		it('returns the stored text of a file of the scope', async () => {
+			await fileRepository.save(makeAgentFile({ id: 'file-1', storedAt: 's3' }));
+			fileStore.readHead.mockResolvedValue(Buffer.from('Check-in starts at 3 pm.'));
+
+			await expect(service.readFileContent(scope, 'file-1')).resolves.toEqual({
+				content: 'Check-in starts at 3 pm.',
+				truncated: false,
+			});
+			// One byte above the limit tells the cut whether the file is longer.
+			expect(fileStore.readHead).toHaveBeenCalledWith(
+				{ storedAt: 's3', storageKey: `agents/${agentId}/knowledge-files/file-1/content` },
+				1_048_577,
+			);
+			expect(fileStore.readAsBuffer).not.toHaveBeenCalled();
+		});
+
+		it('returns null for a file of another agent', async () => {
+			await fileRepository.save(makeAgentFile({ id: 'other-agent-file', agentId: 'agent-2' }));
+
+			await expect(service.readFileContent(scope, 'other-agent-file')).resolves.toBeNull();
+			expect(fileStore.readHead).not.toHaveBeenCalled();
+		});
+
+		it('rejects a file whose stored content is missing', async () => {
+			await fileRepository.save(makeAgentFile({ id: 'file-1' }));
+			fileStore.readHead.mockResolvedValue(null);
+
+			await expect(service.readFileContent(scope, 'file-1')).rejects.toThrow(
+				'The stored content of the knowledge file is missing',
+			);
 		});
 	});
 

@@ -23,17 +23,17 @@ import { useTrialIntroModalAutoOpen } from '@/experiments/trialIntroModal/useTri
 import { useUnpublishedWorkflowsReminderAutoOpen } from '@/experiments/unpublishedWorkflowsReminder/composables/useUnpublishedWorkflowsReminderAutoOpen';
 // EOF Experiment cleanup
 import WorkflowErrorNudge from '@/features/ai/instanceAi/workflowErrorNudge/components/WorkflowErrorNudge.vue';
+// Experiment cleanup (169_clarify_publishing)
+import ClarifyPublishingToastNudge from '@/experiments/clarifyPublishing/components/ClarifyPublishingToastNudge.vue';
+// EOF Experiment cleanup
 import { CODEMIRROR_TOOLTIP_CONTAINER_ELEMENT_ID, HIRING_BANNER } from '@/app/constants';
 import { VIEWS } from '@n8n/frontend-constants/views';
 import { useNDVStore } from '@/features/ndv/shared/ndv.store';
 import { useSettingsStore } from '@n8n/stores/settings.store';
 import LoadingView from '@/app/views/LoadingView.vue';
-import { locale } from '@n8n/design-system';
-import { registerTimeAgoLocale } from '@/app/utils/timeAgoLocale';
-import { setLanguage } from '@n8n/i18n';
-// Note: no need to import en.json here; default 'en' is handled via setLanguage
+import { N8nTooltipProvider } from '@n8n/design-system';
+import { switchLocale } from '@/app/init/uiCatalog';
 import { useRootStore } from '@n8n/stores/useRootStore';
-import axios from 'axios';
 import { computed, onMounted, provide, ref, shallowRef, watch } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
 import { useStyles } from '@n8n/composables/useStyles';
@@ -133,13 +133,8 @@ watch(route, (r) => {
 
 watch(
 	defaultLocale,
-	async (newLocale) => {
-		setLanguage(newLocale);
-
-		axios.defaults.headers.common['Accept-Language'] = newLocale;
-
-		void locale.use(newLocale);
-		registerTimeAgoLocale(newLocale);
+	(newLocale) => {
+		switchLocale(newLocale);
 	},
 	{ immediate: true },
 );
@@ -157,25 +152,30 @@ useExposeCssVar('--ask-assistant--floating-button--margin-bottom', askAiFloating
 </script>
 
 <template>
-	<LoadingView v-if="loading" />
-	<BaseLayout v-else id="n8n-app" :class="$style.app">
-		<template v-if="!isStandaloneAgentChat" #banners>
-			<AppBanners />
-		</template>
-		<AppLayout @mounted="setLayoutRef">
-			<RouterView />
-		</AppLayout>
-		<AppModals />
-		<AppCommandBar v-if="!isStandaloneAgentChat" />
-		<template #overlays>
-			<div :id="CODEMIRROR_TOOLTIP_CONTAINER_ELEMENT_ID" />
-			<E2ETestModeMarker />
-			<WorkflowErrorNudge />
-		</template>
-		<template #aside>
-			<AppChatPanel v-if="layoutRef" :layout-ref="layoutRef" />
-		</template>
-	</BaseLayout>
+	<N8nTooltipProvider>
+		<LoadingView v-if="loading" />
+		<BaseLayout v-else id="n8n-app" :class="$style.app">
+			<template v-if="!isStandaloneAgentChat" #banners>
+				<AppBanners />
+			</template>
+			<AppLayout @mounted="setLayoutRef">
+				<RouterView />
+			</AppLayout>
+			<AppModals />
+			<AppCommandBar v-if="!isStandaloneAgentChat" />
+			<template #overlays>
+				<div :id="CODEMIRROR_TOOLTIP_CONTAINER_ELEMENT_ID" />
+				<E2ETestModeMarker />
+				<WorkflowErrorNudge />
+				<!-- Experiment cleanup (169_clarify_publishing) -->
+				<ClarifyPublishingToastNudge />
+				<!-- EOF Experiment cleanup -->
+			</template>
+			<template #aside>
+				<AppChatPanel v-if="layoutRef" :layout-ref="layoutRef" />
+			</template>
+		</BaseLayout>
+	</N8nTooltipProvider>
 </template>
 
 <style lang="scss" module>

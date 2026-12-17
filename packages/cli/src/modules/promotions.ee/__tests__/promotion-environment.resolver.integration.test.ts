@@ -9,10 +9,13 @@ import {
 import type { User } from '@n8n/db';
 import { ProjectRepository, SettingsRepository } from '@n8n/db';
 import { Container } from '@n8n/di';
+import { DataSource } from '@n8n/typeorm';
 
 import { BadRequestError } from '@n8n/errors';
 import { createOwner } from '@test-integration/db/users';
 
+import { PromotionEnvironment } from '../database/entities/promotion-environment.entity';
+import { PromotionProvider } from '../database/entities/promotion-provider.entity';
 import { PromotionEnvironmentProjectRepository } from '../database/repositories/promotion-environment-project.repository';
 import { PromotionEnvironmentRepository } from '../database/repositories/promotion-environment.repository';
 import { PromotionProviderRepository } from '../database/repositories/promotion-provider.repository';
@@ -54,8 +57,8 @@ afterAll(async () => {
 beforeEach(async () => {
 	// Delete children before parents to satisfy the foreign keys.
 	await linkRepository.delete({});
-	await environmentRepository.delete({});
-	await providerRepository.delete({});
+	await Container.get(DataSource).getRepository(PromotionEnvironment).delete({});
+	await Container.get(DataSource).getRepository(PromotionProvider).delete({});
 	await testDb.truncate(['SharedWorkflow', 'ProjectRelation', 'Project']);
 	await Container.get(SettingsRepository).delete({ key: 'promotions.projectEnvironments' });
 	await Container.get(SettingsRepository).delete({ key: 'promotions.reviewsEnabled' });
@@ -72,24 +75,30 @@ async function createEnvironment(options: {
 }) {
 	const direction = options.direction ?? 'apply';
 	const providerType = options.providerType ?? 'git';
-	const provider = await providerRepository.insertProvider({
-		name: options.name,
-		type: providerType,
-		authType: 'token',
-		config:
-			providerType === 'gitlab'
-				? { schemaVersion: 1, baseUrl: 'https://example.com' }
-				: { schemaVersion: 1 },
-		auth: `encrypted-${options.name}`,
-	});
-	const environment = await environmentRepository.insertEnvironment({
-		name: options.name,
-		scope: options.scope,
-		providerId: provider.id,
-		remote: { schemaVersion: 1, remoteUrl: `https://example.com/org/${options.name}.git` },
-		direction,
-		settings: options.settings ?? (direction === 'apply' ? APPLY_SETTINGS : PROMOTE_SETTINGS),
-	});
+	const provider = await providerRepository.insertProvider(
+		{
+			name: options.name,
+			type: providerType,
+			authType: 'token',
+			config:
+				providerType === 'gitlab'
+					? { schemaVersion: 1, baseUrl: 'https://example.com' }
+					: { schemaVersion: 1 },
+			auth: `encrypted-${options.name}`,
+		},
+		{},
+	);
+	const environment = await environmentRepository.insertEnvironment(
+		{
+			name: options.name,
+			scope: options.scope,
+			providerId: provider.id,
+			remote: { schemaVersion: 1, remoteUrl: `https://example.com/org/${options.name}.git` },
+			direction,
+			settings: options.settings ?? (direction === 'apply' ? APPLY_SETTINGS : PROMOTE_SETTINGS),
+		},
+		{},
+	);
 	return { environment, provider };
 }
 

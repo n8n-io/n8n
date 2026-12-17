@@ -7,6 +7,7 @@ import type {
 import { computed, shallowReactive, type Ref } from 'vue';
 import type { INodeUi } from '@/Interface';
 import type {
+	CanvasConnectionEndpoints,
 	BoundingBox,
 	CanvasConnection,
 	CanvasConnectionData,
@@ -298,7 +299,7 @@ export function createCanvasConnectionHandleString({
 /**
  * Creates a canvas connection ID from a connection
  */
-export function createCanvasConnectionId(connection: Connection) {
+export function createCanvasConnectionId(connection: CanvasConnectionEndpoints) {
 	return `[${connection.source}/${connection.sourceHandle}][${connection.target}/${connection.targetHandle}]`;
 }
 
@@ -310,7 +311,7 @@ export function createCanvasConnectionId(connection: Connection) {
  * as we only allow groups with single input/output connections.
  */
 export function resolveCanonicalConnection(
-	connection: Connection & { data?: CanvasConnectionData },
+	connection: CanvasConnectionEndpoints & { data?: CanvasConnectionData },
 ): Connection {
 	const canonical = connection.data?.canonicals?.[0];
 	const { source, target, sourceHandle, targetHandle } = canonical ?? connection;
@@ -318,8 +319,8 @@ export function resolveCanonicalConnection(
 	return {
 		source,
 		target,
-		sourceHandle,
-		targetHandle,
+		sourceHandle: sourceHandle ?? null,
+		targetHandle: targetHandle ?? null,
 	};
 }
 
@@ -329,7 +330,7 @@ export function resolveCanonicalConnection(
 export function mapCanvasConnectionToLegacyConnection(
 	sourceNode: INodeUi,
 	targetNode: INodeUi,
-	connection: Connection,
+	connection: CanvasConnectionEndpoints,
 ): [IConnection, IConnection] {
 	// Output
 	const sourceNodeName = sourceNode?.name ?? '';

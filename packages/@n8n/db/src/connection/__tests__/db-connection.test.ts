@@ -361,6 +361,20 @@ describe('DbConnection', () => {
 			expect(dbConnection.connectionState.migrated).toBe(true);
 		});
 
+		it('should enable stuck pool detection only after migrations finish', async () => {
+			dataSource.initialize.mockResolvedValue(dataSource);
+			await dbConnection.init();
+			migrationExecutor.executePendingMigrations.mockImplementation(async () => {
+				expect(monitor.enableStuckPoolDetection).not.toHaveBeenCalled();
+				return [];
+			});
+
+			await dbConnection.migrate();
+
+			expect(migrationExecutor.executePendingMigrations).toHaveBeenCalledOnce();
+			expect(monitor.enableStuckPoolDetection).toHaveBeenCalledOnce();
+		});
+
 		it('should not override statement_timeout when none is configured', async () => {
 			await dbConnection.migrate();
 

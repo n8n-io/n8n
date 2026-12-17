@@ -10,8 +10,10 @@ import { v7 as uuidv7 } from 'uuid';
 import { TrustedSourceEntity } from '@/modules/inbound-auth-core/database/entities/trusted-source.entity';
 import { createOwner, createServiceAccountWithProject } from '@test-integration/db/users';
 
+import { AccessToken } from '../database/entities/oauth-access-token.entity';
 import { OAuthClientCredential } from '../database/entities/oauth-client-credential.entity';
 import { OAuthClient } from '../database/entities/oauth-client.entity';
+import { OAuthClientCredentialRepository } from '../database/repositories/oauth-client-credential.repository';
 import { OAuthClientRepository } from '../database/repositories/oauth-client.repository';
 
 let clients: Repository<OAuthClient>;
@@ -171,6 +173,43 @@ describe('server side: the client that the OAuth server of n8n verifies', () => 
 	});
 });
 
+describe('the record of a login with a credential', () => {
+	const markUsed = async (overrides: Partial<OAuthClientCredential>) => {
+		const account = await createServiceAccountWithProject();
+		await clients.save(clientOf('client', account.id));
+		const credential = await credentials.save(credentialOf('client', overrides));
+		const used = await Container.get(OAuthClientCredentialRepository).markUsed(
+			credential.id,
+			new Date(),
+			{},
+		);
+		return {
+			used,
+			lastUsedAt: (await credentials.findOneByOrFail({ id: credential.id })).lastUsedAt,
+		};
+	};
+
+	test.each([
+		['has no expiry', { expiresAt: null }],
+		['expires in the future', { expiresAt: new Date(Date.now() + 60_000) }],
+	])('is written for a credential that %s', async (_, overrides) => {
+		const { used, lastUsedAt } = await markUsed(overrides);
+
+		expect(used).toBe(true);
+		expect(lastUsedAt).toBeInstanceOf(Date);
+	});
+
+	test.each([
+		['is revoked', { revokedAt: new Date() }],
+		['is expired', { expiresAt: new Date(Date.now() - 1000) }],
+	])('is refused for a credential that %s', async (_, overrides) => {
+		const { used, lastUsedAt } = await markUsed(overrides);
+
+		expect(used).toBe(false);
+		expect(lastUsedAt).toBeNull();
+	});
+});
+
 describe('client side: what n8n presents as a service account', () => {
 	test('a service account has one entry at each trusted source', async () => {
 		const account = await createServiceAccountWithProject();
@@ -218,7 +257,15 @@ test('nothing of the account is left on either side when the service account is 
 	const account = await createServiceAccountWithProject();
 	const source = await createTrustedSource('system');
 	await clients.save(clientOf('owned', account.id));
-	await credentials.save(credentialOf('owned'));
+	const credential = await credentials.save(credentialOf('owned'));
+	const accessTokens = Container.get(DataSource).getRepository(AccessToken);
+	await accessTokens.insert({
+		token: 'a-token',
+		clientId: 'owned',
+		userId: account.id,
+		resource: 'https://n8n.example.com/api',
+		credentialId: credential.id,
+	});
 	await clientCredentials.insert({
 		serviceAccountId: account.id,
 		trustedSourceId: source,
@@ -231,5 +278,6 @@ test('nothing of the account is left on either side when the service account is 
 
 	expect(await clients.countBy({ serviceAccountId: account.id })).toBe(0);
 	expect(await credentials.count()).toBe(0);
+	expect(await accessTokens.count()).toBe(0);
 	expect(await clientCredentials.count()).toBe(0);
 });

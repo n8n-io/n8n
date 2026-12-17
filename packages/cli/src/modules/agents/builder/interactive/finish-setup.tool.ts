@@ -130,14 +130,16 @@ type PhaseDescriptor = z.infer<typeof phaseDescriptorSchema>;
 
 const collectedSchema = z.object({
 	answers: z.array(questionAnswerSchema).optional(),
-	credentials: z.record(credentialOutcomeSchema).optional(),
-	channels: z.record(channelOutcomeSchema).optional(),
+	credentials: z.record(z.string(), credentialOutcomeSchema).optional(),
+	channels: z.record(z.string(), channelOutcomeSchema).optional(),
 });
 type Collected = z.infer<typeof collectedSchema>;
 
 /** Older checkpoints recorded approved channel setup as `connected`. */
 const checkpointCollectedSchema = collectedSchema.extend({
-	channels: z.record(z.union([channelOutcomeSchema, z.literal('connected')])).optional(),
+	channels: z
+		.record(z.string(), z.union([channelOutcomeSchema, z.literal('connected')]))
+		.optional(),
 });
 type CheckpointCollected = z.infer<typeof checkpointCollectedSchema>;
 
@@ -173,7 +175,7 @@ type FinishSetupSuspendPayload = z.infer<typeof finishSetupSuspendSchema>;
 const finishSetupResumeSchema = z.object({
 	approved: z.boolean().optional(),
 	answers: z.array(questionAnswerSchema).optional(),
-	credentials: z.record(z.string()).optional(),
+	credentials: z.record(z.string(), z.string()).optional(),
 	skipped: z.boolean().optional(),
 });
 type FinishSetupResumeData = z.infer<typeof finishSetupResumeSchema>;

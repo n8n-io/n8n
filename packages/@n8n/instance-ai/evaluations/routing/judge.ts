@@ -7,7 +7,7 @@
 // trace. It never sees the user's message, so it grades what the Assistant did.
 // ---------------------------------------------------------------------------
 
-import { z } from 'zod';
+import { z } from 'zod/v3';
 
 import { createEvalAgent } from '../../src/utils/eval-agents';
 import type { DiscoveryStreamStatus } from '../discovery/types';

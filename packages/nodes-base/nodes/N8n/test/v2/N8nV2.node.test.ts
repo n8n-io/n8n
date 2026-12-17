@@ -20,7 +20,7 @@ describe('N8nV2', () => {
 	it('should define each load options method that a field uses', () => {
 		const missing = fields
 			.map(({ typeOptions }) => typeOptions?.loadOptionsMethod)
-			.filter((name) => name !== undefined && !(name in methods.loadOptions));
+			.filter((name) => name !== undefined && !Object.hasOwn(methods.loadOptions, name));
 
 		expect(missing).toEqual([]);
 	});
@@ -29,7 +29,7 @@ describe('N8nV2', () => {
 		const missing = fields
 			.flatMap(({ modes }) => modes ?? [])
 			.map(({ typeOptions }) => typeOptions?.searchListMethod)
-			.filter((name) => name !== undefined && !(name in methods.listSearch));
+			.filter((name) => name !== undefined && !Object.hasOwn(methods.listSearch, name));
 
 		expect(missing).toEqual([]);
 	});

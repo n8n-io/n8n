@@ -108,7 +108,12 @@ async function seed(waits: Partial<Record<'wait-a' | 'wait-b', WaitDeclaration>>
 	for (const nodeId of nodeIds) {
 		const { id } = created.find((step) => step.nodeId === nodeId)!;
 		await stepStore.claimStep(id);
-		await stepStore.suspendStep(id, 1, waits[nodeId]!);
+		const wait = waits[nodeId]!;
+		if ('round' in wait) {
+			await stepStore.recordRound(id, 1, { actions: [], payload: {} });
+		} else {
+			await stepStore.suspendStep(id, 1, wait);
+		}
 		stepIds[nodeId] = id;
 	}
 	return { executionId, stepIds, token: mintResumeToken(resumeSecret, executionId), stepStore };
@@ -367,6 +372,23 @@ describe('POST /api/step-executions/:id/resolve (integration)', () => {
 		await resolve(stepIds['wait-a'], { token: mint(stepIds['wait-a']), outputs }).expect(409, {
 			error: 'not_waiting',
 		});
+	});
+
+	it.each([
+		[
+			'an execution-bound token',
+			(executionId: string) => mintResumeToken(resumeSecret, executionId),
+		],
+		['a step-bound token', (_: string, stepId: string) => stepTokens[0][1](stepId)],
+	])('refuses %s at a round wait with 409 and leaves the step waiting', async (_, mint) => {
+		const { executionId, stepIds, stepStore } = await seed({ 'wait-a': { round: 0 } });
+		const stepId = stepIds['wait-a'];
+
+		await resolve(stepId, { token: mint(executionId, stepId), outputs }).expect(409, {
+			error: 'not_waiting',
+		});
+
+		expect((await stepStore.loadStep(stepId)).status).toBe('waiting');
 	});
 
 	it('refuses an execution-bound token at a step-bound wait with 409', async () => {

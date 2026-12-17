@@ -1,6 +1,6 @@
 import { isAbortError, raceWithAbort, throwIfAborted } from '@n8n/agents';
 import { getWorkspaceRoot } from '@n8n/agents/sandbox';
-import { z } from 'zod';
+import { z } from 'zod/v3';
 
 import { isTypeScriptWorkflowSource } from './workflow-source-compiler';
 import type { InstanceAiContext } from '../../types';

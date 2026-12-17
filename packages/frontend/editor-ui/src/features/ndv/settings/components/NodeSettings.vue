@@ -51,7 +51,6 @@ import { useNodeHelpers } from '@/app/composables/useNodeHelpers';
 import {
 	RestrictedNodePanel,
 	RestrictedSubWorkflowCallout,
-	useNodeTypeRestriction,
 } from '@n8n/frontend-module-type-availability-policies';
 import { useNodeSettingsParameters } from '@/features/ndv/settings/composables/useNodeSettingsParameters';
 import { useNodeVersionPickerFlag } from '@/features/ndv/settings/composables/useNodeVersionPickerFlag';
@@ -59,14 +58,19 @@ import {
 	getNewParameterPaths,
 	isNewParameterPath,
 	getNodeVersionChoices,
+	getUnusedDroppedCredentials,
+	getVisibleSetAside,
 } from '@/features/ndv/settings/nodeVersionPicker.utils';
 import { mapLegacyConnectionToCanvasConnection } from '@/features/workflows/canvas/canvas.utils';
 import { useTelemetry } from '@n8n/composables/useTelemetry';
+import { TELEMETRY_EVENT } from '@n8n/telemetry';
+import { mapCurlParametersForNode } from '@/app/utils/curlImport.utils';
 import { importCurlEventBus } from '@/app/event-bus';
 import { ndvEventBus } from '@/features/ndv/shared/ndv.eventBus';
 import NodeStorageLimitCallout from '@/features/core/dataTable/components/NodeStorageLimitCallout.vue';
 import { usePolicyViolationLabels } from '@/app/composables/usePolicyViolationLabels';
-import { RenameNodeCommand } from '@/app/models/history';
+import { usePastRunNodeTypeRestriction } from '@/app/composables/usePastRunRestrictions';
+import { ChangeNodeVersionCommand, RenameNodeCommand, snapshotNode } from '@/app/models/history';
 import { useCredentialsStore } from '@/features/credentials/credentials.store';
 import { useHistoryStore } from '@/app/stores/history.store';
 import { injectNDVStore } from '@/features/ndv/shared/ndv.store';
@@ -232,7 +236,8 @@ const { labelOf } = usePolicyViolationLabels();
 const canCheckSubWorkflowPolicy = computed(
 	() => !props.readOnly && workflowDocumentStore.value.scopes.includes('workflow:update'),
 );
-const { isRestricted, restriction } = useNodeTypeRestriction(() => node.value?.type);
+const { isRestrictedByPolicy, isRestricted, restrictionHint, restriction } =
+	usePastRunNodeTypeRestriction(() => node.value?.type);
 
 const nodeType = computed(() =>
 	node.value ? nodeTypesStore.getNodeType(node.value.type, node.value.typeVersion) : null,
@@ -282,12 +287,24 @@ const showVersionPicker = computed(
 
 const isSavingVersion = ref(false);
 const isVersionPickerDisabled = computed(
-	() => isReadOnly.value || isRestricted.value || isSavingVersion.value,
+	() => isReadOnly.value || isRestrictedByPolicy.value || isSavingVersion.value,
 );
 
-const versionChange = computed(() =>
-	node.value ? ndvStore.value.nodeVersionChanges[node.value.id] : undefined,
-);
+// The change outlives the panel, so it is shown only while the node is on the version it describes.
+const versionChange = computed(() => {
+	const change = node.value ? ndvStore.value.nodeVersionChanges[node.value.id] : undefined;
+	return change?.toVersion === node.value?.typeVersion ? change : undefined;
+});
+
+// Only the newest history entry can go back alone: a newer entry can depend on the update.
+const undoableVersionChange = computed(() => {
+	const command = historyStore.undoStack.at(-1);
+	return command instanceof ChangeNodeVersionCommand &&
+		command.nodeId === node.value?.id &&
+		command.toVersion === node.value.typeVersion
+		? command
+		: undefined;
+});
 
 const newParameterPaths = computed(() => {
 	if (!isVersionPickerEnabled.value || !versionChange.value || !node.value || !nodeType.value) {
@@ -450,7 +467,7 @@ const hasOutputConnection = computed(() => {
 
 const valueChanged = (parameterData: IUpdateInformation) => {
 	// The event bus and the curl import write here too, so hidden inputs alone do not lock the node.
-	if (isRestricted.value || isDeprecated.value) {
+	if (isRestrictedByPolicy.value || isDeprecated.value) {
 		return;
 	}
 
@@ -608,10 +625,12 @@ const valueChanged = (parameterData: IUpdateInformation) => {
 
 const setHttpNodeParameters = (parameters: CurlToJSONResponse) => {
 	try {
+		const nextParameters = mapCurlParametersForNode(parameters, node.value);
+
 		valueChanged({
 			node: node.value?.name,
 			name: 'parameters',
-			value: parameters as unknown as INodeParameters,
+			value: nextParameters as unknown as INodeParameters,
 		});
 	} catch (error) {
 		console.error('Failed to apply cURL parameters to node:', error);
@@ -763,6 +782,9 @@ const setNodeVersion = (targetVersion: number): boolean => {
 	);
 
 	const fromVersion = currentNode.typeVersion;
+	// The store writes into the node object, so copy it before the write.
+	const before = snapshotNode(currentNode);
+	const connectionsBefore = canvasOperations.getNodeConnectionsById(currentNode.name);
 	const workflow = { expression: workflowDocumentStore.value.getExpressionHandler() };
 	// The write changes the node in place, so read the outputs of the current version first.
 	const previousOutputs = NodeHelpers.getNodeOutputs(workflow, currentNode, currentType);
@@ -806,14 +828,27 @@ const setNodeVersion = (targetVersion: number): boolean => {
 		);
 		removedConnections.push(connection);
 	}
+	historyStore.pushCommandToUndo(
+		new ChangeNodeVersionCommand(
+			currentNode.id,
+			before,
+			updatedNode,
+			connectionsBefore,
+			canvasOperations.getNodeConnectionsById(currentNode.name),
+			Date.now(),
+		),
+	);
 
-	ndvStore.value.setNodeVersionChange(currentNode.id, {
-		setAside,
-		changedDefaults,
-		removedConnections,
-		droppedCredentials,
-		fromVersion,
-	});
+	if (ndvStore.value.activeNodeName === currentNode.name) {
+		ndvStore.value.setNodeVersionChange(currentNode.id, {
+			setAside,
+			changedDefaults,
+			removedConnections,
+			droppedCredentials,
+			fromVersion,
+			toVersion: currentNode.typeVersion,
+		});
+	}
 
 	// The node object keeps its identity, so the node watcher does not run.
 	setNodeValues();
@@ -822,6 +857,20 @@ const setNodeVersion = (targetVersion: number): boolean => {
 	nodeHelpers.updateNodeCredentialIssuesByName(currentNode.name);
 	nodeHelpers.updateNodeInputIssuesByName(currentNode.name);
 	openPanel.value = 'params';
+
+	telemetry.track(TELEMETRY_EVENT.WORKFLOW.USER_CHANGED_NODE_VERSION, {
+		workflow_id: workflowDocumentStore.value.workflowId,
+		push_ref: props.pushRef,
+		node_id: currentNode.id,
+		node_type: currentNode.type,
+		from_version: fromVersion,
+		to_version: targetVersion,
+		set_aside_count: getVisibleSetAside(setAside).length,
+		changed_default_count: changedDefaults.length,
+		removed_connection_count: removedConnections.length,
+		credential_dropped:
+			getUnusedDroppedCredentials(updatedNode, targetType, droppedCredentials).length > 0,
+	});
 	return true;
 };
 
@@ -840,6 +889,34 @@ const applyNodeVersion = async (targetVersion: number) => {
 	} finally {
 		isSavingVersion.value = false;
 	}
+};
+
+const undoNodeVersion = async () => {
+	const command = undoableVersionChange.value;
+	const currentNode = node.value;
+	// `readOnly` covers a click that races the prop.
+	if (!command || !currentNode || props.readOnly || isSavingVersion.value) return;
+	// The revert takes a new snapshot of the node, so read the version first.
+	const toVersion = command.toVersion;
+
+	historyStore.popUndoableToUndo();
+	// The banner hides itself once the node is off the version it describes, and comes back on Redo.
+	// Redo brings the update back, as it does after Ctrl+Z.
+	if (!(await historyStore.revertCommand(command, 'undo'))) return;
+	telemetry.track('User hit undo', { commands_length: 1, commands: [command.name] });
+	// The store writes into the node object, so `typeVersion` is the restored version here.
+	telemetry.track(TELEMETRY_EVENT.WORKFLOW.USER_UNDID_NODE_VERSION_CHANGE, {
+		workflow_id: workflowDocumentStore.value.workflowId,
+		push_ref: props.pushRef,
+		node_id: currentNode.id,
+		node_type: currentNode.type,
+		from_version: currentNode.typeVersion,
+		to_version: toVersion,
+	});
+
+	// The node object keeps its identity, so the node watcher does not run.
+	setNodeValues();
+	hiddenIssuesInputs.value = [];
 };
 
 const onStopExecution = () => {
@@ -999,6 +1076,14 @@ function handleSelectAction(params: INodeParameters) {
 			>
 				{{ deprecatedNotice }}
 			</N8nCallout>
+			<N8nCallout
+				v-if="restrictionHint"
+				theme="info"
+				class="mt-xs"
+				data-test-id="node-restriction-hint-notice"
+			>
+				{{ i18n.baseText('nodeSettings.restrictionHint') }}
+			</N8nCallout>
 			<N8nNotice
 				v-if="hasForeignCredential && !isHomeProjectTeam"
 				:content="
@@ -1040,12 +1125,16 @@ function handleSelectAction(params: INodeParameters) {
 					:node-type="nodeType"
 					:key="`${versionChange.fromVersion}-${node.typeVersion}`"
 					:change="versionChange"
+					:can-undo="!readOnly && !isSavingVersion && !!undoableVersionChange"
 					:class="$style.versionChangeBanner"
+					@undo="undoNodeVersion"
 				/>
 				<NodeWebhooks :node="node" :node-type-description="nodeType" />
 
+				<!-- A version change remounts the list: some inputs keep their own copy of the value. -->
 				<ParameterInputList
 					v-if="nodeValuesInitialized"
+					:key="isVersionPickerEnabled ? node?.typeVersion : undefined"
 					:parameters="parametersByTab.params"
 					:hide-delete="true"
 					:node-values="nodeValues"

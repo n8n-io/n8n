@@ -30,9 +30,14 @@ async function main(directory, sourceRoot = resolve(import.meta.dirname, '../../
 	const { computeWorkspaceContentHash } = instanceAiRequire(
 		'./dist/workspace/compute-workspace-content-hash',
 	);
-	const { BUILD_MJS, PACKAGE_JSON } = instanceAiRequire('./dist/workspace/sandbox-setup');
+	const { BUILD_MJS, buildSnapshotPackageJson } = instanceAiRequire(
+		'./dist/workspace/sandbox-setup',
+	);
 	const { TSCONFIG_JSON, WORKFLOW_DIAGNOSTICS_FILENAME, loadWorkflowDiagnosticsWorker } =
 		instanceAiRequire('./dist/workspace/sandbox-typescript');
+	const { loadWorkspaceSdkBundle, WORKSPACE_SDK_BUNDLE_MANIFEST_PATH } = instanceAiRequire(
+		'./dist/workspace/workspace-sdk-bundle',
+	);
 
 	const { version: n8nVersion } = JSON.parse(
 		await readFile(
@@ -44,18 +49,22 @@ async function main(directory, sourceRoot = resolve(import.meta.dirname, '../../
 		root: PORTABLE_WORKSPACE_ROOT,
 		logger: console,
 	});
+	const sdkBundle = await loadWorkspaceSdkBundle(console);
+	const packageJson = buildSnapshotPackageJson(sdkBundle.packages);
 
 	const workspaceFiles = new Map([
-		['package.json', PACKAGE_JSON],
+		['package.json', packageJson],
 		['tsconfig.json', TSCONFIG_JSON],
 		['build.mjs', BUILD_MJS],
 		[WORKFLOW_DIAGNOSTICS_FILENAME, await loadWorkflowDiagnosticsWorker()],
+		[WORKSPACE_SDK_BUNDLE_MANIFEST_PATH, sdkBundle.manifestJson],
 	]);
 	const stagedFiles = [
 		...Array.from(files, ([path, content]) => [
 			posix.relative(PORTABLE_WORKSPACE_ROOT, path),
 			content,
 		]),
+		...Array.from(sdkBundle.files).filter(([path]) => path !== WORKSPACE_SDK_BUNDLE_MANIFEST_PATH),
 		...workspaceFiles,
 		[
 			'.assistant-bundle-manifest.json',
@@ -63,7 +72,7 @@ async function main(directory, sourceRoot = resolve(import.meta.dirname, '../../
 				schemaVersion: 1,
 				n8nVersion,
 				workspaceFilesHash: computeWorkspaceContentHash(workspaceFiles),
-				packageJsonSha256: createHash('sha256').update(PACKAGE_JSON).digest('hex'),
+				packageJsonSha256: createHash('sha256').update(packageJson).digest('hex'),
 				knowledgeBaseHash: contentHash,
 			})}\n`,
 		],

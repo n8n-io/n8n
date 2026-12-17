@@ -54,6 +54,10 @@ export const scopeInformation: Partial<Record<Scope, ScopeInformation>> = {
 		displayName: 'Connect to MCP server',
 		description: 'Connect an AI client to custom MCP servers of a project.',
 	},
+	'mcpServer:publish': {
+		displayName: 'Publish MCP server',
+		description: 'Publish the draft of custom MCP servers as a new version.',
+	},
 	'mcpServer:manage': {
 		displayName: 'Manage MCP servers',
 		description: 'Enable or disable custom MCP servers for the instance.',
@@ -259,7 +263,7 @@ export const scopeInformation: Partial<Record<Scope, ScopeInformation>> = {
 	'promotions:readEnvironments': {
 		displayName: 'Read promotion environments',
 		description:
-			'Allows listing and reading promotion environments, the projects linked to each environment, and the Apply package projects that are missing on this instance.',
+			'Allows listing and reading promotion environments, the projects linked to each environment, the Apply package projects that are missing on this instance, and the project in the repository of a project Apply environment.',
 	},
 	'promotions:promote': {
 		displayName: 'Promote',
