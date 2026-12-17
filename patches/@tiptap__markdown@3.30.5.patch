@@ -1,0 +1,248 @@
+diff --git a/dist/index.cjs b/dist/index.cjs
+index a0a309ad97923b89310e2d898653f61789d4ce00..e3db485099e40a6d15e1b1182579f4f663bfa218 100644
+--- a/dist/index.cjs
++++ b/dist/index.cjs
+@@ -348,6 +348,7 @@ var MarkdownManager = class {
+ 		this.schemaParseDomTagsCache = null;
+ 		this.inlineNodeTypesCache = null;
+ 		this.lastParseResult = null;
++		this.customEncodeText = options === null || options === void 0 ? void 0 : options.encodeText;
+ 		this.markedInstance = (_options$marked = options === null || options === void 0 ? void 0 : options.marked) !== null && _options$marked !== void 0 ? _options$marked : marked.marked;
+ 		this.indentStyle = (_options$indentation$ = options === null || options === void 0 || (_options$indentation = options.indentation) === null || _options$indentation === void 0 ? void 0 : _options$indentation.style) !== null && _options$indentation$ !== void 0 ? _options$indentation$ : "space";
+ 		this.indentSize = (_options$indentation$2 = options === null || options === void 0 || (_options$indentation2 = options.indentation) === null || _options$indentation2 === void 0 ? void 0 : _options$indentation2.size) !== null && _options$indentation$2 !== void 0 ? _options$indentation$2 : 2;
+@@ -1022,9 +1023,18 @@ var MarkdownManager = class {
+ 	* Also backslash-escape markdown-significant characters in non-code text to
+ 	* prevent them from being misinterpreted as formatting delimiters.
+ 	*/
+-	encodeTextForMarkdown(text, node, parentNode) {
++	encodeTextForMarkdown(text, node, parentNode, siblings, index = 0) {
+ 		if ((parentNode === null || parentNode === void 0 ? void 0 : parentNode.type) != null && this.codeTypes.has(parentNode.type) || (node.marks || []).some((m) => this.codeTypes.has(typeof m === "string" ? m : m.type))) return text;
+-		return this.escapeMarkdownSyntax((0, _tiptap_core.encodeHtmlEntities)(text));
++		const defaultEncode = (value) => this.escapeMarkdownSyntax((0, _tiptap_core.encodeHtmlEntities)(value));
++		if (this.customEncodeText) return this.customEncodeText(text, {
++			node,
++			parentNode,
++			siblings,
++			index,
++			manager: this,
++			defaultEncode
++		});
++		return defaultEncode(text);
+ 	}
+ 	/**
+ 	* Backslash-escape characters that have special meaning in markdown inline
+@@ -1040,7 +1050,7 @@ var MarkdownManager = class {
+ 	}
+ 	renderNodeToMarkdown(node, parentNode, index = 0, level = 0, meta = {}) {
+ 		var _handler$renderMarkdo;
+-		if (node.type === "text") return this.encodeTextForMarkdown(node.text || "", node, parentNode);
++		if (node.type === "text") return this.encodeTextForMarkdown(node.text || "", node, parentNode, void 0, index);
+ 		if (!node.type) return "";
+ 		const handler = this.getHandlerForToken(node.type);
+ 		if (!handler) return "";
+@@ -1096,7 +1106,7 @@ var MarkdownManager = class {
+ 			const nextNode = i < nodes.length - 1 ? nodes[i + 1] : null;
+ 			if (!node.type) return;
+ 			if (node.type === "text") {
+-				let textContent = this.encodeTextForMarkdown(node.text || "", node, parentNode);
++				let textContent = this.encodeTextForMarkdown(node.text || "", node, parentNode, nodes, i);
+ 				const currentMarks = new Map((node.marks || []).map((mark) => [mark.type, mark]));
+ 				const marksToOpen = this.getMarksToOpenForSerialization(activeMarks, currentMarks, nextNode);
+ 				const marksToClose = findMarksToClose(currentMarks, nextNode);
+@@ -1337,7 +1347,8 @@ const Markdown = _tiptap_core.Extension.create({
+ 				size: 2
+ 			},
+ 			marked: void 0,
+-			markedOptions: {}
++			markedOptions: {},
++			encodeText: void 0
+ 		};
+ 	},
+ 	addCommands() {
+@@ -1367,6 +1378,7 @@ const Markdown = _tiptap_core.Extension.create({
+ 			indentation: this.options.indentation,
+ 			marked: this.options.marked,
+ 			markedOptions: this.options.markedOptions,
++			encodeText: this.options.encodeText,
+ 			extensions: []
+ 		}) };
+ 	},
+@@ -1380,6 +1392,7 @@ const Markdown = _tiptap_core.Extension.create({
+ 			indentation: this.options.indentation,
+ 			marked: this.options.marked,
+ 			markedOptions: this.options.markedOptions,
++			encodeText: this.options.encodeText,
+ 			extensions: this.editor.extensionManager.baseExtensions
+ 		});
+ 		this.editor.markdown = this.storage.manager;
+diff --git a/dist/index.d.cts b/dist/index.d.cts
+index 61c4250ca68349a8c24c495da6ebd96b22b2b5ad..87e53c1f01500d3f2fd5d949955ba06d5d58f027 100644
+--- a/dist/index.d.cts
++++ b/dist/index.d.cts
+@@ -2,6 +2,15 @@ import { AnyExtension, Content, Extension, JSONContent, MarkdownToken } from "@t
+ import { marked } from "marked";
+ import { Fragment, Node } from "@tiptap/pm/model";
+ //#region src/MarkdownManager.d.ts
++type MarkdownTextEncoderContext = {
++  node: JSONContent;
++  parentNode?: JSONContent;
++  siblings?: JSONContent[];
++  index: number;
++  manager: MarkdownManager;
++  defaultEncode: (text: string) => string;
++};
++type MarkdownTextEncoder = (text: string, context: MarkdownTextEncoderContext) => string;
+ declare class MarkdownManager {
+   private markedInstance;
+   private activeParseLexer;
+@@ -38,6 +47,7 @@ declare class MarkdownManager {
+   constructor(options?: {
+     marked?: typeof marked;
+     markedOptions?: Parameters<typeof marked.setOptions>[0];
++    encodeText?: MarkdownTextEncoder;
+     indentation?: {
+       style?: 'space' | 'tab';
+       size?: number;
+@@ -347,6 +357,10 @@ type MarkdownExtensionOptions = {
+    * See the [marked documentation](https://marked.js.org/using_advanced#options) for available options.
+    */
+   markedOptions?: Parameters<typeof marked.setOptions>[0];
++  /**
++   * Optional encoder for non-code text nodes during Markdown serialization.
++   */
++  encodeText?: MarkdownTextEncoder;
+ };
+ type MarkdownExtensionStorage = {
+   manager: MarkdownManager;
+@@ -425,5 +439,5 @@ declare function isTaskItem(item: MarkdownToken): {
+  */
+ declare function assumeContentType(content: (Content | Fragment | Node) | string, contentType: ContentType): ContentType;
+ //#endregion
+-export { Markdown, MarkdownExtensionOptions, MarkdownExtensionStorage, MarkdownManager, assumeContentType, closeMarksBeforeNode, extractAbsorbedBlankLines, findMarksToClose, findMarksToCloseAtEnd, findMarksToOpen, isTaskItem, reopenMarksAfterNode, wrapInMarkdownBlock };
++export { Markdown, MarkdownExtensionOptions, MarkdownExtensionStorage, MarkdownManager, MarkdownTextEncoder, MarkdownTextEncoderContext, assumeContentType, closeMarksBeforeNode, extractAbsorbedBlankLines, findMarksToClose, findMarksToCloseAtEnd, findMarksToOpen, isTaskItem, reopenMarksAfterNode, wrapInMarkdownBlock };
+ //# sourceMappingURL=index.d.cts.map
+\ No newline at end of file
+diff --git a/dist/index.d.ts b/dist/index.d.ts
+index dea0548470ecd3dd55acf749c4eceb314eb59e2f..3a8ffaa2d9a0f8f41425e4af5026a7c27d2543d7 100644
+--- a/dist/index.d.ts
++++ b/dist/index.d.ts
+@@ -2,6 +2,15 @@ import { AnyExtension, Content, Extension, JSONContent, MarkdownToken } from "@t
+ import { marked } from "marked";
+ import { Fragment, Node } from "@tiptap/pm/model";
+ //#region src/MarkdownManager.d.ts
++type MarkdownTextEncoderContext = {
++  node: JSONContent;
++  parentNode?: JSONContent;
++  siblings?: JSONContent[];
++  index: number;
++  manager: MarkdownManager;
++  defaultEncode: (text: string) => string;
++};
++type MarkdownTextEncoder = (text: string, context: MarkdownTextEncoderContext) => string;
+ declare class MarkdownManager {
+   private markedInstance;
+   private activeParseLexer;
+@@ -38,6 +47,7 @@ declare class MarkdownManager {
+   constructor(options?: {
+     marked?: typeof marked;
+     markedOptions?: Parameters<typeof marked.setOptions>[0];
++    encodeText?: MarkdownTextEncoder;
+     indentation?: {
+       style?: 'space' | 'tab';
+       size?: number;
+@@ -347,6 +357,10 @@ type MarkdownExtensionOptions = {
+    * See the [marked documentation](https://marked.js.org/using_advanced#options) for available options.
+    */
+   markedOptions?: Parameters<typeof marked.setOptions>[0];
++  /**
++   * Optional encoder for non-code text nodes during Markdown serialization.
++   */
++  encodeText?: MarkdownTextEncoder;
+ };
+ type MarkdownExtensionStorage = {
+   manager: MarkdownManager;
+@@ -425,5 +439,5 @@ declare function isTaskItem(item: MarkdownToken): {
+  */
+ declare function assumeContentType(content: (Content | Fragment | Node) | string, contentType: ContentType): ContentType;
+ //#endregion
+-export { Markdown, MarkdownExtensionOptions, MarkdownExtensionStorage, MarkdownManager, assumeContentType, closeMarksBeforeNode, extractAbsorbedBlankLines, findMarksToClose, findMarksToCloseAtEnd, findMarksToOpen, isTaskItem, reopenMarksAfterNode, wrapInMarkdownBlock };
++export { Markdown, MarkdownExtensionOptions, MarkdownExtensionStorage, MarkdownManager, MarkdownTextEncoder, MarkdownTextEncoderContext, assumeContentType, closeMarksBeforeNode, extractAbsorbedBlankLines, findMarksToClose, findMarksToCloseAtEnd, findMarksToOpen, isTaskItem, reopenMarksAfterNode, wrapInMarkdownBlock };
+ //# sourceMappingURL=index.d.ts.map
+\ No newline at end of file
+diff --git a/dist/index.js b/dist/index.js
+index 63cde7682c0e24f01f6405606707322526d60448..d66ae613dbd427ec31d722d73d9e144e80355a23 100644
+--- a/dist/index.js
++++ b/dist/index.js
+@@ -347,6 +347,7 @@ var MarkdownManager = class {
+ 		this.schemaParseDomTagsCache = null;
+ 		this.inlineNodeTypesCache = null;
+ 		this.lastParseResult = null;
++		this.customEncodeText = options === null || options === void 0 ? void 0 : options.encodeText;
+ 		this.markedInstance = (_options$marked = options === null || options === void 0 ? void 0 : options.marked) !== null && _options$marked !== void 0 ? _options$marked : marked;
+ 		this.indentStyle = (_options$indentation$ = options === null || options === void 0 || (_options$indentation = options.indentation) === null || _options$indentation === void 0 ? void 0 : _options$indentation.style) !== null && _options$indentation$ !== void 0 ? _options$indentation$ : "space";
+ 		this.indentSize = (_options$indentation$2 = options === null || options === void 0 || (_options$indentation2 = options.indentation) === null || _options$indentation2 === void 0 ? void 0 : _options$indentation2.size) !== null && _options$indentation$2 !== void 0 ? _options$indentation$2 : 2;
+@@ -1021,9 +1022,18 @@ var MarkdownManager = class {
+ 	* Also backslash-escape markdown-significant characters in non-code text to
+ 	* prevent them from being misinterpreted as formatting delimiters.
+ 	*/
+-	encodeTextForMarkdown(text, node, parentNode) {
++	encodeTextForMarkdown(text, node, parentNode, siblings, index = 0) {
+ 		if ((parentNode === null || parentNode === void 0 ? void 0 : parentNode.type) != null && this.codeTypes.has(parentNode.type) || (node.marks || []).some((m) => this.codeTypes.has(typeof m === "string" ? m : m.type))) return text;
+-		return this.escapeMarkdownSyntax(encodeHtmlEntities(text));
++		const defaultEncode = (value) => this.escapeMarkdownSyntax(encodeHtmlEntities(value));
++		if (this.customEncodeText) return this.customEncodeText(text, {
++			node,
++			parentNode,
++			siblings,
++			index,
++			manager: this,
++			defaultEncode
++		});
++		return defaultEncode(text);
+ 	}
+ 	/**
+ 	* Backslash-escape characters that have special meaning in markdown inline
+@@ -1039,7 +1049,7 @@ var MarkdownManager = class {
+ 	}
+ 	renderNodeToMarkdown(node, parentNode, index = 0, level = 0, meta = {}) {
+ 		var _handler$renderMarkdo;
+-		if (node.type === "text") return this.encodeTextForMarkdown(node.text || "", node, parentNode);
++		if (node.type === "text") return this.encodeTextForMarkdown(node.text || "", node, parentNode, void 0, index);
+ 		if (!node.type) return "";
+ 		const handler = this.getHandlerForToken(node.type);
+ 		if (!handler) return "";
+@@ -1095,7 +1105,7 @@ var MarkdownManager = class {
+ 			const nextNode = i < nodes.length - 1 ? nodes[i + 1] : null;
+ 			if (!node.type) return;
+ 			if (node.type === "text") {
+-				let textContent = this.encodeTextForMarkdown(node.text || "", node, parentNode);
++				let textContent = this.encodeTextForMarkdown(node.text || "", node, parentNode, nodes, i);
+ 				const currentMarks = new Map((node.marks || []).map((mark) => [mark.type, mark]));
+ 				const marksToOpen = this.getMarksToOpenForSerialization(activeMarks, currentMarks, nextNode);
+ 				const marksToClose = findMarksToClose(currentMarks, nextNode);
+@@ -1336,7 +1346,8 @@ const Markdown = Extension.create({
+ 				size: 2
+ 			},
+ 			marked: void 0,
+-			markedOptions: {}
++			markedOptions: {},
++			encodeText: void 0
+ 		};
+ 	},
+ 	addCommands() {
+@@ -1366,6 +1377,7 @@ const Markdown = Extension.create({
+ 			indentation: this.options.indentation,
+ 			marked: this.options.marked,
+ 			markedOptions: this.options.markedOptions,
++			encodeText: this.options.encodeText,
+ 			extensions: []
+ 		}) };
+ 	},
+@@ -1379,6 +1391,7 @@ const Markdown = Extension.create({
+ 			indentation: this.options.indentation,
+ 			marked: this.options.marked,
+ 			markedOptions: this.options.markedOptions,
++			encodeText: this.options.encodeText,
+ 			extensions: this.editor.extensionManager.baseExtensions
+ 		});
+ 		this.editor.markdown = this.storage.manager;
