@@ -10,6 +10,10 @@ const fetchWorkflow = vi.fn();
 const resetWorkflow = vi.fn();
 const createWorkflow = vi.fn();
 
+/** What the API client throws for a response that is not a success. */
+const responseError = (httpStatusCode: number) =>
+	Object.assign(new Error(`Status ${httpStatusCode}`), { httpStatusCode });
+
 const open = (userId = 'user-1') =>
 	openDraft({ userId, fetchWorkflow, resetWorkflow, createWorkflow });
 
@@ -68,7 +72,7 @@ describe('draftWorkflow', () => {
 		});
 
 		it('makes a new draft when the old one is gone', async () => {
-			fetchWorkflow.mockRejectedValue(new Error('Not found'));
+			fetchWorkflow.mockRejectedValue(responseError(404));
 
 			const draft = await open();
 
@@ -76,11 +80,40 @@ describe('draftWorkflow', () => {
 			expect(readDraftId('user-1')).toBe('wf-new');
 		});
 
-		it('makes a new draft when the old one cannot be reset', async () => {
-			fetchWorkflow.mockResolvedValue(readyDraft);
-			resetWorkflow.mockRejectedValue(new Error('Conflict'));
+		it('makes a new draft when the user cannot open the old one', async () => {
+			fetchWorkflow.mockRejectedValue(responseError(403));
 
 			expect((await open()).id).toBe('wf-new');
+		});
+
+		it.each([500, 503, undefined])(
+			'makes no other draft when the old one fails to load with %s',
+			async (status) => {
+				fetchWorkflow.mockRejectedValue(
+					status === undefined ? new Error('Network error') : responseError(status),
+				);
+
+				await expect(open()).rejects.toThrow();
+
+				expect(createWorkflow).not.toHaveBeenCalled();
+				expect(readDraftId('user-1')).toBe('wf-old');
+			},
+		);
+
+		it('makes a new draft when the old one cannot be reset', async () => {
+			fetchWorkflow.mockResolvedValue(readyDraft);
+			resetWorkflow.mockRejectedValue(responseError(409));
+
+			expect((await open()).id).toBe('wf-new');
+		});
+
+		it('makes no other draft when the reset fails with a server error', async () => {
+			fetchWorkflow.mockResolvedValue(readyDraft);
+			resetWorkflow.mockRejectedValue(responseError(500));
+
+			await expect(open()).rejects.toThrow();
+
+			expect(createWorkflow).not.toHaveBeenCalled();
 		});
 	});
 

@@ -35,6 +35,9 @@ export const useForceFirstWorkflowStore = defineStore(
 		const settingsStore = useSettingsStore();
 
 		const hasTrackedExposure = ref(false);
+		// The user skipped or published in this session. A new user can have no settings yet, and the
+		// users store has no place to keep the callout then.
+		const isFinishedInSession = ref(false);
 
 		const currentVariant = computed(() =>
 			posthogStore.getVariant(FORCE_FIRST_WORKFLOW_EXPERIMENT.name),
@@ -60,8 +63,10 @@ export const useForceFirstWorkflowStore = defineStore(
 			const ageInMs = Date.now() - new Date(createdAt).getTime();
 			return ageInMs <= FORCE_FIRST_WORKFLOW_NEW_USER_DAYS * DAY_IN_MS;
 		});
-		const isFinished = computed(() =>
-			usersStore.isCalloutDismissed(FORCE_FIRST_WORKFLOW_FINISHED_CALLOUT),
+		const isFinished = computed(
+			() =>
+				isFinishedInSession.value ||
+				usersStore.isCalloutDismissed(FORCE_FIRST_WORKFLOW_FINISHED_CALLOUT),
 		);
 		const isEligible = computed(
 			() =>
@@ -108,6 +113,7 @@ export const useForceFirstWorkflowStore = defineStore(
 
 		/** Never prompt this user again. A failed save only means the flow can show once more. */
 		async function markFinished() {
+			isFinishedInSession.value = true;
 			usersStore.setCalloutDismissed(FORCE_FIRST_WORKFLOW_FINISHED_CALLOUT);
 
 			try {

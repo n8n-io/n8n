@@ -118,7 +118,8 @@ const AI_INSTRUCTIONS: Record<Exclude<DigestFormat, 'bullets'>, string> = {
 /** The fields of an email that the digest shows. They differ by provider. */
 const EMAIL_FIELDS: Record<DigestProvider, { sender: string; subject: string; preview: string }> = {
 	gmail: { sender: 'From', subject: 'Subject', preview: 'snippet' },
-	outlook: { sender: 'from?.emailAddress?.address', subject: 'subject', preview: 'bodyPreview' },
+	// The node returns the simplified output, where `from` is the address of the sender.
+	outlook: { sender: 'from', subject: 'subject', preview: 'bodyPreview' },
 };
 
 /**
@@ -230,17 +231,17 @@ const SAMPLE_EMAILS: Record<DigestProvider, Array<Record<string, unknown>>> = {
 	],
 	outlook: [
 		{
-			from: { emailAddress: { address: 'maya@example.com' } },
+			from: 'maya@example.com',
 			subject: 'Contract needs your signature by Friday',
 			bodyPreview: 'Hi, the final version is attached. Can you sign it before the end of the week?',
 		},
 		{
-			from: { emailAddress: { address: 'billing@example.com' } },
+			from: 'billing@example.com',
 			subject: 'Your invoice for November',
 			bodyPreview: 'The invoice is ready. It is due in 14 days.',
 		},
 		{
-			from: { emailAddress: { address: 'sam@example.com' } },
+			from: 'sam@example.com',
 			subject: 'Lunch next week?',
 			bodyPreview: 'Are you free on Tuesday? I know a good place.',
 		},
@@ -486,6 +487,15 @@ function buildNodes(
 }
 
 /**
+ * The settings of the workflow. The schedule runs in the time zone of the user, because the time
+ * questions show times of the browser. Without a time zone, the schedule runs in the one of the
+ * instance.
+ */
+export function digestSettings(): NonNullable<WorkflowDataCreate['settings']> {
+	return { executionOrder: 'v1', timezone: Intl.DateTimeFormat().resolvedOptions().timeZone };
+}
+
+/**
  * The first workflow of the force-the-first-workflow experiment: every day, read the unread
  * emails of the user's mailbox, build a digest and send it. The answers of the flow set the
  * digest format, the run time and cadence, and the mailbox. `shownSteps` limits it to the steps
@@ -524,7 +534,7 @@ export function buildDailyInboxDigestWorkflow(
 
 	return {
 		name: 'Daily inbox digest',
-		settings: { executionOrder: 'v1' },
+		settings: digestSettings(),
 		nodes: buildNodes(options, names).filter((_, index) => shown.has(DIGEST_STEPS[index])),
 		connections,
 	};

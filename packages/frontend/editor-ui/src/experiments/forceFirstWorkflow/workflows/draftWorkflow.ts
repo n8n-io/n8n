@@ -52,6 +52,14 @@ interface OpenDraftOptions {
 // Two openings at the same time, for example from a quick double mount, share one result.
 const openings = new Map<string, Promise<DraftWorkflow>>();
 
+// The draft was deleted (404), the user cannot open it (403), or it changed since the flow read it (409).
+const UNUSABLE_DRAFT_STATUS_CODES = [403, 404, 409];
+
+function isUnusableDraftError(error: unknown) {
+	const status = (error as { httpStatusCode?: number } | null)?.httpStatusCode;
+	return status !== undefined && UNUSABLE_DRAFT_STATUS_CODES.includes(status);
+}
+
 /** Opens the draft of the user. It makes a new one when there is none that the flow can use. */
 export async function openDraft(options: OpenDraftOptions): Promise<DraftWorkflow> {
 	const running = openings.get(options.userId);
@@ -81,8 +89,10 @@ async function findOrCreateDraft({
 				const reset = await resetWorkflow(draft.id, draft.versionId);
 				return { id: draft.id, versionId: reset.versionId };
 			}
-		} catch {
-			// The draft was deleted, or the user cannot open it. A new one takes its place.
+		} catch (error) {
+			// Only a draft that is gone gets a new one. A network error or a server error does not tell
+			// that the draft is gone, and a new draft would leave the old one in the workflow list.
+			if (!isUnusableDraftError(error)) throw error;
 		}
 	}
 

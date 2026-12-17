@@ -244,5 +244,17 @@ describe('forceFirstWorkflow store', () => {
 
 			expect(store.isFinished).toBe(true);
 		});
+
+		it('stops the flow for a new user who has no settings yet', async () => {
+			getVariant.mockReturnValue(FORCE_FIRST_WORKFLOW_EXPERIMENT.variant);
+			usersStore.currentUser = { createdAt: daysAgo(1) };
+			const store = useForceFirstWorkflowStore();
+			expect(store.shouldForceFlow).toBe(true);
+
+			await store.skip('email');
+
+			expect(store.isFinished).toBe(true);
+			expect(store.shouldForceFlow).toBe(false);
+		});
 	});
 });

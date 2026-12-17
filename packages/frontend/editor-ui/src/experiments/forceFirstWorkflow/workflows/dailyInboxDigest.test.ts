@@ -195,8 +195,27 @@ describe('buildDailyInboxDigestWorkflow', () => {
 				digest?.parameters as { assignments: { assignments: Array<{ value: string }> } }
 			).assignments.assignments[0].value;
 
-			expect(value).toContain('item.json.from?.emailAddress?.address');
+			// The Outlook node simplifies `from` to the address of the sender.
+			expect(value).toContain('item.json.from');
+			expect(value).not.toContain('emailAddress');
 			expect(value).toContain('item.json.bodyPreview');
+		});
+
+		it('gives the sample Outlook emails the shape that the Outlook node returns', () => {
+			const read = build({ provider: 'outlook', useSampleNodes: true }).nodes?.[1];
+			const code = (read?.parameters as { jsCode: string }).jsCode;
+
+			expect(code).toContain('"from":"maya@example.com"');
+			expect(code).not.toContain('emailAddress');
+		});
+	});
+
+	describe('the settings of the workflow', () => {
+		it('runs the schedule in the time zone of the user', () => {
+			expect(build().settings).toEqual({
+				executionOrder: 'v1',
+				timezone: Intl.DateTimeFormat().resolvedOptions().timeZone,
+			});
 		});
 	});
 
