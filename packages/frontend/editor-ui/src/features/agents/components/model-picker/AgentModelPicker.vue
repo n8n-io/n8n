@@ -16,6 +16,8 @@ import {
 	N8nListbox,
 	N8nListboxItem,
 	N8nLoading2,
+	N8nRadioGroup,
+	N8nRadioGroupItem,
 	N8nScrollArea,
 	N8nText,
 	N8nTooltip,
@@ -353,23 +355,48 @@ const listResetKey = computed(() =>
 	]),
 );
 
-const featureItems = computed<DropdownMenuItemProps[]>(() =>
-	(Object.keys(MODEL_PICKER_FEATURES) as ModelPickerFeature[]).map((feature) => ({
-		id: feature,
+const FEATURE_PREFIX = 'feature:';
+const COST_PREFIX = 'cost:';
+
+/**
+ * Features are checkboxes and the cost is one choice, under a header each. The chosen
+ * cost is in `data`: a checked row that is not a checkbox would also get the menu's tick.
+ */
+const filterItems = computed<Array<DropdownMenuItemProps<string, { selected?: boolean }>>>(() => [
+	{ id: 'features', label: i18n.baseText('agents.modelPicker.filter.features'), header: true },
+	...(Object.keys(MODEL_PICKER_FEATURES) as ModelPickerFeature[]).map((feature) => ({
+		id: `${FEATURE_PREFIX}${feature}`,
 		label: i18n.baseText(MODEL_PICKER_FEATURES[feature].labelKey),
 		checkbox: true,
 		checked: filters.features.includes(feature),
 		keepOpen: true,
 	})),
+	{ id: 'cost', label: i18n.baseText('agents.modelPicker.filter.cost'), header: true },
+	...(['any', 'free', 'upTo1', 'upTo5'] as const).map((cost) => ({
+		id: `${COST_PREFIX}${cost}`,
+		label: i18n.baseText(COST_LABELS[cost]),
+		keepOpen: true,
+		data: { selected: filters.cost === cost },
+	})),
+]);
+
+const activeFilterCount = computed(
+	() => filters.features.length + (filters.cost === 'any' ? 0 : 1),
 );
 
-const costItems = computed<Array<DropdownMenuItemProps<ModelPickerCostFilter>>>(() =>
-	(['any', 'free', 'upTo1', 'upTo5'] as const).map((cost) => ({
-		id: cost,
-		label: i18n.baseText(COST_LABELS[cost]),
-		checked: filters.cost === cost,
-	})),
+const filterLabel = computed(() =>
+	activeFilterCount.value > 0
+		? i18n.baseText('agents.modelPicker.filter.labelCount', {
+				interpolate: { count: String(activeFilterCount.value) },
+			})
+		: i18n.baseText('agents.modelPicker.filter.label'),
 );
+
+function selectFilter(id: string) {
+	if (id.startsWith(FEATURE_PREFIX)) toggleFeature(id.slice(FEATURE_PREFIX.length));
+	const cost = id.slice(COST_PREFIX.length);
+	if (id.startsWith(COST_PREFIX) && isCostFilter(cost)) filters.cost = cost;
+}
 
 function openPicker() {
 	if (props.disabled) return;
@@ -404,6 +431,10 @@ function clearFilters() {
 	filters.features = [];
 	filters.cost = 'any';
 	searchInput.value?.focus();
+}
+
+function isCostFilter(id: string): id is ModelPickerCostFilter {
+	return id in COST_LABELS;
 }
 
 function isFeature(id: string): id is ModelPickerFeature {
@@ -819,61 +850,48 @@ defineExpose({ open: openPicker });
 					>
 						<template #prefix><N8nIcon icon="search" /></template>
 					</N8nInput>
-					<N8nDropdownMenu :items="featureItems" placement="bottom-end" @select="toggleFeature">
+					<!-- Features and cost in one menu, so the toolbar keeps to the search and one button. -->
+					<N8nDropdownMenu :items="filterItems" placement="bottom-end" @select="selectFilter">
 						<template #trigger>
-							<N8nButton variant="outline" data-testid="agent-model-picker-features">
-								{{
-									filters.features.length > 0
-										? i18n.baseText('agents.modelPicker.filter.featuresCount', {
-												interpolate: { count: String(filters.features.length) },
-											})
-										: i18n.baseText('agents.modelPicker.filter.features')
-								}}
-								<N8nIcon icon="chevron-down" size="small" />
+							<!-- Large, so it is as tall as the search. -->
+							<N8nButton
+								variant="outline"
+								size="large"
+								icon="funnel"
+								:icon-only="activeFilterCount === 0"
+								:aria-label="filterLabel"
+								data-testid="agent-model-picker-filters"
+							>
+								<template v-if="activeFilterCount > 0">{{ activeFilterCount }}</template>
 							</N8nButton>
 						</template>
+						<!-- The menu item owns the checked state. The box and the dot only show it. -->
 						<template #item-leading="{ item, ui }">
-							<!-- The menu item owns the checked state. This box only shows it. -->
 							<N8nCheckbox
+								v-if="item.checkbox"
 								:model-value="item.checked"
 								:class="[ui.class, $style.passive]"
 								tabindex="-1"
 								aria-hidden="true"
 							/>
+							<N8nRadioGroup
+								v-else
+								:model-value="item.data?.selected ? item.id : ''"
+								:class="[ui.class, $style.passive]"
+								aria-hidden="true"
+							>
+								<N8nRadioGroupItem :value="item.id" tabindex="-1" />
+							</N8nRadioGroup>
 						</template>
 						<!--
-							The box shows the state. A tick as well would widen the menu when a row is checked.
+							The box and the dot show the state. A tick as well would widen the menu.
 							An empty slot would bring the menu's own tick back, so the slot has an empty element.
 						-->
-						<template #item-trailing><span aria-hidden="true" /></template>
-					</N8nDropdownMenu>
-
-					<N8nDropdownMenu
-						:items="costItems"
-						placement="bottom-end"
-						@select="filters.cost = $event"
-					>
-						<template #trigger>
-							<N8nButton variant="outline" data-testid="agent-model-picker-cost">
-								{{
-									i18n.baseText(
-										filters.cost === 'any'
-											? 'agents.modelPicker.filter.cost'
-											: COST_LABELS[filters.cost],
-									)
-								}}
-								<N8nIcon icon="chevron-down" size="small" />
-							</N8nButton>
-						</template>
-						<!-- Room for the tick on unticked rows, so the menu keeps its width when the tick moves. -->
-						<template #item-trailing="{ item, ui }">
-							<N8nIcon
-								v-if="!item.checked"
-								icon="check"
-								size="large"
-								:class="[ui.class, $style.tickSpace]"
-								aria-hidden="true"
-							/>
+						<template #item-trailing="{ item }">
+							<N8nVisuallyHidden v-if="item.data?.selected">
+								{{ i18n.baseText('agents.modelPicker.filter.selected') }}
+							</N8nVisuallyHidden>
+							<span v-else aria-hidden="true" />
 						</template>
 					</N8nDropdownMenu>
 				</div>

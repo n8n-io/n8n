@@ -815,12 +815,37 @@ describe('AgentModelPicker', () => {
 
 		await user.click(screen.getByTestId('agent-model-picker-trigger'));
 		const dialog = await screen.findByRole('dialog');
-		await user.click(within(dialog).getByTestId('agent-model-picker-features'));
+		await user.click(within(dialog).getByTestId('agent-model-picker-filters'));
 		const reasoning = await screen.findByRole('menuitemcheckbox', { name: /Reasoning/ });
 		await user.click(reasoning);
 
 		expect(reasoning).toHaveAttribute('aria-checked', 'true');
 		expect(reasoning.querySelector('[data-test-id="dropdown-menu-item-check"]')).toBeNull();
+	});
+
+	it('should set the features and the cost in one menu, and count them on its button', async () => {
+		const user = userEvent.setup();
+		renderComponent({ props: { models, selected: null, providers } });
+
+		await user.click(screen.getByTestId('agent-model-picker-trigger'));
+		const dialog = await screen.findByRole('dialog');
+		const button = within(dialog).getByTestId('agent-model-picker-filters');
+		expect(button).toHaveAccessibleName('Filters');
+		await user.click(button);
+		await user.click(await screen.findByRole('menuitemcheckbox', { name: /Reasoning/ }));
+		expect(screen.getByRole('menuitem', { name: 'Any cost selected' })).toBeInTheDocument();
+		const free = screen.getByRole('menuitem', { name: 'Free' });
+		await user.click(free);
+
+		// The menu stays open, and the dot moves to the chosen cost. The menu's tick does not show.
+		expect(free).toHaveAccessibleName('Free selected');
+		expect(free.querySelector('[role="radio"]')).toHaveAttribute('aria-checked', 'true');
+		expect(free.querySelector('[data-test-id="dropdown-menu-item-check"]')).toBeNull();
+		expect(
+			screen.getByRole('menuitem', { name: 'Any cost' }).querySelector('[role="radio"]'),
+		).toHaveAttribute('aria-checked', 'false');
+		expect(button).toHaveAccessibleName('Filters, 2 applied');
+		expect(button).toHaveTextContent('2');
 	});
 
 	it('should say when the preview is still loading or could not load', async () => {
