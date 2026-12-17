@@ -3,7 +3,9 @@ import { describe, expect, it } from 'vitest';
 
 import { createComponentRenderer } from '@/__tests__/render';
 
-import AgentQualityModelTable, { type ModelTableRow } from '../AgentQualityModelTable.vue';
+import AgentQualityModelTable, {
+	type ModelTableRow,
+} from '@/features/agents/components/quality/AgentQualityModelTable.vue';
 
 const renderComponent = createComponentRenderer(AgentQualityModelTable, {
 	props: { selectedId: 'm1', radioName: 'models', tableLabel: 'Models' },

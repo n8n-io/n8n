@@ -5,7 +5,7 @@ import { ref } from 'vue';
 
 import { createComponentRenderer } from '@/__tests__/render';
 
-import AgentExampleGoalLine from '../AgentExampleGoalLine.vue';
+import AgentExampleGoalLine from '@/features/agents/components/quality/AgentExampleGoalLine.vue';
 
 const canUpdate = ref(true);
 const goal = ref<string | null>('Old goal');
