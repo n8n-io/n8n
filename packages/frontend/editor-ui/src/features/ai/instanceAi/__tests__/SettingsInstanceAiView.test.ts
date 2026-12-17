@@ -912,11 +912,11 @@ describe('SettingsInstanceAiView', () => {
 				const setField = vi.spyOn(store, 'setField');
 				const modelName = getByTestId('n8n-agent-model-name-input');
 				await userEvent.click(modelName.querySelector('button') ?? modelName);
-				await userEvent.click(await screen.findByRole('option', { name: /gpt-6-astra/ }));
+				await userEvent.click(await screen.findByRole('option', { name: 'gpt-6.3-astra' }));
 				await fireEvent.click(getByTestId('n8n-agent-model-dialog-save'));
 
 				await waitFor(() => expect(queryByTestId('n8n-agent-model-dialog')).toBeNull());
-				expect(setField).toHaveBeenCalledWith('modelName', 'gpt-6-astra');
+				expect(setField).toHaveBeenCalledWith('modelName', 'gpt-6.3-astra');
 				expect(toastMock.showMessage).not.toHaveBeenCalled();
 			});
 

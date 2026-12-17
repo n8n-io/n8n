@@ -208,6 +208,7 @@ export type {
 	WaitDeclaration,
 	WorkflowDocument,
 	ActionDeclaration,
+	ActionInput,
 	ActionOutcome,
 	ActionsDeclaration,
 	Continuation,
