@@ -567,6 +567,7 @@ describe('override parsing & check/notify/override end-to-end', () => {
 				return {
 					data: {
 						workflow_runs: [
+							{ id: 604, status: 'in_progress', pull_requests: [{ number: prNumber }] },
 							{ id: 603, status: 'completed', pull_requests: [{ number: 99 }] },
 							{ id: 602, status: 'completed', pull_requests: [{ number: prNumber }] },
 							{ id: 601, status: 'completed', pull_requests: [{ number: prNumber }] },

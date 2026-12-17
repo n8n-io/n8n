@@ -481,8 +481,10 @@ async function rerunGuardJob(octokit, owner, repo, prNumber, headSha) {
 		head_sha: headSha,
 		per_page: 100,
 	});
-	const run = data.workflow_runs.find((r) => r.pull_requests.some((pr) => pr.number === prNumber));
-	if (run?.status !== 'completed') {
+	const run = data.workflow_runs.find(
+		(r) => r.status === 'completed' && r.pull_requests.some((pr) => pr.number === prNumber),
+	);
+	if (!run) {
 		throw new Error(
 			`No completed PR quality run for #${prNumber} at ${headSha}. Wait for CI to finish and rerun the guard.`,
 		);
