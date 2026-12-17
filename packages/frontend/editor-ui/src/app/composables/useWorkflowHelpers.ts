@@ -199,13 +199,20 @@ export async function resolveParameter<T = IDataObject>(
 		runIndexCurrent = Math.max(currentRuns.findLastIndex(readsSelectedInput), 0);
 		if (!readsSelectedInput(currentRuns[runIndexCurrent])) runIndexCurrent = currentRuns.length - 1;
 	}
+	// Use the recorded input only when the pane selects what the run read.
+	const readsRecordedInput =
+		currentRuns !== undefined &&
+		(opts.inputNodeName === undefined ||
+			(currentRuns[runIndexCurrent]?.source ?? []).some(
+				(s) => s?.previousNode === opts.inputNodeName,
+			));
 
 	let _connectionInputData = connectionInputData(
 		connections,
 		parentNode,
 		contextNode!.name,
 		inputName,
-		currentRuns ? runIndexCurrent : runIndexParent,
+		currentRuns && readsRecordedInput ? runIndexCurrent : runIndexParent,
 		pinData,
 		executionData?.data?.resultData.runData ?? null,
 		nodeConnection,
@@ -470,7 +477,7 @@ function executeDataImpl(
 	// same run index, which differs when several parents feed the node or a loop
 	// parent ran more than once.
 	const recorded = recordedSource(workflowRunData, currentNode, runIndex);
-	if (recorded) {
+	if (recorded && parentNodes.includes(recorded.previousNode)) {
 		const recordedPinData = pinData?.[recorded.previousNode];
 		if (recordedPinData) {
 			executeData.data = { main: [recordedPinData] };
