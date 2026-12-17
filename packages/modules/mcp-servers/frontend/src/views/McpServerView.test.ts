@@ -716,6 +716,71 @@ describe('McpServerView', () => {
 			expect(within(modal).getByTestId('mcp-client-setup')).toBeInTheDocument();
 		});
 
+		it('connects to the production URL of a published server without changes, and switches to the test URL', async () => {
+			api.getMcpServer.mockResolvedValue({
+				...server,
+				publishState: { ...server.publishState, hasPendingChanges: false },
+			});
+			const user = userEvent.setup();
+			await renderPage();
+
+			await user.click(screen.getByTestId('mcp-server-connect-button'));
+			const modal = await screen.findByTestId('mcp-server-connect-modal');
+			const setupUrl = () =>
+				within(within(modal).getByTestId('mcp-client-setup-steps')).getAllByRole('textbox')[0];
+
+			expect(setupUrl()).toHaveValue('http://localhost:5678/mcp-servers/sales-tools');
+
+			await user.click(within(modal).getByRole('radio', { name: 'Test URL' }));
+
+			expect(setupUrl()).toHaveValue('http://localhost:5678/mcp-servers/sales-tools/preview');
+		});
+
+		it('connects to the test URL of a server that was never published, with Production URL off', async () => {
+			api.getMcpServer.mockResolvedValue({
+				...server,
+				publishedSlug: null,
+				publishState: {
+					...server.publishState,
+					status: 'unpublished',
+					hasPendingChanges: true,
+					publishedVersionNumber: null,
+				},
+			});
+			const user = userEvent.setup();
+			await renderPage();
+
+			await user.click(screen.getByTestId('mcp-server-connect-button'));
+			const modal = await screen.findByTestId('mcp-server-connect-modal');
+
+			expect(
+				within(within(modal).getByTestId('mcp-client-setup-steps')).getAllByRole('textbox')[0],
+			).toHaveValue('http://localhost:5678/mcp-servers/sales-tools/preview');
+			expect(within(modal).getByRole('radio', { name: 'Production URL' })).toBeDisabled();
+		});
+
+		it('shows only the production URL in the Connect modal to a person who cannot edit the server', async () => {
+			const user = userEvent.setup();
+			await renderPage(VIEWER);
+
+			await user.click(screen.getByTestId('mcp-server-connect-button'));
+			const modal = await screen.findByTestId('mcp-server-connect-modal');
+
+			expect(within(modal).queryByTestId('mcp-server-url-target')).not.toBeInTheDocument();
+			expect(
+				within(within(modal).getByTestId('mcp-client-setup-steps')).getAllByRole('textbox')[0],
+			).toHaveValue('http://localhost:5678/mcp-servers/sales-tools');
+		});
+
+		it('copies the production URL with the published slug while the draft has a new slug', async () => {
+			api.getMcpServer.mockResolvedValue({ ...server, slug: 'revenue-tools' });
+			await renderPage();
+
+			await openMenuItem('Copy server URL');
+
+			expect(copy).toHaveBeenLastCalledWith('http://localhost:5678/mcp-servers/sales-tools');
+		});
+
 		it('records a copy of the server URL from the Connect modal', async () => {
 			const user = userEvent.setup();
 			await renderPage();
@@ -850,6 +915,7 @@ describe('McpServerView', () => {
 			);
 			await waitFor(() => expect(screen.getByTestId('rename-mcp-server-submit')).toBeEnabled());
 
+			const refreshKeyBefore = screen.getByTestId('mcp-server-contents').dataset.refreshKey;
 			await userEvent.click(screen.getByTestId('rename-mcp-server-submit'));
 
 			expect(api.updateMcpServer).toHaveBeenCalledWith(expect.anything(), 'project-1', server.id, {
@@ -862,6 +928,10 @@ describe('McpServerView', () => {
 			// The new URL waits for the publish, so the copied URL is still the one that works.
 			await openMenuItem('Copy server URL');
 			expect(copy).toHaveBeenLastCalledWith('http://localhost:5678/mcp-servers/sales-tools');
+			// The Build tab loads the server again, so its "Server URL" panel shows the new slug.
+			expect(screen.getByTestId('mcp-server-contents').dataset.refreshKey).not.toBe(
+				refreshKeyBefore,
+			);
 			// Mount load + dialog open refresh + post-change reload.
 			expect(api.listMcpServerConnections).toHaveBeenCalledTimes(3);
 		});

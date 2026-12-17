@@ -30,6 +30,7 @@ function makeServer(overrides: Partial<McpServerRecord> = {}): McpServerRecord {
 	return mock<McpServerRecord>({
 		id: SERVER_ID,
 		versionId: PUBLISHED_VERSION_ID,
+		versionNumber: 3,
 		projectId: 'project-1',
 		name: 'Sales tools',
 		slug: 'sales-tools',
@@ -94,7 +95,7 @@ async function callViaServer(
 	toolName: string,
 	args: Record<string, unknown> = {},
 ) {
-	const mcp = await service.createServer(server, caller);
+	const mcp = await service.createServer({ server, target: 'published' }, caller);
 	const handlers = (
 		mcp as unknown as {
 			_requestHandlers: Map<string, (req: unknown, extra: unknown) => Promise<unknown>>;
@@ -203,6 +204,8 @@ describe('McpServerRuntimeService telemetry', () => {
 			status: 'success',
 			durationMs: expect.any(Number),
 			resultBytes: textBytes,
+			versionNumber: 3,
+			isPreview: false,
 		});
 		const payload = events.emit.mock.calls[0][1] as Record<string, unknown>;
 		expect(payload.errorReason).toBeUndefined();
@@ -534,7 +537,7 @@ describe('McpServerRuntimeService JSON-RPC error signals', () => {
 		tools.findByName.mockResolvedValue(null);
 		const onUnknownTool = vi.fn();
 		const mcp = await service.createServer(
-			makeServer(),
+			{ server: makeServer(), target: 'published' },
 			{ userId: 'creator-1', clientId: 'c1' },
 			{ onUnknownTool },
 		);
@@ -573,7 +576,11 @@ describe('McpServerRuntimeService.recordClientUse', () => {
 	it('records the use of a token from the n8n sign-in', () => {
 		const { service, ports } = setup();
 
-		service.recordClientUse(makeServer(), request('Bearer the-token'), contextOf());
+		service.recordClientUse(
+			{ server: makeServer(), target: 'published' },
+			request('Bearer the-token'),
+			contextOf(),
+		);
 
 		expect(ports.clientUsage.recordUse).toHaveBeenCalledWith({
 			userId: 'user-1',
@@ -586,7 +593,7 @@ describe('McpServerRuntimeService.recordClientUse', () => {
 		const { service, ports } = setup();
 
 		service.recordClientUse(
-			makeServer(),
+			{ server: makeServer(), target: 'published' },
 			request('Bearer the-token'),
 			contextOf({ subjectClaim: { sourceId: 'external', issuer: 'idp', subject: 'user-1' } }),
 		);
@@ -598,7 +605,7 @@ describe('McpServerRuntimeService.recordClientUse', () => {
 		const { service, ports } = setup();
 
 		service.recordClientUse(
-			makeServer(),
+			{ server: makeServer(), target: 'published' },
 			request('Bearer the-token'),
 			contextOf({ clientId: undefined }),
 		);
@@ -609,7 +616,7 @@ describe('McpServerRuntimeService.recordClientUse', () => {
 	it('skips a request without a bearer token', () => {
 		const { service, ports } = setup();
 
-		service.recordClientUse(makeServer(), request(), contextOf());
+		service.recordClientUse({ server: makeServer(), target: 'published' }, request(), contextOf());
 
 		expect(ports.clientUsage.recordUse).not.toHaveBeenCalled();
 	});

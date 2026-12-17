@@ -92,7 +92,9 @@ export class McpServersService {
 			});
 			// A slug is free again after its project is deleted. Grants for the old server must not
 			// reach the new one.
-			await this.refreshTokens.deleteForResource(this.resources.serverUrl(server));
+			for (const url of [this.resources.serverUrl(server), this.resources.previewUrl(server)]) {
+				await this.refreshTokens.deleteForResource(url);
+			}
 			this.events.emit('mcp-server-created', { ...actor, serverId: server.id, projectId });
 			return server;
 		});
@@ -204,8 +206,9 @@ export class McpServersService {
 			// Count before the delete, so a failed count does not report a deleted server as failed.
 			const toolCounts = await this.tools.countByVersions([server.versionId]);
 			// The tokens go first. If their delete fails, the server stays and a retry works.
-			const publishedUrl = this.resources.publishedUrl(server);
-			if (publishedUrl !== null) await this.refreshTokens.deleteForResource(publishedUrl);
+			for (const url of this.resources.urlsOf(server)) {
+				await this.refreshTokens.deleteForResource(url);
+			}
 			if (!(await this.servers.softDelete(projectId, server.id))) {
 				throw new McpServerNotFoundError();
 			}

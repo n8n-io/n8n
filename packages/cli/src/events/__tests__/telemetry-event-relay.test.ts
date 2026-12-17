@@ -7967,7 +7967,7 @@ describe('TelemetryEventRelay', () => {
 			);
 		});
 
-		it('tracks a tool call with tool_id, error_reason, refusal_reason, is_creator, client brand/type, and result_bytes', () => {
+		it('tracks a tool call with tool_id, error_reason, refusal_reason, is_creator, client brand/type, version, and result_bytes', () => {
 			mcpEventService.emit('mcp-server-tool-called', {
 				serverId: 'server-1',
 				userId: 'user-1',
@@ -7975,6 +7975,8 @@ describe('TelemetryEventRelay', () => {
 				clientName: 'Claude Code',
 				isCreator: true,
 				toolKind: 'workflow',
+				versionNumber: 3,
+				isPreview: false,
 				workflowTrigger: 'webhook',
 				status: 'error',
 				errorReason: 'refused',
@@ -7994,6 +7996,8 @@ describe('TelemetryEventRelay', () => {
 					client_type: 'cli',
 					is_creator: true,
 					tool_kind: 'workflow',
+					version_number: 3,
+					is_preview: false,
 					workflow_trigger: 'webhook',
 					status: 'error',
 					error_reason: 'refused',
@@ -8048,12 +8052,13 @@ describe('TelemetryEventRelay', () => {
 			);
 		});
 
-		it('tracks a new connection with is_creator, client brand, and client type', () => {
+		it('tracks a new connection with is_creator, client brand, client type, and target', () => {
 			mcpEventService.emit('mcp-server-connected', {
 				serverId: 'server-1',
 				userId: 'user-1',
 				clientName: 'Claude Code',
 				isCreator: false,
+				target: 'preview',
 			});
 
 			expect(telemetry.track).toHaveBeenCalledExactlyOnceWith(
@@ -8065,6 +8070,7 @@ describe('TelemetryEventRelay', () => {
 					client_brand: 'claude',
 					client_type: 'cli',
 					is_creator: false,
+					target: 'preview',
 				},
 			);
 		});

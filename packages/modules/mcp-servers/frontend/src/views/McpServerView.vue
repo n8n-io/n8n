@@ -350,6 +350,8 @@ async function onRename(changes: { name?: string; slug?: string; expectedSlug?: 
 			changes,
 		);
 		applyResponse(updated);
+		// The Build tab holds its own copy of the server, and its "Server URL" panel shows the slug.
+		if (changes.slug) contentsRefreshKey.value++;
 		renameOpen.value = false;
 		toast.showMessage({
 			type: 'success',
@@ -589,7 +591,11 @@ defineExpose({ refresh });
 					<McpServerLogsTab v-else :server="server" />
 				</div>
 
-				<McpServerConnectModal v-model:open="connectOpen" :server="server" />
+				<McpServerConnectModal
+					v-model:open="connectOpen"
+					:server="server"
+					:can-use-test-url="permissions.canUpdate"
+				/>
 				<McpServerPublishDialog
 					v-model:open="publishOpen"
 					:project-id="server.projectId"

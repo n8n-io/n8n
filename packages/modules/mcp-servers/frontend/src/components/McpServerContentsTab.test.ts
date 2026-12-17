@@ -269,10 +269,21 @@ async function editModalTitle(nextValue: string) {
 	await userEvent.type(input, `${nextValue}{Enter}`);
 }
 
+type ServerState = Pick<McpServerDetailResponse['publishState'], 'status' | 'hasPendingChanges' | 'publishedVersionNumber'> &
+	Pick<McpServerDetailResponse, 'publishedSlug'>;
+
+const PUBLISHED_STATE: ServerState = {
+	status: 'published',
+	hasPendingChanges: false,
+	publishedVersionNumber: 1,
+	publishedSlug: 'marketing-tools',
+};
+
 function server(
 	tools: McpServerToolResponse[],
 	toolDraftsAvailable = true,
 	description = '',
+	{ publishedSlug, ...publishState }: ServerState = PUBLISHED_STATE,
 ): McpServerDetailResponse {
 	return {
 		id: SERVER_ID,
@@ -280,15 +291,10 @@ function server(
 		project: { name: 'Marketing', type: 'team' },
 		name: 'Marketing tools',
 		slug: 'marketing-tools',
-		publishedSlug: 'marketing-tools',
+		publishedSlug,
 		description,
 		draftVersionId: '0198a7a4-0000-7000-8000-00000000d1af',
-		publishState: {
-			status: 'published',
-			hasPendingChanges: false,
-			publishedVersionNumber: 1,
-			draftVersionId: '0198a7a4-0000-7000-8000-00000000d1af',
-		},
+		publishState: { ...publishState, draftVersionId: '0198a7a4-0000-7000-8000-00000000d1af' },
 		createdAt: '2026-11-24T10:00:00.000Z',
 		updatedAt: '2026-11-24T10:00:00.000Z',
 		tools,
@@ -442,6 +448,71 @@ describe('McpServerContentsTab', () => {
 			expect(within(rows[3] as HTMLElement).getByTestId('mcp-server-add-agent')).toHaveTextContent(
 				/^Add$/,
 			);
+		});
+	});
+
+	describe('server URL panel', () => {
+		const urlValue = async (findByTestId: (id: string) => Promise<HTMLElement>) =>
+			within(await findByTestId('mcp-server-url-value')).getByRole('textbox');
+
+		it('shows the test URL of a server that was never published, with Production URL off', async () => {
+			api.getMcpServer.mockResolvedValue(
+				server([], true, '', {
+					status: 'unpublished',
+					hasPendingChanges: true,
+					publishedVersionNumber: null,
+					publishedSlug: null,
+				}),
+			);
+			const { findByTestId } = await render();
+
+			expect(await findByTestId('mcp-server-url-panel')).toHaveTextContent('Server URL');
+			expect(await urlValue(findByTestId)).toHaveValue(
+				'http://localhost:5678/mcp-servers/marketing-tools/preview',
+			);
+			expect(screen.getByRole('radio', { name: 'Production URL' })).toBeDisabled();
+			expect(await findByTestId('mcp-server-url-production-off')).toBeInTheDocument();
+		});
+
+		it('shows the test URL by default while the draft has changes', async () => {
+			api.getMcpServer.mockResolvedValue(
+				server([], true, '', { ...PUBLISHED_STATE, hasPendingChanges: true }),
+			);
+			const { findByTestId } = await render();
+
+			expect(await urlValue(findByTestId)).toHaveValue(
+				'http://localhost:5678/mcp-servers/marketing-tools/preview',
+			);
+			expect(screen.getByRole('radio', { name: 'Test URL' })).toBeChecked();
+		});
+
+		it('shows the production URL with the published slug when the draft has no changes, and switches to the test URL', async () => {
+			api.getMcpServer.mockResolvedValue(
+				server([], true, '', { ...PUBLISHED_STATE, publishedSlug: 'old-tools' }),
+			);
+			const { findByTestId } = await render();
+
+			expect(await urlValue(findByTestId)).toHaveValue(
+				'http://localhost:5678/mcp-servers/old-tools',
+			);
+
+			await userEvent.click(screen.getByRole('radio', { name: 'Test URL' }));
+
+			expect(await urlValue(findByTestId)).toHaveValue(
+				'http://localhost:5678/mcp-servers/marketing-tools/preview',
+			);
+		});
+		it('shows only the production URL to a project viewer, without the test URL choice', async () => {
+			permissions.canUpdate = false;
+			api.getMcpServer.mockResolvedValue(
+				server([], true, '', { ...PUBLISHED_STATE, hasPendingChanges: true }),
+			);
+			const { findByTestId } = await render();
+
+			expect(await urlValue(findByTestId)).toHaveValue(
+				'http://localhost:5678/mcp-servers/marketing-tools',
+			);
+			expect(screen.queryByTestId('mcp-server-url-target')).not.toBeInTheDocument();
 		});
 	});
 
@@ -1165,7 +1236,7 @@ describe('McpServerContentsTab', () => {
 
 			await userEvent.hover(chip);
 			expect(await screen.findByTestId('tooltip-content')).toHaveTextContent(
-				'The workflow is not published. Calls return an error until you publish it.',
+				'The workflow is not published. It works on the test URL. Publish it before you publish the server.',
 			);
 
 			await userEvent.click(chip);
@@ -3411,7 +3482,7 @@ describe('McpServerContentsTab', () => {
 			await userEvent.click(await findByTestId('mcp-tool-chip'));
 
 			expect(await screen.findByTestId('mcp-tool-dialog-broken-callout')).toHaveTextContent(
-				'The agent is not published. Calls return an error until you publish it.',
+				'The agent is not published. It works on the test URL. Publish it before you publish the server.',
 			);
 		});
 	});

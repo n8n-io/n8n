@@ -1377,7 +1377,13 @@ describe('Custom MCP server connections', () => {
 		expect(connected).toEqual([
 			[
 				'mcp-server-connected',
-				{ serverId, userId: member.id, clientName: 'Claude Code', isCreator: false },
+				{
+					serverId,
+					userId: member.id,
+					clientName: 'Claude Code',
+					isCreator: false,
+					target: 'published',
+				},
 			],
 		]);
 	});

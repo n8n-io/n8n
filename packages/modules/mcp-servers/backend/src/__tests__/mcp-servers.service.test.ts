@@ -69,6 +69,13 @@ function setup() {
 	resources.publishedUrl.mockImplementation(({ publishedSlug }) =>
 		publishedSlug === null ? null : `https://n8n.test/mcp-servers/${publishedSlug}`,
 	);
+	resources.previewUrl.mockImplementation(
+		({ slug }) => `https://n8n.test/mcp-servers/${slug}/preview`,
+	);
+	resources.urlsOf.mockImplementation(({ slug, publishedSlug }) => [
+		...(publishedSlug === null ? [] : [`https://n8n.test/mcp-servers/${publishedSlug}`]),
+		`https://n8n.test/mcp-servers/${slug}/preview`,
+	]);
 	servers.withProjects.mockImplementation(async (rows) =>
 		rows.map((server) => ({ server, project: { name: 'Marketing', type: 'team' as const } })),
 	);

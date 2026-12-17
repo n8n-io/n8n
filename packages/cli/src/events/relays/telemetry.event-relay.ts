@@ -899,6 +899,8 @@ export class TelemetryEventRelay extends EventRelay {
 		clientName,
 		isCreator,
 		toolKind,
+		versionNumber,
+		isPreview,
 		workflowTrigger,
 		status,
 		errorReason,
@@ -915,6 +917,8 @@ export class TelemetryEventRelay extends EventRelay {
 			client_type: getMcpClientType(clientName),
 			is_creator: isCreator,
 			tool_kind: toolKind,
+			version_number: versionNumber,
+			is_preview: isPreview,
 			workflow_trigger: workflowTrigger,
 			status,
 			error_reason: errorReason,
@@ -999,6 +1003,7 @@ export class TelemetryEventRelay extends EventRelay {
 		userId,
 		clientName,
 		isCreator,
+		target,
 	}: RelayEventMap['mcp-server-connected']) {
 		this.telemetry.track(TELEMETRY_EVENT.CUSTOM_MCP_SERVERS.USER_CONNECTED_TO_CUSTOM_MCP_SERVER, {
 			server_id: serverId,
@@ -1007,6 +1012,7 @@ export class TelemetryEventRelay extends EventRelay {
 			client_brand: getMcpClientBrand(clientName),
 			client_type: getMcpClientType(clientName),
 			is_creator: isCreator,
+			target,
 		});
 	}
 
