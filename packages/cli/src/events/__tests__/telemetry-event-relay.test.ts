@@ -13,10 +13,12 @@ import {
 	type ProjectRelationRepository,
 	type SharedWorkflowRepository,
 	type User,
+	type UserRepository,
 	type WorkflowEntity,
 	type WorkflowHistory,
 	type WorkflowHistoryRepository,
 	type WorkflowRepository,
+	GLOBAL_MEMBER_ROLE,
 	GLOBAL_OWNER_ROLE,
 	In,
 } from '@n8n/db';
@@ -197,6 +199,7 @@ describe('TelemetryEventRelay', () => {
 	const ownershipService = mock<OwnershipService>();
 	const moduleRegistry = mock<ModuleRegistry>();
 	const workflowHistoryRepository = mock<WorkflowHistoryRepository>();
+	const userRepository = mock<UserRepository>();
 	const eventService = new EventService();
 
 	let telemetryEventRelay: TelemetryEventRelay;
@@ -222,6 +225,7 @@ describe('TelemetryEventRelay', () => {
 			ownershipService,
 			moduleRegistry,
 			workflowHistoryRepository,
+			userRepository,
 		);
 
 		await telemetryEventRelay.init();
@@ -264,6 +268,7 @@ describe('TelemetryEventRelay', () => {
 				ownershipService,
 				moduleRegistry,
 				workflowHistoryRepository,
+				userRepository,
 			);
 			const setupListenersSpy = vi.spyOn(telemetryEventRelay, 'setupListeners');
 
@@ -297,6 +302,7 @@ describe('TelemetryEventRelay', () => {
 				ownershipService,
 				moduleRegistry,
 				workflowHistoryRepository,
+				userRepository,
 			);
 			await telemetryEventRelay.init();
 			const user = {
@@ -357,6 +363,7 @@ describe('TelemetryEventRelay', () => {
 				ownershipService,
 				moduleRegistry,
 				workflowHistoryRepository,
+				userRepository,
 			);
 			const setupListenersSpy = vi.spyOn(telemetryEventRelay, 'setupListeners');
 
@@ -950,7 +957,7 @@ describe('TelemetryEventRelay', () => {
 			}));
 		});
 
-		it('should count a synthetic tool variant under the rule for its node', () => {
+		it('should count a synthetic tool variant under the rule for its node', async () => {
 			nodeTypes.getKnownTypes.mockReturnValue(
 				knownTypes('n8n-nodes-base.executeCommand', 'n8n-nodes-base.executeCommandTool'),
 			);
@@ -973,6 +980,7 @@ describe('TelemetryEventRelay', () => {
 				notLoadedWarningCount: 0,
 				blockedByInstanceWarningCount: 0,
 			});
+			await flushPromises();
 
 			expect(telemetry.track).toHaveBeenCalledWith(
 				TELEMETRY_EVENT.TYPE_AVAILABILITY_POLICIES.USER_SAVED_TYPE_AVAILABILITY_POLICY,
@@ -983,7 +991,7 @@ describe('TelemetryEventRelay', () => {
 			);
 		});
 
-		it('should track a first instance-scope save', () => {
+		it('should track a first instance-scope save', async () => {
 			const event: RelayEventMap['node-type-policy-saved'] = {
 				updatedBy: 'user123',
 				kind: 'node-types',
@@ -999,6 +1007,7 @@ describe('TelemetryEventRelay', () => {
 			};
 
 			eventService.emit('node-type-policy-saved', event);
+			await flushPromises();
 
 			expect(telemetry.track).toHaveBeenCalledWith(
 				TELEMETRY_EVENT.TYPE_AVAILABILITY_POLICIES.USER_SAVED_TYPE_AVAILABILITY_POLICY,
@@ -1033,7 +1042,7 @@ describe('TelemetryEventRelay', () => {
 			);
 		});
 
-		it('should track the create of an empty project policy with its origin', () => {
+		it('should track the create of an empty project policy with its origin', async () => {
 			eventService.emit('node-type-policy-saved', {
 				updatedBy: 'user123',
 				kind: 'credential-types',
@@ -1048,6 +1057,7 @@ describe('TelemetryEventRelay', () => {
 				blockedByInstanceWarningCount: 0,
 				origin: 'add-project-policy',
 			});
+			await flushPromises();
 
 			expect(telemetry.track).toHaveBeenCalledWith(
 				TELEMETRY_EVENT.TYPE_AVAILABILITY_POLICIES.USER_SAVED_TYPE_AVAILABILITY_POLICY,
@@ -1064,7 +1074,7 @@ describe('TelemetryEventRelay', () => {
 			);
 		});
 
-		it('should summarize a credential type policy save against known credentials, not known node types', () => {
+		it('should summarize a credential type policy save against known credentials, not known node types', async () => {
 			const credentialDenyRule: PolicyRule = {
 				id: 'rule-1',
 				action: 'deny',
@@ -1086,6 +1096,7 @@ describe('TelemetryEventRelay', () => {
 			};
 
 			eventService.emit('node-type-policy-saved', event);
+			await flushPromises();
 
 			expect(telemetry.track).toHaveBeenCalledWith(
 				TELEMETRY_EVENT.TYPE_AVAILABILITY_POLICIES.USER_SAVED_TYPE_AVAILABILITY_POLICY,
@@ -1100,7 +1111,7 @@ describe('TelemetryEventRelay', () => {
 			);
 		});
 
-		it('should count a credential type built on the base an extends rule names as blocked', () => {
+		it('should count a credential type built on the base an extends rule names as blocked', async () => {
 			Object.defineProperty(loadNodesAndCredentials, 'knownCredentials', {
 				configurable: true,
 				value: {
@@ -1126,6 +1137,7 @@ describe('TelemetryEventRelay', () => {
 				notLoadedWarningCount: 0,
 				blockedByInstanceWarningCount: 0,
 			});
+			await flushPromises();
 
 			expect(telemetry.track).toHaveBeenCalledWith(
 				TELEMETRY_EVENT.TYPE_AVAILABILITY_POLICIES.USER_SAVED_TYPE_AVAILABILITY_POLICY,
@@ -1137,7 +1149,7 @@ describe('TelemetryEventRelay', () => {
 			);
 		});
 
-		it('should expand a credential type package rule using the credential loader package, not a dotted-type prefix', () => {
+		it('should expand a credential type package rule using the credential loader package, not a dotted-type prefix', async () => {
 			const credentialPackageDenyRule: PolicyRule = {
 				id: 'rule-1',
 				action: 'deny',
@@ -1159,6 +1171,7 @@ describe('TelemetryEventRelay', () => {
 			};
 
 			eventService.emit('node-type-policy-saved', event);
+			await flushPromises();
 
 			expect(telemetry.track).toHaveBeenCalledWith(
 				TELEMETRY_EVENT.TYPE_AVAILABILITY_POLICIES.USER_SAVED_TYPE_AVAILABILITY_POLICY,
@@ -1172,7 +1185,7 @@ describe('TelemetryEventRelay', () => {
 			);
 		});
 
-		it('should drop an unrecognized kind instead of reporting it', () => {
+		it('should drop an unrecognized kind instead of reporting it', async () => {
 			const event: RelayEventMap['node-type-policy-saved'] = {
 				updatedBy: 'user123',
 				kind: 'not-a-registered-kind',
@@ -1188,11 +1201,12 @@ describe('TelemetryEventRelay', () => {
 			};
 
 			eventService.emit('node-type-policy-saved', event);
+			await flushPromises();
 
 			expect(telemetry.track).not.toHaveBeenCalled();
 		});
 
-		it('should track a project-scope save over an existing policy', () => {
+		it('should track a project-scope save over an existing policy', async () => {
 			const event: RelayEventMap['node-type-policy-saved'] = {
 				updatedBy: 'user123',
 				kind: 'node-types',
@@ -1208,6 +1222,7 @@ describe('TelemetryEventRelay', () => {
 			};
 
 			eventService.emit('node-type-policy-saved', event);
+			await flushPromises();
 
 			expect(telemetry.track).toHaveBeenCalledWith(
 				TELEMETRY_EVENT.TYPE_AVAILABILITY_POLICIES.USER_SAVED_TYPE_AVAILABILITY_POLICY,
@@ -1224,7 +1239,7 @@ describe('TelemetryEventRelay', () => {
 			);
 		});
 
-		it('should report an environment write as a source instead of a user', () => {
+		it('should report an environment write as a source instead of a user', async () => {
 			const event: RelayEventMap['node-type-policy-saved'] = {
 				updatedBy: 'environment',
 				kind: 'node-types',
@@ -1240,13 +1255,140 @@ describe('TelemetryEventRelay', () => {
 			};
 
 			eventService.emit('node-type-policy-saved', event);
+			await flushPromises();
 
 			const [, properties] = vi.mocked(telemetry.track).mock.calls.at(-1)!;
 			expect(properties).not.toHaveProperty('user_id');
+			expect(properties).not.toHaveProperty('acting_as');
 			expect(properties).toMatchObject({ source: 'environment' });
+			expect(userRepository.findByIdWithRole).not.toHaveBeenCalled();
 		});
 
-		it('should track a created policy document', () => {
+		describe('acting_as', () => {
+			const instanceAdmin = mock<User>({ role: GLOBAL_OWNER_ROLE });
+			const projectAdmin = mock<User>({ role: GLOBAL_MEMBER_ROLE });
+			const savedEvent = (
+				kind: string,
+				projectId: string | null,
+			): RelayEventMap['node-type-policy-saved'] => ({
+				updatedBy: 'user123',
+				kind,
+				projectId,
+				scopeId: 'scope-1',
+				before: null,
+				after: { defaultAction: 'allow', version: 1 },
+				rulesBefore: null,
+				rulesAfter: [],
+				shadowWarningCount: 0,
+				notLoadedWarningCount: 0,
+				blockedByInstanceWarningCount: 0,
+			});
+
+			it.each([
+				['an instance admin', instanceAdmin, 'instance_admin'],
+				['a user without the instance-wide scope', projectAdmin, 'project_admin'],
+			] as const)(
+				'should report %s who saves a project policy as %s',
+				async (_, user, actingAs) => {
+					userRepository.findByIdWithRole.mockResolvedValueOnce(user);
+
+					eventService.emit('node-type-policy-saved', savedEvent('node-types', 'project-1'));
+					await flushPromises();
+
+					expect(userRepository.findByIdWithRole).toHaveBeenCalledWith('user123');
+					expect(telemetry.track).toHaveBeenCalledWith(
+						TELEMETRY_EVENT.TYPE_AVAILABILITY_POLICIES.USER_SAVED_TYPE_AVAILABILITY_POLICY,
+						expect.objectContaining({ user_id: 'user123', acting_as: actingAs }),
+					);
+				},
+			);
+
+			it('should check the manage scope of the kind of the policy', async () => {
+				const nodePolicyAdmin = mock<User>({
+					role: {
+						...GLOBAL_MEMBER_ROLE,
+						scopes: GLOBAL_OWNER_ROLE.scopes.filter(({ slug }) => slug === 'nodeTypePolicy:manage'),
+					},
+				});
+				userRepository.findByIdWithRole.mockResolvedValueOnce(nodePolicyAdmin);
+
+				eventService.emit('node-type-policy-saved', savedEvent('credential-types', 'project-1'));
+				await flushPromises();
+
+				expect(telemetry.track).toHaveBeenCalledWith(
+					TELEMETRY_EVENT.TYPE_AVAILABILITY_POLICIES.USER_SAVED_TYPE_AVAILABILITY_POLICY,
+					expect.objectContaining({ kind: 'credential-types', acting_as: 'project_admin' }),
+				);
+			});
+
+			it('should leave out acting_as when the user no longer exists', async () => {
+				userRepository.findByIdWithRole.mockResolvedValueOnce(null);
+
+				eventService.emit('node-type-policy-saved', savedEvent('node-types', null));
+				await flushPromises();
+
+				const [, properties] = vi.mocked(telemetry.track).mock.calls.at(-1)!;
+				expect(properties).toMatchObject({ user_id: 'user123', source: 'user' });
+				expect(properties).not.toHaveProperty('acting_as');
+			});
+
+			it('should still track the save, with no acting_as, when the user read fails', async () => {
+				userRepository.findByIdWithRole.mockRejectedValueOnce(new Error('connection lost'));
+
+				eventService.emit('node-type-policy-saved', savedEvent('node-types', null));
+				await flushPromises();
+
+				expect(telemetry.track).toHaveBeenCalledWith(
+					TELEMETRY_EVENT.TYPE_AVAILABILITY_POLICIES.USER_SAVED_TYPE_AVAILABILITY_POLICY,
+					expect.not.objectContaining({ acting_as: expect.anything() }),
+				);
+				expect(telemetry.track).toHaveBeenCalledWith(
+					TELEMETRY_EVENT.TYPE_AVAILABILITY_POLICIES.USER_SAVED_TYPE_AVAILABILITY_POLICY,
+					expect.objectContaining({ user_id: 'user123', source: 'user' }),
+				);
+			});
+
+			it('should report the role on an updated policy document', async () => {
+				userRepository.findByIdWithRole.mockResolvedValueOnce(instanceAdmin);
+
+				eventService.emit('node-type-policy-document-updated', {
+					updatedBy: 'user123',
+					kind: 'node-types',
+					policyId: 'policy-1',
+					origin: 'document-api',
+					before: { rules: [], version: 1 },
+					after: { rules: [denyRule], version: 2 },
+				});
+				await flushPromises();
+
+				expect(telemetry.track).toHaveBeenCalledWith(
+					TELEMETRY_EVENT.TYPE_AVAILABILITY_POLICIES.USER_UPDATED_TYPE_AVAILABILITY_POLICY_DOCUMENT,
+					expect.objectContaining({ acting_as: 'instance_admin' }),
+				);
+			});
+
+			it('should report the role on replaced attachments', async () => {
+				userRepository.findByIdWithRole.mockResolvedValueOnce(instanceAdmin);
+
+				eventService.emit('node-type-policy-attachments-updated', {
+					updatedBy: 'user123',
+					kind: 'node-types',
+					projectId: 'project-1',
+					scopeId: 'scope-1',
+					before: { attachments: [], version: 1 },
+					after: { attachments: [], version: 2 },
+				});
+				await flushPromises();
+
+				expect(telemetry.track).toHaveBeenCalledWith(
+					TELEMETRY_EVENT.TYPE_AVAILABILITY_POLICIES
+						.USER_UPDATED_TYPE_AVAILABILITY_POLICY_ATTACHMENTS,
+					expect.objectContaining({ acting_as: 'instance_admin' }),
+				);
+			});
+		});
+
+		it('should track a created policy document', async () => {
 			const event: RelayEventMap['node-type-policy-document-created'] = {
 				updatedBy: 'user123',
 				kind: 'node-types',
@@ -1256,6 +1398,7 @@ describe('TelemetryEventRelay', () => {
 			};
 
 			eventService.emit('node-type-policy-document-created', event);
+			await flushPromises();
 
 			expect(telemetry.track).toHaveBeenCalledWith(
 				TELEMETRY_EVENT.TYPE_AVAILABILITY_POLICIES.USER_UPDATED_TYPE_AVAILABILITY_POLICY_DOCUMENT,
@@ -1274,7 +1417,7 @@ describe('TelemetryEventRelay', () => {
 			);
 		});
 
-		it('should report a credential type policy document with its own kind', () => {
+		it('should report a credential type policy document with its own kind', async () => {
 			const event: RelayEventMap['node-type-policy-document-created'] = {
 				updatedBy: 'user123',
 				kind: 'credential-types',
@@ -1284,6 +1427,7 @@ describe('TelemetryEventRelay', () => {
 			};
 
 			eventService.emit('node-type-policy-document-created', event);
+			await flushPromises();
 
 			expect(telemetry.track).toHaveBeenCalledWith(
 				TELEMETRY_EVENT.TYPE_AVAILABILITY_POLICIES.USER_UPDATED_TYPE_AVAILABILITY_POLICY_DOCUMENT,
@@ -1291,7 +1435,7 @@ describe('TelemetryEventRelay', () => {
 			);
 		});
 
-		it('should drop a policy document with an unrecognized kind instead of reporting it', () => {
+		it('should drop a policy document with an unrecognized kind instead of reporting it', async () => {
 			const event: RelayEventMap['node-type-policy-document-created'] = {
 				updatedBy: 'user123',
 				kind: 'not-a-registered-kind',
@@ -1301,11 +1445,12 @@ describe('TelemetryEventRelay', () => {
 			};
 
 			eventService.emit('node-type-policy-document-created', event);
+			await flushPromises();
 
 			expect(telemetry.track).not.toHaveBeenCalled();
 		});
 
-		it('should track an updated policy document', () => {
+		it('should track an updated policy document', async () => {
 			const event: RelayEventMap['node-type-policy-document-updated'] = {
 				updatedBy: 'user123',
 				kind: 'node-types',
@@ -1316,6 +1461,7 @@ describe('TelemetryEventRelay', () => {
 			};
 
 			eventService.emit('node-type-policy-document-updated', event);
+			await flushPromises();
 
 			expect(telemetry.track).toHaveBeenCalledWith(
 				TELEMETRY_EVENT.TYPE_AVAILABILITY_POLICIES.USER_UPDATED_TYPE_AVAILABILITY_POLICY_DOCUMENT,
@@ -1327,7 +1473,7 @@ describe('TelemetryEventRelay', () => {
 			);
 		});
 
-		it('should report a deleted policy document as empty, keeping its prior size', () => {
+		it('should report a deleted policy document as empty, keeping its prior size', async () => {
 			const event: RelayEventMap['node-type-policy-document-deleted'] = {
 				updatedBy: 'user123',
 				kind: 'node-types',
@@ -1336,6 +1482,7 @@ describe('TelemetryEventRelay', () => {
 			};
 
 			eventService.emit('node-type-policy-document-deleted', event);
+			await flushPromises();
 
 			expect(telemetry.track).toHaveBeenCalledWith(
 				TELEMETRY_EVENT.TYPE_AVAILABILITY_POLICIES.USER_UPDATED_TYPE_AVAILABILITY_POLICY_DOCUMENT,
@@ -1348,7 +1495,7 @@ describe('TelemetryEventRelay', () => {
 			);
 		});
 
-		it('should list the blocked types when the policy allows by default', () => {
+		it('should list the blocked types when the policy allows by default', async () => {
 			eventService.emit('node-type-policy-saved', {
 				updatedBy: 'user123',
 				kind: 'node-types',
@@ -1362,6 +1509,7 @@ describe('TelemetryEventRelay', () => {
 				notLoadedWarningCount: 0,
 				blockedByInstanceWarningCount: 0,
 			});
+			await flushPromises();
 
 			expect(telemetry.track).toHaveBeenCalledWith(
 				TELEMETRY_EVENT.TYPE_AVAILABILITY_POLICIES.USER_SAVED_TYPE_AVAILABILITY_POLICY,
@@ -1374,7 +1522,7 @@ describe('TelemetryEventRelay', () => {
 			);
 		});
 
-		it('should expand a package rule into the types it actually blocks', () => {
+		it('should expand a package rule into the types it actually blocks', async () => {
 			eventService.emit('node-type-policy-saved', {
 				updatedBy: 'user123',
 				kind: 'node-types',
@@ -1388,6 +1536,7 @@ describe('TelemetryEventRelay', () => {
 				notLoadedWarningCount: 0,
 				blockedByInstanceWarningCount: 0,
 			});
+			await flushPromises();
 
 			expect(telemetry.track).toHaveBeenCalledWith(
 				TELEMETRY_EVENT.TYPE_AVAILABILITY_POLICIES.USER_SAVED_TYPE_AVAILABILITY_POLICY,
@@ -1399,7 +1548,7 @@ describe('TelemetryEventRelay', () => {
 			);
 		});
 
-		it('should cap the listed types and flag that it did', () => {
+		it('should cap the listed types and flag that it did', async () => {
 			const names = Array.from({ length: 250 }, (_, i) => `n8n-nodes-base.node${i}`);
 			nodeTypes.getKnownTypes.mockReturnValue(knownTypes(...names));
 
@@ -1420,6 +1569,7 @@ describe('TelemetryEventRelay', () => {
 				notLoadedWarningCount: 0,
 				blockedByInstanceWarningCount: 0,
 			});
+			await flushPromises();
 
 			const properties = vi.mocked(telemetry.track).mock.calls.at(-1)?.[1];
 			expect(properties).toMatchObject({
@@ -1431,7 +1581,7 @@ describe('TelemetryEventRelay', () => {
 			expect(properties?.allowed_types).toHaveLength(100);
 		});
 
-		it('should report every known type as blocked when nothing is allowed', () => {
+		it('should report every known type as blocked when nothing is allowed', async () => {
 			eventService.emit('node-type-policy-saved', {
 				updatedBy: 'user123',
 				kind: 'node-types',
@@ -1445,6 +1595,7 @@ describe('TelemetryEventRelay', () => {
 				notLoadedWarningCount: 0,
 				blockedByInstanceWarningCount: 0,
 			});
+			await flushPromises();
 
 			expect(telemetry.track).toHaveBeenCalledWith(
 				TELEMETRY_EVENT.TYPE_AVAILABILITY_POLICIES.USER_SAVED_TYPE_AVAILABILITY_POLICY,
@@ -1463,7 +1614,7 @@ describe('TelemetryEventRelay', () => {
 
 		it.each(['created', 'updated'] as const)(
 			'should not report a composed save as a %s document, which would double-count it',
-			(operation) => {
+			async (operation) => {
 				eventService.emit(`node-type-policy-document-${operation}`, {
 					updatedBy: 'user123',
 					kind: 'node-types',
@@ -1472,6 +1623,7 @@ describe('TelemetryEventRelay', () => {
 					before: { rules: [], version: 1 },
 					after: { rules: [denyRule], version: 2 },
 				});
+				await flushPromises();
 
 				expect(telemetry.track).not.toHaveBeenCalledWith(
 					TELEMETRY_EVENT.TYPE_AVAILABILITY_POLICIES.USER_UPDATED_TYPE_AVAILABILITY_POLICY_DOCUMENT,
@@ -1480,7 +1632,7 @@ describe('TelemetryEventRelay', () => {
 			},
 		);
 
-		it('should track replaced attachments', () => {
+		it('should track replaced attachments', async () => {
 			const event: RelayEventMap['node-type-policy-attachments-updated'] = {
 				updatedBy: 'user123',
 				kind: 'node-types',
@@ -1500,6 +1652,7 @@ describe('TelemetryEventRelay', () => {
 			};
 
 			eventService.emit('node-type-policy-attachments-updated', event);
+			await flushPromises();
 
 			expect(telemetry.track).toHaveBeenCalledWith(
 				TELEMETRY_EVENT.TYPE_AVAILABILITY_POLICIES
@@ -1518,7 +1671,7 @@ describe('TelemetryEventRelay', () => {
 			);
 		});
 
-		it('should report credential type policy attachments with their own kind', () => {
+		it('should report credential type policy attachments with their own kind', async () => {
 			const event: RelayEventMap['node-type-policy-attachments-updated'] = {
 				updatedBy: 'user123',
 				kind: 'credential-types',
@@ -1529,6 +1682,7 @@ describe('TelemetryEventRelay', () => {
 			};
 
 			eventService.emit('node-type-policy-attachments-updated', event);
+			await flushPromises();
 
 			expect(telemetry.track).toHaveBeenCalledWith(
 				TELEMETRY_EVENT.TYPE_AVAILABILITY_POLICIES
@@ -1537,7 +1691,7 @@ describe('TelemetryEventRelay', () => {
 			);
 		});
 
-		it('should drop attachments with an unrecognized kind instead of reporting them', () => {
+		it('should drop attachments with an unrecognized kind instead of reporting them', async () => {
 			const event: RelayEventMap['node-type-policy-attachments-updated'] = {
 				updatedBy: 'user123',
 				kind: 'not-a-registered-kind',
@@ -1548,6 +1702,7 @@ describe('TelemetryEventRelay', () => {
 			};
 
 			eventService.emit('node-type-policy-attachments-updated', event);
+			await flushPromises();
 
 			expect(telemetry.track).not.toHaveBeenCalled();
 		});
@@ -1587,8 +1742,23 @@ describe('TelemetryEventRelay', () => {
 				delegate_rule_count: 0,
 			};
 
-			it('should report the rules of every attachment of the deleted project policy', () => {
+			it('should report the role of the user who deleted the project policy', async () => {
+				userRepository.findByIdWithRole.mockResolvedValueOnce(
+					mock<User>({ role: GLOBAL_OWNER_ROLE }),
+				);
+
 				eventService.emit('node-type-policy-scope-deleted', deletedScope());
+				await flushPromises();
+
+				expect(telemetry.track).toHaveBeenCalledWith(
+					TELEMETRY_EVENT.TYPE_AVAILABILITY_POLICIES.USER_DELETED_TYPE_AVAILABILITY_POLICY,
+					{ user_id: 'user123', source: 'user', acting_as: 'instance_admin', ...deletedPolicy },
+				);
+			});
+
+			it('should report the rules of every attachment of the deleted project policy', async () => {
+				eventService.emit('node-type-policy-scope-deleted', deletedScope());
+				await flushPromises();
 
 				expect(telemetry.track).toHaveBeenCalledWith(
 					TELEMETRY_EVENT.TYPE_AVAILABILITY_POLICIES.USER_DELETED_TYPE_AVAILABILITY_POLICY,
@@ -1596,11 +1766,12 @@ describe('TelemetryEventRelay', () => {
 				);
 			});
 
-			it('should report a delete with no acting user as an environment write', () => {
+			it('should report a delete with no acting user as an environment write', async () => {
 				eventService.emit(
 					'node-type-policy-scope-deleted',
 					deletedScope({ updatedBy: 'environment' }),
 				);
+				await flushPromises();
 
 				expect(telemetry.track).toHaveBeenCalledWith(
 					TELEMETRY_EVENT.TYPE_AVAILABILITY_POLICIES.USER_DELETED_TYPE_AVAILABILITY_POLICY,
@@ -1608,11 +1779,12 @@ describe('TelemetryEventRelay', () => {
 				);
 			});
 
-			it('should drop a delete with an unrecognized kind instead of reporting it', () => {
+			it('should drop a delete with an unrecognized kind instead of reporting it', async () => {
 				eventService.emit(
 					'node-type-policy-scope-deleted',
 					deletedScope({ kind: 'not-a-registered-kind' }),
 				);
+				await flushPromises();
 
 				expect(telemetry.track).not.toHaveBeenCalled();
 			});
@@ -4564,6 +4736,7 @@ describe('TelemetryEventRelay', () => {
 					ownershipService,
 					moduleRegistry,
 					workflowHistoryRepository,
+					userRepository,
 				).init();
 			});
 
@@ -7568,6 +7741,7 @@ describe('TelemetryEventRelay', () => {
 				ownershipService,
 				moduleRegistry,
 				workflowHistoryRepository,
+				userRepository,
 			).init();
 		});
 
@@ -7722,6 +7896,7 @@ describe('TelemetryEventRelay', () => {
 				ownershipService,
 				moduleRegistry,
 				workflowHistoryRepository,
+				userRepository,
 			).init();
 		});
 
