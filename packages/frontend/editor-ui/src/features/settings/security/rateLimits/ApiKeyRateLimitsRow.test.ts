@@ -94,6 +94,7 @@ describe('ApiKeyRateLimitsRow', () => {
 			const { getByTestId, queryByTestId } = await renderLoaded();
 
 			expect(getByTestId('rate-limits-count')).toHaveTextContent('No limits');
+			expect(queryByTestId('rate-limits-locked-label')).not.toBeInTheDocument();
 			expect(queryByTestId('rate-limits-locked-reason')).not.toBeInTheDocument();
 		});
 
@@ -306,14 +307,16 @@ describe('ApiKeyRateLimitsRow', () => {
 
 			expect(row).toHaveAttribute('aria-disabled', 'true');
 			expect(screen.queryByTestId('rate-limits-dialog')).not.toBeInTheDocument();
-			expect(getByTestId('rate-limits-locked-reason')).toBeVisible();
+			expect(getByTestId('rate-limits-locked-label')).toHaveTextContent(
+				'Managed via environment variables',
+			);
 			expect(row).toHaveAccessibleDescription(
 				'An environment variable turns these limits off. To turn them on, edit the variable.',
 			);
 
 			await userEvent.hover(getByTestId('rate-limits-count'));
 
-			// One copy under the row, one in the tooltip.
+			// One copy for screen readers, one in the tooltip.
 			await waitFor(() =>
 				expect(
 					screen.getAllByText(
@@ -353,14 +356,14 @@ describe('ApiKeyRateLimitsRow', () => {
 
 			expect(row).toHaveAttribute('aria-disabled', 'true');
 			expect(screen.queryByTestId('rate-limits-dialog')).not.toBeInTheDocument();
-			expect(getByTestId('rate-limits-locked-reason')).toBeVisible();
+			expect(getByTestId('rate-limits-locked-label')).toHaveTextContent('API keys are off');
 			expect(row).toHaveAccessibleDescription(
 				'API keys are turned off on this instance, so these limits do not apply.',
 			);
 
 			await userEvent.hover(getByTestId('rate-limits-count'));
 
-			// One copy under the row, one in the tooltip.
+			// One copy for screen readers, one in the tooltip.
 			await waitFor(() =>
 				expect(
 					screen.getAllByText(

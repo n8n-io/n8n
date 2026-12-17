@@ -5,7 +5,13 @@ import type {
 	PublicApiRateLimitSettings,
 	PublicApiRateLimitSettingsResponse,
 } from '@n8n/api-types';
-import { N8nSettingsRow, N8nSettingsRowConfigure, N8nText, N8nTooltip } from '@n8n/design-system';
+import {
+	N8nSettingsRow,
+	N8nSettingsRowConfigure,
+	N8nText,
+	N8nTooltip,
+	N8nVisuallyHidden,
+} from '@n8n/design-system';
 import { useI18n } from '@n8n/i18n';
 import { useToast } from '@n8n/composables/useToast';
 import * as rateLimitSettingsApi from '@n8n/rest-api-client/api/public-api-rate-limit-settings';
@@ -60,6 +66,11 @@ const lockedReason = computed(() =>
 	areApiKeysDisabled.value
 		? i18n.baseText('settings.security.rateLimits.apiKeysDisabled')
 		: i18n.baseText('settings.security.rateLimits.envLocked.off'),
+);
+const lockedLabel = computed(() =>
+	areApiKeysDisabled.value
+		? i18n.baseText('settings.security.rateLimits.apiKeysDisabled.label')
+		: i18n.baseText('settings.security.rateLimits.envLocked.off.label'),
 );
 
 const limitCount = computed(() => {
@@ -116,19 +127,28 @@ async function save(next: PublicApiRateLimitSettings) {
 				<N8nText size="small" :color="isLocked ? 'text-xlight' : 'text-light'">
 					{{ i18n.baseText('settings.security.rateLimits.description') }}
 				</N8nText>
-				<N8nText
+				<!-- The tooltip text is not in the page until a hover, so screen readers get the reason from here. -->
+				<N8nVisuallyHidden
 					v-if="isLocked"
 					:id="lockedReasonId"
-					size="small"
-					color="text-light"
 					data-test-id="rate-limits-locked-reason"
 				>
 					{{ lockedReason }}
-				</N8nText>
+				</N8nVisuallyHidden>
 			</template>
 			<template #action>
 				<N8nTooltip :disabled="!isLocked" :content="lockedReason">
-					<N8nSettingsRowConfigure :value="limitCount" data-test-id="rate-limits-count" />
+					<span :class="$style.action">
+						<N8nText
+							v-if="isLocked"
+							size="small"
+							color="text-light"
+							data-test-id="rate-limits-locked-label"
+						>
+							{{ lockedLabel }}
+						</N8nText>
+						<N8nSettingsRowConfigure :value="limitCount" data-test-id="rate-limits-count" />
+					</span>
 				</N8nTooltip>
 			</template>
 		</N8nSettingsRow>
@@ -143,3 +163,11 @@ async function save(next: PublicApiRateLimitSettings) {
 		/>
 	</template>
 </template>
+
+<style lang="scss" module>
+.action {
+	display: inline-flex;
+	align-items: center;
+	gap: var(--spacing--xs);
+}
+</style>
