@@ -102,7 +102,16 @@ export class AgentBuilderPage extends BasePage {
 	}
 
 	getComposer(mode: 'build' | 'test'): Locator {
-		return (mode === 'build' ? this.getAssistantChat() : this.getPreviewDock()).locator('textarea');
+		const panel = mode === 'build' ? this.getAssistantChat() : this.getPreviewDock();
+		return panel
+			.locator('[data-testid="chat-input"], [data-test-id="instance-ai-composer"]')
+			.locator('textarea, [contenteditable][aria-multiline="true"]');
+	}
+
+	async getBuildDraft(): Promise<string> {
+		return await this.getComposer('build').evaluate((element) =>
+			element instanceof HTMLTextAreaElement ? element.value : (element.textContent ?? ''),
+		);
 	}
 
 	getBuildAgentAttachment(): Locator {

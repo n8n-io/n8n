@@ -11,7 +11,8 @@ import {
 	FoldStepRegistry,
 	WorkflowStatisticsRepository,
 } from '@n8n/db';
-import { Time } from '@n8n/constants';
+import { LICENSE_FEATURES, Time } from '@n8n/constants';
+import type { InvalidCertReason } from '@n8n_io/license-sdk';
 import { Container } from '@n8n/di';
 import { InstanceSettings, BinaryDataConfig, ErrorReporter } from 'n8n-core';
 import http from 'node:http';
@@ -472,6 +473,18 @@ describe('Start - AuthRolesService initialization', () => {
 			memoryGuard: { enabled: false },
 		};
 
+		const setupMultiMainInstance = (isLeader: boolean) => {
+			// @ts-expect-error - Read-only property, but needed for testing
+			instanceSettings.instanceType = 'main';
+			Reflect.deleteProperty(instanceSettings, 'isMultiMain');
+			instanceSettings.setMultiMainEnabled(false);
+			instanceSettings.setMultiMainLicensed(false);
+			Object.defineProperty(instanceSettings, 'isLeader', {
+				get: vi.fn(() => isLeader),
+				configurable: true,
+			});
+		};
+
 		beforeEach(() => {
 			vi.useFakeTimers();
 		});
@@ -480,6 +493,10 @@ describe('Start - AuthRolesService initialization', () => {
 			vi.useRealTimers();
 			// Restore original mock so other tests aren't affected
 			license.isMultiMainLicensed = (() => true) as unknown as typeof license.isMultiMainLicensed;
+			license.isCertOnlyExpired.mockReset();
+			license.hasFeatureInCert.mockReset();
+			license.getExpiryDate.mockReset();
+			license.getInvalidReasons.mockReset();
 		});
 
 		it('should retry and succeed when follower finds license cert on retry', async () => {
@@ -540,6 +557,112 @@ describe('Start - AuthRolesService initialization', () => {
 			// Followers only retry via reload; leaders should fail immediately
 			expect(license.reload).not.toHaveBeenCalled();
 		});
+
+		it('should start leader in multi-main and log one error with expiry date when cert is only expired and entitlement is active', async () => {
+			setupMultiMainInstance(true);
+			// @ts-expect-error - Accessing protected property for testing
+			start.globalConfig = multiMainConfig;
+			const expiryDate = new Date('2026-12-01T00:00:00.000Z');
+			// @ts-expect-error - Accessing protected property for testing
+			const errorSpy = vi.spyOn(start.logger, 'error');
+
+			license.isMultiMainLicensed = vi
+				.fn()
+				.mockReturnValue(false) as unknown as typeof license.isMultiMainLicensed;
+			license.isCertOnlyExpired.mockReturnValue(true);
+			license.hasFeatureInCert.mockImplementation(
+				(feature) => feature === LICENSE_FEATURES.MULTIPLE_MAIN_INSTANCES,
+			);
+			license.getExpiryDate.mockReturnValue(expiryDate);
+
+			await start.init();
+
+			expect(instanceSettings.isMultiMain).toBe(true);
+			expect(multiMainSetup.registerEventHandlers).toHaveBeenCalledTimes(1);
+			expect(license.reload).not.toHaveBeenCalled();
+			expect(errorSpy).toHaveBeenCalledTimes(1);
+			expect(errorSpy).toHaveBeenCalledWith(expect.stringContaining('2026-12-01T00:00:00.000Z'));
+		});
+
+		it('should start follower in multi-main without reloading when cert is only expired and entitlement is active', async () => {
+			setupMultiMainInstance(false);
+			// @ts-expect-error - Accessing protected property for testing
+			start.globalConfig = multiMainConfig;
+			const expiryDate = new Date('2026-12-01T00:00:00.000Z');
+			// @ts-expect-error - Accessing protected property for testing
+			const errorSpy = vi.spyOn(start.logger, 'error');
+
+			license.isMultiMainLicensed = vi
+				.fn()
+				.mockReturnValue(false) as unknown as typeof license.isMultiMainLicensed;
+			license.isCertOnlyExpired.mockReturnValue(true);
+			license.hasFeatureInCert.mockImplementation(
+				(feature) => feature === LICENSE_FEATURES.MULTIPLE_MAIN_INSTANCES,
+			);
+			license.getExpiryDate.mockReturnValue(expiryDate);
+
+			await start.init();
+
+			expect(instanceSettings.isMultiMain).toBe(true);
+			expect(license.reload).not.toHaveBeenCalled();
+			expect(errorSpy).toHaveBeenCalledTimes(1);
+			expect(errorSpy).toHaveBeenCalledWith(expect.stringContaining('2026-12-01T00:00:00.000Z'));
+		});
+
+		it.each<{
+			scenario: string;
+			onlyExpired: boolean;
+			hasMultiMain: boolean;
+			invalidReasons: InvalidCertReason[];
+		}>([
+			{
+				scenario: 'expired cert with wrong fingerprint',
+				onlyExpired: false,
+				hasMultiMain: true,
+				invalidReasons: ['expired', 'fingerprint'],
+			},
+			{
+				scenario: 'ended contract on expired cert',
+				onlyExpired: true,
+				hasMultiMain: false,
+				invalidReasons: ['expired'],
+			},
+			{
+				scenario: 'no cert',
+				onlyExpired: false,
+				hasMultiMain: false,
+				invalidReasons: ['missing'],
+			},
+			{
+				scenario: 'valid cert without multi-main',
+				onlyExpired: false,
+				hasMultiMain: false,
+				invalidReasons: [],
+			},
+		])(
+			'should throw FeatureNotLicensedError with invalidReasons for $scenario',
+			async ({ onlyExpired, hasMultiMain, invalidReasons }) => {
+				setupMultiMainInstance(true);
+				// @ts-expect-error - Accessing protected property for testing
+				start.globalConfig = multiMainConfig;
+
+				license.isMultiMainLicensed = vi
+					.fn()
+					.mockReturnValue(false) as unknown as typeof license.isMultiMainLicensed;
+				license.isCertOnlyExpired.mockReturnValue(onlyExpired);
+				license.hasFeatureInCert.mockReturnValue(hasMultiMain);
+				license.getInvalidReasons.mockReturnValue(invalidReasons);
+
+				const error = await start.init().catch((err: unknown) => err);
+
+				expect(error).toBeInstanceOf(FeatureNotLicensedError);
+				expect((error as FeatureNotLicensedError).extra).toMatchObject({
+					cert: {
+						invalidReasons,
+					},
+				});
+			},
+		);
 	});
 
 	describe('init - memory guard', () => {

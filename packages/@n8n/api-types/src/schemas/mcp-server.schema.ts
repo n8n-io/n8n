@@ -306,9 +306,23 @@ export const MCP_SERVER_CONSENT_TYPE = 'mcp-server';
  * - `not_member`: the person has no role in the project of the server.
  * - `no_connect_scope`: the role of the person in the project cannot connect.
  * - `blocked`: a builder blocked the person on this server.
+ * - `no_preview_access`: the role of the person cannot use the test URL (the preview).
  */
-export const mcpServerConnectRefusalSchema = z.enum(['not_member', 'no_connect_scope', 'blocked']);
+export const mcpServerConnectRefusalSchema = z.enum([
+	'not_member',
+	'no_connect_scope',
+	'blocked',
+	'no_preview_access',
+]);
 export type McpServerConnectRefusal = z.infer<typeof mcpServerConnectRefusalSchema>;
+
+/**
+ * The URL of a server that a client uses:
+ * - `published`: the server URL (the UI calls it "Production URL"). It serves the published version.
+ * - `preview`: `<server URL>/preview` (the UI calls it "Test URL"). It serves the draft.
+ */
+export const mcpServerUrlTargetSchema = z.enum(['published', 'preview']);
+export type McpServerUrlTarget = z.infer<typeof mcpServerUrlTargetSchema>;
 
 /**
  * The id of a server version. A write sends the draft version id that the client last saw, and

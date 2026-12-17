@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import type { McpServerResponse } from '@n8n/api-types';
+import type { McpServerResponse, McpServerUrlTarget } from '@n8n/api-types';
 import {
 	N8nDialog,
 	N8nDialogBody,
@@ -9,25 +9,50 @@ import {
 	N8nText,
 } from '@n8n/design-system';
 import { useI18n } from '@n8n/i18n';
-import { computed } from 'vue';
+import { computed, ref } from 'vue';
 import { I18nT } from 'vue-i18n';
 
 import McpServerClientSetup from './McpServerClientSetup.vue';
-import { useMcpServerUrl } from '../composables/useMcpServerUrl';
+import McpServerUrlTargetToggle from './McpServerUrlTargetToggle.vue';
+import { liveSlug, useMcpServerUrl } from '../composables/useMcpServerUrl';
+import { urlTargetFor } from '../utils/server-url-target';
 
 const props = defineProps<{
-	server: Pick<McpServerResponse, 'id' | 'name' | 'publishedSlug' | 'project'>;
+	server: Pick<
+		McpServerResponse,
+		'id' | 'name' | 'slug' | 'project' | 'publishedSlug' | 'publishState'
+	>;
+	/** The test URL needs the update scope, so a person without it sees only the production URL. */
+	canUseTestUrl: boolean;
 }>();
 
 const open = defineModel<boolean>('open', { required: true });
 
 const i18n = useI18n();
-const { serverUrl } = useMcpServerUrl();
+const { urlFor } = useMcpServerUrl();
+
+const pickedTarget = ref<McpServerUrlTarget | null>(null);
+const target = computed<McpServerUrlTarget>({
+	get: () => (props.canUseTestUrl ? urlTargetFor(props.server, pickedTarget.value) : 'published'),
+	set: (next) => {
+		pickedTarget.value = next;
+	},
+});
+
+// The test URL gets its own client name and connector name, so one client can hold both URLs and
+// the builder can tell them apart.
+const TEST_CLIENT_NAME_SUFFIX = '-test';
+const TEST_CONNECTOR_NAME_SUFFIX = ' (test)';
 
 const setupServer = computed(() => {
-	const { id, name, publishedSlug } = props.server;
-	if (!publishedSlug) return null;
-	return { id, name, slug: publishedSlug, serverUrl: serverUrl(publishedSlug) };
+	const isTest = target.value === 'preview';
+	if (!isTest && !props.server.publishedSlug) return null;
+	return {
+		id: props.server.id,
+		name: isTest ? `${props.server.name}${TEST_CONNECTOR_NAME_SUFFIX}` : props.server.name,
+		slug: isTest ? `${props.server.slug}${TEST_CLIENT_NAME_SUFFIX}` : liveSlug(props.server),
+		serverUrl: urlFor(props.server, target.value),
+	};
 });
 </script>
 
@@ -45,7 +70,9 @@ const setupServer = computed(() => {
 				<N8nDialogDescription>
 					{{
 						i18n.baseText(
-							setupServer ? 'mcpServers.connect.description' : 'mcpServers.share.unpublished',
+							server.publishedSlug
+								? 'mcpServers.connect.description'
+								: 'mcpServers.share.unpublished',
 						)
 					}}
 				</N8nDialogDescription>
@@ -66,6 +93,7 @@ const setupServer = computed(() => {
 					{{ i18n.baseText('mcpServers.share.who.personalUnnamed') }}
 				</template>
 			</N8nText>
+			<McpServerUrlTargetToggle v-if="canUseTestUrl" v-model:target="target" :server="server" />
 			<McpServerClientSetup :class="$style.setup" :server="setupServer" surface="connect_modal" />
 		</N8nDialogBody>
 	</N8nDialog>

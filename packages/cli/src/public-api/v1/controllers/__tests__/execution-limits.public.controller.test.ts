@@ -30,6 +30,7 @@ describe('ExecutionLimitsPublicController route metadata', () => {
 	it('mounts at /execution-limits with the instance, project and scope policy routes', () => {
 		expect(metadata.basePath).toBe('/execution-limits');
 		expect(routeCases.map(({ handlerName }) => handlerName).sort()).toEqual([
+			'deleteExecutionLimitScopePolicy',
 			'deleteProjectExecutionLimit',
 			'getExecutionLimitScopePolicy',
 			'getInstanceExecutionLimit',
@@ -87,7 +88,7 @@ describe('ExecutionLimitsPublicController route metadata', () => {
 	it.each(routeCases)(
 		'$handlerName starts its summary with Preview: and documents 503',
 		({ handlerName, route }) => {
-			const isDelete = handlerName === 'deleteProjectExecutionLimit';
+			const isDelete = handlerName.startsWith('delete');
 
 			expect(route.summary).toMatch(/^Preview:/);
 			expect(route.successStatus).toBe(isDelete ? 204 : 200);
@@ -141,7 +142,7 @@ describe('ExecutionLimitsPublicController with the module disabled', () => {
 			ServiceUnavailableError,
 		);
 		await expect(
-			controller.putExecutionLimitScopePolicy(req, res, 'newProjects', { policyId: null }),
+			controller.putExecutionLimitScopePolicy(req, res, 'newProjects', { policyId: 'policy-1' }),
 		).rejects.toThrow(ServiceUnavailableError);
 
 		expect(moduleRegistry.isActive).toHaveBeenCalledWith('execution-limits');

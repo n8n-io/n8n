@@ -291,16 +291,36 @@ describe('GET /projects/:projectId/mcp-servers/:serverId/connections', () => {
 	});
 });
 
+describe('POST /projects/:projectId/mcp-servers/:serverId/revert', () => {
+	it('ends test URL tokens when reverting a slug change but keeps production tokens', async () => {
+		await ownerAgent.patch(serverPath()).send({ slug: 'new-draft' }).expect(200);
+		await addRefreshToken(owner, resourceUrl(server.slug), 'production');
+		await addRefreshToken(owner, `${resourceUrl('new-draft')}/preview`, 'draft');
+		await addRefreshToken(owner, `${resourceUrl(server.slug)}/preview`, 'old-preview');
+
+		await ownerAgent.post(`${serverPath()}/revert`).expect(200);
+
+		expect(await refreshTokens()).toEqual(['production']);
+	});
+});
+
 describe('POST /projects/:projectId/mcp-servers/:serverId/blocks', () => {
 	it('keeps refresh tokens while offline until the builder blocks the person or deletes the server', async () => {
 		await addRefreshToken(tom, resourceUrl(server.slug), 'tom-this-server');
 		await addRefreshToken(maya, resourceUrl(server.slug), 'maya-this-server');
 		await ownerAgent.patch(serverPath()).send({ slug: 'new-draft' }).expect(200);
+		await addRefreshToken(tom, `${resourceUrl('new-draft')}/preview`, 'tom-preview');
+		await addRefreshToken(maya, `${resourceUrl('new-draft')}/preview`, 'maya-preview');
 		await ownerAgent.post(`${serverPath()}/unpublish`).expect(200);
-		expect(await refreshTokens()).toEqual(['maya-this-server', 'tom-this-server']);
+		expect(await refreshTokens()).toEqual([
+			'maya-preview',
+			'maya-this-server',
+			'tom-preview',
+			'tom-this-server',
+		]);
 
 		await ownerAgent.post(`${serverPath()}/blocks`).send({ userId: tom.id }).expect(200);
-		expect(await refreshTokens()).toEqual(['maya-this-server']);
+		expect(await refreshTokens()).toEqual(['maya-preview', 'maya-this-server']);
 		await ownerAgent.delete(serverPath()).expect(200);
 		expect(await refreshTokens()).toEqual([]);
 	});

@@ -221,7 +221,10 @@ describe('custom MCP server events', () => {
 		).not.toBeNull();
 	});
 
-	it('accepts tool call, connect, skill read, agent hard stop, and client initialize events', () => {
+	it.each([
+		{ target: 'published', version_number: 1, is_preview: false },
+		{ target: 'preview', version_number: null, is_preview: true },
+	])('accepts $target tool calls and connections', ({ target, version_number, is_preview }) => {
 		expect(
 			getEventValidationError(events.USER_CALLED_CUSTOM_MCP_SERVER_TOOL, {
 				server_id: 'server-1',
@@ -232,6 +235,8 @@ describe('custom MCP server events', () => {
 				client_type: 'cli',
 				is_creator: true,
 				tool_kind: 'agent',
+				version_number,
+				is_preview,
 				status: 'unfinished',
 				error_reason: 'still_running',
 				duration_ms: 50_000,
@@ -247,9 +252,12 @@ describe('custom MCP server events', () => {
 				client_brand: 'cursor',
 				client_type: 'ide',
 				is_creator: false,
+				target,
 			}),
 		).toBeNull();
+	});
 
+	it('accepts skill read, file read, agent hard stop, and client initialize events', () => {
 		expect(
 			getEventValidationError(events.USER_READ_CUSTOM_MCP_SERVER_SKILL, {
 				server_id: 'server-1',

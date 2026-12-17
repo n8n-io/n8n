@@ -216,14 +216,31 @@ export class McpServerRepository {
 		slug: string,
 		ctx: OperationContext = {},
 	): Promise<McpServerRecord | null> {
-		const manager = this.table.managerFor(ctx);
-		const server = await manager
+		return await this.findBySlug(slug, 'published', ctx);
+	}
+
+	/**
+	 * The server that the preview URL with this slug serves, with the fields of its draft. A URL
+	 * change in the draft moves the preview at once.
+	 */
+	async findByDraftSlug(slug: string, ctx: OperationContext = {}): Promise<McpServerRecord | null> {
+		return await this.findBySlug(slug, 'draft', ctx);
+	}
+
+	private async findBySlug(
+		slug: string,
+		pointer: McpServerPointer,
+		ctx: OperationContext,
+	): Promise<McpServerRecord | null> {
+		const column = pointer === 'draft' ? 'draftVersionId' : 'publishedVersionId';
+		const server = await this.table
+			.managerFor(ctx)
 			.createQueryBuilder(McpServer, 'server')
-			.innerJoin(McpServerVersion, 'version', 'version.id = server.publishedVersionId')
+			.innerJoin(McpServerVersion, 'version', `version.id = server.${column}`)
 			.where('version.slug = :slug AND server.deletedAt IS NULL', { slug })
 			.getOne();
 		if (!server) return null;
-		const [record] = await this.toRecords([server], 'published', ctx);
+		const [record] = await this.toRecords([server], pointer, ctx);
 		return record ?? null;
 	}
 

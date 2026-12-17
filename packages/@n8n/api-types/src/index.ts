@@ -1283,6 +1283,9 @@ export {
 
 export {
 	AGENT_SAFE_TESTING_FLAG,
+	AGENT_TEST_CHAT_SIMULATOR_FLAG,
+	testChatSimulatorSchema,
+	type TestChatSimulator,
 	toolCallRouteSchema,
 	toolCallReasonSchema,
 	toolCallEvidenceSchema,
@@ -1312,3 +1315,5 @@ export type {
 	AgentTestRunCommitActionResult,
 	AgentTestRunCommitResponse,
 } from './schemas/agent-safe-testing.schema';
+
+export type { ExecutionAgentRun } from './execution-agent-run';

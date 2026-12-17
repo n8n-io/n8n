@@ -7,6 +7,7 @@ import type {
 	McpServerToolDetailResponse,
 	McpServerToolDraftField,
 	McpServerToolResponse,
+	McpServerUrlTarget,
 	UpdateMcpServerToolDto,
 } from '@n8n/api-types';
 import { useLatestFetch } from '@n8n/composables/useLatestFetch';
@@ -36,6 +37,7 @@ import {
 	updateTool,
 } from '../mcp-servers.api';
 import { getMcpServerPermissions } from '../mcp-servers.permissions';
+import { urlTargetFor } from '../utils/server-url-target';
 import { brokenReasonText } from '../utils/tool-broken-reason';
 import McpAgentAddModal from './McpAgentAddModal.vue';
 import McpNodeToolModal from './McpNodeToolModal.vue';
@@ -46,6 +48,7 @@ import McpServerPanel from './McpServerPanel.vue';
 import McpServerSkillDialog from './McpServerSkillDialog.vue';
 import McpServerToolChip from './McpServerToolChip.vue';
 import McpServerToolDialog from './McpServerToolDialog.vue';
+import McpServerUrlField from './McpServerUrlField.vue';
 import McpWorkflowAddModal from './McpWorkflowAddModal.vue';
 
 const PENDING_AGENT_ID_STATE = 'instanceAiPendingAgentId';
@@ -93,6 +96,14 @@ const style = useCssModule();
 
 const server = ref<McpServerDetailResponse | null>(null);
 const loading = ref(true);
+/** The URL that the user picked in the "Server URL" panel. Without a pick, the default of the server applies. */
+const pickedUrlTarget = ref<McpServerUrlTarget | null>(null);
+const urlTarget = computed<McpServerUrlTarget>({
+	get: () => (server.value ? urlTargetFor(server.value, pickedUrlTarget.value) : 'preview'),
+	set: (target) => {
+		pickedUrlTarget.value = target;
+	},
+});
 const descriptionRevision = ref(0);
 const savingDescription = ref(false);
 const pickerOpen = ref(false);
@@ -465,6 +476,8 @@ async function refreshUnpublishedChanges() {
 	try {
 		const next = await getMcpServer(rootStore.restApiContext, props.projectId, props.serverId);
 		if (!isLatest() || !server.value) return;
+		// The publish state decides the default URL: a draft with changes shows the Test URL.
+		server.value.publishState = next.publishState;
 		const changes = new Map(next.tools.map((tool) => [tool.id, tool.unpublishedChange]));
 		server.value.tools = server.value.tools.map((tool) => {
 			const change = changes.get(tool.id);
@@ -575,6 +588,7 @@ async function onDescription(description: string) {
 				...server.value,
 				description: updated.description,
 				updatedAt: updated.updatedAt,
+				publishState: updated.publishState,
 			};
 		}
 		emit('server-updated', updated);
@@ -820,6 +834,17 @@ onBeforeUnmount(() => {
 						@click="emit('build-with-assistant')"
 					/>
 				</template>
+			</McpServerPanel>
+
+			<McpServerPanel
+				:header="i18n.baseText('mcpServers.serverUrl.title')"
+				data-test-id="mcp-server-url-panel"
+			>
+				<McpServerUrlField
+					v-model:target="urlTarget"
+					:server="server"
+					:can-use-test-url="canUpdate"
+				/>
 			</McpServerPanel>
 
 			<McpServerDescriptionPanel

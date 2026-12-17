@@ -2,6 +2,7 @@ import {
 	MCP_SERVER_CONSENT_TYPE,
 	mcpServerSlugSchema,
 	type McpServerConnectRefusal,
+	type McpServerUrlTarget,
 } from '@n8n/api-types';
 import { ProjectScopeService, UrlService } from '@n8n/backend-services';
 import type { ProtectedResourceResolver } from '@n8n/backend-services/auth';
@@ -27,12 +28,25 @@ export const MCP_SERVERS_PATH = '/mcp-servers';
 /** The surface of every protected resource of a custom server. */
 export const MCP_SERVERS_SURFACE = 'mcp-servers';
 
+/** The last path segment of the preview URL, after the slug. */
+export const MCP_SERVER_PREVIEW_SEGMENT = 'preview';
+
 const CONNECT_SCOPE: Scope = 'mcpServer:connect';
 
 /**
- * One protected resource for each server, with the server URL as the resource URL and the
- * token audience. So a token for one server does not work on another server or on the
- * instance MCP. Only the n8n sign-in (the system trusted source) issues these tokens.
+ * Only people who can edit a server can use its preview. The preview also asks for the connect
+ * scope, so a global grant of the update scope alone does not open the preview of every project.
+ */
+const PREVIEW_SCOPE: Scope = 'mcpServer:update';
+
+/** A server as one of its URLs serves it: the published version, or the draft for the preview. */
+export type McpServerServed = { server: McpServerRecord; target: McpServerUrlTarget };
+
+/**
+ * Two protected resources for each server: the server URL, and the preview URL
+ * (`<server URL>/preview`). The URL is the resource URL and the token audience. So a token for
+ * one URL does not work on the other URL, on another server, or on the instance MCP. Only the
+ * n8n sign-in (the system trusted source) issues these tokens.
  */
 @Service()
 export class McpServerProtectedResource implements ProtectedResourceResolver {
@@ -54,12 +68,20 @@ export class McpServerProtectedResource implements ProtectedResourceResolver {
 		return `${this.urls.getInstanceBaseUrl()}${MCP_SERVERS_PATH}/${server.slug}`;
 	}
 
+	/** The preview URL of the server. It serves the draft, so it uses the slug of the draft. */
+	previewUrl(server: Pick<McpServerRecord, 'slug'>): string {
+		return `${this.serverUrl(server)}/${MCP_SERVER_PREVIEW_SEGMENT}`;
+	}
+
 	/** Tokens belong to the last published URL even while the server is offline. */
-	async lastPublishedUrl(
-		server: Pick<McpServerRecord, 'id' | 'publishedSlug'>,
-	): Promise<string | null> {
+	async urlsOf(server: Pick<McpServerRecord, 'id' | 'slug' | 'publishedSlug'>): Promise<string[]> {
 		const slug = server.publishedSlug ?? (await this.versions.lastPublished(server.id))?.slug;
-		return slug ? this.serverUrl({ slug }) : null;
+		return [...(slug ? [this.serverUrl({ slug })] : []), this.previewUrl(server)];
+	}
+
+	urlOf({ server, target }: McpServerServed): string {
+		if (target === 'preview') return this.previewUrl(server);
+		return this.serverUrl({ slug: server.publishedSlug ?? server.slug });
 	}
 
 	/** True for a URL that `serverUrl` can return. The server itself can be gone. */
@@ -67,15 +89,16 @@ export class McpServerProtectedResource implements ProtectedResourceResolver {
 		return url.startsWith(`${this.urls.getInstanceBaseUrl()}${MCP_SERVERS_PATH}/`);
 	}
 
-	forServer(server: McpServerRecord): ProtectedResource {
-		const url = this.serverUrl(server);
+	forServer(served: McpServerServed): ProtectedResource {
+		const { server, target } = served;
+		const url = this.urlOf(served);
 		// The server row or the instance switch can change between sign-in and a later request.
 		const current = async () => {
-			const found = await this.findServer(server.slug);
+			const found = await this.findServer(server.slug, target);
 			return found?.id === server.id ? found : null;
 		};
 		return {
-			id: `mcp-server:${server.id}`,
+			id: target === 'preview' ? `mcp-server:${server.id}:preview` : `mcp-server:${server.id}`,
 			surface: MCP_SERVERS_SURFACE,
 			displayName: server.name,
 			uiHints: { icon: 'mcp', consentType: MCP_SERVER_CONSENT_TYPE },
@@ -86,32 +109,34 @@ export class McpServerProtectedResource implements ProtectedResourceResolver {
 			isAvailable: async () => !!(await current()),
 			authorize: async (user) => {
 				const found = await current();
-				return !!found && (await this.canConnect(found, user));
+				return !!found && (await this.canConnect({ server: found, target }, user));
 			},
-			describeRefusal: async (user) => await this.describeRefusal(server, user),
+			describeRefusal: async (user) => await this.describeRefusal(served, user),
 		};
 	}
 
 	/**
 	 * The admission calls this on every request, and the consent service before consent. So a
-	 * block takes effect at once, also for an access token that is still valid.
+	 * block takes effect at once, also for an access token that is still valid. A block applies
+	 * to both URLs.
 	 */
-	async canConnect(server: McpServerRecord, user: ResourcePrincipal): Promise<boolean> {
+	async canConnect({ server, target }: McpServerServed, user: ResourcePrincipal): Promise<boolean> {
 		if (await this.blocks.isBlocked(server.id, user.id)) return false;
-		return await this.projectScope.hasScopes(user, server.projectId, [CONNECT_SCOPE]);
+		const scopes: Scope[] = target === 'preview' ? [PREVIEW_SCOPE, CONNECT_SCOPE] : [CONNECT_SCOPE];
+		return await this.projectScope.hasScopes(user, server.projectId, scopes);
 	}
 
 	async resolveByUrl(value: string): Promise<ProtectedResource | undefined> {
 		const prefix = `${this.urls.getInstanceBaseUrl()}${MCP_SERVERS_PATH}/`;
 		if (!value.startsWith(prefix)) return undefined;
-		return await this.resolveSlug(value.slice(prefix.length));
+		return await this.resolvePath(value.slice(prefix.length));
 	}
 
 	async resolveByPath(pathname: string): Promise<ProtectedResource | undefined> {
 		const basePath = new URL(this.urls.getInstanceBaseUrl()).pathname.replace(/\/$/, '');
 		const prefix = `${basePath}${MCP_SERVERS_PATH}/`;
 		if (!pathname.startsWith(prefix)) return undefined;
-		return await this.resolveSlug(pathname.slice(prefix.length));
+		return await this.resolvePath(pathname.slice(prefix.length));
 	}
 
 	/** The share page can report an offline server, but never returns its draft. */
@@ -123,9 +148,15 @@ export class McpServerProtectedResource implements ProtectedResourceResolver {
 		);
 	}
 
-	/** The server whose published version has this slug. A flag that is off hides every server, as if none exists. */
-	async findServer(slug: string): Promise<McpServerRecord | null> {
-		const lookup = await this.lookupServer(slug);
+	/**
+	 * The server that the URL with this slug serves: the published version for the server URL, the
+	 * draft for the preview URL. A flag that is off hides every server, as if none exists.
+	 */
+	async findServer(
+		slug: string,
+		target: McpServerUrlTarget = 'published',
+	): Promise<McpServerRecord | null> {
+		const lookup = await this.lookupServer(slug, target);
 		return lookup.status === 'found' ? lookup.server : null;
 	}
 
@@ -135,22 +166,32 @@ export class McpServerProtectedResource implements ProtectedResourceResolver {
 	 */
 	async lookupServer(
 		slug: string,
+		target: McpServerUrlTarget = 'published',
 	): Promise<{ status: 'found'; server: McpServerRecord } | { status: 'disabled' | 'not_found' }> {
 		if (!mcpServerSlugSchema.safeParse(slug).success) return { status: 'not_found' };
-		const server = await this.servers.findByPublishedSlug(slug);
+		const server =
+			target === 'preview'
+				? await this.servers.findByDraftSlug(slug)
+				: await this.servers.findByPublishedSlug(slug);
 		if (!server) return { status: 'not_found' };
 		if (!(await this.flag.isEnabled())) return { status: 'disabled' };
 		return { status: 'found', server };
 	}
 
-	private async resolveSlug(slug: string): Promise<ProtectedResource | undefined> {
-		const server = await this.findServer(slug);
-		return server ? this.forServer(server) : undefined;
+	/** The rest of a URL after `/mcp-servers/`: `<slug>` or `<slug>/preview`. */
+	private async resolvePath(rest: string): Promise<ProtectedResource | undefined> {
+		const [slug, segment, ...more] = rest.split('/');
+		if (more.length > 0 || (segment !== undefined && segment !== MCP_SERVER_PREVIEW_SEGMENT)) {
+			return undefined;
+		}
+		const target: McpServerUrlTarget = segment === undefined ? 'published' : 'preview';
+		const server = await this.findServer(slug, target);
+		return server ? this.forServer({ server, target }) : undefined;
 	}
 
 	/** A block comes first: a blocked person can also have a role that cannot connect. */
 	private async describeRefusal(
-		server: McpServerRecord,
+		{ server, target }: McpServerServed,
 		user: ResourcePrincipal,
 	): Promise<ConsentRefusal | undefined> {
 		const [withProject] = await this.servers.withProjects([server]);
@@ -162,7 +203,9 @@ export class McpServerProtectedResource implements ProtectedResourceResolver {
 			userId: user.id,
 			projectId: server.projectId,
 		});
-		const reason: McpServerConnectRefusal = role ? 'no_connect_scope' : 'not_member';
+		if (!role) return { reason: 'not_member', projectName };
+		const reason: McpServerConnectRefusal =
+			target === 'preview' ? 'no_preview_access' : 'no_connect_scope';
 		return { reason, projectName };
 	}
 }

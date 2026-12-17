@@ -52,10 +52,13 @@ export class McpServerAccessService {
 
 	async list(projectId: string, serverId: string): Promise<McpServerConnectionsResponse> {
 		const server = await this.findServer(projectId, serverId);
-		const [connections, blocks] = await Promise.all([
+		const [allConnections, blocks] = await Promise.all([
 			this.connections.listByServer(server.id),
 			this.blocks.listByServer(server.id),
 		]);
+		// The connections of the preview URL get their own mark in a later change. Until then the
+		// list shows the connections of the server URL only.
+		const connections = allConnections.filter((connection) => connection.target === 'published');
 		const people = await this.people([
 			...connections.map((connection) => connection.userId),
 			...blocks.map((block) => block.userId),
@@ -100,7 +103,7 @@ export class McpServerAccessService {
 				blockedUserId: userId,
 			});
 		}
-		await this.revokeTokens(server, userId);
+		await this.deleteRefreshTokens(server, userId);
 
 		const block = await this.blocks.findForPerson(server.id, userId);
 		// The insert above wrote the row, or found the row of an earlier block.
@@ -125,7 +128,7 @@ export class McpServerAccessService {
 		}
 		// A refresh that ran during the block can have written a new token. Delete it first, so the
 		// client signs in again. If the delete fails, the block stays and a retry works.
-		await this.revokeTokens(server, userId);
+		await this.deleteRefreshTokens(server, userId);
 		if (!(await this.blocks.deleteForPerson(server.id, userId))) {
 			throw new NotFoundError('User is not blocked');
 		}
@@ -150,13 +153,14 @@ export class McpServerAccessService {
 			await this.connections.deleteForPerson(server.id, userId, ctx);
 		});
 		// A refresh that ran during the block can have written a new token, as for restore.
-		await this.revokeTokens(server, userId);
+		await this.deleteRefreshTokens(server, userId);
 	}
 
-	/** The tokens belong to the published URL, not to the draft slug. */
-	private async revokeTokens(server: McpServerRecord, userId: string) {
-		const url = await this.resources.lastPublishedUrl(server);
-		if (url !== null) await this.refreshTokens.deleteForPerson(url, userId);
+	/** A block applies to both URLs, including the last production URL while offline. */
+	private async deleteRefreshTokens(server: McpServerRecord, userId: string): Promise<void> {
+		for (const url of await this.resources.urlsOf(server)) {
+			await this.refreshTokens.deleteForPerson(url, userId);
+		}
 	}
 
 	private async findServer(projectId: string, serverId: string): Promise<McpServerRecord> {
