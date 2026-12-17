@@ -5,7 +5,6 @@ import {
 	type InstanceAiEvalAgentRunOptions,
 } from '@n8n/api-types';
 import { Container, Service } from '@n8n/di';
-import { ExecutionsConfig } from '@n8n/config';
 import { TransactionRunner, type User } from '@n8n/db';
 import { UserError } from '@n8n/errors';
 
@@ -77,7 +76,6 @@ type EvalThreadDeletionRefs = Extract<
 export class AgentEvaluationService {
 	constructor(
 		private readonly settings: AgentsSettingsService,
-		private readonly executionsConfig: ExecutionsConfig,
 		private readonly repository: AgentRepository,
 		private readonly skillRefs: AgentSkillRefsService,
 		private readonly reconstruction: AgentRuntimeReconstructionService,
@@ -270,9 +268,6 @@ export class AgentEvaluationService {
 		agentId: string,
 		abortSignal?: AbortSignal,
 	) {
-		if (this.executionsConfig.mode === 'queue') {
-			return 'Agent eval execution requires main process mode — queue mode is not supported.';
-		}
 		if (!(await raceWithAbort(async () => await this.settings.getEnabled(), abortSignal))) {
 			return 'Agents are disabled. Ask an instance admin to enable them in Settings > Agents.';
 		}
