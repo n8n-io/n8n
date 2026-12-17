@@ -15,7 +15,15 @@ import {
 	expectProjectScopedAgentRoutes,
 	getRoutesByHandlerName,
 } from './test-utils/controller-route-metadata';
-import { SystemAgentRegistry } from '../system-agents/system-agent-registry';
+import type { AgentRepository } from '../repositories/agent.repository';
+
+function projectAgents() {
+	const repository = mock<AgentRepository>();
+	repository.existsByIdAndProjectId.mockImplementation(
+		async (id, projectId) => id === 'agent-1' && projectId === 'project-1',
+	);
+	return repository;
+}
 
 describe('AgentThreadsController route access scopes', () => {
 	expectProjectScopedAgentRoutes(AgentThreadsController);
@@ -60,7 +68,7 @@ describe('AgentThreadsController route access scopes', () => {
 			memoryTraceService,
 			mock<AgentSessionLangSmithExportService>(),
 			mock<AgentExecutionOrchestratorService>(),
-			new SystemAgentRegistry(),
+			projectAgents(),
 			mock<AgentSessionStopService>(),
 		);
 		agentExecutionService.getThreadDetail.mockResolvedValue({
@@ -101,7 +109,7 @@ describe('AgentThreadsController task approval', () => {
 			mock<AgentMemoryTraceService>(),
 			mock<AgentSessionLangSmithExportService>(),
 			orchestrator,
-			new SystemAgentRegistry(),
+			projectAgents(),
 			mock<AgentSessionStopService>(),
 		);
 		const user = mock<User>({ id: 'user-1' });
@@ -148,7 +156,7 @@ describe('AgentThreadsController session details', () => {
 				mock<AgentMemoryTraceService>(),
 				mock<AgentSessionLangSmithExportService>(),
 				mock<AgentExecutionOrchestratorService>(),
-				new SystemAgentRegistry(),
+				projectAgents(),
 				mock<AgentSessionStopService>(),
 			);
 			service.getThreadDetail.mockResolvedValue({
@@ -176,84 +184,60 @@ describe('AgentThreadsController session details', () => {
 			expect(result.thread).not.toHaveProperty('accessScope');
 		},
 	);
-
-	it('refuses a system agent thread', async () => {
-		const service = mock<AgentExecutionService>();
-		const registry = new SystemAgentRegistry();
-		registry.register({
-			agentId: 'system-agent',
-			name: 'System Agent',
-			authorizeUser: async () => true,
-			authorize: async () => true,
-			prepareTurn: vi.fn(),
-		});
-		const controller = new AgentThreadsController(
-			service,
-			mock<AgentMemoryTraceService>(),
-			mock<AgentSessionLangSmithExportService>(),
-			mock<AgentExecutionOrchestratorService>(),
-			registry,
-			mock<AgentSessionStopService>(),
-		);
-
-		await expect(
-			controller.getThread(
-				mock<AuthenticatedRequest<{ projectId: string; agentId: string; threadId: string }>>({
-					params: { projectId: 'project-1', agentId: 'system-agent', threadId: 'thread-1' },
-					user: mock<User>({ id: 'user-1' }),
-				}),
-			),
-		).rejects.toThrow(NotFoundError);
-		expect(service.getThreadDetail).not.toHaveBeenCalled();
-	});
 });
 
-describe('AgentThreadsController deleteThread', () => {
+describe('AgentThreadsController project ownership', () => {
 	function setup() {
 		const service = mock<AgentExecutionService>();
-		const registry = new SystemAgentRegistry();
-		registry.register({
-			agentId: 'system-agent',
-			name: 'System Agent',
-			authorizeUser: async () => true,
-			authorize: async () => true,
-			prepareTurn: vi.fn(),
-		});
 		const controller = new AgentThreadsController(
 			service,
 			mock<AgentMemoryTraceService>(),
 			mock<AgentSessionLangSmithExportService>(),
 			mock<AgentExecutionOrchestratorService>(),
-			registry,
+			projectAgents(),
 			mock<AgentSessionStopService>(),
 		);
 		return { service, controller };
 	}
 
-	function deleteRequest(agentId: string) {
+	function threadRequest(agentId: string) {
 		return mock<AuthenticatedRequest<{ projectId: string; agentId: string; threadId: string }>>({
 			params: { projectId: 'project-1', agentId, threadId: 'thread-1' },
 			user: mock<User>({ id: 'user-1' }),
 		});
 	}
 
+	it.each([
+		'listThreads',
+		'getThread',
+		'exportThreadToLangSmith',
+		'resumeTaskApproval',
+		'stopSession',
+		'deleteThread',
+	] as const)('rejects an instance agent on %s', async (route) => {
+		const { service, controller } = setup();
+		const request = threadRequest('instance-agent');
+		service.deleteThread.mockResolvedValue(true);
+		const result =
+			route === 'listThreads'
+				? controller.listThreads(request, mock(), {})
+				: route === 'resumeTaskApproval'
+					? controller.resumeTaskApproval(request, mock(), { toolCallId: 'call-1', resumeData: {} })
+					: controller[route](request);
+
+		await expect(result).rejects.toThrow(NotFoundError);
+		expect(service.getThreadDetail).not.toHaveBeenCalled();
+		expect(service.deleteThread).not.toHaveBeenCalled();
+	});
+
 	it('deletes a project agent thread', async () => {
 		const { service, controller } = setup();
 		service.deleteThread.mockResolvedValue(true);
 
-		await expect(controller.deleteThread(deleteRequest('agent-1'))).resolves.toEqual({
+		await expect(controller.deleteThread(threadRequest('agent-1'))).resolves.toEqual({
 			success: true,
 		});
 		expect(service.deleteThread).toHaveBeenCalledWith('project-1', 'agent-1', 'thread-1', 'user-1');
-	});
-
-	it('refuses a system agent thread', async () => {
-		const { service, controller } = setup();
-
-		await expect(controller.deleteThread(deleteRequest('system-agent'))).rejects.toThrow(
-			NotFoundError,
-		);
-		expect(service.deleteThread).not.toHaveBeenCalled();
 	});
 });
 
@@ -265,7 +249,7 @@ describe('AgentThreadsController stopSession', () => {
 			mock<AgentMemoryTraceService>(),
 			mock<AgentSessionLangSmithExportService>(),
 			mock<AgentExecutionOrchestratorService>(),
-			new SystemAgentRegistry(),
+			projectAgents(),
 			stopService,
 		);
 		stopService.stopSession.mockResolvedValue({ cancelRequested: true });

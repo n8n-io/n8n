@@ -1,4 +1,0 @@
-{
-	"extends": ["//"],
-	"tasks": { "typecheck": { "env": ["N8N_VUE_TSC_TSGO"] } }
-}

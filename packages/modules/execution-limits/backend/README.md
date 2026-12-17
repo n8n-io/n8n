@@ -143,7 +143,7 @@ project id order. A write that changes nothing writes no row and sends no event.
   instance has no licence. It reads the assignments again under the lock, and treats the
   shared assignments as removed, because the delete of the project removes them next.
   A project with no limit takes no lock and writes no row.
-- A source-control pull that deletes a team project writes no row.
+- A source-control pull that deletes a team project writes the same rows, with the user of the pull and no login.
 - A policy delete writes no assignment row, because the delete rejects a policy that a project
   or a scope uses.
 

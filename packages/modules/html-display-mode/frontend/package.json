@@ -1,14 +1,15 @@
 {
   "name": "@n8n/frontend-module-html-display-mode",
-  "version": "0.3.0",
+  "version": "0.4.0",
   "type": "module",
   "main": "src/index.ts",
   "exports": {
-    ".": "./src/index.ts"
+    ".": "./src/index.ts",
+    "./html-display-mode.module": "./src/html-display-mode.module.ts"
   },
   "scripts": {
     "clean": "rimraf .turbo",
-    "typecheck": "vue-tsc --noEmit && tsc --noEmit -p tsconfig.vite.json",
+    "typecheck": "vize check -c vize-check.config.mjs && tsc --noEmit -p tsconfig.vite.json",
     "test": "vitest run",
     "test:changed": "janitor test-scoped",
     "test:dev": "vitest",
@@ -45,8 +46,7 @@
     "vite": "catalog:",
     "vite-svg-loader": "catalog:frontend",
     "vitest": "catalog:",
-    "vize": "catalog:",
-    "vue-tsc": "catalog:frontend"
+    "vize": "catalog:"
   },
   "license": "LicenseRef-n8n-sustainable-use"
 }

@@ -1,5 +1,5 @@
 import type { ClientOAuth2Options } from '@n8n/client-oauth2';
-import { z } from 'zod';
+import { z } from 'zod/v3';
 
 // Give declaration emit a local name for the OAuth client contract.
 interface OAuthBridge extends NonNullable<ClientOAuth2Options['ssrfBridge']> {}

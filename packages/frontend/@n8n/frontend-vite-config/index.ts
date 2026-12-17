@@ -51,6 +51,7 @@ export const modulePackages: Array<{ name: string; dir: string; entry?: boolean 
 	{ name: '@n8n/frontend-module-html-display-mode', dir: 'modules/html-display-mode/frontend' },
 	{ name: '@n8n/frontend-module-mcp-servers', dir: 'modules/mcp-servers/frontend' },
 	{ name: '@n8n/frontend-module-engine-v2', dir: 'modules/engine-v2/frontend' },
+	{ name: '@n8n/frontend-module-execution-limits', dir: 'modules/execution-limits/frontend' },
 	{ name: '@n8n/frontend-module-promotions', dir: 'modules/promotions/frontend' },
 	{ name: '@n8n/frontend-module-apps', dir: 'modules/apps/frontend' },
 	{ name: '@n8n/frontend-module-self-healing', dir: 'modules/self-healing/frontend' },
@@ -100,8 +101,11 @@ export const frontendModuleAliases = (packagesDir: string): Alias[] =>
 	expand(packagesDir, modulePackages);
 
 /**
- * `n8n-workflow` imports `astVisit` from `@n8n/tournament` for its expression sandbox. Nothing
- * declares `@n8n/tournament` as a dependency, so it cannot go in the table above.
+ * `n8n-workflow` imports `astVisit` from `@n8n/tournament/transform` for its expression sandbox,
+ * and the editor loads `@n8n/tournament` for the legacy engine. The `paths` entries of
+ * `@n8n/tournament` in `editor-ui/tsconfig.json` point `vize check` at its `dist` declaration files,
+ * and not at `src`. The table above must agree with the `src` entries of those paths, so this alias
+ * cannot go in that table.
  *
  * The `dist` of `@n8n/tournament` is CJS. Vite skips optimizeDeps for a linked workspace package,
  * so the dev server sends that file as it is. The browser then fails to parse a named export from

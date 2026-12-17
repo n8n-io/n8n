@@ -512,6 +512,26 @@ export const useUIStore = defineStore(STORES.UI, () => {
 		hasUnsavedWorkflowChanges.value = false;
 	};
 
+	/**
+	 * The number of open layers, such as dialogs, that cover the page canvas.
+	 * A canvas only handles its shortcuts when no layer covers it.
+	 */
+	const canvasCoverCount = ref(0);
+
+	/**
+	 * Covers the canvases below a new layer. Returns a function that removes
+	 * the cover. Calls after the first do nothing.
+	 */
+	function coverCanvas() {
+		canvasCoverCount.value++;
+		let isReleased = false;
+		return function releaseCanvas() {
+			if (isReleased) return;
+			isReleased = true;
+			canvasCoverCount.value--;
+		};
+	}
+
 	return {
 		appGridDimensions,
 		settingsSidebarItems,
@@ -543,6 +563,8 @@ export const useUIStore = defineStore(STORES.UI, () => {
 		currentView,
 		isAnyModalOpen,
 		activeModals,
+		canvasCoverCount: computed(() => canvasCoverCount.value),
+		coverCanvas,
 		isProcessingExecutionResults,
 		setTheme,
 		setModalData,

@@ -15,6 +15,7 @@ import { isModuleId, repoRoot, ScaffoldError, substitutionsFor } from './scaffol
 
 const NAME = 'my-feature';
 const PACKAGE = '@n8n/frontend-module-my-feature';
+const DESCRIPTOR_IMPORT = `import { MyFeatureModule } from '${PACKAGE}/${NAME}.module';`;
 
 /**
  * The fixture holds a copy of the four real files, not a hand-written imitation of them. Each
@@ -110,10 +111,10 @@ describe('createFrontend', () => {
 				'package.json',
 				'tsconfig.json',
 				'tsconfig.vite.json',
-				'turbo.json',
 				'vite.config.ts',
 				'oxlint.config.mts',
 				'vize-lint.config.mjs',
+				'vize-check.config.mjs',
 				'stylelint.config.mjs',
 				'biome.jsonc',
 				'README.md',
@@ -165,6 +166,21 @@ describe('createFrontend', () => {
 				Object.keys(manifest.devDependencies).filter((name) => name.includes('eslint')),
 			).toEqual([]);
 			expect(existsSync(join(packageDir, 'eslint.config.mjs'))).toBe(false);
+		});
+
+		it('type-checks with Vize and the shared check config, and not with vue-tsc', () => {
+			scaffold(root);
+			const packageDir = join(root, 'packages', 'modules', NAME, 'frontend');
+			const manifest = JSON.parse(readFileSync(join(packageDir, 'package.json'), 'utf8'));
+
+			// The second step checks `vite.config.ts`, which the Vize run does not read.
+			expect(manifest.scripts.typecheck).toBe(
+				'vize check -c vize-check.config.mjs && tsc --noEmit -p tsconfig.vite.json',
+			);
+			expect(Object.keys(manifest.devDependencies)).not.toContain('vue-tsc');
+			expect(readFileSync(join(packageDir, 'vize-check.config.mjs'), 'utf8')).toContain(
+				"import { vizeCheckConfig } from '@n8n/oxlint-config/vize-check';",
+			);
 		});
 
 		it('registers the plugins a design-system consumer needs, and declares them', () => {
@@ -261,8 +277,36 @@ describe('createFrontend', () => {
 			expect(read(root, 'editorUiTsconfig')).toContain(
 				`"${PACKAGE}/*": ["../../modules/${NAME}/frontend/src/*"],`,
 			);
-			expect(read(root, 'manifest')).toContain(`import { MyFeatureModule } from '${PACKAGE}';`);
+			expect(read(root, 'manifest')).toContain(DESCRIPTOR_IMPORT);
+			expect(read(root, 'manifest')).not.toContain(`'${PACKAGE}'`);
 			expect(read(root, 'manifest')).toMatch(/\tMyFeatureModule,\n\];/);
+		});
+
+		it('exports the descriptor subpath that the manifest imports', () => {
+			scaffold(root);
+
+			// The manifest imports the descriptor from this subpath, not from the barrel. The barrel
+			// would pull the whole module into the boot chunk.
+			const { exports } = JSON.parse(
+				readFileSync(join(root, 'packages', 'modules', NAME, 'frontend', 'package.json'), 'utf8'),
+			);
+
+			expect(exports).toEqual({
+				'.': './src/index.ts',
+				[`./${NAME}.module`]: `./src/${NAME}.module.ts`,
+			});
+		});
+
+		it('registers a module whose id starts with the id of a registered module', () => {
+			scaffold(root, `${NAME}-extra`);
+
+			const { edits } = scaffold(root);
+
+			expect(edits.map((edit) => edit.note)).toContain(
+				'editor-ui/src/app/modules.manifest.ts (registration)',
+			);
+			expect(read(root, 'manifest')).toContain(DESCRIPTOR_IMPORT);
+			expect(scaffold(root, `${NAME}-extra`).edits).toEqual([]);
 		});
 
 		it('puts the entry inside the modulePackages array while the array is empty', () => {
@@ -431,6 +475,25 @@ describe('createFrontend', () => {
 			const { edits } = scaffold(root);
 
 			expect(edits).toEqual([]);
+		});
+
+		it('accepts a module the shell binds from the barrel of this package', () => {
+			// A manifest line written by hand, or on a branch from before the descriptor subpath.
+			scaffold(root);
+			const manifest = registrationFiles(root).manifest;
+			writeFileSync(
+				manifest,
+				readFileSync(manifest, 'utf8').replace(
+					DESCRIPTOR_IMPORT,
+					`import { MyFeatureModule } from '${PACKAGE}';`,
+				),
+			);
+			const before = readAll(root);
+
+			const { edits } = scaffold(root);
+
+			expect(edits).toEqual([]);
+			expect(readAll(root)).toEqual(before);
 		});
 
 		it('rejects an id whose name a sibling id would share', () => {

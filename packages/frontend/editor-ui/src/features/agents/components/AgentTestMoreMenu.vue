@@ -393,8 +393,6 @@ watch(
 	display: flex;
 	flex-direction: column;
 	gap: var(--spacing--xs);
-	padding: var(--spacing--sm) var(--spacing--xs);
-	border-top: var(--border);
 	color: var(--text-color--subtler);
 	font-size: var(--font-size--xs);
 	list-style: none;

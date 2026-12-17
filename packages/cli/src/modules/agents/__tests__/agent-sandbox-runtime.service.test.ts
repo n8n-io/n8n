@@ -93,7 +93,7 @@ function makeService({
 	return new AgentSandboxRuntimeService(
 		{
 			sandboxEnabled: true,
-			sandboxImage: 'daytonaio/sandbox:0.5.0',
+			sandboxImage: 'daytonaio/sandbox:0.11.0',
 			sandboxSnapshot: '',
 			sandboxTimeout: 300_000,
 			sandboxEphemeral: false,
@@ -269,7 +269,7 @@ describe('AgentSandboxRuntimeService', () => {
 		await service.warmKnowledgeSandbox(projectId, agentId);
 
 		expect(sandboxSettingsService.resolveDaytonaSandboxConfig).toHaveBeenCalledWith(projectId, {
-			image: 'daytonaio/sandbox:0.5.0',
+			image: 'daytonaio/sandbox:0.11.0',
 			snapshot: 'n8n/agent-knowledge:1.2.3',
 		});
 		expect(createSandboxMock).toHaveBeenCalledWith(
@@ -288,7 +288,7 @@ describe('AgentSandboxRuntimeService', () => {
 				},
 				timeout: 300_000,
 				createTimeoutSeconds: 300,
-				image: 'daytonaio/sandbox:0.5.0',
+				image: 'daytonaio/sandbox:0.11.0',
 				snapshot: 'n8n/agent-knowledge:1.2.3',
 				ephemeral: true,
 				autoStopInterval: 15,

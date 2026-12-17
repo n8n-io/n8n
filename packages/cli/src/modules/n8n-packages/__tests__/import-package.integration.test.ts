@@ -1075,7 +1075,7 @@ describe('Package import rejection cases', () => {
 		return await buildImportPackageBuffer([serializedWorkflow({ id: 'wf-x', name: 'X' })]);
 	}
 
-	it.each(['3', '99'])(
+	it.each(['4', '99'])(
 		'rejects unsupported format %s before content writes',
 		async (packageFormatVersion) => {
 			const owner = await createOwner();

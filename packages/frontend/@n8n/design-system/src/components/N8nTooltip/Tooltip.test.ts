@@ -1,6 +1,6 @@
 import userEvent from '@testing-library/user-event';
 import { render, waitFor } from '@testing-library/vue';
-import { DOMWrapper, mount } from '@vue/test-utils';
+import { mount } from '@vue/test-utils';
 import { useZIndex } from 'element-plus';
 import { TooltipProvider } from 'reka-ui';
 import { h } from 'vue';
@@ -24,10 +24,28 @@ async function getTooltip() {
 	});
 }
 
-// Vue Test Utils timestamps the event after mount so Vue also runs Reka's
-// bubble listener when the capture listener runs in the same millisecond.
+/** Resolves when the clock has left the current millisecond. */
+async function nextMillisecond() {
+	const now = Date.now();
+	await vi.waitUntil(() => Date.now() > now, { interval: 1 });
+}
+
+/**
+ * Hover over an element to trigger Reka UI tooltip.
+ * Reka UI requires pointermove with pointerType: 'mouse' to show tooltips.
+ * Vue ignores bubbling events with the same timestamp as their listeners.
+ */
 async function hoverTooltipTrigger(element: Element) {
-	await new DOMWrapper(element).trigger('pointermove', { pointerType: 'mouse' });
+	await nextMillisecond();
+	element.dispatchEvent(
+		new PointerEvent('pointermove', {
+			bubbles: true,
+			cancelable: true,
+			pointerType: 'mouse',
+			clientX: 100,
+			clientY: 100,
+		}),
+	);
 }
 
 describe('components/N8nTooltip', () => {

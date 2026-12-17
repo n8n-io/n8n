@@ -8,8 +8,7 @@
 		"moduleResolution": "bundler",
 		"allowJs": true,
 		"importHelpers": true,
-		"incremental": true,
-		"tsBuildInfoFile": "${configDir}/.turbo/typecheck.tsbuildinfo",
+		"incremental": false,
 		"allowSyntheticDefaultImports": true,
 		"resolveJsonModule": true,
 		"types": ["vitest/globals", "vitest/browser", "@testing-library/vue"],
@@ -28,7 +27,11 @@
 			"element-plus/lib/*": [
 				"../design-system/node_modules/element-plus/lib/*.d.ts",
 				"../design-system/node_modules/element-plus/lib/*/index.d.ts"
-			]
+			],
+			// `vize check` resolves the types of `markdown-it` to two entry files of the same package
+			// and then rejects the plugins of the design-system `Markdown.vue` (TS2769). This entry
+			// points it at one file. Remove it when Vize resolves one entry file.
+			"markdown-it": ["./node_modules/@types/markdown-it/index.d.ts"]
 		},
 		"lib": ["esnext", "dom", "dom.iterable", "scripthost"],
 		// TODO: remove all options below this line

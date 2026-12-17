@@ -205,9 +205,6 @@ checked out and set up:
    Use `pnpm typecheck:frontend` to check the editor, shared frontend packages, and frontend modules.
    Both commands build dependencies and reuse cached results after each edit.
 
-   `vue-tsc --noEmit` uses the native TypeScript checker through `typescript-native-bridge`.
-   Set `N8N_VUE_TSC_TSGO=false` to compare diagnostics with TypeScript 6 or to use a platform without a native binary.
-
 ### Start
 
 To start n8n execute:

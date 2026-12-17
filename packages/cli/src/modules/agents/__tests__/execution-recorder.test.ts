@@ -1688,4 +1688,46 @@ describe('ExecutionRecorder — durable timeline events', () => {
 			output: { name: 'Ada' },
 		});
 	});
+
+	it('unwraps call_tool calls to the target workflow tool name, input, and registry metadata', () => {
+		const registry = new Map([
+			[
+				'notify_team',
+				{
+					kind: 'workflow' as const,
+					workflowId: 'wf-1',
+					workflowName: 'Notify Team',
+					triggerType: 'executeWorkflowTrigger',
+				},
+			],
+		]);
+		const recorder = new ExecutionRecorder(registry);
+		recorder.record({
+			type: 'tool-call',
+			toolCallId: 'tc-catalog',
+			toolName: 'call_tool',
+			input: { tool: 'notify_team', arguments: { id: '42', data: { reason: 'outage' } } },
+		} as StreamChunk);
+		recorder.record({
+			type: 'tool-result',
+			toolCallId: 'tc-catalog',
+			toolName: 'call_tool',
+			output: { executionId: 'exec-99', ok: true },
+		});
+
+		const result = recorder.getMessageRecord();
+		expect(result.timeline).toEqual([
+			expect.objectContaining({
+				type: 'tool-call',
+				kind: 'workflow',
+				name: 'notify_team',
+				toolCallId: 'tc-catalog',
+				input: { id: '42', data: { reason: 'outage' } },
+				workflowId: 'wf-1',
+				workflowName: 'Notify Team',
+				workflowExecutionId: 'exec-99',
+				success: true,
+			}),
+		]);
+	});
 });

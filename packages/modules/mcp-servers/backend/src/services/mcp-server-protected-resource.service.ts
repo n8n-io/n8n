@@ -15,7 +15,7 @@ import {
 } from '@n8n/inbound-auth';
 import type { Scope } from '@n8n/permissions';
 
-import type { McpServer } from '../database/entities/mcp-server.entity';
+import type { McpServerRecord } from '../database/repositories/mcp-server.repository';
 import { McpServerBlockRepository } from '../database/repositories/mcp-server-block.repository';
 import { McpServerRepository } from '../database/repositories/mcp-server.repository';
 import { CustomMcpServersGate } from './custom-mcp-servers-gate';
@@ -48,8 +48,16 @@ export class McpServerProtectedResource implements ProtectedResourceResolver {
 		private readonly blocks: McpServerBlockRepository,
 	) {}
 
-	serverUrl(server: Pick<McpServer, 'slug'>): string {
+	serverUrl(server: Pick<McpServerRecord, 'slug'>): string {
 		return `${this.urls.getInstanceBaseUrl()}${MCP_SERVERS_PATH}/${server.slug}`;
+	}
+
+	/**
+	 * The URL that the published version serves, also for a draft record. Tokens belong to this
+	 * URL. `null` when the server is not published.
+	 */
+	publishedUrl(server: Pick<McpServerRecord, 'publishedSlug'>): string | null {
+		return server.publishedSlug === null ? null : this.serverUrl({ slug: server.publishedSlug });
 	}
 
 	/** True for a URL that `serverUrl` can return. The server itself can be gone. */
@@ -57,7 +65,7 @@ export class McpServerProtectedResource implements ProtectedResourceResolver {
 		return url.startsWith(`${this.urls.getInstanceBaseUrl()}${MCP_SERVERS_PATH}/`);
 	}
 
-	forServer(server: McpServer): ProtectedResource {
+	forServer(server: McpServerRecord): ProtectedResource {
 		const url = this.serverUrl(server);
 		// The server row or the instance switch can change between sign-in and a later request.
 		const current = async () => {
@@ -86,7 +94,7 @@ export class McpServerProtectedResource implements ProtectedResourceResolver {
 	 * The admission calls this on every request, and the consent service before consent. So a
 	 * block takes effect at once, also for an access token that is still valid.
 	 */
-	async canConnect(server: McpServer, user: ResourcePrincipal): Promise<boolean> {
+	async canConnect(server: McpServerRecord, user: ResourcePrincipal): Promise<boolean> {
 		if (await this.blocks.isBlocked(server.id, user.id)) return false;
 		return await this.projectScope.hasScopes(user, server.projectId, [CONNECT_SCOPE]);
 	}
@@ -104,8 +112,8 @@ export class McpServerProtectedResource implements ProtectedResourceResolver {
 		return await this.resolveSlug(pathname.slice(prefix.length));
 	}
 
-	/** The server of a slug. A flag that is off hides every server, as if none exists. */
-	async findServer(slug: string): Promise<McpServer | null> {
+	/** The server whose published version has this slug. A flag that is off hides every server, as if none exists. */
+	async findServer(slug: string): Promise<McpServerRecord | null> {
 		const lookup = await this.lookupServer(slug);
 		return lookup.status === 'found' ? lookup.server : null;
 	}
@@ -116,9 +124,9 @@ export class McpServerProtectedResource implements ProtectedResourceResolver {
 	 */
 	async lookupServer(
 		slug: string,
-	): Promise<{ status: 'found'; server: McpServer } | { status: 'disabled' | 'not_found' }> {
+	): Promise<{ status: 'found'; server: McpServerRecord } | { status: 'disabled' | 'not_found' }> {
 		if (!mcpServerSlugSchema.safeParse(slug).success) return { status: 'not_found' };
-		const server = await this.servers.findBySlug(slug);
+		const server = await this.servers.findByPublishedSlug(slug);
 		if (!server) return { status: 'not_found' };
 		if (!(await this.flag.isEnabled())) return { status: 'disabled' };
 		return { status: 'found', server };
@@ -131,7 +139,7 @@ export class McpServerProtectedResource implements ProtectedResourceResolver {
 
 	/** A block comes first: a blocked person can also have a role that cannot connect. */
 	private async describeRefusal(
-		server: McpServer,
+		server: McpServerRecord,
 		user: ResourcePrincipal,
 	): Promise<ConsentRefusal | undefined> {
 		const [withProject] = await this.servers.withProjects([server]);

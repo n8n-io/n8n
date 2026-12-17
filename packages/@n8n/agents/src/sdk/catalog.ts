@@ -1,5 +1,5 @@
 import { splitModelId } from '@n8n/ai-utilities/agent-config';
-import { z } from 'zod';
+import { z } from 'zod/v3';
 
 const MODELS_DEV_URL = 'https://models.dev/api.json';
 
