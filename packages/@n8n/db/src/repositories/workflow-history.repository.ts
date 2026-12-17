@@ -1,7 +1,7 @@
 import { Service } from '@n8n/di';
 import { DataSource, In, IsNull, LessThan } from '@n8n/typeorm';
 import type { WhereExpressionBuilder } from '@n8n/typeorm';
-import { DiffMetaData, DiffRule, groupWorkflows, RULES, SKIP_RULES } from 'n8n-workflow';
+import { DiffMetaData, DiffRule, groupWorkflows, SKIP_RULES } from 'n8n-workflow';
 import type { StoredVersionedSettings } from 'n8n-workflow';
 
 import {
@@ -288,15 +288,16 @@ export class WorkflowHistoryRepository extends BaseRepository<WorkflowHistory> {
 	}
 
 	/**
-	 * Keeps the newest MCP version of each `slotMs` among the versions of a workflow older than
-	 * `olderThan`, by the rules of the other passes, and never reads the workflow content.
+	 * Groups the versions of a workflow older than `olderThan` by `rules` and `skipRules`, keeps every
+	 * version in use or ever published, and never reads the workflow content.
 	 * Reads newest first in pages and carries the oldest kept version into the next page, so
 	 * the result is the same as one `groupWorkflows` call on all versions.
 	 */
 	async compactMcpVersions(
 		workflowId: string,
 		olderThan: Date,
-		slotMs: number,
+		rules: Array<DiffRule<WorkflowHistory>>,
+		skipRules: Array<DiffRule<WorkflowHistory>>,
 		signal: AbortSignal,
 	): Promise<{ seen: number; deleted: number }> {
 		let seen = 0;
@@ -318,7 +319,8 @@ export class WorkflowHistoryRepository extends BaseRepository<WorkflowHistory> {
 				const { removed, remaining } = await this.groupMcpVersions(
 					carried ? [...versions, carried] : versions,
 					protectedIds,
-					slotMs,
+					rules,
+					skipRules,
 				);
 				carried = remaining[0];
 				deleted += await this.deleteInChunks(
@@ -386,13 +388,12 @@ export class WorkflowHistoryRepository extends BaseRepository<WorkflowHistory> {
 	private async groupMcpVersions(
 		versions: WorkflowHistory[],
 		protectedIds: Set<string>,
-		slotMs: number,
+		rules: Array<DiffRule<WorkflowHistory>>,
+		callerSkipRules: Array<DiffRule<WorkflowHistory>>,
 	): Promise<{ removed: WorkflowHistory[]; remaining: WorkflowHistory[] }> {
-		const rules = [RULES.makeMergeShortTimeSpan(slotMs)];
 		const skipRules: Array<DiffRule<WorkflowHistory>> = [
 			(prev) => protectedIds.has(prev.versionId),
-			(prev) => !prev.isMcpVersion,
-			SKIP_RULES.skipDifferentUsers,
+			...callerSkipRules,
 		];
 		let grouped = groupWorkflows<WorkflowHistory>(versions, rules, skipRules);
 		if (grouped.removed.length > 0) {

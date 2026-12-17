@@ -7,7 +7,11 @@ import type { WorkflowHistoryRepository } from '@n8n/db';
 import { SKIP_RULES } from 'n8n-workflow';
 import { mock } from 'vitest-mock-extended';
 
-import { WorkflowHistoryCompactionService } from '../workflow-history-compaction.service';
+import {
+	mcpRules,
+	mcpSkipRules,
+	WorkflowHistoryCompactionService,
+} from '../workflow-history-compaction.service';
 
 describe('WorkflowHistoryCompactionService', () => {
 	const config = mock<WorkflowHistoryCompactionConfig>({
@@ -331,7 +335,7 @@ describe('WorkflowHistoryCompactionService', () => {
 			expect(workflowHistoryRepository.compactMcpVersions).toHaveBeenCalledTimes(1);
 		});
 
-		it('should pass the minimum age and the slot of one hour', async () => {
+		it('should pass the minimum age and the MCP rules', async () => {
 			const { compactingService, workflowHistoryRepository } = setupService(['wf1']);
 			workflowHistoryRepository.compactMcpVersions.mockResolvedValue({ seen: 0, deleted: 0 });
 			const { signal } = new AbortController();
@@ -345,7 +349,8 @@ describe('WorkflowHistoryCompactionService', () => {
 			expect(workflowHistoryRepository.compactMcpVersions).toHaveBeenCalledWith(
 				'wf1',
 				anHourAgo,
-				Time.hours.toMilliseconds,
+				mcpRules,
+				mcpSkipRules,
 				signal,
 			);
 		});

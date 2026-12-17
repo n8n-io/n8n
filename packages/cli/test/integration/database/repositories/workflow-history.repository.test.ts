@@ -18,6 +18,7 @@ import { In } from '@n8n/typeorm';
 import { RULES, type INode } from 'n8n-workflow';
 import { v4 as uuid } from 'uuid';
 
+import { mcpRules, mcpSkipRules } from '@/services/pruning/workflow-history-compaction.service';
 import { WorkflowHistoryService } from '@/workflows/workflow-history/workflow-history.service';
 
 describe('WorkflowHistoryRepository', () => {
@@ -935,7 +936,8 @@ describe('WorkflowHistoryRepository', () => {
 				await Container.get(WorkflowHistoryRepository).compactMcpVersions(
 					workflowId,
 					new Date(Date.now() - HOUR),
-					HOUR,
+					mcpRules,
+					mcpSkipRules,
 					signal,
 				);
 

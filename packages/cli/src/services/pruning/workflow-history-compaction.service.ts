@@ -3,6 +3,7 @@ import { EventService } from '@n8n/backend-services';
 import { GlobalConfig, WorkflowHistoryCompactionConfig } from '@n8n/config';
 import { Time } from '@n8n/constants';
 import { WorkflowHistoryRepository } from '@n8n/db';
+import type { WorkflowHistory } from '@n8n/db';
 import { Service } from '@n8n/di';
 import { ensureError } from '@n8n/utils/errors/ensure-error';
 import { sleep } from '@n8n/utils/sleep';
@@ -13,8 +14,15 @@ import { RelayEventMap } from '@/events/maps/relay.event-map';
 
 import { getCompactionWindowDeltas } from './workflow-history-compaction.utils';
 
-/** The MCP compaction keeps one MCP version for each slot. */
-const mcpSlotMs = Time.hours.toMilliseconds;
+/** The MCP compaction keeps the newest MCP version of one author in each hour. */
+export const mcpRules: DiffRule<WorkflowHistory>[] = [
+	RULES.makeMergeShortTimeSpan(Time.hours.toMilliseconds),
+];
+
+export const mcpSkipRules: DiffRule<WorkflowHistory>[] = [
+	(prev) => !prev.isMcpVersion,
+	SKIP_RULES.skipDifferentUsers,
+];
 
 /** The MCP compaction leaves versions younger than this alone. */
 const mcpMinimumAgeMs = Time.hours.toMilliseconds;
@@ -169,7 +177,8 @@ export class WorkflowHistoryCompactionService {
 					await this.workflowHistoryRepository.compactMcpVersions(
 						workflowId,
 						olderThan,
-						mcpSlotMs,
+						mcpRules,
+						mcpSkipRules,
 						signal,
 					),
 				signal,
