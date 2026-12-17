@@ -129,7 +129,7 @@ Auto-generated from the PostgreSQL migrations in @n8n/db. Do not edit by hand.
 | [public.knowledge_file](public.knowledge_file.md) | 11 |  | BASE TABLE |
 | [public.knowledge_mcp_server_file](public.knowledge_mcp_server_file.md) | 11 |  | BASE TABLE |
 | [public.knowledge_vector_store](public.knowledge_vector_store.md) | 12 |  | BASE TABLE |
-| [public.lease](public.lease.md) | 19 |  | BASE TABLE |
+| [public.lease](public.lease.md) | 18 |  | BASE TABLE |
 | [public.lease_kind](public.lease_kind.md) | 7 |  | BASE TABLE |
 | [public.lease_session](public.lease_session.md) | 7 |  | BASE TABLE |
 | [public.mcp_registry_server](public.mcp_registry_server.md) | 7 |  | BASE TABLE |
@@ -1889,7 +1889,6 @@ erDiagram
   integer failedStartAttempts
   bigint fencingToken
   integer id
-  varchar_255_ key
   varchar_2048_ lastError
   timestamp_3__with_time_zone lastErrorAt
   varchar_24_ leaseKind FK

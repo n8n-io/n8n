@@ -6,7 +6,7 @@
 <summary><strong>Table Definition</strong></summary>
 
 ```sql
-CREATE TABLE "lease" ("id" integer PRIMARY KEY NOT NULL, "leaseKind" varchar(24) NOT NULL, "workflowId" varchar(36), "nodeId" varchar(64), "key" varchar(255) NOT NULL, "data" text NOT NULL, "dataHash" varchar(64) NOT NULL, "leaseSessionId" varchar, "fencingToken" bigint NOT NULL DEFAULT (0), "claimedAt" datetime(3), "readyAt" datetime(3), "revokedAt" datetime(3), "failedStartAttempts" integer NOT NULL DEFAULT (0), "nextStartAttemptAt" datetime(3), "lastError" varchar(2048), "lastErrorAt" datetime(3), "removedAt" datetime(3), "createdAt" datetime(3) NOT NULL DEFAULT (STRFTIME('%Y-%m-%d %H:%M:%f', 'NOW')), "updatedAt" datetime(3) NOT NULL DEFAULT (STRFTIME('%Y-%m-%d %H:%M:%f', 'NOW')), CONSTRAINT "CHK_lease_fencingToken" CHECK ("fencingToken" >= 0), CONSTRAINT "CHK_lease_workflowId" CHECK ("workflowId" <> ''), CONSTRAINT "CHK_lease_nodeId" CHECK ("nodeId" <> ''), CONSTRAINT "FK_lease_leaseKind" FOREIGN KEY ("leaseKind") REFERENCES "lease_kind" ("kind") ON DELETE CASCADE)
+CREATE TABLE "lease" ("id" integer PRIMARY KEY NOT NULL, "leaseKind" varchar(24) NOT NULL, "workflowId" varchar(36), "nodeId" varchar(64), "data" text NOT NULL, "dataHash" varchar(64) NOT NULL, "leaseSessionId" varchar, "fencingToken" bigint NOT NULL DEFAULT (0), "claimedAt" datetime(3), "readyAt" datetime(3), "revokedAt" datetime(3), "failedStartAttempts" integer NOT NULL DEFAULT (0), "nextStartAttemptAt" datetime(3), "lastError" varchar(2048), "lastErrorAt" datetime(3), "removedAt" datetime(3), "createdAt" datetime(3) NOT NULL DEFAULT (STRFTIME('%Y-%m-%d %H:%M:%f', 'NOW')), "updatedAt" datetime(3) NOT NULL DEFAULT (STRFTIME('%Y-%m-%d %H:%M:%f', 'NOW')), CONSTRAINT "CHK_lease_fencingToken" CHECK ("fencingToken" >= 0), CONSTRAINT "CHK_lease_workflowId" CHECK ("workflowId" <> ''), CONSTRAINT "CHK_lease_nodeId" CHECK ("nodeId" <> ''), CONSTRAINT "FK_lease_leaseKind" FOREIGN KEY ("leaseKind") REFERENCES "lease_kind" ("kind") ON DELETE CASCADE)
 ```
 
 </details>
@@ -22,7 +22,6 @@ CREATE TABLE "lease" ("id" integer PRIMARY KEY NOT NULL, "leaseKind" varchar(24)
 | failedStartAttempts | INTEGER | 0 | false |  |  |  |
 | fencingToken | bigint | 0 | false |  |  |  |
 | id | INTEGER |  | false |  |  |  |
-| key | varchar(255) |  | false |  |  |  |
 | lastError | varchar(2048) |  | true |  |  |  |
 | lastErrorAt | datetime(3) |  | true |  |  |  |
 | leaseKind | varchar(24) |  | false |  | [lease_kind](lease_kind.md) |  |
@@ -49,8 +48,9 @@ CREATE TABLE "lease" ("id" integer PRIMARY KEY NOT NULL, "leaseKind" varchar(24)
 
 | Name | Definition |
 | ---- | ---------- |
-| IDX_lease_leaseKind_key | CREATE UNIQUE INDEX "IDX_lease_leaseKind_key" ON "lease" ("leaseKind", "key")  |
+| IDX_lease_key | CREATE UNIQUE INDEX "IDX_lease_key" ON "lease" ("leaseKind", COALESCE("workflowId", ''), COALESCE("nodeId", '')) |
 | IDX_lease_leaseKind_leaseSessionId | CREATE INDEX "IDX_lease_leaseKind_leaseSessionId" ON "lease" ("leaseKind", "leaseSessionId")  |
+| IDX_lease_leaseKind_workflowId_nodeId | CREATE INDEX "IDX_lease_leaseKind_workflowId_nodeId" ON "lease" ("leaseKind", "workflowId", "nodeId")  |
 
 ## Relations
 
@@ -67,7 +67,6 @@ erDiagram
   INTEGER failedStartAttempts
   bigint fencingToken
   INTEGER id
-  varchar_255_ key
   varchar_2048_ lastError
   datetime_3_ lastErrorAt
   varchar_24_ leaseKind FK

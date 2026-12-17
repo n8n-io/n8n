@@ -62,7 +62,6 @@ erDiagram
   INTEGER failedStartAttempts
   bigint fencingToken
   INTEGER id
-  varchar_255_ key
   varchar_2048_ lastError
   datetime_3_ lastErrorAt
   varchar_24_ leaseKind FK

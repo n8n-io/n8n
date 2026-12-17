@@ -14,7 +14,7 @@ describe('HeldLease', () => {
 
 	const fence = {
 		leaseKind: 'test-kind',
-		key: { workflowId: 'a' },
+		id: 7,
 		leaseSessionId: 'session-1',
 		fencingToken: 11,
 	};
@@ -22,6 +22,7 @@ describe('HeldLease', () => {
 	const build = (fenceBound: FenceBound, remainingMs: () => number | undefined = () => 10_000) =>
 		new HeldLease({
 			kind: 'test-kind',
+			id: 7,
 			key: { workflowId: 'a' },
 			data: { name: 'x' },
 			fencingToken: 11,

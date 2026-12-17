@@ -56,7 +56,7 @@ describe('DatabaseLeaseProvider', () => {
 		kinds.releaseSyncLock.mockResolvedValue();
 		leases.fetchStoredDigests.mockResolvedValue([]);
 		leases.insertMissing.mockResolvedValue();
-		leases.fetchKeysAfter.mockResolvedValue([]);
+		leases.fetchRefsAfterId.mockResolvedValue([]);
 		txRunner.run.mockImplementation(async (ctx, work) => await work(ctx));
 		return source;
 	};
@@ -75,7 +75,7 @@ describe('DatabaseLeaseProvider', () => {
 		sessions.deleteSession.mockResolvedValue();
 		leases = mock<LeaseRepository>();
 		leases.hasClaimableWithoutLocking.mockResolvedValue(false);
-		leases.fetchHeldKeysAndTokens.mockResolvedValue([]);
+		leases.fetchHeldIdsAndTokens.mockResolvedValue([]);
 		txRunner = mock<TransactionRunner>();
 		logger = mock<Logger>();
 		metrics = mock<LeaseMetrics>({ recording: false });

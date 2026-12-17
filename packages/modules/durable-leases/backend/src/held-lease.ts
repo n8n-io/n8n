@@ -11,6 +11,7 @@ const MIN_SESSION_REMAINING_MS = 1000;
 
 interface HeldLeaseArgs {
 	kind: string;
+	id: number;
 	key: StoredLeaseKey;
 	data: Record<string, unknown>;
 	fencingToken: number;
@@ -27,6 +28,8 @@ interface HeldLeaseArgs {
 /** A claimed lease of any kind. The provider gives it to the kind's handler as that kind's `Lease`. */
 export class HeldLease implements Omit<Lease<LeaseTransaction>, 'kind' | 'key'> {
 	readonly kind: string;
+
+	readonly id: number;
 
 	readonly key: StoredLeaseKey;
 
@@ -64,6 +67,7 @@ export class HeldLease implements Omit<Lease<LeaseTransaction>, 'kind' | 'key'> 
 
 	constructor(args: HeldLeaseArgs) {
 		this.kind = args.kind;
+		this.id = args.id;
 		this.key = args.key;
 		this.data = args.data;
 		this.fencingToken = args.fencingToken;
@@ -84,7 +88,7 @@ export class HeldLease implements Omit<Lease<LeaseTransaction>, 'kind' | 'key'> 
 	get fence(): LeaseHolderFence {
 		return {
 			leaseKind: this.kind,
-			key: this.key,
+			id: this.id,
 			leaseSessionId: this.leaseSessionId,
 			fencingToken: this.fencingToken,
 		};

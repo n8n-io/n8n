@@ -146,7 +146,7 @@ export class LeaseClaimer implements LeaseSessionListener {
 			return;
 		}
 		const readStartedMs = clock.monotonicMs();
-		const read = leases.fetchHeldKeysAndTokens(kind, sessionId, config.heldLeaseCheckTimeoutMs, {});
+		const read = leases.fetchHeldIdsAndTokens(kind, sessionId, config.heldLeaseCheckTimeoutMs, {});
 		let timer: NodeJS.Timeout | undefined;
 		// The database timeout cannot end a read on a dead connection, so the check also gives up on its own.
 		const timedOut = new Promise<'timedOut'>((resolve) => {
@@ -181,11 +181,11 @@ export class LeaseClaimer implements LeaseSessionListener {
 		}
 		// A read proves the state only as of its start.
 		if (session.currentSessionId === sessionId) this.lastSuccessfulCheckStartMs = readStartedMs;
-		const rowsByKey = new Map(rows.map((row) => [canonicalLeaseKey(row.key), row]));
+		const rowsById = new Map(rows.map((row) => [row.id, row]));
 		for (const lease of this.heldLeasesByKey.values()) {
 			// The read can miss a lease claimed after it started, so a missing row does not prove that the lease is lost.
 			if (lease.leaseSessionId !== sessionId || lease.createdAtMs >= readStartedMs) continue;
-			const row = rowsByKey.get(canonicalLeaseKey(lease.key));
+			const row = rowsById.get(lease.id);
 			if (row?.fencingToken !== lease.fencingToken || row.revoked) lease.abort('lost');
 		}
 	}
@@ -279,7 +279,7 @@ export class LeaseClaimer implements LeaseSessionListener {
 			const assignments = rows.map((row, i) => {
 				const failedStartAttempts = row.failedStartAttempts + 1;
 				return {
-					key: row.key,
+					id: row.id,
 					fencingToken: counter + i + 1,
 					failedStartAttempts,
 					backoffSeconds: backoffSeconds(
@@ -334,6 +334,7 @@ export class LeaseClaimer implements LeaseSessionListener {
 				: row.lockedAt.getTime() - row.revokedAt.getTime() + (createdAtMs - lockReadAtMs);
 		const lease = new HeldLease({
 			kind: this.deps.kind,
+			id: row.id,
 			key: row.key,
 			data: row.data,
 			fencingToken,

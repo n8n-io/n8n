@@ -54,7 +54,6 @@ erDiagram
   integer failedStartAttempts
   bigint fencingToken
   integer id
-  varchar_255_ key
   varchar_2048_ lastError
   timestamp_3__with_time_zone lastErrorAt
   varchar_24_ leaseKind FK
