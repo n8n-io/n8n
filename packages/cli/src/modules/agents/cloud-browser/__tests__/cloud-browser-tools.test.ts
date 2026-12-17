@@ -1147,7 +1147,7 @@ describe('createCloudBrowserTools', () => {
 				return {
 					id: 'sess-1',
 					regionId: 'eu-central-1',
-					...(options?.savedLogin && { usesSavedLogin: options.savedLogin.domain }),
+					...(options?.useSavedLogin && { usesSavedLogin: options.loginDomain }),
 				};
 			});
 		});
@@ -1203,9 +1203,11 @@ describe('createCloudBrowserTools', () => {
 				answered({ decision: 'useSavedLogin' }),
 			);
 
+			// The session looks up the saved login when it opens, after the session it replaces ended.
+			expect(sessions.findSavedLogin).not.toHaveBeenCalled();
 			expect(sessions.start).toHaveBeenCalledWith(
 				expect.anything(),
-				{ proxyCountry: undefined, loginDomain: 'github.com', savedLogin },
+				{ proxyCountry: undefined, loginDomain: 'github.com', useSavedLogin: true },
 				{ isSavedLoginAllowed, reportLoginResults },
 			);
 			expect(hostnamesAllowedInSession).toEqual(new Set(['accounts.github.com']));
@@ -1214,52 +1216,20 @@ describe('createCloudBrowserTools', () => {
 			);
 		});
 
-		it.each([
-			['without the saved login when the user chose that', 'withoutSavedLogin', savedLogin],
-			['without the saved login when it is gone by the answer', 'useSavedLogin', undefined],
-		])('opens the session %s', async (_, decision, found) => {
-			sessions.findSavedLogin.mockResolvedValue(found);
-
-			const output = await callTool('browser_start_session', startAt, answered({ decision }));
+		it('opens the session without the saved login when the user chose that', async () => {
+			const output = await callTool(
+				'browser_start_session',
+				startAt,
+				answered({ decision: 'withoutSavedLogin' }),
+			);
 
 			expect(sessions.start).toHaveBeenCalledWith(
 				expect.anything(),
-				{ proxyCountry: undefined, loginDomain: 'github.com', savedLogin: undefined },
+				{ proxyCountry: undefined, loginDomain: 'github.com' },
 				{ isSavedLoginAllowed, reportLoginResults },
 			);
 			expect(hostnamesAllowedInSession).toEqual(new Set(['accounts.github.com']));
 			expect(output).toEqual(modelText('{"url":"https://github.com/"}'));
-		});
-
-		it('opens the session without the saved login when the policy stopped allowing it while the card waited', async () => {
-			isSavedLoginAllowed.mockResolvedValue(false);
-
-			await callTool('browser_start_session', startAt, answered({ decision: 'useSavedLogin' }));
-
-			expect(sessions.findSavedLogin).not.toHaveBeenCalled();
-			expect(sessions.start).toHaveBeenCalledWith(
-				expect.anything(),
-				{ proxyCountry: undefined, loginDomain: 'github.com', savedLogin: undefined },
-				{ isSavedLoginAllowed, reportLoginResults },
-			);
-		});
-
-		it('opens no session when the run is cancelled while the saved login is looked up', async () => {
-			const run = new AbortController();
-			sessions.findSavedLogin.mockImplementation(async () => {
-				run.abort();
-				return savedLogin;
-			});
-
-			const output = await callTool('browser_start_session', startAt, {
-				...answered({ decision: 'useSavedLogin' }),
-				abortSignal: run.signal,
-			});
-
-			expect(sessions.start).not.toHaveBeenCalled();
-			expect(output).toEqual(
-				failedWith('The run was cancelled, so no browser session was opened.'),
-			);
 		});
 
 		it('opens no session when the admin blocked the browser while the card waited', async () => {

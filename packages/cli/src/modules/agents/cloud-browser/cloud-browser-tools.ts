@@ -50,7 +50,6 @@ import {
 import type {
 	CloudBrowserCredentialPolicy,
 	CloudBrowserAllowedCredentials,
-	CloudBrowserLoginProfile,
 	CloudBrowserRequestAttribution,
 	CloudBrowserSiteApprovalPolicy,
 } from './cloud-browser-session-provider';
@@ -636,14 +635,9 @@ export async function createCloudBrowserTools({
 			return errorResult(hostnameDeniedMessage({ hostname, approved: false }));
 		}
 		const loginDomain = await registrableDomainOf(hostname);
-		let savedLogin: CloudBrowserLoginProfile | undefined;
 		if (decision?.hostname === hostname || savedLoginDecision) {
 			// The admin can block the browser while the card waits for an answer.
 			if ((await siteApprovalPolicy()) === 'blocked') return errorResult(BLOCKED_BY_ADMIN_MESSAGE);
-			// The saved login can be gone, or no longer allowed, by now. The session then opens without it.
-			if (savedLoginDecision === 'useSavedLogin' && loginDomain) {
-				savedLogin = await findAllowedSavedLogin(threadId, userId, loginDomain);
-			}
 		} else {
 			const found = loginDomain
 				? await findAllowedSavedLogin(threadId, userId, loginDomain)
@@ -672,7 +666,11 @@ export async function createCloudBrowserTools({
 			const attribution = sessionAttribution?.(threadId) ?? agentAttribution;
 			session = await sessions.start(
 				{ userId, agentId, threadId, attribution },
-				{ proxyCountry, loginDomain, savedLogin },
+				{
+					proxyCountry,
+					loginDomain,
+					...(savedLoginDecision === 'useSavedLogin' && { useSavedLogin: true }),
+				},
 				{ isSavedLoginAllowed: savedLoginPolicy, reportLoginResults },
 			);
 		} catch (error) {

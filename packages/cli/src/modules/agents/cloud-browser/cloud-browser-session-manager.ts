@@ -75,10 +75,11 @@ export interface CloudBrowserStartOptions {
 	 */
 	loginDomain?: string;
 	/**
-	 * The user's saved login that the session uses. The session opens where the login was saved,
-	 * and `proxyCountry` does not apply.
+	 * The user chose to use their saved login for `loginDomain`. The session opens where the login
+	 * was saved, and `proxyCountry` does not apply. When the user has no saved login for the site
+	 * now, the session opens as if they had not chosen it.
 	 */
-	savedLogin?: CloudBrowserLoginProfile;
+	useSavedLogin?: boolean;
 }
 
 /** A session that opened. `usesSavedLogin` names the saved login that it uses, if any. */
@@ -216,13 +217,20 @@ export class CloudBrowserSessionManager {
 		{ isSavedLoginAllowed = NO_SAVED_LOGINS, reportLoginResults }: CloudBrowserLoginHooks = {},
 	): Promise<CloudBrowserStartedSession> {
 		return await this.withLock(scope.threadId, async () => {
-			const deletedProfileId = await this.end(scope.threadId);
-			// The session that ended can delete the saved login that the new one was to use.
-			const usable =
-				options.savedLogin?.id === deletedProfileId
-					? { ...options, savedLogin: undefined }
-					: options;
-			const connected = await this.open(scope, usable, isSavedLoginAllowed, reportLoginResults);
+			await this.end(scope.threadId);
+			const { loginDomain, useSavedLogin } = options;
+			// Looked up only now: the session that ended can have replaced or deleted the saved login.
+			const savedLogin =
+				useSavedLogin && loginDomain && (await isSavedLoginAllowed(loginDomain))
+					? await this.lookUpSavedLogin(scope.threadId, scope.userId, loginDomain)
+					: undefined;
+			const connected = await this.open(
+				scope,
+				options,
+				savedLogin,
+				isSavedLoginAllowed,
+				reportLoginResults,
+			);
 			this.sessions.set(scope.threadId, connected);
 			this.scheduleIdleRelease(connected);
 			const { session, loginProfile } = connected;
@@ -270,8 +278,7 @@ export class CloudBrowserSessionManager {
 
 	/**
 	 * The user's most recently used saved login for `domain`. Waits for a start or release of the
-	 * thread first, so a login that a release deletes is gone. A failed lookup is only logged:
-	 * the session then opens without a saved login.
+	 * thread first, so a login that a release deletes is gone.
 	 */
 	async findSavedLogin(
 		threadId: string,
@@ -279,6 +286,15 @@ export class CloudBrowserSessionManager {
 		domain: string,
 	): Promise<CloudBrowserLoginProfile | undefined> {
 		await this.locks.get(threadId);
+		return await this.lookUpSavedLogin(threadId, userId, domain);
+	}
+
+	/** The user's most recently used saved login for `domain`. A failed lookup is only logged, and finds none. */
+	private async lookUpSavedLogin(
+		threadId: string,
+		userId: string,
+		domain: string,
+	): Promise<CloudBrowserLoginProfile | undefined> {
 		try {
 			const [savedLogin] = await this.selectProvider().listSavedLoginProfiles({ userId }, domain);
 			return savedLogin;
@@ -598,7 +614,8 @@ export class CloudBrowserSessionManager {
 
 	private async open(
 		scope: CloudBrowserSessionScope,
-		{ proxyCountry, loginDomain, savedLogin }: CloudBrowserStartOptions,
+		{ proxyCountry, loginDomain }: CloudBrowserStartOptions,
+		savedLogin: CloudBrowserLoginProfile | undefined,
 		isSavedLoginAllowed: CloudBrowserSavedLoginPolicy,
 		reportLoginResults: CloudBrowserLoginReporter | undefined,
 	): Promise<ConnectedSession> {
@@ -740,14 +757,11 @@ export class CloudBrowserSessionManager {
 	 * Disconnects the tools from the thread's session and releases it. Call it under the lock.
 	 * Returns the id of the login profile that it deleted, if any.
 	 */
-	private async end(
-		threadId: string,
-		reason?: CloudBrowserSessionClosedReason,
-	): Promise<string | undefined> {
+	private async end(threadId: string, reason?: CloudBrowserSessionClosedReason): Promise<void> {
 		if (reason) this.closedReasons.set(threadId, reason);
 		else this.closedReasons.delete(threadId);
 		const connected = this.sessions.get(threadId);
-		if (!connected) return undefined;
+		if (!connected) return;
 		this.sessions.delete(threadId);
 		clearTimeout(connected.idleTimer);
 		// A call that still holds the buffer or its fields must not find the secrets after the session ended.
@@ -766,7 +780,7 @@ export class CloudBrowserSessionManager {
 			});
 		}
 		await this.releaseWithProvider(connected.provider, connected.scope, connected.session.id);
-		return await this.settleLoginProfile(connected, keepLoginProfile);
+		await this.settleLoginProfile(connected, keepLoginProfile);
 	}
 
 	/**
@@ -818,12 +832,9 @@ export class CloudBrowserSessionManager {
 	 * Runs under the thread's lock, so a new session cannot open with a profile that this deletes.
 	 * Returns the id of the profile when it deleted it.
 	 */
-	private async settleLoginProfile(
-		connected: ConnectedSession,
-		keep: boolean,
-	): Promise<string | undefined> {
+	private async settleLoginProfile(connected: ConnectedSession, keep: boolean) {
 		const { loginProfile, provider, scope } = connected;
-		if (!loginProfile) return undefined;
+		if (!loginProfile) return;
 		const kept = keep && (await this.keepLoginProfile(connected, loginProfile));
 		const deleted = !kept && (await this.deleteLoginProfile(provider, scope, loginProfile.id));
 
@@ -843,7 +854,6 @@ export class CloudBrowserSessionManager {
 				report: connected.reportLoginResults,
 			});
 		}
-		return deleted ? loginProfile.id : undefined;
 	}
 
 	/**
