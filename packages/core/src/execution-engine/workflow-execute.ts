@@ -2089,6 +2089,7 @@ export class WorkflowExecute {
 		if (!subNodeExecutionData) return;
 
 		subNodeExecutionResults.metadata = subNodeExecutionData.metadata;
+		subNodeExecutionResults.actionResponses = [];
 		for (const subNode of subNodeExecutionData.actions) {
 			const nodeRunData = this.runExecutionData.resultData.runData[subNode.nodeName];
 			if (nodeRunData?.[subNode.runIndex]) {
