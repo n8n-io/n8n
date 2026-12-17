@@ -10,7 +10,7 @@ import { DbConnection } from '@n8n/db';
 import { Container } from '@n8n/di';
 import { DataSource } from '@n8n/typeorm';
 
-const MIGRATION_NAME = 'WidenAgentThreadIdColumns1797514104349';
+const MIGRATION_NAME = 'WidenAgentThreadIdColumns1797525846499';
 const isSqlite = (process.env.DB_TYPE ?? 'sqlite') === 'sqlite';
 
 const COLUMNS = [

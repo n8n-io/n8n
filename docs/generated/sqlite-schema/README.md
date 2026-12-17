@@ -2039,7 +2039,7 @@ erDiagram
   varchar_255_ providerResponseId
   INTEGER reasoningTokens
   datetime_3_ startedAt
-  varchar_128_ threadId
+  varchar_1024_ threadId
   TEXT units
   boolean usageEstimated
   varchar userId

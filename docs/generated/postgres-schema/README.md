@@ -2058,7 +2058,7 @@ erDiagram
   varchar_255_ providerResponseId
   integer reasoningTokens
   timestamp_3__with_time_zone startedAt
-  varchar_128_ threadId
+  varchar_1024_ threadId
   json units
   boolean usageEstimated
   uuid userId
