@@ -9,9 +9,14 @@ on:
         type: string
         default: ''
 
+permissions: {}
+
 jobs:
   poutine-scan:
     name: Poutine Security Scan
+    permissions:
+      contents: read
+      security-events: write
     uses: ./.github/workflows/sec-poutine-reusable.yml
     with:
       ref: ${{ inputs.ref }}

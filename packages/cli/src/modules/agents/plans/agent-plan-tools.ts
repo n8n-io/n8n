@@ -3,7 +3,7 @@ import { Tool } from '@n8n/agents/tool';
 import { planLeaves } from './agent-plan-state';
 import type { OperationContext } from '@n8n/db';
 import { randomUUID } from 'node:crypto';
-import { z } from 'zod';
+import { z } from 'zod/v3';
 
 import type { AgentPlanService, AgentPlanSnapshot } from '../agent-plan.service';
 import { AgentPlanWriteConflictError } from '../repositories/agent-plan.repository';

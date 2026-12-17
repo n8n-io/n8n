@@ -1,13 +1,14 @@
 # AGENTS.md
 
 Guidance for the custom MCP servers backend module (`packages/modules/mcp-servers/backend`).
-Read the [modules AGENTS.md](../../../AGENTS.md), the [cli AGENTS.md](../../../../cli/AGENTS.md),
-and the [root AGENTS.md](../../../../../AGENTS.md) for repo-wide conventions.
+Read the [modules AGENTS.md](../../../AGENTS.md) and the
+[root AGENTS.md](../../../../../AGENTS.md) for repo-wide conventions.
 
 ## What the module owns
 
 - The five tables: `mcp_server`, `mcp_server_tool`, `mcp_server_tool_call`, `mcp_server_connection`, and `mcp_server_block`.
 - The REST routes for builders, overview listing, share pages, connections, blocks, and tool call logs.
+- The versions of each server: every save writes a draft version, and a publish (`McpServerPublishService`) makes the draft the next numbered version that the server URL serves. The changeset route compares the draft with the published version by the stable tool `key`.
 - The stateless MCP runtime endpoint (`/mcp-servers/:slug`) and its per-server concurrency cap.
 - The OAuth protected resource resolver for AI client sign-in (`McpServerProtectedResource`).
 
@@ -84,6 +85,7 @@ This package exposes three entrypoints in `package.json`:
 | `OAuthClientUsagePort`, `OAuthClientUse`     | Port for setting "Last used" of an OAuth client grant               | `packages/cli` (`OAuthClientUsageAdapter`)                              |
 | `RefreshTokenPort`                           | Port for revoking OAuth refresh tokens on block, restore, or delete | `packages/cli` (`RefreshTokenAdapter`, connections integration tests)   |
 | `SkillPort` and skill types                  | Port for checking, listing, and reading the skills of a server      | `packages/cli` (`SkillAdapter`)                                         |
+| `McpServerFilePort` and file types          | Port for uploading, listing, reading, and deleting the files of a server | `packages/cli` (`FileAdapter`, over the knowledge module)              |
 | `OAuthFlowStepsPort`, `OAuthFlowStepSignal`  | Port for subscribing to the steps of the shared OAuth server        | `packages/cli` (`OAuthFlowStepsAdapter`)                                |
 
 ### Exports of `@n8n/backend-module-mcp-servers/testing` (`src/testing/index.ts`)
@@ -122,7 +124,7 @@ flowchart LR
 
 Ownership across the boundary:
 
-- **This package owns** the port contracts (`WorkflowToolPort`, `AgentToolPort`, `NodeToolPort`, `TextDraftPort`, `OAuthClientNamePort`, `OAuthClientUsagePort`, `RefreshTokenPort`, `SkillPort`, `OAuthFlowStepsPort`), `McpServerAdapters`, and all custom MCP server business rules.
+- **This package owns** the port contracts (`WorkflowToolPort`, `AgentToolPort`, `NodeToolPort`, `TextDraftPort`, `OAuthClientNamePort`, `OAuthClientUsagePort`, `RefreshTokenPort`, `SkillPort`, `OAuthFlowStepsPort`, `McpServerFilePort`), `McpServerAdapters`, and all custom MCP server business rules.
 - **`packages/cli/src/modules/mcp-servers/` owns** the concrete adapters (`WorkflowToolAdapter`, `AgentToolAdapter`, `NodeToolAdapter`, `TextDraftAdapter`, `OAuthClientNameAdapter`, `OAuthClientUsageAdapter`, `RefreshTokenAdapter`, `SkillAdapter`, `OAuthFlowStepsAdapter`) that talk to CLI services. `SkillAdapter` uses the skill codec of the instance MCP (`packages/cli/src/modules/mcp/tools/skills/skill-codec.ts`), so both MCP servers serve skills in the same format.
 - **`packages/cli/src/modules/modules.manifest.ts` owns** the wiring. It registers a lazy `McpServerAdapters` resolver in `@n8n/di` before importing `@n8n/backend-module-mcp-servers/module`. `McpServersModule.init()` calls `resolve()` once the database is ready and binds each port in `Container`.
 

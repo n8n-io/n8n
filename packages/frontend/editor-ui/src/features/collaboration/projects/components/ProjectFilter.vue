@@ -158,6 +158,7 @@ onBeforeMount(async () => {
 		:class="$attrs.class"
 		:search-fn="searchFn"
 		:filter-fn="filterFn"
+		team-projects-first
 		:placeholder="placeholder"
 		:empty-options-text="i18n.baseText('projects.sharing.noMatchingProjects')"
 		:size="size"

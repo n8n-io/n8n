@@ -26,11 +26,7 @@ if (!values.reference) {
 
 const packageDir = join(dirname(fileURLToPath(import.meta.url)), '..');
 const require = createRequire(join(packageDir, 'package.json'));
-const {
-	CONFORMANCE_MODES,
-	MASKING_RULES,
-	runConformance,
-} = require('./dist/conformance/conformance.js');
+const { MASKING_RULES, modesOf, runConformance } = require('./dist/conformance/conformance.js');
 const { PROVIDER_CONFORMANCE } = require('./dist/conformance/providers.js');
 
 const referenceRequire = createRequire(join(resolve(values.reference), 'package.json'));
@@ -65,9 +61,10 @@ const gym = await Gym.create({
 
 for (const [provider, conformance] of providers) {
 	const modes = {};
-	for (const mode of CONFORMANCE_MODES) {
+	for (const mode of modesOf(conformance)) {
 		modes[mode] = await runConformance(gym, conformance, mode, `golden-${provider}-${mode}`);
 	}
+	const [firstMode] = modesOf(conformance);
 	const golden = {
 		header: {
 			producedBy: `${referencePackage.name}@${referencePackage.version}`,
@@ -80,10 +77,12 @@ for (const [provider, conformance] of providers) {
 		modes,
 	};
 	const file = join(packageDir, 'src', 'providers', provider, '__tests__', 'golden.json');
+	// A new provider has no `__tests__` folder yet.
 	mkdirSync(dirname(file), { recursive: true });
 	writeFileSync(file, `${JSON.stringify(golden, null, '\t')}\n`);
-	const served = modes.plain.filter((reply) => reply.served).length;
-	console.log(`${provider}: ${modes.plain.length} cases, ${served} served (plain) -> ${file}`);
+	const replies = modes[firstMode];
+	const served = replies.filter((reply) => reply.served).length;
+	console.log(`${provider}: ${replies.length} cases, ${served} served (${firstMode}) -> ${file}`);
 }
 
 gym.close();

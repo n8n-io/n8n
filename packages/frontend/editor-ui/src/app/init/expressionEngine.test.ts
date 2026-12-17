@@ -1,5 +1,7 @@
+import { flushPromises } from '@vue/test-utils';
 import { Expression } from 'n8n-workflow';
 import { initializeExpressionEngine } from '@/app/init/expressionEngine';
+import { loadLegacyExpressionEvaluator } from '@/app/init/legacyExpressionEvaluator';
 
 const { expressionMock } = vi.hoisted(() => ({
 	expressionMock: {
@@ -14,6 +16,11 @@ vi.mock('n8n-workflow', () => ({
 	Expression: expressionMock,
 }));
 
+// The real loader imports `@n8n/tournament`.
+vi.mock('@/app/init/legacyExpressionEvaluator', () => ({
+	loadLegacyExpressionEvaluator: vi.fn(),
+}));
+
 vi.mock('@n8n/expression-runtime/runtime-bundle.iife.js?raw', () => ({
 	default: '/* runtime bundle */',
 }));
@@ -24,6 +31,7 @@ describe('initializeExpressionEngine', () => {
 		vi.mocked(Expression.setExpressionEngine).mockClear();
 		vi.mocked(Expression.setNativeEvaluation).mockClear();
 		vi.mocked(Expression.getActiveImplementation).mockReturnValue('legacy');
+		vi.mocked(loadLegacyExpressionEvaluator).mockClear();
 	});
 
 	it('starts the quickjs engine with the runtime bundle when the setting selects it', async () => {
@@ -39,11 +47,27 @@ describe('initializeExpressionEngine', () => {
 				nativeEvaluation: true,
 			}),
 		);
+		expect(loadLegacyExpressionEvaluator).not.toHaveBeenCalled();
 	});
 
-	it('leaves the legacy evaluator when the setting selects legacy', async () => {
-		await initializeExpressionEngine('legacy');
+	it('resolves after the legacy evaluator loads when the setting selects legacy', async () => {
+		let finishLoad: () => void = () => {};
+		vi.mocked(loadLegacyExpressionEvaluator).mockImplementationOnce(
+			async () =>
+				await new Promise<void>((resolve) => {
+					finishLoad = resolve;
+				}),
+		);
+		const onReady = vi.fn();
 
+		const start = initializeExpressionEngine('legacy').then(onReady);
+		await flushPromises();
+		expect(onReady).not.toHaveBeenCalled();
+
+		finishLoad();
+		await start;
+
+		expect(loadLegacyExpressionEvaluator).toHaveBeenCalledTimes(1);
 		expect(Expression.initExpressionEngine).not.toHaveBeenCalled();
 		expect(Expression.setExpressionEngine).not.toHaveBeenCalled();
 		expect(Expression.setNativeEvaluation).not.toHaveBeenCalled();
@@ -85,10 +109,11 @@ describe('initializeExpressionEngine', () => {
 		expect(Expression.initExpressionEngine).toHaveBeenCalledTimes(2);
 	});
 
-	// An older instance, or one whose settings call failed, sends no engine at all.
-	it('leaves the legacy evaluator when the setting is absent', async () => {
+	// An instance whose settings call failed sends no engine at all.
+	it('loads no evaluator when the setting is absent', async () => {
 		await initializeExpressionEngine(undefined);
 
+		expect(loadLegacyExpressionEvaluator).not.toHaveBeenCalled();
 		expect(Expression.initExpressionEngine).not.toHaveBeenCalled();
 		expect(Expression.setExpressionEngine).not.toHaveBeenCalled();
 		expect(Expression.setNativeEvaluation).not.toHaveBeenCalled();

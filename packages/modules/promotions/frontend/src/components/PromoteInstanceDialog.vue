@@ -33,6 +33,7 @@ const props = defineProps<{
 	open: boolean;
 	environmentId: string;
 	environmentName: string;
+	baseBranchName: string;
 	createBranchOnPromotion: boolean;
 	providerType: PromotionProviderType;
 }>();
@@ -203,7 +204,7 @@ async function submit() {
 					i18n,
 					answer,
 					i18n.baseText('settings.promotions.promote.dialog.result.title'),
-					props.environmentName,
+					{ environmentName: props.environmentName, baseBranchName: props.baseBranchName },
 				),
 			);
 			return;

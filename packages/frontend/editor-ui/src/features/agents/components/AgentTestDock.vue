@@ -27,6 +27,9 @@ import type { BudgetAmountField } from '../utils/budget-config';
 import AgentTestChatPage from './AgentTestChatPage.vue';
 import AgentTestMoreMenu from './AgentTestMoreMenu.vue';
 import AgentSessionHistoryDropdown from './AgentSessionHistoryDropdown.vue';
+import AgentSessionFilesDropdown from './AgentSessionFilesDropdown.vue';
+import { useAgentSandboxFilesFlag } from '../composables/useAgentSandboxFilesFlag';
+import { useAgentSessionFiles } from '../composables/useAgentSessionFiles';
 
 interface SessionOption {
 	id: string;
@@ -54,8 +57,6 @@ const props = withDefaults(
 		connectedTriggers: string[];
 		isOpen: boolean;
 		overlay?: boolean;
-		inline?: boolean;
-		closable?: boolean;
 		placeholder?: string;
 		effectiveSessionId?: string;
 		newSession?: boolean;
@@ -128,9 +129,23 @@ const {
 	sendSession,
 } = useAgentSessionLangSmithExport();
 const previewChatPage = useTemplateRef<InstanceType<typeof AgentTestChatPage>>('previewChatPage');
+const isStreaming = ref(false);
+const sessionFilesFlag = useAgentSandboxFilesFlag();
+const showSessionFiles = computed(
+	() => sessionFilesFlag.value && props.hasSession && Boolean(props.effectiveSessionId),
+);
+const sessionFiles = useAgentSessionFiles({
+	projectId: () => props.projectId,
+	agentId: () => props.agentId,
+	channel: 'chat',
+	threadId: () => props.effectiveSessionId,
+	enabled: showSessionFiles,
+	isNewSession: () => props.newSession,
+	isStreaming,
+});
 const storedLayout = useStorage<string>('N8N_AGENT_PREVIEW_LAYOUT', PreviewLayout.Docked);
 const layout = computed<PreviewLayout>(() =>
-	!props.inline && !props.overlay && storedLayout.value === PreviewLayout.Fullpage
+	!props.overlay && storedLayout.value === PreviewLayout.Fullpage
 		? PreviewLayout.Fullpage
 		: PreviewLayout.Docked,
 );
@@ -209,7 +224,6 @@ function handleEscapeKey(event: KeyboardEvent) {
 
 	if (
 		!props.isOpen ||
-		(props.inline && !props.closable) ||
 		dock.value?.contains(event.target as Node) !== true ||
 		(event.target instanceof Element && event.target.closest('[role="dialog"]') !== null)
 	) {
@@ -239,7 +253,6 @@ defineExpose({ clearBudgetStops });
 			$style.dock,
 			{
 				[$style.open]: props.isOpen,
-				[$style.inline]: props.inline,
 				[$style.overlay]: props.overlay,
 			},
 		]"
@@ -304,6 +317,12 @@ defineExpose({ clearBudgetStops });
 						/>
 					</KeyboardShortcutTooltip>
 
+					<AgentSessionFilesDropdown
+						v-if="showSessionFiles && sessionFiles.files.value.length > 0"
+						:files="sessionFiles.files.value"
+						:file-href="sessionFiles.fileHref"
+					/>
+
 					<AgentTestMoreMenu
 						:project-id="props.projectId"
 						:agent-id="props.agentId"
@@ -312,7 +331,7 @@ defineExpose({ clearBudgetStops });
 						:can-delete-session="props.canDeleteSession"
 						:is-deleting-session="props.isDeletingSession"
 						:is-full-width="layout === PreviewLayout.Fullpage"
-						:hide-layout-toggle="props.inline || props.overlay"
+						:hide-layout-toggle="props.overlay"
 						:is-lang-smith-export-enabled="isLangSmithExportEnabled"
 						:is-exporting="isExporting"
 						:get-conversation-markdown="getConversationMarkdown"
@@ -322,7 +341,6 @@ defineExpose({ clearBudgetStops });
 						@delete-session="requestActiveSessionDeletion"
 					/>
 					<KeyboardShortcutTooltip
-						v-if="!props.inline || props.closable"
 						placement="bottom"
 						:label="i18n.baseText('agents.builder.preview.close.ariaLabel')"
 						:shortcut="{ metaKey: false, shiftKey: false, keys: ['esc'] }"
@@ -344,7 +362,6 @@ defineExpose({ clearBudgetStops });
 				ref="previewChatPage"
 				:visible="props.isOpen"
 				:placeholder="props.placeholder"
-				:composer-height="props.inline ? 'var(--agent-builder-composer-height)' : undefined"
 				:initialized="props.initialized"
 				:project-id="props.projectId"
 				:agent-id="props.agentId"
@@ -376,6 +393,7 @@ defineExpose({ clearBudgetStops });
 				@message-sent="emit('message-sent')"
 				@new-session="emit('new-session')"
 				@first-user-message="emit('first-user-message', $event)"
+				@update:streaming="isStreaming = $event"
 			>
 				<template v-if="$slots['empty-state']" #empty-state="emptyStateProps">
 					<slot name="empty-state" v-bind="emptyStateProps" />
@@ -436,16 +454,6 @@ defineExpose({ clearBudgetStops });
 	@media (prefers-reduced-motion: reduce) {
 		transition: none;
 		will-change: auto;
-	}
-}
-.inline {
-	.dockInner {
-		transform: none;
-		transition: none;
-		border-left: 0;
-	}
-	&:not(.open) {
-		visibility: hidden;
 	}
 }
 

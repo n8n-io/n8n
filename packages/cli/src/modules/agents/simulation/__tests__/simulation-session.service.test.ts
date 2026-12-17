@@ -560,6 +560,28 @@ describe('SimulationSessionService', () => {
 			expect(simulatorFlag.pick).not.toHaveBeenCalled();
 		});
 
+		it('keeps a chat from before the simulator column on the LLM mock, and saves that', async () => {
+			const llm = llmBackend();
+			const gym = gymBackend();
+			const { service, simulatorFlag, threadRepository } = setup({
+				backend: llm,
+				otherBackend: gym,
+			});
+			threadRepository.findTestChatState.mockResolvedValue({ testChat: true, simulator: null });
+			threadRepository.markTestChat.mockImplementation(async (_id, simulator) => simulator);
+			simulatorFlag.pick.mockResolvedValue({ simulator: 'gym' });
+
+			const session = await service.openForDraftRun(openInput);
+			await session!.markTestChat();
+
+			expect(llm.openWorld).toHaveBeenCalled();
+			expect(gym.openWorld).not.toHaveBeenCalled();
+			expect(simulatorFlag.pick).not.toHaveBeenCalled();
+			expect(threadRepository.markTestChat).toHaveBeenCalledWith('chat-1', {
+				simulator: 'llm-mock',
+			});
+		});
+
 		it('fails the turn and drops the session when another main saved another simulator', async () => {
 			const llm = llmBackend();
 			const { service, threadRepository } = setup({ backend: llm });

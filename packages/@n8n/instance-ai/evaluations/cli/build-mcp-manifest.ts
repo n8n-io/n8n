@@ -297,7 +297,7 @@ const testCaseSchema = z
 		// enum and the array (multi-line) `text` form is normalized as in the harness.
 		conversation: z.array(ConversationTurnSchema).min(1),
 	})
-	.passthrough();
+	.loose();
 
 async function buildOne(
 	slug: string,
@@ -413,7 +413,7 @@ function discoverSlugs(workflowDir: string): string[] {
 		.sort();
 }
 
-const tierDatasetsSchema = z.object({ datasets: z.array(z.string()).optional() }).passthrough();
+const tierDatasetsSchema = z.object({ datasets: z.array(z.string()).optional() }).loose();
 
 /** A test case's `datasets`, defaulting to the shared eval default when absent — mirrors the loader schema. */
 function readDatasets(workflowDir: string, slug: string): string[] {

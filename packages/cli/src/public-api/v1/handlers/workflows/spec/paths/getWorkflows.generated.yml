@@ -26,6 +26,7 @@ parameters:
         - 'false'
       description: Whether the workflows are archived. Leave this parameter unset to return archived and non-archived workflows.
     required: false
+    description: Whether the workflows are archived. Leave this parameter unset to return archived and non-archived workflows.
     name: isArchived
     in: query
   - schema:
@@ -60,6 +61,7 @@ parameters:
       default: 'false'
       description: Whether to add `parentFolder` to each workflow. `parentFolder` holds the ID of the folder that contains the workflow, or is `null` at the project root.
     required: false
+    description: Whether to add `parentFolder` to each workflow. `parentFolder` holds the ID of the folder that contains the workflow, or is `null` at the project root.
     name: includeParentFolder
     in: query
   - schema:
@@ -80,6 +82,7 @@ parameters:
       description: Workflow field to sort by. The default is the workflow ID. Sorting by `name` ignores letter case.
       example: updatedAt
     required: false
+    description: Workflow field to sort by. The default is the workflow ID. Sorting by `name` ignores letter case.
     name: sortBy
     in: query
   - schema:
@@ -90,6 +93,7 @@ parameters:
       description: '`asc` sorts ascending and `desc` sorts descending. The default is `asc`.'
       example: desc
     required: false
+    description: '`asc` sorts ascending and `desc` sorts descending. The default is `asc`.'
     name: sortOrder
     in: query
 responses:

@@ -101,7 +101,11 @@ function makeService({ collectionsFlag = true }: { collectionsFlag?: boolean } =
 		.fn<(agentIds: string[], ctx: OperationContext) => Promise<KnowledgeCollectionAgent[]>>()
 		.mockResolvedValue([]);
 	const collectionUsage = new KnowledgeCollectionUsageProxy();
-	collectionUsage.register({ countAgentsByCollection, findAgents });
+	collectionUsage.register({
+		countAgentsByCollection,
+		findAgents,
+		isAgentsEnabled: async () => true,
+	});
 
 	const projectDeletionRepository = mock<KnowledgeProjectDeletionRepository>();
 	projectDeletionRepository.withWritableProject.mockImplementation(
@@ -738,6 +742,20 @@ describe('KnowledgeCollectionCatalogService', () => {
 			await expect(service.delete(user, projectId, 'collection-1')).rejects.toThrow(NotFoundError);
 			expect(collectionRepository.deleteSharedInProject).not.toHaveBeenCalled();
 			expect(eventService.emit).not.toHaveBeenCalled();
+		});
+	});
+
+	describe('countAgentCollections', () => {
+		it('counts the collections that the agent can search', async () => {
+			const { service, collectionRepository } = makeService();
+			collectionRepository.countSearchableByAgent.mockResolvedValue(2);
+
+			await expect(service.countAgentCollections('agent-1', 'project-1')).resolves.toBe(2);
+			expect(collectionRepository.countSearchableByAgent).toHaveBeenCalledWith(
+				'agent-1',
+				'project-1',
+				{},
+			);
 		});
 	});
 

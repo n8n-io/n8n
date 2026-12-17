@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import type { ViewItemProps } from '@/Interface';
+import { NODE_ICON_SIZES } from '@/app/utils/nodeIcon';
 
 import { N8nNodeIcon } from '@n8n/design-system';
 import { N8nNodeCreatorNode } from '@n8n/design-system/legacy';
@@ -23,7 +24,13 @@ withDefaults(defineProps<Props>(), {
 		:show-action-arrow="showActionArrow"
 	>
 		<template #icon>
-			<N8nNodeIcon type="icon" :name="view.icon" :circle="false" :show-tooltip="false" />
+			<N8nNodeIcon
+				type="icon"
+				:name="view.icon"
+				:circle="false"
+				:show-tooltip="false"
+				:size="NODE_ICON_SIZES.nodeList.new"
+			/>
 		</template>
 	</N8nNodeCreatorNode>
 </template>

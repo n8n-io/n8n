@@ -2,6 +2,7 @@ import {
 	AgentJsonConfigSchema,
 	RunnableAgentJsonConfigSchema,
 	findToolGuardrailRefIssues,
+	findReservedToolCatalogNameCollisions,
 	findVectorStoreToolNameCollisions,
 	formatAgentConfigZodError,
 	McpOAuth2CredentialTypeSchema,
@@ -80,6 +81,32 @@ describe('AgentJsonConfigSchema — model', () => {
 		});
 
 		expect(result.success).toBe(false);
+	});
+
+	it.each(['openai/gpt-4.1', 'google/gemini-3...preview', 'openrouter/amazon/nova-micro-v1'])(
+		'accepts the dotted model id %s',
+		(model) => {
+			expect(AgentJsonConfigSchema.safeParse({ ...minimalConfig, model }).success).toBe(true);
+		},
+	);
+
+	it.each(['community/Llama 3 70B', 'community/gpt-4o+tools', 'community/Modèle français'])(
+		'accepts the model id %s that an installed chat model node returns',
+		(model) => {
+			expect(AgentJsonConfigSchema.safeParse({ ...minimalConfig, model }).success).toBe(true);
+		},
+	);
+
+	it.each([
+		{ model: 'openai/Llama 3 70B', reason: 'other providers keep the strict format' },
+		{ model: 'google/../files', reason: 'some SDKs put the model id into the request path' },
+		{ model: 'google/./gemini-3', reason: 'some SDKs put the model id into the request path' },
+		{ model: 'openrouter/amazon/..', reason: 'some SDKs put the model id into the request path' },
+		{ model: 'community/', reason: 'the model id is empty' },
+		{ model: 'community/ Llama', reason: 'the model id starts with whitespace' },
+		{ model: 'community/Llama ', reason: 'the model id ends with whitespace' },
+	])('rejects $model because $reason', ({ model }) => {
+		expect(AgentJsonConfigSchema.safeParse({ ...minimalConfig, model }).success).toBe(false);
 	});
 
 	it('rejects a model without a provider', () => {
@@ -682,6 +709,43 @@ describe('AgentJsonConfigSchema — vectorStores', () => {
 			).toEqual([]);
 		});
 	});
+
+	describe('findReservedToolCatalogNameCollisions', () => {
+		it('flags enabled custom, workflow, and node tools named find_tools or call_tool', () => {
+			const collisions = findReservedToolCatalogNameCollisions({
+				tools: [
+					{ type: 'custom', id: 'find_tools' },
+					{ type: 'workflow', workflow: 'call_tool' },
+					{
+						type: 'node',
+						name: 'call_tool',
+						node: {
+							nodeType: 'n8n-nodes-base.httpRequest',
+							nodeTypeVersion: 1,
+							nodeParameters: {},
+						},
+					},
+					{
+						type: 'node',
+						name: 'find tools',
+						node: {
+							nodeType: 'n8n-nodes-base.httpRequest',
+							nodeTypeVersion: 1,
+							nodeParameters: {},
+						},
+					},
+					{ type: 'custom', id: 'call_tool', enabled: false },
+					{ type: 'custom', id: 'safe_tool' },
+				],
+			});
+			expect(collisions).toEqual([
+				{ index: 0, toolType: 'custom', name: 'find_tools' },
+				{ index: 1, toolType: 'workflow', name: 'call_tool' },
+				{ index: 2, toolType: 'node', name: 'call_tool' },
+				{ index: 3, toolType: 'node', name: 'find_tools' },
+			]);
+		});
+	});
 });
 
 describe('AgentJsonConfigSchema — skills', () => {
@@ -1092,16 +1156,11 @@ describe('AgentJsonConfigSchema — config.guardrails.tools', () => {
 		expect(parseGuardrails([{ ...baseGuardrail, kind: 'workflow' }]).success).toBe(false);
 	});
 
-	it('rejects a workflow guardrail at the after stage', () => {
+	it.each(['after', 'both'] as const)('accepts a workflow guardrail at the %s stage', (stage) => {
 		const result = parseGuardrails([
-			{ ...baseGuardrail, kind: 'workflow', workflowId: 'wf-1', stage: 'after' },
+			{ ...baseGuardrail, kind: 'workflow', workflowId: 'wf-1', stage },
 		]);
-		expect(result.success).toBe(false);
-		if (!result.success) {
-			expect(result.error.issues[0].message).toBe(
-				'A workflow guardrail cannot run after a tool call',
-			);
-		}
+		expect(result.success).toBe(true);
 	});
 
 	it('accepts an explicit stage outside the kind preset: an older config keeps working', () => {
@@ -1421,7 +1480,7 @@ describe('AgentJsonConfigSchema — config.guardrails.main', () => {
 		});
 		expect(result.success).toBe(false);
 		if (!result.success) {
-			expect(result.error.errors[0].message).toBe(
+			expect(result.error.issues[0].message).toBe(
 				'Select a human-review configuration of this agent',
 			);
 		}
@@ -1457,7 +1516,7 @@ describe('AgentJsonConfigSchema — config.guardrails.main', () => {
 		});
 		expect(result.success).toBe(false);
 		if (!result.success) {
-			expect(result.error.errors[0].message).toBe(
+			expect(result.error.issues[0].message).toBe(
 				'Send to review requires a workflow review; a channel review cannot receive guardrail flags',
 			);
 		}

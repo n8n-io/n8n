@@ -52,7 +52,7 @@ const outputSchema = {
 			retrySuccessId: z.string().nullable().optional(),
 			waitTill: z.string().nullable().optional(),
 		})
-		.passthrough()
+		.loose()
 		.nullable()
 		.describe('Execution metadata, or null if an error occurred'),
 	data: z

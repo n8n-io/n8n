@@ -18,6 +18,10 @@ import { isDeepStrictEqual } from 'node:util';
 import { counterpartFinder } from './workflow-node-diff';
 import type { InstanceAiContext } from '../../types';
 
+/** Tells the model how to reply when the save result has the list. */
+export const NODE_VERSION_CHANGES_NOTE =
+	'The chat shows `nodeVersionChanges` under the save step. Do not repeat this list in the reply. Do not contradict it. Name only the `setAside` rows, by their `label`, because their old values did not carry over and the user must check them. Do not quote their values. When a node has `outcomesOmitted`, the list does not show all its changes. Tell the user to open that node and check its settings.';
+
 const MAX_TEXT_LENGTH = 120;
 /** Outcomes of one save, over all nodes. The save result goes to the model. */
 const MAX_OUTCOMES = 50;

@@ -1,4 +1,8 @@
-import { ExecutionLimitsService } from '@n8n/backend-module-execution-limits';
+import {
+	ExecutionLimitsService,
+	ExecutionLimitsSnapshot,
+} from '@n8n/backend-module-execution-limits';
+import { PubSubEventBus } from '@n8n/backend-services';
 import { createTeamProject, getPersonalProject, testDb } from '@n8n/backend-test-utils';
 import { LICENSE_FEATURES } from '@n8n/constants';
 import type { User } from '@n8n/db';
@@ -6,6 +10,7 @@ import { Container } from '@n8n/di';
 import { DataSource } from '@n8n/typeorm';
 import { randomUUID } from 'node:crypto';
 
+import { PubSubRegistry } from '@/scaling/pubsub/pubsub.registry';
 import { cleanupRolesAndScopes, createCustomRoleWithScopeSlugs } from '@test-integration/db/roles';
 import { createAdmin, createMember, createOwner, createUser } from '@test-integration/db/users';
 import * as utils from '@test-integration/utils';
@@ -62,6 +67,29 @@ afterEach(async () => {
 afterAll(async () => {
 	await testDb.truncate(['User']);
 	await cleanupRolesAndScopes();
+});
+
+test('a main reloads its instance limit when it receives reload-execution-limits', async () => {
+	Container.get(PubSubRegistry).init();
+	const snapshot = Container.get(ExecutionLimitsSnapshot);
+	await testServer
+		.authAgentFor(owner)
+		.put(INSTANCE_PATH)
+		.send({ periodUnit: 'week', maxExecutions: 10 })
+		.expect(200);
+	// Only the command can refresh the snapshot while the periodic reload is off.
+	snapshot.stop();
+	onTestFinished(async () => await snapshot.start());
+
+	// A write on another main changes the database but not this process's snapshot.
+	await Container.get(DataSource)
+		.getRepository('ExecutionLimitPolicy')
+		.update({ maxExecutions: 10 }, { maxExecutions: 20 });
+	expect(snapshot.read(null, null)?.instance?.maxExecutions).toBe(10);
+
+	Container.get(PubSubEventBus).emit('reload-execution-limits');
+
+	await vi.waitFor(() => expect(snapshot.read(null, null)?.instance?.maxExecutions).toBe(20));
 });
 
 describe('Internal API /rest/execution-limits/instance', () => {

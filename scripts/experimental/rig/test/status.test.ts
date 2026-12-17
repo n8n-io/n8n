@@ -8,6 +8,7 @@ import { parseTopology, saveTopology, type TopologyInput } from '../src/config/e
 import { envsDir } from '../src/config/paths';
 import { envPaths, RigEnv } from '../src/environment';
 import { RigError } from '../src/errors';
+import { DEFAULT_OWNER, saveOwner } from '../src/runtime/owner';
 import { splitPlan } from '../src/runtime/split';
 import { writeState } from '../src/runtime/state';
 import { collectStatus } from '../src/runtime/status';
@@ -137,6 +138,9 @@ describe('collectStatus', () => {
 				health: 'healthy',
 				ports: [5441],
 				address: '127.0.0.1:5441',
+				shared: false,
+				database: null,
+				keyPrefixes: null,
 			},
 			{
 				name: 'redis',
@@ -144,6 +148,39 @@ describe('collectStatus', () => {
 				health: null,
 				ports: [6388],
 				address: '127.0.0.1:6388',
+				shared: false,
+				database: null,
+				keyPrefixes: null,
+			},
+		]);
+	});
+
+	it('should report the shared services with the database and key prefixes of the instance', async () => {
+		servicesStatusMock.mockReturnValue([{ name: 'redis', state: 'running', health: 'healthy' }]);
+		const env = makeEnv('sh', { db: 'postgres', queue: true, workers: 1, services: 'shared' });
+		const status = await collectStatus(env, newSupervisor(env));
+
+		expect(status.topology).toContain('services: shared');
+		expect(status.services).toEqual([
+			{
+				name: 'postgres',
+				state: 'stopped',
+				health: null,
+				ports: [5431],
+				address: '127.0.0.1:5431 · shared, database n8n_sh',
+				shared: true,
+				database: 'n8n_sh',
+				keyPrefixes: null,
+			},
+			{
+				name: 'redis',
+				state: 'running',
+				health: 'healthy',
+				ports: [6378],
+				address: '127.0.0.1:6378 · shared, key prefixes bull_sh, n8n_sh',
+				shared: true,
+				database: null,
+				keyPrefixes: ['bull_sh', 'n8n_sh'],
 			},
 		]);
 	});
@@ -250,6 +287,24 @@ describe('rig status', () => {
 			'main-1',
 			'launcher@main-1',
 		]);
+	});
+
+	it('should show the owner in the text output only', async () => {
+		const env = makeEnv('so', { owner: true });
+		saveOwner(env.paths, { ...DEFAULT_OWNER, password: 'Passw0rd1' });
+
+		expect(await printed(statusCommand, ['--env', 'so'])).toContain(
+			'Owner: email test@n8n.io, password Passw0rd1',
+		);
+		expect(await printed(statusCommand, ['--env', 'so', '--format', 'json'])).not.toContain(
+			'Passw0rd1',
+		);
+	});
+
+	it('should show no owner when the setting is off', async () => {
+		makeEnv('sn');
+
+		expect(await printed(statusCommand, ['--env', 'sn'])).not.toContain('Owner:');
 	});
 
 	it('should reject an unknown format', async () => {

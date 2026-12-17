@@ -7,7 +7,10 @@
 
 import { realpathSync } from 'fs';
 import * as path from 'path';
-import type { ZodSchema, ZodIssue } from 'zod';
+import type { z } from 'zod';
+
+type ZodSchema = z.ZodType;
+type ZodIssue = z.core.$ZodIssue;
 
 // Import all schema helpers for factory function support
 import * as schemaHelpers from './schema-helpers';
@@ -202,7 +205,7 @@ function resolveSchemaFromModule(
 
 	// For CommonJS modules with module.exports = function, require() returns the function directly
 	if (typeof schemaModule === 'function') {
-		return schemaModule as SchemaOrFactory;
+		return schemaModule;
 	}
 
 	// Try default export for ESM interop (for split structure factory functions)
@@ -330,6 +333,41 @@ export function loadSchema(nodeType: string, version: number): SchemaOrFactory |
 }
 
 /**
+ * The issues of each variant of a failed union. Zod gives the path of a variant
+ * issue from the union, so this puts the union's own path in front of it.
+ */
+function unionVariants(iss: ZodIssue): ZodIssue[][] {
+	if (iss.code !== 'invalid_union') return [];
+	return iss.errors.map((variant) =>
+		variant.map((inner) => ({ ...inner, path: [...iss.path, ...inner.path] })),
+	);
+}
+
+/** The value that failed. Parse with `reportInput: true`, or this is always undefined. */
+function received(iss: ZodIssue): unknown {
+	return iss.input;
+}
+
+/** The type name of the value that failed, for example `undefined`, `array` or `string`. */
+function receivedType(iss: ZodIssue): string {
+	const value = received(iss);
+	if (value === null) return 'null';
+	if (Array.isArray(value)) return 'array';
+	return typeof value;
+}
+
+/**
+ * The expected type of an `invalid_type` issue, in words users know. Zod calls a `z.record` a
+ * `record`, and a missing value for `z.unknown()` or `z.any()` `nonoptional`.
+ */
+function expectedType(iss: ZodIssue): string {
+	const expected = iss.code === 'invalid_type' ? iss.expected : 'unknown';
+	if (expected === 'record') return 'object';
+	if (expected === 'nonoptional') return 'a value';
+	return expected;
+}
+
+/**
  * Score a union variant by how well it matches - lower score = better match.
  * Returns the number of discriminator mismatches.
  */
@@ -338,21 +376,15 @@ function scoreUnionVariant(issues: ZodIssue[]): number {
 	let discriminatorMismatches = 0;
 
 	for (const iss of issues) {
-		if (iss.code === 'invalid_literal') {
+		if (iss.code === 'invalid_value') {
 			const lastPart = iss.path[iss.path.length - 1];
 			if (typeof lastPart === 'string' && discriminatorFields.includes(lastPart)) {
 				discriminatorMismatches++;
 			}
-		} else if (
-			iss.code === 'invalid_union' &&
-			'unionErrors' in iss &&
-			Array.isArray(iss.unionErrors)
-		) {
+		} else if (iss.code === 'invalid_union') {
 			// For nested unions, find the best scoring nested variant
-			const nestedScores = (iss.unionErrors as Array<{ issues: ZodIssue[] }>).map((ue) =>
-				scoreUnionVariant(ue.issues),
-			);
-			discriminatorMismatches += Math.min(...nestedScores);
+			const nestedScores = unionVariants(iss).map(scoreUnionVariant);
+			if (nestedScores.length > 0) discriminatorMismatches += Math.min(...nestedScores);
 		}
 	}
 
@@ -362,19 +394,17 @@ function scoreUnionVariant(issues: ZodIssue[]): number {
 /**
  * Find the best matching union variant (one with fewest discriminator mismatches).
  */
-function findBestMatchingVariant(
-	unionErrors: Array<{ issues: ZodIssue[] }>,
-): { issues: ZodIssue[] } | null {
-	if (unionErrors.length === 0) return null;
+function findBestMatchingVariant(variants: ZodIssue[][]): ZodIssue[] | null {
+	if (variants.length === 0) return null;
 
-	let bestVariant = unionErrors[0];
-	let bestScore = scoreUnionVariant(bestVariant.issues);
+	let bestVariant = variants[0];
+	let bestScore = scoreUnionVariant(bestVariant);
 
-	for (let i = 1; i < unionErrors.length; i++) {
-		const score = scoreUnionVariant(unionErrors[i].issues);
+	for (let i = 1; i < variants.length; i++) {
+		const score = scoreUnionVariant(variants[i]);
 		if (score < bestScore) {
 			bestScore = score;
-			bestVariant = unionErrors[i];
+			bestVariant = variants[i];
 		}
 	}
 
@@ -384,16 +414,16 @@ function findBestMatchingVariant(
 /**
  * Recursively collect issues from the best matching path through nested unions.
  */
-function collectIssuesFromBestPath(unionErrors: Array<{ issues: ZodIssue[] }>): ZodIssue[] {
-	const bestVariant = findBestMatchingVariant(unionErrors);
+function collectIssuesFromBestPath(variants: ZodIssue[][]): ZodIssue[] {
+	const bestVariant = findBestMatchingVariant(variants);
 	if (!bestVariant) return [];
 
 	const result: ZodIssue[] = [];
 
-	for (const iss of bestVariant.issues) {
-		if (iss.code === 'invalid_union' && 'unionErrors' in iss && Array.isArray(iss.unionErrors)) {
+	for (const iss of bestVariant) {
+		if (iss.code === 'invalid_union') {
 			// Recursively follow the best path for nested unions
-			result.push(...collectIssuesFromBestPath(iss.unionErrors as Array<{ issues: ZodIssue[] }>));
+			result.push(...collectIssuesFromBestPath(unionVariants(iss)));
 		} else {
 			result.push(iss);
 		}
@@ -421,7 +451,7 @@ function discriminatorRank(path: string): number {
  */
 function failsHigherLevelDiscriminator(issues: ZodIssue[], rank: number): boolean {
 	return issues.some((iss) => {
-		if (iss.code !== 'invalid_literal') return false;
+		if (iss.code !== 'invalid_value') return false;
 		const otherRank = discriminatorRank(iss.path.join('.'));
 		return otherRank !== -1 && otherRank < rank;
 	});
@@ -433,33 +463,24 @@ function failsHigherLevelDiscriminator(issues: ZodIssue[], rank: number): boolea
  * for a discriminator that is missing or invalid.
  */
 function collectAllDiscriminatorValues(
-	unionErrors: Array<{ issues: ZodIssue[] }>,
+	variants: ZodIssue[][],
 	discriminatorPath: string,
 ): unknown[] {
 	const values: unknown[] = [];
 	const rank = discriminatorRank(discriminatorPath);
 
-	for (const unionError of unionErrors) {
+	for (const variant of variants) {
 		// Nested unions surface the resource literal one level down, so this check
 		// applies at every level rather than only at the top.
-		if (rank !== -1 && failsHigherLevelDiscriminator(unionError.issues, rank)) {
+		if (rank !== -1 && failsHigherLevelDiscriminator(variant, rank)) {
 			continue;
 		}
 
-		for (const iss of unionError.issues) {
-			if (iss.code === 'invalid_literal' && iss.path.join('.') === discriminatorPath) {
-				values.push((iss as { expected?: unknown }).expected);
-			} else if (
-				iss.code === 'invalid_union' &&
-				'unionErrors' in iss &&
-				Array.isArray(iss.unionErrors)
-			) {
-				values.push(
-					...collectAllDiscriminatorValues(
-						iss.unionErrors as Array<{ issues: ZodIssue[] }>,
-						discriminatorPath,
-					),
-				);
+		for (const iss of variant) {
+			if (iss.code === 'invalid_value' && iss.path.join('.') === discriminatorPath) {
+				values.push(...iss.values);
+			} else if (iss.code === 'invalid_union') {
+				values.push(...collectAllDiscriminatorValues(unionVariants(iss), discriminatorPath));
 			}
 		}
 	}
@@ -477,11 +498,9 @@ interface FormattedIssue {
  * Extract the most useful error information from union validation failures.
  * Returns a clear, actionable error message summarizing what went wrong.
  */
-function extractUnionErrorSummary(
-	unionErrors: Array<{ issues: ZodIssue[] }>,
-): FormattedIssue | null {
+function extractUnionErrorSummary(variants: ZodIssue[][]): FormattedIssue | null {
 	// Find the best matching variant and collect its issues (handles nested unions)
-	const bestPathIssues = collectIssuesFromBestPath(unionErrors);
+	const bestPathIssues = collectIssuesFromBestPath(variants);
 
 	if (bestPathIssues.length === 0) {
 		return null;
@@ -497,24 +516,28 @@ function extractUnionErrorSummary(
 		issuesByPath.get(path)!.push(iss);
 	}
 
-	// Check for discriminator issues first (invalid_literal on resource/operation/mode)
+	// Check for discriminator issues first (invalid_value on resource/operation/mode)
 	const discriminatorFields = ['mode', 'resource', 'operation'];
 	for (const field of discriminatorFields) {
 		for (const [path, issues] of issuesByPath) {
 			if (path.endsWith(field)) {
-				const literalIssues = issues.filter((i) => i.code === 'invalid_literal');
+				const literalIssues = issues.filter((i) => i.code === 'invalid_value');
 				if (literalIssues.length > 0) {
-					const receivedValue = (literalIssues[0] as { received?: unknown }).received;
+					const receivedValue = received(literalIssues[0]);
 
 					// Collect ALL valid values from ALL variants, not just the best-matching
 					// one — otherwise a node with 12 resources reports only the first.
 					// The best-path literals are a fallback for schemas whose variants
 					// don't surface an issue at this exact path.
-					const allValues = collectAllDiscriminatorValues(unionErrors, path);
+					const allValues = collectAllDiscriminatorValues(variants, path);
 					const expectedValues =
 						allValues.length > 0
 							? allValues
-							: [...new Set(literalIssues.map((i) => (i as { expected?: unknown }).expected))];
+							: [
+									...new Set(
+										literalIssues.flatMap((i) => (i.code === 'invalid_value' ? i.values : [])),
+									),
+								];
 
 					const expectedStr = expectedValues.map((v) => `"${String(v)}"`).join(', ');
 					if (receivedValue === undefined) {
@@ -524,13 +547,13 @@ function extractUnionErrorSummary(
 						// score ties by order, so a variant failing only on discriminators
 						// could win while the config satisfies no variant at all.
 						const isOmittedDiscriminator = (iss: ZodIssue) =>
-							iss.code === 'invalid_literal' &&
-							(iss as { received?: unknown }).received === undefined &&
+							iss.code === 'invalid_value' &&
+							received(iss) === undefined &&
 							discriminatorFields.some((discriminator) =>
 								iss.path.join('.').endsWith(discriminator),
 							);
-						const onlyOmittedDiscriminators = unionErrors.some((unionError) =>
-							unionError.issues.every(isOmittedDiscriminator),
+						const onlyOmittedDiscriminators = variants.some((variant) =>
+							variant.every(isOmittedDiscriminator),
 						);
 						return {
 							message: `Missing discriminator "${path}". Expected one of: ${expectedStr}. When "${field}" is omitted, n8n falls back to the node default at runtime (the editor strips default values on save), so this can be intentional. If you set it, make sure "${field}" is inside "parameters".`,
@@ -557,11 +580,7 @@ function extractUnionErrorSummary(
 	for (const [path, issues] of issuesByPath) {
 		for (const iss of issues) {
 			if (iss.code === 'invalid_type') {
-				typeMismatches.push({
-					path,
-					expected: (iss as { expected?: string }).expected ?? 'unknown',
-					received: (iss as { received?: string }).received ?? 'unknown',
-				});
+				typeMismatches.push({ path, expected: expectedType(iss), received: receivedType(iss) });
 			}
 		}
 	}
@@ -595,8 +614,8 @@ function extractUnionErrorSummary(
 	if (specificIssues.length > 0) {
 		const summaries = specificIssues.map((iss: ZodIssue) => {
 			const path = iss.path.join('.') || 'config';
-			if (iss.code === 'invalid_literal') {
-				return `"${path}" must be "${String((iss as { expected?: unknown }).expected)}"`;
+			if (iss.code === 'invalid_value' && iss.values.length === 1) {
+				return `"${path}" must be "${String(iss.values[0])}"`;
 			}
 			return `"${path}": ${iss.message}`;
 		});
@@ -615,8 +634,8 @@ type IssueFormatter = (issue: ZodIssue, path: string) => string;
  * Format invalid_type issues
  */
 function formatInvalidType(issue: ZodIssue, path: string): string {
-	const received = (issue as { received?: string }).received;
-	const expected = (issue as { expected?: string }).expected;
+	const received = receivedType(issue);
+	const expected = expectedType(issue);
 	if (received === 'undefined') {
 		return `Required field "${path}" is missing. Expected ${expected}.`;
 	}
@@ -628,19 +647,18 @@ function formatInvalidType(issue: ZodIssue, path: string): string {
  * a missing-discriminator finding apart from other union failures.
  */
 function formatInvalidUnion(issue: ZodIssue, path: string): FormattedIssue {
-	if ('unionErrors' in issue && Array.isArray(issue.unionErrors)) {
+	const variants = unionVariants(issue);
+	if (variants.length > 0) {
 		// Check if all union errors are about undefined/missing value
-		const allMissing = issue.unionErrors.every((ue) =>
-			ue.issues.some(
-				(i) => i.code === 'invalid_type' && (i as { received?: string }).received === 'undefined',
-			),
+		const allMissing = variants.every((variant) =>
+			variant.some((i) => i.code === 'invalid_type' && received(i) === undefined),
 		);
 		if (allMissing) {
 			return { message: `Required field "${path}" is missing.` };
 		}
 
 		// Extract the most useful error summary from the union
-		const errorSummary = extractUnionErrorSummary(issue.unionErrors);
+		const errorSummary = extractUnionErrorSummary(variants);
 		if (errorSummary) {
 			return errorSummary;
 		}
@@ -649,29 +667,21 @@ function formatInvalidUnion(issue: ZodIssue, path: string): FormattedIssue {
 }
 
 /**
- * Format invalid_literal issues
+ * Format invalid_value issues (a literal or enum value that does not match)
  */
-function formatInvalidLiteral(issue: ZodIssue, path: string): string {
-	const expected = (issue as { expected?: unknown }).expected;
-	const received = (issue as { received?: unknown }).received;
-	return `Field "${path}" must be exactly "${String(expected)}", but got "${String(received)}".`;
-}
-
-/**
- * Format invalid_enum_value issues
- */
-function formatInvalidEnum(issue: ZodIssue, path: string): string {
-	if ('options' in issue && Array.isArray(issue.options)) {
-		return `Field "${path}" must be one of: ${issue.options.map((o) => `"${String(o)}"`).join(', ')}.`;
+function formatInvalidValue(issue: ZodIssue, path: string): string {
+	if (issue.code !== 'invalid_value') return `Field "${path}": ${issue.message}`;
+	if (issue.values.length === 1) {
+		return `Field "${path}" must be exactly "${String(issue.values[0])}", but got "${String(received(issue))}".`;
 	}
-	return `Field "${path}" has invalid enum value.`;
+	return `Field "${path}" must be one of: ${issue.values.map((o) => `"${String(o)}"`).join(', ')}.`;
 }
 
 /**
  * Format too_small issues
  */
 function formatTooSmall(issue: ZodIssue, path: string): string {
-	const issueType = (issue as { type?: string }).type;
+	const issueType = (issue as { origin?: string }).origin;
 	const minimum = (issue as { minimum?: number }).minimum;
 	if (issueType === 'string') {
 		return `Field "${path}" is too short. Minimum length is ${minimum}.`;
@@ -686,7 +696,7 @@ function formatTooSmall(issue: ZodIssue, path: string): string {
  * Format too_big issues
  */
 function formatTooBig(issue: ZodIssue, path: string): string {
-	const issueType = (issue as { type?: string }).type;
+	const issueType = (issue as { origin?: string }).origin;
 	const maximum = (issue as { maximum?: number }).maximum;
 	if (issueType === 'string') {
 		return `Field "${path}" is too long. Maximum length is ${maximum}.`;
@@ -712,8 +722,7 @@ function formatUnrecognizedKeys(issue: ZodIssue, path: string): string {
  */
 const ISSUE_FORMATTERS: Partial<Record<string, IssueFormatter>> = {
 	invalid_type: formatInvalidType,
-	invalid_literal: formatInvalidLiteral,
-	invalid_enum_value: formatInvalidEnum,
+	invalid_value: formatInvalidValue,
 	too_small: formatTooSmall,
 	too_big: formatTooBig,
 	unrecognized_keys: formatUnrecognizedKeys,
@@ -804,7 +813,8 @@ export function validateNodeConfig(
 		});
 	}
 
-	const result = schema.safeParse(config);
+	// The error messages show the received value, which zod reports only on request.
+	const result = schema.safeParse(config, { reportInput: true });
 
 	if (result.success) {
 		return { valid: true, errors: [] };

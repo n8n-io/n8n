@@ -1,4 +1,4 @@
-import { jsonBytes, SeedTemplate, TenantStore } from '../core/store';
+import { jsonBytes, SeedTemplate, SortedKeys, TenantStore } from '../core/store';
 
 describe('TenantStore', () => {
 	const seed = () =>
@@ -41,6 +41,13 @@ describe('TenantStore', () => {
 		expect(one.size).toBe(3);
 	});
 
+	it('refuses a second seed template with a kind that a seed already has', () => {
+		const store = new TenantStore(10);
+		store.attach(seed());
+		expect(() => store.attach(seed())).toThrow('Two seed templates have the kind notes.note.');
+		expect(store.size).toBe(2);
+	});
+
 	it('hides a deleted seed record from its store only', () => {
 		const template = seed();
 		const one = new TenantStore(10);
@@ -79,6 +86,28 @@ describe('TenantStore', () => {
 		expect(store.get('k', 'b')).toBeUndefined();
 	});
 
+	it('counts a key in UTF-8 bytes', () => {
+		const store = new TenantStore(10, 1_000);
+		store.put('k', 'ключ', { id: 1 });
+		expect(store.byteSize).toBe(Buffer.byteLength('ключ') + jsonBytes({ id: 1 }));
+		const template = new SeedTemplate([['k', 'ключ', { id: 1 }]]);
+		expect(template.bytes).toBe(store.byteSize);
+	});
+
+	it('refuses a record that holds itself, and keeps the store as it was', () => {
+		const record: Record<string, unknown> = { id: 'loop' };
+		record.self = { inner: [record] };
+		// With a byte limit, and with no byte limit at all.
+		for (const unbounded of [new TenantStore(10), new TenantStore(10, 1_000)]) {
+			expect(() => unbounded.put('k', 'loop', record)).toThrow('The record holds itself.');
+			expect(unbounded.size).toBe(0);
+			expect(unbounded.byteSize).toBe(0);
+		}
+		const store = new TenantStore(10, 1_000);
+		const shared = { text: 'same' };
+		expect(store.put('k', 'twice', { a: shared, b: [shared] })).toBe(true);
+	});
+
 	it('gives the bytes of a deleted or smaller record back to the Gym budget', () => {
 		const budget = { maxBytes: 1_000, usedBytes: 0 };
 		const store = new TenantStore(10, 1_000, budget);
@@ -100,6 +129,20 @@ describe('TenantStore', () => {
 		expect(store.size).toBe(0);
 		expect(store.get('notes.note', 'welcome')).toBeUndefined();
 		expect(store.index('notes.byText', () => new Map())).not.toBe(index);
+	});
+});
+
+describe('SortedKeys', () => {
+	it('keeps keys in order, and refuses a key without an order', () => {
+		const sorted = new SortedKeys();
+		sorted.add('b', 2);
+		sorted.add('a', 1);
+		sorted.add('c', 3);
+		expect([0, 1, 2].map((at) => sorted.keyAt(at))).toEqual(['a', 'b', 'c']);
+		expect(() => sorted.add('x', Number.NaN)).toThrow('The key x has no order.');
+		expect(sorted.length).toBe(3);
+		expect(sorted.remove('b', 2)).toBe(true);
+		expect(sorted.remove('b', 2)).toBe(false);
 	});
 });
 
@@ -128,6 +171,9 @@ describe('jsonBytes', () => {
 			{},
 			[1, 'two', { three: [3] }],
 			{ a: 1, b: { c: 'd' }, e: [null, true] },
+			'line\nbreak "quoted" \\ \u0001\u001f',
+			{ 'ключ "q"': 'значение', '\n': ['\t'] },
+			'emoji 😀 and a lone \ud800 surrogate',
 		]) {
 			expect(jsonBytes(value)).toBe(Buffer.byteLength(JSON.stringify(value)));
 		}

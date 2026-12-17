@@ -32,6 +32,7 @@ import { createOwnerWithApiKey, createUser } from '@test-integration/db/users';
 import { createVariable } from '@test-integration/db/variables';
 import { initNodeTypes, setupTestServer } from '@test-integration/utils';
 
+import { PromotionEnvironment } from '../database/entities/promotion-environment.entity';
 import { PromotionProvider } from '../database/entities/promotion-provider.entity';
 import { PromotionEnvironmentProjectRepository } from '../database/repositories/promotion-environment-project.repository';
 import { PromotionEnvironmentRepository } from '../database/repositories/promotion-environment.repository';
@@ -101,7 +102,7 @@ afterAll(async () => {
 async function disconnectEnvironments() {
 	await Container.get(PromotionRunRepository).delete({});
 	await Container.get(PromotionEnvironmentProjectRepository).delete({});
-	await Container.get(PromotionEnvironmentRepository).delete({});
+	await Container.get(DataSource).getRepository(PromotionEnvironment).delete({});
 	await Container.get(DataSource).getRepository(PromotionProvider).delete({});
 }
 
@@ -110,14 +111,17 @@ async function connectNewRemote(name: string) {
 	const remoteUrl = path.join(remoteRoot, `${name}.git`);
 	await cp(emptyRemoteSeed, remoteUrl, { recursive: true });
 	const provider = await insertTokenProvider({ name });
-	const environment = await Container.get(PromotionEnvironmentRepository).insertEnvironment({
-		name,
-		scope: 'instance',
-		providerId: provider.id,
-		remote: { schemaVersion: 1, remoteUrl },
-		direction: 'promote',
-		settings: { schemaVersion: 1, baseBranchName: 'main', createBranchOnPromotion: false },
-	});
+	const environment = await Container.get(PromotionEnvironmentRepository).insertEnvironment(
+		{
+			name,
+			scope: 'instance',
+			providerId: provider.id,
+			remote: { schemaVersion: 1, remoteUrl },
+			direction: 'promote',
+			settings: { schemaVersion: 1, baseBranchName: 'main', createBranchOnPromotion: false },
+		},
+		{},
+	);
 	await Container.get(PromotionsService).clone(environment.id, owner);
 	return { remoteUrl, environment };
 }
@@ -878,14 +882,17 @@ describe('Missing dependencies of an instance Promote', () => {
 		const { environment } = await connectNewRemote('branch');
 		const projectEnvironment = await Container.get(
 			PromotionEnvironmentRepository,
-		).insertEnvironment({
-			name: 'Project',
-			scope: 'projects',
-			providerId: environment.providerId,
-			remote: environment.remote,
-			direction: 'promote',
-			settings: { schemaVersion: 1, baseBranchName: 'main', createBranchOnPromotion: false },
-		});
+		).insertEnvironment(
+			{
+				name: 'Project',
+				scope: 'projects',
+				providerId: environment.providerId,
+				remote: environment.remote,
+				direction: 'promote',
+				settings: { schemaVersion: 1, baseBranchName: 'main', createBranchOnPromotion: false },
+			},
+			{},
+		);
 
 		await server.publicApiAgentFor(owner).get(checkPath(projectEnvironment.id)).expect(400);
 	}, 60_000);
