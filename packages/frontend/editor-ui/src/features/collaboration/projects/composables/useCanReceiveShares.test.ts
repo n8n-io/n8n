@@ -6,7 +6,7 @@ import { mockedStore } from '@/__tests__/utils';
 import { useSettingsStore } from '@n8n/stores/settings.store';
 import { useUsersStore } from '@n8n/stores/users.store';
 import type { IUser } from '@n8n/rest-api-client/api/users';
-import { useProjectsStore } from '../projects.store';
+import { useProjectsStore } from '@/features/collaboration/projects/projects.store';
 import { useCanReceiveShares } from './useCanReceiveShares';
 
 const user = (id: string, isPendingUser = false) => ({ id, isPendingUser }) as IUser;

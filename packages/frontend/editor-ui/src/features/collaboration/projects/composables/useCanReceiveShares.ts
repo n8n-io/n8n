@@ -1,7 +1,7 @@
 import { computed, onBeforeMount } from 'vue';
 import { useSettingsStore } from '@n8n/stores/settings.store';
 import { useUsersStore } from '@n8n/stores/users.store';
-import { useProjectsStore } from '../projects.store';
+import { useProjectsStore } from '@/features/collaboration/projects/projects.store';
 
 /**
  * Tells if other users can share resources with the current user, so the "Shared with me"
