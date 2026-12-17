@@ -622,6 +622,31 @@ describe('command line', () => {
 		);
 	});
 
+	it('gives the texts of a group as dotted keys, for a link and for a template literal', () => {
+		const root = createFixture({
+			[APP]: vue({
+				script:
+					"baseText('button.cancel');\nbaseText(`_reusableDynamicText.oauth2.${parameterName}`);",
+			}),
+			'en.json': JSON.stringify({
+				'button.cancel': '@:_reusableBaseText.cancel',
+				_reusableBaseText: { cancel: 'Cancel', unused: 'Unused' },
+				_reusableDynamicText: { oauth2: { clientId: 'Client ID' } },
+			}),
+		});
+		const io = capture();
+
+		const code = run({ argv: [join(root, 'en.json')], root, config: config(), ...io });
+
+		assert.equal(code, 0);
+		assert.deepEqual(Object.entries(JSON.parse(io.output.stdout)), [
+			['button.cancel', '@:_reusableBaseText.cancel'],
+			['_reusableBaseText.cancel', 'Cancel'],
+			['_reusableDynamicText.oauth2.clientId', 'Client ID'],
+		]);
+		assert.equal(io.output.stderr, 'Kept 3 of 4 keys.\n');
+	});
+
 	it('fails with the usage for an unknown option', () => {
 		const io = capture();
 
@@ -640,6 +665,20 @@ describe('command line', () => {
 		assert.equal(code, 1);
 		assert.equal(io.output.stdout, '');
 		assert.match(io.output.stderr, /must contain a JSON object/);
+	});
+
+	it('fails when a value of the input is not a text or an object', () => {
+		const root = createFixture({ 'en.json': JSON.stringify({ group: { 'a.key': 1 } }) });
+		const io = capture();
+
+		const code = run({ argv: [join(root, 'en.json')], root, config: config(), ...io });
+
+		assert.equal(code, 1);
+		assert.equal(io.output.stdout, '');
+		assert.match(
+			io.output.stderr,
+			/en\.json: the value of "group\.a\.key" must be a text or an object\.\n$/,
+		);
 	});
 
 	it('fails with the usage when the input path is missing', () => {

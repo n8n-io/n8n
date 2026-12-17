@@ -51,6 +51,13 @@ export interface StepExecutionContext {
 	 * decide whether a node may stream. The emitter in `respond` obeys it too.
 	 */
 	responseExpectation: ResponseExpectation;
+	/** Set for a spawned step: the node of the step that declared the action it runs. */
+	declaringNodeId?: string;
+	/**
+	 * Set for a spawned step: the context of the action it runs, as the
+	 * declaring step wrote it. The engine passes it on without reading it.
+	 */
+	actionContext?: JsonValue;
 }
 
 /**

@@ -1405,6 +1405,68 @@ describe('SubAgentRunner', () => {
 				});
 			});
 
+			it('reports the run usage of the child to the instrumentation', async () => {
+				const onSubAgentUsage = vi.fn();
+				streamFinishing({
+					type: 'finish',
+					finishReason: 'stop',
+					model: 'anthropic/claude-haiku-5-5',
+					usage: finishUsage,
+				});
+
+				await runner.run(spawnRequest, { ...runContext(), instrumentation: { onSubAgentUsage } });
+
+				expect(onSubAgentUsage).toHaveBeenCalledTimes(1);
+				expect(onSubAgentUsage).toHaveBeenCalledWith({
+					subAgentId: 'agent-1',
+					subAgentName: 'Helper Agent',
+					mode: 'delegated',
+					model: 'anthropic/claude-haiku-5-5',
+					usage: finishUsage,
+				});
+			});
+
+			it('reports the run usage of a background child as background', async () => {
+				const onSubAgentUsage = vi.fn();
+				streamFinishing({ type: 'finish', finishReason: 'stop', usage: finishUsage });
+
+				await runner.run(spawnRequest, {
+					...runContext(),
+					backgroundJobId: 'job-1',
+					instrumentation: { onSubAgentUsage },
+				});
+
+				expect(onSubAgentUsage).toHaveBeenCalledWith(
+					expect.objectContaining({ mode: 'background', usage: finishUsage }),
+				);
+			});
+
+			it('reports the side calls of the child to the instrumentation, with their cost', async () => {
+				const onSubAgentUsage = vi.fn();
+				const sideCall = {
+					task: 'title' as const,
+					model: 'anthropic/claude-haiku-5-5',
+					usage: { promptTokens: 2000, completionTokens: 200, totalTokens: 2200 },
+					cost: 0.003,
+					reportId: 'report-1',
+				};
+
+				await runner.run(spawnRequest, { ...runContext(), instrumentation: { onSubAgentUsage } });
+				const options = childAgent.stream.mock.calls[0][1];
+				await options?.onSideCallUsage?.(sideCall);
+
+				expect(onSubAgentUsage).toHaveBeenCalledWith({
+					subAgentId: 'agent-1',
+					subAgentName: 'Helper Agent',
+					mode: 'delegated',
+					task: 'title',
+					model: 'anthropic/claude-haiku-5-5',
+					usage: { ...sideCall.usage, cost: 0.003 },
+					reportId: 'report-1',
+				});
+				expect(usageRelay.reportDelegatedSideCall).not.toHaveBeenCalled();
+			});
+
 			it('sets no side-call callback on a child without a parent link', async () => {
 				await runner.run(spawnRequest, runContext());
 
