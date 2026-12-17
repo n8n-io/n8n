@@ -660,7 +660,7 @@ export class CredentialsService {
 
 				// We never want to expose the oauthTokenData to the frontend, but it
 				// expects it to check if the credential is already connected.
-				if (data?.oauthTokenData) {
+				if (data.oauthTokenData) {
 					data.oauthTokenData = true;
 				}
 
@@ -683,6 +683,9 @@ export class CredentialsService {
 			}
 			throw error;
 		}
+
+		// Stored JSON can decrypt to a value that is not an object, which `redact` cannot read.
+		if (!isRecord(raw)) return { data: {}, needsSetup: !credential.isResolvable };
 
 		let needsSetup = false;
 		if (!credential.isResolvable) {
