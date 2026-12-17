@@ -58,13 +58,20 @@ function costOf(entry: ModelUsageGroup): string {
 			:class="$style.card"
 			:data-test-id="`model-usage-top-${group.key}`"
 		>
-			<N8nText step="md" bold>{{ i18n.baseText(group.titleKey) }}</N8nText>
+			<N8nText tag="h3" step="sm" bold color="text-dark">
+				{{ i18n.baseText(group.titleKey) }}
+			</N8nText>
 			<ol v-if="top[group.key].length > 0" :class="$style.list">
 				<li v-for="entry in top[group.key]" :key="entry.key" :class="$style.entry">
-					<N8nText step="sm" :class="$style.label" :title="labelOf(group.key, entry)">
+					<N8nText
+						step="sm"
+						color="text-dark"
+						:class="$style.label"
+						:title="labelOf(group.key, entry)"
+					>
 						{{ labelOf(group.key, entry) }}
 					</N8nText>
-					<N8nText step="sm" bold :class="$style.number">{{ costOf(entry) }}</N8nText>
+					<N8nText step="sm" color="text-dark" :class="$style.number">{{ costOf(entry) }}</N8nText>
 					<N8nText step="xs" color="text-light" :class="$style.calls">
 						{{
 							i18n.baseText('modelUsage.chart.calls', {

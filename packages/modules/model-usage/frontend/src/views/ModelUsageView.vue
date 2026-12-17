@@ -99,21 +99,25 @@ onMounted(() => {
 <template>
 	<!-- Full width, like the other settings pages with a wide table: the calls table has eight columns. -->
 	<N8nSettingsLayout full-width>
-		<N8nSettingsPageHeader
-			:title="i18n.baseText('modelUsage.page.title')"
-			:description="i18n.baseText('modelUsage.page.description')"
-		/>
 		<div :class="$style.page" data-test-id="model-usage">
-			<!-- The select puts its class on the trigger, and its outer element is full width. -->
-			<div :class="$style.range">
-				<N8nSelect2
-					:model-value="store.rangeDays"
-					:items="rangeItems"
-					size="small"
-					:aria-label="i18n.baseText('modelUsage.range.label')"
-					data-test-id="model-usage-range"
-					@update:model-value="onRangeChange"
+			<!-- One full-width row. The header caps its own width, so alone it would sit in a centered column. -->
+			<div :class="$style.header">
+				<!-- No docs page exists yet. -->
+				<N8nSettingsPageHeader
+					:title="i18n.baseText('modelUsage.page.title')"
+					:description="i18n.baseText('modelUsage.page.description')"
+					:show-docs-link="false"
 				/>
+				<!-- The select puts its class on the trigger, and its outer element is full width. -->
+				<div :class="$style.range">
+					<N8nSelect2
+						:model-value="store.rangeDays"
+						:items="rangeItems"
+						:aria-label="i18n.baseText('modelUsage.range.label')"
+						data-test-id="model-usage-range"
+						@update:model-value="onRangeChange"
+					/>
+				</div>
 			</div>
 
 			<div v-if="store.loading && !store.summary">
@@ -151,7 +155,9 @@ onMounted(() => {
 						:refreshing="store.loading"
 					/>
 					<section :class="$style.section">
-						<N8nText step="md" bold>{{ i18n.baseText('modelUsage.calls.title') }}</N8nText>
+						<N8nText tag="h2" step="md" bold color="text-dark">
+							{{ i18n.baseText('modelUsage.calls.title') }}
+						</N8nText>
 						<ModelUsageCallsTable
 							:calls="store.calls"
 							:page="store.callsPage"
@@ -169,7 +175,15 @@ onMounted(() => {
 .page {
 	display: flex;
 	flex-direction: column;
-	gap: var(--spacing--lg);
+	gap: var(--spacing--xl);
+}
+
+.header {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: flex-end;
+	justify-content: space-between;
+	gap: var(--spacing--sm);
 }
 
 .range {

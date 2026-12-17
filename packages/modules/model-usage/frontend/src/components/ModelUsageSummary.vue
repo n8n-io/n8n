@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import type { ModelUsageTotals } from '@n8n/api-types';
-import { N8nCard, N8nText } from '@n8n/design-system';
+import { N8nText } from '@n8n/design-system';
 import { useI18n } from '@n8n/i18n';
 import { computed } from 'vue';
 
@@ -52,16 +52,17 @@ const cards = computed(() => [
 </script>
 
 <template>
-	<section
+	<ul
 		:class="[$style.summary, { [$style.refreshing]: refreshing }]"
 		data-test-id="model-usage-summary"
 	>
-		<N8nCard v-for="card in cards" :key="card.key" :class="$style.card">
-			<N8nText step="sm" color="text-light">{{ card.label }}</N8nText>
+		<li v-for="card in cards" :key="card.key" :class="$style.tile">
+			<N8nText step="xs" color="text-base">{{ card.label }}</N8nText>
 			<N8nText
 				tag="span"
-				step="2xl"
+				step="xl"
 				bold
+				color="text-dark"
 				:class="$style.value"
 				:data-test-id="`model-usage-summary-${card.key}`"
 			>
@@ -69,33 +70,43 @@ const cards = computed(() => [
 			</N8nText>
 			<N8nText
 				v-if="card.key === 'cost' && unpricedNote"
-				step="xs"
+				step="2xs"
 				color="text-light"
 				data-test-id="model-usage-summary-unpriced"
 			>
 				{{ unpricedNote }}
 			</N8nText>
-		</N8nCard>
-	</section>
+		</li>
+	</ul>
 </template>
 
 <style lang="scss" module>
+/* One panel, with a line between the totals. */
 .summary {
 	display: grid;
 	grid-template-columns: repeat(
 		auto-fit,
 		minmax(calc(var(--spacing--4xl) + var(--spacing--xl)), 1fr)
 	);
-	gap: var(--spacing--sm);
+	margin: 0;
+	padding: 0;
+	list-style: none;
+	border: var(--border);
+	border-radius: var(--radius);
+	background-color: var(--background--surface);
+	overflow: hidden;
 }
 
-.card {
-	--n8n--card-body--gap: var(--spacing--2xs);
-}
+.tile {
+	display: flex;
+	flex-direction: column;
+	gap: var(--spacing--4xs);
+	padding: var(--spacing--md) var(--spacing--lg);
+	border-left: var(--border);
 
-/* The grid makes the cards one height. A card centers its content, so it starts at the top here. */
-.summary .card {
-	align-items: flex-start;
+	&:first-child {
+		border-left: 0;
+	}
 }
 
 /* Each digit keeps one width, so the numbers do not shift when they change. */

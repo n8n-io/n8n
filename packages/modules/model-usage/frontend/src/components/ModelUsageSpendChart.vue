@@ -24,7 +24,8 @@ const colorTextStrong = useCssVar('--text-color', document.body);
 const colorBorder = useCssVar('--border-color', document.body);
 const colorGrid = useCssVar('--border-color--subtle', document.body);
 const colorSurface = useCssVar('--background--surface', document.body);
-const colorBar = useCssVar('--color--blue-500', document.body);
+// The brand color, as a chart with one series has no other color to tell apart.
+const colorBar = useCssVar('--background--brand', document.body);
 
 const data = computed<ChartData<'bar'>>(() => ({
 	labels: props.days.map((day) => formatUtcDay(day.date)),
@@ -101,7 +102,9 @@ const options = computed<ChartOptions<'bar'>>(() => ({
 		:class="[$style.card, { [$style.refreshing]: refreshing }]"
 		data-test-id="model-usage-chart"
 	>
-		<N8nText step="md" bold>{{ i18n.baseText('modelUsage.chart.title') }}</N8nText>
+		<N8nText tag="h2" step="md" bold color="text-dark">
+			{{ i18n.baseText('modelUsage.chart.title') }}
+		</N8nText>
 		<N8nText step="xs" color="text-light">{{ i18n.baseText('modelUsage.chart.utcDays') }}</N8nText>
 		<div :class="$style.chart">
 			<Bar :data="data" :options="options" />
