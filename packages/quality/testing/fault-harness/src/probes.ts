@@ -1,4 +1,4 @@
-import { sleep } from '@n8n/utils/sleep';
+import { poll } from './poll';
 
 /** Runs one command in a container and returns its trimmed output. */
 type Exec = (command: string[]) => Promise<string>;
@@ -77,13 +77,16 @@ export class PostgresProbe {
 		return await this.waitForStatus(id, (s) => !PENDING_STATUSES.includes(s), timeoutMs);
 	}
 
-	async waitForStatus(id: string, done: (status: string) => boolean, timeoutMs: number) {
-		const deadline = Date.now() + timeoutMs;
-		for (;;) {
-			const execution = await this.execution(id);
-			if (done(execution.status) || Date.now() > deadline) return execution;
-			await sleep(250);
-		}
+	async waitForStatus(
+		id: string,
+		done: (status: string) => boolean,
+		timeoutMs: number,
+	): Promise<ExecutionState> {
+		return await poll(
+			async () => await this.execution(id),
+			(execution) => done(execution.status),
+			timeoutMs,
+		);
 	}
 }
 

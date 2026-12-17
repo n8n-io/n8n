@@ -1,4 +1,6 @@
-import { sleep } from '@n8n/utils/sleep';
+import { poll } from './poll';
+
+const REQUEST_TIMEOUT_MS = 30_000;
 
 const OWNER = { email: 'owner@example.com', password: 'SuperSecret123' };
 
@@ -16,6 +18,7 @@ export class N8nClient {
 			method,
 			headers,
 			body: payload === undefined ? undefined : JSON.stringify(payload),
+			signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
 		});
 		const setCookie = res.headers.get('set-cookie');
 		if (setCookie) this.cookie = setCookie.split(';')[0];
@@ -58,18 +61,19 @@ export class N8nClient {
 	}
 
 	/** Calls a production webhook; retries while the webhook is not registered yet, since activation can finish after its response. */
-	async webhook(path: string, payload: unknown = {}) {
-		const deadline = Date.now() + 15_000;
-		for (;;) {
+	async webhook(path: string, payload: unknown = {}): Promise<{ status: number; body: string }> {
+		const post = async (): Promise<{ status: number; body: string }> => {
 			const res = await fetch(`${this.baseUrl}/webhook/${path}`, {
 				method: 'POST',
 				headers: { 'content-type': 'application/json' },
 				body: JSON.stringify(payload),
+				signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
 			});
 			const body = await res.text();
-			if (res.status !== 404 || !body.includes('is not registered') || Date.now() > deadline)
-				return { status: res.status, body };
-			await sleep(250);
-		}
+			return { status: res.status, body };
+		};
+		const isRegistered = (res: { status: number; body: string }): boolean =>
+			res.status !== 404 || !res.body.includes('is not registered');
+		return await poll(post, isRegistered, 15_000);
 	}
 }

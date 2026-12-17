@@ -1,12 +1,14 @@
-import { sleep } from '@n8n/utils/sleep';
 import type { N8NStack } from 'n8n-containers/stack';
 import { createN8NStack } from 'n8n-containers/stack';
 
-import { HOOK_DIR, parseHookLine, preloadNodeOptions } from './hooks/control';
+import { HOOK_DIR, preloadNodeOptions } from './hooks/control';
 import type { HarnessHookSpec } from './hooks/spec';
 import { parseHookSpecs } from './hooks/spec';
+import type { HookContainer } from './install-check';
+import { uninstalledHooks } from './install-check';
 import { N8nClient } from './n8n-client';
 import type { Container } from './process';
+import { poll } from './poll';
 import { logs } from './process';
 import { PostgresProbe, RedisProbe } from './probes';
 import { licenceEnv, scaledTimeouts } from './timeouts';
@@ -62,6 +64,11 @@ export class HarnessStack {
 	}
 
 	static async start(options: StackOptions): Promise<HarnessStack> {
+		if (options.runners === 'external' && options.workers > 1) {
+			throw new Error(
+				'external runners serve only worker 1; use internal runners for more workers',
+			);
+		}
 		const hooks = parseHookSpecs(options.hooks ?? []);
 		const mains = options.mains ?? 1;
 		const creating = createN8NStack({
@@ -139,54 +146,34 @@ export class HarnessStack {
 	}
 
 	/** Fails when a declared hook did not install in the containers of its roles. */
-	async assertHooksInstalled() {
-		const expected = this.hooks.filter((hook) => !hook.lazy);
-		if (expected.length === 0) return;
-		const deadline = Date.now() + 20_000;
-		for (;;) {
-			const missing: string[] = [];
-			for (const hook of expected) {
-				const containers = (hook.roles ?? ['worker']).flatMap((role) =>
-					role === 'main' ? this.mains() : this.workers(),
-				);
-				if (containers.length === 0 && !hook.optional) {
-					throw new Error(
-						`hook ${hook.point} has no container for roles ${(hook.roles ?? ['worker']).join(', ')}`,
-					);
-				}
-				for (const container of containers) {
-					const events = (await logs(container))
-						.split('\n')
-						.map(parseHookLine)
-						.filter((line) => line?.point === hook.point);
-					const failed = events.find(
-						(line) => line?.event === 'missing' || line?.event === 'invalid',
-					);
-					if (failed) {
-						throw new Error(
-							`hook ${hook.point} ${failed.event} in ${container.getName()}: ${JSON.stringify(failed.detail)}`,
-						);
-					}
-					if (!hook.optional && !events.some((line) => line?.event === 'installed'))
-						missing.push(`${hook.point}@${container.getName()}`);
-				}
-			}
-			if (missing.length === 0) return;
-			if (Date.now() > deadline) throw new Error(`hooks not installed: ${missing.join(', ')}`);
-			await sleep(500);
+	async assertHooksInstalled(): Promise<void> {
+		const readMissing = async (): Promise<string[]> => {
+			const containers = await this.hookContainers();
+			return uninstalledHooks(this.hooks, containers);
+		};
+		if (this.hooks.some((hook) => !hook.lazy)) {
+			const missing = await poll(readMissing, (names) => names.length === 0, 20_000, 500);
+			if (missing.length > 0) throw new Error(`hooks not installed: ${missing.join(', ')}`);
 		}
 	}
 
-	async stop() {
-		this.stopping ??= this.stack.stop().then(
-			() => {
-				running.delete(this);
-			},
-			(error: unknown) => {
-				this.stopping = undefined;
-				throw error;
-			},
+	private async hookContainers(): Promise<HookContainer[]> {
+		const tagged = [
+			...this.mains().map((container) => ({ container, role: 'main' as const })),
+			...this.workers().map((container) => ({ container, role: 'worker' as const })),
+		];
+		return await Promise.all(
+			tagged.map(async ({ container, role }) => {
+				const text = await logs(container);
+				return { name: container.getName(), role, logs: text };
+			}),
 		);
+	}
+
+	async stop(): Promise<void> {
+		this.stopping ??= this.stack.stop().finally(() => {
+			running.delete(this);
+		});
 		await this.stopping;
 	}
 }
