@@ -12,6 +12,7 @@ const builderEvents = [
 	events.USER_BLOCKED_PERSON_FROM_CUSTOM_MCP_SERVER,
 	events.USER_RESTORED_ACCESS_TO_CUSTOM_MCP_SERVER,
 	events.USER_CHANGED_CUSTOM_MCP_SERVER_URL,
+	events.USER_PUBLISHED_CUSTOM_MCP_SERVER,
 	events.USER_DELETED_CUSTOM_MCP_SERVER,
 	events.CUSTOM_MCP_SERVER_BUILDER_ACTION_FAILED,
 ];
@@ -19,6 +20,7 @@ const clientEvents = [
 	events.USER_CONNECTED_TO_CUSTOM_MCP_SERVER,
 	events.USER_CALLED_CUSTOM_MCP_SERVER_TOOL,
 	events.USER_READ_CUSTOM_MCP_SERVER_SKILL,
+	events.USER_READ_CUSTOM_MCP_SERVER_FILE,
 	events.CUSTOM_MCP_SERVER_AGENT_RUN_STOPPED,
 	events.CUSTOM_MCP_CLIENT_INITIALIZED,
 ];
@@ -218,7 +220,10 @@ describe('custom MCP server events', () => {
 		).not.toBeNull();
 	});
 
-	it('accepts tool call, connect, skill read, agent hard stop, and client initialize events', () => {
+	it.each([
+		{ target: 'published', version_number: 1, is_preview: false },
+		{ target: 'preview', version_number: null, is_preview: true },
+	])('accepts $target tool calls and connections', ({ target, version_number, is_preview }) => {
 		expect(
 			getEventValidationError(events.USER_CALLED_CUSTOM_MCP_SERVER_TOOL, {
 				server_id: 'server-1',
@@ -229,6 +234,8 @@ describe('custom MCP server events', () => {
 				client_type: 'cli',
 				is_creator: true,
 				tool_kind: 'agent',
+				version_number,
+				is_preview,
 				status: 'unfinished',
 				error_reason: 'still_running',
 				duration_ms: 50_000,
@@ -244,9 +251,12 @@ describe('custom MCP server events', () => {
 				client_brand: 'cursor',
 				client_type: 'ide',
 				is_creator: false,
+				target,
 			}),
 		).toBeNull();
+	});
 
+	it('accepts skill read, file read, agent hard stop, and client initialize events', () => {
 		expect(
 			getEventValidationError(events.USER_READ_CUSTOM_MCP_SERVER_SKILL, {
 				server_id: 'server-1',
@@ -255,6 +265,18 @@ describe('custom MCP server events', () => {
 				client_brand: 'claude',
 				client_type: 'cli',
 				skill_id: 'skill-1',
+			}),
+		).toBeNull();
+
+		expect(
+			getEventValidationError(events.USER_READ_CUSTOM_MCP_SERVER_FILE, {
+				server_id: 'server-1',
+				user_id: 'user-1',
+				client_name: 'Claude Code',
+				client_brand: 'claude',
+				client_type: 'cli',
+				file_id: 'file-1',
+				via: 'resource',
 			}),
 		).toBeNull();
 
@@ -336,6 +358,27 @@ describe('custom MCP server events', () => {
 			getEventValidationError(events.USER_COPIED_CUSTOM_MCP_SERVER_URL, {
 				server_id: 'server-1',
 				source: 'somewhere',
+			}),
+		).not.toBeNull();
+	});
+
+	it('accepts a publish with the version number and the capability counts, and refuses version 0', () => {
+		const published = {
+			server_id: 'server-1',
+			project_id: 'project-1',
+			user_id: 'user-1',
+			version_number: 4,
+			capability_count: 6,
+			changed_capability_count: 2,
+			first_publish: false,
+			source: 'ui',
+		};
+
+		expect(getEventValidationError(events.USER_PUBLISHED_CUSTOM_MCP_SERVER, published)).toBeNull();
+		expect(
+			getEventValidationError(events.USER_PUBLISHED_CUSTOM_MCP_SERVER, {
+				...published,
+				version_number: 0,
 			}),
 		).not.toBeNull();
 	});

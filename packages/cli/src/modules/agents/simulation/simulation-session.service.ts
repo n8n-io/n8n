@@ -88,6 +88,9 @@ export interface WorldStoreLimits {
 	maxOpenWorlds?: number;
 }
 
+/** The simulator of a test chat that started before n8n saved the simulator of each chat. */
+const LEGACY_TEST_CHAT_SIMULATOR: TestChatSimulatorChoice = { simulator: 'llm-mock' };
+
 /** Decides whether a draft run is a test run. A marked test chat stays one, also with the flag off. */
 @Service()
 export class SimulationSessionService {
@@ -363,9 +366,14 @@ export class SimulationSessionService {
 		}
 
 		// The flag decides only when the chat starts. Later turns, a restart and another main use
-		// the simulator that the chat saved, also when the flag changed since.
+		// the simulator that the chat saved, also when the flag changed since. A test chat from
+		// before the simulator column ran on the LLM mock, so it stays there, and the mark of
+		// this turn saves that.
 		const choice =
-			worldless?.choice ?? thread?.simulator ?? (await this.simulatorFlag.pick(input.user));
+			worldless?.choice ??
+			(thread?.testChat
+				? (thread.simulator ?? LEGACY_TEST_CHAT_SIMULATOR)
+				: await this.simulatorFlag.pick(input.user));
 		// After a restart or an expired cache, a test chat gets a new world.
 		return await this.createSession(
 			input,

@@ -605,15 +605,13 @@ export const TOOL_GUARDRAIL_STAGE_SCOPE: Record<
 	ReadonlyArray<'before' | 'after'>
 > = {
 	keywords: ['before', 'after'],
-	pii: ['before'],
-	secretKeys: ['before'],
-	urls: ['before'],
-	jailbreak: ['after'],
-	nsfw: ['after'],
+	pii: ['before', 'after'],
+	secretKeys: ['before', 'after'],
+	urls: ['before', 'after'],
+	jailbreak: ['before', 'after'],
+	nsfw: ['before', 'after'],
 	topicalAlignment: ['before', 'after'],
-	// Absent stage stays before-only. A saved workflow guardrail must not
-	// start checking tool results until the builder selects that event.
-	workflow: ['before'],
+	workflow: ['before', 'after'],
 };
 
 /**

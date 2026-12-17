@@ -1,12 +1,10 @@
 <script setup lang="ts">
-import {
-	MANAGED_CREDENTIAL_TOKEN,
-	type AgentChatMode,
-	type AgentConfigValidationIssue,
-} from '@n8n/api-types';
+import type { AgentChatMode, AgentConfigValidationIssue } from '@n8n/api-types';
+import { withoutImageMarkers } from '@n8n/utils/chat-tokens';
 import { computed, inject, ref, useTemplateRef, watch } from 'vue';
 
 import { deriveAgentStatus } from '@/features/agents/composables/agentTelemetry.utils';
+import { canGenerateTestScenarios } from '@/features/agents/composables/useAgentTestScenarios';
 import type {
 	AgentContinueLoadedEvent,
 	AgentUsageUpdate,
@@ -82,16 +80,18 @@ const emit = defineEmits<{
 const inputDraft = ref('');
 const chatPanel = useTemplateRef<InstanceType<typeof AgentChatPanel>>('chatPanel');
 
-const canShowTestScenarios = computed(() => {
-	if (!props.showTestScenarios || !props.localConfig) return false;
+// The text survives a panel remount, but the files belong to the old panel.
+watch(
+	() => props.initialized && props.effectiveSessionId,
+	() => {
+		const count = chatPanel.value?.draftImageCount;
+		if (count) inputDraft.value = withoutImageMarkers(inputDraft.value, count);
+	},
+);
 
-	return Boolean(
-		props.localConfig.instructions?.trim() &&
-			props.localConfig.model?.trim() &&
-			props.localConfig.credential?.trim() &&
-			props.localConfig.credential !== MANAGED_CREDENTIAL_TOKEN,
-	);
-});
+const canShowTestScenarios = computed(
+	() => props.showTestScenarios && canGenerateTestScenarios(props.localConfig),
+);
 
 function onFirstUserMessage(text: string | undefined) {
 	emit('first-user-message', text);
@@ -100,6 +100,8 @@ function onFirstUserMessage(text: string | undefined) {
 
 /** Sends an empty state's prompt without touching the user's composer draft. */
 function sendHostPrompt(prompt: string) {
+	// The empty state and its focused button go away when the chat starts, so keep focus in the chat.
+	chatPanel.value?.focusInput({ preventScroll: true });
 	void chatPanel.value?.sendHostMessage(prompt);
 }
 
@@ -173,8 +175,16 @@ defineExpose({ focusInput, getConversationMarkdown, clearBudgetStops });
 				@new-test-run="emit('new-session')"
 				@update:streaming="emit('update:streaming', $event)"
 			>
-				<template v-if="$slots['empty-state'] || canShowTestScenarios" #empty-state>
-					<slot v-if="$slots['empty-state']" name="empty-state" :send-prompt="sendHostPrompt" />
+				<template
+					v-if="$slots['empty-state'] || canShowTestScenarios"
+					#empty-state="{ simulationBackend }"
+				>
+					<slot
+						v-if="$slots['empty-state']"
+						name="empty-state"
+						:send-prompt="sendHostPrompt"
+						:simulation-backend="simulationBackend"
+					/>
 					<AgentTestScenariosEmptyState
 						v-else
 						:project-id="projectId"

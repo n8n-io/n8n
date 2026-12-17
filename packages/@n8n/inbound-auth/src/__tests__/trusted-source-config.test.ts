@@ -500,6 +500,41 @@ describe('claim mapping sources', () => {
 	});
 });
 
+describe('claim mapping kind', () => {
+	const withKind = (kind: unknown) =>
+		withIdentity({ claimMapping: { ...fullyDefaultedDocument.identity.claimMapping, kind } });
+
+	test.each([
+		['a claim name', 'account_kind'],
+		['an expression', "={{ $claims.machine === true ? 'service' : 'person' }}"],
+	])('keeps a kind given as %s', (_label, kind) => {
+		const parsed = TrustedSourceConfigSchema.parse(withKind(kind));
+
+		expect(parsed.identity.claimMapping).toHaveProperty('kind', kind);
+	});
+
+	test('refuses an empty kind', () => {
+		const result = TrustedSourceConfigSchema.safeParse(withKind(''));
+
+		expect(result.success).toBe(false);
+		expect(issuesOf(result)).toContainEqual(
+			expect.objectContaining({ path: ['identity', 'claimMapping', 'kind'] }),
+		);
+	});
+
+	test.each([
+		['v1', trustedSourceConfigV1Fixture],
+		['v2', trustedSourceConfigV2Fixture],
+		['v3', trustedSourceConfigV3Fixture],
+	])('adds no kind to a stored %s document', (_version, fixture) => {
+		const migrated = migrateToLatest(TrustedSourceConfigSchema.parse(fixture), {
+			managedBy: 'admin',
+		});
+
+		expect(migrated.identity.claimMapping).not.toHaveProperty('kind');
+	});
+});
+
 describe('algorithm allow-list inside authentication.algorithms', () => {
 	test.each([
 		{ name: 'none', algorithms: ['none'] },

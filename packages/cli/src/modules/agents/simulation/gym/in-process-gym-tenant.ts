@@ -1,3 +1,4 @@
+import type { Logger } from '@n8n/backend-common';
 import { OperationalError } from '@n8n/errors';
 
 import type { AgentSimulationGymTenant, GymRequest, GymResponse } from './agent-simulation-gym';
@@ -7,8 +8,12 @@ export interface GymCredential {
 	token?: unknown;
 	access_token?: unknown;
 	accessToken?: unknown;
+	/** The sign-in type: `basic`, `query`, or a header when it is not set. */
+	type?: unknown;
 	header?: unknown;
 	prefix?: unknown;
+	username?: unknown;
+	param?: unknown;
 	signing_secret?: unknown;
 }
 
@@ -40,6 +45,7 @@ export class InProcessGymTenantAdapter implements AgentSimulationGymTenant {
 	constructor(
 		private readonly tenant: InProcessGymTenant,
 		private readonly isRefused: (url: string) => boolean,
+		private readonly logger: Logger,
 	) {}
 
 	get id(): string {
@@ -67,8 +73,7 @@ export class InProcessGymTenantAdapter implements AgentSimulationGymTenant {
 		}
 		const response = await handler({
 			method: request.method,
-			url: request.url,
-			headers: signedHeaders(request.headers, credential),
+			...signedRequest(request, credential),
 			body: request.body,
 		});
 		return response && this.redirectsToRefused(response, request.url) ? undefined : response;
@@ -95,14 +100,33 @@ export class InProcessGymTenantAdapter implements AgentSimulationGymTenant {
 	private async credential(vendor: string): Promise<GymCredential> {
 		let credential = this.credentials.get(vendor);
 		if (!credential) {
-			credential = this.tenant.mintCredential(vendor).catch((error: unknown) => {
-				// A later request can try again.
-				this.credentials.delete(vendor);
-				throw error;
-			});
+			credential = this.tenant.mintCredential(vendor).then(
+				(minted) => {
+					this.warnIfUnsigned(vendor, minted);
+					return minted;
+				},
+				(error: unknown) => {
+					// A later request can try again.
+					this.credentials.delete(vendor);
+					throw error;
+				},
+			);
 			this.credentials.set(vendor, credential);
 		}
 		return await credential;
+	}
+
+	/**
+	 * Basic auth cannot carry a user name with a colon (RFC 7617), so the requests to the vendor
+	 * go out without auth and the Gym refuses them. Log it once, when the credential is minted.
+	 */
+	private warnIfUnsigned(vendor: string, credential: GymCredential) {
+		if (credential.type !== 'basic' || typeof credential.username !== 'string') return;
+		if (!credential.username.includes(':')) return;
+		this.logger.warn(
+			'[SafeTesting] The AI Gym gave a basic auth user name with a colon. Requests to the vendor go out without auth.',
+			{ vendor, tenant: this.tenant.id },
+		);
 	}
 
 	/** A reply of the Gym must not send the tool to a URL that the tool cannot ask for. */
@@ -121,27 +145,60 @@ export class InProcessGymTenantAdapter implements AgentSimulationGymTenant {
 }
 
 /**
- * The request arrives without auth: n8n removes it before the world sees the request. The header
- * that the vendor reads gets the token that the tenant minted.
+ * The request arrives without auth: n8n removes it before the world sees the request. The token
+ * that the tenant minted goes where the sign-in type of the vendor puts it: a header, basic auth
+ * or a query parameter. The Gym reads it from the same place.
  */
-function signedHeaders(
-	headers: Record<string, string> | undefined,
+function signedRequest(
+	request: GymRequest,
 	credential: GymCredential,
-): Record<string, string> {
+): { url: string; headers: Record<string, string> } {
 	const token = [credential.token, credential.access_token, credential.accessToken].find(
 		(value): value is string => typeof value === 'string' && value !== '',
 	);
-	if (!token) return { ...headers };
+	const { url } = request;
+	if (!token) return { url, headers: { ...request.headers } };
+	if (credential.type === 'query' && typeof credential.param === 'string' && credential.param) {
+		return { url: withQueryParam(url, credential.param, token), headers: { ...request.headers } };
+	}
+	if (credential.type === 'basic' && typeof credential.username === 'string') {
+		// RFC 7617: a user ID with a colon cannot be sent.
+		if (credential.username.includes(':')) return { url, headers: { ...request.headers } };
+		const encoded = Buffer.from(`${credential.username}:${token}`, 'utf8').toString('base64');
+		return { url, headers: withHeader(request.headers, 'authorization', `Basic ${encoded}`) };
+	}
 	const name =
 		typeof credential.header === 'string' && HEADER_NAME.test(credential.header)
 			? credential.header.toLowerCase()
 			: 'authorization';
 	const defaultPrefix = name === 'authorization' ? 'Bearer ' : '';
 	const prefix = typeof credential.prefix === 'string' ? credential.prefix : defaultPrefix;
-	const signed: Record<string, string> = {};
-	for (const [key, value] of Object.entries(headers ?? {})) {
-		if (key.toLowerCase() !== name) signed[key] = value;
+	return { url, headers: withHeader(request.headers, name, `${prefix}${token}`) };
+}
+
+/** Sets one query parameter. The other parameters stay as written. */
+function withQueryParam(url: string, name: string, value: string): string {
+	let signed: URL;
+	try {
+		signed = new URL(url);
+	} catch {
+		// The Gym answers no URL that does not parse, so there is nothing to sign.
+		return url;
 	}
-	signed[name] = `${prefix}${token}`;
+	signed.searchParams.set(name, value);
+	return signed.href;
+}
+
+/** Sets a header and removes each header of the same name in another case. */
+function withHeader(
+	headers: Record<string, string> | undefined,
+	name: string,
+	value: string,
+): Record<string, string> {
+	const signed: Record<string, string> = {};
+	for (const [key, existing] of Object.entries(headers ?? {})) {
+		if (key.toLowerCase() !== name) signed[key] = existing;
+	}
+	signed[name] = value;
 	return signed;
 }

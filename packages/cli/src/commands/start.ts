@@ -9,7 +9,7 @@ import {
 	PushProxy,
 	Subscriber,
 } from '@n8n/backend-services';
-import { HTML_NONCE_PLACEHOLDER, LICENSE_FEATURES } from '@n8n/constants';
+import { HTML_NONCE_PLACEHOLDER, LICENSE_FEATURES, Time } from '@n8n/constants';
 import {
 	AuthRolesService,
 	DeploymentKeyRepository,
@@ -33,7 +33,7 @@ import { z } from 'zod/v3';
 import { ActiveExecutions } from '@/active-executions';
 import { ActiveWorkflowManager } from '@/active-workflow-manager';
 import config from '@/config';
-import { EDITOR_UI_DIST_DIR, N8N_VERSION } from '@/constants';
+import { EDITOR_UI_DIST_DIR, N8N_RELEASE_DATE, N8N_VERSION } from '@/constants';
 import { CrashLoopRecovery } from '@/crash-loop/crash-loop-recovery';
 import { CredentialsOverwrites } from '@/credentials-overwrites';
 import { DeprecationService } from '@/deprecation/deprecation.service';
@@ -55,6 +55,8 @@ import { BaseCommand } from './base-command';
 
 // eslint-disable-next-line @typescript-eslint/no-unsafe-assignment
 const open = require('open');
+
+const SIX_WEEKS_IN_MS = 6 * 7 * Time.days.toMilliseconds;
 
 const flagsSchema = z.object({
 	open: z.boolean().alias('o').describe('opens the UI automatically in browser').optional(),
@@ -140,11 +142,14 @@ export class Start extends BaseCommand<z.infer<typeof flagsSchema>> {
 	 * Generates meta tags with base64-encoded configuration values
 	 * for REST endpoint path and Sentry config.
 	 */
-	private generateConfigTags() {
+	generateConfigTags() {
+		const { frontendDsn, environment, deploymentName } = this.globalConfig.sentry;
+		const releaseExpiresAt = N8N_RELEASE_DATE.getTime() + SIX_WEEKS_IN_MS;
+		const isReleaseExpired = releaseExpiresAt <= Date.now();
 		const frontendSentryConfig = JSON.stringify({
-			dsn: this.globalConfig.sentry.frontendDsn,
-			environment: process.env.ENVIRONMENT || 'development',
-			serverName: process.env.DEPLOYMENT_NAME,
+			...(isReleaseExpired ? {} : { dsn: frontendDsn, releaseExpiresAt }),
+			environment: environment || 'development',
+			serverName: deploymentName || undefined,
 			release: `n8n@${N8N_VERSION}`,
 		});
 		const b64Encode = (value: string) => Buffer.from(value).toString('base64');
@@ -403,13 +408,24 @@ export class Start extends BaseCommand<z.infer<typeof flagsSchema>> {
 	}
 
 	/**
-	 * Ensures the multi-main license entitlement is present. Followers retry with
-	 * exponential backoff because the leader may not have written the cert to the
-	 * database yet when the follower starts up.
+	 * Ensures the multi-main license entitlement is present. An expired cert is
+	 * allowed when expiry is its only fault and an active entitlement grants
+	 * multi-main. Followers retry with exponential backoff because the leader may
+	 * not have written the cert to the database yet when the follower starts up.
 	 */
 	private async ensureMultiMainLicensed() {
 		// oxlint-disable-next-line typescript/no-deprecated
 		if (this.license.isMultiMainLicensed()) return;
+
+		if (
+			this.license.isCertOnlyExpired() &&
+			this.license.hasFeatureInCert(LICENSE_FEATURES.MULTIPLE_MAIN_INSTANCES)
+		) {
+			this.logger.error(
+				`Starting in multi-main on a license cert that expired at ${this.license.getExpiryDate()?.toISOString() ?? 'unknown'}. Renewal is retried in the background; paid features other than multi-main are off until it succeeds.`,
+			);
+			return;
+		}
 
 		if (!this.instanceSettings.isLeader) {
 			const maxRetries = 5;
@@ -439,6 +455,7 @@ export class Start extends BaseCommand<z.infer<typeof flagsSchema>> {
 				cert: {
 					exists: (await this.license.loadCertStr()).length > 0,
 					isValid: this.license.isCertValid(),
+					invalidReasons: this.license.getInvalidReasons(),
 					hasMultiMain: this.license.hasFeatureInCert(LICENSE_FEATURES.MULTIPLE_MAIN_INSTANCES),
 					expiresAt: this.license.getExpiryDate()?.toISOString() ?? null,
 					terminatesAt: this.license.getTerminationDate()?.toISOString() ?? null,

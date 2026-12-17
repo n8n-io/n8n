@@ -13,6 +13,8 @@ import { mock } from 'vitest-mock-extended';
 
 import {
 	SsoTrustedSourceConflictError,
+	type SsoLoginSourceChange,
+	type SsoLoginWrite,
 	TrustedSourceDbStore,
 } from '@/modules/inbound-auth-core/trusted-source.store';
 
@@ -401,29 +403,30 @@ describe('OidcTrustedSourceSyncService.syncOnStartup', () => {
 	});
 });
 
-describe('OidcTrustedSourceSyncService.store', () => {
-	const logger = mockLogger();
-	const moduleRegistry = mock<ModuleRegistry>();
+describe('OidcTrustedSourceSyncService.reportSaved', () => {
 	const eventService = mock<EventService>();
-	const store = mock<TrustedSourceDbStore>();
 	let sync: OidcTrustedSourceSyncService;
+
+	/** A save in the caller's transaction, as the store returns it. */
+	const saved = (changes: SsoLoginSourceChange[]): SsoLoginWrite => ({
+		id: 'source-2',
+		issuer: ISSUER,
+		changes,
+		invalidateCache: vi.fn(),
+	});
 
 	beforeEach(() => {
 		vi.resetAllMocks();
-		sync = new OidcTrustedSourceSyncService(logger, moduleRegistry, eventService);
+		sync = new OidcTrustedSourceSyncService(mockLogger(), mock<ModuleRegistry>(), eventService);
 	});
 
-	it('reports each source that the save changed', async () => {
-		store.saveSsoLogin.mockResolvedValue({
-			id: 'source-2',
-			issuer: ISSUER,
-			changes: [
+	it('reports each source that the save changed', () => {
+		sync.reportSaved(
+			saved([
 				{ id: 'source-1', issuer: 'https://old-idp.example.com', change: 'login-removed' },
 				{ id: 'source-2', issuer: ISSUER, change: 'created' },
-			],
-		});
-
-		await expect(sync.store(store, ISSUER, settings())).resolves.toBe(true);
+			]),
+		);
 
 		expect(eventService.emit.mock.calls).toEqual([
 			[
@@ -449,18 +452,8 @@ describe('OidcTrustedSourceSyncService.store', () => {
 		]);
 	});
 
-	it('reports nothing when the save leaves the source as it was', async () => {
-		store.saveSsoLogin.mockResolvedValue({ id: 'source-1', issuer: ISSUER, changes: [] });
-
-		await expect(sync.store(store, ISSUER, settings())).resolves.toBe(true);
-
-		expect(eventService.emit).not.toHaveBeenCalled();
-	});
-
-	it('reports nothing when the write fails', async () => {
-		store.saveSsoLogin.mockRejectedValue(new Error('database is locked'));
-
-		await expect(sync.store(store, ISSUER, settings())).resolves.toBe(false);
+	it('reports nothing when the save leaves the source as it was', () => {
+		sync.reportSaved(saved([]));
 
 		expect(eventService.emit).not.toHaveBeenCalled();
 	});
