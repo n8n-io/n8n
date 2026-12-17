@@ -1,5 +1,5 @@
 <script lang="ts" setup>
-import { computed, useCssModule, useSlots } from 'vue';
+import { computed, useCssModule } from 'vue';
 
 import type { IconSize, CalloutTheme } from '../../types';
 import N8nIcon from '../N8nIcon';
@@ -24,7 +24,7 @@ interface CalloutProps {
 	roundCorners?: boolean;
 	onlyBottomBorder?: boolean;
 	/** Stretch the message to the full width, so content in it can align to the right edge */
-	fullWidth?: boolean;
+	stretchMessage?: boolean;
 }
 
 defineOptions({ name: 'N8nCallout' });
@@ -42,13 +42,11 @@ const classes = computed(() => [
 	props.slim ? $style.slim : '',
 	props.roundCorners ? $style.round : '',
 	props.onlyBottomBorder ? $style.onlyBottomBorder : '',
-	props.fullWidth ? $style.fullWidth : '',
+	props.stretchMessage ? $style.stretchMessage : '',
 ]);
 
-const slots = useSlots();
-// A full-width message has nothing after it to space from, so the space would only pad the right edge.
-const hasTrailingSpace = computed(() => !props.fullWidth || !!slots.actions);
-// Written as text, so a callout that is not full width renders the same nodes as before.
+// A stretched message with no actions has nothing after it to space from, so it gets no space.
+// Written as text, so a callout that is not stretched renders the same nodes as before.
 const NBSP = '\u00a0';
 
 const getIcon = computed(
@@ -78,7 +76,7 @@ const getIconSize = computed<IconSize>(() => {
 			<N8nText size="small" :class="$style.text">
 				<slot />
 			</N8nText>
-			{{ hasTrailingSpace ? NBSP : '' }}
+			{{ !stretchMessage || $slots.actions ? NBSP : '' }}
 			<slot name="actions" />
 		</div>
 
@@ -131,7 +129,7 @@ const getIconSize = computed<IconSize>(() => {
 	align-items: center;
 }
 
-.fullWidth {
+.stretchMessage {
 	.messageSection,
 	.text {
 		flex: 1;

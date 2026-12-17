@@ -197,7 +197,7 @@ const statusKey = computed(() => {
 <template>
 	<N8nCallout
 		:theme="isDanger ? 'danger' : 'success'"
-		full-width
+		stretch-message
 		aria-atomic="false"
 		data-test-id="node-version-change-banner"
 	>

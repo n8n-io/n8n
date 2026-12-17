@@ -117,7 +117,7 @@ export const Custom: Story = {
 	},
 };
 
-export const FullWidth: Story = {
+export const StretchedMessage: Story = {
 	render: (args) => ({
 		components: { N8nCallout, N8nLink },
 		setup() {
@@ -137,7 +137,7 @@ export const FullWidth: Story = {
 	args: {
 		theme: 'success',
 		iconless: true,
-		fullWidth: true,
+		stretchMessage: true,
 		default: 'Node updated to version 4.2',
 	},
 };

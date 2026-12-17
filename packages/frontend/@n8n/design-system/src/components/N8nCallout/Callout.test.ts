@@ -129,22 +129,30 @@ describe('components', () => {
 			});
 			expect(wrapper.container.querySelector('n8n-tooltip-stub')).toBeFalsy();
 		});
-		it('should stretch the message when fullWidth is set', () => {
+		it('should stretch the message when stretchMessage is set', () => {
 			const wrapper = render(N8nCallout, {
-				props: { theme: 'info', fullWidth: true },
-				slots: { default: 'Full width message' },
+				props: { theme: 'info', stretchMessage: true },
+				slots: { default: 'Stretched message' },
 			});
 			const callout = wrapper.container.querySelector('.n8n-callout');
-			expect(callout?.className).toMatch(/fullWidth/);
+			expect(callout?.className).toMatch(/stretchMessage/);
 		});
-		it('should not add a non-breaking space after a full-width message', () => {
+		it('should not add a non-breaking space after a stretched message', () => {
 			const wrapper = render(N8nCallout, {
-				props: { theme: 'info', fullWidth: true },
+				props: { theme: 'info', stretchMessage: true },
 				slots: { default: 'Message' },
 			});
 			const messageSection = wrapper.container.querySelector('.n8n-callout > div');
 			expect(messageSection?.textContent?.trim()).toBe('Message');
 			expect(messageSection?.textContent).not.toContain('\u00a0');
+		});
+		it('should keep the non-breaking space between a stretched message and its actions', () => {
+			const wrapper = render(N8nCallout, {
+				props: { theme: 'info', stretchMessage: true },
+				slots: { default: 'Message', actions: 'Action' },
+			});
+			const messageSection = wrapper.container.querySelector('.n8n-callout > div');
+			expect(messageSection?.textContent).toContain('\u00a0');
 		});
 		it('should keep the non-breaking space after a message by default', () => {
 			const wrapper = render(N8nCallout, {
@@ -160,7 +168,7 @@ describe('components', () => {
 				slots: { default: 'Message' },
 			});
 			const callout = wrapper.container.querySelector('.n8n-callout');
-			expect(callout?.className).not.toMatch(/fullWidth/);
+			expect(callout?.className).not.toMatch(/stretchMessage/);
 		});
 		it('should render additional slots correctly', () => {
 			const wrapper = render(N8nCallout, {
