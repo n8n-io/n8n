@@ -1563,6 +1563,49 @@ describe('carryOverNodeParameters', () => {
 			expect(labels(result)).toEqual(['options.from_date', 'options.end_date', 'Options > Other']);
 		});
 
+		it('should keep the label of two top-level values with the same label', () => {
+			const type = (version: number) =>
+				desc(version, [
+					{ displayName: 'Mode', name: 'mode', type: 'string', default: 'a' },
+					leaf('Value', 'first', version),
+					leaf('Value', 'second', version, { show: { mode: ['b'] } }),
+				]);
+			const result = carry(node(1, { first: 'legacy', second: 'legacy' }), type(1), type(2), 2);
+
+			expect(labels(result)).toEqual(['Value', 'Value']);
+		});
+
+		it('should use the saved values of a hidden parent to find the definition', () => {
+			const type = (version: number) =>
+				desc(version, [
+					{ displayName: 'Mode', name: 'mode', type: 'string', default: 'b' },
+					fixedCollection(
+						'Fields',
+						'fields',
+						[
+							{
+								displayName: 'Values',
+								name: 'values',
+								values: [
+									{ displayName: 'Type', name: 'type', type: 'string', default: 'a' },
+									leaf('Text', 'value', version, { show: { type: ['a'] } }),
+									leaf('File Value', 'value', version, { hide: { type: ['a'] } }),
+								],
+							},
+						],
+						version === 1 ? { show: { mode: ['a'] } } : undefined,
+					),
+				]);
+			const result = carry(
+				node(1, { fields: { values: [{ type: 'a', value: 'legacy' }] } }),
+				type(1),
+				type(2),
+				2,
+			);
+
+			expect(labels(result)).toEqual(['Fields > Values 1 > Text']);
+		});
+
 		describe('group with an empty label', () => {
 			const type = (version: number) =>
 				desc(version, [

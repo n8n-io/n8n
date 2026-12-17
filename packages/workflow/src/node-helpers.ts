@@ -1781,7 +1781,7 @@ const formatParameterPath = (path: ParameterPath) =>
 type ParameterDefinition = INodePropertyOptions | INodeProperties | INodePropertyCollection;
 
 /**
- * Returns the labels of a nested path joined with ` > `, for example `Headers > Header 2 > Name`.
+ * Returns the labels of a path joined with ` > `, for example `Headers > Header 2 > Name`.
  * A level without a label shows its internal name.
  * Not `findDisplayedProperty`: each level is checked against the values at its parent path,
  * item index included, which a lookup by string path cannot do.
@@ -1891,39 +1891,24 @@ export function carryOverNodeParameters(
 	// The saved form can keep raw values, so remove each set-aside value here.
 	for (const { path } of entries) unset(parameters, path);
 	// A level is checked against the old values at its parent, as in `getNodeParameters`.
-	// A hidden or stale parent has no values, so the level reads as not displayed and the first definition with that name is used.
+	// The old values leave out a hidden field, so its saved value is used for that field.
 	const isDisplayed = (definition: ParameterDefinition, parentPath: ParameterPath) =>
 		displayParameter(
-			(parentPath.length ? get(oldFull, parentPath) : oldFull) as INodeParameters,
+			{
+				...(parentPath.length ? get(node.parameters, parentPath) : node.parameters),
+				...(parentPath.length ? get(oldFull, parentPath) : oldFull),
+			} as INodeParameters,
 			definition,
 			node,
 			currentNodeType,
 			oldFull,
 		);
-	const labelled = entries.map(({ path, value }) => {
-		const name = formatParameterPath(path);
-		if (path.length > 1) {
-			const displayName = formatParameterLabel(path, currentNodeType.properties, isDisplayed);
-			return { name, path, displayName, value };
-		}
-		// `findDisplayedProperty` splits its path on `.` and `[`.
-		const property =
-			(path.some((segment) => typeof segment === 'string' && /[.[]/.test(segment))
-				? undefined
-				: findDisplayedProperty(
-						name,
-						currentNodeType.properties,
-						oldFull,
-						node,
-						currentNodeType,
-					)) ?? currentNodeType.properties.find((candidate) => candidate.name === path[0]);
-		return {
-			name,
-			path,
-			displayName: property && 'displayName' in property ? property.displayName : name,
-			value,
-		};
-	});
+	const labelled = entries.map(({ path, value }) => ({
+		name: formatParameterPath(path),
+		path,
+		displayName: formatParameterLabel(path, currentNodeType.properties, isDisplayed),
+		value,
+	}));
 	// Two nested values can have the same label, so those rows show the internal name.
 	const labelCounts = new Map<string, number>();
 	for (const { displayName } of labelled) {
