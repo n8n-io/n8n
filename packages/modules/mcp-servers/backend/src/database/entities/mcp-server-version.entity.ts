@@ -1,3 +1,4 @@
+import type { McpServerEventDefinition } from '@n8n/api-types';
 import { DateTimeColumn, dbTxNowLiteral, dbType } from '@n8n/db';
 import { BaseEntity, Column, Entity, Index, PrimaryColumn } from '@n8n/typeorm';
 
@@ -5,8 +6,8 @@ import { BaseEntity, Column, Entity, Index, PrimaryColumn } from '@n8n/typeorm';
 const DB_NOW = dbTxNowLiteral(dbType === 'postgresdb');
 
 /**
- * One state of a server: its name, its URL slug, its description, and its tools. Each save writes
- * a new version. The draft is the newest version with no number. A publish gives the draft the
+ * One state of a server: its name, URL slug, description, events, and tools. Each save writes a
+ * new version. The draft is the newest version with no number. A publish gives the draft the
  * next number. A row never changes after the insert, except `number` and the label.
  */
 @Entity({ name: 'mcp_server_version' })
@@ -32,6 +33,9 @@ export class McpServerVersion extends BaseEntity {
 
 	@Column({ type: 'text', default: '' })
 	description: string;
+
+	@Column({ type: 'simple-json', nullable: true })
+	events: McpServerEventDefinition[] | null;
 
 	@Column({ type: 'varchar', length: 128, nullable: true })
 	labelName: string | null;

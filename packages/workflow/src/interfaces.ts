@@ -1337,6 +1337,43 @@ export type TrustedSourceFunctions = {
 	listTrustedSources?(filter: TrustedSourceFilter): Promise<TrustedSourceOption[]>;
 };
 
+export type McpEventServerOption = { id: string; name: string };
+
+export type McpEventTypeOption = { name: string; description: string };
+
+export type McpEventSendInput = {
+	serverId: string;
+	eventName: string;
+	data: IDataObject;
+};
+
+export type McpEventSendResult = {
+	eventId: string;
+	eventName: string;
+	serverId: string;
+};
+
+export type McpEventsProvider = {
+	listServers(workflow: Workflow, projectId?: string): Promise<McpEventServerOption[]>;
+	listEventTypes(
+		workflow: Workflow,
+		serverId: string,
+		projectId?: string,
+	): Promise<McpEventTypeOption[]>;
+	send(
+		workflow: Workflow,
+		input: McpEventSendInput,
+		context: { projectId?: string; executionId?: string },
+	): Promise<McpEventSendResult>;
+};
+
+export type McpEventFunctions = {
+	// These functions are optional because the mcp-servers module can be disabled.
+	listMcpEventServers?(): Promise<McpEventServerOption[]>;
+	listMcpEventTypes?(serverId: string): Promise<McpEventTypeOption[]>;
+	sendMcpEvent?(input: McpEventSendInput): Promise<McpEventSendResult>;
+};
+
 export type CredentialCheckStatus = {
 	credentialId: string;
 	credentialName: string;
@@ -1504,6 +1541,7 @@ export type IExecuteFunctions = ExecuteFunctions.GetNodeParameterFn &
 			FileSystemHelperFunctions &
 			SSHTunnelFunctions &
 			DataTableProxyFunctions &
+			McpEventFunctions &
 			CredentialCheckProxyFunctions & {
 				normalizeItems(items: INodeExecutionData | INodeExecutionData[]): INodeExecutionData[];
 				constructExecutionMetaData(
@@ -1669,6 +1707,7 @@ export interface ILoadOptionsFunctions extends FunctionsBase {
 	helpers: RequestHelperFunctions &
 		SSHTunnelFunctions &
 		DataTableProxyFunctions &
+		Omit<McpEventFunctions, 'sendMcpEvent'> &
 		TrustedSourceFunctions;
 }
 

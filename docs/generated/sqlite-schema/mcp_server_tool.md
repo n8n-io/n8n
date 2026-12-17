@@ -108,6 +108,7 @@ erDiagram
   datetime_3_ createdAt
   varchar createdById FK
   TEXT description
+  TEXT events
   varchar id PK
   TEXT labelDescription
   varchar_128_ labelName

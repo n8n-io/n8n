@@ -355,6 +355,27 @@ export const mcpServerPublishStateSchema = z.object({
 });
 export type McpServerPublishState = z.infer<typeof mcpServerPublishStateSchema>;
 
+/** The ID of an event stays the same across versions, also when its name changes. */
+export const mcpServerEventDefinitionSchema = z.object({
+	id: z.uuid(),
+	name: z.string().regex(/^[a-zA-Z0-9_.-]{1,64}$/),
+	description: z.string().max(500),
+	filters: z
+		.array(z.string().regex(/^[a-zA-Z_][a-zA-Z0-9_-]{0,63}$/))
+		.max(10)
+		.refine((keys) => new Set(keys).size === keys.length, 'Filter keys must be unique.'),
+});
+export type McpServerEventDefinition = z.infer<typeof mcpServerEventDefinitionSchema>;
+
+export const mcpServerEventLogEntrySchema = z.object({
+	eventId: z.string(),
+	name: z.string(),
+	createdAt: isoDateTime(),
+	workflowId: z.string().nullable(),
+	executionId: z.string().nullable(),
+});
+export type McpServerEventLogEntry = z.infer<typeof mcpServerEventLogEntrySchema>;
+
 export const mcpServerSchema = z.object({
 	id: z.guid(),
 	projectId: z.string(),
@@ -366,6 +387,7 @@ export const mcpServerSchema = z.object({
 	/** The slug of the published version, which the server URL serves now. `null` when not published. */
 	publishedSlug: mcpServerSlugSchema.nullable(),
 	description: z.string(),
+	events: z.array(mcpServerEventDefinitionSchema).optional(),
 	/** The version that the editor shows. Each save moves it. */
 	draftVersionId: mcpServerDraftVersionIdSchema,
 	publishState: mcpServerPublishStateSchema,
@@ -406,6 +428,7 @@ export const mcpServerShareDetailSchema = mcpServerSharePublicSchema.extend({
 	canConnect: z.literal(true),
 	description: z.string(),
 	tools: z.array(z.object({ toolName: z.string(), description: z.string() })),
+	events: z.array(mcpServerEventDefinitionSchema).optional(),
 });
 export type McpServerShareDetail = z.infer<typeof mcpServerShareDetailSchema>;
 
@@ -458,7 +481,7 @@ const mcpServerChangesetFieldSchema = z.object({
  */
 export const mcpServerChangesetCapabilitySchema = z.object({
 	key: z.guid(),
-	kind: mcpServerToolKindSchema,
+	kind: mcpServerToolKindSchema.or(z.literal('event')),
 	name: z.string(),
 	previousName: z.string().nullable(),
 	change: z.enum(['added', 'removed', 'changed']),
@@ -916,6 +939,7 @@ export const MCP_SERVER_ACTION_SCOPES = {
 	deleteFile: 'mcpServer:update',
 	listConnections: 'mcpServer:read',
 	listToolCalls: 'mcpServer:read',
+	listEventOccurrences: 'mcpServer:read',
 	// Block, restore access, and remove change who can use the server.
 	blockPerson: 'mcpServer:update',
 	restoreAccess: 'mcpServer:update',

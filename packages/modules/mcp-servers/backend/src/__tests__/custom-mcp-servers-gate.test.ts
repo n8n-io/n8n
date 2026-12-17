@@ -1,6 +1,7 @@
 import { CUSTOM_MCP_SERVERS_FLAG } from '@n8n/api-types';
 import type { PostHogClient } from '@n8n/backend-services';
 import { NotFoundError } from '@n8n/errors';
+import type { InstanceSettings } from 'n8n-core';
 import { mock } from 'vitest-mock-extended';
 
 import { CustomMcpServersGate } from '../services/custom-mcp-servers-gate';
@@ -9,7 +10,11 @@ import type { McpServersSettingsService } from '../services/mcp-servers-settings
 describe('CustomMcpServersGate', () => {
 	const postHog = mock<PostHogClient>();
 	const settings = mock<McpServersSettingsService>();
-	const gate = new CustomMcpServersGate(postHog, settings);
+	const gate = new CustomMcpServersGate(
+		postHog,
+		settings,
+		mock<InstanceSettings>({ instanceType: 'main' }),
+	);
 
 	beforeEach(() => {
 		vi.clearAllMocks();
@@ -27,6 +32,24 @@ describe('CustomMcpServersGate', () => {
 		expect(await gate.isEnabled()).toBe(enabled);
 		expect(await gate.isFlagEnabled()).toBe(enabled);
 		expect(postHog.getFeatureFlagForInstance).toHaveBeenCalledWith(CUSTOM_MCP_SERVERS_FLAG);
+	});
+
+	it('checks the current admin switch and rollout flag on a worker', async () => {
+		const worker = new CustomMcpServersGate(
+			postHog,
+			settings,
+			mock<InstanceSettings>({ instanceType: 'worker' }),
+		);
+		let enabled = true;
+		settings.load.mockImplementation(async () => {
+			settings.isEnabled.mockReturnValue(enabled);
+		});
+		postHog.getFeatureFlagForInstance.mockResolvedValueOnce('control').mockResolvedValue('test');
+
+		expect(await worker.isEnabled()).toBe(false);
+		expect(await worker.isEnabled()).toBe(true);
+		enabled = false;
+		expect(await worker.isEnabled()).toBe(false);
 	});
 
 	it('reads the flag for the instance, not for a user', async () => {

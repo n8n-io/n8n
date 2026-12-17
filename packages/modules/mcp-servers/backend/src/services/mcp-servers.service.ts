@@ -1,6 +1,9 @@
+import { isDeepStrictEqual } from 'node:util';
+
 import {
 	mcpServerSchema,
 	type CreateMcpServerDto,
+	type McpServerEventDefinition,
 	type McpServerListItem,
 	type McpServerResponse,
 	type McpServerSlugAvailability,
@@ -11,6 +14,7 @@ import { EventService, ProjectScopeService } from '@n8n/backend-services';
 import type { User } from '@n8n/db';
 import { Service } from '@n8n/di';
 import { BadRequestError, NotFoundError, UnexpectedError } from '@n8n/errors';
+import { v7 as uuidv7 } from 'uuid';
 
 import { McpServerConnectionRepository } from '../database/repositories/mcp-server-connection.repository';
 import { McpServerToolRepository } from '../database/repositories/mcp-server-tool.repository';
@@ -34,6 +38,20 @@ import { McpServerDraftsService } from './mcp-server-drafts.service';
 import { McpServerProtectedResource } from './mcp-server-protected-resource.service';
 import { McpServerPublishService } from './mcp-server-publish.service';
 import { McpServerToolsService } from './mcp-server-tools.service';
+
+/** Each existing ID can occur only once, and must belong to this draft. */
+function assignEventIds(
+	events: NonNullable<UpdateMcpServerDto['events']>,
+	current: McpServerEventDefinition[] = [],
+): McpServerEventDefinition[] {
+	const available = new Set(current.map(({ id }) => id));
+	return events.map((event) => {
+		if (event.id !== undefined && !available.delete(event.id)) {
+			throw new BadRequestError('Use each event ID from the current draft at most once.');
+		}
+		return { ...event, id: event.id ?? uuidv7() };
+	});
+}
 
 function toResponse(server: McpServerRecord, project: McpServerProject): McpServerResponse {
 	return {
@@ -173,15 +191,23 @@ export class McpServersService {
 	): Promise<McpServerResponse> {
 		const action: McpServerBuilderAction = dto.slug !== undefined ? 'change_url' : 'update_server';
 		const updated = await this.withFailureEvent(action, actor, { serverId }, async () => {
-			if (dto.name === undefined && dto.description === undefined && dto.slug === undefined) {
-				throw new BadRequestError('Give a name, a description, or a URL to change.');
+			const { slug, expectedSlug, draftVersionId, name, description, events } = dto;
+			if (
+				name === undefined &&
+				description === undefined &&
+				slug === undefined &&
+				events === undefined
+			) {
+				throw new BadRequestError('Give a name, a description, a URL, or events to change.');
 			}
-			if (dto.expectedSlug !== undefined && dto.slug === undefined) {
+			if (events !== undefined && draftVersionId === undefined) {
+				throw new BadRequestError('Send draftVersionId when changing events.');
+			}
+			if (expectedSlug !== undefined && slug === undefined) {
 				throw new BadRequestError('Send expectedSlug only when changing the URL.');
 			}
 			if (!this.isServerId(serverId)) throw new McpServerNotFoundError();
 
-			const { slug, expectedSlug, draftVersionId, name, description } = dto;
 			const current = await this.find(projectId, serverId);
 			// The save checks both again under the lock. These checks only stop a stale no-op.
 			if (expectedSlug !== undefined && expectedSlug !== current.slug) {
@@ -198,7 +224,9 @@ export class McpServersService {
 				...(nameChanged ? (['name'] as const) : []),
 				...(descriptionChanged ? (['description'] as const) : []),
 			];
-			if (!slugChanged && updatedFields.length === 0) return current;
+			const eventsChanged =
+				events !== undefined && !isDeepStrictEqual(events, current.events ?? []);
+			if (!slugChanged && !eventsChanged && updatedFields.length === 0) return current;
 
 			// A URL change goes to the draft. The publish moves the server URL and ends the connections.
 			const { server } = await this.drafts.save(projectId, serverId, {
@@ -209,6 +237,7 @@ export class McpServersService {
 					...(nameChanged && { name }),
 					...(descriptionChanged && { description }),
 					...(slugChanged && { slug }),
+					...(eventsChanged && { events: assignEventIds(events, current.events) }),
 				},
 			});
 
@@ -310,7 +339,7 @@ export class McpServersService {
 		// A server row always has its project row: a project delete also deletes its servers.
 		if (!response)
 			throw new UnexpectedError('MCP server has no project', { extra: { serverId: server.id } });
-		return response;
+		return server.events?.length ? { ...response, events: server.events } : response;
 	}
 
 	private async toResponses(servers: McpServerRecord[]): Promise<McpServerResponse[]> {

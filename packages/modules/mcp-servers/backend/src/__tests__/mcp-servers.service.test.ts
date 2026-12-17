@@ -90,6 +90,32 @@ function setup() {
 	return { service, servers, tools, connections, events, refreshTokens, drafts, files };
 }
 
+describe('McpServersService event updates', () => {
+	const event = {
+		id: '0190a8d6-4a2e-7000-8000-0000000000e1',
+		name: 'order.created',
+		description: '',
+		filters: [],
+	};
+
+	it.each([
+		{ reason: 'missing draft version', events: [] },
+		{ reason: 'foreign ID', draftVersionId: VERSION_ID, events: [{ ...event, id: SERVER_ID }] },
+		{
+			reason: 'duplicate ID',
+			draftVersionId: VERSION_ID,
+			events: [event, { ...event, name: 'order.updated' }],
+		},
+	])('rejects the whole update for a $reason', async ({ draftVersionId, events }) => {
+		const { service, servers } = setup();
+		servers.findInProject.mockResolvedValue(serverRow({ events: [event] }));
+
+		await expect(
+			service.update(PROJECT_ID, SERVER_ID, { name: 'Other', draftVersionId, events }, ACTOR),
+		).rejects.toBeInstanceOf(BadRequestError);
+	});
+});
+
 describe('McpServersService telemetry', () => {
 	beforeEach(() => {
 		vi.useFakeTimers({ now: NOW });

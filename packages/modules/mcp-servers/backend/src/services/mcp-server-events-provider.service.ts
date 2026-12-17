@@ -1,0 +1,120 @@
+import { mcpServerSchema } from '@n8n/api-types';
+import { WorkflowProjectService } from '@n8n/backend-services';
+import { DbLock, DbLockService } from '@n8n/db';
+import { Service } from '@n8n/di';
+import { UserError } from '@n8n/errors';
+import type {
+	McpEventSendInput,
+	McpEventSendResult,
+	McpEventServerOption,
+	McpEventsProvider,
+	McpEventTypeOption,
+	Workflow,
+} from 'n8n-workflow';
+import { z } from 'zod';
+
+import { McpServerEventRepository } from '../database/repositories/mcp-server-event.repository';
+import { McpServerRepository } from '../database/repositories/mcp-server.repository';
+import { CustomMcpServersGate } from './custom-mcp-servers-gate';
+
+const MAX_PAYLOAD_BYTES = 64 * 1024;
+const payloadSchema = z.record(z.string(), z.json());
+
+function parsePayload(value: unknown) {
+	let data;
+	try {
+		data = payloadSchema.parse(value);
+	} catch {
+		throw new UserError('The payload of an MCP event must be a JSON object.');
+	}
+	if (Buffer.byteLength(JSON.stringify(data)) > MAX_PAYLOAD_BYTES) {
+		throw new UserError('The payload of an MCP event cannot exceed 64 KiB.');
+	}
+	return data;
+}
+
+const isServerId = (id: string) => mcpServerSchema.shape.id.safeParse(id).success;
+
+/** The Send MCP Event node can only use published events in the workflow project. */
+@Service()
+export class McpServerEventsProvider implements McpEventsProvider {
+	constructor(
+		private readonly gate: CustomMcpServersGate,
+		private readonly servers: McpServerRepository,
+		private readonly events: McpServerEventRepository,
+		private readonly workflowProjects: WorkflowProjectService,
+		private readonly locks: DbLockService,
+	) {}
+
+	private async projectOf(workflow: Workflow, projectId?: string): Promise<string> {
+		if (projectId) return projectId;
+		return (await this.workflowProjects.getWorkflowProjectCached(workflow.id)).id;
+	}
+
+	async listServers(workflow: Workflow, projectId?: string): Promise<McpEventServerOption[]> {
+		if (!(await this.gate.isEnabled())) return [];
+		const project = await this.projectOf(workflow, projectId);
+		const published = await this.servers.listInProjects([project], 'published');
+		return published.flatMap((server) =>
+			server.events?.length ? [{ id: server.id, name: server.name }] : [],
+		);
+	}
+
+	async listEventTypes(
+		workflow: Workflow,
+		serverId: string,
+		projectId?: string,
+	): Promise<McpEventTypeOption[]> {
+		if (!(await this.gate.isEnabled()) || !isServerId(serverId)) return [];
+		const project = await this.projectOf(workflow, projectId);
+		const server = await this.servers.findPublishedInProject(project, serverId);
+		return server?.events?.map(({ name, description }) => ({ name, description })) ?? [];
+	}
+
+	async send(
+		workflow: Workflow,
+		input: McpEventSendInput,
+		context: { projectId?: string; executionId?: string },
+	): Promise<McpEventSendResult> {
+		if (!(await this.gate.isEnabled())) {
+			throw new UserError('Custom MCP servers are turned off on this n8n instance.');
+		}
+		const { serverId, eventName } = input;
+		if (!isServerId(serverId)) throw new UserError('Choose a valid MCP server ID.');
+		const data = parsePayload(input.data);
+		const projectId = await this.projectOf(workflow, context.projectId);
+		// Use the random end of the server UUID for a positive int32 lock key. Concurrent
+		// sends wait for commit in cursor order, without taking the draft editor's lock.
+		const subKey = Number.parseInt(serverId.slice(-7), 16);
+		return await this.locks.withLockContext(
+			DbLock.MCP_SERVER_EVENT,
+			async (ctx) => {
+				const server = await this.servers.findPublishedInProject(projectId, serverId, ctx);
+				if (!server) {
+					throw new UserError(
+						'No published MCP server with this ID exists in the workflow project.',
+					);
+				}
+				const event = server.events?.find(({ name }) => name === eventName);
+				if (!event) {
+					throw new UserError(
+						'The MCP server does not publish this event. Choose a published event.',
+					);
+				}
+				const id = await this.events.append(
+					{
+						serverId: server.id,
+						eventTypeId: event.id,
+						name: event.name,
+						data,
+						workflowId: workflow.id && workflow.id !== '__EMPTY__' ? workflow.id : null,
+						executionId: context.executionId ?? null,
+					},
+					ctx,
+				);
+				return { eventId: String(id), eventName: event.name, serverId: server.id };
+			},
+			{ subKey },
+		);
+	}
+}

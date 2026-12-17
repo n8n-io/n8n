@@ -1,0 +1,13 @@
+{
+	"node": "n8n-nodes-base.sendMcpEvent",
+	"nodeVersion": "1.0",
+	"codexVersion": "1.0",
+	"categories": ["AI", "Core Nodes"],
+	"resources": {
+		"primaryDocumentation": []
+	},
+	"alias": ["mcp", "event", "notify", "push", "subscribe", "ai client"],
+	"subcategories": {
+		"AI": ["Miscellaneous", "Root Nodes"]
+	}
+}

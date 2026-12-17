@@ -2,6 +2,7 @@
 import type {
 	McpServerAgentToolCandidate,
 	McpServerDetailResponse,
+	McpServerEventDefinition,
 	McpServerResponse,
 	McpServerToolCandidate,
 	McpServerToolDetailResponse,
@@ -41,6 +42,7 @@ import McpAgentAddModal from './McpAgentAddModal.vue';
 import McpNodeToolModal from './McpNodeToolModal.vue';
 import McpServerCapabilitySubSection from './McpServerCapabilitySubSection.vue';
 import McpServerDescriptionPanel from './McpServerDescriptionPanel.vue';
+import McpServerEventDialog from './McpServerEventDialog.vue';
 import McpServerFilesSection from './McpServerFilesSection.vue';
 import McpServerPanel from './McpServerPanel.vue';
 import McpServerSkillDialog from './McpServerSkillDialog.vue';
@@ -95,6 +97,7 @@ const server = ref<McpServerDetailResponse | null>(null);
 const loading = ref(true);
 const descriptionRevision = ref(0);
 const savingDescription = ref(false);
+const eventDialog = ref<{ event?: McpServerEventDefinition } | null>(null);
 const pickerOpen = ref(false);
 const candidates = ref<McpServerToolCandidate[]>([]);
 const candidatesLoading = ref(false);
@@ -465,6 +468,8 @@ async function refreshUnpublishedChanges() {
 	try {
 		const next = await getMcpServer(rootStore.restApiContext, props.projectId, props.serverId);
 		if (!isLatest() || !server.value) return;
+		server.value.draftVersionId = next.draftVersionId;
+		server.value.events = next.events;
 		const changes = new Map(next.tools.map((tool) => [tool.id, tool.unpublishedChange]));
 		server.value.tools = server.value.tools.map((tool) => {
 			const change = changes.get(tool.id);
@@ -554,6 +559,14 @@ watch(
 	async () => await reload(),
 );
 
+function applyServerUpdate(updated: McpServerResponse) {
+	if (!server.value || server.value.id !== updated.id) return;
+	latestChangesFetch.invalidate();
+	const { tools, toolDraftsAvailable } = server.value;
+	server.value = { ...updated, tools, toolDraftsAvailable };
+	emit('server-updated', updated);
+}
+
 async function onDescription(description: string) {
 	const current = server.value;
 	if (!current) return;
@@ -569,14 +582,7 @@ async function onDescription(description: string) {
 		// Keep the newest successful response even when a newer save is in flight and later fails.
 		if (seq <= appliedDescriptionSeq) return;
 		appliedDescriptionSeq = seq;
-		if (server.value && updated.id === server.value.id) {
-			server.value = {
-				...server.value,
-				description: updated.description,
-				updatedAt: updated.updatedAt,
-			};
-		}
-		emit('server-updated', updated);
+		applyServerUpdate(updated);
 	} catch (error) {
 		if (seq !== descriptionSaveSeq) return;
 		descriptionRevision.value++;
@@ -803,7 +809,7 @@ onBeforeUnmount(() => {
 		<N8nLoading v-if="loading" :rows="3" />
 		<template v-else-if="server">
 			<McpServerPanel
-				v-if="server.tools.length === 0 && canBuildWithAssistant"
+				v-if="server.tools.length === 0 && !server.events?.length && canBuildWithAssistant"
 				:header="i18n.baseText('mcpServers.assistant.build.title')"
 				:description="i18n.baseText('mcpServers.assistant.build.description')"
 				data-test-id="mcp-server-build-with-assistant"
@@ -932,6 +938,27 @@ onBeforeUnmount(() => {
 					/>
 				</McpServerCapabilitySubSection>
 
+				<McpServerCapabilitySubSection
+					:title="i18n.baseText('mcpServers.events.title')"
+					:description="i18n.baseText('mcpServers.events.hint')"
+					:item-count="server.events?.length ?? 0"
+					:add-label="i18n.baseText('mcpServers.events.add')"
+					:hide-add="!canUpdate"
+					:empty-text="i18n.baseText('mcpServers.events.empty')"
+					data-test-id="mcp-server-row-events"
+					@add="eventDialog = {}"
+				>
+					<N8nButton
+						v-for="event in server.events"
+						:key="event.id"
+						variant="outline"
+						icon="bell"
+						:label="event.name"
+						:class="$style.eventChip"
+						@click="eventDialog = { event }"
+					/>
+				</McpServerCapabilitySubSection>
+
 				<McpServerFilesSection
 					v-if="filesEnabled"
 					:project-id="projectId"
@@ -939,6 +966,16 @@ onBeforeUnmount(() => {
 					:can-update="canUpdate"
 				/>
 			</McpServerPanel>
+
+			<!-- A click can save the description on blur. Wait for the new draft version. -->
+			<McpServerEventDialog
+				v-if="eventDialog && !savingDescription"
+				:server="server"
+				:event="eventDialog.event"
+				:can-update="canUpdate"
+				@close="eventDialog = null"
+				@saved="applyServerUpdate"
+			/>
 
 			<McpServerSkillDialog
 				:skill="selectedSkill"
@@ -1043,6 +1080,11 @@ onBeforeUnmount(() => {
 	gap: var(--spacing--lg);
 	width: 100%;
 	padding-bottom: var(--spacing--2xl);
+}
+
+.eventChip {
+	max-width: 100%;
+	border-radius: var(--radius--full);
 }
 
 .toastToolName {

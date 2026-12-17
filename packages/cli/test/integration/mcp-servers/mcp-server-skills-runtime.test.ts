@@ -1,7 +1,7 @@
 import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/streamableHttp.js';
 import { CUSTOM_MCP_SERVERS_FLAG, CUSTOM_MCP_SERVERS_FLAG_VARIANT } from '@n8n/api-types';
-import { Logger } from '@n8n/backend-common';
+import { Logger, ModuleRegistry } from '@n8n/backend-common';
 import {
 	clearMcpServerTables,
 	createMcpServer,
@@ -20,6 +20,7 @@ import type { Project, User } from '@n8n/db';
 import { Container } from '@n8n/di';
 import { LocalAuthorizationServer } from '@n8n/inbound-auth';
 import { DataSource } from '@n8n/typeorm';
+import type { McpEventsProvider, Workflow } from 'n8n-workflow';
 import type { AddressInfo } from 'node:net';
 import { v7 as uuidv7 } from 'uuid';
 import { mock } from 'vitest-mock-extended';
@@ -149,6 +150,7 @@ async function modernRequest(
 			content?: unknown;
 			capabilities?: Record<string, unknown>;
 			skills?: Array<{ uri: string }>;
+			cursor?: string;
 		};
 		error?: { code: number };
 	};
@@ -224,6 +226,105 @@ beforeEach(async () => {
 
 afterEach(() => {
 	vi.restoreAllMocks();
+});
+
+describe('Events of a custom MCP server', () => {
+	const name = 'incident.opened';
+	const extension = { extensions: { 'io.modelcontextprotocol/events': {} } };
+	const poll = async (params: Record<string, unknown>) =>
+		await modernRequest(member, 'events/poll', { name, ...params }, extension);
+
+	async function publishEvent() {
+		const admin = await createMember();
+		await linkUserToProject(admin, project, 'project:admin');
+		const agent = testServer.authAgentFor(admin);
+		const path = `/projects/${project.id}/mcp-servers/${serverId}`;
+		const current = await agent.get(path).expect(200);
+		const draft = await agent
+			.patch(path)
+			.send({
+				draftVersionId: current.body.data.draftVersionId,
+				events: [{ name, description: 'An incident opened', filters: ['severity'] }],
+			})
+			.expect(200);
+		await agent
+			.post(`${path}/publish`)
+			.send({
+				draftVersionId: draft.body.data.draftVersionId,
+				versionName: 'Add incidents',
+			})
+			.expect(200);
+	}
+
+	it('starts at the current position and resumes after matching and skipped rows', async () => {
+		await publishEvent();
+		const provider = Container.get(ModuleRegistry).context.get('mcp-servers')
+			?.mcpEventsProvider as McpEventsProvider;
+		const send = async (severity: string) =>
+			await provider.send(
+				mock<Workflow>({ id: 'wf' }),
+				{ serverId, eventName: name, data: { severity } },
+				{ projectId: project.id },
+			);
+		const args = { arguments: { severity: 'critical' }, maxEvents: 1 };
+		await send('critical');
+		const start = await poll({ ...args, cursor: null });
+		expect(start.result).toMatchObject({
+			events: [],
+			cursor: expect.any(String),
+			nextPollMs: 30000,
+			truncated: false,
+		});
+		await send('warning');
+		const first = await send('critical');
+		const second = await send('critical');
+		const page = await poll({ ...args, cursor: start.result?.cursor });
+		expect(page.result).toMatchObject({
+			events: [{ name, eventId: first.eventId, data: { severity: 'critical' } }],
+			hasMore: true,
+		});
+		const next = await poll({ ...args, cursor: page.result?.cursor });
+		expect(next.result).toMatchObject({ events: [{ eventId: second.eventId }], hasMore: false });
+		const idle = await poll({ ...args, cursor: next.result?.cursor });
+		expect(idle.result).toMatchObject({
+			events: [],
+			cursor: next.result?.cursor,
+			truncated: false,
+		});
+	});
+
+	it('rejects an unknown filter, definition, or cursor rather than widening a subscription', async () => {
+		await publishEvent();
+		expect((await poll({ arguments: { typo: 'critical' } })).error?.code).toBe(-32602);
+		expect((await poll({ name: 'unknown' })).error?.code).toBe(-32023);
+		expect((await poll({ cursor: `${uuidv7()}:0` })).error?.code).toBe(-32602);
+	});
+
+	it('advertises only polling alongside the skills extension', async () => {
+		await publishEvent();
+		const skill = await createSkill({ projectId: project.id });
+		await addSkillRow(skill.id, 0);
+		const discovered = await modernRequest(member, 'server/discover', {}, extension);
+		expect(discovered.result?.capabilities).toMatchObject({
+			extensions: { ...extension.extensions, [SKILLS_EXTENSION_ID]: {} },
+		});
+		const listed = await modernRequest(member, 'events/list', {}, extension);
+		expect(listed.result).toMatchObject({
+			events: [
+				{
+					name,
+					description: 'An incident opened',
+					delivery: ['poll'],
+					inputSchema: {
+						type: 'object',
+						properties: { severity: { type: 'string' } },
+						additionalProperties: false,
+					},
+					payloadSchema: { type: 'object' },
+				},
+			],
+		});
+	});
 });
 
 describe('Skills of a custom MCP server with a real MCP client', () => {

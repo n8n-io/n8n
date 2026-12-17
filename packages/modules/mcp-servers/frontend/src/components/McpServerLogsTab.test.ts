@@ -11,6 +11,7 @@ import McpServerLogsTab from './McpServerLogsTab.vue';
 
 const api = vi.hoisted(() => ({
 	listMcpServerToolCalls: vi.fn(),
+	listMcpServerEventOccurrences: vi.fn(),
 }));
 vi.mock('../mcp-servers.api', () => api);
 
@@ -138,6 +139,30 @@ describe('McpServerLogsTab', () => {
 		expect(secondRow.getByText('Cursor')).toBeInTheDocument();
 		expect(secondRow.getByText('Error')).toBeInTheDocument();
 		expect(secondRow.queryByTestId('mcp-server-log-view-execution')).not.toBeInTheDocument();
+	});
+
+	it('shows event publications on demand, links only known executions, and refreshes manually', async () => {
+		api.listMcpServerToolCalls.mockResolvedValue(makeResponse([makeCall()]));
+		const event = { eventId: 'e1', name: 'order.created', createdAt: '2026-11-24T10:00:00.000Z' };
+		api.listMcpServerEventOccurrences.mockResolvedValueOnce([
+			{ ...event, workflowId: 'wf-2', executionId: '42' },
+			{ ...event, eventId: 'e2', workflowId: null, executionId: null },
+		]);
+		renderComponent({ props: { server } });
+		await screen.findByText('get_pipeline');
+		expect(api.listMcpServerEventOccurrences).not.toHaveBeenCalled();
+		await userEvent.click(screen.getByText('Events'));
+		expect(await screen.findAllByText('order.created')).toHaveLength(2);
+		expect(screen.queryByText('get_pipeline')).not.toBeInTheDocument();
+		expect(screen.getByRole('link', { name: 'View execution' })).toHaveAttribute(
+			'href',
+			'/workflow/wf-2/executions/42',
+		);
+		api.listMcpServerEventOccurrences.mockResolvedValueOnce([]);
+		await userEvent.click(screen.getByRole('button', { name: 'Refresh' }));
+		expect(await screen.findByText('No events yet')).toBeInTheDocument();
+		await userEvent.click(screen.getByText('Tool calls'));
+		expect(await screen.findByText('get_pipeline')).toBeInTheDocument();
 	});
 
 	it('shows the empty state when no tool calls exist', async () => {

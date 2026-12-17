@@ -4,7 +4,6 @@ import { TransactionRunner, type OperationContext } from '@n8n/db';
 import { Service } from '@n8n/di';
 import { BadRequestError } from '@n8n/errors';
 
-import type { McpServerVersion } from '../database/entities/mcp-server-version.entity';
 import type { McpServerVersionLabel } from '../database/repositories/mcp-server-version.repository';
 import {
 	McpServerRepository,
@@ -34,7 +33,7 @@ export type McpServerDraftSave = {
 	/** Restore the fields and tools of this version instead of copying the current draft. */
 	restoreVersionId?: string;
 	/** Changes of the server fields. Fields that are left out keep the value of the old draft. */
-	changes?: Partial<Pick<McpServerVersion, 'name' | 'slug' | 'description'>>;
+	changes?: Partial<Pick<McpServerRecord, 'name' | 'slug' | 'description' | 'events'>>;
 };
 
 export type McpServerDraftSaveResult<T> = {
@@ -155,6 +154,7 @@ export class McpServerDraftsService {
 					name: changes.name ?? source.name,
 					slug,
 					description: changes.description ?? source.description,
+					events: changes.events ?? source.events,
 					createdById: userId,
 				},
 				ctx,

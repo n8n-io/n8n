@@ -167,9 +167,9 @@ describe('McpServerConnectionsTab', () => {
 
 		const share = screen.getByTestId('mcp-server-connections-share');
 		expect(share).toHaveAttribute('aria-disabled', 'true');
-		expect(share).toHaveAccessibleDescription('Add a tool first');
+		expect(share).toHaveAccessibleDescription('Add a tool or event first');
 		expect(screen.getByTestId('mcp-server-connections-share-reason')).toHaveTextContent(
-			'Add a tool first',
+			'Add a tool or event first',
 		);
 		share.focus();
 		expect(share).toHaveFocus();
@@ -182,7 +182,7 @@ describe('McpServerConnectionsTab', () => {
 
 		const connect = screen.getByTestId('mcp-server-connections-connect');
 		expect(connect).toHaveAttribute('aria-disabled', 'true');
-		expect(connect).toHaveAccessibleDescription('Add a tool first');
+		expect(connect).toHaveAccessibleDescription('Add a tool or event first');
 		await userEvent.click(connect);
 		expect(emitted('connect')).toBeUndefined();
 	});

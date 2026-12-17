@@ -7,6 +7,7 @@
 | createdAt | timestamp(3) with time zone | CURRENT_TIMESTAMP(3) | false |  |  |  |
 | createdById | uuid |  | true |  | [public.user](public.user.md) | Who saved the version. NULL after the user is deleted |
 | description | text | ''::text | false |  |  | Clients get it as the MCP instructions |
+| events | text |  | true |  |  |  |
 | id | uuid |  | false | [public.mcp_server_publish_event](public.mcp_server_publish_event.md) [public.mcp_server_tool](public.mcp_server_tool.md) [public.mcp_server_tool_call](public.mcp_server_tool_call.md) |  | UUIDv7, made by the application. Clients send it back to detect a stale save |
 | labelDescription | text |  | true |  |  | Description from the publish dialog or from "Name version". NULL without one |
 | labelName | varchar(128) |  | true |  |  | Name from the publish dialog or from "Name version". NULL without a name |
@@ -53,6 +54,7 @@ erDiagram
   timestamp_3__with_time_zone createdAt
   uuid createdById FK
   text description
+  text events
   uuid id
   text labelDescription
   varchar_128_ labelName

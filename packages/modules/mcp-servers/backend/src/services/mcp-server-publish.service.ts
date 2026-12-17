@@ -50,7 +50,7 @@ export class McpServerPublishService {
 			name: { published: published?.name ?? null, draft: draft.name },
 			slug: { published: published?.slug ?? null, draft: draft.slug },
 			description: { published: published?.description ?? null, draft: draft.description },
-			capabilities: diffCapabilities(draftTools, publishedTools),
+			capabilities: diffCapabilities(draftTools, publishedTools, draft.events, published?.events),
 			blockers,
 		};
 	}
@@ -129,16 +129,16 @@ export class McpServerPublishService {
 			serverId,
 			projectId,
 			versionNumber,
-			capabilityCount: await this.capabilityCount(server.versionId),
+			capabilityCount: await this.capabilityCount(server),
 			changedCapabilityCount: changeset.capabilities.length,
 			firstPublish: previous === null,
 		});
 		return server;
 	}
 
-	private async capabilityCount(versionId: string): Promise<number> {
+	private async capabilityCount({ versionId, events }: McpServerRecord): Promise<number> {
 		const counts = await this.tools.countByVersions([versionId]);
-		return counts.get(versionId) ?? 0;
+		return (counts.get(versionId) ?? 0) + (events?.length ?? 0);
 	}
 
 	private async find(projectId: string, serverId: string): Promise<McpServerRecord> {

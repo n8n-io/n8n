@@ -10,6 +10,7 @@ import type {
 	McpServerChangeset,
 	McpServerConnectionsResponse,
 	McpServerDetailResponse,
+	McpServerEventLogEntry,
 	McpServerListItem,
 	McpServerPublishEventResponse,
 	McpServerResponse,
@@ -528,6 +529,18 @@ export async function listMcpServerToolCalls(
 		'GET',
 		`${serverPath(projectId, serverId)}/tool-calls`,
 		query,
+	);
+}
+
+export async function listMcpServerEventOccurrences(
+	context: IRestApiContext,
+	projectId: string,
+	serverId: string,
+): Promise<McpServerEventLogEntry[]> {
+	return await makeRestApiRequest(
+		context,
+		'GET',
+		`${serverPath(projectId, serverId)}/event-occurrences`,
 	);
 }
 

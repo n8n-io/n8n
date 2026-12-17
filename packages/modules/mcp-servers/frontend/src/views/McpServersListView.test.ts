@@ -155,7 +155,7 @@ describe('McpServersListView', () => {
 		expect(cards[1]).toHaveTextContent('No description');
 		expect(within(cards[1]).queryByTestId('mcp-server-card-items-pill')).not.toBeInTheDocument();
 		expect(within(cards[1]).getByTestId('mcp-server-card-empty')).toHaveTextContent(
-			'Nothing added yet',
+			'No tools or files',
 		);
 		expect(within(cards[1]).getByTestId('mcp-server-card-connections')).toHaveTextContent(
 			'Not shared',

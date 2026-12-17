@@ -2,6 +2,7 @@ import {
 	CUSTOM_MCP_SERVERS_FLAG,
 	CUSTOM_MCP_SERVERS_FLAG_VARIANT,
 	type McpServerChangeset,
+	type McpServerEventDefinition,
 } from '@n8n/api-types';
 import {
 	clearMcpServerTables,
@@ -241,6 +242,96 @@ describe('Publish of a custom MCP server', () => {
 		expect(blocked.body.meta.blockers).toEqual([blocker]);
 		expect((await changeset(created.id)).blockers).toEqual([blocker]);
 		expect((await getServer(created.id)).publishState.status).toBe('unpublished');
+	});
+});
+
+describe('Event definitions of a custom MCP server', () => {
+	const event = { name: 'order.created', description: 'A new order', filters: ['region'] };
+
+	async function createServerWithEvent() {
+		const created = await createServer();
+		const path = `${serversPath()}/${created.id}`;
+		const saved = await ownerAgent
+			.patch(path)
+			.send({ draftVersionId: created.draftVersionId, events: [event] })
+			.expect(200);
+		const { draftVersionId, events } = saved.body.data as ServerBody & {
+			events: McpServerEventDefinition[];
+		};
+		return { created, path, draftVersionId, events };
+	}
+
+	it('publishes an event without tools and shares only the published definition', async () => {
+		const { created, path, draftVersionId, events } = await createServerWithEvent();
+		expect(events).toEqual([{ ...event, id: expect.any(String) }]);
+		const key = events[0].id;
+		expect((await changeset(created.id)).capabilities).toEqual([
+			{ key, kind: 'event', name: 'order.created', previousName: null, change: 'added' },
+		]);
+		expect((await publish(created.id, draftVersionId)).statusCode).toBe(200);
+
+		const renamed = { ...event, id: key, name: 'order.placed' };
+		await ownerAgent
+			.patch(path)
+			.send({ draftVersionId, events: [renamed] })
+			.expect(200);
+		expect((await changeset(created.id)).capabilities).toEqual([
+			{
+				key,
+				kind: 'event',
+				name: 'order.placed',
+				previousName: 'order.created',
+				change: 'changed',
+			},
+		]);
+		expect(await getServer(created.id)).toMatchObject({ events: [renamed], tools: [] });
+		const sharePath = `/mcp-servers/share/${created.slug}`;
+		const share = await ownerAgent.get(sharePath).expect(200);
+		expect(share.body.data.events).toEqual(events);
+		const publicShare = await testServer.authlessAgent.get(`${sharePath}/public`).expect(200);
+		expect(publicShare.body.data).not.toHaveProperty('events');
+	});
+
+	it('saves filter changes once and refuses a stale replacement', async () => {
+		const { created, path, draftVersionId, events } = await createServerWithEvent();
+		expect((await publish(created.id, draftVersionId)).statusCode).toBe(200);
+		const same = await ownerAgent.patch(path).send({ draftVersionId, events }).expect(200);
+		expect(same.body.data.draftVersionId).toBe(draftVersionId);
+		await ownerAgent
+			.patch(path)
+			.send({ draftVersionId, events: [{ ...events[0], filters: ['team'] }] })
+			.expect(200);
+		await ownerAgent.patch(path).send({ draftVersionId, events }).expect(409);
+		expect((await changeset(created.id)).capabilities).toMatchObject([
+			{ key: events[0].id, kind: 'event', change: 'changed' },
+		]);
+	});
+
+	it('keeps events on unrelated edits and restores their IDs after removal', async () => {
+		const { created, path, draftVersionId, events } = await createServerWithEvent();
+		expect((await publish(created.id, draftVersionId)).statusCode).toBe(200);
+		const edited = await ownerAgent.patch(path).send({ name: 'Orders' }).expect(200);
+		expect(edited.body.data.events).toEqual(events);
+		expect((await changeset(created.id)).capabilities).toEqual([]);
+
+		const cleared = await ownerAgent
+			.patch(path)
+			.send({ draftVersionId: edited.body.data.draftVersionId, events: [] })
+			.expect(200);
+		expect(cleared.body.data).not.toHaveProperty('events');
+		expect((await changeset(created.id)).capabilities).toMatchObject([
+			{ key: events[0].id, kind: 'event', change: 'removed' },
+		]);
+		const current = { draftVersionId: cleared.body.data.draftVersionId };
+		await ownerAgent
+			.patch(path)
+			.send({ ...current, events })
+			.expect(400);
+		const restored = await ownerAgent
+			.post(`${path}/versions/${draftVersionId}/restore`)
+			.send(current)
+			.expect(200);
+		expect(restored.body.data.events).toEqual(events);
 	});
 });
 

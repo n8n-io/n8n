@@ -134,11 +134,12 @@ Auto-generated from the SQLite migrations in @n8n/db. Do not edit by hand.
 | [mcp_server](mcp_server.md) | 12 |  | table |
 | [mcp_server_block](mcp_server_block.md) | 4 |  | table |
 | [mcp_server_connection](mcp_server_connection.md) | 7 |  | table |
+| [mcp_server_event](mcp_server_event.md) | 8 |  | table |
 | [mcp_server_publish_event](mcp_server_publish_event.md) | 7 |  | table |
 | [mcp_server_reserved_slug](mcp_server_reserved_slug.md) | 3 |  | table |
 | [mcp_server_tool](mcp_server_tool.md) | 13 |  | table |
 | [mcp_server_tool_call](mcp_server_tool_call.md) | 16 |  | table |
-| [mcp_server_version](mcp_server_version.md) | 10 |  | table |
+| [mcp_server_version](mcp_server_version.md) | 11 |  | table |
 | [migration_finding](migration_finding.md) | 10 |  | table |
 | [migration_finding_sync](migration_finding_sync.md) | 3 |  | table |
 | [migration_workflow_owner](migration_workflow_owner.md) | 7 |  | table |
@@ -428,6 +429,7 @@ erDiagram
 "mcp_server_connection" |o--|| "mcp_server" : "FOREIGN KEY (serverId) REFERENCES mcp_server (id) ON UPDATE NO ACTION ON DELETE CASCADE MATCH NONE"
 "mcp_server_connection" |o--|| "user" : "FOREIGN KEY (userId) REFERENCES user (id) ON UPDATE NO ACTION ON DELETE CASCADE MATCH NONE"
 "mcp_server_connection" |o--|| "oauth_clients" : "FOREIGN KEY (oauthClientId) REFERENCES oauth_clients (id) ON UPDATE NO ACTION ON DELETE CASCADE MATCH NONE"
+"mcp_server_event" }o--|| "mcp_server" : "FOREIGN KEY (serverId) REFERENCES mcp_server (id) ON UPDATE NO ACTION ON DELETE CASCADE MATCH NONE"
 "mcp_server_publish_event" }o--o| "user" : "FOREIGN KEY (userId) REFERENCES user (id) ON UPDATE NO ACTION ON DELETE SET NULL MATCH NONE"
 "mcp_server_publish_event" }o--|| "mcp_server_version" : "FOREIGN KEY (versionId) REFERENCES mcp_server_version (id) ON UPDATE NO ACTION ON DELETE CASCADE MATCH NONE"
 "mcp_server_publish_event" }o--|| "mcp_server" : "FOREIGN KEY (serverId) REFERENCES mcp_server (id) ON UPDATE NO ACTION ON DELETE CASCADE MATCH NONE"
@@ -1928,6 +1930,16 @@ erDiagram
   varchar_16_ target PK
   varchar userId PK
 }
+"mcp_server_event" {
+  DATETIME_3_ createdAt
+  TEXT data
+  VARCHAR eventTypeId
+  VARCHAR_36_ executionId
+  INTEGER id
+  VARCHAR_64_ name
+  VARCHAR serverId FK
+  VARCHAR_36_ workflowId
+}
 "mcp_server_publish_event" {
   datetime_3_ createdAt
   TEXT dependencies
@@ -1979,6 +1991,7 @@ erDiagram
   datetime_3_ createdAt
   varchar createdById FK
   TEXT description
+  TEXT events
   varchar id PK
   TEXT labelDescription
   varchar_128_ labelName

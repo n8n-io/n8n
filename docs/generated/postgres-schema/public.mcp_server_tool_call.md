@@ -153,6 +153,7 @@ erDiagram
   timestamp_3__with_time_zone createdAt
   uuid createdById FK
   text description
+  text events
   uuid id
   text labelDescription
   varchar_128_ labelName

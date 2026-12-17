@@ -188,7 +188,11 @@ function onPublicClick(payload: {
 					/>
 				</section>
 
-				<section v-if="share.canConnect" :class="$style.section" data-test-id="mcp-share-tools">
+				<section
+					v-if="share.canConnect && (share.tools.length || !share.events?.length)"
+					:class="$style.section"
+					data-test-id="mcp-share-tools"
+				>
 					<N8nText tag="h2" step="md" bold>
 						{{ i18n.baseText('mcpServers.share.tools.title') }}
 					</N8nText>
@@ -198,6 +202,25 @@ function onPublicClick(payload: {
 					<div v-for="tool in share.tools" :key="tool.toolName" :class="$style.tool">
 						<N8nText size="small" :class="$style.toolName">{{ tool.toolName }}</N8nText>
 						<N8nText size="small" color="text-light">{{ tool.description }}</N8nText>
+					</div>
+				</section>
+
+				<section v-if="share.canConnect && share.events?.length" :class="$style.section">
+					<N8nText tag="h2" step="md" bold>{{ i18n.baseText('mcpServers.events.title') }}</N8nText>
+					<div v-for="event in share.events" :key="event.id" :class="$style.tool">
+						<N8nText size="small" :class="$style.toolName">{{ event.name }}</N8nText>
+						<div>
+							<N8nText v-if="event.description" tag="p" size="small" color="text-light">
+								{{ event.description }}
+							</N8nText>
+							<N8nText v-if="event.filters.length" size="small" color="text-light">
+								{{
+									i18n.baseText('mcpServers.share.events.filters', {
+										interpolate: { fields: event.filters.join(', ') },
+									})
+								}}
+							</N8nText>
+						</div>
 					</div>
 				</section>
 			</div>
