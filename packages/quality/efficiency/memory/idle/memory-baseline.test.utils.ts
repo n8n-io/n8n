@@ -7,9 +7,7 @@ export function runMemoryBaseline({ name, owner }: { name: string; owner: string
 		`Module Memory Impact · ${name}`,
 		{ annotation: [{ type: 'owner', description: owner }] },
 		() => {
-			test(`Idle baseline · ${name}`, async ({ n8nContainer, dbSetup }, testInfo) => {
-				// Keep the seeded instance state used by the original baseline.
-				void dbSetup;
+			test(`Idle baseline · ${name}`, async ({ n8nContainer }, testInfo) => {
 				const obs = n8nContainer.services.observability;
 				const result = await getStableHeap(n8nContainer.baseUrl, obs.metrics);
 

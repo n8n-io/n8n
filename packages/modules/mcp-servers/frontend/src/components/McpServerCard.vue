@@ -1,6 +1,12 @@
 <script setup lang="ts">
 import type { McpServerListItem } from '@n8n/api-types';
-import { N8nActionDropdown, N8nCard, N8nText, type ActionDropdownItem } from '@n8n/design-system';
+import {
+	N8nActionDropdown,
+	N8nBadge,
+	N8nCard,
+	N8nText,
+	type ActionDropdownItem,
+} from '@n8n/design-system';
 import { useI18n } from '@n8n/i18n';
 import { computed } from 'vue';
 import { RouterLink, type RouteLocationRaw } from 'vue-router';
@@ -49,6 +55,18 @@ const filesLabel = computed(() =>
 	}),
 );
 
+/** A server that was never published has no badge. */
+const publishBadge = computed(() => {
+	const { status, hasPendingChanges } = props.server.publishState;
+	if (status !== 'published') return null;
+	return hasPendingChanges
+		? {
+				variant: 'warning' as const,
+				label: i18n.baseText('mcpServers.publish.badge.pendingChanges'),
+			}
+		: { variant: 'success' as const, label: i18n.baseText('mcpServers.publish.badge.published') };
+});
+
 function onAction(action: CardAction) {
 	if (action === 'open') emit('open');
 	if (action === 'copy-share-link') emit('copyShareLink');
@@ -60,9 +78,20 @@ function onAction(action: CardAction) {
 	<RouterLink :to="to" :class="$style.link" data-test-id="mcp-server-card-link">
 		<N8nCard :class="$style.card" data-test-id="mcp-server-card">
 			<template #header>
-				<N8nText tag="h2" bold :class="$style.name" data-test-id="mcp-server-card-name">
-					{{ server.name }}
-				</N8nText>
+				<div :class="$style.heading">
+					<N8nText tag="h2" bold :class="$style.name" data-test-id="mcp-server-card-name">
+						{{ server.name }}
+					</N8nText>
+					<N8nBadge
+						v-if="publishBadge"
+						:variant="publishBadge.variant"
+						size="xsmall"
+						:class="$style.badge"
+						data-test-id="mcp-server-card-publish-badge"
+					>
+						{{ publishBadge.label }}
+					</N8nBadge>
+				</div>
 				<div :class="$style.actions" data-test-id="mcp-server-card-actions" @click.stop.prevent>
 					<N8nActionDropdown
 						:items="actions"
@@ -131,6 +160,17 @@ function onAction(action: CardAction) {
 	align-items: stretch;
 	gap: var(--spacing--xs);
 	height: 100%;
+}
+
+.heading {
+	display: flex;
+	align-items: center;
+	gap: var(--spacing--2xs);
+	min-width: 0;
+}
+
+.badge {
+	flex-shrink: 0;
 }
 
 .name {

@@ -84,6 +84,16 @@ export interface McpServerEventMap {
 	'mcp-server-created': McpServerActor & { serverId: string; projectId: string };
 	'mcp-server-updated': McpServerActor & { serverId: string; fields: McpServerUpdatedField[] };
 	'mcp-server-url-changed': McpServerActor & { serverId: string; connectionCount: number };
+	'mcp-server-published': McpServerActor & {
+		serverId: string;
+		projectId: string;
+		versionNumber: number;
+		/** The number of capabilities of the published version. */
+		capabilityCount: number;
+		/** The number of capabilities that the publish added, changed, or removed. */
+		changedCapabilityCount: number;
+		firstPublish: boolean;
+	};
 	'mcp-server-deleted': McpServerActor & {
 		serverId: string;
 		projectId: string;

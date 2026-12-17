@@ -310,14 +310,42 @@ export const MCP_SERVER_CONSENT_TYPE = 'mcp-server';
 export const mcpServerConnectRefusalSchema = z.enum(['not_member', 'no_connect_scope', 'blocked']);
 export type McpServerConnectRefusal = z.infer<typeof mcpServerConnectRefusalSchema>;
 
+/**
+ * The id of a server version. A write sends the draft version id that the client last saw, and
+ * n8n refuses the write with 409 when the draft moved since.
+ */
+export const mcpServerDraftVersionIdSchema = z.guid();
+
+export const MCP_SERVER_VERSION_NAME_MAX_LENGTH = 128;
+export const MCP_SERVER_VERSION_DESCRIPTION_MAX_LENGTH = 2000;
+
+/**
+ * The publish state of a server. `published`: the server URL serves a version. `hasPendingChanges`:
+ * the draft differs from the published version. A new version of a workflow or an agent of a tool
+ * does not set it, because a tool follows the current version of its workflow or agent.
+ */
+export const mcpServerPublishStateSchema = z.object({
+	status: z.enum(['unpublished', 'published']),
+	hasPendingChanges: z.boolean(),
+	publishedVersionNumber: z.number().int().positive().nullable(),
+	draftVersionId: mcpServerDraftVersionIdSchema,
+});
+export type McpServerPublishState = z.infer<typeof mcpServerPublishStateSchema>;
+
 export const mcpServerSchema = z.object({
 	id: z.guid(),
 	projectId: z.string(),
 	/** The owner project. The UI names it where it says who can connect. */
 	project: z.object({ name: z.string(), type: projectTypeSchema }),
 	name: mcpServerNameSchema,
+	/** The slug of the draft. The server URL uses it only after the next publish. */
 	slug: mcpServerSlugSchema,
+	/** The slug of the published version, which the server URL serves now. `null` when not published. */
+	publishedSlug: mcpServerSlugSchema.nullable(),
 	description: z.string(),
+	/** The version that the editor shows. Each save moves it. */
+	draftVersionId: mcpServerDraftVersionIdSchema,
+	publishState: mcpServerPublishStateSchema,
 	createdAt: isoDateTime(),
 	updatedAt: isoDateTime(),
 });
@@ -385,12 +413,64 @@ export const mcpServerToolSchema = z.object({
 	draftSource: mcpServerToolDraftSourceSchema,
 	position: z.number().int(),
 	brokenReason: mcpServerToolBrokenReasonSchema.nullable(),
+	/** How the tool differs from the published version. `null` when it does not differ. */
+	unpublishedChange: z.enum(['added', 'changed']).nullable(),
 	nodeName: z.string().optional(),
 	nodeType: z.string().optional(),
 	createdAt: isoDateTime(),
 	updatedAt: isoDateTime(),
 });
 export type McpServerToolResponse = z.infer<typeof mcpServerToolSchema>;
+
+/** A field of the server in the published version and in the draft. `published` is `null` before the first publish. */
+const mcpServerChangesetFieldSchema = z.object({
+	published: z.string().nullable(),
+	draft: z.string(),
+});
+
+/**
+ * One capability that the draft adds, removes, or changes. `key` stays the same across versions.
+ * `changed`: the name, the description, the inputs, or the target differ.
+ * `previousName` is the name in the published version, `null` for an added capability.
+ */
+export const mcpServerChangesetCapabilitySchema = z.object({
+	key: z.guid(),
+	kind: mcpServerToolKindSchema,
+	name: z.string(),
+	previousName: z.string().nullable(),
+	change: z.enum(['added', 'removed', 'changed']),
+});
+export type McpServerChangesetCapability = z.infer<typeof mcpServerChangesetCapabilitySchema>;
+
+/**
+ * A workflow or an agent of a draft tool that blocks the publish. `not_published`: it has no
+ * published version. `cannot_be_called`: another reason makes the tool broken.
+ */
+export const mcpServerPublishBlockerSchema = z.object({
+	toolKey: z.guid(),
+	toolName: z.string(),
+	kind: z.enum(['workflow', 'agent']),
+	targetId: z.string(),
+	targetName: z.string().nullable(),
+	reason: z.enum(['not_published', 'cannot_be_called']),
+	brokenReason: mcpServerToolBrokenReasonSchema,
+});
+export type McpServerPublishBlocker = z.infer<typeof mcpServerPublishBlockerSchema>;
+
+/**
+ * The difference between the draft and the published version. Unchanged capabilities are not in
+ * the list. Before the first publish, every capability of the draft is `added`.
+ */
+export const mcpServerChangesetSchema = z.object({
+	draftVersionId: mcpServerDraftVersionIdSchema,
+	publishedVersionNumber: z.number().int().positive().nullable(),
+	name: mcpServerChangesetFieldSchema,
+	slug: mcpServerChangesetFieldSchema,
+	description: mcpServerChangesetFieldSchema,
+	capabilities: z.array(mcpServerChangesetCapabilitySchema),
+	blockers: z.array(mcpServerPublishBlockerSchema),
+});
+export type McpServerChangeset = z.infer<typeof mcpServerChangesetSchema>;
 
 export const mcpServerToolFieldTypeSchema = z.enum([
 	'string',
@@ -789,6 +869,9 @@ export const MCP_SERVER_ACTION_SCOPES = {
 	read: 'mcpServer:read',
 	update: 'mcpServer:update',
 	delete: 'mcpServer:delete',
+	// The changeset is part of the server page. The publish has its own scope.
+	changeset: 'mcpServer:read',
+	publish: 'mcpServer:publish',
 	// The workflow picker and every tool change are a change of the server.
 	toolCandidates: 'mcpServer:update',
 	readTool: 'mcpServer:read',

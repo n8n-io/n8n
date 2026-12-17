@@ -12,6 +12,7 @@ const builderEvents = [
 	events.USER_BLOCKED_PERSON_FROM_CUSTOM_MCP_SERVER,
 	events.USER_RESTORED_ACCESS_TO_CUSTOM_MCP_SERVER,
 	events.USER_CHANGED_CUSTOM_MCP_SERVER_URL,
+	events.USER_PUBLISHED_CUSTOM_MCP_SERVER,
 	events.USER_DELETED_CUSTOM_MCP_SERVER,
 	events.CUSTOM_MCP_SERVER_BUILDER_ACTION_FAILED,
 ];
@@ -349,6 +350,27 @@ describe('custom MCP server events', () => {
 			getEventValidationError(events.USER_COPIED_CUSTOM_MCP_SERVER_URL, {
 				server_id: 'server-1',
 				source: 'somewhere',
+			}),
+		).not.toBeNull();
+	});
+
+	it('accepts a publish with the version number and the capability counts, and refuses version 0', () => {
+		const published = {
+			server_id: 'server-1',
+			project_id: 'project-1',
+			user_id: 'user-1',
+			version_number: 4,
+			capability_count: 6,
+			changed_capability_count: 2,
+			first_publish: false,
+			source: 'ui',
+		};
+
+		expect(getEventValidationError(events.USER_PUBLISHED_CUSTOM_MCP_SERVER, published)).toBeNull();
+		expect(
+			getEventValidationError(events.USER_PUBLISHED_CUSTOM_MCP_SERVER, {
+				...published,
+				version_number: 0,
 			}),
 		).not.toBeNull();
 	});

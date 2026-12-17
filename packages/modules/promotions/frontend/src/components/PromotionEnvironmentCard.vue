@@ -210,6 +210,7 @@ function onAction(action: 'edit' | 'connect' | 'remove') {
 			:open="dialogOpen"
 			:environment-id="environment.id"
 			:environment-name="environment.name"
+			:base-branch-name="environment.settings.baseBranchName"
 			:create-branch-on-promotion="environment.settings.createBranchOnPromotion"
 			:provider-type="environment.provider.type"
 			@update:open="dialogOpen = $event"

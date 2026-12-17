@@ -60,6 +60,7 @@ const props = withDefaults(defineProps<SlotResourcesListLayoutProps<ResourceType
 	}),
 	tabKey: 'workflows',
 	persistKeyExclusions: () => [],
+	filtersExplainedByCallout: () => [],
 });
 
 const { getResourceText } = useResourcesListI18n(props.resourceKey);
@@ -319,19 +320,18 @@ const isFilterApplied = (key: string): boolean => {
 	return props.filters[key] !== '';
 };
 
-const hasOnlyFiltersThatShowMoreResults = computed(() => {
-	const activeFilters = filterKeys.value.filter(isFilterApplied);
+const activeFilters = computed(() => filterKeys.value.filter(isFilterApplied));
 
-	const filtersThatShowMoreResults = ['showArchived'];
+const activeFiltersAreAllIn = (keys: string[]) =>
+	activeFilters.value.every((filter) => keys.includes(filter));
 
-	return activeFilters.every((filter) => {
-		return filtersThatShowMoreResults.includes(filter);
-	});
-});
+const hasOnlyFiltersThatShowMoreResults = computed(() => activeFiltersAreAllIn(['showArchived']));
 
-const hasAppliedFilters = (): boolean => {
-	return !!filterKeys.value.find(isFilterApplied);
-};
+const hasOnlyFiltersExplainedByCallout = computed(
+	() => activeFilters.value.length > 0 && activeFiltersAreAllIn(props.filtersExplainedByCallout),
+);
+
+const hasAppliedFilters = (): boolean => activeFilters.value.length > 0;
 
 const setRowsPerPage = async (numberOfRowsPerPage: number) => {
 	rowsPerPage.value = numberOfRowsPerPage;
@@ -645,7 +645,7 @@ defineExpose({
 
 					<div
 						v-if="props.uiConfig.showFiltersDropdown"
-						v-show="hasFilters"
+						v-show="hasFilters && !hasOnlyFiltersExplainedByCallout"
 						class="mt-xs"
 						data-test-id="resources-list-filters-applied-info"
 					>

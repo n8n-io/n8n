@@ -3,8 +3,10 @@ import { NotFoundError } from '@n8n/errors';
 import type { Request } from 'express';
 import { mock } from 'vitest-mock-extended';
 
-import type { McpServer } from '../database/entities/mcp-server.entity';
-import type { McpServerRepository } from '../database/repositories/mcp-server.repository';
+import type {
+	McpServerRecord,
+	McpServerRepository,
+} from '../database/repositories/mcp-server.repository';
 import { McpServerNotFoundError } from '../errors/mcp-server-not-found.error';
 import type { McpServerFilePort } from '../ports/file.port';
 import { McpServerFilesService } from '../services/mcp-server-files.service';
@@ -88,7 +90,9 @@ describe('McpServerFilesService', () => {
 		const servers = mock<McpServerRepository>();
 		const files = mock<McpServerFilePort>();
 		files.isAvailable.mockReturnValue(available);
-		servers.findInProject.mockResolvedValue(server ? mock<McpServer>({ id: SERVER_ID }) : null);
+		servers.findInProject.mockResolvedValue(
+			server ? mock<McpServerRecord>({ id: SERVER_ID }) : null,
+		);
 		return { service: new McpServerFilesService(servers, files), servers, files };
 	}
 
@@ -147,7 +151,7 @@ describe('McpServerFilesService', () => {
 		const { service, servers, files } = setup();
 		files.upload.mockResolvedValue([file()]);
 		servers.findInProject
-			.mockResolvedValueOnce(mock<McpServer>({ id: SERVER_ID }))
+			.mockResolvedValueOnce(mock<McpServerRecord>({ id: SERVER_ID }))
 			.mockResolvedValueOnce(null);
 
 		await expect(service.upload(PROJECT_ID, SERVER_ID, 'user-1', mock<Request>())).rejects.toThrow(

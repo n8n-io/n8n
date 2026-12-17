@@ -7,6 +7,7 @@ import type {
 	DraftMcpServerAgentToolDto,
 	McpServerAgentToolCandidate,
 	McpServerBlockResponse,
+	McpServerChangeset,
 	McpServerConnectionsResponse,
 	McpServerDetailResponse,
 	McpServerListItem,
@@ -29,6 +30,7 @@ import type {
 	McpServerToolResponse,
 	McpServerWorkflowToolDraftResponse,
 	McpServersSettingsDto,
+	PublishMcpServerDto,
 	UpdateMcpServerDto,
 	UpdateMcpServerNodeToolDto,
 	UpdateMcpServerToolDto,
@@ -95,6 +97,33 @@ export async function deleteMcpServer(
 	serverId: string,
 ): Promise<void> {
 	await makeRestApiRequest(context, 'DELETE', `/projects/${projectId}/mcp-servers/${serverId}`);
+}
+
+/** The difference between the draft and the published version, and what blocks a publish. */
+export async function getMcpServerChangeset(
+	context: IRestApiContext,
+	projectId: string,
+	serverId: string,
+): Promise<McpServerChangeset> {
+	return await makeRestApiRequest(context, 'GET', `${serverPath(projectId, serverId)}/changeset`);
+}
+
+/**
+ * Publishes the draft. n8n answers 409 when the draft moved since `draftVersionId`, with the new
+ * changeset in `meta.changeset`, and 422 when a blocker exists, with the blockers in `meta.blockers`.
+ */
+export async function publishMcpServer(
+	context: IRestApiContext,
+	projectId: string,
+	serverId: string,
+	body: PublishMcpServerDto,
+): Promise<McpServerResponse> {
+	return await makeRestApiRequest(
+		context,
+		'POST',
+		`${serverPath(projectId, serverId)}/publish`,
+		body,
+	);
 }
 
 export async function listToolCandidates(

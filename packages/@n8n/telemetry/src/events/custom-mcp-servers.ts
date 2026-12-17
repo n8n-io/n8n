@@ -36,7 +36,7 @@ const clientName = z
 	.string()
 	.describe('Name of the AI client from its OAuth registration or initialize handshake');
 const clientBrand = z
-	.enum(['claude', 'cursor', 'vscode', 'openai', 'mistral'])
+	.enum(['claude', 'cursor', 'vscode', 'openai', 'mistral', 'nod'])
 	.nullable()
 	.describe('Client brand matched from MCP_CLIENT_BRAND_MATCHERS in @n8n/api-types, or null');
 const clientType = z
@@ -448,6 +448,29 @@ export const CUSTOM_MCP_SERVERS_TELEMETRY = defineTelemetryEvents({
 				.int()
 				.min(0)
 				.describe('Number of active connections that ended when the URL changed'),
+			...builderSource,
+		}),
+	},
+	USER_PUBLISHED_CUSTOM_MCP_SERVER: {
+		name: 'User published custom MCP server',
+		description:
+			'A builder published the draft of a custom MCP server as its next version. The server URL serves this version from now on.',
+		properties: z.object({
+			server_id: serverId,
+			project_id: z.string().describe('Project ID that owns the custom MCP server'),
+			user_id: userId,
+			version_number: z.number().int().min(1).describe('Number of the published version: 1, 2, 3'),
+			capability_count: z
+				.number()
+				.int()
+				.min(0)
+				.describe('Number of capabilities (tools and skills) of the published version'),
+			changed_capability_count: z
+				.number()
+				.int()
+				.min(0)
+				.describe('Number of capabilities that the publish added, changed, or removed'),
+			first_publish: z.boolean().describe('Whether this is the first publish of the server'),
 			...builderSource,
 		}),
 	},
