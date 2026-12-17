@@ -857,6 +857,37 @@ describe('AgentExecutionService', () => {
 			expect(rowAge).toBeLessThan(AGENT_EXECUTION_LIVENESS_GRACE_MS);
 		});
 
+		it('counts a turn it aborted as local when its own sweep settles the row later', async () => {
+			const running = {
+				id: 'execution-1',
+				threadId: 'thread-1',
+				startedAt: new Date(),
+				updatedAt: new Date(),
+				timeline: null,
+				ownerKey: 'instance-a',
+				source: 'slack',
+			};
+			const listener = vi.fn().mockResolvedValue(undefined);
+			service.onExecutionInterrupted(listener);
+			agentExecutionRepository.updateIfRunning.mockResolvedValue(true);
+			agentExecutionThreadRepository.findOneBy.mockResolvedValue(makeThread());
+			await startSnapshotExecution();
+			agentExecutionRepository.touchRunning.mockRejectedValue(new Error('database down'));
+			await vi.advanceTimersByTimeAsync(AGENT_EXECUTION_HEARTBEAT_FAILURE_LIMIT_MS);
+			expect(service.localExecutionIds()).toEqual([]);
+
+			// The turn's final write failed too, so the sweep in this process settles the row.
+			await service.finalizeInterruptedExecution(running, { staleBefore: new Date() });
+			await vi.advanceTimersByTimeAsync(0);
+			expect(listener).toHaveBeenCalledWith(expect.objectContaining({ local: true }));
+
+			// The sweep used the entry up, so the set does not grow.
+			listener.mockClear();
+			await service.finalizeInterruptedExecution(running, { staleBefore: new Date() });
+			await vi.advanceTimersByTimeAsync(0);
+			expect(listener).toHaveBeenCalledWith(expect.objectContaining({ local: false }));
+		});
+
 		it('tolerates one failed heartbeat when the next one gets through', async () => {
 			await startSnapshotExecution();
 			const signal = service.getAbortSignal('execution-1');
@@ -917,6 +948,55 @@ describe('AgentExecutionService', () => {
 
 			await expect(startSnapshotExecution()).rejects.toThrow(AgentInstanceShuttingDownError);
 			expect(agentExecutionRepository.saveInContext).not.toHaveBeenCalled();
+		});
+
+		it('interrupts a turn whose reservation passed the check just before shutdown began', async () => {
+			agentExecutionRepository.findRunningByIds.mockResolvedValue([
+				{
+					id: 'execution-1',
+					threadId: 'thread-1',
+					startedAt: new Date(),
+					updatedAt: new Date(),
+					timeline: null,
+					ownerKey: 'instance-a',
+					source: null,
+				},
+			]);
+			agentExecutionRepository.updateIfRunning.mockResolvedValue(true);
+			// Shutdown begins while the reservation transaction runs, so the drain finds no local turn.
+			agentExecutionRepository.saveInContext.mockImplementation(async () => {
+				service.beginShutdown();
+				expect(await service.interruptLocalExecutions()).toBe(0);
+				return mock<AgentExecution>({ id: 'execution-1' });
+			});
+			agentExecutionThreadRepository.findOrCreate.mockResolvedValue({
+				thread: makeThread(),
+				created: false,
+			});
+
+			await service.startExecutionRecording(
+				{
+					access: previewAccess,
+					resourceId: 'user-1',
+					threadId: 'thread-1',
+					agentId: 'agent-1',
+					agentName: 'Agent',
+					projectId: 'project-1',
+					userMessage: 'Run',
+				},
+				new Date(),
+			);
+			const signal = service.getAbortSignal('execution-1');
+
+			await vi.waitFor(() => expect(signal.aborted).toBe(true));
+			expect(signal.reason).toBeInstanceOf(AgentExecutionInterruptedError);
+			expect(agentExecutionRepository.updateIfRunning).toHaveBeenCalledWith(
+				'execution-1',
+				expect.objectContaining({ status: 'interrupted' }),
+				{ ownerKey: 'instance-a' },
+				expect.any(Object),
+			);
+			expect(service.localExecutionIds()).toEqual([]);
 		});
 
 		it('marks local turns interrupted as their owner, then stops them', async () => {
