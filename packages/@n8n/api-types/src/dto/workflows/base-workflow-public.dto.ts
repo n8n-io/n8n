@@ -113,8 +113,13 @@ const workflowSettingsWritePublicSchema = z
 			.optional()
 			.openapi(workflowSettingsFieldDocs.redactCallerExecutions),
 		// A stored workflow can hold these, so a GET-then-PUT must not fail on them or drop them
-		redactionRules: redactionRulesSchema.optional(),
-		redactionRulesManual: z.boolean().optional(),
+		redactionRules: redactionRulesSchema
+			.optional()
+			.openapi(workflowSettingsFieldDocs.redactionRules),
+		redactionRulesManual: z
+			.boolean()
+			.optional()
+			.openapi(workflowSettingsFieldDocs.redactionRulesManual),
 		availableInMCP: z.boolean().optional().openapi(workflowSettingsFieldDocs.availableInMCP),
 		customTelemetryTags: z.array(customTelemetryTagPublicSchema).optional(),
 		credentialResolverId: z

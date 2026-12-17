@@ -264,8 +264,10 @@ requestBody:
                     - kind
                     - value
                 maxItems: 50
+                description: Experimental. Values to replace with `[redacted]` when an execution is read. A `fieldName` rule hides the value of every field with that name, a `pattern` rule hides every match of a regular expression.
               redactionRulesManual:
                 type: boolean
+                description: Experimental. Whether `redactionRules` also apply to manual executions. Defaults to false.
               availableInMCP:
                 type: boolean
                 example: false

@@ -92,6 +92,16 @@ export const workflowSettingsFieldDocs = {
 			'- `manual-only`: Redact manually triggered executions only.\n' +
 			'- `all`: Redact all executions, manual and production.',
 	},
+	redactionRules: {
+		description:
+			'Experimental. Values to replace with `[redacted]` when an execution is read. A ' +
+			'`fieldName` rule hides the value of every field with that name, a `pattern` rule ' +
+			'hides every match of a regular expression.',
+	},
+	redactionRulesManual: {
+		description:
+			'Experimental. Whether `redactionRules` also apply to manual executions. Defaults to false.',
+	},
 	redactCallerExecutions: {
 		example: true,
 		description:

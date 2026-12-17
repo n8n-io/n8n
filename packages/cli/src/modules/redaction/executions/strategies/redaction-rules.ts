@@ -10,12 +10,13 @@ const MAX_SWEEP_LENGTH = 500;
 const MAX_SWEEP_VALUES = 500;
 
 // ponytail: proof-of-concept matching with known ceilings.
-// - One alternation of the marked values runs over each string, so the cost is
+// - One alternation of the marked values, compiled once, runs over each string, so the cost is
 //   O(strings x values), and a regex source of several MB crashes V8. So at most
 //   `MAX_SWEEP_VALUES` values of at most `MAX_SWEEP_LENGTH` characters are searched for
 //   elsewhere. The rest is hidden in place only. Upgrade path: Aho-Corasick.
 // - `safeRegex` stops a slow pattern after 250 ms, but it enters a `vm` context once
-//   per string and pass, and a timeout fails the whole read. Upgrade path: `re2`.
+//   per string, and a timeout fails the rules, so the execution is redacted in full.
+//   Upgrade path: `re2`.
 // - Patterns are joined with `|`, so numbered backreferences in any pattern but the
 //   first point at the wrong group. Upgrade path: run the patterns one by one.
 
@@ -101,31 +102,49 @@ export function collectValues(
 	}
 }
 
+// No `cause` and no regex source in this error: the source holds every marked value.
+const matchingFailed = () => new UnexpectedError('Failed to apply workflow redaction rules');
+
 /**
- * The regex sources to replace in each string, in order: first the marked values,
- * longest first, then the patterns. So a pattern never hides part of a marked value
- * and leaves the rest of it.
+ * What to replace in each string, in order: first the marked values, longest first,
+ * then the patterns. So a pattern never hides part of a marked value and leaves the
+ * rest of it. The values are one native regex, compiled once: they are escaped
+ * literals, so they cannot backtrack and need no timeout.
  */
-export function buildMatchers(values: ReadonlySet<string>, pattern?: string): string[] {
-	const sweep = [...values]
-		.sort((a, b) => b.length - a.length)
-		.map(escapeRegExp)
-		.join('|');
-	return [sweep, pattern].filter((source): source is string => !!source);
+export function buildMatchers(
+	values: ReadonlySet<string>,
+	pattern?: string,
+): Array<RegExp | string> {
+	const matchers: Array<RegExp | string> = [];
+	if (values.size > 0) {
+		const sweep = [...values]
+			.sort((a, b) => b.length - a.length)
+			.map(escapeRegExp)
+			.join('|');
+		try {
+			// eslint-disable-next-line n8n-local-rules/no-dynamic-regexp -- escaped literals only
+			matchers.push(new RegExp(sweep, 'g'));
+		} catch {
+			throw matchingFailed();
+		}
+	}
+	if (pattern) matchers.push(pattern);
+	return matchers;
 }
 
-function replaceMatches(input: string, source: string): string {
+function replaceMatches(input: string, matcher: RegExp | string): string {
+	// `replace` resets `lastIndex` of a global regex, so one regex serves every string.
+	if (typeof matcher !== 'string') return input.replace(matcher, REDACTED);
 	try {
-		return safeRegex.replace(source, input, 'g', REDACTED);
+		return safeRegex.replace(matcher, input, 'g', REDACTED);
 	} catch (error) {
 		// The timeout error has a fixed text.
 		if (error instanceof OperationalError) throw error;
-		// No `cause`: the message of a regex error holds the source, so every marked value.
-		throw new UnexpectedError('Failed to apply workflow redaction rules');
+		throw matchingFailed();
 	}
 }
 
-// Not enumerable on a live `Error`.
+// Not enumerable on a live `Error`. The retry response redacts the live run in place.
 const ERROR_KEYS = ['message', 'description', 'stack', 'cause'];
 
 /**
@@ -135,7 +154,7 @@ const ERROR_KEYS = ['message', 'description', 'stack', 'cause'];
 export function redactJson(
 	value: unknown,
 	fieldNames: ReadonlySet<string>,
-	matchers: string[],
+	matchers: Array<RegExp | string>,
 	seen = new WeakSet<object>(),
 ): unknown {
 	if (typeof value === 'string') return matchers.reduce(replaceMatches, value);
@@ -162,5 +181,5 @@ export function redactJson(
 const NO_FIELD_NAMES: ReadonlySet<string> = new Set();
 
 /** {@link redactJson} without field rules, for errors and other free text. */
-export const redactStrings = (value: unknown, matchers: string[]) =>
+export const redactStrings = (value: unknown, matchers: Array<RegExp | string>) =>
 	redactJson(value, NO_FIELD_NAMES, matchers);

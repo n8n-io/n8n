@@ -311,7 +311,20 @@ export class ExecutionRedactionService implements ExecutionRedaction {
 			}
 
 			for (const strategy of pipeline) {
-				await strategy.apply(target, context);
+				if (strategy !== this.workflowRulesRedactionStrategy) {
+					await strategy.apply(target, context);
+					continue;
+				}
+				try {
+					await strategy.apply(target, context);
+				} catch {
+					// Fail closed for this execution only. The error is not logged: it can hold values.
+					this.logger.error(
+						'Failed to apply workflow redaction rules, redacting the execution in full',
+						{ executionId: execution.id, workflowId: execution.workflowId },
+					);
+					await this.fullItemRedactionStrategy.apply(target, context);
+				}
 			}
 
 			if (needsCredentialStrip && target.data.executionData?.runtimeData) {
@@ -618,13 +631,16 @@ export class ExecutionRedactionService implements ExecutionRedaction {
 	 * True when workflow redaction rules apply to this execution, from the workflow
 	 * snapshot of the run. False without the license, and for a manual execution unless
 	 * the workflow sets `redactionRulesManual`. Checks that rules are present, not that
-	 * they are valid: a malformed value puts the rules strategy in the pipeline, and it
-	 * throws. So a broken snapshot never shows the data.
+	 * they are valid: a malformed value puts the rules strategy in the pipeline, it
+	 * throws, and the execution is redacted in full. So a broken snapshot never shows
+	 * the data.
 	 */
 	private hasRedactionRules(execution: RedactableExecution): boolean {
 		const settings = execution.workflowData.settings;
 		const rules: unknown = settings?.redactionRules;
-		if (rules === undefined || (Array.isArray(rules) && rules.length === 0)) return false;
+		// An import can carry `null`.
+		if (rules === undefined || rules === null) return false;
+		if (Array.isArray(rules) && rules.length === 0) return false;
 		if (!this.licenseState.isDataRedactionLicensed()) return false;
 		return !MANUAL_MODES.has(execution.mode) || settings?.redactionRulesManual === true;
 	}
