@@ -1292,6 +1292,9 @@ export {
 
 export {
 	AGENT_SAFE_TESTING_FLAG,
+	AGENT_TEST_CHAT_SIMULATOR_FLAG,
+	testChatSimulatorSchema,
+	type TestChatSimulator,
 	toolCallRouteSchema,
 	toolCallReasonSchema,
 	toolCallEvidenceSchema,

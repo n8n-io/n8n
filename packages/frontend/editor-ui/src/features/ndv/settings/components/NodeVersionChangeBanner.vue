@@ -130,8 +130,7 @@ const setAsideRows = computed(() => {
 
 	return getVisibleSetAside(props.change.setAside).map(({ name, path, displayName, value }) => ({
 		name,
-		// Two nested values can share a label, so a nested row shows its full name.
-		label: path.length === 1 ? displayName : name,
+		label: displayName,
 		// Without the old description, the password parameters are unknown.
 		value: oldType.value ? format(value, path, oldProperties.value, passwordNames) : MASK,
 	}));
