@@ -122,6 +122,12 @@ CentOS:
 yum install gcc gcc-c++ make
 ```
 
+SLES/openSUSE:
+
+```bash
+zypper install -y gcc gcc-c++ make python3
+```
+
 Windows:
 
 ```bash
