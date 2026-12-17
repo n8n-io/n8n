@@ -8,7 +8,11 @@ import type {
 	INodeProperties,
 	INodeTypeDescription,
 } from '../src/interfaces';
-import { carryOverNodeParameters, getUnfitNodeConnections } from '../src/node-helpers';
+import {
+	carryOverNodeParameters,
+	collectPasswordNames,
+	getUnfitNodeConnections,
+} from '../src/node-helpers';
 import {
 	desc,
 	httpRequestV1,
@@ -1535,5 +1539,61 @@ describe('getUnfitNodeConnections', () => {
 
 		expect(returned).toEqual(target);
 		expect(returned).not.toBe(target);
+	});
+});
+
+describe('collectPasswordNames', () => {
+	it('finds password parameters at the top level, in a collection and in a fixed collection', () => {
+		const properties: INodeProperties[] = [
+			{
+				displayName: 'API Key',
+				name: 'apiKey',
+				type: 'string',
+				typeOptions: { password: true },
+				default: '',
+			},
+			{ displayName: 'URL', name: 'url', type: 'string', default: '' },
+			{
+				displayName: 'Options',
+				name: 'options',
+				type: 'collection',
+				default: {},
+				options: [
+					{
+						displayName: 'Proxy Password',
+						name: 'proxyPassword',
+						type: 'string',
+						typeOptions: { password: true },
+						default: '',
+					},
+				],
+			},
+			{
+				displayName: 'Headers',
+				name: 'headers',
+				type: 'fixedCollection',
+				default: {},
+				options: [
+					{
+						displayName: 'Header',
+						name: 'header',
+						values: [
+							{ displayName: 'Name', name: 'name', type: 'string', default: '' },
+							{
+								displayName: 'Secret',
+								name: 'secret',
+								type: 'string',
+								typeOptions: { password: true },
+								default: '',
+							},
+						],
+					},
+				],
+			},
+		];
+
+		expect(collectPasswordNames(properties)).toEqual(
+			new Set(['apiKey', 'proxyPassword', 'secret']),
+		);
 	});
 });

@@ -864,4 +864,20 @@ export const CONTEXT_TELEMETRY = defineTelemetryEvents({
 			source: skillSource,
 		}),
 	},
+	USER_MOVED_KNOWLEDGE_COLLECTION: {
+		name: 'User moved knowledge collection',
+		description:
+			'A user moved a knowledge collection to another project. Fires once the move commits. The agents outside the destination project lose the collection.',
+		properties: z.object({
+			user_id: userId,
+			collection_id: z.string().describe('The collection. Its name is never reported'),
+			source_project_id: z.string().describe('The project that owned the collection before'),
+			destination_project_id: z.string().describe('The project that owns the collection now'),
+			agents_removed_count: z
+				.number()
+				.describe(
+					'Agents that lost the collection with the move, archived agents included. 0 when no agent used it',
+				),
+		}),
+	},
 });

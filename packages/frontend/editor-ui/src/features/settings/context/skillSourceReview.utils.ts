@@ -1,4 +1,9 @@
-import type { DiscoveredSkill, SkillSourceSummary } from '@n8n/api-types';
+import type {
+	DiscoveredSkill,
+	SkillSourceDuplicate,
+	SkillSourceListItem,
+	SkillSourceSummary,
+} from '@n8n/api-types';
 
 /** The folder that holds the skill folders of one group, such as `skills`. `/` is the root. */
 export type SkillFolderGroup<T> = { folder: string; skills: T[] };
@@ -34,4 +39,26 @@ export function isSelectableSkill(skill: DiscoveredSkill): boolean {
 /** The repository and branch of a source, such as `acme/skills · main`. */
 export function sourceLineOf(source: Pick<SkillSourceSummary, 'label' | 'ref'>): string {
 	return [source.label, source.ref].filter(Boolean).join(' · ');
+}
+
+type BlockedSkillSourceDuplicate = Extract<SkillSourceDuplicate, { kind: 'blocked' }>;
+
+/**
+ * Resolves whether a blocked duplicate overlaps a different folder, and returns the display line of
+ * the actual connected source when it is available to the user.
+ */
+export function resolveBlockedDuplicate(
+	duplicate: BlockedSkillSourceDuplicate,
+	entered: Pick<SkillSourceSummary, 'path'>,
+	knownSources: ReadonlyArray<Pick<SkillSourceListItem, 'id' | 'label' | 'ref' | 'path'>>,
+): { overlap: boolean; existingLine: string | null } {
+	const existing =
+		duplicate.existingSource ??
+		(duplicate.sourceId
+			? knownSources.find((source) => source.id === duplicate.sourceId)
+			: undefined);
+	const overlap =
+		duplicate.overlap === true || (existing !== undefined && existing.path !== entered.path);
+	const existingLine = existing?.label ? sourceLineOf(existing) : null;
+	return { overlap, existingLine };
 }

@@ -16,14 +16,28 @@ const projectRoleField: Partial<INodeProperties> = {
 interface Overrides {
 	'*'?: { fields: Fields };
 	[operationId: string]:
-		| { exclude?: string; flatten?: string; fields?: Fields; default?: true }
+		| {
+				exclude?: string;
+				flatten?: string;
+				pagination?: 'offset';
+				eslintDisable?: string[];
+				fields?: Fields;
+				default?: true;
+		  }
 		| undefined;
 }
 
 export const defaultResource = 'workflow';
 
 export const overrides = {
-	'*': { fields: { workflowId: workflowIdLocator } },
+	'*': {
+		fields: {
+			workflowId: workflowIdLocator,
+			idempotencyKey: {
+				hint: 'Use the same key only to retry the same request, for example {{ $execution.id }}-{{ $runIndex }}-{{ $itemIndex }}',
+			},
+		},
+	},
 
 	archiveAgent: { exclude: 'Not reviewed yet' },
 	createAgent: { exclude: 'Not reviewed yet' },
@@ -57,13 +71,15 @@ export const overrides = {
 	uninstallPackage: { exclude: 'Not reviewed yet' },
 	updatePackage: { exclude: 'Not reviewed yet' },
 
-	createCredential: { default: true },
-	getCredential: { exclude: 'Not reviewed yet' },
-	getCredentialDependencies: { exclude: 'Not reviewed yet' },
-	getCredentials: { exclude: 'Not reviewed yet' },
-	testCredential: { exclude: 'Not reviewed yet' },
-	transferCredential: { exclude: 'Not reviewed yet' },
-	updateCredential: { exclude: 'Not reviewed yet' },
+	getCredentials: { default: true },
+	updateCredential: {
+		fields: {
+			isPartialData: { default: true },
+			data: {
+				hint: 'Replaces all stored data. To change only some keys, add Is Partial Data and turn it on.',
+			},
+		},
+	},
 
 	createCredentialTypePolicyDocument: { exclude: 'Not reviewed yet' },
 	deleteCredentialTypePolicyDocument: { exclude: 'Not reviewed yet' },
@@ -96,22 +112,24 @@ export const overrides = {
 
 	getDiscover: { exclude: 'Not reviewed yet' },
 
-	cancelTestRun: { exclude: 'Not reviewed yet' },
-	createTestRun: { exclude: 'Not reviewed yet' },
-	getTestCases: { exclude: 'Not reviewed yet' },
-	getTestRun: { exclude: 'Not reviewed yet' },
-	getTestRuns: { exclude: 'Not reviewed yet' },
+	getTestRuns: {
+		default: true,
+		fields: { status: { default: 'completed' } },
+	},
 
 	getExecution: { fields: { redactExecutionData: { default: true } } },
-	getExecutionTags: { exclude: 'Not reviewed yet' },
 	getExecutions: {
 		default: true,
 		fields: { redactExecutionData: { default: true }, status: { default: 'success' } },
 	},
-	retryExecution: { exclude: 'Not reviewed yet' },
-	stopExecution: { exclude: 'Not reviewed yet' },
-	stopManyExecutions: { exclude: 'Not reviewed yet' },
-	updateExecutionTags: { exclude: 'Not reviewed yet' },
+	updateExecutionTags: {
+		fields: {
+			body: {
+				displayName: 'Tags',
+				hint: 'Replaces all tags of the execution, for example [{"id": "2tUt1wbLX592XDdX"}]',
+			},
+		},
+	},
 
 	assignExecutionLimitPolicyProjects: { exclude: 'Not reviewed yet' },
 	createExecutionLimitPolicy: { exclude: 'Not reviewed yet' },
@@ -133,11 +151,15 @@ export const overrides = {
 	unassignExecutionLimitPolicyProjects: { exclude: 'Not reviewed yet' },
 	updateExecutionLimitPolicy: { exclude: 'Not reviewed yet' },
 
-	createFolder: { exclude: 'Not reviewed yet' },
-	deleteFolder: { exclude: 'Not reviewed yet' },
-	getFolder: { exclude: 'Not reviewed yet' },
-	listFolders: { exclude: 'Not reviewed yet' },
-	updateFolder: { exclude: 'Not reviewed yet' },
+	listFolders: {
+		default: true,
+		pagination: 'offset',
+		eslintDisable: ['n8n-nodes-base/node-param-description-miscased-id'],
+		fields: {
+			take: { default: 100 },
+			select: { placeholder: '["name","workflowCount"]' },
+		},
+	},
 
 	getInsightsSummary: { exclude: 'Not reviewed yet' },
 
@@ -165,14 +187,9 @@ export const overrides = {
 	replaceNodeTypePolicyAttachments: { exclude: 'Not reviewed yet' },
 	updateNodeTypePolicyDocument: { exclude: 'Not reviewed yet' },
 
-	addUsersToProject: { default: true, flatten: 'relations', fields: { role: projectRoleField } },
-	changeUserRoleInProject: { exclude: 'Not reviewed yet' },
-	createProject: { exclude: 'Not reviewed yet' },
-	deleteProject: { exclude: 'Not reviewed yet' },
-	deleteUserFromProject: { exclude: 'Not reviewed yet' },
-	getProjectUsers: { exclude: 'Not reviewed yet' },
-	getProjects: { exclude: 'Not reviewed yet' },
-	updateProject: { exclude: 'Not reviewed yet' },
+	addUsersToProject: { flatten: 'relations', fields: { role: projectRoleField } },
+	changeUserRoleInProject: { fields: { role: projectRoleField } },
+	getProjects: { default: true },
 
 	addProjectToPromotionEnvironment: { exclude: 'Not reviewed yet' },
 	applyPackage: { exclude: 'Not reviewed yet' },
@@ -193,6 +210,7 @@ export const overrides = {
 	getPromotionEnvironment: { exclude: 'Not reviewed yet' },
 	getPromotionEnvironmentMissingProjects: { exclude: 'Not reviewed yet' },
 	getPromotionEnvironmentProjects: { exclude: 'Not reviewed yet' },
+	getPromotionEnvironmentApplyPackageProjects: { exclude: 'Not reviewed yet' },
 	getPromotionEnvironments: { exclude: 'Not reviewed yet' },
 	getPromotionProvider: { exclude: 'Not reviewed yet' },
 	getPromotionProviderRepositories: { exclude: 'Not reviewed yet' },
@@ -251,11 +269,7 @@ export const overrides = {
 	pullSourceControl: { exclude: 'Not reviewed yet' },
 	pushSourceControl: { exclude: 'Not reviewed yet' },
 
-	createTag: { exclude: 'Not reviewed yet' },
-	deleteTag: { exclude: 'Not reviewed yet' },
-	getTag: { exclude: 'Not reviewed yet' },
-	getTags: { exclude: 'Not reviewed yet' },
-	updateTag: { exclude: 'Not reviewed yet' },
+	getTags: { default: true },
 
 	changeRole: { exclude: 'Not reviewed yet' },
 	createUser: { exclude: 'Not reviewed yet' },
@@ -263,10 +277,7 @@ export const overrides = {
 	getUser: { default: true },
 	getUsers: { exclude: 'Not reviewed yet' },
 
-	createVariable: { exclude: 'Not reviewed yet' },
-	deleteVariable: { exclude: 'Not reviewed yet' },
-	getVariables: { exclude: 'Not reviewed yet' },
-	updateVariable: { exclude: 'Not reviewed yet' },
+	getVariables: { default: true, fields: { state: { default: 'empty' } } },
 
 	activateWorkflow: { exclude: 'Deprecated. publishWorkflow replaces it.' },
 	archiveWorkflow: { exclude: 'Not reviewed yet' },
@@ -277,7 +288,6 @@ export const overrides = {
 	getWorkflowPublicationStatus: { exclude: 'Not reviewed yet' },
 	getWorkflowTags: { exclude: 'Not reviewed yet' },
 	getWorkflows: { default: true },
-	runWorkflow: { exclude: 'Not reviewed yet' },
 	transferWorkflow: { exclude: 'Not reviewed yet' },
 	unarchiveWorkflow: { exclude: 'Not reviewed yet' },
 	updateWorkflowTags: { exclude: 'Not reviewed yet' },

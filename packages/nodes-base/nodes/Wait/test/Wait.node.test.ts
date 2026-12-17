@@ -232,7 +232,7 @@ describe('Execute Wait Node', () => {
 });
 
 describe('Wait Node description', () => {
-	it.each([1, 1.1, 1.2])('shows the response mode for version %s', (typeVersion) => {
+	it.each([1, 1.1, 1.2, 1.3])('shows the response mode for version %s', (typeVersion) => {
 		const { description } = new Wait();
 		const responseMode = description.properties.find(
 			({ name, displayOptions }) =>

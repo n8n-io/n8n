@@ -82,7 +82,7 @@ export class OAuthTokenService implements OAuthTokenVerifier {
 			);
 		}
 
-		const accessToken = this.mintAccessToken(userId, clientId, audience, scopes);
+		const { token: accessToken } = this.mintAccessToken(userId, clientId, audience, scopes);
 
 		const refreshToken = randomBytes(32).toString('hex');
 
@@ -102,7 +102,13 @@ export class OAuthTokenService implements OAuthTokenVerifier {
 			userId,
 			async (ctx) => {
 				await this.accessTokenRepository.insertToken(
-					{ token: accessToken, clientId, userId, resource },
+					{
+						token: accessToken,
+						clientId,
+						userId,
+						resource,
+						expiresAt: Date.now() + Time.seconds.toMilliseconds * this.ACCESS_TOKEN_EXPIRY_SECONDS,
+					},
 					ctx,
 				);
 				await this.refreshTokenRepository.insertToken(
@@ -122,14 +128,23 @@ export class OAuthTokenService implements OAuthTokenVerifier {
 		);
 	}
 
-	/** Signs an access token. Each grant uses this method, so the claims are the same for all. */
-	mintAccessToken(userId: string, clientId: string, audience: string, scopes: string[]): string {
-		return this.signingKeyService.signAccessToken(
+	/**
+	 * Signs an access token. Each grant uses this method, so the claims are the same for all.
+	 * Returns the `jti` claim with the token, so that a caller can name the token without it.
+	 */
+	mintAccessToken(
+		userId: string,
+		clientId: string,
+		audience: string,
+		scopes: string[],
+	): { token: string; jti: string } {
+		const jti = randomUUID();
+		const token = this.signingKeyService.signAccessToken(
 			{
 				iss: this.urlService.getInstanceBaseUrl(),
 				sub: userId,
 				client_id: clientId,
-				jti: randomUUID(),
+				jti,
 				iat: Math.floor(Date.now() / 1000),
 				exp: Math.floor(Date.now() / 1000) + this.ACCESS_TOKEN_EXPIRY_SECONDS,
 				// RFC 9068 space-delimited scope claim. Always present on new tokens
@@ -139,6 +154,7 @@ export class OAuthTokenService implements OAuthTokenVerifier {
 			},
 			audience,
 		);
+		return { token, jti };
 	}
 
 	/**
@@ -210,6 +226,7 @@ export class OAuthTokenService implements OAuthTokenVerifier {
 					token: accessToken,
 					clientId,
 					userId: refreshTokenRecord.userId,
+					expiresAt: Date.now() + Time.seconds.toMilliseconds * this.ACCESS_TOKEN_EXPIRY_SECONDS,
 					resource: grantedResource,
 				},
 				ctx,
@@ -271,11 +288,7 @@ export class OAuthTokenService implements OAuthTokenVerifier {
 			throw new JWTVerificationError();
 		}
 
-		const accessTokenRecord = await this.accessTokenRepository.findOne({
-			where: { token },
-		});
-
-		if (!accessTokenRecord) {
+		if (!(await this.accessTokenRepository.isActive(token, {}))) {
 			throw new AccessTokenNotFoundError();
 		}
 
@@ -391,8 +404,8 @@ export class OAuthTokenService implements OAuthTokenVerifier {
 	/** Deletes every access and refresh token a user holds for a client. */
 	async revokeAllTokensForGrant(clientId: string, userId: string): Promise<void> {
 		await Promise.all([
-			this.accessTokenRepository.delete({ clientId, userId }),
-			this.refreshTokenRepository.delete({ clientId, userId }),
+			this.accessTokenRepository.deleteByClientAndUser(clientId, userId, {}),
+			this.refreshTokenRepository.deleteByClientAndUser(clientId, userId, {}),
 		]);
 	}
 
@@ -427,12 +440,7 @@ export class OAuthTokenService implements OAuthTokenVerifier {
 	}
 
 	async revokeAccessToken(token: string, clientId: string): Promise<boolean> {
-		const result = await this.accessTokenRepository.delete({
-			token,
-			clientId,
-		});
-
-		const revoked = (result.affected ?? 0) > 0;
+		const revoked = await this.accessTokenRepository.deleteByTokenAndClient(token, clientId, {});
 
 		if (revoked) {
 			this.logger.info('Access token revoked', { clientId });
@@ -442,12 +450,7 @@ export class OAuthTokenService implements OAuthTokenVerifier {
 	}
 
 	async revokeRefreshToken(token: string, clientId: string): Promise<boolean> {
-		const result = await this.refreshTokenRepository.delete({
-			token,
-			clientId,
-		});
-
-		const revoked = (result.affected ?? 0) > 0;
+		const revoked = await this.refreshTokenRepository.deleteByTokenAndClient(token, clientId, {});
 
 		if (revoked) {
 			this.logger.info('Refresh token revoked', { clientId });

@@ -9,6 +9,8 @@ import {
 	KNOWLEDGE_COLLECTION_NAME_MAX_LENGTH,
 	type KnowledgeCollectionDto,
 } from '@n8n/api-types';
+import { useRootStore } from '@n8n/stores/useRootStore';
+import { TELEMETRY_EVENT } from '@n8n/telemetry';
 import { ResponseError } from '@n8n/rest-api-client';
 import { createDeferredPromise } from '@n8n/utils/promise/deferred-promise';
 
@@ -16,6 +18,11 @@ import { useProjectsStore } from '@/features/collaboration/projects/projects.sto
 import { useCollectionsStore } from '@/features/shared/knowledge/collections.store';
 
 import CollectionModal from './CollectionModal.vue';
+
+const track = vi.fn();
+vi.mock('@n8n/composables/useTelemetry', () => ({
+	useTelemetry: () => ({ track }),
+}));
 
 const showError = vi.fn();
 const showMessage = vi.fn();
@@ -106,8 +113,129 @@ describe('CollectionModal', () => {
 		pinia = createTestingPinia({ initialState });
 		collectionsStore = mockedStore(useCollectionsStore);
 		collectionsStore.createCollection.mockResolvedValue(created);
+		mockedStore(useRootStore).pushRef = 'push-ref-1';
 		showError.mockReset();
 		showMessage.mockReset();
+		track.mockReset();
+	});
+
+	describe('telemetry', () => {
+		it('sends no event when the dialog opens', () => {
+			renderModal({ props: { open: true, telemetrySource: { source: 'settings' } }, pinia });
+
+			expect(track).not.toHaveBeenCalled();
+		});
+
+		it('tracks the created collection after the server saved it', async () => {
+			const { getByTestId } = renderModal({
+				props: { open: true, telemetrySource: { source: 'agent', agentId: 'agent-1' } },
+				pinia,
+			});
+			track.mockClear();
+
+			await fillForm(getByTestId, 'Customer support', 'Refunds and pricing');
+			await userEvent.click(getByTestId('collection-modal-submit'));
+
+			await waitFor(() =>
+				expect(track).toHaveBeenCalledExactlyOnceWith(
+					TELEMETRY_EVENT.AGENTS.USER_CREATED_KNOWLEDGE_COLLECTION,
+					{
+						collection_id: 'c1',
+						project_id: 'personal-1',
+						source: 'agent',
+						agent_id: 'agent-1',
+						push_ref: 'push-ref-1',
+					},
+				),
+			);
+		});
+
+		it('tracks the created collection when the dialog opened again during the save', async () => {
+			const pending = createDeferredPromise<KnowledgeCollectionDto>();
+			collectionsStore.createCollection.mockReturnValue(pending.promise);
+			const { getByTestId, rerender, emitted } = renderModal({
+				props: { open: true, telemetrySource: { source: 'settings' } },
+				pinia,
+			});
+			track.mockClear();
+
+			await fillForm(getByTestId, 'Customer support', 'Refunds and pricing');
+			await userEvent.click(getByTestId('collection-modal-submit'));
+			await rerender({ open: false });
+			await rerender({ open: true });
+			track.mockClear();
+			pending.resolve(created);
+
+			await waitFor(() =>
+				expect(track).toHaveBeenCalledExactlyOnceWith(
+					TELEMETRY_EVENT.AGENTS.USER_CREATED_KNOWLEDGE_COLLECTION,
+					{
+						collection_id: 'c1',
+						project_id: 'personal-1',
+						source: 'settings',
+						push_ref: 'push-ref-1',
+					},
+				),
+			);
+			expect(emitted('created')).toBeUndefined();
+		});
+
+		it('tracks the source from when the save started when the source changed during the save', async () => {
+			const pending = createDeferredPromise<KnowledgeCollectionDto>();
+			collectionsStore.createCollection.mockReturnValue(pending.promise);
+			const { getByTestId, rerender } = renderModal({
+				props: { open: true, telemetrySource: { source: 'agent', agentId: 'agent-1' } },
+				pinia,
+			});
+			track.mockClear();
+
+			await fillForm(getByTestId, 'Customer support', 'Refunds and pricing');
+			await userEvent.click(getByTestId('collection-modal-submit'));
+			await rerender({ telemetrySource: { source: 'agent', agentId: 'agent-2' } });
+			pending.resolve(created);
+
+			await waitFor(() =>
+				expect(track).toHaveBeenCalledExactlyOnceWith(
+					TELEMETRY_EVENT.AGENTS.USER_CREATED_KNOWLEDGE_COLLECTION,
+					{
+						collection_id: 'c1',
+						project_id: 'personal-1',
+						source: 'agent',
+						agent_id: 'agent-1',
+						push_ref: 'push-ref-1',
+					},
+				),
+			);
+		});
+
+		it('tracks no created collection when the create fails', async () => {
+			collectionsStore.createCollection.mockRejectedValue(new Error('offline'));
+			const { getByTestId } = renderModal({
+				props: { open: true, telemetrySource: { source: 'settings' } },
+				pinia,
+			});
+			track.mockClear();
+
+			await fillForm(getByTestId, 'Customer support', 'Refunds and pricing');
+			await userEvent.click(getByTestId('collection-modal-submit'));
+
+			await waitFor(() => expect(showError).toHaveBeenCalled());
+			expect(track).not.toHaveBeenCalled();
+		});
+
+		it('tracks no created collection for an edit', async () => {
+			collectionsStore.updateCollection.mockResolvedValue({ ...created, name: 'Renamed' });
+			const { getByTestId } = renderModal({
+				props: { open: true, collection: created, telemetrySource: { source: 'settings' } },
+				pinia,
+			});
+
+			await userEvent.type(nameInput(getByTestId), ' 2');
+			await userEvent.click(getByTestId('collection-modal-submit'));
+
+			await waitFor(() => expect(collectionsStore.updateCollection).toHaveBeenCalled());
+			expect(track).not.toHaveBeenCalled();
+		});
 	});
 
 	it('shows the form with its labels and help texts', () => {

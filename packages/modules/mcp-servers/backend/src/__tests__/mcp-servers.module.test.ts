@@ -1,4 +1,4 @@
-import { LicenseState } from '@n8n/backend-common';
+import { LicenseState, Logger } from '@n8n/backend-common';
 import { ProtectedResourceRegistry } from '@n8n/backend-services/auth';
 import { GlobalConfig } from '@n8n/config';
 import { ModuleMetadata } from '@n8n/decorators';
@@ -83,6 +83,40 @@ describe('McpServersModule', () => {
 		await module.shutdown();
 		expect(unsubscribe).toHaveBeenCalledTimes(1);
 		expect(metrics.stop).toHaveBeenCalledTimes(1);
+	});
+
+	it('still refreshes module settings when the keep-on step fails on a license cert change', async () => {
+		Container.set(McpServerAdapters, { resolve: () => mockMcpServerPorts() });
+		Container.set(McpServerProtectedResource, mock<McpServerProtectedResource>());
+		Container.set(ProtectedResourceRegistry, mock<ProtectedResourceRegistry>());
+		Container.set(McpServerRequestMetricsService, mock<McpServerRequestMetricsService>());
+		const settingsService = mock<McpServersSettingsService>();
+		const error = new Error('db down');
+		settingsService.keepEnabledIfInUse.mockRejectedValue(error);
+		Container.set(McpServersSettingsService, settingsService);
+		const settingsController = mock<McpServersSettingsController>();
+		settingsController.refreshModuleSettings.mockResolvedValue(undefined);
+		Container.set(McpServersSettingsController, settingsController);
+		const licenseState = mock<LicenseState>();
+		licenseState.onCertRefresh.mockReturnValue(vi.fn());
+		Container.set(LicenseState, licenseState);
+		const logger = mock<Logger>();
+		Container.set(Logger, logger);
+
+		const module = new McpServersModule();
+		await module.init();
+		const [onCertRefresh] = licenseState.onCertRefresh.mock.calls[0];
+		onCertRefresh('cert');
+
+		await vi.waitFor(() =>
+			expect(logger.warn).toHaveBeenCalledWith(
+				'Failed to apply the license change to custom MCP servers',
+				{ error },
+			),
+		);
+		expect(settingsController.refreshModuleSettings).toHaveBeenCalledTimes(1);
+
+		await module.shutdown();
 	});
 
 	it('registers snapshot and requests summary tasks only when diagnostics are enabled', async () => {

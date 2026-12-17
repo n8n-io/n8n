@@ -22,6 +22,7 @@ import { useRootStore } from '@n8n/stores/useRootStore';
 import type { ApiKey } from '@n8n/api-types';
 import type { IUser } from '@n8n/design-system';
 import {
+	N8nCount,
 	N8nEmptyState,
 	N8nButton,
 	N8nExternalLink,
@@ -167,12 +168,10 @@ const tabOptions = computed(() => [
 	{
 		label: i18n.baseText('settings.api.tabs.mine'),
 		value: 'mine' as const,
-		tag: String(totalMineCount.value),
 	},
 	{
 		label: i18n.baseText('settings.api.tabs.all'),
 		value: 'all' as const,
-		tag: String(totalAllCount.value),
 	},
 ]);
 
@@ -354,8 +353,13 @@ function onOpenScopes(apiKey: ApiKey) {
 					:options="tabOptions"
 					data-test-id="api-keys-tabs"
 					:class="$style.tabs"
+					style="--n8n-tabs--height: var(--height--lg); --n8n-tabs--tab--gap: var(--spacing--3xs)"
 					@update:model-value="onTabChange"
-				/>
+				>
+					<template #trailing="{ option }">
+						<N8nCount :count="option.value === 'mine' ? totalMineCount : totalAllCount" />
+					</template>
+				</N8nTabs>
 				<div :class="$style.controls">
 					<N8nInput
 						:model-value="searchQuery"

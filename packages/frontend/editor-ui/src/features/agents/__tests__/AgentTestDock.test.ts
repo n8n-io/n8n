@@ -6,6 +6,7 @@ import { TELEMETRY_EVENT } from '@n8n/telemetry';
 
 import AgentTestDock from '../components/AgentTestDock.vue';
 import AgentTestChatPage from '../components/AgentTestChatPage.vue';
+import type { AgentPreviewPrompt } from '../types';
 
 enableAutoUnmount(afterEach);
 
@@ -15,6 +16,10 @@ vi.mock('@n8n/composables/useTelemetry', () => ({
 }));
 vi.mock('@n8n/stores/useRootStore', () => ({
 	useRootStore: () => ({ pushRef: 'session-xyz' }),
+}));
+const enabledFlags = vi.hoisted(() => new Set<string>());
+vi.mock('@/app/stores/posthog.store', () => ({
+	usePostHog: () => ({ isFeatureEnabled: (flag: string) => enabledFlags.has(flag) }),
 }));
 
 vi.mock('../composables/useAgentSessionLangSmithExport', () => ({
@@ -134,14 +139,13 @@ function mountDock(
 	overrides: Partial<{
 		hasSession: boolean;
 		overlay: boolean;
-		inline: boolean;
 		sessionTitle: string;
 		effectiveSessionId?: string;
 		beforeSend: () => Promise<void> | void;
 		isOpen: boolean;
 		isDeletingSession: boolean;
 		canDeleteSession: boolean;
-		initialPrompt?: string;
+		initialPrompt?: AgentPreviewPrompt;
 		sessionOptions: Array<{
 			id: string;
 			title: string;
@@ -209,13 +213,6 @@ describe('AgentTestDock', () => {
 		expect(header.get('[data-testid="dock-header-status"]').text()).toBe('2 sent');
 		expect(wrapper.find('[data-testid="dock-sub-header"]').exists()).toBe(false);
 		expect(wrapper.find('[data-testid="agent-test-chat-sub-header"]').exists()).toBe(false);
-	});
-
-	it('keeps inline test chat in the shared column regardless of the saved dock layout', () => {
-		localStorage.setItem('N8N_AGENT_PREVIEW_LAYOUT', 'fullpage');
-		const wrapper = mountDock({ inline: true });
-		expect(wrapper.attributes('data-preview-layout')).toBe('docked');
-		expect(wrapper.find('[data-testid="agent-preview-close-btn"]').exists()).toBe(false);
 	});
 
 	it('keeps the last usage on completion', async () => {
@@ -442,11 +439,12 @@ describe('AgentTestDock', () => {
 				},
 			],
 		};
-		const wrapper = mountDock({ beforeSend, initialPrompt: 'Test these instructions' });
+		const initialPrompt = { text: 'Test these instructions', scheduleTest: { taskId: 'task-1' } };
+		const wrapper = mountDock({ beforeSend, initialPrompt });
 		const chatPage = wrapper.findComponent({ name: 'AgentTestChatPage' });
 
 		expect(chatPage.props('beforeSend')).toBe(beforeSend);
-		expect(chatPage.props('initialPrompt')).toBe('Test these instructions');
+		expect(chatPage.props('initialPrompt')).toEqual(initialPrompt);
 		chatPage.vm.$emit('continue-loaded', { sessionId: 'thread-1', count: 3 });
 		chatPage.vm.$emit('open-build');
 		chatPage.vm.$emit('send-to-assistant', fixEvent);
@@ -691,6 +689,18 @@ describe('AgentTestChatPage', () => {
 		expect(wrapper.findComponent({ name: 'AgentChatPanel' }).props('beforeSend')).toBe(beforeSend);
 	});
 
+	it('shows session files only when the sandbox files flag of project agents is on', () => {
+		const sessionFiles = () =>
+			mountChatPage().getComponent({ name: 'AgentChatPanel' }).props('sessionFilesEnabled');
+		enabledFlags.clear();
+		enabledFlags.add('170_assistant_sandbox_files');
+		expect(sessionFiles()).toBe(false);
+
+		enabledFlags.add('137_agent_sandbox_files');
+		expect(sessionFiles()).toBe(true);
+		enabledFlags.clear();
+	});
+
 	it('forwards the budget increase handler to the chat panel', () => {
 		const increaseBudget = vi.fn().mockResolvedValue(true);
 		const wrapper = mountChatPage(undefined, increaseBudget);
@@ -743,7 +753,7 @@ describe('AgentTestChatPage', () => {
 				localConfig: null,
 				connectedTriggers: [],
 				effectiveSessionId: 'thread-1',
-				initialPrompt: 'Test these instructions',
+				initialPrompt: { text: 'Test these instructions', scheduleTest: { taskId: 'task-1' } },
 			},
 			global: {
 				stubs: {
@@ -759,7 +769,12 @@ describe('AgentTestChatPage', () => {
 
 		await wrapper.vm.$nextTick();
 
-		expect(sendMessageFromOutside).toHaveBeenCalledExactlyOnceWith('Test these instructions');
+		expect(sendMessageFromOutside).toHaveBeenCalledExactlyOnceWith(
+			'Test these instructions',
+			undefined,
+			undefined,
+			{ taskId: 'task-1' },
+		);
 		expect(wrapper.emitted('initial-consumed')).toBeUndefined();
 
 		wrapper.findComponent({ name: 'AgentChatPanel' }).vm.$emit('initial-consumed');

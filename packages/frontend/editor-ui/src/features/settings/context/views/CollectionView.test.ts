@@ -1,11 +1,13 @@
 import { createComponentRenderer } from '@/__tests__/render';
-import { type MockedStore, mockedStore } from '@/__tests__/utils';
+import { getDropdownItems, type MockedStore, mockedStore } from '@/__tests__/utils';
 import type {
 	FrontendModuleSettings,
 	KnowledgeCollectionAgentDto,
 	KnowledgeCollectionDto,
 	KnowledgeCollectionFileDto,
 } from '@n8n/api-types';
+import { useRootStore } from '@n8n/stores/useRootStore';
+import { TELEMETRY_EVENT } from '@n8n/telemetry';
 import { ResponseError } from '@n8n/rest-api-client';
 import { createTestingPinia } from '@pinia/testing';
 import userEvent from '@testing-library/user-event';
@@ -14,12 +16,21 @@ import { flushPromises } from '@vue/test-utils';
 
 import { VIEWS } from '@n8n/frontend-constants/views';
 import { MODAL_CANCEL, MODAL_CONFIRM } from '@/app/constants';
-import { createProjectListItem } from '@/features/collaboration/projects/__tests__/utils';
+import {
+	createProjectListItem,
+	createTestProject,
+} from '@/features/collaboration/projects/__tests__/utils';
 import { useProjectsStore } from '@/features/collaboration/projects/projects.store';
 import { useCollectionsStore } from '@/features/shared/knowledge/collections.store';
+import { DEFAULT_KNOWLEDGE_UPLOAD_LIMITS } from '@/features/shared/knowledge/knowledgeUploadChecks';
 import { useSettingsStore } from '@n8n/stores/settings.store';
 
 import CollectionView from './CollectionView.vue';
+
+const track = vi.fn();
+vi.mock('@n8n/composables/useTelemetry', () => ({
+	useTelemetry: () => ({ track }),
+}));
 
 const showErrorMock = vi.fn();
 const showMessageMock = vi.fn();
@@ -37,7 +48,12 @@ vi.mock('vue-router', () => ({
 		resolve: () => ({ href: '/somewhere' }),
 	}),
 	useRoute: () => ({ params: {}, query: {} }),
-	RouterLink: vi.fn(),
+	// Shows the route params of a link in its `href`. It has no name, so the base `RouterLink`
+	// stub of the renderer, which has no `href`, does not replace it.
+	RouterLink: {
+		props: ['to'],
+		template: `<a :href="to?.params ? '/' + Object.values(to.params).join('/') : to"><slot /></a>`,
+	},
 }));
 
 const { openAgentConfirmationModal } = vi.hoisted(() => ({
@@ -94,17 +110,24 @@ const setup = async ({
 	agents = [],
 	description = 'Customer support: refunds and pricing',
 	canEdit = true,
+	sandboxConfigured = true,
+	homeProject,
 }: {
 	files?: KnowledgeCollectionFileDto[];
 	agents?: KnowledgeCollectionAgentDto[];
 	description?: string;
 	/** Whether the user holds `agent:update` in the project of the collection. */
 	canEdit?: boolean;
+	sandboxConfigured?: boolean;
+	homeProject?: KnowledgeCollectionDto['homeProject'];
 } = {}) => {
 	const pinia = createTestingPinia();
+	mockedStore(useSettingsStore).moduleSettings = {
+		knowledge: { limits: DEFAULT_KNOWLEDGE_UPLOAD_LIMITS, sandboxConfigured },
+	};
 	collectionsStore = mockedStore(useCollectionsStore);
 	collectionsStore.getCollection.mockResolvedValue(
-		collectionDto({ description, agentCount: agents.length }),
+		collectionDto({ description, agentCount: agents.length, ...(homeProject && { homeProject }) }),
 	);
 	collectionsStore.listCollectionFiles.mockResolvedValue({
 		count: files.length,
@@ -112,6 +135,10 @@ const setup = async ({
 		data: files,
 	});
 	collectionsStore.listCollectionAgents.mockResolvedValue(agents);
+	mockedStore(useProjectsStore).personalProject = createTestProject({
+		id: 'personal-1',
+		type: 'personal',
+	});
 	mockedStore(useProjectsStore).myProjects = [
 		{
 			...createProjectListItem(),
@@ -127,25 +154,31 @@ const setup = async ({
 	return rendered;
 };
 
-const filePills = () => screen.queryAllByTestId('collection-file-pill');
-const pillNames = () => filePills().map((pill) => pill.textContent?.trim());
+// The file list marks its elements with `data-testid`, not the `data-test-id` of this view.
+const panelParts = (testId: string, root: ParentNode = document) =>
+	Array.from(root.querySelectorAll<HTMLElement>(`[data-testid="${testId}"]`));
+const fileRows = () => panelParts('agent-files-list-row');
+const fileNames = () => panelParts('agent-file-name').map((name) => name.textContent?.trim());
 
 const selectFiles = async (files: File[]) => {
-	await fireEvent.change(screen.getByTestId('collection-files-upload-input'), {
+	await fireEvent.change(panelParts('agent-files-upload-input')[0], {
 		target: { files },
 	});
 };
 
+/** Opens the "…" menu of the row of the file and picks Delete file. */
+async function deleteFromRowMenu(fileName: string) {
+	const row = fileRows().find((candidate) => candidate.textContent?.includes(fileName));
+	const [menu] = panelParts('agent-files-actions', row);
+	await userEvent.click(within(menu).getByRole('button'));
+	await userEvent.click(await screen.findByRole('menuitem', { name: 'Delete file' }));
+}
+
 const titleEdit = () => screen.getByTestId('collection-name-inline-edit');
 const titleInput = () => within(titleEdit()).getByTestId('inline-edit-input');
 const titlePreview = () => within(titleEdit()).getByTestId('inline-edit-preview');
-/** The last crumb. Its title is the saved name. A user who can change the collection gets a name edit. */
-const currentCrumb = () =>
-	screen.queryByTestId('collection-name-crumb-edit') ??
-	screen.getAllByTestId('breadcrumbs-item').at(-1);
-const crumbEdit = () => screen.getByTestId('collection-name-crumb-edit');
-const crumbInput = () => within(crumbEdit()).getByTestId('inline-edit-input');
-const crumbPreview = () => within(crumbEdit()).getByTestId('inline-edit-preview');
+/** The tab shows the saved name. The title can still show a typed name that the server refused. */
+const savedName = () => document.title;
 
 /** Clicks the title, replaces its text and presses the given key. */
 async function typeTitle(name: string, key = '{Enter}') {
@@ -164,7 +197,7 @@ async function openMenu() {
 	await userEvent.click(moreActionsButton());
 }
 
-async function pickAction(name: 'Rename' | 'Edit description' | 'Delete') {
+async function pickAction(name: 'Rename' | 'Edit description' | 'Move' | 'Delete') {
 	await openMenu();
 	await userEvent.click(await screen.findByRole('menuitem', { name }));
 }
@@ -198,12 +231,26 @@ describe('CollectionView', () => {
 		expect(collectionsStore.listCollectionAgents).toHaveBeenCalledWith('p1', 'c1');
 	});
 
-	it('shows the project and the collections crumbs', async () => {
+	it('shows the home project of the collection', async () => {
 		await setup();
 
-		// The router link is a mock, so the crumbs render their title and no text.
-		expect(screen.getByTitle('Darwin')).toBeInTheDocument();
-		expect(screen.getByTitle('Collections')).toBeInTheDocument();
+		expect(screen.getByTestId('collection-project')).toHaveTextContent('Darwin');
+	});
+
+	it('shows Personal when the collection is in the personal project of the user', async () => {
+		await setup({
+			homeProject: { id: 'personal-1', name: 'Nathan <nathan@n8n.io>', type: 'personal' },
+		});
+
+		expect(screen.getByTestId('collection-project')).toHaveTextContent('Personal');
+	});
+
+	it('goes back to the Collections list', async () => {
+		await setup();
+
+		await userEvent.click(screen.getByRole('button', { name: 'Back to Collections' }));
+
+		expect(pushMock).toHaveBeenCalledWith({ name: VIEWS.SETTINGS_CONTEXT_COLLECTIONS });
 	});
 
 	it('shows the name and the description of the collection', async () => {
@@ -217,7 +264,6 @@ describe('CollectionView', () => {
 		expect(screen.getByTestId('collection-description')).toHaveTextContent(
 			'Customer support: refunds and pricing',
 		);
-		expect(currentCrumb()).toHaveAttribute('title', 'Customer support');
 		expect(document.title).toContain('Customer support');
 	});
 
@@ -230,21 +276,51 @@ describe('CollectionView', () => {
 	it('offers the upload and the empty text when the collection is empty', async () => {
 		await setup();
 
-		expect(screen.getByRole('button', { name: 'Upload file' })).toBeInTheDocument();
-		expect(screen.queryByTestId('collection-files-empty')).toBeNull();
+		expect(screen.getByText('No files yet')).toBeInTheDocument();
+		expect(
+			screen.getByText('Upload CSV, PDF, Markdown, or TXT files that agents can search and read'),
+		).toBeInTheDocument();
+		expect(screen.getByRole('button', { name: 'Upload file' })).toBeEnabled();
 		expect(screen.getByTestId('collection-used-by-empty')).toHaveTextContent(
 			"No agents use this collection yet. Add it from an agent's Knowledge tab.",
 		);
-		expect(filePills()).toHaveLength(0);
+		expect(fileRows()).toHaveLength(0);
 	});
 
-	it('shows one pill for each file, in the order of the server', async () => {
+	it('disables the upload of an empty collection, with the reason, while no sandbox is configured', async () => {
+		await setup({ sandboxConfigured: false });
+
+		const upload = screen.getByRole('button', { name: 'Upload file' });
+		expect(upload).toHaveAttribute('aria-disabled', 'true');
+		await userEvent.hover(upload);
+		expect(await screen.findAllByText('Needs a code sandbox')).not.toHaveLength(0);
+	});
+
+	it('disables only the upload while no sandbox is configured', async () => {
+		await setup({ files: [file('f1', 'Refund policy.pdf')], sandboxConfigured: false });
+
+		expect(screen.getByRole('button', { name: 'Upload file' })).toHaveAttribute(
+			'aria-disabled',
+			'true',
+		);
+		expect(fileNames()).toEqual(['Refund policy.pdf']);
+	});
+
+	it('enables the upload while a sandbox is configured', async () => {
+		await setup();
+
+		expect(screen.getByRole('button', { name: 'Upload file' })).not.toHaveAttribute(
+			'aria-disabled',
+		);
+	});
+
+	it('shows one row for each file, in the order of the server', async () => {
 		await setup({ files: [file('f1', 'Refund policy.pdf'), file('f2', 'Price list.pdf')] });
 
-		expect(pillNames()).toEqual(['Refund policy.pdf', 'Price list.pdf']);
+		expect(fileNames()).toEqual(['Refund policy.pdf', 'Price list.pdf']);
 	});
 
-	it('uploads the selected files and adds their pills after the existing pills', async () => {
+	it('uploads the selected files and adds their rows after the existing rows', async () => {
 		await setup({ files: [file('f1', 'Refund policy.pdf')] });
 		collectionsStore.uploadCollectionFiles.mockResolvedValue([file('f2', 'Shipping policy.pdf')]);
 		const selected = [new File(['a'], 'Shipping policy.pdf')];
@@ -252,7 +328,7 @@ describe('CollectionView', () => {
 		await selectFiles(selected);
 
 		expect(collectionsStore.uploadCollectionFiles).toHaveBeenCalledWith('p1', 'c1', selected);
-		await waitFor(() => expect(pillNames()).toEqual(['Refund policy.pdf', 'Shipping policy.pdf']));
+		await waitFor(() => expect(fileNames()).toEqual(['Refund policy.pdf', 'Shipping policy.pdf']));
 	});
 
 	it('does not add the files of an upload that ends after the page opens a different collection', async () => {
@@ -270,16 +346,16 @@ describe('CollectionView', () => {
 			data: [file('f9', 'NDA template.pdf')],
 		});
 		await rendered.rerender({ collectionId: 'c2' });
-		await waitFor(() => expect(pillNames()).toEqual(['NDA template.pdf']));
+		await waitFor(() => expect(fileNames()).toEqual(['NDA template.pdf']));
 		upload.resolve([file('f2', 'Late upload.pdf')]);
 		await flushPromises();
 
-		expect(pillNames()).toEqual(['NDA template.pdf']);
+		expect(fileNames()).toEqual(['NDA template.pdf']);
 		// The row is usable again when the old upload ends.
 		expect(screen.getByRole('button', { name: 'Upload file' })).toBeEnabled();
 	});
 
-	it('shows the server error and adds no pill when the upload fails', async () => {
+	it('shows the server error and adds no row when the upload fails', async () => {
 		await setup();
 		const error = new Error('A knowledge file named "a.pdf" already exists in this collection');
 		collectionsStore.uploadCollectionFiles.mockRejectedValue(error);
@@ -289,7 +365,7 @@ describe('CollectionView', () => {
 		await waitFor(() =>
 			expect(showErrorMock).toHaveBeenCalledWith(error, 'Could not upload a.pdf'),
 		);
-		expect(filePills()).toHaveLength(0);
+		expect(fileRows()).toHaveLength(0);
 	});
 
 	it('keeps the files that upload when another file of the selection fails', async () => {
@@ -302,11 +378,232 @@ describe('CollectionView', () => {
 
 		await selectFiles(selected);
 
-		await waitFor(() => expect(pillNames()).toEqual(['Price list.pdf']));
+		await waitFor(() => expect(fileNames()).toEqual(['Price list.pdf']));
 		expect(collectionsStore.uploadCollectionFiles).toHaveBeenCalledWith('p1', 'c1', [selected[0]]);
 		expect(collectionsStore.uploadCollectionFiles).toHaveBeenCalledWith('p1', 'c1', [selected[1]]);
 		expect(showErrorMock).toHaveBeenCalledTimes(1);
 		expect(showErrorMock).toHaveBeenCalledWith(error, 'Could not upload a.pdf');
+	});
+
+	describe('files with a name that is in the collection', () => {
+		it('asks to replace a file uploaded on its own and swaps its row for the new file', async () => {
+			await setup({ files: [file('f1', 'Refund policy.pdf'), file('f2', 'Price list.pdf')] });
+			collectionsStore.replaceCollectionFile.mockResolvedValue(file('f3', 'Refund policy.txt'));
+			// A PDF is stored as text, so the text file has the same name for the agents.
+			const selected = selectedFile('Refund policy.txt');
+
+			await selectFiles([selected]);
+
+			expect(openAgentConfirmationModal).toHaveBeenCalledWith({
+				title: 'Replace "Refund policy.pdf"?',
+				description:
+					'This collection already has a file named "Refund policy.pdf". After replacing it, every agent that uses the collection will find the new file.',
+				confirmButtonText: 'Replace file',
+				cancelButtonText: 'Cancel',
+			});
+			await waitFor(() => expect(fileNames()).toEqual(['Price list.pdf', 'Refund policy.txt']));
+			expect(collectionsStore.replaceCollectionFile).toHaveBeenCalledWith(
+				'p1',
+				'c1',
+				'f1',
+				selected,
+			);
+			expect(collectionsStore.uploadCollectionFiles).not.toHaveBeenCalled();
+			expect(track).not.toHaveBeenCalled();
+		});
+
+		it('sends nothing when the user cancels the replace', async () => {
+			await setup({ files: [file('f1', 'Refund policy.pdf')] });
+			openAgentConfirmationModal.mockResolvedValue(MODAL_CANCEL);
+
+			await selectFiles([selectedFile('Refund policy.pdf')]);
+			await flushPromises();
+
+			expect(collectionsStore.replaceCollectionFile).not.toHaveBeenCalled();
+			expect(collectionsStore.uploadCollectionFiles).not.toHaveBeenCalled();
+			expect(fileNames()).toEqual(['Refund policy.pdf']);
+		});
+
+		const notFound = () => new ResponseError('Knowledge file not found', { httpStatusCode: 404 });
+
+		it('uploads the file as a new file when another user deleted the replaced file', async () => {
+			await setup({ files: [file('f1', 'Refund policy.pdf'), file('f2', 'Price list.pdf')] });
+			collectionsStore.replaceCollectionFile.mockRejectedValue(notFound());
+			collectionsStore.listCollectionFiles.mockResolvedValue({
+				count: 1,
+				totalSizeBytes: 1,
+				data: [file('f2', 'Price list.pdf')],
+			});
+			collectionsStore.uploadCollectionFiles.mockResolvedValue([file('f3', 'Refund policy.pdf')]);
+			const selected = selectedFile('Refund policy.pdf');
+
+			await selectFiles([selected]);
+
+			await waitFor(() => expect(fileNames()).toEqual(['Price list.pdf', 'Refund policy.pdf']));
+			expect(collectionsStore.uploadCollectionFiles).toHaveBeenCalledWith('p1', 'c1', [selected]);
+			expect(openAgentConfirmationModal).toHaveBeenCalledTimes(1);
+			expect(showErrorMock).not.toHaveBeenCalled();
+		});
+
+		it('asks again and replaces the newer file when another user replaced the file first', async () => {
+			await setup({ files: [file('f1', 'Refund policy.pdf'), file('f9', 'Price list.pdf')] });
+			collectionsStore.replaceCollectionFile
+				.mockRejectedValueOnce(notFound())
+				.mockResolvedValueOnce(file('f3', 'Refund policy.pdf'));
+			// The other user replaced the PDF with a text file, which is now at the end of the list.
+			collectionsStore.listCollectionFiles.mockResolvedValue({
+				count: 2,
+				totalSizeBytes: 2,
+				data: [file('f9', 'Price list.pdf'), file('f2', 'Refund policy.txt')],
+			});
+			const selected = selectedFile('Refund policy.pdf');
+
+			await selectFiles([selected]);
+
+			await waitFor(() =>
+				expect(collectionsStore.replaceCollectionFile).toHaveBeenLastCalledWith(
+					'p1',
+					'c1',
+					'f2',
+					selected,
+				),
+			);
+			expect(openAgentConfirmationModal).toHaveBeenCalledTimes(2);
+			expect(openAgentConfirmationModal).toHaveBeenLastCalledWith(
+				expect.objectContaining({
+					description: expect.stringContaining('"Refund policy.txt"'),
+				}),
+			);
+			expect(collectionsStore.uploadCollectionFiles).not.toHaveBeenCalled();
+			await waitFor(() => expect(fileNames()).toEqual(['Price list.pdf', 'Refund policy.pdf']));
+			expect(showErrorMock).not.toHaveBeenCalled();
+		});
+
+		it('shows the error and uploads nothing when the collection is gone', async () => {
+			await setup({ files: [file('f1', 'Refund policy.pdf')] });
+			collectionsStore.replaceCollectionFile.mockRejectedValue(notFound());
+			const error = new ResponseError('Knowledge collection not found', { httpStatusCode: 404 });
+			collectionsStore.listCollectionFiles.mockRejectedValue(error);
+
+			await selectFiles([selectedFile('Refund policy.pdf')]);
+
+			await waitFor(() =>
+				expect(showErrorMock).toHaveBeenCalledWith(error, 'Could not replace Refund policy.pdf'),
+			);
+			expect(collectionsStore.uploadCollectionFiles).not.toHaveBeenCalled();
+		});
+
+		it('keeps the old row and shows the server error when the replace fails', async () => {
+			await setup({ files: [file('f1', 'Refund policy.pdf')] });
+			const error = new Error('Collection limit reached');
+			collectionsStore.replaceCollectionFile.mockRejectedValue(error);
+
+			await selectFiles([selectedFile('Refund policy.pdf')]);
+
+			await waitFor(() =>
+				expect(showErrorMock).toHaveBeenCalledWith(error, 'Could not replace Refund policy.pdf'),
+			);
+			expect(fileNames()).toEqual(['Refund policy.pdf']);
+			expect(collectionsStore.uploadCollectionFiles).not.toHaveBeenCalled();
+		});
+
+		it('does not count the replaced file against the total size limit', async () => {
+			await setup({ files: [file('f1', 'a.pdf', 6 * MB)] });
+			useSettingsStore().moduleSettings = {
+				knowledge: {
+					limits: { maxFileSizeBytes: 25 * MB, maxFilesPerUpload: 10, maxTotalSizeBytes: 10 * MB },
+				},
+			} as FrontendModuleSettings;
+			collectionsStore.replaceCollectionFile.mockResolvedValue(file('f2', 'a.pdf', 8 * MB));
+
+			await selectFiles([selectedFile('a.pdf', 8 * MB)]);
+
+			await waitFor(() => expect(collectionsStore.replaceCollectionFile).toHaveBeenCalled());
+			expect(showErrorMock).not.toHaveBeenCalled();
+		});
+
+		it('shows the size error and does not ask to replace a file that is too large', async () => {
+			await setup({ files: [file('f1', 'Refund policy.pdf')] });
+
+			await selectFiles([selectedFile('Refund policy.pdf', 25 * MB + 1)]);
+
+			await waitFor(() =>
+				expect(showErrorMock).toHaveBeenCalledWith(
+					expect.objectContaining({ message: 'Refund policy.pdf is larger than 25 MB.' }),
+					'File too large',
+				),
+			);
+			expect(openAgentConfirmationModal).not.toHaveBeenCalled();
+			expect(collectionsStore.replaceCollectionFile).not.toHaveBeenCalled();
+			expect(collectionsStore.uploadCollectionFiles).not.toHaveBeenCalled();
+		});
+
+		it('skips a duplicate in a larger selection, says how to replace it, and uploads the rest', async () => {
+			await setup({ files: [file('f1', 'Refund policy.pdf')] });
+			mockedStore(useRootStore).pushRef = 'push-ref-1';
+			collectionsStore.uploadCollectionFiles.mockResolvedValue([file('f2', 'Price list.pdf')]);
+			const priceList = selectedFile('Price list.pdf');
+
+			await selectFiles([selectedFile('Refund policy.pdf'), priceList]);
+
+			await waitFor(() => expect(fileNames()).toEqual(['Refund policy.pdf', 'Price list.pdf']));
+			expect(openAgentConfirmationModal).not.toHaveBeenCalled();
+			expect(collectionsStore.uploadCollectionFiles).toHaveBeenCalledTimes(1);
+			expect(collectionsStore.uploadCollectionFiles).toHaveBeenCalledWith('p1', 'c1', [priceList]);
+			expect(showErrorMock).toHaveBeenCalledTimes(1);
+			expect(showErrorMock).toHaveBeenCalledWith(
+				expect.objectContaining({
+					message:
+						'This collection already has a file named "Refund policy.pdf". To replace it, upload the file on its own.',
+				}),
+				'1 file not uploaded',
+			);
+			expect(track).toHaveBeenCalledWith(
+				TELEMETRY_EVENT.AGENTS.USER_FAILED_KNOWLEDGE_COLLECTION_UPLOAD,
+				{
+					stage: 'client',
+					collection_id: 'c1',
+					file_count: 1,
+					reason: 'duplicate_name',
+					push_ref: 'push-ref-1',
+				},
+			);
+		});
+
+		it('uploads nothing and names the files of the collection when the whole selection is in it', async () => {
+			await setup({ files: [file('f1', 'a.pdf'), file('f2', 'b.pdf')] });
+
+			// `b.txt` has the stored name of `b.pdf`, so the message names `b.pdf`.
+			await selectFiles([selectedFile('a.pdf'), selectedFile('b.txt')]);
+
+			await waitFor(() =>
+				expect(showErrorMock).toHaveBeenCalledWith(
+					expect.objectContaining({
+						message:
+							'This collection already has files named "a.pdf", "b.pdf". To replace a file, upload it on its own.',
+					}),
+					'2 files not uploaded',
+				),
+			);
+			expect(collectionsStore.uploadCollectionFiles).not.toHaveBeenCalled();
+			expect(openAgentConfirmationModal).not.toHaveBeenCalled();
+		});
+
+		it('names a file of the collection once when two selected files match it', async () => {
+			await setup({ files: [file('f1', 'a.pdf')] });
+
+			await selectFiles([selectedFile('a.pdf'), selectedFile('a.txt')]);
+
+			await waitFor(() =>
+				expect(showErrorMock).toHaveBeenCalledWith(
+					expect.objectContaining({
+						message:
+							'This collection already has a file named "a.pdf". To replace it, upload the file on its own.',
+					}),
+					'2 files not uploaded',
+				),
+			);
+		});
 	});
 
 	describe('checks before the upload', () => {
@@ -325,7 +622,7 @@ describe('CollectionView', () => {
 
 			await selectFiles([selectedFile('big.pdf', 25 * MB + 1), small]);
 
-			await waitFor(() => expect(pillNames()).toEqual(['small.pdf']));
+			await waitFor(() => expect(fileNames()).toEqual(['small.pdf']));
 			expect(showErrorMock).toHaveBeenCalledTimes(1);
 			expect(showErrorMock).toHaveBeenCalledWith(
 				expect.objectContaining({ message: 'big.pdf is larger than 25 MB.' }),
@@ -342,7 +639,7 @@ describe('CollectionView', () => {
 
 			await selectFiles([selectedFile('setup.exe'), allowed]);
 
-			await waitFor(() => expect(pillNames()).toEqual(['Notes.md']));
+			await waitFor(() => expect(fileNames()).toEqual(['Notes.md']));
 			expect(showErrorMock).toHaveBeenCalledTimes(1);
 			expect(showErrorMock).toHaveBeenCalledWith(
 				expect.objectContaining({
@@ -373,6 +670,93 @@ describe('CollectionView', () => {
 		});
 	});
 
+	describe('upload telemetry', () => {
+		const failed = (reason: string, fileCount: number) => [
+			TELEMETRY_EVENT.AGENTS.USER_FAILED_KNOWLEDGE_COLLECTION_UPLOAD,
+			{
+				stage: 'client',
+				collection_id: 'c1',
+				file_count: fileCount,
+				reason,
+				push_ref: 'push-ref-1',
+			},
+		];
+
+		beforeEach(() => {
+			collectionsStore = mockedStore(useCollectionsStore);
+		});
+
+		it('tracks nothing for a selection that passes every check', async () => {
+			await setup();
+			mockedStore(useRootStore).pushRef = 'push-ref-1';
+			collectionsStore.uploadCollectionFiles.mockResolvedValue([file('f2', 'a.pdf')]);
+
+			await selectFiles([selectedFile('a.pdf')]);
+
+			await waitFor(() => expect(fileNames()).toEqual(['a.pdf']));
+			expect(track).not.toHaveBeenCalled();
+		});
+
+		it('tracks one event for each reason with its file count, and still uploads the other file', async () => {
+			await setup();
+			mockedStore(useRootStore).pushRef = 'push-ref-1';
+			collectionsStore.uploadCollectionFiles.mockResolvedValue([file('f2', 'ok.pdf')]);
+
+			await selectFiles([
+				selectedFile('setup.exe'),
+				selectedFile('run.exe'),
+				selectedFile('big.pdf', 25 * MB + 1),
+				selectedFile('ok.pdf'),
+			]);
+
+			await waitFor(() => expect(fileNames()).toEqual(['ok.pdf']));
+			expect(track).toHaveBeenCalledTimes(2);
+			expect(track).toHaveBeenCalledWith(...failed('file_type', 2));
+			expect(track).toHaveBeenCalledWith(...failed('file_size', 1));
+		});
+
+		it('tracks the reason and uploads nothing when no file is left', async () => {
+			await setup();
+			mockedStore(useRootStore).pushRef = 'push-ref-1';
+
+			await selectFiles([selectedFile('setup.exe')]);
+
+			await waitFor(() => expect(track).toHaveBeenCalledTimes(1));
+			expect(track).toHaveBeenCalledWith(...failed('file_type', 1));
+			expect(collectionsStore.uploadCollectionFiles).not.toHaveBeenCalled();
+		});
+
+		it('tracks only the reason of a selection over the total limit', async () => {
+			await setup({ files: [file('f1', 'a.pdf', 6 * MB)] });
+			mockedStore(useRootStore).pushRef = 'push-ref-1';
+			useSettingsStore().moduleSettings = {
+				knowledge: {
+					limits: { maxFileSizeBytes: 25 * MB, maxFilesPerUpload: 10, maxTotalSizeBytes: 10 * MB },
+				},
+			} as FrontendModuleSettings;
+
+			await selectFiles([selectedFile('b.pdf', 3 * MB), selectedFile('c.pdf', 1 * MB + 1)]);
+
+			await waitFor(() => expect(track).toHaveBeenCalledTimes(1));
+			expect(track).toHaveBeenCalledWith(...failed('total_limit', 2));
+		});
+
+		it('tracks only the reason of a selection over the file count limit', async () => {
+			await setup();
+			mockedStore(useRootStore).pushRef = 'push-ref-1';
+			useSettingsStore().moduleSettings = {
+				knowledge: {
+					limits: { maxFileSizeBytes: 100, maxFilesPerUpload: 1, maxTotalSizeBytes: 100 },
+				},
+			} as FrontendModuleSettings;
+
+			await selectFiles([selectedFile('a.pdf'), selectedFile('b.pdf')]);
+
+			await waitFor(() => expect(track).toHaveBeenCalledTimes(1));
+			expect(track).toHaveBeenCalledWith(...failed('too_many_files', 2));
+		});
+	});
+
 	it('uploads no file when the selection has more files than the upload limit', async () => {
 		await setup();
 		useSettingsStore().moduleSettings = {
@@ -389,12 +773,11 @@ describe('CollectionView', () => {
 		expect(collectionsStore.uploadCollectionFiles).not.toHaveBeenCalled();
 	});
 
-	it('deletes a file from the right-click menu of its pill after the confirmation', async () => {
+	it('deletes a file from the menu of its row after the confirmation', async () => {
 		await setup({ files: [file('f1', 'Refund policy.pdf'), file('f2', 'Price list.pdf')] });
 		collectionsStore.deleteCollectionFile.mockResolvedValue();
 
-		await fireEvent.contextMenu(screen.getByRole('button', { name: 'Refund policy.pdf' }));
-		await userEvent.click(await screen.findByRole('menuitem', { name: 'Delete file' }));
+		await deleteFromRowMenu('Refund policy.pdf');
 
 		expect(openAgentConfirmationModal).toHaveBeenCalledWith({
 			title: 'Delete Refund policy.pdf?',
@@ -404,77 +787,62 @@ describe('CollectionView', () => {
 			cancelButtonText: 'Cancel',
 		});
 		expect(collectionsStore.deleteCollectionFile).toHaveBeenCalledWith('p1', 'c1', 'f1');
-		await waitFor(() => expect(pillNames()).toEqual(['Price list.pdf']));
+		await waitFor(() => expect(fileNames()).toEqual(['Price list.pdf']));
 	});
 
 	it('keeps the file when the user cancels the confirmation', async () => {
 		await setup({ files: [file('f1', 'Refund policy.pdf')] });
 		openAgentConfirmationModal.mockResolvedValue(MODAL_CANCEL);
 
-		await fireEvent.contextMenu(screen.getByRole('button', { name: 'Refund policy.pdf' }));
-		await userEvent.click(await screen.findByRole('menuitem', { name: 'Delete file' }));
+		await deleteFromRowMenu('Refund policy.pdf');
 		await flushPromises();
 
 		expect(collectionsStore.deleteCollectionFile).not.toHaveBeenCalled();
-		expect(pillNames()).toEqual(['Refund policy.pdf']);
+		expect(fileNames()).toEqual(['Refund policy.pdf']);
 	});
 
-	it('keeps the pill and shows the error when the delete fails', async () => {
+	it('keeps the row and shows the error when the delete fails', async () => {
 		await setup({ files: [file('f1', 'Refund policy.pdf')] });
 		const error = new Error('You do not have permission to change this knowledge collection.');
 		collectionsStore.deleteCollectionFile.mockRejectedValue(error);
 
-		await fireEvent.contextMenu(screen.getByRole('button', { name: 'Refund policy.pdf' }));
-		await userEvent.click(await screen.findByRole('menuitem', { name: 'Delete file' }));
+		await deleteFromRowMenu('Refund policy.pdf');
 
 		await waitFor(() => expect(showErrorMock).toHaveBeenCalledWith(error, expect.any(String)));
-		expect(pillNames()).toEqual(['Refund policy.pdf']);
+		expect(fileNames()).toEqual(['Refund policy.pdf']);
 	});
 
 	it('offers no upload and no delete to a user without the scope', async () => {
 		await setup({ canEdit: false, files: [file('f1', 'Refund policy.pdf')] });
 
-		expect(pillNames()).toEqual(['Refund policy.pdf']);
+		expect(fileNames()).toEqual(['Refund policy.pdf']);
 		expect(screen.queryByRole('button', { name: 'Upload file' })).toBeNull();
-
-		await fireEvent.contextMenu(filePills()[0]);
-		await flushPromises();
-
-		expect(screen.queryByRole('menuitem', { name: 'Delete file' })).toBeNull();
+		expect(panelParts('agent-files-actions')).toEqual([]);
 	});
 
 	describe('file viewer', () => {
-		it('shows the text of a file when its pill is clicked', async () => {
-			await setup({ files: [file('f1', 'Refund policy.pdf')] });
-			collectionsStore.getCollectionFileContent.mockResolvedValue({
-				content: 'Refunds within 30 days',
-				truncated: false,
-			});
-
-			await userEvent.click(screen.getByRole('button', { name: 'Refund policy.pdf' }));
-
-			expect(await screen.findByText('Refunds within 30 days')).toBeInTheDocument();
-			expect(collectionsStore.getCollectionFileContent).toHaveBeenCalledWith('p1', 'c1', 'f1');
-		});
-
-		it('deletes the viewed file after the confirmation and closes the viewer', async () => {
+		it('deletes the viewed file with the same confirmation as the menu and closes the viewer', async () => {
 			await setup({ files: [file('f1', 'Refund policy.pdf')] });
 			collectionsStore.getCollectionFileContent.mockResolvedValue({
 				content: 'Refunds within 30 days',
 				truncated: false,
 			});
 			collectionsStore.deleteCollectionFile.mockResolvedValue();
-			await userEvent.click(screen.getByRole('button', { name: 'Refund policy.pdf' }));
+			await userEvent.click(screen.getByRole('row', { name: /Refund policy\.pdf/ }));
 			await screen.findByText('Refunds within 30 days');
+			expect(collectionsStore.getCollectionFileContent).toHaveBeenCalledWith('p1', 'c1', 'f1');
 
 			await userEvent.click(screen.getByRole('button', { name: 'Delete file' }));
 
 			expect(openAgentConfirmationModal).toHaveBeenCalledTimes(1);
+			expect(openAgentConfirmationModal).toHaveBeenCalledWith(
+				expect.objectContaining({ title: 'Delete Refund policy.pdf?' }),
+			);
 			expect(collectionsStore.deleteCollectionFile).toHaveBeenCalledWith('p1', 'c1', 'f1');
 			await waitFor(() =>
 				expect(screen.queryByText('Refunds within 30 days')).not.toBeInTheDocument(),
 			);
-			expect(pillNames()).toEqual([]);
+			expect(fileNames()).toEqual([]);
 		});
 
 		it('lets a user without the scope read a file, without Delete file', async () => {
@@ -494,11 +862,14 @@ describe('CollectionView', () => {
 	it('tells a user without the scope that the collection has no files', async () => {
 		await setup({ canEdit: false });
 
-		expect(screen.getByTestId('collection-files-empty')).toHaveTextContent('No files yet');
+		expect(screen.getByText('No files yet')).toBeInTheDocument();
 		expect(screen.queryByRole('button', { name: 'Upload file' })).toBeNull();
+		expect(
+			screen.queryByText('Upload CSV, PDF, Markdown, or TXT files that agents can search and read'),
+		).toBeNull();
 	});
 
-	it('shows each agent with the name of its project', async () => {
+	it('shows each agent with the name of its project, as a link to the agent', async () => {
 		await setup({
 			agents: [
 				{ id: 'a1', name: 'Support agent', projectId: 'p1' },
@@ -510,6 +881,8 @@ describe('CollectionView', () => {
 		expect(known).toHaveTextContent('Support agent');
 		expect(known).toHaveTextContent('Darwin');
 		expect(unknown.textContent?.trim()).toBe('Other agent');
+		expect(known).toHaveAttribute('href', '/p1/a1');
+		expect(unknown).toHaveAttribute('href', '/unknown/a2');
 		expect(screen.queryByTestId('collection-used-by-empty')).not.toBeInTheDocument();
 	});
 
@@ -525,32 +898,30 @@ describe('CollectionView', () => {
 	});
 
 	describe('actions menu', () => {
-		it('offers Rename, Edit description and Delete to a user who can change the collection', async () => {
+		it('offers Rename, Edit description, Move and Delete to a user who can change the collection', async () => {
 			await setup();
 
 			await openMenu();
 
 			await screen.findByRole('menuitem', { name: 'Rename' });
-			expect(menuLabels()).toEqual(['Rename', 'Edit description', 'Delete']);
+			expect(menuLabels()).toEqual(['Rename', 'Edit description', 'Move', 'Delete']);
 		});
 
-		it('starts the rename in the breadcrumb from Rename in the menu', async () => {
+		it('starts the rename in the title from Rename in the menu', async () => {
 			await setup();
 
 			await pickAction('Rename');
 
-			await waitFor(() => expect(crumbInput()).toHaveFocus());
+			await waitFor(() => expect(titleInput()).toHaveFocus());
 		});
 
-		it('shows no menu, a plain title and a plain crumb to a user without the scope', async () => {
+		it('shows no menu and a plain title to a user without the scope', async () => {
 			await setup({ canEdit: false });
 			const heading = screen.getByRole('heading', { level: 1 });
 
 			expect(screen.queryByTestId('collection-actions')).toBeNull();
 			expect(heading).toHaveTextContent('Customer support');
 			expect(within(heading).queryByTestId('inline-edit-input')).toBeNull();
-			expect(screen.queryByTestId('collection-name-crumb-edit')).toBeNull();
-			expect(currentCrumb()).toHaveAttribute('title', 'Customer support');
 			expect(await tabsIntoTitle()).toBe(false);
 			expect(collectionsStore.updateCollection).not.toHaveBeenCalled();
 		});
@@ -565,7 +936,7 @@ describe('CollectionView', () => {
 	});
 
 	describe('rename', () => {
-		it('saves the new name and shows it in the title, the breadcrumb and the document title', async () => {
+		it('saves the new name and shows it in the title and the document title', async () => {
 			await setup();
 			collectionsStore.updateCollection.mockResolvedValue(
 				collectionDto({ name: 'Support handbook' }),
@@ -576,27 +947,9 @@ describe('CollectionView', () => {
 			expect(collectionsStore.updateCollection).toHaveBeenCalledWith('p1', 'c1', {
 				name: 'Support handbook',
 			});
-			await waitFor(() => expect(currentCrumb()).toHaveAttribute('title', 'Support handbook'));
+			await waitFor(() => expect(savedName()).toContain('Support handbook'));
 			expect(titlePreview()).toHaveTextContent('Support handbook');
-			expect(document.title).toContain('Support handbook');
 			expect(showMessageMock).not.toHaveBeenCalled();
-		});
-
-		it('saves a new name from the breadcrumb and shows it in the title', async () => {
-			await setup();
-			collectionsStore.updateCollection.mockResolvedValue(
-				collectionDto({ name: 'Support handbook' }),
-			);
-
-			await userEvent.click(crumbPreview());
-			await userEvent.clear(crumbInput());
-			await userEvent.type(crumbInput(), 'Support handbook{Enter}');
-
-			expect(collectionsStore.updateCollection).toHaveBeenCalledWith('p1', 'c1', {
-				name: 'Support handbook',
-			});
-			await waitFor(() => expect(titlePreview()).toHaveTextContent('Support handbook'));
-			expect(crumbPreview()).toHaveTextContent('Support handbook');
 		});
 
 		it('keeps the saved name and sends nothing when the user empties the title', async () => {
@@ -633,7 +986,7 @@ describe('CollectionView', () => {
 				),
 			);
 			expect(titlePreview()).toHaveTextContent('Product docs');
-			expect(currentCrumb()).toHaveAttribute('title', 'Customer support');
+			expect(savedName()).toContain('Customer support');
 			expect(showErrorMock).not.toHaveBeenCalled();
 
 			// The saved name typed back needs no request and clears the error.
@@ -659,7 +1012,7 @@ describe('CollectionView', () => {
 			await typeTitle('Product docs');
 
 			expect(collectionsStore.updateCollection).toHaveBeenCalledTimes(2);
-			await waitFor(() => expect(currentCrumb()).toHaveAttribute('title', 'Product docs'));
+			await waitFor(() => expect(savedName()).toContain('Product docs'));
 			expect(titlePreview()).toHaveTextContent('Product docs');
 			expect(screen.queryByRole('alert')).toBeNull();
 		});
@@ -824,14 +1177,14 @@ describe('CollectionView', () => {
 				collectionDto({ name: 'Support handbook' }),
 			);
 			await typeTitle('Support handbook');
-			await waitFor(() => expect(currentCrumb()).toHaveAttribute('title', 'Support handbook'));
+			await waitFor(() => expect(savedName()).toContain('Support handbook'));
 
 			// The description request read the collection before the rename, so it has the old name.
 			descriptionSave.resolve(collectionDto({ description: 'Refunds, pricing and shipping' }));
 			await flushPromises();
 
 			expect(titlePreview()).toHaveTextContent('Support handbook');
-			expect(currentCrumb()).toHaveAttribute('title', 'Support handbook');
+			expect(savedName()).toContain('Support handbook');
 			expect(screen.getByTestId('collection-description')).toHaveTextContent(
 				'Refunds, pricing and shipping',
 			);
@@ -869,13 +1222,47 @@ describe('CollectionView', () => {
 		});
 	});
 
+	describe('move', () => {
+		it('opens the page again under the new project after the move', async () => {
+			await setup();
+			mockedStore(useProjectsStore).myProjects = [
+				{ ...createProjectListItem('team'), id: 'p1', name: 'Darwin', scopes: ['agent:update'] },
+				{ ...createProjectListItem('team'), id: 'p2', name: 'Ops', scopes: ['agent:update'] },
+			];
+			collectionsStore.getMovePreview.mockResolvedValue({ agents: [], nameInUse: false });
+			collectionsStore.moveCollection.mockResolvedValue(
+				collectionDto({ homeProject: { id: 'p2', name: 'Ops', type: 'team' } }),
+			);
+
+			await pickAction('Move');
+			await screen.findByTestId('collection-move-dialog');
+			const options = await waitFor(async () => {
+				const items = await getDropdownItems(screen.getByTestId('project-sharing-select'));
+				expect(items).toHaveLength(1);
+				return items;
+			});
+			await userEvent.click(options[0]);
+			await waitFor(() => expect(screen.getByTestId('collection-move-confirm')).toBeEnabled());
+			await userEvent.click(screen.getByTestId('collection-move-confirm'));
+
+			expect(collectionsStore.moveCollection).toHaveBeenCalledWith('p1', 'c1', 'p2');
+			await waitFor(() =>
+				expect(replaceMock).toHaveBeenCalledWith({
+					name: VIEWS.KNOWLEDGE_COLLECTION,
+					params: { collectionProjectId: 'p2', collectionId: 'c1' },
+				}),
+			);
+			expect(screen.queryByTestId('collection-move-dialog')).toBeNull();
+		});
+	});
+
 	it('does not load the page data again after a rename or a description save', async () => {
 		await setup();
 		collectionsStore.updateCollection.mockResolvedValueOnce(
 			collectionDto({ name: 'Support handbook' }),
 		);
 		await typeTitle('Support handbook');
-		await waitFor(() => expect(currentCrumb()).toHaveAttribute('title', 'Support handbook'));
+		await waitFor(() => expect(savedName()).toContain('Support handbook'));
 
 		collectionsStore.updateCollection.mockResolvedValueOnce(
 			collectionDto({ name: 'Support handbook', description: 'Refunds only' }),
@@ -900,7 +1287,7 @@ describe('CollectionView', () => {
 				collectionDto({ id: 'c2', name: 'Legal', description: 'Contracts' }),
 			);
 			await rendered.rerender({ collectionId: 'c2' });
-			await waitFor(() => expect(currentCrumb()).toHaveAttribute('title', 'Legal'));
+			await waitFor(() => expect(savedName()).toContain('Legal'));
 		};
 
 		it('closes the description dialog and ignores a late save of the old collection', async () => {
@@ -933,13 +1320,12 @@ describe('CollectionView', () => {
 			expect(pushMock).not.toHaveBeenCalled();
 		});
 
-		it('deletes the confirmed file from the old collection and keeps the pills of the new one', async () => {
+		it('deletes the confirmed file from the old collection and keeps the rows of the new one', async () => {
 			const rendered = await setup({ files: [file('f1', 'Refund policy.pdf')] });
 			const confirmation = Promise.withResolvers<typeof MODAL_CONFIRM>();
 			openAgentConfirmationModal.mockReturnValue(confirmation.promise);
 			collectionsStore.deleteCollectionFile.mockResolvedValue();
-			await fireEvent.contextMenu(screen.getByRole('button', { name: 'Refund policy.pdf' }));
-			await userEvent.click(await screen.findByRole('menuitem', { name: 'Delete file' }));
+			await deleteFromRowMenu('Refund policy.pdf');
 
 			collectionsStore.listCollectionFiles.mockResolvedValue({
 				count: 1,
@@ -951,7 +1337,27 @@ describe('CollectionView', () => {
 			await flushPromises();
 
 			expect(collectionsStore.deleteCollectionFile).toHaveBeenCalledWith('p1', 'c1', 'f1');
-			expect(pillNames()).toEqual(['Refund policy.pdf']);
+			expect(fileNames()).toEqual(['Refund policy.pdf']);
+		});
+
+		it('closes the file viewer and loads no file of the new collection', async () => {
+			const rendered = await setup({ files: [file('f1', 'Refund policy.pdf')] });
+			collectionsStore.getCollectionFileContent.mockResolvedValue({
+				content: 'Refunds within 30 days',
+				truncated: false,
+			});
+			await userEvent.click(screen.getByRole('button', { name: 'Refund policy.pdf' }));
+			await screen.findByText('Refunds within 30 days');
+
+			await openLegal(rendered);
+			await flushPromises();
+
+			expect(screen.queryByText('Refunds within 30 days')).toBeNull();
+			expect(collectionsStore.getCollectionFileContent).toHaveBeenCalledExactlyOnceWith(
+				'p1',
+				'c1',
+				'f1',
+			);
 		});
 
 		it('does not change the new collection when a rename of the old one ends', async () => {
@@ -965,8 +1371,7 @@ describe('CollectionView', () => {
 			await flushPromises();
 
 			expect(titlePreview()).toHaveTextContent('Legal');
-			expect(currentCrumb()).toHaveAttribute('title', 'Legal');
-			expect(document.title).toContain('Legal');
+			expect(savedName()).toContain('Legal');
 			expect(document.title).not.toContain('Support handbook');
 		});
 

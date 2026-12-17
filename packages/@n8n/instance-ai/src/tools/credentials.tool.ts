@@ -68,9 +68,9 @@ export const setupHintField = z
 	.object({
 		template: z
 			.object({
-				headers: z.record(z.string()).optional(),
-				qs: z.record(z.string()).optional(),
-				body: z.record(z.unknown()).optional(),
+				headers: z.record(z.string(), z.string()).optional(),
+				qs: z.record(z.string(), z.string()).optional(),
+				body: z.record(z.string(), z.unknown()).optional(),
 			})
 			.describe(
 				'The authentication parts of the request exactly as the service documents them, with `{{placeholder}}` markers where the user\'s values go — e.g. headers: { "Authorization": "Key {{api_key}}" }. Statics (header names, version literals) are written verbatim. NEVER include a real secret value.',

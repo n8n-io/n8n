@@ -12,24 +12,21 @@ import {
 	N8nDialog,
 	N8nDialogBody,
 	N8nDialogFooter,
-	N8nIcon,
 	N8nInput,
 	N8nInputLabel,
 	N8nText,
 } from '@n8n/design-system';
 import { useI18n } from '@n8n/i18n';
-import { getProject, type Project } from '@n8n/rest-api-client/api/projects';
 import { useRootStore } from '@n8n/stores/useRootStore';
 import { computed, ref, watch } from 'vue';
 
 import { getAppPublishPreview, publishApp } from '../../apps.api';
 import AppLinkField from './AppLinkField.vue';
+import AppProjectAccessNote from './AppProjectAccessNote.vue';
 import AppPublishConnections from './AppPublishConnections.vue';
 
 const NAME_MAX_LENGTH = appVersionNameSchema.maxLength ?? 128;
 const DESCRIPTION_MAX_LENGTH = appVersionDescriptionSchema.maxLength ?? 2000;
-// Marks where the bold project name goes, so the translated sentence keeps its own word order.
-const PROJECT_MARKER = '\u0000';
 
 const props = defineProps<{ app: AppResponse; version: AppVersionResponse }>();
 
@@ -42,7 +39,6 @@ const rootStore = useRootStore();
 
 const label = ref('');
 const description = ref('');
-const project = ref<Project | null>(null);
 const busy = ref(false);
 const resources = ref<AppPublishPreviewResource[]>([]);
 const resourcesLoadFailed = ref(false);
@@ -52,21 +48,6 @@ const publishError = ref<string | null>(null);
 const unpublished = computed(() => resources.value.filter(({ published }) => !published));
 const toPublish = computed(() => unpublished.value.filter(({ canPublish }) => canPublish));
 const skipped = computed(() => unpublished.value.filter(({ canPublish }) => !canPublish));
-const availability = computed(() => {
-	if (!project.value) {
-		return { before: i18n.baseText('apps.publish.dialog.availability.projectFallback') };
-	}
-	const name =
-		project.value.type === 'personal'
-			? i18n.baseText('projects.menu.personal')
-			: (project.value.name ?? '');
-	const [before = '', after = ''] = i18n
-		.baseText('apps.publish.dialog.availability.project', {
-			interpolate: { projectName: PROJECT_MARKER },
-		})
-		.split(PROJECT_MARKER);
-	return { before, name, after };
-});
 const canPublish = computed(() => appVersionNameSchema.safeParse(label.value).success);
 
 let latestLoad = 0;
@@ -91,21 +72,12 @@ async function loadResources() {
 	}
 }
 
-async function loadProject() {
-	try {
-		project.value = await getProject(rootStore.restApiContext, props.app.projectId);
-	} catch {
-		project.value = null;
-	}
-}
-
 function reset() {
 	label.value = props.version.label ?? props.app.name;
 	description.value = props.version.description ?? '';
 	publishError.value = null;
 	resources.value = [];
 	void loadResources();
-	if (project.value?.id !== props.app.projectId) void loadProject();
 }
 
 async function publish() {
@@ -197,21 +169,12 @@ watch(open, (isOpen) => isOpen && reset(), { immediate: true });
 			>
 				{{ i18n.baseText('apps.publish.dialog.resources.loadError') }}
 			</N8nCallout>
-			<N8nText
-				tag="p"
-				size="small"
+			<AppProjectAccessNote
+				:project-id="app.projectId"
+				publishing
 				:class="$style.availability"
 				data-test-id="app-publish-availability"
-			>
-				<N8nIcon icon="info" :size="12" :class="$style.availabilityIcon" />
-				<span>
-					{{ availability.before
-					}}<strong v-if="availability.name" :class="$style.projectName">{{
-						availability.name
-					}}</strong
-					>{{ availability.after }}
-				</span>
-			</N8nText>
+			/>
 			<N8nCallout v-if="publishError" theme="danger" data-test-id="app-publish-error">
 				{{ publishError }}
 			</N8nCallout>
@@ -243,20 +206,8 @@ watch(open, (isOpen) => isOpen && reset(), { immediate: true });
 }
 
 .availability {
-	display: flex;
-	align-items: center;
-	gap: var(--spacing--3xs);
 	/* Adds to the body gap, so the line sits apart from the fields above. */
 	margin-top: var(--spacing--sm);
-	color: var(--text-color);
-}
-
-.availabilityIcon {
-	flex-shrink: 0;
-}
-
-.projectName {
-	font-weight: var(--font-weight--bold);
 }
 
 .counter {

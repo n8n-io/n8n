@@ -63,6 +63,7 @@ import { useI18n, type BaseTextKey } from '@n8n/i18n';
 import { useKeyboardNavigation } from './useKeyboardNavigation';
 
 import { useNodeTypesStore } from '@/app/stores/nodeTypes.store';
+import { useTriggerPickerScheduleFirstStore } from '@/experiments/triggerPickerScheduleFirst/stores/triggerPickerScheduleFirst.store'; // Experiment cleanup (P-GROX-1969 trigger picker schedule first)
 import { NodeConnectionTypes } from 'n8n-workflow';
 import type { NodeConnectionType, INodeFilter } from 'n8n-workflow';
 
@@ -735,6 +736,12 @@ export const useViewStacks = defineStore('nodeCreatorViewStacks', () => {
 			activeIndex: 0,
 		});
 		setStackBaselineItems();
+
+		// Experiment cleanup (P-GROX-1969 trigger picker schedule first)
+		if (stack.rootView === TRIGGER_NODE_CREATOR_VIEW) {
+			useTriggerPickerScheduleFirstStore().trackExposed();
+		}
+		// EOF Experiment cleanup
 	}
 
 	function popViewStack() {

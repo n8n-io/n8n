@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { isoDateTime } from '../../schemas/iso-date-time.schema';
 
 import {
 	MCP_SERVER_TOOL_NAME_MAX_LENGTH,
@@ -15,17 +16,17 @@ export const MCP_SERVER_TOOL_CALLS_MAX_ROWS = 10_000;
 
 export class ListMcpServerToolCallsDto extends Z.class({
 	toolName: z.string().trim().min(1).max(MCP_SERVER_TOOL_NAME_MAX_LENGTH).optional(),
-	userId: z.string().uuid().optional(),
+	userId: z.guid().optional(),
 	status: mcpServerToolCallStatusSchema.optional(),
-	startedAfter: z.string().datetime({ offset: true }).optional(),
-	startedBefore: z.string().datetime({ offset: true }).optional(),
-	sortBy: mcpServerToolCallSortBySchema.default('startedAt'),
-	sortDirection: mcpServerToolCallSortDirectionSchema.default('desc'),
+	startedAfter: isoDateTime({ offset: true }).optional(),
+	startedBefore: isoDateTime({ offset: true }).optional(),
+	sortBy: mcpServerToolCallSortBySchema.prefault('startedAt'),
+	sortDirection: mcpServerToolCallSortDirectionSchema.prefault('desc'),
 	limit: z.coerce
 		.number()
 		.int()
 		.min(1)
 		.max(MCP_SERVER_TOOL_CALLS_MAX_LIMIT)
-		.default(MCP_SERVER_TOOL_CALLS_DEFAULT_LIMIT),
-	offset: z.coerce.number().int().min(0).max(MCP_SERVER_TOOL_CALLS_MAX_ROWS).default(0),
+		.prefault(MCP_SERVER_TOOL_CALLS_DEFAULT_LIMIT),
+	offset: z.coerce.number().int().min(0).max(MCP_SERVER_TOOL_CALLS_MAX_ROWS).prefault(0),
 }) {}

@@ -38,6 +38,7 @@ const props = withDefaults(
 
 const emit = defineEmits<{
 	'update:open': [value: boolean];
+	/** The host asks for the confirmation. */
 	delete: [];
 }>();
 
@@ -210,7 +211,7 @@ watch(
 	margin: 0;
 	color: var(--text-color);
 	font-family: var(--font-family--monospace);
-	font-size: var(--font-size--2xs);
+	font-size: var(--font-size--xs);
 	line-height: var(--line-height--xl);
 	white-space: pre-wrap;
 	overflow-wrap: anywhere;

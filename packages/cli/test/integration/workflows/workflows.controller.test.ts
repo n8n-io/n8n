@@ -4565,7 +4565,7 @@ describe('POST /workflows/:workflowId/activate', () => {
 
 		expect(response.statusCode).toBe(400);
 		expect(response.body.path).toContain('versionId');
-		expect(response.body.message).toContain('Required');
+		expect(response.body.message).toContain('expected string, received undefined');
 	});
 
 	test('should return 404 when workflow does not exist', async () => {
@@ -5351,6 +5351,7 @@ describe('POST /workflows/:workflowId/run', () => {
 			Container.get(EngineDataPlaneProxyService).registerProvider({
 				startExecution,
 				getExecution,
+				getExecutionProgress: vi.fn(),
 				searchExecutions: vi.fn().mockResolvedValue({ items: [], nextCursor: null, total: 0 }),
 				findLatestExecution: vi.fn(),
 				cancelExecution: vi.fn(),
@@ -5589,6 +5590,7 @@ describe('POST /workflows/:workflowId/run', () => {
 			Container.get(EngineDataPlaneProxyService).registerProvider({
 				startExecution,
 				getExecution: vi.fn(),
+				getExecutionProgress: vi.fn(),
 				searchExecutions: vi.fn().mockResolvedValue({ items: [], nextCursor: null, total: 0 }),
 				findLatestExecution: vi.fn(),
 				cancelExecution: vi.fn(),

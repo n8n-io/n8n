@@ -9,6 +9,7 @@ import type {
 	ThreadTitleUpdate,
 	StreamChunk,
 } from '@n8n/agents';
+import { runWithModelCallContext, type ModelCallContext } from '@n8n/ai-utilities/model-usage';
 import type { AgentBackgroundJobSignal, ToolCallSimulation } from '@n8n/api-types';
 import type { OperationContext } from '@n8n/db';
 import type { Principal } from '@n8n/permissions';
@@ -857,18 +858,43 @@ export class AgentTurnExecutionService {
 			void this.agentExecutionService.recordSideCallUsage(executionId, threadId, report);
 			await callerOnSideCallUsage?.(report);
 		};
-		// The SDK stores a generated title beside the turn. Copy it to the thread
-		// list as soon as it exists, so open lists do not wait for the turn to end.
-		const callerOnThreadTitle = turn.options.onThreadTitle;
-		turn.options.onThreadTitle = async (update: ThreadTitleUpdate) => {
+		turn.options.onThreadTitle = this.threadTitleHandler(
+			config.context,
+			turn.options.onThreadTitle,
+		);
+		// Every model call of the turn, side calls included, is recorded for this agent and thread.
+		const modelCallContext: ModelCallContext = {
+			callerType: 'agent',
+			projectId: config.context.projectId,
+			agentId: config.context.agentId,
+			threadId,
+			executionId,
+			userId: turn.recording.telemetry?.userId ?? chatControl?.userId,
+		};
+		return await runWithModelCallContext(
+			modelCallContext,
+			async () => await this.startTurn(turn, config, recorder, state),
+		);
+	}
+
+	/**
+	 * The `onThreadTitle` callback of a recorded run. The SDK stores a generated
+	 * title beside the run. This copies it to the thread list as soon as it
+	 * exists, so open lists do not wait for the run to end. Every recorded run
+	 * must pass it: no other path copies the title to the thread list.
+	 */
+	threadTitleHandler(
+		context: { projectId: string; agentId: string; threadId: string },
+		callerOnThreadTitle?: (update: ThreadTitleUpdate) => void | Promise<void>,
+	): (update: ThreadTitleUpdate) => Promise<void> {
+		return async (update) => {
 			await this.agentExecutionService.applyGeneratedTitle(
-				config.context,
+				context,
 				update.title,
 				update.emoji ?? null,
 			);
 			await callerOnThreadTitle?.(update);
 		};
-		return await this.startTurn(turn, config, recorder, state);
 	}
 
 	private *streamStartTurnNotices(

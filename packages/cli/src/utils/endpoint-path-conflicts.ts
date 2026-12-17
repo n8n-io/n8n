@@ -39,6 +39,31 @@ const takesRequestsOf = (outer: EndpointRoute, inner: EndpointRoute): boolean =>
 const overlaps = (a: EndpointRoute, b: EndpointRoute): boolean =>
 	takesRequestsOf(a, b) || takesRequestsOf(b, a);
 
+const catchAll = (envVar: string, value: string): EndpointRoute => ({
+	envVar,
+	value,
+	mountPath: value,
+	depth: Infinity,
+});
+
+// Waiting routes are `/:path{/:suffix}`, so they answer at most two segments.
+const waiting = (envVar: string, value: string): EndpointRoute => ({
+	...catchAll(envVar, value),
+	depth: 2,
+});
+
+/** The routes that `AbstractServer` registers before the body parser and the controllers. */
+const webhookRoutes = ({ endpoints }: GlobalConfig): EndpointRoute[] => [
+	catchAll('N8N_ENDPOINT_FORM', endpoints.form),
+	catchAll('N8N_ENDPOINT_WEBHOOK', endpoints.webhook),
+	waiting('N8N_ENDPOINT_FORM_WAIT', endpoints.formWaiting),
+	waiting('N8N_ENDPOINT_WEBHOOK_WAIT', endpoints.webhookWaiting),
+	catchAll('N8N_ENDPOINT_MCP', endpoints.mcp),
+	catchAll('N8N_ENDPOINT_FORM_TEST', endpoints.formTest),
+	catchAll('N8N_ENDPOINT_WEBHOOK_TEST', endpoints.webhookTest),
+	catchAll('N8N_ENDPOINT_MCP_TEST', endpoints.mcpTest),
+];
+
 /**
  * Finds endpoint paths where one route takes the requests of another. Two
  * routes overlap when their paths are equal, when a route answers requests
@@ -50,18 +75,6 @@ const overlaps = (a: EndpointRoute, b: EndpointRoute): boolean =>
  */
 export function findEndpointPathConflicts(globalConfig: GlobalConfig): string[] {
 	const { endpoints, publicApi } = globalConfig;
-	const catchAll = (envVar: string, value: string): EndpointRoute => ({
-		envVar,
-		value,
-		mountPath: value,
-		depth: Infinity,
-	});
-	// Waiting routes are `/:path{/:suffix}`, so they answer at most two segments.
-	const waiting = (envVar: string, value: string): EndpointRoute => ({
-		...catchAll(envVar, value),
-		depth: 2,
-	});
-
 	const routes: EndpointRoute[] = [
 		// REST controllers register fixed routes and have no fallback under the REST path.
 		{
@@ -78,14 +91,7 @@ export function findEndpointPathConflicts(globalConfig: GlobalConfig): string[] 
 			depth: Infinity,
 		},
 		catchAll('N8N_ENDPOINT_AGENT_WEBHOOK', endpoints.agentWebhook),
-		catchAll('N8N_ENDPOINT_FORM', endpoints.form),
-		catchAll('N8N_ENDPOINT_WEBHOOK', endpoints.webhook),
-		waiting('N8N_ENDPOINT_FORM_WAIT', endpoints.formWaiting),
-		waiting('N8N_ENDPOINT_WEBHOOK_WAIT', endpoints.webhookWaiting),
-		catchAll('N8N_ENDPOINT_MCP', endpoints.mcp),
-		catchAll('N8N_ENDPOINT_FORM_TEST', endpoints.formTest),
-		catchAll('N8N_ENDPOINT_WEBHOOK_TEST', endpoints.webhookTest),
-		catchAll('N8N_ENDPOINT_MCP_TEST', endpoints.mcpTest),
+		...webhookRoutes(globalConfig),
 	];
 
 	const conflicts: string[] = [];
@@ -100,4 +106,45 @@ export function findEndpointPathConflicts(globalConfig: GlobalConfig): string[] 
 	}
 
 	return conflicts;
+}
+
+/** The path before the first parameter or wildcard, for example `mcp-servers` for `/mcp-servers/:slug`. */
+const fixedPart = (path: string): string => {
+	const segments = path.split('/').filter(Boolean);
+	const firstDynamic = segments.findIndex((segment) => /[:*{(]/.test(segment));
+	return (firstDynamic === -1 ? segments : segments.slice(0, firstDynamic)).join('/');
+};
+
+/**
+ * Finds webhook-style paths that hide a route of a root-level controller. The
+ * webhook routes register before the controllers, so a request to the
+ * controller route reaches the webhook handler. For example,
+ * `N8N_ENDPOINT_MCP=mcp-server` hides `/mcp-server/http`.
+ *
+ * @param rootPaths The paths that the root-level controllers registered.
+ * @returns One line for each hidden path. Empty when nothing overlaps.
+ */
+export function findRootPathConflicts(globalConfig: GlobalConfig, rootPaths: string[]): string[] {
+	const { agentWebhook } = globalConfig.endpoints;
+	const conflicts = new Set<string>();
+
+	for (const rootPath of rootPaths) {
+		const mountPath = fixedPart(rootPath);
+		// `findEndpointPathConflicts` already checks the paths under the agent webhook path.
+		if (isSegmentPrefixOrEqual(agentWebhook, mountPath)) continue;
+
+		const controllerRoute: EndpointRoute = {
+			envVar: rootPath,
+			value: rootPath,
+			mountPath,
+			depth: 0,
+		};
+		for (const route of webhookRoutes(globalConfig)) {
+			if (takesRequestsOf(route, controllerRoute)) {
+				conflicts.add(`${route.envVar}="${route.value}" overlaps the n8n path "/${mountPath}"`);
+			}
+		}
+	}
+
+	return [...conflicts];
 }

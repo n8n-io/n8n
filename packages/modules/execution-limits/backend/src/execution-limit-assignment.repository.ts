@@ -1,3 +1,4 @@
+import type { ResolvedProjectLimit } from '@n8n/api-types';
 import {
 	BaseRepository,
 	chunkIds,
@@ -15,13 +16,7 @@ import {
 	type ExecutionLimitPolicyScope,
 } from './execution-limit-policy-scope-assignment.entity';
 import { ExecutionLimitPolicy } from './execution-limit-policy.entity';
-import type {
-	ExecutionLimits,
-	LimitPolicyRef,
-	Page,
-	PageRequest,
-	ProjectOfPolicy,
-} from './execution-limits.types';
+import type { ExecutionLimits, Page, PageRequest, ProjectOfPolicy } from './execution-limits.types';
 
 /** A policy with its values. */
 export type PolicyLimitsRow = ExecutionLimits & {
@@ -253,17 +248,22 @@ export class ExecutionLimitAssignmentRepository {
 
 	/**
 	 * Writes the period and the maximum of the instance policy, a policy with no name. Creates the
-	 * policy when the instance has none.
+	 * policy when the instance has none. Returns the id of the policy.
 	 */
-	async setInstanceLimits(limits: ExecutionLimits, ctx: OperationContext): Promise<void> {
+	async setInstanceLimits(limits: ExecutionLimits, ctx: OperationContext): Promise<string> {
 		const currentId = await this.findScopePolicyId('instance', ctx);
 		const policyId = await this.writePolicyWithNoName(currentId, limits, ctx);
 		// Stryker disable next-line ConditionalExpression: a second replace writes the same scope row.
 		if (!currentId) await this.replaceScopeAssignment(policyId, 'instance', ctx);
+
+		return policyId;
 	}
 
 	/** Reads a shared policy, or scoped limits (project or instance): a `null` name. */
-	async findPolicyRef(policyId: string, ctx: OperationContext): Promise<LimitPolicyRef | null> {
+	async findPolicyRef(
+		policyId: string,
+		ctx: OperationContext,
+	): Promise<ResolvedProjectLimit['policy'] | null> {
 		const row = await this.table.managerFor(ctx).findOne(ExecutionLimitPolicy, {
 			where: { id: policyId },
 			select: { id: true, name: true },

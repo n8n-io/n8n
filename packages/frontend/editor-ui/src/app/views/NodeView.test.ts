@@ -35,7 +35,7 @@ import { WorkflowIdKey, WorkflowDocumentStoreKey } from '../constants/injectionK
 import { computed, defineComponent, nextTick, shallowRef } from 'vue';
 import { nodeViewEventBus } from '@/app/event-bus';
 import { useProjectsStore } from '@/features/collaboration/projects/projects.store';
-import type { Project } from '@/features/collaboration/projects/projects.types';
+import type { Project, ProjectSharingData } from '@/features/collaboration/projects/projects.types';
 import { useHistoryStore } from '@/app/stores/history.store';
 import {
 	AddConnectionCommand,
@@ -241,6 +241,10 @@ describe('NodeView', () => {
 					LazyEmptyCanvasComposer: {
 						template: '<div data-test-id="empty-canvas-composer-stub" />',
 					},
+					FocusSidebar: defineComponent({
+						props: { selectedNodes: { type: Array<{ id: string }>, default: () => [] } },
+						template: `<div data-test-id="focus-sidebar-stub">{{ selectedNodes.map((node) => node.id).join(',') }}</div>`,
+					}),
 					WorkflowCanvas: defineComponent({
 						emits: [
 							'copy:nodes',
@@ -249,6 +253,7 @@ describe('NodeView', () => {
 							'run:workflow',
 							'cursor:position',
 							'create:sticky',
+							'update:selected-nodes',
 						],
 						setup(_, { emit, expose }) {
 							const canvasStore = useCanvasStore();
@@ -271,6 +276,10 @@ describe('NodeView', () => {
 							<button data-test-id="canvas-stub-replace-first" @click="replaceFirstNode" />
 							<button data-test-id="canvas-stub-select-first-group" @click="selectFirstGroup" />
 							<button
+								data-test-id="canvas-stub-select-nodes"
+								@click="$emit('update:selected-nodes', [{ id: 'n0' }, { id: 'n1' }])"
+							/>
+							<button
 								data-test-id="canvas-stub-set-viewport"
 								@click="$emit('viewport:change', { x: 0, y: 0, zoom: 1 }, { width: 1000, height: 1000 })"
 							/>
@@ -289,6 +298,21 @@ describe('NodeView', () => {
 			},
 		});
 	}
+
+	it('gives the selection of its canvas to its own focus sidebar', async () => {
+		routeMock.meta = { nodeView: true };
+		useWorkflowsListStore().addWorkflow(
+			createTestWorkflow({ id: 'w0', scopes: ['workflow:read', 'workflow:update'] }),
+		);
+		const { findByTestId } = renderNodeView();
+
+		const focusSidebar = await findByTestId('focus-sidebar-stub');
+		expect(focusSidebar).toHaveTextContent(/^$/);
+
+		await userEvent.click(await findByTestId('canvas-stub-select-nodes'));
+
+		await waitFor(() => expect(focusSidebar).toHaveTextContent('n0,n1'));
+	});
 
 	describe('Node group creation and output-plus behavior', () => {
 		function addReplacementNodeTypes() {
@@ -1315,6 +1339,26 @@ describe('NodeView', () => {
 			renderNodeView();
 
 			await waitFor(() => expect(fetchForProject).not.toHaveBeenCalled());
+		});
+
+		it('reads the policies of a saved workflow through the workflow', async () => {
+			useWorkflowsListStore().addWorkflow(createTestWorkflow({ id: 'w0' }));
+			workflowDocumentStore.setHomeProject({ id: 'team', name: 'Team' } as ProjectSharingData);
+
+			renderNodeView();
+
+			await waitFor(() =>
+				expect(fetchForProject).toHaveBeenCalledWith('team', { workflowId: 'w0' }),
+			);
+		});
+
+		it('reads the policies of a new workflow through its project', async () => {
+			workflowDocumentStore.setHomeProject({ id: 'team', name: 'Team' } as ProjectSharingData);
+
+			renderNodeView();
+
+			await waitFor(() => expect(fetchForProject).toHaveBeenCalledWith('team'));
+			expect(fetchForProject).not.toHaveBeenCalledWith('team', expect.anything());
 		});
 	});
 

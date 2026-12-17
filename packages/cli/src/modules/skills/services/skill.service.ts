@@ -33,7 +33,13 @@ import {
 	type User,
 } from '@n8n/db';
 import { Service } from '@n8n/di';
-import { ConflictError, ForbiddenError, NotFoundError, UserError } from '@n8n/errors';
+import {
+	ConflictError,
+	ForbiddenError,
+	NotFoundError,
+	UnexpectedError,
+	UserError,
+} from '@n8n/errors';
 import { ensureError } from '@n8n/utils/errors/ensure-error';
 import { generateNanoId } from '@n8n/utils/generate-nano-id';
 
@@ -75,6 +81,14 @@ import {
 import { compareSkillFilePaths, skillContentHash } from '../utils/skill-content-hash';
 import { skillGroupPage, type SkillSourceGroup } from '../utils/skill-group-page';
 import { getSkillHash } from '../utils/skill-hash';
+import {
+	normalizeSkillSnapshotId,
+	planSkillSnapshotWrites,
+	prepareSkillSnapshotImport,
+	type SkillSnapshotImportInput,
+	type SkillSnapshotImportResult,
+	type SkillSnapshotMapping,
+} from '../utils/skill-snapshot-import';
 import { withUnsentSkillFiles } from '../utils/skill-model-update';
 import { withSkillWorkflowMentionHint } from '../utils/skill-workflow-mention-hint';
 import {
@@ -86,7 +100,7 @@ import {
 } from '../utils/skill-workflow-mentions';
 import { SkillAccessService } from './skill-access.service';
 import { SkillRuntimeService } from './skill-runtime.service';
-import { SkillSyncFlagGate } from './skill-sync-flag-gate';
+import { SkillSyncGate } from './skill-sync-gate';
 import { WorkflowsInSkillsFlagGate } from './workflows-in-skills-flag-gate';
 import { SkillSyncedFromService } from './skill-synced-from.service';
 import {
@@ -141,7 +155,7 @@ function toMcpSkillContent(row: ResolvedSkillRow): McpSkillContent {
 
 function assertUnchangedSince(
 	latest: ResolvedSkillRow,
-	baseVersionId: string | undefined,
+	baseVersionId: string | null | undefined,
 	checkedTarget: SkillTarget | undefined,
 ): void {
 	if (checkedTarget && !isSameSkillTarget(latest.skill, checkedTarget)) {
@@ -206,7 +220,7 @@ export class SkillService {
 		private readonly skillsTelemetry: SkillsTelemetry,
 		private readonly syncedFrom: SkillSyncedFromService,
 		private readonly sourceRepository: SkillSourceRepository,
-		private readonly skillSyncFlagGate: SkillSyncFlagGate,
+		private readonly skillSyncGate: SkillSyncGate,
 		private readonly sourceClients: SkillSourceClientRegistry,
 		private readonly workflowsInSkillsFlagGate: WorkflowsInSkillsFlagGate,
 		private readonly instanceWriteAccess: InstanceWriteAccessService,
@@ -261,7 +275,7 @@ export class SkillService {
 
 	async list(user: User, query: ListSkillsQueryDto): Promise<SkillListResponse> {
 		if (query.groupBy === 'source' || query.sourceIds) {
-			await this.skillSyncFlagGate.assertEnabled(user);
+			this.skillSyncGate.assertEnabled();
 		}
 		if (query.attachableTo !== undefined && (query.scope || query.projectId || query.agentId)) {
 			throw new UserError('Filter by attachableTo alone, without scope, projectId or agentId.');
@@ -902,6 +916,177 @@ export class SkillService {
 		return new Map([...rows].map(([id, row]) => [id, toLatestSkill(row)]));
 	}
 
+	/** The caller checks read access. Missing identities stay absent; they never use latest. */
+	async findImportSnapshots(
+		skillId: string,
+		originVersionIds: string[],
+		target: SkillTarget,
+		ctx: OperationContext = {},
+	): Promise<Map<string, SkillSnapshotMapping>> {
+		const identities = [...new Set(originVersionIds.map(normalizeSkillSnapshotId))];
+		const [skill] = await this.skillRepository.findByIds([skillId], ctx);
+		if (!skill) throw new NotFoundError('Skill not found');
+		if (!isSameSkillTarget(skill, target)) {
+			throw new ConflictError('The skill scope changed. Reload the skill and try again.');
+		}
+		return await this.findSnapshotMappings(skillId, identities, ctx);
+	}
+
+	private async findSnapshotMappings(
+		skillId: string,
+		identities: string[],
+		ctx: OperationContext,
+	): Promise<Map<string, SkillSnapshotMapping>> {
+		const versions = await this.skillRepository.findImportSnapshots(skillId, identities, ctx);
+		const mappings = new Map<string, SkillSnapshotMapping>();
+		for (const version of versions) {
+			const identity = (version.originVersionId ?? version.id).toLowerCase();
+			if (mappings.has(identity))
+				throw new ConflictError(
+					'Multiple saved versions match this skill version. Ask your instance administrator to check the skill’s version history.',
+				);
+			mappings.set(identity, {
+				versionId: version.id,
+				version: version.version,
+				contentHash: version.contentHash,
+			});
+		}
+		return mappings;
+	}
+
+	/** Preview the same writes as importSnapshots. The caller checks access and final names. */
+	async previewSnapshotImport(input: SkillSnapshotImportInput, ctx: OperationContext = {}) {
+		const prepared = prepareSkillSnapshotImport(input);
+		const latest = (await this.skillRepository.findLatestSaved([input.skillId], ctx)).get(
+			input.skillId,
+		);
+		if (latest) {
+			assertUnchangedSince(latest, prepared.expectedVersionId, input.target);
+		} else if (prepared.expectedVersionId !== null) throw new NotFoundError('Skill not found');
+		for (const snapshot of input.snapshots) {
+			await this.assertNoWorkflowsInInstanceSkill(input.target, snapshot.skill);
+		}
+		const mappings = latest
+			? await this.findSnapshotMappings(input.skillId, [...prepared.snapshots.keys()], ctx)
+			: new Map<string, SkillSnapshotMapping>();
+		const { chosen, writes } = planSkillSnapshotWrites(prepared, latest, mappings);
+		return {
+			name: chosen.name,
+			followingAgentIds:
+				latest && writes.length
+					? (await this.skillUsage.findFollowingAgentIds(input.skillId, ctx)).toSorted()
+					: [],
+			mappings,
+			addedSnapshots: writes
+				.filter((write) => write.originVersionId !== null)
+				.map(({ originVersionId, version }) => ({ originVersionId, version })),
+			preservationCopy: writes.find((write) => write.originVersionId === null)?.versionNote ?? null,
+		};
+	}
+
+	/**
+	 * Import one Skill batch after conflict resolution. Recheck the plan under the edit lock.
+	 * With an outer transaction, the caller refreshes following Agents after commit.
+	 */
+	async importSnapshots(
+		user: User,
+		input: SkillSnapshotImportInput,
+		ctx: OperationContext = {},
+	): Promise<SkillSnapshotImportResult> {
+		this.assertWritable();
+		const { skillId, target } = input;
+		const prepared = prepareSkillSnapshotImport(input);
+		const { expectedVersionId, snapshots } = prepared;
+		for (const snapshot of input.snapshots) {
+			await this.assertNoWorkflowsInInstanceSkill(target, snapshot.skill);
+		}
+		const result = await this.txRunner.run(ctx, async (txCtx) => {
+			let latest: ResolvedSkillRow | undefined;
+			if (expectedVersionId === null) {
+				const canCreate = await this.skillAccess.accessCheck(user, 'create', txCtx);
+				if (!canCreate(target))
+					throw new ForbiddenError('You are not allowed to create skills in this scope.');
+				if (
+					target.projectId !== null &&
+					!(await this.skillRepository.findProjects([target.projectId], txCtx)).has(
+						target.projectId,
+					)
+				) {
+					throw new NotFoundError('Project not found');
+				}
+				await this.skillRepository.lockNames(txCtx);
+				if ((await this.skillRepository.findByIds([skillId], txCtx)).length) {
+					throw new ConflictError(STALE_SKILL_MESSAGE);
+				}
+			} else {
+				await this.skillRepository.lockForEdit([skillId], txCtx);
+				latest = (await this.skillRepository.findLatestSaved([skillId], txCtx)).get(skillId);
+				if (!latest) throw new NotFoundError('Skill not found');
+				const canRead = await this.skillAccess.accessCheck(user, 'read', txCtx);
+				if (!canRead(latest.skill)) throw new NotFoundError('Skill not found');
+				const canUpdate = await this.skillAccess.accessCheck(user, 'update', txCtx);
+				if (!canUpdate(latest.skill)) {
+					throw new ForbiddenError('You can use but not edit this skill.');
+				}
+				assertUnchangedSince(latest, expectedVersionId, target);
+			}
+			const mappings = latest
+				? await this.findSnapshotMappings(skillId, [...snapshots.keys()], txCtx)
+				: new Map<string, SkillSnapshotMapping>();
+			const { chosen, writes } = planSkillSnapshotWrites(prepared, latest, mappings);
+			if (writes.length && latest && (await this.sourceRepository.isLinked(skillId, txCtx))) {
+				throw new SkillSyncedError(latest.version.name, sourceLabelOf(latest.skill.source));
+			}
+			if (!latest) await this.assertNameFree(chosen.name, target, undefined, txCtx);
+			else if (skillNameKey(chosen.name) !== skillNameKey(latest.version.name)) {
+				await this.skillRepository.lockNames(txCtx);
+				await this.assertCanRename(skillId, target, latest.version.name, chosen.name, txCtx);
+			}
+			let currentVersionId = latest?.version.id;
+			let preservationVersionId: string | null = null;
+			const addedVersionIds: string[] = [];
+			for (const { content, version, ...metadata } of writes) {
+				currentVersionId =
+					version === 1
+						? await this.skillRepository.createSkill(
+								{ id: skillId, target, source: 'import', createdById: user.id },
+								content,
+								txCtx,
+								metadata,
+							)
+						: await this.skillRepository.insertSavedVersion(
+								skillId,
+								version,
+								content,
+								user.id,
+								txCtx,
+								null,
+								metadata,
+							);
+				if (metadata.originVersionId !== null) {
+					mappings.set(metadata.originVersionId, {
+						versionId: currentVersionId,
+						version,
+						contentHash: skillContentHash(content),
+					});
+				} else preservationVersionId = currentVersionId;
+				addedVersionIds.push(currentVersionId);
+			}
+			if (!currentVersionId) throw new UnexpectedError('The import has no current Skill version');
+			return {
+				mappings,
+				addedVersionIds,
+				preservationVersionId,
+				currentVersionId,
+				followingAgentIds: writes.length
+					? await this.skillUsage.findFollowingAgentIds(skillId, txCtx)
+					: [],
+			};
+		});
+		if (!ctx.trx) await this.refreshFollowingAgents(result.followingAgentIds);
+		return result;
+	}
+
 	async delete(user: User, skillId: string, source: SkillTelemetrySource = 'ui'): Promise<void> {
 		this.assertWritable();
 		const skill = await this.skillAccess.requireAccess(user, skillId, 'delete');
@@ -1425,17 +1610,16 @@ export class SkillService {
 	private async toListItems(user: User, skills: Skill[]): Promise<SkillListItem[]> {
 		const writable = !this.instanceWriteAccess.isReadOnly();
 		const ids = skills.map((skill) => skill.id);
-		const [latest, usage, projects, creators, canEdit, canDelete, synced, skillSyncOn] =
-			await Promise.all([
-				this.skillRepository.findLatestSummaries(ids),
-				this.skillUsage.countUsingAgents(ids),
-				this.skillRepository.findProjects(skills.flatMap((skill) => skill.projectId ?? [])),
-				this.findCreators(skills.flatMap((skill) => skill.createdById ?? [])),
-				this.skillAccess.accessCheck(user, 'update'),
-				this.skillAccess.accessCheck(user, 'delete'),
-				this.sourceRepository.findSyncStates(ids),
-				this.skillSyncFlagGate.isEnabled(user),
-			]);
+		const skillSyncOn = this.skillSyncGate.isEnabled;
+		const [latest, usage, projects, creators, canEdit, canDelete, synced] = await Promise.all([
+			this.skillRepository.findLatestSummaries(ids),
+			this.skillUsage.countUsingAgents(ids),
+			this.skillRepository.findProjects(skills.flatMap((skill) => skill.projectId ?? [])),
+			this.findCreators(skills.flatMap((skill) => skill.createdById ?? [])),
+			this.skillAccess.accessCheck(user, 'update'),
+			this.skillAccess.accessCheck(user, 'delete'),
+			this.sourceRepository.findSyncStates(ids),
+		]);
 		const items: SkillListItem[] = [];
 		for (const skill of skills) {
 			const summary = latest.get(skill.id);
@@ -1460,7 +1644,7 @@ export class SkillService {
 				canEdit: writable && canEdit(skill) && !synced.has(skill.id),
 				canDelete: writable && canDelete(skill),
 				// Stop syncing needs the update permission of the scope that the skill shares with its source.
-				// The route answers 404 while the Skill Sync flag is off for the user.
+				// The route answers 404 while Skill Sync is off.
 				canStopSyncing: writable && skillSyncOn && synced.has(skill.id) && canEdit(skill),
 				syncState: synced.get(skill.id)?.state ?? null,
 				sourceId: synced.get(skill.id)?.sourceId ?? null,

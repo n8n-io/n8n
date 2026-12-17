@@ -187,13 +187,21 @@ describe('AgentKnowledgeFileModal', () => {
 		expect(await contentText()).toBe('Handbook text');
 	});
 
-	it('offers Delete file only when the user can delete, and asks the host to delete', async () => {
-		const { emitted, rerender } = renderViewer();
+	it('offers Delete file only when the user can delete', async () => {
+		const { rerender } = renderViewer();
 		await contentText();
 
 		expect(screen.queryByRole('button', { name: 'Delete file' })).not.toBeInTheDocument();
 
 		await rerender({ canDelete: true });
+
+		expect(screen.getByRole('button', { name: 'Delete file' })).toBeInTheDocument();
+	});
+
+	it('asks the host to delete, so the host shows the confirmation', async () => {
+		const { emitted } = renderViewer({ canDelete: true });
+		await contentText();
+
 		await userEvent.click(screen.getByRole('button', { name: 'Delete file' }));
 
 		expect(emitted().delete).toEqual([[]]);

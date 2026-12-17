@@ -283,41 +283,26 @@ export class SchedulerConfig {
 	durableCursorsEnabled: boolean = true;
 
 	/**
-	 * Whether n8n's internal maintenance jobs (for example pruning old executions,
-	 * compacting insights data, or renewing the license) are scheduled by the
-	 * durable scheduler instead of n8n's in-process timers. Requires
-	 * {@link enabled} to also be on. Set to false to keep them on in-process
-	 * timers. This variable will be removed in a future version.
+	 * Whether the durable scheduler runs agent scheduled tasks instead of n8n's
+	 * in-process timer. Requires `N8N_SCHEDULER_ENABLED` to also be on. Set to
+	 * false to keep agent scheduled tasks on the in-process timer. This variable
+	 * will be removed in a future version.
 	 *
-	 * In a multi-instance setup that upgrades from a version before 2.45.0 with a
-	 * rolling deploy, the older instances still run these jobs on their own timers,
-	 * so the same job could run twice at the same time.
-	 *
-	 * Give every instance the same value, and the same {@link enabled}.
-	 */
-	@Env('N8N_SCHEDULER_SYSTEM_TASKS_ENABLED')
-	enabledForSystemTasks: boolean = true;
-
-	/**
-	 * Whether the durable scheduler runs agent scheduled tasks instead of the
-	 * in-process timer of n8n. Off by default. Requires {@link enabled} to also
-	 * be on.
-	 *
-	 * In a multi-instance setup, turn this on only when every instance runs a
-	 * version of n8n that supports it. While older and newer versions run side by
-	 * side (for example during a rolling deploy), the older leader still runs
-	 * these tasks on its own timer. Then the same task can run twice.
-	 *
-	 * Give every main the same value. A main that starts with this flag off
-	 * removes the durable agent-task jobs, also the ones that a main with the
-	 * flag on has created.
+	 * Give every main instance the same value and the same
+	 * `N8N_SCHEDULER_ENABLED`. A main instance that starts with this flag off
+	 * removes durable agent-task jobs, including ones created by a main instance
+	 * with the flag on. During a rolling upgrade from a version where this flag
+	 * is off (including the previous default), older leaders still run these
+	 * tasks on their own timer, so a task can run twice. If an older main
+	 * instance starts during the rollout, it removes those durable jobs, so
+	 * restart the new main instances after the rollout finishes.
 	 *
 	 * The two schedulers differ on a DST spring-forward: a time inside the
-	 * skipped hour runs at the moment the clock jumps on the in-process timer,
-	 * and shifts forward by the skipped hour on the durable scheduler.
+	 * skipped hour runs when the clock jumps on the in-process timer, and shifts
+	 * forward by the skipped hour on the durable scheduler.
 	 */
 	@Env('N8N_SCHEDULER_AGENT_TASKS_ENABLED')
-	enabledForAgentTasks: boolean = false;
+	enabledForAgentTasks: boolean = true;
 
 	/**
 	 * How many times a scheduled run may be reclaimed (for example after a crash)

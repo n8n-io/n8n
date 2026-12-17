@@ -79,7 +79,7 @@ describe('AgentGuardrailModalHost', () => {
 			guardrail: SAVED_GUARDRAIL,
 		});
 		const replacement = { ...SAVED_GUARDRAIL, keywords: ['secret', 'token'] };
-		wrapper.getComponent({ name: 'AgentGuardrailModal' }).vm.$emit('save', replacement);
+		wrapper.getComponent({ name: 'AgentGuardrailModal' }).vm.$emit('save', { tool: replacement });
 
 		expect(onUpdateGuardrails).toHaveBeenCalledTimes(1);
 		const next = onUpdateGuardrails.mock.calls[0]?.[0] as AgentToolGuardrailConfig[];
@@ -91,7 +91,7 @@ describe('AgentGuardrailModalHost', () => {
 	it('appends a created guardrail on save', () => {
 		const { wrapper, onUpdateGuardrails } = mountHost();
 		const created: AgentToolGuardrailConfig = { kind: 'jailbreak', id: 'g-new', stage: 'before' };
-		wrapper.getComponent({ name: 'AgentGuardrailModal' }).vm.$emit('save', created);
+		wrapper.getComponent({ name: 'AgentGuardrailModal' }).vm.$emit('save', { tool: created });
 
 		const next = onUpdateGuardrails.mock.calls[0]?.[0] as AgentToolGuardrailConfig[];
 		expect(next).toHaveLength(3);

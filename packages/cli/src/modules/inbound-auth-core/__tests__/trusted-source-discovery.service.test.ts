@@ -79,6 +79,23 @@ function source(overrides: SourceOverrides = {}): TrustedSource {
 	};
 }
 
+/** A source that the SAML settings save created: it verifies no token. */
+function samlSource(): TrustedSource {
+	return {
+		...source(),
+		type: 'saml',
+		config: migrateToLatest(
+			trustedSourceConfigSchemaFor('admin').parse({
+				version: 3,
+				authentication: { type: 'saml' },
+				surfaces: { 'sso-login': {} },
+				'sso-login': { saml: { enabled: true, metadata: '<md:EntityDescriptor/>' } },
+			}),
+			{ managedBy: 'admin' },
+		),
+	};
+}
+
 /** The third argument of the single `recordDiscovery` call. */
 function recorded() {
 	expect(store.recordDiscovery).toHaveBeenCalledTimes(1);
@@ -142,6 +159,19 @@ describe('TrustedSourceDiscoveryService', () => {
 						{ kind: 'jwks', fetchedAt: NOW.toISOString(), url: `${issuer}/oidc/keys`, keys },
 					],
 				},
+				status: 'healthy',
+				lastError: null,
+			});
+		});
+
+		it('marks a source of the SAML type healthy without a request, because it has nothing to discover', async () => {
+			await refresh(samlSource());
+
+			expect(client.fetchOpenIdConfiguration).not.toHaveBeenCalled();
+			expect(client.fetchOAuth2ServerMetadata).not.toHaveBeenCalled();
+			expect(client.fetchJwks).not.toHaveBeenCalled();
+			expect(recorded()).toEqual({
+				metadata: { version: 1, documents: [] },
 				status: 'healthy',
 				lastError: null,
 			});
@@ -379,6 +409,11 @@ describe('TrustedSourceDiscoveryService', () => {
 					store.recordDiscovery.mockResolvedValue(false);
 					return source();
 				},
+			},
+			{
+				when: 'the source is of the SAML type',
+				recorded: 'healthy',
+				arrange: samlSource,
 			},
 			{
 				when: 'the source is system-managed',
