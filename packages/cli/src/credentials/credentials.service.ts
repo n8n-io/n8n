@@ -230,6 +230,10 @@ type GetManyCredentialsOptions = {
 	};
 };
 
+export type DecryptedCredentialListItem = ICredentialsDecrypted<ICredentialDataDecryptedObject> & {
+	needsSetup?: boolean;
+};
+
 type CredentialsWithCount<T = CredentialsEntity> = {
 	credentials: T[];
 	count: number;
@@ -338,12 +342,12 @@ export class CredentialsService {
 	async getMany(
 		user: User,
 		options: GetManyOptions & { includeData: true },
-	): Promise<Array<ICredentialsDecrypted<ICredentialDataDecryptedObject>>>;
+	): Promise<DecryptedCredentialListItem[]>;
 	async getMany(user: User, options?: GetManyOptions): Promise<CredentialsEntity[]>;
 	async getMany(
 		user: User,
 		options: GetManyOptions = {},
-	): Promise<Array<ICredentialsDecrypted<ICredentialDataDecryptedObject>> | CredentialsEntity[]> {
+	): Promise<DecryptedCredentialListItem[] | CredentialsEntity[]> {
 		const { credentials } = await this.getManyAndCount(user, options);
 		return credentials;
 	}
@@ -351,7 +355,7 @@ export class CredentialsService {
 	async getManyAndCount(
 		user: User,
 		options: GetManyOptions & { includeData: true },
-	): Promise<CredentialsWithCount<ICredentialsDecrypted<ICredentialDataDecryptedObject>>>;
+	): Promise<CredentialsWithCount<DecryptedCredentialListItem>>;
 	async getManyAndCount(user: User, options?: GetManyOptions): Promise<CredentialsWithCount>;
 	async getManyAndCount(
 		user: User,
@@ -364,9 +368,7 @@ export class CredentialsService {
 			includeRestrictions = false,
 			filters = {},
 		}: GetManyOptions = {},
-	): Promise<
-		CredentialsWithCount<ICredentialsDecrypted<ICredentialDataDecryptedObject> | CredentialsEntity>
-	> {
+	): Promise<CredentialsWithCount<DecryptedCredentialListItem | CredentialsEntity>> {
 		const { externalSecretsStore } = filters;
 		const returnAll = hasGlobalScope(user, 'credential:list');
 		const isDefaultSelect = !listQueryOptions.select;
@@ -585,7 +587,7 @@ export class CredentialsService {
 		includeData: boolean,
 		listQueryOptions: ListQuery.Options,
 		onlySharedWithMe: boolean,
-	): Promise<Array<ICredentialsDecrypted<ICredentialDataDecryptedObject>> | CredentialsEntity[]> {
+	): Promise<DecryptedCredentialListItem[] | CredentialsEntity[]> {
 		if (isDefaultSelect) {
 			// Since we're filtering using project ID as part of the relation,
 			// we end up filtering out all the other relations, meaning that if
@@ -647,10 +649,14 @@ export class CredentialsService {
 
 	private async addDecryptedDataToCredentials(
 		credentials: CredentialsEntity[],
-	): Promise<Array<ICredentialsDecrypted<ICredentialDataDecryptedObject>>> {
+	): Promise<DecryptedCredentialListItem[]> {
 		return await Promise.all(
 			credentials.map(async (c: CredentialsEntity & ScopesField) => {
-				const data = c.scopes.includes('credential:update') ? await this.decrypt(c) : undefined;
+				if (!c.scopes.includes('credential:update')) {
+					return { ...c, data: undefined } satisfies DecryptedCredentialListItem;
+				}
+
+				const { data, needsSetup } = await this.readListData(c);
 
 				// We never want to expose the oauthTokenData to the frontend, but it
 				// expects it to check if the credential is already connected.
@@ -658,12 +664,41 @@ export class CredentialsService {
 					data.oauthTokenData = true;
 				}
 
-				return {
-					...c,
-					data,
-				} satisfies ICredentialsDecrypted<ICredentialDataDecryptedObject>;
+				return { ...c, data, needsSetup } satisfies DecryptedCredentialListItem;
 			}),
 		);
+	}
+
+	/** Judges "needs setup" on the raw data, because the redacted data shows an empty password as set. */
+	private async readListData(
+		credential: CredentialsEntity,
+	): Promise<{ data: ICredentialDataDecryptedObject; needsSetup: boolean }> {
+		let raw: ICredentialDataDecryptedObject;
+		try {
+			raw = await this.decryptOrFail(credential);
+		} catch (error) {
+			if (error instanceof CredentialDataError) {
+				this.reportUnreadableData(error, credential);
+				return { data: {}, needsSetup: !credential.isResolvable };
+			}
+			throw error;
+		}
+
+		let needsSetup = false;
+		if (!credential.isResolvable) {
+			try {
+				needsSetup = this.hasNoDecryptedData(credential.type, raw);
+			} catch (error) {
+				// One credential with a broken type must not stop the whole list from loading.
+				this.errorReporter.error(error, {
+					extra: { credentialId: credential.id },
+					tags: { credentialType: credential.type },
+				});
+				needsSetup = isCredentialDataEmpty(raw);
+			}
+		}
+
+		return { data: this.redact(raw, credential), needsSetup };
 	}
 
 	/** The usage scope of each credential in `ids` that exists. Does not check access. */

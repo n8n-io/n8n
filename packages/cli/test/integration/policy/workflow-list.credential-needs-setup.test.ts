@@ -222,6 +222,33 @@ describe('GET /workflows with the credential needs setup filter', () => {
 	});
 });
 
+describe('GET /credentials agrees with the credential needs setup filter', () => {
+	const listItem = async (id: string) => {
+		const response = await ownerAgent
+			.get('/credentials')
+			.query({ includeData: true, includeScopes: true })
+			.expect(200);
+
+		return response.body.data.find((item: { id: string }) => item.id === id);
+	};
+
+	test('does not mark a credential left at its type defaults, and the filter does not match it', async () => {
+		const defaulted = await credentialWith({}, { type: 'ollamaApi' });
+		const workflow = await createWorkflow({}, owner);
+		await indexVersion(workflow, null, 'credentialId', [defaulted.id]);
+
+		expect((await listItem(defaulted.id)).needsSetup).toBe(false);
+		expect(await listNeedsSetup()).toEqual({ ids: [], count: 0 });
+	});
+
+	test('marks a credential whose stored data cannot be read', async () => {
+		const unreadable = await credentialWith({ accessToken: 'token' });
+		await Container.get(CredentialsRepository).update(unreadable.id, { data: 'not encrypted' });
+
+		expect((await listItem(unreadable.id)).needsSetup).toBe(true);
+	});
+});
+
 describe('GET /workflows with the credential needs setup filter and other causes', () => {
 	test('returns a workflow that matches any selected cause, once, and counts each cause', async () => {
 		const empty = await credentialWith({});
