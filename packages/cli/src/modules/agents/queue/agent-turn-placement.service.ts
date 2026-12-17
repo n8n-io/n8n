@@ -32,9 +32,13 @@ const WORKER_PLATFORMS: ReadonlySet<string> = new Set(['slack', 'teams', 'telegr
  * Decides where an agent turn runs: on an agent worker, or on this main.
  * Whether this main has room for a turn is the job of `AgentTurnGate`.
  *
- * In queue mode, mains send worker kinds to workers whenever a worker with
- * the `agent-turns` capability is registered. There is no flag. When no such
- * worker exists, a main runs the turn itself, within the limits of the gate.
+ * In queue mode, with the temporary `N8N_AGENTS_RUN_ON_WORKERS` set, mains
+ * send worker kinds to workers whenever a worker with the `agent-turns`
+ * capability is registered. Only workers with the setting advertise it. When
+ * no such worker exists, or this main does not have the setting, the main runs
+ * the turn itself, within the limits of the gate. If the setting differs
+ * between mains and workers, turns run on mains. They never wait for a worker
+ * that will not take them.
  *
  * While an agent worker is registered, a main runs no worker-kind turn: turns
  * wait in the agent queue, and n8n rejects them when they wait too long.
@@ -59,19 +63,27 @@ export class AgentTurnPlacement {
 		private readonly gate: AgentTurnGate,
 	) {}
 
-	/** True on a main in queue mode. It sends turns to agent workers while one is registered. */
+	/**
+	 * True on a main in queue mode with `N8N_AGENTS_RUN_ON_WORKERS`. It sends
+	 * turns to agent workers while one is registered.
+	 */
 	get dispatchEnabled(): boolean {
-		return this.cluster.isMain && this.cluster.shouldRelayAcrossProcesses();
+		return (
+			this.cluster.isMain &&
+			this.cluster.shouldRelayAcrossProcesses() &&
+			this.agentsConfig.runOnWorkers
+		);
 	}
 
 	/**
-	 * True on a worker in queue mode that runs agent turns. A worker with
-	 * `N8N_AGENTS_WORKER_CONCURRENCY=0` runs none.
+	 * True on a worker in queue mode with `N8N_AGENTS_RUN_ON_WORKERS` that runs
+	 * agent turns. A worker with `N8N_AGENTS_WORKER_CONCURRENCY=0` runs none.
 	 */
 	get runsTurnsOnWorker(): boolean {
 		return (
 			this.cluster.isWorker &&
 			this.cluster.shouldRelayAcrossProcesses() &&
+			this.agentsConfig.runOnWorkers &&
 			this.agentsConfig.workerConcurrency > 0
 		);
 	}

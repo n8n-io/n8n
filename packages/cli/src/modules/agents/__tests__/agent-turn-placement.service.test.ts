@@ -11,6 +11,7 @@ import { testCluster, type TestClusterOptions } from './test-utils/cluster';
 
 function setup({
 	cluster = { queue: true },
+	runOnWorkers = true,
 	workerConcurrency = 30,
 	instances = [] as Array<Partial<InstanceRegistration>>,
 	registryFails = false,
@@ -20,6 +21,8 @@ function setup({
 	waitingInQueue = 0,
 }: {
 	cluster?: TestClusterOptions;
+	/** `N8N_AGENTS_RUN_ON_WORKERS` of this process. */
+	runOnWorkers?: boolean;
 	workerConcurrency?: number;
 	instances?: Array<Partial<InstanceRegistration>>;
 	registryFails?: boolean;
@@ -35,7 +38,7 @@ function setup({
 		return instances as InstanceRegistration[];
 	});
 	registry.registerProvider({ getAllInstances, getLocalInstance: () => null });
-	const config = { workerConcurrency, mainMaxTurns } as AgentsConfig;
+	const config = { runOnWorkers, workerConcurrency, mainMaxTurns } as AgentsConfig;
 	const agentCluster = testCluster(cluster);
 	agentCluster.metrics.registerGauges({ localTurns: () => localTurns });
 	const events: AgentQueueMetricEvent[] = [];
@@ -57,7 +60,7 @@ const recent = () => new Date();
 describe('AgentTurnPlacement', () => {
 	afterEach(() => vi.useRealTimers());
 
-	it('dispatches on every main in queue mode, with no flag', () => {
+	it('dispatches on a main in queue mode with N8N_AGENTS_RUN_ON_WORKERS', () => {
 		expect(setup().placement.dispatchEnabled).toBe(true);
 		expect(setup({ cluster: { queue: false } }).placement.dispatchEnabled).toBe(false);
 		expect(
@@ -65,7 +68,43 @@ describe('AgentTurnPlacement', () => {
 		).toBe(false);
 	});
 
-	it('runs turns on every worker in queue mode, unless its concurrency is 0', () => {
+	describe('with N8N_AGENTS_RUN_ON_WORKERS off', () => {
+		const worker = { queue: true, instanceType: 'worker' as const };
+
+		it('does not dispatch, even when a worker advertises agent turns', async () => {
+			const { placement, getAllInstances } = setup({
+				runOnWorkers: false,
+				instances: [agentWorker],
+			});
+			expect(placement.dispatchEnabled).toBe(false);
+			expect(await placement.workersAvailable()).toBe(false);
+			expect(await placement.goesToWorker('preview')).toBe(false);
+			expect(await placement.mayClaim('preview', recent())).toBe(true);
+			expect(getAllInstances).not.toHaveBeenCalled();
+		});
+
+		it('runs no turns on a worker, so the worker starts no processor', async () => {
+			const { placement } = setup({ cluster: worker, runOnWorkers: false });
+			expect(placement.runsTurnsOnWorker).toBe(false);
+			expect(placement.sendsJobs).toBe(false);
+			expect(await placement.mayClaim('preview', recent())).toBe(false);
+		});
+	});
+
+	it('runs turns on a main with the setting while no worker advertises agent turns', async () => {
+		const { placement } = setup({ instances: [{ instanceType: 'worker' }] });
+		expect(placement.dispatchEnabled).toBe(true);
+		expect(await placement.goesToWorker('preview')).toBe(false);
+		expect(await placement.mayClaim('preview', recent())).toBe(true);
+	});
+
+	it('sends turns to workers when the main has the setting and a worker advertises', async () => {
+		const { placement } = setup({ instances: [agentWorker] });
+		expect(await placement.goesToWorker('preview')).toBe(true);
+		expect(await placement.mayClaim('preview', recent())).toBe(false);
+	});
+
+	it('runs turns on a worker in queue mode with the setting, unless its concurrency is 0', () => {
 		const worker = { queue: true, instanceType: 'worker' as const };
 		expect(setup({ cluster: worker }).placement.runsTurnsOnWorker).toBe(true);
 		expect(setup({ cluster: worker, workerConcurrency: 0 }).placement.runsTurnsOnWorker).toBe(

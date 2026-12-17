@@ -15,6 +15,7 @@ test.use({
 			N8N_ENABLED_MODULES: 'agents',
 			TEST_ISOLATION: 'agent-queue-workers',
 			N8N_COMMUNITY_PACKAGES_ENABLED: 'false',
+			N8N_AGENTS_RUN_ON_WORKERS: 'true',
 			// The drain waits 70% of this window before it marks turns interrupted.
 			N8N_GRACEFUL_SHUTDOWN_TIMEOUT: '10',
 		},

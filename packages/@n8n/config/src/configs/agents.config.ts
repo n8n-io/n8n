@@ -231,12 +231,22 @@ export class AgentsConfig {
 	whatsAppAllowTemporaryToken: boolean = false;
 
 	/**
-	 * Maximum number of agent turns that this worker runs at the same time. In
-	 * queue mode, main instances send agent turns to workers whenever a worker
-	 * can take them. Background sub-agents that run on the worker count toward
-	 * this limit. A turn spends most of its time waiting for the model, so a
-	 * worker with one CPU core and 1 GB of memory runs 30 turns with room to
-	 * spare for tools. Set to 0 so that this worker runs no agent turns.
+	 * Temporary. In queue mode, lets agent turns run on workers. Set it on main
+	 * instances and on workers. A main sends turns to workers only while it has
+	 * this set and a worker with this set can take them. Otherwise main
+	 * instances run every agent turn, as before. This setting will be removed
+	 * once agent turns on workers is the default.
+	 */
+	@Env('N8N_AGENTS_RUN_ON_WORKERS')
+	runOnWorkers: boolean = false;
+
+	/**
+	 * Maximum number of agent turns that this worker runs at the same time. Only
+	 * applies when `N8N_AGENTS_RUN_ON_WORKERS` is set. Background sub-agents that
+	 * run on the worker count toward this limit. A turn spends most of its time
+	 * waiting for the model, so a worker with one CPU core and 1 GB of memory
+	 * runs 30 turns with room to spare for tools. Set to 0 so that this worker
+	 * runs no agent turns.
 	 *
 	 * Turns from n8n Assistant, Discord, and WhatsApp always run on main
 	 * instances. Use database or S3 binary data storage so that workers can read

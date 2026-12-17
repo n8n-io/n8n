@@ -5,7 +5,9 @@ last_reviewed: 2026-12-17
 
 # Run agent turns on workers
 
-In [queue mode](../how-n8n-runs.md#workers), workers run agent turns as well as workflow executions. There is nothing to turn on. A main sends agent turns to the `agent-turns` queue whenever a worker can take them.
+In [queue mode](../how-n8n-runs.md#workers), workers can run agent turns as well as workflow executions. For now this is opt-in: set `N8N_AGENTS_RUN_ON_WORKERS=true` on every main and every worker. A main with the setting sends agent turns to the `agent-turns` queue whenever a worker with the setting can take them.
+
+`N8N_AGENTS_RUN_ON_WORKERS` is temporary. It will be removed once agent turns on workers is the default. Without it, mains run every agent turn, as before.
 
 ## What runs where
 
@@ -21,7 +23,9 @@ In [queue mode](../how-n8n-runs.md#workers), workers run agent turns as well as 
 
 An agent turn inside a workflow, such as a Message an Agent node, runs where the workflow execution runs.
 
-A worker advertises that it runs agent turns once it pulls jobs. When no worker advertises it, mains run every turn themselves.
+A worker with the setting advertises that it runs agent turns once it pulls jobs. When no worker advertises it, or a main does not have the setting, that main runs every turn itself. So during a rollout, a main and its workers that differ in the setting never leave turns waiting: the turns run on mains.
+
+The limits, the busy rejections and the metrics below apply with or without the setting.
 
 Discord and WhatsApp stay on mains because their connections live there. The Assistant and its cloud browser only exist on mains.
 
@@ -29,7 +33,8 @@ Discord and WhatsApp stay on mains because their connections live there. The Ass
 
 | Variable | Where | Default | Meaning |
 |---|---|---|---|
-| `N8N_AGENTS_WORKER_CONCURRENCY` | every worker | `30` | Agent turns that one worker runs at the same time. Background sub-agents count too. `0` means this worker runs no agent turns. |
+| `N8N_AGENTS_RUN_ON_WORKERS` | every main and worker | `false` | Temporary. Lets agent turns run on workers. |
+| `N8N_AGENTS_WORKER_CONCURRENCY` | every worker | `30` | Agent turns that one worker runs at the same time, with `N8N_AGENTS_RUN_ON_WORKERS` set. Background sub-agents count too. `0` means this worker runs no agent turns. |
 | `N8N_AGENTS_MAIN_MAX_TURNS` | every main | `20` | Agent turns that one main runs at the same time. It also limits the chat messages that one main accepts at the same time. |
 
 These limits are fixed:
