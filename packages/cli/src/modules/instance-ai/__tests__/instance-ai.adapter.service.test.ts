@@ -10941,7 +10941,7 @@ describe('createCredentialAdapter', () => {
 			// xAiApi takes its host from the default of the property its test URL names.
 			const types: Record<string, Record<string, unknown>> = {
 				xAiApi: {
-					displayName: 'xAi',
+					displayName: 'xAI',
 					authenticate: { type: 'generic', properties: {} },
 					properties: [{ name: 'url', default: 'https://api.x.ai/v1' }],
 					test: { request: { baseURL: '={{ $credentials.url }}', url: '/models' } },
