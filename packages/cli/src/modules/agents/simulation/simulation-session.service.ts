@@ -150,8 +150,9 @@ export class SimulationSessionService {
 	async getSession(params: SessionOwner): Promise<SimulationSession | undefined> {
 		const key = sessionKey(params);
 		await this.dropIfStale(key);
-		// Another main can have run the last turn of the chat and saved its world.
-		if (!this.sessions.get(key)) await this.restore(params);
+		// Another main can have run the last turn of the chat and saved its world. A session without
+		// a world holds no held actions, so a restored world replaces it.
+		if (this.sessions.get(key)?.session.worldId === undefined) await this.restore(params);
 		const cached = this.sessions.get(key);
 		if (!cached) return undefined;
 		const valid = await this.isStillValid(params, cached);

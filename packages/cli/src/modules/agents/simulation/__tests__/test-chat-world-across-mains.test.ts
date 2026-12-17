@@ -662,6 +662,25 @@ describe('a TypeScript AI Gym test chat across two mains', () => {
 		expect(messageTexts(read.output)).toContain(MESSAGE);
 	});
 
+	it('restores the saved world for a commit on a main that holds a session without a world', async () => {
+		const mainA = startMain('main-a', { maxOpenWorlds: 1 });
+		const mainB = startMain('main-b');
+		const testChatId = newTestChat();
+		// Main A is full, so the turn of the chat on main A caches a session without a world.
+		await turn(mainA, newTestChat(), 'Send_Slack');
+		const worldless = await startTurn(mainA, testChatId);
+		expect(worldless.worldId).toBeUndefined();
+		const post = await turn(mainB, testChatId, 'Send_Slack');
+		mainA.sessions.useWorldStore(store, { maxOpenWorlds: 5 });
+
+		const committed = await commitOn(mainA, testChatId, [post.toolCallId]);
+
+		expect(committed.results).toEqual([
+			{ actionId: post.toolCallId, toolName: 'Send_Slack', status: 'done' },
+		]);
+		expect(mainA.replay).toHaveBeenCalledTimes(1);
+	});
+
 	it('lets a new world replace a saved world that this main failed to restore', async () => {
 		const [mainA, mainB] = [startMain('main-a'), startMain('main-b')];
 		const testChatId = newTestChat();
