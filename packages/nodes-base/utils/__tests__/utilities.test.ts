@@ -5,6 +5,7 @@ import { MYSQL_NODE_TYPE, POSTGRES_NODE_TYPE } from 'n8n-workflow';
 import {
 	addExecutionHints,
 	compareItems,
+	escapeHtml,
 	flattenKeys,
 	fuzzyCompare,
 	getOwnValue,
@@ -14,6 +15,7 @@ import {
 	resolveExpressions,
 	shuffleArray,
 	sortItemKeysByPriorityList,
+	unescapeHtml,
 	wrapData,
 } from '@utils/utilities';
 
@@ -537,4 +539,20 @@ describe('getOwnValue', () => {
 			expect(getOwnValue(data, key, true)).toBeUndefined();
 		},
 	);
+});
+
+describe('escapeHtml / unescapeHtml', () => {
+	it('escapes HTML special characters', () => {
+		expect(escapeHtml(`<b>"Tom & Jerry's"</b>`)).toBe(
+			'&lt;b&gt;&quot;Tom &amp; Jerry&#39;s&quot;&lt;/b&gt;',
+		);
+		expect(escapeHtml('')).toBe('');
+	});
+
+	it('unescapes HTML entities', () => {
+		expect(unescapeHtml('&lt;b&gt;&quot;Tom &amp; Jerry&#39;s&quot;&lt;/b&gt;')).toBe(
+			`<b>"Tom & Jerry's"</b>`,
+		);
+		expect(unescapeHtml('')).toBe('');
+	});
 });
