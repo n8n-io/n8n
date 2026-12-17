@@ -1,0 +1,50 @@
+packages/nodes-base/nodes/N8n/test/v2/node/dataTable.test.ts
+  s_be11434ce95b35::t_1266d0bf9ade62 1-33
+packages/nodes-base/nodes/N8n/v2/overrides.ts
+  s_be11434ce95b35::t_bd6f2b5171116c 96
+packages/nodes-base/nodes/N8n/v2/ArrayPayloads.ts
+  s_be11434ce95b35::t_14e9b8cd9e6fc6 15,17-21
+  s_be11434ce95b35::t_899766145feef4 16
+packages/@n8n/api-types/src/dto/data-table/data-table-public.openapi.ts
+  s_be11434ce95b35::t_59c01996b1b29b 144-145
+  s_be11434ce95b35::t_a846ff80e7afce 157-158,160
+  s_be11434ce95b35::t_983d1d44e2a1a2 164,168,170
+  s_be11434ce95b35::t_481551c9cce33d 192
+  s_be11434ce95b35::t_cf301c35d6c13e 76-77
+  s_be11434ce95b35::t_879b9c8cfd7b4a 185-188
+packages/nodes-base/nodes/N8n/v2/generated/dataTable.generated.ts
+  s_be11434ce95b35::t_2b016334453760 3-1546
+packages/nodes-base/nodes/N8n/v2/generated/properties.generated.ts
+  s_be11434ce95b35::t_31ccba5329fefa 51-54
+packages/cli/src/public-api/v1/handlers/data-tables/spec/paths/createDataTable.generated.yml
+  s_be11434ce95b35::t_534c77fbd992df 61
+packages/cli/src/public-api/v1/handlers/data-tables/spec/paths/createDataTableRows.generated.yml
+  s_be11434ce95b35::t_f8a817c0a1ca18 53
+packages/cli/src/public-api/v1/handlers/data-tables/spec/paths/deleteDataTableRows.generated.yml
+  s_be11434ce95b35::t_da2b073fc0c988 34,44
+packages/cli/src/public-api/v1/handlers/data-tables/spec/paths/updateDataTableRows.generated.yml
+  s_be11434ce95b35::t_4d205477afdfe0 89,104,108
+packages/cli/src/public-api/v1/handlers/data-tables/spec/paths/upsertDataTableRow.generated.yml
+  s_be11434ce95b35::t_844a2b942c6842 105,109
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "40ad3ef8a072a3c7fae4127eab66365c6fc505ae",
+  "prompts": {},
+  "humans": {
+    "h_ed1b2d65e81e8e": {
+      "author": "Ali Elkhateeb <ali.elkhateeb@n8n.io>"
+    }
+  },
+  "sessions": {
+    "s_be11434ce95b35": {
+      "agent_id": {
+        "tool": "cursor",
+        "id": "0d220160-f036-4b7c-9a08-9a6abe6b7856",
+        "model": "grok-4.7"
+      },
+      "human_author": "Ali Elkhateeb <ali.elkhateeb@n8n.io>"
+    }
+  }
+}
