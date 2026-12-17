@@ -41,6 +41,7 @@ minimumReleaseAgeExclude:
   - '@ai-sdk/provider-utils@5.0.70'
   # Security patch (Aikido) newer than the minimumReleaseAge window; allow it in.
   - '@xmldom/xmldom'
+  - 'tedious@20.6.0'
   - '@ai-sdk/provider-utils@5.0.70'
 
 packages:

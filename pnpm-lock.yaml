@@ -27272,8 +27272,8 @@ packages:
   tdigest@0.1.2:
     resolution: {integrity: sha512-+G0LLgjjo9BZX2MfdvPfH+MKLCrxlXSYec5DaPYP1fe6Iyhf0/fSmJ0bFiZ1F8BT6cGXl2LpltQptzjXKWEkKA==}
 
-  tedious@20.4.4:
-    resolution: {integrity: sha512-aD5Uno/tUEp5Dqj3Ikc7nZEiHR4qv421pCz7ZdcME9Orc2Yh8hLFnbIApBJO7BGPxTyNDBGVUCJpcsk2ot6srg==}
+  tedious@20.6.0:
+    resolution: {integrity: sha512-AckkhW02Aw8QPf3i7PlJTLDT+4jCIPd/kLu1dX1zejTgqAlxtStiE/mOlmyn3lSgq1ul+3AhsNzB4R5J8aGpBg==}
     engines: {node: '>=22'}
 
   teeny-request@10.1.4:
@@ -44751,7 +44751,7 @@ snapshots:
       commander: 11.1.0
       debug: 4.4.3(supports-color@8.1.1)
       tarn: 3.0.2
-      tedious: 20.4.4(supports-color@8.1.1)
+      tedious: 20.6.0(supports-color@8.1.1)
     transitivePeerDependencies:
       - supports-color
 
@@ -48027,7 +48027,7 @@ snapshots:
     dependencies:
       bintrees: 1.0.2
 
-  tedious@20.4.4(supports-color@8.1.1):
+  tedious@20.6.0(supports-color@8.1.1):
     dependencies:
       '@azure/core-auth': 1.11.0(supports-color@8.1.1)
       '@azure/identity': 4.14.1(supports-color@8.1.1)
