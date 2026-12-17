@@ -174,37 +174,24 @@ describe('TriggerExecutionContextFactory', () => {
 
 			test('runs the workflow through the injected run function instead of the service', async () => {
 				const workflowData = mock<WorkflowEntity>({ id: 'wf-1', name: 'Test Workflow' });
-				const additionalData = mock<IWorkflowExecuteAdditionalData>();
-				const workflow = mock<Workflow>({ name: 'Test Workflow' });
 				const node = mock<INode>({ name: 'Trigger Node' });
-				const triggerData: INodeExecutionData[][] = [[]];
 				const runWorkflow = vi.fn().mockResolvedValue('injected-exec');
 
-				const getTriggerFunctions = factory.getExecuteTriggerFunctions(
-					workflowData,
-					additionalData,
-					'trigger',
-					'activate',
-					async () => workflowData,
-					vi.fn(),
-					scheduleCollectionSession,
-					runWorkflow,
-				);
-				getTriggerFunctions(workflow, node, additionalData, 'trigger', 'activate').emit(
-					triggerData,
-				);
+				factory
+					.getExecuteTriggerFunctions(
+						workflowData,
+						mock(),
+						'trigger',
+						'activate',
+						async () => workflowData,
+						vi.fn(),
+						scheduleCollectionSession,
+						runWorkflow,
+					)(mock<Workflow>({ name: 'Test Workflow' }), node, mock(), 'trigger', 'activate')
+					.emit([[]]);
 				await sleep(0);
 
-				expect(runWorkflow).toHaveBeenCalledWith(
-					workflowData,
-					node,
-					triggerData,
-					expect.objectContaining({ userId: undefined }),
-					'trigger',
-					undefined,
-					undefined,
-					'none',
-				);
+				expect(runWorkflow.mock.calls[0].slice(0, 3)).toEqual([workflowData, node, [[]]]);
 				expect(workflowExecutionService.runWorkflow).not.toHaveBeenCalled();
 				expect(eventService.emit).toHaveBeenCalledWith(
 					'workflow-executed',

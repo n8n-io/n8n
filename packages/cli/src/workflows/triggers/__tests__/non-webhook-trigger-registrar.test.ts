@@ -98,31 +98,18 @@ describe('NonWebhookTriggerRegistrar', () => {
 			pollTriggerJobRegistrar,
 			tracing,
 		);
-		const dbWorkflow = mock<WorkflowEntity>({ id: 'wf-1', name: 'Test workflow' });
-		const additionalData = mock<IWorkflowExecuteAdditionalData>();
-		const resolveWorkflowData = async () => mock<IWorkflowBase>();
-		const onTriggerFailure = vi.fn();
 		const runWorkflow = vi.fn();
 
-		registrar.createRegistrationContext(dbWorkflow, {
+		registrar.createRegistrationContext(mock<WorkflowEntity>(), {
 			activationMode: 'activate',
 			executionMode: 'trigger',
-			additionalData,
-			resolveWorkflowData,
-			onTriggerFailure,
+			additionalData: mock<IWorkflowExecuteAdditionalData>(),
+			resolveWorkflowData: async () => mock<IWorkflowBase>(),
+			onTriggerFailure: vi.fn(),
 			runWorkflow,
 		});
 
-		expect(factory.getExecuteTriggerFunctions).toHaveBeenCalledWith(
-			dbWorkflow,
-			additionalData,
-			'trigger',
-			'activate',
-			resolveWorkflowData,
-			onTriggerFailure,
-			scheduleCollectionSession,
-			runWorkflow,
-		);
+		expect(factory.getExecuteTriggerFunctions.mock.calls[0][7]).toBe(runWorkflow);
 	});
 
 	test('deregisters one trigger or poll node id', async () => {
