@@ -96,6 +96,33 @@ describe('parseProviderUsage', () => {
 		});
 	});
 
+	it('counts reasoning as output when a compatible server leaves it out of completion_tokens', () => {
+		// xAI Grok: reasoning only in the details and the total.
+		const usage = parseProviderUsage({
+			model: 'grok-4',
+			usage: {
+				prompt_tokens: 32,
+				completion_tokens: 9,
+				total_tokens: 135,
+				completion_tokens_details: { reasoning_tokens: 94 },
+			},
+		});
+
+		expect(usage).toMatchObject({ inputTokens: 32, outputTokens: 103, reasoningTokens: 94 });
+	});
+
+	it('counts reasoning as output also when a compatible server reports no total', () => {
+		const usage = parseProviderUsage({
+			usage: {
+				prompt_tokens: 32,
+				completion_tokens: 9,
+				completion_tokens_details: { reasoning_tokens: 94 },
+			},
+		});
+
+		expect(usage).toMatchObject({ outputTokens: 94, reasoningTokens: 94 });
+	});
+
 	it('reads an OpenAI Responses result, with cached and reasoning tokens', () => {
 		expect(
 			parseProviderUsage({

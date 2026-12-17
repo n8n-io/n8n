@@ -51,14 +51,22 @@ const anthropicMessage: UsageFormat = (body) => {
 const openAiChat: UsageFormat = (body) => {
 	if (!isRecord(body.usage) || typeof body.usage.prompt_tokens !== 'number') return undefined;
 	const { usage } = body;
+	const inputTokens = tokenCount(usage.prompt_tokens);
+	const reasoningTokens = tokenCount(asRecord(usage.completion_tokens_details).reasoning_tokens);
 	return {
 		...USAGE_DEFAULTS,
 		provider: 'openai',
 		model: asString(body.model),
 		providerResponseId: asString(body.id),
-		inputTokens: tokenCount(usage.prompt_tokens),
-		outputTokens: tokenCount(usage.completion_tokens),
-		reasoningTokens: tokenCount(asRecord(usage.completion_tokens_details).reasoning_tokens),
+		inputTokens,
+		// Some compatible servers (xAI Grok) count reasoning only in the details and the total, not
+		// in `completion_tokens`. Reasoning is billed as output.
+		outputTokens: Math.max(
+			tokenCount(usage.completion_tokens),
+			tokenCount(usage.total_tokens) - inputTokens,
+			reasoningTokens,
+		),
+		reasoningTokens,
 		cacheReadTokens: tokenCount(
 			asRecord(usage.prompt_tokens_details).cached_tokens ??
 				usage.prompt_cache_hit_tokens ??
