@@ -9,6 +9,7 @@ export const GLOBAL_OWNER_SCOPES: Scope[] = [
 	'mcpServer:create',
 	'mcpServer:read',
 	'mcpServer:update',
+	'mcpServer:publish',
 	'mcpServer:delete',
 	'mcpServer:list',
 	'mcpServer:connect',

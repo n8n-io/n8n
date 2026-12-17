@@ -26,12 +26,21 @@ describe('DockerConventionsRule', () => {
 		const digest = 'a'.repeat(64);
 		write(
 			'docker/docker-bake.hcl',
-			`variable "RUNTIME_IMAGE" {\n  # default = "bad"\n  default = "n8nio/base:26.13.1-abc@sha256:${digest}"\n}`,
+			`variable "DOCKER_BUILD_BASE_IMAGE" { default = false }\nvariable "RUNTIME_IMAGE" {\n  # default = "bad"\n  default = "n8nio/base:26.13.1-abc@sha256:${digest}"\n}`,
 		);
 		write('docker/images/n8n/Dockerfile', 'ARG RUNTIME_IMAGE\nFROM $' + '{RUNTIME_IMAGE}\n');
-		write('docker/images/n8n-base/Dockerfile', 'ARG DHI_REF\nFROM $' + '{DHI_REF}\n');
+		write('docker/images/n8n-base/Dockerfile', 'ARG ALPINE_IMAGE\nFROM $' + '{ALPINE_IMAGE}\n');
 
 		expect(await rule.analyze({ rootDir })).toEqual([]);
+	});
+
+	it('rejects npm rebuild in runner Dockerfiles too', async () => {
+		write('docker/images/runners/Dockerfile.distroless', 'RUN npm rebuild isolated-vm\n');
+
+		const violations = await rule.analyze({ rootDir });
+		expect(violations.map(({ message }) => message)).toEqual([
+			expect.stringContaining('Avoid `npm rebuild`'),
+		]);
 	});
 
 	it('flags floating tags, digest-only pins, n8n-base default pin ARGs, npm rebuild, and npx node-gyp', async () => {
@@ -45,7 +54,7 @@ describe('DockerConventionsRule', () => {
 		);
 		write(
 			'docker/images/n8n-base/Dockerfile',
-			'ARG DHI_REF=dhi.io/node:26\nRUN npm rebuild sqlite3 && npx node-gyp rebuild\n',
+			'ARG ALPINE_IMAGE=alpine:3.24\nRUN npm rebuild sqlite3 && npx node-gyp rebuild\n',
 		);
 
 		const violations = await rule.analyze({ rootDir });

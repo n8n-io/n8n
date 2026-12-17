@@ -1,3 +1,6 @@
+import { isoDateTime } from '@n8n/api-types';
+import { z } from 'zod';
+
 import {
 	isApprovalSuspendPayload,
 	isUserActionSuspendPayload,
@@ -14,16 +17,18 @@ export function getOpenSuspensionKind(
 	return undefined;
 }
 
+/** A deadline in a suspend payload, checked as the user action schema checks it. */
+const suspensionDeadlineSchema = z.object({ expiresAt: isoDateTime() });
+
 /**
  * The deadline of a user action, or of an approval that has one, for example a credential card
- * whose captured secrets close with the browser session.
+ * whose captured secrets close with the browser session. A deadline that is not an ISO date
+ * counts as no deadline.
  */
-export function getSuspensionDeadline(payload: unknown): string | undefined {
-	if (isUserActionSuspendPayload(payload)) return payload.expiresAt;
-	if (isApprovalSuspendPayload(payload) && typeof payload.expiresAt === 'string') {
-		return payload.expiresAt;
-	}
-	return undefined;
+export function getSuspensionDeadline(payload: unknown): Date | undefined {
+	if (getOpenSuspensionKind(payload) === undefined) return undefined;
+	const parsed = suspensionDeadlineSchema.safeParse(payload);
+	return parsed.success ? new Date(parsed.data.expiresAt) : undefined;
 }
 
 // A user action is not an approval, so its messages name the task. An approval, or a job

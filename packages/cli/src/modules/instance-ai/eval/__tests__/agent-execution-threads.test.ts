@@ -14,6 +14,7 @@ import { EvalAgentExecutionService } from '../agent-execution.service';
 import { generateAgentScenarioSeed } from '../agent-scenario-seed';
 import { createMcpMockFetch } from '../mcp-mock-fetch';
 import { createLlmMockHandler } from '../mock-handler';
+import { asStreamingAgent } from './streaming-agent.fixture';
 
 vi.mock('@/modules/agents/evaluation/agent-evaluation.service', () => ({
 	AgentEvaluationService: class AgentEvaluationService {},
@@ -112,7 +113,7 @@ describe('EvalAgentExecutionService multi-turn threads', () => {
 		});
 		generate = vi.fn();
 		buildRuntime.mockImplementation(async () => ({
-			agent: { generate, close: vi.fn() },
+			agent: asStreamingAgent({ generate, close: vi.fn() }),
 			runOptions: <T>(options: T) => options,
 		}));
 	});
@@ -557,7 +558,7 @@ describe('EvalAgentExecutionService multi-turn threads', () => {
 		generate.mockResolvedValueOnce(suspended).mockResolvedValueOnce(reply('Anything else?'));
 		const approve = vi.fn().mockResolvedValue(reply('Refunded.'));
 		buildRuntime.mockImplementation(async () => ({
-			agent: { generate, approve, close: vi.fn() },
+			agent: asStreamingAgent({ generate, approve, close: vi.fn() }),
 			runOptions: <T>(options: T) => options,
 		}));
 

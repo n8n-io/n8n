@@ -126,17 +126,20 @@ Auto-generated from the PostgreSQL migrations in @n8n/db. Do not edit by hand.
 | [public.invalid_auth_token](public.invalid_auth_token.md) | 2 |  | BASE TABLE |
 | [public.knowledge_collection](public.knowledge_collection.md) | 11 |  | BASE TABLE |
 | [public.knowledge_file](public.knowledge_file.md) | 11 |  | BASE TABLE |
+| [public.knowledge_mcp_server_file](public.knowledge_mcp_server_file.md) | 11 |  | BASE TABLE |
 | [public.knowledge_vector_store](public.knowledge_vector_store.md) | 12 |  | BASE TABLE |
 | [public.lease](public.lease.md) | 16 |  | BASE TABLE |
 | [public.lease_kind](public.lease_kind.md) | 7 |  | BASE TABLE |
 | [public.lease_session](public.lease_session.md) | 7 |  | BASE TABLE |
 | [public.mcp_registry_server](public.mcp_registry_server.md) | 7 |  | BASE TABLE |
-| [public.mcp_server](public.mcp_server.md) | 9 |  | BASE TABLE |
+| [public.mcp_server](public.mcp_server.md) | 12 |  | BASE TABLE |
 | [public.mcp_server_block](public.mcp_server_block.md) | 4 |  | BASE TABLE |
-| [public.mcp_server_connection](public.mcp_server_connection.md) | 6 |  | BASE TABLE |
+| [public.mcp_server_connection](public.mcp_server_connection.md) | 7 |  | BASE TABLE |
+| [public.mcp_server_publish_event](public.mcp_server_publish_event.md) | 7 |  | BASE TABLE |
 | [public.mcp_server_reserved_slug](public.mcp_server_reserved_slug.md) | 3 |  | BASE TABLE |
-| [public.mcp_server_tool](public.mcp_server_tool.md) | 11 |  | BASE TABLE |
-| [public.mcp_server_tool_call](public.mcp_server_tool_call.md) | 14 |  | BASE TABLE |
+| [public.mcp_server_tool](public.mcp_server_tool.md) | 13 |  | BASE TABLE |
+| [public.mcp_server_tool_call](public.mcp_server_tool_call.md) | 16 |  | BASE TABLE |
+| [public.mcp_server_version](public.mcp_server_version.md) | 10 |  | BASE TABLE |
 | [public.migration_finding](public.migration_finding.md) | 10 |  | BASE TABLE |
 | [public.migration_finding_sync](public.migration_finding_sync.md) | 3 |  | BASE TABLE |
 | [public.migration_workflow_owner](public.migration_workflow_owner.md) | 7 |  | BASE TABLE |
@@ -427,6 +430,9 @@ erDiagram
 "public.knowledge_collection" }o--o| "public.agents" : "FOREIGN KEY (#quot;agentId#quot;) REFERENCES agents(id) ON DELETE CASCADE"
 "public.knowledge_file" }o--o| "public.user" : "FOREIGN KEY (#quot;createdById#quot;) REFERENCES #quot;user#quot;(id) ON DELETE SET NULL"
 "public.knowledge_file" }o--|| "public.knowledge_collection" : "FOREIGN KEY (#quot;knowledgeCollectionId#quot;) REFERENCES knowledge_collection(id) ON DELETE CASCADE"
+"public.knowledge_mcp_server_file" }o--o| "public.user" : "FOREIGN KEY (#quot;createdById#quot;) REFERENCES #quot;user#quot;(id) ON DELETE SET NULL"
+"public.knowledge_mcp_server_file" }o--|| "public.project" : "FOREIGN KEY (#quot;projectId#quot;) REFERENCES project(id) ON DELETE CASCADE"
+"public.knowledge_mcp_server_file" }o--|| "public.mcp_server" : "FOREIGN KEY (#quot;mcpServerId#quot;) REFERENCES mcp_server(id) ON DELETE CASCADE"
 "public.knowledge_vector_store" }o--o| "public.user" : "FOREIGN KEY (#quot;createdById#quot;) REFERENCES #quot;user#quot;(id) ON DELETE SET NULL"
 "public.knowledge_vector_store" }o--o| "public.credentials_entity" : "FOREIGN KEY (#quot;embeddingCredentialId#quot;) REFERENCES credentials_entity(id) ON DELETE SET NULL"
 "public.knowledge_vector_store" }o--o| "public.credentials_entity" : "FOREIGN KEY (#quot;credentialId#quot;) REFERENCES credentials_entity(id) ON DELETE SET NULL"
@@ -441,12 +447,19 @@ erDiagram
 "public.mcp_server_connection" }o--|| "public.user" : "FOREIGN KEY (#quot;userId#quot;) REFERENCES #quot;user#quot;(id) ON DELETE CASCADE"
 "public.mcp_server_connection" }o--|| "public.oauth_clients" : "FOREIGN KEY (#quot;oauthClientId#quot;) REFERENCES oauth_clients(id) ON DELETE CASCADE"
 "public.mcp_server_connection" }o--|| "public.mcp_server" : "FOREIGN KEY (#quot;serverId#quot;) REFERENCES mcp_server(id) ON DELETE CASCADE"
+"public.mcp_server_publish_event" }o--o| "public.user" : "FOREIGN KEY (#quot;userId#quot;) REFERENCES #quot;user#quot;(id) ON DELETE SET NULL"
+"public.mcp_server_publish_event" }o--|| "public.mcp_server" : "FOREIGN KEY (#quot;serverId#quot;) REFERENCES mcp_server(id) ON DELETE CASCADE"
+"public.mcp_server_publish_event" }o--|| "public.mcp_server_version" : "FOREIGN KEY (#quot;versionId#quot;) REFERENCES mcp_server_version(id) ON DELETE CASCADE"
 "public.mcp_server_reserved_slug" }o--|| "public.mcp_server" : "FOREIGN KEY (#quot;serverId#quot;) REFERENCES mcp_server(id) ON DELETE CASCADE"
 "public.mcp_server_tool" }o--|| "public.mcp_server" : "FOREIGN KEY (#quot;serverId#quot;) REFERENCES mcp_server(id) ON DELETE CASCADE"
+"public.mcp_server_tool" }o--|| "public.mcp_server_version" : "FOREIGN KEY (#quot;versionId#quot;) REFERENCES mcp_server_version(id) ON DELETE CASCADE"
 "public.mcp_server_tool_call" }o--o| "public.user" : "FOREIGN KEY (#quot;userId#quot;) REFERENCES #quot;user#quot;(id) ON DELETE SET NULL"
 "public.mcp_server_tool_call" }o--o| "public.oauth_clients" : "FOREIGN KEY (#quot;oauthClientId#quot;) REFERENCES oauth_clients(id) ON DELETE SET NULL"
 "public.mcp_server_tool_call" }o--|| "public.mcp_server" : "FOREIGN KEY (#quot;serverId#quot;) REFERENCES mcp_server(id) ON DELETE CASCADE"
 "public.mcp_server_tool_call" }o--o| "public.mcp_server_tool" : "FOREIGN KEY (#quot;toolId#quot;) REFERENCES mcp_server_tool(id) ON DELETE SET NULL"
+"public.mcp_server_tool_call" }o--o| "public.mcp_server_version" : "FOREIGN KEY (#quot;versionId#quot;) REFERENCES mcp_server_version(id) ON DELETE SET NULL"
+"public.mcp_server_version" }o--o| "public.user" : "FOREIGN KEY (#quot;createdById#quot;) REFERENCES #quot;user#quot;(id) ON DELETE SET NULL"
+"public.mcp_server_version" }o--|| "public.mcp_server" : "FOREIGN KEY (#quot;serverId#quot;) REFERENCES mcp_server(id) ON DELETE CASCADE"
 "public.migration_finding" }o--|| "public.workflow_entity" : "FOREIGN KEY (#quot;workflowId#quot;) REFERENCES workflow_entity(id) ON DELETE CASCADE"
 "public.migration_workflow_owner" }o--o| "public.user" : "FOREIGN KEY (#quot;userId#quot;) REFERENCES #quot;user#quot;(id) ON DELETE SET NULL"
 "public.migration_workflow_owner" }o--o| "public.user" : "FOREIGN KEY (#quot;assignedById#quot;) REFERENCES #quot;user#quot;(id) ON DELETE SET NULL"
@@ -1832,6 +1845,19 @@ erDiagram
   varchar_2_ storedAt
   timestamp_3__with_time_zone updatedAt
 }
+"public.knowledge_mcp_server_file" {
+  timestamp_3__with_time_zone createdAt
+  uuid createdById FK
+  integer fileSizeBytes
+  varchar_16_ id
+  uuid mcpServerId FK
+  varchar_255_ mimeType
+  varchar_255_ name
+  varchar_36_ projectId FK
+  text storageKey
+  varchar_2_ storedAt
+  timestamp_3__with_time_zone updatedAt
+}
 "public.knowledge_vector_store" {
   json config
   timestamp_3__with_time_zone createdAt
@@ -1896,9 +1922,12 @@ erDiagram
   uuid createdById FK
   timestamp_3__with_time_zone deletedAt
   text description
+  uuid draftVersionId
   uuid id
   varchar_128_ name
+  varchar_16_ previewAccess
   varchar_36_ projectId FK
+  uuid publishedVersionId
   varchar_128_ slug
   timestamp_3__with_time_zone updatedAt
 }
@@ -1914,7 +1943,17 @@ erDiagram
   timestamp_3__with_time_zone lastUsedAt
   varchar oauthClientId FK
   uuid serverId FK
+  varchar_16_ target
   uuid userId FK
+}
+"public.mcp_server_publish_event" {
+  timestamp_3__with_time_zone createdAt
+  json dependencies
+  varchar_32_ event
+  integer id
+  uuid serverId FK
+  uuid userId FK
+  uuid versionId FK
 }
 "public.mcp_server_reserved_slug" {
   timestamp_3__with_time_zone reservedAt
@@ -1926,6 +1965,7 @@ erDiagram
   text description
   varchar_16_ draftSource
   uuid id
+  uuid key
   varchar_16_ kind
   integer position
   uuid serverId FK
@@ -1933,6 +1973,7 @@ erDiagram
   json toolData
   varchar_64_ toolName
   timestamp_3__with_time_zone updatedAt
+  uuid versionId FK
 }
 "public.mcp_server_tool_call" {
   varchar_255_ clientName
@@ -1940,6 +1981,7 @@ erDiagram
   text errorMessage
   varchar_36_ executionId
   integer id
+  boolean isPreview
   varchar oauthClientId FK
   uuid serverId FK
   timestamp_3__with_time_zone startedAt
@@ -1949,6 +1991,19 @@ erDiagram
   varchar_16_ toolKind
   varchar_64_ toolName
   uuid userId FK
+  uuid versionId FK
+}
+"public.mcp_server_version" {
+  timestamp_3__with_time_zone createdAt
+  uuid createdById FK
+  text description
+  uuid id
+  text labelDescription
+  varchar_128_ labelName
+  varchar_128_ name
+  integer number
+  uuid serverId FK
+  varchar_128_ slug
 }
 "public.migration_finding" {
   timestamp_3__with_time_zone createdAt

@@ -201,6 +201,10 @@ import { useAssistantArtifactThread } from './useAssistantArtifactThread';
 import { useAssistantWorkflowDrafts } from './useAssistantWorkflowDrafts';
 import { formatThreadTitle } from '@/features/agents/utils/thread-title';
 import { useAssistantSandboxFilesFlag } from '../composables/useAssistantSandboxFilesFlag';
+import {
+	provideAssistantSessionFiles,
+	useAssistantSessionFiles,
+} from '@/features/ai/instanceAi/composables/useAssistantSessionFiles';
 
 const props = defineProps<{ threadId: string; projectId: string }>();
 
@@ -625,6 +629,15 @@ const thread = useAssistantArtifactThread({
 	activeArtifactId: () => activeArtifactId.value,
 });
 provideArtifactThread(thread);
+provideAssistantSessionFiles(
+	useAssistantSessionFiles({
+		projectId: () => props.projectId,
+		threadId: () => props.threadId,
+		enabled: sessionFilesEnabled,
+		isNewSession,
+		isStreaming: () => panel.value?.isStreaming ?? false,
+	}),
+);
 useBuiltWorkflowViewedTelemetry({
 	threadId: props.threadId,
 	artifactTurns: () => thread.artifactTurns,
@@ -1289,7 +1302,7 @@ function updateStagedNodes(attachment: InstanceAiNodesAttachment): void {
 							icon-size="large"
 							data-test-id="assistant-agent-artifacts-panel-toggle"
 							:aria-label="artifactsPanelToggleLabel"
-							:aria-pressed="showArtifactsPanel"
+							:aria-expanded="showArtifactsPanel"
 							@click="toggleArtifactsPanel"
 						/>
 					</N8nTooltip>
@@ -1340,7 +1353,6 @@ function updateStagedNodes(attachment: InstanceAiNodesAttachment): void {
 						:connected-triggers="[]"
 						channel="system"
 						:background-jobs-active="isCloudBrowserEnabled"
-						:session-files-enabled="sessionFilesEnabled"
 						:thinking-label="draftPreview.thinkingWord.value"
 						:stopped-label="i18n.baseText('instanceAi.agentTree.stoppedByUser')"
 						:client-context="clientContext"

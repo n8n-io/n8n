@@ -194,10 +194,15 @@ export interface ReconstructedAgentRuntime {
 		threadId: string,
 		boundary: AgentInputBoundary,
 	) => Promise<AgentDbMessage[]>;
+	/**
+	 * Ends what the tools hold for a thread, when its run ended. The run counts as done only after
+	 * it. Absent when no tool holds anything.
+	 */
+	onRunEnd?: (threadId: string) => Promise<void>;
 }
 
 /** Hooks that the tools of a runtime give to the run, for example to add input between steps. */
-type RuntimeHooks = Pick<ReconstructedAgentRuntime, 'getPendingInputMessages'>;
+type RuntimeHooks = Pick<ReconstructedAgentRuntime, 'getPendingInputMessages' | 'onRunEnd'>;
 
 export interface SubAgentDelegationConfig {
 	sourcesById: Record<string, SubAgentSource>;
@@ -1658,6 +1663,8 @@ export class AgentRuntimeReconstructionService {
 		return {
 			getPendingInputMessages: async (threadId, boundary) =>
 				getCloudBrowserPendingInputMessages(sessions, threadId, boundary),
+			// The session saves or deletes its login before the job of the run is reported.
+			onRunEnd: async (threadId) => await sessions.release(threadId),
 		};
 	}
 

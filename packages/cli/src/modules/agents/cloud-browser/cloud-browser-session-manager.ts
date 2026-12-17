@@ -863,7 +863,8 @@ export class CloudBrowserSessionManager {
 
 	/**
 	 * Saves a new login profile for its site, where its session ran, then deletes the user's
-	 * other saved logins for the site, so the user has one for each site. Returns whether it saved.
+	 * logins for the site that were saved before it, so the user has one for each site. Returns
+	 * whether it saved.
 	 */
 	private async saveLoginProfile(
 		{ provider, scope, session }: ConnectedSession,
@@ -893,10 +894,13 @@ export class CloudBrowserSessionManager {
 				...safeErrorDetails(error),
 			});
 		}
+		// Only older ones: when two sessions save the site at once, the later save deletes this one.
+		const newSavedAt = savedLogins.find((login) => login.id === id)?.savedAt;
+		const older = newSavedAt
+			? savedLogins.filter(({ savedAt }) => savedAt && savedAt < newSavedAt)
+			: [];
 		await Promise.all(
-			savedLogins
-				.filter((other) => other.id !== id)
-				.map(async (other) => await this.deleteLoginProfile(provider, scope, other.id)),
+			older.map(async (login) => await this.deleteLoginProfile(provider, scope, login.id)),
 		);
 		return true;
 	}

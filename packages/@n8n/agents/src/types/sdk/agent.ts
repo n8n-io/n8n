@@ -1,4 +1,5 @@
 import type { ProviderOptions } from '@ai-sdk/provider-utils';
+import type { ModelUsageCredential } from '@n8n/ai-utilities/model-usage';
 import type {
 	GenerateTextStepEndEvent,
 	GenerateTextStepStartEvent,
@@ -87,6 +88,8 @@ export type TypedModelConfig = {
 type ModelFetchOptions = {
 	/** Host-supplied wrapper for this model's outbound requests. */
 	wrapFetch?: (baseFetch: typeof fetch) => typeof fetch;
+	/** The credential that pays for this model's calls, for model usage records. */
+	modelUsageCredential?: ModelUsageCredential;
 };
 
 export type ModelConfig =

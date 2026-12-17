@@ -176,17 +176,21 @@ function postReceiveOf(
 	return undefined;
 }
 
+const sendsListBody = ({ parameters }: SpecOperation) =>
+	parameters.some(({ location, property }) => location === 'body' && property?.startsWith('['));
+
 function operationOption(row: OperationRow, options: SpecOptions): INodePropertyOptions {
 	const { operation } = row;
 	const label = operationLabel(operation);
 	const postReceive = postReceiveOf(row, options);
 	const { method, apiPath } = operation;
+	const request = pathLocator(row) ? { method } : { method, url: urlOf(apiPath) };
 	return {
 		name: titleOf(label),
 		value: operation.operationId,
 		action: label,
 		routing: {
-			request: pathLocator(row) ? { method } : { method, url: urlOf(apiPath) },
+			request: sendsListBody(operation) ? { ...request, body: [] } : request,
 			output: postReceive && { postReceive },
 		},
 	};

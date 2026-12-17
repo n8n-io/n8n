@@ -1637,7 +1637,7 @@ async function onAuthTypeChanged(payload: CredentialModeOption): Promise<void> {
 
 		pendingAuthType.value = payload.type;
 		// Also update credential name but only if the default name is still used
-		if (!hasUserSpecifiedName.value) {
+		if (!hasUserSpecifiedName.value && !modalOptions.value?.suggestedName) {
 			const newDefaultName = await credentialsStore.getNewCredentialName({
 				credentialTypeName: defaultCredentialTypeName.value,
 			});
