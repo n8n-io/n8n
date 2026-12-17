@@ -110,6 +110,10 @@ function toApprovalMode(value: unknown): ApprovalMode {
 	return value === 'global' || value === 'selected' ? value : 'disabled';
 }
 
+function hasSameEntries(left: readonly string[], right: readonly string[]): boolean {
+	return left.length === right.length && left.every((entry, index) => entry === right[index]);
+}
+
 function emitApproval() {
 	if (approvalMode.value === 'global') {
 		emit('update:modelValue', { mode: 'global' });
@@ -132,12 +136,15 @@ function handleModeUpdate(value: string | number | undefined) {
 
 function handleSelectedUpdate(value: string | string[] | undefined) {
 	// A typed tag is not a tool. Keep a name the caller offers, or one that is
-	// already selected while the option list is still empty.
+	// already selected while the option list is still empty. A typed comma can
+	// repeat the displayed list plus that tag. When the list does not change,
+	// keep the mode and do not emit.
 	const offered = new Set(props.options.map((option) => option.value));
 	const kept = new Set(selectedEntries.value);
-	selectedEntries.value = toStringArray(value).filter(
-		(entry) => offered.has(entry) || kept.has(entry),
-	);
+	const nextEntries = toStringArray(value).filter((entry) => offered.has(entry) || kept.has(entry));
+	if (hasSameEntries(nextEntries, displayedEntries.value)) return;
+
+	selectedEntries.value = nextEntries;
 	if (props.selectionOnly) approvalMode.value = 'selected';
 	emitApproval();
 }
@@ -153,15 +160,16 @@ function handleSelectedUpdate(value: string | string[] | undefined) {
 		</div>
 
 		<div v-if="!props.selectionOnly" :class="$style.controls">
-			<N8nSelect2
-				:model-value="approvalMode"
-				:items="modeOptions"
-				:disabled="props.disabled"
-				size="small"
-				:data-test-id="`${props.testIdPrefix}-mode`"
-				:class="$style.modeSelect"
-				@update:model-value="handleModeUpdate"
-			/>
+			<div :class="$style.modeSelect">
+				<N8nSelect2
+					:model-value="approvalMode"
+					:items="modeOptions"
+					:disabled="props.disabled"
+					size="small"
+					:data-test-id="`${props.testIdPrefix}-mode`"
+					@update:model-value="handleModeUpdate"
+				/>
+			</div>
 			<slot name="controls" :mode="approvalMode" />
 		</div>
 

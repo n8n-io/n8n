@@ -206,9 +206,8 @@ describe('AgentApprovalSelector', () => {
 			.vm.$emit('update:modelValue', ['send_dm', 'foo']);
 		await nextTick();
 
-		expect(wrapper.emitted('update:modelValue')?.at(-1)).toEqual([
-			{ mode: 'selected', tools: ['send_dm'] },
-		]);
+		expect(wrapper.findComponent({ name: 'N8nCombobox' }).props('modelValue')).toEqual(['send_dm']);
+		expect(wrapper.emitted('update:modelValue')).toBeUndefined();
 	});
 
 	it('keeps a saved tool when a typed name arrives before the entries', async () => {
@@ -222,9 +221,8 @@ describe('AgentApprovalSelector', () => {
 			.vm.$emit('update:modelValue', ['send_dm', 'foo']);
 		await nextTick();
 
-		expect(wrapper.emitted('update:modelValue')?.at(-1)).toEqual([
-			{ mode: 'selected', tools: ['send_dm'] },
-		]);
+		expect(wrapper.findComponent({ name: 'N8nCombobox' }).props('modelValue')).toEqual(['send_dm']);
+		expect(wrapper.emitted('update:modelValue')).toBeUndefined();
 	});
 
 	it('does not keep a typed name while the entries have not arrived', async () => {
@@ -239,6 +237,34 @@ describe('AgentApprovalSelector', () => {
 		expect(wrapper.emitted('update:modelValue')?.at(-1)).toEqual([{ mode: 'selected', tools: [] }]);
 		expect(wrapper.emitted('update:valid')?.at(-1)).toEqual([false]);
 	});
+
+	it.each([
+		{
+			label: 'the actions are shown',
+			options: OPTIONS,
+			typed: ['send_dm', 'send_channel_message', 'foo'],
+		},
+		{
+			label: 'the actions have not loaded',
+			options: [] as ApprovalEntryOption[],
+			typed: ['foo'],
+		},
+	])(
+		'keeps a global approval when typed text is not an action and $label',
+		async ({ options, typed }) => {
+			const wrapper = renderComponent({
+				modelValue: { mode: 'global' },
+				selectionOnly: true,
+				options,
+			});
+
+			wrapper.findComponent({ name: 'N8nCombobox' }).vm.$emit('update:modelValue', typed);
+			await nextTick();
+
+			expect(wrapper.emitted('update:modelValue')).toBeUndefined();
+			expect(wrapper.emitted('update:valid')).toEqual([[true]]);
+		},
+	);
 
 	it('lets the entry picker narrow a saved global approval', async () => {
 		const wrapper = renderComponent({
