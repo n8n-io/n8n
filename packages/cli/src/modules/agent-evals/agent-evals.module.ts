@@ -43,6 +43,14 @@ export class AgentEvalsModule implements ModuleInterface {
 		// The runner can't resume runs interrupted by a restart — sweep any left
 		// over from a previous process so they don't poll as `running` forever.
 		await runner.cleanupInterruptedRuns();
+		// With more than one main, the leader also ends the runs of mains that are
+		// gone. Loading the class registers its leader handlers. A main that is the
+		// leader already starts the sweep here.
+		const { AgentEvalInterruptedRunSweep } = await import(
+			'./agent-eval-interrupted-run-sweep.service.js'
+		);
+		const { InstanceSettings } = await import('n8n-core');
+		if (Container.get(InstanceSettings).isLeader) Container.get(AgentEvalInterruptedRunSweep).start();
 
 		// Same for model comparisons: a restart ends their background job. The sweep only ends comparisons
 		// with no heartbeat, so it keeps the ones that another main runs. The store above is set first,
