@@ -525,6 +525,40 @@ describe('delegated sessions', () => {
 		expect(getPendingAgentIds(events)).toEqual(['child-1']);
 	});
 
+	it('leaves a child that waits on a card open, and completes it once the card has an answer', () => {
+		const card = (answered: boolean) =>
+			childSession({
+				messages: [
+					userMessage('child-user', 'Delete wf-9', T0 + 1_200),
+					{
+						id: 'child-exec:assistant',
+						role: 'assistant',
+						executionId: 'child-exec',
+						executionStatus: 'success',
+						createdAt: new Date(T0 + 1_300).toISOString(),
+						content: [
+							{
+								type: 'tool-call',
+								toolCallId: 'child-delete',
+								toolName: 'workflows_delete',
+								suspendPayload: { requestId: 'req-child', message: 'Delete?' },
+								startTime: T0 + 1_400,
+								...(answered ? { output: { success: true }, endTime: T0 + 5_000 } : {}),
+							},
+						],
+					},
+				],
+			});
+
+		const waiting = eventsFromDelegatedSessions([card(false)]);
+		expect(waiting.map((event) => event.type)).not.toContain('agent-completed');
+		expect(getPendingAgentIds(waiting)).toEqual(['child-1']);
+
+		const answered = eventsFromDelegatedSessions([card(true)]);
+		expect(answered.map((event) => event.type)).toContain('agent-completed');
+		expect(getPendingAgentIds(answered)).toEqual([]);
+	});
+
 	it('names the delegating child as the parent of a nested child', () => {
 		const nested = childSession({
 			threadId: 'grandchild-1',

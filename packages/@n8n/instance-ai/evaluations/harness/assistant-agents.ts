@@ -382,7 +382,7 @@ const DELEGATED_EVENT_TYPES = new Set(['tool-call', 'tool-result', 'tool-error']
 /**
  * Rebuild the work of delegated runs as Instance AI sub-agent events: an
  * `agent-spawned`, the child's tool calls under its own agent id, and an
- * `agent-completed` once the child runs nothing. The child thread id is the
+ * `agent-completed` once the child runs nothing and waits on no card. The child thread id is the
  * agent id, so nested and parallel children stay apart. The child's cards
  * reach the parent thread as its open suspensions, so they are not rebuilt here.
  */
@@ -391,7 +391,7 @@ export function eventsFromDelegatedSessions(
 ): CapturedEvent[] {
 	const events: CapturedEvent[] = [];
 	for (const session of sessions) {
-		const running = session.activeExecutionId !== null;
+		const running = session.activeExecutionId !== null || waitsOnCard(session.messages);
 		const rebuilt = eventsFromHistory(session.messages, {
 			settled: !running,
 			agentId: session.threadId,
@@ -419,6 +419,22 @@ export function eventsFromDelegatedSessions(
 		});
 	}
 	return events;
+}
+
+/** The last turn stopped at a card with no answer yet. History merges an answer into the card's tool call. */
+function waitsOnCard(messages: AgentPersistedMessageDto[]): boolean {
+	const last = messages.findLast(
+		(message) => message.role === 'assistant' && message.executionStatus !== undefined,
+	);
+	return (
+		last?.content.some(
+			(part) =>
+				part.type === 'tool-call' &&
+				isRecord(part.suspendPayload) &&
+				part.output === undefined &&
+				!part.error,
+		) ?? false
+	);
 }
 
 function firstTimestamp(message: AgentPersistedMessageDto): number {
