@@ -609,6 +609,36 @@ describe('step kinds and workflow_step_round (integration)', () => {
 			]);
 		});
 
+		it('is in the execution view in the order of its round and position, also when parallel calls start at the same time', async () => {
+			const { executionId, declaringStepId } = await setup();
+			const second = await seedSpawnedStep({
+				executionId,
+				declaringStepId,
+				nodeId: 'a-tool',
+				position: 1,
+				status: 'completed',
+			});
+			const first = await seedSpawnedStep({
+				executionId,
+				declaringStepId,
+				nodeId: 'z-tool',
+				position: 0,
+				status: 'completed',
+			});
+			// One INSERT creates the parallel calls of a round, so they get the same time.
+			await dataSource.query(
+				"UPDATE workflow_step_execution SET created_at = '2026-08-25T10:00:00Z' WHERE id IN ($1, $2)",
+				[first.id, second.id],
+			);
+
+			const { steps } = await viewStore().loadExecutionWithStepsView(executionId);
+
+			expect(steps.filter((s) => s.kind === 'spawned').map(({ id }) => id)).toEqual([
+				first.id,
+				second.id,
+			]);
+		});
+
 		it('is not in the steps of the progress view', async () => {
 			const { executionId, declaringStepId } = await setup();
 			await seedSpawnedStep({ executionId, declaringStepId, nodeId: 'tool', status: 'failed' });
