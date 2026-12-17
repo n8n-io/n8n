@@ -185,6 +185,7 @@ describe('McpServerView', () => {
 			{
 				...server,
 				toolCount: server.tools.length,
+				fileCount: 0,
 				connectionCount: 0,
 			} satisfies McpServerListItem,
 		]);
@@ -637,6 +638,7 @@ describe('McpServerView', () => {
 				name: 'Support desk',
 				slug: 'support-desk',
 				toolCount: 1,
+				fileCount: 0,
 				connectionCount: 0,
 			};
 			const thirdServer: McpServerListItem = {
@@ -645,10 +647,11 @@ describe('McpServerView', () => {
 				name: 'Revenue ops',
 				slug: 'revenue-ops',
 				toolCount: 1,
+				fileCount: 0,
 				connectionCount: 0,
 			};
 			api.listMcpServers.mockResolvedValue([
-				{ ...server, toolCount: 1, connectionCount: 0 },
+				{ ...server, toolCount: 1, fileCount: 0, connectionCount: 0 },
 				otherServer,
 				thirdServer,
 			]);

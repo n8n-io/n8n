@@ -80,6 +80,7 @@ function server(overrides: Partial<McpServerListItem>): McpServerListItem {
 		createdAt: '2026-11-24T10:00:00.000Z',
 		updatedAt: '2026-11-24T10:00:00.000Z',
 		toolCount: 0,
+		fileCount: 0,
 		connectionCount: 0,
 		...overrides,
 	};
