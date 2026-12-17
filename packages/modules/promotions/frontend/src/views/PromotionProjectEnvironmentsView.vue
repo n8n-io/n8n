@@ -46,6 +46,7 @@ import {
 	linkProjectToPromotionEnvironment,
 	type PromotionEnvironmentSummary,
 } from '../promotionsSettings.api';
+import { promotionDirectionIcon } from '../promotionsSettings.utils';
 
 const i18n = useI18n();
 const toast = useToast();
@@ -85,8 +86,13 @@ const directionItems = computed(() =>
 		label: i18n.baseText(`settings.promotions.projectEnvironments.direction.${value}`),
 	})),
 );
+// The same arrows as the Direction column, so each choice shows which way the changes move.
 const addItems = computed(() =>
-	directionItems.value.map(({ value, label }) => ({ id: value, label })),
+	directionItems.value.map(({ value, label }) => ({
+		id: value,
+		label,
+		icon: promotionDirectionIcon[value],
+	})),
 );
 
 const rows = computed(() => {
