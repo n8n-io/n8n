@@ -11,8 +11,8 @@ const RELOAD_INTERVAL_MS = Time.days.toMilliseconds;
 const RETRY_INTERVAL_MS = Time.hours.toMilliseconds;
 const LOAD_TIMEOUT_MS = 30 * Time.seconds.toMilliseconds;
 
-/** models.dev gives each price in USD for one million tokens. */
-const TOKENS_PER_PRICE = 1_000_000;
+/** models.dev lists each price in USD for one million tokens. */
+const TOKENS_PER_LISTED_PRICE = 1_000_000;
 
 /** The price of an Ollama model depends on the server that runs it. */
 const UNPRICED_PROVIDERS = new Set(['ollama']);
@@ -85,7 +85,10 @@ export class ModelsDevPriceSource implements PriceSource {
 		await this.loading;
 	}
 
-	/** Without a promise for each lookup: the collector looks up each call. */
+	/**
+	 * Starts a load when it is due, without waiting. It is synchronous, so a lookup creates no
+	 * promise.
+	 */
 	private startLoadIfDue() {
 		if (this.loading || Date.now() < this.nextLoadAt) return;
 		this.loading = this.load().finally(() => {
@@ -114,7 +117,8 @@ export class ModelsDevPriceSource implements PriceSource {
 			this.nextLoadAt = Date.now() + RETRY_INTERVAL_MS;
 			if (!this.loadFailing) {
 				this.logger.warn(
-					'Could not load model prices from models.dev. Model calls are stored without a cost until a load works',
+					'Could not load model prices from models.dev. ' +
+						'Model calls are stored without a cost until a load works',
 					{ error },
 				);
 			}
@@ -123,7 +127,10 @@ export class ModelsDevPriceSource implements PriceSource {
 	}
 }
 
-/** The model IDs to try, in order. The catalog already uses the host IDs of the records. */
+/**
+ * The model IDs to try, in order. `fetchProviderCatalog` already renames the providers to the
+ * host IDs of the records.
+ */
 function candidateIds(provider: string, model: string): string[] {
 	const ids = [model];
 	if (provider === 'aws-bedrock') ids.push(model.replace(BEDROCK_REGION_PREFIX, ''));
@@ -153,10 +160,10 @@ function isUsableCost({ input, output, cacheRead = 0, cacheWrite = 0 }: ModelCos
 
 function toPricesPerToken(cost: ModelCost): ModelPrices {
 	return {
-		input: cost.input / TOKENS_PER_PRICE,
-		output: cost.output / TOKENS_PER_PRICE,
-		...(cost.cacheRead !== undefined && { cacheRead: cost.cacheRead / TOKENS_PER_PRICE }),
-		...(cost.cacheWrite !== undefined && { cacheWrite: cost.cacheWrite / TOKENS_PER_PRICE }),
+		input: cost.input / TOKENS_PER_LISTED_PRICE,
+		output: cost.output / TOKENS_PER_LISTED_PRICE,
+		...(cost.cacheRead !== undefined && { cacheRead: cost.cacheRead / TOKENS_PER_LISTED_PRICE }),
+		...(cost.cacheWrite !== undefined && { cacheWrite: cost.cacheWrite / TOKENS_PER_LISTED_PRICE }),
 	};
 }
 

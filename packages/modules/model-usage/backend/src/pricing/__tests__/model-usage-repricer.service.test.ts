@@ -34,7 +34,7 @@ function page(start: number, size: number, model?: string) {
 describe('ModelUsageRepricer', () => {
 	let repository: {
 		findUnpriced: Mock<ModelUsageRepository['findUnpriced']>;
-		setPrices: Mock<ModelUsageRepository['setPrices']>;
+		setMissingPrices: Mock<ModelUsageRepository['setMissingPrices']>;
 	};
 	let pricing: { priceRow: Mock<ModelUsagePricing['priceRow']> };
 	let repricer: ModelUsageRepricer;
@@ -42,7 +42,7 @@ describe('ModelUsageRepricer', () => {
 	beforeEach(() => {
 		repository = {
 			findUnpriced: vi.fn().mockResolvedValue([]),
-			setPrices: vi.fn(async (prices) => prices.length),
+			setMissingPrices: vi.fn(async (prices) => prices.length),
 		};
 		pricing = { priceRow: vi.fn((row) => (row.model === 'gpt-4o' ? 0.5 : null)) };
 		repricer = new ModelUsageRepricer(
@@ -66,7 +66,7 @@ describe('ModelUsageRepricer', () => {
 			undefined,
 			{},
 		);
-		expect(repository.setPrices).toHaveBeenCalledExactlyOnceWith(
+		expect(repository.setMissingPrices).toHaveBeenCalledExactlyOnceWith(
 			[
 				{ callId: 'a', estimatedCostUsd: 0.5 },
 				{ callId: 'c', estimatedCostUsd: 0.5 },

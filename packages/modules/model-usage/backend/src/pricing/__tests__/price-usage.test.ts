@@ -1,9 +1,9 @@
 import type { ModelPrices } from '../price-source';
-import { type PricedUsage, priceUsage } from '../price-usage';
+import { type BillableUsage, priceUsage } from '../price-usage';
 
 const prices: ModelPrices = { input: 2, output: 10 };
 
-function usage(overrides: Partial<PricedUsage> = {}): PricedUsage {
+function usage(overrides: Partial<BillableUsage> = {}): BillableUsage {
 	return { inputTokens: 0, outputTokens: 0, ...overrides };
 }
 
@@ -66,6 +66,15 @@ describe('priceUsage', () => {
 		});
 
 		expect(cost).toBe(0.02);
+	});
+
+	it('ignores a unit whose name is an inherited key, such as constructor', () => {
+		const cost = priceUsage(usage({ outputTokens: 1, units: { constructor: 2 } }), {
+			...prices,
+			units: { webSearchCall: 0.01 },
+		});
+
+		expect(cost).toBe(10);
 	});
 
 	it('ignores units when the source has no unit prices', () => {

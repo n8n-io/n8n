@@ -1,6 +1,9 @@
 import { Service } from '@n8n/di';
 
-import { ModelUsageRepository } from '../database/repositories/model-usage.repository';
+import {
+	type CallPrice,
+	ModelUsageRepository,
+} from '../database/repositories/model-usage.repository';
 import { ModelUsagePricing } from './model-usage-pricing.service';
 
 export const REPRICE_PAGE_SIZE = 1000;
@@ -24,11 +27,11 @@ export class ModelUsageRepricer {
 
 		while (!signal?.aborted) {
 			const page = await this.repository.findUnpriced(since, REPRICE_PAGE_SIZE, afterCallId, {});
-			const prices = page.flatMap((row) => {
+			const prices = page.flatMap((row): CallPrice[] => {
 				const estimatedCostUsd = this.pricing.priceRow(row);
 				return estimatedCostUsd === null ? [] : [{ callId: row.callId, estimatedCostUsd }];
 			});
-			priced += await this.repository.setPrices(prices, {});
+			priced += await this.repository.setMissingPrices(prices, {});
 
 			if (page.length < REPRICE_PAGE_SIZE) return { priced, complete: true };
 			// Calls that stay without a price are behind the cursor, so a page never repeats.

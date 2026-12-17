@@ -350,7 +350,7 @@ describe('ModelUsageRepository', () => {
 		});
 	});
 
-	describe('setPrices', () => {
+	describe('setMissingPrices', () => {
 		const costOf = async (callId: string) =>
 			(await dataSource.getRepository(ModelUsageEntity).findOneByOrFail({ callId }))
 				.estimatedCostUsd;
@@ -361,7 +361,7 @@ describe('ModelUsageRepository', () => {
 				{},
 			);
 
-			const priced = await repository.setPrices(
+			const priced = await repository.setMissingPrices(
 				[
 					{ callId: 'a', estimatedCostUsd: 0.00123 },
 					{ callId: 'b', estimatedCostUsd: 0 },
@@ -381,7 +381,10 @@ describe('ModelUsageRepository', () => {
 				{},
 			);
 
-			const priced = await repository.setPrices([{ callId: 'priced', estimatedCostUsd: 2 }], {});
+			const priced = await repository.setMissingPrices(
+				[{ callId: 'priced', estimatedCostUsd: 2 }],
+				{},
+			);
 
 			expect(priced).toBe(0);
 			expect(await costOf('priced')).toBe(1);
@@ -391,7 +394,7 @@ describe('ModelUsageRepository', () => {
 			const rows = Array.from({ length: 450 }, (_, i) => row({ callId: `call-${i}` }));
 			await repository.insertIgnoringDuplicates(rows, {});
 
-			const priced = await repository.setPrices(
+			const priced = await repository.setMissingPrices(
 				rows.map(({ callId }, i) => ({ callId, estimatedCostUsd: i })),
 				{},
 			);
@@ -402,7 +405,7 @@ describe('ModelUsageRepository', () => {
 		});
 
 		it('does nothing for an empty list', async () => {
-			expect(await repository.setPrices([], {})).toBe(0);
+			expect(await repository.setMissingPrices([], {})).toBe(0);
 		});
 	});
 });

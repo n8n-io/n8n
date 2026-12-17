@@ -1,8 +1,8 @@
 import type { NewModelUsageRow } from '../database/repositories/model-usage.repository';
 import type { ModelPrices } from './price-source';
 
-/** The usage columns of a call that have a price. */
-export type PricedUsage = Pick<
+/** The usage of a call that costs money: its tokens and its units. */
+export type BillableUsage = Pick<
 	NewModelUsageRow,
 	| 'inputTokens'
 	| 'outputTokens'
@@ -16,7 +16,7 @@ export type PricedUsage = Pick<
  * The estimated cost of one call in USD. Batch discounts are not priced, because the call does
  * not tell if it ran in a batch.
  */
-export function priceUsage(usage: PricedUsage, prices: ModelPrices): number {
+export function priceUsage(usage: BillableUsage, prices: ModelPrices): number {
 	const inputTokens = usage.inputTokens ?? 0;
 	const cacheRead = usage.cacheReadTokens ?? 0;
 	const cacheWrite = usage.cacheWriteTokens ?? 0;
@@ -40,13 +40,14 @@ export function priceUsage(usage: PricedUsage, prices: ModelPrices): number {
 }
 
 /** A unit without a price adds nothing: the source does not know what it costs. */
-function unitCost(units: PricedUsage['units'], unitPrices: ModelPrices['units']): number {
+function unitCost(units: BillableUsage['units'], unitPrices: ModelPrices['units']): number {
 	if (!units || !unitPrices) return 0;
 
+	const prices: Record<string, number | undefined> = unitPrices;
 	let cost = 0;
 	for (const [unit, quantity] of Object.entries(units)) {
-		const price = unitPrices[unit as keyof typeof unitPrices];
-		if (price !== undefined) cost += quantity * price;
+		// Only own keys: an inherited key such as `constructor` is not a price.
+		if (Object.hasOwn(prices, unit)) cost += quantity * (prices[unit] ?? 0);
 	}
 	return cost;
 }

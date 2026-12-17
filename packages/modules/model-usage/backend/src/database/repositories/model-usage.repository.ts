@@ -46,6 +46,9 @@ export type UnpricedRow = Pick<
 	| 'units'
 >;
 
+/** The estimated cost in USD of one stored call. */
+export type CallPrice = { callId: string; estimatedCostUsd: number };
+
 /** The workflow version that an execution runs. */
 export type WorkflowVersion = { workflowId: string; versionId: string };
 
@@ -227,10 +230,7 @@ export class ModelUsageRepository {
 	 * Stores the cost of calls without a price, with one statement for each chunk, and returns how
 	 * many it priced. A call that has a price is never changed, also when another write priced it first.
 	 */
-	async setPrices(
-		prices: ReadonlyArray<{ callId: string; estimatedCostUsd: number }>,
-		ctx: OperationContext,
-	): Promise<number> {
+	async setMissingPrices(prices: readonly CallPrice[], ctx: OperationContext): Promise<number> {
 		const manager = this.table.managerFor(ctx);
 		// An UPDATE has no alias, so the camelCase columns are quoted by hand.
 		const callIdColumn = manager.connection.driver.escape('callId');

@@ -1,10 +1,10 @@
-import { ModelUsagePricing, type PricedRow } from '../model-usage-pricing.service';
+import { ModelUsagePricing, type BillableCall } from '../model-usage-pricing.service';
 import type { ModelsDevPriceSource } from '../models-dev-price-source';
 import type { ModelPrices } from '../price-source';
 
 const finishedAt = new Date('2026-12-15T10:00:00.000Z');
 
-const row: PricedRow = {
+const row: BillableCall = {
 	provider: 'openai',
 	model: 'gpt-4o',
 	finishedAt,

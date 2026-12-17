@@ -14,8 +14,8 @@ import { ModelUsagePricing } from './pricing/model-usage-pricing.service';
 import { ModelUsageRepricer } from './pricing/model-usage-repricer.service';
 
 /**
- * How long after it finishes a call can be written: the collector writes in batches, and waits
- * after a database error.
+ * A call can be written up to this long after it finished: the collector writes in batches and
+ * waits after a database error.
  */
 const LATE_WRITE_MARGIN_MS = Time.hours.toMilliseconds;
 

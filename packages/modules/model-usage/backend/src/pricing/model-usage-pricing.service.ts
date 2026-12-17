@@ -3,10 +3,11 @@ import { Service } from '@n8n/di';
 import type { NewModelUsageRow } from '../database/repositories/model-usage.repository';
 import { ModelsDevPriceSource } from './models-dev-price-source';
 import type { PriceSource } from './price-source';
-import { type PricedUsage, priceUsage } from './price-usage';
+import { type BillableUsage, priceUsage } from './price-usage';
 
 /** The columns of a call that its price depends on. */
-export type PricedRow = PricedUsage & Pick<NewModelUsageRow, 'provider' | 'model' | 'finishedAt'>;
+export type BillableCall = BillableUsage &
+	Pick<NewModelUsageRow, 'provider' | 'model' | 'finishedAt'>;
 
 /** Prices model calls from the price source of the instance. */
 @Service()
@@ -18,7 +19,7 @@ export class ModelUsagePricing {
 	 * source has no prices for its model yet: repricing gives it a cost after the prices change.
 	 * A call paid with Gateway credits gets the same price as other calls.
 	 */
-	priceRow(row: PricedRow): number | null {
+	priceRow(row: BillableCall): number | null {
 		const prices = this.choosePriceSource().lookup({
 			provider: row.provider,
 			model: row.model,
