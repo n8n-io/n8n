@@ -171,9 +171,10 @@ function collectDefaultNameTexts(versions, headerCollector) {
  * own file, so each parent type needs a file too.
  */
 function findCredentialTypes(versions, credentialsByName) {
-	const pending = versions.flatMap((version) =>
-		(version.credentials ?? []).map((reference) => reference.name),
-	);
+	const pending = versions.flatMap((version) => [
+		...(version.credentials ?? []).map((reference) => reference.name),
+		...findSelectableCredentialTypes(version, credentialsByName),
+	]);
 	const visited = new Set();
 	const names = [];
 	const missing = [];
@@ -194,6 +195,87 @@ function findCredentialTypes(versions, credentialsByName) {
 	}
 
 	return { names: names.sort(), missing: missing.sort() };
+}
+
+/**
+ * A credentialsSelect parameter, such as the credential type of the HTTP Request node, does not
+ * list credential types. It has filters, and the user can pick each credential type that matches.
+ * Each of these types can open its credential form, so each needs a file.
+ */
+function findSelectableCredentialTypes(version, credentialsByName) {
+	const filters = collectCredentialFilters(version.properties ?? []);
+	if (filters.length === 0) return [];
+
+	const rules = parseCredentialFilters(filters);
+
+	return [...credentialsByName.values()]
+		.filter((credential) =>
+			matchesCredentialFilters(credential, rules, version.name, credentialsByName),
+		)
+		.map(({ name }) => name);
+}
+
+function collectCredentialFilters(properties) {
+	return properties.flatMap((property) => [
+		...(property.type === 'credentialsSelect' ? (property.credentialTypes ?? []) : []),
+		...collectNestedCredentialFilters(property.options ?? []),
+	]);
+}
+
+function collectNestedCredentialFilters(options) {
+	return options.flatMap((option) => {
+		if ('values' in option) return collectCredentialFilters(option.values ?? []);
+		if ('value' in option) return [];
+		return collectCredentialFilters([option]);
+	});
+}
+
+function parseCredentialFilters(filters) {
+	const namesWithPrefix = (prefix) =>
+		filters
+			.filter((filter) => filter.startsWith(prefix))
+			.map((filter) => filter.slice(prefix.length));
+
+	return { fields: namesWithPrefix('has:'), parentTypes: namesWithPrefix('extends:') };
+}
+
+/**
+ * This copies the rules of `isCredentialTypeSupported` in the editor. Keep these rules the same
+ * as the editor, so that the script finds each credential type that the editor lists.
+ */
+function matchesCredentialFilters(
+	credential,
+	rules,
+	nodeType,
+	credentialsByName,
+	visited = new Set(),
+) {
+	if (credential.hidden) return false;
+
+	const isRestrictedToOtherNodes =
+		credential.restrictToSupportedNodes && !credential.supportedNodes?.includes(nodeType);
+	if (isRestrictedToOtherNodes) return false;
+
+	const hasMatchingField = rules.fields.some((field) => {
+		if (credential[field] === undefined) return false;
+
+		// A generic credential belongs in the generic list, not in the list of predefined types.
+		return !(field === 'authenticate' && credential.genericAuth === true);
+	});
+	if (hasMatchingField) return true;
+
+	const parentNames = credential.extends ?? [];
+	if (parentNames.some((parentName) => rules.parentTypes.includes(parentName))) return true;
+	if (rules.parentTypes.length === 0) return false;
+
+	visited.add(credential.name);
+
+	return parentNames.some((parentName) => {
+		const parent = credentialsByName.get(parentName);
+		if (!parent || visited.has(parentName)) return false;
+
+		return matchesCredentialFilters(parent, rules, nodeType, credentialsByName, visited);
+	});
 }
 
 function countKeys(nodeFiles, credentialFiles) {

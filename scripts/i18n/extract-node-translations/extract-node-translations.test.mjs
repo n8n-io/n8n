@@ -1,15 +1,24 @@
 import assert from 'node:assert/strict';
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
-import { tmpdir } from 'node:os';
-import { dirname, join } from 'node:path';
-import { afterEach, describe, it } from 'node:test';
-
+import { spawnSync } from 'node:child_process';
 import {
-	buildCredentialTranslationFile,
-	buildNodeTranslationFile,
-	extractNodeTranslations,
-} from './extract-node-translations.lib.mjs';
-import { run } from './extract-node-translations.mjs';
+	existsSync,
+	mkdirSync,
+	mkdtempSync,
+	readdirSync,
+	readFileSync,
+	rmSync,
+	statSync,
+	writeFileSync,
+} from 'node:fs';
+import { tmpdir } from 'node:os';
+import { dirname, join, sep } from 'node:path';
+import { afterEach, describe, it } from 'node:test';
+import { fileURLToPath } from 'node:url';
+
+const SCRIPT_PATH = fileURLToPath(new URL('./extract-node-translations.mjs', import.meta.url));
+
+const USAGE =
+	'Usage: node scripts/i18n/extract-node-translations/extract-node-translations.mjs --nodes <nodes.json> --credentials <credentials.json> [--node <node type> ...] --output <folder>\n';
 
 const temporaryDirectories = [];
 
@@ -28,6 +37,72 @@ function createDirectory() {
 function writeJson(filePath, value) {
 	mkdirSync(dirname(filePath), { recursive: true });
 	writeFileSync(filePath, JSON.stringify(value));
+}
+
+function readJson(filePath) {
+	return JSON.parse(readFileSync(filePath, 'utf8'));
+}
+
+function listFiles(directory) {
+	if (!existsSync(directory)) return [];
+
+	return readdirSync(directory, { recursive: true })
+		.filter((path) => statSync(join(directory, path)).isFile())
+		.map((path) => path.split(sep).join('/'))
+		.sort();
+}
+
+function runScript(args) {
+	const { status, stdout, stderr } = spawnSync(process.execPath, [SCRIPT_PATH, ...args], {
+		encoding: 'utf8',
+	});
+	return { status, stdout, stderr };
+}
+
+/** Writes the two input files, runs the command and reads what the command wrote. */
+function runCommand({ nodes = [], credentials = [], requestedNodes = [] } = {}) {
+	const directory = createDirectory();
+	const nodesPath = join(directory, 'nodes.json');
+	const credentialsPath = join(directory, 'credentials.json');
+	const outputDir = join(directory, 'output');
+	writeJson(nodesPath, nodes);
+	writeJson(credentialsPath, credentials);
+
+	const requestedArgs = requestedNodes.flatMap((type) => ['--node', type]);
+	const result = runScript([
+		'--nodes',
+		nodesPath,
+		'--credentials',
+		credentialsPath,
+		...requestedArgs,
+		'--output',
+		outputDir,
+	]);
+
+	const files = listFiles(outputDir);
+	const typesIn = (folder) =>
+		files
+			.filter((file) => file.startsWith(`${folder}/`))
+			.map((file) => file.slice(folder.length + 1, -'.json'.length));
+
+	return {
+		...result,
+		directory,
+		credentialsPath,
+		outputDir,
+		files,
+		nodeTypes: typesIn('nodes'),
+		credentialTypes: typesIn('credentials'),
+		nodeFile: (type = 'n8n-nodes-base.gmail') => readJson(join(outputDir, 'nodes', `${type}.json`)),
+		credentialFile: (type) => readJson(join(outputDir, 'credentials', `${type}.json`)),
+	};
+}
+
+/** Runs the command and checks that it succeeds. */
+function extractFiles(options) {
+	const result = runCommand(options);
+	assert.equal(result.status, 0, result.stderr);
+	return result;
 }
 
 function nodeVersion({
@@ -76,23 +151,25 @@ const setVersions = [
 
 describe('node file', () => {
 	it('writes the text fields of a parameter under the parameter name', () => {
-		const file = buildNodeTranslationFile([
-			nodeVersion({
-				properties: [
-					parameter('query', 'Query', {
-						description: 'Search text',
-						placeholder: 'Type here',
-						hint: 'Use quotes',
-						typeOptions: {
-							multipleValueButtonText: 'Add value',
-							addOptionalFieldButtonText: 'Add field',
-						},
-					}),
-				],
-			}),
-		]);
+		const result = extractFiles({
+			nodes: [
+				nodeVersion({
+					properties: [
+						parameter('query', 'Query', {
+							description: 'Search text',
+							placeholder: 'Type here',
+							hint: 'Use quotes',
+							typeOptions: {
+								multipleValueButtonText: 'Add value',
+								addOptionalFieldButtonText: 'Add field',
+							},
+						}),
+					],
+				}),
+			],
+		});
 
-		assert.deepEqual(file.nodeView, {
+		assert.deepEqual(result.nodeFile().nodeView, {
 			'query.displayName': 'Query',
 			'query.description': 'Search text',
 			'query.placeholder': 'Type here',
@@ -103,24 +180,31 @@ describe('node file', () => {
 	});
 
 	it('writes the name, description and action of a dropdown entry under its value', () => {
-		const file = buildNodeTranslationFile([
-			nodeVersion({
-				properties: [
-					{
-						displayName: 'Operation',
-						name: 'operation',
-						type: 'options',
-						default: 'get',
-						options: [
-							{ name: 'Get', value: 'get', description: 'Get a message', action: 'Get a message' },
-							{ name: 'Count', value: 2, action: 'Count messages' },
-						],
-					},
-				],
-			}),
-		]);
+		const result = extractFiles({
+			nodes: [
+				nodeVersion({
+					properties: [
+						{
+							displayName: 'Operation',
+							name: 'operation',
+							type: 'options',
+							default: 'get',
+							options: [
+								{
+									name: 'Get',
+									value: 'get',
+									description: 'Get a message',
+									action: 'Get a message',
+								},
+								{ name: 'Count', value: 2, action: 'Count messages' },
+							],
+						},
+					],
+				}),
+			],
+		});
 
-		assert.deepEqual(file.nodeView, {
+		assert.deepEqual(result.nodeFile().nodeView, {
 			'operation.displayName': 'Operation',
 			'operation.options.get.displayName': 'Get',
 			'operation.options.get.description': 'Get a message',
@@ -131,43 +215,45 @@ describe('node file', () => {
 	});
 
 	it('writes the fields of a collection and the groups of a fixed collection', () => {
-		const file = buildNodeTranslationFile([
-			nodeVersion({
-				properties: [
-					{
-						displayName: 'Additional Fields',
-						name: 'additionalFields',
-						type: 'collection',
-						default: {},
-						options: [
-							parameter('label', 'Label'),
-							{
-								displayName: 'Mode',
-								name: 'mode',
-								type: 'options',
-								default: 'fast',
-								options: [{ name: 'Fast', value: 'fast' }],
-							},
-						],
-					},
-					{
-						displayName: 'Filters',
-						name: 'filters',
-						type: 'fixedCollection',
-						default: {},
-						options: [
-							{
-								displayName: 'Rule',
-								name: 'rule',
-								values: [parameter('field', 'Field')],
-							},
-						],
-					},
-				],
-			}),
-		]);
+		const result = extractFiles({
+			nodes: [
+				nodeVersion({
+					properties: [
+						{
+							displayName: 'Additional Fields',
+							name: 'additionalFields',
+							type: 'collection',
+							default: {},
+							options: [
+								parameter('label', 'Label'),
+								{
+									displayName: 'Mode',
+									name: 'mode',
+									type: 'options',
+									default: 'fast',
+									options: [{ name: 'Fast', value: 'fast' }],
+								},
+							],
+						},
+						{
+							displayName: 'Filters',
+							name: 'filters',
+							type: 'fixedCollection',
+							default: {},
+							options: [
+								{
+									displayName: 'Rule',
+									name: 'rule',
+									values: [parameter('field', 'Field')],
+								},
+							],
+						},
+					],
+				}),
+			],
+		});
 
-		assert.deepEqual(file.nodeView, {
+		assert.deepEqual(result.nodeFile().nodeView, {
 			'additionalFields.displayName': 'Additional Fields',
 			'additionalFields.options.label.displayName': 'Label',
 			'additionalFields.options.mode.displayName': 'Mode',
@@ -179,89 +265,104 @@ describe('node file', () => {
 	});
 
 	it('writes an object for a key with two English texts and a string for equal texts', () => {
-		const file = buildNodeTranslationFile([
-			nodeVersion({
-				version: 1,
-				properties: [parameter('messageId', 'Message ID'), parameter('threadId', 'Thread')],
-			}),
-			nodeVersion({
-				version: 2,
-				properties: [parameter('messageId', 'Draft ID'), parameter('threadId', 'Thread')],
-			}),
-		]);
+		const result = extractFiles({
+			nodes: [
+				nodeVersion({
+					version: 1,
+					properties: [parameter('messageId', 'Message ID'), parameter('threadId', 'Thread')],
+				}),
+				nodeVersion({
+					version: 2,
+					properties: [parameter('messageId', 'Draft ID'), parameter('threadId', 'Thread')],
+				}),
+			],
+		});
 
-		assert.deepEqual(file.nodeView['messageId.displayName'], {
+		const { nodeView } = result.nodeFile();
+		assert.deepEqual(nodeView['messageId.displayName'], {
 			'Draft ID': 'Draft ID',
 			'Message ID': 'Message ID',
 		});
-		assert.equal(file.nodeView['threadId.displayName'], 'Thread');
+		assert.equal(nodeView['threadId.displayName'], 'Thread');
 	});
 
 	it('keeps the parameters of every version', () => {
-		const file = buildNodeTranslationFile([
-			nodeVersion({ version: 1, properties: [parameter('oldOnly', 'Old')] }),
-			nodeVersion({ version: 2, properties: [parameter('newOnly', 'New')] }),
-		]);
+		const result = extractFiles({
+			nodes: [
+				nodeVersion({ version: 1, properties: [parameter('oldOnly', 'Old')] }),
+				nodeVersion({ version: 2, properties: [parameter('newOnly', 'New')] }),
+			],
+		});
 
-		assert.deepEqual(file.nodeView, {
+		assert.deepEqual(result.nodeFile().nodeView, {
 			'oldOnly.displayName': 'Old',
 			'newOnly.displayName': 'New',
 		});
 	});
 
 	it('writes an object for a display name that differs between versions', () => {
-		const file = buildNodeTranslationFile(setVersions);
+		const result = extractFiles({ nodes: setVersions });
 
-		assert.deepEqual(file.header.displayName, {
+		assert.deepEqual(result.nodeFile('n8n-nodes-base.set').header.displayName, {
 			'Edit Fields (Set)': 'Edit Fields (Set)',
 			Set: 'Set',
 		});
 	});
 
 	it('leaves out a key whose only text is empty', () => {
-		const file = buildNodeTranslationFile([
-			nodeVersion({ properties: [parameter('query', 'Query', { description: '' })] }),
-		]);
+		const result = extractFiles({
+			nodes: [nodeVersion({ properties: [parameter('query', 'Query', { description: '' })] })],
+		});
 
-		assert.equal('query.description' in file.nodeView, false);
+		assert.equal('query.description' in result.nodeFile().nodeView, false);
 	});
 
 	it('keeps an empty text apart when another text exists for the same key', () => {
-		const file = buildNodeTranslationFile([
-			nodeVersion({
-				version: 1,
-				properties: [parameter('query', 'Query', { description: '' })],
-			}),
-			nodeVersion({
-				version: 2,
-				properties: [parameter('query', 'Query', { description: 'Search text' })],
-			}),
-		]);
+		const result = extractFiles({
+			nodes: [
+				nodeVersion({
+					version: 1,
+					properties: [parameter('query', 'Query', { description: '' })],
+				}),
+				nodeVersion({
+					version: 2,
+					properties: [parameter('query', 'Query', { description: 'Search text' })],
+				}),
+			],
+		});
 
-		assert.deepEqual(file.nodeView['query.description'], { 'Search text': 'Search text' });
+		assert.deepEqual(result.nodeFile().nodeView['query.description'], {
+			'Search text': 'Search text',
+		});
 	});
 
 	it('writes defaultName for every version when one default name differs from its display name', () => {
-		const file = buildNodeTranslationFile(setVersions);
+		const result = extractFiles({ nodes: setVersions });
 
-		assert.deepEqual(file.header.defaultName, { 'Edit Fields': 'Edit Fields', Set: 'Set' });
+		assert.deepEqual(result.nodeFile('n8n-nodes-base.set').header.defaultName, {
+			'Edit Fields': 'Edit Fields',
+			Set: 'Set',
+		});
 	});
 
 	it('writes no defaultName when every default name equals its display name', () => {
-		const file = buildNodeTranslationFile([nodeVersion()]);
+		const result = extractFiles({ nodes: [nodeVersion()] });
 
-		assert.equal('defaultName' in file.header, false);
+		assert.equal('defaultName' in result.nodeFile().header, false);
 	});
 
 	it('sorts the keys of each section and the texts of each object', () => {
-		const file = buildNodeTranslationFile([
-			nodeVersion({
-				version: 1,
-				properties: [parameter('zeta', 'Z'), parameter('alpha', 'A')],
-			}),
-			nodeVersion({ version: 2, properties: [parameter('zeta', 'Zed')] }),
-		]);
+		const result = extractFiles({
+			nodes: [
+				nodeVersion({
+					version: 1,
+					properties: [parameter('zeta', 'Z'), parameter('alpha', 'A')],
+				}),
+				nodeVersion({ version: 2, properties: [parameter('zeta', 'Zed')] }),
+			],
+		});
 
+		const file = result.nodeFile();
 		assert.deepEqual(Object.keys(file), ['header', 'nodeView']);
 		assert.deepEqual(Object.keys(file.nodeView), Object.keys(file.nodeView).sort());
 		assert.deepEqual(Object.keys(file.nodeView['zeta.displayName']), ['Z', 'Zed']);
@@ -270,11 +371,12 @@ describe('node file', () => {
 
 describe('credential file', () => {
 	it('writes a flat object with the text of each property', () => {
-		const file = buildCredentialTranslationFile(
-			credentialType('gmailOAuth2', { properties: [parameter('scope', 'Scope')] }),
-		);
+		const result = extractFiles({
+			nodes: [nodeVersion({ credentials: [{ name: 'gmailOAuth2' }] })],
+			credentials: [credentialType('gmailOAuth2', { properties: [parameter('scope', 'Scope')] })],
+		});
 
-		assert.deepEqual(file, { 'scope.displayName': 'Scope' });
+		assert.deepEqual(result.credentialFile('gmailOAuth2'), { 'scope.displayName': 'Scope' });
 	});
 });
 
@@ -293,77 +395,193 @@ describe('credential types of the selected nodes', () => {
 	];
 
 	it('adds the credential types of every version and the parent types of each', () => {
-		const { credentialFiles } = extractNodeTranslations({
+		const result = extractFiles({
 			nodes: [
 				nodeVersion({ version: 1, credentials: [{ name: 'gmailOAuth2' }] }),
 				nodeVersion({ version: 2, credentials: [{ name: 'googleApi' }] }),
 			],
-			credentials: credentials,
+			credentials,
 		});
 
-		assert.deepEqual(
-			credentialFiles.map(({ type }) => type),
-			['gmailOAuth2', 'googleApi', 'googleOAuth2Api', 'oAuth2Api'],
-		);
+		assert.deepEqual(result.credentialTypes, [
+			'gmailOAuth2',
+			'googleApi',
+			'googleOAuth2Api',
+			'oAuth2Api',
+		]);
 	});
 
 	it('uses only the credential types of the requested nodes', () => {
-		const { credentialFiles } = extractNodeTranslations({
+		const result = extractFiles({
 			nodes: [
 				nodeVersion({ name: 'n8n-nodes-base.gmail', credentials: [{ name: 'gmailOAuth2' }] }),
 				nodeVersion({ name: 'n8n-nodes-base.set', credentials: [{ name: 'googleApi' }] }),
 			],
-			credentials: credentials,
+			credentials,
 			requestedNodes: ['n8n-nodes-base.set'],
 		});
 
-		assert.deepEqual(
-			credentialFiles.map(({ type }) => type),
-			['googleApi'],
-		);
+		assert.deepEqual(result.credentialTypes, ['googleApi']);
 	});
 
 	it('ends the walk of a parent chain that loops back', () => {
-		const cyclicCredentials = [
-			credentialType('cycleA', {
-				extendsNames: ['cycleB'],
-				properties: [parameter('a', 'A')],
-			}),
-			credentialType('cycleB', {
-				extendsNames: ['cycleA'],
-				properties: [parameter('b', 'B')],
-			}),
-		];
-
-		const { credentialFiles } = extractNodeTranslations({
+		const result = extractFiles({
 			nodes: [nodeVersion({ credentials: [{ name: 'cycleA' }] })],
-			credentials: cyclicCredentials,
+			credentials: [
+				credentialType('cycleA', { extendsNames: ['cycleB'], properties: [parameter('a', 'A')] }),
+				credentialType('cycleB', { extendsNames: ['cycleA'], properties: [parameter('b', 'B')] }),
+			],
 		});
 
-		assert.deepEqual(
-			credentialFiles.map(({ type }) => type),
-			['cycleA', 'cycleB'],
-		);
+		assert.deepEqual(result.credentialTypes, ['cycleA', 'cycleB']);
 	});
 
-	it('lists a credential type that the input lacks as missing', () => {
-		const { credentialFiles, missingCredentialTypes } = extractNodeTranslations({
+	it('tells the operator about a credential type that the input lacks', () => {
+		const result = extractFiles({
 			nodes: [nodeVersion({ credentials: [{ name: 'missingApi' }] })],
 			credentials: [],
 		});
 
-		assert.deepEqual(credentialFiles, []);
-		assert.deepEqual(missingCredentialTypes, ['missingApi']);
+		assert.deepEqual(result.credentialTypes, []);
+		assert.equal(
+			result.stderr,
+			[
+				`Credential type "missingApi" is not in ${result.credentialsPath}. No file written for it.`,
+				`Wrote 1 node file and 0 credential files with 2 keys to ${result.outputDir}.`,
+				'',
+			].join('\n'),
+		);
 	});
 
-	it('leaves out a credential type that has no text', () => {
-		const { credentialFiles, missingCredentialTypes } = extractNodeTranslations({
+	it('writes no file for a credential type that has no text', () => {
+		const result = extractFiles({
 			nodes: [nodeVersion({ credentials: [{ name: 'emptyApi' }] })],
 			credentials: [credentialType('emptyApi')],
 		});
 
-		assert.deepEqual(credentialFiles, []);
-		assert.deepEqual(missingCredentialTypes, []);
+		assert.deepEqual(result.credentialTypes, []);
+		assert.equal(
+			result.stderr,
+			`Wrote 1 node file and 0 credential files with 2 keys to ${result.outputDir}.\n`,
+		);
+	});
+});
+
+describe('credential types of a credentialsSelect parameter', () => {
+	function selectableCredential(name, { extendsNames, ...flags } = {}) {
+		const properties = [parameter('token', `${name} token`)];
+		return { ...credentialType(name, { properties, extendsNames }), ...flags };
+	}
+
+	function httpRequest(credentialTypes) {
+		return nodeVersion({
+			name: 'n8n-nodes-base.httpRequest',
+			properties: [
+				parameter('authType', 'Auth Type', { type: 'credentialsSelect', credentialTypes }),
+			],
+		});
+	}
+
+	function writtenCredentialTypes(nodes, credentials, requestedNodes = []) {
+		return extractFiles({ nodes, credentials, requestedNodes }).credentialTypes;
+	}
+
+	it('adds the visible credential types that have a field that the filter names', () => {
+		const credentials = [
+			selectableCredential('httpBearerAuth', { genericAuth: true }),
+			selectableCredential('hiddenGenericAuth', { genericAuth: true, hidden: true }),
+			selectableCredential('slackApi', { authenticate: {} }),
+		];
+
+		const types = writtenCredentialTypes([httpRequest(['has:genericAuth'])], credentials);
+
+		assert.deepEqual(types, ['httpBearerAuth']);
+	});
+
+	it('leaves out the generic credential types for the filter has:authenticate', () => {
+		const credentials = [
+			selectableCredential('httpBearerAuth', { genericAuth: true, authenticate: {} }),
+			selectableCredential('slackApi', { authenticate: {} }),
+		];
+
+		const types = writtenCredentialTypes([httpRequest(['has:authenticate'])], credentials);
+
+		assert.deepEqual(types, ['slackApi']);
+	});
+
+	it('adds the credential types that extend a named type, also through a parent', () => {
+		const credentials = [
+			selectableCredential('oAuth2Api'),
+			selectableCredential('googleOAuth2Api', { extendsNames: ['oAuth2Api'] }),
+			selectableCredential('gmailOAuth2', { extendsNames: ['googleOAuth2Api'] }),
+			selectableCredential('plainApi'),
+		];
+
+		const types = writtenCredentialTypes([httpRequest(['extends:oAuth2Api'])], credentials);
+
+		assert.deepEqual(types, ['gmailOAuth2', 'googleOAuth2Api', 'oAuth2Api']);
+	});
+
+	it('finds a credentialsSelect parameter inside a collection', () => {
+		const nodeWithCollection = nodeVersion({
+			name: 'n8n-nodes-base.httpRequest',
+			properties: [
+				parameter('options', 'Options', {
+					type: 'collection',
+					options: [
+						parameter('auth', 'Auth', {
+							type: 'credentialsSelect',
+							credentialTypes: ['has:genericAuth'],
+						}),
+					],
+				}),
+			],
+		});
+		const credentials = [selectableCredential('httpBearerAuth', { genericAuth: true })];
+
+		const types = writtenCredentialTypes([nodeWithCollection], credentials);
+
+		assert.deepEqual(types, ['httpBearerAuth']);
+	});
+
+	it('leaves out a credential type that is restricted to other nodes', () => {
+		const credentials = [
+			selectableCredential('restrictedApi', {
+				genericAuth: true,
+				restrictToSupportedNodes: true,
+				supportedNodes: ['n8n-nodes-base.slack'],
+			}),
+			selectableCredential('allowedApi', {
+				genericAuth: true,
+				restrictToSupportedNodes: true,
+				supportedNodes: ['n8n-nodes-base.httpRequest'],
+			}),
+		];
+
+		const types = writtenCredentialTypes([httpRequest(['has:genericAuth'])], credentials);
+
+		assert.deepEqual(types, ['allowedApi']);
+	});
+
+	it('does not use the filters of a node that is not selected', () => {
+		const nodes = [httpRequest(['has:genericAuth']), nodeVersion({ name: 'n8n-nodes-base.gmail' })];
+		const credentials = [selectableCredential('httpBearerAuth', { genericAuth: true })];
+
+		const types = writtenCredentialTypes(nodes, credentials, ['n8n-nodes-base.gmail']);
+
+		assert.deepEqual(types, []);
+	});
+
+	it('stops at a cycle in the extends chain', () => {
+		const credentials = [
+			selectableCredential('cycleA', { extendsNames: ['cycleB'] }),
+			selectableCredential('cycleB', { extendsNames: ['cycleA'] }),
+			selectableCredential('targetApi'),
+		];
+
+		const types = writtenCredentialTypes([httpRequest(['extends:targetApi'])], credentials);
+
+		assert.deepEqual(types, []);
 	});
 });
 
@@ -377,106 +595,99 @@ describe('selection of node types', () => {
 		nodeVersion({ name: 'x.agentTool' }),
 	];
 
-	it('leaves out the tool variants and keeps a real node type that ends with Tool', () => {
-		const { nodeFiles } = extractNodeTranslations({
-			nodes: toolNodes,
-			credentials: [],
+	it('writes every node type without --node, except the tool variants', () => {
+		const result = extractFiles({ nodes: toolNodes });
+
+		assert.deepEqual(result.nodeTypes, ['x.agent', 'x.agentTool', 'x.gmail', 'x.slack']);
+	});
+
+	it('stops with the base type when a requested type is a tool variant', () => {
+		const result = runCommand({ nodes: toolNodes, requestedNodes: ['x.gmailTool'] });
+
+		assert.equal(result.status, 1);
+		assert.equal(
+			result.stderr,
+			'"x.gmailTool" is the tool variant of "x.gmail". Tool variants stay in English. Select "x.gmail" instead.\n',
+		);
+		assert.deepEqual(result.files, []);
+	});
+
+	it('stops with similar node types when a requested type is unknown', () => {
+		const result = runCommand({
+			nodes: [
+				nodeVersion({ name: 'n8n-nodes-base.gmail' }),
+				nodeVersion({ name: 'n8n-nodes-base.slack', displayName: 'Slack' }),
+			],
+			requestedNodes: ['n8n-nodes-base.gmial'],
 		});
 
-		assert.deepEqual(
-			nodeFiles.map(({ type }) => type),
-			['x.agent', 'x.agentTool', 'x.gmail', 'x.slack'],
+		assert.equal(result.status, 1);
+		assert.equal(
+			result.stderr,
+			'Unknown node type "n8n-nodes-base.gmial". Similar node types: n8n-nodes-base.gmail.\n',
 		);
-	});
-
-	it('throws with the base type when a requested type is a tool variant', () => {
-		assert.throws(
-			() =>
-				extractNodeTranslations({
-					nodes: toolNodes,
-					credentials: [],
-					requestedNodes: ['x.gmailTool'],
-				}),
-			{
-				message:
-					'"x.gmailTool" is the tool variant of "x.gmail". Tool variants stay in English. Select "x.gmail" instead.',
-			},
-		);
-	});
-
-	it('throws with similar node types when a requested type is unknown', () => {
-		const nodeDescriptions = [
-			nodeVersion({ name: 'n8n-nodes-base.gmail' }),
-			nodeVersion({ name: 'n8n-nodes-base.slack', displayName: 'Slack' }),
-		];
-
-		assert.throws(
-			() =>
-				extractNodeTranslations({
-					nodes: nodeDescriptions,
-					credentials: [],
-					requestedNodes: ['n8n-nodes-base.gmial'],
-				}),
-			{
-				message:
-					'Unknown node type "n8n-nodes-base.gmial". Similar node types: n8n-nodes-base.gmail.',
-			},
-		);
+		assert.deepEqual(result.files, []);
 	});
 
 	it('tells the operator to check nodes.json when no type is similar', () => {
-		assert.throws(
-			() =>
-				extractNodeTranslations({
-					nodes: [nodeVersion()],
-					credentials: [],
-					requestedNodes: ['n8n-nodes-base.zzzzzzzzz'],
-				}),
-			{
-				message:
-					'Unknown node type "n8n-nodes-base.zzzzzzzzz". Check the node types in nodes.json.',
-			},
+		const result = runCommand({
+			nodes: [nodeVersion()],
+			requestedNodes: ['n8n-nodes-base.zzzzzzzzz'],
+		});
+
+		assert.equal(result.status, 1);
+		assert.equal(
+			result.stderr,
+			'Unknown node type "n8n-nodes-base.zzzzzzzzz". Check the node types in nodes.json.\n',
 		);
 	});
 
+	it('writes no file for a known node when another requested node is unknown', () => {
+		const result = runCommand({
+			nodes: [nodeVersion({ name: 'n8n-nodes-base.gmail' })],
+			requestedNodes: ['n8n-nodes-base.gmail', 'n8n-nodes-base.gmial'],
+		});
+
+		assert.equal(result.status, 1);
+		assert.deepEqual(result.files, []);
+	});
+
 	it('gives a hint for a trigger node that the selection leaves out', () => {
-		const { triggerHints } = extractNodeTranslations({
+		const result = extractFiles({
 			nodes: [
 				nodeVersion({ name: 'n8n-nodes-base.gmail' }),
 				nodeVersion({ name: 'n8n-nodes-base.gmailTrigger', displayName: 'Gmail Trigger' }),
 			],
-			credentials: [],
 			requestedNodes: ['n8n-nodes-base.gmail'],
 		});
 
-		assert.deepEqual(triggerHints, [
-			{ type: 'n8n-nodes-base.gmail', triggerType: 'n8n-nodes-base.gmailTrigger' },
-		]);
+		assert.equal(
+			result.stderr,
+			[
+				'n8n-nodes-base.gmail has the trigger node n8n-nodes-base.gmailTrigger. Add --node n8n-nodes-base.gmailTrigger to also write its file.',
+				`Wrote 1 node file and 0 credential files with 2 keys to ${result.outputDir}.`,
+				'',
+			].join('\n'),
+		);
 	});
 
 	it('gives no hint when the selection has the trigger node too', () => {
-		const { triggerHints } = extractNodeTranslations({
+		const result = extractFiles({
 			nodes: [
 				nodeVersion({ name: 'n8n-nodes-base.gmail' }),
 				nodeVersion({ name: 'n8n-nodes-base.gmailTrigger', displayName: 'Gmail Trigger' }),
 			],
-			credentials: [],
 			requestedNodes: ['n8n-nodes-base.gmail', 'n8n-nodes-base.gmailTrigger'],
 		});
 
-		assert.deepEqual(triggerHints, []);
+		assert.equal(
+			result.stderr,
+			`Wrote 2 node files and 0 credential files with 4 keys to ${result.outputDir}.\n`,
+		);
 	});
 });
 
 describe('command line', () => {
-	function captureStderr() {
-		let text = '';
-		return {
-			stderr: { write: (chunk) => (text += chunk) },
-			read: () => text,
-		};
-	}
-
 	const cliNodes = [
 		nodeVersion({
 			name: 'n8n-nodes-base.gmail',
@@ -490,39 +701,22 @@ describe('command line', () => {
 		credentialType('gmailOAuth2', { properties: [parameter('scope', 'Scope')] }),
 	];
 
-	function createInputs(directory, { nodes = cliNodes, credentials = cliCredentials } = {}) {
-		const nodesPath = join(directory, 'nodes.json');
-		const credentialsPath = join(directory, 'credentials.json');
-		writeJson(nodesPath, nodes);
-		writeJson(credentialsPath, credentials);
-		return { nodesPath, credentialsPath, outputDir: join(directory, 'de') };
-	}
-
-	it('writes the node and credential files as tab-indented JSON and returns 0', () => {
-		const directory = createDirectory();
-		const { nodesPath, credentialsPath, outputDir } = createInputs(directory);
-		const io = captureStderr();
-
-		const code = run({
-			argv: [
-				'--nodes',
-				nodesPath,
-				'--credentials',
-				credentialsPath,
-				'--node',
-				'n8n-nodes-base.gmail',
-				'--node',
-				'@n8n/n8n-nodes-langchain.agent',
-				'--output',
-				outputDir,
-			],
-			...io,
+	it('writes the node and credential files as tab-indented JSON and exits with 0', () => {
+		const result = runCommand({
+			nodes: cliNodes,
+			credentials: cliCredentials,
+			requestedNodes: ['n8n-nodes-base.gmail', '@n8n/n8n-nodes-langchain.agent'],
 		});
 
-		assert.equal(code, 0);
-		const gmailPath = join(outputDir, 'nodes', 'n8n-nodes-base.gmail.json');
+		assert.equal(result.status, 0, result.stderr);
+		assert.equal(result.stdout, '');
+		assert.deepEqual(result.files, [
+			'credentials/gmailOAuth2.json',
+			'nodes/@n8n/n8n-nodes-langchain.agent.json',
+			'nodes/n8n-nodes-base.gmail.json',
+		]);
 		assert.equal(
-			readFileSync(gmailPath, 'utf8'),
+			readFileSync(join(result.outputDir, 'nodes', 'n8n-nodes-base.gmail.json'), 'utf8'),
 			`${JSON.stringify(
 				{
 					header: { description: 'Gmail node', displayName: 'Gmail' },
@@ -532,156 +726,110 @@ describe('command line', () => {
 				'\t',
 			)}\n`,
 		);
-		assert.equal(
-			existsSync(join(outputDir, 'nodes', '@n8n', 'n8n-nodes-langchain.agent.json')),
-			true,
-		);
-		assert.equal(existsSync(join(outputDir, 'credentials', 'gmailOAuth2.json')), true);
 	});
 
 	it('writes the trigger hint and the summary with the counts on stderr', () => {
-		const directory = createDirectory();
-		const { nodesPath, credentialsPath, outputDir } = createInputs(directory);
-		const io = captureStderr();
-
-		run({
-			argv: [
-				'--nodes',
-				nodesPath,
-				'--credentials',
-				credentialsPath,
-				'--node',
-				'n8n-nodes-base.gmail',
-				'--output',
-				outputDir,
-			],
-			...io,
+		const result = runCommand({
+			nodes: cliNodes,
+			credentials: cliCredentials,
+			requestedNodes: ['n8n-nodes-base.gmail'],
 		});
 
 		assert.equal(
-			io.read(),
+			result.stderr,
 			[
 				'n8n-nodes-base.gmail has the trigger node n8n-nodes-base.gmailTrigger. Add --node n8n-nodes-base.gmailTrigger to also write its file.',
-				`Wrote 1 node file and 1 credential file with 4 keys to ${outputDir}.`,
+				`Wrote 1 node file and 1 credential file with 4 keys to ${result.outputDir}.`,
 				'',
 			].join('\n'),
 		);
 	});
 
-	it('returns 1, suggests a node type and writes no file for an unknown --node', () => {
-		const directory = createDirectory();
-		const { nodesPath, credentialsPath, outputDir } = createInputs(directory);
-		const io = captureStderr();
+	it('exits with 1 and prints the usage text when --output is missing', () => {
+		const result = runScript(['--nodes', 'nodes.json', '--credentials', 'credentials.json']);
 
-		const code = run({
-			argv: [
-				'--nodes',
-				nodesPath,
-				'--credentials',
-				credentialsPath,
-				'--node',
-				'n8n-nodes-base.gmial',
-				'--output',
-				outputDir,
-			],
-			...io,
-		});
-
-		assert.equal(code, 1);
-		assert.match(io.read(), /Similar node types: n8n-nodes-base\.gmail\./);
-		assert.equal(existsSync(join(outputDir, 'nodes')), false);
-		assert.equal(existsSync(join(outputDir, 'credentials')), false);
+		assert.equal(result.status, 1);
+		assert.equal(result.stderr, USAGE);
 	});
 
-	it('returns 1 with the usage text when --output is missing', () => {
-		const directory = createDirectory();
-		const { nodesPath, credentialsPath } = createInputs(directory);
-		const io = captureStderr();
+	it('exits with 1 and prints the usage text for an unknown option', () => {
+		const result = runScript(['--unknown']);
 
-		const code = run({
-			argv: ['--nodes', nodesPath, '--credentials', credentialsPath],
-			...io,
-		});
-
-		assert.equal(code, 1);
-		assert.match(io.read(), /^Usage: node scripts\/i18n\/extract-node-translations\//);
-	});
-
-	it('returns 1 with the parser message for an unknown option', () => {
-		const io = captureStderr();
-
-		const code = run({ argv: ['--unknown'], ...io });
-
-		assert.equal(code, 1);
-		assert.match(io.read(), /Unknown option '--unknown'/);
+		assert.equal(result.status, 1);
+		assert.ok(result.stderr.includes("Unknown option '--unknown'"), result.stderr);
+		assert.ok(result.stderr.endsWith(USAGE), result.stderr);
 	});
 
 	it('reads an input file that starts with a byte order mark', () => {
 		const directory = createDirectory();
-		const { credentialsPath, outputDir } = createInputs(directory);
-		const nodesPath = join(directory, 'bom-nodes.json');
+		const nodesPath = join(directory, 'nodes.json');
+		const credentialsPath = join(directory, 'credentials.json');
+		const outputDir = join(directory, 'output');
 		writeFileSync(nodesPath, `﻿${JSON.stringify(cliNodes)}`);
-		const io = captureStderr();
+		writeJson(credentialsPath, cliCredentials);
 
-		const code = run({
-			argv: [
-				'--nodes',
-				nodesPath,
-				'--credentials',
-				credentialsPath,
-				'--node',
-				'n8n-nodes-base.gmail',
-				'--output',
-				outputDir,
-			],
-			...io,
-		});
+		const result = runScript([
+			'--nodes',
+			nodesPath,
+			'--credentials',
+			credentialsPath,
+			'--node',
+			'n8n-nodes-base.gmail',
+			'--output',
+			outputDir,
+		]);
 
-		assert.equal(code, 0);
-		assert.equal(existsSync(join(outputDir, 'nodes', 'n8n-nodes-base.gmail.json')), true);
+		assert.equal(result.status, 0, result.stderr);
+		assert.ok(existsSync(join(outputDir, 'nodes', 'n8n-nodes-base.gmail.json')));
 	});
 
-	it('returns 1 when an input file is a JSON object, not an array', () => {
+	it('exits with 1 when an input file is a JSON object, not an array', () => {
 		const directory = createDirectory();
-		const { nodesPath, outputDir } = createInputs(directory);
-		const credentialsPath = join(directory, 'object-credentials.json');
+		const nodesPath = join(directory, 'nodes.json');
+		const credentialsPath = join(directory, 'credentials.json');
+		writeJson(nodesPath, cliNodes);
 		writeFileSync(credentialsPath, '{}');
-		const io = captureStderr();
 
-		const code = run({
-			argv: ['--nodes', nodesPath, '--credentials', credentialsPath, '--output', outputDir],
-			...io,
-		});
+		const result = runScript([
+			'--nodes',
+			nodesPath,
+			'--credentials',
+			credentialsPath,
+			'--output',
+			join(directory, 'output'),
+		]);
 
-		assert.equal(code, 1);
-		assert.equal(io.read(), `${credentialsPath} must contain a JSON array.\n`);
+		assert.equal(result.status, 1);
+		assert.equal(result.stderr, `${credentialsPath} must contain a JSON array.\n`);
+	});
+
+	it('exits with 1 when an input file does not exist', () => {
+		const directory = createDirectory();
+		const missingPath = join(directory, 'missing.json');
+		const credentialsPath = join(directory, 'credentials.json');
+		writeJson(credentialsPath, cliCredentials);
+
+		const result = runScript([
+			'--nodes',
+			missingPath,
+			'--credentials',
+			credentialsPath,
+			'--output',
+			join(directory, 'output'),
+		]);
+
+		assert.equal(result.status, 1);
+		assert.ok(result.stderr.startsWith(`Cannot read ${missingPath}: ENOENT`), result.stderr);
 	});
 
 	it('refuses a node type whose file would leave the output folder', () => {
-		const directory = createDirectory();
-		const { nodesPath, credentialsPath, outputDir } = createInputs(directory, {
+		const result = runCommand({
 			nodes: [nodeVersion({ name: '../escape' })],
-			credentials: [],
-		});
-		const io = captureStderr();
-
-		const code = run({
-			argv: [
-				'--nodes',
-				nodesPath,
-				'--credentials',
-				credentialsPath,
-				'--node',
-				'../escape',
-				'--output',
-				outputDir,
-			],
-			...io,
+			requestedNodes: ['../escape'],
 		});
 
-		assert.equal(code, 1);
-		assert.equal(io.read(), 'Type "../escape" is not a valid file name.\n');
-		assert.equal(existsSync(join(outputDir, 'escape.json')), false);
-		assert.equal(existsSync(join(outputDir, 'nodes')), false);
+		assert.equal(result.status, 1);
+		assert.equal(result.stderr, 'Type "../escape" is not a valid file name.\n');
+		assert.deepEqual(result.files, []);
 	});
 });

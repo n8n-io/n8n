@@ -69,6 +69,9 @@ translations-output/
 - `credentials/<credential type>.json` has the keys of one credential type.
 - The script also writes the parent types of each credential type. The credential form shows the
   fields of the parent types.
+- Some nodes let the user choose a credential type from a list. The HTTP Request node does this.
+  The script also writes a file for each credential type in that list. The list of the HTTP Request
+  node has about 300 credential types, so one run for this node writes about 300 credential files.
 
 The script writes these lines to stderr:
 
