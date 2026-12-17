@@ -113,13 +113,24 @@ describe('writeTriggerInput', () => {
 		generate.mockResolvedValue({
 			structuredOutput: {
 				startNode: 'Schedule',
-				items: ['{"json":{"customer_id":"CUST-1"}}', '{"json":"a field named json"}'],
+				items: [
+					'{"json":{"customer_id":"CUST-1"}}',
+					'{"json":"a field named json"}',
+					'{"json":{"name":"Ana"},"binary":{"cv":{"fileName":"cv.pdf","mimeType":"application/pdf","text":"CV"}}}',
+				],
 			},
 		});
 
 		await expect(writeTriggerInput(triggerInput)).resolves.toEqual({
 			startNode: 'Schedule',
-			items: [{ customer_id: 'CUST-1' }, { json: 'a field named json' }],
+			items: [
+				{ customer_id: 'CUST-1' },
+				{ json: 'a field named json' },
+				{
+					name: 'Ana',
+					binary: { cv: { fileName: 'cv.pdf', mimeType: 'application/pdf', text: 'CV' } },
+				},
+			],
 		});
 	});
 

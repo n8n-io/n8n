@@ -450,8 +450,12 @@ several files adds "_0", "_1" and so on, one for each file. An entry has "fileNa
 the file and its readable content, as the scenario gives them. The run turns each entry into a real file.`;
 
 /** The writer sometimes gives a whole n8n item: its fields are then under `json`. */
-const itemFields = (item: unknown): unknown =>
-	isRecord(item) && isRecord(item.json) && Object.keys(item).length === 1 ? item.json : item;
+const itemFields = (item: unknown): unknown => {
+	if (!isRecord(item) || !isRecord(item.json)) return item;
+	const { json, binary, ...rest } = item;
+	if (Object.keys(rest).length > 0) return item;
+	return binary === undefined ? json : { ...json, binary };
+};
 
 export async function writeTriggerInput(input: {
 	workflow: WorkflowResponse;
