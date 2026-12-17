@@ -1,0 +1,30 @@
+packages/cli/src/error-reporting/__tests__/error-reporting-boot.test.ts
+  h_ff37051c4f3725 95-108
+packages/cli/src/error-reporting/error-reporting-boot.ts
+  h_ff37051c4f3725 29-30
+packages/core/src/execution-engine/__tests__/workflow-execute-node-error-reporting.test.ts
+  h_ff37051c4f3725 181,415-442
+packages/core/src/execution-engine/workflow-execute.ts
+  h_ff37051c4f3725 108-120,2282-2287
+packages/frontend/editor-ui/src/app/plugins/sentry.test.ts
+  h_ff37051c4f3725 2,158-207
+packages/frontend/editor-ui/src/app/plugins/sentry.ts
+  h_ff37051c4f3725 2,302-323,358-362
+packages/frontend/editor-ui/src/main.ts
+  h_ff37051c4f3725 51
+packages/workflow/src/errors/node-ssl.error.ts
+  h_ff37051c4f3725 5-6
+packages/workflow/test/errors/execution-base.error.test.ts
+  h_ff37051c4f3725 67-75
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "e5be3461a59f2749efd933aedb50eb1db517d4b5",
+  "prompts": {},
+  "humans": {
+    "h_ff37051c4f3725": {
+      "author": "Jani Jez <jani.jez@n8n.io>"
+    }
+  }
+}
