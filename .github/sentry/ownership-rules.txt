@@ -1,0 +1,366 @@
+# Sentry Ownership Rules for the instance-backend project.
+# Generated from OWNERS by .github/scripts/owners/sentry-ownership.mjs. Do not edit.
+# Sentry uses the last rule that matches.
+#
+# Commented-out rules refer to a team that does not exist in Sentry.
+
+# Stack frame paths. These also apply to events from releases without the team tag.
+path:app:///n8n-core/* #core-execution
+path:app:///n8n-workflow/* #core-execution
+path:app:///n8n-workflow/stryker.config.mjs #qa-dx
+path:app:///@n8n/db/* #core-execution
+path:app:///@n8n/typeorm/* #core-execution
+path:app:///@n8n/blob-storage/* #core-execution
+path:app:///@n8n/engine/* #core-execution
+path:app:///@n8n/node-engine-compatibility/* #core-execution
+path:app:///@n8n/code-runtime-js/* #core-execution
+path:app:///@n8n/code-task-contract/* #core-execution
+path:app:///@n8n/task-runner/* #core-execution
+path:app:///@n8n/expression-runtime/* #core-execution
+path:app:///@n8n/tournament/* #core-execution
+path:app:///@n8n/workflow-engine-check/* #core-execution
+path:app:///@n8n/scheduler/* #core-application
+path:app:///@n8n/leases/* #core-application
+path:app:///@n8n/config/* #core-application
+path:app:///@n8n/backend-common/* #core-application
+path:app:///@n8n/backend-docs-site/* #core-application
+path:app:///@n8n/backend-network/* #core-application
+path:app:///@n8n/backend-services/* #core-application
+path:app:///@n8n/backend-services/src/services/role.service.ts #iam
+path:app:///@n8n/backend-services/src/services/role-cache.service.ts #iam
+path:app:///@n8n/backend-services/src/services/jwt.service.ts #iam
+path:app:///@n8n/backend-services/src/services/password.utility.ts #iam
+path:app:///@n8n/backend-services/src/services/__tests__/password.utility.test.ts #iam
+path:app:///@n8n/backend-services/src/events/login-id.ts #core-execution
+path:app:///@n8n/backend-services/src/events/__tests__/login-id.test.ts #core-execution
+path:app:///@n8n/backend-services/src/events/relays/* #core-execution
+path:app:///@n8n/backend-services/src/executions/execution-data/* #core-execution
+path:app:///@n8n/backend-test-utils/* #core-application
+path:app:///@n8n/di/* #core-application
+path:app:///@n8n/errors/* #core-application
+path:app:///@n8n/constants/* #core-application
+path:app:///@n8n/utils/* #core-application
+path:app:///@n8n/api-types/* #core-application
+path:app:///@n8n/decorators/* #core-application
+path:app:///@n8n/json-schema-to-zod/* #core-application
+path:app:///@n8n/crdt/* #core-application
+path:app:///@n8n/extension-sdk/* #core-application
+path:app:///@n8n/workflow-sdk/* #instance-ai
+path:app:///@n8n/eslint-config/* #qa-dx
+path:app:///@n8n/oxlint-config/* #qa-dx
+path:app:///@n8n/typescript-config/* #qa-dx
+# path:app:///@n8n/db/src/migrations/* #migrations-review
+# path:app:///@n8n/cli/* #context
+path:app:///@n8n/cli/src/commands/credential/* #iam
+path:app:///@n8n/cli/src/commands/user/* #iam
+# path:app:///@n8n/cli/src/commands/data-table/* #knowledge
+# path:app:///@n8n/cli/src/commands/tag/* #context
+path:app:///@n8n/cli/src/commands/project/* #ligo
+path:app:///@n8n/cli/src/commands/source-control/* #ligo
+path:app:///@n8n/cli/src/commands/variable/* #ligo
+# path:app:///@n8n/cli/src/commands/skill/* #context
+path:app:///src/* #core-application
+path:app:///dist/* #core-application
+path:app:///bin/* #core-application
+path:app:///src/webhooks/* #core-application
+path:app:///src/push/* #core-application
+path:app:///src/collaboration/* #core-application
+path:app:///src/commands/* #core-application
+path:app:///src/config/* #core-application
+path:app:///src/security-audit/* #core-application
+path:app:///src/modules/workflow-index/* #core-application
+path:app:///src/modules/breaking-changes/* #core-application
+path:app:///src/workflows/publication/* #core-application
+path:app:///@n8n/backend-module-durable-leases/* #core-application
+path:app:///src/scaling/* #core-execution
+path:app:///src/concurrency/* #core-execution
+path:app:///src/execution-lifecycle/* #core-execution
+path:app:///src/executions/* #core-execution
+path:app:///src/task-runners/* #core-execution
+path:app:///src/binary-data/* #core-execution
+path:app:///src/eventbus/* #core-execution
+path:app:///src/events/* #core-execution
+path:app:///src/modules/engine-v2/* #core-execution
+path:app:///src/workflow-runner.ts #core-execution
+path:app:///src/wait-tracker.ts #core-execution
+path:app:///src/active-executions.ts #core-execution
+path:app:///src/auth/* #iam
+path:app:///src/credentials/* #iam
+path:app:///src/mfa/* #iam
+path:app:///src/oauth/* #iam
+path:app:///src/permissions.ee/* #iam
+path:app:///src/sso.ee/* #iam
+path:app:///src/user-management/* #iam
+path:app:///src/license/* #iam
+path:app:///src/modules/ldap.ee/* #iam
+path:app:///src/modules/log-streaming.ee/* #iam
+path:app:///src/modules/sso-oidc/* #iam
+path:app:///src/modules/sso-saml/* #iam
+path:app:///src/modules/provisioning.ee/* #iam
+path:app:///src/modules/dynamic-credentials.ee/* #iam
+path:app:///src/modules/redaction/* #iam
+path:app:///src/modules/instance-registry/* #iam
+path:app:///src/modules/token-exchange/* #iam
+path:app:///src/environments.ee/* #ligo
+path:app:///src/public-api/* #ligo
+path:app:///src/hooks-api/* #api-and-oem
+path:app:///@n8n/hooks-api/* #api-and-oem
+path:app:///src/modules/source-control.ee/* #ligo
+path:app:///src/modules/external-secrets.ee/* #ligo
+path:app:///@n8n/backend-module-insights/* #ligo
+path:app:///@n8n/backend-services/src/services/posthog-client.ts #growth
+path:app:///@n8n/backend-services/src/services/__tests__/posthog-client.test.ts #growth
+# path:app:///@n8n/backend-module-data-table/* #knowledge
+# path:app:///src/modules/knowledge/* #knowledge
+path:app:///src/evaluation.ee/* #ai-trust
+path:app:///src/chat/* #agent
+path:app:///src/modules/agents/* #agent
+path:app:///src/tool-generation/* #ai
+path:app:///@n8n/backend-module-workflow-builder/* #instance-ai
+# path:app:///src/modules/mcp/* #context
+# path:app:///src/modules/skills/* #context
+# path:app:///@n8n/backend-module-mcp-servers/* #context
+path:app:///src/modules/chat-hub/* #instance-ai
+path:app:///src/modules/instance-ai/* #instance-ai
+path:app:///src/controllers/auth.controller.ts #iam
+path:app:///src/controllers/invitation.controller.ts #iam
+path:app:///src/controllers/me.controller.ts #iam
+path:app:///src/controllers/mfa.controller.ts #iam
+path:app:///src/controllers/owner.controller.ts #iam
+path:app:///src/controllers/password-reset.controller.ts #iam
+path:app:///src/controllers/role.controller.ts #iam
+path:app:///src/controllers/users.controller.ts #iam
+path:app:///src/controllers/user-settings.controller.ts #iam
+path:app:///src/controllers/api-keys.controller.ts #iam
+path:app:///src/controllers/security-settings.controller.ts #iam
+path:app:///src/controllers/oauth/* #iam
+path:app:///src/controllers/ai.controller.ts #instance-ai
+path:app:///src/controllers/annotation-tags.controller.ee.ts #ai
+# path:app:///src/controllers/cta.controller.ts #knowledge
+# path:app:///src/controllers/folder.controller.ts #context
+# path:app:///src/controllers/tags.controller.ts #context
+# path:app:///src/controllers/binary-data.controller.ts #knowledge
+# path:app:///src/controllers/posthog.controller.ts #context
+path:app:///src/controllers/translation.controller.ts #core-application
+path:app:///src/controllers/project.controller.ts #ligo
+path:app:///src/controllers/workflow-statistics.controller.ts #ligo
+path:app:///src/controllers/node-types.controller.ts #nodes
+path:app:///src/controllers/dynamic-node-parameters.controller.ts #nodes
+path:app:///src/controllers/e2e.controller.ts #qa-dx
+path:app:///src/services/user.service.ts #iam
+path:app:///src/services/public-api-key.service.ts #iam
+path:app:///src/services/security-settings.service.ts #iam
+path:app:///src/services/static-auth-service.ts #iam
+path:app:///src/services/access.service.ts #iam
+path:app:///src/services/ai.service.ts #instance-ai
+path:app:///src/services/ai-usage.service.ts #instance-ai
+path:app:///src/services/__tests__/ai-usage.service.test.ts #instance-ai
+path:app:///src/controllers/__tests__/ai.controller.test.ts #instance-ai
+path:app:///src/services/ai-workflow-builder.service.ts #instance-ai
+# path:app:///src/services/annotation-tag.service.ee.ts #context
+# path:app:///src/services/folder.service.ts #context
+# path:app:///src/services/tag.service.ts #context
+# path:app:///src/services/cta.service.ts #knowledge
+path:app:///src/services/frontend.service.ts #core-application
+# path:app:///src/services/banner.service.ts #context
+path:app:///src/services/project.service.ee.ts #ligo
+path:app:///src/services/workflow-statistics.service.ts #ligo
+path:app:///src/services/export.service.ts #ligo
+path:app:///src/services/import.service.ts #ligo
+path:app:///src/services/ownership.service.ts #ligo
+path:app:///src/services/dynamic-node-parameters.service.ts #nodes
+path:app:///@n8n/stylelint-config/* #qa-dx
+path:app:///@n8n/backend-module-apps/* #nodes
+path:app:///@n8n/instance-ai/* #instance-ai
+path:app:///@n8n/n8n-nodes-langchain/* #ai
+path:app:///@n8n/n8n-nodes-langchain/nodes/agents/* #agent
+path:app:///@n8n/n8n-nodes-langchain/nodes/chains/* #agent
+path:app:///@n8n/n8n-nodes-langchain/nodes/output_parser/* #agent
+path:app:///@n8n/n8n-nodes-langchain/nodes/llms/* #agent
+path:app:///@n8n/n8n-nodes-langchain/nodes/vendors/* #agent
+path:app:///@n8n/n8n-nodes-langchain/nodes/ModelSelector/* #agent
+path:app:///@n8n/n8n-nodes-langchain/nodes/embeddings/* #agent
+path:app:///@n8n/n8n-nodes-langchain/nodes/vector_store/* #agent
+path:app:///@n8n/n8n-nodes-langchain/nodes/document_loaders/* #agent
+path:app:///@n8n/n8n-nodes-langchain/nodes/text_splitters/* #agent
+path:app:///@n8n/n8n-nodes-langchain/nodes/retrievers/* #agent
+path:app:///@n8n/n8n-nodes-langchain/nodes/rerankers/* #agent
+path:app:///@n8n/n8n-nodes-langchain/nodes/memory/* #agent
+path:app:///@n8n/n8n-nodes-langchain/nodes/tools/* #agent
+path:app:///@n8n/n8n-nodes-langchain/nodes/ToolExecutor/* #agent
+path:app:///@n8n/n8n-nodes-langchain/nodes/trigger/* #agent
+path:app:///@n8n/ai-utilities/* #agent
+path:app:///@n8n/ai-workflow-builder/* #instance-ai
+path:app:///@n8n/agents/* #agent
+path:app:///@n8n/chat-hub/* #instance-ai
+path:app:///@n8n/api-types/src/chat-hub.ts #instance-ai
+path:app:///@n8n/api-types/src/push/chat-hub.ts #instance-ai
+path:app:///@n8n/config/src/configs/chat-hub.config.ts #instance-ai
+path:app:///@n8n/n8n-nodes-langchain/nodes/vector_store/ChatHubVectorStorePGVector/* #instance-ai
+path:app:///@n8n/n8n-nodes-langchain/nodes/vector_store/ChatHubVectorStorePinecone/* #instance-ai
+path:app:///@n8n/n8n-nodes-langchain/nodes/vector_store/ChatHubVectorStoreQdrant/* #instance-ai
+path:app:///@n8n/n8n-nodes-langchain/nodes/vector_store/shared/chatHub.ts #instance-ai
+path:app:///@n8n/n8n-nodes-langchain/credentials/ChatHubVectorStorePGVectorApi.credentials.ts #instance-ai
+path:app:///@n8n/n8n-nodes-langchain/credentials/ChatHubVectorStorePineconeApi.credentials.ts #instance-ai
+path:app:///@n8n/n8n-nodes-langchain/credentials/ChatHubVectorStoreQdrantApi.credentials.ts #instance-ai
+path:app:///@n8n/n8n-nodes-langchain/nodes/mcp/* #nodes
+path:app:///src/modules/breaking-changes/rules/v3/chat-hub-deprecated.rule.ts #instance-ai
+path:app:///@n8n/codemirror-lang/* #nodes
+path:app:///@n8n/codemirror-lang-html/* #nodes
+path:app:///@n8n/codemirror-lang-sql/* #nodes
+path:app:///n8n-nodes-base/* #nodes
+path:app:///n8n-nodes-base/nodes/Code/* #nodes
+path:app:///n8n-nodes-base/nodes/ExecuteCommand/* #nodes
+path:app:///n8n-nodes-base/nodes/Ssh/* #nodes
+path:app:///n8n-nodes-base/nodes/HttpRequest/* #nodes
+path:app:///n8n-nodes-base/nodes/Webhook/* #nodes
+path:app:///n8n-nodes-base/nodes/RespondToWebhook/* #nodes
+path:app:///n8n-nodes-base/nodes/Form/* #nodes
+path:app:///n8n-nodes-base/nodes/Wait/* #nodes
+path:app:///n8n-nodes-base/utils/sendAndWait/* #nodes
+path:app:///n8n-nodes-base/nodes/Git/* #nodes
+path:app:///@n8n/imap/* #nodes
+path:app:///@n8n/mcp-browser/* #nodes
+path:app:///@n8n/mcp-browser-extension/* #nodes
+path:app:///@n8n/backend-module-quick-connect/* #nodes
+path:app:///@n8n/api-types/src/dto/quick-connect/* #nodes
+path:app:///@n8n/api-types/src/quick-connect.ts #nodes
+path:app:///src/modules/community-packages/* #nodes
+path:app:///src/modules/mcp-registry/* #nodes
+path:app:///src/modules/agents/integrations/* #nodes
+path:app:///@n8n/api-types/src/schemas/mcp-registry.schema.ts #nodes
+path:app:///@n8n/ai-utilities/src/model-usage/* #relay
+path:app:///n8n-core/src/execution-engine/model-usage-context.ts #relay
+path:app:///n8n-core/src/execution-engine/__tests__/model-usage-context.test.ts #relay
+path:app:///src/services/ai-gateway.service.ts #relay
+path:app:///src/services/ai-gateway-eligibility.ts #relay
+path:app:///src/services/free-ai-credits.service.ts #relay
+path:app:///@n8n/config/src/configs/ai-gateway.config.ts #relay
+path:app:///@n8n/api-types/src/dto/ai/ai-gateway-config-response.dto.ts #relay
+path:app:///@n8n/api-types/src/dto/ai/ai-gateway-usage-response.dto.ts #relay
+path:app:///@n8n/api-types/src/dto/ai/ai-gateway-wallet-response.dto.ts #relay
+path:app:///src/modules/mcp/mcp-ai-gateway.helper.ts #relay
+path:app:///src/modules/agents/json-config/node-tool-ai-gateway.service.ts #relay
+path:app:///@n8n/backend-module-model-usage/* #relay
+# path:app:///n8n-nodes-base/nodes/Databricks/* #enterprise-nodes
+# path:app:///n8n-nodes-base/nodes/SAP/* #enterprise-nodes
+# path:app:///n8n-nodes-base/nodes/Kafka/* #enterprise-nodes
+# path:app:///n8n-nodes-base/nodes/Confluence/* #enterprise-nodes
+# path:app:///n8n-nodes-base/nodes/Jira/* #enterprise-nodes
+# path:app:///n8n-nodes-base/nodes/Salesforce/* #enterprise-nodes
+# path:app:///n8n-nodes-base/nodes/ServiceNow/* #enterprise-nodes
+# path:app:///n8n-nodes-base/nodes/Snowflake/* #enterprise-nodes
+# path:app:///n8n-nodes-base/nodes/Okta/* #enterprise-nodes
+# path:app:///n8n-nodes-base/nodes/Microsoft/Dynamics/* #enterprise-nodes
+# path:app:///n8n-nodes-base/nodes/Microsoft/Excel/* #enterprise-nodes
+# path:app:///n8n-nodes-base/nodes/Microsoft/ExcelSharePoint/* #enterprise-nodes
+# path:app:///n8n-nodes-base/nodes/Microsoft/OneDrive/* #enterprise-nodes
+# path:app:///n8n-nodes-base/nodes/Microsoft/Outlook/* #enterprise-nodes
+# path:app:///n8n-nodes-base/nodes/Microsoft/SharePoint/* #enterprise-nodes
+# path:app:///n8n-nodes-base/nodes/Microsoft/Teams/* #enterprise-nodes
+# path:app:///n8n-nodes-base/nodes/Microsoft/Sql/* #enterprise-nodes
+# path:app:///n8n-nodes-base/nodes/Microsoft/Storage/* #enterprise-nodes
+# path:app:///n8n-nodes-base/nodes/Microsoft/ToDo/* #enterprise-nodes
+# path:app:///n8n-nodes-base/nodes/Microsoft/Dataverse/* #enterprise-nodes
+# path:app:///n8n-nodes-base/nodes/Oracle/* #enterprise-nodes
+# path:app:///n8n-nodes-base/nodes/Aws/S3/* #enterprise-nodes
+# path:app:///n8n-nodes-base/nodes/S3/* #enterprise-nodes
+# path:app:///@n8n/n8n-nodes-langchain/nodes/vendors/Databricks/* #enterprise-nodes
+# path:app:///@n8n/n8n-nodes-langchain/nodes/llms/LmChatDatabricks/* #enterprise-nodes
+# path:app:///@n8n/n8n-nodes-langchain/nodes/embeddings/EmbeddingsDatabricks/* #enterprise-nodes
+# path:app:///@n8n/n8n-nodes-langchain/nodes/vector_store/VectorStoreDatabricks/* #enterprise-nodes
+# path:app:///@n8n/n8n-nodes-langchain/nodes/vendors/Microsoft/* #enterprise-nodes
+# path:app:///@n8n/n8n-nodes-langchain/nodes/llms/LmChatAwsBedrock/* #enterprise-nodes
+# path:app:///@n8n/n8n-nodes-langchain/nodes/embeddings/EmbeddingsAwsBedrock/* #enterprise-nodes
+# path:app:///@n8n/n8n-nodes-langchain/nodes/llms/LmChatAzureOpenAi/* #enterprise-nodes
+# path:app:///@n8n/n8n-nodes-langchain/nodes/embeddings/EmbeddingsAzureOpenAi/* #enterprise-nodes
+# path:app:///@n8n/n8n-nodes-langchain/nodes/llms/LmChatGoogleVertex/* #enterprise-nodes
+# path:app:///@n8n/n8n-nodes-langchain/nodes/embeddings/EmbeddingsGoogleVertex/* #enterprise-nodes
+# path:app:///@n8n/n8n-nodes-langchain/nodes/vector_store/VectorStoreOracleDB/* #enterprise-nodes
+# path:app:///@n8n/n8n-nodes-langchain/nodes/llms/LmChatNvidia/* #enterprise-nodes
+# path:app:///@n8n/n8n-nodes-langchain/nodes/embeddings/EmbeddingsNvidia/* #enterprise-nodes
+# path:app:///n8n-nodes-base/nodes/Microsoft/Entra/* #enterprise-nodes
+# path:app:///n8n-nodes-base/nodes/Microsoft/GraphSecurity/* #enterprise-nodes
+# path:app:///n8n-nodes-base/nodes/Microsoft/AzureCosmosDb/* #enterprise-nodes
+# path:app:///n8n-nodes-base/nodes/Microsoft/GenericFunctions.ts #enterprise-nodes
+# path:app:///n8n-nodes-base/utils/microsoft/* #enterprise-nodes
+# path:app:///n8n-nodes-base/nodes/Aws/DynamoDB/* #enterprise-nodes
+# path:app:///n8n-nodes-base/nodes/Aws/SQS/* #enterprise-nodes
+# path:app:///n8n-nodes-base/nodes/Aws/IAM/* #enterprise-nodes
+# path:app:///n8n-nodes-base/nodes/Aws/Cognito/* #enterprise-nodes
+# path:app:///n8n-nodes-base/nodes/Aws/AwsSns.node.ts #enterprise-nodes
+# path:app:///n8n-nodes-base/nodes/Aws/AwsSnsTrigger.node.ts #enterprise-nodes
+# path:app:///n8n-nodes-base/nodes/Aws/AwsSnsTriggerHelpers.ts #enterprise-nodes
+# path:app:///n8n-nodes-base/nodes/Aws/AwsSns.node.json #enterprise-nodes
+# path:app:///n8n-nodes-base/nodes/Aws/AwsSnsTrigger.node.json #enterprise-nodes
+# path:app:///n8n-nodes-base/nodes/Aws/sns.svg #enterprise-nodes
+# path:app:///n8n-nodes-base/nodes/Microsoft/test/* #enterprise-nodes
+# path:app:///n8n-nodes-base/utils/atlassian.ts #enterprise-nodes
+# path:app:///@n8n/n8n-nodes-langchain/utils/databricks/* #enterprise-nodes
+# path:app:///@n8n/n8n-nodes-langchain/utils/aws/* #enterprise-nodes
+# path:app:///@n8n/n8n-nodes-langchain/nodes/embeddings/EmbeddingsOracleDB/* #enterprise-nodes
+path:app:///@n8n/scan-community-package/* #community-engineering
+path:app:///@n8n/eslint-plugin-community-nodes/* #community-engineering
+path:app:///@n8n/node-cli/* #community-engineering
+path:app:///@n8n/create-node/* #community-engineering
+path:app:///@n8n/ai-node-sdk/* #community-engineering
+path:app:///@n8n/permissions/* #iam
+path:app:///@n8n/client-oauth2/* #iam
+path:app:///@n8n/inbound-auth/* #iam
+path:app:///@n8n/syslog-client/* #iam
+# path:app:///src/modules/type-availability-policies/* #governance-and-observability
+# path:app:///@n8n/backend-module-execution-limits/* #governance-and-observability
+# path:app:///src/modules/otel/* #governance-and-observability
+# path:app:///src/observability/* #governance-and-observability
+# path:app:///src/public-api/v1/controllers/otel.public.controller.ts #governance-and-observability
+# path:app:///src/public-api/v1/shared/otel.mapper.ts #governance-and-observability
+# path:app:///src/public-api/v1/controllers/node-type-policies.public.controller.ts #governance-and-observability
+# path:app:///src/public-api/v1/controllers/credential-type-policies.public.controller.ts #governance-and-observability
+# path:app:///src/public-api/v1/handlers/node-type-policies/* #governance-and-observability
+# path:app:///src/public-api/v1/handlers/credential-type-policies/* #governance-and-observability
+# path:app:///src/modules/policy-infrastructure/* #governance-and-observability
+# path:app:///src/policy/* #governance-and-observability
+# path:app:///@n8n/decorators/src/policy-check/* #governance-and-observability
+# path:app:///@n8n/api-types/src/dto/otel/* #governance-and-observability
+# path:app:///@n8n/api-types/src/dto/type-availability-policies/* #governance-and-observability
+# path:app:///@n8n/api-types/src/node-type-availability.ts #governance-and-observability
+# path:app:///@n8n/api-types/src/credential-type-availability.ts #governance-and-observability
+# path:app:///@n8n/api-types/src/schemas/policy-check-failure.schema.ts #governance-and-observability
+# path:app:///@n8n/api-types/src/schemas/policy-violation.schema.ts #governance-and-observability
+# path:app:///@n8n/api-types/src/schemas/execution-limit-settings.schema.ts #governance-and-observability
+# path:app:///@n8n/telemetry/src/events/policies.ts #governance-and-observability
+# path:app:///@n8n/telemetry/src/events/type-availability-policies.ts #governance-and-observability
+# path:app:///n8n-workflow/src/errors/policy-refusal.ts #governance-and-observability
+path:app:///@n8n/vitest-config/* #qa-dx
+path:app:///n8n-core/src/encryption/* #iam
+path:app:///src/modules/encryption-key-manager/* #iam
+path:app:///@n8n/db/src/entities/deployment-key.ts #iam
+path:app:///@n8n/db/src/repositories/deployment-key.repository.ts #iam
+path:app:///@n8n/eslint-config/src/configs/encryption-boundary.ts #iam
+path:app:///@n8n/eslint-config/src/rules/no-encryption-guardrail-disable.ts #iam
+path:app:///@n8n/instance-ai/evaluations/* #ai-trust
+path:app:///src/modules/instance-ai/eval/* #ai-trust
+path:app:///src/modules/agent-evals/* #ai-trust
+path:app:///@n8n/agents/src/evals/* #ai-trust
+path:app:///@n8n/ai-gym-ts/* #ai-trust
+
+# Team tag that the backend sets on each event. Keep these rules last.
+tags.team:agent #agent
+tags.team:ai #ai
+tags.team:ai-trust #ai-trust
+tags.team:api-and-oem #api-and-oem
+tags.team:community-engineering #community-engineering
+# tags.team:context #context
+tags.team:core-application #core-application
+tags.team:core-execution #core-execution
+# tags.team:enterprise-nodes #enterprise-nodes
+# tags.team:governance-and-observability #governance-and-observability
+tags.team:growth #growth
+tags.team:iam #iam
+tags.team:instance-ai #instance-ai
+# tags.team:knowledge #knowledge
+tags.team:ligo #ligo
+# tags.team:migrations-review #migrations-review
+tags.team:nodes #nodes
+tags.team:qa-dx #qa-dx
+tags.team:relay #relay

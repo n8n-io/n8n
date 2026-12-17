@@ -229,7 +229,7 @@ describe('ErrorReporter', () => {
 			expect(result).toEqual({
 				level: 'error',
 				extra: { foo: 'bar' },
-				tags: { tag1: 'value1' },
+				tags: { team: 'unowned', tag1: 'value1' },
 			});
 		});
 
@@ -355,10 +355,24 @@ describe('ErrorReporter', () => {
 					level: 'error',
 					extra: { foo: 'bar' },
 					tags: {
-						packageName: 'core',
+						team: 'unowned',
+						packageName: 'n8n-core',
 						tag1: 'value1',
 					},
 				});
+			});
+
+			it('should keep a team tag that the error sets over the OWNERS lookup', async () => {
+				const originalException = new TestError('Test error', { tags: { team: 'iam' } });
+				const testEvent = {
+					exception: {
+						values: [{ stacktrace: { frames: [{ filename: 'app:///n8n-core/src/foo.ts' }] } }],
+					},
+				} as ErrorEvent;
+
+				const result = await errorReporter.beforeSend(testEvent, { originalException });
+
+				expect(result?.tags?.team).toBe('iam');
 			});
 
 			it('should preserve a warning level supplied in the capture context', async () => {
@@ -720,7 +734,8 @@ describe('ErrorReporter', () => {
 				expect(result?.exception?.values?.[0]?.value).toBe('Failed to persist execution state');
 				expect(result?.exception?.values?.[0]?.stacktrace?.frames).toEqual(stackFrames);
 				expect(result?.tags).toEqual({
-					packageName: 'core',
+					team: 'core-execution',
+					packageName: 'n8n-core',
 					component: 'execution-engine',
 				});
 				expect(result?.extra).toEqual({ workflowId, executionUrl, statusCode: 500 });

@@ -1,6 +1,7 @@
 import type { Event } from '@sentry/node';
 import callsites from 'callsites';
 
+import { getPackageName } from './package-name';
 import type { ErrorLevel, ReportingOptions } from './types';
 
 /**
@@ -29,10 +30,9 @@ export class ApplicationError extends Error {
 
 		try {
 			const filePath = callsites()[2].getFileName() ?? '';
-			// eslint-disable-next-line no-useless-escape
-			const match = /packages\/([^\/]+)\//.exec(filePath)?.[1];
+			const packageName = getPackageName(filePath);
 
-			if (match) this.tags.packageName = match;
+			if (packageName) this.tags.packageName = packageName;
 			// eslint-disable-next-line no-empty
 		} catch {}
 	}

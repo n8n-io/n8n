@@ -343,7 +343,7 @@ describe('ErrorReporter with the real Sentry SDK', () => {
 		expect(event.request?.url).toBe(`https://app.example.com/rest/workflows/${workflowId}/run`);
 		expect(event.tags).toMatchObject({
 			component: 'runner',
-			packageName: 'core',
+			packageName: 'n8n-core',
 			server_type: 'main',
 		});
 		expect(event.extra).toEqual({ workflowId, executionUrl, statusCode: 500 });

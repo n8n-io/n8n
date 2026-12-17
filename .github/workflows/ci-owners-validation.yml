@@ -43,3 +43,7 @@ jobs:
 
       # owners.mjs only uses node built-ins, so no dependency install is needed.
       - run: node .github/scripts/owners/owners.mjs --check
+
+      # The Sentry team lookup and the Sentry ownership rules come from OWNERS.
+      # This step fails when they do not agree with OWNERS.
+      - run: node .github/scripts/owners/sentry-ownership.mjs --check

@@ -20,6 +20,8 @@ import { ALWAYS_SENSITIVE_HEADERS } from '@n8n/utils/redaction/sensitive-headers
 import { isSensitiveKey } from '@n8n/utils/redaction/sensitive-key';
 import { createHash } from 'node:crypto';
 
+import { TeamOwnership } from './ownership/team-ownership';
+
 import {
 	Tracing,
 	SentryTracing,
@@ -255,6 +257,8 @@ export class ErrorReporter {
 	private beforeSendFilter?: (event: ErrorEvent, hint: EventHint) => boolean;
 
 	private sentryActive = false;
+
+	private readonly teamOwnership = new TeamOwnership();
 
 	constructor(
 		private readonly logger: Logger,
@@ -550,6 +554,9 @@ export class ErrorReporter {
 			const alreadyDeduplicated = this.capturedByReporter.delete(originalException);
 			if (!alreadyDeduplicated && this.isDuplicateError(originalException)) return null;
 		}
+
+		// A `team` tag that the error sets itself wins over the OWNERS lookup.
+		event.tags = { team: this.teamOwnership.teamForEvent(event), ...event.tags };
 
 		this.scrubEvent(event);
 

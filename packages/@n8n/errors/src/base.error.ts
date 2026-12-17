@@ -1,6 +1,7 @@
 import type { Event } from '@sentry/node';
 import callsites from 'callsites';
 
+import { getPackageName } from './package-name';
 import type { ErrorLevel, ErrorTags, ReportingOptions } from './types';
 
 export type BaseErrorOptions = { description?: string | undefined | null } & ErrorOptions &
@@ -57,9 +58,9 @@ export abstract class BaseError extends Error {
 
 		try {
 			const filePath = callsites()[2].getFileName() ?? '';
-			const match = /packages\/([^/]+)\//.exec(filePath)?.[1];
+			const packageName = getPackageName(filePath);
 
-			if (match) this.tags.packageName = match;
+			if (packageName) this.tags.packageName = packageName;
 		} catch {}
 	}
 }
