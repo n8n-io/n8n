@@ -116,6 +116,32 @@ describe('LimitPolicyForm', () => {
 		},
 	);
 
+	it.each([
+		['0', '0'],
+		['-5', '-5'],
+		['1.5', '1.5'],
+		['3000000000', '3,000,000,000'],
+	])(
+		'keeps a typed hard limit of %s, shows an error and does not save it',
+		async (typed, shown) => {
+			const { getByRole, submit } = render();
+			const hardLimit = getByRole('spinbutton', { name: 'Hard limit' });
+
+			await userEvent.clear(hardLimit);
+			await userEvent.type(hardLimit, typed);
+			await userEvent.tab();
+
+			expect(hardLimit).toHaveValue(shown);
+			expect(hardLimit).toHaveAttribute('aria-invalid', 'true');
+			expect(hardLimit).toHaveAccessibleDescription(
+				'Enter a whole number from 1 to 2,147,483,647.',
+			);
+
+			await userEvent.click(getByRole('button', { name: 'Save limits' }));
+			expect(submit).not.toHaveBeenCalled();
+		},
+	);
+
 	it('keeps the draft and the save bar when the save fails', async () => {
 		const submit = vi.fn().mockRejectedValue(new Error('Request failed'));
 		const { getByRole, getByText } = render({ submit });

@@ -140,9 +140,6 @@ defineExpose({ commit });
 					<N8nInputNumber
 						ref="hardLimitInput"
 						:model-value="model.maxExecutions"
-						:min="1"
-						:max="EXECUTION_LIMIT_MAX_EXECUTIONS_CEILING"
-						:precision="0"
 						:controls="false"
 						use-grouping
 						align="end"

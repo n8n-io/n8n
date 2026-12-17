@@ -72,9 +72,10 @@ describe('LimitFields', () => {
 
 	it.each([
 		['an empty input as no limit', '', null],
-		['a decimal number without the decimal point', '1.5', 15],
-		['a negative number without the sign', '-3', 3],
-		['zero as the minimum', '0', 1],
+		['a decimal number as typed', '1.5', 1.5],
+		['a negative number as typed', '-3', -3],
+		['zero as typed', '0', 0],
+		['a number above the ceiling as typed', '3000000000', 3_000_000_000],
 	])('emits %s with the same period', async (_case, typed, expected) => {
 		const { getByRole, emitted } = render();
 		const input = getByRole('spinbutton', { name: 'Hard limit' });

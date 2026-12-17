@@ -1,4 +1,8 @@
 <script setup lang="ts" generic="T extends LimitDraft">
+import {
+	EXECUTION_LIMIT_MAX_EXECUTIONS_CEILING,
+	executionLimitMaxExecutionsSchema,
+} from '@n8n/api-types';
 import { N8nSettingsRowGroup, N8nSettingsSaveBar, N8nSettingsSection } from '@n8n/design-system';
 import { useI18n } from '@n8n/i18n';
 import isEqual from 'lodash/isEqual';
@@ -31,6 +35,23 @@ const fields = useTemplateRef('fields');
 const draft = shallowRef<T>(props.value);
 const hasPendingEdit = ref(false);
 const isSaving = ref(false);
+const hardLimitError = computed(() => {
+	const { maxExecutions } = draft.value;
+	if (
+		maxExecutions === null ||
+		executionLimitMaxExecutionsSchema.safeParse(maxExecutions).success
+	) {
+		return undefined;
+	}
+	return i18n.baseText('executionLimits.limitFields.hardLimit.invalid', {
+		interpolate: {
+			max: new Intl.NumberFormat(i18n.locale).format(EXECUTION_LIMIT_MAX_EXECUTIONS_CEILING),
+		},
+	});
+});
+const fieldErrors = computed<Partial<Record<keyof T, string>>>(() =>
+	hardLimitError.value ? { ...props.errors, maxExecutions: hardLimitError.value } : props.errors,
+);
 const hasUnsavedChanges = computed(
 	() => hasPendingEdit.value || !isEqual(draft.value, props.value),
 );
@@ -54,6 +75,7 @@ function discard() {
 
 async function save() {
 	fields.value?.commit();
+	if (hardLimitError.value) return;
 	isSaving.value = true;
 	try {
 		await props.submit(draft.value);
@@ -72,14 +94,14 @@ async function save() {
 					name="fields"
 					:draft="draft"
 					:update="update"
-					:errors="errors"
+					:errors="fieldErrors"
 					:disabled="disabled || isSaving"
 				>
 					<LimitFields
 						ref="fields"
 						v-model:pending-edit="hasPendingEdit"
 						:model-value="draft"
-						:errors="errors"
+						:errors="fieldErrors"
 						:disabled="disabled || isSaving"
 						@update:model-value="update"
 					/>
