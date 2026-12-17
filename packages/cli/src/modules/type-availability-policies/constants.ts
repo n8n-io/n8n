@@ -1,3 +1,4 @@
+import type { Scope } from '@n8n/permissions';
 import { STICKY_NODE_TYPE } from 'n8n-workflow';
 
 /**
@@ -14,6 +15,15 @@ export const NODE_TYPES_KIND = 'node-types';
  * gated on `credentialTypePolicy:manage` rather than `nodeTypePolicy:manage`.
  */
 export const CREDENTIAL_TYPES_KIND = 'credential-types';
+
+/** The instance-wide scope that lets a user manage the policies of a kind. */
+export const POLICY_MANAGE_SCOPE: Record<
+	typeof NODE_TYPES_KIND | typeof CREDENTIAL_TYPES_KIND,
+	Scope
+> = {
+	[NODE_TYPES_KIND]: 'nodeTypePolicy:manage',
+	[CREDENTIAL_TYPES_KIND]: 'credentialTypePolicy:manage',
+};
 
 /**
  * Node types that a policy never decides, because they never run. A sticky note has no
