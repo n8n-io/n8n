@@ -20,7 +20,10 @@ interface ProviderIndex {
 	byCredentialType: Map<string, GymCredentialFields>;
 	byHost: Map<string, string[]>;
 	byHostSuffix: Array<{ suffix: string; vendor: string }>;
-	/** The service that answers a host that several services share, whatever the node. */
+	/**
+	 * The service that answers a host that several services share, when the service of the node
+	 * does not serve the host or is not in scope, or when no node is known.
+	 */
 	sharedHostDefaults: Set<string>;
 	providerOf: Map<string, string>;
 	/** The IDs of all built-in providers. */
@@ -65,11 +68,14 @@ export class TsAiGym implements AgentSimulationGym {
 			inScope(index, vendor, scope),
 		);
 		if (candidates.length < 2) return candidates[0];
-		const shared = candidates.find((vendor) => index.sharedHostDefaults.has(vendor));
-		if (shared) return shared;
-		// Each vendor has its own world. The world of a different vendor must not answer for the node.
+		// Each vendor has its own world. When the vendor of the node serves the host and is in
+		// scope, it answers, also when the host has a shared default. For example, a Gmail tool
+		// goes to `gmail`, not to the `google` service of Google Sheets.
 		const own = nodeType ? index.byNodeType.get(nodeType) : undefined;
-		return own && candidates.includes(own) ? own : undefined;
+		if (own && candidates.includes(own)) return own;
+		// Then the shared default answers. When the host has no shared default, the world of a
+		// different vendor must not answer for the node.
+		return candidates.find((vendor) => index.sharedHostDefaults.has(vendor));
 	}
 
 	async credentialFields(
