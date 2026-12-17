@@ -69,6 +69,7 @@ describe('InstanceAiOnboardingIntro', () => {
 		});
 
 		expect(getByText('Disabled')).toBeVisible();
+		expect(getByText('instanceAi.onboarding.env.title')).toBeVisible();
 		expect(queryByRole('button', { name: 'instanceAi.onboarding.search.label' })).toBeNull();
 	});
 

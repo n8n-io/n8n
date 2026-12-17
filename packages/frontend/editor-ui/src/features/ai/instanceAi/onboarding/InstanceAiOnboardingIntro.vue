@@ -79,7 +79,9 @@ const i18n = useI18n();
 						{
 							id: 'search' as const,
 							title: i18n.baseText('instanceAi.onboarding.search.label'),
-							description: i18n.baseText('instanceAi.onboarding.search.description'),
+							description: searchLocked
+								? i18n.baseText('instanceAi.onboarding.env.title')
+								: i18n.baseText('instanceAi.onboarding.search.description'),
 							value: searchValue,
 							locked: searchLocked,
 						},

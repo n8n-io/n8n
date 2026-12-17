@@ -397,7 +397,7 @@ export class InstanceAiConfig {
 
 	/**
 	 * Web search provider for self-hosted Assistant: `native`, `brave`, `searxng`, or `disabled`.
-	 * `native` uses a supported model provider and requires `webSearch=always_allow` in `N8N_INSTANCE_AI_PERMISSIONS` or the equivalent permission in Settings > Assistant.
+	 * `native` uses a supported model provider and sets `webSearch` to `always_allow` unless you set it in `N8N_INSTANCE_AI_PERMISSIONS` or Settings > Assistant.
 	 * When unset, n8n uses the Brave key or SearXNG URL from the environment, then the saved search settings.
 	 */
 	@Env('N8N_INSTANCE_AI_SEARCH_PROVIDER', searchProviderSchema)

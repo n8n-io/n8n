@@ -212,12 +212,12 @@ describe('InstanceAiSettingsService', () => {
 				model: 'openai/gpt-5.4',
 				modelApiKey: 'key',
 				searchProvider: 'native',
-				permissions: 'webSearch=always_allow',
 			});
 			service = createService();
 			expect(await service.isNativeSearchEnabled()).toBe(true);
 			aiService.isProxyEnabled.mockReturnValue(true);
 			expect(await service.isNativeSearchEnabled()).toBe(false);
+			expect(service.getPermissions().webSearch).toBe('require_approval');
 		});
 
 		it('uses environment-native search without overwriting the saved search choice', async () => {
@@ -225,8 +225,8 @@ describe('InstanceAiSettingsService', () => {
 			globalConfig.instanceAi.braveSearchApiKey = 'unused';
 			persistedSettingsValue = JSON.stringify({ modelName: 'gpt-5.4', searchDisabled: true });
 			await service.reloadFromDb();
-			expect(await service.isNativeSearchEnabled()).toBe(false);
-			await service.updateAdminSettings({ permissions: { webSearch: 'always_allow' } });
+			expect(await service.isNativeSearchEnabled()).toBe(true);
+			await service.updateAdminSettings({ permissions: { fetchUrl: 'blocked' } });
 			expect(await service.getAdminSettings()).toMatchObject({
 				searchEnvConfigured: true,
 				searchNative: true,
@@ -240,7 +240,26 @@ describe('InstanceAiSettingsService', () => {
 			service = createService();
 			await service.reloadFromDb();
 			expect((await service.getAdminSettings()).searchDisabled).toBe(true);
+			expect(service.getPermissions().webSearch).toBe('require_approval');
 		});
+
+		it.each(['require_approval', 'blocked'] as const)(
+			'keeps saved and environment %s restrictions on environment-native search',
+			async (webSearch) => {
+				globalConfig.instanceAi.searchProvider = 'native';
+				await service.updateAdminSettings({ permissions: { webSearch } });
+				expect(service.getPermissions().webSearch).toBe(webSearch);
+				expect(await service.isNativeSearchEnabled()).toBe(false);
+
+				await service.updateAdminSettings({ permissions: { webSearch: 'always_allow' } });
+				expect(await service.isNativeSearchEnabled()).toBe(true);
+				globalConfig.instanceAi.permissions = `webSearch=${webSearch}`;
+				service = createService();
+				await service.reloadFromDb();
+				expect(service.getPermissions().webSearch).toBe(webSearch);
+				expect(await service.isNativeSearchEnabled()).toBe(false);
+			},
+		);
 
 		it('rejects opt-in instead of changing the approval setting', async () => {
 			await expect(service.updateAdminSettings({ searchNative: true })).rejects.toThrow(
