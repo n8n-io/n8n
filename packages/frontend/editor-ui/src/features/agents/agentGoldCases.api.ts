@@ -33,3 +33,19 @@ export const setGoldCaseState = async (
 		{ state },
 	);
 };
+
+/** Changes the goal of the session. The server keeps what it returns. */
+export const updateGoal = async (
+	context: IRestApiContext,
+	projectId: string,
+	agentId: string,
+	threadId: string,
+	goal: string,
+) => {
+	return await makeRestApiRequest<{ goal: string }>(
+		context,
+		'PATCH',
+		`${agentPath(projectId, agentId)}/threads/${threadId}/gold-case/goal`,
+		{ goal },
+	);
+};

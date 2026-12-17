@@ -1,7 +1,7 @@
 import { makeRestApiRequest } from '@n8n/rest-api-client';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
-import { listGoldCases, setGoldCaseState } from '@/features/agents/agentGoldCases.api';
+import { listGoldCases, setGoldCaseState, updateGoal } from '@/features/agents/agentGoldCases.api';
 
 vi.mock('@n8n/rest-api-client', () => ({
 	makeRestApiRequest: vi.fn(),
@@ -57,5 +57,25 @@ describe('agentGoldCases.api', () => {
 		await expect(listGoldCases(restApiContext, 'project-1', 'agent-1')).rejects.toThrow(
 			'forbidden',
 		);
+	});
+
+	it('sends the goal of a session with a PATCH', async () => {
+		vi.mocked(makeRestApiRequest).mockResolvedValueOnce({ goal: 'Find the order' });
+
+		const result = await updateGoal(
+			restApiContext,
+			'project-1',
+			'agent-1',
+			'thread-1',
+			'Find the order',
+		);
+
+		expect(makeRestApiRequest).toHaveBeenCalledWith(
+			restApiContext,
+			'PATCH',
+			'/projects/project-1/agents/v2/agent-1/threads/thread-1/gold-case/goal',
+			{ goal: 'Find the order' },
+		);
+		expect(result).toEqual({ goal: 'Find the order' });
 	});
 });

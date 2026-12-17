@@ -20,6 +20,8 @@ export const useAgentGoldCasesStore = defineStore('agentGoldCases', () => {
 	// The newest requested agent. A response for an agent that the user left is dropped, as in the
 	// sessions store.
 	let latestKey: string | null = null;
+	// The agent whose load finished. It is `null` while a load for another agent runs or after a failure.
+	const loadedKey = ref<string | null>(null);
 
 	const stateByThread = computed(
 		() => new Map(records.value.map((record) => [record.threadId, record.state])),
@@ -35,13 +37,27 @@ export const useAgentGoldCasesStore = defineStore('agentGoldCases', () => {
 		return records.value.find((record) => record.threadId === threadId)?.goal ?? null;
 	}
 
+	/** The name of the user who made the gold case. `null` when the record or the author is unknown. */
+	function authorFor(threadId: string): string | null {
+		return records.value.find((record) => record.threadId === threadId)?.createdByName ?? null;
+	}
+
+	/** True when a load for this agent finished and no other agent was loaded after it. */
+	function isLoadedFor(projectId: string, agentId: string): boolean {
+		return loadedKey.value === `${projectId}:${agentId}`;
+	}
+
 	async function load(projectId: string, agentId: string): Promise<void> {
 		const key = `${projectId}:${agentId}`;
 		latestKey = key;
+		if (loadedKey.value !== key) loadedKey.value = null;
 		loading.value = true;
 		try {
 			const loaded = await goldCasesApi.listGoldCases(rootStore.restApiContext, projectId, agentId);
-			if (latestKey === key) records.value = loaded;
+			if (latestKey === key) {
+				records.value = loaded;
+				loadedKey.value = key;
+			}
 		} finally {
 			if (latestKey === key) loading.value = false;
 		}
@@ -56,7 +72,20 @@ export const useAgentGoldCasesStore = defineStore('agentGoldCases', () => {
 		if (state === 'empty') return others;
 		const known = current.find((record) => record.threadId === threadId);
 		// A new record has no id yet. The reload after the request fills it.
-		return [...others, { id: '', firstUserMessage: '', goal: null, ...known, threadId, state }];
+		return [
+			...others,
+			{
+				id: '',
+				firstUserMessage: '',
+				goal: null,
+				createdBy: null,
+				createdByName: null,
+				source: 'manual',
+				...known,
+				threadId,
+				state,
+			},
+		];
 	}
 
 	/** Shows the new state at once. The state goes back and the error is thrown when the server refuses. */
@@ -87,5 +116,35 @@ export const useAgentGoldCasesStore = defineStore('agentGoldCases', () => {
 		}
 	}
 
-	return { records, loading, goldCases, stateFor, goalFor, load, setState };
+	/** Shows the new goal at once. The goal goes back and the error is thrown when the server refuses. */
+	async function setGoal(
+		projectId: string,
+		agentId: string,
+		threadId: string,
+		goal: string,
+	): Promise<void> {
+		const before = records.value;
+		records.value = before.map((record) =>
+			record.threadId === threadId ? { ...record, goal } : record,
+		);
+		try {
+			await goldCasesApi.updateGoal(rootStore.restApiContext, projectId, agentId, threadId, goal);
+		} catch (error) {
+			records.value = before;
+			throw error;
+		}
+	}
+
+	return {
+		records,
+		loading,
+		goldCases,
+		stateFor,
+		goalFor,
+		authorFor,
+		isLoadedFor,
+		load,
+		setState,
+		setGoal,
+	};
 });
