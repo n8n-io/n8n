@@ -212,6 +212,9 @@ function pickType(type: PromotionProviderType) {
 }
 
 function onProviderSaved(change: PromotionProviderChange) {
+	if (sharedProvider.value?.id === change.id) {
+		sharedProvider.value = { ...sharedProvider.value, name: change.name };
+	}
 	if (!loaded.value) {
 		createdProviderId.value = change.id;
 		return;
@@ -356,7 +359,6 @@ onBeforeRouteLeave(() => {
 
 <template>
 	<N8nSettingsLayout
-		:class="$style.layout"
 		show-back
 		:back-label="
 			i18n.baseText(
@@ -619,12 +621,6 @@ onBeforeRouteLeave(() => {
 </template>
 
 <style lang="scss" module>
-@use '../settings-subpage';
-
-.layout {
-	@include settings-subpage.layout;
-}
-
 .settings {
 	display: flex;
 	flex-direction: column;

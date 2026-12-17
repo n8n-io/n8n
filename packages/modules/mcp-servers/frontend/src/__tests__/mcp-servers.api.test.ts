@@ -5,11 +5,13 @@ import {
 	checkMcpServerSlug,
 	draftTool,
 	draftWorkflowTool,
+	getMcpServerChangeset,
 	getMcpServerPublicShare,
 	getMcpServerShare,
 	getMcpServersSettings,
 	getToolDetail,
 	listMcpServerToolCalls,
+	publishMcpServer,
 	trackMcpServerPublicShareClick,
 	updateMcpServersSettings,
 } from '../mcp-servers.api';
@@ -167,6 +169,35 @@ describe('tool call log request', () => {
 				limit: 25,
 				offset: 0,
 			},
+		);
+	});
+});
+
+describe('publish requests', () => {
+	it('loads the changeset of the draft', async () => {
+		await getMcpServerChangeset(context, 'proj-1', 'srv-1');
+
+		expect(makeRestApiRequest).toHaveBeenCalledWith(
+			context,
+			'GET',
+			'/projects/proj-1/mcp-servers/srv-1/changeset',
+		);
+	});
+
+	it('publishes the draft version that the dialog showed', async () => {
+		const body = {
+			draftVersionId: '0198a7a4-0000-7000-8000-00000000d1af',
+			versionName: 'Add a',
+			description: 'Added: a',
+		};
+
+		await publishMcpServer(context, 'proj-1', 'srv-1', body);
+
+		expect(makeRestApiRequest).toHaveBeenCalledWith(
+			context,
+			'POST',
+			'/projects/proj-1/mcp-servers/srv-1/publish',
+			body,
 		);
 	});
 });

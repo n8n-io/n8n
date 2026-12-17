@@ -44,7 +44,11 @@ describe('frontendConfig', () => {
 		rmSync(tempDir, { recursive: true, force: true });
 	});
 
-	const lintFile = (fileName: string, content: string): OxlintDiagnostic[] => {
+	const lintFile = (
+		fileName: string,
+		content: string,
+		ruleCode = 'eslint(no-restricted-properties)',
+	): OxlintDiagnostic[] => {
 		const filePath = join(tempDir, fileName);
 		writeFileSync(filePath, content);
 		let stdout = '';
@@ -70,7 +74,7 @@ describe('frontendConfig', () => {
 		}
 
 		const parsed = JSON.parse(stdout) as OxlintJsonOutput;
-		return parsed.diagnostics.filter((d) => d.code === 'eslint(no-restricted-properties)');
+		return parsed.diagnostics.filter((d) => d.code === ruleCode);
 	};
 
 	it('rejects Expression.resolveWithoutWorkflow in TypeScript files', () => {
@@ -141,6 +145,92 @@ declare const vi: { spyOn: (target: object, method: string) => unknown };
 vi.spyOn(Expression, 'resolveWithoutWorkflow');
 void Expression.withStandaloneResolver(async (resolve) => await resolve('{{ 1 }}'));
 `,
+		);
+
+		assert.deepEqual(diagnostics, []);
+	});
+
+	it('rejects imports of the @n8n/tournament root entry point in TypeScript files', () => {
+		const diagnostics = lintFile(
+			'invalid-tournament.ts',
+			`import { Tournament } from '@n8n/tournament';
+import DefaultTournament from '@n8n/tournament';
+import * as NsTournament from '@n8n/tournament';
+import '@n8n/tournament';
+import type { Tournament as TournamentType } from '@n8n/tournament';
+export { Tournament as ReExportedTournament } from '@n8n/tournament';
+export * from '@n8n/tournament';
+export type { Tournament as ReExportedTournamentType } from '@n8n/tournament';
+export const loadTournament = async () => await import('@n8n/tournament');
+
+void Tournament;
+void DefaultTournament;
+void NsTournament;
+export type UsedTournament = TournamentType;
+`,
+			'eslint(no-restricted-imports)',
+		);
+
+		assert.deepEqual(
+			diagnostics
+				.map((d) => ({
+					line: d.labels[0]?.span.line,
+					severity: d.severity,
+					hasTransformHint: d.help?.includes('@n8n/tournament/transform') ?? false,
+				}))
+				.sort((a, b) => (a.line ?? 0) - (b.line ?? 0)),
+			[1, 2, 3, 4, 5, 6, 7, 8, 9].map((line) => ({
+				line,
+				severity: 'error',
+				hasTransformHint: true,
+			})),
+		);
+	});
+
+	it('rejects imports of the @n8n/tournament root entry point in Vue SFC script blocks', () => {
+		const diagnostics = lintFile(
+			'InvalidTournamentComponent.vue',
+			`<script setup lang="ts">
+import { Tournament } from '@n8n/tournament';
+
+export const loadTournament = async () => await import('@n8n/tournament');
+void Tournament;
+</script>
+
+<template>
+	<div />
+</template>
+`,
+			'eslint(no-restricted-imports)',
+		);
+
+		assert.deepEqual(
+			diagnostics
+				.map((d) => ({
+					line: d.labels[0]?.span.line,
+					severity: d.severity,
+					hasTransformHint: d.help?.includes('@n8n/tournament/transform') ?? false,
+				}))
+				.sort((a, b) => (a.line ?? 0) - (b.line ?? 0)),
+			[
+				{ line: 2, severity: 'error', hasTransformHint: true },
+				{ line: 4, severity: 'error', hasTransformHint: true },
+			],
+		);
+	});
+
+	it('allows imports from @n8n/tournament/transform', () => {
+		const diagnostics = lintFile(
+			'valid-tournament-transform.ts',
+			`import { astVisit } from '@n8n/tournament/transform';
+import type { TournamentHooks } from '@n8n/tournament/transform';
+export { getExpressionCode } from '@n8n/tournament/transform';
+export const loadTransform = async () => await import('@n8n/tournament/transform');
+
+void astVisit;
+export type UsedHooks = TournamentHooks;
+`,
+			'eslint(no-restricted-imports)',
 		);
 
 		assert.deepEqual(diagnostics, []);

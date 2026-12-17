@@ -58,6 +58,14 @@ const REASON_SPECIFIC_KEYS: Record<string, BaseTextKey> = {
 		'agents.builder.validation.issue.restrictedByInlineTool' as BaseTextKey,
 };
 
+export function isHttpRequestUrlValidationIssue(issue: AgentConfigValidationIssue): boolean {
+	return (
+		issue.code === 'invalid_value' &&
+		(issue.path.endsWith('.node.nodeParameters.url') ||
+			issue.path.endsWith('.node.nodeParameters.baseUrl'))
+	);
+}
+
 export function resolveAgentValidationIssueMessageKey(
 	issue: AgentConfigValidationIssue,
 ): BaseTextKey {
@@ -68,7 +76,7 @@ export function resolveAgentValidationIssueMessageKey(
 		(skillWorkflowIdOfIssue(issue)
 			? SPECIFIC_ISSUE_KEYS[`skillWorkflow.${issue.code}`]
 			: undefined) ??
-		(issue.code === 'invalid_value' && issue.path.endsWith('.node.nodeParameters.url')
+		(isHttpRequestUrlValidationIssue(issue)
 			? ('agents.builder.validation.issue.httpRequestUrlFromAi' as BaseTextKey)
 			: undefined) ??
 		(issue.reason ? REASON_SPECIFIC_KEYS[issue.reason] : undefined) ??

@@ -92,6 +92,7 @@ export const promotionEnvironmentDirectionFields = (
 
 export type PromotionProviderChange = {
 	id: string;
+	name: string;
 	hostChanged: boolean;
 	credentialsChanged: boolean;
 };

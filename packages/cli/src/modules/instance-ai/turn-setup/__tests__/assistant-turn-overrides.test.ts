@@ -19,11 +19,11 @@ describe('AssistantTurnOverrides', () => {
 	it('lets a subclass replace the default in the container', () => {
 		class FixedOverrides extends AssistantTurnOverrides {
 			override getPromptVersion(): string {
-				return 'concise@1';
+				return 'fixture@1';
 			}
 		}
 		Container.set(AssistantTurnOverrides, new FixedOverrides());
 
-		expect(Container.get(AssistantTurnOverrides).getPromptVersion('thread-1')).toBe('concise@1');
+		expect(Container.get(AssistantTurnOverrides).getPromptVersion('thread-1')).toBe('fixture@1');
 	});
 });

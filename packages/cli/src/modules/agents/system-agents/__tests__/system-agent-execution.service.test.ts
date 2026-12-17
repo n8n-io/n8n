@@ -1,7 +1,11 @@
 import { AsyncLocalStorage } from 'node:async_hooks';
 
 import type { SerializableAgentState, Workspace } from '@n8n/agents';
-import { resolveModelCapabilities, type AgentSseEvent } from '@n8n/api-types';
+import {
+	resolveModelCapabilities,
+	type AgentBackgroundJobSignal,
+	type AgentSseEvent,
+} from '@n8n/api-types';
 import type { Logger } from '@n8n/backend-common';
 import type { TransactionRunner, User } from '@n8n/db';
 import { ConflictError, NotFoundError, UserError } from '@n8n/errors';
@@ -18,6 +22,7 @@ import type { AgentChatExecutionService } from '../../agent-chat-execution.servi
 import type { AgentRunTracingService } from '../../agent-run-tracing.service';
 import type { AgentBackgroundJobService } from '../../background/agent-background-job.service';
 import type { CloudBrowserAvailabilityService } from '../../cloud-browser/cloud-browser-availability.service';
+import type { CloudBrowserSessionManager } from '../../cloud-browser/cloud-browser-session-manager';
 import { AgentConversationStateService } from '../../agent-conversation-state.service';
 import { AgentFormattedTurnError } from '../../agent-formatted-turn.error';
 import type { AgentExecutionService } from '../../agent-execution.service';
@@ -156,6 +161,7 @@ function setup(
 	const provider = {
 		agentId: AGENT_ID,
 		name: 'Test Assistant',
+		visibility: 'user',
 		authorizeUser: vi.fn(async (_user: User) => true),
 		authorize: vi.fn(async (_user: User, _projectId: string) => true),
 		prepareTurn: vi.fn(async (_turn: SystemAgentTurn<TestLease>) => handle),
@@ -193,6 +199,7 @@ function setup(
 	const backgroundJobService = mock<AgentBackgroundJobService>();
 	const cloudBrowserAvailability = mock<CloudBrowserAvailabilityService>();
 	cloudBrowserAvailability.isSupportedOnInstance.mockReturnValue(true);
+	const cloudBrowserSessions = mock<CloudBrowserSessionManager>();
 	const service = new SystemAgentExecutionService(
 		logger,
 		registry,
@@ -218,6 +225,7 @@ function setup(
 		agentRunTracing,
 		cloudBrowserAvailability,
 		backgroundJobService,
+		cloudBrowserSessions,
 	);
 
 	return {
@@ -226,6 +234,7 @@ function setup(
 		agentRunTracing,
 		backgroundJobService,
 		cloudBrowserAvailability,
+		cloudBrowserSessions,
 		provider,
 		handle,
 		onChunk,
@@ -312,6 +321,7 @@ describe('SystemAgentExecutionService', () => {
 				message: 'hello',
 				options: { runId: 'run-1', timeZone: 'Europe/Helsinki' },
 				hidden: true,
+				backgroundJobSignal: { tasks: [] },
 			});
 
 			expect(provider.authorize).toHaveBeenCalledWith(user, 'project-1');
@@ -328,6 +338,7 @@ describe('SystemAgentExecutionService', () => {
 					resourceId: 'system-chat:user-1',
 					options: { runId: 'run-1', timeZone: 'Europe/Helsinki' },
 					hidden: true,
+					backgroundJobSignal: { tasks: [] },
 				},
 			});
 		});
@@ -706,13 +717,17 @@ describe('SystemAgentExecutionService', () => {
 
 		it('starts a job for an instance sub-agent under the turn', async () => {
 			const { service, provider, backgroundRunner, registration } = setup([textChunk]);
-			backgroundRunner.spawn.mockResolvedValue({ status: 'started', jobId: 'job-1' });
+			backgroundRunner.spawn.mockResolvedValue({
+				status: 'started',
+				jobId: 'job-1',
+				childThreadId: 'job-thread-1',
+			});
 			await service.consume(claimFor(), user, new AbortController().signal, vi.fn());
 			const turn = provider.prepareTurn.mock.calls[0][0];
 
 			const receipt = await turn.startBackgroundJob({ ...request, context: 'Use EUR' });
 
-			expect(receipt).toEqual({ status: 'started', jobId: 'job-1' });
+			expect(receipt).toEqual({ status: 'started', jobId: 'job-1', childThreadId: 'job-thread-1' });
 			expect(registration.ensureInstanceAgent).toHaveBeenCalledWith(
 				'sub-agent-1',
 				'Sub-agent',
@@ -744,6 +759,46 @@ describe('SystemAgentExecutionService', () => {
 					user,
 				},
 			);
+		});
+
+		const allowedCredentials = {
+			projectId: 'project-1',
+			credentials: [{ type: 'openAiApi', name: 'OpenAI', secretFields: ['apiKey'] }],
+		};
+
+		it('lets the cloud browser of the job create the credentials of the request', async () => {
+			const { service, provider, backgroundRunner, cloudBrowserSessions } = setup([textChunk]);
+			backgroundRunner.spawn.mockResolvedValue({
+				status: 'started',
+				jobId: 'job-1',
+				childThreadId: 'job-thread-1',
+			});
+			await service.consume(claimFor(), user, new AbortController().signal, vi.fn());
+			const turn = provider.prepareTurn.mock.calls[0][0];
+
+			await turn.startBackgroundJob({
+				...request,
+				cloudBrowserAllowedCredentials: allowedCredentials,
+			});
+
+			expect(cloudBrowserSessions.setAllowedCredentials).toHaveBeenCalledWith(
+				'job-thread-1',
+				allowedCredentials,
+			);
+		});
+
+		it('keeps no credentials for a job that did not start', async () => {
+			const { service, provider, backgroundRunner, cloudBrowserSessions } = setup([textChunk]);
+			backgroundRunner.spawn.mockResolvedValue({ status: 'limit-reached' });
+			await service.consume(claimFor(), user, new AbortController().signal, vi.fn());
+			const turn = provider.prepareTurn.mock.calls[0][0];
+
+			await turn.startBackgroundJob({
+				...request,
+				cloudBrowserAllowedCredentials: allowedCredentials,
+			});
+
+			expect(cloudBrowserSessions.setAllowedCredentials).not.toHaveBeenCalled();
 		});
 
 		it('refuses a sub-agent that the provider does not declare', async () => {
@@ -779,7 +834,11 @@ describe('SystemAgentExecutionService', () => {
 				config.onExecutionStarted?.('exec-2', 'thread-1', []);
 				yield textChunk;
 			});
-			backgroundRunner.spawn.mockResolvedValue({ status: 'started', jobId: 'job-1' });
+			backgroundRunner.spawn.mockResolvedValue({
+				status: 'started',
+				jobId: 'job-1',
+				childThreadId: 'job-thread-1',
+			});
 			const { done } = await service.resume({
 				agentId: AGENT_ID,
 				user,
@@ -2892,7 +2951,10 @@ describe('SystemAgentExecutionService', () => {
 	});
 	describe('hidden turns', () => {
 		it('runs a hidden queued message like any other system turn', async () => {
-			const { service, provider, prepared } = setup([textChunk]);
+			const { service, provider, prepared, turnExecutionService } = setup([textChunk]);
+			const backgroundJobSignal = {
+				tasks: [{ id: 'job-1', title: 'Read page title', kind: 'subagent', status: 'completed' }],
+			} satisfies AgentBackgroundJobSignal;
 			const claim = claimFor({ followUp: true });
 			claim.payload = {
 				kind: 'system',
@@ -2900,6 +2962,7 @@ describe('SystemAgentExecutionService', () => {
 				resourceId: 'system-chat:user-1',
 				options: { followUp: true },
 				hidden: true,
+				backgroundJobSignal,
 			};
 
 			await service.consume(claim, user, new AbortController().signal, vi.fn());
@@ -2908,6 +2971,10 @@ describe('SystemAgentExecutionService', () => {
 				expect.objectContaining({ type: 'start', options: { followUp: true } }),
 			);
 			expect(prepared[0]).toMatchObject({ type: 'start', input: 'model input' });
+			// The recorder turns the signal into the step that the chat shows.
+			expect(turnExecutionService.execute).toHaveBeenCalledWith(
+				expect.objectContaining({ backgroundJobSignal }),
+			);
 		});
 	});
 

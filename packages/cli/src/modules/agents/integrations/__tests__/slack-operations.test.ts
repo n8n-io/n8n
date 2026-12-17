@@ -1,5 +1,5 @@
 import { mock } from 'vitest-mock-extended';
-import { z } from 'zod';
+import { z } from 'zod/v3';
 
 import type { ChatInstance } from '../chat-integration.service';
 import { executeSlackContextQuery } from '../platforms/slack/slack-operations';

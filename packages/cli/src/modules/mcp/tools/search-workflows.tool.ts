@@ -103,7 +103,7 @@ const outputSchema = {
 						),
 					tags: z.array(tagSchema).describe('Tags assigned to the workflow'),
 				})
-				.passthrough(),
+				.loose(),
 		)
 		.describe('List of workflows matching the query'),
 	count: z.number().int().min(0).describe('Total number of workflows that match the filters'),

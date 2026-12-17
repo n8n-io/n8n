@@ -825,6 +825,11 @@ export class LoadNodesAndCredentials {
 		return loadedNode;
 	}
 
+	/** Credential types the package ships, not the ones its nodes use from other packages. */
+	getPackageCredentialTypes(packageName: string): string[] {
+		return Object.keys(this.loaders[packageName]?.known.credentials ?? {});
+	}
+
 	/**
 	 * Absolute path of a node's source file. A loader keeps the path relative to
 	 * its own package directory, so it must be resolved before any file access.

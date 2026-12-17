@@ -95,6 +95,7 @@ import type {
 	McpClientInfo,
 	ToolDefinition,
 	ToolHandlerResult,
+	ToolShape,
 } from '../mcp.types';
 import { McpPreferencesNoteService } from '../mcp-preferences-note.service';
 import { createWorkflow } from './mock.utils';
@@ -1525,7 +1526,10 @@ describe('McpService', () => {
 
 		describe('login id of the caller', () => {
 			const loginCtx = (): OperationContext => ({
-				security: mock<SecurityContext>({ subIdentityId: 'login-1' }),
+				security: mock<SecurityContext>({
+					subIdentityId: 'login-1',
+					subjectClaim: { sourceId: 'source-1', issuer: 'https://idp.example', subject: 'bot' },
+				}),
 			});
 
 			it('should pass the operation context to the registrar', async () => {
@@ -1538,7 +1542,7 @@ describe('McpService', () => {
 			});
 
 			it('should pass the operation context to the tools the server registers', async () => {
-				const tools = new Map<string, ToolDefinition<z.ZodRawShape, ToolHandlerResult>>();
+				const tools = new Map<string, ToolDefinition<ToolShape, ToolHandlerResult>>();
 				const createRegistrar = mcpService.createToolRegistrar.bind(mcpService);
 				vi.spyOn(mcpService, 'createToolRegistrar').mockImplementation((...args) => {
 					const register = createRegistrar(...args);
@@ -1566,18 +1570,25 @@ describe('McpService', () => {
 						throw new Error('boom');
 					},
 				],
-			])('should emit `mcp-tool-called` with the login id when a tool %s', async (_, impl) => {
-				const server = await mcpService.getServer(mcpUser(), mcpFeatureFlags());
+			])(
+				'should emit `mcp-tool-called` with the login and its source when a tool %s',
+				async (_, impl) => {
+					const server = await mcpService.getServer(mcpUser(), mcpFeatureFlags());
 
-				await registerAndInvoke(server, 'my_tool', impl, {}, { ctx: loginCtx() }).catch(
-					() => undefined,
-				);
+					await registerAndInvoke(server, 'my_tool', impl, {}, { ctx: loginCtx() }).catch(
+						() => undefined,
+					);
 
-				expect(eventService.emit).toHaveBeenCalledWith(
-					'mcp-tool-called',
-					expect.objectContaining({ toolName: 'my_tool', loginId: 'login-1' }),
-				);
-			});
+					expect(eventService.emit).toHaveBeenCalledWith(
+						'mcp-tool-called',
+						expect.objectContaining({
+							toolName: 'my_tool',
+							loginId: 'login-1',
+							loginSourceId: 'source-1',
+						}),
+					);
+				},
+			);
 
 			it('should emit `mcp-tool-called` without a login id when there is no context', async () => {
 				const server = await mcpService.getServer(mcpUser(), mcpFeatureFlags());
@@ -1591,12 +1602,13 @@ describe('McpService', () => {
 					.mock.calls.find(([name]) => name === 'mcp-tool-called')!;
 				expect(payload).toMatchObject({ toolName: 'my_tool' });
 				expect((payload as { loginId?: string }).loginId).toBeUndefined();
+				expect(payload).not.toHaveProperty('loginSourceId');
 			});
 		});
 
 		describe('get_workflow_execution data size limit', () => {
 			const captureTools = () => {
-				const tools = new Map<string, ToolDefinition<z.ZodRawShape, ToolHandlerResult>>();
+				const tools = new Map<string, ToolDefinition<ToolShape, ToolHandlerResult>>();
 				const createRegistrar = mcpService.createToolRegistrar.bind(mcpService);
 				vi.spyOn(mcpService, 'createToolRegistrar').mockImplementation((...args) => {
 					const register = createRegistrar(...args);
@@ -1838,7 +1850,7 @@ describe('McpService', () => {
 				mockInstance(WorkflowPublicationStatusService),
 			);
 
-			const tools = new Map<string, ToolDefinition<z.ZodRawShape, ToolHandlerResult>>();
+			const tools = new Map<string, ToolDefinition<ToolShape, ToolHandlerResult>>();
 			const createRegistrar = service.createToolRegistrar.bind(service);
 			vi.spyOn(service, 'createToolRegistrar').mockImplementation((...args) => {
 				const register = createRegistrar(...args);
@@ -1913,7 +1925,7 @@ describe('McpService', () => {
 				mockInstance(WorkflowPublicationStatusService),
 			);
 
-			const tools = new Map<string, ToolDefinition<z.ZodRawShape, ToolHandlerResult>>();
+			const tools = new Map<string, ToolDefinition<ToolShape, ToolHandlerResult>>();
 			const createRegistrar = service.createToolRegistrar.bind(service);
 			vi.spyOn(service, 'createToolRegistrar').mockImplementation((...args) => {
 				const register = createRegistrar(...args);

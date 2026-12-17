@@ -5,12 +5,14 @@ import { GlobalConfig } from '@n8n/config';
 import {
 	AuthIdentity,
 	AuthIdentityRepository,
+	type AuthProviderType,
 	isPerson,
 	isValidEmail,
 	GLOBAL_MEMBER_ROLE,
 	type Person,
 	PersonRepository,
 	SettingsRepository,
+	TransactionRunner,
 	UserRepository,
 } from '@n8n/db';
 import { OnPubSubEvent } from '@n8n/decorators';
@@ -27,11 +29,13 @@ import { buildOidcClaimsContext } from '@/modules/provisioning.ee/claims-context
 import { ProvisioningService } from '@/modules/provisioning.ee/provisioning.service.ee';
 import { JwtService, UrlService } from '@n8n/backend-services';
 import {
+	applyAuthenticationMethod,
 	assertAuthenticationMethodCanBeEnabled,
 	emitSsoLoginDisabled,
 	getCurrentAuthenticationMethod,
 	isOidcCurrentAuthenticationMethod,
 	reloadAuthenticationMethod,
+	saveAuthenticationMethod,
 	setCurrentAuthenticationMethod,
 } from '@/sso.ee/sso-helpers';
 
@@ -40,6 +44,8 @@ import {
 	OIDC_ID_TOKEN_PURPOSE,
 	OIDC_PREFERENCES_DB_KEY,
 } from './constants';
+import { parseStoredOidcSettings, type StoredOidcSettings } from './oidc-settings';
+import { OidcTrustedSourceSyncService } from './oidc-trusted-source-sync.service';
 
 const DEFAULT_OIDC_CONFIG: OidcConfigDto = {
 	clientId: '',
@@ -109,6 +115,8 @@ export class OidcService {
 		private readonly provisioningService: ProvisioningService,
 		private readonly outboundHttp: OutboundHttp,
 		private readonly personRepository: PersonRepository,
+		private readonly transactionRunner: TransactionRunner,
+		private readonly trustedSourceSync: OidcTrustedSourceSyncService,
 	) {}
 
 	async init() {
@@ -118,6 +126,20 @@ export class OidcService {
 		if (this.oidcConfig.loginEnabled) {
 			await this.loadOpenIdClient();
 		}
+		// Not awaited: the login still reads the settings row, so the start does not wait for it.
+		void this.trustedSourceSync.syncOnStartup({
+			readSettings: async () => await this.readStoredSettings(),
+			discoverIssuer: async (settings) => await this.discoverIssuer(settings),
+		});
+	}
+
+	private async discoverIssuer(settings: OidcConfigDto): Promise<string> {
+		const configuration = await this.createProxyAwareConfiguration(
+			new URL(settings.discoveryEndpoint),
+			settings.clientId,
+			settings.clientSecret,
+		);
+		return configuration.serverMetadata().issuer;
 	}
 
 	private async loadOpenIdClient() {
@@ -680,7 +702,7 @@ export class OidcService {
 
 			this.logger.debug(`OIDC login is now ${isOidcLoginEnabled ? 'enabled' : 'disabled'}.`);
 
-			Container.get(GlobalConfig).sso.oidc.loginEnabled = isOidcLoginEnabled;
+			this.globalConfig.sso.oidc.loginEnabled = isOidcLoginEnabled;
 		} catch (error) {
 			this.logger.error('OIDC configuration changed, failed to reload OIDC configuration', {
 				error,
@@ -723,6 +745,15 @@ export class OidcService {
 		return undefined;
 	}
 
+	/** The stored settings for the trusted-source sync, or why they cannot be used. */
+	private async readStoredSettings(): Promise<StoredOidcSettings> {
+		const row = await this.settingsRepository.findByKey(OIDC_PREFERENCES_DB_KEY);
+		return await parseStoredOidcSettings(
+			row?.value,
+			async (secret) => await this.cipher.decryptV2(secret),
+		);
+	}
+
 	async loadConfig(decryptSecret = false): Promise<OidcRuntimeConfig> {
 		const currentConfig = await this.loadConfigurationFromDatabase(decryptSecret);
 
@@ -749,6 +780,9 @@ export class OidcService {
 		if (newConfig.clientSecret === OIDC_CLIENT_SECRET_REDACTED_VALUE) {
 			newConfig.clientSecret = this.oidcConfig.clientSecret;
 		}
+		// Discovery makes network calls, so it runs before the transaction opens.
+		const store = this.trustedSourceSync.storeForWrite();
+		let issuer = '';
 		try {
 			const discoveredMetadata = await this.createProxyAwareConfiguration(
 				discoveryEndpoint,
@@ -757,17 +791,31 @@ export class OidcService {
 			);
 			// TODO: validate Metadata against features
 			this.logger.debug(`Discovered OIDC metadata: ${JSON.stringify(discoveredMetadata)}`);
+			// The provider names its own issuer; a URL-derived guess can differ from the `iss` claim.
+			if (store) issuer = discoveredMetadata.serverMetadata().issuer;
 		} catch (error) {
 			this.logger.error('Failed to discover OIDC metadata', { error });
 			throw new UserError('Failed to discover OIDC metadata, based on the provided configuration');
 		}
-		await this.settingsRepository.save({
-			key: OIDC_PREFERENCES_DB_KEY,
-			value: JSON.stringify({
-				...newConfig,
-				clientSecret: await this.cipher.encryptV2(newConfig.clientSecret),
-			}),
-			loadOnStartup: true,
+
+		const currentAuthenticationMethod = getCurrentAuthenticationMethod();
+		const authenticationMethod = this.authenticationMethodFor(
+			newConfig.loginEnabled,
+			currentAuthenticationMethod,
+		);
+
+		// One transaction: a failed write leaves the settings and the method as they were.
+		await this.transactionRunner.run({}, async (ctx) => {
+			await this.settingsRepository.upsertByKey(
+				OIDC_PREFERENCES_DB_KEY,
+				JSON.stringify({
+					...newConfig,
+					clientSecret: await this.cipher.encryptV2(newConfig.clientSecret),
+				}),
+				true,
+				ctx,
+			);
+			await saveAuthenticationMethod(authenticationMethod, ctx);
 		});
 
 		// TODO: Discuss this in product
@@ -775,6 +823,7 @@ export class OidcService {
 		// 	 await this.deleteAllOidcIdentities();
 		// }
 
+		// In-memory state changes only after the commit.
 		this.oidcConfig = {
 			...newConfig,
 			discoveryEndpoint,
@@ -784,23 +833,37 @@ export class OidcService {
 			`OIDC login is now ${this.oidcConfig.loginEnabled ? 'enabled' : 'disabled'}.`,
 		);
 
-		await this.setOidcLoginEnabled(this.oidcConfig.loginEnabled);
+		this.globalConfig.sso.oidc.loginEnabled = newConfig.loginEnabled;
+		applyAuthenticationMethod(authenticationMethod);
+		if (!newConfig.loginEnabled && currentAuthenticationMethod === 'oidc') {
+			await emitSsoLoginDisabled('oidc');
+		}
+
+		// Before the broadcast, so a pub/sub failure cannot skip it. It logs its own failures.
+		if (store) await this.trustedSourceSync.store(store, issuer, newConfig);
 
 		await this.broadcastReloadOIDCConfigurationCommand();
+	}
+
+	/** SSO methods switch only to email; turning OIDC off while another method is active keeps it. */
+	private authenticationMethodFor(
+		enabled: boolean,
+		currentAuthenticationMethod: AuthProviderType,
+	): AuthProviderType {
+		if (enabled) {
+			assertAuthenticationMethodCanBeEnabled('oidc');
+			return 'oidc';
+		}
+		return currentAuthenticationMethod === 'oidc' ? 'email' : currentAuthenticationMethod;
 	}
 
 	private async setOidcLoginEnabled(enabled: boolean): Promise<void> {
 		const currentAuthenticationMethod = getCurrentAuthenticationMethod();
 
-		if (enabled) {
-			assertAuthenticationMethodCanBeEnabled('oidc');
-		}
-
-		const targetAuthenticationMethod =
-			!enabled && currentAuthenticationMethod === 'oidc' ? 'email' : currentAuthenticationMethod;
-
-		Container.get(GlobalConfig).sso.oidc.loginEnabled = enabled;
-		await setCurrentAuthenticationMethod(enabled ? 'oidc' : targetAuthenticationMethod);
+		this.globalConfig.sso.oidc.loginEnabled = enabled;
+		await setCurrentAuthenticationMethod(
+			this.authenticationMethodFor(enabled, currentAuthenticationMethod),
+		);
 
 		if (!enabled && currentAuthenticationMethod === 'oidc') await emitSsoLoginDisabled('oidc');
 	}

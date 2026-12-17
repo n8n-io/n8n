@@ -44,6 +44,7 @@ import {
 } from '../repositories/knowledge-collection.repository';
 import { KnowledgeProjectDeletionRepository } from '../repositories/knowledge-project-deletion.repository';
 import { SLUG_SUFFIX_LENGTH, slugFromName, slugWithSuffix } from './collection-slug';
+import { KnowledgeCollectionsSettingsService } from './knowledge-collections-settings.service';
 import { KnowledgeProjectBeingDeletedError } from './knowledge-project-being-deleted.error';
 
 const MAX_SLUG_ATTEMPTS = 5;
@@ -94,6 +95,7 @@ export class KnowledgeCollectionCatalogService {
 		private readonly collectionUsage: KnowledgeCollectionUsageProxy,
 		private readonly projectDeletionRepository: KnowledgeProjectDeletionRepository,
 		private readonly telemetry: TelemetryProxy,
+		private readonly collectionsSettings: KnowledgeCollectionsSettingsService,
 		logger: Logger,
 	) {
 		this.logger = logger.scoped('knowledge');
@@ -132,6 +134,8 @@ export class KnowledgeCollectionCatalogService {
 		if (await this.collectionRepository.existsByProjectIdAndName(projectId, trimmedName, {})) {
 			throw this.nameTakenError();
 		}
+
+		await this.collectionsSettings.saveOnIfUnset();
 
 		for (let attempt = 1; ; attempt++) {
 			const slug = await this.findFreeSlug(trimmedName);
@@ -468,6 +472,11 @@ export class KnowledgeCollectionCatalogService {
 	async listAgentIds(user: User, ref: KnowledgeCollectionRef): Promise<string[]> {
 		await this.getInProject(user, ref, 'agent:read');
 		return await this.collectionRepository.findAgentIds(ref.collectionId, {});
+	}
+
+	/** Counts the collections that an agent can search, without a permission check. */
+	async countAgentCollections(agentId: string, projectId: string): Promise<number> {
+		return await this.collectionRepository.countSearchableByAgent(agentId, projectId, {});
 	}
 
 	/**

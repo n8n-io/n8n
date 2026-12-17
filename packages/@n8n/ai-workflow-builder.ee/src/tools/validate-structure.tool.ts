@@ -1,6 +1,6 @@
 import { tool } from '@langchain/core/tools';
 import type { INodeTypeDescription } from 'n8n-workflow';
-import { z } from 'zod';
+import { z } from 'zod/v3';
 
 import type { BuilderTool, BuilderToolBase } from '@/utils/stream-processor';
 import { validateConnections, validateTrigger } from '@/validation/checks';

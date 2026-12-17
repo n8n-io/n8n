@@ -4,7 +4,7 @@ import { parse } from 'yaml';
 
 import { isRecord } from '@n8n/utils/is-record';
 
-import { resolvePublicApiRoutes } from '@/public-api/public-api-route-resolver';
+import { resolveDocumentedPublicApiRoutes } from '@/public-api/public-api-route-resolver';
 
 import { isDiscriminator } from '../component-refs';
 import { getDecoratorGeneratedOperations } from '../decorator-routes';
@@ -63,7 +63,7 @@ function schemaInSpecFile(handlerName: string, mediaType: string): unknown {
 }
 
 describe('buildRequestBodyJsonSchema', () => {
-	const discoverableRoutesWithBody = resolvePublicApiRoutes().filter(
+	const discoverableRoutesWithBody = resolveDocumentedPublicApiRoutes().filter(
 		(route) => route.requestBodyDto && route.requestBodyHandler?.discoverable,
 	);
 

@@ -70,8 +70,9 @@ const chipAttrs = computed(() => {
 			<N8nTooltip :content="props.actionLabel" placement="top" as-child>
 				<N8nIconButton
 					icon="x"
-					variant="ghost"
-					size="small"
+					variant="solid"
+					size="xsmall"
+					:class="$style.removeButton"
 					:aria-label="props.actionAriaLabel"
 					:data-testid="props.testId ? `${props.testId}-remove` : undefined"
 					@click="emit('remove')"
@@ -93,33 +94,27 @@ const chipAttrs = computed(() => {
 	width: 100%;
 }
 
-// Covers the end of the chip, so showing the button does not move the chips after it.
-// The button's hover background is translucent, so this layer keeps the label from showing through.
 .remove {
 	position: absolute;
-	top: 50%;
-	right: var(--spacing--4xs);
+	top: calc(-1 * var(--spacing--2xs));
+	right: calc(-1 * var(--spacing--3xs));
+	z-index: 1;
 	display: flex;
-	transform: translateY(-50%);
-	border-radius: var(--radius--full);
-	background: light-dark(var(--background--surface), var(--background--subtle));
 	opacity: 0;
 }
 
+.removable .remove .removeButton {
+	--button--height: var(--height--2xs);
+}
+
 .removable:hover .remove,
-.removable:focus-within .remove {
+.removable:has(:focus-visible) .remove {
 	opacity: 1;
 }
 
-// A touch screen has no hover, and the x is the only remove action on the chip.
-// The chip reserves the width of the button, so the x sits after the label.
 @media (hover: none) {
 	.removable .remove {
 		opacity: 1;
-	}
-
-	.removable .chip {
-		padding-right: calc(var(--height--sm) + var(--spacing--4xs));
 	}
 }
 </style>

@@ -9,7 +9,7 @@ import {
 } from '@n8n/backend-services';
 /* eslint-disable @typescript-eslint/unbound-method -- mock-based tests intentionally reference unbound methods */
 import type { AgentIntegrationConfig, AgentJsonConfig } from '@n8n/api-types';
-import type { User } from '@n8n/db';
+import type { CredentialsRepository, User } from '@n8n/db';
 import { BadRequestError, OperationalError, UserError } from '@n8n/errors';
 import { TELEMETRY_EVENT } from '@n8n/telemetry';
 import { mock } from 'vitest-mock-extended';
@@ -121,6 +121,7 @@ function setup(options: SetupOptions = {}) {
 				telemetry,
 				mock<InstanceSettings>(),
 				mock<EventService>(),
+				mock<CredentialsRepository>(),
 			),
 			credentialsService,
 			setupCompletionService,
@@ -964,7 +965,7 @@ describe('AgentIntegrationPersistenceService', () => {
 					changed_parts: ['triggers'],
 					changed_settings: [],
 					trigger_count: 1,
-					event_version: '2',
+					event_version: '3',
 				}),
 			);
 			expect(telemetry.track).not.toHaveBeenCalledWith(
@@ -990,7 +991,7 @@ describe('AgentIntegrationPersistenceService', () => {
 					agent_id: agentId,
 					changed_parts: ['triggers'],
 					trigger_count: 2,
-					event_version: '2',
+					event_version: '3',
 				}),
 			);
 			expect(telemetry.track).not.toHaveBeenCalledWith(

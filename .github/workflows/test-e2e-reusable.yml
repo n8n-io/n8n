@@ -72,6 +72,8 @@ env:
   CURRENTS_CI_BUILD_ID: ${{ github.repository }}-${{ github.run_id }}-${{ github.run_attempt }}
   CURRENTS_PROJECT_ID: ${{ inputs.currents-project-id }}
 
+permissions: {}
+
 jobs:
   test:
     runs-on: ${{ inputs.runner }}

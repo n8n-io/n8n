@@ -1,5 +1,5 @@
 import { jsonParse, type RelatedExecution } from 'n8n-workflow';
-import { z } from 'zod';
+import { z } from 'zod/v3';
 
 const CALLER_SCHEMA = z.object({ executionId: z.string(), workflowId: z.string() });
 

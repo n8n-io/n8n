@@ -271,6 +271,7 @@ export class AgentRuntime {
 					...config.toolSearch,
 					toolGroups: config.deferredToolGroups,
 					toolGroupDescriptions: config.deferredToolGroupDescriptions,
+					describedTools: config.deferredDescribedTools,
 					// A lookup for an always-available tool says to call it directly.
 					activeTools: config.tools,
 					unloadedSkillsForGroup: (group) => {
@@ -678,7 +679,7 @@ export class AgentRuntime {
 	private async restoreCheckpointMessages(
 		state: SerializableAgentState,
 	): Promise<AgentMessageList> {
-		const list = AgentMessageList.deserialize(state.messageList);
+		const list = AgentMessageList.deserialize(state.messageList, this.config.memoryClock);
 		await hydrateFileParts(list.messages(), this.config.fileStore, {
 			threadId: state.persistence?.threadId,
 		});
@@ -753,7 +754,7 @@ export class AgentRuntime {
 		input: AgentMessage[],
 		options?: RunOptions & ExecutionOptions,
 	): Promise<AgentMessageList> {
-		const list = new AgentMessageList();
+		const list = new AgentMessageList(this.config.memoryClock);
 		await this.memory.loadInto(list, options);
 		// Before the input, so a new tool catalog list reads at the start of the user's turn.
 		this.context.synchronizeToolCatalog(list);
@@ -971,6 +972,8 @@ export class AgentRuntime {
 		if (!state.reachedStopCondition && state.iterationCount >= state.maxIterations) {
 			state.lastFinishReason = 'max-iterations';
 		}
+		// A final tool batch may have no next model call. Exclude masked results from the saved size.
+		ctx.list.clearUnseenToolHosts();
 		return await sink.finishComplete({
 			list: ctx.list,
 			options: ctx.options,
@@ -1110,6 +1113,7 @@ export class AgentRuntime {
 			batch,
 			toolMap,
 			state.iterationCount,
+			true,
 		);
 		if (settlement.suspended) return settlement;
 		// Save the resumed results before the next model call, so a reader of memory during
@@ -1156,6 +1160,7 @@ export class AgentRuntime {
 		ctx.list.clearToolContinuationInstruction();
 		// Before the response joins the list, so the measurement matches the request.
 		await this.memory.recordModelCallUsage(ctx.list, turn.usage);
+		ctx.list.clearUnseenToolHosts();
 		for (const message of ctx.list.inputDelta()) ctx.acceptedInputIds.add(message.id);
 
 		state.lastFinishReason = turn.finishReason;
@@ -1341,10 +1346,17 @@ export class AgentRuntime {
 				userMessageId !== undefined && userMessageId === state.checkedUserMessageId;
 			const guardCtx = guardrails?.modelCallContext('turn', this.modelIdString, userInput);
 			if (guardrails && guardCtx) {
-				const stop = await guardrails.before(
-					guardCtx,
-					contentChecked ? { contentChecked: true } : undefined,
-				);
+				const checkingInput = !contentChecked && guardrails.hasBeforeModelHooks;
+				if (checkingInput) await sink.emitModelCheck?.('input', 'start');
+				let stop: GuardrailStop | undefined;
+				try {
+					stop = await guardrails.before(
+						guardCtx,
+						contentChecked ? { contentChecked: true } : undefined,
+					);
+				} finally {
+					if (checkingInput) await sink.emitModelCheck?.('input', 'end');
+				}
 				if (!contentChecked && userMessageId !== undefined) {
 					state.checkedUserMessageId = userMessageId;
 				}
@@ -1405,10 +1417,13 @@ export class AgentRuntime {
 			if (buffering) {
 				if (guardrails && guardCtx) {
 					guardCtx.input = modelOutputText(turn.newMessages);
-					const outcome: GuardrailModelCallOutcome | undefined = await guardrails.after(
-						guardCtx,
-						turn.usage,
-					);
+					await sink.emitModelCheck?.('output', 'start');
+					let outcome: GuardrailModelCallOutcome | undefined;
+					try {
+						outcome = await guardrails.after(guardCtx, turn.usage);
+					} finally {
+						await sink.emitModelCheck?.('output', 'end');
+					}
 					if (outcome && 'stop' in outcome) {
 						state.guardrailStop = outcome.stop;
 						await sink.releaseBufferedModelOutput?.({ action: 'block' });
@@ -1467,13 +1482,26 @@ export class AgentRuntime {
 		batch: ToolCallBatchResult,
 		toolMap: Map<string, BuiltTool>,
 		nextIteration: number,
+		// Live turns emit `tool-call` with the dispatcher name (`call_tool`) straight from the AI SDK
+		// stream, and hosts unwrap it from that `tool-call` chunk. A resumed stream emits only
+		// `tool-result` with no preceding `tool-call`, so `resumePendingTools` unwraps results and
+		// errors here (matching `suspensions` below) so consumers still see the real tool name.
+		unwrapReportedToolNames = false,
 	): Promise<ToolBatchSettlement<T>> {
 		const { list, options, abortScope } = ctx;
 		const hasPending = Object.keys(batch.pending).length > 0;
 		let completed = false;
 		try {
 			this.assertNotAborted(abortScope);
-			await sink.emitToolBatch(batch);
+			await sink.emitToolBatch(
+				unwrapReportedToolNames
+					? {
+							...batch,
+							results: batch.results.map((result) => reportedToolCall(toolMap, result)),
+							errors: batch.errors.map((error) => reportedToolCall(toolMap, error)),
+						}
+					: batch,
+			);
 			this.assertNotAborted(abortScope);
 			if (!hasPending) {
 				completed = true;

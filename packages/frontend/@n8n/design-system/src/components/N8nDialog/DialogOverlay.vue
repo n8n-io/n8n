@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { DialogOverlay } from 'reka-ui';
+import { computed } from 'vue';
 
 export interface DialogOverlayProps {
 	/**
@@ -10,13 +11,37 @@ export interface DialogOverlayProps {
 	 * Render above another open dialog
 	 */
 	stacked?: boolean;
+	/**
+	 * Always render the overlay. Reka renders it only for a modal dialog, so a non-modal
+	 * dialog sets this and renders the overlay while it is open
+	 */
+	visible?: boolean;
+	/**
+	 * Stacking order of the overlay. Overrides the default dialog layer
+	 */
+	zIndex?: number;
 }
 
-defineProps<DialogOverlayProps>();
+const props = defineProps<DialogOverlayProps>();
+
+const style = computed(() => (props.zIndex === undefined ? undefined : { zIndex: props.zIndex }));
 </script>
 
 <template>
-	<DialogOverlay data-dialog-overlay :class="[$style.overlay, stacked && $style.stacked]" />
+	<div
+		v-if="visible"
+		data-dialog-overlay
+		data-state="open"
+		:class="[$style.overlay, stacked && $style.stacked]"
+		:style="style"
+	/>
+	<DialogOverlay
+		v-else
+		data-dialog-overlay
+		:force-mount="forceMount"
+		:class="[$style.overlay, stacked && $style.stacked]"
+		:style="style"
+	/>
 </template>
 
 <style module lang="scss">

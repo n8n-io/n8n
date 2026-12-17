@@ -1,6 +1,7 @@
 import type { InstanceAiAgentNode } from '@n8n/api-types';
 import { computed, type ComputedRef, type InjectionKey } from 'vue';
 
+import type { CloudBrowserLiveView } from './useCloudBrowserLiveViews';
 import { isCloudBrowserAgent } from '../cloudBrowserAgents';
 import { useThread, type ThreadRuntime } from '../instanceAi.store';
 
@@ -25,10 +26,13 @@ export interface CloudBrowserTask {
 	 */
 	sessionKey: string;
 	/**
-	 * Set while the agent waits for the user to do a step in the browser. `isLoginRequest` is set
+	 * Set while the agent waits for the user to do a step in the browser. `userHasControl` is set
+	 * when the user got control of the browser with the request. `isLoginRequest` is set
 	 * only when the step is to sign in.
 	 */
-	userAction?: { reason: string; isLoginRequest?: boolean };
+	userAction?: { reason: string; isLoginRequest?: boolean; userHasControl?: boolean };
+	/** Set while the task waits for an answer in the chat, for example to allow a site. */
+	waitsForApproval?: boolean;
 }
 
 export const CloudBrowserTasksKey: InjectionKey<ComputedRef<CloudBrowserTask[]>> =
@@ -43,13 +47,28 @@ function sessionKeyOf(node: InstanceAiAgentNode): string {
 	return `${sessionId}:${node.cloudBrowserWindowChanges ?? 0}`;
 }
 
+/**
+ * Whether the user has control of the task's browser: the agent's request came with control, or
+ * the live view says that the user took over.
+ */
+export function userHasControl(
+	task: CloudBrowserTask | undefined,
+	view: CloudBrowserLiveView | undefined,
+): boolean {
+	if (task?.userAction?.userHasControl) return true;
+	return view?.status === 'live' && view.userHasTakenOver === true;
+}
+
 function userActionOf(node: InstanceAiAgentNode): CloudBrowserTask['userAction'] {
 	const request = node.toolCalls.find(
 		(toolCall) => toolCall.toolName === REQUEST_USER_ACTION_TOOL && toolCall.isLoading,
 	);
 	const reason = request?.args.reason;
 	if (typeof reason !== 'string') return undefined;
-	return request?.args.isLoginRequest === true ? { reason, isLoginRequest: true } : { reason };
+	// The request gives the user control of the browser at once.
+	return request?.args.isLoginRequest === true
+		? { reason, isLoginRequest: true, userHasControl: true }
+		: { reason, userHasControl: true };
 }
 
 function taskStateOf(node: InstanceAiAgentNode): CloudBrowserTask['state'] | undefined {

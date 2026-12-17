@@ -13,6 +13,7 @@ import {
 import { mockLogger } from '@n8n/backend-test-utils';
 import {
 	GLOBAL_MEMBER_ROLE,
+	type CredentialsRepository,
 	type User,
 	type WorkflowRepository,
 	type TransactionRunner,
@@ -168,6 +169,7 @@ function makeService() {
 				telemetry,
 				mock<InstanceSettings>(),
 				mock<EventService>(),
+				mock<CredentialsRepository>(),
 			),
 			skillVersionTelemetry,
 		),
@@ -2002,7 +2004,7 @@ describe('AgentConfigService', () => {
 
 				expect(modifiedEvent(telemetry, TELEMETRY_EVENT.AGENTS.USER_MODIFIED_AGENT)).toMatchObject({
 					changed_settings: allChangedSettings,
-					event_version: '2',
+					event_version: '3',
 				});
 			},
 		);
@@ -2078,7 +2080,7 @@ describe('AgentConfigService', () => {
 				agent_id: agentId,
 				project_id: projectId,
 				user_id: user.id,
-				event_version: '2',
+				event_version: '3',
 				model: baseConfig.model,
 			});
 			expect(telemetry.track).not.toHaveBeenCalledWith(
@@ -2195,7 +2197,7 @@ describe('AgentConfigService', () => {
 					agent_id: agentId,
 					project_id: projectId,
 					user_id: user.id,
-					event_version: '2',
+					event_version: '3',
 					changed_parts: ['instructions'],
 					changed_settings: [],
 					has_published_version: false,

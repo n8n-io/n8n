@@ -38,7 +38,7 @@ import {
 } from '@/modules/n8n-packages/__tests__/utils/test-builders';
 
 import { canonicalizeManifest, DerivedPackageReader } from '../derived-package';
-import { GitCommitPackageReader } from '../git-commit-package-reader';
+import { commitFileSource } from '../git-commit-package-reader';
 import { instancePromotionExportRequest } from '../instance-package';
 
 async function collectFiles(root: string): Promise<Map<string, Buffer>> {
@@ -180,9 +180,7 @@ describe('DerivedPackageReader parity with Promote export', () => {
 			const files = await collectFiles(targetDir);
 			files.set('manifest.json', Buffer.from(JSON.stringify({ packageFormatVersion: '1' })));
 
-			const derived = await Container.get(DerivedPackageReader).read(
-				new GitCommitPackageReader(files),
-			);
+			const derived = await Container.get(DerivedPackageReader).read(commitFileSource(files));
 			if (!derived) throw new Error('DerivedPackageReader returned null for an exported package');
 
 			// The reader takes the header from the local instance, like the exporter.

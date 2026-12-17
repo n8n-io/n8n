@@ -29,7 +29,7 @@ const successSchema = z.object({
 	version: z.literal(CODE_TASK_CONTRACT_VERSION),
 	status: z.literal('success'),
 	/** What the user code returned. n8n validates and normalizes it. */
-	result: z.unknown(),
+	result: z.unknown().optional(),
 	console: consoleOutputSchema,
 	/** The values that the user code set with `$execution.customData`. */
 	customData: z.record(z.string(), z.string()).optional(),

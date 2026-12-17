@@ -50,6 +50,33 @@ test.describe(
 		annotation: [{ type: 'owner', description: 'Core Execution' }],
 	},
 	() => {
+		test('explains when highlighted data filters exclude engine v2 executions @engine:v2', async ({
+			n8n,
+		}) => {
+			const modules = await n8n.api.getActiveModules();
+			await n8n.api.enableFeature('advancedExecutionFilters');
+			const { workflowId } = await n8n.start.fromImportedWorkflow('manual.json');
+			const { executionId } = await n8n.api.workflows.runManually(
+				workflowId,
+				'When clicking ‘Execute workflow’',
+			);
+			await n8n.api.workflows.waitForExecutionById(executionId);
+			await n8n.canvas.clickExecutionsTab();
+			await expect(n8n.executions.getFirstExecutionItem()).toBeVisible();
+			await n8n.executions.openFilter();
+			await n8n.executions.filterByHighlightedData('caseId', 'example');
+			await n8n.executions.getFilterButton().click();
+			await expect(n8n.executions.getExecutionsEmptyList()).toBeVisible();
+			await expect(n8n.executions.getEngineExclusionNote()).toBeVisible({
+				visible: modules.includes('engine-v2'),
+			});
+			await n8n.executions.openFilter();
+			await n8n.executions.resetFilter();
+			await n8n.executions.getFilterButton().click();
+			await expect(n8n.executions.getFirstExecutionItem()).toBeVisible();
+			await expect(n8n.executions.getEngineExclusionNote()).toBeHidden();
+		});
+
 		test('should test manual workflow @engine:v2', async ({ n8n }) => {
 			const { workflowId } = await n8n.start.fromImportedWorkflow('Manual_wait_set.json');
 

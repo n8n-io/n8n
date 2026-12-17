@@ -1,6 +1,6 @@
 import { readFileSync, readdirSync } from 'fs';
 import { basename, join } from 'path';
-import { z } from 'zod';
+import { z } from 'zod/v3';
 
 import type { BrowserUseState } from '../../../src/types';
 import type { DiscoveryMcpState } from '../../discovery/stub-mcp-registry';
