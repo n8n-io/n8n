@@ -5,6 +5,7 @@ import { Column, Entity, Index, JoinColumn, ManyToOne, type Relation } from '@n8
 import { AgentHistory } from './agent-history.entity';
 import { Agent } from './agent.entity';
 import type { StoredAgentTaskStop } from '../types/agent-task-stop';
+import type { TestChatSimulatorChoice } from '../types/test-chat-simulator';
 
 /**
  * One conversation between a user and an agent. Aggregates per-session
@@ -40,6 +41,13 @@ export class AgentExecutionThread extends WithTimestampsAndStringId {
 		comment: 'True for a session that a model comparison replayed.',
 	})
 	isReplay: boolean;
+
+	/** Saved when a test chat starts. Later turns use it, also when the flag changes. */
+	@JsonColumn({
+		nullable: true,
+		comment: 'Simulator of a test chat and its AI Gym providers, set when the test chat starts',
+	})
+	testChatSimulator: TestChatSimulatorChoice | null;
 
 	@ManyToOne(() => User, { nullable: true, onDelete: 'SET NULL' })
 	@JoinColumn({ name: 'ownerId', foreignKeyConstraintName: 'FK_agent_execution_threads_owner' })

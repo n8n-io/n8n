@@ -157,9 +157,12 @@ describe('install_community_node MCP tool', () => {
 	});
 
 	describe('policy restrictions', () => {
-		test('reports the node types a policy restricts', async () => {
+		test('reports the node types and credential types a policy restricts', async () => {
 			const policyRestrictions = {
 				nodeTypes: [{ type: NODE_TYPE, blockedOn: 'instance' as const, optInAvailable: false }],
+				credentialTypes: [
+					{ type: 'exampleApi', blockedOn: 'projects' as const, optInAvailable: false },
+				],
 			};
 			lifecycleService.describePolicyRestrictions.mockResolvedValue(policyRestrictions);
 
@@ -172,9 +175,15 @@ describe('install_community_node MCP tool', () => {
 		});
 
 		test('reports an empty list when no policy restricts the package', async () => {
-			lifecycleService.describePolicyRestrictions.mockResolvedValue({ nodeTypes: [] });
+			lifecycleService.describePolicyRestrictions.mockResolvedValue({
+				nodeTypes: [],
+				credentialTypes: [],
+			});
 
-			expect(await call()).toHaveProperty('policyRestrictions', { nodeTypes: [] });
+			expect(await call()).toHaveProperty('policyRestrictions', {
+				nodeTypes: [],
+				credentialTypes: [],
+			});
 		});
 
 		test('omits policy restrictions when no policy was evaluated', async () => {
