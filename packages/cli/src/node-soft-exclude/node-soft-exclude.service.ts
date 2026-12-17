@@ -85,6 +85,16 @@ export class NodeSoftExcludeService {
 
 	/** Loads the entries of every source and merges them. Does not rebuild the node registry. */
 	async load() {
+		await this.loadInOrder();
+	}
+
+	/**
+	 * One queue for the startup load and every reload. A reload can arrive while the startup load
+	 * reads, and the older read must not finish last.
+	 */
+	private readonly loadInOrder = latestWins(async () => await this.loadEntries());
+
+	private async loadEntries() {
 		for (const source of this.sources.values()) {
 			try {
 				this.entriesBySource.set(source.id, await source.load());
@@ -119,7 +129,7 @@ export class NodeSoftExcludeService {
 
 	/** Loads the entries and rebuilds the node registry on this instance only. */
 	readonly reload = latestWins(async () => {
-		await this.load();
+		await this.loadInOrder();
 		// Imported lazily: `LoadNodesAndCredentials` depends on this service.
 		const { LoadNodesAndCredentials } = await import('@/load-nodes-and-credentials.js');
 		const loadNodesAndCredentials = Container.get(LoadNodesAndCredentials);

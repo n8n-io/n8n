@@ -8,6 +8,7 @@ import { mock } from 'vitest-mock-extended';
 import { AgentPolicyService } from '@/modules/agents/agent-policy.service';
 
 import type { NodeTypes } from '@/node-types';
+import { withInlineAgentToolNodes } from '@/policy/policed-agent-nodes';
 
 import { SoftExcludePolicyCheck } from '../node-soft-exclude.policy-check';
 import { NodeSoftExcludeService } from '@/node-soft-exclude/node-soft-exclude.service';
@@ -190,6 +191,38 @@ describe('SoftExcludePolicyCheck', () => {
 			const { violations } = await publish([node({ parameters: { operation: 'push' } })]);
 
 			expect(violations).toHaveLength(1);
+		});
+
+		it('allows an unchanged blocked tool of an inline agent', async () => {
+			const messageAnAgent = node({
+				id: 'agent-node',
+				name: 'Message an Agent',
+				type: 'n8n-nodes-base.messageAnAgent',
+				parameters: {
+					agentSource: 'inline',
+					inlineAgent: {
+						config: {
+							tools: [
+								{
+									type: 'node',
+									name: 'Commit',
+									node: {
+										nodeType: 'n8n-nodes-base.gitTool',
+										nodeTypeVersion: 1,
+										nodeParameters: {},
+									},
+								},
+							],
+						},
+					},
+				},
+			});
+			stored([messageAnAgent]);
+
+			// The enforcement adds the inline agent tools to the incoming workflow.
+			const { violations } = await publish([...withInlineAgentToolNodes([messageAnAgent])]);
+
+			expect(violations).toEqual([]);
 		});
 
 		it('reads nothing when the version has no soft-excluded node', async () => {

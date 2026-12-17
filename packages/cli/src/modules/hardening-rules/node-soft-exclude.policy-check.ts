@@ -19,6 +19,7 @@ import isEqual from 'lodash/isEqual';
 import type { INode, INodeTypeDescription } from 'n8n-workflow';
 
 import { NodeTypes } from '@/node-types';
+import { withInlineAgentToolNodes } from '@/policy/policed-agent-nodes';
 import { frozenNodeFields } from '@/workflows/node-frozen-fields';
 
 import { NodeSoftExcludeService } from '@/node-soft-exclude/node-soft-exclude.service';
@@ -78,8 +79,16 @@ export class SoftExcludePolicyCheck implements RegisteredPolicyCheck {
 		return nodes.some((node) => this.nodeSoftExclude.getEntry(node.type, node.typeVersion));
 	}
 
-	/** The nodes of the stored draft and of the live version. Empty for a new workflow or agent. */
-	private async storedNodes({ id, artifactKind }: PolicedWorkflow): Promise<Nodes[]> {
+	/**
+	 * The nodes of the stored draft and of the live version. Empty for a new workflow or agent.
+	 * With the tools of inline agents, as the enforcement adds them to the incoming workflow.
+	 */
+	private async storedNodes(workflow: PolicedWorkflow): Promise<Nodes[]> {
+		const baselines = await this.readStoredNodes(workflow);
+		return baselines.map((nodes) => withInlineAgentToolNodes(nodes));
+	}
+
+	private async readStoredNodes({ id, artifactKind }: PolicedWorkflow): Promise<Nodes[]> {
 		if (!id) return [[]];
 		if (artifactKind === 'agent') return await this.storedAgentNodes(id);
 

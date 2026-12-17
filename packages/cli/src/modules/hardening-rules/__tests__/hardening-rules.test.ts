@@ -1,10 +1,11 @@
 import { LockAcquisitionTimeoutError } from '@n8n/backend-common';
-import type { LockService, Logger } from '@n8n/backend-common';
+import type { LockService, Logger, ModuleRegistry } from '@n8n/backend-common';
 import type { WorkflowEntity, WorkflowHistoryRepository, WorkflowRepository } from '@n8n/db';
-import { Service } from '@n8n/di';
+import { Container, Service } from '@n8n/di';
 import type { INode } from 'n8n-workflow';
 import { mock } from 'vitest-mock-extended';
 
+import { AgentPolicyService } from '@/modules/agents/agent-policy.service';
 import type { NodeSoftExcludeService } from '@/node-soft-exclude/node-soft-exclude.service';
 
 import type { HardeningRuleState } from '../database/entities/hardening-rule-state.entity';
@@ -164,15 +165,29 @@ describe('HardeningRulesSoftExcludeSource', () => {
 describe('HardeningRuleScanner', () => {
 	const workflowRepository = mock<WorkflowRepository>();
 	const workflowHistoryRepository = mock<WorkflowHistoryRepository>();
+	const moduleRegistry = mock<ModuleRegistry>();
+	const agentPolicyService = mock<AgentPolicyService>();
+	Container.set(AgentPolicyService, agentPolicyService);
 	const scanner = new HardeningRuleScanner(
 		mock<Logger>(),
 		workflowRepository,
 		workflowHistoryRepository,
+		moduleRegistry,
 	);
+
+	const gitTool = {
+		type: 'node',
+		name: 'Commit',
+		node: { nodeType: 'n8n-nodes-base.gitTool', nodeTypeVersion: 1, nodeParameters: {} },
+	};
+
+	const agentToolNode = (type: string) =>
+		({ id: 'agent-tool-0', name: 'Commit', type, typeVersion: 1 }) as INode;
 
 	beforeEach(() => {
 		vi.resetAllMocks();
 		workflowHistoryRepository.findNodesByVersionIds.mockResolvedValue([]);
+		agentPolicyService.findStoredNodesPage.mockResolvedValue([]);
 	});
 
 	it('scans once for all rules, with one prefilter that holds every node type', async () => {
@@ -227,6 +242,7 @@ describe('HardeningRuleScanner', () => {
 			logger,
 			workflowRepository,
 			workflowHistoryRepository,
+			moduleRegistry,
 		);
 		workflowRepository.findHardeningScanPage.mockResolvedValue([
 			workflow('1', [node('n8n-nodes-base.git')]),
@@ -236,9 +252,60 @@ describe('HardeningRuleScanner', () => {
 		await loggingScanner.scan([new GitNodeRule()]);
 
 		expect(logger.info).toHaveBeenCalledWith(
-			expect.stringMatching(/^Hardening rules scanned 2 workflows in \d+\.\d{2} seconds$/),
+			expect.stringMatching(
+				/^Hardening rules scanned 2 workflows and 0 agents in \d+\.\d{2} seconds$/,
+			),
 			expect.objectContaining({ ruleIds: ['git-node-risk'] }),
 		);
+	});
+
+	it('finds the node as a tool of an inline agent in a workflow', async () => {
+		workflowRepository.findHardeningScanPage.mockResolvedValue([
+			workflow('1', [
+				{
+					id: 'n1',
+					name: 'Message an Agent',
+					type: 'n8n-nodes-base.messageAnAgent',
+					typeVersion: 2,
+					position: [0, 0],
+					parameters: { agentSource: 'inline', inlineAgent: { config: { tools: [gitTool] } } },
+				},
+			]),
+		]);
+
+		expect((await scanner.scan([new GitNodeRule()])).get('git-node-risk')).toEqual({
+			decision: 'kept',
+		});
+	});
+
+	it('finds the node as a tool of an agent, and pages agents by id', async () => {
+		moduleRegistry.isActive.mockReturnValue(true);
+		workflowRepository.findHardeningScanPage.mockResolvedValue([]);
+		const fullPage = Array.from({ length: 100 }, (_, i) => ({ id: `a${i}`, stored: [[]] }));
+		agentPolicyService.findStoredNodesPage
+			.mockResolvedValueOnce(fullPage)
+			.mockResolvedValueOnce([
+				{ id: 'last', stored: [[], [agentToolNode('n8n-nodes-base.gitTool')]] },
+			]);
+
+		expect((await scanner.scan([new GitNodeRule()])).get('git-node-risk')).toEqual({
+			decision: 'kept',
+		});
+		expect(moduleRegistry.isActive).toHaveBeenCalledWith('agents');
+		expect(agentPolicyService.findStoredNodesPage).toHaveBeenLastCalledWith('a99', 100);
+	});
+
+	it('reads no agents when the agents module is not active', async () => {
+		moduleRegistry.isActive.mockReturnValue(false);
+		workflowRepository.findHardeningScanPage.mockResolvedValue([]);
+		agentPolicyService.findStoredNodesPage.mockResolvedValue([
+			{ id: 'a1', stored: [[agentToolNode('n8n-nodes-base.gitTool')]] },
+		]);
+
+		expect((await scanner.scan([new GitNodeRule()])).get('git-node-risk')).toEqual({
+			decision: 'resolved',
+		});
+		expect(agentPolicyService.findStoredNodesPage).not.toHaveBeenCalled();
 	});
 
 	it('gives no result to a rule that failed to inspect a workflow', async () => {

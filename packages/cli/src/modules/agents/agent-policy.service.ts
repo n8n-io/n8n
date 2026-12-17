@@ -7,6 +7,7 @@ import { toPolicedNodes } from '@/policy/policed-agent-nodes';
 import type { PolicyActor } from '@/policy/policy-enforcement-backend';
 import { PolicyEnforcementService } from '@/policy/policy-enforcement.service';
 
+import type { Agent } from './entities/agent.entity';
 import { AgentRepository } from './repositories/agent.repository';
 
 /** The part of an agent config the policy reads. */
@@ -23,6 +24,14 @@ function policedWorkflowForAgent(
 		nodes: toPolicedNodes(content.tools, content.mcpServers),
 		artifactKind: 'agent',
 	};
+}
+
+/** The policed nodes of the draft and, when there is one, of the published version. */
+function storedNodesOf(agent: Pick<Agent, 'schema' | 'activeVersion'>): Array<readonly INode[]> {
+	const stored = [toPolicedNodes(agent.schema?.tools, agent.schema?.mcpServers)];
+	const published = agent.activeVersion?.schema;
+	if (published) stored.push(toPolicedNodes(published.tools, published.mcpServers));
+	return stored;
 }
 
 /**
@@ -43,12 +52,19 @@ export class AgentPolicyService {
 	 */
 	async findStoredNodes(agentId: string): Promise<Array<readonly INode[]>> {
 		const agent = await this.agentRepository.findById(agentId);
-		if (!agent) return [];
+		return agent ? storedNodesOf(agent) : [];
+	}
 
-		const stored = [toPolicedNodes(agent.schema?.tools, agent.schema?.mcpServers)];
-		const published = agent.activeVersion?.schema;
-		if (published) stored.push(toPolicedNodes(published.tools, published.mcpServers));
-		return stored;
+	/**
+	 * One page of agents, keyset-paged by id, each with the policed nodes of its draft and of its
+	 * published version. For scans that must see every node type that an agent can run.
+	 */
+	async findStoredNodesPage(
+		afterId: string | undefined,
+		limit: number,
+	): Promise<Array<{ id: string; stored: Array<readonly INode[]> }>> {
+		const agents = await this.agentRepository.findHardeningScanPage(afterId, limit);
+		return agents.map((agent) => ({ id: agent.id, stored: storedNodesOf(agent) }));
 	}
 
 	async evaluateSave(

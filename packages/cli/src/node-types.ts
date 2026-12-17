@@ -28,12 +28,12 @@ function allVersions(type: INodeType | IVersionedNodeType): number[] {
  */
 function markBlocked(nodeType: INodeType): INodeType {
 	const { description } = nodeType;
-	// Keeps the prototype: a generated tool inherits most of its description from the base node.
-	const marked = Object.assign(
-		Object.create(Object.getPrototypeOf(description) as object) as INodeTypeDescription,
-		description,
-		{ deprecated: true, hidden: true },
-	);
+	const mark = { value: true, enumerable: true, writable: true, configurable: true };
+	const marked = Object.create(Object.getPrototypeOf(description) as object, {
+		...Object.getOwnPropertyDescriptors(description),
+		deprecated: mark,
+		hidden: mark,
+	}) as INodeTypeDescription;
 	return Object.create(nodeType, { description: { value: marked } }) as INodeType;
 }
 

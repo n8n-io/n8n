@@ -254,5 +254,25 @@ describe('NodeSoftExcludeService', () => {
 				loadNodesAndCredentials.postProcessLoaders.mock.invocationCallOrder[0],
 			);
 		});
+
+		it('keeps the entries of a reload that arrives while the startup load reads', async () => {
+			Container.set(LoadNodesAndCredentials, mock<LoadNodesAndCredentials>());
+			let finishStartupRead: (entries: SoftExcludeEntry[]) => void = () => {};
+			const reads = [
+				async () =>
+					await new Promise<SoftExcludeEntry[]>((resolve) => (finishStartupRead = resolve)),
+				async () => [{ nodeType: 'n8n-nodes-base.git', mode: 'excluded' as const, reason }],
+			];
+			service.registerSource(source(async () => await reads.shift()!()));
+
+			const startup = service.load();
+			const reload = service.reload();
+			// The startup read finishes last, with the entries from before the reload.
+			await new Promise((resolve) => setImmediate(resolve));
+			finishStartupRead([]);
+			await Promise.all([startup, reload]);
+
+			expect(service.isNodeExcluded('n8n-nodes-base.git')).toBe(true);
+		});
 	});
 });

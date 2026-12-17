@@ -1,8 +1,10 @@
-import { Logger } from '@n8n/backend-common';
+import { Logger, ModuleRegistry } from '@n8n/backend-common';
 import { WorkflowHistoryRepository, WorkflowRepository, type WorkflowEntity } from '@n8n/db';
-import { Service } from '@n8n/di';
+import { Container, Service } from '@n8n/di';
 import { isRecord } from '@n8n/utils/is-record';
 import type { INode } from 'n8n-workflow';
+
+import { withInlineAgentToolNodes } from '@/policy/policed-agent-nodes';
 
 import type {
 	IHardeningStartupRule,
@@ -17,11 +19,12 @@ function hasNodeType(node: unknown): node is INode {
 	return isRecord(node) && typeof node.type === 'string';
 }
 
+/** Groups by type, with the node tools of inline agents, which can run a node too. */
 function groupNodesByType(nodes: unknown): Map<string, INode[]> {
 	const grouped = new Map<string, INode[]>();
 	if (!Array.isArray(nodes)) return grouped;
 
-	for (const node of nodes.filter(hasNodeType)) {
+	for (const node of withInlineAgentToolNodes(nodes.filter(hasNodeType))) {
 		const list = grouped.get(node.type);
 		if (list) list.push(node);
 		else grouped.set(node.type, [node]);
@@ -30,7 +33,7 @@ function groupNodesByType(nodes: unknown): Map<string, INode[]> {
 }
 
 /**
- * Runs one scan pass over all workflows for several rules. Rules never read workflows
+ * Runs one scan pass over all workflows and agents for several rules. Rules never read workflows
  * themselves, so a new rule adds work in memory, not another read of the workflow table.
  */
 @Service()
@@ -39,6 +42,7 @@ export class HardeningRuleScanner {
 		private readonly logger: Logger,
 		private readonly workflowRepository: WorkflowRepository,
 		private readonly workflowHistoryRepository: WorkflowHistoryRepository,
+		private readonly moduleRegistry: ModuleRegistry,
 	) {}
 
 	/** One result per rule. A rule that threw is absent, so it runs again on the next startup. */
@@ -52,28 +56,8 @@ export class HardeningRuleScanner {
 			? undefined
 			: [...new Set(rules.flatMap((rule) => rule.prefilterNodeTypes ?? []))];
 
-		let scannedCount = 0;
-		let afterId: string | undefined;
-		let pageIsFull = rules.length > 0;
-
-		while (pageIsFull) {
-			const page = await this.workflowRepository.findHardeningScanPage(
-				afterId,
-				BATCH_SIZE,
-				nodeTypes,
-			);
-			pageIsFull = page.length === BATCH_SIZE;
-			afterId = page.at(-1)?.id;
-			scannedCount += page.length;
-
-			const publishedNodes = await this.loadPublishedNodes(page);
-
-			for (const workflow of page) {
-				this.inspect(scans, workflow.id, workflow.nodes);
-				const published = publishedNodes.get(workflow.id);
-				if (published) this.inspect(scans, workflow.id, published);
-			}
-		}
+		const workflowCount = scans.size > 0 ? await this.scanWorkflows(scans, nodeTypes) : 0;
+		const agentCount = scans.size > 0 ? await this.scanAgents(scans) : 0;
 
 		const results = new Map<string, HardeningRuleScanResult>();
 		// A rule that failed to inspect a workflow is no longer in `scans`.
@@ -86,13 +70,75 @@ export class HardeningRuleScanner {
 		}
 
 		const seconds = ((performance.now() - startedAt) / 1000).toFixed(2);
-		this.logger.info(`Hardening rules scanned ${scannedCount} workflows in ${seconds} seconds`, {
-			ruleIds: rules.map((rule) => rule.getMetadata().id),
-			// With a prefilter, only workflows that mention one of these node types are read.
-			prefilterNodeTypes: nodeTypes ?? 'none',
-		});
+		this.logger.info(
+			`Hardening rules scanned ${workflowCount} workflows and ${agentCount} agents in ${seconds} seconds`,
+			{
+				ruleIds: rules.map((rule) => rule.getMetadata().id),
+				// With a prefilter, only workflows that mention one of these node types are read.
+				prefilterNodeTypes: nodeTypes ?? 'none',
+			},
+		);
 
 		return results;
+	}
+
+	/**
+	 * Each workflow draft, and its published version when it differs. With `nodeTypes`, only the
+	 * workflows that mention one of them are read.
+	 */
+	private async scanWorkflows(
+		scans: Map<string, HardeningRuleScan>,
+		nodeTypes: string[] | undefined,
+	): Promise<number> {
+		let count = 0;
+		let afterId: string | undefined;
+		let pageIsFull = true;
+		while (pageIsFull) {
+			const page = await this.workflowRepository.findHardeningScanPage(
+				afterId,
+				BATCH_SIZE,
+				nodeTypes,
+			);
+			pageIsFull = page.length === BATCH_SIZE;
+			afterId = page.at(-1)?.id;
+			count += page.length;
+
+			const publishedNodes = await this.loadPublishedNodes(page);
+
+			for (const workflow of page) {
+				this.inspect(scans, workflow.id, workflow.nodes);
+				const published = publishedNodes.get(workflow.id);
+				if (published) this.inspect(scans, workflow.id, published);
+			}
+		}
+		return count;
+	}
+
+	/**
+	 * Agents keep their node tools outside the workflow table, in the draft and the published
+	 * version. Without the agents module, no agent runs a tool, and its entity is not loaded.
+	 */
+	private async scanAgents(scans: Map<string, HardeningRuleScan>): Promise<number> {
+		if (!this.moduleRegistry.isActive('agents')) return 0;
+
+		// Imported lazily: only an instance with the agents module reads agents.
+		const { AgentPolicyService } = await import('@/modules/agents/agent-policy.service.js');
+		const agentPolicy = Container.get(AgentPolicyService);
+
+		let count = 0;
+		let afterId: string | undefined;
+		let pageIsFull = true;
+		while (pageIsFull) {
+			const page = await agentPolicy.findStoredNodesPage(afterId, BATCH_SIZE);
+			pageIsFull = page.length === BATCH_SIZE;
+			afterId = page.at(-1)?.id;
+			count += page.length;
+
+			for (const { id, stored } of page) {
+				for (const nodes of stored) this.inspect(scans, id, nodes);
+			}
+		}
+		return count;
 	}
 
 	private inspect(scans: Map<string, HardeningRuleScan>, workflowId: string, nodes: unknown) {

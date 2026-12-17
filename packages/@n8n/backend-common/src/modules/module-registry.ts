@@ -68,7 +68,6 @@ export class ModuleRegistry {
 		// EOF Experiment cleanup
 		'provisioning',
 		'breaking-changes',
-		'hardening-rules',
 		'source-control',
 		'dynamic-credentials',
 		// chat-hub is deprecated and off by default. Opt in with N8N_ENABLED_MODULES=chat-hub.
@@ -101,6 +100,9 @@ export class ModuleRegistry {
 		// init, and the agents module reads `isActive('knowledge')` in `settings()`.
 		'knowledge',
 		'agents',
+		// hardening-rules follows agents: its startup scan reads agents when `isActive('agents')`,
+		// and a module counts as active only after its own init.
+		'hardening-rules',
 		'agent-evals',
 		'scim',
 		'type-availability-policies',

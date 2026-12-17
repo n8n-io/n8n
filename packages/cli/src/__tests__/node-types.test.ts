@@ -529,6 +529,10 @@ describe('NodeTypes', () => {
 
 			expect(tool.description.deprecated).toBe(true);
 			expect(tool.description.name).toBe('n8n-nodes-base.sharedDescriptionTool');
+			// The tool parameters, not the base node parameters, which have none.
+			expect(Array.from(tool.description.properties, ({ name }) => name)).toEqual([
+				'toolDescription',
+			]);
 		});
 	});
 

@@ -181,7 +181,6 @@ describe('eligibleModules', () => {
 			// EOF Experiment cleanup
 			'provisioning',
 			'breaking-changes',
-			'hardening-rules',
 			'source-control',
 			'dynamic-credentials',
 			'sso-oidc',
@@ -209,6 +208,7 @@ describe('eligibleModules', () => {
 			'instance-ai',
 			'knowledge',
 			'agents',
+			'hardening-rules',
 			'agent-evals',
 			'scim',
 			'type-availability-policies',
@@ -235,7 +235,6 @@ describe('eligibleModules', () => {
 			// EOF Experiment cleanup
 			'provisioning',
 			'breaking-changes',
-			'hardening-rules',
 			'source-control',
 			'dynamic-credentials',
 			'sso-oidc',
@@ -263,6 +262,7 @@ describe('eligibleModules', () => {
 			'instance-ai',
 			'knowledge',
 			'agents',
+			'hardening-rules',
 			'agent-evals',
 			'scim',
 			'type-availability-policies',
