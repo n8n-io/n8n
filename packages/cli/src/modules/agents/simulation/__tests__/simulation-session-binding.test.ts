@@ -14,6 +14,7 @@ import type { AgentRepository } from '../../repositories/agent.repository';
 import type { SafeTestingFlagGate } from '../safe-testing-flag-gate';
 import { SimulationBackendRegistry } from '../simulation-backend-registry';
 import type { SimulationSession } from '../simulation-session';
+import type { TestChatSimulatorFlag } from '../test-chat-simulator-flag';
 import {
 	HELD_ACTIONS_MAX_SESSION_LIFETIME_MS,
 	SimulationSessionService,
@@ -110,11 +111,14 @@ function setup({ dependsOnConnections = true }: { dependsOnConnections?: boolean
 	);
 	const threads = new Map<string, { testChat: boolean }>();
 	const threadRepository = mock<AgentExecutionThreadRepository>();
-	threadRepository.findTestChatState.mockImplementation(async (id) => threads.get(id));
-	threadRepository.markTestChat.mockImplementation(async (id) => {
+	threadRepository.findTestChatState.mockImplementation(async (id) => {
+		const thread = threads.get(id);
+		return thread ? { testChat: thread.testChat, simulator: null } : undefined;
+	});
+	threadRepository.markTestChat.mockImplementation(async (id, simulator) => {
 		const thread = threads.get(id);
 		if (thread) thread.testChat = true;
-		return thread !== undefined;
+		return thread ? simulator : undefined;
 	});
 	const executionRepository = mock<AgentExecutionRepository>();
 	executionRepository.hasFinishedByThread.mockResolvedValue(false);
@@ -148,6 +152,9 @@ function setup({ dependsOnConnections = true }: { dependsOnConnections?: boolean
 		workflowRepository,
 		chatIntegrations,
 		credentialsFinder,
+		mock<TestChatSimulatorFlag>({
+			pick: vi.fn().mockResolvedValue({ simulator: 'llm-mock' }),
+		}),
 	);
 
 	const owner = mock<User>({ id: 'user-1' });

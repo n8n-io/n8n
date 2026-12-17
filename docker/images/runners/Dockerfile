@@ -122,9 +122,7 @@ FROM ${RUNTIME_IMAGE:-scratch} AS debian
 ARG PYTHON_VERSION
 COPY --from=debian-node /usr/local/bin/node /usr/bin/node
 COPY --from=npm-runtime /usr/local/lib/node_modules/npm /usr/local/lib/node_modules/npm
-# Remove the old npm paths until the runtime pin no longer includes npm.
-RUN rm -f /usr/bin/npm /usr/bin/npx && rm -rf /usr/lib/nodejs/npm && \
-    mkdir -p /usr/local/bin && \
+RUN mkdir -p /usr/local/bin && \
     ln -sf /usr/bin/node /usr/local/bin/node && \
     ln -sf ../lib/node_modules/npm/bin/npm-cli.js /usr/local/bin/npm && \
     ln -sf ../lib/node_modules/npm/bin/npx-cli.js /usr/local/bin/npx
