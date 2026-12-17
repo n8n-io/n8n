@@ -260,17 +260,34 @@ describe('ChatIntegrationService — bridge leases', () => {
 		expect(acquire).toHaveBeenCalledWith('agent-1', 'project-1', connection);
 	});
 
-	it.each([
-		['no credential is known', undefined, connection],
-		['the connection is not published', 'cred-1', undefined],
-	])('has no reply bridge on a worker when %s', async (_case, credentialId, published) => {
+	it('replies over the published connection of the platform on a worker when no credential is known', async () => {
+		// An old suspended run stored no credential. A main then uses any connection
+		// of the platform, so a worker does the same.
 		const messageQueueRepository = mock<AgentMessageQueueRepository>();
-		messageQueueRepository.findPublishedConnection.mockResolvedValue(published);
+		messageQueueRepository.findPublishedConnection.mockResolvedValue(connection);
+		const { service } = buildServiceWith({ isWorker: true, messageQueueRepository });
+		const acquire = vi.spyOn(service, 'acquireSendOnlyBridge').mockResolvedValue(lease);
+
+		await expect(
+			service.leaseReplyBridge('agent-1', 'project-1', 'slack', undefined),
+		).resolves.toBe(lease);
+		expect(messageQueueRepository.findPublishedConnection).toHaveBeenCalledWith(
+			'agent-1',
+			'project-1',
+			'slack',
+			undefined,
+		);
+		expect(acquire).toHaveBeenCalledWith('agent-1', 'project-1', connection);
+	});
+
+	it('has no reply bridge on a worker when the connection is not published', async () => {
+		const messageQueueRepository = mock<AgentMessageQueueRepository>();
+		messageQueueRepository.findPublishedConnection.mockResolvedValue(undefined);
 		const { service } = buildServiceWith({ isWorker: true, messageQueueRepository });
 		const acquire = vi.spyOn(service, 'acquireSendOnlyBridge');
 
 		await expect(
-			service.leaseReplyBridge('agent-1', 'project-1', 'slack', credentialId),
+			service.leaseReplyBridge('agent-1', 'project-1', 'slack', 'cred-1'),
 		).resolves.toBeUndefined();
 		expect(acquire).not.toHaveBeenCalled();
 	});
@@ -978,6 +995,35 @@ describe('ChatIntegrationService — outbound Preview connections', () => {
 		} finally {
 			vi.useRealTimers();
 		}
+	});
+
+	it('keeps a newer send-only connection when an older one finishes closing', async () => {
+		const { service } = buildServiceWith();
+		const key = 'agent-1:slack:cred-1';
+		const internal = service as unknown as {
+			outboundConnections: Map<string, unknown>;
+			disposeOutboundConnection: (key: string) => Promise<void>;
+		};
+		let endLease!: () => void;
+		const lease = new Promise<void>((resolve) => {
+			endLease = resolve;
+		});
+		const older = {
+			chat: { shutdown: vi.fn().mockResolvedValue(undefined) },
+			queueConsumers: new Set([lease]),
+		};
+		internal.outboundConnections.set(key, older);
+
+		// The older connection waits for the lease of a running turn.
+		const closing = internal.disposeOutboundConnection(key);
+		// Meanwhile a new turn stores a new connection under the same key.
+		const newer = { chat: { shutdown: vi.fn() } };
+		internal.outboundConnections.set(key, newer);
+		endLease();
+		await closing;
+
+		expect(older.chat.shutdown).toHaveBeenCalledOnce();
+		expect(internal.outboundConnections.get(key)).toBe(newer);
 	});
 
 	it('does not build a send-only bridge during shutdown', async () => {

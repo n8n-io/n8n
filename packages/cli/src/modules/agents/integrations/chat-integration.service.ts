@@ -728,7 +728,8 @@ export class ChatIntegrationService {
 			const bridge = this.getBridge(agentId, integrationType, credentialId);
 			return bridge ? { bridge, release: () => {} } : undefined;
 		}
-		if (!credentialId) return undefined;
+		// Without a credential (an old run that stored none), use the published
+		// connection of the platform, as `getBridge` does on a main.
 		const connection = await this.messageQueueRepository.findPublishedConnection(
 			agentId,
 			projectId,
@@ -1210,7 +1211,9 @@ export class ChatIntegrationService {
 			);
 		}
 
-		this.outboundConnections.delete(key);
+		// While this connection waited for its leases, a new turn may have stored a
+		// new connection under the same key. That one stays.
+		if (this.outboundConnections.get(key) === conn) this.outboundConnections.delete(key);
 
 		// Outbound connections never pass through `disconnectOne`, so release
 		// per-connection platform state (e.g. Discord pending/Gateway token)

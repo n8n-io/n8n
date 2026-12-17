@@ -282,7 +282,7 @@ export class AgentMessageQueueRepository extends BaseRepository<AgentMessageQueu
 		agentId: string,
 		projectId: string,
 		source: string,
-		credentialId: string,
+		credentialId: string | undefined,
 		ctx: OperationContext = {},
 	) {
 		const agent = await this.managerFor(ctx).findOne(Agent, {
@@ -290,10 +290,11 @@ export class AgentMessageQueueRepository extends BaseRepository<AgentMessageQueu
 			where: { id: agentId, projectId },
 		});
 		if (!agent?.activeVersionId) return undefined;
+		// Without a credential, the first published connection of the platform.
 		return agent.integrations?.find(
 			(connection) =>
 				connection.type === source &&
-				connection.credentialId === credentialId &&
+				(credentialId === undefined || connection.credentialId === credentialId) &&
 				!isDraftIntegration(connection),
 		);
 	}
