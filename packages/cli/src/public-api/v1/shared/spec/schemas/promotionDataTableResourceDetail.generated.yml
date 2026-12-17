@@ -1,0 +1,140 @@
+type: object
+properties:
+  key:
+    type: string
+  type:
+    type: string
+    enum:
+      - dataTable
+  before:
+    type: object
+    nullable: true
+    properties:
+      id:
+        type: string
+        minLength: 1
+        maxLength: 36
+        pattern: ^[a-zA-Z0-9]+$
+      name:
+        type: string
+        minLength: 1
+        maxLength: 128
+      columns:
+        type: array
+        items:
+          type: object
+          properties:
+            id:
+              type: string
+              minLength: 1
+              maxLength: 36
+              pattern: ^[a-zA-Z0-9]+$
+            name:
+              type: string
+              minLength: 1
+              maxLength: 63
+              pattern: ^[a-zA-Z][a-zA-Z0-9_]*$
+            type:
+              type: string
+              enum:
+                - string
+                - number
+                - boolean
+                - date
+            index:
+              type: integer
+          required:
+            - name
+            - type
+            - index
+          additionalProperties: false
+    required:
+      - id
+      - name
+      - columns
+    additionalProperties: false
+  after:
+    type: object
+    nullable: true
+    properties:
+      id:
+        type: string
+        minLength: 1
+        maxLength: 36
+        pattern: ^[a-zA-Z0-9]+$
+      name:
+        type: string
+        minLength: 1
+        maxLength: 128
+      columns:
+        type: array
+        items:
+          type: object
+          properties:
+            id:
+              type: string
+              minLength: 1
+              maxLength: 36
+              pattern: ^[a-zA-Z0-9]+$
+            name:
+              type: string
+              minLength: 1
+              maxLength: 63
+              pattern: ^[a-zA-Z][a-zA-Z0-9_]*$
+            type:
+              type: string
+              enum:
+                - string
+                - number
+                - boolean
+                - date
+            index:
+              type: integer
+          required:
+            - name
+            - type
+            - index
+          additionalProperties: false
+    required:
+      - id
+      - name
+      - columns
+    additionalProperties: false
+  revision:
+    type: object
+    properties:
+      before:
+        type: string
+        nullable: true
+      after:
+        type: string
+        nullable: true
+    required:
+      - before
+      - after
+  dataTableChanges:
+    type: array
+    items:
+      oneOf:
+        - $ref: promotionDataTableAddColumnChange.generated.yml
+        - $ref: promotionDataTableRemoveColumnChange.generated.yml
+        - $ref: promotionDataTableChangeColumnTypeChange.generated.yml
+        - $ref: promotionDataTableRenameColumnChange.generated.yml
+        - $ref: promotionDataTableReorderColumnsChange.generated.yml
+        - $ref: promotionDataTableRenameTableChange.generated.yml
+      discriminator:
+        propertyName: kind
+        mapping:
+          add-column: promotionDataTableAddColumnChange.generated.yml
+          remove-column: promotionDataTableRemoveColumnChange.generated.yml
+          change-column-type: promotionDataTableChangeColumnTypeChange.generated.yml
+          rename-column: promotionDataTableRenameColumnChange.generated.yml
+          reorder-columns: promotionDataTableReorderColumnsChange.generated.yml
+          rename-table: promotionDataTableRenameTableChange.generated.yml
+      type: object
+required:
+  - key
+  - type
+  - before
+  - after
+  - revision

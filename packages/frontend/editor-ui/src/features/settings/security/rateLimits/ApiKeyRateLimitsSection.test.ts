@@ -8,7 +8,7 @@ import { createRouter, createWebHistory } from 'vue-router';
 
 import { createComponentRenderer } from '@/__tests__/render';
 import { mockedStore } from '@/__tests__/utils';
-import { VIEWS } from '@/app/constants';
+import { VIEWS } from '@n8n/frontend-constants/views';
 
 import ApiKeyRateLimitsSection from './ApiKeyRateLimitsSection.vue';
 import { RATE_LIMIT_ROW_KEYS } from './rateLimits';

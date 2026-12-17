@@ -12,6 +12,7 @@ import type {
 } from 'ai';
 
 import { getProviderQuirks, PROVIDER_QUIRKS } from './provider-quirks';
+import { markRuntimeMessage } from '../../sdk/message';
 import type { FinishReason } from '../../types';
 import type {
 	AgentMessage,
@@ -26,6 +27,7 @@ import type {
 	MessageContent,
 } from '../../types/sdk/message';
 import { isFileRefPart, toolOutputFileParts } from '../../types/sdk/message';
+import type { ReasoningReplayScope } from '../../types/sdk/provider';
 import type { JSONObject, JSONValue } from '../../types/utils/json';
 
 // Used across all message roles; AssistantContent omits user images and tool approval responses.
@@ -127,8 +129,11 @@ function hasReplayableReasoningProviderOptions(
 
 function isReasoningMergedByProvider(part: AiContentPart): boolean {
 	if (part.type !== 'reasoning') return false;
-	return Object.keys(part.providerOptions ?? {}).some(
-		(namespace) => getProviderQuirks(namespace).mergesAdjacentAssistantMessages === true,
+	const namespaces = Object.keys(part.providerOptions ?? {});
+	return Object.entries(PROVIDER_QUIRKS).some(
+		([provider, quirks]) =>
+			quirks.mergesAdjacentAssistantMessages === true &&
+			namespaces.includes(quirks.providerOptionsNamespace ?? provider),
 	);
 }
 
@@ -582,6 +587,15 @@ function toAssistantAiMessages(
 	return [assistantMsg, ...resultMessages];
 }
 
+/** True when `filterLlmMessages` built this user message from a runtime custom message. */
+function isConvertedRuntimeMessage(msg: Message): boolean {
+	if (!('data' in msg)) return false;
+	const data = msg.data;
+	if (typeof data !== 'object' || data === null || !('type' in data)) return false;
+	const type = data.type;
+	return typeof type === 'string' && type.startsWith('n8n:');
+}
+
 /**
  * Convert a single n8n Message to one or more AI SDK ModelMessages.
  *
@@ -614,6 +628,9 @@ function toAiMessageList(
 				.flatMap((block) => toUserAiContent(block))
 				.filter((p): p is TextPart | FilePart => p?.type === 'text' || p?.type === 'file');
 			const base: ModelMessage = { role: 'user', content: parts };
+			// Custom runtime messages are converted to user role before this step.
+			// Keep that origin so a guardrail does not read the reminder as user text.
+			if (isConvertedRuntimeMessage(msg)) markRuntimeMessage(base);
 			return [msg.providerOptions ? { ...base, providerOptions: msg.providerOptions } : base];
 		}
 
@@ -635,14 +652,24 @@ function toAiMessageList(
  * `providerId` is the provider the request targets; it enables replay quirks
  * that cannot be derived from the blocks themselves (see
  * `PROVIDER_QUIRKS[provider].replayReasoningText` and `keepsToolCallIds`).
+ * For providers that replay reasoning text, `replayReasoning` widens the replay
+ * from the current tool chain to the whole conversation.
  */
-export function toAiMessages(messages: Message[], providerId?: string): ModelMessage[] {
+export function toAiMessages(
+	messages: Message[],
+	providerId?: string,
+	replayReasoning: ReasoningReplayScope = 'tool-chain',
+): ModelMessage[] {
 	const replayReasoningText =
 		providerId !== undefined && (getProviderQuirks(providerId).replayReasoningText ?? false);
 	const keepToolCallIds =
 		providerId !== undefined && (getProviderQuirks(providerId).keepsToolCallIds ?? false);
-	// Text replay covers only the current tool chain: the messages after the last user message.
-	const lastUserIndex = messages.map((message) => message.role).lastIndexOf('user');
+	// Text replay covers only the current tool chain (the messages after the last
+	// user message) unless the caller asked for the whole conversation.
+	const lastUserIndex =
+		replayReasoning === 'conversation'
+			? -1
+			: messages.map((message) => message.role).lastIndexOf('user');
 	const modelMessages = messages.flatMap((message, index) =>
 		toAiMessageList(message, index, replayReasoningText && index > lastUserIndex, keepToolCallIds),
 	);

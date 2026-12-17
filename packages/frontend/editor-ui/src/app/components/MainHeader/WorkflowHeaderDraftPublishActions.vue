@@ -3,7 +3,6 @@ import type { IWorkflowDb } from '@/Interface';
 import type { PermissionsRecord } from '@n8n/permissions';
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue';
 import {
-	VIEWS,
 	WORKFLOW_PUBLISH_MODAL_KEY,
 	WORKFLOW_HISTORY_NAME_VERSION_MODAL_KEY,
 	WORKFLOW_HISTORY_VERSION_UNPUBLISH,
@@ -11,6 +10,7 @@ import {
 	AutoSaveState,
 	EnterpriseEditionFeature,
 } from '@/app/constants';
+import { VIEWS } from '@n8n/frontend-constants/views';
 import {
 	type ActionDropdownItem,
 	N8nActionDropdown,
@@ -19,7 +19,10 @@ import {
 	N8nSpinner,
 	N8nTooltip,
 } from '@n8n/design-system';
-import { type BaseTextKey, useI18n } from '@n8n/i18n';
+import { type BaseTextKey } from '@n8n/i18n';
+// Experiment cleanup (169_clarify_publishing): restore `useI18n` from '@n8n/i18n' and `const i18n = useI18n();`
+import { useClarifyPublishingI18n } from '@/experiments/clarifyPublishing/composables/useClarifyPublishingI18n';
+// EOF Experiment cleanup
 import { useUIStore } from '@/app/stores/ui.store';
 import { useSettingsStore } from '@n8n/stores/settings.store';
 import { getActivatableTriggerNodes } from '@/app/utils/nodeTypesUtils';
@@ -33,6 +36,7 @@ import {
 import { nodeViewEventBus } from '@/app/event-bus';
 import CollaborationPane from '@/features/collaboration/collaboration/components/CollaborationPane.vue';
 import TimeAgo from '../TimeAgo.vue';
+import LowBalanceHeaderNotice from '@/experiments/gatewayCreditsTopUpNudges/components/LowBalanceHeaderNotice.vue';
 import { useCollaborationStore } from '@/features/collaboration/collaboration/collaboration.store';
 import { ProjectTypes } from '@/features/collaboration/projects/projects.types';
 import { useProjectsStore } from '@/features/collaboration/projects/projects.store';
@@ -42,6 +46,9 @@ import {
 	describeRestrictedNodeTypes,
 	collectRestrictedNodeTypes,
 } from '@n8n/frontend-module-type-availability-policies';
+import { describeEngineV2Block } from '@n8n/frontend-module-engine-v2';
+import { useWorkflowEngineV2Compatibility } from '@/app/composables/useWorkflowEngineV2Compatibility';
+import { useOpenEngineV2Findings } from '@/app/composables/useOpenEngineV2Findings';
 import { useNodeTypesStore } from '@/app/stores/nodeTypes.store';
 import { createEventBus } from '@n8n/utils/event-bus';
 import type { WorkflowVersionFormModalEventBusEvents } from '@/features/workflows/workflowHistory/components/WorkflowVersionFormModal.vue';
@@ -68,6 +75,11 @@ import {
 	REVIEW_INBOX_QUERY_PARAM,
 	WORKFLOW_REVIEW_REQUESTS_VIEW,
 } from '@/features/workflow-reviews/constants';
+// Experiment cleanup (169_clarify_publishing)
+import ClarifyPublishingHeaderMessage from '@/experiments/clarifyPublishing/components/ClarifyPublishingHeaderMessage.vue';
+import { useClarifyPublishingHeader } from '@/experiments/clarifyPublishing/composables/useClarifyPublishingHeader';
+import { useClarifyPublishingStore } from '@/experiments/clarifyPublishing/stores/clarifyPublishing.store';
+// EOF Experiment cleanup
 
 const props = defineProps<{
 	id: IWorkflowDb['id'];
@@ -97,29 +109,72 @@ const projectStore = useProjectsStore();
 const workflowHistoryStore = useWorkflowHistoryStore();
 const settingsStore = useSettingsStore();
 const nodeTypesStore = useNodeTypesStore();
-const i18n = useI18n();
+// Experiment cleanup (169_clarify_publishing)
+const i18n = useClarifyPublishingI18n();
+// EOF Experiment cleanup
 const router = useRouter();
 const toast = useToast();
 
 const saveStore = useWorkflowSaveStore();
 const { saveCurrentWorkflow, cancelAutoSave } = useWorkflowSaving({ router });
 const workflowActivate = useWorkflowActivate();
-const { isWorkflowReviewsEnabled } = useWorkflowReviewsFeature();
+const { isWorkflowReviewsEnabled, reviewRequiredBy } = useWorkflowReviewsFeature();
 const reviewRequiredStore = useReviewRequiredStore();
 const reviewStatusStore = useWorkflowReviewStatusStore();
+// Experiment cleanup (169_clarify_publishing)
+const clarifyPublishingStore = useClarifyPublishingStore();
+// EOF Experiment cleanup
 const { publishChoiceDismissed, submittedDialogDismissed } = useWorkflowReviewDialogPreferences();
 
-const effectiveReviewRequired = computed(
-	() => reviewStatusStore.hasOpenReview(props.id) || reviewRequiredStore.isReviewRequired(props.id),
+const homeProject = computed(() => workflowDocumentStore.value.homeProject);
+const isPersonalWorkflow = computed(() => homeProject.value?.type === ProjectTypes.Personal);
+const hasOpenReview = computed(() => reviewStatusStore.hasOpenReview(props.id));
+
+/** A legacy open review on a personal workflow keeps its controls until it closes. */
+const reviewsApply = computed(
+	() => isWorkflowReviewsEnabled.value && (!isPersonalWorkflow.value || hasOpenReview.value),
+);
+
+const approvalRequiredBy = computed(() =>
+	reviewRequiredBy({ id: props.id, homeProject: homeProject.value }),
+);
+const isApprovalRequired = computed(() => approvalRequiredBy.value !== null);
+
+/** Whether the editor holds anything beyond the live version. */
+const hasUnpublishedChanges = computed(
+	() =>
+		workflowDocumentStore.value.versionId !== activeVersion.value?.versionId ||
+		uiStore.hasUnsavedWorkflowChanges,
+);
+
+/** Re-applying the live version needs no review, e.g. to retry a failed publication. */
+const savedVersionIsLive = computed(() => !!activeVersion.value && !hasUnpublishedChanges.value);
+
+/** An approved version needs no new review, e.g. when the publish after the approval failed. */
+const savedVersionIsApproved = computed(() => {
+	const review = reviewStatusStore.latestReviewRequest(props.id);
+	return (
+		review?.decision === 'approved' &&
+		review.workflowVersionId === workflowDocumentStore.value.versionId &&
+		!uiStore.hasUnsavedWorkflowChanges
+	);
+});
+
+const mustSubmitForReview = computed(
+	() => isApprovalRequired.value && !savedVersionIsLive.value && !savedVersionIsApproved.value,
+);
+
+const effectiveReviewRequired = computed(() =>
+	isApprovalRequired.value
+		? hasOpenReview.value || mustSubmitForReview.value
+		: hasOpenReview.value || reviewRequiredStore.isReviewRequired(props.id),
 );
 
 const isNamedVersionsEnabled = computed(
 	() => settingsStore.isEnterpriseFeatureEnabled[EnterpriseEditionFeature.NamedVersions],
 );
 
-const showWorkflowReviewControls = computed(
-	() => isWorkflowReviewsEnabled.value && !props.isNewWorkflow,
-);
+const showWorkflowReviewControls = computed(() => reviewsApply.value && !props.isNewWorkflow);
 
 const latestReviewRequest = computed(() => reviewStatusStore.latestReviewRequest(props.id));
 
@@ -140,6 +195,7 @@ const isReviewUpdateBlocked = computed(
 );
 
 const autoSaveForPublish = ref(false);
+const isCheckingReviewStatus = ref(false);
 const isSaving = ref(false);
 const showPublishChoiceDialog = ref(false);
 const showSubmitForReviewDialog = ref(false);
@@ -194,21 +250,50 @@ const restrictedNodeTypes = computed(() =>
 
 const hasRestrictedNodeTypes = computed(() => restrictedNodeTypes.value.length > 0);
 
+const { blockingReasons: engineV2BlockingReasons } =
+	useWorkflowEngineV2Compatibility(workflowDocumentStore);
+const hasEngineV2BlockingReasons = computed(() => engineV2BlockingReasons.value.length > 0);
+
 const isWorkflowPublishable = computed(
-	() => containsTrigger.value && !hasNodeIssues.value && !hasRestrictedNodeTypes.value,
+	() =>
+		containsTrigger.value &&
+		!hasNodeIssues.value &&
+		!hasRestrictedNodeTypes.value &&
+		!hasEngineV2BlockingReasons.value,
 );
 
-/** Why publishing is blocked, or '' when it is not. Also the Publish tooltip. */
-const publishBlockedReason = computed(() => {
-	if (isWorkflowPublishable.value) return '';
-	if (!containsTrigger.value) return i18n.baseText('workflows.publishModal.noTriggerMessage');
-	if (hasRestrictedNodeTypes.value) return describeRestrictedNodeTypes(restrictedNodeTypes.value);
+/** Why publishing is blocked, and if engine v2 is the reason. */
+const publishBlock = computed((): { reason: string; byEngineV2: boolean } => {
+	if (isWorkflowPublishable.value) return { reason: '', byEngineV2: false };
+	if (!containsTrigger.value) {
+		return { reason: i18n.baseText('workflows.publishModal.noTriggerMessage'), byEngineV2: false };
+	}
+	if (hasRestrictedNodeTypes.value) {
+		return { reason: describeRestrictedNodeTypes(restrictedNodeTypes.value), byEngineV2: false };
+	}
+	if (hasEngineV2BlockingReasons.value)
+		return { reason: describeEngineV2Block(), byEngineV2: true };
 
-	return i18n.baseText('workflowActivator.showMessage.activeChangedNodesIssuesExistTrue.title', {
-		interpolate: { count: nodesWithValidationIssues.value.length },
-		adjustToNumber: nodesWithValidationIssues.value.length,
-	});
+	return {
+		reason: i18n.baseText('workflowActivator.showMessage.activeChangedNodesIssuesExistTrue.title', {
+			interpolate: { count: nodesWithValidationIssues.value.length },
+			adjustToNumber: nodesWithValidationIssues.value.length,
+		}),
+		byEngineV2: false,
+	};
 });
+
+/** Why publishing is blocked, or '' when it is not. Also the Publish tooltip. */
+const publishBlockedReason = computed(() => publishBlock.value.reason);
+
+const openEngineV2Findings = useOpenEngineV2Findings();
+
+/** The Publish tooltip links to the findings when engine v2 is why Publish is off. */
+const showEngineV2FindingsLink = computed(
+	() =>
+		publishBlock.value.byEngineV2 &&
+		publishButtonConfig.value.tooltip === publishBlockedReason.value,
+);
 
 type WorkflowPublishState =
 	| 'not-published-not-eligible' // No trigger nodes or has errors
@@ -234,9 +319,6 @@ const workflowPublishState = computed((): WorkflowPublishState => {
 	}
 
 	const hasBeenPublished = !!activeVersion.value;
-	const hasChanges =
-		workflowDocumentStore.value.versionId !== activeVersion.value?.versionId ||
-		uiStore.hasUnsavedWorkflowChanges;
 
 	// Not published states
 	if (!hasBeenPublished) {
@@ -248,11 +330,11 @@ const workflowPublishState = computed((): WorkflowPublishState => {
 		return 'published-invalid-trigger';
 	}
 
-	if (hasNodeIssues.value || hasRestrictedNodeTypes.value) {
+	if (hasNodeIssues.value || hasRestrictedNodeTypes.value || hasEngineV2BlockingReasons.value) {
 		return 'published-node-issues';
 	}
 
-	return hasChanges ? 'published-with-changes' : 'published-no-changes';
+	return hasUnpublishedChanges.value ? 'published-with-changes' : 'published-no-changes';
 });
 
 const collaborationReadOnly = computed(() => collaborationStore.shouldBeReadOnly);
@@ -399,13 +481,28 @@ const onPublishButtonClick = async () => {
 		return;
 	}
 
-	if (!(await ensureWorkflowSaved())) return;
+	if (hasEngineV2BlockingReasons.value) {
+		toast.showMessage({ title: describeEngineV2Block(), type: 'warning' });
+		return;
+	}
 
-	if (isWorkflowReviewsEnabled.value) {
-		// TODO(LIGO-604): backend publish enforcement. Until then this gate is
-		// best-effort: a not-yet-fetched status (e.g. Publish clicked before the
-		// on-mount fetch resolves) reads as "no open review" — accepted, since
-		// only backend enforcement can close that hole.
+	if (isCheckingReviewStatus.value) return;
+	isCheckingReviewStatus.value = true;
+	let workflowId = props.id;
+	try {
+		if (!(await ensureWorkflowSaved())) return;
+		// Saving a new workflow changes the ID, so capture it after the save.
+		workflowId = props.id;
+		await refetchReviewStatus();
+	} finally {
+		isCheckingReviewStatus.value = false;
+	}
+	// The user may have opened another workflow while the requests ran.
+	if (props.id !== workflowId) return;
+
+	if (reviewsApply.value) {
+		// Best effort: a status that is not fetched yet reads as "no open review".
+		// The server rejects the publish in that case.
 		if (reviewStatusStore.hasOpenReview(props.id)) {
 			if (reviewContainsSavedVersion.value) return;
 			showUpdateReviewDialog.value = true;
@@ -418,7 +515,7 @@ const onPublishButtonClick = async () => {
 		}
 
 		// TODO(LIGO-784): once the designed secondary affordance exists, revisit this gate
-		if (!publishChoiceDismissed.value) {
+		if (!isApprovalRequired.value && !publishChoiceDismissed.value) {
 			showPublishChoiceDialog.value = true;
 			return;
 		}
@@ -427,56 +524,26 @@ const onPublishButtonClick = async () => {
 	openPublishModal();
 };
 
+// Experiment cleanup (169_clarify_publishing)
+/** `variant-b` names the publish action "Update" once the workflow is published. */
+const publishActionKey = computed<BaseTextKey>(() =>
+	clarifyPublishingStore.isVariantBEnabled && activeVersion.value
+		? 'workflows.publish.clarifyPublishing.variantB.update'
+		: 'workflows.publish',
+);
+// EOF Experiment cleanup
+
 const publishButtonConfig = computed(() => {
 	// Published workflows run as the publisher, so check credentials before permissions.
 	if (unusableCredentialReason.value) {
 		return {
-			text: i18n.baseText('workflows.publish'),
+			text: i18n.baseText(publishActionKey.value),
 			enabled: false,
 			loading: false,
 			showIndicator: !!activeVersion.value,
 			indicatorClass: activeVersion.value ? 'published' : '',
 			tooltip: unusableCredentialReason.value,
 			showVersionInfo: !!activeVersion.value,
-		};
-	}
-
-	// Handle permission-denied state first
-	if (!hasPublishPermission.value) {
-		const defaultConfigForNoPermission = {
-			text: i18n.baseText('workflows.publish'),
-			enabled: false,
-			loading: false,
-			showIndicator: false,
-			indicatorClass: '',
-			tooltip: isPersonalSpace.value
-				? i18n.baseText('workflows.publish.personalSpaceRestricted')
-				: i18n.baseText('workflows.publish.permissionDenied'),
-			showVersionInfo: false,
-		};
-		const isWorkflowPublished = !!activeVersion.value;
-		if (isWorkflowPublished) {
-			return {
-				...defaultConfigForNoPermission,
-				showIndicator: true,
-				showVersionInfo: true,
-				indicatorClass: 'published',
-			};
-		} else {
-			return defaultConfigForNoPermission;
-		}
-	}
-
-	// Handle new workflow state
-	if (props.isNewWorkflow) {
-		return {
-			text: i18n.baseText('workflows.publish'),
-			enabled: isWorkflowPublishable.value,
-			loading: false,
-			showIndicator: false,
-			indicatorClass: '',
-			tooltip: publishBlockedReason.value,
-			showVersionInfo: false,
 		};
 	}
 
@@ -501,7 +568,11 @@ const publishButtonConfig = computed(() => {
 			showVersionInfo: false,
 		},
 		'published-no-changes': {
-			text: i18n.baseText('generic.published'),
+			// Experiment cleanup (169_clarify_publishing)
+			text: clarifyPublishingStore.isVariantBEnabled
+				? i18n.baseText('workflows.publish.clarifyPublishing.variantB.update')
+				: i18n.baseText('generic.published'),
+			// EOF Experiment cleanup
 			enabled: false,
 			loading: false,
 			showIndicator: true,
@@ -510,7 +581,7 @@ const publishButtonConfig = computed(() => {
 			showVersionInfo: true,
 		},
 		'published-with-changes': {
-			text: i18n.baseText('workflows.publish'),
+			text: i18n.baseText(publishActionKey.value),
 			enabled: true,
 			loading: false,
 			showIndicator: true,
@@ -519,7 +590,7 @@ const publishButtonConfig = computed(() => {
 			showVersionInfo: false,
 		},
 		'published-node-issues': {
-			text: i18n.baseText('workflows.publish'),
+			text: i18n.baseText(publishActionKey.value),
 			enabled: false,
 			loading: false,
 			showIndicator: true,
@@ -528,7 +599,7 @@ const publishButtonConfig = computed(() => {
 			showVersionInfo: true,
 		},
 		'published-invalid-trigger': {
-			text: i18n.baseText('workflows.publish'),
+			text: i18n.baseText(publishActionKey.value),
 			enabled: false,
 			loading: false,
 			showIndicator: true,
@@ -565,7 +636,29 @@ const publishButtonConfig = computed(() => {
 		},
 	};
 
-	return configs[workflowPublishState.value];
+	const stateConfig = props.isNewWorkflow
+		? {
+				text: i18n.baseText('workflows.publish'),
+				enabled: isWorkflowPublishable.value,
+				loading: false,
+				showIndicator: false,
+				indicatorClass: '',
+				tooltip: publishBlockedReason.value,
+				showVersionInfo: false,
+			}
+		: configs[workflowPublishState.value];
+
+	if (!hasPublishPermission.value) {
+		return {
+			...stateConfig,
+			enabled: false,
+			tooltip: isPersonalSpace.value
+				? i18n.baseText('workflows.publish.personalSpaceRestricted')
+				: i18n.baseText('workflows.publish.permissionDenied'),
+		};
+	}
+
+	return stateConfig;
 });
 
 const shouldHidePublishButton = computed(() => {
@@ -579,8 +672,30 @@ const shouldDisablePublishButton = computed(() => {
 		collaborationReadOnly.value ||
 		!publishButtonConfig.value.enabled ||
 		!hasPublishPermission.value ||
-		(isWorkflowReviewsEnabled.value && isReviewUpdateBlocked.value)
+		(reviewsApply.value && isReviewUpdateBlocked.value)
 	);
+});
+
+const showSubmitForReview = computed(
+	() => mustSubmitForReview.value && !shouldDisablePublishButton.value,
+);
+
+const publishButtonText = computed(() => {
+	if (showSubmitForReview.value) return i18n.baseText('workflows.submitForReview');
+
+	// Experiment cleanup (169_clarify_publishing)
+	// `variant-b`: a published workflow that cannot be updated shows its state ("On").
+	if (
+		clarifyPublishingStore.isVariantBEnabled &&
+		shouldDisablePublishButton.value &&
+		publishButtonConfig.value.text ===
+			i18n.baseText('workflows.publish.clarifyPublishing.variantB.update')
+	) {
+		return i18n.baseText('workflows.publish.clarifyPublishing.variantB.published');
+	}
+	// EOF Experiment cleanup
+
+	return publishButtonConfig.value.text;
 });
 
 /**
@@ -638,13 +753,58 @@ const enum VERSION_ACTIONS {
 	UNPUBLISH = 'unpublish',
 }
 
+/** Why Publish is disabled in the version menu, or '' when it is available. */
+const publishDisabledReason = computed(() => {
+	if (!shouldDisablePublishButton.value) return '';
+	if (collaborationReadOnly.value) {
+		return collaborationStore.isCurrentUserWriter
+			? i18n.baseText('workflows.publish.readOnlyAnotherTab')
+			: i18n.baseText('workflows.publish.readOnly');
+	}
+	if (unusableCredentialReason.value) return unusableCredentialReason.value;
+	if (!hasPublishPermission.value) {
+		return isPersonalSpace.value
+			? i18n.baseText('workflows.publish.personalSpaceRestricted')
+			: i18n.baseText('workflows.publish.permissionDenied');
+	}
+	if (reviewsApply.value && isReviewUpdateBlocked.value) {
+		return openReviewRequest.value?.decision === 'changes_requested'
+			? i18n.baseText('workflows.publish.changesRequested')
+			: i18n.baseText('workflows.publish.waitingForReview');
+	}
+	if (workflowPublishState.value === 'publishing') return publishButtonConfig.value.tooltip;
+	if (publishBlockedReason.value) return publishBlockedReason.value;
+	if (props.isNewWorkflow) return i18n.baseText('workflows.publish.unsaved');
+	if (workflowPublishState.value === 'published-no-changes') {
+		return i18n.baseText('workflows.publishModal.noChanges');
+	}
+
+	return publishButtonConfig.value.tooltip;
+});
+
+/** Why Unpublish is disabled, or '' when it is not. Also the tooltip of the menu item. */
+const unpublishDisabledReason = computed(() => {
+	if (!activeVersion.value) return i18n.baseText('workflows.unpublish.notPublished');
+	if (collaborationReadOnly.value) {
+		return collaborationStore.isCurrentUserWriter
+			? i18n.baseText('workflows.unpublish.readOnlyAnotherTab')
+			: i18n.baseText('workflows.unpublish.readOnly');
+	}
+	if (!hasUnpublishPermission.value) return i18n.baseText('workflows.unpublish.permissionDenied');
+
+	return '';
+});
+
 const versionMenuActions = computed<Array<ActionDropdownItem<VERSION_ACTIONS>>>(() => {
 	const actions: Array<ActionDropdownItem<VERSION_ACTIONS>> = [
 		{
 			id: VERSION_ACTIONS.PUBLISH,
-			label: i18n.baseText('workflows.publish'),
+			label: showSubmitForReview.value
+				? i18n.baseText('workflows.submitForReview')
+				: i18n.baseText(publishActionKey.value),
 			shortcut: { shiftKey: true, keys: ['P'] },
 			disabled: shouldDisablePublishButton.value,
+			tooltip: publishDisabledReason.value || undefined,
 		},
 	];
 
@@ -666,7 +826,8 @@ const versionMenuActions = computed<Array<ActionDropdownItem<VERSION_ACTIONS>>>(
 	actions.push({
 		id: VERSION_ACTIONS.UNPUBLISH,
 		label: i18n.baseText('workflows.unpublish'),
-		disabled: !activeVersion.value || collaborationReadOnly.value || !hasUnpublishPermission.value,
+		disabled: unpublishDisabledReason.value !== '',
+		tooltip: unpublishDisabledReason.value || undefined,
 		divided: true,
 		shortcut: { metaKey: true, keys: ['U'] },
 	});
@@ -761,7 +922,7 @@ const onUnpublish = () => {
 		name: WORKFLOW_HISTORY_VERSION_UNPUBLISH,
 		data: {
 			workflowId: props.id,
-			versionName: activeVersion.value.name,
+			workflowName: workflowDocumentStore.value.name,
 			eventBus: unpublishEventBus,
 		},
 	});
@@ -813,6 +974,23 @@ useKeybindings({
 	},
 });
 
+// Experiment cleanup (169_clarify_publishing)
+// Variant A: whether the Publish button gets the first-publish styling and the message.
+const { showPublishNudge } = useClarifyPublishingHeader({
+	workflowId: () => props.id,
+	isNewWorkflow: () => props.isNewWorkflow,
+	isPublished: () => !!activeVersion.value,
+	nodes: () => workflowDocumentStore.value.allNodes,
+	// The state that enables the Publish button, so the experiment and the button cannot disagree.
+	canPublishFirstTime: () =>
+		workflowPublishState.value === 'not-published-eligible' &&
+		!activeVersion.value &&
+		!shouldHidePublishButton.value &&
+		!shouldDisablePublishButton.value &&
+		!showSubmitForReview.value,
+});
+// EOF Experiment cleanup
+
 onMounted(() => {
 	nodeViewEventBus.on('publishWorkflow', onPublishButtonClick);
 	nodeViewEventBus.on('unpublishWorkflow', onUnpublish);
@@ -849,13 +1027,41 @@ onBeforeUnmount(() => {
 				@submit-changes="onSubmitChangesFromBanner"
 			/>
 		</div>
+		<LowBalanceHeaderNotice v-if="!isNewWorkflow" :workflow-id="props.id" />
 		<div v-if="!shouldHidePublishButton" :class="$style.publishButtonWrapper">
-			<div :class="$style.buttonGroup">
-				<N8nTooltip :disabled="isPublishTooltipDisabled" :show-after="300" :offset="15">
+			<!--
+				Experiment cleanup (169_clarify_publishing): the message below, `buttonGroupNudge`, `nudgeTransition`,
+				`data-publish-nudge` and the `showPublishNudge` ? 'brand' : 'ghost' variants of both buttons.
+			-->
+			<ClarifyPublishingHeaderMessage :show="showPublishNudge" />
+			<!-- EOF Experiment cleanup -->
+			<div
+				:class="[
+					$style.buttonGroup,
+					clarifyPublishingStore.isVariantAEnabled && $style.nudgeTransition,
+					showPublishNudge && $style.buttonGroupNudge,
+				]"
+				:data-publish-nudge="showPublishNudge || undefined"
+			>
+				<N8nTooltip as-child :disabled="isPublishTooltipDisabled" :show-after="300" :offset="15">
 					<template #content>
 						<div>
 							<template v-if="publishButtonConfig.tooltip">
-								<span :class="$style.tooltipReason">{{ publishButtonConfig.tooltip }}</span> <br />
+								<span :class="$style.tooltipReason">{{ publishButtonConfig.tooltip }}</span>
+								<template v-if="showEngineV2FindingsLink">
+									{{ ' ' }}
+									<!-- A button, not a link: it opens a dialog, and it keeps the tooltip's text color. -->
+									<button
+										type="button"
+										:class="$style.tooltipAction"
+										data-test-id="engine-v2-publish-blocked-link"
+										data-attr="engine-v2-publish-blocked-link"
+										@click="openEngineV2Findings(props.id)"
+									>
+										{{ i18n.baseText('engineV2Compatibility.publishBlocked.link') }}
+									</button>
+								</template>
+								<br />
 							</template>
 							<template v-if="activeVersion && publishButtonConfig.showVersionInfo">
 								<span data-test-id="workflow-active-version-info">{{ activeVersionName }}</span
@@ -872,10 +1078,14 @@ onBeforeUnmount(() => {
 						</div>
 					</template>
 					<N8nButton
-						:class="$style.groupButtonLeft"
-						:loading="autoSaveForPublish"
+						:class="[
+							$style.groupButtonLeft,
+							clarifyPublishingStore.isVariantAEnabled && $style.nudgeTransition,
+						]"
+						:loading="autoSaveForPublish || isCheckingReviewStatus"
 						:disabled="!publishButtonConfig.enabled || shouldDisablePublishButton"
-						variant="ghost"
+						:focusable-when-disabled="!!publishButtonConfig.tooltip && !publishButtonConfig.loading"
+						:variant="showPublishNudge ? 'brand' : 'ghost'"
 						data-test-id="workflow-open-publish-modal-button"
 						@click="onPublishButtonClick"
 					>
@@ -902,7 +1112,7 @@ onBeforeUnmount(() => {
 									workflowPublishState === 'published-no-changes' && $style.indicatorPublishedText,
 								]"
 							>
-								{{ publishButtonConfig.text }}
+								{{ publishButtonText }}
 							</span>
 						</div>
 					</N8nButton>
@@ -916,8 +1126,11 @@ onBeforeUnmount(() => {
 				>
 					<template #activator>
 						<N8nIconButton
-							:class="$style.groupButtonRight"
-							variant="ghost"
+							:class="[
+								$style.groupButtonRight,
+								clarifyPublishingStore.isVariantAEnabled && $style.nudgeTransition,
+							]"
+							:variant="showPublishNudge ? 'brand' : 'ghost'"
 							icon="chevron-down"
 							:disabled="shouldDisableActionDropdown"
 							:aria-label="i18n.baseText('node.moreActions')"
@@ -925,7 +1138,7 @@ onBeforeUnmount(() => {
 						/>
 					</template>
 					<template v-if="showWorkflowReviewControls" #footer>
-						<WorkflowReviewRequiredToggle :workflow-id="props.id" />
+						<WorkflowReviewRequiredToggle :workflow-id="props.id" :locked-by="approvalRequiredBy" />
 					</template>
 				</N8nActionDropdown>
 			</div>
@@ -969,6 +1182,24 @@ onBeforeUnmount(() => {
 	white-space: pre-line;
 }
 
+// Text on the dark tooltip: the inherited color keeps the contrast of the reason text.
+.tooltipAction {
+	padding: 0;
+	border: none;
+	background: none;
+	color: inherit;
+	font: inherit;
+	font-weight: var(--font-weight--bold);
+	text-decoration: underline;
+	cursor: pointer;
+
+	// The shared focus color is dark, so it would not show on the dark tooltip.
+	&:focus-visible {
+		outline: var(--focus--border-width) solid currentColor;
+		outline-offset: var(--spacing--5xs);
+	}
+}
+
 .activeVersionIndicator {
 	display: inline-flex;
 	align-items: center;
@@ -1001,6 +1232,34 @@ onBeforeUnmount(() => {
 	border-radius: var(--radius--full);
 }
 
+// Experiment cleanup (169_clarify_publishing)
+// The same timing as the message (`ClarifyPublishingHeaderMessage`), so they appear together.
+$publish-nudge-transition: var(--duration--base) var(--easing--ease-out);
+
+// Set for every enrolled user, so the styling fades both in and out.
+.nudgeTransition {
+	transition:
+		background-color $publish-nudge-transition,
+		border-color $publish-nudge-transition,
+		box-shadow $publish-nudge-transition,
+		color $publish-nudge-transition;
+}
+
+// The `brand` button variant, as on the "Create workflow" button of the Overview page.
+// The ring uses the same colour, so it matches the button.
+.buttonGroupNudge {
+	--publish-nudge--color: var(--background--brand);
+
+	box-shadow: 0 0 0 var(--spacing--4xs)
+		color-mix(in srgb, var(--publish-nudge--color) 30%, transparent);
+
+	.groupButtonRight {
+		// The `brand` variant has dark text, so the divider is dark too.
+		border-left-color: color-mix(in srgb, var(--color--neutral-black) 40%, transparent);
+	}
+}
+// EOF Experiment cleanup
+
 .groupButtonLeft,
 .groupButtonLeft:disabled,
 .groupButtonLeft:hover:disabled {
@@ -1019,7 +1278,7 @@ onBeforeUnmount(() => {
 	border-left: var(--border);
 }
 
-.buttonGroup:has(.groupButtonLeft:not(:disabled):hover) .groupButtonRight {
+.buttonGroup:has(.groupButtonLeft:not([aria-disabled='true']):hover) .groupButtonRight {
 	border-left-color: transparent;
 }
 

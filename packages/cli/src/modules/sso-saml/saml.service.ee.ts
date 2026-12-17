@@ -1,5 +1,5 @@
 import type { SamlPreferences, SamlPreferencesAttributeMapping } from '@n8n/api-types';
-import { Logger } from '@n8n/backend-common';
+import { Logger, ModuleRegistry } from '@n8n/backend-common';
 import { OutboundHttp } from '@n8n/backend-network';
 import { GlobalConfig } from '@n8n/config';
 import type { Person, Settings } from '@n8n/db';
@@ -12,6 +12,7 @@ import {
 } from '@n8n/db';
 import { OnPubSubEvent } from '@n8n/decorators';
 import { Container, Service } from '@n8n/di';
+import { truncate } from '@n8n/utils/string/truncate';
 import { createPublicKey, randomBytes, X509Certificate } from 'crypto';
 import type express from 'express';
 import { Cipher, InstanceSettings } from 'n8n-core';
@@ -24,6 +25,8 @@ import type {
 } from 'samlify/types/src/entity';
 
 import { AuthError, BadRequestError, ForbiddenError, UnexpectedError } from '@n8n/errors';
+import type { SsoLoginPath } from '@/events/maps/relay.event-map';
+import { TrustedSourceDbStore } from '@/modules/inbound-auth-core/trusted-source.store';
 import { buildSamlClaimsContext } from '@/modules/provisioning.ee/claims-context.builder';
 import { ProvisioningService } from '@/modules/provisioning.ee/provisioning.service.ee';
 import { CacheService, EventService, UrlService } from '@n8n/backend-services';
@@ -39,6 +42,8 @@ import { SAML_PREFERENCES_DB_KEY } from './constants';
 import { InvalidSamlMetadataUrlError } from './errors/invalid-saml-metadata-url.error';
 import { InvalidSamlMetadataError } from './errors/invalid-saml-metadata.error';
 import { SamlEmailNotVerifiedError } from './errors/saml-email-not-verified.error';
+import { SamlLoginDisabledError } from './errors/saml-login-disabled.error';
+import { SamlResponseRejectedError } from './errors/saml-response-rejected.error';
 import {
 	createUserFromSamlAttributes,
 	getMappedSamlAttributesFromFlowResult,
@@ -46,8 +51,14 @@ import {
 	setSamlLoginLabel,
 	updateUserFromSamlAttributes,
 } from './saml-helpers';
+import { toSamlSettings } from './saml-trusted-source';
+import { SamlTrustedSourceSyncService } from './saml-trusted-source-sync.service';
 import { SamlValidator } from './saml-validator';
-import { getServiceProviderInstance } from './service-provider.ee';
+import {
+	getServiceProviderEntityId,
+	getServiceProviderInstance,
+	getServiceProviderReturnUrl,
+} from './service-provider.ee';
 import type { SamlLoginBinding, SamlUserAttributes } from './types';
 
 const TEST_CONFIG_TTL_MS = 10 * 60 * 1000;
@@ -56,6 +67,21 @@ const TEST_CONFIG_CACHE_PREFIX = 'saml:pending-test-config:';
 @Service()
 export class SamlService {
 	private identityProviderInstance: IdentityProviderInstance | undefined;
+
+	/** The identity provider of the trusted source, with the metadata it was made from. */
+	private trustedSourceIdentityProvider:
+		| { metadata: string; instance: IdentityProviderInstance }
+		| undefined;
+
+	/**
+	 * Set when the start-up step could not bring the trusted sources in line with the SAML
+	 * settings. Then a source can hold out-of-date settings or none, so until the next start a
+	 * login that the source decides reads the settings as before.
+	 */
+	private trustedSourceOutOfLine = false;
+
+	/** The settings row as the last load read it, or `undefined` when there was no row. */
+	private loadedSettingsRow: string | undefined;
 
 	// eslint-disable-next-line @typescript-eslint/consistent-type-imports
 	private samlify: typeof import('samlify') | undefined;
@@ -110,6 +136,8 @@ export class SamlService {
 		private readonly outboundHttp: OutboundHttp,
 		private readonly authIdentityRepository: AuthIdentityRepository,
 		private readonly eventService: EventService,
+		private readonly moduleRegistry: ModuleRegistry,
+		private readonly trustedSourceSync: SamlTrustedSourceSyncService,
 	) {}
 
 	/**
@@ -221,6 +249,7 @@ export class SamlService {
 	}
 
 	async init(): Promise<void> {
+		this.trustedSourceOutOfLine = false;
 		try {
 			// load preferences first but do not apply so as to not load samlify unnecessarily
 			await this.loadFromDbAndApplySamlPreferences(false);
@@ -240,10 +269,33 @@ export class SamlService {
 				this.logger.warn(
 					`SAML initialization failed because of invalid metadata in database: ${error.message}. IMPORTANT: Disabling SAML and switching to email-based login for all users. Please review your configuration and re-enable SAML.`,
 				);
+				// The reset removed the SAML login from the trusted sources.
 				await this.reset();
+				return;
 			} else {
 				throw error;
 			}
+		}
+
+		// Settings that an older version saved, or that this start wrote from environment
+		// variables, have no trusted source yet. Awaited: the step makes no network call, so the
+		// source is in line before this instance takes a login. It logs its own failures.
+		// A copy, because a reload during the step reads the row again.
+		const loadedRow = this.loadedSettingsRow;
+		const outcome = await this.trustedSourceSync.syncOnStartup({
+			settings: this.samlPreferences,
+			entityIdOf: async (metadata) =>
+				(await this.createIdentityProviderFromMetadata(metadata)).entityMeta.getEntityID(),
+			// The row, not the loaded settings: these can hold a document from the metadata URL.
+			settingsUnchanged: async () =>
+				(await this.settingsRepository.findOne({ where: { key: SAML_PREFERENCES_DB_KEY } }))
+					?.value === loadedRow,
+		});
+		if (outcome.status === 'failed') {
+			this.trustedSourceOutOfLine = true;
+			this.logger.warn(
+				'Until the next start, a SAML login that the trusted source decides reads the SAML settings, as before',
+			);
 		}
 	}
 
@@ -368,20 +420,83 @@ export class SamlService {
 		return idp;
 	}
 
+	/**
+	 * The settings of the trusted source that holds the SAML login, for a login that the source
+	 * decides. Read from the database on each call, so a save on another instance applies at
+	 * once. The licence and the authentication method are not in the source, so this instance
+	 * must allow the login too. Throws when one of them does not allow it. Gives `undefined` when
+	 * the start could not bring the source in line with the SAML settings: then the login reads
+	 * the settings as before.
+	 */
+	async getTrustedSourceLoginSettings(): Promise<SamlPreferences | undefined> {
+		const refuse = (cause: string) => {
+			this.logger.warn(`SAML login response refused: ${cause}`);
+			return new SamlLoginDisabledError();
+		};
+		// First, because it needs no database read.
+		if (!isSamlLicensedAndEnabled()) throw refuse('SAML login is off on this instance');
+		if (!this.moduleRegistry.isActive('inbound-auth-core')) {
+			throw refuse('the inbound-auth-core module is not active');
+		}
+		if (this.trustedSourceOutOfLine) {
+			this.logger.debug(
+				'The SAML login reads the SAML settings: the start could not store them as a trusted source',
+			);
+			return undefined;
+		}
+		const source = await Container.get(TrustedSourceDbStore).findSsoLoginSource('saml');
+		const settings = source ? toSamlSettings(source.config) : undefined;
+		if (!settings) throw refuse('no single trusted source holds the SAML login');
+		if (!settings.loginEnabled) throw refuse('the SAML login of the trusted source is off');
+		return settings;
+	}
+
+	/**
+	 * A login that the trusted source decides: the response is checked against the identity
+	 * provider metadata of the source, and the source gives the attribute mapping. Throws
+	 * `SamlLoginDisabledError` before it reads the response when no source allows the login. After
+	 * a start that could not store the SAML settings as a trusted source, the login reads the
+	 * settings as before.
+	 */
+	async handleSamlLoginThroughTrustedSource(req: express.Request, binding: SamlLoginBinding) {
+		const sourceSettings = await this.getTrustedSourceLoginSettings();
+		const loginResult = await this.handleSamlLogin(req, binding, undefined, sourceSettings);
+		const ssoLoginPath: SsoLoginPath = sourceSettings ? 'trusted-source' : 'settings-fallback';
+		return { ...loginResult, ssoLoginPath };
+	}
+
+	/** The identity provider of the trusted source. Built again only when its metadata changes. */
+	private async getTrustedSourceIdentityProvider(
+		metadata: string | undefined,
+	): Promise<IdentityProviderInstance> {
+		if (!metadata) throw new InvalidSamlMetadataError('the trusted source has no metadata');
+		if (this.trustedSourceIdentityProvider?.metadata !== metadata) {
+			this.trustedSourceIdentityProvider = {
+				metadata,
+				instance: await this.createIdentityProviderFromMetadata(metadata),
+			};
+		}
+		return this.trustedSourceIdentityProvider.instance;
+	}
+
+	/** `sourceSettings`: the settings of the trusted source, when the source decides the login. */
 	async handleSamlLogin(
 		req: express.Request,
 		binding: SamlLoginBinding,
 		metadataOverride?: string,
+		sourceSettings?: SamlPreferences,
 	): Promise<{
 		authenticatedUser: Person | undefined;
 		attributes: SamlUserAttributes;
 		rawAttributes: Record<string, unknown>;
 		onboardingRequired: boolean;
 	}> {
+		const { emailVerifiedRequired } = sourceSettings ?? this._samlPreferences;
 		const { mapped: attributes, raw: rawAttributes } = await this.getAttributesFromLoginResponse(
 			req,
 			binding,
 			metadataOverride,
+			sourceSettings,
 		);
 
 		// Deny a blocked login before any account is created or session issued
@@ -435,7 +550,7 @@ export class SamlService {
 			if (person) {
 				// No identity matches this principal, so the link to the existing user
 				// rests on the email alone. The identity provider must vouch for it.
-				this.assertEmailVerified(attributes.emailVerified, lowerCasedEmail);
+				this.assertEmailVerified(attributes.emailVerified, lowerCasedEmail, emailVerifiedRequired);
 				this.logger.info(
 					'SAML login: linking the asserted principal to an existing user by email',
 					{
@@ -480,13 +595,17 @@ export class SamlService {
 	 * to an existing user. By default only an explicit `false` is rejected;
 	 * `emailVerifiedRequired` also rejects an absent or unknown value.
 	 */
-	private assertEmailVerified(emailVerified: string | undefined, email: string): void {
+	private assertEmailVerified(
+		emailVerified: string | undefined,
+		email: string,
+		emailVerifiedRequired: boolean | undefined,
+	): void {
 		const value =
 			typeof emailVerified === 'string' ? emailVerified.trim().toLowerCase() : undefined;
 		const isVerified = value === 'true';
 		const isExplicitlyUnverified = value === 'false';
 
-		if (isExplicitlyUnverified || (this._samlPreferences.emailVerifiedRequired && !isVerified)) {
+		if (isExplicitlyUnverified || (emailVerifiedRequired && !isVerified)) {
 			throw new SamlEmailNotVerifiedError(email);
 		}
 	}
@@ -564,6 +683,12 @@ export class SamlService {
 		await this.loadPreferencesWithoutValidation(prefs);
 		await this.applyLoadedPreferences(prefs, previousMetadataUrl, tryFallback);
 		const result = await this.saveSamlPreferencesToDb();
+
+		// Before the broadcast, so a pub/sub failure cannot skip it. It logs its own failures.
+		await this.trustedSourceSync.store({
+			settings: this.samlPreferences,
+			entityIdOf: () => this.getIdentityProviderInstance().entityMeta.getEntityID(),
+		});
 
 		if (broadcastReload) {
 			await this.broadcastReloadSAMLConfigurationCommand();
@@ -711,6 +836,7 @@ export class SamlService {
 		const samlPreferences = await this.settingsRepository.findOne({
 			where: { key: SAML_PREFERENCES_DB_KEY },
 		});
+		this.loadedSettingsRow = samlPreferences?.value;
 		if (samlPreferences) {
 			const prefs = jsonParse<SamlPreferences>(samlPreferences.value);
 
@@ -796,22 +922,30 @@ export class SamlService {
 		return;
 	}
 
+	/** `sourceSettings`: the settings of the trusted source, when the source decides the login. */
 	async getAttributesFromLoginResponse(
 		req: express.Request,
 		binding: SamlLoginBinding,
 		metadataOverride?: string,
+		sourceSettings?: SamlPreferences,
 	): Promise<{ mapped: SamlUserAttributes; raw: Record<string, unknown> }> {
 		let parsedSamlResponse;
-		if (!this._samlPreferences.mapping)
+		const { mapping } = sourceSettings ?? this._samlPreferences;
+		if (!mapping)
 			throw new BadRequestError('Error fetching SAML Attributes, no Attribute mapping set');
 		try {
 			await this.loadSamlify();
-			const idp = metadataOverride
-				? await this.createIdentityProviderFromMetadata(metadataOverride)
-				: this.getIdentityProviderInstance();
+			let idp: IdentityProviderInstance;
+			if (metadataOverride) {
+				idp = await this.createIdentityProviderFromMetadata(metadataOverride);
+			} else if (sourceSettings) {
+				idp = await this.getTrustedSourceIdentityProvider(sourceSettings.metadata);
+			} else {
+				idp = this.getIdentityProviderInstance();
+			}
 			const samlRequest: ESamlHttpRequest = {
 				body: req.body,
-				query: req.query as Record<string, string | undefined>,
+				query: req.query,
 			};
 			parsedSamlResponse = await this.getServiceProviderInstance().parseLoginResponse(
 				idp,
@@ -819,15 +953,22 @@ export class SamlService {
 				samlRequest,
 			);
 		} catch (error) {
-			// throw error;
-			throw new AuthError(
-				// INFO: The error can be a string. Samlify rejects promises with strings.
-				`SAML Authentication failed. Could not parse SAML response. ${error instanceof Error ? error.message : error}`,
+			// INFO: The error can be a string. Samlify rejects promises with strings.
+			const reason = error instanceof Error ? error.message : String(error);
+			const loggedReason = truncate(reason.replace(/\s+/g, ' '), 200);
+			const expectedEntityId = getServiceProviderEntityId();
+			const expectedAcsUrl = getServiceProviderReturnUrl();
+			// The default text log format prints only the message, so the message holds the
+			// values that an admin compares with the identity provider settings
+			this.logger.warn(
+				`SAML response was rejected (${loggedReason}). n8n expects Entity ID ${expectedEntityId} and ACS URL ${expectedAcsUrl}`,
+				{ reason: loggedReason, expectedEntityId, expectedAcsUrl },
 			);
+			throw new SamlResponseRejectedError(reason);
 		}
 		const { attributes, missingAttributes, rawAttributes } = getMappedSamlAttributesFromFlowResult(
 			parsedSamlResponse,
-			this._samlPreferences.mapping,
+			mapping,
 			{
 				instanceRole: await this.provisioningService.getInstanceRoleClaimName(),
 				projectRoles: await this.provisioningService.getProjectsRolesClaimName(),
@@ -853,5 +994,6 @@ export class SamlService {
 	async reset() {
 		await setSamlLoginEnabled(false);
 		await this.settingsRepository.delete({ key: SAML_PREFERENCES_DB_KEY });
+		await this.trustedSourceSync.remove();
 	}
 }

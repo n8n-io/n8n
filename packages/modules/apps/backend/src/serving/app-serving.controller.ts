@@ -9,13 +9,13 @@ import type { NextFunction, Response } from 'express';
 import path from 'node:path';
 
 import { AppBundleCache, etagOf } from './app-bundle-cache';
+import { APP_FAVICON } from './app-favicon';
 import { AppHostService } from './app-host.service';
 import { injectInspectorScript } from './inspector-script';
 import { AppsConfig } from '../apps.config';
 import { AppAuthService, type AppRequest } from '../auth/app-auth.service';
 import { AppPreviewService } from '../preview/app-preview.service';
 
-const APP_CSP = "base-uri 'self'; object-src 'none'";
 const parseCookies = cookieParser();
 const ipRateLimit = createIpRateLimit(Container.get(AppsConfig).rateLimitServe, 60_000);
 
@@ -63,6 +63,7 @@ export class AppServingController {
 			if (!file && !path.posix.extname(name) && isNavigation) {
 				file = index;
 			}
+			if (!file && name === 'favicon.ico') file = APP_FAVICON;
 			if (!file) throw new NotFoundError('App file not found.');
 			if (isNavigation && file === index) {
 				const userId = context.preview ? context.previewUserId : context.security?.subject.id;
@@ -76,7 +77,7 @@ export class AppServingController {
 			}
 			const inspected = context.preview && file.contentType.startsWith('text/html');
 			const body = inspected
-				? Buffer.from(injectInspectorScript(file.body.toString('utf8'), this.preview.editorOrigin))
+				? Buffer.from(injectInspectorScript(file.body.toString('utf8'), this.hosts.editorOrigin))
 				: file.body;
 			res.set({
 				'Cache-Control': 'private, no-cache',
@@ -84,9 +85,6 @@ export class AppServingController {
 				'Content-Type': file.contentType,
 				'X-Content-Type-Options': 'nosniff',
 				'Referrer-Policy': 'same-origin',
-				'Content-Security-Policy': context.preview
-					? `${APP_CSP}; frame-ancestors ${this.preview.editorOrigin}`
-					: APP_CSP,
 			});
 			res.send(body);
 		} catch (error) {

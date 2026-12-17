@@ -15,7 +15,7 @@ import {
 } from '@n8n/api-types';
 import {
 	N8nEnterpriseReadinessBadge,
-	N8nHeading,
+	N8nText,
 	N8nPreviewBadge,
 	N8nSettingsEnableRow,
 	N8nSettingsRowGroup,
@@ -23,9 +23,9 @@ import {
 import { useI18n } from '@n8n/i18n';
 import { computed, onMounted } from 'vue';
 import { useChatStore } from './chat.store';
-import ChatProvidersTable from './components/ChatProvidersTable.vue';
+import ChatHubProvidersTable from './components/ChatHubProvidersTable.vue';
 import { CHAT_PROVIDER_SETTINGS_MODAL_KEY } from './constants';
-import ChatSemanticSearchSettings from './ChatSemanticSearchSettings.vue';
+import ChatHubSemanticSearchSettings from './ChatHubSemanticSearchSettings.vue';
 
 const i18n = useI18n();
 const posthogStore = usePostHog();
@@ -129,9 +129,9 @@ onMounted(async () => {
 <template>
 	<div :class="$style.container">
 		<div :class="$style.titleWithTag">
-			<N8nHeading size="2xlarge">
+			<N8nText step="2xl">
 				{{ i18n.baseText('settings.chatHub') }}
-			</N8nHeading>
+			</N8nText>
 			<N8nPreviewBadge size="xsmall" data-test-id="chat-hub-preview-badge" />
 			<N8nEnterpriseReadinessBadge
 				v-if="settingsStore.isEnterprisePlan"
@@ -153,7 +153,7 @@ onMounted(async () => {
 		</N8nSettingsRowGroup>
 
 		<template v-if="settingsStore.isChatFeatureEnabled">
-			<ChatProvidersTable
+			<ChatHubProvidersTable
 				data-test-id="chat-providers-table"
 				:settings="chatStore.settings"
 				:loading="chatStore.settingsLoading"
@@ -161,7 +161,7 @@ onMounted(async () => {
 				@edit-provider="onEditProvider"
 				@refresh="onRefreshWorkflows"
 			/>
-			<ChatSemanticSearchSettings v-if="isSemanticSearchEnabled" />
+			<ChatHubSemanticSearchSettings v-if="isSemanticSearchEnabled" />
 		</template>
 	</div>
 </template>

@@ -3,6 +3,8 @@ import { randomUUID } from 'node:crypto';
 import { createTeamProject, linkUserToProject, testModules } from '@n8n/backend-test-utils';
 import { Container } from '@n8n/di';
 
+import { createAgent } from '@test-integration/db/agents';
+
 import { AgentRepository } from '@/modules/agents/repositories/agent.repository';
 import { AgentHistoryRepository } from '@/modules/agents/repositories/agent-history.repository';
 
@@ -21,18 +23,15 @@ const server = setupTestServer({ endpointGroups: ['ai'] });
  */
 describe('agents list HTTP routes', () => {
 	async function createDraftAgent(projectId: string, name: string) {
-		const agentRepository = Container.get(AgentRepository);
-		return await agentRepository.save(
-			agentRepository.create({
-				id: randomUUID(),
-				name,
-				projectId,
-				schema: { name, model: 'anthropic/claude-sonnet-4-5', instructions: 'Help' },
-				integrations: [],
-				tools: {},
-				versionId: randomUUID(),
-			}),
-		);
+		return await createAgent({
+			id: randomUUID(),
+			name,
+			projectId,
+			schema: { name, model: 'anthropic/claude-sonnet-4-5', instructions: 'Help' },
+			integrations: [],
+			tools: {},
+			versionId: randomUUID(),
+		});
 	}
 
 	async function createPublishedAgent(projectId: string, name: string) {
@@ -126,6 +125,46 @@ describe('agents list HTTP routes', () => {
 
 		expect(activeOnly.body.data.map(({ id }: { id: string }) => id)).toEqual([published.id]);
 		expect(draftsOnly.body.data.map(({ id }: { id: string }) => id)).toEqual([draft.id]);
+	});
+
+	it('reports whether the published version includes n8n Chat on each row', async () => {
+		const owner = await createOwner();
+		const project = await createTeamProject('Published chat', owner);
+		const draft = await createDraftAgent(project.id, 'Draft Agent');
+		const withoutChat = await createPublishedAgent(project.id, 'Without Chat');
+		const withChat = await createDraftAgent(project.id, 'With Chat');
+		const versionId = randomUUID();
+		await Container.get(AgentHistoryRepository).saveVersion(
+			{
+				versionId,
+				agentId: withChat.id,
+				schema: {
+					name: 'With Chat',
+					model: 'anthropic/claude-sonnet-4-5',
+					instructions: 'Help',
+					integrations: [{ type: 'n8n_chat', credentialId: '' }],
+				},
+				tools: {},
+				publishedBy: 'test',
+			},
+			{},
+		);
+		await Container.get(AgentRepository).update(
+			{ id: withChat.id },
+			{ activeVersionId: versionId },
+		);
+
+		const response = await server
+			.authAgentFor(owner)
+			.get(`/projects/${project.id}/agents/v2`)
+			.expect(200);
+		const byId = new Map<string, { publishedIncludesN8nChat?: boolean }>(
+			response.body.data.map((row: { id: string }) => [row.id, row]),
+		);
+
+		expect(byId.get(draft.id)?.publishedIncludesN8nChat).toBe(false);
+		expect(byId.get(withoutChat.id)?.publishedIncludesN8nChat).toBe(false);
+		expect(byId.get(withChat.id)?.publishedIncludesN8nChat).toBe(true);
 	});
 
 	it('filters the project list by query', async () => {

@@ -1,6 +1,8 @@
 export type {
 	GuardrailResult,
+	GuardrailModelRun,
 	GuardrailModelRunner,
+	GuardrailModelUsage,
 	LlmGuardrailConfig,
 	CheckFn,
 	CreateCheckFn,
@@ -21,3 +23,4 @@ export {
 	createTopicalAlignmentCheckFn,
 	TOPICAL_ALIGNMENT_SYSTEM_PROMPT,
 } from './checks/topical-alignment';
+export { redactMatches } from './mask';

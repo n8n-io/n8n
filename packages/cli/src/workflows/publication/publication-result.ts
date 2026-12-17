@@ -19,7 +19,7 @@ export type PublicationSkipReason =
 	 */
 	| 'superseded';
 
-import type { WorkflowPublicationTriggerKind } from '@n8n/db';
+import type { WorkflowEntity, WorkflowHistory, WorkflowPublicationTriggerKind } from '@n8n/db';
 
 import type { TriggerTeardownFailure } from '@/workflows/triggers/workflow-trigger-activator';
 
@@ -70,9 +70,18 @@ export type PublicationResult =
 	 * version were torn down and the `workflow_published_version` mapping removed.
 	 * The record is completed and a deactivation status is pushed to the UI.
 	 * `teardownFailures` carries abandoned external webhook deregistrations,
-	 * as on `completed`.
+	 * as on `completed`. `workflow`, `deactivatedVersion` and `unpublishedBy` (the
+	 * user of the unpublish, null for the system) are what the applier loaded, so
+	 * the lifecycle hook still has them when the workflow is deleted before the
+	 * reporter runs.
 	 */
-	| { type: 'unpublished'; teardownFailures?: TriggerTeardownFailure[] }
+	| {
+			type: 'unpublished';
+			teardownFailures?: TriggerTeardownFailure[];
+			workflow?: WorkflowEntity;
+			deactivatedVersion?: WorkflowHistory | null;
+			unpublishedBy?: string | null;
+	  }
 	/** No trigger work was required; the record is completed without changes. */
 	| { type: 'skipped'; reason: PublicationSkipReason }
 	/** The history row for the published version is gone; the record is failed. */
@@ -87,6 +96,8 @@ export type PublicationResult =
 	| {
 			type: 'partial';
 			triggerStatuses: TriggerPublicationStatus[];
+			/** The failures of the failed triggers, combined as on `failed`. */
+			error: Error;
 			teardownFailures?: TriggerTeardownFailure[];
 	  }
 	/**
@@ -97,6 +108,12 @@ export type PublicationResult =
 	| {
 			type: 'failed';
 			error: Error;
-			triggerStatuses?: TriggerPublicationStatus[];
+			/** The node that caused the error. Omit this for workflow-level failures. */
+			nodeId?: string;
+			/** The trigger state can belong to a previous version that a refusal left running. */
+			triggerState?: {
+				versionId: string;
+				triggerStatuses: TriggerPublicationStatus[];
+			};
 			teardownFailures?: TriggerTeardownFailure[];
 	  };

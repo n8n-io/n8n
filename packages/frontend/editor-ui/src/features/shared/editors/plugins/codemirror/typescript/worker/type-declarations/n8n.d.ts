@@ -61,7 +61,7 @@ declare global {
 
 	interface N8nCustomData {
 		set(key: string, value: string): void;
-		get(key: string): string;
+		get(key: string): string | undefined;
 		getAll(): Record<string, string>;
 		setAll(values: Record<string, string>): void;
 	}
@@ -160,7 +160,6 @@ declare global {
 	function $ifEmpty<V, E>(value: V, valueIfEmpty: E): V | E;
 	function $min(...numbers: number[]): number;
 	function $max(...numbers: number[]): number;
-	function $evaluateExpression(expression: string): any;
 	function $getWorkflowStaticData(type: 'global' | 'node'): N8nJson;
 
 	type SomeOtherString = string & NonNullable<unknown>;

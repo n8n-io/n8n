@@ -1,22 +1,31 @@
 <script lang="ts" setup>
+import { n8nChatOriginLabelKey } from '../composables/useAgentsN8nChatVariantC';
 import { truncate } from '@n8n/utils/string/truncate';
 import { useClipboard } from '@n8n/composables/useClipboard';
 import { useAgentPermissions } from '../composables/useAgentPermissions';
 import { useAgentSessionStop } from '../composables/useAgentSessionStop';
 import { useAgentConfirmationModal } from '../composables/useAgentConfirmationModal';
-import { MODAL_CONFIRM, VIEWS } from '@/app/constants';
-import { convertToDisplayDate } from '@/app/utils/formatters/dateFormatter';
+import { MODAL_CONFIRM } from '@/app/constants';
 import { useAgentProjectBreadcrumb } from '@/features/agents/composables/useAgentProjectBreadcrumb';
 import { useAgentSessionsStore } from '@/features/agents/agentSessions.store';
+import { useAgentGoldCasesStore } from '@/features/agents/agentGoldCases.store';
+import { useAgentsModelComparisonFlag } from '@/features/agents/composables/useAgentsModelComparisonFlag';
 import {
 	AGENT_BUILDER_VIEW,
+	PROJECT_AGENTS,
 	AGENT_SESSION_DETAIL_VIEW,
 	AGENT_SESSIONS_LIST_VIEW,
+	PENDING_ASSISTANT_HANDOFF_STATE,
 } from '@/features/agents/constants';
+import { SESSION_TIMELINE_FIX_ERRORS_KEY } from '@/features/agents/components/agentChatInjectionKeys';
+import { useInstanceAiReady } from '@/features/ai/instanceAi/composables/useInstanceAiAvailability';
 import { useAgentSessionLangSmithExport } from '@/features/agents/composables/useAgentSessionLangSmithExport';
 import { useAgentSessionUsage } from '@/features/agents/composables/useAgentSessionUsage';
 import { useAgentExecutionUpdates } from '@/features/agents/composables/useAgentExecutionUpdates';
+import { useAgentThreadTitleUpdates } from '@/features/agents/composables/useAgentThreadTitleUpdates';
 import { useThreadTitle } from '@/features/agents/utils/thread-title';
+import { formatSessionDateTime } from '@/features/agents/utils/timeline-time';
+import { formatDuration, threadTokenBreakdownOf } from '@/features/agents/session-timeline.utils';
 import {
 	defaultAgentSessionFilters,
 	type AgentExecution,
@@ -26,6 +35,10 @@ import {
 import AgentSessionTimelineHeader from '@/features/agents/components/AgentSessionTimelineHeader.vue';
 import { useBackOrFallback } from '@/features/agents/composables/useBackOrFallback';
 import AgentSessionTimelinePanel from '@/features/agents/components/AgentSessionTimelinePanel.vue';
+import { useRootStore } from '@n8n/stores/useRootStore';
+import { useSettingsStore } from '@n8n/stores/settings.store';
+import { getAgent } from '../composables/useAgentApi';
+import { useAgentFolderBreadcrumb } from '../composables/useAgentFolderBreadcrumb';
 import { useAgentConfig } from '@/features/agents/composables/useAgentConfig';
 import {
 	increasedBudgetConfig,
@@ -35,7 +48,7 @@ import { useToast } from '@n8n/composables/useToast';
 import type { SessionTimelineMetadata } from '@/features/agents/types';
 import { useI18n } from '@n8n/i18n';
 import type { DropdownMenuItemProps, IconName, PathItem } from '@n8n/design-system';
-import { computed, onScopeDispose, ref, watch } from 'vue';
+import { computed, onScopeDispose, provide, ref, watch } from 'vue';
 import { useRoute, useRouter, type RouteLocationRaw } from 'vue-router';
 
 const i18n = useI18n();
@@ -138,7 +151,10 @@ const triggerIcon = computed((): IconName => {
 		case 'n8n_chat_production':
 			return 'message-square';
 		case 'webhook':
+		case 'public_api':
 			return 'plug';
+		case 'mcp_server':
+			return 'mcp';
 		default:
 			return 'bolt-filled';
 	}
@@ -155,10 +171,16 @@ const triggerLabel = computed((): string => {
 		return i18n.baseText('agentSessions.origin.instanceAi');
 	}
 	if (source === 'n8n_chat_production') {
-		return i18n.baseText('agentSessions.origin.n8nChat');
+		return i18n.baseText(n8nChatOriginLabelKey());
 	}
 	if (source === 'webhook') {
 		return i18n.baseText('agentSessions.origin.webhook');
+	}
+	if (source === 'public_api') {
+		return i18n.baseText('agentSessions.origin.publicApi');
+	}
+	if (source === 'mcp_server') {
+		return i18n.baseText('agentSessions.origin.mcpServer');
 	}
 	return source.charAt(0).toUpperCase() + source.slice(1);
 });
@@ -171,7 +193,7 @@ const sessionTitle = computed(() => {
 const { projectName, projectIcon } = useAgentProjectBreadcrumb(projectId);
 
 const projectRoute = computed<RouteLocationRaw>(() => ({
-	name: VIEWS.PROJECTS_WORKFLOWS,
+	name: PROJECT_AGENTS,
 	params: { projectId: projectId.value },
 }));
 
@@ -180,12 +202,42 @@ const agentRoute = computed<RouteLocationRaw>(() => ({
 	params: { projectId: projectId.value, agentId: agentId.value },
 }));
 
+const parentFolderId = ref<string | null>(null);
+const rootStore = useRootStore();
+const settingsStore = useSettingsStore();
+const folderBreadcrumbs = useAgentFolderBreadcrumb(projectId, parentFolderId);
+
+watch(
+	[projectId, agentId, () => settingsStore.isFoldersFeatureEnabled],
+	async ([project, agent, foldersEnabled], _, onCleanup) => {
+		let current = true;
+		onCleanup(() => {
+			current = false;
+		});
+		parentFolderId.value = null;
+
+		if (!foldersEnabled) return;
+
+		try {
+			const resource = await getAgent(rootStore.restApiContext, project, agent);
+
+			if (current) {
+				parentFolderId.value = resource.parentFolderId ?? null;
+			}
+		} catch {
+			// The session can remain readable after its Agent is deleted.
+		}
+	},
+	{ immediate: true },
+);
+
 const breadcrumbItems = computed<PathItem[]>(() => [
 	{
 		id: projectId.value,
 		label: projectName.value ?? i18n.baseText('agents.builder.header.projectFallback'),
 		href: router.resolve(projectRoute.value).href,
 	},
+	...folderBreadcrumbs.value,
 	{
 		id: agentId.value,
 		label: thread.value?.agentName ?? '…',
@@ -214,7 +266,7 @@ const sessionOptions = computed<Array<DropdownMenuItemProps<string, SessionDropd
 		label: truncate(threadTitleOf(session), 64),
 		class: session.id === threadId.value ? 'session-dropdown-item-active' : undefined,
 		data: {
-			date: formatDate(session.updatedAt),
+			date: formatSessionDateTime(session.updatedAt),
 			active: session.id === threadId.value,
 		},
 	}));
@@ -229,6 +281,19 @@ const {
 	() => ({}),
 );
 useAgentExecutionUpdates({ projectId, agentId, threadId }, () => {}, onExecutionUpdated);
+// The detail loads before the first turn has a title. Show the title as soon as it is stored.
+useAgentThreadTitleUpdates((update) => {
+	const current = thread.value;
+	if (
+		!current ||
+		current.id !== update.threadId ||
+		current.projectId !== update.projectId ||
+		current.agentId !== update.agentId
+	) {
+		return;
+	}
+	thread.value = { ...current, title: update.title, emoji: update.emoji ?? current.emoji };
+});
 const totalTokens = computed(() => sessionUsage.value.totalTokens);
 
 const hasLoadedThread = computed(() => thread.value?.id === threadId.value);
@@ -244,6 +309,66 @@ function onStopSession() {
 	if (canStopSession.value) void stopSession(threadId.value);
 }
 
+const goldCasesStore = useAgentGoldCasesStore();
+const isComparisonFlagEnabled = useAgentsModelComparisonFlag();
+// Marking a gold case writes eval data, so it needs the update scope. A failed session cannot be one.
+const showGoldCase = computed(
+	() =>
+		isComparisonFlagEnabled.value &&
+		canUpdate.value &&
+		hasLoadedThread.value &&
+		executions.value.at(-1)?.status !== 'error',
+);
+const goldCaseState = computed(() =>
+	showGoldCase.value ? goldCasesStore.stateFor(threadId.value) : undefined,
+);
+
+watch(
+	[projectId, agentId, () => isComparisonFlagEnabled.value && canUpdate.value],
+	async ([targetProjectId, targetAgentId, enabled]) => {
+		if (!enabled || !targetProjectId || !targetAgentId) return;
+		try {
+			await goldCasesStore.load(targetProjectId, targetAgentId);
+		} catch (error) {
+			if (!isDisposed)
+				toast.showError(error, i18n.baseText('agentSessions.goldCase.loadError.title'));
+		}
+	},
+	{ immediate: true },
+);
+
+async function onToggleGoldCase() {
+	if (!showGoldCase.value) return;
+	const next = goldCasesStore.stateFor(threadId.value) === 'gold' ? 'rejected' : 'gold';
+	try {
+		await goldCasesStore.setState(projectId.value, agentId.value, threadId.value, next);
+	} catch (error) {
+		if (!isDisposed) toast.showError(error, i18n.baseText('agentSessions.goldCase.error.title'));
+	}
+}
+
+const instanceAiReady = useInstanceAiReady();
+
+function fixSessionErrorsWithAssistant() {
+	void router.push({
+		name: AGENT_BUILDER_VIEW,
+		params: { projectId: projectId.value, agentId: agentId.value },
+		state: {
+			[PENDING_ASSISTANT_HANDOFF_STATE]: {
+				threadId: threadId.value,
+				text: i18n.baseText('agentSessions.timeline.fixErrorsPrompt', {
+					interpolate: { sessionId: threadId.value },
+				}),
+			},
+		},
+	});
+}
+
+provide(SESSION_TIMELINE_FIX_ERRORS_KEY, {
+	isAvailable: computed(() => hasLoadedThread.value && canUpdate.value && instanceAiReady.value),
+	fixErrors: fixSessionErrorsWithAssistant,
+});
+
 const totalCost = computed(() => sessionUsage.value.cost);
 const durationLabel = computed(() => formatDuration(duration.value));
 const sessionMetadata = computed<SessionTimelineMetadata>(() => ({
@@ -253,6 +378,7 @@ const sessionMetadata = computed<SessionTimelineMetadata>(() => ({
 		label: triggerLabel.value,
 	},
 	totalTokens: totalTokens.value,
+	usage: threadTokenBreakdownOf(executions.value),
 	totalCost: totalCost.value,
 	durationLabel: durationLabel.value,
 }));
@@ -275,18 +401,6 @@ watch(
 	{ immediate: true },
 );
 
-function formatDuration(ms: number): string {
-	if (!Number.isFinite(ms) || ms <= 0) return '';
-	if (ms < 1000) return `${ms}ms`;
-	return `${(ms / 1000).toFixed(1)}s`;
-}
-
-function formatDate(fullDate: string): string {
-	if (!fullDate) return '';
-	const { date, time } = convertToDisplayDate(fullDate);
-	return `${date} ${time}`;
-}
-
 const closeTimeline = useBackOrFallback(() => ({
 	name: AGENT_SESSIONS_LIST_VIEW,
 	params: { projectId: projectId.value, agentId: agentId.value },
@@ -297,6 +411,12 @@ function onBreadcrumbSelect(item: PathItem) {
 		void router.push(projectRoute.value);
 	} else if (item.id === agentId.value) {
 		void router.push(agentRoute.value);
+	} else {
+		void router.push({
+			name: PROJECT_AGENTS,
+			params: { projectId: projectId.value },
+			query: { folderId: item.id },
+		});
 	}
 }
 
@@ -347,12 +467,14 @@ async function onIncreaseBudget(payload: {
 			:is-deleting-session="isDeletingSession"
 			:show-stop="canStopSession"
 			:stop-loading="stoppingSessionIds.has(threadId)"
+			:gold-case-state="goldCaseState"
 			@copy-link="copySessionLink"
 			@delete-session="deleteSession"
 			@breadcrumb-select="onBreadcrumbSelect"
 			@session-select="onSessionSelect"
 			@langsmith-export="sendSession({ projectId, agentId, threadId })"
 			@stop="onStopSession"
+			@gold-case-toggle="onToggleGoldCase"
 			@close="closeTimeline"
 		/>
 

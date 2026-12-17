@@ -11,7 +11,8 @@ import WorkflowHistoryListItem from './WorkflowHistoryListItem.vue';
 import WorkflowHistoryUpgradeFooter from './WorkflowHistoryUpgradeFooter.vue';
 import type { IUser } from 'n8n-workflow';
 import { useIntersectionObserver } from '@/app/composables/useIntersectionObserver';
-import { N8nLoading, N8nIcon, N8nText } from '@n8n/design-system';
+import { N8nIcon, N8nText } from '@n8n/design-system';
+import { N8nLoading } from '@n8n/design-system/legacy';
 import type { WorkflowHistoryAction } from '@/features/workflows/workflowHistory/types';
 import {
 	computeTimelineEntries,

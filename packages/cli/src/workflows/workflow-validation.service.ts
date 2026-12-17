@@ -369,7 +369,15 @@ export class WorkflowValidationService {
 			};
 		}
 
-		// Validate node configuration (credentials, parameters)
+		return await this.validateNodesForActivation(nodes, connections, nodeTypes);
+	}
+
+	/** The node checks of `validateForActivation`, without the trigger check. */
+	async validateNodesForActivation(
+		nodes: INodes,
+		connections: IConnections,
+		nodeTypes: INodeTypes,
+	): Promise<WorkflowValidationResult> {
 		const nodesArray = Object.values(nodes);
 		const configValidation = this.validateNodeConfiguration(nodesArray, connections, nodeTypes);
 

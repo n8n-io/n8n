@@ -100,6 +100,21 @@ describe('normalizeStreamSource', () => {
 		await expect(source.text).resolves.toBe('Hello');
 	});
 
+	it('keeps the text of each native step apart', async () => {
+		const source = normalizeStreamSource({
+			runId: 'agent-run-1',
+			stream: readableFromChunks([
+				textChunk('Saving the fix now.'),
+				{ type: 'finish-step' },
+				{ type: 'start-step' },
+				textChunk('The fix is saved.'),
+			]),
+			getState: vi.fn(),
+		});
+
+		await expect(source.text).resolves.toBe('Saving the fix now.\n\nThe fix is saved.');
+	});
+
 	it('handles native stream errors when the caller does not read text', async () => {
 		const error = new Error('Connection closed');
 		const source = normalizeStreamSource({
@@ -530,6 +545,31 @@ describe('executeResumableStream', () => {
 		});
 
 		expect(onActivity).toHaveBeenCalledTimes(2);
+	});
+
+	it('acknowledges input boundaries without publishing them', async () => {
+		const eventBus = createEventBus();
+		const acknowledge = vi.fn();
+
+		await executeResumableStream({
+			agent: {},
+			stream: {
+				runId: 'agent-run-1',
+				fullStream: fromChunks([{ type: 'input-boundary', acknowledge }, textChunk('Done.')]),
+			},
+			context: {
+				threadId: 'thread-1',
+				runId: 'run-1',
+				agentId: 'agent-1',
+				eventBus,
+				signal: new AbortController().signal,
+				logger: createLogger(),
+			},
+			control: { mode: 'manual' },
+		});
+
+		expect(acknowledge).toHaveBeenCalledTimes(1);
+		expect(eventBus.publish.mock.calls.map(([, event]) => event.type)).toEqual(['text-delta']);
 	});
 
 	it('calls onResponseChunk for text, reasoning and tool calls, before publishing', async () => {

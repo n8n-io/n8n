@@ -12,6 +12,8 @@ import {
 	IWorkflowBase,
 	IWorkflowSettings,
 	isNodeWithWorkflowSelector,
+	MESSAGE_AN_AGENT_NODE_TYPE,
+	MESSAGE_AN_AGENT_TOOL_NODE_TYPE,
 } from 'n8n-workflow';
 
 // A safety limit to prevent infinite loops in indexing.
@@ -92,7 +94,7 @@ export class WorkflowIndexService {
 				);
 
 				const unpublishedWorkflowIds =
-					await this.dependencyRepository.findUnpublishedWorkflowIdsWithPublishedDependencies();
+					await this.dependencyRepository.findUnpublishedWorkflowIdsWithPublishedDependencies({});
 				for (const workflowId of unpublishedWorkflowIds) {
 					await this.removePublishedDependenciesForWorkflow(workflowId);
 				}
@@ -193,7 +195,7 @@ export class WorkflowIndexService {
 				attributes: this.tracing.pickWorkflowAttributes({ id: workflowId }),
 			},
 			async (span) => {
-				await this.dependencyRepository.removeDependenciesForWorkflow(workflowId);
+				await this.dependencyRepository.removeDependenciesForWorkflow(workflowId, {});
 				span.setStatus({ code: SpanStatus.ok });
 			},
 		);
@@ -201,7 +203,10 @@ export class WorkflowIndexService {
 
 	async removePublishedDependenciesForWorkflow(workflowId: string) {
 		try {
-			await this.dependencyRepository.removePublishedDependenciesForUnpublishedWorkflow(workflowId);
+			await this.dependencyRepository.removePublishedDependenciesForUnpublishedWorkflow(
+				workflowId,
+				{},
+			);
 		} catch (e) {
 			const error = ensureError(e);
 			this.logger.error(
@@ -269,6 +274,7 @@ export class WorkflowIndexService {
 					updated = await this.dependencyRepository.updateDependenciesForWorkflow(
 						workflowId,
 						dependencyUpdates,
+						{},
 					);
 				} catch (e) {
 					const error = ensureError(e);
@@ -288,13 +294,43 @@ export class WorkflowIndexService {
 	}
 
 	private addNodeTypeDependencies(node: INode, dependencyUpdates: WorkflowDependencies): void {
-		if (node.type) {
-			dependencyUpdates.add({
-				dependencyType: 'nodeType',
-				dependencyKey: node.type,
-				dependencyInfo: { nodeId: node.id, nodeVersion: node.typeVersion },
-			});
+		if (!node.type) {
+			return;
 		}
+		const dependencyInfo: Record<string, unknown> = {
+			nodeId: node.id,
+			nodeVersion: node.typeVersion,
+		};
+		const agentId = this.getCalledAgentIdFrom(node);
+		if (agentId) {
+			dependencyInfo.agentId = agentId;
+		}
+		dependencyUpdates.add({
+			dependencyType: 'nodeType',
+			dependencyKey: node.type,
+			dependencyInfo,
+		});
+	}
+
+	/** The saved agent that a Message an Agent node calls, or undefined. **/
+	private getCalledAgentIdFrom(node: INode): string | undefined {
+		if (node.type !== MESSAGE_AN_AGENT_NODE_TYPE && node.type !== MESSAGE_AN_AGENT_TOOL_NODE_TYPE) {
+			return undefined;
+		}
+		/** An inline agent does not reference a saved agent. A missing source means 'referenced'. **/
+		if (node.parameters?.agentSource === 'inline') {
+			return undefined;
+		}
+		const agentIdParam = node.parameters?.agentId;
+		const agentId =
+			agentIdParam && typeof agentIdParam === 'object' && 'value' in agentIdParam
+				? agentIdParam.value
+				: undefined;
+		/** Expressions resolve at runtime, so they are not static dependencies. **/
+		if (typeof agentId !== 'string' || agentId === '' || agentId.trim().startsWith('=')) {
+			return undefined;
+		}
+		return agentId;
 	}
 
 	private addCredentialDependencies(node: INode, dependencyUpdates: WorkflowDependencies): void {
@@ -412,9 +448,21 @@ export class WorkflowIndexService {
 		) {
 			return node.parameters['workflowId']['value'];
 		}
+		const workflowIdParam = node.parameters['workflowId'];
+		const workflowIdValueType =
+			workflowIdParam === null
+				? 'null'
+				: Array.isArray(workflowIdParam)
+					? 'array'
+					: typeof workflowIdParam;
 		this.errorReporter.warn(
 			`While indexing, could not determine called workflow ID from ${node.type} node ${node.id}`,
-			{ extra: node.parameters },
+			{
+				extra: {
+					nodeType: node.type,
+					workflowIdValueType,
+				},
+			},
 		);
 		return undefined;
 	}

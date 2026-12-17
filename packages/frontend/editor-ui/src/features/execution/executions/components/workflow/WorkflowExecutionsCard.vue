@@ -2,7 +2,8 @@
 import { computed, onMounted } from 'vue';
 import { useRoute } from 'vue-router';
 import type { IExecutionUIData } from '../../composables/useExecutionHelpers';
-import { EnterpriseEditionFeature, VIEWS } from '@/app/constants';
+import { EnterpriseEditionFeature } from '@/app/constants';
+import { VIEWS } from '@n8n/frontend-constants/views';
 import { useInjectWorkflowId } from '@/app/composables/useInjectWorkflowId';
 import ExecutionsTime from '../ExecutionsTime.vue';
 import { useExecutionHelpers } from '../../composables/useExecutionHelpers';
@@ -12,8 +13,15 @@ import type { PermissionsRecord } from '@n8n/permissions';
 import { useSettingsStore } from '@n8n/stores/settings.store';
 import { toDayMonth, toTime } from '@/app/utils/formatters/dateFormatter';
 import PrivateCredentialIcon from '@/features/resolvers/components/PrivateCredentialIcon.vue';
+import EngineBadge from '@/app/components/EngineBadge.vue';
+import {
+	getExecutionEngine,
+	getSelfHealingBadgeLabel,
+} from '@/features/execution/executions/executions.utils';
+import { useSelfHealingStatus } from '@/features/shared/selfHealing/useSelfHealingStatus';
 import {
 	N8nActionDropdown,
+	N8nBadge,
 	N8nIcon,
 	N8nSpinner,
 	N8nTags,
@@ -37,6 +45,7 @@ const locale = useI18n();
 
 const executionHelpers = useExecutionHelpers();
 const settingsStore = useSettingsStore();
+const { getExecutionStatus } = useSelfHealingStatus();
 
 const isAdvancedExecutionFilterEnabled = computed(
 	() => settingsStore.isEnterpriseFeatureEnabled[EnterpriseEditionFeature.AdvancedExecutionFilters],
@@ -63,6 +72,7 @@ const executionUIDetails = computed<IExecutionUIData>(() =>
 );
 const isActive = computed(() => props.execution.id === route.params.executionId);
 const isRetriable = computed(() => executionHelpers.isExecutionRetriable(props.execution));
+const fixOutcome = computed(() => getExecutionStatus(props.execution.id)?.outcome);
 
 onMounted(() => {
 	emit('mounted', props.execution.id);
@@ -94,19 +104,38 @@ function onRetryMenuItemSelect(action: string): void {
 			:data-test-execution-status="executionUIDetails.name"
 		>
 			<div :class="$style.description">
-				<N8nText
-					v-if="executionUIDetails.name === 'new'"
-					color="text-dark"
-					:bold="true"
-					size="medium"
-					data-test-id="execution-time"
-				>
-					{{ toDayMonth(executionUIDetails.createdAt) }} -
-					{{ locale.baseText('executionDetails.startingSoon') }}
-				</N8nText>
-				<N8nText v-else color="text-dark" :bold="true" size="medium" data-test-id="execution-time">
-					{{ executionUIDetails.startTime }}
-				</N8nText>
+				<div :class="$style.title">
+					<N8nText
+						v-if="executionUIDetails.name === 'new'"
+						color="text-dark"
+						:bold="true"
+						size="medium"
+						data-test-id="execution-time"
+					>
+						{{ toDayMonth(executionUIDetails.createdAt) }} -
+						{{ locale.baseText('executionDetails.startingSoon') }}
+					</N8nText>
+					<N8nText
+						v-else
+						color="text-dark"
+						:bold="true"
+						size="medium"
+						data-test-id="execution-time"
+					>
+						{{ executionUIDetails.startTime }}
+					</N8nText>
+					<EngineBadge
+						:engine="getExecutionEngine(execution.id)"
+						data-test-id="execution-engine-badge"
+					/>
+					<N8nIcon
+						v-if="isAnnotationEnabled && execution.annotation?.vote"
+						:class="[$style.ratingIcon, $style[execution.annotation.vote]]"
+						:icon="execution.annotation.vote === 'up' ? 'thumbs-up' : 'thumbs-down'"
+						size="small"
+						data-test-id="execution-card-vote"
+					/>
+				</div>
 				<div :class="$style.executionStatus">
 					<N8nSpinner
 						v-if="executionUIDetails.name === 'running'"
@@ -146,22 +175,24 @@ function onRetryMenuItemSelect(action: string): void {
 						}}
 					</N8nText>
 				</div>
+				<N8nBadge
+					v-if="fixOutcome"
+					:class="$style.fixReady"
+					data-test-id="execution-self-healing-badge"
+				>
+					{{ getSelfHealingBadgeLabel(fixOutcome) }}
+				</N8nBadge>
 				<div v-if="execution.mode === 'retry'">
 					<N8nText :color="isActive ? 'text-dark' : 'text-base'" size="small">
 						{{ locale.baseText('executionDetails.retry') }} #{{ execution.retryOf }}
 					</N8nText>
 				</div>
-				<div v-if="isAnnotationEnabled" :class="$style.annotation">
-					<div v-if="execution.annotation?.vote" :class="$style.ratingIcon">
-						<N8nIcon v-if="execution.annotation.vote == 'up'" :class="$style.up" icon="thumbs-up" />
-						<N8nIcon v-else :class="$style.down" icon="thumbs-down" />
-					</div>
-					<N8nTags
-						v-if="executionUIDetails.tags.length > 0"
-						:tags="executionUIDetails.tags"
-						:clickable="false"
-					></N8nTags>
-				</div>
+				<N8nTags
+					v-if="isAnnotationEnabled && executionUIDetails.tags.length > 0"
+					:class="$style.tags"
+					:tags="executionUIDetails.tags"
+					:clickable="false"
+				/>
 			</div>
 			<div :class="$style.icons">
 				<N8nActionDropdown
@@ -296,29 +327,35 @@ function onRetryMenuItemSelect(action: string): void {
 		}
 	}
 
-	.annotation {
-		display: flex;
-		flex-direction: row;
-		gap: var(--spacing--3xs);
-		align-items: center;
-		margin: var(--spacing--4xs) 0 0;
-
-		.ratingIcon {
-			.up {
-				color: var(--color--success);
-			}
-			.down {
-				color: var(--color--danger);
-			}
+	.ratingIcon {
+		&.up {
+			color: var(--color--success);
+		}
+		&.down {
+			color: var(--color--danger);
 		}
 	}
 }
 
+.title {
+	display: flex;
+	align-items: center;
+	gap: var(--spacing--3xs);
+	min-height: var(--execution-card--title--height);
+}
+
+.tags {
+	margin-top: var(--spacing--2xs);
+}
+
 .executionLink {
+	--execution-card--title--height: var(--spacing--md);
+
 	background: var(--execution-list-item--color--background);
 	display: flex;
 	width: 100%;
-	align-items: center;
+	align-items: flex-start;
+	gap: var(--spacing--2xs);
 	justify-content: space-between;
 	color: var(--color--text);
 	font-size: var(--font-size--xs);
@@ -341,11 +378,16 @@ function onRetryMenuItemSelect(action: string): void {
 	min-width: 0;
 }
 
+.fixReady {
+	margin-top: var(--spacing--4xs);
+}
+
 .icons {
 	display: flex;
 	align-items: center;
 	justify-content: flex-end;
 	gap: var(--spacing--2xs);
+	height: var(--execution-card--title--height);
 	min-width: calc(2 * var(--font-size--sm) + var(--spacing--2xs));
 	flex-shrink: 0;
 }

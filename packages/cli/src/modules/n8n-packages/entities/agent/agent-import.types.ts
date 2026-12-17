@@ -1,4 +1,8 @@
-import type { ImportBlockingIssue, ImportedAgentChannel } from '@n8n/api-types';
+import type {
+	ImportBlockingIssue,
+	ImportedAgentChannel,
+	AgentJsonSkillConfig,
+} from '@n8n/api-types';
 import type { Scope } from '@n8n/permissions';
 
 import type { ProjectAgent } from '@/modules/agents/entities/agent.entity';
@@ -14,6 +18,8 @@ import type { WorkflowArchiveTransition } from '../workflow/workflow-archive-tra
 
 export type AgentPlanItem = PreparedAgent & {
 	publishingAction: PublishingAction;
+	/** Set when an update follows the package layout. Null means the project root. */
+	moveToFolderId?: string | null;
 	/** The archive step that makes the destination match the package. */
 	archiveTransition: WorkflowArchiveTransition | null;
 	channels: ImportedChannel[];
@@ -24,6 +30,7 @@ export interface AgentImportPlan {
 	plannedDestinations?: PlannedAgentDestinations;
 	issues: AgentImportIssue[];
 	skills?: SkillImportPlan;
+	packageFormatVersion?: string;
 }
 
 export type PersistedAgentOutcome =
@@ -32,12 +39,14 @@ export type PersistedAgentOutcome =
 			status: 'created' | 'updated';
 			agent: ProjectAgent;
 			sourceAgentId: string;
+			skillRefs?: AgentJsonSkillConfig[];
 			publishingAction: PublishingAction;
 			blockedFromPublish?: PublishingBlockedReason;
 			channels: ImportedAgentChannel[];
 	  };
 
 export interface AgentImportOutcome {
+	skillRefs?: AgentJsonSkillConfig[];
 	status: PersistedAgentOutcome['status'];
 	agent: ProjectAgent;
 	sourceAgentId: string;
@@ -50,6 +59,7 @@ export type AgentImportIssue = Extract<ImportBlockingIssue, { type: `agent-${str
 export interface PreparedAgent extends Omit<SerializedAgent, 'id' | 'isArchived'> {
 	/** The package omits the key for an agent that is not archived. */
 	isArchived: boolean;
+	parentFolderId?: string | null;
 	sourceAgentId: string;
 	metadata: SerializedAgentMetadata;
 }
@@ -87,3 +97,5 @@ export function requiredAgentScopes(plan: AgentImportPlan): Scope[] {
 	}
 	return [...scopes];
 }
+
+export type ResolvedAgentSkillRefs = ReadonlyMap<string, AgentJsonSkillConfig[]>;

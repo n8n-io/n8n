@@ -68,10 +68,11 @@ describe('Telemetry shutdown', () => {
 	test('should deliver a buffer larger than one SDK batch before shutdown resolves', async () => {
 		const userIds = Array.from({ length: 45 }, (_, i) => `user-${i}`);
 		for (const userId of userIds) {
-			telemetry.trackApiInvocation({
+			telemetry.trackPublicApiInvocation({
 				user_id: userId,
-				path: '/workflows',
-				method: 'GET',
+				user_kind: 'person',
+				route: 'GET /workflows',
+				result: '2xx',
 				api_version: 'v1',
 				client: 'other',
 			});
@@ -86,10 +87,11 @@ describe('Telemetry shutdown', () => {
 		answer = false;
 		vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
 		try {
-			telemetry.trackApiInvocation({
+			telemetry.trackPublicApiInvocation({
 				user_id: 'user-0',
-				path: '/workflows',
-				method: 'GET',
+				user_kind: 'person',
+				route: 'GET /workflows',
+				result: '2xx',
 				api_version: 'v1',
 				client: 'other',
 			});

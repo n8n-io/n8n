@@ -416,6 +416,22 @@ describe('Microsoft Teams Service Principal displayOptions contract', () => {
 			const channel = triggerProps.find((p) => p.name === 'channelId');
 			expect(channel?.displayOptions?.show?.watchAllChannels).toEqual([{ _cnd: { not: true } }]);
 		});
+
+		it('the Filters collection shows only for the message events', () => {
+			const filters = triggerProps.find((p) => p.name === 'filters');
+			expect(filters?.displayOptions?.show?.event).toEqual(['newChannelMessage', 'newChatMessage']);
+		});
+
+		it('the Mentions Me filter is not hidden under SP, so publishing can refuse it', () => {
+			// Core drops a hidden value before the trigger runs, so a hidden Mentions Me could
+			// never reach the check that refuses it.
+			const filters = triggerProps.find((p) => p.name === 'filters');
+			const mentionsMe = ((filters?.options ?? []) as INodeProperties[]).find(
+				(o) => o.name === 'mentionsMe',
+			);
+			expect(mentionsMe).toBeDefined();
+			expect(isSpHidden(mentionsMe)).toBe(false);
+		});
 	});
 
 	describe('activityNotification - available under SP with a recipient picker', () => {

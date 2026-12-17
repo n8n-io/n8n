@@ -1,0 +1,350 @@
+<script setup lang="ts">
+/**
+ * Starts a model comparison: the gold cases to replay (all, or the ones that stay checked), the
+ * models to compare with, and the runs for each case. It shows a rough size and cost before the
+ * click. A comparison spends the credits of the user, so the size is never a surprise.
+ */
+import type { ModelComparisonEstimate, ModelRef } from '@n8n/api-types';
+import { getDebounceTime } from '@n8n/composables/useDebounce';
+import { N8nButton, N8nCheckbox, N8nIconButton, N8nInput, N8nText } from '@n8n/design-system';
+import { DEBOUNCE_TIME } from '@n8n/frontend-constants/durations';
+import { useI18n } from '@n8n/i18n';
+import { useUsersStore } from '@n8n/stores/users.store';
+import { getErrorMessage } from '@n8n/utils/errors/get-error-message';
+import { useDebounceFn } from '@vueuse/core';
+import { computed, ref, watch } from 'vue';
+import { useRouter } from 'vue-router';
+
+import { useUIStore } from '@/app/stores/ui.store';
+import { useAgentComparisonsStore } from '@/features/agents/agentComparisons.store';
+import { useAgentGoldCasesStore } from '@/features/agents/agentGoldCases.store';
+import type { StartComparisonInput } from '@/features/agents/agentComparisons.api';
+import { useAgentModelCredentials } from '@/features/agents/composables/useAgentModelCredentials';
+import { useModelCatalog } from '@/features/agents/composables/useModelCatalog';
+import {
+	AGENT_MODEL_COMPARISON_REPORT_VIEW,
+	COMPARISON_REPEATS,
+} from '@/features/agents/constants';
+import type { AgentModelProvider, AgentModelSelection } from '@/features/agents/model-providers';
+import { formatCostUsd } from '@/features/agents/utils/comparison-format';
+import { sanitizeModelId } from '@/features/agents/utils/model-string';
+
+import AgentModelSelector from './AgentModelSelector.vue';
+import AgentModal from './modals/AgentModal.vue';
+
+const props = defineProps<{
+	modalName: string;
+	data: { projectId: string; agentId: string };
+}>();
+
+const i18n = useI18n();
+const router = useRouter();
+const uiStore = useUIStore();
+const usersStore = useUsersStore();
+const goldCasesStore = useAgentGoldCasesStore();
+const comparisonsStore = useAgentComparisonsStore();
+
+const projectId = computed(() => props.data.projectId);
+const agentId = computed(() => props.data.agentId);
+const modalOpen = computed(() => uiStore.modalsById[props.modalName]?.open === true);
+
+const { ensureLoaded, getModelsForPicker, isLoading } = useModelCatalog();
+const { credentialsByProvider, selectCredential } = useAgentModelCredentials(
+	usersStore.currentUserId ?? 'anonymous',
+	projectId,
+);
+const modelsByProvider = computed(() => getModelsForPicker(credentialsByProvider.value));
+
+// The cases the user unchecked. Every case starts checked, also one that loads later.
+const unchecked = ref(new Set<string>());
+const models = ref<ModelRef[]>([]);
+const repeats = ref<number>(COMPARISON_REPEATS.default);
+const estimate = ref<ModelComparisonEstimate | null>(null);
+const estimateError = ref<string | null>(null);
+const startError = ref<string | null>(null);
+const starting = ref(false);
+
+const goldCases = computed(() => goldCasesStore.goldCases);
+const selectedIds = computed(() =>
+	goldCases.value.map(({ id }) => id).filter((id) => !unchecked.value.has(id)),
+);
+
+const input = computed<StartComparisonInput>(() => ({
+	models: models.value,
+	repeats: repeats.value,
+	// Without ids the comparison runs all gold cases, also those that the user marks later.
+	goldCaseIds: selectedIds.value.length < goldCases.value.length ? selectedIds.value : undefined,
+}));
+
+const error = computed(() => startError.value ?? estimateError.value);
+const canCompare = computed(
+	() =>
+		models.value.length > 0 &&
+		selectedIds.value.length > 0 &&
+		!starting.value &&
+		!estimateError.value,
+);
+
+function reset() {
+	unchecked.value = new Set();
+	models.value = [];
+	repeats.value = COMPARISON_REPEATS.default;
+	estimate.value = null;
+	estimateError.value = null;
+	startError.value = null;
+}
+
+watch(
+	modalOpen,
+	(open) => {
+		if (!open) return;
+		reset();
+		goldCasesStore.load(projectId.value, agentId.value).catch(() => {
+			// The Sessions list shows this error. The modal shows no case.
+		});
+		if (projectId.value) void ensureLoaded(projectId.value);
+	},
+	{ immediate: true },
+);
+
+function toggleCase(id: string, checked: boolean) {
+	const next = new Set(unchecked.value);
+	if (checked) next.delete(id);
+	else next.add(id);
+	unchecked.value = next;
+}
+
+function onModelPicked(selection: AgentModelSelection) {
+	// The picker asks for a credential when the provider has none.
+	const credential = credentialsByProvider.value?.[selection.provider];
+	if (!credential) return;
+	const model = `${selection.provider}/${sanitizeModelId(selection.provider, selection.model)}`;
+	if (models.value.some((item) => item.model === model && item.credential === credential)) return;
+	models.value = [...models.value, { model, credential }];
+}
+
+function onSelectCredential(provider: AgentModelProvider, credentialId: string | null) {
+	selectCredential(provider, credentialId);
+}
+
+function removeModel(model: ModelRef) {
+	models.value = models.value.filter(
+		(item) => !(item.model === model.model && item.credential === model.credential),
+	);
+}
+
+function onRepeatsInput(value: string | number) {
+	const count = Math.round(Number(value));
+	repeats.value = Number.isNaN(count)
+		? COMPARISON_REPEATS.default
+		: Math.min(COMPARISON_REPEATS.max, Math.max(COMPARISON_REPEATS.min, count));
+}
+
+// A response for an older choice must not replace the estimate of the newest one.
+let estimateRequest = 0;
+const runEstimate = useDebounceFn(async () => {
+	const own = ++estimateRequest;
+	if (models.value.length === 0 || selectedIds.value.length === 0) {
+		estimate.value = null;
+		estimateError.value = null;
+		return;
+	}
+	try {
+		const result = await comparisonsStore.estimate(projectId.value, agentId.value, input.value);
+		if (own !== estimateRequest) return;
+		estimate.value = result;
+		estimateError.value = null;
+	} catch (cause) {
+		if (own !== estimateRequest) return;
+		estimate.value = null;
+		estimateError.value = getErrorMessage(cause);
+	}
+}, getDebounceTime(DEBOUNCE_TIME.INPUT.TEXT_CHANGE));
+
+watch([models, repeats, selectedIds], () => {
+	estimateRequest += 1;
+	startError.value = null;
+	void runEstimate();
+});
+
+const estimateText = computed(() => {
+	const current = estimate.value;
+	if (!current) return '';
+	return current.estimatedCostUsd === null
+		? i18n.baseText('agentComparison.modal.estimateUnknown', {
+				interpolate: { runs: current.runs },
+			})
+		: i18n.baseText('agentComparison.modal.estimate', {
+				interpolate: { runs: current.runs, cost: formatCostUsd(current.estimatedCostUsd) },
+			});
+});
+
+function closeModal() {
+	uiStore.closeModal(props.modalName);
+}
+
+async function onCompare() {
+	if (!canCompare.value) return;
+	starting.value = true;
+	startError.value = null;
+	try {
+		const { id } = await comparisonsStore.start(projectId.value, agentId.value, input.value);
+		await router.push({
+			name: AGENT_MODEL_COMPARISON_REPORT_VIEW,
+			params: { projectId: projectId.value, agentId: agentId.value, comparisonId: id },
+		});
+		closeModal();
+	} catch (cause) {
+		startError.value = getErrorMessage(cause);
+	} finally {
+		starting.value = false;
+	}
+}
+</script>
+
+<template>
+	<AgentModal
+		:open="modalOpen"
+		:title="i18n.baseText('agentComparison.modal.title')"
+		size="large"
+		:busy="starting"
+		data-testid="agent-model-comparison-modal"
+		@update:open="!$event && closeModal()"
+	>
+		<div :class="$style.content">
+			<N8nText size="small" color="text-base">
+				{{ i18n.baseText('agentComparison.modal.description') }}
+			</N8nText>
+
+			<section :class="$style.section">
+				<N8nText bold>{{ i18n.baseText('agentComparison.modal.cases') }}</N8nText>
+				<div :class="$style.cases" data-test-id="comparison-modal-cases">
+					<N8nText v-if="goldCases.length === 0" size="small" color="text-light">
+						{{ i18n.baseText('agentComparison.modal.casesEmpty') }}
+					</N8nText>
+					<N8nCheckbox
+						v-for="goldCase in goldCases"
+						:key="goldCase.id"
+						:model-value="!unchecked.has(goldCase.id)"
+						:label="goldCase.firstUserMessage || goldCase.threadId"
+						@update:model-value="toggleCase(goldCase.id, $event === true)"
+					/>
+				</div>
+			</section>
+
+			<section :class="$style.section">
+				<N8nText bold>{{ i18n.baseText('agentComparison.modal.models') }}</N8nText>
+				<N8nText size="small" color="text-light">
+					{{ i18n.baseText('agentComparison.modal.modelsHint') }}
+				</N8nText>
+				<ul :class="$style.models">
+					<li
+						v-for="item in models"
+						:key="`${item.model}@${item.credential}`"
+						:class="$style.model"
+						data-test-id="comparison-modal-model"
+					>
+						<N8nText size="small">{{ item.model }}</N8nText>
+						<N8nIconButton
+							icon="x"
+							variant="ghost"
+							size="xsmall"
+							:aria-label="
+								i18n.baseText('agentComparison.modal.removeModel', {
+									interpolate: { model: item.model },
+								})
+							"
+							data-test-id="comparison-modal-remove-model"
+							@click="removeModel(item)"
+						/>
+					</li>
+				</ul>
+				<!-- The picker is an "add" control: it has no selection, and every pick joins the list. -->
+				<AgentModelSelector
+					:selected-model="null"
+					:credentials="credentialsByProvider"
+					:models-by-provider="modelsByProvider"
+					:is-loading="isLoading"
+					:project-id="projectId"
+					credential-modal-append-to-body
+					data-test-id="comparison-modal-model-selector"
+					@change="onModelPicked"
+					@select-credential="onSelectCredential"
+				/>
+			</section>
+
+			<section :class="$style.section">
+				<N8nText bold>{{ i18n.baseText('agentComparison.modal.repeats') }}</N8nText>
+				<N8nInput
+					type="number"
+					:model-value="repeats"
+					:min="COMPARISON_REPEATS.min"
+					:max="COMPARISON_REPEATS.max"
+					data-test-id="comparison-modal-repeats"
+					@update:model-value="onRepeatsInput"
+				/>
+			</section>
+
+			<N8nText v-if="estimateText" size="small" data-test-id="comparison-modal-estimate">
+				{{ estimateText }}
+			</N8nText>
+			<N8nText v-if="error" size="small" color="danger" data-test-id="comparison-modal-error">
+				{{ error }}
+			</N8nText>
+			<N8nText size="small" color="warning" data-test-id="comparison-modal-warning">
+				{{ i18n.baseText('agentComparison.modal.warning') }}
+			</N8nText>
+		</div>
+		<template #footerActions>
+			<N8nButton
+				variant="solid"
+				:disabled="!canCompare"
+				:loading="starting"
+				data-test-id="comparison-modal-compare"
+				@click="onCompare"
+			>
+				{{ i18n.baseText('agentComparison.modal.compare') }}
+			</N8nButton>
+		</template>
+	</AgentModal>
+</template>
+
+<style module lang="scss">
+.content {
+	display: flex;
+	flex-direction: column;
+	gap: var(--spacing--sm);
+}
+
+.section {
+	display: flex;
+	flex-direction: column;
+	gap: var(--spacing--2xs);
+}
+
+.cases {
+	display: flex;
+	flex-direction: column;
+	gap: var(--spacing--3xs);
+	max-height: 12rem;
+	overflow-y: auto;
+}
+
+.models {
+	display: flex;
+	flex-wrap: wrap;
+	gap: var(--spacing--2xs);
+	margin: 0;
+	padding: 0;
+	list-style: none;
+}
+
+.model {
+	display: inline-flex;
+	align-items: center;
+	gap: var(--spacing--4xs);
+	padding: var(--spacing--5xs) var(--spacing--2xs);
+	border: var(--border);
+	border-radius: var(--radius--xl);
+}
+</style>

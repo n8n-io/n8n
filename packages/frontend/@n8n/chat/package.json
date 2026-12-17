@@ -1,6 +1,6 @@
 {
   "name": "@n8n/chat",
-  "version": "1.47.0",
+  "version": "2.7.0",
   "scripts": {
     "clean": "rimraf dist .turbo",
     "dev": "pnpm run --dir=../storybook dev --initial-path=/docs/chat-chat--docs",
@@ -12,7 +12,7 @@
     "test:dev": "vitest",
     "test": "vitest run",
     "test:changed": "janitor test-scoped",
-    "typecheck": "vue-tsc --noEmit",
+    "typecheck": "vize check -c vize-check.config.mjs",
     "lint": "oxlint src --quiet && vize lint -c vize-lint.config.mjs \"src/**/*.vue\"",
     "lint:fix": "oxlint src --fix && vize lint -c vize-lint.config.mjs \"src/**/*.vue\"",
     "lint:styles": "stylelint \"src/**/*.{scss,sass,vue}\" --cache",
@@ -42,7 +42,6 @@
     "@n8n/design-system": "workspace:*",
     "@vueuse/core": "catalog:frontend",
     "highlight.js": "catalog:frontend",
-    "markdown-it": "catalog:",
     "markdown-it-link-attributes": "catalog:",
     "uuid": "catalog:",
     "vue": "catalog:frontend",
@@ -72,8 +71,7 @@
     "vite": "catalog:",
     "unplugin-dts": "catalog:",
     "vitest": "catalog:",
-    "vize": "catalog:",
-    "vue-tsc": "catalog:frontend"
+    "vize": "catalog:"
   },
   "peerDependencies": {
     "@vue/language-core": "catalog:frontend"

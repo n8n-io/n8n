@@ -7,7 +7,7 @@ import { vi } from 'vitest';
 import { h, defineComponent } from 'vue';
 
 import { useTelemetry } from './useTelemetry';
-import { useToast, setNotify } from './useToast';
+import { useToast, setNotify, isDroppedNotification } from './useToast';
 
 vi.mock('./useTelemetry');
 
@@ -303,6 +303,16 @@ describe('useToast', () => {
 
 			expect(() => handle.close()).not.toThrow();
 		});
+
+		it('marks the handle as dropped, unlike a rendered one', () => {
+			setNotify(dropAll);
+			const dropped = toast.showMessage({ message: 'Dropped' });
+			setNotify(createNotifySpy());
+			const rendered = toast.showMessage({ message: 'Rendered' });
+
+			expect(isDroppedNotification(dropped)).toBe(true);
+			expect(isDroppedNotification(rendered)).toBe(false);
+		});
 	});
 
 	describe('clearAllStickyNotifications', () => {
@@ -350,6 +360,43 @@ describe('useToast', () => {
 
 		it('should handle being called when there are no sticky notifications', () => {
 			expect(() => toast.clearAllStickyNotifications()).not.toThrow();
+		});
+	});
+
+	describe('keepTitleCase', () => {
+		let notifySpy: ReturnType<typeof createNotifySpy>;
+
+		beforeEach(() => {
+			notifySpy = createNotifySpy();
+			setNotify(notifySpy);
+		});
+
+		afterEach(() => {
+			setNotify(ElNotification);
+		});
+
+		it('adds the keep-title-case modifier and keeps the default class', () => {
+			useToast().showMessage({ message: 'Added', title: 'iOS team', keepTitleCase: true });
+
+			const options = notifySpy.mock.calls[0][0];
+			expect(options.customClass).toBe('content-toast el-notification--keep-title-case');
+			expect(options).not.toHaveProperty('keepTitleCase');
+		});
+
+		it('adds the modifier to a class from the caller', () => {
+			useToast().showMessage({ message: 'Added', customClass: 'clickable', keepTitleCase: true });
+
+			expect(notifySpy).toHaveBeenCalledWith(
+				expect.objectContaining({ customClass: 'clickable el-notification--keep-title-case' }),
+			);
+		});
+
+		it('keeps only the default class without the option', () => {
+			useToast().showMessage({ message: 'Added' });
+
+			expect(notifySpy).toHaveBeenCalledWith(
+				expect.objectContaining({ customClass: 'content-toast' }),
+			);
 		});
 	});
 

@@ -200,6 +200,21 @@ describe('InstanceAiModelService', () => {
 			const headers = await headersSentByAnthropicClient();
 			expect(headers.get('x-n8n-feature')).toBeNull();
 		});
+
+		it('gives the client the headers of an endpoint config', async () => {
+			settingsService.resolveModelConfig.mockResolvedValue({
+				kind: 'endpoint',
+				id: 'anthropic/claude-x',
+				url: '',
+				headers: { 'x-team': 'platform' },
+			});
+
+			await service.resolveAgentModelConfig(fakeUser);
+
+			expect(createAnthropic).toHaveBeenCalledWith(
+				expect.objectContaining({ headers: { 'x-team': 'platform' } }),
+			);
+		});
 	});
 
 	describe('isProxyEnabled', () => {
@@ -433,6 +448,23 @@ describe('InstanceAiModelService', () => {
 					id: 'google-vertex-anthropic/claude-opus-4-8' as const,
 				},
 			],
+			[
+				{
+					kind: 'google-vertex' as const,
+					id: 'google-vertex/gemini-4-neon' as const,
+					project: 'acme',
+					location: 'global',
+					clientEmail: 'svc@acme.iam.gserviceaccount.com',
+					privateKey: 'private-key',
+				},
+			],
+			[
+				{
+					kind: 'aws-bedrock' as const,
+					id: 'aws-bedrock/us.anthropic.claude-opus-4-8' as const,
+					region: 'us-east-1',
+				},
+			],
 			[{ provider: 'anthropic.messages', modelId: 'claude-opus-5-5' }],
 		])('uses the main model when no utility model is set for %j', async (mainModel) => {
 			settingsService.getConfiguredUtilityModelName.mockReturnValue('');
@@ -440,6 +472,56 @@ describe('InstanceAiModelService', () => {
 			await expect(
 				service.resolveUtilityModelConfig(fakeUser, mainModel as never, {}),
 			).resolves.toBeUndefined();
+		});
+
+		it('runs configured utility and approval-judge overrides on google-vertex credentials', async () => {
+			settingsService.getConfiguredUtilityModelName.mockReturnValue(
+				'google-vertex/gemini-3.8-flash',
+			);
+			settingsService.getConfiguredApprovalJudgeModelName.mockReturnValue('gemini-3.8-flash');
+			const mainModel = {
+				kind: 'google-vertex' as const,
+				id: 'google-vertex/gemini-4-neon' as const,
+				project: 'acme',
+				location: 'global',
+				clientEmail: 'svc@acme.iam.gserviceaccount.com',
+				privateKey: 'private-key',
+			};
+
+			await expect(service.resolveUtilityModelConfig(fakeUser, mainModel, {})).resolves.toEqual({
+				...mainModel,
+				id: 'google-vertex/gemini-3.8-flash',
+			});
+			await expect(
+				service.resolveApprovalJudgeModelConfig(fakeUser, mainModel, {}),
+			).resolves.toEqual({
+				...mainModel,
+				id: 'google-vertex/gemini-3.8-flash',
+			});
+		});
+
+		it('runs a utility model on a Foundry deployment without the API format of the main model', async () => {
+			settingsService.getConfiguredUtilityModelName.mockReturnValue('phi-4-mini');
+			const connection = {
+				kind: 'azure-openai' as const,
+				endpointType: 'foundry' as const,
+				baseURL: 'https://acme.services.ai.azure.com/openai/v1',
+				apiKey: 'az-key',
+			};
+			// The saved connection pins the Responses API for the main model
+			settingsService.resolveCredentialModelConfig.mockResolvedValueOnce({
+				...connection,
+				id: 'azure-openai/phi-4-mini',
+				apiStyle: 'responses',
+			});
+
+			await expect(
+				service.resolveUtilityModelConfig(
+					fakeUser,
+					{ ...connection, id: 'azure-openai/prod-gpt', apiStyle: 'responses' },
+					{},
+				),
+			).resolves.toEqual({ ...connection, id: 'azure-openai/phi-4-mini' });
 		});
 
 		it('runs a configured utility model on a provider without a default', async () => {
@@ -531,6 +613,78 @@ describe('InstanceAiModelService', () => {
 			await expect(
 				service.resolveUtilityModelConfig(fakeUser, proxyMainModel, {}),
 			).resolves.toBeUndefined();
+		});
+	});
+
+	describe('resolveApprovalJudgeModelConfig', () => {
+		const tokenManager = { getAuthHeaders: vi.fn() } as never;
+		const proxyRun = { proxyBaseUrl: 'https://proxy.base', tokenManager };
+		const mainModel = { provider: 'anthropic.messages', modelId: 'claude-opus-5-5' } as never;
+
+		beforeEach(() => {
+			aiService.isProxyEnabled.mockReturnValue(false);
+			// The proxy path reads the main model id, so set it here instead of relying on an earlier test.
+			settingsService.getConfiguredModelId.mockReturnValue('anthropic/claude-opus-5-5');
+			settingsService.resolveModelName.mockReturnValue('claude-opus-5-5');
+			settingsService.getConfiguredUtilityModelName.mockReturnValue('');
+		});
+
+		it('uses the utility model when no judge model is configured', async () => {
+			settingsService.getConfiguredApprovalJudgeModelName.mockReturnValue('');
+
+			await expect(
+				service.resolveApprovalJudgeModelConfig(fakeUser, 'anthropic/claude-opus-5-5', {}),
+			).resolves.toBe('anthropic/claude-haiku-5-5');
+		});
+
+		it('uses the main model when neither a judge nor a utility model applies', async () => {
+			settingsService.getConfiguredApprovalJudgeModelName.mockReturnValue('');
+
+			await expect(
+				service.resolveApprovalJudgeModelConfig(fakeUser, 'custom/my-model', {}),
+			).resolves.toBe('custom/my-model');
+		});
+
+		it('routes the judge model name through the run proxy', async () => {
+			settingsService.getConfiguredApprovalJudgeModelName.mockReturnValue('claude-haiku-5-5');
+			const judgeModel = { provider: 'anthropic.messages', modelId: 'claude-haiku-5-5' };
+			createProxyLanguageModel.mockResolvedValue(judgeModel);
+
+			await expect(
+				service.resolveApprovalJudgeModelConfig(fakeUser, mainModel, proxyRun),
+			).resolves.toBe(judgeModel);
+			expect(createProxyLanguageModel).toHaveBeenCalledWith(
+				expect.objectContaining({ modelId: 'claude-haiku-5-5', tokenManager }),
+			);
+		});
+
+		it('renames a provider/model main model on the direct path', async () => {
+			settingsService.getConfiguredApprovalJudgeModelName.mockReturnValue(
+				'anthropic/claude-haiku-5-5',
+			);
+
+			await expect(
+				service.resolveApprovalJudgeModelConfig(fakeUser, 'anthropic/claude-opus-5-5', {}),
+			).resolves.toBe('anthropic/claude-haiku-5-5');
+		});
+
+		it('uses the utility model when the judge model cannot be resolved', async () => {
+			settingsService.getConfiguredApprovalJudgeModelName.mockReturnValue('claude-sonnet-5-5');
+			const utilityModel = { provider: 'anthropic.messages', modelId: 'claude-haiku-5-5' };
+			createProxyLanguageModel
+				.mockRejectedValueOnce(new Error('unknown model'))
+				.mockResolvedValueOnce(utilityModel);
+
+			await expect(
+				service.resolveApprovalJudgeModelConfig(fakeUser, mainModel, proxyRun),
+			).resolves.toBe(utilityModel);
+			expect(createProxyLanguageModel).toHaveBeenLastCalledWith(
+				expect.objectContaining({ modelId: 'claude-haiku-5-5' }),
+			);
+			expect(logger.warn).toHaveBeenCalledWith(
+				'Failed to resolve the Instance AI approval judge model, using the utility or main model',
+				expect.objectContaining({ modelName: 'claude-sonnet-5-5' }),
+			);
 		});
 	});
 });

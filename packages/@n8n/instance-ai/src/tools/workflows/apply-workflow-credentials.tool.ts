@@ -25,7 +25,9 @@ import { ORCHESTRATION_TOOL_IDS } from '../tool-ids';
 export const applyWorkflowCredentialsInputSchema = z.object({
 	workItemId: z.string().describe('The work item ID from the build (wi_XXXXXXXX)'),
 	workflowId: z.string().describe('The workflow ID to update'),
-	credentials: z.record(z.string()).describe('Map of credentialType → credentialId to apply'),
+	credentials: z
+		.record(z.string(), z.string())
+		.describe('Map of credentialType → credentialId to apply'),
 });
 
 export function createApplyWorkflowCredentialsTool(context: OrchestrationContext) {
@@ -136,10 +138,12 @@ export function createApplyWorkflowCredentialsTool(context: OrchestrationContext
 					model: context.modelId,
 					utilityModel: context.domainContext.utilityModelId,
 					modelFetch: context.modelFetch,
+					onHelperUsage: context.domainContext.onHelperUsage,
 				});
 				if (patch) {
 					await context.workflowTaskService.updateBuildOutcome(input.workItemId, {
 						...patch,
+						// oxlint-disable-next-line typescript/no-deprecated -- Clear saved legacy pin data after real credentials are applied.
 						verificationPinData: undefined,
 					});
 				}

@@ -76,7 +76,7 @@ describe('WorkflowHistoryContent', () => {
 
 	test.each(actionTypes)('should emit %s event', async (action) => {
 		const workflowVersion = workflowVersionDataFactory();
-		const { getByTestId, emitted } = renderComponent({
+		const { getByRole, getByTestId, emitted } = renderComponent({
 			pinia,
 			props: {
 				workflow: null,
@@ -86,7 +86,7 @@ describe('WorkflowHistoryContent', () => {
 		});
 
 		await userEvent.click(getByTestId('action-toggle-button'));
-		expect(getByTestId('action-toggle-dropdown')).toBeInTheDocument();
+		expect(getByRole('menu')).toBeInTheDocument();
 
 		await userEvent.click(getByTestId(`action-${action}`));
 		expect(emitted().action).toEqual([
@@ -123,7 +123,7 @@ describe('WorkflowHistoryContent', () => {
 		expect(button.className).toContain('loading');
 		expect(button).toHaveTextContent('Actions');
 		expect(button.querySelector('[data-icon="chevron-down"]')).toBeInTheDocument();
-		expect(button.querySelector('[data-spinner="grid"]')).toBeInTheDocument();
+		expect(button.querySelector('.n8n-spinner')).toBeInTheDocument();
 
 		await rerender({ ...props, pendingVersionId: null });
 
@@ -133,7 +133,7 @@ describe('WorkflowHistoryContent', () => {
 		expect(idleButton.className).not.toContain('loading');
 		expect(idleButton).toHaveTextContent('Actions');
 		expect(idleButton.querySelector('[data-icon="chevron-down"]')).toBeInTheDocument();
-		expect(idleButton.querySelector('[data-spinner="grid"]')).not.toBeInTheDocument();
+		expect(idleButton.querySelector('.n8n-spinner')).not.toBeInTheDocument();
 	});
 
 	it('keeps the actions button idle when a different version is pending', () => {

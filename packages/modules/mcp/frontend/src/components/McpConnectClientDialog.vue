@@ -11,19 +11,23 @@ import {
 	N8nDialogTitle,
 	N8nDropdownMenu,
 	N8nIcon,
-	N8nSettingsRow,
-	N8nSettingsRowGroup,
+	N8nLink,
+	N8nItem,
+	N8nItemGroup,
 	N8nTabs,
 	N8nText,
 } from '@n8n/design-system';
 import type { DropdownMenuItemProps, TabOptions } from '@n8n/design-system';
 import { useTelemetry } from '@n8n/composables/useTelemetry';
+import { capabilities, capabilityRegistry } from '@n8n/frontend-module-sdk';
+import { VIEWS } from '@n8n/frontend-constants/views';
 import { useMCPStore } from '../mcp.store';
 import { getMcpClientCatalog } from '../mcp.clients.catalog';
 import type { McpClientSetup } from '../mcp.clients.catalog';
 import ConnectionParameter from './ConnectionParameter.vue';
 import McpConfigSnippet from './McpConfigSnippet.vue';
 import McpAccessTokenTab from './McpAccessTokenTab.vue';
+import McpChatGptSetup from './McpChatGptSetup.vue';
 
 const i18n = useI18n();
 const telemetry = useTelemetry();
@@ -153,6 +157,29 @@ const serverUrlDescription = computed(() =>
 		interpolate: { client: activeClient.value?.name ?? '' },
 	}),
 );
+
+const preferencesEntryPoints = capabilityRegistry.tryUse(capabilities.mcpPreferencesEntryPoints);
+const showPreferencesPrompt = computed(() => !!preferencesEntryPoints?.entryPoint());
+const activeClientName = computed(() => activeClient.value?.name ?? '');
+const preferencesPromptTitle = computed(() =>
+	i18n.baseText('settings.mcp.connectDialog.preferences.title', {
+		interpolate: { client: activeClientName.value },
+	}),
+);
+const preferencesPromptDescription = computed(() =>
+	i18n.baseText('settings.mcp.connectDialog.preferences.description', {
+		interpolate: { client: activeClientName.value },
+	}),
+);
+
+const onPreferencesPromptCopy = () => {
+	preferencesEntryPoints?.trackPromptCopied(activeClientId.value);
+};
+
+const onPreferencesLinkClick = () => {
+	preferencesEntryPoints?.trackEntryPointClicked('connect_dialog');
+	onOpenChange(false);
+};
 </script>
 
 <template>
@@ -180,13 +207,12 @@ const serverUrlDescription = computed(() =>
 			</div>
 		</N8nDialogHeader>
 		<N8nDialogBody :class="$style.body">
-			<N8nSettingsRowGroup v-if="activeMethod === 'oauth'">
-				<N8nSettingsRow
+			<N8nItemGroup v-if="activeMethod === 'oauth'" :class="$style.group">
+				<N8nItem
 					:title="i18n.baseText('settings.mcp.connectDialog.yourClient.title')"
 					:description="i18n.baseText('settings.mcp.connectDialog.yourClient.description')"
-					:show-divider="!!activeClient"
 				>
-					<template #action>
+					<template #actions>
 						<N8nDropdownMenu
 							:items="clientMenuItems"
 							placement="bottom-end"
@@ -234,18 +260,18 @@ const serverUrlDescription = computed(() =>
 							</template>
 						</N8nDropdownMenu>
 					</template>
-				</N8nSettingsRow>
+				</N8nItem>
 
 				<!-- CLI: one command adds the server (requires the client installed and
 				     writes its config), OR edit the config file manually → Authenticate. -->
 				<template v-if="activeClient?.category === 'cli'">
-					<N8nSettingsRow
-						layout="vertical"
-						:show-divider="false"
+					<N8nItem
+						orientation="vertical"
+						data-divider="none"
 						:title="installTitle"
 						:description="installDescription"
 					>
-						<template #action>
+						<template #actions>
 							<ConnectionParameter
 								id="mcp-install-command"
 								:class="$style['copy-field']"
@@ -254,14 +280,14 @@ const serverUrlDescription = computed(() =>
 								@copy="trackCopy('install-command')"
 							/>
 						</template>
-					</N8nSettingsRow>
-					<N8nSettingsRow
-						layout="vertical"
-						:show-divider="false"
+					</N8nItem>
+					<N8nItem
+						orientation="vertical"
+						data-divider="none"
 						:title="i18n.baseText('settings.mcp.connectDialog.configure.titleAlt')"
 						:description="i18n.baseText('settings.mcp.connectDialog.configure.descriptionAlt')"
 					>
-						<template #action>
+						<template #actions>
 							<McpConfigSnippet
 								:class="$style['copy-field']"
 								:value="activeClient.configSnippet ?? ''"
@@ -269,14 +295,14 @@ const serverUrlDescription = computed(() =>
 								@copy="trackCopy('config')"
 							/>
 						</template>
-					</N8nSettingsRow>
-					<N8nSettingsRow
-						layout="vertical"
-						:show-divider="false"
+					</N8nItem>
+					<N8nItem
+						orientation="vertical"
+						data-divider="none"
 						:title="i18n.baseText('settings.mcp.connectDialog.authenticate.title')"
 						:description="authenticateDescription"
 					>
-						<template #action>
+						<template #actions>
 							<ConnectionParameter
 								id="mcp-auth-command"
 								:class="$style['copy-field']"
@@ -285,18 +311,25 @@ const serverUrlDescription = computed(() =>
 								@copy="trackCopy('auth-command')"
 							/>
 						</template>
-					</N8nSettingsRow>
+					</N8nItem>
 				</template>
+
+				<!-- ChatGPT has no one-click setup, so it gets numbered steps for its web and desktop apps. -->
+				<McpChatGptSetup
+					v-else-if="activeClient?.id === 'chatgpt'"
+					:server-url="serverUrl"
+					@copy="trackCopy"
+				/>
 
 				<!-- Web: one-click connector (when supported) + the mandatory server URL to paste in. -->
 				<template v-else-if="activeClient?.category === 'web'">
-					<N8nSettingsRow
+					<N8nItem
 						v-if="activeClient.addUrl"
-						:show-divider="false"
+						data-divider="none"
 						:title="i18n.baseText('settings.mcp.connectDialog.oneClick.title')"
 						:description="oneClickDescription"
 					>
-						<template #action>
+						<template #actions>
 							<N8nButton
 								variant="outline"
 								size="medium"
@@ -312,14 +345,14 @@ const serverUrlDescription = computed(() =>
 								{{ addButtonLabel }}
 							</N8nButton>
 						</template>
-					</N8nSettingsRow>
-					<N8nSettingsRow
-						layout="vertical"
-						:show-divider="false"
+					</N8nItem>
+					<N8nItem
+						orientation="vertical"
+						data-divider="none"
 						:title="i18n.baseText('settings.mcp.connectDialog.serverUrl')"
 						:description="serverUrlDescription"
 					>
-						<template #action>
+						<template #actions>
 							<ConnectionParameter
 								id="mcp-web-server-url"
 								:class="$style['copy-field']"
@@ -328,18 +361,18 @@ const serverUrlDescription = computed(() =>
 								@copy="trackCopy('server-url')"
 							/>
 						</template>
-					</N8nSettingsRow>
+					</N8nItem>
 				</template>
 
 				<!-- IDE: one-click deep link (when supported) + manual config -->
 				<template v-else-if="activeClient">
-					<N8nSettingsRow
+					<N8nItem
 						v-if="activeClient.deepLink"
-						:show-divider="false"
+						data-divider="none"
 						:title="i18n.baseText('settings.mcp.connectDialog.oneClick.title')"
 						:description="oneClickDescription"
 					>
-						<template #action>
+						<template #actions>
 							<N8nButton
 								variant="outline"
 								size="medium"
@@ -354,14 +387,14 @@ const serverUrlDescription = computed(() =>
 								{{ addButtonLabel }}
 							</N8nButton>
 						</template>
-					</N8nSettingsRow>
-					<N8nSettingsRow
-						layout="vertical"
-						:show-divider="false"
+					</N8nItem>
+					<N8nItem
+						orientation="vertical"
+						data-divider="none"
 						:title="i18n.baseText('settings.mcp.connectDialog.serverUrl')"
 						:description="serverUrlDescription"
 					>
-						<template #action>
+						<template #actions>
 							<ConnectionParameter
 								id="mcp-server-url"
 								:class="$style['copy-field']"
@@ -370,23 +403,69 @@ const serverUrlDescription = computed(() =>
 								@copy="trackCopy('server-url')"
 							/>
 						</template>
-					</N8nSettingsRow>
-					<N8nSettingsRow
-						layout="vertical"
-						:show-divider="false"
+					</N8nItem>
+					<N8nItem
+						orientation="vertical"
+						data-divider="none"
 						:title="i18n.baseText('settings.mcp.connectDialog.configure.title')"
 						:description="configureDescription"
 					>
-						<template #action>
+						<template #actions>
 							<McpConfigSnippet
 								:class="$style['copy-field']"
 								:value="activeClient.configSnippet ?? ''"
 								@copy="trackCopy('config')"
 							/>
 						</template>
-					</N8nSettingsRow>
+					</N8nItem>
 				</template>
-			</N8nSettingsRowGroup>
+
+				<N8nItem
+					v-if="showPreferencesPrompt && activeClient && activeClient.id !== 'chatgpt'"
+					orientation="vertical"
+					data-divider="none"
+					data-test-id="mcp-connect-preferences-prompt"
+				>
+					<template #content>
+						<div :class="$style['prompt-info']">
+							<span :class="$style['prompt-title']">
+								<N8nText step="sm" color="text-dark" bold>
+									{{ preferencesPromptTitle }}
+								</N8nText>
+								<N8nText step="2xs" color="text-light">
+									{{ i18n.baseText('settings.mcp.connectDialog.preferences.optional') }}
+								</N8nText>
+							</span>
+							<N8nText step="sm" color="text-base">
+								{{ preferencesPromptDescription }}
+							</N8nText>
+						</div>
+					</template>
+					<template #actions>
+						<div :class="$style['copy-field']">
+							<McpConfigSnippet
+								wrap
+								:value="i18n.baseText('settings.mcp.connectDialog.preferences.prompt')"
+								language="text"
+								@copy="onPreferencesPromptCopy"
+							/>
+							<N8nText tag="p" size="small" color="text-base" :class="$style['prompt-hint']">
+								{{ i18n.baseText('settings.mcp.connectDialog.preferences.settingsHint') }}
+								<N8nLink
+									:to="{ name: VIEWS.SETTINGS_CONTEXT_PREFERENCES }"
+									size="small"
+									underline
+									data-test-id="mcp-connect-preferences-link"
+									data-attr="mcp-connect-preferences-link"
+									@click="onPreferencesLinkClick"
+								>
+									{{ i18n.baseText('settings.mcp.connectDialog.preferences.settingsLink') }}
+								</N8nLink>
+							</N8nText>
+						</div>
+					</template>
+				</N8nItem>
+			</N8nItemGroup>
 
 			<div v-else data-test-id="mcp-connect-token-setup">
 				<McpAccessTokenTab :server-url="serverUrl" @copied="handleTokenTabCopy" />
@@ -396,6 +475,10 @@ const serverUrlDescription = computed(() =>
 </template>
 
 <style lang="scss" module>
+.group {
+	--n8n-item-group--shadow: none;
+}
+
 .header {
 	border-bottom: var(--border);
 	padding-block-end: 0;
@@ -460,5 +543,21 @@ const serverUrlDescription = computed(() =>
    should span the full row width. */
 .copy-field {
 	width: 100%;
+}
+
+.prompt-info {
+	display: flex;
+	flex-direction: column;
+	gap: var(--spacing--5xs);
+}
+
+.prompt-title {
+	display: inline-flex;
+	align-items: baseline;
+	gap: var(--spacing--2xs);
+}
+
+.prompt-hint {
+	margin-top: var(--spacing--2xs);
 }
 </style>

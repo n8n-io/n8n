@@ -1,8 +1,20 @@
 <script setup lang="ts">
-import { computed, ref, useCssModule, useId, useSlots, useTemplateRef } from 'vue';
+import { reactiveOmit } from '@vueuse/core';
+import {
+	computed,
+	ref,
+	useAttrs,
+	useCssModule,
+	useId,
+	useSlots,
+	useTemplateRef,
+	type HTMLAttributes,
+} from 'vue';
 import N8nText from '../N8nText';
 
 import type { SliderEmits, SliderProps, SliderValue } from './Slider.types';
+
+defineOptions({ inheritAttrs: false });
 
 const props = withDefaults(defineProps<SliderProps>(), {
 	size: 'large',
@@ -20,6 +32,24 @@ const emit = defineEmits<SliderEmits>();
 const styles = useCssModule();
 const labelId = useId();
 const slots = useSlots();
+const attrs = useAttrs();
+function getControlAttrs(): Pick<HTMLAttributes, 'id' | 'aria-invalid' | 'aria-describedby'> {
+	const invalid = attrs['aria-invalid'];
+	const describedBy = attrs['aria-describedby'];
+	return {
+		id: typeof attrs.id === 'string' ? attrs.id : undefined,
+		'aria-describedby': typeof describedBy === 'string' ? describedBy : undefined,
+		'aria-invalid':
+			typeof invalid === 'boolean' ||
+			invalid === 'true' ||
+			invalid === 'false' ||
+			invalid === 'grammar' ||
+			invalid === 'spelling'
+				? invalid
+				: undefined,
+	};
+}
+const rootAttrs = reactiveOmit(attrs, 'id', 'aria-invalid', 'aria-describedby', 'aria-required');
 
 defineSlots<{
 	/** Replaces the visible label text. */
@@ -188,7 +218,7 @@ function handleDragEnd(event: PointerEvent) {
 </script>
 
 <template>
-	<div :class="[$style.wrapper, sizeClass]">
+	<div v-bind="rootAttrs" :class="[$style.wrapper, sizeClass]">
 		<div v-if="hasLabel() || !hideValue" :class="$style.header">
 			<N8nText
 				v-if="hasLabel()"
@@ -224,6 +254,7 @@ function handleDragEnd(event: PointerEvent) {
 		>
 			<div
 				ref="control"
+				v-bind="getControlAttrs()"
 				:class="$style.control"
 				role="slider"
 				:tabindex="disabled ? -1 : 0"
@@ -252,6 +283,7 @@ function handleDragEnd(event: PointerEvent) {
 <style lang="scss" module>
 @use '../../css/mixins/motion';
 @use '../../css/mixins/focus';
+@use '../../css/mixins/input' as input-mixin;
 
 .wrapper {
 	display: flex;
@@ -278,6 +310,11 @@ function handleDragEnd(event: PointerEvent) {
 	border: 1px solid var(--n8n-slider--background, var(--border-color));
 	background-color: var(--n8n-slider--background, var(--background--subtle));
 	overflow: hidden;
+
+	&:has(> [aria-invalid='true']) {
+		@include input-mixin.invalid-variables;
+		border-color: var(--input--border-color);
+	}
 
 	&:focus-within {
 		@include focus.focus-ring-with-border;
