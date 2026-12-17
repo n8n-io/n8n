@@ -26,6 +26,8 @@ const COLUMNS: Array<{ table: string; column: string; from: 128 | 255 }> = [
 	{ table: 'agent_file_grants', column: 'threadId', from: 128 },
 	// The session ledger key is the root thread id.
 	{ table: 'agent_budget_spend', column: 'key', from: 128 },
+	// Agent turns record their thread id with each model call.
+	{ table: 'model_usage', column: 'threadId', from: 128 },
 	{ table: 'agents_messages', column: 'threadId', from: 255 },
 	{ table: 'agents_memory_entry_sources', column: 'threadId', from: 255 },
 	{ table: 'agents_memory_entry_candidates', column: 'threadId', from: 255 },

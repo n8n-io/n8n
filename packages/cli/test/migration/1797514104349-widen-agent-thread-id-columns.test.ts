@@ -31,6 +31,7 @@ const COLUMNS = [
 	['agent_model_comparison_run', 'sessionId', 128],
 	['agent_file_grants', 'threadId', 128],
 	['agent_budget_spend', 'key', 128],
+	['model_usage', 'threadId', 128],
 	['agents_messages', 'threadId', 255],
 	['agents_memory_entry_sources', 'threadId', 255],
 	['agents_memory_entry_candidates', 'threadId', 255],
@@ -98,6 +99,12 @@ describe('WidenAgentThreadIdColumns migration', () => {
 				`INSERT INTO ${escape.tableName('agent_budget_spend')} ("key", "totalUsd") VALUES (:threadId, 1)`,
 				{ threadId },
 			);
+			// An agent turn records its thread id with each model call.
+			await runQuery(
+				`INSERT INTO ${escape.tableName('model_usage')} ("callId", "finishedAt", "callerType", "provider", "model", "threadId")
+				 VALUES ('call-1', CURRENT_TIMESTAMP, 'agent', 'openai', 'gpt-4o', :threadId)`,
+				{ threadId },
+			);
 		});
 	}
 
@@ -163,7 +170,7 @@ describe('WidenAgentThreadIdColumns migration', () => {
 				await insertThreadWithMessage(agentThreadId);
 
 				await expect(undoLastSingleMigration()).rejects.toThrow(
-					'Cannot narrow the agent thread and resource id columns, because these columns hold longer ids: agents_threads.id (1 rows longer than 128), agent_budget_spend.key (1 rows longer than 128), agents_messages.threadId (1 rows longer than 255), agents_threads.resourceId (1 rows longer than 255), agents_messages.resourceId (1 rows longer than 255).',
+					'Cannot narrow the agent thread and resource id columns, because these columns hold longer ids: agents_threads.id (1 rows longer than 128), agent_budget_spend.key (1 rows longer than 128), model_usage.threadId (1 rows longer than 128), agents_messages.threadId (1 rows longer than 255), agents_threads.resourceId (1 rows longer than 255), agents_messages.resourceId (1 rows longer than 255).',
 				);
 				expect(await readDeclaredTypes()).toEqual(COLUMNS.map(() => 'varchar(1024)'));
 			},

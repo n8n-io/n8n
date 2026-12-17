@@ -47,7 +47,8 @@ export class ModelUsageEntity extends BaseEntity {
 	@Column({ type: 'varchar', length: 36, nullable: true })
 	agentId: string | null;
 
-	@Column({ type: 'varchar', length: 128, nullable: true })
+	/** An agent thread id, as wide as the agent thread id columns: long Teams ids must fit. */
+	@Column({ type: 'varchar', length: 1024, nullable: true })
 	threadId: string | null;
 
 	@Column({ type: 'varchar', length: 36, nullable: true })
