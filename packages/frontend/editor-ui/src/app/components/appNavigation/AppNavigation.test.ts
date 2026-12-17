@@ -40,12 +40,11 @@ const sectionsFor = (itemId: string | null | undefined): AppNavSection[] =>
 	itemId === 'overview' ? [favorites.value] : [];
 
 const navProjects = ref<AppNavProject[]>([]);
-const navProject = (id: string, label: string, isPinned = false): AppNavProject => ({
+const navProject = (id: string, label: string): AppNavProject => ({
 	id,
 	label,
 	icon: { type: 'icon', value: 'layers' },
 	isPersonal: id === 'personal',
-	isPinned,
 	isCurrent: false,
 	to: `/projects/${id}/workflows`,
 	links: [],
@@ -214,10 +213,10 @@ describe('AppNavigation', () => {
 	});
 
 	describe('projects', () => {
-		it('lists Personal first, then the pinned projects, then the others', () => {
+		it('lists Personal first, then the team projects in the given order', () => {
 			navProjects.value = [
 				navProject('p1', 'Marketing'),
-				navProject('p2', 'Sales', true),
+				navProject('p2', 'Sales'),
 				navProject('personal', 'Personal'),
 			];
 			const { getAllByTestId } = setup({
@@ -229,7 +228,7 @@ describe('AppNavigation', () => {
 
 			expect(
 				getAllByTestId('app-nav-projects-project').map((row) => row.textContent?.trim()),
-			).toEqual(['Personal', 'Sales', 'Marketing']);
+			).toEqual(['Personal', 'Marketing', 'Sales']);
 		});
 
 		it('shows the Projects heading and the create button only with team projects', () => {

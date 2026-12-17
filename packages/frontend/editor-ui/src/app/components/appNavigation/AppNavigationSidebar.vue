@@ -134,11 +134,11 @@ const insightsItem = computed<IMenuItem>(() => ({
 // The user can fold the chats away. The choice stays across reloads.
 const chatsCollapsed = useLocalStorage('appNavigation.chatsCollapsed', false);
 
-// Pinned projects come first, after Personal, so a pin also orders the list.
+// Personal comes first, then the team projects by name. Starred projects also show under
+// Favorites, as on master, so the star does not change the order here.
 const orderedProjects = computed(() => [
 	...props.projects.filter((project) => project.isPersonal),
-	...props.projects.filter((project) => !project.isPersonal && project.isPinned),
-	...props.projects.filter((project) => !project.isPersonal && !project.isPinned),
+	...props.projects.filter((project) => !project.isPersonal),
 ]);
 </script>
 

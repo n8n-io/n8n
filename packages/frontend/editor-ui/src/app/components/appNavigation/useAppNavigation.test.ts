@@ -349,17 +349,16 @@ describe('useAppNavigation', () => {
 			const { nav } = setup();
 
 			expect(
-				nav.projects.value.map(({ id, label, isPersonal, isPinned, isCurrent }) => ({
+				nav.projects.value.map(({ id, label, isPersonal, isCurrent }) => ({
 					id,
 					label,
 					isPersonal,
-					isPinned,
 					isCurrent,
 				})),
 			).toEqual([
-				{ id: 'personal-1', label: 'Personal', isPersonal: true, isPinned: true, isCurrent: false },
-				{ id: 'team-a', label: 'alpha', isPersonal: false, isPinned: false, isCurrent: true },
-				{ id: 'team-b', label: 'Beta', isPersonal: false, isPinned: true, isCurrent: false },
+				{ id: 'personal-1', label: 'Personal', isPersonal: true, isCurrent: false },
+				{ id: 'team-a', label: 'alpha', isPersonal: false, isCurrent: true },
+				{ id: 'team-b', label: 'Beta', isPersonal: false, isCurrent: false },
 			]);
 			const current = nav.projects.value[1].links.find((link) => link.active);
 			expect(current?.id).toBe(VIEWS.PROJECTS_CREDENTIALS);
@@ -547,7 +546,7 @@ describe('useAppNavigation', () => {
 			expect(setup().nav.sectionsFor(ASSISTANT_ITEM_ID)).toHaveLength(1);
 		});
 
-		it('lists the starred items under Overview in starred order, without projects', () => {
+		it('lists the starred items under Overview in starred order, with projects', () => {
 			// The server lists the newest favorite first.
 			mockedStore(useFavoritesStore).favorites = [
 				favorite('wf-1', 'workflow', 'Sync orders'),
@@ -557,14 +556,22 @@ describe('useAppNavigation', () => {
 			route.current.name = VIEWS.WORKFLOW;
 			route.current.params = { workflowId: 'wf-1' };
 
-			const [, favorites] = setup().nav.sectionsFor(OVERVIEW_ITEM_ID);
+			const { nav } = setup();
+			const [, favorites] = nav.sectionsFor(OVERVIEW_ITEM_ID);
+			const projectIcon = nav.projects.value.find((project) => project.id === 'team-a')?.icon;
 
 			expect(favorites.id).toBe('overview-favorites');
 			expect(favorites.links.map(({ label, icon, active }) => ({ label, icon, active }))).toEqual([
 				{ label: 'Support bot', icon: 'bot', active: false },
+				// A starred project shows its own icon, as in the projects list.
+				{ label: 'alpha', icon: projectIcon, active: false },
 				{ label: 'Sync orders', icon: 'workflow', active: true },
 			]);
-			expect(favorites.links[1].favorite).toEqual({ resourceId: 'wf-1', resourceType: 'workflow' });
+			expect(favorites.links[1].to).toEqual({
+				name: VIEWS.PROJECTS_WORKFLOWS,
+				params: { projectId: 'team-a' },
+			});
+			expect(favorites.links[2].favorite).toEqual({ resourceId: 'wf-1', resourceType: 'workflow' });
 		});
 
 		it('highlights an open favorite workflow, not also the project it lives in', () => {

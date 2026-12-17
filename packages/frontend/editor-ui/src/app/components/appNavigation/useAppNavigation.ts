@@ -128,8 +128,6 @@ export type AppNavProject = {
 	label: string;
 	icon: IconOrEmoji;
 	isPersonal: boolean;
-	/** The project has an item of its own in the rail. */
-	isPinned: boolean;
 	/** The current page belongs to the project. */
 	isCurrent: boolean;
 	/** The workflows of the project, the page that opens the project */
@@ -634,12 +632,13 @@ export function useAppNavigation() {
 	}
 
 	/**
-	 * The starred workflows, agents, data tables and folders, in the order the user starred
-	 * them. Starred projects are not listed: they come first in the rail instead.
+	 * The starred projects, workflows, agents, data tables and folders, in the order the user
+	 * starred them. A project shows its own icon, as in the projects list.
 	 */
 	function favoritesSection(): AppNavSection {
 		const entries = new Map<string, FavoriteGroupItem>(
 			[
+				...favoriteNavItems.favoriteProjectItems.value,
 				...favoriteNavItems.favoriteWorkflowItems.value,
 				...favoriteNavItems.favoriteAgentItems.value,
 				...favoriteNavItems.favoriteDataTableItems.value,
@@ -655,7 +654,10 @@ export function useAppNavigation() {
 				{
 					id: entry.menuItem.id,
 					label: entry.menuItem.label,
-					icon: FAVORITE_ICONS[entry.resourceType] ?? DEFAULT_PAGE_ICON,
+					icon:
+						entry.resourceType === 'project'
+							? projectIcon(findProject(entry.resourceId)?.icon)
+							: (FAVORITE_ICONS[entry.resourceType] ?? DEFAULT_PAGE_ICON),
 					to,
 					active: isFavoriteActive(to),
 					favorite: { resourceId: entry.resourceId, resourceType: entry.resourceType },
@@ -703,7 +705,6 @@ export function useAppNavigation() {
 
 	/** Every project of the user, Personal first, each with its pages */
 	const projects = computed<AppNavProject[]>(() => {
-		const pinned = new Set(favoritesStore.projectFavoriteIds);
 		const entries: AppNavProject[] = [];
 		const personal = projectsStore.personalProject;
 		if (personal) {
@@ -712,7 +713,6 @@ export function useAppNavigation() {
 				label: i18n.baseText('projects.menu.personal'),
 				icon: { type: 'icon', value: 'user' },
 				isPersonal: true,
-				isPinned: true,
 				isCurrent: highlightedProjectId.value === personal.id,
 				to: projectRoute(personal.id),
 				links: pageLinks('project', personal),
@@ -724,7 +724,6 @@ export function useAppNavigation() {
 				label: project.name ?? '',
 				icon: projectIcon(project.icon),
 				isPersonal: false,
-				isPinned: pinned.has(project.id),
 				isCurrent: highlightedProjectId.value === project.id,
 				to: projectRoute(project.id),
 				links: pageLinks('project', project),
