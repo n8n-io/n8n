@@ -1,4 +1,5 @@
 import get from 'lodash/get';
+import { DateTime } from 'luxon';
 import type {
 	ICredentialDataDecryptedObject,
 	ICredentialTestFunctions,
@@ -160,6 +161,8 @@ export function normalizeTimelessDates(fields: IDataObject): void {
 		const value: unknown = fields[key];
 		if (typeof value === 'string' && value !== '') {
 			fields[key] = value.slice(0, 10);
+		} else if (DateTime.isDateTime(value)) {
+			fields[key] = value.toISODate();
 		} else if (value instanceof Date) {
 			fields[key] = value.toISOString().slice(0, 10);
 		}

@@ -7,6 +7,7 @@ import type {
 	INodeProperties,
 	INodePropertyRegexValidation,
 } from 'n8n-workflow';
+import { DateTime } from 'luxon';
 import type { MockInstance } from 'vitest';
 
 import * as GenericFunctions from '../GenericFunctions';
@@ -462,6 +463,17 @@ describe('Linear v2', () => {
 	});
 
 	describe('normalizeTimelessDates', () => {
+		it('converts Luxon DateTime values from expressions such as {{ $today }}', () => {
+			const fields: IDataObject = {
+				dueDate: DateTime.fromISO('2026-12-24T23:30:00.000+02:00', { setZone: true }),
+			};
+
+			GenericFunctions.normalizeTimelessDates(fields);
+
+			// Keeps the calendar date of the expression, not the UTC date
+			expect(fields.dueDate).toBe('2026-12-24');
+		});
+
 		it('converts timestamps and Date values to YYYY-MM-DD', () => {
 			const fields = {
 				dueDate: '2026-03-01T14:30:00.000Z',
