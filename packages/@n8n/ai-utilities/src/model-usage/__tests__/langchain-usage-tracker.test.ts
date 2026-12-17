@@ -141,6 +141,60 @@ describe('LangChainUsageTracker', () => {
 		expect(records[0].outputTokens).toBe(15);
 	});
 
+	describe('Bedrock Converse, which leaves cached tokens out of the input but not out of the total', () => {
+		// Bedrock usage: 100 uncached input, 600 cache reads, 50 cache writes, 40 output.
+		const bedrockUsage = {
+			inputTokens: 100,
+			outputTokens: 40,
+			totalTokens: 790,
+			cacheReadInputTokens: 600,
+			cacheWriteInputTokens: 50,
+		};
+		const usageMetadata = { input_tokens: 100, output_tokens: 40, total_tokens: 790 };
+		const expected = {
+			provider: 'aws-bedrock',
+			inputTokens: 750,
+			outputTokens: 40,
+			cacheReadTokens: 600,
+			cacheWriteTokens: 50,
+		};
+
+		it('counts the cached tokens as input of a response, not as output', () => {
+			tracker.start('run-1', { ls_provider: 'amazon_bedrock' });
+
+			endRun(
+				chatResult(
+					new AIMessage({
+						content: 'hi',
+						response_metadata: { usage: bedrockUsage, model_provider: 'bedrock-converse' },
+						usage_metadata: usageMetadata,
+					}),
+				),
+			);
+
+			expect(records).toEqual([expect.objectContaining(expected)]);
+		});
+
+		it('counts the cached tokens as input of a stream, not as output', () => {
+			tracker.start('run-1', { ls_provider: 'amazon_bedrock' });
+
+			endRun(
+				chatResult(
+					new AIMessageChunk({
+						content: 'hi',
+						response_metadata: {
+							metadata: { usage: bedrockUsage },
+							model_provider: 'bedrock-converse',
+						},
+						usage_metadata: usageMetadata,
+					}),
+				),
+			);
+
+			expect(records).toEqual([expect.objectContaining(expected)]);
+		});
+	});
+
 	it('keeps the output tokens when an integration reports no total', () => {
 		tracker.start('run-1');
 		const usage = { input_tokens: 10, output_tokens: 5 } as AIMessage['usage_metadata'];

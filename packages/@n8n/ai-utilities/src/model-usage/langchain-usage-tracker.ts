@@ -1,5 +1,6 @@
 import { AIMessage, AIMessageChunk } from '@langchain/core/messages';
 import type { LLMResult } from '@langchain/core/outputs';
+import { isRecord } from '@n8n/utils/is-record';
 import type { ModelUsageNodeRecord, ModelUsageNodeSink } from 'n8n-workflow';
 
 import { createModelUsageRecord } from './report';
@@ -23,6 +24,25 @@ interface RunStart {
 const asString = (value: unknown) => (typeof value === 'string' ? value : undefined);
 const asCount = (value: unknown) =>
 	typeof value === 'number' && Number.isFinite(value) ? value : undefined;
+
+/**
+ * The cached input tokens of a Bedrock Converse call. LangChain's Bedrock adapter leaves them out
+ * of the input tokens, but not out of the total, and sets no input token details. A plain response
+ * has the Bedrock usage in `usage`, and a stream has it in its last `metadata` event.
+ */
+function bedrockCacheTokens(metadata: Record<string, unknown>) {
+	if (metadata.model_provider !== 'bedrock-converse') return undefined;
+	const usage = isRecord(metadata.usage)
+		? metadata.usage
+		: isRecord(metadata.metadata) && isRecord(metadata.metadata.usage)
+			? metadata.metadata.usage
+			: undefined;
+	if (!usage) return undefined;
+	return {
+		read: asCount(usage.cacheReadInputTokens) ?? 0,
+		write: asCount(usage.cacheWriteInputTokens) ?? 0,
+	};
+}
 
 /**
  * Keeps the start of each LangChain LLM run and reports its usage when it ends. One callback
@@ -76,6 +96,12 @@ export class LangChainUsageTracker {
 			if (!usage) continue;
 
 			const metadata = message.response_metadata;
+			const bedrockCache = bedrockCacheTokens(metadata);
+			const cacheReadTokens = usage.input_token_details?.cache_read ?? bedrockCache?.read;
+			const cacheWriteTokens = usage.input_token_details?.cache_creation ?? bedrockCache?.write;
+			// Input tokens include the cached ones, also for Bedrock, which reports them apart.
+			const inputTokens =
+				usage.input_tokens + (bedrockCache ? bedrockCache.read + bedrockCache.write : 0);
 			usages.push({
 				...base,
 				// The AI node SDK adapter puts its provider into the response metadata, while
@@ -83,16 +109,16 @@ export class LangChainUsageTracker {
 				provider: target.provider ?? asString(metadata.provider) ?? run?.provider ?? 'unknown',
 				model: asString(metadata.model_name) ?? asString(metadata.model) ?? run?.model ?? 'unknown',
 				providerResponseId: message.id,
-				inputTokens: usage.input_tokens,
+				inputTokens,
 				// Some integrations (Gemini) leave reasoning tokens out of the output, but not out of
 				// the total. They are billed as output.
 				outputTokens: Math.max(
 					usage.output_tokens,
-					(asCount(usage.total_tokens) ?? 0) - usage.input_tokens,
+					(asCount(usage.total_tokens) ?? 0) - inputTokens,
 				),
 				reasoningTokens: usage.output_token_details?.reasoning,
-				cacheReadTokens: usage.input_token_details?.cache_read,
-				cacheWriteTokens: usage.input_token_details?.cache_creation,
+				cacheReadTokens,
+				cacheWriteTokens,
 			});
 		}
 		if (usages.length > 0) return usages;

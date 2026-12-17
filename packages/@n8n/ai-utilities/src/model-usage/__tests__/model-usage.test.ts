@@ -420,6 +420,15 @@ describe('model-usage', () => {
 			expect(credentialFromNode(openAiAndHeader)).toEqual({ id: 'cred-openai' });
 		});
 
+		it('picks the only credential of a node without a model credential, such as Bedrock or Vertex', () => {
+			expect(credentialFromNode({ aws: { id: 'cred-aws', name: 'AWS' } })).toEqual({
+				id: 'cred-aws',
+			});
+			expect(credentialFromNode({ googleApi: { id: 'cred-google', name: 'Google' } })).toEqual({
+				id: 'cred-google',
+			});
+		});
+
 		it('leaves the credential out when the choice is not clear', () => {
 			const twoModelCredentials: INodeCredentials = {
 				openAiApi: { id: 'cred-openai', name: 'OpenAI' },
@@ -429,6 +438,13 @@ describe('model-usage', () => {
 			expect(credentialFromNode(twoModelCredentials)).toBeUndefined();
 			expect(credentialFromNode(openAiAndHeader, 'toString')).toBeUndefined();
 			expect(credentialFromNode(undefined)).toBeUndefined();
+			// Two credentials and none of them a model credential.
+			expect(
+				credentialFromNode({
+					aws: { id: 'cred-aws', name: 'AWS' },
+					httpHeaderAuth: { id: 'cred-header', name: 'Header' },
+				}),
+			).toBeUndefined();
 		});
 
 		it('marks a slot that Gateway credits pay for, without an ID', () => {

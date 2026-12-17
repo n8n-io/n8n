@@ -1565,6 +1565,24 @@ export interface ModelUsageNodeContext {
 	userId?: string;
 }
 
+/** Who pays for a model call: a credential, or a key that n8n manages. */
+export type ModelUsageNodeCredential = { id: string } | { managedBy: 'aiGateway' | 'assistant' };
+
+/** Who made a model call. Mirrors `ModelCallContext` of `@n8n/ai-utilities/model-usage`. */
+export interface ModelUsageCallContext {
+	callerType: 'node' | 'agent' | 'instance-ai' | 'unknown';
+	workflowId?: string;
+	executionId?: string;
+	executionMode?: string;
+	nodeName?: string;
+	nodeType?: string;
+	agentId?: string;
+	threadId?: string;
+	projectId?: string;
+	userId?: string;
+	credential?: ModelUsageNodeCredential;
+}
+
 /**
  * One model call, ready to store. Mirrors `ModelUsageRecord` of `@n8n/ai-utilities/model-usage`,
  * which documents each field. A type test in that package keeps the two the same.
@@ -1583,20 +1601,8 @@ export interface ModelUsageNodeRecord {
 	startedAt?: Date;
 	finishedAt: Date;
 	capturedBy?: 'langchain' | 'ai-sdk' | 'http';
-	credential?: { id: string } | { managedBy: 'aiGateway' | 'assistant' };
-	context: {
-		callerType: 'node' | 'agent' | 'instance-ai' | 'unknown';
-		workflowId?: string;
-		executionId?: string;
-		executionMode?: string;
-		nodeName?: string;
-		nodeType?: string;
-		agentId?: string;
-		threadId?: string;
-		projectId?: string;
-		userId?: string;
-		credential?: { id: string } | { managedBy: 'aiGateway' | 'assistant' };
-	};
+	credential?: ModelUsageNodeCredential;
+	context: ModelUsageCallContext;
 }
 
 /** Receives the model calls that nodes report. Must not block and must not throw. */
