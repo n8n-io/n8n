@@ -147,9 +147,13 @@ const nodeNames = computed<DigestNodeNames>(() => {
 
 // The canvas grows with the conversation. Each answer adds the step it sets. The last answer sets
 // the digest and the email that sends it. The Slack step comes when the user adds Slack.
+// The cadence that the user chose, before they pick the time and answer the question.
+const chosenCadence = ref<boolean>();
+
 const shownSteps = computed(() => {
 	const steps: DigestStep[] = [];
-	if (answers.value.schedule) steps.push('trigger');
+	// The cadence is enough to show the trigger. It has the usual time until the user picks one.
+	if (answers.value.schedule || chosenCadence.value !== undefined) steps.push('trigger');
 	// The step reads the inbox. A placeholder shows it until the user picks a mailbox.
 	if (answers.value.schedule || answers.value.provider) steps.push('read');
 	if (answers.value.format) {
@@ -588,6 +592,13 @@ async function syncCanvas() {
 	await pendingUpdate;
 }
 
+/** The trigger shows on the canvas as soon as the user chooses the cadence. */
+async function onCadence(weekdaysOnly: boolean) {
+	chosenCadence.value = weekdaysOnly;
+	digestOptions.value.weekdaysOnly = weekdaysOnly;
+	await syncCanvas();
+}
+
 async function onAnswer(answer: QuestionAnswer) {
 	// A step counts once, however often the user changes the answer.
 	const telemetryStepOfAnswer = TELEMETRY_STEP_BY_QUESTION[answer.id];
@@ -991,6 +1002,7 @@ async function onPublished() {
 									:active="item.isCurrent"
 									:locked="areAnswersLocked"
 									@answer="onAnswer"
+									@cadence="onCadence"
 								/>
 								<FirstWorkflowConnectCard
 									v-else-if="item.kind === 'connect'"

@@ -109,6 +109,30 @@ describe('FirstWorkflowQuestions', () => {
 			]);
 		});
 
+		it('reports the cadence as soon as the user chooses it, before the user answers', async () => {
+			const { getByTestId, emitted } = renderCard({ questionId: 'schedule' });
+
+			await fireEvent.click(getByTestId('first-workflow-repeat-weekdays'));
+
+			expect(emitted('cadence')).toEqual([[true]]);
+			expect(emitted('answer')).toBeUndefined();
+		});
+
+		it('leaves the change of the cadence to the answer when the user answered before', async () => {
+			const { getByTestId, emitted } = renderCard({
+				questionId: 'schedule',
+				answers: { schedule: { id: 'schedule', hour: 10, minute: 0, weekdaysOnly: false } },
+			});
+
+			await fireEvent.click(getByTestId('first-workflow-repeat-weekdays'));
+
+			await waitFor(answered(emitted));
+			expect(emitted('cadence')).toBeUndefined();
+			expect(emitted('answer')).toEqual([
+				[{ id: 'schedule', hour: 10, minute: 0, weekdaysOnly: true }],
+			]);
+		});
+
 		it('answers with weekdays when the user chose them first', async () => {
 			const { getByTestId, emitted } = renderCard({ questionId: 'schedule' });
 

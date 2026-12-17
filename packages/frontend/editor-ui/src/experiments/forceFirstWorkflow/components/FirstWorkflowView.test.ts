@@ -233,7 +233,7 @@ describe('FirstWorkflowView', () => {
 			const view = renderView();
 
 			// The format adds the list of emails, the AI step that writes the digest, and the email.
-			await pickFormat(view, 'first-workflow-option-priority');
+			await pick(view, 'first-workflow-option-priority', 'first-workflow-repeat-every-day');
 			await waitFor(() =>
 				expect(lastSavedNodeTypes(view)).toEqual([
 					'n8n-nodes-base.set',
@@ -242,8 +242,19 @@ describe('FirstWorkflowView', () => {
 				]),
 			);
 
-			// The schedule adds the trigger, and a node that needs no account for the step that reads
-			// the inbox. The nodes then keep their place when the user picks a mailbox.
+			// The cadence adds the trigger, before the user picks a time.
+			await pick(view, 'first-workflow-repeat-every-day', 'first-workflow-time-8-0');
+			await waitFor(() =>
+				expect(lastSavedNodeTypes(view)).toEqual([
+					'n8n-nodes-base.scheduleTrigger',
+					'n8n-nodes-base.set',
+					AI_NODE_TYPE,
+					'n8n-nodes-base.gmail',
+				]),
+			);
+
+			// The time adds a node that needs no account for the step that reads the inbox. The nodes
+			// then keep their place when the user picks a mailbox.
 			await pick(view, 'first-workflow-time-8-0', 'first-workflow-option-gmail');
 			await waitFor(() =>
 				expect(lastSavedNodeTypes(view)).toEqual([
@@ -274,7 +285,29 @@ describe('FirstWorkflowView', () => {
 			await pickFormat(view, 'first-workflow-option-bullets');
 
 			await waitFor(() =>
-				expect(lastSavedNodeTypes(view)).toEqual(['n8n-nodes-base.set', 'n8n-nodes-base.gmail']),
+				expect(lastSavedNodeTypes(view)).toEqual([
+					'n8n-nodes-base.scheduleTrigger',
+					'n8n-nodes-base.set',
+					'n8n-nodes-base.gmail',
+				]),
+			);
+		});
+
+		it('show the trigger with the weekdays as soon as the user chooses them', async () => {
+			const view = renderView();
+			await pick(view, 'first-workflow-option-priority', 'first-workflow-repeat-weekdays');
+
+			await fireEvent.click(view.getByTestId('first-workflow-repeat-weekdays'));
+
+			await waitFor(() =>
+				expect(vi.mocked(view.workflowsStore.updateWorkflow).mock.calls.at(-1)?.[1].nodes).toEqual(
+					expect.arrayContaining([
+						expect.objectContaining({
+							type: 'n8n-nodes-base.scheduleTrigger',
+							name: expect.stringContaining('Weekdays'),
+						}),
+					]),
+				),
 			);
 		});
 

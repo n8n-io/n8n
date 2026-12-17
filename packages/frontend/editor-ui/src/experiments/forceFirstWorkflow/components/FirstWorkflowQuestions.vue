@@ -40,7 +40,12 @@ const props = defineProps<{
 	locked?: boolean;
 }>();
 
-const emit = defineEmits<{ answer: [answer: QuestionAnswer]; back: [] }>();
+const emit = defineEmits<{
+	answer: [answer: QuestionAnswer];
+	/** The user chose the cadence, and has not answered the question yet. */
+	cadence: [weekdaysOnly: boolean];
+	back: [];
+}>();
 
 // The answer shows as chosen for a moment before the next question comes.
 const ADVANCE_DELAY_MS = 200;
@@ -142,6 +147,7 @@ function chooseRepeat(isWeekdaysOnly: boolean) {
 	weekdaysOnly.value = isWeekdaysOnly;
 	const previous = previousSchedule.value;
 	if (previous) commit({ ...previous, weekdaysOnly: isWeekdaysOnly });
+	else emit('cadence', isWeekdaysOnly);
 }
 
 useNumberKeyChoice(group, (position) => {
