@@ -21,7 +21,7 @@ describe('Freshdesk > Workflows', () => {
 		mock.post('/tickets').reply(200, ticket);
 		mock.put('/tickets/77', { status: 3 }).reply(200, ticket);
 		mock.get('/tickets/77').reply(200, ticket);
-		mock.get('/tickets').query({ per_page: 2 }).reply(200, [ticket]);
+		mock.get('/tickets').query({ per_page: 2, order_by: 'created_at', order_type: 'asc' }).reply(200, [ticket]);
 		mock.get('/tickets').query({ per_page: 100 }).reply(200, [ticket], {
 			link: '<https://acme.freshdesk.com/api/v2/tickets?page=2&per_page=100>; rel="next"',
 		});
