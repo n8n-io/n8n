@@ -3,6 +3,7 @@ import type { EventService, WorkflowPublishedDataService } from '@n8n/backend-se
 import type { WorkflowsConfig } from '@n8n/config';
 import { NODE_ID_MAX_LENGTH } from '@n8n/constants';
 import type {
+	SharedWorkflowRepository,
 	WorkflowEntity,
 	WorkflowHistory,
 	WorkflowHistoryRepository,
@@ -87,6 +88,7 @@ describe('WorkflowPublicationApplier with an async trigger registrar', () => {
 	const tracing = mock<Tracing>();
 	const webhookTriggerRegistrar = mock<WebhookTriggerRegistrar>();
 	const nonWebhookTriggerRegistrar = mock<NonWebhookTriggerRegistrar>();
+	const sharedWorkflowRepository = mock<SharedWorkflowRepository>();
 	const inMemory = new Set<string>();
 
 	const activator = new WorkflowTriggerActivator(
@@ -124,6 +126,7 @@ describe('WorkflowPublicationApplier with an async trigger registrar', () => {
 		workflowPublisherService,
 		triggerStatusRepository,
 		mock<PublicationLifecycleHooks>(),
+		sharedWorkflowRepository,
 	);
 
 	const abort = { signal: new AbortController().signal, onDetached: vi.fn() };
@@ -187,6 +190,7 @@ describe('WorkflowPublicationApplier with an async trigger registrar', () => {
 				: ({
 						workflowId: 'wf-1',
 						publishedVersionId: oldVersion.versionId,
+						publishedProjectId: 'project-1',
 						publishedVersion: oldVersion,
 					} as unknown as WorkflowPublishedVersionEntity),
 		);
@@ -197,6 +201,7 @@ describe('WorkflowPublicationApplier with an async trigger registrar', () => {
 		vi.clearAllMocks();
 		inMemory.clear();
 		useRegistrar([]);
+		sharedWorkflowRepository.findOwnerProjectIds.mockResolvedValue(['project-1']);
 
 		vi.spyOn(WorkflowExecuteAdditionalData, 'getBase').mockResolvedValue(
 			mock<IWorkflowExecuteAdditionalData>(),

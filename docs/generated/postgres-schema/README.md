@@ -210,7 +210,7 @@ Auto-generated from the PostgreSQL migrations in @n8n/db. Do not edit by hand.
 | [public.workflow_publication_retry_state](public.workflow_publication_retry_state.md) | 6 |  | BASE TABLE |
 | [public.workflow_publication_trigger_status](public.workflow_publication_trigger_status.md) | 8 |  | BASE TABLE |
 | [public.workflow_publish_history](public.workflow_publish_history.md) | 6 |  | BASE TABLE |
-| [public.workflow_published_version](public.workflow_published_version.md) | 4 |  | BASE TABLE |
+| [public.workflow_published_version](public.workflow_published_version.md) | 5 |  | BASE TABLE |
 | [public.workflow_review_activity](public.workflow_review_activity.md) | 7 |  | BASE TABLE |
 | [public.workflow_review_activity_comment](public.workflow_review_activity_comment.md) | 8 |  | BASE TABLE |
 | [public.workflow_review_request](public.workflow_review_request.md) | 12 |  | BASE TABLE |
@@ -2751,6 +2751,7 @@ erDiagram
 }
 "public.workflow_published_version" {
   timestamp_3__with_time_zone createdAt
+  varchar_36_ publishedProjectId
   varchar_36_ publishedVersionId FK
   timestamp_3__with_time_zone updatedAt
   varchar_36_ workflowId FK

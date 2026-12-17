@@ -44,8 +44,12 @@ export class WorkflowPublishedVersionRepository extends BaseRepository<WorkflowP
 		super(WorkflowPublishedVersion, dataSource.manager, transactionRunner);
 	}
 
-	async setPublishedVersion(workflowId: string, publishedVersionId: string): Promise<void> {
-		await this.upsert({ workflowId, publishedVersionId }, ['workflowId']);
+	async setPublishedVersion(
+		workflowId: string,
+		publishedVersionId: string,
+		publishedProjectId: string | null,
+	): Promise<void> {
+		await this.upsert({ workflowId, publishedVersionId, publishedProjectId }, ['workflowId']);
 	}
 
 	async removePublishedVersion(workflowId: string): Promise<void> {

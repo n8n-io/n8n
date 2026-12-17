@@ -5,17 +5,13 @@ import { ExecutionRetentionService } from '@n8n/backend-services';
 import {
 	createTeamProject,
 	createWorkflowWithHistory,
+	setPublishedVersionAsOwner,
 	setActiveVersion,
 	testDb,
 	testModules,
 } from '@n8n/backend-test-utils';
 import type { AgentsConfig } from '@n8n/config';
-import {
-	ExecutionRepository,
-	SharedWorkflowRepository,
-	WorkflowRepository,
-	WorkflowPublishedVersionRepository,
-} from '@n8n/db';
+import { ExecutionRepository, SharedWorkflowRepository, WorkflowRepository } from '@n8n/db';
 import { Container } from '@n8n/di';
 import { generateNanoId } from '@n8n/utils/generate-nano-id';
 import { createCredentials } from '../shared/db/credentials';
@@ -326,10 +322,7 @@ describe('Durable channel approval lifecycle', () => {
 					project,
 				);
 				await setActiveVersion(workflow.id, workflow.versionId);
-				await Container.get(WorkflowPublishedVersionRepository).setPublishedVersion(
-					workflow.id,
-					workflow.versionId,
-				);
+				await setPublishedVersionAsOwner(workflow.id, workflow.versionId);
 				config.hitlConfigurations = [
 					{
 						id: channelConfiguration.id,

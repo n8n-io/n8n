@@ -1,5 +1,6 @@
 import {
 	createWorkflowWithHistory,
+	setPublishedVersionAsOwner,
 	mockInstance,
 	setActiveVersion,
 	testDb,
@@ -8,7 +9,6 @@ import { WorkflowsConfig } from '@n8n/config';
 import {
 	WorkflowPublicationOutboxRepository,
 	WorkflowPublicationRetryStateRepository,
-	WorkflowPublishedVersionRepository,
 } from '@n8n/db';
 import type { Project, WorkflowEntity, WorkflowPublicationRetryState } from '@n8n/db';
 import { Container } from '@n8n/di';
@@ -297,10 +297,7 @@ describe('Workflow publication retry (integration)', () => {
 			'an unreported workflow the unreported step enqueues',
 			async () => {
 				const workflow = await createPublishedWorkflow(flakyNode('unreported'));
-				await Container.get(WorkflowPublishedVersionRepository).setPublishedVersion(
-					workflow.id,
-					workflow.versionId,
-				);
+				await setPublishedVersionAsOwner(workflow.id, workflow.versionId);
 				fixture.failure = UNREACHABLE;
 				return workflow;
 			},

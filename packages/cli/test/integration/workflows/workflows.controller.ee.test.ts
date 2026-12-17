@@ -1,17 +1,17 @@
 import {
-	createTeamProject,
-	getPersonalProject,
-	linkUserToProject,
-	createWorkflow,
 	createActiveWorkflow,
-	createWorkflowWithHistory,
+	createTeamProject,
+	createWorkflow,
 	createWorkflowHistory,
+	createWorkflowWithHistory,
+	getPersonalProject,
 	getWorkflowSharing,
+	linkUserToProject,
+	mockInstance,
+	randomCredentialPayload,
 	shareWorkflowWithProjects,
 	shareWorkflowWithUsers,
-	randomCredentialPayload,
 	testDb,
-	mockInstance,
 } from '@n8n/backend-test-utils';
 import type {
 	CredentialsEntity,
@@ -3136,10 +3136,6 @@ describe('PATCH /workflows/:workflowId as an editor who may not publish', () => 
 		await linkUserToProject(member, project, editorWithoutPublishSlug);
 
 		const workflow = await createActiveWorkflow({}, project);
-		await Container.get(WorkflowPublishedVersionRepository).setPublishedVersion(
-			workflow.id,
-			workflow.versionId,
-		);
 		publishedWorkflowIds.push(workflow.id);
 
 		return workflow;

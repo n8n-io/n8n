@@ -412,6 +412,7 @@ erDiagram
 }
 "public.workflow_published_version" {
   timestamp_3__with_time_zone createdAt
+  varchar_36_ publishedProjectId
   varchar_36_ publishedVersionId FK
   timestamp_3__with_time_zone updatedAt
   varchar_36_ workflowId FK

@@ -2,6 +2,7 @@ import { EventService } from '@n8n/backend-services';
 import {
 	createWorkflowHistory,
 	createWorkflowWithHistory,
+	setPublishedVersionAsOwner,
 	mockInstance,
 	setActiveVersion,
 	testDb,
@@ -325,7 +326,7 @@ describe('WorkflowPublicationReconciler (integration)', () => {
 		// A stalled processor (zombie writer) rolls the mapping back to the old
 		// version after its record already resolved: no in-flight record remains,
 		// and the running trigger's node id still matches the desired one.
-		await publishedVersionRepository.setPublishedVersion(workflow.id, workflow.versionId);
+		await setPublishedVersionAsOwner(workflow.id, workflow.versionId);
 
 		await reconciler.reconcile('reconcile');
 
@@ -522,7 +523,7 @@ describe('WorkflowPublicationReconciler (integration)', () => {
 		// Legacy activation maintains the published-version mapping, but only the
 		// publication reporter writes trigger-status rows — so a workflow published
 		// while the flag was off has none, and no outbox record either.
-		await publishedVersionRepository.setPublishedVersion(workflow.id, workflow.versionId);
+		await setPublishedVersionAsOwner(workflow.id, workflow.versionId);
 
 		await reconciler.reconcile('reconcile');
 
@@ -544,7 +545,7 @@ describe('WorkflowPublicationReconciler (integration)', () => {
 		// terminal `failed`, zero rows. Re-enqueueing would fail before reporting
 		// again and still leave zero rows — an every-pass loop — so the pass must
 		// leave it for a user republish (a fresh pending record) to recover.
-		await publishedVersionRepository.setPublishedVersion(workflow.id, workflow.versionId);
+		await setPublishedVersionAsOwner(workflow.id, workflow.versionId);
 		await outboxRepository.enqueue(workflow.id, workflow.versionId, 'publish');
 		const record = await outboxRepository.claimNextPendingRecord();
 		await outboxRepository.markFailed(record!.id, 'unexpected error before reporting');
@@ -562,7 +563,7 @@ describe('WorkflowPublicationReconciler (integration)', () => {
 		const trigger = scheduleNode('failed-without-retry-state');
 		const workflow = await createWorkflowWithHistory({ active: true, nodes: [trigger] }, owner);
 		await setActiveVersion(workflow.id, workflow.versionId);
-		await publishedVersionRepository.setPublishedVersion(workflow.id, workflow.versionId);
+		await setPublishedVersionAsOwner(workflow.id, workflow.versionId);
 		await outboxRepository.enqueue(workflow.id, workflow.versionId, 'publish');
 		const record = await outboxRepository.claimNextPendingRecord();
 		await outboxRepository.markFailed(record!.id, 'failure from before retry state existed');
@@ -607,7 +608,7 @@ describe('WorkflowPublicationReconciler (integration)', () => {
 			nodes: [{ ...trigger, parameters: { rule: { interval: [{ field: 'hours' }] } } }],
 		});
 		await setActiveVersion(workflow.id, newVersionId);
-		await publishedVersionRepository.setPublishedVersion(workflow.id, newVersionId);
+		await setPublishedVersionAsOwner(workflow.id, newVersionId);
 		await outboxRepository.enqueue(workflow.id, newVersionId, 'publish');
 		const record = await outboxRepository.claimNextPendingRecord();
 		await outboxRepository.markFailed(record!.id, 'unexpected error before reporting');

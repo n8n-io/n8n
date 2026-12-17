@@ -1,6 +1,7 @@
 import { Logger } from '@n8n/backend-common';
 import { isNodeIdTooLong } from '@n8n/constants';
 import {
+	SharedWorkflowRepository,
 	WorkflowEntity,
 	WorkflowHistory,
 	WorkflowHistoryRepository,
@@ -10,6 +11,7 @@ import {
 	WorkflowPublishedVersionRepository,
 	WorkflowRepository,
 	type WorkflowPublicationTriggerKind,
+	type WorkflowPublishedVersion,
 } from '@n8n/db';
 import { Service } from '@n8n/di';
 import { TELEMETRY_EVENT } from '@n8n/telemetry';
@@ -78,6 +80,25 @@ const ACTIVATION_MODE_BY_REASON: Record<WorkflowPublicationReason, WorkflowActiv
 	[WorkflowPublicationReason.Transfer]: 'update',
 };
 
+/** The owner row that equals the column, else the lowest owner project id. */
+function appliedOwnerProjectId(
+	ownerProjectIds: string[],
+	publishedProjectId: string | null,
+): string | null {
+	return ownerProjectIds.find((id) => id === publishedProjectId) ?? ownerProjectIds[0] ?? null;
+}
+
+/** A mapping whose column equals no owner row keeps it, so the owner change stays visible. */
+function publishedProjectIdToWrite(
+	mapping: WorkflowPublishedVersion | null,
+	ownerProjectIds: string[],
+): string | null {
+	const ownerEqualsColumn = ownerProjectIds.some((id) => id === mapping?.publishedProjectId);
+	return mapping === null || ownerEqualsColumn
+		? appliedOwnerProjectId(ownerProjectIds, mapping?.publishedProjectId ?? null)
+		: mapping.publishedProjectId;
+}
+
 /**
  * Reconciles a workflow's triggers to a published version, one outbox record at
  * a time. This is the only class that knows the remove → advance published
@@ -107,6 +128,7 @@ export class WorkflowPublicationApplier {
 		private readonly workflowPublisherService: WorkflowPublisherService,
 		private readonly triggerStatusRepository: WorkflowPublicationTriggerStatusRepository,
 		private readonly lifecycleHooks: PublicationLifecycleHooks,
+		private readonly sharedWorkflowRepository: SharedWorkflowRepository,
 	) {
 		this.logger = this.logger.scoped('workflow-publication');
 	}
@@ -136,7 +158,8 @@ export class WorkflowPublicationApplier {
 		record: WorkflowPublicationOutbox,
 		abort: TriggerOperationAbort,
 	): Promise<PublicationResult> {
-		const { workflow, oldVersion, newVersion } = await this.resolveVersions(record);
+		const { workflow, oldVersion, newVersion, publishedProjectId } =
+			await this.resolveVersions(record);
 
 		if (!workflow) return { type: 'skipped', reason: 'workflow-not-found' };
 
@@ -149,7 +172,7 @@ export class WorkflowPublicationApplier {
 
 		if (!newVersion) return { type: 'version-missing' };
 
-		return await this.publish(workflow, oldVersion, newVersion, record, abort);
+		return await this.publish(workflow, oldVersion, newVersion, record, abort, publishedProjectId);
 	}
 
 	/**
@@ -166,6 +189,7 @@ export class WorkflowPublicationApplier {
 		newVersion: WorkflowHistory,
 		record: WorkflowPublicationOutbox,
 		abort: TriggerOperationAbort,
+		publishedProjectId: string | null,
 	): Promise<PublicationResult> {
 		const healSkip = await this.healBrokenNodeIds(workflow, newVersion);
 		if (healSkip !== null) return healSkip;
@@ -181,6 +205,7 @@ export class WorkflowPublicationApplier {
 			newVersion,
 			record,
 			abort,
+			publishedProjectId,
 		);
 		if (unrunnable !== null) return unrunnable;
 
@@ -237,7 +262,7 @@ export class WorkflowPublicationApplier {
 		// No trigger changed: advance the published version and finish. Unchanged
 		// triggers keep running and re-read the new version on their next fire.
 		if (toAdd.size === 0 && toRemove.size === 0) {
-			await this.advancePublishedVersion(record);
+			await this.advancePublishedVersion(record, publishedProjectId);
 			return {
 				type: 'completed',
 				triggerStatuses: this.buildTriggerStatuses(desiredTriggerNodes, triggerKinds, {
@@ -270,7 +295,7 @@ export class WorkflowPublicationApplier {
 		// version included — must return a `failed` result (not throw) so the
 		// teardown failures collected above still reach the reporter.
 		try {
-			await this.advancePublishedVersion(record);
+			await this.advancePublishedVersion(record, publishedProjectId);
 
 			abort.signal.throwIfAborted();
 			if (toAdd.size > 0) {
@@ -382,6 +407,7 @@ export class WorkflowPublicationApplier {
 		newVersion: WorkflowHistory,
 		record: WorkflowPublicationOutbox,
 		abort: TriggerOperationAbort,
+		publishedProjectId: string | null,
 	): Promise<PublicationResult | null> {
 		const { runnable, unresolvable } = this.partitionByResolvability(newVersion);
 		if (unresolvable.length === 0) return null;
@@ -400,7 +426,7 @@ export class WorkflowPublicationApplier {
 		const teardownFailures = await this.teardownOldVersionNodes(workflow, old, toRemove, abort);
 
 		try {
-			await this.advancePublishedVersion(record);
+			await this.advancePublishedVersion(record, publishedProjectId);
 			// The count describes the published version, not what runs; keep it on
 			// the version's known triggers, as a failed activation would.
 			await this.workflowTriggerActivator.updateTriggerCount(workflow, runnable);
@@ -840,8 +866,9 @@ export class WorkflowPublicationApplier {
 		workflow: WorkflowEntity | null;
 		oldVersion: WorkflowHistory | null;
 		newVersion: WorkflowHistory | null;
+		publishedProjectId: string | null;
 	}> {
-		const [workflow, currentlyPublishedVersion, newVersion] = await Promise.all([
+		const [workflow, currentlyPublishedVersion, newVersion, ownerProjectIds] = await Promise.all([
 			this.workflowRepository.findOneBy({ id: record.workflowId }),
 			this.workflowPublishedVersionRepository.findOne({
 				where: { workflowId: record.workflowId },
@@ -849,11 +876,16 @@ export class WorkflowPublicationApplier {
 				loadEagerRelations: false,
 			}),
 			this.workflowHistoryRepository.findOneBy({ versionId: record.publishedVersionId }),
+			this.sharedWorkflowRepository.findOwnerProjectIds(record.workflowId),
 		]);
 
 		const oldVersion = currentlyPublishedVersion?.publishedVersion ?? null;
+		const publishedProjectId = publishedProjectIdToWrite(
+			currentlyPublishedVersion,
+			ownerProjectIds,
+		);
 
-		return { workflow, oldVersion, newVersion };
+		return { workflow, oldVersion, newVersion, publishedProjectId };
 	}
 
 	/**
@@ -968,7 +1000,10 @@ export class WorkflowPublicationApplier {
 	 * the new triggers so they execute the newly published version rather than
 	 * the previous one.
 	 */
-	private async advancePublishedVersion(record: WorkflowPublicationOutbox) {
+	private async advancePublishedVersion(
+		record: WorkflowPublicationOutbox,
+		publishedProjectId: string | null,
+	) {
 		// Invalidate → write → refresh: with the cache empty across the write, reads
 		// fall through to the database (the source of truth) rather than ever serving
 		// a stale version, before the new version is cached again.
@@ -976,6 +1011,7 @@ export class WorkflowPublicationApplier {
 		await this.workflowPublishedVersionRepository.setPublishedVersion(
 			record.workflowId,
 			record.publishedVersionId,
+			publishedProjectId,
 		);
 		await this.workflowPublishedDataService.refreshCache(record.workflowId);
 	}

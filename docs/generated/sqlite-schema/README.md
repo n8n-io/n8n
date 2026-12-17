@@ -209,7 +209,7 @@ Auto-generated from the SQLite migrations in @n8n/db. Do not edit by hand.
 | [workflow_publication_retry_state](workflow_publication_retry_state.md) | 6 |  | table |
 | [workflow_publication_trigger_status](workflow_publication_trigger_status.md) | 8 |  | table |
 | [workflow_publish_history](workflow_publish_history.md) | 6 |  | table |
-| [workflow_published_version](workflow_published_version.md) | 4 |  | table |
+| [workflow_published_version](workflow_published_version.md) | 5 |  | table |
 | [workflow_review_activity](workflow_review_activity.md) | 7 |  | table |
 | [workflow_review_activity_comment](workflow_review_activity_comment.md) | 8 |  | table |
 | [workflow_review_request](workflow_review_request.md) | 12 |  | table |
@@ -2734,6 +2734,7 @@ erDiagram
 }
 "workflow_published_version" {
   datetime_3_ createdAt
+  VARCHAR_36_ publishedProjectId
   varchar_36_ publishedVersionId FK
   datetime_3_ updatedAt
   varchar_36_ workflowId PK
