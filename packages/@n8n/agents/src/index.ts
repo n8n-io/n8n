@@ -10,6 +10,7 @@ export type {
 	GuardrailModelCallContext,
 	GuardrailModelCallSource,
 	GuardrailModelCallDecision,
+	GuardrailModelCallOutcome,
 	GuardrailNotice,
 	GuardrailStop,
 	GuardrailToolCallContext,
@@ -49,6 +50,7 @@ export type {
 	ReasoningLevel,
 	SerializableAgentState,
 	AgentRunState,
+	MemoryClock,
 	MemoryConfig,
 	ObservationLogMemoryConfig,
 	MemoryDescriptor,
@@ -170,6 +172,7 @@ export {
 export {
 	APPROVAL_RESUME_SCHEMA,
 	APPROVAL_SUSPEND_SCHEMA,
+	APPROVAL_SUSPEND_SCHEMA_V4,
 	Tool,
 	wrapToolForApproval,
 	sanitizeToolName,

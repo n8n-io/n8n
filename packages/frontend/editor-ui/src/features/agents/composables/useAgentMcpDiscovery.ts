@@ -7,6 +7,7 @@ import type {
 import type { INode } from 'n8n-workflow';
 
 import { useRootStore } from '@n8n/stores/useRootStore';
+import { useUsersStore } from '@n8n/stores/users.store';
 import { listenForModalChanges, useUIStore } from '@/app/stores/ui.store';
 import {
 	listenForCredentialChanges,
@@ -14,6 +15,7 @@ import {
 } from '@/features/credentials/credentials.store';
 import { CREDENTIAL_EDIT_MODAL_KEY } from '@/features/credentials/credentials.constants';
 import { useCredentialOAuth } from '@/features/credentials/composables/useCredentialOAuth';
+import { mcpCredentialName } from '@/features/shared/toolsConnection/mcpCredentialName';
 import {
 	discoverMcpConnection,
 	fetchMcpRegistryCatalog,
@@ -33,6 +35,7 @@ export function useAgentMcpDiscovery(projectId: MaybeRefOrGetter<string>) {
 	const rootStore = useRootStore();
 	const uiStore = useUIStore();
 	const credentialsStore = useCredentialsStore();
+	const usersStore = useUsersStore();
 	const { canOAuthCredentialQuickConnect, createAndAuthorize } = useCredentialOAuth();
 
 	async function fetchCatalog(): Promise<McpRegistryServerResponse[]> {
@@ -93,18 +96,20 @@ export function useAgentMcpDiscovery(projectId: MaybeRefOrGetter<string>) {
 				}
 
 				const acceptedTypes = credentialTypes ?? [authType];
+				const suggestedName = mcpCredentialName(server.title, usersStore.currentUser);
 				if (acceptedTypes.length === 1 && canOAuthCredentialQuickConnect(authType)) {
-					void createAndAuthorize(authType, undefined, { projectId: resolvedProjectId }).then(
-						(credential) => {
-							if (credential) {
-								onCredentialCreated({
-									authType: credential.type,
-									credentialId: credential.id,
-									item,
-								});
-							}
-						},
-					);
+					void createAndAuthorize(authType, undefined, {
+						projectId: resolvedProjectId,
+						suggestedName,
+					}).then((credential) => {
+						if (credential) {
+							onCredentialCreated({
+								authType: credential.type,
+								credentialId: credential.id,
+								item,
+							});
+						}
+					});
 					return;
 				}
 
@@ -142,12 +147,12 @@ export function useAgentMcpDiscovery(projectId: MaybeRefOrGetter<string>) {
 							true,
 							false,
 							resolvedProjectId,
-							undefined,
+							suggestedName,
 							node.name,
 							node,
 						);
 					} else {
-						uiStore.openNewCredential(authType, false, false, resolvedProjectId);
+						uiStore.openNewCredential(authType, false, false, resolvedProjectId, suggestedName);
 					}
 				} catch (error) {
 					listeners.stop();

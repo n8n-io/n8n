@@ -19,7 +19,13 @@ import type { IBinaryData } from 'n8n-workflow';
 
 import type { ImportedSandboxFile } from '../agent-sandbox-files.service';
 import type { AgentTurnRequest } from '../agent-turn-execution.service';
-import type { BackgroundJobReceipt } from '../background/agent-background-job.service';
+import type { SubAgentJobReceipt } from '../background/sub-agent-background-runner';
+import type {
+	CloudBrowserCredentialPolicy,
+	CloudBrowserAllowedCredentials,
+	CloudBrowserRequestAttribution,
+	CloudBrowserSiteApprovalPolicy,
+} from '../cloud-browser/cloud-browser-session-provider';
 import type { AgentBackgroundJob } from '../entities/agent-background-job.entity';
 import type { AgentExecutionThread } from '../entities/agent-execution-thread.entity';
 import type { ToolRegistry } from '../tool-registry';
@@ -37,6 +43,21 @@ import type {
 } from './system-agent-host-events';
 
 export type { AgentHostInstruction as SystemAgentHostInstruction } from '../types/agent-host-instruction';
+
+/** The thread of a system-agent turn, as the provider hooks receive it. */
+export type { AgentExecutionThread as SystemAgentThread } from '../entities/agent-execution-thread.entity';
+
+/** Who pays for a cloud browser session. See `cloudBrowserSessionAttribution`. */
+export type { CloudBrowserRequestAttribution as SystemAgentCloudBrowserAttribution } from '../cloud-browser/cloud-browser-session-provider';
+
+/** How the cloud browser handles site approval. See `cloudBrowserSiteApprovalPolicy`. */
+export type { CloudBrowserSiteApprovalPolicy as SystemAgentCloudBrowserSiteApprovalPolicy } from '../cloud-browser/cloud-browser-session-provider';
+
+/** How the cloud browser handles credential creation. See `cloudBrowserCredentialPolicy`. */
+export type { CloudBrowserCredentialPolicy as SystemAgentCloudBrowserCredentialPolicy } from '../cloud-browser/cloud-browser-session-provider';
+
+/** The credentials that a cloud browser run can create. See `SystemAgentBackgroundJobRequest`. */
+export type { CloudBrowserAllowedCredentials as SystemAgentCloudBrowserAllowedCredentials } from '../cloud-browser/cloud-browser-session-provider';
 
 /** The stream chunks that a system-agent provider sees through `onChunk`. */
 export type { AgentExecutionStreamChunk, SteeredMessageEvent } from '../types/agent-steering';
@@ -124,11 +145,28 @@ interface SystemAgentTurnBase<TLease> {
 	 */
 	sandboxFiles?: SystemAgentSandboxFiles;
 	/**
+	 * Whether this turn can run a cloud browser: the provider has the hook
+	 * {@link SystemAgentProvider.isCloudBrowserEnabled} and this instance
+	 * supports the cloud browser. The hook then decides if it is on.
+	 */
+	cloudBrowserSupported: boolean;
+	/**
 	 * Starts a background job that runs a sub-agent of this agent. The
 	 * sub-agent must be one of the `subAgents` of the provider. The job
 	 * continues after the turn ends.
 	 */
-	startBackgroundJob(request: SystemAgentBackgroundJobRequest): Promise<BackgroundJobReceipt>;
+	startBackgroundJob(request: SystemAgentBackgroundJobRequest): Promise<SubAgentJobReceipt>;
+	/**
+	 * The background jobs of the thread that have not ended: running, waiting for the user, or paused.
+	 * Empty when the jobs cannot be read.
+	 */
+	listRunningBackgroundJobs(): Promise<SystemAgentRunningBackgroundJob[]>;
+}
+
+/** A background job of the thread that has not ended. */
+export interface SystemAgentRunningBackgroundJob {
+	id: string;
+	title: string;
 }
 
 /** The sandbox files feature of project agents, as a system-agent turn uses it. */
@@ -420,12 +458,14 @@ export interface SystemAgentWorkspaceSource<TLease = unknown> {
  * runtime floor (see `canUseSystemAgent`).
  */
 export interface SystemAgentProvider<TLease = unknown> {
+	/** Only user-facing providers offer chat routes. Both kinds still check execution access. */
+	readonly visibility: 'user' | 'internal';
 	readonly agentId: string;
 	readonly name: string;
 	/**
 	 * Sub-agents that this agent starts as background jobs, and the only ones it can start.
-	 * Each is an instance agent: its row is made with the agent's row, and the runtime builds
-	 * it from `config`.
+	 * Each is an instance agent: its row is made when its first job starts, and the runtime
+	 * builds it from `config`.
 	 */
 	readonly subAgents?: ReadonlyArray<{ id: string; name: string; config: StoredAgentConfig }>;
 	/** The sandbox workspace source. Without a source, the turns of the agent have no sandbox. */
@@ -516,6 +556,33 @@ export interface SystemAgentProvider<TLease = unknown> {
 	 */
 	isCloudBrowserEnabled?(agentId: string): boolean | Promise<boolean>;
 	/**
+	 * The site approval policy of the cloud browser of `agentId`. Read at each browser call.
+	 * Without this hook, it is "require_approval".
+	 */
+	cloudBrowserSiteApprovalPolicy?(
+		agentId: string,
+	): CloudBrowserSiteApprovalPolicy | Promise<CloudBrowserSiteApprovalPolicy>;
+	/**
+	 * The credential creation policy of the cloud browser of `agentId`. Read at each
+	 * credential the browser creates. Without this hook, the cloud browser of this agent and
+	 * its sub-agents cannot capture secrets or create credentials.
+	 */
+	cloudBrowserCredentialPolicy?(
+		agentId: string,
+	): CloudBrowserCredentialPolicy | Promise<CloudBrowserCredentialPolicy>;
+	/**
+	 * Who pays for a cloud browser session that `agentId` opens. `agentId` can be
+	 * this agent or one of its sub-agents. Return `undefined` to bill the agent, as
+	 * for a project agent. An error stops the session from opening.
+	 */
+	cloudBrowserSessionAttribution?(scope: {
+		agentId: string;
+		/** The thread of the run that opens the session. */
+		threadId: string;
+		/** The thread of the turn that delegated the run, when a turn delegated it. */
+		parentThreadId?: string;
+	}): CloudBrowserRequestAttribution | undefined;
+	/**
 	 * Returns the model that a sub-agent of this agent runs on.
 	 *
 	 * The config of such a sub-agent has no model. The runtime calls this hook
@@ -573,12 +640,26 @@ export interface SystemAgentBackgroundJobRequest {
 	title: string;
 	goal: string;
 	context?: string;
+	/**
+	 * The credentials that the cloud browser of the job can create, and their project. Needs
+	 * `cloudBrowserCredentialPolicy`. Without it, the job creates none.
+	 */
+	cloudBrowserAllowedCredentials?: CloudBrowserAllowedCredentials;
 }
 
 /** A background job that ended: it completed, failed, timed out or was cancelled. */
 export type SystemAgentEndedBackgroundJob = Pick<
 	AgentBackgroundJob,
-	'id' | 'title' | 'status' | 'subAgentId' | 'result' | 'error' | 'files' | 'skippedFiles'
+	| 'id'
+	| 'title'
+	| 'status'
+	| 'subAgentId'
+	| 'result'
+	| 'error'
+	| 'files'
+	| 'skippedFiles'
+	| 'createdAt'
+	| 'settledAt'
 >;
 
 /** The model that the sub-agents of a system agent run on. */

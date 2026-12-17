@@ -1,6 +1,7 @@
 import type { AgentImportIssue } from './entities/agent/agent-import.types';
 import type {
 	ImportedAgentChannel,
+	AgentJsonSkillConfig,
 	PolicyViolation,
 	ImportedSkillSummary,
 	SkillImportCounts,
@@ -606,6 +607,8 @@ export type ImportPackageEventCounts = {
 		skipped: number;
 		requirements: number;
 	};
+	/** The Skill counts of the import result. Absent when the import read no Skills. */
+	skills?: SkillImportCounts;
 };
 
 /** Per-entity counts for an export, carried on `n8n-package-exported` for telemetry. */
@@ -673,6 +676,7 @@ export interface ImportedWorkflowSummary {
 }
 
 export interface ImportedAgentSummary {
+	skillRefs?: AgentJsonSkillConfig[];
 	sourceAgentId: string;
 	localId: string;
 	name: string;

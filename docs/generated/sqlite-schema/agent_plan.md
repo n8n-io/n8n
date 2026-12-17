@@ -115,6 +115,7 @@ erDiagram
   varchar_32_ taskId
   TEXT taskStop
   varchar_36_ taskVersionId FK
+  TEXT testChatSimulator
   VARCHAR_32_ testTaskId
   varchar_255_ title
   INTEGER totalCompletionTokens

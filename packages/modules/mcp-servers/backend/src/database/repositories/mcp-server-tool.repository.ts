@@ -11,7 +11,7 @@ import {
 	type OperationContext,
 } from '@n8n/db';
 import { Service } from '@n8n/di';
-import { DataSource } from '@n8n/typeorm';
+import { DataSource, In } from '@n8n/typeorm';
 import type { QueryDeepPartialEntity } from '@n8n/typeorm/query-builder/QueryPartialEntity';
 import { v7 as uuidv7 } from 'uuid';
 
@@ -65,10 +65,13 @@ type NewToolRow = {
 export type McpServerToolFixtureRow = Partial<
 	Pick<
 		McpServerTool,
-		'id' | 'kind' | 'targetId' | 'description' | 'draftSource' | 'toolData' | 'position'
+		'id' | 'key' | 'kind' | 'targetId' | 'description' | 'draftSource' | 'toolData' | 'position'
 	>
 > &
-	Pick<McpServerTool, 'serverId' | 'toolName'>;
+	Pick<McpServerTool, 'serverId' | 'versionId' | 'toolName'>;
+
+/** The version that a write changes, and its server. */
+export type McpServerToolScope = { serverId: string; versionId: string };
 
 export type McpServerToolChanges = Partial<
 	Pick<McpServerTool, 'toolName' | 'description'> & {
@@ -83,6 +86,10 @@ function toNameConflict(error: unknown): unknown {
 	return isUniqueConstraintError(error) ? new McpServerToolNameTakenError() : error;
 }
 
+/**
+ * The tool rows of server versions. The API calls the `key` of a row the tool id, so the methods
+ * take a key and a version.
+ */
 @Service()
 export class McpServerToolRepository {
 	private readonly table: McpServerToolTable;
@@ -91,76 +98,116 @@ export class McpServerToolRepository {
 		this.table = new McpServerToolTable(dataSource, transactionRunner);
 	}
 
-	async listByServer(serverId: string, ctx: OperationContext = {}): Promise<McpServerTool[]> {
+	async listByVersion(versionId: string, ctx: OperationContext = {}): Promise<McpServerTool[]> {
 		return await this.table.managerFor(ctx).find(McpServerTool, {
-			where: { serverId },
+			where: { versionId },
 			order: { position: 'ASC', createdAt: 'ASC' },
 		});
 	}
 
-	/** The items of one kind of a server, in their order. */
-	async listByServerAndKind(
-		serverId: string,
+	/** The items of one kind of a version, in their order. */
+	async listByVersionAndKind(
+		versionId: string,
 		kind: McpServerToolKind,
 		ctx: OperationContext = {},
 	): Promise<McpServerTool[]> {
 		return await this.table.managerFor(ctx).find(McpServerTool, {
-			where: { serverId, kind },
+			where: { versionId, kind },
 			order: { position: 'ASC', createdAt: 'ASC' },
 		});
 	}
 
-	/** All tools belonging to non-deleted servers, for the daily instance snapshot. */
+	/** The tools of the drafts of all non-deleted servers, for the daily instance snapshot. */
 	async listByActiveServers(ctx: OperationContext = {}): Promise<McpServerTool[]> {
 		return await this.table
 			.managerFor(ctx)
 			.createQueryBuilder(McpServerTool, 'tool')
-			.innerJoin(McpServer, 'server', 'server.id = tool.serverId')
+			.innerJoin(McpServer, 'server', 'server.draftVersionId = tool.versionId')
 			.where('server.deletedAt IS NULL')
 			.getMany();
 	}
 
-	/** The number of tools of each server. A server without tools is not in the map. */
-	async countByServers(
-		serverIds: string[],
+	/** The number of tools of each version. A version without tools is not in the map. */
+	async countByVersions(
+		versionIds: string[],
 		ctx: OperationContext = {},
 	): Promise<Map<string, number>> {
-		if (serverIds.length === 0) return new Map();
+		if (versionIds.length === 0) return new Map();
 		const rows = await this.table
 			.managerFor(ctx)
 			.createQueryBuilder(McpServerTool, 'tool')
-			.select('tool.serverId', 'serverId')
+			.select('tool.versionId', 'versionId')
 			.addSelect('COUNT(*)', 'count')
-			.where('tool.serverId IN (:...serverIds)', { serverIds })
-			.groupBy('tool.serverId')
-			.getRawMany<{ serverId: string; count: string | number }>();
-		return new Map(rows.map((row) => [row.serverId, Number(row.count)]));
+			.where('tool.versionId IN (:...versionIds)', { versionIds })
+			.groupBy('tool.versionId')
+			.getRawMany<{ versionId: string; count: string | number }>();
+		return new Map(rows.map((row) => [row.versionId, Number(row.count)]));
 	}
 
-	async findInServer(
-		serverId: string,
-		toolId: string,
+	/**
+	 * The stable key of each tool row. The tools API names a tool by its key, a call log row by
+	 * the row id of the version that ran. A deleted row is not in the map.
+	 */
+	async keysByRowIds(rowIds: string[], ctx: OperationContext = {}): Promise<Map<string, string>> {
+		const ids = [...new Set(rowIds)];
+		if (ids.length === 0) return new Map();
+		const rows = await this.table
+			.managerFor(ctx)
+			.find(McpServerTool, { select: { id: true, key: true }, where: { id: In(ids) } });
+		return new Map(rows.map((row) => [row.id, row.key]));
+	}
+
+	async findInVersion(
+		versionId: string,
+		key: string,
 		ctx: OperationContext = {},
 	): Promise<McpServerTool | null> {
-		return await this.table.managerFor(ctx).findOneBy(McpServerTool, { id: toolId, serverId });
+		return await this.table.managerFor(ctx).findOneBy(McpServerTool, { versionId, key });
 	}
 
 	async findByName(
-		serverId: string,
+		versionId: string,
 		toolName: string,
 		ctx: OperationContext = {},
 	): Promise<McpServerTool | null> {
-		return await this.table.managerFor(ctx).findOneBy(McpServerTool, { serverId, toolName });
+		return await this.table.managerFor(ctx).findOneBy(McpServerTool, { versionId, toolName });
+	}
+
+	/**
+	 * Copies the tool rows of one version to another, with new row ids. Each copy keeps its key,
+	 * its text, its settings, its position, and its dates.
+	 */
+	async copyVersion(
+		serverId: string,
+		fromVersionId: string,
+		toVersionId: string,
+		ctx: OperationContext = {},
+	): Promise<void> {
+		const manager = this.table.managerFor(ctx);
+		const rows = await manager.findBy(McpServerTool, { versionId: fromVersionId, serverId });
+		if (rows.length === 0) return;
+		// `toolData` is a free-form JSON column, which QueryDeepPartialEntity cannot express.
+		await manager.insert(
+			McpServerTool,
+			rows.map(
+				(row) =>
+					({
+						...row,
+						id: uuidv7(),
+						versionId: toVersionId,
+					}) as QueryDeepPartialEntity<McpServerTool>,
+			),
+		);
 	}
 
 	/** Appends the tools after the last position, with the default text. All or nothing. */
 	async addWorkflowTools(
-		serverId: string,
+		scope: McpServerToolScope,
 		tools: NewWorkflowTool[],
 		ctx: OperationContext = {},
 	): Promise<McpServerTool[]> {
 		return await this.appendTools(
-			serverId,
+			scope,
 			'workflow',
 			tools.map(({ workflowId, ...tool }) => ({ targetId: workflowId, ...tool })),
 			ctx,
@@ -169,12 +216,12 @@ export class McpServerToolRepository {
 
 	/** Appends the skills after the last position. All or nothing. */
 	async addSkills(
-		serverId: string,
+		scope: McpServerToolScope,
 		skills: NewSkillItem[],
 		ctx: OperationContext = {},
 	): Promise<McpServerTool[]> {
 		return await this.appendTools(
-			serverId,
+			scope,
 			'skill',
 			skills.map(({ skillId, key, description, toolData }) => ({
 				targetId: skillId,
@@ -187,26 +234,21 @@ export class McpServerToolRepository {
 	}
 
 	async addAgentTool(
-		serverId: string,
+		scope: McpServerToolScope,
 		{ agentId, ...tool }: NewAgentTool,
 		ctx: OperationContext = {},
 	): Promise<McpServerTool> {
-		const [saved] = await this.appendTools(
-			serverId,
-			'agent',
-			[{ targetId: agentId, ...tool }],
-			ctx,
-		);
+		const [saved] = await this.appendTools(scope, 'agent', [{ targetId: agentId, ...tool }], ctx);
 		return saved;
 	}
 
 	async addNodeTool(
-		serverId: string,
+		scope: McpServerToolScope,
 		{ node, ...tool }: NewNodeTool,
 		ctx: OperationContext = {},
 	): Promise<McpServerTool> {
 		const [saved] = await this.appendTools(
-			serverId,
+			scope,
 			'node',
 			[{ targetId: null, ...tool, toolData: { node } }],
 			ctx,
@@ -214,23 +256,27 @@ export class McpServerToolRepository {
 		return saved;
 	}
 
+	/** A new tool gets a new key. Its first row id is the key. */
 	private async appendTools(
-		serverId: string,
+		{ serverId, versionId }: McpServerToolScope,
 		kind: McpServerToolKind,
 		tools: NewToolRow[],
 		ctx: OperationContext,
 	): Promise<McpServerTool[]> {
 		return await this.table.runInTransaction(ctx, async (manager) => {
 			const last = await manager.findOne(McpServerTool, {
-				where: { serverId },
+				where: { versionId },
 				order: { position: 'DESC' },
 				select: { position: true },
 			});
 			const start = last ? last.position + 1 : 0;
-			const rows = tools.map((tool, index) =>
-				manager.create(McpServerTool, {
-					id: uuidv7(),
+			const rows = tools.map((tool, index) => {
+				const id = uuidv7();
+				return manager.create(McpServerTool, {
+					id,
+					key: id,
 					serverId,
+					versionId,
 					kind,
 					targetId: tool.targetId,
 					toolName: tool.toolName,
@@ -238,8 +284,8 @@ export class McpServerToolRepository {
 					draftSource: tool.draftSource ?? 'defaults',
 					toolData: tool.toolData ?? null,
 					position: start + index,
-				}),
-			);
+				});
+			});
 			try {
 				return await manager.save(McpServerTool, rows);
 			} catch (error) {
@@ -248,20 +294,19 @@ export class McpServerToolRepository {
 		});
 	}
 
-	async updateInServer(
-		serverId: string,
-		toolId: string,
+	async updateInVersion(
+		versionId: string,
+		key: string,
 		changes: McpServerToolChanges,
 		ctx: OperationContext = {},
 	): Promise<McpServerTool | null> {
-		// One transaction, so a parallel delete cannot turn a saved edit into a 404.
 		return await this.table.runInTransaction(ctx, async (manager) => {
 			try {
-				await manager.update(McpServerTool, { id: toolId, serverId }, changes);
+				await manager.update(McpServerTool, { versionId, key }, changes);
 			} catch (error) {
 				throw toNameConflict(error);
 			}
-			return await manager.findOneBy(McpServerTool, { id: toolId, serverId });
+			return await manager.findOneBy(McpServerTool, { versionId, key });
 		});
 	}
 
@@ -269,15 +314,15 @@ export class McpServerToolRepository {
 	 * Reads the tool again in the transaction of the write and writes the changes that `build`
 	 * returns for that row. Postgres locks the row, so a parallel edit cannot get lost.
 	 */
-	async updateInServerFromCurrent(
-		serverId: string,
-		toolId: string,
+	async updateInVersionFromCurrent(
+		versionId: string,
+		key: string,
 		build: (current: McpServerTool) => McpServerToolChanges,
 		ctx: OperationContext = {},
 	): Promise<McpServerTool | null> {
 		return await this.table.runInTransaction(ctx, async (manager) => {
 			const current = await manager.findOne(McpServerTool, {
-				where: { id: toolId, serverId },
+				where: { versionId, key },
 				lock:
 					manager.connection.options.type === 'postgres'
 						? { mode: 'pessimistic_write' }
@@ -285,20 +330,20 @@ export class McpServerToolRepository {
 			});
 			if (!current) return null;
 			try {
-				await manager.update(McpServerTool, { id: toolId, serverId }, build(current));
+				await manager.update(McpServerTool, { versionId, key }, build(current));
 			} catch (error) {
 				throw toNameConflict(error);
 			}
-			return await manager.findOneBy(McpServerTool, { id: toolId, serverId });
+			return await manager.findOneBy(McpServerTool, { versionId, key });
 		});
 	}
 
-	async deleteInServer(
-		serverId: string,
-		toolId: string,
+	async deleteInVersion(
+		versionId: string,
+		key: string,
 		ctx: OperationContext = {},
 	): Promise<boolean> {
-		const result = await this.table.managerFor(ctx).delete(McpServerTool, { id: toolId, serverId });
+		const result = await this.table.managerFor(ctx).delete(McpServerTool, { versionId, key });
 		return (result.affected ?? 0) > 0;
 	}
 
@@ -308,6 +353,7 @@ export class McpServerToolRepository {
 		// `toolData` is a free-form JSON column, which QueryDeepPartialEntity cannot express.
 		await this.table.manager.insert(McpServerTool, {
 			kind: 'workflow',
+			key: id,
 			...row,
 			id,
 		} as QueryDeepPartialEntity<McpServerTool>);

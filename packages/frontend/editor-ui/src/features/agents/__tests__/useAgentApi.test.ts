@@ -16,6 +16,7 @@ import {
 	getAgentTaskCancellation,
 	getAgentHitlChannels,
 	getAgentHitlChannelOptions,
+	getAgentSlackAccessOptions,
 	getIntegrationAccount,
 	getN8nChatAgent,
 	getN8nChatThread,
@@ -56,6 +57,25 @@ const restApiContext = { baseUrl: '/rest', pushRef: 'push-ref' };
 describe('useAgentApi', () => {
 	beforeEach(() => {
 		vi.clearAllMocks();
+	});
+
+	it('looks up Slack access options with the selected credential, search, and cursor', async () => {
+		const page = { options: [{ id: 'U1', kind: 'user', name: 'Alex' }], nextCursor: 'page-3' };
+		vi.mocked(makeRestApiRequest).mockResolvedValueOnce(page);
+
+		await expect(
+			getAgentSlackAccessOptions(restApiContext, 'project/1', 'agent/1', {
+				credentialId: 'cred-1',
+				query: 'alex',
+				cursor: 'page-2',
+			}),
+		).resolves.toEqual(page);
+		expect(makeRestApiRequest).toHaveBeenCalledExactlyOnceWith(
+			restApiContext,
+			'GET',
+			'/projects/project%2F1/agents/v2/agent%2F1/integrations/slack/access-options',
+			{ credentialId: 'cred-1', query: 'alex', cursor: 'page-2' },
+		);
 	});
 
 	describe('test run', () => {
@@ -533,13 +553,14 @@ describe('useAgentApi', () => {
 
 	describe('generateAgentTestScenarios', () => {
 		it('posts to the test-scenarios endpoint with encoded identifiers and optional previousScenarios', async () => {
-			vi.mocked(makeRestApiRequest).mockResolvedValueOnce({ scenarios: ['Scenario 1'] });
+			const response = { scenarios: [{ prompt: 'Scenario 1', source: { type: 'chat' } }] };
+			vi.mocked(makeRestApiRequest).mockResolvedValueOnce(response);
 
 			const result = await generateAgentTestScenarios(restApiContext, 'project/1', 'agent/1', {
 				previousScenarios: ['Old scenario'],
 			});
 
-			expect(result).toEqual({ scenarios: ['Scenario 1'] });
+			expect(result).toEqual(response);
 			expect(makeRestApiRequest).toHaveBeenCalledWith(
 				restApiContext,
 				'POST',

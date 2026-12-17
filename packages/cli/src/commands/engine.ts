@@ -9,7 +9,7 @@ import { Expression } from 'n8n-workflow';
 import { UserError } from '@n8n/errors';
 import type { Server } from 'node:http';
 import type { Registry } from 'prom-client';
-import { z } from 'zod';
+import { z } from 'zod/v3';
 
 import { LoadNodesAndCredentials } from '@/load-nodes-and-credentials';
 import type { EngineV2Runtime } from '@/modules/engine-v2/engine-v2.runtime';

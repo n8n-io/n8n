@@ -82,23 +82,44 @@ function runOrder(runData: IRunData): string[] {
 		.map(({ key }) => key);
 }
 
+/**
+ * The run data of a failed execution without the runs that never finished.
+ *
+ * In engine v2, the orchestrator alone decides that an execution failed, when
+ * it handles the settled event of the failed step. Until then, the other
+ * branches go on. A node in another branch can start before the failure is
+ * handled, and still run when the execution ends. Its run has the status
+ * `running` and no outputs. Such a node did not run to the end, so it counts
+ * as a node that did not run. Then the oracle compares it as it compares any
+ * node that only one engine ran before a shared failure: the order of the
+ * branches decides it.
+ */
+function withoutUnfinishedRuns(runData: IRunData): IRunData {
+	return Object.fromEntries(
+		Object.entries(runData)
+			.map(([name, tasks]) => [name, tasks.filter((task) => task.executionStatus !== 'running')])
+			.filter(([, tasks]) => tasks.length > 0),
+	);
+}
+
 /** Returns `undefined` when the engine did not run the case. */
 export function normalize(raw: RawOutcome, parityCase: ParityCase): Outcome | undefined {
 	if (raw.kind !== 'ran') return undefined;
+	const status = STATUS.get(raw.status) ?? raw.status;
+	const runData = status === 'error' ? withoutUnfinishedRuns(raw.runData) : raw.runData;
 	const sinks = sinkNodes(parityCase);
 	const nodes: Record<string, NodeRun[]> = {};
 	const terminal: Item[] = [];
-	for (const [name, tasks] of Object.entries(raw.runData)) {
+	for (const [name, tasks] of Object.entries(runData)) {
 		nodes[name] = tasks.map(normalizeRun);
 		if (sinks.has(name)) terminal.push(...nodes[name].flatMap((run) => run.outputs.flat()));
 	}
-	const status = STATUS.get(raw.status) ?? raw.status;
 	return {
 		status,
 		...(status === 'error' ? { error: normalizeError(raw.error, raw.lastNodeExecuted) } : {}),
 		terminal,
 		nodes,
-		runOrder: runOrder(raw.runData),
+		runOrder: runOrder(runData),
 	};
 }
 

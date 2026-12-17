@@ -13,10 +13,10 @@ import { computed } from 'vue';
 import { I18nT } from 'vue-i18n';
 
 import McpServerClientSetup from './McpServerClientSetup.vue';
-import { useMcpServerUrl } from '../composables/useMcpServerUrl';
+import { liveSlug, useMcpServerUrl } from '../composables/useMcpServerUrl';
 
 const props = defineProps<{
-	server: Pick<McpServerResponse, 'id' | 'name' | 'slug' | 'project'>;
+	server: Pick<McpServerResponse, 'id' | 'name' | 'slug' | 'publishedSlug' | 'project'>;
 }>();
 
 const open = defineModel<boolean>('open', { required: true });
@@ -27,8 +27,8 @@ const { serverUrl } = useMcpServerUrl();
 const setupServer = computed(() => ({
 	id: props.server.id,
 	name: props.server.name,
-	slug: props.server.slug,
-	serverUrl: serverUrl(props.server.slug),
+	slug: liveSlug(props.server),
+	serverUrl: serverUrl(liveSlug(props.server)),
 }));
 </script>
 
@@ -59,12 +59,16 @@ const setupServer = computed(() => ({
 					{{ i18n.baseText('mcpServers.share.who.personalUnnamed') }}
 				</template>
 			</N8nText>
-			<McpServerClientSetup :server="setupServer" surface="connect_modal" />
+			<McpServerClientSetup :class="$style.setup" :server="setupServer" surface="connect_modal" />
 		</N8nDialogBody>
 	</N8nDialog>
 </template>
 
 <style lang="scss" module>
+.setup {
+	--n8n-item-group--shadow: none;
+}
+
 .headerText {
 	display: flex;
 	flex-direction: column;

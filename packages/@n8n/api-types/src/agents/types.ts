@@ -3,7 +3,7 @@ import { EXECUTE_WORKFLOW_TRIGGER_NODE_TYPE, getChildNodes, type IConnections } 
 import type { AgentApproval, AgentIntegrationSettings } from './agent-integration.schema';
 import type { AgentJsonConfig } from './agent-json-config.schema';
 import type { AgentPersonalisation } from './agent-personalisation';
-import type { ToolCallSimulation } from '../schemas/agent-safe-testing.schema';
+import type { TestChatSimulator, ToolCallSimulation } from '../schemas/agent-safe-testing.schema';
 import type { AgentSkillReference } from './agent-skill.schema';
 import type { AgentBackgroundJobSignal } from './background-job';
 import { AGENT_DECISION_TRIGGER_NODE_TYPE } from './agent-hitl.schema';
@@ -669,6 +669,11 @@ export interface AgentPersistedMessageDto {
 	 * so history renders the same error bubble the live stream showed.
 	 */
 	executionError?: string;
+	/**
+	 * Stop code when a model guardrail ended the turn (`guardrail.<kind>.<id>`).
+	 * The chat shows the guardrail callout. Budget stops do not use this field.
+	 */
+	guardrailStopCode?: string;
 	/** ISO timestamp of when this turn was recorded. Absent on older history. */
 	createdAt?: string;
 }
@@ -758,11 +763,28 @@ export interface AgentChatMessagesResponse {
 	 * so the session takes no further messages.
 	 */
 	testTaskId?: string;
+	/** Preview only: the simulator of a test chat. Absent for a chat that runs live. */
+	simulator?: TestChatSimulator;
+}
+
+/**
+ * Where a test scenario starts. `chat` is a message that the user types in the
+ * test chat. `channel` is a message that arrives in a channel, for example
+ * `#support`, and `label` is the text of the tag.
+ */
+export type AgentTestScenarioSource = { type: 'chat' } | { type: 'channel'; label: string };
+
+/** One suggested test scenario for the test chat. */
+export interface AgentTestScenario {
+	/** The first message of the test chat. */
+	prompt: string;
+	/** An omitted source means `chat`. */
+	source?: AgentTestScenarioSource;
 }
 
 /** Suggested starter prompts returned by the test-chat scenario generator. */
 export interface GenerateAgentTestScenariosResponse {
-	scenarios: string[];
+	scenarios: AgentTestScenario[];
 }
 
 /**

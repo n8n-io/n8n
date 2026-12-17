@@ -11,6 +11,7 @@ import type {
 	AgentMessageAuthor,
 	AgentChatMessagesResponse,
 	AgentToolGuardrailConfig,
+	AgentModelGuardrailConfig,
 	BudgetGuardrailConfig,
 	AgentBudgetNotice,
 	AgentGuardrailReviewNotice,
@@ -334,6 +335,8 @@ export interface StreamChatResponseConfig extends ChatExecutionInput, ChatExecut
 	modelCredentialGatewayManaged?: boolean;
 	/** Saved tool guardrails from the reconstructed runtime. Absent when the config has none. */
 	toolGuardrails?: AgentToolGuardrailConfig[];
+	/** Saved model guardrails from the reconstructed runtime. Absent when the config has none. */
+	modelGuardrails?: AgentModelGuardrailConfig[];
 	/** Model instance for the model-based guardrail kinds. Absent when none is configured. */
 	guardrailModel?: LanguageModel;
 	/** Catalog id of `guardrailModel`. Absent when none is configured. */
@@ -857,14 +860,15 @@ export class AgentExecutionOrchestratorService {
 		if (!config.runId.startsWith(BACKGROUND_APPROVAL_RUN_PREFIX)) return false;
 		const job = await this.backgroundJobRepository.findById(
 			config.runId.slice(BACKGROUND_APPROVAL_RUN_PREFIX.length),
+			{},
 		);
 		if (!job || job.parentAgentId !== config.agentId || job.status !== 'suspended') {
 			throw new UserError('This background approval is no longer available');
 		}
 		const resume = { ...config, usePublishedVersion: config.usePublishedVersion ?? true };
-		const approval = await this.backgroundJobService.getApproval(job);
+		const approval = await this.backgroundJobService.getOpenSuspension(job);
 		if (
-			!approval ||
+			approval?.kind !== 'approval' ||
 			approval.token !== config.toolCallId ||
 			!isAgentSandboxPrincipalHash(job.parentPrincipalHash) ||
 			approval.scope.projectId !== config.projectId
@@ -935,7 +939,7 @@ export class AgentExecutionOrchestratorService {
 	async deliverBackgroundApproval(
 		config: Pick<ExecuteForWakeConfig, 'agentId' | 'projectId' | 'memory' | 'identity'>,
 		title: string,
-		approval: NonNullable<Awaited<ReturnType<AgentBackgroundJobService['getApproval']>>>,
+		approval: NonNullable<Awaited<ReturnType<AgentBackgroundJobService['getOpenSuspension']>>>,
 	): Promise<void> {
 		if (config.identity.type === 'draft') {
 			await this.preparePreviewChat({
@@ -1124,6 +1128,7 @@ export class AgentExecutionOrchestratorService {
 					budget: runtime.budget,
 					modelCredentialGatewayManaged: runtime.modelCredentialGatewayManaged,
 					toolGuardrails: runtime.toolGuardrails,
+					modelGuardrails: runtime.modelGuardrails,
 					guardrailModel: runtime.guardrailModel,
 					guardrailModelId: runtime.guardrailModelId,
 					guardrailWorkflowContext: runtime.guardrailWorkflowContext,
@@ -1217,6 +1222,7 @@ export class AgentExecutionOrchestratorService {
 					budget: runtime.budget,
 					modelCredentialGatewayManaged: runtime.modelCredentialGatewayManaged,
 					toolGuardrails: runtime.toolGuardrails,
+					modelGuardrails: runtime.modelGuardrails,
 					guardrailModel: runtime.guardrailModel,
 					guardrailModelId: runtime.guardrailModelId,
 					guardrailWorkflowContext: runtime.guardrailWorkflowContext,
@@ -1311,6 +1317,7 @@ export class AgentExecutionOrchestratorService {
 					budget: runtime.budget,
 					modelCredentialGatewayManaged: runtime.modelCredentialGatewayManaged,
 					toolGuardrails: runtime.toolGuardrails,
+					modelGuardrails: runtime.modelGuardrails,
 					guardrailModel: runtime.guardrailModel,
 					guardrailWorkflowContext: runtime.guardrailWorkflowContext,
 					agentId,
@@ -1376,6 +1383,7 @@ export class AgentExecutionOrchestratorService {
 					budget: runtime.budget,
 					modelCredentialGatewayManaged: runtime.modelCredentialGatewayManaged,
 					toolGuardrails: runtime.toolGuardrails,
+					modelGuardrails: runtime.modelGuardrails,
 					guardrailModel: runtime.guardrailModel,
 					guardrailModelId: runtime.guardrailModelId,
 					guardrailWorkflowContext: runtime.guardrailWorkflowContext,
@@ -1444,6 +1452,7 @@ export class AgentExecutionOrchestratorService {
 					budget: runtime.budget,
 					modelCredentialGatewayManaged: runtime.modelCredentialGatewayManaged,
 					toolGuardrails: runtime.toolGuardrails,
+					modelGuardrails: runtime.modelGuardrails,
 					guardrailModel: runtime.guardrailModel,
 					guardrailModelId: runtime.guardrailModelId,
 					guardrailWorkflowContext: runtime.guardrailWorkflowContext,
@@ -1903,6 +1912,7 @@ export class AgentExecutionOrchestratorService {
 				),
 				{
 					toolGuardrails: runtime.toolGuardrails,
+					modelGuardrails: runtime.modelGuardrails,
 					toolRegistry: runtime.toolRegistry,
 					guardrailModel: runtime.guardrailModel,
 					guardrailModelId: runtime.guardrailModelId,
@@ -2317,6 +2327,7 @@ export class AgentExecutionOrchestratorService {
 			budget: runtime.budget,
 			modelCredentialGatewayManaged: runtime.modelCredentialGatewayManaged,
 			toolGuardrails: runtime.toolGuardrails,
+			modelGuardrails: runtime.modelGuardrails,
 			guardrailModel: runtime.guardrailModel,
 			guardrailModelId: runtime.guardrailModelId,
 			guardrailWorkflowContext: runtime.guardrailWorkflowContext,
@@ -2453,6 +2464,7 @@ export class AgentExecutionOrchestratorService {
 				),
 				{
 					toolGuardrails: config.toolGuardrails,
+					modelGuardrails: config.modelGuardrails,
 					toolRegistry: config.toolRegistry,
 					guardrailModel: config.guardrailModel,
 					guardrailModelId: config.guardrailModelId,
@@ -2603,6 +2615,7 @@ export class AgentExecutionOrchestratorService {
 			budget: runtime.budget,
 			modelCredentialGatewayManaged: runtime.modelCredentialGatewayManaged,
 			toolGuardrails: runtime.toolGuardrails,
+			modelGuardrails: runtime.modelGuardrails,
 			guardrailModel: runtime.guardrailModel,
 			guardrailModelId: runtime.guardrailModelId,
 			guardrailWorkflowContext: runtime.guardrailWorkflowContext,

@@ -1,6 +1,7 @@
 import { AgentHitlOptionsQuerySchema } from './agent-hitl.schema';
 import { jsonParse } from 'n8n-workflow';
 import { z, type ZodRawShape } from 'zod';
+import { isoDateTime } from '../schemas/iso-date-time.schema';
 
 import type { ZodOpenAPIMetadata } from '@asteasolutions/zod-to-openapi';
 
@@ -54,7 +55,7 @@ import {
 import { booleanFromString } from '../schemas/boolean-from-string';
 import { nullableObjectGuardSchema, objectGuardSchema } from '../schemas/object-guard.schema';
 import { threadTitleSearchSchema } from '../schemas/thread-title-search.schema';
-import { Z } from '../zod-class';
+import { Z, type DtoParseParams } from '../zod-class';
 import {
 	workflowVersionNameSchema,
 	workflowVersionDescriptionSchema,
@@ -156,7 +157,8 @@ const agentListFilterValidator = z
 			});
 			return z.NEVER;
 		}
-	});
+	})
+	.optional();
 
 export class ListAgentsQueryDto extends Z.class({
 	offset: offsetValidator,
@@ -285,7 +287,7 @@ export class ListAgentMemoryEntriesQueryDto extends Z.class({
 	sourceFacetId: z.string().min(1).max(255).optional(),
 }) {}
 
-const threadCursorTimestamp = z.string().datetime();
+const threadCursorTimestamp = isoDateTime();
 
 /** Cross-agent n8n Chat thread list: no status, origin, or scope filters. */
 export class ListN8nChatThreadsQueryDto extends Z.class({
@@ -375,7 +377,7 @@ export const clientMintedAgentIdSchema = z.string().regex(/^[0-9A-Za-z]{16}$/);
 
 const createAgentToolEntrySchema = z.object({
 	code: z.string(),
-	descriptor: z.object({ name: z.string() }).passthrough(),
+	descriptor: z.object({ name: z.string() }).loose(),
 });
 
 const createAgentShape = {
@@ -421,8 +423,8 @@ export class CreateAgentDto implements CreateAgent {
 		Object.assign(this, createAgentSchema.parse(data));
 	}
 
-	static safeParse(data: unknown) {
-		return createAgentSchema.safeParse(data);
+	static safeParse(data: unknown, params?: DtoParseParams) {
+		return createAgentSchema.safeParse(data, params);
 	}
 
 	static parse(data: unknown) {
@@ -804,8 +806,8 @@ export class UpdateAgentDto implements UpdateAgent {
 		Object.assign(this, updateAgentSchema.parse(data));
 	}
 
-	static safeParse(data: unknown) {
-		return updateAgentSchema.safeParse(data);
+	static safeParse(data: unknown, params?: DtoParseParams) {
+		return updateAgentSchema.safeParse(data, params);
 	}
 
 	static parse(data: unknown) {
@@ -870,8 +872,8 @@ export class UpdateAgentPublicDto implements UpdateAgentPublic {
 		Object.assign(this, updateAgentPublicSchema.parse(data));
 	}
 
-	static safeParse(data: unknown) {
-		return updateAgentPublicSchema.safeParse(data);
+	static safeParse(data: unknown, params?: DtoParseParams) {
+		return updateAgentPublicSchema.safeParse(data, params);
 	}
 
 	static parse(data: unknown) {
@@ -885,7 +887,7 @@ export class CreateAgentTaskDto extends Z.class({
 	cronExpression: agentTaskSchema.shape.cronExpression,
 	timezone: agentTaskSchema.shape.timezone,
 	// Seeds the config ref's enabled flag; the task body itself has no enabled.
-	enabled: z.boolean().optional().default(true),
+	enabled: z.boolean().prefault(true),
 }) {}
 
 export class UpdateAgentTaskDto extends Z.class({
@@ -921,8 +923,8 @@ export class CreateAgentSkillDto extends Z.class(createAgentSkillSchema.shape) {
 		super(createAgentSkillSchema.parse(data));
 	}
 
-	static override safeParse(data: unknown) {
-		return createAgentSkillSchema.safeParse(data);
+	static override safeParse(data: unknown, params?: DtoParseParams) {
+		return createAgentSkillSchema.safeParse(data, params);
 	}
 
 	static override parse(data: unknown) {
@@ -937,8 +939,8 @@ export class UpdateAgentSkillDto extends Z.class(updateAgentSkillShape) {
 		super(updateAgentSkillSchema.parse(data));
 	}
 
-	static override safeParse(data: unknown) {
-		return updateAgentSkillSchema.safeParse(data);
+	static override safeParse(data: unknown, params?: DtoParseParams) {
+		return updateAgentSkillSchema.safeParse(data, params);
 	}
 
 	static override parse(data: unknown) {
@@ -953,8 +955,8 @@ export class UpdateAttachedAgentSkillDto extends Z.class(updateAttachedAgentSkil
 		super(updateAttachedAgentSkillSchema.parse(data));
 	}
 
-	static override safeParse(data: unknown) {
-		return updateAttachedAgentSkillSchema.safeParse(data);
+	static override safeParse(data: unknown, params?: DtoParseParams) {
+		return updateAttachedAgentSkillSchema.safeParse(data, params);
 	}
 
 	static override parse(data: unknown) {
@@ -982,7 +984,7 @@ const agentChatMessageShape = {
 	// (attachment-only sends) — see the schema-level refinement below.
 	message: z.string(),
 	sessionId: z.string().min(1).optional(),
-	messageId: z.string().uuid().optional(),
+	messageId: z.guid().optional(),
 	newSession: z.literal(true).optional(),
 	attachments: z
 		.array(agentChatAttachmentSchema)
@@ -1057,8 +1059,7 @@ const agentPreviewChatMessageSchema = z
  * same name.
  */
 export const lowercaseUuidSchema = z
-	.string()
-	.uuid()
+	.guid()
 	.refine((value) => value === value.toLowerCase(), { message: 'The UUID must be lowercase' });
 
 /**
@@ -1101,8 +1102,8 @@ export class AgentChatMessageDto extends Z.class(agentChatMessageShape) {
 		super(agentChatMessageSchema.parse(data));
 	}
 
-	static override safeParse(data: unknown) {
-		return agentChatMessageSchema.safeParse(data);
+	static override safeParse(data: unknown, params?: DtoParseParams) {
+		return agentChatMessageSchema.safeParse(data, params);
 	}
 
 	static override parse(data: unknown) {
@@ -1120,8 +1121,8 @@ export class AgentPreviewChatMessageDto extends Z.class(agentPreviewChatMessageS
 		super(agentPreviewChatMessageSchema.parse(data));
 	}
 
-	static override safeParse(data: unknown) {
-		return agentPreviewChatMessageSchema.safeParse(data);
+	static override safeParse(data: unknown, params?: DtoParseParams) {
+		return agentPreviewChatMessageSchema.safeParse(data, params);
 	}
 
 	static override parse(data: unknown) {
@@ -1140,8 +1141,8 @@ export class SystemAgentChatMessageDto extends Z.class(systemAgentChatMessageSha
 		super(systemAgentChatMessageSchema.parse(data));
 	}
 
-	static override safeParse(data: unknown) {
-		return systemAgentChatMessageSchema.safeParse(data);
+	static override safeParse(data: unknown, params?: DtoParseParams) {
+		return systemAgentChatMessageSchema.safeParse(data, params);
 	}
 
 	static override parse(data: unknown) {
@@ -1172,7 +1173,12 @@ export class AgentTestRunCommitRequestDto extends Z.class(agentTestRunCommitRequ
 
 export class AgentTaskApprovalDto extends Z.class({
 	toolCallId: z.string().min(1),
-	resumeData: z.unknown(),
+	resumeData: z.unknown().optional(),
+}) {}
+
+/** Gives control of a background job's cloud browser back to the agent, with what the user did. */
+export class CloudBrowserReturnControlDto extends Z.class({
+	note: z.string().trim().max(2000).optional(),
 }) {}
 
 export class AgentChatResumeDto extends Z.class({
@@ -1184,7 +1190,7 @@ export class AgentChatResumeDto extends Z.class({
 	// matches first, silently stripping fields the "wrong" schema doesn't
 	// know about). Each interactive tool validates its own resume payload via
 	// `.resume(schema)`.
-	resumeData: z.unknown(),
+	resumeData: z.unknown().optional(),
 }) {}
 
 export class GenerateAgentTestScenariosDto extends Z.class({
@@ -1230,8 +1236,8 @@ export class AgentConnectIntegrationDto extends Z.class(agentConnectIntegrationS
 		super(agentConnectIntegrationSchema.parse(data));
 	}
 
-	static override safeParse(data: unknown) {
-		return agentConnectIntegrationSchema.safeParse(data);
+	static override safeParse(data: unknown, params?: DtoParseParams) {
+		return agentConnectIntegrationSchema.safeParse(data, params);
 	}
 
 	static override parse(data: unknown) {
@@ -1254,7 +1260,7 @@ export class AgentTeamsPackageDto extends Z.class({
  * escaped at each use: Microsoft issues these as GUIDs, and nothing else is a
  * legitimate value.
  */
-const microsoftId = z.string().uuid();
+const microsoftId = z.guid();
 
 /** Names the Microsoft sign-in the Entra app is registered with. */
 export class AgentTeamsProvisionAppDto extends Z.class({
@@ -1322,7 +1328,7 @@ export class AgentChatCancelDto extends Z.class({
 }) {}
 
 export class AgentTaskCancellationDto extends Z.class({
-	planId: z.string().uuid().toLowerCase().nullable(),
+	planId: z.guid().toLowerCase().nullable(),
 }) {}
 
 /** Request body to reset the simulated world of one test chat. */
@@ -1331,3 +1337,7 @@ export class AgentTestRunResetDto extends Z.class({
 }) {}
 
 export class AgentHitlOptionsQueryDto extends Z.class(AgentHitlOptionsQuerySchema.shape) {}
+
+export class AgentSlackAccessOptionsQueryDto extends Z.class(
+	AgentHitlOptionsQuerySchema.pick({ credentialId: true, query: true, cursor: true }).shape,
+) {}

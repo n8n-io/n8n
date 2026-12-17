@@ -351,7 +351,13 @@ describe('AgentSessionLangSmithExportService', () => {
 		expect(JSON.stringify(firstRuns)).not.toContain('third-value');
 		expect(JSON.stringify(firstRuns)).not.toContain('deep-boundary-secret');
 		expect(JSON.stringify(firstRuns)).toContain('[REDACTED]');
-		expect(firstRuns[0].extra.metadata.n8nVersion).toBe('1.2.3');
+		expect(firstRuns[0].extra.metadata).toMatchObject({
+			n8nVersion: '1.2.3',
+			threadId: 'parent-thread',
+			thread_id: 'parent-thread',
+		});
+		expect(firstRuns.every((run) => run.extra.metadata.thread_id === 'parent-thread')).toBe(true);
+		expect(firstRuns[7].extra.metadata.threadId).toBe('child-thread');
 		expect(firstRuns[1].inputs.attachments).toEqual([
 			{ id: 'attachment-1', fileName: 'notes.txt', mimeType: 'text/plain', sizeBytes: 42 },
 		]);
@@ -775,6 +781,7 @@ describe('AgentSessionLangSmithExportService.exportTurn', () => {
 				metadata: {
 					executionId: 'turn-2',
 					threadId: 'parent-thread',
+					thread_id: 'parent-thread',
 					agentId: 'parent-agent',
 					agentName: 'Parent Agent',
 					projectId: 'project-1',
@@ -842,12 +849,15 @@ describe('AgentSessionLangSmithExportService.exportTurn', () => {
 
 		await service.exportTurn(turnInput);
 
-		const names = submittedRuns().map((run) => run.name);
+		const runs = submittedRuns();
+		const names = runs.map((run) => run.name);
 		expect(names.slice(0, 3)).toEqual([
 			'Agent turn',
 			'delegate_subagent',
 			'Agent session: Child Agent',
 		]);
+		expect(runs.every((run) => run.extra.metadata.thread_id === 'parent-thread')).toBe(true);
+		expect(runs[2].extra.metadata.threadId).toBe('child-thread');
 	});
 
 	it('leaves out a sub-agent session that is still running', async () => {

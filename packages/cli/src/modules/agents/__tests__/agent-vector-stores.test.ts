@@ -172,7 +172,7 @@ it('builds the existing search tool through Knowledge code while the module is i
 		tableName: 'documents',
 		connectionTimeoutMillis: 10_000,
 	});
-	expect(agent.snapshot.tools).toEqual(
+	expect(agent.snapshot.deferredTools).toEqual(
 		expect.arrayContaining([
 			expect.objectContaining({ name: 'search_product_docs', description: vectorStore.useWhen }),
 		]),

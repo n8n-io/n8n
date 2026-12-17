@@ -301,11 +301,16 @@ describe('Promotion Git reads at a commit', () => {
 	};
 
 	it.each([
-		{ limit: 'file count', lowered: { maxEntries: 1 }, error: 'Package contains too many entries' },
+		{
+			limit: 'file count',
+			lowered: { maxEntries: 1 },
+			error: /^Package contains too many entries$/,
+		},
 		{
 			limit: 'path length',
 			lowered: { maxPathLength: 5 },
-			error: 'Package entry path exceeds the maximum allowed length',
+			// The message names the path, so a person can find the file.
+			error: /^Package entry path "a.json" exceeds the maximum allowed length$/,
 		},
 	])('rejects a package over the $limit limit, as Apply does', async ({ lowered, error }) => {
 		await expect(

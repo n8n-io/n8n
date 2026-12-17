@@ -1,5 +1,6 @@
 import { beforeEach, describe, it, expect, vi } from 'vitest';
 import { fireEvent, waitFor } from '@testing-library/vue';
+import userEvent from '@testing-library/user-event';
 import { createComponentRenderer, renderComponent } from '@/__tests__/render';
 import { createTestingPinia } from '@pinia/testing';
 import type { SlotToolsConnectionModalProps } from '@n8n/frontend-module-sdk';
@@ -832,6 +833,50 @@ describe('ToolsConnectionModal', () => {
 		await waitFor(() => {
 			expect(queryByText('GitHub')).toBeTruthy();
 			expect(queryByText('Gmail')).toBeNull();
+		});
+	});
+
+	it('ignores accents and letter case in a search query', async () => {
+		const items: ToolConnectionItem[] = [
+			{ ...connectedMcpFixture, id: 'cafe', title: 'Café Orders', status: 'none', category: 'mcp' },
+			{ ...connectedMcpFixture, id: 'other', title: 'GitHub', status: 'none', category: 'mcp' },
+		];
+		const { getByRole, queryByText } = renderWith({ items, categories: ['mcp'] });
+
+		await userEvent.type(getByRole('textbox'), 'CAFE');
+
+		await waitFor(() => {
+			expect(queryByText('Café Orders')).toBeTruthy();
+			expect(queryByText('GitHub')).toBeNull();
+		});
+	});
+
+	it('matches every word of a search query across title and description', async () => {
+		const items: ToolConnectionItem[] = [
+			{
+				...connectedMcpFixture,
+				id: 'match',
+				title: 'Mailer',
+				description: 'Sends newsletters',
+				status: 'none',
+				category: 'mcp',
+			},
+			{
+				...connectedMcpFixture,
+				id: 'partial',
+				title: 'Mail archive',
+				description: 'Stores old messages',
+				status: 'none',
+				category: 'mcp',
+			},
+		];
+		const { getByRole, queryByText } = renderWith({ items, categories: ['mcp'] });
+
+		await userEvent.type(getByRole('textbox'), 'mail newsletters');
+
+		await waitFor(() => {
+			expect(queryByText('Mailer')).toBeTruthy();
+			expect(queryByText('Mail archive')).toBeNull();
 		});
 	});
 

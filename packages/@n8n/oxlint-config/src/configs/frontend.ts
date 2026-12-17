@@ -8,6 +8,21 @@ const localRulesPlugin = {
 	specifier: require.resolve('@n8n/eslint-config/plugin'),
 };
 
+/**
+ * The root entry point of `@n8n/tournament` holds the legacy function evaluator
+ * (`new Function`). Include this in `paths` in any frontend package config that
+ * sets `no-restricted-imports`, because an override replaces the rule options
+ * instead of merging them.
+ *
+ * The only exception is `packages/frontend/editor-ui/src/app/init/legacyExpressionEvaluator.ts`,
+ * configured in `packages/frontend/editor-ui/oxlint.config.mts`.
+ */
+export const tournamentRootImport = {
+	name: '@n8n/tournament',
+	message:
+		'The root entry point of @n8n/tournament holds the legacy function evaluator (new Function). Import helpers from @n8n/tournament/transform instead.',
+};
+
 export const frontendConfig = defineConfig({
 	extends: [baseConfig],
 	plugins: ['vue'],
@@ -30,6 +45,7 @@ export const frontendConfig = defineConfig({
 		// Oxlint reads `./X.vue?raw` as a second import of `./X.vue`. import-x
 		// resolves them to different modules, so a Vite query import is not a duplicate.
 		'import/no-duplicates': ['error', { considerQueryString: true }],
+		'no-restricted-imports': ['error', { paths: [tournamentRootImport] }],
 		// Expression.resolveWithoutWorkflow always runs the legacy evaluator.
 		// Omit `object` so aliased and namespace imports of `Expression` fail too.
 		'no-restricted-properties': [
