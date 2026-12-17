@@ -1,3 +1,4 @@
+import { useAgentCredentialScope } from '@/features/agents/composables/useAgentCredentialScope';
 import { LOCAL_STORAGE_AGENT_MODEL_CREDENTIALS } from '@/app/constants';
 import { useCredentialsStore } from '@/features/credentials/credentials.store';
 import { useAiGatewayStore } from '@/app/stores/aiGateway.store';
@@ -33,6 +34,7 @@ function parseStoredCredentials(value: string): AgentCredentialsByProvider {
 
 export function useAgentModelCredentials(userId: string, projectId: MaybeRefOrGetter<string>) {
 	const credentialsStore = useCredentialsStore();
+	const credentialScope = useAgentCredentialScope();
 	const aiGatewayStore = useAiGatewayStore();
 	const settingsStore = useSettingsStore();
 
@@ -59,10 +61,7 @@ export function useAgentModelCredentials(userId: string, projectId: MaybeRefOrGe
 	);
 
 	const isCredentialsReady = computed(() =>
-		credentialsStore.hasUsableCredentialsForScope({
-			projectId: toValue(projectId),
-			forAgent: true,
-		}),
+		credentialsStore.hasUsableCredentialsForScope(credentialScope(toValue(projectId))),
 	);
 
 	function getCredentialsForProvider(provider: AgentModelProvider) {
@@ -124,7 +123,7 @@ export function useAgentModelCredentials(userId: string, projectId: MaybeRefOrGe
 
 			await Promise.all([
 				credentialsStore.fetchCredentialTypes(false),
-				credentialsStore.fetchUsableCredentials({ projectId: id, forAgent: true }),
+				credentialsStore.fetchUsableCredentials(credentialScope(id)),
 			]);
 		},
 		{ immediate: true },

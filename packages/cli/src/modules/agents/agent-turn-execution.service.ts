@@ -11,7 +11,7 @@ import type {
 } from '@n8n/agents';
 import { runWithModelCallContext, type ModelCallContext } from '@n8n/ai-utilities/model-usage';
 import type { AgentBackgroundJobSignal, ToolCallSimulation } from '@n8n/api-types';
-import type { OperationContext } from '@n8n/db';
+import type { OperationContext, PersonRun } from '@n8n/db';
 import type { Principal } from '@n8n/permissions';
 import { Logger } from '@n8n/backend-common';
 import { EventService } from '@n8n/backend-services';
@@ -45,7 +45,7 @@ import {
 import { ExecutionRecorder } from './execution-recorder';
 import type { ToolRegistry } from './tool-registry';
 import { withChatScope } from '../mcp-guard/chat-scope';
-import { withAgentAccount } from './utils/run-operation-context';
+import { withAgentAccount, withPersonRun } from './utils/run-operation-context';
 import { streamAgentChunks } from './utils/agent-stream';
 import { MAX_ITERATIONS_STOPPED_MESSAGE } from './utils/fatal-session-outcome';
 import { createAttributionTracker } from './utils/mcp-attribution';
@@ -74,6 +74,8 @@ interface ExecuteTurnConfig {
 	 * account: `ctx.security` names it.
 	 */
 	agentAccount?: Principal;
+	/** The agent's account and the person, for a run that a person started. Not the authority. */
+	personRun?: PersonRun;
 	admittedExecution?: AgentExecutionAdmission;
 	onAdmitted?: () => Promise<void>;
 	/** Runs when the agent runtime starts. An abort before it means the agent did not run. */
@@ -282,7 +284,8 @@ export class AgentTurnExecutionService {
 	/** The `ctx` that the tools of this run get. A published run acts as the agent's account. */
 	private runOperationContext(config: ExecuteTurnConfig): OperationContext {
 		const ctx = config.ctx ?? {};
-		return config.agentAccount ? withAgentAccount(ctx, config.agentAccount) : ctx;
+		if (config.agentAccount) return withAgentAccount(ctx, config.agentAccount);
+		return config.personRun ? withPersonRun(ctx, config.personRun) : ctx;
 	}
 
 	/** Audit one event for each published run. A resume continues the run, so it sends none. */

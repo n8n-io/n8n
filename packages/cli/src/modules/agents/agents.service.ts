@@ -457,7 +457,7 @@ export class AgentsService {
 		try {
 			const provider =
 				credentialProvider ??
-				createAgentCredentialProvider(this.credentialsService, agent.projectId, user);
+				createAgentCredentialProvider(this.credentialsService, agent.projectId, user, agent.id);
 			const emitSetupCompleted = await this.setupCompletion.recordIfSetupComplete(
 				agent,
 				skillRefs,
@@ -484,7 +484,7 @@ export class AgentsService {
 				agent,
 				await this.agentSkillRefs.refsForDraft(agent, {}),
 				agent.projectId,
-				createAgentCredentialProvider(this.credentialsService, agent.projectId, user),
+				createAgentCredentialProvider(this.credentialsService, agent.projectId, user, agent.id),
 				user,
 			);
 			await emitSetupCompleted?.();

@@ -27,6 +27,9 @@ import type { ToolGuardrailApprovalContext } from '../guardrail-approval';
 import { createAgentSkillRefsService, storedRunSource } from './test-utils/stored-agent-config';
 import { SimulationSession } from '../simulation/simulation-session';
 
+const canAccountUse = vi.hoisted(() => vi.fn());
+vi.mock('@/permissions.ee/check-access', () => ({ canAccountUse }));
+
 const agentId = 'agent-1';
 const projectId = 'project-1';
 const defaultGoalBasedFlags = { planToolsEnabled: false, backgroundTasksEnabled: false };
@@ -642,7 +645,15 @@ describe('AgentRuntimeCacheService', () => {
 			undefined,
 			'manual',
 			undefined,
-			{ goalBasedFlags: defaultGoalBasedFlags },
+			{
+				goalBasedFlags: defaultGoalBasedFlags,
+				ctx: {
+					personRun: {
+						agentAccount: expect.objectContaining({ id: 'agent-account-1' }),
+						person: expect.anything(),
+					},
+				},
+			},
 		);
 		expect(reconstructionService.reconstructFromAgentEntity).toHaveBeenNthCalledWith(
 			2,
@@ -654,7 +665,15 @@ describe('AgentRuntimeCacheService', () => {
 			undefined,
 			'manual',
 			undefined,
-			{ goalBasedFlags: defaultGoalBasedFlags },
+			{
+				goalBasedFlags: defaultGoalBasedFlags,
+				ctx: {
+					personRun: {
+						agentAccount: expect.objectContaining({ id: 'agent-account-1' }),
+						person: expect.anything(),
+					},
+				},
+			},
 		);
 	});
 
@@ -853,6 +872,63 @@ describe('AgentRuntimeCacheService', () => {
 		});
 	});
 
+	describe('credentials shared with the agent account', () => {
+		const publishedAgent = () =>
+			makeAgent({
+				activeVersion: {
+					schema: { name: 'Published', model: 'openai:gpt-4o', instructions: 'Ship' },
+					tools: {},
+				} as Agent['activeVersion'],
+			});
+
+		it('rebuilds a cached runtime after a shared credential that it resolved is unshared', async () => {
+			const { service, agentRepository, reconstructionService } = makeService();
+			agentRepository.findByIdAndProjectId.mockResolvedValue(publishedAgent());
+			reconstructionService.reconstructFromAgentEntity.mockImplementation(async (_, provider) => {
+				(provider as AgentsCredentialProvider).sharedCredentialIdsInUse.add('c-gh');
+				return makeRuntime();
+			});
+			const params = { agentId, projectId, usePublishedVersion: true, integrationType: 'slack' };
+
+			canAccountUse.mockResolvedValue(true);
+			const first = await service.getRuntime(params);
+			const reused = await service.getRuntime(params);
+			expect(reused).toBe(first);
+			expect(canAccountUse).toHaveBeenCalledWith(
+				{ id: 'agent-account-1', type: 'service', role: agentAccountRole },
+				{ credentialId: 'c-gh' },
+			);
+
+			canAccountUse.mockResolvedValue(false);
+			const rebuilt = await service.getRuntime(params);
+
+			expect(rebuilt).not.toBe(first);
+			expect(reconstructionService.reconstructFromAgentEntity).toHaveBeenCalledTimes(2);
+		});
+
+		it('gives a runtime that a person uses the agent account in its build ctx, not as authority', async () => {
+			const { service, agentRepository, reconstructionService } = makeService();
+			agentRepository.findByIdAndProjectId.mockResolvedValue(makeAgent());
+			reconstructionService.reconstructFromAgentEntity.mockResolvedValue(makeRuntime());
+
+			const runtime = await service.getRuntime({
+				agentId,
+				projectId,
+				user: { id: 'alice', kind: 'person' } as User,
+			});
+
+			const account = { id: 'agent-account-1', type: 'service', role: agentAccountRole };
+			expect(runtime.agentAccount).toBeUndefined();
+			const personRun = {
+				agentAccount: account,
+				person: expect.objectContaining({ id: 'alice', type: 'person' }),
+			};
+			expect(runtime.personRun).toEqual(personRun);
+			const options = reconstructionService.reconstructFromAgentEntity.mock.calls[0][8];
+			expect(options?.ctx).toEqual({ personRun });
+		});
+	});
+
 	it('loads published snapshot data when running a published runtime', async () => {
 		const { service, agentRepository, reconstructionService } = makeService();
 		const activeVersion = {
@@ -896,7 +972,13 @@ describe('AgentRuntimeCacheService', () => {
 			undefined,
 			'integrated',
 			undefined,
-			{ goalBasedFlags: defaultGoalBasedFlags },
+			{
+				goalBasedFlags: defaultGoalBasedFlags,
+				// A published build acts as the agent account.
+				ctx: expect.objectContaining({
+					security: expect.objectContaining({ authMethod: 'agent-run' }),
+				}),
+			},
 		);
 	});
 
@@ -947,6 +1029,9 @@ describe('AgentRuntimeCacheService', () => {
 				allowBackgroundTasks: false,
 				attributionUserId: 'user-1',
 				goalBasedFlags: defaultGoalBasedFlags,
+				ctx: expect.objectContaining({
+					security: expect.objectContaining({ authMethod: 'agent-run' }),
+				}),
 			},
 		);
 	});

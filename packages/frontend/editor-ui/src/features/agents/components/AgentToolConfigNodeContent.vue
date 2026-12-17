@@ -11,6 +11,7 @@ import {
 import NodeToolSettingsContent, {
 	type ToolSettingsTab,
 } from '@/features/shared/toolConfig/NodeToolSettingsContent.vue';
+import { useAgentSharedCredentials } from '@/features/agents/composables/useAgentSharedCredentials';
 
 const HIDDEN_AGENT_NODE_TOOL_OPERATIONS = [
 	...UNSUPPORTED_AGENT_NODE_TOOL_OPERATIONS,
@@ -36,6 +37,8 @@ const emit = defineEmits<{
 }>();
 
 const contentRef = ref<InstanceType<typeof NodeToolSettingsContent> | null>(null);
+// A credential shared with the agent that this user cannot use shows as blocked.
+const { sharedCredentials } = useAgentSharedCredentials(() => props.projectId);
 const tabOptions = computed(() => contentRef.value?.tabOptions);
 
 provide(ResourceMapperSchemaAutoRefreshKey, false);
@@ -68,6 +71,7 @@ defineExpose({
 		:existing-tool-names="props.existingToolNames"
 		:project-id="props.projectId"
 		for-agent
+		:used-credentials="sharedCredentials"
 		:hidden-operations="HIDDEN_AGENT_NODE_TOOL_OPERATIONS"
 		:hidden-parameters="props.hiddenParameters"
 		:parameter-issues="props.parameterIssues"

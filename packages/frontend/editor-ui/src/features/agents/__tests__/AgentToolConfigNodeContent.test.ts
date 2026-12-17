@@ -1,4 +1,6 @@
-import { describe, it, expect } from 'vitest';
+import { beforeEach, describe, it, expect } from 'vitest';
+import { createTestingPinia } from '@pinia/testing';
+import { setActivePinia } from 'pinia';
 import type { INode } from 'n8n-workflow';
 import { inject } from 'vue';
 
@@ -44,6 +46,10 @@ const node: INode = {
 };
 
 describe('AgentToolConfigNodeContent', () => {
+	beforeEach(() => {
+		setActivePinia(createTestingPinia());
+	});
+
 	it('hides waiting operations and Custom API Call from inline agent tool execution', () => {
 		const { container } = renderComponent({ props: { initialNode: node } });
 

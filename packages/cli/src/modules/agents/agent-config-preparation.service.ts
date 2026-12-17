@@ -106,6 +106,7 @@ export class AgentConfigPreparationService {
 			rawConfig,
 			entity.projectId,
 			user,
+			entity.id,
 		);
 		await this.assertUsableCredentialChanges(
 			validatedConfig,
@@ -206,6 +207,7 @@ export class AgentConfigPreparationService {
 			this.credentialsService,
 			projectId,
 			user,
+			agentId,
 		);
 		if (prepared.config !== null) {
 			const accessibleCredentials = await credentialProvider.list();
@@ -365,11 +367,12 @@ export class AgentConfigPreparationService {
 		return usable;
 	}
 
-	async prepareConfig(config: unknown, projectId: string, user: User) {
+	async prepareConfig(config: unknown, projectId: string, user: User, agentId?: string) {
 		const credentialProvider = createAgentCredentialProvider(
 			this.credentialsService,
 			projectId,
 			user,
+			agentId,
 		);
 		const accessibleCredentials = await credentialProvider.list();
 		const accessibleCredentialIds = new Set(

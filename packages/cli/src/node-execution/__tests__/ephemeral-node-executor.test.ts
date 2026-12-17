@@ -1,7 +1,14 @@
 import { Logger } from '@n8n/backend-common';
 import { mockInstance } from '@n8n/backend-test-utils';
 import { DynamicTool } from '@langchain/core/tools';
-import { CredentialAccessRepository, CredentialsRepository, type CredentialsEntity } from '@n8n/db';
+import {
+	CredentialAccessRepository,
+	CredentialsRepository,
+	type CredentialsEntity,
+	type OperationContext,
+	type Role,
+} from '@n8n/db';
+import type { Principal } from '@n8n/permissions';
 import { Container } from '@n8n/di';
 import { BinaryDataService, StructuredToolkit } from 'n8n-core';
 import {
@@ -47,6 +54,9 @@ const DENYLISTED_NODE_TYPES = [
 ];
 
 const mockGetBase = vi.fn();
+
+const canAccountUse = vi.hoisted(() => vi.fn());
+vi.mock('@/permissions.ee/check-access', () => ({ canAccountUse }));
 
 vi.mock('@/workflow-execute-additional-data', () => ({
 	getBase: (...args: unknown[]) => mockGetBase(...args),
@@ -442,6 +452,112 @@ describe('EphemeralNodeExecutor', () => {
 			]);
 			expect(observedCredentials).toEqual({ slackApi: { id: 'c1', name: 'Current Slack' } });
 			expect(credentialAccessRepository.findCredentialNames).not.toHaveBeenCalled();
+		});
+
+		describe('in an agent run', () => {
+			const agentAccount: Principal = { id: 'agent-account', type: 'service', role: mock<Role>() };
+			const ctx = { security: { subject: agentAccount, authMethod: 'agent-run' as const } };
+			const run = async () =>
+				await executor.executeInline({
+					nodeType: 'n8n-nodes-base.github',
+					nodeTypeVersion: 1,
+					nodeParameters: {},
+					credentialDetails: { githubApi: { id: 'c-gh', name: 'Old name' } },
+					inputData: [],
+					projectId: 'p-1',
+					ctx,
+				});
+
+			it('uses a credential that the agent account can use, outside the project', async () => {
+				let observedCredentials: Record<string, INodeCredentialsDetails> | undefined;
+				const supplyData = vi.fn(function (this: ISupplyDataFunctions) {
+					observedCredentials = this.getNode().credentials;
+					return { response: { invoke: vi.fn().mockResolvedValue('ok') } };
+				});
+				nodeTypes.getByNameAndVersion.mockReturnValue(
+					mockNodeType({ description: toolDescription, supplyData }),
+				);
+				canAccountUse.mockResolvedValue(true);
+				credentialsRepository.findCredentialsUsableByIds.mockResolvedValue([
+					{ id: 'c-gh', name: 'Alice GitHub', type: 'githubApi' },
+				]);
+
+				const result = await run();
+
+				expect(result.status).toBe('success');
+				expect(canAccountUse).toHaveBeenCalledWith(agentAccount, { credentialId: 'c-gh' });
+				expect(observedCredentials).toEqual({ githubApi: { id: 'c-gh', name: 'Alice GitHub' } });
+				expect(credentialsRepository.findCredentialsUsableInProject).not.toHaveBeenCalled();
+			});
+
+			it('refuses a credential that the agent account cannot use, even in the project', async () => {
+				mockToolNodeWithSupplyData();
+				canAccountUse.mockResolvedValue(false);
+				credentialsRepository.findCredentialsUsableInProject.mockResolvedValue([
+					{ id: 'c-gh', name: 'Alice GitHub', type: 'githubApi' },
+				]);
+
+				await expect(run()).rejects.toThrow(
+					'Credential with ID "c-gh" is not accessible or does not exist.',
+				);
+			});
+		});
+
+		describe('in a run that a person started', () => {
+			const agentAccount: Principal = { id: 'agent-account', type: 'service', role: mock<Role>() };
+			const alice: Principal = { id: 'alice', type: 'person', role: mock<Role>() };
+			const personRun = { personRun: { agentAccount, person: alice } };
+			const run = async (ctx: OperationContext) =>
+				await executor.executeInline({
+					nodeType: 'n8n-nodes-base.github',
+					nodeTypeVersion: 1,
+					nodeParameters: {},
+					credentialDetails: { githubApi: { id: 'c-gh', name: 'Old name' } },
+					inputData: [],
+					projectId: 'p-1',
+					ctx,
+				});
+			const allow = (...ids: string[]) =>
+				canAccountUse.mockImplementation(async (account: Principal) => ids.includes(account.id));
+
+			beforeEach(() => {
+				credentialsRepository.findCredentialsUsableInProject.mockResolvedValue([]);
+				credentialsRepository.findCredentialsUsableByIds.mockResolvedValue([
+					{ id: 'c-gh', name: 'Alice GitHub', type: 'githubApi' },
+				]);
+			});
+
+			it('uses a credential outside the project when the agent and the person can use it', async () => {
+				mockToolNodeWithSupplyData();
+				allow('agent-account', 'alice');
+
+				const result = await run(personRun);
+
+				expect(result.status).toBe('success');
+				expect(canAccountUse).toHaveBeenCalledWith(alice, { credentialId: 'c-gh' });
+				expect(canAccountUse).toHaveBeenCalledWith(agentAccount, { credentialId: 'c-gh' });
+			});
+
+			it.each([
+				['the agent account', 'alice'],
+				['the person', 'agent-account'],
+			])('refuses a credential outside the project that %s cannot use', async (_, allowed) => {
+				mockToolNodeWithSupplyData();
+				allow(allowed);
+
+				await expect(run(personRun)).rejects.toThrow(
+					'Credential with ID "c-gh" is not accessible or does not exist.',
+				);
+			});
+
+			it('refuses a credential outside the project when the run has no agent account', async () => {
+				mockToolNodeWithSupplyData();
+				allow('agent-account', 'alice');
+
+				await expect(run({})).rejects.toThrow(
+					'Credential with ID "c-gh" is not accessible or does not exist.',
+				);
+			});
 		});
 
 		it('throws when credentialDetails are missing an id', async () => {

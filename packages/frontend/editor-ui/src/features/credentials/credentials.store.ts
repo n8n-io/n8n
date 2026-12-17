@@ -44,7 +44,7 @@ export type CredentialsStore = ReturnType<typeof useCredentialsStore>;
 export type { CredentialFetchScope };
 
 const scopeKey = (scope: CredentialFetchScope): string =>
-	`${'workflowId' in scope ? `workflow:${scope.workflowId}` : `project:${scope.projectId}`}${scope.forAgent ? ':agent' : ''}${scope.forAssistant ? ':assistant' : ''}`;
+	`${'workflowId' in scope ? `workflow:${scope.workflowId}` : `project:${scope.projectId}`}${scope.forAgent ? ':agent' : ''}${scope.agentId ? `:${scope.agentId}` : ''}${scope.forAssistant ? ':assistant' : ''}`;
 
 export const useCredentialsStore = defineStore(STORES.CREDENTIALS, () => {
 	const state = ref<ICredentialsState>({ credentialTypes: {}, credentials: {} });

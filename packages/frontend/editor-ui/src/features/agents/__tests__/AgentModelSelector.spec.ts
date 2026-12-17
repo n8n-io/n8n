@@ -93,6 +93,9 @@ const baseText = vi.hoisted(() =>
 				'agents.modelSelector.restrictedCredentials': '{provider} credentials',
 				'typeAvailabilityPolicies.restrictedNode.scope.instance': 'Restricted on this instance',
 				'typeAvailabilityPolicies.restrictedNode.scope.project': 'Restricted in this project',
+				'nodeCredentials.unusable.displayName': "{owner}'s {type}",
+				'nodeCredentials.unusable.agent.tooltip':
+					"You can't run this agent with {owner}'s credential. Replace it with a credential available to you, or ask them to share it with you.",
 			}[key] ?? key;
 
 		return Object.entries(options?.interpolate ?? {}).reduce(
@@ -175,6 +178,11 @@ vi.mock('@n8n/design-system', async () => {
 
 vi.mock('@/features/credentials/components/CredentialIcon.vue', () => ({
 	default: { template: '<span />', props: ['credentialTypeName', 'size'] },
+}));
+
+const sharedCredentials = vi.hoisted(() => ({ value: {} as Record<string, unknown> }));
+vi.mock('@/features/agents/composables/useAgentSharedCredentials', () => ({
+	useAgentSharedCredentials: () => ({ sharedCredentials }),
 }));
 
 vi.mock('@/features/credentials/credentials.store', () => ({
@@ -354,6 +362,66 @@ describe('AgentModelSelector', () => {
 		aiGatewayState.creditsLabelKey.value = 'generic.freeCredits';
 		aiGatewayState.fetchWallet.mockReset();
 		aiGatewayState.fetchConfig.mockReset();
+		sharedCredentials.value = {};
+	});
+
+	describe('a credential shared with the agent that the user cannot use', () => {
+		const aliceAnthropic = {
+			id: 'alice-anthropic',
+			name: 'Alice Anthropic',
+			credentialType: 'anthropicApi',
+			currentUserCanUse: false,
+			homeProject: { id: 'alice-personal', name: 'Alice Chen <alice@acme.io>', type: 'personal' },
+		};
+
+		it('shows it with its owner, blocked, and not as a missing credential', async () => {
+			sharedCredentials.value = { 'alice-anthropic': aliceAnthropic };
+
+			const wrapper = await mountSelector({ anthropic: 'alice-anthropic' });
+
+			const dropdown = getDropdown(wrapper);
+			expect(dropdown.props('selectedCredentialName')).toBe("Alice Chen's anthropicApi");
+			expect(dropdown.props('credentialsMissing')).toBe(false);
+			const row = getMenuItemByLabel(
+				dropdown.props('items') as TestMenuItem[],
+				"Alice Chen's anthropicApi",
+			);
+			expect(row).toMatchObject({
+				disabled: true,
+				checked: true,
+				hoverTooltip:
+					"You can't run this agent with Alice Chen's credential. Replace it with a credential available to you, or ask them to share it with you.",
+			});
+		});
+
+		it('keeps the missing warning for a credential that is not shared with the agent', async () => {
+			const wrapper = await mountSelector({ anthropic: 'alice-anthropic' });
+
+			const dropdown = getDropdown(wrapper);
+			expect(dropdown.props('credentialsMissing')).toBe(true);
+			expect(
+				getMenuItemByLabel(dropdown.props('items') as TestMenuItem[], "Alice Chen's anthropicApi"),
+			).toBeUndefined();
+		});
+
+		it('offers the credential as usual when the user can use it', async () => {
+			sharedCredentials.value = {
+				'alice-anthropic': { ...aliceAnthropic, currentUserCanUse: true },
+			};
+			credentialsByType.value = {
+				anthropicApi: [{ id: 'alice-anthropic', name: 'Alice Anthropic', type: 'anthropicApi' }],
+			};
+
+			const wrapper = await mountSelector({ anthropic: 'alice-anthropic' });
+
+			const dropdown = getDropdown(wrapper);
+			expect(dropdown.props('selectedCredentialName')).toBe('Alice Anthropic');
+			expect(
+				getMenuItemByLabel(dropdown.props('items') as TestMenuItem[], 'Alice Anthropic'),
+			).toMatchObject({
+				disabled: false,
+			});
+		});
 	});
 
 	it('fetches the gateway config on mount so the managed option can be gated', async () => {

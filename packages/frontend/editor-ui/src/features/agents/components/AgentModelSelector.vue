@@ -1,4 +1,8 @@
 <script setup lang="ts">
+import { useAgentCredentialScope } from '@/features/agents/composables/useAgentCredentialScope';
+import { useAgentSharedCredentials } from '@/features/agents/composables/useAgentSharedCredentials';
+import { getCredentialOwnerShortName } from '@/features/credentials/composables/useUnusableWorkflowCredentials';
+import type { IUsedCredential } from '@/features/credentials/credentials.types';
 import { computed, onMounted, ref, useTemplateRef, watch } from 'vue';
 import {
 	N8nAiModelSelectorDropdown,
@@ -137,6 +141,9 @@ const i18n = useI18n();
 const toast = useToast();
 const dropdownRef = useTemplateRef('dropdownRef');
 const credentialsStore = useCredentialsStore();
+const credentialScope = useAgentCredentialScope();
+// A credential shared with the agent that this user cannot use shows as blocked.
+const { sharedCredentials } = useAgentSharedCredentials(() => projectId);
 const projectsStore = useProjectsStore();
 const uiStore = useUIStore();
 const { credentialTypeRestriction } = useTypeAvailability(() => projectId);
@@ -185,11 +192,45 @@ const selectedCredential = computed(() =>
 // per-difficulty choice is still pending.
 const isManagedCredential = computed(() => selectedCredentialId.value === AI_GATEWAY_MANAGED_TAG);
 
-const selectedCredentialName = computed(() =>
-	isManagedCredential.value
-		? i18n.baseText('aiGateway.credentialMode.n8nConnect.title')
-		: selectedCredential.value?.name,
+/**
+ * A credential shared with the agent that the user cannot use: the same rule
+ * as a workflow that uses another person's credential. It shows with its owner
+ * and stays the current value, but the user cannot pick it.
+ */
+function findBlockedSharedCredential(credentialId: string | null | undefined) {
+	if (!credentialId || credentialsStore.getCredentialById(credentialId)) return undefined;
+	const credential = sharedCredentials.value[credentialId];
+	return credential?.currentUserCanUse === false ? credential : undefined;
+}
+
+function blockedCredentialName(credential: IUsedCredential): string {
+	return i18n.baseText('nodeCredentials.unusable.displayName', {
+		interpolate: {
+			owner:
+				getCredentialOwnerShortName(credential) ??
+				i18n.baseText('credentialEdit.credentialSharing.info.sharee.fallback'),
+			type: getCredentialTypeDisplayName(credential.credentialType),
+		},
+	});
+}
+
+function blockedCredentialTooltip(credential: IUsedCredential): string {
+	const owner = getCredentialOwnerShortName(credential);
+	return owner
+		? i18n.baseText('nodeCredentials.unusable.agent.tooltip', { interpolate: { owner } })
+		: i18n.baseText('nodeCredentials.unusable.agent.tooltip.unknownOwner');
+}
+
+const blockedSelectedCredential = computed(() =>
+	findBlockedSharedCredential(selectedCredentialId.value),
 );
+
+const selectedCredentialName = computed(() => {
+	if (isManagedCredential.value) return i18n.baseText('aiGateway.credentialMode.n8nConnect.title');
+	if (blockedSelectedCredential.value)
+		return blockedCredentialName(blockedSelectedCredential.value);
+	return selectedCredential.value?.name;
+});
 
 // For the main model, an unbound managed default (e.g. an Assistant-built agent) still
 // fails validation, so it only counts once the host has persisted the managed tag.
@@ -205,6 +246,7 @@ const isCredentialsMissing = computed(
 		!isManagedCredentialBound.value &&
 		warnMissingCredentials &&
 		Boolean(selectedModel?.provider) &&
+		!blockedSelectedCredential.value &&
 		!(boundCredentialId && credentialsStore.getCredentialById(boundCredentialId)),
 );
 
@@ -318,6 +360,21 @@ function providerToMenuItem(provider: AgentModelProvider): MenuItem {
 		isAiGatewayManagedSelected ||
 		(selectedProviderCredentialId !== null &&
 			credentialOptions.some((credential) => credential.id === selectedProviderCredentialId));
+
+	// The current credential, when the user cannot use it, on top and not selectable.
+	const blocked = findBlockedSharedCredential(selectedProviderCredentialId);
+	const blockedItems: MenuItem[] = blocked
+		? [
+				{
+					id: buildMenuItemId(provider, 'select', blocked.id),
+					label: blockedCredentialName(blocked),
+					disabled: true,
+					checked: provider === 'ollama' || selectedModel?.provider === provider,
+					hoverTooltip: blockedCredentialTooltip(blocked),
+					data: { provider },
+				},
+			]
+		: [];
 
 	// Existing credentials as selectable rows; `keepOpen` lets a model be picked next.
 	const credentialItems: MenuItem[] = credentialOptions.map<MenuItem>((credential) => ({
@@ -454,6 +511,7 @@ function providerToMenuItem(provider: AgentModelProvider): MenuItem {
 	const connectItems: MenuItem[] = [
 		...freeOpenAiCreditsItems,
 		...n8nCreditsItems,
+		...blockedItems,
 		...credentialItems,
 		...createCredentialItems,
 	];
@@ -701,10 +759,7 @@ function openNewCredential(provider: AgentModelProvider, credentialType: string)
 					const scopeProjectId = createCredentialProjectId.value;
 					try {
 						await (scopeProjectId
-							? credentialsStore.fetchUsableCredentials({
-									projectId: scopeProjectId,
-									forAgent: true,
-								})
+							? credentialsStore.fetchUsableCredentials(credentialScope(scopeProjectId))
 							: credentialsStore.refreshUsableCredentials());
 					} catch (error) {
 						toast.showError(error, i18n.baseText('agents.builder.credentials.refreshError'));

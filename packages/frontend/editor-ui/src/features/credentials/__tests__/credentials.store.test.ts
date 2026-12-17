@@ -313,6 +313,19 @@ describe('credentials.store', () => {
 			expect(store.hasUsableCredentialsForScope({ projectId: 'project-1' })).toBe(false);
 		});
 
+		it('keeps the slices of two agents in one project apart', async () => {
+			const store = useCredentialsStore();
+			const agentA = { projectId: 'project-1', forAgent: true, agentId: 'agent-a' };
+			const agentB = { projectId: 'project-1', forAgent: true, agentId: 'agent-b' };
+
+			vi.spyOn(credentialsApi, 'getUsableCredentials').mockResolvedValue([inScope, outOfScope]);
+			await store.fetchUsableCredentials(agentA);
+
+			expect(store.hasUsableCredentialsForScope(agentA)).toBe(true);
+			expect(store.hasUsableCredentialsForScope(agentB)).toBe(false);
+			expect(store.getUsableCredentialsForScope(agentB)).toBeUndefined();
+		});
+
 		it('reads an unfetched slice as empty rather than falling back to the flat map', async () => {
 			const store = useCredentialsStore();
 

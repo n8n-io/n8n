@@ -120,6 +120,12 @@ type Props = {
 	projectId?: string;
 	/** Limit the picker to credentials that agents support. */
 	forAgent?: boolean;
+	/**
+	 * Credentials the node can reference, with their owner and whether the user
+	 * can use them. Replaces the workflow's list outside a workflow, such as for
+	 * an agent tool.
+	 */
+	usedCredentials?: Record<string, IUsedCredential>;
 	/** n8n Assistant surfaces never offer another user's personal credential, so the fetch omits them. */
 	forAssistant?: boolean;
 	/** Pre-fill the credential name when creating a new credential. */
@@ -198,6 +204,9 @@ const uiStore = useUIStore();
 const projectsStore = useProjectsStore();
 const workflowsStore = useWorkflowsStore();
 const workflowDocumentStore = props.standalone ? undefined : injectWorkflowDocumentStore();
+const usedCredentials = computed(
+	() => props.usedCredentials ?? workflowDocumentStore?.value.usedCredentials,
+);
 const telemetryWorkflowId = computed(
 	() => props.workflowId ?? (props.standalone ? '' : workflowDocumentStore?.value.workflowId),
 );
@@ -352,7 +361,7 @@ function isListed(credentialType: string, credentialId: string): boolean {
 function getUnlistedSelected(credentialType: string) {
 	const id = selected.value[credentialType]?.id;
 	if (!id || isListed(credentialType, id)) return undefined;
-	return workflowDocumentStore?.value.usedCredentials?.[id];
+	return usedCredentials.value?.[id];
 }
 
 function getUnusableSelected(credentialType: string) {
@@ -363,7 +372,7 @@ function getUnusableSelected(credentialType: string) {
 /** A credential the workflow references and that exists, usable or not. */
 function isKnownCredentialId(id: string | null | undefined): boolean {
 	if (!id) return false;
-	return workflowDocumentStore?.value.usedCredentials?.[id] !== undefined;
+	return usedCredentials.value?.[id] !== undefined;
 }
 
 function getOwnerName(credential: UsedCredential | undefined): string {
@@ -1363,6 +1372,9 @@ function ownerMeta(credential: UsedCredential, usable: boolean): string {
 	const projectName = !isPersonalSpace.value ? pickerHomeProject.value?.name : undefined;
 
 	// The owner is already part of the name of a credential the user cannot use.
+	if (!usable && props.forAgent) {
+		return i18n.baseText('nodeCredentials.unusable.agent.sharedWithAgentOnly');
+	}
 	if (!usable) {
 		return projectName
 			? i18n.baseText('nodeCredentials.unusable.notShared', {
@@ -1394,6 +1406,13 @@ function buildUnusableRows(credentialType: string): CredentialRow[] {
 function unusableTooltip(credential: UsedCredential | undefined): string {
 	const ownerName = getCredentialOwnerShortName(credential);
 
+	if (props.forAgent) {
+		return ownerName
+			? i18n.baseText('nodeCredentials.unusable.agent.tooltip', {
+					interpolate: { owner: ownerName },
+				})
+			: i18n.baseText('nodeCredentials.unusable.agent.tooltip.unknownOwner');
+	}
 	return ownerName
 		? i18n.baseText('nodeCredentials.unusable.tooltip', { interpolate: { owner: ownerName } })
 		: i18n.baseText('nodeCredentials.unusable.tooltip.unknownOwner');

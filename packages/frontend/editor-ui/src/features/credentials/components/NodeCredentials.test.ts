@@ -4028,6 +4028,49 @@ describe('NodeCredentials', () => {
 			expect(screen.queryByTestId('node-credentials-select-item-bob-cred')).not.toBeInTheDocument();
 		});
 
+		it('shows a credential shared with an agent as blocked, from the list it is given', async () => {
+			projectsStore.currentProject = {
+				id: 'support',
+				name: 'Support',
+				type: 'team',
+				scopes: ['credential:create'],
+			} as Project;
+			const node = nodeOnAlicesCredential();
+			ndvStore.activeNode = node;
+			credentialsStore.state.credentials = {};
+			workflowDocumentStore.setUsedCredentials([]);
+
+			renderComponent(
+				{
+					props: {
+						node,
+						forAgent: true,
+						usedCredentials: { 'alice-cred': unusable('alice-cred', "Alice's OpenAi") },
+					},
+				},
+				{ merge: true },
+			);
+
+			const select = screen.getByTestId('node-credentials-select');
+			await waitFor(() =>
+				expect(within(select).getByRole('combobox')).toHaveValue("Alice Chen's OpenAi"),
+			);
+			await userEvent.click(select);
+			const option = await screen.findByTestId('node-credentials-select-item-alice-cred');
+			expect(option).toHaveClass('is-disabled');
+			expect(option).toHaveTextContent('Shared with this agent only');
+
+			const warning = screen.getByTestId('node-credentials-unusable-warning');
+			await userEvent.hover(warning.querySelector('svg') ?? warning);
+			expect(
+				(
+					await screen.findAllByText(
+						"You can't run this agent with Alice Chen's credential. Replace it with a credential available to you, or ask them to share it with you.",
+					)
+				).length,
+			).toBeGreaterThan(0);
+		});
+
 		it('explains the same thing when hovering over the row in the list', async () => {
 			setUp();
 

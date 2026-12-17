@@ -103,6 +103,11 @@ export interface IShareCredentialsPayload {
 /** What the picker's credential list is narrowed to: an open workflow, else a project. */
 export type CredentialFetchScope = ({ workflowId: string } | { projectId: string }) & {
 	forAgent?: boolean;
+	/**
+	 * With `forAgent` and `projectId`: also list the credentials shared with this
+	 * agent's account that the current user can use too.
+	 */
+	agentId?: string;
 	/** The n8n Assistant never offers another user's personal credential. */
 	forAssistant?: boolean;
 };

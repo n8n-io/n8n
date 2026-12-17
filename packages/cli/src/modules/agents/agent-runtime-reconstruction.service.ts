@@ -317,6 +317,13 @@ interface RuntimeDependencies
 	cloudBrowserEnabled?: boolean;
 }
 
+/** A credential provider that can also list the credentials shared with the agent. */
+function hasSharedWithAgent(
+	provider: object | undefined,
+): provider is { listSharedWithAgent(): Promise<Array<{ id: string }>> } {
+	return provider !== undefined && 'listSharedWithAgent' in provider;
+}
+
 interface ToolRunIdentity {
 	projectId: string;
 	workflowToolExecutionMode: WorkflowToolExecutionMode;
@@ -557,7 +564,8 @@ export class AgentRuntimeReconstructionService {
 		if (user && config.tools?.length) {
 			const tools = config.tools;
 			const filtered = await raceWithAbort(
-				async () => await this.filterToolsForUser(tools, agentEntity.projectId, user),
+				async () =>
+					await this.filterToolsForUser(tools, agentEntity.projectId, user, credentialProvider),
 				abortSignal,
 			);
 			config = { ...config, tools: filtered.tools };
@@ -634,6 +642,7 @@ export class AgentRuntimeReconstructionService {
 		tools: AgentJsonToolConfig[],
 		projectId: string,
 		user: User,
+		credentialProvider?: object,
 	): Promise<{
 		tools: AgentJsonToolConfig[];
 		snapshot?: UserToolAccessSnapshot;
@@ -643,7 +652,11 @@ export class AgentRuntimeReconstructionService {
 		// Load once per pass, and only when a node tool uses credentials.
 		let usableIdsLoad: Promise<Set<string>> | undefined;
 		const loadUsableIds = async () =>
-			await (usableIdsLoad ??= this.loadAgentUsableCredentialIds(projectId, user));
+			await (usableIdsLoad ??= this.loadAgentUsableCredentialIds(
+				projectId,
+				user,
+				credentialProvider,
+			));
 		const filtered: AgentJsonToolConfig[] = [];
 		const unavailable: UnavailableTool[] = [];
 		const grantedCredentialIds = new Set<string>();
@@ -700,13 +713,21 @@ export class AgentRuntimeReconstructionService {
 	}
 
 	/** Returns the credential IDs agents can use. */
-	private async loadAgentUsableCredentialIds(projectId: string, user: User): Promise<Set<string>> {
+	private async loadAgentUsableCredentialIds(
+		projectId: string,
+		user: User,
+		credentialProvider?: object,
+	): Promise<Set<string>> {
 		const usable = await this.credentialsService.getCredentialsAUserCanUseInAWorkflow(user, {
 			projectId,
 			excludePersonalRoute: true,
 			excludeResolvable: true,
 		});
-		return new Set(usable.map((credential) => credential.id));
+		// A credential shared with the agent counts too, when this user can use it.
+		const sharedWithAgent = hasSharedWithAgent(credentialProvider)
+			? await credentialProvider.listSharedWithAgent()
+			: [];
+		return new Set([...usable, ...sharedWithAgent].map((credential) => credential.id));
 	}
 
 	private async checkToolAccess(
@@ -830,7 +851,8 @@ export class AgentRuntimeReconstructionService {
 			const user = params.user;
 			const tools = config.tools;
 			const filtered = await raceWithAbort(
-				async () => await this.filterToolsForUser(tools, params.projectId, user),
+				async () =>
+					await this.filterToolsForUser(tools, params.projectId, user, params.credentialProvider),
 				params.abortSignal,
 			);
 			config = { ...config, tools: filtered.tools };

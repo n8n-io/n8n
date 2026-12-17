@@ -6,13 +6,20 @@ import type {
 	ModelConfig,
 } from '@n8n/agents';
 import { Logger } from '@n8n/backend-common';
-import type { CredentialsEntity, OperationContext, User } from '@n8n/db';
+import {
+	CredentialsRepository,
+	ProjectRepository,
+	type CredentialsEntity,
+	type OperationContext,
+	type User,
+} from '@n8n/db';
 import { Container } from '@n8n/di';
 import { UserError } from '@n8n/errors';
 import type { ICredentialDataDecryptedObject, McpAiGatewayCredentialType } from 'n8n-workflow';
 
 import type { CredentialsService } from '@/credentials/credentials.service';
 import { CredentialsHelper } from '@/credentials-helper';
+import { canAccountUse } from '@/permissions.ee/check-access';
 import { AiGatewayService } from '@/services/ai-gateway.service';
 
 import type {
@@ -21,6 +28,7 @@ import type {
 } from '../agent-credential-provider.contracts';
 import type { AiGatewayMcpCredentialResolver } from '../json-config/mcp-client-factory';
 import type { AiGatewaySearchCredentialResolver } from '../json-config/web-search-credential';
+import { AgentRepository } from '../repositories/agent.repository';
 import { decryptAgentCredential } from '../utils/decrypt-agent-credential';
 
 function toResolvedCredential(data: unknown): ResolvedCredential & { apiKey: string } {
@@ -64,6 +72,11 @@ export class AgentsCredentialProvider
 		private readonly agentId?: string,
 		/** The `ctx` of the run that this provider serves. Empty when the caller has none. */
 		readonly ctx: OperationContext = {},
+		/**
+		 * Credentials shared with the agent account that this provider resolved.
+		 * One set for all runs of a runtime, so the runtime cache can check them.
+		 */
+		readonly sharedCredentialIdsInUse: Set<string> = new Set(),
 	) {}
 
 	/**
@@ -78,6 +91,7 @@ export class AgentsCredentialProvider
 			this.user,
 			this.agentId,
 			ctx,
+			this.sharedCredentialIdsInUse,
 		);
 	}
 
@@ -226,24 +240,57 @@ export class AgentsCredentialProvider
 	 * List all credentials available in this provider's scope.
 	 */
 	async list(): Promise<CredentialListItem[]> {
-		if (this.user) {
-			const accessible = await this.getUserAccessibleCredentials();
+		// this fetches the credentials of the project (and of the user, when set)
+		const accessible = this.user
+			? await this.getUserAccessibleCredentials()
+			: await this.getAllProjectAndGlobalCredentials();
+		const ids = new Set(accessible.map((c) => c.id));
+		const shared = (await this.listSharedWithAgent()).filter((c) => !ids.has(c.id));
 
-			return accessible.map((c) => ({
-				id: c.id,
-				name: c.name,
-				type: c.type,
-			}));
-		}
-
-		// this fetches all credentials accessible to the project
-		const accessible = await this.getAllProjectAndGlobalCredentials();
-
-		return accessible.map((c) => ({
+		return [...accessible, ...shared].map((c) => ({
 			id: c.id,
 			name: c.name,
 			type: c.type,
 		}));
+	}
+
+	/**
+	 * Credentials shared with the agent account, on top of the project's. A run
+	 * that acts as the agent account gets them through the access check. When a
+	 * person is set (a run they started, or the builder), they must be able to
+	 * use the credential too, as for the project's credentials.
+	 */
+	async listSharedWithAgent(): Promise<CredentialsEntity[]> {
+		const agentAccount =
+			this.ctx.security?.authMethod === 'agent-run' ? this.ctx.security.subject : undefined;
+		if (!agentAccount && !this.user) return [];
+
+		const identityId = agentAccount?.id ?? (await this.findAgentIdentityId());
+		if (!identityId) return [];
+		const personalProject =
+			await Container.get(ProjectRepository).getPersonalProjectForUser(identityId);
+		if (!personalProject) return [];
+
+		const candidates = (
+			await Container.get(CredentialsRepository).findAllCredentialsForProject(personalProject.id)
+		).filter((c) => !c.isResolvable);
+		const usable: CredentialsEntity[] = [];
+		for (const credential of candidates) {
+			const resource = { credentialId: credential.id };
+			if (agentAccount && !(await canAccountUse(agentAccount, resource))) continue;
+			if (this.user && !(await canAccountUse(this.user, resource))) continue;
+			usable.push(credential);
+		}
+		return usable;
+	}
+
+	private async findAgentIdentityId(): Promise<string | undefined> {
+		if (!this.agentId) return undefined;
+		const agent = await Container.get(AgentRepository).findByIdAndProjectId(
+			this.agentId,
+			this.projectId,
+		);
+		return agent?.identityId;
 	}
 
 	private async findCredentialEntity(credentialId: string): Promise<CredentialsEntity | null> {
@@ -251,11 +298,23 @@ export class AgentsCredentialProvider
 			// Same user-scoped intersection as list() — a credential the project
 			// or global scope allows but this user can't see must not resolve.
 			const userAccessible = await this.getUserAccessibleCredentials();
-			if (!userAccessible.some((c) => c.id === credentialId)) return null;
+			if (!userAccessible.some((c) => c.id === credentialId)) {
+				return await this.findSharedWithAgent(credentialId);
+			}
 		}
 
 		const accessible = await this.getAllProjectAndGlobalCredentials();
-		return accessible.find((c) => c.id === credentialId) ?? null;
+		const inScope = accessible.find((c) => c.id === credentialId);
+		if (inScope) return inScope;
+
+		return await this.findSharedWithAgent(credentialId);
+	}
+
+	private async findSharedWithAgent(credentialId: string): Promise<CredentialsEntity | null> {
+		const shared = (await this.listSharedWithAgent()).find((c) => c.id === credentialId);
+		if (!shared) return null;
+		this.sharedCredentialIdsInUse.add(credentialId);
+		return shared;
 	}
 
 	private async getUserAccessibleCredentials() {

@@ -23,6 +23,7 @@ import {
 	AgentExecutionStatisticsRepository,
 	UserRepository,
 	type OperationContext,
+	type PersonRun,
 	type User,
 } from '@n8n/db';
 import { Container, Service } from '@n8n/di';
@@ -328,6 +329,8 @@ export interface StreamChatResponseConfig extends ChatExecutionInput, ChatExecut
 	agentInstance: RuntimeAgent;
 	/** See `AgentRuntime.agentAccount`. Set only for a published runtime. */
 	agentAccount?: Principal;
+	/** See `AgentRuntime.personRun`. */
+	personRun?: PersonRun;
 	toolRegistry: ToolRegistry;
 	/** Saved budget from the reconstructed runtime. Absent when the config has none. */
 	budget?: BudgetGuardrailConfig;
@@ -1123,6 +1126,7 @@ export class AgentExecutionOrchestratorService {
 					access: { accessScope: 'project', ownerId: null },
 					agentInstance: runtime.agent,
 					agentAccount: runtime.agentAccount,
+					personRun: runtime.personRun,
 					toolRegistry: runtime.toolRegistry,
 					mcpServerAttributions: runtime.mcpServerAttributions,
 					budget: runtime.budget,
@@ -1217,6 +1221,7 @@ export class AgentExecutionOrchestratorService {
 						),
 					agentInstance: runtime.agent,
 					agentAccount: runtime.agentAccount,
+					personRun: runtime.personRun,
 					toolRegistry: runtime.toolRegistry,
 					mcpServerAttributions: runtime.mcpServerAttributions,
 					budget: runtime.budget,
@@ -1312,6 +1317,7 @@ export class AgentExecutionOrchestratorService {
 					access: setup.access,
 					agentInstance: runtime.agent,
 					agentAccount: runtime.agentAccount,
+					personRun: runtime.personRun,
 					toolRegistry: runtime.toolRegistry,
 					mcpServerAttributions: runtime.mcpServerAttributions,
 					budget: runtime.budget,
@@ -1378,6 +1384,7 @@ export class AgentExecutionOrchestratorService {
 					ctx: config.ctx,
 					agentInstance: runtime.agent,
 					agentAccount: runtime.agentAccount,
+					personRun: runtime.personRun,
 					toolRegistry: runtime.toolRegistry,
 					mcpServerAttributions: runtime.mcpServerAttributions,
 					budget: runtime.budget,
@@ -1447,6 +1454,7 @@ export class AgentExecutionOrchestratorService {
 					ctx: config.ctx,
 					agentInstance: runtime.agent,
 					agentAccount: runtime.agentAccount,
+					personRun: runtime.personRun,
 					toolRegistry: runtime.toolRegistry,
 					mcpServerAttributions: runtime.mcpServerAttributions,
 					budget: runtime.budget,
@@ -1651,6 +1659,7 @@ export class AgentExecutionOrchestratorService {
 			onRuntimeStarted: config.onRuntimeStarted,
 			agentInstance: config.agentInstance,
 			agentAccount: config.agentAccount,
+			personRun: config.personRun,
 			toolRegistry: config.toolRegistry,
 			mcpServerAttributions: config.mcpServerAttributions,
 			context: {
@@ -1843,6 +1852,7 @@ export class AgentExecutionOrchestratorService {
 			ctx: config.ctx,
 			agentInstance: runtime.agent,
 			agentAccount: runtime.agentAccount,
+			personRun: runtime.personRun,
 			toolRegistry: runtime.toolRegistry,
 			mcpServerAttributions: runtime.mcpServerAttributions,
 			context: { projectId: config.projectId, agentId: config.agentId, threadId },
@@ -2322,6 +2332,7 @@ export class AgentExecutionOrchestratorService {
 			messageContext,
 			agentInstance: runtime.agent,
 			agentAccount: runtime.agentAccount,
+			personRun: runtime.personRun,
 			toolRegistry: runtime.toolRegistry,
 			mcpServerAttributions: runtime.mcpServerAttributions,
 			budget: runtime.budget,
@@ -2610,6 +2621,7 @@ export class AgentExecutionOrchestratorService {
 			...(episodicScope ? { episodicScope } : {}),
 			agentInstance: runtime.agent,
 			agentAccount: runtime.agentAccount,
+			personRun: runtime.personRun,
 			toolRegistry: runtime.toolRegistry,
 			mcpServerAttributions: runtime.mcpServerAttributions,
 			budget: runtime.budget,

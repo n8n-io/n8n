@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { agentCredentialScope } from '@/features/agents/composables/useAgentCredentialScope';
 import { hasAgentUnpublishedChanges } from '../utils/agentPublication';
 import AgentFolderDialog, { type AgentFolderAction } from '../components/AgentFolderDialog.vue';
 import { useAgentPromptInspiration } from '../composables/useAgentPromptInspiration';
@@ -3317,7 +3318,7 @@ async function initialize({ preserveState = false }: { preserveState?: boolean }
 		// credentials the current user can use in this project context.
 		credentialsStore.setCredentials([]);
 		await Promise.all([
-			credentialsStore.fetchUsableCredentials({ projectId: targetProjectId, forAgent: true }),
+			credentialsStore.fetchUsableCredentials(agentCredentialScope(targetProjectId, targetAgentId)),
 			credentialsStore.fetchCredentialTypes(false),
 		]).catch(() => undefined);
 		if (!isCurrentInitialization()) return;

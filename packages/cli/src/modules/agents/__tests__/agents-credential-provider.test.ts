@@ -8,6 +8,7 @@ import type { CredentialsService } from '@/credentials/credentials.service';
 import { CredentialsHelper } from '@/credentials-helper';
 
 import { AgentsCredentialProvider } from '../adapters/agents-credential-provider';
+import { AgentRepository } from '../repositories/agent.repository';
 
 const additionalData = mock<IWorkflowExecuteAdditionalData>();
 const getBaseMock = vi.fn<(...args: unknown[]) => Promise<IWorkflowExecuteAdditionalData>>();
@@ -17,6 +18,8 @@ vi.mock('@/workflow-execute-additional-data', () => ({
 }));
 
 const credentialsHelper = mockInstance(CredentialsHelper);
+// No agent row: nothing is shared with the agent in these tests.
+mockInstance(AgentRepository);
 
 beforeEach(() => {
 	vi.clearAllMocks();

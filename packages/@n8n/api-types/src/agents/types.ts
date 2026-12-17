@@ -542,6 +542,25 @@ export interface AgentCapabilityTask {
 	enabled: boolean;
 }
 
+/**
+ * Why an agent can use a credential. `homeProject`: the credential is in the
+ * agent's home project. `sharedWithAgent`: it is shared with the agent only.
+ * `global`: it is available to every project.
+ */
+export type AgentCredentialAccessSource = 'homeProject' | 'sharedWithAgent' | 'global';
+
+export interface AgentCredentialAccessItem {
+	id: string;
+	name: string;
+	type: string;
+	sources: AgentCredentialAccessSource[];
+}
+
+/** What a published run of an agent can use, and why. */
+export interface AgentAccessOverview {
+	credentials: AgentCredentialAccessItem[];
+}
+
 export interface AgentCapabilitySummary {
 	id: string;
 	name: string;

@@ -1777,13 +1777,14 @@ describe('AgentBuilderView — preview routing', () => {
 		expect(loadNodeTypesIfNotLoadedMock).toHaveBeenCalled();
 	});
 
-	it('loads credentials through the workflow-scoped credentials endpoint for the agent project', async () => {
+	it('loads the credentials of the agent project and the ones shared with the agent', async () => {
 		await renderView();
 
 		expect(setCredentialsMock).toHaveBeenCalledWith([]);
 		expect(fetchUsableCredentialsMock).toHaveBeenCalledWith({
 			projectId: 'p1',
 			forAgent: true,
+			agentId: 'a1',
 		});
 		expect(fetchAllCredentialsMock).not.toHaveBeenCalled();
 	});

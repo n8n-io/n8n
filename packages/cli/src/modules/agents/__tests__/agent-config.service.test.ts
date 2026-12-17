@@ -49,7 +49,7 @@ import type {
 import { syncAgentIntegrations } from '../integrations/integrations-sync';
 import type { NodeToolAiGatewayService } from '../json-config/node-tool-ai-gateway.service';
 import type { AgentTaskRepository } from '../repositories/agent-task.repository';
-import type { AgentRepository } from '../repositories/agent.repository';
+import { AgentRepository } from '../repositories/agent.repository';
 import { getAgentConfigHash } from '../utils/agent-config-hash';
 import type { CompleteAgentDefinition } from '../utils/agent-definition';
 import { AgentPolicyService } from '../agent-policy.service';
@@ -139,6 +139,7 @@ function makeService() {
 
 	const transactionRunner = mock<TransactionRunner>();
 	transactionRunner.run.mockImplementation(async (ctx, fn) => await fn(ctx));
+	Container.set(AgentRepository, agentRepository);
 	Container.set(AgentRuntimeCacheService, runtimeCacheService);
 	Container.set(WorkflowFinderService, workflowFinderService);
 	Container.set(AgentTaskService, mock<AgentTaskService>());

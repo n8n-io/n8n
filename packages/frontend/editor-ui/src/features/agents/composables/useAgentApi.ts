@@ -1,3 +1,4 @@
+import type { IUsedCredential } from '@/features/credentials/credentials.types';
 import type {
 	AgentTaskCancellationState,
 	AgentTestRunCommitActionResult,
@@ -14,6 +15,7 @@ import type {
 	AgentBackgroundJobsResponse,
 	CloudBrowserLiveView,
 	AgentCapabilitySummary,
+	AgentAccessOverview,
 	AgentChatListItem,
 	AgentChatListResponse,
 	AgentChatMessagesResponse,
@@ -883,6 +885,19 @@ export const getAgentConfigValidation = async (
 	);
 };
 
+/** The credentials and workflows a published run of the agent can use, and why. */
+export const getAgentAccess = async (
+	context: IRestApiContext,
+	projectId: string,
+	agentId: string,
+): Promise<AgentAccessOverview> => {
+	return await makeRestApiRequest<AgentAccessOverview>(
+		context,
+		'GET',
+		`/projects/${projectId}/agents/v2/${agentId}/access`,
+	);
+};
+
 export const getAgentCapabilitySummary = async (
 	context: IRestApiContext,
 	projectId: string,
@@ -1533,3 +1548,30 @@ export const commitAgentTestRunActions = async (
 		`/projects/${encodeURIComponent(projectId)}/agents/v2/${encodeURIComponent(agentId)}/test-run/commit`,
 		payload,
 	);
+
+/** A credential shared with the agent, as the backend sends it. */
+interface AgentSharedCredentialResponse {
+	id: string;
+	name: string;
+	type: string;
+	currentUserCanUse: boolean;
+	homeProject?: IUsedCredential['homeProject'];
+	sharedWithProjects?: IUsedCredential['sharedWithProjects'];
+}
+
+/**
+ * The credentials shared with the agent, with their owner and whether the
+ * current user can use them. Same shape as the credentials a workflow uses.
+ */
+export const getAgentSharedCredentials = async (
+	context: IRestApiContext,
+	projectId: string,
+	agentId: string,
+): Promise<IUsedCredential[]> => {
+	const credentials = await makeRestApiRequest<AgentSharedCredentialResponse[]>(
+		context,
+		'GET',
+		`/projects/${projectId}/agents/v2/${agentId}/used-credentials`,
+	);
+	return credentials.map(({ type, ...credential }) => ({ ...credential, credentialType: type }));
+};

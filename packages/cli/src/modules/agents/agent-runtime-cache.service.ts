@@ -5,6 +5,7 @@ import {
 	principalFromUser,
 	ServiceAccountRepository,
 	type OperationContext,
+	type PersonRun,
 	type User,
 } from '@n8n/db';
 import { OnPubSubEvent, type PubSubCommandMap } from '@n8n/decorators';
@@ -37,6 +38,8 @@ import { getAgentOrThrow } from './utils/get-agent-or-throw';
 import { createAgentCredentialProvider } from './utils/agent-credential-provider';
 import { resolveAgentRunSource, type AgentRunSource } from './utils/agent-published-snapshot';
 import type { SimulationSession } from './simulation/simulation-session';
+import { withAgentAccount, withPersonRun } from './utils/run-operation-context';
+import { canAccountUse } from '@/permissions.ee/check-access';
 
 export interface GetRuntimeParams {
 	agentId: string;
@@ -119,6 +122,17 @@ export interface AgentRuntime extends ReconstructedAgentRuntime {
 	 * run acts as this account. Draft and preview runtimes keep the builder.
 	 */
 	agentAccount?: Principal;
+	/**
+	 * The agent's account and the person, on a runtime that a person uses, such
+	 * as a test chat. The person stays the authority. Nodes can use a credential
+	 * shared with the agent's account when both can use it.
+	 */
+	personRun?: PersonRun;
+	/**
+	 * Credentials shared with the agent account that this runtime resolved. The
+	 * runtime can hold their data, so each reuse checks that the share still holds.
+	 */
+	sharedCredentialIds?: ReadonlySet<string>;
 }
 
 interface RuntimeInitialization {
@@ -320,6 +334,26 @@ export class AgentRuntimeCacheService {
 	 * honor grants forever. Re-check the baked-in grants at most once per
 	 * `TOOL_ACCESS_RECHECK_INTERVAL_MS`; hits inside the window are free.
 	 */
+	/**
+	 * An unshare must stop the next run, but a cached runtime can hold the data
+	 * of a shared credential, such as a model key. Checked on each reuse, not
+	 * debounced: the set is empty unless the runtime resolved a shared credential.
+	 */
+	private async sharedCredentialsStillUsable(
+		runtime: AgentRuntime,
+		params: GetRuntimeParams,
+	): Promise<boolean> {
+		const ids = runtime.sharedCredentialIds;
+		if (!ids?.size) return true;
+		const accounts = [runtime.agentAccount ?? runtime.personRun?.agentAccount, params.user];
+		for (const credentialId of ids) {
+			for (const account of accounts) {
+				if (account && !(await canAccountUse(account, { credentialId }))) return false;
+			}
+		}
+		return true;
+	}
+
 	private async toolAccessStillCurrent(
 		runtime: AgentRuntime,
 		params: GetRuntimeParams,
@@ -390,6 +424,18 @@ export class AgentRuntimeCacheService {
 		);
 
 		const agentAccount = await this.loadAgentAccount(agentEntity.identityId, usePublishedVersion);
+		const agentAccountOfPerson =
+			!agentAccount && user ? await this.findAgentAccount(agentEntity.identityId) : undefined;
+		const personRun: PersonRun | undefined =
+			agentAccountOfPerson && user
+				? { agentAccount: agentAccountOfPerson, person: principalFromUser(user) }
+				: undefined;
+		// A published runtime resolves its credentials and workflows as the agent account.
+		const buildCtx = agentAccount
+			? withAgentAccount(ctx ?? {}, agentAccount)
+			: personRun
+				? withPersonRun(ctx ?? {}, personRun)
+				: ctx;
 
 		const resolvedSource = await resolveAgentRunSource(
 			agentEntity,
@@ -412,7 +458,7 @@ export class AgentRuntimeCacheService {
 			projectId,
 			user,
 			agentId,
-			ctx,
+			buildCtx,
 		);
 		// Runs next to the reconstruction, so the count adds no wait to the build.
 		const collectionCountPromise = this.collectionTelemetry.countCollections(agentId, projectId);
@@ -425,7 +471,7 @@ export class AgentRuntimeCacheService {
 			simulation?.instrumentation(),
 			usePublishedVersion ? 'integrated' : 'manual',
 			sandboxPrincipalHash,
-			{ previewChat, allowBackgroundTasks, attributionUserId, goalBasedFlags, ctx },
+			{ previewChat, allowBackgroundTasks, attributionUserId, goalBasedFlags, ctx: buildCtx },
 		);
 		const {
 			agent: agentInstance,
@@ -460,6 +506,8 @@ export class AgentRuntimeCacheService {
 			...(userToolAccessSnapshot !== undefined ? { userToolAccessSnapshot } : {}),
 			toolAccessCheckedAt: Date.now(),
 			...(agentAccount !== undefined ? { agentAccount } : {}),
+			...(personRun !== undefined ? { personRun } : {}),
+			sharedCredentialIds: credentialProvider.sharedCredentialIdsInUse,
 		};
 	}
 
@@ -468,6 +516,12 @@ export class AgentRuntimeCacheService {
 	 * account always exists, so a missing one is a bug: a run without it would
 	 * act with no identity and send no audit event.
 	 */
+	/** The agent's account for a run that a person started. Optional: the person is the authority. */
+	private async findAgentAccount(identityId: string): Promise<Principal | undefined> {
+		const account = await this.serviceAccountRepository.findWithRoleById(identityId);
+		return account ? principalFromUser(account) : undefined;
+	}
+
 	private async loadAgentAccount(
 		identityId: string,
 		usePublishedVersion: boolean | undefined,
@@ -484,7 +538,9 @@ export class AgentRuntimeCacheService {
 		cached: AgentRuntime,
 		params: GetRuntimeParams,
 	): Promise<AgentRuntime | undefined> {
-		const accessStillCurrent = await this.toolAccessStillCurrent(cached, params);
+		const accessStillCurrent =
+			(await this.sharedCredentialsStillUsable(cached, params)) &&
+			(await this.toolAccessStillCurrent(cached, params));
 		const current = this.runtimes.get(cacheKey);
 		// The access check can race with cache invalidation or replacement.
 		if (current !== cached) {

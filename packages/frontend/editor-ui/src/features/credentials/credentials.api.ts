@@ -6,7 +6,7 @@ import type {
 	ICredentialsResponse,
 } from './credentials.types';
 import type { IRestApiContext } from '@n8n/rest-api-client';
-import { makeRestApiRequest } from '@n8n/rest-api-client';
+import { makeRestApiRequest, ResponseError } from '@n8n/rest-api-client';
 import { sleep } from '@n8n/utils/sleep';
 import type {
 	ICredentialType,
@@ -106,9 +106,20 @@ export async function getUsableCredentials(
 	context: IRestApiContext,
 	options: CredentialFetchScope,
 ): Promise<ICredentialsResponse[]> {
-	return await makeRestApiRequest(context, 'GET', '/credentials/for-workflow', {
-		...options,
-	});
+	const { agentId, ...scope } = options;
+	if (agentId && 'projectId' in scope && scope.forAgent) {
+		try {
+			return await makeRestApiRequest(
+				context,
+				'GET',
+				`/projects/${scope.projectId}/agents/v2/${agentId}/credentials`,
+			);
+		} catch (error) {
+			// A pending agent is not saved yet, so it has no account and no shares.
+			if (!(error instanceof ResponseError) || error.httpStatusCode !== 404) throw error;
+		}
+	}
+	return await makeRestApiRequest(context, 'GET', '/credentials/for-workflow', { ...scope });
 }
 
 export async function createNewCredential(

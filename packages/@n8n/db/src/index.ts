@@ -82,6 +82,7 @@ export { TransactionRunner } from './services/transaction';
 export type {
 	Transaction,
 	OperationContext,
+	PersonRun,
 	IsolationLevel,
 	RunOptions,
 } from './services/transaction';

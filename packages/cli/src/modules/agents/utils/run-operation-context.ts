@@ -1,5 +1,5 @@
 import type { Principal } from '@n8n/permissions';
-import { principalFromUser, type OperationContext, type User } from '@n8n/db';
+import { principalFromUser, type OperationContext, type PersonRun, type User } from '@n8n/db';
 
 /**
  * The `ctx` of an agent run. `base` is the `ctx` that the entry point created.
@@ -29,4 +29,12 @@ export function withAgentAccount(ctx: OperationContext, agentAccount: Principal)
  */
 export function getRunOperationContext(hostContext: unknown): OperationContext {
 	return hostContext !== null && typeof hostContext === 'object' ? hostContext : {};
+}
+
+/**
+ * The `ctx` of a run that a person started: the person stays the authority, and
+ * a node can use a credential shared with the agent's account if both can use it.
+ */
+export function withPersonRun(ctx: OperationContext, personRun: PersonRun): OperationContext {
+	return { ...ctx, personRun };
 }

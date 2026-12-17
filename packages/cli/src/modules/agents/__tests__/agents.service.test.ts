@@ -63,7 +63,7 @@ import {
 import { ChatIntegrationService } from '../integrations/chat-integration.service';
 import type { N8nChatFlagService } from '../integrations/platforms/n8n-chat/n8n-chat-flag.service';
 import type { AgentTaskRepository } from '../repositories/agent-task.repository';
-import type { AgentRepository } from '../repositories/agent.repository';
+import { AgentRepository } from '../repositories/agent.repository';
 import type { SubAgentCleanupService } from '../sub-agents/sub-agent-cleanup.service';
 import type { CredentialsService } from '@/credentials/credentials.service';
 import type { TagService } from '@/services/tag.service';
@@ -169,6 +169,7 @@ function makeService() {
 	// service awaits the real provider's `list()`, which in turn calls this.
 	// Default to "no accessible credentials" so sanitization blanks everything.
 	credentialsService.getCredentialsAUserCanUseInAWorkflow.mockResolvedValue([]);
+	Container.set(AgentRepository, agentRepository);
 	Container.set(AgentTaskService, agentTaskService);
 	Container.set(ChatIntegrationService, chatIntegrationService);
 	const chatIntegrationRegistry = mock<ChatIntegrationRegistry>();

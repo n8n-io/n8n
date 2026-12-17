@@ -623,6 +623,20 @@ export class CredentialsRepository extends BaseRepository<CredentialsEntity> {
 	}
 
 	/**
+	 * Read execution metadata for credentials, with the same row filter as
+	 * `findCredentialsUsableInProject` but no project. The caller checks access.
+	 */
+	async findCredentialsUsableByIds(
+		credentialIds: string[],
+	): Promise<Array<Pick<CredentialsEntity, 'id' | 'name' | 'type'>>> {
+		if (credentialIds.length === 0) return [];
+		return await this.find({
+			where: this.excludePendingAuthorization({ usageScope: 'project', id: In(credentialIds) }),
+			select: ['id', 'name', 'type'],
+		});
+	}
+
+	/**
 	 * Find credentials by name and type, scoped to a specific project.
 	 * Used by replaceInvalidCredentials to prevent cross-project credential resolution.
 	 */

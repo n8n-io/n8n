@@ -1,3 +1,4 @@
+import { useAgentCredentialScope } from '@/features/agents/composables/useAgentCredentialScope';
 import type { AgentIntegrationSettings, ChatIntegrationDescriptor } from '@n8n/api-types';
 import { getResourcePermissions } from '@n8n/permissions';
 import { computed, ref, toValue, watch, type MaybeRefOrGetter } from 'vue';
@@ -27,6 +28,7 @@ type UseAgentChannelSetupOptions = {
 export function useAgentChannelSetup(options: UseAgentChannelSetupOptions) {
 	const uiStore = useUIStore();
 	const credentialsStore = useCredentialsStore();
+	const credentialScope = useAgentCredentialScope();
 	const projectsStore = useProjectsStore();
 
 	const selectedCredentials = ref<Record<string, string>>({});
@@ -100,10 +102,7 @@ export function useAgentChannelSetup(options: UseAgentChannelSetupOptions) {
 		try {
 			credentialsStore.setCredentials([]);
 			const [allCredentials] = await Promise.all([
-				credentialsStore.fetchUsableCredentials({
-					projectId: projectId.value,
-					forAgent: true,
-				}),
+				credentialsStore.fetchUsableCredentials(credentialScope(projectId.value)),
 				// The type labels below need the credential types. A failure only removes the labels.
 				// A new instance on each fetch retries a load that failed.
 				useCredentialTypesLoad().whenSettled(),

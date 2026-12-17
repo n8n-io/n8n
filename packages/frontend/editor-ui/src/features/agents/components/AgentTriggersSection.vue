@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { useAgentCredentialScope } from '@/features/agents/composables/useAgentCredentialScope';
 import { useAgentsN8nChatVariantC } from '../composables/useAgentsN8nChatVariantC';
 import {
 	N8N_CHAT_INTEGRATION_TYPE,
@@ -107,6 +108,7 @@ const emit = defineEmits<{
 const i18n = useI18n();
 const isTriggerRedesignEnabled = useAgentTriggerRedesignFlag();
 const credentialsStore = useCredentialsStore();
+const credentialScope = useAgentCredentialScope();
 const { catalog, ensureLoaded } = useAgentIntegrationsCatalog();
 const integrationStatus = useAgentIntegrationStatus(props.projectId, props.agentId);
 const { connectedCredentials, integrationSettings, runtimeErrors, hasRuntimeError, fetchStatus } =
@@ -354,10 +356,9 @@ async function loadChannelDetails(options: { force?: boolean } = {}) {
 	openTeamsAfterFileAccessConsent(integrations);
 
 	try {
-		const credentials = await credentialsStore.fetchUsableCredentials({
-			projectId: props.projectId,
-			forAgent: true,
-		});
+		const credentials = await credentialsStore.fetchUsableCredentials(
+			credentialScope(props.projectId),
+		);
 		credentialNamesById.value = Object.fromEntries(
 			credentials.map((credential) => [credential.id, credential.name]),
 		);

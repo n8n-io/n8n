@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { useAgentCredentialScope } from '@/features/agents/composables/useAgentCredentialScope';
 import { computed, onMounted, ref, watch } from 'vue';
 import {
 	N8nButton,
@@ -52,6 +53,7 @@ const emit = defineEmits<{ 'update:config': [changes: Partial<AgentJsonConfig>] 
 const i18n = useI18n();
 const toast = useToast();
 const credentialsStore = useCredentialsStore();
+const credentialScope = useAgentCredentialScope();
 const projectsStore = useProjectsStore();
 const uiStore = useUIStore();
 const aiGateway = useAiGateway();
@@ -321,10 +323,7 @@ function onCreateFallbackCredential() {
 				// Refetch so the new credential is in the list before it is selected.
 				try {
 					await (props.projectId
-						? credentialsStore.fetchUsableCredentials({
-								projectId: props.projectId,
-								forAgent: true,
-							})
+						? credentialsStore.fetchUsableCredentials(credentialScope(props.projectId))
 						: credentialsStore.refreshUsableCredentials());
 				} catch (error) {
 					toast.showError(error, i18n.baseText('agents.builder.credentials.refreshError'));

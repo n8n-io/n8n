@@ -1,5 +1,11 @@
 import { Logger } from '@n8n/backend-common';
-import { CredentialAccessRepository, CredentialsRepository, type OperationContext } from '@n8n/db';
+import {
+	CredentialAccessRepository,
+	CredentialsRepository,
+	type CredentialsEntity,
+	type OperationContext,
+	type PersonRun,
+} from '@n8n/db';
 import { Service } from '@n8n/di';
 import { getErrorMessage } from '@n8n/utils/errors/get-error-message';
 import { Tool as LangChainTool, type Tool as LangChainToolType } from '@langchain/core/tools';
@@ -29,9 +35,11 @@ import {
 	NodeConnectionTypes,
 } from 'n8n-workflow';
 import { UserError } from '@n8n/errors';
+import type { Principal } from '@n8n/permissions';
 import { v4 as uuid } from 'uuid';
 
 import { NodeTypes } from '@/node-types';
+import { canAccountUse } from '@/permissions.ee/check-access';
 import { PolicyEnforcementService } from '@/policy/policy-enforcement.service';
 import { findPolicyViolations, type NonEmptyViolations } from '@/policy/policy-violation.error';
 import { stripToolSuffix, withExpressionIsolate } from '@/utils';
@@ -125,7 +133,7 @@ export type EphemeralWorkflowToolLike = {
 	nodeName?: string;
 	/** Eval-only additionalData decoration (e.g. HTTP mock handler) — never set on production paths. */
 	configureAdditionalData?: (additionalData: IWorkflowExecuteAdditionalData) => void;
-	/** The `ctx` of the run that starts this execution. Credential checks use it in a later change. */
+	/** The `ctx` of the run that starts this execution. An agent run's credential check uses it. */
 	ctx?: OperationContext;
 };
 
@@ -146,7 +154,7 @@ export interface InlineNodeExecutionRequest {
 	nodeName?: string;
 	/** Eval-only additionalData decoration (e.g. HTTP mock handler) — never set on production paths. */
 	configureAdditionalData?: (additionalData: IWorkflowExecuteAdditionalData) => void;
-	/** The `ctx` of the run that starts this execution. Credential checks use it in a later change. */
+	/** The `ctx` of the run that starts this execution. An agent run's credential check uses it. */
 	ctx?: OperationContext;
 }
 
@@ -296,10 +304,42 @@ export class EphemeralNodeExecutor {
 		return resolved;
 	}
 
+	/**
+	 * The credential if the agent account of this run can use it: shared with
+	 * its personal project, or in its home project (the owner route).
+	 */
+	private async findCredentialUsableByAgent(
+		account: Principal,
+		credentialId: string,
+	): Promise<Pick<CredentialsEntity, 'id' | 'name' | 'type'> | undefined> {
+		if (!(await canAccountUse(account, { credentialId }))) return undefined;
+		const [credential] = await this.credentialsRepository.findCredentialsUsableByIds([
+			credentialId,
+		]);
+		return credential;
+	}
+
+	/**
+	 * In a run that a person started, a credential outside the project counts when
+	 * both the agent account and the person can use it: today's rule plus the share.
+	 */
+	private async findCredentialUsableInPersonRun(
+		{ agentAccount, person }: PersonRun,
+		credentialId: string,
+	): Promise<Pick<CredentialsEntity, 'id' | 'name' | 'type'> | undefined> {
+		if (!(await canAccountUse(person, { credentialId }))) return undefined;
+		return await this.findCredentialUsableByAgent(agentAccount, credentialId);
+	}
+
 	private async verifyCredentialDetailsForProject(
 		projectId: string,
 		details: Record<string, INodeCredentialsDetails>,
+		ctx?: OperationContext,
 	): Promise<Record<string, INodeCredentialsDetails>> {
+		// A published agent run acts as the agent account. Its access, not the
+		// project's, decides which credentials the node can use.
+		const agentAccount =
+			ctx?.security?.authMethod === 'agent-run' ? ctx.security.subject : undefined;
 		const verified: Record<string, INodeCredentialsDetails> = {};
 
 		for (const [credType, d] of Object.entries(details)) {
@@ -317,10 +357,14 @@ export class EphemeralNodeExecutor {
 				);
 			}
 
-			const [credential] = await this.credentialsRepository.findCredentialsUsableInProject(
-				projectId,
-				[d.id],
-			);
+			const credential = agentAccount
+				? await this.findCredentialUsableByAgent(agentAccount, d.id)
+				: ((
+						await this.credentialsRepository.findCredentialsUsableInProject(projectId, [d.id])
+					)[0] ??
+					(ctx?.personRun
+						? await this.findCredentialUsableInPersonRun(ctx.personRun, d.id)
+						: undefined));
 
 			if (!credential) {
 				const [currentCredential] = await this.credentialAccessRepository.findCredentialNames([
@@ -468,6 +512,7 @@ export class EphemeralNodeExecutor {
 		const credentials = await this.verifyCredentialDetailsForProject(
 			tool.projectId,
 			tool.credentials ?? {},
+			tool.ctx,
 		);
 		const parts = await this.buildEphemeralContextParts({ ...tool, credentials }, []);
 		await this.enforceRunPolicy(parts.node, tool.projectId);
@@ -675,6 +720,7 @@ export class EphemeralNodeExecutor {
 			fromDetails = await this.verifyCredentialDetailsForProject(
 				request.projectId,
 				request.credentialDetails,
+				request.ctx,
 			);
 		}
 
@@ -843,7 +889,11 @@ export class EphemeralNodeExecutor {
 		let credentials = tool.credentials;
 		if (credentials && Object.keys(credentials).length > 0) {
 			try {
-				credentials = await this.verifyCredentialDetailsForProject(tool.projectId, credentials);
+				credentials = await this.verifyCredentialDetailsForProject(
+					tool.projectId,
+					credentials,
+					tool.ctx,
+				);
 			} catch (error) {
 				this.logger.warn('supplyData tool introspection failed', {
 					nodeType: tool.nodeType,

@@ -1,5 +1,6 @@
 import {
 	type AgentCapabilitySummary,
+	type AgentAccessOverview,
 	AgentJsonConfigSchema,
 	CreateAgentDto,
 	ListAgentsQueryDto,
@@ -26,6 +27,7 @@ import { NotFoundError } from '@n8n/errors';
 import { AgentWriteLockService } from './agent-write-lock.service';
 
 import { AgentConfigService } from './agent-config.service';
+import { AgentAccessService } from './agent-access.service';
 import { AgentDefaultModelResolverService } from './agent-default-model-resolver.service';
 import { AgentResponseMapper } from './agent-response.mapper';
 import { AgentsService } from './agents.service';
@@ -38,6 +40,7 @@ export class AgentsController {
 		private readonly agentDefaultModelResolverService: AgentDefaultModelResolverService,
 		private readonly agentWriteLockService: AgentWriteLockService,
 		private readonly agentConfigService: AgentConfigService,
+		private readonly agentAccessService: AgentAccessService,
 	) {}
 
 	@Post('/')
@@ -151,6 +154,41 @@ export class AgentsController {
 		}
 
 		return await this.agentResponseMapper.toAgentDto(agent, req.params.projectId, req.user);
+	}
+
+	/** The credentials and workflows a published run of the agent can use, and why. */
+	@Get('/:agentId/access')
+	@ProjectScope('agent:read')
+	async getAccess(
+		req: AuthenticatedRequest<{ projectId: string; agentId: string }>,
+	): Promise<AgentAccessOverview> {
+		const { projectId, agentId } = req.params;
+		return await this.agentAccessService.list(agentId, projectId);
+	}
+
+	/** The credentials the person can pick for the agent, including the ones shared with it. */
+	@Get('/:agentId/credentials')
+	@ProjectScope('agent:read')
+	async getUsableCredentials(req: AuthenticatedRequest<{ projectId: string; agentId: string }>) {
+		const { projectId, agentId } = req.params;
+		return await this.agentAccessService.listUsableCredentials(req.user, agentId, projectId);
+	}
+
+	/**
+	 * The credentials shared with the agent, with their owner and whether the
+	 * person can use them, so a picker can show one they cannot use as blocked.
+	 */
+	@Get('/:agentId/used-credentials')
+	@ProjectScope('agent:read')
+	async getCredentialsSharedWithAgent(
+		req: AuthenticatedRequest<{ projectId: string; agentId: string }>,
+	) {
+		const { projectId, agentId } = req.params;
+		return await this.agentAccessService.listCredentialsSharedWithAgent(
+			req.user,
+			agentId,
+			projectId,
+		);
 	}
 
 	/** Capability metadata for the canvas node card (model + chip labels). */

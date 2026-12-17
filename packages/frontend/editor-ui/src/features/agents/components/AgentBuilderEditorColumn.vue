@@ -35,6 +35,7 @@ import type { AgentHitlContext } from './agent-hitl.types';
 import { useTypeAvailability } from '@n8n/frontend-module-type-availability-policies';
 import AgentSessionsListView from '../views/AgentSessionsListView.vue';
 import AgentAdvancedPanel from './AgentAdvancedPanel.vue';
+import AgentAccessPanel from './AgentAccessPanel.vue';
 import AgentHitlPanel from './AgentHitlPanel.vue';
 import AgentCapabilitiesSection from './AgentCapabilitiesSection.vue';
 import AgentTriggersSection from './AgentTriggersSection.vue';
@@ -131,6 +132,11 @@ const isMcpAvailable = computed(
 // The setting is stored on the agent row, so it needs a saved agent.
 const isTraceCollectionAvailable = computed(
 	() => !!settingsStore.moduleSettings.agents?.traceCollectionAllowed && !props.agentUnsaved,
+);
+
+// Credentials can be shared with an agent only while agents act as their own account.
+const isAccessAvailable = computed(
+	() => !!settingsStore.moduleSettings.agents?.serviceAccountsEnabled && !props.agentUnsaved,
 );
 
 // The full memory list replaces the Knowledge cards, so leaving the tab must close it.
@@ -688,6 +694,13 @@ defineExpose({ onSetupTaskAction });
 								:disabled="childrenDisabled"
 								@update:collect-traces="emit('update:collect-traces', $event)"
 							/>
+						</N8nCard>
+						<N8nCard
+							v-if="isAccessAvailable"
+							:class="$style.settingsCard"
+							data-testid="agent-access-card"
+						>
+							<AgentAccessPanel :project-id="projectId" :agent-id="agentId" />
 						</N8nCard>
 						<AgentAdvancedPanel
 							:config="localConfig"

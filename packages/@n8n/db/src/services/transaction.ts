@@ -55,6 +55,18 @@ export interface OperationContext {
 	 * `security` is. Set by the agent runtime. Never use it for an access decision.
 	 */
 	readonly requester?: Principal; // owner: the agent runtime
+	/**
+	 * A run of an agent that a person started, such as a test chat. Not the
+	 * authority of the run: `security` is. A node can use a credential shared with
+	 * the agent's account only when both this account and this person can use it.
+	 */
+	readonly personRun?: PersonRun; // owner: the agent runtime
+}
+
+/** The two accounts of an agent run that a person started. Both must hold a credential. */
+export interface PersonRun {
+	readonly agentAccount: Principal;
+	readonly person: Principal;
 }
 
 export interface RunOptions {

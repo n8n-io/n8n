@@ -15,6 +15,7 @@ import { AgentResponseMapper } from '../agent-response.mapper';
 import { AgentRunnableStateService } from '../agent-runnable-state.service';
 import type { AgentsService } from '../agents.service';
 import type { AgentValidationService } from '../agent-validation.service';
+import type { AgentAccessService } from '../agent-access.service';
 import { AgentsController } from '../agents.controller';
 import type { AgentWriteLockService } from '../agent-write-lock.service';
 import {
@@ -70,6 +71,7 @@ function makeController({
 			agentDefaultModelResolverService,
 			agentWriteLockService,
 			agentConfigService,
+			mock<AgentAccessService>(),
 		),
 		agentsService,
 		agentPublishService,

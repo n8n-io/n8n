@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { useAgentCredentialScope } from '@/features/agents/composables/useAgentCredentialScope';
 import AgentPanel from './AgentPanel.vue';
 /**
  * Combined editor for the core agent fields: name, model, and instructions.
@@ -90,6 +91,7 @@ const {
 const projectId = useAgentProjectId(() => props.projectId);
 const isModelPickerEnabled = useAgentModelPickerFlag();
 const credentialsStore = useCredentialsStore();
+const credentialScope = useAgentCredentialScope();
 
 const aiGatewayStore = useAiGatewayStore();
 const settingsStore = useSettingsStore();
@@ -392,7 +394,7 @@ const canCreateCredential = computed(() => {
 async function onCredentialCreated(provider: AgentModelProvider, credentialId: string) {
 	try {
 		await (projectId.value
-			? credentialsStore.fetchUsableCredentials({ projectId: projectId.value, forAgent: true })
+			? credentialsStore.fetchUsableCredentials(credentialScope(projectId.value))
 			: credentialsStore.refreshUsableCredentials());
 	} catch (error) {
 		showError(error, i18n.baseText('agents.builder.credentials.refreshError'));

@@ -12,16 +12,38 @@ import {
 	SharedWorkflowRepository,
 } from '@n8n/db';
 import { Container } from '@n8n/di';
-import { hasGlobalScope, type Scope } from '@n8n/permissions';
+import { hasGlobalScope, type Principal, type Scope } from '@n8n/permissions';
 
 import { CredentialsFinderService, RoleService } from '@n8n/backend-services';
 import { NotFoundError, UnexpectedError } from '@n8n/errors';
+
+import { ServiceAccountProjects } from '@/services/service-account-projects';
 
 const INSTANCE_CREDENTIAL_MANAGEMENT_SCOPES = new Set<Scope>([
 	'credential:read',
 	'credential:update',
 	'credential:delete',
 ]);
+
+/**
+ * Scopes that an agent account gets on the credentials of its home project. The
+ * agent is owned by that project but is not a member, so no project role gives
+ * them. This is the implicit owner access, made explicit as a list.
+ */
+export const AGENT_HOME_PROJECT_SCOPES: readonly Scope[] = ['credential:read'];
+
+function isServiceAccount(principal: User | Principal): boolean {
+	return ('kind' in principal ? principal.kind : principal.type) === 'service';
+}
+
+/** The home project of the agent whose account is `principal`, if it is one. */
+async function findAgentHomeProjectId(principal: User | Principal): Promise<string | undefined> {
+	if (!isServiceAccount(principal)) return undefined;
+	const projects = await Container.get(ServiceAccountProjects).findProjectsOfAccounts([
+		principal.id,
+	]);
+	return projects.get(principal.id)?.id;
+}
 
 /**
  * Global credentials bypass per-recipient sharing rows, so they are checked
@@ -52,7 +74,7 @@ async function hasGlobalCredentialAccess(
  *   project roles in those projects.
  */
 export async function userHasScopes(
-	user: User,
+	user: User | Principal,
 	scopes: Scope[],
 	globalOnly: boolean,
 	{
@@ -143,6 +165,17 @@ export async function userHasScopes(
 			return true;
 		}
 
+		// Owner route: an agent account uses the credentials of its home project.
+		if (scopes.every((scope) => AGENT_HOME_PROJECT_SCOPES.includes(scope))) {
+			const homeProjectId = await findAgentHomeProjectId(user);
+			if (
+				homeProjectId &&
+				credentials.some((c) => c.projectId === homeProjectId && validRoles.includes(c.role))
+			) {
+				return true;
+			}
+		}
+
 		const credentialsFinderService = Container.get(CredentialsFinderService);
 		return await hasGlobalCredentialAccess(credentialsFinderService, credentialId, scopes);
 	}
@@ -209,4 +242,20 @@ export async function userHasScopes(
 	throw new UnexpectedError(
 		"`@ProjectScope` decorator was used but does not have a `credentialId`, `workflowId`, `dataTableId`, `agentId`, or `projectId` in its URL parameters. This is likely an implementation error. If you're a developer, please check your URL is correct or that this should be using `@GlobalScope`.",
 	);
+}
+
+/**
+ * Whether an account (a person or an agent) can use a credential at run time.
+ * A missing credential is a "no", not an error.
+ */
+export async function canAccountUse(
+	account: User | Principal,
+	resource: { credentialId: string },
+): Promise<boolean> {
+	try {
+		return await userHasScopes(account, ['credential:read'], false, resource);
+	} catch (error) {
+		if (error instanceof NotFoundError) return false;
+		throw error;
+	}
 }

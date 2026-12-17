@@ -22,6 +22,7 @@ import { useNodeTypesLoad } from '@/app/composables/useNodeTypesLoad';
 import { useCredentialsStore } from '@/features/credentials/credentials.store';
 import { useProjectsStore } from '@/features/collaboration/projects/projects.store';
 import NodeCredentials from '@/features/credentials/components/NodeCredentials.vue';
+import type { IUsedCredential } from '@/features/credentials/credentials.types';
 import ParameterInputList from '@/features/ndv/parameters/components/ParameterInputList.vue';
 import {
 	collectParametersByTab,
@@ -71,6 +72,8 @@ const props = defineProps<{
 	hideAskAssistant?: boolean;
 	projectId?: string;
 	forAgent?: boolean;
+	/** See `usedCredentials` of `NodeCredentials`. */
+	usedCredentials?: Record<string, IUsedCredential>;
 	/** Resource/operation option values to hide from the form (e.g. operations the hosting runtime cannot execute). */
 	hiddenOperations?: readonly string[];
 	/** Parameter names owned by the hosting surface instead of the node form. */
@@ -594,6 +597,7 @@ defineExpose({ node, isValid, nodeTypeDescription, handleChangeName, tabOptions 
 						:show-all="true"
 						:project-id="credentialProjectId"
 						:for-agent="props.forAgent"
+						:used-credentials="props.usedCredentials"
 						:hide-issues="false"
 						:hide-ask-assistant="props.hideAskAssistant"
 						:skip-credentials-fetch="true"

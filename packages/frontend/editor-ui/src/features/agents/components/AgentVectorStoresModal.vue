@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { useAgentCredentialScope } from '@/features/agents/composables/useAgentCredentialScope';
 import { computed, onMounted, reactive, ref, watch } from 'vue';
 import type { AgentJsonVectorStoreConfig, AgentVectorStoreProvider } from '@n8n/api-types';
 import { VECTOR_STORE_NAME_REGEX, VECTOR_STORE_USE_WHEN_MAX_LENGTH } from '@n8n/api-types';
@@ -65,6 +66,7 @@ const uiStore = useUIStore();
 const { showMessage, showError } = useToast();
 const rootStore = useRootStore();
 const credentialsStore = useCredentialsStore();
+const credentialScope = useAgentCredentialScope();
 const credentialTypes = useCredentialTypesLoad();
 const projectsStore = useProjectsStore();
 const modalOpen = computed(() => uiStore.modalsById[props.modalName]?.open === true);
@@ -247,10 +249,7 @@ async function loadCredentials() {
 	credentialsLoading.value = true;
 	try {
 		const [allCredentials] = await Promise.all([
-			credentialsStore.fetchUsableCredentials({
-				projectId: props.data.projectId,
-				forAgent: true,
-			}),
+			credentialsStore.fetchUsableCredentials(credentialScope(props.data.projectId)),
 			// The type labels below need the credential types. A failure only removes the labels.
 			credentialTypes.whenSettled(),
 		]);
