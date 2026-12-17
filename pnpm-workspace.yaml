@@ -6,8 +6,8 @@ linkWorkspacePackages: deep
 hoist: true
 hoistWorkspacePackages: false
 # pnpm hoists TS7 into node_modules/.pnpm/node_modules, where it shadows the root's real
-# TS6 and breaks vue-tsc — it needs `typescript/lib/_tsc`, which TS7 and the
-# `@typescript/typescript6` alias both lack — in packages on the typescript-tooling catalog.
+# TS6 for packages on the typescript-tooling catalog. A tool that loads the TS6 API from
+# `typescript` then gets TS7, which does not have that API.
 hoistPattern:
   - '*'
   - '!typescript'
@@ -370,7 +370,6 @@ catalogs:
     vue-i18n: 11.4.27
     vue-markdown-render: ^2.3.1
     vue-router: ^4.5.0
-    vue-tsc: ^2.2.8
   nanoid-v6:
     nanoid: 6.0.1
   p-limit-v7:
@@ -430,6 +429,8 @@ overrides:
   '@opentelemetry/core': 2.10.0
   '@opentelemetry/propagator-jaeger': 2.10.0
   '@opentelemetry/resources@2.x <2.12.1': 2.12.1
+  # n8n uses the Node SDK, not its bundler plugins. Keep the Sentry CLI out of production deployments.
+  '@sentry/node>@sentry/bundler-plugins': '-'
   '@types/node': ^20.17.50
   chokidar: 4.0.3
   esbuild: 'catalog:'
@@ -439,7 +440,6 @@ overrides:
   semver: 'catalog:'
   tar-fs: 2.1.5
   tslib: ^2.6.2
-  vue-tsc: catalog:frontend
   gaxios: '>=7.1.1'
   '@google-cloud/resource-manager>google-gax': ^5.0.1
   '@google-cloud/secret-manager>google-gax': ^5.0.1
@@ -579,7 +579,6 @@ patchedDependencies:
   pkce-challenge@5.0.0: patches/pkce-challenge@5.0.0.patch
   '@types/express-serve-static-core@5.0.6': patches/@types__express-serve-static-core@5.0.6.patch
   '@types/ws@8.18.1': patches/@types__ws@8.18.1.patch
-  vue-tsc@2.2.8: patches/vue-tsc@2.2.8.patch
   ics: patches/ics.patch
   minifaker: patches/minifaker.patch
   multer@2.5.0: patches/multer@2.5.0.patch

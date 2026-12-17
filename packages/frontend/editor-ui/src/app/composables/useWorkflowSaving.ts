@@ -237,9 +237,8 @@ export function useWorkflowSaving({
 			sharing_role: getWorkflowProjectRole(currentWorkflow),
 		});
 
-		// Hide modal if we already showed it
-		// So that user could explore the workflow
-		if (!saveStore.conflictModalShown) {
+		// Hide modal on repeat autosave conflicts so the user can explore the workflow
+		if (!autosaved || !saveStore.conflictModalShown) {
 			if (autosaved) {
 				saveStore.setConflictModalShown(true);
 			}

@@ -1135,6 +1135,24 @@ export function getLifecycleHooksForScalingWorker(
 	return hooks;
 }
 
+export function addScalingMainWorkflowEventHooks(
+	hooks: ExecutionLifecycleHooks,
+	data: IWorkflowExecutionDataProcess,
+) {
+	const source = data.source ?? data.executionData?.manualData?.source;
+	// Read `parentAgentRun` here: the run that the end hook gets does not always contain it.
+	hookFunctionsWorkflowEvents(
+		hooks,
+		data.userId,
+		data.projectId,
+		data.projectName,
+		source,
+		data.telemetryMetadata,
+		data.executionData?.parentAgentRun,
+		data.executionData?.startData?.triggerNodeType,
+	);
+}
+
 /**
  * Returns ExecutionLifecycleHooks instance for main process in scaling mode.
  */
@@ -1142,16 +1160,7 @@ export function getLifecycleHooksForScalingMain(
 	data: IWorkflowExecutionDataProcess,
 	executionId: string,
 ): ExecutionLifecycleHooks {
-	const {
-		pushRef,
-		retryOf,
-		executionMode,
-		workflowData,
-		userId,
-		projectId,
-		projectName,
-		telemetryMetadata,
-	} = data;
+	const { pushRef, retryOf, executionMode, workflowData } = data;
 	const source = data.source ?? data.executionData?.manualData?.source;
 	const hooks = new ExecutionLifecycleHooks(
 		executionMode,
@@ -1165,17 +1174,7 @@ export function getLifecycleHooksForScalingMain(
 	const executionPersistence = Container.get(ExecutionPersistence);
 	const unsavedManualExecutionService = Container.get(UnsavedManualExecutionService);
 
-	// Read the marker here: the run that main gets back from a worker can be a slim summary without it.
-	hookFunctionsWorkflowEvents(
-		hooks,
-		userId,
-		projectId,
-		projectName,
-		source,
-		telemetryMetadata,
-		data.executionData?.parentAgentRun,
-		data.executionData?.startData?.triggerNodeType,
-	);
+	addScalingMainWorkflowEventHooks(hooks, data);
 	hookFunctionsSaveProgress(hooks, optionalParameters);
 	hookFunctionsPostExecute(hooks);
 	hookFunctionsFinalizeExecutionStatus(hooks);

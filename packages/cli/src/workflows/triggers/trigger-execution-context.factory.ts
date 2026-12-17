@@ -39,6 +39,7 @@ import { DuplicateExecutionError } from '@/errors/duplicate-execution.error';
 import { executeErrorWorkflow } from '@/execution-lifecycle/execute-error-workflow';
 import { ExecutionService } from '@/executions/execution.service';
 import { NodeTypes } from '@/node-types';
+import { isPolicyRefusal } from '@/policy/policy-violation.error';
 import type { ScheduleTriggerCollectionSession } from '@/scheduling/schedule-trigger-node/schedule-trigger-job-registrar';
 import { ScheduleTriggerJobRegistrar } from '@/scheduling/schedule-trigger-node/schedule-trigger-job-registrar';
 import { OwnershipService } from '@/services/ownership.service';
@@ -136,6 +137,9 @@ export class TriggerExecutionContextFactory {
 	 * surfaces as an unhandled rejection instead of a logged error.
 	 */
 	private logTriggerExecutionFailure(error: unknown, workflowData: IWorkflowBase, node: INode) {
+		// The policy audit already warns about the refusal.
+		if (isPolicyRefusal(error)) return;
+
 		const failure = ensureError(error);
 		this.logger.error(failure.message, {
 			error: failure,

@@ -7,6 +7,11 @@ import { InstanceSettings } from 'n8n-core';
 import type { CrashDetector } from '@/events/maps/relay.event-map';
 import { WorkflowStatisticsService } from '@/services/workflow-statistics.service';
 
+const RECOVERY_DETECTORS: ReadonlySet<CrashDetector> = new Set([
+	'queue-recovery',
+	'startup-recovery',
+]);
+
 /**
  * Marks executions as `crashed`. A crash transition runs no execution lifecycle
  * hooks, so the workflow statistics and the ledger `ended` rows are recorded from
@@ -32,7 +37,7 @@ export class ExecutionCrashService {
 				this.count(batch);
 				this.announce(batch, detector);
 			},
-			this.recordEndedInTransaction(),
+			this.recordEndedInTransaction({ detector }),
 		);
 	}
 
@@ -72,7 +77,10 @@ export class ExecutionCrashService {
 				}));
 				this.announce(stopped, detector);
 			},
-			this.recordEndedInTransaction(options.stoppedAt),
+			this.recordEndedInTransaction({
+				stoppedAt: options.stoppedAt,
+				detector: options.stoppedAt ? undefined : detector,
+			}),
 		);
 	}
 
@@ -110,13 +118,19 @@ export class ExecutionCrashService {
 	}
 
 	/** Writes the `ended` row of each claimed execution in the status transaction. */
-	private recordEndedInTransaction(stoppedAt?: Date) {
+	private recordEndedInTransaction(options: { stoppedAt?: Date; detector?: CrashDetector } = {}) {
 		if (!this.executionLedger.isEnabled) return undefined;
 
+		const { stoppedAt, detector } = options;
 		return async (executions: CrashedExecution[], ctx: OperationContext) => {
 			for (const execution of executions) {
 				const claimed = stoppedAt ? { ...execution, stoppedAt } : execution;
-				await this.executionLedger.recordEndedInTransaction(toEndedFactsFromCrash(claimed), ctx);
+				const ended = toEndedFactsFromCrash(claimed);
+				// Recovery knows when it found the run, not when the run stopped.
+				if (detector && RECOVERY_DETECTORS.has(detector) && ended.outcome === 'crashed') {
+					ended.runtimeMs = 0;
+				}
+				await this.executionLedger.recordEndedInTransaction(ended, ctx);
 			}
 		};
 	}

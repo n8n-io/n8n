@@ -444,16 +444,17 @@ describe('spawn', () => {
 		expect(jobService.unregisterAbortController).toHaveBeenCalledWith(jobId, abortController);
 	});
 
-	it('passes the pre-minted childThreadId to the run and registers it on the job row', async () => {
+	it('passes the pre-minted childThreadId to the run, registers it on the job row, and returns it', async () => {
 		const { backgroundRunner, runner, jobService, context } = setup();
 
-		await backgroundRunner.spawn(request, context);
+		const receipt = await backgroundRunner.spawn(request, context);
 		await flushDetachedRun();
 
 		const registered = jobService.registerSubAgentJob.mock.calls[0][0];
 		const spawnRequest = runner.run.mock.calls[0][0];
 		expect(spawnRequest.childThreadId).toBe(registered.childThreadId);
 		expect(registered.childThreadId).toBeTruthy();
+		expect(receipt).toMatchObject({ status: 'started', childThreadId: registered.childThreadId });
 		// The parent identity travels from the request onto the job row.
 		expect(registered).toMatchObject({
 			parentResourceId: 'resource-1',

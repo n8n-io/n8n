@@ -306,9 +306,23 @@ export const MCP_SERVER_CONSENT_TYPE = 'mcp-server';
  * - `not_member`: the person has no role in the project of the server.
  * - `no_connect_scope`: the role of the person in the project cannot connect.
  * - `blocked`: a builder blocked the person on this server.
+ * - `no_preview_access`: the role of the person cannot use the test URL (the preview).
  */
-export const mcpServerConnectRefusalSchema = z.enum(['not_member', 'no_connect_scope', 'blocked']);
+export const mcpServerConnectRefusalSchema = z.enum([
+	'not_member',
+	'no_connect_scope',
+	'blocked',
+	'no_preview_access',
+]);
 export type McpServerConnectRefusal = z.infer<typeof mcpServerConnectRefusalSchema>;
+
+/**
+ * The URL of a server that a client uses:
+ * - `published`: the server URL (the UI calls it "Production URL"). It serves the published version.
+ * - `preview`: `<server URL>/preview` (the UI calls it "Test URL"). It serves the draft.
+ */
+export const mcpServerUrlTargetSchema = z.enum(['published', 'preview']);
+export type McpServerUrlTarget = z.infer<typeof mcpServerUrlTargetSchema>;
 
 /**
  * The id of a server version. A write sends the draft version id that the client last saw, and
@@ -318,6 +332,29 @@ export const mcpServerDraftVersionIdSchema = z.guid();
 
 export const MCP_SERVER_VERSION_NAME_MAX_LENGTH = 128;
 export const MCP_SERVER_VERSION_DESCRIPTION_MAX_LENGTH = 2000;
+
+const historyEntry = z.object({
+	// eslint-disable-next-line id-denylist -- The version number, not the row ID.
+	number: z.number().int().positive().nullable(),
+	labelName: z.string().nullable(),
+	author: z.string().nullable(),
+	createdAt: isoDateTime(),
+});
+
+export const mcpServerVersionSchema = historyEntry.extend({
+	id: mcpServerDraftVersionIdSchema,
+	labelDescription: z.string().nullable(),
+	isDraft: z.boolean(),
+	isPublished: z.boolean(),
+});
+export type McpServerVersionResponse = z.infer<typeof mcpServerVersionSchema>;
+
+export const mcpServerPublishEventSchema = historyEntry.extend({
+	id: z.number().int(),
+	versionId: mcpServerDraftVersionIdSchema,
+	event: z.enum(['published', 'unpublished']),
+});
+export type McpServerPublishEventResponse = z.infer<typeof mcpServerPublishEventSchema>;
 
 /**
  * The publish state of a server. `published`: the server URL serves a version. `hasPendingChanges`:
@@ -871,7 +908,13 @@ export const MCP_SERVER_ACTION_SCOPES = {
 	delete: 'mcpServer:delete',
 	// The changeset is part of the server page. The publish has its own scope.
 	changeset: 'mcpServer:read',
+	versions: 'mcpServer:read',
+	publishEvents: 'mcpServer:read',
+	restoreVersion: 'mcpServer:update',
+	nameVersion: 'mcpServer:update',
 	publish: 'mcpServer:publish',
+	unpublish: 'mcpServer:publish',
+	revert: 'mcpServer:publish',
 	// The workflow picker and every tool change are a change of the server.
 	toolCandidates: 'mcpServer:update',
 	readTool: 'mcpServer:read',

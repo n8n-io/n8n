@@ -318,14 +318,35 @@ describe('ExecutionCrashService', () => {
 	});
 
 	describe('ledger ended rows', () => {
-		test('inserts an ended row for each execution it crashed in the status transaction', async () => {
+		test.each(['queue-recovery', 'startup-recovery'] as const)(
+			'inserts the claim time but no runtime in the status transaction for runs that %s finds',
+			async (detector) => {
+				const claimTime = new Date('2025-01-01T03:00:00.000Z');
+				transitions([
+					crashedExecution('1', { stoppedAt: claimTime }),
+					crashedExecution('2', { stoppedAt: claimTime, startedAt: null }),
+				]);
+
+				await crashService.markAsCrashed(['1', '2'], detector);
+
+				expect(recordedEnded()).toMatchObject([
+					{ executionId: '1', outcome: 'crashed', occurredAt: claimTime, runtimeMs: 0 },
+					{ executionId: '2', outcome: 'blocked', occurredAt: claimTime, blockedBy: 'startFailed' },
+				]);
+				expect(executionLedger.recordEndedInTransaction).toHaveBeenCalledWith(
+					expect.objectContaining({ executionId: '1' }),
+					txCtx,
+				);
+			},
+		);
+
+		test('keeps the runtime of a run that failed to start in the status transaction', async () => {
 			const first = crashedExecution('1');
-			const second = crashedExecution('2');
-			transitions([first, second]);
+			transitions([first]);
 
-			await crashService.markAsCrashed(['1', '2'], 'queue-recovery');
+			await crashService.markAsCrashed('1', 'start-failure');
 
-			expect(recordedEnded()).toEqual([endedFactsOf(first), endedFactsOf(second)]);
+			expect(recordedEnded()).toEqual([endedFactsOf(first)]);
 			expect(executionLedger.recordEndedInTransaction).toHaveBeenCalledWith(
 				endedFactsOf(first),
 				txCtx,
@@ -342,6 +363,21 @@ describe('ExecutionCrashService', () => {
 			});
 
 			expect(recordedEnded()).toEqual([endedFactsOf(first, lastNodeStoppedAt)]);
+		});
+
+		test('inserts no runtime when startup recovery has no stop time', async () => {
+			const claimTime = new Date('2025-01-01T08:00:00.000Z');
+			transitions([crashedExecution('1', { stoppedAt: claimTime })]);
+
+			await crashService.markAsCrashedWithoutCounting('1', 'startup-recovery');
+
+			expect(recordedEnded()).toMatchObject([
+				{ executionId: '1', outcome: 'crashed', occurredAt: claimTime, runtimeMs: 0 },
+			]);
+			expect(executionLedger.recordEndedInTransaction).toHaveBeenCalledWith(
+				expect.objectContaining({ executionId: '1', runtimeMs: 0 }),
+				txCtx,
+			);
 		});
 
 		test('inserts an ended row for each execution of a deactivated workflow', async () => {
