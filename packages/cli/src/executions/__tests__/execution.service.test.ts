@@ -105,6 +105,7 @@ describe('ExecutionService', () => {
 	beforeEach(() => {
 		globalConfig.executions.mode = 'regular';
 		vi.clearAllMocks();
+		executionCancelService.endedFacts.mockResolvedValue(undefined);
 		ownershipService.getWorkflowProjectCached.mockResolvedValue(
 			mock<Project>({ id: 'project-1', name: 'Test Project' }),
 		);
@@ -1269,36 +1270,52 @@ describe('ExecutionService', () => {
 				);
 			});
 
-			it.each([
-				{ ended: false, records: false },
-				{ ended: true, records: true },
-			])(
-				'records the ended row when the write ended the run: $ended',
-				async ({ ended, records }) => {
-					const execution = mock<IExecutionResponse>({
-						id: '123',
-						workflowId: 'workflow-1',
-						status: 'running',
-						mode: 'trigger',
-						startedAt: undefined,
-						data: { resultData: {} },
-					});
-					executionPersistence.findWithUnflattenedData.mockResolvedValue(execution);
-					concurrencyControl.has.mockReturnValue(false);
-					activeExecutions.has.mockReturnValue(true);
-					waitTracker.has.mockReturnValue(false);
-					executionPersistence.saveExecutionOutcome.mockResolvedValue({ updated: true, ended });
+			it('passes the ended facts with the cancel write, so the ledger row commits with it', async () => {
+				const execution = mock<IExecutionResponse>({
+					id: '123',
+					workflowId: 'workflow-1',
+					status: 'running',
+					mode: 'trigger',
+					startedAt: undefined,
+					data: { resultData: {} },
+				});
+				const endedFacts = {
+					executionId: '123',
+					workflowId: 'workflow-1',
+					workflowName: 'Workflow',
+					mode: 'trigger' as const,
+					occurredAt: new Date(),
+					outcome: 'canceled' as const,
+					runtimeMs: 0,
+					timeSavedMin: 0,
+				};
+				executionCancelService.endedFacts.mockResolvedValue(endedFacts);
+				executionPersistence.findWithUnflattenedData.mockResolvedValue(execution);
+				concurrencyControl.has.mockReturnValue(false);
+				activeExecutions.has.mockReturnValue(true);
+				waitTracker.has.mockReturnValue(false);
+				executionPersistence.saveExecutionOutcome.mockResolvedValue({
+					updated: true,
+					ended: true,
+				});
 
-					await executionService.stop(execution.id, ['workflow-1']);
+				await executionService.stop(execution.id, ['workflow-1']);
 
-					expect(executionCancelService.recordEnded).toHaveBeenCalledTimes(records ? 1 : 0);
-					if (records) {
-						expect(executionCancelService.recordEnded).toHaveBeenCalledWith([
-							expect.objectContaining({ id: '123', workflowId: 'workflow-1', startedAt: null }),
-						]);
-					}
-				},
-			);
+				expect(executionCancelService.endedFacts).toHaveBeenCalledWith({
+					id: '123',
+					workflowId: 'workflow-1',
+					workflowName: execution.workflowData?.name,
+					mode: 'trigger',
+					startedAt: null,
+					stoppedAt: execution.stoppedAt,
+				});
+				expect(executionPersistence.saveExecutionOutcome).toHaveBeenCalledWith(
+					execution.id,
+					execution,
+					{ requireStatus: 'running' },
+					{ ledgerEnded: endedFacts },
+				);
+			});
 
 			it('should stop a `waiting` execution in regular mode', async () => {
 				/**
@@ -1350,7 +1367,6 @@ describe('ExecutionService', () => {
 				const stoppedAt = new Date();
 				executionCancelService.markAsCanceled.mockResolvedValue({
 					canceled: [{ id: '123', workflowId: 'wf', mode: 'trigger', startedAt: null, stoppedAt }],
-					recorded: Promise.resolve(),
 				});
 
 				const req = mock<ExecutionRequest.Stop>({ params: { id: execution.id } });
@@ -1381,10 +1397,7 @@ describe('ExecutionService', () => {
 					.mockResolvedValueOnce(execution)
 					.mockResolvedValueOnce(finished);
 				concurrencyControl.has.mockReturnValue(true);
-				executionCancelService.markAsCanceled.mockResolvedValue({
-					canceled: [],
-					recorded: Promise.resolve(),
-				});
+				executionCancelService.markAsCanceled.mockResolvedValue({ canceled: [] });
 
 				const result = await executionService.stop('123', ['wf']);
 

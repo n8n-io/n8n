@@ -1,9 +1,19 @@
 import { Logger } from '@n8n/backend-common';
+import {
+	ExecutionLedger,
+	toEndedFactsFromRun,
+	type ExecutionLedgerEndedFacts,
+} from '@n8n/backend-services';
 import type { IExecutionDb, UpdateExecutionConditions } from '@n8n/db';
 import { Container } from '@n8n/di';
 import pick from 'lodash/pick';
 import { ensureError } from '@n8n/utils/errors/ensure-error';
-import { type ExecutionStatus, type IRun, type IWorkflowBase } from 'n8n-workflow';
+import {
+	type ExecutionStatus,
+	type IRun,
+	type IWorkflowBase,
+	type WorkflowExecutionSource,
+} from 'n8n-workflow';
 
 import {
 	ExecutionPersistence,
@@ -12,6 +22,28 @@ import {
 import type { UpdateExecutionPayload } from '@/interfaces';
 import { ExecutionMetadataService } from '@/services/execution-metadata.service';
 import { isWorkflowIdValid } from '@/utils';
+
+import { readOwnerProjectId } from '@/executions/owner-project-for-ledger';
+
+/** The `ended` facts of a run whose save may end it, or undefined when the ledger is off. */
+export async function ledgerEndedFactsForRun({
+	executionId,
+	workflow,
+	run,
+	source,
+}: {
+	executionId: string;
+	workflow: IWorkflowBase;
+	run: IRun;
+	source?: WorkflowExecutionSource;
+}): Promise<ExecutionLedgerEndedFacts | undefined> {
+	if (!Container.get(ExecutionLedger).isEnabled) return undefined;
+
+	const facts = toEndedFactsFromRun({ executionId, workflow, run, source });
+	if (!facts) return undefined;
+
+	return { ...facts, projectId: await readOwnerProjectId(facts.workflowId) };
+}
 
 export function determineFinalExecutionStatus(runData: IRun): ExecutionStatus {
 	const workflowHasCrashed = runData.status === 'crashed';
@@ -100,9 +132,10 @@ export async function saveExecutionOutcome(parameters: {
 	workflowId: string;
 	executionData: Partial<IExecutionDb>;
 	conditions?: UpdateExecutionConditions;
+	ledgerEnded?: ExecutionLedgerEndedFacts;
 }): Promise<ExecutionOutcomeSaveResult> {
 	const logger = Container.get(Logger);
-	const { executionId, workflowId, executionData, conditions } = parameters;
+	const { executionId, workflowId, executionData, conditions, ledgerEnded } = parameters;
 	// Leave log message before flatten as that operation increased memory usage a lot and the chance of a crash is highest here
 	logger.debug(`Save execution data to database for execution ID ${executionId}`, {
 		executionId,
@@ -113,11 +146,11 @@ export async function saveExecutionOutcome(parameters: {
 	});
 
 	const executionPersistence = Container.get(ExecutionPersistence);
-	const result = await executionPersistence.saveExecutionOutcome(
-		executionId,
-		executionData,
-		conditions,
-	);
+	const result = ledgerEnded
+		? await executionPersistence.saveExecutionOutcome(executionId, executionData, conditions, {
+				ledgerEnded,
+			})
+		: await executionPersistence.saveExecutionOutcome(executionId, executionData, conditions);
 
 	if (!result.updated) {
 		logger.debug(

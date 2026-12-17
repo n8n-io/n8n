@@ -1,5 +1,5 @@
 import { EventService, ExecutionLedger, toEndedFactsFromCrash } from '@n8n/backend-services';
-import type { CrashedExecution, ResumableExecutionStatus } from '@n8n/db';
+import type { CrashedExecution, OperationContext, ResumableExecutionStatus } from '@n8n/db';
 import { ExecutionRepository } from '@n8n/db';
 import { Service } from '@n8n/di';
 import { InstanceSettings } from 'n8n-core';
@@ -26,11 +26,14 @@ export class ExecutionCrashService {
 		executionIds: string | string[],
 		detector: CrashDetector,
 	): Promise<CrashedExecution[]> {
-		return await this.executionRepository.markAsCrashed(executionIds, (batch) => {
-			this.count(batch);
-			this.announce(batch, detector);
-			this.recordEnded(batch);
-		});
+		return await this.executionRepository.markAsCrashed(
+			executionIds,
+			(batch) => {
+				this.count(batch);
+				this.announce(batch, detector);
+			},
+			this.recordEndedInTransaction(),
+		);
 	}
 
 	/** Mark a `waiting` or `new` execution as `crashed`, which `markAsCrashed` skips. */
@@ -45,8 +48,8 @@ export class ExecutionCrashService {
 			onTransitioned: (batch) => {
 				this.count(batch);
 				this.announce(batch, detector);
-				this.recordEnded(batch);
 			},
+			inTransaction: this.recordEndedInTransaction(),
 		});
 	}
 
@@ -60,21 +63,20 @@ export class ExecutionCrashService {
 		detector: CrashDetector,
 		options: { stoppedAt?: Date } = {},
 	): Promise<CrashedExecution[]> {
-		return await this.executionRepository.markAsCrashed(executionIds, (batch) => {
-			const stopped = batch.map((execution) => ({
-				...execution,
-				stoppedAt: options.stoppedAt ?? execution.stoppedAt,
-			}));
-			this.announce(stopped, detector);
-			// The caller's hooks find the run already crashed, so they record no `ended` row.
-			this.recordEnded(stopped);
-		});
+		return await this.executionRepository.markAsCrashed(
+			executionIds,
+			(batch) => {
+				const stopped = batch.map((execution) => ({
+					...execution,
+					stoppedAt: options.stoppedAt ?? execution.stoppedAt,
+				}));
+				this.announce(stopped, detector);
+			},
+			this.recordEndedInTransaction(options.stoppedAt),
+		);
 	}
 
-	/**
-	 * Announces a run the caller already moved to `crashed`, and records its `ended` row.
-	 * Does not count it: the caller's lifecycle hooks do that.
-	 */
+	/** Announces a run the caller claimed as `crashed`. Does not count it: the caller's lifecycle hooks do that. */
 	async announceStalledExecution(executionId: string, workflowName?: string): Promise<void> {
 		const execution = await this.executionRepository.findSingleExecution(executionId, {
 			includeData: false,
@@ -93,24 +95,30 @@ export class ExecutionCrashService {
 			tracingContext: execution.tracingContext ?? undefined,
 		};
 		this.announce([crashed], 'stall');
-		// The hooks on main did not run this run, so the ledger handler skips it.
-		this.recordEnded([crashed]);
 	}
 
 	async markWorkflowExecutionsAsCrashed(workflowId: string): Promise<CrashedExecution[]> {
-		const crashed = await this.executionRepository.markWorkflowExecutionsAsCrashed(workflowId);
+		const crashed = await this.executionRepository.markWorkflowExecutionsAsCrashed(
+			workflowId,
+			this.recordEndedInTransaction(),
+		);
 
 		this.count(crashed);
 		this.announce(crashed, 'workflow-deactivation');
-		this.recordEnded(crashed);
 
 		return crashed;
 	}
 
-	private recordEnded(executions: CrashedExecution[]) {
-		if (!this.executionLedger.isEnabled || executions.length === 0) return;
+	/** Writes the `ended` row of each claimed execution in the status transaction. */
+	private recordEndedInTransaction(stoppedAt?: Date) {
+		if (!this.executionLedger.isEnabled) return undefined;
 
-		void this.executionLedger.recordEndedInSequence(executions.map(toEndedFactsFromCrash));
+		return async (executions: CrashedExecution[], ctx: OperationContext) => {
+			for (const execution of executions) {
+				const claimed = stoppedAt ? { ...execution, stoppedAt } : execution;
+				await this.executionLedger.recordEndedInTransaction(toEndedFactsFromCrash(claimed), ctx);
+			}
+		};
 	}
 
 	private count(executions: CrashedExecution[]) {

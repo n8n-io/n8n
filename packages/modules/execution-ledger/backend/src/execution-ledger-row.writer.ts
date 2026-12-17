@@ -7,7 +7,7 @@ import {
 	type ExecutionLedgerWriteResult,
 	WorkflowProjectService,
 } from '@n8n/backend-services';
-import { isEntityNotFoundError, type OperationContext, SharedWorkflowRepository } from '@n8n/db';
+import { isEntityNotFoundError, type OperationContext } from '@n8n/db';
 import { Service } from '@n8n/di';
 import { v7 as uuidv7 } from 'uuid';
 
@@ -20,7 +20,6 @@ import { ExecutionLedgerParkedStatsService } from './parked/execution-ledger-par
 export class ExecutionLedgerRowWriter implements ExecutionLedgerWriter {
 	constructor(
 		private readonly repository: ExecutionLedgerRepository,
-		private readonly sharedWorkflowRepository: SharedWorkflowRepository,
 		private readonly workflowProjectService: WorkflowProjectService,
 		private readonly parkedStats: ExecutionLedgerParkedStatsService,
 	) {}
@@ -66,7 +65,7 @@ export class ExecutionLedgerRowWriter implements ExecutionLedgerWriter {
 	 */
 	private async findProjectId(workflowId: string, ctx: OperationContext) {
 		if (ctx.trx) {
-			return await this.sharedWorkflowRepository.getWorkflowOwningProjectId(workflowId, ctx);
+			return await this.workflowProjectService.findWorkflowProjectId(workflowId, ctx);
 		}
 
 		try {

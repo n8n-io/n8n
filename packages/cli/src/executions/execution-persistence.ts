@@ -9,6 +9,7 @@ import {
 	type BlobStorageLocation,
 	type BundleWorkflowSnapshot,
 	type ExecutionDataPayload,
+	type ExecutionLedgerEndedFacts,
 	type ExecutionRef,
 	toWorkflowSnapshot,
 } from '@n8n/backend-services';
@@ -86,6 +87,16 @@ type InFlightExecutionOutcome = Pick<IExecutionResponse, 'status' | 'finished' |
 
 /** `ended` is true only for the write that moved the run from an unfinished to a terminal status. */
 export type ExecutionOutcomeSaveResult = { updated: boolean; ended: boolean };
+
+/** Derive the facts from the row after the guarded update, while the transaction holds the lock. */
+export type LedgerEndedFromClaim = (
+	row: Pick<ExecutionEntity, 'id' | 'workflowId' | 'mode' | 'startedAt'>,
+) => ExecutionLedgerEndedFacts;
+
+type LedgerEndedOptions = {
+	/** Written in the status transaction when this write ends the run. */
+	ledgerEnded?: ExecutionLedgerEndedFacts | LedgerEndedFromClaim;
+};
 
 type FoundExecution = IExecutionFlattedDb | IExecutionResponse | IExecutionBase;
 
@@ -376,8 +387,9 @@ export class ExecutionPersistence {
 		executionId: string,
 		execution: Partial<IExecutionResponse>,
 		conditions?: UpdateExecutionConditions,
+		options: LedgerEndedOptions = {},
 	): Promise<ExecutionOutcomeSaveResult> {
-		return await this.save(executionId, execution, conditions, { gate: true });
+		return await this.save(executionId, execution, conditions, { gate: true }, options);
 	}
 
 	private async save(
@@ -385,11 +397,12 @@ export class ExecutionPersistence {
 		execution: Partial<IExecutionResponse>,
 		conditions: UpdateExecutionConditions | undefined,
 		{ gate }: { gate: boolean },
+		options: LedgerEndedOptions = {},
 	): Promise<ExecutionOutcomeSaveResult> {
 		const hasDataField = execution.data !== undefined || execution.workflowData !== undefined;
 
 		if (!hasDataField) {
-			return await this.updateEntityOnly(executionId, execution, conditions, gate);
+			return await this.updateEntityOnly(executionId, execution, conditions, gate, options);
 		}
 
 		const entity = await this.executionRepository.findOne({
@@ -409,6 +422,7 @@ export class ExecutionPersistence {
 			execution,
 			conditions,
 			gate,
+			options,
 		);
 	}
 
@@ -809,20 +823,29 @@ export class ExecutionPersistence {
 	async deleteInFlightExecution(
 		target: DeletionTarget,
 		outcome: InFlightExecutionOutcome,
+		options: LedgerEndedOptions = {},
 	): Promise<Pick<ExecutionOutcomeSaveResult, 'ended'>> {
 		if (!this.executionsConfig.pruneData) {
 			// The write before the delete tells whether this run ended here or earlier.
-			const { ended } = await this.writeOutcome(target.executionId, this.toOutcomeColumns(outcome));
+			const { ended } = await this.writeOutcome(
+				target.executionId,
+				this.toOutcomeColumns(outcome),
+				options,
+			);
 			await this.hardDelete(target);
 			return { ended };
 		}
 
 		const bufferMs = this.executionsConfig.pruneDataHardDeleteBuffer * Time.hours.toMilliseconds;
 		const deletedAt = new Date(Date.now() - bufferMs);
-		const { updated, ended } = await this.writeOutcome(target.executionId, {
-			deletedAt,
-			...this.toOutcomeColumns(outcome),
-		});
+		const { updated, ended } = await this.writeOutcome(
+			target.executionId,
+			{
+				deletedAt,
+				...this.toOutcomeColumns(outcome),
+			},
+			options,
+		);
 		if (!updated) await this.executionRepository.update(target.executionId, { deletedAt });
 		return { ended };
 	}
@@ -834,22 +857,31 @@ export class ExecutionPersistence {
 	async softDeleteWithOutcome(
 		executionId: string,
 		outcome: InFlightExecutionOutcome,
+		options: LedgerEndedOptions = {},
 	): Promise<Pick<ExecutionOutcomeSaveResult, 'ended'>> {
-		const { updated, ended } = await this.writeOutcome(executionId, {
-			deletedAt: new Date(),
-			...this.toOutcomeColumns(outcome),
-		});
+		const { updated, ended } = await this.writeOutcome(
+			executionId,
+			{
+				deletedAt: new Date(),
+				...this.toOutcomeColumns(outcome),
+			},
+			options,
+		);
 		if (!updated) await this.executionRepository.softDelete(executionId);
 		return { ended };
 	}
 
-	private async writeOutcome(executionId: string, columns: OutcomeColumns) {
-		return await this.writeEntityColumns(
-			async (where, values) => await this.executionRepository.update(where, values),
+	private async writeOutcome(
+		executionId: string,
+		columns: OutcomeColumns,
+		options: LedgerEndedOptions,
+	) {
+		return await this.writeEntityColumnsWithLedger(
 			executionId,
 			columns,
 			{ requireNotCanceled: true },
 			true,
+			options.ledgerEnded,
 		);
 	}
 
@@ -997,14 +1029,46 @@ export class ExecutionPersistence {
 		execution: Partial<IExecutionResponse>,
 		conditions: UpdateExecutionConditions | undefined,
 		gate: boolean,
+		options: LedgerEndedOptions = {},
 	): Promise<ExecutionOutcomeSaveResult> {
 		const updatableColumns = this.pickUpdatableEntityColumns(execution);
 		if (Object.keys(updatableColumns).length === 0) return { updated: true, ended: false };
 
-		return await this.writeEntityColumns(
-			async (where, columns) => await this.executionRepository.update(where, columns),
+		return await this.writeEntityColumnsWithLedger(
 			executionId,
 			updatableColumns,
+			conditions,
+			gate,
+			options.ledgerEnded,
+		);
+	}
+
+	private async writeEntityColumnsWithLedger(
+		executionId: string,
+		columns: OutcomeColumns,
+		conditions: UpdateExecutionConditions | undefined,
+		gate: boolean,
+		ledgerEnded?: LedgerEndedOptions['ledgerEnded'],
+	): Promise<ExecutionOutcomeSaveResult> {
+		if (ledgerEnded && this.executionLedger.isEnabled) {
+			return await this.executionRepository.runInTransaction(
+				{},
+				async (tx, ctx) =>
+					await this.writeEntityColumns(
+						async (where, values) => await tx.update(ExecutionEntity, where, values),
+						executionId,
+						columns,
+						conditions,
+						gate,
+						{ tx, ctx, ledgerEnded },
+					),
+			);
+		}
+
+		return await this.writeEntityColumns(
+			async (where, values) => await this.executionRepository.update(where, values),
+			executionId,
+			columns,
 			conditions,
 			gate,
 		);
@@ -1014,6 +1078,9 @@ export class ExecutionPersistence {
 	 * With `gate`, a terminal status is first written only to an unfinished row. That statement
 	 * matches for one writer only, so its caller is the one that ended the run. When it matches
 	 * nothing, the plain statement runs, so a late write still lands as before.
+	 *
+	 * With `ledgerEnded`, the `ended` row is inserted in the same transaction as the gated
+	 * update, so a failed insert rolls the status change back too.
 	 */
 	private async writeEntityColumns(
 		update: UpdateEntity,
@@ -1021,6 +1088,7 @@ export class ExecutionPersistence {
 		columns: OutcomeColumns,
 		conditions: UpdateExecutionConditions | undefined,
 		gate: boolean,
+		ledger?: LedgerEndedOptions & { tx: EntityManager; ctx: OperationContext },
 	): Promise<ExecutionOutcomeSaveResult> {
 		const where = this.buildEntityWhereCondition(executionId, conditions);
 		const endingWhere = gate
@@ -1033,12 +1101,30 @@ export class ExecutionPersistence {
 		}
 
 		const { affected: endedRows } = await update(endingWhere, columns);
-		if ((endedRows ?? 0) > 0) return { updated: true, ended: true };
+		if ((endedRows ?? 0) > 0) {
+			if (ledger?.ledgerEnded && this.executionLedger.isEnabled) {
+				const { tx, ctx, ledgerEnded } = ledger;
+				const facts =
+					typeof ledgerEnded === 'function'
+						? ledgerEnded(await this.readClaimedExecution(tx, executionId))
+						: ledgerEnded;
+				await this.executionLedger.recordEndedInTransaction(facts, ctx);
+			}
+			return { updated: true, ended: true };
+		}
 		// The required status is unfinished here, so the plain statement would match nothing too.
 		if (conditions?.requireStatus) return { updated: false, ended: false };
 
 		const { affected } = await update(where, columns);
 		return { updated: (affected ?? 0) > 0, ended: false };
+	}
+
+	private async readClaimedExecution(tx: EntityManager, executionId: string) {
+		return await tx.findOneOrFail(ExecutionEntity, {
+			where: { id: executionId },
+			select: ['id', 'workflowId', 'mode', 'startedAt'],
+			withDeleted: true,
+		});
 	}
 
 	private buildEndingWhereCondition(
@@ -1065,6 +1151,7 @@ export class ExecutionPersistence {
 		execution: Partial<IExecutionResponse>,
 		conditions: UpdateExecutionConditions | undefined,
 		gate: boolean,
+		options: LedgerEndedOptions = {},
 	): Promise<ExecutionOutcomeSaveResult> {
 		const { data, workflowData } = execution;
 		const updatableColumns = this.pickUpdatableEntityColumns(execution);
@@ -1076,7 +1163,7 @@ export class ExecutionPersistence {
 			workflowData !== undefined &&
 			(workflowVersionId !== null || mode === 'db');
 
-		return await this.executionRepository.manager.transaction(async (tx) => {
+		return await this.executionRepository.runInTransaction({}, async (tx, ctx) => {
 			const whereCondition = this.buildEntityWhereCondition(ref.executionId, conditions);
 			let ended = false;
 
@@ -1087,6 +1174,7 @@ export class ExecutionPersistence {
 					updatableColumns,
 					conditions,
 					gate,
+					{ tx, ctx, ledgerEnded: options.ledgerEnded },
 				);
 				if (!result.updated) return result;
 				ended = result.ended;

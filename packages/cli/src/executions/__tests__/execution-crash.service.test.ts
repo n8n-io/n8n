@@ -1,5 +1,5 @@
 import type { EventService, ExecutionLedger } from '@n8n/backend-services';
-import type { CrashedExecution, ExecutionRepository } from '@n8n/db';
+import type { CrashedExecution, ExecutionRepository, OperationContext } from '@n8n/db';
 import type { InstanceSettings } from 'n8n-core';
 import { mock } from 'vitest-mock-extended';
 
@@ -12,6 +12,7 @@ describe('ExecutionCrashService', () => {
 	const eventService = mock<EventService>();
 	const instanceSettings = mock<InstanceSettings>({ hostId: 'main-1' });
 	const executionLedger = mock<ExecutionLedger>({ isEnabled: true });
+	const txCtx = { trx: mock() } as unknown as OperationContext;
 
 	const crashService = new ExecutionCrashService(
 		executionRepository,
@@ -72,23 +73,26 @@ describe('ExecutionCrashService', () => {
 	];
 
 	const transitions = (batch: CrashedExecution[]) =>
-		executionRepository.markAsCrashed.mockImplementation(async (_ids, onBatchTransitioned) => {
-			onBatchTransitioned?.(batch);
+		executionRepository.markAsCrashed.mockImplementation(
+			async (_ids, onBatchTransitioned, transitionInTransaction) => {
+				onBatchTransitioned?.(batch);
+				await transitionInTransaction?.(batch, txCtx);
 
-			return await Promise.resolve(batch);
-		});
+				return await Promise.resolve(batch);
+			},
+		);
 
 	const emitted = () => workflowStatisticsService.emit.mock.calls;
 	const announced = () => eventService.emit.mock.calls;
-	const recordedBatches = () =>
-		executionLedger.recordEndedInSequence.mock.calls.map(([facts]) => facts);
-	const recordedEnded = () => recordedBatches().flat();
+	const recordedEnded = () =>
+		executionLedger.recordEndedInTransaction.mock.calls.map(([facts]) => facts);
 
 	const endedFactsOf = (execution: CrashedExecution, rowStoppedAt = execution.stoppedAt) => ({
 		executionId: execution.id,
 		workflowId: execution.workflowId,
 		workflowName: execution.workflowName,
 		mode: execution.mode,
+		projectId: execution.project?.id,
 		occurredAt: rowStoppedAt,
 		outcome: 'crashed',
 		runtimeMs: rowStoppedAt.getTime() - startedAt.getTime(),
@@ -97,7 +101,7 @@ describe('ExecutionCrashService', () => {
 
 	beforeEach(() => {
 		vi.clearAllMocks();
-		executionLedger.recordEndedInSequence.mockResolvedValue();
+		executionLedger.recordEndedInTransaction.mockResolvedValue();
 		Object.assign(executionLedger, { isEnabled: true });
 	});
 
@@ -188,7 +192,11 @@ describe('ExecutionCrashService', () => {
 		const crashed = await crashService.markAsCrashedWithoutCounting('1', 'stall');
 
 		expect(crashed).toEqual([first]);
-		expect(executionRepository.markAsCrashed).toHaveBeenCalledWith('1', expect.any(Function));
+		expect(executionRepository.markAsCrashed).toHaveBeenCalledWith(
+			'1',
+			expect.any(Function),
+			expect.any(Function),
+		);
 		expect(workflowStatisticsService.emit).not.toHaveBeenCalled();
 		expect(announced()).toEqual([announcementOf(first, 'stall')]);
 	});
@@ -305,43 +313,26 @@ describe('ExecutionCrashService', () => {
 			await crashService.announceStalledExecution('1');
 
 			expect(announced()).toEqual([]);
-			expect(executionLedger.recordEndedInSequence).not.toHaveBeenCalled();
-		});
-
-		test('records the ended row of the stalled run with the workflow name', async () => {
-			executionRepository.findSingleExecution.mockResolvedValue({
-				id: '1',
-				workflowId: 'workflow-1',
-				mode: 'trigger',
-				status: 'crashed',
-				startedAt,
-				stoppedAt,
-			} as never);
-
-			await crashService.announceStalledExecution('1', 'Stalled workflow');
-
-			await vi.waitFor(() =>
-				expect(recordedEnded()).toEqual([
-					endedFactsOf(crashedExecution('1', { workflowName: 'Stalled workflow' })),
-				]),
-			);
+			expect(executionLedger.recordEndedInTransaction).not.toHaveBeenCalled();
 		});
 	});
 
 	describe('ledger ended rows', () => {
-		test('records an ended row for each execution it crashed', async () => {
+		test('inserts an ended row for each execution it crashed in the status transaction', async () => {
 			const first = crashedExecution('1');
 			const second = crashedExecution('2');
 			transitions([first, second]);
 
 			await crashService.markAsCrashed(['1', '2'], 'queue-recovery');
 
-			await vi.waitFor(() =>
-				expect(recordedEnded()).toEqual([endedFactsOf(first), endedFactsOf(second)]),
+			expect(recordedEnded()).toEqual([endedFactsOf(first), endedFactsOf(second)]);
+			expect(executionLedger.recordEndedInTransaction).toHaveBeenCalledWith(
+				endedFactsOf(first),
+				txCtx,
 			);
 		});
 
-		test('records the ended row with the stop time the caller gives', async () => {
+		test('inserts the ended row with the stop time the caller gives', async () => {
 			const first = crashedExecution('1');
 			const lastNodeStoppedAt = new Date('2025-01-01T00:00:30.000Z');
 			transitions([first]);
@@ -350,30 +341,34 @@ describe('ExecutionCrashService', () => {
 				stoppedAt: lastNodeStoppedAt,
 			});
 
-			await vi.waitFor(() =>
-				expect(recordedEnded()).toEqual([endedFactsOf(first, lastNodeStoppedAt)]),
-			);
+			expect(recordedEnded()).toEqual([endedFactsOf(first, lastNodeStoppedAt)]);
 		});
 
-		test('records an ended row for each execution of a deactivated workflow', async () => {
+		test('inserts an ended row for each execution of a deactivated workflow', async () => {
 			const first = crashedExecution('1');
-			executionRepository.markWorkflowExecutionsAsCrashed.mockResolvedValue([first]);
+			executionRepository.markWorkflowExecutionsAsCrashed.mockImplementation(
+				async (_workflowId, inTransaction) => {
+					await inTransaction?.([first], txCtx);
+					return [first];
+				},
+			);
 
 			await crashService.markWorkflowExecutionsAsCrashed('workflow-1');
 
-			await vi.waitFor(() => expect(recordedEnded()).toEqual([endedFactsOf(first)]));
+			expect(recordedEnded()).toEqual([endedFactsOf(first)]);
 		});
 
-		test('records an ended row for a waiting execution that ran out of resume attempts', async () => {
+		test('inserts an ended row for a waiting execution that ran out of resume attempts', async () => {
 			const waiting = crashedExecution('1', { mode: 'webhook' });
 			executionRepository.markAsCrashedFrom.mockImplementation(async (_id, _status, options) => {
 				options?.onTransitioned?.([waiting]);
+				await options?.inTransaction?.([waiting], txCtx);
 				return await Promise.resolve(true);
 			});
 
 			await crashService.markAsCrashedFrom('1', 'waiting', 'resume-limit', 2);
 
-			await vi.waitFor(() => expect(recordedEnded()).toEqual([endedFactsOf(waiting)]));
+			expect(recordedEnded()).toEqual([endedFactsOf(waiting)]);
 		});
 
 		test('sends a never-started execution as blocked with the reason startFailed', async () => {
@@ -381,25 +376,8 @@ describe('ExecutionCrashService', () => {
 
 			await crashService.markAsCrashed(['1'], 'start-failure');
 
-			await vi.waitFor(() =>
-				expect(recordedEnded()).toMatchObject([{ outcome: 'blocked', blockedBy: 'startFailed' }]),
-			);
+			expect(recordedEnded()).toMatchObject([{ outcome: 'blocked', blockedBy: 'startFailed' }]);
 			expect(recordedEnded()[0]).not.toHaveProperty('runtimeMs');
-		});
-
-		test('hands each batch to the ledger in one call', async () => {
-			executionRepository.markAsCrashed.mockImplementation(async (_ids, onBatchTransitioned) => {
-				onBatchTransitioned?.([crashedExecution('1'), crashedExecution('2')]);
-				onBatchTransitioned?.([crashedExecution('3')]);
-				return await Promise.resolve([]);
-			});
-
-			await crashService.markAsCrashed(['1', '2', '3'], 'queue-recovery');
-
-			expect(recordedBatches().map((batch) => batch.map((facts) => facts.executionId))).toEqual([
-				['1', '2'],
-				['3'],
-			]);
 		});
 
 		test('passes the project id of the execution to the ledger', async () => {
@@ -414,11 +392,21 @@ describe('ExecutionCrashService', () => {
 
 		test('records nothing when the ledger module is off', async () => {
 			Object.assign(executionLedger, { isEnabled: false });
-			transitions([crashedExecution('1')]);
+			const passedCallbacks: unknown[] = [];
+			executionRepository.markAsCrashed.mockImplementation(
+				async (_ids, _onBatchTransitioned, inTransaction) => {
+					passedCallbacks.push(inTransaction);
+					return await Promise.resolve([]);
+				},
+			);
 
 			await crashService.markAsCrashed(['1'], 'queue-recovery');
+			await crashService.markAsCrashedWithoutCounting(['1'], 'startup-recovery', {
+				stoppedAt: new Date('2025-01-01T00:00:30.000Z'),
+			});
 
-			expect(executionLedger.recordEndedInSequence).not.toHaveBeenCalled();
+			expect(passedCallbacks).toEqual([undefined, undefined]);
+			expect(executionLedger.recordEndedInTransaction).not.toHaveBeenCalled();
 		});
 	});
 });

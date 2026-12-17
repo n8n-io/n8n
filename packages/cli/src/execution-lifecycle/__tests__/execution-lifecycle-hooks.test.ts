@@ -694,62 +694,6 @@ describe('Execution Lifecycle Hooks', () => {
 					executedInThisProcess: true,
 				});
 			});
-
-			describe('endedByThisSave', () => {
-				it.each([
-					[
-						'regular',
-						() =>
-							getLifecycleHooksForRegularMain(
-								{ executionMode: 'trigger', workflowData },
-								executionId,
-							),
-					],
-					[
-						'worker',
-						() =>
-							getLifecycleHooksForScalingWorker(
-								{ executionMode: 'trigger', workflowData },
-								executionId,
-							),
-					],
-					[
-						'sub-execution',
-						() => getLifecycleHooksForSubExecutions('integrated', executionId, workflowData),
-					],
-				] as const)('should follow the result of the %s save', async (_mode, createHooks) => {
-					workflowData.settings = { saveDataSuccessExecution: 'all' };
-					const hooks = createHooks();
-
-					expect(await runModuleHandler(hooks)).toMatchObject({ endedByThisSave: true });
-
-					executionPersistence.saveExecutionOutcome.mockResolvedValueOnce({
-						updated: true,
-						ended: false,
-					});
-					expect(await runModuleHandler(hooks)).toMatchObject({ endedByThisSave: false });
-				});
-
-				it('should follow the result of deleting a run that is not saved', async () => {
-					workflowData.settings = { saveDataSuccessExecution: 'none' };
-					const hooks = getLifecycleHooksForRegularMain(
-						{ executionMode: 'trigger', workflowData },
-						executionId,
-					);
-					executionPersistence.deleteInFlightExecution.mockResolvedValueOnce({ ended: false });
-
-					expect(await runModuleHandler(hooks)).toMatchObject({ endedByThisSave: false });
-				});
-
-				it('should be false for a process that only enqueued the run', async () => {
-					const hooks = getLifecycleHooksForScalingMain(
-						{ executionMode: 'trigger', workflowData },
-						executionId,
-					);
-
-					expect(await runModuleHandler(hooks)).toMatchObject({ endedByThisSave: false });
-				});
-			});
 		});
 	});
 

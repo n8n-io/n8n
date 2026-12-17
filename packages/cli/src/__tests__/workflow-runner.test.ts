@@ -615,7 +615,7 @@ describe('processError', () => {
 		const executionRepository = Container.get(ExecutionRepository);
 		const finalizeExecution = vi.spyOn(Container.get(ActiveExecutions), 'finalizeExecution');
 		const announce = vi.spyOn(Container.get(ExecutionCrashService), 'announceStalledExecution');
-		vi.spyOn(Container.get(ExecutionPersistence), 'updateExistingExecution').mockRejectedValue(
+		vi.spyOn(Container.get(ExecutionPersistence), 'saveExecutionOutcome').mockRejectedValueOnce(
 			new Error('stored data bundle is unreadable'),
 		);
 
