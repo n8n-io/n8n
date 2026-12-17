@@ -316,7 +316,9 @@ export class PromotionReviewInboxService {
 	async close(user: User, reviewId: string): Promise<InboxPromotionReviewItem> {
 		const { review, access } = await this.findReadableReview(user, reviewId);
 		if (!canClose(access, review)) {
-			throw new ForbiddenError('Only the requester and the approvers of this review can close it.');
+			throw new ForbiddenError(
+				'Only the requester and instance owners and admins can close this review.',
+			);
 		}
 
 		// Stays null when the close fails before n8n asks the host.
@@ -645,8 +647,12 @@ const eligibilityOf = (
 const approvalOf = (access: ReviewAccess, review: PromotionReview, runs: PromotionRun[]) =>
 	isFinished(review) ? 'notAllowed' : eligibilityOf(access, review, runs);
 
+/**
+ * Every project admin and editor can approve, so a project approver cannot close the review of
+ * another member. Only the requester and the instance approvers can close it.
+ */
 const canClose = (access: ReviewAccess, review: PromotionReview) =>
-	review.createdById === access.userId || isApprover(access, review);
+	review.createdById === access.userId || access.instanceApprove;
 
 const toPublicItem = ({
 	type: _,

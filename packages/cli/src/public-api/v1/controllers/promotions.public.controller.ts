@@ -109,7 +109,7 @@ export class PromotionsPublicController {
 	@ApiSummary('Beta: Get the promotion settings')
 	@ApiDescription(
 		BETA_NOTE +
-			'Returns whether promotion reviews are on, whether every promote needs a review, and whether project environments are on. Instance owners and admins can always approve. Project admins and project editors can always promote, apply and approve in their own projects.',
+			'Returns whether promotion reviews are on, whether every promote needs a review, and whether project environments are on. Instance owners and admins can always approve. Project admins and project editors can promote and apply in their own projects, and approve the reviews of their projects in which they made no promotion run.',
 	)
 	@ApiTags(tags)
 	@ApiResponse(200, PromotionSettingsPublicDto)

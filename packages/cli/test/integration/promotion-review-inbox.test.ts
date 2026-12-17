@@ -559,7 +559,7 @@ describe('Promotion reviews in the Inbox', () => {
 
 		const asMember = await inbox(member, { state: 'open', category: 'waiting' });
 		expect(asMember.body.data.data).toEqual([
-			expect.objectContaining({ id: ofA, viewerApproval: 'allowed', viewerCanClose: true }),
+			expect.objectContaining({ id: ofA, viewerApproval: 'allowed', viewerCanClose: false }),
 		]);
 		expect((await testServer.authAgentFor(member).get('/inbox/summary')).body.data.counts).toEqual({
 			open: 1,
@@ -933,6 +933,27 @@ describe('Promotion reviews in the Inbox', () => {
 			expect((await close(await createMember(), reviewId)).status).toBe(404);
 			expect(await stateOf(reviewId)).toBe('open');
 			expect((await close(await createAdmin(), uuidv7())).status).toBe(404);
+		});
+
+		it('lets a project editor approve without closing the review of another member, and hides the review from a project viewer', async () => {
+			const project = await createTeamProject('A', owner);
+			const reviewId = await insertReview(1, { projectId: project.id });
+			gitlab({ 1: { state: 'opened' } });
+			gitlabWrites(1);
+			const editor = await createMember();
+			await linkUserToProject(editor, project, 'project:editor');
+			const viewer = await createMember();
+			await linkUserToProject(viewer, project, 'project:viewer');
+
+			expect((await approve(viewer, reviewId)).status).toBe(404);
+			expect((await inbox(editor, { state: 'open' })).body.data.data).toEqual([
+				expect.objectContaining({ id: reviewId, viewerApproval: 'allowed', viewerCanClose: false }),
+			]);
+			expect((await close(editor, reviewId)).status).toBe(403);
+
+			const approved = await approve(editor, reviewId);
+			expect(approved.status, approved.text).toBe(200);
+			expect(await approvedById(reviewId)).toBe(editor.id);
 		});
 
 		it.each(['merged', 'closed'] as const)(
