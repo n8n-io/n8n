@@ -11226,6 +11226,9 @@ importers:
       '@n8n/oxlint-config':
         specifier: workspace:*
         version: link:../../../@n8n/oxlint-config
+      '@n8n/typescript-config':
+        specifier: workspace:*
+        version: link:../../../@n8n/typescript-config
       '@types/node':
         specifier: ^20.17.50
         version: 20.19.41
