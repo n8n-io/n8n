@@ -37,7 +37,7 @@ import {
 	verifyWebhook,
 } from './v2/helpers/utils-trigger';
 import { listSearch } from './v2/methods';
-import { SERVICE_PRINCIPAL_AUTH, SP_HIDE } from './v2/transport';
+import { AGENT_ID_AUTH, SERVICE_PRINCIPAL_AUTH, SP_HIDE } from './v2/transport';
 
 export class MicrosoftTeamsTrigger implements INodeType {
 	description: INodeTypeDescription = {
@@ -81,6 +81,15 @@ export class MicrosoftTeamsTrigger implements INodeType {
 					},
 				},
 			},
+			{
+				name: AGENT_ID_AUTH,
+				required: true,
+				displayOptions: {
+					show: {
+						authentication: [AGENT_ID_AUTH],
+					},
+				},
+			},
 		],
 		inputs: [],
 		outputs: [NodeConnectionTypes.Main],
@@ -114,6 +123,12 @@ export class MicrosoftTeamsTrigger implements INodeType {
 						value: SERVICE_PRINCIPAL_AUTH,
 						description:
 							'App-only access via a Microsoft Entra app registration. App-only Graph cannot subscribe to the chats of a signed-in user, so chat triggers are unavailable. Grant the relevant application permissions (e.g. ChannelMessage.Read.All) and admin consent on the credential.',
+					},
+					{
+						name: 'Microsoft Entra Agent ID',
+						value: AGENT_ID_AUTH,
+						description:
+							'Access as a Microsoft Entra agent identity. Use the agent user flow or the on-behalf-of flow: the trigger reads the teams and chats of that user.',
 					},
 				],
 				default: 'microsoftTeamsOAuth2Api',
