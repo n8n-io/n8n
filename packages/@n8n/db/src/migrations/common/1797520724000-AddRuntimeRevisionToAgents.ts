@@ -9,7 +9,7 @@ const columnName = 'runtimeRevision';
  * compares it with the value of its cached runtime and rebuilds on a mismatch,
  * so a lost `agent-config-changed` message cannot keep an old runtime alive.
  */
-export class AddRuntimeRevisionToAgents1797489705000 implements ReversibleMigration {
+export class AddRuntimeRevisionToAgents1797520724000 implements ReversibleMigration {
 	async up({
 		isSqlite,
 		escape,
