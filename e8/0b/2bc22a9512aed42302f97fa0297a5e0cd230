@@ -1,0 +1,26 @@
+packages/@n8n/api-types/src/agents/agent-json-config.schema.ts
+  h_23d60aac2fe72e 907
+packages/cli/src/modules/agents/builder/prompts/config-mutation.prompt.ts
+  h_23d60aac2fe72e 122
+packages/cli/src/modules/agents/json-config/__tests__/model-config.test.ts
+  h_23d60aac2fe72e 228-297
+packages/cli/src/modules/agents/json-config/model-config.ts
+  h_23d60aac2fe72e 27,115-119,121,125-135
+packages/frontend/@n8n/i18n/src/locales/en.json
+  h_23d60aac2fe72e 12066
+packages/frontend/editor-ui/src/features/agents/__tests__/AgentAdvancedPanel.test.ts
+  h_23d60aac2fe72e 920-1026
+packages/frontend/editor-ui/src/features/agents/components/AgentAdvancedPanel.vue
+  h_23d60aac2fe72e 230-231,233,235-251,255-258,263,266-267,272,275,407
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "e80b2bc22a9512aed42302f97fa0297a5e0cd230",
+  "prompts": {},
+  "humans": {
+    "h_23d60aac2fe72e": {
+      "author": "Michael Drury <michael.drury@n8n.io>"
+    }
+  }
+}
