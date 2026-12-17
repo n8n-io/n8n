@@ -8,7 +8,7 @@ import type {
 	RedactionContext,
 } from '../execution-redaction.interfaces';
 import {
-	buildMatcher,
+	buildMatchers,
 	collectValues,
 	compileRules,
 	redactJson,
@@ -30,11 +30,12 @@ export class WorkflowRulesRedactionStrategy implements IExecutionRedactionStrate
 	}
 
 	async apply(execution: RedactableExecution, context: RedactionContext): Promise<void> {
-		const { fieldNames, patterns } = compileRules(execution.workflowData.settings?.redactionRules);
+		const { fieldNames, pattern } = compileRules(execution.workflowData.settings?.redactionRules);
 		const { resultData, executionData } = execution.data;
 		const tasks = Object.values(resultData.runData ?? {}).flat();
 		const stack = executionData?.nodeExecutionStack ?? [];
 
+		// ponytail: `item.binary` stays as it is. Upgrade path: rules for file names and content.
 		const items = [
 			...tasks.flatMap((task) => [...this.itemsOf(task.data), ...this.itemsOf(task.inputOverride)]),
 			...stack.flatMap((executeData) => this.itemsOf(executeData.data)),
@@ -45,25 +46,30 @@ export class WorkflowRulesRedactionStrategy implements IExecutionRedactionStrate
 
 		// The live push sees one node per call, so it passes the values of earlier nodes.
 		const values = context.knownValues ?? new Set<string>();
+		// Highlighted data (`$execution.customData`) holds node payload under user-defined keys.
+		const highlighted = [resultData.metadata, execution.customData];
 		for (const item of items) collectValues(item.json, fieldNames, values);
-		const matcher = buildMatcher(patterns, values);
+		for (const data of highlighted) collectValues(data, fieldNames, values);
+		const matchers = buildMatchers(values, pattern);
 
 		for (const item of items) {
-			redactJson(item.json, fieldNames, matcher);
-			redactStrings(item.error, matcher);
+			redactJson(item.json, fieldNames, matchers);
+			redactStrings(item.error, matchers);
 		}
 		for (const task of tasks) {
-			redactStrings(task.error, matcher);
+			redactStrings(task.error, matchers);
 			this.redactTaskMetadata(task.metadata);
 		}
-		redactStrings(resultData.error, matcher);
-		// Highlighted data (`$execution.customData`) holds node payload.
-		redactStrings(resultData.metadata, matcher);
-		redactStrings(execution.customData, matcher);
+		redactStrings(resultData.error, matchers);
+		for (const data of highlighted) redactJson(data, fieldNames, matchers);
 
+		// ponytail: the removal of agent data below is a copy of `FullItemRedactionStrategy`.
+		// Upgrade path: one shared helper, if this ships.
 		for (const nodeContext of Object.values(executionData?.contextData ?? {})) {
 			delete nodeContext.agentInvocations;
 		}
+		// Loop Over Items keeps copies of items in its context.
+		redactStrings(executionData?.contextData, matchers);
 		for (const executeData of stack) this.redactTaskMetadata(executeData.metadata);
 		for (const taskMetadataList of Object.values(executionData?.metadata ?? {})) {
 			for (const taskMetadata of taskMetadataList) this.redactTaskMetadata(taskMetadata);

@@ -1,5 +1,5 @@
 import {
-	buildMatcher,
+	buildMatchers,
 	collectValues,
 	compileRules,
 	redactJson,
@@ -9,7 +9,7 @@ import {
 describe('redaction-rules', () => {
 	it('hides marked fields, their copies and pattern matches, and keeps keys', () => {
 		const address = 'Novalisstraße 10, 10115 Berlin, Germany';
-		const { fieldNames, patterns } = compileRules([
+		const { fieldNames, pattern } = compileRules([
 			{ kind: 'fieldName', value: 'Location' },
 			{ kind: 'fieldName', value: 'code' },
 			{ kind: 'pattern', value: 'DE\\d{2}(\\s?\\d{4}){4}\\s?\\d{2}' },
@@ -24,7 +24,7 @@ describe('redaction-rules', () => {
 
 		const values = new Set<string>();
 		collectValues(json, fieldNames, values);
-		redactJson(json, fieldNames, buildMatcher(patterns, values));
+		redactJson(json, fieldNames, buildMatchers(values, pattern));
 
 		expect(json).toEqual({
 			location: REDACTED,

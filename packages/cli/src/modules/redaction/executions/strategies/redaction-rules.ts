@@ -1,20 +1,21 @@
-import { UnexpectedError } from '@n8n/errors';
+import { MAX_REDACTION_RULE_VALUE_LENGTH, MAX_REDACTION_RULES } from '@n8n/api-types';
+import { OperationalError, UnexpectedError } from '@n8n/errors';
 import escapeRegExp from 'lodash/escapeRegExp';
 import { safeRegex } from 'n8n-workflow';
 
 export const REDACTED = '[redacted]';
 /** Shorter values of a marked field are hidden in place, but not searched for elsewhere. */
-export const MIN_SWEEP_LENGTH = 4;
-const MAX_RULES = 50;
-const MAX_VALUE_LENGTH = 200;
-
-export type CompiledRules = { fieldNames: Set<string>; patterns: string[] };
+const MIN_SWEEP_LENGTH = 4;
+const MAX_SWEEP_LENGTH = 500;
+const MAX_SWEEP_VALUES = 500;
 
 // ponytail: proof-of-concept matching with known ceilings.
-// - One combined regex of every pattern and every marked value runs over each string,
-//   so the cost is O(strings x values). Upgrade path: Aho-Corasick for the values.
+// - One alternation of the marked values runs over each string, so the cost is
+//   O(strings x values), and a regex source of several MB crashes V8. So at most
+//   `MAX_SWEEP_VALUES` values of at most `MAX_SWEEP_LENGTH` characters are searched for
+//   elsewhere. The rest is hidden in place only. Upgrade path: Aho-Corasick.
 // - `safeRegex` stops a slow pattern after 250 ms, but it enters a `vm` context once
-//   per string, and a timeout fails the whole read. Upgrade path: `re2`.
+//   per string and pass, and a timeout fails the whole read. Upgrade path: `re2`.
 // - Patterns are joined with `|`, so numbered backreferences in any pattern but the
 //   first point at the wrong group. Upgrade path: run the patterns one by one.
 
@@ -23,15 +24,17 @@ export type CompiledRules = { fieldNames: Set<string>; patterns: string[] };
  * never shows data that a broken rule was meant to hide. The error names the rule
  * index only, never a value.
  */
-export function compileRules(rules: unknown): CompiledRules {
-	if (!Array.isArray(rules) || rules.length > MAX_RULES) {
+export function compileRules(rules: unknown): { fieldNames: Set<string>; pattern?: string } {
+	if (!Array.isArray(rules) || rules.length > MAX_REDACTION_RULES) {
 		throw new UnexpectedError('Invalid workflow redaction rules');
 	}
-	const compiled: CompiledRules = { fieldNames: new Set(), patterns: [] };
+	const fieldNames = new Set<string>();
+	const patterns: string[] = [];
 	rules.forEach((rule: unknown, index) => {
-		const { kind, value: rawValue } = (rule ?? {}) as { kind?: unknown; value?: unknown };
+		const kind: unknown = Reflect.get(Object(rule), 'kind');
+		const rawValue: unknown = Reflect.get(Object(rule), 'value');
 		const value = typeof rawValue === 'string' ? rawValue.trim() : '';
-		let valid = value.length >= 1 && value.length <= MAX_VALUE_LENGTH;
+		let valid = value.length >= 1 && value.length <= MAX_REDACTION_RULE_VALUE_LENGTH;
 		if (kind === 'pattern') {
 			try {
 				valid &&= !safeRegex.test(value, '');
@@ -43,10 +46,19 @@ export function compileRules(rules: unknown): CompiledRules {
 		}
 		if (!valid) throw new UnexpectedError(`Invalid workflow redaction rule at index ${index}`);
 
-		if (kind === 'pattern') compiled.patterns.push(value);
-		else compiled.fieldNames.add(value.toLowerCase());
+		if (kind === 'pattern') patterns.push(value);
+		else fieldNames.add(value.toLowerCase());
 	});
-	return compiled;
+	if (patterns.length === 0) return { fieldNames };
+
+	// Patterns that are valid alone can be invalid together, e.g. with the same group name.
+	const pattern = patterns.map((source) => `(?:${source})`).join('|');
+	try {
+		safeRegex.test(pattern, '');
+	} catch {
+		throw new UnexpectedError('Invalid workflow redaction rules');
+	}
+	return { fieldNames, pattern };
 }
 
 const isWalkable = (value: unknown): value is Record<string, unknown> => {
@@ -59,38 +71,62 @@ const isWalkable = (value: unknown): value is Record<string, unknown> => {
 const isMarked = (parent: object, key: string, fieldNames: ReadonlySet<string>) =>
 	!Array.isArray(parent) && fieldNames.has(key.trim().toLowerCase());
 
-/** Adds to `values` every string that a marked field holds, at any depth below it. */
+/**
+ * Adds to `values` the strings that a marked field holds, at any depth below it.
+ * Skips a string outside the sweep limits, and every string once `values` is full.
+ */
 export function collectValues(
 	value: unknown,
 	fieldNames: ReadonlySet<string>,
 	values: Set<string>,
 	marked = false,
-	path = new WeakSet<object>(),
+	seen = new WeakSet<object>(),
 ): void {
 	if (typeof value === 'string') {
 		const trimmed = value.trim();
-		if (marked && trimmed.length >= MIN_SWEEP_LENGTH) values.add(trimmed);
+		if (
+			marked &&
+			trimmed.length >= MIN_SWEEP_LENGTH &&
+			trimmed.length <= MAX_SWEEP_LENGTH &&
+			values.size < MAX_SWEEP_VALUES
+		) {
+			values.add(trimmed);
+		}
 		return;
 	}
-	if (!isWalkable(value) || path.has(value)) return;
-	path.add(value);
+	if (!isWalkable(value) || seen.has(value)) return;
+	seen.add(value);
 	for (const key of Object.keys(value)) {
-		collectValues(value[key], fieldNames, values, marked || isMarked(value, key, fieldNames), path);
+		collectValues(value[key], fieldNames, values, marked || isMarked(value, key, fieldNames), seen);
 	}
-	path.delete(value);
 }
 
-/** One regex source for every pattern and every marked value, longest value first. */
-export function buildMatcher(patterns: string[], values: ReadonlySet<string>): string | undefined {
-	const alternatives = [
-		...patterns.map((pattern) => `(?:${pattern})`),
-		...[...values].sort((a, b) => b.length - a.length).map(escapeRegExp),
-	];
-	return alternatives.length > 0 ? alternatives.join('|') : undefined;
+/**
+ * The regex sources to replace in each string, in order: first the marked values,
+ * longest first, then the patterns. So a pattern never hides part of a marked value
+ * and leaves the rest of it.
+ */
+export function buildMatchers(values: ReadonlySet<string>, pattern?: string): string[] {
+	const sweep = [...values]
+		.sort((a, b) => b.length - a.length)
+		.map(escapeRegExp)
+		.join('|');
+	return [sweep, pattern].filter((source): source is string => !!source);
 }
 
-// `message`, `description` and `stack` are not enumerable on a live `Error`.
-const ERROR_KEYS = ['message', 'description', 'stack'];
+function replaceMatches(input: string, source: string): string {
+	try {
+		return safeRegex.replace(source, input, 'g', REDACTED);
+	} catch (error) {
+		// The timeout error has a fixed text.
+		if (error instanceof OperationalError) throw error;
+		// No `cause`: the message of a regex error holds the source, so every marked value.
+		throw new UnexpectedError('Failed to apply workflow redaction rules');
+	}
+}
+
+// Not enumerable on a live `Error`.
+const ERROR_KEYS = ['message', 'description', 'stack', 'cause'];
 
 /**
  * Replaces the value of each marked field, and each match in every other string, with
@@ -99,23 +135,24 @@ const ERROR_KEYS = ['message', 'description', 'stack'];
 export function redactJson(
 	value: unknown,
 	fieldNames: ReadonlySet<string>,
-	matcher: string | undefined,
+	matchers: string[],
 	seen = new WeakSet<object>(),
 ): unknown {
-	if (typeof value === 'string') {
-		return matcher ? safeRegex.replace(matcher, value, 'g', REDACTED) : value;
-	}
+	if (typeof value === 'string') return matchers.reduce(replaceMatches, value);
 	if (!isWalkable(value) || seen.has(value)) return value;
 	seen.add(value);
-	for (const key of new Set([...Object.keys(value), ...ERROR_KEYS])) {
-		if (!Object.hasOwn(value, key)) continue;
+	const keys = Object.keys(value);
+	if (value instanceof Error) {
+		keys.push(...ERROR_KEYS.filter((key) => Object.hasOwn(value, key) && !keys.includes(key)));
+	}
+	for (const key of keys) {
 		const current = value[key];
 		const marked =
 			isMarked(value, key, fieldNames) &&
 			current !== null &&
 			current !== undefined &&
 			current !== '';
-		const next = marked ? REDACTED : redactJson(current, fieldNames, matcher, seen);
+		const next = marked ? REDACTED : redactJson(current, fieldNames, matchers, seen);
 		// `defineProperty`, so that an own `__proto__` key is written as data.
 		if (next !== current) Object.defineProperty(value, key, { value: next });
 	}
@@ -125,5 +162,5 @@ export function redactJson(
 const NO_FIELD_NAMES: ReadonlySet<string> = new Set();
 
 /** {@link redactJson} without field rules, for errors and other free text. */
-export const redactStrings = (value: unknown, matcher: string | undefined) =>
-	redactJson(value, NO_FIELD_NAMES, matcher);
+export const redactStrings = (value: unknown, matchers: string[]) =>
+	redactJson(value, NO_FIELD_NAMES, matchers);

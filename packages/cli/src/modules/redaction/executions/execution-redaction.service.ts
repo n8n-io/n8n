@@ -10,6 +10,8 @@ import { isEntityNotFoundError, type Project, WorkflowRepository, type User } fr
 import { Service } from '@n8n/di';
 import {
 	channelsToPolicy,
+	jsonParse,
+	jsonStringify,
 	mergeRedactionChannels,
 	policyToChannels,
 	runDataUsedCredentialIds,
@@ -299,7 +301,12 @@ export class ExecutionRedactionService implements ExecutionRedaction {
 				const needsClone =
 					needsCredentialStrip || pipeline.some((s) => s.requiresRedaction(execution, context));
 				if (!needsClone) continue;
-				target = structuredClone(execution);
+				// The rules strategy keeps errors and dates, and `structuredClone` breaks them:
+				// an n8n error loses its `toJSON` and a luxon date becomes its internals.
+				// So clone as the push serializes, which is where this copy goes.
+				target = pipeline.includes(this.workflowRulesRedactionStrategy)
+					? jsonParse<RedactableExecution>(jsonStringify(execution, { replaceCircularRefs: true }))
+					: structuredClone(execution);
 				executions[i] = target;
 			}
 
@@ -341,7 +348,8 @@ export class ExecutionRedactionService implements ExecutionRedaction {
 	 *   or a credential the viewer cannot use, or a deleted credential.
 	 *   It is never included on the reveal path (`redactExecutionData === false`).
 	 * - `WorkflowRulesRedactionStrategy` is included when items are not cleared, the
-	 *   workflow has redaction rules for this mode, and this is not the reveal path.
+	 *   data-redaction license is active, the workflow has redaction rules for this
+	 *   mode, and this is not the reveal path.
 	 *
 	 * Note: `NodeDefinedFieldRedactionStrategy` (node-declared `sensitiveOutputFields`)
 	 * is intentionally not wired in here. The previous always-on behaviour broke
@@ -370,7 +378,7 @@ export class ExecutionRedactionService implements ExecutionRedaction {
 
 		if (shouldClearItems) {
 			pipeline.push(this.fullItemRedactionStrategy);
-		} else if (context.redactExecutionData !== false && this.rulesFor(execution).length > 0) {
+		} else if (context.redactExecutionData !== false && this.hasRedactionRules(execution)) {
 			pipeline.push(this.workflowRulesRedactionStrategy);
 		}
 
@@ -607,20 +615,23 @@ export class ExecutionRedactionService implements ExecutionRedaction {
 	}
 
 	/**
-	 * The workflow redaction rules that apply to this execution, from the workflow
-	 * snapshot of the run. Empty without the license, and for a manual execution
-	 * unless the workflow sets `redactionRulesManual`.
+	 * True when workflow redaction rules apply to this execution, from the workflow
+	 * snapshot of the run. False without the license, and for a manual execution unless
+	 * the workflow sets `redactionRulesManual`. Checks that rules are present, not that
+	 * they are valid: a malformed value puts the rules strategy in the pipeline, and it
+	 * throws. So a broken snapshot never shows the data.
 	 */
-	private rulesFor(execution: RedactableExecution): WorkflowSettings.RedactionRule[] {
+	private hasRedactionRules(execution: RedactableExecution): boolean {
 		const settings = execution.workflowData.settings;
-		if (!settings?.redactionRules || !this.licenseState.isDataRedactionLicensed()) return [];
-		if (MANUAL_MODES.has(execution.mode) && settings.redactionRulesManual !== true) return [];
-		return settings.redactionRules;
+		const rules: unknown = settings?.redactionRules;
+		if (rules === undefined || (Array.isArray(rules) && rules.length === 0)) return false;
+		if (!this.licenseState.isDataRedactionLicensed()) return false;
+		return !MANUAL_MODES.has(execution.mode) || settings?.redactionRulesManual === true;
 	}
 
 	/** True when the user needs `execution:reveal` to see this execution without redaction. */
 	private revealNeedsScope(execution: RedactableExecution): boolean {
-		return !this.policyAllowsReveal(execution) || this.rulesFor(execution).length > 0;
+		return !this.policyAllowsReveal(execution) || this.hasRedactionRules(execution);
 	}
 
 	private policyAllowsMode(

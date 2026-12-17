@@ -246,6 +246,26 @@ requestBody:
                 type: boolean
                 example: true
                 description: Controls whether a workflow that calls this workflow as a sub-workflow has its executions redacted on the same channels as this workflow. The calling execution keeps a copy of the output of this workflow. Defaults to true. Turn it off only when the output of this workflow is not sensitive. Redaction that this workflow received from its own sub-workflows always passes to the caller.
+              redactionRules:
+                type: array
+                items:
+                  type: object
+                  properties:
+                    kind:
+                      type: string
+                      enum:
+                        - fieldName
+                        - pattern
+                    value:
+                      type: string
+                      minLength: 1
+                      maxLength: 200
+                  required:
+                    - kind
+                    - value
+                maxItems: 50
+              redactionRulesManual:
+                type: boolean
               availableInMCP:
                 type: boolean
                 example: false
