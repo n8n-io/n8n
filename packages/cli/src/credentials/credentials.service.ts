@@ -1134,15 +1134,19 @@ export class CredentialsService {
 			return this.redact(data, credential);
 		} catch (error) {
 			if (error instanceof CredentialDataError) {
-				this.errorReporter.error(error, {
-					level: 'error',
-					extra: { credentialId: credential.id },
-					tags: { credentialType: credential.type },
-				});
+				this.reportUnreadableData(error, credential);
 				return {};
 			}
 			throw error;
 		}
+	}
+
+	private reportUnreadableData(error: CredentialDataError, credential: CredentialsEntity): void {
+		this.errorReporter.error(error, {
+			level: 'error',
+			extra: { credentialId: credential.id },
+			tags: { credentialType: credential.type },
+		});
 	}
 
 	/**
@@ -1173,11 +1177,18 @@ export class CredentialsService {
 			}
 			throw error;
 		}
+		return this.hasNoDecryptedData(credential.type, data);
+	}
+
+	private hasNoDecryptedData(
+		credentialType: string,
+		data: ICredentialDataDecryptedObject,
+	): boolean {
 		if (!isRecord(data)) return true;
 
 		let properties: INodeProperties[];
 		try {
-			properties = this.credentialsHelper.getCredentialsProperties(credential.type);
+			properties = this.credentialsHelper.getCredentialsProperties(credentialType);
 		} catch (error) {
 			// An uninstalled package can leave its credentials behind. Their properties, and so
 			// their defaults, are not available; judge the stored data alone, rather than failing
@@ -1190,7 +1201,8 @@ export class CredentialsService {
 		// fills them in, the same way `CredentialsHelper.applyDefaultsAndOverwrites` does.
 		let filled: ICredentialDataDecryptedObject;
 		try {
-			filled = this.credentialsOverwrites.applyOverwrite(credential.type, data);
+			// A copy, so the defaults filled in below never change the caller's data.
+			filled = { ...this.credentialsOverwrites.applyOverwrite(credentialType, data) };
 		} catch (error) {
 			// Bound to a managed app the overwrites no longer hold: a run fails too, until the
 			// credential is reconnected.
