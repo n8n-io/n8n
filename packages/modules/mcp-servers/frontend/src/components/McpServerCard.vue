@@ -44,6 +44,17 @@ const connectionsLabel = computed(() => {
 		: i18n.baseText('mcpServers.card.connected', { interpolate: { count: String(count) } });
 });
 
+const hasTools = computed(() => (props.server.toolCount ?? 0) > 0);
+const fileCount = computed(() => props.server.fileCount ?? 0);
+/** The server serves nothing yet: no tool and no file. Unknown counts show nothing. */
+const isEmpty = computed(() => props.server.toolCount === 0 && fileCount.value === 0);
+const filesLabel = computed(() =>
+	i18n.baseText('mcpServers.card.files', {
+		interpolate: { count: String(fileCount.value) },
+		adjustToNumber: fileCount.value,
+	}),
+);
+
 /** A server that was never published has no badge. */
 const publishBadge = computed(() => {
 	const { status, hasPendingChanges } = props.server.publishState;
@@ -96,18 +107,24 @@ function onAction(action: CardAction) {
 			<template #footer>
 				<div :class="$style.footer">
 					<div :class="$style.footerRow">
-						<div
-							v-if="server.toolCount !== null && server.toolCount > 0"
-							:class="$style.pill"
-							@click.stop.prevent
-						>
-							<McpServerItemsPill
-								:server="{ ...server, toolCount: server.toolCount }"
-								data-test-id="mcp-server-card-items-pill"
-							/>
+						<div v-if="hasTools || fileCount > 0" :class="$style.contents">
+							<div v-if="hasTools" :class="$style.pill" @click.stop.prevent>
+								<McpServerItemsPill
+									:server="{ ...server, toolCount: server.toolCount ?? 0 }"
+									data-test-id="mcp-server-card-items-pill"
+								/>
+							</div>
+							<N8nText
+								v-if="fileCount > 0"
+								size="xsmall"
+								color="text-light"
+								data-test-id="mcp-server-card-files"
+							>
+								{{ filesLabel }}
+							</N8nText>
 						</div>
 						<N8nText
-							v-else-if="server.toolCount === 0"
+							v-else-if="isEmpty"
 							size="xsmall"
 							color="text-light"
 							data-test-id="mcp-server-card-empty"
@@ -167,6 +184,13 @@ function onAction(action: CardAction) {
 .actions,
 .pill {
 	cursor: default;
+}
+
+.contents {
+	display: flex;
+	align-items: center;
+	gap: var(--spacing--xs);
+	min-width: 0;
 }
 
 .description {
