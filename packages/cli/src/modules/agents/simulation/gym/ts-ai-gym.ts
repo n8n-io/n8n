@@ -97,7 +97,11 @@ export class TsAiGym implements AgentSimulationGym {
 
 	async importTenant(id: string, exported: unknown): Promise<AgentSimulationGymTenant> {
 		const { gym } = await this.load();
-		return new InProcessGymTenantAdapter(await gym.importTenant(exported, { id }), () => false);
+		return new InProcessGymTenantAdapter(
+			await gym.importTenant(exported, { id }),
+			() => false,
+			this.logger,
+		);
 	}
 
 	/** Runs after the test chats closed their tenants. */
