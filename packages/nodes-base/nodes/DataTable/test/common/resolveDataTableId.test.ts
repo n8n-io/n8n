@@ -100,7 +100,8 @@ describe('resolveDataTableId', () => {
 			expect(result).toBe('resolved-table-id');
 			expect(mockAggregateProxy.getManyAndCount).toHaveBeenCalledWith({
 				filter: { name: 'my table' },
-				take: 1,
+				take: 100,
+				skip: 0,
 			});
 		});
 
@@ -128,7 +129,8 @@ describe('resolveDataTableId', () => {
 
 			expect(mockAggregateProxy.getManyAndCount).toHaveBeenCalledWith({
 				filter: { name: 'customers' },
-				take: 1,
+				take: 100,
+				skip: 0,
 			});
 		});
 
@@ -158,6 +160,107 @@ describe('resolveDataTableId', () => {
 			);
 		});
 
+		it('should ignore a substring match that is not the exact name', async () => {
+			const ctx = mock<IExecuteFunctions>();
+			ctx.getNode.mockReturnValue(mockNode);
+
+			const mockAggregateProxy = {
+				getManyAndCount: vi.fn().mockResolvedValue({
+					data: [
+						{ id: 'wrong-id', name: 'Customers Archive' },
+						{ id: 'right-id', name: 'Customers' },
+					],
+					count: 2,
+				}),
+			};
+
+			ctx.helpers = {
+				getDataTableAggregateProxy: vi.fn().mockResolvedValue(mockAggregateProxy),
+			} as any;
+
+			const result = await resolveDataTableId(ctx, { mode: 'name', value: 'Customers' });
+
+			expect(result).toBe('right-id');
+		});
+
+		it('should paginate while searching for the exact name', async () => {
+			const ctx = mock<IExecuteFunctions>();
+			ctx.getNode.mockReturnValue(mockNode);
+
+			const firstPage = Array.from({ length: 100 }, (_, index) => ({
+				id: `other-${index}`,
+				name: `Other ${index}`,
+			}));
+			const mockAggregateProxy = {
+				getManyAndCount: vi
+					.fn()
+					.mockResolvedValueOnce({ data: firstPage, count: 101 })
+					.mockResolvedValueOnce({
+						data: [{ id: 'right-id', name: 'Customers' }],
+						count: 101,
+					}),
+			};
+
+			ctx.helpers = {
+				getDataTableAggregateProxy: vi.fn().mockResolvedValue(mockAggregateProxy),
+			} as any;
+
+			const result = await resolveDataTableId(ctx, { mode: 'name', value: 'Customers' });
+
+			expect(result).toBe('right-id');
+			expect(mockAggregateProxy.getManyAndCount).toHaveBeenNthCalledWith(2, {
+				filter: { name: 'customers' },
+				take: 100,
+				skip: 100,
+			});
+		});
+
+		it('should prefer an exact case-sensitive name', async () => {
+			const ctx = mock<IExecuteFunctions>();
+			ctx.getNode.mockReturnValue(mockNode);
+
+			const mockAggregateProxy = {
+				getManyAndCount: vi.fn().mockResolvedValue({
+					data: [
+						{ id: 'upper-id', name: 'DEMO' },
+						{ id: 'lower-id', name: 'demo' },
+					],
+					count: 2,
+				}),
+			};
+
+			ctx.helpers = {
+				getDataTableAggregateProxy: vi.fn().mockResolvedValue(mockAggregateProxy),
+			} as any;
+
+			await expect(resolveDataTableId(ctx, { mode: 'name', value: 'demo' })).resolves.toBe(
+				'lower-id',
+			);
+		});
+
+		it('should reject ambiguous case-insensitive matches', async () => {
+			const ctx = mock<IExecuteFunctions>();
+			ctx.getNode.mockReturnValue(mockNode);
+
+			const mockAggregateProxy = {
+				getManyAndCount: vi.fn().mockResolvedValue({
+					data: [
+						{ id: 'upper-id', name: 'DEMO' },
+						{ id: 'lower-id', name: 'demo' },
+					],
+					count: 2,
+				}),
+			};
+
+			ctx.helpers = {
+				getDataTableAggregateProxy: vi.fn().mockResolvedValue(mockAggregateProxy),
+			} as any;
+
+			await expect(resolveDataTableId(ctx, { mode: 'name', value: 'Demo' })).rejects.toThrow(
+				'Data table name "Demo" is ambiguous: "DEMO", "demo"',
+			);
+		});
+
 		it('should handle special characters in table names', async () => {
 			const ctx = mock<IExecuteFunctions>();
 			ctx.getNode.mockReturnValue(mockNode);
@@ -183,7 +286,8 @@ describe('resolveDataTableId', () => {
 			expect(result).toBe('table-id');
 			expect(mockAggregateProxy.getManyAndCount).toHaveBeenCalledWith({
 				filter: { name: 'users & customers' },
-				take: 1,
+				take: 100,
+				skip: 0,
 			});
 		});
 	});
