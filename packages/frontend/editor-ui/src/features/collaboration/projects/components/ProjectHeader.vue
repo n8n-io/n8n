@@ -159,7 +159,7 @@ const projectName = computed(() => {
 });
 
 const projectVariablePermissions = computed(
-	() => getResourcePermissions(projectsStore.currentProject?.scopes).projectVariable,
+	() => getResourcePermissions(homeProject.value?.scopes).projectVariable,
 );
 const globalVariablesPermissions = computed(
 	() => getResourcePermissions(usersStore.currentUser?.globalScopes).variable,

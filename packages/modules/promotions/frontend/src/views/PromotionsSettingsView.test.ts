@@ -552,7 +552,7 @@ describe('PromotionsSettingsView', () => {
 			useSettingsStore().moduleSettings = { promotions: { projectEnvironmentsAvailable: true } };
 		});
 
-		it('turns project environments on for a user who manages environments', async () => {
+		it('toggles project environments from the setting title and description', async () => {
 			useRBACStore().setGlobalScopes([
 				...PROMOTIONS_SETTINGS_SCOPES,
 				'promotions:manageEnvironments',
@@ -566,12 +566,15 @@ describe('PromotionsSettingsView', () => {
 			const toggle = await screen.findByRole('switch', { name: 'Project environments' });
 			await waitFor(() => expect(toggle).toBeEnabled());
 			expect(toggle).not.toBeChecked();
-			await userEvent.click(toggle);
+			await userEvent.click(screen.getByText('Project environments'));
 
 			expect(updatePromotionSettings).toHaveBeenCalledWith(expect.anything(), {
 				projectEnvironments: true,
 			});
 			await waitFor(() => expect(toggle).toBeChecked());
+
+			await userEvent.click(screen.getByText('Let projects connect their own environments.'));
+			await waitFor(() => expect(toggle).not.toBeChecked());
 		});
 
 		it('shows the Project environments row only while project environments are on, and opens the page from it', async () => {

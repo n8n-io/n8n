@@ -10,6 +10,7 @@ import {
 	type AgentConfigValidationIssue,
 	type AgentSkillAvailability,
 	type AgentSkillVersionInfo,
+	type AgentModelGuardrailConfig,
 	type AgentToolGuardrailConfig,
 	type SkillCreateMethod,
 	type SkillTelemetryContext,
@@ -31,7 +32,7 @@ import {
 } from '../constants';
 import { isSkillNameTakenError, normalizeAgentSkillForSave } from '../utils/agentSkill';
 import { hitlConfigurationUpdates, hitlToolKey } from '../utils/hitlConfiguration';
-import { withToolGuardrails } from '../utils/guardrails';
+import { withGuardrails, withToolGuardrails } from '../utils/guardrails';
 import { useAgentApprovalDestinationsEnabled } from './useAgentApprovalDestinationsEnabled';
 import type { ToolOpenTarget, ToolPickerMode } from '../components/AgentCapabilitiesSection.types';
 import type {
@@ -215,6 +216,8 @@ export function useAgentCapabilitiesActions(deps: UseAgentCapabilitiesActionsDep
 		return {
 			getGuardrails: () =>
 				isCurrent() ? (localConfig.value?.config?.guardrails?.tools ?? []) : [],
+			getModelGuardrails: () =>
+				isCurrent() ? (localConfig.value?.config?.guardrails?.main ?? []) : [],
 			getTools: () => (isCurrent() ? (localConfig.value?.tools ?? []) : []),
 			// The `approval` response routes through one of these configurations.
 			getApprovalConfigurations: () =>
@@ -227,6 +230,14 @@ export function useAgentCapabilitiesActions(deps: UseAgentCapabilitiesActionsDep
 				if (!isCurrent()) return;
 				if (canEditAgent && !canEditAgent.value) return;
 				scheduleConfigUpdate(withToolGuardrails(localConfig.value, tools));
+			},
+			onUpdateAllGuardrails: (guardrails: {
+				tools: AgentToolGuardrailConfig[];
+				main: AgentModelGuardrailConfig[];
+			}) => {
+				if (!isCurrent()) return;
+				if (canEditAgent && !canEditAgent.value) return;
+				scheduleConfigUpdate(withGuardrails(localConfig.value, guardrails));
 			},
 			validationIssues: () =>
 				validationIssues?.value.filter((issue) => issue.capability.kind === 'guardrail') ?? [],

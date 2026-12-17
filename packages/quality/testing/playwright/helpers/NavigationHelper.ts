@@ -10,7 +10,7 @@ import { SecretsProviderSettingsPage } from '../pages/SecretsProviderSettingsPag
  * URLs are documented to help users understand where they're navigating:
  * - Home workflows: /home/workflows
  * - Project workflows: /projects/{projectId}/workflows
- * - Variables: /variables (global only, no project scope)
+ * - Variables: /variables or /projects/{projectId}/variables
  * - Settings: /settings (global only)
  * - Credentials: /home/credentials or /projects/{projectId}/credentials
  * - Executions: /home/executions or /projects/{projectId}/executions
@@ -61,12 +61,13 @@ export class NavigationHelper {
 	}
 
 	/**
-	 * Navigate to variables page (global only)
-	 * URL: /variables
-	 * Note: Variables are global and don't have project-specific scoping
+	 * Navigate to variables page
+	 * - All variables: /variables
+	 * - Project variables: /projects/{projectId}/variables
 	 */
-	async toVariables(): Promise<void> {
-		await this.page.goto('/variables');
+	async toVariables(projectId?: string): Promise<void> {
+		const url = projectId ? `/projects/${projectId}/variables` : '/variables';
+		await this.page.goto(url);
 	}
 
 	/**

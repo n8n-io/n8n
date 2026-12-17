@@ -1,3 +1,4 @@
+import { onTestFinished } from 'vitest';
 import { defineComponent, h, nextTick } from 'vue';
 import { createComponentRenderer } from '@/__tests__/render';
 import { mockedStore, waitAllPromises } from '@/__tests__/utils';
@@ -10,6 +11,7 @@ import type { IUser } from '@n8n/rest-api-client/api/users';
 import { useFoldersStore } from '@/features/core/folders/folders.store';
 import { useCredentialsStore } from '@/features/credentials/credentials.store';
 import { useProjectsStore } from '@/features/collaboration/projects/projects.store';
+import { useInsightsStore } from '@n8n/frontend-module-insights';
 import { useSettingsStore } from '@n8n/stores/settings.store';
 import { usePostHog } from '@/app/stores/posthog.store';
 import { useSourceControlStore } from '@/features/integrations/sourceControl.ee/sourceControl.store';
@@ -79,6 +81,16 @@ const router = createRouter({
 	routes: [
 		{
 			path: '/:projectId?',
+			component: { template: '<div></div>' },
+		},
+		{
+			path: '/home/workflows',
+			name: VIEWS.WORKFLOWS,
+			component: { template: '<div></div>' },
+		},
+		{
+			path: '/shared/workflows',
+			name: VIEWS.SHARED_WORKFLOWS,
 			component: { template: '<div></div>' },
 		},
 		{
@@ -261,58 +273,50 @@ describe('WorkflowsView', () => {
 		});
 	});
 
-	describe('fetch workflow options', () => {
-		it('should not fetch folders for overview page', async () => {
-			workflowsListStore.fetchWorkflowsPage.mockResolvedValue([]);
+	it.each([
+		{ page: 'Overview', routeName: VIEWS.WORKFLOWS, shared: false },
+		{ page: 'Shared with you', routeName: VIEWS.SHARED_WORKFLOWS, shared: true },
+	])(
+		'loads workflows without folders and shows the correct header on $page',
+		async ({ routeName, shared }) => {
+			const { useProjectPages: useActualProjectPages } = await vi.importActual<
+				typeof import('@/features/collaboration/projects/composables/useProjectPages')
+			>('@/features/collaboration/projects/composables/useProjectPages');
+
+			await router.push({ name: routeName });
 			settingsStore.isFoldersFeatureEnabled = true;
-			vi.spyOn(projectPages, 'isOverviewSubPage', 'get').mockReturnValue(true);
-			vi.spyOn(projectPages, 'isSharedSubPage', 'get').mockReturnValue(false);
+			const insightsStore = mockedStore(useInsightsStore);
+			insightsStore.isSummaryEnabled = true;
+			// The summary hides itself when it has no data and does not load.
+			insightsStore.weeklySummary.isLoading = true;
+			onTestFinished(async () => await router.replace('/'));
 
-			renderComponent({ pinia });
-			await waitAllPromises();
+			await vi.mocked(useProjectPages).withImplementation(useActualProjectPages, async () => {
+				const { queryByTestId } = renderComponent({ pinia });
+				await waitAllPromises();
 
-			expect(workflowsListStore.fetchWorkflowsPage).toHaveBeenCalledWith(
-				expect.any(String),
-				expect.any(Number),
-				expect.any(Number),
-				expect.any(String),
-				expect.any(Object),
-				false,
-				expect.any(Boolean),
-			);
-			expect(foldersStore.fetchTotalWorkflowsAndFoldersCount).toHaveBeenCalledWith(
-				expect.anything(),
-				undefined,
-				false,
-			);
-		});
-
-		it('should send proper API parameters for "Shared with you" page', async () => {
-			workflowsListStore.fetchWorkflowsPage.mockResolvedValue([]);
-			settingsStore.isFoldersFeatureEnabled = true;
-			vi.spyOn(projectPages, 'isOverviewSubPage', 'get').mockReturnValue(false);
-			vi.spyOn(projectPages, 'isSharedSubPage', 'get').mockReturnValue(true);
-
-			renderComponent({ pinia });
-			await waitAllPromises();
-
-			expect(workflowsListStore.fetchWorkflowsPage).toHaveBeenCalledWith(
-				expect.any(String),
-				expect.any(Number),
-				expect.any(Number),
-				expect.any(String),
-				expect.any(Object),
-				false, // No folders
-				true, // onlySharedWithMe = true
-			);
-			// The count must cover only shared workflows, or the archived hint shows by mistake
-			expect(foldersStore.fetchTotalWorkflowsAndFoldersCount).toHaveBeenCalledWith(
-				expect.anything(),
-				undefined,
-				true,
-			);
-		});
-	});
+				if (shared) {
+					expect(queryByTestId('insights-summary-tabs')).not.toBeInTheDocument();
+				} else {
+					expect(queryByTestId('insights-summary-tabs')).toBeVisible();
+				}
+				expect(workflowsListStore.fetchWorkflowsPage).toHaveBeenCalledWith(
+					undefined,
+					expect.any(Number),
+					expect.any(Number),
+					expect.any(String),
+					expect.any(Object),
+					false,
+					shared,
+				);
+				expect(foldersStore.fetchTotalWorkflowsAndFoldersCount).toHaveBeenCalledWith(
+					undefined,
+					undefined,
+					shared,
+				);
+			});
+		},
+	);
 
 	describe('filters', () => {
 		it('should set tag filter based on query parameters and not filter by parent folder', async () => {

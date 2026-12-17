@@ -2,7 +2,7 @@ import type { Logger } from '@n8n/backend-common';
 import { mockInstance, mockLogger } from '@n8n/backend-test-utils';
 import type { GlobalConfig } from '@n8n/config';
 import type { Settings, SettingsRepository } from '@n8n/db';
-import type { TEntitlement } from '@n8n_io/license-sdk';
+import type { InvalidCertReason, TEntitlement } from '@n8n_io/license-sdk';
 import { LicenseManager } from '@n8n_io/license-sdk';
 import type { InstanceSettings } from 'n8n-core';
 import type { MockedClass } from 'vitest';
@@ -251,6 +251,36 @@ describe('License', () => {
 
 		expect(uninitialized.isEphemeral()).toBe(false);
 		expect(uninitialized.getDeviceFingerprint()).toBeUndefined();
+	});
+
+	describe('isCertOnlyExpired', () => {
+		it.each([
+			{ reasons: ['expired'] as InvalidCertReason[], expected: true },
+			{ reasons: ['expired', 'fingerprint'] as InvalidCertReason[], expected: false },
+			{ reasons: ['fingerprint'] as InvalidCertReason[], expected: false },
+			{ reasons: ['missing'] as InvalidCertReason[], expected: false },
+			{ reasons: [] as InvalidCertReason[], expected: false },
+		])('returns $expected when invalid reasons are $reasons', ({ reasons, expected }) => {
+			vi.mocked(LicenseManager.prototype.getInvalidReasons).mockReturnValueOnce(reasons);
+
+			expect(license.isCertOnlyExpired()).toBe(expected);
+		});
+
+		it('returns invalid reasons from the license manager', () => {
+			vi.mocked(LicenseManager.prototype.getInvalidReasons).mockReturnValueOnce([
+				'expired',
+				'fingerprint',
+			]);
+
+			expect(license.getInvalidReasons()).toEqual(['expired', 'fingerprint']);
+		});
+
+		it('returns false and empty invalid reasons before init', () => {
+			const uninitialized = new License(mockLogger(), instanceSettings, mock(), mock(), mock());
+
+			expect(uninitialized.getInvalidReasons()).toEqual([]);
+			expect(uninitialized.isCertOnlyExpired()).toBe(false);
+		});
 	});
 
 	test('getMainPlan() returns the latest main entitlement', async () => {

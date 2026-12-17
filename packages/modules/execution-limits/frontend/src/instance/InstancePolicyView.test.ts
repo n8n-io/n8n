@@ -68,6 +68,7 @@ describe('InstancePolicyView', () => {
 
 		expect(getByRole('heading', { name: 'Instance policy' })).toBeInTheDocument();
 		expect(getByTestId('instance-policy-badge')).toHaveTextContent('Applies to all');
+		expect(getByTestId('instance-policy-preview-badge')).toHaveTextContent('Preview');
 		expect(
 			getByText('One limit on total executions across the whole instance.'),
 		).toBeInTheDocument();

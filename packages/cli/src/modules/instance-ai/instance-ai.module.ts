@@ -128,11 +128,9 @@ export class InstanceAiModule implements ModuleInterface {
 		}
 	}
 
-	/** Serve agent test runs with the LLM mock, unless another simulation backend is selected. */
+	/** Serve the agent test chats whose simulator is the LLM mock. */
 	private async registerSimulationBackend(): Promise<void> {
 		if (!Container.get(ModuleRegistry).eligibleModules.includes('agents')) return;
-		const { AgentsConfig } = await import('@n8n/config');
-		if (Container.get(AgentsConfig).simulationBackend !== 'llm-mock') return;
 		const { SimulationBackendRegistry } = await import(
 			'@/modules/agents/simulation/simulation-backend-registry.js'
 		);
