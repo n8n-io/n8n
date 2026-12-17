@@ -1,3 +1,4 @@
+import { InstanceWriteAccessService } from '@n8n/backend-services';
 import type { User } from '@n8n/db';
 import { BadRequestError, ForbiddenError, LockedError, NotFoundError } from '@n8n/errors';
 import { mock } from 'vitest-mock-extended';
@@ -19,7 +20,7 @@ const agent = mock<ProjectAgent>({
 });
 const target = [user.id, 'project-1', 'agent-1'] as const;
 
-function setup() {
+function setup(writeAccess?: InstanceWriteAccessService) {
 	const users = mock<Dependencies[0]>();
 	const agents = mock<Dependencies[1]>();
 	const settings = mock<Dependencies[2]>();
@@ -38,7 +39,7 @@ function setup() {
 		settings,
 		publish,
 		writeLock,
-		instanceWriteAccess,
+		writeAccess ?? instanceWriteAccess,
 	);
 	return { service, users, agents, settings, publish, writeLock, instanceWriteAccess };
 }
@@ -116,4 +117,24 @@ describe('AgentArchiveService', () => {
 			expect(publish.archiveAgent).not.toHaveBeenCalled();
 		},
 	);
+
+	describe('on a protected instance', () => {
+		afterEach(() => {
+			delete process.env.N8N_ENV_FEAT_AGENT_SKILL_PROMOTIONS;
+		});
+
+		it('archives only inside the Promotions unlock', async () => {
+			process.env.N8N_ENV_FEAT_AGENT_SKILL_PROMOTIONS = 'true';
+			const writeAccess = new InstanceWriteAccessService();
+			writeAccess.setReadOnly(true);
+			const { service, publish } = setup(writeAccess);
+
+			await expect(service.archive(...target)).rejects.toThrow('read-only instance');
+			await expect(
+				writeAccess.runWithPromotionUnlock(async () => await service.archive(...target)),
+			).resolves.toEqual({ name: agent.name });
+
+			expect(publish.archiveAgent).toHaveBeenCalledTimes(1);
+		});
+	});
 });

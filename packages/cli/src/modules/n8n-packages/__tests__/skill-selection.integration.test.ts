@@ -1106,6 +1106,40 @@ it('rejects package imports on a protected instance', async () => {
 	expect(await findSkillIds()).toEqual([id]);
 });
 
+it('imports Skills on a protected instance only inside the Promotions unlock', async () => {
+	process.env.N8N_ENV_FEAT_AGENT_SKILL_PROMOTIONS = 'true';
+	const writeAccess = Container.get(InstanceWriteAccessService);
+	writeAccess.setReadOnly(true);
+	const skill = packaged();
+
+	await writeAccess.runWithPromotionUnlock(async () => await importSkills(await archive([skill])));
+
+	expect(await findSkillIds()).toEqual([skill.id]);
+	const imported = await findLatestSkillVersion(skill.id);
+	// The unlock closes when the Apply ends, so the next import is protected again.
+	skill.skill.instructions = 'Changed after the Apply.';
+	await expect(importSkills(await archive([skill]))).rejects.toMatchObject({
+		meta: {
+			issues: [expect.objectContaining({ message: expect.stringContaining('protected instance') })],
+		},
+	});
+	expect(await findLatestSkillVersion(skill.id)).toEqual(imported);
+});
+
+it('keeps a protected instance locked inside the unlock without the preview flag', async () => {
+	const writeAccess = Container.get(InstanceWriteAccessService);
+	writeAccess.setReadOnly(true);
+
+	await expect(
+		writeAccess.runWithPromotionUnlock(async () => await importSkills(await archive([packaged()]))),
+	).rejects.toMatchObject({
+		meta: {
+			issues: [expect.objectContaining({ message: expect.stringContaining('protected instance') })],
+		},
+	});
+	expect(await findSkillIds()).toEqual([]);
+});
+
 it.each(['create', 'update', 'delete'] as const)(
 	'rechecks instance write settings before applying a Skill %s',
 	async (action) => {
