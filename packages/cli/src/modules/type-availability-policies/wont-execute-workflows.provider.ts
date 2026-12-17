@@ -28,6 +28,8 @@ import {
 
 const UNREADABLE_CREDENTIALS_WARNING_INTERVAL_MS = Time.hours.toMilliseconds;
 
+type UnreadableCredential = { credentialId: string; error: CredentialDataError };
+
 const deniedNames = (verdicts: ComposedTypeVerdict[]) =>
 	verdicts.filter((verdict) => verdict.action === 'deny').map((verdict) => verdict.name);
 
@@ -59,7 +61,7 @@ export class WontExecuteWorkflowsProvider implements ExecutionBlockedWorkflowsPr
 			const credentials = await this.restrictedWorkflowRepository.findRunningCredentials({});
 			const yieldToOtherWork = createEventLoopYielder();
 			const empty: string[] = [];
-			const unreadable: Array<{ credentialId: string; error: CredentialDataError }> = [];
+			const unreadable: UnreadableCredential[] = [];
 			for (const credential of credentials) {
 				await yieldToOtherWork();
 				const hasNoData = await this.credentialsService.hasNoData(credential, (error) =>
@@ -118,9 +120,7 @@ export class WontExecuteWorkflowsProvider implements ExecutionBlockedWorkflowsPr
 	 * Writes at most one warning per hour, so a wrong encryption key does not flood the log.
 	 * The cause of a parse error is left out, because it can quote the decrypted data.
 	 */
-	private warnAboutUnreadableCredentials(
-		unreadable: Array<{ credentialId: string; error: CredentialDataError }>,
-	): void {
+	private warnAboutUnreadableCredentials(unreadable: UnreadableCredential[]): void {
 		if (unreadable.length === 0) return;
 
 		const now = Date.now();
@@ -133,14 +133,20 @@ export class WontExecuteWorkflowsProvider implements ExecutionBlockedWorkflowsPr
 		this.lastUnreadableWarningAt = now;
 
 		const [{ credentialId, error }] = unreadable;
-		this.logger.warn('Cannot read the data of some credentials that running workflows use', {
-			count: unreadable.length,
-			firstCredentialId: credentialId,
-			reason: error.message,
-			...(error.message === CREDENTIAL_ERRORS.DECRYPTION_FAILED && error.cause instanceof Error
-				? { cause: error.cause.message }
-				: {}),
-		});
+		const cause =
+			error.message === CREDENTIAL_ERRORS.DECRYPTION_FAILED && error.cause instanceof Error
+				? error.cause.message
+				: undefined;
+		// The default text log format prints the message alone, so the facts go into it as well.
+		this.logger.warn(
+			`Cannot read the data of credentials that running workflows use (count: ${unreadable.length}, first: ${credentialId}): ${error.message}${cause ? ` (${cause})` : ''}`,
+			{
+				count: unreadable.length,
+				firstCredentialId: credentialId,
+				reason: error.message,
+				...(cause ? { cause } : {}),
+			},
+		);
 	}
 
 	/**

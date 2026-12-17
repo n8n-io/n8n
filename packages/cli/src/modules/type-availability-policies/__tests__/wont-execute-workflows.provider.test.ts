@@ -1,5 +1,6 @@
 import type { WorkflowExecutionBlockCause } from '@n8n/api-types';
 import type { LicenseState, Logger } from '@n8n/backend-common';
+import { Time } from '@n8n/constants';
 import type { CredentialsEntity } from '@n8n/db';
 import { UnexpectedError } from '@n8n/errors';
 import { CREDENTIAL_ERRORS, CredentialDataError, type Credentials } from 'n8n-core';
@@ -272,7 +273,6 @@ describe('WontExecuteWorkflowsProvider', () => {
 
 	describe('unreadable credential warning', () => {
 		const START = new Date('2026-01-01T00:00:00Z');
-		const MINUTE_MS = 60_000;
 		const decryptionError = (id: string) =>
 			new CredentialDataError(
 				mock<Credentials>({ id }),
@@ -280,7 +280,7 @@ describe('WontExecuteWorkflowsProvider', () => {
 				new UnexpectedError('Encryption key not found: key-1'),
 			);
 
-		// The outer `beforeEach` resets every mock, so each case builds its own provider.
+		// Each case builds its own provider, because a provider keeps the time of its last warning.
 		const newProvider = () => {
 			logger.scoped.mockReturnValue(policyLogger);
 			return new WontExecuteWorkflowsProvider(
@@ -331,7 +331,7 @@ describe('WontExecuteWorkflowsProvider', () => {
 
 			expect(policyLogger.warn).toHaveBeenCalledTimes(1);
 			expect(policyLogger.warn).toHaveBeenCalledWith(
-				'Cannot read the data of some credentials that running workflows use',
+				`Cannot read the data of credentials that running workflows use (count: 2, first: u1): ${CREDENTIAL_ERRORS.DECRYPTION_FAILED} (Encryption key not found: key-1)`,
 				{
 					count: 2,
 					firstCredentialId: 'u1',
@@ -349,7 +349,7 @@ describe('WontExecuteWorkflowsProvider', () => {
 			const workflowsProvider = newProvider();
 			await request(workflowsProvider);
 
-			vi.setSystemTime(new Date(START.getTime() + 59 * MINUTE_MS));
+			vi.setSystemTime(new Date(START.getTime() + 59 * Time.minutes.toMilliseconds));
 			await request(workflowsProvider);
 
 			expect(policyLogger.warn).toHaveBeenCalledTimes(1);
@@ -360,7 +360,7 @@ describe('WontExecuteWorkflowsProvider', () => {
 			const workflowsProvider = newProvider();
 			await request(workflowsProvider);
 
-			vi.setSystemTime(new Date(START.getTime() + 60 * MINUTE_MS));
+			vi.setSystemTime(new Date(START.getTime() + 60 * Time.minutes.toMilliseconds));
 			await request(workflowsProvider);
 
 			expect(policyLogger.warn).toHaveBeenCalledTimes(2);
@@ -385,11 +385,14 @@ describe('WontExecuteWorkflowsProvider', () => {
 
 			await request(newProvider());
 
-			expect(policyLogger.warn).toHaveBeenCalledWith(expect.any(String), {
-				count: 1,
-				firstCredentialId: 'u1',
-				reason: CREDENTIAL_ERRORS.INVALID_JSON,
-			});
+			expect(policyLogger.warn).toHaveBeenCalledWith(
+				`Cannot read the data of credentials that running workflows use (count: 1, first: u1): ${CREDENTIAL_ERRORS.INVALID_JSON}`,
+				{
+					count: 1,
+					firstCredentialId: 'u1',
+					reason: CREDENTIAL_ERRORS.INVALID_JSON,
+				},
+			);
 		});
 	});
 
