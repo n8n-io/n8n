@@ -1,0 +1,14 @@
+packages/quality/testing/playwright/pages/InstanceAiPage.ts
+  h_a348dde7c02e89 227
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "5c5b7e1d25f0daa041f301ae346c96663201109c",
+  "prompts": {},
+  "humans": {
+    "h_a348dde7c02e89": {
+      "author": "r00gm <raul00gm@gmail.com>"
+    }
+  }
+}
