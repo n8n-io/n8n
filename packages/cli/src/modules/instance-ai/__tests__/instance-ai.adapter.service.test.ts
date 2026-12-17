@@ -2628,6 +2628,30 @@ describe('createNodeAdapter', () => {
 			]);
 		});
 
+		// Discovery never offers an action, so a block on it must not show as a restricted node.
+		it('omits blocked Gateway credits actions from restricted nodes', async () => {
+			const action = {
+				...gatedNodes[1],
+				name: '@n8n/mcp-registry.n8nConnectSearchTheWeb',
+				displayName: 'Search the web',
+				gatewayAction: 'active' as const,
+			};
+			const { nodeService } = createNodeAdapterServiceForTests([...gatedNodes, action]);
+			vi.spyOn(
+				Container.get(RestrictedNodeTypesProviderProxy),
+				'getNodeTypeRestrictions',
+			).mockResolvedValue(
+				new Map([
+					['n8n-nodes-base.set', 'Blocked by a project policy'],
+					[action.name, 'Blocked by an instance policy'],
+				]),
+			);
+
+			expect((await nodeService.listRestrictedNodes?.())?.map((n) => n.name)).toEqual([
+				'n8n-nodes-base.set',
+			]);
+		});
+
 		it('keeps node search working when the policy read fails, and reads again next time', async () => {
 			const { service, mockUser } = createNodeAdapterServiceForTests(gatedNodes);
 			const nodeService = service.createContext(mockUser, { projectId: 'restricted' }).nodeService;

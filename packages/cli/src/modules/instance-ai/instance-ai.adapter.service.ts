@@ -4729,9 +4729,10 @@ export class InstanceAiAdapterService {
 				const disabled = new Set(getModuleDisabledNodeTypes(Container.get(ModuleRegistry)));
 				const seen = new Set<string>();
 				const restricted = [];
-				for (const { name, displayName } of await getAllNodes()) {
+				for (const { name, displayName, gatewayAction } of await getAllNodes()) {
 					const reason = blocked.get(name);
-					if (!reason || disabled.has(name) || seen.has(name)) continue;
+					// Discovery never offers an action, so a blocked action is not reported.
+					if (!reason || gatewayAction || disabled.has(name) || seen.has(name)) continue;
 					seen.add(name);
 					restricted.push({ name, displayName, reason });
 				}
