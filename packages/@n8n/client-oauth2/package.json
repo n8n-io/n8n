@@ -1,6 +1,6 @@
 {
   "name": "@n8n/client-oauth2",
-  "version": "1.32.13",
+  "version": "1.32.14",
   "scripts": {
     "clean": "rimraf dist .turbo",
     "dev": "pnpm watch",

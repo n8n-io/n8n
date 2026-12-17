@@ -1,6 +1,6 @@
 {
   "name": "@n8n/frontend-module-insights",
-  "version": "0.12.13",
+  "version": "0.12.14",
   "type": "module",
   "main": "src/index.ts",
   "exports": {

@@ -1,3 +1,14 @@
+## [2.50.15](https://github.com/n8n-io/n8n/compare/n8n@2.50.14...n8n@2.50.15) (2026-12-17)
+
+
+### Bug Fixes
+
+* Bump @opentelemetry/resources to 2.12.1 ([#47818](https://github.com/n8n-io/n8n/issues/47818)) ([a9c1ae2](https://github.com/n8n-io/n8n/commit/a9c1ae244389921375f2321c1e1d2549b2b7ebe6))
+* **core, editor:** Let users who can share credentials reveal executions that used a deleted credential ([#47815](https://github.com/n8n-io/n8n/issues/47815)) ([5babb8d](https://github.com/n8n-io/n8n/commit/5babb8db11a2ffb0fa319444214757292a1a5f43))
+* **core:** Cancel in-process sub-workflows at the worker drain deadline while queued jobs still run ([#47833](https://github.com/n8n-io/n8n/issues/47833)) ([a456a79](https://github.com/n8n-io/n8n/commit/a456a79fdba51a70a0775fc938799f0ec21e3489))
+* **core:** Keep trigger files readable to a sub-workflow not awaited ([#47880](https://github.com/n8n-io/n8n/issues/47880)) ([a1e51f4](https://github.com/n8n-io/n8n/commit/a1e51f4b80994279b2f49e00feb252fae286eb27))
+
+
 ## [2.50.14](https://github.com/n8n-io/n8n/compare/n8n@2.50.13...n8n@2.50.14) (2026-12-16)
 
 
