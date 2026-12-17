@@ -130,6 +130,21 @@ export class McpServersService {
 		return await this.withProject(await this.find(projectId, serverId));
 	}
 
+	/** The Assistant and n8n MCP need the same draft review and connection URLs. */
+	async getWithChangeset(projectId: string, serverId: string) {
+		const [server, changeset] = await Promise.all([
+			this.get(projectId, serverId),
+			this.publishing.changeset(projectId, serverId),
+		]);
+		if (server.draftVersionId !== changeset.draftVersionId) throw new McpServerDraftChangedError();
+		return {
+			...server,
+			serverUrl: this.resources.serverUrl({ slug: server.publishedSlug ?? server.slug }),
+			previewUrl: this.resources.previewUrl(server),
+			changeset,
+		};
+	}
+
 	/** Publishes the draft that the dialog showed. See `McpServerPublishService.publish`. */
 	async publish(
 		projectId: string,

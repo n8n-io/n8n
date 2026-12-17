@@ -1,5 +1,6 @@
 import type {
 	McpServerAgentToolCandidate,
+	McpServerChangeset,
 	McpServerListItem,
 	McpServerResponse,
 	McpServerToolCandidate,
@@ -160,12 +161,40 @@ describe('McpCustomServerToolsService', () => {
 	it('converts every tool input schema to JSON Schema Draft 2020-12 without throwing', () => {
 		for (const [name, { definition }] of registered) {
 			const shape = definition.config.inputSchema;
-			expect(shape, name).toBeDefined();
-			const jsonSchema = shapeToStandardSchema(shape!)['~standard'].jsonSchema.input({
+			if (!shape) throw new Error(`Missing input schema for ${name}`);
+			const jsonSchema = shapeToStandardSchema(shape)['~standard'].jsonSchema.input({
 				target: 'draft-2020-12',
 			});
 			expect(jsonSchema, name).toMatchObject({ type: 'object' });
 		}
+	});
+
+	it('distinguishes draft edits from immediate deletion', () => {
+		const draftNote = 'The change goes to the draft. Publish the server to make it live.';
+		for (const name of [
+			'create_custom_mcp_server',
+			'update_custom_mcp_server',
+			'add_custom_mcp_server_workflow_tools',
+			'add_custom_mcp_server_agent_tool',
+			'add_custom_mcp_server_node_tool',
+			'update_custom_mcp_server_tool',
+			'remove_custom_mcp_server_tool',
+		]) {
+			expect(registered.get(name)?.definition.config.description, name).toContain(draftNote);
+		}
+		const deletion = registered.get('delete_custom_mcp_server')?.definition.config.description;
+		expect(deletion).toContain('immediately');
+		expect(deletion).not.toContain(draftNote);
+	});
+
+	it.each([
+		['publish_custom_mcp_server', false],
+		['unpublish_custom_mcp_server', true],
+	] as const)('requires approval and marks %s as a write', (name, destructiveHint) => {
+		const config = registered.get(name)?.definition.config;
+		expect(config?.annotations).toMatchObject({ readOnlyHint: false, destructiveHint });
+		expect(config?.description).toContain('explicit approval');
+		expect(config?.description).toContain('changeset');
 	});
 
 	describe('list_custom_mcp_servers', () => {
@@ -189,6 +218,7 @@ describe('McpCustomServerToolsService', () => {
 						name: 'Sales tools',
 						slug: 'sales-tools',
 						description: 'Pipeline helpers for sales.',
+						publishState: serverResponse.publishState,
 						serverUrl: 'https://n8n.example.com/mcp-servers/sales-tools',
 						shareUrl: 'https://n8n.example.com/mcp-share/sales-tools',
 						editorUrl: `https://n8n.example.com/projects/${TEAM_PROJECT_ID}/mcp-servers/${SERVER_ID}`,
@@ -231,8 +261,42 @@ describe('McpCustomServerToolsService', () => {
 	});
 
 	describe('get_custom_mcp_server', () => {
-		it('reads the server and its tools using the personal project by default', async () => {
-			servers.get.mockResolvedValue({ ...serverResponse, projectId: PERSONAL_PROJECT_ID });
+		const lifecycle = {
+			publishState: { ...serverResponse.publishState, hasPendingChanges: true },
+			serverUrl: 'https://n8n.example.com/mcp-servers/sales-tools',
+			previewUrl: 'https://n8n.example.com/mcp-servers/revops/preview',
+			changeset: {
+				draftVersionId: serverResponse.draftVersionId,
+				publishedVersionNumber: 1,
+				name: { published: serverResponse.name, draft: serverResponse.name },
+				slug: { published: 'sales-tools', draft: 'revops' },
+				description: { published: serverResponse.description, draft: serverResponse.description },
+				capabilities: [
+					{
+						key: TOOL_ID,
+						kind: 'workflow',
+						name: 'get_pipeline',
+						previousName: null,
+						change: 'added',
+					},
+				],
+				blockers: [
+					{
+						toolKey: TOOL_ID,
+						toolName: 'get_pipeline',
+						kind: 'workflow',
+						targetId: 'wf-1',
+						targetName: 'Pipeline summary',
+						reason: 'not_published',
+						brokenReason: 'not_published',
+					},
+				],
+			} satisfies McpServerChangeset,
+		};
+		const details = { ...serverResponse, slug: 'revops', ...lifecycle };
+
+		it('returns the pending changes, blockers and both URLs in the personal project', async () => {
+			servers.getWithChangeset.mockResolvedValue({ ...details, projectId: PERSONAL_PROJECT_ID });
 			serverTools.listTools.mockResolvedValue([workflowTool]);
 
 			const result = await callTool('get_custom_mcp_server', { serverId: SERVER_ID });
@@ -241,17 +305,17 @@ describe('McpCustomServerToolsService', () => {
 			expect(projectScopeService.hasScopes).toHaveBeenCalledWith(user, PERSONAL_PROJECT_ID, [
 				'mcpServer:read',
 			]);
-			expect(servers.get).toHaveBeenCalledWith(PERSONAL_PROJECT_ID, SERVER_ID);
+			expect(servers.getWithChangeset).toHaveBeenCalledWith(PERSONAL_PROJECT_ID, SERVER_ID);
 			expect(serverTools.listTools).toHaveBeenCalledWith(PERSONAL_PROJECT_ID, SERVER_ID);
 			expect(result.structuredContent).toMatchObject({
 				ok: true,
-				server: { id: SERVER_ID, slug: 'sales-tools' },
+				server: { id: SERVER_ID, slug: 'revops', ...lifecycle },
 				tools: [{ id: TOOL_ID, toolName: 'get_pipeline', kind: 'workflow', targetId: 'wf-1' }],
 			});
 		});
 
 		it('reads one tool detail when toolId is provided', async () => {
-			servers.get.mockResolvedValue(serverResponse);
+			servers.getWithChangeset.mockResolvedValue(details);
 			serverTools.getToolDetail.mockResolvedValue(workflowToolDetail);
 
 			const result = await callTool('get_custom_mcp_server', {
@@ -269,6 +333,7 @@ describe('McpCustomServerToolsService', () => {
 			);
 			expect(result.structuredContent).toMatchObject({
 				ok: true,
+				server: lifecycle,
 				tool: {
 					id: TOOL_ID,
 					sourceName: 'Pipeline summary',
@@ -360,6 +425,72 @@ describe('McpCustomServerToolsService', () => {
 				expect.objectContaining({ name: 'RevOps', slug: 'revops', expectedSlug: 'sales-tools' }),
 				actor,
 			);
+		});
+	});
+
+	describe('publish_custom_mcp_server', () => {
+		it('publishes only the reviewed draft with the version label and the MCP actor', async () => {
+			servers.publish.mockResolvedValue(serverResponse);
+
+			const result = await callTool('publish_custom_mcp_server', {
+				projectId: TEAM_PROJECT_ID,
+				serverId: SERVER_ID,
+				draftVersionId: serverResponse.draftVersionId,
+				versionName: ' Sales v1 ',
+				description: ' Expose pipeline summary. ',
+			});
+
+			expect(servers.publish).toHaveBeenCalledWith(
+				TEAM_PROJECT_ID,
+				SERVER_ID,
+				{
+					draftVersionId: serverResponse.draftVersionId,
+					versionName: 'Sales v1',
+					description: 'Expose pipeline summary.',
+				},
+				actor,
+			);
+			expect(result.structuredContent).toMatchObject({
+				ok: true,
+				server: { publishState: { status: 'published', publishedVersionNumber: 1 } },
+			});
+		});
+
+		it.each([
+			{ versionName: 'Sales v1' },
+			{ versionName: 'Sales v1', draftVersionId: 'invalid' },
+			{ draftVersionId: serverResponse.draftVersionId },
+			{ draftVersionId: serverResponse.draftVersionId, versionName: ' ' },
+		])('refuses an invalid draft ID or version name: %j', async (input) => {
+			const result = await callTool('publish_custom_mcp_server', { serverId: SERVER_ID, ...input });
+
+			expect(result.isError).toBe(true);
+			expect(servers.publish).not.toHaveBeenCalled();
+		});
+	});
+
+	describe('unpublish_custom_mcp_server', () => {
+		it('takes the server offline and returns the updated publish state', async () => {
+			servers.unpublish.mockResolvedValue({
+				...serverResponse,
+				publishedSlug: null,
+				publishState: {
+					...serverResponse.publishState,
+					status: 'unpublished',
+					publishedVersionNumber: null,
+				},
+			});
+
+			const result = await callTool('unpublish_custom_mcp_server', {
+				projectId: TEAM_PROJECT_ID,
+				serverId: SERVER_ID,
+			});
+
+			expect(servers.unpublish).toHaveBeenCalledWith(TEAM_PROJECT_ID, SERVER_ID, actor);
+			expect(result.structuredContent).toMatchObject({
+				ok: true,
+				server: { publishState: { status: 'unpublished', publishedVersionNumber: null } },
+			});
 		});
 	});
 
@@ -743,14 +874,14 @@ describe('McpCustomServerToolsService', () => {
 		const server = { projectId: TEAM_PROJECT_ID, serverId: SERVER_ID };
 
 		// Each handler passes its own scope, apart from the REST decorators.
-		const cases: Array<[string, string, Record<string, unknown>, () => unknown]> = [
+		const cases: [string, string, Record<string, unknown>, () => unknown][] = [
 			[
 				'list_custom_mcp_servers',
 				'mcpServer:list',
 				{ projectId: TEAM_PROJECT_ID },
 				() => servers.list,
 			],
-			['get_custom_mcp_server', 'mcpServer:read', server, () => servers.get],
+			['get_custom_mcp_server', 'mcpServer:read', server, () => servers.getWithChangeset],
 			[
 				'create_custom_mcp_server',
 				'mcpServer:create',
@@ -763,6 +894,13 @@ describe('McpCustomServerToolsService', () => {
 				{ ...server, name: 'Renamed' },
 				() => servers.update,
 			],
+			[
+				'publish_custom_mcp_server',
+				'mcpServer:publish',
+				{ ...server, draftVersionId: serverResponse.draftVersionId, versionName: 'Sales v1' },
+				() => servers.publish,
+			],
+			['unpublish_custom_mcp_server', 'mcpServer:publish', server, () => servers.unpublish],
 			['delete_custom_mcp_server', 'mcpServer:delete', server, () => servers.delete],
 			[
 				'list_custom_mcp_server_tool_candidates',
