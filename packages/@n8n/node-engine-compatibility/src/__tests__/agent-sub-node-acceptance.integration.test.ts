@@ -1,0 +1,611 @@
+import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
+import { StreamableHTTPServerTransport } from '@modelcontextprotocol/sdk/server/streamableHttp.js';
+import { PostgreSqlContainer, type StartedPostgreSqlContainer } from '@testcontainers/postgresql';
+import { RedisContainer, type StartedRedisContainer } from '@testcontainers/redis';
+import { LazyPackageDirectoryLoader } from 'n8n-core';
+import { DateTime } from 'n8n-nodes-base/dist/nodes/DateTime/DateTime.node';
+import { ManualTrigger } from 'n8n-nodes-base/nodes/ManualTrigger/ManualTrigger.node';
+import type {
+	IConnections,
+	IDataObject,
+	INodeType,
+	IVersionedNodeType,
+	IWorkflowBase,
+	IWorkflowExecuteAdditionalData,
+	NodeConnectionType,
+} from 'n8n-workflow';
+import { NodeConnectionTypes, NodeHelpers } from 'n8n-workflow';
+import { createServer, type IncomingMessage, type Server } from 'node:http';
+import type { AddressInfo } from 'node:net';
+import { dirname } from 'node:path';
+import { GenericContainer, type StartedTestContainer, Wait } from 'testcontainers';
+import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
+import { z } from 'zod';
+
+import {
+	converter,
+	mainTo,
+	makeRunWorkflow,
+	runOnEngineV1,
+	toNodeTypes,
+	TRIGGER,
+} from './acceptance-fixtures';
+import { testAdditionalDataFactory, v1Workflow } from './fixtures';
+import { EngineTestRuntime } from '../testing';
+import type { AdditionalDataContext } from '../types';
+import { toV1RunExecutionData } from '../v1-execution-read';
+
+// Without this, the test writes `.n8n/config` into the real user folder.
+const restoreUserFolder = vi.hoisted(() => {
+	const { mkdtempSync, rmSync } = process.getBuiltinModule('fs');
+	const { tmpdir } = process.getBuiltinModule('os');
+	const { join } = process.getBuiltinModule('path');
+	const originalUserFolder = process.env.N8N_USER_FOLDER;
+	const testUserFolder = mkdtempSync(join(tmpdir(), 'n8n-engine-agent-sub-node-test-'));
+	process.env.N8N_USER_FOLDER = testUserFolder;
+	return () => {
+		if (originalUserFolder === undefined) delete process.env.N8N_USER_FOLDER;
+		else process.env.N8N_USER_FOLDER = originalUserFolder;
+		rmSync(testUserFolder, { recursive: true, force: true });
+	};
+});
+
+const LANGCHAIN = '@n8n/n8n-nodes-langchain';
+const AGENT_TYPE = `${LANGCHAIN}.agent`;
+const OPENAI_CHAT_MODEL_TYPE = `${LANGCHAIN}.lmChatOpenAi`;
+const POSTGRES_MEMORY_TYPE = `${LANGCHAIN}.memoryPostgresChat`;
+const REDIS_MEMORY_TYPE = `${LANGCHAIN}.memoryRedisChat`;
+const MONGODB_MEMORY_TYPE = `${LANGCHAIN}.memoryMongoDbChat`;
+const STRUCTURED_OUTPUT_PARSER_TYPE = `${LANGCHAIN}.outputParserStructured`;
+const CODE_TOOL_TYPE = `${LANGCHAIN}.toolCode`;
+const THINK_TOOL_TYPE = `${LANGCHAIN}.toolThink`;
+const MCP_CLIENT_TOOL_TYPE = `${LANGCHAIN}.mcpClientTool`;
+const DATE_TIME_TOOL_TYPE = 'n8n-nodes-base.dateTimeTool';
+
+/**
+ * Makes an AI tool type from a node type that is `usableAsTool`, as the CLI does at
+ * run time (`NodeTypes.getByNameAndVersion`). The tool keeps the `execute` method of
+ * the node.
+ */
+function asAiTool(nodeType: INodeType): INodeType {
+	const description = Object.create(nodeType.description, {
+		name: { value: `${nodeType.description.name}Tool` },
+		inputs: { value: [] },
+		outputs: { value: [NodeConnectionTypes.AiTool] },
+		properties: {
+			value: [
+				...nodeType.description.properties,
+				{ displayName: 'Description', name: 'toolDescription', type: 'string', default: '' },
+			],
+		},
+	}) as INodeType['description'];
+	return Object.create(nodeType, { description: { value: description } }) as INodeType;
+}
+
+const registry = new Map<string, INodeType | IVersionedNodeType>([
+	['n8n-nodes-base.manualTrigger', new ManualTrigger()],
+	[DATE_TIME_TOOL_TYPE, asAiTool(NodeHelpers.getVersionedNodeType(new DateTime(), 2))],
+]);
+const nodeTypes = toNodeTypes(registry);
+
+// ---------------------------------------------------------------------------
+// The mock OpenAI chat completions API. It picks its reply from the last user
+// message, so each test sends its own prompt.
+// ---------------------------------------------------------------------------
+
+type ChatMessage = { role: string; content?: unknown };
+type ChatRequest = { messages: ChatMessage[]; tools?: Array<{ function: { name: string } }> };
+
+const NAME_PROMPT = 'My name is Flo.';
+const NAME_ANSWER = 'Nice to meet you, Flo.';
+const RECALL_PROMPT = 'What is my name?';
+const RECALL_ANSWER = 'Your name is Flo.';
+const NO_RECALL_ANSWER = 'I do not know your name.';
+
+const PARSER_PROMPT = 'Give the result of 2+2 as JSON.';
+
+const CODE_PROMPT = 'What is 21 doubled?';
+const CODE_ANSWER = '21 doubled is 42.';
+
+const DATE_PROMPT = 'In which year is 2024-03-05?';
+const DATE_ANSWER = 'The year is 2024.';
+
+const THINK_PROMPT = 'Think before you answer.';
+const THINK_ANSWER = 'I thought about it.';
+
+const MCP_PROMPT = 'What is 2 plus 3?';
+const MCP_ANSWER = '2 plus 3 is 5.';
+
+const NO_TOOL_RESULT_ANSWER = 'The tool did not return the expected result.';
+
+const answer = (content: string) => ({ role: 'assistant', content });
+
+const callTool = (name: string, args: IDataObject) => ({
+	role: 'assistant',
+	content: null,
+	tool_calls: [
+		{ id: 'call_1', type: 'function', function: { name, arguments: JSON.stringify(args) } },
+	],
+});
+
+/**
+ * Asks for one call of the tool `name`. Gives `finalAnswer` only when the tool result
+ * contains `expected`. Engine v1 sends the tool output as it is. Engine v2 sends the
+ * tool items as a JSON array.
+ */
+const toolScript =
+	(name: string, args: IDataObject, expected: string, finalAnswer: string) =>
+	({ messages, tools = [] }: ChatRequest) => {
+		const toolResult = messages.find((message) => message.role === 'tool');
+		if (toolResult === undefined) {
+			// The MCP Client tool adds a prefix to the names of the server tools.
+			const offered = tools.find((tool) =>
+				tool.function.name.toLowerCase().endsWith(name.toLowerCase()),
+			);
+			return callTool(offered?.function.name ?? name, args);
+		}
+		const found = typeof toolResult.content === 'string' && toolResult.content.includes(expected);
+		return answer(found ? finalAnswer : NO_TOOL_RESULT_ANSWER);
+	};
+
+const SCRIPTS: Record<string, (request: ChatRequest) => object> = {
+	[NAME_PROMPT]: () => answer(NAME_ANSWER),
+	// Gives the name only when the memory loaded the first round of the conversation.
+	[RECALL_PROMPT]: ({ messages }) =>
+		answer(
+			messages.some((message) => message.role === 'user' && message.content === NAME_PROMPT)
+				? RECALL_ANSWER
+				: NO_RECALL_ANSWER,
+		),
+	// The AI Agent adds this tool when an output parser is connected. Its schema wraps
+	// the parser schema in `output`.
+	[PARSER_PROMPT]: () => callTool('format_final_json_response', { output: { answer: 4 } }),
+	[CODE_PROMPT]: toolScript('Double', { input: '21' }, '42', CODE_ANSWER),
+	[DATE_PROMPT]: toolScript('Format_Date', { date: '2024-03-05' }, '2024', DATE_ANSWER),
+	[THINK_PROMPT]: toolScript('think', { input: 'a thought' }, 'a thought', THINK_ANSWER),
+	[MCP_PROMPT]: toolScript('add', { a: 2, b: 3 }, '5', MCP_ANSWER),
+};
+
+function chatCompletion(request: ChatRequest) {
+	const prompt = request.messages.findLast((message) => message.role === 'user')?.content;
+	const script = typeof prompt === 'string' ? SCRIPTS[prompt] : undefined;
+	if (script === undefined)
+		throw new Error(`The mock OpenAI server has no script for ${String(prompt)}`);
+	const message = script(request);
+	return {
+		id: 'chatcmpl-test',
+		object: 'chat.completion',
+		created: 0,
+		model: 'gpt-4.1-mini',
+		choices: [
+			{
+				index: 0,
+				message,
+				finish_reason: 'tool_calls' in message ? 'tool_calls' : 'stop',
+				logprobs: null,
+			},
+		],
+		usage: { prompt_tokens: 1, completion_tokens: 1, total_tokens: 2 },
+	};
+}
+
+async function readBody(request: IncomingMessage): Promise<string> {
+	const chunks: Buffer[] = [];
+	for await (const chunk of request) chunks.push(chunk as Buffer);
+	return Buffer.concat(chunks).toString('utf8');
+}
+
+// ---------------------------------------------------------------------------
+// Credentials and the Code Tool runner
+// ---------------------------------------------------------------------------
+
+/** Set in `beforeAll`, when the mock server and the containers start. */
+const credentialsByType: Record<string, IDataObject> = {};
+
+/**
+ * Runs the code of the Code Tool in this process. In n8n a task runner runs it, out of
+ * the process of either engine, so the runner is not part of what this test compares.
+ */
+async function startRunnerTask(
+	_additionalData: unknown,
+	_jobType: string,
+	settings: { code: string; additionalProperties: { query: unknown } },
+) {
+	// eslint-disable-next-line @typescript-eslint/no-implied-eval -- test code from this file only
+	const run = new Function('query', settings.code) as (query: unknown) => unknown;
+	return await Promise.resolve({ ok: true, result: run(settings.additionalProperties.query) });
+}
+
+async function additionalDataFactory(
+	context: AdditionalDataContext,
+): Promise<IWorkflowExecuteAdditionalData> {
+	return {
+		...(await testAdditionalDataFactory(context)),
+		startRunnerTask,
+		credentialsHelper: {
+			getDecrypted: async (_additionalData: unknown, _nodeCredentials: unknown, type: string) =>
+				await Promise.resolve(credentialsByType[type]),
+			isCredentialUsableByNode: () => true,
+		} as unknown as IWorkflowExecuteAdditionalData['credentialsHelper'],
+	} as IWorkflowExecuteAdditionalData;
+}
+
+// ---------------------------------------------------------------------------
+// Workflows
+// ---------------------------------------------------------------------------
+
+type SubNode = Parameters<typeof v1Workflow>[0][number] & { connectionType: NodeConnectionType };
+
+/** An AI Agent with the OpenAI Chat Model and `subNodes`. */
+function agentV1Workflow(
+	text: string,
+	subNodes: SubNode[],
+	agentParameters: IDataObject = {},
+): IWorkflowBase {
+	const connections: IConnections = {
+		[TRIGGER.name]: mainTo('AI Agent'),
+		'Chat Model': {
+			ai_languageModel: [[{ node: 'AI Agent', type: 'ai_languageModel', index: 0 }]],
+		},
+	};
+	for (const { name, connectionType } of subNodes) {
+		connections[name] = {
+			[connectionType]: [[{ node: 'AI Agent', type: connectionType, index: 0 }]],
+		};
+	}
+	return v1Workflow(
+		[
+			TRIGGER,
+			{
+				id: 'agent',
+				name: 'AI Agent',
+				type: AGENT_TYPE,
+				typeVersion: 3.1,
+				parameters: { promptType: 'define', text, options: {}, ...agentParameters },
+			},
+			{
+				id: 'model',
+				name: 'Chat Model',
+				type: OPENAI_CHAT_MODEL_TYPE,
+				typeVersion: 1.2,
+				parameters: { model: { __rl: true, mode: 'list', value: 'gpt-4.1-mini' }, options: {} },
+				credentials: { openAiApi: { id: 'openai', name: 'OpenAI' } },
+			},
+			...subNodes.map(({ connectionType: _, ...node }) => node),
+		],
+		connections,
+	);
+}
+
+type MemoryCase = {
+	label: string;
+	type: string;
+	typeVersion: number;
+	credentialType: string;
+	parameters?: IDataObject;
+};
+
+const MEMORY_CASES: MemoryCase[] = [
+	{
+		label: 'Postgres Chat Memory',
+		type: POSTGRES_MEMORY_TYPE,
+		typeVersion: 1.3,
+		credentialType: 'postgres',
+	},
+	{
+		label: 'Redis Chat Memory',
+		type: REDIS_MEMORY_TYPE,
+		typeVersion: 1.5,
+		credentialType: 'redis',
+	},
+	{
+		label: 'MongoDB Chat Memory',
+		type: MONGODB_MEMORY_TYPE,
+		typeVersion: 1.1,
+		credentialType: 'mongoDb',
+		parameters: { collectionName: 'n8n_chat_histories' },
+	},
+];
+
+const memoryV1Workflow = (memory: MemoryCase, text: string, sessionKey: string) =>
+	agentV1Workflow(text, [
+		{
+			id: 'memory',
+			name: 'Memory',
+			type: memory.type,
+			typeVersion: memory.typeVersion,
+			parameters: { sessionIdType: 'customKey', sessionKey, ...memory.parameters },
+			credentials: { [memory.credentialType]: { id: 'store', name: 'Store' } },
+			connectionType: 'ai_memory',
+		},
+	]);
+
+const outputParserV1Workflow = () =>
+	agentV1Workflow(
+		PARSER_PROMPT,
+		[
+			{
+				id: 'parser',
+				name: 'Structured Output Parser',
+				type: STRUCTURED_OUTPUT_PARSER_TYPE,
+				typeVersion: 1.3,
+				parameters: { schemaType: 'fromJson', jsonSchemaExample: '{ "answer": 4 }' },
+				connectionType: 'ai_outputParser',
+			},
+		],
+		{ hasOutputParser: true },
+	);
+
+const codeToolV1Workflow = () =>
+	agentV1Workflow(CODE_PROMPT, [
+		{
+			id: 'code-tool',
+			name: 'Double',
+			type: CODE_TOOL_TYPE,
+			typeVersion: 1.3,
+			parameters: {
+				description: 'Doubles the number in the input',
+				language: 'javaScript',
+				jsCode: 'return String(Number(query) * 2);',
+			},
+			connectionType: 'ai_tool',
+		},
+	]);
+
+const dateTimeToolV1Workflow = () =>
+	agentV1Workflow(DATE_PROMPT, [
+		{
+			id: 'date-tool',
+			name: 'Format Date',
+			type: DATE_TIME_TOOL_TYPE,
+			typeVersion: 2,
+			parameters: {
+				toolDescription: 'Formats a date',
+				operation: 'formatDate',
+				date: "={{ $fromAI('date', 'The date to format', 'string') }}",
+				format: 'custom',
+				customFormat: 'yyyy',
+				outputFieldName: 'formattedDate',
+				options: {},
+			},
+			connectionType: 'ai_tool',
+		},
+	]);
+
+const thinkToolV1Workflow = () =>
+	agentV1Workflow(THINK_PROMPT, [
+		{
+			id: 'think-tool',
+			name: 'Think',
+			type: THINK_TOOL_TYPE,
+			typeVersion: 1.1,
+			parameters: {},
+			connectionType: 'ai_tool',
+		},
+	]);
+
+const mcpClientToolV1Workflow = (endpointUrl: string) =>
+	agentV1Workflow(MCP_PROMPT, [
+		{
+			id: 'mcp-tool',
+			name: 'MCP Client',
+			type: MCP_CLIENT_TOOL_TYPE,
+			typeVersion: 1.4,
+			parameters: { endpointUrl, serverTransport: 'httpStreamable', include: 'all', options: {} },
+			connectionType: 'ai_tool',
+		},
+	]);
+
+/**
+ * Starts an MCP server with one tool, `add`. Each request gets its own server and
+ * transport, because a stateless transport handles one request only.
+ */
+async function startMcpServer(): Promise<Server> {
+	const mcpServer = createServer((request, response) => {
+		const server = new McpServer({ name: 'test-mcp-server', version: '1.0.0' });
+		server.registerTool(
+			'add',
+			{
+				description: 'Adds two numbers',
+				inputSchema: { a: z.number(), b: z.number() },
+			},
+			async ({ a, b }) =>
+				await Promise.resolve({ content: [{ type: 'text', text: String(a + b) }] }),
+		);
+		const transport = new StreamableHTTPServerTransport({ sessionIdGenerator: undefined });
+		void server
+			.connect(transport)
+			.then(async () => await transport.handleRequest(request, response))
+			.catch(() => {
+				if (!response.headersSent) response.writeHead(500).end();
+			});
+	});
+	await new Promise<void>((resolve) => mcpServer.listen(0, '127.0.0.1', resolve));
+	return mcpServer;
+}
+
+/** The node types that the test loads from the langchain package. */
+const LANGCHAIN_NODE_TYPES = [
+	AGENT_TYPE,
+	OPENAI_CHAT_MODEL_TYPE,
+	POSTGRES_MEMORY_TYPE,
+	REDIS_MEMORY_TYPE,
+	MONGODB_MEMORY_TYPE,
+	STRUCTURED_OUTPUT_PARSER_TYPE,
+	CODE_TOOL_TYPE,
+	THINK_TOOL_TYPE,
+	MCP_CLIENT_TOOL_TYPE,
+];
+
+describe('AI Agent sub-nodes (integration)', () => {
+	let postgres: StartedPostgreSqlContainer;
+	let redis: StartedRedisContainer;
+	let mongo: StartedTestContainer;
+	let server: Server;
+	let mcpServer: Server;
+	let mcpEndpointUrl: string;
+	const engine = new EngineTestRuntime({ nodeTypes, additionalDataFactory });
+
+	beforeAll(async () => {
+		const loader = new LazyPackageDirectoryLoader(
+			dirname(require.resolve(`${LANGCHAIN}/package.json`)),
+			[],
+			LANGCHAIN_NODE_TYPES,
+		);
+		await loader.loadAll();
+		for (const type of LANGCHAIN_NODE_TYPES) {
+			registry.set(type, loader.getNode(type.slice(LANGCHAIN.length + 1)).type);
+		}
+
+		server = createServer((request, response) => {
+			if (request.url !== '/v1/chat/completions') {
+				response.statusCode = 404;
+				response.end();
+				return;
+			}
+			void readBody(request).then((body) => {
+				try {
+					const completion = chatCompletion(JSON.parse(body) as ChatRequest);
+					response.setHeader('content-type', 'application/json');
+					response.end(JSON.stringify(completion));
+				} catch (error) {
+					response.statusCode = 500;
+					response.end(JSON.stringify({ error: { message: (error as Error).message } }));
+				}
+			});
+		});
+		await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
+		const mockServerUrl = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
+		credentialsByType.openAiApi = { apiKey: 'test-key', url: `${mockServerUrl}/v1` };
+
+		mcpServer = await startMcpServer();
+		mcpEndpointUrl = `http://127.0.0.1:${(mcpServer.address() as AddressInfo).port}/mcp`;
+
+		[postgres, redis, mongo] = await Promise.all([
+			new PostgreSqlContainer('postgres:18-alpine').start(),
+			new RedisContainer('redis:7-alpine').start(),
+			new GenericContainer('mongo:8')
+				.withExposedPorts(27017)
+				.withWaitStrategy(Wait.forListeningPorts())
+				.start(),
+		]);
+		// The Postgres memory stores its chat history in the engine's own database.
+		credentialsByType.postgres = {
+			host: postgres.getHost(),
+			port: postgres.getPort(),
+			database: postgres.getDatabase(),
+			user: postgres.getUsername(),
+			password: postgres.getPassword(),
+			maxConnections: 2,
+			ssl: 'disable',
+			sshTunnel: false,
+		};
+		credentialsByType.redis = {
+			host: redis.getHost(),
+			port: redis.getPort(),
+			database: 0,
+			ssl: false,
+		};
+		credentialsByType.mongoDb = {
+			configurationType: 'connectionString',
+			connectionString: `mongodb://${mongo.getHost()}:${mongo.getMappedPort(27017)}`,
+			database: 'n8n',
+		};
+		await engine.start(postgres.getConnectionUri());
+	}, 180_000);
+
+	afterAll(async () => {
+		try {
+			await engine.stop();
+		} finally {
+			await Promise.allSettled([
+				postgres?.stop(),
+				redis?.stop(),
+				mongo?.stop(),
+				server && new Promise((resolve) => server.close(resolve)),
+				mcpServer &&
+					new Promise((resolve) => {
+						mcpServer.closeAllConnections();
+						mcpServer.close(resolve);
+					}),
+			]);
+			restoreUserFolder();
+		}
+	});
+
+	const runWorkflow = makeRunWorkflow(() => engine);
+
+	/** The output items of the AI Agent on engine v1. */
+	async function agentOutputOnEngineV1(workflow: IWorkflowBase) {
+		const run = await runOnEngineV1(workflow, nodeTypes, additionalDataFactory);
+		expect(run.data.resultData.error).toBeUndefined();
+		return run.data.resultData.runData['AI Agent']?.[0]?.data?.main;
+	}
+
+	/** The output items of the AI Agent on engine v2. */
+	async function agentOutputOnEngineV2(workflow: IWorkflowBase) {
+		const graph = converter.convert(workflow);
+		const { execution, view, byNode } = await runWorkflow(graph, [[{ json: {} }]], 'manual');
+		expect(byNode('agent')?.error).toBeNull();
+		expect(execution.status).toBe('completed');
+		return toV1RunExecutionData(graph, view.steps ?? []).resultData.runData['AI Agent']?.[0]?.data
+			?.main;
+	}
+
+	const output = (json: IDataObject) => [[expect.objectContaining({ json })]];
+
+	it.each(MEMORY_CASES)(
+		'recalls the first round of a conversation in a second execution with the $label on engine v2, with the same AI Agent output as engine v1',
+		async (memory) => {
+			const v1First = await agentOutputOnEngineV1(memoryV1Workflow(memory, NAME_PROMPT, 'v1'));
+			const v1Second = await agentOutputOnEngineV1(memoryV1Workflow(memory, RECALL_PROMPT, 'v1'));
+			expect(v1First).toEqual(output({ output: NAME_ANSWER }));
+			expect(v1Second).toEqual(output({ output: RECALL_ANSWER }));
+
+			// Another session, so engine v2 cannot read what engine v1 stored.
+			const v2First = await agentOutputOnEngineV2(memoryV1Workflow(memory, NAME_PROMPT, 'v2'));
+			const v2Second = await agentOutputOnEngineV2(memoryV1Workflow(memory, RECALL_PROMPT, 'v2'));
+			expect(v2First).toEqual(v1First);
+			expect(v2Second).toEqual(v1Second);
+		},
+	);
+
+	it('parses the final answer with the Structured Output Parser on engine v2, with the same AI Agent output as engine v1', async () => {
+		const v1Items = await agentOutputOnEngineV1(outputParserV1Workflow());
+		expect(v1Items).toEqual(output({ output: { answer: 4 } }));
+
+		expect(await agentOutputOnEngineV2(outputParserV1Workflow())).toEqual(v1Items);
+	});
+
+	it('runs one Code Tool call on engine v2, with the same AI Agent output as engine v1', async () => {
+		const v1Items = await agentOutputOnEngineV1(codeToolV1Workflow());
+		// The mock server gives the answer only after it gets the Code Tool result.
+		expect(v1Items).toEqual(output({ output: CODE_ANSWER }));
+
+		expect(await agentOutputOnEngineV2(codeToolV1Workflow())).toEqual(v1Items);
+	});
+
+	it('runs one call of the Date & Time node as a tool, with a $fromAI parameter, on engine v2, with the same AI Agent output as engine v1', async () => {
+		const v1Items = await agentOutputOnEngineV1(dateTimeToolV1Workflow());
+		// The mock server gives the answer only after it gets the formatted date.
+		expect(v1Items).toEqual(output({ output: DATE_ANSWER }));
+
+		expect(await agentOutputOnEngineV2(dateTimeToolV1Workflow())).toEqual(v1Items);
+	});
+
+	it('runs one Think tool call on engine v2, with the same AI Agent output as engine v1', async () => {
+		const v1Items = await agentOutputOnEngineV1(thinkToolV1Workflow());
+		// The mock server gives the answer only after it gets the thought back.
+		expect(v1Items).toEqual(output({ output: THINK_ANSWER }));
+
+		expect(await agentOutputOnEngineV2(thinkToolV1Workflow())).toEqual(v1Items);
+	});
+
+	it('runs one call of a tool of an MCP server through the MCP Client tool on engine v2, with the same AI Agent output as engine v1', async () => {
+		const v1Items = await agentOutputOnEngineV1(mcpClientToolV1Workflow(mcpEndpointUrl));
+		// The mock server gives the answer only after it gets the sum from the MCP server.
+		expect(v1Items).toEqual(output({ output: MCP_ANSWER }));
+
+		expect(await agentOutputOnEngineV2(mcpClientToolV1Workflow(mcpEndpointUrl))).toEqual(v1Items);
+	});
+});
