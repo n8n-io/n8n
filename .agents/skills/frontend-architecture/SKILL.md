@@ -31,7 +31,7 @@ structure.
 
 Other documents own these topics. Do not repeat them:
 [packages/frontend/AGENTS.md](../../../packages/frontend/AGENTS.md) (imports,
-checks, reuse), `packages/@n8n/module-cli/frontend-module-guide.md`
+UI text, legacy components), `packages/@n8n/module-cli/frontend-module-guide.md`
 (modules), `n8n:unit-testing` (tests), `n8n:ui-review` (styles),
 `n8n:content-design` (UI text).
 
