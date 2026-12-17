@@ -277,9 +277,12 @@ erDiagram
   varchar createdById FK
   datetime_3_ deletedAt
   TEXT description
+  varchar draftVersionId
   varchar id PK
   varchar_128_ name
+  varchar_16_ previewAccess
   varchar_36_ projectId FK
+  varchar publishedVersionId
   varchar_128_ slug
   datetime_3_ updatedAt
 }

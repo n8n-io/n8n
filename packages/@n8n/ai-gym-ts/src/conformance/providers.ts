@@ -1,3 +1,5 @@
+import { GMAIL_ALLOWED } from '../providers/gmail/conformance-allowed';
+import { GMAIL_CASES } from '../providers/gmail/conformance';
 import { GOOGLE_CALENDAR_ALLOWED } from '../providers/google-calendar/conformance-allowed';
 import { GOOGLE_CALENDAR_CASES } from '../providers/google-calendar/conformance';
 import { GOOGLE_SHEETS_ALLOWED } from '../providers/google-sheets/conformance-allowed';
@@ -13,6 +15,13 @@ import type { ProviderConformance } from './conformance';
  * `scripts/record-golden.mjs` records a golden file for each entry.
  */
 export const PROVIDER_CONFORMANCE: Readonly<Record<string, ProviderConformance>> = {
+	gmail: {
+		services: ['gmail'],
+		cases: GMAIL_CASES,
+		allowed: GMAIL_ALLOWED,
+		// The reference Gym mints a Gmail credential only after its seed.
+		modes: ['seeded'],
+	},
 	'google-calendar': {
 		services: ['google-calendar'],
 		cases: GOOGLE_CALENDAR_CASES,
