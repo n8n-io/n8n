@@ -12,6 +12,8 @@ import { NodeApiError, NodeOperationError, requestUrl } from 'n8n-workflow';
 
 import { capitalize } from '@utils/utilities';
 
+import { getCurrentItemIndex, isAppOnlyCredential } from '../../GenericFunctions';
+
 /**
  * Every context these helpers run in. One alias, so a new context is admitted
  * everywhere at once rather than drifting per export.
@@ -145,7 +147,14 @@ function nodeResourceName(this: SharePointContext): string | undefined {
 
 // App-only error bodies can include internal identifiers — surface only a
 // fixed message + status (which lives on `httpCode` as a string when wrapped)
-function servicePrincipalApiError(this: SharePointContext, error: GraphRequestError): NodeApiError {
+function servicePrincipalApiError(
+	this: SharePointContext,
+	error: GraphRequestError,
+	credentialType: string,
+): NodeApiError {
+	// The Agent ID credential that acts as the agent identity is app-only too.
+	const isAgentId = credentialType === AGENT_ID_AUTH;
+	const principal = isAgentId ? 'agent identity' : 'app registration';
 	const rawCode = error.httpCode ?? error.statusCode;
 	const httpCode: number | undefined =
 		rawCode === undefined || rawCode === null ? undefined : Number(rawCode);
@@ -155,20 +164,21 @@ function servicePrincipalApiError(this: SharePointContext, error: GraphRequestEr
 	if (httpCode === 404 && nodeResource) {
 		message = `${nodeResource} not found`;
 	} else if (httpCode === 401) {
-		message =
-			"The Service Principal token was rejected. Check the app registration's client secret and that admin consent is granted.";
+		message = isAgentId
+			? 'The token of the agent identity was rejected. Check the application permissions of the agent identity.'
+			: "The Service Principal token was rejected. Check the app registration's client secret and that admin consent is granted.";
 	} else if (httpCode === 403) {
 		const permissions = lookupRequiredPermissions.call(this);
 		message = permissions
-			? `The app registration is missing a consented application permission for this operation: ${permissions.application}. Grant it and admin consent, then retry.`
-			: 'The app registration is missing a consented application permission for this operation. Grant the required Microsoft Graph application permission and admin consent, then retry.';
+			? `The ${principal} is missing a consented application permission for this operation: ${permissions.application}. Grant it and admin consent, then retry.`
+			: `The ${principal} is missing a consented application permission for this operation. Grant the required Microsoft Graph application permission and admin consent, then retry.`;
 	} else {
 		const graphMessage = error.error?.error?.message;
 		message =
 			typeof graphMessage === 'string' &&
 			SAFE_GRAPH_MESSAGES.some((pattern) => pattern.test(graphMessage))
 				? `Microsoft Graph rejected the request (HTTP ${httpCode ?? 'unknown'}): ${graphMessage}`
-				: `Microsoft Graph rejected the request (HTTP ${httpCode ?? 'unknown'}). Check the operation's inputs and the app registration's permissions.`;
+				: `Microsoft Graph rejected the request (HTTP ${httpCode ?? 'unknown'}). Check the operation's inputs and the ${principal}'s permissions.`;
 	}
 
 	const sanitizedError: JsonObject = { message };
@@ -261,12 +271,20 @@ export async function microsoftApiRequest(
 		}
 		// These credentials are not an oAuth2Api type, so they can't go through requestOAuth2
 		if (isServicePrincipal || credentialType === AGENT_ID_AUTH) {
-			return await this.helpers.requestWithAuthentication.call(this, credentialType, options);
+			// The item index lets core resolve a credential expression (the user token of
+			// the Agent ID credential) for the item that the node works on.
+			return await this.helpers.requestWithAuthentication.call(
+				this,
+				credentialType,
+				options,
+				undefined,
+				getCurrentItemIndex(this),
+			);
 		}
 		return await this.helpers.requestOAuth2.call(this, credentialType, options);
 	} catch (error) {
-		throw isServicePrincipal
-			? servicePrincipalApiError.call(this, error)
+		throw isAppOnlyCredential(credentialType, credentials)
+			? servicePrincipalApiError.call(this, error, credentialType)
 			: delegatedApiError.call(this, error);
 	}
 }

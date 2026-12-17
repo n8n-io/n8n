@@ -21,6 +21,7 @@ import {
 	resolveDriveScopeRoot,
 	driveEndpoint,
 } from '../GenericFunctions';
+import { isAppOnlyCredential, setCurrentItemIndex } from '../../GenericFunctions';
 
 describe('Microsoft OneDrive GenericFunctions', () => {
 	let mockExecuteFunctions: Mocked<IExecuteFunctions>;
@@ -265,16 +266,65 @@ describe('Microsoft OneDrive GenericFunctions', () => {
 					})[name]) as never,
 			);
 
-			expect(resolveDriveScopeRoot.call(mockExecuteFunctions, false)?.value).toBe(
-				'/drives/b!drive1',
+			const driveScopeRoot = resolveDriveScopeRoot.call(mockExecuteFunctions, false);
+			setCurrentItemIndex(mockExecuteFunctions, 2);
+			await microsoftApiRequest.call(
+				mockExecuteFunctions,
+				'GET',
+				requestPath`/items/x`,
+				{},
+				{},
+				undefined,
+				{},
+				{ json: true },
+				driveScopeRoot,
 			);
-			await microsoftApiRequest.call(mockExecuteFunctions, 'GET', requestPath``);
 
+			// The fourth argument is the item: core resolves a credential expression for it.
 			expect(mockRequestWithAuthentication).toHaveBeenCalledWith(
 				'microsoftEntraAgentIdApi',
-				expect.anything(),
+				expect.objectContaining({
+					uri: expect.objectContaining({
+						value: 'https://graph.microsoft.com/v1.0/drives/b!drive1/items/x',
+					}),
+				}),
+				undefined,
+				2,
 			);
 			expect(mockRequestOAuth2).not.toHaveBeenCalled();
+		});
+
+		it('should use /me/drive when the Agent ID credential targets the signed-in user', async () => {
+			mockRequestWithAuthentication.mockResolvedValue({ data: 'test' });
+			mockExecuteFunctions.getNodeParameter.mockImplementation(
+				((name: string) =>
+					({ authentication: 'microsoftEntraAgentIdApi', resourceTarget: 'me' })[name]) as never,
+			);
+
+			const driveScopeRoot = resolveDriveScopeRoot.call(mockExecuteFunctions, false);
+			await microsoftApiRequest.call(
+				mockExecuteFunctions,
+				'GET',
+				requestPath`/items/x`,
+				{},
+				{},
+				undefined,
+				{},
+				{ json: true },
+				driveScopeRoot,
+			);
+
+			expect(driveScopeRoot).toBeUndefined();
+			expect(mockRequestWithAuthentication).toHaveBeenCalledWith(
+				'microsoftEntraAgentIdApi',
+				expect.objectContaining({
+					uri: expect.objectContaining({
+						value: 'https://graph.microsoft.com/v1.0/me/drive/items/x',
+					}),
+				}),
+				undefined,
+				undefined,
+			);
 		});
 
 		it('should use the microsoftOneDriveOAuth2Api credential when selected', async () => {
@@ -737,6 +787,8 @@ describe('Microsoft OneDrive GenericFunctions', () => {
 						value: 'https://graph.microsoft.com/v1.0/users/jane@contoso.com/drive/items/x',
 					}),
 				}),
+				undefined,
+				undefined,
 			);
 			expect(mockRequestOAuth2).not.toHaveBeenCalled();
 		});
@@ -768,6 +820,8 @@ describe('Microsoft OneDrive GenericFunctions', () => {
 							'https://graph.microsoft.com/v1.0/users/user_contoso.com%23EXT%23@tenant.onmicrosoft.com/drive/items/x',
 					}),
 				}),
+				undefined,
+				undefined,
 			);
 		});
 
@@ -793,6 +847,8 @@ describe('Microsoft OneDrive GenericFunctions', () => {
 						value: 'https://graph.microsoft.com/v1.0/users/joe%5Esmith@contoso.com/drive/items/x',
 					}),
 				}),
+				undefined,
+				undefined,
 			);
 		});
 
@@ -817,6 +873,8 @@ describe('Microsoft OneDrive GenericFunctions', () => {
 						value: 'https://graph.microsoft.com/v1.0/drives/b!abc/items/x',
 					}),
 				}),
+				undefined,
+				undefined,
 			);
 			const calledUri = String(mockRequestWithAuthentication.mock.calls[0][1].uri);
 			expect(calledUri).not.toContain('/drives/b!abc/drive');
@@ -843,6 +901,8 @@ describe('Microsoft OneDrive GenericFunctions', () => {
 							'https://graph.microsoft.com/v1.0/users/jane/drive/items/parent:/file.txt:/content',
 					}),
 				}),
+				undefined,
+				undefined,
 			);
 		});
 
@@ -866,6 +926,8 @@ describe('Microsoft OneDrive GenericFunctions', () => {
 						value: 'https://graph.microsoft.com/v1.0/drives/b!abc/items/parent:/file.txt:/content',
 					}),
 				}),
+				undefined,
+				undefined,
 			);
 		});
 
@@ -887,6 +949,8 @@ describe('Microsoft OneDrive GenericFunctions', () => {
 				expect.objectContaining({
 					uri: 'https://graph.microsoft.com/v1.0/some/absolute/deltaLink',
 				}),
+				undefined,
+				undefined,
 			);
 		});
 
@@ -909,6 +973,8 @@ describe('Microsoft OneDrive GenericFunctions', () => {
 				expect.objectContaining({
 					uri: 'https://graph.microsoft.com/v1.0/users/jane@contoso.com/drive/root/delta',
 				}),
+				undefined,
+				undefined,
 			);
 			expect(mockRequestOAuth2).not.toHaveBeenCalled();
 		});
@@ -938,6 +1004,8 @@ describe('Microsoft OneDrive GenericFunctions', () => {
 						value: 'https://graph.microsoft.us/v1.0/drives/b!abc/items/x',
 					}),
 				}),
+				undefined,
+				undefined,
 			);
 		});
 
@@ -1000,8 +1068,23 @@ describe('Microsoft OneDrive GenericFunctions', () => {
 							'https://graph.microsoft.com/v1.0/users/jane@contoso.com/drive/items/item-id-123',
 					}),
 				}),
+				undefined,
+				undefined,
 			);
 			expect(mockRequestOAuth2).not.toHaveBeenCalled();
+		});
+	});
+
+	describe('isAppOnlyCredential', () => {
+		it.each([
+			['microsoftEntraServicePrincipalApi', {}, true],
+			['microsoftEntraAgentIdApi', {}, true],
+			['microsoftEntraAgentIdApi', { flow: 'autonomous' }, true],
+			['microsoftEntraAgentIdApi', { flow: 'agentUser' }, false],
+			['microsoftEntraAgentIdApi', { flow: 'onBehalfOf' }, false],
+			['microsoftOAuth2Api', {}, false],
+		])('%s with %j is app-only: %s', (credentialType, credentials, expected) => {
+			expect(isAppOnlyCredential(credentialType, credentials)).toBe(expected);
 		});
 	});
 

@@ -83,6 +83,8 @@ describe('MicrosoftOutlookTrigger transport - Service Principal mailbox rewrite'
 				uri: requestUrl`https://graph.microsoft.com/v1.0/users/user@example.com/messages`,
 				qs: expect.objectContaining({ $top: 1 }),
 			}),
+			undefined,
+			0,
 		);
 	});
 
@@ -104,6 +106,8 @@ describe('MicrosoftOutlookTrigger transport - Service Principal mailbox rewrite'
 			expect.objectContaining({
 				uri: requestUrl`https://graph.microsoft.com/v1.0/users/user_contoso.com%23EXT%23@tenant.onmicrosoft.com/messages`,
 			}),
+			undefined,
+			0,
 		);
 	});
 
@@ -119,6 +123,8 @@ describe('MicrosoftOutlookTrigger transport - Service Principal mailbox rewrite'
 			expect.objectContaining({
 				uri: requestUrl`https://graph.microsoft.com/v1.0/users/user@example.com/mailFolders/${folderId}/messages`,
 			}),
+			undefined,
+			0,
 		);
 	});
 

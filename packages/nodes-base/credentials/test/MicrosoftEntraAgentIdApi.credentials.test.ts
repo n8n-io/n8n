@@ -219,6 +219,24 @@ describe('MicrosoftEntraAgentIdApi Credential', () => {
 				assertion: 'user-token',
 				requested_token_use: 'on_behalf_of',
 			});
+
+			// A second request gets a new exchange, not the token of the first request.
+			requestMock
+				.mockResolvedValueOnce({ access_token: 'blueprint-token-2' })
+				.mockResolvedValueOnce({ access_token: 'token-for-user-2' });
+
+			const secondOptions = await credential.authenticate(
+				{ ...onBehalfOf, accessToken: 'cached' },
+				{ url: 'https://graph.microsoft.com/v1.0/me' },
+			);
+
+			expect(secondOptions.headers).toEqual({ Authorization: 'Bearer token-for-user-2' });
+			expect(requestMock).toHaveBeenCalledTimes(4);
+			expect(sentFields(3)).toMatchObject({
+				client_assertion: 'blueprint-token-2',
+				assertion: 'user-token',
+				requested_token_use: 'on_behalf_of',
+			});
 		});
 
 		it('gives the stored credential no token to keep', async () => {

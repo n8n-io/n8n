@@ -96,6 +96,8 @@ describe('Microsoft Outlook V2 - Service Principal MessageAttachment:add (large 
 				method: 'POST',
 				uri: requestUrl`https://graph.microsoft.com/v1.0/users/user@example.com/messages/${messageId}/attachments/createUploadSession`,
 			}),
+			undefined,
+			0,
 		);
 
 		// The chunked PUT used the returned uploadUrl exactly, with no mailbox prefixing.

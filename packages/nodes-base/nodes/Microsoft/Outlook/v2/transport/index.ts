@@ -151,6 +151,10 @@ export async function microsoftApiRequest(
 			this,
 			credentialType,
 			uri ? { ...options, uri } : options,
+			undefined,
+			// Lets core resolve a credential expression (the user token of the Agent ID
+			// credential) for the item that the node works on.
+			itemIndex,
 		);
 	} catch (error) {
 		if (

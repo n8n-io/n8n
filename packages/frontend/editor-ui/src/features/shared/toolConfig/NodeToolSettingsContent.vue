@@ -73,6 +73,8 @@ const props = defineProps<{
 	forAgent?: boolean;
 	/** Resource/operation option values to hide from the form (e.g. operations the hosting runtime cannot execute). */
 	hiddenOperations?: readonly string[];
+	/** `authentication` option values that the hosting runtime cannot use. */
+	hiddenAuthentications?: readonly string[];
 	/** Parameter names owned by the hosting surface instead of the node form. */
 	hiddenParameters?: readonly string[];
 	parameterIssues?: Record<string, string[]>;
@@ -117,9 +119,12 @@ const nodeTypeDescription = computed(() => {
 	const description = nodeTypesStore.getNodeType(props.initialNode.type);
 	if (!description) return null;
 
-	const withFilteredOperations = props.hiddenOperations?.length
+	const withoutHiddenOperations = props.hiddenOperations?.length
 		? omitOperationOptions(description, props.hiddenOperations)
 		: description;
+	const withFilteredOperations = props.hiddenAuthentications?.length
+		? omitOperationOptions(withoutHiddenOperations, props.hiddenAuthentications, ['authentication'])
+		: withoutHiddenOperations;
 	if (!props.hiddenParameters?.length) return withFilteredOperations;
 
 	const hiddenParameters = new Set(props.hiddenParameters);

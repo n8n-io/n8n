@@ -10,6 +10,7 @@ import {
 	SERVICE_PRINCIPAL_AUTH,
 	AGENT_ID_AUTH,
 } from '../../transport';
+import { setCurrentItemIndex } from '../../../GenericFunctions';
 
 describe('Microsoft SharePoint v2 Transport', () => {
 	let ctx: Mocked<IExecuteFunctions>;
@@ -134,6 +135,8 @@ describe('Microsoft SharePoint v2 Transport', () => {
 						value: 'https://graph.microsoft.us/v1.0/sites/s/lists/l',
 					}),
 				}),
+				undefined,
+				undefined,
 			);
 		});
 	});
@@ -154,8 +157,27 @@ describe('Microsoft SharePoint v2 Transport', () => {
 
 			expect(getSharePointCredentialType.call(ctx)).toBe(AGENT_ID_AUTH);
 			expect(ctx.getCredentials).toHaveBeenCalledWith(AGENT_ID_AUTH);
-			expect(mockRequestWithAuthentication).toHaveBeenCalledWith(AGENT_ID_AUTH, expect.anything());
+			expect(mockRequestWithAuthentication).toHaveBeenCalledWith(
+				AGENT_ID_AUTH,
+				expect.anything(),
+				undefined,
+				undefined,
+			);
 			expect(mockRequestOAuth2).not.toHaveBeenCalled();
+		});
+
+		it('should name the item of the node, so core resolves a credential expression for it', async () => {
+			setParams({ authentication: AGENT_ID_AUTH });
+			setCurrentItemIndex(ctx, 3);
+
+			await microsoftApiRequest.call(ctx, 'GET', requestPath`/v1.0/sites/s/lists/l`);
+
+			expect(mockRequestWithAuthentication).toHaveBeenCalledWith(
+				AGENT_ID_AUTH,
+				expect.anything(),
+				undefined,
+				3,
+			);
 		});
 
 		it('should route Service Principal requests through requestWithAuthentication', async () => {
@@ -461,6 +483,32 @@ describe('Microsoft SharePoint v2 Transport', () => {
 				microsoftApiRequest.call(ctx, 'GET', requestPath`/v1.0/sites/s/lists/l`),
 			).rejects.toThrow(/Sites\.Read\.All \(or Sites\.Selected/);
 		});
+
+		it('should use the app-only messages when the Agent ID credential acts as the agent identity', async () => {
+			setParams({ authentication: AGENT_ID_AUTH, resource: 'list', operation: 'get' });
+			ctx.getCredentials.mockResolvedValue({ flow: 'autonomous' });
+			mockRequestWithAuthentication.mockRejectedValue({ httpCode: '403' });
+
+			await expect(
+				microsoftApiRequest.call(ctx, 'GET', requestPath`/v1.0/sites/s/lists/l`),
+			).rejects.toThrow(/The agent identity is missing a consented application permission/);
+		});
+
+		it.each(['agentUser', 'onBehalfOf'])(
+			'should use the delegated messages when the Agent ID flow is %s',
+			async (flow) => {
+				setParams({ authentication: AGENT_ID_AUTH, resource: 'list', operation: 'get' });
+				ctx.getCredentials.mockResolvedValue({ flow });
+				mockRequestWithAuthentication.mockRejectedValue({
+					statusCode: 403,
+					error: { error: { code: 'accessDenied', message: 'Access denied' } },
+				});
+
+				await expect(
+					microsoftApiRequest.call(ctx, 'GET', requestPath`/v1.0/sites/s/lists/l`),
+				).rejects.toThrow(/the signed-in account may not have access/);
+			},
+		);
 
 		it('should offer Files.Read.All for document-library items as an alternative on a 403 for item:get', async () => {
 			setParams({ authentication: 'microsoftOAuth2Api', resource: 'item', operation: 'get' });

@@ -125,6 +125,8 @@ function containsFromAiCall(value: unknown): boolean {
 }
 
 const isMcpTool = computed(() => isMcpServerModalData(props.data));
+// The agent config schema and the agent MCP client do not support these types.
+const UNSUPPORTED_AGENT_MCP_AUTHENTICATIONS = ['microsoftEntraAgentIdApi'];
 const mcpModalData = computed(() => (isMcpServerModalData(props.data) ? props.data : null));
 const toolModalData = computed(() => (isMcpServerModalData(props.data) ? null : props.data));
 const initialToolRef = computed(
@@ -509,6 +511,7 @@ defineExpose({ canSave, confirm, getToolDraft, remove, changeTitle });
 					:existing-tool-names="data.existingToolNames"
 					:project-id="data.projectId"
 					:hidden-parameters="['include', 'includeTools', 'excludeTools']"
+					:hidden-authentications="UNSUPPORTED_AGENT_MCP_AUTHENTICATIONS"
 					:read-only="isRestricted"
 					content-test-id="agent-tool-config-mcp-content"
 					@update:valid="isValid = $event"

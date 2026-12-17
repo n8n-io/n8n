@@ -84,6 +84,51 @@ describe('Test MicrosoftOneDrive, search guard under Service Principal', () => {
 			});
 		},
 	);
+
+	describe('Agent ID credential', () => {
+		const agentIdParams = (name: string, _itemIndex?: number, fallback?: unknown) => {
+			const base: Record<string, unknown> = {
+				resource: 'file',
+				operation: 'search',
+				authentication: 'microsoftEntraAgentIdApi',
+				resourceTarget: 'drive',
+				driveTarget: 'b!drive1',
+				query: 'report',
+			};
+			return (name in base ? base[name] : fallback) as NodeParameterValueType;
+		};
+
+		it('blocks search when the credential acts as the agent identity', async () => {
+			mockExecuteFunctions.getNodeParameter.mockImplementation(agentIdParams);
+			mockExecuteFunctions.getCredentials.mockResolvedValue({ flow: 'autonomous' });
+
+			const error = await microsoftOneDrive.execute.call(mockExecuteFunctions).catch((e) => e);
+
+			expect(error.message).toContain(
+				'Search is not supported when the Agent ID credential acts as the agent identity',
+			);
+			expect(mockApiRequestAllItems).not.toHaveBeenCalled();
+		});
+
+		it.each(['agentUser', 'onBehalfOf'])(
+			'searches the target drive when the flow is %s',
+			async (flow) => {
+				mockExecuteFunctions.getNodeParameter.mockImplementation(agentIdParams);
+				mockExecuteFunctions.getCredentials.mockResolvedValue({ flow });
+
+				await microsoftOneDrive.execute.call(mockExecuteFunctions);
+
+				expect(mockExecuteFunctions.getCredentials).toHaveBeenCalledWith(
+					'microsoftEntraAgentIdApi',
+					0,
+				);
+				expect(mockApiRequestAllItems).toHaveBeenCalledTimes(1);
+				const call = mockApiRequestAllItems.mock.calls[0];
+				expect(String(call[2])).toBe("/root/search(q='report')");
+				expect(call[5]?.value).toBe('/drives/b!drive1');
+			},
+		);
+	});
 });
 
 describe('Test MicrosoftOneDrive, search query escaping', () => {

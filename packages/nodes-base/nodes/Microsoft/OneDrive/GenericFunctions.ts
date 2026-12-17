@@ -15,7 +15,7 @@ import {
 	type IPollFunctions,
 	type RequestPath,
 } from 'n8n-workflow';
-import { validateUserTargetId } from '../GenericFunctions';
+import { getCurrentItemIndex, validateUserTargetId } from '../GenericFunctions';
 import { DRIVE_TARGET_CREDENTIAL_TYPES } from './constants';
 
 /**
@@ -194,6 +194,8 @@ export function resolveDriveScopeRoot(
 	const target = isPoll
 		? (this.getNodeParameter('resourceTarget', 'user') as string)
 		: (this.getNodeParameter('resourceTarget', itemIndex, 'user') as string);
+	// The Agent ID credential that acts as a user: the drive of that user (`/me`).
+	if (target === 'me') return undefined;
 	const id = isPoll
 		? (this.getNodeParameter(`${target}Target`, '', { extractValue: true }) as string)
 		: (this.getNodeParameter(`${target}Target`, itemIndex, '', { extractValue: true }) as string);
@@ -261,7 +263,15 @@ export async function microsoftApiRequest(
 		// through `requestWithAuthentication` (preAuthentication token mint +
 		// authenticate Bearer + core's single 401-retry, called exactly once here).
 		if (isServicePrincipal) {
-			return await this.helpers.requestWithAuthentication.call(this, credentialType, options);
+			// The item index lets core resolve a credential expression (the user token of
+			// the Agent ID credential) for the item that the node works on.
+			return await this.helpers.requestWithAuthentication.call(
+				this,
+				credentialType,
+				options,
+				undefined,
+				getCurrentItemIndex(this),
+			);
 		}
 		return await this.helpers.requestOAuth2.call(this, credentialType, options);
 	} catch (error) {

@@ -1,7 +1,5 @@
 import type { INodeProperties } from 'n8n-workflow';
 
-import { DRIVE_TARGET_CREDENTIAL_TYPES } from './constants';
-
 export const folderOperations: INodeProperties[] = [
 	{
 		displayName: 'Operation',
@@ -216,7 +214,21 @@ export const folderFields: INodeProperties[] = [
 			show: {
 				operation: ['search'],
 				resource: ['folder'],
-				authentication: [...DRIVE_TARGET_CREDENTIAL_TYPES],
+				authentication: ['microsoftEntraServicePrincipalApi'],
+			},
+		},
+	},
+	{
+		displayName:
+			'Search needs a credential that acts as a user. It is not available when the Agent ID credential acts as the agent identity.',
+		name: 'searchAgentIdNotice',
+		type: 'notice',
+		default: '',
+		displayOptions: {
+			show: {
+				operation: ['search'],
+				resource: ['folder'],
+				authentication: ['microsoftEntraAgentIdApi'],
 			},
 		},
 	},
@@ -230,7 +242,7 @@ export const folderFields: INodeProperties[] = [
 				resource: ['folder'],
 			},
 			hide: {
-				authentication: [...DRIVE_TARGET_CREDENTIAL_TYPES],
+				authentication: ['microsoftEntraServicePrincipalApi'],
 			},
 		},
 		default: '',
@@ -250,7 +262,7 @@ export const folderFields: INodeProperties[] = [
 			show: {
 				operation: ['share'],
 				resource: ['folder'],
-				authentication: [...DRIVE_TARGET_CREDENTIAL_TYPES],
+				authentication: ['microsoftEntraServicePrincipalApi'],
 			},
 		},
 	},
