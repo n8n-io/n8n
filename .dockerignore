@@ -9,7 +9,7 @@
 !compiled/**
 !THIRD_PARTY_LICENSES.md
 
-# === runners image (docker/images/runners/Dockerfile + Dockerfile.distroless) ===
+# === runners images (docker/images/runners/Dockerfile) ===
 !dist
 !dist/task-runner-javascript
 !dist/task-runner-javascript/**
@@ -24,6 +24,10 @@ compiled/build-manifest.json
 compiled/node_modules/.modules.yaml
 dist/task-runner-javascript/build-manifest.json
 dist/task-runner-javascript/node_modules/.modules.yaml
+
+# Do not ship the nested source archive or runner compiler state.
+**/node_modules/isolated-vm/isolated-vm-*.tgz
+dist/task-runner-javascript/**/*.tsbuildinfo
 
 # === Docker build files (entrypoints, configs) ===
 !docker

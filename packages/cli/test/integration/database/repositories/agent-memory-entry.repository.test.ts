@@ -201,12 +201,12 @@ describe('AgentMemoryEntryRepository list and delete', () => {
 				'2026-10-02T10:00:00.000Z',
 			);
 
-			const byEntry = await sources.findByEntryIds(agentId, [first, second]);
-			const byCandidate = await sources.findByCandidateIds(agentId, [candidate]);
+			const byEntry = await sources.findByEntryIds(agentId, [first, second], {});
+			const byCandidate = await sources.findByCandidateIds(agentId, [candidate], {});
 
 			expect(byEntry.map(({ id }) => id)).toEqual([oldest, unrelated, newest]);
 			expect(byCandidate.map(({ id }) => id)).toEqual([oldest, newest]);
-			await expect(sources.findByEntryIds(uuid(), [first])).resolves.toEqual([]);
+			await expect(sources.findByEntryIds(uuid(), [first], {})).resolves.toEqual([]);
 		});
 	});
 

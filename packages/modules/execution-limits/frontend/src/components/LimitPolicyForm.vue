@@ -11,8 +11,9 @@ const props = withDefaults(
 		value: T;
 		submit: (draft: T) => Promise<void>;
 		errors?: Partial<Record<keyof T, string>>;
+		disabled?: boolean;
 	}>(),
-	{ errors: () => ({}) },
+	{ errors: () => ({}), disabled: false },
 );
 
 defineSlots<{
@@ -67,13 +68,19 @@ async function save() {
 	<div>
 		<N8nSettingsSection :title="i18n.baseText('executionLimits.limitPolicyForm.section')">
 			<N8nSettingsRowGroup>
-				<slot name="fields" :draft="draft" :update="update" :errors="errors" :disabled="isSaving">
+				<slot
+					name="fields"
+					:draft="draft"
+					:update="update"
+					:errors="errors"
+					:disabled="disabled || isSaving"
+				>
 					<LimitFields
 						ref="fields"
 						v-model:pending-edit="hasPendingEdit"
 						:model-value="draft"
 						:errors="errors"
-						:disabled="isSaving"
+						:disabled="disabled || isSaving"
 						@update:model-value="update"
 					/>
 				</slot>

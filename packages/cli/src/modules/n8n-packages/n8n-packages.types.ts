@@ -607,6 +607,8 @@ export type ImportPackageEventCounts = {
 		skipped: number;
 		requirements: number;
 	};
+	/** The Skill counts of the import result. Absent when the import read no Skills. */
+	skills?: SkillImportCounts;
 };
 
 /** Per-entity counts for an export, carried on `n8n-package-exported` for telemetry. */

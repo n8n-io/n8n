@@ -1565,6 +1565,51 @@ export interface ModelUsageNodeContext {
 	userId?: string;
 }
 
+/** Who pays for a model call: a credential, or a key that n8n manages. */
+export type ModelUsageNodeCredential = { id: string } | { managedBy: 'aiGateway' | 'assistant' };
+
+/** Who made a model call. Mirrors `ModelCallContext` of `@n8n/ai-utilities/model-usage`. */
+export interface ModelUsageCallContext {
+	callerType: 'node' | 'agent' | 'instance-ai' | 'unknown';
+	workflowId?: string;
+	executionId?: string;
+	executionMode?: string;
+	nodeName?: string;
+	nodeType?: string;
+	agentId?: string;
+	threadId?: string;
+	projectId?: string;
+	userId?: string;
+	credential?: ModelUsageNodeCredential;
+}
+
+/**
+ * One model call, ready to store. Mirrors `ModelUsageRecord` of `@n8n/ai-utilities/model-usage`,
+ * which documents each field. A type test in that package keeps the two the same.
+ */
+export interface ModelUsageNodeRecord {
+	id: string;
+	provider: string;
+	model: string;
+	providerResponseId?: string;
+	inputTokens: number;
+	outputTokens: number;
+	reasoningTokens?: number;
+	cacheReadTokens?: number;
+	cacheWriteTokens?: number;
+	units?: Partial<Record<'webSearchCall' | 'fileSearchCall' | 'codeExecutionCall', number>>;
+	startedAt?: Date;
+	finishedAt: Date;
+	capturedBy?: 'langchain' | 'ai-sdk' | 'http';
+	credential?: ModelUsageNodeCredential;
+	context: ModelUsageCallContext;
+}
+
+/** Receives the model calls that nodes report. Must not block and must not throw. */
+export interface ModelUsageNodeSink {
+	write(record: ModelUsageNodeRecord): void;
+}
+
 export type ISupplyDataFunctions = ExecuteFunctions.GetNodeParameterFn &
 	FunctionsBaseWithRequiredKeys<'getMode'> &
 	Pick<
@@ -1598,6 +1643,8 @@ export type ISupplyDataFunctions = ExecuteFunctions.GetNodeParameterFn &
 		}): ISupplyDataFunctions;
 		/** Who runs this node, for the records of its model calls. */
 		getModelUsageContext?(): ModelUsageNodeContext;
+		/** Where this node reports its model calls. `undefined` while model usage capture is off. */
+		getModelUsageSink?(): ModelUsageNodeSink | undefined;
 	};
 
 export interface IExecutePaginationFunctions extends IExecuteSingleFunctions {
@@ -2967,8 +3014,12 @@ export interface NodeParametersCarryOver {
 	parameters: INodeParameters;
 	/**
 	 * Values that the target version cannot keep.
-	 * `name` is a display label, for example `options.compression` or `rules.values[0].kind`.
+	 * `name` is the internal path as text, for example `options.compression` or `rules.values[0].kind`.
 	 * Do not use it as a lodash path, because a saved key can contain a dot. Use `path`.
+	 * `displayName` is the text to show: the display name of a top-level parameter, or for a nested
+	 * value the labels of each level joined with ` > `, for example `Options > Compression` or
+	 * `Headers > Header 2 > Name`. A level without a label shows its internal name.
+	 * Nested values that would get the same label show `name`.
 	 * The values are raw user data. Do not log them.
 	 */
 	setAside: Array<{
