@@ -248,6 +248,14 @@ export class AgentExecutionService {
 	/** Interrupt notices in flight. Shutdown waits for them before channels close. */
 	private readonly interruptNotices = new Set<Promise<void>>();
 
+	/**
+	 * Turns that this process aborted because their heartbeat could not reach the
+	 * database, so their row may still be running. Their reply path already
+	 * reported the stop, so a later sweep in this process counts them as local.
+	 * An entry leaves when the turn's own final write or the sweep settles the row.
+	 */
+	private readonly abortedLocally = new Set<string>();
+
 	/** Set when this process shuts down. It refuses new turns from then on. */
 	private shuttingDown = false;
 
@@ -548,6 +556,12 @@ export class AgentExecutionService {
 		this.metrics.started(execution.id, metricsSubjectOf(params));
 		this.startTurnTimeout(execution.id);
 		this.queueMetrics.record({ type: 'turn-started', location: this.turnLocation });
+		if (this.shuttingDown) {
+			// The reservation passed the shutdown check just before shutdown began,
+			// and the drain may already be done. The turn cannot finish before the
+			// process exits, so interrupt it as the drain would.
+			void this.interruptExecutions([execution.id]);
+		}
 		this.executionUpdateBroadcaster.notify({
 			projectId: params.projectId,
 			agentId: params.agentId,
@@ -641,6 +655,7 @@ export class AgentExecutionService {
 
 		try {
 			await this.writeTerminalExecution(executionId, settled, status, stoppedAt, failureSummary);
+			this.abortedLocally.delete(executionId);
 			// Report as soon as the outcome is stored. A failed write leaves the row
 			// running, and the sweep counts it as interrupted.
 			this.reportFinishedExecution(settled, status);
@@ -729,7 +744,9 @@ export class AgentExecutionService {
 		});
 		if (finalized) {
 			this.eventService.emit('agent-run-ended', { threadId: execution.threadId });
-			const local = this.heartbeatTimers.has(execution.id);
+			// `delete` is true when this process aborted the turn earlier.
+			const local =
+				this.heartbeatTimers.has(execution.id) || this.abortedLocally.delete(execution.id);
 			const notice = this.notifyAbandonedExecution(execution, status, local).finally(() =>
 				this.interruptNotices.delete(notice),
 			);
@@ -752,6 +769,10 @@ export class AgentExecutionService {
 	async interruptLocalExecutions(options: { agentTurnJobsOnly?: boolean } = {}): Promise<number> {
 		const executionIds = this.localExecutionIds(options);
 		if (executionIds.length === 0) return 0;
+		return await this.interruptExecutions(executionIds);
+	}
+
+	private async interruptExecutions(executionIds: string[]): Promise<number> {
 		const ownerKey = this.cluster.instanceKey ?? undefined;
 		let interrupted = 0;
 		try {
@@ -859,6 +880,8 @@ export class AgentExecutionService {
 					});
 					// Fail closed: the sweeper will soon treat this turn as abandoned.
 					if (failingForMs >= AGENT_EXECUTION_HEARTBEAT_FAILURE_LIMIT_MS) {
+						// The row stays running if the turn's final write fails too.
+						this.abortedLocally.add(executionId);
 						this.abortLostExecution(
 							executionId,
 							'Agent execution stopped because n8n could not reach the database',

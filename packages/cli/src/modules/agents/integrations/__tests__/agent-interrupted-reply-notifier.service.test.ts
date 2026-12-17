@@ -87,6 +87,29 @@ describe('AgentInterruptedReplyNotifier', () => {
 		expect(bridge.deliverInterruptedNotice).not.toHaveBeenCalled();
 	});
 
+	it('skips a turn that expected no reply, as the bridge stays quiet on its errors', async () => {
+		messageContextService.getLatest.mockResolvedValue({
+			...slackContext,
+			replyExpectation: 'optional',
+		} as IntegrationMessageContext);
+
+		await notifier.notify(execution);
+
+		expect(chatIntegrationService.getBridge).not.toHaveBeenCalled();
+		expect(bridge.deliverInterruptedNotice).not.toHaveBeenCalled();
+	});
+
+	it('posts the notice for a turn that expected a reply', async () => {
+		messageContextService.getLatest.mockResolvedValue({
+			...slackContext,
+			replyExpectation: 'required',
+		} as IntegrationMessageContext);
+
+		await notifier.notify(execution);
+
+		expect(bridge.deliverInterruptedNotice).toHaveBeenCalledWith('slack:C1:111.222');
+	});
+
 	it('skips when this process has no connection to the platform', async () => {
 		chatIntegrationService.getBridge.mockReturnValue(undefined);
 

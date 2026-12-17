@@ -383,6 +383,20 @@ export class AgentTurnExecutionService {
 				continue;
 			}
 
+			// The runtime reports an abort mid-stream as a plain abort error chunk. When
+			// shutdown or a lost heartbeat interrupted the turn, report that reason
+			// instead, so the chat replies show the "send it again" text.
+			const abortReason = turn.options.abortSignal?.reason;
+			if (
+				chunk.type === 'error' &&
+				turn.options.abortSignal?.aborted &&
+				isAgentExecutionInterrupted(abortReason) &&
+				!isAgentExecutionInterrupted(chunk.error)
+			) {
+				const { isAbortError } = await import('@n8n/agents');
+				if (isAbortError(chunk.error)) chunk = { ...chunk, error: abortReason };
+			}
+
 			// Report requested stops consistently across chat and integration streams.
 			if (
 				(chunk.type === 'error' || chunk.type === 'finish') &&
@@ -508,7 +522,10 @@ export class AgentTurnExecutionService {
 	): Promise<boolean> {
 		if (state.executionError !== undefined) {
 			const { isAbortError } = await import('@n8n/agents');
-			if (!isAbortError(state.executionError)) return false;
+			// An interrupted turn reports the interrupt reason in place of its abort
+			// error, for the reply text only. It still ends as cancelled.
+			if (!isAbortError(state.executionError) && !isAgentExecutionInterrupted(state.executionError))
+				return false;
 		}
 		return (
 			turn.options.abortSignal?.aborted === true ||

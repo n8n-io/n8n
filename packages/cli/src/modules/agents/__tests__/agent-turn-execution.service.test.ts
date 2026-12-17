@@ -402,9 +402,10 @@ describe('onBeforeFinalize', () => {
 			expectedError: interrupted,
 		});
 
+		// The reason is for the reply text only. The turn still ends as cancelled.
 		expect(executions.finalizeExecution.mock.calls[0][1].record).toMatchObject({
-			finishReason: 'error',
-			error: interrupted.message,
+			finishReason: 'cancelled',
+			error: null,
 		});
 	});
 
@@ -461,6 +462,75 @@ describe('onBeforeFinalize', () => {
 			});
 		},
 	);
+
+	it('reports the interrupt reason instead of the abort chunk of a turn cut off mid-stream', async () => {
+		const controller = new AbortController();
+		const interrupted = new AgentExecutionInterruptedError('Shutting down');
+		const abortChunk = new Error('Agent run was aborted');
+		abortChunk.name = 'AbortError';
+		const { chunks } = await runTurn(
+			[
+				{ type: 'error', error: abortChunk },
+				{ type: 'finish', finishReason: 'error' },
+			],
+			{ abortController: controller, beforeStream: () => controller.abort(interrupted) },
+		);
+
+		expect(chunks).toContainEqual({ type: 'error', error: interrupted });
+	});
+
+	describe('a turn interrupted mid-stream keeps its cancelled outcome', () => {
+		async function runInterruptedTurn() {
+			const controller = new AbortController();
+			const abortChunk = new Error('Agent run was aborted');
+			abortChunk.name = 'AbortError';
+			return await runTurn(
+				[
+					{ type: 'error', error: abortChunk },
+					{ type: 'finish', finishReason: 'error' },
+				],
+				{
+					abortController: controller,
+					beforeStream: () => controller.abort(new AgentExecutionInterruptedError('Shutting down')),
+				},
+			);
+		}
+
+		it('gives the host a cancelled outcome on shutdown, not an error', async () => {
+			const { onBeforeFinalize } = await runInterruptedTurn();
+
+			expect(onBeforeFinalize).toHaveBeenCalledExactlyOnceWith({
+				executionId: 'exec-1',
+				status: 'cancelled',
+			});
+		});
+
+		it('stores the turn as cancelled without an error when its final write gets through', async () => {
+			const { executions } = await runInterruptedTurn();
+
+			expect(executions.finalizeExecution.mock.calls[0][1].record).toMatchObject({
+				finishReason: 'cancelled',
+				error: null,
+			});
+		});
+	});
+
+	it('keeps a real failure that arrives after an interrupt', async () => {
+		const controller = new AbortController();
+		const failure = new Error('model failed');
+		const { chunks } = await runTurn(
+			[
+				{ type: 'error', error: failure },
+				{ type: 'finish', finishReason: 'error' },
+			],
+			{
+				abortController: controller,
+				beforeStream: () => controller.abort(new AgentExecutionInterruptedError('Shutting down')),
+			},
+		);
+
+		expect(chunks).toContainEqual({ type: 'error', error: failure });
+	});
 
 	it('stores the turn when the hook fails', async () => {
 		const { executions } = await runTurn([{ type: 'finish', finishReason: 'stop' }], {

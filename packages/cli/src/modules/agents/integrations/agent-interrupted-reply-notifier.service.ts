@@ -38,6 +38,8 @@ export class AgentInterruptedReplyNotifier {
 		if (local || !source || source === N8N_CHAT_INTEGRATION_TYPE) return;
 		try {
 			const context = await this.messageContextService.getLatest(threadId);
+			// The bridge stays quiet on errors of a turn that expected no reply, so does the notice.
+			if (context?.replyExpectation === 'optional') return;
 			const route = replyRouteOf(context, source);
 			if (!route) return;
 
