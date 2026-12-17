@@ -314,26 +314,12 @@ describe('AgentsService', () => {
 		});
 	});
 
-	it('lists the Agent summaries of a workflow folder, which can also hold agents', async () => {
+	it('reports a workflow folder as not found when listing Agent summaries', async () => {
 		const { service, folderService, agentRepository } = makeService();
-		folderService.getFoldersByIds.mockResolvedValue([
-			mock<Folder>({ resourceType: 'workflow', homeProject: { id: projectId } }),
-		]);
-		agentRepository.findSummariesByProjectIds.mockResolvedValue([]);
-
-		await service.findSummariesInProjects([projectId], { parentFolderId: 'folder-1' });
-
-		expect(agentRepository.findSummariesByProjectIds).toHaveBeenCalled();
-	});
-
-	it('reports a folder of another project as not found when listing Agent summaries', async () => {
-		const { service, folderService, agentRepository } = makeService();
-		folderService.getFoldersByIds.mockResolvedValue([
-			mock<Folder>({ resourceType: 'agent', homeProject: { id: 'other-project' } }),
-		]);
+		folderService.getFoldersByIds.mockResolvedValue([mock<Folder>({ resourceType: 'workflow' })]);
 
 		await expect(
-			service.findSummariesInProjects([projectId], { parentFolderId: 'folder-1' }),
+			service.findSummariesInProjects(null, { parentFolderId: 'folder-1' }),
 		).rejects.toThrow(NotFoundError);
 
 		expect(agentRepository.findSummariesByProjectIds).not.toHaveBeenCalled();
@@ -371,8 +357,11 @@ describe('AgentsService', () => {
 
 			await service.create(projectId, 'Support Agent', { actor, parentFolderId: 'folder-1' });
 
-			// A workflow folder can also hold agents, so any folder type is a valid destination.
-			expect(folderService.validateDestination).toHaveBeenCalledWith('folder-1', projectId);
+			expect(folderService.validateDestination).toHaveBeenCalledWith(
+				'folder-1',
+				projectId,
+				'agent',
+			);
 		});
 
 		it.each([

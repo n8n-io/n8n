@@ -20,7 +20,7 @@ import { NotFoundError, UserError } from '@n8n/errors';
 
 import { FolderNotFoundError } from '@/errors/folder-not-found.error';
 import type { ListQuery } from '@/requests';
-import { FolderContentService, type FolderContentHandler } from './folder-content.service';
+import { FolderContentService } from './folder-content.service';
 
 export interface SimpleFolderNode {
 	id: string;
@@ -150,11 +150,10 @@ export class FolderService {
 		await this.folderContentService.getHandler('agent').assertAccess?.(user, projectId, operation);
 	}
 
-	/** Leave `resourceType` out to accept a folder of any type. */
 	async validateDestination(
 		folderId: string,
 		projectId: string,
-		resourceType?: FolderResourceType,
+		resourceType: FolderResourceType,
 	): Promise<void> {
 		try {
 			await this.findFolderInProjectOrFail(folderId, projectId, resourceType);
@@ -218,40 +217,15 @@ export class FolderService {
 		ctx: OperationContext = {},
 	): Promise<FolderResourceType> {
 		const folder = await this.findFolderInProjectOrFail(folderId, projectId);
-		const [handler, ...extraHandlers] = this.folderContentService.getHandlersForFolder(
-			folder.resourceType,
-		);
+		const handler = this.folderContentService.getHandler(folder.resourceType);
 		await handler.assertAccess?.(user, projectId, transferToFolderId ? 'update' : 'delete');
-
-		const descendants = await this.folderRepository.getAllFolderIdsInHierarchy(
-			folder.id,
-			projectId,
-			folder.resourceType,
-		);
-		const folderIds = [folder.id, ...descendants];
-		// Shared folders can also hold agents. Only touch an extra resource type when the folder holds items of it.
-		const usedExtraHandlers: FolderContentHandler[] = [];
-		for (const extraHandler of extraHandlers) {
-			const counts = await extraHandler.directCounts(projectId, folderIds);
-			if ([...counts.values()].some((count) => count > 0)) {
-				await extraHandler.assertAccess?.(
-					user,
-					projectId,
-					transferToFolderId ? 'update' : 'delete',
-				);
-				usedExtraHandlers.push(extraHandler);
-			}
-		}
-		const handlers = [handler, ...usedExtraHandlers];
 
 		if (transferToFolderId) {
 			await this.validateRelocation(folder, projectId, transferToFolderId);
 			const destination = transferToFolderId === PROJECT_ROOT ? null : transferToFolderId;
 
 			await this.transactionRunner.run(ctx, async (ctx) => {
-				for (const contentHandler of handlers) {
-					await contentHandler.relocate(projectId, folder.id, destination, ctx);
-				}
+				await handler.relocate(projectId, folder.id, destination, ctx);
 				await this.folderRepository.relocateChildrenAndDelete(
 					folder.id,
 					projectId,
@@ -261,14 +235,16 @@ export class FolderService {
 				);
 			});
 		} else {
-			for (const contentHandler of handlers) {
-				await contentHandler.archiveContents(user, projectId, folderIds, ctx);
-			}
+			const descendants = await this.folderRepository.getAllFolderIdsInHierarchy(
+				folder.id,
+				projectId,
+				folder.resourceType,
+			);
+			const folderIds = [folder.id, ...descendants];
+			await handler.archiveContents(user, projectId, folderIds, ctx);
 
 			await this.transactionRunner.run(ctx, async (ctx) => {
-				for (const contentHandler of handlers) {
-					await contentHandler.moveArchivedToRoot(projectId, folderIds, ctx);
-				}
+				await handler.moveArchivedToRoot(projectId, folderIds, ctx);
 				await this.folderRepository.deleteFolderSubtree(
 					folder.id,
 					projectId,
@@ -337,24 +313,16 @@ export class FolderService {
 			projectId,
 			folder.resourceType,
 		);
-		const sumCounts = (counts: Map<string, number>) =>
-			[...counts.values()].reduce((total, count) => total + count, 0);
-		const totalContents = sumCounts(
-			await this.folderContentService
-				.getHandler(folder.resourceType)
-				.directCounts(projectId, [folderId, ...descendants]),
-		);
-		// Shared (workflow) folders can also hold agents.
-		const [, agentHandler] = this.folderContentService.getHandlersForFolder(folder.resourceType);
-		const sharedAgents = agentHandler
-			? sumCounts(await agentHandler.directCounts(projectId, [folderId, ...descendants]))
-			: 0;
+		const counts = await this.folderContentService
+			.getHandler(folder.resourceType)
+			.directCounts(projectId, [folderId, ...descendants]);
+		const totalContents = [...counts.values()].reduce((total, count) => total + count, 0);
 
 		return {
 			folder,
 			totalSubFolders: descendants.length,
 			totalWorkflows: folder.resourceType === 'workflow' ? totalContents : 0,
-			totalAgents: folder.resourceType === 'agent' ? totalContents : sharedAgents,
+			totalAgents: folder.resourceType === 'agent' ? totalContents : 0,
 		};
 	}
 

@@ -38,7 +38,7 @@ describe('ProjectTabs', () => {
 	it('should render home tabs, keeping variables while the project is still loading', async () => {
 		const { getByText, queryByText } = renderComponent();
 
-		expect(getByText('Automations')).toBeInTheDocument();
+		expect(getByText('Workflows')).toBeInTheDocument();
 		expect(getByText('Credentials')).toBeInTheDocument();
 		expect(getByText('Executions')).toBeInTheDocument();
 		expect(queryByText('Project settings')).not.toBeInTheDocument();
@@ -48,7 +48,7 @@ describe('ProjectTabs', () => {
 	it('should render project tab Settings', () => {
 		const { getByText } = renderComponent({ props: { showSettings: true } });
 
-		expect(getByText('Automations')).toBeInTheDocument();
+		expect(getByText('Workflows')).toBeInTheDocument();
 		expect(getByText('Credentials')).toBeInTheDocument();
 		expect(getByText('Executions')).toBeInTheDocument();
 		expect(getByText('Project settings')).toBeInTheDocument();
@@ -93,7 +93,7 @@ describe('ProjectTabs', () => {
 		expect(getByText('Variables')).toBeInTheDocument();
 	});
 
-	it('does not render a preview badge, even on tabs with preview metadata', () => {
+	it('should render the preview badge only on tabs with preview metadata', () => {
 		const { getByTestId, getByText } = renderComponent({
 			props: {
 				additionalTabs: [{ label: 'Agents', value: 'agents', hasPreviewBadge: true }],
@@ -101,7 +101,8 @@ describe('ProjectTabs', () => {
 		});
 
 		expect(getByText('Agents')).toBeInTheDocument();
-		expect(within(getByTestId('tab-agents')).queryByText('Preview')).not.toBeInTheDocument();
+		expect(within(getByTestId('tab-agents')).getByText('Preview')).toBeInTheDocument();
+		expect(within(getByTestId('tab-WorkflowsView')).queryByText('Preview')).not.toBeInTheDocument();
 	});
 
 	const getTabValuesInOrder = (container: ParentNode) =>

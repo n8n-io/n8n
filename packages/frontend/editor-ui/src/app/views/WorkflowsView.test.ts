@@ -1534,7 +1534,7 @@ describe('project MCP access action', () => {
 
 		// The header path replaces the breadcrumbs above the list.
 		expect(queryByTestId('main-breadcrumbs')).not.toBeInTheDocument();
-		expect(getByTestId('folder-header-path-page')).toHaveTextContent('Automations');
+		expect(getByTestId('folder-header-path-page')).toHaveTextContent('Workflows');
 		expect(getByTestId('folder-header-path-parent')).toHaveTextContent('Parent');
 
 		await userEvent.click(getByTestId('project-header-actions'));

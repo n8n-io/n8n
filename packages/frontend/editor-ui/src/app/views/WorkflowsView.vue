@@ -66,27 +66,13 @@ import EmptyStateLayout from '@/app/components/layouts/EmptyStateLayout.vue';
 import { useReadyToRunStore } from '@/features/workflows/readyToRun/stores/readyToRun.store';
 import { useEmptyStateDetection } from '@/features/workflows/readyToRun/composables/useEmptyStateDetection';
 import { useAgentListStore } from '@/features/agents/agentList.store';
-import AgentCard from '@/features/agents/components/AgentCard.vue';
 import ResourceScopeMenu from '@/app/components/forms/ResourceScopeMenu.vue';
 import {
 	parseResourceOwnership,
 	type ResourceOwnership,
 } from '@/app/components/forms/resourceOwnership';
-import AgentFolderDialog, {
-	type AgentFolderAction,
-} from '@/features/agents/components/AgentFolderDialog.vue';
-import { useRootStore } from '@n8n/stores/useRootStore';
-import { AGENT_BUILDER_VIEW } from '@/features/agents/constants';
 import { useCreateAgent } from '@/features/agents/composables/useCreateAgent';
 import { useAgentPermissions } from '@/features/agents/composables/useAgentPermissions';
-import type { AgentListItem } from '@/features/agents/agent.types';
-import type { AgentListRowResource } from '@/features/agents/types';
-import {
-	listAgentsPage,
-	listAgentsPageGlobal,
-	type ListAgentsOptions,
-	type ListAgentsSortBy,
-} from '@/features/agents/composables/useAgentApi';
 import { InsightsSummary, useInsightsStore } from '@n8n/frontend-module-insights';
 import { useWorkflowsEmptyState } from '@/features/workflows/composables/useWorkflowsEmptyState';
 import type {
@@ -221,7 +207,6 @@ const personalizedTemplatesV2Store = usePersonalizedTemplatesV2Store();
 const personalizedTemplatesV3Store = usePersonalizedTemplatesV3Store();
 const readyToRunStore = useReadyToRunStore();
 const agentListStore = useAgentListStore();
-const rootStore = useRootStore();
 const trialIntroModalStore = useTrialIntroModalStore();
 const typeAvailabilityPoliciesStore = useTypeAvailabilityPoliciesStore();
 
@@ -486,12 +471,8 @@ const showEmptyStateAgentButton = computed(
 );
 const onEmptyStateCreateAgent = () => {
 	if (!emptyStateAgentProjectId.value) return;
-	createAgent(
-		'empty_state_blank',
-		emptyStateAgentProjectId.value,
-		undefined,
-		currentFolderId.value ?? undefined,
-	);
+	// Agents live in their own folders, so a new agent starts at the project root.
+	createAgent('empty_state_blank', emptyStateAgentProjectId.value);
 };
 
 const currentBreadcrumbsProject = computed(
@@ -655,23 +636,6 @@ const personalProject = computed<Project | null>(() => {
 	return projectsStore.personalProject;
 });
 
-/** Agents shown in the Automations list next to the workflows. */
-const agentItems = ref<AgentListItem[]>([]);
-/**
- * The API returns at most this many agents in one request. The list total counts only the
- * agents in `agentItems`: with more agents than this, a total from the server count would stay
- * above the loaded rows, and the list would keep asking for more.
- */
-const AGENTS_IN_LIST_LIMIT = 250;
-
-const compareBySort = (a: { name: string; updatedAt: string; createdAt: string }, b: typeof a) => {
-	const [field, direction] = currentSort.value.split(':');
-	const sign = direction === 'asc' ? 1 : -1;
-	if (field === 'name') return sign * a.name.localeCompare(b.name);
-	const key = field === 'createdAt' ? 'createdAt' : 'updatedAt';
-	return sign * (new Date(a[key]).getTime() - new Date(b[key]).getTime());
-};
-
 const workflowListResources = computed<Resource[]>(() => {
 	const resources: Resource[] = (workflowsAndFolders.value || []).map((resource) => {
 		if (resource.resource === 'folder') {
@@ -709,19 +673,7 @@ const workflowListResources = computed<Resource[]>(() => {
 			} satisfies WorkflowResource;
 		}
 	});
-	if (agentItems.value.length === 0) return resources;
-
-	// Folders stay first. Agents and workflows are merged in the current sort order.
-	const folders = resources.filter((resource) => resource.resourceType === 'folder');
-	const agents: AgentListRowResource[] = agentItems.value.map((agent) => ({
-		...agent,
-		resourceType: 'agent',
-	}));
-	const items = [
-		...resources.filter((resource) => resource.resourceType !== 'folder'),
-		...agents,
-	] as Array<Resource & { name: string; updatedAt: string; createdAt: string }>;
-	return [...folders, ...items.sort(compareBySort)];
+	return resources;
 });
 
 const statusFilterOptions = computed(() => [
@@ -1183,72 +1135,6 @@ watch(
 	},
 );
 
-/** Fetches the agents for the current project and folder. Agents ignore the workflow-only filters. */
-const fetchAgentsForList = async (): Promise<{ count: number; data: AgentListItem[] }> => {
-	const query = getWorkflowsListQuery();
-	const hasWorkflowOnlyFilters =
-		filters.value.tags.length > 0 ||
-		filters.value.status !== StatusFilter.ALL ||
-		isWontExecuteFilterActive.value;
-	// Agents cannot be shared with a user, so the "Shared with me" filter shows no agents.
-	if (
-		!settingsStore.isAgentsEnabled ||
-		projectPages.isSharedSubPage ||
-		filters.value.ownership === 'sharedWithMe' ||
-		hasWorkflowOnlyFilters
-	) {
-		return { count: 0, data: [] };
-	}
-
-	const folderId = (route.params?.folderId as string) || null;
-	const search = filters.value.search || undefined;
-	const folderFilter = !showFolders.value
-		? {}
-		: search
-			? folderId
-				? { parentFolderId: folderId, includeDescendants: true }
-				: {}
-			: { parentFolderId: folderId };
-	const options: ListAgentsOptions = {
-		offset: 0,
-		limit: AGENTS_IN_LIST_LIMIT,
-		sortBy: currentSort.value as ListAgentsSortBy,
-		filter: {
-			...folderFilter,
-			...(search ? { query: search } : {}),
-			...(filters.value.showArchived ? { includeArchived: true } : {}),
-		},
-	};
-
-	try {
-		return query.projectId
-			? await listAgentsPage(rootStore.restApiContext, query.projectId, options)
-			: await listAgentsPageGlobal(rootStore.restApiContext, options);
-	} catch {
-		return { count: 0, data: [] };
-	}
-};
-
-const agentFolderAction = ref<AgentFolderAction | null>(null);
-const agentFolderProjectId = ref('');
-
-const openAgentMove = (agent: AgentListItem) => {
-	agentFolderProjectId.value = agent.projectId;
-	agentFolderAction.value = {
-		mode: 'moveAgent',
-		id: agent.id,
-		name: agent.name,
-		parentFolderId: agent.parentFolderId,
-	};
-};
-
-const onSelectAgent = (agent: AgentListItem) => {
-	void router.push({
-		name: AGENT_BUILDER_VIEW,
-		params: { projectId: agent.projectId, agentId: agent.id },
-	});
-};
-
 const fetchWorkflows = async () => {
 	const isCurrent = nextFetch();
 	const [firstRange, ...moreRanges] = batches.startRefresh();
@@ -1265,7 +1151,6 @@ const fetchWorkflows = async () => {
 	try {
 		const query = getWorkflowsListQuery();
 		// The first range is the first page; the server caps the rows of one request.
-		const agentsPromise = fetchAgentsForList();
 		const [firstPage, ...morePages] = await Promise.all([
 			workflowsListStore.fetchWorkflowsPage(
 				query.projectId,
@@ -1295,9 +1180,6 @@ const fetchWorkflows = async () => {
 			breadcrumbsLoading.value = false;
 		}
 
-		const agentsPage = await agentsPromise;
-		if (!isCurrent()) return [];
-		agentItems.value = agentsPage.data;
 		workflowsAndFolders.value = fetchedResources;
 
 		// Toggle ownership cards visibility only after we have fetched the workflows
@@ -2664,7 +2546,7 @@ const onNameSubmit = async (name: string) => {
 		:resources-loading-more="batches.isLoadingMore.value"
 		:resources-load-more-failed="batches.loadMoreFailed.value"
 		:custom-page-size="DEFAULT_WORKFLOW_PAGE_SIZE"
-		:total-items="workflowsListStore.totalWorkflowCount + agentItems.length"
+		:total-items="workflowsListStore.totalWorkflowCount"
 		:dont-perform-sorting-and-filtering="true"
 		:has-empty-state="foldersStore.totalWorkflowCount === 0 && !currentFolderId"
 		:filters-explained-by-callout="wontExecuteCalloutFilters"
@@ -2688,7 +2570,7 @@ const onNameSubmit = async (name: string) => {
 				>
 					<FolderHeaderPath
 						ref="renameInput"
-						:page-label="i18n.baseText('projects.tabs.automations')"
+						:page-label="i18n.baseText('mainSidebar.workflows')"
 						:page-to="page?.to ?? projectRootRoute"
 						:project="{
 							id: currentBreadcrumbsProject.id,
@@ -2828,23 +2710,6 @@ const onNameSubmit = async (name: string) => {
 					@mouseup="onFolderCardDrop"
 				/>
 			</Draggable>
-			<AgentCard
-				v-else-if="(data as Resource).resourceType === 'agent'"
-				:key="`agent-${index}`"
-				:agent="data as AgentListRowResource"
-				:project-id="(data as AgentListRowResource).projectId"
-				:show-folder-path="Boolean(filters.search)"
-				:show-ownership-badge="showCardsBadge"
-				data-test-id="resources-list-item-agent"
-				@select="onSelectAgent(data as AgentListRowResource)"
-				@published="fetchWorkflows"
-				@unpublished="fetchWorkflows"
-				@deleted="fetchWorkflows"
-				@archived="fetchWorkflows"
-				@unarchived="fetchWorkflows"
-				@duplicate="fetchWorkflows"
-				@move="openAgentMove(data as AgentListRowResource)"
-			/>
 			<Draggable
 				v-else
 				:key="`workflow-${index}`"
@@ -3037,14 +2902,6 @@ const onNameSubmit = async (name: string) => {
 			</div>
 		</template>
 	</ResourcesListLayout>
-	<AgentFolderDialog
-		v-if="settingsStore.isAgentsEnabled"
-		:project-id="agentFolderProjectId"
-		:action="agentFolderAction"
-		move-target-type="workflow"
-		@close="agentFolderAction = null"
-		@saved="fetchWorkflows"
-	/>
 </template>
 
 <style lang="scss" module>

@@ -49,15 +49,4 @@ export class FolderContentService {
 
 		return handler;
 	}
-
-	/**
-	 * Workflow folders are the shared folders: they can also hold agents.
-	 * Returns the handlers for every resource type that a folder of this type can hold.
-	 */
-	getHandlersForFolder(resourceType: FolderResourceType): FolderContentHandler[] {
-		const primary = this.getHandler(resourceType);
-		const agentHandler = this.handlers.get('agent');
-
-		return resourceType === 'workflow' && agentHandler ? [primary, agentHandler] : [primary];
-	}
 }

@@ -236,11 +236,8 @@ type ProjectHeaderTab = TabOptions<string> & { hasPreviewBadge?: boolean };
 const customProjectTabs = computed((): ProjectHeaderTab[] => {
 	// Only pick up tabs from active modules
 	const moduleTabs = uiStore.moduleTabs[pageType.value];
-	const activeModules = Object.keys(moduleTabs).filter(
-		(module) =>
-			settingsStore.isModuleActive(module) &&
-			// Agents are listed in the Automations tab with workflows, so the module has no tab of its own.
-			module !== 'agents',
+	const activeModules = Object.keys(moduleTabs).filter((module) =>
+		settingsStore.isModuleActive(module),
 	);
 	const tabs = activeModules.flatMap((module) => moduleTabs[module]);
 	return tabs;
