@@ -82,21 +82,7 @@ export class OidcController {
 	@GlobalScope('oidc:manage')
 	async testConnection(_req: AuthenticatedRequest, res: Response) {
 		const authorization = await this.oidcService.generateTestLoginUrl();
-		const { samesite, secure } = this.globalConfig.auth.cookie;
-
-		res.cookie(OIDC_STATE_COOKIE_NAME, authorization.state, {
-			maxAge: 15 * Time.minutes.toMilliseconds,
-			httpOnly: true,
-			sameSite: samesite,
-			secure,
-		});
-		res.cookie(OIDC_NONCE_COOKIE_NAME, authorization.nonce, {
-			maxAge: 15 * Time.minutes.toMilliseconds,
-			httpOnly: true,
-			sameSite: samesite,
-			secure,
-		});
-
+		this.setStateAndNonceCookies(res, authorization);
 		return { url: authorization.url.toString() };
 	}
 
@@ -106,21 +92,24 @@ export class OidcController {
 		// Same in-app destination the sign-in page received; the callback redirects there.
 		const redirectUrl = validateRedirectUrl(req.query.redirect ?? '');
 		const authorization = await this.oidcService.generateLoginUrl(redirectUrl);
-		const { samesite, secure } = this.globalConfig.auth.cookie;
-
-		res.cookie(OIDC_STATE_COOKIE_NAME, authorization.state, {
-			maxAge: 15 * Time.minutes.toMilliseconds,
-			httpOnly: true,
-			sameSite: samesite,
-			secure,
-		});
-		res.cookie(OIDC_NONCE_COOKIE_NAME, authorization.nonce, {
-			maxAge: 15 * Time.minutes.toMilliseconds,
-			httpOnly: true,
-			sameSite: samesite,
-			secure,
-		});
+		this.setStateAndNonceCookies(res, authorization);
 		res.redirect(authorization.url.toString());
+	}
+
+	/** The callback reads the signed state and nonce of the login start from these cookies. */
+	private setStateAndNonceCookies(
+		res: Response,
+		{ state, nonce }: { state: string; nonce: string },
+	) {
+		const { samesite, secure } = this.globalConfig.auth.cookie;
+		const options = {
+			maxAge: 15 * Time.minutes.toMilliseconds,
+			httpOnly: true,
+			sameSite: samesite,
+			secure,
+		};
+		res.cookie(OIDC_STATE_COOKIE_NAME, state, options);
+		res.cookie(OIDC_NONCE_COOKIE_NAME, nonce, options);
 	}
 
 	@Get('/callback', { skipAuth: true, usesTemplates: true })
@@ -158,9 +147,18 @@ export class OidcController {
 				}
 			}
 
-			const { user, idToken } = await this.oidcService.loginUser(callbackUrl, state, nonce);
+			const result = await this.oidcService.loginUser(callbackUrl, state, nonce);
+			if ('restart' in result) {
+				// The trusted source could not sign the user in after the code was used. Start the
+				// login again with the saved OIDC settings.
+				this.setStateAndNonceCookies(res, result.restart);
+				return res.redirect(result.restart.url.toString());
+			}
+			const { user, idToken, loginPath } = result;
 
-			await this.oidcService.assertOidcLoginEnabled();
+			// The login can turn off while the user is at the provider. Check again with the settings
+			// of the path that the login used.
+			await this.oidcService.assertOidcLoginEnabled(loginPath.path);
 			this.authService.issueCookie(res, user, true, req.browserId);
 
 			// Persist the encrypted ID token so a later sign-out can perform OIDC
