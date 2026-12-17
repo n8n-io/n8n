@@ -1,5 +1,5 @@
 <script lang="ts" setup>
-import { computed, ref, watch } from 'vue';
+import { computed, ref, watch, type Ref } from 'vue';
 import dateformat from 'dateformat';
 import type { ServiceAccountResponse } from '@n8n/api-types';
 import { useToast } from '@n8n/composables/useToast';
@@ -42,23 +42,50 @@ const role = ref('');
 /** Shown after the name is cleared. The name is not saved until it is valid. */
 const nameError = ref<string | null>(null);
 
-function reset() {
-	name.value = props.account.name;
-	description.value = props.account.description ?? '';
-	role.value = props.account.role;
-	nameError.value = null;
+type Field = keyof UpdateServiceAccountPayload;
+const FIELDS: Field[] = ['name', 'description', 'role'];
+const fieldRefs: Record<Field, Ref<string>> = { name, description, role };
+
+function savedValue(account: ServiceAccountResponse, field: Field): string {
+	return field === 'description' ? (account.description ?? '') : account[field];
 }
 
-watch(() => props.account, reset, { immediate: true });
+/**
+ * A field follows the account only while the user has not changed it. Thus a save of one field,
+ * or a reload after a disable, does not remove what the user types in another field.
+ */
+watch(
+	() => props.account,
+	(next, previous) => {
+		for (const field of FIELDS) {
+			const value = fieldRefs[field];
+			if (!previous || value.value === savedValue(previous, field)) {
+				value.value = savedValue(next, field);
+			}
+		}
+	},
+	{ immediate: true },
+);
 
 watch(name, () => {
 	nameError.value = null;
 });
 
-/** Saves one field. On an error, the fields show the saved values again. */
-async function save(payload: UpdateServiceAccountPayload) {
+/** The saves run one after the other, so an older answer cannot replace a newer one. */
+let saves: Promise<void> = Promise.resolve();
+
+function save(payload: UpdateServiceAccountPayload): Promise<void> {
+	saves = saves.then(async () => await runSave(payload));
+	return saves;
+}
+
+/** Saves one field. On an error, only that field shows its saved value again. */
+async function runSave(payload: UpdateServiceAccountPayload) {
+	const fields = FIELDS.filter((field) => payload[field] !== undefined);
 	try {
 		const updated = await updateServiceAccount(rootStore.restApiContext, props.account.id, payload);
+		// The saved fields show the value of the server, for example without the spaces.
+		for (const field of fields) fieldRefs[field].value = savedValue(updated, field);
 		emit('updated', updated);
 		showToast({
 			type: 'success',
@@ -66,7 +93,7 @@ async function save(payload: UpdateServiceAccountPayload) {
 			message: updated.name,
 		});
 	} catch (error) {
-		reset();
+		for (const field of fields) fieldRefs[field].value = savedValue(props.account, field);
 		showError(error, i18n.baseText('settings.serviceAccounts.identity.saveError'));
 	}
 }

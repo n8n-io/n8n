@@ -2,6 +2,7 @@ import { createTestingPinia } from '@pinia/testing';
 import { fireEvent, screen, waitFor } from '@testing-library/vue';
 import userEvent from '@testing-library/user-event';
 import type { ServiceAccountResponse } from '@n8n/api-types';
+import { createDeferredPromise } from '@n8n/utils/promise/deferred-promise';
 import { createComponentRenderer } from '@/__tests__/render';
 import ServiceAccountIdentity from '@/features/settings/users/components/ServiceAccountIdentity.vue';
 
@@ -179,6 +180,82 @@ describe('ServiceAccountIdentity', () => {
 		);
 		expect(screen.getByTestId('service-account-identity-role')).toHaveValue('global:member');
 		expect(emitted().updated).toBeUndefined();
+	});
+
+	it('keeps what the user types in one field while another field saves', async () => {
+		const answer = createDeferredPromise<ServiceAccountResponse>();
+		api.updateServiceAccount.mockReturnValueOnce(answer.promise);
+		const { rerender } = renderComponent({ props: { account: account() } });
+
+		await userEvent.clear(nameInput());
+		await userEvent.type(nameInput(), 'Release bot');
+		await fireEvent.blur(nameInput());
+		// The user goes on to the description while the name saves.
+		await userEvent.clear(descriptionInput());
+		await userEvent.type(descriptionInput(), 'Ships releases');
+
+		const saved = account({ name: 'Release bot' });
+		answer.resolve(saved);
+		await waitFor(() => expect(toast.showToast).toHaveBeenCalled());
+		// The page gives the component the new account.
+		await rerender({ account: saved });
+
+		expect(nameInput()).toHaveValue('Release bot');
+		expect(descriptionInput()).toHaveValue('Ships releases');
+	});
+
+	it('keeps what the user types when the account loads again, for example after a disable', async () => {
+		const { rerender } = renderComponent({ props: { account: account() } });
+
+		await userEvent.clear(descriptionInput());
+		await userEvent.type(descriptionInput(), 'Ships releases');
+		await rerender({ account: account({ disabled: true, role: 'role:workflow-reader' }) });
+
+		expect(descriptionInput()).toHaveValue('Ships releases');
+		// A field that the user did not change shows the new value.
+		expect(screen.getByTestId('service-account-identity-role')).toHaveValue('role:workflow-reader');
+	});
+
+	it('sends the saves one after the other', async () => {
+		const first = createDeferredPromise<ServiceAccountResponse>();
+		api.updateServiceAccount.mockReturnValueOnce(first.promise);
+		renderComponent({ props: { account: account() } });
+
+		await userEvent.selectOptions(
+			screen.getByTestId('service-account-identity-role'),
+			'role:workflow-reader',
+		);
+		await userEvent.clear(nameInput());
+		await userEvent.type(nameInput(), 'Release bot');
+		await fireEvent.blur(nameInput());
+
+		// The name waits until the role is saved.
+		expect(api.updateServiceAccount).toHaveBeenCalledTimes(1);
+		first.resolve(account({ role: 'role:workflow-reader' }));
+
+		await waitFor(() => expect(api.updateServiceAccount).toHaveBeenCalledTimes(2));
+		expect(api.updateServiceAccount).toHaveBeenLastCalledWith(expect.anything(), 'sa-1', {
+			name: 'Release bot',
+		});
+	});
+
+	it('shows the saved value again only in the field whose save failed', async () => {
+		api.updateServiceAccount.mockImplementation(async (_, __, payload) => {
+			if (payload.role) throw new Error('Role not allowed');
+			return { ...account(), ...payload };
+		});
+		renderComponent({ props: { account: account() } });
+
+		await userEvent.clear(descriptionInput());
+		await userEvent.type(descriptionInput(), 'Ships releases');
+		await userEvent.selectOptions(
+			screen.getByTestId('service-account-identity-role'),
+			'role:workflow-reader',
+		);
+
+		await waitFor(() => expect(toast.showError).toHaveBeenCalled());
+		expect(screen.getByTestId('service-account-identity-role')).toHaveValue('global:member');
+		expect(descriptionInput()).toHaveValue('Ships releases');
 	});
 
 	it('shows the fields read-only without the right to change the account', () => {
