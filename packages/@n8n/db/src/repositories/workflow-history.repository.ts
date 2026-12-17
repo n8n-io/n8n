@@ -35,6 +35,7 @@ export class WorkflowHistoryRepository extends BaseRepository<WorkflowHistory> {
 			description?: string;
 			nodeGroups?: WorkflowHistory['nodeGroups'];
 			settings: StoredVersionedSettings;
+			isDisposable?: boolean;
 		},
 		ctx: OperationContext,
 	) {
@@ -137,7 +138,7 @@ export class WorkflowHistoryRepository extends BaseRepository<WorkflowHistory> {
 		const result = await this.managerFor(ctx).update(
 			WorkflowHistory,
 			{ workflowId, versionId },
-			{ name, ...(description !== undefined ? { description } : {}) },
+			{ name, isDisposable: false, ...(description !== undefined ? { description } : {}) },
 		);
 		return result.affected ?? undefined;
 	}
