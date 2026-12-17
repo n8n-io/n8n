@@ -1,0 +1,19 @@
+packages/cli/src/modules/agents/simulation/__tests__/test-chat-world-across-mains.test.ts
+  s_535ae484f6bfd0::t_1ae49bf530462d 17
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "5d41b170841710efde6e7bcb21fca6724ae1302c",
+  "prompts": {},
+  "sessions": {
+    "s_535ae484f6bfd0": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "fb9e34ad-9243-4fb8-83b4-e98ec06eadb2",
+        "model": "unknown"
+      },
+      "human_author": "Thiago Pacheco <hi@sudoish.com>"
+    }
+  }
+}

@@ -1,0 +1,71 @@
+packages/nodes-base/nodes/Microsoft/OneDrive/descriptions/TargetDescription.ts
+  s_979579b45cd5ed::t_65aae52414251a 1,5-17,35-40,42-52,54-57,60,63,125,136
+packages/nodes-base/nodes/Microsoft/Outlook/v2/transport/index.ts
+  s_979579b45cd5ed::t_65aae52414251a 154-157
+packages/nodes-base/nodes/Microsoft/Outlook/test/v2/node/servicePrincipal/addLargeAttachment.test.ts
+  s_979579b45cd5ed::t_d1b30ea5be0e2d 99-100
+packages/frontend/editor-ui/src/features/agents/components/AgentToolConfigNodeContent.vue
+  s_979579b45cd5ed::t_c954c18107eead 26,74
+packages/frontend/editor-ui/src/features/shared/toolConfig/toolConfig.utils.ts
+  s_979579b45cd5ed::t_c954c18107eead 6-8,13,18
+packages/nodes-base/nodes/Microsoft/OneDrive/test/MicrosoftOneDriveTrigger.transport.test.ts
+  s_979579b45cd5ed::t_634b3d28998967 69-70,107-108
+packages/nodes-base/nodes/Microsoft/SharePoint/v2/actions/router.ts
+  s_979579b45cd5ed::t_65aae52414251a 9,33
+packages/nodes-base/nodes/Microsoft/Outlook/test/v2/transport/index.test.ts
+  s_979579b45cd5ed::t_634b3d28998967 64-65,120-121,139-140,157-158,175-176,193-194,211-212,229-230,247-248,265-266,281-282,308-309,353-354,373-374,390-391,405-406,420-421,435-436,450-451,556-557,640
+  s_979579b45cd5ed::t_afec9589b5f99e 565-566,641
+packages/nodes-base/nodes/Microsoft/SharePoint/test/transport/index.test.ts
+  s_979579b45cd5ed::t_a6fdeeebf4c7d1 13,160-165,169-182,487-511
+  s_979579b45cd5ed::t_634b3d28998967 138-139
+  s_979579b45cd5ed::t_5476dfa55ae7e8 512
+packages/nodes-base/credentials/test/MicrosoftEntraAgentIdApi.credentials.test.ts
+  s_979579b45cd5ed::t_a6fdeeebf4c7d1 222-239
+packages/nodes-base/nodes/Microsoft/OneDrive/test/node/search.test.ts
+  s_979579b45cd5ed::t_a6fdeeebf4c7d1 87-131
+packages/nodes-base/nodes/Microsoft/Outlook/test/trigger/MicrosoftOutlookTrigger.transport.test.ts
+  s_979579b45cd5ed::t_d1b30ea5be0e2d 86-87,109-110,126-127
+packages/nodes-base/nodes/Microsoft/SharePoint/transport/index.ts
+  s_979579b45cd5ed::t_65aae52414251a 150-157,167-169,173-174,181,274-282,286-287
+  s_979579b45cd5ed::t_77ac16967792a6 15-16
+packages/nodes-base/nodes/Microsoft/Outlook/test/v2/node/message/delete.test.ts
+  s_979579b45cd5ed::t_d1b30ea5be0e2d 25-26
+packages/frontend/editor-ui/src/features/shared/toolConfig/__tests__/toolConfig.utils.test.ts
+  s_979579b45cd5ed::t_c954c18107eead 109-132
+packages/nodes-base/nodes/Microsoft/OneDrive/FolderDescription.ts
+  s_979579b45cd5ed::t_65aae52414251a 217-231,245,265
+packages/nodes-base/nodes/Microsoft/OneDrive/FileDescription.ts
+  s_979579b45cd5ed::t_65aae52414251a 343-357,371,391
+packages/nodes-base/nodes/Microsoft/Outlook/test/v2/methods/listSearch.servicePrincipal.test.ts
+  s_979579b45cd5ed::t_d1b30ea5be0e2d 57-58
+packages/nodes-base/nodes/Microsoft/GenericFunctions.ts
+  s_979579b45cd5ed::t_65aae52414251a 17-50
+packages/frontend/editor-ui/src/features/agents/components/AgentToolConfigForm.vue
+  s_979579b45cd5ed::t_c954c18107eead 128-129,514
+packages/nodes-base/nodes/Microsoft/OneDrive/test/GenericFunctions.test.ts
+  s_979579b45cd5ed::t_a6fdeeebf4c7d1 24,269-280,283,286-290,292,297-327,1078-1087
+  s_979579b45cd5ed::t_634b3d28998967 291,790-791,823-824,850-851,876-877,904-905,929-930,952-953,976-977,1007-1008,1071-1072
+  s_979579b45cd5ed::t_6585dca442ab70 328-329,1088-1090
+packages/frontend/editor-ui/src/features/shared/toolConfig/NodeToolSettingsContent.vue
+  s_979579b45cd5ed::t_c954c18107eead 76-77,122,125-127
+packages/nodes-base/nodes/Microsoft/OneDrive/GenericFunctions.ts
+  s_979579b45cd5ed::t_65aae52414251a 18,197-198,266-274
+packages/nodes-base/nodes/Microsoft/OneDrive/MicrosoftOneDrive.node.ts
+  s_979579b45cd5ed::t_65aae52414251a 15-19,210-228,231,400,407-409,562,569-571
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "68d452c97922cb41fa019845fb2c6dd129749493",
+  "prompts": {},
+  "sessions": {
+    "s_979579b45cd5ed": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "d46085c7-21f2-43a2-b653-130250f1ca8d",
+        "model": "claude-fable-5-2"
+      },
+      "human_author": "Csaba Tuncsik <csaba.tuncsik@gmail.com>"
+    }
+  }
+}
