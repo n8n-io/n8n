@@ -341,7 +341,11 @@ async function submit() {
 										{{ project.icon.value }}
 									</N8nText>
 									<!-- A project without an icon shows the default team project icon. -->
-									<N8nIcon v-else :icon="project.icon?.value ?? 'layers'" color="text-dark" />
+									<N8nIcon
+										v-else
+										:icon="project.icon?.value ?? 'layers'"
+										:color="project.icon?.color ?? 'text-dark'"
+									/>
 									<N8nLink
 										v-if="hasProject(project.id)"
 										:to="{ name: VIEWS.PROJECTS_WORKFLOWS, params: { projectId: project.id } }"
