@@ -1243,7 +1243,7 @@ export class InstanceAiSettingsService {
 		}
 		// A current assignment outside the allowed types (legacy data) is replaced, not fatal.
 		try {
-			return await this.instanceCredentialBroker.resolveForUse(policy, ctx);
+			return await this.instanceCredentialBroker.readAssigned(policy, ctx);
 		} catch (error) {
 			if (!(error instanceof UnprocessableRequestError)) throw error;
 			return null;
@@ -1425,14 +1425,14 @@ export class InstanceAiSettingsService {
 			connection,
 			{ targetId: connection?.id, user },
 		);
-		return this.connectionForVerification(prepared);
+		return await this.connectionForVerification(prepared);
 	}
 
 	async resolveSandboxConnectionForVerification(
 		connection: InstanceAiConnectionUpdate,
 	): Promise<InstanceAiConnectionUpdate> {
 		const prepared = await this.prepareSandboxConnection(connection);
-		return this.connectionForVerification(prepared);
+		return await this.connectionForVerification(prepared);
 	}
 
 	async resolveSearchConnectionForVerification(
@@ -1443,17 +1443,19 @@ export class InstanceAiSettingsService {
 			'n8n Assistant web search',
 			connection,
 		);
-		return this.connectionForVerification(prepared);
+		return await this.connectionForVerification(prepared);
 	}
 
-	private connectionForVerification(
+	private async connectionForVerification(
 		prepared: PreparedConnection | undefined,
-	): InstanceAiConnectionUpdate {
+	): Promise<InstanceAiConnectionUpdate> {
 		if (!prepared) throw new UnexpectedError('Prepared provider connection is missing');
-		return {
-			type: prepared.credential.type,
-			data: prepared.credential.data,
-		};
+		// Verification sends the restored secret out; a named target was judged when it was read.
+		const { id, type } = prepared.credential;
+		if (id && prepared.event === 'update' && prepared.targetId === undefined) {
+			await this.instanceCredentialBroker.enforceUse({ id, type });
+		}
+		return { type, data: prepared.credential.data };
 	}
 
 	/** The saved model connections, each with the model that it ran last. */
@@ -1587,7 +1589,7 @@ export class InstanceAiSettingsService {
 		policy: InstanceCredentialUse,
 		ctx: OperationContext,
 	): Promise<void> {
-		const resolved = await this.instanceCredentialBroker.resolveForUse(policy, ctx);
+		const resolved = await this.instanceCredentialBroker.readAssigned(policy, ctx);
 		if (!resolved) return;
 		validateInstanceAiCredential(policy, { type: resolved.type, data: resolved.data });
 	}

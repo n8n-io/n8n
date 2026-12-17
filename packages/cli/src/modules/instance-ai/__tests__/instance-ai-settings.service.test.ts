@@ -353,7 +353,7 @@ describe('InstanceAiSettingsService', () => {
 				{ n8nSandboxServiceUrl: 'http://sandbox-api:8080' },
 				connectionManager,
 			);
-			instanceCredentialBroker.resolveForUse.mockResolvedValue({
+			instanceCredentialBroker.readAssigned.mockResolvedValue({
 				id: 'sandbox-cred',
 				name: 'Sandbox header',
 				type: 'httpHeaderAuth',
@@ -372,7 +372,7 @@ describe('InstanceAiSettingsService', () => {
 				connectionManager,
 			);
 			settingsRepository.upsert.mockResolvedValue(undefined as never);
-			instanceCredentialBroker.resolveForUse.mockResolvedValue({
+			instanceCredentialBroker.readAssigned.mockResolvedValue({
 				id: 'sandbox-cred',
 				name: 'Sandbox header',
 				type: 'httpHeaderAuth',
@@ -396,7 +396,7 @@ describe('InstanceAiSettingsService', () => {
 			});
 
 			it('should create and assign a credential for a new connection', async () => {
-				instanceCredentialBroker.resolveForUse.mockResolvedValue(null);
+				instanceCredentialBroker.readAssigned.mockResolvedValue(null);
 				credentialsService.createInstanceCredential.mockResolvedValue({ id: 'new-cred' } as never);
 
 				await service.updateAdminSettings(
@@ -435,7 +435,7 @@ describe('InstanceAiSettingsService', () => {
 					order.push(eventName);
 					return true;
 				});
-				instanceCredentialBroker.resolveForUse.mockResolvedValue(null);
+				instanceCredentialBroker.readAssigned.mockResolvedValue(null);
 				credentialsService.createInstanceCredential.mockResolvedValue({
 					id: 'new-cred',
 					name: 'n8n Assistant model',
@@ -469,7 +469,7 @@ describe('InstanceAiSettingsService', () => {
 			});
 
 			it('should still save a new connection when its audit event fails', async () => {
-				instanceCredentialBroker.resolveForUse.mockResolvedValue(null);
+				instanceCredentialBroker.readAssigned.mockResolvedValue(null);
 				credentialsService.createInstanceCredential.mockResolvedValue({
 					id: 'new-cred',
 					name: 'n8n Assistant model',
@@ -499,7 +499,7 @@ describe('InstanceAiSettingsService', () => {
 			});
 
 			it('should not record a new connection when the update rolls back', async () => {
-				instanceCredentialBroker.resolveForUse.mockResolvedValue(null);
+				instanceCredentialBroker.readAssigned.mockResolvedValue(null);
 				credentialsService.createInstanceCredential.mockResolvedValue({
 					id: 'new-cred',
 					name: 'n8n Assistant model',
@@ -521,7 +521,7 @@ describe('InstanceAiSettingsService', () => {
 			});
 
 			it('should not record a created credential when it updates the current one', async () => {
-				instanceCredentialBroker.resolveForUse.mockResolvedValue({
+				instanceCredentialBroker.readAssigned.mockResolvedValue({
 					id: 'cred-1',
 					name: 'n8n Assistant model',
 					type: 'openAiApi',
@@ -554,7 +554,7 @@ describe('InstanceAiSettingsService', () => {
 					order.push('transaction');
 					return await fn(operationContext);
 				});
-				instanceCredentialBroker.resolveForUse.mockResolvedValue(null);
+				instanceCredentialBroker.readAssigned.mockResolvedValue(null);
 				credentialsService.createInstanceCredential.mockResolvedValue({ id: 'new-cred' } as never);
 
 				await service.updateAdminSettings(
@@ -572,7 +572,7 @@ describe('InstanceAiSettingsService', () => {
 			});
 
 			it('should run the update hook when the connection targets the current credential', async () => {
-				instanceCredentialBroker.resolveForUse.mockResolvedValue({
+				instanceCredentialBroker.readAssigned.mockResolvedValue({
 					id: 'cred-1',
 					name: 'n8n Assistant model',
 					type: 'openAiApi',
@@ -593,7 +593,7 @@ describe('InstanceAiSettingsService', () => {
 			});
 
 			it('should unredact updates before running credential hooks', async () => {
-				instanceCredentialBroker.resolveForUse.mockResolvedValue({
+				instanceCredentialBroker.readAssigned.mockResolvedValue({
 					id: 'cred-1',
 					name: 'n8n Assistant model',
 					type: 'openAiApi',
@@ -621,7 +621,7 @@ describe('InstanceAiSettingsService', () => {
 			});
 
 			it('should reject when the assigned connection changes while its hook runs', async () => {
-				instanceCredentialBroker.resolveForUse
+				instanceCredentialBroker.readAssigned
 					.mockResolvedValueOnce({
 						id: 'cred-1',
 						name: 'n8n Assistant model',
@@ -645,7 +645,7 @@ describe('InstanceAiSettingsService', () => {
 			});
 
 			it('should reject when the assigned connection is renamed while its hook runs', async () => {
-				instanceCredentialBroker.resolveForUse
+				instanceCredentialBroker.readAssigned
 					.mockResolvedValueOnce({
 						id: 'cred-1',
 						name: 'n8n Assistant model',
@@ -672,7 +672,7 @@ describe('InstanceAiSettingsService', () => {
 			});
 
 			it('should reject when the assigned connection data changes while its hook runs', async () => {
-				instanceCredentialBroker.resolveForUse
+				instanceCredentialBroker.readAssigned
 					.mockResolvedValueOnce({
 						id: 'cred-1',
 						name: 'n8n Assistant model',
@@ -700,7 +700,7 @@ describe('InstanceAiSettingsService', () => {
 			});
 
 			it('should reject without starting a transaction when its external hook fails', async () => {
-				instanceCredentialBroker.resolveForUse.mockResolvedValue(null);
+				instanceCredentialBroker.readAssigned.mockResolvedValue(null);
 				credentialsService.createInstanceCredential.mockResolvedValue({ id: 'new-cred' } as never);
 				credentialsService.runInstanceCredentialHooks.mockRejectedValue(new Error('hook failed'));
 
@@ -714,7 +714,7 @@ describe('InstanceAiSettingsService', () => {
 			});
 
 			it('should update the existing credential in place when the type is unchanged', async () => {
-				instanceCredentialBroker.resolveForUse.mockResolvedValue({
+				instanceCredentialBroker.readAssigned.mockResolvedValue({
 					id: 'cred-1',
 					name: 'n8n Assistant model',
 					type: 'openAiApi',
@@ -748,7 +748,7 @@ describe('InstanceAiSettingsService', () => {
 			});
 
 			it('should replace the assignment without deleting the reusable old credential', async () => {
-				instanceCredentialBroker.resolveForUse.mockResolvedValue({
+				instanceCredentialBroker.readAssigned.mockResolvedValue({
 					id: 'old-cred',
 					name: 'n8n Assistant model',
 					type: 'openAiApi',
@@ -772,7 +772,7 @@ describe('InstanceAiSettingsService', () => {
 			});
 
 			it('should switch the sandbox provider and clear the other slot', async () => {
-				instanceCredentialBroker.resolveForUse.mockImplementation(async (policy) =>
+				instanceCredentialBroker.readAssigned.mockImplementation(async (policy) =>
 					policy.id === 'instance-ai:sandbox:n8n'
 						? { id: 'old-n8n', name: 'n8n Assistant sandbox', type: 'httpHeaderAuth', data: {} }
 						: null,
@@ -875,11 +875,11 @@ describe('InstanceAiSettingsService', () => {
 					operationContext,
 				);
 				// The clear path never decrypts the outgoing credential.
-				expect(instanceCredentialBroker.resolveForUse).not.toHaveBeenCalled();
+				expect(instanceCredentialBroker.readAssigned).not.toHaveBeenCalled();
 			});
 
 			it('should clear a connection even when the current assignment cannot be resolved', async () => {
-				instanceCredentialBroker.resolveForUse.mockRejectedValue(
+				instanceCredentialBroker.readAssigned.mockRejectedValue(
 					new UnprocessableRequestError('not valid for instance credential use'),
 				);
 				instanceCredentialBroker.getAssignedCredentialId.mockImplementation(async (policy) =>
@@ -896,7 +896,7 @@ describe('InstanceAiSettingsService', () => {
 			});
 
 			it('should replace an unresolvable legacy assignment with a new credential', async () => {
-				instanceCredentialBroker.resolveForUse
+				instanceCredentialBroker.readAssigned
 					.mockRejectedValueOnce(new UnprocessableRequestError('not valid'))
 					.mockRejectedValueOnce(new UnprocessableRequestError('not valid'))
 					.mockResolvedValue({
@@ -939,11 +939,11 @@ describe('InstanceAiSettingsService', () => {
 					expect.objectContaining({ id: 'instance-ai:sandbox:n8n' }),
 					operationContext,
 				);
-				expect(instanceCredentialBroker.resolveForUse).not.toHaveBeenCalled();
+				expect(instanceCredentialBroker.readAssigned).not.toHaveBeenCalled();
 			});
 
 			it('should reject an inline model connection whose saved data fails validation', async () => {
-				instanceCredentialBroker.resolveForUse.mockResolvedValueOnce(null).mockResolvedValue({
+				instanceCredentialBroker.readAssigned.mockResolvedValueOnce(null).mockResolvedValue({
 					id: 'new-cred',
 					name: 'n8n Assistant model',
 					type: 'anthropicApi',
@@ -962,7 +962,7 @@ describe('InstanceAiSettingsService', () => {
 			});
 
 			it('should reject an inline model connection without a model name before writing', async () => {
-				instanceCredentialBroker.resolveForUse.mockResolvedValue(null);
+				instanceCredentialBroker.readAssigned.mockResolvedValue(null);
 				credentialsService.createInstanceCredential.mockResolvedValue({ id: 'new-cred' } as never);
 
 				await expect(
@@ -1153,7 +1153,7 @@ describe('InstanceAiSettingsService', () => {
 			});
 
 			it('should reject an unsupported connection type', async () => {
-				instanceCredentialBroker.resolveForUse.mockResolvedValue(null);
+				instanceCredentialBroker.readAssigned.mockResolvedValue(null);
 
 				await expect(
 					service.updateAdminSettings(
@@ -1175,7 +1175,7 @@ describe('InstanceAiSettingsService', () => {
 				beforeEach(() => {
 					persistedSettingsValue = JSON.stringify({ modelName: 'gpt-5' });
 					instanceCredentialBroker.getAssignedCredentialId.mockResolvedValue('cred-1');
-					instanceCredentialBroker.resolveForUse.mockResolvedValue({
+					instanceCredentialBroker.readAssigned.mockResolvedValue({
 						id: 'cred-1',
 						name: 'n8n Assistant model',
 						type: 'openAiApi',
@@ -1313,7 +1313,7 @@ describe('InstanceAiSettingsService', () => {
 
 				it('changes the model of the instance when the saved connection is the one in use', async () => {
 					instanceCredentialBroker.getAssignedCredentialId.mockResolvedValue('cred-2');
-					instanceCredentialBroker.resolveForUse.mockResolvedValue(savedConnection);
+					instanceCredentialBroker.readAssigned.mockResolvedValue(savedConnection);
 
 					const response = await service.updateAdminSettings(
 						{
@@ -1418,7 +1418,7 @@ describe('InstanceAiSettingsService', () => {
 			});
 
 			it('should stop when the current connection cannot be resolved', async () => {
-				instanceCredentialBroker.resolveForUse.mockRejectedValue(new Error('database unavailable'));
+				instanceCredentialBroker.readAssigned.mockRejectedValue(new Error('database unavailable'));
 
 				await expect(
 					service.updateAdminSettings(
@@ -1430,7 +1430,7 @@ describe('InstanceAiSettingsService', () => {
 			});
 
 			it('should reject incomplete Daytona credentials', async () => {
-				instanceCredentialBroker.resolveForUse.mockResolvedValue({
+				instanceCredentialBroker.readAssigned.mockResolvedValue({
 					id: 'daytona-cred',
 					name: 'n8n Assistant sandbox',
 					type: 'daytonaApi',
@@ -1446,7 +1446,7 @@ describe('InstanceAiSettingsService', () => {
 			});
 
 			it('should reject invalid SearXNG URLs', async () => {
-				instanceCredentialBroker.resolveForUse.mockResolvedValue({
+				instanceCredentialBroker.readAssigned.mockResolvedValue({
 					id: 'search-cred',
 					name: 'n8n Assistant web search',
 					type: 'searXngApi',
@@ -2916,7 +2916,7 @@ describe('InstanceAiSettingsService', () => {
 		});
 
 		it('rejects assigning a model credential with incomplete data', async () => {
-			instanceCredentialBroker.resolveForUse.mockResolvedValue({
+			instanceCredentialBroker.readAssigned.mockResolvedValue({
 				id: 'cred-1',
 				name: 'Admin model',
 				type: 'anthropicApi',
@@ -2932,7 +2932,7 @@ describe('InstanceAiSettingsService', () => {
 		});
 
 		it('accepts a model credential that only provides a base url', async () => {
-			instanceCredentialBroker.resolveForUse.mockResolvedValue({
+			instanceCredentialBroker.readAssigned.mockResolvedValue({
 				id: 'cred-1',
 				name: 'Admin model',
 				type: 'anthropicApi',
@@ -3514,7 +3514,7 @@ describe('InstanceAiSettingsService', () => {
 	describe('verification connection resolution', () => {
 		beforeEach(() => {
 			credentialsService.unredact.mockImplementation((_data, currentData) => currentData);
-			instanceCredentialBroker.resolveForUse.mockImplementation(async (policy) => {
+			instanceCredentialBroker.readAssigned.mockImplementation(async (policy) => {
 				if (policy.id === INSTANCE_AI_MODEL_CREDENTIAL_POLICY.id) {
 					return {
 						id: 'model-credential',
@@ -4845,7 +4845,7 @@ describe('InstanceAiSettingsService', () => {
 			instanceCredentialBroker.getAssignedCredentialId.mockImplementation(async (policy) =>
 				policy.id === 'instance-ai:model' ? 'cred-1' : null,
 			);
-			instanceCredentialBroker.resolveForUse.mockResolvedValue({
+			instanceCredentialBroker.readAssigned.mockResolvedValue({
 				id: 'cred-1',
 				name: 'n8n Assistant model',
 				type: 'openAiApi',

@@ -8,6 +8,7 @@ import { UserError } from '@n8n/errors';
 import path from 'path';
 import z from 'zod/v3';
 
+import { CredentialsService } from '@/credentials/credentials.service';
 import type { ICredentialsDecryptedDb } from '@/interfaces';
 
 import { BaseCommand } from '../base-command';
@@ -57,6 +58,12 @@ const flagsSchema = z.object({
 	flagsSchema,
 })
 export class ExportCredentialsCommand extends BaseCommand<z.infer<typeof flagsSchema>> {
+	async init() {
+		await super.init();
+		await this.initLicense();
+		await this.initPolicyEnforcement();
+	}
+
 	// eslint-disable-next-line complexity
 	async run() {
 		const { flags } = this;
@@ -123,9 +130,19 @@ export class ExportCredentialsCommand extends BaseCommand<z.infer<typeof flagsSc
 		});
 
 		if (flags.decrypted) {
+			const credentialsService = Container.get(CredentialsService);
 			for (let i = 0; i < credentials.length; i++) {
-				const { name, type, data } = credentials[i];
+				const { name, type, data, usageScope, shared } = credentials[i];
 				const id = credentials[i].id;
+				const projectId =
+					usageScope === 'instance'
+						? null
+						: (shared?.find(({ role }) => role === 'credential:owner')?.projectId ?? null);
+				await credentialsService.enforceCredentialUse(
+					{ id, type },
+					{ kind: 'system', reason: 'cli-export' },
+					projectId,
+				);
 				const credential = new Credentials({ id, name }, type, data);
 				const plainData = await credential.getData();
 				(credentials[i] as ICredentialsDecryptedDb).data = plainData;

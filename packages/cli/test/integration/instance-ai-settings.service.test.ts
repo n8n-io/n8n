@@ -13,6 +13,7 @@ import { CredentialsService } from '@/credentials/credentials.service';
 import { InstanceCredentialBroker } from '@/credentials/instance-credential-broker';
 import { License } from '@/license';
 import { PolicyEnforcementService } from '@/policy/policy-enforcement.service';
+import { PolicyViolationError } from '@/policy/policy-violation.error';
 import {
 	INSTANCE_AI_DAYTONA_CREDENTIAL_POLICY,
 	INSTANCE_AI_MODEL_CREDENTIAL_POLICY,
@@ -166,6 +167,58 @@ describe('InstanceAiSettingsService (integration)', () => {
 			Container.get(CredentialsService).decrypt(credential, true),
 		).resolves.toMatchObject({
 			apiKey: 'test-key',
+		});
+	});
+
+	describe('credential policy', () => {
+		const blockCredentialDecrypt = () =>
+			vi
+				.spyOn(Container.get(PolicyEnforcementService), 'enforceCredentialDecrypt')
+				.mockRejectedValue(
+					new PolicyViolationError([
+						{ kind: 'credential-type-unavailable', checkId: 'test.check', message: 'not allowed' },
+					]),
+				);
+
+		it('uses no admin model config when the credential policy blocks the assigned model credential', async () => {
+			await service.updateAdminSettings(modelUpdate, owner);
+			await expect(service.resolveCredentialModelConfig(owner)).resolves.not.toBeNull();
+			const enforceCredentialDecrypt = blockCredentialDecrypt();
+
+			await expect(service.resolveCredentialModelConfig(owner)).resolves.toBeNull();
+			expect(enforceCredentialDecrypt).toHaveBeenCalledWith(
+				expect.objectContaining({ credentialType: 'openAiApi', consumer: null, projectId: null }),
+				{ kind: 'system', reason: 'instance-credential' },
+			);
+		});
+
+		it('refuses to restore redacted fields for verification when the credential policy blocks the assigned credential', async () => {
+			await service.updateAdminSettings(modelUpdate, owner);
+			const redacted = { type: 'openAiApi', data: { apiKey: CREDENTIAL_BLANKING_VALUE } };
+			await expect(
+				service.resolveModelConnectionForVerification(redacted, owner),
+			).resolves.toMatchObject({ data: { apiKey: 'test-key' } });
+			blockCredentialDecrypt();
+
+			await expect(service.resolveModelConnectionForVerification(redacted, owner)).rejects.toThrow(
+				PolicyViolationError,
+			);
+		});
+
+		it('updates an assigned connection whose type the credential policy blocks for use', async () => {
+			const created = await service.updateAdminSettings(modelUpdate, owner);
+			blockCredentialDecrypt();
+
+			const updated = await service.updateAdminSettings(
+				{
+					modelConnection: { type: 'openAiApi', data: { apiKey: CREDENTIAL_BLANKING_VALUE } },
+					modelName: 'gpt-5.1',
+				},
+				owner,
+			);
+
+			expect(updated.modelCredentialId).toBe(created.modelCredentialId);
+			expect(updated.modelName).toBe('gpt-5.1');
 		});
 	});
 
