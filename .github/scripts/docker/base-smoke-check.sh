@@ -50,6 +50,10 @@ case "$ID" in
 		;;
 	debian)
 		require_file /var/lib/dpkg/status
+		# Execute Command uses /bin/sh -c. Existing Debian workflows use Bash syntax.
+		/bin/sh -c '[[ -f /etc/os-release ]]' || fail 'Expected Bash syntax in /bin/sh'
+		[ "$(printf 'é' | wc -m)" = 1 ] || fail 'Expected UTF-8 character counting'
+		[ "$(printf 'Z\na\n' | sort | head -n 1)" = a ] || fail 'Expected en_US sort order'
 		# Vendor clients load libaio. The bundled librdkafka loads the other libraries.
 		for lib in libaio.so.1 libsasl2.so.2 libssl.so.3 libcrypto.so.3 liblz4.so.1 libzstd.so.1 libxxhash.so.0 libz.so.1; do
 			require_file /usr/lib/*-linux-gnu/"$lib"

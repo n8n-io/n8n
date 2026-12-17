@@ -32,6 +32,7 @@ const server: McpServerListItem = {
 	createdAt: '2026-11-24T10:00:00.000Z',
 	updatedAt: '2026-11-24T10:00:00.000Z',
 	toolCount: 1,
+	fileCount: 0,
 	connectionCount: 0,
 };
 
@@ -109,6 +110,39 @@ describe('McpServerCard', () => {
 		expect(windowOpenSpy).toHaveBeenCalledWith('/workflow/wf-1', '_blank', 'noopener,noreferrer');
 		expect(router.currentRoute.value.path).toBe(LIST_PATH);
 	});
+
+	it.each([
+		{ case: 'only files', toolCount: 0, fileCount: 4, pill: false, files: '4 files', empty: false },
+		{ case: 'one file', toolCount: 0, fileCount: 1, pill: false, files: '1 file', empty: false },
+		{
+			case: 'tools and files',
+			toolCount: 1,
+			fileCount: 2,
+			pill: true,
+			files: '2 files',
+			empty: false,
+		},
+		{ case: 'nothing', toolCount: 0, fileCount: 0, pill: false, files: null, empty: true },
+		{
+			case: 'unknown counts',
+			toolCount: null,
+			fileCount: null,
+			pill: false,
+			files: null,
+			empty: false,
+		},
+	])(
+		'shows what a server with $case serves',
+		async ({ toolCount, fileCount, pill, files, empty }) => {
+			await render({ toolCount, fileCount });
+
+			expect(Boolean(screen.queryByTestId('mcp-server-card-items-pill'))).toBe(pill);
+			expect(screen.queryByTestId('mcp-server-card-files')?.textContent?.trim() ?? null).toBe(
+				files,
+			);
+			expect(Boolean(screen.queryByTestId('mcp-server-card-empty'))).toBe(empty);
+		},
+	);
 
 	it.each<[string, McpServerListItem['publishState'], string | null]>([
 		[

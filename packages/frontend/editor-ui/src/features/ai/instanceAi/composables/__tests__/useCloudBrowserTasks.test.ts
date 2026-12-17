@@ -123,7 +123,7 @@ describe('useCloudBrowserTasks', () => {
 				makeRuntime([makeNode({ toolCalls: [requestUserAction({ reason: 'Log in, please' })] })]),
 			);
 
-			expect(tasks.value[0].userAction).toEqual({ reason: 'Log in, please' });
+			expect(tasks.value[0].userAction).toEqual({ reason: 'Log in, please', userHasControl: true });
 		});
 
 		it('marks a request to sign in', () => {
@@ -138,6 +138,7 @@ describe('useCloudBrowserTasks', () => {
 			expect(tasks.value[0].userAction).toEqual({
 				reason: 'Sign in, please',
 				isLoginRequest: true,
+				userHasControl: true,
 			});
 		});
 
@@ -152,7 +153,10 @@ describe('useCloudBrowserTasks', () => {
 					]),
 				);
 
-				expect(tasks.value[0].userAction).toEqual({ reason: 'Solve the CAPTCHA' });
+				expect(tasks.value[0].userAction).toEqual({
+					reason: 'Solve the CAPTCHA',
+					userHasControl: true,
+				});
 			},
 		);
 
