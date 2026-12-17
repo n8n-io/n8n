@@ -15,6 +15,7 @@ import { InstanceSettings } from 'n8n-core';
 export class AgentEvalsModule implements ModuleInterface {
 	async entities() {
 		const { AgentGoldCase } = await import('./entities/agent-gold-case.entity.js');
+		const { AgentModelDismissal } = await import('./entities/agent-model-dismissal.entity.js');
 		const { AgentModelComparison } = await import('./entities/agent-model-comparison.entity.js');
 		const { AgentModelComparisonRun } = await import(
 			'./entities/agent-model-comparison-run.entity.js'
@@ -29,6 +30,7 @@ export class AgentEvalsModule implements ModuleInterface {
 
 		return [
 			AgentGoldCase,
+			AgentModelDismissal,
 			AgentModelComparison,
 			AgentModelComparisonRun,
 			AgentModelComparisonRecording,
