@@ -578,7 +578,12 @@ describe('ModelUsageRepository', () => {
 			it('ranks models and agents by their keys', async () => {
 				await repository.insertIgnoringDuplicates(
 					[
-						row({ finishedAt: at('01T10:00:00'), agentId: 'agent-1', estimatedCostUsd: 1 }),
+						row({
+							finishedAt: at('01T10:00:00'),
+							callerType: 'agent',
+							agentId: 'agent-1',
+							estimatedCostUsd: 1,
+						}),
 						row({
 							finishedAt: at('01T10:00:00'),
 							provider: 'anthropic',
@@ -598,6 +603,28 @@ describe('ModelUsageRepository', () => {
 					},
 					{ key: 'openai/gpt-5', label: 'openai/gpt-5', calls: 1, costUsd: 1 },
 				]);
+				expect(await top('agent')).toEqual([{ key: 'agent-1', label: '', calls: 1, costUsd: 1 }]);
+			});
+
+			it('leaves the system agents of the n8n Assistant out of the top agents', async () => {
+				await repository.insertIgnoringDuplicates(
+					[
+						row({
+							finishedAt: at('01T10:00:00'),
+							callerType: 'agent',
+							agentId: 'agent-1',
+							estimatedCostUsd: 1,
+						}),
+						row({
+							finishedAt: at('01T10:00:00'),
+							callerType: 'instance-ai',
+							agentId: 'self-healing',
+							estimatedCostUsd: 5,
+						}),
+					],
+					{},
+				);
+
 				expect(await top('agent')).toEqual([{ key: 'agent-1', label: '', calls: 1, costUsd: 1 }]);
 			});
 		});

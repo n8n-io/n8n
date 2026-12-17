@@ -378,8 +378,8 @@ describe('AgentsModule', () => {
 		it('registers the agent repository as the agent name lookup', async () => {
 			setUpContainerForInit();
 			const agentRepository = Container.get(AgentRepository);
-			vi.mocked(agentRepository.findNamesAndProjectsByIds).mockResolvedValue([
-				{ id: 'agent-1', name: 'Support agent', projectId: 'project-1', isArchived: false },
+			vi.mocked(agentRepository.findNamesByIds).mockResolvedValue([
+				{ id: 'agent-1', name: 'Support agent' },
 			]);
 
 			await module.init();
@@ -387,10 +387,7 @@ describe('AgentsModule', () => {
 			await expect(
 				Container.get(AgentNameLookupProxy).findNamesByIds(['agent-1', 'agent-gone']),
 			).resolves.toEqual(new Map([['agent-1', 'Support agent']]));
-			expect(agentRepository.findNamesAndProjectsByIds).toHaveBeenCalledWith(
-				['agent-1', 'agent-gone'],
-				{},
-			);
+			expect(agentRepository.findNamesByIds).toHaveBeenCalledWith(['agent-1', 'agent-gone']);
 		});
 
 		it('registers the agent service accounts with the share pickers', async () => {

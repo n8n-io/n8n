@@ -35,7 +35,7 @@ and admins have.
 | Route | Returns |
 |---|---|
 | `GET /rest/model-usage/calls` | One page of the calls in a time range, newest first by default, with the names of their workflow, project, user and credential, and the email of who pays |
-| `GET /rest/model-usage/summary` | The totals, one total for each UTC day, and the five most expensive workflows, agents, users, credentials and models |
+| `GET /rest/model-usage/summary` | The totals, one total for each UTC day, and the five most expensive workflows, agents (not the system agents of the n8n Assistant), users, credentials and models |
 
 - A range is `from` (included) and `to` (excluded), as ISO date-times. A range that does not end
   after it starts, or that is longer than the retention period, gets a 400. One day of slack lets

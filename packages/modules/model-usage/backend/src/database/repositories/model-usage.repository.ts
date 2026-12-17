@@ -88,7 +88,11 @@ const GROUP_COLUMNS: Record<
 		names: 'wf',
 	},
 	// No label here: agents are in a table of another module. The service adds their names.
-	agent: { key: 'usage.agentId', where: 'usage.agentId IS NOT NULL' },
+	// Agents only: calls of the n8n Assistant also name its system agent, and count as Assistant calls.
+	agent: {
+		key: 'usage.agentId',
+		where: "usage.agentId IS NOT NULL AND usage.callerType = 'agent'",
+	},
 	// The user who pays: the publisher of the workflow for a production run.
 	user: {
 		// Cast: the column is a uuid on Postgres.
