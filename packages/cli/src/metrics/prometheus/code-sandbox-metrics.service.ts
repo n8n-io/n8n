@@ -1,4 +1,3 @@
-import type {} from '@n8n/backend-module-code-sandbox';
 import { EventService } from '@n8n/backend-services';
 import { CodeExecutionConfig, PrometheusMetricsConfig } from '@n8n/config';
 import { Time } from '@n8n/constants';
