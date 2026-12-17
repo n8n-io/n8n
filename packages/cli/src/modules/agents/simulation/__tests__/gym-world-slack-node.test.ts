@@ -121,6 +121,7 @@ describe('a Slack tool in a test chat on the Gym backend', () => {
 			vendorForNodeType: async (nodeType) =>
 				nodeType.startsWith('n8n-nodes-base.slack') ? 'slack' : undefined,
 			vendorForHost: async (host) => (host === 'slack.com' ? 'slack' : undefined),
+			credentialFields: async () => undefined,
 			openTenant: async (id) => ({
 				id,
 				handle,

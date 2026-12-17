@@ -4757,6 +4757,30 @@ describe('LogStreamingEventRelay', () => {
 	});
 
 	describe('MCP server events', () => {
+		it('sends an audit event when a builder publishes a custom MCP server', () => {
+			eventService.emit('mcp-server-published', {
+				userId: 'user-1',
+				source: 'ui',
+				serverId: 'server-1',
+				projectId: 'project-1',
+				versionNumber: 4,
+				capabilityCount: 6,
+				changedCapabilityCount: 2,
+				firstPublish: false,
+			});
+
+			expect(eventBus.sendAuditEvent).toHaveBeenCalledWith({
+				eventName: 'n8n.audit.mcp-server.published',
+				payload: {
+					userId: 'user-1',
+					serverId: 'server-1',
+					projectId: 'project-1',
+					versionNumber: 4,
+					source: 'ui',
+				},
+			});
+		});
+
 		it('should log on `mcp-oauth-completed` event', () => {
 			const event: RelayEventMap['mcp-oauth-completed'] = {
 				userId: 'user-mcp-1',

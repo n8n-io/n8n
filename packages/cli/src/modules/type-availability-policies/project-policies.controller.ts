@@ -27,7 +27,7 @@ import type { Response } from 'express';
 import { CredentialTypes } from '@/credential-types';
 import { NodeTypes } from '@/node-types';
 
-import { CREDENTIAL_TYPES_KIND, NODE_TYPES_KIND } from './constants';
+import { CREDENTIAL_TYPES_KIND, NODE_TYPES_KIND, POLICY_MANAGE_SCOPE } from './constants';
 import { UNCONFIGURED_VERSION } from './effective-policy';
 import { ListedNodeTypes } from './listed-node-types';
 import { TypeAvailabilityPolicyService } from './type-availability-policy.service';
@@ -151,7 +151,7 @@ export class ProjectPoliciesController {
 
 /** `@GlobalScope` checks one scope, and these routes cover credential types too. */
 function assertCanManageBothKinds(user: User) {
-	if (!hasGlobalScope(user, 'credentialTypePolicy:manage')) {
+	if (!hasGlobalScope(user, POLICY_MANAGE_SCOPE[CREDENTIAL_TYPES_KIND])) {
 		throw new ForbiddenError(MISSING_SCOPE_ERROR_MESSAGE);
 	}
 }

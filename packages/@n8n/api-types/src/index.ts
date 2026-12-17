@@ -661,6 +661,15 @@ export {
 	agentFeedbackToolInputSchema,
 	INSTANCE_AI_EVAL_SCENARIO_HINTS_MAX_LENGTH,
 } from './schemas/instance-ai.schema';
+export {
+	addInstanceAiEvalAgentUsage,
+	instanceAiEvalAgentSubAgentUsageSchema,
+	instanceAiEvalAgentTurnTimingSchema,
+	instanceAiEvalAgentUsageSchema,
+	type InstanceAiEvalAgentSubAgentUsage,
+	type InstanceAiEvalAgentTurnTiming,
+	type InstanceAiEvalAgentUsage,
+} from './schemas/instance-ai-eval-agent-usage.schema';
 
 export type {
 	InstanceAiPromptConfiguration,
@@ -1306,3 +1315,5 @@ export type {
 	AgentTestRunCommitActionResult,
 	AgentTestRunCommitResponse,
 } from './schemas/agent-safe-testing.schema';
+
+export type { ExecutionAgentRun } from './execution-agent-run';

@@ -4,7 +4,11 @@ import { LOWEST_SHUTDOWN_PRIORITY, OnShutdown } from '@n8n/decorators';
 import { Service } from '@n8n/di';
 import { OperationalError } from '@n8n/errors';
 
-import type { AgentSimulationGym, AgentSimulationGymTenant } from './agent-simulation-gym';
+import type {
+	AgentSimulationGym,
+	AgentSimulationGymTenant,
+	GymCredentialFields,
+} from './agent-simulation-gym';
 import { InProcessGymTenantAdapter } from './in-process-gym-tenant';
 
 /**
@@ -13,11 +17,17 @@ import { InProcessGymTenantAdapter } from './in-process-gym-tenant';
  */
 interface ProviderIndex {
 	byNodeType: Map<string, string>;
+	byCredentialType: Map<string, GymCredentialFields>;
 	byHost: Map<string, string[]>;
 	byHostSuffix: Array<{ suffix: string; vendor: string }>;
-	/** The service that answers a host that several services share, whatever the node. */
+	/**
+	 * The service that answers a host that several services share, when the service of the node
+	 * does not serve the host or is not in scope, or when no node is known.
+	 */
 	sharedHostDefaults: Set<string>;
 	providerOf: Map<string, string>;
+	/** The IDs of all built-in providers. */
+	providerIds: Set<string>;
 }
 
 interface LoadedGym {
@@ -33,14 +43,18 @@ interface LoadedGym {
 export class TsAiGym implements AgentSimulationGym {
 	private loading: Promise<LoadedGym> | undefined;
 
+	/** The provider lists that this process logged already, so each one logs once. */
+	private readonly warnedProviderLists = new Set<string>();
+
 	constructor(private readonly logger: Logger) {
 		this.logger = this.logger.scoped('agents');
 	}
 
 	async vendorForNodeType(nodeType: string, providers?: string[]): Promise<string | undefined> {
 		const { index } = await this.load();
+		const scope = this.scopeOf(index, providers);
 		const vendor = index.byNodeType.get(nodeType);
-		return vendor && inScope(index, vendor, providers) ? vendor : undefined;
+		return vendor && inScope(index, vendor, scope) ? vendor : undefined;
 	}
 
 	async vendorForHost(
@@ -49,26 +63,45 @@ export class TsAiGym implements AgentSimulationGym {
 		providers?: string[],
 	): Promise<string | undefined> {
 		const { index } = await this.load();
+		const scope = this.scopeOf(index, providers);
 		const candidates = candidatesFor(index, normalizeHost(host)).filter((vendor) =>
-			inScope(index, vendor, providers),
+			inScope(index, vendor, scope),
 		);
 		if (candidates.length < 2) return candidates[0];
-		const shared = candidates.find((vendor) => index.sharedHostDefaults.has(vendor));
-		if (shared) return shared;
-		// Each vendor has its own world. The world of a different vendor must not answer for the node.
+		// Each vendor has its own world. When the vendor of the node serves the host and is in
+		// scope, it answers, also when the host has a shared default. For example, a Gmail tool
+		// goes to `gmail`, not to the `google` service of Google Sheets.
 		const own = nodeType ? index.byNodeType.get(nodeType) : undefined;
-		return own && candidates.includes(own) ? own : undefined;
+		if (own && candidates.includes(own)) return own;
+		// Then the shared default answers. When the host has no shared default, the world of a
+		// different vendor must not answer for the node.
+		return candidates.find((vendor) => index.sharedHostDefaults.has(vendor));
+	}
+
+	async credentialFields(
+		credentialType: string,
+		providers?: string[],
+	): Promise<GymCredentialFields | undefined> {
+		const { index } = await this.load();
+		const fields = index.byCredentialType.get(credentialType);
+		return fields && inScope(index, fields.vendor, this.scopeOf(index, providers))
+			? fields
+			: undefined;
 	}
 
 	async openTenant(id: string): Promise<AgentSimulationGymTenant> {
 		const { gym } = await this.load();
 		// This Gym has no management routes on the vendor hosts: a tenant answers them with 404.
-		return new InProcessGymTenantAdapter(await gym.createTenant({ id }), () => false);
+		return new InProcessGymTenantAdapter(await gym.createTenant({ id }), () => false, this.logger);
 	}
 
 	async importTenant(id: string, exported: unknown): Promise<AgentSimulationGymTenant> {
 		const { gym } = await this.load();
-		return new InProcessGymTenantAdapter(await gym.importTenant(exported, { id }), () => false);
+		return new InProcessGymTenantAdapter(
+			await gym.importTenant(exported, { id }),
+			() => false,
+			this.logger,
+		);
 	}
 
 	/** Runs after the test chats closed their tenants. */
@@ -80,6 +113,29 @@ export class TsAiGym implements AgentSimulationGym {
 		} catch {
 			// A Gym that did not load has nothing to close.
 		}
+	}
+
+	/**
+	 * The providers of a chat without the IDs that the Gym does not know. A typo in the flag
+	 * payload must not block every tool. When no ID is known, every built-in provider is in
+	 * scope. Each list logs once.
+	 */
+	private scopeOf(index: ProviderIndex, providers: string[] | undefined): string[] | undefined {
+		if (!providers) return undefined;
+		const unknownProviders = providers.filter((id) => !index.providerIds.has(id));
+		if (unknownProviders.length === 0) return providers;
+		const known = providers.filter((id) => index.providerIds.has(id));
+		const listKey = providers.join('\u0000');
+		if (!this.warnedProviderLists.has(listKey)) {
+			this.warnedProviderLists.add(listKey);
+			this.logger.warn(
+				known.length > 0
+					? 'The test chat names an unknown provider of the TypeScript AI Gym. The test chat ignores it.'
+					: 'The test chat names only unknown providers of the TypeScript AI Gym. The test chat uses every built-in provider.',
+				{ unknownProviders, knownProviders: [...index.providerIds] },
+			);
+		}
+		return known.length > 0 ? known : undefined;
 	}
 
 	/** A failed load is final: the package does not change while the process runs. */
@@ -130,14 +186,24 @@ function candidatesFor(index: ProviderIndex, name: string): string[] {
 function indexProviders(manifest: GymManifest): ProviderIndex {
 	const index: ProviderIndex = {
 		byNodeType: new Map(),
+		byCredentialType: new Map(),
 		byHost: new Map(),
 		byHostSuffix: [],
 		sharedHostDefaults: new Set(),
 		providerOf: new Map(),
+		providerIds: new Set(),
 	};
 	for (const provider of manifest.providers) {
+		index.providerIds.add(provider.id);
 		for (const [nodeType, service] of Object.entries(provider.n8n.nodeTypes)) {
 			index.byNodeType.set(nodeType, service);
+		}
+		for (const [credentialType, declared] of Object.entries(provider.n8n.credentialTypes)) {
+			index.byCredentialType.set(credentialType, {
+				vendor: declared.service,
+				...(declared.signingSecretField ? { signingSecretField: declared.signingSecretField } : {}),
+				...(declared.urlFields ? { urlFields: { ...declared.urlFields } } : {}),
+			});
 		}
 		for (const service of provider.services) {
 			index.providerOf.set(service.slug, provider.id);

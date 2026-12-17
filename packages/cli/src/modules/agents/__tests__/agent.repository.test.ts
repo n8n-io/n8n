@@ -35,11 +35,11 @@ describe('AgentRepository', () => {
 	describe('findByIdAndProjectId', () => {
 		it('calls findOne with id, projectId, and the activeVersion relation', async () => {
 			const agent = mock<Agent>({ id: 'agent-1', projectId: 'project-1' });
-			vi.spyOn(repository, 'findOne').mockResolvedValue(agent);
+			entityManager.findOne.mockResolvedValue(agent);
 
 			const result = await repository.findByIdAndProjectId('agent-1', 'project-1');
 
-			expect(repository.findOne).toHaveBeenCalledWith({
+			expect(entityManager.findOne).toHaveBeenCalledWith(Agent, {
 				where: { id: 'agent-1', projectId: 'project-1', scope: 'project' },
 				relations: { activeVersion: true, tags: true },
 			});
@@ -47,7 +47,7 @@ describe('AgentRepository', () => {
 		});
 
 		it('returns null when no agent matches', async () => {
-			vi.spyOn(repository, 'findOne').mockResolvedValue(null);
+			entityManager.findOne.mockResolvedValue(null);
 
 			const result = await repository.findByIdAndProjectId('agent-1', 'project-1');
 
@@ -67,6 +67,46 @@ describe('AgentRepository', () => {
 				relations: { activeVersion: true, tags: true },
 			});
 			expect(result).toBe(agent);
+		});
+	});
+
+	describe('findNameAndProject', () => {
+		it.each([
+			['its id', { id: 'instance-agent' }],
+			['its service account', { identityId: 'account-1' }],
+		])(
+			'reads an agent of any scope by %s, so an instance agent has no project',
+			async (_case, by) => {
+				vi.spyOn(repository, 'findOne').mockResolvedValue(
+					mock<Agent>({ id: 'instance-agent', name: 'Builder', projectId: null }),
+				);
+
+				const result = await repository.findNameAndProject(by);
+
+				expect(repository.findOne).toHaveBeenCalledWith({
+					select: { id: true, name: true, projectId: true },
+					where: by,
+				});
+				expect(result).toEqual({ id: 'instance-agent', name: 'Builder', projectId: null });
+			},
+		);
+
+		it('returns the project of a project agent', async () => {
+			vi.spyOn(repository, 'findOne').mockResolvedValue(
+				mock<Agent>({ id: 'agent-1', name: 'Support Agent', projectId: 'project-1' }),
+			);
+
+			await expect(repository.findNameAndProject({ id: 'agent-1' })).resolves.toEqual({
+				id: 'agent-1',
+				name: 'Support Agent',
+				projectId: 'project-1',
+			});
+		});
+
+		it('returns null when no agent matches', async () => {
+			vi.spyOn(repository, 'findOne').mockResolvedValue(null);
+
+			await expect(repository.findNameAndProject({ identityId: 'gone' })).resolves.toBeNull();
 		});
 	});
 
@@ -97,11 +137,11 @@ describe('AgentRepository', () => {
 	describe('findByProjectId', () => {
 		it('calls find ordered by updatedAt descending with the activeVersion relation', async () => {
 			const agents = [mock<Agent>(), mock<Agent>()];
-			vi.spyOn(repository, 'find').mockResolvedValue(agents);
+			entityManager.find.mockResolvedValue(agents);
 
 			const result = await repository.findByProjectId('project-1');
 
-			expect(repository.find).toHaveBeenCalledWith({
+			expect(entityManager.find).toHaveBeenCalledWith(Agent, {
 				where: { projectId: 'project-1', scope: 'project' },
 				relations: { activeVersion: true },
 				order: { updatedAt: 'DESC' },
@@ -110,7 +150,7 @@ describe('AgentRepository', () => {
 		});
 
 		it('returns an empty array when the project has no agents', async () => {
-			vi.spyOn(repository, 'find').mockResolvedValue([]);
+			entityManager.find.mockResolvedValue([]);
 
 			const result = await repository.findByProjectId('project-1');
 

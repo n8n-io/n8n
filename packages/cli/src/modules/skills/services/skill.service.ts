@@ -73,6 +73,7 @@ import {
 	type McpSkillFile,
 	type McpSkillListItem,
 	type ResolvedSkillRow,
+	type SkillAvailability,
 	type SkillMoveOptions,
 	type SkillSaveResult,
 	type SkillTarget,
@@ -472,6 +473,15 @@ export class SkillService {
 			availableToMCP: true,
 		});
 		return { count: page.count, skills: await this.mcpListItems(page.skills, isKnown) };
+	}
+
+	/** The id of the latest version of each skill, keyed by skill id, for a custom MCP server. */
+	async latestVersionIdsForMcpServer(
+		skillIds: string[],
+		ctx: OperationContext,
+	): Promise<Map<string, string>> {
+		if (skillIds.length === 0) return new Map();
+		return await this.skillRepository.findLatestVersionIds(skillIds, ctx);
 	}
 
 	/**
@@ -914,6 +924,42 @@ export class SkillService {
 	): Promise<Map<string, LatestSkill>> {
 		const rows = await this.skillRepository.findLatestSaved(skillIds, ctx);
 		return new Map([...rows].map(([id, row]) => [id, toLatestSkill(row)]));
+	}
+
+	/** Read saved content and transfer identities. The caller checks read access. */
+	async findForExport(skillIds: string[], versionIds: string[], ctx: OperationContext = {}) {
+		const [latest, pinned] = await Promise.all([
+			this.skillRepository.findLatestSaved(skillIds, ctx),
+			this.skillRepository.findVersionsByIds(versionIds, ctx),
+		]);
+		const versions = (rows: Map<string, ResolvedSkillRow>) =>
+			new Map(
+				[...rows].map(([id, row]) => [
+					id,
+					{
+						...toLatestSkill(row),
+						snapshotId: row.version.originVersionId ?? row.version.id,
+						availableToAssistant: row.skill.availableToAssistant,
+						availableToMCP: row.skill.availableToMCP,
+					},
+				]),
+			);
+		return { latest: versions(latest), pinned: versions(pinned) };
+	}
+
+	/** The caller checks read access. A missing Skill has no entry. */
+	async findAvailability(
+		skillIds: string[],
+		ctx: OperationContext = {},
+	): Promise<Map<string, SkillAvailability>> {
+		if (skillIds.length === 0) return new Map();
+		const skills = await this.skillRepository.findByIds(skillIds, ctx);
+		return new Map(
+			skills.map(({ id, availableToAssistant, availableToMCP }) => [
+				id,
+				{ availableToAssistant, availableToMCP },
+			]),
+		);
 	}
 
 	/** The caller checks read access. Missing identities stay absent; they never use latest. */

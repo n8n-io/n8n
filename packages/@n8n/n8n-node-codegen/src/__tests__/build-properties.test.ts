@@ -172,6 +172,28 @@ describe('buildProperties', () => {
 		});
 	});
 
+	it('should start the body as a list when the fields go to the first list element', () => {
+		const properties = build(
+			row('createUser', {
+				method: 'POST',
+				apiPath: '/users',
+				parameters: [
+					parameter('email', { location: 'body', property: '[0].email', required: true }),
+					parameter('role', { location: 'body', property: '[0].role' }),
+				],
+			}),
+		);
+
+		expect(choicesOf(named(properties, 'operation'))[0].routing?.request).toEqual({
+			method: 'POST',
+			url: '/users',
+			body: [],
+		});
+		expect(named(properties, 'email')?.routing).toEqual({
+			send: { type: 'body', property: '[0].email' },
+		});
+	});
+
 	describe('a body with variants', () => {
 		const ofVariant = (values: string[]) => ({ property: 'type', values });
 		const unionRow = () =>

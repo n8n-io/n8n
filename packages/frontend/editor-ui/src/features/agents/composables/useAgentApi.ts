@@ -1,4 +1,5 @@
 import type {
+	AgentCallerWorkflowsResponse,
 	AgentTaskCancellationState,
 	AgentTestRunCommitActionResult,
 	AgentTestRunCommitResponse,
@@ -580,6 +581,18 @@ export const getAgentTasks = async (
 	);
 };
 
+export const getAgentWorkflowCallers = async (
+	context: IRestApiContext,
+	projectId: string,
+	agentId: string,
+): Promise<AgentCallerWorkflowsResponse> => {
+	return await makeRestApiRequest<AgentCallerWorkflowsResponse>(
+		context,
+		'GET',
+		`/projects/${projectId}/agents/v2/${agentId}/workflows`,
+	);
+};
+
 export const createAgentTask = async (
 	context: IRestApiContext,
 	projectId: string,
@@ -1076,6 +1089,36 @@ export const getSystemAgentBackgroundJobLiveView = async (
 		context,
 		'GET',
 		`${agentChatPath('', agentId, 'system')}/${encodeURIComponent(threadId)}/background-tasks/${encodeURIComponent(jobId)}/cloud-browser-live-view`,
+	);
+};
+
+/** Give the user control of the cloud browser of a system agent's background job. */
+export const takeSystemAgentBackgroundJobBrowserControl = async (
+	context: IRestApiContext,
+	agentId: string,
+	threadId: string,
+	jobId: string,
+): Promise<void> => {
+	await makeRestApiRequest(
+		context,
+		'POST',
+		`${agentChatPath('', agentId, 'system')}/${encodeURIComponent(threadId)}/background-tasks/${encodeURIComponent(jobId)}/cloud-browser/take-control`,
+	);
+};
+
+/** Give control of the cloud browser of a system agent's background job back to the agent. */
+export const returnSystemAgentBackgroundJobBrowserControl = async (
+	context: IRestApiContext,
+	agentId: string,
+	threadId: string,
+	jobId: string,
+	note?: string,
+): Promise<void> => {
+	await makeRestApiRequest(
+		context,
+		'POST',
+		`${agentChatPath('', agentId, 'system')}/${encodeURIComponent(threadId)}/background-tasks/${encodeURIComponent(jobId)}/cloud-browser/return-control`,
+		note ? { note } : {},
 	);
 };
 
