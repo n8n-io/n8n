@@ -223,9 +223,7 @@ export class ExecutionLimitPoliciesPublicController {
 		@Query query: ExecutionLimitPolicyPageQueryDto,
 	): Promise<ExecutionLimitPolicyProjectListDto> {
 		const { offset, limit } = resolveOffsetPagination(query);
-		const { items, count } = await (
-			await this.assignments()
-		).listProjectsOfPolicy(policyId, {
+		const { items, count } = await (await this.assignments()).listProjectsOfPolicy(policyId, {
 			offset,
 			limit,
 		});
@@ -254,9 +252,11 @@ export class ExecutionLimitPoliciesPublicController {
 		@Param('policyId', executionLimitPolicyIdParamSchema) policyId: string,
 		@Body dto: AssignExecutionLimitPolicyProjectsDto,
 	): Promise<void> {
-		await (
-			await this.assignments()
-		).assignPolicyToProjects(policyId, dto.projectIds, publicApiActor(req));
+		await (await this.assignments()).assignPolicyToProjects(
+			policyId,
+			dto.projectIds,
+			publicApiActor(req),
+		);
 	}
 
 	@Delete('/:policyId/projects')
@@ -277,8 +277,10 @@ export class ExecutionLimitPoliciesPublicController {
 		@Param('policyId', executionLimitPolicyIdParamSchema) policyId: string,
 		@Query query: UnassignExecutionLimitPolicyProjectsQueryDto,
 	): Promise<void> {
-		await (
-			await this.assignments()
-		).unassignPolicyFromProjects(policyId, query.projectIds, publicApiActor(req));
+		await (await this.assignments()).unassignPolicyFromProjects(
+			policyId,
+			query.projectIds,
+			publicApiActor(req),
+		);
 	}
 }
