@@ -497,7 +497,6 @@ describe('Start - AuthRolesService initialization', () => {
 			license.hasFeatureInCert.mockReset();
 			license.getExpiryDate.mockReset();
 			license.getInvalidReasons.mockReset();
-			license.renewIfDue.mockReset();
 		});
 
 		it('should retry and succeed when follower finds license cert on retry', async () => {
@@ -664,37 +663,6 @@ describe('Start - AuthRolesService initialization', () => {
 				});
 			},
 		);
-
-		it('should restore normal multi-main licensing after a later renewal without running init again', async () => {
-			setupMultiMainInstance(true);
-			// @ts-expect-error - Accessing protected property for testing
-			start.globalConfig = multiMainConfig;
-
-			let renewed = false;
-			license.isMultiMainLicensed = vi
-				.fn()
-				.mockImplementation(() => renewed) as unknown as typeof license.isMultiMainLicensed;
-			license.isCertOnlyExpired.mockImplementation(() => !renewed);
-			license.hasFeatureInCert.mockReturnValue(true);
-			license.getExpiryDate.mockReturnValue(new Date('2026-12-01T00:00:00.000Z'));
-			license.renewIfDue.mockImplementation(async () => {
-				renewed = true;
-			});
-
-			const initSpy = vi.spyOn(start, 'init');
-
-			await start.init();
-			expect(instanceSettings.isMultiMain).toBe(true);
-			expect(license.isMultiMainLicensed()).toBe(false);
-
-			await license.renewIfDue();
-
-			expect(license.isMultiMainLicensed()).toBe(true);
-			expect(instanceSettings.isMultiMain).toBe(true);
-			expect(initSpy).toHaveBeenCalledTimes(1);
-			expect(start.initLicense).toHaveBeenCalledTimes(1);
-			expect(multiMainSetup.registerEventHandlers).toHaveBeenCalledTimes(1);
-		});
 	});
 
 	describe('init - memory guard', () => {

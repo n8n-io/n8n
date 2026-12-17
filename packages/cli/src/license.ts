@@ -522,7 +522,6 @@ export class License implements LicenseProvider {
 		return this.manager?.getInvalidReasons() ?? [];
 	}
 
-	/** True when the cert's only fault is that it has expired. */
 	isCertOnlyExpired(): boolean {
 		const reasons = this.getInvalidReasons();
 		return reasons.length === 1 && reasons[0] === 'expired';
