@@ -8,7 +8,7 @@ import type {
 	AppAgentResumeRequest,
 	AppDescribedAgentBinding,
 } from '@n8n/api-types';
-import { Logger, ModuleRegistry } from '@n8n/backend-common';
+import { ModuleRegistry } from '@n8n/backend-common';
 import {
 	AppAgentPort,
 	AppRuntimeError,
@@ -17,14 +17,11 @@ import {
 } from '@n8n/backend-module-apps';
 import type { User } from '@n8n/db';
 import { Container, Service } from '@n8n/di';
-import { BadRequestError, ForbiddenError, NotFoundError, UserError } from '@n8n/errors';
+import { BadRequestError, ForbiddenError, NotFoundError } from '@n8n/errors';
 import { isRecord } from '@n8n/utils/is-record';
 
-import type { AgentExecutionStreamChunk } from '@/modules/agents/types/agent-steering';
+import { toResumeJson } from '@/modules/agents/queue/agent-turn-request.types';
 import { userHasScopes } from '@/permissions.ee/check-access';
-
-/** `integrationType` and execution `source` of turns that an app starts. */
-export const APP_AGENT_INTEGRATION_TYPE = 'app';
 
 const VISITOR_ERROR_MESSAGE = 'The agent could not answer.';
 const VISITOR_TOOL_ERROR_MESSAGE = 'Tool execution failed.';
@@ -49,17 +46,15 @@ async function agentServices() {
 		{ redactDeep },
 		{ AgentsService },
 		{ AgentExecutionOrchestratorService },
+		{ AgentAppTurnService },
 		{ N8NCheckpointStorage },
-		{ hashAgentSandboxPrincipal },
-		{ emitChunkEvents },
 		{ withOpenSuspensions },
 	] = await Promise.all([
 		import('@n8n/agents'),
 		import('@/modules/agents/agents.service.js'),
 		import('@/modules/agents/agent-execution-orchestrator.service.js'),
+		import('@/modules/agents/agent-app-turn.service.js'),
 		import('@/modules/agents/integrations/n8n-checkpoint-storage.js'),
-		import('@/modules/agents/agent-sandbox-principal.js'),
-		import('@/modules/agents/agent-sse-stream.js'),
 		import('@/modules/agents/utils/messages-envelope.js'),
 	]);
 	const redactPayload = (payload: unknown): unknown =>
@@ -67,9 +62,8 @@ async function agentServices() {
 	return {
 		agents: Container.get(AgentsService),
 		orchestrator: Container.get(AgentExecutionOrchestratorService),
+		turns: Container.get(AgentAppTurnService),
 		checkpoints: Container.get(N8NCheckpointStorage),
-		hashAgentSandboxPrincipal,
-		emitChunkEvents,
 		redactPayload,
 		withOpenSuspensions,
 	};
@@ -202,10 +196,7 @@ async function agentPublishService() {
  */
 @Service()
 export class AppAgentAdapter extends AppAgentPort {
-	constructor(
-		private readonly moduleRegistry: ModuleRegistry,
-		private readonly logger: Logger,
-	) {
+	constructor(private readonly moduleRegistry: ModuleRegistry) {
 		super();
 	}
 
@@ -284,28 +275,18 @@ export class AppAgentAdapter extends AppAgentPort {
 			);
 		}
 
-		const stream = services.orchestrator.executeForChatPublished({
-			agentId: bound.agentId,
-			projectId: bound.projectId,
-			message: request.message,
-			memory,
-			integrationType: APP_AGENT_INTEGRATION_TYPE,
-			allowBackgroundTasks: false,
-			sandboxPrincipalHash: services.hashAgentSandboxPrincipal({
-				type: 'project-session',
+		const events = services.turns.events(
+			{
+				kind: 'app-chat',
+				agentId: bound.agentId,
 				projectId: bound.projectId,
-				sessionId: memory.threadId,
-			}),
-			abortSignal: signal,
-		});
-		return {
-			events: this.toEvents(
-				stream,
-				request.sessionId,
-				services.emitChunkEvents,
-				services.redactPayload,
-			),
-		};
+				sessionId: request.sessionId,
+				message: request.message,
+				memory,
+			},
+			signal,
+		);
+		return { events: toVisitorEvents(events, services.redactPayload) };
 	}
 
 	/** `expectedMemory` stops a visitor from resuming a run on another thread. */
@@ -320,27 +301,20 @@ export class AppAgentAdapter extends AppAgentPort {
 		this.requirePublished(bound);
 		const { threadId } = this.memoryScope(ctx, bound, request.sessionId);
 
-		const stream = services.orchestrator.resumeForChat({
-			agentId: bound.agentId,
-			projectId: bound.projectId,
-			runId: request.runId,
-			toolCallId: request.toolCallId,
-			resumeData: request.resumeData,
-			usePublishedVersion: true,
-			integrationType: APP_AGENT_INTEGRATION_TYPE,
-			allowBackgroundTasks: false,
-			expectedMemory: { threadId },
-			source: APP_AGENT_INTEGRATION_TYPE,
-			abortSignal: signal,
-		});
-		return {
-			events: this.toEvents(
-				stream,
-				request.sessionId,
-				services.emitChunkEvents,
-				services.redactPayload,
-			),
-		};
+		const events = services.turns.events(
+			{
+				kind: 'app-resume',
+				agentId: bound.agentId,
+				projectId: bound.projectId,
+				sessionId: request.sessionId,
+				runId: request.runId,
+				toolCallId: request.toolCallId,
+				resumeData: toResumeJson(request.resumeData),
+				threadId,
+			},
+			signal,
+		);
+		return { events: toVisitorEvents(events, services.redactPayload) };
 	}
 
 	/** An unknown session reads as empty, so the app cannot learn which sessions exist. */
@@ -401,41 +375,23 @@ export class AppAgentAdapter extends AppAgentPort {
 		const resourceId = `app:${ctx.appId}:user:${ctx.userId}`;
 		return { threadId: `${bound.agentId}:${resourceId}:${sessionId}`, resourceId };
 	}
+}
 
-	private async *toEvents(
-		stream: AsyncGenerator<AgentExecutionStreamChunk>,
-		sessionId: string,
-		emitChunkEvents: (
-			chunk: AgentExecutionStreamChunk,
-			send: (event: AgentSseEvent) => void,
-		) => void,
-		redactPayload: (payload: unknown) => unknown,
-	): AsyncGenerator<AgentSseEvent> {
-		const pending: AgentSseEvent[] = [];
-		const push = (event: AgentSseEvent) => {
-			const projected = toVisitorEvent(event, redactPayload);
-			if (projected) pending.push(projected);
-		};
-		let suspended = false;
-		try {
-			for await (const chunk of stream) {
-				if (chunk.type === 'error') {
-					yield { type: 'error', message: this.messageForVisitor(chunk.error) };
-					continue;
-				}
-				emitChunkEvents(chunk, push);
-				suspended ||= chunk.type === 'tool-call-suspended';
-				yield* pending.splice(0);
-			}
-			if (!suspended) yield { type: 'done', sessionId };
-		} catch (error) {
-			yield { type: 'error', message: this.messageForVisitor(error) };
+/**
+ * Projects the events of a turn to what a visitor may see. `AgentAppTurnService`
+ * already hides internal errors and ends a finished turn with `done`, on a
+ * worker and on a main alike, so those events pass as they are.
+ */
+async function* toVisitorEvents(
+	events: AsyncIterable<AgentSseEvent>,
+	redactPayload: (payload: unknown) => unknown,
+): AsyncGenerator<AgentSseEvent> {
+	for await (const event of events) {
+		if (event.type === 'error' || event.type === 'done') {
+			yield event;
+			continue;
 		}
-	}
-
-	private messageForVisitor(error: unknown): string {
-		if (error instanceof UserError) return error.message;
-		this.logger.error('App agent turn failed.', { error });
-		return VISITOR_ERROR_MESSAGE;
+		const projected = toVisitorEvent(event, redactPayload);
+		if (projected) yield projected;
 	}
 }
