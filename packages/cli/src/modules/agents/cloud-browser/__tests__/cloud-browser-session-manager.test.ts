@@ -771,7 +771,11 @@ describe('CloudBrowserSessionManager', () => {
 				await startSignIn();
 				expect(await manager.markLoginToSave('thread-1', 'user-1')).toBe(true);
 				provider.listSavedLoginProfiles.mockResolvedValue([
-					{ id: 'new-profile', domain: 'github.com' },
+					{
+						id: 'new-profile',
+						domain: 'github.com',
+						savedAt: new Date('2026-12-09T10:00:00.000Z'),
+					},
 					savedLogin,
 				]);
 
@@ -788,6 +792,56 @@ describe('CloudBrowserSessionManager', () => {
 				);
 				expect(provider.deleteLoginProfile).toHaveBeenCalledTimes(1);
 				expect(provider.deleteLoginProfile).toHaveBeenCalledWith(scope, 'saved-profile');
+				expect(await reportedLogins()).toEqual([{ domain: 'github.com', status: 'saved' }]);
+			});
+
+			it('keeps a login of the site that was saved after it, so two saves at once keep one login', async () => {
+				await startSignIn();
+				await manager.markLoginToSave('thread-1', 'user-1');
+				// Another session saved the site while this one saved.
+				provider.listSavedLoginProfiles.mockResolvedValue([
+					{
+						id: 'newer-profile',
+						domain: 'github.com',
+						savedAt: new Date('2026-12-09T10:00:01.000Z'),
+					},
+					{
+						id: 'new-profile',
+						domain: 'github.com',
+						savedAt: new Date('2026-12-09T10:00:00.000Z'),
+					},
+					savedLogin,
+				]);
+
+				await manager.release('thread-1');
+
+				expect(provider.deleteLoginProfile).toHaveBeenCalledTimes(1);
+				expect(provider.deleteLoginProfile).toHaveBeenCalledWith(scope, 'saved-profile');
+				expect(await reportedLogins()).toEqual([{ domain: 'github.com', status: 'saved' }]);
+			});
+
+			it('keeps a login of the site saved at the same time', async () => {
+				const savedAt = new Date('2026-12-09T10:00:00.000Z');
+				await startSignIn();
+				await manager.markLoginToSave('thread-1', 'user-1');
+				provider.listSavedLoginProfiles.mockResolvedValue([
+					{ id: 'new-profile', domain: 'github.com', savedAt },
+					{ id: 'other-profile', domain: 'github.com', savedAt },
+				]);
+
+				await manager.release('thread-1');
+
+				expect(provider.deleteLoginProfile).not.toHaveBeenCalled();
+			});
+
+			it('deletes no other login when the list does not have the saved login', async () => {
+				await startSignIn();
+				await manager.markLoginToSave('thread-1', 'user-1');
+				provider.listSavedLoginProfiles.mockResolvedValue([savedLogin]);
+
+				await manager.release('thread-1');
+
+				expect(provider.deleteLoginProfile).not.toHaveBeenCalled();
 				expect(await reportedLogins()).toEqual([{ domain: 'github.com', status: 'saved' }]);
 			});
 
