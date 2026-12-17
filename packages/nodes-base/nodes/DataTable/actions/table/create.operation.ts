@@ -105,7 +105,7 @@ export async function execute(
 
 	// If "Create If Not Exists" is enabled, check if table already exists
 	if (options.createIfNotExists) {
-		const existingTable = await findDataTableByName(this, tableName);
+		const existingTable = await findDataTableByName(this, tableName, aggregateProxy);
 		if (existingTable) return [{ json: existingTable }];
 	}
 
