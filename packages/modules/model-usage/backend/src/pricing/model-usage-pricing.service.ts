@@ -31,6 +31,11 @@ export class ModelUsagePricing {
 		return Number.isFinite(cost) ? cost : null;
 	}
 
+	/** The revision of the loaded prices. It changes when prices that are different load. */
+	revision(): string | undefined {
+		return this.choosePriceSource().revision();
+	}
+
 	/** The one place that chooses the price source. Today it is always models.dev. */
 	private choosePriceSource(): PriceSource {
 		return this.modelsDev;
