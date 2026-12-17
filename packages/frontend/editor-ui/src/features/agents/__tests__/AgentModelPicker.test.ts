@@ -575,6 +575,36 @@ describe('AgentModelPicker', () => {
 		expect(within(dialog).getAllByTestId('agent-model-picker-row')).toHaveLength(3);
 	});
 
+	it('should create a credential for a provider from its credentials in the provider column', async () => {
+		const user = userEvent.setup();
+		renderComponent({
+			props: { models, selected: null, providers, canCreateCredential: true },
+		});
+
+		await user.click(screen.getByTestId('agent-model-picker-trigger'));
+		const dialog = await screen.findByRole('dialog');
+		await user.click(within(dialog).getByTestId('agent-model-picker-providers-toggle'));
+		const openai = within(dialog).getByTestId('agent-model-picker-provider-openai');
+		await user.click(within(openai).getByTestId('agent-model-picker-provider-credentials'));
+		await user.click(await screen.findByRole('menuitem', { name: /Create credential/ }));
+
+		expect(await within(dialog).findByTestId('credential-form')).toHaveTextContent('openai');
+	});
+
+	it('should not offer to create a credential in the credentials of a provider without permission', async () => {
+		const user = userEvent.setup();
+		renderComponent({ props: { models, selected: null, providers } });
+
+		await user.click(screen.getByTestId('agent-model-picker-trigger'));
+		const dialog = await screen.findByRole('dialog');
+		await user.click(within(dialog).getByTestId('agent-model-picker-providers-toggle'));
+		const openai = within(dialog).getByTestId('agent-model-picker-provider-openai');
+		await user.click(within(openai).getByTestId('agent-model-picker-provider-credentials'));
+		await screen.findByRole('menuitem', { name: 'OpenAI account' });
+
+		expect(screen.queryByRole('menuitem', { name: /Create credential/ })).toBeNull();
+	});
+
 	it('should open on the provider list when nothing is connected, and show the models after connecting', async () => {
 		const user = userEvent.setup();
 		let finishCreated = () => {};
