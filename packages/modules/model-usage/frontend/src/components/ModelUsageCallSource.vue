@@ -4,6 +4,7 @@ import { N8nLink, N8nText } from '@n8n/design-system';
 import { AGENT_BUILDER_VIEW, AGENT_SESSION_DETAIL_VIEW } from '@n8n/frontend-constants/agents';
 import { VIEWS } from '@n8n/frontend-constants/views';
 import { useI18n } from '@n8n/i18n';
+import { useUsersStore } from '@n8n/stores/users.store';
 import { computed } from 'vue';
 import type { RouteLocationRaw } from 'vue-router';
 
@@ -11,11 +12,19 @@ import type { RouteLocationRaw } from 'vue-router';
 const props = defineProps<{
 	call: Pick<
 		ModelUsageCallItem,
-		'callerType' | 'workflowId' | 'workflowName' | 'agentId' | 'projectId' | 'threadId' | 'nodeName'
+		| 'callerType'
+		| 'workflowId'
+		| 'workflowName'
+		| 'agentId'
+		| 'projectId'
+		| 'threadId'
+		| 'nodeName'
+		| 'userId'
 	>;
 }>();
 
 const i18n = useI18n();
+const usersStore = useUsersStore();
 
 /**
  * The session of an agent call, else the agent. The parent agent route renders nothing on its
@@ -37,7 +46,13 @@ const source = computed((): { label: string; to?: RouteLocationRaw } => {
 		};
 	}
 	if (call.callerType === 'instance-ai') {
-		return { label: i18n.baseText('modelUsage.source.assistant') };
+		// Only its owner can open an Assistant session. The route name is not shared with modules,
+		// so the link uses the path.
+		const ownSession = call.threadId && call.userId && call.userId === usersStore.currentUserId;
+		return {
+			label: i18n.baseText('modelUsage.source.assistant'),
+			to: ownSession ? { path: `/assistant/${call.threadId}` } : undefined,
+		};
 	}
 	if (call.workflowId) {
 		return {

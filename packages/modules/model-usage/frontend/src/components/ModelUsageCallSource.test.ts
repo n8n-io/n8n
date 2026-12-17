@@ -6,6 +6,7 @@ import {
 } from '@n8n/frontend-constants/agents';
 import { VIEWS } from '@n8n/frontend-constants/views';
 import { createComponentRenderer } from '@n8n/frontend-test-utils';
+import { useUsersStore } from '@n8n/stores/users.store';
 import { createPinia } from 'pinia';
 import { createMemoryHistory, createRouter } from 'vue-router';
 
@@ -37,7 +38,14 @@ const render = createComponentRenderer(ModelUsageCallSource, {
 
 type Source = Pick<
 	ModelUsageCallItem,
-	'callerType' | 'workflowId' | 'workflowName' | 'agentId' | 'projectId' | 'threadId' | 'nodeName'
+	| 'callerType'
+	| 'workflowId'
+	| 'workflowName'
+	| 'agentId'
+	| 'projectId'
+	| 'threadId'
+	| 'nodeName'
+	| 'userId'
 >;
 
 const call = (change: Partial<Source>): Source => ({
@@ -48,11 +56,17 @@ const call = (change: Partial<Source>): Source => ({
 	projectId: null,
 	threadId: null,
 	nodeName: null,
+	userId: null,
 	...change,
 });
 
-const renderSource = (change: Partial<Source>) =>
-	render({ pinia: createPinia(), props: { call: call(change) } });
+const CURRENT_USER_ID = 'user-1';
+
+const renderSource = (change: Partial<Source>) => {
+	const pinia = createPinia();
+	useUsersStore(pinia).currentUserId = CURRENT_USER_ID;
+	return render({ pinia, props: { call: call(change) } });
+};
 
 describe('ModelUsageCallSource', () => {
 	it('links a node call to its workflow and names the node', () => {
@@ -105,8 +119,31 @@ describe('ModelUsageCallSource', () => {
 		);
 	});
 
+	it('links an n8n Assistant call to its session for the user of the call', () => {
+		const { getByTestId } = renderSource({
+			callerType: 'instance-ai',
+			threadId: 'thread-1',
+			userId: CURRENT_USER_ID,
+		});
+
+		expect(getByTestId('model-usage-call-source')).toHaveTextContent('n8n Assistant');
+		expect(getByTestId('model-usage-call-source').closest('a')).toHaveAttribute(
+			'href',
+			'/assistant/thread-1',
+		);
+	});
+
 	it.each([
-		['an n8n Assistant call', { callerType: 'instance-ai' }, 'n8n Assistant'],
+		[
+			'an n8n Assistant call of another user',
+			{ callerType: 'instance-ai', threadId: 'thread-1', userId: 'user-2' },
+			'n8n Assistant',
+		],
+		[
+			'an n8n Assistant call without a session',
+			{ callerType: 'instance-ai', userId: CURRENT_USER_ID },
+			'n8n Assistant',
+		],
 		['a call without a source', {}, 'Unknown'],
 	] as const)('names %s without a link', (_case, change, label) => {
 		const { getByTestId } = renderSource(change);
