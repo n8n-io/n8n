@@ -2,15 +2,16 @@ import { Logger } from '@n8n/backend-common';
 import { isNodeIdTooLong } from '@n8n/constants';
 import {
 	SharedWorkflowRepository,
+	TransactionRunner,
 	WorkflowEntity,
 	WorkflowHistory,
 	WorkflowHistoryRepository,
 	WorkflowPublicationOutbox,
 	WorkflowPublicationReason,
+	WorkflowPublicationRetryStateRepository,
 	WorkflowPublicationTriggerStatusRepository,
 	WorkflowPublishedVersionRepository,
 	WorkflowRepository,
-	type WorkflowPublicationTriggerKind,
 	type WorkflowPublishedVersion,
 } from '@n8n/db';
 import { Service } from '@n8n/di';
@@ -27,11 +28,9 @@ import { DurableJobProvisioner } from '@/scheduling/durable-job-provisioner';
 import { WorkflowScheduledJobOwner } from '@/scheduling/workflow-scheduled-job-owner';
 import { OwnershipService } from '@/services/ownership.service';
 import { Telemetry } from '@/telemetry';
-import {
-	formatFailedActivationError,
-	formatNodeFailures,
-} from '@/workflows/publication/format-node-failures';
+import { formatNodeFailures } from '@/workflows/publication/format-node-failures';
 import { healNodeIds } from '@/workflows/publication/heal-node-ids';
+import { isPermanentFailure } from '@/workflows/publication/permanent-failure';
 import {
 	isUserRequested,
 	PublicationLifecycleHooks,
@@ -43,6 +42,12 @@ import type {
 import { computeTriggerDiff } from '@/workflows/publication/trigger-diff';
 import { TriggerNodeIdTooLongError } from '@/workflows/publication/trigger-node-id-too-long.error';
 import {
+	buildTriggerStatuses,
+	classifyActivationOutcome,
+	failedTriggerStatuses,
+	withTeardownFailures,
+} from '@/workflows/publication/trigger-statuses';
+import {
 	isTriggerLikeNodeType,
 	type WorkflowTriggerVersion,
 } from '@/workflows/triggers/enabled-trigger-nodes';
@@ -50,8 +55,6 @@ import { WorkflowPublisherService } from '@/workflows/workflow-publisher.service
 import { WorkflowService } from '@/workflows/workflow.service';
 import {
 	WorkflowTriggerActivator,
-	type TriggerActivationFailure,
-	type TriggerActivationOutcome,
 	type TriggerOperationAbort,
 	type TriggerTeardownFailure,
 } from '@/workflows/triggers/workflow-trigger-activator';
@@ -92,19 +95,11 @@ function removalProjectId(publishedProjectId: string | null, ownerProjectId: str
 	return publishedProjectId ?? ownerProjectId;
 }
 
-/** A mapping whose column equals no owner row keeps it, so the owner change stays visible. */
-function publishedProjectIdToWrite(
-	mapping: WorkflowPublishedVersion | null,
-	ownerProjectIds: string[],
-): string | null {
-	const ownerEqualsColumn = ownerProjectIds.some((id) => id === mapping?.publishedProjectId);
-	return mapping === null || ownerEqualsColumn
-		? appliedOwnerProjectId(ownerProjectIds, mapping?.publishedProjectId ?? null)
-		: mapping.publishedProjectId;
-}
-
-/** The projects one record arms as, removes as, and writes to the mapping. */
-type RecordProjects = { owner: string; removal: string; publishedProjectId: string | null };
+/**
+ * The projects one record arms as and removes as. `ownerChanged`: a mapping exists and its
+ * column equals no owner row, so every trigger must be removed and armed again.
+ */
+type RecordProjects = { owner: string; removal: string; ownerChanged: boolean };
 
 /** Null if the workflow has no owner row. */
 function recordProjects(
@@ -118,9 +113,11 @@ function recordProjects(
 		: {
 				owner,
 				removal: removalProjectId(column, owner),
-				publishedProjectId: publishedProjectIdToWrite(mapping, ownerProjectIds),
+				ownerChanged: mapping !== null && !ownerProjectIds.some((id) => id === column),
 			};
 }
+
+type FailedPublicationResult = Extract<PublicationResult, { type: 'failed' }>;
 
 /**
  * Reconciles a workflow's triggers to a published version, one outbox record at
@@ -152,6 +149,8 @@ export class WorkflowPublicationApplier {
 		private readonly triggerStatusRepository: WorkflowPublicationTriggerStatusRepository,
 		private readonly lifecycleHooks: PublicationLifecycleHooks,
 		private readonly sharedWorkflowRepository: SharedWorkflowRepository,
+		private readonly retryStateRepository: WorkflowPublicationRetryStateRepository,
+		private readonly transactionRunner: TransactionRunner,
 	) {
 		this.logger = this.logger.scoped('workflow-publication');
 	}
@@ -202,9 +201,147 @@ export class WorkflowPublicationApplier {
 
 		if (!projects) throw new UnexpectedError('Workflow has no owner project');
 
+		// Before the owner-change removal, so the record of the healed version does the removal.
+		let healSkip: PublicationResult | null = null;
+		if (newVersion !== null) {
+			healSkip = await this.healBrokenNodeIds(workflow, newVersion);
+		}
+		if (healSkip !== null) return healSkip;
+
+		const activationMode = this.resolveActivationMode(record, oldVersion);
+
+		if (projects.ownerChanged) {
+			return await this.applyOwnerChange(
+				workflow,
+				oldVersion,
+				newVersion,
+				record,
+				activationMode,
+				abort,
+				projects,
+			);
+		}
+
 		if (!newVersion) return { type: 'version-missing' };
 
-		return await this.publish(workflow, oldVersion, newVersion, record, abort, projects);
+		return await this.publish(
+			workflow,
+			oldVersion,
+			newVersion,
+			record,
+			activationMode,
+			abort,
+			projects,
+		);
+	}
+
+	/**
+	 * Removes every old trigger as the project in the column and writes the owner to the column
+	 * before each check that can fail for good, then publishes as a first publication.
+	 */
+	private async applyOwnerChange(
+		workflow: WorkflowEntity,
+		oldVersion: WorkflowHistory | null,
+		newVersion: WorkflowHistory | null,
+		record: WorkflowPublicationOutbox,
+		activationMode: WorkflowActivateMode,
+		abort: TriggerOperationAbort,
+		projects: RecordProjects,
+	): Promise<PublicationResult> {
+		const { old, oldTriggerCandidates } = this.resolveOldTriggerCandidates(oldVersion);
+		const teardownFailures = await this.teardownOldVersionNodes(
+			workflow,
+			projects.removal,
+			old,
+			new Set(oldTriggerCandidates.map((node) => node.id)),
+			abort,
+		);
+		const columnFailure = await this.recordOwnerChange(workflow.id, projects.owner).then(
+			() => null,
+			(error: unknown) => ensureError(error),
+		);
+
+		let result: PublicationResult;
+		if (columnFailure !== null) {
+			result = { type: 'failed', error: columnFailure };
+		} else if (newVersion === null) {
+			result = await this.failAfterRemoval(
+				workflow.id,
+				new UserError('Published version not found'),
+			);
+		} else {
+			const published = await this.publish(
+				workflow,
+				null,
+				newVersion,
+				record,
+				activationMode,
+				abort,
+				{
+					owner: projects.owner,
+					removal: projects.owner,
+					ownerChanged: true,
+				},
+			).catch((error: unknown) => ensureError(error));
+			// A throw from `publish` leaves no trigger armed.
+			if (published instanceof Error) {
+				result = await this.failAfterRemoval(workflow.id, published);
+			} else {
+				result = published;
+			}
+		}
+
+		return withTeardownFailures(
+			this.withOldTriggersFailed(
+				result,
+				oldVersion?.versionId ?? record.publishedVersionId,
+				old?.runnable ?? null,
+			),
+			teardownFailures,
+		);
+	}
+
+	/** One transaction, so the column never equals the owner while a retry note of the old owner stays. */
+	private async recordOwnerChange(workflowId: string, ownerProjectId: string): Promise<void> {
+		await this.transactionRunner.run({}, async (ctx) => {
+			await this.workflowPublishedVersionRepository.setPublishedProject(
+				workflowId,
+				ownerProjectId,
+				ctx,
+			);
+			await this.retryStateRepository.clearRetrySuppression(workflowId, ctx);
+		});
+	}
+
+	/** After the removal of an owner change no trigger runs, so a permanent failure leaves no mapping. */
+	private async removeAppliedStateIfPermanent(workflowId: string, error: Error): Promise<void> {
+		if (isPermanentFailure(error)) await this.removeAppliedState(workflowId);
+	}
+
+	/** A failed removal of the applied state becomes the failed result, so the steps after the removal still run. */
+	private async failAfterRemoval(
+		workflowId: string,
+		error: Error,
+	): Promise<FailedPublicationResult> {
+		const cleanupFailure = await this.removeAppliedStateIfPermanent(workflowId, error).then(
+			() => null,
+			(cleanupError: unknown) => ensureError(cleanupError),
+		);
+		return { type: 'failed', error: cleanupFailure ?? error };
+	}
+
+	/** Marks every trigger of the old version `failed` on a failed result that has no trigger state. */
+	private withOldTriggersFailed(
+		result: PublicationResult,
+		oldVersionId: string,
+		oldRunnable: WorkflowTriggerVersion | null,
+	): PublicationResult {
+		return result.type === 'failed' && result.triggerState === undefined
+			? {
+					...result,
+					triggerState: this.failedTriggerState(oldVersionId, oldRunnable, result.error),
+				}
+			: result;
 	}
 
 	/** Best effort, as on every other owner cache write: the record arms from the database owner. */
@@ -232,21 +369,13 @@ export class WorkflowPublicationApplier {
 		oldVersion: WorkflowHistory | null,
 		newVersion: WorkflowHistory,
 		record: WorkflowPublicationOutbox,
+		activationMode: WorkflowActivateMode,
 		abort: TriggerOperationAbort,
 		projects: RecordProjects,
 	): Promise<PublicationResult> {
-		const healSkip = await this.healBrokenNodeIds(workflow, newVersion);
-		if (healSkip !== null) return healSkip;
-
 		const oversized = this.rejectOversizedTriggerNodeIds(workflow, newVersion);
 		if (oversized !== null) {
-			return await this.preserveRunningTriggerStatuses(
-				workflow,
-				projects.owner,
-				oldVersion,
-				oversized,
-				abort,
-			);
+			return await this.settleRefusal(workflow, oldVersion, projects, oversized, abort);
 		}
 
 		const unrunnable = await this.handleUnrunnableVersion(
@@ -261,24 +390,12 @@ export class WorkflowPublicationApplier {
 
 		const blocked = await this.enforcePublishPolicy(workflow, projects.owner, newVersion);
 		if (blocked !== null) {
-			return await this.preserveRunningTriggerStatuses(
-				workflow,
-				projects.owner,
-				oldVersion,
-				blocked,
-				abort,
-			);
+			return await this.settleRefusal(workflow, oldVersion, projects, blocked, abort);
 		}
 
 		const refused = await this.refuseUnusableTriggerCredentials(workflow, newVersion);
 		if (refused !== null) {
-			return await this.preserveRunningTriggerStatuses(
-				workflow,
-				projects.owner,
-				oldVersion,
-				refused,
-				abort,
-			);
+			return await this.settleRefusal(workflow, oldVersion, projects, refused, abort);
 		}
 
 		const { old, oldTriggerCandidates } = this.resolveOldTriggerCandidates(oldVersion);
@@ -328,10 +445,10 @@ export class WorkflowPublicationApplier {
 		// No trigger changed: advance the published version and finish. Unchanged
 		// triggers keep running and re-read the new version on their next fire.
 		if (toAdd.size === 0 && toRemove.size === 0) {
-			await this.advancePublishedVersion(record, projects.publishedProjectId);
+			await this.advancePublishedVersion(record, projects.owner);
 			return {
 				type: 'completed',
-				triggerStatuses: this.buildTriggerStatuses(desiredTriggerNodes, triggerKinds, {
+				triggerStatuses: buildTriggerStatuses(desiredTriggerNodes, triggerKinds, {
 					activated: [],
 					failures: [],
 				}),
@@ -360,18 +477,17 @@ export class WorkflowPublicationApplier {
 		// Whatever the activation outcome, the remove phase already ran (and the
 		// version advances below), so its abandoned external deregistrations must
 		// ride along for the reporter to surface.
-		const withTeardownFailures = (result: PublicationResult): PublicationResult =>
-			this.withTeardownFailures(result, teardownFailures);
+		const attachTeardownFailures = (result: PublicationResult): PublicationResult =>
+			withTeardownFailures(result, teardownFailures);
 
 		// Inside the try: once teardown has run, any failure — advancing the
 		// version included — must return a `failed` result (not throw) so the
 		// teardown failures collected above still reach the reporter.
 		try {
-			await this.advancePublishedVersion(record, projects.publishedProjectId);
+			await this.advancePublishedVersion(record, projects.owner);
 
 			abort.signal.throwIfAborted();
 			if (toAdd.size > 0) {
-				const activationMode = this.resolveActivationMode(record, oldVersion);
 				// A user publication keeps the full attempt budget even when a retry note exists.
 				let retriedNodeIds = new Set<INode['id']>();
 				if (!isUserRequested(record)) {
@@ -389,8 +505,8 @@ export class WorkflowPublicationApplier {
 					abort,
 					retriedNodeIds,
 				);
-				return withTeardownFailures(
-					this.classifyActivationOutcome(
+				return attachTeardownFailures(
+					classifyActivationOutcome(
 						outcome,
 						desiredTriggerNodes,
 						triggerKinds,
@@ -407,12 +523,12 @@ export class WorkflowPublicationApplier {
 				);
 			}
 		} catch (e) {
-			return withTeardownFailures({ type: 'failed', error: ensureError(e) });
+			return attachTeardownFailures({ type: 'failed', error: ensureError(e) });
 		}
 
-		return withTeardownFailures({
+		return attachTeardownFailures({
 			type: 'completed',
-			triggerStatuses: this.buildTriggerStatuses(desiredTriggerNodes, triggerKinds, {
+			triggerStatuses: buildTriggerStatuses(desiredTriggerNodes, triggerKinds, {
 				activated: [],
 				failures: [],
 			}),
@@ -509,12 +625,12 @@ export class WorkflowPublicationApplier {
 		);
 
 		try {
-			await this.advancePublishedVersion(record, projects.publishedProjectId);
+			await this.advancePublishedVersion(record, projects.owner);
 			// The count describes the published version, not what runs; keep it on
 			// the version's known triggers, as a failed activation would.
 			await this.workflowTriggerActivator.updateTriggerCount(workflow, projects.owner, runnable);
 		} catch (e) {
-			return this.withTeardownFailures({ type: 'failed', error: ensureError(e) }, teardownFailures);
+			return withTeardownFailures({ type: 'failed', error: ensureError(e) }, teardownFailures);
 		}
 
 		const error = new UserError(
@@ -525,14 +641,7 @@ export class WorkflowPublicationApplier {
 		const desiredTriggerNodes = this.workflowTriggerActivator.getEnabledTriggerNodes(runnable);
 		const triggerKinds = this.workflowTriggerActivator.getTriggerKinds(desiredTriggerNodes);
 		const triggerStatuses: TriggerPublicationStatus[] = [
-			...this.buildTriggerStatuses(desiredTriggerNodes, triggerKinds, {
-				activated: [],
-				failures: desiredTriggerNodes.map((node) => ({
-					nodeId: node.id,
-					nodeName: node.name,
-					error,
-				})),
-			}),
+			...failedTriggerStatuses(desiredTriggerNodes, triggerKinds, error),
 			...unresolvable.map(
 				({ node, error }): TriggerPublicationStatus => ({
 					nodeId: node.id,
@@ -544,7 +653,7 @@ export class WorkflowPublicationApplier {
 			),
 		];
 
-		return this.withTeardownFailures(
+		return withTeardownFailures(
 			{
 				type: 'failed',
 				error,
@@ -595,18 +704,27 @@ export class WorkflowPublicationApplier {
 		return teardownFailures;
 	}
 
-	/**
-	 * Attaches abandoned external deregistrations from the remove phase to a
-	 * version-advancing result, so the reporter can surface them.
-	 */
-	private withTeardownFailures(
-		result: PublicationResult,
-		teardownFailures: TriggerTeardownFailure[],
-	): PublicationResult {
-		return (result.type === 'completed' || result.type === 'partial' || result.type === 'failed') &&
-			teardownFailures.length > 0
-			? { ...result, teardownFailures }
-			: result;
+	/** After the removal of an owner change a refusal also removes the applied state; otherwise the old triggers keep running. */
+	private async settleRefusal(
+		workflow: WorkflowEntity,
+		oldVersion: WorkflowHistory | null,
+		projects: RecordProjects,
+		refusal: FailedPublicationResult,
+		abort: TriggerOperationAbort,
+	): Promise<PublicationResult> {
+		let settled: PublicationResult = refusal;
+		if (projects.ownerChanged) {
+			await this.removeAppliedStateIfPermanent(workflow.id, refusal.error);
+		} else {
+			settled = await this.preserveRunningTriggerStatuses(
+				workflow,
+				projects.owner,
+				oldVersion,
+				refusal,
+				abort,
+			);
+		}
+		return settled;
 	}
 
 	/**
@@ -619,7 +737,7 @@ export class WorkflowPublicationApplier {
 		workflow: WorkflowEntity,
 		projectId: string,
 		newVersion: WorkflowHistory,
-	): Promise<PublicationResult | null> {
+	): Promise<FailedPublicationResult | null> {
 		try {
 			if (this.policyEnforcementService.hasChecksFor('workflowPublish')) {
 				await this.policyEnforcementService.enforceWorkflowPublish(
@@ -657,7 +775,7 @@ export class WorkflowPublicationApplier {
 	private async refuseUnusableTriggerCredentials(
 		workflow: WorkflowEntity,
 		newVersion: WorkflowHistory,
-	): Promise<PublicationResult | null> {
+	): Promise<FailedPublicationResult | null> {
 		// A failed lookup throws, so the record is retried rather than refused.
 		const publisherUserId = await this.workflowPublisherService.findPublisherUserIdForAccessCheck(
 			workflow.id,
@@ -715,7 +833,7 @@ export class WorkflowPublicationApplier {
 			...result,
 			triggerState: {
 				versionId: oldVersion.versionId,
-				triggerStatuses: this.buildTriggerStatuses(
+				triggerStatuses: buildTriggerStatuses(
 					triggers,
 					this.workflowTriggerActivator.getTriggerKinds(triggers),
 					{
@@ -775,24 +893,26 @@ export class WorkflowPublicationApplier {
 	 * Report the refused request's trigger failures. Retry suppression prevents
 	 * reconciliation from retrying it when the previous version stays live.
 	 */
-	private failAllTriggers(newVersion: WorkflowHistory, error: Error): PublicationResult {
-		const desiredTriggerNodes = this.workflowTriggerActivator.getEnabledTriggerNodes(newVersion);
-		const triggerKinds = this.workflowTriggerActivator.getTriggerKinds(desiredTriggerNodes);
-
+	private failAllTriggers(newVersion: WorkflowHistory, error: Error): FailedPublicationResult {
 		return {
 			type: 'failed',
 			error,
-			triggerState: {
-				versionId: newVersion.versionId,
-				triggerStatuses: this.buildTriggerStatuses(desiredTriggerNodes, triggerKinds, {
-					activated: [],
-					failures: desiredTriggerNodes.map((node) => ({
-						nodeId: node.id,
-						nodeName: node.name,
-						error,
-					})),
-				}),
-			},
+			triggerState: this.failedTriggerState(newVersion.versionId, newVersion, error),
+		};
+	}
+
+	/** The trigger state of `version` with every enabled trigger `failed` on `error`. */
+	private failedTriggerState(
+		versionId: string,
+		version: WorkflowTriggerVersion | null,
+		error: Error,
+	): { versionId: string; triggerStatuses: TriggerPublicationStatus[] } {
+		const triggerNodes = this.workflowTriggerActivator.getEnabledTriggerNodes(version);
+		const triggerKinds = this.workflowTriggerActivator.getTriggerKinds(triggerNodes);
+
+		return {
+			versionId,
+			triggerStatuses: failedTriggerStatuses(triggerNodes, triggerKinds, error),
 		};
 	}
 
@@ -850,30 +970,12 @@ export class WorkflowPublicationApplier {
 			abort,
 		);
 
-		// Invalidate before the mapping is removed, so reads fall through to the
-		// database instead of the cache ever serving a version for an unpublished
-		// workflow. No repopulation follows: the end state has no published version.
-		await this.workflowPublishedDataService.invalidateCache(record.workflowId);
-
-		// Before the mapping goes, not after. The mapping is what makes the workflow an
-		// owner of scheduled jobs, so removing it first would turn any job this misses
-		// into an orphan only the reconciliation sweep could find. The two are not one
-		// transaction: a crash between them, or a failing mapping removal, leaves no
-		// jobs and an intact mapping. The reconciler re-enqueues that unpublish, and
-		// the retry deprovisions nothing before it removes the mapping.
-		//
-		// Keyed by the workflow alone, not by the nodes deactivated above, so a job
-		// whose node is gone from the version goes too.
-		await this.durableJobProvisioner.deprovisionOwner(
-			this.workflowScheduledJobOwner.ref(record.workflowId),
-		);
-
 		// While the mapping exists, the workflow cannot be deleted, so the publish
 		// history that names the user is still there. The lifecycle hook needs it
 		// when a delete follows before the reporter runs.
 		const unpublishedBy = await this.lifecycleHooks.findUnpublishUser(record);
 
-		await this.workflowPublishedVersionRepository.removePublishedVersion(record.workflowId);
+		await this.removeAppliedState(record.workflowId);
 
 		const applied = {
 			workflow,
@@ -885,80 +987,27 @@ export class WorkflowPublicationApplier {
 			: { type: 'unpublished', ...applied };
 	}
 
-	/**
-	 * Maps per-node activation outcomes to a combined publication result, attaching
-	 * the full desired trigger set's statuses to every version-advancing result.
-	 */
-	private classifyActivationOutcome(
-		outcome: TriggerActivationOutcome,
-		desiredTriggerNodes: INode[],
-		triggerKinds: Map<INode['id'], WorkflowPublicationTriggerKind>,
-		versionId: string,
-	): PublicationResult {
-		const triggerStatuses = this.buildTriggerStatuses(desiredTriggerNodes, triggerKinds, outcome);
-		if (outcome.failures.length === 0) return { type: 'completed', triggerStatuses };
+	/** Removes the published-data cache entry, the scheduled jobs, and the mapping of a workflow whose triggers are down. */
+	private async removeAppliedState(workflowId: string): Promise<void> {
+		// Invalidate before the mapping is removed, so reads fall through to the
+		// database instead of the cache ever serving a version for an unpublished
+		// workflow. No repopulation follows: the end state has no published version.
+		await this.workflowPublishedDataService.invalidateCache(workflowId);
 
-		// Check whether this is a partial or full failure: If at least one trigger
-		// has been activated successfully, it's partial.
-		const hasRunningTrigger = triggerStatuses.some((s) => s.status === 'activated');
-		if (!hasRunningTrigger) {
-			return {
-				type: 'failed',
-				error: this.toActivationError(outcome.failures),
-				nodeId: outcome.failures.length === 1 ? outcome.failures[0].nodeId : undefined,
-				triggerState: { versionId, triggerStatuses },
-			};
-		}
-
-		return {
-			type: 'partial',
-			triggerStatuses,
-			error: this.toActivationError(outcome.failures),
-		};
-	}
-
-	/**
-	 * Builds per-trigger statuses for the full set of desired trigger nodes.
-	 * Nodes in `outcome.failures` are marked `failed`; all others are `activated`,
-	 * including unchanged-but-still-running triggers that were not in `toAdd`.
-	 */
-	private buildTriggerStatuses(
-		desiredTriggerNodes: INode[],
-		triggerKinds: Map<INode['id'], WorkflowPublicationTriggerKind>,
-		outcome: TriggerActivationOutcome,
-	): TriggerPublicationStatus[] {
-		const failureByNodeId = new Map(outcome.failures.map((f) => [f.nodeId, f]));
-		return desiredTriggerNodes.map((node): TriggerPublicationStatus => {
-			// Every desired node is classified by `getTriggerKinds`; the fallback only
-			// guards an unexpected miss, and 'persisted' is the safe one (the reconciler
-			// ignores it) since a stray in-memory guess would re-enqueue forever.
-			const triggerKind = triggerKinds.get(node.id) ?? 'persisted';
-			const failure = failureByNodeId.get(node.id);
-			return failure
-				? {
-						nodeId: node.id,
-						nodeName: node.name,
-						status: 'failed',
-						triggerKind,
-						errorMessage: failure.error.message,
-					}
-				: { nodeId: node.id, nodeName: node.name, status: 'activated', triggerKind };
-		});
-	}
-
-	/**
-	 * Combines multiple per trigger failures into a single error.
-	 */
-	private toActivationError(failures: TriggerActivationFailure[]): Error {
-		// The lone error keeps its class: the reporter checks it for a policy refusal.
-		if (failures.length === 1) return failures[0].error;
-
-		return new AggregateError(
-			failures.map(({ error }) => error),
-			formatFailedActivationError(
-				failures.map(({ nodeName, error }) => ({ nodeName, message: error.message })),
-			),
+		// Before the mapping goes, not after. The mapping is what makes the workflow an
+		// owner of scheduled jobs, so removing it first would turn any job this misses
+		// into an orphan only the reconciliation sweep could find. The two are not one
+		// transaction: a crash between them, or a failing mapping removal, leaves no
+		// jobs and an intact mapping. The reconciler re-enqueues that unpublish, and
+		// the retry deprovisions nothing before it removes the mapping.
+		//
+		// Keyed by the workflow alone, not by the nodes deactivated above, so a job
+		// whose node is gone from the version goes too.
+		await this.durableJobProvisioner.deprovisionOwner(
+			this.workflowScheduledJobOwner.ref(workflowId),
 		);
+
+		await this.workflowPublishedVersionRepository.removePublishedVersion(workflowId);
 	}
 
 	/**
@@ -1056,7 +1105,7 @@ export class WorkflowPublicationApplier {
 	private rejectOversizedTriggerNodeIds(
 		workflow: WorkflowEntity,
 		newVersion: WorkflowHistory,
-	): PublicationResult | null {
+	): FailedPublicationResult | null {
 		const { runnable, unresolvable } = this.partitionByResolvability(newVersion);
 		const enabledTriggerNodes = this.workflowTriggerActivator.getEnabledTriggerNodes(runnable);
 		const oversized = [...enabledTriggerNodes, ...unresolvable.map(({ node }) => node)].filter(
@@ -1078,13 +1127,10 @@ export class WorkflowPublicationApplier {
 			nodeId: oversized.length === 1 ? oversized[0].id : undefined,
 			triggerState: {
 				versionId: newVersion.versionId,
-				triggerStatuses: this.buildTriggerStatuses(
+				triggerStatuses: failedTriggerStatuses(
 					storable,
 					this.workflowTriggerActivator.getTriggerKinds(storable),
-					{
-						activated: [],
-						failures: storable.map((node) => ({ nodeId: node.id, nodeName: node.name, error })),
-					},
+					error,
 				),
 			},
 		};
@@ -1107,8 +1153,8 @@ export class WorkflowPublicationApplier {
 	 */
 	private async advancePublishedVersion(
 		record: WorkflowPublicationOutbox,
-		publishedProjectId: string | null,
-	) {
+		publishedProjectId: string,
+	): Promise<void> {
 		// Invalidate → write → refresh: with the cache empty across the write, reads
 		// fall through to the database (the source of truth) rather than ever serving
 		// a stale version, before the new version is cached again.

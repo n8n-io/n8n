@@ -494,21 +494,6 @@ describe('published project of the mapping (integration)', () => {
 			publishedProjectId: higherId,
 		});
 	});
-
-	test('a publish after an owner change keeps the column of the old owner', async () => {
-		const oldOwner = await createTeamProject();
-		const newOwner = await createTeamProject();
-		const { workflow, newVersionId } = await publishedInProject(oldOwner.id);
-		await Container.get(SharedWorkflowRepository).delete({ workflowId: workflow.id });
-		await addOwnerRow(workflow.id, newOwner.id);
-
-		await applyPublish(workflow.id, newVersionId);
-
-		expect(await mappingOf(workflow.id)).toEqual({
-			publishedVersionId: newVersionId,
-			publishedProjectId: oldOwner.id,
-		});
-	});
 });
 
 describe('unpublish cleanup (integration)', () => {
