@@ -1,0 +1,20 @@
+packages/cli/src/modules/agents/integrations/__tests__/integration-tool-descriptions.test.ts
+  h_23d60aac2fe72e 59-61
+packages/cli/src/modules/agents/integrations/__tests__/integration-tools.test.ts
+  h_23d60aac2fe72e 763-765
+packages/cli/src/modules/agents/integrations/integration-tool-descriptions.ts
+  h_23d60aac2fe72e 10,13,120-136,139,142-154,157-159
+packages/cli/src/modules/agents/json-config/from-json-config.ts
+  h_23d60aac2fe72e 86-88
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "1549df1c771480f55603ee73cad64ba1a61c445c",
+  "prompts": {},
+  "humans": {
+    "h_23d60aac2fe72e": {
+      "author": "Michael Drury <michael.drury@n8n.io>"
+    }
+  }
+}

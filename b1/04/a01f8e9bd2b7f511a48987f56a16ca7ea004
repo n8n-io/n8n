@@ -1,0 +1,21 @@
+packages/modules/code-sandbox/backend/src/__tests__/group-delete-sender.test.ts
+  s_9802cac1c0181e::t_faff19b1869d8e 1-170
+packages/modules/code-sandbox/backend/src/group-delete-sender.ts
+  s_9802cac1c0181e::t_9d9bc6b9dd8b2f 1-112
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.5.2",
+  "base_commit_sha": "b104a01f8e9bd2b7f511a48987f56a16ca7ea004",
+  "prompts": {},
+  "sessions": {
+    "s_9802cac1c0181e": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "f8a46a67-8814-4e0a-9264-ac39b732aae7",
+        "model": "claude-fable-5-2"
+      },
+      "human_author": "Lorent Lempereur <lorent.lempereur@n8n.io>"
+    }
+  }
+}
