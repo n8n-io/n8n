@@ -100,8 +100,11 @@ export class Loop {
 
 	private stopped = false;
 
-	/** Set when {@link runNow} or a tick found no free slot: one more pass runs when a slot frees. */
+	/** Set when {@link runNow} found no free slot: one more pass runs when a slot frees. */
 	private rerunPending = false;
+
+	/** Set when a tick found only {@link runNow} passes in the slots: it runs as a tick pass when a slot frees. */
+	private tickDeferred = false;
 
 	/** In-flight passes a tick started, as opposed to {@link runNow}. */
 	private tickPassesInFlight = 0;
@@ -181,7 +184,7 @@ export class Loop {
 		if (this.inFlight.size < this.limit) {
 			this.occupySlot(true);
 		} else if (this.tickPassesInFlight === 0) {
-			this.rerunPending = true;
+			this.tickDeferred = true;
 		} else {
 			this.hooks.onSkippedTick({ inFlight: this.inFlight.size, limit: this.limit });
 		}
@@ -194,10 +197,13 @@ export class Loop {
 		void run.finally(() => {
 			this.inFlight.delete(run);
 			if (fromTick) this.tickPassesInFlight--;
-			if (this.rerunPending && !this.stopped) {
-				this.rerunPending = false;
-				this.occupySlot(false);
-			}
+			if (this.stopped || !(this.rerunPending || this.tickDeferred)) return;
+			// One pass serves both requests. A deferred tick keeps its tick status, so a
+			// tick it outlasts is reported as dropped.
+			const asTick = this.tickDeferred;
+			this.rerunPending = false;
+			this.tickDeferred = false;
+			this.occupySlot(asTick);
 		});
 	}
 

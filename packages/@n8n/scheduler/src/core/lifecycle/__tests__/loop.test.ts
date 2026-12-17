@@ -203,6 +203,28 @@ describe('Loop', () => {
 		await loop.stop();
 	});
 
+	it('runs a deferred tick as a tick pass, so a tick it outlasts is reported as dropped', async () => {
+		const { pass, finish } = hangingPass();
+		const { loop, onSkippedTick } = makeLoop(pass);
+
+		loop.start();
+		loop.runNow();
+		// The 5000 tick waits for the runNow pass and runs when it ends.
+		await vi.advanceTimersByTimeAsync(5000);
+		finish(0);
+		await vi.advanceTimersByTimeAsync(0);
+		expect(pass).toHaveBeenCalledTimes(2);
+
+		// The deferred tick pass outlasts the interval: the 15000 tick is dropped.
+		await vi.advanceTimersByTimeAsync(INTERVAL_MS);
+		expect(onSkippedTick).toHaveBeenCalledWith({ inFlight: 1, limit: 1 });
+		finish(1);
+		await vi.advanceTimersByTimeAsync(0);
+		expect(pass).toHaveBeenCalledTimes(2);
+
+		await loop.stop();
+	});
+
 	it('caps overlapping passes at maxConcurrent and drops the excess tick', async () => {
 		const { pass, finish } = hangingPass();
 		const { loop, onSkippedTick } = makeLoop(pass, [], {
