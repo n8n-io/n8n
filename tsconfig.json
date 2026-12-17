@@ -1,6 +1,0 @@
-{
-	"extends": "./packages/@n8n/typescript-config/tsconfig.common.go.json",
-	// This config only shares options. Without an empty list, the editor loads every file of the monorepo as one project.
-	"files": [],
-	"exclude": ["**/dist/**/*", "**/node_modules/**/*"]
-}

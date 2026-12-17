@@ -161,7 +161,6 @@
 			"inputs": [
 				".github/workflows/test-unit-reusable.yml",
 				"pnpm-workspace.yaml",
-				"tsconfig.json",
 				"turbo.json",
 				"vitest.workspace.ts"
 			]
