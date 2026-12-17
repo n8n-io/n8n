@@ -168,4 +168,6 @@ it('finds the same credentials as the full lists, except ones waiting for OAuth'
 	]);
 	// Guards against a setup in which no lookup finds anything.
 	expect(found).toBeGreaterThan(20);
-});
+	// About a thousand lookups both ways. Alone this takes a few seconds; a full
+	// parallel test run can push it past the default 10 s.
+}, 60_000);

@@ -59,7 +59,9 @@ describe('Agent queue-mode columns on SQLite', () => {
 			RebuildAgentTables1797489709999,
 		];
 		for (const migration of migrations) wrapMigration(migration);
-	});
+		// The dynamic imports load the migration helpers and their config. Under a
+		// full parallel test run that can take longer than the default 10 s.
+	}, 60_000);
 
 	afterEach(async () => {
 		if (dataSource?.isInitialized) await dataSource.destroy();
