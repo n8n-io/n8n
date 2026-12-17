@@ -55,7 +55,8 @@ describe('ModelUsageTopSpenders', () => {
 			'Gateway credits',
 		],
 		['the n8n Assistant key', 'credential', entry('managed:assistant', ''), 'n8n Assistant'],
-		['an agent, which has no name yet', 'agent', entry('agent-1', ''), 'Agent agent-1'],
+		['an agent', 'agent', entry('agent-1', 'Support agent'), 'Support agent'],
+		['a deleted agent', 'agent', entry('agent-gone', ''), 'Deleted'],
 		['a deleted workflow', 'workflow', entry('wf-gone', ''), 'Deleted'],
 	] as const)('names %s', (_case, group, value, name) => {
 		const { getByTestId } = renderTop({ [group]: [value] });

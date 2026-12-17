@@ -42,6 +42,7 @@ type Source = Pick<
 	| 'workflowId'
 	| 'workflowName'
 	| 'agentId'
+	| 'agentName'
 	| 'projectId'
 	| 'threadId'
 	| 'nodeName'
@@ -53,6 +54,7 @@ const call = (change: Partial<Source>): Source => ({
 	workflowId: null,
 	workflowName: null,
 	agentId: null,
+	agentName: null,
 	projectId: null,
 	threadId: null,
 	nodeName: null,
@@ -91,14 +93,16 @@ describe('ModelUsageCallSource', () => {
 		expect(getByTestId('model-usage-call-source').closest('a')).toBeNull();
 	});
 
-	it('links an agent call to its session', () => {
+	it('links an agent call to its session, by the name of the agent', () => {
 		const { getByTestId } = renderSource({
 			callerType: 'agent',
 			agentId: 'agent-1',
+			agentName: 'Support agent',
 			projectId: 'project-1',
 			threadId: 'thread-1',
 		});
 
+		expect(getByTestId('model-usage-call-source')).toHaveTextContent('Support agent');
 		expect(getByTestId('model-usage-call-source').closest('a')).toHaveAttribute(
 			'href',
 			'/projects/project-1/agents/agent-1/sessions/thread-1',
@@ -119,19 +123,26 @@ describe('ModelUsageCallSource', () => {
 		);
 	});
 
-	it('links an n8n Assistant call to its session for the user of the call', () => {
-		const { getByTestId } = renderSource({
-			callerType: 'instance-ai',
-			threadId: 'thread-1',
-			userId: CURRENT_USER_ID,
-		});
+	it.each([
+		['the Assistant chat', 'assistant'],
+		['the earlier Assistant, which has no agent', null],
+	])(
+		'links an n8n Assistant call of %s to its session for the user of the call',
+		(_case, agentId) => {
+			const { getByTestId } = renderSource({
+				callerType: 'instance-ai',
+				agentId,
+				threadId: 'thread-1',
+				userId: CURRENT_USER_ID,
+			});
 
-		expect(getByTestId('model-usage-call-source')).toHaveTextContent('n8n Assistant');
-		expect(getByTestId('model-usage-call-source').closest('a')).toHaveAttribute(
-			'href',
-			'/assistant/thread-1',
-		);
-	});
+			expect(getByTestId('model-usage-call-source')).toHaveTextContent('n8n Assistant');
+			expect(getByTestId('model-usage-call-source').closest('a')).toHaveAttribute(
+				'href',
+				'/assistant/thread-1',
+			);
+		},
+	);
 
 	it.each([
 		[
@@ -144,11 +155,32 @@ describe('ModelUsageCallSource', () => {
 			{ callerType: 'instance-ai', userId: CURRENT_USER_ID },
 			'n8n Assistant',
 		],
+		[
+			'a call of another system agent of the Assistant, which the Assistant chat does not open',
+			{
+				callerType: 'instance-ai',
+				agentId: 'self-healing',
+				agentName: 'Self-healing',
+				threadId: 'thread-1',
+				userId: CURRENT_USER_ID,
+			},
+			'n8n Assistant',
+		],
 		['a call without a source', {}, 'Unknown'],
 	] as const)('names %s without a link', (_case, change, label) => {
 		const { getByTestId } = renderSource(change);
 
 		expect(getByTestId('model-usage-call-source')).toHaveTextContent(label);
 		expect(getByTestId('model-usage-call-source').closest('a')).toBeNull();
+	});
+
+	it('names the system agent of an Assistant call under the Assistant', () => {
+		const { getByText } = renderSource({
+			callerType: 'instance-ai',
+			agentId: 'self-healing',
+			agentName: 'Self-healing',
+		});
+
+		expect(getByText('Self-healing')).toBeInTheDocument();
 	});
 });

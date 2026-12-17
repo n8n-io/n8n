@@ -53,7 +53,8 @@ const headers: Array<TableHeader<ModelUsageCallItem>> = [
 	{
 		title: i18n.baseText('modelUsage.calls.user'),
 		key: 'user',
-		value: (call) => call.userEmail ?? '',
+		// The `item.user` slot shows the cell. A key that is no field of the row needs a value.
+		value: (call) => call.userEmail ?? call.accountableUserEmail ?? '',
 		minWidth: 160,
 		disableSort: true,
 	},
@@ -135,6 +136,16 @@ function onItemsPerPage(take: number) {
 		<template #[`item.source`]="{ item }">
 			<ModelUsageCallSource :call="item" />
 		</template>
+		<!-- A production run has no user. The publisher of its workflow pays for it. -->
+		<template #[`item.user`]="{ item }">
+			<div v-if="!item.userEmail && item.accountableUserEmail" :class="$style.stack">
+				<N8nText step="sm">{{ item.accountableUserEmail }}</N8nText>
+				<N8nText step="xs" color="text-light">
+					{{ i18n.baseText('modelUsage.calls.publisher') }}
+				</N8nText>
+			</div>
+			<template v-else>{{ item.userEmail }}</template>
+		</template>
 		<template #[`item.estimatedCostUsd`]="{ item }">
 			<N8nText v-if="item.estimatedCostUsd === null" step="sm" color="text-light">
 				{{ i18n.baseText('modelUsage.cost.unknown') }}
@@ -148,5 +159,11 @@ function onItemsPerPage(take: number) {
 /* Each digit keeps one width, so the numeric columns do not shift between pages. */
 .table {
 	font-variant-numeric: tabular-nums;
+}
+
+.stack {
+	display: flex;
+	flex-direction: column;
+	gap: var(--spacing--5xs);
 }
 </style>

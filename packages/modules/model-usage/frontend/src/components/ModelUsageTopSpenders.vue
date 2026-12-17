@@ -27,14 +27,11 @@ const GROUPS: Array<{ key: ModelUsageTopGroup; titleKey: BaseTextKey }> = [
 	{ key: 'model', titleKey: 'modelUsage.top.models' },
 ];
 
-/** The name of an entry. The server gives no name for agents, for keys n8n pays for, or for deleted targets. */
-function labelOf(group: ModelUsageTopGroup, entry: ModelUsageGroup): string {
+/** The name of an entry. The server gives no name for keys n8n pays for, or for deleted targets. */
+function labelOf(entry: ModelUsageGroup): string {
 	if (entry.key === 'managed:aiGateway') return i18n.baseText('modelUsage.top.gatewayCredits');
 	if (entry.key === 'managed:assistant') return i18n.baseText('modelUsage.source.assistant');
 	if (entry.label) return entry.label;
-	if (group === 'agent') {
-		return i18n.baseText('modelUsage.top.agent', { interpolate: { id: entry.key } });
-	}
 	return i18n.baseText('modelUsage.top.deleted');
 }
 
@@ -63,13 +60,8 @@ function costOf(entry: ModelUsageGroup): string {
 			</N8nText>
 			<ol v-if="top[group.key].length > 0" :class="$style.list">
 				<li v-for="entry in top[group.key]" :key="entry.key" :class="$style.entry">
-					<N8nText
-						step="sm"
-						color="text-dark"
-						:class="$style.label"
-						:title="labelOf(group.key, entry)"
-					>
-						{{ labelOf(group.key, entry) }}
+					<N8nText step="sm" color="text-dark" :class="$style.label" :title="labelOf(entry)">
+						{{ labelOf(entry) }}
 					</N8nText>
 					<N8nText step="sm" color="text-dark" :class="$style.number">{{ costOf(entry) }}</N8nText>
 					<N8nText step="xs" color="text-light" :class="$style.calls">

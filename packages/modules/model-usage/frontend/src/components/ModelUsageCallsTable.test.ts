@@ -21,12 +21,14 @@ const call = (callId: string, estimatedCostUsd: number | null): ModelUsageCallIt
 	executionMode: null,
 	nodeName: null,
 	agentId: null,
+	agentName: null,
 	threadId: null,
 	projectId: null,
 	projectName: null,
 	userId: null,
 	userEmail: 'ada@example.com',
 	accountableUserId: null,
+	accountableUserEmail: null,
 	credentialId: null,
 	credentialName: null,
 	managedBy: null,
@@ -59,6 +61,16 @@ describe('ModelUsageCallsTable', () => {
 		expect(table.getByText('1,200')).toBeInTheDocument();
 		expect(table.getByText('$0.0042')).toBeInTheDocument();
 		expect(table.getByText('1.5 s')).toBeInTheDocument();
+	});
+
+	it('shows the publisher who pays for a production run, which has no user', () => {
+		const { getByTestId } = renderTable([
+			{ ...call('production', 1), userEmail: null, accountableUserEmail: 'grace@example.com' },
+		]);
+		const table = within(getByTestId('model-usage-calls'));
+
+		expect(table.getByText('grace@example.com')).toBeInTheDocument();
+		expect(table.getByText('Workflow publisher')).toBeInTheDocument();
 	});
 
 	it('says the cost of a call without a price is unknown, instead of $0', () => {

@@ -24,7 +24,9 @@ Access:
 
 A call links to its source: the workflow, the agent session (else the agent), or the n8n Assistant
 session. An Assistant session gets a link only for the user of the call, because only that user
-can open it. A call without a price shows the cost "Unknown", and the totals leave it out.
+can open it. Other system agents of the Assistant, such as self-healing, show
+their name without a link: the Assistant chat does not open their sessions. A production run has
+no user, so the User column shows the publisher of its workflow, who pays for it. A call without a price shows the cost "Unknown", and the totals leave it out.
 
 ## Development
 
