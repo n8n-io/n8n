@@ -146,7 +146,7 @@ export class McpRegistryService {
 	}
 
 	/** Gateway credits actions are part of an experiment, so discovery leaves them out unless asked. */
-	private async getDiscoverable({
+	async getDiscoverable({
 		includeGatewayActions = false,
 	}: GatewayActionsOption): Promise<McpRegistryServer[]> {
 		const servers = await this.getAll();

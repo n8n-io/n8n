@@ -12,11 +12,16 @@ import type { CredentialsHelper } from '@/credentials-helper';
 import type { OauthService } from '@/oauth/oauth.service';
 import type { AiGatewayService } from '@/services/ai-gateway.service';
 
+import type { GatewayActionsFlagGate } from '../gateway-actions-flag-gate';
 import { McpConnectionDiscoveryService } from '../mcp-connection-discovery.service';
 import { pairAiGatewayServers } from '../registry/mcp-registry-ai-gateway';
 import type { McpRegistryService } from '../registry/mcp-registry.service';
 import type { McpRegistryServer } from '../registry/mcp-registry.types';
-import { firecrawlAiGatewayMockServer, firecrawlMockServer } from '../registry/mock-servers';
+import {
+	firecrawlAiGatewayMockServer,
+	firecrawlMockServer,
+	readWebPageAiGatewayActionMockServer,
+} from '../registry/mock-servers';
 
 const {
 	mcpClientCloseMock,
@@ -99,6 +104,7 @@ describe('McpConnectionDiscoveryService', () => {
 		const oauthService = mock<OauthService>();
 		const outboundHttp = mock<OutboundHttp>();
 		const aiGatewayService = mock<AiGatewayService>();
+		const gate = mock<GatewayActionsFlagGate>();
 		const service = new McpConnectionDiscoveryService(
 			logger,
 			registryService,
@@ -108,6 +114,7 @@ describe('McpConnectionDiscoveryService', () => {
 			oauthService,
 			outboundHttp,
 			aiGatewayService,
+			gate,
 		);
 
 		registryService.get.mockResolvedValue(makeServer());
@@ -128,6 +135,7 @@ describe('McpConnectionDiscoveryService', () => {
 		credentialTypes.getParentTypes.mockReturnValue(['oAuth2Api']);
 
 		return {
+			gate,
 			service,
 			registryService,
 			credentialsFinderService,
@@ -442,6 +450,21 @@ describe('McpConnectionDiscoveryService', () => {
 			).rejects.toBeInstanceOf(NotFoundError);
 			expect(credentialsHelper.getDecrypted).not.toHaveBeenCalled();
 		});
+	});
+
+	it('only discovers an action by slug for a variant user', async () => {
+		const { service, registryService, gate, aiGatewayService } = createService();
+		const action = readWebPageAiGatewayActionMockServer;
+		const request = { slug: action.slug, aiGateway: true } as const;
+		registryService.get.mockResolvedValue(action);
+		gate.isEnabled.mockResolvedValue(false);
+		await expect(service.discover(user, request)).rejects.toBeInstanceOf(NotFoundError);
+		expect(aiGatewayService.getSyntheticCredential).not.toHaveBeenCalled();
+
+		gate.isEnabled.mockResolvedValue(true);
+		aiGatewayService.getSyntheticCredential.mockResolvedValue({ token: 'minted' });
+		mcpClientListToolsMock.mockResolvedValue([]);
+		expect(await service.discover(user, request)).toMatchObject({ status: 'connected' });
 	});
 
 	it('discovers a paired server with Gateway credits and returns an entry without a stored credential', async () => {
