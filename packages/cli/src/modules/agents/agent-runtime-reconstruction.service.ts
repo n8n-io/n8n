@@ -4,6 +4,8 @@ import {
 	raceWithAbort,
 	throwIfAborted,
 	type Agent as RuntimeAgent,
+	type AgentDbMessage,
+	type AgentInputBoundary,
 	type CreateDelegateSubAgentToolOptions,
 	type MemoryClock,
 	BuiltTool,
@@ -188,7 +190,15 @@ export interface ReconstructedAgentRuntime {
 	 * guardrail uses the approval response.
 	 */
 	guardrailApproval?: ToolGuardrailApprovalContext;
+	/** Messages to add before the agent's next step in a thread. Absent when nothing adds input. */
+	getPendingInputMessages?: (
+		threadId: string,
+		boundary: AgentInputBoundary,
+	) => Promise<AgentDbMessage[]>;
 }
+
+/** Hooks that the tools of a runtime give to the run, for example to add input between steps. */
+type RuntimeHooks = Pick<ReconstructedAgentRuntime, 'getPendingInputMessages'>;
 
 export interface SubAgentDelegationConfig {
 	sourcesById: Record<string, SubAgentSource>;
@@ -945,8 +955,9 @@ export class AgentRuntimeReconstructionService {
 				tools: unavailable,
 			});
 		}
+		let runtimeHooks: RuntimeHooks;
 		try {
-			await raceWithAbort(
+			runtimeHooks = await raceWithAbort(
 				async () =>
 					await this.injectRuntimeDependencies({
 						...options,
@@ -1005,6 +1016,7 @@ export class AgentRuntimeReconstructionService {
 				: {}),
 			...(guardrailWorkflowContext !== undefined ? { guardrailWorkflowContext } : {}),
 			...(guardrailApproval !== undefined ? { guardrailApproval } : {}),
+			...runtimeHooks,
 		};
 	}
 
@@ -1604,20 +1616,23 @@ export class AgentRuntimeReconstructionService {
 		projectId,
 		parentAgentIdForDelegation,
 		parentThreadId,
-	}: RuntimeDependencies) {
+	}: RuntimeDependencies): Promise<RuntimeHooks> {
 		const [
-			{ createCloudBrowserTools },
+			{ createCloudBrowserTools, getCloudBrowserPendingInputMessages },
 			{ CloudBrowserSessionManager },
 			{ CloudBrowserAvailabilityService },
+			{ CloudBrowserCredentialService },
 		] = await Promise.all([
 			import('./cloud-browser/cloud-browser-tools.js'),
 			import('./cloud-browser/cloud-browser-session-manager.js'),
 			import('./cloud-browser/cloud-browser-availability.service.js'),
+			import('./cloud-browser/cloud-browser-credential.service.js'),
 		]);
 		const availability = Container.get(CloudBrowserAvailabilityService);
+		const sessions = Container.get(CloudBrowserSessionManager);
 		const systemAgent = Container.get(SystemAgentRegistry).get(parentAgentIdForDelegation);
 		const browserTools = await createCloudBrowserTools({
-			sessions: Container.get(CloudBrowserSessionManager),
+			sessions,
 			isAvailable: async () =>
 				await availability.isAvailableForAgent({
 					rootAgentId: parentAgentIdForDelegation,
@@ -1625,6 +1640,26 @@ export class AgentRuntimeReconstructionService {
 				}),
 			siteApprovalPolicy: async () =>
 				(await systemAgent?.cloudBrowserSiteApprovalPolicy?.(agentId)) ?? 'require_approval',
+			// Only a system agent with a credential policy can create credentials, and only those
+			// that the job of the run lists.
+			...(systemAgent?.cloudBrowserCredentialPolicy && {
+				credentials: {
+					policy: async () =>
+						(await systemAgent.cloudBrowserCredentialPolicy?.(agentId)) ?? 'require_approval',
+					allowed: (threadId: string) => sessions.getAllowedCredentialsOf(threadId),
+					// Resolved only when a credential is saved, which few runs do.
+					create: async (
+						userId: string,
+						credentialProjectId: string,
+						payload: { name: string; type: string; data: Record<string, unknown> },
+					) =>
+						await Container.get(CloudBrowserCredentialService).create(
+							userId,
+							credentialProjectId,
+							payload,
+						),
+				},
+			}),
 			sessionAttribution: (threadId) =>
 				systemAgent?.cloudBrowserSessionAttribution?.({ agentId, threadId, parentThreadId }),
 			agentId,
@@ -1649,9 +1684,13 @@ export class AgentRuntimeReconstructionService {
 				groupDescription: 'Cloud browser tools',
 			});
 		}
+		return {
+			getPendingInputMessages: async (threadId, boundary) =>
+				getCloudBrowserPendingInputMessages(sessions, threadId, boundary),
+		};
 	}
 
-	private async injectRuntimeDependencies(params: RuntimeDependencies): Promise<void> {
+	private async injectRuntimeDependencies(params: RuntimeDependencies): Promise<RuntimeHooks> {
 		const { agent, agentId, projectId, runtimeProfile, config, abortSignal } = params;
 
 		throwIfAborted(abortSignal);
@@ -1660,10 +1699,10 @@ export class AgentRuntimeReconstructionService {
 		agent.tool(createGetEnvironmentTool(params.instrumentation?.pinnedClock));
 		const parentWorkspaceHandle = await this.attachWorkspaceAndKnowledge(params);
 		throwIfAborted(abortSignal);
-		if (params.cloudBrowserEnabled) {
-			await this.attachCloudBrowserTools(params);
-			throwIfAborted(abortSignal);
-		}
+		const runtimeHooks = params.cloudBrowserEnabled
+			? await this.attachCloudBrowserTools(params)
+			: {};
+		throwIfAborted(abortSignal);
 		if (runtimeProfile === 'top-level') {
 			await this.attachIntegrationTools(params);
 			throwIfAborted(abortSignal);
@@ -1671,7 +1710,7 @@ export class AgentRuntimeReconstructionService {
 		}
 		throwIfAborted(abortSignal);
 		// Inline agents have no entity for checkpoint or attachment rows.
-		if (runtimeProfile === 'inline') return;
+		if (runtimeProfile === 'inline') return runtimeHooks;
 		if (!agent.hasCheckpointStorage()) {
 			agent.checkpoint(
 				this.n8nCheckpointStorage.getStorage(
@@ -1694,6 +1733,7 @@ export class AgentRuntimeReconstructionService {
 				attachmentService: this.agentChatAttachmentService,
 			}),
 		);
+		return runtimeHooks;
 	}
 
 	private async attachWorkspaceAndKnowledge(params: RuntimeDependencies) {

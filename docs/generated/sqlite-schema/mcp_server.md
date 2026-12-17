@@ -20,7 +20,7 @@ CREATE TABLE "mcp_server" ("id" varchar PRIMARY KEY NOT NULL, "projectId" varcha
 | deletedAt | datetime(3) |  | true |  |  |  |
 | description | TEXT | '' | false |  |  |  |
 | draftVersionId | varchar |  | true |  |  |  |
-| id | varchar |  | false | [mcp_server_block](mcp_server_block.md) [mcp_server_connection](mcp_server_connection.md) [mcp_server_publish_event](mcp_server_publish_event.md) [mcp_server_reserved_slug](mcp_server_reserved_slug.md) [mcp_server_tool](mcp_server_tool.md) [mcp_server_tool_call](mcp_server_tool_call.md) [mcp_server_version](mcp_server_version.md) |  |  |
+| id | varchar |  | false | [knowledge_mcp_server_file](knowledge_mcp_server_file.md) [mcp_server_block](mcp_server_block.md) [mcp_server_connection](mcp_server_connection.md) [mcp_server_publish_event](mcp_server_publish_event.md) [mcp_server_reserved_slug](mcp_server_reserved_slug.md) [mcp_server_tool](mcp_server_tool.md) [mcp_server_tool_call](mcp_server_tool_call.md) [mcp_server_version](mcp_server_version.md) |  |  |
 | name | varchar(128) |  | false |  |  |  |
 | previewAccess | varchar(16) | 'editors' | false |  |  |  |
 | projectId | varchar(36) |  | false |  | [project](project.md) |  |
@@ -54,6 +54,7 @@ CREATE TABLE "mcp_server" ("id" varchar PRIMARY KEY NOT NULL, "projectId" varcha
 erDiagram
 
 "mcp_server" }o--o| "user" : "FOREIGN KEY (createdById) REFERENCES user (id) ON UPDATE NO ACTION ON DELETE SET NULL MATCH NONE"
+"knowledge_mcp_server_file" }o--|| "mcp_server" : "FOREIGN KEY (mcpServerId) REFERENCES mcp_server (id) ON UPDATE NO ACTION ON DELETE CASCADE MATCH NONE"
 "mcp_server_block" |o--|| "mcp_server" : "FOREIGN KEY (serverId) REFERENCES mcp_server (id) ON UPDATE NO ACTION ON DELETE CASCADE MATCH NONE"
 "mcp_server_connection" |o--|| "mcp_server" : "FOREIGN KEY (serverId) REFERENCES mcp_server (id) ON UPDATE NO ACTION ON DELETE CASCADE MATCH NONE"
 "mcp_server_publish_event" }o--|| "mcp_server" : "FOREIGN KEY (serverId) REFERENCES mcp_server (id) ON UPDATE NO ACTION ON DELETE CASCADE MATCH NONE"
@@ -94,6 +95,19 @@ erDiagram
   varchar_128_ roleSlug FK
   INTEGER sessionGeneration
   TEXT settings
+  datetime_3_ updatedAt
+}
+"knowledge_mcp_server_file" {
+  datetime_3_ createdAt
+  varchar createdById FK
+  INTEGER fileSizeBytes
+  varchar_16_ id PK
+  varchar mcpServerId FK
+  varchar_255_ mimeType
+  varchar_255_ name
+  varchar_36_ projectId FK
+  TEXT storageKey
+  varchar_2_ storedAt
   datetime_3_ updatedAt
 }
 "mcp_server_block" {

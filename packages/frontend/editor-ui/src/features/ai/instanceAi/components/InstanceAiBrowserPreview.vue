@@ -40,7 +40,7 @@ import { formatSavedLoginDate } from '@/features/ai/instanceAi/cloudBrowserAgent
 
 const props = defineProps<{
 	taskId: string;
-	userAction?: { reason: string; isLoginRequest?: boolean };
+	userAction?: { reason: string; isLoginRequest?: boolean; userHasControl?: boolean };
 }>();
 
 const i18n = useI18n();
@@ -136,8 +136,27 @@ const isBusy = ref(false);
 const isNoteDialogOpen = ref(false);
 const isSaveLoginDialogOpen = ref(false);
 const note = ref('');
+
+const NOTE_MAX_LENGTH = 2000;
+const NOTE_MAX_LENGTH_ID = 'instance-ai-browser-note-max-length';
+const isNoteAtMaxLength = computed(() => note.value.length >= NOTE_MAX_LENGTH);
 /** The user took over without the agent asking, so the agent does not know what they changed. */
 const isUserTakeover = computed(() => hasControl.value && !props.userAction);
+
+/** The browser is gone, for example after a restart, so there is nothing to control. */
+const isSessionGone = computed(() => {
+	const status = liveView.value?.status;
+	return status === 'disconnected' || status === 'not-found' || status === 'no-session';
+});
+
+// A request that comes with control gives the user control at once, before the live view loads.
+watch(
+	() => props.userAction?.userHasControl === true,
+	(userHasControl) => {
+		if (userHasControl && control && !isSessionGone.value) hasControl.value = true;
+	},
+	{ immediate: true },
+);
 
 // Follow the server each time the live view is fetched: after a reload, and when the user took over
 // or gave control back, also in another tab. While the view loads, keep the current state, so a
@@ -145,18 +164,17 @@ const isUserTakeover = computed(() => hasControl.value && !props.userAction);
 watch(
 	() => (liveView.value?.status === 'live' ? liveView.value.userHasTakenOver === true : undefined),
 	(hasTakenOver) => {
-		if (hasTakenOver !== undefined) hasControl.value = hasTakenOver && control !== undefined;
+		if (hasTakenOver === undefined) return;
+		// The server does not say "taken over" for a request that comes with control.
+		if (props.userAction?.userHasControl) return;
+		hasControl.value = hasTakenOver && control !== undefined;
 	},
 	{ immediate: true },
 );
 
-// The browser closed, so there is nothing left to control.
-watch(
-	() => liveView.value?.status,
-	(status) => {
-		if (status === 'disconnected' || status === 'not-found') hasControl.value = false;
-	},
-);
+watch(isSessionGone, (isGone) => {
+	if (isGone) hasControl.value = false;
+});
 
 // Control ended, so the questions about what changed and about the login no longer apply.
 watch(hasControl, (inControl) => {
@@ -303,12 +321,17 @@ function showSaveLoginResult(loginWillBeSaved: boolean, domain: string | undefin
 								: i18n.baseText('instanceAi.cloudBrowser.agentWorking')
 					}}
 				</N8nText>
-				<N8nText v-if="userAction || hasControl" tag="div" size="medium">
-					{{
-						hasControl
-							? i18n.baseText('instanceAi.cloudBrowser.returnControlHint')
-							: userAction?.reason
-					}}
+				<!-- While the user acts for the agent, the agent's request stays in view. -->
+				<N8nText
+					v-if="userAction && !isUserTakeover"
+					tag="div"
+					size="medium"
+					data-test-id="instance-ai-browser-preview-request"
+				>
+					{{ userAction.reason }}
+				</N8nText>
+				<N8nText v-if="hasControl" tag="div" size="medium">
+					{{ i18n.baseText('instanceAi.cloudBrowser.returnControlHint') }}
 				</N8nText>
 				<N8nText
 					v-if="savedLoginDate"
@@ -454,10 +477,25 @@ function showSaveLoginResult(loginWillBeSaved: boolean, domain: string | undefin
 								v-model="note"
 								type="textarea"
 								:autosize="{ minRows: 3, maxRows: 8 }"
-								:maxlength="2000"
+								:maxlength="NOTE_MAX_LENGTH"
 								:placeholder="i18n.baseText('instanceAi.cloudBrowser.notePlaceholder')"
+								:aria-describedby="isNoteAtMaxLength ? NOTE_MAX_LENGTH_ID : undefined"
 								data-test-id="instance-ai-browser-preview-note-input"
 							/>
+							<N8nText
+								v-if="isNoteAtMaxLength"
+								:id="NOTE_MAX_LENGTH_ID"
+								tag="p"
+								size="small"
+								color="warning"
+								data-test-id="instance-ai-browser-preview-note-max-length"
+							>
+								{{
+									i18n.baseText('instanceAi.cloudBrowser.noteMaxLength', {
+										interpolate: { max: NOTE_MAX_LENGTH.toLocaleString() },
+									})
+								}}
+							</N8nText>
 							<div :class="$style.noteActions">
 								<N8nButton
 									variant="outline"

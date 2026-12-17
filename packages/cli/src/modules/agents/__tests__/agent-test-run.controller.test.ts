@@ -57,7 +57,7 @@ describe('AgentTestRunController', () => {
 		).resolves.toEqual({
 			tools: [{ toolName: 'Send_Slack', kind: 'node', testability: 'simulated' }],
 		});
-		expect(sessions.describeTools).toHaveBeenCalledWith('agent-1', 'project-1');
+		expect(sessions.describeTools).toHaveBeenCalledWith('agent-1', 'project-1', user);
 	});
 
 	it('returns 404 while the flag is off for listTestRunTools', async () => {

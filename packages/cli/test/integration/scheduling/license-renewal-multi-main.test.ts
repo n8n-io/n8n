@@ -126,10 +126,14 @@ const { fakeLicenseServer, FakeLicenseManager } = vi.hoisted(() => {
 	return { fakeLicenseServer: server, FakeLicenseManager };
 });
 
-vi.mock('@n8n_io/license-sdk', () => ({
-	AUTORENEWAL_INTERVAL: 900_000,
-	LicenseManager: FakeLicenseManager,
-}));
+vi.mock('@n8n_io/license-sdk', async (importOriginal) => {
+	const actual = await importOriginal<typeof import('@n8n_io/license-sdk')>();
+	return {
+		...actual,
+		AUTORENEWAL_INTERVAL: 900_000,
+		LicenseManager: FakeLicenseManager,
+	};
+});
 
 type Main = {
 	scheduler: Scheduler & SchedulerPasses;

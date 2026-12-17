@@ -12,6 +12,27 @@ export type CloudBrowserRequestAttribution = AiGatewayRequestAttribution;
  */
 export type CloudBrowserSiteApprovalPolicy = 'require_approval' | 'always_allow' | 'blocked';
 
+/**
+ * How the cloud browser handles credential creation: "require_approval" asks the user for each
+ * credential, "blocked" refuses all. There is no "always allow": the card is the only place
+ * where the user sees the values of a new credential that are not secret.
+ */
+export type CloudBrowserCredentialPolicy = 'require_approval' | 'blocked';
+
+/**
+ * The credentials that a run of the cloud browser can create. The agent that started the run
+ * gives them, so the browser agent cannot create others, or create them in another project.
+ */
+export interface CloudBrowserAllowedCredentials {
+	/** The project that each credential is created in. */
+	projectId: string;
+	credentials: Array<{
+		type: string;
+		name: string;
+		secretFields: string[];
+	}>;
+}
+
 /** The user, the agent and the thread that a session is for. The thread owns the session. */
 export interface CloudBrowserSessionScope {
 	userId: string;

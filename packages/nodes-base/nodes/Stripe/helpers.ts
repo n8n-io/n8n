@@ -139,7 +139,8 @@ export async function handleListing(
 			return returnData.slice(0, limit);
 		}
 
-		qs.starting_after = returnData[returnData.length - 1].id;
+		// An empty last page has no id to page from.
+		if (responseData.has_more) qs.starting_after = returnData[returnData.length - 1].id;
 	} while (responseData.has_more);
 
 	return returnData;
