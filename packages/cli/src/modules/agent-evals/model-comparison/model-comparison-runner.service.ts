@@ -260,6 +260,7 @@ export class ModelComparisonRunner {
 				error: comparison.error,
 				startedAt: comparison.startedAt,
 				finishedAt: comparison.finishedAt,
+				replayedAt: comparison.replayedAt,
 			});
 			throw error;
 		}
@@ -760,10 +761,11 @@ export class ModelComparisonRunner {
 
 	/**
 	 * Deletes the scheduled comparisons of the agent that ended before this one, with their replay
-	 * sessions. Only the newest check is kept, so the checks do not fill the sessions list. Nothing is
-	 * deleted when a model of this check has no finished run (the cap stopped it): the older checks
-	 * keep the result of that model. A session that a gold case reads is kept. A failure is logged:
-	 * the old comparison then stays until the next check.
+	 * sessions, so the checks do not fill the sessions list. An older check is deleted only when this
+	 * check ran each of its models: a model that this check left out (its credential went away, or the
+	 * run limit dropped it) keeps its older result, and a model that the cap stopped before it ran
+	 * does too. A comparison that a replay claimed is not deleted, and a session that a gold case reads
+	 * is kept. A failure is logged: the old comparison then stays until the next check.
 	 */
 	private async pruneScheduled(job: Job): Promise<void> {
 		const { agentId, projectId, comparisonId } = job;
@@ -774,20 +776,20 @@ export class ModelComparisonRunner {
 					row.status === 'completed' || row.status === 'failed' ? [row.modelKey] : [],
 				),
 			);
-			if ([...job.candidatesByKey.keys()].some((key) => !ran.has(key))) return;
-
-			const ids = await this.comparisons.listScheduledIdsBefore(agentId, comparisonId);
-			for (const id of ids) {
+			for (const id of await this.comparisons.listScheduledIdsBefore(agentId, comparisonId)) {
+				const old = await this.comparisons.find(agentId, id);
+				if (!old || old.models.some((model) => !ran.has(modelKeyOf(model)))) continue;
 				const sessionIds = (await this.runs.listByComparison(id)).flatMap(({ sessionId }) =>
 					sessionId ? [sessionId] : [],
 				);
+				// The delete checks the status, so a replay that started since the list keeps its rows.
+				if (!(await this.comparisons.removeIfFinished(agentId, id))) continue;
 				const goldThreadIds = await this.goldCases.findThreadIds(agentId, sessionIds);
 				await this.replaySessions.delete(
 					projectId,
 					agentId,
 					sessionIds.filter((sessionId) => !goldThreadIds.has(sessionId)),
 				);
-				await this.comparisons.remove(agentId, id);
 			}
 		} catch (error) {
 			this.logger.warn('[ModelComparison] The earlier scheduled checks were not deleted', {

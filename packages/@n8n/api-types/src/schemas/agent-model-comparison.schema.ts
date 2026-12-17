@@ -210,6 +210,8 @@ export interface ModelComparisonSummary {
 	modelKeys: string[];
 	/** The candidate models with at least one completed or failed run, in the order of the request. */
 	modelKeysWithRuns: string[];
+	/** A user replays the comparison now. A replay of a scheduled check is not a new check. */
+	replaying: boolean;
 	repeats: number;
 	totalRuns: number;
 	/** Completed, failed and cancelled runs. */

@@ -104,6 +104,7 @@ export class ModelComparisonService {
 				baselineModelKey: modelKeyOf(comparison.baseline),
 				modelKeys,
 				modelKeysWithRuns: modelKeys.filter((key) => modelKeysWithRuns.includes(key)),
+				replaying: isUnfinished(comparison.status) && comparison.replayedAt !== null,
 				repeats: comparison.repeats,
 				totalRuns: total,
 				finishedRuns: finished,

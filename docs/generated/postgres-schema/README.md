@@ -33,7 +33,7 @@ Auto-generated from the PostgreSQL migrations in @n8n/db. Do not edit by hand.
 | [public.agent_history](public.agent_history.md) | 11 |  | BASE TABLE |
 | [public.agent_knowledge_dependency](public.agent_knowledge_dependency.md) | 3 |  | BASE TABLE |
 | [public.agent_message_queue](public.agent_message_queue.md) | 10 |  | BASE TABLE |
-| [public.agent_model_comparison](public.agent_model_comparison.md) | 15 |  | BASE TABLE |
+| [public.agent_model_comparison](public.agent_model_comparison.md) | 16 |  | BASE TABLE |
 | [public.agent_model_comparison_recording](public.agent_model_comparison_recording.md) | 5 |  | BASE TABLE |
 | [public.agent_model_comparison_run](public.agent_model_comparison_run.md) | 29 |  | BASE TABLE |
 | [public.agent_plan](public.agent_plan.md) | 8 |  | BASE TABLE |
@@ -905,6 +905,7 @@ erDiagram
   uuid id
   json models
   integer repeats
+  timestamp_3__with_time_zone replayedAt
   json skipped
   double_precision spendCapUsd
   timestamp_3__with_time_zone startedAt

@@ -55,6 +55,7 @@ erDiagram
   uuid id
   json models
   integer repeats
+  timestamp_3__with_time_zone replayedAt
   json skipped
   double_precision spendCapUsd
   timestamp_3__with_time_zone startedAt

@@ -13,6 +13,7 @@
 | id | uuid |  | false | [public.agent_model_comparison_recording](public.agent_model_comparison_recording.md) [public.agent_model_comparison_run](public.agent_model_comparison_run.md) |  | UUIDv7, made by the application |
 | models | json |  | false |  |  | The candidate models: a list of model and credential |
 | repeats | integer |  | false |  |  |  |
+| replayedAt | timestamp(3) with time zone |  | true |  |  | When a user last replayed the comparison. NULL when never |
 | skipped | json |  | true |  |  | The gold cases left out, with the reason. NULL when none |
 | spendCapUsd | double precision |  | true |  |  | The cap of a scheduled check. NULL for a manual one |
 | startedAt | timestamp(3) with time zone |  | true |  |  |  |
@@ -65,6 +66,7 @@ erDiagram
   uuid id
   json models
   integer repeats
+  timestamp_3__with_time_zone replayedAt
   json skipped
   double_precision spendCapUsd
   timestamp_3__with_time_zone startedAt

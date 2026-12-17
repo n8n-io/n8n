@@ -336,6 +336,23 @@ describe('ModelComparisonRepository', () => {
 		expect(saved?.error).toBeNull();
 		expect(saved?.finishedAt).toBeNull();
 		expect(saved?.startedAt?.getTime()).toBeGreaterThan(startedAt.getTime());
+		// The client tells a replay apart from a new scheduled check by this.
+		expect(saved?.replayedAt).toBeInstanceOf(Date);
+	});
+
+	it('removes only a finished comparison for the retention of checks', async () => {
+		const { owner, agent } = await setup();
+		const claimed = await create(agent.id, owner.id);
+		await repo().update(claimed.id, { status: 'completed' });
+		await repo().claimForReplay(agent.id, claimed.id);
+
+		// A replay claimed it after the retention listed it.
+		expect(await repo().removeIfFinished(agent.id, claimed.id)).toBe(false);
+		expect(await repo().find(agent.id, claimed.id)).not.toBeNull();
+
+		await repo().update(claimed.id, { status: 'completed' });
+		expect(await repo().removeIfFinished(agent.id, claimed.id)).toBe(true);
+		expect(await repo().find(agent.id, claimed.id)).toBeNull();
 	});
 
 	it('removes a comparison with its runs and recordings, only for its agent', async () => {

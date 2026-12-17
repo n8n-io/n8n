@@ -77,11 +77,12 @@ export function pickTriedComparisons(
  * The models that a comparison gives rows for. A comparison of the builder gives a row when it has one
  * model. A scheduled check gives a row for each of its models that has a finished run, but only once it
  * is completed: while it runs or after it failed, the rows keep the results of before. The cap can stop
- * a check before a model runs, and that model keeps its result of before too.
+ * a check before a model runs, and that model keeps its result of before too. A check that a user
+ * replays keeps its rows, as a comparison of the builder does.
  */
 function rowModelKeys(summary: ModelComparisonSummary): string[] {
 	if (summary.trigger === 'schedule') {
-		return summary.status === 'completed' ? summary.modelKeysWithRuns : [];
+		return summary.status === 'completed' || summary.replaying ? summary.modelKeysWithRuns : [];
 	}
 	return summary.modelKeys.length === 1 ? summary.modelKeys : [];
 }

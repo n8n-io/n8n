@@ -49,4 +49,7 @@ export class AgentModelComparison extends WithTimestamps {
 
 	@DateTimeColumn({ nullable: true })
 	finishedAt: Date | null;
+
+	@DateTimeColumn({ nullable: true, comment: 'When a user last replayed the comparison' })
+	replayedAt: Date | null;
 }

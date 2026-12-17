@@ -113,6 +113,7 @@ erDiagram
   varchar id PK
   TEXT models
   INTEGER repeats
+  datetime_3_ replayedAt
   TEXT skipped
   REAL spendCapUsd
   datetime_3_ startedAt

@@ -11,6 +11,8 @@ const api = vi.hoisted(() => ({
 	getComparison: vi.fn(),
 	cancelComparison: vi.fn(),
 	deleteComparison: vi.fn(),
+	getQualityCheckSchedule: vi.fn(),
+	saveQualityCheckSchedule: vi.fn(),
 }));
 
 vi.mock('@/features/agents/agentComparisons.api', () => api);
@@ -99,5 +101,55 @@ describe('useAgentComparisonsStore', () => {
 		await expect(store.remove('project-1', 'agent-1', 'cmp-1')).rejects.toThrow('forbidden');
 
 		expect(store.summaries).toHaveLength(1);
+	});
+
+	describe('schedule', () => {
+		const weekly = { agentId: 'agent-a', cadence: 'weekly', spendCapUsd: 80 };
+
+		it('clears the schedule of the agent before while the next one loads', async () => {
+			const store = useAgentComparisonsStore();
+			api.getQualityCheckSchedule.mockResolvedValueOnce(weekly);
+			await store.loadSchedule('project-1', 'agent-a');
+			api.getQualityCheckSchedule.mockRejectedValueOnce(new Error('offline'));
+
+			await expect(store.loadSchedule('project-1', 'agent-b')).rejects.toThrow('offline');
+
+			// A save now cannot send the weekly schedule of agent A to agent B.
+			expect(store.schedule).toBeNull();
+		});
+
+		it('drops a late answer for the agent before', async () => {
+			const store = useAgentComparisonsStore();
+			let answerA: (value: unknown) => void = () => {};
+			api.getQualityCheckSchedule
+				.mockReturnValueOnce(new Promise((resolve) => (answerA = resolve)))
+				.mockResolvedValueOnce(null);
+
+			const loadA = store.loadSchedule('project-1', 'agent-a');
+			await store.loadSchedule('project-1', 'agent-b');
+			answerA(weekly);
+			await loadA;
+
+			expect(store.schedule).toBeNull();
+		});
+
+		it('drops the answer of a save when another agent opened meanwhile', async () => {
+			const store = useAgentComparisonsStore();
+			let answerSave: (value: unknown) => void = () => {};
+			api.saveQualityCheckSchedule.mockReturnValueOnce(
+				new Promise((resolve) => (answerSave = resolve)),
+			);
+			api.getQualityCheckSchedule.mockResolvedValueOnce(null);
+
+			const save = store.saveSchedule('project-1', 'agent-a', {
+				cadence: 'weekly',
+				spendCapUsd: 80,
+			});
+			await store.loadSchedule('project-1', 'agent-b');
+			answerSave(weekly);
+			await save;
+
+			expect(store.schedule).toBeNull();
+		});
 	});
 });

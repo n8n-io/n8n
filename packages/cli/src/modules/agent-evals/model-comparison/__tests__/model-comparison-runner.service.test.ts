@@ -47,6 +47,14 @@ const { mcpEndRun, httpEndRun } = vi.hoisted(() => ({
 const BASELINE = { model: 'openai/gpt-4o-mini', credential: 'cred-1' };
 const CANDIDATE = { model: 'openai/gpt-4o', credential: 'cred-1' };
 const OTHER = { model: 'anthropic/claude-sonnet-4', credential: 'cred-2' };
+/** An earlier scheduled check of the candidate. */
+const OLD_CHECK = {
+	id: 'old',
+	createdBy: 'user-0',
+	trigger: 'schedule',
+	status: 'completed',
+	models: [CANDIDATE],
+} as unknown as ComparisonRow;
 
 const SESSION = {
 	thread: {
@@ -165,6 +173,7 @@ describe('ModelComparisonRunner', () => {
 		Container.set(HttpGuardService, { endRun: httpEndRun } as unknown as HttpGuardService);
 		comparisons.listScheduledIdsBefore.mockResolvedValue([]);
 		comparisons.remove.mockResolvedValue(true);
+		comparisons.removeIfFinished.mockResolvedValue(true);
 		planner.plan.mockResolvedValue(plan());
 		planner.resolveGoals.mockImplementation(async (_user, _project, _agent, cases) => ({
 			cases,
@@ -1446,6 +1455,7 @@ describe('ModelComparisonRunner', () => {
 
 		it('deletes the earlier scheduled comparisons and their sessions when a check ends', async () => {
 			comparisons.listScheduledIdsBefore.mockResolvedValue(['old']);
+			comparisons.find.mockResolvedValue(OLD_CHECK);
 			runs.listByComparison.mockImplementation(async (id) =>
 				id === 'old'
 					? ([{ sessionId: 's1' }, { sessionId: null }, { sessionId: 's2' }] as RunRow[])
@@ -1453,16 +1463,17 @@ describe('ModelComparisonRunner', () => {
 			);
 
 			await startScheduled(10);
-			await vi.waitFor(() => expect(comparisons.remove).toHaveBeenCalled());
+			await vi.waitFor(() => expect(comparisons.removeIfFinished).toHaveBeenCalled());
 
 			expect(comparisons.listScheduledIdsBefore).toHaveBeenCalledWith('agent-1', 'cmp-1');
 			expect(replaySessions.delete).toHaveBeenCalledWith('project-1', 'agent-1', ['s1', 's2']);
-			expect(comparisons.remove).toHaveBeenCalledWith('agent-1', 'old');
-			expect(comparisons.remove).not.toHaveBeenCalledWith('agent-1', 'cmp-1');
+			expect(comparisons.removeIfFinished).toHaveBeenCalledWith('agent-1', 'old');
+			expect(comparisons.removeIfFinished).not.toHaveBeenCalledWith('agent-1', 'cmp-1');
 		});
 
 		it('keeps a session of an earlier check that a gold case reads', async () => {
 			comparisons.listScheduledIdsBefore.mockResolvedValue(['old']);
+			comparisons.find.mockResolvedValue(OLD_CHECK);
 			runs.listByComparison.mockImplementation(async (id) =>
 				id === 'old'
 					? ([{ sessionId: 's1' }, { sessionId: 's2' }] as RunRow[])
@@ -1471,23 +1482,50 @@ describe('ModelComparisonRunner', () => {
 			goldCases.findThreadIds.mockResolvedValue(new Set(['s1']));
 
 			await startScheduled(10);
-			await vi.waitFor(() => expect(comparisons.remove).toHaveBeenCalled());
+			await vi.waitFor(() => expect(comparisons.removeIfFinished).toHaveBeenCalled());
 
 			expect(goldCases.findThreadIds).toHaveBeenCalledWith('agent-1', ['s1', 's2']);
 			expect(replaySessions.delete).toHaveBeenCalledWith('project-1', 'agent-1', ['s2']);
-			expect(comparisons.remove).toHaveBeenCalledWith('agent-1', 'old');
+			expect(comparisons.removeIfFinished).toHaveBeenCalledWith('agent-1', 'old');
 		});
 
 		it('keeps the earlier checks when the cap stops a check before a model runs', async () => {
 			comparisons.listScheduledIdsBefore.mockResolvedValue(['old']);
+			comparisons.find.mockResolvedValue(OLD_CHECK);
 
 			// The first run (of the model of now) alone reaches the cap.
 			await startScheduled(0.1);
 			await finished();
 			await new Promise((resolve) => setImmediate(resolve));
 
-			expect(comparisons.listScheduledIdsBefore).not.toHaveBeenCalled();
-			expect(comparisons.remove).not.toHaveBeenCalled();
+			expect(comparisons.removeIfFinished).not.toHaveBeenCalled();
+		});
+
+		it('keeps an earlier check that holds a model this check left out', async () => {
+			comparisons.listScheduledIdsBefore.mockResolvedValue(['old']);
+			comparisons.find.mockResolvedValue({ ...OLD_CHECK, models: [CANDIDATE, OTHER] });
+
+			await startScheduled(10);
+			await finished();
+			await new Promise((resolve) => setImmediate(resolve));
+
+			expect(comparisons.removeIfFinished).not.toHaveBeenCalled();
+			expect(replaySessions.delete).not.toHaveBeenCalled();
+		});
+
+		it('keeps an earlier check, and its sessions, when a replay claimed it', async () => {
+			comparisons.listScheduledIdsBefore.mockResolvedValue(['old']);
+			comparisons.find.mockResolvedValue(OLD_CHECK);
+			comparisons.removeIfFinished.mockResolvedValue(false);
+			runs.listByComparison.mockImplementation(async (id) =>
+				id === 'old' ? ([{ sessionId: 's1' }] as RunRow[]) : [...rows.values()],
+			);
+
+			await startScheduled(10);
+			await vi.waitFor(() => expect(comparisons.removeIfFinished).toHaveBeenCalled());
+			await new Promise((resolve) => setImmediate(resolve));
+
+			expect(replaySessions.delete).not.toHaveBeenCalled();
 		});
 
 		it('does not delete anything when a manual comparison ends', async () => {
@@ -1496,7 +1534,7 @@ describe('ModelComparisonRunner', () => {
 			await new Promise((resolve) => setImmediate(resolve));
 
 			expect(comparisons.listScheduledIdsBefore).not.toHaveBeenCalled();
-			expect(comparisons.remove).not.toHaveBeenCalled();
+			expect(comparisons.removeIfFinished).not.toHaveBeenCalled();
 		});
 
 		it('does not charge the cap for runs that were cancelled before they started', async () => {
@@ -1545,7 +1583,7 @@ describe('ModelComparisonRunner', () => {
 			await finished();
 			await new Promise((resolve) => setImmediate(resolve));
 
-			expect(comparisons.remove).not.toHaveBeenCalled();
+			expect(comparisons.removeIfFinished).not.toHaveBeenCalled();
 		});
 	});
 });

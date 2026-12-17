@@ -139,10 +139,14 @@ All routes are under `/projects/:projectId/agents/v2/:agentId`. Every handler ch
   after its runs cost the cap. A run with no price counts at the cost of the original session of its
   case. A run that was cancelled before it started counts nothing. Up to 3 runs that are in flight can go above the cap. A comparison that the cap stopped is
   `completed`, with the reason in `error`.
-- When a check ends `completed` and every model of it has a finished run, the older scheduled
-  comparisons of the agent and their replay sessions are deleted. A session that a gold case reads is
-  kept. A failed or cancelled check keeps them, and so does a check that the cap stopped before a model
-  ran. Manual comparisons stay.
+- When a check ends `completed`, an older scheduled comparison of the agent is deleted, with its
+  replay sessions, only when the new check has a finished run of each of its models. So a model that
+  the new check left out (its credential went away, or the run limit dropped it) or that the cap
+  stopped before it ran keeps its older result. A comparison that a replay claimed is not deleted, and
+  a session that a gold case reads is kept. A failed or cancelled check deletes nothing. Manual
+  comparisons stay.
+- A replay sets `replayedAt` on the comparison. The list says `replaying` while it runs, so the
+  Quality tab does not take a replay of a scheduled check for a new check.
 
 ## Limits
 

@@ -23,6 +23,8 @@ export const useAgentComparisonsStore = defineStore('agentComparisons', () => {
 
 	/** The newest call of `list`, so that an older response that ends later does not win. */
 	let listToken = 0;
+	/** The newest load of a schedule. A response of an older load (another agent) is dropped. */
+	let scheduleToken = 0;
 
 	async function list(projectId: string, agentId: string): Promise<void> {
 		const token = ++listToken;
@@ -115,12 +117,19 @@ export const useAgentComparisonsStore = defineStore('agentComparisons', () => {
 		);
 	}
 
+	/**
+	 * Loads the schedule of the agent. The schedule of the agent before is cleared first, so a save
+	 * while the load runs or after it failed cannot send that schedule to this agent.
+	 */
 	async function loadSchedule(projectId: string, agentId: string): Promise<void> {
-		schedule.value = await comparisonsApi.getQualityCheckSchedule(
+		const token = ++scheduleToken;
+		schedule.value = null;
+		const next = await comparisonsApi.getQualityCheckSchedule(
 			rootStore.restApiContext,
 			projectId,
 			agentId,
 		);
+		if (token === scheduleToken) schedule.value = next;
 	}
 
 	async function saveSchedule(
@@ -128,12 +137,15 @@ export const useAgentComparisonsStore = defineStore('agentComparisons', () => {
 		agentId: string,
 		body: { cadence: QualityCheckCadence; spendCapUsd: number },
 	): Promise<void> {
-		schedule.value = await comparisonsApi.saveQualityCheckSchedule(
+		const token = scheduleToken;
+		const saved = await comparisonsApi.saveQualityCheckSchedule(
 			rootStore.restApiContext,
 			projectId,
 			agentId,
 			body,
 		);
+		// Another agent opened while the save ran: its schedule stays.
+		if (token === scheduleToken) schedule.value = saved;
 	}
 
 	return {

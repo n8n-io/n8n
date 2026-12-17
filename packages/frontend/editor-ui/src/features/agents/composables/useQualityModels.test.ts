@@ -90,6 +90,7 @@ const summary = (
 	baselineModelKey: NOW_KEY,
 	modelKeys: [TRIED_KEY],
 	modelKeysWithRuns: [TRIED_KEY],
+	replaying: false,
 	repeats: 1,
 	totalRuns: 4,
 	finishedRuns: 4,
@@ -173,6 +174,40 @@ describe('useQualityModels', () => {
 			expect(isChecking.value).toBe(true);
 			expect(checkRun.value).toBeDefined();
 			scope.stop();
+		});
+
+		it('is not checking while a user replays a scheduled check, and keeps its rows', async () => {
+			state.summaries = [
+				summary('check', {
+					trigger: 'schedule',
+					status: 'running',
+					replaying: true,
+					createdAt: '2026-12-11T10:00:00Z',
+				}),
+			];
+
+			const { isChecking, tried, scope } = setup();
+			await flushPromises();
+
+			expect(isChecking.value).toBe(false);
+			expect(tried.value.map(({ comparisonId }) => comparisonId)).toEqual(['check']);
+			scope.stop();
+		});
+
+		it('starts no poll when the tab closes while it loads', async () => {
+			vi.useFakeTimers();
+			let finishList: () => void = () => {};
+			comparisons.list.mockReturnValueOnce(new Promise<void>((resolve) => (finishList = resolve)));
+			const { scope } = setup();
+			await flushPromises();
+
+			scope.stop();
+			finishList();
+			await flushPromises();
+			const calls = comparisons.list.mock.calls.length;
+			await vi.advanceTimersByTimeAsync(60_000);
+
+			expect(comparisons.list.mock.calls.length).toBe(calls);
 		});
 
 		it('is not checking while a comparison that the builder started runs', async () => {

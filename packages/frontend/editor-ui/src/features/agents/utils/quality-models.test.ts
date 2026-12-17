@@ -29,6 +29,7 @@ const summary = (
 	baselineModelKey,
 	modelKeys,
 	modelKeysWithRuns: modelKeys,
+	replaying: false,
 	repeats: 1,
 	totalRuns: 4,
 	finishedRuns: 4,
@@ -123,6 +124,21 @@ describe('pickTriedComparisons', () => {
 			['check', 'anthropic/a@c2'],
 			['check', 'google/b@c3'],
 		]);
+	});
+
+	it('keeps the rows of a scheduled check while a user replays it', () => {
+		const picked = pickTriedComparisons(
+			[
+				summary('check', '2026-12-02T10:00:00Z', ['anthropic/a@c2'], NOW_KEY, {
+					trigger: 'schedule',
+					status: 'running',
+					replaying: true,
+				}),
+			],
+			NOW_KEY,
+		);
+
+		expect(picked.map(({ summary: { id } }) => id)).toEqual(['check']);
 	});
 
 	it('keeps the older result of a model that a cap-stopped check did not run', () => {

@@ -189,12 +189,17 @@ export function useQualityModels(options: {
 
 	const check = shallowRef<Entry | null>(null);
 
-	/** The newest comparison, when it is a scheduled check that has not ended. */
+	/**
+	 * The newest comparison, when it is a scheduled check that has not ended. A replay of a scheduled
+	 * check is a request of the user, not a new check: its rows stay.
+	 */
 	const runningCheck = computed(() => {
 		const [newest] = [...comparisonsStore.summaries].sort((a, b) =>
 			b.createdAt.localeCompare(a.createdAt),
 		);
-		return newest?.trigger === 'schedule' && !isOver(newest.status) ? newest : undefined;
+		return newest?.trigger === 'schedule' && !newest.replaying && !isOver(newest.status)
+			? newest
+			: undefined;
 	});
 
 	const isChecking = computed(() => runningCheck.value !== undefined);
@@ -324,7 +329,8 @@ export function useQualityModels(options: {
 				toast.showError(error, i18n.baseText('agentSessions.goldCase.loadError.title'));
 			}
 			await refresh();
-			if (comparisonFlag.value) startListPoll();
+			// The tab can close while the loads above run. A poll started then would never stop.
+			if (comparisonFlag.value && !disposed) startListPoll();
 		},
 		{ immediate: true },
 	);

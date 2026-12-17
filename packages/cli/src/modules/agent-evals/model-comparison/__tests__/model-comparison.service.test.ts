@@ -34,6 +34,7 @@ const comparison = (id: string, overrides: Partial<ComparisonRow> = {}) =>
 		error: null,
 		startedAt: null,
 		finishedAt: null,
+		replayedAt: null,
 		createdAt: new Date('2026-12-04T10:00:00.000Z'),
 		updatedAt: new Date('2026-12-04T10:00:00.000Z'),
 		...overrides,
@@ -197,6 +198,7 @@ describe('ModelComparisonService', () => {
 					modelKeys: ['openai/gpt-4o@c1', 'anthropic/claude-sonnet-4@c2'],
 					// The baseline is not a candidate, and a candidate with no run has no numbers.
 					modelKeysWithRuns: ['anthropic/claude-sonnet-4@c2'],
+					replaying: false,
 					repeats: 2,
 					totalRuns: 3,
 					finishedRuns: 2,
@@ -207,6 +209,29 @@ describe('ModelComparisonService', () => {
 					finishedRuns: 0,
 					modelKeysWithRuns: [],
 				}),
+			]);
+		});
+	});
+
+	describe('list of a replay', () => {
+		it('says that a comparison runs as a replay', async () => {
+			comparisons.listByAgent.mockResolvedValue([
+				comparison('replayed', {
+					status: 'running',
+					trigger: 'schedule',
+					replayedAt: new Date('2026-12-05T10:00:00Z'),
+				}),
+				comparison('done', { replayedAt: new Date('2026-12-05T10:00:00Z') }),
+				comparison('check', { status: 'running', trigger: 'schedule', replayedAt: null }),
+			]);
+			runs.countByComparisons.mockResolvedValue(new Map());
+
+			const list = await service().list('project-1', 'agent-1');
+
+			expect(list.map(({ id, replaying }) => [id, replaying])).toEqual([
+				['replayed', true],
+				['done', false],
+				['check', false],
 			]);
 		});
 	});
