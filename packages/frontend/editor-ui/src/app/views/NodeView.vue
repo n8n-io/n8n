@@ -13,6 +13,7 @@ import {
 	useTemplateRef,
 	inject,
 } from 'vue';
+import { useEventListener, useTimeoutFn } from '@vueuse/core';
 import { CanvasLayerDepthKey } from '@/app/constants/injectionKeys';
 import { useEditorContext } from '@/app/composables/useEditorContext';
 import { onBeforeRouteLeave, useRoute, useRouter } from 'vue-router';
@@ -64,6 +65,7 @@ import {
 	NODE_CREATOR_OPEN_SOURCES,
 	NO_OP_NODE_TYPE,
 	STICKY_NODE_TYPE,
+	TIME,
 	WORKFLOW_SETTINGS_MODAL_KEY,
 	WORKFLOW_PUBLISH_MODAL_KEY,
 	WORKFLOW_SHARE_MODAL_KEY,
@@ -782,12 +784,34 @@ function onCanvasMenuAction(action: CanvasMenuAction, nodeIds: string[]) {
 	canvasRef.value?.executeCanvasMenuAction(action, nodeIds);
 }
 
+const surveyTimer = useTimeoutFn(
+	() => {
+		if (document.hidden || !keyBindingsEnabled.value || nodeCreatorStore.isCreateNodeActive) return;
+		void npsSurveyStore.showNpsSurveyIfPossible();
+	},
+	10 * TIME.SECOND,
+	{ immediate: false },
+);
+
+useEventListener(
+	() => (surveyTimer.isPending.value ? window : null),
+	['pointerdown', 'pointermove', 'keydown', 'wheel'],
+	surveyTimer.start,
+	{ capture: true, passive: true },
+);
+watch([workflowId, isCanvasEmpty], surveyTimer.stop);
+
+function onWorkflowSaved({ isFirstSave }: { isFirstSave: boolean }) {
+	if (isFirstSave || isCanvasEmpty.value || !npsSurveyStore.shouldShowNpsSurveyNext) return;
+	surveyTimer.start();
+}
+
 function addWorkflowSavedEventBindings() {
-	canvasEventBus.on('saved:workflow', npsSurveyStore.showNpsSurveyIfPossible);
+	canvasEventBus.on('saved:workflow', onWorkflowSaved);
 }
 
 function removeWorkflowSavedEventBindings() {
-	canvasEventBus.off('saved:workflow', npsSurveyStore.showNpsSurveyIfPossible);
+	canvasEventBus.off('saved:workflow', onWorkflowSaved);
 	canvasEventBus.off('saved:workflow', onSaveFromWithinExecutionDebug);
 }
 
