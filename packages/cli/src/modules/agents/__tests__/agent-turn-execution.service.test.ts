@@ -17,6 +17,7 @@ import { mock } from 'vitest-mock-extended';
 
 import type { AgentKnowledgeUsageTracker } from '../agent-knowledge-usage-tracker';
 import type { AgentChatExecutionService } from '../agent-chat-execution.service';
+import { AgentExecutionInterruptedError } from '../agent-execution-interrupted.error';
 import type { AgentExecutionService, RecordMessageParams } from '../agent-execution.service';
 import type { AgentMessageQueueService } from '../agent-message-queue.service';
 import type { AgentMessageSteeringService } from '../agent-message-steering.service';
@@ -388,6 +389,24 @@ describe('onBeforeFinalize', () => {
 			expect(chunks).not.toContainEqual({ type: 'finish', finishReason: 'cancelled' });
 		},
 	);
+
+	it('throws why this process interrupted the turn, not the plain abort of the runtime', async () => {
+		const controller = new AbortController();
+		const interrupted = new AgentExecutionInterruptedError(
+			'Agent execution stopped because n8n shut down',
+		);
+		const { executions } = await runTurn([], {
+			abortController: controller,
+			beforeStream: () => controller.abort(interrupted),
+			streamError: new DOMException('This operation was aborted', 'AbortError'),
+			expectedError: interrupted,
+		});
+
+		expect(executions.finalizeExecution.mock.calls[0][1].record).toMatchObject({
+			finishReason: 'error',
+			error: interrupted.message,
+		});
+	});
 
 	it('records a caller cancellation without emitting a chat stop event', async () => {
 		const controller = new AbortController();

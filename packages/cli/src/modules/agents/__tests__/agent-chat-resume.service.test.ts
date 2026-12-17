@@ -6,6 +6,10 @@ import { EventEmitter } from 'node:events';
 import { mock } from 'vitest-mock-extended';
 
 import { AgentChatResumeService } from '../agent-chat-resume.service';
+import {
+	AgentExecutionInterruptedError,
+	INTERRUPTED_REPLY_TEXT,
+} from '../agent-execution-interrupted.error';
 import type { AgentExecutionOrchestratorService } from '../agent-execution-orchestrator.service';
 import type { FlushableResponse } from '../agent-sse-stream';
 import type { AgentTestRunService } from '../agent-test-run.service';
@@ -141,6 +145,20 @@ describe('AgentChatResumeService', () => {
 		const requestId = requests.createPending.mock.calls[0][0];
 		expect(requests.remove).toHaveBeenCalledWith(requestId);
 		expect(rows.size).toBe(0);
+	});
+
+	it('tells the browser that a worker interrupted the resume', async () => {
+		const { queued } = setup({ workers: true });
+		testRuns.resumePreparedDraftRun.mockRejectedValue(
+			new AgentExecutionInterruptedError('Agent execution stopped because n8n shut down'),
+		);
+		const writes: string[] = [];
+
+		await service.relay(makeSseResponse(writes), request);
+		await queued.whenIdle();
+
+		// The reply crosses the stream channel from the worker, not the internal reason.
+		expect(sentEvents(writes)).toEqual([{ type: 'error', message: INTERRUPTED_REPLY_TEXT }]);
 	});
 
 	it('rejects the resume as busy when no worker claims it in time, and never runs it', async () => {
