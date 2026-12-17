@@ -1133,7 +1133,7 @@ export function addScalingMainWorkflowEventHooks(
 	hooks: ExecutionLifecycleHooks,
 	data: IWorkflowExecutionDataProcess,
 ) {
-	// Read the marker here: the run that main gets back from a worker can be a slim summary without it.
+	// Read `parentAgentRun` here: the run that the end hook gets does not always contain it.
 	hookFunctionsWorkflowEvents(
 		hooks,
 		data.userId,
