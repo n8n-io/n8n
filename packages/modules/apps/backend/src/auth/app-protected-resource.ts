@@ -32,7 +32,7 @@ export class AppProtectedResource implements ProtectedResourceResolver {
 		const preview = kind === 'preview';
 		const currentApp = async () => {
 			if (!revalidate) return app;
-			const current = await this.apps.findById(app.id);
+			const current = await this.apps.findById(app.id, {});
 			return current?.namespace === app.namespace && (preview || current.publishedVersionId)
 				? current
 				: null;
@@ -102,7 +102,7 @@ export class AppProtectedResource implements ProtectedResourceResolver {
 		const id = this.appId(url.pathname);
 		const kind = this.hosts.hostKindFromUrl(url);
 		if (!id || !kind) return undefined;
-		const app = await this.apps.findById(id);
+		const app = await this.apps.findById(id, {});
 		const resource =
 			app && (kind === 'preview' || app.publishedVersionId)
 				? this.forApp(app, { kind })

@@ -1289,6 +1289,112 @@ describe('useCanvasPreview', () => {
 		});
 	});
 
+	describe('auto-open on workflow read', () => {
+		function readMessage(toolName: string, result: unknown, isLoading = false, action?: string) {
+			return makeMessage({
+				agentTree: makeAgentNode({
+					toolCalls: [
+						makeToolCall({
+							toolCallId: 'tc-read',
+							toolName,
+							args: { workflowId: 'wf-1', action },
+							result,
+							isLoading,
+						}),
+					],
+				}),
+			});
+		}
+
+		test.each([
+			['get_workflow_as_code', { workflowId: 'wf-1', name: 'Saved', code: '' }, undefined],
+			['get_workflow', { id: 'wf-1', name: 'Saved', nodes: [] }, undefined],
+			['workflows', { id: 'wf-1', name: 'Saved', nodes: [] }, 'get'],
+		])('opens the workflow that the agent reads with %s', async (toolName, result, action) => {
+			const ctx = setup();
+			ctx.thread.isStreaming = true;
+			registerWorkflow(ctx.thread, 'wf-1');
+
+			ctx.thread.messages = [readMessage(toolName, result, false, action)];
+			await nextTick();
+
+			expect(ctx.activeTabId.value).toBe('wf-1');
+			expect(ctx.isPreviewVisible.value).toBe(true);
+		});
+
+		test.each([
+			['a list', 'list_workflows', { workflows: [{ id: 'wf-1', name: 'Saved' }] }, false],
+			['a read that is not found', 'get_workflow', { workflowId: 'wf-1', found: false }, false],
+			['a read that fails', 'get_workflow_as_code', { workflowId: 'wf-1', error: 'No' }, false],
+			['a read that still runs', 'get_workflow_as_code', { workflowId: 'wf-1' }, true],
+		])('does not open a workflow after %s', async (_, toolName, result, isLoading) => {
+			const ctx = setup();
+			ctx.thread.isStreaming = true;
+			registerWorkflow(ctx.thread, 'wf-1');
+
+			ctx.thread.messages = [readMessage(toolName, result, isLoading)];
+			await nextTick();
+
+			expect(ctx.activeTabId.value).toBeUndefined();
+			expect(ctx.isPreviewVisible.value).toBe(false);
+		});
+
+		test('shows the built workflow when a read and a build arrive in one update', async () => {
+			const ctx = setup();
+			ctx.thread.isStreaming = true;
+			registerWorkflow(ctx.thread, 'wf-1');
+			registerWorkflow(ctx.thread, 'wf-2');
+
+			ctx.thread.messages = [
+				makeMessage({
+					agentTree: makeAgentNode({
+						toolCalls: [
+							makeToolCall({
+								toolCallId: 'tc-read',
+								toolName: 'get_workflow_as_code',
+								args: { workflowId: 'wf-2' },
+								result: { workflowId: 'wf-2', name: 'Workflow wf-2', code: '' },
+							}),
+							makeToolCall({
+								toolCallId: 'tc-build',
+								toolName: 'workflow_builder_build_workflow',
+								result: { success: true, workflowId: 'wf-1' },
+							}),
+						],
+					}),
+				}),
+			];
+			await nextTick();
+
+			expect(ctx.activeTabId.value).toBe('wf-1');
+		});
+
+		test('keeps the read workflow open when the thread messages clear', async () => {
+			const ctx = setup();
+			ctx.thread.isStreaming = true;
+			registerWorkflow(ctx.thread, 'wf-1');
+			ctx.thread.messages = [readMessage('get_workflow', { id: 'wf-1', name: 'Saved', nodes: [] })];
+			await nextTick();
+
+			ctx.thread.messages = [];
+			await nextTick();
+
+			expect(ctx.activeTabId.value).toBe('wf-1');
+		});
+
+		test('does not open a read while hydrating historical messages', async () => {
+			const ctx = setup();
+			ctx.thread.isHydratingThread = true;
+			registerWorkflow(ctx.thread, 'wf-1');
+
+			ctx.thread.messages = [readMessage('get_workflow_as_code', { workflowId: 'wf-1' })];
+			await nextTick();
+
+			expect(ctx.activeTabId.value).toBeUndefined();
+			expect(ctx.isPreviewVisible.value).toBe(false);
+		});
+	});
+
 	describe('auto-open agent preview', () => {
 		test.each([
 			{
@@ -2825,20 +2931,19 @@ describe('useCanvasPreview', () => {
 			expect(ctx.workflowRefreshKey.value).toBe(refreshKey + 1);
 		});
 
-		test('stays on the picked tab when a builder starts editing another workflow', async () => {
+		test('stays on the picked tab when the agent reads another workflow', async () => {
 			const ctx = await startRunOnWf1();
 			ctx.selectTab('wf-2');
 
 			ctx.thread.messages = [
 				makeMessage({
 					agentTree: makeAgentNode({
-						children: [
-							makeAgentNode({
-								agentId: 'agent-builder-1',
-								role: 'workflow-builder',
-								kind: 'builder',
-								status: 'active',
-								targetResource: { type: 'workflow', id: 'wf-1' },
+						toolCalls: [
+							makeToolCall({
+								toolCallId: 'tc-read',
+								toolName: 'get_workflow_as_code',
+								args: { workflowId: 'wf-1' },
+								result: { workflowId: 'wf-1', name: 'Workflow wf-1', code: '' },
 							}),
 						],
 					}),
@@ -3032,7 +3137,10 @@ describe('useCanvasPreview', () => {
 
 			ctx.openCloudBrowserTab('task-1');
 
-			expect(ctx.browserTabs.value[0].userAction).toEqual({ reason: 'Log in, please' });
+			expect(ctx.browserTabs.value[0].userAction).toEqual({
+				reason: 'Log in, please',
+				userHasControl: true,
+			});
 		});
 
 		test('does not save browser tabs', async () => {

@@ -9,6 +9,7 @@ import nock from 'nock';
 import { onTestFinished, type MockInstance } from 'vitest';
 import { v7 as uuidv7 } from 'uuid';
 
+import { PromotionEnvironment } from '@/modules/promotions.ee/database/entities/promotion-environment.entity';
 import { PromotionProvider } from '@/modules/promotions.ee/database/entities/promotion-provider.entity';
 import { PromotionEnvironmentRepository } from '@/modules/promotions.ee/database/repositories/promotion-environment.repository';
 import { PromotionReviewRepository } from '@/modules/promotions.ee/database/repositories/promotion-review.repository';
@@ -58,13 +59,12 @@ const mergeRequest = (iid: number, answer: MergeRequestAnswer) => ({
 });
 
 /** Answers like GitLab and returns the iids it was asked for, in call order. */
-function gitlab(answers: Record<number, GitLabAnswer>, { delayMs = 0 } = {}) {
+function gitlab(answers: Record<number, GitLabAnswer>) {
 	const calls: number[] = [];
 	nock(baseUrl)
 		.persist()
 		.matchHeader('PRIVATE-TOKEN', token)
 		.get(new RegExp(`^/api/v4/projects/${projectId}/merge_requests/\\d+$`))
-		.delay(delayMs)
 		.reply((uri) => {
 			const iid = Number(uri.split('/').pop());
 			calls.push(iid);
@@ -180,15 +180,18 @@ describe('Promotion reviews in the Inbox', () => {
 	) {
 		// Provider validation has separate API tests. Inbox tests need stored fixtures.
 		const created = await insertTokenProvider(provider);
-		const environment = await Container.get(PromotionEnvironmentRepository).insertEnvironment({
-			name: target.name,
-			scope: target.scope,
-			providerId: created.id,
-			// Stored like the API stores it: a repository path for a Git host.
-			remote: storePromotionRemote(created, { schemaVersion: 1, remoteUrl: target.remoteUrl }),
-			direction: 'promote',
-			settings: { schemaVersion: 1, baseBranchName: 'main', createBranchOnPromotion: true },
-		});
+		const environment = await Container.get(PromotionEnvironmentRepository).insertEnvironment(
+			{
+				name: target.name,
+				scope: target.scope,
+				providerId: created.id,
+				// Stored like the API stores it: a repository path for a Git host.
+				remote: storePromotionRemote(created, { schemaVersion: 1, remoteUrl: target.remoteUrl }),
+				direction: 'promote',
+				settings: { schemaVersion: 1, baseBranchName: 'main', createBranchOnPromotion: true },
+			},
+			{},
+		);
 		return environment.id;
 	}
 
@@ -265,7 +268,7 @@ describe('Promotion reviews in the Inbox', () => {
 		emitSpy = vi.spyOn(Container.get(EventService), 'emit');
 		await Container.get(PromotionRunRepository).delete({});
 		await reviewRepository.delete({});
-		await Container.get(PromotionEnvironmentRepository).delete({});
+		await Container.get(DataSource).getRepository(PromotionEnvironment).delete({});
 		await Container.get(DataSource).getRepository(PromotionProvider).delete({});
 		await testDb.truncate(['ProjectRelation', 'Project', 'User']);
 		owner = await createOwnerWithApiKey({ scopes: ['promotions:readReviews'] });
@@ -411,7 +414,9 @@ describe('Promotion reviews in the Inbox', () => {
 		const plainGit = await insertReview(9, { environmentId: await createGitEnvironment('Plain') });
 		const deletedEnvironmentId = await createGitEnvironment('Deleted');
 		const deleted = await insertReview(10, { environmentId: deletedEnvironmentId });
-		await Container.get(PromotionEnvironmentRepository).delete({ id: deletedEnvironmentId });
+		await Container.get(DataSource)
+			.getRepository(PromotionEnvironment)
+			.delete({ id: deletedEnvironmentId });
 		gitlab({
 			1: { state: 'opened' },
 			2: { state: 'opened', detailed_merge_status: 'requested_changes' },
@@ -493,15 +498,17 @@ describe('Promotion reviews in the Inbox', () => {
 		expect(JSON.stringify([open.body, closedList.body])).not.toContain(token);
 	});
 
-	it('answers the first page and the counters from one shared sync', async () => {
+	it('counts local reviews without contacting GitLab and reflects the next list sync', async () => {
 		await insertReview(1);
 		const stillOpen = await insertReview(2);
-		const calls = gitlab({ 1: { state: 'merged' }, 2: { state: 'opened' } }, { delayMs: 300 });
+		const calls = gitlab({ 1: { state: 'merged' }, 2: { state: 'opened' } });
 
-		const [open, summary] = await Promise.all([
-			inbox(owner, { state: 'open', category: 'waiting' }),
-			testServer.authAgentFor(owner).get('/inbox/summary'),
-		]);
+		const before = await testServer.authAgentFor(owner).get('/inbox/summary');
+		expect(calls).toEqual([]);
+		expect(before.body.data.counts).toEqual({ open: 2, closed: 0 });
+
+		const open = await inbox(owner, { state: 'open', category: 'waiting' });
+		const summary = await testServer.authAgentFor(owner).get('/inbox/summary');
 
 		expect(open.body.data.data.map(({ id }: { id: string }) => id)).toEqual([stillOpen]);
 		expect(summary.body.data.counts).toEqual({ open: 1, closed: 1 });
@@ -893,7 +900,7 @@ describe('Promotion reviews in the Inbox', () => {
 			});
 			expect(writes).toEqual([]);
 
-			// The list and the counters sync every open review with the host. A closed one is not open.
+			// The list syncs only open reviews with the host.
 			const closed = (await inbox(requester, { state: 'closed' })).body.data;
 			expect(closed.data).toEqual([
 				expect.objectContaining({ id: reviewId, reviewState: 'closed' }),

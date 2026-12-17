@@ -805,7 +805,7 @@ describe('PromotionPreviewView', () => {
 		vi.mocked(api.getPromotionPreview).mockResolvedValue(billingPreview({ commitSha: null }));
 		vi.mocked(api.promoteProjectSelection).mockResolvedValue(
 			promoted({
-				git: { branchName: 'promotion/p1', commitSha: COMMIT_SHA },
+				git: { branchName: 'main', commitSha: COMMIT_SHA },
 			}),
 		);
 
@@ -820,7 +820,7 @@ describe('PromotionPreviewView', () => {
 		});
 		expect(showMessage).toHaveBeenCalledWith({
 			title: 'Changes promoted',
-			message: 'Pushed to promotion/p1.',
+			message: 'Promoted to Production.',
 			type: 'success',
 		});
 		expect(router.currentRoute.value.name).toBe(VIEWS.PROJECTS_WORKFLOWS);
@@ -944,6 +944,53 @@ describe('PromotionPreviewView', () => {
 		expect(api.promoteProjectSelection).not.toHaveBeenCalled();
 	});
 
+	it('names the destination environment when promoting', async () => {
+		const preview = billingPreview();
+		vi.mocked(api.getPromotionPreview).mockResolvedValue({
+			...preview,
+			source: { ...preview.source, branchName: 'release' },
+			environment: { ...preview.environment, name: 'Staging', createBranchOnPromotion: false },
+		});
+		vi.mocked(api.promoteProjectSelection).mockResolvedValue(
+			promoted({
+				git: { branchName: 'release', commitSha: COMMIT_SHA },
+			}),
+		);
+
+		const { getByTestId } = await render();
+		await promote(getByTestId);
+
+		expect(showMessage).toHaveBeenCalledWith({
+			title: 'Changes promoted',
+			message: 'Promoted to Staging.',
+			type: 'success',
+		});
+	});
+
+	it('names the review branch when promoting without a merge request', async () => {
+		const preview = billingPreview();
+		const reviewBranch = 'n8n-promotion/2026-01-01T00-00-00-000Z';
+		vi.mocked(api.getPromotionPreview).mockResolvedValue({
+			...preview,
+			source: { ...preview.source, branchName: 'release' },
+			environment: { ...preview.environment, name: 'Staging', createBranchOnPromotion: true },
+		});
+		vi.mocked(api.promoteProjectSelection).mockResolvedValue(
+			promoted({
+				git: { branchName: reviewBranch, commitSha: COMMIT_SHA },
+			}),
+		);
+
+		const { getByTestId } = await render();
+		await promote(getByTestId);
+
+		expect(showMessage).toHaveBeenCalledWith({
+			title: 'Changes promoted',
+			message: `Pushed to ${reviewBranch}.`,
+			type: 'success',
+		});
+	});
+
 	// LIGO-1667: selection dialog title and body use the approved copy without naming the branch.
 	it.each([
 		{
@@ -997,7 +1044,7 @@ describe('PromotionPreviewView', () => {
 		},
 	);
 
-	it('should keep the promotion toast open and link the merge request', async () => {
+	it('should show the promotion toast for the standard duration and link the merge request', async () => {
 		vi.mocked(api.promoteProjectSelection).mockResolvedValue(
 			promoted({
 				git: { branchName: 'promotion/p1', commitSha: COMMIT_SHA },
@@ -1009,9 +1056,11 @@ describe('PromotionPreviewView', () => {
 		const { getByTestId } = await render();
 		await promote(getByTestId);
 
-		expect(showMessage).toHaveBeenCalledWith(
-			expect.objectContaining({ title: 'Changes promoted', type: 'success', duration: 0 }),
-		);
+		expect(showMessage).toHaveBeenCalledWith({
+			title: 'Changes promoted',
+			type: 'success',
+			message: expect.anything(),
+		});
 		const message = showMessage.mock.calls[0]?.[0].message;
 		const toast = renderToast(defineComponent({ render: () => message }));
 		expect(toast.container).toHaveTextContent('A merge request was opened.');
@@ -1019,7 +1068,7 @@ describe('PromotionPreviewView', () => {
 		expect(link).toHaveAttribute('href', 'https://gitlab.example/mr/3');
 		expect(link).toHaveAttribute('target', '_blank');
 		expect(link).toHaveStyle({ textDecoration: 'underline' });
-		expect(toast.queryByText(/Pushed to/)).not.toBeInTheDocument();
+		expect(toast.queryByText(/Promoted to/)).not.toBeInTheDocument();
 	});
 
 	it('should keep promotion warnings visible in the toast', async () => {
@@ -1888,7 +1937,7 @@ describe('PromotionPreviewView', () => {
 			});
 			expect(showMessage).toHaveBeenCalledWith({
 				title: 'Changes promoted',
-				message: 'Pushed to main. 3 dependencies are not included.',
+				message: 'Promoted to Production. 3 dependencies are not included.',
 				type: 'success',
 			});
 			expect(router.currentRoute.value.name).toBe(VIEWS.PROJECTS_WORKFLOWS);
@@ -1938,7 +1987,7 @@ describe('PromotionPreviewView', () => {
 			});
 			expect(showMessage).toHaveBeenCalledWith({
 				title: 'Changes promoted',
-				message: 'Pushed to main.',
+				message: 'Promoted to Production.',
 				type: 'success',
 			});
 		});

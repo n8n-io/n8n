@@ -15,14 +15,12 @@ live in `src/tools/tool-ids.ts`.
 
 ### Approval modes
 
-Each user picks an approval mode in the chat. Auto needs the PostHog flag
-`144_instance_ai_approval_modes`. Without it, every run is Manual and the chat
-shows no selector. With it, a user without a saved choice gets Auto. The judge
+Each user picks an approval mode in the chat: Manual or Auto. A user without a
+saved choice gets Auto. The judge
 uses `N8N_INSTANCE_AI_APPROVAL_JUDGE_MODEL`, or the utility model when that is
 empty or can't be resolved. The mode is stored in `user.settings.instanceAi.approvalMode` through
-`PUT /assistant/preferences`. Auto mode is not part of the Agent Builder: a
-thread that builds or edits an agent, or a message that attaches an agent,
-runs in Manual mode.
+`PUT /assistant/preferences`. Auto also applies in a thread that builds or edits
+an agent. Publishing an agent always shows the card.
 
 Every action passes two checks in order:
 
@@ -68,8 +66,8 @@ message it sees only the end. `pnpm eval:approval-judge` measures the judge on
 a directory of cases (see the evaluations README).
 
 The trace of a run shows the mode as `approval_mode` in the metadata of its
-root run and its `agent: orchestrator` run: `manual`, `auto`, or `unavailable`
-when the flag is off. In Auto, each reviewed approval adds an `approval: review`
+root run and its `agent: orchestrator` run: `manual` or `auto`. In Auto, each
+reviewed approval adds an `approval: review`
 run to the trace, with the tag `approval-review`. Its metadata has `tool_name`,
 `approval_route` (`always-ask`, `low-risk` or `judge`), `approval_decision`
 (`approve` or `ask`), `approval_decided_by` (`rule` or `judge`),
@@ -413,8 +411,12 @@ There is deliberately **no `projectId`**: a build writes to the project the
 conversation is bound to, and nothing can redirect it. The field used to exist and
 the adapter ignored it, so a build could report a project it had not written to.
 
-**Returns**: `{ success, workflowId?, workflowName?, workItemId?, filePath, sourceHash?, folder?, remediation?, errors?, warnings? }`
+**Returns**: `{ success, workflowId?, workflowName?, workItemId?, filePath, sourceHash?, folder?, nodeVersionChanges?, nodeVersionChangesNote?, remediation?, errors?, warnings? }`
 — `folder` is `{ id, name, path }` when the workflow was created inside a folder.
+`nodeVersionChanges` has one entry for each node whose `typeVersion` changed in a successful save, when the save can compare the two versions (same node type, both versions installed).
+An entry lists the values that did not carry over, the defaults that changed and the values that the model mapped.
+Past the limits, `outcomesOmitted` counts the rows that are not listed.
+`nodeVersionChangesNote` comes with the list when the chat shows the list (the host sets `nodeVersionChangesShownInChat`). It tells the model not to repeat the list, which the chat shows under the save step, and to name the parameters whose values did not carry over, without their values. For a node with `outcomesOmitted`, the model tells the user to check that node.
 
 **Behavior**: Reads the source file from the runtime workspace, compiles
 TypeScript sources through the sandbox `tsx` runner or parses WorkflowJSON

@@ -34,6 +34,7 @@ import { InstanceAiConfig } from './configs/instance-ai.config';
 import { InstanceSettingsLoaderConfig } from './configs/instance-settings-loader.config';
 import { LeasesConfig } from './configs/leases.config';
 import { LicenseConfig } from './configs/license.config';
+import { LocalizationConfig } from './configs/localization.config';
 import { LoggingConfig } from './configs/logging.config';
 import { MemoryGuardConfig } from './configs/memory-guard.config';
 import { McpClientConfig } from './configs/mcp-client.config';
@@ -106,6 +107,7 @@ export {
 	type CanvasOnlyPersonalSpaceDeniableScope,
 } from './configs/canvas-only.config';
 export { HttpRequestConfig } from './configs/http-request.config';
+export { LocalizationConfig } from './configs/localization.config';
 export { PersonalizationConfig } from './configs/personalization.config';
 export { NodesConfig } from './configs/nodes.config';
 export { CronLoggingConfig } from './configs/logging.config';
@@ -271,9 +273,8 @@ export class GlobalConfig {
 	@Nested
 	outboundProxy: OutboundProxyConfig;
 
-	/** Default locale for the UI. */
-	@Env('N8N_DEFAULT_LOCALE')
-	defaultLocale: string = 'en';
+	@Nested
+	localization: LocalizationConfig;
 
 	/** Whether to hide the page that shows active workflows and executions count. */
 	@Env('N8N_HIDE_USAGE_PAGE')

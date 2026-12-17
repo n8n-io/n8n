@@ -2,6 +2,7 @@ import type {
 	ExecutionSelfHealingStatus,
 	InboxCounts,
 	InboxState,
+	SelfHealingFixTarget,
 	SelfHealingReviewState,
 } from '@n8n/api-types';
 import {
@@ -61,6 +62,11 @@ type CooldownQuery = {
 	workflowId: string;
 	projectId: string;
 	completedAfter: Date;
+};
+
+type WorkflowOpenFixSummary = {
+	openFixCount: number;
+	latestOpenFix: SelfHealingFixTarget;
 };
 
 @Service()
@@ -228,13 +234,14 @@ export class SelfHealingResultRepository extends BaseRepository<SelfHealingResul
 	}
 
 	/**
-	 * Counts reviewer-visible open results per workflow. Like `openResultsForWorkflowQuery`, a
-	 * result counts for its triggering workflow and for each workflow that a pending suggestion changes.
+	 * Summarizes reviewer-visible open results per workflow (count and newest target). Like
+	 * `openResultsForWorkflowQuery`, a result counts for its triggering workflow and for each
+	 * workflow that a pending suggestion changes.
 	 */
-	async countOpenByWorkflowIds(
+	async findOpenSummaryByWorkflowIds(
 		access: SelfHealingInboxAccess,
 		workflowIds: string[],
-	): Promise<Map<string, number>> {
+	): Promise<Map<string, WorkflowOpenFixSummary>> {
 		if (workflowIds.length === 0) return new Map();
 
 		// Look up candidate result-workflow pairs with separate indexed queries instead of an OR
@@ -259,26 +266,49 @@ export class SelfHealingResultRepository extends BaseRepository<SelfHealingResul
 		const candidates = [...triggered, ...targeted];
 		if (candidates.length === 0) return new Map();
 
-		const candidateIds = [...new Set(candidates.map(({ resultId }) => resultId))];
-		const visibleIds = new Set<string>();
-		for (const chunk of chunkIds(candidateIds)) {
-			const visibleRows = await this.inboxQuery(access)
-				.select('result.id', 'resultId')
+		const workflowIdsByResultId = new Map<string, Set<string>>();
+		for (const { resultId, workflowId } of candidates) {
+			const workflowIdsForResult = workflowIdsByResultId.get(resultId) ?? new Set<string>();
+			workflowIdsByResultId.set(resultId, workflowIdsForResult.add(workflowId));
+		}
+
+		const visibleRows: SelfHealingResult[] = [];
+		for (const chunk of chunkIds([...workflowIdsByResultId.keys()])) {
+			const rows = await this.inboxQuery(access)
+				.select(['result.id', 'result.projectId', 'result.workflowId', 'result.updatedAt'])
 				.andWhere('result.id IN (:...candidateIds)', { candidateIds: chunk })
 				.andWhere("result.reviewState = 'open'")
-				.getRawMany<{ resultId: string }>();
-			for (const { resultId } of visibleRows) visibleIds.add(resultId);
+				.getMany();
+			visibleRows.push(...rows);
 		}
-		if (visibleIds.size === 0) return new Map();
-		const resultIdsByWorkflowId = new Map<string, Set<string>>();
-		for (const { resultId, workflowId } of candidates) {
-			if (!visibleIds.has(resultId)) continue;
-			const resultIds = resultIdsByWorkflowId.get(workflowId) ?? new Set<string>();
-			resultIdsByWorkflowId.set(workflowId, resultIds.add(resultId));
-		}
-		return new Map(
-			[...resultIdsByWorkflowId].map(([workflowId, resultIds]) => [workflowId, resultIds.size]),
+		if (visibleRows.length === 0) return new Map();
+
+		// Match listForInbox ordering so the first row seen per workflow is its newest open fix.
+		visibleRows.sort(
+			(a, b) =>
+				b.updatedAt.getTime() - a.updatedAt.getTime() || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0),
 		);
+
+		const summaryByWorkflowId = new Map<string, WorkflowOpenFixSummary>();
+		for (const row of visibleRows) {
+			const target: SelfHealingFixTarget = {
+				resultId: row.id,
+				projectId: row.projectId,
+				workflowId: row.workflowId,
+			};
+			for (const workflowId of workflowIdsByResultId.get(row.id) ?? []) {
+				const existing = summaryByWorkflowId.get(workflowId);
+				if (existing) {
+					existing.openFixCount += 1;
+				} else {
+					summaryByWorkflowId.set(workflowId, {
+						openFixCount: 1,
+						latestOpenFix: target,
+					});
+				}
+			}
+		}
+		return summaryByWorkflowId;
 	}
 
 	async findOpenByExecutionIds(

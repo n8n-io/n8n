@@ -1,4 +1,4 @@
-import { z } from 'zod';
+import { z } from 'zod/v3';
 
 export const mcpDiscoveryStateSchema = z.object({
 	status: z.enum(['inactive', 'unknown', 'waiting', 'excluded', 'assigned']),

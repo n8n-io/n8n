@@ -6,7 +6,7 @@ import { mock } from 'vitest-mock-extended';
 import type { AiGatewayCloudBrowserSessionProvider } from '../ai-gateway-cloud-browser-session-provider';
 import { CloudBrowserSessionManager, safeErrorDetails } from '../cloud-browser-session-manager';
 import type { CloudBrowserSessionScope } from '../cloud-browser-session-provider';
-import { EventService } from '@n8n/backend-services';
+import { EventService, type PushProxy } from '@n8n/backend-services';
 
 const createBrowserTools = vi.fn();
 vi.mock('@n8n/mcp-browser', () => ({
@@ -14,10 +14,17 @@ vi.mock('@n8n/mcp-browser', () => ({
 }));
 
 const IDLE_MS = 15 * 60 * 1000;
+const USER_CONTROL_MS = 30 * 60 * 1000;
 
-/** A toolkit whose connection can connect, drop and disconnect. */
+/** A toolkit whose connection can connect, drop and disconnect, and whose browser opens pages. */
 function fakeToolkit() {
-	const adapter: { onDisconnect?: (reason: string) => void } = {};
+	const adapter: {
+		onDisconnect?: (reason: string) => void;
+		onPageChange?: (change: { type: 'opened' | 'closed'; pageId: string }) => void;
+		getTargetId: (pageId: string) => Promise<string | undefined>;
+	} = { getTargetId: async (pageId) => `target-of-${pageId}` };
+	/** The browser starts with one window, and the tools act on it. */
+	const state = { adapter, activePageId: 'page-1' };
 	const connection = {
 		isConnected: false,
 		connect: vi.fn(async () => {
@@ -26,15 +33,18 @@ function fakeToolkit() {
 		disconnect: vi.fn(async () => {
 			connection.isConnected = false;
 		}),
-		getConnection: () => ({ adapter }),
+		getConnection: () => state,
 	};
 	const toolkit = { tools: [], connection } as unknown as BrowserToolkit;
+	/** A site opened or closed a window. */
+	const changeWindow = (type: 'opened' | 'closed', pageId: string) =>
+		adapter.onPageChange?.({ type, pageId });
 	/** The browser closed the connection. */
 	const drop = () => {
 		connection.isConnected = false;
 		adapter.onDisconnect?.('closed');
 	};
-	return { toolkit, connection, drop };
+	return { toolkit, connection, state, drop, changeWindow };
 }
 
 describe('CloudBrowserSessionManager', () => {
@@ -47,6 +57,7 @@ describe('CloudBrowserSessionManager', () => {
 	const logger = mock<Logger>();
 	const provider = mock<AiGatewayCloudBrowserSessionProvider>();
 	let eventService: EventService;
+	let push: ReturnType<typeof mock<PushProxy>>;
 	let manager: CloudBrowserSessionManager;
 	let sessionCount: number;
 
@@ -73,7 +84,8 @@ describe('CloudBrowserSessionManager', () => {
 		provider.releaseSession.mockResolvedValue();
 		provider.isAvailable.mockReturnValue(true);
 		eventService = new EventService();
-		manager = new CloudBrowserSessionManager(provider, eventService, logger);
+		push = mock<PushProxy>();
+		manager = new CloudBrowserSessionManager(provider, eventService, logger, push);
 	});
 
 	afterEach(() => {
@@ -244,6 +256,20 @@ describe('CloudBrowserSessionManager', () => {
 		expect(provider.releaseSession).not.toHaveBeenCalled();
 	});
 
+	it('keeps the credentials of a run, with no session, until the run ends', async () => {
+		const allowed = {
+			projectId: 'project-1',
+			credentials: [{ type: 'openAiApi', name: 'OpenAI', secretFields: ['apiKey'] }],
+		};
+		manager.setAllowedCredentials('thread-1', allowed);
+
+		eventService.emit('agent-run-ended', { threadId: 'thread-2' });
+		expect(manager.getAllowedCredentialsOf('thread-1')).toEqual(allowed);
+
+		eventService.emit('agent-run-ended', { threadId: 'thread-1' });
+		expect(manager.getAllowedCredentialsOf('thread-1')).toBeUndefined();
+	});
+
 	it('ends the session on release, also when the provider fails', async () => {
 		const { toolkit, connection } = fakeToolkit();
 		createBrowserTools.mockReturnValue(toolkit);
@@ -379,6 +405,728 @@ describe('CloudBrowserSessionManager', () => {
 		await call;
 		await vi.advanceTimersByTimeAsync(IDLE_MS);
 		expect(connection.disconnect).toHaveBeenCalledTimes(1);
+	});
+
+	describe('user control', () => {
+		it.each([
+			['the agent asks', (m: CloudBrowserSessionManager) => m.requestUserTakeover('thread-1')],
+			[
+				'the user takes over',
+				(m: CloudBrowserSessionManager) => m.giveControlToUser('thread-1', 'user-1'),
+			],
+		])(
+			'keeps the session for 30 minutes when %s, then closes it for that reason',
+			async (_, giveControl) => {
+				const { toolkit, connection } = fakeToolkit();
+				createBrowserTools.mockReturnValue(toolkit);
+				await manager.start(scope);
+
+				expect(giveControl(manager)).toBe(true);
+				await vi.advanceTimersByTimeAsync(USER_CONTROL_MS - 1000);
+				expect(connection.disconnect).not.toHaveBeenCalled();
+
+				await vi.advanceTimersByTimeAsync(1000);
+
+				expect(connection.disconnect).toHaveBeenCalledTimes(1);
+				expect(provider.releaseSession).toHaveBeenCalledWith(scope, 'sess-1');
+				expect(manager.closedReason('thread-1')).toBe('userControlTimeout');
+			},
+		);
+
+		it('keeps the session for 30 minutes from when a call of the agent starts to wait for the user', async () => {
+			const { toolkit, connection } = fakeToolkit();
+			createBrowserTools.mockReturnValue(toolkit);
+			await manager.start(scope);
+			manager.giveControlToUser('thread-1', 'user-1');
+			await vi.advanceTimersByTimeAsync(10 * 60 * 1000);
+
+			// The job waits for the user from now, for 30 minutes.
+			manager.markAgentWaitingForUser('thread-1');
+			await vi.advanceTimersByTimeAsync(USER_CONTROL_MS - 1000);
+			expect(connection.disconnect).not.toHaveBeenCalled();
+			await vi.advanceTimersByTimeAsync(1000);
+
+			expect(connection.disconnect).toHaveBeenCalledTimes(1);
+			expect(manager.closedReason('thread-1')).toBe('userControlTimeout');
+		});
+
+		it('keeps the session for 30 minutes while a credential card waits for the user', async () => {
+			const { toolkit, connection } = fakeToolkit();
+			createBrowserTools.mockReturnValue(toolkit);
+			await manager.start(scope);
+
+			// Like browser_create_credential: it opens the card inside its call.
+			await manager.use('thread-1', async () => manager.keepForCredentialApproval('thread-1'));
+			await vi.advanceTimersByTimeAsync(USER_CONTROL_MS - 1000);
+			expect(connection.disconnect).not.toHaveBeenCalled();
+			await vi.advanceTimersByTimeAsync(1000);
+
+			expect(connection.disconnect).toHaveBeenCalledTimes(1);
+			expect(manager.closedReason('thread-1')).toBe('idleTimeout');
+		});
+
+		it('goes back to the idle time of 15 minutes with the next tool call after a credential card', async () => {
+			const { toolkit, connection } = fakeToolkit();
+			createBrowserTools.mockReturnValue(toolkit);
+			await manager.start(scope);
+			await manager.use('thread-1', async () => manager.keepForCredentialApproval('thread-1'));
+
+			await toolkitOf('thread-1');
+			await vi.advanceTimersByTimeAsync(IDLE_MS - 1000);
+			expect(connection.disconnect).not.toHaveBeenCalled();
+			await vi.advanceTimersByTimeAsync(1000);
+
+			expect(connection.disconnect).toHaveBeenCalledTimes(1);
+			expect(manager.closedReason('thread-1')).toBe('idleTimeout');
+		});
+
+		it('goes back to the idle time of 15 minutes when the user gives control back', async () => {
+			const { toolkit, connection } = fakeToolkit();
+			createBrowserTools.mockReturnValue(toolkit);
+			await manager.start(scope);
+			manager.requestUserTakeover('thread-1');
+			await vi.advanceTimersByTimeAsync(20 * 60 * 1000);
+
+			manager.returnControlToAgent('thread-1');
+			await vi.advanceTimersByTimeAsync(IDLE_MS - 1000);
+			expect(connection.disconnect).not.toHaveBeenCalled();
+			await vi.advanceTimersByTimeAsync(1000);
+
+			expect(connection.disconnect).toHaveBeenCalledTimes(1);
+			expect(manager.closedReason('thread-1')).toBe('idleTimeout');
+		});
+
+		it('tells the live view who has control', async () => {
+			createBrowserTools.mockReturnValue(fakeToolkit().toolkit);
+			provider.getLiveViewUrl.mockResolvedValue('https://live.test/sess-1');
+			await manager.start(scope);
+
+			manager.requestUserTakeover('thread-1');
+			expect(manager.isUserInControl('thread-1')).toBe(true);
+			expect(await manager.getLiveView('thread-1', 'user-1')).toMatchObject({
+				userInControl: true,
+			});
+
+			manager.returnControlToAgent('thread-1');
+			expect(manager.isUserInControl('thread-1')).toBe(false);
+			expect(await manager.getLiveView('thread-1', 'user-1')).toMatchObject({
+				userInControl: false,
+			});
+		});
+
+		it('gives no control to the user of a thread without a session', () => {
+			expect(manager.requestUserTakeover('thread-1')).toBe(false);
+			expect(() => manager.returnControlToAgent('thread-1')).not.toThrow();
+		});
+
+		it('gives control only to the user who started the session', async () => {
+			createBrowserTools.mockReturnValue(fakeToolkit().toolkit);
+			await manager.start(scope);
+
+			expect(manager.giveControlToUser('thread-1', 'user-2')).toBe(false);
+			expect(manager.isUserInControl('thread-1')).toBe(false);
+
+			expect(manager.giveControlToUser('thread-1', 'user-1')).toBe(true);
+			expect(manager.isUserInControl('thread-1')).toBe(true);
+		});
+
+		it('lets one call of the agent wait for the user, until the user gives control back', async () => {
+			createBrowserTools.mockReturnValue(fakeToolkit().toolkit);
+			await manager.start(scope);
+			expect(manager.markAgentWaitingForUser('thread-1')).toBe(false);
+
+			manager.giveControlToUser('thread-1', 'user-1');
+			expect(manager.markAgentWaitingForUser('thread-1')).toBe(true);
+			expect(manager.markAgentWaitingForUser('thread-1')).toBe(false);
+
+			manager.returnControlToAgent('thread-1');
+			manager.giveControlToUser('thread-1', 'user-1');
+			expect(manager.markAgentWaitingForUser('thread-1')).toBe(true);
+		});
+
+		it('says that a call of the agent waits for the user, until the user gives control back', async () => {
+			createBrowserTools.mockReturnValue(fakeToolkit().toolkit);
+			await manager.start(scope);
+			expect(manager.isAgentWaitingForUser('thread-1')).toBe(false);
+
+			// The user has control, but no call of the agent waits for them yet.
+			manager.giveControlToUser('thread-1', 'user-1');
+			expect(manager.isAgentWaitingForUser('thread-1')).toBe(false);
+
+			manager.markAgentWaitingForUser('thread-1');
+			expect(manager.isAgentWaitingForUser('thread-1')).toBe(true);
+
+			manager.returnControlToAgent('thread-1');
+			expect(manager.isAgentWaitingForUser('thread-1')).toBe(false);
+
+			manager.requestUserTakeover('thread-1');
+			expect(manager.isAgentWaitingForUser('thread-1')).toBe(true);
+			expect(manager.isAgentWaitingForUser('thread-2')).toBe(false);
+		});
+
+		it('keeps only the last 5 notes of the user until the agent reads them', async () => {
+			createBrowserTools.mockReturnValue(fakeToolkit().toolkit);
+			await manager.start(scope);
+
+			for (const note of ['1', '2', '3', '4', '5', '6', '7']) {
+				manager.returnControlToAgent('thread-1', note);
+			}
+
+			expect(manager.drainUserNotes('thread-1')).toEqual(['3', '4', '5', '6', '7']);
+		});
+
+		it('drops the notes of the user when the run of the thread ends', async () => {
+			createBrowserTools.mockReturnValue(fakeToolkit().toolkit);
+			await manager.start(scope);
+			manager.giveControlToUser('thread-1', 'user-1');
+			manager.returnControlToAgent('thread-1', 'Use the work account.');
+			manager.returnControlToAgent('thread-2', 'Use the other account.');
+
+			eventService.emit('agent-run-ended', { threadId: 'thread-1' });
+
+			expect(manager.drainUserNotes('thread-1')).toEqual([]);
+			expect(manager.drainUserNotes('thread-2')).toEqual(['Use the other account.']);
+		});
+
+		it('lets no other call wait when the agent asked the user to take over', async () => {
+			createBrowserTools.mockReturnValue(fakeToolkit().toolkit);
+			await manager.start(scope);
+
+			manager.requestUserTakeover('thread-1');
+
+			expect(manager.markAgentWaitingForUser('thread-1')).toBe(false);
+		});
+
+		it('gives each note of the user once', async () => {
+			createBrowserTools.mockReturnValue(fakeToolkit().toolkit);
+			await manager.start(scope);
+			manager.giveControlToUser('thread-1', 'user-1');
+
+			manager.returnControlToAgent('thread-1', 'Use the work account.');
+			manager.returnControlToAgent('thread-1');
+
+			expect(manager.drainUserNotes('thread-1')).toEqual(['Use the work account.']);
+			expect(manager.drainUserNotes('thread-1')).toEqual([]);
+			expect(manager.drainUserNotes('thread-2')).toEqual([]);
+		});
+
+		it('keeps the note of the user when the session closed before they gave control back', async () => {
+			createBrowserTools.mockReturnValue(fakeToolkit().toolkit);
+			await manager.start(scope);
+			manager.giveControlToUser('thread-1', 'user-1');
+			await vi.advanceTimersByTimeAsync(USER_CONTROL_MS);
+			expect(manager.closedReason('thread-1')).toBe('userControlTimeout');
+
+			manager.returnControlToAgent('thread-1', 'Use the work account.');
+
+			expect(manager.drainUserNotes('thread-1')).toEqual(['Use the work account.']);
+			expect(manager.drainUserNotes('thread-1')).toEqual([]);
+		});
+
+		it('tells the agent to wait once each time the user takes control and nothing waits for them', async () => {
+			createBrowserTools.mockReturnValue(fakeToolkit().toolkit);
+			await manager.start(scope);
+			expect(manager.shouldTellAgentToWait('thread-1')).toBe(false);
+
+			manager.giveControlToUser('thread-1', 'user-1');
+			expect(manager.shouldTellAgentToWait('thread-1')).toBe(true);
+			expect(manager.shouldTellAgentToWait('thread-1')).toBe(false);
+
+			manager.returnControlToAgent('thread-1');
+			manager.giveControlToUser('thread-1', 'user-1');
+			manager.markAgentWaitingForUser('thread-1');
+			expect(manager.shouldTellAgentToWait('thread-1')).toBe(false);
+
+			manager.returnControlToAgent('thread-1');
+			manager.giveControlToUser('thread-1', 'user-1');
+			expect(manager.shouldTellAgentToWait('thread-1')).toBe(true);
+		});
+	});
+
+	describe('secrets buffer', () => {
+		beforeEach(() => {
+			createBrowserTools.mockImplementation(() => fakeToolkit().toolkit);
+		});
+
+		it('keeps the captured fields of each credentials key apart', async () => {
+			await manager.start(scope);
+			const buffer = manager.secretsBuffer('thread-1');
+
+			buffer?.capture('openai', 'apiKey', 'sk-1');
+			buffer?.capture('openai', 'orgId', 'org-1');
+			buffer?.capture('github', 'token', 'ghp-1');
+
+			expect(buffer?.getFields('openai')).toEqual(
+				new Map([
+					['apiKey', 'sk-1'],
+					['orgId', 'org-1'],
+				]),
+			);
+			expect(buffer?.getFields('github')).toEqual(new Map([['token', 'ghp-1']]));
+		});
+
+		it('keeps the last value when a field is captured again', async () => {
+			await manager.start(scope);
+			const buffer = manager.secretsBuffer('thread-1');
+
+			buffer?.capture('openai', 'apiKey', 'sk-old');
+			buffer?.capture('openai', 'apiKey', 'sk-new');
+
+			expect(buffer?.getFields('openai')?.get('apiKey')).toBe('sk-new');
+		});
+
+		it('clears one credentials key and keeps the others', async () => {
+			await manager.start(scope);
+			const buffer = manager.secretsBuffer('thread-1');
+			buffer?.capture('openai', 'apiKey', 'sk-1');
+			buffer?.capture('github', 'token', 'ghp-1');
+
+			buffer?.clear('openai');
+
+			expect(buffer?.getFields('openai')).toBeUndefined();
+			expect(manager.secretsBuffer('thread-1')?.getFields('github')?.get('token')).toBe('ghp-1');
+		});
+
+		it('gives the secrets of the session to each read of its buffer', async () => {
+			await manager.start(scope);
+
+			manager.secretsBuffer('thread-1')?.capture('openai', 'apiKey', 'sk-1');
+
+			expect(manager.secretsBuffer('thread-1')?.getFields('openai')?.get('apiKey')).toBe('sk-1');
+		});
+
+		it('gives no buffer for a thread without a session', () => {
+			expect(manager.secretsBuffer('thread-1')).toBeUndefined();
+		});
+
+		it('keeps the secrets of a thread out of the buffer of another thread', async () => {
+			await manager.start(scope);
+			await manager.start({ ...scope, threadId: 'thread-2' });
+
+			manager.secretsBuffer('thread-1')?.capture('openai', 'apiKey', 'sk-1');
+
+			expect(manager.secretsBuffer('thread-2')?.getFields('openai')).toBeUndefined();
+		});
+
+		it('starts a new session of the thread with an empty buffer', async () => {
+			await manager.start(scope);
+			manager.secretsBuffer('thread-1')?.capture('openai', 'apiKey', 'sk-1');
+
+			await manager.start(scope);
+
+			expect(manager.secretsBuffer('thread-1')?.getFields('openai')).toBeUndefined();
+		});
+
+		it('empties a buffer that a call still holds when its session ends', async () => {
+			await manager.start(scope);
+			const buffer = manager.secretsBuffer('thread-1');
+			buffer?.capture('openai', 'apiKey', 'sk-1');
+
+			await manager.release('thread-1');
+
+			expect(buffer?.getFields('openai')).toBeUndefined();
+			expect(manager.secretsBuffer('thread-1')).toBeUndefined();
+		});
+
+		it('keeps a capture through the buffer of an ended session out of the next session', async () => {
+			await manager.start(scope);
+			const oldBuffer = manager.secretsBuffer('thread-1', 'old.example.com');
+			await manager.release('thread-1');
+			await manager.start(scope);
+
+			oldBuffer?.capture('openai', 'apiKey', 'sk-late');
+
+			expect(manager.secretsBuffer('thread-1')?.getFields('openai')).toBeUndefined();
+			expect(manager.secretSourceHostnames('thread-1', 'openai')).toEqual([]);
+		});
+
+		it('empties the fields that a call still holds when its session ends', async () => {
+			await manager.start(scope);
+			manager.secretsBuffer('thread-1')?.capture('openai', 'apiKey', 'sk-1');
+			const fields = manager.secretsBuffer('thread-1')?.getFields('openai');
+
+			await manager.release('thread-1');
+
+			expect(fields?.size).toBe(0);
+		});
+
+		it('empties the buffer when the run of the thread ends', async () => {
+			await manager.start(scope);
+			const buffer = manager.secretsBuffer('thread-1');
+			buffer?.capture('openai', 'apiKey', 'sk-1');
+
+			eventService.emit('agent-run-ended', { threadId: 'thread-1' });
+			await vi.waitFor(() => expect(provider.releaseSession).toHaveBeenCalled());
+
+			expect(buffer?.getFields('openai')).toBeUndefined();
+		});
+
+		it('records the hostnames that the secrets of each credentials key came from', async () => {
+			await manager.start(scope);
+
+			manager.secretsBuffer('thread-1', 'platform.openai.com')?.capture('openai', 'apiKey', 'sk');
+			manager.secretsBuffer('thread-1', 'auth.openai.com')?.capture('openai', 'orgId', 'org');
+			manager.secretsBuffer('thread-1', 'platform.openai.com')?.capture('openai', 'apiKey', 'sk');
+			manager.secretsBuffer('thread-1', 'github.com')?.capture('github', 'token', 'ghp');
+
+			expect(manager.secretSourceHostnames('thread-1', 'openai')).toEqual([
+				'platform.openai.com',
+				'auth.openai.com',
+			]);
+			expect(manager.secretSourceHostnames('thread-1', 'github')).toEqual(['github.com']);
+		});
+
+		it('records no hostname for a capture without one', async () => {
+			await manager.start(scope);
+
+			manager.secretsBuffer('thread-1')?.capture('openai', 'apiKey', 'sk');
+
+			expect(manager.secretSourceHostnames('thread-1', 'openai')).toEqual([]);
+		});
+
+		it('forgets the hostnames of a credentials key when it is cleared or its session ends', async () => {
+			await manager.start(scope);
+			const buffer = manager.secretsBuffer('thread-1', 'platform.openai.com');
+			buffer?.capture('openai', 'apiKey', 'sk');
+			buffer?.capture('github', 'token', 'ghp');
+
+			buffer?.clear('openai');
+
+			expect(manager.secretSourceHostnames('thread-1', 'openai')).toEqual([]);
+			await manager.release('thread-1');
+			expect(manager.secretSourceHostnames('thread-1', 'github')).toEqual([]);
+		});
+
+		it('empties the buffer when the session is released as idle', async () => {
+			await manager.start(scope);
+			const buffer = manager.secretsBuffer('thread-1');
+			buffer?.capture('openai', 'apiKey', 'sk-1');
+
+			await vi.advanceTimersByTimeAsync(IDLE_MS);
+
+			expect(buffer?.getFields('openai')).toBeUndefined();
+		});
+	});
+
+	it('allows a hostname only in the session of the thread, until that session ends', async () => {
+		createBrowserTools.mockImplementation(() => fakeToolkit().toolkit);
+		await manager.start(scope);
+		await manager.start({ ...scope, threadId: 'thread-2' });
+
+		manager.allowHostname('thread-1', 'example.com');
+
+		expect(manager.isHostnameAllowed('thread-1', 'example.com')).toBe(true);
+		expect(manager.isHostnameAllowed('thread-1', 'other.com')).toBe(false);
+		expect(manager.isHostnameAllowed('thread-2', 'example.com')).toBe(false);
+
+		await manager.start(scope);
+
+		expect(manager.isHostnameAllowed('thread-1', 'example.com')).toBe(false);
+	});
+
+	it('allows no hostname for a thread without a session', () => {
+		manager.allowHostname('thread-1', 'example.com');
+
+		expect(manager.isHostnameAllowed('thread-1', 'example.com')).toBe(false);
+	});
+
+	describe('windows', () => {
+		/** What a tool call of `thread-1` tells the agent about the windows after it ran. */
+		const windowsAfterCall = () => ({
+			count: manager.windowCount('thread-1'),
+			change: manager.readUnreportedWindowChange('thread-1'),
+		});
+
+		it('moves the tools to a window that a site opens, and back to the window below when it closes', async () => {
+			const { toolkit, state, changeWindow } = fakeToolkit();
+			createBrowserTools.mockReturnValue(toolkit);
+			await manager.start(scope);
+			expect(windowsAfterCall()).toEqual({ count: 1, change: undefined });
+
+			changeWindow('opened', 'page-2');
+
+			expect(state.activePageId).toBe('page-2');
+			expect(windowsAfterCall()).toEqual({
+				count: 2,
+				change: { type: 'opened', pageId: 'page-2' },
+			});
+			expect(windowsAfterCall()).toEqual({ count: 2, change: undefined });
+
+			changeWindow('closed', 'page-2');
+
+			expect(state.activePageId).toBe('page-1');
+			expect(windowsAfterCall()).toEqual({
+				count: 1,
+				change: { type: 'closed', pageId: 'page-1' },
+			});
+		});
+
+		it('tells the user of the session when a window opens or closes, so the live view can show it', async () => {
+			const { toolkit, changeWindow } = fakeToolkit();
+			createBrowserTools.mockReturnValue(toolkit);
+			await manager.start(scope);
+			expect(push.sendToUsers).not.toHaveBeenCalled();
+
+			changeWindow('opened', 'page-2');
+			changeWindow('closed', 'page-2');
+
+			const message = { type: 'agentCloudBrowserWindowChanged', data: { threadId: 'thread-1' } };
+			expect(push.sendToUsers.mock.calls).toEqual([
+				[message, ['user-1']],
+				[message, ['user-1']],
+			]);
+		});
+
+		it('keeps a running call on its window, and moves the tools when the call returns', async () => {
+			const { toolkit, state, changeWindow } = fakeToolkit();
+			createBrowserTools.mockReturnValue(toolkit);
+			await manager.start(scope);
+			let finishCall = () => {};
+			const call = manager.use(
+				'thread-1',
+				async () => await new Promise<void>((resolve) => (finishCall = resolve)),
+			);
+			await vi.advanceTimersByTimeAsync(0);
+
+			changeWindow('opened', 'page-2');
+			expect(state.activePageId).toBe('page-1');
+
+			finishCall();
+			await call;
+			expect(state.activePageId).toBe('page-2');
+		});
+
+		it('keeps the windows when a page that it does not know closes', async () => {
+			const { toolkit, state, changeWindow } = fakeToolkit();
+			createBrowserTools.mockReturnValue(toolkit);
+			await manager.start(scope);
+			changeWindow('opened', 'page-2');
+			windowsAfterCall();
+
+			changeWindow('closed', 'page-0');
+
+			expect(state.activePageId).toBe('page-2');
+			expect(windowsAfterCall()).toEqual({ count: 2, change: undefined });
+		});
+
+		it('gives no windows and no change for a thread without a session', () => {
+			expect(windowsAfterCall()).toEqual({ count: 0, change: undefined });
+		});
+
+		it('keeps the tools on the last window and notes no change when that window closes', async () => {
+			const { toolkit, state, changeWindow } = fakeToolkit();
+			createBrowserTools.mockReturnValue(toolkit);
+			await manager.start(scope);
+			windowsAfterCall();
+
+			changeWindow('closed', 'page-1');
+
+			expect(state.activePageId).toBe('page-1');
+			expect(windowsAfterCall()).toEqual({ count: 0, change: undefined });
+		});
+
+		it('logs and keeps the session when the connection is gone as a window opens', async () => {
+			const { toolkit, connection, changeWindow } = fakeToolkit();
+			createBrowserTools.mockReturnValue(toolkit);
+			await manager.start(scope);
+			connection.getConnection = () => {
+				throw new Error('not connected');
+			};
+
+			changeWindow('opened', 'page-2');
+
+			expect(logger.debug).toHaveBeenCalledWith(
+				'Failed to move the cloud browser tools to the current window',
+				expect.objectContaining({ threadId: 'thread-1' }),
+			);
+			expect(windowsAfterCall()).toEqual({
+				count: 2,
+				change: { type: 'opened', pageId: 'page-2' },
+			});
+		});
+
+		it('notes a window that opened between two calls', async () => {
+			const { toolkit, changeWindow } = fakeToolkit();
+			createBrowserTools.mockReturnValue(toolkit);
+			await manager.start(scope);
+			windowsAfterCall();
+
+			changeWindow('opened', 'page-2');
+			changeWindow('opened', 'page-3');
+
+			expect(windowsAfterCall()).toEqual({
+				count: 3,
+				change: { type: 'opened', pageId: 'page-3' },
+			});
+		});
+	});
+
+	describe('getLiveView', () => {
+		it('gives the owner the live view link of the session of the thread', async () => {
+			createBrowserTools.mockReturnValue(fakeToolkit().toolkit);
+			provider.getLiveViewUrl.mockResolvedValue('https://live.test/sess-1');
+			await manager.start(scope);
+
+			expect(await manager.getLiveView('thread-1', 'user-1')).toEqual({
+				status: 'live',
+				liveViewUrl: 'https://live.test/sess-1',
+				userInControl: false,
+				sessionId: 'sess-1',
+				windowId: 'page-1',
+			});
+			// One window: the link of the whole session shows it.
+			expect(provider.getLiveViewUrl).toHaveBeenCalledWith(scope, 'sess-1', undefined);
+		});
+
+		it('gives the link of the current window when a site opened one', async () => {
+			const { toolkit, changeWindow } = fakeToolkit();
+			createBrowserTools.mockReturnValue(toolkit);
+			provider.getLiveViewUrl.mockResolvedValue('https://live.test/page-2');
+			await manager.start(scope);
+			changeWindow('opened', 'page-2');
+
+			expect(await manager.getLiveView('thread-1', 'user-1')).toMatchObject({
+				liveViewUrl: 'https://live.test/page-2',
+				windowId: 'page-2',
+			});
+			expect(provider.getLiveViewUrl).toHaveBeenCalledWith(scope, 'sess-1', 'target-of-page-2');
+		});
+
+		it('says that the session is starting while it has no window', async () => {
+			const { toolkit, changeWindow } = fakeToolkit();
+			createBrowserTools.mockReturnValue(toolkit);
+			await manager.start(scope);
+			changeWindow('closed', 'page-1');
+
+			expect(await manager.getLiveView('thread-1', 'user-1')).toEqual({ status: 'starting' });
+			expect(provider.getLiveViewUrl).not.toHaveBeenCalled();
+		});
+
+		it('gives the link of the whole session when the browser cannot name its windows', async () => {
+			const { toolkit, state, changeWindow } = fakeToolkit();
+			Object.assign(state.adapter, { getTargetId: undefined });
+			createBrowserTools.mockReturnValue(toolkit);
+			await manager.start(scope);
+			changeWindow('opened', 'page-2');
+
+			await manager.getLiveView('thread-1', 'user-1');
+
+			expect(provider.getLiveViewUrl).toHaveBeenCalledWith(scope, 'sess-1', undefined);
+		});
+
+		it('hides the session from another user', async () => {
+			createBrowserTools.mockReturnValue(fakeToolkit().toolkit);
+			await manager.start(scope);
+
+			expect(await manager.getLiveView('thread-1', 'user-2')).toEqual({ status: 'no-session' });
+			expect(provider.getLiveViewUrl).not.toHaveBeenCalled();
+		});
+
+		it('says that no session is open for a thread without one', async () => {
+			expect(await manager.getLiveView('thread-1', 'user-1')).toEqual({ status: 'no-session' });
+		});
+
+		it('says that the session is starting while its start runs', async () => {
+			createBrowserTools.mockReturnValue(fakeToolkit().toolkit);
+			let finishCreate = () => {};
+			provider.createSession.mockImplementation(async () => {
+				await new Promise<void>((resolve) => (finishCreate = resolve));
+				return {
+					session: { id: 'sess-1', regionId: 'us-east-1' },
+					connectUrl: 'wss://connect.test/sess-1',
+				};
+			});
+			const start = manager.start(scope);
+			await vi.advanceTimersByTimeAsync(0);
+
+			expect(await manager.getLiveView('thread-1', 'user-1')).toEqual({ status: 'starting' });
+
+			finishCreate();
+			await start;
+			provider.getLiveViewUrl.mockResolvedValue('https://live.test/sess-1');
+			expect(await manager.getLiveView('thread-1', 'user-1')).toEqual({
+				status: 'live',
+				liveViewUrl: 'https://live.test/sess-1',
+				userInControl: false,
+				sessionId: 'sess-1',
+				windowId: 'page-1',
+			});
+		});
+
+		it.each([
+			['the browser closed the connection', (drop: () => void) => drop()],
+			[
+				'the connection is not open',
+				(_: () => void, toolkit: { connection: { isConnected: boolean } }) => {
+					toolkit.connection.isConnected = false;
+				},
+			],
+		])('says that the session closed when %s', async (_, close) => {
+			const { toolkit, connection, drop } = fakeToolkit();
+			createBrowserTools.mockReturnValue(toolkit);
+			await manager.start(scope);
+			close(drop, { connection });
+			await vi.advanceTimersByTimeAsync(0);
+
+			expect(await manager.getLiveView('thread-1', 'user-1')).toEqual({
+				status: 'closed',
+				reason: 'connectionLost',
+			});
+			expect(provider.getLiveViewUrl).not.toHaveBeenCalled();
+		});
+
+		it('says that the session closed after the idle time', async () => {
+			createBrowserTools.mockReturnValue(fakeToolkit().toolkit);
+			await manager.start(scope);
+			await vi.advanceTimersByTimeAsync(IDLE_MS);
+
+			expect(await manager.getLiveView('thread-1', 'user-1')).toEqual({
+				status: 'closed',
+				reason: 'idleTimeout',
+			});
+		});
+
+		it('gives no link when the session ended while the link was asked for', async () => {
+			createBrowserTools.mockReturnValue(fakeToolkit().toolkit);
+			await manager.start(scope);
+			provider.getLiveViewUrl.mockImplementation(async () => {
+				await manager.release('thread-1');
+				return 'https://live.test/sess-1';
+			});
+
+			expect(await manager.getLiveView('thread-1', 'user-1')).toEqual({ status: 'starting' });
+		});
+
+		it('gives no link when the connection closed while the link was asked for', async () => {
+			const { toolkit, connection } = fakeToolkit();
+			createBrowserTools.mockReturnValue(toolkit);
+			await manager.start(scope);
+			provider.getLiveViewUrl.mockImplementation(async () => {
+				connection.isConnected = false;
+				return 'https://live.test/sess-1';
+			});
+
+			expect(await manager.getLiveView('thread-1', 'user-1')).toEqual({
+				status: 'closed',
+				reason: 'connectionLost',
+			});
+		});
+
+		it('asks the client to try again, and keeps the link out of the log, when the provider fails', async () => {
+			createBrowserTools.mockReturnValue(fakeToolkit().toolkit);
+			await manager.start(scope);
+			provider.getLiveViewUrl.mockRejectedValue(new Error('failed: https://live.test/secret'));
+
+			expect(await manager.getLiveView('thread-1', 'user-1')).toEqual({ status: 'starting' });
+			expect(logger.warn).toHaveBeenCalledWith(
+				'Failed to get the live view of a cloud browser session',
+				{
+					threadId: 'thread-1',
+					sessionId: 'sess-1',
+					errorName: 'Error',
+				},
+			);
+		});
 	});
 
 	it('does not close the next session of a thread when a tool call ends after its run released the session', async () => {

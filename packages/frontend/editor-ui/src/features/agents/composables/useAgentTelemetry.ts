@@ -22,6 +22,10 @@ export type KnowledgeUploadClientFailureReason = Extract<
 	InferTelemetryProps<typeof TELEMETRY_EVENT.AGENTS.USER_FAILED_AGENT_KNOWLEDGE_UPLOAD>,
 	{ stage: 'client' }
 >['reason'];
+export type KnowledgeCollectionUploadClientFailureReason = Extract<
+	InferTelemetryProps<typeof TELEMETRY_EVENT.AGENTS.USER_FAILED_KNOWLEDGE_COLLECTION_UPLOAD>,
+	{ stage: 'client' }
+>['reason'];
 /** Where the user creates a collection: the collections page, or the knowledge tab of an agent. */
 export type KnowledgeCollectionTelemetrySource =
 	| { source: 'settings' }
@@ -223,6 +227,22 @@ export function useAgentTelemetry() {
 	function trackClickedTraceDetailsFromTestPanel(params: { agentId: string }) {
 		safeTrack(TELEMETRY_EVENT.AGENTS.USER_CLICKED_TRACE_DETAILS_FROM_TEST_PANEL, {
 			agent_id: params.agentId,
+			...common(),
+		});
+	}
+
+	function trackGeneratedTestScenarios(params: { agentId: string; isRegenerate: boolean }) {
+		safeTrack(TELEMETRY_EVENT.AGENTS.USER_GENERATED_TEST_SCENARIOS, {
+			agent_id: params.agentId,
+			is_regenerate: params.isRegenerate,
+			...common(),
+		});
+	}
+
+	function trackSelectedTestScenario(params: { agentId: string; scenarioIndex: number }) {
+		safeTrack(TELEMETRY_EVENT.AGENTS.USER_SELECTED_TEST_SCENARIO, {
+			agent_id: params.agentId,
+			scenario_index: params.scenarioIndex,
 			...common(),
 		});
 	}
@@ -454,7 +474,7 @@ export function useAgentTelemetry() {
 	}
 
 	function trackOpenedKnowledgeFile(params: {
-		source: 'agent' | 'collection';
+		source: 'agent' | 'collection' | 'mcp_server';
 		fileType: KnowledgeFileKind;
 		truncated: boolean;
 	}) {
@@ -488,6 +508,13 @@ export function useAgentTelemetry() {
 		});
 	}
 
+	function trackToggledKnowledgeCollections(params: { state: boolean }) {
+		safeTrack(TELEMETRY_EVENT.AGENTS.USER_TOGGLED_KNOWLEDGE_COLLECTIONS, {
+			state: params.state,
+			...common(),
+		});
+	}
+
 	function trackStartedCreatingKnowledgeCollection(source: KnowledgeCollectionTelemetrySource) {
 		safeTrack(TELEMETRY_EVENT.AGENTS.USER_STARTED_CREATING_KNOWLEDGE_COLLECTION, {
 			source: source.source,
@@ -504,6 +531,21 @@ export function useAgentTelemetry() {
 			project_id: params.projectId,
 			source: params.source,
 			...(params.source === 'agent' ? { agent_id: params.agentId } : {}),
+			...common(),
+		});
+	}
+
+	/** Server rejections are sent by the backend, so the editor reports only its own checks. */
+	function trackFailedKnowledgeCollectionUpload(params: {
+		collectionId: string;
+		reason: KnowledgeCollectionUploadClientFailureReason;
+		fileCount: number;
+	}) {
+		safeTrack(TELEMETRY_EVENT.AGENTS.USER_FAILED_KNOWLEDGE_COLLECTION_UPLOAD, {
+			stage: 'client',
+			collection_id: params.collectionId,
+			file_count: params.fileCount,
+			reason: params.reason,
 			...common(),
 		});
 	}
@@ -526,6 +568,8 @@ export function useAgentTelemetry() {
 		trackOpenedAddSkillModal,
 		trackRevertedChangesOnAgent,
 		trackClickedTraceDetailsFromTestPanel,
+		trackGeneratedTestScenarios,
+		trackSelectedTestScenario,
 		trackClickedFinishSetup,
 		trackClickedSetupListItem,
 		trackImportedSkill,
@@ -548,7 +592,9 @@ export function useAgentTelemetry() {
 		trackOpenedKnowledgeFile,
 		trackFailedKnowledgeUpload,
 		trackViewedKnowledgeCollections,
+		trackToggledKnowledgeCollections,
 		trackStartedCreatingKnowledgeCollection,
 		trackCreatedKnowledgeCollection,
+		trackFailedKnowledgeCollectionUpload,
 	};
 }

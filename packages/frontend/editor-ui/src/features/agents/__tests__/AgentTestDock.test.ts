@@ -1,11 +1,12 @@
 import { AGENT_BUILDER_STANDALONE_KEY } from '../components/agentBuilderInjectionKeys';
 /* eslint-disable import-x/no-extraneous-dependencies -- test-only patterns */
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { enableAutoUnmount, mount, shallowMount } from '@vue/test-utils';
+import { enableAutoUnmount, flushPromises, mount, shallowMount } from '@vue/test-utils';
 import { TELEMETRY_EVENT } from '@n8n/telemetry';
 
 import AgentTestDock from '../components/AgentTestDock.vue';
 import AgentTestChatPage from '../components/AgentTestChatPage.vue';
+import type { AgentPreviewPrompt } from '../types';
 
 enableAutoUnmount(afterEach);
 
@@ -14,7 +15,7 @@ vi.mock('@n8n/composables/useTelemetry', () => ({
 	useTelemetry: () => ({ track }),
 }));
 vi.mock('@n8n/stores/useRootStore', () => ({
-	useRootStore: () => ({ pushRef: 'session-xyz' }),
+	useRootStore: () => ({ pushRef: 'session-xyz', restApiContext: { baseUrl: '/rest' } }),
 }));
 const enabledFlags = vi.hoisted(() => new Set<string>());
 vi.mock('@/app/stores/posthog.store', () => ({
@@ -32,6 +33,12 @@ vi.mock('../composables/useAgentSessionLangSmithExport', () => ({
 vi.mock('@n8n/i18n', async (importOriginal) => ({
 	...(await importOriginal<typeof import('@n8n/i18n')>()),
 	useI18n: () => ({ baseText: (key: string) => key }),
+}));
+
+const getSessionFilesMock = vi.hoisted(() => vi.fn());
+vi.mock('../composables/useAgentApi', async (importOriginal) => ({
+	...(await importOriginal<typeof import('../composables/useAgentApi')>()),
+	getSessionFiles: async (...args: unknown[]) => await getSessionFilesMock(...args),
 }));
 
 vi.mock('../agentSessions.store', () => ({
@@ -138,14 +145,13 @@ function mountDock(
 	overrides: Partial<{
 		hasSession: boolean;
 		overlay: boolean;
-		inline: boolean;
 		sessionTitle: string;
 		effectiveSessionId?: string;
 		beforeSend: () => Promise<void> | void;
 		isOpen: boolean;
 		isDeletingSession: boolean;
 		canDeleteSession: boolean;
-		initialPrompt?: string;
+		initialPrompt?: AgentPreviewPrompt;
 		sessionOptions: Array<{
 			id: string;
 			title: string;
@@ -190,6 +196,55 @@ describe('AgentTestDock', () => {
 		localStorage.removeItem('N8N_AGENT_PREVIEW_LAYOUT');
 	});
 
+	describe('session files', () => {
+		const file = {
+			fileId: 'f-1',
+			fileName: 'q1.csv',
+			mimeType: 'text/csv',
+			sizeBytes: 3,
+			source: 'sandbox',
+			createdAt: '2026-10-29T10:00:00.000Z',
+		};
+		const toggle = '[data-test-id="agent-session-files-toggle"]';
+
+		afterEach(() => {
+			enabledFlags.clear();
+		});
+
+		it('shows the files menu when the flag is on and the session has files', async () => {
+			enabledFlags.add('137_agent_sandbox_files');
+			getSessionFilesMock.mockResolvedValue({ files: [file] });
+			const wrapper = mountDock();
+			await flushPromises();
+
+			expect(getSessionFilesMock).toHaveBeenCalledWith(
+				expect.anything(),
+				'project-1',
+				'agent-1',
+				'thread-1',
+				'chat',
+			);
+			expect(wrapper.find(toggle).exists()).toBe(true);
+		});
+
+		it('hides the files menu when the session has no files', async () => {
+			enabledFlags.add('137_agent_sandbox_files');
+			getSessionFilesMock.mockResolvedValue({ files: [] });
+			const wrapper = mountDock();
+			await flushPromises();
+
+			expect(wrapper.find(toggle).exists()).toBe(false);
+		});
+
+		it('does not load files when the flag is off', async () => {
+			const wrapper = mountDock();
+			await flushPromises();
+
+			expect(getSessionFilesMock).not.toHaveBeenCalled();
+			expect(wrapper.find(toggle).exists()).toBe(false);
+		});
+	});
+
 	it('ignores the saved full-width layout in an overlay', async () => {
 		localStorage.setItem('N8N_AGENT_PREVIEW_LAYOUT', 'fullpage');
 		const wrapper = mountDock({ overlay: true });
@@ -213,13 +268,6 @@ describe('AgentTestDock', () => {
 		expect(header.get('[data-testid="dock-header-status"]').text()).toBe('2 sent');
 		expect(wrapper.find('[data-testid="dock-sub-header"]').exists()).toBe(false);
 		expect(wrapper.find('[data-testid="agent-test-chat-sub-header"]').exists()).toBe(false);
-	});
-
-	it('keeps inline test chat in the shared column regardless of the saved dock layout', () => {
-		localStorage.setItem('N8N_AGENT_PREVIEW_LAYOUT', 'fullpage');
-		const wrapper = mountDock({ inline: true });
-		expect(wrapper.attributes('data-preview-layout')).toBe('docked');
-		expect(wrapper.find('[data-testid="agent-preview-close-btn"]').exists()).toBe(false);
 	});
 
 	it('keeps the last usage on completion', async () => {
@@ -446,11 +494,12 @@ describe('AgentTestDock', () => {
 				},
 			],
 		};
-		const wrapper = mountDock({ beforeSend, initialPrompt: 'Test these instructions' });
+		const initialPrompt = { text: 'Test these instructions', scheduleTest: { taskId: 'task-1' } };
+		const wrapper = mountDock({ beforeSend, initialPrompt });
 		const chatPage = wrapper.findComponent({ name: 'AgentTestChatPage' });
 
 		expect(chatPage.props('beforeSend')).toBe(beforeSend);
-		expect(chatPage.props('initialPrompt')).toBe('Test these instructions');
+		expect(chatPage.props('initialPrompt')).toEqual(initialPrompt);
 		chatPage.vm.$emit('continue-loaded', { sessionId: 'thread-1', count: 3 });
 		chatPage.vm.$emit('open-build');
 		chatPage.vm.$emit('send-to-assistant', fixEvent);
@@ -695,18 +744,6 @@ describe('AgentTestChatPage', () => {
 		expect(wrapper.findComponent({ name: 'AgentChatPanel' }).props('beforeSend')).toBe(beforeSend);
 	});
 
-	it('shows session files only when the sandbox files flag of project agents is on', () => {
-		const sessionFiles = () =>
-			mountChatPage().getComponent({ name: 'AgentChatPanel' }).props('sessionFilesEnabled');
-		enabledFlags.clear();
-		enabledFlags.add('170_assistant_sandbox_files');
-		expect(sessionFiles()).toBe(false);
-
-		enabledFlags.add('137_agent_sandbox_files');
-		expect(sessionFiles()).toBe(true);
-		enabledFlags.clear();
-	});
-
 	it('forwards the budget increase handler to the chat panel', () => {
 		const increaseBudget = vi.fn().mockResolvedValue(true);
 		const wrapper = mountChatPage(undefined, increaseBudget);
@@ -759,7 +796,7 @@ describe('AgentTestChatPage', () => {
 				localConfig: null,
 				connectedTriggers: [],
 				effectiveSessionId: 'thread-1',
-				initialPrompt: 'Test these instructions',
+				initialPrompt: { text: 'Test these instructions', scheduleTest: { taskId: 'task-1' } },
 			},
 			global: {
 				stubs: {
@@ -775,7 +812,12 @@ describe('AgentTestChatPage', () => {
 
 		await wrapper.vm.$nextTick();
 
-		expect(sendMessageFromOutside).toHaveBeenCalledExactlyOnceWith('Test these instructions');
+		expect(sendMessageFromOutside).toHaveBeenCalledExactlyOnceWith(
+			'Test these instructions',
+			undefined,
+			undefined,
+			{ taskId: 'task-1' },
+		);
 		expect(wrapper.emitted('initial-consumed')).toBeUndefined();
 
 		wrapper.findComponent({ name: 'AgentChatPanel' }).vm.$emit('initial-consumed');

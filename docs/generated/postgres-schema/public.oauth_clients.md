@@ -72,6 +72,7 @@ erDiagram
   timestamp_3__with_time_zone lastUsedAt
   varchar oauthClientId FK
   uuid serverId FK
+  varchar_16_ target
   uuid userId FK
 }
 "public.mcp_server_tool_call" {
@@ -80,6 +81,7 @@ erDiagram
   text errorMessage
   varchar_36_ executionId
   integer id
+  boolean isPreview
   varchar oauthClientId FK
   uuid serverId FK
   timestamp_3__with_time_zone startedAt
@@ -89,10 +91,12 @@ erDiagram
   varchar_16_ toolKind
   varchar_64_ toolName
   uuid userId FK
+  uuid versionId FK
 }
 "public.oauth_access_tokens" {
   varchar clientId FK
   uuid credentialId FK
+  bigint expiresAt
   varchar resource
   varchar token
   uuid userId FK
