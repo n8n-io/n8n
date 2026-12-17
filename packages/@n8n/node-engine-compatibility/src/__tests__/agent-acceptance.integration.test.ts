@@ -1,6 +1,6 @@
 import type { StepDetail, WorkflowGraph } from '@n8n/engine';
 import { PostgreSqlContainer, type StartedPostgreSqlContainer } from '@testcontainers/postgresql';
-import { ExecutionLifecycleHooks, LazyPackageDirectoryLoader, WorkflowExecute } from 'n8n-core';
+import { LazyPackageDirectoryLoader } from 'n8n-core';
 import { HttpRequest } from 'n8n-nodes-base/dist/nodes/HttpRequest/HttpRequest.node';
 import { Set as SetNode } from 'n8n-nodes-base/dist/nodes/Set/Set.node';
 import { SplitInBatches } from 'n8n-nodes-base/dist/nodes/SplitInBatches/SplitInBatches.node';
@@ -17,13 +17,7 @@ import type {
 	IWorkflowBase,
 	IWorkflowExecuteAdditionalData,
 } from 'n8n-workflow';
-import {
-	createRunExecutionData,
-	jsonParse,
-	NodeConnectionTypes,
-	NodeHelpers,
-	Workflow,
-} from 'n8n-workflow';
+import { jsonParse, NodeConnectionTypes, NodeHelpers } from 'n8n-workflow';
 import { createServer, type IncomingMessage, type Server } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { dirname } from 'node:path';
@@ -38,6 +32,7 @@ import {
 	setNode,
 	splitOutNode,
 	makeStartWorkflow,
+	runOnEngineV1 as runWorkflowOnEngineV1,
 	toNodeTypes,
 	TRIGGER,
 } from './acceptance-fixtures';
@@ -513,43 +508,12 @@ async function readBody(request: IncomingMessage): Promise<string> {
 	return Buffer.concat(chunks).toString('utf8');
 }
 
-async function runOnEngineV1(
+const runOnEngineV1 = async (
 	workflowBase: IWorkflowBase,
 	createAdditionalData: (
 		context: AdditionalDataContext,
 	) => Promise<IWorkflowExecuteAdditionalData> = testAdditionalDataFactory,
-) {
-	const workflow = new Workflow({
-		id: workflowBase.id,
-		nodes: workflowBase.nodes,
-		connections: workflowBase.connections,
-		active: false,
-		nodeTypes,
-		// As for all new workflows. With the old order, an agent continues before
-		// the AI Agent Tool that it called has run its own tools.
-		settings: { executionOrder: 'v1', ...workflowBase.settings },
-	});
-	const trigger = workflow.getNode(TRIGGER.name);
-	if (!trigger) throw new Error('The workflow has no trigger');
-
-	const mode = 'manual';
-	const executionId = 'exec-v1';
-	const additionalData = await createAdditionalData({
-		executionId,
-		workflowId: workflowBase.id,
-		mode,
-	});
-	additionalData.hooks = new ExecutionLifecycleHooks(mode, executionId, workflowBase);
-	const runExecutionData = createRunExecutionData({
-		executionData: {
-			nodeExecutionStack: [{ node: trigger, data: { main: [[{ json: {} }]] }, source: null }],
-		},
-	});
-
-	return await new WorkflowExecute(additionalData, mode, runExecutionData).processRunExecutionData(
-		workflow,
-	);
-}
+) => await runWorkflowOnEngineV1(workflowBase, nodeTypes, createAdditionalData);
 
 const outputsOf = (runData: IRunData, nodeName: string) =>
 	runData[nodeName]?.map((run) => run.data?.main);
