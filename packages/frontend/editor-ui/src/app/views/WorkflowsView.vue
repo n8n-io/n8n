@@ -2567,14 +2567,11 @@ const onNameSubmit = async (name: string) => {
 				@create-folder="createFolderInCurrent"
 				@menu-select="onBreadCrumbsAction"
 			>
-				<template
-					v-if="showMainBreadcrumbs && currentFolder && currentBreadcrumbsProject"
-					#page="{ page }"
-				>
+				<template v-if="showMainBreadcrumbs && currentFolder && currentBreadcrumbsProject" #page>
 					<FolderHeaderPath
 						ref="renameInput"
 						:page-label="i18n.baseText('mainSidebar.workflows')"
-						:page-to="page?.to ?? projectRootRoute"
+						:page-to="projectRootRoute"
 						:project="{
 							id: currentBreadcrumbsProject.id,
 							name: currentBreadcrumbsProjectName ?? '',

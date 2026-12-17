@@ -54,23 +54,6 @@ vi.mock('@n8n/frontend-module-mcp-servers', () => ({
 	useOpenCreateMcpServerDialog: () => mcpServers.openCreateMcpServerDialog,
 }));
 // The navigation decides the page name for the title path.
-const navigationPage = vi.hoisted(() => ({
-	current: { id: 'credentials', label: 'Credentials', active: true } as
-		| { id: string; label: string; active: boolean; pagePreview?: boolean }
-		| undefined,
-}));
-vi.mock('@/app/components/appNavigation/useAppNavigation', () => ({
-	useAppNavigation: () => ({
-		currentLocation: {
-			get value() {
-				return navigationPage.current
-					? { rootTo: '/projects/p1', page: navigationPage.current }
-					: undefined;
-			},
-		},
-	}),
-}));
-
 const trackClickedNewAgent = vi.fn();
 vi.mock('@/features/agents/composables/useAgentTelemetry', () => ({
 	useAgentTelemetry: () => ({
@@ -147,7 +130,6 @@ describe('ProjectHeader', () => {
 		usersStore = mockedStore(useUsersStore);
 		uiStore = mockedStore(useUIStore);
 		projectPages = useProjectPages();
-		navigationPage.current = undefined;
 		hasProjectSettingsOverride.value = undefined;
 
 		projectsStore.teamProjectsLimit = -1;
@@ -337,12 +319,11 @@ describe('ProjectHeader', () => {
 
 	describe('page path', () => {
 		beforeEach(() => {
-			navigationPage.current = { id: 'credentials', label: 'Credentials', active: true };
 			projectsStore.currentProject = { name: 'My Project' } as Project;
 		});
 
 		const pageSlot = {
-			page: '<template #page="{ page }"><span data-test-id="page-slot">{{ page.label }}</span></template>',
+			page: '<template #page><span data-test-id="page-slot">Workflows</span></template>',
 		};
 
 		it.each([
@@ -364,21 +345,7 @@ describe('ProjectHeader', () => {
 
 			expect(getByTestId('project-page-path')).toBeInTheDocument();
 			expect(getByTestId('project-name')).toHaveTextContent('My Project');
-			expect(getByTestId('page-slot')).toHaveTextContent('Credentials');
-		});
-
-		it('shows a Preview tag after the path of a preview page', () => {
-			navigationPage.current = { id: 'agents', label: 'Agents', active: true, pagePreview: true };
-			const { getByTestId } = renderComponent({ slots: pageSlot });
-
-			expect(getByTestId('project-page-preview')).toBeInTheDocument();
-		});
-
-		it('shows no Preview tag after the title of other pages', () => {
-			uiStore.sidebarMenuCollapsed = false;
-			const { queryByTestId } = renderComponent();
-
-			expect(queryByTestId('project-page-preview')).not.toBeInTheDocument();
+			expect(getByTestId('page-slot')).toHaveTextContent('Workflows');
 		});
 
 		it('leaves the project star out of the page path', () => {
@@ -396,11 +363,11 @@ describe('ProjectHeader', () => {
 			uiStore.sidebarMenuCollapsed = collapsed;
 			const { getByTestId, queryByTestId } = renderComponent({
 				slots: {
-					page: '<template #page="{ page }"><span data-test-id="page-slot">{{ page.label }} › Folder</span></template>',
+					page: '<template #page><span data-test-id="page-slot">Workflows › Folder</span></template>',
 				},
 			});
 
-			expect(getByTestId('page-slot')).toHaveTextContent('Credentials › Folder');
+			expect(getByTestId('page-slot')).toHaveTextContent('Workflows › Folder');
 			expect(queryByTestId('project-page-name')).not.toBeInTheDocument();
 		});
 
@@ -416,7 +383,7 @@ describe('ProjectHeader', () => {
 			const { getByTestId } = renderComponent({
 				props: { menuItems: [{ id: 'rename', testId: 'action-rename', label: 'Rename' }] },
 				slots: {
-					page: '<template #page="{ page }"><span data-test-id="page-slot">Folder</span></template>',
+					page: '<template #page><span data-test-id="page-slot">Folder</span></template>',
 				},
 			});
 
@@ -436,41 +403,13 @@ describe('ProjectHeader', () => {
 			});
 		});
 
-		it('shows only the project when the navigation has no page for the route', () => {
-			uiStore.sidebarMenuCollapsed = true;
-			navigationPage.current = undefined;
-			const { queryByTestId } = renderComponent();
-
-			expect(queryByTestId('project-page-path')).not.toBeInTheDocument();
-		});
-
-		it('shows the tabs for a project that the navigation does not list', () => {
-			navigationPage.current = undefined;
+		it('shows the tabs on a project page', () => {
 			vi.spyOn(projectPages, 'isSharedSubPage', 'get').mockReturnValue(false);
 			vi.spyOn(projectPages, 'isOverviewSubPage', 'get').mockReturnValue(false);
 			renderComponent();
 
 			expect(projectTabsSpy).toHaveBeenCalled();
 		});
-
-		it.each([
-			['collapsed', true],
-			['open', false],
-		])(
-			'lets the page continue the path without a navigation page while the panel is %s',
-			(_, collapsed) => {
-				uiStore.sidebarMenuCollapsed = collapsed;
-				navigationPage.current = undefined;
-				projectsStore.currentProject = { name: 'Their Project', type: 'personal' } as Project;
-				const { getByTestId } = renderComponent({
-					slots: {
-						page: '<template #page="{ page }"><span data-test-id="page-slot">{{ page?.label ?? \'Workflows\' }} › Folder</span></template>',
-					},
-				});
-
-				expect(getByTestId('project-page-path')).toHaveTextContent('Workflows › Folder');
-			},
-		);
 	});
 
 	it('Team project: should render the correct title and no subtitle if there is no description', async () => {

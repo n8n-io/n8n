@@ -9,7 +9,6 @@ import { ProjectTypes } from '../projects.types';
 import { useProjectsStore } from '../projects.store';
 import { canConfigureSelfHealing, hasProjectSettings } from '../projects.utils';
 import ProjectTabs from './ProjectTabs.vue';
-import { useAppNavigation } from '@/app/components/appNavigation/useAppNavigation';
 import {
 	ResourceListSearchTargetKey,
 	ResourceListToolbarTargetKey,
@@ -38,7 +37,6 @@ import {
 	N8nDropdownMenu,
 	N8nIcon,
 	N8nIconButton,
-	N8nPreviewBadge,
 	N8nText,
 	N8nTooltip,
 	type DropdownMenuItemProps,
@@ -207,10 +205,6 @@ const pageType = computed(() => {
 		return 'project';
 	}
 });
-
-// The current page, for a view that continues the title path, such as a list in a folder.
-const navigation = useAppNavigation();
-const currentPage = computed(() => navigation.currentLocation.value?.page);
 
 // The sidebar lists only the projects. The pages of Overview, of a project and of the shared
 // items show as tabs under the title. Inside a folder the title path leads back, so the tabs go.
@@ -691,18 +685,7 @@ const onSelect = (action: string, source: CreateSource) => {
 							</RouterLink>
 							<N8nIcon icon="chevron-right-12" :size="12" :class="$style.pagePathSeparator" />
 							<!-- A page can continue the path, such as a list that shows the open folder. -->
-							<slot name="page" :page="currentPage">
-								<N8nText
-									:class="$style.projectName"
-									:title="currentPage?.label"
-									bold
-									tag="h2"
-									step="xl"
-									aria-current="page"
-									data-test-id="project-page-name"
-									>{{ currentPage?.label }}</N8nText
-								>
-							</slot>
+							<slot name="page" />
 						</nav>
 						<N8nText
 							v-else-if="projectName"
@@ -714,10 +697,6 @@ const onSelect = (action: string, source: CreateSource) => {
 							data-test-id="project-name"
 							>{{ projectName }}</N8nText
 						>
-						<N8nPreviewBadge
-							v-if="isPagePathShown() && currentPage?.pagePreview"
-							data-test-id="project-page-preview"
-						/>
 						<N8nDropdownMenu
 							v-if="headerMenuItems.length"
 							:items="headerMenuItems"

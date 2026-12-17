@@ -30,14 +30,11 @@ const railItems = reactive<AppNavRailItem[]>([
 		label: 'Overview',
 		icon: { type: 'icon', value: 'house' },
 		to: '/overview',
-		group: 'main',
 		testId: 'app-nav-overview',
 	},
 ]);
 
 const favorites = ref<AppNavSection>({ id: 'overview-favorites', title: 'Starred', links: [] });
-const sectionsFor = (itemId: string | null | undefined): AppNavSection[] =>
-	itemId === 'overview' ? [favorites.value] : [];
 
 const navProjects = ref<AppNavProject[]>([]);
 const navProject = (id: string, label: string): AppNavProject => ({
@@ -47,7 +44,6 @@ const navProject = (id: string, label: string): AppNavProject => ({
 	isPersonal: id === 'personal',
 	isCurrent: false,
 	to: `/projects/${id}/workflows`,
-	links: [],
 });
 
 const settingsPanel = ref<AppNavSettingsPanel | null>(null);
@@ -59,7 +55,8 @@ vi.mock('./useAppNavigation', async (importOriginal) => ({
 		railItems: computed(() => [...railItems]),
 		activeItemId: computed(() => activeItemId.value),
 		isSolo: computed(() => isSolo.value),
-		sectionsFor,
+		chats: computed(() => undefined),
+		favorites: computed(() => favorites.value),
 		projects: computed(() => navProjects.value),
 		settingsPanel: computed(() => settingsPanel.value),
 		selectSettingsLink,
@@ -97,10 +94,7 @@ const renderComponent = createComponentRenderer(AppNavigation, {
 });
 
 function setup({ collapsed, before }: { collapsed: boolean; before?: () => void }) {
-	// The floating sidebar is shared by every navigation for a short time after one unmounts.
-	// A clock far ahead makes sure that this test starts with it closed.
 	vi.useFakeTimers({ shouldAdvanceTime: true });
-	vi.setSystemTime(Date.now() + 60_000);
 	createTestingPinia();
 	const projectsStore = mockedStore(useProjectsStore);
 	projectsStore.isTeamProjectFeatureEnabled = false;
@@ -250,21 +244,12 @@ describe('AppNavigation', () => {
 			expect(getByTestId('app-nav-projects-create')).toBeInTheDocument();
 		});
 
-		it('lists no projects for a solo user, and keeps Home selected on the personal project', () => {
+		it('lists no projects for a solo user', () => {
 			isSolo.value = true;
 			navProjects.value = [navProject('personal', 'Personal')];
-			activeItemId.value = 'project:personal-1';
-			const { getByTestId, queryByTestId } = setup({
-				collapsed: false,
-				before: () => {
-					mockedStore(useProjectsStore).personalProject = {
-						id: 'personal-1',
-					} as ReturnType<typeof useProjectsStore>['personalProject'];
-				},
-			});
+			const { queryByTestId } = setup({ collapsed: false });
 
 			expect(queryByTestId('app-nav-section-projects')).not.toBeInTheDocument();
-			expect(getByTestId('app-nav-overview')).toHaveAttribute('data-active', 'true');
 		});
 
 		it('creates a project from the heading', async () => {
@@ -377,7 +362,6 @@ describe('AppNavigation', () => {
 				label: 'Inbox',
 				icon: { type: 'icon', value: 'inbox' },
 				to: '/overview',
-				group: 'main',
 				testId: 'app-nav-inbox',
 			});
 			try {

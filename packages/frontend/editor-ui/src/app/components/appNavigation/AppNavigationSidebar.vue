@@ -34,11 +34,9 @@ import {
 const props = defineProps<{
 	/** The top items, such as Chat, Overview and the Inbox. Each opens its page. */
 	items: AppNavRailItem[];
-	/** The item of the open page. Its pages show under it. */
+	/** The item of the open page */
 	selectedItemId: string | null;
-	/** The pages of the selected item, shown under it, such as the recent chats */
-	selectedSections: AppNavSection[];
-	/** The starred workflows, agents, data tables and folders */
+	/** The starred projects, workflows, agents, data tables and folders */
 	favorites: AppNavSection;
 	/** The recent chats, left out while there are none */
 	chats?: AppNavSection;
@@ -120,7 +118,6 @@ const toLinkMenuItem = (link: AppNavLink): IMenuItem => ({
 	id: link.id,
 	label: link.label,
 	icon: link.icon,
-	preview: link.preview,
 	route: link.to ? { to: link.to } : undefined,
 });
 
@@ -209,58 +206,25 @@ const orderedProjects = computed(() => [
 					]"
 					data-test-id="app-nav-section-main"
 				>
-					<div v-for="item in items" :key="item.id" :class="$style.group">
-						<div
-							:class="$style.row"
-							:data-item-id="item.id"
-							:data-test-id="item.testId"
-							:data-active="item.id === selectedItemId"
-							@click="emit('itemClick', item)"
-						>
-							<N8nMenuItem
-								:item="toItemMenuItem(item)"
-								:active="item.id === selectedItemId"
-								active-state="manual"
-							/>
-							<span
-								v-if="item.id === INBOX_ITEM_ID && hasOpenInboxItems"
-								:class="$style.dot"
-								data-test-id="app-nav-inbox-dot"
-							/>
-						</div>
-						<div
-							v-if="item.id === selectedItemId && selectedSections.length > 0"
-							:class="$style.nested"
-						>
-							<div v-for="section in selectedSections" :key="section.id" :class="$style.section">
-								<div v-if="section.title" :class="$style.sectionHeader">
-									<N8nText size="small" color="text-light">{{ section.title }}</N8nText>
-									<RouterLink
-										v-if="section.viewAll"
-										:to="section.viewAll.to"
-										:class="$style.viewAll"
-										data-test-id="app-nav-view-all"
-									>
-										{{ section.viewAll.label }}
-									</RouterLink>
-								</div>
-								<div
-									v-for="link in section.links"
-									:key="link.id"
-									:class="$style.row"
-									data-test-id="app-nav-link"
-									:data-active="link.active"
-									@click="emit('navigate', link, $event)"
-								>
-									<N8nMenuItem
-										:item="toLinkMenuItem(link)"
-										:active="link.active"
-										active-state="manual"
-										scroll-label-on-overflow
-									/>
-								</div>
-							</div>
-						</div>
+					<div
+						v-for="item in items"
+						:key="item.id"
+						:class="$style.row"
+						:data-item-id="item.id"
+						:data-test-id="item.testId"
+						:data-active="item.id === selectedItemId"
+						@click="emit('itemClick', item)"
+					>
+						<N8nMenuItem
+							:item="toItemMenuItem(item)"
+							:active="item.id === selectedItemId"
+							active-state="manual"
+						/>
+						<span
+							v-if="item.id === INBOX_ITEM_ID && hasOpenInboxItems"
+							:class="$style.dot"
+							data-test-id="app-nav-inbox-dot"
+						/>
 					</div>
 				</section>
 				<N8nScrollArea :class="$style.scroll">
@@ -503,12 +467,6 @@ const orderedProjects = computed(() => [
 	gap: var(--spacing--5xs);
 }
 
-.group {
-	display: flex;
-	flex-direction: column;
-	gap: var(--spacing--5xs);
-}
-
 .sectionHeader {
 	display: flex;
 	align-items: center;
@@ -590,15 +548,6 @@ const orderedProjects = computed(() => [
 	&:focus-visible {
 		color: var(--text-color--subtle);
 	}
-}
-
-// The pages sit under their item, like the pages of a project.
-.nested {
-	display: flex;
-	flex-direction: column;
-	gap: var(--spacing--2xs);
-	padding-inline-start: var(--spacing--sm);
-	padding-block-end: var(--spacing--4xs);
 }
 
 .row {

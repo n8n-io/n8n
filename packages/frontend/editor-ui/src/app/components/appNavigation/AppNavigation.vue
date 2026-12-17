@@ -61,13 +61,10 @@ import SourceControlRailButton from './SourceControlRailButton.vue';
 import {
 	ASSISTANT_ITEM_ID,
 	INBOX_ITEM_ID,
-	OVERVIEW_ITEM_ID,
-	projectItemId,
 	useAppNavigation,
 	type AppNavLink,
 	type AppNavRailItem,
 } from './useAppNavigation';
-import { useNavigationPeek } from './useNavigationPeek';
 
 const route = useRoute();
 const i18n = useI18n();
@@ -119,14 +116,12 @@ const {
 	railItems,
 	activeItemId,
 	isSolo,
-	sectionsFor,
+	chats,
+	favorites,
 	projects,
 	settingsPanel,
 	selectSettingsLink,
 } = useAppNavigation();
-
-// The settings list has no rail item, so it docks under its own id.
-const SETTINGS_PANEL_ID = 'settings';
 
 const isExpanded = computed(() => !(uiStore.sidebarMenuCollapsed ?? false));
 // The collapsed rail shows icons only. Its names show as tooltips.
@@ -140,18 +135,42 @@ const homeBack = computed(() => ({
 	label: i18n.baseText('appNavigation.back.home'),
 	to: { name: VIEWS.HOMEPAGE },
 }));
-const peek = useNavigationPeek({
-	enabled: () => !isDocked.value,
-	carryOver: true,
-	closeDelay: APP_NAV_OVERLAY_CLOSE_DELAY,
-});
 
-// Collapsed, hovering the rail floats the whole sidebar over the page. It is the same sidebar
-// as the docked one, so it has the same rows and actions. It uses the peek with one id.
-const SIDEBAR_OVERLAY_ID = 'sidebar';
-const isOverlayOpen = computed(
-	() => !isDocked.value && peek.peekItemId.value === SIDEBAR_OVERLAY_ID,
-);
+// Collapsed, hovering the rail's toggle floats the whole sidebar over the page. It is the same
+// sidebar as the docked one, so it has the same rows and actions. It closes a moment after the
+// pointer leaves it, so a short gap between the rail and the overlay does not close it.
+const overlayOpen = ref(false);
+const isOverlayOpen = computed(() => !isDocked.value && overlayOpen.value);
+let overlayCloseTimer: ReturnType<typeof setTimeout> | undefined;
+
+function cancelOverlayClose() {
+	clearTimeout(overlayCloseTimer);
+	overlayCloseTimer = undefined;
+}
+
+function openOverlay() {
+	cancelOverlayClose();
+	if (!isDocked.value) overlayOpen.value = true;
+}
+
+function hideOverlay() {
+	cancelOverlayClose();
+	overlayOpen.value = false;
+}
+
+/** The pointer left the toggle or the overlay. */
+function leaveOverlay() {
+	if (!overlayOpen.value || overlayCloseTimer) return;
+	overlayCloseTimer = setTimeout(() => {
+		overlayCloseTimer = undefined;
+		overlayOpen.value = false;
+	}, APP_NAV_OVERLAY_CLOSE_DELAY);
+}
+
+watch(isDocked, (docked) => {
+	if (docked) hideOverlay();
+});
+onBeforeUnmount(cancelOverlayClose);
 const overlayRef = ref<HTMLElement | null>(null);
 const OVERLAY_POPUP_SELECTOR = '[role="menu"], [role="dialog"], [data-reka-popper-content-wrapper]';
 
@@ -164,17 +183,17 @@ let isRailOpenSuppressed = false;
 function onToggleEnter(event: MouseEvent) {
 	// A drag that crosses the rail, for example on the canvas, opens nothing.
 	if (event.buttons !== 0 || isRailOpenSuppressed || isOverlayOpen.value) return;
-	peek.open(SIDEBAR_OVERLAY_ID);
+	openOverlay();
 }
 
 function onToggleLeave() {
 	isRailOpenSuppressed = false;
-	peek.onLeave();
+	leaveOverlay();
 }
 
 function closeOverlay() {
 	isRailOpenSuppressed = overlayRef.value?.matches(':hover') ?? false;
-	peek.close();
+	hideOverlay();
 }
 
 // The pointer can be anywhere on the overlay when Escape closes it, not only over the toggle.
@@ -200,7 +219,7 @@ const hasOpenOverlayMenu = () =>
 function onOverlayLeave() {
 	// The overlay stays open while a menu from it is open.
 	if (hasOpenOverlayMenu()) return;
-	peek.onLeave();
+	leaveOverlay();
 }
 
 // A menu from the overlay closed, for example after a choice that does not navigate. The
@@ -210,7 +229,7 @@ useMutationObserver(
 	overlayRef,
 	() => {
 		if (!isOverlayOpen.value || hasOpenOverlayMenu()) return;
-		if (!overlayRef.value?.matches(':hover')) peek.onLeave();
+		if (!overlayRef.value?.matches(':hover')) leaveOverlay();
 	},
 	{ attributes: true, subtree: true, attributeFilter: ['aria-expanded'] },
 );
@@ -223,37 +242,16 @@ function onFocusOut(event: FocusEvent) {
 	if (!(next instanceof Node) || navigationRef.value?.contains(next)) return;
 	// Focus moves into a menu that opened from the overlay, such as the account menu.
 	if (next instanceof Element && next.closest(OVERLAY_POPUP_SELECTOR)) return;
-	peek.close();
+	hideOverlay();
 }
 
 const showsSettings = computed(() => settingsPanel.value !== null);
-// The rail keeps only the fixed places. Projects, favorites and chats are in the overlay. The
-// sidebar lists the projects under their own heading.
-const mainItems = computed(() => railItems.value.filter((item) => item.group === 'main'));
-// The recent chats show in their own section on every page, as in the old sidebar.
-const chatsSection = computed(() =>
-	sectionsFor(ASSISTANT_ITEM_ID).find((section) => section.id === 'assistant-chats'),
-);
-// "Shared with you" is now the "Shared with me" filter on Home, so the sidebar has no row for it.
-// A solo user has no Personal row: Home is their Personal project, so Home stays selected.
+// Only one row is highlighted. An open chat thread or favorite is that row, so the top item of
+// its page, such as New chat, is not.
 const sidebarSelectedId = computed(() => {
-	// Only one row is highlighted. An open chat thread or favorite is that row, so the top item
-	// of its page, such as New chat, is not.
-	const sectionLinks = [...(chatsSection.value?.links ?? []), ...favoritesSection.value.links];
-	if (sectionLinks.some((link) => link.active)) return null;
-	const personalId = projectsStore.personalProject?.id;
-	if (isSolo.value && personalId && activeItemId.value === projectItemId(personalId)) {
-		return OVERVIEW_ITEM_ID;
-	}
-	return activeItemId.value;
+	const sectionLinks = [...(chats.value?.links ?? []), ...favorites.value.links];
+	return sectionLinks.some((link) => link.active) ? null : activeItemId.value;
 });
-const favoritesSection = computed(
-	() =>
-		sectionsFor(OVERVIEW_ITEM_ID).find((section) => section.id === 'overview-favorites') ?? {
-			id: 'overview-favorites',
-			links: [],
-		},
-);
 
 // The rail uses the outline icons of the sidebar, also for the active item, so the icons look the
 // same in both states.
@@ -269,7 +267,7 @@ function toggle() {
 	// The settings list stays open, so the collapse setting has nothing to change there.
 	if (settingsPanel.value) return;
 	skipSwapFade.value = isOverlayOpen.value;
-	peek.close();
+	hideOverlay();
 	uiStore.toggleSidebarMenuCollapse();
 }
 
@@ -358,9 +356,7 @@ function onLinkNavigate(link: AppNavLink) {
 	if (showsSettings.value) void selectSettingsLink(link.id);
 	// A starred workflow can live in any project, so it opens without a current project.
 	if (link.favorite?.resourceType === 'workflow') projectsStore.setCurrentProject(null);
-	if (link.id === 'new-chat') {
-		agentTelemetry.trackClickedSidebarItem({ item: 'new_chat' });
-	} else if (link.chat) {
+	if (link.chat) {
 		agentTelemetry.trackClickedSidebarItem({
 			item: 'chat',
 			chatType: link.chat.kind === 'agent' ? 'agent' : 'assistant',
@@ -440,37 +436,21 @@ onBeforeMount(() => {
 	promotionEventBus.on('projectRemoved', reloadMyProjects);
 });
 
-// A panel carried over from the previous layout stays only while the pointer is still on the
-// navigation. The new navigation mounts off screen first, so it cannot read the hover state,
-// and the pointer may have moved to the page meanwhile without a leave event. The next
-// pointer move tells where the pointer is.
 const navigationRef = useTemplateRef<HTMLElement>('navigation');
-function onFirstPointerMove(event: PointerEvent) {
-	const target = event.target;
-	if (!(target instanceof Node) || !navigationRef.value?.contains(target)) peek.onLeave();
-}
-onMounted(() => {
-	if (peek.peekItemId.value === null) return;
-	document.addEventListener('pointermove', onFirstPointerMove, { once: true });
-});
-onBeforeUnmount(() => document.removeEventListener('pointermove', onFirstPointerMove));
 
-// A click outside the navigation closes a floating panel. A panel that keyboard focus opened
+// A click outside the navigation closes the overlay. An overlay that keyboard focus opened
 // needs this: a click on a part of the page that takes no focus sends no focus-out to close it.
-// During a layout change two navigations share the panel, so a click in either one counts as
-// inside.
 useEventListener(
 	document,
 	'pointerdown',
 	(event: PointerEvent) => {
-		if (isDocked.value || peek.peekItemId.value === null) return;
+		if (!isOverlayOpen.value) return;
 		const target = event.target;
 		if (target instanceof Element && target.closest('[data-app-navigation]')) return;
 		// A menu that opened from the overlay renders outside the navigation. A click in it
 		// must reach the menu item, so the overlay stays until the menu closes.
-		if (isOverlayOpen.value && target instanceof Element && target.closest(OVERLAY_POPUP_SELECTOR))
-			return;
-		peek.close();
+		if (target instanceof Element && target.closest(OVERLAY_POPUP_SELECTOR)) return;
+		hideOverlay();
 	},
 	{ capture: true },
 );
@@ -547,7 +527,7 @@ onBeforeUnmount(() => {
 				</button>
 				<div :class="$style.railGroup">
 					<N8nTooltip
-						v-for="item in mainItems"
+						v-for="item in railItems"
 						:key="item.id"
 						:content="item.label"
 						placement="right"
@@ -581,7 +561,7 @@ onBeforeUnmount(() => {
 				</div>
 				<div :class="$style.account">
 					<!-- Experiment cleanup (123_surface_mcp_to_claude_trial_users) -->
-					<McpDiscoveryEntry placement="sidebar" collapsed @mouseenter="peek.onLeave" />
+					<McpDiscoveryEntry placement="sidebar" collapsed @mouseenter="leaveOverlay" />
 					<!-- EOF Experiment cleanup -->
 					<!-- Insights has no pages to list, so it is a plain link, as in the sidebar footer. -->
 					<N8nTooltip
@@ -623,7 +603,7 @@ onBeforeUnmount(() => {
 							:class="$style.readOnly"
 							:aria-label="i18n.baseText('appNavigation.readOnly.tooltip')"
 							data-test-id="read-only-env-icon"
-							@mouseenter="peek.onLeave"
+							@mouseenter="leaveOverlay"
 						>
 							<N8nIcon icon="lock" size="small" />
 						</a>
@@ -649,11 +629,10 @@ onBeforeUnmount(() => {
 				@resizeend="isResizing = false"
 			>
 				<AppNavigationSidebar
-					:items="mainItems"
+					:items="railItems"
 					:selected-item-id="sidebarSelectedId"
-					:selected-sections="[]"
-					:chats="chatsSection"
-					:favorites="favoritesSection"
+					:chats="chats"
+					:favorites="favorites"
 					:show-projects-heading="projectsStore.isTeamProjectFeatureEnabled"
 					:projects="isSolo ? [] : projects"
 					:show-create-project="showCreateProject"
@@ -674,11 +653,6 @@ onBeforeUnmount(() => {
 							:title="settingsPanel.title"
 							:sections="settingsPanel.sections"
 							:back="homeBack"
-							:owner="SETTINGS_PANEL_ID"
-							:is-expanded="true"
-							fixed
-							hide-header
-							@search="openCommandBar"
 							@navigate="onLinkNavigate"
 						/>
 					</template>
@@ -699,15 +673,14 @@ onBeforeUnmount(() => {
 				:class="$style.overlay"
 				:style="{ width: `${sidebarWidth}px` }"
 				data-test-id="app-nav-overlay"
-				@mouseenter="peek.onPanelEnter"
+				@mouseenter="cancelOverlayClose"
 				@mouseleave="onOverlayLeave"
 			>
 				<AppNavigationSidebar
-					:items="mainItems"
+					:items="railItems"
 					:selected-item-id="sidebarSelectedId"
-					:selected-sections="[]"
-					:chats="chatsSection"
-					:favorites="favoritesSection"
+					:chats="chats"
+					:favorites="favorites"
 					:show-projects-heading="projectsStore.isTeamProjectFeatureEnabled"
 					:projects="isSolo ? [] : projects"
 					:show-create-project="showCreateProject"

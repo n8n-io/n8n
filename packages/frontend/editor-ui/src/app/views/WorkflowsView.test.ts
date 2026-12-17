@@ -39,37 +39,6 @@ vi.mock('@/features/shared/selfHealing/selfHealing.api', () => ({
 	getExecutionSelfHealingStatuses: vi.fn(),
 }));
 
-// The project header asks the navigation for the page name in its title path.
-const navigation = vi.hoisted(() => ({
-	currentLocation: undefined as
-		| { rootTo: string; page: { id: string; label: string; to: string; active: boolean } }
-		| undefined,
-}));
-vi.mock('@/app/components/appNavigation/useAppNavigation', () => ({
-	useAppNavigation: () => ({
-		activeItemId: { value: undefined },
-		sectionsFor: () => [],
-		railItemById: () => undefined,
-		currentLocation: {
-			get value() {
-				return navigation.currentLocation;
-			},
-		},
-	}),
-}));
-
-/** The Workflows page of a project, which a folder continues in the header path */
-function openWorkflowsPage() {
-	navigation.currentLocation = {
-		rootTo: '/1',
-		page: { id: 'workflows', label: 'Workflows', to: '/1', active: true },
-	};
-}
-
-afterEach(() => {
-	navigation.currentLocation = undefined;
-});
-
 vi.mock('@/features/collaboration/projects/projects.api');
 vi.mock('@n8n/rest-api-client/api/users');
 vi.mock('@/features/integrations/sourceControl.ee/sourceControl.api');
@@ -988,7 +957,6 @@ describe('Folders', () => {
 			scopes: ['folder:update'],
 		} as Project;
 		foldersStore.breadcrumbsCache = { f1: { id: 'f1', name: 'Folder 1' } };
-		openWorkflowsPage();
 		await router.push('/1/folders/f1');
 
 		const { getByTestId, queryByTestId, unmount } = renderComponent({ pinia });
@@ -1527,7 +1495,6 @@ describe('project MCP access action', () => {
 			'1': { id: '1', name: 'Parent' },
 			'2': { id: '2', name: 'Folder 2', parentFolder: '1' },
 		};
-		openWorkflowsPage();
 		await router.push('/1/folders/2');
 		const { getByTestId, queryByTestId } = renderComponent({ pinia });
 		await waitAllPromises();

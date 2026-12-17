@@ -8,10 +8,8 @@ import { useSourceControlStore } from '@/features/integrations/sourceControl.ee/
 import { PROTECTED_INSTANCE_DOCS_URL } from '@/features/integrations/sourceControl.ee/sourceControl.constants';
 import KeyboardShortcutTooltip from '@/app/components/KeyboardShortcutTooltip.vue';
 import { useSettingsStore } from '@n8n/stores/settings.store';
-import GlobalCreateMenu from '@/app/components/GlobalCreateMenu.vue';
 defineProps<{
 	isCollapsed: boolean;
-	hideCreate?: boolean;
 }>();
 
 const emit = defineEmits<{
@@ -66,18 +64,6 @@ function openCommandBar(event: MouseEvent) {
 				</N8nTooltip>
 			</N8nLogo>
 		</RouterLink>
-		<GlobalCreateMenu v-if="!hideCreate">
-			<template #trigger>
-				<N8nIconButton
-					class="n8n-button--highlight"
-					variant="ghost"
-					size="small"
-					icon="plus"
-					icon-size="large"
-					:aria-label="i18n.baseText('mainSidebar.header.addNewItem')"
-				/>
-			</template>
-		</GlobalCreateMenu>
 		<KeyboardShortcutTooltip
 			v-if="!settingsStore.isCanvasOnly"
 			:placement="isCollapsed ? 'right' : 'bottom'"

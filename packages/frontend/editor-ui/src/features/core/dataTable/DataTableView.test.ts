@@ -16,16 +16,6 @@ import { type Project } from '@/features/collaboration/projects/projects.types';
 import { useUIStore } from '@/app/stores/ui.store';
 import { ADD_DATA_TABLE_MODAL_KEY } from '@/features/core/dataTable/constants';
 
-// The project header asks the navigation for the page name in its title path.
-vi.mock('@/app/components/appNavigation/useAppNavigation', () => ({
-	useAppNavigation: () => ({
-		activeItemId: { value: undefined },
-		sectionsFor: () => [],
-		railItemById: () => undefined,
-		currentLocation: { value: undefined },
-	}),
-}));
-
 vi.mock('@/features/collaboration/projects/composables/useProjectPages', () => ({
 	useProjectPages: vi.fn().mockReturnValue({
 		isOverviewSubPage: false,

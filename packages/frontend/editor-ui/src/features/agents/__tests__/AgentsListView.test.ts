@@ -50,16 +50,6 @@ const mocks = vi.hoisted(() => ({
 	openModalWithData: vi.fn(),
 }));
 
-// The project header asks the navigation for the page name in its title path.
-vi.mock('@/app/components/appNavigation/useAppNavigation', () => ({
-	useAppNavigation: () => ({
-		activeItemId: { value: undefined },
-		sectionsFor: () => [],
-		railItemById: () => undefined,
-		currentLocation: { value: undefined },
-	}),
-}));
-
 vi.mock('../composables/useAgentApi', () => ({
 	listAgentsPage: mocks.listAgentsPage,
 	listAgentsPageGlobal: mocks.listAgentsPageGlobal,
