@@ -25,13 +25,13 @@ variable "DEBIAN_RUNTIME_IMAGE" {
 # Published by build-node-pc-image.yml on master. The n8n image compiles native
 # addons in these images and copies their compiled Node onto RUNTIME_IMAGE.
 variable "N8N_BUILDER_IMAGE" {
-  default = "n8nio/node-patched:26.15.0-fdb0abc9a175476763d1e18ad53cbadc5dcf8240-dev@sha256:fcff9864f717a3b51fda3debefa1504eefd7d03a9a73d201c7dc6a8dded482a3"
+  default = "n8nio/node-patched:26.15.0-0f4aa78cb25e9935e6c28fb767e518b92e8848fb-dev@sha256:38bdf67f50137adc8f4973f273c96d31793e432592564418cafc6a177694d976"
 }
 variable "N8N_DEBIAN_BUILDER_IMAGE" {
   default = "n8nio/node-patched:26.15.0-debian-fdb0abc9a175476763d1e18ad53cbadc5dcf8240-dev@sha256:0a71b9d0a6a6c367d86f29a7131798893216548e50f9b6d8fc00fc4c6f863118"
 }
 variable "PC_BUILDER_IMAGE" {
-  default = "n8nio/node-pc:26.15.0-fdb0abc9a175476763d1e18ad53cbadc5dcf8240-dev@sha256:17fd9a9c7dab3dfa2354b40d5166e47bb6601ac6df19c9eae2f0c550543dbfce"
+  default = "n8nio/node-pc:26.15.0-0f4aa78cb25e9935e6c28fb767e518b92e8848fb-dev@sha256:57e81148586a653ed6b720d756925d4a0529b7b597da2d53aaaa12d708800138"
 }
 
 # Input of n8nio/node-patched for the 1.x image.
