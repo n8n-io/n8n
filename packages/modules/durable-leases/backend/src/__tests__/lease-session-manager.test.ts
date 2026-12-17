@@ -1130,4 +1130,32 @@ describe('LeaseSessionManager', () => {
 			expect(metrics.recordSessionLost).not.toHaveBeenCalled();
 		});
 	});
+
+	describe('renewal metrics', () => {
+		it('records the duration of each renewal call and marks the calls that throw as failed', async () => {
+			vi.spyOn(Math, 'random').mockReturnValue(0.5);
+			sessions.renewLive
+				.mockImplementationOnce(async () => {
+					now.mono += 250;
+					return true;
+				})
+				.mockImplementationOnce(async () => {
+					now.mono += 1500;
+					throw new Error('database unavailable');
+				})
+				.mockImplementationOnce(async () => {
+					now.mono += 100;
+					return false;
+				});
+			await session.start();
+
+			await vi.advanceTimersByTimeAsync(RENEW_SECONDS * 1000 * 3);
+
+			expect(metrics.recordRenewal.mock.calls).toEqual([
+				['test-kind', 0.25, false],
+				['test-kind', 1.5, true],
+				['test-kind', 0.1, false],
+			]);
+		});
+	});
 });

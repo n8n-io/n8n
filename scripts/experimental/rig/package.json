@@ -33,6 +33,7 @@
   },
   "devDependencies": {
     "@n8n/oxlint-config": "workspace:*",
+    "@n8n/typescript-config": "workspace:*",
     "@types/bcryptjs": "catalog:",
     "@typescript/native": "catalog:typescript-tooling",
     "oxlint": "catalog:",

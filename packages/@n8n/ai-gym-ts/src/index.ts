@@ -25,6 +25,9 @@ export type {
 	ServiceReply,
 } from './core/service';
 export type {
+	BasicAuth,
+	HeaderAuth,
+	QueryAuth,
 	ProviderAuth,
 	ProviderCredentialType,
 	ProviderDefinition,

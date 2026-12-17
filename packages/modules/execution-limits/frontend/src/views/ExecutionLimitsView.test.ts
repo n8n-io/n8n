@@ -5,10 +5,7 @@ import { makeRestApiRequest } from '@n8n/rest-api-client';
 import { useSettingsStore } from '@n8n/stores/settings.store';
 import { fireEvent, waitFor } from '@testing-library/vue';
 import { createPinia } from 'pinia';
-import {
-	EXECUTION_LIMITS_DOCS_URL,
-	EXECUTION_LIMITS_INSTANCE_VIEW,
-} from '../execution-limits.constants';
+import { EXECUTION_LIMITS_INSTANCE_VIEW } from '../execution-limits.constants';
 import { useInstanceLimitStore } from '../instance/instance-limit.store';
 import ExecutionLimitsView from './ExecutionLimitsView.vue';
 
@@ -47,6 +44,7 @@ describe('ExecutionLimitsView', () => {
 		await waitAllPromises();
 
 		expect(getByRole('heading', { name: 'Workflow limits' })).toBeInTheDocument();
+		expect(getByTestId('execution-limits-preview-badge')).toHaveTextContent('Preview');
 		expect(
 			getByText(
 				'Set workflow limits for the instance, and for the projects you assign a policy to.',
@@ -54,7 +52,7 @@ describe('ExecutionLimitsView', () => {
 		).toBeInTheDocument();
 		expect(getByTestId('settings-page-header-docs')).toHaveAttribute(
 			'href',
-			EXECUTION_LIMITS_DOCS_URL,
+			'https://docs.n8n.io/administer/policies-and-limits/limit-workflow-executions',
 		);
 		expect(document.title).toBe('Workflow limits - n8n');
 	});

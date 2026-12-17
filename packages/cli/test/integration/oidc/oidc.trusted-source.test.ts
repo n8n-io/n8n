@@ -1,35 +1,52 @@
 const discoveryMock = vi.fn();
+const authorizationCodeGrantMock = vi.fn();
 
 vi.mock('openid-client', async () => ({
 	...(await vi.importActual<typeof import('openid-client')>('openid-client')),
 	discovery: discoveryMock,
+	authorizationCodeGrant: authorizationCodeGrantMock,
 }));
 
 import type { OidcConfigDto } from '@n8n/api-types';
-import { testDb, testModules } from '@n8n/backend-test-utils';
+import { ModuleRegistry } from '@n8n/backend-common';
 import { CacheService } from '@n8n/backend-services';
-import { DbLockService, SettingsRepository } from '@n8n/db';
+import { testDb } from '@n8n/backend-test-utils';
+import { DbLockService, PersonRepository, SettingsRepository, type User } from '@n8n/db';
 import { Container } from '@n8n/di';
-import { OperationalError } from '@n8n/errors';
+import { OperationalError, UserError } from '@n8n/errors';
 import { DataSource, type Repository } from '@n8n/typeorm';
 import { Cipher } from 'n8n-core';
 import type * as openidClient from 'openid-client';
 
+import { AUTH_COOKIE_NAME } from '@/constants';
+import { SSO_LOGIN_FAILED_REDIRECT_PATH } from '@/modules/provisioning.ee/constants';
+
 import { TrustedSourceEntity } from '@/modules/inbound-auth-core/database/entities/trusted-source.entity';
-import { TrustedSourceDbStore } from '@/modules/inbound-auth-core/trusted-source.store';
+import {
+	SsoTrustedSourceConflictError,
+	TrustedSourceDbStore,
+} from '@/modules/inbound-auth-core/trusted-source.store';
 import {
 	OIDC_CLIENT_SECRET_REDACTED_VALUE,
 	OIDC_PREFERENCES_DB_KEY,
 } from '@/modules/sso-oidc/constants';
+import { fromOidcSettings, toOidcSettings } from '@/modules/sso-oidc/oidc-trusted-source';
 import { OidcService } from '@/modules/sso-oidc/oidc.service.ee';
 import { getCurrentAuthenticationMethod } from '@/sso.ee/sso-helpers';
+import { createOwner } from '@test-integration/db/users';
+import { setupTestServer } from '@test-integration/utils';
 
 const ISSUER = 'https://idp.example.com/realms/n8n';
+const OTHER_ISSUER = 'https://other-idp.example.com';
+const AUTHENTICATION_METHOD_KEY = 'userManagement.authenticationMethod';
+
+const testServer = setupTestServer({ endpointGroups: ['oidc'], modules: ['inbound-auth-core'] });
 
 let realClient: typeof openidClient;
 let oidcService: OidcService;
 let store: TrustedSourceDbStore;
 let rows: Repository<TrustedSourceEntity>;
+let owner: User;
 
 const settings = (overrides: Partial<OidcConfigDto> = {}): OidcConfigDto => ({
 	clientId: 'sso-client',
@@ -48,26 +65,52 @@ const settings = (overrides: Partial<OidcConfigDto> = {}): OidcConfigDto => ({
 const storedSettings = async () =>
 	await Container.get(SettingsRepository).findByKey(OIDC_PREFERENCES_DB_KEY);
 
+/** Everything a save can change: the two settings rows, the sources and the running state. */
+const savedState = async () => ({
+	settings: (await storedSettings())?.value,
+	method: (await Container.get(SettingsRepository).findByKey(AUTHENTICATION_METHOD_KEY))?.value,
+	sources: await rows.find({ order: { issuer: 'ASC' } }),
+	inMemory: oidcService.getRedactedConfig(),
+	runningMethod: getCurrentAuthenticationMethod(),
+});
+
+const insertSource = async (
+	overrides: Pick<TrustedSourceEntity, 'name' | 'issuer' | 'managedBy' | 'config'>,
+) =>
+	await rows.save(
+		rows.create({
+			type: 'oauth2',
+			status: 'unchecked',
+			lastError: null,
+			lastCheckedAt: null,
+			configVersion: 3,
+			metadata: null,
+			discoveryClaimToken: null,
+			discoveryClaimedAt: null,
+			...overrides,
+		}),
+	);
+
+const discoverIssuer = (issuer: string) =>
+	discoveryMock.mockResolvedValue(new realClient.Configuration({ issuer }, 'sso-client'));
+
 beforeAll(async () => {
 	realClient = await vi.importActual<typeof openidClient>('openid-client');
-	await testModules.loadModules(['inbound-auth-core']);
-	await testDb.init();
 	await Container.get(CacheService).init();
 
 	oidcService = Container.get(OidcService);
 	store = Container.get(TrustedSourceDbStore);
 	rows = Container.get(DataSource).getRepository(TrustedSourceEntity);
 	await oidcService.init();
+	owner = await createOwner();
 });
 
 beforeEach(async () => {
 	await testDb.truncate(['TrustedSourceEntity', 'Settings']);
 	await Container.get(CacheService).reset();
-	discoveryMock.mockResolvedValue(new realClient.Configuration({ issuer: ISSUER }, 'sso-client'));
-});
-
-afterAll(async () => {
-	await testDb.terminate();
+	discoveryMock.mockReset();
+	authorizationCodeGrantMock.mockReset();
+	discoverIssuer(ISSUER);
 });
 
 const ssoSource = async () => {
@@ -83,7 +126,8 @@ describe('OIDC settings as a trusted source', () => {
 		const source = await ssoSource();
 		expect(source).toMatchObject({ name: 'SSO (OIDC)', managedBy: 'admin', issuer: ISSUER });
 		expect(source.config.surfaces).toEqual({ 'sso-login': { audiences: ['sso-client'] } });
-		expect(source.config.authentication.client).toBeUndefined();
+		const { authentication } = source.config;
+		expect(authentication.type === 'oauth2' && authentication.client).toBeUndefined();
 		expect(source.config['sso-login']).toEqual({
 			oidc: {
 				enabled: true,
@@ -97,6 +141,17 @@ describe('OIDC settings as a trusted source', () => {
 				rpInitiatedLogoutEnabled: false,
 			},
 		});
+	});
+
+	it('writes the settings row and the source with equal settings', async () => {
+		await oidcService.updateConfig(
+			settings({ prompt: 'consent', additionalScopes: 'groups', rpInitiatedLogoutEnabled: true }),
+		);
+
+		const row = JSON.parse((await storedSettings())?.value ?? '{}') as OidcConfigDto;
+		row.clientSecret = await Container.get(Cipher).decryptV2(row.clientSecret);
+		expect(toOidcSettings((await ssoSource()).config)).toEqual(row);
+		expect(row).toMatchObject({ clientSecret: 'sso-secret', prompt: 'consent' });
 	});
 
 	it('updates the same source on the next save and keeps the stored secret', async () => {
@@ -131,109 +186,14 @@ describe('OIDC settings as a trusted source', () => {
 	it('moves the login when the provider changes', async () => {
 		await oidcService.updateConfig(settings());
 		const before = await ssoSource();
-		discoveryMock.mockResolvedValue(
-			new realClient.Configuration({ issuer: 'https://other-idp.example.com' }, 'sso-client'),
-		);
+		discoverIssuer(OTHER_ISSUER);
 
 		await oidcService.updateConfig(
-			settings({
-				discoveryEndpoint: 'https://other-idp.example.com/.well-known/openid-configuration',
-			}),
+			settings({ discoveryEndpoint: `${OTHER_ISSUER}/.well-known/openid-configuration` }),
 		);
 
 		expect(await rows.findOneBy({ id: before.id })).toBeNull();
-		expect(await ssoSource()).toMatchObject({ issuer: 'https://other-idp.example.com' });
-	});
-
-	it('saves the settings without a source when the issuer belongs to a system source', async () => {
-		await rows.save(
-			rows.create({
-				name: 'Built-in',
-				type: 'oauth2',
-				issuer: ISSUER,
-				managedBy: 'system',
-				status: 'unchecked',
-				lastError: null,
-				lastCheckedAt: null,
-				configVersion: 3,
-				config: await Container.get(Cipher).encryptV2({
-					version: 3,
-					authentication: { type: 'oauth2' },
-					surfaces: {},
-				}),
-				metadata: null,
-				discoveryClaimToken: null,
-				discoveryClaimedAt: null,
-			}),
-		);
-
-		await oidcService.updateConfig(settings({ clientId: 'other-client' }));
-
-		expect(await storedSettings()).toMatchObject({
-			value: expect.stringContaining('"clientId":"other-client"'),
-		});
-		expect(oidcService.getRedactedConfig().clientId).toBe('other-client');
-		expect(await store.listBySurface('sso-login')).toEqual([]);
-	});
-
-	it('saves the settings and the method, and rolls back the move, when the new source cannot be read', async () => {
-		await oidcService.updateConfig(settings());
-		const holder = await ssoSource();
-		const otherIssuer = 'https://other-idp.example.com';
-		await rows.save(
-			rows.create({
-				name: 'Unreadable',
-				type: 'oauth2',
-				issuer: otherIssuer,
-				managedBy: 'admin',
-				status: 'unchecked',
-				lastError: null,
-				lastCheckedAt: null,
-				configVersion: 3,
-				// No schema accepts this version, so the save cannot read the source.
-				config: await Container.get(Cipher).encryptV2({ version: 99 }),
-				metadata: null,
-				discoveryClaimToken: null,
-				discoveryClaimedAt: null,
-			}),
-		);
-		discoveryMock.mockResolvedValue(
-			new realClient.Configuration({ issuer: otherIssuer }, 'sso-client'),
-		);
-
-		await oidcService.updateConfig(
-			settings({
-				loginEnabled: false,
-				discoveryEndpoint: `${otherIssuer}/.well-known/openid-configuration`,
-			}),
-		);
-
-		// The source write runs in its own transaction, so the old holder keeps the login.
-		const kept = await rows.findOneByOrFail({ id: holder.id });
-		expect(await Container.get(Cipher).decryptV2(kept.config)).toContain('"sso-login"');
-		expect(await storedSettings()).toMatchObject({
-			value: expect.stringContaining('"loginEnabled":false'),
-		});
-		const method = await Container.get(SettingsRepository).findByKey(
-			'userManagement.authenticationMethod',
-		);
-		expect(method?.value).toBe('email');
-		expect(getCurrentAuthenticationMethod()).toBe('email');
-	});
-
-	it('saves the settings without a source when the write lock times out', async () => {
-		vi.spyOn(Container.get(DbLockService), 'withLockContext').mockRejectedValueOnce(
-			new OperationalError('Timed out waiting for DbLock 1014 after 10000ms'),
-		);
-
-		await oidcService.updateConfig(settings({ clientId: 'other-client' }));
-
-		expect(await storedSettings()).toMatchObject({
-			value: expect.stringContaining('"clientId":"other-client"'),
-		});
-		expect(oidcService.getRedactedConfig().clientId).toBe('other-client');
-		expect(getCurrentAuthenticationMethod()).toBe('oidc');
-		expect(await store.listBySurface('sso-login')).toEqual([]);
+		expect(await ssoSource()).toMatchObject({ issuer: OTHER_ISSUER });
 	});
 
 	it('encrypts the client secret in the source row', async () => {
@@ -242,5 +202,275 @@ describe('OIDC settings as a trusted source', () => {
 		const row = await rows.findOneByOrFail({ issuer: ISSUER });
 		expect(row.config).not.toContain('sso-secret');
 		expect(await Container.get(Cipher).decryptV2(row.config)).toContain('sso-secret');
+	});
+
+	describe('a failed save changes nothing', () => {
+		/** A first save, so the failed save has a row, a method and a source to keep. */
+		beforeEach(async () => {
+			await oidcService.updateConfig(settings());
+		});
+
+		const saveForOtherIssuer = async () => {
+			discoverIssuer(OTHER_ISSUER);
+			return await oidcService.updateConfig(
+				settings({
+					clientId: 'other-client',
+					loginEnabled: false,
+					discoveryEndpoint: `${OTHER_ISSUER}/.well-known/openid-configuration`,
+				}),
+			);
+		};
+
+		it('when the issuer belongs to a system source', async () => {
+			await insertSource({
+				name: 'Built-in',
+				issuer: OTHER_ISSUER,
+				managedBy: 'system',
+				config: await Container.get(Cipher).encryptV2({
+					version: 3,
+					authentication: { type: 'oauth2' },
+					surfaces: {},
+				}),
+			});
+			const before = await savedState();
+
+			await expect(saveForOtherIssuer()).rejects.toThrow(SsoTrustedSourceConflictError);
+
+			expect(await savedState()).toEqual(before);
+			expect(before).toMatchObject({ method: 'oidc', inMemory: { clientId: 'sso-client' } });
+		});
+
+		it('when the source for the new issuer cannot be read, and the old source keeps the login', async () => {
+			await insertSource({
+				name: 'Unreadable',
+				issuer: OTHER_ISSUER,
+				managedBy: 'admin',
+				// No schema accepts this version, so the save cannot read the source.
+				config: await Container.get(Cipher).encryptV2({ version: 99 }),
+			});
+			const before = await savedState();
+
+			// The save deletes the old holder before it reads the new source: the rollback restores it.
+			await expect(saveForOtherIssuer()).rejects.toThrow(SsoTrustedSourceConflictError);
+
+			expect(await savedState()).toEqual(before);
+			expect((await ssoSource()).issuer).toBe(ISSUER);
+		});
+
+		it('when the write lock times out', async () => {
+			const before = await savedState();
+			vi.spyOn(Container.get(DbLockService), 'lockInTransaction').mockRejectedValueOnce(
+				new OperationalError('Timed out waiting for DbLock 1014 after 10000ms'),
+			);
+
+			await expect(saveForOtherIssuer()).rejects.toThrow(OperationalError);
+
+			expect(await savedState()).toEqual(before);
+		});
+
+		it('when the method write fails after the source and the settings row were written', async () => {
+			const before = await savedState();
+			const settingsRepository = Container.get(SettingsRepository);
+			const upsert = settingsRepository.upsertByKey.bind(settingsRepository);
+			vi.spyOn(settingsRepository, 'upsertByKey').mockImplementation(async (key, ...rest) => {
+				if (key === AUTHENTICATION_METHOD_KEY) throw new Error('connection lost');
+				return await upsert(key, ...rest);
+			});
+
+			await expect(saveForOtherIssuer()).rejects.toThrow('connection lost');
+
+			expect(await savedState()).toEqual(before);
+		});
+
+		it('when the inbound-auth-core module is not active, and it calls no provider', async () => {
+			const before = await savedState();
+			discoveryMock.mockClear();
+			vi.spyOn(Container.get(ModuleRegistry), 'isActive').mockReturnValue(false);
+
+			const save = saveForOtherIssuer();
+			await expect(save).rejects.toThrow(UserError);
+			await expect(save).rejects.toThrow(
+				'Cannot save the OIDC settings: the inbound-auth-core module must be active.',
+			);
+
+			expect(discoveryMock).not.toHaveBeenCalled();
+			expect(await savedState()).toEqual(before);
+		});
+	});
+
+	describe('GET /sso/oidc/config', () => {
+		const sourceSettings = settings({
+			clientId: 'source-client',
+			clientSecret: 'source-secret',
+			prompt: 'consent',
+			additionalScopes: 'groups',
+		});
+
+		beforeEach(async () => {
+			testServer.license.enable('feat:oidc');
+			await oidcService.updateConfig(settings());
+			// Only a direct source write, as the startup check does, makes the row and the source differ.
+			await store.saveSsoLogin({
+				name: 'SSO (OIDC)',
+				issuer: ISSUER,
+				protocol: 'oidc',
+				config: fromOidcSettings(sourceSettings),
+			});
+		});
+
+		afterEach(() => {
+			vi.unstubAllEnvs();
+		});
+
+		const getConfig = async () =>
+			await testServer.authAgentFor(owner).get('/sso/oidc/config').expect(200);
+
+		it('returns the settings of the source with the flag on, with the secret redacted', async () => {
+			vi.stubEnv('N8N_ENV_FEAT_SSO_TRUSTED_SOURCE', 'true');
+
+			const response = await getConfig();
+
+			expect(response.body.data).toEqual({
+				...sourceSettings,
+				clientSecret: OIDC_CLIENT_SECRET_REDACTED_VALUE,
+			});
+		});
+
+		it('returns the settings row with the flag off', async () => {
+			vi.stubEnv('N8N_ENV_FEAT_SSO_TRUSTED_SOURCE', 'false');
+
+			const response = await getConfig();
+
+			expect(response.body.data).toEqual({
+				...settings(),
+				clientSecret: OIDC_CLIENT_SECRET_REDACTED_VALUE,
+			});
+		});
+
+		it('returns the settings row with the flag on when no source holds the login', async () => {
+			vi.stubEnv('N8N_ENV_FEAT_SSO_TRUSTED_SOURCE', 'true');
+			await store.removeSsoLogin('oidc');
+
+			const response = await getConfig();
+
+			expect(response.body.data).toEqual({
+				...settings(),
+				clientSecret: OIDC_CLIENT_SECRET_REDACTED_VALUE,
+			});
+		});
+	});
+
+	describe('login with the SSO trusted source flag on', () => {
+		const email = 'trusted-source-login@example.com';
+		const providerDocument = {
+			issuer: ISSUER,
+			authorization_endpoint: 'https://idp.example.com/authorize',
+			token_endpoint: 'https://idp.example.com/token',
+		};
+
+		/** The provider gives an ID token for the nonce of the login. */
+		const providerIssuesIdToken = () =>
+			authorizationCodeGrantMock.mockImplementation(
+				async (_configuration, _url, checks: { expectedNonce: string }) => {
+					const claims = {
+						iss: ISSUER,
+						aud: 'sso-client',
+						sub: 'idp-user-1',
+						nonce: checks.expectedNonce,
+						email,
+						email_verified: true,
+					};
+					return {
+						access_token: 'access-token',
+						token_type: 'bearer',
+						id_token: 'id-token',
+						claims: () => claims,
+					};
+				},
+			);
+
+		const setCookies = (response: { headers: Record<string, unknown> }): string[] => {
+			const cookies = response.headers['set-cookie'];
+			return Array.isArray(cookies)
+				? cookies.filter((cookie): cookie is string => typeof cookie === 'string')
+				: [];
+		};
+
+		const hasAuthCookie = (response: { headers: Record<string, unknown> }) =>
+			setCookies(response).some((cookie) => cookie.startsWith(`${AUTH_COOKIE_NAME}=`));
+
+		/** Starts a login and returns the state and nonce cookies for the callback. */
+		const startLogin = async () => {
+			const response = await testServer.authlessAgent.get('/sso/oidc/login').expect(302);
+			expect(response.headers.location).toMatch(/^https:\/\/idp\.example\.com\/authorize\?/);
+			return setCookies(response)
+				.map((cookie) => cookie.split(';')[0])
+				.join('; ');
+		};
+
+		const callback = async (cookies: string) =>
+			await testServer.authlessAgent
+				.get('/sso/oidc/callback?code=auth-code&state=any')
+				.set('Cookie', cookies)
+				.expect(302);
+
+		beforeEach(async () => {
+			vi.stubEnv('N8N_ENV_FEAT_SSO_TRUSTED_SOURCE', 'true');
+			testServer.license.enable('feat:oidc');
+			await oidcService.updateConfig(settings());
+			providerIssuesIdToken();
+			// Live discovery, as with the flag off: the provider gives its discovery document.
+			discoveryMock
+				.mockClear()
+				.mockImplementation(
+					async (_server: URL, clientId: string, clientSecret: string) =>
+						new realClient.Configuration(providerDocument, clientId, clientSecret),
+				);
+		});
+
+		afterEach(() => {
+			vi.unstubAllEnvs();
+		});
+
+		it('logs the user in with the settings of the source and live discovery', async () => {
+			const response = await callback(await startLogin());
+
+			expect(response.headers.location).toBe('/');
+			expect(hasAuthCookie(response)).toBe(true);
+			expect(await Container.get(PersonRepository).findByEmail(email)).toMatchObject({ email });
+			expect(discoveryMock).toHaveBeenCalledTimes(1);
+			expect(discoveryMock).toHaveBeenCalledWith(
+				new URL(settings().discoveryEndpoint),
+				'sso-client',
+				'sso-secret',
+				undefined,
+				expect.anything(),
+			);
+			const [configuration] = authorizationCodeGrantMock.mock.calls[0];
+			expect(configuration.serverMetadata().token_endpoint).toBe('https://idp.example.com/token');
+		});
+
+		it('logs the user in when discovery of the source failed and stored no documents', async () => {
+			const source = await ssoSource();
+			expect(source.metadata).toBeNull();
+			await store.markError(source, 'The provider cannot be reached');
+
+			const response = await callback(await startLogin());
+
+			expect(response.headers.location).toBe('/');
+			expect(hasAuthCookie(response)).toBe(true);
+		});
+
+		it('refuses the callback and a new login, with no session, when no source holds the login', async () => {
+			const cookies = await startLogin();
+			await rows.delete({ id: (await ssoSource()).id });
+
+			const response = await callback(cookies);
+
+			expect(response.headers.location.endsWith(SSO_LOGIN_FAILED_REDIRECT_PATH)).toBe(true);
+			expect(hasAuthCookie(response)).toBe(false);
+			expect(authorizationCodeGrantMock).not.toHaveBeenCalled();
+			await testServer.authlessAgent.get('/sso/oidc/login').expect(403);
+		});
 	});
 });

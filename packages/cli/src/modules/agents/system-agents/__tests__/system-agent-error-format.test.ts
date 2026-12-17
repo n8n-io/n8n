@@ -124,6 +124,7 @@ function setup(
 	const provider = {
 		agentId: AGENT_ID,
 		name: 'Test Assistant',
+		visibility: 'user',
 		authorizeUser: vi.fn(async () => true),
 		authorize: vi.fn(async () => true),
 		prepareTurn: vi.fn(async () => handle),
@@ -144,6 +145,7 @@ function setup(
 		chatExecutionService,
 		mock<N8NCheckpointStorage>(),
 		mock<TransactionRunner>(),
+		mock(),
 		mock(),
 		mock(),
 		mock(),

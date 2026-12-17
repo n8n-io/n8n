@@ -4,6 +4,7 @@ import { computed } from 'vue';
 import {
 	EXECUTION_LIMITS_MODULE_ID,
 	EXECUTION_LIMITS_READ_SCOPE,
+	EXECUTION_LIMITS_UPDATE_SCOPE,
 	EXECUTION_LIMITS_VIEW,
 } from '../execution-limits.constants';
 import { isExecutionLimitsSettingsFlagEnabled } from '../execution-limits.flag';
@@ -20,5 +21,13 @@ export function useExecutionLimitsAccess() {
 			rbacStore.hasScope(EXECUTION_LIMITS_READ_SCOPE),
 	);
 
-	return { canReadExecutionLimits, entryRouteName: EXECUTION_LIMITS_VIEW };
+	const canUpdateExecutionLimits = computed(
+		() => canReadExecutionLimits.value && rbacStore.hasScope(EXECUTION_LIMITS_UPDATE_SCOPE),
+	);
+
+	return {
+		canReadExecutionLimits,
+		canUpdateExecutionLimits,
+		entryRouteName: EXECUTION_LIMITS_VIEW,
+	};
 }

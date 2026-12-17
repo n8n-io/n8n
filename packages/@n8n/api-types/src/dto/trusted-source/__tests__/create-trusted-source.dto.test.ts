@@ -32,7 +32,21 @@ describe('CreateTrustedSourceDto', () => {
 		);
 
 		expect(result.error?.issues).toBeUndefined();
-		expect(result.data?.config.authentication.missingTokenType).toBe('accept-unless-id-token');
+		expect(result.data?.config.authentication).toMatchObject({
+			type: 'oauth2',
+			missingTokenType: 'accept-unless-id-token',
+		});
+	});
+
+	test('keeps the kind that the claim mapping sets', () => {
+		const kind = "={{ $claims.machine === true ? 'service' : 'person' }}";
+
+		const result = CreateTrustedSourceDto.safeParse(
+			request({ config: { ...config, identity: { claimMapping: { kind } } } }),
+		);
+
+		expect(result.error?.issues).toBeUndefined();
+		expect(result.data?.config.identity.claimMapping).toHaveProperty('kind', kind);
 	});
 
 	test('keeps the path of an issue raised by the config schema', () => {

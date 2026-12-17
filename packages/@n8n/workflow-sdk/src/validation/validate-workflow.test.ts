@@ -73,6 +73,51 @@ describe('Validation', () => {
 			expect(result).toBeDefined();
 		});
 
+		it('should require baseUrl (not url) on v4.6 httpRequestTool in strict mode', () => {
+			const withUrlOnly = validateWorkflow(
+				{
+					name: 'Test Workflow',
+					nodes: [
+						{
+							id: '1',
+							name: 'HTTP Tool',
+							type: 'n8n-nodes-base.httpRequestTool',
+							typeVersion: 4.6,
+							position: [0, 0],
+							parameters: { url: 'https://api.example.com' },
+						},
+					],
+					connections: {},
+				},
+				{ strictMode: true, validateSchema: false },
+			);
+			expect(withUrlOnly.warnings).toContainEqual(
+				expect.objectContaining({
+					code: 'MISSING_PARAMETER',
+					message: expect.stringContaining('Base URL'),
+				}),
+			);
+
+			const withBaseUrl = validateWorkflow(
+				{
+					name: 'Test Workflow',
+					nodes: [
+						{
+							id: '1',
+							name: 'HTTP Tool',
+							type: 'n8n-nodes-base.httpRequestTool',
+							typeVersion: 4.6,
+							position: [0, 0],
+							parameters: { baseUrl: 'https://api.example.com' },
+						},
+					],
+					connections: {},
+				},
+				{ strictMode: true, validateSchema: false },
+			);
+			expect(withBaseUrl.warnings.filter((w) => w.code === 'MISSING_PARAMETER')).toHaveLength(0);
+		});
+
 		it('should report circular connections', () => {
 			// Note: Our builder doesn't easily allow circular connections,
 			// but if imported from JSON, they could exist

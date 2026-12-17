@@ -13,6 +13,8 @@ import { mock } from 'vitest-mock-extended';
 
 import {
 	SsoTrustedSourceConflictError,
+	type SsoLoginSourceChange,
+	type SsoLoginWrite,
 	TrustedSourceDbStore,
 } from '@/modules/inbound-auth-core/trusted-source.store';
 
@@ -68,13 +70,27 @@ describe('OidcTrustedSourceSyncService.syncOnStartup', () => {
 	const failureEvents = () =>
 		eventService.emit.mock.calls.filter(([name]) => name === 'oidc-trusted-source-sync-failed');
 
+	const startupEvents = () =>
+		eventService.emit.mock.calls
+			.filter(([name]) => name === 'sso-trusted-source-startup-checked')
+			.map(([, payload]) => payload);
+
+	const changeEvents = () =>
+		eventService.emit.mock.calls
+			.filter(([name]) => name === 'sso-trusted-source-changed')
+			.map(([, payload]) => payload);
+
 	beforeEach(() => {
 		vi.resetAllMocks();
 		Container.reset();
 		moduleRegistry.isActive.mockReturnValue(true);
 		store = mockInstance(TrustedSourceDbStore);
 		store.findSsoLoginHolder.mockResolvedValue(undefined);
-		store.saveSsoLogin.mockResolvedValue({ id: 'source-1', issuer: ISSUER });
+		store.saveSsoLogin.mockResolvedValue({
+			id: 'source-1',
+			issuer: ISSUER,
+			changes: [{ id: 'source-1', issuer: ISSUER, change: 'created' }],
+		});
 		discoverIssuer.mockResolvedValue(ISSUER);
 		stored = { kind: 'settings', settings: settings() };
 		sync = new OidcTrustedSourceSyncService(logger, moduleRegistry, eventService);
@@ -91,17 +107,30 @@ describe('OidcTrustedSourceSyncService.syncOnStartup', () => {
 			config: fromOidcSettings(settings()),
 		});
 		expect(failureEvents()).toEqual([]);
+		expect(changeEvents()).toEqual([
+			{
+				protocol: 'oidc',
+				origin: 'startup',
+				sourceId: 'source-1',
+				issuer: ISSUER,
+				change: 'created',
+			},
+		]);
+		expect(startupEvents()).toEqual([{ protocol: 'oidc', outcome: 'created', loginEnabled: true }]);
 	});
 
-	it('does nothing when the inbound-auth-core module is not active', async () => {
+	it('warns and reports a skipped check when the inbound-auth-core module is not active', async () => {
 		moduleRegistry.isActive.mockReturnValue(false);
-		const readSettings = vi.fn();
 
-		await sync.syncOnStartup({ readSettings, discoverIssuer });
+		await run();
 
-		expect(readSettings).not.toHaveBeenCalled();
 		expect(store.findSsoLoginHolder).not.toHaveBeenCalled();
+		expect(store.saveSsoLogin).not.toHaveBeenCalled();
+		expect(logger.warn).toHaveBeenCalledWith(
+			'The OIDC settings are not checked against the trusted sources: the inbound-auth-core module is not active',
+		);
 		expect(failureEvents()).toEqual([]);
+		expect(startupEvents()).toEqual([{ protocol: 'oidc', outcome: 'skipped', loginEnabled: true }]);
 	});
 
 	it('does nothing when OIDC is not configured', async () => {
@@ -112,6 +141,18 @@ describe('OidcTrustedSourceSyncService.syncOnStartup', () => {
 		expect(store.findSsoLoginHolder).not.toHaveBeenCalled();
 		expect(store.saveSsoLogin).not.toHaveBeenCalled();
 		expect(failureEvents()).toEqual([]);
+		// An instance without OIDC reports nothing at each start.
+		expect(eventService.emit).not.toHaveBeenCalled();
+	});
+
+	it('reports nothing when OIDC is not configured and the module is not active', async () => {
+		moduleRegistry.isActive.mockReturnValue(false);
+		stored = { kind: 'none' };
+
+		await run();
+
+		expect(logger.warn).not.toHaveBeenCalled();
+		expect(eventService.emit).not.toHaveBeenCalled();
 	});
 
 	it('writes nothing and calls no provider when the holder is in sync', async () => {
@@ -123,6 +164,10 @@ describe('OidcTrustedSourceSyncService.syncOnStartup', () => {
 		expect(store.saveSsoLogin).not.toHaveBeenCalled();
 		expect(store.markError).not.toHaveBeenCalled();
 		expect(failureEvents()).toEqual([]);
+		expect(changeEvents()).toEqual([]);
+		expect(startupEvents()).toEqual([
+			{ protocol: 'oidc', outcome: 'unchanged', loginEnabled: true },
+		]);
 	});
 
 	it('updates a stale holder under its issuer without a discovery call', async () => {
@@ -136,6 +181,7 @@ describe('OidcTrustedSourceSyncService.syncOnStartup', () => {
 		expect(store.saveSsoLogin).toHaveBeenCalledWith(
 			expect.objectContaining({ issuer: 'https://issuer-of-holder.example.com' }),
 		);
+		expect(startupEvents()).toEqual([{ protocol: 'oidc', outcome: 'updated', loginEnabled: true }]);
 	});
 
 	it('discovers the issuer when the holder has another discovery endpoint', async () => {
@@ -174,6 +220,14 @@ describe('OidcTrustedSourceSyncService.syncOnStartup', () => {
 				'oidc-trusted-source-sync-failed',
 				{ reason: 'secret_not_decryptable', hadSource: false, loginEnabled: null },
 			],
+		]);
+		expect(startupEvents()).toEqual([
+			{
+				protocol: 'oidc',
+				outcome: 'failed',
+				reason: 'secret_not_decryptable',
+				loginEnabled: null,
+			},
 		]);
 	});
 
@@ -240,6 +294,9 @@ describe('OidcTrustedSourceSyncService.syncOnStartup', () => {
 				{ reason: 'discovery_failed', hadSource: false, loginEnabled: false },
 			],
 		]);
+		expect(startupEvents()).toEqual([
+			{ protocol: 'oidc', outcome: 'failed', reason: 'discovery_failed', loginEnabled: false },
+		]);
 	});
 
 	it('logs and reports when the write fails', async () => {
@@ -268,6 +325,10 @@ describe('OidcTrustedSourceSyncService.syncOnStartup', () => {
 		await run();
 
 		expect(failureEvents()).toEqual([]);
+		expect(changeEvents()).toEqual([]);
+		expect(startupEvents()).toEqual([
+			{ protocol: 'oidc', outcome: 'unchanged', loginEnabled: true },
+		]);
 	});
 
 	it('reports a failed write when the clash left other settings on the holder', async () => {
@@ -301,6 +362,9 @@ describe('OidcTrustedSourceSyncService.syncOnStartup', () => {
 				{ reason: 'unexpected_error', hadSource: null, loginEnabled: true },
 			],
 		]);
+		expect(startupEvents()).toEqual([
+			{ protocol: 'oidc', outcome: 'failed', reason: 'unexpected_error', loginEnabled: true },
+		]);
 	});
 
 	it('reports whether a holder existed when the check fails after the lookup', async () => {
@@ -333,5 +397,64 @@ describe('OidcTrustedSourceSyncService.syncOnStartup', () => {
 		expect(discoverIssuer).toHaveBeenCalledTimes(1);
 		expect(store.saveSsoLogin).not.toHaveBeenCalled();
 		expect(failureEvents()).toEqual([]);
+		expect(startupEvents()).toEqual([
+			{ protocol: 'oidc', outcome: 'superseded', loginEnabled: true },
+		]);
+	});
+});
+
+describe('OidcTrustedSourceSyncService.reportSaved', () => {
+	const eventService = mock<EventService>();
+	let sync: OidcTrustedSourceSyncService;
+
+	/** A save in the caller's transaction, as the store returns it. */
+	const saved = (changes: SsoLoginSourceChange[]): SsoLoginWrite => ({
+		id: 'source-2',
+		issuer: ISSUER,
+		changes,
+		invalidateCache: vi.fn(),
+	});
+
+	beforeEach(() => {
+		vi.resetAllMocks();
+		sync = new OidcTrustedSourceSyncService(mockLogger(), mock<ModuleRegistry>(), eventService);
+	});
+
+	it('reports each source that the save changed', () => {
+		sync.reportSaved(
+			saved([
+				{ id: 'source-1', issuer: 'https://old-idp.example.com', change: 'login-removed' },
+				{ id: 'source-2', issuer: ISSUER, change: 'created' },
+			]),
+		);
+
+		expect(eventService.emit.mock.calls).toEqual([
+			[
+				'sso-trusted-source-changed',
+				{
+					protocol: 'oidc',
+					origin: 'sso-settings',
+					sourceId: 'source-1',
+					issuer: 'https://old-idp.example.com',
+					change: 'login-removed',
+				},
+			],
+			[
+				'sso-trusted-source-changed',
+				{
+					protocol: 'oidc',
+					origin: 'sso-settings',
+					sourceId: 'source-2',
+					issuer: ISSUER,
+					change: 'created',
+				},
+			],
+		]);
+	});
+
+	it('reports nothing when the save leaves the source as it was', () => {
+		sync.reportSaved(saved([]));
+
+		expect(eventService.emit).not.toHaveBeenCalled();
 	});
 });

@@ -9,6 +9,7 @@ import { DataSource, LessThan } from '@n8n/typeorm';
 
 import { McpServerBlock } from '../entities/mcp-server-block.entity';
 import { McpServerConnection } from '../entities/mcp-server-connection.entity';
+import { McpServerVersion } from '../entities/mcp-server-version.entity';
 import { McpServer } from '../entities/mcp-server.entity';
 
 class McpServerConnectionTable extends BaseRepository<McpServerConnection> {
@@ -17,13 +18,14 @@ class McpServerConnectionTable extends BaseRepository<McpServerConnection> {
 	}
 }
 
-/** One AI client of one person on one server. */
+/** One AI client of one person on one URL of a server. */
 export type McpServerConnectionKey = Pick<
 	McpServerConnection,
-	'serverId' | 'userId' | 'oauthClientId'
+	'serverId' | 'userId' | 'oauthClientId' | 'target'
 >;
 
-export type McpServerConnectionFixtureRow = McpServerConnectionKey &
+export type McpServerConnectionFixtureRow = Omit<McpServerConnectionKey, 'target'> &
+	Partial<Pick<McpServerConnection, 'target'>> &
 	Pick<McpServerConnection, 'clientName'> &
 	Partial<Pick<McpServerConnection, 'firstUsedAt' | 'lastUsedAt'>>;
 
@@ -43,8 +45,9 @@ export class McpServerConnectionRepository {
 	}
 
 	/**
-	 * Writes the row of a first use, only while the server still has `expectedSlug` and is not
-	 * deleted. Returns `false` when the row already exists or the server moved to another URL.
+	 * Writes the row of a first use, only while the published version of the server still has
+	 * `expectedSlug` and the server is not deleted. Returns `false` when the row already exists or
+	 * the server moved to another URL.
 	 */
 	async insertFirstUse(
 		key: McpServerConnectionKey,
@@ -60,8 +63,9 @@ export class McpServerConnectionRepository {
 				// (and counts and deletes it). SQLite serialises writes.
 				const query = manager
 					.createQueryBuilder(McpServer, 'server')
+					.innerJoin(McpServerVersion, 'version', 'version.id = server.publishedVersionId')
 					.select('server.id')
-					.where('server.id = :serverId AND server.slug = :slug AND server.deletedAt IS NULL', {
+					.where('server.id = :serverId AND version.slug = :slug AND server.deletedAt IS NULL', {
 						serverId: key.serverId,
 						slug: expectedSlug,
 					});
@@ -180,11 +184,12 @@ export class McpServerConnectionRepository {
 
 	/** Inserts a connection row with only the given columns, so database defaults apply. For test fixtures. */
 	async insertFixture(row: McpServerConnectionFixtureRow): Promise<McpServerConnection> {
-		await this.table.manager.insert(McpServerConnection, row);
+		await this.table.manager.insert(McpServerConnection, { target: 'published', ...row });
 		return await this.table.manager.findOneByOrFail(McpServerConnection, {
 			serverId: row.serverId,
 			userId: row.userId,
 			oauthClientId: row.oauthClientId,
+			target: row.target ?? 'published',
 		});
 	}
 

@@ -6,8 +6,8 @@ linkWorkspacePackages: deep
 hoist: true
 hoistWorkspacePackages: false
 # pnpm hoists TS7 into node_modules/.pnpm/node_modules, where it shadows the root's real
-# TS6 and breaks vue-tsc — it needs `typescript/lib/_tsc`, which TS7 and the
-# `@typescript/typescript6` alias both lack — in packages on the typescript-tooling catalog.
+# TS6 for packages on the typescript-tooling catalog. A tool that loads the TS6 API from
+# `typescript` then gets TS7, which does not have that API.
 hoistPattern:
   - '*'
   - '!typescript'
@@ -200,7 +200,7 @@ catalog:
   agent-browser: 0.26.0
   ai: ^7.0.185
   astro: ^7.2.0
-  axios: 1.20.0
+  axios: 1.22.0
   basic-auth: 2.0.1
   cache-manager: 5.2.3
   callsites: 3.1.0
@@ -283,7 +283,7 @@ catalog:
   rimraf: 6.0.1
   sanitize-html: 2.18.2
   sass-embedded: ^1.98.0
-  semver: 7.7.3
+  semver: 7.8.6
   simple-git: 4.1.0
   source-map-support: 0.5.21
   ssh2: 1.15.0
@@ -370,7 +370,6 @@ catalogs:
     vue-i18n: 11.4.27
     vue-markdown-render: ^2.3.1
     vue-router: ^4.5.0
-    vue-tsc: ^2.2.8
   nanoid-v6:
     nanoid: 6.0.1
   p-limit-v7:
@@ -407,6 +406,12 @@ catalogs:
   undici-v7:
     undici: ^7.30.5
 
+# Currents imports playwright/test in its declarations but does not declare playwright.
+packageExtensions:
+  '@currents/playwright@2.14.1':
+    dependencies:
+      playwright: 1.66.0
+
 overrides:
   libphonenumber-js: npm:empty-npm-package@1.0.0
   '@browserbasehq/stagehand': npm:empty-npm-package@1.0.0
@@ -423,6 +428,7 @@ overrides:
   '@opentelemetry/api': 'catalog:'
   '@opentelemetry/core': 2.10.0
   '@opentelemetry/propagator-jaeger': 2.10.0
+  '@opentelemetry/resources@2.x <2.12.1': 2.12.1
   '@types/node': ^20.17.50
   chokidar: 4.0.3
   esbuild: 'catalog:'
@@ -432,7 +438,6 @@ overrides:
   semver: 'catalog:'
   tar-fs: 2.1.5
   tslib: ^2.6.2
-  vue-tsc: catalog:frontend
   gaxios: '>=7.1.1'
   '@google-cloud/resource-manager>google-gax': ^5.0.1
   '@google-cloud/secret-manager>google-gax': ^5.0.1
@@ -572,7 +577,6 @@ patchedDependencies:
   pkce-challenge@5.0.0: patches/pkce-challenge@5.0.0.patch
   '@types/express-serve-static-core@5.0.6': patches/@types__express-serve-static-core@5.0.6.patch
   '@types/ws@8.18.1': patches/@types__ws@8.18.1.patch
-  vue-tsc@2.2.8: patches/vue-tsc@2.2.8.patch
   ics: patches/ics.patch
   minifaker: patches/minifaker.patch
   multer@2.5.0: patches/multer@2.5.0.patch

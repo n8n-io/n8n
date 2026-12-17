@@ -15,10 +15,15 @@ const settings: OidcConfigDto = {
 	rpInitiatedLogoutEnabled: true,
 };
 
-const parse = (input: OidcConfigDto) =>
-	migrateToLatest(trustedSourceConfigSchemaFor('admin').parse(fromOidcSettings(input)), {
-		managedBy: 'admin',
-	});
+const parse = (input: OidcConfigDto) => {
+	const config = migrateToLatest(
+		trustedSourceConfigSchemaFor('admin').parse(fromOidcSettings(input)),
+		{ managedBy: 'admin' },
+	);
+	const { authentication } = config;
+	if (authentication.type !== 'oauth2') throw new Error('The OIDC settings give an OAuth2 source');
+	return { ...config, authentication };
+};
 
 describe('fromOidcSettings', () => {
 	it('puts every setting in the sso-login block and keeps the shared blocks at their defaults', () => {
@@ -53,7 +58,7 @@ describe('fromOidcSettings', () => {
 		);
 	});
 
-	it('discovers an http provider from its issuer, because a metadata URL must be https', () => {
+	it('gives an http provider auto mode and keeps its endpoint only in the sso-login block, because a metadata URL must be https', () => {
 		const config = parse({
 			...settings,
 			discoveryEndpoint: 'http://idp.internal/.well-known/openid-configuration',

@@ -1,8 +1,10 @@
-import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
+import { parse } from 'yaml';
 import {
+	copyUnknownKeys,
 	loadTopology,
 	parseTopology,
 	requiredServices,
@@ -61,6 +63,67 @@ describe('parseTopology', () => {
 
 	it('should reject unknown keys', () => {
 		expect(() => parseTopology({ name: 'x', extra: true })).toThrow(RigError);
+	});
+});
+
+describe('loadTopology', () => {
+	const envYaml = (text: string) => {
+		const file = join(mkdtempSync(join(tmpdir(), 'rig-env-yaml-')), 'env.yaml');
+		writeFileSync(file, text);
+		return file;
+	};
+
+	it('should load a file with unknown keys, warn once, and keep the keys on save', () => {
+		const warn = vi.spyOn(console, 'error').mockImplementation(() => {});
+		const file = envYaml('name: x\nqueue: true\nfuture: true\nservices:\n  future: true\n');
+
+		const topology = loadTopology(file);
+		loadTopology(file);
+
+		expect(topology.queue).toBe(true);
+		expect(topology).not.toHaveProperty('future');
+		expect(warn).toHaveBeenCalledTimes(1);
+		expect(warn.mock.calls[0][0]).toContain('does not know: services.future, future');
+
+		saveTopology(file, { ...topology, workers: 2 });
+		const saved = parse(readFileSync(file, 'utf8'));
+		expect(saved).toMatchObject({ future: true, services: { future: true }, workers: 2 });
+		expect(saved).not.toHaveProperty('owner');
+		expect(saved).not.toHaveProperty('services.mode');
+		expect(saved).not.toHaveProperty('webhooks');
+		warn.mockRestore();
+	});
+
+	it('should write the unknown keys of the source file to a copy', () => {
+		const warn = vi.spyOn(console, 'error').mockImplementation(() => {});
+		const source = envYaml('name: a\nfuture: true\n');
+		const target = join(mkdtempSync(join(tmpdir(), 'rig-env-yaml-')), 'env.yaml');
+
+		const topology = loadTopology(source);
+		copyUnknownKeys(source, target);
+		saveTopology(target, { ...topology, name: 'b' });
+
+		expect(parse(readFileSync(target, 'utf8'))).toMatchObject({ name: 'b', future: true });
+		warn.mockRestore();
+	});
+
+	it('should warn when a reload finds unknown keys that the first load did not', () => {
+		const warn = vi.spyOn(console, 'error').mockImplementation(() => {});
+		const file = envYaml('name: x\n');
+		loadTopology(file);
+
+		writeFileSync(file, 'name: x\nfuture: true\n');
+		loadTopology(file);
+
+		expect(warn).toHaveBeenCalledTimes(1);
+		expect(warn.mock.calls[0][0]).toContain('does not know: future');
+		warn.mockRestore();
+	});
+
+	it('should still reject an invalid value next to an unknown key', () => {
+		const file = envYaml('name: x\nmains: 0\nfuture: true\n');
+
+		expect(() => loadTopology(file)).toThrow('Invalid');
 	});
 });
 
