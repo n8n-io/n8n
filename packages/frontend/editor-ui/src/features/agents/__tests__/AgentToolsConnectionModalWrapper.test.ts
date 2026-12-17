@@ -1440,11 +1440,21 @@ describe('AgentToolsConnectionModalWrapper', () => {
 			// The catalog lists actions only in the variant group of the adoption experiment.
 			beforeEach(() => {
 				adoptionNudgesStore = mockedStore(useGatewayCreditsAdoptionNudgesStore);
+				adoptionNudgesStore.isInExperiment = true;
 				adoptionNudgesStore.shouldShowNudges = true;
 				adoptionNudgesStore.trackExposure = vi.fn();
 			});
 
 			describe('adoption experiment', () => {
+				it('counts eligible control users even when the server omits actions', async () => {
+					adoptionNudgesStore.shouldShowNudges = false;
+					fetchMcpRegistryCatalogMock.mockResolvedValue([]);
+					render();
+					await flushPromises();
+
+					expect(adoptionNudgesStore.trackExposure).toHaveBeenCalledWith('agent_tools_modal');
+				});
+
 				it('lists no action for the control group, but tracks the exposure', async () => {
 					adoptionNudgesStore.shouldShowNudges = false;
 					fetchMcpRegistryCatalogMock.mockResolvedValue([readWebPage]);
@@ -1463,7 +1473,9 @@ describe('AgentToolsConnectionModalWrapper', () => {
 					expect(adoptionNudgesStore.trackExposure).toHaveBeenCalledWith('agent_tools_modal');
 				});
 
-				it('tracks no exposure when the catalog has no action', async () => {
+				it('tracks no exposure outside the experiment', async () => {
+					adoptionNudgesStore.isInExperiment = false;
+					adoptionNudgesStore.shouldShowNudges = false;
 					render();
 					await flushPromises();
 

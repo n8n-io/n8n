@@ -126,6 +126,7 @@ describe('useMentionGatewayActions', () => {
 			await flushPromises();
 
 			expect(actions.value).toEqual([]);
+			expect(fetchMcpRegistryCatalog).not.toHaveBeenCalled();
 			expect(adoptionNudges.trackExposure).toHaveBeenCalledWith('assistant_mention_picker');
 		});
 

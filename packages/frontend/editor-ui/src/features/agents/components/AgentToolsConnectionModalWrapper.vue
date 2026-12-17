@@ -1223,15 +1223,13 @@ const items = computed<ToolConnectionItem[]>(() => {
 	return out;
 });
 
-// Counts the control group too, which opens the tools modal and sees no actions.
+// The server omits actions for control users. Count eligible opens in both groups.
 watch(
 	() =>
+		adoptionNudgesStore.isInExperiment &&
 		isOpen.value &&
 		!isWorkflow.value &&
-		settingsStore.isAiGatewayEnabled &&
-		mcpCatalog.value.some(
-			(server) => server.aiGatewayKind === 'action' && server.status === 'active',
-		),
+		settingsStore.isAiGatewayEnabled,
 	(applies) => {
 		if (applies) adoptionNudgesStore.trackExposure('agent_tools_modal');
 	},
