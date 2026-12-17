@@ -292,6 +292,19 @@ describe('GET /projects/:projectId/mcp-servers/:serverId/connections', () => {
 });
 
 describe('POST /projects/:projectId/mcp-servers/:serverId/blocks', () => {
+	it('keeps refresh tokens while offline until the builder blocks the person or deletes the server', async () => {
+		await addRefreshToken(tom, resourceUrl(server.slug), 'tom-this-server');
+		await addRefreshToken(maya, resourceUrl(server.slug), 'maya-this-server');
+		await ownerAgent.patch(serverPath()).send({ slug: 'new-draft' }).expect(200);
+		await ownerAgent.post(`${serverPath()}/unpublish`).expect(200);
+		expect(await refreshTokens()).toEqual(['maya-this-server', 'tom-this-server']);
+
+		await ownerAgent.post(`${serverPath()}/blocks`).send({ userId: tom.id }).expect(200);
+		expect(await refreshTokens()).toEqual(['maya-this-server']);
+		await ownerAgent.delete(serverPath()).expect(200);
+		expect(await refreshTokens()).toEqual([]);
+	});
+
 	it('blocks the person, deletes their refresh tokens for this server, and sends the event', async () => {
 		const other = await createServer('other-desk');
 		await addRefreshToken(tom, resourceUrl(server.slug), 'tom-this-server');

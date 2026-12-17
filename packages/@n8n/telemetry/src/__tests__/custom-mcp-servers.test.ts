@@ -13,6 +13,7 @@ const builderEvents = [
 	events.USER_RESTORED_ACCESS_TO_CUSTOM_MCP_SERVER,
 	events.USER_CHANGED_CUSTOM_MCP_SERVER_URL,
 	events.USER_PUBLISHED_CUSTOM_MCP_SERVER,
+	events.USER_UNPUBLISHED_CUSTOM_MCP_SERVER,
 	events.USER_DELETED_CUSTOM_MCP_SERVER,
 	events.CUSTOM_MCP_SERVER_BUILDER_ACTION_FAILED,
 ];
@@ -370,6 +371,26 @@ describe('custom MCP server events', () => {
 		expect(
 			getEventValidationError(events.USER_PUBLISHED_CUSTOM_MCP_SERVER, {
 				...published,
+				version_number: 0,
+			}),
+		).not.toBeNull();
+	});
+
+	it('accepts an unpublish with the previous version number and rejects version 0', () => {
+		const unpublished = {
+			server_id: 'server-1',
+			project_id: 'project-1',
+			user_id: 'user-1',
+			version_number: 4,
+			source: 'ui',
+		};
+
+		expect(
+			getEventValidationError(events.USER_UNPUBLISHED_CUSTOM_MCP_SERVER, unpublished),
+		).toBeNull();
+		expect(
+			getEventValidationError(events.USER_UNPUBLISHED_CUSTOM_MCP_SERVER, {
+				...unpublished,
 				version_number: 0,
 			}),
 		).not.toBeNull();

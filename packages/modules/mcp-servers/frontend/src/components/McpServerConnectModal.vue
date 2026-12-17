@@ -28,7 +28,9 @@ const setupServer = computed(() => ({
 	id: props.server.id,
 	name: props.server.name,
 	slug: liveSlug(props.server),
-	serverUrl: serverUrl(liveSlug(props.server)),
+	serverUrl: props.server.publishedSlug
+		? serverUrl(props.server.publishedSlug)
+		: `${serverUrl(props.server.slug)}/preview`,
 }));
 </script>
 

@@ -126,6 +126,28 @@ export async function publishMcpServer(
 	);
 }
 
+export async function revertMcpServer(
+	context: IRestApiContext,
+	projectId: string,
+	serverId: string,
+	draftVersionId: string,
+): Promise<McpServerResponse> {
+	const query = new URLSearchParams({ draftVersionId });
+	return await makeRestApiRequest(
+		context,
+		'POST',
+		`${serverPath(projectId, serverId)}/revert?${query}`,
+	);
+}
+
+export async function unpublishMcpServer(
+	context: IRestApiContext,
+	projectId: string,
+	serverId: string,
+): Promise<McpServerResponse> {
+	return await makeRestApiRequest(context, 'POST', `${serverPath(projectId, serverId)}/unpublish`);
+}
+
 export async function listToolCandidates(
 	context: IRestApiContext,
 	projectId: string,

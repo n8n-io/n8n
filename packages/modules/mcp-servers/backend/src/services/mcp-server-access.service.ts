@@ -155,7 +155,7 @@ export class McpServerAccessService {
 
 	/** The tokens belong to the published URL, not to the draft slug. */
 	private async revokeTokens(server: McpServerRecord, userId: string) {
-		const url = this.resources.publishedUrl(server);
+		const url = await this.resources.lastPublishedUrl(server);
 		if (url !== null) await this.refreshTokens.deleteForPerson(url, userId);
 	}
 

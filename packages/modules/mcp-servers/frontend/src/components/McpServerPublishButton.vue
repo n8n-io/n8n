@@ -11,7 +11,7 @@ import { useI18n } from '@n8n/i18n';
 import { computed } from 'vue';
 
 // The look of AgentPublishButton in the agent builder. A module cannot import the editor, so
-// this file repeats it. Revert, Unpublish, and the version history come with later changes.
+// this file repeats it.
 const props = withDefaults(
 	defineProps<{
 		publishState: McpServerPublishState;
@@ -23,6 +23,8 @@ const props = withDefaults(
 
 const emit = defineEmits<{
 	publish: [];
+	revert: [];
+	unpublish: [];
 }>();
 
 const i18n = useI18n();
@@ -32,7 +34,8 @@ const hasSomethingToPublish = computed(
 	() => props.publishState.status === 'unpublished' || props.publishState.hasPendingChanges,
 );
 /** The changes dot shows only next to a published version. A server that was never published has no dot. */
-const showIndicator = computed(() => props.publishState.status !== 'unpublished');
+const published = computed(() => props.publishState.status === 'published');
+const canUnpublish = computed(() => published.value && props.canPublish && !props.publishing);
 const disabled = computed(
 	() => !hasSomethingToPublish.value || !props.canPublish || props.publishing,
 );
@@ -44,7 +47,7 @@ const label = computed(() =>
 	),
 );
 
-type MenuAction = 'publish';
+type MenuAction = 'publish' | 'revert' | 'unpublish';
 
 const menuItems = computed<Array<ActionDropdownItem<MenuAction>>>(() => [
 	{
@@ -52,6 +55,20 @@ const menuItems = computed<Array<ActionDropdownItem<MenuAction>>>(() => [
 		label: i18n.baseText('mcpServers.publish.menu.publish'),
 		disabled: disabled.value,
 		testId: 'mcp-server-publish-menu-publish',
+	},
+	{
+		id: 'revert',
+		label: i18n.baseText('mcpServers.publish.menu.revert'),
+		disabled: !canUnpublish.value || !props.publishState.hasPendingChanges,
+		testId: 'mcp-server-publish-menu-revert',
+	},
+	{
+		id: 'unpublish',
+		label: i18n.baseText('mcpServers.publish.menu.unpublish'),
+		disabled: !canUnpublish.value,
+		divided: true,
+		variant: 'destructive',
+		testId: 'mcp-server-publish-menu-unpublish',
 	},
 ]);
 
@@ -62,6 +79,8 @@ function onPublish() {
 
 function onMenu(action: MenuAction) {
 	if (action === 'publish') onPublish();
+	if (action === 'revert') emit('revert');
+	if (action === 'unpublish') emit('unpublish');
 }
 </script>
 
@@ -85,7 +104,7 @@ function onMenu(action: MenuAction) {
 			>
 				<span :class="$style.content">
 					<span
-						v-if="showIndicator"
+						v-if="published"
 						:class="[
 							$style.indicatorDot,
 							hasSomethingToPublish ? $style.indicatorChanges : $style.indicatorPublished,

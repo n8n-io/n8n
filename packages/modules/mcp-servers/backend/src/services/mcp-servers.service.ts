@@ -46,7 +46,7 @@ function toResponse(server: McpServerRecord, project: McpServerProject): McpServ
 		draftVersionId: server.draftVersionId,
 		publishState: {
 			status: server.publishedVersionId === null ? 'unpublished' : 'published',
-			hasPendingChanges: server.draftVersionId !== server.publishedVersionId,
+			hasPendingChanges: server.hasPendingChanges,
 			publishedVersionNumber: server.publishedVersionNumber,
 			draftVersionId: server.draftVersionId,
 		},
@@ -136,6 +136,36 @@ export class McpServersService {
 		return await this.withProject(await this.publishing.publish(projectId, serverId, dto, actor));
 	}
 
+	async unpublish(
+		projectId: string,
+		serverId: string,
+		actor: McpServerActor,
+	): Promise<McpServerResponse> {
+		if (!this.isServerId(serverId)) throw new McpServerNotFoundError();
+		const { server, versionNumber } = await this.drafts.unpublish(
+			projectId,
+			serverId,
+			actor.userId,
+		);
+		this.events.emit('mcp-server-unpublished', { ...actor, serverId, projectId, versionNumber });
+		return await this.withProject(server);
+	}
+
+	async revert(
+		projectId: string,
+		serverId: string,
+		userId: string,
+		seenDraftVersionId?: string,
+	): Promise<McpServerResponse> {
+		if (!this.isServerId(serverId)) throw new McpServerNotFoundError();
+		const { server } = await this.drafts.save(projectId, serverId, {
+			userId,
+			seenDraftVersionId,
+			revert: true,
+		});
+		return await this.withProject(server);
+	}
+
 	async update(
 		projectId: string,
 		serverId: string,
@@ -204,7 +234,7 @@ export class McpServersService {
 			// Count before the delete, so a failed count does not report a deleted server as failed.
 			const toolCounts = await this.tools.countByVersions([server.versionId]);
 			// The tokens go first. If their delete fails, the server stays and a retry works.
-			const publishedUrl = this.resources.publishedUrl(server);
+			const publishedUrl = await this.resources.lastPublishedUrl(server);
 			if (publishedUrl !== null) await this.refreshTokens.deleteForResource(publishedUrl);
 			if (!(await this.servers.softDelete(projectId, server.id))) {
 				throw new McpServerNotFoundError();

@@ -6,6 +6,7 @@ import {
 import {
 	clearMcpServerTables,
 	createMcpServerTool,
+	findMcpServer,
 	findMcpServerPublishEvents,
 } from '@n8n/backend-module-mcp-servers/testing';
 import { EventService, PostHogClient } from '@n8n/backend-services';
@@ -244,6 +245,109 @@ describe('Publish of a custom MCP server', () => {
 	});
 });
 
+describe('Unpublish of a custom MCP server', () => {
+	it('keeps the draft and reserves the last public URL when the draft has a new slug', async () => {
+		const created = await createServer();
+		const path = `${serversPath()}/${created.id}`;
+		await publish(created.id, created.draftVersionId);
+		const edit = await ownerAgent.patch(path).send({ slug: 'new-slug' }).expect(200);
+		const offline = await ownerAgent.post(`${path}/unpublish`).expect(200);
+		expect(offline.body.data.draftVersionId).toBe(edit.body.data.draftVersionId);
+		await ownerAgent.post(serversPath()).send({ name: 'Other', slug: created.slug }).expect(409);
+		const share = await testServer.authlessAgent
+			.get(`/mcp-servers/share/${created.slug}/public`)
+			.expect(404);
+		expect(share.body.meta).toEqual({ reason: 'unpublished' });
+	});
+
+	it('takes the server offline once and can republish without an edit', async () => {
+		const created = await createServer();
+		const path = `${serversPath()}/${created.id}/unpublish`;
+		await ownerAgent.post(path).expect(400);
+		await publish(created.id, created.draftVersionId);
+		const emit = vi.spyOn(Container.get(EventService), 'emit');
+
+		const offline = await ownerAgent.post(path).expect(200);
+		expect(offline.body.data).toMatchObject({
+			publishedSlug: null,
+			publishState: { status: 'unpublished', publishedVersionNumber: null },
+		});
+		await testServer.restlessAgent.get(resourceMetadataPath(created.slug)).expect(404);
+		await ownerAgent.post(path).expect(400);
+		expect(await findMcpServerPublishEvents(created.id)).toMatchObject([
+			{ event: 'published' },
+			{ event: 'unpublished', versionId: created.draftVersionId, userId: owner.id },
+		]);
+		expect(emit).toHaveBeenCalledWith('mcp-server-unpublished', {
+			serverId: created.id,
+			projectId: project.id,
+			userId: owner.id,
+			source: 'ui',
+			versionNumber: 1,
+		});
+
+		const again = await publish(created.id, offline.body.data.draftVersionId);
+		expect(again.body.data.publishState.publishedVersionNumber).toBe(2);
+		expect(emit).toHaveBeenCalledWith(
+			'mcp-server-published',
+			expect.objectContaining({ versionNumber: 2, firstPublish: false }),
+		);
+	});
+});
+
+describe('Revert of a custom MCP server', () => {
+	it('copies the published fields and tools to a clean draft without moving the live version', async () => {
+		const created = await createServer();
+		const path = `${serversPath()}/${created.id}`;
+		await ownerAgent.post(`${path}/revert`).expect(400);
+		const { tool } = await addWorkflowTool(created.id, 'run_report');
+		await publish(created.id, created.draftVersionId);
+		await ownerAgent
+			.patch(path)
+			.send({ name: 'New name', slug: 'new-slug', description: 'Changed' })
+			.expect(200);
+		await ownerAgent.delete(`${path}/tools/${tool.key}`).expect(200);
+		const edited = await getServer(created.id);
+		await ownerAgent
+			.post(`${path}/revert`)
+			.query({ draftVersionId: created.draftVersionId })
+			.expect(409);
+
+		const reverted = await ownerAgent
+			.post(`${path}/revert`)
+			.query({ draftVersionId: edited.draftVersionId })
+			.expect(200);
+		const draftId = reverted.body.data.draftVersionId;
+		expect(draftId).not.toBe(edited.draftVersionId);
+		expect(draftId).not.toBe(created.draftVersionId);
+		expect(await findMcpServer(created.id)).toMatchObject({
+			publishedVersionId: created.draftVersionId,
+			draftVersionId: draftId,
+			versionNumber: null,
+		});
+		expect(reverted.body.data).toMatchObject({
+			name: 'Sales tools',
+			slug: 'sales-tools',
+			description: '',
+			publishState: { hasPendingChanges: false, publishedVersionNumber: 1 },
+		});
+		const detail = await ownerAgent.get(path).expect(200);
+		expect(detail.body.data.tools).toMatchObject([
+			{ id: tool.key, toolName: 'run_report', unpublishedChange: null },
+		]);
+		expect((await changeset(created.id)).capabilities).toEqual([]);
+		await ownerAgent.post(`${path}/revert`).expect(400);
+		expect((await publish(created.id, draftId)).statusCode).toBe(400);
+		const list = await ownerAgent.get(serversPath()).expect(200);
+		expect(list.body.data).toMatchObject([{ publishState: { hasPendingChanges: false } }]);
+		await ownerAgent
+			.patch(`${path}/tools/${tool.key}`)
+			.send({ toolName: 'new_report' })
+			.expect(200);
+		expect((await getServer(created.id)).publishState.hasPendingChanges).toBe(true);
+	});
+});
+
 describe('Changeset of a custom MCP server', () => {
 	it('lists every capability as added before the first publish', async () => {
 		const created = await createServer();
@@ -334,6 +438,8 @@ describe('Publish routes while custom MCP servers are off', () => {
 
 		await ownerAgent.get(`${serversPath()}/${created.id}/changeset`).expect(404);
 		expect((await publish(created.id, created.draftVersionId)).statusCode).toBe(404);
+		await ownerAgent.post(`${serversPath()}/${created.id}/revert`).expect(404);
+		await ownerAgent.post(`${serversPath()}/${created.id}/unpublish`).expect(404);
 	});
 });
 
@@ -355,6 +461,20 @@ describe('Publish scope of custom MCP servers', () => {
 		expect((await publish(created.id, created.draftVersionId, agent)).statusCode).toBe(status);
 	});
 
+	it.each([
+		['project:editor', 200],
+		['project:admin', 200],
+		['project:viewer', 403],
+	] as const)('answers %s with %i on revert and unpublish', async (role, status) => {
+		const created = await createServer();
+		const agent = await agentWithRole(role);
+		const path = `${serversPath()}/${created.id}`;
+		await publish(created.id, created.draftVersionId);
+		await ownerAgent.patch(path).send({ name: 'Changed' }).expect(200);
+		await agent.post(`${path}/revert`).expect(status);
+		await agent.post(`${path}/unpublish`).expect(status);
+	});
+
 	it('lets a viewer read the changeset', async () => {
 		const created = await createServer();
 		const agent = await agentWithRole('project:viewer');
@@ -370,5 +490,7 @@ describe('Publish scope of custom MCP servers', () => {
 		await agent.patch(`${serversPath()}/${created.id}`).send({ name: 'Revenue tools' }).expect(200);
 		const refused = await publish(created.id, (await getServer(created.id)).draftVersionId, agent);
 		expect(refused.statusCode).toBe(403);
+		await agent.post(`${serversPath()}/${created.id}/revert`).expect(403);
+		await agent.post(`${serversPath()}/${created.id}/unpublish`).expect(403);
 	});
 });

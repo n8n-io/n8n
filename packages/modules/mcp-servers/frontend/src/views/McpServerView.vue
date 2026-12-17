@@ -39,6 +39,8 @@ import {
 	checkMcpServerSlug,
 	deleteMcpServer,
 	getMcpServer,
+	revertMcpServer,
+	unpublishMcpServer,
 	updateMcpServer,
 } from '../mcp-servers.api';
 import {
@@ -102,7 +104,14 @@ const canUseAssistant = computed(
 const server = ref<McpServerResponse | null>(null);
 /** The share page omits broken tools, so Share waits for at least one working tool. */
 const shareableToolCount = ref<number | null>(null);
-const canShare = computed(() => (shareableToolCount.value ?? 0) > 0);
+const mustPublish = computed(() => server.value?.publishState.status === 'unpublished');
+const canShare = computed(() => !mustPublish.value && (shareableToolCount.value ?? 0) > 0);
+const canConnect = computed(() => mustPublish.value || canShare.value);
+const shareDisabledReason = computed(() =>
+	i18n.baseText(
+		mustPublish.value ? 'mcpServers.actions.share.unpublished' : 'mcpServers.actions.share.noTools',
+	),
+);
 const shareDisabledReasonId = useId();
 const loading = ref(true);
 const notFound = ref(false);
@@ -113,6 +122,10 @@ const renameSlugConflict = ref<{ slug: string; reason: 'taken' | 'reserved' } | 
 const deleteOpen = ref(false);
 const deleting = ref(false);
 const publishOpen = ref(false);
+const pendingAction = ref<
+	{ action: 'revert'; draftVersionId: string } | { action: 'unpublish' } | null
+>(null);
+const submitting = ref(false);
 
 /**
  * Distinct non-blocked people who have at least one connection on this server.
@@ -170,6 +183,7 @@ const menuActions = computed(() => {
 			label: i18n.baseText('mcpServers.actions.copyShareLink'),
 			icon: 'link',
 			disabled: !canShare.value,
+			tooltip: canShare.value ? undefined : shareDisabledReason.value,
 		},
 		{
 			id: 'copy-url',
@@ -208,6 +222,7 @@ async function load({ silent = false } = {}) {
 		deleteOpen.value = false;
 		connectOpen.value = false;
 		publishOpen.value = false;
+		pendingAction.value = null;
 	}
 	if (!silent) loading.value = true;
 	notFound.value = false;
@@ -426,17 +441,51 @@ async function onDraftChanged() {
 	}
 }
 
-function onPublished(published: McpServerResponse) {
+function applyPublishState(updated: McpServerResponse) {
 	latestPublishStateFetch.invalidate();
-	applyResponse(published);
+	applyResponse(updated);
+	// Reload the tools and their change indicators in the Build tab.
+	contentsRefreshKey.value++;
+}
+
+function onPublished(published: McpServerResponse) {
+	applyPublishState(published);
 	toast.showMessage({
 		type: 'success',
 		title: i18n.baseText('mcpServers.publish.success', {
 			interpolate: { version: String(published.publishState.publishedVersionNumber ?? '') },
 		}),
 	});
-	// The chips drop their pencil when the Build tab loads the tools again.
-	contentsRefreshKey.value++;
+}
+
+async function confirmAction() {
+	const current = server.value;
+	const pending = pendingAction.value;
+	if (!current || !pending || submitting.value || !permissions.value.canPublish) return;
+	submitting.value = true;
+	try {
+		const updated =
+			pending.action === 'revert'
+				? await revertMcpServer(
+						rootStore.restApiContext,
+						current.projectId,
+						current.id,
+						pending.draftVersionId,
+					)
+				: await unpublishMcpServer(rootStore.restApiContext, current.projectId, current.id);
+		if (pendingAction.value !== pending) return;
+		applyPublishState(updated);
+		pendingAction.value = null;
+		toast.showMessage({
+			type: 'success',
+			title: i18n.baseText(`mcpServers.${pending.action}.success`),
+		});
+	} catch (error) {
+		if (pendingAction.value !== pending) return;
+		toast.showError(error, i18n.baseText(`mcpServers.${pending.action}.error`));
+	} finally {
+		submitting.value = false;
+	}
 }
 
 defineExpose({ refresh });
@@ -504,7 +553,7 @@ defineExpose({ refresh });
 							/>
 							<N8nTooltip
 								as-child
-								:disabled="canShare"
+								:disabled="canConnect"
 								:content="i18n.baseText('mcpServers.actions.share.noTools')"
 							>
 								<N8nButton
@@ -512,19 +561,15 @@ defineExpose({ refresh });
 									size="small"
 									icon="plug"
 									:label="i18n.baseText('mcpServers.actions.connect')"
-									:disabled="!canShare"
+									:disabled="!canConnect"
 									focusable-when-disabled
-									:aria-describedby="!canShare ? shareDisabledReasonId : undefined"
+									:aria-describedby="!canConnect ? shareDisabledReasonId : undefined"
 									data-test-id="mcp-server-connect-button"
 									data-attr="mcp-server-connect-button"
 									@click="connectOpen = true"
 								/>
 							</N8nTooltip>
-							<N8nTooltip
-								as-child
-								:disabled="canShare"
-								:content="i18n.baseText('mcpServers.actions.share.noTools')"
-							>
+							<N8nTooltip as-child :disabled="canShare" :content="shareDisabledReason">
 								<N8nButton
 									variant="outline"
 									size="small"
@@ -539,12 +584,17 @@ defineExpose({ refresh });
 								/>
 							</N8nTooltip>
 							<N8nVisuallyHidden v-if="!canShare" :id="shareDisabledReasonId">
-								{{ i18n.baseText('mcpServers.actions.share.noTools') }}
+								{{ shareDisabledReason }}
 							</N8nVisuallyHidden>
 							<McpServerPublishButton
 								:publish-state="server.publishState"
 								:can-publish="permissions.canPublish"
+								:publishing="submitting"
 								@publish="publishOpen = true"
+								@revert="
+									pendingAction = { action: 'revert', draftVersionId: server.draftVersionId }
+								"
+								@unpublish="pendingAction = { action: 'unpublish' }"
 							/>
 						</div>
 					</div>
@@ -595,6 +645,18 @@ defineExpose({ refresh });
 					:project-id="server.projectId"
 					:server-id="server.id"
 					@published="onPublished"
+				/>
+				<N8nAlertDialog
+					v-if="pendingAction"
+					open
+					:title="i18n.baseText(`mcpServers.${pendingAction.action}.title`)"
+					:description="i18n.baseText(`mcpServers.${pendingAction.action}.description`)"
+					:action-label="i18n.baseText(`mcpServers.publish.menu.${pendingAction.action}`)"
+					:cancel-label="i18n.baseText('generic.cancel')"
+					action-variant="destructive"
+					:loading="submitting"
+					@update:open="!$event && !submitting && (pendingAction = null)"
+					@action="confirmAction"
 				/>
 				<RenameMcpServerDialog
 					v-model:open="renameOpen"

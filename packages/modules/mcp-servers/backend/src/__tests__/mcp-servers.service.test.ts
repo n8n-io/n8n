@@ -66,7 +66,7 @@ function setup() {
 			: undefined,
 	}));
 	resources.serverUrl.mockImplementation(({ slug }) => `https://n8n.test/mcp-servers/${slug}`);
-	resources.publishedUrl.mockImplementation(({ publishedSlug }) =>
+	resources.lastPublishedUrl.mockImplementation(async ({ publishedSlug }) =>
 		publishedSlug === null ? null : `https://n8n.test/mcp-servers/${publishedSlug}`,
 	);
 	servers.withProjects.mockImplementation(async (rows) =>

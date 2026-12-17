@@ -8229,6 +8229,29 @@ describe('TelemetryEventRelay', () => {
 			);
 		});
 
+		it('tracks the version a builder unpublished and the source of the action', () => {
+			mcpEventService.emit('mcp-server-unpublished', {
+				serverId: 'server-1',
+				projectId: 'project-1',
+				userId: 'user-1',
+				versionNumber: 4,
+				source: 'assistant',
+				threadId: 'thread-1',
+			});
+
+			expect(telemetry.track).toHaveBeenCalledExactlyOnceWith(
+				TELEMETRY_EVENT.CUSTOM_MCP_SERVERS.USER_UNPUBLISHED_CUSTOM_MCP_SERVER,
+				{
+					server_id: 'server-1',
+					project_id: 'project-1',
+					user_id: 'user-1',
+					version_number: 4,
+					source: 'assistant',
+					thread_id: 'thread-1',
+				},
+			);
+		});
+
 		it('tracks a URL change with the server and the count of connections', () => {
 			mcpEventService.emit('mcp-server-url-changed', {
 				serverId: 'server-1',

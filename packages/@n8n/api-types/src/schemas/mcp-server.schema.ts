@@ -872,6 +872,8 @@ export const MCP_SERVER_ACTION_SCOPES = {
 	// The changeset is part of the server page. The publish has its own scope.
 	changeset: 'mcpServer:read',
 	publish: 'mcpServer:publish',
+	unpublish: 'mcpServer:publish',
+	revert: 'mcpServer:publish',
 	// The workflow picker and every tool change are a change of the server.
 	toolCandidates: 'mcpServer:update',
 	readTool: 'mcpServer:read',

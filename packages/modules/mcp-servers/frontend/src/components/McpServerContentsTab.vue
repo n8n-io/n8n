@@ -494,6 +494,7 @@ async function load() {
 
 /** Loads the server again with no loading state, so the panels stay in place. */
 async function reload() {
+	latestChangesFetch.invalidate();
 	const isLatest = latestFetch.next();
 	try {
 		const next = await getMcpServer(rootStore.restApiContext, props.projectId, props.serverId);
