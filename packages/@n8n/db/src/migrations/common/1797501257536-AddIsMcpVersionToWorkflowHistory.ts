@@ -4,7 +4,7 @@ const COLUMN_COMMENT =
 	'True for a version saved over MCP and not named by a person since. Pruning ignores the name of such a version';
 
 /** Raw `ALTER TABLE ADD COLUMN`: the DSL recreates the table on SQLite, and the table has incoming CASCADE keys. */
-export class AddIsMcpVersionToWorkflowHistory1797424539679 implements ReversibleMigration {
+export class AddIsMcpVersionToWorkflowHistory1797501257536 implements ReversibleMigration {
 	async up({ escape, runQuery, isPostgres, tablePrefix }: MigrationContext) {
 		const tableName = escape.tableName('workflow_history');
 		const columnName = escape.columnName('isMcpVersion');
@@ -24,6 +24,12 @@ export class AddIsMcpVersionToWorkflowHistory1797424539679 implements Reversible
 		}
 	}
 
-	/** Keeps the column, which `up` then reuses: on SQLite `DROP COLUMN` rewrites every row in one transaction. */
-	async down() {}
+	/** Keeps the column on SQLite, which `up` then reuses: there `DROP COLUMN` rewrites every row in one transaction. */
+	async down({ escape, runQuery, isPostgres }: MigrationContext) {
+		if (isPostgres) {
+			await runQuery(
+				`ALTER TABLE ${escape.tableName('workflow_history')} DROP COLUMN IF EXISTS ${escape.columnName('isMcpVersion')}`,
+			);
+		}
+	}
 }

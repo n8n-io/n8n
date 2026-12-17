@@ -10,8 +10,8 @@ import { Container } from '@n8n/di';
 import { DataSource } from '@n8n/typeorm';
 import { randomUUID } from 'node:crypto';
 
-const MIGRATION_NAME = 'BackfillIsMcpVersionInWorkflowHistory1797424539977';
-const ADD_COLUMN_MIGRATION_NAME = 'AddIsMcpVersionToWorkflowHistory1797424539679';
+const MIGRATION_NAME = 'BackfillIsMcpVersionInWorkflowHistory1797501257836';
+const ADD_COLUMN_MIGRATION_NAME = 'AddIsMcpVersionToWorkflowHistory1797501257536';
 
 // More than two chunks of 500, so the loop crosses two chunk borders.
 const UNTOUCHED_MCP_VERSION_COUNT = 1_201;
