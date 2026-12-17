@@ -370,6 +370,19 @@ describe('ExecutionCrashService', () => {
 			);
 		});
 
+		test('records no runtime when startup recovery has no stop time', async () => {
+			const claimTime = new Date('2025-01-01T08:00:00.000Z');
+			transitions([crashedExecution('1', { stoppedAt: claimTime })]);
+
+			await crashService.markAsCrashedWithoutCounting('1', 'startup-recovery');
+
+			await vi.waitFor(() =>
+				expect(recordedEnded()).toMatchObject([
+					{ executionId: '1', outcome: 'crashed', occurredAt: claimTime, runtimeMs: 0 },
+				]),
+			);
+		});
+
 		test('records an ended row for each execution of a deactivated workflow', async () => {
 			const first = crashedExecution('1');
 			executionRepository.markWorkflowExecutionsAsCrashed.mockResolvedValue([first]);

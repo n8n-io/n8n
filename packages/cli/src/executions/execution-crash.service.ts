@@ -72,7 +72,7 @@ export class ExecutionCrashService {
 			}));
 			this.announce(stopped, detector);
 			// The caller's hooks find the run already crashed, so they record no `ended` row.
-			this.recordEnded(stopped);
+			this.recordEnded(stopped, options.stoppedAt ? undefined : detector);
 		});
 	}
 
