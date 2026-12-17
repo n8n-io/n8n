@@ -2980,6 +2980,7 @@
 	"mcpServers.picker.reason.needs_approval": "Uses a tool that requires approval",
 	"mcpServers.picker.reason.already_added": "Already added",
 	"mcpServers.events.title": "Events",
+	"mcpServers.events.description": "Events that AI clients can subscribe to.",
 	"mcpServers.events.hint": "Define events that AI clients can subscribe to. Publish this server first. Then use the Send MCP Event node in any workflow in this project.",
 	"mcpServers.events.empty": "No events defined",
 	"mcpServers.events.add": "Add event",

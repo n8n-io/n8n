@@ -940,7 +940,7 @@ onBeforeUnmount(() => {
 
 				<McpServerCapabilitySubSection
 					:title="i18n.baseText('mcpServers.events.title')"
-					:description="i18n.baseText('mcpServers.events.hint')"
+					:description="i18n.baseText('mcpServers.events.description')"
 					:item-count="server.events?.length ?? 0"
 					:add-label="i18n.baseText('mcpServers.events.add')"
 					:hide-add="!canUpdate"

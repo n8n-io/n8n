@@ -253,7 +253,13 @@ defineExpose({ reload });
 	<div :class="$style.tab" data-test-id="mcp-server-logs">
 		<div :class="$style.controls">
 			<div :class="$style.controlsLeft">
-				<N8nTabs v-model="logType" variant="filled" size="small" :options="logTypes" />
+				<N8nTabs
+					v-model="logType"
+					variant="filled"
+					size="small"
+					:options="logTypes"
+					:class="$style.logTypeTabs"
+				/>
 				<N8nCheckbox
 					v-if="!showEvents"
 					v-model="logs.autoRefresh.value"
@@ -488,6 +494,11 @@ defineExpose({ reload });
 	gap: var(--spacing--xs);
 }
 
+.controlsLeft {
+	flex-wrap: wrap;
+}
+
+.logTypeTabs,
 .sortSelect {
 	width: auto;
 }
