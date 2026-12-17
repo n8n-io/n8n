@@ -327,12 +327,160 @@ describe('Changeset of a custom MCP server', () => {
 	});
 });
 
+describe('Version history of a custom MCP server', () => {
+	it('restores an older version and its tools into a new draft without changing the live version', async () => {
+		const created = await createServer();
+		const path = `${serversPath()}/${created.id}`;
+		const { tool } = await addWorkflowTool(created.id, 'run_report');
+		await ownerAgent.delete(`${path}/tools/${tool.key}`).expect(200);
+		const saved = await ownerAgent.patch(path).send({ name: 'Live', slug: 'live' }).expect(200);
+		const draftVersionId = saved.body.data.draftVersionId as string;
+		expect((await publish(created.id, draftVersionId)).statusCode).toBe(200);
+
+		const restorePath = `${path}/versions/${created.draftVersionId}/restore`;
+		const restored = await ownerAgent.post(restorePath).send({ draftVersionId }).expect(200);
+		expect(restored.body.data.draftVersionId).not.toBe(created.draftVersionId);
+		expect(restored.body.data).toMatchObject({
+			name: 'Sales tools',
+			slug: 'sales-tools',
+			publishedSlug: 'live',
+			publishState: { publishedVersionNumber: 1, hasPendingChanges: true },
+		});
+		expect((await changeset(created.id)).capabilities).toMatchObject([
+			{ key: tool.key, name: 'run_report', change: 'added' },
+		]);
+		await ownerAgent.post(restorePath).send({ draftVersionId }).expect(409);
+		const history = await ownerAgent.get(`${path}/versions`).expect(200);
+		expect(history.body.data.total).toBe(4);
+		expect(history.body.data.items[0].number).toBeNull();
+		expect(history.body.data.items[1]).toMatchObject({ id: draftVersionId, isPublished: true });
+	});
+
+	it('changes only the label of a saved version', async () => {
+		const created = await createServer();
+		const path = `${serversPath()}/${created.id}/versions`;
+		await ownerAgent
+			.patch(`${path}/${created.draftVersionId}`)
+			.send({ versionName: '  First draft ', description: 'Initial tools' })
+			.expect(200);
+
+		const history = await ownerAgent.get(path).expect(200);
+		expect(history.body.data.items).toMatchObject([
+			{
+				id: created.draftVersionId,
+				labelName: 'First draft',
+				labelDescription: 'Initial tools',
+				isDraft: true,
+				isPublished: false,
+			},
+		]);
+		expect(await getServer(created.id)).toMatchObject({ name: 'Sales tools', description: '' });
+	});
+
+	it('pages through versions and publish events in groups of 50, newest first', async () => {
+		const created = await createServer();
+		const path = `${serversPath()}/${created.id}`;
+		let draftVersionId = created.draftVersionId;
+		for (let i = 1; i <= 51; i++) {
+			if (i > 1) {
+				const saved = await ownerAgent
+					.patch(path)
+					.send({ description: `Release ${i}` })
+					.expect(200);
+				draftVersionId = saved.body.data.draftVersionId;
+			}
+			expect((await publish(created.id, draftVersionId)).statusCode).toBe(200);
+		}
+
+		for (const route of ['versions', 'publish-events']) {
+			const first = await ownerAgent.get(`${path}/${route}`).expect(200);
+			expect(first.body.data.total).toBe(51);
+			expect(first.body.data.items).toHaveLength(50);
+			expect(first.body.data.items[0].number).toBe(51);
+			expect(first.body.data.items[49].number).toBe(2);
+			const last = await ownerAgent.get(`${path}/${route}`).query({ offset: 50 }).expect(200);
+			expect(last.body.data.items).toHaveLength(1);
+			expect(last.body.data.items[0].number).toBe(1);
+		}
+	});
+
+	it('keeps the history in its project and each version in its server', async () => {
+		const created = await createServer();
+		const other = await createServer('other');
+		const otherProject = await createTeamProject('Other', owner);
+		const wrongProject = `/projects/${otherProject.id}/mcp-servers/${created.id}`;
+		await ownerAgent.get(`${wrongProject}/versions`).expect(404);
+		await ownerAgent.get(`${wrongProject}/publish-events`).expect(404);
+		for (const path of [
+			`${wrongProject}/versions/${created.draftVersionId}`,
+			`${serversPath()}/${created.id}/versions/${other.draftVersionId}`,
+		]) {
+			await ownerAgent.patch(path).send({ versionName: 'Changed' }).expect(404);
+			await ownerAgent
+				.post(`${path}/restore`)
+				.send({ draftVersionId: created.draftVersionId })
+				.expect(404);
+		}
+	});
+
+	it('shows the saved versions and publish events with the author of each action', async () => {
+		const created = await createServer();
+		const path = `${serversPath()}/${created.id}`;
+		const editor = await createMember();
+		await linkUserToProject(editor, project, 'project:editor');
+		const result = await publish(
+			created.id,
+			created.draftVersionId,
+			testServer.authAgentFor(editor),
+		);
+		expect(result.statusCode).toBe(200);
+		const saved = await ownerAgent.patch(path).send({ name: 'New draft' }).expect(200);
+
+		const history = await ownerAgent.get(`${path}/versions`).expect(200);
+		const { firstName, lastName } = owner.toIUser();
+		expect(history.body.data.items).toMatchObject([
+			{ id: saved.body.data.draftVersionId, isDraft: true, isPublished: false },
+			{
+				id: created.draftVersionId,
+				isDraft: false,
+				isPublished: true,
+				labelName: 'Add tools',
+				labelDescription: 'Added: run_report',
+				author: `${firstName} ${lastName}`,
+				createdAt: expect.any(String),
+			},
+		]);
+		const timeline = await ownerAgent.get(`${path}/publish-events`).expect(200);
+		expect(timeline.body.data.items).toEqual([
+			{
+				id: expect.any(Number),
+				versionId: created.draftVersionId,
+				event: 'published',
+				// eslint-disable-next-line id-denylist -- The API uses this field for the version number.
+				number: 1,
+				labelName: 'Add tools',
+				author: `${editor.firstName} ${editor.lastName}`,
+				createdAt: expect.any(String),
+			},
+		]);
+	});
+});
+
 describe('Publish routes while custom MCP servers are off', () => {
 	it('answers 404 on the changeset and the publish when the flag is off', async () => {
 		const created = await createServer();
 		vi.mocked(Container.get(PostHogClient).getFeatureFlagForInstance).mockResolvedValue(undefined);
 
-		await ownerAgent.get(`${serversPath()}/${created.id}/changeset`).expect(404);
+		const path = `${serversPath()}/${created.id}`;
+		const version = `${path}/versions/${created.draftVersionId}`;
+		await ownerAgent.get(`${path}/versions`).expect(404);
+		await ownerAgent.get(`${path}/publish-events`).expect(404);
+		await ownerAgent.patch(version).send({ versionName: 'Changed' }).expect(404);
+		await ownerAgent
+			.post(`${version}/restore`)
+			.send({ draftVersionId: created.draftVersionId })
+			.expect(404);
+		await ownerAgent.get(`${path}/changeset`).expect(404);
 		expect((await publish(created.id, created.draftVersionId)).statusCode).toBe(404);
 	});
 });
@@ -353,6 +501,25 @@ describe('Publish scope of custom MCP servers', () => {
 		const agent = await agentWithRole(role);
 
 		expect((await publish(created.id, created.draftVersionId, agent)).statusCode).toBe(status);
+	});
+
+	it.each([
+		['project:viewer', 403],
+		['project:editor', 200],
+		['project:admin', 200],
+	] as const)('lets %s read history and answers %i on name and restore', async (role, status) => {
+		const created = await createServer();
+		const path = `${serversPath()}/${created.id}`;
+		const saved = await ownerAgent.patch(path).send({ name: 'New draft' }).expect(200);
+		const agent = await agentWithRole(role);
+		const version = `${path}/versions/${created.draftVersionId}`;
+		await agent.get(`${path}/versions`).expect(200);
+		await agent.get(`${path}/publish-events`).expect(200);
+		await agent.patch(version).send({ versionName: 'First draft' }).expect(status);
+		await agent
+			.post(`${version}/restore`)
+			.send({ draftVersionId: saved.body.data.draftVersionId })
+			.expect(status);
 	});
 
 	it('lets a viewer read the changeset', async () => {

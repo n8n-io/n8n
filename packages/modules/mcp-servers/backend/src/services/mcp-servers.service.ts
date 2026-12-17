@@ -136,6 +136,27 @@ export class McpServersService {
 		return await this.withProject(await this.publishing.publish(projectId, serverId, dto, actor));
 	}
 
+	async restoreVersion(
+		projectId: string,
+		serverId: string,
+		versionId: string,
+		draftVersionId: string,
+		userId: string,
+	): Promise<McpServerResponse> {
+		if (
+			!this.isServerId(serverId) ||
+			!mcpServerSchema.shape.draftVersionId.safeParse(versionId).success
+		) {
+			throw new McpServerNotFoundError();
+		}
+		const { server } = await this.drafts.save(projectId, serverId, {
+			userId,
+			seenDraftVersionId: draftVersionId,
+			restoreVersionId: versionId,
+		});
+		return await this.withProject(server);
+	}
+
 	async update(
 		projectId: string,
 		serverId: string,
@@ -263,7 +284,7 @@ export class McpServersService {
 		}
 	}
 
-	private async find(projectId: string, serverId: string): Promise<McpServerRecord> {
+	async find(projectId: string, serverId: string): Promise<McpServerRecord> {
 		const server = this.isServerId(serverId)
 			? await this.servers.findInProject(projectId, serverId)
 			: null;
