@@ -1,6 +1,10 @@
 import type { SerializableAgentState } from '@n8n/agents';
 import { isRecord } from '@n8n/utils/is-record';
-import type { AgentBackgroundJobDto, AgentBuilderOpenSuspension } from '@n8n/api-types';
+import {
+	TOOL_CATALOG_CALL_TOOL_NAME,
+	type AgentBackgroundJobDto,
+	type AgentBuilderOpenSuspension,
+} from '@n8n/api-types';
 import { Logger } from '@n8n/backend-common';
 import { AgentsConfig } from '@n8n/config';
 import { Time } from '@n8n/constants';
@@ -426,6 +430,31 @@ export class AgentBackgroundJobService {
 			? new Date(Math.min(stored.expiresAt.getTime(), new Date(deadline).getTime()))
 			: stored.expiresAt;
 		return { ...stored, pending, token, kind, expiresAt };
+	}
+
+	/**
+	 * Fails each suspended or paused job whose open user action is a call of a tool that
+	 * `isEndedTool` accepts, and tells its agent why. Other user actions stay open. For a tool
+	 * whose state ended with the old process, for example a browser session.
+	 */
+	async failUserActionsOfEndedTools(isEndedTool: (toolName: string) => boolean, error: string) {
+		for (const job of await this.jobRepository.findWaitingSubAgentJobs({})) {
+			if (job.status !== 'suspended' && job.status !== 'paused') continue;
+			try {
+				const open = await this.getOpenSuspension(job);
+				if (open?.kind !== 'userAction' || !isEndedTool(calledToolName(open.pending))) continue;
+				await this.settle(
+					job.id,
+					{ status: 'failed', error },
+					{ status: job.status, timeoutAt: job.timeoutAt },
+				);
+			} catch (caught) {
+				this.logger.error('Failed to fail the user action of a background job', {
+					jobId: job.id,
+					error: caught,
+				});
+			}
+		}
 	}
 
 	async requestPause(
@@ -1811,4 +1840,13 @@ export class AgentBackgroundJobService {
 			return false;
 		}
 	}
+}
+
+/**
+ * The name of the tool that a call runs. A call through the tool catalog is stored as
+ * `call_tool`, with the name of the tool it runs in its input.
+ */
+function calledToolName({ toolName, input }: { toolName: string; input: unknown }): string {
+	if (toolName !== TOOL_CATALOG_CALL_TOOL_NAME) return toolName;
+	return isRecord(input) && typeof input.tool === 'string' ? input.tool : toolName;
 }

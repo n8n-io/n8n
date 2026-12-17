@@ -535,6 +535,79 @@ describe('SubAgentRunner', () => {
 		expect(await childAgent.stream.mock.calls[0][1]?.shouldPause?.()).toBe(true);
 	});
 
+	describe('input boundaries', () => {
+		const boundary = { messages: [], lastCreatedAt: 0, completing: true, canContinue: true };
+		const note = {
+			id: 'note-1',
+			createdAt: new Date(0),
+			role: 'user' as const,
+			content: [{ type: 'text' as const, text: 'Use the work account.' }],
+		};
+
+		it('acknowledges each input boundary so the child run goes on, and keeps added input out of the answer', async () => {
+			const acknowledge = vi.fn();
+			childAgent.stream.mockResolvedValue(
+				makeStreamResult([
+					{ type: 'input-boundary', acknowledge },
+					{ type: 'input', message: note },
+					...defaultStreamChunks,
+				]),
+			);
+			const onChunk = vi.fn();
+
+			const result = await runner.run(spawnRequest, {
+				parentAgentId,
+				projectId,
+				credentialProvider,
+				runType: 'production',
+				onChunk,
+			});
+
+			expect(acknowledge).toHaveBeenCalledTimes(1);
+			expect(onChunk.mock.calls.map(([chunk]: [StreamChunk]) => chunk.type)).toEqual([
+				'text-delta',
+				'finish',
+			]);
+			const finalizedRecord = agentExecutionService.finalizeExecution.mock.calls[0][1].record;
+			expect(finalizedRecord.assistantResponse).toBe('Child answer');
+			expect(result.result.messages).toEqual([
+				expect.objectContaining({ content: [{ type: 'text', text: 'Child answer' }] }),
+			]);
+		});
+
+		it("adds the runtime's pending input messages for the child thread at each input boundary", async () => {
+			const getPendingInputMessages = vi.fn(async () => [note]);
+			reconstructionService.reconstructFromResolvedSource.mockResolvedValue({
+				agent: childAgent as never,
+				toolRegistry: new Map(),
+				mcpServerAttributions: new Map(),
+				getPendingInputMessages,
+			});
+
+			const result = await runner.run(spawnRequest, {
+				parentAgentId,
+				projectId,
+				credentialProvider,
+				runType: 'production',
+			});
+
+			const onInputBoundary = childAgent.stream.mock.calls[0][1]?.onInputBoundary;
+			expect(await onInputBoundary?.(boundary)).toEqual([note]);
+			expect(getPendingInputMessages).toHaveBeenCalledWith(result.threadId, boundary);
+		});
+
+		it('sets no input boundary hook for a runtime without pending input messages', async () => {
+			await runner.run(spawnRequest, {
+				parentAgentId,
+				projectId,
+				credentialProvider,
+				runType: 'production',
+			});
+
+			expect(childAgent.stream.mock.calls[0][1]).not.toHaveProperty('onInputBoundary');
+		});
+	});
+
 	it('rebuilds the child through the shared reconstruction service and runs it with a fresh prompt', async () => {
 		agentExecutionService.startExecutionRecording.mockImplementation(
 			async (_params, startedAt) => ({

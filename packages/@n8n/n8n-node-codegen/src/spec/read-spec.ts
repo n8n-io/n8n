@@ -15,6 +15,8 @@ import type {
 
 const JSON_MEDIA_TYPE = 'application/json';
 
+const REQUEST_BODY = 'body';
+
 const METHODS: Record<string, HttpMethod> = {
 	delete: 'DELETE',
 	get: 'GET',
@@ -199,7 +201,7 @@ function readBodyParameters(operation: Operation, blockers: string[]): ApiParame
 
 	return [
 		{
-			name: 'body',
+			name: REQUEST_BODY,
 			location: 'wholeBody',
 			required: requestBody.required === true,
 			deprecated: body.deprecated === true,

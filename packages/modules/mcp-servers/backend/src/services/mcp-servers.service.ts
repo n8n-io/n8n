@@ -22,6 +22,7 @@ import {
 import { McpServerDraftChangedError } from '../errors/mcp-server-draft-changed.error';
 import { McpServerNotFoundError } from '../errors/mcp-server-not-found.error';
 import { McpServerUrlChangedError } from '../errors/mcp-server-url-changed.error';
+import { McpServerFilePort } from '../ports/file.port';
 import { RefreshTokenPort } from '../ports/refresh-token.port';
 import { classifyMcpServerBuilderError } from '../utils/mcp-server-builder-error';
 import type {
@@ -70,6 +71,7 @@ export class McpServersService {
 		private readonly refreshTokens: RefreshTokenPort,
 		private readonly drafts: McpServerDraftsService,
 		private readonly publishing: McpServerPublishService,
+		private readonly files: McpServerFilePort,
 	) {}
 
 	async create(
@@ -207,6 +209,8 @@ export class McpServersService {
 			if (!(await this.servers.softDelete(projectId, server.id))) {
 				throw new McpServerNotFoundError();
 			}
+			// The soft delete keeps the server row, so no cascade deletes the files.
+			await this.files.deleteAll({ projectId, serverId: server.id });
 			const serverAgeSeconds =
 				server.createdAt instanceof Date
 					? Math.max(0, Math.floor((Date.now() - server.createdAt.getTime()) / 1000))
@@ -287,7 +291,7 @@ export class McpServersService {
 
 	/**
 	 * The counts need `mcpServer:read`, as on the detail route. A custom role can grant
-	 * `mcpServer:list` without it: such a user gets `null` for both counts. The list sends counts
+	 * `mcpServer:list` without it: such a user gets `null` for every count. The list sends counts
 	 * only. The card loads the items from the detail route when the person opens the pill.
 	 */
 	private async toListItems(
@@ -297,9 +301,10 @@ export class McpServersService {
 		if (servers.length === 0) return [];
 		const readableServers = servers.filter((server) => canRead(server.projectId));
 		const readableIds = readableServers.map((server) => server.id);
-		const [rows, toolCounts, connectionCounts] = await Promise.all([
+		const [rows, toolCounts, fileCounts, connectionCounts] = await Promise.all([
 			this.servers.withProjects(servers),
 			this.tools.countByVersions(readableServers.map((server) => server.versionId)),
+			this.files.countByServers(readableIds),
 			this.connections.countActiveByServers(readableIds),
 		]);
 		return rows.map(({ server, project }) => {
@@ -307,6 +312,7 @@ export class McpServersService {
 			return {
 				...toResponse(server, project),
 				toolCount: readable ? (toolCounts.get(server.versionId) ?? 0) : null,
+				fileCount: readable ? (fileCounts.get(server.id) ?? 0) : null,
 				connectionCount: readable ? (connectionCounts.get(server.id) ?? 0) : null,
 			};
 		});
