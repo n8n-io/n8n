@@ -15,7 +15,7 @@ const props = withDefaults(
 		activityLabel?: string;
 		/** Replaces the generic "Thinking" while active. */
 		idleLabel?: string;
-		/** Replaces "Thought for Ns" when done. */
+		/** Replaces "Thought" when done. */
 		settledLabel?: string;
 		testId?: string;
 	}>(),

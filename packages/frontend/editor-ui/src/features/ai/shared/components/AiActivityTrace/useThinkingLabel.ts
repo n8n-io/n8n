@@ -1,6 +1,9 @@
 import { useI18n } from '@n8n/i18n';
-import { computed, onUnmounted, ref, watch } from 'vue';
-import { useThinkingWordRotation } from '../../composables/useThinkingWords';
+import { computed, inject, onUnmounted, ref, watch } from 'vue';
+import {
+	ThinkingStreamsProgressKey,
+	useThinkingWordRotation,
+} from '../../composables/useThinkingWords';
 import type { AiThinkingSegment } from './types';
 
 export interface ThinkingLabelSource {
@@ -10,7 +13,7 @@ export interface ThinkingLabelSource {
 	durationSec?: number;
 	activityLabel?: string;
 	idleLabel?: string;
-	/** Replaces "Thought for Ns" when done. */
+	/** Replaces "Thought" when done. */
 	settledLabel?: string;
 }
 
@@ -21,12 +24,16 @@ export function formatThinkingDuration(totalSec: number): string {
 }
 
 /**
- * Label of a thinking step. While active, it rotates thinking words, such as
- * "Pondering…". The trace text shows only in the
- * collapsed content. `meta` holds the elapsed time. When done, it reads "Thought for Ns".
+ * Label of a thinking step. When done, it reads "Thought". While active, it
+ * reads "Thinking…". A thread that provides `ThinkingStreamsProgressKey`, such
+ * as the variant of the draft workflow preview experiment, streams progress
+ * into the thinking step, so there the active label rotates
+ * thinking words, such as "Pondering…", and `meta` holds the elapsed time.
  */
 export function useThinkingLabel(source: () => ThinkingLabelSource) {
 	const i18n = useI18n();
+	const streamsProgress = inject(ThinkingStreamsProgressKey, undefined);
+	const simple = computed(() => streamsProgress?.value !== true);
 
 	const nowMs = ref(Date.now());
 	const activeSinceMs = ref<number | null>(null);
@@ -37,7 +44,8 @@ export function useThinkingLabel(source: () => ThinkingLabelSource) {
 
 	/** Rotates only while no caller label replaces it. */
 	const thinkingWord = useThinkingWordRotation({
-		active: () => isCounting.value && !source().activityLabel && !source().idleLabel,
+		active: () =>
+			!simple.value && isCounting.value && !source().activityLabel && !source().idleLabel,
 	});
 
 	const elapsedSec = computed(() => {
@@ -78,25 +86,15 @@ export function useThinkingLabel(source: () => ThinkingLabelSource) {
 	onUnmounted(stopTicker);
 
 	const label = computed(() => {
-		const { active, awaitingInput, durationSec, activityLabel, idleLabel, settledLabel } = source();
+		const { active, awaitingInput, activityLabel, idleLabel, settledLabel } = source();
 
 		if (!active) {
 			if (settledLabel) return settledLabel;
-			const observed = settledElapsedSec.value >= 1 ? settledElapsedSec.value : undefined;
-			const duration =
-				durationSec === undefined
-					? observed
-					: observed === undefined
-						? durationSec
-						: Math.max(durationSec, observed);
-			return duration === undefined
-				? i18n.baseText('ai.thinking.doneFallback')
-				: i18n.baseText('ai.thinking.done', {
-						interpolate: { duration: formatThinkingDuration(duration) },
-					});
+			return i18n.baseText('ai.thinking.simple.done');
 		}
 
 		if (awaitingInput === true) return i18n.baseText('ai.thinking.waitingForInput');
+		if (simple.value) return activityLabel ?? i18n.baseText('ai.thinking.simple.active');
 
 		return activityLabel ?? idleLabel ?? thinkingWord.value ?? i18n.baseText('ai.thinking.active');
 	});
@@ -112,7 +110,7 @@ export function useThinkingLabel(source: () => ThinkingLabelSource) {
 	});
 
 	const meta = computed(() =>
-		isCounting.value && elapsedSec.value >= 1
+		!simple.value && isCounting.value && elapsedSec.value >= 1
 			? formatThinkingDuration(elapsedSec.value)
 			: undefined,
 	);

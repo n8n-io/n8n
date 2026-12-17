@@ -40,20 +40,62 @@ describe('AiActivityTrace', () => {
 		createTestingPinia();
 	});
 
-	it('renders thinking as its own row, apart from the tool calls', () => {
-		const { getByTestId, getAllByTestId } = render([
-			{
-				kind: 'thinking',
-				id: 't',
-				segments: [{ content: 'Done.' }],
-				active: false,
-				durationSec: 3,
-			},
-			tool('a'),
+	it('keeps live thinking as a step', () => {
+		const { getByTestId } = render([
+			{ kind: 'thinking', id: 't', segments: [{ content: 'Looking.' }], active: true },
 		]);
 
-		expect(getByTestId('ai-thinking-step')).toHaveTextContent('Thought for 3s');
+		expect(getByTestId('ai-thinking-step')).toHaveAttribute('data-active', 'true');
+	});
+
+	it('shows finished reasoning as plain text, not as a thinking step', () => {
+		const { getAllByTestId, queryByTestId } = renderComponent({
+			props: {
+				items: [
+					{
+						kind: 'thinking',
+						id: 't',
+						segments: [{ content: 'Find the **nodes**.' }, { content: '  ' }],
+						active: false,
+						durationSec: 3,
+					},
+					{ kind: 'thinking', id: 'empty', segments: [], active: false },
+					tool('a'),
+				],
+			},
+		});
+
+		expect(queryByTestId('ai-thinking-step')).not.toBeInTheDocument();
+		const texts = getAllByTestId('ai-activity-text');
+		expect(texts).toHaveLength(1);
+		expect(texts[0].querySelector('strong')).toHaveTextContent('nodes');
 		expect(getAllByTestId('ai-activity-tool')).toHaveLength(1);
+	});
+
+	it('keeps the thinking slot before settled reasoning, including reasoning without text', () => {
+		const { getByText } = renderComponent({
+			props: {
+				items: [
+					{ kind: 'thinking', id: 'empty', segments: [], active: false },
+					{
+						kind: 'thinking',
+						id: 'settled',
+						segments: [{ content: 'Reasoning details.' }],
+						active: false,
+					},
+				],
+			},
+			slots: {
+				'thinking-prepend':
+					'<template #thinking-prepend="{ item }"><span>{{ item.id }} event</span></template>',
+			},
+		});
+
+		const emptyEvent = getByText('empty event');
+		const settledEvent = getByText('settled event');
+		const reasoning = getByText('Reasoning details.');
+		expect(emptyEvent.compareDocumentPosition(settledEvent)).toBe(Node.DOCUMENT_POSITION_FOLLOWING);
+		expect(settledEvent.compareDocumentPosition(reasoning)).toBe(Node.DOCUMENT_POSITION_FOLLOWING);
 	});
 
 	it('groups adjacent tool calls under a count', async () => {

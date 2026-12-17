@@ -76,10 +76,20 @@ export interface AiActivityStepItem {
 	testId?: string;
 }
 
+/** Text that the agent writes between its steps. It shows as a message, not in a panel. */
+export interface AiActivityTextItem {
+	kind: 'text';
+	id: string;
+	/** Markdown. */
+	content: string;
+	streaming?: boolean;
+}
+
 export type AiActivityItem<TTool = unknown> =
 	| AiActivityThinkingItem
 	| AiActivityToolItem<TTool>
-	| AiActivityStepItem;
+	| AiActivityStepItem
+	| AiActivityTextItem;
 
 /** Adjacent tool calls, made by `groupActivityItems`. */
 export interface AiActivityToolGroupItem<TTool = unknown> {
