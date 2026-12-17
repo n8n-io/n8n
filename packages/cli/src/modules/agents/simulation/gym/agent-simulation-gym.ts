@@ -24,6 +24,7 @@ export interface AgentSimulationGym {
 	/**
 	 * The Gym vendor that serves a host, for example `slack` for `slack.com`. When more than one
 	 * vendor has the host, `nodeType` is the node that sends the request and selects its own vendor.
+	 * When its own vendor does not serve the host, the shared default of the host serves it.
 	 * `undefined` when no vendor, or no single vendor, serves the host for that node. With
 	 * `providers`, only a vendor of these providers counts.
 	 */
