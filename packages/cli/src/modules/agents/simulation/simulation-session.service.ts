@@ -648,20 +648,14 @@ export class SimulationSessionService {
 				.filter((action) => action.committedAt === undefined && action.failedAt === undefined)
 				.map((action) => action.actionId);
 			const ttlMs = this.savedWorldTtlMs(entry);
-			const replacing = entry.revision === undefined ? entry.replaces : undefined;
-			let revision = await store.save(
-				key,
-				data,
-				entry.revision ?? replacing,
-				ttlMs,
-				generation,
-				pending,
-			);
-			// The world that this session replaces left the store during the turn, so nothing is
-			// saved now. The generation check still stops a save from before a reset.
+			const expected = entry.revision ?? entry.replaces;
+			let revision = await store.save(key, data, expected, ttlMs, generation, pending);
+			// The saved world that this session holds or replaces left the store during the turn
+			// (it expired, or another main deleted it), so nothing is saved now. A newer world of
+			// another main stays. The generation check still stops a save from before a reset.
 			if (
 				revision === undefined &&
-				replacing !== undefined &&
+				expected !== undefined &&
 				(await store.revision(key)) === undefined
 			) {
 				revision = await store.save(key, data, undefined, ttlMs, generation, pending);

@@ -788,6 +788,64 @@ describe('a TypeScript AI Gym test chat across two mains', () => {
 		});
 	});
 
+	it('keeps the held actions of a restored world when its saved copy leaves the store during the turn', async () => {
+		const [mainA, mainB] = [startMain('main-a'), startMain('main-b')];
+		const testChatId = newTestChat();
+		const key = `user-1:project-1:agent-1:${testChatId}`;
+		const first = await turn(mainA, testChatId, 'Send_Slack');
+		logger.warn.mockClear();
+
+		const onB = await startTurn(mainB, testChatId);
+		expect(onB.worldId).toBe(first.session.worldId);
+		const post = await callTool(onB, 'Send_Slack');
+		// The saved copy that main B restored expires, or main A deletes it, during the turn.
+		await store.delete(key);
+		await onB.saveWorld();
+
+		expect(logger.warn).not.toHaveBeenCalledWith(
+			expect.stringContaining('Another main saved the test chat world first'),
+			expect.anything(),
+		);
+		const stored = await store.load(key);
+		expect(
+			JSON.parse(stored!.data).heldActions.map((action: { actionId: string }) => action.actionId),
+		).toEqual([first.toolCallId, post.toolCallId]);
+		// Main A restores the saved world for the commit, so the held actions of both turns run.
+		await expect(
+			commitOn(mainA, testChatId, [first.toolCallId, post.toolCallId]),
+		).resolves.toMatchObject({
+			results: [
+				{ actionId: first.toolCallId, status: 'done' },
+				{ actionId: post.toolCallId, status: 'done' },
+			],
+		});
+	});
+
+	it('keeps the newer copy of another main over the save of a restored world', async () => {
+		const [mainA, mainB] = [startMain('main-a'), startMain('main-b')];
+		const testChatId = newTestChat();
+		const key = `user-1:project-1:agent-1:${testChatId}`;
+		await turn(mainA, testChatId, 'Send_Slack');
+
+		const onB = await startTurn(mainB, testChatId);
+		const post = await callTool(onB, 'Send_Slack');
+		// Main A saves a newer copy during the turn on main B.
+		const newer = await turn(mainA, testChatId, 'Send_Slack');
+		const revision = await store.revision(key);
+		logger.warn.mockClear();
+		await onB.saveWorld();
+
+		expect(logger.warn).toHaveBeenCalledWith(
+			expect.stringContaining('Another main saved the test chat world first'),
+			expect.anything(),
+		);
+		await expect(store.revision(key)).resolves.toBe(revision);
+		const stored = JSON.parse((await store.load(key))!.data);
+		const ids = stored.heldActions.map((action: { actionId: string }) => action.actionId);
+		expect(ids).toContain(newer.toolCallId);
+		expect(ids).not.toContain(post.toolCallId);
+	});
+
 	it('keeps the claim of a replayed action while a saved world still lists it as pending', async () => {
 		let offset = 0;
 		const clocked = new InMemorySimulationWorldStore(() => Date.now() + offset);
