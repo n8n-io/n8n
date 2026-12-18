@@ -211,7 +211,7 @@ function onSelect(id: string) {
 		</template>
 		<template v-if="message && !loading" #footer>
 			<N8nText
-				:class="$style.note"
+				:class="[$style.note, $style.message]"
 				size="small"
 				color="text-light"
 				role="status"
@@ -247,5 +247,12 @@ function onSelect(id: string) {
 	max-width: calc(var(--spacing--5xl) * 1.5);
 	padding: var(--spacing--2xs) var(--spacing--xs);
 	white-space: normal;
+}
+
+/* The message wraps to the width of the list and never widens it. */
+.message {
+	box-sizing: border-box;
+	width: 0;
+	min-width: 100%;
 }
 </style>
