@@ -16,6 +16,7 @@
 | Name | Type | Definition |
 | ---- | ---- | ---------- |
 | CHK_wf_field_value_one_value | CHECK | CHECK (((("optionId" IS NOT NULL) AND ("userId" IS NULL)) OR (("optionId" IS NULL) AND ("userId" IS NOT NULL)))) |
+| CHK_wf_field_value_single_value_key | CHECK | CHECK (((("singleValueKey" IS NULL) OR (("singleValueKey")::text = ("definitionId")::text)) AND (("userId" IS NULL) OR ("singleValueKey" IS NOT NULL)))) |
 | FK_wf_field_value_definitionId | FOREIGN KEY | FOREIGN KEY ("definitionId") REFERENCES custom_field_definition(id) ON DELETE CASCADE |
 | FK_wf_field_value_optionId | FOREIGN KEY | FOREIGN KEY ("optionId") REFERENCES custom_field_option(id) ON DELETE CASCADE |
 | FK_wf_field_value_userId | FOREIGN KEY | FOREIGN KEY ("userId") REFERENCES "user"(id) ON DELETE CASCADE |
@@ -33,6 +34,7 @@
 | IDX_wf_field_value_def_user_resource | CREATE UNIQUE INDEX "IDX_wf_field_value_def_user_resource" ON public.workflow_custom_field_value USING btree ("definitionId", "userId", "workflowId") |
 | IDX_wf_field_value_optionId | CREATE INDEX "IDX_wf_field_value_optionId" ON public.workflow_custom_field_value USING btree ("optionId") |
 | IDX_wf_field_value_single_value_resource | CREATE UNIQUE INDEX "IDX_wf_field_value_single_value_resource" ON public.workflow_custom_field_value USING btree ("singleValueKey", "workflowId") |
+| IDX_wf_field_value_userId | CREATE INDEX "IDX_wf_field_value_userId" ON public.workflow_custom_field_value USING btree ("userId") |
 | IDX_wf_field_value_workflowId | CREATE INDEX "IDX_wf_field_value_workflowId" ON public.workflow_custom_field_value USING btree ("workflowId") |
 | PK_c3e132420100fb1ad07e55bef5e | CREATE UNIQUE INDEX "PK_c3e132420100fb1ad07e55bef5e" ON public.workflow_custom_field_value USING btree (id) |
 

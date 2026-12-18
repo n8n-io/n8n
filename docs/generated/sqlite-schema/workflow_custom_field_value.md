@@ -6,7 +6,7 @@
 <summary><strong>Table Definition</strong></summary>
 
 ```sql
-CREATE TABLE "workflow_custom_field_value" ("id" varchar(36) PRIMARY KEY NOT NULL, "definitionId" varchar(36) NOT NULL, "workflowId" varchar(36) NOT NULL, "optionId" varchar(36), "userId" varchar, "singleValueKey" varchar(36), CONSTRAINT "CHK_wf_field_value_one_value" CHECK (("optionId" IS NOT NULL AND "userId" IS NULL) OR ("optionId" IS NULL AND "userId" IS NOT NULL)), CONSTRAINT "FK_wf_field_value_definitionId" FOREIGN KEY ("definitionId") REFERENCES "custom_field_definition" ("id") ON DELETE CASCADE, CONSTRAINT "FK_wf_field_value_workflowId" FOREIGN KEY ("workflowId") REFERENCES "workflow_entity" ("id") ON DELETE CASCADE, CONSTRAINT "FK_wf_field_value_optionId" FOREIGN KEY ("optionId") REFERENCES "custom_field_option" ("id") ON DELETE CASCADE, CONSTRAINT "FK_wf_field_value_userId" FOREIGN KEY ("userId") REFERENCES "user" ("id") ON DELETE CASCADE)
+CREATE TABLE "workflow_custom_field_value" ("id" varchar(36) PRIMARY KEY NOT NULL, "definitionId" varchar(36) NOT NULL, "workflowId" varchar(36) NOT NULL, "optionId" varchar(36), "userId" varchar, "singleValueKey" varchar(36), CONSTRAINT "CHK_wf_field_value_one_value" CHECK (("optionId" IS NOT NULL AND "userId" IS NULL) OR ("optionId" IS NULL AND "userId" IS NOT NULL)), CONSTRAINT "CHK_wf_field_value_single_value_key" CHECK (("singleValueKey" IS NULL OR "singleValueKey" = "definitionId") AND ("userId" IS NULL OR "singleValueKey" IS NOT NULL)), CONSTRAINT "FK_wf_field_value_definitionId" FOREIGN KEY ("definitionId") REFERENCES "custom_field_definition" ("id") ON DELETE CASCADE, CONSTRAINT "FK_wf_field_value_workflowId" FOREIGN KEY ("workflowId") REFERENCES "workflow_entity" ("id") ON DELETE CASCADE, CONSTRAINT "FK_wf_field_value_optionId" FOREIGN KEY ("optionId") REFERENCES "custom_field_option" ("id") ON DELETE CASCADE, CONSTRAINT "FK_wf_field_value_userId" FOREIGN KEY ("userId") REFERENCES "user" ("id") ON DELETE CASCADE)
 ```
 
 </details>
@@ -27,6 +27,7 @@ CREATE TABLE "workflow_custom_field_value" ("id" varchar(36) PRIMARY KEY NOT NUL
 | Name | Type | Definition |
 | ---- | ---- | ---------- |
 | - | CHECK | CHECK (("optionId" IS NOT NULL AND "userId" IS NULL) OR ("optionId" IS NULL AND "userId" IS NOT NULL)) |
+| - | CHECK | CHECK (("singleValueKey" IS NULL OR "singleValueKey" = "definitionId") AND ("userId" IS NULL OR "singleValueKey" IS NOT NULL)) |
 | - (Foreign key ID: 0) | FOREIGN KEY | FOREIGN KEY (userId) REFERENCES user (id) ON UPDATE NO ACTION ON DELETE CASCADE MATCH NONE |
 | - (Foreign key ID: 1) | FOREIGN KEY | FOREIGN KEY (optionId) REFERENCES custom_field_option (id) ON UPDATE NO ACTION ON DELETE CASCADE MATCH NONE |
 | - (Foreign key ID: 2) | FOREIGN KEY | FOREIGN KEY (workflowId) REFERENCES workflow_entity (id) ON UPDATE NO ACTION ON DELETE CASCADE MATCH NONE |
@@ -42,6 +43,7 @@ CREATE TABLE "workflow_custom_field_value" ("id" varchar(36) PRIMARY KEY NOT NUL
 | IDX_wf_field_value_def_user_resource | CREATE UNIQUE INDEX "IDX_wf_field_value_def_user_resource" ON "workflow_custom_field_value" ("definitionId", "userId", "workflowId")  |
 | IDX_wf_field_value_optionId | CREATE INDEX "IDX_wf_field_value_optionId" ON "workflow_custom_field_value" ("optionId")  |
 | IDX_wf_field_value_single_value_resource | CREATE UNIQUE INDEX "IDX_wf_field_value_single_value_resource" ON "workflow_custom_field_value" ("singleValueKey", "workflowId")  |
+| IDX_wf_field_value_userId | CREATE INDEX "IDX_wf_field_value_userId" ON "workflow_custom_field_value" ("userId")  |
 | IDX_wf_field_value_workflowId | CREATE INDEX "IDX_wf_field_value_workflowId" ON "workflow_custom_field_value" ("workflowId")  |
 | sqlite_autoindex_workflow_custom_field_value_1 | PRIMARY KEY (id) |
 

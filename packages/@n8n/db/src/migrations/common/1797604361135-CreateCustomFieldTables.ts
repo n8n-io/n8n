@@ -81,6 +81,8 @@ export class CreateCustomFieldTables1797604361135 implements ReversibleMigration
 		for (const { tableName, shortName, resourceColumn, resourceTable } of valueTables) {
 			const optionId = escape.columnName('optionId');
 			const userId = escape.columnName('userId');
+			const definitionId = escape.columnName('definitionId');
+			const singleValueKey = escape.columnName('singleValueKey');
 
 			await createTable(tableName)
 				.withColumns(
@@ -100,6 +102,11 @@ export class CreateCustomFieldTables1797604361135 implements ReversibleMigration
 				.withCheck(
 					`CHK_${tablePrefix}${shortName}_one_value`,
 					`(${optionId} IS NOT NULL AND ${userId} IS NULL) OR (${optionId} IS NULL AND ${userId} IS NOT NULL)`,
+				)
+				// A user value is always single-value, and the key is always its own definition id.
+				.withCheck(
+					`CHK_${tablePrefix}${shortName}_single_value_key`,
+					`(${singleValueKey} IS NULL OR ${singleValueKey} = ${definitionId}) AND (${userId} IS NULL OR ${singleValueKey} IS NOT NULL)`,
 				)
 				.withForeignKey('definitionId', {
 					tableName: definitionTable,
@@ -147,6 +154,7 @@ export class CreateCustomFieldTables1797604361135 implements ReversibleMigration
 				`IDX_${tablePrefix}${shortName}_single_value_resource`,
 			);
 			await createIndex(tableName, ['optionId'], false, `IDX_${tablePrefix}${shortName}_optionId`);
+			await createIndex(tableName, ['userId'], false, `IDX_${tablePrefix}${shortName}_userId`);
 			await createIndex(
 				tableName,
 				[resourceColumn],
