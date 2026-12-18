@@ -4,12 +4,14 @@ import { describe, it, expect, vi } from 'vitest';
 import { __prepareForTransfer } from '../serialize';
 import type { SentinelDecoder, TransferSentinel } from '../transfer';
 import {
+	encodeOnce,
 	isBoxedPrimitive,
 	isEscapedTransferValue,
 	isOpaqueTransferValue,
 	isPlainObject,
 	isStructuredCloneBuiltin,
 	isTransferSentinel,
+	newObjectWalk,
 	transferTypeOf,
 	unboxPrimitive,
 	ERROR_SENTINEL_KEY,
@@ -408,4 +410,162 @@ describe('__prepareForTransfer', () => {
 
 		expect(prepared.__props).toStrictEqual({ self: undefined });
 	});
+<<<<<<< HEAD
+=======
+
+	it('reports each encoded Error and its sentinel when onEncodeError is given', () => {
+		const inner = new Error('inner');
+		const outer = new Error('outer', { cause: inner });
+		const recorded = new Map<Error, object>();
+
+		const prepared = __prepareForTransfer(outer, {
+			onEncodeError: (error, sentinel) => {
+				recorded.set(error, sentinel);
+			},
+		}) as { __cause: object };
+
+		expect(recorded.get(outer)).toBe(prepared);
+		expect(recorded.get(inner)).toBe(prepared.__cause);
+	});
+
+	it('skips reporting nested Error markers truncated by an enclosing open object', () => {
+		const a = new Error('a') as Error & { child?: Error };
+		const b = new Error('b') as Error & { parent?: Error };
+		a.child = b;
+		b.parent = a;
+		const recorded: Array<[Error, object]> = [];
+
+		const prepared = __prepareForTransfer([a, b], {
+			onEncodeError: (error, sentinel) => {
+				recorded.push([error, sentinel]);
+			},
+		}) as [object, object];
+
+		expect(recorded).toStrictEqual([
+			[a, prepared[0]],
+			[b, prepared[1]],
+		]);
+	});
+
+	it('skips reporting a sibling Error that reuses a truncated cached object', () => {
+		const a = new Error('a') as Error & { first?: unknown; second?: unknown };
+		const b = new Error('b') as Error & { d?: unknown };
+		const c = new Error('c') as Error & { d?: unknown };
+		const d = new Error('d') as Error & { back?: unknown };
+		b.d = d;
+		d.back = b;
+		c.d = d;
+		a.first = { b };
+		a.second = c;
+		const recorded: Error[] = [];
+
+		__prepareForTransfer([a, c], {
+			onEncodeError: (error) => {
+				recorded.push(error);
+			},
+		});
+
+		expect(recorded).toStrictEqual([b, a, d, c]);
+	});
+
+	it('rejects a plain cycle when the options give no onPlainCycle', () => {
+		let reads = 0;
+		const object = {
+			get self() {
+				reads++;
+				return object;
+			},
+		};
+
+		expect(() => __prepareForTransfer(object, { onEncodeError: () => {} })).toThrow(RangeError);
+		expect(reads).toBeLessThan(100);
+	});
+
+	it('calls onPlainCycle when a plain object or array refers to itself outside an Error', () => {
+		const obj: Record<string, unknown> = { a: 1 };
+		obj.self = obj;
+		const arr: unknown[] = [1];
+		arr.push(arr);
+		const onPlainCycle = (): never => {
+			throw new Error('plain cycle');
+		};
+
+		expect(() => __prepareForTransfer(obj, { onPlainCycle })).toThrow('plain cycle');
+		expect(() => __prepareForTransfer(arr, { onPlainCycle })).toThrow('plain cycle');
+
+		// Shared acyclic plain objects are still allowed and not treated as cycles.
+		const shared = { x: 1 };
+		expect(__prepareForTransfer({ left: shared, right: shared }, { onPlainCycle })).toStrictEqual({
+			left: { x: 1 },
+			right: { x: 1 },
+		});
+	});
+
+	it('removes an object from walk.open when encodeOnce throws', () => {
+		const walk = newObjectWalk();
+		const shared = { a: 1 };
+
+		expect(() =>
+			encodeOnce(shared, walk, () => {
+				throw new Error('transient error');
+			}),
+		).toThrow('transient error');
+		expect(walk.open.has(shared)).toBe(false);
+		expect(encodeOnce(shared, walk, (value) => ({ encoded: (value as { a: number }).a }))).toEqual({
+			encoded: 1,
+		});
+	});
+
+	it('encodes a shared object after an Error toJSON encoding failure in the same walk', () => {
+		let reads = 0;
+		const shared = {
+			get value() {
+				reads++;
+				if (reads === 1) {
+					throw new Error('first read failed');
+				}
+				return 42;
+			},
+		};
+		class JsonError extends Error {
+			toJSON() {
+				return shared;
+			}
+		}
+		const outer = Object.assign(new Error('outer'), {
+			first: new JsonError('inner'),
+			second: shared,
+		});
+
+		const prepared = __prepareForTransfer(outer) as {
+			__props: { second: unknown };
+		};
+
+		expect(prepared.__props.second).toEqual({ value: 42 });
+	});
+
+	it('invokes onCreate in rebuildErrorValue before decoding children', () => {
+		const sentinel = errorToSentinel(
+			Object.assign(new Error('loop'), { marker: 'self' }),
+			(v) => v,
+		);
+		let created: Error | undefined;
+
+		const rebuilt = rebuildErrorValue(
+			sentinel,
+			(child) => {
+				if (child && typeof child === 'object' && 'marker' in child) {
+					return { self: created };
+				}
+				return child;
+			},
+			(error) => {
+				created = error;
+			},
+		) as Error & { self?: unknown };
+
+		expect(created).toBe(rebuilt);
+		expect(rebuilt.self).toBe(rebuilt);
+	});
+>>>>>>> 866998c5 (fix(core): Clean up walk.open when encodeOnce throws (#46150))
 });
