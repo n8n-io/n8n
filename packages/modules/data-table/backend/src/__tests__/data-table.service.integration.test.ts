@@ -1841,6 +1841,88 @@ describe('dataTable', () => {
 		});
 	});
 
+	describe('insertRowsWithTimestamps', () => {
+		it('keeps the times that a row gives and sets the database time on the other rows', async () => {
+			const { id: dataTableId } = await dataTableService.createDataTable(project1.id, {
+				name: 'dataTable',
+				columns: [{ name: 'name', type: 'string' }],
+			});
+			const before = Date.now();
+
+			await dataTableService.insertRowsWithTimestamps(dataTableId, project1.id, [
+				{
+					name: 'both',
+					createdAt: '2025-08-14T09:00:00.000Z',
+					updatedAt: '2025-08-15T10:30:00.000Z',
+				},
+				{ name: 'created only', createdAt: '2025-08-14T09:00:00.000Z' },
+				{ name: 'updated only', updatedAt: '2025-08-16T08:00:00.000Z' },
+				{ name: 'none' },
+			]);
+
+			const { data } = await dataTableService.getManyRowsAndCount(dataTableId, project1.id, {
+				sortBy: ['id', 'ASC'],
+			});
+			const times = data.map((row) => ({
+				name: row.name,
+				createdAt: new Date(row.createdAt).toISOString(),
+				updatedAt: new Date(row.updatedAt).toISOString(),
+			}));
+			expect(times.slice(0, 3)).toEqual([
+				{
+					name: 'both',
+					createdAt: '2025-08-14T09:00:00.000Z',
+					updatedAt: '2025-08-15T10:30:00.000Z',
+				},
+				{
+					name: 'created only',
+					createdAt: '2025-08-14T09:00:00.000Z',
+					updatedAt: '2025-08-14T09:00:00.000Z',
+				},
+				{
+					name: 'updated only',
+					createdAt: '2025-08-16T08:00:00.000Z',
+					updatedAt: '2025-08-16T08:00:00.000Z',
+				},
+			]);
+			// The database stores whole seconds on some engines.
+			expect(new Date(times[3].createdAt).getTime()).toBeGreaterThanOrEqual(before - 1000);
+		});
+
+		it('finds the rows with a filter on createdAt', async () => {
+			const { id: dataTableId } = await dataTableService.createDataTable(project1.id, {
+				name: 'dataTable',
+				columns: [{ name: 'name', type: 'string' }],
+			});
+
+			await dataTableService.insertRowsWithTimestamps(dataTableId, project1.id, [
+				{ name: 'old', createdAt: '2025-08-10T09:00:00.000Z' },
+				{ name: 'new', createdAt: '2025-08-14T09:00:00.000Z' },
+			]);
+
+			const { data } = await dataTableService.getManyRowsAndCount(dataTableId, project1.id, {
+				filter: {
+					type: 'and',
+					filters: [
+						{ columnName: 'createdAt', condition: 'gt', value: '2025-08-12T00:00:00.000Z' },
+					],
+				},
+			});
+			expect(data.map((row) => row.name)).toEqual(['new']);
+		});
+
+		it('refuses a column that the table does not have', async () => {
+			const { id: dataTableId } = await dataTableService.createDataTable(project1.id, {
+				name: 'dataTable',
+				columns: [{ name: 'name', type: 'string' }],
+			});
+
+			await expect(
+				dataTableService.insertRowsWithTimestamps(dataTableId, project1.id, [{ name: 'a', id: 7 }]),
+			).rejects.toThrow(DataTableValidationError);
+		});
+	});
+
 	describe('upsertRow', () => {
 		it('should update a row if filter matches', async () => {
 			// ARRANGE
