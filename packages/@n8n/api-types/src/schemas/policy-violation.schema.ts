@@ -8,6 +8,17 @@ export const POLICY_VIOLATION_KIND = {
 	executionLimit: 'execution-limit',
 } as const;
 
+/** Who sets the policy behind a violation. */
+export const POLICY_VIOLATION_MANAGED_BY = {
+	/** n8n itself, for example a hardening rule or a deprecation. */
+	n8n: 'n8n',
+	/** An admin of this instance or project. */
+	admin: 'admin',
+} as const;
+
+export type PolicyViolationManagedBy =
+	(typeof POLICY_VIOLATION_MANAGED_BY)[keyof typeof POLICY_VIOLATION_MANAGED_BY];
+
 /** The `subjectType` values n8n emits today. The schema stays open to others. */
 export const POLICY_VIOLATION_SUBJECT_TYPE = {
 	nodeType: 'nodeType',
@@ -40,6 +51,14 @@ export const policyViolationSchema = z.object({
 
 	/** Which level objected. Usually `'instance'` or `'project'`, but treat it as open. */
 	scope: z.string().optional(),
+
+	/**
+	 * Who sets the policy: n8n itself or an admin. Absent means `'admin'`. Use it to tell an n8n
+	 * policy from an admin policy, because both can have the same `scope`.
+	 */
+	managedBy: z
+		.enum([POLICY_VIOLATION_MANAGED_BY.n8n, POLICY_VIOLATION_MANAGED_BY.admin])
+		.optional(),
 
 	/** The rule that decided, if a rule did rather than a fallback default. */
 	matchedRuleId: z.string().optional(),

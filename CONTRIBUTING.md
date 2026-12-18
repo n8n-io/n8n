@@ -201,6 +201,10 @@ checked out and set up:
    pnpm build
    ```
 
+   Use `pnpm build:checked` to build and run all workspace type checks together.
+   Use `pnpm typecheck:frontend` to check the editor, shared frontend packages, and frontend modules.
+   Both commands build dependencies and reuse cached results after each edit.
+
 ### Start
 
 To start n8n execute:

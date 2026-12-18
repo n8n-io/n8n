@@ -22,7 +22,6 @@ test.describe(
 			EXECUTION_IMPORTED: 'Execution data imported',
 			PROBLEM_IN_NODE: 'Problem in node',
 			SUCCESSFUL: 'Successful',
-			DATA_NOT_IMPORTED: "Some execution data wasn't imported",
 		};
 
 		test.beforeEach(async ({ n8n }) => {
@@ -158,28 +157,5 @@ test.describe(
 			expect(pinnedNodeNames).not.toContain('HTTP Request');
 			expect(pinnedNodeNames).toContain('When clicking ‘Execute workflow’');
 		});
-
-		test.fixme('should show error for pinned data mismatch', async ({ n8n }) => {
-			// Create workflow, execute, and pin data
-			await createBasicWorkflow(n8n, URLS.SUCCESS);
-			await n8n.workflowComposer.executeWorkflowAndWaitForNotification(NOTIFICATIONS.SUCCESSFUL);
-
-			await n8n.canvasComposer.pinNodeData('HTTP Request');
-			await n8n.workflowComposer.executeWorkflowAndWaitForNotification(NOTIFICATIONS.SUCCESSFUL);
-
-			// Delete node to create mismatch
-			await n8n.canvas.deleteNodeByName('HTTP Request');
-
-			// Try to copy execution and verify error
-			await attemptCopyToEditor(n8n);
-			await n8n.notifications.waitForNotificationAndClose(NOTIFICATIONS.DATA_NOT_IMPORTED);
-			expect(n8n.page.url()).toContain('/debug');
-		});
-
-		async function attemptCopyToEditor(n8n: n8nPage) {
-			await n8n.canvas.clickExecutionsTab();
-			await n8n.executions.clickLastExecutionItem();
-			await n8n.executions.clickCopyToEditorButton();
-		}
 	},
 );

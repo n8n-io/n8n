@@ -9,7 +9,7 @@ import {
 	type PublishAgentDto,
 } from '@n8n/api-types';
 import { Logger } from '@n8n/backend-common';
-import { EventService, TelemetryProxy, loginIdOf } from '@n8n/backend-services';
+import { EventService, TelemetryProxy, loginOf } from '@n8n/backend-services';
 import {
 	CredentialsRepository,
 	TransactionRunner,
@@ -410,7 +410,7 @@ export class AgentPublishService {
 			user,
 			agentId,
 			projectId,
-			loginId: loginIdOf(ctx),
+			...loginOf(ctx),
 		});
 		this.telemetry.track(TELEMETRY_EVENT.AGENTS.USER_ARCHIVED_AGENT, {
 			agent_id: agentId,
@@ -437,7 +437,7 @@ export class AgentPublishService {
 			user,
 			agentId,
 			projectId,
-			loginId: loginIdOf(ctx),
+			...loginOf(ctx),
 		});
 		this.telemetry.track(TELEMETRY_EVENT.AGENTS.USER_UNARCHIVED_AGENT, {
 			agent_id: agentId,

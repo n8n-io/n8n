@@ -1,0 +1,5 @@
+{
+	"extends": "@n8n/typescript-config/tsconfig.frontend-module.json",
+	// The base has this `include` too. `vize check` does not expand `${configDir}`, so it needs it here.
+	"include": ["src/**/*.ts", "src/**/*.vue"]
+}

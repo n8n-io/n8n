@@ -170,6 +170,8 @@ export type CanvasNodeData = {
 
 export type CanvasNode = Node<CanvasNodeData>;
 
+export const CANVAS_NODE_TYPE = 'canvas-node';
+export const CANVAS_EDGE_TYPE = 'canvas-edge';
 export const CANVAS_NODE_GROUP_TYPE = 'canvas-node-group';
 export const CANVAS_NODE_GROUP_ID_PREFIX = 'group:';
 export const CANVAS_NODE_GROUP_INPUT_HANDLE = `${CanvasConnectionMode.Input}/${NodeConnectionTypes.Main}/0`;
