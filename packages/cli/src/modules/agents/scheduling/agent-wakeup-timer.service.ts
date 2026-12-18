@@ -65,6 +65,8 @@ export const WAKEUP_REASON_MAX_CHARS = 1000;
 export const WAKEUP_METADATA_MAX_BYTES = 4096;
 const WAKEUP_TIMER_GROUP_TYPE = 'agent-wakeup-timer';
 const FALLBACK_BUSY_RETRY_MS = 15_000;
+const FALLBACK_ERROR_RETRY_BASE_MS = 15_000;
+const FALLBACK_ERROR_MAX_RETRIES = 5;
 const WAKE_LOCK_WAIT_MS = 250;
 const WAKE_LOCK_TTL_MS = 30_000;
 export { wakeupTargetThreadId };
@@ -542,12 +544,16 @@ export class AgentWakeupTimerService {
 		});
 	}
 
-	private scheduleLocalTimer(timer: AgentWakeupTimer, fireAt: Date = timer.wakeAt): void {
+	private scheduleLocalTimer(
+		timer: AgentWakeupTimer,
+		fireAt: Date = timer.wakeAt,
+		attempt = 0,
+	): void {
 		const groupId = groupIdForTimer(timer);
 		const group = wakeupTaskGroup(groupId);
 		this.scheduledTaskManager.deregisterTarget(group, timer.id);
 		const registered = this.scheduledTaskManager.registerOnce(group, timer.id, fireAt, () => {
-			this.triggerLocalFire(timer);
+			this.triggerLocalFire(timer, attempt);
 		});
 		if (!registered && !this.instanceSettings.isLeader) {
 			this.broadcastWakeupChanged(timer.agentId, timer.id, groupId);
@@ -561,16 +567,31 @@ export class AgentWakeupTimerService {
 		});
 	}
 
-	private triggerLocalFire(timer: AgentWakeupTimer): void {
+	private triggerLocalFire(timer: AgentWakeupTimer, attempt = 0): void {
 		void this.handleScheduledFire(timer.id).catch((error: unknown) => {
 			if (isBusyWakeError(error)) {
-				this.scheduleLocalTimer(timer, new Date(Date.now() + FALLBACK_BUSY_RETRY_MS));
+				this.scheduleLocalTimer(timer, new Date(Date.now() + FALLBACK_BUSY_RETRY_MS), attempt);
 				return;
 			}
 			const message = error instanceof Error ? error.message : String(error);
-			this.logger.warn('Fallback wakeup timer fire failed', {
+			if (attempt < FALLBACK_ERROR_MAX_RETRIES) {
+				const nextAttempt = attempt + 1;
+				const retryDelayMs = FALLBACK_ERROR_RETRY_BASE_MS * 2 ** attempt;
+				this.logger.warn('Fallback wakeup timer fire failed; scheduling retry', {
+					timerId: timer.id,
+					threadId: timer.threadId,
+					attempt: nextAttempt,
+					maxRetries: FALLBACK_ERROR_MAX_RETRIES,
+					retryDelayMs,
+					error: message,
+				});
+				this.scheduleLocalTimer(timer, new Date(Date.now() + retryDelayMs), nextAttempt);
+				return;
+			}
+			this.logger.warn('Fallback wakeup timer fire failed; retry limit reached', {
 				timerId: timer.id,
 				threadId: timer.threadId,
+				attempts: attempt,
 				error: message,
 			});
 		});

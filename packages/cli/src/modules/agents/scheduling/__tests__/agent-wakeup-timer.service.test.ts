@@ -678,5 +678,32 @@ describe('AgentWakeupTimerService', () => {
 				new Date(now.getTime() + 15_000),
 			);
 		});
+
+		it('re-arms a fallback local timer with backoff and caps retries on non-busy errors', async () => {
+			globalConfig.scheduler.enabled = false;
+			const timer = makeTimer({ wakeAt: new Date(now.getTime() - 1_000) });
+			timerRepository.findAllPending.mockResolvedValue([timer]);
+			vi.spyOn(service, 'handleScheduledFire').mockRejectedValue(new Error('DB connection lost'));
+
+			await service.rearmPendingLocalTimers();
+			await Promise.resolve();
+			await Promise.resolve();
+
+			const expectedDelays = [15_000, 30_000, 60_000, 120_000, 240_000];
+			for (const [i, delayMs] of expectedDelays.entries()) {
+				expect(scheduledTaskManager.registerOnce).toHaveBeenCalledTimes(i + 1);
+				expect(scheduledTaskManager.registerOnce.mock.calls[i]?.[2]).toEqual(
+					new Date(now.getTime() + delayMs),
+				);
+				const callback = scheduledTaskManager.registerOnce.mock.calls[i]?.[3];
+				expect(typeof callback).toBe('function');
+				callback?.(new Date(now.getTime() + delayMs));
+				await Promise.resolve();
+				await Promise.resolve();
+			}
+
+			// 6th failure (after 5 retries) should not re-arm again
+			expect(scheduledTaskManager.registerOnce).toHaveBeenCalledTimes(expectedDelays.length);
+		});
 	});
 });
