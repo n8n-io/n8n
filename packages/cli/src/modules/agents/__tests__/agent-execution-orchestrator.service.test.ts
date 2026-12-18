@@ -52,7 +52,10 @@ import {
 	AgentChatExecutionService,
 	AgentTurnAlreadyRunningError,
 } from '../agent-chat-execution.service';
-import type { AgentExecutionRepository } from '../repositories/agent-execution.repository';
+import type {
+	AgentExecutionRepository,
+	RunningAgentExecution,
+} from '../repositories/agent-execution.repository';
 import type { AgentExecutionUpdateBroadcaster } from '../agent-execution-update-broadcaster';
 import type { AgentExecutionLiveness } from '../agent-execution-liveness';
 import type { AgentExecutionService } from '../agent-execution.service';
@@ -77,6 +80,7 @@ import {
 	encodeAgentSandboxHostMetadata,
 	hashAgentSandboxPrincipal,
 } from '../agent-sandbox-principal';
+import { N8N_CHAT_PRODUCTION_SOURCE } from '../utils/agent-thread-access';
 import type { AgentSandboxRuntimeService } from '../agent-sandbox-runtime.service';
 import { AgentWakeService } from '../background/agent-wake.service';
 import { SubAgentBackgroundRunner } from '../background/sub-agent-background-runner';
@@ -5920,5 +5924,170 @@ describe('task approval resume', () => {
 			}),
 		).rejects.toThrow('This session has no approval to resume');
 		expect(checkpointStorage.findApprovalRunId).not.toHaveBeenCalled();
+	});
+});
+
+describe('resumeInterruptedExecution', () => {
+	afterEach(() => {
+		vi.restoreAllMocks();
+		Container.reset();
+	});
+
+	const claimed: RunningAgentExecution = {
+		id: 'exec-1',
+		threadId: 'thread-1',
+		startedAt: new Date(),
+		updatedAt: new Date(),
+		timeline: [],
+	};
+
+	function fullExecution(source: string) {
+		return {
+			id: 'exec-1',
+			threadId: 'thread-1',
+			parentExecutionId: null,
+			source,
+			startedAt: new Date(),
+			inputMessageIds: ['message-1'],
+			timeline: [],
+			userMessage: 'Hello',
+			author: null,
+			attachments: null,
+		};
+	}
+
+	function threadFor(ownerId: string | null, accessScope: 'user' | 'project') {
+		return {
+			id: 'thread-1',
+			agentId,
+			projectId,
+			agentName: 'Agent',
+			ownerId,
+			accessScope,
+			testChat: false,
+			taskId: null,
+		};
+	}
+
+	function runningStepCheckpoint(hostMetadata?: Record<string, unknown>) {
+		return {
+			runId: 'run-1',
+			state: {
+				status: 'running',
+				pendingToolCalls: {},
+				persistence: {
+					threadId: 'thread-1',
+					resourceId: 'res-1',
+					...(hostMetadata ? { hostMetadata } : {}),
+				},
+			} as unknown as SerializableAgentState,
+		};
+	}
+
+	function stubExecute() {
+		return vi
+			.spyOn(AgentTurnExecutionService.prototype, 'execute')
+			.mockImplementation(async function* () {
+				yield* [];
+			});
+	}
+
+	it('resumes a published n8n Chat run with its recorded scope and account', async () => {
+		const { service, executionService, checkpointStorage, runtimeCacheService, userRepository } =
+			makeService(true);
+		const principalHash = hashAgentSandboxPrincipal({ type: 'n8n-user', userId });
+		const agentAccount = { id: 'account-1' };
+		const runtime = { ...makeRuntime(), agentAccount: agentAccount as never };
+		executionService.findExecutionById.mockResolvedValueOnce(
+			fullExecution(N8N_CHAT_PRODUCTION_SOURCE) as never,
+		);
+		executionService.findExecutionById.mockResolvedValue({ status: 'success' } as never);
+		executionService.findThreadById.mockResolvedValue(threadFor(userId, 'user') as never);
+		userRepository.findByIdWithRole.mockResolvedValue(user);
+		checkpointStorage.findRunningStepForExecution.mockResolvedValue(
+			runningStepCheckpoint(encodeAgentSandboxHostMetadata({ projectId, principalHash })),
+		);
+		runtimeCacheService.getRuntime.mockResolvedValue(runtime);
+		const executeSpy = stubExecute();
+
+		await service.resumeInterruptedExecution(claimed);
+
+		expect(runtimeCacheService.getRuntime).toHaveBeenCalledWith(
+			expect.objectContaining({
+				usePublishedVersion: true,
+				previewChat: false,
+				user: undefined,
+				attributionUserId: userId,
+				integrationType: N8N_CHAT_INTEGRATION_TYPE,
+				sandboxPrincipalHash: principalHash,
+			}),
+		);
+		expect(executeSpy).toHaveBeenCalledWith(
+			expect.objectContaining({ agentAccount, chatSurface: 'n8n-chat' }),
+		);
+		const turn = await executeSpy.mock.calls[0][0].prepare();
+		expect(turn).toMatchObject({ type: 'crash-resume', runId: 'run-1' });
+	});
+
+	it('scopes a resumed draft run to the thread owner', async () => {
+		const { service, executionService, checkpointStorage, runtimeCacheService, userRepository } =
+			makeService();
+		executionService.findExecutionById.mockResolvedValueOnce(fullExecution('preview') as never);
+		executionService.findExecutionById.mockResolvedValue({ status: 'success' } as never);
+		executionService.findThreadById.mockResolvedValue(threadFor(userId, 'user') as never);
+		userRepository.findByIdWithRole.mockResolvedValue(user);
+		checkpointStorage.findRunningStepForExecution.mockResolvedValue(runningStepCheckpoint());
+		runtimeCacheService.getRuntime.mockResolvedValue(makeRuntime());
+		stubExecute();
+
+		await service.resumeInterruptedExecution(claimed);
+
+		const params = runtimeCacheService.getRuntime.mock.calls[0][0];
+		expect(params).toMatchObject({
+			usePublishedVersion: false,
+			previewChat: true,
+			user,
+			integrationType: N8N_CHAT_INTEGRATION_TYPE,
+		});
+		expect(params).not.toHaveProperty('sandboxPrincipalHash');
+	});
+
+	it('resumes an integration run under its own integration type', async () => {
+		const { service, executionService, checkpointStorage, runtimeCacheService } = makeService();
+		executionService.findExecutionById.mockResolvedValueOnce(fullExecution('slack') as never);
+		executionService.findExecutionById.mockResolvedValue({ status: 'success' } as never);
+		executionService.findThreadById.mockResolvedValue(threadFor(null, 'project') as never);
+		checkpointStorage.findRunningStepForExecution.mockResolvedValue(runningStepCheckpoint());
+		runtimeCacheService.getRuntime.mockResolvedValue(makeRuntime());
+		stubExecute();
+
+		await service.resumeInterruptedExecution(claimed);
+
+		expect(runtimeCacheService.getRuntime).toHaveBeenCalledWith(
+			expect.objectContaining({
+				usePublishedVersion: true,
+				user: undefined,
+				integrationType: 'slack',
+			}),
+		);
+	});
+
+	it('marks the run interrupted when a sandbox instance cannot recover its scope', async () => {
+		const { service, executionService, checkpointStorage, runtimeCacheService, userRepository } =
+			makeService(true);
+		executionService.findExecutionById.mockResolvedValueOnce(
+			fullExecution(N8N_CHAT_PRODUCTION_SOURCE) as never,
+		);
+		executionService.findExecutionById.mockResolvedValue({ status: 'running' } as never);
+		executionService.findThreadById.mockResolvedValue(threadFor(userId, 'user') as never);
+		userRepository.findByIdWithRole.mockResolvedValue(user);
+		checkpointStorage.findRunningStepForExecution.mockResolvedValue(runningStepCheckpoint());
+		const executeSpy = stubExecute();
+
+		await service.resumeInterruptedExecution(claimed);
+
+		expect(runtimeCacheService.getRuntime).not.toHaveBeenCalled();
+		expect(executeSpy).not.toHaveBeenCalled();
+		expect(executionService.finalizeInterruptedExecution).toHaveBeenCalledWith(claimed);
 	});
 });

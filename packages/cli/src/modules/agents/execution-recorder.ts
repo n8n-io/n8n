@@ -376,9 +376,23 @@ export class ExecutionRecorder {
 		private readonly onTimelineSnapshot?: (timeline: TimelineEvent[]) => void,
 		backgroundJobSignal?: AgentBackgroundJobSignal,
 		startedAt: Date = new Date(),
+		seed?: TimelineEvent[],
 	) {
 		this.startTime = startedAt.getTime();
 		this.registry = registry ?? new Map();
+		if (seed) {
+			const closedAt = Date.now();
+			this.timeline = seed.map((event) =>
+				event.type === 'tool-call' && event.endTime === 0
+					? {
+							...event,
+							endTime: closedAt,
+							success: false,
+							output: 'n8n restarted before this step finished.',
+						}
+					: event,
+			);
+		}
 
 		if (backgroundJobSignal) {
 			this.timeline.push({

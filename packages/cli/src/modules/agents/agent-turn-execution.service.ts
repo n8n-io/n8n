@@ -42,7 +42,7 @@ import {
 	type RecordMessageParams,
 	type StartExecutionParams,
 } from './agent-execution.service';
-import { ExecutionRecorder } from './execution-recorder';
+import { ExecutionRecorder, type TimelineEvent } from './execution-recorder';
 import type { ToolRegistry } from './tool-registry';
 import { withChatScope } from '../mcp-guard/chat-scope';
 import { withAgentAccount } from './utils/run-operation-context';
@@ -64,6 +64,12 @@ export type AgentTurnRequest = { recording: StartExecutionParams } & (
 			resumeData: unknown;
 			options: ResumeOptions & ExecutionOptions;
 	  }
+	| {
+			type: 'crash-resume';
+			runId: string;
+			contextNotes?: string[];
+			options: ExecutionOptions;
+	  }
 );
 
 interface ExecuteTurnConfig {
@@ -75,6 +81,8 @@ interface ExecuteTurnConfig {
 	 */
 	agentAccount?: Principal;
 	admittedExecution?: AgentExecutionAdmission;
+	/** Timeline events from before the restart. An open tool call is closed as unfinished. */
+	seedTimeline?: TimelineEvent[];
 	onAdmitted?: () => Promise<void>;
 	/** Runs when the agent runtime starts. An abort before it means the agent did not run. */
 	onRuntimeStarted?: () => void;
@@ -187,6 +195,7 @@ export class AgentTurnExecutionService {
 			config.context,
 			config.backgroundJobSignal,
 			config.admittedExecution?.startedAt,
+			config.seedTimeline,
 		);
 		const { agentId, threadId } = config.context;
 		const activeRun = { agentId, getWorkspace: () => config.agentInstance.getWorkspace() };
@@ -331,6 +340,24 @@ export class AgentTurnExecutionService {
 			state.runId = started.runId;
 			this.emitRunStarted(turn, config, state, started.runId);
 			return started.stream;
+		}
+
+		if (turn.type === 'crash-resume') {
+			state.executionStarted = true;
+			config.onRuntimeStarted?.();
+			const resumed = await withChatScope(
+				config.context.threadId,
+				async () =>
+					await config.agentInstance.crashResume({
+						...turn.options,
+						runId: turn.runId,
+						contextNotes: turn.contextNotes,
+						stepCheckpoints: true,
+					}),
+				config.context.agentId,
+			);
+			state.runId = resumed.runId;
+			return resumed.stream;
 		}
 
 		const { options, resumeData } = turn;
@@ -561,6 +588,7 @@ export class AgentTurnExecutionService {
 		context?: RecordingContext,
 		backgroundJobSignal?: AgentBackgroundJobSignal,
 		startedAt?: Date,
+		seedTimeline?: TimelineEvent[],
 	): ExecutionRecorder {
 		return new ExecutionRecorder(
 			toolRegistry,
@@ -578,6 +606,7 @@ export class AgentTurnExecutionService {
 			},
 			backgroundJobSignal,
 			startedAt,
+			seedTimeline,
 		);
 	}
 
@@ -808,7 +837,11 @@ export class AgentTurnExecutionService {
 			};
 		}
 
-		if (turn.type === 'start' ? turn.options.persistence : turn.options.continuationInstruction) {
+		if (
+			turn.type === 'start'
+				? turn.options.persistence
+				: turn.type === 'resume' && turn.options.continuationInstruction
+		) {
 			const backgroundCalls = await this.agentExecutionService.findBackgroundApprovalToolCalls(
 				config.context.agentId,
 				config.context.threadId,
@@ -871,6 +904,7 @@ export class AgentTurnExecutionService {
 			executionId,
 			userId: turn.recording.telemetry?.userId ?? chatControl?.userId,
 		};
+		turn.options.stepCheckpoints = true;
 		return await runWithModelCallContext(
 			modelCallContext,
 			async () => await this.startTurn(turn, config, recorder, state),

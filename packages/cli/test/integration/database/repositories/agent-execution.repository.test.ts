@@ -1691,6 +1691,11 @@ describe('AgentExecutionRepository', () => {
 		await repository.update(executionId, {
 			updatedAt: new Date(Date.now() - AGENT_EXECUTION_LIVENESS_GRACE_MS - 1),
 		});
+		const orchestrator = mock<AgentExecutionOrchestratorService>();
+		orchestrator.resumeInterruptedExecution.mockImplementation(async (execution) => {
+			executionService.detachExecution(execution.id);
+			await executionService.finalizeInterruptedExecution(execution);
+		});
 		const sweeper = new AgentInterruptedExecutionSweeper(
 			mockLogger(),
 			repository,
@@ -1698,10 +1703,16 @@ describe('AgentExecutionRepository', () => {
 			mock<AgentBackgroundJobService>(),
 			mock<AgentWakeService>(),
 			Container.get(AgentExecutionLiveness),
+			orchestrator,
 		);
 		await sweeper.sweep();
+		await vi.waitFor(async () => {
+			expect(await repository.findOneByOrFail({ id: executionId })).toMatchObject({
+				status: 'interrupted',
+				timeline,
+			});
+		});
 		const recovered = await repository.findOneByOrFail({ id: executionId });
-		expect(recovered).toMatchObject({ status: 'interrupted', timeline });
 		await expect(
 			turns.finalizeExecution({
 				executionId,
@@ -3490,6 +3501,28 @@ describe('AgentExecutionRepository', () => {
 				{ userMessage: 'interrupted', status: 'interrupted' },
 				{ userMessage: 'next', status: 'success' },
 			]);
+		});
+
+		it('claims one stale running execution and leaves a newer row', async () => {
+			const services = recordingServices();
+			const threadId = uuid();
+			await enqueue(services, input(threadId, 'stale', 'new'));
+			const active = await claim(services, threadId);
+			const cutoff = new Date(Date.now() - 120_000);
+			await repository.update(active.admission.executionId, {
+				updatedAt: new Date(cutoff.getTime() - 1),
+			});
+
+			expect(await repository.claimStaleRunning(active.admission.executionId, cutoff)).toBe(true);
+			expect(await repository.claimStaleRunning(active.admission.executionId, cutoff)).toBe(false);
+
+			const freshThread = uuid();
+			await enqueue(services, input(freshThread, 'fresh', 'new'));
+			const fresh = await claim(services, freshThread);
+			expect(await repository.claimStaleRunning(fresh.admission.executionId, cutoff)).toBe(false);
+
+			await finish(services, active);
+			await finish(services, fresh);
 		});
 
 		it.each(['settled', 'running', 'interrupted'] as const)(

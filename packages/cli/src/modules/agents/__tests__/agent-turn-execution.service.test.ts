@@ -23,7 +23,7 @@ import type { AgentMessageSteeringService } from '../agent-message-steering.serv
 import type { AgentToolApprovalService } from '../agent-tool-approval.service';
 import { AgentTurnExecutionService, type AgentTurnRequest } from '../agent-turn-execution.service';
 import { SESSION_STOPPED_REASON } from '../agent-session-stop-reason';
-import type { ExecutionRecorder } from '../execution-recorder';
+import type { ExecutionRecorder, TimelineEvent } from '../execution-recorder';
 import { EXECUTION_METADATA_KEY } from '../types/agent-queued-message';
 import type { AgentExecutionStreamChunk } from '../types/agent-steering';
 import type { AgentTurnFinalizeOutcome } from '../types/agent-turn-outcome';
@@ -1112,5 +1112,144 @@ describe('model usage call scope', () => {
 			executionId: 'exec-1',
 			userId: 'user-1',
 		});
+	});
+});
+
+describe('step checkpoints and crash resume', () => {
+	const recording = {
+		projectId: 'project-1',
+		agentId: 'agent-1',
+		agentName: 'Agent',
+		threadId: 'thread-1',
+		resourceId: 'resource-1',
+		userMessage: 'hello',
+		source: 'chat',
+		access: { accessScope: 'user' as const, ownerId: 'user-1' },
+		sessionMode: 'existing' as const,
+	};
+	const contextNote =
+		'n8n restarted while a step was still running, for example after a crash or an update. That step may not have finished. Check its result before you try it again.';
+
+	function finishedStream() {
+		return new ReadableStream<StreamChunk>({
+			start(controller) {
+				controller.enqueue({ type: 'finish', finishReason: 'stop' });
+				controller.close();
+			},
+		});
+	}
+
+	function harness() {
+		const executions = mock<AgentExecutionService>();
+		executions.finalizeExecution.mockResolvedValue('exec-1');
+		executions.getAbortSignal.mockReturnValue(new AbortController().signal);
+		const service = new AgentTurnExecutionService(
+			mock<Logger>(),
+			executions,
+			mock<AgentChatExecutionService>(),
+			mock<AgentMessageQueueService>(),
+			mock<AgentMessageSteeringService>(),
+			mock<AgentToolApprovalService>(),
+			mock<AgentKnowledgeUsageTracker>(),
+			mock<AgentSandboxFilesService>(),
+			mock<EventService>(),
+		);
+		const agentInstance = mock<RuntimeAgent>();
+		agentInstance.stream.mockResolvedValue({ stream: finishedStream(), runId: 'run-1' } as never);
+		agentInstance.crashResume.mockResolvedValue({
+			stream: finishedStream(),
+			runId: 'run-1',
+		} as never);
+		return { executions, service, agentInstance };
+	}
+
+	async function drain(
+		service: AgentTurnExecutionService,
+		agentInstance: RuntimeAgent,
+		turn: AgentTurnRequest,
+		seedTimeline?: TimelineEvent[],
+	) {
+		for await (const _chunk of service.execute({
+			admittedExecution: { executionId: 'exec-1', startedAt: new Date(5_000), inputMessageIds: [] },
+			agentInstance,
+			toolRegistry: new Map(),
+			mcpServerAttributions: new Map(),
+			context: recording,
+			seedTimeline,
+			prepare: async () => turn,
+		})) {
+			// Read the stream to the end.
+		}
+	}
+
+	it('writes a step checkpoint on a start turn', async () => {
+		const { service, agentInstance } = harness();
+
+		await drain(service, agentInstance, {
+			type: 'start',
+			input: 'hello',
+			options: {},
+			recording,
+		});
+
+		expect(agentInstance.stream).toHaveBeenCalledWith(
+			'hello',
+			expect.objectContaining({ stepCheckpoints: true }),
+		);
+	});
+
+	it('continues a crash-resume turn on the same execution', async () => {
+		const { executions, service, agentInstance } = harness();
+
+		await drain(
+			service,
+			agentInstance,
+			{
+				type: 'crash-resume',
+				runId: 'run-1',
+				contextNotes: [contextNote],
+				options: {},
+				recording,
+			},
+			[
+				{
+					type: 'tool-call',
+					kind: 'tool',
+					name: 'Search',
+					toolCallId: 'tc-1',
+					input: {},
+					output: null,
+					startTime: 1,
+					endTime: 0,
+					success: false,
+				},
+			],
+		);
+
+		expect(agentInstance.crashResume).toHaveBeenCalledWith(
+			expect.objectContaining({
+				runId: 'run-1',
+				stepCheckpoints: true,
+				contextNotes: [contextNote],
+			}),
+		);
+		expect(agentInstance.stream).not.toHaveBeenCalled();
+		expect(agentInstance.resume).not.toHaveBeenCalled();
+		expect(executions.startExecutionRecording).not.toHaveBeenCalled();
+		expect(executions.finalizeExecution).toHaveBeenCalledWith(
+			'exec-1',
+			expect.objectContaining({
+				record: expect.objectContaining({
+					timeline: expect.arrayContaining([
+						expect.objectContaining({
+							type: 'tool-call',
+							toolCallId: 'tc-1',
+							success: false,
+							output: 'n8n restarted before this step finished.',
+						}),
+					]),
+				}),
+			}),
+		);
 	});
 });
