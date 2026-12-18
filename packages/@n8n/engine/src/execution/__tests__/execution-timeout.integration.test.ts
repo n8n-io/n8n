@@ -287,5 +287,61 @@ describe('execution timeout (integration)', () => {
 			expect(steps.find(({ nodeId }) => nodeId === 'node-b')).toBeUndefined();
 			expect(ran).toEqual(['node-a']);
 		});
+
+		it('cancels a parent whose step fails after the deadline because its sub-execution was cancelled', async () => {
+			const deadline = new Date(Date.now() + 500);
+			const subExecutionId = generateId();
+			const { executor: childExecutor } = slowExecutor(deadline);
+			const executor: IStepExecutor = {
+				execute: async (request) => {
+					if (request.node.id !== 'call') return await childExecutor.execute(request);
+					if (!request.resume) {
+						return {
+							subExecution: {
+								executionId: subExecutionId,
+								workflowId: 'wf-sub',
+								graph: twoStepGraph,
+								workflow: {},
+								triggerOutputs: [[{ json: {} }]],
+								awaited: true,
+							},
+						};
+					}
+					// What the v1 executor does with a sub-execution that did not complete.
+					if (request.resume.status !== 'completed') throw new Error('The sub-execution ended');
+					return { outputs: [[{ json: {} }]] };
+				},
+			};
+			const { runtime, cancelled } = startRuntime(executor, {
+				count: 2,
+				// The sweep finds nothing, so only the settled steps can cancel the executions.
+				prepare: ({ executionStore }) => {
+					vi.spyOn(executionStore, 'nextDeadline').mockResolvedValue(null);
+					vi.spyOn(executionStore, 'findExecutionsPastDeadline').mockResolvedValue([]);
+				},
+			});
+			const parentGraph: WorkflowGraph = {
+				nodes: [
+					{ id: 'trigger', name: 'Webhook', type: 'trigger' },
+					{ id: 'call', name: 'Call', type: 'v1-node' },
+				],
+				edges: [{ from: 'trigger', to: 'call', outputIndex: 0, inputIndex: 0 }],
+			};
+
+			const parentId = await start(runtime, { deadline, workflowGraph: parentGraph });
+			await cancelled;
+			await runtime.stop();
+
+			// Read as a timeout, not as a failure that starts the error workflow.
+			const parent = await loadExecution(parentId);
+			expect(parent.status).toBe('cancelled');
+			expect(parent.finishedAt!.getTime()).toBeGreaterThanOrEqual(deadline.getTime());
+			expect((await loadSteps(parentId)).find(({ nodeId }) => nodeId === 'call')?.status).toBe(
+				'failed',
+			);
+			const sub = await loadExecution(subExecutionId);
+			expect(sub.status).toBe('cancelled');
+			expect((await loadSteps(subExecutionId)).map(({ nodeId }) => nodeId)).not.toContain('node-b');
+		});
 	});
 });

@@ -1002,17 +1002,60 @@ describe('StepSettledHandler deadline', () => {
 		expect(stepQueue.publish).not.toHaveBeenCalled();
 	});
 
-	it('fails the execution and does not cancel it when a failed step settles after the deadline', async () => {
+	it.each(['graph', 'spawned'] as const)(
+		'cancels the execution instead of failing it when a failed %s step settles after the deadline',
+		async (kind) => {
+			const stepStore = makeStepStore({
+				status: 'failed',
+				error: { name: 'Error', message: 'boom' },
+				...(kind === 'spawned'
+					? { id: 'step-s', nodeId: 'b', kind, declaringStepId: 'step-a', round: 0, position: 0 }
+					: {}),
+			});
+			const {
+				handler,
+				executionCanceller,
+				executionStore,
+				errorWorkflowStarter,
+				lifecycleEventPublisher,
+			} = makeHandler(stepStore, { executionStore: makeExecutionStore({ deadline: past }) });
+
+			await handler.handle(event);
+
+			expect(executionCanceller.cancel).toHaveBeenCalledExactlyOnceWith('exec-1');
+			expect(executionStore.finishExecution).not.toHaveBeenCalled();
+			expect(errorWorkflowStarter.startAfterFailure).not.toHaveBeenCalled();
+			expect(stepStore.resumeAfterRound).not.toHaveBeenCalled();
+			// The step failure is still announced, as when the sweep cancels first.
+			const announced = vi.mocked(lifecycleEventPublisher.publish).mock.calls.map(([e]) => e.type);
+			expect(announced).toEqual(['step:failed']);
+		},
+	);
+
+	it('fails the execution as usual when a failed step settles before the deadline', async () => {
 		const stepStore = makeStepStore({ status: 'failed' });
-		const { handler, executionCanceller, executionStore, errorWorkflowStarter } = makeHandler(
-			stepStore,
-			{ executionStore: makeExecutionStore({ deadline: past }) },
-		);
+		const { handler, executionCanceller, executionStore } = makeHandler(stepStore, {
+			executionStore: makeExecutionStore({ deadline: future }),
+		});
 
 		await handler.handle(event);
 
 		expect(executionStore.finishExecution).toHaveBeenCalledExactlyOnceWith('exec-1', 'failed');
-		expect(errorWorkflowStarter.startAfterFailure).toHaveBeenCalledExactlyOnceWith('exec-1');
+		expect(executionCanceller.cancel).not.toHaveBeenCalled();
+	});
+
+	it('cancels pending steps again and does not cancel when a failed step of an ended execution settles after the deadline', async () => {
+		const stepStore = makeStepStore({ status: 'failed' });
+		const { handler, executionCanceller } = makeHandler(stepStore, {
+			executionStore: makeExecutionStore(
+				{ status: 'failed', deadline: past },
+				{ finishExecution: vi.fn().mockResolvedValue(null) },
+			),
+		});
+
+		await handler.handle(event);
+
+		expect(stepStore.cancelPendingSteps).toHaveBeenCalledExactlyOnceWith('exec-1');
 		expect(executionCanceller.cancel).not.toHaveBeenCalled();
 	});
 
