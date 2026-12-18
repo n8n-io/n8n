@@ -1,0 +1,66 @@
+docs/generated/postgres-schema/README.md
+  h_8a472ace01776f 29,827
+docs/generated/postgres-schema/public.agent_attention_flags.md
+  h_8a472ace01776f 63
+docs/generated/postgres-schema/public.agent_execution.md
+  h_8a472ace01776f 171
+docs/generated/postgres-schema/public.agent_execution_threads.md
+  h_8a472ace01776f 22,50,98
+docs/generated/postgres-schema/public.agent_history.md
+  h_8a472ace01776f 123
+docs/generated/postgres-schema/public.agent_message_queue.md
+  h_8a472ace01776f 129
+docs/generated/postgres-schema/public.agent_plan.md
+  h_8a472ace01776f 113
+docs/generated/postgres-schema/public.agent_thread_grants.md
+  h_8a472ace01776f 58
+docs/generated/postgres-schema/public.agents.md
+  h_8a472ace01776f 273
+docs/generated/postgres-schema/public.project.md
+  h_8a472ace01776f 153
+docs/generated/postgres-schema/public.user.md
+  h_8a472ace01776f 214
+docs/generated/sqlite-schema/README.md
+  h_8a472ace01776f 28,808
+docs/generated/sqlite-schema/agent_attention_flags.md
+  h_8a472ace01776f 70
+docs/generated/sqlite-schema/agent_execution.md
+  h_8a472ace01776f 175
+docs/generated/sqlite-schema/agent_execution_threads.md
+  h_8a472ace01776f 9,33,96
+docs/generated/sqlite-schema/agent_history.md
+  h_8a472ace01776f 130
+docs/generated/sqlite-schema/agent_message_queue.md
+  h_8a472ace01776f 132
+docs/generated/sqlite-schema/agent_plan.md
+  h_8a472ace01776f 118
+docs/generated/sqlite-schema/agent_thread_grants.md
+  h_8a472ace01776f 67
+docs/generated/sqlite-schema/agents.md
+  h_8a472ace01776f 271
+docs/generated/sqlite-schema/project.md
+  h_8a472ace01776f 159
+docs/generated/sqlite-schema/user.md
+  h_8a472ace01776f 217
+packages/@n8n/db/src/migrations/common/1797624555815-AddTestChatHadWorldToAgentExecutionThreads.ts
+  h_8a472ace01776f 1-30
+packages/cli/src/modules/agents/entities/agent-execution-thread.entity.ts
+  h_8a472ace01776f 44-51
+packages/cli/src/modules/agents/repositories/agent-execution-thread.repository.ts
+  h_8a472ace01776f 58-64,775,777,781-785,791-792,798,805
+packages/cli/test/integration/database/repositories/agent-execution-thread-test-chat.repository.test.ts
+  h_8a472ace01776f 58,74,90-103,116
+packages/cli/test/migration/1797624555815-add-test-chat-had-world-to-agent-execution-threads.test.ts
+  h_8a472ace01776f 1-144
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "fd4edfecc3867e96a45f529d2637fb0718160b0c",
+  "prompts": {},
+  "humans": {
+    "h_8a472ace01776f": {
+      "author": "Thiago Pacheco <hi@sudoish.com>"
+    }
+  }
+}
