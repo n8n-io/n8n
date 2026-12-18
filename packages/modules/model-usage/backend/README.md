@@ -71,6 +71,8 @@ always models.dev.
 - models.dev lists the cache write with the 5-minute lifetime. A write with the 1-hour lifetime
   costs 1.6 times that rate, and a model without a write price pays 1.25 times its input price.
   The agents runtime uses the same rules, so both give a call the same cost.
+- A streamed call of a LangChain Anthropic model has no count of its 1-hour cache writes, because
+  LangChain drops it. Its writes get the 5-minute rate, so the cost is too low.
 - Batch discounts are not priced. A call paid with Gateway credits gets the same price as other
   calls.
 
