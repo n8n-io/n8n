@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import {
+	N8nBadge,
 	N8nIcon,
 	N8nListbox,
 	N8nListboxItem,
@@ -9,7 +10,7 @@ import {
 } from '@n8n/design-system';
 import { useI18n } from '@n8n/i18n';
 import { useIntersectionObserver } from '@vueuse/core';
-import { computed, ref, useTemplateRef, watch } from 'vue';
+import { computed, nextTick, ref, useTemplateRef, watch } from 'vue';
 
 import ModelSelectorTriggerIcon from '@/features/agents/components/model-selector/ModelSelectorTriggerIcon.vue';
 import {
@@ -28,7 +29,7 @@ import {
 
 export interface ModelPickerRow {
 	model: ModelPickerModel;
-	/** Name of the preset that suggests this model. */
+	/** Name of the preset that suggests this model. Shown as a badge beside the model's name. */
 	presetLabel?: string;
 }
 
@@ -40,8 +41,6 @@ export interface ModelPickerMaxima {
 
 const props = defineProps<{
 	rows: ModelPickerRow[];
-	/** `presets` shows the preset name as a column. `all` adds the features column. */
-	variant: 'presets' | 'all';
 	/** Accessible name of the list. */
 	label: string;
 	/** `provider/model` of the selected row. */
@@ -50,6 +49,15 @@ const props = defineProps<{
 	maxima: ModelPickerMaxima;
 	/** Rows to show at first, and to add each time the end of the list scrolls into view. All when unset. */
 	pageSize?: number;
+	/** The rows cannot be chosen. For a list that shows what a provider offers before it is connected. */
+	readonly?: boolean;
+	/** Header of the model column, when it is not just "Model". */
+	modelLabel?: string;
+	/**
+	 * A change of this value starts the list again at the top. Without it, any new rows do.
+	 * It lets the rows update in place, as when a credential's own model list arrives.
+	 */
+	resetKey?: string;
 }>();
 
 const emit = defineEmits<{ select: [key: string] }>();
@@ -116,9 +124,25 @@ const sortedRows = computed(() => {
 
 /** How many rows are drawn. A long catalog draws a page at a time. */
 const limit = ref(props.pageSize ?? Infinity);
-watch([() => props.rows, sort], () => {
+const list = useTemplateRef<HTMLElement>('list');
+
+/**
+ * New rows (or a new `resetKey`), or a new order, start again at the first row: one page of rows, at the top
+ * of whatever scrolls the list. The scroll waits for the page to finish updating. A list
+ * that was hidden while its rows changed, as when a provider is connected, cannot scroll
+ * until it shows, and `v-show` only shows it at the end of the update.
+ */
+watch([() => props.resetKey ?? props.rows, sort], async () => {
 	limit.value = props.pageSize ?? Infinity;
+	await nextTick();
+	for (let parent = list.value?.parentElement; parent; parent = parent.parentElement) {
+		if (/auto|scroll/.test(getComputedStyle(parent).overflowY)) {
+			parent.scrollTop = 0;
+			return;
+		}
+	}
 });
+
 const hasMore = computed(() => sortedRows.value.length > limit.value);
 
 /** Reaching the end of the drawn rows draws the next page. There is nothing to click. */
@@ -133,7 +157,8 @@ const displayRows = computed(() =>
 		presetLabel,
 		iconCredentialType: getProviderCredentialTypes(model.provider)[0],
 		providerName: AGENT_MODEL_PROVIDER_DEFINITIONS[model.provider].displayName,
-		features: FEATURES.filter((feature) => feature.has(model)),
+		// Every feature, so each keeps its own place across the rows.
+		features: FEATURES.map((feature) => ({ ...feature, present: feature.has(model) })),
 		metrics: columns.value.map((column) => ({ ...column, value: metric(model, column.id) })),
 	})),
 );
@@ -144,17 +169,16 @@ function onSelect(key: string | undefined) {
 </script>
 
 <template>
-	<div :class="[$style.list, $style[props.variant]]">
+	<div
+		ref="list"
+		:class="$style.list"
+		:style="{ '--model-picker--feature-count': FEATURES.length }"
+	>
 		<div :class="[$style.grid, $style.header]">
 			<N8nText size="xsmall" color="text-light">
-				{{ props.variant === 'all' ? i18n.baseText('agents.modelPicker.column.model') : '' }}
+				{{ props.modelLabel ?? i18n.baseText('agents.modelPicker.column.model') }}
 			</N8nText>
-			<N8nText
-				v-if="props.variant === 'all'"
-				size="xsmall"
-				color="text-light"
-				:class="$style.features"
-			>
+			<N8nText size="xsmall" color="text-light" :class="$style.features">
 				{{ i18n.baseText('agents.modelPicker.column.features') }}
 			</N8nText>
 			<template v-for="column in columns" :key="column.id">
@@ -178,28 +202,30 @@ function onSelect(key: string | undefined) {
 			</template>
 		</div>
 
-		<N8nListbox
-			:model-value="props.selectedKey"
-			:label="props.label"
-			@update:model-value="onSelect"
+		<!-- One list for both uses. Read-only, it is a plain list of the same rows, with nothing to choose. -->
+		<component
+			:is="props.readonly ? 'ul' : N8nListbox"
+			v-bind="
+				props.readonly
+					? { class: $style.readonlyRows, 'aria-label': props.label }
+					: { modelValue: props.selectedKey, label: props.label }
+			"
+			v-on="props.readonly ? {} : { 'update:modelValue': onSelect }"
 		>
-			<N8nListboxItem
+			<component
+				:is="props.readonly ? 'li' : N8nListboxItem"
 				v-for="row in displayRows"
 				:key="row.model.key"
-				:value="row.model.key"
+				v-bind="
+					props.readonly
+						? { class: $style.readonlyRow }
+						: { class: $style.row, value: row.model.key }
+				"
 				data-testid="agent-model-picker-row"
 			>
 				<div :class="$style.grid">
-					<div :class="$style.identity">
-						<N8nText
-							v-if="props.variant === 'presets'"
-							size="small"
-							bold
-							:class="$style.presetLabel"
-						>
-							{{ row.presetLabel }}
-						</N8nText>
-						<div :class="$style.model">
+					<div :class="$style.model">
+						<span :class="$style.label">
 							<!-- The same model can be on two providers. The icon tells them apart. -->
 							<N8nTooltip :content="row.providerName" placement="top" :enterable="false">
 								<span :class="$style.icon">
@@ -210,40 +236,56 @@ function onSelect(key: string | undefined) {
 								{{ row.model.name }}
 								<N8nVisuallyHidden>{{ row.providerName }}</N8nVisuallyHidden>
 							</N8nText>
+						</span>
+						<!-- Why the model is suggested: the design system's default badge beside the name, like the balance in the Providers menu. -->
+						<N8nBadge
+							v-if="row.presetLabel"
+							:class="$style.preset"
+							data-testid="agent-model-picker-preset"
+						>
+							{{ row.presetLabel }}
+						</N8nBadge>
+						<!--
+							The option owns the selected state. This tick, like the one in the menus, only
+							shows it. It follows the name, so the features and the bars can run to the
+							right edge of the list.
+						-->
+						<N8nIcon
+							v-if="row.model.key === props.selectedKey"
+							icon="check"
+							size="large"
+							color="text-light"
+							aria-hidden="true"
+							:class="$style.selected"
+							data-testid="agent-model-picker-selected"
+						/>
+					</div>
+
+					<!-- Each feature has its own place, so the icons line up down the list. A dot holds the place of one the model lacks. -->
+					<div :class="[$style.features, $style.featureSlots]">
+						<template v-for="feature in row.features" :key="feature.id">
 							<N8nTooltip
-								v-if="props.variant === 'all' && row.presetLabel"
-								:content="row.presetLabel"
+								v-if="feature.present"
+								:content="i18n.baseText(feature.labelKey)"
 								placement="top"
 								:enterable="false"
 							>
 								<N8nIcon
-									icon="star"
+									:icon="feature.icon"
 									size="small"
 									color="text-light"
-									:aria-label="row.presetLabel"
+									:aria-label="i18n.baseText(feature.labelKey)"
 								/>
 							</N8nTooltip>
-						</div>
+							<span v-else :class="$style.noFeature" aria-hidden="true" />
+						</template>
 					</div>
 
-					<div v-if="props.variant === 'all'" :class="$style.features">
-						<N8nTooltip
-							v-for="feature in row.features"
-							:key="feature.id"
-							:content="i18n.baseText(feature.labelKey)"
-							placement="top"
-							:enterable="false"
-						>
-							<N8nIcon
-								:icon="feature.icon"
-								size="small"
-								color="text-light"
-								:aria-label="i18n.baseText(feature.labelKey)"
-							/>
-						</N8nTooltip>
-					</div>
-
-					<div v-for="column in row.metrics" :key="column.id" :class="$style.metric">
+					<div
+						v-for="column in row.metrics"
+						:key="column.id"
+						:class="[$style.metric, { [$style.sorted]: sort?.id === column.id }]"
+					>
 						<!-- An empty track keeps the row's rhythm when the catalog lists no value. -->
 						<span :class="$style.meter" aria-hidden="true">
 							<span
@@ -265,21 +307,9 @@ function onSelect(key: string | undefined) {
 							</template>
 						</N8nText>
 					</div>
-
-					<!-- The option owns the selected state. This tick, like the one in the menus, only shows it. -->
-					<div :class="$style.status">
-						<N8nIcon
-							v-if="row.model.key === props.selectedKey"
-							icon="check"
-							size="large"
-							color="text-light"
-							aria-hidden="true"
-							data-testid="agent-model-picker-selected"
-						/>
-					</div>
 				</div>
-			</N8nListboxItem>
-		</N8nListbox>
+			</component>
+		</component>
 		<!-- Keyed by the limit: a new sentinel is observed again, even if it is already in view. -->
 		<div
 			v-if="hasMore"
@@ -303,24 +333,26 @@ function onSelect(key: string | undefined) {
 }
 
 .list {
-	--model-picker--metric-width: calc(var(--spacing--2xl) * 2);
-	/* Room for the selected tick, the large check icon of the menus. */
-	--model-picker--status-width: var(--spacing--md);
-	--model-picker--columns: minmax(0, 1fr) repeat(3, var(--model-picker--metric-width))
-		var(--model-picker--status-width);
-}
-
-.all {
-	/* Room for four feature icons. */
-	--model-picker--columns: minmax(0, 1fr) calc(var(--spacing--3xl) + var(--spacing--md))
-		repeat(3, var(--model-picker--metric-width)) var(--model-picker--status-width);
+	/* Short bars, so the columns can stand apart and the features have room. */
+	--model-picker--metric-width: calc(var(--spacing--lg) * 3);
+	/* One place for each feature, exactly an icon wide, with a small gap between them. */
+	--model-picker--feature-slot: var(--spacing--xs);
+	--model-picker--feature-gap: var(--spacing--4xs);
+	--model-picker--features-width: calc(
+		var(--model-picker--feature-slot) * var(--model-picker--feature-count) +
+			var(--model-picker--feature-gap) * (var(--model-picker--feature-count) - 1)
+	);
+	/* The features and the bars end at the right edge of the list. The names take the rest. */
+	--model-picker--columns: minmax(0, 1fr) var(--model-picker--features-width)
+		repeat(3, var(--model-picker--metric-width));
 }
 
 .grid {
 	display: grid;
 	grid-template-columns: var(--model-picker--columns);
 	align-items: center;
-	gap: var(--spacing--2xs);
+	/* Wide enough that the tracks of neighbouring bars do not read as one line. */
+	gap: var(--spacing--lg);
 }
 
 /*
@@ -331,6 +363,9 @@ function onSelect(key: string | undefined) {
 	position: sticky;
 	top: 0;
 	z-index: 1;
+	/* A fixed height: the scroll areas around the list start their scrollbar below it. */
+	box-sizing: border-box;
+	height: var(--height--md);
 	padding: var(--spacing--2xs) var(--spacing--xs);
 	border-bottom: var(--border-width) var(--border-style) var(--border-color--subtle);
 	background-color: light-dark(var(--background--surface), var(--background--subtle));
@@ -339,6 +374,43 @@ function onSelect(key: string | undefined) {
 /* The same space below the header line as above and below the other dividers in the picker. */
 .header + * {
 	padding-top: var(--spacing--2xs);
+}
+
+/*
+ * The tick alone marks the selected model, as in the menus, so the row has no background
+ * of its own and a background only ever means hover or keyboard focus. The listbox keeps
+ * the selected row as its current one even when nothing points at it, so this row takes
+ * its highlight from the pointer and from the keyboard instead.
+ */
+.row {
+	--n8n-listbox-item--color--background--selected: transparent;
+
+	&[data-state='checked'] {
+		&:hover,
+		&:focus-visible {
+			background-color: var(--background--hover);
+		}
+	}
+}
+
+/* Read-only rows keep the measure of the options, without their hover or their pointer. */
+.readonlyRows {
+	display: flex;
+	flex-direction: column;
+	gap: var(--spacing--4xs);
+	margin: 0;
+	padding-right: 0;
+	padding-bottom: 0;
+	padding-left: 0;
+	list-style: none;
+}
+
+.readonlyRow {
+	display: flex;
+	flex-direction: column;
+	justify-content: center;
+	min-height: var(--spacing--xl);
+	padding: var(--spacing--2xs) var(--spacing--xs);
 }
 
 /* A header label that sorts the list. It looks like the plain labels until hovered. */
@@ -360,23 +432,21 @@ function onSelect(key: string | undefined) {
 	}
 }
 
-.identity {
-	display: grid;
-	grid-template-columns: minmax(0, 1fr);
+/* The name and why it is suggested share a line. In a narrow dialog the reason moves below the name. */
+.model {
+	display: flex;
+	flex-wrap: wrap;
 	align-items: center;
-	gap: var(--spacing--2xs);
+	gap: var(--spacing--5xs) var(--spacing--2xs);
 	min-width: 0;
 }
 
-.presets .identity {
-	grid-template-columns: var(--spacing--4xl) minmax(0, 1fr);
-}
-
-.model {
+.label {
 	display: flex;
 	align-items: center;
 	gap: var(--spacing--2xs);
 	min-width: 0;
+	max-width: 100%;
 }
 
 /*
@@ -390,22 +460,50 @@ function onSelect(key: string | undefined) {
 	width: var(--spacing--md);
 }
 
-.presetLabel,
 .name {
 	@include utils.utils-ellipsis;
 }
 
-.features,
-.status {
+/* The reason keeps its words. A long model name gives way instead. */
+.preset {
+	flex-shrink: 0;
+	white-space: nowrap;
+}
+
+.features {
 	display: flex;
 	align-items: center;
 	gap: var(--spacing--3xs);
 }
 
 /* Each icon has a tooltip wrapper. Block-level wrappers are as tall as the line, so the icons sit high without this. */
-.model > :not(.name),
-.features > * {
+.label > :not(.name),
+.featureSlots > * {
 	display: flex;
+}
+
+/* The tick of the selected model, straight after its name and the reason it is suggested. */
+.selected {
+	flex-shrink: 0;
+}
+
+/* The features of a row, each in its own place. */
+.featureSlots {
+	display: grid;
+	grid-template-columns: repeat(
+		var(--model-picker--feature-count),
+		var(--model-picker--feature-slot)
+	);
+	justify-items: center;
+	gap: var(--model-picker--feature-gap);
+}
+
+/* A feature the model lacks: a dot as quiet as the tracks of the bars. */
+.noFeature {
+	width: var(--spacing--5xs);
+	height: var(--spacing--5xs);
+	border-radius: var(--radius--full);
+	background-color: var(--text-color--disabled);
 }
 
 /* The bottom padding is as tall as the meter and its gap, so the number sits on the row's centre line with the name. */
@@ -425,10 +523,18 @@ function onSelect(key: string | undefined) {
 	overflow: hidden;
 }
 
+/*
+ * The bars sit a step behind the model names. Sorting by a column brings its bars up to
+ * full strength, so the eye has one column to follow.
+ */
 .meterFill {
 	display: block;
 	height: 100%;
 	border-radius: var(--radius--full);
+	background-color: var(--text-color--disabled);
+}
+
+.sorted .meterFill {
 	background-color: var(--text-color--subtler);
 }
 
@@ -444,16 +550,7 @@ function onSelect(key: string | undefined) {
 @media (max-width: 480px) {
 	.list {
 		--model-picker--metric-width: var(--spacing--2xl);
-	}
-
-	.all {
-		--model-picker--columns: minmax(0, 1fr) repeat(3, var(--model-picker--metric-width))
-			var(--model-picker--status-width);
-	}
-
-	.presets .identity {
-		grid-template-columns: minmax(0, 1fr);
-		gap: var(--spacing--5xs);
+		--model-picker--columns: minmax(0, 1fr) repeat(3, var(--model-picker--metric-width));
 	}
 
 	/* A cut name can hide the difference between two models. */

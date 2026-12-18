@@ -46,7 +46,7 @@ export interface ModelPickerProvider {
 
 export type ModelPickerPresetId = 'recommended' | 'cheaper' | 'largestContext';
 
-export type ModelPickerFeature = 'image' | 'video' | 'audio' | 'reasoning';
+export type ModelPickerFeature = 'image' | 'reasoning' | 'video' | 'audio';
 
 function supports(model: ModelPickerModel, modality: string): boolean {
 	return Boolean(
@@ -54,7 +54,10 @@ function supports(model: ModelPickerModel, modality: string): boolean {
 	);
 }
 
-/** The icon, the name and the test of each feature, in the order a row shows them. */
+/**
+ * The icon, the name and the test of each feature, in the order a row and the Features
+ * filter show them: the two that most models have come first, then the rarer ones.
+ */
 export const MODEL_PICKER_FEATURES: Record<
 	ModelPickerFeature,
 	{ icon: IconName; labelKey: BaseTextKey; has: (model: ModelPickerModel) => boolean }
@@ -63,6 +66,11 @@ export const MODEL_PICKER_FEATURES: Record<
 		icon: 'image',
 		labelKey: 'agents.modelPicker.feature.image',
 		has: (model) => supports(model, 'image'),
+	},
+	reasoning: {
+		icon: 'brain',
+		labelKey: 'agents.modelPicker.feature.reasoning',
+		has: (model) => model.reasoning === true,
 	},
 	video: {
 		icon: 'video',
@@ -73,11 +81,6 @@ export const MODEL_PICKER_FEATURES: Record<
 		icon: 'volume-2',
 		labelKey: 'agents.modelPicker.feature.audio',
 		has: (model) => supports(model, 'audio'),
-	},
-	reasoning: {
-		icon: 'brain',
-		labelKey: 'agents.modelPicker.feature.reasoning',
-		has: (model) => model.reasoning === true,
 	},
 };
 
@@ -137,9 +140,10 @@ function totalCost(model: ModelPickerModel): number | undefined {
 }
 
 /**
- * Up to three suggestions. The recommended model is the one with the highest
- * priority, which the gateway reports, else the default model of the backend
- * resolver, else the first model. Snapshots are never suggested.
+ * Up to three suggestions. The recommended model is the default model of the backend
+ * resolver, which a new agent gets, so the default and the recommendation are the same
+ * row. Without it, the recommended model is the one with the highest priority, which
+ * the gateway reports, else the first model. Snapshots are never suggested.
  */
 export function getPresets(
 	allModels: ModelPickerModel[],
@@ -147,11 +151,11 @@ export function getPresets(
 ): Array<{ id: ModelPickerPresetId; model: ModelPickerModel }> {
 	const models = allModels.filter((model) => !model.snapshot);
 	const recommended =
+		models.find((model) => model.key === defaultModelKey) ??
 		maxBy(
 			models.filter((model) => model.priority !== undefined),
 			(model) => model.priority,
 		) ??
-		models.find((model) => model.key === defaultModelKey) ??
 		models[0];
 	if (!recommended) return [];
 
