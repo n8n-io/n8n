@@ -1,5 +1,5 @@
 import { Service } from '@n8n/di';
-import { DataSource, In, Repository } from '@n8n/typeorm';
+import { DataSource, In, Not, Repository } from '@n8n/typeorm';
 import type { IDataObject } from 'n8n-workflow';
 
 import { AgentEvalRun } from '../entities';
@@ -128,6 +128,39 @@ export class AgentEvalRunRepository extends Repository<AgentEvalRun> {
 	async markAllIncompleteAsError() {
 		return await this.update(
 			{ status: In(['new', 'running']) },
+			{
+				status: 'error',
+				errorCode: 'interrupted',
+				completedAt: new Date(),
+				runningInstanceId: null,
+			},
+		);
+	}
+
+	/**
+	 * Mark the running runs of one instance as errored. Called on startup with
+	 * more than one main, where another main can still run its own runs.
+	 */
+	async markIncompleteAsErrorForInstance(runningInstanceId: string) {
+		return await this.update(
+			{ status: 'running', runningInstanceId },
+			{
+				status: 'error',
+				errorCode: 'interrupted',
+				completedAt: new Date(),
+				runningInstanceId: null,
+			},
+		);
+	}
+
+	/**
+	 * Mark as errored the running runs of instances that are gone, that is,
+	 * whose instance is not in `liveInstanceIds`. A main that restarts gets a new
+	 * host id, so it never sweeps the runs of its previous process itself.
+	 */
+	async markRunningAsErrorExceptInstances(liveInstanceIds: string[]) {
+		return await this.update(
+			{ status: 'running', runningInstanceId: Not(In(liveInstanceIds)) },
 			{
 				status: 'error',
 				errorCode: 'interrupted',
