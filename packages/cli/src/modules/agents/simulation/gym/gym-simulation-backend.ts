@@ -68,6 +68,10 @@ interface GymWorld {
  * LLM mock when another main restores it, also when the Gym loads there. Without the LLM mock
  * such a call is blocked. Nothing ever goes to the real service.
  *
+ * A saved world does not hold the scenario of its LLM mock world. After a restore, the LLM mock
+ * makes a new scenario from the chat input of the turn, so its replies can differ from the
+ * replies of earlier turns.
+ *
  * A call falls back only when the Gym has no answer for it: an MCP or web search call, a host or
  * a node that the Gym does not have, a route that the Gym answers with 501, or a sign-in that the
  * Gym does not accept (401). The LLM mock does not read or change the tenant. So a later Gym read
@@ -192,7 +196,7 @@ export class GymSimulationBackend implements SimulationBackend {
 	}
 
 	async saveWorld(worldId: string): Promise<string | undefined> {
-		// The LLM mock keeps no state, so the saved world only tells that the LLM mock answers it.
+		// Only a marker: a restore opens a new LLM mock world with the chat input of the turn.
 		if (this.fallbackOnlyWorlds.has(worldId)) return JSON.stringify(FALLBACK_ONLY_WORLD);
 		const tenant = this.worlds.get(worldId)?.tenant;
 		if (!tenant) throw new UnexpectedError('The test world is closed.');
