@@ -120,19 +120,26 @@ export class InstanceCredentialBroker {
 		user: User,
 		ctx?: OperationContext,
 	): Promise<ResolvedInstanceCredential> {
-		const registeredUse = this.useRegistry.get(credentialUse.id);
-		const credential = await this.assignmentRepository.findAvailableCredential(
-			credentialId,
-			registeredUse.credentialTypes,
-			ctx,
-		);
-		if (!credential) throw this.invalidCredentialError(registeredUse.id, credentialId);
+		const credential = await this.findAvailable(credentialUse, credentialId, ctx);
 		return await this.resolveWithPolicy(credential, { kind: 'user', user });
 	}
 
-	/** Applies the credential policy to a secret of the assigned credential that `readAssigned` gave. */
-	async enforceUse(credential: Pick<CredentialsEntity, 'id' | 'type'>): Promise<void> {
-		await this.credentialsService.enforceCredentialUse(credential, INSTANCE_USE_ACTOR, null);
+	/** Reads a credential that the use accepts to show, compare or rewrite it, with no credential policy. */
+	async readAvailable(
+		credentialUse: InstanceCredentialUse,
+		credentialId: string,
+		ctx?: OperationContext,
+	): Promise<ResolvedInstanceCredential> {
+		const credential = await this.findAvailable(credentialUse, credentialId, ctx);
+		return toResolved(credential, await this.credentialsService.decrypt(credential, true));
+	}
+
+	/**
+	 * Applies the credential policy of `user` to a secret that `readAssigned` or `readAvailable`
+	 * gave, before the caller sends it to the provider.
+	 */
+	async enforceUse(credential: Pick<CredentialsEntity, 'id' | 'type'>, user: User): Promise<void> {
+		await this.credentialsService.enforceCredentialUse(credential, { kind: 'user', user }, null);
 	}
 
 	private async resolveWithPolicy(
@@ -156,6 +163,21 @@ export class InstanceCredentialBroker {
 		);
 		if (!assignment) return null;
 		const { credentialId, credential } = assignment;
+		if (!credential) throw this.invalidCredentialError(registeredUse.id, credentialId);
+		return credential;
+	}
+
+	private async findAvailable(
+		credentialUse: InstanceCredentialUse,
+		credentialId: string,
+		ctx?: OperationContext,
+	): Promise<CredentialsEntity> {
+		const registeredUse = this.useRegistry.get(credentialUse.id);
+		const credential = await this.assignmentRepository.findAvailableCredential(
+			credentialId,
+			registeredUse.credentialTypes,
+			ctx,
+		);
 		if (!credential) throw this.invalidCredentialError(registeredUse.id, credentialId);
 		return credential;
 	}

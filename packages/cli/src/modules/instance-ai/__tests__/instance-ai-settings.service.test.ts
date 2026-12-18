@@ -1181,7 +1181,7 @@ describe('InstanceAiSettingsService', () => {
 						type: 'openAiApi',
 						data: { apiKey: 'first-key' },
 					});
-					instanceCredentialBroker.resolveAvailableForUse.mockResolvedValue(savedConnection);
+					instanceCredentialBroker.readAvailable.mockResolvedValue(savedConnection);
 					credentialsService.createInstanceCredential.mockResolvedValue({ id: 'cred-3' } as never);
 				});
 
@@ -1395,7 +1395,7 @@ describe('InstanceAiSettingsService', () => {
 				});
 
 				it('rejects when the target connection changes while its hook runs', async () => {
-					instanceCredentialBroker.resolveAvailableForUse
+					instanceCredentialBroker.readAvailable
 						.mockResolvedValueOnce(savedConnection)
 						.mockResolvedValueOnce({ ...savedConnection, data: { apiKey: 'other-key' } });
 
@@ -2771,6 +2771,23 @@ describe('InstanceAiSettingsService', () => {
 			);
 		});
 
+		it('uses the user credential only when the credential policy of the user allows it', async () => {
+			const user = Object.assign(new Person(), {
+				settings: { instanceAi: { credentialId: 'user-credential', modelName: 'gpt-user' } },
+			});
+			const credential = mock<CredentialsEntity>({ id: 'user-credential', type: 'openAiApi' });
+			credentialsFinderService.findCredentialForUser.mockResolvedValue(credential);
+			const violation = new Error('Blocked by the credential policy');
+			credentialsService.decryptForUse.mockRejectedValue(violation);
+
+			await expect(service.resolveModelConfig(user)).rejects.toBe(violation);
+			expect(credentialsService.decryptForUse).toHaveBeenCalledWith(credential, {
+				kind: 'user',
+				user,
+			});
+			expect(credentialsService.decrypt).not.toHaveBeenCalled();
+		});
+
 		it('keeps the user model paired with the user credential on fallback', async () => {
 			instanceCredentialBroker.assignForUse.mockResolvedValue({
 				id: 'admin-credential',
@@ -2785,7 +2802,7 @@ describe('InstanceAiSettingsService', () => {
 			credentialsFinderService.findCredentialForUser.mockResolvedValue(
 				mock<CredentialsEntity>({ id: 'user-credential', type: 'openAiApi' }),
 			);
-			credentialsService.decrypt.mockResolvedValue({ apiKey: 'user-key' });
+			credentialsService.decryptForUse.mockResolvedValue({ apiKey: 'user-key' });
 
 			await expect(
 				service.resolveModelConfig(
@@ -2817,7 +2834,7 @@ describe('InstanceAiSettingsService', () => {
 			credentialsFinderService.findCredentialForUser.mockResolvedValue(
 				mock<CredentialsEntity>({ id: 'user-credential', type: 'openAiApi' }),
 			);
-			credentialsService.decrypt.mockResolvedValue({ apiKey: 'user-key' });
+			credentialsService.decryptForUse.mockResolvedValue({ apiKey: 'user-key' });
 
 			await expect(
 				service.resolveModelConfig(
@@ -2851,7 +2868,7 @@ describe('InstanceAiSettingsService', () => {
 			credentialsFinderService.findCredentialForUser.mockResolvedValue(
 				mock<CredentialsEntity>({ id: 'user-credential', type: 'openAiApi' }),
 			);
-			credentialsService.decrypt.mockResolvedValue({ apiKey: 'user-key' });
+			credentialsService.decryptForUse.mockResolvedValue({ apiKey: 'user-key' });
 
 			await expect(
 				service.resolveModelConfig(
@@ -2878,7 +2895,7 @@ describe('InstanceAiSettingsService', () => {
 			credentialsFinderService.findCredentialForUser.mockResolvedValue(
 				mock<CredentialsEntity>({ id: 'user-credential', type: 'openAiApi' }),
 			);
-			credentialsService.decrypt.mockResolvedValue({ apiKey: 'user-key' });
+			credentialsService.decryptForUse.mockResolvedValue({ apiKey: 'user-key' });
 
 			await expect(
 				service.resolveModelConfig(
@@ -3005,7 +3022,7 @@ describe('InstanceAiSettingsService', () => {
 				{ id: 'cred-3', name: 'n8n Assistant model', type: 'anthropicApi' },
 			]);
 			instanceCredentialBroker.getAssignedCredentialId.mockResolvedValue('cred-1');
-			instanceCredentialBroker.resolveAvailableForUse.mockImplementation(async (_use, id) => {
+			instanceCredentialBroker.readAvailable.mockImplementation(async (_use, id) => {
 				if (id === 'cred-3') throw new Error('cannot read');
 				return {
 					id,
@@ -3061,7 +3078,7 @@ describe('InstanceAiSettingsService', () => {
 			expect(connections).toHaveLength(3);
 			expect(connections.every((connection) => !('detail' in connection))).toBe(true);
 			expect(connections[1]).toMatchObject({ id: 'cred-2', modelName: 'claude-x' });
-			expect(instanceCredentialBroker.resolveAvailableForUse).not.toHaveBeenCalled();
+			expect(instanceCredentialBroker.readAvailable).not.toHaveBeenCalled();
 		});
 	});
 
@@ -3540,28 +3557,37 @@ describe('InstanceAiSettingsService', () => {
 			});
 		});
 
+		const verifyRedacted = {
+			model: async () =>
+				await service.resolveModelConnectionForVerification(
+					{ type: 'openAiApi', data: { apiKey: '__redacted__' } },
+					connectionManager,
+				),
+			sandbox: async () =>
+				await service.resolveSandboxConnectionForVerification(
+					{ type: 'httpHeaderAuth', data: { name: 'x-api-key', value: '__redacted__' } },
+					connectionManager,
+				),
+			search: async () =>
+				await service.resolveSearchConnectionForVerification(
+					{ type: 'braveSearchApi', data: { apiKey: '__redacted__' } },
+					connectionManager,
+				),
+		};
+
 		it('restores redacted model, sandbox, and search fields on the server', async () => {
-			await expect(
-				service.resolveModelConnectionForVerification({
-					type: 'openAiApi',
-					data: { apiKey: '__redacted__' },
-				}),
-			).resolves.toEqual({ type: 'openAiApi', data: { apiKey: 'saved-model-key' } });
-			await expect(
-				service.resolveSandboxConnectionForVerification({
-					type: 'httpHeaderAuth',
-					data: { name: 'x-api-key', value: '__redacted__' },
-				}),
-			).resolves.toEqual({
+			await expect(verifyRedacted.model()).resolves.toEqual({
+				type: 'openAiApi',
+				data: { apiKey: 'saved-model-key' },
+			});
+			await expect(verifyRedacted.sandbox()).resolves.toEqual({
 				type: 'httpHeaderAuth',
 				data: { name: 'x-api-key', value: 'saved-sandbox-key' },
 			});
-			await expect(
-				service.resolveSearchConnectionForVerification({
-					type: 'braveSearchApi',
-					data: { apiKey: '__redacted__' },
-				}),
-			).resolves.toEqual({ type: 'braveSearchApi', data: { apiKey: 'saved-search-key' } });
+			await expect(verifyRedacted.search()).resolves.toEqual({
+				type: 'braveSearchApi',
+				data: { apiKey: 'saved-search-key' },
+			});
 		});
 
 		it.each([
@@ -3569,7 +3595,7 @@ describe('InstanceAiSettingsService', () => {
 			// A draft of a new connection has no saved fields
 			['from no connection for a draft of a new connection', null, '__redacted__'],
 		])('restores redacted model fields %s', async (_case, id, apiKey) => {
-			instanceCredentialBroker.resolveAvailableForUse.mockImplementation(async (_use, id) => ({
+			instanceCredentialBroker.readAvailable.mockImplementation(async (_use, id) => ({
 				id,
 				name: 'Other',
 				type: 'openAiApi',
@@ -3585,56 +3611,49 @@ describe('InstanceAiSettingsService', () => {
 		});
 
 		it.each([
-			[
-				'model',
-				async () =>
-					await service.resolveModelConnectionForVerification({
-						type: 'openAiApi',
-						data: { apiKey: '__redacted__' },
-					}),
-				{ id: 'model-credential', type: 'openAiApi' },
-			],
-			[
-				'sandbox',
-				async () =>
-					await service.resolveSandboxConnectionForVerification({
-						type: 'httpHeaderAuth',
-						data: { name: 'x-api-key', value: '__redacted__' },
-					}),
-				{ id: 'sandbox-credential', type: 'httpHeaderAuth' },
-			],
-			[
-				'search',
-				async () =>
-					await service.resolveSearchConnectionForVerification({
-						type: 'braveSearchApi',
-						data: { apiKey: '__redacted__' },
-					}),
-				{ id: 'search-credential', type: 'braveSearchApi' },
-			],
-		])(
-			'checks the credential policy before it restores %s fields from the assigned credential',
-			async (_case, verify, credential) => {
+			['model', 'model-credential', 'openAiApi'],
+			['sandbox', 'sandbox-credential', 'httpHeaderAuth'],
+			['search', 'search-credential', 'braveSearchApi'],
+		] as const)(
+			'checks the credential policy of the user before it restores %s fields from the assigned credential',
+			async (kind, id, type) => {
 				const violation = new Error('Blocked by the credential policy');
 				instanceCredentialBroker.enforceUse.mockRejectedValue(violation);
 
-				await expect(verify()).rejects.toBe(violation);
-				expect(instanceCredentialBroker.enforceUse).toHaveBeenCalledWith(credential);
+				await expect(verifyRedacted[kind]()).rejects.toBe(violation);
+				expect(instanceCredentialBroker.enforceUse).toHaveBeenCalledWith(
+					{ id, type },
+					connectionManager,
+				);
 			},
 		);
 
-		it.each([
-			['a draft that names a connection', 'other-credential', 'openAiApi'],
-			['a draft of a new connection', null, 'openAiApi'],
-			['a draft of another type than the assigned connection', undefined, 'anthropicApi'],
-		])('does not check the credential policy again for %s', async (_case, id, type) => {
-			instanceCredentialBroker.resolveAvailableForUse.mockResolvedValue({
+		it('checks the credential policy of the user before it restores fields from the connection that the draft names', async () => {
+			instanceCredentialBroker.readAvailable.mockResolvedValue({
 				id: 'other-credential',
 				name: 'Other',
 				type: 'openAiApi',
 				data: { apiKey: 'key-of-other-credential' },
 			});
+			const violation = new Error('Blocked by the credential policy');
+			instanceCredentialBroker.enforceUse.mockRejectedValue(violation);
 
+			await expect(
+				service.resolveModelConnectionForVerification(
+					{ id: 'other-credential', type: 'openAiApi', data: { apiKey: '__redacted__' } },
+					connectionManager,
+				),
+			).rejects.toBe(violation);
+			expect(instanceCredentialBroker.enforceUse).toHaveBeenCalledWith(
+				{ id: 'other-credential', type: 'openAiApi' },
+				connectionManager,
+			);
+		});
+
+		it.each([
+			['a draft of a new connection', null, 'openAiApi'],
+			['a draft of another type than the assigned connection', undefined, 'anthropicApi'],
+		])('does not check the credential policy for %s', async (_case, id, type) => {
 			await service.resolveModelConnectionForVerification(
 				{ id, type, data: { apiKey: 'draft-key' } } as never,
 				connectionManager,
@@ -3645,7 +3664,7 @@ describe('InstanceAiSettingsService', () => {
 
 		it('rejects a missing prepared connection', async () => {
 			await expect(
-				service.resolveModelConnectionForVerification(undefined as never),
+				service.resolveModelConnectionForVerification(undefined as never, connectionManager),
 			).rejects.toThrow('Prepared provider connection is missing');
 		});
 	});
