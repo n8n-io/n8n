@@ -36,8 +36,7 @@
     "n8n-workflow": "workspace:*",
     "pinia": "catalog:frontend",
     "uuid": "catalog:",
-    "vue": "catalog:frontend",
-    "vue-router": "catalog:frontend"
+    "vue": "catalog:frontend"
   },
   "devDependencies": {
     "@iconify/json": "catalog:",

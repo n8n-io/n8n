@@ -208,6 +208,7 @@
     "@n8n/eslint-config": "workspace:*",
     "@n8n/eslint-plugin-community-nodes": "workspace:*",
     "@n8n/tournament": "workspace:*",
+    "@n8n/typescript-config": "workspace:*",
     "@n8n/vitest-config": "workspace:*",
     "@types/basic-auth": "catalog:",
     "@types/express": "catalog:",
@@ -226,6 +227,7 @@
     "fast-check": "catalog:",
     "nock": "catalog:",
     "typescript": "catalog:typescript-tooling",
+    "uuid": "catalog:",
     "vitest": "catalog:",
     "vitest-mock-extended": "catalog:"
   },
@@ -273,7 +275,6 @@
     "@n8n/di": "workspace:*",
     "@n8n/errors": "workspace:*",
     "@n8n/json-schema-to-zod": "workspace:*",
-    "@n8n/typescript-config": "workspace:*",
     "@n8n/utils": "workspace:*",
     "@oracle/langchain-oracledb": "0.2.0",
     "@pinecone-database/pinecone": "catalog:",
@@ -309,7 +310,6 @@
     "pg": "catalog:",
     "redis": "4.6.14",
     "sanitize-html": "catalog:",
-    "uuid": "catalog:",
     "weaviate-client": "3.9.0",
     "zod": "catalog:",
     "zod-to-json-schema": "catalog:"
