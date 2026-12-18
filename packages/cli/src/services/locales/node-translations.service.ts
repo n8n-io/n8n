@@ -102,13 +102,17 @@ export class NodeTranslationsService {
 	/**
 	 * Translates one description with the file of its node type, and reads no other file. Returns
 	 * the description itself if the language or the node type has no file that n8n can use.
+	 *
+	 * @param type The full node type, for example `n8n-nodes-base.gmail`. It is the name of the
+	 * file. The `name` of a description from a node class has no package prefix, so it cannot
+	 * supply the file name.
 	 */
 	async translateNode(
 		code: string,
+		type: string,
 		description: INodeTypeDescription,
 	): Promise<INodeTypeDescription> {
 		const locale = this.locales.get(code);
-		const type = description.name;
 		if (!locale || !isVisibleType(type)) return description;
 
 		const file = path.join(locale.folder, NODES_FOLDER, type + FILE_EXTENSION);
@@ -117,7 +121,8 @@ export class NodeTranslationsService {
 		// files. No warning here, because each request for the node would repeat it.
 		if (result.status !== 'ok') return description;
 
-		const nodes = new Map([[type, toNodeTranslationFile(result.content)]]);
+		// The translator finds the file by the name of the description.
+		const nodes = new Map([[description.name, toNodeTranslationFile(result.content)]]);
 		return new DescriptionTranslator({ nodes, credentials: new Map() }).translateNode(description);
 	}
 

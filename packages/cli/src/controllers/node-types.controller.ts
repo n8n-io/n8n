@@ -90,6 +90,6 @@ export class NodeTypesController {
 		// A tool variant of a node stays English.
 		return this.nodeTypes.resolveBaseName(name).isSyntheticTool
 			? description
-			: await this.nodeTranslationsService.translateNode(locale, description);
+			: await this.nodeTranslationsService.translateNode(locale, name, description);
 	}
 }

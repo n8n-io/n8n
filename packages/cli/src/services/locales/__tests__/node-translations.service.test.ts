@@ -7,8 +7,11 @@ import { mock } from 'vitest-mock-extended';
 
 import { NodeTranslationsService } from '../node-translations.service';
 
+/** A description as a node class holds it: `name` has no package prefix. */
 const node = (name: string, displayName: string) =>
 	mock<INodeTypeDescription>({ displayName, name, description: '', properties: [] });
+
+const GMAIL = 'n8n-nodes-base.gmail';
 
 describe('NodeTranslationsService', () => {
 	let localesDir: string;
@@ -40,45 +43,48 @@ describe('NodeTranslationsService', () => {
 				'{"header":{"displayName":"Agente de IA"}}',
 			);
 
-			const gmail = await service.translateNode('es', node('n8n-nodes-base.gmail', 'Gmail'));
+			const gmail = await service.translateNode('es', GMAIL, node('gmail', 'Gmail'));
 			const agent = await service.translateNode(
 				'es',
-				node('@n8n/n8n-nodes-langchain.agent', 'AI Agent'),
+				'@n8n/n8n-nodes-langchain.agent',
+				node('agent', 'AI Agent'),
 			);
 
 			expect(gmail.displayName).toBe('Correo');
+			// The name of the description does not change
+			expect(gmail.name).toBe('gmail');
 			expect(agent.displayName).toBe('Agente de IA');
 		});
 
 		it('keeps the English text for a node type without a file', async () => {
 			writeLocaleFile('es/nodes/n8n-nodes-base.gmail.json', '{"header":{"displayName":"Correo"}}');
-			const slack = node('n8n-nodes-base.slack', 'Slack');
+			const slack = node('slack', 'Slack');
 
-			expect(await service.translateNode('es', slack)).toBe(slack);
+			expect(await service.translateNode('es', 'n8n-nodes-base.slack', slack)).toBe(slack);
 		});
 
 		it('keeps the English text for a file that is not valid JSON, with no warning', async () => {
 			writeLocaleFile('es/nodes/n8n-nodes-base.gmail.json', '{ not json');
-			const gmail = node('n8n-nodes-base.gmail', 'Gmail');
+			const gmail = node('gmail', 'Gmail');
 
-			expect(await service.translateNode('es', gmail)).toBe(gmail);
+			expect(await service.translateNode('es', GMAIL, gmail)).toBe(gmail);
 			expect(logger.warn).not.toHaveBeenCalled();
 		});
 
 		it('uses only a file in the nodes folder of the language', async () => {
 			writeLocaleFile('de/nodes/n8n-nodes-base.gmail.json', '{"header":{"displayName":"Post"}}');
-			const gmail = node('../../de/nodes/n8n-nodes-base.gmail', 'Gmail');
+			const gmail = node('gmail', 'Gmail');
 
-			expect(await service.translateNode('es', gmail)).toBe(gmail);
+			expect(await service.translateNode('es', `../../de/nodes/${GMAIL}`, gmail)).toBe(gmail);
 		});
 
 		it('keeps the English text for a language that the locales folder does not supply', async () => {
 			writeLocaleFile('es/nodes/n8n-nodes-base.gmail.json', '{"header":{"displayName":"Correo"}}');
-			const gmail = node('n8n-nodes-base.gmail', 'Gmail');
+			const gmail = node('gmail', 'Gmail');
 
-			expect(await service.translateNode('fr', gmail)).toBe(gmail);
+			expect(await service.translateNode('fr', GMAIL, gmail)).toBe(gmail);
 			service.clear();
-			expect(await service.translateNode('es', gmail)).toBe(gmail);
+			expect(await service.translateNode('es', GMAIL, gmail)).toBe(gmail);
 		});
 	});
 });

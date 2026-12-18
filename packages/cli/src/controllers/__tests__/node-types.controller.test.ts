@@ -21,8 +21,8 @@ describe('NodeTypesController', () => {
 	/** The locales folder supplies Spanish, with a file for the Gmail node. */
 	const supplySpanish = () => {
 		nodeTranslationsService.hasLocale.mockImplementation((code) => code === 'es');
-		nodeTranslationsService.translateNode.mockImplementation(async (code, node) =>
-			code === 'es' && node.name.startsWith('n8n-nodes-base.gmail')
+		nodeTranslationsService.translateNode.mockImplementation(async (code, type, node) =>
+			code === 'es' && type.startsWith('n8n-nodes-base.gmail')
 				? { ...node, displayName: 'Correo' }
 				: node,
 		);
@@ -36,8 +36,9 @@ describe('NodeTypesController', () => {
 		localesService.resolveLocale.mockImplementation(
 			(userLocale) => userLocale ?? localesService.getDefaultLocale(),
 		);
+		// As in a node class, the name of a description has no package prefix
 		nodeTypes.getDescriptionWithTranslation.mockImplementation(async (name, _version, locale) =>
-			description(name, `${name} in ${locale}`),
+			description(name.slice(name.lastIndexOf('.') + 1), `${name} in ${locale}`),
 		);
 		nodeTypes.resolveBaseName.mockImplementation((name) => ({
 			baseName: name,
