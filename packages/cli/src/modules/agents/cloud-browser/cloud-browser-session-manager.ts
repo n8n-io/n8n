@@ -301,7 +301,7 @@ export class CloudBrowserSessionManager {
 		const domain = connected.loginProfile?.domain;
 		if (!domain) return undefined;
 		// A save replaces the user's saved login for the site, so the user is told before they save.
-		const savedLogin = await this.findSavedLoginForSaveOffer(threadId, userId, domain);
+		const savedLogin = await this.findSavedLoginWithTimeout(threadId, userId, domain);
 		if (
 			this.sessions.get(threadId) !== connected ||
 			!(await this.canSaveLogin(connected, userId))
@@ -315,7 +315,7 @@ export class CloudBrowserSessionManager {
 	 * Like `findSavedLogin`, but stops waiting after a short time, so a slow lookup removes only
 	 * the date from the save offer, not the offer.
 	 */
-	private async findSavedLoginForSaveOffer(threadId: string, userId: string, domain: string) {
+	private async findSavedLoginWithTimeout(threadId: string, userId: string, domain: string) {
 		try {
 			return await withTimeout(
 				this.findSavedLogin(threadId, userId, domain),
