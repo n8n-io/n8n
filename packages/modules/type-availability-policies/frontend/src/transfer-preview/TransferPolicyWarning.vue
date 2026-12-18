@@ -86,7 +86,6 @@ const unpublishedSentence = computed(() => {
 		: i18n.baseText('typeAvailabilityPolicies.transfer.isUnpublished.workflow');
 });
 
-/** The restricted or policy-unpublish sentence. The check-failed note depends on it. */
 const policySentence = computed(() => {
 	if (hasRestricted.value) {
 		if (resourceType === 'credential') {

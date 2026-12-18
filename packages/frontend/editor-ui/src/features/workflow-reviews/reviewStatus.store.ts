@@ -48,7 +48,6 @@ export const useWorkflowReviewStatusStore = defineStore('workflowReviewStatus', 
 	): WorkflowReviewRequirementLevel | null | undefined =>
 		reviewRequiredByWorkflowId.value[workflowId];
 
-	/** Grows each time a fetch writes its outcome, so a caller can wait for a fresh status. */
 	const fetchedCount = (workflowId: string): number =>
 		fetchedCountByWorkflowId.value[workflowId] ?? 0;
 

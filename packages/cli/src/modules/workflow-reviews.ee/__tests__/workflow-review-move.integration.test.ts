@@ -127,7 +127,6 @@ const requireProjectApproval = async () =>
 		.send({ requiredByProject: true })
 		.expect(200);
 
-/** A published workflow whose draft is newer than its live version. */
 async function createPublishedWorkflow(
 	ownerOrProject: User | Project,
 	attributes: { name?: string; parentFolder?: Folder } = {},
@@ -329,7 +328,6 @@ describe('moving a published workflow into a project that requires reviews', () 
 		const { workflow, liveVersionId } = await createPublishedWorkflow(owner);
 		await requireProjectApproval();
 		workflowsConfig.useWorkflowPublicationService = true;
-		// The test drives no outbox consumer, so the record stays pending.
 		vi.spyOn(Container.get(WorkflowPublicationNotifier), 'requestDrain').mockImplementation(
 			() => {},
 		);

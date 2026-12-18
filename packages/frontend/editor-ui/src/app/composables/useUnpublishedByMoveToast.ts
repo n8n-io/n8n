@@ -10,11 +10,6 @@ import RepublishFailureList from '@/app/components/RepublishFailureList.vue';
 import { usePolicyViolationLabels } from '@/app/composables/usePolicyViolationLabels';
 import { SUBMIT_FOR_REVIEW_ROUTE_ACTION } from '@/features/workflow-reviews/constants';
 
-/**
- * Tells that a move unpublished workflows, and why: a destination policy, a required review,
- * or a failed republish. A required review gets a success toast that replaces the move toast,
- * so each function returns whether the caller must skip its own move toast.
- */
 export function useUnpublishedByMoveToast() {
 	const i18n = useI18n();
 	const toast = useToast();
@@ -27,8 +22,6 @@ export function useUnpublishedByMoveToast() {
 			params: { workflowId: workflow.id },
 			query: { action: SUBMIT_FOR_REVIEW_ROUTE_ACTION },
 		};
-		// The toast mounts outside the app context, where I18nT cannot resolve the i18n instance.
-		// Split before the name goes in, so a name that contains `{link}` stays text.
 		const [beforeLink, afterLink] = i18n
 			.baseText('workflowReviews.transfer.moved.workflow.message', {
 				interpolate: { name: '{name}', link: '{link}' },
@@ -51,7 +44,7 @@ export function useUnpublishedByMoveToast() {
 			]),
 			onClick: (event?: MouseEvent) => {
 				if (!(event?.target instanceof Element) || !event.target.closest('a')) return;
-				if (event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return; // let the browser open a new tab
+				if (event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
 
 				event.preventDefault();
 				void router.push(submitForReview);

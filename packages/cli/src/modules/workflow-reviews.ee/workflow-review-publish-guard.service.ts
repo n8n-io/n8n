@@ -56,10 +56,6 @@ export class WorkflowReviewPublishGuard implements WorkflowPublishGuard {
 		});
 	}
 
-	/**
-	 * A move keeps a workflow published only when the destination requires no review, or when
-	 * the published version has an approved review in any project.
-	 */
 	async findWorkflowsRequiringReviewAfterMove(
 		versions: Array<{ workflowId: string; versionId: string }>,
 		project: Pick<Project, 'id' | 'type'>,

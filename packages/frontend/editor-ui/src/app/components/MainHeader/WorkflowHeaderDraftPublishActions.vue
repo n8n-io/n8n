@@ -978,8 +978,6 @@ useKeybindings({
 	},
 });
 
-// The move changed the project, so decide on a status fetched after the link was followed.
-// A remount starts a second fetch that discards this one, so wait for any fresh outcome.
 watch(
 	() =>
 		route.query.action === SUBMIT_FOR_REVIEW_ROUTE_ACTION && workflowDocumentStore.value.hydrated,

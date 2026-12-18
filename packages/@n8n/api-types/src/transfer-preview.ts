@@ -15,7 +15,6 @@ type TransferPreviewBase = {
 export type WorkflowTransferPreview = TransferPreviewBase & {
 	/** Why the move would unpublish the workflow. Empty when it would not. */
 	unpublishReasons: PolicyViolation[];
-	/** The destination requires an approved review that the published version does not have, so the move would unpublish the workflow. */
 	reviewRequired?: true;
 };
 
@@ -25,7 +24,6 @@ export type FolderTransferPreview = TransferPreviewBase & {
 	workflowsToUnpublish: Array<{
 		id: string;
 		name: string;
-		/** The destination requires an approved review that the published version does not have. */
 		reviewRequired?: true;
 	}>;
 };

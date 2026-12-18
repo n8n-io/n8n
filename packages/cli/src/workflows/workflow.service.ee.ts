@@ -134,7 +134,6 @@ function restrictedTypeKey({ kind, subjectType, subject, message }: PolicyViolat
 	return JSON.stringify([kind, subjectType, subject ?? message]);
 }
 
-/** A workflow the destination already owns moves to another folder, not to another project. */
 function isOwnedBy(workflow: WorkflowEntity, project: Project): boolean {
 	return workflow.shared.find((s) => s.role === 'workflow:owner')?.project.id === project.id;
 }
@@ -1094,7 +1093,6 @@ export class EnterpriseWorkflowService {
 		return preview;
 	}
 
-	/** Advisory: a failed lookup returns `null`, so the preview says that it is incomplete. */
 	private async findWorkflowsRequiringReviewForPreview(
 		workflows: WorkflowEntity[],
 		destinationProject: Project,
@@ -1192,7 +1190,6 @@ export class EnterpriseWorkflowService {
 		return [...usedCredentials.values()];
 	}
 
-	/** A changed published version or a failed unpublish write fails the move of all workflows. */
 	async transferFolder(
 		user: User,
 		sourceProjectId: string,
@@ -1355,12 +1352,6 @@ export class EnterpriseWorkflowService {
 		}
 	}
 
-	/**
-	 * Moves the workflows and unpublishes each one whose published version needs an approved
-	 * review in the destination. A changed published version or a failed write fails the whole
-	 * move, and the triggers in `removedWorkflowIds` are registered again.
-	 * @returns The ids of the workflows the move unpublished.
-	 */
 	private async transferOwnershipWithReviewRule(
 		user: User,
 		workflows: WorkflowEntity[],
@@ -1401,14 +1392,12 @@ export class EnterpriseWorkflowService {
 			for (const workflow of await this.workflowRepository.findByIds([...requiringReview])) {
 				toUnpublish.set(workflow.id, workflow);
 			}
-			// A workflow deleted during the move must not fall back to a republish.
 			if (toUnpublish.size < requiringReview.size) {
 				throw new TransferWorkflowError('A workflow changed during the move. Try again.');
 			}
 
 			await this.transferWorkflowOwnership(user, workflows, destinationProject, toUnpublish);
 		} catch (error) {
-			// `transferWorkflowOwnership` does not throw after its commit, so nothing moved.
 			await this.restoreTriggersAfterFailedMove(removedWorkflowIds);
 			throw error;
 		}
@@ -1433,7 +1422,6 @@ export class EnterpriseWorkflowService {
 		return new Set(toUnpublish.keys());
 	}
 
-	/** Logs each failure, so the error of the failed move still reaches the caller. */
 	private async restoreTriggersAfterFailedMove(workflowIds: string[]) {
 		for (const workflowId of workflowIds) {
 			try {
@@ -1453,7 +1441,6 @@ export class EnterpriseWorkflowService {
 		destinationProject: Project,
 		toUnpublish: Map<string, WorkflowEntity> = new Map(),
 	) {
-		// Resolved before the transaction rewrites the sharings.
 		const movedWorkflowIds = workflows
 			.filter((workflow) => !isOwnedBy(workflow, destinationProject))
 			.map((workflow) => workflow.id);
@@ -1482,7 +1469,6 @@ export class EnterpriseWorkflowService {
 						// oxlint-disable-next-line typescript/no-deprecated -- Keep the legacy active column in sync with publication state.
 						active: false,
 						activeVersionId: null,
-						// workflow content did not change, so we keep updatedAt as is
 						updatedAt: loaded.updatedAt,
 					},
 				);

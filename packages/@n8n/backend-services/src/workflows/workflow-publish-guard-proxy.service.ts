@@ -4,15 +4,11 @@ import { Service } from '@n8n/di';
 /**
  * Lets a module veto publishing a workflow without core depending on the module:
  * it registers an implementation on {@link WorkflowPublishGuardProxy} and throws
- * to block. With no provider registered, publishing is allowed and a move unpublishes nothing.
+ * to block. With no provider registered, publishing is allowed.
  */
 export interface WorkflowPublishGuard {
 	assertCanPublish(workflowId: string, target: WorkflowPublishTarget): Promise<void>;
 
-	/**
-	 * The workflows that must stay unpublished after a move into `project`, because their
-	 * published version has no approved review.
-	 */
 	findWorkflowsRequiringReviewAfterMove(
 		versions: Array<{ workflowId: string; versionId: string }>,
 		project: Pick<Project, 'id' | 'type'>,

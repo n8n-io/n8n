@@ -170,7 +170,6 @@ export class WorkflowReviewRequestRepository extends BaseRepository<WorkflowRevi
 			.getOne();
 	}
 
-	/** An approval of a version counts in any project, so a moved workflow keeps it. */
 	async hasApprovedReviewForVersion(
 		workflowId: string,
 		workflowVersionId: string,
@@ -191,7 +190,6 @@ export class WorkflowReviewRequestRepository extends BaseRepository<WorkflowRevi
 			.getExists();
 	}
 
-	/** The workflows whose given version has an approved review in any project. */
 	async findWorkflowIdsWithApprovedVersion(
 		versions: Array<{ workflowId: string; versionId: string }>,
 		ctx: OperationContext,

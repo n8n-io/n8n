@@ -67,7 +67,6 @@ export function useTransferPreview(
 		const currentTarget = toValue(target);
 		const destination = toValue(destinationProjectId);
 		if (!currentTarget || !destination) return null;
-		// The preview also tells that a workflow move unpublishes because the target project requires a review.
 		const reviewsApply =
 			currentTarget.resourceType !== 'credential' &&
 			settingsStore.isModuleActive(WORKFLOW_REVIEWS_MODULE_ID) &&

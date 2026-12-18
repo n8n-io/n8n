@@ -25,7 +25,6 @@ export class WorkflowReviewRequirementService {
 		return await this.getRequirementFor(policy, project);
 	}
 
-	/** The same rule for a project that does not own the workflow yet, such as the destination of a move. */
 	async getProjectReviewRequirement(
 		project: Pick<Project, 'id' | 'type'>,
 	): Promise<WorkflowReviewRequirementLevel | null> {

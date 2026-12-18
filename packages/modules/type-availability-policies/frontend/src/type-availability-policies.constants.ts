@@ -5,7 +5,6 @@ import type { Scope } from '@n8n/permissions';
 /** Must stay the same as the backend module id: `settings.activeModules` is keyed by it. */
 export const TYPE_AVAILABILITY_POLICIES_MODULE_ID = 'type-availability-policies';
 
-/** The backend module id of workflow reviews. The transfer preview also reports its move rule. */
 export const WORKFLOW_REVIEWS_MODULE_ID = 'workflow-reviews';
 
 export const TYPE_AVAILABILITY_POLICIES_STORE_ID = 'typeAvailabilityPolicies';
