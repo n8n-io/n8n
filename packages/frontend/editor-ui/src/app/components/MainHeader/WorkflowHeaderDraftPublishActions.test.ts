@@ -955,7 +955,11 @@ describe('WorkflowHeaderDraftPublishActions', () => {
 			it('opens submit for review when the fresh review status arrives after a stale one', async () => {
 				setWorkflowReviewGates();
 				setupEnabledPublishButton();
-				const afterMove = { count: 0, data: [], reviewRequiredBy: 'project' } as const;
+				const afterMove: Awaited<ReturnType<typeof fetchWorkflowReviewRequests>> = {
+					count: 0,
+					data: [],
+					reviewRequiredBy: 'project',
+				};
 				let resolveLatestFetch: (value: typeof afterMove) => void = () => {};
 				vi.mocked(fetchWorkflowReviewRequests)
 					.mockResolvedValue(afterMove)
