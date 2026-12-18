@@ -207,6 +207,8 @@ export function describeTestChatAcrossMains(
 		let store: SimulationWorldStore;
 		let toolCalls = 0;
 		let chats = 0;
+		/** The saved draft of the agent, shared by the mains as the database is. */
+		let draft: AgentJsonConfig = agentConfig;
 
 		/**
 		 * `shared: null` starts a main without a shared store. `wrap` changes the connection of the
@@ -234,12 +236,15 @@ export function describeTestChatAcrossMains(
 			const flagGate = mock<SafeTestingFlagGate>();
 			flagGate.isEnabled.mockResolvedValue(true);
 			const agentRepository = mock<AgentRepository>();
-			agentRepository.findByIdAndProjectId.mockResolvedValue({
-				id: 'agent-1',
-				schema: agentConfig,
-				tools: {},
-				integrations: [],
-			} as unknown as ProjectAgent);
+			agentRepository.findByIdAndProjectId.mockImplementation(
+				async () =>
+					({
+						id: 'agent-1',
+						schema: draft,
+						tools: {},
+						integrations: [],
+					}) as unknown as ProjectAgent,
+			);
 			const skillRefs = mock<AgentSkillRefsService>();
 			skillRefs.refsForDraft.mockResolvedValue([]);
 			const threadRepository = mock<AgentExecutionThreadRepository>();
@@ -319,6 +324,7 @@ export function describeTestChatAcrossMains(
 
 		beforeEach(() => {
 			store = worldStore.create();
+			draft = agentConfig;
 			const stored = [mock<CredentialsEntity>({ id: 'cred-1', name: 'Slack', type: 'slackApi' })];
 			credentialsRepository.findCredentialsUsableInProject.mockImplementation(
 				async (_projectId, ids) => stored.filter((credential) => ids?.includes(credential.id)),
@@ -494,6 +500,55 @@ export function describeTestChatAcrossMains(
 					results.flatMap((result) => result.results.map((item) => item.status)).sort(),
 				).toEqual(['already_committed', 'done']);
 				expect(mainA.replay.mock.calls.length + mainB.replay.mock.calls.length).toBe(1);
+			});
+
+			it('keeps the restored world and its connection digest for the next turns', async () => {
+				const [mainA, mainB] = [startMain('main-a'), startMain('main-b')];
+				const testChatId = newTestChat();
+				const key = keyOf(testChatId);
+				const post = await turn(mainA, testChatId, 'Send_Slack');
+				const { bindingDigest } = JSON.parse((await store.load(key))!.data) as {
+					bindingDigest?: string;
+				};
+
+				const restored = await turn(mainB, testChatId, 'Read_Slack');
+				const next = await turn(mainB, testChatId, 'Read_Slack');
+
+				expect(next.session).toBe(restored.session);
+				expect(next.session.worldId).toBe(post.session.worldId);
+				expect(messageTexts(next.output)).toContain(MESSAGE);
+				expect(bindingDigest).toMatch(/^[0-9a-f]{64}$/);
+				expect(JSON.parse((await store.load(key))!.data)).toMatchObject({
+					worldId: post.session.worldId,
+					bindingDigest,
+				});
+			});
+
+			it('starts a new world when the connections of the draft changed since the save', async () => {
+				const [mainA, mainB] = [startMain('main-a'), startMain('main-b')];
+				const testChatId = newTestChat();
+				const key = keyOf(testChatId);
+				const post = await turn(mainA, testChatId, 'Send_Slack');
+				const before = JSON.parse((await store.load(key))!.data) as { bindingDigest?: string };
+				draft = {
+					...agentConfig,
+					mcpServers: [{ name: 'tracker', url: 'https://mcp.example.com/mcp' }],
+				} as AgentJsonConfig;
+
+				const read = await turn(mainB, testChatId, 'Read_Slack');
+
+				expect(read.session.worldId).not.toBe(post.session.worldId);
+				expect(messageTexts(read.output)).not.toContain(MESSAGE);
+				// A change that the user made is not a lost world.
+				expect(read.session.takeDecision(read.toolCallId)?.detail).toBeUndefined();
+				// The new world took the place of the saved world, with the digest of the new connections.
+				const after = JSON.parse((await store.load(key))!.data) as {
+					worldId: string;
+					bindingDigest?: string;
+				};
+				expect(after.worldId).toBe(read.session.worldId);
+				expect(after.bindingDigest).toMatch(/^[0-9a-f]{64}$/);
+				expect(after.bindingDigest).not.toBe(before.bindingDigest);
 			});
 		});
 
