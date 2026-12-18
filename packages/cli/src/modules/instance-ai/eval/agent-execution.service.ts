@@ -36,6 +36,7 @@ import type {
 import { addInstanceAiEvalAgentUsage, unwrapToolCatalogCall } from '@n8n/api-types';
 import { Logger, ModuleRegistry } from '@n8n/backend-common';
 import { OutboundHttp } from '@n8n/backend-network';
+import { GlobalConfig } from '@n8n/config';
 import type { User } from '@n8n/db';
 import { Container, Service } from '@n8n/di';
 import type { EvalLlmMockHandler } from 'n8n-core';
@@ -372,6 +373,7 @@ export class EvalAgentExecutionService {
 
 	constructor(
 		private readonly logger: Logger,
+		private readonly globalConfig: GlobalConfig,
 		private readonly moduleRegistry: ModuleRegistry,
 		private readonly outboundHttp: OutboundHttp,
 	) {}
@@ -391,8 +393,17 @@ export class EvalAgentExecutionService {
 		if (!this.moduleRegistry.isActive('agents')) {
 			return this.errorResult('Agent eval execution requires the agents module to be active.');
 		}
-		if (options.thread)
+		if (options.thread) {
+			// The threads, their worlds and the busy resources live in this
+			// process, so a later turn that reaches another main would not find
+			// its thread.
+			if (this.globalConfig.multiMainSetup.enabled) {
+				return this.errorResult(
+					'Multi-turn eval threads are not supported with more than one main: each turn must reach the main that holds the thread.',
+				);
+			}
 			return await this.executeGuardedThreadTurn(agentId, user, options, options.thread);
+		}
 		// Only a thread turn passes persistence, so a single-shot run would keep
 		// the memory config without using it.
 		if (options.agentRun?.keepMemory) {

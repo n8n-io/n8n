@@ -9,6 +9,7 @@ import {
 import type { AgentJsonConfig } from '@n8n/api-types';
 import type { Logger, ModuleRegistry } from '@n8n/backend-common';
 import type { OutboundHttp } from '@n8n/backend-network';
+import type { GlobalConfig } from '@n8n/config';
 import type { User } from '@n8n/db';
 import { Container } from '@n8n/di';
 import { createDeferredPromise } from '@n8n/utils/promise/deferred-promise';
@@ -144,7 +145,12 @@ function buildService(
 		if (moduleName === 'mcp-registry') return overrides.mcpRegistryActive ?? true;
 		return true;
 	});
-	return new EvalAgentExecutionService(logger, moduleRegistry, mock<OutboundHttp>());
+	return new EvalAgentExecutionService(
+		logger,
+		mock<GlobalConfig>({ multiMainSetup: { enabled: false } }),
+		moduleRegistry,
+		mock<OutboundHttp>(),
+	);
 }
 
 describe('EvalAgentExecutionService.executeWithLlmMock', () => {

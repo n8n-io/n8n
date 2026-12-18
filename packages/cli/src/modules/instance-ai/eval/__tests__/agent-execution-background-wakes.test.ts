@@ -2,6 +2,7 @@ import type { AgentMessage, GenerateResult } from '@n8n/agents';
 import type { AgentJsonConfig, InstanceAiEvalAgentExecutionRequest } from '@n8n/api-types';
 import type { Logger, ModuleRegistry } from '@n8n/backend-common';
 import type { OutboundHttp } from '@n8n/backend-network';
+import type { GlobalConfig } from '@n8n/config';
 import type { User } from '@n8n/db';
 import { Container } from '@n8n/di';
 import { mock } from 'vitest-mock-extended';
@@ -89,7 +90,12 @@ const reported = reply('Final report: the EV market grows 20% a year.', {
 function buildService() {
 	const moduleRegistry = mock<ModuleRegistry>();
 	moduleRegistry.isActive.mockReturnValue(true);
-	return new EvalAgentExecutionService(mock<Logger>(), moduleRegistry, mock<OutboundHttp>());
+	return new EvalAgentExecutionService(
+		mock<Logger>(),
+		mock<GlobalConfig>({ multiMainSetup: { enabled: false } }),
+		moduleRegistry,
+		mock<OutboundHttp>(),
+	);
 }
 
 function generateInputs(generate: ReturnType<typeof vi.fn>): unknown[] {
