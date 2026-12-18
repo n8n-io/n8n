@@ -104,6 +104,7 @@ function projectNames(account: ServiceAccountResponse): string {
 								params: { [SERVICE_ACCOUNT_ROUTE_PARAM]: item.id },
 							}"
 							theme="text"
+							:underline="false"
 							data-test-id="service-account-name"
 							@click.stop
 							>{{ item.name }}</N8nLink
@@ -175,8 +176,10 @@ function projectNames(account: ServiceAccountResponse): string {
 .account {
 	display: flex;
 	align-items: center;
-	gap: var(--spacing--sm);
+	gap: var(--spacing--xs);
 	min-width: 0;
+	/* The cells have no vertical padding. Without this, a description touches the row border. */
+	padding-block: var(--spacing--xs);
 }
 
 .avatar {
