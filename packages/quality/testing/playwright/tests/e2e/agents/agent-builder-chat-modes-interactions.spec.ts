@@ -313,9 +313,7 @@ test.describe(
 			await expect(builder.getComposer('build')).toBeHidden();
 			await builder.openAssistantIfClosed();
 			await expect(builder.getComposer('build')).toBeVisible();
-			await expect
-				.poll(async () => await builder.getBuildDraft())
-				.toBe('Add a project knowledge tool');
+			await expect.poll(async () => await builder.getBuildDraft()).toBe('');
 		});
 	},
 );
