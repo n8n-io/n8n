@@ -1571,7 +1571,7 @@ erDiagram
   datetime_3_ createdAt
   datetime_3_ ranAt
   varchar_128_ ruleId PK
-  text scanResult
+  TEXT scanResult
   datetime_3_ updatedAt
 }
 "idempotency_key" {

@@ -18,7 +18,7 @@ CREATE TABLE "hardening_rule_state" ("ruleId" varchar(128) PRIMARY KEY NOT NULL,
 | createdAt | datetime(3) | STRFTIME('%Y-%m-%d %H:%M:%f', 'NOW') | false |  |  |  |
 | ranAt | datetime(3) |  | false |  |  |  |
 | ruleId | varchar(128) |  | false |  |  |  |
-| scanResult | text |  | false |  |  |  |
+| scanResult | TEXT |  | false |  |  |  |
 | updatedAt | datetime(3) | STRFTIME('%Y-%m-%d %H:%M:%f', 'NOW') | false |  |  |  |
 
 ## Constraints
@@ -44,7 +44,7 @@ erDiagram
   datetime_3_ createdAt
   datetime_3_ ranAt
   varchar_128_ ruleId PK
-  text scanResult
+  TEXT scanResult
   datetime_3_ updatedAt
 }
 ```
