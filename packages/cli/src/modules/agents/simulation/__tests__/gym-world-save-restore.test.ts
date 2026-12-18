@@ -64,6 +64,48 @@ function backendOn(
 	return new GymSimulationBackend(provider, logger, registry, mock<TelemetryProxy>());
 }
 
+let scenarios = 0;
+
+/**
+ * An LLM mock that makes a new scenario for each world that it opens. A saved world keeps its
+ * scenario, so a restored world answers as the saved world did.
+ */
+function scenarioMock(): SimulationBackend {
+	const worlds = new Map<string, string>();
+	const worldOf = (worldId: string, scenario: string): SimulationWorld => {
+		worlds.set(worldId, scenario);
+		return {
+			worldId,
+			backend: 'llm-mock',
+			handleRequest: async () => ({
+				outcome: 'served',
+				source: 'made_up',
+				status: 200,
+				body: { scenario },
+			}),
+		};
+	};
+	return {
+		id: 'llm-mock',
+		describeTools: async () => [],
+		openWorld: vi.fn(async () => worldOf(`llm-mock-${++scenarios}`, `scenario-${scenarios}`)),
+		saveWorld: async (worldId) => {
+			const scenario = worlds.get(worldId);
+			return scenario === undefined ? undefined : JSON.stringify({ scenario });
+		},
+		restoreWorld: async (worldId, saved) =>
+			worldOf(worldId, (saved as { scenario: string }).scenario),
+	};
+}
+
+/** A call that the Gym cannot serve, so the LLM mock answers it. */
+async function unknownHost(world: SimulationWorld) {
+	return await world.handleRequest(
+		{ protocol: 'http', method: 'GET', url: 'https://unknown.example.com/items' },
+		{ toolName: 'HTTP Request', nodeType: 'n8n-nodes-base.httpRequest' },
+	);
+}
+
 /** A Gym backend of one main, on its own TypeScript AI Gym. */
 function startMain(fallback?: SimulationBackend) {
 	const logger = mock<Logger>();
@@ -311,6 +353,75 @@ describe('saving and restoring a Gym world', () => {
 			outcome: 'unavailable',
 			detail: 'The test world is closed.',
 		});
+	});
+
+	it('keeps the scenario of a world that only the LLM mock answers on another main', async () => {
+		const logger = mock<Logger>();
+		logger.scoped.mockReturnValue(logger);
+		// No Gym on main A, so the LLM mock answers each call of the world.
+		const mainA = backendOn(new AgentSimulationGymProvider(), logger, scenarioMock());
+		const onB = scenarioMock();
+		const mainB = main(onB);
+		const world = await mainA.openWorld(openInput);
+		const turn1 = await unknownHost(world);
+		const saved = JSON.parse((await mainA.saveWorld(world.worldId))!);
+
+		const turnInput: OpenWorldInput = { ...openInput, firstMessage: 'List the items' };
+		const restored = await mainB.backend.restoreWorld(world.worldId, saved, turnInput);
+
+		expect(turn1).toMatchObject({ outcome: 'served', body: { scenario: expect.any(String) } });
+		await expect(unknownHost(restored)).resolves.toMatchObject({
+			outcome: 'served',
+			fallbackReason: 'gym_not_loaded',
+			body: turn1.outcome === 'served' ? turn1.body : {},
+		});
+		expect(onB.openWorld).not.toHaveBeenCalled();
+	});
+
+	it('keeps the scenario of the LLM mock of a Gym world on other mains', async () => {
+		const [onA, onB, onC] = [scenarioMock(), scenarioMock(), scenarioMock()];
+		const [mainA, mainB, mainC] = [main(onA), main(onB), main(onC)];
+		const world = await mainA.backend.openWorld(openInput);
+		await post(world, 'saved');
+		const turn1 = await unknownHost(world);
+		const savedOnA = JSON.parse((await mainA.backend.saveWorld(world.worldId))!);
+		const turnInput: OpenWorldInput = { ...openInput, firstMessage: 'List the items' };
+
+		// Main B saves the world again before a call needs the LLM mock.
+		const onMainB = await mainB.backend.restoreWorld(world.worldId, savedOnA, turnInput);
+		const savedOnB = JSON.parse((await mainB.backend.saveWorld(world.worldId))!);
+		const onMainC = await mainC.backend.restoreWorld(world.worldId, savedOnB, turnInput);
+
+		expect(turn1).toMatchObject({ outcome: 'served', body: { scenario: expect.any(String) } });
+		expect(await history(onMainC)).toEqual(['saved']);
+		await expect(unknownHost(onMainC)).resolves.toMatchObject({
+			outcome: 'served',
+			fallbackReason: 'gym_unknown_host',
+			body: turn1.outcome === 'served' ? turn1.body : {},
+		});
+		expect(onMainB.worldId).toBe(world.worldId);
+		expect(onB.openWorld).not.toHaveBeenCalled();
+		expect(onC.openWorld).not.toHaveBeenCalled();
+	});
+
+	it('restores a world that only the LLM mock answers from a save without its scenario', async () => {
+		const onB = scenarioMock();
+		const mainB = main(onB);
+		const turnInput: OpenWorldInput = { ...openInput, firstMessage: 'List the items' };
+
+		// A main before the scenario was saved saved only this marker.
+		const restored = await mainB.backend.restoreWorld(
+			'llm-mock-old',
+			{ format: 'n8n-llm-mock-only-world' },
+			turnInput,
+		);
+
+		expect(restored.worldId).toBe('llm-mock-old');
+		await expect(unknownHost(restored)).resolves.toMatchObject({
+			outcome: 'served',
+			fallbackReason: 'gym_not_loaded',
+		});
+		expect(onB.openWorld).toHaveBeenCalledWith(turnInput);
 	});
 
 	it('cannot restore a world that only the LLM mock answers on a main without the LLM mock', async () => {
