@@ -131,8 +131,11 @@ export interface IExecutionFlattedResponse extends IExecutionFlatted {
 	retryOf?: string;
 	/** See {@link IExecutionResponse.dataTooLargeToDisplay}. When true, `data` is empty. */
 	dataTooLargeToDisplay?: boolean;
-	/** Who started this execution. Absent when n8n does not know. */
-	runBy?: ExecutionRunBy;
+	/**
+	 * Who started this execution. `null` when no account started it. The controller
+	 * always sets it, so a missing value means a response from another endpoint.
+	 */
+	runBy?: ExecutionRunBy | null;
 	/** The account that started this execution. The controller replaces it with `runBy`. */
 	startedById?: string | null;
 }

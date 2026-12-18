@@ -56,6 +56,14 @@ describe('ExecutionsController', () => {
 
 			expect(executionListService.addRunBy).toHaveBeenCalledWith(req.user, [execution]);
 		});
+
+		it('sends runBy null when no account started the execution', async () => {
+			workflowSharingService.getSharedWorkflowIds.mockResolvedValue(['wf-1']);
+			executionService.findOne.mockResolvedValue({ id: '1' } as IExecutionFlattedResponse);
+			const req = mock<ExecutionRequest.GetOne>({ params: { id: '1' } });
+
+			await expect(executionsController.getOne(req)).resolves.toMatchObject({ runBy: null });
+		});
 	});
 
 	describe('update', () => {

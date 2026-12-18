@@ -103,7 +103,7 @@ export class ExecutionListService {
 	 */
 	async addRunBy(
 		user: User,
-		summaries: Array<Pick<ExecutionSummary, 'startedById'> & { runBy?: ExecutionRunBy }>,
+		summaries: Array<Pick<ExecutionSummary, 'startedById'> & { runBy?: ExecutionRunBy | null }>,
 	) {
 		const accountIds = [
 			...new Set(summaries.flatMap((s) => (s.startedById && !s.runBy ? [s.startedById] : []))),
