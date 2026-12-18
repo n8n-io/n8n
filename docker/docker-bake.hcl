@@ -5,15 +5,15 @@
 # each pin a plain string: the podman path of scripts/dockerize-n8n.mjs reads
 # them as text. To change n8nio/base or n8nio/node-pc, read docker/AGENTS.md.
 
-variable "NODE_VERSION" { default = "26.14.0" }
+variable "NODE_VERSION" { default = "26.15.1" }
 
 # n8nio/base builds on these. The tag of each base is the Node version of its
 # DHI ref. The Node 24 base supplies the 1.x runtime image.
 variable "DHI_REF" {
-  default = "dhi.io/node:26.14.0-alpine3.24-dev@sha256:e6dc88b47aa160ead48c1c0cf4975a03bc7b83dd38ca443603c9fd17f28f3d86"
+  default = "dhi.io/node:26.15.1-alpine3.24-dev@sha256:d9b59da285a6c5255d73d6389f68760f9b927d9c4056fc51771669b017330c6a"
 }
 variable "DEBIAN_DHI_REF" {
-  default = "dhi.io/node:26.14.0-debian13-dev@sha256:16766375b9d473df999760ff730a4fa327152bf2daf9bb874fc9b6eaa2a1fe66"
+  default = "dhi.io/node:26.15.1-debian13-dev@sha256:f18d00685700b0c3400b530121ebe0b741f8b0fa0ec91ac609d1d7760ef7612f"
 }
 variable "NODE_22_DHI_REF" {
   default = "dhi.io/node:22.23.4-alpine3.24-dev@sha256:6074fc885bbf6a1c707d16189076cd2b9d989095abfc4f3f973dac93455bdae5"
@@ -23,30 +23,30 @@ variable "NODE_24_DHI_REF" {
 }
 
 variable "BUILDER_IMAGE" {
-  default = "node:26.14.0-alpine3.24@sha256:0b8e30cad39525bc7475b098af04fae90f37a981945a51bc129288087ec9129f"
+  default = "node:26.15.1-alpine3.25@sha256:5f34ae846dc28d3666d2929d94301a3cf79ca946c36f467525ee869dfb171e33"
 }
 variable "DEBIAN_BUILDER_IMAGE" {
-  default = "node:26.14.0-trixie-slim@sha256:0266f6c9d930c7e62881a56f737231ea23fc02b0e96703da0784a09032f71389"
+  default = "node:26.15.1-trixie-slim@sha256:733cc443cf6497f7bbaa3e522c0367f36a806b53713eae68cbc28bfbc5e8849b"
 }
 
 # Published by build-base-image.yml on master.
 variable "RUNTIME_IMAGE" {
-  default = "n8nio/base:26.14.0-b520711e7c14b300ec7c612b0857387da7b039fe@sha256:b5b43379e9fbacfa20e3d79a6702b620ff8b913cb2bf9c30249cbb20aacc24d0"
+  default = "n8nio/base:26.15.1-817dda53c83f7904f1f24bc5f33c8bfce9a924b3@sha256:c5f904acc44e520d43213816b7ac12fa4419761151cba4f478a2865e163100d3"
 }
 variable "DEBIAN_RUNTIME_IMAGE" {
-  default = "n8nio/base:26.14.0-debian-b520711e7c14b300ec7c612b0857387da7b039fe@sha256:6a37eaeecc4c355125d64119afd0d1bfb42f4a5fe6494a468cb2db9894faf3ca"
+  default = "n8nio/base:26.15.1-debian-817dda53c83f7904f1f24bc5f33c8bfce9a924b3@sha256:0281bdfbe48d876a0f0d0304c0930e33c94c993eb1c7ce516571de2f903d59e1"
 }
 
 # Published by build-node-pc-image.yml on master. The n8n image compiles native
 # addons in these images and copies their compiled Node onto RUNTIME_IMAGE.
 variable "N8N_BUILDER_IMAGE" {
-  default = "n8nio/node-patched:26.14.0-b520711e7c14b300ec7c612b0857387da7b039fe-dev@sha256:6ac32112298ef7051fac14e50e2e2691a9581a44fdc9b1685864955e66232c9a"
+  default = "n8nio/node-patched:26.15.1-817dda53c83f7904f1f24bc5f33c8bfce9a924b3-dev@sha256:0480e8be0186f2409355dde810e0c0413991b125ef71de3d4bd2740ac40df4c6"
 }
 variable "N8N_DEBIAN_BUILDER_IMAGE" {
-  default = "n8nio/node-patched:26.14.0-debian-b520711e7c14b300ec7c612b0857387da7b039fe-dev@sha256:df654be691722be9e23694f49f17c67a378a84615a581ab4149738cd48f4f733"
+  default = "n8nio/node-patched:26.15.1-debian-817dda53c83f7904f1f24bc5f33c8bfce9a924b3-dev@sha256:870169c2454dd0c0f251f2c511cbfa14262588eaea6a2105189abbb2e2d1375b"
 }
 variable "PC_BUILDER_IMAGE" {
-  default = "n8nio/node-pc:26.14.0-b520711e7c14b300ec7c612b0857387da7b039fe-dev@sha256:c6340af770dcf449abb171195714c5adbe0b6ba48eb00a792ec0c244780884c8"
+  default = "n8nio/node-pc:26.15.1-817dda53c83f7904f1f24bc5f33c8bfce9a924b3-dev@sha256:21db4e174c75c9f3fbd9ec9b0e7d47198b9e96c29dd1e67d7be0bea94a6cefce"
 }
 
 # Input of n8nio/node-patched for the 1.x image.
@@ -55,13 +55,13 @@ variable "NODE_24_VERSION" { default = "24.22.3" }
 
 # Other base images. The runners take their Python version from the image tag.
 variable "ALPINE_IMAGE" {
-  default = "alpine:3.24.3@sha256:be2656061b536c1883c4034790e21d0a09c5aaaf51968b89368a3c0371ea2c9a"
+  default = "alpine:3.25@sha256:69447917796609cfd4bc55d0e4989e311549510ca3c5ee4eb768e25dce5f78bc"
 }
 variable "DEBIAN_IMAGE" {
   default = "debian:trixie-slim@sha256:8aa5a7bf5a1955bddbe7d74fcdd0b91ab30e74362a8b73af672b0481b35b44a0"
 }
 variable "PYTHON_IMAGE" {
-  default = "python:3.13.18-alpine3.24@sha256:7984cf56ceaddebe4fefeb75d64000b9f45d8b77b11a09b24524da6cdc3af0c8"
+  default = "python:3.13.18-alpine3.25@sha256:b47659d21a60135f52f162f9a9234784dcef99bdbaf6cd57c8486bfd0eddb29d"
 }
 # Debian 13, the release of the distroless runtime. That image runs the glibc
 # of this Python image.

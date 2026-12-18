@@ -18,7 +18,8 @@ ARG ALPINE_IMAGE
 # ==============================================================================
 # STAGE 1: JavaScript runner (@n8n/task-runner) artifact from CI
 # ==============================================================================
-FROM ${BUILDER_IMAGE} AS javascript-runner-builder
+FROM ${BUILDER_IMAGE} AS node-source
+FROM node-source AS javascript-runner-builder
 COPY ./dist/task-runner-javascript /app/task-runner-javascript
 
 WORKDIR /app/task-runner-javascript
@@ -129,6 +130,15 @@ RUN set -e; \
 # STAGE 4: Runtime
 # ==============================================================================
 FROM ${RUNTIME_IMAGE} AS runtime
+# The published base no longer supplies Node or npm. Keep both Node paths.
+COPY --from=node-source /usr/local/bin/node /usr/bin/node
+COPY --from=node-source /usr/local/lib/node_modules/npm /usr/local/lib/node_modules/npm
+RUN mkdir -p /usr/local/bin && \
+    ln -sf /usr/bin/node /usr/local/bin/node && \
+    ln -sf ../lib/node_modules/npm/bin/npm-cli.js /usr/local/bin/npm && \
+    ln -sf ../lib/node_modules/npm/bin/npx-cli.js /usr/local/bin/npx && \
+    node --version && npm --version
+
 ARG PYTHON_VERSION
 ARG N8N_VERSION=snapshot
 ARG N8N_RELEASE_TYPE=dev
