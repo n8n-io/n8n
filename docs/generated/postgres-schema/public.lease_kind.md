@@ -53,16 +53,19 @@ erDiagram
   varchar_64_ dataHash
   integer failedStartAttempts
   bigint fencingToken
+  integer id
   varchar_255_ key
   varchar_2048_ lastError
   timestamp_3__with_time_zone lastErrorAt
   varchar_24_ leaseKind FK
   uuid leaseSessionId
   timestamp_3__with_time_zone nextStartAttemptAt
+  varchar_64_ nodeId
   timestamp_3__with_time_zone readyAt
   timestamp_3__with_time_zone removedAt
   timestamp_3__with_time_zone revokedAt
   timestamp_3__with_time_zone updatedAt
+  varchar_36_ workflowId
 }
 "public.lease_session" {
   uuid bootId
