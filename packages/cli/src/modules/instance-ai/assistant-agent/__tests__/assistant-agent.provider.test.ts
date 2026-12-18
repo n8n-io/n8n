@@ -392,58 +392,43 @@ describe('AssistantAgentProvider', () => {
 		});
 	});
 
-	describe('formatBackgroundJobsMessage', () => {
-		it('reports each ended browser job to telemetry, with its outcome and duration, and no other job', () => {
+	describe('onBackgroundJobEnded', () => {
+		const scope = { userId: 'user-1', threadId: 'thread-1' };
+		const job = (overrides: Partial<SystemAgentEndedBackgroundJob>) =>
+			({
+				id: 'job-1',
+				title: 'Check prices',
+				status: 'completed',
+				subAgentId: 'assistant-browser',
+				result: 'succeeded: the price is 10 EUR',
+				error: null,
+				files: null,
+				skippedFiles: null,
+				createdAt: new Date('2026-12-09T10:00:00Z'),
+				settledAt: new Date('2026-12-09T10:01:30Z'),
+				...overrides,
+			}) as SystemAgentEndedBackgroundJob;
+
+		it('reports an ended browser job to telemetry, with its outcome and duration', () => {
 			const { provider, telemetry } = setup();
-			const createdAt = new Date('2026-12-09T10:00:00Z');
-			const job = (overrides: Partial<SystemAgentEndedBackgroundJob>) =>
-				({
-					id: 'job-1',
-					title: 'Check prices',
-					status: 'completed',
-					subAgentId: 'assistant-browser',
-					result: 'succeeded: the price is 10 EUR',
-					error: null,
-					files: null,
-					skippedFiles: null,
-					createdAt,
-					settledAt: new Date('2026-12-09T10:01:30Z'),
-					...overrides,
-				}) as SystemAgentEndedBackgroundJob;
 
-			const message = provider.formatBackgroundJobsMessage({
-				user,
-				thread: thread as SystemAgentThread,
-				jobs: [
-					job({}),
-					job({ id: 'job-2', status: 'cancelled', result: null, settledAt: null }),
-					job({ id: 'job-3', subAgentId: 'other-agent' }),
-				],
+			provider.onBackgroundJobEnded(scope, job({}));
+
+			expect(telemetry.track).toHaveBeenCalledWith(TELEMETRY_EVENT.INSTANCE_AI.BROWSER_TASK_ENDED, {
+				user_id: 'user-1',
+				thread_id: 'thread-1',
+				task_id: 'job-1',
+				outcome: 'succeeded',
+				duration_ms: 90000,
 			});
+		});
 
-			expect(message).toContain('<task taskId="job-1" outcome="succeeded">');
-			expect(telemetry.track.mock.calls).toEqual([
-				[
-					TELEMETRY_EVENT.INSTANCE_AI.BROWSER_TASK_ENDED,
-					{
-						user_id: 'user-1',
-						thread_id: 'thread-1',
-						task_id: 'job-1',
-						outcome: 'succeeded',
-						duration_ms: 90000,
-					},
-				],
-				[
-					TELEMETRY_EVENT.INSTANCE_AI.BROWSER_TASK_ENDED,
-					{
-						user_id: 'user-1',
-						thread_id: 'thread-1',
-						task_id: 'job-2',
-						outcome: 'cancelled',
-						duration_ms: null,
-					},
-				],
-			]);
+		it('reports no other job', () => {
+			const { provider, telemetry } = setup();
+
+			provider.onBackgroundJobEnded(scope, job({ subAgentId: 'other-agent' }));
+
+			expect(telemetry.track).not.toHaveBeenCalled();
 		});
 	});
 
@@ -889,7 +874,7 @@ describe('AssistantAgentProvider', () => {
 				createCredential?: InstanceAiPermissions['createCredential'];
 			} = {},
 		) {
-			const { provider, turnEnvironment, settingsService, postHogClient } = setup();
+			const { provider, turnEnvironment, settingsService, postHogClient, telemetry } = setup();
 			settingsService.isCloudBrowserEnabled.mockReturnValue(enabled);
 			settingsService.getPermissions.mockReturnValue({
 				fetchUrl,
@@ -900,7 +885,7 @@ describe('AssistantAgentProvider', () => {
 			await provider.prepareTurn(turn);
 			const runtime: AssistantTurnRuntime = turnEnvironment.create.mock.calls[0][1];
 			if (!runtime.cloudBrowser) throw new Error('The turn runtime has no cloud browser');
-			return { provider, cloudBrowser: runtime.cloudBrowser };
+			return { provider, telemetry, cloudBrowser: runtime.cloudBrowser };
 		}
 
 		async function cloudBrowserOf(
@@ -924,11 +909,11 @@ describe('AssistantAgentProvider', () => {
 			},
 		);
 
-		it('starts the browser sub-agent as a background job of the turn', async () => {
+		it('starts the browser sub-agent as a background job of the turn, and reports the start', async () => {
 			const turn = startTurn({
 				startBackgroundJob: vi.fn(async () => startedJob),
 			});
-			const cloudBrowser = await cloudBrowserOf(turn);
+			const { cloudBrowser, telemetry } = await setupCloudBrowser(turn);
 
 			await expect(
 				cloudBrowser.startTask(
@@ -951,6 +936,10 @@ describe('AssistantAgentProvider', () => {
 					'Start URL: https://example.com/pricing',
 				].join('\n'),
 			});
+			expect(telemetry.track).toHaveBeenCalledWith(
+				TELEMETRY_EVENT.INSTANCE_AI.BROWSER_TASK_STARTED,
+				{ user_id: 'user-1', thread_id: 'thread-1', task_id: 'job-1' },
+			);
 		});
 
 		it('removes secrets from every field it passes to the job', async () => {
@@ -994,17 +983,21 @@ describe('AssistantAgentProvider', () => {
 			});
 		});
 
-		it('tells the model to wait when the conversation runs too many jobs', async () => {
+		it('tells the model to wait when the conversation runs too many jobs, and reports no start', async () => {
 			const turn = startTurn({
 				startBackgroundJob: vi.fn(async () => ({ status: 'limit-reached' as const })),
 			});
-			const cloudBrowser = await cloudBrowserOf(turn);
+			const { cloudBrowser, telemetry } = await setupCloudBrowser(turn);
 
 			await expect(cloudBrowser.startTask(task, mock())).resolves.toEqual({
 				status: 'rejected',
 				message:
 					'Too many background tasks are running in this conversation. Wait for one to finish.',
 			});
+			expect(telemetry.track).not.toHaveBeenCalledWith(
+				TELEMETRY_EVENT.INSTANCE_AI.BROWSER_TASK_STARTED,
+				expect.anything(),
+			);
 		});
 
 		describe('with credentials to create', () => {

@@ -632,6 +632,11 @@ export interface SystemAgentProvider<TLease = unknown> {
 	 * longer use the thread. A failing hook only logs a warning.
 	 */
 	onBackgroundJobsConsumed?(scope: { jobs: SystemAgentEndedBackgroundJob[] }): void;
+	/** Called once when a background job of this agent ends. `threadId` is the thread that started it. */
+	onBackgroundJobEnded?(
+		scope: { userId: string; threadId: string },
+		job: SystemAgentEndedBackgroundJob,
+	): void;
 	/**
 	 * Called once for each execution of a run that a turn of this agent
 	 * delegated, foreground or background, after the runner tries to store

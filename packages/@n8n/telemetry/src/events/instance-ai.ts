@@ -571,10 +571,20 @@ export const INSTANCE_AI_TELEMETRY = defineTelemetryEvents({
 			runtime: assistantRuntime,
 		}),
 	},
+	BROWSER_TASK_STARTED: {
+		name: 'AI Assistant browser task started',
+		description:
+			'The n8n Assistant started a cloud browser task as a background job. Agents runtime only. Fires once for each task.',
+		properties: z.object({
+			user_id: z.string(),
+			thread_id: z.string(),
+			task_id: z.string().describe('The background job of the task'),
+		}),
+	},
 	BROWSER_TASK_ENDED: {
 		name: 'AI Assistant browser task ended',
 		description:
-			'A cloud browser task of the n8n Assistant ended, and its result went to the Assistant. Agents runtime only. Fires once for each task when the result is sent. When sending fails and is tried again, the event can fire again.',
+			'A cloud browser task of the n8n Assistant ended: it completed, failed, timed out or was cancelled. Agents runtime only. Fires once for each task, when its background job ends.',
 		properties: z.object({
 			user_id: z.string(),
 			thread_id: z.string(),

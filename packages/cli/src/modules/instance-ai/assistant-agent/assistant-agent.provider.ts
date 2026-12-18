@@ -345,25 +345,28 @@ export class AssistantAgentProvider implements SystemAgentProvider<AssistantSand
 		return { instanceAiThreadId: parentThreadId, instanceAiTaskId: threadId };
 	}
 
+	onBackgroundJobEnded(
+		{ userId, threadId }: { userId: string; threadId: string },
+		job: SystemAgentEndedBackgroundJob,
+	): void {
+		if (!isCloudBrowserJob(job)) return;
+		this.telemetry.track(TELEMETRY_EVENT.INSTANCE_AI.BROWSER_TASK_ENDED, {
+			user_id: userId,
+			thread_id: threadId,
+			task_id: job.id,
+			outcome: cloudBrowserJobOutcome(job),
+			duration_ms: job.settledAt ? job.settledAt.getTime() - job.createdAt.getTime() : null,
+		});
+	}
+
 	/** A browser job reports back in the browser task block. Any other job gets a plain report. */
 	formatBackgroundJobsMessage({
-		user,
-		thread,
 		jobs,
 	}: {
 		user: User;
 		thread: SystemAgentThread;
 		jobs: SystemAgentEndedBackgroundJob[];
 	}): string {
-		for (const job of jobs.filter(isCloudBrowserJob)) {
-			this.telemetry.track(TELEMETRY_EVENT.INSTANCE_AI.BROWSER_TASK_ENDED, {
-				user_id: user.id,
-				thread_id: thread.id,
-				task_id: job.id,
-				outcome: cloudBrowserJobOutcome(job),
-				duration_ms: job.settledAt ? job.settledAt.getTime() - job.createdAt.getTime() : null,
-			});
-		}
 		const loginsByJobThread = new Map(
 			jobs.flatMap(({ childThreadId }) => {
 				const logins = childThreadId && this.cloudBrowserLoginsByJobThread.get(childThreadId);
@@ -1256,6 +1259,11 @@ export class AssistantAgentProvider implements SystemAgentProvider<AssistantSand
 					'Too many background tasks are running in this conversation. Wait for one to finish.',
 			};
 		}
+		this.telemetry.track(TELEMETRY_EVENT.INSTANCE_AI.BROWSER_TASK_STARTED, {
+			user_id: turn.user.id,
+			thread_id: turn.thread.id,
+			task_id: receipt.jobId,
+		});
 		return { status: 'started', taskId: receipt.jobId };
 	}
 
