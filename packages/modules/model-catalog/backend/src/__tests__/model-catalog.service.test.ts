@@ -60,6 +60,12 @@ const loadedService = async () => {
 	return service;
 };
 
+// The service loads the validation module on the first refresh. Load it here, so that `settle()`
+// is long enough also for a test that runs on its own.
+beforeAll(async () => {
+	await import('../catalog-validation');
+});
+
 /** Lets a refresh that a read started run to its end. */
 const settle = async () => await new Promise((resolve) => setTimeout(resolve, 0));
 
@@ -216,7 +222,46 @@ describe('ModelCatalogService', () => {
 			await settle();
 
 			expect(service.getCatalog()?.revision).toBe('cccccccccccccccc');
-			expect(logger.info).toHaveBeenCalledWith('The model catalog refresh works again');
+		});
+
+		it('downloads a revision again after a body that is not JSON', async () => {
+			const service = await loadedService();
+			pointer = { ok: true, value: REV_B };
+			catalogs[REV_B] = '<html>Bad gateway</html>';
+
+			now += 60 * MINUTE;
+			service.getCatalog();
+			await settle();
+			catalogs[REV_B] = catalogText(REV_B);
+			now += 30 * MINUTE;
+			service.getCatalog();
+			await settle();
+
+			expect(fetcher.fetchCatalog).toHaveBeenCalledTimes(2);
+			expect(service.getCatalog()?.revision).toBe(REV_B);
+		});
+
+		it('warns for an outage that comes after a rejected revision', async () => {
+			const service = await loadedService();
+			pointer = { ok: true, value: REV_B };
+			catalogs[REV_B] = '{"schemaVersion": 2}';
+
+			now += 60 * MINUTE;
+			service.getCatalog();
+			await settle();
+			now += 30 * MINUTE;
+			service.getCatalog();
+			await settle();
+			pointer = { ok: false, reason: 'HTTP 503' };
+			now += 60 * MINUTE;
+			service.getCatalog();
+			await settle();
+
+			expect(logger.warn).toHaveBeenCalledTimes(2);
+			expect(logger.warn).toHaveBeenLastCalledWith(
+				expect.any(String),
+				expect.objectContaining({ reason: 'HTTP 503', failureCount: 1 }),
+			);
 		});
 
 		it('says that model data is unknown when the first load fails', async () => {

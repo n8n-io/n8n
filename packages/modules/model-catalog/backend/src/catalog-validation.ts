@@ -35,14 +35,27 @@ export function parsePointer(text: string): Result<string> {
 	return { ok: true, value: result.data.revision };
 }
 
+/**
+ * `breaksContract` is true only when the JSON is valid but does not match the schema. Text that
+ * is not JSON can come from a transfer problem, such as a cut body or a proxy error page.
+ */
+export type CatalogParseResult =
+	| { ok: true; value: CatalogV1 }
+	| { ok: false; reason: string; breaksContract: boolean };
+
 /** The catalog, when it is valid. Never throws. */
-export function parseCatalog(text: string): Result<CatalogV1> {
+export function parseCatalog(text: string): CatalogParseResult {
 	const json = parseJson(text);
-	if (!json.ok) return { ok: false, reason: 'The catalog is not valid JSON' };
+	if (!json.ok)
+		return { ok: false, reason: 'The catalog is not valid JSON', breaksContract: false };
 
 	const result = catalogV1Schema.safeParse(json.value);
 	if (!result.success) {
-		return { ok: false, reason: `The catalog is not valid: ${firstIssue(result.error)}` };
+		return {
+			ok: false,
+			reason: `The catalog is not valid: ${firstIssue(result.error)}`,
+			breaksContract: true,
+		};
 	}
 	return { ok: true, value: result.data };
 }

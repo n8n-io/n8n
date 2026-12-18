@@ -50,7 +50,14 @@ describe('parseCatalog', () => {
 		expect(parseCatalog('{"schemaVersion": 1,')).toEqual({
 			ok: false,
 			reason: 'The catalog is not valid JSON',
+			breaksContract: false,
 		});
+	});
+
+	it('says that a schema problem breaks the contract', () => {
+		const result = parseCatalog(catalogText({ schemaVersion: 2 }));
+
+		expect(result).toMatchObject({ ok: false, breaksContract: true });
 	});
 
 	it('names the first schema problem by code and path, without values from the body', () => {

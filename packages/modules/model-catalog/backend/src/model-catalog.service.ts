@@ -102,7 +102,8 @@ export class ModelCatalogService {
 			if (!catalogText.ok) return this.recordFailure(catalogText.reason);
 			const catalog = parseCatalog(catalogText.value);
 			if (!catalog.ok) {
-				this.rejectedRevision = revision;
+				// Only a file that breaks the contract is bad for good. Other errors are retried.
+				if (catalog.breaksContract) this.rejectedRevision = revision;
 				return this.recordFailure(`${catalog.reason} (revision ${revision})`);
 			}
 
@@ -122,7 +123,9 @@ export class ModelCatalogService {
 		this.freshUntil = nextFreshUntil(Date.now());
 	}
 
+	/** The rejection was already logged, so the next failure warns again. */
 	private waitForNextRevision(): void {
+		this.failureCount = 0;
 		this.retryAt = 0;
 		this.freshUntil = nextFreshUntil(Date.now());
 	}
