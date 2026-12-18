@@ -1,7 +1,7 @@
 import { Logger } from '@n8n/backend-common';
 import { Service } from '@n8n/di';
 import { InstanceSettings, type Types } from 'n8n-core';
-import { readdir, rm } from 'node:fs/promises';
+import { access, readdir, rm } from 'node:fs/promises';
 import path from 'node:path';
 
 import { LoadNodesAndCredentials } from '@/load-nodes-and-credentials';
@@ -14,6 +14,8 @@ import { NodeTranslationsService } from './node-translations.service';
 export const TYPE_FILES_PATH = 'types';
 
 export const TRANSLATED_TYPE_FILE_NAMES = ['nodes', 'credentials'] as const;
+
+type TranslatedTypeFileName = (typeof TRANSLATED_TYPE_FILE_NAMES)[number];
 
 const TRANSLATED_TYPE_FILE_PATTERN = new RegExp(
 	`^(?:${TRANSLATED_TYPE_FILE_NAMES.join('|')})\\.(.+)\\.json$`,
@@ -77,11 +79,36 @@ export class TranslatedTypeFilesService {
 		}
 	}
 
+	/**
+	 * Finds the type file that the server sends for a language of a request. The result is a path
+	 * relative to the static cache folder, or `undefined` if the instance does not have the
+	 * language. English has no copy, because its files are the type files without a language code.
+	 *
+	 * A language has no copy after a failed write. The result is then the English file, so that
+	 * the editor stays usable.
+	 */
+	async findFileToServe(
+		name: TranslatedTypeFileName,
+		requestedCode: string,
+	): Promise<string | undefined> {
+		const locale = this.localesService
+			.getAvailableLocales()
+			.find(({ code }) => code !== 'en' && code === requestedCode);
+		if (!locale) return undefined;
+
+		// The path has the code of the instance, and not the text of the request.
+		const hasCopy = await access(this.filePath(name, locale.code)).then(
+			() => true,
+			() => false,
+		);
+		return `${TYPE_FILES_PATH}/${name}${hasCopy ? `.${locale.code}` : ''}.json`;
+	}
+
 	private get typesDir(): string {
 		return path.join(this.instanceSettings.staticCacheDir, TYPE_FILES_PATH);
 	}
 
-	private filePath(name: (typeof TRANSLATED_TYPE_FILE_NAMES)[number], code: string): string {
+	private filePath(name: TranslatedTypeFileName, code: string): string {
 		return path.join(this.typesDir, `${name}.${code}.json`);
 	}
 

@@ -31,8 +31,11 @@ import { Push } from '@/push';
 import * as ResponseHelper from '@/response-helper';
 import { resolveContentSecurityPolicies } from '@/security/content-security-policy';
 import type { FrontendService } from '@/services/frontend.service';
-import { LOCALE_CATALOGS_PATH, LocalesService } from '@/services/locales/locales.service';
-import { TRANSLATED_TYPE_FILE_NAMES } from '@/services/locales/translated-type-files.service';
+import { LOCALE_CATALOGS_PATH } from '@/services/locales/locales.service';
+import {
+	TRANSLATED_TYPE_FILE_NAMES,
+	TranslatedTypeFilesService,
+} from '@/services/locales/translated-type-files.service';
 import { Telemetry } from '@/telemetry';
 import * as requestPath from '@/utils/request-path';
 import { setImmutableAssetHeaders } from '@/utils/static-asset-cache';
@@ -614,32 +617,20 @@ export class Server extends AbstractServer {
 
 		// One route covers all languages, so that the browser-id exemption of AuthService, which
 		// matches a route path, needs one entry and not one entry for each language.
-		const localesService = Container.get(LocalesService);
+		const translatedTypeFilesService = Container.get(TranslatedTypeFilesService);
 		TRANSLATED_TYPE_FILE_NAMES.forEach((name) => {
 			this.app.get(
 				`/types/${name}.:locale.json`,
 				authMiddleware,
 				async (req: express.Request, res: express.Response) => {
-					const locale = localesService
-						.getAvailableLocales()
-						.find(({ code }) => code !== 'en' && code === req.params.locale);
-					if (!locale) {
+					const file = await translatedTypeFilesService.findFileToServe(name, req.params.locale);
+					if (!file) {
 						res.status(404).end();
 						return;
 					}
 
 					res.setHeader('Cache-Control', 'no-cache, must-revalidate');
-					// The file name has the code of the instance, and not the text of the request.
-					const translatedFile = `types/${name}.${locale.code}.json`;
-					// The copy does not exist after a failed write. The English file keeps the editor
-					// usable.
-					const hasCopy = await fsAccess(resolve(staticCacheDir, translatedFile)).then(
-						() => true,
-						() => false,
-					);
-					res.sendFile(hasCopy ? translatedFile : `types/${name}.json`, {
-						root: staticCacheDir,
-					});
+					res.sendFile(file, { root: staticCacheDir });
 				},
 			);
 		});

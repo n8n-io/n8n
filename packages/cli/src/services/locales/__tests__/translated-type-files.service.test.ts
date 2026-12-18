@@ -230,4 +230,28 @@ describe('TranslatedTypeFilesService', () => {
 
 		expect(displayNames('nodes.es.json')[0]).toBe('Gmail');
 	});
+
+	describe('findFileToServe', () => {
+		beforeEach(async () => {
+			mkdirSync(path.join(localesDir, 'es'));
+			await localesService.loadFromDir(localesDir);
+		});
+
+		it('returns the copy of a language', async () => {
+			await service.write(TYPES);
+
+			expect(await service.findFileToServe('nodes', 'es')).toBe('types/nodes.es.json');
+			expect(await service.findFileToServe('credentials', 'es')).toBe('types/credentials.es.json');
+		});
+
+		it('returns the English file for a language that has no copy', async () => {
+			expect(await service.findFileToServe('nodes', 'es')).toBe('types/nodes.json');
+		});
+
+		it.each(['en', 'fr', 'ES', '../es'])('returns no file for the code "%s"', async (code) => {
+			writeFileSync(path.join(typesDir, 'nodes.fr.json'), '[]');
+
+			expect(await service.findFileToServe('nodes', code)).toBeUndefined();
+		});
+	});
 });
