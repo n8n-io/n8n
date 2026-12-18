@@ -105,15 +105,16 @@ describe('useUnpublishedByMoveToast', () => {
 				{ type: string; title: string; onClick: (event: MouseEvent) => void },
 			];
 			expect({ type, title }).toEqual({ type: 'success', title: 'Workflow moved to Team A' });
-			const { container, getByRole } = renderComponent({ props: { vnode: shownMessage() } });
+			const { container, getByRole, getByText } = renderComponent({
+				props: { vnode: shownMessage() },
+			});
 			expect(container).toHaveTextContent(
 				'<b>{link}</b> is unpublished until you request a review',
 			);
 			expect(container.querySelector('b')).toBeNull();
 
-			const link = getByRole('link', { name: 'request a review' });
-			link.addEventListener('click', onClick);
-			await userEvent.click(link);
+			getByRole('link', { name: 'request a review' }).addEventListener('click', onClick);
+			await userEvent.click(getByText('request a review'));
 			expect(routerPushSpy).toHaveBeenCalledWith({
 				name: VIEWS.WORKFLOW,
 				params: { workflowId: 'w1' },

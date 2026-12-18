@@ -1,6 +1,7 @@
 import { h } from 'vue';
 import { useRouter } from 'vue-router';
 import type { FolderTransferResult, WorkflowTransferResult } from '@n8n/api-types';
+import { N8nLink } from '@n8n/design-system';
 import { useI18n } from '@n8n/i18n';
 import { useToast } from '@n8n/composables/useToast';
 import { VIEWS } from '@n8n/frontend-constants/views';
@@ -43,15 +44,13 @@ export function useUnpublishedByMoveToast() {
 			}),
 			message: h('p', [
 				beforeLink,
-				h(
-					'a',
-					{ href: router.resolve(submitForReview).href },
+				h(N8nLink, { href: router.resolve(submitForReview).href, target: '_self' }, () =>
 					i18n.baseText('workflowReviews.transfer.moved.workflow.link'),
 				),
 				afterLink,
 			]),
 			onClick: (event?: MouseEvent) => {
-				if (!(event?.target instanceof HTMLAnchorElement)) return;
+				if (!(event?.target instanceof Element) || !event.target.closest('a')) return;
 				if (event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return; // let the browser open a new tab
 
 				event.preventDefault();

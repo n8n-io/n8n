@@ -155,7 +155,7 @@ const hasBullets = computed(
 				{{ i18n.baseText('typeAvailabilityPolicies.transfer.afterMoving') }}
 			</N8nText>
 		</div>
-		<N8nText tag="ul" color="text-base" :class="$style.list" :aria-labelledby="headingId">
+		<N8nText tag="ul" color="text-light" :class="$style.list" :aria-labelledby="headingId">
 			<li v-for="bullet in leadingBullets" :key="bullet">{{ bullet }}</li>
 			<li v-if="unpublishedSentence">{{ unpublishedSentence }}</li>
 			<li v-if="policySentence">
@@ -195,8 +195,12 @@ const hasBullets = computed(
 
 .list {
 	display: block;
-	margin: var(--spacing--3xs) 0 0;
-	padding-inline-start: var(--spacing--lg);
+	margin: var(--spacing--2xs) 0 0;
+	padding-inline-start: var(--spacing--md);
 	list-style: disc;
+
+	li + li {
+		margin-block-start: var(--spacing--4xs);
+	}
 }
 </style>
