@@ -1,3 +1,21 @@
+## [2.50.16](https://github.com/n8n-io/n8n/compare/n8n@2.50.15...n8n@2.50.16) (2026-12-18)
+
+
+### Bug Fixes
+
+* **core, AI Agent Node:** Handle multi-block auto-fix replies and deduplicate retried tool actions ([#48083](https://github.com/n8n-io/n8n/issues/48083)) ([089c264](https://github.com/n8n-io/n8n/commit/089c2641f10af120df5c265d75ab32e10961b28f))
+* **core:** Abort and retry stalled Azure Blob requests ([#47003](https://github.com/n8n-io/n8n/issues/47003)) ([e1761af](https://github.com/n8n-io/n8n/commit/e1761af336aa3412288e7ee9e0e35f4a8c2eb2d6))
+* **core:** Claim the next due scheduler task as soon as a run ends ([#48067](https://github.com/n8n-io/n8n/issues/48067)) ([f65bf9f](https://github.com/n8n-io/n8n/commit/f65bf9ffd72d88cf734a63756cdf76a8eba549a4))
+* **core:** Match execution redaction to the run check in personal projects ([#47947](https://github.com/n8n-io/n8n/issues/47947)) ([a647f9d](https://github.com/n8n-io/n8n/commit/a647f9d366213c98d3f98cda0e121156fb1fdca8))
+* **core:** Rebuild Postgres pool when every connection stays stuck ([#48055](https://github.com/n8n-io/n8n/issues/48055)) ([ceab5b7](https://github.com/n8n-io/n8n/commit/ceab5b7096ef91cdc351ad171136c2c14a16590f))
+* **Google Sheets Trigger Node:** Offload XLSX parsing to a worker ([#47944](https://github.com/n8n-io/n8n/issues/47944)) ([dc949df](https://github.com/n8n-io/n8n/commit/dc949df90f2acbd1fb57d97c7165e724c1bdd34e))
+
+
+### Features
+
+* **editor:** Show which agent ran a workflow on the execution page ([#48073](https://github.com/n8n-io/n8n/issues/48073)) ([cc3072b](https://github.com/n8n-io/n8n/commit/cc3072bcad0e13bb8a971968edcaac3acd4c2f59))
+
+
 ## [2.50.15](https://github.com/n8n-io/n8n/compare/n8n@2.50.14...n8n@2.50.15) (2026-12-17)
 
 
