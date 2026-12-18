@@ -18,7 +18,7 @@
     "build": "tsdown",
     "build:unchecked": "pnpm run build",
     "preview": "vite preview",
-    "typecheck": "vize check -c vize-check.config.mjs",
+    "typecheck": "tsc --runExternalCode --noEmit -p tsconfig.json",
     "test": "vitest run",
     "test:dev": "vitest --silent=false",
     "lint": "oxlint src --quiet",
@@ -39,7 +39,8 @@
     "oxlint": "catalog:",
     "oxlint-tsgolint": "catalog:",
     "tsdown": "catalog:",
-    "typescript": "catalog:",
+    "@typescript/native": "catalog:typescript-tooling",
+    "typescript": "catalog:typescript-tooling",
     "vite": "catalog:",
     "vitest": "catalog:",
     "vize": "catalog:"
