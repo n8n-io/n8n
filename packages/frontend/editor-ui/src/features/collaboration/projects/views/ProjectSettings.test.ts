@@ -1862,7 +1862,7 @@ describe('ProjectSettings', () => {
 			settingsStore.isServiceAccountsEnabled = flag;
 			const rbacStore = mockedStore(useRBACStore);
 			rbacStore.hasScope.mockImplementation(
-				(checked: string) => scope && checked === 'serviceAccount:list',
+				(checked) => scope && checked === 'serviceAccount:list',
 			);
 		}
 
