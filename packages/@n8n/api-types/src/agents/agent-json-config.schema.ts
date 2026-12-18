@@ -1,5 +1,3 @@
-import '../openapi-extend';
-
 import { nodeNameToToolName } from 'n8n-workflow';
 import { z, type ZodError } from 'zod';
 

@@ -1,6 +1,3 @@
-// Must run before importing any controller/DTO module — see zod-extend.ts
-import './zod-extend';
-
 // Side-effect import: populates ControllerRegistryMetadata with every @PublicApiController before
 // resolvePublicApiRoutes()
 import '../controllers';
