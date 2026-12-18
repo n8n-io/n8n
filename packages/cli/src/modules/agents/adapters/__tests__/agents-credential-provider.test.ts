@@ -24,7 +24,6 @@ describe('AgentsCredentialProvider', () => {
 			await expect(provider.list()).resolves.toEqual(readable);
 			expect(credentialsService.getCredentialsAUserCanUseInAWorkflow).toHaveBeenCalledWith(user, {
 				projectId: 'proj-1',
-				excludePersonalRoute: true,
 				excludeResolvable: true,
 			});
 		});
@@ -46,11 +45,13 @@ describe('AgentsCredentialProvider', () => {
 				'cred-1',
 				'proj-1',
 				user,
+				undefined,
 			);
 			expect(buildChatModelNodeModel).toHaveBeenCalledWith({
 				projectId: 'proj-1',
 				credential: { id: 'cred-1', name: 'Vendor', type: 'vendorApi' },
 				model: 'community/mistral-small-4',
+				actingUserId: 'user-1',
 			});
 		});
 
@@ -64,6 +65,41 @@ describe('AgentsCredentialProvider', () => {
 			await expect(
 				provider.resolveChatModelNode('community/mistral-small-4', 'other-users-credential'),
 			).rejects.toThrow('Credential "other-users-credential" not found or not accessible');
+		});
+
+		it('resolves a published run with the publisher as the acting user for the personal route', async () => {
+			const credentialsService = mock<CredentialsService>();
+			credentialsService.findCredentialAnAgentCanUse.mockResolvedValue({
+				id: 'cred-1',
+				name: 'Personal',
+				type: 'vendorApi',
+			});
+			vi.mocked(buildChatModelNodeModel).mockResolvedValue('built-model');
+			const provider = new AgentsCredentialProvider(
+				credentialsService,
+				'proj-1',
+				undefined,
+				'agent-1',
+				{},
+				'publisher-1',
+			);
+
+			await expect(provider.resolveChatModelNode('community/m', 'cred-1')).resolves.toBe(
+				'built-model',
+			);
+			// No request user: project and global credentials first, then the publisher's personal route.
+			expect(credentialsService.findCredentialAnAgentCanUse).toHaveBeenCalledWith(
+				'cred-1',
+				'proj-1',
+				undefined,
+				'publisher-1',
+			);
+			expect(buildChatModelNodeModel).toHaveBeenCalledWith(
+				expect.objectContaining({
+					credential: { id: 'cred-1', name: 'Personal', type: 'vendorApi' },
+					actingUserId: 'publisher-1',
+				}),
+			);
 		});
 	});
 

@@ -108,6 +108,7 @@ function makeService({ sandboxEnabled = false }: { sandboxEnabled?: boolean } = 
 		agentRepository,
 		publisher,
 		reconstructionService,
+		credentialsService,
 		goalBasedFlags,
 		serviceAccountRepository,
 	};
@@ -1035,6 +1036,49 @@ describe('AgentRuntimeCacheService', () => {
 				goalBasedFlags: defaultGoalBasedFlags,
 			},
 		);
+	});
+
+	it('uses publishedById as the personal-route fallback on published runs, including n8n Chat and Public API', async () => {
+		const { service, agentRepository, reconstructionService, credentialsService } = makeService();
+		credentialsService.findCredentialAnAgentCanUse.mockResolvedValue(null);
+		agentRepository.findByIdAndProjectId.mockResolvedValue(
+			makeAgent({
+				activeVersion: {
+					schema: { name: 'Published', model: 'openai:gpt-4o', instructions: 'Ship' },
+					tools: {},
+					publishedById: 'publisher-1',
+				} as Agent['activeVersion'],
+			}),
+		);
+		reconstructionService.reconstructFromAgentEntity.mockResolvedValue(makeRuntime());
+
+		for (const params of [
+			{ integrationType: 'n8n_chat', attributionUserId: 'caller-1' },
+			{ integrationType: 'public_api', attributionUserId: 'caller-2' },
+			{ integrationType: 'slack' },
+		]) {
+			credentialsService.findCredentialAnAgentCanUse.mockClear();
+			await service.getRuntime({
+				agentId,
+				projectId,
+				usePublishedVersion: true,
+				...params,
+			});
+
+			const provider = reconstructionService.reconstructFromAgentEntity.mock.calls.at(
+				-1,
+			)?.[1] as AgentsCredentialProvider;
+			await expect(provider.resolve('cred-personal')).rejects.toThrow(
+				'not found or not accessible',
+			);
+			// No request user: the lookup falls back to the publisher's personal route.
+			expect(credentialsService.findCredentialAnAgentCanUse).toHaveBeenCalledWith(
+				'cred-personal',
+				projectId,
+				undefined,
+				'publisher-1',
+			);
+		}
 	});
 
 	it('rejects missing agents and unpublished runtime requests', async () => {

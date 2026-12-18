@@ -105,11 +105,13 @@ describe('Agent vector-store connection tests', () => {
 			'postgres-cred',
 			'project-1',
 			user,
+			undefined,
 		);
 		expect(credentialsService.findCredentialAnAgentCanUse).toHaveBeenCalledWith(
 			'embed-cred',
 			'project-1',
 			user,
+			undefined,
 		);
 		expect(getBase).toHaveBeenCalledWith({ projectId: 'project-1', userId: 'user-1' });
 		expect(credentialsHelper.getDecrypted).toHaveBeenCalledTimes(2);

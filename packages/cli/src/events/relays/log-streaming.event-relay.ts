@@ -1,6 +1,5 @@
 import { EventService, EventRelay } from '@n8n/backend-services';
 import { UserRepository } from '@n8n/db';
-import { Redactable } from '@n8n/decorators';
 import { Service } from '@n8n/di';
 import { InstanceSettings } from 'n8n-core';
 import type { JsonValue, RelatedAgentRun, WorkflowExecuteMode } from 'n8n-workflow';
@@ -14,6 +13,7 @@ import type { EventNamesAuditType } from '@/eventbus/event-message-classes';
 import { EventMessageGeneric } from '@/eventbus/event-message-classes/event-message-generic';
 import { MessageEventBus } from '@/eventbus/message-event-bus/message-event-bus';
 import type { RelayEventMap, UserLike, WorkflowActionSource } from '@/events/maps/relay.event-map';
+import { Redactable } from '@/events/relays/redactable';
 import type {
 	PolicyAttachment,
 	PolicyRule,

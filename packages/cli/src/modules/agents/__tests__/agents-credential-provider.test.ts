@@ -69,7 +69,6 @@ describe('AgentsCredentialProvider', () => {
 		]);
 		expect(credentialsService.getCredentialsAUserCanUseInAWorkflow).toHaveBeenCalledWith(user, {
 			projectId: 'project-1',
-			excludePersonalRoute: true,
 			excludeResolvable: true,
 		});
 		expect(credentialsService.findAllCredentialIdsForProject).not.toHaveBeenCalled();
@@ -162,6 +161,7 @@ describe('AgentsCredentialProvider', () => {
 			'cred-1',
 			'project-1',
 			user,
+			undefined,
 		);
 		expect(credentialsService.getCredentialsAUserCanUseInAWorkflow).not.toHaveBeenCalled();
 		expect(credentialsService.findAllCredentialIdsForProject).not.toHaveBeenCalled();
@@ -295,7 +295,6 @@ describe('AgentsCredentialProvider', () => {
 		]);
 		expect(credentialsService.getCredentialsAUserCanUseInAWorkflow).toHaveBeenCalledWith(user, {
 			projectId: 'project-1',
-			excludePersonalRoute: true,
 			excludeResolvable: true,
 		});
 		expect(credentialsService.findAllCredentialIdsForProject).not.toHaveBeenCalled();
