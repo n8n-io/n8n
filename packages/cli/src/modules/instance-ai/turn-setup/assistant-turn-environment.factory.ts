@@ -740,17 +740,20 @@ export class AssistantTurnEnvironmentFactory {
 				await sync();
 				return previousProgress;
 			},
-			recordVerification: async (workItemId, verification, previousProgress) => {
+			recordVerification: async (workItemId, verification, previousProgress, shouldRecord) => {
 				const claim = await workflowTasks.recordVerification(
 					workItemId,
 					verification,
 					previousProgress,
+					shouldRecord,
 				);
 				await sync();
 				return claim;
 			},
 			getLatestBuildOutcomeForWorkflow: async (workflowId) =>
 				await workflowTasks.getLatestBuildOutcomeForWorkflow(workflowId),
+			getLatestVerifiedVersionId: async (workflowId) =>
+				await workflowTasks.getLatestVerifiedVersionId(workflowId),
 			getWorkflowLoopState: async (workItemId) =>
 				await workflowTasks.getWorkflowLoopState(workItemId),
 		};

@@ -229,10 +229,16 @@ export interface ExecutionResult {
 	workflowVersionId?: string | null;
 	/**
 	 * Set when the trigger did not fire from a real event: its output came from
-	 * injected `inputData` or verification pin data. Such a run proves nothing
+	 * injected `inputData`, verification pin data or, for a webhook trigger, the
+	 * empty item that the run starts with. Such a run proves nothing
 	 * about the trigger's ingress (auth, payload shape, response mode).
 	 */
 	injectedTriggerNodeName?: string;
+	/**
+	 * Set with `injectedTriggerNodeName` when that trigger is a webhook. Every run
+	 * gives it test input, so only a real request proves it.
+	 */
+	injectedTriggerIsWebhook?: boolean;
 	/**
 	 * Set when n8n redacted this execution's data for the current user, the same
 	 * way the executions list in the editor does. Output items are then empty and
@@ -2693,6 +2699,8 @@ export interface WorkflowTaskService {
 	reportVerificationVerdict(verdict: VerificationResult): Promise<WorkflowLoopAction>;
 	getBuildOutcome(workItemId: string): Promise<WorkflowBuildOutcome | undefined>;
 	getLatestBuildOutcomeForWorkflow(workflowId: string): Promise<WorkflowBuildOutcome | undefined>;
+	/** Version of the newest build of the workflow in this thread that verification fully proved. */
+	getLatestVerifiedVersionId(workflowId: string): Promise<string | undefined>;
 	getWorkflowLoopState(workItemId: string): Promise<WorkflowLoopState | undefined>;
 	beginVerification(
 		outcome: WorkflowBuildOutcome,
@@ -2704,10 +2712,15 @@ export interface WorkflowTaskService {
 		workItemId: string,
 		triggerNodeName?: string,
 	): Promise<WorkflowTriggerVerificationProgress | undefined>;
+	/**
+	 * `shouldRecord` reads the stored outcome in the same update. When it returns
+	 * false, nothing is written and the result is undefined.
+	 */
 	recordVerification(
 		workItemId: string,
 		verification: WorkflowVerificationEvidence & { claim: VerificationClaim },
 		previousProgress?: WorkflowTriggerVerificationProgress,
+		shouldRecord?: (current: WorkflowBuildOutcome) => boolean,
 	): Promise<VerificationClaim | undefined>;
 }
 

@@ -6455,33 +6455,58 @@ describe('createExecutionAdapter run()', () => {
 		expect(span.events.map(({ name }) => name)).toEqual(['workflow execution started']);
 	});
 
-	it('names the trigger whose output the caller injected', async () => {
-		const { adapter } = createRunAdapterForTests(
-			{
-				id: 'wf-1',
-				nodes: [
-					{
-						id: 'n1',
-						name: 'Webhook',
-						type: 'n8n-nodes-base.webhook',
-						typeVersion: 2,
-						position: [0, 0],
+	it('names the trigger whose output did not come from a real event', async () => {
+		// The Webhook type has a `webhook` method. The Manual Trigger type does not.
+		// The engine runs a declarative node (`requestDefaults`) that has a `webhook` method.
+		const nodeTypes = mock<NodeTypesProxy>();
+		nodeTypes.getByNameAndVersion.mockImplementation(
+			(type: string) =>
+				({
+					description: {
+						name: type,
+						outputs: [NodeConnectionTypes.Main],
+						...(type === 'n8n-nodes-base.declarativeTrigger'
+							? { requestDefaults: { baseURL: 'https://api.example.com' } }
+							: {}),
 					},
-				],
-				connections: {},
-			},
-			{ execution: makeExecution({ status: 'success' }) },
+					...(type === 'n8n-nodes-base.manualTrigger'
+						? { trigger: vi.fn() }
+						: { webhook: vi.fn() }),
+				}) as never,
 		);
+		const runWith = (name: string, type: string) =>
+			createRunAdapterForTests(
+				{
+					id: 'wf-1',
+					nodes: [{ id: 'n1', name, type, typeVersion: 1, position: [0, 0] }],
+					connections: {},
+				},
+				{ execution: makeExecution({ status: 'success' }), nodeTypes },
+			).adapter;
+		const webhook = runWith('Webhook', 'n8n-nodes-base.webhook');
 
-		const injected = await adapter.run('wf-1', { body: { name: 'Ada' } });
-		const pinned = await adapter.run('wf-1', undefined, {
+		const injected = await webhook.run('wf-1', { body: { name: 'Ada' } });
+		const pinned = await webhook.run('wf-1', undefined, {
 			verificationPinData: { Webhook: [{ body: { name: 'Ada' } }] },
 		});
-		const live = await adapter.run('wf-1');
+		const noInput = await webhook.run('wf-1');
+		const manualTrigger = runWith('Manual Trigger', 'n8n-nodes-base.manualTrigger');
+		const manual = await manualTrigger.run('wf-1');
+		const manualInjected = await manualTrigger.run('wf-1', { name: 'Ada' });
+		const declarative = await runWith('Hook', 'n8n-nodes-base.declarativeTrigger').run('wf-1');
 
-		expect(injected.injectedTriggerNodeName).toBe('Webhook');
-		expect(pinned.injectedTriggerNodeName).toBe('Webhook');
-		expect(live).not.toHaveProperty('injectedTriggerNodeName');
+		// A live run gives the Webhook test input again, so only a real request proves it.
+		for (const result of [injected, pinned, noInput]) {
+			expect(result).toMatchObject({
+				injectedTriggerNodeName: 'Webhook',
+				injectedTriggerIsWebhook: true,
+			});
+		}
+		// A live run without input data fires the Manual Trigger for real.
+		expect(manualInjected.injectedTriggerNodeName).toBe('Manual Trigger');
+		expect(manualInjected).not.toHaveProperty('injectedTriggerIsWebhook');
+		expect(manual).not.toHaveProperty('injectedTriggerNodeName');
+		expect(declarative).not.toHaveProperty('injectedTriggerNodeName');
 	});
 
 	it('records the run in the audit log under the user', async () => {

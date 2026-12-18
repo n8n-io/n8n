@@ -245,6 +245,14 @@ export function formatApprovalDetails(details: InstanceAiApprovalDetails): strin
 							interpolate: { nodes: nodeList(verification.pinnedNodes) },
 						}),
 					);
+				if (verification.changedSinceVerified)
+					lines.push(
+						verification.changedSinceVerified.length
+							? t('instanceAi.approval.verification.earlierVersionChanged', {
+									interpolate: { nodes: nodeList(verification.changedSinceVerified) },
+								})
+							: t('instanceAi.approval.verification.earlierVersion'),
+					);
 			}
 			return lines.join('\n\n');
 		}

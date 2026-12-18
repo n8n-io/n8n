@@ -3,6 +3,7 @@ import {
 	analyzeVerificationResult,
 	buildEmptyOutputNote,
 	INJECTED_TRIGGER_SIMULATION_REASON,
+	WEBHOOK_TRIGGER_SIMULATION_REASON,
 	WORKFLOW_PIN_SIMULATION_REASON,
 } from '../analyze-result';
 import type { ExecutionRunResult } from '../types';
@@ -344,18 +345,19 @@ describe('analyzeVerificationResult — injected trigger output', () => {
 		injectedTriggerNodeName: 'Webhook',
 	} as unknown as ExecutionRunResult;
 
-	it('counts the injected trigger as simulated so the run is not a live trigger test', () => {
+	it.each([
+		['a trigger that a live run can fire', {}, INJECTED_TRIGGER_SIMULATION_REASON],
+		['a webhook', { injectedTriggerIsWebhook: true }, WEBHOOK_TRIGGER_SIMULATION_REASON],
+	])('counts the injected input of %s as simulated', (_label, overrides, reason) => {
 		const analysis = analyzeVerificationResult({
-			result: injectedRunResult,
+			result: { ...injectedRunResult, ...overrides },
 			buildOutcome: makeBuildOutcome(),
 			simulatedNodes: [],
 			stateBefore: undefined,
 			runId: 'run-1',
 		});
 
-		expect(analysis.reachedSimulatedNodes).toEqual([
-			{ nodeName: 'Webhook', reason: INJECTED_TRIGGER_SIMULATION_REASON },
-		]);
+		expect(analysis.reachedSimulatedNodes).toEqual([{ nodeName: 'Webhook', reason }]);
 		expect(analysis.simulationNote).toContain('Webhook');
 	});
 

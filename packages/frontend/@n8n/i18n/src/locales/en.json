@@ -10670,6 +10670,8 @@
 	"instanceAi.approval.verification.notReached": "{count} of {total} nodes was never reached, so it is unverified: {nodes}. | {count} of {total} nodes were never reached, so they are unverified: {nodes}.",
 	"instanceAi.approval.verification.simulated": "Output was simulated, so nothing real happened at: {nodes}.",
 	"instanceAi.approval.verification.pinned": "Some output came from pin data saved on the workflow: {nodes}. Remove those pins for a live test.",
+	"instanceAi.approval.verification.earlierVersion": "A full live test passed on an earlier version of this workflow. The workflow changed after that test.",
+	"instanceAi.approval.verification.earlierVersionChanged": "A full live test passed on an earlier version of this workflow. Nodes added, changed or removed after that test: {nodes}.",
 	"instanceAi.confirmation.deny": "Deny",
 	"instanceAi.confirmation.details": "Approval details",
 	"instanceAi.confirmation.credentialDestination.title": "Use your credential with {origin}?",

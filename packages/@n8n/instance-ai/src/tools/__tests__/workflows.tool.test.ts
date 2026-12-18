@@ -11,7 +11,11 @@ import type { Mock } from 'vitest';
 
 import { executeTool } from '../../__tests__/tool-test-utils';
 import { OutsideThreadProjectError } from '../../errors/outside-thread-project.error';
+import type { ThreadRecord } from '../../storage/thread-patch';
+import { WorkflowLoopStorage } from '../../storage/workflow-loop-storage';
 import type { InstanceAiContext } from '../../types';
+import type { WorkflowBuildOutcome } from '../../workflow-loop/workflow-loop-state';
+import { WorkflowTaskCoordinator } from '../../workflow-loop/workflow-task-service';
 import {
 	analyzeWorkflow,
 	applyNodeChanges,
@@ -2274,6 +2278,176 @@ describe('workflows tool', () => {
 			expect(verificationDisclosure).toContain('NOT fully verified');
 			expect(verificationDisclosure).toContain('Send Email, Log Row');
 			expect(verificationDisclosure).toContain('Create Event');
+			expect((result as { guidance: string }).guidance).toContain('offer a live end-to-end test');
+		});
+
+		it('does not offer another live test when only the injected trigger input is unproven', async () => {
+			const context = contextWithClaim({
+				...partialClaim,
+				reachedNodeCount: partialClaim.plannedNodeCount,
+				nodesNotReached: [],
+				simulatedNodes: [{ nodeName: 'Webhook', reason: 'Trigger output was injected test input' }],
+				liveTestRecommended: false,
+			});
+
+			const tool = createWorkflowToolRouter(context, 'full');
+			const result = await executeTool(tool, { action: 'publish', workflowId: 'wf1' }, {
+				suspend: vi.fn(),
+				resumeData: undefined,
+			} as never);
+
+			expect(context.workflowService.publish).not.toHaveBeenCalled();
+			expect(result).toMatchObject({ success: false, denied: true, reason: 'not_verified' });
+			const { guidance } = result as { guidance: string };
+			expect(guidance).toContain('Do not offer another live test');
+			expect(guidance).not.toContain('offer a live end-to-end test');
+		});
+
+		it('names the earlier version that passed a live test when the builder changed the workflow after it', async () => {
+			// A live run proved the first version. To publish, the builder then swapped the
+			// manual trigger for a webhook. That saved a new version, and the simulated check
+			// on it left the data table writes unproven.
+			let thread: ThreadRecord = {
+				id: 't1',
+				resourceId: 'user-1',
+				createdAt: new Date(),
+				updatedAt: new Date(),
+				metadata: {},
+			};
+			const workflowTaskService = new WorkflowTaskCoordinator(
+				't1',
+				new WorkflowLoopStorage({
+					getThread: async () => await Promise.resolve(thread),
+					saveThread: async (next: ThreadRecord) => {
+						thread = next;
+						return await Promise.resolve(next);
+					},
+				}),
+			);
+			const buildOutcome = (workItemId: string) =>
+				({
+					workItemId,
+					taskId: `task-${workItemId}`,
+					workflowId: 'wf1',
+					submitted: true,
+					triggerType: 'manual_or_testable',
+					needsUserInput: false,
+					summary: 'Saved.',
+				}) satisfies WorkflowBuildOutcome;
+			const nodes = [
+				{ id: 'n-fetch', name: 'Fetch Listing', type: 'n8n-nodes-base.httpRequest' },
+				{ id: 'n-save', name: 'Save Listing', type: 'n8n-nodes-base.dataTable' },
+				{ id: 'n-log', name: 'Log Activity', type: 'n8n-nodes-base.dataTable' },
+			];
+			const flowFrom = (trigger: string) => ({
+				[trigger]: { main: [[{ node: 'Fetch Listing', type: 'main', index: 0 }]] },
+				'Fetch Listing': { main: [[{ node: 'Save Listing', type: 'main', index: 0 }]] },
+				'Save Listing': { main: [[{ node: 'Log Activity', type: 'main', index: 0 }]] },
+			});
+			const liveTestedVersion = {
+				name: 'Listings',
+				nodes: [
+					{ id: 'n-manual', name: 'Manual Trigger', type: 'n8n-nodes-base.manualTrigger' },
+					...nodes,
+				],
+				connections: flowFrom('Manual Trigger'),
+			};
+			const draft = {
+				name: 'Listings',
+				nodes: [{ id: 'n-webhook', name: 'Webhook', type: 'n8n-nodes-base.webhook' }, ...nodes],
+				connections: flowFrom('Webhook'),
+			};
+
+			vi.useFakeTimers({ toFake: ['Date'] });
+			onTestFinished(() => {
+				vi.useRealTimers();
+			});
+			vi.setSystemTime(new Date('2026-12-01T10:00:00Z'));
+			await workflowTaskService.reportBuildOutcome(buildOutcome('wi-live-run'));
+			await workflowTaskService.recordVerification('wi-live-run', {
+				attempted: true,
+				success: true,
+				claim: {
+					level: 'verified',
+					plannedNodeCount: 3,
+					reachedNodeCount: 3,
+					nodesNotReached: [],
+					simulatedNodes: [],
+					pinnedNodes: [],
+					unprovenTargets: [],
+					publishReady: true,
+					liveTestRecommended: false,
+					verifiedVersionId: 'v-manual',
+				},
+			});
+			vi.setSystemTime(new Date('2026-12-01T10:05:00Z'));
+			await workflowTaskService.reportBuildOutcome(buildOutcome('wi-publish'));
+			await workflowTaskService.recordVerification('wi-publish', {
+				attempted: true,
+				success: true,
+				claim: {
+					level: 'partial',
+					plannedNodeCount: 3,
+					reachedNodeCount: 3,
+					nodesNotReached: [],
+					simulatedNodes: [
+						{ nodeName: 'Save Listing', reason: 'Writes a row' },
+						{ nodeName: 'Log Activity', reason: 'Writes a row' },
+					],
+					pinnedNodes: [],
+					unprovenTargets: [],
+					publishReady: false,
+					liveTestRecommended: true,
+					verifiedVersionId: 'v-webhook',
+				},
+			});
+
+			const context = createMockContext({
+				workflowBuildContext: {
+					threadId: 't1',
+					runId: 'run-2',
+					taskId: 'task-2',
+					workItemId: 'wi-publish',
+					workflowTaskService,
+				},
+			});
+			(context.workflowService.getAsWorkflowJSON as Mock).mockImplementation(
+				async (_workflowId: string, versionId?: string) =>
+					await Promise.resolve(versionId === 'v-manual' ? liveTestedVersion : draft),
+			);
+			const suspend = vi.fn();
+			const tool = createWorkflowToolRouter(context, 'full');
+
+			const refused = await executeTool(tool, { action: 'publish', workflowId: 'wf1' }, {
+				suspend,
+				resumeData: undefined,
+			} as never);
+
+			// The writes did not run for real on the new version, so the gate still holds.
+			expect(context.workflowService.publish).not.toHaveBeenCalled();
+			expect(refused).toMatchObject({ success: false, denied: true, reason: 'not_verified' });
+			expect((refused as { verificationDisclosure: string }).verificationDisclosure).toBe(
+				'Ran without errors, but NOT fully verified. ' +
+					'Output was simulated, so nothing real happened at: Save Listing, Log Activity. ' +
+					'A full live test passed on an earlier version of this workflow. ' +
+					'Nodes added, changed or removed after that test: Webhook, Manual Trigger.',
+			);
+
+			await executeTool(
+				tool,
+				{ action: 'publish', workflowId: 'wf1', acknowledgeUnverified: true },
+				{ suspend, resumeData: undefined } as never,
+			);
+
+			expect(suspend).toHaveBeenCalledWith(
+				expect.objectContaining({
+					approvalDetails: expect.objectContaining({
+						verification: expect.objectContaining({
+							changedSinceVerified: ['Webhook', 'Manual Trigger'],
+						}),
+					}),
+				}),
+			);
 		});
 
 		it('should refuse an unverified publish even when approval is not required', async () => {

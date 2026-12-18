@@ -34,20 +34,30 @@ export const WORKFLOW_PIN_SIMULATION_REASON =
 export const INJECTED_TRIGGER_SIMULATION_REASON =
 	'Trigger output was injected test input, not a real event — run a live test to prove the trigger';
 
+/** Disclosure for a webhook trigger. A live run also gives it test input. */
+export const WEBHOOK_TRIGGER_SIMULATION_REASON =
+	'Webhook output was test input, not a real request. Only a real request proves the trigger';
+
 /** Injected trigger output, deduplicated against the other simulation sources. */
 export function injectedTriggerSimulations(
-	injectedTriggerNodeName: string | undefined,
+	result:
+		| Pick<ExecutionRunResult, 'injectedTriggerNodeName' | 'injectedTriggerIsWebhook'>
+		| undefined,
 	reachedNames: ReadonlySet<string>,
 	alreadySimulatedNames: ReadonlySet<string>,
 ): Array<{ nodeName: string; reason: string }> {
+	const nodeName = result?.injectedTriggerNodeName;
 	if (
-		injectedTriggerNodeName === undefined ||
-		!reachedNames.has(injectedTriggerNodeName) ||
-		alreadySimulatedNames.has(injectedTriggerNodeName)
+		nodeName === undefined ||
+		!reachedNames.has(nodeName) ||
+		alreadySimulatedNames.has(nodeName)
 	) {
 		return [];
 	}
-	return [{ nodeName: injectedTriggerNodeName, reason: INJECTED_TRIGGER_SIMULATION_REASON }];
+	const reason = result?.injectedTriggerIsWebhook
+		? WEBHOOK_TRIGGER_SIMULATION_REASON
+		: INJECTED_TRIGGER_SIMULATION_REASON;
+	return [{ nodeName, reason }];
 }
 
 const CREDENTIAL_FAILURE_KEYWORDS = [
@@ -647,7 +657,7 @@ export function analyzeVerificationResult(args: {
 		...simulatedNodes.filter((n) => reachedNames.has(n.nodeName)),
 		...workflowPinnedNodes,
 		...injectedTriggerSimulations(
-			result.injectedTriggerNodeName,
+			result,
 			reachedNames,
 			new Set([...plannedSimulatedNames, ...workflowPinnedNodes.map((n) => n.nodeName)]),
 		),

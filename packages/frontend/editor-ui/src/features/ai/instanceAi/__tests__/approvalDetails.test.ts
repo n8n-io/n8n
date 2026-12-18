@@ -457,6 +457,38 @@ describe('approval details', () => {
 		);
 	});
 
+	it.each([
+		[
+			['Webhook', 'Manual Trigger'],
+			'A full live test passed on an earlier version of this workflow. Nodes added, changed or removed after that test: Webhook, Manual Trigger.',
+		],
+		[
+			[],
+			'A full live test passed on an earlier version of this workflow. The workflow changed after that test.',
+		],
+	])('says that an earlier version passed a live test (changed: %j)', (changed, notice) => {
+		expect(
+			formatApprovalDetails({
+				action: 'publish-workflow',
+				selectedVersion: false,
+				supportingCount: 0,
+				verification: {
+					level: 'partial',
+					unprovenTargets: [],
+					pendingTriggers: [],
+					nodesNotReached: [],
+					plannedNodeCount: 3,
+					simulatedNodes: ['Save Listing'],
+					pinnedNodes: [],
+					changedSinceVerified: changed,
+				},
+			}),
+		).toBe(
+			'Make the latest draft live\n\nRan without errors, but not fully verified.\n\n' +
+				`Output was simulated, so nothing real happened at: Save Listing.\n\n${notice}`,
+		);
+	});
+
 	it('formats version dates in the current locale and translates missing dates', () => {
 		i18nInstance.global.setLocaleMessage('es', {
 			'instanceAi.approval.restoreVersion': 'Restaurar versión "{version}" ({timestamp})',
