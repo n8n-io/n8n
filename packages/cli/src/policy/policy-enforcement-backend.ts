@@ -43,7 +43,9 @@ export type PolicySystemReason =
 	/** A log streaming destination that reads its own credential. */
 	| 'log-streaming'
 	/** The SCIM deprovisioning policy, applied when the identity provider deletes a user. */
-	| 'scim';
+	| 'scim'
+	/** A CLI reset command that moves ownership to another project. */
+	| 'cli-reset';
 
 /**
  * Who asked for the policed action, named on the block audit event and never shown to checks.

@@ -143,7 +143,7 @@ it does not look up the owner project.
 
 A one-off CLI command registers no check unless it calls
 `BaseCommand.initPolicyEnforcement()`. `import:workflow`, `import:credentials`,
-`execute` and `execute-batch` call it.
+`execute`, `execute-batch`, `ldap:reset` and `user-management:reset` call it.
 
 Known gaps: `import:entities`, `publish:workflow` and `update:workflow` run no
 check. `import:entities` restores the policy tables in the same run, so a check
@@ -288,7 +288,7 @@ the log format or on `N8N_LOG_SCOPES`.
 - **The host names the actor.** Every `enforce*` call takes a `PolicyActor` as its second
   argument. Checks never see it. It is a user when the host is a request with an
   authenticated user. Otherwise it is the system with a reason: `execution`, `cli-import`,
-  `activation`, `publication`, `integration` or `log-streaming`.
+  `cli-reset`, `activation`, `publication`, `integration`, `log-streaming` or `scim`.
 - **A run never names a user.** Not every execution path knows reliably who started the
   run, so a block inside a run is `execution` and carries the `executionId`. Use the
   execution to find who started it. This includes manual runs and sub-workflows.
