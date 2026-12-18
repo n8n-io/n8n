@@ -197,6 +197,7 @@ async function install() {
 								:disabled="installing"
 								size="large"
 								:placeholder="i18n.baseText('agents.channels.slack.managed.workspace.placeholder')"
+								:aria-label="i18n.baseText('agents.channels.slack.managed.workspace.placeholder')"
 								data-testid="slack-managed-workspace-select"
 								@update:model-value="onWorkspaceChange"
 							/>

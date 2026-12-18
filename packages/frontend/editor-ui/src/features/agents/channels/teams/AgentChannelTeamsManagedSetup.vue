@@ -877,6 +877,9 @@ const downloadPackage = async () =>
 								:placeholder="
 									i18n.baseText('agents.channels.teams.managed.createBot.noSubscriptionsFound')
 								"
+								:aria-label="
+									i18n.baseText('agents.channels.teams.managed.createBot.noSubscriptionsFound')
+								"
 								data-testid="teams-bot-no-subscriptions-select"
 							/>
 						</N8nInputLabel>

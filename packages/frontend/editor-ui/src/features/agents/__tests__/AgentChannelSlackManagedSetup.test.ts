@@ -82,10 +82,12 @@ describe('AgentChannelSlackManagedSetup', () => {
 		expect(installApp).toHaveBeenCalledWith('manager', 'T1');
 	});
 
-	it('shows the workspace selector when multiple workspaces are available', () => {
+	it('names the workspace selector for assistive technology', () => {
 		const { wrapper } = mountSetup(2);
 
-		expect(wrapper.find('[data-testid="slack-managed-workspace-select"]').exists()).toBe(true);
+		expect(
+			wrapper.get('[data-testid="slack-managed-workspace-select"]').attributes('aria-label'),
+		).toBe('agents.channels.slack.managed.workspace.placeholder');
 	});
 
 	it('installs the workspace the user selects', async () => {
