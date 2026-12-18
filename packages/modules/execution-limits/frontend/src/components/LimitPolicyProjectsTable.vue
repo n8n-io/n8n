@@ -115,7 +115,9 @@ function onClearSelection() {
 			@clear-selection="onClearSelection"
 		>
 			<template #actions>
-				<slot name="bulk-actions" :selected-ids="[...selected]" />
+				<span :class="$style['bulk-actions']">
+					<slot name="bulk-actions" :selected-ids="[...selected]" />
+				</span>
 			</template>
 		</N8nSelectedItemsInfo>
 	</div>
@@ -134,6 +136,10 @@ function onClearSelection() {
 	flex-shrink: 0;
 	align-items: center;
 	justify-content: center;
+}
+
+.bulk-actions {
+	display: contents;
 }
 
 .table-container .selection-bar {

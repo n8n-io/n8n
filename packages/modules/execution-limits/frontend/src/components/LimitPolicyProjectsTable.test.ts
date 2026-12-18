@@ -186,6 +186,16 @@ describe('LimitPolicyProjectsTable', () => {
 		expect(getByTestId('selected-items-info').className).toContain('selection-bar');
 	});
 
+	it('shows no Delete button with a selection and no bulk-actions slot', () => {
+		const { getByRole, queryByRole, queryByTestId } = render({
+			selected: ['finance-id'],
+		});
+
+		expect(queryByRole('button', { name: 'Delete' })).not.toBeInTheDocument();
+		expect(queryByTestId('delete-selected-button')).not.toBeInTheDocument();
+		expect(getByRole('button', { name: 'Clear selection' })).toBeInTheDocument();
+	});
+
 	it('renders no bulk action with no selection', () => {
 		const bulkActions = ({ selectedIds }: { selectedIds: string[] }) =>
 			h('button', `Bulk ${selectedIds.join(',')}`);
