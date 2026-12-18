@@ -203,7 +203,7 @@ describe('Public API /api/v1/execution-limits/policies', () => {
 		});
 	});
 
-	test('returns the current scopes after a change', async () => {
+	test('returns the current scopes after PATCH', async () => {
 		const id = await createPolicy();
 		expect(
 			(await agent().put(scopePath('personalProjects')).send({ policyId: id })).statusCode,
@@ -257,7 +257,10 @@ describe('Public API /api/v1/execution-limits/policies', () => {
 
 	test('moves a scope to another policy', async () => {
 		const [first, second] = [await createPolicy({ name: 'A' }), await createPolicy({ name: 'B' })];
-		await agent().put(scopePath('newProjects')).send({ policyId: first });
+		expect((await agent().put(scopePath('newProjects')).send({ policyId: first })).statusCode).toBe(
+			200,
+		);
+		expect((await agent().get(`${POLICIES}/${first}`)).body.scopes).toEqual(['newProjects']);
 
 		await agent().put(scopePath('newProjects')).send({ policyId: second });
 
@@ -274,8 +277,12 @@ describe('Public API /api/v1/execution-limits/policies', () => {
 		const project = await createTeamProject();
 		const id = await createPolicy({ periodUnit: 'day', maxExecutions: 7 });
 		await assignmentTable().insert({ policyId: id, projectId: project.id });
-		await agent().put(scopePath('newProjects')).send({ policyId: id });
-		expect((await agent().get(`${POLICIES}/${id}`)).body.projectCount).toBe(1);
+		expect((await agent().put(scopePath('newProjects')).send({ policyId: id })).statusCode).toBe(
+			200,
+		);
+		const source = (await agent().get(`${POLICIES}/${id}`)).body;
+		expect(source.projectCount).toBe(1);
+		expect(source.scopes).toEqual(['newProjects']);
 
 		const response = await agent().post(`${POLICIES}/${id}/duplicate`).send({ name: 'Copy' });
 
