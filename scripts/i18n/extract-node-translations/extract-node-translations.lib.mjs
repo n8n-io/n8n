@@ -175,7 +175,13 @@ export function buildNodeTranslationFile(versions) {
 
 	return {
 		content: { header: headerEntries.entries, nodeView: nodeViewEntries.entries },
-		conflictCount: headerEntries.conflictCount + nodeViewEntries.conflictCount,
+		conflicts: [
+			...headerEntries.conflicts.map((conflict) => ({
+				...conflict,
+				key: `header.${conflict.key}`,
+			})),
+			...nodeViewEntries.conflicts,
+		],
 	};
 }
 
@@ -188,9 +194,9 @@ export function buildCredentialTranslationFile(credential) {
 		collectProperty({ property, textsByKey: credentialTexts, key: property.name, source });
 	}
 
-	const { entries, conflictCount } = toTranslationEntries(credentialTexts);
+	const { entries, conflicts } = toTranslationEntries(credentialTexts);
 
-	return { content: entries, conflictCount };
+	return { content: entries, conflicts };
 }
 
 /**
@@ -382,11 +388,16 @@ export function extractNodeTranslations({
 		triggerHints,
 		missingCredentialTypes: missing,
 		keyCount: nodeKeyCount + credentialKeyCount,
-		conflictCount: [...nodeFiles, ...credentialFiles].reduce(
-			(count, file) => count + file.conflictCount,
-			0,
-		),
+		conflicts: [
+			...nodeFiles.flatMap(toFileConflicts('nodes')),
+			...credentialFiles.flatMap(toFileConflicts('credentials')),
+		],
 	};
+}
+
+function toFileConflicts(folder) {
+	return ({ type, conflicts }) =>
+		conflicts.map((conflict) => ({ file: `${folder}/${type}.json`, ...conflict }));
 }
 
 /**
@@ -429,21 +440,21 @@ function toContextPrefixes(property) {
 
 function toTranslationEntries(textsByKey) {
 	const entries = new Map();
-	let conflictCount = 0;
+	const conflicts = [];
 
 	for (const [key, occurrences] of textsByKey) {
-		const { texts, hasConflict } = resolveTexts(key, occurrences);
+		const { texts, englishTexts } = resolveTexts(key, occurrences);
 		for (const [textKey, text] of texts) {
 			entries.set(textKey, text);
 		}
-		if (hasConflict) conflictCount++;
+		if (englishTexts.length > 0) conflicts.push({ key, englishTexts });
 	}
 
 	const sortedKeys = [...entries.keys()].sort();
 
 	return {
 		entries: Object.fromEntries(sortedKeys.map((key) => [key, entries.get(key)])),
-		conflictCount,
+		conflicts,
 	};
 }
 
@@ -454,14 +465,17 @@ function toTranslationEntries(textsByKey) {
  *
  * The key without a context gets the most common text of the newest version. A text that differs
  * gets a key with the resource or the operation of its parameter. The script uses the broadest
- * such key that fixes the text and changes no other text. A text that no key can reach stays
- * English in the editor. This is a conflict.
+ * such key that fixes the text and changes no other text.
+ *
+ * Some texts no key can reach. This is a conflict. The key without a context would then show a
+ * text in a place that has a different English text. So a conflict has no key without a context,
+ * and `englishTexts` lists the English texts of the key.
  */
 function resolveTexts(key, occurrences) {
 	const differentTexts = new Set(occurrences.map(({ english }) => english));
 	if (differentTexts.size === 1) {
 		const [english] = differentTexts;
-		return { texts: new Map(english === '' ? [] : [[key, english]]), hasConflict: false };
+		return { texts: new Map(english === '' ? [] : [[key, english]]), englishTexts: [] };
 	}
 
 	const newestFirst = [...occurrences].sort((a, b) => {
@@ -501,7 +515,27 @@ function resolveTexts(key, occurrences) {
 		}
 	}
 
-	return { texts, hasConflict: findWrongOccurrences().size > 0 };
+	if (findWrongOccurrences().size === 0) return { texts, englishTexts: [] };
+
+	// Without this key, each text that has no key of its own shows its English text. A key with a
+	// context that gives a wrong text to an occurrence is removed too, until no occurrence is wrong.
+	texts.delete(key);
+	const findContextKeyOfWrongText = () =>
+		occurrences
+			.map((occurrence) => ({
+				occurrence,
+				readerKey: toReaderKeys(occurrence).find((candidate) => texts.has(candidate)),
+			}))
+			.find(
+				({ occurrence, readerKey }) => readerKey && texts.get(readerKey) !== occurrence.english,
+			);
+	for (let found = findContextKeyOfWrongText(); found; found = findContextKeyOfWrongText()) {
+		texts.delete(found.readerKey);
+	}
+
+	const englishTexts = [...differentTexts].filter((english) => english !== '').sort();
+
+	return { texts, englishTexts };
 }
 
 /** Returns the most common text of the newest version that has a text. */

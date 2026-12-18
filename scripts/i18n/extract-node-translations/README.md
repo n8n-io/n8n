@@ -86,7 +86,7 @@ The script writes these lines to stderr:
 
 - A hint for each trigger node that the selection leaves out.
 - With `--includeCredentials`, a line for each credential type that the input does not have.
-- The number of keys with texts that the files cannot keep apart. See Limits.
+- The keys with texts that the files cannot keep apart, each with its English texts. See Limits.
 - A summary with the number of files and keys.
 
 ## Translate the files
@@ -110,8 +110,10 @@ default name is not the same as the node name.
 - A tool variant is a copy of a node for AI agents, for example `n8n-nodes-base.gmailTool`. A tool
   variant stays in English.
 - A file has one text for each key. The text of a key can differ between the versions of a node. A
-  resource or an operation can keep the texts apart. When it cannot, the file has the text of the
-  newest version. The other versions stay in English.
+  resource or an operation can keep the texts apart. When it cannot, the file has no entry for the
+  key, so each text stays in English. The script writes the key and its English texts to stderr.
+  To translate such a key, add it to the file by hand. The one translation then applies to all of
+  its texts.
 - The script overwrites the files that have the same name in the output folder.
 - Text that is not in a node description stays in English. Examples are the options that load from
   the server, subtitles and error messages.

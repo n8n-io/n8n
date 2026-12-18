@@ -69,10 +69,15 @@ export function run({ argv, stderr }) {
 		);
 	}
 
-	if (result.conflictCount > 0) {
+	if (result.conflicts.length > 0) {
 		stderr.write(
-			`Keys with texts that the files cannot keep apart: ${result.conflictCount}. Each of these keys has the text of the newest node version. The other texts stay in English.\n`,
+			`Keys with texts that the files cannot keep apart: ${result.conflicts.length}. These keys have no entry, so each text stays in English. To translate them, add the key to the file by hand.\n`,
 		);
+		for (const { file, key, englishTexts } of result.conflicts) {
+			stderr.write(
+				`  ${file}: ${key}: ${englishTexts.map((text) => JSON.stringify(text)).join(' | ')}\n`,
+			);
+		}
 	}
 
 	stderr.write(

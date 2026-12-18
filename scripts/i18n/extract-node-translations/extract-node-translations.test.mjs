@@ -22,7 +22,7 @@ const SCRIPT_PATH = fileURLToPath(new URL('./extract-node-translations.mjs', imp
 
 const CONFLICT_MESSAGE_START = 'Keys with texts that the files cannot keep apart: ';
 const CONFLICT_MESSAGE_END =
-	'Each of these keys has the text of the newest node version. The other texts stay in English.';
+	'These keys have no entry, so each text stays in English. To translate them, add the key to the file by hand.';
 
 const temporaryDirectories = [];
 
@@ -272,7 +272,7 @@ describe('node file', () => {
 		});
 	});
 
-	it('writes the text of the newest version when the texts of a key differ between versions', () => {
+	it('writes no key and lists its texts when the texts of a key differ between versions', () => {
 		const result = extractFiles({
 			nodes: [
 				nodeVersion({
@@ -287,13 +287,14 @@ describe('node file', () => {
 		});
 
 		const { nodeView } = result.nodeFile();
-		assert.equal(nodeView['messageId.displayName'], 'Draft ID');
+		assert.equal('messageId.displayName' in nodeView, false);
 		assert.equal(nodeView['threadId.displayName'], 'Thread');
 		assert.equal(
 			result.stderr,
 			[
 				`${CONFLICT_MESSAGE_START}1. ${CONFLICT_MESSAGE_END}`,
-				`Node files: 1. Credential files: 0. Keys: 4. Output folder: ${result.outputDir}.`,
+				'  nodes/n8n-nodes-base.gmail.json: messageId.displayName: "Draft ID" | "Message ID"',
+				`Node files: 1. Credential files: 0. Keys: 3. Output folder: ${result.outputDir}.`,
 				'',
 			].join('\n'),
 		);
@@ -313,10 +314,16 @@ describe('node file', () => {
 		});
 	});
 
-	it('writes the display name of the newest version when the display names differ', () => {
+	it('writes no display name and lists its texts when the display names differ', () => {
 		const result = extractFiles({ nodes: setVersions });
 
-		assert.equal(result.nodeFile('n8n-nodes-base.set').header.displayName, 'Edit Fields (Set)');
+		assert.equal('displayName' in result.nodeFile('n8n-nodes-base.set').header, false);
+		assert.ok(
+			result.stderr.includes(
+				'nodes/n8n-nodes-base.set.json: header.displayName: "Edit Fields (Set)" | "Set"',
+			),
+			result.stderr,
+		);
 	});
 
 	it('leaves out a key whose only text is empty', () => {
@@ -327,7 +334,7 @@ describe('node file', () => {
 		assert.equal('query.description' in result.nodeFile().nodeView, false);
 	});
 
-	it('writes the non-empty text when another version has an empty text for the same key', () => {
+	it('writes no key when another version has an empty text for the same key', () => {
 		const result = extractFiles({
 			nodes: [
 				nodeVersion({
@@ -341,13 +348,15 @@ describe('node file', () => {
 			],
 		});
 
-		assert.equal(result.nodeFile().nodeView['query.description'], 'Search text');
+		assert.equal('query.description' in result.nodeFile().nodeView, false);
+		assert.ok(result.stderr.includes('query.description: "Search text"'), result.stderr);
 	});
 
-	it('writes the defaultName of the newest version when one default name differs from its display name', () => {
+	it('writes no defaultName and lists its texts when the default names differ between versions', () => {
 		const result = extractFiles({ nodes: setVersions });
 
-		assert.equal(result.nodeFile('n8n-nodes-base.set').header.defaultName, 'Edit Fields');
+		assert.equal('defaultName' in result.nodeFile('n8n-nodes-base.set').header, false);
+		assert.ok(result.stderr.includes('header.defaultName:'), result.stderr);
 	});
 
 	it('writes no defaultName when every default name equals its display name', () => {
@@ -377,7 +386,11 @@ describe('node file', () => {
 		const reversed = extractFiles({ nodes: [...versions].reverse() });
 
 		assert.deepEqual(reversed.nodeFile(), result.nodeFile());
-		assert.equal(result.nodeFile().nodeView['query.displayName'], 'Alpha');
+		assert.ok(reversed.stderr.includes('query.displayName: "Alpha" | "First" | "Second"'));
+		assert.ok(
+			result.stderr.includes('query.displayName: "Alpha" | "First" | "Second"'),
+			result.stderr,
+		);
 	});
 
 	describe('parameters with the same name', () => {
@@ -525,19 +538,40 @@ describe('node file', () => {
 				],
 			});
 
-			assert.deepEqual(result.nodeFile().nodeView, { 'table.displayName': 'Table name' });
+			assert.deepEqual(result.nodeFile().nodeView, {});
 			assert.ok(result.stderr.includes(`${CONFLICT_MESSAGE_START}1. `), result.stderr);
 		});
 
-		it('writes the first text in sorted order when a context cannot tell the texts apart', () => {
+		it('writes no key and lists the texts in sorted order when a context cannot tell them apart', () => {
 			const result = extractFiles({
 				nodes: [
 					nodeVersion({ properties: [parameter('query', 'Second'), parameter('query', 'First')] }),
 				],
 			});
 
-			assert.equal(result.nodeFile().nodeView['query.displayName'], 'First');
-			assert.ok(result.stderr.includes(`${CONFLICT_MESSAGE_START}1. `), result.stderr);
+			assert.equal('query.displayName' in result.nodeFile().nodeView, false);
+			assert.ok(result.stderr.includes('query.displayName: "First" | "Second"'), result.stderr);
+		});
+
+		it('writes no key with a context that would give a wrong text to a key that has a conflict', () => {
+			const result = extractFiles({
+				nodes: [
+					nodeVersion({
+						properties: [
+							parameter('id', 'Common', show({ resource: ['first'] })),
+							parameter('id', 'Common', show({ resource: ['second'] })),
+							parameter('id', 'Ticket ID', show({ resource: ['third'], operation: ['get'] })),
+							parameter('id', 'Suspended ID', show({ resource: ['third'], operation: ['get'] })),
+						],
+					}),
+				],
+			});
+
+			assert.deepEqual(result.nodeFile().nodeView, {});
+			assert.ok(
+				result.stderr.includes('id.displayName: "Common" | "Suspended ID" | "Ticket ID"'),
+				result.stderr,
+			);
 		});
 
 		it('ignores a resource or an operation with a dot in its value', () => {
@@ -547,7 +581,8 @@ describe('node file', () => {
 				nodes: [nodeVersion({ properties: [dotted, parameter('table', 'Table')] })],
 			});
 
-			assert.deepEqual(result.nodeFile().nodeView, { 'table.displayName': 'Table' });
+			assert.deepEqual(result.nodeFile().nodeView, {});
+			assert.ok(result.stderr.includes('table.displayName: "Table" | "Table v1"'), result.stderr);
 		});
 	});
 });
