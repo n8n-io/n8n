@@ -8,7 +8,12 @@ import os from 'node:os';
 import path from 'node:path';
 
 import { AgentRepository } from '@/modules/agents/repositories/agent.repository';
-import { AgentKnowledgeDependency, KnowledgeCollection } from '@/modules/knowledge/entities';
+import {
+	AgentFile,
+	AgentKnowledgeDependency,
+	KnowledgeCollection,
+	KnowledgeFile,
+} from '@/modules/knowledge/entities';
 import { KnowledgeConfig } from '@/modules/knowledge/knowledge.config';
 
 import { createAgent } from '../shared/db/agents';
@@ -28,6 +33,12 @@ describe('knowledge collection file routes', () => {
 	let viewer: User;
 	let outsider: User;
 	let collectionId: string;
+
+	const defaultMaxTotalSizeMb = Container.get(KnowledgeConfig).maxTotalSizeMb;
+
+	afterEach(() => {
+		Container.get(KnowledgeConfig).maxTotalSizeMb = defaultMaxTotalSizeMb;
+	});
 
 	beforeEach(async () => {
 		Container.get(KnowledgeConfig).collectionsEnabled = true;
@@ -216,6 +227,74 @@ describe('knowledge collection file routes', () => {
 
 		await server.authAgentFor(editor).get(filesPath()).expect(404);
 		await server.authAgentFor(editor).get(`${filesPath()}/any-file/content`).expect(404);
+	});
+
+	// An agent that uses the collection has 700 bytes of its own files, with a limit of 1 KB.
+	async function createAgentNearLimit() {
+		Container.get(KnowledgeConfig).maxTotalSizeMb = 1 / 1024;
+		const agent = await createAgent({ name: 'Support agent', projectId: project.id });
+		const dataSource = Container.get(DataSource);
+		const fileId = generateNanoId();
+		await dataSource.getRepository(AgentFile).insert({
+			id: fileId,
+			agentId: agent.id,
+			storedAt: 'db',
+			storageKey: `test/${fileId}`,
+			fileName: 'notes.txt',
+			mimeType: 'text/plain',
+			fileSizeBytes: 700,
+		});
+		await dataSource
+			.getRepository(AgentKnowledgeDependency)
+			.insert({ agentId: agent.id, knowledgeCollectionId: collectionId });
+		return agent;
+	}
+
+	it('refuses an upload that puts an agent of the collection over its limit', async () => {
+		const agent = await createAgentNearLimit();
+
+		const response = await upload(editor, 'big.txt', 'x'.repeat(400));
+
+		expect(response.status).toBe(400);
+		expect(response.body.meta).toEqual({
+			limit: 'storage',
+			scope: 'agents',
+			limitBytes: 1024,
+			agents: [{ id: agent.id, name: 'Support agent', projectId: project.id, usedBytes: 700 }],
+		});
+		const listResponse = await server.authAgentFor(viewer).get(filesPath()).expect(200);
+		expect(listResponse.body.data).toEqual({ count: 0, totalSizeBytes: 0, data: [] });
+		expect(
+			await Container.get(DataSource)
+				.getRepository(KnowledgeFile)
+				.countBy({ knowledgeCollectionId: collectionId }),
+		).toBe(0);
+	});
+
+	it('refuses a replace that puts an agent of the collection over its limit, and keeps the file', async () => {
+		const uploaded = await upload(editor, 'guide.txt', 'x'.repeat(100));
+		expect(uploaded.status).toBe(200);
+		const [file] = uploaded.body.data;
+		const agent = await createAgentNearLimit();
+
+		const response = await server
+			.authAgentFor(editor)
+			.put(`${filesPath()}/${file.id}`)
+			.attach('files', Buffer.from('y'.repeat(400)), {
+				filename: 'guide.txt',
+				contentType: 'text/plain',
+			});
+
+		expect(response.status).toBe(400);
+		expect(response.body.meta).toMatchObject({
+			scope: 'agents',
+			limitBytes: 1024,
+			agents: [{ id: agent.id, usedBytes: 800 }],
+		});
+		const listResponse = await server.authAgentFor(viewer).get(filesPath()).expect(200);
+		expect(listResponse.body.data).toEqual({ count: 1, totalSizeBytes: 100, data: [file] });
+		const content = await server.authAgentFor(viewer).get(`${filesPath()}/${file.id}/content`);
+		expect(content.body.data.content).toBe('x'.repeat(100));
 	});
 
 	it('lists the agents that use the collection', async () => {
