@@ -132,6 +132,7 @@ const slackCredentialProperties: INodeProperties[] = [
 interface Main {
 	name: string;
 	gym: TsAiGym;
+	backend: GymSimulationBackend;
 	sessions: SimulationSessionService;
 	commit: HeldActionCommitService;
 	/** The real tool that a commit on this main runs. */
@@ -220,7 +221,8 @@ export function describeTestChatAcrossMains(
 			const gymProvider = new AgentSimulationGymProvider();
 			gymProvider.bind(gym);
 			const registry = new SimulationBackendRegistry();
-			registry.register(new GymSimulationBackend(gymProvider, logger));
+			const backend = new GymSimulationBackend(gymProvider, logger);
+			registry.register(backend);
 			const simulatorFlag = new TestChatSimulatorFlag(
 				new PostHogClient(
 					mock<InstanceSettings>({ instanceId: 'instance-1' }),
@@ -282,6 +284,7 @@ export function describeTestChatAcrossMains(
 			const main = {
 				name,
 				gym,
+				backend,
 				sessions,
 				commit: new HeldActionCommitService(logger, sessions, runtimeCache, mock<TelemetryProxy>()),
 				replay,
@@ -442,6 +445,26 @@ export function describeTestChatAcrossMains(
 				expect(read.session.listHeldActions().map((action) => action.actionId)).toEqual([
 					post.toolCallId,
 				]);
+			});
+
+			it('gives the restored world the chat input that the world got when it opened', async () => {
+				const [mainA, mainB] = [startMain('main-a'), startMain('main-b')];
+				const opened = vi.spyOn(mainA.backend, 'openWorld');
+				const restored = vi.spyOn(mainB.backend, 'restoreWorld');
+				const testChatId = newTestChat();
+				await turn(mainA, testChatId, 'Send_Slack');
+
+				await turn(mainB, testChatId, 'Read_Slack');
+
+				expect(restored).toHaveBeenCalledTimes(1);
+				const [openInput] = opened.mock.calls[0];
+				expect(openInput).toMatchObject({
+					ownerId: user.id,
+					testChatId,
+					agent: { name: 'Release bot', tools: expect.arrayContaining([expect.anything()]) },
+					firstMessage: 'Post the release note',
+				});
+				expect(restored.mock.calls[0][2]).toEqual(openInput);
 			});
 
 			it('shows the writes of earlier turns to turn 3, whichever main runs each turn', async () => {
