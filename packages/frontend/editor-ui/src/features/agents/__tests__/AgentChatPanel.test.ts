@@ -1502,6 +1502,48 @@ describe('AgentChatPanel', () => {
 		}
 	});
 
+	it('restores focus to the composer when the pending wakeup card closes with focus inside it', async () => {
+		pendingWakeupsMock.value = [
+			{
+				id: 'wakeup-1',
+				agentId: 'agent-1',
+				projectId: 'project-1',
+				threadId: 't1',
+				wakeAt: '2026-12-15T17:00:45.000Z',
+				reason: 'Check deployment status',
+				mode: 'same_session',
+				status: 'pending',
+				metadata: null,
+				firedAt: null,
+				cancelledAt: null,
+				createdAt: '2026-12-15T16:59:00.000Z',
+			},
+		];
+		const container = document.createElement('div');
+		document.body.append(container);
+		const wrapper = mountPanel({ backgroundJobsActive: true, continueSessionId: 't1' }, container);
+		try {
+			await nextTick();
+			const card = wrapper.get('[data-testid="agent-wakeup-timers"]');
+			await card.get('button').trigger('click');
+			await nextTick();
+
+			const stopButton = card.get('[data-testid="agent-wakeup-timers-stop"]')
+				.element as HTMLElement;
+			stopButton.focus();
+			expect(document.activeElement).toBe(stopButton);
+
+			pendingWakeupsMock.value = [];
+			await nextTick();
+			await nextTick();
+
+			expect(document.activeElement).toBe(wrapper.get('textarea').element);
+		} finally {
+			wrapper.unmount();
+			container.remove();
+		}
+	});
+
 	it('drags messages across the collapsed boundary', async () => {
 		const items: AgentChatQueueItem[] = [1, 2, 3, 4].map((id) => ({
 			id: String(id),
