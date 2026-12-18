@@ -299,6 +299,10 @@ export const SERVICE_ACCOUNT_ALLOWED_SCOPES = [
 	'projectExecutionLimit:update',
 	'securitySettings:manage',
 	'sourceControl:manage',
+	'promotions:readProviders',
+	'promotions:readEnvironments',
+	'promotions:manageProviders',
+	'promotions:manageEnvironments',
 	'workflowSettings:manage',
 	// Looking up people and roles, never managing them
 	'role:read',

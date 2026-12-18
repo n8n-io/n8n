@@ -2,7 +2,9 @@ async function getAccessToken() {
 	return '';
 }
 
-export async function authenticatedFetch<T>(...args: Parameters<typeof fetch>): Promise<T> {
+export async function authenticatedFetch<T>(
+	...args: Parameters<typeof fetch>
+): Promise<{ status: number; data: T }> {
 	const accessToken = await getAccessToken();
 
 	const body = args[1]?.body;
@@ -32,7 +34,7 @@ export async function authenticatedFetch<T>(...args: Parameters<typeof fetch>): 
 		responseData = await response.text();
 	}
 
-	return responseData as T;
+	return { status: response.status, data: responseData as T };
 }
 
 export async function get<T>(url: string, query: object = {}, options: RequestInit = {}) {

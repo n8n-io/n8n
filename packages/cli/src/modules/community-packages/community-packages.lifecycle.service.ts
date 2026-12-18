@@ -22,6 +22,7 @@ import { BadRequestError, InternalServerError, NotFoundError } from '@n8n/errors
 import { CredentialTypeConflictError } from '@/errors/response-errors/credential-type-conflict.error';
 import { IncompatibleNodesApiVersionError } from '@/errors/response-errors/incompatible-nodes-api-version.error';
 import type { UserLike } from '@/events/maps/relay.event-map';
+import { LoadNodesAndCredentials } from '@/load-nodes-and-credentials';
 
 import { selectVettedVersion } from './community-node-types-utils';
 import { CommunityNodeTypesService } from './community-node-types.service';
@@ -63,6 +64,7 @@ export class CommunityPackagesLifecycleService {
 		private readonly communityPackagesConfig: CommunityPackagesConfig,
 		private readonly instanceSettingsLoaderConfig: InstanceSettingsLoaderConfig,
 		private readonly installedTypeRestrictions: InstalledTypeRestrictionsProxy,
+		private readonly loadNodesAndCredentials: LoadNodesAndCredentials,
 	) {}
 
 	private assertNotManagedByEnv() {
@@ -275,6 +277,9 @@ export class CommunityPackagesLifecycleService {
 		try {
 			const restrictions = await this.installedTypeRestrictions.describeRestrictions({
 				nodeTypes: installedPackage.installedNodes.map((node) => node.type),
+				credentialTypes: this.loadNodesAndCredentials.getPackageCredentialTypes(
+					installedPackage.packageName,
+				),
 			});
 			return restrictions ?? undefined;
 		} catch (error) {

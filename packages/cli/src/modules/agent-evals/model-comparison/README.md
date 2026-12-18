@@ -76,8 +76,9 @@ All routes are under `/projects/:projectId/agents/v2/:agentId`. Every handler ch
 
 ## Rules
 
-- A comparison starts only if the MCP guard is on (`MCP_GUARD_HYDRATION=plan`) and the instance is not in
-  queue mode. A replay must never write to a real service.
+- A comparison starts only if safe testing is on for the user (the `140_agent_safe_testing` PostHog flag,
+  which also turns the MCP guard on) and the instance is not in queue mode. A replay must never write to a
+  real service.
 - The runs are (1 + candidates) × repeats × cases. The limit is 200. The repeats are 1 to 5, and the
   candidates are 1 to 10. The request schema caps the same limits, so a large request stops before the
   planner.

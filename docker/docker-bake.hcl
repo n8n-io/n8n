@@ -5,21 +5,21 @@
 # each pin a plain string: the podman path of scripts/dockerize-n8n.mjs reads
 # them as text. To change n8nio/base or n8nio/node-pc, read docker/AGENTS.md.
 
-variable "NODE_VERSION" { default = "26.15.0" }
+variable "NODE_VERSION" { default = "26.15.1" }
 
 variable "BUILDER_IMAGE" {
-  default = "node:26.15.0-alpine3.25@sha256:86e5f875d14818ce8131f24a3e8936c20694140045b8f03b645e60534852424e"
+  default = "node:26.15.1-alpine3.25@sha256:5f34ae846dc28d3666d2929d94301a3cf79ca946c36f467525ee869dfb171e33"
 }
 variable "DEBIAN_BUILDER_IMAGE" {
-  default = "node:26.15.0-trixie-slim@sha256:d1bc497dd8ceb2b022365a924f667bca16d1cfe64079911ede70f426a8346818"
+  default = "node:26.15.1-trixie-slim@sha256:733cc443cf6497f7bbaa3e522c0367f36a806b53713eae68cbc28bfbc5e8849b"
 }
 
 # Published by build-base-image.yml on master.
 variable "RUNTIME_IMAGE" {
-  default = "n8nio/base:26.15.0-fdb0abc9a175476763d1e18ad53cbadc5dcf8240@sha256:07dba57197f80dd8664462a2565f6c5131d9af034cf0965b0b542b4bfc748af8"
+  default = "n8nio/base:26.15.0-0f4aa78cb25e9935e6c28fb767e518b92e8848fb@sha256:ed2abed50f619d151d7cc75ef3de1c1ea2b385d3f80ded78ebf242c4be7ea642"
 }
 variable "DEBIAN_RUNTIME_IMAGE" {
-  default = "n8nio/base:26.15.0-debian-201678600c1be94bc02ca525f255bf70ba7e984d@sha256:48faba35eb269e2fae1479048820e6c48b1593ccd285fa40ec5d06d312b7a70d"
+  default = "n8nio/base:26.15.0-debian-8fceb0292d9cfbcbf550f610a49c06909a25b6a8@sha256:d4c86d94dbcdd025e0f6b14dbbeea0e039585e0055a73eb38061f881b43f5044"
 }
 
 # Published by build-node-pc-image.yml on master. The n8n image compiles native
