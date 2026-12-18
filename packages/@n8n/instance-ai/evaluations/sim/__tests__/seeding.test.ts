@@ -163,6 +163,14 @@ describe('fillDates', () => {
 		expect(
 			fillDates('{{date:+1mo}}', 'Europe/Berlin', Date.parse('2026-10-23T22:30:00.000Z')),
 		).toBe('2026-11-24');
+		// A relative time keeps the time of day too.
+		const afterChange = Date.parse('2026-03-29T22:30:00.000Z');
+		expect(fillDates('{{datetime:-2d}}', 'Europe/Berlin', afterChange)).toBe(
+			'2026-03-27T23:30:00.000Z',
+		);
+		expect(fillDates('{{datetime:-2d|YYYY-MM-DD HH:mm}}', 'Europe/Berlin', afterChange)).toBe(
+			'2026-03-28 00:30',
+		);
 	});
 });
 
