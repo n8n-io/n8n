@@ -1849,6 +1849,21 @@ describe('AgentBuilderView — preview routing', () => {
 		}
 	});
 
+	// AGENT-1896
+	it('keeps Test closed by default when returning to an agent', async () => {
+		const wrapper = await renderView();
+		const dock = wrapper.getComponent({ name: 'AgentTestDock' });
+		expect(dock.props('isOpen')).toBe(false);
+
+		wrapper.getComponent({ name: 'AgentBuilderEditorColumn' }).vm.$emit('open-preview', 'primary');
+		await flushPromises();
+		expect(dock.props('isOpen')).toBe(true);
+		wrapper.unmount();
+
+		const reopened = await renderView();
+		expect(reopened.getComponent({ name: 'AgentTestDock' }).props('isOpen')).toBe(false);
+	});
+
 	it('opens the preview dock with a new session when requested by the route', async () => {
 		localStorage.removeItem('N8N_AGENT_PREVIEW_OPEN:p1:a1');
 		routeQuery[NEW_SESSION_PARAM] = 'true';
