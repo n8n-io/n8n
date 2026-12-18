@@ -7,6 +7,7 @@ import type {
 	ExecutionStatus,
 	INodeExecutionData,
 	IRun,
+	IDataObject,
 	IRunData,
 	IRunExecutionData,
 	ITaskData,
@@ -73,7 +74,7 @@ function extractMainOutputs(rawOutputs: unknown): INodeExecutionData[][] {
 		if (!Array.isArray(branch)) return [];
 		return branch.filter(isRecord).map(
 			(item): INodeExecutionData => ({
-				json: isRecord(item.json) ? item.json : item,
+				json: (isRecord(item.json) ? item.json : item) as IDataObject,
 			}),
 		);
 	});

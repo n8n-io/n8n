@@ -298,7 +298,9 @@ export class HpEngineCompatibilityService {
 	): HpCustomNodeCompatibilityReport {
 		const installed = options?.installed ?? true;
 		const wrapper = isNodeTypeWrapper(nodeDef) ? nodeDef : undefined;
-		const description: INodeTypeDescription = wrapper ? wrapper.description : nodeDef;
+		const description: INodeTypeDescription = wrapper
+			? wrapper.description
+			: (nodeDef as INodeTypeDescription);
 
 		const nodeType = typeof description.name === 'string' ? description.name.trim() : '';
 		if (!nodeType) {
@@ -414,9 +416,9 @@ export class HpEngineCompatibilityService {
 		for (const node of workflowData.nodes) {
 			if (isBuiltInNodeType(node.type)) continue;
 			try {
-				if (this.nodeTypes.exists(node.type)) {
-					installed.add(node.type);
-				}
+				// getByName throws for unknown node types.
+				this.nodeTypes.getByName(node.type);
+				installed.add(node.type);
 			} catch {
 				// Ignore registry lookup errors and let wfc-rs report the node as unknown.
 			}
