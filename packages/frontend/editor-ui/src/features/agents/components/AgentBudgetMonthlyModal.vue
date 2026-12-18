@@ -82,6 +82,13 @@ const workflowOptions = computed(() => {
 		});
 });
 
+/** Visible label of the workflow select; its accessible name must match it. */
+const workflowSelectLabel = computed(() =>
+	isCloud.value
+		? i18n.baseText('agents.builder.budget.alert.option.workflow')
+		: i18n.baseText('agents.builder.budget.alert.review.label'),
+);
+
 const alertPercentLabel = computed(() =>
 	i18n.baseText('agents.builder.budget.alert.percent', {
 		interpolate: { percent: alertPercent.value },
@@ -237,8 +244,6 @@ function save() {
 				ref="reviewFieldRef"
 				:class="$style.selectGroup"
 				data-testid="agent-budget-alert-review"
-				:aria-invalid="reviewError ? 'true' : undefined"
-				:aria-describedby="reviewError ? reviewErrorId : undefined"
 			>
 				<div v-if="showDestination" :class="$style.selectRow">
 					<N8nText size="medium" bold>
@@ -271,11 +276,7 @@ function save() {
 				/>
 				<div v-if="showWorkflowSelect" :class="$style.selectRow">
 					<N8nText size="medium" bold>
-						{{
-							isCloud
-								? i18n.baseText('agents.builder.budget.alert.option.workflow')
-								: i18n.baseText('agents.builder.budget.alert.review.label')
-						}}
+						{{ workflowSelectLabel }}
 						<N8nText color="primary" bold size="small">*</N8nText>
 					</N8nText>
 					<N8nSelect
@@ -284,7 +285,9 @@ function save() {
 						:disabled="disabled"
 						size="small"
 						:class="$style.select"
-						:aria-label="i18n.baseText('agents.builder.budget.alert.review.choose')"
+						:aria-label="workflowSelectLabel"
+						:aria-invalid="reviewError ? 'true' : undefined"
+						:aria-describedby="reviewError ? reviewErrorId : undefined"
 						data-testid="agent-budget-alert-workflow"
 						@update:model-value="onWorkflow"
 					>
@@ -302,7 +305,6 @@ function save() {
 				:id="reviewErrorId"
 				size="small"
 				color="danger"
-				role="alert"
 				data-testid="agent-budget-alert-review-error"
 			>
 				{{ i18n.baseText('agents.builder.budget.alert.review.required') }}

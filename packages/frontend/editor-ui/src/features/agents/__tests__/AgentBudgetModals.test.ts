@@ -408,9 +408,10 @@ describe('AgentBudgetMonthlyModal', () => {
 			expect(wrapper.emitted('save')).toBeUndefined();
 			const error = wrapper.get('[data-testid="agent-budget-alert-review-error"]');
 			expect(error.text()).toContain('agents.builder.budget.alert.review.required');
-			const review = wrapper.get('[data-testid="agent-budget-alert-review"]');
-			expect(review.attributes('aria-invalid')).toBe('true');
-			expect(review.attributes('aria-describedby')).toBe(error.attributes('id'));
+			expect(error.attributes('role')).toBeUndefined();
+			const workflow = workflowSelect(wrapper);
+			expect(workflow?.attributes('aria-invalid')).toBe('true');
+			expect(workflow?.attributes('aria-describedby')).toBe(error.attributes('id'));
 
 			workflowSelect(wrapper)?.vm.$emit('update:modelValue', 'rev-1');
 			await wrapper.vm.$nextTick();
