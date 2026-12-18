@@ -606,12 +606,14 @@ export class SimulationSessionService {
 		const store = this.worldStore;
 		const { session, key } = entry;
 		const { worldId } = session;
-		const backend = session.backend ? this.registry.get(session.backend) : undefined;
-		if (!store || !worldId || !backend?.saveWorld || this.sessions.get(key) !== entry) return;
-		const { generation } = entry;
-		// The generation could not be read, so a save could bring back a world that a reset cleared.
-		if (generation === undefined) return;
+		// A save runs in the `finally` of a turn or a commit. All of it is in the `try`, so a
+		// failure is logged and never replaces the error of the turn.
 		try {
+			const backend = session.backend ? this.registry.get(session.backend) : undefined;
+			if (!store || !worldId || !backend?.saveWorld || this.sessions.get(key) !== entry) return;
+			const { generation } = entry;
+			// The generation could not be read, so a save could bring back a world that a reset cleared.
+			if (generation === undefined) return;
 			const world = await backend.saveWorld(worldId);
 			if (world === undefined) return;
 			const heldActions = session.listHeldActions();
