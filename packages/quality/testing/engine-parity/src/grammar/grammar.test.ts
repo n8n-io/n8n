@@ -19,7 +19,8 @@ function portsInRange({ ir }: ParityCase): boolean {
 		const from = nodes.get(edge.from);
 		const to = nodes.get(edge.to);
 		if (!from || !to) return false;
-		const outputs = outputCount(getEntry(from.catalogId), from.params);
+		const outputs =
+			outputCount(getEntry(from.catalogId), from.params) + (from.flags?.onError ? 1 : 0);
 		const inputs = getEntry(to.catalogId).inputs;
 		return edge.out >= 0 && edge.out < outputs && edge.in >= 0 && edge.in < inputs;
 	});
@@ -47,6 +48,24 @@ function referencedNodes(params: unknown): string[] {
 }
 
 describe('grammar', () => {
+	it('compiles the error handler on the output after the regular outputs', () => {
+		const cases = sample('errorOutputs');
+		expect(cases.every(portsInRange)).toBe(true);
+		let handlers = 0;
+		for (const { ir, workflow } of cases) {
+			for (const node of ir.nodes.filter(({ via }) => via === 'errorOutput')) {
+				const compiled = workflow.nodes.find(({ name }) => name === node.key);
+				expect(compiled?.onError).toBe('continueErrorOutput');
+				const port = outputCount(getEntry(node.catalogId), node.params);
+				const handler = ir.edges.find((edge) => edge.from === node.key && edge.out === port);
+				if (!handler) continue;
+				handlers++;
+				expect(workflow.connections[node.key].main[port]?.[0].node).toBe(handler.to);
+			}
+		}
+		expect(handlers).toBeGreaterThan(0);
+	});
+
 	it('gives the same workflow JSON for the same seed', () => {
 		const first = sample('branching', 7, 20).map((parityCase) =>
 			JSON.stringify(parityCase.workflow),
