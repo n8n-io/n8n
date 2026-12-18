@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { NumberParser } from '@internationalized/number';
 import {
 	EXECUTION_LIMIT_MAX_EXECUTIONS_CEILING,
 	EXECUTION_LIMIT_NOMINAL_DAYS_PER_PERIOD,
@@ -57,20 +58,29 @@ const periodErrorId = useId();
 const hardLimitLabelId = useId();
 const hardLimitFeedbackId = useId();
 
+// Match N8nInputNumber's grouping and precision, including when pasting a formatted number.
+const numberOptions = { maximumFractionDigits: 20, useGrouping: true };
+const parser = computed(() => new NumberParser(i18n.locale, numberOptions));
+const formatter = computed(() => new Intl.NumberFormat(i18n.locale, numberOptions));
+const decimalSeparator = computed(
+	() => formatter.value.formatToParts(1.1).find((part) => part.type === 'decimal')?.value ?? '.',
+);
+
 const adjustment = computed(() => {
 	const entered = adjustedFrom.value;
-	const limit = model.value.maxExecutions;
-	if (entered === undefined || limit === null) return;
-	const formatter = new Intl.NumberFormat(i18n.locale, { maximumFractionDigits: 20 });
-	const interpolate = { entered: formatter.format(entered), limit: formatter.format(limit) };
+	if (entered === undefined || model.value.maxExecutions === null) return;
 	if (entered < 1) {
-		return i18n.baseText('executionLimits.limitFields.hardLimit.minimum', { interpolate });
+		return i18n.baseText('executionLimits.limitFields.hardLimit.minimum');
 	}
 	if (entered > EXECUTION_LIMIT_MAX_EXECUTIONS_CEILING) {
-		return i18n.baseText('executionLimits.limitFields.hardLimit.maximum', { interpolate });
+		return i18n.baseText('executionLimits.limitFields.hardLimit.maximum');
 	}
-	return i18n.baseText('executionLimits.limitFields.hardLimit.rounded', { interpolate });
+	if (entered === model.value.maxExecutions) {
+		return i18n.baseText('executionLimits.limitFields.hardLimit.wholeNumbers');
+	}
+	return i18n.baseText('executionLimits.limitFields.hardLimit.rounded');
 });
+const feedback = computed(() => errors?.maxExecutions || adjustment.value);
 
 function convertMaxExecutions(
 	maxExecutions: number | null,
@@ -112,9 +122,61 @@ const hardLimitInput = useTemplateRef('hardLimitInput');
 const isHardLimitFocused = ref(false);
 const hasLimit = computed(() => model.value.maxExecutions !== null);
 let isHardLimitTextEmpty = true;
+let adjustedEdit: { typed: string; displayed: string; value: number; limit: number } | undefined;
 
-function setMaxExecutions(value: number | undefined) {
-	// The number input commits on Enter and again on blur. Keep the first adjustment visible.
+function normalizeHardLimit(value: number) {
+	return clamp(Math.floor(value), 1, EXECUTION_LIMIT_MAX_EXECUTIONS_CEILING);
+}
+
+function normalizeHardLimitInput(event: Event) {
+	const input = event.target;
+	if (!(input instanceof HTMLInputElement)) return;
+	isHardLimitTextEmpty = input.value.trim() === '';
+
+	// Continuing to type "-500" or "12.99" must not append digits to the corrected integer.
+	// A replacement, deletion or edit in the middle starts from the visible value.
+	const suffix = event instanceof InputEvent && event.inputType === 'insertText' && event.data;
+	const typed =
+		adjustedEdit && suffix && input.value === adjustedEdit.displayed + suffix
+			? adjustedEdit.typed + suffix
+			: input.value;
+	adjustedEdit = undefined;
+
+	if (event instanceof InputEvent && event.isComposing) return;
+	const value = parser.value.parse(typed);
+	// Leave partial entries ("-" and "1.") alone, but also normalize "1.0" to "1".
+	if (!Number.isFinite(value)) return;
+	const [whole, fraction] = typed.split(decimalSeparator.value);
+	const hasFraction = fraction && /\p{Nd}/u.test(fraction);
+	// Parse the whole part separately so floating-point rounding can't turn 12.999… into 13.
+	const limit = normalizeHardLimit(
+		hasFraction && value >= 1 ? parser.value.parse(whole || '0') : value,
+	);
+	if (value !== limit || hasFraction) {
+		const displayed = formatter.value.format(limit);
+		// Normalize the text before the number field reads it. Updating Vue state here
+		// could re-render the previous value before the field handles this event.
+		input.value = displayed;
+		adjustedEdit = { typed, displayed, value, limit };
+	} else if (typed !== input.value) {
+		input.value = typed;
+	}
+}
+
+function onHardLimitInput() {
+	if (adjustedEdit) {
+		hasPendingEdit.value = false;
+		adjustedFrom.value = adjustedEdit.value;
+		model.value = { ...model.value, maxExecutions: adjustedEdit.limit };
+		return;
+	}
+	adjustedFrom.value = undefined;
+	hasPendingEdit.value = true;
+}
+
+function onHardLimitCommit(value: number | undefined) {
+	adjustedEdit = undefined;
+	// Enter and blur can both commit the displayed value. Keep its explanation visible.
 	if (!hasPendingEdit.value && value === (model.value.maxExecutions ?? undefined)) return;
 	hasPendingEdit.value = false;
 	if (value === undefined || !Number.isFinite(value)) {
@@ -122,17 +184,9 @@ function setMaxExecutions(value: number | undefined) {
 		model.value = { ...model.value, maxExecutions: isHardLimitTextEmpty ? null : Number.NaN };
 		return;
 	}
-	const maxExecutions = clamp(Math.floor(value), 1, EXECUTION_LIMIT_MAX_EXECUTIONS_CEILING);
+	const maxExecutions = normalizeHardLimit(value);
 	adjustedFrom.value = value === maxExecutions ? undefined : value;
 	model.value = { ...model.value, maxExecutions };
-}
-
-function onHardLimitInput(event: Event) {
-	adjustedFrom.value = undefined;
-	hasPendingEdit.value = true;
-	if (event.target instanceof HTMLInputElement) {
-		isHardLimitTextEmpty = event.target.value.trim() === '';
-	}
 }
 
 function onHardLimitBlur() {
@@ -193,7 +247,7 @@ defineExpose({ commit, focus });
 	>
 		<template #action>
 			<div :class="$style.control">
-				<div :class="$style.hardLimit">
+				<div :class="$style.hardLimit" @input.capture="normalizeHardLimitInput">
 					<N8nVisuallyHidden :id="hardLimitLabelId">
 						{{ i18n.baseText('executionLimits.limitFields.hardLimit.title') }}
 					</N8nVisuallyHidden>
@@ -210,10 +264,8 @@ defineExpose({ commit, focus });
 						:disabled="disabled"
 						:aria-labelledby="hardLimitLabelId"
 						:aria-invalid="errors?.maxExecutions ? true : undefined"
-						:aria-describedby="
-							errors?.maxExecutions || adjustment ? hardLimitFeedbackId : undefined
-						"
-						@update:model-value="setMaxExecutions"
+						:aria-describedby="feedback ? hardLimitFeedbackId : undefined"
+						@update:model-value="onHardLimitCommit"
 						@focus="isHardLimitFocused = true"
 						@blur="onHardLimitBlur"
 						@input="onHardLimitInput"
@@ -240,20 +292,20 @@ defineExpose({ commit, focus });
 							</N8nTooltip>
 						</template>
 					</N8nInputNumber>
+					<div :id="hardLimitFeedbackId" role="status">
+						<N8nInfoTip
+							v-if="feedback"
+							:class="$style.feedback"
+							:theme="errors?.maxExecutions ? 'danger' : 'info'"
+							:bold="false"
+						>
+							{{ feedback }}
+						</N8nInfoTip>
+					</div>
 				</div>
 			</div>
 		</template>
 	</N8nSettingsRow>
-	<div :id="hardLimitFeedbackId" role="status">
-		<N8nInfoTip
-			v-if="errors?.maxExecutions || adjustment"
-			:class="$style.feedback"
-			:theme="errors?.maxExecutions ? 'danger' : 'info'"
-			:bold="false"
-		>
-			{{ errors?.maxExecutions || adjustment }}
-		</N8nInfoTip>
-	</div>
 </template>
 
 <style lang="scss" module>
@@ -265,12 +317,15 @@ defineExpose({ commit, focus });
 
 .hardLimit {
 	width: 15rem;
+
+	&:has(.feedback) {
+		padding-block: var(--spacing--sm) var(--spacing--xs);
+	}
 }
 
 .feedback {
-	justify-content: flex-end;
-	padding-inline: var(--spacing--sm);
-	padding-block-end: var(--spacing--xs);
+	margin-block-start: var(--spacing--3xs);
+	color: var(--text-color--subtle);
 	overflow-wrap: anywhere;
 }
 

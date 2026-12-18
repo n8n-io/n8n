@@ -343,6 +343,7 @@ catalogs:
     playwright: 1.66.0
   frontend:
     '@internationalized/date': ^3.9.0
+    '@internationalized/number': 3.6.2
     '@pinia/testing': ^0.1.6
     '@sentry/vue': 10.70.0
     '@testing-library/dom': ^10.4.0

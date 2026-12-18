@@ -132,17 +132,24 @@ describe('LimitPolicyForm', () => {
 	);
 
 	it.each([
-		['3000000000', '2,147,483,647', 'Adjusted from 3,000,000,000 to the maximum of 2,147,483,647.'],
-		['-5', '1', 'Adjusted from -5 to the minimum of 1.'],
-		['1.5', '1', 'Rounded down from 1.5 to 1. Limits must be whole numbers.'],
+		['30000000000000', '2,147,483,647', 'Adjusted to the maximum.'],
+		['-500', '1', 'Adjusted to the minimum.'],
+		['0', '1', 'Adjusted to the minimum.'],
+		['0.5', '1', 'Adjusted to the minimum.'],
+		['1.5', '1', 'Rounded down to a whole number.'],
+		['12.99', '12', 'Rounded down to a whole number.'],
+		['12.9999999999999999', '12', 'Rounded down to a whole number.'],
+		['12.0', '12', 'Limits must be whole numbers.'],
 	])(
-		'explains the adjustment to %s on blur and clears it on discard',
+		'adjusts %s while typing, keeps the explanation on blur and clears it on discard',
 		async (typed, shown, note) => {
 			const { getByRole, submit } = render();
 			const input = getByRole('spinbutton', { name: 'Hard limit' });
 			await userEvent.clear(input);
 			await userEvent.type(input, typed);
-			expect(input).toHaveValue(typed);
+			expect(input).toHaveFocus();
+			expect(input).toHaveValue(shown);
+			expect(input).toHaveAccessibleDescription(note);
 			await userEvent.tab();
 
 			expect(input).toHaveValue(shown);
@@ -155,22 +162,57 @@ describe('LimitPolicyForm', () => {
 		},
 	);
 
+	it('adjusts on the first excess digit and lets the user edit the result', async () => {
+		const { getByRole, submit } = render();
+		const input = getByRole('spinbutton', { name: 'Hard limit' });
+		await userEvent.clear(input);
+		await userEvent.type(input, '300000000');
+		expect(input).toHaveValue('300000000');
+		expect(input).not.toHaveAccessibleDescription();
+		await userEvent.keyboard('0');
+		expect(input).toHaveValue('2,147,483,647');
+		expect(input).toHaveAccessibleDescription('Adjusted to the maximum.');
+		await userEvent.keyboard('00');
+		expect(input).toHaveValue('2,147,483,647');
+		expect(input).toHaveAccessibleDescription('Adjusted to the maximum.');
+		await userEvent.keyboard('{Backspace}');
+		expect(input).not.toHaveAccessibleDescription();
+		await userEvent.tab();
+		expect(input).toHaveValue('214,748,364');
+		expect(submit).not.toHaveBeenCalled();
+	});
+
+	it('keeps the note and input in sync when a replacement reaches the same maximum', async () => {
+		const { getByRole } = render();
+		const input = getByRole('spinbutton', { name: 'Hard limit' });
+		await userEvent.clear(input);
+		await userEvent.paste('30000000000000');
+		expect(input).toHaveValue('2,147,483,647');
+
+		await userEvent.clear(input);
+		await userEvent.type(input, '2000000000');
+		expect(input).not.toHaveAccessibleDescription();
+		await userEvent.keyboard('0');
+		expect(input).toHaveValue('2,147,483,647');
+		expect(input).toHaveAccessibleDescription('Adjusted to the maximum.');
+	});
+
 	it.each(['click', 'shortcut'])(
-		'requires a second save when a %s adjusts the limit',
+		'adjusts a paste immediately and saves only on explicit %s',
 		async (action) => {
 			const { getByRole, submit, rerender } = render();
 			const input = getByRole('spinbutton', { name: 'Hard limit' });
 			await userEvent.clear(input);
-			await userEvent.paste('3000000000');
+			await userEvent.paste('30,000,000,000,000');
 			const save = async () => {
 				if (action === 'click') await userEvent.click(getByRole('button', { name: 'Save limits' }));
 				else await userEvent.keyboard('{Meta>}s{/Meta}');
 			};
 
-			await save();
+			expect(input).toHaveFocus();
 			expect(submit).not.toHaveBeenCalled();
 			expect(input).toHaveValue('2,147,483,647');
-			expect(input).toHaveAccessibleDescription(/maximum/);
+			expect(input).toHaveAccessibleDescription('Adjusted to the maximum.');
 			expect(getByRole('region', { name: 'Review the limit' })).toBeVisible();
 
 			await save();
@@ -180,6 +222,54 @@ describe('LimitPolicyForm', () => {
 			expect(input).not.toHaveAccessibleDescription();
 		},
 	);
+
+	it('replaces the minus sign on every negative entry, even when the limit is already 1', async () => {
+		const { getByRole, submit } = render({ value: { ...monthlyLimit, maxExecutions: 1 } });
+		const input = getByRole('spinbutton', { name: 'Hard limit' });
+		for (const digit of ['1', '6', '7']) {
+			await userEvent.clear(input);
+			await userEvent.type(input, '-');
+			expect(input).toHaveValue('-');
+			expect(input).not.toHaveAccessibleDescription();
+			await userEvent.keyboard(digit);
+			expect(input).toHaveFocus();
+			expect(input).toHaveValue('1');
+			expect(input).toHaveAccessibleDescription('Adjusted to the minimum.');
+		}
+		expect(submit).not.toHaveBeenCalled();
+	});
+
+	it('waits for the first fractional digit, then keeps further digits out of the whole part', async () => {
+		const { getByRole, submit } = render();
+		const input = getByRole('spinbutton', { name: 'Hard limit' });
+		await userEvent.clear(input);
+		await userEvent.type(input, '12.');
+		expect(input).toHaveValue('12.');
+		expect(input).not.toHaveAccessibleDescription();
+		await userEvent.keyboard('9');
+		expect(input).toHaveValue('12');
+		expect(input).toHaveAccessibleDescription('Rounded down to a whole number.');
+		await userEvent.keyboard('99');
+		expect(input).toHaveFocus();
+		expect(input).toHaveValue('12');
+		expect(submit).not.toHaveBeenCalled();
+		await userEvent.click(getByRole('button', { name: 'Save limits' }));
+		expect(submit).toHaveBeenCalledExactlyOnceWith({ ...monthlyLimit, maxExecutions: 12 });
+	});
+
+	it('rounds a pasted decimal immediately and lets the user edit the corrected value', async () => {
+		const { getByRole, submit } = render();
+		const input = getByRole('spinbutton', { name: 'Hard limit' });
+		await userEvent.clear(input);
+		await userEvent.paste('1,234.89');
+		expect(input).toHaveValue('1,234');
+		expect(input).toHaveAccessibleDescription('Rounded down to a whole number.');
+		await userEvent.keyboard('{Backspace}');
+		expect(input).not.toHaveAccessibleDescription();
+		await userEvent.tab();
+		expect(input).toHaveValue('123');
+		expect(submit).not.toHaveBeenCalled();
+	});
 
 	it('allows one explicit save after the user reviews an adjustment on Enter', async () => {
 		const { getByRole, submit } = render();
@@ -198,7 +288,6 @@ describe('LimitPolicyForm', () => {
 		const input = getByRole('spinbutton', { name: 'Hard limit' });
 		await userEvent.clear(input);
 		await userEvent.type(input, '300.9');
-		await userEvent.click(getByRole('button', { name: 'Save limits' }));
 
 		expect(input).toHaveValue('300');
 		expect(input).toHaveAccessibleDescription(/Rounded down/);
