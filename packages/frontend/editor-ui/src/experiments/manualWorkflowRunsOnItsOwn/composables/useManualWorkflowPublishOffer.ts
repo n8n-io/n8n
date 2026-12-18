@@ -37,13 +37,27 @@ export function useManualWorkflowPublishOffer(thread: ArtifactThread) {
 		() => thread.isStreaming || thread.isSendingMessage || thread.isAwaitingConfirmation,
 	);
 
-	/** The workflow of the latest hand-off of the experiment in this thread. */
+	/**
+	 * The workflow of the experiment hand-off in this thread. The hand-off context of a message
+	 * is read first. The Assistant agent runtime does not keep it on stored messages, so the
+	 * hand-offs that the browser remembers are matched against the workflows of the thread too.
+	 */
 	const handoff = computed(() => {
 		for (const turn of thread.artifactTurns.toReversed()) {
 			const context = turn.context;
 			if (turn.role === 'user' && context?.source === 'manual-workflow-runs-on-its-own') {
 				return { workflowId: context.workflowId, surface: SURFACE_BY_ENTRY[context.entry] };
 			}
+		}
+		const workflowIds = [
+			thread.activeArtifactId,
+			...[...thread.producedArtifacts.values()]
+				.filter((artifact) => artifact.type === 'workflow')
+				.map((artifact) => artifact.id),
+		];
+		for (const workflowId of workflowIds) {
+			const surface = workflowId ? store.handoffSurface(workflowId) : undefined;
+			if (workflowId && surface) return { workflowId, surface };
 		}
 		return null;
 	});
@@ -106,7 +120,9 @@ export function useManualWorkflowPublishOffer(thread: ArtifactThread) {
 			isPublishing.value = false;
 		}
 		store.trackPublishClicked(current.surface, current.id, published);
-		if (published && candidate.value?.id === current.id) candidate.value = null;
+		if (!published) return;
+		store.forgetHandoff(current.id);
+		if (candidate.value?.id === current.id) candidate.value = null;
 	}
 
 	return { offer, isPublishing, publish };

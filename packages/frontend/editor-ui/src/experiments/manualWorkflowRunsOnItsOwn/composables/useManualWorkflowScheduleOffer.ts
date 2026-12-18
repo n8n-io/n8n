@@ -53,6 +53,7 @@ export function useManualWorkflowScheduleOffer(thread: ArtifactThread) {
 		if (!workflow) return;
 		offeredWorkflow.value = null;
 		store.trackClicked('assistant', workflow.id, 'assistant');
+		store.rememberHandoff(workflow.id, 'assistant');
 		await thread.sendMessage(
 			i18n.baseText('experiments.manualWorkflowRunsOnItsOwn.assistant.prompt', {
 				interpolate: { name: workflow.name },

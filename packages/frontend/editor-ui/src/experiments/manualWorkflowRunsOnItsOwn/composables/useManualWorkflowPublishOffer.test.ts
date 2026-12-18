@@ -10,6 +10,8 @@ const store = {
 	isTreatment: true,
 	trackPublishOfferShown: vi.fn(),
 	trackPublishClicked: vi.fn(),
+	handoffSurface: vi.fn((_workflowId: string): string | undefined => undefined),
+	forgetHandoff: vi.fn(),
 };
 vi.mock('@/experiments/manualWorkflowRunsOnItsOwn/stores/manualWorkflowRunsOnItsOwn.store', () => ({
 	useManualWorkflowRunsOnItsOwnStore: () => store,
@@ -38,7 +40,7 @@ vi.mock('@/app/composables/useWorkflowActivate', () => ({
 	useWorkflowActivate: () => ({ publishWorkflow: mockPublish }),
 }));
 
-function createThread(entry: 'toast' | 'assistant' | null = 'toast') {
+function createThread(entry: 'toast' | 'assistant' | null = 'toast', workflowIds: string[] = []) {
 	return reactive({
 		artifactTurns: entry
 			? [
@@ -52,6 +54,10 @@ function createThread(entry: 'toast' | 'assistant' | null = 'toast') {
 					{ id: 'turn-2', role: 'assistant', isLive: false, toolCalls: [] },
 				]
 			: [],
+		producedArtifacts: new Map(
+			workflowIds.map((id) => [id, { type: 'workflow', id, name: 'Weekly sales report' }]),
+		),
+		activeArtifactId: undefined as string | undefined,
 		isStreaming: false,
 		isSendingMessage: false,
 		isAwaitingConfirmation: false,
@@ -61,6 +67,7 @@ function createThread(entry: 'toast' | 'assistant' | null = 'toast') {
 describe('useManualWorkflowPublishOffer', () => {
 	beforeEach(() => {
 		vi.clearAllMocks();
+		store.handoffSurface.mockImplementation(() => undefined);
 		store.isTreatment = true;
 		workflow = {
 			id: 'wf-1',
@@ -81,6 +88,26 @@ describe('useManualWorkflowPublishOffer', () => {
 			surface: 'success_toast',
 		});
 		expect(store.trackPublishOfferShown).toHaveBeenCalledWith('success_toast', 'wf-1');
+	});
+
+	it('offers from a hand-off that the browser remembers when the messages carry no context', async () => {
+		store.handoffSurface.mockImplementation((workflowId) =>
+			workflowId === 'wf-1' ? 'assistant' : undefined,
+		);
+		const thread = createThread(null, ['wf-1']);
+		const { offer } = useManualWorkflowPublishOffer(thread);
+		await flushPromises();
+
+		expect(offer.value).toEqual({ id: 'wf-1', name: 'Weekly sales report', surface: 'assistant' });
+	});
+
+	it('does not offer for a workflow of the thread that the user did not hand off', async () => {
+		const thread = createThread(null, ['wf-1']);
+		const { offer } = useManualWorkflowPublishOffer(thread);
+		await flushPromises();
+
+		expect(offer.value).toBeNull();
+		expect(mockGetWorkflow).not.toHaveBeenCalled();
 	});
 
 	it('does not offer while the workflow still has only a manual trigger', async () => {
@@ -151,6 +178,7 @@ describe('useManualWorkflowPublishOffer', () => {
 
 		expect(mockPublish).toHaveBeenCalledWith('wf-1', 'v-2');
 		expect(store.trackPublishClicked).toHaveBeenCalledWith('success_toast', 'wf-1', true);
+		expect(store.forgetHandoff).toHaveBeenCalledWith('wf-1');
 		expect(offer.value).toBeNull();
 	});
 

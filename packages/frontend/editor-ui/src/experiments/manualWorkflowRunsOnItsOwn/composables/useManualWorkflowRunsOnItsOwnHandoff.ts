@@ -34,6 +34,7 @@ export function useManualWorkflowRunsOnItsOwnHandoff() {
 	/** From the success toast on the canvas: the canvas saves and attaches the workflow. */
 	async function openFromCanvas(workflow: ManualWorkflowRef): Promise<void> {
 		store.trackClicked('success_toast', workflow.id, 'assistant');
+		store.rememberHandoff(workflow.id, 'success_toast');
 		await openWorkflow?.('manual_workflow_runs_on_its_own', {
 			message: promptFor(workflow),
 			prefillType: PREFILL_TYPE,

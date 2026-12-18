@@ -220,5 +220,33 @@ describe('useManualWorkflowRunsOnItsOwnStore', () => {
 			);
 		});
 	});
+
+	describe('hand-offs for the Publish card', () => {
+		it('remembers where the user handed a workflow to the Assistant, until the publish', () => {
+			const store = useManualWorkflowRunsOnItsOwnStore();
+			expect(store.handoffSurface('wf-1')).toBeUndefined();
+
+			store.rememberHandoff('wf-1', 'success_toast');
+			store.rememberHandoff('wf-2', 'assistant');
+
+			expect(store.handoffSurface('wf-1')).toBe('success_toast');
+			expect(store.handoffSurface('wf-2')).toBe('assistant');
+
+			store.forgetHandoff('wf-1');
+
+			expect(store.handoffSurface('wf-1')).toBeUndefined();
+			expect(store.handoffSurface('wf-2')).toBe('assistant');
+		});
+
+		it('keeps the hand-offs of each user apart', () => {
+			useManualWorkflowRunsOnItsOwnStore().rememberHandoff('wf-1', 'assistant');
+
+			usersStore.currentUser = { id: 'user-2' };
+			setActivePinia(createPinia());
+
+			expect(useManualWorkflowRunsOnItsOwnStore().handoffSurface('wf-1')).toBeUndefined();
+			usersStore.currentUser = { id: 'user-1' };
+		});
+	});
 });
 // EOF Experiment cleanup

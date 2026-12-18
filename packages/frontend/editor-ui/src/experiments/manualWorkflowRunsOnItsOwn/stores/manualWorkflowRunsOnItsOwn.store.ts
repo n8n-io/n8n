@@ -20,6 +20,7 @@ import { useInstanceAiReady } from '@/features/ai/instanceAi/composables/useInst
 
 import {
 	MANUAL_WORKFLOW_DISMISSED_ASSISTANT_STORAGE_KEY,
+	MANUAL_WORKFLOW_HANDOFF_STORAGE_KEY,
 	MANUAL_WORKFLOW_TOAST_CUSTOM_CLASS,
 	MANUAL_WORKFLOW_TOAST_DURATION_MS,
 } from '@/experiments/manualWorkflowRunsOnItsOwn/constants';
@@ -49,6 +50,7 @@ export const useManualWorkflowRunsOnItsOwnStore = defineStore(
 		const assistantReady = useInstanceAiReady();
 
 		const dismissedAssistantStorage = useStorage(MANUAL_WORKFLOW_DISMISSED_ASSISTANT_STORAGE_KEY);
+		const handoffStorage = useStorage(MANUAL_WORKFLOW_HANDOFF_STORAGE_KEY);
 
 		const currentVariant = computed<ManualWorkflowRunsOnItsOwnVariant | null>(() => {
 			const variant = posthogStore.getVariant(MANUAL_WORKFLOW_RUNS_ON_ITS_OWN_EXPERIMENT.name);
@@ -231,6 +233,46 @@ export const useManualWorkflowRunsOnItsOwnStore = defineStore(
 			trackDismissed('assistant', workflowId);
 		}
 
+		/*
+		 * Hand-offs to the Assistant, for the Publish card in the thread
+		 */
+
+		const SURFACES: readonly ManualWorkflowRunsOnItsOwnSurface[] = ['success_toast', 'assistant'];
+
+		/** `<workflowId>:<surface>` entries of the current user. */
+		function handoffEntries() {
+			return readUserWorkflowIds(handoffStorage.value, userId.value).flatMap((entry) => {
+				const separator = entry.lastIndexOf(':');
+				const surface = entry.slice(separator + 1) as ManualWorkflowRunsOnItsOwnSurface;
+				return separator > 0 && SURFACES.includes(surface)
+					? [{ workflowId: entry.slice(0, separator), surface }]
+					: [];
+			});
+		}
+
+		/** Where the user handed the workflow to the Assistant, or `undefined` when they did not. */
+		function handoffSurface(workflowId: string): ManualWorkflowRunsOnItsOwnSurface | undefined {
+			return handoffEntries().find((entry) => entry.workflowId === workflowId)?.surface;
+		}
+
+		function rememberHandoff(workflowId: string, surface: ManualWorkflowRunsOnItsOwnSurface) {
+			if (!userId.value || handoffSurface(workflowId)) return;
+			handoffStorage.value = addUserWorkflowId(
+				handoffStorage.value,
+				userId.value,
+				`${workflowId}:${surface}`,
+			);
+		}
+
+		/** After the publish: the workflow needs no Publish card anymore. */
+		function forgetHandoff(workflowId: string) {
+			const prefix = `${userId.value}:${workflowId}:`;
+			handoffStorage.value = (handoffStorage.value ?? '')
+				.split(',')
+				.filter((entry) => entry && !entry.startsWith(prefix))
+				.join(',');
+		}
+
 		return {
 			currentVariant,
 			isTreatment,
@@ -238,6 +280,9 @@ export const useManualWorkflowRunsOnItsOwnStore = defineStore(
 			trackClicked,
 			trackPublishOfferShown,
 			trackPublishClicked,
+			handoffSurface,
+			rememberHandoff,
+			forgetHandoff,
 			toastWorkflow,
 			showSuccessToastWithOffer,
 			closeToastAfterClick,
