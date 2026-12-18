@@ -140,6 +140,24 @@ export class AgentMessageQueueRepository extends BaseRepository<AgentMessageQueu
 		await this.managerFor(ctx).delete(AgentMessageQueue, { threadId, executionId: IsNull() });
 	}
 
+	/**
+	 * The kind of the message that the next claim of the thread runs, or
+	 * `null` when nothing pending can run next: no pending message, or the
+	 * first one is reserved for a running turn's steering.
+	 */
+	async findNextPendingKind(
+		threadId: string,
+		ctx: OperationContext = {},
+	): Promise<AgentQueueDispatch['kind'] | null> {
+		const next = await this.managerFor(ctx).findOne(AgentMessageQueue, {
+			select: ['id', 'payload', 'steeringExecutionId'],
+			where: { threadId, executionId: IsNull() },
+			order: { position: 'ASC', id: 'ASC' },
+		});
+		if (!next || next.steeringExecutionId !== null) return null;
+		return next.payload.kind;
+	}
+
 	async findHead(threadId: string, ctx: OperationContext) {
 		return await this.managerFor(ctx).findOne(AgentMessageQueue, {
 			where: { threadId },

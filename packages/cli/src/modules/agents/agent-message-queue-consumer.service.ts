@@ -144,12 +144,16 @@ export class AgentMessageQueueConsumer {
 	}
 
 	/**
-	 * Send a drain job when an agent worker is registered. Without one, mains
-	 * run the turn, so do nothing here.
+	 * Send a drain job when an agent worker is registered and the thread's next
+	 * message is one that workers run. Without a worker, mains run the turn. A
+	 * job for a main-only message would only wait in the queue and count toward
+	 * its limit, so do nothing in both cases.
 	 */
 	private async dispatch(threadId: string): Promise<void> {
 		if (!this.placement.dispatchEnabled || !(await this.placement.workersAvailable())) return;
 		try {
+			const kind = await this.repository.findNextPendingKind(threadId);
+			if (!kind || !this.placement.isWorkerKind(kind)) return;
 			await this.turnQueue.enqueueDrain(threadId, DRAIN_PRIORITY);
 		} catch (error) {
 			// The leader scan sends it again, and after the fallback wait a main runs it.

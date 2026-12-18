@@ -185,10 +185,13 @@ describe('AgentMessageQueueConsumer', () => {
 			await vi.waitFor(() => expect(repository.findThreadIds).toHaveBeenCalledTimes(2));
 		});
 
-		it('sends a drain job for new work when workers are registered', async () => {
+		const startDispatchingMain = () => {
 			placement = mock<AgentTurnPlacement>({ dispatchEnabled: true });
 			placement.workersAvailable.mockResolvedValue(true);
 			placement.mayClaim.mockResolvedValue(false);
+			placement.isWorkerKind.mockImplementation(
+				(kind) => kind === 'preview' || kind === 'n8n_chat',
+			);
 			consumer = new AgentMessageQueueConsumer(
 				queue,
 				repository,
@@ -209,8 +212,28 @@ describe('AgentMessageQueueConsumer', () => {
 				gate,
 			);
 			queue.claimNext.mockResolvedValue(null);
-			repository.findDispatchableThreadIds.mockResolvedValue(['missed']);
 			consumer.start();
+		};
+
+		it('sends no drain job for a thread whose next message only a main runs', async () => {
+			repository.findNextPendingKind.mockImplementation(async (threadId) =>
+				threadId === 'chat' ? 'n8n_chat' : threadId === 'idle' ? null : 'integration',
+			);
+			repository.findDispatchableThreadIds.mockResolvedValue(['slack-missed', 'idle', 'chat']);
+			startDispatchingMain();
+			queue.onAvailable?.('slack');
+
+			await vi.waitFor(() =>
+				expect(turnQueue.enqueueDrain).toHaveBeenCalledWith('chat', TURN_PRIORITY.chat),
+			);
+			await vi.waitFor(() => expect(repository.findNextPendingKind).toHaveBeenCalledWith('slack'));
+			expect(turnQueue.enqueueDrain).toHaveBeenCalledTimes(1);
+		});
+
+		it('sends a drain job for new work when workers are registered', async () => {
+			repository.findNextPendingKind.mockResolvedValue('preview');
+			repository.findDispatchableThreadIds.mockResolvedValue(['missed']);
+			startDispatchingMain();
 			queue.onAvailable?.('session');
 
 			await vi.waitFor(() => {
