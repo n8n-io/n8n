@@ -26,6 +26,7 @@ import type {
 	INode,
 	IRequestOptions,
 	IWorkflowExecuteAdditionalData,
+	Logger,
 	NodeExecutionHint,
 	RequestHelperFunctions,
 } from 'n8n-workflow';
@@ -65,6 +66,7 @@ type AnyFetch = (input: unknown, init?: RequestInit) => Promise<Response>;
 export interface GatewayCreditsBackupContext {
 	node: INode;
 	additionalData: IWorkflowExecuteAdditionalData;
+	logger: Logger;
 	/** The decrypted own credential of the slot. */
 	getOwnCredentials(credentialsType: string): Promise<ICredentialDataDecryptedObject>;
 	/**
@@ -323,10 +325,21 @@ class GatewayCreditsBackup {
 				this.context.getGatewayCredentials(credentialsType),
 			]);
 			return buildGatewayRoute(own, gateway);
-		} catch {
+		} catch (error) {
 			// For example outside the experiment variant, or for a custom URL. The own error stays.
+			this.log('Gateway credits are not available, so the own error stays', credentialsType, {
+				reason: error instanceof Error ? error.message : String(error),
+			});
 			return undefined;
 		}
+	}
+
+	log(message: string, credentialsType: string, details: Record<string, unknown> = {}) {
+		this.context.logger.debug(`Gateway credits backup: ${message}`, {
+			node: this.context.node.name,
+			credentialsType,
+			...details,
+		});
 	}
 
 	switchToGateway(credentialsType: string) {
@@ -357,15 +370,28 @@ class GatewayCreditsBackup {
 			return await sendOwn();
 		} catch (error) {
 			// Also after the switch: a request that started before the switch can fail after it.
-			if (!resendable || !isBackupError(error)) throw error;
+			const backupError = isBackupError(error);
+			this.log('the own request failed', credentialsType, {
+				status: getStatusCode(error),
+				backupError,
+				resendable,
+			});
+			if (!resendable || !backupError) throw error;
 			const route = await this.getRoute(credentialsType);
-			const sendToGateway = route && toGateway(route);
-			if (!sendToGateway) throw error;
+			if (!route) throw error;
+			const sendToGateway = toGateway(route);
+			if (!sendToGateway) {
+				this.log('the request URL is not a URL of the own credential', credentialsType);
+				throw error;
+			}
 			try {
 				const result = await sendToGateway();
 				this.switchToGateway(credentialsType);
 				return result;
-			} catch {
+			} catch (gatewayError) {
+				this.log('the Gateway request failed, so the own error stays', credentialsType, {
+					status: getStatusCode(gatewayError),
+				});
 				throw error;
 			}
 		}
@@ -383,21 +409,37 @@ class GatewayCreditsBackup {
 			}
 
 			const response = await send(input, init);
-			if (!(await isBackupResponse(response))) return response;
+			if (response.ok) return response;
+			const backupError = await isBackupResponse(response);
+			this.log('the own request failed', credentialsType, {
+				status: response.status,
+				backupError,
+			});
+			if (!backupError) return response;
 			const route = await this.getRoute(credentialsType);
-			const request = route && toGatewayFetch(input, init, route);
-			if (!request) return response;
+			if (!route) return response;
+			const request = toGatewayFetch(input, init, route);
+			if (!request) {
+				this.log('the request cannot go to the Gateway', credentialsType);
+				return response;
+			}
 
 			try {
 				const backup = await send(...request);
 				if (!backup.ok) {
+					this.log('the Gateway request failed, so the own error stays', credentialsType, {
+						status: backup.status,
+					});
 					await backup.body?.cancel();
 					return response;
 				}
 				await response.body?.cancel();
 				this.switchToGateway(credentialsType);
 				return backup;
-			} catch {
+			} catch (gatewayError) {
+				this.log('the Gateway request failed, so the own error stays', credentialsType, {
+					reason: gatewayError instanceof Error ? gatewayError.message : String(gatewayError),
+				});
 				return response;
 			}
 		};

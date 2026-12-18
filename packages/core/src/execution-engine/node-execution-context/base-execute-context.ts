@@ -162,6 +162,7 @@ export class BaseExecuteContext extends NodeExecutionContext {
 		return {
 			node: this.node,
 			additionalData: this.additionalData,
+			logger: this.logger,
 			getOwnCredentials: async (type) =>
 				await this._getCredentials(type, this.executeData, this.connectionInputData, 0),
 			getGatewayCredentials: async (type) => {

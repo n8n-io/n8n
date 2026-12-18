@@ -4,6 +4,7 @@ import type {
 	ICredentialsHelper,
 	INode,
 	IWorkflowExecuteAdditionalData,
+	Logger,
 	RequestHelperFunctions,
 } from 'n8n-workflow';
 import { Readable } from 'node:stream';
@@ -63,6 +64,7 @@ function setup({
 	const context: GatewayCreditsBackupContext = {
 		node,
 		additionalData,
+		logger: mock<Logger>(),
 		getOwnCredentials: vi.fn(async () => own),
 		getGatewayCredentials: vi.fn(gatewayCredentials),
 		markUsed: vi.fn(),
@@ -201,6 +203,14 @@ describe('addGatewayCreditsBackup: request helpers', () => {
 
 		expect(httpRequestWithAuthentication).toHaveBeenCalledTimes(2);
 		expect(context.getGatewayCredentials).toHaveBeenCalledTimes(1);
+		expect(context.logger.debug).toHaveBeenCalledWith(
+			'Gateway credits backup: Gateway credits are not available, so the own error stays',
+			{
+				node: 'OpenAI',
+				credentialsType: 'openAiApi',
+				reason: 'The Gateway credits backup is not available on this instance.',
+			},
+		);
 	});
 
 	it('does not send the Gateway token to a URL that is not the URL of the own credential', async () => {
