@@ -1,5 +1,3 @@
-import '../openapi-extend';
-
 import { nodeNameToToolName } from 'n8n-workflow';
 import { z, type ZodError } from 'zod';
 
@@ -1174,6 +1172,24 @@ function getAgentToolRuntimeName(tool: AgentJsonToolConfig): string {
 	}
 }
 
+/** Flags enabled user tools whose runtime name satisfies `isReserved`. */
+export function findAgentToolNameCollisions(
+	config: Pick<AgentJsonConfig, 'tools'>,
+	isReserved: (name: string) => boolean,
+): ReservedToolNameCollision[] {
+	const collisions: ReservedToolNameCollision[] = [];
+	const tools = config.tools ?? [];
+	for (let index = 0; index < tools.length; index++) {
+		const tool = tools[index];
+		if (tool.enabled === false) continue;
+		const name = getAgentToolRuntimeName(tool);
+		if (isReserved(name)) {
+			collisions.push({ index, toolType: tool.type, name });
+		}
+	}
+	return collisions;
+}
+
 /**
  * Flags enabled user tools whose runtime name collides with a reserved tool
  * catalog name (`find_tools`, `call_tool`). Every user tool is deferred into
@@ -1182,17 +1198,7 @@ function getAgentToolRuntimeName(tool: AgentJsonToolConfig): string {
 export function findReservedToolCatalogNameCollisions(
 	config: Pick<AgentJsonConfig, 'tools'>,
 ): ReservedToolNameCollision[] {
-	const collisions: ReservedToolNameCollision[] = [];
-	const tools = config.tools ?? [];
-	for (let index = 0; index < tools.length; index++) {
-		const tool = tools[index];
-		if (tool.enabled === false) continue;
-		const name = getAgentToolRuntimeName(tool);
-		if (RESERVED_TOOL_CATALOG_NAMES.has(name)) {
-			collisions.push({ index, toolType: tool.type, name });
-		}
-	}
-	return collisions;
+	return findAgentToolNameCollisions(config, (name) => RESERVED_TOOL_CATALOG_NAMES.has(name));
 }
 
 /** Name of the `search_<name>` tool a vector store registers at runtime, sanitized as the SDK does. */

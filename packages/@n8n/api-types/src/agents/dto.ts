@@ -5,7 +5,6 @@ import { isoDateTime } from '../schemas/iso-date-time.schema';
 
 import type { ZodOpenAPIMetadata } from '@asteasolutions/zod-to-openapi';
 
-import '../openapi-extend';
 import { OptionsRequestDto } from '../dto/dynamic-node-parameters/options-request.dto';
 import { ResourceLocatorRequestDto } from '../dto/dynamic-node-parameters/resource-locator-request.dto';
 import { ResourceMapperFieldsRequestDto } from '../dto/dynamic-node-parameters/resource-mapper-fields-request.dto';
@@ -446,7 +445,7 @@ export class CreateAgentPublicDto extends Z.class(
 		projectId: z.string().min(1).optional(),
 		// An opaque object in the spec: the recursive config schema holds a
 		// `z.lazy` JSON value the OpenAPI generator cannot inspect.
-		config: AgentJsonConfigSchema.openapi({
+		config: AgentJsonConfigSchema.meta({
 			type: 'object',
 			description:
 				'Agent configuration. Set name, model, and instructions. An empty model creates an unconfigured draft.',
@@ -464,7 +463,7 @@ export class CreateAgentPublicDto extends Z.class(
 
 export class PublishAgentPublicDto extends Z.class(
 	{
-		versionId: z.string().min(1).optional().openapi({
+		versionId: z.string().min(1).optional().meta({
 			description: 'The saved version to publish. Omit this field to publish the current draft.',
 		}),
 	},
@@ -494,7 +493,7 @@ function isPlainObject(value: unknown): boolean {
  * Stored configs predate the current write schema. A response check that
  * reused that schema would reject a saved row and turn GET into a 500.
  */
-const agentConfigResponseSchema = nullableObjectGuardSchema<AgentJsonConfig>().openapi(
+const agentConfigResponseSchema = nullableObjectGuardSchema<AgentJsonConfig>().meta(
 	alsoNullable({ type: 'object' }),
 );
 
@@ -540,14 +539,14 @@ const agentActiveVersionResponseSchema = z
 	.object({
 		versionId: z.string(),
 		integrations: z.array(
-			z.custom<AgentIntegrationConfig>(isPlainObject).openapi(agentIntegrationResponseMetadata),
+			z.custom<AgentIntegrationConfig>(isPlainObject).meta(agentIntegrationResponseMetadata),
 		),
 	})
 	.nullable();
 
 const agentToolEntrySchema = z
 	.custom<{ code: string; descriptor: { name: string } }>(isPlainObject)
-	.openapi({
+	.meta({
 		type: 'object',
 		description: 'A custom tool: the code it runs and its descriptor.',
 		properties: {
@@ -699,7 +698,7 @@ export class AgentVersionListPublicDto extends Z.class({
  * Stored skill bodies predate the current write schema. A strict skill schema
  * would reject a saved row and turn the version GET into a 500.
  */
-const agentVersionSkillResponseSchema = objectGuardSchema<AgentSkill>().openapi({
+const agentVersionSkillResponseSchema = objectGuardSchema<AgentSkill>().meta({
 	type: 'object',
 	description: 'A skill body saved with this version.',
 	additionalProperties: true,
@@ -835,7 +834,7 @@ const updateAgentPublicObjectSchema = z
 		// `null` is the retrieved body of an agent that has no configuration
 		// yet, so the round-trip accepts it. The handler turns a null config
 		// into a no-op for such an agent and rejects it for one with a config.
-		config: AgentJsonConfigSchema.nullable().openapi(alsoNullable({ type: 'object' })),
+		config: AgentJsonConfigSchema.nullable().meta(alsoNullable({ type: 'object' })),
 		baseConfigHash: z.string().nullable().optional(),
 		configHash: z.string().nullable().optional(),
 		...serverManagedAgentResponseFields,
@@ -1182,6 +1181,8 @@ export class AgentTaskApprovalDto extends Z.class({
 /** Gives control of a background job's cloud browser back to the agent, with what the user did. */
 export class CloudBrowserReturnControlDto extends Z.class({
 	note: z.string().trim().max(2000).optional(),
+	/** Save the login that the user made, when the session can save it. It is saved when the session ends. */
+	shouldSaveLogin: z.boolean().optional(),
 }) {}
 
 export class AgentChatResumeDto extends Z.class({

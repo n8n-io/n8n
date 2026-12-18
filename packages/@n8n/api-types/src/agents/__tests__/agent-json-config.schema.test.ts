@@ -2,6 +2,7 @@ import {
 	AgentJsonConfigSchema,
 	RunnableAgentJsonConfigSchema,
 	findToolGuardrailRefIssues,
+	findAgentToolNameCollisions,
 	getVectorStoreToolName,
 	findReservedToolCatalogNameCollisions,
 	findVectorStoreToolNameCollisions,
@@ -777,6 +778,35 @@ describe('AgentJsonConfigSchema — vectorStores', () => {
 				{ index: 1, toolType: 'workflow', name: 'call_tool' },
 				{ index: 2, toolType: 'node', name: 'call_tool' },
 				{ index: 3, toolType: 'node', name: 'find_tools' },
+			]);
+		});
+	});
+
+	describe('findAgentToolNameCollisions', () => {
+		const nodeTool = (name: string) => ({
+			type: 'node' as const,
+			name,
+			node: { nodeType: 'n8n-nodes-base.httpRequest', nodeTypeVersion: 1, nodeParameters: {} },
+		});
+
+		it('maps custom, node, and workflow tools to runtime names and ignores disabled tools', () => {
+			const reserved = new Set(['read_file', 'write_todos', 'search_text']);
+			const collisions = findAgentToolNameCollisions(
+				{
+					tools: [
+						{ type: 'custom', id: 'read_file' },
+						nodeTool('read file'),
+						{ type: 'workflow', workflow: 'write_todos' },
+						{ type: 'custom', id: 'search_text', enabled: false },
+						{ type: 'custom', id: 'safe_tool' },
+					],
+				},
+				(name) => reserved.has(name),
+			);
+			expect(collisions).toEqual([
+				{ index: 0, toolType: 'custom', name: 'read_file' },
+				{ index: 1, toolType: 'node', name: 'read_file' },
+				{ index: 2, toolType: 'workflow', name: 'write_todos' },
 			]);
 		});
 	});

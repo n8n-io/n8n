@@ -996,7 +996,11 @@ export class McpService {
 				user,
 				featureFlags.skillsExtensionEnabled === true,
 			);
-			if (featureFlags.skillsExtensionEnabled && (allowedToolNames?.has('get_skill') ?? true)) {
+			if (
+				featureFlags.skillsExtensionEnabled &&
+				this.moduleRegistry.settings.get('mcp')?.skillsEnabled === true &&
+				(allowedToolNames?.has('get_skill') ?? true)
+			) {
 				const { McpSkillExtensionService } = await import(
 					'./tools/skills/skill-extension.service.js'
 				);
@@ -1248,7 +1252,7 @@ export class McpService {
 
 		const searchProjectsTool = createSearchProjectsTool(
 			user,
-			this.projectRepository,
+			this.projectService,
 			this.licenseState,
 			this.telemetry,
 		);

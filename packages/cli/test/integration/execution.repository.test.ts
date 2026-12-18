@@ -125,6 +125,35 @@ describe('UserRepository', () => {
 			expect(summary.binaryDataSizeBytes).toBe(2048);
 			expect(summary.workflowVersionId).toBe('v-123');
 		});
+
+		test('selects who started the execution', async () => {
+			const workflow = await createWorkflow({}, owner);
+			await createExecution({ startedById: owner.id }, workflow);
+
+			const [summary] = await executionRepository.findManyByRangeQuery({
+				workflowId: workflow.id,
+				user: owner,
+				kind: 'range',
+				range: { limit: 10 },
+			});
+
+			expect(summary.startedById).toBe(owner.id);
+		});
+	});
+
+	describe('findSingleExecution', () => {
+		test('does not return who started the execution', async () => {
+			const workflow = await createWorkflow({}, owner);
+			const execution = await createExecution({ startedById: owner.id }, workflow);
+
+			const found = await executionRepository.findSingleExecution(execution.id, {
+				includeData: true,
+				unflattenData: true,
+			});
+
+			expect(found).toBeDefined();
+			expect(found).not.toHaveProperty('startedById');
+		});
 	});
 
 	describe('setRunning', () => {

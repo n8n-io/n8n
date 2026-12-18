@@ -635,10 +635,29 @@ describe('GymSimulationBackend', () => {
 			expect(gym.openTenant).not.toHaveBeenCalled();
 		});
 
-		it('says that its worlds keep no state', async () => {
+		it('says that its worlds keep no state without an LLM mock that saves', async () => {
 			await expect(setup({ loads: false }).backend.worldsKeepState()).resolves.toBe(false);
 			await expect(setup({ bound: false }).backend.worldsKeepState()).resolves.toBe(false);
 			await expect(setup().backend.worldsKeepState()).resolves.toBe(true);
+		});
+
+		it('says that its worlds keep the scenario of an LLM mock that can save its worlds', async () => {
+			const { backend: saves } = llmMock();
+			const cannotSave: SimulationBackend = {
+				id: 'llm-mock',
+				describeTools: vi.fn(async () => []),
+				openWorld: vi.fn(),
+			};
+
+			await expect(
+				setup({ loads: false, fallback: saves }).backend.worldsKeepState(),
+			).resolves.toBe(true);
+			await expect(
+				setup({ bound: false, fallback: saves }).backend.worldsKeepState(),
+			).resolves.toBe(true);
+			await expect(
+				setup({ loads: false, fallback: cannotSave }).backend.worldsKeepState(),
+			).resolves.toBe(false);
 		});
 	});
 
@@ -1015,6 +1034,48 @@ describe('GymSimulationBackend', () => {
 			await expect(world.handleRequest(request, call)).resolves.toEqual(madeUp('gym_unknown_host'));
 		});
 
+		it('adds no listener that stays while many calls wait for the LLM mock world', async () => {
+			const fallback = llmMock();
+			let open!: (world: SimulationWorld) => void;
+			fallback.backend.openWorld.mockReturnValue(
+				new Promise<SimulationWorld>((resolve) => (open = resolve)),
+			);
+			const { backend } = setup({ fallback: fallback.backend });
+			const world = await backend.openWorld(openInput);
+			// The listeners that each abort signal holds at this moment.
+			const live = new Map<EventTarget, number>();
+			const { addEventListener, removeEventListener } = EventTarget.prototype;
+			const added = vi
+				.spyOn(EventTarget.prototype, 'addEventListener')
+				.mockImplementation(function (this: EventTarget, ...args) {
+					if (this instanceof AbortSignal) live.set(this, (live.get(this) ?? 0) + 1);
+					addEventListener.apply(this, args);
+				});
+			const removed = vi
+				.spyOn(EventTarget.prototype, 'removeEventListener')
+				.mockImplementation(function (this: EventTarget, ...args) {
+					if (this instanceof AbortSignal) live.set(this, (live.get(this) ?? 0) - 1);
+					removeEventListener.apply(this, args);
+				});
+
+			try {
+				const waits = Array.from(
+					{ length: 20 },
+					async () => await world.handleRequest(get('/v1/items', 'api.example.com'), call),
+				);
+				await vi.waitFor(() => expect(fallback.backend.openWorld).toHaveBeenCalled());
+				await new Promise(setImmediate);
+
+				expect(Math.max(0, ...live.values())).toBeLessThanOrEqual(1);
+				open(fallback.world);
+				const replies = await Promise.all(waits);
+				expect(replies).toEqual(Array(20).fill(madeUp('gym_unknown_host')));
+			} finally {
+				added.mockRestore();
+				removed.mockRestore();
+			}
+		});
+
 		it('blocks the call when the LLM mock does not serve it', async () => {
 			const fallback = llmMock();
 			vi.mocked(fallback.world.handleRequest).mockResolvedValue({ outcome: 'unsupported' });
@@ -1043,6 +1104,27 @@ describe('GymSimulationBackend', () => {
 
 			expect(fallback.backend.openWorld).not.toHaveBeenCalled();
 			expect(telemetry.track).not.toHaveBeenCalled();
+		});
+
+		it('does not record a reply of the LLM mock that the session rejects', async () => {
+			const fallback = llmMock();
+			vi.mocked(fallback.world.handleRequest).mockResolvedValue({
+				outcome: 'served',
+				source: 'made_up',
+				status: 1000,
+				body: {},
+			});
+			const { backend, logger, telemetry } = setup({ fallback: fallback.backend });
+			const world = await backend.openWorld(openInput);
+
+			await expect(world.handleRequest(get('/v1/items', 'api.example.com'), call)).resolves.toEqual(
+				{ outcome: 'unavailable', detail: 'The simulator sent an invalid status (1000).' },
+			);
+			expect(telemetry.track).not.toHaveBeenCalled();
+			expect(logger.info).not.toHaveBeenCalledWith(
+				'The LLM mock made up the reply of a test chat call',
+				expect.anything(),
+			);
 		});
 
 		it('does not serve a made-up reply when the world closes while the LLM mock answers', async () => {

@@ -1854,8 +1854,22 @@ describe('AgentBuilderView — preview routing', () => {
 		}
 	});
 
+	// AGENT-1896
+	it('keeps Test closed by default when returning to an agent', async () => {
+		const wrapper = await renderView();
+		const dock = wrapper.getComponent({ name: 'AgentTestDock' });
+		expect(dock.props('isOpen')).toBe(false);
+
+		wrapper.getComponent({ name: 'AgentBuilderEditorColumn' }).vm.$emit('open-preview', 'primary');
+		await flushPromises();
+		expect(dock.props('isOpen')).toBe(true);
+		wrapper.unmount();
+
+		const reopened = await renderView();
+		expect(reopened.getComponent({ name: 'AgentTestDock' }).props('isOpen')).toBe(false);
+	});
+
 	it('opens the preview dock with a new session when requested by the route', async () => {
-		localStorage.removeItem('N8N_AGENT_PREVIEW_OPEN:p1:a1');
 		routeQuery[NEW_SESSION_PARAM] = 'true';
 
 		const wrapper = await renderView();
@@ -2035,7 +2049,7 @@ describe('AgentBuilderView — preview routing', () => {
 		'opens the embedded assistant panel and hands it the active preview session $label',
 		async ({ event }) => {
 			handoffMock.mockReturnValueOnce(true);
-			localStorage.setItem('N8N_AGENT_PREVIEW_OPEN:p1:a1', 'true');
+			routeQuery[OPEN_PREVIEW_PARAM] = 'true';
 			routeQuery.continueSessionId = 'thread-1';
 			fetchedSessionThreads.push({
 				id: 'thread-1',
@@ -2087,11 +2101,11 @@ describe('AgentBuilderView — preview routing', () => {
 	);
 
 	it.each([
-		['closes the preview once the panel accepts the hand-off', true, 'false'],
-		['leaves the preview open when the panel refuses the hand-off', false, 'true'],
-	])('%s', async (_label, handed, expectedStored) => {
+		['closes the preview once the panel accepts the hand-off', true, false],
+		['leaves the preview open when the panel refuses the hand-off', false, true],
+	])('%s', async (_label, handed, expectedOpen) => {
 		handoffMock.mockReturnValueOnce(handed);
-		localStorage.setItem('N8N_AGENT_PREVIEW_OPEN:p1:a1', 'true');
+		routeQuery[OPEN_PREVIEW_PARAM] = 'true';
 		routeQuery.continueSessionId = 'thread-1';
 		fetchedSessionThreads.push({ id: 'thread-1', updatedAt: '2026-01-01T00:00:00Z' });
 
@@ -2099,14 +2113,14 @@ describe('AgentBuilderView — preview routing', () => {
 		wrapper.findComponent({ name: 'AgentTestDock' }).vm.$emit('send-to-assistant');
 		await flushPromises();
 
-		expect(localStorage.getItem('N8N_AGENT_PREVIEW_OPEN:p1:a1')).toBe(expectedStored);
+		expect(wrapper.getComponent({ name: 'AgentTestDock' }).props('isOpen')).toBe(expectedOpen);
 	});
 
 	it('clears the pending session fix before handing it to the Assistant and closing preview', async ({
 		onTestFinished,
 	}) => {
 		getAgentMock.mockResolvedValue(makeAgentResponse({ activeVersionId: 'v1' }));
-		localStorage.setItem('N8N_AGENT_PREVIEW_OPEN:p1:a1', 'true');
+		routeQuery[OPEN_PREVIEW_PARAM] = 'true';
 		routeQuery.continueSessionId = 'thread-1';
 		fetchedSessionThreads.push({ id: 'thread-1', updatedAt: '2026-01-01T00:00:00Z' });
 		const text = 'Find and fix the errors in session thread-1';
@@ -2154,7 +2168,7 @@ describe('AgentBuilderView — preview routing', () => {
 
 	it('keeps the user in the Agent UI when Assistant setup is incomplete', async () => {
 		instanceAiReadyRef.value = false;
-		localStorage.setItem('N8N_AGENT_PREVIEW_OPEN:p1:a1', 'true');
+		routeQuery[OPEN_PREVIEW_PARAM] = 'true';
 		routeQuery.continueSessionId = 'thread-1';
 		fetchedSessionThreads.push({ id: 'thread-1', updatedAt: '2026-01-01T00:00:00Z' });
 
@@ -2167,7 +2181,7 @@ describe('AgentBuilderView — preview routing', () => {
 		);
 		expect(routerPush).not.toHaveBeenCalled();
 		expect(handoffMock).not.toHaveBeenCalled();
-		expect(localStorage.getItem('N8N_AGENT_PREVIEW_OPEN:p1:a1')).toBe('true');
+		expect(wrapper.getComponent({ name: 'AgentTestDock' }).props('isOpen')).toBe(true);
 	});
 
 	it.each([true, false])(
@@ -2428,7 +2442,7 @@ describe('AgentBuilderView — preview routing', () => {
 
 	it('dismisses handed-off tool calls after the assistant writes the agent', async () => {
 		handoffMock.mockReturnValueOnce(true);
-		localStorage.setItem('N8N_AGENT_PREVIEW_OPEN:p1:a1', 'true');
+		routeQuery[OPEN_PREVIEW_PARAM] = 'true';
 		routeQuery.continueSessionId = 'thread-1';
 		fetchedSessionThreads.push({ id: 'thread-1', updatedAt: '2026-01-01T00:00:00.000Z' });
 
@@ -2452,7 +2466,7 @@ describe('AgentBuilderView — preview routing', () => {
 
 	it('keeps handed-off tool calls when the assistant refuses the hand-off', async () => {
 		handoffMock.mockReturnValueOnce(false);
-		localStorage.setItem('N8N_AGENT_PREVIEW_OPEN:p1:a1', 'true');
+		routeQuery[OPEN_PREVIEW_PARAM] = 'true';
 		routeQuery.continueSessionId = 'thread-1';
 		fetchedSessionThreads.push({ id: 'thread-1', updatedAt: '2026-01-01T00:00:00.000Z' });
 
@@ -3263,7 +3277,7 @@ describe('AgentBuilderView — preview routing', () => {
 		});
 
 		it('drops Run again when the route moves to another session while the schedule loads', async () => {
-			localStorage.setItem('N8N_AGENT_PREVIEW_OPEN:p1:a1', 'true');
+			routeQuery[OPEN_PREVIEW_PARAM] = 'true';
 			routeQuery.continueSessionId = 'thread-1';
 			fetchedSessionThreads.push(
 				{ id: 'thread-1', updatedAt: '2026-01-01T00:00:00Z' },
@@ -3983,7 +3997,7 @@ describe('AgentBuilderView — preview routing', () => {
 	});
 
 	it('keeps a known continued session selected even when it has no persisted messages', async () => {
-		localStorage.setItem('N8N_AGENT_PREVIEW_OPEN:p1:a1', 'true');
+		routeQuery[OPEN_PREVIEW_PARAM] = 'true';
 		routeQuery.continueSessionId = 'faulty-thread';
 		fetchedSessionThreads.push({ id: 'faulty-thread', updatedAt: '2026-01-01T00:00:00Z' });
 
@@ -4005,7 +4019,7 @@ describe('AgentBuilderView — preview routing', () => {
 	});
 
 	it('replaces an unknown continued session with a fresh chat when there is no history', async () => {
-		localStorage.setItem('N8N_AGENT_PREVIEW_OPEN:p1:a1', 'true');
+		routeQuery[OPEN_PREVIEW_PARAM] = 'true';
 		routeQuery.continueSessionId = 'stale-missing-thread';
 
 		const wrapper = await renderView();
@@ -4034,7 +4048,7 @@ describe('AgentBuilderView — preview routing', () => {
 	});
 
 	it('rebinds an unknown session introduced by an in-place route change', async () => {
-		localStorage.setItem('N8N_AGENT_PREVIEW_OPEN:p1:a1', 'true');
+		routeQuery[OPEN_PREVIEW_PARAM] = 'true';
 		fetchedSessionThreads.push({ id: 'thread-latest', updatedAt: '2026-01-01T00:00:00Z' });
 		const wrapper = await renderView();
 		routerReplace.mockClear();
@@ -4060,7 +4074,7 @@ describe('AgentBuilderView — preview routing', () => {
 	});
 
 	it('ignores stale validation and history responses after New session takes ownership', async () => {
-		localStorage.setItem('N8N_AGENT_PREVIEW_OPEN:p1:a1', 'true');
+		routeQuery[OPEN_PREVIEW_PARAM] = 'true';
 		routeQuery.continueSessionId = 'stale-route-thread';
 		const detail = Promise.withResolvers<{ thread: SessionThread; executions: [] }>();
 		getSessionThreadDetailMock.mockReturnValueOnce(detail.promise);
@@ -4093,7 +4107,7 @@ describe('AgentBuilderView — preview routing', () => {
 	});
 
 	it('removes a new session from the URL when its empty history loads before the URL update', async () => {
-		localStorage.setItem('N8N_AGENT_PREVIEW_OPEN:p1:a1', 'true');
+		routeQuery[OPEN_PREVIEW_PARAM] = 'true';
 		const wrapper = await renderView();
 		const preview = wrapper.findComponent({ name: 'AgentTestDock' });
 		routerReplace.mockClear();
@@ -4123,7 +4137,7 @@ describe('AgentBuilderView — preview routing', () => {
 	});
 
 	it('ignores session validation after Preview closes', async () => {
-		localStorage.setItem('N8N_AGENT_PREVIEW_OPEN:p1:a1', 'true');
+		routeQuery[OPEN_PREVIEW_PARAM] = 'true';
 		routeQuery.continueSessionId = 'stale-route-thread';
 		const detail = Promise.withResolvers<{ thread: SessionThread; executions: [] }>();
 		getSessionThreadDetailMock.mockReturnValueOnce(detail.promise);
@@ -4144,7 +4158,7 @@ describe('AgentBuilderView — preview routing', () => {
 	});
 
 	it('does not warm the knowledge sandbox again when switching preview sessions', async () => {
-		localStorage.setItem('N8N_AGENT_PREVIEW_OPEN:p1:a1', 'true');
+		routeQuery[OPEN_PREVIEW_PARAM] = 'true';
 		getAgentMock.mockResolvedValue(makeAgentResponse({ activeVersionId: 'v1' }));
 
 		const wrapper = await renderView({ knowledgeBaseEnabled: true });
@@ -5881,7 +5895,7 @@ describe('AgentBuilderView — three-column shell', () => {
 	});
 
 	it('resets the preview to the current responsive default', async () => {
-		localStorage.setItem('N8N_AGENT_PREVIEW_OPEN:p1:a1', 'true');
+		routeQuery[OPEN_PREVIEW_PARAM] = 'true';
 		const wrapper = await renderView();
 		const vm = wrapper.vm as unknown as {
 			builderContainerWidth: number;
@@ -5909,7 +5923,7 @@ describe('AgentBuilderView — three-column shell', () => {
 
 	it('closes the preview when opening the AI panel would make the editor too narrow', async () => {
 		getAgentMock.mockResolvedValue(makeAgentResponse({ activeVersionId: 'v1' }));
-		localStorage.setItem('N8N_AGENT_PREVIEW_OPEN:p1:a1', 'true');
+		routeQuery[OPEN_PREVIEW_PARAM] = 'true';
 		const wrapper = await renderView();
 		const vm = wrapper.vm as unknown as {
 			builderContainerWidth: number;
@@ -5928,7 +5942,7 @@ describe('AgentBuilderView — three-column shell', () => {
 	});
 
 	it('keeps both the preview and AI dock open before the first resize measurement', async () => {
-		localStorage.setItem('N8N_AGENT_PREVIEW_OPEN:p1:a1', 'true');
+		routeQuery[OPEN_PREVIEW_PARAM] = 'true';
 		const wrapper = await renderView();
 
 		expect(wrapper.findComponent({ name: 'AgentTestDock' }).props('isOpen')).toBe(true);
@@ -6016,10 +6030,14 @@ describe('AgentBuilderView — three-column shell', () => {
 		});
 	});
 
-	it('drops the assistantThread query param when switching to another agent', async () => {
+	it('drops the assistant thread and closes Test when switching to another agent', async () => {
 		routeQuery.assistantThread = 'thread-99';
 		routeQuery.section = 'knowledge';
+		routeQuery[OPEN_PREVIEW_PARAM] = 'true';
+		routeQuery.continueSessionId = 'thread-1';
+		fetchedSessionThreads.push({ id: 'thread-1', updatedAt: '2026-01-01T00:00:00Z' });
 		const wrapper = await renderView();
+		expect(wrapper.getComponent({ name: 'AgentTestDock' }).props('isOpen')).toBe(true);
 
 		await wrapper.find('[data-testid="stub-switch-agent"]').trigger('click');
 
@@ -6029,6 +6047,13 @@ describe('AgentBuilderView — three-column shell', () => {
 				query: { section: 'knowledge' },
 			}),
 		);
+
+		delete routeQuery[OPEN_PREVIEW_PARAM];
+		delete routeQuery.continueSessionId;
+		delete routeQuery.assistantThread;
+		routeParams.agentId = 'a2';
+		await flushPromises();
+		expect(wrapper.getComponent({ name: 'AgentTestDock' }).props('isOpen')).toBe(false);
 	});
 
 	it('renders artifact mode with the editor and without the build chat', async () => {
@@ -9220,7 +9245,7 @@ describe('AgentBuilderView — full-width AI panel', () => {
 		expect(dock().attributes('data-full-width')).toBe('true');
 	});
 
-	it('should close a saved preview when the chat opens full width', async () => {
+	it('should ignore a saved preview preference when the chat opens full width', async () => {
 		localStorage.setItem('N8N_AGENT_PREVIEW_OPEN:p1:a1', 'true');
 		useBlankSavedAgent();
 		const wrapper = await renderView();
@@ -9288,7 +9313,7 @@ describe('AgentBuilderView — full-width AI panel', () => {
 	});
 
 	it('should not animate the dock width while the user resizes the preview dock', async () => {
-		localStorage.setItem('N8N_AGENT_PREVIEW_OPEN:p1:a1', 'true');
+		routeQuery[OPEN_PREVIEW_PARAM] = 'true';
 		const wrapper = await renderView();
 		expect(wrapper.getComponent({ name: 'AgentTestDock' }).props('isOpen')).toBe(true);
 		const resizer = wrapper

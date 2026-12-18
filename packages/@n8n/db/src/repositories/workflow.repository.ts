@@ -27,6 +27,7 @@ import {
 	WebhookEntity,
 	TagEntity,
 	WorkflowEntity,
+	WorkflowHistory,
 	WorkflowTagMapping,
 	WorkflowDependency,
 	WORKFLOW_DEPENDENCY_INDEX_VERSION,
@@ -2501,6 +2502,32 @@ export class WorkflowRepository extends BaseRepository<WorkflowEntity> {
 			for (const workflow of workflows) versions.set(workflow.id, workflow.activeVersionId);
 		}
 		return versions;
+	}
+
+	/** The published version and its node ids, with the workflow row locked against publication until the transaction ends. */
+	async lockPublishedNodeIds(
+		workflowId: string,
+		ctx: OperationContext,
+	): Promise<{ versionId: string; nodeIds: Set<string> } | undefined> {
+		const manager = this.managerFor(ctx);
+		const query = manager
+			.createQueryBuilder(WorkflowEntity, 'workflow')
+			.select(['workflow.id', 'workflow.activeVersionId'])
+			.where('workflow.id = :workflowId', { workflowId });
+		// SQLite serialises writes, so no lock is needed there.
+		if (this.globalConfig.database.type === 'postgresdb') query.setLock('pessimistic_write');
+		const workflow = await query.getOne();
+
+		let version: Pick<WorkflowHistory, 'versionId' | 'nodes'> | null = null;
+		if (workflow?.activeVersionId) {
+			version = await manager.findOne(WorkflowHistory, {
+				select: ['versionId', 'nodes'],
+				where: { versionId: workflow.activeVersionId },
+			});
+		}
+		return version
+			? { versionId: version.versionId, nodeIds: new Set(version.nodes.map((node) => node.id)) }
+			: undefined;
 	}
 
 	/**

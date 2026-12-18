@@ -205,7 +205,6 @@ catalog:
   '@types/semver': ^7.7.0
   '@types/ssh2': 1.15.0
   '@types/turndown': ^5.0.6
-  '@types/uuid': ^11.0.0
   '@types/validator': ^13.7.0
   '@types/ws': ^8.18.1
   '@types/xml2js': ^0.4.14
@@ -366,6 +365,7 @@ catalogs:
     playwright: 1.66.0
   frontend:
     '@internationalized/date': ^3.9.0
+    '@internationalized/number': 3.6.2
     '@pinia/testing': ^0.1.6
     '@sentry/vue': 10.70.0
     '@testing-library/dom': ^10.4.0
@@ -379,6 +379,7 @@ catalogs:
     '@vue/test-utils': ^2.4.6
     '@vue/tsconfig': ^0.7.0
     '@vueuse/core': ^14.3.0
+    '@xyflow/vue': 2.0.3
     autoprefixer: ^10.4.19
     chart.js: ^4.4.0
     dateformat: ^3.0.3
@@ -436,6 +437,8 @@ packageExtensions:
       playwright: 1.66.0
 
 overrides:
+  # @xyflow/vue must share one d3-selection with d3-zoom: d3-zoom adds `interrupt` to that copy only
+  '@xyflow/system>d3-selection': 3.0.0
   libphonenumber-js: npm:empty-npm-package@1.0.0
   '@browserbasehq/stagehand': npm:empty-npm-package@1.0.0
   sharp: npm:empty-npm-package@1.0.0

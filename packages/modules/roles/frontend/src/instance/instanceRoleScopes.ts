@@ -144,10 +144,10 @@ export const INSTANCE_OPTION_ORDER: string[] = [
 	'Mcp manage',
 	'AiAssistant use',
 	'AiAssistant manage',
+	'Limits manage',
 	'Manage',
 	'Manage own',
 	'Manage all',
-	'Limits manage',
 ];
 
 export type InstanceScopeOption = {

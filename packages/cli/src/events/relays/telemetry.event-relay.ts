@@ -444,6 +444,7 @@ export class TelemetryEventRelay extends EventRelay {
 			'sso-trusted-source-startup-checked': (event) => this.ssoTrustedSourceStartupChecked(event),
 			'trusted-source-first-authenticated': (event) => this.trustedSourceFirstAuthenticated(event),
 			'oidc-trusted-source-sync-failed': (event) => this.oidcTrustedSourceSyncFailed(event),
+			'oidc-login-fallback-used': (event) => this.oidcLoginFallbackUsed(event),
 			'app-created': (event) => this.appCreated(event),
 			'app-deleted': (event) => this.appDeleted(event),
 			'app-published': (event) => this.appPublished(event),
@@ -1384,6 +1385,13 @@ export class TelemetryEventRelay extends EventRelay {
 			reason,
 			had_source: hadSource,
 			login_enabled: loginEnabled,
+		});
+	}
+
+	private oidcLoginFallbackUsed({ reason, stage }: RelayEventMap['oidc-login-fallback-used']) {
+		this.telemetry.track(TELEMETRY_EVENT.TRUSTED_SOURCES.OIDC_LOGIN_USED_FALLBACK, {
+			reason,
+			stage,
 		});
 	}
 

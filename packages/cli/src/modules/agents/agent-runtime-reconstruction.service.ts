@@ -195,10 +195,15 @@ export interface ReconstructedAgentRuntime {
 		threadId: string,
 		boundary: AgentInputBoundary,
 	) => Promise<AgentDbMessage[]>;
+	/**
+	 * Ends what the tools hold for a thread, when its run ended. The run counts as done only after
+	 * it. Absent when no tool holds anything.
+	 */
+	onRunEnd?: (threadId: string) => Promise<void>;
 }
 
 /** Hooks that the tools of a runtime give to the run, for example to add input between steps. */
-type RuntimeHooks = Pick<ReconstructedAgentRuntime, 'getPendingInputMessages'>;
+type RuntimeHooks = Pick<ReconstructedAgentRuntime, 'getPendingInputMessages' | 'onRunEnd'>;
 
 export interface SubAgentDelegationConfig {
 	sourcesById: Record<string, SubAgentSource>;
@@ -1638,7 +1643,7 @@ export class AgentRuntimeReconstructionService {
 	}: RuntimeDependencies): Promise<RuntimeHooks> {
 		const [
 			{ createCloudBrowserTools, getCloudBrowserPendingInputMessages },
-			{ CloudBrowserSessionManager },
+			{ CloudBrowserSessionManager, safeErrorDetails },
 			{ CloudBrowserAvailabilityService },
 			{ CloudBrowserCredentialService },
 		] = await Promise.all([
@@ -1681,6 +1686,19 @@ export class AgentRuntimeReconstructionService {
 			}),
 			sessionAttribution: (threadId) =>
 				systemAgent?.cloudBrowserSessionAttribution?.({ agentId, threadId, parentThreadId }),
+			isSavedLoginAllowed: async (domain) => {
+				try {
+					return (await systemAgent?.canSaveCloudBrowserLogin?.(agentId, domain)) === true;
+				} catch (error) {
+					this.logger.warn('Failed to read the saved login policy of the cloud browser', {
+						agentId,
+						...safeErrorDetails(error),
+					});
+					return false;
+				}
+			},
+			reportLoginResults: async (threadId, results) =>
+				await systemAgent?.onCloudBrowserLoginsSettled?.(agentId, threadId, results),
 			agentId,
 			projectId,
 			logger: this.logger,
@@ -1706,6 +1724,8 @@ export class AgentRuntimeReconstructionService {
 		return {
 			getPendingInputMessages: async (threadId, boundary) =>
 				getCloudBrowserPendingInputMessages(sessions, threadId, boundary),
+			// The session saves or deletes its login before the job of the run is reported.
+			onRunEnd: async (threadId) => await sessions.release(threadId),
 		};
 	}
 
