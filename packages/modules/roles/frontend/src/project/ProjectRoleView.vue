@@ -19,7 +19,7 @@ import { CUSTOM_ROLE_SCOPE_WHITELIST } from '@n8n/permissions';
 import { useHiddenRoleResources, withoutHiddenScopes } from '../composables/useHiddenRoleResources';
 
 const rolesStore = useRolesStore();
-const hiddenResources = useHiddenRoleResources();
+const hiddenResources = useHiddenRoleResources('project');
 const route = useRoute();
 const router = useRouter();
 const { showError, showMessage } = useToast();

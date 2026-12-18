@@ -21,8 +21,11 @@ export const withoutHiddenScopes = (scopes: readonly string[], hidden: ReadonlyS
  * The resources whose feature is off, so the role editors hide them. A new role and a preset
  * must not get their scopes either: the admin cannot see them, and they apply as soon as the
  * feature turns on. The permission counts leave them out too.
+ *
+ * Only project roles hide `promotions`. On instance roles, "Manage all settings" includes the
+ * Environments setup scopes, and these must stay in the option when promotions is off.
  */
-export function useHiddenRoleResources() {
+export function useHiddenRoleResources(roleType: 'project' | 'instance') {
 	const settingsStore = useSettingsStore();
 
 	return computed(() => {
@@ -33,7 +36,7 @@ export function useHiddenRoleResources() {
 		if (!settingsStore.isModuleActive('mcp-servers') || !customMcpServersEnabled()) {
 			hidden.add('mcpServer');
 		}
-		if (!promotionsEnabled()) hidden.add('promotions');
+		if (roleType === 'project' && !promotionsEnabled()) hidden.add('promotions');
 		return hidden;
 	});
 }
