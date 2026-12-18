@@ -18,6 +18,7 @@ import type { WorkflowEntity } from './workflow-entity';
 	unique: true,
 })
 @Index('IDX_wf_field_value_optionId', ['optionId'])
+@Index('IDX_wf_field_value_userId', ['userId'])
 @Index('IDX_wf_field_value_workflowId', ['workflowId'])
 export class WorkflowCustomFieldValue extends WithStringId {
 	@Column({ type: 'varchar', length: 36 })
@@ -51,7 +52,8 @@ export class WorkflowCustomFieldValue extends WithStringId {
 	/**
 	 * The definition id for a `single-select` or `user` value, NULL for a `multi-select` value.
 	 * The unique index on `(singleValueKey, workflowId)` then permits only one value for each
-	 * single-value custom field of a workflow. NULLs do not collide. The services set this column.
+	 * single-value custom field of a workflow. NULLs do not collide. A check constraint makes sure
+	 * that the key is NULL or the definition id, and that a `user` value has it.
 	 */
 	@Column({ type: 'varchar', length: 36, nullable: true })
 	singleValueKey: string | null;

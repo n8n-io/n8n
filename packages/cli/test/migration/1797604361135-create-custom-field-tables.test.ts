@@ -171,6 +171,7 @@ describe('CreateCustomFieldTables migration', () => {
 				const resourceId = await insertResource(context, table);
 				const definitionId = await insertDefinition(context);
 				const optionId = await insertOption(context, definitionId, 'One');
+				const userDefinitionId = await insertDefinition(context, { type: 'user' });
 				const userId = await insertUser(context);
 
 				await expect(insertValue(context, table, resourceId, definitionId, {})).rejects.toThrow();
@@ -179,7 +180,10 @@ describe('CreateCustomFieldTables migration', () => {
 				).rejects.toThrow();
 
 				await insertValue(context, table, resourceId, definitionId, { optionId });
-				await insertValue(context, table, resourceId, definitionId, { userId });
+				await insertValue(context, table, resourceId, userDefinitionId, {
+					userId,
+					singleValueKey: userDefinitionId,
+				});
 				expect(await countRows(context, table)).toBe(2);
 			});
 		},
@@ -219,6 +223,30 @@ describe('CreateCustomFieldTables migration', () => {
 					insertValue(context, table, resourceId, multi, { optionId: a }),
 				).rejects.toThrow();
 				expect(await countRows(context, table)).toBe(4);
+			});
+		},
+	);
+
+	it.each<ValueTable>(['workflow_custom_field_value', 'agent_custom_field_value'])(
+		'%s: rejects a singleValueKey of another definition and a user value without one',
+		async (table) => {
+			await withContext(async (context) => {
+				const resourceId = await insertResource(context, table);
+				const single = await insertDefinition(context);
+				const optionId = await insertOption(context, single, 'One');
+				const userDefinitionId = await insertDefinition(context, { type: 'user' });
+				const userId = await insertUser(context);
+
+				await expect(
+					insertValue(context, table, resourceId, single, {
+						optionId,
+						singleValueKey: userDefinitionId,
+					}),
+				).rejects.toThrow();
+				await expect(
+					insertValue(context, table, resourceId, userDefinitionId, { userId }),
+				).rejects.toThrow();
+				expect(await countRows(context, table)).toBe(0);
 			});
 		},
 	);

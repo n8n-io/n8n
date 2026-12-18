@@ -17,6 +17,7 @@ import type { User } from './user';
 	unique: true,
 })
 @Index('IDX_agent_field_value_optionId', ['optionId'])
+@Index('IDX_agent_field_value_userId', ['userId'])
 @Index('IDX_agent_field_value_agentId', ['agentId'])
 export class AgentCustomFieldValue extends WithStringId {
 	@Column({ type: 'varchar', length: 36 })
@@ -51,7 +52,8 @@ export class AgentCustomFieldValue extends WithStringId {
 	/**
 	 * The definition id for a `single-select` or `user` value, NULL for a `multi-select` value.
 	 * The unique index on `(singleValueKey, agentId)` then permits only one value for each
-	 * single-value custom field of an agent. NULLs do not collide. The services set this column.
+	 * single-value custom field of an agent. NULLs do not collide. A check constraint makes sure
+	 * that the key is NULL or the definition id, and that a `user` value has it.
 	 */
 	@Column({ type: 'varchar', length: 36, nullable: true })
 	singleValueKey: string | null;

@@ -6,7 +6,7 @@
 <summary><strong>Table Definition</strong></summary>
 
 ```sql
-CREATE TABLE "agent_custom_field_value" ("id" varchar(36) PRIMARY KEY NOT NULL, "definitionId" varchar(36) NOT NULL, "agentId" varchar(36) NOT NULL, "optionId" varchar(36), "userId" varchar, "singleValueKey" varchar(36), CONSTRAINT "CHK_agent_field_value_one_value" CHECK (("optionId" IS NOT NULL AND "userId" IS NULL) OR ("optionId" IS NULL AND "userId" IS NOT NULL)), CONSTRAINT "FK_agent_field_value_definitionId" FOREIGN KEY ("definitionId") REFERENCES "custom_field_definition" ("id") ON DELETE CASCADE, CONSTRAINT "FK_agent_field_value_agentId" FOREIGN KEY ("agentId") REFERENCES "agents" ("id") ON DELETE CASCADE, CONSTRAINT "FK_agent_field_value_optionId" FOREIGN KEY ("optionId") REFERENCES "custom_field_option" ("id") ON DELETE CASCADE, CONSTRAINT "FK_agent_field_value_userId" FOREIGN KEY ("userId") REFERENCES "user" ("id") ON DELETE CASCADE)
+CREATE TABLE "agent_custom_field_value" ("id" varchar(36) PRIMARY KEY NOT NULL, "definitionId" varchar(36) NOT NULL, "agentId" varchar(36) NOT NULL, "optionId" varchar(36), "userId" varchar, "singleValueKey" varchar(36), CONSTRAINT "CHK_agent_field_value_one_value" CHECK (("optionId" IS NOT NULL AND "userId" IS NULL) OR ("optionId" IS NULL AND "userId" IS NOT NULL)), CONSTRAINT "CHK_agent_field_value_single_value_key" CHECK (("singleValueKey" IS NULL OR "singleValueKey" = "definitionId") AND ("userId" IS NULL OR "singleValueKey" IS NOT NULL)), CONSTRAINT "FK_agent_field_value_definitionId" FOREIGN KEY ("definitionId") REFERENCES "custom_field_definition" ("id") ON DELETE CASCADE, CONSTRAINT "FK_agent_field_value_agentId" FOREIGN KEY ("agentId") REFERENCES "agents" ("id") ON DELETE CASCADE, CONSTRAINT "FK_agent_field_value_optionId" FOREIGN KEY ("optionId") REFERENCES "custom_field_option" ("id") ON DELETE CASCADE, CONSTRAINT "FK_agent_field_value_userId" FOREIGN KEY ("userId") REFERENCES "user" ("id") ON DELETE CASCADE)
 ```
 
 </details>
@@ -27,6 +27,7 @@ CREATE TABLE "agent_custom_field_value" ("id" varchar(36) PRIMARY KEY NOT NULL, 
 | Name | Type | Definition |
 | ---- | ---- | ---------- |
 | - | CHECK | CHECK (("optionId" IS NOT NULL AND "userId" IS NULL) OR ("optionId" IS NULL AND "userId" IS NOT NULL)) |
+| - | CHECK | CHECK (("singleValueKey" IS NULL OR "singleValueKey" = "definitionId") AND ("userId" IS NULL OR "singleValueKey" IS NOT NULL)) |
 | - (Foreign key ID: 0) | FOREIGN KEY | FOREIGN KEY (userId) REFERENCES user (id) ON UPDATE NO ACTION ON DELETE CASCADE MATCH NONE |
 | - (Foreign key ID: 1) | FOREIGN KEY | FOREIGN KEY (optionId) REFERENCES custom_field_option (id) ON UPDATE NO ACTION ON DELETE CASCADE MATCH NONE |
 | - (Foreign key ID: 2) | FOREIGN KEY | FOREIGN KEY (agentId) REFERENCES agents (id) ON UPDATE NO ACTION ON DELETE CASCADE MATCH NONE |
@@ -43,6 +44,7 @@ CREATE TABLE "agent_custom_field_value" ("id" varchar(36) PRIMARY KEY NOT NULL, 
 | IDX_agent_field_value_def_user_resource | CREATE UNIQUE INDEX "IDX_agent_field_value_def_user_resource" ON "agent_custom_field_value" ("definitionId", "userId", "agentId")  |
 | IDX_agent_field_value_optionId | CREATE INDEX "IDX_agent_field_value_optionId" ON "agent_custom_field_value" ("optionId")  |
 | IDX_agent_field_value_single_value_resource | CREATE UNIQUE INDEX "IDX_agent_field_value_single_value_resource" ON "agent_custom_field_value" ("singleValueKey", "agentId")  |
+| IDX_agent_field_value_userId | CREATE INDEX "IDX_agent_field_value_userId" ON "agent_custom_field_value" ("userId")  |
 | sqlite_autoindex_agent_custom_field_value_1 | PRIMARY KEY (id) |
 
 ## Relations

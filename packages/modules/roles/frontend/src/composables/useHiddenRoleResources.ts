@@ -37,6 +37,7 @@ export function useHiddenRoleResources(roleType: 'project' | 'instance') {
 			hidden.add('mcpServer');
 		}
 		if (roleType === 'project' && !promotionsEnabled()) hidden.add('promotions');
+		if (settingsStore.moduleSettings['custom-fields']?.enabled !== true) hidden.add('customField');
 		return hidden;
 	});
 }
