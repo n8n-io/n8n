@@ -51,13 +51,38 @@ export interface CloudBrowserLoginToSave {
 	replacesSavedLoginFrom?: string;
 }
 
-/**
- * The extra fields of an approval card that asks before a cloud browser tool uses a hostname.
- * `kind` names the card, so a second kind of card can join this as a union later.
- */
-export const cloudBrowserApprovalSchema = z.object({
+/** The extra fields of an approval card that asks before a cloud browser tool uses a hostname. */
+export const cloudBrowserHostnameApprovalSchema = z.object({
 	kind: z.literal('cloud-browser-hostname'),
 	hostname: z.string(),
 });
 
+/**
+ * The extra fields of an approval card that asks before a new cloud browser session opens a
+ * site where the user has a saved login. The user chooses whether the session uses it.
+ */
+export const cloudBrowserSavedLoginApprovalSchema = z.object({
+	kind: z.literal('cloud-browser-saved-login'),
+	hostname: z.string(),
+	savedLogin: z.object({
+		/** The registrable domain of the login, for example "github.com". */
+		domain: z.string(),
+		/** When the user saved the login. */
+		savedAt: z.iso.datetime(),
+	}),
+});
+
+/** The extra fields of a cloud browser approval card. `kind` names the card. */
+export const cloudBrowserApprovalSchema = z.discriminatedUnion('kind', [
+	cloudBrowserHostnameApprovalSchema,
+	cloudBrowserSavedLoginApprovalSchema,
+]);
+
 export type CloudBrowserApproval = z.infer<typeof cloudBrowserApprovalSchema>;
+
+/** The user's answer on the saved-login card. */
+export const cloudBrowserSavedLoginResumeSchema = z.object({
+	decision: z.enum(['useSavedLogin', 'withoutSavedLogin', 'deny']),
+});
+
+export type CloudBrowserSavedLoginResume = z.infer<typeof cloudBrowserSavedLoginResumeSchema>;
