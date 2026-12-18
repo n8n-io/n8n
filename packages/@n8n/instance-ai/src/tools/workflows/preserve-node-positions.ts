@@ -209,9 +209,10 @@ function makeRoomForInsertions(
 		);
 		if (!parent) continue;
 
-		// The added nodes after the parent keep their place relative to it.
+		// The added nodes after the parent keep their place relative to it, with their
+		// AI sub-nodes.
 		const run = reach([nameOf(node)], (name) =>
-			main.childrenOf(name).filter((child) => addedByName.has(child)),
+			[...main.childrenOf(name), ...ai.parentsOf(name)].filter((other) => addedByName.has(other)),
 		);
 		for (const name of run) {
 			const member = addedByName.get(name);
@@ -337,8 +338,8 @@ function placeClear(block: NodeJSON[], footprint: () => Box[], occupied: Box[]):
  * nodes and chips already there.
  * `frames` holds the placed nodes, each with the offset that carried it onto the
  * saved canvas. Nodes with the same frame kept the build's arrangement, so they
- * cannot overlap each other. They move in blocks (wired to each other, with one
- * frame), so the layout engine's rows stay intact.
+ * cannot overlap each other, unless a chip took some of them along. They move in
+ * blocks (wired to each other, with one frame), so the layout engine's rows stay intact.
  * Sticky notes are ignored on both sides, because they sit behind nodes.
  */
 function separateNewNodes(
@@ -373,10 +374,11 @@ function separateNewNodes(
 		nodes.filter((node) => !frames.has(node) && !movableChips.includes(node)),
 	);
 
-	// A chip that moves takes along the placed nodes wired to it, directly or through
-	// other placed nodes. A placed node that is also wired to another existing node
-	// stays with that node instead. The nodes taken along are placed again below.
-	const taken = new Set<NodeJSON>();
+	// A chip moves when its own box lands on something. It takes along the placed nodes
+	// wired to it, directly or through other placed nodes. A placed node that is also
+	// wired to another existing node stays with that node instead. The nodes taken along
+	// are placed again below.
+	const takenBy = new Map<NodeJSON, NodeJSON>();
 	for (const chip of movableChips) {
 		const anchoredElsewhere = (node: NodeJSON) =>
 			neighboursOf(node).some((name) => {
@@ -385,9 +387,9 @@ function separateNewNodes(
 			});
 		const block = [
 			...reach([chip], (node) => wiredTo(node).filter((other) => !anchoredElsewhere(other))),
-		].filter((node) => !taken.has(node));
-		block.forEach((node) => taken.add(node));
-		placeClear(block, () => boxesOf(block), boxesOf(settled));
+		].filter((node) => !takenBy.has(node));
+		block.forEach((node) => takenBy.set(node, chip));
+		placeClear(block, () => boxesOf([chip]), boxesOf(settled));
 		settled.add(chip);
 	}
 
@@ -395,7 +397,10 @@ function separateNewNodes(
 		if (settled.has(start)) continue;
 		const block = [
 			...reach([start], (node) =>
-				wiredTo(node).filter((other) => frames.get(other) === frames.get(node)),
+				wiredTo(node).filter(
+					(other) =>
+						frames.get(other) === frames.get(node) && takenBy.get(other) === takenBy.get(node),
+				),
 			),
 		];
 		placeClear(block, () => boxesOf(block), boxesOf(settled));
@@ -415,9 +420,14 @@ function reconcile(
 	movableChips: NodeJSON[],
 	nodePorts: ReadonlyMap<string, NodePorts> | undefined,
 ): void {
-	const kept = new Set(survivors.map(({ node }) => node));
-	const placed = picture.nodes.filter((node) => !kept.has(node));
+	const savedBefore = new Map(survivors.map(({ node, saved }) => [node, saved]));
+	const placed = picture.nodes.filter((node) => !savedBefore.has(node));
 	const parentOf = makeRoomForInsertions(survivors, placed, picture);
+	// A chip that moved right to make room is no longer known to be clear.
+	const shiftedChips = survivors.flatMap(({ node, saved }) =>
+		node.type === CHIP_TYPE && saved !== savedBefore.get(node) ? [node] : [],
+	);
+	const movable = [...new Set([...movableChips, ...shiftedChips])];
 	const translation: Position =
 		placed.length > 0 ? resolveTranslation(survivors, placed, picture) : [0, 0];
 	// Read every offset before a position changes.
@@ -436,8 +446,8 @@ function reconcile(
 		frames.set(node, offset.join());
 	}
 
-	if (frames.size > 0 || movableChips.length > 0) {
-		separateNewNodes(frames, movableChips, picture, nodePorts);
+	if (frames.size > 0 || movable.length > 0) {
+		separateNewNodes(frames, movable, picture, nodePorts);
 	}
 }
 
@@ -598,8 +608,8 @@ export async function preserveExistingNodePositions(
 				(wereFree.length > 0 ? cornerOf(wereFree.map(({ saved }) => saved)) : undefined);
 		}
 
-		// A saved group with the same members is clear where it is. Any other chip can
-		// land on something.
+		// A saved group with the same members is clear at its saved place. Any other chip
+		// can land on something.
 		const unchanged =
 			keepsInside &&
 			origin !== -1 &&

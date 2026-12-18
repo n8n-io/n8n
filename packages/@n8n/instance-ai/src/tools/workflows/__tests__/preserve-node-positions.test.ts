@@ -682,6 +682,132 @@ describe('preserveExistingNodePositions', () => {
 			});
 		});
 
+		it('keeps a new AI sub-node with the added node that it belongs to', async () => {
+			// P sits far from the rest, so the canvas-wide offset is wrong for its new child.
+			const saved = workflow([node('A', [0, 0]), node('B', [224, 0]), node('P', [1000, 496])]);
+			const built = workflow(
+				[
+					node('A', [0, 0]),
+					node('B', [224, 0]),
+					node('P', [0, 192]),
+					node('Agent', [224, 192]),
+					node('Model', [240, 400]),
+				],
+				{
+					...wire('P', 'Agent'),
+					Model: { ai_languageModel: [[{ node: 'Agent', type: 'ai_languageModel', index: 0 }]] },
+				},
+			);
+
+			await preserveExistingNodePositions(built, 'wf-1', contextReturning(saved));
+
+			const { Agent, Model } = positionsByName(built);
+			expect(Agent).toEqual([1232, 496]);
+			expect(Model).toEqual([1248, 704]);
+		});
+
+		it('moves a group down when the room for an inserted node puts its chip on a node', async () => {
+			const group = { id: 'g', name: 'Group', nodeIds: ['g1', 'g2'] };
+			const saved = {
+				...workflow([
+					node('A', [0, 264]),
+					node('G1', [400, 400]),
+					node('G2', [624, 400]),
+					node('D', [1000, 264]),
+				]),
+				nodeGroups: [group],
+			};
+			const built = {
+				...workflow(
+					[
+						node('A', [0, 0]),
+						node('X', [224, 0]),
+						node('G1', [704, 136]),
+						node('G2', [928, 136]),
+						node('D', [0, 300]),
+					],
+					{ ...wire('A', 'X'), ...wire('X', 'G1'), ...wire('G1', 'G2') },
+				),
+				nodeGroups: [group],
+			};
+
+			await preserveExistingNodePositions(built, 'wf-1', contextReturning(saved));
+
+			expect(positionsByName(built)).toEqual({
+				A: [0, 264],
+				X: [224, 272],
+				G1: [704, 592],
+				G2: [928, 592],
+				D: [1000, 264],
+			});
+		});
+
+		it('leaves a group in place when only an added node wired after it lands on a node', async () => {
+			const group = { id: 'g', name: 'Group', nodeIds: ['a', 'b'] };
+			const saved = {
+				...workflow([node('A', [400, 400]), node('B', [624, 400]), node('D', [1000, 264])]),
+				nodeGroups: [group],
+			};
+			const built = {
+				...workflow(
+					[
+						node('A', [0, 0]),
+						node('B', [224, 0]),
+						node('N', [448, 0]),
+						node('X', [600, -136]),
+						node('D', [0, 300]),
+					],
+					{ ...wire('A', 'B'), ...wire('B', 'N'), ...wire('N', 'X') },
+				),
+				nodeGroups: [{ ...group, nodeIds: ['a', 'b', 'n'] }],
+			};
+
+			await preserveExistingNodePositions(built, 'wf-1', contextReturning(saved));
+
+			expect(positionsByName(built)).toEqual({
+				A: [400, 400],
+				B: [624, 400],
+				N: [848, 400],
+				X: [1008, 464],
+				D: [1000, 264],
+			});
+		});
+
+		it('moves a node off the node that a moving chip brought onto it', async () => {
+			// The chip lands on D and moves down. It takes N along, but C stays with E.
+			const group = { id: 'g', name: 'Group', nodeIds: ['a', 'b', 'z'] };
+			const saved = {
+				...workflow([
+					node('D', [400, 208]),
+					node('A', [400, 400]),
+					node('B', [624, 400]),
+					node('Z', [848, 400]),
+					node('E', [624, 528]),
+				]),
+				nodeGroups: [group],
+			};
+			const built = {
+				...workflow(
+					[
+						node('D', [0, -192]),
+						node('A', [0, 0]),
+						node('B', [224, 0]),
+						node('E', [224, 128]),
+						node('N', [448, 0]),
+						node('C', [448, 128]),
+					],
+					{ ...wire('A', 'B'), ...wire('B', 'N'), ...wire('N', 'C'), ...wire('E', 'C') },
+				),
+				nodeGroups: [{ ...group, nodeIds: ['a', 'b'] }],
+			};
+
+			await preserveExistingNodePositions(built, 'wf-1', contextReturning(saved));
+
+			const { N, C } = positionsByName(built);
+			expect(N).toEqual([848, 528]);
+			expect(C).toEqual([848, 720]);
+		});
+
 		it('pushes an added node clear of a survivor it would have landed on', async () => {
 			// D sits in the spot next to B, where the build puts the new node.
 			const saved = workflow([node('A', [100, 100]), node('B', [300, 100]), node('D', [524, 100])]);
