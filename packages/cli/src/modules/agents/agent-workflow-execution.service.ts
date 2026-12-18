@@ -751,11 +751,20 @@ export class AgentWorkflowExecutionService {
 		);
 		const { structuredOutput, toolCalls, executionStarted, runId } = consumption;
 		let { executionError, streamError } = consumption;
-		const timeout = agentExecutionId
+		const limit = agentExecutionId
 			? turnTimeoutOf(this.turnExecutionService.getAbortSignal(agentExecutionId))
 			: undefined;
+		// A run that finished or parked before the limit fired keeps its outcome.
+		// A stream that the abort closed has no finish chunk: its reason stays 'unknown'.
+		const ended = recorder.getMessageRecord();
+		const timeout =
+			limit &&
+			!recorder.suspended &&
+			(['cancelled', 'error', 'unknown'].includes(ended.finishReason) || ended.error !== null)
+				? limit
+				: undefined;
 		if (timeout) {
-			// The time limit stopped the run: fail the node, whatever the stream reported.
+			// The time limit stopped the run: fail the node with the limit, not the abort error.
 			streamError = createWorkflowAgentExecutionError(this.workflowFailureMessage(timeout.message));
 			executionError ??= timeout;
 		}
