@@ -13,13 +13,35 @@ import { BadRequestError, ForbiddenError, NotFoundError } from '@n8n/errors';
 import { In } from '@n8n/typeorm';
 import type { Request, Response } from 'express';
 import { Credentials } from 'n8n-core';
-import type { IWorkflowBase } from 'n8n-workflow';
+import type { ICredentialDataDecryptedObject, IWorkflowBase } from 'n8n-workflow';
+
+import { OauthService } from '@/oauth/oauth.service';
 
 import { HpEngineDispatcher } from './hp-engine-dispatcher.service';
 import type { HpRoutingExplanation } from './hp-engine.types';
 
 /** How long `wfrt-rs` may cache a resolved credential before asking again. */
 const CREDENTIAL_TTL_SECONDS = 60;
+
+/** Refresh an OAuth2 token this long before it expires, so a run never starts with a dead one. */
+const OAUTH2_REFRESH_MARGIN_MS = 5 * 60 * 1000;
+
+type CredentialEntity = NonNullable<Awaited<ReturnType<CredentialsRepository['findOneBy']>>>;
+
+/** The OAuth2 token state `wfrt-rs` reads (`oauth2` in the resolve answer), without the refresh token. */
+function oauth2State(data: ICredentialDataDecryptedObject) {
+	const token = data.oauthTokenData;
+	if (!token || typeof token !== 'object') return undefined;
+	const record = token as Record<string, unknown>;
+	const accessToken = record.access_token;
+	if (typeof accessToken !== 'string' || !accessToken) return undefined;
+	const expiresAtMs = Number(record.n8n_expires_at);
+	return {
+		accessToken,
+		tokenType: typeof record.token_type === 'string' ? record.token_type : 'Bearer',
+		...(Number.isFinite(expiresAtMs) && expiresAtMs > 0 ? { expiresAtMs } : {}),
+	};
+}
 
 function tokensMatch(given: string, expected: string): boolean {
 	const a = Buffer.from(given);
@@ -48,6 +70,7 @@ export class HpEngineControlPlaneController {
 		private readonly sharedWorkflowRepository: SharedWorkflowRepository,
 		private readonly workflowRepository: WorkflowRepository,
 		private readonly dispatcher: HpEngineDispatcher,
+		private readonly oauthService: OauthService,
 	) {}
 
 	/** Whether a saved workflow references the credential and its project may use it. */
@@ -95,6 +118,49 @@ export class HpEngineControlPlaneController {
 
 	@Post('/internal/credentials/resolve', { skipAuth: true })
 	async resolveCredential(req: Request, res: Response) {
+		const resolved = await this.authorizeCredentialRequest(req, res);
+		if (!resolved) return;
+		const { tenantId, entity } = resolved;
+
+		let data = await this.decrypt(entity);
+		const oauth2 = oauth2State(data);
+		// n8n owns OAuth2 tokens: refresh one that is about to expire before handing it out.
+		if (
+			oauth2?.expiresAtMs !== undefined &&
+			oauth2.expiresAtMs - Date.now() < OAUTH2_REFRESH_MARGIN_MS
+		) {
+			data = (await this.refreshOAuth2(entity, oauth2.accessToken)) ?? data;
+		}
+		this.sendCredential(res, tenantId, entity, data);
+	}
+
+	/**
+	 * `wfrt-rs` calls this when a token it holds has expired or was rejected. Refreshes the
+	 * stored token unless another caller already replaced the one the engine names as stale.
+	 */
+	@Post('/internal/credentials/oauth2/refresh', { skipAuth: true })
+	async refreshOAuth2Credential(req: Request, res: Response) {
+		const resolved = await this.authorizeCredentialRequest(req, res);
+		if (!resolved) return;
+		const { tenantId, entity, body } = resolved;
+
+		const data = await this.decrypt(entity);
+		const current = oauth2State(data);
+		if (!current) throw new BadRequestError('Credential has no OAuth2 token');
+		const stale =
+			typeof body.staleAccessToken === 'string' && body.staleAccessToken
+				? body.staleAccessToken
+				: current.accessToken;
+		const refreshed = await this.refreshOAuth2(entity, stale);
+		if (!refreshed) {
+			res.status(502).json({ message: 'Could not refresh the OAuth2 token' });
+			return;
+		}
+		this.sendCredential(res, tenantId, entity, refreshed);
+	}
+
+	/** Checks the engine token, tenant and credential access. Sends the error itself when it returns undefined. */
+	private async authorizeCredentialRequest(req: Request, res: Response) {
 		const expectedToken = this.engineConfig.hpEngineControlPlaneToken;
 		const allowedId = this.engineConfig.hpEngineN8nApiCredentialId;
 		if (!expectedToken) throw new NotFoundError('Not found');
@@ -103,7 +169,7 @@ export class HpEngineControlPlaneController {
 		const given = header.startsWith('Bearer ') ? header.slice('Bearer '.length).trim() : '';
 		if (!given || !tokensMatch(given, expectedToken)) {
 			res.status(401).json({ message: 'Unauthorized' });
-			return;
+			return undefined;
 		}
 
 		const body = (req.body ?? {}) as Record<string, unknown>;
@@ -121,7 +187,10 @@ export class HpEngineControlPlaneController {
 			throw new BadRequestError('Invalid credentialId');
 		}
 
-		const entity = await this.credentialsRepository.findOneBy({ id: credentialId });
+		const entity = await this.credentialsRepository.findOne({
+			where: { id: credentialId },
+			relations: { shared: true },
+		});
 		if (!entity) throw new NotFoundError('Credential not found');
 		if (
 			(!allowedId || credentialId !== allowedId) &&
@@ -138,20 +207,72 @@ export class HpEngineControlPlaneController {
 		if (entity.usageScope !== 'project') {
 			throw new ForbiddenError('This credential cannot be used in workflows');
 		}
+		return { tenantId, entity, body };
+	}
 
-		const data = await new Credentials(
+	private async decrypt(entity: CredentialEntity): Promise<ICredentialDataDecryptedObject> {
+		return await new Credentials(
 			{ id: entity.id, name: entity.name },
 			entity.type,
 			entity.data,
 		).getData();
+	}
 
+	/**
+	 * Refreshes the stored OAuth2 token through n8n's own refresh path, which saves the new
+	 * token and skips the refresh when another caller already replaced `staleAccessToken`.
+	 * Returns the credential data with the current token, or undefined when the refresh failed.
+	 */
+	private async refreshOAuth2(
+		entity: CredentialEntity,
+		staleAccessToken: string,
+	): Promise<ICredentialDataDecryptedObject | undefined> {
+		const projectId =
+			(entity.shared ?? []).find((s) => s.role === 'credential:owner')?.projectId ??
+			entity.shared?.[0]?.projectId;
+		if (!projectId) return undefined;
+		try {
+			const result = await this.oauthService.refreshOAuth2CredentialById(entity.id, projectId, {
+				accessToken: staleAccessToken,
+			});
+			if (!result) return undefined;
+		} catch (error) {
+			this.logger.warn('Could not refresh an OAuth2 token for the HP engine', {
+				credentialId: entity.id,
+				error: error instanceof Error ? error.message : String(error),
+			});
+			return undefined;
+		}
+		const fresh = await this.credentialsRepository.findOneBy({ id: entity.id });
+		return fresh ? await this.decrypt(fresh) : undefined;
+	}
+
+	private sendCredential(
+		res: Response,
+		tenantId: string,
+		entity: CredentialEntity,
+		data: ICredentialDataDecryptedObject,
+	) {
+		const oauth2 = oauth2State(data);
+		// Let the engine come back before the token expires, but never later than the usual TTL.
+		const ttlSeconds =
+			oauth2?.expiresAtMs !== undefined
+				? Math.max(
+						1,
+						Math.min(
+							CREDENTIAL_TTL_SECONDS,
+							Math.floor((oauth2.expiresAtMs - Date.now() - OAUTH2_REFRESH_MARGIN_MS) / 1000),
+						),
+					)
+				: CREDENTIAL_TTL_SECONDS;
 		res.status(200).json({
 			tenantId,
 			credentialId: entity.id,
 			credentialType: entity.type,
 			name: entity.name,
 			data,
-			ttlSeconds: CREDENTIAL_TTL_SECONDS,
+			...(oauth2 ? { oauth2 } : {}),
+			ttlSeconds,
 		});
 	}
 }
