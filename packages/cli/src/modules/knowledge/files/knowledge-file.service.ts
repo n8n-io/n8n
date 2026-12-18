@@ -290,7 +290,12 @@ export class KnowledgeFileService {
 		writeFence: KnowledgeWriteRunner,
 	): void {
 		// An empty write through the fence rejects when the consumer no longer accepts writes.
-		this.mirrorService.syncMirrorInBackground(scope, async () => await writeFence(async () => {}));
+		this.mirrorService.syncMirrorInBackground(
+			scope,
+			async () => await writeFence(async () => {}),
+			// An agent over its storage limit is not pre-warmed. Each search syncs the mirror anyway.
+			async () => !(await this.storageUsage.isOverLimit(scope.agentId, {})),
+		);
 	}
 
 	/** For callers that store multer files themselves. Call it before the temp file is removed. */
