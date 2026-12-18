@@ -1,0 +1,44 @@
+{
+	"nodes": [
+		{
+			"parameters": {
+				"options": {}
+			},
+			"type": "@n8n/n8n-nodes-langchain.chatTrigger",
+			"typeVersion": 1.1,
+			"position": [0, 0],
+			"id": "8a1d2c3b-4e5f-4a6b-8c7d-9e0f1a2b0001",
+			"name": "When chat message received",
+			"webhookId": "8a1d2c3b-4e5f-4a6b-8c7d-9e0f1a2b0004"
+		},
+		{
+			"parameters": {
+				"options": {}
+			},
+			"type": "@n8n/n8n-nodes-langchain.agent",
+			"typeVersion": 2,
+			"position": [220, 0],
+			"id": "8a1d2c3b-4e5f-4a6b-8c7d-9e0f1a2b0002",
+			"name": "AI Agent"
+		},
+		{
+			"parameters": {
+				"options": {}
+			},
+			"type": "@n8n/n8n-nodes-langchain.lmChatAnthropic",
+			"typeVersion": 1.3,
+			"position": [308, 220],
+			"id": "8a1d2c3b-4e5f-4a6b-8c7d-9e0f1a2b0003",
+			"name": "Chat Model"
+		}
+	],
+	"connections": {
+		"When chat message received": {
+			"main": [[{ "node": "AI Agent", "type": "main", "index": 0 }]]
+		}
+	},
+	"pinData": {},
+	"meta": {
+		"instanceId": "test-instance"
+	}
+}

@@ -250,13 +250,19 @@ async function onRemoved() {
 				</div>
 			</N8nSettingsRowGroup>
 			<N8nSettingsRowGroup>
-				<N8nSettingsRow
-					:title="i18n.baseText('settings.sourceControl.protected.bold')"
-					:description="i18n.baseText('settings.promotions.protected.description')"
-				>
+				<N8nSettingsRow>
+					<template #info>
+						<N8nText bold size="medium">
+							{{ i18n.baseText('settings.sourceControl.protected.bold') }}
+						</N8nText>
+						<N8nText size="small" color="text-light">
+							{{ i18n.baseText('settings.promotions.protected.description') }}
+						</N8nText>
+					</template>
 					<template #action>
 						<N8nSwitch
 							:model-value="isProtected"
+							size="large"
 							:disabled="protectionBusy"
 							:aria-label="i18n.baseText('settings.sourceControl.protected.bold')"
 							data-test-id="promotion-protected-instance-switch"
@@ -272,13 +278,18 @@ async function onRemoved() {
 					v-if="projectEnvironmentsEnabled"
 					clickable
 					:title="i18n.baseText('settings.promotions.projectEnvironments.viewAll.title')"
-					:description="
-						i18n.baseText('settings.promotions.projectEnvironments.viewAll.description')
-					"
 					data-test-id="promotion-project-environments-row"
 					data-attr="promotion-project-environments-row"
 					@click="router.push({ name: PROMOTIONS_PROJECT_ENVIRONMENTS_VIEW })"
 				>
+					<template #info>
+						<N8nText bold size="medium">
+							{{ i18n.baseText('settings.promotions.projectEnvironments.viewAll.title') }}
+						</N8nText>
+						<N8nText size="small" color="text-light">
+							{{ i18n.baseText('settings.promotions.projectEnvironments.viewAll.description') }}
+						</N8nText>
+					</template>
 					<template #action>
 						<N8nSettingsRowConfigure
 							:value="i18n.baseText('settings.promotions.projectEnvironments.viewAll.action')"

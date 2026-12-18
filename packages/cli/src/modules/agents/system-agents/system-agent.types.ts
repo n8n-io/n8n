@@ -19,11 +19,14 @@ import type { IBinaryData } from 'n8n-workflow';
 
 import type { ImportedSandboxFile } from '../agent-sandbox-files.service';
 import type { AgentTurnRequest } from '../agent-turn-execution.service';
-import type { BackgroundJobReceipt } from '../background/agent-background-job.service';
+import type { SubAgentJobReceipt } from '../background/sub-agent-background-runner';
 import type {
+	CloudBrowserCredentialPolicy,
+	CloudBrowserAllowedCredentials,
 	CloudBrowserRequestAttribution,
 	CloudBrowserSiteApprovalPolicy,
 } from '../cloud-browser/cloud-browser-session-provider';
+import type { CloudBrowserLoginSaveResult } from '../cloud-browser/cloud-browser-session-manager';
 import type { AgentBackgroundJob } from '../entities/agent-background-job.entity';
 import type { AgentExecutionThread } from '../entities/agent-execution-thread.entity';
 import type { ToolRegistry } from '../tool-registry';
@@ -50,6 +53,12 @@ export type { CloudBrowserRequestAttribution as SystemAgentCloudBrowserAttributi
 
 /** How the cloud browser handles site approval. See `cloudBrowserSiteApprovalPolicy`. */
 export type { CloudBrowserSiteApprovalPolicy as SystemAgentCloudBrowserSiteApprovalPolicy } from '../cloud-browser/cloud-browser-session-provider';
+
+/** How the cloud browser handles credential creation. See `cloudBrowserCredentialPolicy`. */
+export type { CloudBrowserCredentialPolicy as SystemAgentCloudBrowserCredentialPolicy } from '../cloud-browser/cloud-browser-session-provider';
+
+/** The credentials that a cloud browser run can create. See `SystemAgentBackgroundJobRequest`. */
+export type { CloudBrowserAllowedCredentials as SystemAgentCloudBrowserAllowedCredentials } from '../cloud-browser/cloud-browser-session-provider';
 
 /** The stream chunks that a system-agent provider sees through `onChunk`. */
 export type { AgentExecutionStreamChunk, SteeredMessageEvent } from '../types/agent-steering';
@@ -147,7 +156,7 @@ interface SystemAgentTurnBase<TLease> {
 	 * sub-agent must be one of the `subAgents` of the provider. The job
 	 * continues after the turn ends.
 	 */
-	startBackgroundJob(request: SystemAgentBackgroundJobRequest): Promise<BackgroundJobReceipt>;
+	startBackgroundJob(request: SystemAgentBackgroundJobRequest): Promise<SubAgentJobReceipt>;
 	/**
 	 * The background jobs of the thread that have not ended: running, waiting for the user, or paused.
 	 * Empty when the jobs cannot be read.
@@ -555,6 +564,31 @@ export interface SystemAgentProvider<TLease = unknown> {
 		agentId: string,
 	): CloudBrowserSiteApprovalPolicy | Promise<CloudBrowserSiteApprovalPolicy>;
 	/**
+	 * The credential creation policy of the cloud browser of `agentId`. Read at each
+	 * credential the browser creates. Without this hook, the cloud browser of this agent and
+	 * its sub-agents cannot capture secrets or create credentials.
+	 */
+	cloudBrowserCredentialPolicy?(
+		agentId: string,
+	): CloudBrowserCredentialPolicy | Promise<CloudBrowserCredentialPolicy>;
+	/**
+	 * Whether the user can save a cloud browser login for `domain`, a registrable domain such
+	 * as "github.com", and use it in a later session of `agentId`. Called at each check, so a
+	 * change applies to a running job. Without this hook, or when it fails, saved logins are off.
+	 */
+	canSaveCloudBrowserLogin?(agentId: string, domain: string): boolean | Promise<boolean>;
+	/**
+	 * What happened to the cloud browser logins of `threadId`, a thread of `agentId`, when its
+	 * run ended: which were saved, left unsaved or removed. n8n reports it, not the agent, so the
+	 * system agent can trust it. Called only when something happened, before the job of the
+	 * thread is reported, and only in the process that ran the browser.
+	 */
+	onCloudBrowserLoginsSettled?(
+		agentId: string,
+		threadId: string,
+		results: SystemAgentCloudBrowserLoginResult[],
+	): void | Promise<void>;
+	/**
 	 * Who pays for a cloud browser session that `agentId` opens. `agentId` can be
 	 * this agent or one of its sub-agents. Return `undefined` to bill the agent, as
 	 * for a project agent. An error stops the session from opening.
@@ -593,6 +627,12 @@ export interface SystemAgentProvider<TLease = unknown> {
 		jobs: SystemAgentEndedBackgroundJob[];
 	}): string | undefined | Promise<string | undefined>;
 	/**
+	 * Called when the runtime marks the results of these jobs as consumed: after
+	 * it queued their message, or when it dropped them because the user can no
+	 * longer use the thread. A failing hook only logs a warning.
+	 */
+	onBackgroundJobsConsumed?(scope: { jobs: SystemAgentEndedBackgroundJob[] }): void;
+	/**
 	 * Called once for each execution of a run that a turn of this agent
 	 * delegated, foreground or background, after the runner tries to store
 	 * the execution record. The report is sent even when storing fails, so the
@@ -624,7 +664,15 @@ export interface SystemAgentBackgroundJobRequest {
 	title: string;
 	goal: string;
 	context?: string;
+	/**
+	 * The credentials that the cloud browser of the job can create, and their project. Needs
+	 * `cloudBrowserCredentialPolicy`. Without it, the job creates none.
+	 */
+	cloudBrowserAllowedCredentials?: CloudBrowserAllowedCredentials;
 }
+
+/** What happened to one cloud browser login when its session ended. */
+export type SystemAgentCloudBrowserLoginResult = CloudBrowserLoginSaveResult;
 
 /** A background job that ended: it completed, failed, timed out or was cancelled. */
 export type SystemAgentEndedBackgroundJob = Pick<
@@ -633,6 +681,7 @@ export type SystemAgentEndedBackgroundJob = Pick<
 	| 'title'
 	| 'status'
 	| 'subAgentId'
+	| 'childThreadId'
 	| 'result'
 	| 'error'
 	| 'files'
