@@ -1,15 +1,16 @@
 # Write the English translation files of nodes
 
-`extract-node-translations.mjs` reads the node types and the credential types of an n8n instance.
-It writes one JSON file for each node type and each credential type. Each file has the translation
-keys. The values are the English text.
+`extract-node-translations.mjs` reads the node types of an n8n instance. It writes one JSON file for
+each node type. With the option `--includeCredentials`, it also writes one JSON file for each
+credential type that the nodes use. Each file has the translation keys. The values are the English
+text.
 
 ## Get the input files
 
 1. Sign in to your n8n instance in a browser.
 2. Open `https://<your n8n host>/types/nodes.json`.
 3. Copy all the text of the page into a new file named `nodes.json`.
-4. Open `https://<your n8n host>/types/credentials.json`.
+4. To write the credential types too, open `https://<your n8n host>/types/credentials.json`.
 5. Copy all the text of the page into a new file named `credentials.json`.
 
 Do not save the page as a web page. The file must contain only the JSON text.
@@ -17,14 +18,14 @@ Do not save the page as a web page. The file must contain only the JSON text.
 If your instance uses `N8N_PATH`, add that path before `/types/`.
 
 The files contain every installed node type and credential type. This includes community nodes and
-custom nodes.
+custom nodes. Without the option `--includeCredentials`, the script does not use `credentials.json`.
 
 ## Run the script
 
 You need Node.js 24 or later and Git.
 
-1. Go to the folder containing `nodes.json` and `credentials.json`. Get the n8n source code at the
-   version of your instance. Git creates the folder `n8n` in the current folder:
+1. Go to the folder containing `nodes.json`. Get the n8n source code at the version of your
+   instance. Git creates the folder `n8n` in the current folder:
 
    ```bash
    git clone --depth 1 --branch n8n@<your n8n version> https://github.com/n8n-io/n8n.git
@@ -35,21 +36,25 @@ You need Node.js 24 or later and Git.
    ```bash
    node n8n/scripts/i18n/extract-node-translations/extract-node-translations.mjs \
      --nodes nodes.json \
-     --credentials credentials.json \
      --node n8n-nodes-base.gmail \
      --output translations-output
    ```
 
+   To write the credential types of the node too, add `--includeCredentials` and
+   `--credentials credentials.json`.
+
 | Option | Purpose |
 |---|---|
 | `--nodes` | The path to the `nodes.json` file. Required |
-| `--credentials` | The path to the `credentials.json` file. Required |
+| `--includeCredentials` | Also write a file for each credential type that the selected nodes use. Without the option, the script writes no credential file |
+| `--credentials` | The path to the `credentials.json` file. Required with `--includeCredentials`. Not allowed without it |
 | `--node` | A node type to write. Repeat the option for more node types. Without the option, the script writes every node type that is not a tool variant |
 | `--output` | The path to the folder to write. The script creates the folder if it does not exist. Required |
 
 ## Output
 
-The output folder has two subfolders:
+The output folder has the subfolder `nodes`. With `--includeCredentials`, it also has the subfolder
+`credentials`:
 
 ```text
 translations-output/
@@ -64,17 +69,19 @@ translations-output/
 
 - `nodes/<node type>.json` has a `header` section and a `nodeView` section. A scoped node type, such
   as `@n8n/n8n-nodes-langchain.agent`, is in a subfolder, for example `nodes/@n8n/`.
-- `credentials/<credential type>.json` has the keys of one credential type.
-- The script also writes the parent types of each credential type. The credential form shows the
-  fields of the parent types.
+- `credentials/<credential type>.json` has the keys of one credential type. The script writes these
+  files only with `--includeCredentials`.
+- With `--includeCredentials`, the script also writes the parent types of each credential type. The
+  credential form shows the fields of the parent types.
 - Some nodes let the user choose a credential type from a list. The HTTP Request node does this.
-  The script also writes a file for each credential type in that list. The list of the HTTP Request
-  node has about 300 credential types, so one run for this node writes about 300 credential files.
+  With `--includeCredentials`, the script also writes a file for each credential type in that list.
+  The list of the HTTP Request node has about 300 credential types, so one run for this node writes
+  about 300 credential files.
 
 The script writes these lines to stderr:
 
 - A hint for each trigger node that the selection leaves out.
-- A line for each credential type that the input does not have.
+- With `--includeCredentials`, a line for each credential type that the input does not have.
 - A summary with the number of files and keys.
 
 ## Translate the files

@@ -1,5 +1,5 @@
 export const USAGE =
-	'Usage: node scripts/i18n/extract-node-translations/extract-node-translations.mjs --nodes <nodes.json> --credentials <credentials.json> [--node <node type> ...] --output <folder>\n';
+	'Usage: node scripts/i18n/extract-node-translations/extract-node-translations.mjs --nodes <nodes.json> [--includeCredentials --credentials <credentials.json>] [--node <node type> ...] --output <folder>\n';
 
 const HITL_TOOL_SUFFIX = 'HitlTool';
 const TOOL_SUFFIX = 'Tool';
@@ -291,10 +291,16 @@ function matchesCredentialFilters(
 }
 
 /**
- * Returns the translation files of the selected node types and of the credential types that they
- * use. Without requested nodes, every node type that is not a tool variant is selected.
+ * Returns the translation files of the selected node types. With `includeCredentials`, it also
+ * returns the files of the credential types that these nodes use. Without requested nodes, every
+ * node type that is not a tool variant is selected.
  */
-export function extractNodeTranslations({ nodes, credentials, requestedNodes = [] }) {
+export function extractNodeTranslations({
+	nodes,
+	credentials = [],
+	requestedNodes = [],
+	includeCredentials = false,
+}) {
 	// Group the versions of each node type together, keyed on the node name.
 	const nodeVersionsByType = groupByNodeType(nodes);
 
@@ -309,7 +315,8 @@ export function extractNodeTranslations({ nodes, credentials, requestedNodes = [
 
 	// Build the translation files of the credential types that the selected node types use.
 	const credentialsByName = new Map(credentials.map((credential) => [credential.name, credential]));
-	const { names, missing } = findCredentialTypes(selectedNodeVersions, credentialsByName);
+	const nodeVersionsWithCredentials = includeCredentials ? selectedNodeVersions : [];
+	const { names, missing } = findCredentialTypes(nodeVersionsWithCredentials, credentialsByName);
 	const credentialFiles = names
 		.map((name) => ({
 			type: name,

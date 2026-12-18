@@ -11,6 +11,7 @@ const BYTE_ORDER_MARK = /^\uFEFF/;
 
 const OPTIONS = {
 	nodes: { type: 'string' },
+	includeCredentials: { type: 'boolean' },
 	credentials: { type: 'string' },
 	node: { type: 'string', multiple: true },
 	output: { type: 'string' },
@@ -25,22 +26,32 @@ export function run({ argv, stderr }) {
 		return 1;
 	}
 
-	const { nodes: nodesPath, credentials: credentialsPath, output: outputDir } = parsedArgs.values;
-	if (!nodesPath || !credentialsPath || !outputDir) {
+	const {
+		nodes: nodesPath,
+		credentials: credentialsPath,
+		includeCredentials = false,
+		output: outputDir,
+	} = parsedArgs.values;
+	if (!nodesPath || !outputDir || (includeCredentials && !credentialsPath)) {
 		stderr.write(USAGE);
+		return 1;
+	}
+	if (credentialsPath && !includeCredentials) {
+		stderr.write(`The option --credentials needs the option --includeCredentials.\n${USAGE}`);
 		return 1;
 	}
 
 	let result;
 	try {
 		const nodes = readJsonArray(nodesPath);
-		const credentials = readJsonArray(credentialsPath);
+		const credentials = includeCredentials ? readJsonArray(credentialsPath) : [];
 		const requestedNodes = parsedArgs.values.node ?? [];
 
 		result = extractNodeTranslations({
 			nodes,
 			credentials,
 			requestedNodes,
+			includeCredentials,
 		});
 
 		writeOutputFiles(toOutputFiles(outputDir, result));

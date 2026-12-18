@@ -50,21 +50,28 @@ function runScript(args, scriptPath = SCRIPT_PATH) {
 	return { status, stdout, stderr };
 }
 
-/** Writes the two input files, runs the command and reads what the command wrote. */
-function runCommand({ nodes = [], credentials = [], requestedNodes = [] } = {}) {
+/**
+ * Writes the input files, runs the command and reads what the command wrote. Pass `credentials` to
+ * run the command with `--includeCredentials`.
+ */
+function runCommand({ nodes = [], credentials, requestedNodes = [] } = {}) {
 	const directory = createDirectory();
 	const nodesPath = join(directory, 'nodes.json');
 	const credentialsPath = join(directory, 'credentials.json');
 	const outputDir = join(directory, 'output');
 	writeJson(nodesPath, nodes);
-	writeJson(credentialsPath, credentials);
+
+	const credentialArgs = [];
+	if (credentials) {
+		writeJson(credentialsPath, credentials);
+		credentialArgs.push('--includeCredentials', '--credentials', credentialsPath);
+	}
 
 	const requestedArgs = requestedNodes.flatMap((type) => ['--node', type]);
 	const result = runScript([
 		'--nodes',
 		nodesPath,
-		'--credentials',
-		credentialsPath,
+		...credentialArgs,
 		...requestedArgs,
 		'--output',
 		outputDir,
@@ -390,6 +397,28 @@ describe('credential types of the selected nodes', () => {
 		credentialType('oAuth2Api', { properties: [parameter('grantType', 'Grant Type')] }),
 		credentialType('googleApi', { properties: [parameter('email', 'Email')] }),
 	];
+
+	it('writes no credential file without --includeCredentials', () => {
+		const result = extractFiles({
+			nodes: [
+				nodeVersion({
+					credentials: [{ name: 'gmailOAuth2' }],
+					properties: [
+						parameter('authType', 'Auth Type', {
+							type: 'credentialsSelect',
+							credentialTypes: ['extends:oAuth2Api'],
+						}),
+					],
+				}),
+			],
+		});
+
+		assert.deepEqual(result.files, ['nodes/n8n-nodes-base.gmail.json']);
+		assert.equal(
+			result.stderr,
+			`Node files: 1. Credential files: 0. Keys: 3. Output folder: ${result.outputDir}.\n`,
+		);
+	});
 
 	it('adds the credential types of every version and the parent types of each', () => {
 		const result = extractFiles({
@@ -759,10 +788,40 @@ describe('command line', () => {
 	});
 
 	it('exits with 1 and prints the usage text when --output is missing', () => {
-		const result = runScript(['--nodes', 'nodes.json', '--credentials', 'credentials.json']);
+		const result = runScript(['--nodes', 'nodes.json']);
 
 		assert.equal(result.status, 1);
 		assert.equal(result.stderr, USAGE);
+	});
+
+	it('exits with 1 and prints the usage text when --includeCredentials has no --credentials', () => {
+		const result = runScript([
+			'--nodes',
+			'nodes.json',
+			'--includeCredentials',
+			'--output',
+			'translations-output',
+		]);
+
+		assert.equal(result.status, 1);
+		assert.equal(result.stderr, USAGE);
+	});
+
+	it('exits with 1 when --credentials is used without --includeCredentials', () => {
+		const result = runScript([
+			'--nodes',
+			'nodes.json',
+			'--credentials',
+			'credentials.json',
+			'--output',
+			'translations-output',
+		]);
+
+		assert.equal(result.status, 1);
+		assert.equal(
+			result.stderr,
+			`The option --credentials needs the option --includeCredentials.\n${USAGE}`,
+		);
 	});
 
 	it('exits with 1 and prints the usage text for an unknown option', () => {
@@ -784,6 +843,7 @@ describe('command line', () => {
 		const result = runScript([
 			'--nodes',
 			nodesPath,
+			'--includeCredentials',
 			'--credentials',
 			credentialsPath,
 			'--node',
@@ -806,6 +866,7 @@ describe('command line', () => {
 		const result = runScript([
 			'--nodes',
 			nodesPath,
+			'--includeCredentials',
 			'--credentials',
 			credentialsPath,
 			'--output',
@@ -827,7 +888,15 @@ describe('command line', () => {
 		symlinkSync(SCRIPT_PATH, linkPath);
 
 		const result = runScript(
-			['--nodes', nodesPath, '--credentials', credentialsPath, '--output', outputDir],
+			[
+				'--nodes',
+				nodesPath,
+				'--includeCredentials',
+				'--credentials',
+				credentialsPath,
+				'--output',
+				outputDir,
+			],
 			linkPath,
 		);
 
@@ -844,6 +913,7 @@ describe('command line', () => {
 		const result = runScript([
 			'--nodes',
 			missingPath,
+			'--includeCredentials',
 			'--credentials',
 			credentialsPath,
 			'--output',
