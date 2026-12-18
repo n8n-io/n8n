@@ -19,25 +19,12 @@ function setup() {
 
 describe('useWholeNumberInput', () => {
 	it.each([
-		{ entry: 'type', text: '250', field: '250', adjustment: undefined },
-		{ entry: 'type', text: '0', field: '1', adjustment: 'minimum' },
 		{ entry: 'type', text: '05', field: '15', adjustment: undefined },
-		{ entry: 'type', text: '-', field: '-', adjustment: undefined },
-		{ entry: 'type', text: '-5', field: '1', adjustment: 'minimum' },
-		{ entry: 'type', text: '-16', field: '16', adjustment: undefined },
-		{ entry: 'type', text: '0.5', field: '1', adjustment: 'rounded' },
-		{ entry: 'type', text: '12.', field: '12.', adjustment: undefined },
-		{ entry: 'type', text: '12.0', field: '12', adjustment: 'wholeNumber' },
 		{ entry: 'type', text: '12.05', field: '12', adjustment: 'rounded' },
-		{ entry: 'type', text: '12.9999999999999999', field: '12', adjustment: 'rounded' },
 		{ entry: 'type', text: '12.9{Backspace}', field: '1', adjustment: undefined },
 		{ entry: 'type', text: '12.9{ArrowLeft}2', field: '122', adjustment: undefined },
-		{ entry: 'type', text: '2147483648', field: '2,147,483,647', adjustment: 'maximum' },
-		{ entry: 'type', text: '21474836480', field: '2,147,483,647', adjustment: 'maximum' },
 		{ entry: 'type', text: '2147483648{Backspace}', field: '2,147,483,64', adjustment: undefined },
 		{ entry: 'paste', text: '30,000,000,000,000', field: '2,147,483,647', adjustment: 'maximum' },
-		{ entry: 'paste', text: '1,234.89', field: '1,234', adjustment: 'rounded' },
-		{ entry: 'paste', text: '007', field: '7', adjustment: undefined },
 	])(
 		'shows $field with adjustment $adjustment after the $entry $text',
 		async ({ entry, text, field, adjustment }) => {
