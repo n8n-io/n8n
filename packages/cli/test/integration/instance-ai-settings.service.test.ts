@@ -205,6 +205,26 @@ describe('InstanceAiSettingsService (integration)', () => {
 			);
 		});
 
+		// The policy limits sending the secret to the provider, not the settings that manage it
+		it('shows the detail of a connection whose type the credential policy blocks for use', async () => {
+			await service.updateAdminSettings(
+				{
+					...modelUpdate,
+					modelConnection: {
+						type: 'openAiApi',
+						data: { apiKey: 'test-key', url: 'https://models.example.com/v1' },
+					},
+				},
+				owner,
+			);
+			const enforceCredentialDecrypt = blockCredentialDecrypt();
+
+			await expect(service.listInstanceModelCredentials(owner)).resolves.toEqual([
+				expect.objectContaining({ detail: 'models.example.com' }),
+			]);
+			expect(enforceCredentialDecrypt).not.toHaveBeenCalled();
+		});
+
 		it.each([
 			['the assigned connection', false],
 			['the connection that the draft names', true],
