@@ -127,10 +127,13 @@ const isAnnotationEnabled = computed(
 );
 
 // The server names who started the execution, so the header does not need the list entry.
-// Without an account, the header names the source of the execution.
+// `null` means no account started it: the header names the source. Other code puts
+// executions in this store without `runBy` (for example the last successful run).
+// Such an entry shows nothing, because a source label could be false for it.
 const runBy = computed<ExecutionStarter | undefined>(() => {
 	const execution = useExecutionDataStore(createExecutionDataId(executionId.value)).execution;
-	return executionStarter(execution?.runBy, execution?.mode);
+	if (execution?.runBy === undefined) return undefined;
+	return executionStarter(execution.runBy ?? undefined, execution.mode);
 });
 
 const activeExecution = computed(() => {

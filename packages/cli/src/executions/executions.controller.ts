@@ -94,12 +94,17 @@ export class ExecutionsController {
 		return await this.withRunBy(req.user, execution);
 	}
 
-	/** Names who started the execution, as the execution lists do. */
+	/**
+	 * Names who started the execution, as the execution lists do. Sends `null` when no
+	 * account started it, so the editor can tell "no account" from "not loaded".
+	 */
 	private async withRunBy<T extends IExecutionFlattedResponse | undefined>(
 		user: User,
 		execution: T,
 	): Promise<T> {
-		if (execution) await this.executionListService.addRunBy(user, [execution]);
+		if (!execution) return execution;
+		await this.executionListService.addRunBy(user, [execution]);
+		execution.runBy ??= null;
 		return execution;
 	}
 

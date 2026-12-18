@@ -948,7 +948,7 @@ describe('WorkflowExecutionsPreview.vue', () => {
 	describe('agent run', () => {
 		const previewPath = `/workflow/${executionData.workflowId}/executions/${executionData.id}`;
 
-		const seedRunBy = (runBy?: ExecutionRunBy, mode: WorkflowExecuteMode = 'manual') => {
+		const seedRunBy = (runBy?: ExecutionRunBy | null, mode: WorkflowExecuteMode = 'manual') => {
 			useExecutionDataStore(createExecutionDataId(executionData.id)).setExecution({
 				id: executionData.id,
 				mode,
@@ -1037,7 +1037,7 @@ describe('WorkflowExecutionsPreview.vue', () => {
 		});
 
 		it('shows nothing for a manual execution with no recorded account', () => {
-			seedRunBy(undefined, 'manual');
+			seedRunBy(null, 'manual');
 
 			const { queryByTestId } = renderComponent({ props: { execution: executionData } });
 
@@ -1045,11 +1045,20 @@ describe('WorkflowExecutionsPreview.vue', () => {
 		});
 
 		it('names the source when no account started the execution', () => {
-			seedRunBy(undefined, 'webhook');
+			seedRunBy(null, 'webhook');
 
 			const { getByTestId } = renderComponent({ props: { execution: executionData } });
 
 			expect(getByTestId('execution-preview-agent-run')).toHaveTextContent('Started by a webhook');
+		});
+
+		it('names no source for an entry that another endpoint stored without runBy', () => {
+			// For example the last successful run, which the editor loads when a workflow opens.
+			seedRunBy(undefined, 'integrated');
+
+			const { queryByTestId } = renderComponent({ props: { execution: executionData } });
+
+			expect(queryByTestId('execution-preview-agent-run')).not.toBeInTheDocument();
 		});
 
 		it('shows the user from the execution, also when the list does not have it', () => {
