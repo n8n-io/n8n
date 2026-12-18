@@ -24,6 +24,7 @@ import { CredentialTypes } from '@/credential-types';
 import type { CredentialsService } from '@/credentials/credentials.service';
 import type { CredentialsOverwrites } from '@/credentials-overwrites';
 import type { InstanceCredentialBroker } from '@/credentials/instance-credential-broker';
+import { PolicyViolationError } from '@/policy/policy-violation.error';
 import type { License } from '@/license';
 
 import { AwsBedrockConnection } from '../aws-bedrock-connection';
@@ -2384,7 +2385,7 @@ describe('InstanceAiSettingsService', () => {
 			'verifies %s on a saved self-hosted URL with the route of the selected model',
 			async (_, savedModelName, selectedModelName, expected) => {
 				const url = 'https://kimi.example/v1';
-				instanceCredentialBroker.resolveForUse.mockResolvedValue({
+				instanceCredentialBroker.readAssigned.mockResolvedValue({
 					id: 'cred-1',
 					name: 'Admin model',
 					type: 'openAiApi',
@@ -2405,6 +2406,49 @@ describe('InstanceAiSettingsService', () => {
 				).resolves.toEqual({ kind: 'endpoint', ...expected, url, apiKey: 'admin-key' });
 			},
 		);
+
+		describe('when the credential policy blocks the saved admin model credential', () => {
+			const assigned = {
+				id: 'cred-1',
+				name: 'Admin model',
+				type: 'openAiApi',
+				data: { apiKey: 'admin-key' },
+			};
+			const violation = new PolicyViolationError([
+				{ kind: 'credential-type-unavailable', checkId: 'test.check', message: 'not allowed' },
+			]);
+
+			beforeEach(async () => {
+				instanceCredentialBroker.assignForUse.mockResolvedValue({
+					id: 'cred-1',
+					name: 'Admin model',
+					type: 'openAiApi',
+				});
+				await service.updateAdminSettings({ modelCredentialId: 'cred-1', modelName: 'gpt-admin' });
+				instanceCredentialBroker.readAssigned.mockResolvedValue(assigned);
+				instanceCredentialBroker.enforceUse.mockRejectedValue(violation);
+				instanceCredentialBroker.resolveForUse.mockRejectedValue(violation);
+			});
+
+			it.each([
+				['the saved model', undefined],
+				['a selected model', 'gpt-other'],
+			])('fails the check of %s with the policy error of the user', async (_case, modelName) => {
+				await expect(
+					service.resolveModelConfigForVerification(connectionManager, modelName),
+				).rejects.toBe(violation);
+				expect(instanceCredentialBroker.enforceUse).toHaveBeenCalledWith(
+					assigned,
+					connectionManager,
+				);
+			});
+
+			it('falls back to the environment config for a run', async () => {
+				await expect(service.resolveModelConfig(connectionManager)).resolves.toBeDefined();
+				expect(instanceCredentialBroker.resolveForUse).toHaveBeenCalled();
+				expect(instanceCredentialBroker.enforceUse).not.toHaveBeenCalled();
+			});
+		});
 
 		it.each([
 			[
@@ -3659,6 +3703,19 @@ describe('InstanceAiSettingsService', () => {
 				connectionManager,
 			);
 
+			expect(instanceCredentialBroker.enforceUse).not.toHaveBeenCalled();
+		});
+
+		it('does not check the credential policy for a draft with no hidden fields', async () => {
+			// Nothing to restore, so the draft keeps its own values
+			credentialsService.unredact.mockImplementation((data) => data);
+
+			await expect(
+				service.resolveModelConnectionForVerification(
+					{ type: 'openAiApi', data: { apiKey: 'draft-key' } },
+					connectionManager,
+				),
+			).resolves.toEqual({ type: 'openAiApi', data: { apiKey: 'draft-key' } });
 			expect(instanceCredentialBroker.enforceUse).not.toHaveBeenCalled();
 		});
 

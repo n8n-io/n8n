@@ -65,6 +65,7 @@ import {
 	UserError,
 } from '@n8n/errors';
 import { License } from '@/license';
+import { PolicyViolationError } from '@/policy/policy-violation.error';
 import { AiService } from '@/services/ai.service';
 import { toUserLike } from '@/utils/to-user-like';
 import {
@@ -400,7 +401,7 @@ interface PreparedConnection {
 	 * `null` creates one. When it is missing, the assigned connection is the target.
 	 */
 	targetId?: string | null;
-	/** The redacted fields came from a saved credential, which was read without the credential policy. */
+	/** `unredact` filled fields from a saved credential, which was read without the credential policy. */
 	restoredFromSaved: boolean;
 	expectedCredentialId: string | null;
 	expectedCredentialName?: string;
@@ -1280,7 +1281,7 @@ export class InstanceAiSettingsService {
 		return {
 			event: existing ? 'update' : 'create',
 			targetId: target.targetId,
-			restoredFromSaved: existing !== null,
+			restoredFromSaved: existing !== null && !isDeepStrictEqual(data, connection.data),
 			expectedCredentialId: current?.id ?? null,
 			expectedCredentialName: current?.name,
 			expectedCredentialType: current?.type,
@@ -1592,19 +1593,37 @@ export class InstanceAiSettingsService {
 		validateInstanceAiCredential(policy, { type: resolved.type, data: resolved.data });
 	}
 
+	/**
+	 * With `verifier`, the credential policy of that user applies, and a block fails the check:
+	 * a fallback to the environment would hide why the saved connection does not work.
+	 */
 	private async resolveServiceCredential(
 		policy: InstanceCredentialUse,
 		service: string,
 		ctx?: OperationContext,
+		verifier?: User,
 	): Promise<ResolvedInstanceCredential | null> {
 		if (this.isCloud || this.aiService.isProxyEnabled()) return null;
-		const resolved = ctx
-			? this.instanceCredentialBroker.resolveForUse(policy, ctx)
-			: this.instanceCredentialBroker.resolveForUse(policy);
+		const resolved = verifier
+			? this.readAssignedForVerification(policy, verifier, ctx)
+			: ctx
+				? this.instanceCredentialBroker.resolveForUse(policy, ctx)
+				: this.instanceCredentialBroker.resolveForUse(policy);
 		return await resolved.catch((error: unknown) => {
+			if (verifier && error instanceof PolicyViolationError) throw error;
 			this.warnCredentialFallback(service, policy.id, ensureError(error).message);
 			return null;
 		});
+	}
+
+	private async readAssignedForVerification(
+		policy: InstanceCredentialUse,
+		verifier: User,
+		ctx?: OperationContext,
+	): Promise<ResolvedInstanceCredential | null> {
+		const assigned = await this.instanceCredentialBroker.readAssigned(policy, ctx);
+		if (assigned) await this.instanceCredentialBroker.enforceUse(assigned, verifier);
+		return assigned;
 	}
 
 	private warnCredentialFallback(service: string, credentialUseId: string, reason: string): void {
@@ -1771,8 +1790,14 @@ export class InstanceAiSettingsService {
 		return adminModelName ?? prefs.modelName ?? this.extractModelName(this.config.model);
 	}
 
-	async resolveModelConfig(user: User): Promise<ModelConfig> {
-		return (await this.resolveCredentialModelConfig(user)) ?? this.envVarModelConfig();
+	async resolveModelConfig(
+		user: User,
+		options: { forVerification?: boolean } = {},
+	): Promise<ModelConfig> {
+		return (
+			(await this.resolveCredentialModelConfig(user, undefined, options)) ??
+			this.envVarModelConfig()
+		);
 	}
 
 	/**
@@ -1781,11 +1806,19 @@ export class InstanceAiSettingsService {
 	 * resolves. `modelName` replaces the saved model name. A self-hosted URL gets
 	 * its route from the model name, so a caller that runs another model on the
 	 * same credential builds it here instead of renaming a resolved config.
+	 * `forVerification` makes a policy block of the admin credential fail.
 	 */
-	async resolveCredentialModelConfig(user: User, modelName?: string): Promise<ModelConfig | null> {
+	async resolveCredentialModelConfig(
+		user: User,
+		modelName?: string,
+		{ forVerification = false }: { forVerification?: boolean } = {},
+	): Promise<ModelConfig | null> {
 		if (this.isDirectSelfManaged() && this.hasEnvironmentModelConnection()) return null;
 
-		const adminModelConfig = await this.resolveAdminModelConfig(modelName);
+		const adminModelConfig = await this.resolveAdminModelConfig(
+			modelName,
+			forVerification ? user : undefined,
+		);
 		if (adminModelConfig) return adminModelConfig;
 
 		const prefs = this.readUserPreferences(user);
@@ -1802,12 +1835,13 @@ export class InstanceAiSettingsService {
 	}
 
 	async resolveModelConfigForVerification(user: User, modelName?: string): Promise<ModelConfig> {
-		if (!modelName) return await this.resolveModelConfig(user);
+		const options = { forVerification: true };
+		if (!modelName) return await this.resolveModelConfig(user, options);
 		// A saved credential is built again for the selected model, because the model
 		// name decides the route of a self-hosted URL (see `customProviderFor`).
-		const credentialConfig = await this.resolveCredentialModelConfig(user, modelName);
+		const credentialConfig = await this.resolveCredentialModelConfig(user, modelName, options);
 		if (credentialConfig) return credentialConfig;
-		const config = await this.resolveModelConfig(user);
+		const config = await this.resolveModelConfig(user, options);
 		// The check runs the main model, so it uses the API format of a run
 		return (
 			withModelName(config, modelName, { apiFormat: this.environmentModelApiFormat }) ?? config
@@ -1848,7 +1882,10 @@ export class InstanceAiSettingsService {
 	}
 
 	/** `modelName` replaces the saved admin model name. Without a saved name, no admin config applies. */
-	private async resolveAdminModelConfig(modelName?: string): Promise<ModelConfig | null> {
+	private async resolveAdminModelConfig(
+		modelName?: string,
+		verifier?: User,
+	): Promise<ModelConfig | null> {
 		if (
 			this.isCloud ||
 			this.aiService.isProxyEnabled() ||
@@ -1863,6 +1900,7 @@ export class InstanceAiSettingsService {
 				INSTANCE_AI_MODEL_CREDENTIAL_POLICY,
 				'model',
 				ctx,
+				verifier,
 			);
 			if (!resolved) return null;
 

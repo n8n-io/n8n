@@ -192,6 +192,19 @@ describe('InstanceAiSettingsService (integration)', () => {
 			);
 		});
 
+		it('fails the check of the saved model with the policy error when the credential policy of the user blocks it', async () => {
+			await service.updateAdminSettings(modelUpdate, owner);
+			const enforceCredentialDecrypt = blockCredentialDecrypt();
+
+			await expect(service.resolveModelConfigForVerification(owner)).rejects.toThrow(
+				PolicyViolationError,
+			);
+			expect(enforceCredentialDecrypt).toHaveBeenCalledWith(
+				expect.objectContaining({ credentialType: 'openAiApi', projectId: null }),
+				{ kind: 'user', user: owner },
+			);
+		});
+
 		it.each([
 			['the assigned connection', false],
 			['the connection that the draft names', true],
