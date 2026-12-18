@@ -1290,11 +1290,25 @@ describe('MoveToFolderModal', () => {
 				await waitFor(() =>
 					expect(toastMock.showForWorkflow).toHaveBeenCalledWith(
 						result,
-						TEST_WORKFLOW_RESOURCE.name,
+						TEST_WORKFLOW_RESOURCE,
 						getTruncatedProjectName(teamProjects[0].name),
 					),
 				);
 				expect(toastMock.showForFolder).not.toHaveBeenCalled();
+			});
+
+			it('should skip the move toast of the list when the review toast replaced it', async () => {
+				projectsStore.moveResourceToProject = vi.fn().mockResolvedValue({ reviewRequired: true });
+				toastMock.showForWorkflow.mockReturnValueOnce(true);
+
+				await submitTransfer('workflow', TEST_WORKFLOW_RESOURCE);
+
+				await waitFor(() =>
+					expect(mockEventBus.emit).toHaveBeenCalledWith(
+						'workflow-transferred',
+						expect.objectContaining({ skipToast: true }),
+					),
+				);
 			});
 
 			it('should pass the folder result and project name to the toast', async () => {
@@ -1340,7 +1354,7 @@ describe('MoveToFolderModal', () => {
 				await waitFor(() =>
 					expect(toastMock.showForWorkflow).toHaveBeenCalledWith(
 						result,
-						TEST_WORKFLOW_RESOURCE.name,
+						TEST_WORKFLOW_RESOURCE,
 						getTruncatedProjectName(teamProjects[0].name),
 					),
 				);

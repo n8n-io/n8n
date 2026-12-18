@@ -282,7 +282,7 @@ const onSubmit = async () => {
 					destinationParentFolderId,
 					shareCredentials,
 				);
-				unpublishedByMoveToast.showForFolder(result, movedToProjectName);
+				const skipToast = unpublishedByMoveToast.showForFolder(result, movedToProjectName);
 
 				props.data.workflowListEventBus.emit('folder-transferred', {
 					source: {
@@ -303,6 +303,7 @@ const onSubmit = async () => {
 						},
 						canAccess: isFolderSelectable.value,
 					},
+					skipToast,
 				});
 			} else {
 				// Move folder within same project
@@ -337,9 +338,9 @@ const onSubmit = async () => {
 					destinationParentFolderId,
 					shareCredentials,
 				);
-				unpublishedByMoveToast.showForWorkflow(
+				const skipToast = unpublishedByMoveToast.showForWorkflow(
 					result,
-					props.data.resource.name,
+					props.data.resource,
 					movedToProjectName,
 				);
 
@@ -369,6 +370,7 @@ const onSubmit = async () => {
 						areAllUsedCredentialsShareable:
 							shareableCredentials.value.length === usedCredentials.value.length,
 					},
+					skipToast,
 				});
 			} else {
 				// Move workflow within same project

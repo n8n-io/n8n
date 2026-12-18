@@ -24,7 +24,7 @@ import { useUIStore } from '@/app/stores/ui.store';
 import { useSettingsStore } from '@n8n/stores/settings.store';
 import { getActivatableTriggerNodes } from '@/app/utils/nodeTypesUtils';
 import { useWorkflowSaving } from '@/app/composables/useWorkflowSaving';
-import { useRouter } from 'vue-router';
+import { useRoute, useRouter } from 'vue-router';
 import { useWorkflowSaveStore } from '@/app/stores/workflowSave.store';
 import {
 	getLastPublishedVersion,
@@ -70,6 +70,7 @@ import { useWorkflowReviewStatusSync } from '@/features/workflow-reviews/composa
 import { useWorkflowReviewDialogPreferences } from '@/features/workflow-reviews/composables/useWorkflowReviewDialogPreferences';
 import {
 	REVIEW_INBOX_QUERY_PARAM,
+	SUBMIT_FOR_REVIEW_ROUTE_ACTION,
 	WORKFLOW_REVIEW_REQUESTS_VIEW,
 } from '@/features/workflow-reviews/constants';
 
@@ -102,6 +103,7 @@ const workflowHistoryStore = useWorkflowHistoryStore();
 const settingsStore = useSettingsStore();
 const nodeTypesStore = useNodeTypesStore();
 const i18n = useI18n();
+const route = useRoute();
 const router = useRouter();
 const toast = useToast();
 
@@ -935,6 +937,20 @@ useKeybindings({
 		run: onUnpublish,
 	},
 });
+
+// Drop the action first so a reload does not open the dialog again.
+watch(
+	() =>
+		route.query.action === SUBMIT_FOR_REVIEW_ROUTE_ACTION && workflowDocumentStore.value.hydrated,
+	async (ready) => {
+		if (!ready) return;
+		const { action: _action, ...query } = route.query;
+		void router.replace({ query });
+		await refetchReviewStatus();
+		if (showSubmitForReview.value) showSubmitForReviewDialog.value = true;
+	},
+	{ immediate: true },
+);
 
 onMounted(() => {
 	nodeViewEventBus.on('publishWorkflow', onPublishButtonClick);
