@@ -51,6 +51,7 @@ import {
 	formatCredentialTypeConflicts,
 } from '@/errors/response-errors/credential-type-conflict.error';
 import { defaultDiscriminators, getParameterDefaults } from '@/output-schema-parameter-defaults';
+import { NodeSoftExcludeService } from '@/node-soft-exclude/node-soft-exclude.service';
 import { createAiTools, createHitlTools } from '@/tool-generation';
 
 /**
@@ -109,6 +110,7 @@ export class LoadNodesAndCredentials {
 		private readonly globalConfig: GlobalConfig,
 		private readonly moduleRegistry: ModuleRegistry,
 		private readonly executionContextHookRegistry: ExecutionContextHookRegistry,
+		private readonly nodeSoftExclude: NodeSoftExcludeService,
 	) {}
 
 	async init() {
@@ -769,18 +771,20 @@ export class LoadNodesAndCredentials {
 		createHitlTools(this.types, this.known);
 
 		// Loaders filter base nodes only. Generated tool variants are filtered here.
-		this.types.nodes = this.types.nodes.filter(({ name }) => !this.excludeNodes.includes(name));
+		// Soft-excluded nodes are filtered here too, because they can change at runtime.
+		const isExcluded = (name: string) =>
+			this.excludeNodes.includes(name) || this.nodeSoftExclude.isNodeExcluded(name);
+		this.types.nodes = this.types.nodes.filter(({ name }) => !isExcluded(name));
+		this.types.nodes = this.nodeSoftExclude.applyToDescriptions(this.types.nodes);
 		this.known.nodes = Object.fromEntries(
-			Object.entries(this.known.nodes).filter(([name]) => !this.excludeNodes.includes(name)),
+			Object.entries(this.known.nodes).filter(([name]) => !isExcluded(name)),
 		);
 		this.known.credentials = Object.fromEntries(
 			Object.entries(this.known.credentials).map(([name, credential]) => [
 				name,
 				{
 					...credential,
-					supportedNodes: credential.supportedNodes?.filter(
-						(node) => !this.excludeNodes.includes(node),
-					),
+					supportedNodes: credential.supportedNodes?.filter((node) => !isExcluded(node)),
 				},
 			]),
 		);
@@ -805,14 +809,19 @@ export class LoadNodesAndCredentials {
 		const [packageName, nodeType] = this.splitNodeType(fullNodeType);
 		const { loaders } = this;
 		const loader = loaders[packageName];
-		return !!loader && nodeType in loader.known.nodes;
+		return (
+			!!loader &&
+			nodeType in loader.known.nodes &&
+			!this.nodeSoftExclude.isNodeExcluded(fullNodeType)
+		);
 	}
 
 	getNode(fullNodeType: string): LoadedClass<INodeType | IVersionedNodeType> {
 		const [packageName, nodeType] = this.splitNodeType(fullNodeType);
 		const { loaders } = this;
 		const loader = loaders[packageName];
-		if (!loader) {
+		// A loader still knows a soft-excluded node, because the exclusion can change at runtime.
+		if (!loader || this.nodeSoftExclude.isNodeExcluded(fullNodeType)) {
 			throw new UnrecognizedNodeTypeError(packageName, nodeType);
 		}
 		const loadedNode = loader.getNode(nodeType);

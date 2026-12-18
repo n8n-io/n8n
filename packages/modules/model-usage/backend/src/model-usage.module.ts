@@ -1,3 +1,4 @@
+import type { FrontendModuleSettings } from '@n8n/api-types';
 import type { ModuleContext, ModuleInterface } from '@n8n/decorators';
 import { BackendModule, OnShutdown } from '@n8n/decorators';
 import { Container } from '@n8n/di';
@@ -12,6 +13,10 @@ export class ModelUsageModule implements ModuleInterface {
 	private collector: ModelUsageCollector | undefined;
 
 	async init() {
+		// Also with capture off: the calls recorded before stay readable until pruning deletes them.
+		// Only the main server mounts REST controllers, so workers never serve these routes.
+		await import('./model-usage.controller.js');
+
 		const { ModelUsageConfig } = await import('./model-usage.config.js');
 		// With capture off, the module records nothing: no sink, no request hook.
 		if (!Container.get(ModelUsageConfig).enabled) return;
@@ -37,6 +42,13 @@ export class ModelUsageModule implements ModuleInterface {
 		};
 	}
 
+	/** Tells the settings page whether calls are recorded, and how far back it can read them. */
+	async settings(): Promise<NonNullable<FrontendModuleSettings['model-usage']>> {
+		const { ModelUsageConfig } = await import('./model-usage.config.js');
+		const { enabled, retentionDays } = Container.get(ModelUsageConfig);
+		return { enabled, retentionDays };
+	}
+
 	async entities() {
 		const { ModelUsageEntity } = await import('./database/entities/model-usage.entity.js');
 		return [ModelUsageEntity];
@@ -48,9 +60,14 @@ export class ModelUsageModule implements ModuleInterface {
 		await this.collector?.shutdown();
 	}
 
-	// Registered also with capture off, so the rows from before still go after the retention.
+	// Pruning runs also with capture off, so the rows from before still go after the retention.
+	// Repricing runs only with capture on, so an instance that records nothing loads no prices.
 	async systemTasks() {
 		const { ModelUsagePruningTask } = await import('./model-usage-pruning.task.js');
-		return [ModelUsagePruningTask];
+		const { ModelUsageConfig } = await import('./model-usage.config.js');
+		if (!Container.get(ModelUsageConfig).enabled) return [ModelUsagePruningTask];
+
+		const { ModelUsageRepricingTask } = await import('./model-usage-repricing.task.js');
+		return [ModelUsagePruningTask, ModelUsageRepricingTask];
 	}
 }

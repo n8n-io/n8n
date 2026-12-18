@@ -1,5 +1,9 @@
 import type { InputRequiredResult, McpServer } from '@modelcontextprotocol/server';
-import { MIGRATION_REPORT_TARGET_VERSION } from '@n8n/api-types';
+import {
+	getMcpClientBrand,
+	getMcpClientType,
+	MIGRATION_REPORT_TARGET_VERSION,
+} from '@n8n/api-types';
 import { getN8nVersion, LicenseState, Logger, ModuleRegistry } from '@n8n/backend-common';
 import {
 	EventService,
@@ -26,6 +30,7 @@ import {
 	WORKFLOW_PREVIEW_APP_URI,
 	type McpAppTelemetryConfig,
 } from '@n8n/mcp-apps/server';
+import { TELEMETRY_EVENT } from '@n8n/telemetry';
 import { isRecord } from '@n8n/utils/is-record';
 import { lazyImport } from '@n8n/utils/lazy-import';
 import { createDeferredPromise, type IDeferredPromise } from '@n8n/utils/promise/deferred-promise';
@@ -77,7 +82,7 @@ import {
 	MCP_SKILLS_EXTENSION_FLAG,
 	USER_CALLED_MCP_TOOL_EVENT,
 } from './mcp.constants';
-import { FOLDER_FEATURE_TOOLS, getAllowedToolNames } from './mcp-scopes';
+import { FOLDER_FEATURE_TOOLS, getAllowedToolNames, TOOLS_BY_SCOPE } from './mcp-scopes';
 import {
 	areAgentToolsAvailable,
 	areCustomMcpServerToolsAvailable,
@@ -200,6 +205,9 @@ type McpAppTelemetryResolution = {
 	telemetry: McpAppTelemetryConfig;
 	instanceOrigin?: string;
 };
+
+// The SDK echoes the caller's tool name. Only send names from the n8n catalog.
+const KNOWN_TOOL_NAMES = new Set(Object.values(TOOLS_BY_SCOPE).flat());
 
 /** Mirrors the SDK's `isInputRequiredResult` without a value import of the SDK at boot. */
 function isInputRequired(result: ToolHandlerResult | undefined): result is InputRequiredResult {
@@ -523,9 +531,9 @@ export class McpService {
 		auth?: McpAuthContext,
 		ctx: OperationContext = {},
 	) {
-		const { McpServer } = await lazyImport<typeof import('@modelcontextprotocol/server')>(
-			async () => await import('@modelcontextprotocol/server'),
-		);
+		const { McpServer, INVALID_PARAMS } = await lazyImport<
+			typeof import('@modelcontextprotocol/server')
+		>(async () => await import('@modelcontextprotocol/server'));
 
 		const builderEnabled = this.globalConfig.endpoints.mcpBuilderEnabled;
 		const n8nConnectAvailable = builderEnabled
@@ -1003,7 +1011,48 @@ export class McpService {
 			Container.get(McpCustomServerToolsService).registerTools(registerIfAllowed, user);
 		}
 
+		this.attachToolResponseTelemetry(server, user.id, clientInfo, INVALID_PARAMS);
 		return server;
+	}
+
+	// The SDK handles tools/list and rejects missing tools before any tool handler runs.
+	private attachToolResponseTelemetry(
+		server: McpServer,
+		userId: string,
+		clientInfo: McpClientInfo | undefined,
+		invalidParamsCode: number,
+	) {
+		const clientName = typeof clientInfo?.name === 'string' ? clientInfo.name : '';
+		const caller = {
+			user_id: userId,
+			client_brand: getMcpClientBrand(clientName),
+			client_type: getMcpClientType(clientName),
+		};
+		const connect = server.connect.bind(server);
+		server.connect = async (transport) => {
+			const send = transport.send.bind(transport);
+			transport.send = async (message, options) => {
+				await send(message, options);
+				try {
+					if ('result' in message && Array.isArray(message.result.tools)) {
+						this.telemetry.track(TELEMETRY_EVENT.MCP.TOOLS_LISTED, {
+							...caller,
+							tool_count: message.result.tools.length,
+						});
+					} else if ('error' in message && message.error.code === invalidParamsCode) {
+						const name = /^Tool (.+) not found$/.exec(message.error.message)?.[1];
+						if (!name) return;
+						this.telemetry.track(TELEMETRY_EVENT.MCP.UNAVAILABLE_TOOL_REQUESTED, {
+							...caller,
+							tool_name: KNOWN_TOOL_NAMES.has(name) ? name : 'unknown',
+						});
+					}
+				} catch {
+					this.logger.debug('Could not track MCP tool response');
+				}
+			};
+			await connect(transport);
+		};
 	}
 
 	/**
