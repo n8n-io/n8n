@@ -228,6 +228,8 @@ export class AgentConfigPreparationService {
 			result.config.integrations ?? [],
 		);
 		prepared.config = reconcileNativeWebSearch(result.config);
+		const reservedToolNameError = findNewReservedToolNameError(prepared.config, previousConfig);
+		if (reservedToolNameError) throw new UserError(reservedToolNameError);
 		await assertHumanReviewSettingsAllowed(prepared.config, previousConfig);
 		await assertToolGuardrailsAllowed(prepared.config, previousConfig);
 		this.validateSubAgentRefs(prepared.config.subAgents?.agents ?? [], agentId);
