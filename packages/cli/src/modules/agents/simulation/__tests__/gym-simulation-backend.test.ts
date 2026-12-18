@@ -635,10 +635,29 @@ describe('GymSimulationBackend', () => {
 			expect(gym.openTenant).not.toHaveBeenCalled();
 		});
 
-		it('says that its worlds keep no state', async () => {
+		it('says that its worlds keep no state without an LLM mock that saves', async () => {
 			await expect(setup({ loads: false }).backend.worldsKeepState()).resolves.toBe(false);
 			await expect(setup({ bound: false }).backend.worldsKeepState()).resolves.toBe(false);
 			await expect(setup().backend.worldsKeepState()).resolves.toBe(true);
+		});
+
+		it('says that its worlds keep the scenario of an LLM mock that can save its worlds', async () => {
+			const { backend: saves } = llmMock();
+			const cannotSave: SimulationBackend = {
+				id: 'llm-mock',
+				describeTools: vi.fn(async () => []),
+				openWorld: vi.fn(),
+			};
+
+			await expect(
+				setup({ loads: false, fallback: saves }).backend.worldsKeepState(),
+			).resolves.toBe(true);
+			await expect(
+				setup({ bound: false, fallback: saves }).backend.worldsKeepState(),
+			).resolves.toBe(true);
+			await expect(
+				setup({ loads: false, fallback: cannotSave }).backend.worldsKeepState(),
+			).resolves.toBe(false);
 		});
 	});
 

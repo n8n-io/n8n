@@ -431,7 +431,8 @@ export class SimulationSessionService {
 		// A session without a world keeps the reason of the turn that lost the world, if any.
 		if (worldless) return worldless.lostWorld;
 		// Only a world with state is saved. A saved world that this main could not restore held
-		// state, also when the backend of this main keeps no state now, as a Gym that did not load.
+		// state, also when the backend of this main keeps no state now, as a Gym that did not load
+		// and has no LLM mock that saves its worlds.
 		const savedWorldLost = restored?.lost === 'world_restore_failed';
 		if (!savedWorldLost && !(await this.keepsWorldState(this.backendFor(choice)))) {
 			return undefined;
@@ -457,7 +458,7 @@ export class SimulationSessionService {
 		return true;
 	}
 
-	/** A backend without state, as the LLM mock or a Gym that did not load, loses nothing. */
+	/** A backend that cannot save its worlds, or whose worlds keep no state now, loses nothing. */
 	private async keepsWorldState(backend: SimulationBackend | undefined): Promise<boolean> {
 		if (!backend?.saveWorld) return false;
 		if (!backend.worldsKeepState) return true;
