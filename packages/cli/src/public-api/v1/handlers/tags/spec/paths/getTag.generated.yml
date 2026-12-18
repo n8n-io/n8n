@@ -1,14 +1,17 @@
 operationId: getTag
 tags:
   - Tags
-summary: Retrieves a tag
-description: Retrieves a tag.
+summary: Retrieve a tag
+description: |-
+  Retrieve a tag.
+
+  Requires the `tag:read` API key scope.
 x-required-scope: tag:read
 parameters:
   - schema:
       type: string
     required: true
-    description: The ID of the tag.
+    description: The ID of the tag
     name: tagId
     in: path
 responses:

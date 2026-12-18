@@ -1,8 +1,9 @@
 import { Logger, ModuleRegistry } from '@n8n/backend-common';
 import { WorkflowMutationHooksProxy } from '@n8n/backend-services';
 import { mockInstance } from '@n8n/backend-test-utils';
-import { GlobalConfig, InstanceAiConfig } from '@n8n/config';
-import { Service } from '@n8n/di';
+import { AgentsConfig, GlobalConfig, InstanceAiConfig } from '@n8n/config';
+import { ModuleMetadata } from '@n8n/decorators';
+import { Container, Service } from '@n8n/di';
 import { InstanceSettings } from 'n8n-core';
 import { createDeferredPromise } from '@n8n/utils/promise/deferred-promise';
 
@@ -11,18 +12,24 @@ import { SystemAgentRegistrationService } from '@/modules/agents/system-agents/s
 import { SandboxSettingsService } from '@/services/sandbox-settings.service';
 
 import { InboxSourceRegistry } from '../../inbox/inbox-source.registry';
+import { SelfHealingAgentProvider } from '../self-healing/self-healing-agent.provider';
 import { SelfHealingConfigurationService } from '../self-healing/self-healing-configuration.service';
 import { SelfHealingResultService } from '../self-healing/self-healing-result.service';
 
 import { AssistantAgentProvider } from '../assistant-agent/assistant-agent.provider';
+import { AssistantThreadCreditsService } from '../assistant-agent/assistant-thread-credits.service';
 import { AssistantTurnTracer } from '../assistant-agent/assistant-turn-trace';
+import { EvalAssistantTurnOverrides } from '../eval/eval-assistant-turn-overrides';
+import { LlmMockSimulationBackend } from '../eval/llm-mock-simulation-backend';
 import { InterruptedRunSweeper } from '../event-bus/interrupted-run-sweeper';
+import { InstanceAiCreditService } from '../instance-ai-credit.service';
 import { InstanceAiEventRelay } from '../instance-ai-event-relay.service';
 import { InstanceAiSettingsService } from '../instance-ai-settings.service';
 import { InstanceAiSetupTelemetryService } from '../instance-ai-setup-telemetry.service';
 import { InstanceAiModule } from '../instance-ai.module';
 import { InstanceAiService } from '../instance-ai.service';
 import { SelfHealingInvestigationService } from '../self-healing/self-healing-investigation.service';
+import { AssistantTurnOverrides } from '../turn-setup/assistant-turn-overrides';
 
 const {
 	loadSuggestionEventRelay,
@@ -31,6 +38,7 @@ const {
 	loadConfigurationController,
 	loadEvalController,
 	loadAssistantAgentController,
+	loadAssistantAgentEvalController,
 } = vi.hoisted(() => ({
 	loadSuggestionEventRelay: vi.fn(),
 	createSuggestionEventRelay: vi.fn(),
@@ -38,6 +46,7 @@ const {
 	loadConfigurationController: vi.fn(),
 	loadEvalController: vi.fn(),
 	loadAssistantAgentController: vi.fn(),
+	loadAssistantAgentEvalController: vi.fn(),
 }));
 
 vi.mock('@/credentials/instance-credential-broker', () => ({
@@ -60,6 +69,9 @@ vi.mock('../instance-ai-event-relay.service', () => ({
 vi.mock('../event-bus/interrupted-run-sweeper', () => ({
 	InterruptedRunSweeper: vi.fn(),
 }));
+vi.mock('../self-healing/self-healing-agent.provider', () => ({
+	SelfHealingAgentProvider: vi.fn(),
+}));
 vi.mock('../self-healing/self-healing-configuration.service', () => ({
 	SelfHealingConfigurationService: vi.fn(),
 }));
@@ -67,7 +79,13 @@ vi.mock('../self-healing/self-healing-result.service', () => ({
 	SelfHealingResultService: vi.fn(),
 }));
 vi.mock('../instance-ai.service', () => ({ InstanceAiService: vi.fn() }));
+// The real backend imports the eval mocks, which are slow to load.
+vi.mock('../eval/llm-mock-simulation-backend', () => ({ LlmMockSimulationBackend: vi.fn() }));
 vi.mock('../assistant-agent/assistant-agent.provider', () => ({ AssistantAgentProvider: vi.fn() }));
+vi.mock('../assistant-agent/assistant-thread-credits.service', () => ({
+	AssistantThreadCreditsService: vi.fn(),
+}));
+vi.mock('../instance-ai-credit.service', () => ({ InstanceAiCreditService: vi.fn() }));
 vi.mock('@/modules/agents/system-agents/system-agent-registration.service', () => ({
 	SystemAgentRegistrationService: vi.fn(),
 }));
@@ -77,12 +95,17 @@ vi.mock('../self-healing/self-healing-investigation.service', () => ({
 vi.mock('../instance-ai.controller', () => ({}));
 vi.mock('../assistant.controller', () => ({}));
 vi.mock('../mcp/instance-ai-mcp-connection.controller', () => ({}));
+vi.mock('../unpublished-workflows-reminder/unpublished-workflows-reminder.controller', () => ({}));
 vi.mock('../self-healing/self-healing-configurations.controller', () => {
 	loadConfigurationController();
 	return {};
 });
 vi.mock('../assistant-agent/assistant-agent.controller', () => {
 	loadAssistantAgentController();
+	return {};
+});
+vi.mock('../eval/assistant-agent-eval.controller', () => {
+	loadAssistantAgentEvalController();
 	return {};
 });
 vi.mock('../eval/eval.controller', () => {
@@ -115,14 +138,17 @@ describe('InstanceAiModule.init', () => {
 		const sources = mockInstance(InboxSourceRegistry);
 		const mutationHooks = mockInstance(WorkflowMutationHooksProxy);
 		const configurations = mockInstance(SelfHealingConfigurationService);
-		mockInstance(SelfHealingResultService);
+		const results = mockInstance(SelfHealingResultService);
 		mockInstance(InstanceCredentialBroker);
 		mockInstance(SandboxSettingsService);
 		const settings = mockInstance(InstanceAiSettingsService);
 		mockInstance(InstanceAiSetupTelemetryService);
 		mockInstance(InstanceAiEventRelay);
+		mockInstance(LlmMockSimulationBackend);
 		const runtime = mockInstance(InstanceAiService);
 		const tracer = mockInstance(AssistantTurnTracer);
+		const credits = mockInstance(InstanceAiCreditService);
+		const threadCredits = mockInstance(AssistantThreadCreditsService);
 		const sweeper = mockInstance(InterruptedRunSweeper);
 		sweeper.sweep.mockResolvedValue();
 		const investigations = mockInstance(SelfHealingInvestigationService);
@@ -134,6 +160,7 @@ describe('InstanceAiModule.init', () => {
 			config,
 			mutationHooks,
 			configurations,
+			results,
 			sources,
 			sweeper,
 			investigations,
@@ -142,6 +169,8 @@ describe('InstanceAiModule.init', () => {
 			settings,
 			runtime,
 			tracer,
+			credits,
+			threadCredits,
 		};
 	}
 
@@ -172,7 +201,7 @@ describe('InstanceAiModule.init', () => {
 	});
 
 	it('loads suggestion listeners only when workflow suggestions are enabled', async () => {
-		const { config, sources, investigations, mutationHooks, configurations } = setup();
+		const { config, sources, investigations, mutationHooks, configurations, results } = setup();
 
 		await new InstanceAiModule().init();
 		await vi.waitFor(() => expect(investigations.reconcile).toHaveBeenCalledOnce());
@@ -198,7 +227,30 @@ describe('InstanceAiModule.init', () => {
 		expect(sources.register).toHaveBeenCalledWith(
 			expect.objectContaining({ type: 'self_healing_result' }),
 		);
+		results.isInboxAvailable.mockResolvedValue(false);
+		await expect(sources.register.mock.calls[0][0].isEnabled()).resolves.toBe(false);
+		expect(results.isInboxAvailable).toHaveBeenCalledOnce();
 	});
+
+	it.each([true, false])(
+		'registers self-healing without Assistant chat only when Agents loads (%s)',
+		async (loaded) => {
+			const { config, investigations } = setup();
+			config.workflowSuggestionsEnabled = true;
+			const modules = mockInstance(ModuleRegistry);
+			Object.defineProperty(modules, 'eligibleModules', { get: () => ['instance-ai', 'agents'] });
+			const metadata = mockInstance(ModuleMetadata);
+			if (loaded) metadata.get.mockReturnValue({ class: InstanceAiModule });
+			const systemAgents = mockInstance(SystemAgentRegistrationService);
+			const provider = mockInstance(SelfHealingAgentProvider);
+
+			await new InstanceAiModule().init();
+
+			if (loaded) expect(systemAgents.register).toHaveBeenCalledExactlyOnceWith(provider);
+			else expect(systemAgents.register).not.toHaveBeenCalled();
+			await vi.waitFor(() => expect(investigations.reconcile).toHaveBeenCalledOnce());
+		},
+	);
 
 	it.each(['worker', 'webhook'] as const)(
 		'keeps the Assistant runtime off %s processes',
@@ -288,7 +340,7 @@ describe('InstanceAiModule.init', () => {
 	});
 
 	it('registers the Assistant agent only when it is enabled and the agents module starts', async () => {
-		const { config, investigations } = setup();
+		const { config, investigations, credits, threadCredits } = setup();
 		const systemAgents = mockInstance(SystemAgentRegistrationService);
 		systemAgents.register.mockResolvedValue();
 		const provider = mockInstance(AssistantAgentProvider);
@@ -299,11 +351,14 @@ describe('InstanceAiModule.init', () => {
 		await new InstanceAiModule().init();
 		await vi.waitFor(() => expect(investigations.reconcile).toHaveBeenCalledOnce());
 		expect(systemAgents.register).not.toHaveBeenCalled();
+		expect(credits.useAgentThreadCredits).not.toHaveBeenCalled();
 
 		config.assistantAgentEnabled = true;
 		await new InstanceAiModule().init();
 		await vi.waitFor(() => expect(investigations.reconcile).toHaveBeenCalledTimes(2));
 		expect(systemAgents.register).toHaveBeenCalledWith(provider);
+		// Assistant agent threads keep their credit total in the Agents memory.
+		expect(credits.useAgentThreadCredits).toHaveBeenCalledWith(threadCredits);
 
 		eligibleModules = ['instance-ai'];
 		systemAgents.register.mockClear();
@@ -359,7 +414,49 @@ describe('InstanceAiModule.init', () => {
 		expect(loadEvalController).toHaveBeenCalledOnce();
 	});
 
-	it('starts reconciliation after the interrupted-run sweep finishes', async () => {
+	it('registers the eval turn overrides only on an eval instance, also without the Assistant agent', async () => {
+		const { config, investigations } = setup();
+		Container.set(AssistantTurnOverrides, new AssistantTurnOverrides());
+
+		await new InstanceAiModule().init();
+		await vi.waitFor(() => expect(investigations.reconcile).toHaveBeenCalledOnce());
+
+		expect(Container.get(AssistantTurnOverrides)).not.toBeInstanceOf(EvalAssistantTurnOverrides);
+
+		config.evalInstance = true;
+		await new InstanceAiModule().init();
+		await vi.waitFor(() => expect(investigations.reconcile).toHaveBeenCalledTimes(2));
+
+		expect(Container.get(AssistantTurnOverrides)).toBeInstanceOf(EvalAssistantTurnOverrides);
+	});
+
+	it('registers the Assistant agent eval overrides and routes only on an eval instance', async () => {
+		const { config, investigations } = setup();
+		Container.set(AssistantTurnOverrides, new AssistantTurnOverrides());
+		config.assistantAgentEnabled = true;
+		const evalOverrides = mockInstance(EvalAssistantTurnOverrides);
+		const overridesAtRegistration: unknown[] = [];
+		mockInstance(SystemAgentRegistrationService).register.mockImplementation(async () => {
+			overridesAtRegistration.push(Container.get(AssistantTurnOverrides));
+		});
+		mockInstance(AssistantAgentProvider);
+		const modules = mockInstance(ModuleRegistry);
+		Object.defineProperty(modules, 'eligibleModules', { get: () => ['instance-ai', 'agents'] });
+
+		await new InstanceAiModule().init();
+		await vi.waitFor(() => expect(investigations.reconcile).toHaveBeenCalledOnce());
+		expect(overridesAtRegistration[0]).not.toBe(evalOverrides);
+		expect(loadAssistantAgentEvalController).not.toHaveBeenCalled();
+
+		config.evalInstance = true;
+		await new InstanceAiModule().init();
+		await vi.waitFor(() => expect(investigations.reconcile).toHaveBeenCalledTimes(2));
+		// The provider resolves the overrides at registration, so they must be set before.
+		expect(overridesAtRegistration[1]).toBe(evalOverrides);
+		expect(loadAssistantAgentEvalController).toHaveBeenCalledOnce();
+	});
+
+	it('reconciles investigations independently of the Assistant sweep', async () => {
 		const { sweeper, investigations } = setup();
 		const sweep = createDeferredPromise();
 		sweeper.sweep.mockReturnValue(sweep.promise);
@@ -367,9 +464,8 @@ describe('InstanceAiModule.init', () => {
 		await new InstanceAiModule().init();
 		await vi.waitFor(() => expect(sweeper.sweep).toHaveBeenCalledOnce());
 
-		expect(investigations.reconcile).not.toHaveBeenCalled();
-		sweep.resolve();
 		await vi.waitFor(() => expect(investigations.reconcile).toHaveBeenCalledOnce());
+		sweep.resolve();
 	});
 
 	it('reports a startup reconciliation failure', async () => {
@@ -380,11 +476,13 @@ describe('InstanceAiModule.init', () => {
 		await new InstanceAiModule().init();
 
 		await vi.waitFor(() =>
-			expect(logger.error).toHaveBeenCalledWith('Startup run reconciliation failed', { error }),
+			expect(logger.error).toHaveBeenCalledWith('Startup investigation reconciliation failed', {
+				error,
+			}),
 		);
 	});
 
-	it('reports a rejected sweep without starting reconciliation', async () => {
+	it('reports a rejected sweep and still reconciles investigations', async () => {
 		const { sweeper, investigations, logger } = setup();
 		const error = new Error('Interrupted-run sweep failed.');
 		sweeper.sweep.mockRejectedValue(error);
@@ -396,7 +494,44 @@ describe('InstanceAiModule.init', () => {
 				error,
 			}),
 		);
-		expect(investigations.reconcile).not.toHaveBeenCalled();
+		await vi.waitFor(() => expect(investigations.reconcile).toHaveBeenCalledOnce());
+	});
+
+	it('registers the LLM mock simulation backend only when the agents module starts', async () => {
+		setup();
+		const { SimulationBackendRegistry } = await import(
+			'@/modules/agents/simulation/simulation-backend-registry.js'
+		);
+		const registry = mockInstance(SimulationBackendRegistry);
+		const backend = mockInstance(LlmMockSimulationBackend);
+		const modules = mockInstance(ModuleRegistry);
+		let eligibleModules = ['instance-ai', 'agents'];
+		Object.defineProperty(modules, 'eligibleModules', { get: () => eligibleModules });
+
+		await new InstanceAiModule().init();
+		expect(registry.register).toHaveBeenCalledWith(backend);
+
+		eligibleModules = ['instance-ai'];
+		registry.register.mockClear();
+		await new InstanceAiModule().init();
+		expect(registry.register).not.toHaveBeenCalled();
+	});
+
+	it('registers the LLM mock also when the operator selects the AI Gym', async () => {
+		setup();
+		const { SimulationBackendRegistry } = await import(
+			'@/modules/agents/simulation/simulation-backend-registry.js'
+		);
+		const registry = mockInstance(SimulationBackendRegistry);
+		const backend = mockInstance(LlmMockSimulationBackend);
+		const modules = mockInstance(ModuleRegistry);
+		Object.defineProperty(modules, 'eligibleModules', { get: () => ['instance-ai', 'agents'] });
+		mockInstance(AgentsConfig, { simulationBackend: 'gym' });
+
+		await new InstanceAiModule().init();
+
+		// A test chat that started on the LLM mock keeps it.
+		expect(registry.register).toHaveBeenCalledWith(backend);
 	});
 
 	afterEach(() => {

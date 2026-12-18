@@ -13,6 +13,7 @@ export * from './execution-context';
 export * from './execution-context-establishment-hooks';
 export * from './execution-cancellation';
 export * from './redaction-channels';
+export * from './credential-data';
 export * from './dynamic-credentials-helpers';
 export * from './safe-regex';
 export * from './global-state';
@@ -32,12 +33,14 @@ export { isNativelyEvaluable } from './expressions/native-evaluation';
 export * from './sub-workflow-output';
 export * from './run-execution-data-factory';
 export * from './message-event-bus';
+export * from './execution-blocked-reason';
 export * from './execution-status';
 export * from './trimmed-task-data';
 export * from './expression';
 export * from './expressions/expression-helpers';
 export * from './from-ai-parse-utils';
 export * from './node-helpers';
+export * from './node-operations';
 export * from './node-annotations';
 export * from './node-validation';
 export * from './node-grouping-validation';
@@ -121,9 +124,12 @@ export * from './node-parameters/node-parameter-value-type-guard';
 export * from './node-parameters/path-utils';
 export * from './evaluation-helpers';
 export * from './workflow-diff';
+export * from './workflow-settings-scope';
 export * from './connections-diff';
 export * from './workflow-environments-helper';
 export { evaluateJmespathQuery, JmespathQueryError } from './jmespath-query';
+export { decodePathValue, requestPath, requestUrl } from './request-target';
+export type { RequestPath, RequestUrl } from './request-target';
 
 export type {
 	DocMetadata,

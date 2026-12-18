@@ -1,14 +1,21 @@
 import { i18nInstance } from '@n8n/i18n';
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
-import { enableAutoUnmount, flushPromises, mount } from '@vue/test-utils';
-import { computed, defineComponent, h, isReadonly, ref, nextTick } from 'vue';
+import { enableAutoUnmount, flushPromises, mount, type VueWrapper } from '@vue/test-utils';
+import { computed, defineComponent, h, isReadonly, ref, nextTick, type Ref } from 'vue';
 import Draggable from 'vuedraggable';
 import { createMemoryHistory, createRouter } from 'vue-router';
 import { AGENT_SESSION_DETAIL_VIEW } from '../constants';
 import { AGENT_SUMMARY_WAIT_TIMEOUT } from '@/app/constants/durations';
-import { APPROVAL_TOOL_NAME, N8N_CHAT_ACTION_TOOL_NAME, WAIT_TOOL_NAME } from '@n8n/api-types';
+import {
+	AGENT_CHAT_DATA_ATTACHMENT_ACCEPT,
+	AI_GATEWAY_MANAGED_TAG,
+	APPROVAL_TOOL_NAME,
+	N8N_CHAT_ACTION_TOOL_NAME,
+	WAIT_TOOL_NAME,
+} from '@n8n/api-types';
 import type {
 	AgentChatQueueItem,
+	AgentConfigValidationIssue,
 	AgentBackgroundJobDto,
 	AgentSseEvent,
 	ProviderAttachmentCapabilities,
@@ -16,29 +23,33 @@ import type {
 import { createDeferredPromise } from '@n8n/utils/promise/deferred-promise';
 import type { ChatMessage } from '@/features/ai/shared/agentsChat/types';
 import AgentChatPanel from '../components/AgentChatPanel.vue';
+import type { AgentChatChannel } from '../composables/useAgentApi';
 import AgentTestDock from '../components/AgentTestDock.vue';
 import AgentTestChatPage from '../components/AgentTestChatPage.vue';
 import {
 	buildAgentConfigFingerprint,
 	type AgentConfigFingerprint,
 } from '../composables/agentTelemetry.utils';
-import type { AgentJsonConfig } from '../types';
+import type { AgentChatSend, AgentJsonConfig } from '@/features/agents/types';
 import AgentChatPlan from '../components/AgentChatPlan.vue';
 import { planMessage, planView, planTask, planSnapshot } from './fixtures/agent-plan';
 import type { AgentsChatInteractionExtension } from '@/features/ai/shared/agentsChat/interactionRegistry';
 import { INTERACTION_EXTENSION_TOOL_NAME } from '@/features/ai/shared/agentsChat/constants';
 import {
 	TEST_EXTENSION_KEY,
-	testInteractionExtension,
 	testInteractionExtensions,
-	type TestCardInput,
 } from '@/features/ai/shared/agentsChat/__tests__/fixtures/testInteractionExtension';
 
 // A live panel from an earlier test retries its queued message when the shared mocks change.
 enableAutoUnmount(afterEach);
 
 type PanelVm = { sendMessageFromOutside: (message: string, files?: File[]) => void };
+type FocusVm = { focusOpenInteraction: () => void; isAwaitingUserApproval: boolean };
 const isMacOsMock = ref(false);
+vi.mock('@/app/stores/posthog.store', () => ({
+	usePostHog: () => ({ isFeatureEnabled: () => false, isVariantEnabled: () => false }),
+}));
+
 vi.mock('@n8n/composables/useDeviceSupport', () => ({
 	useDeviceSupport: () => ({ isMacOs: isMacOsMock.value }),
 }));
@@ -65,6 +76,32 @@ const clearBudgetNoticesMock = vi.fn((codes: ReadonlySet<string>) => {
 	});
 });
 const isStreamingMock = ref(false);
+const lowBalanceNudgeMock = ref<{ level: 'low'; balance: number; runsLeft: number }>();
+const checkLowBalanceAfterReplyMock = vi.fn();
+let lowBalanceChatKeyMock: (() => string | undefined) | undefined;
+vi.mock('@/experiments/gatewayCreditsTopUpNudges/composables/useLowBalanceChatNudge', () => ({
+	useLowBalanceChatNudge: (
+		_placement: string,
+		options: { currentChatKey?: () => string | undefined },
+	) => {
+		lowBalanceChatKeyMock = options.currentChatKey;
+		return {
+			nudge: computed(() => lowBalanceNudgeMock.value),
+			checkAfterReply: checkLowBalanceAfterReplyMock,
+			dismiss: () => {
+				lowBalanceNudgeMock.value = undefined;
+			},
+		};
+	},
+}));
+vi.mock('@/experiments/gatewayCreditsTopUpNudges/components/LowBalanceChatCard.vue', () => ({
+	default: {
+		name: 'LowBalanceChatCard',
+		props: ['nudge', 'subject', 'source'],
+		template: '<div data-testid="low-balance-chat-card" />',
+	},
+}));
+const sessionTestTaskIdMock = ref<string>();
 const isSubmittingMock = ref(false);
 const isLoadingHistoryMock = ref(false);
 const trackSubmittedMessageMock = vi.fn();
@@ -127,7 +164,7 @@ const fatalErrorMock = ref<{ missing: string[] } | null>(null);
 
 const defaultAgentConfig: AgentJsonConfig = {
 	name: 'Agent',
-	model: 'anthropic/claude-sonnet-4-5',
+	model: 'anthropic/claude-sonnet-5-5',
 	instructions: 'Help.',
 };
 
@@ -161,6 +198,7 @@ vi.mock('@n8n/i18n', async (importOriginal) => {
 			'agents.chat.backgroundTasks.stopAll': 'Stop all tasks',
 			'agents.chat.backgroundTasks.status.waiting': 'Waiting',
 			'agents.chat.backgroundTasks.status.suspended': 'Waiting for approval',
+			'agents.chat.backgroundTasks.status.waitingForYou': 'Waiting for you',
 			'agents.chat.backgroundTasks.approvalFor': `Approval for ${options?.interpolate?.title}`,
 			'agents.chat.backgroundTasks.status.running': 'Running',
 			'agents.chat.backgroundTasks.status.stopping': 'Stopping…',
@@ -185,6 +223,9 @@ vi.mock('../components/AgentSessionTimelinePanel.vue', () => ({
 }));
 
 vi.mock('@n8n/design-system', async (importOriginal) => ({
+	N8nAttachment: (await importOriginal<typeof import('@n8n/design-system')>()).N8nAttachment,
+	N8nAttachmentGroup: (await importOriginal<typeof import('@n8n/design-system')>())
+		.N8nAttachmentGroup,
 	N8nApprovalCard: (await importOriginal<typeof import('@n8n/design-system')>()).N8nApprovalCard,
 	N8nAiActivityStepGroup: (await importOriginal<typeof import('@n8n/design-system')>())
 		.N8nAiActivityStepGroup,
@@ -203,13 +244,18 @@ vi.mock('@n8n/design-system', async (importOriginal) => ({
 	N8nCard: { template: '<div><slot /></div>' },
 	N8nDropdownMenu: { template: '<div><slot name="trigger" /></div>' },
 	N8nHoverCard: { template: '<div><slot name="trigger" /></div>' },
-	N8nHeading: { template: '<div><slot /></div>' },
-	N8nIcon: { name: 'N8nIcon', props: ['icon', 'spin'], template: '<i />' },
+	N8nSpinner: { name: 'N8nSpinner', props: ['type', 'size'], template: '<span />' },
+	N8nIcon: { name: 'N8nIcon', props: ['icon'], template: '<i />' },
 	N8nIconButton: {
 		emits: ['click'],
 		template: '<button v-bind="$attrs" @click="$emit(\'click\')" />',
 	},
-	N8nScrollArea: { template: '<div><slot /></div>' },
+	N8nScrollArea: (await importOriginal<typeof import('@n8n/design-system')>()).N8nScrollArea,
+	N8nChatScrollArea: {
+		name: 'N8nChatScrollArea',
+		template: '<div data-test-id="chat-scroll-area"><slot /><slot name="input" /></div>',
+		methods: { scrollToBottom: vi.fn() },
+	},
 	N8nText: { template: '<span><slot /></span>' },
 	N8nTooltip: { template: '<div><slot /></div>' },
 	TOOLTIP_DELAY_MS: 500,
@@ -267,6 +313,7 @@ vi.mock('@/features/ai/shared/components/ChatInputBase.vue', async () => {
 			props: [
 				'modelValue',
 				'placeholder',
+				'placeholderPreview',
 				'isStreaming',
 				'showStopButton',
 				'canSubmit',
@@ -286,6 +333,8 @@ vi.mock('@/features/ai/shared/components/ChatInputBase.vue', async () => {
 					},
 					openFilePicker: openFilePickerMock,
 					getInputElement: () => input.value,
+					getEditorElement: () => input.value,
+					getTokenEditor: () => undefined,
 				});
 				return { input };
 			},
@@ -308,7 +357,7 @@ vi.mock('../components/AgentChatMessageList.vue', async () => {
 			name: 'AgentChatMessageList',
 			// Renders the message-actions slot once, as the real list does for a finished reply.
 			template:
-				'<div data-testid="message-list-stub" :data-extension-keys="extensionKeys"><slot name="message-actions" :message="{ id: \'reply-1\' }" execution-id="exec-1" /><slot name="status" /></div>',
+				'<div data-testid="message-list-stub" :data-extension-keys="extensionKeys"><slot name="message-actions" :message="{ id: \'reply-1\' }" execution-id="exec-1" /><slot name="reply-end" /><slot name="status" /></div>',
 			props: [
 				'messages',
 				'messagingState',
@@ -319,6 +368,8 @@ vi.mock('../components/AgentChatMessageList.vue', async () => {
 				'taskTraceRoute',
 				'preparingSummary',
 				'summaryMissing',
+				'testRun',
+				'dockedToolCallId',
 			],
 			emits: ['send-to-assistant', 'increase-budget', 'retry'],
 			setup() {
@@ -359,6 +410,9 @@ vi.mock('../composables/useAgentChatStream', () => ({
 			isStreaming: isStreamingMock,
 			isSubmitting: isSubmittingMock,
 			isLoadingHistory: isLoadingHistoryMock,
+			hasOlderMessages: ref(false),
+			loadOlderMessages: vi.fn(),
+			getFullHistory: async () => messagesMock.value,
 			queuedMessages: queuedMessagesMock,
 			removingQueueIds: ref(new Set()),
 			steeringQueueIds: steeringQueueIdsMock,
@@ -379,6 +433,7 @@ vi.mock('../composables/useAgentChatStream', () => ({
 			cancelAndSteer: cancelAndSteerMock,
 			dismissFatalError: vi.fn(),
 			clearBudgetNotices: clearBudgetNoticesMock,
+			sessionTestTaskId: sessionTestTaskIdMock,
 		};
 	},
 }));
@@ -388,6 +443,7 @@ vi.mock('../composables/useAgentTelemetry', () => ({
 		trackSubmittedMessage: trackSubmittedMessageMock,
 		trackSentMessageToN8nChatAgent: trackSentMessageToN8nChatAgentMock,
 		trackClickedNewTestChat: vi.fn(),
+		trackStartedNewTestRun: vi.fn(),
 	}),
 }));
 
@@ -410,6 +466,8 @@ describe('AgentChatPanel', () => {
 		isReorderingQueueMock.value = false;
 		messagesMock.value = [];
 		isStreamingMock.value = false;
+		lowBalanceNudgeMock.value = undefined;
+		sessionTestTaskIdMock.value = undefined;
 		isSubmittingMock.value = false;
 		isLoadingHistoryMock.value = false;
 		queuedMessagesMock.value = [];
@@ -432,22 +490,31 @@ describe('AgentChatPanel', () => {
 	function mountPanel(
 		overrides: Partial<{
 			visible: boolean;
+			autofocus: boolean;
 			continueSessionId: string;
 			agentConfig: AgentJsonConfig | null;
 			attachmentCapabilities: ProviderAttachmentCapabilities;
-			beforeSend: () => Promise<void> | void;
+			acceptedMimeTypes: string;
+			beforeSend: NonNullable<InstanceType<typeof AgentChatPanel>['$props']['beforeSend']>;
 			backgroundJobsActive: boolean;
+			scheduleTestDisabledReason: string;
+			scheduleTestValidationIssues: AgentConfigValidationIssue[];
 			increaseBudget: (payload: {
 				field: 'monthlyBudgetUsd' | 'sessionCostCapUsd';
 				amount: number;
 			}) => Promise<boolean>;
-			channel: 'chat' | 'n8n-chat';
+			channel: AgentChatChannel;
 			centerEmptyState: boolean;
+			animateComposerMove: boolean;
 			newSession: boolean;
-			clientContext: () => Record<string, unknown> | undefined;
+			clientContext: (message: { text: string }) => Record<string, unknown> | undefined;
 			placeholder: string;
+			placeholderPreview: Readonly<Ref<string | undefined>>;
 			showAttachButton: boolean;
 			interactionExtensions: readonly AgentsChatInteractionExtension[];
+			disabled: boolean;
+			chatMode: 'test' | 'live';
+			inputDraft: string;
 		}> = {},
 		attachTo?: HTMLElement,
 		slots?: Record<string, string | ((props: Record<string, unknown>) => unknown)>,
@@ -478,6 +545,54 @@ describe('AgentChatPanel', () => {
 		});
 	}
 
+	it.each([true, false])(
+		'focuses only the visible Assistant composer (visible: %s)',
+		async (visible) => {
+			const wrapper = mountPanel({ autofocus: true, visible });
+			await flushPromises();
+			expect(focusInputMock).toHaveBeenCalledTimes(visible ? 1 : 0);
+			await wrapper.setProps({ visible: true });
+			await flushPromises();
+			expect(focusInputMock).toHaveBeenCalled();
+		},
+	);
+
+	it.each(['visible', 'autofocus'] as const)(
+		'focuses the Assistant on page load and when %s is enabled',
+		async (prop) => {
+			const outside = document.createElement('input');
+			document.body.append(outside);
+			outside.focus();
+			const wrapper = mountPanel({ autofocus: true }, document.body);
+			try {
+				await flushPromises();
+				expect(document.activeElement).toBe(wrapper.get('textarea').element);
+				await wrapper.setProps({ [prop]: false });
+				outside.focus();
+				await wrapper.setProps({ [prop]: true });
+				await flushPromises();
+				expect(document.activeElement).toBe(wrapper.get('textarea').element);
+			} finally {
+				wrapper.unmount();
+				outside.remove();
+			}
+		},
+	);
+
+	it('reports draft changes without putting placeholder prompts in the draft', async () => {
+		const wrapper = mountPanel({ placeholder: 'Build a news agent' });
+		expect(wrapper.emitted('content-change')).toEqual([[false]]);
+		const input = wrapper.findComponent({ name: 'ChatInputBase' });
+		input.vm.$emit('update:modelValue', 'My draft');
+		await nextTick();
+		expect(wrapper.emitted('content-change')).toEqual([[false], [true]]);
+		await wrapper.setProps({ placeholder: 'Build another agent' });
+		expect(input.props('modelValue')).toBe('My draft');
+		input.vm.$emit('update:modelValue', '');
+		await nextTick();
+		expect(wrapper.emitted('content-change')).toEqual([[false], [true], [false]]);
+	});
+
 	it('submits a message when Web Crypto is unavailable', async () => {
 		const actual = await vi.importActual<typeof import('../composables/agentTelemetry.utils')>(
 			'../composables/agentTelemetry.utils',
@@ -499,6 +614,7 @@ describe('AgentChatPanel', () => {
 				'Hello',
 				undefined,
 				expect.any(Function),
+				undefined,
 				undefined,
 			);
 			sendMessageMock.mock.lastCall?.[2]?.();
@@ -530,6 +646,23 @@ describe('AgentChatPanel', () => {
 				status: 'error',
 			},
 		];
+		const chatModeCases: Array<{ chatMode: 'test' | 'live'; testRun: boolean }> = [
+			{ chatMode: 'test', testRun: true },
+			{ chatMode: 'live', testRun: false },
+		];
+		it.each(chatModeCases)(
+			'tells the message list whether the chat is a test run ($chatMode)',
+			async (input) => {
+				messagesMock.value = failedMessages([]);
+				const wrapper = mountPanel({ chatMode: input.chatMode });
+				await flushPromises();
+				expect(wrapper.findComponent({ name: 'AgentChatMessageList' }).props('testRun')).toBe(
+					input.testRun,
+				);
+				wrapper.unmount();
+			},
+		);
+
 		it('sends the original text and attachment through the normal send action', async () => {
 			const beforeSend = vi.fn();
 			const file = new File(['invoice'], 'invoice.txt', { type: 'text/plain' });
@@ -545,6 +678,7 @@ describe('AgentChatPanel', () => {
 				'Find the invoice',
 				[file],
 				expect.any(Function),
+				undefined,
 				undefined,
 			);
 			expect(messagesMock.value.at(-1)?.status).toBe('error');
@@ -581,6 +715,7 @@ describe('AgentChatPanel', () => {
 					'Find the invoice',
 					withFile ? [file] : undefined,
 					expect.any(Function),
+					undefined,
 					undefined,
 				);
 				wrapper.unmount();
@@ -739,141 +874,73 @@ describe('AgentChatPanel', () => {
 			wrapper.unmount();
 		});
 
-		describe('composerResumeData', () => {
-			const composer = (wrapper: ReturnType<typeof mountPanel>) =>
-				wrapper.findComponent({ name: 'ChatInputBase' });
+		function openExtensionMessage(): ChatMessage {
+			return {
+				id: 'assistant-1',
+				role: 'assistant',
+				content: '',
+				status: 'awaitingUser',
+				interactive: {
+					toolName: INTERACTION_EXTENSION_TOOL_NAME,
+					extensionKey: TEST_EXTENSION_KEY,
+					toolCallId: 'tc-ext',
+					runId: 'run-ext',
+					input: { question: 'Continue?', tool: 'ask_host' },
+				},
+			};
+		}
 
-			function openExtensionMessage(): ChatMessage {
-				return {
-					id: 'assistant-1',
-					role: 'assistant',
-					content: '',
-					status: 'awaitingUser',
-					interactive: {
-						toolName: INTERACTION_EXTENSION_TOOL_NAME,
-						extensionKey: TEST_EXTENSION_KEY,
-						toolCallId: 'tc-ext',
-						runId: 'run-ext',
-						input: { question: 'Continue?', tool: 'ask_host' },
-					},
-				};
-			}
+		describe('open card in place of the composer', () => {
+			const dockedToolCallId = (wrapper: ReturnType<typeof mountPanel>) =>
+				wrapper.findComponent({ name: 'AgentChatMessageList' }).props('dockedToolCallId');
 
-			function withComposerResumeData(
-				composerResumeData: (input: TestCardInput, text: string) => unknown,
-			): readonly AgentsChatInteractionExtension[] {
-				return [{ ...testInteractionExtension, composerResumeData }];
-			}
-
-			it('answers the open extension card with the resume data of its extension', async () => {
-				messagesMock.value = [openExtensionMessage()];
-				resumeMock.mockResolvedValueOnce('sent');
-				const composerResumeData = vi.fn((_input: TestCardInput, text: string) => ({
-					approved: false,
-					feedback: text,
-				}));
-				const wrapper = mountPanel({
-					interactionExtensions: withComposerResumeData(composerResumeData),
-				});
-				const input = composer(wrapper);
-
-				input.vm.$emit('update:modelValue', 'use Teams instead');
-				input.vm.$emit('submit');
-				await flushPromises();
-
-				expect(composerResumeData).toHaveBeenCalledWith(
-					{ question: 'Continue?', tool: 'ask_host' },
-					'use Teams instead',
+			it('shows the open card in place of the composer, then restores the draft', async () => {
+				const wrapper = mountPanel(
+					{ interactionExtensions: testInteractionExtensions },
+					document.body,
 				);
-				expect(resumeMock).toHaveBeenCalledWith(
-					{
-						runId: 'run-ext',
-						toolCallId: 'tc-ext',
-						resumeData: { approved: false, feedback: 'use Teams instead' },
-					},
-					expect.any(Function),
-				);
-				expect(cancelAndSteerMock).not.toHaveBeenCalled();
-				expect(sendMessageMock).not.toHaveBeenCalled();
+				try {
+					wrapper.findComponent({ name: 'ChatInputBase' }).vm.$emit('update:modelValue', 'Draft');
+					messagesMock.value = [openExtensionMessage()];
+					await flushPromises();
 
-				resumeMock.mock.lastCall?.[1]?.();
-				await nextTick();
-				expect(input.props('modelValue')).toBe('');
-				wrapper.unmount();
+					const docked = wrapper.get('[data-testid="agent-chat-approvals"]');
+					expect(docked.find('[data-testid="test-card"]').exists()).toBe(true);
+					expect(wrapper.findComponent({ name: 'ChatInputBase' }).exists()).toBe(false);
+					expect(dockedToolCallId(wrapper)).toBe('tc-ext');
+
+					(wrapper.vm as unknown as FocusVm).focusOpenInteraction();
+					const answer = docked.get('[data-testid="test-card-answer"]');
+					expect(document.activeElement).toBe(answer.element);
+
+					await answer.trigger('click');
+					expect(resumeMock).toHaveBeenCalledExactlyOnceWith(
+						{ runId: 'run-ext', toolCallId: 'tc-ext', resumeData: { answer: 'yes' } },
+						undefined,
+					);
+
+					messagesMock.value[0].interactive!.resolvedAt = 1;
+					await flushPromises();
+					const composer = wrapper.findComponent({ name: 'ChatInputBase' });
+					expect(wrapper.find('[data-testid="agent-chat-approvals"]').exists()).toBe(false);
+					expect(composer.props('modelValue')).toBe('Draft');
+					expect(document.activeElement).toBe(composer.get('textarea').element);
+					expect(dockedToolCallId(wrapper)).toBeUndefined();
+				} finally {
+					wrapper.unmount();
+				}
 			});
 
-			it('keeps cancel-and-steer when composerResumeData returns undefined', async () => {
-				messagesMock.value = [openExtensionMessage()];
-				const composerResumeData = vi.fn(() => undefined);
-				const wrapper = mountPanel({
-					interactionExtensions: withComposerResumeData(composerResumeData),
-				});
-
-				(wrapper.vm as unknown as PanelVm).sendMessageFromOutside('go another direction');
+			it('keeps the composer for a card without a run to resume', async () => {
+				const message = openExtensionMessage();
+				message.interactive = { ...message.interactive!, runId: undefined };
+				messagesMock.value = [message];
+				const wrapper = mountPanel({ interactionExtensions: testInteractionExtensions });
 				await flushPromises();
 
-				expect(composerResumeData).toHaveBeenCalledOnce();
-				expect(resumeMock).not.toHaveBeenCalled();
-				expect(cancelAndSteerMock).toHaveBeenCalledWith(
-					'go another direction',
-					expect.any(Function),
-				);
-				wrapper.unmount();
-			});
-
-			it('keeps cancel-and-steer for a built-in question card', async () => {
-				messagesMock.value = [openInteractiveMessage()];
-				const composerResumeData = vi.fn(() => ({ approved: false }));
-				const wrapper = mountPanel({
-					interactionExtensions: withComposerResumeData(composerResumeData),
-				});
-
-				(wrapper.vm as unknown as PanelVm).sendMessageFromOutside('go another direction');
-				await flushPromises();
-
-				expect(composerResumeData).not.toHaveBeenCalled();
-				expect(resumeMock).not.toHaveBeenCalled();
-				expect(cancelAndSteerMock).toHaveBeenCalledWith(
-					'go another direction',
-					expect.any(Function),
-				);
-				wrapper.unmount();
-			});
-
-			it('does not answer a waiting card', async () => {
-				messagesMock.value = [openWaitMessage()];
-				sendMessageMock.mockResolvedValueOnce('sent');
-				const composerResumeData = vi.fn(() => ({ approved: false }));
-				const wrapper = mountPanel({
-					interactionExtensions: withComposerResumeData(composerResumeData),
-				});
-
-				(wrapper.vm as unknown as PanelVm).sendMessageFromOutside('still there?');
-				await flushPromises();
-
-				expect(composerResumeData).not.toHaveBeenCalled();
-				expect(resumeMock).not.toHaveBeenCalled();
-				expect(sendMessageMock).toHaveBeenCalledOnce();
-				wrapper.unmount();
-			});
-
-			it('keeps a busy card answer as a draft and does not retry it', async () => {
-				messagesMock.value = [openExtensionMessage()];
-				isCancellingMock.value = true;
-				resumeMock.mockResolvedValueOnce('busy');
-				const composerResumeData = vi.fn(() => ({ approved: false }));
-				const wrapper = mountPanel({
-					interactionExtensions: withComposerResumeData(composerResumeData),
-				});
-
-				(wrapper.vm as unknown as PanelVm).sendMessageFromOutside('use Teams');
-				await flushPromises();
-
-				isCancellingMock.value = false;
-				await flushPromises();
-
-				expect(resumeMock).toHaveBeenCalledOnce();
-				expect(composer(wrapper).props('modelValue')).toBe('use Teams');
+				expect(wrapper.find('[data-testid="agent-chat-approvals"]').exists()).toBe(false);
+				expect(wrapper.findComponent({ name: 'ChatInputBase' }).exists()).toBe(true);
+				expect(dockedToolCallId(wrapper)).toBeUndefined();
 				wrapper.unmount();
 			});
 		});
@@ -897,6 +964,46 @@ describe('AgentChatPanel', () => {
 		it('stops centering once the chat has messages', () => {
 			messagesMock.value = [{ id: 'm1', role: 'user', content: 'hi' } as ChatMessage];
 			expect(isCentered(mountPanel({ centerEmptyState: true, newSession: true }))).toBe(false);
+		});
+
+		it('keeps the centered empty state while a new chat loads its history', () => {
+			// The history load counts as a recovering run.
+			isLoadingHistoryMock.value = true;
+			isStreamingMock.value = true;
+			const wrapper = mountPanel({ centerEmptyState: true, newSession: true });
+
+			expect(isCentered(wrapper)).toBe(true);
+			expect(wrapper.find('[data-testid="empty-state-stub"]').exists()).toBe(true);
+		});
+
+		it.each([true, false])(
+			'keeps focus on the composer when the first send moves it to the bottom (animated: %s)',
+			async (animateComposerMove) => {
+				sendMessageMock.mockReturnValue(new Promise(() => {}));
+				const wrapper = mountPanel(
+					{ centerEmptyState: true, animateComposerMove, newSession: true },
+					document.body,
+				);
+				try {
+					wrapper.get('textarea').element.focus();
+
+					(wrapper.vm as unknown as PanelVm).sendMessageFromOutside('hello agent');
+					await flushPromises();
+
+					expect(isCentered(wrapper)).toBe(false);
+					expect(document.activeElement).toBe(wrapper.get('textarea').element);
+				} finally {
+					wrapper.unmount();
+				}
+			},
+		);
+
+		it('hides the empty state while the history loads in other hosts', () => {
+			isLoadingHistoryMock.value = true;
+			isStreamingMock.value = true;
+			const wrapper = mountPanel({ newSession: true });
+
+			expect(wrapper.find('[data-testid="empty-state-stub"]').exists()).toBe(false);
 		});
 
 		describe('first message preview', () => {
@@ -1003,6 +1110,62 @@ describe('AgentChatPanel', () => {
 				for (const handle of handles) {
 					expect(handle.attributes('disabled')).toBeDefined();
 				}
+				wrapper.unmount();
+			});
+
+			it('does not edit the hidden previewed message with Alt+ArrowUp', async () => {
+				sendMessageMock.mockReturnValue(new Promise(() => {}));
+				const wrapper = mountPanel({ centerEmptyState: true, newSession: true });
+				(wrapper.vm as unknown as PanelVm).sendMessageFromOutside('hello agent');
+				await flushPromises();
+				sendMessageMock.mock.lastCall?.[2]?.('1');
+				queuedMessagesMock.value = [
+					{
+						id: '1',
+						steeringExecutionId: null,
+						message: 'hello agent',
+						createdAt: new Date().toISOString(),
+					},
+				];
+				await flushPromises();
+
+				await wrapper.get('textarea').trigger('keydown', { key: 'ArrowUp', altKey: true });
+				await flushPromises();
+
+				expect(removeQueuedMessageMock).not.toHaveBeenCalled();
+				expect(wrapper.findComponent({ name: 'ChatInputBase' }).props('modelValue')).toBe('');
+				wrapper.unmount();
+			});
+
+			it('edits the last visible queued message with Alt+ArrowUp while previewing the first message', async () => {
+				sendMessageMock.mockReturnValue(new Promise(() => {}));
+				const wrapper = mountPanel({ centerEmptyState: true, newSession: true });
+				(wrapper.vm as unknown as PanelVm).sendMessageFromOutside('hello agent');
+				await flushPromises();
+				sendMessageMock.mock.lastCall?.[2]?.('1');
+				queuedMessagesMock.value = [
+					{
+						id: '2',
+						steeringExecutionId: null,
+						message: 'second message',
+						createdAt: new Date().toISOString(),
+					},
+					{
+						id: '1',
+						steeringExecutionId: null,
+						message: 'hello agent',
+						createdAt: new Date().toISOString(),
+					},
+				];
+				await flushPromises();
+
+				await wrapper.get('textarea').trigger('keydown', { key: 'ArrowUp', altKey: true });
+				await flushPromises();
+
+				expect(removeQueuedMessageMock).toHaveBeenCalledExactlyOnceWith('2');
+				expect(wrapper.findComponent({ name: 'ChatInputBase' }).props('modelValue')).toBe(
+					'second message',
+				);
 				wrapper.unmount();
 			});
 
@@ -1188,6 +1351,7 @@ describe('AgentChatPanel', () => {
 			'new message',
 			[userFile],
 			expect.any(Function),
+			undefined,
 			undefined,
 		);
 		wrapper.unmount();
@@ -1377,12 +1541,15 @@ describe('AgentChatPanel', () => {
 		expect(wrapper.findComponent({ name: 'ChatInputBase' }).props('showAttachButton')).toBe(false);
 	});
 
-	it('hides the attach button when the model accepts no attachments', () => {
+	it('accepts data files when the model accepts no attachments', () => {
 		const wrapper = mountPanel({
 			agentConfig: { ...defaultAgentConfig, model: 'unknown-provider/model' },
 		});
 
-		expect(wrapper.find('[data-test-id="chat-input-attach-button"]').exists()).toBe(false);
+		expect(wrapper.find('[data-test-id="chat-input-attach-button"]').exists()).toBe(true);
+		expect(wrapper.findComponent({ name: 'ChatInputBase' }).props('acceptedMimeTypes')).toBe(
+			AGENT_CHAT_DATA_ATTACHMENT_ACCEPT,
+		);
 	});
 
 	it('moves a queued message to the composer after removal and sends it through the normal path', async () => {
@@ -1413,6 +1580,7 @@ describe('AgentChatPanel', () => {
 			'updated',
 			undefined,
 			expect.any(Function),
+			undefined,
 			undefined,
 		);
 		wrapper.unmount();
@@ -1445,6 +1613,29 @@ describe('AgentChatPanel', () => {
 			wrapper.unmount();
 		},
 	);
+
+	it('focuses draft attachments with Up and restores input focus with Escape', async () => {
+		const wrapper = mountPanel({}, document.body);
+		try {
+			const composer = wrapper.findComponent({ name: 'ChatInputBase' });
+			composer.vm.$emit('files-selected', [
+				new File(['notes'], 'notes.txt', { type: 'text/plain' }),
+			]);
+			await flushPromises();
+			const textbox = wrapper.get('textarea');
+			textbox.element.focus();
+			await textbox.trigger('keydown', { key: 'ArrowUp' });
+			expect(document.activeElement).toBe(wrapper.get('.n8n-attachment').element);
+			await wrapper.get('.n8n-attachment').trigger('keydown', { key: 'Escape' });
+			expect(document.activeElement).toBe(textbox.element);
+			composer.vm.$emit('update:modelValue', 'Draft');
+			await flushPromises();
+			await textbox.trigger('keydown', { key: 'ArrowUp' });
+			expect(document.activeElement).toBe(textbox.element);
+		} finally {
+			wrapper.unmount();
+		}
+	});
 
 	it('edits the last queued message with Alt+ArrowUp from the composer', async () => {
 		queuedMessagesMock.value = ['first', 'last'].map((message, index) => ({
@@ -1527,6 +1718,25 @@ describe('AgentChatPanel', () => {
 		wrapper.unmount();
 	});
 
+	it('keeps queued messages queued while the host disables the composer', async () => {
+		queuedMessagesMock.value = [
+			{
+				id: '1',
+				steeringExecutionId: null,
+				message: 'original',
+				createdAt: new Date().toISOString(),
+			},
+		];
+		const wrapper = mountPanel({ disabled: true });
+		const editButton = wrapper.get('[aria-label="generic.edit"]');
+		expect(editButton.attributes('disabled')).toBeDefined();
+		wrapper.findComponent({ name: 'ChatMessageQueue' }).vm.$emit('edit', '1');
+		await flushPromises();
+		expect(removeQueuedMessageMock).not.toHaveBeenCalled();
+		expect(wrapper.findComponent({ name: 'ChatInputBase' }).props('modelValue')).toBe('');
+		wrapper.unmount();
+	});
+
 	it('forwards a steering action from the queue', async () => {
 		queuedMessagesMock.value = [
 			{
@@ -1570,6 +1780,7 @@ describe('AgentChatPanel', () => {
 				'original',
 				[expect.any(File)],
 				expect.any(Function),
+				undefined,
 				undefined,
 			);
 			const files = sendMessageMock.mock.calls[0][1];
@@ -2357,6 +2568,61 @@ describe('AgentChatPanel', () => {
 			},
 		};
 
+		it('says a job waits for the user, not for an approval, when it waits for a user action', async () => {
+			const waitsForUser: AgentBackgroundJobDto = {
+				...job,
+				status: 'suspended',
+				userAction: {
+					runId: 'background-job-job-1',
+					toolCallId: 'token-1',
+					suspendPayload: { type: 'userAction', reason: 'Sign in.' },
+				},
+			};
+			const waitsForApproval = { ...job, id: 'job-2', status: 'suspended' as const, approval };
+			backgroundJobsMock.value = [waitsForUser, waitsForApproval];
+			const wrapper = mountPanel(
+				{ backgroundJobsActive: true, continueSessionId: 't1' },
+				document.body,
+			);
+			try {
+				expect(wrapper.get('[data-testid="agent-background-jobs"]').text()).toContain(
+					'Waiting for you',
+				);
+				await wrapper.get('[data-testid="agent-background-jobs"] button').trigger('click');
+				expect(wrapper.findAll('[aria-label="Waiting for you"]')).toHaveLength(1);
+				expect(wrapper.findAll('[aria-label="Waiting for approval"]')).toHaveLength(1);
+			} finally {
+				wrapper.unmount();
+			}
+		});
+
+		it('shows a job as running, not as waiting for the user, after the user took control', async () => {
+			backgroundJobsMock.value = [
+				{
+					...job,
+					status: 'suspended',
+					userAction: {
+						runId: 'background-job-job-1',
+						toolCallId: 'token-1',
+						suspendPayload: { type: 'userAction', reason: 'Sign in.', requestedBy: 'user' },
+					},
+				},
+			];
+			const wrapper = mountPanel(
+				{ backgroundJobsActive: true, continueSessionId: 't1' },
+				document.body,
+			);
+			try {
+				const panel = wrapper.get('[data-testid="agent-background-jobs"]');
+				expect(panel.text()).not.toContain('Waiting for');
+				await panel.get('button').trigger('click');
+				expect(wrapper.findAll('[aria-label="Waiting for you"]')).toHaveLength(0);
+				expect(wrapper.findAll('[aria-label="Running"]')).toHaveLength(1);
+			} finally {
+				wrapper.unmount();
+			}
+		});
+
 		it('restores composer focus when the pending stop disables the focused button', async () => {
 			backgroundJobsMock.value = [job];
 			const wrapper = mountPanel(
@@ -2379,9 +2645,16 @@ describe('AgentChatPanel', () => {
 			}
 		});
 
-		it('shows new running jobs', () => {
+		it('shows new running jobs', async () => {
 			backgroundJobsMock.value = [job];
 			const wrapper = mountPanel({ backgroundJobsActive: true, continueSessionId: 't1' });
+			const panel = wrapper.get('[data-testid="agent-background-jobs"]');
+			expect(panel.get('button').getComponent({ name: 'N8nSpinner' }).props('type')).toBe('dots');
+
+			await panel.get('button').trigger('click');
+			expect(
+				panel.get('[data-status="running"]').getComponent({ name: 'N8nSpinner' }).props('type'),
+			).toBe('dots');
 
 			expect(wrapper.get('[data-testid="agent-background-jobs"] button').text()).not.toContain(
 				'Stopped',
@@ -2822,6 +3095,7 @@ describe('AgentChatPanel', () => {
 			backgroundJobsMock.value = [
 				job,
 				{ ...job, id: 'job-2', kind: 'workflow', title: 'Forecast refresh' },
+				{ ...job, id: 'job-3', kind: 'approval', title: 'Publish forecast' },
 			];
 			const wrapper = mountPanel({ backgroundJobsActive: true, continueSessionId: 't1' });
 			expect(wrapper.find('[data-testid="agent-background-jobs-trace"]').exists()).toBe(false);
@@ -2829,10 +3103,10 @@ describe('AgentChatPanel', () => {
 			await trigger.trigger('click');
 			const workflow = wrapper.findAll('li')[1];
 			expect(workflow.text()).toBe('Workflow — Forecast refresh');
+			expect(wrapper.findAll('li')[2].text()).toBe('Approval for Publish forecast');
 			expect(workflow.get('[role="img"]').attributes('aria-label')).toBe('Waiting');
 			expect(workflow.findComponent({ name: 'N8nIcon' }).props()).toMatchObject({
 				icon: 'circle',
-				spin: false,
 			});
 			const link = wrapper.get('[data-testid="agent-background-jobs-trace"]');
 			expect(link.text()).toBe('View trace');
@@ -2892,7 +3166,6 @@ describe('AgentChatPanel', () => {
 			expect(statusIcon.attributes('aria-label')).toBe(label);
 			expect(statusIcon.findComponent({ name: 'N8nIcon' }).props()).toMatchObject({
 				icon,
-				spin: false,
 			});
 			wrapper.unmount();
 		});
@@ -2936,7 +3209,7 @@ describe('AgentChatPanel', () => {
 		wrapper.unmount();
 	});
 
-	it('formats conversation markdown in message order with speaker labels', function formatsConversation() {
+	it('formats conversation markdown in message order with speaker labels', async function formatsConversation() {
 		messagesMock.value = [
 			{ id: 'user-1', role: 'user', content: '  Hello  ', status: 'success' },
 			{ id: 'assistant-1', role: 'assistant', content: '\n**Welcome**\n', status: 'success' },
@@ -2945,25 +3218,25 @@ describe('AgentChatPanel', () => {
 		];
 		const wrapper = mountPanel();
 
-		expect(wrapper.vm.getConversationMarkdown()).toBe(
+		await expect(wrapper.vm.getConversationMarkdown()).resolves.toBe(
 			'**User:**\n\nHello\n\n---\n\n**Agent:**\n\n**Welcome**\n\n---\n\n**User:**\n\nNext question',
 		);
 	});
 
-	it('returns empty markdown without messages', function formatsEmptyConversation() {
+	it('returns empty markdown without messages', async function formatsEmptyConversation() {
 		const wrapper = mountPanel();
 
-		expect(wrapper.vm.getConversationMarkdown()).toBe('');
+		await expect(wrapper.vm.getConversationMarkdown()).resolves.toBe('');
 	});
 
-	it('returns empty markdown when messages contain only whitespace', function skipsBlankMessages() {
+	it('returns empty markdown when messages contain only whitespace', async function skipsBlankMessages() {
 		messagesMock.value = [
 			{ id: 'user-1', role: 'user', content: ' \n\t ', status: 'success' },
 			{ id: 'assistant-1', role: 'assistant', content: '', status: 'success' },
 		];
 		const wrapper = mountPanel();
 
-		expect(wrapper.vm.getConversationMarkdown()).toBe('');
+		await expect(wrapper.vm.getConversationMarkdown()).resolves.toBe('');
 	});
 
 	it('uses the live agent name in the normal chat placeholder', async () => {
@@ -3081,6 +3354,7 @@ describe('AgentChatPanel', () => {
 			undefined,
 			expect.any(Function),
 			undefined,
+			undefined,
 		);
 		expect(events).toEqual(['beforeSend', 'sendMessage']);
 	});
@@ -3107,9 +3381,15 @@ describe('AgentChatPanel', () => {
 			await flushPromises();
 
 			expect(events).toEqual(['beforeSend', 'clientContext']);
-			expect(sendMessageMock).toHaveBeenCalledWith('hello', undefined, expect.any(Function), {
-				timeZone: 'Europe/Helsinki',
-			});
+			expect(sendMessageMock).toHaveBeenCalledWith(
+				'hello',
+				undefined,
+				expect.any(Function),
+				{
+					timeZone: 'Europe/Helsinki',
+				},
+				undefined,
+			);
 			wrapper.unmount();
 		});
 
@@ -3184,6 +3464,7 @@ describe('AgentChatPanel', () => {
 			undefined,
 			expect.any(Function),
 			undefined,
+			undefined,
 		);
 		expect(wrapper.emitted('initial-consumed')).toBeUndefined();
 		expect(trackSubmittedMessageMock).not.toHaveBeenCalled();
@@ -3217,6 +3498,7 @@ describe('AgentChatPanel', () => {
 			[file],
 			expect.any(Function),
 			undefined,
+			undefined,
 		);
 		wrapper.unmount();
 	});
@@ -3237,8 +3519,239 @@ describe('AgentChatPanel', () => {
 			[file],
 			expect.any(Function),
 			undefined,
+			undefined,
 		);
 		wrapper.unmount();
+	});
+
+	it('sends an outside message on the first call when inputDraft is controlled by the parent', async () => {
+		const response = Promise.withResolvers<'sent'>();
+		sendMessageMock.mockReturnValueOnce(response.promise);
+		const wrapper = mountPanel({ inputDraft: '' });
+
+		(
+			wrapper.vm as unknown as { sendMessageFromOutside: (message: string) => void }
+		).sendMessageFromOutside('Summarise the tickets that came in this morning');
+		await flushPromises();
+
+		expect(sendMessageMock).toHaveBeenCalledExactlyOnceWith(
+			'Summarise the tickets that came in this morning',
+			undefined,
+			expect.any(Function),
+			undefined,
+			undefined,
+		);
+		sendMessageMock.mock.lastCall?.[2]?.();
+		response.resolve('sent');
+		await flushPromises();
+
+		expect(wrapper.emitted('update:inputDraft')?.at(-1)).toEqual(['']);
+		wrapper.unmount();
+	});
+
+	it('preserves a newer user draft typed while an outside message is awaiting acceptance', async () => {
+		const response = Promise.withResolvers<'sent'>();
+		sendMessageMock.mockReturnValueOnce(response.promise);
+		messagesMock.value = [
+			{
+				id: 'existing-1',
+				role: 'user',
+				content: 'Earlier message',
+			},
+		];
+		const wrapper = mountPanel({ inputDraft: '' });
+
+		(
+			wrapper.vm as unknown as { sendMessageFromOutside: (message: string) => void }
+		).sendMessageFromOutside('Handed off prompt');
+		await flushPromises();
+
+		expect(sendMessageMock).toHaveBeenCalledExactlyOnceWith(
+			'Handed off prompt',
+			undefined,
+			expect.any(Function),
+			undefined,
+			undefined,
+		);
+		const onAccepted = sendMessageMock.mock.lastCall?.[2];
+		expect(onAccepted).toBeTypeOf('function');
+
+		const draftEventsBeforeAccept = wrapper.emitted('update:inputDraft')?.length ?? 0;
+		await wrapper.setProps({ inputDraft: 'User typed something new' });
+		onAccepted?.();
+		response.resolve('sent');
+		await flushPromises();
+
+		expect(wrapper.emitted('update:inputDraft')).toHaveLength(draftEventsBeforeAccept);
+		expect(wrapper.emitted('update:inputDraft')).not.toContainEqual(['']);
+		expect(wrapper.findComponent({ name: 'ChatInputBase' }).props('modelValue')).toBe(
+			'User typed something new',
+		);
+		wrapper.unmount();
+	});
+
+	it('sends the task id of an outside message with that message only', async () => {
+		sendMessageMock.mockResolvedValue('sent');
+		const wrapper = mountPanel({ newSession: true });
+		const panel = wrapper.vm as unknown as {
+			sendMessageFromOutside: (
+				message: string,
+				files?: File[],
+				clientContext?: Record<string, unknown>,
+				scheduleTest?: { taskId: string },
+			) => void;
+		};
+
+		panel.sendMessageFromOutside('Summarize', undefined, undefined, { taskId: 'task-1' });
+		await flushPromises();
+		sendMessageMock.mock.lastCall?.[2]?.();
+		await flushPromises();
+		panel.sendMessageFromOutside('Follow up');
+		await flushPromises();
+
+		expect(sendMessageMock).toHaveBeenNthCalledWith(
+			1,
+			'Summarize',
+			undefined,
+			expect.any(Function),
+			undefined,
+			{ taskId: 'task-1' },
+		);
+		expect(sendMessageMock).toHaveBeenNthCalledWith(
+			2,
+			'Follow up',
+			undefined,
+			expect.any(Function),
+			undefined,
+			undefined,
+		);
+		wrapper.unmount();
+	});
+
+	describe('schedule test sessions', () => {
+		it('locks the composer and offers a new test or a new chat', async () => {
+			sessionTestTaskIdMock.value = 'task-1';
+			const wrapper = mountPanel();
+			const chatInput = wrapper.findComponent({ name: 'ChatInputBase' });
+
+			expect(chatInput.props('disabled')).toBe(true);
+			expect(chatInput.props('placeholder')).toBe('');
+			chatInput.vm.$emit('update:modelValue', 'Follow up');
+			await nextTick();
+			expect(chatInput.props('canSubmit')).toBe(false);
+
+			await wrapper.get('[data-testid="agent-schedule-test-run-again"]').trigger('click');
+			await wrapper.get('[data-testid="agent-schedule-test-chat"]').trigger('click');
+
+			expect(wrapper.emitted('schedule-test-run-again')).toEqual([['task-1']]);
+			expect(wrapper.emitted('schedule-test-chat')).toHaveLength(1);
+			wrapper.unmount();
+		});
+
+		it('keeps Stop while the test runs', async () => {
+			sessionTestTaskIdMock.value = 'task-1';
+			isStreamingMock.value = true;
+			const wrapper = mountPanel();
+			const chatInput = wrapper.findComponent({ name: 'ChatInputBase' });
+
+			expect(chatInput.props('showStopButton')).toBe(true);
+			chatInput.vm.$emit('stop');
+			await flushPromises();
+
+			expect(stopGeneratingMock).toHaveBeenCalledTimes(1);
+			wrapper.unmount();
+		});
+
+		it('keeps Stop with leftover draft text, because the locked composer cannot clear it', async () => {
+			sessionTestTaskIdMock.value = 'task-1';
+			isStreamingMock.value = true;
+			const wrapper = mountPanel({ inputDraft: 'Left over' });
+			await nextTick();
+
+			expect(wrapper.findComponent({ name: 'ChatInputBase' }).props('showStopButton')).toBe(true);
+			wrapper.unmount();
+		});
+
+		it('keeps inline approvals', async () => {
+			sessionTestTaskIdMock.value = 'task-1';
+			messagesMock.value = [
+				{
+					...openInteractiveMessage(),
+					interactive: {
+						toolName: APPROVAL_TOOL_NAME,
+						toolCallId: 'tc-1',
+						runId: 'run-1',
+						input: { type: 'approval', toolName: 'send_message', args: {} },
+					},
+				},
+			];
+			const wrapper = mountPanel({ continueSessionId: 't1' });
+			await nextTick();
+
+			expect(wrapper.find('[data-testid="agent-chat-approvals"]').exists()).toBe(true);
+			wrapper.unmount();
+		});
+
+		it('offers no resend after a failed test, so the locked composer gets no text', async () => {
+			sessionTestTaskIdMock.value = 'task-1';
+			messagesMock.value = [
+				{ id: 'user', role: 'user', content: 'Summarize the inbox' },
+				{
+					id: 'error',
+					role: 'assistant',
+					content: 'The model finished without returning an answer.',
+					status: 'error',
+				},
+			];
+			const wrapper = mountPanel();
+			await flushPromises();
+			const list = wrapper.findComponent({ name: 'AgentChatMessageList' });
+
+			expect(list.props('retryMessageId')).toBeUndefined();
+			list.vm.$emit('retry', 'user');
+			await flushPromises();
+			expect(sendMessageMock).not.toHaveBeenCalled();
+			expect(wrapper.findComponent({ name: 'ChatInputBase' }).props('modelValue')).toBe('');
+			wrapper.unmount();
+		});
+
+		it('disables Run again while Preview cannot open', async () => {
+			sessionTestTaskIdMock.value = 'task-1';
+			const issues: AgentConfigValidationIssue[] = [
+				{ code: 'missing_required', path: 'model', capability: { kind: 'agent' } },
+			];
+			const wrapper = mountPanel({
+				scheduleTestDisabledReason: 'Fix the agent first',
+				scheduleTestValidationIssues: issues,
+			});
+			const runAgain = wrapper.get('[data-testid="agent-schedule-test-run-again"]');
+
+			expect(runAgain.attributes('disabled')).toBeDefined();
+			// Focusable, so keyboard users reach the tooltip.
+			expect(runAgain.attributes('focusable-when-disabled')).toBeDefined();
+			const tooltip = wrapper
+				.findComponent({ name: 'AgentScheduleTestNotice' })
+				.findComponent({ name: 'AgentValidationTooltip' });
+			expect(tooltip.props()).toMatchObject({
+				disabled: false,
+				fallback: 'Fix the agent first',
+				action: 'preview',
+				issues,
+			});
+			await runAgain.trigger('click');
+			await wrapper.get('[data-testid="agent-schedule-test-chat"]').trigger('click');
+			expect(wrapper.emitted('schedule-test-run-again')).toBeUndefined();
+			expect(wrapper.emitted('schedule-test-chat')).toHaveLength(1);
+			wrapper.unmount();
+		});
+
+		it('shows no notice in a normal session', () => {
+			const wrapper = mountPanel();
+
+			expect(wrapper.find('[data-testid="agent-schedule-test-notice"]').exists()).toBe(false);
+			expect(wrapper.findComponent({ name: 'ChatInputBase' }).props('disabled')).toBe(false);
+			wrapper.unmount();
+		});
 	});
 
 	it('submits an outside message while the current stream runs', async () => {
@@ -3262,6 +3775,7 @@ describe('AgentChatPanel', () => {
 			'Test these instructions',
 			undefined,
 			expect.any(Function),
+			undefined,
 			undefined,
 		);
 		sendMessageMock.mock.lastCall?.[2]?.();
@@ -3368,6 +3882,7 @@ describe('AgentChatPanel', () => {
 			[file],
 			expect.any(Function),
 			undefined,
+			undefined,
 		);
 		sendMessageMock.mock.lastCall?.[2]?.();
 		await nextTick();
@@ -3391,6 +3906,7 @@ describe('AgentChatPanel', () => {
 			'keep this draft',
 			undefined,
 			expect.any(Function),
+			undefined,
 			undefined,
 		);
 		wrapper.unmount();
@@ -3431,20 +3947,21 @@ describe('AgentChatPanel', () => {
 				outcome === 'busy' ? [file, nextFile] : [nextFile],
 				expect.any(Function),
 				undefined,
+				undefined,
 			);
 			wrapper.unmount();
 		},
 	);
 
-	it('enables chat input and shows answer-question placeholder while an interactive question is unresolved', () => {
+	it('shows an open question card in place of the composer', async () => {
 		messagesMock.value = [openInteractiveMessage()];
 
 		const wrapper = mountPanel();
-		const chatInput = wrapper.findComponent({ name: 'ChatInputBase' });
+		await flushPromises();
 
-		// Input should be ENABLED so the user can cancel and steer
-		expect(chatInput.props('disabled')).toBe(false);
-		expect(chatInput.props('placeholder')).toBe('agents.chat.answerQuestionPlaceholder');
+		expect(wrapper.get('[data-testid="agent-chat-approvals"]').text()).toContain('Pick Slack');
+		expect(wrapper.findComponent({ name: 'ChatInputBase' }).exists()).toBe(false);
+		wrapper.unmount();
 	});
 
 	it('calls cancelAndSteer (not sendMessage) when the user submits while an interactive question is open', async () => {
@@ -3555,17 +4072,64 @@ describe('AgentChatPanel', () => {
 			wrapper.vm as unknown as { sendMessageFromOutside: (message: string) => void }
 		).sendMessageFromOutside('keep this direction');
 		await flushPromises();
-		expect(wrapper.findComponent({ name: 'ChatInputBase' }).props('modelValue')).toBe(
-			'keep this direction',
-		);
 		expect(wrapper.emitted('initial-consumed')).toBeUndefined();
 		isStreamingMock.value = true;
 		await nextTick();
 		isStreamingMock.value = false;
 		await flushPromises();
 		expect(cancelAndSteerMock).toHaveBeenCalledOnce();
+		// The card hides the composer. The draft is there when the card closes.
+		messagesMock.value[0].interactive!.resolvedAt = 1;
+		await flushPromises();
+		expect(wrapper.findComponent({ name: 'ChatInputBase' }).props('modelValue')).toBe(
+			'keep this direction',
+		);
 		wrapper.unmount();
 	});
+
+	it.each([true, false])(
+		'restores the Assistant composer after approval without changing an active field (outside focus: %s)',
+		async (focusOutside) => {
+			const wrapper = mountPanel({ autofocus: true }, document.body);
+			const outside = document.createElement('input');
+			document.body.append(outside);
+			try {
+				await flushPromises();
+				messagesMock.value = [
+					{
+						...openInteractiveMessage(),
+						interactive: {
+							toolName: APPROVAL_TOOL_NAME,
+							toolCallId: 'tc-1',
+							runId: 'run-1',
+							input: { type: 'approval', toolName: 'send_message', args: {} },
+						},
+					},
+				];
+				await flushPromises();
+				expect(wrapper.findComponent({ name: 'ChatInputBase' }).exists()).toBe(false);
+				if (focusOutside) {
+					outside.focus();
+				} else if (document.activeElement instanceof HTMLElement) {
+					document.activeElement.blur();
+				}
+				focusInputMock.mockClear();
+				messagesMock.value[0].interactive!.resolvedAt = 1;
+				await flushPromises();
+				expect(wrapper.find('[data-testid="agent-chat-approvals"]').exists()).toBe(false);
+				if (focusOutside) {
+					expect(document.activeElement).toBe(outside);
+					expect(focusInputMock).not.toHaveBeenCalled();
+				} else {
+					expect(document.activeElement).toBe(wrapper.get('textarea').element);
+					expect(focusInputMock).toHaveBeenCalled();
+				}
+			} finally {
+				wrapper.unmount();
+				outside.remove();
+			}
+		},
+	);
 
 	it.each([
 		{ action: 'allow-once', decision: { approved: true } },
@@ -3624,12 +4188,88 @@ describe('AgentChatPanel', () => {
 					[file],
 					expect.any(Function),
 					undefined,
+					undefined,
 				);
 			} finally {
 				wrapper.unmount();
 			}
 		},
 	);
+
+	it('focuses the open approval card on request, and reports it as an approval', async () => {
+		const wrapper = mountPanel({}, document.body);
+		try {
+			messagesMock.value = [
+				{
+					...openInteractiveMessage(),
+					interactive: {
+						toolName: APPROVAL_TOOL_NAME,
+						toolCallId: 'tc-1',
+						runId: 'run-1',
+						input: { type: 'approval', toolName: 'send_message', args: {} },
+					},
+				},
+			];
+			await flushPromises();
+			if (document.activeElement instanceof HTMLElement) document.activeElement.blur();
+			const vm = wrapper.vm as unknown as FocusVm;
+
+			vm.focusOpenInteraction();
+
+			expect(vm.isAwaitingUserApproval).toBe(true);
+			expect(document.activeElement).toBe(
+				wrapper.get('[data-testid="agent-chat-approvals"] button').element,
+			);
+		} finally {
+			wrapper.unmount();
+		}
+	});
+
+	it('keeps the open approval card and its options in one scroll viewport', async () => {
+		messagesMock.value = [
+			{
+				...openInteractiveMessage(),
+				interactive: {
+					toolName: APPROVAL_TOOL_NAME,
+					toolCallId: 'tc-1',
+					runId: 'run-1',
+					input: { type: 'approval', toolName: 'send_message', args: {} },
+				},
+			},
+		];
+		const wrapper = mountPanel();
+		try {
+			await flushPromises();
+			// jsdom has no layout. The 60vh limit is the guard against a card taller than the panel.
+			const viewport = wrapper.get('[data-reka-scroll-area-viewport]');
+			expect(viewport.attributes('style')).toContain('max-height: 60vh');
+			const approvals = viewport.get('[data-testid="agent-chat-approvals"]');
+			expect(approvals.find('article').exists()).toBe(true);
+			expect(approvals.find('[data-test-id="approval-card-allow-once"]').exists()).toBe(true);
+			expect(approvals.find('[data-test-id="approval-card-deny"]').exists()).toBe(true);
+		} finally {
+			wrapper.unmount();
+		}
+	});
+
+	it('focuses the open question card on request', async () => {
+		const wrapper = mountPanel({}, document.body);
+		try {
+			messagesMock.value = [openInteractiveMessage()];
+			await flushPromises();
+			if (document.activeElement instanceof HTMLElement) document.activeElement.blur();
+			const vm = wrapper.vm as unknown as FocusVm;
+
+			vm.focusOpenInteraction();
+
+			expect(vm.isAwaitingUserApproval).toBe(false);
+			expect(document.activeElement).toBe(
+				wrapper.get('[data-testid="agent-chat-approvals"] button').element,
+			);
+		} finally {
+			wrapper.unmount();
+		}
+	});
 
 	it.each(['resolved', 'stale', 'previous turn'] as const)(
 		'keeps the composer available for a %s approval',
@@ -3890,35 +4530,49 @@ describe('AgentChatPanel', () => {
 		expect(chatInput.props('canSubmit')).toBe(true);
 	});
 
-	it('enables chat input while an interactive card is unresolved (cancel-and-steer mode)', () => {
-		messagesMock.value = [openInteractiveMessage()];
-
+	it('does not block sending on a credits stop — the retry is the wallet re-check', async () => {
+		messagesMock.value = [
+			{
+				id: 'assistant-1',
+				role: 'assistant',
+				content: '',
+				status: 'success',
+				budgetNotices: [{ id: 'notice-1', code: 'budget.credits' }],
+			},
+		];
 		const wrapper = mountPanel();
+		await flushPromises();
 		const chatInput = wrapper.findComponent({ name: 'ChatInputBase' });
+		chatInput.vm.$emit('update:modelValue', 'keep going');
+		await nextTick();
 
-		// Input should be enabled — the user can cancel and steer
-		expect(chatInput.props('disabled')).toBe(false);
+		expect(chatInput.props('canSubmit')).toBe(true);
+		wrapper.unmount();
 	});
 
-	it('switches between Stop and Send as a question reply changes', async () => {
-		messagesMock.value = [openInteractiveMessage()];
-
+	it('clears a stale credits stop once a new message is accepted', async () => {
+		messagesMock.value = [
+			{
+				id: 'assistant-1',
+				role: 'assistant',
+				content: '',
+				status: 'success',
+				budgetNotices: [{ id: 'notice-1', code: 'budget.credits' }],
+			},
+		];
+		sendMessageMock.mockResolvedValueOnce('sent');
 		const wrapper = mountPanel();
-		const chatInput = wrapper.findComponent({ name: 'ChatInputBase' });
-
-		expect(chatInput.props('isStreaming')).toBe(false);
-		expect(chatInput.props('showStopButton')).toBe(true);
-		chatInput.vm.$emit('update:modelValue', 'My answer');
-		await nextTick();
-		expect(chatInput.props('showStopButton')).toBe(false);
-		expect(chatInput.props('canSubmit')).toBe(true);
-		chatInput.vm.$emit('update:modelValue', '  ');
-		await nextTick();
-		expect(chatInput.props('showStopButton')).toBe(true);
-		expect(chatInput.props('canSubmit')).toBe(false);
-		chatInput.vm.$emit('stop');
 		await flushPromises();
-		expect(stopGeneratingMock).toHaveBeenCalledTimes(1);
+		const chatInput = wrapper.findComponent({ name: 'ChatInputBase' });
+		chatInput.vm.$emit('update:modelValue', 'keep going');
+		chatInput.vm.$emit('submit');
+		await flushPromises();
+
+		sendMessageMock.mock.lastCall?.[2]?.();
+		await nextTick();
+
+		expect(clearBudgetNoticesMock).toHaveBeenCalledExactlyOnceWith(new Set(['budget.credits']));
+		wrapper.unmount();
 	});
 
 	/**
@@ -3949,6 +4603,52 @@ describe('AgentChatPanel', () => {
 		};
 	}
 
+	describe('isAwaitingUserAnswer', () => {
+		type AwaitingVm = { isAwaitingUserAnswer: boolean };
+
+		it('is false while a waiting card is open, because the workflow resumes the run', () => {
+			messagesMock.value = [openWaitMessage()];
+
+			const wrapper = mountPanel();
+
+			expect((wrapper.vm as unknown as AwaitingVm).isAwaitingUserAnswer).toBe(false);
+			wrapper.unmount();
+		});
+
+		it('is true while a card waits for the user to answer', () => {
+			messagesMock.value = [
+				{
+					id: 'assistant-1',
+					role: 'assistant',
+					content: '',
+					status: 'awaitingUser',
+					interactive: {
+						toolName: N8N_CHAT_ACTION_TOOL_NAME,
+						toolCallId: 'tc-1',
+						runId: 'run-1',
+						input: {
+							card: { components: [{ type: 'button', label: 'Pick Slack', value: 'slack' }] },
+						},
+					},
+				},
+			];
+
+			const wrapper = mountPanel();
+
+			expect((wrapper.vm as unknown as AwaitingVm).isAwaitingUserAnswer).toBe(true);
+			wrapper.unmount();
+		});
+
+		it('is false when no card is open', () => {
+			messagesMock.value = [];
+
+			const wrapper = mountPanel();
+
+			expect((wrapper.vm as unknown as AwaitingVm).isAwaitingUserAnswer).toBe(false);
+			wrapper.unmount();
+		});
+	});
+
 	it('allows queue submissions while a waiting card is open', () => {
 		messagesMock.value = [openWaitMessage()];
 
@@ -3975,6 +4675,7 @@ describe('AgentChatPanel', () => {
 			'any news?',
 			undefined,
 			expect.any(Function),
+			undefined,
 			undefined,
 		);
 		expect(cancelAndSteerMock).not.toHaveBeenCalled();
@@ -4042,12 +4743,13 @@ describe('AgentChatPanel', () => {
 			undefined,
 			expect.any(Function),
 			undefined,
+			undefined,
 		);
 	});
 
 	// An abandoned wait card earlier in the thread must not hide a real question
-	// on the current turn: that question is answerable and typing steers it.
-	it('keeps a tail question answerable behind an abandoned waiting card', async () => {
+	// on the current turn: that question takes the place of the composer.
+	it('shows a tail question behind an abandoned waiting card', async () => {
 		messagesMock.value = [
 			{ ...openWaitMessage(), id: 'assistant-old' },
 			{
@@ -4068,10 +4770,10 @@ describe('AgentChatPanel', () => {
 		];
 
 		const wrapper = mountPanel();
-		const chatInput = wrapper.findComponent({ name: 'ChatInputBase' });
+		await flushPromises();
 
-		expect(chatInput.props('disabled')).toBe(false);
-		expect(chatInput.props('placeholder')).toBe('agents.chat.answerQuestionPlaceholder');
+		expect(wrapper.get('[data-testid="agent-chat-approvals"]').text()).toContain('Pick Slack');
+		expect(wrapper.findComponent({ name: 'ChatInputBase' }).exists()).toBe(false);
 
 		(
 			wrapper.vm as unknown as { sendMessageFromOutside: (message: string) => void }
@@ -4131,7 +4833,13 @@ describe('AgentChatPanel', () => {
 		expect(chatInput.props('canSubmit')).toBe(true);
 		chatInput.vm.$emit('submit');
 		await flushPromises();
-		expect(sendMessageMock).toHaveBeenCalledWith('', [file], expect.any(Function), undefined);
+		expect(sendMessageMock).toHaveBeenCalledWith(
+			'',
+			[file],
+			expect.any(Function),
+			undefined,
+			undefined,
+		);
 		sendMessageMock.mock.lastCall?.[2]?.();
 		await nextTick();
 		expect(chatInput.props('showStopButton')).toBe(true);
@@ -4199,18 +4907,19 @@ describe('AgentChatPanel', () => {
 
 			expect(chatInput.props('showAttach')).toBe(true);
 			expect(chatInput.props('acceptedMimeTypes')).toBe(
-				'image/png,image/jpeg,image/gif,image/webp,application/pdf',
+				`image/png,image/jpeg,image/gif,image/webp,application/pdf,${AGENT_CHAT_DATA_ATTACHMENT_ACCEPT}`,
 			);
 		});
 
-		it('hides the attach button when every family in the prop is false', () => {
+		it('accepts only data files when every family in the prop is false', () => {
 			const wrapper = mountPanel({
 				agentConfig: { ...defaultAgentConfig, model: '' },
 				attachmentCapabilities: { image: false, pdf: false, audio: false },
 			});
 			const chatInput = wrapper.findComponent({ name: 'ChatInputBase' });
 
-			expect(chatInput.props('showAttach')).toBe(false);
+			expect(chatInput.props('showAttach')).toBe(true);
+			expect(chatInput.props('acceptedMimeTypes')).toBe(AGENT_CHAT_DATA_ATTACHMENT_ACCEPT);
 		});
 
 		it('rejects a file whose type the capabilities do not accept, with a toast, and keeps a supported one', async () => {
@@ -4237,6 +4946,76 @@ describe('AgentChatPanel', () => {
 				[supported],
 				expect.any(Function),
 				undefined,
+				undefined,
+			);
+		});
+
+		it('shows a toast for a file that the composer rejects by type', async () => {
+			const wrapper = mountPanel({
+				agentConfig: { ...defaultAgentConfig, model: '' },
+				acceptedMimeTypes: 'text/csv,.csv',
+			});
+			const chatInput = wrapper.findComponent({ name: 'ChatInputBase' });
+			const zip = new File(['zip'], 'archive.zip', { type: 'application/zip' });
+
+			chatInput.vm.$emit('files-rejected', [zip]);
+			await flushPromises();
+
+			expect(showMessageMock).toHaveBeenCalledExactlyOnceWith({
+				type: 'error',
+				title: 'archive.zip is not a supported file type',
+			});
+		});
+
+		it('uses the accepted types of the host instead of the capabilities', () => {
+			const wrapper = mountPanel({
+				agentConfig: { ...defaultAgentConfig, model: '' },
+				attachmentCapabilities: { image: false, pdf: false, audio: false },
+				acceptedMimeTypes: 'text/csv,.csv',
+			});
+			const chatInput = wrapper.findComponent({ name: 'ChatInputBase' });
+
+			expect(chatInput.props('showAttach')).toBe(true);
+			expect(chatInput.props('acceptedMimeTypes')).toBe('text/csv,.csv');
+		});
+
+		it('hides the attach button when the host accepts no types', () => {
+			const wrapper = mountPanel({
+				agentConfig: { ...defaultAgentConfig, model: '' },
+				attachmentCapabilities: { image: true, pdf: true, audio: false },
+				acceptedMimeTypes: '',
+			});
+			const chatInput = wrapper.findComponent({ name: 'ChatInputBase' });
+
+			expect(chatInput.props('showAttach')).toBe(false);
+		});
+
+		it('accepts a file by the accepted types of the host, and rejects other files', async () => {
+			const wrapper = mountPanel({
+				agentConfig: { ...defaultAgentConfig, model: '' },
+				acceptedMimeTypes: 'text/csv,.csv',
+			});
+			// Some browsers report a CSV file as an Excel file.
+			const csv = new File(['a,b'], 'data.csv', { type: 'application/vnd.ms-excel' });
+			const zip = new File(['zip'], 'archive.zip', { type: 'application/zip' });
+
+			(
+				wrapper.vm as unknown as {
+					sendMessageFromOutside: (message: string, files?: File[]) => void;
+				}
+			).sendMessageFromOutside('', [csv, zip]);
+			await flushPromises();
+
+			expect(showMessageMock).toHaveBeenCalledExactlyOnceWith({
+				type: 'error',
+				title: 'archive.zip is not a supported file type',
+			});
+			expect(sendMessageMock).toHaveBeenCalledExactlyOnceWith(
+				'',
+				[csv],
+				expect.any(Function),
+				undefined,
+				undefined,
 			);
 		});
 	});
@@ -4260,7 +5039,11 @@ describe('AgentChatPanel', () => {
 
 	describe('host extension API', () => {
 		type HostPanelVm = {
-			sendMessageFromOutside: (message: string, files?: File[]) => void;
+			sendMessageFromOutside: (
+				message: string,
+				files?: File[],
+				clientContext?: Record<string, unknown>,
+			) => void;
 			isDirty: () => boolean;
 			setDraft: (text: string) => void;
 			openFilePicker: () => void;
@@ -4280,8 +5063,20 @@ describe('AgentChatPanel', () => {
 			expect(wrapper.find('[data-test-id="chat-input-attach-button"]').exists()).toBe(true);
 			expect(input.props('showAttach')).toBe(true);
 			expect(input.props('acceptedMimeTypes')).toBe(
-				'image/png,image/jpeg,image/gif,image/webp,application/pdf',
+				`image/png,image/jpeg,image/gif,image/webp,application/pdf,${AGENT_CHAT_DATA_ATTACHMENT_ACCEPT}`,
 			);
+		});
+
+		it('shows the empty state only after the history loads', async () => {
+			isLoadingHistoryMock.value = true;
+			const wrapper = mountPanel();
+
+			expect(wrapper.find('[data-testid="empty-state-stub"]').exists()).toBe(false);
+
+			isLoadingHistoryMock.value = false;
+			await nextTick();
+
+			expect(wrapper.find('[data-testid="empty-state-stub"]').exists()).toBe(true);
 		});
 
 		describe('slots', () => {
@@ -4323,6 +5118,61 @@ describe('AgentChatPanel', () => {
 				expect(wrapper.find('[data-testid="host-checklist"]').exists()).toBe(true);
 				expect(html.indexOf('host-checklist')).toBeLessThan(
 					html.indexOf('data-testid="chat-input"'),
+				);
+			});
+
+			it('renders the composer-header slot above the composer, outside its toolbar', () => {
+				const wrapper = mountPanel({}, undefined, {
+					'composer-header': '<div data-testid="host-mode-toggle" />',
+				});
+
+				const html = wrapper.html();
+				expect(wrapper.find('[data-testid="host-mode-toggle"]').exists()).toBe(true);
+				expect(
+					wrapper.find('[data-testid="chat-input"] [data-testid="host-mode-toggle"]').exists(),
+				).toBe(false);
+				expect(html.indexOf('host-mode-toggle')).toBeLessThan(
+					html.indexOf('data-testid="chat-input"'),
+				);
+			});
+
+			it('shows the composer-replacement slot in place of the composer and keeps the draft', async () => {
+				const showOffer = ref(false);
+				const router = createRouter({
+					history: createMemoryHistory(),
+					routes: [{ path: '/', component: { template: '<div />' } }],
+				});
+				const wrapper = mount(
+					defineComponent({
+						setup: () => () =>
+							h(
+								AgentChatPanel,
+								{
+									projectId: 'p1',
+									agentId: 'a1',
+									agentConfig: defaultAgentConfig,
+									agentStatus: 'draft',
+									connectedTriggers: [],
+								},
+								showOffer.value
+									? { 'composer-replacement': () => h('div', { 'data-testid': 'host-offer' }) }
+									: {},
+							),
+					}),
+					{ global: { plugins: [router, i18nInstance] } },
+				);
+				wrapper.findComponent({ name: 'ChatInputBase' }).vm.$emit('update:modelValue', 'My draft');
+
+				showOffer.value = true;
+				await nextTick();
+				expect(wrapper.find('[data-testid="host-offer"]').exists()).toBe(true);
+				expect(wrapper.findComponent({ name: 'ChatInputBase' }).exists()).toBe(false);
+
+				showOffer.value = false;
+				await nextTick();
+				expect(wrapper.find('[data-testid="host-offer"]').exists()).toBe(false);
+				expect(wrapper.findComponent({ name: 'ChatInputBase' }).props('modelValue')).toBe(
+					'My draft',
 				);
 			});
 
@@ -4385,12 +5235,24 @@ describe('AgentChatPanel', () => {
 				);
 			});
 
-			it('keeps the answer-question placeholder over the host placeholder', () => {
-				messagesMock.value = [openInteractiveMessage()];
-
-				expect(composer(mountPanel({ placeholder: 'Ask anything' })).props('placeholder')).toBe(
-					'agents.chat.answerQuestionPlaceholder',
-				);
+			it('forwards the preview ref while keeping the queue placeholder first', async () => {
+				const preview = ref<string>();
+				const wrapper = mountPanel({ placeholderPreview: preview });
+				const input = composer(wrapper);
+				expect(input.props('placeholderPreview')).toBe(preview);
+				queuedMessagesMock.value = [
+					{
+						id: '1',
+						steeringExecutionId: null,
+						message: 'queued',
+						createdAt: new Date().toISOString(),
+					},
+				];
+				await nextTick();
+				expect(input.props('placeholderPreview')).toBeUndefined();
+				queuedMessagesMock.value = [];
+				await nextTick();
+				expect(input.props('placeholderPreview')).toBe(preview);
 			});
 
 			it('hides the attach button when the host turns it off', () => {
@@ -4398,9 +5260,64 @@ describe('AgentChatPanel', () => {
 
 				expect(wrapper.find('[data-test-id="chat-input-attach-button"]').exists()).toBe(false);
 			});
+
+			it('disables the composer, its send and its footer controls while the host disables it', async () => {
+				const wrapper = mountPanel({ disabled: true }, undefined, {
+					'footer-start': (props) =>
+						h('button', { 'data-testid': 'host-menu', disabled: props.disabled }),
+				});
+				hostVm(wrapper).setDraft('hello');
+				await nextTick();
+				const input = composer(wrapper);
+				const hostMenu = () => wrapper.get('[data-testid="host-menu"]').element;
+
+				expect(input.props('disabled')).toBe(true);
+				expect(input.props('canSubmit')).toBe(false);
+				expect(hostMenu()).toHaveProperty('disabled', true);
+
+				await wrapper.setProps({ disabled: false });
+
+				expect(input.props('disabled')).toBe(false);
+				expect(input.props('canSubmit')).toBe(true);
+				expect(hostMenu()).toHaveProperty('disabled', false);
+				wrapper.unmount();
+			});
 		});
 
 		describe('message-accepted', () => {
+			it.each(['queued send', 'manual retry'] as const)(
+				'notifies the host once when the %s is accepted after unmount',
+				async (admittedRequest) => {
+					const admissions: string[] = [];
+					const beforeSend = (message: AgentChatSend) => {
+						message.onAccepted(() => {
+							admissions.push(message.fromQueuedMessage ? 'queued send' : 'manual retry');
+						});
+					};
+					const response = Promise.withResolvers<'sent'>();
+					if (admittedRequest === 'manual retry') sendMessageMock.mockResolvedValueOnce('busy');
+					sendMessageMock.mockReturnValueOnce(response.promise);
+					const wrapper = mountPanel({ beforeSend });
+
+					hostVm(wrapper).sendMessageFromOutside('hello');
+					await flushPromises();
+					if (admittedRequest === 'manual retry') {
+						composer(wrapper).vm.$emit('submit');
+						await flushPromises();
+					}
+					expect(sendMessageMock).toHaveBeenCalledTimes(admittedRequest === 'queued send' ? 1 : 2);
+					const accept = sendMessageMock.mock.lastCall?.[2];
+					wrapper.unmount();
+					expect(admissions).toEqual([]);
+					accept();
+					accept();
+					response.resolve('sent');
+					await flushPromises();
+
+					expect(admissions).toEqual([admittedRequest]);
+				},
+			);
+
 			it('emits the text and files once the server accepts a new message', async () => {
 				const file = new File(['img'], 'photo.png', { type: 'image/png' });
 				sendMessageMock.mockImplementationOnce(
@@ -4428,6 +5345,85 @@ describe('AgentChatPanel', () => {
 				await flushPromises();
 
 				expect(wrapper.emitted('message-accepted')).toBeUndefined();
+			});
+		});
+
+		describe('draft-cleared', () => {
+			it('emits when a host message that cancels an open question leaves the composer', async () => {
+				messagesMock.value = [openInteractiveMessage()];
+				const wrapper = mountPanel();
+
+				hostVm(wrapper).sendMessageFromOutside('go another direction');
+				await flushPromises();
+				expect(wrapper.emitted('draft-cleared')).toBeUndefined();
+
+				cancelAndSteerMock.mock.lastCall?.[1]?.();
+				await flushPromises();
+
+				expect(wrapper.emitted('draft-cleared')).toHaveLength(1);
+			});
+		});
+
+		describe('message-sending', () => {
+			it('emits each new message on send, also when the server does not accept it', async () => {
+				sendMessageMock.mockResolvedValueOnce('busy');
+				const wrapper = mountPanel();
+
+				hostVm(wrapper).sendMessageFromOutside('hello', [], { attachments: [] });
+				await flushPromises();
+
+				expect(wrapper.emitted('message-sending')).toEqual([
+					[{ text: 'hello', files: [], clientContext: { attachments: [] }, isFirstMessage: true }],
+				]);
+			});
+
+			it('emits typed text that cancels an open question, without its files', async () => {
+				messagesMock.value = [
+					{ id: 'm1', role: 'user', content: 'hi' } as ChatMessage,
+					openInteractiveMessage(),
+				];
+				const wrapper = mountPanel();
+
+				hostVm(wrapper).sendMessageFromOutside('go another direction', [
+					new File(['a'], 'a.png', { type: 'image/png' }),
+				]);
+				await flushPromises();
+
+				expect(cancelAndSteerMock).toHaveBeenCalledOnce();
+				expect(wrapper.emitted('message-sending')).toEqual([
+					[{ text: 'go another direction', files: [], isFirstMessage: false }],
+				]);
+			});
+
+			it('sends nothing, emits nothing and keeps the draft when beforeSend refuses the send', async () => {
+				const beforeSend = vi.fn(() => {
+					throw new Error('refused');
+				});
+				const wrapper = mountPanel({ beforeSend });
+				hostVm(wrapper).setDraft('hello');
+				await nextTick();
+
+				composer(wrapper).vm.$emit('submit');
+				await flushPromises();
+
+				expect(beforeSend).toHaveBeenCalledOnce();
+				expect(sendMessageMock).not.toHaveBeenCalled();
+				expect(wrapper.emitted('message-sending')).toBeUndefined();
+				expect(wrapper.emitted('draft-cleared')).toBeUndefined();
+				expect(composer(wrapper).props('modelValue')).toBe('hello');
+			});
+
+			it('marks a message as not the first once the thread has a user message', async () => {
+				messagesMock.value = [{ id: 'm1', role: 'user', content: 'hi' } as ChatMessage];
+				sendMessageMock.mockResolvedValueOnce('sent');
+				const wrapper = mountPanel();
+
+				hostVm(wrapper).sendMessageFromOutside('again');
+				await flushPromises();
+
+				expect(wrapper.emitted('message-sending')?.[0]?.[0]).toMatchObject({
+					isFirstMessage: false,
+				});
 			});
 		});
 
@@ -4483,11 +5479,16 @@ describe('AgentChatPanel', () => {
 			getInputElement: () => HTMLTextAreaElement | undefined;
 			insertText: (text: string) => Promise<void>;
 			addComposerAttachment: (
-				chip: { id: string; label: string; icon?: string },
+				chip: { id: string; label: string; icon?: string; hostRendered?: boolean },
 				clientContextPatch?: Record<string, unknown>,
 			) => void;
 			removeComposerAttachment: (id: string) => void;
 			sendMessageFromOutside: (message: string, files?: File[]) => void;
+			sendHostMessage: (
+				message: string,
+				clientContext?: Record<string, unknown>,
+			) => Promise<'sent' | 'busy' | 'rejected'>;
+			composerAttachments: Array<{ chip: { id: string } }>;
 		};
 		const composerVm = (wrapper: ReturnType<typeof mountPanel>) =>
 			wrapper.vm as unknown as ComposerVm;
@@ -4575,25 +5576,68 @@ describe('AgentChatPanel', () => {
 			);
 			expect(chip.text()).toContain('Invoices');
 
-			await wrapper.find('[data-test-id="agent-chat-composer-chip-remove"]').trigger('click');
+			await chip.find('[data-test-id="attachment-remove"]').trigger('click');
 
 			expect(wrapper.find('[data-test-id="agent-chat-composer-chip"]').exists()).toBe(false);
+			expect(composerVm(wrapper).composerAttachments).toEqual([]);
+			expect(wrapper.emitted('composer-attachment-removed')).toEqual([['wf-1']]);
 		});
 
-		it('passes the chips to a host composer-attachments slot instead of the default chips', async () => {
-			const slot = vi.fn((props: Record<string, unknown>) =>
-				h('span', { 'data-testid': 'host-chips' }, JSON.stringify(props.chips)),
-			);
-			const wrapper = mountPanel({}, undefined, { 'composer-attachments': slot });
+		it('shows chips as cards before the files in one group, except chips that the host draws', async () => {
+			const wrapper = mountPanel({}, undefined, {
+				'composer-attachments': '<span data-testid="host-chip" />',
+			});
+			const vm = composerVm(wrapper);
+			vm.addComposerAttachment({ id: 'nodes-1', label: '2 nodes', hostRendered: true });
+			vm.addComposerAttachment({ id: 'wf-1', label: 'Invoices' });
+			composer(wrapper).vm.$emit('files-selected', [
+				new File(['notes'], 'notes.txt', { type: 'text/plain' }),
+			]);
+			await flushPromises();
 
+			const cards = wrapper.findAll('[data-testid="chat-input"] .n8n-attachment');
+			expect(cards.map((card) => card.text())).toEqual([
+				expect.stringContaining('Invoices'),
+				expect.stringContaining('notes.txt'),
+			]);
+			expect(cards[0].element.parentElement?.parentElement).toBe(
+				cards[1].element.parentElement?.parentElement,
+			);
+			expect(wrapper.find('[data-testid="host-chip"]').exists()).toBe(true);
+		});
+
+		it('blocks the send while a chip card plays its remove animation', async () => {
+			const wrapper = mountPanel();
 			composerVm(wrapper).addComposerAttachment({ id: 'wf-1', label: 'Invoices' });
+			composer(wrapper).vm.$emit('update:modelValue', 'Use it');
 			await nextTick();
+			const card = wrapper.findComponent('[data-test-id="agent-chat-composer-chip"]') as VueWrapper;
 
-			expect(wrapper.find('[data-testid="host-chips"]').text()).toContain('Invoices');
-			expect(wrapper.find('[data-test-id="agent-chat-composer-chip"]').exists()).toBe(false);
-			expect(slot).toHaveBeenLastCalledWith(
-				expect.objectContaining({ removeChip: expect.any(Function) }),
-			);
+			card.vm.$emit('remove-start');
+			await nextTick();
+			expect(composer(wrapper).props('canSubmit')).toBe(false);
+
+			card.vm.$emit('remove-end');
+			await nextTick();
+			expect(composer(wrapper).props('canSubmit')).toBe(true);
+		});
+
+		it('focuses a chip card with Up when the draft is empty', async () => {
+			const wrapper = mountPanel({}, document.body);
+			try {
+				composerVm(wrapper).addComposerAttachment({ id: 'wf-1', label: 'Invoices' });
+				await flushPromises();
+				const textbox = wrapper.get('textarea');
+				textbox.element.focus();
+
+				await textbox.trigger('keydown', { key: 'ArrowUp' });
+
+				expect(document.activeElement).toBe(
+					wrapper.get('[data-test-id="agent-chat-composer-chip"] .n8n-attachment').element,
+				);
+			} finally {
+				wrapper.unmount();
+			}
 		});
 
 		it('sends the merged clientContext patches with the next message and then clears the chips', async () => {
@@ -4624,6 +5668,7 @@ describe('AgentChatPanel', () => {
 				undefined,
 				expect.any(Function),
 				clientContext,
+				undefined,
 			);
 			expect(wrapper.emitted('message-accepted')).toEqual([
 				[{ text: 'use these', files: [], clientContext }],
@@ -4637,6 +5682,7 @@ describe('AgentChatPanel', () => {
 				'next message',
 				undefined,
 				expect.any(Function),
+				undefined,
 				undefined,
 			);
 		});
@@ -4678,10 +5724,73 @@ describe('AgentChatPanel', () => {
 				undefined,
 				expect.any(Function),
 				clientContext,
+				undefined,
 			);
 			expect(wrapper.emitted('message-accepted')).toEqual([
 				[{ text: 'use these', files: [], clientContext }],
 			]);
+		});
+
+		it('builds the client context from the text that it sends', async () => {
+			acceptOnSend();
+			const clientContext = vi.fn((message: { text: string }) => ({ sentText: message.text }));
+			const wrapper = mountPanel({ clientContext });
+
+			composerVm(wrapper).sendMessageFromOutside('Fix [@Orders](n8n-resource://workflow/1)');
+			await flushPromises();
+			await flushPromises();
+
+			expect(clientContext).toHaveBeenCalledWith({
+				text: 'Fix [@Orders](n8n-resource://workflow/1)',
+			});
+			expect(sendMessageMock).toHaveBeenCalledWith(
+				'Fix [@Orders](n8n-resource://workflow/1)',
+				undefined,
+				expect.any(Function),
+				{ sentText: 'Fix [@Orders](n8n-resource://workflow/1)' },
+				undefined,
+			);
+		});
+
+		describe('sendHostMessage', () => {
+			it('sends past the composer, so the draft and the staged chips stay', async () => {
+				acceptOnSend();
+				const wrapper = mountPanel({ clientContext: () => ({ timeZone: 'Europe/Helsinki' }) });
+				const vm = composerVm(wrapper);
+				vm.setDraft('half-typed');
+				vm.addComposerAttachment({ id: 'wf-1', label: 'Invoices' }, { workflowId: 'wf-1' });
+				await nextTick();
+
+				const result = await vm.sendHostMessage('fix it', { attachments: [{ id: 'wf-2' }] });
+				await flushPromises();
+
+				expect(result).toBe('sent');
+				const clientContext = { timeZone: 'Europe/Helsinki', attachments: [{ id: 'wf-2' }] };
+				expect(sendMessageMock).toHaveBeenCalledWith(
+					'fix it',
+					undefined,
+					expect.any(Function),
+					clientContext,
+					undefined,
+				);
+				expect(wrapper.emitted('message-accepted')).toEqual([
+					[{ text: 'fix it', files: [], clientContext }],
+				]);
+				expect(composer(wrapper).props('modelValue')).toBe('half-typed');
+				expect(wrapper.emitted('draft-cleared')).toBeUndefined();
+				expect(vm.composerAttachments.map(({ chip }) => chip.id)).toEqual(['wf-1']);
+			});
+
+			it('does not answer an open card', async () => {
+				messagesMock.value = [openInteractiveMessage()];
+				const wrapper = mountPanel();
+
+				const result = await composerVm(wrapper).sendHostMessage('fix it');
+
+				expect(result).toBe('busy');
+				expect(sendMessageMock).not.toHaveBeenCalled();
+				expect(cancelAndSteerMock).not.toHaveBeenCalled();
+			});
 		});
 
 		it('replaces a chip with the same id and drops a removed chip from the next send', async () => {
@@ -4700,9 +5809,15 @@ describe('AgentChatPanel', () => {
 			await flushPromises();
 			await flushPromises();
 
-			expect(sendMessageMock).toHaveBeenCalledWith('go', undefined, expect.any(Function), {
-				workflowId: 'new',
-			});
+			expect(sendMessageMock).toHaveBeenCalledWith(
+				'go',
+				undefined,
+				expect.any(Function),
+				{
+					workflowId: 'new',
+				},
+				undefined,
+			);
 		});
 
 		it('keeps the chips when the server does not accept the message', async () => {
@@ -4731,6 +5846,174 @@ describe('AgentChatPanel', () => {
 			expect(composerVm(wrapper).isDirty()).toBe(false);
 		});
 	});
+
+	describe('low Gateway credits card', () => {
+		const managedAgentConfig: AgentJsonConfig = {
+			...defaultAgentConfig,
+			credential: AI_GATEWAY_MANAGED_TAG,
+		};
+
+		async function toggleStreaming() {
+			isStreamingMock.value = true;
+			await nextTick();
+			isStreamingMock.value = false;
+			await nextTick();
+		}
+
+		/** Sends a message that the server accepts. */
+		async function sendAccepted(wrapper: ReturnType<typeof mountPanel>) {
+			sendMessageMock.mockImplementationOnce(
+				async (_text: string, _files: unknown, onAccepted?: () => void) => {
+					onAccepted?.();
+					return 'sent';
+				},
+			);
+			(wrapper.vm as unknown as PanelVm).sendMessageFromOutside('Hi');
+			await flushPromises();
+		}
+
+		async function finishReply(wrapper: ReturnType<typeof mountPanel>) {
+			await sendAccepted(wrapper);
+			await toggleStreaming();
+		}
+
+		it('checks the balance after a reply in the builder chat for the open session', async () => {
+			const wrapper = mountPanel({
+				agentConfig: managedAgentConfig,
+				continueSessionId: 'session-1',
+			});
+
+			await finishReply(wrapper);
+
+			expect(checkLowBalanceAfterReplyMock).toHaveBeenCalledExactlyOnceWith({
+				chatKey: 'session-1',
+				usesGatewayCredits: true,
+			});
+			expect(lowBalanceChatKeyMock?.()).toBe('session-1');
+		});
+
+		it('does not check the balance when loading the history of a chat ends', async () => {
+			mountPanel({ agentConfig: managedAgentConfig, continueSessionId: 'session-1' });
+
+			// Loading the history turns streaming on and off without a reply.
+			await toggleStreaming();
+
+			expect(checkLowBalanceAfterReplyMock).not.toHaveBeenCalled();
+		});
+
+		it('does not check the balance after a send that the server did not accept', async () => {
+			const wrapper = mountPanel({
+				agentConfig: managedAgentConfig,
+				continueSessionId: 'session-1',
+			});
+			sendMessageMock.mockResolvedValueOnce('busy');
+			(wrapper.vm as unknown as PanelVm).sendMessageFromOutside('Hi');
+			await flushPromises();
+
+			await toggleStreaming();
+
+			expect(checkLowBalanceAfterReplyMock).not.toHaveBeenCalled();
+		});
+
+		it('does not check the balance when the user opens another chat during the reply', async () => {
+			const wrapper = mountPanel({
+				agentConfig: managedAgentConfig,
+				continueSessionId: 'session-1',
+			});
+			isStreamingMock.value = true;
+			await sendAccepted(wrapper);
+
+			await wrapper.setProps({ continueSessionId: 'session-2' });
+			isStreamingMock.value = false;
+			await nextTick();
+
+			expect(checkLowBalanceAfterReplyMock).not.toHaveBeenCalled();
+		});
+
+		it('checks the balance again after the reply of a queued message', async () => {
+			const wrapper = mountPanel({
+				agentConfig: managedAgentConfig,
+				continueSessionId: 'session-1',
+			});
+			isStreamingMock.value = true;
+			await sendAccepted(wrapper);
+			// The server queues the message behind the reply that is streaming.
+			queuedMessagesMock.value = [
+				{
+					id: 'queue-1',
+					message: 'Hi',
+					attachments: [],
+					steeringExecutionId: null,
+					createdAt: new Date().toISOString(),
+				},
+			];
+			isStreamingMock.value = false;
+			await nextTick();
+			expect(checkLowBalanceAfterReplyMock).toHaveBeenCalledTimes(1);
+
+			// The queued message runs.
+			queuedMessagesMock.value = [];
+			await toggleStreaming();
+
+			expect(checkLowBalanceAfterReplyMock).toHaveBeenCalledTimes(2);
+		});
+
+		it('checks the balance after the first reply of a new chat', async () => {
+			const wrapper = mountPanel({ agentConfig: managedAgentConfig });
+			isStreamingMock.value = true;
+			await sendAccepted(wrapper);
+
+			// The first message creates the session.
+			await wrapper.setProps({ continueSessionId: 'session-new' });
+			isStreamingMock.value = false;
+			await nextTick();
+
+			expect(checkLowBalanceAfterReplyMock).toHaveBeenCalledExactlyOnceWith(
+				expect.objectContaining({ chatKey: 'session-new' }),
+			);
+		});
+
+		it('tells the check that a model with its own credential does not use Gateway credits', async () => {
+			const wrapper = mountPanel({ agentConfig: { ...defaultAgentConfig, credential: 'cred-1' } });
+
+			await finishReply(wrapper);
+
+			expect(checkLowBalanceAfterReplyMock).toHaveBeenCalledWith(
+				expect.objectContaining({ usesGatewayCredits: false }),
+			);
+		});
+
+		it.each(['system', 'n8n-chat'] as const)(
+			'does not check the balance or show the card in the %s channel',
+			async (channel) => {
+				lowBalanceNudgeMock.value = { level: 'low', balance: 0.2, runsLeft: 0 };
+				messagesMock.value = [
+					{ id: 'assistant-1', role: 'assistant', content: 'Done', status: 'success' },
+				];
+				const wrapper = mountPanel({ agentConfig: managedAgentConfig, channel });
+
+				await finishReply(wrapper);
+
+				expect(checkLowBalanceAfterReplyMock).not.toHaveBeenCalled();
+				expect(wrapper.find('[data-testid="low-balance-chat-card"]').exists()).toBe(false);
+			},
+		);
+
+		it('shows the card at the end of the last reply and keeps it while the next reply streams', async () => {
+			messagesMock.value = [
+				{ id: 'assistant-1', role: 'assistant', content: 'Done', status: 'success' },
+			];
+			lowBalanceNudgeMock.value = { level: 'low', balance: 0.2, runsLeft: 0 };
+			const wrapper = mountPanel({ agentConfig: managedAgentConfig });
+			await nextTick();
+			expect(wrapper.find('[data-testid="low-balance-chat-card"]').exists()).toBe(true);
+
+			isStreamingMock.value = true;
+			await nextTick();
+
+			expect(wrapper.find('[data-testid="low-balance-chat-card"]').exists()).toBe(true);
+		});
+	});
 });
 
 describe('AgentTestDock stream lifecycle', () => {
@@ -4740,6 +6023,7 @@ describe('AgentTestDock stream lifecycle', () => {
 		isStreamingMock.value = true;
 		isCancellingMock.value = false;
 		fatalErrorMock.value = null;
+		lowBalanceNudgeMock.value = undefined;
 	});
 
 	function mountPreviewDock() {
@@ -4788,10 +6072,27 @@ describe('AgentTestDock stream lifecycle', () => {
 				undefined,
 				expect.any(Function),
 				undefined,
+				undefined,
 			);
 		} finally {
 			wrapper.unmount();
 		}
+	});
+
+	it('keeps draft text but removes references to discarded images on a session switch', async () => {
+		const wrapper = mountPreviewDock();
+		const composer = wrapper.getComponent({ name: 'ChatInputBase' });
+		composer.vm.$emit('files-selected', [new File(['shot'], 'shot.png', { type: 'image/png' })]);
+		composer.vm.$emit('update:modelValue', 'Check [Image 1] and explain [Image 2]');
+		await nextTick();
+		expect(wrapper.find('.n8n-attachment').exists()).toBe(true);
+
+		await wrapper.get('[data-testid="agent-preview-new-chat-btn"]').trigger('click');
+		await flushPromises();
+
+		expect(wrapper.find('.n8n-attachment').exists()).toBe(false);
+		expect(wrapper.get('textarea').element.value).toBe('Check and explain [Image 2]');
+		wrapper.unmount();
 	});
 
 	it('detaches an in-flight stream when the preview starts a new session', async () => {

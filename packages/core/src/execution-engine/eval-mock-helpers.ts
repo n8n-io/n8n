@@ -8,12 +8,19 @@
  */
 
 import { isRecord } from '@n8n/utils/is-record';
-import type { IHttpRequestOptions, INode, INodeProperties, IRequestOptions } from 'n8n-workflow';
+import type {
+	IDataObject,
+	IHttpRequestOptions,
+	INode,
+	INodeProperties,
+	IRequestOptions,
+} from 'n8n-workflow';
 import { generateKeyPairSync } from 'node:crypto';
 import { STATUS_CODES } from 'node:http';
 import { Readable } from 'node:stream';
 
 import type { EvalLlmMockHandler, EvalMockHttpResponse } from './index';
+import { markSimulatedResponse } from './model-usage-context';
 
 // ---------------------------------------------------------------------------
 // Mock credentials
@@ -48,25 +55,34 @@ const CONFIG_NAME_PATTERNS =
  *
  * Classification order:
  * 1. `typeOptions.password` — explicit secret marker by credential authors
- * 2. Secret name patterns — catches unmarked keys/tokens/passwords
- * 3. Non-string types (boolean, number, options) — always config
+ * 2. Non-string types (boolean, number, options) — always config. Nodes branch on
+ *    these values (`keyType`, `authentication`), so a placeholder sends the node down
+ *    a path that the default never takes. The default comes from the schema, not
+ *    from a user, so keeping it leaks nothing.
+ * 3. Secret name patterns — catches unmarked keys/tokens/passwords
  * 4. Config name patterns — URLs, regions, hosts, etc.
  * 5. Fallback — treat as secret (safe default: never leak to LLM)
  */
 export function isSecretCredentialProperty(prop: INodeProperties): boolean {
 	if (prop.typeOptions?.password === true) return true;
-	if (SECRET_NAME_PATTERNS.test(prop.name)) return true;
-
 	if (prop.type === 'boolean' || prop.type === 'number' || prop.type === 'options') return false;
+
+	if (SECRET_NAME_PATTERNS.test(prop.name)) return true;
 	if (CONFIG_NAME_PATTERNS.test(prop.name)) return false;
 
 	return true;
 }
 
+// Config fields that hold a full address, where an empty value means "use the node's default".
+const URL_LIKE_NAME_PATTERNS = /url|host|endpoint|server/i;
+
+function toKebab(name: string): string {
+	return name.replace(/([a-z0-9])([A-Z])/g, '$1-$2').toLowerCase();
+}
+
 /** Format a property name into a descriptive placeholder, e.g. `secretAccessKey` → `<secret-access-key>`. */
 function toPlaceholder(name: string): string {
-	const kebab = name.replace(/([a-z0-9])([A-Z])/g, '$1-$2').toLowerCase();
-	return `<${kebab}>`;
+	return `<${toKebab(name)}>`;
 }
 
 /**
@@ -91,6 +107,14 @@ export function buildEvalMockCredentials(properties: INodeProperties[]): Record<
 				typeof prop.default === 'string' && prop.default.trim() ? prop.default : '{}';
 		} else if (isSecretCredentialProperty(prop)) {
 			mockCredentials[prop.name] = toPlaceholder(prop.name);
+		} else if (
+			prop.type === 'string' &&
+			prop.default === '' &&
+			!URL_LIKE_NAME_PATTERNS.test(prop.name)
+		) {
+			// An empty identifier (an account SID, a subdomain) can go into a URL path or host, where n8n refuses
+			// an empty value before the request reaches the mock. Letters and hyphens only, so it is valid in both.
+			mockCredentials[prop.name] = `mock-${toKebab(prop.name)}`;
 		} else {
 			mockCredentials[prop.name] = prop.default ?? toPlaceholder(prop.name);
 		}
@@ -167,6 +191,9 @@ export function serializeMockToHttpResponse(
  * all into `body` so the mock layer sees the payload regardless of transport
  * encoding (the binary redactor reduces multipart to part metadata before the
  * LLM). `simple: false` becomes `ignoreHttpStatusErrors`.
+ *
+ * A `form` body keeps the content type that the request library sends with it, so that a mock
+ * reads the fields as a form and not as JSON.
  */
 export function normalizeLegacyRequest(
 	// oxlint-disable-next-line typescript/no-deprecated
@@ -174,26 +201,42 @@ export function normalizeLegacyRequest(
 	// oxlint-disable-next-line typescript/no-deprecated
 	options?: IRequestOptions,
 ): IHttpRequestOptions {
-	if (typeof uriOrObject === 'string') {
-		return {
-			url: uriOrObject,
-			method: options?.method,
-			headers: options?.headers,
-			body: (options?.body ?? options?.formData ?? options?.form) as IHttpRequestOptions['body'],
-			qs: options?.qs,
-			...(options?.simple === false ? { ignoreHttpStatusErrors: true } : {}),
-		};
-	}
+	const request = typeof uriOrObject === 'string' ? (options ?? {}) : uriOrObject;
+	const url = typeof uriOrObject === 'string' ? uriOrObject : (request.url ?? request.uri ?? '');
+	const isForm = isAbsent(request.body) && isAbsent(request.formData) && !isAbsent(request.form);
+	const body = request.body ?? request.formData ?? request.form;
 	return {
-		url: uriOrObject.url ?? uriOrObject.uri ?? '',
-		method: uriOrObject.method,
-		headers: uriOrObject.headers,
-		body: (uriOrObject.body ??
-			uriOrObject.formData ??
-			uriOrObject.form) as IHttpRequestOptions['body'],
-		qs: uriOrObject.qs,
-		...(uriOrObject.simple === false ? { ignoreHttpStatusErrors: true } : {}),
+		url,
+		method: request.method,
+		headers: isForm ? withFormContentType(request.headers) : request.headers,
+		body: body as IHttpRequestOptions['body'],
+		qs: request.qs,
+		...(request.simple === false ? { ignoreHttpStatusErrors: true } : {}),
 	};
+}
+
+/** The `??` above skips a slot with this value. */
+function isAbsent(value: unknown): value is null | undefined {
+	return value === undefined || value === null;
+}
+
+/**
+ * n8n sends a `form` body with the form content type and replaces any other content type. So a
+ * content type of the caller stays only when it is already the form type.
+ */
+function withFormContentType(headers: IDataObject | undefined): IDataObject {
+	const result: IDataObject = {};
+	let hasFormType = false;
+	for (const [name, value] of Object.entries(headers ?? {})) {
+		if (name.toLowerCase() !== 'content-type') {
+			result[name] = value;
+		} else if (typeof value === 'string' && /^application\/x-www-form-urlencoded\b/i.test(value)) {
+			result[name] = value;
+			hasFormType = true;
+		}
+	}
+	if (!hasFormType) result['content-type'] = 'application/x-www-form-urlencoded';
+	return result;
 }
 
 const AWS_CREDENTIAL_TYPES = new Set(['aws', 'awsAssumeRole']);
@@ -270,6 +313,8 @@ export async function callEvalMockHandler(
 ): Promise<unknown> {
 	const response = await handler(requestOptions, node);
 	if (!response) return undefined;
+	// Eval mocks and request guards both answer here. Their answer is not a model call.
+	markSimulatedResponse();
 
 	if (
 		response.statusCode >= 400 &&

@@ -7,9 +7,12 @@ import {
 	getProxyAgent,
 	makeN8nLlmFailedAttemptHandler,
 	N8nLlmTracing,
+	openAiTokensUsageParser,
 } from '@n8n/ai-utilities';
 import { createMockExecuteFunction } from 'n8n-nodes-base/test/nodes/Helpers';
 import { NodeHelpers, type INode, type ISupplyDataFunctions } from 'n8n-workflow';
+
+import { expectFetchReachesBoundedFetch } from '@utils/tests/bounded-fetch';
 
 import { LmChatAzureOpenAi } from '../LmChatAzureOpenAi.node';
 
@@ -153,6 +156,34 @@ describe('LmChatAzureOpenAi', () => {
 		}
 	});
 
+	it('should pass an empty API key to the classic client when Entra ID is used', async () => {
+		const ctx = setupMockContext('azureEntraCognitiveServicesOAuth2Api', entraCredential);
+
+		await new LmChatAzureOpenAi().supplyData.call(ctx, 0);
+
+		expect(vi.mocked(AzureChatOpenAI).mock.calls[0][0]).toMatchObject({ azureOpenAIApiKey: '' });
+	});
+
+	it('should keep the empty API key when the options set one', async () => {
+		const ctx = setupMockContext('azureEntraCognitiveServicesOAuth2Api', entraCredential, {
+			azureOpenAIApiKey: null,
+		});
+
+		await new LmChatAzureOpenAi().supplyData.call(ctx, 0);
+
+		expect(vi.mocked(AzureChatOpenAI).mock.calls[0][0]).toMatchObject({ azureOpenAIApiKey: '' });
+	});
+
+	it('should pass the credential API key to the classic client', async () => {
+		const ctx = setupMockContext('azureOpenAiApi', apiKeyCredential);
+
+		await new LmChatAzureOpenAi().supplyData.call(ctx, 0);
+
+		expect(vi.mocked(AzureChatOpenAI).mock.calls[0][0]).toMatchObject({
+			azureOpenAIApiKey: 'test-key',
+		});
+	});
+
 	describe('Use Responses API', () => {
 		const foundry = {
 			...apiKeyCredential,
@@ -170,6 +201,27 @@ describe('LmChatAzureOpenAi', () => {
 
 			expect(vi.mocked(ChatOpenAI).mock.calls[0][0]).toMatchObject({
 				useResponsesApi: enabled,
+			});
+		});
+
+		// Responses mode reports usage on the message, which the default parser does not read.
+		it('should read provider token usage on Foundry with Responses on', async () => {
+			const ctx = setupMockContext('azureOpenAiApi', foundry, {}, true);
+
+			await new LmChatAzureOpenAi().supplyData.call(ctx, 0);
+
+			expect(vi.mocked(N8nLlmTracing)).toHaveBeenCalledWith(ctx, {
+				tokensUsageParser: openAiTokensUsageParser,
+			});
+		});
+
+		it('should read provider token usage on the classic route', async () => {
+			const ctx = setupMockContext('azureOpenAiApi', apiKeyCredential);
+
+			await new LmChatAzureOpenAi().supplyData.call(ctx, 0);
+
+			expect(vi.mocked(N8nLlmTracing)).toHaveBeenCalledWith(ctx, {
+				tokensUsageParser: openAiTokensUsageParser,
 			});
 		});
 
@@ -490,7 +542,7 @@ describe('LmChatAzureOpenAi', () => {
 
 			const params = vi.mocked(ChatAnthropic).mock.calls[0][0];
 			expect(params).toMatchObject({ anthropicApiKey: 'test-key' });
-			expect(params?.clientOptions?.fetch).toBe(aiClientFetch);
+			await expectFetchReachesBoundedFetch(ChatAnthropic, vi.mocked(aiClientFetch));
 			// Null keeps the SDK from reading ANTHROPIC_AUTH_TOKEN off the host.
 			expect(params?.clientOptions?.authToken).toBeNull();
 		});

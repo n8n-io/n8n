@@ -9,6 +9,8 @@ import type {
 import { z } from 'zod';
 
 import type { PackageFile } from './base-branch-files';
+import type { BranchIndex } from './branch-index';
+import type { DerivedPackage } from './derived-package';
 
 export type PromotionGitApplySettings = z.infer<typeof promotionGitApplySettingsSchema>;
 export type PromotionGitPromoteSettings = z.infer<typeof promotionGitPromoteSettingsSchema>;
@@ -55,6 +57,7 @@ export type ResolvedPromotionConfig =
  */
 export type PromotionOperationInput = Readonly<{
 	environmentId: string;
+	environmentName: string;
 	scope: PromotionEnvironmentScope;
 	providerId: string;
 	providerType: PromotionProviderType;
@@ -72,13 +75,19 @@ export type PromotionOperationInput = Readonly<{
  * repository path, so the listing and the contents never describe two commits.
  */
 export type BranchPackage = Readonly<{
+	/** The environment of the read. A caller that names the environment uses this one. */
+	input: PromotionOperationInput;
 	environmentId: string;
 	branchName: string;
 	commitSha: string | null;
 	files: PackageFile[];
-	/** Whether the branch holds a package manifest. It can list other projects when `files` is empty. */
-	hasManifest: boolean;
-	readFiles: (paths: readonly string[]) => Promise<Map<string, string>>;
+	/**
+	 * The package derived from the slice of the project at `commitSha`, with the import limits on
+	 * the slice. `null` when the branch has no commit or no package.
+	 */
+	readPackage: () => Promise<DerivedPackage | null>;
+	/** Where the branch holds the projects, workflows, credentials and data tables of every project. */
+	readIndex: () => Promise<BranchIndex>;
 }>;
 
 /** The package at one commit of the checkout. */
@@ -88,6 +97,8 @@ export type PackageCommit = Readonly<{
 	listFiles: () => Promise<Map<string, string>>;
 	/** Reads files by repository path. Paths that the commit does not hold are left out. */
 	readFiles: (paths: readonly string[]) => Promise<Map<string, string>>;
+	/** The whole package derived at the commit, with the import limits. `null` without a package. */
+	readPackage: () => Promise<DerivedPackage | null>;
 }>;
 
 /**
@@ -98,6 +109,7 @@ export type PackageCommit = Readonly<{
 export type PromotionCacheDescriptor = {
 	schemaVersion: 1;
 	environmentId: string;
+	providerId: string;
 	remoteUrl: string;
 	checkoutBranchName: string;
 };

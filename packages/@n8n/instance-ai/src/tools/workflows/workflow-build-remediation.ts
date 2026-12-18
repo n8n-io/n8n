@@ -1,4 +1,7 @@
+import { POLICY_VIOLATION_KIND } from '@n8n/api-types';
 import { getErrorMessage } from '@n8n/utils/errors/get-error-message';
+import { isRecord } from '@n8n/utils/is-record';
+import { hasPolicyRefusalMarker } from 'n8n-workflow';
 
 import type { WorkflowSourceCompileFailureReason } from './workflow-source-compiler';
 import { isOutsideThreadProjectError } from '../../errors/outside-thread-project.error';
@@ -9,8 +12,8 @@ import { createRemediation } from '../../workflow-loop/remediation';
 import type { RemediationMetadata } from '../../workflow-loop/workflow-loop-state';
 
 export const INVALID_WORKFLOW_ID_GUIDANCE =
-	'Call workflow_builder_build_workflow again with the same filePath and omit workflowId to create a new workflow only if that value was never a real n8n workflow id (for example an SDK slug). ' +
-	'If you meant an existing workflow, confirm the id with list_workflows first — missing and inaccessible look the same. ' +
+	'Run workflow_builder_build_workflow through call_tool again with the same filePath and omit workflowId to create a new workflow only if that value was never a real n8n workflow id (for example an SDK slug). ' +
+	'If you meant an existing workflow, confirm the id by running list_workflows through call_tool first — missing and inaccessible look the same. ' +
 	'workflowId must be a real n8n workflow id from a prior workflow_builder_build_workflow or list_workflows tool result — never the first argument of workflow(slug, name).';
 
 function getFailureText(error: unknown): string {
@@ -58,7 +61,7 @@ export function createWorkflowModifiedExternallyRemediation(): RemediationMetada
 	return createCodeFixableRemediation({
 		reason: 'workflow_modified_externally',
 		guidance:
-			'The workflow was modified outside this conversation since your last save (canvas edit, setup, credential change, or version revert). Call get_workflow_as_code(workflowId): it regenerates the bound source file from the saved workflow. Re-apply your intended change in that file with workspace_str_replace_file, then call workflow_builder_build_workflow again with the same filePath. If get_workflow_as_code reports status "conflict", the file still holds your unbuilt edits on top of the old version: delete the file, call get_workflow_as_code again, and re-apply the change before building.',
+			'The workflow was modified outside this conversation since your last save (canvas edit, setup, credential change, or version revert). Run get_workflow_as_code through call_tool with workflowId: it regenerates the bound source file from the saved workflow. Re-apply your intended change in that file with workspace_str_replace_file, then run workflow_builder_build_workflow through call_tool again with the same filePath. If get_workflow_as_code reports status "conflict", the file still holds your unbuilt edits on top of the old version: delete the file, run get_workflow_as_code through call_tool again, and re-apply the change before building.',
 	});
 }
 
@@ -91,6 +94,22 @@ export function createSaveFailureRemediation(
 			reason: 'workflow_outside_thread_project',
 			guidance:
 				"The workflow is outside this conversation's project, so this conversation cannot change it. Stop editing and tell the user to start a conversation in the project that owns the workflow.",
+		});
+	}
+
+	if (
+		hasPolicyRefusalMarker(error) &&
+		isRecord(error) &&
+		Array.isArray(error.violations) &&
+		error.violations.length > 0 &&
+		error.violations.every(
+			(v: unknown) => isRecord(v) && v.kind === POLICY_VIOLATION_KIND.nodeTypeUnavailable,
+		)
+	) {
+		return createCodeFixableRemediation({
+			reason: 'node_type_unavailable',
+			guidance:
+				'Use search_nodes to find allowed alternatives for the blocked node types in the save error. Replace them in the source and rebuild. If no suitable alternative exists, explain the policy restriction to the user.',
 		});
 	}
 
@@ -138,7 +157,7 @@ export function createSaveFailureRemediation(
 	return createCodeFixableRemediation({
 		reason: 'workflow_save_failed',
 		guidance:
-			'The workflow did not save. Edit the workspace source file using the returned filePath, then call workflow_builder_build_workflow again with the same filePath.',
+			'The workflow did not save. Edit the workspace source file using the returned filePath, then run workflow_builder_build_workflow through call_tool again with the same filePath.',
 	});
 }
 
@@ -162,7 +181,7 @@ export function createSourceCompileRemediation(input: {
 	return createCodeFixableRemediation({
 		reason: input.reason,
 		guidance: isWorkflowJsonFailure
-			? 'Edit the workspace WorkflowJSON file using filePath, then call workflow_builder_build_workflow again with the same filePath.'
-			: 'Edit the workspace source file using filePath, then call workflow_builder_build_workflow again with the same filePath.',
+			? 'Edit the workspace WorkflowJSON file using filePath, then run workflow_builder_build_workflow through call_tool again with the same filePath.'
+			: 'Edit the workspace source file using filePath, then run workflow_builder_build_workflow through call_tool again with the same filePath.',
 	});
 }

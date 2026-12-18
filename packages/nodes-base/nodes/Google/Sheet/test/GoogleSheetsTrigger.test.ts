@@ -1,11 +1,18 @@
 import * as XLSX from '@e965/xlsx';
 import { testPollingTriggerNode } from '@test/nodes/TriggerHelpers';
+import { PollContext } from 'n8n-core';
 import { NodeOperationError } from 'n8n-workflow';
 import nock from 'nock';
+import { monitorEventLoopDelay } from 'node:perf_hooks';
 import { mockDeep } from 'vitest-mock-extended';
 
 import { getGoogleAccessToken } from '../../GenericFunctions';
 import { GoogleSheetsTrigger } from '../GoogleSheetsTrigger.node';
+import {
+	BINARY_MIME_TYPE,
+	MAX_REVISION_FILE_SIZE_BYTES,
+	sheetBinaryToArrayOfArraysInWorker,
+} from '../GoogleSheetsTrigger.utils';
 
 // Mock only the service-account token mint so the service-account branch in the
 // shared transport does not perform real JWT signing / token network calls.
@@ -14,6 +21,21 @@ import { GoogleSheetsTrigger } from '../GoogleSheetsTrigger.node';
 vi.mock('../../GenericFunctions', () => ({
 	getGoogleAccessToken: vi.fn().mockResolvedValue({ access_token: 'x' }),
 }));
+
+const { actualParseRevision } = vi.hoisted(() => ({
+	actualParseRevision: {
+		fn: undefined as typeof sheetBinaryToArrayOfArraysInWorker | undefined,
+	},
+}));
+
+vi.mock('../GoogleSheetsTrigger.utils', async (importOriginal) => {
+	const actual = await importOriginal<typeof import('../GoogleSheetsTrigger.utils')>();
+	actualParseRevision.fn = actual.sheetBinaryToArrayOfArraysInWorker;
+	return {
+		...actual,
+		sheetBinaryToArrayOfArraysInWorker: vi.fn(actual.sheetBinaryToArrayOfArraysInWorker),
+	};
+});
 
 describe('GoogleSheetsTrigger', () => {
 	const baseUrl = 'https://sheets.googleapis.com';
@@ -31,6 +53,10 @@ describe('GoogleSheetsTrigger', () => {
 		// assertions on getGoogleAccessToken only see the current test's calls.
 		vi.mocked(getGoogleAccessToken).mockClear();
 		vi.mocked(getGoogleAccessToken).mockResolvedValue({ access_token: 'x' });
+		vi.mocked(sheetBinaryToArrayOfArraysInWorker).mockClear();
+		if (actualParseRevision.fn) {
+			vi.mocked(sheetBinaryToArrayOfArraysInWorker).mockImplementation(actualParseRevision.fn);
+		}
 	});
 
 	afterEach(() => {
@@ -344,18 +370,21 @@ describe('GoogleSheetsTrigger', () => {
 
 	describe('anyUpdate event', () => {
 		const driveBaseUrl = 'https://www.googleapis.com';
-		const exportHost = 'https://example.com';
-		const previousExportPath = '/export/prev';
-		const previousExportUrl = `${exportHost}${previousExportPath}`;
+		const exportHost = 'https://docs.google.com';
+		const previousExportPath = '/spreadsheets/export';
+		const previousExportUrl = `${exportHost}${previousExportPath}?id=testDocumentId&exportFormat=xlsx`;
 
 		// Build a real xlsx workbook for the previous revision so the real XLSX.read
 		// inside sheetBinaryToArrayOfArrays parses a valid file. The sheet name must
 		// match the title resolved from the spreadsheet metadata nock ('testSheetName').
-		const buildPreviousRevisionBuffer = (rows: Array<Array<string | number>>) => {
+		const buildPreviousRevisionBuffer = (
+			rows: Array<Array<string | number>>,
+			compression = false,
+		) => {
 			const worksheet = XLSX.utils.aoa_to_sheet(rows);
 			const workbook = XLSX.utils.book_new();
 			XLSX.utils.book_append_sheet(workbook, worksheet, 'testSheetName');
-			return XLSX.write(workbook, { type: 'buffer', bookType: 'xlsx' }) as Buffer;
+			return XLSX.write(workbook, { type: 'buffer', bookType: 'xlsx', compression }) as Buffer;
 		};
 
 		// NODE-5842: A poll must preserve its saved revision when Drive returns no revisions.
@@ -503,15 +532,17 @@ describe('GoogleSheetsTrigger', () => {
 				'Content-Type': 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
 			});
 
+			const workflowStaticData = {
+				documentId: 'testDocumentId',
+				sheetId: 1,
+				lastRevision: 1,
+				lastRevisionLink: previousExportUrl,
+			};
+
 			const { response } = await testPollingTriggerNode(GoogleSheetsTrigger, {
 				credential: mockDeep(),
 				mode: 'trigger',
-				workflowStaticData: {
-					documentId: 'testDocumentId',
-					sheetId: 1,
-					lastRevision: 1,
-					lastRevisionLink: previousExportUrl,
-				},
+				workflowStaticData,
 				node: {
 					parameters: {
 						authentication: 'serviceAccount',
@@ -542,6 +573,12 @@ describe('GoogleSheetsTrigger', () => {
 					},
 				],
 			]);
+			expect(workflowStaticData).toEqual({
+				documentId: 'testDocumentId',
+				sheetId: 1,
+				lastRevision: 2,
+				lastRevisionLink: 'https://example.com/export/current',
+			});
 
 			// (b) Per-call least-privilege confinement: BOTH Drive content-read calls
 			// (the revisions listing + the export download) mint with the broader
@@ -552,6 +589,653 @@ describe('GoogleSheetsTrigger', () => {
 			const scopes = vi.mocked(getGoogleAccessToken).mock.calls.map((call) => call[1]);
 			expect(scopes.filter((scope) => scope === 'sheetV2Trigger')).toHaveLength(2);
 			expect(scopes.filter((scope) => scope === 'sheetV2')).toHaveLength(2);
+		});
+
+		it('should send no request to a stored revision link of another host', async () => {
+			const sheetsScope = nock(baseUrl);
+			sheetsScope
+				.get('/v4/spreadsheets/testDocumentId')
+				.query({ fields: 'sheets.properties' })
+				.reply(200, {
+					sheets: [{ properties: { sheetId: 1, title: 'testSheetName' } }],
+				});
+			sheetsScope
+				.get((uri) => uri.startsWith('/v4/spreadsheets/testDocumentId/values/testSheetName!A:ZZZ'))
+				.reply(200, { values: [['name'], ['apple']] });
+			nock(driveBaseUrl)
+				.get('/drive/v3/files/testDocumentId/revisions')
+				.query(true)
+				.reply(200, {
+					revisions: [{ id: '2', exportLinks: { [BINARY_MIME_TYPE]: previousExportUrl } }],
+				});
+			const foreignScope = nock('https://other.example').get('/export').query(true).reply(200, '');
+
+			await expect(
+				testPollingTriggerNode(GoogleSheetsTrigger, {
+					credential: mockDeep(),
+					mode: 'trigger',
+					workflowStaticData: {
+						documentId: 'testDocumentId',
+						sheetId: 1,
+						lastRevision: 1,
+						lastRevisionLink: 'https://other.example/export',
+					},
+					node: {
+						parameters: {
+							authentication: 'serviceAccount',
+							documentId: 'testDocumentId',
+							sheetName: 1,
+							event: 'anyUpdate',
+							options: { dataLocationOnSheet: null },
+						},
+					},
+				}),
+			).rejects.toThrow('Unexpected revision export link');
+
+			expect(foreignScope.isDone()).toBe(false);
+		});
+
+		// Parsing a large previous XLSX revision must not block the main event loop.
+		it('should not block the event loop while diffing a large XLSX revision', async () => {
+			const rowCount = 50_000;
+			const columnCount = 20;
+			const header = Array.from({ length: columnCount }, (_, col) => `col_${col}`);
+			const previousRows: Array<Array<string | number>> = [header];
+			for (let row = 1; row <= rowCount; row++) {
+				previousRows.push(Array.from({ length: columnCount }, (_, col) => row * 100 + col));
+			}
+			const currentRows = previousRows.map((row) => row.slice());
+			currentRows[1][1] = 999_999;
+
+			const previousRevisionBuffer = buildPreviousRevisionBuffer(previousRows, true);
+			const currentValuesPayload = JSON.stringify({ values: currentRows });
+
+			const sheetsScope = nock(baseUrl);
+			sheetsScope
+				.get('/v4/spreadsheets/testDocumentId')
+				.query({ fields: 'sheets.properties' })
+				.reply(200, {
+					sheets: [{ properties: { sheetId: 1, title: 'testSheetName' } }],
+				});
+			sheetsScope
+				.get((uri) => uri.startsWith('/v4/spreadsheets/testDocumentId/values/testSheetName!A:ZZZ'))
+				.reply(200, currentValuesPayload, { 'Content-Type': 'application/json' });
+
+			const driveScope = nock(driveBaseUrl)
+				.get('/drive/v3/files/testDocumentId/revisions')
+				.query(true)
+				.reply(200, {
+					revisions: [{ id: '2', exportLinks: { [BINARY_MIME_TYPE]: previousExportUrl } }],
+				});
+
+			const exportScope = nock(exportHost)
+				.get(previousExportPath)
+				.query(true)
+				.reply(200, previousRevisionBuffer, {
+					'Content-Type': BINARY_MIME_TYPE,
+				});
+
+			// Start measuring on a fresh turn so fixture generation does not skew the sample.
+			await new Promise((resolve) => setTimeout(resolve, 0));
+			const eventLoopDelay = monitorEventLoopDelay({ resolution: 10 });
+			eventLoopDelay.enable();
+			let response;
+			try {
+				({ response } = await testPollingTriggerNode(GoogleSheetsTrigger, {
+					credential: mockDeep(),
+					mode: 'trigger',
+					workflowStaticData: {
+						documentId: 'testDocumentId',
+						sheetId: 1,
+						lastRevision: 1,
+						lastRevisionLink: previousExportUrl,
+					},
+					node: {
+						parameters: {
+							authentication: 'triggerOAuth2',
+							documentId: 'testDocumentId',
+							sheetName: 1,
+							event: 'anyUpdate',
+							options: { dataLocationOnSheet: null },
+						},
+					},
+				}));
+				// Wait one timer turn so libuv samples the lag from the final synchronous phase.
+				await new Promise((resolve) => setTimeout(resolve, 20));
+			} finally {
+				eventLoopDelay.disable();
+			}
+
+			sheetsScope.done();
+			driveScope.done();
+			exportScope.done();
+
+			expect(response).toHaveLength(1);
+			expect(response?.[0]).toHaveLength(1);
+			expect(response?.[0]?.[0]?.json).toMatchObject({
+				row_number: 2,
+				change_type: 'updated',
+				col_0: 100,
+				col_1: 999_999,
+			});
+
+			const maxEventLoopDelayMs = eventLoopDelay.max / 1e6;
+			expect(maxEventLoopDelayMs).toBeLessThan(1000);
+		}, 20_000);
+
+		it('should reject an oversized revision and preserve the saved revision', async () => {
+			const sheetsScope = nock(baseUrl)
+				.get('/v4/spreadsheets/testDocumentId')
+				.query({ fields: 'sheets.properties' })
+				.reply(200, {
+					sheets: [{ properties: { sheetId: 1, title: 'testSheetName' } }],
+				})
+				.get((uri) => uri.startsWith('/v4/spreadsheets/testDocumentId/values/testSheetName!A:ZZZ'))
+				.reply(200, { values: [['name'], ['apple']] });
+			const driveScope = nock(driveBaseUrl)
+				.get('/drive/v3/files/testDocumentId/revisions')
+				.query(true)
+				.reply(200, {
+					revisions: [
+						{
+							id: '2',
+							exportLinks: {
+								[BINARY_MIME_TYPE]:
+									'https://docs.google.com/spreadsheets/export?id=testDocumentId&rev=2',
+							},
+						},
+					],
+				});
+			const exportScope = nock(exportHost)
+				.get(previousExportPath)
+				.query(true)
+				.reply(200, Buffer.alloc(MAX_REVISION_FILE_SIZE_BYTES + 1), {
+					'Content-Type': BINARY_MIME_TYPE,
+				});
+
+			const workflowStaticData = {
+				documentId: 'testDocumentId',
+				sheetId: 1,
+				lastRevision: 1,
+				lastRevisionLink: previousExportUrl,
+			};
+			const previousState = { ...workflowStaticData };
+
+			const poll = testPollingTriggerNode(GoogleSheetsTrigger, {
+				credential: mockDeep(),
+				mode: 'trigger',
+				workflowStaticData,
+				node: {
+					parameters: {
+						authentication: 'triggerOAuth2',
+						documentId: 'testDocumentId',
+						sheetName: 1,
+						event: 'anyUpdate',
+						options: { dataLocationOnSheet: null },
+					},
+				},
+			});
+
+			await expect(poll).rejects.toBeInstanceOf(NodeOperationError);
+			await expect(poll).rejects.toMatchObject({
+				message: 'Previous spreadsheet revision is too large to process',
+			});
+
+			sheetsScope.done();
+			driveScope.done();
+			exportScope.done();
+			expect(workflowStaticData).toEqual(previousState);
+		});
+
+		it('should abort parsing when the poll time budget is exceeded and preserve the saved revision', async () => {
+			const rowCount = 25_000;
+			const columnCount = 20;
+			const header = Array.from({ length: columnCount }, (_, col) => `col_${col}`);
+			const previousRows: Array<Array<string | number>> = [header];
+			for (let row = 1; row <= rowCount; row++) {
+				previousRows.push(Array.from({ length: columnCount }, (_, col) => row * 100 + col));
+			}
+			const previousRevisionBuffer = buildPreviousRevisionBuffer(previousRows, true);
+
+			const sheetsScope = nock(baseUrl)
+				.get('/v4/spreadsheets/testDocumentId')
+				.query({ fields: 'sheets.properties' })
+				.reply(200, {
+					sheets: [{ properties: { sheetId: 1, title: 'testSheetName' } }],
+				})
+				.get((uri) => uri.startsWith('/v4/spreadsheets/testDocumentId/values/testSheetName!A:ZZZ'))
+				.reply(200, { values: [header, Array.from({ length: columnCount }, (_, col) => col)] });
+			const driveScope = nock(driveBaseUrl)
+				.get('/drive/v3/files/testDocumentId/revisions')
+				.query(true)
+				.reply(200, {
+					revisions: [
+						{
+							id: '2',
+							exportLinks: {
+								[BINARY_MIME_TYPE]:
+									'https://docs.google.com/spreadsheets/export?id=testDocumentId&rev=2',
+							},
+						},
+					],
+				});
+			const exportScope = nock(exportHost)
+				.get(previousExportPath)
+				.query(true)
+				.reply(200, previousRevisionBuffer, {
+					'Content-Type': BINARY_MIME_TYPE,
+				});
+
+			const workflowStaticData = {
+				documentId: 'testDocumentId',
+				sheetId: 1,
+				lastRevision: 1,
+				lastRevisionLink: previousExportUrl,
+			};
+			const previousState = { ...workflowStaticData };
+
+			const start = Date.now();
+			const poll = testPollingTriggerNode(GoogleSheetsTrigger, {
+				credential: mockDeep(),
+				mode: 'trigger',
+				workflowStaticData,
+				pollBudgetMs: 25,
+				node: {
+					parameters: {
+						authentication: 'triggerOAuth2',
+						documentId: 'testDocumentId',
+						sheetName: 1,
+						event: 'anyUpdate',
+						options: { dataLocationOnSheet: null },
+					},
+				},
+			});
+
+			await expect(poll).rejects.toBeInstanceOf(NodeOperationError);
+			await expect(poll).rejects.toMatchObject({
+				message: 'Timed out while processing previous spreadsheet revision',
+			});
+			expect(Date.now() - start).toBeLessThan(2000);
+
+			sheetsScope.done();
+			driveScope.done();
+			exportScope.done();
+			expect(workflowStaticData).toEqual(previousState);
+		}, 15_000);
+
+		it('should advance the saved revision without emitting rows when the watched sheet was renamed', async () => {
+			const previousRevisionBuffer = buildPreviousRevisionBuffer([['name'], ['apple'], ['banana']]);
+			const nextExportUrl = 'https://docs.google.com/spreadsheets/export?id=testDocumentId&rev=2';
+
+			const sheetsScope = nock(baseUrl)
+				.get('/v4/spreadsheets/testDocumentId')
+				.query({ fields: 'sheets.properties' })
+				.reply(200, {
+					sheets: [{ properties: { sheetId: 1, title: 'RenamedSheet' } }],
+				})
+				.get((uri) => uri.startsWith('/v4/spreadsheets/testDocumentId/values/RenamedSheet!A:ZZZ'))
+				.reply(200, { values: [['name'], ['apple'], ['banana']] });
+			const driveScope = nock(driveBaseUrl)
+				.get('/drive/v3/files/testDocumentId/revisions')
+				.query(true)
+				.reply(200, {
+					revisions: [{ id: '2', exportLinks: { [BINARY_MIME_TYPE]: nextExportUrl } }],
+				});
+			const exportScope = nock(exportHost)
+				.get(previousExportPath)
+				.query(true)
+				.reply(200, previousRevisionBuffer, {
+					'Content-Type': BINARY_MIME_TYPE,
+				});
+
+			const workflowStaticData = {
+				documentId: 'testDocumentId',
+				sheetId: 1,
+				lastRevision: 1,
+				lastRevisionLink: previousExportUrl,
+			};
+
+			const { response } = await testPollingTriggerNode(GoogleSheetsTrigger, {
+				credential: mockDeep(),
+				mode: 'trigger',
+				workflowStaticData,
+				node: {
+					parameters: {
+						authentication: 'triggerOAuth2',
+						documentId: 'testDocumentId',
+						sheetName: 1,
+						event: 'anyUpdate',
+						options: { dataLocationOnSheet: null },
+					},
+				},
+			});
+
+			sheetsScope.done();
+			driveScope.done();
+			exportScope.done();
+			expect(response).toBeNull();
+			expect(workflowStaticData).toEqual({
+				documentId: 'testDocumentId',
+				sheetId: 1,
+				lastRevision: 2,
+				lastRevisionLink: nextExportUrl,
+			});
+		});
+
+		it('should skip an overlapping poll while the same trigger node is still diffing a revision', async () => {
+			const previousRevisionBuffer = buildPreviousRevisionBuffer([['name'], ['apple']]);
+			const nextExportUrl = 'https://docs.google.com/spreadsheets/export?id=testDocumentId&rev=2';
+			let releaseExport!: () => void;
+			const exportStarted = new Promise<void>((resolve) => {
+				nock(exportHost)
+					.get(previousExportPath)
+					.query(true)
+					.reply(
+						200,
+						async () => {
+							resolve();
+							return await new Promise<Buffer>((done) => {
+								releaseExport = () => done(previousRevisionBuffer);
+							});
+						},
+						{
+							'Content-Type': BINARY_MIME_TYPE,
+						},
+					);
+			});
+
+			const sheetsScope = nock(baseUrl)
+				.get('/v4/spreadsheets/testDocumentId')
+				.query({ fields: 'sheets.properties' })
+				.reply(200, {
+					sheets: [{ properties: { sheetId: 1, title: 'testSheetName' } }],
+				})
+				.get((uri) => uri.startsWith('/v4/spreadsheets/testDocumentId/values/testSheetName!A:ZZZ'))
+				.reply(200, { values: [['name'], ['banana']] });
+			const driveScope = nock(driveBaseUrl)
+				.get('/drive/v3/files/testDocumentId/revisions')
+				.query(true)
+				.reply(200, {
+					revisions: [{ id: '2', exportLinks: { [BINARY_MIME_TYPE]: nextExportUrl } }],
+				});
+
+			const workflowStaticData = {
+				documentId: 'testDocumentId',
+				sheetId: 1,
+				lastRevision: 1,
+				lastRevisionLink: previousExportUrl,
+			};
+			const nodeConfig = {
+				id: 'overlapping-trigger-node',
+				parameters: {
+					authentication: 'triggerOAuth2',
+					documentId: 'testDocumentId',
+					sheetName: 1,
+					event: 'anyUpdate',
+					options: { dataLocationOnSheet: null },
+				},
+			};
+
+			const firstPoll = testPollingTriggerNode(GoogleSheetsTrigger, {
+				credential: mockDeep(),
+				mode: 'trigger',
+				workflowStaticData,
+				node: nodeConfig,
+			});
+
+			await exportStarted;
+
+			const overlappingPoll = await testPollingTriggerNode(GoogleSheetsTrigger, {
+				credential: mockDeep(),
+				mode: 'trigger',
+				workflowStaticData,
+				node: nodeConfig,
+			});
+
+			expect(overlappingPoll.response).toBeNull();
+
+			releaseExport();
+			const firstResult = await firstPoll;
+
+			sheetsScope.done();
+			driveScope.done();
+			expect(firstResult.response).toEqual([
+				[
+					{
+						json: {
+							row_number: 2,
+							change_type: 'updated',
+							name: 'banana',
+						},
+					},
+				],
+			]);
+			expect(workflowStaticData.lastRevision).toBe(2);
+		});
+
+		it('should not emit duplicate rows when a second poll overlaps during revision listing', async () => {
+			const previousRevisionBuffer = buildPreviousRevisionBuffer([['name'], ['apple']]);
+			const nextExportUrl = 'https://docs.google.com/spreadsheets/export?id=testDocumentId&rev=2';
+			let releaseFirstRevisions!: () => void;
+			let resolveFirstPollDone!: () => void;
+			const firstPollDone = new Promise<void>((resolve) => {
+				resolveFirstPollDone = resolve;
+			});
+			let revisionsCalls = 0;
+
+			nock(baseUrl)
+				.persist()
+				.get('/v4/spreadsheets/testDocumentId')
+				.query({ fields: 'sheets.properties' })
+				.reply(200, {
+					sheets: [{ properties: { sheetId: 1, title: 'testSheetName' } }],
+				})
+				.get((uri) => uri.startsWith('/v4/spreadsheets/testDocumentId/values/testSheetName!A:ZZZ'))
+				.reply(200, { values: [['name'], ['banana']] });
+			nock(exportHost)
+				.persist()
+				.get(previousExportPath)
+				.query(true)
+				.reply(200, previousRevisionBuffer, {
+					'Content-Type': BINARY_MIME_TYPE,
+				});
+
+			const firstRevisionsStarted = new Promise<void>((resolve) => {
+				nock(driveBaseUrl)
+					.persist()
+					.get('/drive/v3/files/testDocumentId/revisions')
+					.query(true)
+					.reply(200, async () => {
+						revisionsCalls += 1;
+						if (revisionsCalls === 1) {
+							resolve();
+							await new Promise<void>((done) => {
+								releaseFirstRevisions = done;
+							});
+						} else {
+							await firstPollDone;
+						}
+						return {
+							revisions: [{ id: '2', exportLinks: { [BINARY_MIME_TYPE]: nextExportUrl } }],
+						};
+					});
+			});
+
+			const workflowStaticData = {
+				documentId: 'testDocumentId',
+				sheetId: 1,
+				lastRevision: 1,
+				lastRevisionLink: previousExportUrl,
+			};
+			const nodeConfig = {
+				id: 'revisions-overlap-trigger-node',
+				parameters: {
+					authentication: 'triggerOAuth2',
+					documentId: 'testDocumentId',
+					sheetName: 1,
+					event: 'anyUpdate',
+					options: { dataLocationOnSheet: null },
+				},
+			};
+
+			const firstPoll = testPollingTriggerNode(GoogleSheetsTrigger, {
+				credential: mockDeep(),
+				mode: 'trigger',
+				workflowStaticData,
+				node: nodeConfig,
+			});
+
+			await firstRevisionsStarted;
+
+			// Start a second tick while the first is still listing revisions.
+			const secondPoll = testPollingTriggerNode(GoogleSheetsTrigger, {
+				credential: mockDeep(),
+				mode: 'trigger',
+				workflowStaticData,
+				node: nodeConfig,
+			});
+
+			// Yield a tick so an unguarded second poll can enter revision listing before the first finishes.
+			await new Promise((resolve) => setTimeout(resolve, 10));
+
+			releaseFirstRevisions();
+			const firstResult = await firstPoll;
+			resolveFirstPollDone();
+			const secondResult = await secondPoll;
+
+			expect(secondResult.response).toBeNull();
+			expect(revisionsCalls).toBe(1);
+			expect(firstResult.response).toEqual([
+				[
+					{
+						json: {
+							row_number: 2,
+							change_type: 'updated',
+							name: 'banana',
+						},
+					},
+				],
+			]);
+			expect(workflowStaticData.lastRevision).toBe(2);
+		});
+
+		it('should defer with a warning and preserve the saved revision when the worker queue is busy', async () => {
+			const previousRevisionBuffer = buildPreviousRevisionBuffer([['name'], ['apple']]);
+			const nextExportUrl = 'https://docs.google.com/spreadsheets/export?id=testDocumentId&rev=2';
+
+			const sheetsScope = nock(baseUrl)
+				.get('/v4/spreadsheets/testDocumentId')
+				.query({ fields: 'sheets.properties' })
+				.times(2)
+				.reply(200, {
+					sheets: [{ properties: { sheetId: 1, title: 'testSheetName' } }],
+				})
+				.get((uri) => uri.startsWith('/v4/spreadsheets/testDocumentId/values/testSheetName!A:ZZZ'))
+				.times(2)
+				.reply(200, { values: [['name'], ['banana']] });
+			const driveScope = nock(driveBaseUrl)
+				.get('/drive/v3/files/testDocumentId/revisions')
+				.query(true)
+				.times(2)
+				.reply(200, {
+					revisions: [{ id: '2', exportLinks: { [BINARY_MIME_TYPE]: nextExportUrl } }],
+				});
+			const exportScope = nock(exportHost)
+				.get(previousExportPath)
+				.query(true)
+				.times(2)
+				.reply(200, previousRevisionBuffer, { 'Content-Type': BINARY_MIME_TYPE });
+
+			const workflowStaticData = {
+				documentId: 'testDocumentId',
+				sheetId: 1,
+				lastRevision: 1,
+				lastRevisionLink: previousExportUrl,
+			};
+			const initialStaticData = { ...workflowStaticData };
+
+			const warn = vi.fn();
+			const loggerSpy = vi.spyOn(PollContext.prototype, 'logger', 'get').mockReturnValue({
+				warn,
+			} as unknown as PollContext['logger']);
+
+			try {
+				vi.mocked(sheetBinaryToArrayOfArraysInWorker).mockResolvedValueOnce({ status: 'busy' });
+
+				const deferredResult = await testPollingTriggerNode(GoogleSheetsTrigger, {
+					credential: mockDeep(),
+					mode: 'trigger',
+					workflow: { id: 'workflow-busy-1' },
+					workflowStaticData,
+					node: {
+						id: 'queued-trigger-node',
+						name: 'Google Sheets Trigger Busy',
+						parameters: {
+							authentication: 'triggerOAuth2',
+							documentId: 'testDocumentId',
+							sheetName: 1,
+							event: 'anyUpdate',
+							options: { dataLocationOnSheet: null },
+						},
+					},
+				});
+
+				expect(deferredResult.response).toBeNull();
+				expect(workflowStaticData).toEqual(initialStaticData);
+				expect(warn).toHaveBeenCalledWith(
+					'Google Sheets Trigger deferred poll because the revision parser worker was busy',
+					{
+						workflowId: 'workflow-busy-1',
+						nodeName: 'Google Sheets Trigger Busy',
+					},
+				);
+
+				warn.mockClear();
+
+				// The next poll retries against the preserved revision and emits the change.
+				const retriedResult = await testPollingTriggerNode(GoogleSheetsTrigger, {
+					credential: mockDeep(),
+					mode: 'trigger',
+					workflow: { id: 'workflow-busy-1' },
+					workflowStaticData,
+					node: {
+						id: 'queued-trigger-node',
+						name: 'Google Sheets Trigger Busy',
+						parameters: {
+							authentication: 'triggerOAuth2',
+							documentId: 'testDocumentId',
+							sheetName: 1,
+							event: 'anyUpdate',
+							options: { dataLocationOnSheet: null },
+						},
+					},
+				});
+
+				sheetsScope.done();
+				driveScope.done();
+				exportScope.done();
+
+				expect(warn).not.toHaveBeenCalled();
+				expect(retriedResult.response).toEqual([
+					[
+						{
+							json: {
+								row_number: 2,
+								change_type: 'updated',
+								name: 'banana',
+							},
+						},
+					],
+				]);
+				expect(workflowStaticData).toEqual({
+					documentId: 'testDocumentId',
+					sheetId: 1,
+					lastRevision: 2,
+					lastRevisionLink: nextExportUrl,
+				});
+			} finally {
+				loggerSpy.mockRestore();
+			}
 		});
 	});
 

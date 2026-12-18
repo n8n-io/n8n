@@ -7,6 +7,8 @@ import { sleep } from '@n8n/utils/sleep';
 import { InstanceSettings } from 'n8n-core';
 import { createRunExecutionData, NodeError, TimeoutExecutionCancelledError } from 'n8n-workflow';
 import type {
+	IBinaryData,
+	IBinaryKeyData,
 	IDataObject,
 	INode,
 	INodeCredentials,
@@ -18,20 +20,26 @@ import type {
 import { v4 as uuid } from 'uuid';
 
 import { ActiveExecutions } from '@/active-executions';
-import { CredentialsFinderService } from '@n8n/backend-services';
+import { CredentialsFinderService, EventService } from '@n8n/backend-services';
 import { BadRequestError, BaseError, ForbiddenError } from '@n8n/errors';
 import { ExecutionPersistence } from '@/executions/execution-persistence';
 import {
 	getExecutionRedaction,
 	loadExecutionForViewer,
 } from '@/executions/execution-viewer-reader';
-import { findCredentialRefusal } from '@/executions/pre-execution-checks';
+import {
+	findCredentialRefusal,
+	findOwnAccessCredentialRefusal,
+} from '@/executions/pre-execution-checks';
 import { NodeTypes } from '@/node-types';
+import { OwnershipService } from '@/services/ownership.service';
+import { toUserLike } from '@/utils/to-user-like';
 import { WorkflowRunner } from '@/workflow-runner';
 import { DeprecatedNodesValidationService } from '@/workflows/deprecated-nodes-validation.service';
+import { getWorkflowProjectDetailsSafe } from '@/workflows/utils';
 
 export const DEFAULT_EXECUTE_NODE_TIMEOUT_MS = 30_000;
-export const MAX_EXECUTE_NODE_TIMEOUT_MS = 60_000;
+export const MAX_EXECUTE_NODE_TIMEOUT_MS = 600_000;
 
 const NODE_NAME = 'Node';
 const MULTI_MAIN_POLL_INTERVAL_MS = 1_000;
@@ -45,14 +53,53 @@ export interface ExecuteNodeRequest {
 		parameters: INodeParameters;
 		credentials?: INodeCredentials;
 	};
-	input?: Array<{ json: IDataObject }>;
+	/**
+	 * Input items. The `binary` entries of an item point to bytes that n8n
+	 * already stores, so nothing is copied.
+	 */
+	input?: Array<{ json: IDataObject; binary?: IBinaryKeyData }>;
+	/**
+	 * The stored binaries that the node can read without an owner check. A node
+	 * reads a stored binary only when its workflow owns it or the run grants it,
+	 * and the temporary workflow owns none. Grant only the binaries that the
+	 * caller resolved for the user, such as conversation files.
+	 */
+	binaryDataAccess?: string[];
+	/**
+	 * Keep the files of the output items. The temporary execution and its binary
+	 * data are deleted after the run, so the callback must copy the bytes. It
+	 * runs only for a successful run whose data is not redacted.
+	 */
+	storeOutputFiles?: (
+		items: INodeExecutionData[],
+		source: ExecuteNodeFileSource,
+	) => Promise<ExecuteNodeStoredFiles>;
 	timeoutMs?: number;
 	projectId: string;
 }
 
+/** The temporary workflow run that returned the output files. */
+export interface ExecuteNodeFileSource {
+	workflowId: string;
+	/** The stored binaries that the run had read access to without an owner check. */
+	grantedBinaryIds?: string[];
+}
+
+/** The output files that `storeOutputFiles` kept, and the files it skipped. */
+export interface ExecuteNodeStoredFiles {
+	files?: Array<{ fileId: string; fileName: string; mimeType: string; sizeBytes: number }>;
+	/** `files` has a cap; `total` counts all the skipped files. */
+	skippedFiles?: { total: number; files: Array<{ fileName: string; reason: string }> };
+	/** The fileId of an output binary that has a stored file, for its output item. */
+	fileIdOf?: (binary: IBinaryData) => string | undefined;
+}
+
 export interface ExecuteNodeOutputItem {
 	json: IDataObject;
-	binary?: Record<string, { fileName?: string; mimeType?: string; fileSize?: string }>;
+	binary?: Record<
+		string,
+		{ fileName?: string; mimeType?: string; fileSize?: string; fileId?: string }
+	>;
 }
 
 export interface ExecuteNodeError {
@@ -67,7 +114,10 @@ export interface ExecuteNodeError {
 }
 
 export type ExecuteNodeResult =
-	| { status: 'success'; output: ExecuteNodeOutputItem[][] }
+	| ({ status: 'success'; output: ExecuteNodeOutputItem[][] } & Omit<
+			ExecuteNodeStoredFiles,
+			'fileIdOf'
+	  >)
 	| { status: 'error'; error: ExecuteNodeError }
 	/**
 	 * n8n redacted the run's data for the user, the same way the executions API
@@ -104,6 +154,8 @@ export class ExecuteNodeService {
 		private readonly executionPersistence: ExecutionPersistence,
 		private readonly instanceSettings: InstanceSettings,
 		private readonly deprecatedNodesValidationService: DeprecatedNodesValidationService,
+		private readonly eventService: EventService,
+		private readonly ownershipService: OwnershipService,
 	) {}
 
 	async run(user: User, request: ExecuteNodeRequest): Promise<ExecuteNodeResult> {
@@ -125,12 +177,16 @@ export class ExecuteNodeService {
 
 		const workflow = await this.createTemporaryWorkflow(request.projectId, node, timeoutMs);
 		try {
-			const refusal = await findCredentialRefusal(workflow.id, [node], user.id);
+			// The project check lets an Owner or Admin use any personal credential in
+			// their personal project, but redaction would hide the result of such a run.
+			const refusal =
+				(await findCredentialRefusal(workflow.id, [node], user.id)) ??
+				(await findOwnAccessCredentialRefusal([node], user.id));
 			if (refusal) {
 				const { message, description } = refusal;
 				return { status: 'error', error: { message, description, refused: true } };
 			}
-			return await this.execute(user, workflow, node, inputItems, timeoutMs);
+			return await this.execute(user, workflow, node, inputItems, timeoutMs, request);
 		} catch (error) {
 			return { status: 'error', error: this.toErrorResponse(error) };
 		} finally {
@@ -261,6 +317,7 @@ export class ExecuteNodeService {
 		node: INode,
 		inputItems: INodeExecutionData[],
 		timeoutMs: number,
+		{ binaryDataAccess, storeOutputFiles }: ExecuteNodeRequest,
 	): Promise<ExecuteNodeResult> {
 		const executionData = createRunExecutionData({
 			startData: {},
@@ -274,6 +331,8 @@ export class ExecuteNodeService {
 			},
 			// Top-level runData fields don't survive queue serialization; the worker reads this.
 			manualData: { userId: user.id },
+			// The engine and a queue worker read the grant from the execution data.
+			...(binaryDataAccess?.length ? { binaryDataAccess } : {}),
 		});
 
 		const executionId = await this.workflowRunner.run({
@@ -282,6 +341,7 @@ export class ExecuteNodeService {
 			executionData,
 			userId: user.id,
 		});
+		await this.emitWorkflowExecuted(user, workflowData, executionId);
 
 		const timedOut = await this.waitForCompletion(executionId, timeoutMs);
 		if (timedOut) {
@@ -291,7 +351,31 @@ export class ExecuteNodeService {
 			};
 		}
 
-		return await this.extractResult(executionId, node.type, user);
+		return await this.extractResult(executionId, node.type, user, {
+			binaryDataAccess,
+			storeOutputFiles,
+		});
+	}
+
+	/**
+	 * Records the run in the audit log under the user. The Assistant is the only
+	 * caller. The temporary workflow is deleted after the run, but its name keeps
+	 * the node type in the event.
+	 */
+	private async emitWorkflowExecuted(user: User, workflow: WorkflowEntity, executionId: string) {
+		const { projectId, projectName } = await getWorkflowProjectDetailsSafe(
+			this.ownershipService,
+			workflow.id,
+		);
+		this.eventService.emit('workflow-executed', {
+			user: toUserLike(user),
+			workflowId: workflow.id,
+			workflowName: workflow.name,
+			executionId,
+			projectId,
+			projectName,
+			source: 'assistant',
+		});
 	}
 
 	private async waitForCompletion(executionId: string, timeoutMs: number): Promise<boolean> {
@@ -351,6 +435,10 @@ export class ExecuteNodeService {
 		executionId: string,
 		nodeTypeName: string,
 		user: User,
+		{
+			binaryDataAccess,
+			storeOutputFiles,
+		}: Pick<ExecuteNodeRequest, 'binaryDataAccess' | 'storeOutputFiles'>,
 	): Promise<ExecuteNodeResult> {
 		const execution = await loadExecutionForViewer(executionId, user);
 
@@ -390,31 +478,74 @@ export class ExecuteNodeService {
 		}
 
 		const branches = lastRun?.data?.main;
-		if (!branches) {
+		if (!execution || !branches) {
 			return {
 				status: 'error',
 				error: { message: `Node type "${nodeTypeName}" produced no output` },
 			};
 		}
 
-		return { status: 'success', output: this.toOutput(branches) };
+		// The caller deletes the execution after this read, so its files are kept now.
+		// Only the caller's own grant counts, never the grant saved on the execution.
+		// The run's new files belong to its workflow, so they need no grant.
+		const { fileIdOf, ...storedFiles } = await this.storeOutputFiles(
+			branches.flatMap((branch) => branch ?? []),
+			{
+				workflowId: execution.workflowId,
+				...(binaryDataAccess?.length ? { grantedBinaryIds: binaryDataAccess } : {}),
+			},
+			storeOutputFiles,
+		);
+		return { status: 'success', output: this.toOutput(branches, fileIdOf), ...storedFiles };
 	}
 
-	private toOutput(branches: Array<INodeExecutionData[] | null>): ExecuteNodeOutputItem[][] {
-		return branches.map((branch) => (branch ?? []).map((item) => this.toOutputItem(item)));
+	/**
+	 * The node already ran, with its side effects, so a storage error must not
+	 * fail the run: the caller could then run the node again. The run succeeds
+	 * without its files.
+	 */
+	private async storeOutputFiles(
+		items: INodeExecutionData[],
+		source: ExecuteNodeFileSource,
+		storeOutputFiles?: ExecuteNodeRequest['storeOutputFiles'],
+	): Promise<ExecuteNodeStoredFiles> {
+		if (!storeOutputFiles) return {};
+		try {
+			return await storeOutputFiles(items, source);
+		} catch (error) {
+			this.logger.warn('Failed to store the output files of a standalone node run', { error });
+			return {};
+		}
 	}
 
-	private toOutputItem(item: INodeExecutionData): ExecuteNodeOutputItem {
+	private toOutput(
+		branches: Array<INodeExecutionData[] | null>,
+		fileIdOf?: ExecuteNodeStoredFiles['fileIdOf'],
+	): ExecuteNodeOutputItem[][] {
+		return branches.map((branch) =>
+			(branch ?? []).map((item) => this.toOutputItem(item, fileIdOf)),
+		);
+	}
+
+	private toOutputItem(
+		item: INodeExecutionData,
+		fileIdOf?: ExecuteNodeStoredFiles['fileIdOf'],
+	): ExecuteNodeOutputItem {
 		if (!item.binary) return { json: item.json };
 
-		const binary: ExecuteNodeOutputItem['binary'] = {};
-		for (const [key, value] of Object.entries(item.binary)) {
-			binary[key] = {
-				fileName: value.fileName,
-				mimeType: value.mimeType,
-				fileSize: value.fileSize,
-			};
-		}
+		// `fromEntries` defines own properties, so a binary key such as `__proto__` stays a key.
+		const binary: ExecuteNodeOutputItem['binary'] = Object.fromEntries(
+			Object.entries(item.binary).map(([key, value]) => {
+				const fileId = fileIdOf?.(value);
+				const metadata = {
+					fileName: value.fileName,
+					mimeType: value.mimeType,
+					fileSize: value.fileSize,
+					...(fileId ? { fileId } : {}),
+				};
+				return [key, metadata];
+			}),
+		);
 		return { json: item.json, binary };
 	}
 

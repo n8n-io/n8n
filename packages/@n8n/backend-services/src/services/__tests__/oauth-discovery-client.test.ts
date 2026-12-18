@@ -1,5 +1,5 @@
 import type { OutboundHttp } from '@n8n/backend-network';
-import { OperationalError, UserError } from 'n8n-workflow';
+import { OperationalError, UserError } from '@n8n/errors';
 import { generateKeyPairSync } from 'node:crypto';
 import { mock } from 'vitest-mock-extended';
 
@@ -28,16 +28,20 @@ function metadata(overrides: Record<string, unknown> = {}) {
 	};
 }
 
+/** `fetchMock` is the fetch of the enforced SSRF policy, `ssoFetchMock` the one without it. */
 function createClient() {
 	const fetchMock = vi.fn<typeof globalThis.fetch>();
+	const ssoFetchMock = vi.fn<typeof globalThis.fetch>();
 	const outboundHttp = mock<OutboundHttp>();
-	outboundHttp.transport.mockReturnValue({
-		asCustomFetch: () => fetchMock,
-		getDispatcher: vi.fn(),
-		getNodeAgent: vi.fn(),
+	outboundHttp.transport.mockImplementation((options) => {
+		const policy = options?.useDefaultSsrfPolicy;
+		const fetch =
+			policy === 'enforced' ? fetchMock : policy === 'unsafe' ? ssoFetchMock : undefined;
+		if (!fetch) throw new Error(`Unexpected SSRF policy "${policy}"`);
+		return { asCustomFetch: () => fetch, getDispatcher: vi.fn(), getNodeAgent: vi.fn() };
 	});
 	const client = new OAuthDiscoveryClient(outboundHttp);
-	return { client, fetchMock, outboundHttp };
+	return { client, fetchMock, ssoFetchMock, outboundHttp };
 }
 
 /** The url and init of the first request made through the transport fetch. */
@@ -59,11 +63,28 @@ const ecSigKey = { ...ecJwk, kid: 'ec1', alg: 'ES256' };
 
 describe('OAuthDiscoveryClient', () => {
 	describe('transport', () => {
-		it('requests the transport with the enforced SSRF policy', () => {
+		// No proxy option: both use the proxy from the environment, as the SSO login does.
+		it('makes one transport with the enforced SSRF policy and one with the policy of the SSO login', () => {
 			const { outboundHttp } = createClient();
 
-			expect(outboundHttp.transport).toHaveBeenCalledTimes(1);
+			expect(outboundHttp.transport).toHaveBeenCalledTimes(2);
 			expect(outboundHttp.transport).toHaveBeenCalledWith({ useDefaultSsrfPolicy: 'enforced' });
+			expect(outboundHttp.transport).toHaveBeenCalledWith({ useDefaultSsrfPolicy: 'unsafe' });
+		});
+
+		it('sends every request through the enforced transport when no rules are given', async () => {
+			const { client, fetchMock, ssoFetchMock } = createClient();
+			fetchMock.mockImplementation(async (input) => {
+				const url = input instanceof Request ? input.url : input.toString();
+				return url === JWKS_URL ? jsonResponse({ keys: [rsaSigKey] }) : jsonResponse(metadata());
+			});
+
+			await client.fetchOpenIdConfiguration(ISSUER);
+			await client.fetchOAuth2ServerMetadata({ issuer: ISSUER });
+			await client.fetchJwks(JWKS_URL);
+
+			expect(fetchMock).toHaveBeenCalledTimes(3);
+			expect(ssoFetchMock).not.toHaveBeenCalled();
 		});
 	});
 
@@ -172,6 +193,115 @@ describe('OAuthDiscoveryClient', () => {
 			).rejects.toBeInstanceOf(UserError);
 
 			expect(fetchMock).not.toHaveBeenCalled();
+		});
+
+		it('rejects an http discovery url under the strict rules before fetching', async () => {
+			const { client, fetchMock, ssoFetchMock } = createClient();
+
+			await expect(
+				client.fetchOpenIdConfiguration(ISSUER, { url: 'http://idp.example/discovery' }),
+			).rejects.toThrow('Discovery URL "http://idp.example/discovery" must use https');
+
+			expect(fetchMock).not.toHaveBeenCalled();
+			expect(ssoFetchMock).not.toHaveBeenCalled();
+		});
+	});
+
+	describe('SSO login rules', () => {
+		const SSO_ISSUER = 'http://idp.internal:8080/realms/n8n';
+		const SSO_DISCOVERY_URL = 'http://idp.internal:8080/discovery/openid-configuration';
+		const SSO_JWKS_URL = 'http://idp.internal:8080/realms/n8n/certs';
+		const ssoMetadata = {
+			issuer: SSO_ISSUER,
+			jwks_uri: SSO_JWKS_URL,
+			authorization_endpoint: 'http://idp.internal:8080/realms/n8n/auth',
+			token_endpoint: 'http://idp.internal:8080/realms/n8n/token',
+		};
+
+		it('reads the http document at the given url through the SSO transport', async () => {
+			const { client, fetchMock, ssoFetchMock } = createClient();
+			ssoFetchMock.mockResolvedValue(jsonResponse(ssoMetadata));
+
+			const result = await client.fetchOpenIdConfiguration(SSO_ISSUER, {
+				url: SSO_DISCOVERY_URL,
+				network: 'sso-login',
+			});
+
+			expect(result?.document).toEqual(ssoMetadata);
+			const { url, init } = firstRequest(ssoFetchMock);
+			expect(url).toBe(SSO_DISCOVERY_URL);
+			expect(init?.redirect).toBe('error');
+			expect(init?.signal).toBeInstanceOf(AbortSignal);
+			expect(fetchMock).not.toHaveBeenCalled();
+		});
+
+		it('reads an http JWKS through the SSO transport and keeps the key filter', async () => {
+			const { client, fetchMock, ssoFetchMock } = createClient();
+			ssoFetchMock.mockResolvedValue(
+				jsonResponse({ keys: [rsaSigKey, { ...rsaJwk, kid: 'enc1', use: 'enc' }] }),
+			);
+
+			const result = await client.fetchJwks(SSO_JWKS_URL, { network: 'sso-login' });
+
+			expect(result.keys.map((k) => k.kid)).toEqual(['rsa1']);
+			expect(result.skipped).toEqual([{ kid: 'enc1', reason: expect.stringContaining('enc') }]);
+			expect(firstRequest(ssoFetchMock).url).toBe(SSO_JWKS_URL);
+			expect(fetchMock).not.toHaveBeenCalled();
+		});
+
+		it('rejects a document that names another issuer', async () => {
+			const { client, ssoFetchMock } = createClient();
+			ssoFetchMock.mockResolvedValue(
+				jsonResponse({ ...ssoMetadata, issuer: 'http://idp.internal:8080/realms/other' }),
+			);
+
+			await expect(
+				client.fetchOpenIdConfiguration(SSO_ISSUER, {
+					url: SSO_DISCOVERY_URL,
+					network: 'sso-login',
+				}),
+			).rejects.toThrow('names issuer "http://idp.internal:8080/realms/other"');
+		});
+
+		it('rejects a body larger than 1 MiB', async () => {
+			const { client, ssoFetchMock } = createClient();
+			ssoFetchMock.mockResolvedValue(
+				jsonResponse({ ...ssoMetadata, pad: 'x'.repeat(1024 * 1024) }),
+			);
+
+			await expect(
+				client.fetchOpenIdConfiguration(SSO_ISSUER, {
+					url: SSO_DISCOVERY_URL,
+					network: 'sso-login',
+				}),
+			).rejects.toThrow('exceeds');
+		});
+
+		it.each([
+			['discovery url', SSO_ISSUER, 'ftp://idp.internal/discovery'],
+			['issuer', 'ftp://idp.internal', SSO_DISCOVERY_URL],
+		])('rejects an %s that is neither http nor https before fetching', async (_, issuer, url) => {
+			const { client, ssoFetchMock } = createClient();
+
+			await expect(
+				client.fetchOpenIdConfiguration(issuer, { url, network: 'sso-login' }),
+			).rejects.toThrow('must use http or https');
+
+			expect(ssoFetchMock).not.toHaveBeenCalled();
+		});
+
+		it('rejects a document whose jwks_uri is neither http nor https', async () => {
+			const { client, ssoFetchMock } = createClient();
+			ssoFetchMock.mockResolvedValue(
+				jsonResponse({ ...ssoMetadata, jwks_uri: 'ftp://idp.internal/certs' }),
+			);
+
+			await expect(
+				client.fetchOpenIdConfiguration(SSO_ISSUER, {
+					url: SSO_DISCOVERY_URL,
+					network: 'sso-login',
+				}),
+			).rejects.toThrow('jwks_uri: must be an http or https URL');
 		});
 	});
 

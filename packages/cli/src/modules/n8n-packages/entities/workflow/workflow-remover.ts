@@ -53,8 +53,8 @@ export class WorkflowRemover {
 			return nothingToRemove;
 		}
 
-		// Archived rows load too: reconciliation treats them as already removed, so they are never
-		// candidates — but a folder holding one is still occupied and must survive folder removal.
+		// Load archived rows too: `hard-delete` removes them, while `archive` keeps them and leaves
+		// their folders occupied for folder removal.
 		const placements = await this.workflowFinderService.findOwnedWorkflowPlacementsInProject(
 			context.projectId,
 			{ includeArchived: true },
@@ -158,7 +158,12 @@ export class WorkflowRemover {
 		for (const workflow of plan.removals) {
 			// Archiving is the step that unpublishes, and `delete` refuses a published workflow outright,
 			// so it runs first under either policy. `skipArchived` keeps a re-run from erroring.
-			await this.workflowService.archive(context.user, workflow.id, { skipArchived: true });
+			await this.workflowService.archive(
+				context.user,
+				workflow.id,
+				{ skipArchived: true, publicApi: context.publicApi },
+				context.ctx,
+			);
 
 			const deleted =
 				plan.deletionPolicy === OverwriteDeletionPolicy.HardDelete &&
@@ -189,7 +194,13 @@ export class WorkflowRemover {
 		workflow: RemovableWorkflow,
 	): Promise<boolean> {
 		try {
-			await this.workflowService.delete(context.user, workflow.id);
+			await this.workflowService.delete(
+				context.user,
+				workflow.id,
+				false,
+				{ publicApi: context.publicApi },
+				context.ctx,
+			);
 			return true;
 		} catch (error) {
 			if (error instanceof ConflictError) return false;
@@ -227,12 +238,13 @@ function candidatesFor(
 	const retained = retainedWorkflowIds(request);
 	const packageFolderIds = new Set(request.packageFolderIds);
 	const isGitPull = request.importSource === 'git-pull';
+	const includeArchived = request.deletionPolicy === OverwriteDeletionPolicy.HardDelete;
 
 	return placements
 		.filter(
 			({ id, parentFolderId, isArchived }) =>
-				// Already archived means already removed.
-				!isArchived &&
+				// An archived workflow is already removed under `archive`, but not under `hard-delete`.
+				(includeArchived || !isArchived) &&
 				!retained.has(id) &&
 				(isGitPull || parentFolderId === null || packageFolderIds.has(parentFolderId)),
 		)

@@ -1,7 +1,7 @@
-import { computed, type ComputedRef } from 'vue';
+import { computed, toValue, type ComputedRef, type MaybeRefOrGetter } from 'vue';
 
-import { collectActiveBuilderAgents } from '../builderAgents';
 import { useArtifactThread, type ArtifactThread } from '../artifactThread';
+import { isAgentEditingWorkflow } from '../canvasPreview.utils';
 
 /**
  * Whether the agent is busy anywhere in this thread — the lock signal shared by
@@ -22,11 +22,24 @@ import { useArtifactThread, type ArtifactThread } from '../artifactThread';
 export function useIsAgentWorking(runtime?: ArtifactThread): ComputedRef<boolean> {
 	const thread = runtime ?? useArtifactThread();
 
-	return computed(
-		() =>
-			thread.isHydratingThread ||
-			thread.isStreaming ||
-			thread.isSendingMessage ||
-			collectActiveBuilderAgents(thread.messages).length > 0,
-	);
+	return computed(() => thread.isHydratingThread || thread.isStreaming || thread.isSendingMessage);
+}
+
+/**
+ * Whether the agent locks the canvas of this saved workflow: it works anywhere
+ * in the thread, or a live turn edits this workflow. The canvas preview and the
+ * building wave over it both read this, so the wave shows exactly when edits are locked.
+ */
+export function useIsWorkflowLockedByAgent(
+	workflowId: MaybeRefOrGetter<string | null | undefined>,
+	runtime?: ArtifactThread,
+): ComputedRef<boolean> {
+	const thread = runtime ?? useArtifactThread();
+	const isAgentWorking = useIsAgentWorking(thread);
+
+	return computed(() => {
+		if (isAgentWorking.value) return true;
+		const id = toValue(workflowId);
+		return !!id && isAgentEditingWorkflow(thread.artifactTurns, id);
+	});
 }

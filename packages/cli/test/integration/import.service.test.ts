@@ -121,6 +121,26 @@ describe('ImportService', () => {
 		expect(mockWorkflowIndexService.updateIndexForDraft).toHaveBeenCalledWith(workflowToImport);
 	});
 
+	test('should return the time saved setup of each imported workflow', async () => {
+		const workflowToImport = await createWorkflow({
+			settings: { timeSavedMode: 'dynamic', timeSavedPerExecution: 4 },
+		});
+
+		const { imported } = await importService.importWorkflows(
+			[workflowToImport],
+			ownerPersonalProject.id,
+			owner.id,
+			{},
+		);
+
+		expect(imported).toEqual([
+			{
+				workflowId: workflowToImport.id,
+				timeSaved: { mode: 'dynamic', perExecution: 4, nodeModes: { once: 0, perItem: 0 } },
+			},
+		]);
+	});
+
 	test('should make user owner of imported workflow', async () => {
 		const workflowToImport = newWorkflow();
 
@@ -274,6 +294,16 @@ describe('ImportService', () => {
 		);
 	});
 
+	test('should reject a new workflow with an invalid id before writing anything', async () => {
+		const workflowToImport = newWorkflow({ id: '-abc' });
+
+		await expect(
+			importService.importWorkflows([workflowToImport], ownerPersonalProject.id, owner.id, {}),
+		).rejects.toThrow('Invalid workflow ids: -abc');
+
+		expect(await workflowRepository.existsBy({ id: '-abc' })).toBe(false);
+	});
+
 	test('should always create a record in workflow history', async () => {
 		const workflowToImport = newWorkflow();
 
@@ -310,6 +340,17 @@ describe('ImportService', () => {
 		expect(workflowHistoryRecords).toHaveLength(1);
 		expect(workflowHistoryRecords[0].name).toBe('Historical Workflow Name');
 		expect(workflowHistoryRecords[0].description).toBe('Historical workflow description');
+	});
+
+	test('should store the engine of the imported workflow in its history', async () => {
+		const workflowToImport = newWorkflow({ settings: { engineType: 'v2', availableInMCP: true } });
+
+		await importService.importWorkflows([workflowToImport], ownerPersonalProject.id, owner.id, {});
+
+		const [historyRecord] = await workflowHistoryRepository.find({
+			where: { workflowId: workflowToImport.id },
+		});
+		expect(historyRecord.settings).toEqual({ engineType: 'v2' });
 	});
 
 	test('should call WorkflowService.deactivateWorkflow when re-importing an existing active workflow', async () => {

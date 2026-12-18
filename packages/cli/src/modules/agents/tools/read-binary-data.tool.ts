@@ -7,11 +7,11 @@ import {
 	MAX_AGENT_CHAT_ATTACHMENT_SIZE_BYTES,
 } from '@n8n/api-types';
 import { UserError } from '@n8n/errors';
-import { z } from 'zod';
+import { z } from 'zod/v3';
 
 import type { AgentChatAttachmentService } from '../agent-chat-attachment.service';
-
-export const READ_BINARY_DATA_TOOL_NAME = 'read_binary_data';
+import { resolveSandboxFileRefs } from '../agent-sandbox-files.service';
+import { READ_BINARY_DATA_TOOL_NAME } from './built-in-tool-names';
 
 // ponytail: a fixed cap keeps one text file inside the tool result budget; page through text if larger files are needed.
 export const MAX_TEXT_FILE_BYTES = 200_000;
@@ -37,7 +37,7 @@ export function createReadBinaryDataTool({
 	attachmentService,
 }: {
 	projectId: string;
-	/** The model provider. It decides which file types the model can see. */
+	/** Provider name or full `provider/model` ID. Decides which file types the model can see. */
 	provider: string;
 	attachmentService: AgentChatAttachmentService;
 }) {
@@ -47,9 +47,10 @@ export function createReadBinaryDataTool({
 		.input(z.object({ fileId: z.string().trim().min(1) }))
 		.output(outputSchema)
 		.untrustedOutput()
-		.handler(async ({ fileId }, ctx) => {
+		.handler(async ({ fileId: ref }, ctx) => {
 			const threadId = ctx.persistence?.threadId;
 			if (!threadId) throw new UserError('Files can only be read in a conversation');
+			const [fileId] = await resolveSandboxFileRefs([ref], { projectId, threadId });
 			const file = await attachmentService.getReadable(fileId, { projectId, threadId });
 			if (!file) throw new UserError(`File "${fileId}" not found in this conversation`);
 			if (!(await attachmentService.hasStoredData(file))) {

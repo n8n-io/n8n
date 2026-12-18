@@ -2,13 +2,16 @@ operationId: listFolders
 tags:
   - Folders
 summary: Retrieve folders
-description: Retrieve folders within a project. Supports filtering, sorting, field selection, and pagination.
+description: |-
+  Retrieve folders within a project. Supports filtering, sorting, field selection, and pagination.
+
+  Requires the `folder:list` API key scope.
 x-required-scope: folder:list
 parameters:
   - schema:
       type: string
     required: true
-    description: The ID of the project.
+    description: The ID of the project, or `personal` for the calling user's own personal project
     name: projectId
     in: path
   - schema:
@@ -16,6 +19,7 @@ parameters:
       description: JSON-encoded filter object. Supported fields — parentFolderId, name, tags (array of tag names), excludeFolderIdAndDescendants.
       example: '{"parentFolderId":"abc123","name":"My Folder"}'
     required: false
+    description: JSON-encoded filter object. Supported fields — parentFolderId, name, tags (array of tag names), excludeFolderIdAndDescendants.
     name: filter
     in: query
   - schema:
@@ -23,6 +27,7 @@ parameters:
       description: JSON-encoded array of fields to include. Valid fields — id, name, createdAt, updatedAt, project, tags, parentFolder, workflowCount, subFolderCount, path.
       example: '["id","name","tags","workflowCount"]'
     required: false
+    description: JSON-encoded array of fields to include. Valid fields — id, name, createdAt, updatedAt, project, tags, parentFolder, workflowCount, subFolderCount, path.
     name: select
     in: query
   - schema:
@@ -34,20 +39,23 @@ parameters:
         - createdAt:desc
         - updatedAt:asc
         - updatedAt:desc
-      description: Sort order for results.
+      description: Sort order for results
     required: false
+    description: Sort order for results
     name: sortBy
     in: query
   - schema:
       type: string
       description: Number of items to skip for pagination. Defaults to 0.
     required: false
+    description: Number of items to skip for pagination. Defaults to 0.
     name: skip
     in: query
   - schema:
       type: string
       description: Number of items to return. Defaults to 10.
     required: false
+    description: Number of items to return. Defaults to 10.
     name: take
     in: query
 responses:

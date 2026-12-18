@@ -1,11 +1,18 @@
 import type {
 	IExecuteFunctions,
+	IHttpRequestOptions,
 	ILoadOptionsFunctions,
 	INodePropertyOptions,
 	INodeType,
 	INodeTypeDescription,
+	WithRequestTarget,
 } from 'n8n-workflow';
-import { NodeConnectionTypes, NodeOperationError, SEND_AND_WAIT_OPERATION } from 'n8n-workflow';
+import {
+	NodeConnectionTypes,
+	NodeOperationError,
+	requestPath,
+	SEND_AND_WAIT_OPERATION,
+} from 'n8n-workflow';
 
 import { createMessage, WHATSAPP_BASE_URL } from './GenericFunctions';
 import { mediaFields, mediaTypeFields } from './MediaDescription';
@@ -19,6 +26,7 @@ import {
 	getSendAndWaitProperties,
 	SEND_AND_WAIT_WAITING_TOOLTIP,
 	sendAndWaitWebhook,
+	FORM_VERSION_OVERWRITE,
 } from '../../utils/sendAndWait/utils';
 
 const WHATSAPP_CREDENTIALS_TYPE = 'whatsAppApi';
@@ -29,8 +37,8 @@ export class WhatsApp implements INodeType {
 		name: 'whatsApp',
 		icon: 'file:whatsapp.svg',
 		group: ['output'],
-		version: [1, 1.1],
-		defaultVersion: 1.1,
+		version: [1, 1.1, 1.2],
+		defaultVersion: 1.2,
 		subtitle: '={{ $parameter["resource"] + ": " + $parameter["operation"] }}',
 		description: 'Access WhatsApp API',
 		defaults: {
@@ -76,6 +84,7 @@ export class WhatsApp implements INodeType {
 				noButtonStyle: true,
 				defaultApproveLabel: '✓ Approve',
 				defaultDisapproveLabel: '✗ Decline',
+				formVersion: FORM_VERSION_OVERWRITE['n8n-nodes-base.whatsApp'],
 			}).filter((p) => p.name !== 'subject'),
 		],
 	};
@@ -97,7 +106,7 @@ export class WhatsApp implements INodeType {
 						WHATSAPP_CREDENTIALS_TYPE,
 						{
 							baseURL: WHATSAPP_BASE_URL,
-							url: `${credentials.businessAccountId}/message_templates`,
+							url: requestPath`${credentials.businessAccountId}/message_templates`,
 							method: 'GET',
 							qs: {
 								fields: 'name,language',
@@ -137,10 +146,16 @@ export class WhatsApp implements INodeType {
 				const instanceId = this.getInstanceId();
 
 				try {
+					const options: WithRequestTarget<IHttpRequestOptions> = createMessage(
+						config,
+						phoneNumberId,
+						recipientPhoneNumber,
+						instanceId,
+					);
 					await this.helpers.httpRequestWithAuthentication.call(
 						this,
 						WHATSAPP_CREDENTIALS_TYPE,
-						createMessage(config, phoneNumberId, recipientPhoneNumber, instanceId),
+						options,
 					);
 				} catch (error) {
 					if (this.continueOnFail()) {

@@ -1,19 +1,13 @@
 <script setup lang="ts">
 import type { AgentCreationResource } from '@/features/agents/types';
 import { computed, onBeforeUnmount } from 'vue';
-import { useRootStore } from '@n8n/stores/useRootStore';
+import { N8nEmptyState } from '@n8n/design-system';
+import { useI18n } from '@n8n/i18n';
 import AgentBuilderView from '@/features/agents/views/AgentBuilderView.vue';
-import { persistPendingAgent } from '../instanceAi.memory.api';
+import { useAgentPermissions } from '@/features/agents/composables/useAgentPermissions';
 import { isAgentEditingAgent } from '../canvasPreview.utils';
-import {
-	getAgentBuilderTargetFromThreadMetadata,
-	getPendingAgentTargetFromThreadMetadata,
-} from '../instanceAi.threadRuntime';
-import { useThread, useInstanceAiStore } from '../instanceAi.store';
-import {
-	INSTANCE_AI_AGENT_BUILDER_TARGET_METADATA_KEY,
-	INSTANCE_AI_PENDING_AGENT_METADATA_KEY,
-} from '../constants';
+import { useArtifactThread } from '../artifactThread';
+import { useArtifactAgentTargets, type PendingAgentRequest } from '../artifactAgentTargets';
 import type { AgentTestHandoffParams } from '../composables/useInstanceAiAgentTestHandoff';
 import AgentBuildingIndicator from './AgentBuildingIndicator.vue';
 
@@ -32,6 +26,9 @@ const emit = defineEmits<{
 	'assistant-handoff': [params: AgentTestHandoffParams];
 }>();
 
+const i18n = useI18n();
+const { canRead: canReadAgent } = useAgentPermissions(() => props.projectId);
+
 // === Editing lock ===
 // Lock the artifact's editing (not its visibility) while the AI is actively
 // building/mutating THIS agent, so the user can't edit into a mid-stream
@@ -39,9 +36,8 @@ const emit = defineEmits<{
 // Parity with the workflow artifact: content stays fully visible and
 // inspectable — only editing/publishing is disabled, via
 // `artifact-editing-locked` on `AgentBuilderView`.
-const thread = useThread();
-const instanceAiStore = useInstanceAiStore();
-const rootStore = useRootStore();
+const thread = useArtifactThread();
+const agentTargets = useArtifactAgentTargets();
 
 /**
  * Props of an unmounted instance keep their last values, so a target comparison
@@ -54,13 +50,7 @@ onBeforeUnmount(() => {
 	mounted = false;
 });
 
-const isAgentBuilding = computed(() => {
-	for (const message of thread.messages) {
-		if (!message.agentTree) continue;
-		if (isAgentEditingAgent(message.agentTree, props.agentId)) return true;
-	}
-	return false;
-});
+const isAgentBuilding = computed(() => isAgentEditingAgent(thread.artifactTurns, props.agentId));
 
 // The prompt starts processing before the agent-builder event arrives.
 const showBuildingIndicator = computed(
@@ -70,26 +60,7 @@ const showBuildingIndicator = computed(
 );
 
 async function syncAgentTarget(name: string) {
-	const metadata = instanceAiStore.getThreadMetadata(thread.id);
-	const target = getAgentBuilderTargetFromThreadMetadata(metadata);
-	const pendingTarget = getPendingAgentTargetFromThreadMetadata(metadata);
-	if (
-		target?.agentId === props.agentId &&
-		target.projectId === props.projectId &&
-		target.name === name &&
-		!pendingTarget
-	) {
-		return;
-	}
-
-	await instanceAiStore.updateThreadMetadata(thread.id, {
-		[INSTANCE_AI_PENDING_AGENT_METADATA_KEY]: null,
-		[INSTANCE_AI_AGENT_BUILDER_TARGET_METADATA_KEY]: {
-			agentId: props.agentId,
-			projectId: props.projectId,
-			name,
-		},
-	});
+	await agentTargets.bind({ agentId: props.agentId, projectId: props.projectId, name });
 }
 
 /**
@@ -98,20 +69,13 @@ async function syncAgentTarget(name: string) {
  * pending marker with the bound target. The builder treats resolution as the
  * acknowledgement, so the binding is durable before it stops drafting.
  */
-async function persistAgent(
-	target: Parameters<typeof persistPendingAgent>[2],
-): Promise<AgentCreationResource> {
-	const { agent, thread: updatedThread } = await persistPendingAgent(
-		rootStore.restApiContext,
-		thread.id,
-		target,
-	);
-	// Authoritative: the server dropped the pending key, which a merge would keep.
+async function persistAgent(target: PendingAgentRequest): Promise<AgentCreationResource> {
+	const { agent, commit } = await agentTargets.persistPendingAgent(target);
 	// Skipped once this preview has been torn down or moved on, so a slow response
 	// for the previous artifact cannot restore its binding over the current one —
 	// the server write already landed, and the next thread load picks it up.
 	if (mounted && props.projectId === target.projectId && props.agentId === target.agentId) {
-		instanceAiStore.setThreadMetadata(thread.id, updatedThread.metadata);
+		commit();
 	}
 	return agent;
 }
@@ -122,7 +86,15 @@ async function persistAgent(
 		<Transition name="agent-building-indicator">
 			<AgentBuildingIndicator v-if="showBuildingIndicator" />
 		</Transition>
+		<N8nEmptyState
+			v-if="!canReadAgent"
+			data-test-id="agent-preview-no-permission"
+			:icon="{ type: 'icon', value: 'lock' }"
+			:heading="i18n.baseText('agents.list.noPermission.heading')"
+			:description="i18n.baseText('agents.list.noPermission.description')"
+		/>
 		<AgentBuilderView
+			v-else
 			artifact-mode
 			:artifact-project-id="props.projectId"
 			:artifact-agent-id="props.agentId"

@@ -9,9 +9,8 @@ import type { User } from '@n8n/db';
 import { Container, Service } from '@n8n/di';
 import { DateTime } from 'luxon';
 import { InstanceSettings } from 'n8n-core';
-import { UserError } from 'n8n-workflow';
 
-import { ForbiddenError } from '@n8n/errors';
+import { ForbiddenError, UserError } from '@n8n/errors';
 import type { PeriodUnit, TypeUnit, ByTimeInsightType } from './insights-shared';
 import { NumberToType } from './insights-shared';
 import type { InsightsAccessFilter } from './insights-by-period.repository';
@@ -115,13 +114,16 @@ export class InsightsService {
 	}): Promise<InsightsSummary> {
 		const accessFilter = await this.resolveAccessFilter(user, projectId);
 
-		const rows = await this.insightsByPeriodRepository.getPreviousAndCurrentPeriodTypeAggregates({
-			startDate,
-			endDate,
-			projectId,
-			timeZone,
-			accessFilter,
-		});
+		const rows = await this.insightsByPeriodRepository.getPreviousAndCurrentPeriodTypeAggregates(
+			{
+				startDate,
+				endDate,
+				projectId,
+				timeZone,
+				accessFilter,
+			},
+			{},
+		);
 
 		// Initialize data structures for both periods
 		const data = {
@@ -223,16 +225,19 @@ export class InsightsService {
 	}) {
 		const accessFilter = await this.resolveAccessFilter(user, projectId);
 
-		const { count, rows } = await this.insightsByPeriodRepository.getInsightsByWorkflow({
-			startDate,
-			endDate,
-			skip,
-			take,
-			sortBy,
-			projectId,
-			timeZone,
-			accessFilter,
-		});
+		const { count, rows } = await this.insightsByPeriodRepository.getInsightsByWorkflow(
+			{
+				startDate,
+				endDate,
+				skip,
+				take,
+				sortBy,
+				projectId,
+				timeZone,
+				accessFilter,
+			},
+			{},
+		);
 
 		// A non-null means the caller can read it; null means the workflow has since been deleted.
 		const data = rows.map((row) => ({
@@ -306,7 +311,7 @@ export class InsightsService {
 
 	/** The start of the oldest insights period of any bucket size, or `null` without data. */
 	async getEarliestDataDate() {
-		return await this.insightsByPeriodRepository.getEarliestDataDate();
+		return await this.insightsByPeriodRepository.getEarliestDataDate({});
 	}
 
 	/**
@@ -320,13 +325,16 @@ export class InsightsService {
 		startDate,
 		endDate,
 	}: { startDate: Date; endDate: Date }): Promise<Map<string, number>> {
-		const rows = await this.insightsByPeriodRepository.getInsightsByTime({
-			periodUnit: 'day',
-			insightTypes: ['success', 'failure'],
-			startDate,
-			endDate,
-			timeZone: 'UTC',
-		});
+		const rows = await this.insightsByPeriodRepository.getInsightsByTime(
+			{
+				periodUnit: 'day',
+				insightTypes: ['success', 'failure'],
+				startDate,
+				endDate,
+				timeZone: 'UTC',
+			},
+			{},
+		);
 
 		return new Map(
 			rows.map((row) => [row.periodStart.slice(0, 10), (row.succeeded ?? 0) + (row.failed ?? 0)]),
@@ -337,16 +345,19 @@ export class InsightsService {
 		startDate,
 		endDate,
 	}: { startDate: Date; endDate: Date }): Promise<Map<string, number>> {
-		const rows = await this.insightsByPeriodRepository.getDailyBillableExecutions({
-			startDate,
-			endDate,
-		});
+		const rows = await this.insightsByPeriodRepository.getDailyBillableExecutions(
+			{
+				startDate,
+				endDate,
+			},
+			{},
+		);
 
 		return new Map(rows.map(({ day, billable }) => [day, billable]));
 	}
 
 	async getFirstBillableDay(): Promise<string | null> {
-		return await this.insightsByPeriodRepository.getFirstBillableDay();
+		return await this.insightsByPeriodRepository.getFirstBillableDay({});
 	}
 
 	private async queryInsightsByTime({
@@ -360,15 +371,18 @@ export class InsightsService {
 		const accessFilter = await this.resolveAccessFilter(user, projectId);
 		const periodUnit = this.getDateFiltersGranularity({ startDate, endDate });
 
-		return await this.insightsByPeriodRepository.getInsightsByTime({
-			periodUnit,
-			insightTypes,
-			projectId,
-			startDate,
-			endDate,
-			timeZone,
-			accessFilter,
-		});
+		return await this.insightsByPeriodRepository.getInsightsByTime(
+			{
+				periodUnit,
+				insightTypes,
+				projectId,
+				startDate,
+				endDate,
+				timeZone,
+				accessFilter,
+			},
+			{},
+		);
 	}
 
 	/**

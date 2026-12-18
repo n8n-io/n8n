@@ -3,6 +3,7 @@ import type { EntityManager } from '@n8n/typeorm';
 import { In, IsNull, Not, QueryFailedError } from '@n8n/typeorm';
 import { mock } from 'vitest-mock-extended';
 
+import { GLOBAL_OWNER_ROLE } from '../../constants';
 import { Person } from '../../entities';
 import { mockEntityManager } from '../../utils/test-utils/mock-entity-manager';
 import { PersonRepository } from '../person.repository';
@@ -99,6 +100,23 @@ describe('PersonRepository', () => {
 		});
 	});
 
+	describe('hasClaimedInstanceOwner', () => {
+		it('checks for an owner with either a login or a password, excluding the shell user', async () => {
+			entityManager.exists.mockResolvedValueOnce(true);
+
+			const result = await repository.hasClaimedInstanceOwner();
+
+			expect(entityManager.exists).toHaveBeenCalledWith(Person, {
+				where: [
+					{ role: { slug: GLOBAL_OWNER_ROLE.slug }, lastActiveAt: Not(IsNull()) },
+					{ role: { slug: GLOBAL_OWNER_ROLE.slug }, password: Not(IsNull()) },
+				],
+				relations: ['role'],
+			});
+			expect(result).toBe(true);
+		});
+	});
+
 	describe('writes', () => {
 		it('saves a person', async () => {
 			const person = Object.assign(new Person(), { id: 'id-1' });
@@ -118,13 +136,58 @@ describe('PersonRepository', () => {
 			);
 		});
 
-		it('disables MFA', async () => {
+		it('enables MFA and increments sessionGeneration', async () => {
+			const updated = Object.assign(new Person(), { id: 'id-1', mfaEnabled: true });
+			entityManager.update.mockResolvedValueOnce({ affected: 1, raw: [], generatedMaps: [] });
+			entityManager.findOne.mockResolvedValueOnce(updated);
+
+			const result = await repository.enableMfa('id-1');
+
+			expect(result).toBe(updated);
+			expect(entityManager.update).toHaveBeenCalledWith(
+				Person,
+				{ id: 'id-1' },
+				{ mfaEnabled: true, sessionGeneration: expect.any(Function) },
+			);
+			const updatePayload = entityManager.update.mock.calls[0][2] as {
+				sessionGeneration: () => string;
+			};
+			expect(updatePayload.sessionGeneration()).toBe(
+				'CASE WHEN "mfaEnabled" THEN "sessionGeneration" ELSE "sessionGeneration" + 1 END',
+			);
+			expect(entityManager.findOne).toHaveBeenCalledWith(Person, {
+				where: { id: 'id-1' },
+				relations: ['role'],
+			});
+		});
+
+		it('returns null from enableMfa when no person row is affected', async () => {
+			entityManager.update.mockResolvedValueOnce({ affected: 0, raw: [], generatedMaps: [] });
+
+			const result = await repository.enableMfa('missing-id');
+
+			expect(result).toBeNull();
+			expect(entityManager.findOne).not.toHaveBeenCalled();
+		});
+
+		it('disables MFA and increments sessionGeneration when MFA was enabled', async () => {
 			await repository.disableMfa('id-1');
 
 			expect(entityManager.update).toHaveBeenCalledWith(
 				Person,
 				{ id: 'id-1' },
-				{ mfaEnabled: false, mfaSecret: null, mfaRecoveryCodes: [] },
+				{
+					mfaEnabled: false,
+					mfaSecret: null,
+					mfaRecoveryCodes: [],
+					sessionGeneration: expect.any(Function),
+				},
+			);
+			const updatePayload = entityManager.update.mock.calls[0][2] as {
+				sessionGeneration: () => string;
+			};
+			expect(updatePayload.sessionGeneration()).toBe(
+				'CASE WHEN "mfaEnabled" THEN "sessionGeneration" + 1 ELSE "sessionGeneration" END',
 			);
 		});
 	});

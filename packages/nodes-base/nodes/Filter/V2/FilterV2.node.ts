@@ -1,6 +1,5 @@
 import set from 'lodash/set';
 import {
-	BaseError,
 	NodeOperationError,
 	type IExecuteFunctions,
 	type INodeExecutionData,
@@ -9,6 +8,7 @@ import {
 	type INodeTypeDescription,
 	NodeConnectionTypes,
 } from 'n8n-workflow';
+import { BaseError } from '@n8n/errors';
 
 import { ENABLE_LESS_STRICT_TYPE_VALIDATION } from '../../../utils/constants';
 import { looseTypeValidationProperty } from '../../../utils/descriptions';
@@ -21,9 +21,9 @@ export class FilterV2 implements INodeType {
 		this.description = {
 			...baseDescription,
 			version: [2, 2.1, 2.2, 2.3, 2.4],
+			iconColor: 'sky-blue',
 			defaults: {
 				name: 'Filter',
-				color: '#229eff',
 			},
 			inputs: [NodeConnectionTypes.Main],
 			outputs: [NodeConnectionTypes.Main],

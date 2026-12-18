@@ -1,7 +1,8 @@
 <script setup lang="ts">
 import { useUsageStore } from '@/features/settings/usage/usage.store';
 import { useAsyncState } from '@vueuse/core';
-import { EVALUATIONS_DOCS_URL, VIEWS } from '@/app/constants';
+import { EVALUATIONS_DOCS_URL } from '@/app/constants';
+import { VIEWS } from '@n8n/frontend-constants/views';
 import { useTelemetry } from '@n8n/composables/useTelemetry';
 import { useToast } from '@n8n/composables/useToast';
 import { useI18n } from '@n8n/i18n';

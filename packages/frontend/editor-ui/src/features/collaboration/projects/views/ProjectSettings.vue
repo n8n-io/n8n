@@ -1,18 +1,25 @@
 <script lang="ts" setup>
 import { ProjectSelfHealingSection } from '@n8n/frontend-module-self-healing';
 import type { Role } from '@n8n/permissions';
+import type { ServiceAccountResponse } from '@n8n/api-types';
+import { getServiceAccounts } from '@n8n/rest-api-client';
+import { useRootStore } from '@n8n/stores/useRootStore';
 import { computed, ref, watch, onBeforeMount, onMounted, nextTick } from 'vue';
 import { onBeforeRouteLeave, useRouter } from 'vue-router';
 import { deepCopy } from 'n8n-workflow';
 import { useDebounceFn, useEventListener } from '@vueuse/core';
+import { matchesAllTerms } from '@n8n/utils/search/matches-all-terms';
 import { useUsersStore } from '@n8n/stores/users.store';
 import { useI18n } from '@n8n/i18n';
 import { type ResourceCounts, useProjectsStore } from '../projects.store';
 import { DEFAULT_PROJECT_ICON } from '../projects.constants';
 import type { Project, ProjectRelation, ProjectMemberData } from '../projects.types';
+import { ProjectTypes } from '@/features/collaboration/projects/projects.types';
 import { useToast } from '@n8n/composables/useToast';
 import { getDebounceTime } from '@n8n/composables/useDebounce';
-import { DEBOUNCE_TIME, MODAL_CANCEL, MODAL_CONFIRM, VIEWS } from '@/app/constants';
+import { useLatestFetch } from '@n8n/composables/useLatestFetch';
+import { DEBOUNCE_TIME, MODAL_CANCEL, MODAL_CONFIRM } from '@/app/constants';
+import { VIEWS } from '@n8n/frontend-constants/views';
 import { useMessage } from '@/app/composables/useMessage';
 import ProjectDeleteDialog from '../components/ProjectDeleteDialog.vue';
 import ProjectRoleUpgradeDialog from '../components/ProjectRoleUpgradeDialog.vue';
@@ -24,14 +31,16 @@ import { useTelemetry } from '@n8n/composables/useTelemetry';
 import { useDocumentTitle } from '@/app/composables/useDocumentTitle';
 import ProjectHeader from '../components/ProjectHeader.vue';
 import { isIconOrEmoji, type IconOrEmoji } from '@n8n/design-system';
-import type { TableOptions } from '@n8n/design-system';
-import type { UserAction } from '@n8n/design-system';
+import type { TableOptions } from '@n8n/design-system/legacy';
+import type { SelectOptionBase, SelectValue, UserAction } from '@n8n/design-system';
 import { isProjectRole } from '@/app/utils/typeGuards';
 import ProjectExternalSecrets from '../components/ProjectExternalSecrets.vue';
 import ProjectSettingsCustomTelemetryTags from '../components/ProjectSettingsCustomTelemetryTags.vue';
 import ProjectWorkerPoolsSection from '../components/ProjectWorkerPoolsSection.vue';
 import { getResourcePermissions } from '@n8n/permissions';
+import { isSelfHealingEnabled } from '@/features/collaboration/projects/projects.utils';
 import { hasPermission } from '@/app/utils/rbac/permissions';
+import { useWorkflowReviewsFeature } from '@/features/workflow-reviews/composables/useWorkflowReviewsFeature';
 
 import {
 	N8nAlert,
@@ -40,7 +49,12 @@ import {
 	N8nIcon,
 	N8nIconPicker,
 	N8nInput,
+	N8nPreviewBadge,
+	N8nSelect2,
+	N8nSettingsRow,
+	N8nSettingsRowGroup,
 	N8nText,
+	N8nTooltip,
 	N8nUserSelect,
 } from '@n8n/design-system';
 type FormDataDiff = {
@@ -57,11 +71,13 @@ const projectsStore = useProjectsStore();
 const rolesStore = useRolesStore();
 const cloudPlanStore = useCloudPlanStore();
 const settingsStore = useSettingsStore();
+const rootStore = useRootStore();
 const toast = useToast();
 const message = useMessage();
 const router = useRouter();
 const telemetry = useTelemetry();
 const documentTitle = useDocumentTitle();
+const { isWorkflowReviewsEnabled, isInstanceApprovalRequired } = useWorkflowReviewsFeature();
 
 const canUpdateProject = computed(
 	() => !!getResourcePermissions(projectsStore.currentProject?.scopes).project.update,
@@ -95,6 +111,7 @@ const formData = ref<
 	Pick<Project, 'name' | 'description' | 'relations'> & {
 		customTelemetryTags: NonNullable<Project['customTelemetryTags']>;
 		defaultPool: string | null;
+		requiredByProject: boolean;
 	}
 >({
 	name: '',
@@ -102,6 +119,7 @@ const formData = ref<
 	relations: [],
 	customTelemetryTags: [],
 	defaultPool: null,
+	requiredByProject: false,
 });
 // Used to skip one watcher sync after targeted server updates (e.g., immediate removal)
 const suppressNextSync = ref(false);
@@ -117,8 +135,29 @@ const membersTableState = ref<TableOptions>({
 	sortBy: [],
 });
 
-const userSearchQuery = ref('');
+let latestUserSearchId = 0;
 const userSearchResults = ref<typeof usersStore.allUsers>([]);
+
+/**
+ * Owners and admins can add standalone service accounts, with the feature flag on. The list of
+ * service accounts leaves out the accounts of agents.
+ */
+const canAddServiceAccounts = computed(
+	() =>
+		settingsStore.isServiceAccountsEnabled &&
+		hasPermission(['rbac'], { rbac: { scope: 'serviceAccount:list' } }),
+);
+const serviceAccountResults = ref<ServiceAccountResponse[]>([]);
+/** Every service account that a search found. The users store does not hold service accounts. */
+const knownServiceAccounts = ref(new Map<string, ServiceAccountResponse>());
+/** A service account has no email, so the picker and the member list show this label there. */
+const serviceAccountLabel = computed(() =>
+	i18n.baseText('projects.settings.member.serviceAccount'),
+);
+
+function isServiceAccountMember(member: { id: string; kind?: 'person' | 'service' }) {
+	return member.kind === 'service' || knownServiceAccounts.value.has(member.id);
+}
 const isLoadingUsers = ref(false);
 
 const shouldFetchAllUsers = computed(
@@ -134,15 +173,26 @@ const implicitMembersById = computed(
 		),
 );
 
-const usersList = computed(() =>
-	userSearchResults.value.filter((user) => {
-		const isAlreadySharedWithUser = (formData.value.relations || []).find((r) => r.id === user.id);
-
+const usersList = computed(() => {
+	const isAvailable = (id: string) =>
 		// Adding them would create a relation that the member list gives no way to
 		// remove again, and it would buy them nothing: they already have access.
-		return !isAlreadySharedWithUser && !implicitMembersById.value.has(user.id);
-	}),
-);
+		!(formData.value.relations || []).some((r) => r.id === id) &&
+		!implicitMembersById.value.has(id);
+
+	const people = userSearchResults.value.filter((user) => isAvailable(user.id));
+	const serviceAccounts = serviceAccountResults.value
+		.filter((account) => isAvailable(account.id))
+		.map((account) => ({
+			id: account.id,
+			firstName: account.name,
+			fullName: account.name,
+			email: serviceAccountLabel.value,
+			// The picker greys out a disabled account and marks it, as it does for a person.
+			disabled: account.disabled,
+		}));
+	return [...people, ...serviceAccounts];
+});
 
 const firstLicensedRole = computed(
 	() => rolesStore.processedProjectRoles.find((role) => role.licensed)?.slug,
@@ -167,14 +217,19 @@ const projectMembersActions = computed<Array<UserAction<ProjectMemberData>>>(() 
 const onAddMember = async (userId: string) => {
 	if (!projectsStore.currentProject) return;
 	const user = usersStore.usersById[userId];
-	if (!user) return;
+	const serviceAccount = knownServiceAccounts.value.get(userId);
+	if (!user && !serviceAccount) return;
 
 	const role = firstLicensedRole.value;
 	if (!role) return;
 
 	// Optimistically update UI
 	if (!formData.value.relations.find((r) => r.id === userId)) {
-		formData.value.relations.push({ id: userId, role });
+		formData.value.relations.push(
+			serviceAccount
+				? { id: userId, role, kind: 'service', firstName: serviceAccount.name }
+				: { id: userId, role },
+		);
 	}
 
 	try {
@@ -292,6 +347,7 @@ const resetFormData = () => {
 		: [];
 	telemetryTagsRef.value?.resetTouched();
 	formData.value.defaultPool = projectsStore.currentProjectPoolSettings?.defaultPool ?? null;
+	resetWorkflowReviewFormData();
 };
 
 const hasWorkerPoolsChanges = (): boolean => {
@@ -386,7 +442,16 @@ const updateProject = async () => {
 			}),
 		);
 
-		if (isWorkerPoolsEnabled.value && hasWorkerPoolsChanges()) {
+		if (hasWorkflowReviewChanges()) {
+			tasks.push(
+				projectsStore.updateCurrentProjectWorkflowReviewSettings(projectId, {
+					requiredByProject: formData.value.requiredByProject,
+				}),
+			);
+		}
+
+		// While the pool settings load, the form can hold the pool of the previous project.
+		if (isWorkerPoolsEnabled.value && !isLoadingPoolSettings.value && hasWorkerPoolsChanges()) {
 			tasks.push(
 				projectsStore.updateCurrentProjectPoolSettings(projectId, {
 					defaultPool: formData.value.defaultPool ?? '',
@@ -475,8 +540,67 @@ const onIconUpdated = async () => {
 
 const isWorkerPoolsEnabled = computed(() => settingsStore.isWorkerPoolsEnabled);
 
+const isLoadingPoolSettings = ref(false);
+const { next: nextPoolSettingsFetch } = useLatestFetch();
+
 const resetPoolSettingsFormData = () => {
 	formData.value.defaultPool = projectsStore.currentProjectPoolSettings?.defaultPool ?? null;
+};
+
+const canConfigureWorkflowReviews = computed(
+	() =>
+		canUpdateProject.value &&
+		isWorkflowReviewsEnabled.value &&
+		projectsStore.currentProject?.type === ProjectTypes.Team,
+);
+
+// Hidden until the stored value loads, so a failed load never shows or saves "off".
+const showWorkflowReviewSettings = computed(
+	() =>
+		canConfigureWorkflowReviews.value &&
+		projectsStore.currentProjectWorkflowReviewSettings !== null,
+);
+
+const isLockedByInstance = computed(
+	() =>
+		isInstanceApprovalRequired.value ||
+		projectsStore.currentProjectWorkflowReviewSettings?.requiredByInstance === true,
+);
+
+function resetWorkflowReviewFormData() {
+	formData.value.requiredByProject =
+		projectsStore.currentProjectWorkflowReviewSettings?.requiredByProject ?? false;
+}
+
+function hasWorkflowReviewChanges(): boolean {
+	return (
+		showWorkflowReviewSettings.value &&
+		!isLockedByInstance.value &&
+		formData.value.requiredByProject !==
+			projectsStore.currentProjectWorkflowReviewSettings?.requiredByProject
+	);
+}
+
+type RequireApprovalOption = 'perWorkflow' | 'always';
+
+const requireApprovalOptions = computed<Array<SelectOptionBase<RequireApprovalOption>>>(() => [
+	{
+		value: 'perWorkflow',
+		label: i18n.baseText('projects.settings.workflowReviews.requireApproval.option.perWorkflow'),
+	},
+	{
+		value: 'always',
+		label: i18n.baseText('projects.settings.workflowReviews.requireApproval.option.always'),
+	},
+]);
+
+const requireApproval = computed<RequireApprovalOption>(() =>
+	isLockedByInstance.value || formData.value.requiredByProject ? 'always' : 'perWorkflow',
+);
+
+const onRequireApprovalUpdate = (value: SelectValue | undefined) => {
+	formData.value.requiredByProject = value === 'always';
+	onTextInput();
 };
 
 // Skip one sync after targeted updates (e.g. removal) to preserve unsaved edits.
@@ -497,13 +621,30 @@ watch(
 		}
 
 		const projectId = projectsStore.currentProjectId;
+		if (projectId && canConfigureWorkflowReviews.value) {
+			void projectsStore
+				.fetchProjectWorkflowReviewSettings(projectId)
+				.catch(() => {
+					// Non-fatal; the store stays cleared, so the setting stays hidden.
+				})
+				.finally(() => {
+					// A late response for the previous project must not reset the current form.
+					if (projectsStore.currentProjectId === projectId) resetWorkflowReviewFormData();
+				});
+		}
 		if (canUpdateProject.value && projectId && isWorkerPoolsEnabled.value) {
+			isLoadingPoolSettings.value = true;
+			const isLatestPoolSettingsFetch = nextPoolSettingsFetch();
 			await projectsStore
 				.fetchProjectPoolSettings(projectId)
 				.catch(() => {
 					// Non-fatal; store has been cleared, fall back to defaults below.
 				})
-				.finally(resetPoolSettingsFormData);
+				.finally(() => {
+					if (!isLatestPoolSettingsFetch()) return;
+					resetPoolSettingsFormData();
+					isLoadingPoolSettings.value = false;
+				});
 		}
 	},
 	{ immediate: true },
@@ -520,14 +661,20 @@ const relationUsers = computed<ProjectMemberData[]>(() => {
 		// Ensure type safety for UI display while preserving original role in formData
 		const safeRole: Role['slug'] = isProjectRole(relation.role) ? relation.role : 'project:viewer';
 		const implicitMember = implicitMembers.get(relation.id);
+		const serviceAccount = isServiceAccountMember(relation);
 
 		return {
 			...user,
 			...relation,
 			role: safeRole,
-			firstName: relation?.firstName ?? user?.firstName ?? null,
+			firstName:
+				relation?.firstName ??
+				user?.firstName ??
+				knownServiceAccounts.value.get(relation.id)?.name ??
+				null,
 			lastName: relation?.lastName ?? user?.lastName ?? null,
-			email: relation?.email ?? user?.email ?? null,
+			// A service account has no email. The label tells that the member is one.
+			email: serviceAccount ? serviceAccountLabel.value : (relation?.email ?? user?.email ?? null),
 			isCurrentUser: relation.id === currentUserId,
 			...(implicitMember && {
 				alwaysHasAccess: true,
@@ -557,16 +704,14 @@ const relationUsers = computed<ProjectMemberData[]>(() => {
 	return rows;
 });
 
-const filteredMembers = computed(() => {
-	if (!search.value.trim()) return relationUsers.value;
+const matchesUser = (
+	query: string,
+	user: { firstName?: string | null; lastName?: string | null; email?: string | null },
+) => matchesAllTerms(query, [user.firstName, user.lastName, user.email]);
 
-	const searchTerm = search.value.toLowerCase();
-	return relationUsers.value.filter((member) => {
-		const fullName = `${member.firstName ?? ''} ${member.lastName ?? ''}`.toLowerCase();
-		const email = (member.email ?? '').toLowerCase();
-		return fullName.includes(searchTerm) || email.includes(searchTerm);
-	});
-});
+const filteredMembers = computed(() =>
+	relationUsers.value.filter((member) => matchesUser(search.value, member)),
+);
 
 const memberSortName = (member: ProjectMemberData) =>
 	`${member.firstName ?? ''} ${member.lastName ?? ''}`.trim() || (member.email ?? '');
@@ -619,13 +764,10 @@ watch(shouldShowSearch, (show) => {
 	}
 });
 
-const debouncedSearch = useDebounceFn(() => {
-	membersTableState.value.page = 0; // Reset to first page on search
-}, getDebounceTime(DEBOUNCE_TIME.INPUT.SEARCH));
-
+// The filter applies on each keystroke, so the page must reset at the same time.
 const onSearch = (value: string) => {
 	search.value = value;
-	void debouncedSearch();
+	membersTableState.value.page = 0;
 };
 
 const onUpdateMembersTableOptions = (options: TableOptions) => {
@@ -633,7 +775,7 @@ const onUpdateMembersTableOptions = (options: TableOptions) => {
 };
 
 const searchUsers = async (query: string) => {
-	userSearchQuery.value = query;
+	const searchId = ++latestUserSearchId;
 
 	isLoadingUsers.value = true;
 	try {
@@ -651,22 +793,35 @@ const searchUsers = async (query: string) => {
 			filter.projectId = projectId;
 		}
 
-		await usersStore.fetchUsers({ take: 50, filter });
-
-		if (query.trim()) {
-			userSearchResults.value = usersStore.allUsers.filter((user) => {
-				const searchLower = query.toLowerCase();
-				const fullName = `${user.firstName ?? ''} ${user.lastName ?? ''}`.toLowerCase();
-				const email = (user.email ?? '').toLowerCase();
-				return fullName.includes(searchLower) || email.includes(searchLower);
-			});
+		let serviceAccounts: ServiceAccountResponse[] = [];
+		if (canAddServiceAccounts.value) {
+			// The people must not depend on the service accounts. Their list can fail, for example
+			// when the oauth-server module is off, and the picker then lists the people only.
+			const [users, list] = await Promise.allSettled([
+				usersStore.fetchUsers({ take: 50, filter }),
+				getServiceAccounts(rootStore.restApiContext, {
+					skip: 0,
+					take: 50,
+					search: query.trim() || undefined,
+				}),
+			]);
+			if (users.status === 'rejected') throw users.reason;
+			if (list.status === 'fulfilled') serviceAccounts = list.value.items;
 		} else {
-			userSearchResults.value = usersStore.allUsers;
+			// With the flag off, only the users load, as before.
+			await usersStore.fetchUsers({ take: 50, filter });
 		}
+		// Only the latest request may set the results and the loading state.
+		if (searchId !== latestUserSearchId) return;
+
+		userSearchResults.value = usersStore.allUsers.filter((user) => matchesUser(query, user));
+		serviceAccountResults.value = serviceAccounts;
+		for (const account of serviceAccounts) knownServiceAccounts.value.set(account.id, account);
 	} catch (error) {
+		if (searchId !== latestUserSearchId) return;
 		toast.showError(error, i18n.baseText('projects.settings.users.search.error'));
 	} finally {
-		isLoadingUsers.value = false;
+		if (searchId === latestUserSearchId) isLoadingUsers.value = false;
 	}
 };
 
@@ -805,6 +960,10 @@ onMounted(async () => {
 						@validate="isDescriptionValid = $event"
 					/>
 				</fieldset>
+				<ProjectSelfHealingSection
+					v-if="isSelfHealingEnabled() && projectsStore.currentProject"
+					:project-id="projectsStore.currentProject.id"
+				/>
 			</template>
 
 			<ProjectExternalSecrets :class="$style.externalSecrets" />
@@ -889,6 +1048,7 @@ onMounted(async () => {
 					v-if="isWorkerPoolsEnabled"
 					:default-pool="formData.defaultPool"
 					:available-pools="projectsStore.currentProjectPoolSettings?.availablePools ?? []"
+					:disabled="isLoadingPoolSettings"
 					@update:default-pool="
 						(v) => {
 							formData.defaultPool = v;
@@ -896,14 +1056,49 @@ onMounted(async () => {
 						}
 					"
 				/>
-
-				<ProjectSelfHealingSection
-					v-if="
-						settingsStore.moduleSettings['instance-ai']?.workflowSuggestionsEnabled &&
-						projectsStore.currentProject
-					"
-					:project-id="projectsStore.currentProject.id"
-				/>
+				<div v-if="showWorkflowReviewSettings" :class="$style.workflowReviews">
+					<h3>{{ i18n.baseText('projects.settings.workflowReviews.title') }}</h3>
+					<N8nSettingsRowGroup>
+						<N8nSettingsRow>
+							<template #info>
+								<N8nText :bold="true">
+									{{ i18n.baseText('projects.settings.workflowReviews.publishReviews.title') }}
+									<N8nPreviewBadge class="ml-4xs" />
+								</N8nText>
+								<N8nText size="small" color="text-light">
+									{{
+										i18n.baseText('projects.settings.workflowReviews.publishReviews.description')
+									}}
+								</N8nText>
+							</template>
+						</N8nSettingsRow>
+						<N8nSettingsRow
+							:title="i18n.baseText('projects.settings.workflowReviews.requireApproval.title')"
+						>
+							<template #action>
+								<N8nTooltip :disabled="!isLockedByInstance" placement="top">
+									<template #content>
+										{{ i18n.baseText('workflowReviews.enforcement.lockedByInstance') }}
+									</template>
+									<!-- A disabled select gets no hover events, so the wrapper takes them. -->
+									<span :class="{ [$style.lockedControl]: isLockedByInstance }">
+										<N8nSelect2
+											:model-value="requireApproval"
+											:items="requireApprovalOptions"
+											size="medium"
+											:disabled="isLockedByInstance"
+											:aria-label="
+												i18n.baseText('projects.settings.workflowReviews.requireApproval.title')
+											"
+											data-test-id="project-settings-require-approval-select"
+											@update:model-value="onRequireApprovalUpdate"
+										/>
+									</span>
+								</N8nTooltip>
+							</template>
+						</N8nSettingsRow>
+					</N8nSettingsRowGroup>
+				</div>
 
 				<fieldset>
 					<h3 class="mb-m">{{ i18n.baseText('projects.settings.danger.title') }}</h3>
@@ -993,6 +1188,23 @@ onMounted(async () => {
 .externalSecrets {
 	max-width: 100%;
 	overflow: hidden;
+}
+
+.workflowReviews {
+	padding-bottom: var(--spacing--xl);
+
+	h3 {
+		margin-bottom: var(--spacing--xs);
+		font-size: var(--font-size--lg);
+	}
+}
+
+.lockedControl {
+	display: inline-flex;
+
+	> * {
+		pointer-events: none;
+	}
 }
 
 .membersInputRow {

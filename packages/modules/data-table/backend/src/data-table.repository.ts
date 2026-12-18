@@ -8,17 +8,14 @@ import { GlobalConfig } from '@n8n/config';
 import { parseListQuerySortBy, Project, withTransaction } from '@n8n/db';
 import { Service } from '@n8n/di';
 import { DataSource, EntityManager, In, Repository, SelectQueryBuilder } from '@n8n/typeorm';
-import {
-	DATA_TABLE_SYSTEM_COLUMNS,
-	DATA_TABLE_SYSTEM_TESTING_COLUMN,
-	UnexpectedError,
-} from 'n8n-workflow';
-import type { DataTableInfo, DataTablesSizeData } from 'n8n-workflow';
+import { DATA_TABLE_SYSTEM_COLUMNS, DATA_TABLE_SYSTEM_TESTING_COLUMN } from 'n8n-workflow';
+import { UnexpectedError } from '@n8n/errors';
+import type { DataTableInfo } from 'n8n-workflow';
 
 import { DataTableColumn } from './data-table-column.entity';
 import { DataTableDDLService } from './persistence/data-table-ddl';
 import { DataTable } from './data-table.entity';
-import { DataTableUserTableName } from './data-table.types';
+import type { DataTableUserTableName } from './data-table.types';
 import { DataTableNameConflictError } from './errors/data-table-name-conflict.error';
 import { DataTableSystemColumnNameConflictError } from './errors/data-table-system-column-name-conflict.error';
 import { DataTableValidationError } from './errors/data-table-validation.error';
@@ -312,9 +309,10 @@ export class DataTableRepository extends Repository<DataTable> {
 		} else if (['createdAt', 'updatedAt'].includes(field)) {
 			query.orderBy(`dataTable.${field}`, direction);
 		} else if (field === 'size') {
+			// Sorts by allocated storage: the used storage needs a full scan, too slow for each list request.
 			query
 				.leftJoin(
-					`(${this.getDataTableSizeQuery()})`,
+					`(${this.getAllocatedStorageQuery()})`,
 					'size_data',
 					`size_data.table_name = '${toTableName('')}' || dataTable.id`,
 				)
@@ -360,39 +358,21 @@ export class DataTableRepository extends Repository<DataTable> {
 	private parseSize = (bytes: number | string | null): number =>
 		bytes === null ? 0 : typeof bytes === 'string' ? parseInt(bytes, 10) : bytes;
 
-	async findDataTablesSize(): Promise<DataTablesSizeData> {
-		const sizeMap = await this.getAllDataTablesSizeMap();
-
-		// Calculate total bytes for the whole instance
-		const totalBytes = Array.from(sizeMap.values()).reduce((sum, size) => sum + size, 0);
-
-		const query = this.createQueryBuilder('dt')
+	async findWithProjectNames(): Promise<Array<Omit<DataTableInfo, 'sizeBytes'>>> {
+		const dataTables = await this.createQueryBuilder('dt')
 			.leftJoinAndSelect('dt.project', 'p')
-			.select(['dt.id', 'dt.name', 'p.id', 'p.name']);
+			.select(['dt.id', 'dt.name', 'p.id', 'p.name'])
+			.getMany();
 
-		const dataTablesWithProjects = await query.getMany();
-
-		// Combine size data with metadata
-		const dataTables: Record<string, DataTableInfo> = {};
-
-		for (const dt of dataTablesWithProjects) {
-			const sizeBytes = sizeMap.get(dt.id) ?? 0;
-			dataTables[dt.id] = {
-				id: dt.id,
-				name: dt.name,
-				projectId: dt.project.id,
-				projectName: dt.project.name,
-				sizeBytes,
-			};
-		}
-
-		return {
-			totalBytes,
-			dataTables,
-		};
+		return dataTables.map((dt) => ({
+			id: dt.id,
+			name: dt.name,
+			projectId: dt.project.id,
+			projectName: dt.project.name,
+		}));
 	}
 
-	private getDataTableSizeQuery() {
+	private getAllocatedStorageQuery() {
 		const dbType = this.globalConfig.database.type;
 		const tablePattern = toTableName('%');
 
@@ -430,8 +410,8 @@ export class DataTableRepository extends Repository<DataTable> {
 		return sql;
 	}
 
-	private async getAllDataTablesSizeMap(): Promise<Map<string, number>> {
-		const sql = this.getDataTableSizeQuery();
+	async findAllocatedStorage(): Promise<Map<string, number>> {
+		const sql = this.getAllocatedStorageQuery();
 		const sizeMap = new Map<string, number>();
 		if (sql === '') return sizeMap;
 

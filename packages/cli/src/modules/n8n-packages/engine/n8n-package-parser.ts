@@ -5,27 +5,34 @@ import {
 	serializedDataTableSchema,
 	type SerializedFolder,
 	serializedFolderSchema,
+	type SerializedPreference,
+	serializedPreferenceSchema,
 	type SerializedProject,
 	serializedProjectSchema,
 	type SerializedVariable,
 	serializedVariableSchema,
 	type SerializedWorkflow,
-	type SerializedWorkflowMetadata,
-	serializedWorkflowMetadataSchema,
 } from '@n8n/api-types';
 import { Logger } from '@n8n/backend-common';
 import { WorkflowEntity } from '@n8n/db';
 import { Service } from '@n8n/di';
+import { isRecord } from '@n8n/utils/is-record';
 import { jsonParse } from 'n8n-workflow';
-import { ZodError, type ZodType, type ZodTypeDef } from 'zod';
+import { ZodError, type ZodType } from 'zod';
 
 import { BadRequestError, UserError } from '@n8n/errors';
+import { CredentialTypes } from '@/credential-types';
 import { NodeTypes } from '@/node-types';
 import * as WorkflowHelpers from '@/workflow-helpers';
 
 import { deriveParentFolderId, foldersInScope, workflowsInScope } from './package-layout';
 import { toImportBlockedError } from './import-blocked.error';
+import {
+	readSkillSnapshots,
+	validateSkillSnapshotReferences,
+} from './skill-snapshot-package-parser';
 import { agentBodyIssues } from '../entities/agent/agent-body-issues';
+import { dropUnshareableCredentialData } from '../entities/credential/credential-shareable-values';
 import type { PreparedAgent } from '../entities/agent/agent-import.types';
 import type { PreparedFolder } from '../entities/folder/folder-import.types';
 import type { PreparedProject } from '../entities/project/project-import.types';
@@ -33,12 +40,14 @@ import type { PreparedWorkflow } from '../entities/workflow/workflow-import.type
 import { derivePublishedState } from '../entities/workflow/workflow-published-state';
 import { WorkflowSerializer } from '../entities/workflow/workflow.serializer';
 import { assertUnseen } from '../io/directory/package-directory-inventory-reader';
-import {
-	agentMetadataFilePath,
-	entityFilePath,
-	workflowMetadataFilePath,
-} from '../io/manifest-entry';
+import { agentMetadataFilePath, entityFilePath } from '../io/manifest-entry';
 import type { PackageReader } from '../io/package-reader';
+import { readWorkflowMetadataFile } from '../io/workflow-metadata-file';
+import {
+	EXTENDED_FORMAT_VERSION,
+	FORMAT_VERSION,
+	SKILL_SNAPSHOT_FORMAT_VERSION,
+} from '../spec/constants';
 import type { ManifestEntry, PackageManifest } from '../spec/manifest.schema';
 import { packageManifestSchema } from '../spec/manifest.schema';
 import {
@@ -46,7 +55,12 @@ import {
 	serializedAgentMetadataSchema,
 	type SerializedAgent,
 } from '../spec/serialized/agent.schema';
-import { serializedSkillSchema, type SerializedSkill } from '../spec/serialized/skill.schema';
+import {
+	serializedSkillSchema,
+	type PackageSkill,
+	type SerializedSkill,
+} from '../spec/serialized/skill.schema';
+import { serializedVersionedAgentSchema } from '../spec/serialized/versioned-agent.schema';
 
 /**
  * Parses the typed entities out of a `.n8np` package — the read-side counterpart
@@ -60,11 +74,25 @@ export class N8nPackageParser {
 		private readonly logger: Logger,
 		private readonly nodeTypes: NodeTypes,
 		private readonly workflowSerializer: WorkflowSerializer,
+		private readonly credentialTypes: CredentialTypes,
 	) {}
 
 	async getManifest(reader: PackageReader): Promise<PackageManifest> {
 		try {
-			return packageManifestSchema.parse(await reader.readManifest());
+			const raw = await reader.readManifest();
+			const version = isRecord(raw) ? raw.packageFormatVersion : undefined;
+			if (
+				typeof version === 'string' &&
+				/^[1-9][0-9]{0,5}$/.test(version) &&
+				version !== FORMAT_VERSION &&
+				version !== EXTENDED_FORMAT_VERSION &&
+				version !== SKILL_SNAPSHOT_FORMAT_VERSION
+			) {
+				throw new BadRequestError(
+					`Package format ${version} is not supported. Update the destination n8n instance to a version that supports this package format.`,
+				);
+			}
+			return packageManifestSchema.parse(raw);
 		} catch (error) {
 			if (error instanceof BadRequestError) throw error;
 			if (error instanceof ZodError)
@@ -85,19 +113,102 @@ export class N8nPackageParser {
 		return workflows;
 	}
 
-	async getAgents(reader: PackageReader, basePrefix = ''): Promise<PreparedAgent[]> {
-		const manifest = await this.getManifest(reader);
+	async getAgents(
+		reader: PackageReader,
+		basePrefix = '',
+		manifest?: PackageManifest,
+	): Promise<PreparedAgent[]> {
+		manifest ??= await this.getManifest(reader);
+		const folderTargetToId = new Map(
+			(manifest.folders ?? []).map((folder) => [folder.target, folder.id]),
+		);
+		let folders: PreparedFolder[] | undefined;
 		const agents: PreparedAgent[] = [];
 		for (const entry of manifest.agents ?? []) {
-			if (!entry.target.startsWith(`${basePrefix}agents/`)) continue;
-			agents.push(await this.readAgent(reader, entry));
+			if (
+				!entry.target.startsWith(`${basePrefix}agents/`) &&
+				!entry.target.startsWith(`${basePrefix}folders/`)
+			)
+				continue;
+			const parentFolderId = deriveParentFolderId(entry.target, folderTargetToId, 'agents');
+			if (parentFolderId) {
+				folders ??= await this.getFolders(reader, basePrefix);
+			}
+
+			const parent = folders?.find((folder) => folder.sourceFolderId === parentFolderId);
+
+			if (parentFolderId && parent?.resourceType !== 'agent') {
+				throw new UserError('An Agent must be in an Agent folder');
+			}
+
+			agents.push({
+				...(await this.readAgent(reader, entry, manifest.packageFormatVersion)),
+				parentFolderId,
+			});
 		}
 		return agents;
 	}
 
-	/** Reads every skill of the package. Agents in any scope can reference an instance skill. */
-	async getSkills(reader: PackageReader): Promise<SerializedSkill[]> {
+	/** Read each Agent once, then check its snapshot references before planning. */
+	async getAgentsAndSkills(reader: PackageReader, manifest: PackageManifest) {
+		const skills = await this.getSkills(reader, manifest);
+		const agents: PreparedAgent[] = [];
+		for (const prefix of ['', ...(manifest.projects ?? []).map(({ target }) => `${target}/`)]) {
+			agents.push(...(await this.getAgents(reader, prefix, manifest)));
+		}
+		if (manifest.packageFormatVersion === SKILL_SNAPSHOT_FORMAT_VERSION) {
+			if (agents.length !== (manifest.agents?.length ?? 0)) {
+				throw new BadRequestError('An Agent is outside the package project scopes.');
+			}
+			validateSkillSnapshotReferences(
+				manifest,
+				skills.filter((skill) => 'snapshots' in skill),
+				agents.map(({ sourceAgentId, config }) => ({ id: sourceAgentId, config })),
+			);
+		}
+		return { agents, skills };
+	}
+
+	/** Read portable Preferences and derive their source projects from the package layout. */
+	async getPreferences(
+		reader: PackageReader,
+	): Promise<Array<SerializedPreference & { sourceProjectId?: string }>> {
 		const manifest = await this.getManifest(reader);
+		const preferences: Array<SerializedPreference & { sourceProjectId?: string }> = [];
+		for (const entry of manifest.preferences ?? []) {
+			const preference = await this.readEntityFile(
+				reader,
+				entityFilePath('preferences', entry.target),
+				'Preference',
+				serializedPreferenceSchema,
+			);
+			if (preference.id !== entry.id)
+				throw new BadRequestError('Preference ID does not match its manifest entry.');
+			const project = manifest.projects?.find(
+				(project) =>
+					entry.target.startsWith(`${project.target}/preferences/`) &&
+					entry.target.slice(project.target.length + 1).split('/').length === 2,
+			);
+			const topLevel =
+				entry.target.startsWith('preferences/') && entry.target.split('/').length === 2;
+			if (
+				(!project && !topLevel) ||
+				(preference.scope !== 'project' && !topLevel) ||
+				(preference.scope === 'project' && manifest.projects?.length && !project)
+			) {
+				throw new BadRequestError('Preference scope does not match the package layout.');
+			}
+			preferences.push({ ...preference, ...(project ? { sourceProjectId: project.id } : {}) });
+		}
+		return preferences;
+	}
+
+	/** Reads every skill of the package. Agents in any scope can reference an instance skill. */
+	async getSkills(reader: PackageReader, manifest?: PackageManifest): Promise<PackageSkill[]> {
+		manifest ??= await this.getManifest(reader);
+		if (manifest.packageFormatVersion === SKILL_SNAPSHOT_FORMAT_VERSION) {
+			return await readSkillSnapshots(reader, manifest);
+		}
 		const skills: SerializedSkill[] = [];
 		for (const entry of manifest.skills ?? []) {
 			const path = entityFilePath('skills', entry.target);
@@ -188,9 +299,20 @@ export class N8nPackageParser {
 		return credentials;
 	}
 
-	private async readAgent(reader: PackageReader, entry: ManifestEntry): Promise<PreparedAgent> {
+	private async readAgent(
+		reader: PackageReader,
+		entry: ManifestEntry,
+		format: string,
+	): Promise<PreparedAgent> {
 		const path = entityFilePath('agents', entry.target);
-		const agent = await this.readEntityFile(reader, path, 'Agent', serializedAgentSchema);
+		const agent = await this.readEntityFile(
+			reader,
+			path,
+			'Agent',
+			format === SKILL_SNAPSHOT_FORMAT_VERSION
+				? serializedVersionedAgentSchema
+				: serializedAgentSchema,
+		);
 		if (agent.id !== entry.id) {
 			throw new UserError(
 				`Package Agent at ${path} declares id "${agent.id}" but the manifest lists "${entry.id}".`,
@@ -211,6 +333,7 @@ export class N8nPackageParser {
 			name: agent.name,
 			config: agent.config,
 			availableInMCP: agent.availableInMCP,
+			isArchived: agent.isArchived ?? false,
 			metadata,
 			tools: agent.tools,
 			tasks: agent.tasks,
@@ -246,8 +369,8 @@ export class N8nPackageParser {
 	private async readEntityFile<T>(
 		reader: PackageReader,
 		path: string,
-		label: 'Agent' | 'skill',
-		schema: ZodType<T, ZodTypeDef, unknown>,
+		label: 'Agent' | 'skill' | 'Preference',
+		schema: ZodType<T>,
 	): Promise<T> {
 		const wire = await this.readJson(reader, path, label);
 		const result = schema.safeParse(wire);
@@ -266,7 +389,7 @@ export class N8nPackageParser {
 	): Promise<PreparedWorkflow> {
 		const path = entityFilePath('workflows', entry.target);
 		const wire = await this.readJson<SerializedWorkflow>(reader, path, 'workflow');
-		const metadata = await this.readWorkflowMetadata(reader, entry);
+		const metadata = await readWorkflowMetadataFile(reader, entry.target);
 
 		let entity: WorkflowEntity;
 		try {
@@ -294,30 +417,6 @@ export class N8nPackageParser {
 			// Read from `wire` only past `deserialize`, which is what validates it.
 			...(wire.tagIds !== undefined ? { tagIds: wire.tagIds } : {}),
 		};
-	}
-
-	private async readWorkflowMetadata(
-		reader: PackageReader,
-		entry: ManifestEntry,
-	): Promise<SerializedWorkflowMetadata> {
-		const path = workflowMetadataFilePath(entry.target);
-		const wire = await this.readJson(
-			reader,
-			path,
-			'workflow metadata',
-			`Package workflow metadata file is missing at ${path}. Export the package again from an instance that runs this version.`,
-		);
-
-		try {
-			return serializedWorkflowMetadataSchema.parse(wire);
-		} catch (cause) {
-			if (cause instanceof ZodError) {
-				throw new UserError(`Package workflow metadata file at ${path} failed schema validation.`, {
-					cause,
-				});
-			}
-			throw cause;
-		}
 	}
 
 	/** Drops groups that wouldn't survive the save path, so they can't fail the whole import. */
@@ -359,6 +458,7 @@ export class N8nPackageParser {
 
 		return {
 			sourceFolderId: folder.id,
+			resourceType: folder.resourceType,
 			name: folder.name,
 			parentFolderId: folder.parentFolderId,
 		};
@@ -498,7 +598,20 @@ export class N8nPackageParser {
 			);
 		}
 
-		return credential;
+		return this.dropUnshareableValues(credential, path);
+	}
+
+	private dropUnshareableValues(
+		credential: SerializedCredential,
+		path: string,
+	): SerializedCredential {
+		const result = dropUnshareableCredentialData(credential, this.credentialTypes);
+		if (result.omitted.length > 0) {
+			this.logger.warn(
+				`Package credential file at ${path}: dropped values of ${result.omitted.join(', ')}. Only expressions and settings can travel in a package.`,
+			);
+		}
+		return result.credential;
 	}
 
 	private async readJson<T = unknown>(

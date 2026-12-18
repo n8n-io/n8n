@@ -1,8 +1,10 @@
-import type {
-	IExecuteFunctions,
-	IExecuteSingleFunctions,
-	ILoadOptionsFunctions,
-	IPollFunctions,
+import {
+	requestPath,
+	type IExecuteFunctions,
+	type IExecuteSingleFunctions,
+	type ILoadOptionsFunctions,
+	type IPollFunctions,
+	type RequestPath,
 } from 'n8n-workflow';
 import { microsoftApiRequest } from '../transport';
 
@@ -14,17 +16,17 @@ import { microsoftApiRequest } from '../transport';
 export async function executeDeletion(
 	this: IExecuteFunctions | IExecuteSingleFunctions | ILoadOptionsFunctions | IPollFunctions,
 	itemIndex: number,
-	resource: string,
+	resource: RequestPath,
 ) {
 	const options = this.getNodeParameter('options', itemIndex, {}) as {
 		permanentDelete?: boolean;
 	};
-	const isPermanentDelete = options.permanentDelete ?? false;
+	const isPermanentDelete = options?.permanentDelete ?? false;
 
 	return await microsoftApiRequest.call(
 		this,
 		isPermanentDelete ? 'POST' : 'DELETE',
-		`${resource}${isPermanentDelete ? '/permanentDelete' : ''}`,
+		isPermanentDelete ? requestPath`${resource}/permanentDelete` : resource,
 		itemIndex,
 	);
 }

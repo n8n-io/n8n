@@ -506,6 +506,8 @@ const SESSION_BUDGET_MESSAGE =
 	'⚠️ This session reached its cost cap and stopped. Open the agent in n8n and increase the cap.';
 const MONTHLY_BUDGET_MESSAGE =
 	'⚠️ This agent reached its monthly budget and stopped. Open the agent in n8n and increase the cap.';
+const CREDITS_BUDGET_MESSAGE =
+	'⚠️ The Gateway credits balance is empty, so this agent stopped. Open n8n and top up Gateway credits to continue.';
 
 describe('AgentChatStreamConsumer — budget stop', () => {
 	it('posts the session message once and clears the status when the run never starts', async () => {
@@ -553,6 +555,22 @@ describe('AgentChatStreamConsumer — budget stop', () => {
 		expect(discrete).toEqual([{ markdown: MONTHLY_BUDGET_MESSAGE }]);
 	});
 
+	it('posts the credits message when the wallet stop ends the run', async () => {
+		const postErrorToThread = vi.fn().mockResolvedValue(undefined);
+		const consumer = makeConsumer(postErrorToThread);
+		const localThread = mock<Thread<unknown, unknown>>();
+
+		await consumer.consume(
+			makeStream([
+				{ type: 'finish', finishReason: 'guardrail', guardrail: { code: 'budget.credits' } },
+			]),
+			localThread,
+		);
+
+		expect(localThread.post).toHaveBeenCalledWith({ markdown: CREDITS_BUDGET_MESSAGE });
+		expect(postErrorToThread).not.toHaveBeenCalled();
+	});
+
 	it('does not post a budget message when the run finishes normally', async () => {
 		const { thread: localThread, discrete } = makeStreamingThread();
 
@@ -590,6 +608,51 @@ describe('AgentChatStreamConsumer — budget stop', () => {
 			undefined,
 		);
 	});
+});
+
+const GUARDRAIL_USER_REPLY = "I can't respond to that.";
+
+describe('AgentChatStreamConsumer — guardrail user reply', () => {
+	it.each([
+		['streaming content check', false, 'guardrail.pii.pii_1'],
+		['buffered content check', true, 'guardrail.pii.pii_1'],
+		['streaming stop without budget copy', false, 'budget.misconfigured'],
+		['buffered stop without a code', true, undefined],
+	] as const)('posts one reply for a %s', async (_name, disableStreaming, code) => {
+		const { thread: localThread, discrete } = makeStreamingThread();
+		const postErrorToThread = vi.fn();
+
+		await makeStreamingConsumer({ disableStreaming, postErrorToThread }).consume(
+			makeStream([
+				{
+					type: 'finish',
+					finishReason: 'guardrail',
+					...(code !== undefined && { guardrail: { code } }),
+				},
+			]),
+			localThread,
+		);
+
+		expect(discrete).toEqual([{ markdown: GUARDRAIL_USER_REPLY }]);
+		expect(postErrorToThread).not.toHaveBeenCalled();
+	});
+
+	it.each([
+		['streaming', false],
+		['buffered', true],
+	] as const)(
+		'does not post the reply when the run is cancelled (%s)',
+		async (_mode, disableStreaming) => {
+			const { thread: localThread, discrete } = makeStreamingThread();
+
+			await makeStreamingConsumer({ disableStreaming }).consume(
+				makeStream([{ type: 'finish', finishReason: 'cancelled' }]),
+				localThread,
+			);
+
+			expect(discrete).toEqual([{ markdown: 'Session stopped' }]);
+		},
+	);
 });
 
 describe('AgentChatStreamConsumer — stopped sessions', () => {
@@ -890,5 +953,39 @@ describe('AgentChatStreamConsumer — files queued for the final reply', () => {
 
 		expect(localThread.post).toHaveBeenCalledWith({ markdown: 'Here is your chart.' });
 		expect(postErrorToThread).toHaveBeenCalledWith(localThread, error, true);
+	});
+
+	it('posts queued reply files when telegram_action ran through call_tool', async () => {
+		const { consumer, postReplyFiles } = makeFilesConsumer(true);
+		const localThread = mock<Thread<unknown, unknown>>();
+
+		await consumer.consume(
+			makeStream([
+				{
+					type: 'tool-call',
+					toolCallId: 'tc-cat',
+					toolName: 'call_tool',
+					input: { tool: 'telegram_action', arguments: { action: 'respond' } },
+				},
+				{
+					type: 'tool-result',
+					toolCallId: 'tc-cat',
+					toolName: 'call_tool',
+					output: {
+						ok: true,
+						queuedFileIds: ['file-9'],
+						note: 'The files go with your final reply.',
+					},
+				},
+				{ type: 'text-delta', id: 't-1', delta: 'Attached the report.' },
+			]),
+			localThread,
+			{ agentThreadId: 'agent-thread-1' },
+		);
+
+		expect(postReplyFiles).toHaveBeenCalledWith(
+			localThread,
+			expect.objectContaining({ fileIds: ['file-9'], caption: 'Attached the report.' }),
+		);
 	});
 });

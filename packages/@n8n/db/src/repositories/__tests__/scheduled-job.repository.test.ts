@@ -2,7 +2,7 @@ import type { DatabaseConfig } from '@n8n/config';
 import { Container } from '@n8n/di';
 import type { DataSource, EntityManager } from '@n8n/typeorm';
 import { In, IsNull, Not } from '@n8n/typeorm';
-import { UnexpectedError } from 'n8n-workflow';
+import { UnexpectedError } from '@n8n/errors';
 import { mock } from 'vitest-mock-extended';
 
 import { ScheduledJob } from '../../entities';
@@ -234,19 +234,6 @@ describe('ScheduledJobRepository', () => {
 
 			expect(entityManager.count).toHaveBeenCalledWith(ScheduledJob, { where: OWNER });
 			expect(result).toBe(3);
-		});
-	});
-
-	describe('existsRunnableByOwner', () => {
-		it('checks only the enabled jobs of the owner that are not quarantined', async () => {
-			entityManager.exists.mockResolvedValueOnce(true);
-
-			const result = await repository.existsRunnableByOwner(OWNER);
-
-			expect(entityManager.exists).toHaveBeenCalledWith(ScheduledJob, {
-				where: { ...OWNER, enabled: true, orphanedAt: IsNull() },
-			});
-			expect(result).toBe(true);
 		});
 	});
 

@@ -141,6 +141,20 @@ it('hides settled empty group headers', () => {
 	const { queryByTestId } = renderComponent();
 	expect(queryByTestId('inbox-section-header')).not.toBeInTheDocument();
 });
+it('shows zero and non-zero tab counts', () => {
+	const { getByTestId } = renderComponent({ props: { openCount: 0, closedCount: 3 } });
+	const tabs = within(getByTestId('inbox-tabs'));
+
+	expect(tabs.getByTestId('tab-open').querySelector('.n8n-count')).toHaveTextContent('0');
+	expect(tabs.getByTestId('tab-closed').querySelector('.n8n-count')).toHaveTextContent('3');
+});
+it('hides tab counts that are not available', () => {
+	const { getByTestId } = renderComponent({ props: { openCount: null, closedCount: null } });
+	const tabs = within(getByTestId('inbox-tabs'));
+
+	expect(tabs.getByTestId('tab-open').querySelector('.n8n-count')).not.toBeInTheDocument();
+	expect(tabs.getByTestId('tab-closed').querySelector('.n8n-count')).not.toBeInTheDocument();
+});
 it('keeps a partial empty group visible with its own retry', () => {
 	const { getByRole, emitted } = renderComponent({
 		props: { sections: [section('waiting', { partial: true }), section('authored')] },
@@ -251,6 +265,25 @@ it.each([
 	},
 );
 
+it.each([
+	['an open Assistant result', result(), 'Fix ready'],
+	['a closed Assistant result', result({ state: 'closed' }), 'Closed'],
+	['a workflow review', review(), 'Waiting for review'],
+])('names the status of %s in the dot tooltip', (_name, item, text) => {
+	const { getByRole } = renderComponent({
+		props: { sections: [section('waiting', { items: [item] })] },
+		global: {
+			stubs: {
+				N8nTooltip: {
+					props: ['content'],
+					template: '<span data-tooltip :data-content="content"><slot /></span>',
+				},
+			},
+		},
+	});
+	const dot = within(getByRole('list')).getByRole('img');
+	expect(dot.closest<HTMLElement>('[data-tooltip]')?.dataset.content).toBe(text);
+});
 it('renders promotion review rows with the branch as fallback title and the GitLab problem', () => {
 	const promotion = (props: Partial<InboxPromotionReviewItem>): InboxPromotionReviewItem => ({
 		type: 'promotion_review',
@@ -270,6 +303,8 @@ it('renders promotion review rows with the branch as fallback title and the GitL
 		hasConflicts: false,
 		createdAt: '2026-01-01T00:00:00.000Z',
 		updatedAt: '2026-01-01T00:00:00.000Z',
+		viewerApproval: 'notAllowed',
+		viewerCanClose: false,
 		...props,
 	});
 	const { getByRole } = renderComponent({

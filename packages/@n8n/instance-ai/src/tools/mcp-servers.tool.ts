@@ -98,12 +98,12 @@ const mcpServersOutputSchema = z.union([
 
 const DESCRIPTION = `The user's MCP servers: connections to third-party services that persist across conversations, exposing tools you can use here. Not \`credentials\`, which only stores what a node authenticates with when a workflow runs, and not for building — a workflow that talks to a service uses that service's node and credential. What separates them is who runs it: reading, fetching or summarizing a service's data yourself, in this conversation, is this tool; a workflow the user runs later is a node.
 \`connected\`: which servers are connected, and each one's tool count. Only the user connects or disconnects, so a server missing here is one they never connected or disconnected — ask here instead of answering from the conversation. A connected server with no tools has a broken or expired connection.
-\`details\`: one server's tool names; \`connected\` never returns them. \`search_tools\` finds a tool by keyword.
-\`search\`: find a server for a service nothing connected covers, before saying it is unavailable or serving that request another way.
+\`details\`: one server's tool names; \`connected\` never returns them. \`find_tools\` finds a tool by keyword.
+\`search\`: find a server for a service nothing connected covers, before saying it is unavailable or serving that request another way. This is a read-only registry lookup. Call it without asking the user for permission to search. It does not connect a server or access the user's service data.
 \`connect\`: offer servers for the user to connect, resuming once they connect or skip. Only they can complete it; also use it to switch a credential or reconnect a broken server. In the same turn, first write one sentence telling them what connecting unlocks.`;
 
 const NOTHING_CONNECTED_HINT =
-	'Nothing connected. Only the user can connect a server: `search` for it, then `connect` it.';
+	'Nothing connected. To use a service in this conversation, call `search` now without asking permission. This only searches the registry. Only the user can connect a server through `connect`.';
 
 const BROKEN_CONNECTION_HINT =
 	'No tools means a broken or expired connection — its tools do not exist here, so never guess their names. Tell the user, then `connect` its slug to reconnect it.';
@@ -190,6 +190,7 @@ async function handleSearch(
 }
 
 async function resumeConnect(
+	context: InstanceAiContext,
 	mcpService: InstanceAiMcpService,
 	serverSlugs: string[],
 	resumeData: z.infer<typeof mcpConnectResumeSchema>,
@@ -207,9 +208,25 @@ async function resumeConnect(
 		return { connectedSlugs, message: outcome + NOT_CONNECTED_GUIDANCE };
 	}
 
+	// The host builds the agent again on resume, so the inventory shows the tools of this run.
+	const loadedSlugs = new Set(
+		(context.connectedMcpServices ?? [])
+			.filter(({ toolNames }) => toolNames.length > 0)
+			.map(({ slug }) => slug),
+	);
+	const ready = connectedSlugs.filter((slug) => loadedSlugs.has(slug));
+	const broken = connectedSlugs.filter((slug) => !loadedSlugs.has(slug));
+
 	return {
 		connectedSlugs,
-		message: `Connected: ${connectedSlugs.join(', ')}. Their tools are available now — find them with \`search_tools\` and carry on with the request.`,
+		message: [
+			ready.length > 0 &&
+				`Connected: ${ready.join(', ')}. Their tools are available now. Continue the user's request with them. Do not ask the user to send it again.`,
+			broken.length > 0 &&
+				`Connected, but no tools loaded: ${broken.join(', ')}. ${BROKEN_CONNECTION_HINT}`,
+		]
+			.filter(Boolean)
+			.join('\n\n'),
 	};
 }
 
@@ -219,7 +236,8 @@ async function handleConnect(
 	ctx: McpServersToolContext,
 ): Promise<z.infer<typeof connectOutputSchema>> {
 	const mcpService = requireMcpService(context);
-	if (ctx.resumeData) return await resumeConnect(mcpService, input.serverSlugs, ctx.resumeData);
+	if (ctx.resumeData)
+		return await resumeConnect(context, mcpService, input.serverSlugs, ctx.resumeData);
 
 	const servers = await mcpService.getServers(input.serverSlugs);
 	if (servers.length === 0) {

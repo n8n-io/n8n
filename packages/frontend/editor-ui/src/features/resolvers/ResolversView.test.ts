@@ -2,7 +2,7 @@ import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { createTestingPinia } from '@pinia/testing';
 import { createComponentRenderer } from '@/__tests__/render';
 import { mockedStore, type MockedStore } from '@/__tests__/utils';
-import { waitFor, within } from '@testing-library/vue';
+import { waitFor } from '@testing-library/vue';
 import userEvent from '@testing-library/user-event';
 
 import ResolversView from './ResolversView.vue';
@@ -11,10 +11,6 @@ import { useRootStore } from '@n8n/stores/useRootStore';
 import { CREDENTIAL_RESOLVER_EDIT_MODAL_KEY, MODAL_CONFIRM, MODAL_CANCEL } from '@/app/constants';
 import * as restApiClient from '@n8n/rest-api-client';
 import type { CredentialResolver, CredentialResolverType } from '@n8n/api-types';
-
-const clickActionToggle = async (actionToggle: Element) => {
-	await userEvent.click(within(actionToggle as HTMLElement).getByRole('button'));
-};
 
 const mockConfirm = vi.fn();
 const mockShowError = vi.fn();
@@ -235,16 +231,15 @@ describe('ResolversView', () => {
 			vi.mocked(restApiClient.getCredentialResolvers).mockResolvedValue([mockResolvers[0]]);
 			mockConfirm.mockResolvedValue(MODAL_CANCEL);
 
-			const { container, getByText } = renderComponent({ pinia });
+			const { getByRole, getByText } = renderComponent({ pinia });
 
 			await waitFor(() => {
 				expect(getByText('Test Resolver')).toBeInTheDocument();
 			});
 
-			// Find and click the action toggle button
-			const actionToggle = container.querySelector('[data-test-id="action-toggle"]');
-			expect(actionToggle).toBeInTheDocument();
-			await clickActionToggle(actionToggle!);
+			const actionButton = getByRole('button', { name: 'Actions' });
+			expect(actionButton).toBeInTheDocument();
+			await userEvent.click(actionButton);
 
 			// Wait for dropdown to appear and click delete
 			await waitFor(() => {
@@ -261,15 +256,13 @@ describe('ResolversView', () => {
 			vi.mocked(restApiClient.deleteCredentialResolver).mockResolvedValue(undefined);
 			mockConfirm.mockResolvedValue(MODAL_CONFIRM);
 
-			const { container, getByText } = renderComponent({ pinia });
+			const { getByRole, getByText } = renderComponent({ pinia });
 
 			await waitFor(() => {
 				expect(getByText('Test Resolver')).toBeInTheDocument();
 			});
 
-			// Find and click the action toggle button
-			const actionToggle = container.querySelector('[data-test-id="action-toggle"]');
-			await clickActionToggle(actionToggle!);
+			await userEvent.click(getByRole('button', { name: 'Actions' }));
 
 			await waitFor(() => {
 				expect(getByText('Delete')).toBeInTheDocument();
@@ -293,15 +286,13 @@ describe('ResolversView', () => {
 			vi.mocked(restApiClient.getCredentialResolvers).mockResolvedValue([mockResolvers[0]]);
 			mockConfirm.mockResolvedValue(MODAL_CANCEL);
 
-			const { container, getByText } = renderComponent({ pinia });
+			const { getByRole, getByText } = renderComponent({ pinia });
 
 			await waitFor(() => {
 				expect(getByText('Test Resolver')).toBeInTheDocument();
 			});
 
-			// Find and click the action toggle button
-			const actionToggle = container.querySelector('[data-test-id="action-toggle"]');
-			await clickActionToggle(actionToggle!);
+			await userEvent.click(getByRole('button', { name: 'Actions' }));
 
 			await waitFor(() => {
 				expect(getByText('Delete')).toBeInTheDocument();
@@ -323,15 +314,13 @@ describe('ResolversView', () => {
 			vi.mocked(restApiClient.deleteCredentialResolver).mockRejectedValue(error);
 			mockConfirm.mockResolvedValue(MODAL_CONFIRM);
 
-			const { container, getByText } = renderComponent({ pinia });
+			const { getByRole, getByText } = renderComponent({ pinia });
 
 			await waitFor(() => {
 				expect(getByText('Test Resolver')).toBeInTheDocument();
 			});
 
-			// Find and click the action toggle button
-			const actionToggle = container.querySelector('[data-test-id="action-toggle"]');
-			await clickActionToggle(actionToggle!);
+			await userEvent.click(getByRole('button', { name: 'Actions' }));
 
 			await waitFor(() => {
 				expect(getByText('Delete')).toBeInTheDocument();

@@ -659,7 +659,7 @@ export class InstanceContextService {
 	 * own access instead. A reader with global `workflow:read` scopes to `'all-projects'` rather
 	 * than to a list: enumerating would bind one parameter per project, and an instance holds one
 	 * per user. Everyone else gets the scoped query unioned with their personal project, because
-	 * that query returns team projects only and directly shared workflows hang off the personal one.
+	 * directly shared workflows hang off the personal one, whatever its role grants.
 	 */
 	private async resolveScope(
 		user: User,
@@ -747,8 +747,8 @@ export class InstanceContextService {
 			if (projectIds !== 'all-projects') {
 				return await this.projectIdsWithScope(user, permission, projectIds, personalProjectId);
 			}
-			// Reading every workflow does not imply reading every credential or run. The scoped
-			// query returns team projects only, so the personal project is added back.
+			// Reading every workflow does not imply reading every credential or run. The personal
+			// project is always added, whatever its role grants.
 			if (hasGlobalScope(user, [permission], { mode: 'allOf' })) return 'all-projects';
 			return await this.projectIdsWithScope(user, permission, null, personalProjectId);
 		};
@@ -1090,11 +1090,14 @@ function liveRecordHint(
 		InstanceContextScope['surface'],
 		Record<ActivityResourceType, string | undefined>
 	> = {
+		// The chat agent reaches these tools through the tool catalog.
 		conversation: {
-			workflow: row.resourceId ? `get_workflow(workflowId="${row.resourceId}")` : undefined,
+			workflow: row.resourceId
+				? `call_tool({ tool: "get_workflow", arguments: { workflowId: "${row.resourceId}" } })`
+				: undefined,
 			credential: row.resourceId
-				? `list_credentials(ids=["${row.resourceId}"])`
-				: 'list_credentials()',
+				? `call_tool({ tool: "list_credentials", arguments: { ids: ["${row.resourceId}"] } })`
+				: 'call_tool({ tool: "list_credentials", arguments: {} })',
 		},
 		mcp: {
 			workflow: row.resourceId ? `get_workflow_details(workflowId="${row.resourceId}")` : undefined,

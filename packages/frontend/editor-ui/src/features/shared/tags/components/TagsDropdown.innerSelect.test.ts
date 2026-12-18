@@ -1,4 +1,6 @@
 import { createTestingPinia } from '@pinia/testing';
+import userEvent from '@testing-library/user-event';
+import { fireEvent, waitFor } from '@testing-library/vue';
 
 import { renderComponent } from '@/__tests__/render';
 import TagsDropdown from './TagsDropdown.vue';
@@ -70,5 +72,45 @@ describe('TagsDropdown - N8nSelect innerSelect integration', () => {
 		await flush();
 
 		expect(emitted().esc).toBeTruthy();
+	});
+
+	it('creates a tag on Enter instead of opening manage tags when no tags exist', async () => {
+		const createTag = vi.fn().mockResolvedValue({
+			id: 'tag-1',
+			name: 'new-tag',
+			createdAt: '',
+			updatedAt: '',
+		});
+		const { container, emitted } = renderComponent(TagsDropdown, {
+			pinia: createTestingPinia(),
+			props: {
+				placeholder: 'pick tags',
+				modelValue: [],
+				eventBus: null,
+				allTags: [],
+				isLoading: false,
+				tagsById: {},
+				createEnabled: true,
+				manageEnabled: true,
+				createTag,
+			},
+		});
+		await flush();
+
+		const input = container.querySelector<HTMLInputElement>('input')!;
+		await userEvent.click(input);
+		await fireEvent.update(input, 'new-tag');
+		await waitFor(() => {
+			expect(document.querySelector('.el-select-dropdown__item.hover')?.textContent).toContain(
+				'new-tag',
+			);
+		});
+
+		await userEvent.keyboard('{Enter}');
+
+		await waitFor(() => {
+			expect(createTag).toHaveBeenCalledWith('new-tag');
+		});
+		expect(emitted()['manage-tags']).toBeUndefined();
 	});
 });

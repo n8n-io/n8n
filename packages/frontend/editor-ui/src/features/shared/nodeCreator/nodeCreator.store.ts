@@ -35,7 +35,7 @@ import {
 	createCanvasConnectionHandleString,
 	parseCanvasConnectionHandleString,
 } from '@/features/workflows/canvas/canvas.utils';
-import type { Connection } from '@vue-flow/core';
+import type { Connection } from '@xyflow/vue';
 import get from 'lodash/get';
 import type { IDataObject, NodeConnectionType } from 'n8n-workflow';
 import { NodeConnectionTypes, isCommunityPackageName } from 'n8n-workflow';
@@ -66,6 +66,8 @@ export const useNodeCreatorStore = defineStore(STORES.NODE_CREATOR, () => {
 	const isCreateNodeActive = ref<boolean>(false);
 
 	const openingContext = ref<null | 'replacement'>(null);
+	/** True when the setup panel started the replacement, so the creator opens beside it. */
+	const isReplacingFromSetupPanel = ref(false);
 	const pendingInitialViewStack = ref<ViewStack | null>(null);
 
 	const nodePanelSessionId = ref<string>('');
@@ -491,6 +493,7 @@ export const useNodeCreatorStore = defineStore(STORES.NODE_CREATOR, () => {
 	return {
 		isCreateNodeActive,
 		openingContext,
+		isReplacingFromSetupPanel,
 		openSource,
 		selectedView,
 		mergedNodes,

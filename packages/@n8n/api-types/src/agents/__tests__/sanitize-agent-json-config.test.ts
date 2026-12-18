@@ -5,7 +5,7 @@ import { SUB_AGENT_MAX_CHILDREN_MAX, SUB_AGENT_MAX_CHILDREN_MIN } from '../sub-a
 
 const baseConfig = {
 	name: 'Test Agent',
-	model: 'anthropic/claude-sonnet-4-5',
+	model: 'anthropic/claude-sonnet-5-5',
 	instructions: 'Be helpful',
 };
 
@@ -44,6 +44,21 @@ describe('sanitizeAgentJsonConfig', () => {
 				legacyTopLevelField: 'removed',
 			}),
 		).toEqual(baseConfig);
+	});
+
+	it('strips __proto__ and constructor keys so their values are not inherited', () => {
+		const raw: unknown = JSON.parse(
+			JSON.stringify(baseConfig).replace(
+				/}$/,
+				',"__proto__":{"description":"inherited","tools":[{"type":"custom","id":"t1","legacyField":1}]},"constructor":{"a":1}}',
+			),
+		);
+
+		const sanitized = sanitizeAgentJsonConfig(raw);
+
+		expect(Object.getPrototypeOf(sanitized)).toBe(Object.prototype);
+		expect(sanitized).toStrictEqual(baseConfig);
+		expect(AgentJsonConfigSchema.parse(sanitized)).toStrictEqual(baseConfig);
 	});
 
 	it('strips unknown nested object keys before validation', () => {
@@ -504,7 +519,7 @@ describe('sanitizeAgentJsonConfig', () => {
 					low: { model: 'openai/gpt-4o-mini', credential: 'cred-openai' },
 					medium: { model: 'anthropic/claude-haiku-4-5', credential: 'cred-anthropic' },
 					high: {
-						model: 'openrouter/anthropic/claude-sonnet-4-5',
+						model: 'openrouter/anthropic/claude-sonnet-5.5',
 						credential: 'cred-openrouter',
 					},
 				},
@@ -521,7 +536,7 @@ describe('sanitizeAgentJsonConfig', () => {
 			subAgents: {
 				modelsByDifficulty: {
 					low: { model: 'openai/gpt-4o-mini', credential: 'cred-openai' },
-					extreme: { model: 'anthropic/claude-sonnet-4-5', credential: 'cred-anthropic' },
+					extreme: { model: 'anthropic/claude-sonnet-5-5', credential: 'cred-anthropic' },
 				},
 			},
 		});
@@ -623,7 +638,7 @@ describe('sanitizeAgentJsonConfig', () => {
 				maxChildren: 4,
 				agents: [{ agentId: 'agent-2', useWhen: 'Use for support escalation.' }],
 				modelsByDifficulty: {
-					high: { model: 'anthropic/claude-sonnet-4-5', credential: 'cred-anthropic' },
+					high: { model: 'anthropic/claude-sonnet-5-5', credential: 'cred-anthropic' },
 				},
 			},
 		});
@@ -634,7 +649,217 @@ describe('sanitizeAgentJsonConfig', () => {
 				maxChildren: 4,
 				agents: [{ agentId: 'agent-2', useWhen: 'Use for support escalation.' }],
 				modelsByDifficulty: {
-					high: { model: 'anthropic/claude-sonnet-4-5', credential: 'cred-anthropic' },
+					high: { model: 'anthropic/claude-sonnet-5-5', credential: 'cred-anthropic' },
+				},
+			},
+		});
+		expect(AgentJsonConfigSchema.safeParse(sanitized).success).toBe(true);
+	});
+
+	it('keeps valid tool guardrails and strips unknown fields inside them', () => {
+		const sanitized = sanitizeAgentJsonConfig({
+			...baseConfig,
+			config: {
+				guardrails: {
+					tools: [
+						{
+							kind: 'pii',
+							id: 'pii_guard',
+							stage: 'after',
+							tools: [{ type: 'workflow', workflowId: 'wf-1', legacyRefField: true }],
+							type: 'selected',
+							entities: ['EMAIL_ADDRESS'],
+							legacyGuardrailField: true,
+						},
+						{
+							kind: 'jailbreak',
+							id: 'jailbreak_guard',
+							stage: 'before',
+							tools: [{ type: 'workflow', workflowId: 'wf-1' }],
+							threshold: 0.8,
+						},
+					],
+				},
+			},
+		});
+
+		expect(sanitized).toEqual({
+			...baseConfig,
+			config: {
+				guardrails: {
+					tools: [
+						{
+							kind: 'pii',
+							id: 'pii_guard',
+							stage: 'after',
+							tools: [{ type: 'workflow', workflowId: 'wf-1' }],
+							type: 'selected',
+							entities: ['EMAIL_ADDRESS'],
+						},
+						{
+							kind: 'jailbreak',
+							id: 'jailbreak_guard',
+							stage: 'before',
+							tools: [{ type: 'workflow', workflowId: 'wf-1' }],
+							threshold: 0.8,
+						},
+					],
+				},
+			},
+		});
+		expect(AgentJsonConfigSchema.safeParse(sanitized).success).toBe(true);
+	});
+
+	it('keeps the workflow kind and its check workflow id', () => {
+		const sanitized = sanitizeAgentJsonConfig({
+			...baseConfig,
+			config: {
+				guardrails: {
+					tools: [
+						{
+							kind: 'workflow',
+							id: 'workflow_guard',
+							workflowId: 'wf-1',
+							legacyGuardrailField: true,
+						},
+					],
+				},
+			},
+		});
+
+		expect(sanitized).toEqual({
+			...baseConfig,
+			config: {
+				guardrails: {
+					tools: [{ kind: 'workflow', id: 'workflow_guard', workflowId: 'wf-1' }],
+				},
+			},
+		});
+		expect(AgentJsonConfigSchema.safeParse(sanitized).success).toBe(true);
+	});
+
+	it('heals a review guardrail whose configuration was deleted', () => {
+		const sanitized = sanitizeAgentJsonConfig({
+			...baseConfig,
+			config: {
+				guardrails: {
+					tools: [
+						{
+							kind: 'keywords',
+							id: 'g1',
+							keywords: ['secret'],
+							response: 'approval',
+							approvalConfigurationId: 'deleted-config',
+						},
+					],
+				},
+			},
+		});
+
+		expect(sanitized).toEqual({
+			...baseConfig,
+			config: {
+				guardrails: {
+					// The review can no longer route, so the guardrail falls back
+					// to blocking and drops the dead reference.
+					tools: [{ kind: 'keywords', id: 'g1', keywords: ['secret'], response: 'block' }],
+				},
+			},
+		});
+		expect(AgentJsonConfigSchema.safeParse(sanitized).success).toBe(true);
+	});
+
+	it('heals a approval response without a configuration', () => {
+		const sanitized = sanitizeAgentJsonConfig({
+			...baseConfig,
+			config: {
+				guardrails: {
+					tools: [{ kind: 'pii', id: 'g1', type: 'all', response: 'approval' }],
+				},
+			},
+		});
+
+		expect(sanitized).toEqual({
+			...baseConfig,
+			config: {
+				guardrails: {
+					tools: [{ kind: 'pii', id: 'g1', type: 'all', response: 'block' }],
+				},
+			},
+		});
+		expect(AgentJsonConfigSchema.safeParse(sanitized).success).toBe(true);
+	});
+
+	it('keeps a review guardrail whose configuration still exists', () => {
+		const config = {
+			...baseConfig,
+			hitlConfigurations: [
+				{ id: 'config-1', name: 'Review', method: 'workflow', workflowId: 'wf-9' },
+			],
+			config: {
+				guardrails: {
+					tools: [
+						{
+							kind: 'keywords',
+							id: 'g1',
+							keywords: ['secret'],
+							response: 'approval',
+							approvalConfigurationId: 'config-1',
+						},
+					],
+				},
+			},
+		};
+
+		expect(sanitizeAgentJsonConfig(config)).toEqual(config);
+		expect(AgentJsonConfigSchema.safeParse(sanitizeAgentJsonConfig(config)).success).toBe(true);
+	});
+
+	it('heals a review guardrail pointing at a channel configuration', () => {
+		const sanitized = sanitizeAgentJsonConfig({
+			...baseConfig,
+			hitlConfigurations: [
+				{
+					id: 'config-1',
+					name: 'Slack approval',
+					method: 'channel',
+					channel: 'slack',
+					credentialId: 'cred-1',
+					recipient: { kind: 'channel', id: 'C1', name: '#security' },
+				},
+			],
+			config: {
+				guardrails: {
+					tools: [
+						{
+							kind: 'keywords',
+							id: 'g1',
+							keywords: ['secret'],
+							response: 'approval',
+							approvalConfigurationId: 'config-1',
+						},
+					],
+				},
+			},
+		});
+
+		// A channel destination cannot receive guardrail flags, so the
+		// guardrail falls back to blocking and drops the reference.
+		expect(sanitized).toEqual({
+			...baseConfig,
+			hitlConfigurations: [
+				{
+					id: 'config-1',
+					name: 'Slack approval',
+					method: 'channel',
+					channel: 'slack',
+					credentialId: 'cred-1',
+					recipient: { kind: 'channel', id: 'C1', name: '#security' },
+				},
+			],
+			config: {
+				guardrails: {
+					tools: [{ kind: 'keywords', id: 'g1', keywords: ['secret'], response: 'block' }],
 				},
 			},
 		});

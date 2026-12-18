@@ -1,14 +1,27 @@
-import { NodeTestHarness } from '@nodes-testing/node-test-harness';
-import nock from 'nock';
+import { mockDeep } from 'vitest-mock-extended';
+import type { IExecuteFunctions } from 'n8n-workflow';
+import { requestUrl } from 'n8n-workflow';
 
-describe('Test MicrosoftOutlookV2, message => delete', () => {
-	nock('https://graph.microsoft.com/v1.0/me')
-		.delete(
-			'/messages/AAMkAGVmMDEzMTM4LTExMWMtNDAxYy05MWNjLWQ5YTY3NWUzNzE4ZgBGAAAAAAA_iGOFSpJvRJ8V0rRW_J9FBwBZf4De_LkrSqpPI8eyjUmAAAACEDdwAABZf4De_LkrSqpPI8eyjUmAAAFSpKecAAA=',
-		)
-		.reply(204);
+import { execute } from '../../../../v2/actions/message/delete.operation';
 
-	new NodeTestHarness().setupTests({
-		workflowFiles: ['delete.workflow.json'],
+describe('Microsoft Outlook V2 - message:delete', () => {
+	it('should encode the message ID as one path segment', async () => {
+		const mockExecuteFunctions = mockDeep<IExecuteFunctions>();
+		mockExecuteFunctions.getNodeParameter.mockImplementation((name: string) =>
+			name === 'messageId' ? 'AAMkAGI2/mailFolders?x=1' : undefined,
+		);
+		mockExecuteFunctions.getCredentials.mockResolvedValue({});
+		mockExecuteFunctions.helpers.requestWithAuthentication.mockResolvedValue({});
+		mockExecuteFunctions.helpers.returnJsonArray.mockReturnValue([]);
+
+		await execute.call(mockExecuteFunctions, 0);
+
+		expect(mockExecuteFunctions.helpers.requestWithAuthentication).toHaveBeenCalledWith(
+			'microsoftOutlookOAuth2Api',
+			expect.objectContaining({
+				method: 'DELETE',
+				uri: requestUrl`https://graph.microsoft.com/v1.0/me/messages/AAMkAGI2%2FmailFolders%3Fx=1`,
+			}),
+		);
 	});
 });

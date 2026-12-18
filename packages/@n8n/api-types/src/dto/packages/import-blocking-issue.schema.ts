@@ -1,6 +1,5 @@
-import '../../openapi-extend';
-
 import { z } from 'zod';
+import { skillImportIssueSchema } from './skill-import.schema';
 
 import {
 	credentialConflictFieldDocs,
@@ -18,6 +17,8 @@ import {
 	folderConflictIssueOpenApi,
 	folderRemovalForbiddenFieldDocs,
 	folderRemovalForbiddenIssueOpenApi,
+	folderWriteForbiddenFieldDocs,
+	folderWriteForbiddenIssueOpenApi,
 	missingNodeTypeFieldDocs,
 	missingNodeTypeIssueOpenApi,
 	policyCheckFailedIssueOpenApi,
@@ -45,6 +46,8 @@ import {
 	workflowRemovalConflictIssueOpenApi,
 	workflowRemovalForbiddenFieldDocs,
 	workflowRemovalForbiddenIssueOpenApi,
+	workflowWriteForbiddenFieldDocs,
+	workflowWriteForbiddenIssueOpenApi,
 } from './import-blocking-issue.openapi';
 import { dataTableColumnTypeSchema } from '../../schemas/data-table.schema';
 import { policyViolationSchema } from '../../schemas/policy-violation.schema';
@@ -54,7 +57,7 @@ export const packageRequirementConsumerSchema = z
 		kind: z.enum(['workflow', 'agent']),
 		id: z.string().min(1),
 	})
-	.openapi('PackageRequirementConsumer');
+	.meta({ id: 'PackageRequirementConsumer' });
 
 /**
  * A reason an import cannot proceed, matching the `BlockingIssue` union in
@@ -72,7 +75,7 @@ const workflowConflictIssueSchema = z
 		existingWorkflowId: z.string(),
 		name: z.string(),
 	})
-	.openapi(workflowConflictIssueOpenApi);
+	.meta(workflowConflictIssueOpenApi);
 
 const workflowLineageConflictIssueSchema = z
 	.object({
@@ -87,18 +90,18 @@ const workflowLineageConflictIssueSchema = z
 			}),
 		),
 	})
-	.openapi(workflowLineageConflictIssueOpenApi);
+	.meta(workflowLineageConflictIssueOpenApi);
 
 const workflowIdConflictIssueSchema = z
 	.object({
 		type: z.literal('workflow-id-conflict'),
 		sourceWorkflowId: z.string(),
 		existingWorkflowId: z.string(),
-		existingProjectId: z.string().nullable().openapi(workflowIdConflictFieldDocs.existingProjectId),
-		isArchived: z.boolean().openapi(workflowIdConflictFieldDocs.isArchived),
+		existingProjectId: z.string().nullable().meta(workflowIdConflictFieldDocs.existingProjectId),
+		isArchived: z.boolean().meta(workflowIdConflictFieldDocs.isArchived),
 		name: z.string(),
 	})
-	.openapi(workflowIdConflictIssueOpenApi);
+	.meta(workflowIdConflictIssueOpenApi);
 
 const workflowFolderConflictIssueSchema = z
 	.object({
@@ -108,11 +111,11 @@ const workflowFolderConflictIssueSchema = z
 		existingParentFolderId: z
 			.string()
 			.nullable()
-			.openapi(workflowFolderConflictFieldDocs.existingParentFolderId),
-		targetFolderId: z.string().nullable().openapi(workflowFolderConflictFieldDocs.targetFolderId),
+			.meta(workflowFolderConflictFieldDocs.existingParentFolderId),
+		targetFolderId: z.string().nullable().meta(workflowFolderConflictFieldDocs.targetFolderId),
 		name: z.string(),
 	})
-	.openapi(workflowFolderConflictIssueOpenApi);
+	.meta(workflowFolderConflictIssueOpenApi);
 
 const workflowArchiveForbiddenIssueSchema = z
 	.object({
@@ -120,12 +123,24 @@ const workflowArchiveForbiddenIssueSchema = z
 		sourceWorkflowId: z.string(),
 		existingWorkflowId: z.string(),
 		name: z.string(),
-		projectId: z.string().openapi(workflowArchiveForbiddenFieldDocs.projectId),
-		transition: z
-			.enum(['archive', 'unarchive'])
-			.openapi(workflowArchiveForbiddenFieldDocs.transition),
+		projectId: z.string().meta(workflowArchiveForbiddenFieldDocs.projectId),
+		transition: z.enum(['archive', 'unarchive']).meta(workflowArchiveForbiddenFieldDocs.transition),
 	})
-	.openapi(workflowArchiveForbiddenIssueOpenApi);
+	.meta(workflowArchiveForbiddenIssueOpenApi);
+
+const workflowWriteForbiddenIssueSchema = z
+	.object({
+		type: z.literal('workflow-write-forbidden'),
+		sourceWorkflowId: z.string(),
+		existingWorkflowId: z
+			.string()
+			.optional()
+			.meta(workflowWriteForbiddenFieldDocs.existingWorkflowId),
+		name: z.string(),
+		projectId: z.string().meta(workflowWriteForbiddenFieldDocs.projectId),
+		action: z.enum(['create', 'update']).meta(workflowWriteForbiddenFieldDocs.action),
+	})
+	.meta(workflowWriteForbiddenIssueOpenApi);
 
 const credentialUnresolvedIssueSchema = z
 	.object({
@@ -134,48 +149,48 @@ const credentialUnresolvedIssueSchema = z
 		reason: z
 			.enum(['not-on-instance', 'access-required', 'incompatible-usage-scope'])
 			.optional()
-			.openapi(credentialUnresolvedFieldDocs.reason),
+			.meta(credentialUnresolvedFieldDocs.reason),
 		sourceId: z.string(),
-		targetId: z.string().optional().openapi(credentialUnresolvedFieldDocs.targetId),
-		expectedType: z.string().optional().openapi(credentialUnresolvedFieldDocs.expectedType),
-		actualType: z.string().optional().openapi(credentialUnresolvedFieldDocs.actualType),
+		targetId: z.string().optional().meta(credentialUnresolvedFieldDocs.targetId),
+		expectedType: z.string().optional().meta(credentialUnresolvedFieldDocs.expectedType),
+		actualType: z.string().optional().meta(credentialUnresolvedFieldDocs.actualType),
 		usedBy: z.array(packageRequirementConsumerSchema),
 	})
-	.openapi(credentialUnresolvedIssueOpenApi);
+	.meta(credentialUnresolvedIssueOpenApi);
 
 const credentialConflictIssueSchema = z
 	.object({
 		type: z.literal('credential-conflict'),
-		kind: z.enum(['differs', 'divergent']).openapi(credentialConflictFieldDocs.kind),
-		targetId: z.string().openapi(credentialConflictFieldDocs.targetId),
-		sourceIds: z.array(z.string()).openapi(credentialConflictFieldDocs.sourceIds),
-		name: z.string().openapi(credentialConflictFieldDocs.name),
-		usedBy: z.array(packageRequirementConsumerSchema).openapi(credentialConflictFieldDocs.usedBy),
+		kind: z.enum(['differs', 'divergent']).meta(credentialConflictFieldDocs.kind),
+		targetId: z.string().meta(credentialConflictFieldDocs.targetId),
+		sourceIds: z.array(z.string()).meta(credentialConflictFieldDocs.sourceIds),
+		name: z.string().meta(credentialConflictFieldDocs.name),
+		usedBy: z.array(packageRequirementConsumerSchema).meta(credentialConflictFieldDocs.usedBy),
 	})
-	.openapi(credentialConflictIssueOpenApi);
+	.meta(credentialConflictIssueOpenApi);
 
 const credentialUpdateForbiddenIssueSchema = z
 	.object({
 		type: z.literal('credential-update-forbidden'),
-		targetId: z.string().openapi(credentialUpdateForbiddenFieldDocs.targetId),
-		sourceIds: z.array(z.string()).openapi(credentialUpdateForbiddenFieldDocs.sourceIds),
-		name: z.string().openapi(credentialUpdateForbiddenFieldDocs.name),
+		targetId: z.string().meta(credentialUpdateForbiddenFieldDocs.targetId),
+		sourceIds: z.array(z.string()).meta(credentialUpdateForbiddenFieldDocs.sourceIds),
+		name: z.string().meta(credentialUpdateForbiddenFieldDocs.name),
 		usedBy: z
 			.array(packageRequirementConsumerSchema)
-			.openapi(credentialUpdateForbiddenFieldDocs.usedBy),
+			.meta(credentialUpdateForbiddenFieldDocs.usedBy),
 	})
-	.openapi(credentialUpdateForbiddenIssueOpenApi);
+	.meta(credentialUpdateForbiddenIssueOpenApi);
 
 const projectConflictIssueSchema = z
 	.object({
 		type: z.literal('project-conflict'),
 		kind: z
 			.enum(['fail-policy', 'not-team', 'update-forbidden', 'create-forbidden', 'license'])
-			.openapi(projectConflictFieldDocs.kind),
+			.meta(projectConflictFieldDocs.kind),
 		sourceProjectId: z.string(),
-		name: z.string().openapi(projectConflictFieldDocs.name),
+		name: z.string().meta(projectConflictFieldDocs.name),
 	})
-	.openapi(projectConflictIssueOpenApi);
+	.meta(projectConflictIssueOpenApi);
 
 const folderConflictIssueSchema = z
 	.object({
@@ -187,110 +202,132 @@ const folderConflictIssueSchema = z
 			.string()
 			.nullable()
 			.optional()
-			.openapi(folderConflictFieldDocs.existingParentFolderId),
+			.meta(folderConflictFieldDocs.existingParentFolderId),
 		expectedParentFolderId: z
 			.string()
 			.nullable()
 			.optional()
-			.openapi(folderConflictFieldDocs.expectedParentFolderId),
+			.meta(folderConflictFieldDocs.expectedParentFolderId),
 		existingProjectId: z
 			.string()
 			.nullable()
 			.optional()
-			.openapi(folderConflictFieldDocs.existingProjectId),
+			.meta(folderConflictFieldDocs.existingProjectId),
 	})
-	.openapi(folderConflictIssueOpenApi);
+	.meta(folderConflictIssueOpenApi);
 
 const workflowRemovalForbiddenIssueSchema = z
 	.object({
 		type: z.literal('workflow-removal-forbidden'),
 		workflowId: z.string(),
 		name: z.string(),
-		projectId: z.string().openapi(workflowRemovalForbiddenFieldDocs.projectId),
+		projectId: z.string().meta(workflowRemovalForbiddenFieldDocs.projectId),
 	})
-	.openapi(workflowRemovalForbiddenIssueOpenApi);
+	.meta(workflowRemovalForbiddenIssueOpenApi);
 
 const workflowRemovalConflictIssueSchema = z
 	.object({
 		type: z.literal('workflow-removal-conflict'),
 		sourceWorkflowId: z.string(),
-		workflowId: z.string().openapi(workflowRemovalConflictFieldDocs.workflowId),
+		workflowId: z.string().meta(workflowRemovalConflictFieldDocs.workflowId),
 		projectId: z.string(),
 	})
-	.openapi(workflowRemovalConflictIssueOpenApi);
+	.meta(workflowRemovalConflictIssueOpenApi);
 
 const folderRemovalForbiddenIssueSchema = z
 	.object({
 		type: z.literal('folder-removal-forbidden'),
 		folderId: z.string(),
 		name: z.string(),
-		projectId: z.string().openapi(folderRemovalForbiddenFieldDocs.projectId),
+		projectId: z.string().meta(folderRemovalForbiddenFieldDocs.projectId),
 	})
-	.openapi(folderRemovalForbiddenIssueOpenApi);
+	.meta(folderRemovalForbiddenIssueOpenApi);
+
+const folderWriteForbiddenIssueSchema = z
+	.object({
+		type: z.literal('folder-write-forbidden'),
+		sourceFolderId: z.string(),
+		name: z.string(),
+		projectId: z.string().meta(folderWriteForbiddenFieldDocs.projectId),
+		action: z.enum(['create', 'update']).meta(folderWriteForbiddenFieldDocs.action),
+		usedBy: z.array(packageRequirementConsumerSchema).meta(folderWriteForbiddenFieldDocs.usedBy),
+	})
+	.meta(folderWriteForbiddenIssueOpenApi);
 
 /** `destructive` operations remove the values in a column. */
 const dataTableSchemaOperationSchema = z
 	.discriminatedUnion('kind', [
-		z.object({
-			kind: z.literal('add-column'),
-			column: z.string(),
-			type: dataTableColumnTypeSchema,
-			destructive: z.literal(false),
-		}),
-		z.object({
-			kind: z.literal('remove-column'),
-			column: z.string(),
-			type: dataTableColumnTypeSchema,
-			destructive: z.literal(true),
-		}),
-		z.object({
-			kind: z.literal('change-column-type'),
-			column: z.string(),
-			from: dataTableColumnTypeSchema,
-			to: dataTableColumnTypeSchema,
-			destructive: z.literal(true),
-		}),
-		z.object({
-			kind: z.literal('rename-column'),
-			from: z.string(),
-			to: z.string(),
-			destructive: z.literal(false),
-		}),
-		z.object({
-			kind: z.literal('reorder-columns'),
-			destructive: z.literal(false),
-		}),
-		z.object({
-			kind: z.literal('rename-table'),
-			from: z.string(),
-			to: z.string(),
-			destructive: z.literal(false),
-		}),
+		z
+			.object({
+				kind: z.literal('add-column'),
+				column: z.string(),
+				type: dataTableColumnTypeSchema,
+				destructive: z.literal(false),
+			})
+			.meta({ id: 'ImportDataTableAddColumnOperation' }),
+		z
+			.object({
+				kind: z.literal('remove-column'),
+				column: z.string(),
+				type: dataTableColumnTypeSchema,
+				destructive: z.literal(true),
+			})
+			.meta({ id: 'ImportDataTableRemoveColumnOperation' }),
+		z
+			.object({
+				kind: z.literal('change-column-type'),
+				column: z.string(),
+				from: dataTableColumnTypeSchema,
+				to: dataTableColumnTypeSchema,
+				destructive: z.literal(true),
+			})
+			.meta({ id: 'ImportDataTableChangeColumnTypeOperation' }),
+		z
+			.object({
+				kind: z.literal('rename-column'),
+				from: z.string(),
+				to: z.string(),
+				destructive: z.literal(false),
+			})
+			.meta({ id: 'ImportDataTableRenameColumnOperation' }),
+		z
+			.object({
+				kind: z.literal('reorder-columns'),
+				destructive: z.literal(false),
+			})
+			.meta({ id: 'ImportDataTableReorderColumnsOperation' }),
+		z
+			.object({
+				kind: z.literal('rename-table'),
+				from: z.string(),
+				to: z.string(),
+				destructive: z.literal(false),
+			})
+			.meta({ id: 'ImportDataTableRenameTableOperation' }),
 	])
-	.openapi(dataTableSchemaOperationOpenApi);
+	.meta(dataTableSchemaOperationOpenApi);
+
+export const dataTableUnresolvedKindSchema = z.enum([
+	'missing',
+	'id-conflict',
+	'name-conflict',
+	'schema-incompatible',
+	'module-disabled',
+	'permission-denied',
+	'column-id-conflict',
+]);
 
 const dataTableUnresolvedIssueSchema = z
 	.object({
 		type: z.literal('data-table-unresolved'),
-		kind: z.enum([
-			'missing',
-			'id-conflict',
-			'name-conflict',
-			'schema-incompatible',
-			'module-disabled',
-			'permission-denied',
-			'column-id-conflict',
-		]),
-		sourceId: z.string().optional().openapi(dataTableUnresolvedFieldDocs.sourceId),
+		kind: dataTableUnresolvedKindSchema,
+		sourceId: z.string().optional().meta(dataTableUnresolvedFieldDocs.sourceId),
 		name: z.string().optional(),
-		existingProjectId: z
-			.string()
-			.optional()
-			.openapi(dataTableUnresolvedFieldDocs.existingProjectId),
+		existingProjectId: z.string().optional().meta(dataTableUnresolvedFieldDocs.existingProjectId),
 		missingColumns: z
 			.array(z.string())
 			.optional()
-			.openapi(dataTableUnresolvedFieldDocs.missingColumns),
+			.meta(dataTableUnresolvedFieldDocs.missingColumns),
 		typeMismatches: z
 			.array(
 				z.object({
@@ -300,174 +337,190 @@ const dataTableUnresolvedIssueSchema = z
 				}),
 			)
 			.optional()
-			.openapi(dataTableUnresolvedFieldDocs.typeMismatches),
-		extraColumns: z.array(z.string()).optional().openapi(dataTableUnresolvedFieldDocs.extraColumns),
+			.meta(dataTableUnresolvedFieldDocs.typeMismatches),
+		extraColumns: z.array(z.string()).optional().meta(dataTableUnresolvedFieldDocs.extraColumns),
 		overwriteChanges: z
 			.array(dataTableSchemaOperationSchema)
 			.optional()
-			.openapi(dataTableUnresolvedFieldDocs.overwriteChanges),
+			.meta(dataTableUnresolvedFieldDocs.overwriteChanges),
 		missingScope: z
 			.enum(['dataTable:create', 'dataTable:update'])
 			.optional()
-			.openapi(dataTableUnresolvedFieldDocs.missingScope),
-		conflictingTableId: z
-			.string()
-			.optional()
-			.openapi(dataTableUnresolvedFieldDocs.conflictingTableId),
-		currentName: z.string().optional().openapi(dataTableUnresolvedFieldDocs.currentName),
+			.meta(dataTableUnresolvedFieldDocs.missingScope),
+		conflictingTableId: z.string().optional().meta(dataTableUnresolvedFieldDocs.conflictingTableId),
+		currentName: z.string().optional().meta(dataTableUnresolvedFieldDocs.currentName),
 		column: z
 			.object({ id: z.string(), name: z.string() })
 			.optional()
-			.openapi(dataTableUnresolvedFieldDocs.column),
+			.meta(dataTableUnresolvedFieldDocs.column),
 		usedBy: z.array(packageRequirementConsumerSchema),
 	})
-	.openapi(dataTableUnresolvedIssueOpenApi);
+	.meta(dataTableUnresolvedIssueOpenApi);
+
+export const tagUnresolvedKindSchema = z.enum([
+	'rename-drift',
+	'name-collision',
+	'invalid-name',
+	'invalid-id',
+	'permission-denied',
+]);
 
 const tagUnresolvedIssueSchema = z
 	.object({
 		type: z.literal('tag-unresolved'),
-		kind: z.enum([
-			'rename-drift',
-			'name-collision',
-			'invalid-name',
-			'invalid-id',
-			'permission-denied',
-		]),
-		sourceId: z.string().optional().openapi(tagUnresolvedFieldDocs.sourceId),
-		name: z.string().optional().openapi(tagUnresolvedFieldDocs.name),
+		kind: tagUnresolvedKindSchema,
+		sourceId: z.string().optional().meta(tagUnresolvedFieldDocs.sourceId),
+		name: z.string().optional().meta(tagUnresolvedFieldDocs.name),
 		missingScope: z
 			.enum(['tag:create', 'tag:update'])
 			.optional()
-			.openapi(tagUnresolvedFieldDocs.missingScope),
-		existingTagId: z.string().optional().openapi(tagUnresolvedFieldDocs.existingTagId),
-		existingName: z.string().optional().openapi(tagUnresolvedFieldDocs.existingName),
-		usedBy: z.array(packageRequirementConsumerSchema).openapi(tagUnresolvedFieldDocs.usedBy),
+			.meta(tagUnresolvedFieldDocs.missingScope),
+		existingTagId: z.string().optional().meta(tagUnresolvedFieldDocs.existingTagId),
+		existingName: z.string().optional().meta(tagUnresolvedFieldDocs.existingName),
+		usedBy: z.array(packageRequirementConsumerSchema).meta(tagUnresolvedFieldDocs.usedBy),
 	})
-	.openapi(tagUnresolvedIssueOpenApi);
+	.meta(tagUnresolvedIssueOpenApi);
 
 const variableUnresolvedIssueSchema = z
 	.object({
 		type: z.literal('variable-unresolved'),
-		name: z.string().openapi(variableUnresolvedFieldDocs.name),
+		name: z.string().meta(variableUnresolvedFieldDocs.name),
 		usedBy: z.array(packageRequirementConsumerSchema),
 	})
-	.openapi(variableUnresolvedIssueOpenApi);
+	.meta(variableUnresolvedIssueOpenApi);
 
 const variableConflictIssueSchema = z
 	.object({
 		type: z.literal('variable-conflict'),
-		name: z.string().openapi(variableConflictFieldDocs.name),
-		projectId: z.string().optional().openapi(variableConflictFieldDocs.projectId),
+		name: z.string().meta(variableConflictFieldDocs.name),
+		projectId: z.string().optional().meta(variableConflictFieldDocs.projectId),
 		usedBy: z.array(packageRequirementConsumerSchema),
 	})
-	.openapi(variableConflictIssueOpenApi);
+	.meta(variableConflictIssueOpenApi);
 
 const variableLimitExceededIssueSchema = z
 	.object({
 		type: z.literal('variable-limit-exceeded'),
-		limit: z.number().int().openapi(variableLimitExceededFieldDocs.limit),
+		limit: z.number().int().meta(variableLimitExceededFieldDocs.limit),
 		// Can be negative after a licence downgrade, so no `.nonnegative()`.
-		remaining: z.number().int().openapi(variableLimitExceededFieldDocs.remaining),
-		requested: z.number().int().openapi(variableLimitExceededFieldDocs.requested),
-		names: z.array(z.string()).openapi(variableLimitExceededFieldDocs.names),
-		usedBy: z
-			.array(packageRequirementConsumerSchema)
-			.openapi(variableLimitExceededFieldDocs.usedBy),
+		remaining: z.number().int().meta(variableLimitExceededFieldDocs.remaining),
+		requested: z.number().int().meta(variableLimitExceededFieldDocs.requested),
+		names: z.array(z.string()).meta(variableLimitExceededFieldDocs.names),
+		usedBy: z.array(packageRequirementConsumerSchema).meta(variableLimitExceededFieldDocs.usedBy),
 	})
-	.openapi(variableLimitExceededIssueOpenApi);
+	.meta(variableLimitExceededIssueOpenApi);
 
 const missingNodeTypeIssueSchema = z
 	.object({
 		type: z.literal('missing-node-type'),
-		nodeType: z.string().openapi(missingNodeTypeFieldDocs.nodeType),
-		typeVersion: z.number().openapi(missingNodeTypeFieldDocs.typeVersion),
-		usedBy: z.array(packageRequirementConsumerSchema).openapi(missingNodeTypeFieldDocs.usedBy),
+		nodeType: z.string().meta(missingNodeTypeFieldDocs.nodeType),
+		typeVersion: z.number().meta(missingNodeTypeFieldDocs.typeVersion),
+		usedBy: z.array(packageRequirementConsumerSchema).meta(missingNodeTypeFieldDocs.usedBy),
 	})
-	.openapi(missingNodeTypeIssueOpenApi);
+	.meta(missingNodeTypeIssueOpenApi);
 
 const policyViolationIssueSchema = z
 	.object({
 		type: z.literal('policy-violation'),
-		sourceWorkflowId: z.string().openapi(policyViolationFieldDocs.sourceWorkflowId),
+		sourceWorkflowId: z.string().meta(policyViolationFieldDocs.sourceWorkflowId),
 		name: z.string(),
 		violations: z.array(policyViolationSchema),
 	})
-	.openapi(policyViolationIssueOpenApi);
+	.meta(policyViolationIssueOpenApi);
 
 const policyCheckFailedIssueSchema = z
 	.object({
 		type: z.literal('policy-check-failed'),
 		point: z.enum(['contentImport', 'credentialSave']),
 	})
-	.openapi(policyCheckFailedIssueOpenApi);
+	.meta(policyCheckFailedIssueOpenApi);
 
 const credentialPolicyViolationIssueSchema = z
 	.object({
 		type: z.literal('credential-policy-violation'),
-		sourceId: z.string().openapi(credentialPolicyViolationFieldDocs.sourceId),
-		targetId: z.string().optional().openapi(credentialPolicyViolationFieldDocs.targetId),
+		sourceId: z.string().meta(credentialPolicyViolationFieldDocs.sourceId),
+		targetId: z.string().optional().meta(credentialPolicyViolationFieldDocs.targetId),
 		name: z.string().optional(),
 		credentialType: z.string(),
 		usedBy: z
 			.array(packageRequirementConsumerSchema)
-			.openapi(credentialPolicyViolationFieldDocs.usedBy),
+			.meta(credentialPolicyViolationFieldDocs.usedBy),
 		violations: z.array(policyViolationSchema),
 	})
-	.openapi(credentialPolicyViolationIssueOpenApi);
+	.meta(credentialPolicyViolationIssueOpenApi);
 
 export const importBlockingIssueSchema = z
 	.discriminatedUnion('type', [
-		z.object({
-			type: z.literal('agent-conflict'),
-			kind: z.enum(['existing', 'id', 'task-id']),
-			sourceAgentId: z.string(),
-			projectId: z.string(),
-			sourceTaskId: z.string().optional(),
-			targetIds: z.array(z.string()),
-		}),
-		z.object({
-			type: z.literal('agent-invalid'),
-			sourceAgentId: z.string(),
-			path: z.string(),
-			message: z.string(),
-		}),
-		z.object({
-			type: z.literal('agent-dependency-unresolved'),
-			sourceAgentId: z.string(),
-			projectId: z.string(),
-			dependencyType: z.enum(['agent', 'workflow', 'credential']),
-			referenceId: z.string(),
-			path: z.string(),
-			reason: z.enum(['missing', 'inaccessible', 'ambiguous', 'unsupported']),
-		}),
-		z.object({
-			type: z.literal('agent-policy-violation'),
-			sourceAgentId: z.string(),
-			name: z.string(),
-			violations: z.array(policyViolationSchema),
-		}),
-		workflowConflictIssueSchema,
-		workflowLineageConflictIssueSchema,
-		workflowIdConflictIssueSchema,
-		workflowFolderConflictIssueSchema,
-		workflowArchiveForbiddenIssueSchema,
-		credentialUnresolvedIssueSchema,
-		credentialConflictIssueSchema,
-		credentialUpdateForbiddenIssueSchema,
-		projectConflictIssueSchema,
-		folderConflictIssueSchema,
-		workflowRemovalForbiddenIssueSchema,
-		workflowRemovalConflictIssueSchema,
-		folderRemovalForbiddenIssueSchema,
-		dataTableUnresolvedIssueSchema,
-		tagUnresolvedIssueSchema,
-		variableUnresolvedIssueSchema,
-		variableConflictIssueSchema,
-		variableLimitExceededIssueSchema,
-		missingNodeTypeIssueSchema,
-		policyViolationIssueSchema,
-		policyCheckFailedIssueSchema,
-		credentialPolicyViolationIssueSchema,
+		skillImportIssueSchema.meta({ id: 'ImportSkillIssue' }),
+		z
+			.object({
+				type: z.literal('preference-conflict'),
+				kind: z.enum(['conflict', 'forbidden', 'invalid', 'unavailable']),
+				preferenceId: z.string().optional(),
+				message: z.string(),
+			})
+			.meta({ id: 'ImportPreferenceConflictIssue' }),
+		z
+			.object({
+				type: z.literal('agent-conflict'),
+				kind: z.enum(['existing', 'id', 'task-id']),
+				sourceAgentId: z.string(),
+				projectId: z.string(),
+				sourceTaskId: z.string().optional(),
+				targetIds: z.array(z.string()),
+			})
+			.meta({ id: 'ImportAgentConflictIssue' }),
+		z
+			.object({
+				type: z.literal('agent-invalid'),
+				sourceAgentId: z.string(),
+				path: z.string(),
+				message: z.string(),
+			})
+			.meta({ id: 'ImportAgentInvalidIssue' }),
+		z
+			.object({
+				type: z.literal('agent-dependency-unresolved'),
+				sourceAgentId: z.string(),
+				projectId: z.string(),
+				dependencyType: z.enum(['agent', 'workflow', 'credential']),
+				referenceId: z.string(),
+				path: z.string(),
+				reason: z.enum(['missing', 'inaccessible', 'ambiguous', 'unsupported']),
+			})
+			.meta({ id: 'ImportAgentDependencyUnresolvedIssue' }),
+		z
+			.object({
+				type: z.literal('agent-policy-violation'),
+				sourceAgentId: z.string(),
+				name: z.string(),
+				violations: z.array(policyViolationSchema),
+			})
+			.meta({ id: 'ImportAgentPolicyViolationIssue' }),
+		workflowConflictIssueSchema.meta({ id: 'ImportWorkflowConflictIssue' }),
+		workflowLineageConflictIssueSchema.meta({ id: 'ImportWorkflowLineageConflictIssue' }),
+		workflowIdConflictIssueSchema.meta({ id: 'ImportWorkflowIdConflictIssue' }),
+		workflowFolderConflictIssueSchema.meta({ id: 'ImportWorkflowFolderConflictIssue' }),
+		workflowArchiveForbiddenIssueSchema.meta({ id: 'ImportWorkflowArchiveForbiddenIssue' }),
+		workflowWriteForbiddenIssueSchema.meta({ id: 'ImportWorkflowWriteForbiddenIssue' }),
+		credentialUnresolvedIssueSchema.meta({ id: 'ImportCredentialUnresolvedIssue' }),
+		credentialConflictIssueSchema.meta({ id: 'ImportCredentialConflictIssue' }),
+		credentialUpdateForbiddenIssueSchema.meta({ id: 'ImportCredentialUpdateForbiddenIssue' }),
+		projectConflictIssueSchema.meta({ id: 'ImportProjectConflictIssue' }),
+		folderConflictIssueSchema.meta({ id: 'ImportFolderConflictIssue' }),
+		workflowRemovalForbiddenIssueSchema.meta({ id: 'ImportWorkflowRemovalForbiddenIssue' }),
+		workflowRemovalConflictIssueSchema.meta({ id: 'ImportWorkflowRemovalConflictIssue' }),
+		folderRemovalForbiddenIssueSchema.meta({ id: 'ImportFolderRemovalForbiddenIssue' }),
+		folderWriteForbiddenIssueSchema.meta({ id: 'ImportFolderWriteForbiddenIssue' }),
+		dataTableUnresolvedIssueSchema.meta({ id: 'ImportDataTableUnresolvedIssue' }),
+		tagUnresolvedIssueSchema.meta({ id: 'ImportTagUnresolvedIssue' }),
+		variableUnresolvedIssueSchema.meta({ id: 'ImportVariableUnresolvedIssue' }),
+		variableConflictIssueSchema.meta({ id: 'ImportVariableConflictIssue' }),
+		variableLimitExceededIssueSchema.meta({ id: 'ImportVariableLimitExceededIssue' }),
+		missingNodeTypeIssueSchema.meta({ id: 'ImportMissingNodeTypeIssue' }),
+		policyViolationIssueSchema.meta({ id: 'ImportPolicyViolationIssue' }),
+		policyCheckFailedIssueSchema.meta({ id: 'ImportPolicyCheckFailedIssue' }),
+		credentialPolicyViolationIssueSchema.meta({ id: 'ImportCredentialPolicyViolationIssue' }),
 	])
 	.refine(
 		(issue) =>
@@ -478,6 +531,6 @@ export const importBlockingIssueSchema = z
 			message: 'Task ID conflicts require sourceTaskId. Other conflicts must omit it.',
 		},
 	)
-	.openapi('ImportBlockingIssue');
+	.meta({ id: 'ImportBlockingIssue' });
 
 export type ImportBlockingIssue = z.infer<typeof importBlockingIssueSchema>;

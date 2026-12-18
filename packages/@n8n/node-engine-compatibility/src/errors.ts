@@ -1,4 +1,4 @@
-import { UnexpectedError, UserError } from 'n8n-workflow';
+import { UnexpectedError, UserError } from '@n8n/errors';
 
 const quote = (names: string[]) => names.map((name) => `"${name}"`).join(', ');
 
@@ -29,10 +29,10 @@ export class UnknownTriggerError extends UserError {
 	}
 }
 
-export class UnsupportedConnectionTypeError extends UserError {
+export class UnsupportedConnectionTypeError extends UnsupportedWorkflowError {
 	constructor(nodeName: string, connectionType: string) {
 		super(
-			`Node "${nodeName}" has a "${connectionType}" connection, which is not supported yet. Only "main" connections are currently supported.`,
+			`Node "${nodeName}" has a "${connectionType}" connection, which is not supported. A node reached over a "main" connection cannot also be a sub-node.`,
 		);
 	}
 }
@@ -82,21 +82,42 @@ export class VmExpressionEngineRequiredError extends UnexpectedError {
 export class EngineRequestNotSupportedError extends UserError {
 	constructor(nodeType: string) {
 		super(
-			`Node type "${nodeType}" returned an engine request, but sub-node execution is not supported`,
+			`Node type "${nodeType}" returned a result that engine v2 cannot use. Only a node with tools can ask the engine to run other nodes, and each request must be a valid tool call.`,
 		);
 	}
 }
 
-/**
- * A wait that engine v2 cannot end yet. Engine v2 has no sub-workflow steps
- * and no step-bound resume requests.
- */
+export class UnknownActionTargetError extends UnexpectedError {
+	constructor(nodeName: string, targetName: string) {
+		super(
+			`Node "${nodeName}" asked to run "${targetName}", but "${targetName}" is not a tool of "${nodeName}".`,
+		);
+	}
+}
+
+export class UnknownActionItemError extends UnexpectedError {
+	constructor(nodeName: string, targetName: string, itemIndex: number, itemCount: number) {
+		super(
+			`Node "${nodeName}" asked to run "${targetName}" for input item ${itemIndex}, but "${nodeName}" has ${itemCount} input items.`,
+		);
+	}
+}
+
+/** A wait that engine v2 cannot end yet. */
 export class UnsupportedWaitError extends UserError {
 	constructor(nodeName: string, waitsFor: 'a sub-execution' | 'an approval') {
 		super(
 			waitsFor === 'a sub-execution'
 				? `Node "${nodeName}" waits for a sub-workflow that is itself waiting, and engine v2 cannot end that wait yet.`
 				: `Node "${nodeName}" sends a message and waits, and engine v2 cannot end that wait yet.`,
+		);
+	}
+}
+
+export class MissingResumeSecretError extends UserError {
+	constructor(nodeName: string) {
+		super(
+			`Node "${nodeName}" needs a signed resume URL or approval callback, but engine v2 has no resume secret to sign it`,
 		);
 	}
 }
@@ -135,12 +156,6 @@ export class UnsupportedSubWorkflowCallerError extends UserError {
 		super(
 			`Node "${nodeName}" (${nodeType}) calls a sub-workflow. Engine v2 runs sub-workflows from the Execute Sub-workflow node only.`,
 		);
-	}
-}
-
-export class SubWorkflowsNotSupportedError extends UserError {
-	constructor(nodeName: string) {
-		super(`Node "${nodeName}" calls a sub-workflow. This host cannot run sub-workflows.`);
 	}
 }
 

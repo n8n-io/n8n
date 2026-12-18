@@ -1,13 +1,14 @@
 import type { SourceControlledFile } from '@n8n/api-types';
 import { IsBoolean, IsOptional, IsString } from 'class-validator';
 
+import type { PublicApiCaller } from '@/public-api/public-api-client';
+
 import type { StatusExportableCredential } from './exportable-credential';
 import type { ExportableDataTable, StatusExportableDataTable } from './exportable-data-table';
 import type { ExportableFolder } from './exportable-folders';
 import type { ExportableProjectWithFileName } from './exportable-project';
 import type { ExportableTagEntity, ExportableWorkflowTagMapping } from './exportable-tags';
 import type { ExportableVariable } from './exportable-variable';
-import type { SourceControlActionOrigin } from './source-control-action-origin';
 import type { SourceControlWorkflowVersionId } from './source-control-workflow-version-id';
 
 export interface SourceControlGetStatusVerboseResult {
@@ -41,9 +42,12 @@ export interface SourceControlGetStatusVerboseResult {
 	sourceControlledFiles: SourceControlledFile[];
 }
 
-function booleanFromString(value: string | boolean): boolean {
+function booleanFromString(value: string | boolean | undefined): boolean | undefined {
 	if (typeof value === 'boolean') {
 		return value;
+	}
+	if (value === undefined || value === '' || (value !== 'true' && value !== 'false')) {
+		return undefined;
 	}
 	return value === 'true';
 }
@@ -61,17 +65,17 @@ export class SourceControlGetStatus {
 	@IsOptional()
 	verbose: boolean;
 
-	origin?: SourceControlActionOrigin;
+	publicApi?: PublicApiCaller;
 
 	constructor(values: {
 		direction: 'push' | 'pull';
-		preferLocalVersion: string | boolean;
-		verbose: string | boolean;
+		preferLocalVersion: string | boolean | undefined;
+		verbose: string | boolean | undefined;
 	}) {
 		this.direction = values.direction || 'push';
-		this.preferLocalVersion = booleanFromString(values.preferLocalVersion) || true;
+		this.preferLocalVersion = booleanFromString(values.preferLocalVersion) ?? true;
 		this.verbose = booleanFromString(values.verbose) || false;
-		// Never read from `values`, an untrusted `origin` query parameter must not be propagated through.
-		this.origin = 'ui';
+		// Never read from `values`, an untrusted query parameter must not be propagated through.
+		this.publicApi = false;
 	}
 }

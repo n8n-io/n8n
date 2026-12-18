@@ -5,7 +5,8 @@
 import type { Cache, Store, Config } from 'cache-manager';
 import Redis from 'ioredis';
 import type { Cluster, ClusterNode, ClusterOptions, RedisOptions } from 'ioredis';
-import { jsonParse, UnexpectedError } from 'n8n-workflow';
+import { jsonParse } from 'n8n-workflow';
+import { UnexpectedError } from '@n8n/errors';
 
 export class NoCacheableError implements Error {
 	name = 'NoCacheableError';
@@ -173,8 +174,15 @@ export async function redisStore(
 	options ||= {};
 	const redisCache =
 		'clusterConfig' in options
-			? new Redis.Cluster(options.clusterConfig.nodes, options.clusterConfig.options)
-			: new Redis(options);
+			? new Redis.Cluster(options.clusterConfig.nodes, {
+					...options.clusterConfig.options,
+					redisOptions: {
+						protocol: 2,
+						family: 4,
+						...options.clusterConfig.options?.redisOptions,
+					},
+				})
+			: new Redis({ protocol: 2, family: 4, ...options });
 
 	return redisStoreUsingClient(redisCache, options);
 }

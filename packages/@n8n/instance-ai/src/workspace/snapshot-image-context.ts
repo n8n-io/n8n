@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto';
 import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
@@ -29,33 +30,39 @@ function workspaceRelativePath(filePath: string, workspaceRoot: string): string 
 
 async function writeStagedFiles(
 	stagingDir: string,
-	files: Map<string, string>,
+	files: Map<string, string | Buffer>,
 	workspaceRoot: string,
 ): Promise<void> {
 	for (const [filePath, content] of files) {
 		const targetPath = join(stagingDir, workspaceRelativePath(filePath, workspaceRoot));
 
 		await mkdir(dirname(targetPath), { recursive: true });
-		await writeFile(targetPath, content, 'utf-8');
+		await writeFile(targetPath, content, typeof content === 'string' ? 'utf-8' : undefined);
 	}
 }
 
 /**
  * Writes sandbox workspace files to a host directory for Daytona `addLocalDir` / COPY.
- * With a `cacheKey`, stages into `os.tmpdir()/n8n-snapshot-context-<cacheKey>` once per key
- * (see `stagingByCacheKey`) so repeated and concurrent builds share one directory.
+ * With a cache namespace, reuse staging only when all staged files are identical.
  */
 export async function stageWorkspaceFilesForImage(
-	files: Map<string, string>,
+	files: Map<string, string | Buffer>,
 	workspaceRoot: string,
-	cacheKey?: string,
+	cacheNamespace?: string,
 ): Promise<SnapshotImageContext> {
-	if (!cacheKey) {
+	if (!cacheNamespace) {
 		const stagingDir = await mkdtemp(join(tmpdir(), `${SNAPSHOT_CONTEXT_PREFIX}temp-`));
 		await writeStagedFiles(stagingDir, files, workspaceRoot);
 		return { stagingDir };
 	}
 
+	const hash = createHash('sha256');
+	for (const [filePath, content] of [...files].sort(([a], [b]) => a.localeCompare(b))) {
+		hash.update(workspaceRelativePath(filePath, workspaceRoot));
+		hash.update('\0');
+		hash.update(createHash('sha256').update(content).digest());
+	}
+	const cacheKey = `${cacheNamespace}-${hash.digest('hex')}`;
 	const inFlightOrDone = stagingByCacheKey.get(cacheKey);
 	if (inFlightOrDone) return await inFlightOrDone;
 

@@ -1,14 +1,16 @@
 import {
 	BaseRepository,
 	OperationContext,
+	Person,
 	ProjectRelation,
 	Role,
 	TransactionRunner,
-	User,
-	UserRepository,
+	PersonRepository,
+	ServiceAccount,
+	ServiceAccountRepository,
 } from '@n8n/db';
 import { Service } from '@n8n/di';
-import { DataSource, type DeepPartial, In } from '@n8n/typeorm';
+import { DataSource, type DeepPartial, type EntityManager, In } from '@n8n/typeorm';
 
 import {
 	TrustedSourceIdentityEntity,
@@ -26,6 +28,23 @@ export type InsertTrustedSourceIdentityRow = Pick<
 	'sourceId' | 'subject' | 'userId' | 'provenance' | 'status'
 >;
 
+/**
+ * Writes the binding of a new account and its mapped project relations. The binding is a plain
+ * insert: a concurrent first request for the same subject must fail here, so that its account
+ * rolls back.
+ */
+async function bindNewAccount(
+	tx: EntityManager,
+	userId: string,
+	binding: Pick<InsertTrustedSourceIdentityRow, 'sourceId' | 'subject' | 'provenance' | 'status'>,
+	projectRoles: { projectId: string; role: string }[],
+): Promise<void> {
+	await tx.insert(TrustedSourceIdentityEntity, { ...binding, userId });
+	for (const { projectId, role } of projectRoles) {
+		await tx.save(ProjectRelation, { userId, projectId, role: { slug: role } });
+	}
+}
+
 @Service()
 export class TrustedSourceIdentityRepository {
 	private readonly store: TrustedSourceIdentityStore;
@@ -33,7 +52,8 @@ export class TrustedSourceIdentityRepository {
 	constructor(
 		dataSource: DataSource,
 		transactionRunner: TransactionRunner,
-		private readonly users: UserRepository,
+		private readonly people: PersonRepository,
+		private readonly serviceAccounts: ServiceAccountRepository,
 	) {
 		this.store = new TrustedSourceIdentityStore(dataSource, transactionRunner);
 	}
@@ -47,6 +67,28 @@ export class TrustedSourceIdentityRepository {
 		return await this.store.managerFor(ctx).findOne(TrustedSourceIdentityEntity, {
 			select: ['userId', 'status'],
 			where: { sourceId, subject },
+		});
+	}
+
+	async findGlobalRole(slug: string, ctx: OperationContext): Promise<Role | null> {
+		return await this.store
+			.managerFor(ctx)
+			.findOne(Role, { where: { slug, roleType: 'global' }, relations: { scopes: true } });
+	}
+
+	async createServiceAccountWithBinding(
+		ctx: OperationContext,
+		account: { name: string; role: Role },
+		binding: Pick<InsertTrustedSourceIdentityRow, 'sourceId' | 'subject' | 'provenance' | 'status'>,
+		projectRoles: { projectId: string; role: string }[] = [],
+	): Promise<ServiceAccount> {
+		return await this.store.runInTransaction(ctx, async (tx, txCtx) => {
+			const { serviceAccount } = await this.serviceAccounts.createWithPersonalProject(
+				account,
+				txCtx,
+			);
+			await bindNewAccount(tx, serviceAccount.id, binding, projectRoles);
+			return serviceAccount;
 		});
 	}
 
@@ -72,11 +114,14 @@ export class TrustedSourceIdentityRepository {
 		});
 	}
 
-	/** Reads inside the identity transaction must reuse its connection: the pool may hold one. */
-	async findUserByEmail(email: string, ctx: OperationContext): Promise<User | null> {
+	/**
+	 * Only a person has an email. Reads inside the identity transaction must reuse its
+	 * connection: the pool may hold one.
+	 */
+	async findUserByEmail(email: string, ctx: OperationContext): Promise<Person | null> {
 		return await this.store
 			.managerFor(ctx)
-			.findOne(User, { where: { email }, relations: { role: true } });
+			.findOne(Person, { where: { email }, relations: { role: true } });
 	}
 
 	async globalRoleExists(slug: string, ctx: OperationContext): Promise<boolean> {
@@ -123,27 +168,14 @@ export class TrustedSourceIdentityRepository {
 	 */
 	async createUserWithBinding(
 		ctx: OperationContext,
-		user: DeepPartial<User>,
+		person: DeepPartial<Person>,
 		binding: Pick<InsertTrustedSourceIdentityRow, 'sourceId' | 'subject' | 'provenance' | 'status'>,
 		projectRoles: { projectId: string; role: string }[] = [],
-	): Promise<User> {
+	): Promise<Person> {
 		return await this.store.runInTransaction(ctx, async (tx) => {
-			const { user: createdUser } = await this.users.createUserWithProject(user, tx);
+			const { user: createdUser } = await this.people.createPersonWithProject(person, tx);
 
-			await tx.insert(TrustedSourceIdentityEntity, {
-				...binding,
-				userId: createdUser.id,
-			});
-
-			for (const { projectId, role } of projectRoles) {
-				await tx.save(ProjectRelation, {
-					userId: createdUser.id,
-					projectId,
-					role: {
-						slug: role,
-					},
-				});
-			}
+			await bindNewAccount(tx, createdUser.id, binding, projectRoles);
 
 			return createdUser;
 		});

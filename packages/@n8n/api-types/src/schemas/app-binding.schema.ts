@@ -1,8 +1,7 @@
 import { z } from 'zod';
 
-import type { AppVisibility } from './app.schema';
 import { dataTableFilterSchema } from './data-table-filter.schema';
-import { dataTableColumnNameSchema, dataTableColumnValueSchema } from './data-table.schema';
+import { dataTableRowSchema } from './data-table.schema';
 
 /** The key is a JS identifier, so the SDK can expose it as `n8n.tables.<key>`. */
 export const appBindingKeySchema = z
@@ -14,7 +13,7 @@ export const appBindingKeySchema = z
 
 const resourceIdSchema = z.string().min(1).max(36);
 
-function uniquePermissions<T extends string>(values: z.ZodEnum<[T, ...T[]]>) {
+function uniquePermissions<T extends string>(values: z.ZodEnum<{ [K in T]: K }>) {
 	return z
 		.array(values)
 		.min(1)
@@ -119,6 +118,20 @@ export type AppBindingsResponse = {
 	warnings: AppBindingWarning[];
 };
 
+export type AppPublishPreviewResource = {
+	key: string;
+	kind: 'workflow' | 'agent';
+	resourceId: string;
+	name: string;
+	published: boolean;
+	hasChanges: boolean;
+	canPublish: boolean;
+};
+
+export type AppPublishPreviewResponse = {
+	resources: AppPublishPreviewResource[];
+};
+
 /** What the app frontend can learn about its bindings. Resource IDs stay on the server. */
 export type AppRuntimeBinding =
 	| { key: string; kind: 'workflow' }
@@ -132,7 +145,6 @@ export type AppRuntimeMeResponse = {
 		firstName: string | null;
 		lastName: string | null;
 	};
-	visibility: AppVisibility;
 };
 
 export const APP_RUNTIME_ERROR_CODES = [
@@ -144,6 +156,7 @@ export const APP_RUNTIME_ERROR_CODES = [
 	'workflow_not_published',
 	'workflow_incompatible',
 	'workflow_not_callable',
+	'credentials_required',
 	'agent_not_published',
 	'agents_disabled',
 	'run_in_progress',
@@ -158,10 +171,22 @@ export const APP_RUNTIME_ERROR_CODES = [
 ] as const;
 export type AppRuntimeErrorCode = (typeof APP_RUNTIME_ERROR_CODES)[number];
 
+/** An end-user credential that a bound workflow needs from the visitor. */
+export type AppRuntimeCredentialConnection = {
+	name: string;
+	type: string;
+	status: 'missing' | 'configured' | 'resolver_missing';
+	/** Opens in n8n and connects the visitor's account. Only on a `missing` credential. */
+	connectUrl?: string;
+	iconUrl?: string;
+};
+
 export type AppRuntimeErrorBody = {
 	code: AppRuntimeErrorCode;
 	message: string;
 	issues?: Array<{ path: string[]; code: string }>;
+	/** With `credentials_required`: every credential that the run needs, connected or not. */
+	credentials?: AppRuntimeCredentialConnection[];
 };
 
 /** Every runtime request must send this header. It forces a CORS preflight on cross-origin calls. */
@@ -169,7 +194,7 @@ export const APP_RUNTIME_REQUEST_HEADER = 'x-n8n-app-request';
 
 export const APP_RUNTIME_MAX_INSERT_ROWS = 100;
 
-const appRuntimeRowSchema = z.record(dataTableColumnNameSchema, dataTableColumnValueSchema);
+const appRuntimeRowSchema = dataTableRowSchema;
 export type AppRuntimeRowInput = z.infer<typeof appRuntimeRowSchema>;
 
 export const appRuntimeInsertRowsSchema = z.object({
@@ -208,16 +233,16 @@ export type AppWorkflowRunResult = {
 
 export const appAgentChatRequestSchema = z.object({
 	message: z.string().min(1).max(8000),
-	sessionId: z.string().uuid(),
+	sessionId: z.guid(),
 });
 export type AppAgentChatRequest = z.infer<typeof appAgentChatRequestSchema>;
 
 export const appAgentResumeRequestSchema = z.object({
-	sessionId: z.string().uuid(),
+	sessionId: z.guid(),
 	runId: z.string().min(1),
 	toolCallId: z.string().min(1),
 	// Each interactive tool validates its own resume payload.
-	resumeData: z.unknown(),
+	resumeData: z.unknown().optional(),
 });
 export type AppAgentResumeRequest = z.infer<typeof appAgentResumeRequestSchema>;
 

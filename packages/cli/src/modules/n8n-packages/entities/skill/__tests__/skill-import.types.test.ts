@@ -1,5 +1,11 @@
 import type { SerializedSkill } from '../../../spec/serialized/skill.schema';
-import { reconcileSharedWrites, type SkillImportPlan } from '../skill-import.types';
+import {
+	reconcileSharedWrites,
+	requiredSkillSelectionScopes,
+	type SkillImportPlan,
+	type SkillSelectionPlan,
+} from '../skill-import.types';
+import type { SkillSnapshotPlan } from '../skill-snapshot-plan';
 
 function instanceSkill(id: string, name = id): SerializedSkill {
 	return {
@@ -15,7 +21,6 @@ function plan(...ids: string[]): SkillImportPlan {
 	return {
 		shared: ids.map((id) => ({ skill: instanceSkill(id), target, usedBy: [`agent_${id}`] })),
 		sharedUsers: new Set(),
-		raisedRevisions: new Map(),
 	};
 }
 
@@ -63,5 +68,32 @@ describe('reconcileSharedWrites', () => {
 			],
 		]);
 		expect(plans.map(({ shared }) => shared.length)).toEqual([1, 0]);
+	});
+});
+
+describe('requiredSkillSelectionScopes', () => {
+	function selectionPlan(item: Partial<SkillSnapshotPlan['items'][number]>): SkillSelectionPlan {
+		return {
+			removals: [],
+			snapshots: {
+				items: [
+					{
+						input: { expectedVersionId: 'version_1' },
+						preview: { addedSnapshots: [], preservationCopy: undefined },
+						...item,
+					},
+				],
+			},
+		} as unknown as SkillSelectionPlan;
+	}
+
+	it('requires skill:update for a change of the switches alone on an existing Skill', () => {
+		const plan = selectionPlan({ availability: { availableToMCP: true } });
+		expect(requiredSkillSelectionScopes(plan)).toEqual(['skill:import', 'skill:update']);
+	});
+
+	it('requires only skill:import for an unchanged existing Skill', () => {
+		const plan = selectionPlan({});
+		expect(requiredSkillSelectionScopes(plan)).toEqual(['skill:import']);
 	});
 });

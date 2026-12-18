@@ -60,7 +60,7 @@ on:
         type: string
         default: ''
       model:
-        description: 'Model override (provider/model). Empty = anthropic/claude-opus-5-5. Vertex Claude: google-vertex-anthropic/<model>. OpenAI-compat experiments use custom/<model> + model-url + model-key. See evaluations/README.md.'
+        description: 'Model override (provider/model). Empty = anthropic/claude-sonnet-5-5. Vertex models: google-vertex/<model> or google-vertex-anthropic/<model>. OpenAI-compat experiments use custom/<model> + model-url + model-key. See evaluations/README.md.'
         required: false
         type: string
         default: ''
@@ -75,7 +75,7 @@ on:
         type: string
         default: ''
       reasoning-effort:
-        description: 'Optional custom/* reasoning effort override (none|minimal|low|medium|high|xhigh|max). Empty = runtime known-model map; still empty = omit.'
+        description: 'Optional reasoning effort override: none|minimal|low|medium|high|xhigh|max for custom/* and Gemini; low|medium|high|xhigh|max for Claude and OpenRouter (others fall back to default). For custom/*, empty uses the known-model map or omits.'
         required: false
         type: string
         default: ''
@@ -125,7 +125,7 @@ on:
         required: false
         default: ''
       model:
-        description: 'Model for all Instance AI agents (provider/model). Empty = backend default (anthropic/claude-opus-5-5). Vertex Claude: google-vertex-anthropic/<model>. OpenAI-compat experiments: custom/<model> + model-url + model-key.'
+        description: 'Model for all Instance AI agents (provider/model). Empty = backend default (anthropic/claude-sonnet-5-5). Vertex models: google-vertex/<model> or google-vertex-anthropic/<model>. OpenAI-compat experiments: custom/<model> + model-url + model-key.'
         required: false
         default: ''
       model-url:
@@ -137,7 +137,7 @@ on:
         required: false
         default: ''
       reasoning-effort:
-        description: 'Optional custom/* reasoning effort override (none|minimal|low|medium|high|xhigh|max). Empty = runtime known-model map; still empty = omit.'
+        description: 'Optional reasoning effort override: none|minimal|low|medium|high|xhigh|max for custom/* and Gemini; low|medium|high|xhigh|max for Claude and OpenRouter (others fall back to default). For custom/*, empty uses the known-model map or omits.'
         required: false
         default: ''
       supports-structured-outputs:
@@ -152,6 +152,8 @@ on:
         description: 'Concurrent scenarios. Empty = 32, or 2 when model-key=baseten (~0.5M TPM / ~12 RPM — fits Baseten Basic verified).'
         required: false
         default: ''
+
+permissions: {}
 
 jobs:
   run-evals:
@@ -235,16 +237,27 @@ jobs:
           HOSTED_SANDBOX_API_KEY: ${{ secrets.N8N_SANDBOX_SERVICE_API_KEY }}
         run: |
           if [ -n "$HOSTED_SANDBOX_URL" ]; then
-            # Authenticated so a revoked key fails here rather than mid-eval;
-            # /healthz is unauthenticated and would pass with a bad key.
-            if curl -fsS -m 10 -o /dev/null \
-              -H "X-Api-Key: $HOSTED_SANDBOX_API_KEY" \
-              "${HOSTED_SANDBOX_URL%/}/sandboxes"; then
+            # Create and delete one sandbox. A list request answers 200 for a
+            # tenant whose quota is full, and then every build fails on its
+            # first sandbox. The probe is ephemeral, so the service removes it
+            # if the delete fails.
+            base="${HOSTED_SANDBOX_URL%/}"
+            rm -f /tmp/sandbox-probe.json
+            status=$(curl -sS -m 30 -o /tmp/sandbox-probe.json -w '%{http_code}' \
+              -X POST -H "X-Api-Key: $HOSTED_SANDBOX_API_KEY" \
+              -H 'Content-Type: application/json' -d '{"ephemeral":true}' \
+              "$base/sandboxes" || true)
+            probe_id=$(jq -r '.id // empty' /tmp/sandbox-probe.json 2>/dev/null || true)
+            if [[ "$status" == 2* ]] && [ -n "$probe_id" ]; then
+              curl -fsS -m 10 -o /dev/null -X DELETE \
+                -H "X-Api-Key: $HOSTED_SANDBOX_API_KEY" "$base/sandboxes/$probe_id" \
+                || echo "::warning::Could not delete probe sandbox $probe_id."
               echo "Hosted sandbox service healthy — skipping the local stack."
               echo "SANDBOX_HOSTED_OK=true" >> "$GITHUB_ENV"
               exit 0
             fi
-            echo "::warning::Hosted sandbox service is not usable — falling back to the local sandbox stack."
+            reason=$(head -c 200 /tmp/sandbox-probe.json 2>/dev/null | tr -d '\r\n' || true)
+            echo "::warning::Hosted sandbox service is not usable (HTTP $status $reason). Falling back to the local sandbox stack."
           fi
           pnpm --filter n8n-containers services --services sandbox --network n8n-eval-net --name n8n-svc-sandbox
 
@@ -275,8 +288,6 @@ jobs:
           # dedicated project as the eval CLI to keep the 'instance-ai' corpus clean.
           LANGSMITH_API_KEY: ${{ secrets.EVALS_LANGSMITH_API_KEY }}
           LANGSMITH_ENDPOINT: ${{ secrets.EVALS_LANGSMITH_ENDPOINT }}
-          # Prefer head_ref: inputs.branch may be a merge ref (refs/pull/N/merge).
-          SANDBOX_NAME_PREFIX: evals-ci-${{ github.head_ref || inputs.branch || github.ref_name }}
           SANDBOX_PROVIDER: ${{ inputs.sandbox-provider || 'n8n-sandbox' }}
           INSTANCE_AI_MODEL: ${{ inputs.model }}
           INSTANCE_AI_MODEL_URL: ${{ inputs.model-url }}
@@ -290,7 +301,6 @@ jobs:
           if [ "$SANDBOX_PROVIDER" = "daytona" ]; then
             SANDBOX_ARGS+=(
               -e N8N_INSTANCE_AI_SANDBOX_PROVIDER=daytona
-              -e N8N_INSTANCE_AI_SANDBOX_NAME_PREFIX="$SANDBOX_NAME_PREFIX"
               -e DAYTONA_API_URL=https://app.daytona.io/api
               -e DAYTONA_API_KEY="$DAYTONA_API_KEY"
             )
@@ -334,7 +344,7 @@ jobs:
           # omits the field if still unresolved — do not re-implement that map here.
           if [ -n "$INSTANCE_AI_REASONING_EFFORT" ]; then
             MODEL_ARGS+=(-e N8N_INSTANCE_AI_REASONING_EFFORT="$INSTANCE_AI_REASONING_EFFORT")
-            echo "custom reasoning effort override: $INSTANCE_AI_REASONING_EFFORT"
+            echo "reasoning effort override: $INSTANCE_AI_REASONING_EFFORT"
           fi
           if [ -n "$INSTANCE_AI_SUPPORTS_STRUCTURED_OUTPUTS" ]; then
             MODEL_ARGS+=(-e N8N_INSTANCE_AI_SUPPORTS_STRUCTURED_OUTPUTS="$INSTANCE_AI_SUPPORTS_STRUCTURED_OUTPUTS")
@@ -388,9 +398,9 @@ jobs:
             else
               MODEL_API_KEY=""
             fi
-          elif [ "$MODEL_PROVIDER" = "google-vertex-anthropic" ]; then
+          elif [ "$MODEL_PROVIDER" = "google-vertex" ] || [ "$MODEL_PROVIDER" = "google-vertex-anthropic" ]; then
             if [ -n "$INSTANCE_AI_MODEL_URL" ]; then
-              echo "::error::google-vertex-anthropic/* does not use model-url (leave it empty)"
+              echo "::error::${MODEL_PROVIDER}/* does not use model-url (leave it empty)"
               exit 1
             fi
             require_secret EVALS_VERTEX_KEY "$EVALS_VERTEX_KEY"
@@ -507,16 +517,30 @@ jobs:
                 "members":[],
                 "chat":{"email":"chat@n8n.io","password":"PlaywrightTest123","firstName":"Chat","lastName":"User"}
               }'
+            # The reset sets all license features to false. Turn the project features
+            # back on, as the Playwright suite does (ApiHelpers.applyDefaultFeatures).
+            # Without team projects, the harness builds in a member's personal
+            # project, and the owner thread cannot use the seeded credentials there.
+            # The e2e controller keeps these settings in memory only. A lane that
+            # docker restarts comes back without them, and its later team-project
+            # builds fail.
+            for feature in sharing folders advancedPermissions projectRole:admin projectRole:editor; do
+              curl -sf -X PATCH "http://localhost:$port/rest/e2e/feature" \
+                -H "Content-Type: application/json" \
+                -d "{\"feature\":\"feat:$feature\",\"enabled\":true}"
+            done
+            curl -sf -X PATCH "http://localhost:$port/rest/e2e/quota" \
+              -H "Content-Type: application/json" \
+              -d '{"feature":"quota:maxTeamProjects","value":-1}'
           done
 
-      # Belt-and-suspenders: env vars set sandbox/model config but persisted
+      # Belt-and-suspenders: env vars set sandbox config but persisted
       # settings can override. Per-lane assertion catches env-injection hiccups
       # or unexpected DB-side state. A single misconfigured lane would silently
-      # route some builds through tool mode or the wrong model and pollute results.
-      - name: Assert sandbox and model config on every lane
+      # route some builds through tool mode and pollute results.
+      - name: Assert sandbox config on every lane
         env:
           SANDBOX_PROVIDER: ${{ inputs.sandbox-provider || 'n8n-sandbox' }}
-          INSTANCE_AI_MODEL: ${{ inputs.model }}
         run: |
           read -ra PORTS <<< "$LANE_PORTS"
           bad=0
@@ -539,21 +563,6 @@ jobs:
               bad=$((bad+1))
             else
               echo "  lane $lane: sandboxEnabled=true sandboxProvider=$SANDBOX_PROVIDER ok"
-            fi
-            # /preferences returns the effective model name (user pref || config),
-            # i.e. everything after the first provider/ segment (openrouter/moonshotai/kimi-k3
-            # → moonshotai/kimi-k3). Use #*/ not ##*/ so nested OpenRouter ids match.
-            if [ -n "$INSTANCE_AI_MODEL" ]; then
-              expected_model="${INSTANCE_AI_MODEL#*/}"
-              effective=$(curl -sf -b "/tmp/cookies-$port.txt" \
-                "http://localhost:$port/rest/instance-ai/preferences" \
-                | jq -r '.data.modelName')
-              if [ "$effective" != "$expected_model" ]; then
-                echo "::error::lane $lane (port $port): expected model '$expected_model', got '$effective'"
-                bad=$((bad+1))
-              else
-                echo "  lane $lane: model=$effective ok"
-              fi
             fi
           done
           if [ "$bad" -gt 0 ]; then
@@ -585,7 +594,7 @@ jobs:
         working-directory: packages/@n8n/instance-ai
         env:
           # Host-side verifier/judges always use Anthropic — never the builder experiment model.
-          N8N_INSTANCE_AI_EVAL_MODEL: anthropic/claude-sonnet-4-6
+          N8N_INSTANCE_AI_EVAL_MODEL: anthropic/claude-sonnet-5-5
           N8N_INSTANCE_AI_MODEL_API_KEY: ${{ secrets.EVALS_ANTHROPIC_KEY }}
           ANTHROPIC_API_KEY: ${{ secrets.EVALS_ANTHROPIC_KEY }}
           LANGSMITH_TRACING: 'true'

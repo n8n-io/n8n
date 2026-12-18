@@ -2,7 +2,10 @@ operationId: updateDataTableRows
 tags:
   - DataTable
 summary: Update rows in a data table
-description: Update rows matching filter conditions in a data table.
+description: |-
+  Update rows matching filter conditions in a data table.
+
+  Requires the `dataTableRow:update` API key scope.
 x-required-scope: dataTableRow:update
 parameters:
   - schema:
@@ -74,7 +77,7 @@ requestBody:
                         - type: number
                         - type: boolean
                         - type: string
-                        - {}
+                          format: date-time
                         - {}
                   required:
                     - columnName
@@ -83,7 +86,7 @@ requestBody:
                 minItems: 1
             required:
               - filters
-            description: Filter conditions to match rows for update.
+            description: Filter conditions that select the rows to update
           data:
             type: object
             additionalProperties:
@@ -93,16 +96,16 @@ requestBody:
                 - type: boolean
                 - {}
                 - type: string
-                - {}
+                  format: date-time
             description: Column values to update
           returnData:
             type: boolean
             default: false
-            description: Set to true to return the updated row(s). Set to false to return true on success.
+            description: Whether to return the updated rows. When this is off, the operation returns true on success.
           dryRun:
             type: boolean
             default: false
-            description: Set to true to preview the change without saving it.
+            description: Whether to preview the change without saving it
         required:
           - filter
           - data
@@ -144,6 +147,7 @@ responses:
                   - createdAt
                   - updatedAt
                   - dryRunState
+                additionalProperties: {}
               description: 'Returned when dryRun is true: one entry per row per before/after state'
             - type: array
               items:
@@ -164,6 +168,7 @@ responses:
                   - id
                   - createdAt
                   - updatedAt
+                additionalProperties: {}
                 description: A data table row with system columns (id, createdAt, updatedAt) and user-defined columns
               description: Returned when returnData is true and dryRun is false
   '400':

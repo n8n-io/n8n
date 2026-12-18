@@ -1,9 +1,14 @@
+import { EMPTY_ASSISTANT_MENTION_COUNTS } from '@/features/ai/assistant-at-mentions/assistantAtMentions.types';
+
+import { USER_TYPED_MESSAGE } from '../../prefills';
 import {
+	clearAssistantAgentLaunch,
 	consumePendingAssistantAgentMessage,
 	discardPendingAssistantAgentMessage,
 	getAssistantAgentLaunch,
 	knownAssistantThreadRuntime,
 	lookUpAssistantThreadRuntime,
+	markAssistantAgentLaunch,
 	rememberAssistantAgentThread,
 	stashPendingAssistantAgentMessage,
 } from '../assistantAgentThreads';
@@ -45,6 +50,120 @@ describe('assistantAgentThreads', () => {
 		});
 	});
 
+	describe('launch marker storage resilience', () => {
+		const subject = {
+			type: 'app' as const,
+			id: '019a4012-272c-7313-91af-5c94a3d819a9',
+			projectId: 'project-quota',
+			name: 'Portal',
+		};
+
+		afterEach(() => {
+			vi.restoreAllMocks();
+			clearAssistantAgentLaunch('quota-thread');
+			clearAssistantAgentLaunch('blocked-storage-thread');
+			clearAssistantAgentLaunch('blocked-read-after-write-thread');
+			clearAssistantAgentLaunch('cleared-externally-thread');
+		});
+
+		it('keeps projectId and subject in memory when localStorage.setItem throws QuotaExceededError', () => {
+			vi.spyOn(Storage.prototype, 'setItem').mockImplementation(() => {
+				throw new DOMException('Quota exceeded', 'QuotaExceededError');
+			});
+
+			expect(() =>
+				markAssistantAgentLaunch('quota-thread', { projectId: 'project-quota', subject }),
+			).not.toThrow();
+			expect(getAssistantAgentLaunch('quota-thread')).toEqual({
+				projectId: 'project-quota',
+				subject,
+			});
+			expect(
+				knownAssistantThreadRuntime('quota-thread', {
+					assistantAgentEnabled: true,
+					isAssistantThread: () => false,
+				}),
+			).toEqual({ kind: 'assistant-agent', projectId: 'project-quota' });
+
+			clearAssistantAgentLaunch('quota-thread');
+			expect(getAssistantAgentLaunch('quota-thread')).toBeUndefined();
+		});
+
+		it('returns the in-memory launch metadata when localStorage is completely blocked and clears it on clearAssistantAgentLaunch', () => {
+			vi.spyOn(Storage.prototype, 'setItem').mockImplementation(() => {
+				throw new DOMException('Storage disabled', 'SecurityError');
+			});
+			vi.spyOn(Storage.prototype, 'getItem').mockImplementation(() => {
+				throw new DOMException('Storage disabled', 'SecurityError');
+			});
+			vi.spyOn(Storage.prototype, 'removeItem').mockImplementation(() => {
+				throw new DOMException('Storage disabled', 'SecurityError');
+			});
+
+			expect(() =>
+				markAssistantAgentLaunch('blocked-storage-thread', {
+					projectId: 'project-blocked',
+					subject,
+				}),
+			).not.toThrow();
+			expect(getAssistantAgentLaunch('blocked-storage-thread')).toEqual({
+				projectId: 'project-blocked',
+				subject,
+			});
+
+			expect(() => clearAssistantAgentLaunch('blocked-storage-thread')).not.toThrow();
+			expect(getAssistantAgentLaunch('blocked-storage-thread')).toBeUndefined();
+		});
+
+		it('falls back to in-memory launch metadata if localStorage.getItem throws after a persisted write', () => {
+			markAssistantAgentLaunch('blocked-read-after-write-thread', {
+				projectId: 'project-persisted',
+				subject,
+			});
+
+			vi.spyOn(Storage.prototype, 'getItem').mockImplementation(() => {
+				throw new DOMException('Storage disabled', 'SecurityError');
+			});
+
+			expect(getAssistantAgentLaunch('blocked-read-after-write-thread')).toEqual({
+				projectId: 'project-persisted',
+				subject,
+			});
+		});
+
+		it('returns undefined for an unknown thread when localStorage.getItem throws SecurityError', () => {
+			vi.spyOn(Storage.prototype, 'getItem').mockImplementation(() => {
+				throw new DOMException('Storage disabled', 'SecurityError');
+			});
+
+			expect(getAssistantAgentLaunch('blocked-read-thread')).toBeUndefined();
+			expect(
+				knownAssistantThreadRuntime('blocked-read-thread', {
+					assistantAgentEnabled: true,
+					isAssistantThread: () => false,
+				}),
+			).toBeUndefined();
+		});
+
+		it('does not return a persisted launch marker after localStorage is cleared externally', () => {
+			markAssistantAgentLaunch('cleared-externally-thread', {
+				projectId: 'project-cleared',
+				subject,
+			});
+			localStorage.removeItem('n8n-assistant-agent-launch:cleared-externally-thread');
+
+			expect(getAssistantAgentLaunch('cleared-externally-thread')).toBeUndefined();
+		});
+
+		it('tolerates localStorage.removeItem throwing SecurityError', () => {
+			vi.spyOn(Storage.prototype, 'removeItem').mockImplementation(() => {
+				throw new DOMException('Storage disabled', 'SecurityError');
+			});
+
+			expect(() => clearAssistantAgentLaunch('blocked-clear-thread')).not.toThrow();
+		});
+	});
+
 	describe('lookUpAssistantThreadRuntime', () => {
 		it('opens a thread that the agents runtime finds, and remembers it', async () => {
 			const fetchAgentThread = vi.fn(async () => ({ projectId: 'project-2' }));
@@ -83,7 +202,14 @@ describe('assistantAgentThreads', () => {
 	});
 
 	describe('pending first message', () => {
-		const message = { threadId: 'thread-1', text: 'hello', files: [], references: [] };
+		const message = {
+			threadId: 'thread-1',
+			text: 'hello',
+			files: [],
+			references: [],
+			authorship: USER_TYPED_MESSAGE,
+			mentionCounts: EMPTY_ASSISTANT_MENTION_COUNTS,
+		};
 
 		it('hands the message over once, to its own thread only', () => {
 			stashPendingAssistantAgentMessage(message);

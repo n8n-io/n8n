@@ -50,6 +50,7 @@ function sharedSettings(
 		permissions: { ...DEFAULT_INSTANCE_AI_PERMISSIONS },
 		mcpAccessEnabled: true,
 		sandboxEnabled: false,
+		sandboxEgressEnabled: true,
 		sandboxProvider: 'n8n-sandbox',
 		daytonaCredentialId: null,
 		n8nSandboxCredentialId: null,
@@ -65,8 +66,18 @@ function sharedSettings(
 			model: { provider: false, apiKey: false, baseUrl: false, model: false },
 			sandbox: { provider: false, serviceUrl: false, apiKey: false },
 			search: { provider: false, apiKey: false, url: false },
+			enabled: false,
+			sandboxEnabled: false,
+			sandboxEgressEnabled: false,
+			browserUseEnabled: false,
+			cloudBrowserEnabled: false,
+			mcpAccessEnabled: false,
+			permissions: [],
 		},
 		browserUseEnabled: false,
+		cloudBrowserEnabled: false,
+		cloudBrowserSavedLoginsMode: 'all',
+		cloudBrowserSavedLoginSites: [],
 		...overrides,
 	};
 }
@@ -124,7 +135,14 @@ it('keeps the saved choice when the update fails', async () => {
 	expect(useSettingsStore().moduleSettings.agents?.enabled).toBe(false);
 });
 
-it('configures the shared sandbox while Assistant and Agents are off', async () => {
+it('hides the sandbox settings while Agents is off', async () => {
+	const { findByRole, queryByRole } = render();
+	await findByRole('switch', { name: 'Enable Agents' });
+	expect(queryByRole('button', { name: 'Add sandbox' })).not.toBeInTheDocument();
+});
+
+it('configures the shared sandbox while Assistant is off', async () => {
+	vi.mocked(getAgentsSettings).mockResolvedValue({ enabled: true });
 	vi.mocked(updateSettings).mockResolvedValue(
 		sharedSettings({
 			sandboxEnabled: true,
@@ -163,7 +181,25 @@ it('configures the shared sandbox while Assistant and Agents are off', async () 
 	expect(updateAgentsSettings).not.toHaveBeenCalled();
 });
 
+it.each([
+	['no sandbox', {}, 'No sandbox set. Add one to run code and work with files.'],
+	[
+		'a saved sandbox',
+		{ sandboxEnabled: true, n8nSandboxCredentialId: 'id' },
+		'n8n Sandbox Service',
+	],
+])('names the sandbox row "Code sandbox" with %s', async (_case, settings, text) => {
+	vi.mocked(getAgentsSettings).mockResolvedValue({ enabled: true });
+	vi.mocked(fetchSettings).mockResolvedValue(sharedSettings(settings));
+	const { findByTestId } = render();
+
+	const row = await findByTestId('n8n-agent-sandbox-row');
+	expect(row).toHaveTextContent('Code sandbox');
+	expect(row).toHaveTextContent(text);
+});
+
 it('shows Retry after a failed sandbox reload with cached settings', async () => {
+	vi.mocked(getAgentsSettings).mockResolvedValue({ enabled: true });
 	useInstanceAiSettingsStore().settings = sharedSettings({
 		sandboxEnabled: true,
 		n8nSandboxCredentialId: 'cached-sandbox',
@@ -184,6 +220,7 @@ it('shows Retry after a failed sandbox reload with cached settings', async () =>
 it.each(['cloud', 'environment'] as const)(
 	'keeps %s-managed connections read-only',
 	async (source) => {
+		vi.mocked(getAgentsSettings).mockResolvedValue({ enabled: true });
 		if (source === 'cloud') {
 			useSettingsStore().$patch({ settings: { deployment: { type: 'cloud' } } });
 		} else {
@@ -208,6 +245,7 @@ it.each(['cloud', 'environment'] as const)(
 );
 
 it('shows server setup guidance when the Assistant module is not loaded', async () => {
+	vi.mocked(getAgentsSettings).mockResolvedValue({ enabled: true });
 	useSettingsStore().$patch({ settings: { activeModules: ['agents'] } });
 	const { findByText, queryByRole } = render();
 	await findByText(/The Assistant module is disabled/);

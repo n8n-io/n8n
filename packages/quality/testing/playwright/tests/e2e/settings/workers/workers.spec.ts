@@ -1,15 +1,26 @@
 import { test, expect } from '../../../../fixtures/base';
 
+// Other tests share the server and need its original execution mode.
+test.use({
+	n8n: async ({ n8n }, use) => {
+		const { queueMode, workerView } = await n8n.api.getWorkerSettings();
+		await use(n8n);
+		await Promise.all([
+			n8n.api.setQueueMode(queueMode),
+			n8n.api.setFeature('workerView', workerView),
+		]);
+	},
+});
+
 test.describe
 	.serial('Worker View', () => {
 		test.describe(
 			'unlicensed',
 			{
-				annotation: [{ type: 'owner', description: 'Catalysts' }],
+				annotation: [{ type: 'owner', description: 'Core Execution' }],
 			},
 			() => {
 				test.beforeEach(async ({ n8n }) => {
-					await n8n.api.disableFeature('workerView');
 					await n8n.api.disableFeature('workerView');
 					await n8n.api.setQueueMode(false);
 				});

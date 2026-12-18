@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { N8nIcon, N8nIconButton, N8nInlineTextEdit, N8nTooltip } from '@n8n/design-system';
 import { useI18n } from '@n8n/i18n';
-import { Handle, Position, useVueFlow } from '@vue-flow/core';
+import { Handle, Position, useVueFlow } from '@xyflow/vue';
 import {
 	computed,
 	inject,
@@ -17,6 +17,7 @@ import KeyboardShortcutTooltip from '@/app/components/KeyboardShortcutTooltip.vu
 import CanvasNodeStatusMark from '../nodes/render-types/parts/CanvasNodeStatusMark.vue';
 import CanvasHandleDot from '../handles/render-types/parts/CanvasHandleDot.vue';
 import {
+	CANVAS_HANDLE_PART_CLASS,
 	CANVAS_NODE_GROUP_INPUT_HANDLE,
 	CANVAS_NODE_GROUP_OUTPUT_HANDLE,
 	CanvasConnectionMode,
@@ -46,7 +47,6 @@ const props = withDefaults(
 	defineProps<{
 		data: CanvasGroupNodeData;
 		autofocusGroupId?: string | null;
-		dimensions?: { width: number; height: number };
 		selected?: boolean;
 		readOnly?: boolean;
 		/** Whether the group's members form a selection that can be converted
@@ -82,9 +82,6 @@ const titleText = useTemplateRef<HTMLElement>('titleText');
 const collapsedTitle = useTemplateRef<HTMLElement>('collapsedTitle');
 
 const group = computed(() => props.data.group);
-const isAutofocusReady = computed(
-	() => !props.dimensions || (props.dimensions.width > 0 && props.dimensions.height > 0),
-);
 const isCollapsed = computed(() => props.data.isCollapsed);
 const isDescriptionEmpty = computed(() => !group.value.description?.trim());
 const executionStatus = computed(() => props.data.executionStatus);
@@ -103,6 +100,13 @@ const { isValidConnection } = useNodeConnections({
 // Statuses rendered as a status mark; running/waiting render as the animated border.
 const MARK_STATUSES = ['success', 'error', 'warning'] as const;
 const markStatus = computed(() => MARK_STATUSES.find((status) => status === executionStatus.value));
+// Validation statuses mirror the single node icon: red triangle, or the amber setup key.
+const ISSUE_ICONS = { issues: 'node-validation-error', setup: 'key-round' } as const;
+const issueStatus = computed(() =>
+	executionStatus.value === 'issues' || executionStatus.value === 'setup'
+		? executionStatus.value
+		: undefined,
+);
 
 const wrapperClasses = computed(() => [
 	$style.wrapper,
@@ -218,13 +222,7 @@ function onWrapperClick(event: MouseEvent) {
 async function focusTitleEdit() {
 	// Collapsed groups have no inline rename — they rename through the modal
 	// (see Canvas.onOpenGroupRenameModal).
-	if (
-		props.autofocusGroupId !== group.value.id ||
-		props.readOnly ||
-		isCollapsed.value ||
-		!isAutofocusReady.value
-	)
-		return;
+	if (props.autofocusGroupId !== group.value.id || props.readOnly || isCollapsed.value) return;
 	await nextTick();
 	titleEdit.value?.forceFocus();
 	emit('title:focused', group.value.id);
@@ -235,7 +233,7 @@ onMounted(() => {
 });
 
 watch(
-	() => [props.autofocusGroupId === group.value.id, isAutofocusReady.value],
+	() => props.autofocusGroupId === group.value.id,
 	() => {
 		void focusTitleEdit();
 	},
@@ -412,7 +410,7 @@ function onWrapperPointerDown(event: PointerEvent) {
 	const isPartOfSelection = selected.some((n) => n.id === myVueFlowId);
 	if (isPartOfSelection) return;
 
-	removeSelectedNodes(selected);
+	removeSelectedNodes([...selected]);
 }
 </script>
 
@@ -434,29 +432,33 @@ function onWrapperPointerDown(event: PointerEvent) {
 		@mouseleave="onGroupMouseLeave"
 	>
 		<div :class="$style.titleBar">
+			<span
+				v-if="isCollapsed && (executionStatus === 'running' || executionStatus === 'waiting')"
+				:class="$style.statusRing"
+			/>
 			<Handle
 				:id="CANVAS_NODE_GROUP_INPUT_HANDLE"
 				type="target"
 				:position="Position.Left"
 				:class="[$style.handle, { [$style.connectableHandle]: isConnectable }]"
-				:connectable="isConnectable"
-				:connectable-start="isConnectable"
-				:connectable-end="isConnectable"
+				:is-connectable="isConnectable"
+				:is-connectable-start="isConnectable"
+				:is-connectable-end="isConnectable"
 				:is-valid-connection="isValidConnection"
 			>
-				<CanvasHandleDot v-if="isConnectable" handle-classes="target" />
+				<CanvasHandleDot v-if="isConnectable" :handle-classes="CANVAS_HANDLE_PART_CLASS.target" />
 			</Handle>
 			<Handle
 				:id="CANVAS_NODE_GROUP_OUTPUT_HANDLE"
 				type="source"
 				:position="Position.Right"
 				:class="[$style.handle, { [$style.connectableHandle]: isConnectable }]"
-				:connectable="isConnectable"
-				:connectable-start="isConnectable"
-				:connectable-end="isConnectable"
+				:is-connectable="isConnectable"
+				:is-connectable-start="isConnectable"
+				:is-connectable-end="isConnectable"
 				:is-valid-connection="isValidConnection"
 			>
-				<CanvasHandleDot v-if="isConnectable" handle-classes="source" />
+				<CanvasHandleDot v-if="isConnectable" :handle-classes="CANVAS_HANDLE_PART_CLASS.source" />
 			</Handle>
 
 			<div
@@ -619,11 +621,11 @@ function onWrapperPointerDown(event: PointerEvent) {
 				<CanvasNodeStatusMark :status="markStatus" />
 			</div>
 			<div
-				v-else-if="isCollapsed && executionStatus === 'issues'"
-				:class="[$style.statusIcons, $style.issues]"
-				data-test-id="canvas-node-group-status-issues"
+				v-else-if="isCollapsed && issueStatus"
+				:class="[$style.statusIcons, $style[issueStatus]]"
+				:data-test-id="`canvas-node-group-status-${issueStatus}`"
 			>
-				<N8nIcon icon="node-validation-error" size="large" />
+				<N8nIcon :icon="ISSUE_ICONS[issueStatus]" size="large" />
 			</div>
 		</div>
 
@@ -806,21 +808,18 @@ function onWrapperPointerDown(event: PointerEvent) {
 	@include styles.canvas-node-border(dashed);
 }
 
-/* stylelint-disable */
-.wrapper.collapsed.running .titleBar::after,
-.wrapper.collapsed.waiting .titleBar::after {
-	@include styles.status-animated-after;
+.statusRing {
+	@include styles.status-animated-ring;
 	border-radius: var(--radius--lg);
 }
-.wrapper.collapsed.running .titleBar::after {
+.wrapper.running .statusRing {
 	@include styles.status-running-animation;
 }
-.wrapper.collapsed.waiting .titleBar::after {
+.wrapper.waiting .statusRing {
 	@include styles.status-waiting-animation;
 }
 
 @include styles.status-animation-definitions;
-/* stylelint-enable */
 
 .content {
 	display: flex;
@@ -949,9 +948,13 @@ function onWrapperPointerDown(event: PointerEvent) {
 	align-items: center;
 }
 
-// Validation issues mirror the single node: red triangle, no status border.
+// Validation statuses have no status border, only the icon colour.
 .issues {
 	color: var(--color--danger);
+}
+
+.setup {
+	color: var(--color--warning);
 }
 
 .toolbar {

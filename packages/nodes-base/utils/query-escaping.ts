@@ -1,4 +1,5 @@
-import { NodeOperationError, UserError } from 'n8n-workflow';
+import { NodeOperationError } from 'n8n-workflow';
+import { UserError } from '@n8n/errors';
 import type { INode } from 'n8n-workflow';
 
 /**
@@ -51,6 +52,18 @@ export function escapeBackslashQuotedValue(value: unknown): string {
  */
 export function escapeSgqlLikeValue(value: unknown): string {
 	return escapeWithBackslash(value, "'").replaceAll('%', '%%');
+}
+
+/**
+ * Escapes a value for the literal of a WebDAV SEARCH `DAV:like` (Nextcloud).
+ *
+ * `%` and `_` are wildcards there and a backslash escapes them, so a search for
+ * "50%" or "report_v2" stays literal. The result still needs XML escaping.
+ *
+ * @see https://www.rfc-editor.org/rfc/rfc5323#section-5.15.1
+ */
+export function escapeDavLikeValue(value: unknown): string {
+	return String(value).replace(/[\\%_]/g, '\\$&');
 }
 
 /**

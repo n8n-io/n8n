@@ -137,6 +137,11 @@ describe('AgentValidationTooltip', () => {
 					path: 'tools.0.node.nodeParameters.url',
 					capability: { kind: 'tool', toolType: 'node', id: 'http_request', index: 0 },
 				},
+				{
+					code: 'invalid_value',
+					path: 'tools.1.node.nodeParameters.baseUrl',
+					capability: { kind: 'tool', toolType: 'node', id: 'http_request_v46', index: 1 },
+				},
 			],
 		});
 
@@ -218,6 +223,76 @@ describe('AgentValidationTooltip', () => {
 
 		expect(wrapper.get('[data-testid="stub-tooltip-content"]').text()).toContain(
 			'agents.publish.issue.tool.workflow.notPublished',
+		);
+	});
+
+	const skillWorkflowIssues: AgentConfigValidationIssue[] = [
+		{
+			code: 'missing_reference',
+			path: 'skills.skill-1.workflows.wf-1',
+			capability: { kind: 'tool', toolType: 'workflow', id: 'Send report' },
+		},
+		{
+			code: 'incompatible_reference',
+			path: 'skills.skill-1.workflows.wf-2',
+			capability: { kind: 'tool', toolType: 'workflow', id: 'Notify' },
+			reason: 'not_published',
+		},
+		{
+			code: 'incompatible_reference',
+			path: 'skills.skill-1.workflows.wf-3',
+			capability: { kind: 'tool', toolType: 'workflow', id: 'Archive' },
+			reason: 'not_in_project',
+		},
+	];
+
+	it('does not list workflows that a skill mentions as preview blockers', () => {
+		const wrapper = mountTooltip({
+			action: 'preview',
+			issues: [
+				{ code: 'missing_required', path: 'instructions', capability: { kind: 'agent' } },
+				...skillWorkflowIssues,
+			],
+		});
+
+		const content = wrapper.get('[data-testid="stub-tooltip-content"]').text();
+
+		expect(content).toContain('agents.chat.misconfigured.missing.instructions');
+		expect(content).not.toContain('agents.builder.preview.issue.tool.workflow');
+		expect(content).not.toContain('agents.builder.validation.issue');
+	});
+
+	it('lists workflows that a skill mentions as publish blockers, with skill copy', () => {
+		const wrapper = mountTooltip({
+			action: 'publish',
+			issues: skillWorkflowIssues,
+			fallback: 'agents.publish.button.invalidConfigTooltip',
+		});
+
+		const content = wrapper.get('[data-testid="stub-tooltip-content"]').text();
+
+		expect(content).toContain('agents.builder.validation.issue.skillWorkflow.missingReference');
+		expect(content).not.toContain('agents.publish.issue.tool.workflow.missingReference');
+		expect(content).toContain('agents.publish.issue.tool.workflow.notPublished');
+		expect(content).toContain('agents.publish.issue.tool.workflow.notInProject');
+		expect(content).not.toContain('agents.publish.issue.tool.workflow.incompatibleReference');
+	});
+
+	it('attributes a dangling tool guardrail ref to the guardrail capability', () => {
+		const wrapper = mountTooltip({
+			action: 'publish',
+			issues: [
+				{
+					code: 'invalid_value',
+					path: 'config.guardrails.tools.0.tools.0',
+					capability: { kind: 'guardrail', id: 'guard_1' },
+				},
+			],
+			fallback: 'agents.publish.button.invalidConfigTooltip',
+		});
+
+		expect(wrapper.get('[data-testid="stub-tooltip-content"]').text()).toContain(
+			'agents.publish.issue.guardrail.invalidValue',
 		);
 	});
 
@@ -359,6 +434,27 @@ describe('AgentValidationTooltip', () => {
 	});
 });
 
+describe('AgentValidationTooltip — community model node not installed', () => {
+	const notInstalledIssue: AgentConfigValidationIssue = {
+		code: 'incompatible_credential',
+		path: 'credential',
+		capability: { kind: 'agent' },
+		reason: 'chat_model_node_not_installed',
+	};
+
+	it.each([
+		['publish', 'agents.publish.issue.agent.credential.chatModelNodeNotInstalled'],
+		['preview', 'agents.builder.preview.issue.agent.credential.chatModelNodeNotInstalled'],
+	] as const)('tells the user to install the node in the %s copy', (action, key) => {
+		const wrapper = mountTooltip({ action, issues: [notInstalledIssue] });
+
+		expect(
+			wrapper.get('[data-testid="stub-tooltip-content"]').text(),
+			'the copy names the missing node, not a credential type mismatch',
+		).toContain(key);
+	});
+});
+
 describe('AgentValidationTooltip — restricted node types', () => {
 	const toolIssue = (reason?: string): AgentConfigValidationIssue => ({
 		code: 'restricted_node_type',
@@ -416,4 +512,21 @@ describe('AgentValidationTooltip — restricted node types', () => {
 			'agents.builder.preview.issue.restrictedNodeType',
 		);
 	});
+});
+
+it('describes a decision trigger without exposing its configuration ID', () => {
+	const wrapper = mountTooltip({
+		action: 'publish',
+		issues: [
+			{
+				code: 'incompatible_reference',
+				path: 'hitlConfigurations.0.workflowId',
+				capability: { kind: 'humanReview', id: 'review_internal', index: 0 },
+				reason: 'no_decision_trigger',
+			},
+		],
+	});
+	expect(wrapper.text()).toContain('agents.hitl.title');
+	expect(wrapper.text()).toContain('agents.hitl.validation.noDecisionTrigger');
+	expect(wrapper.text()).not.toContain('review_internal');
 });

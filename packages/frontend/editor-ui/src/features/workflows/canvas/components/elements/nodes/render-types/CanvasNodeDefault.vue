@@ -17,7 +17,7 @@ import CanvasNodeDisabledStrikeThrough from './parts/CanvasNodeDisabledStrikeThr
 import CanvasNodeStatusIcons from './parts/CanvasNodeStatusIcons.vue';
 import NodeIcon from '@/app/components/NodeIcon.vue';
 import { useRoute } from 'vue-router';
-import { VIEWS } from '@/app/constants';
+import { VIEWS } from '@n8n/frontend-constants/views';
 import { getNodeIconSize, type NodeIconSource } from '@/app/utils/nodeIcon';
 
 const $style = useCssModule();
@@ -50,6 +50,7 @@ const {
 	render,
 	isNotInstalledCommunityNode,
 	isRestricted,
+	restrictionHint,
 } = useCanvasNode();
 const { hasPrivateCredential, tooltipText: privateCredentialTooltip } =
 	useNodePrivateCredential(name);
@@ -59,31 +60,36 @@ const outputs = computed(() => renderData.value.nodeOutputsByNodeId.get(id.value
 const hasExecutionErrors = computed(
 	() => (renderData.value.executionIssuesByNodeId.get(id.value)?.value?.length ?? 0) > 0,
 );
-const hasPinnedData = computed(
-	() =>
-		!renderData.value.isExecutionDataDisplayed &&
-		!!renderData.value.pinnedDataByNodeName[name.value],
-);
+const hasPinnedData = computed(() => !!renderData.value.pinnedDataByNodeName[name.value]);
 const hasExecutionPinData = computed(
-	() =>
-		renderData.value.isExecutionDataDisplayed &&
-		!!renderData.value.executionPinDataByNodeId.get(id.value)?.value,
+	() => !!renderData.value.getDisplayedExecutionPinData(id.value),
 );
 const hasSubstitutedOutput = computed(() => hasPinnedData.value || hasExecutionPinData.value);
-const { mainOutputs, mainOutputConnections, mainInputs, mainInputConnections, nonMainInputs } =
-	useNodeConnections({
-		inputs,
-		outputs,
-		connections,
-	});
+const {
+	mainOutputs,
+	mainOutputConnections,
+	mainInputs,
+	mainInputConnections,
+	nonMainInputs,
+	nonMainOutputs,
+} = useNodeConnections({
+	inputs,
+	outputs,
+	connections,
+});
 
 const nodeHelpers = useNodeHelpers();
 const renderOptions = computed(() => render.value.options as CanvasNodeDefaultRender['options']);
 const isDemoRoute = computed(() => route.name === VIEWS.DEMO);
 
+const isWaiting = computed(() =>
+	Boolean(executionWaiting.value || executionStatus.value === 'waiting'),
+);
+const isRunning = computed(() => Boolean(executionRunning.value || executionWaitingForNext.value));
+
 const classes = computed(() => {
-	const waiting = Boolean(executionWaiting.value || executionStatus.value === 'waiting');
-	const running = Boolean(executionRunning.value || executionWaitingForNext.value);
+	const waiting = isWaiting.value;
+	const running = isRunning.value;
 	return {
 		[$style.node]: true,
 		[$style.selected]: isSelected.value,
@@ -122,6 +128,7 @@ const nodeSize = computed(() =>
 		mainInputs.value.length,
 		mainOutputs.value.length,
 		nonMainInputs.value.length,
+		nonMainOutputs.value.length,
 		isExperimentalNdvActive.value,
 	),
 );
@@ -226,6 +233,7 @@ function onActivate(event: MouseEvent) {
 		@contextmenu="openContextMenu"
 		@dblclick.stop="onActivate"
 	>
+		<span v-if="isRunning || isWaiting" :class="$style.statusRing" />
 		<CanvasNodeTooltip v-if="renderOptions.tooltip" :visible="showTooltip" />
 		<NodeIcon
 			:icon-source="iconSource"
@@ -244,7 +252,11 @@ function onActivate(event: MouseEvent) {
 		/>
 		<CanvasNodeDisabledStrikeThrough v-if="isStrikethroughVisible" />
 		<div :class="$style.description">
-			<div v-if="label" :class="$style.label">
+			<div
+				v-if="label"
+				:class="$style.label"
+				:title="typeof label === 'string' ? label : undefined"
+			>
 				{{ label }}
 			</div>
 			<div v-if="isDisabled" :class="$style.disabledLabel">
@@ -258,7 +270,7 @@ function onActivate(event: MouseEvent) {
 			</div>
 		</div>
 		<CanvasNodeStatusIcons
-			v-if="!isDisabled || isRestricted || isDeprecated"
+			v-if="!isDisabled || isRestricted || restrictionHint || isDeprecated"
 			:class="$style.statusIcons"
 		/>
 	</div>
@@ -288,10 +300,13 @@ function onActivate(event: MouseEvent) {
 		border-radius: var(--trigger-node--radius) var(--radius--lg) var(--radius--lg)
 			var(--trigger-node--radius);
 
-		&.running::after,
-		&.waiting::after {
-			border-radius: var(--trigger-node--radius) var(--radius--lg) var(--radius--lg)
-				var(--trigger-node--radius);
+		> .statusRing {
+			border-top-left-radius: calc(
+				var(--trigger-node--radius) + var(--canvas-node--status-radius-offset)
+			);
+			border-bottom-left-radius: calc(
+				var(--trigger-node--radius) + var(--canvas-node--status-radius-offset)
+			);
 		}
 	}
 
@@ -302,13 +317,28 @@ function onActivate(event: MouseEvent) {
 	&.configuration {
 		border-radius: calc(var(--canvas-node--height) / 2);
 
-		&.running::after,
-		&.waiting::after {
-			border-radius: calc(var(--canvas-node--height) / 2);
+		> .statusRing {
+			border-radius: calc(
+				var(--canvas-node--height) / 2 + var(--canvas-node--status-radius-offset)
+			);
 		}
 
 		.statusIcons {
 			right: unset;
+		}
+
+		// Sibling sub-nodes sit closer together than the default name width.
+		// Show one cut line, and let the label take the pointer so its title shows the full name.
+		&:not(.configurable) {
+			.description {
+				min-width: calc(var(--canvas-node--width) * 1.5);
+			}
+
+			.label {
+				display: block;
+				white-space: nowrap;
+				pointer-events: auto;
+			}
 		}
 	}
 
@@ -418,21 +448,22 @@ function onActivate(event: MouseEvent) {
 	}
 }
 
-/* stylelint-disable */
-.running::after,
-.waiting::after {
-	@include styles.status-animated-after;
+.statusRing {
+	$status-inset: 3px;
+	@include styles.status-animated-ring($status-inset);
+	// The ring starts at the padding edge. Keep its curve concentric with the node.
+	--canvas-node--status-radius-offset: calc(#{$status-inset} - var(--canvas-node--border-width));
+	border-radius: calc(var(--radius--lg) + var(--canvas-node--status-radius-offset));
 }
 
-.running::after {
+.running > .statusRing {
 	@include styles.status-running-animation;
 }
-.waiting::after {
+.waiting > .statusRing {
 	@include styles.status-waiting-animation;
 }
 
 @include styles.status-animation-definitions;
-/* stylelint-enable */
 
 .description {
 	top: 100%;

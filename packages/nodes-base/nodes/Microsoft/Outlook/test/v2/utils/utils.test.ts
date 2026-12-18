@@ -1,9 +1,13 @@
+import { DateTime } from 'luxon';
+import moment from 'moment-timezone';
 import type { INode } from 'n8n-workflow';
-import { NodeOperationError, UserError } from 'n8n-workflow';
+import { NodeOperationError } from 'n8n-workflow';
+import { UserError } from '@n8n/errors';
 
 import {
 	createMessage,
 	makeRecipient,
+	prepareAllDayRange,
 	prepareContactFields,
 	prepareFilterString,
 	simplifyOutputMessages,
@@ -424,5 +428,222 @@ describe('Test MicrosoftOutlookV2, validateMailbox', () => {
 		expect(caught?.description).not.toContain('evil');
 		expect(caught?.description).not.toContain('..');
 		expect(caught?.description).not.toContain('%2');
+	});
+});
+
+describe('Test MicrosoftOutlookV2, prepareAllDayRange', () => {
+	const node: INode = {
+		id: 'test-node',
+		name: 'Microsoft Outlook',
+		type: 'n8n-nodes-base.microsoftOutlook',
+		typeVersion: 2.2,
+		position: [0, 0],
+		parameters: {},
+	};
+
+	it.each([2, 2.1])('should not use the End before version 2.2 (version %s)', (typeVersion) => {
+		expect(
+			prepareAllDayRange({ ...node, typeVersion }, 0, '2026-12-20', '2026-12-24', 'UTC'),
+		).toEqual({ start: '2026-12-20T00:00:00', end: '2026-12-21T00:00:00' });
+	});
+
+	it.each([
+		['an empty End', '2026-12-20', ''],
+		['an End in the year 10000', '2026-12-01', '9999-12-31T23:30:00Z'],
+		['a Start in the year 10000', '9999-12-31T23:30:00Z', '2026-12-01'],
+		['a negative year', '-000001-01-01', '2026-12-01'],
+		['a next day in the year 10000', '9999-12-31', '9999-12-31'],
+		['an End that is null', '2026-12-20', null as unknown as string],
+		['an End that is undefined', '2026-12-20', undefined as unknown as string],
+	])('should reject %s', (_, start, end) => {
+		for (const typeVersion of [2.1, 2.2]) {
+			expect(() =>
+				prepareAllDayRange({ ...node, typeVersion }, 0, start, end, 'Europe/Berlin'),
+			).toThrow('Start or End is not valid for an all-day event');
+		}
+	});
+
+	it.each([
+		'10',
+		'10:30',
+		'10:30:00Z',
+		'1230Z',
+		'1230z',
+		'120000Z',
+		'120000.000Z',
+		'1230+0100',
+		'120000-05:00',
+		'1230[Europe/Berlin]',
+	])('should reject the time %s with no date as Start or End', (time) => {
+		expect(() => prepareAllDayRange(node, 0, '2026-12-01', time, 'UTC')).toThrow(
+			'Start or End is not valid for an all-day event',
+		);
+		expect(() => prepareAllDayRange(node, 0, time, '2026-12-24', 'UTC')).toThrow(
+			'Start or End is not valid for an all-day event',
+		);
+	});
+
+	it.each([
+		['20261224', '2026-12-24'],
+		['20261224T103000Z', '2026-12-24'],
+		['2026-12-24t10:00', '2026-12-24'],
+		['2026-W52-4', '2026-12-24'],
+		['2026-358', '2026-12-24'],
+		['2026-12-24T10:00:00.000+01:00[Europe/Berlin]', '2026-12-24'],
+		['202612', '2026-12-01'],
+		[DateTime.fromISO('2026-12-24T10:00:00', { zone: 'UTC' }) as unknown as string, '2026-12-24'],
+		[20261224 as unknown as string, '2026-12-24'],
+	])('should accept the date %s as Start or End', (value, date) => {
+		expect(prepareAllDayRange(node, 0, '2026-11-20', value, 'UTC')).toEqual({
+			start: '2026-11-20T00:00:00',
+			end: `${date}T00:00:00`,
+		});
+		expect(prepareAllDayRange(node, 0, value, '2026-12-31', 'UTC')).toEqual({
+			start: `${date}T00:00:00`,
+			end: '2026-12-31T00:00:00',
+		});
+	});
+
+	it('should not use a time with no date as End before version 2.2', () => {
+		expect(
+			prepareAllDayRange({ ...node, typeVersion: 2.1 }, 0, '2026-12-01', '10:30', 'UTC'),
+		).toEqual({ start: '2026-12-01T00:00:00', end: '2026-12-02T00:00:00' });
+	});
+
+	it('should use today for a time with no date as Start before version 2.2', () => {
+		vi.useFakeTimers({ toFake: ['Date'], now: new Date('2026-12-05T12:00:00Z') });
+		try {
+			expect(
+				prepareAllDayRange({ ...node, typeVersion: 2.1 }, 0, '10:30', '2026-12-24', 'UTC'),
+			).toEqual({ start: '2026-12-05T00:00:00', end: '2026-12-06T00:00:00' });
+		} finally {
+			vi.useRealTimers();
+		}
+	});
+
+	it.each([2, 2.1])(
+		'should reject an invalid End before version 2.2 (version %s)',
+		(typeVersion) => {
+			expect(() =>
+				prepareAllDayRange({ ...node, typeVersion }, 0, '2026-12-20', 'not a date', 'UTC'),
+			).toThrow('Start or End is not valid for an all-day event');
+		},
+	);
+
+	it.each([
+		[
+			'should convert offset input into the zone',
+			'2026-12-19T23:00:00.000Z',
+			'2026-12-23T23:00:00.000Z',
+			'Europe/Berlin',
+			{ start: '2026-12-20T00:00:00', end: '2026-12-24T00:00:00' },
+		],
+		[
+			'should drop the time of a later End',
+			'2026-12-20T09:30:00',
+			'2026-12-24T14:00:00',
+			'Europe/Berlin',
+			{ start: '2026-12-20T00:00:00', end: '2026-12-24T00:00:00' },
+		],
+		[
+			'should take the day in a zone to the west of the offset',
+			'2026-12-20T00:00:00.000+01:00',
+			'2026-12-20T00:00:00.000+01:00',
+			'America/New_York',
+			{ start: '2026-12-19T00:00:00', end: '2026-12-20T00:00:00' },
+		],
+		[
+			'should accept dates without a time',
+			'2026-12-20',
+			'2026-12-24',
+			'UTC',
+			{ start: '2026-12-20T00:00:00', end: '2026-12-24T00:00:00' },
+		],
+	])('%s', (_, start, end, timeZone, expected) => {
+		expect(prepareAllDayRange(node, 0, start, end, timeZone)).toEqual(expected);
+	});
+
+	it.each(['UTC', 'Etc/UTC', 'US/Eastern'])('should accept the time zone %s', (timeZone) => {
+		expect(
+			prepareAllDayRange(node, 0, '2026-12-20T09:30:00', '2026-12-23T10:00:00', timeZone),
+		).toEqual({ start: '2026-12-20T00:00:00', end: '2026-12-23T00:00:00' });
+	});
+
+	it('should accept every time zone in the Create Timezone list', () => {
+		const rejected = moment.tz.names().filter((timeZone) => {
+			try {
+				prepareAllDayRange(node, 0, '2026-12-20', '2026-12-24', timeZone);
+				return false;
+			} catch {
+				return true;
+			}
+		});
+
+		expect(rejected).toEqual([]);
+	});
+
+	it.each([
+		['2026-03-29T00:00:00', { start: '2026-03-29T00:00:00', end: '2026-03-30T00:00:00' }],
+		['2026-10-25T00:00:00', { start: '2026-10-25T00:00:00', end: '2026-10-26T00:00:00' }],
+	])('should end on the next calendar day on the DST change day %s', (date, expected) => {
+		expect(prepareAllDayRange(node, 0, date, date, 'Europe/Berlin')).toEqual(expected);
+	});
+
+	it.each([
+		['an invalid Start', 'not a date', '2026-12-24'],
+		['an invalid End', '2026-12-20', 'not a date'],
+	])('should reject %s', (_, start, end) => {
+		expect(() => prepareAllDayRange(node, 0, start, end, 'UTC')).toThrow(NodeOperationError);
+		expect(() => prepareAllDayRange(node, 0, start, end, 'UTC')).toThrow(
+			'Start or End is not valid for an all-day event',
+		);
+	});
+
+	it.each(['Not/AZone', 'W. Europe Standard Time', 'system', '+03:00', '\u221203:00'])(
+		'should reject the time zone %s',
+		(timeZone) => {
+			expect(() => prepareAllDayRange(node, 0, '2026-12-20', '2026-12-24', timeZone)).toThrow(
+				NodeOperationError,
+			);
+			expect(() => prepareAllDayRange(node, 0, '2026-12-20', '2026-12-24', timeZone)).toThrow(
+				'Timezone is not valid for an all-day event',
+			);
+		},
+	);
+
+	// The Santiago and Havana rows depend on the 2026 DST rules in the ICU data that ships with Node.
+	it.each([
+		[
+			'End',
+			'2026-09-05T00:00:00',
+			'2026-09-06T00:00:00',
+			{ start: '2026-09-05T00:00:00', end: '2026-09-06T00:00:00' },
+		],
+		[
+			'Start',
+			'2026-09-06T10:00:00',
+			'2026-09-06T12:00:00',
+			{ start: '2026-09-06T00:00:00', end: '2026-09-07T00:00:00' },
+		],
+	])(
+		'should send midnight when %s is on a day with no local midnight',
+		(_, start, end, expected) => {
+			// Precondition: local midnight does not exist on this day.
+			expect(DateTime.fromISO('2026-09-06', { zone: 'America/Santiago' }).startOf('day').hour).toBe(
+				1,
+			);
+			expect(prepareAllDayRange(node, 0, start, end, 'America/Santiago')).toEqual(expected);
+		},
+	);
+
+	it('should end on the next day when midnight repeats', () => {
+		// Precondition: the two times have different startOf('day') instants.
+		const [first, second] = ['2026-11-01T04:30:00Z', '2026-11-01T06:30:00Z'].map((time) =>
+			DateTime.fromISO(time, { zone: 'America/Havana' }).startOf('day').toMillis(),
+		);
+		expect(first).not.toBe(second);
+		expect(
+			prepareAllDayRange(node, 0, '2026-11-01T04:30:00Z', '2026-11-01T06:30:00Z', 'America/Havana'),
+		).toEqual({ start: '2026-11-01T00:00:00', end: '2026-11-02T00:00:00' });
 	});
 });

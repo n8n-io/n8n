@@ -13,6 +13,8 @@ import {
 	fetchAvailableCredentialTypes,
 	fetchAvailableTypes,
 	fetchSubWorkflowPolicyCheck,
+	fetchWorkflowAvailableCredentialTypes,
+	fetchWorkflowAvailableTypes,
 } from './type-availability-policies.api';
 import {
 	TYPE_AVAILABILITY_POLICIES_MODULE_ID,
@@ -24,6 +26,17 @@ const isRefusal = (error: unknown) =>
 
 const subWorkflowCheckKey = (parentWorkflowId: string, subWorkflowId: string) =>
 	`${parentWorkflowId}:${subWorkflowId}`;
+
+/** The project to read, and the workflow to read it through when the user may lack a role in it. */
+export type AvailabilitySource = { projectId: string; workflowId?: string };
+
+/**
+ * Both routes give the same answer for one project, so a request without a workflow is covered by
+ * one through a workflow of that project. Not the reverse: the project routes may be refused.
+ */
+const covers = (current: AvailabilitySource, wanted: AvailabilitySource) =>
+	current.projectId === wanted.projectId &&
+	(wanted.workflowId === undefined || current.workflowId === wanted.workflowId);
 
 function unavailableByName<T extends { name: string; available: boolean }>(
 	entries: T[],
@@ -43,9 +56,12 @@ export const useTypeAvailabilityPoliciesStore = defineStore(
 		);
 		const loadedProjectId = ref<string | null>(null);
 		const policyProject = shallowRef<Project | null>(null);
-		const requestedProjectId = ref<string | null>(null);
+		const requestedSource = shallowRef<AvailabilitySource | null>(null);
+		const requestedProjectId = computed(() => requestedSource.value?.projectId ?? null);
 		const isLoading = ref(false);
 		let latestRequest = 0;
+		let pendingLoad: Promise<void> | null = null;
+		let pendingSource: AvailabilitySource | null = null;
 
 		/**
 		 * Keyed by parent and sub-workflow, because the answer depends on whether the parent may
@@ -61,25 +77,39 @@ export const useTypeAvailabilityPoliciesStore = defineStore(
 			() => settingsStore.isModuleActive(TYPE_AVAILABILITY_POLICIES_MODULE_ID) ?? false,
 		);
 
-		async function fetchForProject(projectId: string): Promise<void> {
-			if (!isEnabled.value) return;
+		async function fetchForProject(
+			projectId: string,
+			{ workflowId }: { workflowId?: string } = {},
+		): Promise<void> {
+			await fetchForSource(workflowId === undefined ? { projectId } : { projectId, workflowId });
+		}
 
-			requestedProjectId.value = projectId;
+		async function fetchForSource(source: AvailabilitySource): Promise<void> {
+			if (!isEnabled.value) return;
+			if (pendingLoad && pendingSource && covers(pendingSource, source)) return await pendingLoad;
+
+			// A requested workflow that still covers the request is kept, so a later load or a retry
+			// after a failure reads through it again.
+			const current = requestedSource.value;
+			const target = current && covers(current, source) ? current : source;
+			requestedSource.value = target;
 			latestRequest++;
 
-			if (projectId === loadedProjectId.value) {
+			// Both routes give the same answer for one project, so a loaded answer is kept.
+			if (target.projectId === loadedProjectId.value) {
 				isLoading.value = false;
+				pendingLoad = null;
 				return;
 			}
 
-			await load(projectId);
+			await load(target);
 		}
 
 		/** Refetches the current project after the server's node set changed. */
 		async function reload(): Promise<void> {
-			if (!isEnabled.value || requestedProjectId.value === null) return;
+			if (!isEnabled.value || requestedSource.value === null) return;
 
-			await load(requestedProjectId.value);
+			await load(requestedSource.value);
 		}
 
 		/**
@@ -87,25 +117,43 @@ export const useTypeAvailabilityPoliciesStore = defineStore(
 		 * must describe the same project at the same time: either both maps are the project's or
 		 * neither is.
 		 */
-		async function load(projectId: string): Promise<void> {
+		async function load(source: AvailabilitySource): Promise<void> {
+			const promise = runLoad(source).finally(() => {
+				if (pendingLoad === promise) pendingLoad = null;
+			});
+			pendingLoad = promise;
+			pendingSource = source;
+			await promise;
+		}
+
+		async function runLoad({ projectId, workflowId }: AvailabilitySource): Promise<void> {
 			const request = ++latestRequest;
+			const context = rootStore.restApiContext;
 			isLoading.value = true;
 			try {
 				const [nodeTypes, credentialTypes, project] = await Promise.all([
-					fetchAvailableTypes(rootStore.restApiContext, projectId),
-					fetchAvailableCredentialTypes(rootStore.restApiContext, projectId),
-					getProject(rootStore.restApiContext, projectId).catch(() => null),
+					workflowId
+						? fetchWorkflowAvailableTypes(context, workflowId)
+						: fetchAvailableTypes(context, projectId),
+					workflowId
+						? fetchWorkflowAvailableCredentialTypes(context, workflowId)
+						: fetchAvailableCredentialTypes(context, projectId),
+					// Refused for a user without a role in the project, so the editor never names it.
+					getProject(context, projectId).catch(() => null),
 				]);
 				if (request !== latestRequest) return;
 
 				restrictedNodeTypes.value = unavailableByName(nodeTypes);
 				restrictedCredentialTypes.value = unavailableByName(credentialTypes);
-				policyProject.value = project;
+				policyProject.value =
+					project ?? (projectId === loadedProjectId.value ? policyProject.value : null);
 				loadedProjectId.value = projectId;
 			} catch (error) {
 				if (request !== latestRequest) return;
 
 				console.error('Failed to fetch available types for project', projectId, error);
+				if (projectId === loadedProjectId.value) return;
+
 				restrictedNodeTypes.value = new Map();
 				restrictedCredentialTypes.value = new Map();
 				policyProject.value = null;
@@ -199,7 +247,9 @@ export const useTypeAvailabilityPoliciesStore = defineStore(
 			restrictedCredentialTypes.value = new Map();
 			policyProject.value = null;
 			loadedProjectId.value = null;
-			requestedProjectId.value = null;
+			requestedSource.value = null;
+			pendingLoad = null;
+			pendingSource = null;
 			isLoading.value = false;
 		}
 
@@ -207,8 +257,11 @@ export const useTypeAvailabilityPoliciesStore = defineStore(
 			isEnabled,
 			isLoading,
 			loadedProjectId,
+			requestedProjectId,
+			requestedSource,
 			policyProject,
 			fetchForProject,
+			fetchForSource,
 			reload,
 			getNodeTypeAvailability,
 			isNodeTypeAvailable,

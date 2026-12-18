@@ -1,4 +1,5 @@
 import { Logger } from '@n8n/backend-common';
+import type { ProjectType } from '@n8n/api-types';
 import type { WorkflowEntity } from '@n8n/db';
 import { Container } from '@n8n/di';
 import type { Scope } from '@n8n/permissions';
@@ -56,10 +57,10 @@ export function dropRedactionPolicy(newWorkflow: WorkflowEntity): void {
 export async function getWorkflowProjectDetailsSafe(
 	ownershipService: OwnershipService,
 	workflowId: string,
-): Promise<{ projectId: string; projectName: string }> {
+): Promise<{ projectId: string; projectName: string; projectType?: ProjectType }> {
 	try {
 		const project = await ownershipService.getWorkflowProjectCached(workflowId);
-		return { projectId: project.id, projectName: project.name };
+		return { projectId: project.id, projectName: project.name, projectType: project.type };
 	} catch (error) {
 		Container.get(Logger).warn('Failed to resolve owning project for workflow', {
 			workflowId,

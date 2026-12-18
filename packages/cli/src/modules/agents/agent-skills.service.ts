@@ -5,6 +5,7 @@ import {
 	type AgentSkill,
 	type AgentSkillMutationResponse,
 	type SkillCreateMethod,
+	type SkillTelemetryContext,
 } from '@n8n/api-types';
 import { Logger } from '@n8n/backend-common';
 import { ProjectScopeService } from '@n8n/backend-services';
@@ -22,6 +23,7 @@ import {
 	type SkillTelemetryMethod,
 	type SkillTelemetrySource,
 	withTrimmedName,
+	withUnsentSkillFiles,
 } from '@/modules/skills';
 
 import {
@@ -31,12 +33,17 @@ import {
 import { AgentDefinitionService } from './agent-definition.service';
 import { AgentSaveCompletionService } from './agent-save-completion.service';
 import { AgentSkillRefsService } from './agent-skill-refs.service';
+import { AgentSkillVersionTelemetryService } from './agent-skill-version-telemetry.service';
 import type { Agent } from './entities/agent.entity';
 import { composeJsonConfig } from './json-config/agent-config-composition';
 import type { AgentSkillRefs } from './json-config/agent-document';
 import { AgentRepository } from './repositories/agent.repository';
 import { getAgentConfigHash, getAgentSkillHash } from './utils/agent-config-hash';
-import { markAgentDraftDirty, saveAgentDraftFenced } from './utils/agent-draft.utils';
+import {
+	assertAgentNotArchived,
+	markAgentDraftDirty,
+	saveAgentDraftFenced,
+} from './utils/agent-draft.utils';
 import { getAgentOrThrow } from './utils/get-agent-or-throw';
 import {
 	applySkillInstructionEdits,
@@ -61,6 +68,7 @@ export class AgentSkillsService {
 		private readonly transactionRunner: TransactionRunner,
 		private readonly projectScopeService: ProjectScopeService,
 		private readonly definitionService: AgentDefinitionService,
+		private readonly skillVersionTelemetry: AgentSkillVersionTelemetryService,
 	) {}
 
 	/** The skills of the agent draft, keyed by skill id: the versions that the draft runs. */
@@ -113,6 +121,7 @@ export class AgentSkillsService {
 		context: AgentMutationTelemetryContext,
 		availableTo: AgentSkillAvailability = 'project',
 		method?: SkillCreateMethod,
+		telemetry?: SkillTelemetryContext,
 	): Promise<AgentSkillMutationResponse> {
 		const { results } = await this.createSkillsBatch(
 			agentId,
@@ -121,6 +130,7 @@ export class AgentSkillsService {
 			context,
 			availableTo,
 			method,
+			telemetry,
 		);
 		return results[0];
 	}
@@ -132,6 +142,7 @@ export class AgentSkillsService {
 		context: AgentMutationTelemetryContext,
 		availableTo: AgentSkillAvailability = 'project',
 		method?: SkillCreateMethod,
+		telemetry?: SkillTelemetryContext,
 	): Promise<{ results: AgentSkillMutationResponse[]; saved: Agent; skillRefs: AgentSkillRefs }> {
 		if (skills.length === 0) {
 			throw new UserError('At least one skill is required.');
@@ -151,6 +162,9 @@ export class AgentSkillsService {
 		await this.skillAccess.assertCanCreate(context.user, {
 			projectId: availableTo === 'project' ? entity.projectId : null,
 		});
+		for (const body of bodies) {
+			await this.skillAccess.assertCanReadMentionedWorkflows(context.user, body);
+		}
 
 		const previous = await this.agentSkillRefs.readDraft(entity, {});
 		this.assertNoNameClashes(previous.skills, bodies);
@@ -185,10 +199,11 @@ export class AgentSkillsService {
 
 		this.logger.debug('Created and attached agent skills', { agentId, projectId, skillIds: ids });
 		await this.skillService.trackCreated(
-			context.user.id,
+			context.user,
 			ids,
 			telemetrySourceOf(context),
 			telemetryMethodOf(context, method),
+			telemetry,
 		);
 
 		return {
@@ -226,6 +241,8 @@ export class AgentSkillsService {
 			projectId,
 			'Agent not found',
 		);
+		// An unpinned skill update does not save the draft, so the draft fence does not see it.
+		assertAgentNotArchived(entity);
 
 		const skillRefs = await this.agentSkillRefs.refsForDraft(entity, {});
 		const ref = skillRefs.find((candidate) => candidate.id === skillId);
@@ -238,13 +255,22 @@ export class AgentSkillsService {
 		// Skills ignore `allowedTools`.
 		const { allowedTools: _allowedTools, ...changes } = updates;
 		const updated: AgentSkill = { ...existing, ...changes };
+		// A model reads no binary content, so it cannot send a binary file back. The builder
+		// prompt also says to send Markdown only, so its files replace only the Markdown files.
+		if (context.modifiedBy !== 'user' && 'references' in updates) {
+			updated.references = withUnsentSkillFiles(
+				existing.references ?? [],
+				updates.references ?? [],
+				{ keepNonMarkdown: context.modifiedBy === 'builder' },
+			);
+		}
 		if (instructionEdits?.length) {
 			if (updates.instructions !== undefined) {
 				throw new UserError('Pass either instructions or instructionEdits, not both.');
 			}
 			updated.instructions = applySkillInstructionEdits(existing.instructions, instructionEdits);
 		}
-		if ('references' in updates && !updates.references?.length) delete updated.references;
+		if ('references' in updates && !updated.references?.length) delete updated.references;
 		this.validateSkill(updated);
 
 		const nextAvailability = await this.availabilityChange(skillId, availableTo);
@@ -292,6 +318,7 @@ export class AgentSkillsService {
 			}
 		}
 		await this.skillAccess.assertCanEdit(context.user, [skillId]);
+		await this.skillAccess.assertCanReadMentionedWorkflows(context.user, updated, existing);
 
 		if (pinned) markAgentDraftDirty(entity);
 		const saved = await this.transactionRunner.run({}, async (ctx) => {
@@ -300,13 +327,17 @@ export class AgentSkillsService {
 				await this.agentSkillRefs.setAvailability(entity, skillId, nextAvailability, ctx, {
 					...moveOptions,
 					nameAfterMove: updated.name,
+					contentAfterMove: {
+						instructions: updated.instructions,
+						references: updated.references ?? [],
+					},
 				});
 			}
 			if (pinned) {
 				await saveAgentDraftFenced(this.agentRepository, entity, ctx);
 				await this.agentSkillRefs.unpinDraftRef(entity, skillId, ctx);
 			}
-			return await this.skillService.saveTrusted(
+			const result = await this.skillService.saveTrusted(
 				skillId,
 				{
 					name: updated.name,
@@ -318,6 +349,10 @@ export class AgentSkillsService {
 				context.user.id,
 				ctx,
 			);
+			if (pinned) {
+				await this.definitionService.captureVersion(entity, context.user, ctx, context.modifiedBy);
+			}
+			return result;
 		});
 
 		await this.skillService.refreshFollowingAgents(
@@ -325,16 +360,22 @@ export class AgentSkillsService {
 			context.pushRef,
 		);
 		const fresh = (await this.agentRepository.findByIdAndProjectId(entity.id, projectId)) ?? entity;
-		await this.saveCompletion.bodySaved(
-			buildAgentMutationEvent(
-				fresh,
-				await this.agentSkillRefs.refsForDraft(fresh, {}),
+		const nextSkillRefs = await this.agentSkillRefs.refsForDraft(fresh, {});
+		const mutationEvent = buildAgentMutationEvent(fresh, nextSkillRefs, projectId, context, [
+			'skills',
+		]);
+		if (pinned) {
+			mutationEvent.draftSkillPinState = await this.skillVersionTelemetry.recordVersionChanges({
+				agentId,
 				projectId,
-				context,
-				['skills'],
-			),
-			context.pushRef,
-		);
+				userId: context.user.id,
+				surface: context.modifiedBy,
+				origin: 'skill_edit_unpin',
+				previousSkillRefs: skillRefs,
+				nextSkillRefs,
+			});
+		}
+		await this.saveCompletion.bodySaved(mutationEvent, context.pushRef);
 
 		if (saved.created) {
 			await this.skillService.trackUpdated(

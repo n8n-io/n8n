@@ -24,7 +24,8 @@ function makeModelLookup(impl?: ModelLookup['list']): ModelLookup & { list: Mock
  * path where the credential can actually reach it.
  */
 function makeModelLookupServingDefault(credentialType: string) {
-	const defaultModel = LLM_PROVIDER_DEFAULTS[credentialType].defaultModel as string;
+	const { defaultModel } = LLM_PROVIDER_DEFAULTS[credentialType];
+	if (!defaultModel) throw new Error('This provider has no maintained default');
 	return makeModelLookup(async () => [{ name: defaultModel, value: defaultModel }]);
 }
 
@@ -44,6 +45,30 @@ function makeFreeCredits(
 }
 
 describe('agent_builder_resolve_llm tool', () => {
+	it('offers installed Ollama models and resolves the selected model', async () => {
+		const modelLookup = makeModelLookup(async () => [
+			{ name: 'gemma4:latest', value: 'gemma4:latest', metadata: { toolCall: true } },
+		]);
+		const tool = buildResolveLlmTool({
+			credentialProvider: makeProvider([
+				{ id: 'ollama-1', name: 'Local Ollama', type: 'ollamaApi' },
+			]),
+			modelLookup,
+			freeCredits: makeFreeCredits(),
+		});
+		expect(await tool.handler!({ provider: 'ollama' }, {})).toMatchObject({
+			ok: false,
+			reason: 'unknown_model',
+			availableModels: [{ value: 'gemma4:latest', metadata: { toolCall: true } }],
+		});
+		expect(await tool.handler!({ provider: 'ollama', model: 'gemma4:latest' }, {})).toMatchObject({
+			ok: true,
+			provider: 'ollama',
+			model: 'gemma4:latest',
+			credentialId: 'ollama-1',
+		});
+		expect(modelLookup.list).toHaveBeenCalledWith('ollama-1', 'ollamaApi', 'ollama');
+	});
 	it('auto-resolves when exactly one LLM-provider credential exists', async () => {
 		const credentialProvider = makeProvider([
 			{ id: 'c1', name: 'My OpenAI', type: 'openAiApi' },
@@ -60,7 +85,7 @@ describe('agent_builder_resolve_llm tool', () => {
 		expect(result).toEqual({
 			ok: true,
 			provider: 'openai',
-			model: 'gpt-5.6-terra',
+			model: 'gpt-6.1-terra',
 			credentialId: 'c1',
 			credentialName: 'My OpenAI',
 		});
@@ -84,7 +109,7 @@ describe('agent_builder_resolve_llm tool', () => {
 		expect(result).toEqual({
 			ok: true,
 			provider: 'openrouter',
-			model: 'anthropic/claude-sonnet-5',
+			model: 'anthropic/claude-sonnet-5.5',
 			credentialId: 'c2',
 			credentialName: 'My OpenRouter',
 		});
@@ -377,7 +402,7 @@ describe('agent_builder_resolve_llm tool', () => {
 			expect(result).toEqual({
 				ok: true,
 				provider: 'openrouter',
-				model: 'anthropic/claude-sonnet-5',
+				model: 'anthropic/claude-sonnet-5.5',
 				credentialId: 'c2',
 				credentialName: 'Work OpenRouter',
 			});
@@ -409,6 +434,7 @@ describe('agent_builder_resolve_llm tool', () => {
 			const credentialProvider = makeProvider([
 				{ id: 'c1', name: 'My OpenAI', type: 'openAiApi' },
 				{ id: 'c2', name: 'My Anthropic', type: 'anthropicApi' },
+				{ id: 'ollama-1', name: 'Local Ollama', type: 'ollamaApi' },
 			]);
 			const modelLookup = makeModelLookupServingDefault('anthropicApi');
 			const tool = buildResolveLlmTool({
@@ -421,22 +447,41 @@ describe('agent_builder_resolve_llm tool', () => {
 			expect(result).toEqual({
 				ok: true,
 				provider: 'anthropic',
-				model: 'claude-sonnet-5',
+				model: 'claude-sonnet-5-5',
 				credentialId: 'c2',
 				credentialName: 'My Anthropic',
 				autoPicked: true,
-				otherProviders: ['openai'],
+				otherProviders: ['openai', 'ollama'],
 			});
 		});
 
-		it('LLM_PROVIDER_PRIORITY covers every provider with a default model', () => {
-			// A provider without a default model (Microsoft Foundry) is never auto-picked.
+		it('offers installed Ollama models when no higher-priority provider is configured', async () => {
+			const tool = buildResolveLlmTool({
+				credentialProvider: makeProvider([
+					{ id: 'foundry-1', name: 'My Foundry', type: 'azureOpenAiApi' },
+					{ id: 'ollama-1', name: 'Local Ollama', type: 'ollamaApi' },
+				]),
+				modelLookup: makeModelLookup(async () => [
+					{ name: 'gemma4:latest', value: 'gemma4:latest', metadata: { toolCall: true } },
+				]),
+				freeCredits: makeFreeCredits(),
+			});
+
+			expect(await tool.handler!({}, {})).toMatchObject({
+				ok: false,
+				provider: 'ollama',
+				reason: 'unknown_model',
+				availableModels: [{ value: 'gemma4:latest', metadata: { toolCall: true } }],
+			});
+		});
+
+		it('LLM_PROVIDER_PRIORITY covers Ollama and all providers with a default model', () => {
 			const definedProviders = new Set(
 				Object.values(LLM_PROVIDER_DEFAULTS)
 					.filter((d) => d.defaultModel !== undefined)
 					.map((d) => d.provider),
 			);
-			expect(new Set(LLM_PROVIDER_PRIORITY)).toEqual(definedProviders);
+			expect(new Set(LLM_PROVIDER_PRIORITY)).toEqual(new Set([...definedProviders, 'ollama']));
 		});
 	});
 
@@ -565,7 +610,7 @@ describe('agent_builder_resolve_llm tool', () => {
 			expect(result).toEqual({
 				ok: true,
 				provider: 'anthropic',
-				model: 'claude-sonnet-5',
+				model: 'claude-sonnet-5-5',
 				credentialId: 'c1',
 				credentialName: 'My Anthropic',
 			});

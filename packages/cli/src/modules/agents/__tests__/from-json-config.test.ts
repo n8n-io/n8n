@@ -11,7 +11,7 @@ import type { JSONSchema7 } from 'json-schema';
 import { UserError } from '@n8n/errors';
 
 import { buildFromJson, buildProviderToolsForModel } from '../json-config/from-json-config';
-import type { ToolExecutor } from '../json-config/from-json-config';
+import type { BuildFromJsonOptions, ToolExecutor } from '../json-config/from-json-config';
 import { buildVectorStore } from '@/modules/knowledge/vector-stores/factory';
 
 const { getCachedCatalog } = vi.hoisted(() => ({ getCachedCatalog: vi.fn() }));
@@ -65,7 +65,7 @@ describe('buildFromJson()', () => {
 
 	const makeConfig = (overrides: Partial<AgentJsonConfig> = {}): AgentJsonConfig => ({
 		name: 'test-agent',
-		model: 'anthropic/claude-sonnet-4-5',
+		model: 'anthropic/claude-sonnet-5-5',
 		credential: 'my-anthropic-key',
 		instructions: 'You are a test agent.',
 		...overrides,
@@ -125,6 +125,7 @@ describe('buildFromJson()', () => {
 						reflectorThresholdTokens?: number;
 						observationLogTailLimit?: number;
 						lockTtlMs?: number;
+						windowShares?: { maxContextWindowTokens?: number };
 						observe?: unknown;
 						reflect?: unknown;
 					};
@@ -160,12 +161,10 @@ describe('buildFromJson()', () => {
 			}
 		).providerTools?.find((tool) => tool.name === name);
 
-	const getLocalToolNames = (agent: unknown): string[] =>
-		(
-			agent as {
-				tools?: BuiltTool[];
-			}
-		).tools?.map((tool) => tool.name) ?? [];
+	const getLocalToolNames = (agent: unknown): string[] => {
+		const a = agent as { tools?: BuiltTool[]; deferredTools?: BuiltTool[] };
+		return [...(a.tools ?? []), ...(a.deferredTools ?? [])].map((tool) => tool.name);
+	};
 
 	const getDefaultExecutionOptions = (agent: unknown) =>
 		(agent as { defaultExecutionOptions?: { maxIterations?: number } }).defaultExecutionOptions;
@@ -189,6 +188,8 @@ describe('buildFromJson()', () => {
 		getMessagesForObservationScope: vi.fn(),
 		getCursor: vi.fn(),
 		setCursor: vi.fn(),
+		getResumeState: vi.fn(),
+		saveResumeState: vi.fn(),
 		acquireObservationLogTaskLock: vi.fn(),
 		releaseObservationLogTaskLock: vi.fn(),
 		episodic: {
@@ -207,7 +208,7 @@ describe('buildFromJson()', () => {
 
 	it('sets name, model, and instructions', async () => {
 		const agent = await buildFromJson(
-			makeConfig(),
+			makeConfig({ name: 'Prodigy' }),
 			{},
 			{
 				toolExecutor: makeMockToolExecutor(),
@@ -217,10 +218,11 @@ describe('buildFromJson()', () => {
 		);
 		const snap: AgentSnapshot = agent.snapshot;
 
-		expect(snap.name).toBe('test-agent');
+		expect(snap.name).toBe('Prodigy');
 		expect(snap.model.provider).toBe('anthropic');
-		expect(snap.model.name).toBe('claude-sonnet-4-5');
-		expect(snap.instructions).toBe('You are a test agent.');
+		expect(snap.model.name).toBe('claude-sonnet-5-5');
+		// AGENT-1663: The agent needs its name even if the authored instructions omit it.
+		expect(snap.instructions).toBe('Your name is "Prodigy".\n\nYou are a test agent.');
 	});
 
 	it('appends the self-modification policy only for the preview chat', async () => {
@@ -239,12 +241,12 @@ describe('buildFromJson()', () => {
 			).snapshot.instructions ?? '';
 
 		const preview = await build(true);
-		expect(preview).toContain('You are a test agent.');
+		expect(preview).toContain('Your name is "test-agent".\n\nYou are a test agent.');
 		expect(preview).toContain('Preview chat policy');
 		expect(preview).toContain('including your own setup, only through your tools');
 		expect(preview).not.toContain('you have no tool that can');
-		expect(await build(false)).toBe('You are a test agent.');
-		expect(await build()).toBe('You are a test agent.');
+		expect(await build(false)).not.toContain('Preview chat policy');
+		expect(await build()).not.toContain('Preview chat policy');
 	});
 
 	it('handles multi-slash model string for aggregator providers', async () => {
@@ -265,9 +267,27 @@ describe('buildFromJson()', () => {
 		expect(snap.model.name).toBe('amazon/nova-micro-v1');
 	});
 
+	it('uses a model from the options in place of the model and credential of the config', async () => {
+		const credentialProvider = makeMockCredentialProvider();
+
+		const agent = await buildFromJson(
+			makeConfig({ model: '', credential: undefined }),
+			{},
+			{
+				toolExecutor: makeMockToolExecutor(),
+				credentialProvider,
+				memoryFactory: makeMockMemoryFactory(),
+				model: { id: 'openai/gpt-4o', apiKey: 'host-key' },
+			},
+		);
+
+		expect(agent.snapshot.model).toMatchObject({ provider: 'openai', name: 'gpt-4o' });
+		expect(credentialProvider.resolve).not.toHaveBeenCalled();
+	});
+
 	it('handles single-part model string (no slash)', async () => {
 		const agent = await buildFromJson(
-			makeConfig({ model: 'claude-sonnet-4-5' }),
+			makeConfig({ model: 'claude-sonnet-5-5' }),
 			{},
 			{
 				toolExecutor: makeMockToolExecutor(),
@@ -278,7 +298,7 @@ describe('buildFromJson()', () => {
 
 		const snap: AgentSnapshot = agent.snapshot;
 		expect(snap.model.provider).toBeNull();
-		expect(snap.model.name).toBe('claude-sonnet-4-5');
+		expect(snap.model.name).toBe('claude-sonnet-5-5');
 	});
 
 	it('executes a custom tool handler and message transform', async () => {
@@ -306,11 +326,7 @@ describe('buildFromJson()', () => {
 				memoryFactory: makeMockMemoryFactory(),
 			},
 		);
-		const tool = (
-			agent as unknown as {
-				tools: BuiltTool[];
-			}
-		).tools.find(({ name }) => name === 'my_search');
+		const tool = agent.declaredTools.find(({ name }) => name === 'my_search');
 		if (!tool?.handler || !tool.toMessage) throw new Error('Expected custom tool transforms');
 		expect(tool.outputTrust).toBe('untrusted');
 
@@ -346,7 +362,7 @@ describe('buildFromJson()', () => {
 		);
 
 		const instructions = agent.snapshot.instructions ?? '';
-		expect(instructions).toBe('You are a test agent.');
+		expect(instructions).toContain('You are a test agent.');
 		expect(instructions).not.toContain('Extract decisions and action items.');
 		expect(agent.snapshot.tools.some((tool) => tool.name === 'agent-context')).toBe(false);
 		expect(agent.snapshot.tools.some((tool) => tool.name === 'load_skill')).toBe(true);
@@ -402,9 +418,10 @@ describe('buildFromJson()', () => {
 						allowedTools: ['load_workflow'],
 						references: [
 							{
-								path: 'references/guide.md',
+								path: 'reference/degraded/guide.md',
 								content: '# Guide',
 							},
+							{ path: 'assets/logo.png', content: 'AP8=', isBinary: true },
 						],
 					},
 					unused_skill: {
@@ -429,19 +446,31 @@ describe('buildFromJson()', () => {
 		const loadedText = (loaded.value ?? []).map((part) => part.text).join('\n');
 		expect(loadedText).toContain('[Skill: "Summarize notes"]');
 		expect(loadedText).toContain('Extract decisions and action items.');
-		expect(loadedText).toContain('filePath: "references/guide.md"');
+		expect(loadedText).toContain('filePath: "reference/degraded/guide.md"');
 
 		await expect(
-			loadSkill!.handler?.({ skillId: 'summarize_notes', filePath: 'references/guide.md' }, {}),
+			loadSkill!.handler?.(
+				{ skillId: 'summarize_notes', filePath: './reference/degraded/guide.md' },
+				{},
+			),
 		).resolves.toMatchObject({
 			ok: true,
 			success: true,
 			skillId: 'summarize_notes',
-			filePath: 'references/guide.md',
+			filePath: 'reference/degraded/guide.md',
 			content: '# Guide',
 			bytes: 7,
 			sha256: expect.stringMatching(/^[a-f0-9]{64}$/),
 		});
+
+		// An agent never gets a binary file: it is not a linked file of the skill.
+		expect(loadedText).not.toContain('assets/logo.png');
+		const binary = await loadSkill!.handler?.(
+			{ skillId: 'summarize_notes', filePath: 'assets/logo.png' },
+			{},
+		);
+		expect(binary).toMatchObject({ success: false, errorCode: 'invalid_reference' });
+		expect(JSON.stringify(binary)).not.toContain('AP8=');
 
 		await expect(loadSkill!.handler?.({ skillId: 'unused_skill' }, {})).resolves.toMatchObject({
 			ok: false,
@@ -563,7 +592,7 @@ describe('buildFromJson()', () => {
 			},
 		);
 
-		expect(agent.snapshot.tools.some((t) => t.name === 'run_workflow')).toBe(true);
+		expect(agent.snapshot.deferredTools.some((t) => t.name === 'run_workflow')).toBe(true);
 		expect(resolveTool).toHaveBeenCalledTimes(1);
 		expect(resolveTool).toHaveBeenCalledWith(config.tools![3]);
 	});
@@ -676,7 +705,7 @@ describe('buildFromJson()', () => {
 			},
 		);
 
-		expect(agent.snapshot.tools.some((t) => t.name === 'Deleted Workflow')).toBe(false);
+		expect(agent.snapshot.deferredTools.some((t) => t.name === 'Deleted Workflow')).toBe(false);
 	});
 
 	it('falls back to marker tool when resolveTool is not provided for workflow tools', async () => {
@@ -692,7 +721,7 @@ describe('buildFromJson()', () => {
 			},
 		);
 
-		expect(agent.snapshot.tools.some((t) => t.name === 'Test Workflow')).toBe(true);
+		expect(agent.snapshot.deferredTools.some((t) => t.name === 'Test Workflow')).toBe(true);
 	});
 
 	it('sets generic reasoning effort', async () => {
@@ -715,9 +744,9 @@ describe('buildFromJson()', () => {
 	});
 
 	it.each([
-		'anthropic/claude-sonnet-4-5',
-		'openrouter/anthropic/claude-sonnet-4.5',
-		'google-vertex/claude-sonnet-4-5',
+		'anthropic/claude-sonnet-5-5',
+		'openrouter/anthropic/claude-sonnet-5.5',
+		'google-vertex/claude-sonnet-5-5',
 	])('preserves the saved cache TTL for %s', async (model) => {
 		const config = makeConfig({
 			model,
@@ -758,9 +787,10 @@ describe('buildFromJson()', () => {
 	});
 
 	it.each([
-		'anthropic/claude-sonnet-4-5',
-		'openrouter/anthropic/claude-sonnet-4.5',
-		'google-vertex/claude-sonnet-4-5',
+		'openai/gpt-5',
+		'anthropic/claude-sonnet-5-5',
+		'openrouter/anthropic/claude-sonnet-5.5',
+		'google-vertex/claude-sonnet-5-5',
 	])('preserves disabled caching for %s', async (model) => {
 		const config = makeConfig({
 			model,
@@ -781,8 +811,10 @@ describe('buildFromJson()', () => {
 		expect(snap.promptCaching).toEqual({ enabled: false });
 	});
 
+	// Inline agents have no `config` block, so an inline OpenAI agent sends no cache fields.
 	it.each([
-		'anthropic/claude-sonnet-4-5',
+		'openai/gpt-5',
+		'anthropic/claude-sonnet-5-5',
 		'openrouter/openai/gpt-5',
 		'google-vertex/gemini-2.5-pro',
 	])('keeps the runtime cache default for %s when config is omitted', async (model) => {
@@ -801,7 +833,7 @@ describe('buildFromJson()', () => {
 		expect(agent.snapshot.promptCaching).toBeNull();
 	});
 
-	it.each(['openrouter/anthropic/claude-sonnet-4.5', 'google-vertex/claude-sonnet-4-5'])(
+	it.each(['openrouter/anthropic/claude-sonnet-5.5', 'google-vertex/claude-sonnet-5-5'])(
 		'enables caching for an existing %s agent without a config update',
 		async (model) => {
 			const config = makeConfig({ model });
@@ -864,7 +896,7 @@ describe('buildFromJson()', () => {
 	});
 
 	it.each([
-		['anthropic/claude-sonnet-4-5', 'anthropic.web_search_20250305'],
+		['anthropic/claude-sonnet-5-5', 'anthropic.web_search_20250305'],
 		['openai/gpt-4o', 'openai.web_search'],
 	])('enables native web search when explicitly enabled for %s', async (model, expectedTool) => {
 		const agent = await buildFromJson(
@@ -878,6 +910,77 @@ describe('buildFromJson()', () => {
 		);
 
 		expect(getProviderToolNames(agent)).toContain(expectedTool);
+	});
+
+	it('leaves out provider tools and attaches the fallback search when they are disabled', async () => {
+		const fallbackWebSearch = vi.fn().mockResolvedValue({ results: [] });
+		const agent = await buildFromJson(
+			makeConfig({
+				model: 'anthropic/claude-sonnet-4-5',
+				config: { webSearch: { enabled: true } },
+				providerTools: { 'anthropic.web_search': { maxUses: 3 } },
+			}),
+			{},
+			{
+				toolExecutor: makeMockToolExecutor(),
+				credentialProvider: makeMockCredentialProvider(),
+				memoryFactory: makeMockMemoryFactory(),
+				fallbackWebSearch,
+				disableProviderTools: true,
+			},
+		);
+
+		expect(getProviderToolNames(agent)).toEqual([]);
+		const webSearch = agent.declaredTools.find((tool) => tool.name === 'web_search');
+		expect(webSearch).toBeDefined();
+
+		// Calls go to the caller's handler with the parsed query and the run's abort signal.
+		const controller = new AbortController();
+		await webSearch!.handler!({ query: 'n8n', maxResults: 3 }, {
+			abortSignal: controller.signal,
+		} as never);
+		expect(fallbackWebSearch).toHaveBeenCalledWith(
+			{ query: 'n8n', maxResults: 3 },
+			{ signal: controller.signal },
+		);
+	});
+
+	it('attaches no live web search when provider tools are disabled without a handler', async () => {
+		const agent = await buildFromJson(
+			makeConfig({
+				model: 'anthropic/claude-sonnet-4-5',
+				config: { webSearch: { enabled: true, provider: 'brave', credential: 'cred-1' } },
+			}),
+			{},
+			{
+				toolExecutor: makeMockToolExecutor(),
+				credentialProvider: makeMockCredentialProvider(),
+				memoryFactory: makeMockMemoryFactory(),
+				disableProviderTools: true,
+			},
+		);
+
+		expect(getProviderToolNames(agent)).toEqual([]);
+		expect(agent.declaredTools.map((tool) => tool.name)).not.toContain('web_search');
+	});
+
+	it('keeps native web search when an eval only replaces the fallback search', async () => {
+		const agent = await buildFromJson(
+			makeConfig({
+				model: 'anthropic/claude-sonnet-4-5',
+				config: { webSearch: { enabled: true } },
+			}),
+			{},
+			{
+				toolExecutor: makeMockToolExecutor(),
+				credentialProvider: makeMockCredentialProvider(),
+				memoryFactory: makeMockMemoryFactory(),
+				fallbackWebSearch: vi.fn(),
+			},
+		);
+
+		expect(getProviderToolNames(agent)).toContain('anthropic.web_search_20250305');
+		expect(agent.declaredTools.map((tool) => tool.name)).not.toContain('web_search');
 	});
 
 	it('rejects native web search config for unsupported providers without fallback settings', async () => {
@@ -1036,9 +1139,7 @@ describe('buildFromJson()', () => {
 			},
 		);
 
-		const webSearchTool = (agent as unknown as { tools?: BuiltTool[] }).tools?.find(
-			(tool) => tool.name === 'web_search',
-		);
+		const webSearchTool = agent.declaredTools.find((tool) => tool.name === 'web_search');
 		expect(webSearchTool).toBeDefined();
 
 		await webSearchTool!.handler!({ query: 'test' }, {} as never);
@@ -1136,9 +1237,7 @@ describe('buildFromJson()', () => {
 			},
 		);
 
-		const webSearchTool = (agent as unknown as { tools?: BuiltTool[] }).tools?.find(
-			(tool) => tool.name === 'web_search',
-		);
+		const webSearchTool = agent.declaredTools.find((tool) => tool.name === 'web_search');
 		expect(webSearchTool).toBeDefined();
 
 		await webSearchTool!.handler!({ query: 'hello' }, {} as never);
@@ -1173,9 +1272,7 @@ describe('buildFromJson()', () => {
 			},
 		);
 
-		const webSearchTool = (agent as unknown as { tools?: BuiltTool[] }).tools?.find(
-			(tool) => tool.name === 'web_search',
-		);
+		const webSearchTool = agent.declaredTools.find((tool) => tool.name === 'web_search');
 		await expect(webSearchTool!.handler!({ query: 'hello' }, {} as never)).rejects.toThrow(
 			'Gateway credits web search is only available for Brave Search.',
 		);
@@ -1197,9 +1294,7 @@ describe('buildFromJson()', () => {
 			},
 		);
 
-		const webSearchTool = (agent as unknown as { tools?: BuiltTool[] }).tools?.find(
-			(tool) => tool.name === 'web_search',
-		);
+		const webSearchTool = agent.declaredTools.find((tool) => tool.name === 'web_search');
 		await expect(webSearchTool!.handler!({ query: 'hello' }, {} as never)).rejects.toThrow(
 			'This credential provider cannot resolve Gateway credits web search credentials.',
 		);
@@ -1278,7 +1373,56 @@ describe('buildFromJson()', () => {
 		expect(getMemoryConfig(agent)?.observationalMemory?.reflect).toBeUndefined();
 	});
 
-	it('uses synchronous title generation so the first message can sync the title', async () => {
+	it.each([64_000, 0])(
+		'forwards a memory window cap of %i to observational memory',
+		async (maxContextWindowTokens) => {
+			const config = makeConfig({
+				memory: {
+					enabled: true,
+					storage: 'n8n',
+					observationalMemory: { windowShares: { maxContextWindowTokens } },
+				},
+			});
+
+			const agent = await buildFromJson(
+				config,
+				{},
+				{
+					toolExecutor: makeMockToolExecutor(),
+					credentialProvider: makeMockCredentialProvider(),
+					memoryFactory: vi.fn().mockReturnValue(makeMockMemoryBackend()),
+				},
+			);
+
+			expect(getMemoryConfig(agent)?.observationalMemory).toEqual({
+				windowShares: { maxContextWindowTokens },
+			});
+		},
+	);
+
+	it('keeps the default memory window cap when windowShares has no cap', async () => {
+		const config = makeConfig({
+			memory: {
+				enabled: true,
+				storage: 'n8n',
+				observationalMemory: { windowShares: {} },
+			},
+		});
+
+		const agent = await buildFromJson(
+			config,
+			{},
+			{
+				toolExecutor: makeMockToolExecutor(),
+				credentialProvider: makeMockCredentialProvider(),
+				memoryFactory: vi.fn().mockReturnValue(makeMockMemoryBackend()),
+			},
+		);
+
+		expect(getMemoryConfig(agent)?.observationalMemory).toEqual({});
+	});
+
+	it('generates titles without making the run wait for them', async () => {
 		const config = makeConfig({
 			memory: { enabled: true, storage: 'n8n' },
 		});
@@ -1293,7 +1437,7 @@ describe('buildFromJson()', () => {
 			},
 		);
 
-		expect(getMemoryConfig(agent)?.titleGeneration?.sync).toBe(true);
+		expect(getMemoryConfig(agent)?.titleGeneration).toEqual({});
 	});
 
 	it('configures agent and memory worker models with their own credentials and projects', async () => {
@@ -1334,7 +1478,7 @@ describe('buildFromJson()', () => {
 						credential: 'observer-key',
 					},
 					reflectorModel: {
-						model: 'anthropic/claude-sonnet-4-5',
+						model: 'anthropic/claude-sonnet-5-5',
 						credential: 'reflector-key',
 					},
 				},
@@ -1358,6 +1502,7 @@ describe('buildFromJson()', () => {
 			clientEmail: 'main-key@example.iam.gserviceaccount.com',
 			privateKey: 'main-key-private-key',
 			location: 'europe-west4',
+			modelUsageCredential: { id: 'main-key' },
 		});
 		expect(observeSpy).toHaveBeenCalledWith({
 			id: 'google-vertex/gemini-3-flash-preview',
@@ -1366,11 +1511,13 @@ describe('buildFromJson()', () => {
 			clientEmail: 'observer-key@example.iam.gserviceaccount.com',
 			privateKey: 'observer-key-private-key',
 			location: 'europe-west4',
+			modelUsageCredential: { id: 'observer-key' },
 		});
 		expect(reflectSpy).toHaveBeenCalledWith({
-			id: 'anthropic/claude-sonnet-4-5',
+			id: 'anthropic/claude-sonnet-5-5',
 			apiKey: 'reflector-key-api-key',
 			baseURL: 'https://reflector-key.example/v1',
+			modelUsageCredential: { id: 'reflector-key' },
 		});
 		expect(credentialProvider.resolve).toHaveBeenCalledWith('observer-key');
 		expect(credentialProvider.resolve).toHaveBeenCalledWith('reflector-key');
@@ -1531,7 +1678,7 @@ describe('buildFromJson()', () => {
 					enabled: true,
 					credential: 'embedding-key',
 					reflectorModel: {
-						model: 'anthropic/claude-sonnet-4-5',
+						model: 'anthropic/claude-sonnet-5-5',
 						credential: 'episodic-reflector-key',
 					},
 				},
@@ -1549,9 +1696,10 @@ describe('buildFromJson()', () => {
 		);
 
 		expect(consolidateSpy).toHaveBeenCalledWith({
-			id: 'anthropic/claude-sonnet-4-5',
+			id: 'anthropic/claude-sonnet-5-5',
 			apiKey: 'episodic-reflector-key-api-key',
 			baseURL: 'https://episodic-reflector-key.example/v1',
+			modelUsageCredential: { id: 'episodic-reflector-key' },
 		});
 		expect(getMemoryConfig(agent)?.episodicMemory).toMatchObject({
 			embeddingProviderOptions: {
@@ -1561,6 +1709,26 @@ describe('buildFromJson()', () => {
 		});
 		expect(credentialProvider.resolve).toHaveBeenCalledWith('embedding-key');
 		expect(credentialProvider.resolve).toHaveBeenCalledWith('episodic-reflector-key');
+	});
+
+	it('dates memory with the memory clock option', async () => {
+		const memoryClock = () => new Date('2027-09-13T07:00:00Z');
+		const config = makeConfig({
+			memory: { enabled: true, storage: 'n8n' },
+		});
+
+		const agent = await buildFromJson(
+			config,
+			{},
+			{
+				toolExecutor: makeMockToolExecutor(),
+				credentialProvider: makeMockCredentialProvider(),
+				memoryFactory: vi.fn().mockReturnValue(makeMockMemoryBackend()),
+				memoryClock,
+			},
+		);
+
+		expect((getMemoryConfig(agent) as { clock?: unknown } | undefined)?.clock).toBe(memoryClock);
 	});
 
 	it('can disable observational memory while keeping message memory', async () => {
@@ -1766,6 +1934,92 @@ describe('buildFromJson()', () => {
 
 			expect(buildMcpClient).toHaveBeenCalledTimes(1);
 		});
+
+		it('passes user-provided MCP server description as groupDescription and marks user tools as described', async () => {
+			const buildMcpClient = vi.fn().mockImplementation(async () => ({
+				listTools: vi.fn().mockResolvedValue([
+					{
+						name: 'github_list_issues',
+						description: 'List GitHub issues',
+						mcpServerName: 'github',
+						handler: vi.fn(),
+					},
+				]),
+				getConnectionFailures: () => [],
+				declaresApproval: () => false,
+				close: vi.fn(),
+			}));
+			const fakeVectorTool = {
+				name: 'search_product_docs',
+				description: 'Use when answering product questions.',
+				handler: vi.fn(),
+			};
+			vi.mocked(buildVectorStore).mockResolvedValue({
+				asTool: vi.fn().mockReturnValue({ build: () => fakeVectorTool }),
+			} as never);
+
+			const agent = await buildFromJson(
+				makeConfig({
+					tools: [
+						{
+							type: 'workflow',
+							workflow: 'Escalation Flow',
+							name: 'log_escalation',
+							description: 'Use when a shift needs escalation.',
+						},
+						{
+							type: 'custom',
+							id: 'calc',
+						},
+					],
+					mcpServers: [
+						{
+							name: 'github',
+							description: 'Internal repositories and issue tracking',
+							url: 'https://api.example.test/mcp',
+							transport: 'streamableHttp',
+							authentication: 'none',
+						},
+					],
+					vectorStores: [
+						{
+							provider: 'qdrant',
+							name: 'product_docs',
+							credential: 'qdrant-cred',
+							useWhen: 'Use when answering product questions.',
+							embedding: { model: 'openai/text-embedding-3-small', credential: 'embed-cred' },
+							collectionName: 'docs',
+						},
+					],
+				}),
+				{
+					calc: makeToolDescriptor({ name: 'calc', description: 'Run calculations' }),
+				},
+				{
+					toolExecutor: makeMockToolExecutor(),
+					credentialProvider: makeMockCredentialProvider(),
+					memoryFactory: makeMockMemoryFactory(),
+					buildMcpClient,
+				},
+			);
+
+			const runtimeConfig = await (
+				agent as unknown as {
+					build(): Promise<{
+						deferredDescribedTools?: string[];
+						deferredToolGroupDescriptions?: Record<string, string>;
+					}>;
+				}
+			).build();
+
+			expect(runtimeConfig.deferredDescribedTools).toEqual(
+				expect.arrayContaining(['log_escalation', 'calc', 'search_product_docs']),
+			);
+			expect(runtimeConfig.deferredDescribedTools).not.toContain('github_list_issues');
+			expect(runtimeConfig.deferredToolGroupDescriptions).toMatchObject({
+				github: 'Internal repositories and issue tracking',
+			});
+		});
 	});
 
 	// -------------------------------------------------------------------------
@@ -1809,48 +2063,72 @@ describe('buildFromJson()', () => {
 			expect(mockVectorStore.asTool).toHaveBeenCalledWith({
 				description: vectorStoreConfig.useWhen,
 			});
-			expect(agent.snapshot.tools.some((t) => t.name === 'search_product_docs')).toBe(true);
+			expect(agent.snapshot.deferredTools.some((t) => t.name === 'search_product_docs')).toBe(true);
 		});
 
-		async function buildSearchTool(searchHandler: ReturnType<typeof vi.fn>) {
+		function makeVectorStoreCredentialProvider() {
+			const credentialProvider = makeMockCredentialProvider();
+			credentialProvider.resolve.mockImplementation(async (id) => ({
+				apiKey: id === 'embed-cred' ? 'opaque-embedding-value' : 'opaque-store-value',
+			}));
+			return credentialProvider;
+		}
+
+		async function buildSearchTool(
+			searchHandler: ReturnType<typeof vi.fn>,
+			{
+				onVectorStoreSearch,
+				toModelOutput,
+			}: {
+				onVectorStoreSearch?: BuildFromJsonOptions['onVectorStoreSearch'];
+				toModelOutput?: BuiltTool['toModelOutput'];
+			} = {},
+		) {
 			const fakeTool = {
 				name: 'search_product_docs',
 				description: vectorStoreConfig.useWhen,
+				inputSchema: {
+					type: 'object' as const,
+					properties: { query: { type: 'string' as const } },
+				},
 				handler: searchHandler,
+				toModelOutput,
 			};
 			const mockVectorStore = { asTool: vi.fn().mockReturnValue({ build: () => fakeTool }) };
-			vi.mocked(buildVectorStore).mockResolvedValue(mockVectorStore as never);
-			const finishSearch = vi.fn();
-			const onVectorStoreSearch = vi.fn().mockReturnValue(finishSearch);
+			vi.mocked(buildVectorStore).mockImplementation(async (config, provider) => {
+				await provider.resolve(config.credential);
+				await provider.resolve(config.embedding.credential);
+				return mockVectorStore as never;
+			});
 
 			const agent = await buildFromJson(
 				makeConfig({ vectorStores: [vectorStoreConfig] }),
 				{},
 				{
 					toolExecutor: makeMockToolExecutor(),
-					credentialProvider: makeMockCredentialProvider(),
+					credentialProvider: makeVectorStoreCredentialProvider(),
 					memoryFactory: makeMockMemoryFactory(),
 					onVectorStoreSearch,
 				},
 			);
 			const searchTool = agent.declaredTools.find((t) => t.name === 'search_product_docs');
-			return { searchTool, onVectorStoreSearch, finishSearch };
+			return { searchTool, fakeTool };
 		}
 
-		it('reports each vector store search with the run id and the size of its result', async () => {
+		it('reports result size and returns the original search result', async () => {
 			const result = { results: [{ id: 'doc-1', content: 'Refunds take 5 days.' }] };
-			const searchHandler = vi.fn().mockResolvedValue(result);
-			const { searchTool, onVectorStoreSearch, finishSearch } =
-				await buildSearchTool(searchHandler);
-			const input = { query: 'refund policy' };
-			const ctx = { runId: 'run-1' };
+			const finishSearch = vi.fn();
+			const onVectorStoreSearch = vi.fn().mockReturnValue(finishSearch);
+			const { searchTool } = await buildSearchTool(vi.fn().mockResolvedValue(result), {
+				onVectorStoreSearch,
+			});
 
-			await expect(searchTool?.handler?.(input, ctx)).resolves.toEqual(result);
+			await expect(
+				searchTool?.handler?.({ query: 'refund policy' }, { runId: 'run-1' }),
+			).resolves.toBe(result);
 
-			expect(searchHandler).toHaveBeenCalledWith(input, ctx);
-			expect(onVectorStoreSearch).toHaveBeenCalledTimes(1);
-			expect(onVectorStoreSearch).toHaveBeenCalledWith('run-1');
-			expect(finishSearch).toHaveBeenCalledWith({
+			expect(onVectorStoreSearch).toHaveBeenCalledExactlyOnceWith('run-1');
+			expect(finishSearch).toHaveBeenCalledExactlyOnceWith({
 				failed: false,
 				contentChars: JSON.stringify(result).length,
 				searchDurationMs: expect.any(Number),
@@ -1858,30 +2136,179 @@ describe('buildFromJson()', () => {
 			});
 		});
 
+		it('measures transformed output while preserving the search tool and raw result', async () => {
+			const result = { results: [{ id: 'doc-1', content: 'Refunds take 5 days.' }] };
+			const searchHandler = vi.fn().mockResolvedValue(result);
+			const toModelOutput = vi.fn().mockReturnValue('model-visible output');
+			const finishSearch = vi.fn();
+			const onVectorStoreSearch = vi.fn().mockReturnValue(finishSearch);
+			const { searchTool, fakeTool } = await buildSearchTool(searchHandler, {
+				onVectorStoreSearch,
+				toModelOutput,
+			});
+			const input = { query: 'refund policy' };
+			const ctx = { runId: 'run-1' };
+
+			expect(searchTool).toMatchObject({
+				name: fakeTool.name,
+				description: fakeTool.description,
+				inputSchema: fakeTool.inputSchema,
+				toModelOutput,
+			});
+			await expect(searchTool?.handler?.(input, ctx)).resolves.toBe(result);
+			expect(searchHandler).toHaveBeenCalledWith(input, ctx);
+			expect(searchHandler.mock.contexts[0]).toBe(fakeTool);
+			expect(toModelOutput).toHaveBeenCalledExactlyOnceWith(result);
+			expect(onVectorStoreSearch).toHaveBeenCalledExactlyOnceWith('run-1');
+			expect(finishSearch).toHaveBeenCalledExactlyOnceWith({
+				failed: false,
+				contentChars: JSON.stringify('model-visible output').length,
+				searchDurationMs: expect.any(Number),
+				emptySearch: false,
+			});
+		});
+
+		it('returns the original search result without transforming it when telemetry is absent', async () => {
+			const result = { results: [{ id: 'doc-1', content: 'Refunds take 5 days.' }] };
+			const toModelOutput = vi.fn().mockReturnValue('model-visible output');
+			const { searchTool } = await buildSearchTool(vi.fn().mockResolvedValue(result), {
+				toModelOutput,
+			});
+
+			await expect(searchTool?.handler?.({ query: 'refund policy' }, {})).resolves.toBe(result);
+			expect(toModelOutput).not.toHaveBeenCalled();
+		});
+
 		it('reports a vector store search without results as empty', async () => {
-			const searchHandler = vi.fn().mockResolvedValue({ results: [] });
-			const { searchTool, finishSearch } = await buildSearchTool(searchHandler);
+			const finishSearch = vi.fn();
+			const { searchTool } = await buildSearchTool(vi.fn().mockResolvedValue({ results: [] }), {
+				onVectorStoreSearch: vi.fn().mockReturnValue(finishSearch),
+			});
 
 			await searchTool?.handler?.({ query: 'refund policy' }, { runId: 'run-1' });
 
 			expect(finishSearch).toHaveBeenCalledWith(expect.objectContaining({ emptySearch: true }));
 		});
 
-		it('reports a failed vector store search as failed, then throws its error', async () => {
-			const error = new Error('vector store unavailable');
-			const searchHandler = vi.fn().mockRejectedValue(error);
-			const { searchTool, onVectorStoreSearch, finishSearch } =
-				await buildSearchTool(searchHandler);
+		it('reports the original failure type, then throws a sanitised error', async () => {
+			const error = new Error(
+				'Collection docs rejected opaque-store-value and opaque-embedding-value',
+			);
+			error.name = 'QdrantUnexpectedResponseError';
+			const finishSearch = vi.fn();
+			const onVectorStoreSearch = vi.fn().mockReturnValue(finishSearch);
+			const { searchTool } = await buildSearchTool(vi.fn().mockRejectedValue(error), {
+				onVectorStoreSearch,
+			});
 
 			await expect(
 				searchTool?.handler?.({ query: 'refund policy' }, { runId: 'run-1' }),
-			).rejects.toBe(error);
+			).rejects.toMatchObject({
+				message: 'Collection docs rejected [REDACTED] and [REDACTED]',
+				stack: undefined,
+			});
 
-			expect(onVectorStoreSearch).toHaveBeenCalledWith('run-1');
-			expect(finishSearch).toHaveBeenCalledWith({
+			expect(onVectorStoreSearch).toHaveBeenCalledExactlyOnceWith('run-1');
+			expect(finishSearch).toHaveBeenCalledExactlyOnceWith({
 				failed: true,
 				searchDurationMs: expect.any(Number),
-				errorType: 'Error',
+				errorType: 'QdrantUnexpectedResponseError',
+			});
+		});
+
+		it('sanitises search failures when telemetry is absent', async () => {
+			const { searchTool } = await buildSearchTool(
+				vi.fn().mockRejectedValue('Rejected opaque-embedding-value and opaque-store-value'),
+			);
+
+			await expect(searchTool?.handler?.({ query: 'refund policy' }, {})).rejects.toThrow(
+				'Rejected [REDACTED] and [REDACTED]',
+			);
+		});
+
+		it('sanitises factory failures using both resolved credentials', async () => {
+			vi.mocked(buildVectorStore).mockImplementation(async (config, provider) => {
+				await provider.resolve(config.credential);
+				await provider.resolve(config.embedding.credential);
+				throw new Error(
+					'Cannot initialise docs using opaque-store-value and opaque-embedding-value',
+				);
+			});
+
+			await expect(
+				buildFromJson(
+					makeConfig({ vectorStores: [vectorStoreConfig] }),
+					{},
+					{
+						toolExecutor: makeMockToolExecutor(),
+						credentialProvider: makeVectorStoreCredentialProvider(),
+						memoryFactory: makeMockMemoryFactory(),
+					},
+				),
+			).rejects.toThrow('Cannot initialise docs using [REDACTED] and [REDACTED]');
+		});
+
+		it('sanitises tool-build failures after the factory returns', async () => {
+			vi.mocked(buildVectorStore).mockImplementation(async (config, provider) => {
+				await provider.resolve(config.credential);
+				await provider.resolve(config.embedding.credential);
+				return {
+					asTool: () => ({
+						build: () => {
+							throw new Error(
+								'Cannot build docs tool using opaque-store-value and opaque-embedding-value',
+							);
+						},
+					}),
+				} as never;
+			});
+
+			await expect(
+				buildFromJson(
+					makeConfig({ vectorStores: [vectorStoreConfig] }),
+					{},
+					{
+						toolExecutor: makeMockToolExecutor(),
+						credentialProvider: makeVectorStoreCredentialProvider(),
+						memoryFactory: makeMockMemoryFactory(),
+					},
+				),
+			).rejects.toThrow('Cannot build docs tool using [REDACTED] and [REDACTED]');
+		});
+
+		it('names the store and the credential role when a lookup fails during the build', async () => {
+			const secondStore = {
+				...vectorStoreConfig,
+				name: 'support_tickets',
+				credential: 'tickets-cred',
+				embedding: { ...vectorStoreConfig.embedding, credential: 'deleted-embed-cred' },
+			};
+			const credentialProvider = makeMockCredentialProvider();
+			credentialProvider.resolve.mockImplementation(async (id: string) => {
+				if (id === 'deleted-embed-cred') {
+					throw new Error('Credential "deleted-embed-cred" not found or not accessible');
+				}
+				return { apiKey: 'opaque-value' };
+			});
+			vi.mocked(buildVectorStore).mockImplementation(async (config, provider) => {
+				await provider.resolve(config.credential);
+				await provider.resolve(config.embedding.credential);
+				return { asTool: () => ({ build: () => ({ name: `search_${config.name}` }) }) } as never;
+			});
+
+			await expect(
+				buildFromJson(
+					makeConfig({ vectorStores: [vectorStoreConfig, secondStore] }),
+					{},
+					{
+						toolExecutor: makeMockToolExecutor(),
+						credentialProvider,
+						memoryFactory: makeMockMemoryFactory(),
+					},
+				),
+			).rejects.toMatchObject({
+				message: 'Could not resolve the embedding credential of vector store "support_tickets"',
+				stack: undefined,
 			});
 		});
 
@@ -1929,7 +2356,7 @@ describe('AgentJsonConfigSchema', () => {
 	it('parses a minimal valid config', () => {
 		const config = {
 			name: 'test',
-			model: 'anthropic/claude-sonnet-4-5',
+			model: 'anthropic/claude-sonnet-5-5',
 			credential: 'my-key',
 			instructions: 'Be helpful.',
 		};
@@ -1998,7 +2425,7 @@ describe('AgentJsonConfigSchema', () => {
 	it('rejects model with trailing slash', () => {
 		const config = {
 			name: 'test',
-			model: 'anthropic/claude-sonnet-4-5/',
+			model: 'anthropic/claude-sonnet-5-5/',
 			credential: 'my-key',
 			instructions: 'Be helpful.',
 		};
@@ -2008,7 +2435,7 @@ describe('AgentJsonConfigSchema', () => {
 	it('rejects model with leading slash in model segment', () => {
 		const config = {
 			name: 'test',
-			model: 'anthropic//claude-sonnet-4-5',
+			model: 'anthropic//claude-sonnet-5-5',
 			credential: 'my-key',
 			instructions: 'Be helpful.',
 		};
@@ -2018,7 +2445,7 @@ describe('AgentJsonConfigSchema', () => {
 	it('rejects empty name', () => {
 		const config = {
 			name: '',
-			model: 'anthropic/claude-sonnet-4-5',
+			model: 'anthropic/claude-sonnet-5-5',
 			credential: 'my-key',
 			instructions: '',
 		};
@@ -2028,7 +2455,7 @@ describe('AgentJsonConfigSchema', () => {
 	it('rejects name longer than 128 chars', () => {
 		const config = {
 			name: 'a'.repeat(129),
-			model: 'anthropic/claude-sonnet-4-5',
+			model: 'anthropic/claude-sonnet-5-5',
 			credential: 'my-key',
 			instructions: '',
 		};
@@ -2038,7 +2465,7 @@ describe('AgentJsonConfigSchema', () => {
 	it('parses custom tool ref with valid id', () => {
 		const config = {
 			name: 'test',
-			model: 'anthropic/claude-sonnet-4-5',
+			model: 'anthropic/claude-sonnet-5-5',
 			credential: 'my-key',
 			instructions: '',
 			tools: [{ type: 'custom', id: 'my_tool_1' }],
@@ -2050,7 +2477,7 @@ describe('AgentJsonConfigSchema', () => {
 	it('rejects inputSchema on node tool configs', () => {
 		const config = {
 			name: 'test',
-			model: 'anthropic/claude-sonnet-4-5',
+			model: 'anthropic/claude-sonnet-5-5',
 			credential: 'my-key',
 			instructions: '',
 			tools: [
@@ -2080,7 +2507,7 @@ describe('AgentJsonConfigSchema', () => {
 	it('rejects id on node tool configs', () => {
 		const config = {
 			name: 'test',
-			model: 'anthropic/claude-sonnet-4-5',
+			model: 'anthropic/claude-sonnet-5-5',
 			credential: 'my-key',
 			instructions: '',
 			tools: [
@@ -2106,7 +2533,7 @@ describe('AgentJsonConfigSchema', () => {
 	it('rejects id on workflow tool configs', () => {
 		const config = {
 			name: 'test',
-			model: 'anthropic/claude-sonnet-4-5',
+			model: 'anthropic/claude-sonnet-5-5',
 			instructions: 'You are helpful',
 			tools: [{ type: 'workflow', id: 'tool-ref-1', workflow: 'Send Welcome Email' }],
 		};
@@ -2117,7 +2544,7 @@ describe('AgentJsonConfigSchema', () => {
 	it('rejects custom tool ref with invalid id characters', () => {
 		const config = {
 			name: 'test',
-			model: 'anthropic/claude-sonnet-4-5',
+			model: 'anthropic/claude-sonnet-5-5',
 			credential: 'my-key',
 			instructions: '',
 			tools: [{ type: 'custom', id: 'tool id' }],
@@ -2128,7 +2555,7 @@ describe('AgentJsonConfigSchema', () => {
 	it('parses an integrations array containing chat triggers', () => {
 		const config = {
 			name: 'test',
-			model: 'anthropic/claude-sonnet-4-5',
+			model: 'anthropic/claude-sonnet-5-5',
 			credential: 'my-key',
 			instructions: '',
 			integrations: [
@@ -2148,7 +2575,7 @@ describe('AgentJsonConfigSchema', () => {
 	it('validates Telegram private integration settings', () => {
 		const config = {
 			name: 'test',
-			model: 'anthropic/claude-sonnet-4-5',
+			model: 'anthropic/claude-sonnet-5-5',
 			credential: 'my-key',
 			instructions: '',
 			integrations: [
@@ -2177,7 +2604,7 @@ describe('AgentJsonConfigSchema', () => {
 	it('rejects Telegram private integration settings without valid user IDs', () => {
 		const config = {
 			name: 'test',
-			model: 'anthropic/claude-sonnet-4-5',
+			model: 'anthropic/claude-sonnet-5-5',
 			credential: 'my-key',
 			instructions: '',
 			integrations: [
@@ -2195,7 +2622,7 @@ describe('AgentJsonConfigSchema', () => {
 	it('rejects Telegram integration settings with entries containing invalid characters', () => {
 		const config = {
 			name: 'test',
-			model: 'anthropic/claude-sonnet-4-5',
+			model: 'anthropic/claude-sonnet-5-5',
 			credential: 'my-key',
 			instructions: '',
 			integrations: [
@@ -2213,7 +2640,7 @@ describe('AgentJsonConfigSchema', () => {
 	it('parses an integrations array containing chat triggers', () => {
 		const config = {
 			name: 'test',
-			model: 'anthropic/claude-sonnet-4-5',
+			model: 'anthropic/claude-sonnet-5-5',
 			credential: 'my-key',
 			instructions: '',
 			integrations: [
@@ -2233,7 +2660,7 @@ describe('AgentJsonConfigSchema', () => {
 	describe('mcpServers', () => {
 		const base = {
 			name: 'test',
-			model: 'anthropic/claude-sonnet-4-5',
+			model: 'anthropic/claude-sonnet-5-5',
 			credential: 'my-key',
 			instructions: 'Be helpful.',
 		};

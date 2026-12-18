@@ -10,17 +10,24 @@ import type {
 	INodeExecutionData,
 	INodeProperties,
 } from 'n8n-workflow';
-import {
-	BaseError,
-	NodeConnectionTypes,
-	NodeOperationError,
-	OperationalError,
-	updateDisplayOptions,
-} from 'n8n-workflow';
+import { NodeConnectionTypes, NodeOperationError, updateDisplayOptions } from 'n8n-workflow';
+import { BaseError, OperationalError } from '@n8n/errors';
 import { OpenAI as OpenAIClient } from 'openai';
 
+import { createRunCancellation } from '@utils/agent-execution/createRunCancellation';
 import { promptTypeOptionsDeprecated } from '@utils/descriptions';
-import { getConnectedTools, getPromptInputByType, mergeCustomHeaders } from '@utils/helpers';
+import {
+	getConnectedTools,
+	getPromptInputByType,
+	mergeCustomHeaders,
+	getRequiredApiKey,
+} from '@utils/helpers';
+import {
+	bearerAuthHeaders,
+	getOpenAiClientIdentity,
+	organizationHeaders,
+	withoutHostEnvHeaders,
+} from '@utils/host-env-guard';
 import { getTracingConfig } from '@utils/tracing';
 
 import { assertOpenAiCredentialAllowsUrl } from '../../../helpers/credentials';
@@ -186,17 +193,22 @@ export async function execute(this: IExecuteFunctions, i: number): Promise<INode
 		assertOpenAiCredentialAllowsUrl(this.getNode(), credentials, options.baseURL);
 	}
 
-	const baseURL = (options.baseURL ?? credentials.url) as string;
+	const baseURL = (options.baseURL || credentials.url || 'https://api.openai.com/v1') as string;
 	const { openAiDefaultHeaders } = Container.get(AiConfig);
 	const defaultHeaders = mergeCustomHeaders(credentials, openAiDefaultHeaders ?? {});
 	const timeout = options.timeout;
 
 	const client = new OpenAIClient({
-		apiKey: credentials.apiKey as string,
+		apiKey: getRequiredApiKey(this.getNode(), credentials.apiKey),
 		maxRetries: options.maxRetries ?? 2,
 		timeout: timeout ?? 10000,
 		baseURL,
-		fetch: aiClientFetch,
+		...getOpenAiClientIdentity(credentials.organizationId),
+		fetch: withoutHostEnvHeaders(aiClientFetch, {
+			...bearerAuthHeaders(credentials.apiKey),
+			...organizationHeaders(credentials.organizationId),
+			...defaultHeaders,
+		}),
 		fetchOptions: {
 			dispatcher: getProxyAgent(
 				baseURL,
@@ -259,9 +271,10 @@ export async function execute(this: IExecuteFunctions, i: number): Promise<INode
 			? (this.getNodeParameter('threadId', i) as string)
 			: undefined;
 
+	const runCancellation = createRunCancellation(this.getExecutionCancelSignal());
 	const chainValues: IDataObject = {
 		content: input,
-		signal: this.getExecutionCancelSignal(),
+		signal: runCancellation.signal,
 		timeout: options.timeout ?? 10000,
 	};
 	let thread: OpenAIClient.Beta.Threads.Thread;
@@ -291,7 +304,11 @@ export async function execute(this: IExecuteFunctions, i: number): Promise<INode
 
 	let filteredResponse: IDataObject = {};
 	try {
-		const response = await agentExecutor.withConfig(getTracingConfig(this)).invoke(chainValues);
+		const response = await runCancellation.abortOnFailure(
+			agentExecutor
+				.withConfig(getTracingConfig(this))
+				.invoke(chainValues, { signal: runCancellation.signal }),
+		);
 		if (memory) {
 			await memory.saveContext({ input }, { output: response.output });
 

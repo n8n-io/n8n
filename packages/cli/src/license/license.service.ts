@@ -2,7 +2,7 @@ import { LicenseState, Logger } from '@n8n/backend-common';
 import { OutboundHttp, type HttpRequestClient, isHttpRequestError } from '@n8n/backend-network';
 import { EventService, UrlService } from '@n8n/backend-services';
 import { Time } from '@n8n/constants';
-import type { User } from '@n8n/db';
+import type { Person, User } from '@n8n/db';
 import { WorkflowRepository } from '@n8n/db';
 import { Service } from '@n8n/di';
 import { ensureError } from '@n8n/utils/errors/ensure-error';
@@ -41,11 +41,12 @@ export class LicenseService {
 		});
 	}
 
-	async getLicenseData() {
+	async getLicenseData({ includeRenewalError = true }: { includeRenewalError?: boolean } = {}) {
 		const triggerCount = await this.workflowRepository.getActiveTriggerCount();
 		const workflowsWithEvaluationsCount =
 			await this.workflowRepository.getWorkflowsWithEvaluationCount();
 		const mainPlan = this.license.getMainPlan();
+		const renewalHealth = await this.license.getRenewalHealth();
 
 		return {
 			usage: {
@@ -63,19 +64,24 @@ export class LicenseService {
 			license: {
 				planId: mainPlan?.productId ?? '',
 				planName: this.license.getPlanName(),
+				expiresAt: renewalHealth.expiresAt,
+				lastRenewalAttemptAt: renewalHealth.lastRenewalAttemptAt,
+				lastRenewalSuccessAt: renewalHealth.lastRenewalSuccessAt,
+				lastRenewalError: includeRenewalError ? renewalHealth.lastRenewalError : null,
+				renewalFailingSince: renewalHealth.renewalFailingSince,
 			},
 		};
 	}
 
-	async requestEnterpriseTrial(user: User) {
+	async requestEnterpriseTrial(person: Person) {
 		await this.http.request({
 			url: 'https://enterprise.n8n.io/enterprise-trial',
 			method: 'POST',
 			body: {
 				licenseType: 'enterprise',
-				firstName: user.firstName,
-				lastName: user.lastName,
-				email: user.email,
+				firstName: person.firstName,
+				lastName: person.lastName,
+				email: person.email,
 				instanceUrl: this.urlService.getWebhookBaseUrl(),
 			},
 			json: true,

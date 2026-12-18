@@ -3,6 +3,9 @@ import userEvent from '@testing-library/user-event';
 import { nextTick } from 'vue';
 import { createComponentRenderer } from '@/__tests__/render';
 import { mockedStore, waitAllPromises } from '@/__tests__/utils';
+import { isModalPrefetchEnabled } from '@/__tests__/prefetchModals';
+
+vi.mock('@/app/composables/usePrefetchModals');
 import { useUsageStore } from '../usage.store';
 import SettingsUsageAndPlan from './SettingsUsageAndPlan.vue';
 import { useUIStore } from '@/app/stores/ui.store';
@@ -604,6 +607,145 @@ describe('SettingsUsageAndPlan', () => {
 				const reopenedInput = await findByPlaceholderText('Activation key');
 				expect(reopenedInput).toHaveValue('');
 			});
+		});
+	});
+
+	describe('modal prefetch', () => {
+		beforeEach(() => {
+			usersStore.currentUser = { globalScopes: ['community:register'] } as IUser;
+		});
+
+		it('prefetches the enrollment modal after the Community plan loads', async () => {
+			usageStore.planName = 'Community';
+			// The page catches errors from this call, so record the value and assert it below.
+			let enabledWhileLoading: boolean | undefined;
+			usageStore.getLicenseInfo = vi.fn(async () => {
+				enabledWhileLoading = isModalPrefetchEnabled(COMMUNITY_PLUS_ENROLLMENT_MODAL);
+			});
+
+			renderComponent();
+			await waitAllPromises();
+
+			expect(enabledWhileLoading).toBe(false);
+			expect(isModalPrefetchEnabled(COMMUNITY_PLUS_ENROLLMENT_MODAL)).toBe(true);
+		});
+
+		it('does not prefetch the enrollment modal on another plan', async () => {
+			usageStore.planName = 'Enterprise';
+
+			renderComponent();
+			await waitAllPromises();
+
+			expect(isModalPrefetchEnabled(COMMUNITY_PLUS_ENROLLMENT_MODAL)).toBe(false);
+		});
+
+		it('does not prefetch the enrollment modal for a user who cannot register', async () => {
+			usageStore.planName = 'Community';
+			usersStore.currentUser = { globalScopes: [] } as unknown as IUser;
+
+			renderComponent();
+			await waitAllPromises();
+
+			expect(isModalPrefetchEnabled(COMMUNITY_PLUS_ENROLLMENT_MODAL)).toBe(false);
+		});
+	});
+
+	describe('license renewal failure warning', () => {
+		const failingLicenseData = (overrides: Record<string, string | null> = {}) => ({
+			usage: {
+				activeWorkflowTriggers: { limit: -1, value: 0, warningThreshold: 0.8 },
+				workflowsHavingEvaluations: { value: 0, limit: 0 },
+			},
+			license: {
+				planId: 'enterprise-2024',
+				planName: 'Enterprise',
+				expiresAt: '2026-12-17T12:00:00.000Z',
+				lastRenewalAttemptAt: '2026-12-14T12:00:00.000Z',
+				lastRenewalSuccessAt: '2026-12-10T12:00:00.000Z',
+				lastRenewalError: 'ECONNREFUSED 10.0.0.5:443 internal-host',
+				renewalFailingSince: '2026-12-14T12:00:00.000Z',
+				...overrides,
+			},
+		});
+
+		beforeEach(() => {
+			vi.useFakeTimers({ toFake: ['Date', 'setInterval', 'clearInterval'] });
+			vi.setSystemTime(new Date('2026-12-14T13:00:00.000Z'));
+		});
+
+		afterEach(() => {
+			vi.useRealTimers();
+		});
+
+		it('shows the warning with failing-since and expiry dates to license:manage users and omits raw error text', async () => {
+			rbacStore.setGlobalScopes(['license:manage']);
+			usageStore.setData(failingLicenseData());
+
+			const { getByTestId } = renderComponent();
+			await waitAllPromises();
+
+			const notice = getByTestId('license-renewal-warning');
+			expect(notice).toBeVisible();
+			expect(notice).toHaveTextContent(
+				'License renewal failing since Dec 14, 2026, expires Dec 17, 2026.',
+			);
+			expect(notice).not.toHaveTextContent('ECONNREFUSED');
+			expect(notice).not.toHaveTextContent('internal-host');
+		});
+
+		it('switches to "expired on ..." once expiresAt is in the past', async () => {
+			vi.setSystemTime(new Date('2026-12-18T12:00:00.000Z'));
+			rbacStore.setGlobalScopes(['license:manage']);
+			usageStore.setData(failingLicenseData());
+
+			const { getByTestId } = renderComponent();
+			await waitAllPromises();
+
+			expect(getByTestId('license-renewal-warning')).toHaveTextContent(
+				'License renewal failing since Dec 14, 2026, expired on Dec 17, 2026.',
+			);
+		});
+
+		it('switches to "expired on ..." when expiry passes while the page is open', async () => {
+			vi.setSystemTime(new Date('2026-12-17T11:59:30.000Z'));
+			rbacStore.setGlobalScopes(['license:manage']);
+			usageStore.setData(failingLicenseData());
+
+			const { getByTestId } = renderComponent();
+			await waitAllPromises();
+			expect(getByTestId('license-renewal-warning')).toHaveTextContent('expires Dec 17, 2026');
+
+			vi.advanceTimersByTime(60_000);
+			await nextTick();
+
+			expect(getByTestId('license-renewal-warning')).toHaveTextContent('expired on Dec 17, 2026');
+		});
+
+		it('hides the warning for users without license:manage', async () => {
+			rbacStore.setGlobalScopes([]);
+			usageStore.setData(failingLicenseData());
+
+			const { queryByTestId } = renderComponent();
+			await waitAllPromises();
+
+			expect(queryByTestId('license-renewal-warning')).toBeNull();
+		});
+
+		it('hides the warning when renewal is healthy', async () => {
+			rbacStore.setGlobalScopes(['license:manage']);
+			usageStore.setData(
+				failingLicenseData({
+					lastRenewalAttemptAt: '2026-12-14T12:00:00.000Z',
+					lastRenewalSuccessAt: '2026-12-14T12:00:00.000Z',
+					lastRenewalError: null,
+					renewalFailingSince: null,
+				}),
+			);
+
+			const { queryByTestId } = renderComponent();
+			await waitAllPromises();
+
+			expect(queryByTestId('license-renewal-warning')).toBeNull();
 		});
 	});
 });

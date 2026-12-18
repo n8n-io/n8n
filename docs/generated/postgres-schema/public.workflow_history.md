@@ -9,9 +9,11 @@
 | connections | json |  | false |  |  |  |
 | createdAt | timestamp(3) with time zone | CURRENT_TIMESTAMP(3) | false |  |  |  |
 | description | text |  | true |  |  |  |
+| isDisposable | boolean | false | false |  |  | True for a version that a tool saved and no person has kept since, by naming it. Pruning and compaction may remove it even if it has a name |
 | name | varchar(128) |  | true |  |  |  |
 | nodeGroups | json | '[]'::json | false |  |  |  |
 | nodes | json |  | false |  |  |  |
+| settings | json | '{}'::json | false |  |  | Version-scoped workflow settings, e.g. {"engineType":"v2"}. An empty object means the version has no version-scoped setting |
 | updatedAt | timestamp(3) with time zone | CURRENT_TIMESTAMP(3) | false |  |  |  |
 | versionId | varchar(36) |  | false | [public.workflow_entity](public.workflow_entity.md) [public.workflow_publication_trigger_status](public.workflow_publication_trigger_status.md) [public.workflow_publish_history](public.workflow_publish_history.md) [public.workflow_published_version](public.workflow_published_version.md) [public.workflow_review_request_workflow](public.workflow_review_request_workflow.md) |  |  |
 | workflowId | varchar(36) |  | false |  | [public.workflow_entity](public.workflow_entity.md) |  |
@@ -26,8 +28,10 @@
 | workflow_history_autosaved_not_null | n | NOT NULL autosaved |
 | workflow_history_connections_not_null | n | NOT NULL connections |
 | workflow_history_createdAt_not_null | n | NOT NULL "createdAt" |
+| workflow_history_isDisposable_not_null | n | NOT NULL "isDisposable" |
 | workflow_history_nodeGroups_not_null | n | NOT NULL "nodeGroups" |
 | workflow_history_nodes_not_null | n | NOT NULL nodes |
+| workflow_history_settings_not_null | n | NOT NULL settings |
 | workflow_history_updatedAt_not_null | n | NOT NULL "updatedAt" |
 | workflow_history_versionId_not_null | n | NOT NULL "versionId" |
 | workflow_history_workflowId_not_null | n | NOT NULL "workflowId" |
@@ -58,9 +62,11 @@ erDiagram
   json connections
   timestamp_3__with_time_zone createdAt
   text description
+  boolean isDisposable
   varchar_128_ name
   json nodeGroups
   json nodes
+  json settings
   timestamp_3__with_time_zone updatedAt
   varchar_36_ versionId
   varchar_36_ workflowId FK

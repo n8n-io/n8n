@@ -388,6 +388,21 @@ const referencedNodesTestCases: Array<{ caseName: string; node: INode; expected:
 		expected: ['Edit "Fields" 2'],
 	},
 	{
+		caseName: 'Should correctly detect node names with a backslash',
+		node: {
+			parameters: {
+				// The node is named "C:\temp", so the expression has the backslash escaped
+				url: "={{ $('C:\\\\temp').item.json.name }}",
+			},
+			type: 'n8n-nodes-base.httpRequest',
+			typeVersion: 4.2,
+			position: [220, 220],
+			id: 'edc36001-aee7-4052-b66e-cf127f4b6ea5',
+			name: 'HTTP Request',
+		},
+		expected: ['C:\\temp'],
+	},
+	{
 		caseName: 'Should not detect invalid expressions',
 		node: {
 			parameters: {

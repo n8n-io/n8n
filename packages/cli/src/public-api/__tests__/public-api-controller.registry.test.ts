@@ -5,11 +5,13 @@ import type { AuthStrategyRegistry } from '@n8n/backend-services/auth';
 import { UNLIMITED_LICENSE_QUOTA } from '@n8n/constants';
 import type { AuthenticatedRequest, User } from '@n8n/db';
 import {
+	ApiHidden,
 	ApiKeyScope,
 	ApiResponse,
 	Body,
 	ControllerRegistryMetadata,
 	Deprecated,
+	EnabledWhen,
 	Get,
 	Middleware,
 	Param,
@@ -17,9 +19,12 @@ import {
 	ProjectScope,
 	Query,
 	RequiresUserQuota,
+	StreamJsonResponse,
 } from '@n8n/decorators';
 import type { Controller, MultipartUploadLimits } from '@n8n/decorators';
 import { Container, Service } from '@n8n/di';
+import type { SecurityContext } from '@n8n/permissions';
+import cookieParser from 'cookie-parser';
 import express from 'express';
 import { Readable } from 'node:stream';
 import request from 'supertest';
@@ -46,11 +51,13 @@ describe('PublicApiControllerRegistry', () => {
 	const eventService = mock<EventService>();
 	const idempotencyKeyService = mock<IdempotencyKeyService>();
 	const logger = mock<Logger>();
-	const authenticatedUser = mock<User>({ id: 'user-1' });
+	const authenticatedUser = mock<User>({ id: 'user-1', kind: 'person' });
 
 	function activate(): express.Express {
 		const app = express();
 		app.use(express.json());
+		// mirrors the app-wide cookie parser, which the session cookie strategy reads
+		app.use(cookieParser());
 		// mirrors the app-wide bodyParser, which defaults an absent body to `{}`
 		app.use((req, _res, next) => {
 			req.body ??= {};
@@ -260,6 +267,83 @@ describe('PublicApiControllerRegistry', () => {
 			.expect(401, { message: 'Unauthorized' });
 
 		expect(response.headers['www-authenticate']).toBeUndefined();
+		// A request that carried no credential is anonymous, so nothing was rejected.
+		expect(eventService.emit).not.toHaveBeenCalledWith('auth-request-rejected', expect.anything());
+	});
+
+	it('reports a 401 for an API key the strategies refused, by the route pattern', async () => {
+		@Service()
+		class WidgetsPublicController {
+			@Get('/:widgetId')
+			@ApiResponse(200)
+			method() {
+				return { ok: true };
+			}
+		}
+		markPublicApiController(WidgetsPublicController as Controller, '/widgets');
+		authStrategyRegistry.authenticate.mockResolvedValue({ authenticated: false, challenges: [] });
+
+		await request(activate())
+			.get('/api/v1/widgets/12')
+			.set('x-n8n-api-key', 'not-a-key')
+			.expect(401, { message: 'Unauthorized' });
+
+		expect(eventService.emit).toHaveBeenCalledWith('auth-request-rejected', {
+			method: 'GET',
+			endpoint: '/v1/widgets/:widgetId',
+			reason: 'api_key_invalid',
+			statusCode: 401,
+		});
+	});
+
+	it('reports a 401 for a bearer token the strategies refused as an invalid session', async () => {
+		@Service()
+		class WidgetsPublicController {
+			@Get('/')
+			@ApiResponse(200)
+			method() {
+				return { ok: true };
+			}
+		}
+		markPublicApiController(WidgetsPublicController as Controller, '/widgets');
+		authStrategyRegistry.authenticate.mockResolvedValue({ authenticated: false, challenges: [] });
+
+		await request(activate())
+			.get('/api/v1/widgets')
+			.set('Authorization', 'Bearer not-a-token')
+			.expect(401, { message: 'Unauthorized' });
+
+		expect(eventService.emit).toHaveBeenCalledWith('auth-request-rejected', {
+			method: 'GET',
+			endpoint: '/v1/widgets',
+			reason: 'session_invalid',
+			statusCode: 401,
+		});
+	});
+
+	it('reports a 401 for a session cookie the strategies refused as an invalid session', async () => {
+		@Service()
+		class WidgetsPublicController {
+			@Get('/')
+			@ApiResponse(200)
+			method() {
+				return { ok: true };
+			}
+		}
+		markPublicApiController(WidgetsPublicController as Controller, '/widgets');
+		authStrategyRegistry.authenticate.mockResolvedValue({ authenticated: false, challenges: [] });
+
+		await request(activate())
+			.get('/api/v1/widgets')
+			.set('Cookie', 'n8n-auth=not-a-jwt')
+			.expect(401, { message: 'Unauthorized' });
+
+		expect(eventService.emit).toHaveBeenCalledWith('auth-request-rejected', {
+			method: 'GET',
+			endpoint: '/v1/widgets',
+			reason: 'session_invalid',
+			statusCode: 401,
+		});
 	});
 
 	it('omits the Deprecation header when @Deprecated is absent', async () => {
@@ -294,14 +378,114 @@ describe('PublicApiControllerRegistry', () => {
 			.set({ 'x-n8n-client': 'editor-ui', 'user-agent': 'n8n-cli/1.0' })
 			.expect(200);
 
-		expect(eventService.emit).toHaveBeenCalledWith('public-api-invoked', {
-			userId: 'user-1',
-			path: '/widgets/w-1',
-			method: 'GET',
-			apiVersion: 'v1',
-			userAgent: 'n8n-cli/1.0',
-			client: 'editor_ui',
-		});
+		// wait for the event to be emitted, since it happens after the response is sent
+		await vi.waitFor(() =>
+			expect(eventService.emit).toHaveBeenCalledWith('public-api-invoked', {
+				userId: 'user-1',
+				userKind: 'person',
+				route: 'GET /widgets/{widgetId}',
+				result: '2xx',
+				apiVersion: 'v1',
+				userAgent: 'n8n-cli/1.0',
+				client: 'editor_ui',
+			}),
+		);
+	});
+
+	it.each(['service', 'person'] as const)(
+		'emits public-api-invoked with the kind of a %s caller',
+		async (kind) => {
+			authStrategyRegistry.authenticate.mockImplementation(async (req: AuthenticatedRequest) => {
+				req.user = mock<User>({ id: 'user-1', kind });
+				return { authenticated: true };
+			});
+
+			@Service()
+			class WidgetsPublicController {
+				@Get('/')
+				@ApiResponse(200)
+				method() {
+					return { ok: true };
+				}
+			}
+			markPublicApiController(WidgetsPublicController as Controller, '/widgets');
+
+			await request(activate()).get('/api/v1/widgets').expect(200);
+
+			// wait for the event to be emitted, since it happens after the response is sent
+			await vi.waitFor(() =>
+				expect(eventService.emit).toHaveBeenCalledWith(
+					'public-api-invoked',
+					expect.objectContaining({ userId: 'user-1', userKind: kind }),
+				),
+			);
+		},
+	);
+
+	it('serves an authenticated call that names no user and emits no public-api-invoked', async () => {
+		authStrategyRegistry.authenticate.mockResolvedValue({ authenticated: true });
+
+		@Service()
+		class WidgetsPublicController {
+			@Get('/')
+			@ApiResponse(200)
+			method() {
+				return { ok: true };
+			}
+		}
+		markPublicApiController(WidgetsPublicController as Controller, '/widgets');
+
+		await request(activate()).get('/api/v1/widgets').expect(200);
+
+		expect(
+			eventService.emit.mock.calls.filter(([event]) => event === 'public-api-invoked'),
+		).toHaveLength(0);
+	});
+
+	it('names a route by its template, so two ids share one route name', async () => {
+		@Service()
+		class WidgetsPublicController {
+			@Get('/:widgetId')
+			@ApiResponse(200)
+			method() {
+				return { ok: true };
+			}
+		}
+		markPublicApiController(WidgetsPublicController as Controller, '/widgets');
+
+		const app = activate();
+		await request(app).get('/api/v1/widgets/w-1').expect(200);
+		await request(app).get('/api/v1/widgets/w-2').expect(200);
+
+		const routeMatcher = expect.objectContaining({ route: 'GET /widgets/{widgetId}' });
+		await vi.waitFor(() =>
+			expect(
+				eventService.emit.mock.calls.filter(([event]) => event === 'public-api-invoked'),
+			).toEqual([
+				['public-api-invoked', routeMatcher],
+				['public-api-invoked', routeMatcher],
+			]),
+		);
+	});
+
+	it('does not emit public-api-invoked for a call that fails authentication', async () => {
+		authStrategyRegistry.authenticate.mockResolvedValue({ authenticated: false, challenges: [] });
+
+		@Service()
+		class WidgetsPublicController {
+			@Get('/')
+			@ApiResponse(200)
+			method() {
+				return { ok: true };
+			}
+		}
+		markPublicApiController(WidgetsPublicController as Controller, '/widgets');
+
+		await request(activate()).get('/api/v1/widgets').expect(401);
+
+		expect(
+			eventService.emit.mock.calls.filter(([event]) => event === 'public-api-invoked'),
+		).toHaveLength(0);
 	});
 
 	describe('success response without a DTO', () => {
@@ -321,10 +505,43 @@ describe('PublicApiControllerRegistry', () => {
 		});
 	});
 
+	describe('streamed JSON response', () => {
+		class StreamedWidgetDto extends Z.class({
+			name: z.string(),
+			data: z.custom<Record<string, unknown>>(
+				(value) => typeof value === 'object' && value !== null,
+			),
+		}) {}
+
+		it('sends the DTO output as chunked JSON and replaces a circular reference', async () => {
+			const data: Record<string, unknown> = { rows: [1, 2] };
+			data.self = data;
+
+			@Service()
+			class WidgetsPublicController {
+				@Get('/')
+				@ApiResponse(200, StreamedWidgetDto)
+				@StreamJsonResponse()
+				list() {
+					return { name: 'widget', data, internal: 'secret' };
+				}
+			}
+			markPublicApiController(WidgetsPublicController as Controller, '/widgets');
+
+			const response = await request(activate()).get('/api/v1/widgets').expect(200);
+
+			expect(response.text).toBe(
+				'{"name":"widget","data":{"rows":[1,2],"self":"[Circular Reference]"}}',
+			);
+			expect(response.headers['content-type']).toBe('application/json; charset=utf-8');
+			expect(response.headers['transfer-encoding']).toBe('chunked');
+		});
+	});
+
 	describe('validation failures', () => {
 		class WidgetValidationDto extends Z.class({
 			name: z.string(),
-			active: z.undefined({ invalid_type_error: 'is read-only' }),
+			active: z.undefined({ error: 'is read-only' }).optional(),
 		}) {}
 
 		it('returns the formatted message as a 400', async () => {
@@ -463,6 +680,55 @@ describe('PublicApiControllerRegistry', () => {
 			registerScopedRoute();
 
 			await request(activate()).get('/api/v1/widgets/12').expect(403);
+
+			expect(eventService.emit).toHaveBeenCalledWith('auth-request-rejected', {
+				user: authenticatedUser,
+				method: 'GET',
+				endpoint: '/v1/widgets/:widgetId',
+				reason: 'scope',
+				statusCode: 403,
+			});
+		});
+
+		it('names the login of a service account when the scope check denies access', async () => {
+			vi.mocked(userHasScopes).mockResolvedValue(false);
+			authStrategyRegistry.authenticate.mockImplementation(async (req: AuthenticatedRequest) => {
+				req.user = authenticatedUser;
+				req.ctx = {
+					security: mock<SecurityContext>({
+						subIdentityId: 'token-1',
+						subjectClaim: { sourceId: 'source-1', issuer: 'https://idp.example', subject: 'bot' },
+					}),
+				};
+				return { authenticated: true };
+			});
+			registerScopedRoute();
+
+			await request(activate()).get('/api/v1/widgets/12').expect(403);
+
+			expect(eventService.emit).toHaveBeenCalledWith(
+				'auth-request-rejected',
+				expect.objectContaining({
+					reason: 'scope',
+					statusCode: 403,
+					loginId: 'token-1',
+					loginSourceId: 'source-1',
+				}),
+			);
+		});
+
+		it('leaves the login out of the event when the request has no security context', async () => {
+			vi.mocked(userHasScopes).mockResolvedValue(false);
+			registerScopedRoute();
+
+			await request(activate()).get('/api/v1/widgets/12').expect(403);
+
+			const rejected = eventService.emit.mock.calls.find(
+				([name]) => name === 'auth-request-rejected',
+			);
+			expect(rejected).toBeDefined();
+			expect(rejected?.[1]).not.toHaveProperty('loginId');
+			expect(rejected?.[1]).not.toHaveProperty('loginSourceId');
 		});
 
 		it('hands the parsed value to the handler when the scope check passes', async () => {
@@ -549,6 +815,22 @@ describe('PublicApiControllerRegistry', () => {
 				.set('Content-Type', 'application/json')
 				.send({ name: 'a' })
 				.expect(200);
+		});
+
+		it('parses the body with abortEarly so that parsing stops at the first issue', async () => {
+			const safeParse = vi.spyOn(WidgetBodyDto, 'safeParse');
+
+			await request(activate())
+				.post('/api/v1/widgets/required')
+				.set('Content-Type', 'application/json')
+				.send({ name: 'a' })
+				.expect(200);
+
+			expect(safeParse).toHaveBeenCalledWith(
+				{ name: 'a' },
+				expect.objectContaining({ abortEarly: true }),
+			);
+			safeParse.mockRestore();
 		});
 
 		it('accepts application/json with parameters', async () => {
@@ -713,7 +995,12 @@ describe('PublicApiControllerRegistry', () => {
 			it('keeps the scope check ahead of multipart parsing', async () => {
 				authStrategyRegistry.authenticate.mockImplementation(async (req: AuthenticatedRequest) => {
 					req.user = authenticatedUser;
-					req.tokenGrant = { scopes: [], apiKeyScopes: [], subject: authenticatedUser };
+					req.tokenGrant = {
+						scopes: [],
+						apiKeyScopes: [],
+						apiKeyId: 'key-1',
+						subject: authenticatedUser,
+					};
 					return { authenticated: true };
 				});
 
@@ -742,6 +1029,14 @@ describe('PublicApiControllerRegistry', () => {
 					.expect(403);
 
 				expect(response.body).toEqual({ message: 'Forbidden' });
+				expect(eventService.emit).toHaveBeenCalledWith('auth-request-rejected', {
+					user: authenticatedUser,
+					apiKeyId: 'key-1',
+					method: 'POST',
+					endpoint: '/v1/widgets/upload-scoped',
+					reason: 'scope',
+					statusCode: 403,
+				});
 			});
 
 			it('hands the parsed body to a controller middleware, not only to the handler', async () => {
@@ -830,6 +1125,13 @@ describe('PublicApiControllerRegistry', () => {
 				message: '/users path can only be used with a valid license. See https://n8n.io/pricing/',
 			});
 			expect(handler).not.toHaveBeenCalled();
+			expect(eventService.emit).toHaveBeenCalledWith('auth-request-rejected', {
+				user: authenticatedUser,
+				method: 'GET',
+				endpoint: '/v1/widgets',
+				reason: 'quota',
+				statusCode: 403,
+			});
 		});
 
 		it('leaves a route without the decorator unaffected when over quota', async () => {
@@ -877,6 +1179,90 @@ describe('PublicApiControllerRegistry', () => {
 			const response = await request(activate()).get('/api/v1/widgets').expect(403);
 
 			expect(response.body).toEqual({ message: 'Forbidden' });
+		});
+	});
+
+	describe('@EnabledWhen', () => {
+		function registerConditionalRoute(
+			isEnabled: () => boolean,
+			handler = vi.fn(() => ({ ok: true })),
+		) {
+			@Service()
+			class WidgetsPublicController {
+				@Get('/')
+				@ApiResponse(200)
+				@ApiKeyScope('workflow:create')
+				@EnabledWhen(isEnabled)
+				method() {
+					return handler();
+				}
+			}
+			markPublicApiController(WidgetsPublicController as Controller, '/widgets');
+		}
+
+		it('answers 404 like an unknown path, before auth and the handler, when the condition is false', async () => {
+			const handler = vi.fn(() => ({ ok: true }));
+			registerConditionalRoute(() => false, handler);
+
+			await request(activate()).get('/api/v1/widgets').expect(404, { message: 'not found' });
+
+			expect(authStrategyRegistry.authenticate).not.toHaveBeenCalled();
+			expect(handler).not.toHaveBeenCalled();
+		});
+
+		it('reads the condition on each request', async () => {
+			let enabled = false;
+			registerConditionalRoute(() => enabled);
+			authStrategyRegistry.authenticate.mockImplementation(async (req: AuthenticatedRequest) => {
+				req.user = authenticatedUser;
+				req.tokenGrant = {
+					scopes: [],
+					apiKeyScopes: ['workflow:create'],
+					subject: authenticatedUser,
+				};
+				return { authenticated: true };
+			});
+			const app = activate();
+
+			await request(app).get('/api/v1/widgets').expect(404);
+			enabled = true;
+			await request(app).get('/api/v1/widgets').expect(200, { ok: true });
+		});
+	});
+
+	describe('@ApiHidden', () => {
+		it('serves a route marked @ApiHidden and still checks its API key scope', async () => {
+			const grantApiKeyScopes = (
+				apiKeyScopes: NonNullable<AuthenticatedRequest['tokenGrant']>['apiKeyScopes'],
+			) =>
+				authStrategyRegistry.authenticate.mockImplementation(async (req: AuthenticatedRequest) => {
+					req.user = authenticatedUser;
+					req.tokenGrant = {
+						scopes: [],
+						apiKeyScopes,
+						subject: authenticatedUser,
+					};
+					return { authenticated: true };
+				});
+
+			@Service()
+			class WidgetsPublicController {
+				@Get('/')
+				@ApiResponse(200)
+				@ApiKeyScope('workflow:create')
+				@ApiHidden()
+				method() {
+					return { ok: true };
+				}
+			}
+			markPublicApiController(WidgetsPublicController as Controller, '/widgets');
+			const app = activate();
+
+			grantApiKeyScopes(['workflow:create']);
+			await request(app).get('/api/v1/widgets').expect(200, { ok: true });
+
+			grantApiKeyScopes(['workflow:read']);
+			await request(app).get('/api/v1/widgets').expect(403, { message: 'Forbidden' });
 		});
 	});
 

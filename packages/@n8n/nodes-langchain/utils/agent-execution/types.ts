@@ -1,6 +1,6 @@
 import type { AIMessage } from '@langchain/core/messages';
 import type { IDataObject, GenericValue } from 'n8n-workflow';
-import type { ZodType } from 'zod';
+import type { ZodType } from 'zod/v3';
 
 /**
  * Represents a tool call request from an LLM.
@@ -41,6 +41,12 @@ export type ToolCallData = {
 		errored?: boolean;
 	};
 	observation: string;
+	/**
+	 * Index of the item this step belongs to. Lets buildSteps() keep concurrent
+	 * batch items' histories separate when previousRequests from multiple items
+	 * end up merged into the same metadata (see executeBatch's batch merge).
+	 */
+	itemIndex?: number;
 };
 
 /**
@@ -70,6 +76,14 @@ export type ThinkingContentBlock = {
 export type RedactedThinkingContentBlock = {
 	type: 'redacted_thinking';
 	data: string;
+};
+
+/**
+ * Text content block
+ */
+export type TextContentBlock = {
+	type: 'text';
+	text: string;
 };
 
 /**
@@ -151,6 +165,15 @@ export type ThinkingMetadata = {
 	deepseek?: DeepSeekThinkingMetadata;
 };
 
+/** Running `ai.agent.*` counts of a top-level agent run, carried from one round to the next. */
+export type AgentTracingTotals = {
+	toolCallsRequested: number;
+	toolCallsCompleted: number;
+	iterations: number;
+	memoryLoads: number;
+	memorySaves: number;
+};
+
 /**
  * Metadata for engine requests and responses.
  */
@@ -173,6 +196,10 @@ export type RequestResponseMetadata = {
 	hitl?: HitlMetadata;
 	/** LangChain tool name (preserves the LLM's chosen tool for reverse-lookup). */
 	toolName?: string;
+	/** Text the model wrote in the same turn before its tool calls */
+	modelText?: string;
+	/** Running `ai.agent.*` tracing counts across the rounds of a top-level agent run */
+	tracingTotals?: AgentTracingTotals;
 };
 
 /**
@@ -211,6 +238,11 @@ export function isThinkingBlock(block: unknown): block is ThinkingContentBlock {
 		typeof block.signature === 'string'
 	);
 }
+
+/**
+ * Placeholder tool call ID used when a streaming model does not return one.
+ */
+export const UNKNOWN_TOOL_CALL_ID = 'unknown';
 
 /**
  * Internal key used to stash user arguments that collide with engine metadata.

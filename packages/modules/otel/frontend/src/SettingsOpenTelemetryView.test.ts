@@ -1,7 +1,7 @@
 import { createComponentRenderer, mockedStore } from '@n8n/frontend-test-utils';
 import { createTestingPinia } from '@pinia/testing';
 import userEvent from '@testing-library/user-event';
-import { screen, waitFor } from '@testing-library/vue';
+import { fireEvent, screen, waitFor } from '@testing-library/vue';
 
 import type { OtelSettingsResponse } from './otel.api';
 import { useOtelStore } from './otel.store';
@@ -50,7 +50,7 @@ vi.mock('./otel.api', () => ({
 }));
 
 const makeSettings = (overrides: Partial<OtelSettingsResponse> = {}): OtelSettingsResponse => ({
-	enabled: false,
+	enabled: true,
 	exporterProtocol: 'http/protobuf',
 	exporterEndpoint: 'http://localhost:4318',
 	exporterTracingPath: '/v1/traces',
@@ -64,6 +64,7 @@ const makeSettings = (overrides: Partial<OtelSettingsResponse> = {}): OtelSettin
 	injectOutbound: true,
 	productionExecutionsOnly: true,
 	envManagedFields: [],
+	samplerUsesSampleRate: true,
 	...overrides,
 });
 
@@ -72,7 +73,17 @@ const render = (options = {}) => {
 	return {
 		pinia,
 		store: mockedStore(useOtelStore, pinia),
-		...createComponentRenderer(SettingsOpenTelemetryView, { pinia })(options),
+		...createComponentRenderer(SettingsOpenTelemetryView, {
+			pinia,
+			// Test the form controls without the per-field layout, tooltip portals, and SVG trees.
+			global: {
+				stubs: {
+					N8nSettingsRow: { template: '<div><slot name="info" /><slot name="action" /></div>' },
+					N8nTooltip: { template: '<slot />' },
+					N8nIcon: true,
+				},
+			},
+		})(options),
 	};
 };
 
@@ -89,9 +100,8 @@ const typeIntoUnitInput = async (input: HTMLElement, value: string) => {
 };
 
 const selectProtocol = async (optionLabel: string) => {
-	const select = screen.getByTestId('otel-exporter-protocol');
-	await userEvent.click(select.querySelector('input')!);
-	await userEvent.click(await screen.findByText(optionLabel));
+	await userEvent.click(screen.getByTestId('otel-exporter-protocol'));
+	await userEvent.click(await screen.findByRole('option', { name: optionLabel }));
 };
 
 // ── tests ─────────────────────────────────────────────────────────────────────
@@ -113,6 +123,23 @@ describe('SettingsOpenTelemetryView', () => {
 		const { getByTestId, queryByTestId } = render();
 		expect(getByTestId('otel-loading')).toBeInTheDocument();
 		expect(queryByTestId('otel-exporter-endpoint')).not.toBeInTheDocument();
+	});
+
+	it('hides collector and tracing settings until OpenTelemetry is enabled', async () => {
+		getOtelSettingsMock.mockResolvedValue(makeSettings({ enabled: false }));
+		updateOtelSettingsMock.mockResolvedValue(makeSettings({ enabled: true }));
+
+		const { getByTestId, queryByTestId } = render();
+
+		await waitFor(() => expect(getByTestId('otel-enabled-toggle')).toBeInTheDocument());
+		expect(queryByTestId('otel-exporter-endpoint')).not.toBeInTheDocument();
+		expect(queryByTestId('otel-sample-rate')).not.toBeInTheDocument();
+
+		await userEvent.click(getByTestId('otel-enabled-toggle'));
+		await waitFor(() => {
+			expect(getByTestId('otel-exporter-endpoint')).toBeInTheDocument();
+			expect(getByTestId('otel-sample-rate')).toBeInTheDocument();
+		});
 	});
 
 	it('renders all settings fields after fetch completes', async () => {
@@ -184,13 +211,15 @@ describe('SettingsOpenTelemetryView', () => {
 
 		await userEvent.click(getByTestId('otel-enabled-toggle'));
 
-		await waitFor(() => expect(getByTestId('otel-enabled-toggle')).toHaveTextContent('Enabled'));
+		await waitFor(() =>
+			expect(getByTestId('otel-enabled-toggle')).toHaveAttribute('aria-checked', 'true'),
+		);
 		expect(getByText(/Tracing is on/)).toBeInTheDocument();
 		expect(queryByTestId('settings-save-bar')).not.toBeInTheDocument();
 	});
 
 	it('disables the save bar while the status save is in flight', async () => {
-		getOtelSettingsMock.mockResolvedValue(makeSettings({ enabled: false }));
+		getOtelSettingsMock.mockResolvedValue(makeSettings({ enabled: true }));
 		updateOtelSettingsMock.mockReturnValue(new Promise(() => {}));
 
 		const { getByTestId } = render();
@@ -205,9 +234,9 @@ describe('SettingsOpenTelemetryView', () => {
 		expect(updateOtelSettingsMock).toHaveBeenCalledTimes(1);
 	});
 
-	it('saves only the status when enabling and keeps pending form edits unsaved', async () => {
-		getOtelSettingsMock.mockResolvedValue(makeSettings({ enabled: false }));
-		updateOtelSettingsMock.mockResolvedValue(makeSettings({ enabled: true }));
+	it('saves only the status when disabling and keeps pending form edits unsaved', async () => {
+		getOtelSettingsMock.mockResolvedValue(makeSettings({ enabled: true }));
+		updateOtelSettingsMock.mockResolvedValue(makeSettings({ enabled: false }));
 
 		const { getByTestId, store } = render();
 		await waitFor(() => expect(getByTestId('otel-exporter-endpoint')).toBeInTheDocument());
@@ -220,9 +249,9 @@ describe('SettingsOpenTelemetryView', () => {
 		await waitFor(() => {
 			expect(updateOtelSettingsMock).toHaveBeenCalledWith(
 				expect.anything(),
-				expect.objectContaining({ enabled: true, exporterEndpoint: 'http://localhost:4318' }),
+				expect.objectContaining({ enabled: false, exporterEndpoint: 'http://localhost:4318' }),
 			);
-			expect(store.savedSettings.enabled).toBe(true);
+			expect(store.savedSettings.enabled).toBe(false);
 		});
 		expect(store.settings.exporterEndpoint).toBe('http://localhost:4318x');
 		expect(getByTestId('settings-save-bar')).toBeInTheDocument();
@@ -324,12 +353,10 @@ describe('SettingsOpenTelemetryView', () => {
 		getOtelSettingsMock.mockResolvedValue(makeSettings({ enabled: true }));
 		updateOtelSettingsMock.mockResolvedValue(makeSettings({ enabled: false }));
 
-		const { getByTestId, getByText } = render();
+		const { getByTestId } = render();
 		await waitFor(() => expect(getByTestId('otel-enabled-toggle')).toBeInTheDocument());
 
 		await userEvent.click(getByTestId('otel-enabled-toggle'));
-		await waitFor(() => expect(getByText('Disable')).toBeInTheDocument());
-		await userEvent.click(getByText('Disable'));
 
 		await waitFor(() => {
 			expect(telemetryTrack).toHaveBeenCalledWith('Disabled otel via UI');
@@ -440,7 +467,7 @@ describe('SettingsOpenTelemetryView', () => {
 	it('sends correct payload when user fills in all fields and saves', async () => {
 		getOtelSettingsMock.mockResolvedValue(
 			makeSettings({
-				enabled: false,
+				enabled: true,
 				exporterEndpoint: '',
 				exporterServiceName: '',
 				exporterTracingPath: '',
@@ -457,21 +484,23 @@ describe('SettingsOpenTelemetryView', () => {
 		const { getByTestId } = render();
 		await waitFor(() => expect(getByTestId('otel-exporter-endpoint')).toBeInTheDocument());
 
+		// Update each field once to avoid per-character timers and form renders.
 		// Endpoint
-		await userEvent.type(getByTestId('otel-exporter-endpoint'), 'https://collector.example.com');
+		await fireEvent.update(getByTestId('otel-exporter-endpoint'), 'https://collector.example.com');
 
 		// Service name
-		await userEvent.type(getByTestId('otel-service-name'), 'my-n8n');
+		await fireEvent.update(getByTestId('otel-service-name'), 'my-n8n');
 
 		// Tracing path
-		await userEvent.clear(getByTestId('otel-tracing-path'));
-		await userEvent.type(getByTestId('otel-tracing-path'), '/custom/traces');
+		await fireEvent.update(getByTestId('otel-tracing-path'), '/custom/traces');
 
 		// Connectivity timeout
-		await typeIntoUnitInput(getByTestId('otel-connectivity-timeout'), '5000');
+		await fireEvent.update(getByTestId('otel-connectivity-timeout'), '5000');
+		await fireEvent.blur(getByTestId('otel-connectivity-timeout'));
 
 		// Sample rate
-		await typeIntoUnitInput(getByTestId('otel-sample-rate'), '0.5');
+		await fireEvent.update(getByTestId('otel-sample-rate'), '0.5');
+		await fireEvent.blur(getByTestId('otel-sample-rate'));
 
 		// Add a header
 		await userEvent.click(getByTestId('otel-header-add'));
@@ -480,8 +509,8 @@ describe('SettingsOpenTelemetryView', () => {
 			getByTestId('otel-header-key').querySelector('input') ?? getByTestId('otel-header-key');
 		const valueInput =
 			getByTestId('otel-header-value').querySelector('input') ?? getByTestId('otel-header-value');
-		await userEvent.type(keyInput, 'x-api-key');
-		await userEvent.type(valueInput, 'secret');
+		await fireEvent.update(keyInput, 'x-api-key');
+		await fireEvent.update(valueInput, 'secret');
 
 		// Checkboxes
 		await userEvent.click(getByTestId('otel-include-node-spans'));
@@ -575,9 +604,9 @@ describe('SettingsOpenTelemetryView', () => {
 		const { getByTestId } = render();
 		await waitFor(() => expect(getByTestId('otel-exporter-protocol')).toBeInTheDocument());
 
-		const input = getByTestId('otel-exporter-protocol').querySelector('input');
-		expect(input).toHaveValue('gRPC');
-		expect(input).toHaveAttribute('aria-label', 'Protocol');
+		const select = getByTestId('otel-exporter-protocol');
+		expect(select).toHaveTextContent('gRPC');
+		expect(select).toHaveAttribute('aria-label', 'Protocol');
 	});
 
 	it('hides the trace path row and shows gRPC endpoint copy when the protocol is gRPC', async () => {
@@ -644,7 +673,25 @@ describe('SettingsOpenTelemetryView', () => {
 		const { getByTestId } = render();
 		await waitFor(() => expect(getByTestId('otel-exporter-protocol')).toBeInTheDocument());
 
-		expect(getByTestId('otel-exporter-protocol').querySelector('input')).toBeDisabled();
+		expect(getByTestId('otel-exporter-protocol')).toHaveAttribute('data-disabled');
+	});
+
+	it('disables the sample rate when the sampler from OTEL_TRACES_SAMPLER does not use it', async () => {
+		getOtelSettingsMock.mockResolvedValue(makeSettings({ samplerUsesSampleRate: false }));
+
+		const { getByTestId, getByLabelText } = render();
+		await waitFor(() => expect(getByTestId('otel-sample-rate')).toBeInTheDocument());
+
+		expect(getByTestId('otel-sample-rate')).toBeDisabled();
+		expect(getByLabelText(/OTEL_TRACES_SAMPLER/)).toBeInTheDocument();
+	});
+
+	it('keeps the sample rate editable when the sampler uses it', async () => {
+		const { getByTestId, getByLabelText } = render();
+		await waitFor(() => expect(getByTestId('otel-sample-rate')).toBeInTheDocument());
+
+		expect(getByTestId('otel-sample-rate')).toBeEnabled();
+		expect(getByLabelText(/N8N_OTEL_TRACES_SAMPLE_RATE/)).toBeInTheDocument();
 	});
 
 	it('invalidates a previous test result when the protocol changes', async () => {

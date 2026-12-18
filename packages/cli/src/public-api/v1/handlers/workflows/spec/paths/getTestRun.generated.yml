@@ -2,19 +2,22 @@ operationId: getTestRun
 tags:
   - Evaluation
 summary: Retrieve a test run
-description: Retrieve a single evaluation test run of a workflow, including its aggregated metrics and final result.
+description: |-
+  Retrieve a single evaluation test run of a workflow, including its aggregated metrics and final result.
+
+  Requires the `testRun:read` API key scope.
 x-required-scope: testRun:read
 parameters:
   - schema:
       type: string
     required: true
-    description: The ID of the workflow.
+    description: The ID of the workflow
     name: workflowId
     in: path
   - schema:
       type: string
     required: true
-    description: The ID of the test run.
+    description: The ID of the test run
     name: runId
     in: path
 responses:
@@ -46,8 +49,8 @@ responses:
               format: date-time
             metrics:
               type: object
-              description: Aggregated metrics collected across the run's test cases.
               additionalProperties: true
+              description: Aggregated metrics collected across the run's test cases.
               nullable: true
             errorCode:
               type: string
@@ -63,6 +66,7 @@ responses:
                 - success
                 - error
                 - warning
+                - null
               description: Overall result of the run, derived from its test cases once completed.
             testCaseCount:
               type: integer

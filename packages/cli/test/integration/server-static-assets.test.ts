@@ -1,8 +1,8 @@
 import { Logger } from '@n8n/backend-common';
-import type { EventService } from '@n8n/backend-services';
+import { type EventService, PostHogClient } from '@n8n/backend-services';
 import { mockInstance, mockLogger, testDb } from '@n8n/backend-test-utils';
 import { GlobalConfig } from '@n8n/config';
-import { HTML_NONCE_PLACEHOLDER } from '@n8n/constants';
+import { EMBEDDED_SETTINGS_GLOBAL, HTML_NONCE_PLACEHOLDER } from '@n8n/constants';
 import { Container } from '@n8n/di';
 import { mkdirSync, mkdtempSync, writeFileSync } from 'node:fs';
 import http from 'node:http';
@@ -13,7 +13,7 @@ import { InstanceSettings } from 'n8n-core';
 import { mock } from 'vitest-mock-extended';
 
 import { AuthService } from '@/auth/auth.service';
-import { AUTH_COOKIE_NAME } from '@/constants';
+import { AUTH_COOKIE_NAME, EMBEDDED_SETTINGS_TIMEOUT_MS } from '@/constants';
 import { ControllerRegistry } from '@/controller.registry';
 import { CredentialsOverwrites } from '@/credentials-overwrites';
 import { MessageEventBus } from '@/eventbus/message-event-bus/message-event-bus';
@@ -21,9 +21,9 @@ import { LogStreamingEventRelay } from '@/events/relays/log-streaming.event-rela
 import { ExternalHooks } from '@/external-hooks';
 import type { LoadNodesAndCredentials } from '@/load-nodes-and-credentials';
 import { MfaService } from '@/mfa/mfa.service';
-import { PostHogClient } from '@/posthog';
 import { Push } from '@/push';
-import type { FrontendService } from '@/services/frontend.service';
+import type { FrontendService, PublicFrontendSettings } from '@/services/frontend.service';
+import { LocalesService } from '@/services/locales/locales.service';
 import { Telemetry } from '@/telemetry';
 
 import { createOwner } from './shared/db/users';
@@ -47,11 +47,39 @@ type Mount = (typeof MOUNTS)[number];
 const ICON_MARKER = 'node-icon-marker';
 const SCHEMA_MARKER = 'node-schema-marker';
 const BROWSER_ID = 'test-browser-id';
+const CATALOG_FILE = 'de.6fa8ce5ab2f85192.json';
+const CATALOG_CONTENT = '{"generic.save":"Speichern"}';
+
+const PUBLIC_SETTINGS = {
+	settingsMode: 'public',
+	defaultLocale: 'en',
+	activeModules: ['data-table', 'insights'],
+	authCookie: { secure: true },
+} as unknown as PublicFrontendSettings;
+
+/** Finds each embedded settings script and returns its nonce and the assigned value. */
+const findEmbeddedSettings = (html: string) =>
+	[
+		...html.matchAll(
+			new RegExp(
+				`<script nonce="([^"]*)">window\\.${EMBEDDED_SETTINGS_GLOBAL} = (.*?);</script>`,
+				'g',
+			),
+		),
+	].map(([, nonce, json]) => ({ nonce, settings: JSON.parse(json) as unknown }));
+
+/** Returns the nonce of every other script in the page. */
+const findOtherScriptNonces = (html: string) =>
+	[...html.matchAll(/<script nonce="([^"]*)"><\/script>/g)].map(([, nonce]) => nonce);
 
 describe('Server static assets', () => {
 	const httpServers: http.Server[] = [];
 	const ports = {} as Record<Mount, number>;
 	const loadNodesAndCredentials = mock<LoadNodesAndCredentials>();
+	const logger = mockLogger();
+	const frontendService = mock<FrontendService>({
+		getSettings: vi.fn(async () => mock<Awaited<ReturnType<FrontendService['getSettings']>>>()),
+	});
 	let authCookie: string;
 
 	// Raw `http.request` rather than `supertest`: superagent normalises a path
@@ -92,12 +120,25 @@ describe('Server static assets', () => {
 		writeFileSync(path.join(staticCacheDir, 'types', 'nodes.json'), '[{"name":"a-node"}]');
 		writeFileSync(path.join(staticCacheDir, 'types', 'credentials.json'), '[{"name":"a-cred"}]');
 		writeFileSync(path.join(staticCacheDir, 'types', 'node-versions.json'), '{"a-node":1}');
+		writeFileSync(path.join(staticCacheDir, 'types', 'nodes.pt-BR.json'), '[{"name":"a-node-pt"}]');
+		writeFileSync(
+			path.join(staticCacheDir, 'types', 'credentials.pt-BR.json'),
+			'[{"name":"a-cred-pt"}]',
+		);
+		// Files of languages that the instance does not offer
+		writeFileSync(path.join(staticCacheDir, 'types', 'nodes.fr.json'), '[{"name":"a-node-fr"}]');
+		writeFileSync(path.join(staticCacheDir, 'types', 'nodes.en.json'), '[{"name":"a-node-en"}]');
 		writeFileSync(
 			path.join(staticCacheDir, 'index.html'),
-			`<html><script nonce="${HTML_NONCE_PLACEHOLDER}"></script></html>`,
+			`<html><head><script nonce="${HTML_NONCE_PLACEHOLDER}"></script></head><body></body></html>`,
 		);
 		writeFileSync(path.join(staticCacheDir, 'public-asset.txt'), 'public');
 		writeFileSync(path.join(staticCacheDir, 'types-extra.txt'), 'extra');
+		mkdirSync(path.join(staticCacheDir, 'locales'));
+		writeFileSync(path.join(staticCacheDir, 'locales', CATALOG_FILE), CATALOG_CONTENT);
+		mkdirSync(path.join(staticCacheDir, 'assets'));
+		writeFileSync(path.join(staticCacheDir, 'assets', 'emscripten-module-uFzwHH0Y.wasm'), 'wasm');
+		writeFileSync(path.join(staticCacheDir, 'assets', 'index-uFzwHH0Y.js'), 'js');
 
 		const resolvedDir = path.join(staticCacheDir, 'resolved');
 		mkdirSync(resolvedDir);
@@ -108,15 +149,22 @@ describe('Server static assets', () => {
 		loadNodesAndCredentials.resolveIcon.mockReturnValue(iconFilePath);
 		loadNodesAndCredentials.resolveSchema.mockReturnValue(schemaFilePath);
 
-		Container.set(Logger, mockLogger());
+		Container.set(Logger, logger);
 		mockInstance(PostHogClient);
 		mockInstance(Push);
 		mockInstance(Telemetry);
-		mockInstance(ControllerRegistry);
+		mockInstance(ControllerRegistry, { activate: () => [] });
 		mockInstance(MessageEventBus);
 		mockInstance(LogStreamingEventRelay);
 		mockInstance(CredentialsOverwrites);
 		mockInstance(MfaService);
+		Container.set(
+			LocalesService,
+			mock<LocalesService>({
+				// The language "es" has no copies of the type files, as after a failed write
+				getAvailableLocales: () => [{ code: 'en' }, { code: 'pt-BR' }, { code: 'es' }],
+			}),
+		);
 		const externalHooks = mockInstance(ExternalHooks);
 
 		await testDb.init();
@@ -147,13 +195,7 @@ describe('Server static assets', () => {
 			if (mount === 'with a frontend service') {
 				// Both are set by `start()`, which the test does not run
 				Reflect.set(server, 'externalHooks', externalHooks);
-				Reflect.set(
-					server,
-					'frontendService',
-					mock<FrontendService>({
-						getSettings: async () => mock<Awaited<ReturnType<FrontendService['getSettings']>>>(),
-					}),
-				);
+				Reflect.set(server, 'frontendService', frontendService);
 			}
 
 			await server.configure();
@@ -171,6 +213,12 @@ describe('Server static assets', () => {
 			}
 		}
 		await testDb.terminate();
+	});
+
+	beforeEach(() => {
+		frontendService.getPublicSettings.mockReset();
+		frontendService.getPublicSettings.mockResolvedValue(PUBLIC_SETTINGS);
+		vi.mocked(logger.warn).mockClear();
 	});
 
 	describe.each(MOUNTS)('%s', (mount) => {
@@ -192,6 +240,16 @@ describe('Server static assets', () => {
 			expect(headers['cache-control']).toBeUndefined();
 		});
 
+		test.each([
+			['/assets/emscripten-module-uFzwHH0Y.wasm', 'public, max-age=31536000, immutable'],
+			['/assets/index-uFzwHH0Y.js', 'public, max-age=86400'],
+		])('serves %s with the cache header %s', async (requestPath, cacheControl) => {
+			const { statusCode, headers } = await get(requestPath, ports[mount]);
+
+			expect(statusCode).toBe(200);
+			expect(headers['cache-control']).toBe(cacheControl);
+		});
+
 		describe('type files', () => {
 			const assertProtected = async (requestPath: string, method = 'GET') => {
 				const { statusCode, body } = await request(method, requestPath, ports[mount]);
@@ -205,6 +263,9 @@ describe('Server static assets', () => {
 				'/types/nodes.json',
 				'/types/credentials.json',
 				'/types/node-versions.json',
+				'/types/nodes.pt-BR.json',
+				'/types/credentials.pt-BR.json',
+				'/types/nodes.fr.json',
 				'/types',
 			])(
 				'requires authentication for %s',
@@ -234,14 +295,46 @@ describe('Server static assets', () => {
 				['/types/nodes.json', 'a-node'],
 				['/types/credentials.json', 'a-cred'],
 				['/types/node-versions.json', 'a-node'],
+				['/types/nodes.pt-BR.json', 'a-node-pt'],
+				['/types/credentials.pt-BR.json', 'a-cred-pt'],
 			])('serves %s to an authenticated request', async (requestPath, content) => {
-				const { statusCode, body } = await get(requestPath, ports[mount], {
+				const { statusCode, headers, body } = await get(requestPath, ports[mount], {
 					cookie: authCookie,
 				});
 
 				expect(statusCode).toBe(200);
 				expect(body).toContain(content);
+				expect(headers['cache-control']).toBe('no-cache, must-revalidate');
 			});
+
+			test.each([
+				['/types/nodes.es.json', 'a-node'],
+				['/types/credentials.es.json', 'a-cred'],
+			])(
+				'serves the English file for %s, because the copy does not exist',
+				async (requestPath, content) => {
+					const { statusCode, headers, body } = await get(requestPath, ports[mount], {
+						cookie: authCookie,
+					});
+
+					expect(statusCode).toBe(200);
+					expect(body).toContain(content);
+					expect(body).not.toContain(`${content}-pt`);
+					expect(headers['cache-control']).toBe('no-cache, must-revalidate');
+				},
+			);
+
+			test.each(['/types/nodes.fr.json', '/types/nodes.en.json', '/types/nodes.pt-br.json'])(
+				'answers %s with 404, because the instance does not offer the language',
+				async (requestPath) => {
+					const { statusCode, body } = await get(requestPath, ports[mount], {
+						cookie: authCookie,
+					});
+
+					expect(statusCode).toBe(404);
+					expect(body).not.toContain('a-node');
+				},
+			);
 
 			test('denies a non-canonical form without clearing the session cookie', async () => {
 				const { statusCode, headers } = await get('/types//nodes.json', ports[mount], {
@@ -251,6 +344,31 @@ describe('Server static assets', () => {
 				expect(statusCode).toBe(401);
 				expect(headers['set-cookie']).toBeUndefined();
 			});
+		});
+
+		describe('locale catalogs', () => {
+			test('serves a catalog without authentication and lets the browser keep it', async () => {
+				const { statusCode, headers, body } = await get(`/locales/${CATALOG_FILE}`, ports[mount], {
+					accept: 'application/json, text/plain, */*',
+				});
+
+				expect(statusCode).toBe(200);
+				expect(body).toBe(CATALOG_CONTENT);
+				expect(headers['content-type']).toContain('application/json');
+				expect(headers['cache-control']).toBe('public, max-age=31536000, immutable');
+			});
+
+			test.each(['/locales/de.ffffffffffffffff.json', '/locales/', '/locales'])(
+				'answers %s with 404, not with the editor page',
+				async (requestPath) => {
+					const { statusCode, body } = await get(requestPath, ports[mount], {
+						accept: 'text/html, */*',
+					});
+
+					expect(statusCode).toBe(404);
+					expect(body).not.toContain('<html');
+				},
+			);
 		});
 
 		describe('node icons', () => {
@@ -427,6 +545,105 @@ describe('Server static assets', () => {
 			} else {
 				expect(response.body).toBe('public');
 			}
+		});
+
+		describe('embedded settings', () => {
+			const getPage = async (requestPath = '/', headers: http.OutgoingHttpHeaders = {}) =>
+				await get(requestPath, ports[mount], { accept: 'text/html', ...headers });
+
+			test.runIf(mount === 'with a frontend service').each(['/', '/home/workflows'])(
+				'embeds the public settings in %s with the request nonce',
+				async (requestPath) => {
+					const { statusCode, body } = await getPage(requestPath);
+
+					expect(statusCode).toBe(200);
+					const embedded = findEmbeddedSettings(body);
+					expect(embedded).toHaveLength(1);
+					expect(embedded[0].settings).toEqual(PUBLIC_SETTINGS);
+
+					const otherNonces = findOtherScriptNonces(body);
+					expect(otherNonces).toHaveLength(1);
+					expect(otherNonces[0]).not.toBe(HTML_NONCE_PLACEHOLDER);
+					expect(embedded[0].nonce).toBe(otherNonces[0]);
+
+					const head = body.slice(body.indexOf('<head>'), body.indexOf('</head>'));
+					expect(head).toContain(`window.${EMBEDDED_SETTINGS_GLOBAL} = `);
+				},
+			);
+
+			test.runIf(mount === 'with a frontend service')(
+				'embeds only the public settings for a signed-in user',
+				async () => {
+					frontendService.getSettings.mockClear();
+
+					const { body } = await getPage('/', { cookie: authCookie });
+
+					expect(frontendService.getPublicSettings).toHaveBeenCalledWith(false);
+					expect(frontendService.getSettings).not.toHaveBeenCalled();
+					expect(findEmbeddedSettings(body)[0].settings).toEqual(PUBLIC_SETTINGS);
+				},
+			);
+
+			test.runIf(mount === 'with a frontend service')(
+				'keeps markup in a setting value inside the script',
+				async () => {
+					const loginUrl = '</script><script>alert(1)</script>&\u2028\u2029';
+					frontendService.getPublicSettings.mockResolvedValue({
+						...PUBLIC_SETTINGS,
+						sso: { oidc: { loginEnabled: true, loginUrl } },
+					} as PublicFrontendSettings);
+
+					const { body } = await getPage();
+
+					expect(body).not.toContain('</script><script>alert(1)');
+					expect(body).not.toContain('\u2028');
+					expect(body).not.toContain('\u2029');
+					const embedded = findEmbeddedSettings(body);
+					expect(embedded).toHaveLength(1);
+					expect(embedded[0].settings).toMatchObject({ sso: { oidc: { loginUrl } } });
+				},
+			);
+
+			test.runIf(mount === 'with a frontend service')(
+				'serves the page without settings when they cannot be built',
+				async () => {
+					frontendService.getPublicSettings.mockRejectedValue(new Error('Database unavailable'));
+
+					const { statusCode, body } = await getPage();
+
+					expect(statusCode).toBe(200);
+					expect(body).toContain('<body></body>');
+					expect(body).not.toContain(EMBEDDED_SETTINGS_GLOBAL);
+					expect(logger.warn).toHaveBeenCalledTimes(1);
+				},
+			);
+
+			test.runIf(mount === 'with a frontend service')(
+				'serves the page without settings when they are not built in time',
+				async () => {
+					frontendService.getPublicSettings.mockReturnValue(new Promise(() => {}));
+
+					const start = Date.now();
+					const { statusCode, body } = await getPage();
+
+					expect(statusCode).toBe(200);
+					expect(Date.now() - start).toBeGreaterThanOrEqual(EMBEDDED_SETTINGS_TIMEOUT_MS - 50);
+					expect(body).toContain('<body></body>');
+					expect(body).not.toContain(EMBEDDED_SETTINGS_GLOBAL);
+					expect(logger.warn).toHaveBeenCalledTimes(1);
+				},
+			);
+
+			test.runIf(mount === 'without a frontend service')(
+				'serves the page without settings',
+				async () => {
+					const { statusCode, body } = await getPage('/index.html');
+
+					expect(statusCode).toBe(200);
+					expect(body).toContain('<head>');
+					expect(body).not.toContain(EMBEDDED_SETTINGS_GLOBAL);
+				},
+			);
 		});
 
 		// A malformed percent sequence anywhere in the path is undecodable as a whole, so the

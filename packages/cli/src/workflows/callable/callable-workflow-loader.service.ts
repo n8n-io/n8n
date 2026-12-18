@@ -1,8 +1,11 @@
 import { WorkflowsConfig } from '@n8n/config';
-import { type WorkflowEntity, WorkflowRepository } from '@n8n/db';
+import { type OperationContext, type WorkflowEntity, WorkflowRepository } from '@n8n/db';
 import { Service } from '@n8n/di';
 
-import { WorkflowPublishedDataService } from '@n8n/backend-services';
+import {
+	WorkflowPublishedDataService,
+	WorkflowVersionedSettingsService,
+} from '@n8n/backend-services';
 
 import { CallableWorkflowUnavailableError } from './callable-workflow-unavailable.error';
 
@@ -12,6 +15,7 @@ export interface CallableWorkflowReference {
 }
 
 export interface LoadCallableWorkflowOptions {
+	ctx?: OperationContext;
 	/**
 	 * Load the published workflow version instead of the draft. Set for
 	 * production runs, mirroring how sub-workflows resolve referenced
@@ -28,6 +32,7 @@ export class CallableWorkflowLoader {
 		private readonly workflowRepository: WorkflowRepository,
 		private readonly workflowsConfig: WorkflowsConfig,
 		private readonly workflowPublishedDataService: WorkflowPublishedDataService,
+		private readonly workflowVersionedSettings: WorkflowVersionedSettingsService,
 	) {}
 
 	async loadWorkflow(
@@ -38,12 +43,12 @@ export class CallableWorkflowLoader {
 		const workflow = await this.workflowRepository.findOneByAgentToolReference(
 			projectId,
 			reference,
-			{ withActiveVersion: options.usePublishedVersion === true },
+			{ withActiveVersion: options.usePublishedVersion === true, ctx: options.ctx },
 		);
 		if (!workflow || workflow.isArchived) return null;
 
 		if (options.usePublishedVersion) {
-			const published = await this.resolvePublishedContent(workflow);
+			const published = await this.resolvePublishedContent(workflow, options.ctx);
 			if (!published) {
 				throw new CallableWorkflowUnavailableError(
 					'not_published',
@@ -54,6 +59,7 @@ export class CallableWorkflowLoader {
 				versionId: published.versionId,
 				nodes: published.nodes,
 				connections: published.connections,
+				settings: this.workflowVersionedSettings.forPublishedRun(workflow.settings, published),
 			});
 		}
 
@@ -61,9 +67,12 @@ export class CallableWorkflowLoader {
 	}
 
 	/** Mirrors the engine's published resolution in `workflow-execute-additional-data.ts`. */
-	private async resolvePublishedContent(workflow: WorkflowEntity) {
+	private async resolvePublishedContent(workflow: WorkflowEntity, ctx?: OperationContext) {
 		if (this.workflowsConfig.useWorkflowPublicationService) {
-			const data = await this.workflowPublishedDataService.getPublishedWorkflowData(workflow.id);
+			const data = await this.workflowPublishedDataService.getPublishedWorkflowData(
+				workflow.id,
+				ctx,
+			);
 			return data?.publishedVersion ?? null;
 		}
 		return workflow.activeVersion ?? null;

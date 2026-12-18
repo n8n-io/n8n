@@ -2,7 +2,10 @@ operationId: deleteDataTableRows
 tags:
   - DataTable
 summary: Delete rows from a data table
-description: Delete rows matching filter conditions from a data table. Filter is required to prevent accidental deletion of all data.
+description: |-
+  Delete rows matching filter conditions from a data table. Filter is required to prevent accidental deletion of all data.
+
+  Requires the `dataTableRow:delete` API key scope.
 x-required-scope: dataTableRow:delete
 parameters:
   - schema:
@@ -28,7 +31,7 @@ parameters:
         - 'false'
       default: 'false'
     required: false
-    description: If true, return the deleted rows. If false, return true on success.
+    description: Whether to return the deleted rows. When this is off, the operation returns true on success.
     name: returnData
     in: query
   - schema:
@@ -38,7 +41,7 @@ parameters:
         - 'false'
       default: 'false'
     required: false
-    description: If true, preview which rows would be deleted without actually deleting them.
+    description: Whether to preview which rows would be deleted without deleting them
     name: dryRun
     in: query
 responses:
@@ -79,6 +82,7 @@ responses:
                   - createdAt
                   - updatedAt
                   - dryRunState
+                additionalProperties: {}
               description: 'Returned when dryRun is true: one entry per row per before/after state'
             - type: array
               items:
@@ -99,6 +103,7 @@ responses:
                   - id
                   - createdAt
                   - updatedAt
+                additionalProperties: {}
                 description: A data table row with system columns (id, createdAt, updatedAt) and user-defined columns
               description: Returned when returnData is true and dryRun is false
   '400':

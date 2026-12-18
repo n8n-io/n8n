@@ -5,6 +5,7 @@ import { within } from '@testing-library/vue';
 import { describe, expect, it } from 'vitest';
 
 import PolicyViolationList from './PolicyViolationList.vue';
+import type { PolicyViolationListItem } from './policyViolations';
 
 const SLACK_NODE_TYPE = 'n8n-nodes-base.slack';
 const TELEGRAM_NODE_TYPE = 'n8n-nodes-base.telegram';
@@ -68,7 +69,7 @@ describe('PolicyViolationList', () => {
 		const { getAllByTestId } = renderComponent({
 			props: {
 				violations: [slackOnInstance, githubCredentialOnInstance],
-				labelOf: ({ subject }: PolicyViolation) => (subject ? labels[subject] : undefined),
+				labelOf: ({ subject }: PolicyViolationListItem) => (subject ? labels[subject] : undefined),
 			},
 		});
 
@@ -119,6 +120,37 @@ describe('PolicyViolationList', () => {
 		expect(groupTexts(getAllByTestId('policy-violation-group'))).toEqual([['Function node']]);
 	});
 
+	it('lists an n8n policy under the heading of its kind, not under the admin scope heading', () => {
+		const excludedByN8n: PolicyViolation = {
+			kind: 'node-type-unavailable',
+			checkId: 'node-soft-exclude',
+			message: 'Cannot add or change the "n8n-nodes-base.ssh" node ("SSH")',
+			subject: 'n8n-nodes-base.ssh',
+			subjectType: 'nodeType',
+			scope: 'instance',
+			managedBy: 'n8n',
+		};
+		const deprecatedByN8n: PolicyViolation = {
+			...excludedByN8n,
+			kind: 'node-type-deprecated',
+			subject: 'n8n-nodes-base.git',
+		};
+		const { getAllByTestId } = renderComponent({
+			props: { violations: [excludedByN8n, deprecatedByN8n, slackOnInstance] },
+		});
+
+		expect(getAllByTestId('policy-violation-scope').map((heading) => heading.textContent)).toEqual([
+			'Restricted on this instance',
+			'Not available. Remove these nodes.',
+			'Deprecated. Replace or remove these nodes.',
+		]);
+		expect(groupTexts(getAllByTestId('policy-violation-group'))).toEqual([
+			[`${SLACK_NODE_TYPE} node`],
+			['n8n-nodes-base.ssh node'],
+			['n8n-nodes-base.git node'],
+		]);
+	});
+
 	it('lists a repeated violation once', () => {
 		const { getAllByTestId } = renderComponent({
 			props: { violations: [slackOnInstance, { ...slackOnInstance }] },
@@ -131,7 +163,7 @@ describe('PolicyViolationList', () => {
 		const { getAllByTestId, emitted } = renderComponent({
 			props: {
 				violations: [slackOnInstance, githubCredentialOnInstance, telegramInProject],
-				isJumpable: ({ subject }: PolicyViolation) => subject !== TELEGRAM_NODE_TYPE,
+				isJumpable: ({ subject }: PolicyViolationListItem) => subject !== TELEGRAM_NODE_TYPE,
 			},
 		});
 

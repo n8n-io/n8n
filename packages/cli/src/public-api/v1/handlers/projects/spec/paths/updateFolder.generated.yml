@@ -2,19 +2,22 @@ operationId: updateFolder
 tags:
   - Folders
 summary: Update a folder
-description: Update folder name or parent folder.
+description: |-
+  Update folder name or parent folder.
+
+  Requires the `folder:update` API key scope.
 x-required-scope: folder:update
 parameters:
   - schema:
       type: string
     required: true
-    description: The ID of the project.
+    description: The ID of the project, or `personal` for the calling user's own personal project
     name: projectId
     in: path
   - schema:
       type: string
     required: true
-    description: The ID of the folder.
+    description: The ID of the folder
     name: folderId
     in: path
 requestBody:

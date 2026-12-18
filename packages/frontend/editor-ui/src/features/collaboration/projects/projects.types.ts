@@ -1,15 +1,23 @@
-import type { Scope, Role } from '@n8n/permissions';
+import type { Role } from '@n8n/permissions';
 import { ProjectTypes } from '@n8n/rest-api-client';
 import type {
 	Project,
 	ProjectImplicitMember,
+	ProjectListItem,
 	ProjectRelation,
 	ProjectSharingData,
 	ProjectType,
 } from '@n8n/rest-api-client';
 
 export { ProjectTypes };
-export type { Project, ProjectImplicitMember, ProjectRelation, ProjectSharingData, ProjectType };
+export type {
+	Project,
+	ProjectImplicitMember,
+	ProjectListItem,
+	ProjectRelation,
+	ProjectSharingData,
+	ProjectType,
+};
 
 export type ProjectMemberData = {
 	id: string;
@@ -24,12 +32,6 @@ export type ProjectMemberData = {
 	isPendingUser?: boolean;
 	isCurrentUser?: boolean;
 };
-export type ProjectListItem = ProjectSharingData & {
-	role: Role['slug'];
-	scopes?: Scope[];
-};
 export type ProjectsCount = Record<ProjectType, number>;
 
-export type ResourceEditorDestination =
-	| { kind: 'resolved'; project: Project }
-	| { kind: 'pending'; id: string; name: string; permissions: { create: boolean } };
+export type { ResourceEditorDestination } from '@n8n/frontend-module-sdk';

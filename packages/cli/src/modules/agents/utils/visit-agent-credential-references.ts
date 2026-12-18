@@ -4,6 +4,8 @@ import {
 	SUB_AGENT_TASK_DIFFICULTIES,
 } from '@n8n/api-types';
 import { isRecord } from '@n8n/utils/is-record';
+import get from 'lodash/get';
+import isEqual from 'lodash/isEqual';
 
 interface CredentialReference {
 	id: string;
@@ -41,6 +43,7 @@ const CREDENTIAL_LOCATIONS: CredentialLocation[] = [
 	})),
 	{ path: ['config', 'webSearch', 'credential'], managedToken: AI_GATEWAY_MANAGED_TAG },
 	{ path: ['integrations', '[]', 'credentialId'] },
+	{ path: ['hitlConfigurations', '[]', 'credentialId'] },
 	{ path: ['mcpServers', '[]', 'credential'], managedToken: AI_GATEWAY_MANAGED_TAG },
 	{ path: ['vectorStores', '[]', 'credential'] },
 	{ path: ['vectorStores', '[]', 'embedding', 'credential'] },
@@ -92,4 +95,41 @@ export function visitAgentCredentialReferences(config: unknown, visit: Credentia
 	for (const { path, managedToken } of CREDENTIAL_LOCATIONS) {
 		visitLocation(config, path, visit, managedToken);
 	}
+}
+
+/**
+ * Returns true when `id` at `path` already sits unchanged in `previous`.
+ * For list entries, the entire entry must match so editing a URL or parameter
+ * on an entry holding another user's credential counts as a change.
+ */
+export function isUnchangedCredentialReference(
+	next: unknown,
+	previous: unknown,
+	path: string[],
+	id: string,
+): boolean {
+	if (!previous) return false;
+	const indexAt = path.findIndex((segment) => /^\d+$/.test(segment));
+	if (indexAt === -1) {
+		return get(previous, path) === id;
+	}
+	const entry: unknown = get(next, path.slice(0, indexAt + 1));
+	const previousEntries: unknown = get(previous, path.slice(0, indexAt));
+	return Array.isArray(previousEntries) && previousEntries.some((item) => isEqual(item, entry));
+}
+
+/**
+ * Returns the credential IDs in `next` that are new, or that sit in a list
+ * entry (for example an MCP server) that is not unchanged in `previous`.
+ * References that the config already held, unchanged, are left out.
+ */
+export function findChangedCredentialReferences(next: unknown, previous: unknown): Set<string> {
+	const ids = new Set<string>();
+	visitAgentCredentialReferences(next, ({ id, path, managedToken }) => {
+		if (!id || id === managedToken) return;
+		if (!isUnchangedCredentialReference(next, previous, path, id)) {
+			ids.add(id);
+		}
+	});
+	return ids;
 }

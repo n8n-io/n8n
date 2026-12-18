@@ -27,13 +27,11 @@ import type {
 	RunInDeprovisionTransaction,
 	RunInProvisionTransaction,
 } from '@n8n/scheduler';
-import { Tracing } from 'n8n-core';
 import { UserError } from '@n8n/errors';
 
 import { AgentScheduledJobOwner } from './agent-scheduled-job-owner';
 import { rowSchedule, scheduleColumns } from './schedule-columns';
 import { createScheduledJobOwnerRegistry } from './scheduled-job-owner-registry';
-import { createSchedulerTracer } from './scheduler-tracer';
 import { SystemTaskScheduledJobOwner } from './system-tasks/system-task-scheduled-job-owner';
 import { WorkflowScheduledJobOwner } from './workflow-scheduled-job-owner';
 
@@ -136,14 +134,12 @@ export class DurableJobProvisioner {
 		workflowOwner: WorkflowScheduledJobOwner,
 		agentOwner: AgentScheduledJobOwner,
 		systemTaskOwner: SystemTaskScheduledJobOwner,
-		tracing: Tracing,
 	) {
 		this.logger = this.logger.scoped('scheduler');
 		this.provisioner = createJobProvisioner<ProvisionScope, DeprovisionScope>({
 			provisionTransaction: (scope) => this.provisionTransaction(scope),
 			deprovisionTransaction: (scope) => this.deprovisionTransaction(scope),
 			owners: createScheduledJobOwnerRegistry(workflowOwner, agentOwner, systemTaskOwner),
-			tracer: createSchedulerTracer(tracing),
 			materializer: {
 				windowSeconds: globalConfig.scheduler.materializationWindowSeconds,
 				defaultTimezone: globalConfig.generic.timezone,
@@ -231,18 +227,6 @@ export class DurableJobProvisioner {
 		owner: ScheduledJobOwnerRef,
 	): Promise<void> {
 		await this.jobs.deleteByOwnerRef(manager, owner);
-	}
-
-	/**
-	 * {@link deprovisionOwnerInTransaction} narrowed to one task type, for a
-	 * caller that owns only part of an owner's jobs.
-	 */
-	async deprovisionOwnerTaskTypeInTransaction(
-		manager: EntityManager,
-		owner: ScheduledJobOwnerRef,
-		taskType: string,
-	): Promise<void> {
-		await this.jobs.deleteByOwnerTaskType(manager, owner, taskType);
 	}
 
 	private provisionTransaction({

@@ -7,7 +7,7 @@ import {
 	testDb,
 } from '@n8n/backend-test-utils';
 import { EngineConfig } from '@n8n/config';
-import type { TagEntity, Variables } from '@n8n/db';
+import type { Person, TagEntity, Variables } from '@n8n/db';
 import {
 	ApiKeyRepository,
 	CredentialsRepository,
@@ -102,7 +102,6 @@ describe('Public API endpoints with API key scopes', () => {
 			'WorkflowEntity',
 			'WorkflowHistory',
 		]);
-		// globalConfig.tags.disabled = false;
 	});
 
 	describe('API key scope enforcement', () => {
@@ -232,11 +231,11 @@ describe('Public API endpoints with API key scopes', () => {
 					expect(typeof returnedUser.emailSent).toBe('boolean');
 					expect(error).toBe('');
 
-					const storedUser = await getUserById(returnedUser.id);
-					expect(returnedUser.id).toBe(storedUser.id);
-					expect(returnedUser.email).toBe(storedUser.email);
+					const storedPerson = (await getUserById(returnedUser.id)) as Person;
+					expect(returnedUser.id).toBe(storedPerson.id);
+					expect(returnedUser.email).toBe(storedPerson.email);
 					expect(returnedUser.email).toBe(payloadUser.email);
-					expect(storedUser.role.slug).toBe(payloadUser.role);
+					expect(storedPerson.role.slug).toBe(payloadUser.role);
 				});
 
 				test('should fail to create user when API key doesn\'t have "user:create" scope', async () => {
@@ -1754,9 +1753,9 @@ describe('Public API endpoints with API key scopes', () => {
 							},
 							{
 								id: 'uuid-5678',
-								parameters: {},
-								name: 'Cron',
-								type: 'n8n-nodes-base.cron',
+								parameters: utils.SCHEDULE_TRIGGER_PARAMETERS,
+								name: 'Schedule Trigger',
+								type: 'n8n-nodes-base.scheduleTrigger',
 								typeVersion: 1,
 								position: [400, 300],
 							},
@@ -1835,9 +1834,9 @@ describe('Public API endpoints with API key scopes', () => {
 							},
 							{
 								id: 'uuid-5678',
-								parameters: {},
-								name: 'Cron',
-								type: 'n8n-nodes-base.cron',
+								parameters: utils.SCHEDULE_TRIGGER_PARAMETERS,
+								name: 'Schedule Trigger',
+								type: 'n8n-nodes-base.scheduleTrigger',
 								typeVersion: 1,
 								position: [400, 300],
 							},
@@ -2034,11 +2033,11 @@ describe('Public API endpoints with API key scopes', () => {
 				// Should see audit endpoint (matching scope)
 				expect(response.body.data.resources.audit).toBeDefined();
 
-				// Should still see null-scoped endpoints (like getCredentialType)
+				// Should still see null-scoped endpoints (like getCredentialSchema)
 				const allEndpoints = Object.values(response.body.data.resources).flatMap(
 					(r: any) => r.endpoints,
 				);
-				expect(allEndpoints.some((e: any) => e.operationId === 'getCredentialType')).toBe(true);
+				expect(allEndpoints.some((e: any) => e.operationId === 'getCredentialSchema')).toBe(true);
 
 				// Should NOT see tag endpoints (no tag scopes)
 				expect(allEndpoints.some((e: any) => e.operationId === 'createTag')).toBe(false);

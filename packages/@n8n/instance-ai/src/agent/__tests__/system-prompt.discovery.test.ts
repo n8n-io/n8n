@@ -103,6 +103,7 @@ describe('getSystemPrompt — browser discoverability', () => {
 	describe('MCP server guidance belongs to the tool, not the prompt', () => {
 		// Guidance lives on `mcp-servers`, which is never deferred, so its description
 		// reaches every request the way a prompt section would — without a second copy.
+		// The one exception is the registry-search rule, gated on `mcpRegistryEnabled`.
 		it('says nothing about MCP servers', () => {
 			const prompt = getSystemPrompt({ toolSearchEnabled: true, mcpToolSearchEnabled: true });
 
@@ -122,7 +123,7 @@ describe('getSystemPrompt — browser discoverability', () => {
 		it('does not offer n8n docs as a search_tools discovery example', () => {
 			const prompt = getSystemPrompt(toolSearchOptions);
 
-			expect(prompt).toContain('## Tool Discovery');
+			expect(prompt).toContain('## Tool Catalog');
 			expect(prompt).not.toMatch(/search "n8n docs"/i);
 		});
 

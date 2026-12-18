@@ -1,8 +1,16 @@
 import { UserUpdateRequestDto } from '@n8n/api-types';
-import { EventService } from '@n8n/backend-services';
+import type { Logger } from '@n8n/backend-common';
+import { EventService, type PasswordUtility } from '@n8n/backend-services';
 import { mockInstance } from '@n8n/backend-test-utils';
 import { GlobalConfig } from '@n8n/config';
-import type { AuthenticatedRequest, User, PublicUser, AuthIdentity } from '@n8n/db';
+import type {
+	AuthenticatedRequest,
+	PublicUser,
+	AuthIdentity,
+	CredentialsRepository,
+	SettingsRepository,
+	WorkflowRepository,
+} from '@n8n/db';
 import {
 	GLOBAL_OWNER_ROLE,
 	InvalidAuthTokenRepository,
@@ -12,19 +20,22 @@ import {
 	UserRepository,
 } from '@n8n/db';
 import { Container } from '@n8n/di';
+import { BadRequestError, ForbiddenError, NotFoundError, UnexpectedError } from '@n8n/errors';
 import type { Response } from 'express';
 import jwt from 'jsonwebtoken';
+import { ErrorReporter } from 'n8n-core';
 import type { Mock } from 'vitest';
 import { mock, anyObject } from 'vitest-mock-extended';
 
+import type { AuthService } from '@/auth/auth.service';
 import { AUTH_COOKIE_NAME } from '@/constants';
 import { MeController } from '@/controllers/me.controller';
-import { BadRequestError, ForbiddenError, NotFoundError } from '@n8n/errors';
 import { InvalidMfaCodeError } from '@/errors/response-errors/invalid-mfa-code.error';
 import { ExternalHooks } from '@/external-hooks';
 import { License } from '@/license';
 import { MfaService } from '@/mfa/mfa.service';
 import type { MeRequest } from '@/requests';
+import { send } from '@/response-helper';
 import { UserService } from '@/services/user.service';
 import { getCurrentAuthenticationMethod } from '@/sso.ee/sso-helpers';
 import { badPasswords } from '@test/test-data';
@@ -189,6 +200,80 @@ describe('MeController', () => {
 			await expect(execution).rejects.toThrow('Invalid name');
 		});
 
+		it('should return 400 and report at warning level when user.profile.beforeUpdate rejects with a duck-typed 400 error', async () => {
+			const errorReporter = mockInstance(ErrorReporter);
+			errorReporter.error.mockReset();
+			userService.update.mockClear();
+
+			const realExternalHooks = new ExternalHooks(
+				mock<Logger>(),
+				errorReporter,
+				Container.get(GlobalConfig),
+				personRepository,
+				mock<SettingsRepository>(),
+				mock<CredentialsRepository>(),
+				mock<WorkflowRepository>(),
+			);
+			const hookError = Object.assign(new Error('Profile update rejected'), {
+				httpStatusCode: 400,
+				errorCode: 400,
+			});
+			realExternalHooks.registerHook(
+				'user.profile.beforeUpdate',
+				vi.fn().mockRejectedValueOnce(hookError),
+			);
+
+			const controllerWithHooks = new MeController(
+				mock<Logger>(),
+				realExternalHooks,
+				mock<AuthService>(),
+				userService,
+				mock<PasswordUtility>(),
+				personRepository,
+				eventService,
+				mockMfaService,
+				Container.get(GlobalConfig),
+			);
+
+			const user = Object.assign(new Person(), {
+				id: '123',
+				password: 'password',
+				email: 'current@email.com',
+				firstName: 'John',
+				lastName: 'Doe',
+				authIdentities: [],
+				role: GLOBAL_OWNER_ROLE,
+				mfaEnabled: false,
+			});
+			const req = mock<AuthenticatedRequest>({ user, method: 'PATCH', path: '/me' });
+			const res = mock<Response>({
+				headersSent: false,
+				req,
+				status: vi.fn().mockReturnThis(),
+				json: vi.fn().mockReturnThis(),
+			});
+			const payload = new UserUpdateRequestDto({ firstName: 'Jane', lastName: 'Doe' });
+
+			await send(
+				async (request: AuthenticatedRequest, response: Response) =>
+					await controllerWithHooks.updateCurrentUser(request, response, payload),
+			)(req, res);
+
+			expect(userService.update).not.toHaveBeenCalled();
+			expect(errorReporter.error).toHaveBeenCalledTimes(1);
+			const [reportedError, options] = errorReporter.error.mock.calls[0];
+			expect(reportedError).toBeInstanceOf(UnexpectedError);
+			expect((reportedError as UnexpectedError).cause).toBe(hookError);
+			expect(options).toEqual({ level: 'warning' });
+			expect(res.status).toHaveBeenCalledWith(400);
+			expect(res.json).toHaveBeenCalledWith(
+				expect.objectContaining({
+					code: 400,
+					message: 'Profile update rejected',
+				}),
+			);
+		});
+
 		describe('when user is authenticated via LDAP or OIDC', () => {
 			it('should throw BadRequestError when LDAP user tries to change their profile', async () => {
 				const user = Object.assign(new Person(), {
@@ -319,7 +404,7 @@ describe('MeController', () => {
 		});
 
 		describe('when an auth_identity exists but the SSO provider is no longer active', () => {
-			const setUpdateMocks = (user: User) => {
+			const setUpdateMocks = (user: Person) => {
 				personRepository.findById.mockResolvedValue(user);
 				userService.findUserWithAuthIdentities.mockResolvedValue(user);
 				userService.toPublic.mockResolvedValue({} as unknown as PublicUser);
@@ -672,7 +757,7 @@ describe('MeController', () => {
 					role: GLOBAL_OWNER_ROLE,
 				}),
 				browserId,
-			} as unknown as AuthenticatedRequest;
+			} as unknown as AuthenticatedRequest & { user: Person };
 			const res = mock<Response>();
 			personRepository.save.mockImplementation(async (person) => person);
 			vi.spyOn(jwt, 'sign').mockImplementation(() => 'new-signed-token');
@@ -751,7 +836,7 @@ describe('MeController', () => {
 						role: GLOBAL_OWNER_ROLE,
 					}),
 					browserId,
-				} as unknown as AuthenticatedRequest;
+				} as unknown as AuthenticatedRequest & { user: Person };
 				const res = mock<Response>();
 				personRepository.save.mockImplementation(async (person) => person);
 				vi.spyOn(jwt, 'sign').mockImplementation(() => 'new-signed-token');

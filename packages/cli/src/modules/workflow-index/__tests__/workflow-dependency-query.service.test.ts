@@ -45,6 +45,37 @@ describe('WorkflowDependencyQueryService', () => {
 		agentUsageProvider.findAgentUsages.mockResolvedValue([]);
 	});
 
+	describe('getWorkflowsCallingAgent', () => {
+		it('returns only the caller workflows the user can read', async () => {
+			dependencyRepository.findWorkflowsCallingAgent.mockResolvedValue([
+				{ workflowId: 'wf-1', workflowName: 'Lead enrichment', published: true },
+				{ workflowId: 'wf-2', workflowName: 'Weekly digest', published: false },
+			]);
+			workflowFinderService.findWorkflowIdsWithScopeForUser.mockResolvedValue(new Set(['wf-2']));
+
+			const result = await service.getWorkflowsCallingAgent(user, 'agent-1', 'project-1');
+
+			expect(result).toEqual({
+				workflows: [{ workflowId: 'wf-2', workflowName: 'Weekly digest', published: false }],
+				inaccessibleCount: 1,
+			});
+		});
+
+		it('counts the callers the user cannot read without returning them', async () => {
+			dependencyRepository.findWorkflowsCallingAgent.mockResolvedValue([
+				{ workflowId: 'wf-1', workflowName: 'Secret 1', published: true },
+				{ workflowId: 'wf-2', workflowName: 'Secret 2', published: true },
+				{ workflowId: 'wf-3', workflowName: 'Secret 3', published: false },
+				{ workflowId: 'wf-4', workflowName: 'Secret 4', published: true },
+			]);
+			workflowFinderService.findWorkflowIdsWithScopeForUser.mockResolvedValue(new Set());
+
+			const result = await service.getWorkflowsCallingAgent(user, 'agent-1', 'project-1');
+
+			expect(result).toEqual({ workflows: [], inaccessibleCount: 4 });
+		});
+	});
+
 	describe('getResourceDependencies', () => {
 		const mockCredentialDep = () => {
 			credentialsFinderService.findCredentialIdsWithScopeForUser.mockResolvedValue(
@@ -63,6 +94,7 @@ describe('WorkflowDependencyQueryService', () => {
 				mock({
 					id: 'wf-1',
 					name: 'Test Workflow',
+					isArchived: false,
 					shared: [mock({ role: 'workflow:owner', project: mock({ id: 'project-1' }) })],
 				}),
 			]);
@@ -83,7 +115,12 @@ describe('WorkflowDependencyQueryService', () => {
 		it("omits the project id when the workflow's owning project cannot be resolved", async () => {
 			mockCredentialDep();
 			workflowRepository.find.mockResolvedValue([
-				mock({ id: 'wf-1', name: 'Test Workflow', shared: [] as SharedWorkflow[] }),
+				mock({
+					id: 'wf-1',
+					name: 'Test Workflow',
+					isArchived: false,
+					shared: [] as SharedWorkflow[],
+				}),
 			]);
 
 			const result = await service.getResourceDependencies(['cred-1'], 'credential', user);
@@ -111,7 +148,7 @@ describe('WorkflowDependencyQueryService', () => {
 			await service.getResourceDependencies(['wf-1'], 'workflow', user);
 
 			expect(workflowRepository.find).toHaveBeenCalledWith(
-				expect.objectContaining({ select: ['id', 'name'] }),
+				expect.objectContaining({ select: ['id', 'name', 'isArchived'] }),
 			);
 			expect(workflowRepository.find).not.toHaveBeenCalledWith(
 				expect.objectContaining({ relations: expect.anything() }),
@@ -231,6 +268,95 @@ describe('WorkflowDependencyQueryService', () => {
 				[],
 			);
 			expect(getResourceDependencies).not.toHaveBeenCalled();
+		});
+	});
+
+	describe('getResourceDependencies with versions', () => {
+		const row = (
+			workflowId: string,
+			dependencyType: 'workflowCall' | 'credentialId',
+			dependencyKey: string,
+			publishedVersionId: string | null,
+		) => ({ workflowId, dependencyType, dependencyKey, publishedVersionId });
+
+		beforeEach(() => {
+			workflowFinderService.findWorkflowIdsWithScopeForUser.mockResolvedValue(
+				new Set(['wf-1', 'wf-2', 'wf-3']),
+			);
+			credentialsFinderService.findCredentialIdsWithScopeForUser.mockResolvedValue(
+				new Set(['cred-1']),
+			);
+			credentialsRepository.find.mockResolvedValue([mock({ id: 'cred-1', name: 'Cred' })]);
+			workflowRepository.find.mockResolvedValue([
+				mock({ id: 'wf-1', name: 'Target', shared: [] as SharedWorkflow[] }),
+				mock({ id: 'wf-2', name: 'Caller A', shared: [] as SharedWorkflow[] }),
+				mock({ id: 'wf-3', name: 'Caller B', shared: [] as SharedWorkflow[] }),
+			]);
+			dependencyRepository.findDependenciesForResources.mockResolvedValue([
+				// wf-2 calls wf-1 from its draft and its published version.
+				row('wf-2', 'workflowCall', 'wf-1', null),
+				row('wf-2', 'workflowCall', 'wf-1', 'pub-2'),
+				// wf-3 calls wf-1 only from its published version.
+				row('wf-3', 'workflowCall', 'wf-1', 'pub-3'),
+				// wf-1 uses cred-1 only in its draft.
+				row('wf-1', 'credentialId', 'cred-1', null),
+			]);
+		});
+
+		it('labels each link with the versions that hold it', async () => {
+			const result = await service.getResourceDependencies(['wf-1'], 'workflow', user, {
+				includeVersions: true,
+			});
+
+			expect(result['wf-1'].dependencies).toEqual(
+				expect.arrayContaining([
+					expect.objectContaining({
+						id: 'wf-2',
+						type: 'workflowParent',
+						versions: ['draft', 'published'],
+					}),
+					expect.objectContaining({ id: 'wf-3', type: 'workflowParent', versions: ['published'] }),
+					expect.objectContaining({ id: 'cred-1', type: 'credentialId', versions: ['draft'] }),
+				]),
+			);
+		});
+
+		it('marks a workflow item whose workflow is archived', async () => {
+			workflowRepository.find.mockResolvedValue([
+				mock({ id: 'wf-1', name: 'Target', isArchived: false, shared: [] as SharedWorkflow[] }),
+				mock({ id: 'wf-2', name: 'Caller A', isArchived: false, shared: [] as SharedWorkflow[] }),
+				mock({ id: 'wf-3', name: 'Caller B', isArchived: true, shared: [] as SharedWorkflow[] }),
+			]);
+
+			const result = await service.getResourceDependencies(['wf-1'], 'workflow', user);
+
+			const byId = Object.fromEntries(result['wf-1'].dependencies.map((d) => [d.id, d]));
+			expect(byId['wf-3']).toMatchObject({ archived: true });
+			expect(byId['wf-2']).not.toHaveProperty('archived');
+			expect(byId['cred-1']).not.toHaveProperty('archived');
+		});
+
+		it('leaves the versions out unless asked', async () => {
+			const result = await service.getResourceDependencies(['wf-1'], 'workflow', user);
+
+			for (const dependency of result['wf-1'].dependencies) {
+				expect(dependency).not.toHaveProperty('versions');
+			}
+		});
+	});
+
+	describe('canReadResource', () => {
+		it('is false for a data table that does not exist', async () => {
+			dataTableRepository.existsBy.mockResolvedValue(false);
+
+			await expect(service.canReadResource('dt-1', 'dataTable', user)).resolves.toBe(false);
+		});
+
+		it('checks access for a workflow', async () => {
+			workflowFinderService.findWorkflowIdsWithScopeForUser.mockResolvedValue(new Set(['wf-1']));
+
+			await expect(service.canReadResource('wf-1', 'workflow', user)).resolves.toBe(true);
+			await expect(service.canReadResource('wf-2', 'workflow', user)).resolves.toBe(false);
 		});
 	});
 });

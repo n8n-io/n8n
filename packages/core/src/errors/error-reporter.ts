@@ -2,15 +2,22 @@ import { inTest, Logger } from '@n8n/backend-common';
 import { isAxiosError } from '@n8n/backend-network';
 import { type InstanceType } from '@n8n/constants';
 import { Service } from '@n8n/di';
-import type { ReportingOptions } from '@n8n/errors';
-import type { DataCollection, ErrorEvent, EventHint, Integration } from '@sentry/core';
+import type { ErrorLevel, ReportingOptions } from '@n8n/errors';
+import type { DataCollection, ErrorEvent, EventHint, Integration, QueryParams } from '@sentry/core';
 import type Sentry from '@sentry/node';
+import { ApplicationError, ExecutionCancelledError } from 'n8n-workflow';
+import { BaseError, UnexpectedError } from '@n8n/errors';
+import { isRecord } from '@n8n/utils/is-record';
+import { LruCache } from '@n8n/utils/lru-cache';
 import {
-	ApplicationError,
-	ExecutionCancelledError,
-	BaseError,
-	UnexpectedError,
-} from 'n8n-workflow';
+	DEFAULT_PLACEHOLDER,
+	redactDeep,
+	redactText,
+	redactUrlPath,
+	type RedactionOptions,
+} from '@n8n/utils/redaction/redact-text';
+import { ALWAYS_SENSITIVE_HEADERS } from '@n8n/utils/redaction/sensitive-headers';
+import { isSensitiveKey } from '@n8n/utils/redaction/sensitive-key';
 import { createHash } from 'node:crypto';
 
 import {
@@ -80,6 +87,8 @@ const RELEASE_EXPIRATION_WARNING =
 
 const SENTRY_MAX_VALUE_LENGTH = 500;
 
+export const MAX_SEEN_ERRORS = 1000;
+
 const TRACING_INTEGRATIONS: Array<{
 	name: SentryIntegration;
 	injectsChannels: boolean;
@@ -99,7 +108,41 @@ const TRACING_INTEGRATIONS: Array<{
 	{ name: 'Express', injectsChannels: true, create: (sentry) => sentry.expressIntegration() },
 ];
 
-const PII_KEY_SNIPPETS = ['forwarded', '-ip', 'remote-', 'via', '-user'];
+const SENSITIVE_QUERY_PARAM_SNIPPETS = [
+	'token',
+	'secret',
+	'key',
+	'code',
+	'password',
+	'email',
+	'auth',
+	'session',
+	'sig',
+];
+
+const PII_KEY_SNIPPETS = [
+	...new Set([
+		'forwarded',
+		'-ip',
+		'remote-',
+		'via',
+		'-user',
+		...ALWAYS_SENSITIVE_HEADERS,
+		...SENSITIVE_QUERY_PARAM_SNIPPETS,
+	]),
+];
+
+const EVENT_REDACTION_OPTIONS: RedactionOptions = {
+	secrets: true,
+	detect: ['email', 'url'],
+	preserveUrlStructure: true,
+	redactSensitiveKeys: true,
+};
+
+const URL_PLACEHOLDER = 'REDACTED';
+const URL_QUERY_REDACTION_OPTIONS = { ...EVENT_REDACTION_OPTIONS, placeholder: URL_PLACEHOLDER };
+
+const MAX_QUERY_SCRUB_DEPTH = 8;
 
 const DATA_COLLECTION_WITHOUT_PII: DataCollection = {
 	userInfo: false,
@@ -143,12 +186,69 @@ export function normalizeFrameFilename(filename: string): string {
 		.replace(N8N_CLI_INSTALL_PREFIX, 'app:///');
 }
 
+function isIgnoredSqliteError(error: unknown) {
+	return (
+		error instanceof Error &&
+		error.name === 'QueryFailedError' &&
+		typeof error.message === 'string' &&
+		['SQLITE_FULL', 'SQLITE_IOERR'].some((errMsg) => error.message.includes(errMsg))
+	);
+}
+
+/**
+ * Whether Sentry should receive this error. `ErrorReporter.beforeSend` and
+ * callers that report a modified copy of an error share these drop rules.
+ */
+export function shouldReportError(error: unknown): boolean {
+	if (error instanceof ExecutionCancelledError) return false;
+	// oxlint-disable-next-line typescript/no-deprecated
+	if (isAxiosError(error)) return false;
+	if (error instanceof BaseError && !error.shouldReport) return false;
+	if (isIgnoredSqliteError(error)) return false;
+
+	if (
+		(error instanceof ApplicationError || error instanceof BaseError) &&
+		(error.level === 'warning' || error.level === 'info')
+	) {
+		return false;
+	}
+
+	// Underlying errors propagating from dependencies like ai-assistant-sdk
+	if (
+		error instanceof Error &&
+		'cause' in error &&
+		error.cause instanceof Error &&
+		'level' in error.cause &&
+		(error.cause.level === 'warning' || error.cause.level === 'info')
+	) {
+		return false;
+	}
+
+	return true;
+}
+
+function extractStackFrames(stack: string): string {
+	const framesStart = stack.indexOf('\n    at ');
+	if (framesStart !== -1) {
+		return stack.slice(framesStart + 1);
+	}
+	const firstNewline = stack.indexOf('\n');
+	return firstNewline !== -1 ? stack.slice(firstNewline + 1) : stack;
+}
+
 @Service()
 export class ErrorReporter {
 	private expirationTimer?: NodeJS.Timeout;
 
-	/** Hashes of error stack traces, to deduplicate error reports. */
-	private seenErrors = new Set<string>();
+	/** Bounded cache of error stack-frame hashes, to deduplicate error reports. */
+	private seenErrors = new LruCache<string, symbol>(MAX_SEEN_ERRORS);
+
+	/**
+	 * Errors reserved in `seenErrors` before `captureException`, mapped to their hash and token.
+	 * Lets `beforeSend` skip re-checking deduplication for them and roll back the reservation if
+	 * the event is dropped before being sent.
+	 */
+	private capturedByReporter = new WeakMap<Error, { hash: string; token: symbol }>();
 
 	private report: (error: Error | string, options?: ErrorReportingOptions) => void;
 
@@ -170,6 +270,7 @@ export class ErrorReporter {
 
 			const { executionId } = options ?? {};
 			const context = executionId ? ` (execution ${executionId})` : '';
+			const log = this.getLogMethod(this.resolveReportLevel(error, options));
 
 			// Prevent infinite loops in cyclic cause chains.
 			const seen = new Set<Error>();
@@ -189,10 +290,28 @@ export class ErrorReporter {
 				const msg = [e.message + context, stack].join('');
 				// Default to logging the error if option is not specified
 				if (options?.shouldBeLogged ?? true) {
-					this.logger.error(msg, meta);
+					log(msg, meta);
 				}
 				e = e.cause as Error;
 			} while (e && !seen.has(e));
+		}
+	}
+
+	/** Matches the level that the Sentry path assigns to the event. */
+	private resolveReportLevel(error: Error, options?: ReportingOptions): ErrorLevel {
+		if (options?.level && options.level !== 'error') return options.level;
+		if (error instanceof ApplicationError || error instanceof BaseError) return error.level;
+		return 'error';
+	}
+
+	private getLogMethod(level: ErrorLevel) {
+		switch (level) {
+			case 'info':
+				return this.logger.info.bind(this.logger);
+			case 'warning':
+				return this.logger.warn.bind(this.logger);
+			default:
+				return this.logger.error.bind(this.logger);
 		}
 	}
 
@@ -307,6 +426,7 @@ export class ErrorReporter {
 				? {
 						traceLifecycle: 'static',
 						tracesSampler: buildTracesSampler(tracesSampleRate),
+						// oxlint-disable-next-line typescript/no-deprecated -- This hook filters transactions in the static trace lifecycle.
 						beforeSendTransaction: buildBeforeSendTransaction(
 							slowSpanThresholdMs,
 							webhookEndpoint && webhookTracesSampleRate !== undefined
@@ -341,6 +461,7 @@ export class ErrorReporter {
 					},
 				}),
 				requestDataIntegration({
+					// oxlint-disable-next-line typescript/no-deprecated -- Keep explicit request-data exclusions for this integration.
 					include: {
 						cookies: false,
 						data: false,
@@ -361,20 +482,28 @@ export class ErrorReporter {
 		}
 
 		this.report = (error, options) => {
-			if (options?.shouldIsolate) {
-				// The fork is a clone of the ambient isolation scope, so instance-level
-				// tags and user identity survive while request metadata is dropped.
-				withIsolationScope((isolationScope) => {
-					isolationScope.clearBreadcrumbs();
-					isolationScope.setSDKProcessingMetadata({
-						normalizedRequest: undefined,
-						ipAddress: undefined,
+			if (!shouldReportError(error)) return;
+			if (error instanceof Error && !this.reserveError(error)) return;
+
+			try {
+				if (options?.shouldIsolate) {
+					// The fork is a clone of the ambient isolation scope, so instance-level
+					// tags and user identity survive while request metadata is dropped.
+					withIsolationScope((isolationScope) => {
+						isolationScope.clearBreadcrumbs();
+						isolationScope.setSDKProcessingMetadata({
+							normalizedRequest: undefined,
+							ipAddress: undefined,
+						});
+						captureException(error, options);
 					});
-					captureException(error, options);
-				});
-				return;
+					return;
+				}
+				captureException(error, options);
+			} catch (captureError) {
+				this.releaseReservedError(error);
+				throw captureError;
 			}
-			captureException(error, options);
 		};
 		this.sentryActive = true;
 		this.beforeSendFilter = beforeSendFilter;
@@ -393,47 +522,36 @@ export class ErrorReporter {
 			originalException = await originalException.catch((error) => error as Error);
 		}
 
-		if (
-			this.beforeSendFilter?.(event, {
-				...hint,
-				originalException,
-			})
-		) {
+		try {
+			if (
+				this.beforeSendFilter?.(event, {
+					...hint,
+					originalException,
+				})
+			) {
+				this.releaseReservedError(originalException);
+				return null;
+			}
+		} catch (error) {
+			this.releaseReservedError(originalException);
+			throw error;
+		}
+
+		if (!shouldReportError(originalException)) {
+			this.releaseReservedError(originalException);
 			return null;
 		}
 
-		// oxlint-disable-next-line typescript/no-deprecated
-		if (isAxiosError(originalException)) return null;
-
-		if (originalException instanceof BaseError) {
-			if (!originalException.shouldReport) return null;
-
-			this.extractEventDetailsFromN8nError(event, originalException);
-		}
-
-		if (this.isIgnoredSqliteError(originalException)) return null;
 		if (originalException instanceof ApplicationError || originalException instanceof BaseError) {
-			if (this.isIgnoredN8nError(originalException)) return null;
-
 			this.extractEventDetailsFromN8nError(event, originalException);
 		}
 
-		if (
-			originalException instanceof Error &&
-			'cause' in originalException &&
-			originalException.cause instanceof Error &&
-			'level' in originalException.cause &&
-			(originalException.cause.level === 'warning' || originalException.cause.level === 'info')
-		) {
-			// handle underlying errors propagating from dependencies like ai-assistant-sdk
-			return null;
+		if (originalException instanceof Error) {
+			const alreadyDeduplicated = this.capturedByReporter.delete(originalException);
+			if (!alreadyDeduplicated && this.isDuplicateError(originalException)) return null;
 		}
 
-		if (originalException instanceof Error && originalException.stack) {
-			const eventHash = createHash('sha1').update(originalException.stack).digest('base64');
-			if (this.seenErrors.has(eventHash)) return null;
-			this.seenErrors.add(eventHash);
-		}
+		this.scrubEvent(event);
 
 		return event;
 	}
@@ -458,18 +576,38 @@ export class ErrorReporter {
 		return;
 	}
 
-	/** @returns true if the error should be filtered out */
-	private isIgnoredSqliteError(error: unknown) {
-		return (
-			error instanceof Error &&
-			error.name === 'QueryFailedError' &&
-			typeof error.message === 'string' &&
-			['SQLITE_FULL', 'SQLITE_IOERR'].some((errMsg) => error.message.includes(errMsg))
-		);
+	private getStackHash(error: Error): string | undefined {
+		if (!error.stack) return undefined;
+		const frames = extractStackFrames(error.stack);
+		return createHash('sha1').update(`${error.name}\n${frames}`).digest('base64');
 	}
 
-	private isIgnoredN8nError(error: ApplicationError | BaseError) {
-		return error.level === 'warning' || error.level === 'info';
+	private reserveError(error: Error): boolean {
+		const eventHash = this.getStackHash(error);
+		if (!eventHash) return true;
+		if (this.seenErrors.get(eventHash) !== undefined) return false;
+		const token = Symbol();
+		this.seenErrors.set(eventHash, token);
+		this.capturedByReporter.set(error, { hash: eventHash, token });
+		return true;
+	}
+
+	private releaseReservedError(error: unknown): void {
+		if (!(error instanceof Error)) return;
+		const reservation = this.capturedByReporter.get(error);
+		if (!reservation) return;
+		this.capturedByReporter.delete(error);
+		if (this.seenErrors.peek(reservation.hash) === reservation.token) {
+			this.seenErrors.delete(reservation.hash);
+		}
+	}
+
+	private isDuplicateError(error: Error): boolean {
+		const eventHash = this.getStackHash(error);
+		if (!eventHash) return false;
+		if (this.seenErrors.get(eventHash) !== undefined) return true;
+		this.seenErrors.set(eventHash, Symbol());
+		return false;
 	}
 
 	private extractEventDetailsFromN8nError(
@@ -482,6 +620,177 @@ export class ErrorReporter {
 		if (event.level === undefined || event.level === 'error') event.level = level;
 		if (extra) event.extra = { ...event.extra, ...extra };
 		if (tags) event.tags = { ...event.tags, ...tags };
+	}
+
+	private isDeniedKey(key: string): boolean {
+		if (isSensitiveKey(key)) return true;
+		const lowerKey = key.toLowerCase();
+		return PII_KEY_SNIPPETS.some((snippet) => lowerKey.includes(snippet));
+	}
+
+	private safeDecodeQueryComponent(component: string): string {
+		try {
+			return decodeURIComponent(component.replaceAll('+', ' '));
+		} catch {
+			return component;
+		}
+	}
+
+	private scrubQueryString(query: string): string {
+		// Keep bare flags and the original encoding of safe fields.
+		const scrub = (raw: string, decoded = this.safeDecodeQueryComponent(raw)) => {
+			const { text } = redactText(decoded, URL_QUERY_REDACTION_OPTIONS);
+			return text === decoded ? raw : encodeURIComponent(text);
+		};
+		const prefix = query.startsWith('?') ? '?' : '';
+		const pairs = query
+			.slice(prefix.length)
+			.split('&')
+			.map((pair) => {
+				const separator = pair.indexOf('=');
+				if (separator === -1) return scrub(pair);
+				const rawKey = pair.slice(0, separator);
+				const key = this.safeDecodeQueryComponent(rawKey);
+				const value = this.isDeniedKey(key) ? URL_PLACEHOLDER : scrub(pair.slice(separator + 1));
+				return `${scrub(rawKey, key)}=${value}`;
+			});
+		return prefix + pairs.join('&');
+	}
+
+	private scrubQuery(value: Record<string, string>): Record<string, string>;
+	private scrubQuery(value: QueryParams): QueryParams;
+	private scrubQuery(value: unknown, depth?: number): unknown;
+	private scrubQuery(value: unknown, depth = 0): unknown {
+		if (typeof value === 'string') {
+			return depth === 0
+				? this.scrubQueryString(value)
+				: redactText(value, EVENT_REDACTION_OPTIONS).text;
+		}
+
+		if (depth >= MAX_QUERY_SCRUB_DEPTH) {
+			return value !== null && typeof value === 'object' ? DEFAULT_PLACEHOLDER : value;
+		}
+
+		if (value instanceof URLSearchParams) {
+			return this.scrubQueryString(value.toString());
+		}
+
+		const scrubEntry = (key: string, item: unknown) => [
+			redactText(key, EVENT_REDACTION_OPTIONS).text,
+			this.isDeniedKey(key) ? DEFAULT_PLACEHOLDER : this.scrubQuery(item, depth + 1),
+		];
+		if (Array.isArray(value)) {
+			return value.map((entry) => {
+				if (
+					depth === 0 &&
+					Array.isArray(entry) &&
+					entry.length === 2 &&
+					typeof entry[0] === 'string'
+				) {
+					return scrubEntry(entry[0], entry[1]);
+				}
+				return this.scrubQuery(entry, depth + 1);
+			});
+		}
+
+		if (isRecord(value)) {
+			return Object.fromEntries(Object.entries(value).map(([key, item]) => scrubEntry(key, item)));
+		}
+
+		return value;
+	}
+
+	private scrubUrl(rawUrl: string): string {
+		const url = rawUrl.trim();
+		const schemeRelative = url.startsWith('//');
+		let origin = '';
+		let pathname: string;
+		let searchParams: URLSearchParams;
+		if (!schemeRelative && url.startsWith('/')) {
+			const [path, ...query] = url.split('#', 1)[0].split('?');
+			pathname = path;
+			searchParams = new URLSearchParams(query.join('?'));
+		} else {
+			const parsed = URL.parse(schemeRelative ? `https:${url}` : url);
+			if (!parsed || (parsed.protocol !== 'http:' && parsed.protocol !== 'https:')) {
+				if (schemeRelative || /^https?:/i.test(url)) return DEFAULT_PLACEHOLDER;
+				return redactText(rawUrl, EVENT_REDACTION_OPTIONS).text;
+			}
+			origin = schemeRelative ? `//${parsed.host}` : parsed.origin;
+			({ pathname, searchParams } = parsed);
+		}
+
+		const path = redactText(redactUrlPath(pathname, URL_PLACEHOLDER), {
+			detect: ['email'],
+			placeholder: URL_PLACEHOLDER,
+		}).text;
+		const query = [...searchParams.keys()].map((name) => {
+			const { text } = redactText(name, URL_QUERY_REDACTION_OPTIONS);
+			return `${encodeURIComponent(text)}=${URL_PLACEHOLDER}`;
+		});
+		return origin + path + (query.length ? `?${query.join('&')}` : '');
+	}
+
+	private scrubEvent(event: ErrorEvent) {
+		if (typeof event.message === 'string') {
+			event.message = redactText(event.message, EVENT_REDACTION_OPTIONS).text;
+		}
+
+		if (typeof event.logentry?.message === 'string') {
+			event.logentry.message = redactText(event.logentry.message, EVENT_REDACTION_OPTIONS).text;
+		}
+
+		if (event.exception?.values) {
+			for (const exception of event.exception.values) {
+				if (typeof exception.value === 'string') {
+					exception.value = redactText(exception.value, EVENT_REDACTION_OPTIONS).text;
+				}
+			}
+		}
+
+		if (isRecord(event.extra)) {
+			const { value } = redactDeep(event.extra, EVENT_REDACTION_OPTIONS);
+			if (isRecord(value)) {
+				event.extra = value;
+			}
+		}
+
+		if (event.request) {
+			if (typeof event.request.url === 'string') {
+				event.request.url = this.scrubUrl(event.request.url);
+			}
+
+			if (isRecord(event.request.headers)) {
+				event.request.headers = this.scrubQuery(event.request.headers);
+			}
+
+			if (event.request.query_string !== undefined) {
+				event.request.query_string = this.scrubQuery(event.request.query_string);
+			}
+		}
+
+		if (event.breadcrumbs) {
+			for (const breadcrumb of event.breadcrumbs) {
+				if (typeof breadcrumb.message === 'string') {
+					breadcrumb.message = redactText(breadcrumb.message, EVENT_REDACTION_OPTIONS).text;
+				}
+
+				if (isRecord(breadcrumb.data)) {
+					const { url, 'url.query': query, ...rest } = breadcrumb.data;
+					const { value } = redactDeep(rest, EVENT_REDACTION_OPTIONS);
+					if (isRecord(value)) {
+						if (url !== undefined) {
+							value.url =
+								typeof url === 'string'
+									? this.scrubUrl(url)
+									: redactDeep(url, EVENT_REDACTION_OPTIONS, 1).value;
+						}
+						if (query !== undefined) value['url.query'] = this.scrubQuery(query);
+						breadcrumb.data = value;
+					}
+				}
+			}
+		}
 	}
 
 	private async getEventLoopBlockIntegration(

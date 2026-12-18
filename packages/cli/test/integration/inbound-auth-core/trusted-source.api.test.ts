@@ -5,6 +5,7 @@ import { Container } from '@n8n/di';
 import type { TrustedSourceConfigInput } from '@n8n/inbound-auth';
 import { DataSource, type Repository } from '@n8n/typeorm';
 import { CREDENTIAL_BLANKING_VALUE } from 'n8n-workflow';
+import { Cipher } from 'n8n-core';
 import type { MockInstance } from 'vitest';
 import { mock } from 'vitest-mock-extended';
 
@@ -44,7 +45,7 @@ let bindings: Repository<TrustedSourceIdentityEntity>;
 let emit: MockInstance;
 
 const minimalConfig = (): TrustedSourceConfigInput => ({
-	version: 1,
+	version: 2,
 	authentication: { type: 'oauth2' },
 	surfaces: { 'public-api': {} },
 });
@@ -70,6 +71,52 @@ async function createSource(overrides: Record<string, unknown> = {}): Promise<{ 
 	return response.body.data;
 }
 
+/** A source written by the SSO settings save, which the API cannot create. */
+async function createSsoSource(): Promise<{ id: string }> {
+	return await store.saveSsoLogin({
+		name: 'SSO (OIDC)',
+		issuer: 'https://sso.example.com',
+		protocol: 'oidc',
+		config: {
+			version: 3,
+			authentication: { type: 'oauth2' },
+			surfaces: { 'sso-login': { audiences: ['sso-client'] } },
+			'sso-login': {
+				oidc: {
+					enabled: true,
+					discoveryEndpoint: 'https://sso.example.com/.well-known/openid-configuration',
+					clientId: 'sso-client',
+					clientSecret: 'sso-s3cret',
+				},
+			},
+		},
+	});
+}
+
+const SAML_ISSUER = 'https://idp.example.com/saml';
+
+/** A source of the SAML type as the SAML settings save writes it. The API cannot create one. */
+async function createSamlSource(enabled = false): Promise<{ id: string }> {
+	return await store.saveSsoLogin({
+		name: 'SSO (SAML)',
+		issuer: SAML_ISSUER,
+		protocol: 'saml',
+		config: {
+			version: 3,
+			authentication: { type: 'saml' },
+			surfaces: { 'sso-login': {} },
+			'sso-login': {
+				saml: {
+					enabled,
+					metadata: `<md:EntityDescriptor entityID="${SAML_ISSUER}"/>`,
+					signingCertificate: 'saml-cert',
+					signingPrivateKey: 'saml-signing-key',
+				},
+			},
+		},
+	});
+}
+
 async function bind(sourceId: string, subject: string) {
 	await bindings.save(
 		bindings.create({
@@ -85,8 +132,8 @@ async function bind(sourceId: string, subject: string) {
 
 async function storedClient(id: string) {
 	await cacheService.reset();
-	const source = await store.getById(id);
-	return source?.config.authentication.client;
+	const authentication = (await store.getById(id))?.config.authentication;
+	return authentication?.type === 'oauth2' ? authentication.client : undefined;
 }
 
 beforeAll(async () => {
@@ -115,7 +162,116 @@ beforeEach(async () => {
 	discoveryClient.fetchJwks.mockReset();
 });
 
+const jitIdentity = {
+	provision: { person: 'jit' },
+	roleMapping: { mode: 'on-provision', fallbackInstanceRole: 'global:member' },
+};
+
 describe('POST /trusted-sources', () => {
+	it('lets an admin save v2 person provisioning', async () => {
+		const response = await adminAgent.post('/trusted-sources').send(
+			body({
+				config: { ...minimalConfig(), identity: jitIdentity },
+			}),
+		);
+
+		expect(response.statusCode).toBe(200);
+		expect(response.body.data.config).toMatchObject({
+			version: 3,
+			identity: { provision: { person: 'jit' } },
+		});
+		const row = await rows.findOneByOrFail({ id: response.body.data.id });
+		expect(row.configVersion).toBe(3);
+		expect(
+			JSON.parse(await Container.get(Cipher).decryptV2(row.config)).identity.provision,
+		).toEqual({ person: 'jit', service: 'off' });
+	});
+
+	it('lets an admin save service account provisioning without email linking', async () => {
+		const response = await adminAgent.post('/trusted-sources').send(
+			body({
+				config: {
+					...minimalConfig(),
+					identity: {
+						linkByEmail: 'off',
+						provision: { service: 'jit' },
+						roleMapping: { mode: 'on-provision', fallbackInstanceRole: 'global:member' },
+					},
+				},
+			}),
+		);
+
+		expect(response.statusCode).toBe(200);
+		const row = await rows.findOneByOrFail({ id: response.body.data.id });
+		expect(
+			JSON.parse(await Container.get(Cipher).decryptV2(row.config)).identity.provision,
+		).toEqual({ person: 'off', service: 'jit' });
+	});
+
+	it('rejects service account provisioning without a role-mapping mode', async () => {
+		const response = await adminAgent.post('/trusted-sources').send(
+			body({
+				config: { ...minimalConfig(), identity: { provision: { service: 'jit' } } },
+			}),
+		);
+
+		expect(response.statusCode).toBe(400);
+		expect(response.body).toMatchObject({ path: ['config', 'identity', 'roleMapping', 'mode'] });
+	});
+
+	it.each(['post', 'patch'] as const)(
+		'rejects person provisioning without email linking on %s',
+		async (method) => {
+			const path =
+				method === 'post' ? '/trusted-sources' : `/trusted-sources/${(await createSource()).id}`;
+			const response = await adminAgent[method](path).send(
+				body({
+					config: { ...minimalConfig(), identity: { ...jitIdentity, linkByEmail: 'off' } },
+				}),
+			);
+
+			expect(response.statusCode).toBe(400);
+			expect(response.body).toMatchObject({
+				path: ['config', 'identity', 'linkByEmail'],
+				message: 'jit provisioning requires email linking',
+			});
+		},
+	);
+
+	it('rejects the v1 provisioning key in a v2 write', async () => {
+		const response = await adminAgent.post('/trusted-sources').send(
+			body({
+				config: { ...minimalConfig(), identity: { provision: { human: 'jit' } } },
+			}),
+		);
+
+		expect(response.statusCode).toBe(400);
+		expect(response.body).toMatchObject({ path: ['config', 'identity', 'provision'] });
+	});
+
+	it('stores a v1 write as v3 with person provisioning', async () => {
+		const response = await adminAgent.post('/trusted-sources').send(
+			body({
+				config: {
+					...minimalConfig(),
+					version: 1,
+					identity: { ...jitIdentity, provision: { human: 'jit' } },
+				},
+			}),
+		);
+
+		expect(response.statusCode).toBe(200);
+		expect(response.body.data.config).toMatchObject({
+			version: 3,
+			identity: { provision: { person: 'jit' } },
+		});
+		const row = await rows.findOneByOrFail({ id: response.body.data.id });
+		expect(row.configVersion).toBe(3);
+		expect(
+			JSON.parse(await Container.get(Cipher).decryptV2(row.config)).identity.provision,
+		).toEqual({ person: 'jit', service: 'off' });
+	});
+
 	it('creates an admin source with defaults applied and returns it without the secret', async () => {
 		const response = await ownerAgent
 			.post('/trusted-sources')
@@ -131,7 +287,7 @@ describe('POST /trusted-sources', () => {
 			lastError: null,
 			lastCheckedAt: null,
 			config: {
-				version: 1,
+				version: 3,
 				authentication: {
 					type: 'oauth2',
 					clockSkewSeconds: 60,
@@ -143,7 +299,7 @@ describe('POST /trusted-sources', () => {
 		expect(JSON.stringify(response.body)).not.toContain('s3cret');
 
 		const row = await rows.findOneByOrFail({ id: response.body.data.id });
-		expect(row).toMatchObject({ managedBy: 'admin', status: 'unchecked', configVersion: 1 });
+		expect(row).toMatchObject({ managedBy: 'admin', status: 'unchecked', configVersion: 3 });
 		expect(await storedClient(row.id)).toEqual({
 			kind: 'registered',
 			clientId: 'n8n',
@@ -190,6 +346,16 @@ describe('POST /trusted-sources', () => {
 		},
 	);
 
+	it('refuses a source of the SAML type and writes nothing', async () => {
+		const response = await ownerAgent
+			.post('/trusted-sources')
+			.send(body({ config: { version: 3, authentication: { type: 'saml' }, surfaces: {} } }));
+
+		expect(response.statusCode).toBe(400);
+		expect(response.body.message).toMatch(/SAML source is set from the SAML settings/);
+		expect(await rows.countBy({ managedBy: 'admin' })).toBe(0);
+	});
+
 	it('refuses the blanking value as a secret and writes nothing', async () => {
 		const response = await ownerAgent
 			.post('/trusted-sources')
@@ -226,7 +392,7 @@ describe('POST /trusted-sources', () => {
 				surfaces: ['public-api'],
 				identitySubject: 'binding',
 				linkByEmail: 'verified-only',
-				provisionHuman: 'off',
+				provisionPerson: 'off',
 				roleMappingMode: 'off',
 			},
 		});
@@ -301,6 +467,28 @@ describe('GET /trusted-sources', () => {
 });
 
 describe('GET /trusted-sources/:id', () => {
+	it('returns a stored v1 source as v3 with person provisioning', async () => {
+		const { id } = await createSource();
+		await rows.update(id, {
+			configVersion: 1,
+			config: await Container.get(Cipher).encryptV2({
+				...minimalConfig(),
+				version: 1,
+				identity: { ...jitIdentity, provision: { human: 'jit' } },
+			}),
+		});
+		await cacheService.reset();
+
+		const response = await ownerAgent.get(`/trusted-sources/${id}`);
+
+		expect(response.statusCode).toBe(200);
+		expect(response.body.data.config).toMatchObject({
+			version: 3,
+			identity: { provision: { person: 'jit' } },
+		});
+		expect(response.body.data.config.identity.provision).not.toHaveProperty('human');
+	});
+
 	it('returns the full source with the secret blanked for an owner', async () => {
 		const { id } = await createSource({ config: withClient('s3cret') });
 
@@ -328,6 +516,36 @@ describe('GET /trusted-sources/:id', () => {
 
 		expect(response.statusCode).toBe(200);
 		expect(response.body.data).toMatchObject({ id: SYSTEM_ID, managedBy: 'system' });
+	});
+
+	it('blanks the client secret of the SSO login block', async () => {
+		const { id } = await createSsoSource();
+
+		const response = await ownerAgent.get(`/trusted-sources/${id}`);
+
+		expect(response.statusCode).toBe(200);
+		expect(response.body.data.managedBy).toBe('admin');
+		expect(response.body.data.config['sso-login'].oidc).toMatchObject({
+			clientId: 'sso-client',
+			clientSecret: CREDENTIAL_BLANKING_VALUE,
+		});
+		expect(JSON.stringify(response.body)).not.toContain('sso-s3cret');
+	});
+
+	it('returns the SAML login of a source with the signing key blanked', async () => {
+		const { id } = await createSamlSource();
+
+		const response = await ownerAgent.get(`/trusted-sources/${id}`);
+
+		expect(response.statusCode).toBe(200);
+		expect(response.body.data).toMatchObject({ type: 'saml', issuer: SAML_ISSUER });
+		expect(response.body.data.config.authentication).toEqual({ type: 'saml' });
+		expect(response.body.data.config['sso-login'].saml).toMatchObject({
+			metadata: `<md:EntityDescriptor entityID="${SAML_ISSUER}"/>`,
+			signingCertificate: 'saml-cert',
+			signingPrivateKey: CREDENTIAL_BLANKING_VALUE,
+		});
+		expect(JSON.stringify(response.body)).not.toContain('saml-signing-key');
 	});
 
 	it('answers 403 for a member', async () => {
@@ -366,10 +584,27 @@ describe('PATCH /trusted-sources/:id', () => {
 				surfaces: ['public-api'],
 				identitySubject: 'binding',
 				linkByEmail: 'verified-only',
-				provisionHuman: 'off',
+				provisionPerson: 'off',
 				roleMappingMode: 'off',
 			},
 		});
+	});
+
+	it('changes the rest of a source that holds the SSO login and keeps the login', async () => {
+		const { id } = await createSsoSource();
+
+		const response = await ownerAgent.patch(`/trusted-sources/${id}`).send({
+			name: 'Okta',
+			config: { version: 3, authentication: { type: 'oauth2' }, surfaces: { trigger: {} } },
+		});
+
+		expect(response.statusCode).toBe(200);
+		expect(response.body.data.name).toBe('Okta');
+		expect(Object.keys(response.body.data.config.surfaces).sort()).toEqual([
+			'sso-login',
+			'trigger',
+		]);
+		expect(response.body.data.config['sso-login'].oidc.clientId).toBe('sso-client');
 	});
 
 	it('emits trusted-source-updated with the facets of the config after the change', async () => {
@@ -487,6 +722,17 @@ describe('PATCH /trusted-sources/:id', () => {
 		expect(response.statusCode).toBe(409);
 	});
 
+	it('refuses a source of the SAML type without touching the row', async () => {
+		const { id } = await createSamlSource();
+
+		const response = await ownerAgent.patch(`/trusted-sources/${id}`).send({ name: 'x' });
+
+		expect(response.statusCode).toBe(400);
+		expect(response.body.message).toMatch(/Change the SAML settings instead/);
+		expect((await rows.findOneByOrFail({ id })).name).toBe('SSO (SAML)');
+		expect(emit).not.toHaveBeenCalledWith('trusted-source-updated', expect.anything());
+	});
+
 	it('refuses the system source', async () => {
 		const response = await ownerAgent.patch(`/trusted-sources/${SYSTEM_ID}`).send({ name: 'x' });
 
@@ -545,6 +791,27 @@ describe('DELETE /trusted-sources/:id', () => {
 		});
 	});
 
+	it('deletes a source whose config cannot be read', async () => {
+		const { id } = await createSource();
+		await bind(id, 'alice');
+		await rows.update(id, { config: 'unreadable' });
+		// A cached copy from before the change would hide the unreadable row.
+		await cacheService.reset();
+		expect(await store.getById(id)).toBeUndefined();
+
+		const response = await ownerAgent.delete(`/trusted-sources/${id}`);
+
+		expect(response.statusCode).toBe(200);
+		expect(await rows.findOneBy({ id })).toBeNull();
+		expect(await bindings.countBy({ sourceId: id })).toBe(0);
+		expect(await store.getById(id)).toBeUndefined();
+		expect(emit).toHaveBeenCalledWith('trusted-source-deleted', {
+			user: expect.objectContaining({ id: owner.id }),
+			sourceId: id,
+			issuer: ISSUER,
+		});
+	});
+
 	it('works without the license', async () => {
 		const { id } = await createSource();
 		testServer.license.disable(LICENSE);
@@ -562,6 +829,45 @@ describe('DELETE /trusted-sources/:id', () => {
 		expect(response.body.message).toMatch(/system-managed/);
 		expect(await rows.findOneBy({ id: SYSTEM_ID })).not.toBeNull();
 		expect(emit).not.toHaveBeenCalledWith('trusted-source-deleted', expect.anything());
+	});
+
+	it('refuses a source of the SAML type, also while the SAML login is off', async () => {
+		const { id } = await createSamlSource(false);
+
+		const response = await ownerAgent.delete(`/trusted-sources/${id}`);
+
+		expect(response.statusCode).toBe(400);
+		expect(response.body.message).toMatch(/Change the SAML settings instead/);
+		expect(await rows.findOneBy({ id })).not.toBeNull();
+		expect(emit).not.toHaveBeenCalledWith('trusted-source-deleted', expect.anything());
+	});
+
+	it('refuses a source that holds an enabled SSO login', async () => {
+		const { id } = await createSsoSource();
+
+		const response = await ownerAgent.delete(`/trusted-sources/${id}`);
+
+		expect(response.statusCode).toBe(400);
+		expect(response.body.message).toMatch(/Turn off the SSO login first/);
+		expect(await rows.findOneBy({ id })).not.toBeNull();
+		expect(emit).not.toHaveBeenCalledWith('trusted-source-deleted', expect.anything());
+	});
+
+	it('refuses the system source when its config cannot be read', async () => {
+		const { config } = await rows.findOneByOrFail({ id: SYSTEM_ID });
+		await rows.update(SYSTEM_ID, { config: 'unreadable' });
+
+		try {
+			const response = await ownerAgent.delete(`/trusted-sources/${SYSTEM_ID}`);
+
+			expect(response.statusCode).toBe(400);
+			expect(response.body.message).toMatch(/system-managed/);
+			expect(await rows.findOneBy({ id: SYSTEM_ID })).not.toBeNull();
+			expect(emit).not.toHaveBeenCalledWith('trusted-source-deleted', expect.anything());
+		} finally {
+			// Later tests share the system row.
+			await rows.update(SYSTEM_ID, { config });
+		}
 	});
 
 	it('answers 404 for an unknown id', async () => {

@@ -15,11 +15,13 @@ import {
 	DEFAULT_OBSERVATION_LOG_RENDER_TOKEN_BUDGET,
 	DEFAULT_OBSERVATION_LOG_TAIL_LIMIT,
 } from '../runtime/memory/observation-log-defaults';
-import { hasObservationLogStore } from '../runtime/memory/observation-log-store';
+import { DEFAULT_MEMORY_POLICY } from '../runtime/memory/observation-policy';
+import { assertObservationalMemoryStore } from '../runtime/memory/observation-log-store';
 import { createEmbeddingModel } from '../runtime/model/model-factory';
 import type {
 	BuiltMemory,
 	EpisodicMemoryConfig,
+	MemoryClock,
 	MemoryConfig,
 	ObservationalMemoryConfig,
 	TitleGenerationConfig,
@@ -41,17 +43,39 @@ export function resolveObservationalMemoryConfig(
 	const observerModel = options.defaultModel;
 	const reflectorModel = options.defaultModel;
 
+	// A fixed threshold is an explicit choice, so it replaces the default shares.
+	const windowShares =
+		config.windowShares ??
+		(config.observerThresholdTokens === undefined
+			? { maxContextWindowTokens: DEFAULT_MEMORY_POLICY.maxContextWindowTokens }
+			: undefined);
+
 	return {
 		observerThresholdTokens:
 			config.observerThresholdTokens ?? DEFAULT_OBSERVATION_LOG_OBSERVER_THRESHOLD_TOKENS,
-		reflectorThresholdTokens:
-			config.reflectorThresholdTokens ?? DEFAULT_OBSERVATION_LOG_REFLECTOR_THRESHOLD_TOKENS,
+		// With shares, only a set reflector threshold replaces the reflect share.
+		...(config.reflectorThresholdTokens !== undefined || windowShares === undefined
+			? {
+					reflectorThresholdTokens:
+						config.reflectorThresholdTokens ?? DEFAULT_OBSERVATION_LOG_REFLECTOR_THRESHOLD_TOKENS,
+				}
+			: {}),
 		renderTokenBudget: config.renderTokenBudget ?? DEFAULT_OBSERVATION_LOG_RENDER_TOKEN_BUDGET,
 		observationLogTailLimit: config.observationLogTailLimit ?? DEFAULT_OBSERVATION_LOG_TAIL_LIMIT,
 		lockTtlMs: config.lockTtlMs ?? DEFAULT_OBSERVATION_LOG_LOCK_TTL_MS,
 		...(config.midRunObservation !== undefined
 			? { midRunObservation: config.midRunObservation }
 			: {}),
+		...(windowShares !== undefined ? { windowShares } : {}),
+		...(config.cacheTtlMs !== undefined ? { cacheTtlMs: config.cacheTtlMs } : {}),
+		logPlacement: config.logPlacement ?? DEFAULT_MEMORY_POLICY.logPlacement,
+		failurePolicy: config.failurePolicy ?? DEFAULT_MEMORY_POLICY.failurePolicy,
+		maxConsecutiveObserverFailures:
+			config.maxConsecutiveObserverFailures ?? DEFAULT_MEMORY_POLICY.maxConsecutiveObserverFailures,
+		maxObserverBatchesAfterTurn:
+			config.maxObserverBatchesAfterTurn ?? DEFAULT_MEMORY_POLICY.maxObserverBatchesAfterTurn,
+		...(config.reflectionMode !== undefined ? { reflectionMode: config.reflectionMode } : {}),
+		historyRecall: config.historyRecall ?? DEFAULT_MEMORY_POLICY.historyRecall,
 		observe: config.observe ?? createObservationLogObserveFn(observerModel),
 		reflect: config.reflect ?? createObservationLogReflectFn(reflectorModel),
 	};
@@ -95,11 +119,7 @@ export function resolveMemoryConfigDefaults(
 		});
 	}
 
-	if (!hasObservationLogStore(config.memory)) {
-		throw new Error(
-			'Observational memory requires a storage backend that implements BuiltObservationLogStore.',
-		);
-	}
+	assertObservationalMemoryStore(config.memory);
 
 	const observationalMemoryConfig =
 		config.observationLog?.renderTokenBudget !== undefined &&
@@ -130,11 +150,7 @@ export function normalizeMemoryConfig(config: MemoryConfig): MemoryConfig {
 		return config;
 	}
 
-	if (!hasObservationLogStore(config.memory)) {
-		throw new Error(
-			'Observational memory requires a storage backend that implements BuiltObservationLogStore.',
-		);
-	}
+	assertObservationalMemoryStore(config.memory);
 
 	return {
 		...config,
@@ -167,6 +183,8 @@ export class Memory {
 	private titleGenerationConfig?: TitleGenerationConfig;
 
 	private observationalMemoryConfig?: ObservationalMemoryConfig;
+
+	private clockFn?: MemoryClock;
 
 	/**
 	 * Set the storage backend for conversation history.
@@ -219,10 +237,20 @@ export class Memory {
 	}
 
 	/**
+	 * Set the clock that dates memory. The default is the real clock.
+	 * Give a custom storage backend the same clock.
+	 */
+	clock(clock: MemoryClock): this {
+		this.clockFn = clock;
+		return this;
+	}
+
+	/**
 	 * Validate configuration and produce a `MemoryConfig`.
 	 */
 	build(): MemoryConfig {
-		const memory: BuiltMemory = this.memoryBackend ?? new InMemoryMemory();
+		const memory: BuiltMemory =
+			this.memoryBackend ?? new InMemoryMemory(this.clockFn ? { clock: this.clockFn } : {});
 
 		if (isEpisodicMemoryEnabled(this.episodicMemoryConfig)) {
 			if (!hasEpisodicMemoryStore(memory)) {
@@ -236,17 +264,14 @@ export class Memory {
 			memory,
 			episodicMemory: this.episodicMemoryConfig,
 			titleGeneration: this.titleGenerationConfig,
+			...(this.clockFn ? { clock: this.clockFn } : {}),
 		};
 
 		if (!this.observationalMemoryConfig) {
 			return normalizeMemoryConfig(baseConfig);
 		}
 
-		if (!hasObservationLogStore(memory)) {
-			throw new Error(
-				'Observational memory requires a storage backend that implements BuiltObservationLogStore.',
-			);
-		}
+		assertObservationalMemoryStore(memory);
 
 		return normalizeMemoryConfig({
 			...baseConfig,

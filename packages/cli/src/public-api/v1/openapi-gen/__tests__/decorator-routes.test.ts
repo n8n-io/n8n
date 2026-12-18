@@ -1,6 +1,7 @@
 import {
 	ApiDescription,
 	ApiErrorResponse,
+	ApiHidden,
 	ApiKeyScope,
 	ApiResponse,
 	ApiSummary,
@@ -91,6 +92,69 @@ describe('getDecoratorGeneratedOperations', () => {
 		expect(operation.config['x-required-scope']).toBe('workflow:read');
 	});
 
+	it('appends the required API key scope to the description', () => {
+		class WidgetsPublicController {
+			@Get('/')
+			@ApiResponse(200)
+			@ApiDescription('Returns a list of widgets.')
+			@ApiKeyScope('workflow:read')
+			method() {}
+		}
+		markPublicApiController(WidgetsPublicController as Controller, '/widgets');
+
+		const [operation] = getDecoratorGeneratedOperations();
+
+		expect(operation.config.description).toBe(
+			'Returns a list of widgets.\n\nRequires the `workflow:read` API key scope.',
+		);
+	});
+
+	it('uses only the scope sentence as the description when @ApiDescription is absent', () => {
+		class WidgetsPublicController {
+			@Get('/')
+			@ApiResponse(200)
+			@ApiKeyScope('workflow:read')
+			method() {}
+		}
+		markPublicApiController(WidgetsPublicController as Controller, '/widgets');
+
+		const [operation] = getDecoratorGeneratedOperations();
+
+		expect(operation.config.description).toBe('Requires the `workflow:read` API key scope.');
+	});
+
+	it('states that one of the scopes is enough for an anyOf requirement', () => {
+		class WidgetsPublicController {
+			@Get('/')
+			@ApiResponse(200)
+			@ApiKeyScope({ anyOf: ['workflow:read', 'workflow:list'] })
+			method() {}
+		}
+		markPublicApiController(WidgetsPublicController as Controller, '/widgets');
+
+		const [operation] = getDecoratorGeneratedOperations();
+
+		expect(operation.config.description).toBe(
+			'Requires one of these API key scopes: `workflow:read`, `workflow:list`.',
+		);
+	});
+
+	it('states that every scope is needed for an allOf requirement', () => {
+		class WidgetsPublicController {
+			@Get('/')
+			@ApiResponse(200)
+			@ApiKeyScope({ allOf: ['workflow:read', 'workflow:list'] })
+			method() {}
+		}
+		markPublicApiController(WidgetsPublicController as Controller, '/widgets');
+
+		const [operation] = getDecoratorGeneratedOperations();
+
+		expect(operation.config.description).toBe(
+			'Requires all of these API key scopes: `workflow:read`, `workflow:list`.',
+		);
+	});
+
 	it('marks the operation deprecated when @Deprecated is present', () => {
 		class WidgetsPublicController {
 			@Get('/')
@@ -130,7 +194,7 @@ describe('getDecoratorGeneratedOperations', () => {
 
 		const [operation] = getDecoratorGeneratedOperations();
 
-		const params = operation.config.request?.params as z.AnyZodObject | undefined;
+		const params = operation.config.request?.params as z.ZodObject | undefined;
 		expect(params?.shape).toHaveProperty('id');
 		expect(operation.config.request?.query).toBeDefined();
 		expect(operation.config.request?.body).toEqual({
@@ -143,7 +207,7 @@ describe('getDecoratorGeneratedOperations', () => {
 		const widgetId = z
 			.string()
 			.regex(/^\d+$/)
-			.openapi({ type: 'integer', minimum: 1, description: 'The ID of the widget.' });
+			.meta({ type: 'integer', minimum: 1, description: 'The ID of the widget.' });
 
 		class WidgetsPublicController {
 			@Get('/:widgetId')
@@ -154,7 +218,7 @@ describe('getDecoratorGeneratedOperations', () => {
 
 		const [operation] = getDecoratorGeneratedOperations();
 
-		const params = operation.config.request?.params as z.AnyZodObject | undefined;
+		const params = operation.config.request?.params as z.ZodObject | undefined;
 		expect(params?.shape.widgetId).toBe(widgetId);
 	});
 
@@ -168,7 +232,7 @@ describe('getDecoratorGeneratedOperations', () => {
 
 		const [operation] = getDecoratorGeneratedOperations();
 
-		const params = operation.config.request?.params as z.AnyZodObject | undefined;
+		const params = operation.config.request?.params as z.ZodObject | undefined;
 		expect(params?.shape.widgetId).toBeInstanceOf(z.ZodString);
 	});
 
@@ -307,6 +371,22 @@ describe('getDecoratorGeneratedOperations', () => {
 		});
 	});
 
+	it('refs the shared locked response file for a declared 423', () => {
+		class WidgetsPublicController {
+			@Post('/')
+			@ApiResponse(200)
+			@ApiErrorResponse(423)
+			method() {}
+		}
+		markPublicApiController(WidgetsPublicController as Controller, '/widgets');
+
+		const [operation] = getDecoratorGeneratedOperations();
+
+		expect(operation.config.responses[423]).toEqual({
+			$ref: '../../../../shared/spec/responses/locked.yml',
+		});
+	});
+
 	it('inlines the body schema for an error status declared with a body DTO', () => {
 		class WidgetsPublicController {
 			@Get('/')
@@ -431,6 +511,46 @@ describe('getDecoratorGeneratedOperations', () => {
 			@Get('/')
 			@ApiResponse(200, { mediaType: 'application/gzip' })
 			method() {}
+		}
+		markPublicApiController(WidgetsPublicController as Controller, '/widgets');
+
+		expect(getSharedResponseSchemas().size).toBe(0);
+	});
+
+	it('leaves out a route marked @ApiHidden', () => {
+		class WidgetsPublicController {
+			@Get('/')
+			@ApiResponse(200)
+			list() {}
+
+			@Post('/')
+			@ApiResponse(201)
+			@ApiHidden()
+			create() {}
+		}
+		markPublicApiController(WidgetsPublicController as Controller, '/widgets');
+
+		const operations = getDecoratorGeneratedOperations();
+
+		expect(
+			operations.map(({ method, pathKey, config }) => ({
+				method,
+				pathKey,
+				operationId: config.operationId,
+			})),
+		).toEqual([{ method: 'get', pathKey: '/widgets', operationId: 'list' }]);
+	});
+
+	it('does not hoist a response DTO that only a hidden route reuses', () => {
+		class WidgetsPublicController {
+			@Get('/')
+			@ApiResponse(200, WidgetResponseDto)
+			list() {}
+
+			@Post('/')
+			@ApiResponse(201, WidgetResponseDto)
+			@ApiHidden()
+			create() {}
 		}
 		markPublicApiController(WidgetsPublicController as Controller, '/widgets');
 

@@ -12,10 +12,12 @@ import type {
 	SuspendEmission,
 } from '../../types/runtime/agent-loop';
 import { withPromptSizeBreakdown } from './prompt-size-usage';
-import { classifyModelTurnError, mergeUsage } from './runtime-helpers';
+import { classifyModelTurnError, mergeUsage, resolveAiFinishReason } from './runtime-helpers';
 import type { ExecutionOptions, TokenUsage } from '../../types/sdk/agent';
 import type { AgentDbMessage, AgentMessage } from '../../types/sdk/message';
 import { isAttachmentValidationError } from '../model/attachment-validation-error';
+import { isEncryptedReasoningRejected } from '../model/encrypted-reasoning';
+import { toPromptCacheParamsError } from '../model/prompt-cache-params-error';
 import { loadAi } from '../model/lazy-ai';
 import { fromAiFinishReason, fromAiMessages } from '../model/messages';
 import { createRawErrorReader, type RawErrorReader } from '../model/raw-error';
@@ -88,6 +90,11 @@ export class StreamSink implements RunOutputSink<void> {
 	// Text streamed for the in-flight turn, retained so a stop landing mid-response
 	// can still persist what the user already saw. Cleared once the turn is folded.
 	private partialText = '';
+	// When an after-model guardrail is configured, text chunks are held
+	// instead of written through, so the guardrail can block or redact them
+	// before the user sees anything. `partialText` still accumulates so the
+	// full text is available to flush once the check passes.
+	private buffering = false;
 	// Reads provider failure signals (e.g. a prompt safety block) from raw
 	// chunks, so an output-less rejected request can report why. Per-provider
 	// implementations live behind `RawErrorReader`; undefined when the run's
@@ -119,6 +126,40 @@ export class StreamSink implements RunOutputSink<void> {
 		this.partialText = '';
 	}
 
+	async emitModelCheck(stage: 'input' | 'output', status: 'start' | 'end'): Promise<void> {
+		await this.guard.write({ type: `model-${stage}-check-${status}` });
+	}
+
+	setModelOutputBuffering(enabled: boolean): void {
+		this.buffering = enabled;
+	}
+
+	async releaseBufferedModelOutput(
+		outcome: { action: 'allow' } | { action: 'block' } | { action: 'redact'; value: unknown },
+	): Promise<void> {
+		this.buffering = false;
+		if (outcome.action === 'block') {
+			// The user never saw this text; an abort snapshot must not save it.
+			this.partialText = '';
+			return;
+		}
+		const text =
+			outcome.action === 'redact'
+				? typeof outcome.value === 'string'
+					? outcome.value
+					: ''
+				: this.partialText;
+		if (outcome.action === 'redact') {
+			// Keep the snapshot consistent with what the user saw.
+			this.partialText = text;
+		}
+		// `partialText` is the accumulated text the guard never saw while
+		// buffering. Emit it as one delta so a redact replaces it cleanly.
+		if (text) {
+			await this.guard.write({ type: 'text-delta', id: 'guardrail-model-output', delta: text });
+		}
+	}
+
 	/**
 	 * Cost-applied usage + model to stamp on the terminal finish chunk of an
 	 * aborted or failed run, so a run cut short still bills the tokens consumed
@@ -143,10 +184,11 @@ export class StreamSink implements RunOutputSink<void> {
 	 * the user already saw is persisted (and rendered on reload) rather than lost — the
 	 * turn's `newMessages` are only built once the stream completes, which an abort skips.
 	 * Text only: an unfinished tool call has no result and would render as stuck-loading
-	 * or be stripped on load. Undefined between turns / when nothing streamed yet.
+	 * or be stripped on load. Undefined between turns, when nothing streamed yet, or
+	 * while an after-model check still holds the text. That text has not been shown.
 	 */
 	getAbortSnapshot(): AgentMessage | undefined {
-		if (!this.partialText) return undefined;
+		if (this.buffering || !this.partialText) return undefined;
 		return { role: 'assistant', content: [{ type: 'text', text: this.partialText }] };
 	}
 
@@ -227,7 +269,9 @@ export class StreamSink implements RunOutputSink<void> {
 					if (!attemptState.streamedContent) await ctx.onInputRejected?.(error);
 					throw error;
 				}
-				if (!this.canRetryStream(error, attempt, attemptState, ctx.abortSignal)) throw error;
+				if (!this.canRetryStream(error, attempt, attemptState, ctx.abortSignal)) {
+					throw toPromptCacheParamsError(error);
+				}
 			}
 		}
 	}
@@ -278,8 +322,20 @@ export class StreamSink implements RunOutputSink<void> {
 					)
 				: result.stream;
 
-		for await (const chunk of chunkStream) {
+		for await (const rawChunk of chunkStream) {
+			const chunk =
+				rawChunk.type === 'error'
+					? { ...rawChunk, error: toPromptCacheParamsError(rawChunk.error) }
+					: rawChunk;
 			if (chunk.type === 'error' && isAttachmentValidationError(chunk.error)) throw chunk.error;
+			// The runtime retries this without the rejected reasoning. Do not forward it.
+			if (
+				chunk.type === 'error' &&
+				!attemptState.streamedContent &&
+				isEncryptedReasoningRejected(chunk.error)
+			) {
+				throw chunk.error;
+			}
 			// Result promises report this error. Do not forward it or count it as content before a retry.
 			if (chunk.type === 'error' && NoOutputGeneratedError.isInstance(chunk.error)) continue;
 			if (!this.captureStreamChunk(chunk, attemptState)) continue;
@@ -368,6 +424,20 @@ export class StreamSink implements RunOutputSink<void> {
 		}
 
 		const converted = convertChunk(chunk);
+
+		// Hold text chunks when an after-model guardrail may block or redact
+		// the output. The buffer is flushed or dropped once the check completes.
+		// `partialText` still accumulates (in filterChunk) so a redact or allow
+		// can emit the full text from releaseBufferedModelOutput.
+		if (
+			this.buffering &&
+			converted &&
+			(converted.type === 'text-delta' ||
+				converted.type === 'text-start' ||
+				converted.type === 'text-end')
+		) {
+			return;
+		}
 		if (converted) await this.guard.write(converted);
 
 		if (chunk.type === 'tool-call' && chunk.providerExecuted) {
@@ -394,7 +464,8 @@ export class StreamSink implements RunOutputSink<void> {
 				? await raceWithStallDeadline(promise, idleMs, () => turnAbort.abort())
 				: await promise;
 
-		const aiFinishReason = await settle(result.finishReason);
+		const toolCalls = await settle(result.toolCalls);
+		const aiFinishReason = resolveAiFinishReason(await settle(result.finishReason), toolCalls);
 		const usage = await settle(result.usage);
 		const finalStep = await settle(result.finalStep);
 		const newMessages = fromAiMessages(await settle(result.responseMessages));
@@ -402,6 +473,7 @@ export class StreamSink implements RunOutputSink<void> {
 			aiFinishReason,
 			newMessages,
 			providerError: this.rawErrorReader?.getError(),
+			outputLimit: ctx.outputLimit,
 		});
 
 		return {
@@ -409,7 +481,7 @@ export class StreamSink implements RunOutputSink<void> {
 			finishReason: fromAiFinishReason(aiFinishReason),
 			usage: toTokenUsage(usage, finalStep.providerMetadata),
 			newMessages,
-			toolCalls: await settle(result.toolCalls),
+			toolCalls,
 			structuredOutput:
 				ctx.outputSpec && aiFinishReason !== 'tool-calls' ? await settle(result.output) : undefined,
 			...(errorReason && { errorReason }),

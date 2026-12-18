@@ -51,7 +51,7 @@ export const folderListQueryFieldDocs = {
 			'JSON-encoded array of fields to include. Valid fields — id, name, createdAt, updatedAt, project, tags, parentFolder, workflowCount, subFolderCount, path.',
 		example: '["id","name","tags","workflowCount"]',
 	},
-	sortBy: { description: 'Sort order for results.' },
+	sortBy: { description: 'Sort order for results' },
 	skip: { type: 'string', description: 'Number of items to skip for pagination. Defaults to 0.' },
 	take: { type: 'string', description: 'Number of items to return. Defaults to 10.' },
 } as const satisfies Record<string, ZodOpenAPIMetadata>;
@@ -73,15 +73,12 @@ export const updateFolderFieldDocs = {
 
 export const deleteFolderQueryFieldDocs = {
 	transferToFolderId: {
-		description:
-			'Optional target folder ID to move workflows and sub-folders into before deleting.',
+		description: 'Optional target folder ID to move workflows and sub-folders into before deleting',
 	},
 } as const satisfies Record<string, ZodOpenAPIMetadata>;
 
 export const folderProjectIdParamDocs = {
 	param: {
-		description:
-			"The ID of the project, or `personal` to create the folder in the calling user's own " +
-			'personal project.',
+		description: "The ID of the project, or `personal` for the calling user's own personal project",
 	},
 } as const satisfies ZodOpenAPIMetadata;

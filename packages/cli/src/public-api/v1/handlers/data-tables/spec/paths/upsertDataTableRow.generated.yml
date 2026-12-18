@@ -2,7 +2,10 @@ operationId: upsertDataTableRow
 tags:
   - DataTable
 summary: Upsert a row in a data table
-description: Update an existing row, or insert a new one if no row matches the filter conditions.
+description: |-
+  Update an existing row, or insert a new one if no row matches the filter conditions.
+
+  Requires the `dataTableRow:upsert` API key scope.
 x-required-scope: dataTableRow:upsert
 parameters:
   - $ref: ../../../../shared/spec/parameters/idempotencyKey.yml
@@ -75,7 +78,7 @@ requestBody:
                         - type: number
                         - type: boolean
                         - type: string
-                        - {}
+                          format: date-time
                         - {}
                   required:
                     - columnName
@@ -94,16 +97,16 @@ requestBody:
                 - type: boolean
                 - {}
                 - type: string
-                - {}
+                  format: date-time
             description: Column values for the row
           returnData:
             type: boolean
             default: false
-            description: 'Set to true to return the upserted row(s): the matching rows if updated, or the new row if one was inserted. Set to false to return true on success.'
+            description: Whether to return the upserted rows. This returns the matching rows after an update, or the new row after an insert. When this is off, the operation returns true on success.
           dryRun:
             type: boolean
             default: false
-            description: Set to true to preview the change without saving it.
+            description: Whether to preview the change without saving it
         required:
           - filter
           - data
@@ -145,6 +148,7 @@ responses:
                   - createdAt
                   - updatedAt
                   - dryRunState
+                additionalProperties: {}
               description: 'Returned when dryRun is true: one entry per row per before/after state'
             - type: array
               items:
@@ -165,6 +169,7 @@ responses:
                   - id
                   - createdAt
                   - updatedAt
+                additionalProperties: {}
                 description: A data table row with system columns (id, createdAt, updatedAt) and user-defined columns
               description: Returned when returnData is true and dryRun is false
   '400':

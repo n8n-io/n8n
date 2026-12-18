@@ -1,13 +1,18 @@
-import { Logger } from '@n8n/backend-common';
+import { Logger, ModuleRegistry } from '@n8n/backend-common';
 import { InstanceAiConfig } from '@n8n/config';
 import { SharedWorkflowRepository } from '@n8n/db';
-import { OnLifecycleEvent, OnPubSubEvent, type WorkflowExecuteAfterContext } from '@n8n/decorators';
+import {
+	OnLifecycleEvent,
+	OnPubSubEvent,
+	type WorkflowExecuteAfterContext,
+	type PubSubCommandMap,
+} from '@n8n/decorators';
 import { Container, Service } from '@n8n/di';
 import { InstanceSettings } from 'n8n-core';
+import { TelemetryHelpers } from 'n8n-workflow';
 
 import { toSaveSettings } from '@/execution-lifecycle/to-save-settings';
-import type { PubSubCommandMap } from '@/scaling/pubsub/pubsub.event-map';
-import { Publisher } from '@/scaling/pubsub/publisher.service';
+import { Publisher } from '@n8n/backend-services';
 
 @Service()
 export class SelfHealingTriggerService {
@@ -17,13 +22,27 @@ export class SelfHealingTriggerService {
 		private readonly publisher: Publisher,
 		private readonly ownership: SharedWorkflowRepository,
 		private readonly logger: Logger,
+		private readonly modules: ModuleRegistry,
 	) {}
 
 	@OnLifecycleEvent('workflowExecuteAfter')
 	async onWorkflowExecuteAfter(ctx: WorkflowExecuteAfterContext): Promise<void> {
 		if (!this.shouldHandleFailure(ctx)) return;
 
-		const failure = { workflowId: ctx.workflow.id, executionId: ctx.executionId };
+		const { error, lastNodeExecuted } = ctx.runData.data.resultData;
+		const failure: PubSubCommandMap['self-healing-failure'] = {
+			workflowId: ctx.workflow.id,
+			executionId: ctx.executionId,
+			// Telemetry facts. Send the error class and the node type only, never a message or a name.
+			workflowVersionId: ctx.workflow.versionId,
+			failedAt: (ctx.runData.stoppedAt ?? new Date()).toISOString(),
+			errorType: error?.name,
+			// Use the same order as the `Workflow execution count` telemetry: the last executed node first.
+			errorNodeType:
+				(lastNodeExecuted
+					? TelemetryHelpers.getNodeTypeForName(ctx.workflow, lastNodeExecuted)?.type
+					: undefined) ?? (error && 'node' in error ? error.node?.type : undefined),
+		};
 		if (this.instanceSettings.instanceType === 'main') {
 			// Admission is best-effort and must not delay execution completion.
 			void this.handleFailure(failure);
@@ -38,15 +57,16 @@ export class SelfHealingTriggerService {
 
 		try {
 			if (this.instanceSettings.instanceType !== 'main') {
-				// Ask main to investigate. This process does not run the Assistant.
+				// Ask main to investigate. Only main runs investigations.
 				await this.publisher.publishCommand({ command: 'self-healing-failure', payload: failure });
 				return;
 			}
 
+			if (!this.modules.isActive('agents')) return;
 			const project = await this.ownership.getWorkflowOwningProject(failure.workflowId);
 			if (!project) return;
 
-			// The Assistant runtime must only load on main processes.
+			// The investigation service must only load on main processes.
 			const { SelfHealingInvestigationService } = await import(
 				'./self-healing-investigation.service.js'
 			);

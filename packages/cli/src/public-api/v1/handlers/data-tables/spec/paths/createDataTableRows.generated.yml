@@ -2,7 +2,10 @@ operationId: createDataTableRows
 tags:
   - DataTable
 summary: Insert rows into a data table
-description: Insert one or more rows into a data table.
+description: |-
+  Insert one or more rows into a data table.
+
+  Requires the `dataTableRow:create` API key scope.
 x-required-scope: dataTableRow:create
 parameters:
   - $ref: ../../../../shared/spec/parameters/idempotencyKey.yml
@@ -32,7 +35,7 @@ requestBody:
                   - type: boolean
                   - {}
                   - type: string
-                  - {}
+                    format: date-time
             minItems: 1
             description: Array of rows to insert. Each row is an object with column names as keys.
           returnType:
@@ -47,7 +50,7 @@ requestBody:
                 enum:
                   - id
             default: count
-            description: 'count: return only the number of rows inserted. id: return an array of objects with the id of each inserted row. all: return the full row data for all inserted rows.'
+            description: Count returns the number of inserted rows. The ID option returns the ID of each inserted row. All returns the full data of each inserted row.
         required:
           - data
 responses:
@@ -98,6 +101,7 @@ responses:
                   - id
                   - createdAt
                   - updatedAt
+                additionalProperties: {}
                 description: A data table row with system columns (id, createdAt, updatedAt) and user-defined columns
               description: Returned when returnType is 'all'
   '400':

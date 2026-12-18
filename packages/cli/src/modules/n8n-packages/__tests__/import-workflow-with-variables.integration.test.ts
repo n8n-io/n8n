@@ -14,6 +14,7 @@ import { VariablesService } from '@/environments.ee/variables/variables.service.
 import { type ConflictError, ForbiddenError } from '@n8n/errors';
 import { VariableCountLimitReachedError } from '@/errors/variable-count-limit-reached.error';
 import { WorkflowCreationService } from '@/workflows/workflow-creation.service';
+import { createCustomRoleWithScopeSlugs } from '@test-integration/db/roles';
 import { createMember, createOwner } from '@test-integration/db/users';
 import { createProjectVariable, createVariable } from '@test-integration/db/variables';
 import { LicenseMocker } from '@test-integration/license';
@@ -63,6 +64,29 @@ beforeEach(async () => {
 type ImportParams = { user: User; projectId?: string; packageBuffer: Buffer } & Partial<
 	Omit<ImportPackageRequest, 'user' | 'projectId' | 'packageBuffer'>
 >;
+
+/** A member who may import workflows into the project, but may only list and read its variables. */
+async function memberWithReadOnlyVariables(project: Project) {
+	const member = await createMember();
+	const role = await createCustomRoleWithScopeSlugs(
+		[
+			'project:read',
+			'project:list',
+			'workflow:create',
+			'workflow:read',
+			'workflow:update',
+			'workflow:import',
+			'workflow:list',
+			'folder:read',
+			'folder:list',
+			'projectVariable:list',
+			'projectVariable:read',
+		],
+		{ roleType: 'project' },
+	);
+	await linkUserToProject(member, project, role.slug);
+	return member;
+}
 
 async function importPackage(params: ImportParams) {
 	return await service.importPackage(
@@ -116,7 +140,7 @@ describe('variable error consumers', () => {
 		await createProjectVariable('MATCHED', 'same-value', project);
 		const orchestrator = Container.get(ImportOrchestrator);
 		const input: ImportOrchestrationInput = {
-			context: { user: owner, projectId: project.id, folderId: null },
+			context: { user: owner, projectId: project.id, folderId: null, publicApi: false },
 			folders: [],
 			workflows: [],
 			credentialRequest: {
@@ -541,8 +565,9 @@ describe('workflow package import — with variables', () => {
 
 			const packageBuffer = await exportWorkflowPackage(owner, workflow.id);
 
+			const member = await createMember();
 			const result = await importPackage({
-				user: owner,
+				user: member,
 				packageBuffer,
 				variableMissingMode: 'create-stub',
 			});
@@ -554,7 +579,7 @@ describe('workflow package import — with variables', () => {
 				stubbed: ['API_URL'],
 				updated: [],
 			});
-			const personalProject = await getPersonalProject(owner);
+			const personalProject = await getPersonalProject(member);
 			const layout = await variableLayout();
 			expect(layout).toEqual(
 				expect.arrayContaining([
@@ -636,8 +661,9 @@ describe('workflow package import — with variables', () => {
 
 		it('rejects project placement for a user without projectVariable:create in the target', async () => {
 			const owner = await createOwner();
-			const member = await createMember();
 			const sourceProject = await createTeamProject('Source', owner);
+			const targetProject = await createTeamProject('Target', owner);
+			const member = await memberWithReadOnlyVariables(targetProject);
 			await createProjectVariable('API_URL', 'https://source.example.com', sourceProject);
 			const workflow = await buildWorkflowReferencingVariables({
 				name: 'Workflow with vars',
@@ -649,11 +675,10 @@ describe('workflow package import — with variables', () => {
 			const workflowsBefore = await workflowRepository.count();
 			const variablesBefore = await variablesRepository.count();
 
-			// A member may import into their own personal project, but its personal-owner role does
-			// not carry projectVariable:create, so the stub creation preflight rejects the import.
 			await expect(
 				importPackage({
 					user: member,
+					projectId: targetProject.id,
 					packageBuffer,
 					variableMissingMode: 'create-stub',
 					variableParentPolicy: 'project',
@@ -1625,20 +1650,23 @@ describe('workflow package import — with variables', () => {
 
 			it('rejects an overwrite without projectVariable:update in the target project', async () => {
 				const owner = await createOwner();
-				const member = await createMember();
+				const targetProject = await createTeamProject('Target', owner);
+				const member = await memberWithReadOnlyVariables(targetProject);
 				const { packageBuffer } = await packageReferencing(owner, 'from-source');
-				const personalProject = await getPersonalProject(member);
-				await createProjectVariable('API_URL', 'from-personal', personalProject);
+				await createProjectVariable('API_URL', 'from-target', targetProject);
 				const workflowsBefore = await workflowRepository.count();
 
-				// A member may import into their own personal project, but the personal-owner role
-				// does not carry projectVariable:update.
 				await expect(
-					importPackage({ user: member, packageBuffer, variableConflictPolicy: 'overwrite' }),
+					importPackage({
+						user: member,
+						projectId: targetProject.id,
+						packageBuffer,
+						variableConflictPolicy: 'overwrite',
+					}),
 				).rejects.toThrow('You are not allowed to update variables in this project');
 
 				expect(await workflowRepository.count()).toBe(workflowsBefore);
-				expect((await variablesInProject(personalProject.id))[0].value).toBe('from-personal');
+				expect((await variablesInProject(targetProject.id))[0].value).toBe('from-target');
 			});
 
 			it('rejects an overwrite when the API key lacks the variable:update scope', async () => {

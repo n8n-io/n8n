@@ -1,14 +1,24 @@
-import { computed, nextTick, reactive, ref, shallowRef, triggerRef, watch } from 'vue';
+import { computed, reactive, ref, shallowRef, triggerRef, watch } from 'vue';
 import { v4 as uuidv4 } from 'uuid';
+import {
+	applyWorkflowDraft,
+	applyWorkflowDraftIssues,
+	dismissWorkflowDrafts,
+	settleWorkflowDraft,
+	type WorkflowDraftsByFilePath,
+} from './instanceAi.workflowDrafts';
 import { ResponseError } from '@n8n/rest-api-client';
+import { chatTokensToPlainText } from '@n8n/utils/chat-tokens';
 import {
 	INSTANCE_AI_EPHEMERAL_EVENT_TYPES,
 	INSTANCE_AI_THREAD_SOURCE_FALLBACK,
 	aiPreferencesAppliedPayloadSchema,
 	instanceAiEventSchema,
+	instanceAiMcpServerTargetSchema,
 	isSafeObjectKey,
 	resolveBuilderToolName,
 	WORKFLOW_BUILDER_TOOL_NAMES,
+	type InstanceAiApprovalMode,
 	type InstanceAiConfirmation,
 	type InstanceAiConfirmRequest,
 	type InstanceAiConfirmResponse,
@@ -32,7 +42,7 @@ import {
 import { isRecord } from '@n8n/utils/is-record';
 import { useRootStore } from '@n8n/stores/useRootStore';
 import { useInstanceAiSettingsStore } from './instanceAiSettings.store';
-import { buildAlwaysAllowKey } from './alwaysAllow';
+import { buildAlwaysAllowKeys } from './alwaysAllow';
 import {
 	redactTelemetryProperties,
 	TELEMETRY_EVENT,
@@ -55,7 +65,7 @@ import {
 	fetchThreadMessages as fetchThreadMessagesApi,
 	fetchThreadStatus as fetchThreadStatusApi,
 } from './instanceAi.memory.api';
-import type { InstanceAiMessageAuthorship } from './prefills';
+import { isSetupPanelRunReport, type InstanceAiMessageAuthorship } from './prefills';
 import {
 	EMPTY_ASSISTANT_MENTION_COUNTS,
 	type AssistantMentionCounts,
@@ -66,12 +76,14 @@ import {
 	normalizeAgentTreeToolNames,
 } from './instanceAi.reducer';
 import { createArtifactPreviewMemory } from './artifactPreviewMemory';
-import { getLatestBuildResult } from './canvasPreview.utils';
+import { toArtifactTurns } from './agentTreeArtifactTurns';
+import { useBuiltWorkflowViewedTelemetry } from './useBuiltWorkflowViewedTelemetry';
+import { useResourceRegistry } from './useResourceRegistry';
 import {
-	useResourceRegistry,
-	type TransientWorkflowArtifactReference,
-} from './useResourceRegistry';
-import { buildThreadArtifactsContext, type OpenThreadTab } from './threadArtifacts';
+	buildThreadArtifactsContext,
+	createDisplayedExecutionReader,
+	type OpenThreadTab,
+} from './threadArtifacts';
 import { useResponseFeedback } from './useResponseFeedback';
 import {
 	INSTANCE_AI_AGENT_BUILDER_TARGET_METADATA_KEY,
@@ -79,6 +91,7 @@ import {
 	INSTANCE_AI_AGENT_PREVIEW_SESSION_METADATA_KEY,
 	INSTANCE_AI_AGENT_PREVIEW_VIEW_METADATA_KEY,
 	INSTANCE_AI_APP_TARGETS_METADATA_KEY,
+	INSTANCE_AI_MCP_SERVER_TARGET_METADATA_KEY,
 	INSTANCE_AI_PENDING_AGENT_METADATA_KEY,
 	INSTANCE_AI_PENDING_APP_TARGET_METADATA_KEY,
 	NEW_CONVERSATION_TITLE,
@@ -92,7 +105,10 @@ import {
 	syncLiveRunFromStatus,
 } from './instanceAi.liveRunState';
 import { isInstanceAiThreadSource } from './constants';
-import { instanceAiResponseNow } from './instanceAi.responseTiming';
+import {
+	instanceAiResponseNow,
+	observeInstanceAiResponseRender,
+} from './instanceAi.responseTiming';
 
 /**
  * State the editor handed off, snapshotted before its stores are torn down so
@@ -102,6 +118,8 @@ import { instanceAiResponseNow } from './instanceAi.responseTiming';
 export interface PendingHandoff {
 	workflowId: string;
 	workflow?: IWorkflowDb;
+	/** Whether the server has the workflow. A new editor workflow has an id before it is saved. */
+	workflowSaved?: boolean;
 	execution?: IExecutionResponse;
 }
 
@@ -113,7 +131,7 @@ export interface PendingConfirmationItem {
 
 export type HistoricalHydrationStatus = 'applied' | 'stale' | 'skipped';
 
-type SetupChatTelemetryContext = Pick<
+export type SetupChatTelemetryContext = Pick<
 	InferTelemetryProps<typeof TELEMETRY_EVENT.INSTANCE_AI.USER_SENT_BUILDER_MESSAGE>,
 	| 'workflow_id'
 	| 'pending_credential_count'
@@ -124,6 +142,8 @@ type SetupChatTelemetryContext = Pick<
 >;
 
 const MAX_DEBUG_EVENTS = 1000;
+/** Stored message rows per history read. One rendered turn can span many rows. */
+const HISTORY_PAGE_SIZE = 100;
 /** Tool calls that end the onboarding flow: the agent's explicit exit, or the start of a build. */
 /** How an onboarding thread ended; the telemetry value of each exit. */
 export type OnboardingExitOutcome = 'build' | 'left' | 'run_failed';
@@ -191,7 +211,8 @@ const FIRST_MESSAGE_TITLE_LENGTH = 60;
 
 /** A thread title made from its first user message, for a thread that has no title yet. */
 export function firstMessageTitle(text: string): string {
-	const trimmed = text.trim();
+	// An inline mention shows as its `@name`.
+	const trimmed = chatTokensToPlainText(text).trim();
 	return trimmed.length > FIRST_MESSAGE_TITLE_LENGTH
 		? trimmed.slice(0, FIRST_MESSAGE_TITLE_LENGTH) + '…'
 		: trimmed;
@@ -280,6 +301,33 @@ export function getPendingAppTargetFromThreadMetadata(
 		return undefined;
 	}
 	return { appId: target.appId, projectId: target.projectId };
+}
+
+/** The custom MCP server that the thread works on, from the server page that opened it. */
+export function getMcpServerTargetFromThreadMetadata(
+	metadata: Record<string, unknown> | undefined,
+) {
+	const parsed = instanceAiMcpServerTargetSchema.safeParse(
+		metadata?.[INSTANCE_AI_MCP_SERVER_TARGET_METADATA_KEY],
+	);
+	return parsed.success ? parsed.data : undefined;
+}
+
+/**
+ * Reports the approval mode that the backend uses for the run of a message sent now.
+ * The mode is not known before the preferences load, so the report waits for them.
+ * A failed load reports no mode.
+ */
+export async function withMessageApprovalMode(
+	settings: {
+		preferencesLoaded: boolean;
+		approvalMode: InstanceAiApprovalMode;
+		ensurePreferences: () => Promise<void>;
+	},
+	report: (approvalMode: InstanceAiApprovalMode | undefined) => void,
+): Promise<void> {
+	if (!settings.preferencesLoaded) await settings.ensurePreferences();
+	report(settings.preferencesLoaded ? settings.approvalMode : undefined);
 }
 
 export function getAgentPreviewViewFromThreadMetadata(
@@ -552,6 +600,8 @@ export function createThreadRuntime(
 	const archivedWorkflowIds = ref<Set<string>>(new Set());
 	const latestTasks = ref<TaskList | null>(null);
 	const latestSetupItems = ref<Record<string, InstanceAiSetupItem[]> | null>(null);
+	/** Unsaved workflows the builder wrote in this session. Live only: drafts are never replayed. */
+	const workflowDrafts = ref<WorkflowDraftsByFilePath>({});
 	/**
 	 * What the latest turn reported as applied, from the durable fact on restore and from
 	 * the live event after that. `null` means no turn has reported yet, which differs from
@@ -563,6 +613,8 @@ export function createThreadRuntime(
 	const resolvedConfirmationIds = reactive(new Map<string, 'approved' | 'denied' | 'deferred'>());
 	const pendingMessageCount = ref(0);
 	const hydrationStatus = ref<'idle' | 'hydrating' | 'ready'>('idle');
+	/** Server cursor of the next older history page. `undefined` once the thread start is loaded. */
+	const olderMessagesCursor = ref<string>();
 	const sseState = ref<InstanceAiSSEConnectionState>('disconnected');
 	const lastEventId = ref<number | undefined>(undefined);
 	/** Focused preview tab id while the artifacts preview is open. */
@@ -596,7 +648,11 @@ export function createThreadRuntime(
 		const pending = pendingHandoff.value;
 		if (pending?.workflowId !== workflowId) return undefined;
 		pendingHandoff.value = null;
-		return { workflow: pending.workflow, execution: pending.execution };
+		return {
+			workflow: pending.workflow,
+			workflowSaved: pending.workflowSaved,
+			execution: pending.execution,
+		};
 	}
 
 	/** Workflow stashed by a no-message hand-off; cleared after the first send. */
@@ -606,15 +662,6 @@ export function createThreadRuntime(
 	}
 	function clearPendingWorkflowAttachment(): void {
 		pendingWorkflowAttachment.value = null;
-	}
-	const transientWorkflowReferences = reactive(
-		new Map<string, TransientWorkflowArtifactReference>(),
-	);
-	function upsertTransientWorkflowReference(reference: TransientWorkflowArtifactReference): void {
-		transientWorkflowReferences.set(reference.referenceId, { ...reference });
-	}
-	function removeTransientWorkflowReference(referenceId: string): void {
-		transientWorkflowReferences.delete(referenceId);
 	}
 
 	// Preview state that survives the preview canvas unmounting on a tab switch.
@@ -647,6 +694,8 @@ export function createThreadRuntime(
 	const isSendingMessage = computed(() => pendingMessageCount.value > 0);
 	const hasMessages = computed(() => messages.value.length > 0);
 	const isHydratingThread = computed(() => hydrationStatus.value === 'hydrating');
+	const hasOlderMessages = computed(() => olderMessagesCursor.value !== undefined);
+	const artifactTurns = computed(() => toArtifactTurns(messages.value));
 
 	const {
 		producedArtifacts,
@@ -654,7 +703,7 @@ export function createThreadRuntime(
 		linkableResourceNameIndex,
 		producedArtifactOrigins,
 		seedArtifactOrigins,
-	} = useResourceRegistry(() => messages.value, {
+	} = useResourceRegistry(() => artifactTurns.value, {
 		workflowNameLookup: (id) => workflowsListStore.getWorkflowById(id)?.name,
 		archivedWorkflowIds: () => archivedWorkflowIds.value,
 		agentBuilderTarget: () =>
@@ -664,10 +713,11 @@ export function createThreadRuntime(
 			return pending ? { ...pending, name: i18n.baseText('agents.new.defaultName') } : undefined;
 		},
 		pendingWorkflowAttachment: () => pendingWorkflowAttachment.value ?? undefined,
-		transientWorkflowReferences: () => [...transientWorkflowReferences.values()],
 		agentBuilderTargets: () =>
 			getAgentBuilderTargetsFromThreadMetadata(hooks.getThreadMetadata?.(threadId)),
 		appTargets: () => getAppTargetsFromThreadMetadata(hooks.getThreadMetadata?.(threadId)),
+		mcpServerTarget: () =>
+			getMcpServerTargetFromThreadMetadata(hooks.getThreadMetadata?.(threadId)),
 	});
 
 	const { feedbackByResponseId, rateableResponseId, submitFeedback, resetFeedback } =
@@ -708,43 +758,11 @@ export function createThreadRuntime(
 		return undefined;
 	});
 
-	// --- Telemetry: 'User viewed new builder workflow' ---
-	// FE counterpart of the backend 'Builder created workflow' event, which carries
-	// no session id and so can't filter PostHog session recordings — this FE-sent
-	// event does. It fires the moment the builder produces a workflow, i.e. when the
-	// canvas preview opens: `latestBuildResult.toolCallId` changes only on a live
-	// build, so re-hydrating past messages or rebuilding the same workflow won't
-	// re-fire. Emitted once per workflow id for this runtime.
-	const latestBuildResult = computed(() => {
-		for (let i = messages.value.length - 1; i >= 0; i--) {
-			const tree = messages.value[i].agentTree;
-			if (tree) {
-				const result = getLatestBuildResult(tree);
-				if (result) return result;
-			}
-		}
-		return null;
+	useBuiltWorkflowViewedTelemetry({
+		threadId,
+		artifactTurns: () => artifactTurns.value,
+		isHydratingThread: () => isHydratingThread.value,
 	});
-	const reportedBuiltWorkflowIds = new Set<string>();
-
-	watch(
-		() => latestBuildResult.value?.toolCallId,
-		(toolCallId) => {
-			// `flush: 'sync'` mirrors useCanvasPreview: hydration assigns messages and
-			// flips hydrationStatus to 'ready' within the same tick, so only a
-			// synchronous callback still sees the hydrating flag and skips past builds.
-			if (!toolCallId || isHydratingThread.value) return;
-			const workflowId = latestBuildResult.value?.workflowId;
-			if (!workflowId || reportedBuiltWorkflowIds.has(workflowId)) return;
-			reportedBuiltWorkflowIds.add(workflowId);
-			telemetry.track('User viewed new builder workflow', {
-				thread_id: threadId,
-				instance_id: rootStore.instanceId,
-				workflow_id: workflowId,
-			});
-		},
-		{ flush: 'sync' },
-	);
 
 	function responseKindForEvent(event: InstanceAiEvent): ResponseKind | null | undefined {
 		if (event.type === 'confirmation-request') {
@@ -759,21 +777,12 @@ export function createThreadRuntime(
 		return event.payload.status === 'completed' ? 'completed' : null;
 	}
 
-	async function observeResponseRender(): Promise<{ atEpochMs: number; tabVisible: boolean }> {
-		await nextTick();
-		const tabVisible = document.visibilityState === 'visible';
-		if (tabVisible) {
-			await new Promise<void>((resolve) => requestAnimationFrame(() => resolve()));
-		}
-		return { atEpochMs: instanceAiResponseNow(), tabVisible };
-	}
-
 	function createResponseSignal(responseKind: ResponseKind | null): ResponseSignal {
 		if (responseKind === null) return { kind: 'discard' };
 		return {
 			kind: 'received',
 			responseKind,
-			rendered: observeResponseRender(),
+			rendered: observeInstanceAiResponseRender(),
 		};
 	}
 
@@ -840,6 +849,11 @@ export function createThreadRuntime(
 
 	// Scoped to the active run's message (not all messages) so a stale
 	// confirmation left on an older message can't suppress stall detection.
+	/**
+	 * True while the active run is paused until the user resolves a confirmation of
+	 * any kind, including the ones that the timeline renders inline. Unlike
+	 * `isAwaitingConfirmation`, it is false once the run has ended.
+	 */
 	const isAwaitingUserInput = computed(() => {
 		const runId = activeRunId.value;
 		if (runId === null) return false;
@@ -957,11 +971,9 @@ export function createThreadRuntime(
 		args: Record<string, unknown>,
 		confirmationWorkflowId?: string,
 	): void {
-		const key = buildAlwaysAllowKey(toolName, args, confirmationWorkflowId);
-		if (key === null) return;
-		const next = new Set(sessionAlwaysAllowKeys.value);
-		next.add(key);
-		sessionAlwaysAllowKeys.value = next;
+		const keys = buildAlwaysAllowKeys(toolName, args, confirmationWorkflowId);
+		if (keys.length === 0) return;
+		sessionAlwaysAllowKeys.value = new Set([...sessionAlwaysAllowKeys.value, ...keys]);
 	}
 
 	/** False when Always allow cannot be scoped (e.g. workflow edit with no workflow ID). */
@@ -970,7 +982,7 @@ export function createThreadRuntime(
 		args: Record<string, unknown>,
 		confirmationWorkflowId?: string,
 	): boolean {
-		return buildAlwaysAllowKey(toolName, args, confirmationWorkflowId) !== null;
+		return buildAlwaysAllowKeys(toolName, args, confirmationWorkflowId).length > 0;
 	}
 
 	function isGenericApprovalEligible(item: PendingConfirmationItem): boolean {
@@ -992,12 +1004,13 @@ export function createThreadRuntime(
 	function hasSessionAlwaysAllowGrant(item: PendingConfirmationItem): boolean {
 		if (!isGenericApprovalEligible(item)) return false;
 		const confirmation = item.toolCall.confirmation;
-		const key = buildAlwaysAllowKey(
+		const keys = buildAlwaysAllowKeys(
 			item.toolCall.toolName,
 			item.toolCall.args ?? {},
 			confirmation.workflowId,
 		);
-		return key !== null && sessionAlwaysAllowKeys.value.has(key);
+		// A batch needs a grant for every action it contains.
+		return keys.length > 0 && keys.every((key) => sessionAlwaysAllowKeys.value.has(key));
 	}
 
 	// In-flight guard for the auto-approve watcher. We can't rely on
@@ -1025,21 +1038,25 @@ export function createThreadRuntime(
 					// quotes tool args and recipients — scrub before it leaves the browser.
 					telemetry.track(
 						'User finished providing input',
-						redactTelemetryProperties({
-							thread_id: threadId,
-							input_thread_id: conf.inputThreadId ?? '',
-							instance_id: rootStore.instanceId,
-							type: 'approval',
-							provided_inputs: [
-								{
-									label: conf.message,
-									options: ['approve', 'deny', 'approve_always'],
-									option_chosen: 'approve_auto',
-								},
-							],
-							skipped_inputs: [],
-							auto_resolved: true,
-						}),
+						redactTelemetryProperties(
+							{
+								thread_id: threadId,
+								input_thread_id: conf.inputThreadId ?? '',
+								instance_id: rootStore.instanceId,
+								type: 'approval',
+								runtime: 'instance-ai',
+								provided_inputs: [
+									{
+										label: conf.message,
+										options: ['approve', 'deny', 'approve_always'],
+										option_chosen: 'approve_auto',
+									},
+								],
+								skipped_inputs: [],
+								auto_resolved: true,
+							},
+							{ redactDates: true },
+						),
 					);
 				} finally {
 					autoApproveInFlight.delete(conf.requestId);
@@ -1135,6 +1152,22 @@ export function createThreadRuntime(
 					...latestSetupItems.value,
 					[parsed.data.payload.workflowId]: parsed.data.payload.items,
 				};
+			}
+			if (parsed.data.type === 'workflow-draft') {
+				workflowDrafts.value = applyWorkflowDraft(
+					workflowDrafts.value,
+					parsed.data.payload,
+					parsed.data.runId,
+				);
+			}
+			if (parsed.data.type === 'workflow-draft-issues') {
+				workflowDrafts.value = applyWorkflowDraftIssues(workflowDrafts.value, parsed.data.payload);
+			}
+			if (parsed.data.type === 'tool-result') {
+				workflowDrafts.value = settleWorkflowDraft(
+					workflowDrafts.value,
+					parsed.data.payload.result,
+				);
 			}
 			if (parsed.data.type === 'thread-title-updated') {
 				hooks.onTitleUpdated(threadId, parsed.data.payload.title);
@@ -1352,10 +1385,12 @@ export function createThreadRuntime(
 		hydrationGeneration += 1;
 		hydrationPromise = null;
 		hydrationStatus.value = 'idle';
+		olderMessagesCursor.value = undefined;
 		messages.value = [];
 		archivedWorkflowIds.value = new Set();
 		latestTasks.value = null;
 		latestSetupItems.value = null;
+		workflowDrafts.value = {};
 		appliedPreferences.value = null;
 		activeRunId.value = null;
 		debugEvents.value = [];
@@ -1373,7 +1408,6 @@ export function createThreadRuntime(
 		activeArtifactId.value = undefined;
 		openTabs.value = undefined;
 		pendingWorkflowAttachment.value = null;
-		transientWorkflowReferences.clear();
 		pendingHandoff.value = null;
 		disarmGenerationStallWatchdog();
 	}
@@ -1397,7 +1431,11 @@ export function createThreadRuntime(
 
 		const promise = (async (): Promise<HistoricalHydrationStatus> => {
 			try {
-				const result = await fetchThreadMessagesApi(rootStore.restApiContext, threadId, 100);
+				const result = await fetchThreadMessagesApi(
+					rootStore.restApiContext,
+					threadId,
+					HISTORY_PAGE_SIZE,
+				);
 				if (capturedHydrationGeneration !== hydrationGeneration) return 'stale';
 				// A live event that arrived while the request was in flight is newer than
 				// the persisted fact, so it wins. Parsed like the SSE path parses its frames,
@@ -1408,6 +1446,7 @@ export function createThreadRuntime(
 				}
 				// Only hydrate if SSE hasn't delivered messages while the request was in flight.
 				if (messages.value.length > 0) return 'skipped';
+				olderMessagesCursor.value = result.nextCursor;
 				// Backend now returns InstanceAiMessage[] directly — no conversion needed.
 				if (result.messages.length > 0) {
 					for (const msg of result.messages) {
@@ -1446,6 +1485,53 @@ export function createThreadRuntime(
 
 		hydrationPromise = promise;
 		return await promise;
+	}
+
+	/** Prepends the history page before the oldest loaded message. Throws when the request fails. */
+	async function loadOlderMessages(): Promise<void> {
+		const cursor = olderMessagesCursor.value;
+		if (cursor === undefined) return;
+		const capturedHydrationGeneration = hydrationGeneration;
+
+		const result = await fetchThreadMessagesApi(
+			rootStore.restApiContext,
+			threadId,
+			HISTORY_PAGE_SIZE,
+			undefined,
+			cursor,
+		);
+		if (capturedHydrationGeneration !== hydrationGeneration) return;
+		// A message group can show on both sides of a page edge, for example when a
+		// background run outlives its turn. The loaded copy is newer, so it wins.
+		const loadedIds = new Set(messages.value.map((msg) => msg.id));
+		const loadedGroupIds = new Set(messages.value.map((msg) => msg.messageGroupId));
+		const older = result.messages.filter(
+			(msg) =>
+				!loadedIds.has(msg.id) && !(msg.messageGroupId && loadedGroupIds.has(msg.messageGroupId)),
+		);
+		for (const msg of older) {
+			if (msg.agentTree) normalizeAgentTreeToolNames(msg.agentTree);
+		}
+		// The older page holds past builds and agent changes. The watchers that open
+		// the preview or send events for new ones run synchronously and skip them
+		// while the thread hydrates.
+		hydrationStatus.value = 'hydrating';
+		try {
+			messages.value = [...older, ...messages.value];
+		} finally {
+			hydrationStatus.value = 'ready';
+		}
+		olderMessagesCursor.value = result.nextCursor;
+
+		// Same routing rebuild as the first page, so a resumed older run (an old
+		// confirmation the user approves now) reduces into its existing state.
+		const routing = buildRoutingFromMessages(older);
+		routing.runStateByGroupId.forEach((value, key) => {
+			if (!runStateByGroupId.has(key)) runStateByGroupId.set(key, value);
+		});
+		routing.groupIdByRunId.forEach((value, key) => {
+			if (!groupIdByRunId.has(key)) groupIdByRunId.set(key, value);
+		});
 	}
 
 	async function loadThreadStatus(): Promise<void> {
@@ -1545,25 +1631,27 @@ export function createThreadRuntime(
 		selectedElementCount: number,
 	): void {
 		const isPrefill = authorship.kind === 'prefill';
-		const setupContext =
-			isPrefill && authorship.prefillType === 'handoff_setup_panel_execute'
-				? undefined
-				: readSetupChatTelemetryContext?.();
-		telemetry.track(TELEMETRY_EVENT.INSTANCE_AI.USER_SENT_BUILDER_MESSAGE, {
-			...setupContext,
-			thread_id: threadId,
-			instance_id: rootStore.instanceId,
-			is_first_message: isFirstMessage,
-			action_source: actionSource,
-			// Explicit nulls, not omissions: the warehouse needs the column present on
-			// organic messages so `prefill_type IS NULL` is a usable predicate.
-			prefill_type: isPrefill ? authorship.prefillType : null,
-			prefill_id: isPrefill ? (authorship.prefillId ?? null) : null,
-			prompt_modified: isPrefill ? (authorship.promptModified ?? false) : null,
-			mention_counts: mentionCounts,
-			attachment_count: attachmentCount,
-			selected_element_count: selectedElementCount,
-		});
+		const setupContext = isSetupPanelRunReport(authorship)
+			? undefined
+			: readSetupChatTelemetryContext?.();
+		void withMessageApprovalMode(instanceAiSettingsStore, (approvalMode) =>
+			telemetry.track(TELEMETRY_EVENT.INSTANCE_AI.USER_SENT_BUILDER_MESSAGE, {
+				...setupContext,
+				thread_id: threadId,
+				instance_id: rootStore.instanceId,
+				is_first_message: isFirstMessage,
+				action_source: actionSource,
+				// Explicit nulls, not omissions: the warehouse needs the column present on
+				// organic messages so `prefill_type IS NULL` is a usable predicate.
+				prefill_type: isPrefill ? authorship.prefillType : null,
+				prefill_id: isPrefill ? (authorship.prefillId ?? null) : null,
+				prompt_modified: isPrefill ? (authorship.promptModified ?? false) : null,
+				approval_mode: approvalMode,
+				mention_counts: mentionCounts,
+				attachment_count: attachmentCount,
+				selected_element_count: selectedElementCount,
+			}),
+		);
 	}
 
 	async function dispatchUserMessage(
@@ -1588,6 +1676,7 @@ export function createThreadRuntime(
 							producedArtifacts.values(),
 							activeArtifactId.value,
 							openTabs.value,
+							createDisplayedExecutionReader(artifactTurns.value, getRememberedManualExecution),
 						),
 			);
 
@@ -1823,6 +1912,8 @@ export function createThreadRuntime(
 		isSendingMessage,
 		hasMessages,
 		isHydratingThread,
+		hasOlderMessages,
+		artifactTurns,
 		producedArtifacts,
 		resourceNameIndex,
 		linkableResourceNameIndex,
@@ -1835,19 +1926,21 @@ export function createThreadRuntime(
 		currentTasks,
 		setupItemsByWorkflowId,
 		latestSetupWorkflowId,
+		workflowDrafts,
 		contextualSuggestion,
 		pendingConfirmations,
 		isAwaitingConfirmation,
+		isAwaitingUserInput,
 
 		// actions
+		dismissWorkflowDrafts: (workflowId: string) => {
+			workflowDrafts.value = dismissWorkflowDrafts(workflowDrafts.value, workflowId);
+		},
 		setPendingHandoff,
 		consumePendingHandoff,
 		pendingWorkflowAttachment,
 		setPendingWorkflowAttachment,
 		clearPendingWorkflowAttachment,
-		transientWorkflowReferences,
-		upsertTransientWorkflowReference,
-		removeTransientWorkflowReference,
 		rememberManualExecution,
 		getRememberedManualExecution,
 		forgetManualExecution,
@@ -1858,6 +1951,7 @@ export function createThreadRuntime(
 		connectSSE,
 		closeSSE,
 		loadHistoricalMessages,
+		loadOlderMessages,
 		loadThreadStatus,
 		registerSetupChatTelemetryContext,
 		sendMessage,

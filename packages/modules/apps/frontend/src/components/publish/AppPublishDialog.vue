@@ -2,12 +2,13 @@
 import {
 	appVersionDescriptionSchema,
 	appVersionNameSchema,
+	type AppPublishPreviewResource,
 	type AppResponse,
 	type AppVersionResponse,
 } from '@n8n/api-types';
-import { useToast } from '@n8n/composables/useToast';
 import {
 	N8nButton,
+	N8nCallout,
 	N8nDialog,
 	N8nDialogBody,
 	N8nDialogFooter,
@@ -19,9 +20,10 @@ import { useI18n } from '@n8n/i18n';
 import { useRootStore } from '@n8n/stores/useRootStore';
 import { computed, ref, watch } from 'vue';
 
-import { publishApp } from '../../apps.api';
+import { getAppPublishPreview, publishApp } from '../../apps.api';
 import AppLinkField from './AppLinkField.vue';
-import AppVisibilitySelect from './AppVisibilitySelect.vue';
+import AppProjectAccessNote from './AppProjectAccessNote.vue';
+import AppPublishConnections from './AppPublishConnections.vue';
 
 const NAME_MAX_LENGTH = appVersionNameSchema.maxLength ?? 128;
 const DESCRIPTION_MAX_LENGTH = appVersionDescriptionSchema.maxLength ?? 2000;
@@ -33,20 +35,49 @@ const emit = defineEmits<{ updated: [app: AppResponse] }>();
 const open = defineModel<boolean>('open', { required: true });
 
 const i18n = useI18n();
-const toast = useToast();
 const rootStore = useRootStore();
 
 const label = ref('');
 const description = ref('');
-const visibility = ref(props.app.visibility);
 const busy = ref(false);
+const resources = ref<AppPublishPreviewResource[]>([]);
+const resourcesLoadFailed = ref(false);
+const publishError = ref<string | null>(null);
 
+// Only connections that were never published go live with the app.
+const unpublished = computed(() => resources.value.filter(({ published }) => !published));
+const toPublish = computed(() => unpublished.value.filter(({ canPublish }) => canPublish));
+const skipped = computed(() => unpublished.value.filter(({ canPublish }) => !canPublish));
 const canPublish = computed(() => appVersionNameSchema.safeParse(label.value).success);
+
+let latestLoad = 0;
+
+async function loadResources() {
+	const load = ++latestLoad;
+	const versionId = props.version.id;
+	resourcesLoadFailed.value = false;
+	try {
+		const preview = await getAppPublishPreview(
+			rootStore.restApiContext,
+			props.app.projectId,
+			props.app.id,
+			versionId,
+		);
+		if (load === latestLoad) resources.value = preview.resources;
+	} catch {
+		if (load === latestLoad) {
+			resources.value = [];
+			resourcesLoadFailed.value = true;
+		}
+	}
+}
 
 function reset() {
 	label.value = props.version.label ?? props.app.name;
 	description.value = props.version.description ?? '';
-	visibility.value = props.app.visibility;
+	publishError.value = null;
+	resources.value = [];
+	void loadResources();
 }
 
 async function publish() {
@@ -58,12 +89,14 @@ async function publish() {
 				versionId: props.version.id,
 				label: label.value,
 				description: description.value,
-				visibility: visibility.value === props.app.visibility ? undefined : visibility.value,
+				publishResources: true,
 			}),
 		);
 		open.value = false;
 	} catch (error) {
-		toast.showError(error, i18n.baseText('apps.publish.error'));
+		publishError.value =
+			error instanceof Error && error.message ? error.message : i18n.baseText('apps.publish.error');
+		void loadResources();
 	} finally {
 		busy.value = false;
 	}
@@ -80,6 +113,20 @@ watch(open, (isOpen) => isOpen && reset(), { immediate: true });
 		data-test-id="app-publish-dialog"
 	>
 		<N8nDialogBody :class="$style.body">
+			<AppPublishConnections
+				v-if="toPublish.length > 0"
+				theme="info"
+				:message="i18n.baseText('apps.publish.dialog.connections.publish')"
+				:resources="toPublish"
+				data-test-id="app-publish-connections"
+			/>
+			<AppPublishConnections
+				v-if="skipped.length > 0"
+				theme="warning"
+				:message="i18n.baseText('apps.publish.dialog.connections.skipped')"
+				:resources="skipped"
+				data-test-id="app-publish-connections-skipped"
+			/>
 			<N8nInputLabel
 				:label="i18n.baseText('apps.publish.dialog.name')"
 				input-name="app-publish-name"
@@ -115,7 +162,22 @@ watch(open, (isOpen) => isOpen && reset(), { immediate: true });
 				/>
 			</N8nInputLabel>
 			<AppLinkField v-if="app.publishedUrl" :url="app.publishedUrl" />
-			<AppVisibilitySelect v-model="visibility" :disabled="busy" />
+			<N8nCallout
+				v-if="resourcesLoadFailed"
+				theme="warning"
+				data-test-id="app-publish-resources-error"
+			>
+				{{ i18n.baseText('apps.publish.dialog.resources.loadError') }}
+			</N8nCallout>
+			<AppProjectAccessNote
+				:project-id="app.projectId"
+				publishing
+				:class="$style.availability"
+				data-test-id="app-publish-availability"
+			/>
+			<N8nCallout v-if="publishError" theme="danger" data-test-id="app-publish-error">
+				{{ publishError }}
+			</N8nCallout>
 		</N8nDialogBody>
 		<N8nDialogFooter>
 			<N8nButton
@@ -141,6 +203,11 @@ watch(open, (isOpen) => isOpen && reset(), { immediate: true });
 	display: flex;
 	flex-direction: column;
 	gap: var(--spacing--sm);
+}
+
+.availability {
+	/* Adds to the body gap, so the line sits apart from the fields above. */
+	margin-top: var(--spacing--sm);
 }
 
 .counter {

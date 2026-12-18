@@ -2,7 +2,10 @@ operationId: getTestCases
 tags:
   - Evaluation
 summary: Retrieve test run cases
-description: Retrieve the per-case results of an evaluation test run.
+description: |-
+  Retrieve the per-case results of an evaluation test run. Requires the `execution:read` project scope.
+
+  Requires the `testRun:read` API key scope.
 x-required-scope: testRun:read
 parameters:
   - $ref: ../../../../shared/spec/parameters/limit.yml
@@ -10,13 +13,13 @@ parameters:
   - schema:
       type: string
     required: true
-    description: The ID of the workflow.
+    description: The ID of the workflow
     name: workflowId
     in: path
   - schema:
       type: string
     required: true
-    description: The ID of the test run.
+    description: The ID of the test run
     name: runId
     in: path
 responses:
@@ -55,8 +58,8 @@ responses:
                     format: date-time
                   metrics:
                     type: object
-                    description: Metrics produced by this test case.
                     additionalProperties: true
+                    description: Metrics produced by this test case.
                     nullable: true
                   errorCode:
                     type: string
@@ -67,13 +70,13 @@ responses:
                     nullable: true
                   inputs:
                     type: object
-                    description: Input data for this test case.
                     additionalProperties: true
+                    description: Input data for this test case.
                     nullable: true
                   outputs:
                     type: object
-                    description: Output data produced by this test case.
                     additionalProperties: true
+                    description: Output data produced by this test case.
                     nullable: true
                   executionId:
                     type: integer

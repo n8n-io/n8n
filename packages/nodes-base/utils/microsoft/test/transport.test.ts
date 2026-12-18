@@ -1,5 +1,5 @@
 import type { IExecuteFunctions, IHookFunctions, INode, JsonObject } from 'n8n-workflow';
-import { NodeApiError } from 'n8n-workflow';
+import { NodeApiError, requestPath } from 'n8n-workflow';
 import type { Mock, Mocked } from 'vitest';
 import { mockDeep } from 'vitest-mock-extended';
 
@@ -52,22 +52,34 @@ describe('Microsoft Graph transport kernel', () => {
 	// message at ANY status.
 	const rawLeak =
 		'request-id: 11111111-2222-3333-4444-555555555555; client-request-id: aaaa; token=eyJ0eParrotedSecret; resource /teams/19:injected@thread.tacv2';
-	const wrappedGraphError = (statusCode: number, code: string, message = rawLeak) => {
+	const wrappedGraphError = (
+		statusCode: number,
+		code: string,
+		message = rawLeak,
+		headers: Record<string, string> = {},
+	) => {
 		const underlying = Object.assign(
 			new Error(`${statusCode} - ${JSON.stringify({ error: { code, message } })}`),
 			{
 				statusCode,
 				status: statusCode,
 				error: { error: { code, message } },
-				response: { status: statusCode, statusText: code, headers: {} },
+				response: { status: statusCode, statusText: code, headers },
 			},
 		);
 		return new NodeApiError(mockNode, underlying as unknown as JsonObject);
 	};
-	const delegatedError = (statusCode: number, code: string, message: string) =>
+	// The shape the legacy request helper throws: Graph body on `error`, headers on `response`.
+	const delegatedError = (
+		statusCode: number,
+		code: string,
+		message: string,
+		headers: Record<string, string> = {},
+	) =>
 		Object.assign(new Error(`${statusCode} - {"error":{"code":"${code}"}}`), {
 			statusCode,
 			error: { error: { code, message } },
+			response: { status: statusCode, headers },
 		});
 
 	describe('microsoftApiRequest', () => {
@@ -115,13 +127,13 @@ describe('Microsoft Graph transport kernel', () => {
 					...baseUrlCredential,
 				});
 
-				await microsoftApiRequest.call(mockExecuteFunctions, 'GET', '/teams');
+				await microsoftApiRequest.call(mockExecuteFunctions, 'GET', requestPath`/teams`);
 
 				expect(mockRequestOAuth2).toHaveBeenCalledWith(
 					'microsoftTeamsOAuth2Api',
 					expect.objectContaining({
 						method: 'GET',
-						uri: expectedUri,
+						uri: expect.objectContaining({ value: expectedUri }),
 						json: true,
 					}),
 				);
@@ -133,7 +145,7 @@ describe('Microsoft Graph transport kernel', () => {
 				mockRequestOAuth2.mockResolvedValue({ data: 'test' });
 				mockExecuteFunctions.getCredentials.mockResolvedValue({ graphApiBaseUrl: '' });
 
-				await microsoftApiRequest.call(mockExecuteFunctions, 'GET', '/teams');
+				await microsoftApiRequest.call(mockExecuteFunctions, 'GET', requestPath`/teams`);
 
 				expect(mockExecuteFunctions.getCredentials).toHaveBeenCalledTimes(1);
 			});
@@ -147,7 +159,7 @@ describe('Microsoft Graph transport kernel', () => {
 				await microsoftApiRequest.call(
 					mockExecuteFunctions,
 					'POST',
-					'/teams',
+					requestPath`/teams`,
 					{ displayName: 'x' },
 					{},
 					undefined,
@@ -174,7 +186,7 @@ describe('Microsoft Graph transport kernel', () => {
 			it('should use microsoftTeamsOAuth2Api when authentication is not set (backward compatibility)', async () => {
 				mockExecuteFunctions.getNodeParameter.mockReturnValue(undefined);
 
-				await microsoftApiRequest.call(mockExecuteFunctions, 'GET', '/teams');
+				await microsoftApiRequest.call(mockExecuteFunctions, 'GET', requestPath`/teams`);
 
 				expect(mockExecuteFunctions.getCredentials).toHaveBeenCalledWith('microsoftTeamsOAuth2Api');
 				expect(mockRequestOAuth2).toHaveBeenCalledWith(
@@ -188,7 +200,7 @@ describe('Microsoft Graph transport kernel', () => {
 			it('should use microsoftTeamsOAuth2Api when explicitly selected', async () => {
 				mockExecuteFunctions.getNodeParameter.mockReturnValue('microsoftTeamsOAuth2Api');
 
-				await microsoftApiRequest.call(mockExecuteFunctions, 'GET', '/teams');
+				await microsoftApiRequest.call(mockExecuteFunctions, 'GET', requestPath`/teams`);
 
 				expect(mockExecuteFunctions.getCredentials).toHaveBeenCalledWith('microsoftTeamsOAuth2Api');
 				expect(mockRequestOAuth2).toHaveBeenCalledWith(
@@ -201,7 +213,7 @@ describe('Microsoft Graph transport kernel', () => {
 			it('should use microsoftOAuth2Api when the generic credential is selected', async () => {
 				mockExecuteFunctions.getNodeParameter.mockReturnValue('microsoftOAuth2Api');
 
-				await microsoftApiRequest.call(mockExecuteFunctions, 'GET', '/teams');
+				await microsoftApiRequest.call(mockExecuteFunctions, 'GET', requestPath`/teams`);
 
 				expect(mockExecuteFunctions.getCredentials).toHaveBeenCalledWith('microsoftOAuth2Api');
 				expect(mockRequestOAuth2).toHaveBeenCalledWith('microsoftOAuth2Api', expect.anything());
@@ -211,7 +223,7 @@ describe('Microsoft Graph transport kernel', () => {
 			it('should resolve the credential name from the authentication parameter at index 0', async () => {
 				mockExecuteFunctions.getNodeParameter.mockReturnValue('microsoftOAuth2Api');
 
-				await microsoftApiRequest.call(mockExecuteFunctions, 'GET', '/teams');
+				await microsoftApiRequest.call(mockExecuteFunctions, 'GET', requestPath`/teams`);
 
 				expect(mockExecuteFunctions.getNodeParameter).toHaveBeenCalledWith('authentication', 0);
 			});
@@ -219,13 +231,13 @@ describe('Microsoft Graph transport kernel', () => {
 			it('should honor graphApiBaseUrl from the generic credential (sovereign cloud)', async () => {
 				mockExecuteFunctions.getNodeParameter.mockReturnValue('microsoftOAuth2Api');
 
-				await microsoftApiRequest.call(mockExecuteFunctions, 'GET', '/teams');
+				await microsoftApiRequest.call(mockExecuteFunctions, 'GET', requestPath`/teams`);
 
 				expect(mockExecuteFunctions.getCredentials).toHaveBeenCalledWith('microsoftOAuth2Api');
 				expect(mockRequestOAuth2).toHaveBeenCalledWith(
 					'microsoftOAuth2Api',
 					expect.objectContaining({
-						uri: 'https://graph.microsoft.us/teams',
+						uri: expect.objectContaining({ value: 'https://graph.microsoft.us/teams' }),
 					}),
 				);
 			});
@@ -248,14 +260,14 @@ describe('Microsoft Graph transport kernel', () => {
 			});
 
 			it('routes the request through requestWithAuthentication (NOT requestOAuth2)', async () => {
-				await microsoftApiRequest.call(mockExecuteFunctions, 'GET', '/v1.0/teams');
+				await microsoftApiRequest.call(mockExecuteFunctions, 'GET', requestPath`/v1.0/teams`);
 
 				expect(mockExecuteFunctions.getCredentials).toHaveBeenCalledWith(SERVICE_PRINCIPAL_AUTH);
 				expect(mockRequestWithAuthentication).toHaveBeenCalledWith(
 					SERVICE_PRINCIPAL_AUTH,
 					expect.objectContaining({
 						method: 'GET',
-						uri: 'https://graph.microsoft.com/v1.0/teams',
+						uri: expect.objectContaining({ value: 'https://graph.microsoft.com/v1.0/teams' }),
 					}),
 				);
 				// dual-branch lock: the SP path must never reach requestOAuth2
@@ -263,9 +275,9 @@ describe('Microsoft Graph transport kernel', () => {
 			});
 
 			it('never composes a /me path under the Service Principal credential', async () => {
-				await microsoftApiRequest.call(mockExecuteFunctions, 'GET', '/v1.0/teams');
+				await microsoftApiRequest.call(mockExecuteFunctions, 'GET', requestPath`/v1.0/teams`);
 
-				const calledUri = mockRequestWithAuthentication.mock.calls[0][1].uri as string;
+				const calledUri = mockRequestWithAuthentication.mock.calls[0][1].uri.value as string;
 				expect(calledUri).not.toContain('/me');
 			});
 
@@ -275,12 +287,12 @@ describe('Microsoft Graph transport kernel', () => {
 					graphApiBaseUrl: 'https://graph.microsoft.us',
 				});
 
-				await microsoftApiRequest.call(mockExecuteFunctions, 'GET', '/v1.0/teams');
+				await microsoftApiRequest.call(mockExecuteFunctions, 'GET', requestPath`/v1.0/teams`);
 
 				expect(mockRequestWithAuthentication).toHaveBeenCalledWith(
 					SERVICE_PRINCIPAL_AUTH,
 					expect.objectContaining({
-						uri: 'https://graph.microsoft.us/v1.0/teams',
+						uri: expect.objectContaining({ value: 'https://graph.microsoft.us/v1.0/teams' }),
 					}),
 				);
 			});
@@ -323,7 +335,7 @@ describe('Microsoft Graph transport kernel', () => {
 						mockRequestWithAuthentication.mockRejectedValue(wrappedGraphError(statusCode, code));
 
 						const error = (await microsoftApiRequest
-							.call(mockExecuteFunctions, 'GET', '/v1.0/teams')
+							.call(mockExecuteFunctions, 'GET', requestPath`/v1.0/teams`)
 							.catch((e: Error) => e)) as Error & { messages?: string[] };
 
 						expect(error.constructor.name).toBe('NodeApiError');
@@ -350,6 +362,30 @@ describe('Microsoft Graph transport kernel', () => {
 					},
 				);
 
+				it.each([
+					[429, { 'retry-after': '3' }, { cause: 'rate-limited', retryAfterMs: 3000 }],
+					[429, {}, { cause: 'rate-limited' }],
+					[503, { 'Retry-After': '2' }, { cause: 'temporarily-unavailable', retryAfterMs: 2000 }],
+					[500, {}, { cause: 'temporarily-unavailable' }],
+					[408, {}, { cause: 'temporarily-unavailable' }],
+					[400, { 'retry-after': '3' }, undefined],
+					[403, {}, undefined],
+				])(
+					'keeps the wait of a %i with headers %j on failure',
+					async (statusCode, headers, expected) => {
+						mockRequestWithAuthentication.mockRejectedValue(
+							wrappedGraphError(statusCode, 'Code', rawLeak, headers),
+						);
+
+						const error = (await microsoftApiRequest
+							.call(mockExecuteFunctions, 'GET', requestPath`/v1.0/teams`)
+							.catch((e: Error) => e)) as NodeApiError;
+
+						expect(error.failure).toEqual(expected);
+						expect(JSON.stringify(error)).not.toContain('request-id');
+					},
+				);
+
 				it('rewrites a 404 to the static "{Resource} not found" message', async () => {
 					mockExecuteFunctions.getNodeParameter.mockImplementation((name: string) => {
 						if (name === 'authentication') return SERVICE_PRINCIPAL_AUTH;
@@ -359,10 +395,23 @@ describe('Microsoft Graph transport kernel', () => {
 					mockRequestWithAuthentication.mockRejectedValue(wrappedGraphError(404, 'NotFound'));
 
 					const error = await microsoftApiRequest
-						.call(mockExecuteFunctions, 'GET', '/v1.0/teams/x/channels/y')
+						.call(mockExecuteFunctions, 'GET', requestPath`/v1.0/teams/x/channels/y`)
 						.catch((e: Error) => e);
 
 					expect(error.message).toBe('Channel not found');
+				});
+
+				it('marks a network error as temporarily unavailable without leaking its code', async () => {
+					mockRequestWithAuthentication.mockRejectedValue(
+						Object.assign(new Error('read ECONNRESET'), { code: 'ECONNRESET' }),
+					);
+
+					const error = (await microsoftApiRequest
+						.call(mockExecuteFunctions, 'GET', requestPath`/v1.0/teams`)
+						.catch((e: Error) => e)) as NodeApiError;
+
+					expect(error.failure).toEqual({ cause: 'temporarily-unavailable' });
+					expect(JSON.stringify(error)).not.toContain('ECONNRESET');
 				});
 
 				it('maps a status-less failure (network error) to the static unknown-status message', async () => {
@@ -371,7 +420,7 @@ describe('Microsoft Graph transport kernel', () => {
 					);
 
 					const error = (await microsoftApiRequest
-						.call(mockExecuteFunctions, 'GET', '/v1.0/teams')
+						.call(mockExecuteFunctions, 'GET', requestPath`/v1.0/teams`)
 						.catch((e: Error) => e)) as Error;
 
 					expect(error.constructor.name).toBe('NodeApiError');
@@ -396,12 +445,34 @@ describe('Microsoft Graph transport kernel', () => {
 				mockRequestOAuth2.mockRejectedValue(delegatedError(404, 'NotFound', 'Resource not found'));
 
 				const error = await microsoftApiRequest
-					.call(mockExecuteFunctions, 'GET', '/v1.0/teams/x/channels/y')
+					.call(mockExecuteFunctions, 'GET', requestPath`/v1.0/teams/x/channels/y`)
 					.catch((e: Error) => e);
 
 				expect(error.constructor.name).toBe('NodeApiError');
 				expect(error.message).toBe('Channel not found');
 			});
+
+			it.each([
+				[429, { 'Retry-After': '5' }, { cause: 'rate-limited', retryAfterMs: 5000 }],
+				[503, {}, { cause: 'temporarily-unavailable' }],
+				[502, { 'retry-after': '1' }, { cause: 'temporarily-unavailable', retryAfterMs: 1000 }],
+				[404, { 'retry-after': '5' }, undefined],
+				[401, {}, undefined],
+			])(
+				'keeps the wait of a delegated %i with headers %j on failure',
+				async (statusCode, headers, expected) => {
+					mockRequestOAuth2.mockRejectedValue(
+						delegatedError(statusCode, 'Code', 'Graph text', headers),
+					);
+
+					const error = (await microsoftApiRequest
+						.call(mockExecuteFunctions, 'GET', requestPath`/v1.0/teams`)
+						.catch((e: Error) => e)) as NodeApiError;
+
+					expect(error.httpCode).toBe(String(statusCode));
+					expect(error.failure).toEqual(expected);
+				},
+			);
 
 			it('passes the Graph error message through for other delegated errors', async () => {
 				mockRequestOAuth2.mockRejectedValue(
@@ -409,7 +480,7 @@ describe('Microsoft Graph transport kernel', () => {
 				);
 
 				const error = await microsoftApiRequest
-					.call(mockExecuteFunctions, 'GET', '/v1.0/teams')
+					.call(mockExecuteFunctions, 'GET', requestPath`/v1.0/teams`)
 					.catch((e: Error) => e);
 
 				expect(error.constructor.name).toBe('NodeApiError');
@@ -429,7 +500,7 @@ describe('Microsoft Graph transport kernel', () => {
 				mockHookFunctions.getNodeParameter.mockReturnValue(0);
 
 				const error = await microsoftApiRequest
-					.call(mockHookFunctions, 'GET', '/v1.0/subscriptions')
+					.call(mockHookFunctions, 'GET', requestPath`/v1.0/subscriptions`)
 					.catch((e: Error) => e);
 
 				// never "0 not found": without a usable resource name the Graph message stands
@@ -587,7 +658,7 @@ describe('Microsoft Graph transport kernel', () => {
 				'/channels',
 			]);
 
-			expect(path).toBe('/v1.0/teams/19:abc@thread.tacv2/channels');
+			expect(path.value).toBe('/v1.0/teams/19:abc@thread.tacv2/channels');
 		});
 
 		it('validates and interpolates each id RAW under the Service Principal credential', () => {
@@ -599,7 +670,7 @@ describe('Microsoft Graph transport kernel', () => {
 				'/tasks',
 			]);
 
-			expect(path).toBe('/v1.0/planner/plans/plan_id-123/tasks');
+			expect(path.value).toBe('/v1.0/planner/plans/plan_id-123/tasks');
 		});
 
 		it('passes a colon/at-bearing id RAW under SP (same shape as OAuth2, not encoded)', () => {
@@ -612,10 +683,10 @@ describe('Microsoft Graph transport kernel', () => {
 				{ id: '19:abc@thread.tacv2' },
 			]);
 
-			expect(path).toBe('/v1.0/teams/1111-2222/channels/19:abc@thread.tacv2');
+			expect(path.value).toBe('/v1.0/teams/1111-2222/channels/19:abc@thread.tacv2');
 			// proven raw Graph shape — never percent-encoded
-			expect(path).not.toContain('%3A');
-			expect(path).not.toContain('%40');
+			expect(path.value).not.toContain('%3A');
+			expect(path.value).not.toContain('%40');
 		});
 
 		it('interpolates a URL-copied percent-encoded id in its decoded form', () => {
@@ -628,7 +699,7 @@ describe('Microsoft Graph transport kernel', () => {
 				{ id: '19%3Aabc%40thread.tacv2' },
 			]);
 
-			expect(path).toBe('/v1.0/teams/1111-2222/channels/19:abc@thread.tacv2');
+			expect(path.value).toBe('/v1.0/teams/1111-2222/channels/19:abc@thread.tacv2');
 		});
 
 		// A node expression like `={{ 123 }}` resolves to a non-string at runtime; the
@@ -644,7 +715,7 @@ describe('Microsoft Graph transport kernel', () => {
 					{ id: 123 as unknown as string },
 				]);
 
-				expect(path).toBe('/v1.0/planner/tasks/123');
+				expect(path.value).toBe('/v1.0/planner/tasks/123');
 			},
 		);
 
@@ -659,7 +730,7 @@ describe('Microsoft Graph transport kernel', () => {
 					'/channels',
 				]);
 
-				expect(path).toBe('/v1.0/teams/19:abc@thread.tacv2/channels');
+				expect(path.value).toBe('/v1.0/teams/19:abc@thread.tacv2/channels');
 			},
 		);
 
@@ -699,7 +770,7 @@ describe('Microsoft Graph transport kernel', () => {
 	describe('OAuth2 back-compat lock (valid ids byte-for-byte unchanged)', () => {
 		it('composes the legacy raw uri for a colon-bearing channelId', async () => {
 			// Default OAuth2 selected. A realistic colon-bearing channel id flows through
-			// buildMicrosoftGraphPath unmodified — validated but never encoded — proving OAuth2
+			// buildMicrosoftGraphPath unmodified — `:` and `@` stay unencoded — proving OAuth2
 			// URL shapes for valid ids are unchanged. SP composes the SAME raw shape for
 			// this valid id (see the buildMicrosoftGraphPath SP test).
 			mockExecuteFunctions.getNodeParameter.mockReturnValue(undefined);
@@ -717,10 +788,33 @@ describe('Microsoft Graph transport kernel', () => {
 			expect(mockRequestOAuth2).toHaveBeenCalledWith(
 				'microsoftTeamsOAuth2Api',
 				expect.objectContaining({
-					uri: 'https://graph.microsoft.com/v1.0/teams/1111-2222/channels/19:abc@thread.tacv2',
+					uri: expect.objectContaining({
+						value: 'https://graph.microsoft.com/v1.0/teams/1111-2222/channels/19:abc@thread.tacv2',
+					}),
 				}),
 			);
 			expect(mockRequestWithAuthentication).not.toHaveBeenCalled();
+		});
+
+		it('encodes a path value with a slash as one segment', async () => {
+			mockExecuteFunctions.getNodeParameter.mockReturnValue(undefined);
+			mockRequestOAuth2.mockResolvedValue({ data: 'test' });
+			mockExecuteFunctions.getCredentials.mockResolvedValue({ graphApiBaseUrl: '' });
+
+			await microsoftApiRequest.call(
+				mockExecuteFunctions,
+				'DELETE',
+				requestPath`/v1.0/subscriptions/${'a/b?c'}`,
+			);
+
+			expect(mockRequestOAuth2).toHaveBeenCalledWith(
+				'microsoftTeamsOAuth2Api',
+				expect.objectContaining({
+					uri: expect.objectContaining({
+						value: 'https://graph.microsoft.com/v1.0/subscriptions/a%2Fb%3Fc',
+					}),
+				}),
+			);
 		});
 	});
 
@@ -747,7 +841,7 @@ describe('Microsoft Graph transport kernel', () => {
 				ctx,
 				'value',
 				'GET',
-				'/beta/teams/1/channels/2/messages',
+				requestPath`/beta/teams/1/channels/2/messages`,
 				{},
 				{ $top: 2 },
 				2,
@@ -773,7 +867,7 @@ describe('Microsoft Graph transport kernel', () => {
 				ctx,
 				'value',
 				'GET',
-				'/beta/teams/1/channels/2/messages',
+				requestPath`/beta/teams/1/channels/2/messages`,
 				{},
 				{ $top: 100 },
 				100,
@@ -800,7 +894,7 @@ describe('Microsoft Graph transport kernel', () => {
 				ctx,
 				'value',
 				'GET',
-				'/v1.0/teams/1/channels',
+				requestPath`/v1.0/teams/1/channels`,
 			);
 
 			expect(result).toEqual([{ id: '1' }, { id: '2' }]);
@@ -821,7 +915,7 @@ describe('Microsoft Graph transport kernel', () => {
 				ctx,
 				'value',
 				'GET',
-				'/v1.0/teams/1/channels',
+				requestPath`/v1.0/teams/1/channels`,
 			);
 
 			expect(result).toEqual([{ id: '1' }]);
@@ -836,7 +930,7 @@ describe('Microsoft Graph transport kernel', () => {
 			const ctx = makeContext(requestOAuth2);
 
 			await expect(
-				microsoftApiRequestAllItems.call(ctx, 'value', 'GET', '/v1.0/teams/1/channels'),
+				microsoftApiRequestAllItems.call(ctx, 'value', 'GET', requestPath`/v1.0/teams/1/channels`),
 			).rejects.toThrow('Refusing to send credentials to an unexpected host');
 			// the off-host link is never requested
 			expect(requestOAuth2).toHaveBeenCalledTimes(1);
@@ -851,7 +945,7 @@ describe('Microsoft Graph transport kernel', () => {
 
 			// A node error, not the bare TypeError `new URL` would throw.
 			await expect(
-				microsoftApiRequestAllItems.call(ctx, 'value', 'GET', '/v1.0/teams/1/channels'),
+				microsoftApiRequestAllItems.call(ctx, 'value', 'GET', requestPath`/v1.0/teams/1/channels`),
 			).rejects.toThrow('Refusing to send credentials to an unexpected host');
 			expect(requestOAuth2).toHaveBeenCalledTimes(1);
 		});
@@ -875,7 +969,7 @@ describe('Microsoft Graph transport kernel', () => {
 		it('should resolve the generic credential when selected', async () => {
 			mockHookFunctions.getNodeParameter.mockReturnValue('microsoftOAuth2Api');
 
-			await microsoftApiRequest.call(mockHookFunctions, 'GET', '/v1.0/subscriptions');
+			await microsoftApiRequest.call(mockHookFunctions, 'GET', requestPath`/v1.0/subscriptions`);
 
 			expect(mockHookFunctions.getCredentials).toHaveBeenCalledWith('microsoftOAuth2Api');
 			expect(hookRequestOAuth2).toHaveBeenCalledWith('microsoftOAuth2Api', expect.anything());
@@ -885,7 +979,7 @@ describe('Microsoft Graph transport kernel', () => {
 		it('should default to the Teams credential', async () => {
 			mockHookFunctions.getNodeParameter.mockReturnValue(undefined);
 
-			await microsoftApiRequest.call(mockHookFunctions, 'GET', '/v1.0/subscriptions');
+			await microsoftApiRequest.call(mockHookFunctions, 'GET', requestPath`/v1.0/subscriptions`);
 
 			expect(mockHookFunctions.getCredentials).toHaveBeenCalledWith('microsoftTeamsOAuth2Api');
 			expect(hookRequestOAuth2).toHaveBeenCalledWith('microsoftTeamsOAuth2Api', expect.anything());
@@ -905,7 +999,11 @@ describe('Microsoft Graph transport kernel', () => {
 
 			expect(sharePoint.getCredentialType.call(mockExecuteFunctions)).toBe('microsoftOAuth2Api');
 
-			await sharePoint.microsoftApiRequest.call(mockExecuteFunctions, 'GET', '/v1.0/sites');
+			await sharePoint.microsoftApiRequest.call(
+				mockExecuteFunctions,
+				'GET',
+				requestPath`/v1.0/sites`,
+			);
 
 			expect(mockExecuteFunctions.getCredentials).toHaveBeenCalledWith('microsoftOAuth2Api');
 			expect(mockRequestOAuth2).toHaveBeenCalledWith('microsoftOAuth2Api', expect.anything());
@@ -926,8 +1024,8 @@ describe('Microsoft Graph transport kernel', () => {
 
 	describe('forbiddenHints (endpoint-scoped 403 copy)', () => {
 		const ENDPOINT = '/teamwork/sendActivityNotification';
-		const HINTED_PATH = '/v1.0/users/x/teamwork/sendActivityNotification';
-		const OTHER_PATH = '/v1.0/teams/x/channels';
+		const HINTED_PATH = requestPath`/v1.0/users/x/teamwork/sendActivityNotification`;
+		const OTHER_PATH = requestPath`/v1.0/teams/x/channels`;
 		const GENERIC_APP_ONLY_403 =
 			'The app registration is missing a consented application permission for this operation. Grant the required Graph application permission and admin consent, then retry.';
 		const hinted = createMicrosoftGraphTransport({

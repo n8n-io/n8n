@@ -1,3 +1,9 @@
+import {
+	DEFAULT_WORKFLOW_LIST_SORT_FIELD,
+	DEFAULT_WORKFLOW_LIST_SORT_ORDER,
+	type WorkflowListSortField,
+	type WorkflowListSortOrder,
+} from '@n8n/api-types';
 import { RoleService } from '@n8n/backend-services';
 import type {
 	SharedWorkflow,
@@ -25,12 +31,14 @@ export type FindWorkflowsForUserOptions = {
 	filters?: {
 		name?: string;
 		active?: boolean;
+		isArchived?: boolean;
 		tagNames?: string[];
 		folderId?: string;
 		projectId?: string;
 	};
 	offset?: number;
 	limit?: number;
+	sortBy?: `${WorkflowListSortField}:${WorkflowListSortOrder}`;
 	includePinnedData?: boolean;
 	includeTags?: boolean;
 	includeProjects?: boolean;
@@ -223,33 +231,22 @@ export class WorkflowFinderService {
 	): Promise<WorkflowEntity[]> {
 		if (workflowIds.length === 0) return [];
 
-		const where = await this.findAllWhere(user, scopes);
+		// A user with these scopes globally reaches every workflow, so needs no roles.
+		const [projectRoles, workflowRoles] = hasGlobalScope(user, scopes, { mode: 'allOf' })
+			? [[], []]
+			: await Promise.all([
+					this.roleService.rolesWithScope('project', scopes),
+					this.roleService.rolesWithScope('workflow', scopes),
+				]);
 
-		// A workflow may appear via several share paths (project membership +
-		// direct share); dedupe so callers see one entity per id.
-		const seen = new Set<string>();
-		const workflows: WorkflowEntity[] = [];
-
-		for (const chunk of chunkIds(workflowIds)) {
-			const sharedWorkflows = await this.sharedWorkflowRepository.find({
-				where: { ...where, workflowId: In(chunk) },
-				relations: {
-					workflow: {
-						parentFolder: options.includeParentFolder,
-						tags: options.includeTags,
-						activeVersion: options.includeActiveVersion,
-					},
-				},
-			});
-
-			for (const { workflow } of sharedWorkflows) {
-				if (seen.has(workflow.id)) continue;
-				seen.add(workflow.id);
-				workflows.push(workflow);
-			}
-		}
-
-		return workflows;
+		// One read per workflow, with the access check in the same statement, rather than one
+		// read per share the workflow is reachable through.
+		return await this.workflowRepository.findAccessibleByIds(
+			user,
+			{ scopes, projectRoles, workflowRoles },
+			workflowIds,
+			options,
+		);
 	}
 
 	async findWorkflowIdsByFolder(
@@ -454,13 +451,14 @@ export class WorkflowFinderService {
 			filters = {},
 			offset = 0,
 			limit,
+			sortBy = `${DEFAULT_WORKFLOW_LIST_SORT_FIELD}:${DEFAULT_WORKFLOW_LIST_SORT_ORDER}`,
 			includePinnedData = false,
 			includeTags = false,
 			includeProjects = false,
 			includeActiveVersion = false,
 			includeParentFolder = false,
 		} = options;
-		const { name, active, tagNames, folderId, projectId } = filters;
+		const { name, active, isArchived, tagNames, folderId, projectId } = filters;
 
 		const [projectRoles, workflowRoles] = await Promise.all([
 			this.roleService.rolesWithScope('project', scopes),
@@ -488,14 +486,14 @@ export class WorkflowFinderService {
 			meta: true,
 			versionId: true,
 			triggerCount: true,
-			// ListQuery select keys: `ownedBy` = share rows + project relation (nested);
-			// `shared` = share rows only without project relation.
-			...(includeProjects ? { ownedBy: true } : { shared: true }),
+			// Shares and tags are passed as collections below, not selected here.
 			...(includeActiveVersion && { activeVersion: true }),
 			...(includePinnedData && { pinData: true }),
-			...(includeTags && { tags: true }),
 			...(includeParentFolder && { parentFolder: true }),
 		};
+
+		// A page query rejects ORDER BY on a column it does not select.
+		select[sortBy.slice(0, sortBy.indexOf(':'))] = true;
 
 		const { workflows, count } = await this.workflowRepository.getManyAndCountWithSharingSubquery(
 			user,
@@ -504,13 +502,22 @@ export class WorkflowFinderService {
 				filter: {
 					...(name !== undefined && { name }),
 					...(active !== undefined && { active }),
+					...(isArchived !== undefined && { isArchived }),
 					...(tagNames?.length && { tags: tagNames }),
 					...(projectId && { projectId }),
 					...(parentFolderIds && { parentFolderIds }),
 				},
 				select,
-				sortBy: 'id:asc',
+				sortBy,
 				...(limit !== undefined && { skip: offset, take: limit }),
+			},
+			{
+				shared: includeProjects ? { project: true } : true,
+				tags: includeTags,
+				// The project filter joins `shared` on that project, and the list used to read
+				// shares through the same join, so a filtered list has always returned only the
+				// filtered project's share. Keep that.
+				sharedProjectId: projectId || undefined,
 			},
 		);
 

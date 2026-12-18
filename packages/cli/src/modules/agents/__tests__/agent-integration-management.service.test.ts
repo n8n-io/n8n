@@ -1,6 +1,8 @@
 /* eslint-disable @typescript-eslint/unbound-method -- mock-based tests intentionally reference unbound methods */
 import type { AgentIntegrationConfig } from '@n8n/api-types';
 import type { Logger } from '@n8n/backend-common';
+import type { CredentialsFinderService } from '@n8n/backend-services';
+import { GLOBAL_MEMBER_ROLE } from '@n8n/db';
 import { createDeferredPromise } from '@n8n/utils/promise/deferred-promise';
 import { mock } from 'vitest-mock-extended';
 
@@ -16,10 +18,11 @@ import type {
 	ChatIntegrationRegistry,
 } from '../integrations/agent-chat-integration';
 import type { ChatIntegrationService } from '../integrations/chat-integration.service';
+import { WebhookIntegration } from '../integrations/platforms/webhook/webhook-integration';
 import type { AgentRepository } from '../repositories/agent.repository';
 
 describe('AgentIntegrationManagementService', () => {
-	const user = { id: 'user-1' };
+	const user = { id: 'user-1', role: GLOBAL_MEMBER_ROLE };
 	const integration = {
 		type: 'slack',
 		credentialId: 'credential-1',
@@ -44,16 +47,22 @@ describe('AgentIntegrationManagementService', () => {
 		const logger = mock<Logger>();
 		const agentRepository = mock<AgentRepository>();
 		const agentUpdateBroadcaster = mock<AgentUpdateBroadcaster>();
+		const credentialsFinderService = mock<CredentialsFinderService>();
+		credentialsFinderService.findCredentialForUser.mockResolvedValue({
+			id: integration.credentialId,
+		} as never);
 		const implementation = mock<AgentChatIntegration>({
 			type: 'slack',
 			displayLabel: 'Slack',
 			credentialTypes: ['slackApi'],
 		});
+		implementation.acceptedCredentialTypes.mockReturnValue(['slackApi']);
 		registry.require.mockReturnValue(implementation);
 		registry.get.mockReturnValue(implementation);
 		credentialsService.getCredentialsAUserCanUseInAWorkflow.mockResolvedValue([
 			{ id: integration.credentialId, type: 'slackApi' },
 		] as never);
+		credentialsService.findPersonalRouteCredentials.mockResolvedValue([]);
 		persistenceService.applyIntegrationDelta.mockImplementation(async (agent) => ({
 			agent,
 			changed: true,
@@ -67,13 +76,16 @@ describe('AgentIntegrationManagementService', () => {
 				logger,
 				agentRepository,
 				agentUpdateBroadcaster,
+				credentialsFinderService,
 			),
 			persistenceService,
 			credentialsService,
 			chatService,
 			implementation,
+			registry,
 			agentRepository,
 			agentUpdateBroadcaster,
+			credentialsFinderService,
 		};
 	}
 
@@ -259,6 +271,7 @@ describe('AgentIntegrationManagementService', () => {
 				agent.id,
 				integration,
 				agent.projectId,
+				user.id,
 			);
 			expect(chatService.connect).not.toHaveBeenCalled();
 			expect(chatService.broadcastIntegrationChange).not.toHaveBeenCalled();
@@ -297,6 +310,23 @@ describe('AgentIntegrationManagementService', () => {
 			expect(persistenceService.applyIntegrationDelta).not.toHaveBeenCalled();
 		});
 
+		it('rejects a credential the user can only read', async () => {
+			const { service, persistenceService, credentialsFinderService, chatService } = makeService();
+			credentialsFinderService.findCredentialForUser.mockImplementation(
+				async (_id, _user, scopes) =>
+					scopes.includes('credential:connect')
+						? null
+						: ({ id: integration.credentialId, isGlobal: false, isResolvable: false } as never),
+			);
+
+			await expect(
+				service.connect({ agent: makeAgent(), user: user as never, integration }),
+			).rejects.toThrow(NotFoundError);
+
+			expect(chatService.connect).not.toHaveBeenCalled();
+			expect(persistenceService.applyIntegrationDelta).not.toHaveBeenCalled();
+		});
+
 		it('rejects a credential of the wrong type for the platform', async () => {
 			const { service, persistenceService, credentialsService, chatService } = makeService();
 			credentialsService.getCredentialsAUserCanUseInAWorkflow.mockResolvedValue([
@@ -309,6 +339,99 @@ describe('AgentIntegrationManagementService', () => {
 
 			expect(chatService.connect).not.toHaveBeenCalled();
 			expect(persistenceService.applyIntegrationDelta).not.toHaveBeenCalled();
+		});
+
+		it('rejects a non-publisher connecting a channel with a personal credential on a published agent', async () => {
+			const { service, persistenceService, credentialsService, chatService } = makeService();
+			credentialsService.getCredentialsAUserCanUseInAWorkflow.mockResolvedValue([]);
+			credentialsService.findPersonalRouteCredentials.mockResolvedValue([
+				{ id: integration.credentialId, name: 'Personal Slack', type: 'slackApi' },
+			]);
+			const agent = makeAgent({
+				activeVersionId: 'version-1',
+				activeVersion: { publishedById: 'publisher-2' } as never,
+			});
+
+			await expect(service.connect({ agent, user: user as never, integration })).rejects.toThrow(
+				BadRequestError,
+			);
+			await expect(service.connect({ agent, user: user as never, integration })).rejects.toThrow(
+				'Only the user who published this agent can connect a channel with a personal credential. Share the credential with the project or republish the agent.',
+			);
+
+			expect(credentialsService.getCredentialsAUserCanUseInAWorkflow).toHaveBeenCalledWith(user, {
+				projectId: agent.projectId,
+				excludeResolvable: true,
+				excludePersonalRoute: true,
+			});
+			expect(chatService.connect).not.toHaveBeenCalled();
+			expect(persistenceService.applyIntegrationDelta).not.toHaveBeenCalled();
+		});
+
+		it('rejects a non-publisher connecting a webhook channel with a personal credential on a published agent', async () => {
+			const { service, persistenceService, credentialsService, registry } = makeService();
+			const webhook = new WebhookIntegration();
+			registry.require.mockReturnValue(webhook);
+			registry.get.mockReturnValue(webhook);
+			const webhookIntegration = {
+				type: 'webhook',
+				credentialId: 'personal-webhook-cred',
+				settings: { authentication: 'headerAuth' },
+			} satisfies AgentIntegrationConfig;
+			credentialsService.getCredentialsAUserCanUseInAWorkflow.mockResolvedValue([]);
+			credentialsService.findPersonalRouteCredentials.mockResolvedValue([
+				{ id: 'personal-webhook-cred', name: 'Personal Header', type: 'httpHeaderAuth' },
+			]);
+			const agent = makeAgent({
+				activeVersionId: 'version-1',
+				activeVersion: { publishedById: 'publisher-2' } as never,
+			});
+
+			await expect(
+				service.connect({ agent, user: user as never, integration: webhookIntegration }),
+			).rejects.toThrow(BadRequestError);
+			await expect(
+				service.connect({ agent, user: user as never, integration: webhookIntegration }),
+			).rejects.toThrow(
+				'Only the user who published this agent can connect a channel with a personal credential. Share the credential with the project or republish the agent.',
+			);
+
+			expect(persistenceService.applyIntegrationDelta).not.toHaveBeenCalled();
+		});
+
+		it('allows the publisher to connect a channel with a personal credential on a published agent', async () => {
+			const { service, credentialsService, chatService } = makeService();
+			const agent = makeAgent({
+				activeVersionId: 'version-1',
+				activeVersion: { publishedById: user.id } as never,
+			});
+
+			await service.connect({ agent, user: user as never, integration });
+
+			expect(credentialsService.getCredentialsAUserCanUseInAWorkflow).toHaveBeenCalledWith(user, {
+				projectId: agent.projectId,
+				excludeResolvable: true,
+			});
+			expect(chatService.connect).toHaveBeenCalledWith(agent.id, integration, agent.projectId);
+		});
+
+		it('allows any editor to connect a channel with a personal credential on an unpublished agent', async () => {
+			const { service, credentialsService, chatService } = makeService();
+			const agent = makeAgent({ activeVersionId: null });
+
+			await service.connect({ agent, user: user as never, integration });
+
+			expect(credentialsService.getCredentialsAUserCanUseInAWorkflow).toHaveBeenCalledWith(user, {
+				projectId: agent.projectId,
+				excludeResolvable: true,
+			});
+			expect(chatService.validateBeforeConnect).toHaveBeenCalledWith(
+				agent.id,
+				integration,
+				agent.projectId,
+				user.id,
+			);
+			expect(chatService.connect).not.toHaveBeenCalled();
 		});
 
 		it('starts no runtime when a draft channel fails its pre-connect validation', async () => {
@@ -920,4 +1043,52 @@ describe('AgentIntegrationManagementService', () => {
 			});
 		},
 	);
+
+	describe('webhook channel', () => {
+		function makeWebhookService() {
+			const deps = makeService();
+			const webhook = new WebhookIntegration();
+			deps.registry.require.mockReturnValue(webhook);
+			deps.registry.get.mockReturnValue(webhook);
+			stubRow(deps.agentRepository, []);
+			return deps;
+		}
+
+		it('connects authentication none without a credential lookup or a runtime', async () => {
+			const { service, credentialsService, chatService, persistenceService } = makeWebhookService();
+			const agent = makeAgent();
+			persistenceService.applyIntegrationDelta.mockResolvedValue(deltaResult(agent, true));
+
+			await service.connect({
+				agent,
+				user: user as never,
+				integration: { type: 'webhook', credentialId: '', settings: { authentication: 'none' } },
+			});
+
+			expect(persistenceService.applyIntegrationDelta).toHaveBeenCalled();
+			expect(credentialsService.getCredentialsAUserCanUseInAWorkflow).not.toHaveBeenCalled();
+			expect(chatService.connect).not.toHaveBeenCalled();
+			expect(chatService.validateBeforeConnect).not.toHaveBeenCalled();
+		});
+
+		it('rejects a credential that does not match the authentication', async () => {
+			const { service, credentialsService, persistenceService } = makeWebhookService();
+			credentialsService.getCredentialsAUserCanUseInAWorkflow.mockResolvedValue([
+				{ id: 'cred-jwt', type: 'jwtAuth' },
+			] as never);
+
+			await expect(
+				service.connect({
+					agent: makeAgent(),
+					user: user as never,
+					integration: {
+						type: 'webhook',
+						credentialId: 'cred-jwt',
+						settings: { authentication: 'headerAuth' },
+					},
+				}),
+			).rejects.toBeInstanceOf(BadRequestError);
+			expect(persistenceService.applyIntegrationDelta).not.toHaveBeenCalled();
+		});
+	});
 });

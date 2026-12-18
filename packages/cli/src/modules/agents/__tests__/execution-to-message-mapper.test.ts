@@ -1,5 +1,5 @@
 import type { AgentExecution } from '../entities/agent-execution.entity';
-import { MARK_SESSION_FAILED_TOOL_NAME } from '../tools/mark-session-failed.tool';
+import { MARK_SESSION_FAILED_TOOL_NAME } from '../tools/built-in-tool-names';
 import {
 	executionToMessagesDto,
 	executionsToMessagesDto,
@@ -217,6 +217,35 @@ describe('execution-to-message-mapper', () => {
 			author,
 		});
 		expect(executionToMessagesDto(execution({ author: null }))[0]).not.toHaveProperty('author');
+	});
+
+	it('keeps an assistant message when a model guardrail stopped a turn with no text', () => {
+		const result = executionsToMessagesDto([
+			execution({
+				status: 'success',
+				timeline: [{ type: 'guardrail', code: 'guardrail.pii.pii_1', timestamp: 100 }],
+			}),
+		]);
+
+		const assistant = result.find((message) => message.role === 'assistant');
+		expect(assistant).toMatchObject({
+			role: 'assistant',
+			content: [],
+			executionId: 'execution-1',
+			executionStatus: 'success',
+			guardrailStopCode: 'guardrail.pii.pii_1',
+		});
+	});
+
+	it('does not treat a budget stop as a model guardrail stop', () => {
+		const result = executionsToMessagesDto([
+			execution({
+				status: 'success',
+				timeline: [{ type: 'guardrail', code: 'budget.session', timestamp: 100 }],
+			}),
+		]);
+
+		expect(result.find((message) => message.role === 'assistant')).toBeUndefined();
 	});
 
 	it('keeps an assistant message for an errored turn that produced no output at all', () => {
@@ -465,6 +494,49 @@ describe('execution-to-message-mapper', () => {
 			toolCallId: 'call-1',
 			suspendPayload,
 		});
+	});
+
+	it('keeps the files of an interactive card on its tool call after the resume', () => {
+		const suspendPayload = {
+			type: 'integration_action',
+			action: 'respond',
+			integrationConnectionId: 'n8n_chat',
+			files: [
+				{ fileId: 'file-1', fileName: 'report.pdf', mimeType: 'application/pdf', sizeBytes: 1 },
+			],
+		};
+		const cardCall = {
+			type: 'tool-call' as const,
+			kind: 'tool' as const,
+			name: 'chat_action',
+			toolCallId: 'call-1',
+			input: {},
+			startTime: 100,
+		};
+		const messages = executionsToMessagesDto([
+			execution({
+				timeline: [
+					{ ...cardCall, output: undefined, endTime: 0, success: false },
+					{
+						type: 'suspension',
+						toolName: 'chat_action',
+						toolCallId: 'call-1',
+						timestamp: 110,
+						suspendPayload,
+					},
+				],
+			}),
+			execution({
+				id: 'execution-2',
+				userMessage: null,
+				timeline: [{ ...cardCall, output: { value: 'approve' }, endTime: 200, success: true }],
+			}),
+		]);
+
+		const parts = messages.flatMap(({ content }) => content);
+		expect(parts.filter(({ toolCallId }) => toolCallId === 'call-1')).toEqual([
+			expect.objectContaining({ state: 'resolved', output: { value: 'approve' }, suspendPayload }),
+		]);
 	});
 
 	it('maps failed timeline tool calls as rejected content parts', () => {

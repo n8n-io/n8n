@@ -9,9 +9,8 @@ import { MessageEventBus } from '@/eventbus/message-event-bus/message-event-bus'
 import { LogStreamingEventRelay } from '@/events/relays/log-streaming.event-relay';
 import { LoadNodesAndCredentials } from '@/load-nodes-and-credentials';
 import { PubSubRegistry } from '@/scaling/pubsub/pubsub.registry';
-import { Subscriber } from '@/scaling/pubsub/subscriber.service';
 import { SystemTaskRunner } from '@/scheduling/system-tasks/system-task-runner';
-import { JwtService, RedisClientService } from '@n8n/backend-services';
+import { JwtService, RedisClientService, Subscriber } from '@n8n/backend-services';
 import { WebhookServer } from '@/webhooks/webhook-server';
 
 import { BaseCommand } from '../base-command';
@@ -154,6 +153,25 @@ describe('Webhook', () => {
 			expect(postProcessMock).toHaveBeenCalled();
 			expect(hookInitMock.mock.invocationCallOrder[0]).toBeLessThan(
 				postProcessMock.mock.invocationCallOrder[0],
+			);
+		});
+
+		it('should initialize the event bus after the modules initialize', async () => {
+			const webhook = createWebhook();
+
+			await webhook.init();
+
+			// @ts-expect-error - Accessing protected property for testing
+			const initModulesMock = webhook.moduleRegistry.initModules as Mock;
+			const busInitMock = Container.get(MessageEventBus).initialize as Mock;
+			const relayInitMock = Container.get(LogStreamingEventRelay).init as Mock;
+
+			expect(busInitMock).toHaveBeenCalledTimes(1);
+			expect(initModulesMock.mock.invocationCallOrder[0]).toBeLessThan(
+				relayInitMock.mock.invocationCallOrder[0],
+			);
+			expect(relayInitMock.mock.invocationCallOrder[0]).toBeLessThan(
+				busInitMock.mock.invocationCallOrder[0],
 			);
 		});
 

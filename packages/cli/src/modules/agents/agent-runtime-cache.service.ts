@@ -1,33 +1,43 @@
 import type { Agent as RuntimeAgent } from '@n8n/agents';
 import { Logger } from '@n8n/backend-common';
 import { Time } from '@n8n/constants';
-import type { User } from '@n8n/db';
-import { OnPubSubEvent } from '@n8n/decorators';
+import {
+	principalFromUser,
+	ServiceAccountRepository,
+	type OperationContext,
+	type User,
+} from '@n8n/db';
+import { OnPubSubEvent, type PubSubCommandMap } from '@n8n/decorators';
 import { Service } from '@n8n/di';
-import { UserError } from '@n8n/errors';
+import { UnexpectedError, UserError } from '@n8n/errors';
+import type { Principal } from '@n8n/permissions';
 
 import { CredentialsService } from '@/credentials/credentials.service';
-import type { IAgentConfigurationTelemetryProperties } from '@/interfaces';
-import type { PubSubCommandMap } from '@/scaling/pubsub/pubsub.event-map';
 import { TtlMap } from '@/utils/ttl-map';
 
+import { AgentGoalBasedFlagGate, type AgentGoalBasedFlags } from './agent-goal-based-flag-gate';
 import {
 	hashAgentSandboxPrincipal,
 	type AgentSandboxPrincipalHash,
 } from './agent-sandbox-principal';
 import { AgentSandboxRuntimeService } from './agent-sandbox-runtime.service';
 import { AgentChangePublisher } from './agent-change-publisher.service';
+import { AgentCollectionTelemetryService } from './agent-collection-telemetry.service';
 import { AgentSkillRefsService } from './agent-skill-refs.service';
+import type { ModelOverride } from './agent-context.contracts';
 import { buildAgentConfigurationTelemetry } from './agent-telemetry';
 import { AgentRuntimeReconstructionService } from './agent-runtime-reconstruction.service';
 import type {
 	ReconstructedAgentRuntime,
 	UserToolAccessSnapshot,
 } from './agent-runtime-reconstruction.service';
+import type { IAgentConfigurationTelemetryProperties } from './agent-telemetry.types';
 import { AgentRepository } from './repositories/agent.repository';
 import { getAgentOrThrow } from './utils/get-agent-or-throw';
 import { createAgentCredentialProvider } from './utils/agent-credential-provider';
-import { resolveAgentRunSource } from './utils/agent-published-snapshot';
+import { resolveAgentRunSource, type AgentRunSource } from './utils/agent-published-snapshot';
+import { SafeTestingFlagGate } from './simulation/safe-testing-flag-gate';
+import type { SimulationSession } from './simulation/simulation-session';
 
 export interface GetRuntimeParams {
 	agentId: string;
@@ -47,11 +57,46 @@ export interface GetRuntimeParams {
 	allowBackgroundTasks?: boolean;
 	attributionUserId?: string;
 	/**
+	 * The `ctx` of the run that asks for the runtime. It builds the provider and
+	 * the MCP client of a new runtime. It is not part of the cache key, so a
+	 * cached runtime keeps the `ctx` of its first build. A run passes its own
+	 * `ctx` to the tools in the run options.
+	 */
+	ctx?: OperationContext;
+	/**
 	 * Build for the in-app preview chat, which gets an extra instruction saying
 	 * the agent cannot change its own setup. It makes the runtime unusable for
 	 * every other surface, so it is part of the cache key.
 	 */
 	previewChat?: boolean;
+	/**
+	 * A test run. The session is part of the cache key, so no other run reuses its runtime.
+	 * Nothing evicts the runtime when the session ends: it stays until the idle TTL expires.
+	 */
+	simulation?: SimulationSession;
+	/**
+	 * Run on this model and credential instead of the saved ones, for a model comparison. It is part of
+	 * the cache key, so a run without it never gets this runtime.
+	 */
+	modelOverride?: ModelOverride;
+	/**
+	 * The safe testing flag of `user`, when the caller already read it. A model comparison reads it one
+	 * time and gives it to every replay turn. When it is absent, the preview chat reads the flag.
+	 */
+	safeTestingEnabled?: boolean;
+}
+
+/** The run source with the model and credential of the override. The agent entity is not changed. */
+function withModelOverride(source: AgentRunSource, override: ModelOverride): AgentRunSource {
+	const { schema } = source.agent;
+	if (!schema) return source;
+	return {
+		...source,
+		agent: {
+			...source.agent,
+			schema: { ...schema, model: override.model, credential: override.credential },
+		},
+	};
 }
 
 /**
@@ -75,6 +120,11 @@ export interface AgentRuntime extends ReconstructedAgentRuntime {
 	userToolAccessSnapshot?: UserToolAccessSnapshot;
 	/** Epoch ms of the last passing tool-access re-check (build counts as one). */
 	toolAccessCheckedAt: number;
+	/**
+	 * The agent's service account. Set only on a published runtime: a published
+	 * run acts as this account. Draft and preview runtimes keep the builder.
+	 */
+	agentAccount?: Principal;
 }
 
 interface RuntimeInitialization {
@@ -86,8 +136,8 @@ interface RuntimeInitialization {
 export class AgentRuntimeCacheService {
 	/**
 	 * Cached agent runtimes.  Keys follow the pattern:
-	 *   Draft:     `{agentId}:draft[:preview][:{integrationType}][:no-background-tasks][:{callerScope}]`
-	 *   Published: `{agentId}:published[:{integrationType}][:no-background-tasks][:{callerScope}]`
+	 *   Draft:     `{agentId}:draft[:preview][:{integrationType}][:plans][:bg-tasks][:{callerScope}]`
+	 *   Published: `{agentId}:published[:{integrationType}][:plans][:bg-tasks][:{callerScope}]`
 	 *
 	 * TTL = 30 minutes of inactivity (sliding — each cache hit refreshes the
 	 * expiry) so actively used runtimes stay cached while idle agents are
@@ -124,18 +174,35 @@ export class AgentRuntimeCacheService {
 		private readonly credentialsService: CredentialsService,
 		private readonly agentSandboxRuntimeService: AgentSandboxRuntimeService,
 		private readonly agentSkillRefs: AgentSkillRefsService,
+		private readonly goalBasedFlags: AgentGoalBasedFlagGate,
+		private readonly serviceAccountRepository: ServiceAccountRepository,
+		private readonly collectionTelemetry: AgentCollectionTelemetryService,
+		private readonly safeTestingFlagGate: SafeTestingFlagGate,
 	) {}
 
-	private computeRuntimeCacheKey(params: GetRuntimeParams): string {
+	private computeRuntimeCacheKey(
+		params: GetRuntimeParams,
+		goalBasedFlags: AgentGoalBasedFlags,
+		safeTestingEnabled?: boolean,
+	): string {
 		const sandboxEnabled = this.agentSandboxRuntimeService.isEnabled();
 		const parts = [params.agentId, params.usePublishedVersion ? 'published' : 'draft'];
 		// ponytail: a whole second runtime per agent just to carry one extra
 		// instruction paragraph. Move to a per-run instruction override if
 		// runtime count becomes a problem — `@n8n/agents` has no such option yet.
 		if (params.previewChat) parts.push('preview');
+		// A change of the flag must give a new runtime, so the guard follows the flag at once.
+		if (safeTestingEnabled) parts.push('safe-testing');
 		if (params.integrationType) parts.push(params.integrationType);
-		if (params.allowBackgroundTasks === false) parts.push('no-background-tasks');
+		if (goalBasedFlags.planToolsEnabled) parts.push('plans');
+		if (params.allowBackgroundTasks !== false && goalBasedFlags.backgroundTasksEnabled) {
+			parts.push('bg-tasks');
+		}
 		if (params.attributionUserId) parts.push(`attribution:${params.attributionUserId}`);
+		if (params.simulation) parts.push(params.simulation.runtimeCacheKey);
+		if (params.modelOverride) {
+			parts.push(`model:${params.modelOverride.model}:${params.modelOverride.credential}`);
+		}
 		// Per-user runtimes have node/workflow tools filtered by that user's
 		// access — keying by user id keeps them from colliding with each other
 		// or with the unscoped (no-user) runtime.
@@ -240,7 +307,16 @@ export class AgentRuntimeCacheService {
 				'Agent workspace scope is missing and the runtime cannot be reconstructed',
 			);
 		}
-		const cacheKey = this.computeRuntimeCacheKey(params);
+		const goalBasedFlags = await this.goalBasedFlags.resolveFlags();
+		// The safe testing flag turns the MCP guard on in the preview chat of a draft. Read it only for
+		// that runtime, which always has a user. Other runtimes do not wait for it. A caller that
+		// already read the flag gives its value, and the flag is not read again.
+		const safeTestingEnabled =
+			params.safeTestingEnabled ??
+			(params.previewChat && !params.usePublishedVersion && params.user
+				? await this.safeTestingFlagGate.isEnabled(params.user)
+				: undefined);
+		const cacheKey = this.computeRuntimeCacheKey(params, goalBasedFlags, safeTestingEnabled);
 
 		const cached = this.runtimes.get(cacheKey);
 		if (cached) {
@@ -251,7 +327,9 @@ export class AgentRuntimeCacheService {
 		const initialization = this.runtimeInitializations.get(cacheKey);
 		if (initialization) return this.acquireRuntimeLease(await initialization.promise);
 
-		return this.acquireRuntimeLease(await this.initializeRuntime(cacheKey, params).promise);
+		return this.acquireRuntimeLease(
+			await this.initializeRuntime(cacheKey, params, goalBasedFlags, safeTestingEnabled).promise,
+		);
 	}
 
 	/**
@@ -303,7 +381,11 @@ export class AgentRuntimeCacheService {
 		}
 	}
 
-	private async reconstructRuntime(params: GetRuntimeParams): Promise<AgentRuntime> {
+	private async reconstructRuntime(
+		params: GetRuntimeParams,
+		goalBasedFlags: AgentGoalBasedFlags,
+		safeTestingEnabled: boolean | undefined,
+	): Promise<AgentRuntime> {
 		const {
 			agentId,
 			projectId,
@@ -314,6 +396,9 @@ export class AgentRuntimeCacheService {
 			allowBackgroundTasks,
 			previewChat,
 			attributionUserId,
+			simulation,
+			modelOverride,
+			ctx,
 		} = params;
 
 		const agentEntity = await getAgentOrThrow(
@@ -323,12 +408,17 @@ export class AgentRuntimeCacheService {
 			`Agent ${agentId} not found`,
 		);
 
-		const runSource = await resolveAgentRunSource(
+		const agentAccount = await this.loadAgentAccount(agentEntity.identityId, usePublishedVersion);
+
+		const resolvedSource = await resolveAgentRunSource(
 			agentEntity,
 			usePublishedVersion === true,
 			this.agentSkillRefs,
 			{},
 		);
+		const runSource = modelOverride
+			? withModelOverride(resolvedSource, modelOverride)
+			: resolvedSource;
 
 		// `user` here is whatever `computeRuntimeCacheKey` above already keyed
 		// this build on — undefined for published/integration runs, set for
@@ -336,22 +426,41 @@ export class AgentRuntimeCacheService {
 		// (so credential lookups are scoped to what this user can access) and
 		// the reconstruction service (so node/workflow tools the user can't run
 		// are dropped before the runtime is built).
+		// The publisher is a personal-route fallback only. Passing them as `user`
+		// would hide project credentials they can no longer read. Even when an
+		// interactive caller is attributed (n8n Chat, Public API), a published run
+		// resolves personal credentials as the publisher.
+		const actingUserId =
+			user === undefined && usePublishedVersion
+				? (agentEntity.activeVersion?.publishedById ?? undefined)
+				: undefined;
 		const credentialProvider = createAgentCredentialProvider(
 			this.credentialsService,
 			projectId,
 			user,
 			agentId,
+			ctx,
+			actingUserId,
 		);
+		// Runs next to the reconstruction, so the count adds no wait to the build.
+		const collectionCountPromise = this.collectionTelemetry.countCollections(agentId, projectId);
 		const reconstruction = this.agentRuntimeReconstructionService.reconstructFromAgentEntity(
 			runSource,
 			credentialProvider,
 			usePublishedVersion ? 'production' : 'test',
 			integrationType,
 			user,
-			undefined,
+			simulation?.instrumentation(),
 			usePublishedVersion ? 'integrated' : 'manual',
 			sandboxPrincipalHash,
-			{ previewChat, allowBackgroundTasks, attributionUserId },
+			{
+				previewChat,
+				allowBackgroundTasks,
+				attributionUserId,
+				goalBasedFlags,
+				ctx,
+				...(safeTestingEnabled !== undefined ? { safeTestingEnabled } : {}),
+			},
 		);
 		const {
 			agent: agentInstance,
@@ -359,7 +468,15 @@ export class AgentRuntimeCacheService {
 			mcpServerAttributions,
 			userToolAccessSnapshot,
 			budget,
+			toolGuardrails,
+			modelGuardrails,
+			guardrailModel,
+			guardrailModelId,
+			guardrailWorkflowContext,
+			guardrailApproval,
 		} = await reconstruction;
+
+		const collectionCount = await collectionCountPromise;
 
 		return {
 			agent: agentInstance,
@@ -367,11 +484,34 @@ export class AgentRuntimeCacheService {
 			toolRegistry,
 			mcpServerAttributions,
 			...(budget !== undefined ? { budget } : {}),
+			...(toolGuardrails !== undefined ? { toolGuardrails } : {}),
+			...(modelGuardrails !== undefined ? { modelGuardrails } : {}),
+			...(guardrailModel !== undefined ? { guardrailModel } : {}),
+			...(guardrailModelId !== undefined ? { guardrailModelId } : {}),
+			...(guardrailWorkflowContext !== undefined ? { guardrailWorkflowContext } : {}),
+			...(guardrailApproval !== undefined ? { guardrailApproval } : {}),
 			projectId,
-			telemetryConfiguration: buildAgentConfigurationTelemetry(runSource),
+			telemetryConfiguration: buildAgentConfigurationTelemetry(runSource, collectionCount),
 			...(userToolAccessSnapshot !== undefined ? { userToolAccessSnapshot } : {}),
 			toolAccessCheckedAt: Date.now(),
+			...(agentAccount !== undefined ? { agentAccount } : {}),
 		};
+	}
+
+	/**
+	 * The principal of the agent's account, for a published runtime only. The
+	 * account always exists, so a missing one is a bug: a run without it would
+	 * act with no identity and send no audit event.
+	 */
+	private async loadAgentAccount(
+		identityId: string,
+		usePublishedVersion: boolean | undefined,
+	): Promise<Principal | undefined> {
+		if (!usePublishedVersion) return undefined;
+		const account = await this.serviceAccountRepository.findWithRoleById(identityId);
+		if (!account)
+			throw new UnexpectedError('Agent service account not found', { extra: { identityId } });
+		return principalFromUser(account);
 	}
 
 	private async acquireCachedRuntime(
@@ -396,12 +536,17 @@ export class AgentRuntimeCacheService {
 		return undefined;
 	}
 
-	private initializeRuntime(cacheKey: string, params: GetRuntimeParams): RuntimeInitialization {
+	private initializeRuntime(
+		cacheKey: string,
+		params: GetRuntimeParams,
+		goalBasedFlags: AgentGoalBasedFlags,
+		safeTestingEnabled: boolean | undefined,
+	): RuntimeInitialization {
 		const token = Symbol(cacheKey);
 		const runtimeInitialization: RuntimeInitialization = {
 			token,
 			promise: (async () => {
-				const runtime = await this.reconstructRuntime(params);
+				const runtime = await this.reconstructRuntime(params, goalBasedFlags, safeTestingEnabled);
 				if (this.runtimeInitializations.get(cacheKey)?.token !== token) {
 					this.closeAgentResources(runtime.agent, params.agentId);
 					throw new Error(`Agent ${params.agentId} runtime initialization was invalidated`);

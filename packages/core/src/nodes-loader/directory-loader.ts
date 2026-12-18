@@ -17,7 +17,8 @@ import type {
 	KnownNodesAndCredentials,
 	NodeLoader,
 } from 'n8n-workflow';
-import { isExpression, isSubNodeType, UnexpectedError, UserError } from 'n8n-workflow';
+import { isExpression, isSubNodeType } from 'n8n-workflow';
+import { UnexpectedError, UserError } from '@n8n/errors';
 import { readdirSync, realpathSync } from 'node:fs';
 import * as path from 'path';
 
@@ -38,6 +39,7 @@ function toJSON(this: ICredentialType) {
 	return {
 		...this,
 		authenticate: typeof this.authenticate === 'function' ? {} : this.authenticate,
+		test: typeof this.test === 'function' ? {} : this.test,
 	};
 }
 
@@ -155,7 +157,10 @@ export abstract class DirectoryLoader implements NodeLoader {
 		} catch (error) {
 			throw error instanceof TypeError
 				? new UserError('Class could not be found. Please check if the class is named correctly.', {
+						// A TypeError thrown while the module loads also lands here, so keep it.
+						description: error.message,
 						extra: { className },
+						cause: error,
 					})
 				: error;
 		}
@@ -261,10 +266,7 @@ export abstract class DirectoryLoader implements NodeLoader {
 	/** Loads a credential class from a file, and fixes icons */
 	loadCredentialFromFile(filePath: string): void {
 		const tempCredential = this.loadClass<ICredentialType>(filePath);
-		// Add serializer method "toJSON" to the class so that authenticate method (if defined)
-		// gets mapped to the authenticate attribute before it is sent to the client.
-		// The authenticate property is used by the client to decide whether or not to
-		// include the credential type in the predefined credentials (HTTP node)
+		// Keep function-based authentication and tests visible in client metadata.
 		Object.assign(tempCredential, { toJSON });
 
 		this.fixIconPaths(tempCredential, filePath);

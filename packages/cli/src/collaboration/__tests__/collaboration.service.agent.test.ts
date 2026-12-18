@@ -2,8 +2,7 @@ import type { Mocked } from 'vitest';
 import { mock } from 'vitest-mock-extended';
 import type { User } from '@n8n/db';
 
-import type { AgentRepository } from '@/modules/agents/repositories/agent.repository';
-import type { ProjectAgent } from '@/modules/agents/entities/agent.entity';
+import type { AgentProjectLookupProxy, CollaborationState } from '@n8n/backend-services';
 
 import { CollaborationService } from '../collaboration.service';
 import type {
@@ -12,13 +11,14 @@ import type {
 	AgentWriteAccessRequestedMessage,
 	AgentWriteAccessReleaseRequestedMessage,
 } from '../collaboration.message';
-import type { CollaborationState } from '../collaboration.state';
 import type { Push } from '@/push';
 import type { UserRepository } from '@n8n/db';
 import type { AccessService } from '@/services/access.service';
 import type { Logger } from '@n8n/backend-common';
 import type { ErrorReporter } from 'n8n-core';
 
+import { UnexpectedError } from '@n8n/errors';
+import type { OnPushMessage } from '@/push/types';
 import { userHasScopes } from '@/permissions.ee/check-access';
 
 vi.mock('@/permissions.ee/check-access', () => ({
@@ -30,14 +30,16 @@ describe('CollaborationService — agent messages', () => {
 	let state: Mocked<CollaborationState>;
 	let push: Mocked<Push>;
 	let userRepository: Mocked<UserRepository>;
-	let agentRepository: Mocked<AgentRepository>;
+	let agentProjectLookup: Mocked<AgentProjectLookupProxy>;
+	let errorReporter: Mocked<ErrorReporter>;
 
 	beforeEach(() => {
 		vi.clearAllMocks();
 		state = mock<CollaborationState>();
 		push = mock<Push>();
 		userRepository = mock<UserRepository>();
-		agentRepository = mock<AgentRepository>();
+		agentProjectLookup = mock<AgentProjectLookupProxy>();
+		errorReporter = mock<ErrorReporter>();
 
 		// `toIUser` is called on the user returned by the repository.
 		userRepository.getByIds.mockResolvedValue([]);
@@ -46,20 +48,18 @@ describe('CollaborationService — agent messages', () => {
 			toIUser: () => ({ id: 'user-1' }),
 		} as unknown as User);
 
-		agentRepository.findById.mockResolvedValue({ projectId: 'project-1' } as ProjectAgent);
-		agentRepository.getProjectIdById.mockResolvedValue('project-1');
-		agentRepository.existsByIdAndProjectId.mockResolvedValue(true);
+		agentProjectLookup.getProjectIdById.mockResolvedValue('project-1');
 
 		state.getAgentCollaborators.mockResolvedValue([]);
 
 		service = new CollaborationService(
 			mock<Logger>(),
-			mock<ErrorReporter>(),
+			errorReporter,
 			push,
 			state,
 			userRepository,
 			mock<AccessService>(),
-			agentRepository,
+			agentProjectLookup,
 		);
 	});
 
@@ -82,13 +82,24 @@ describe('CollaborationService — agent messages', () => {
 		expect(state.addAgentCollaborator).not.toHaveBeenCalled();
 	});
 
+	it('does not add a collaborator on agentOpened when no project owns the agent', async () => {
+		agentProjectLookup.getProjectIdById.mockResolvedValueOnce(null);
+		const msg: AgentOpenedMessage = { type: 'agentOpened', agentId: 'agent-1' };
+
+		await service.handleUserMessage(userId, 'client-1', msg);
+
+		expect(agentProjectLookup.getProjectIdById).toHaveBeenCalledWith('agent-1');
+		expect(userHasScopes).not.toHaveBeenCalled();
+		expect(state.addAgentCollaborator).not.toHaveBeenCalled();
+	});
+
 	it('releases the agent write lock on agentClosed when the client holds it', async () => {
 		state.releaseAgentWriteLockIfHolder.mockResolvedValue(true);
 		const msg: AgentClosedMessage = { type: 'agentClosed', agentId: 'agent-1' };
 
 		await service.handleUserMessage(userId, 'client-1', msg);
 
-		expect(state.releaseAgentWriteLockIfHolder).toHaveBeenCalledWith('agent-1', 'client-1');
+		expect(state.releaseAgentWriteLockIfHolder).toHaveBeenCalledWith('agent-1', 'client-1', userId);
 		expect(state.removeAgentCollaborator).toHaveBeenCalledWith('agent-1', 'client-1');
 	});
 
@@ -176,7 +187,7 @@ describe('CollaborationService — agent messages', () => {
 
 		await service.handleUserMessage(userId, 'client-1', msg);
 
-		expect(state.releaseAgentWriteLockIfHolder).toHaveBeenCalledWith('agent-1', 'client-1');
+		expect(state.releaseAgentWriteLockIfHolder).toHaveBeenCalledWith('agent-1', 'client-1', userId);
 	});
 
 	it('does not release the lock on agentWriteAccessReleaseRequested when a different client holds it', async () => {
@@ -191,134 +202,75 @@ describe('CollaborationService — agent messages', () => {
 		expect(state.releaseAgentWriteLock).not.toHaveBeenCalled();
 	});
 
-	describe('getAgentWriteLock', () => {
-		it('returns the lock when the agent belongs to the given project', async () => {
-			state.getAgentWriteLock.mockResolvedValue({ clientId: 'client-1', userId: 'user-1' });
+	describe('init() error reporting', () => {
+		const getRegisteredMessageHandler = () => {
+			service.init();
+			const call = push.on.mock.calls.find(([eventName]) => eventName === 'message');
+			expect(call).toBeDefined();
+			return call![1] as (event: OnPushMessage) => Promise<void>;
+		};
 
-			await expect(service.getAgentWriteLock('project-1', 'agent-1')).resolves.toEqual({
-				clientId: 'client-1',
-				userId: 'user-1',
+		it('reports genuine unexpected internal errors with only safe messageType and no raw msg or userId', async () => {
+			const internalError = new Error('Unexpected state store failure');
+			state.addAgentCollaborator.mockRejectedValueOnce(internalError);
+			const onMessage = getRegisteredMessageHandler();
+
+			await onMessage({
+				userId,
+				pushRef: 'push-ref-secret',
+				msg: { type: 'agentOpened', agentId: 'agent-1' },
 			});
+
+			expect(errorReporter.error).toHaveBeenCalledTimes(1);
+			const reportedError = errorReporter.error.mock.calls[0][0] as UnexpectedError;
+			expect(reportedError).toBeInstanceOf(UnexpectedError);
+			expect(reportedError.message).toBe('Error handling CollaborationService push message');
+			expect(reportedError.cause).toBe(internalError);
+			expect(reportedError.extra).toEqual({ messageType: 'agentOpened' });
+			expect(reportedError.extra).not.toHaveProperty('msg');
+			expect(reportedError.extra).not.toHaveProperty('userId');
+			expect(reportedError.extra).not.toHaveProperty('pushRef');
+
+			const serializedExtra = JSON.stringify(reportedError.extra);
+			expect(serializedExtra).not.toContain(userId);
+			expect(serializedExtra).not.toContain('push-ref-secret');
+			expect(serializedExtra).not.toContain('agent-1');
 		});
 
-		it('returns null when the agent belongs to a different project', async () => {
-			agentRepository.existsByIdAndProjectId.mockResolvedValue(false);
-			state.getAgentWriteLock.mockResolvedValue({ clientId: 'client-1', userId: 'user-1' });
+		it('omits messageType when message type is unknown or payload is malformed', async () => {
+			const onMessage = getRegisteredMessageHandler();
 
-			await expect(service.getAgentWriteLock('other-project', 'agent-1')).resolves.toBeNull();
-			expect(state.getAgentWriteLock).not.toHaveBeenCalled();
-			agentRepository.existsByIdAndProjectId.mockResolvedValue(true);
-		});
-	});
+			await onMessage({
+				userId,
+				pushRef: 'push-ref-1',
+				msg: { type: 'alice@example.com', secret: 'customer-payload' },
+			});
 
-	describe('validateAgentWriteLock', () => {
-		it('passes when no lock exists', async () => {
-			state.getAgentWriteLock.mockResolvedValue(null);
+			expect(errorReporter.error).toHaveBeenCalledTimes(1);
+			const reportedError = errorReporter.error.mock.calls[0][0] as UnexpectedError;
+			expect(reportedError).toBeInstanceOf(UnexpectedError);
+			expect(reportedError.extra).toEqual({});
 
-			await expect(
-				service.validateAgentWriteLock(userId, 'client-1', 'project-1', 'agent-1', 'update'),
-			).resolves.toBeUndefined();
-		});
-
-		it('passes when the requesting client holds the lock', async () => {
-			state.getAgentWriteLock.mockResolvedValue({ clientId: 'client-1', userId: 'user-1' });
-
-			await expect(
-				service.validateAgentWriteLock(userId, 'client-1', 'project-1', 'agent-1', 'update'),
-			).resolves.toBeUndefined();
+			const serializedExtra = JSON.stringify(reportedError.extra);
+			expect(serializedExtra).not.toContain('alice@example.com');
+			expect(serializedExtra).not.toContain('customer-payload');
+			expect(serializedExtra).not.toContain(userId);
 		});
 
-		it('throws a ConflictError when the same user holds the lock from another tab', async () => {
-			state.getAgentWriteLock.mockResolvedValue({ clientId: 'other-client', userId: 'user-1' });
+		it('does not report transient infrastructure errors', async () => {
+			const transientError = Object.assign(new Error('Connection refused'), {
+				code: 'ECONNREFUSED',
+			});
+			state.addAgentCollaborator.mockRejectedValueOnce(transientError);
+			const onMessage = getRegisteredMessageHandler();
 
-			await expect(
-				service.validateAgentWriteLock(userId, 'client-1', 'project-1', 'agent-1', 'update'),
-			).rejects.toThrow(/another tab/);
-		});
+			await onMessage({
+				userId,
+				pushRef: 'push-ref-1',
+				msg: { type: 'agentOpened', agentId: 'agent-1' },
+			});
 
-		it('throws a LockedError when a different user holds the lock', async () => {
-			state.getAgentWriteLock.mockResolvedValue({ clientId: 'other-client', userId: 'other-user' });
-
-			await expect(
-				service.validateAgentWriteLock(userId, 'client-1', 'project-1', 'agent-1', 'update'),
-			).rejects.toThrow(/another user/);
-		});
-
-		it('throws a LockedError when a different user uses the holder clientId (impersonation)', async () => {
-			state.getAgentWriteLock.mockResolvedValue({ clientId: 'client-1', userId: 'user-1' });
-
-			await expect(
-				service.validateAgentWriteLock('other-user', 'client-1', 'project-1', 'agent-1', 'update'),
-			).rejects.toThrow(/another user/);
-		});
-
-		it('throws NotFoundError when the agent belongs to a different project', async () => {
-			agentRepository.existsByIdAndProjectId.mockResolvedValue(false);
-			state.getAgentWriteLock.mockResolvedValue({ clientId: 'client-1', userId: 'user-1' });
-
-			await expect(
-				service.validateAgentWriteLock(userId, 'client-1', 'other-project', 'agent-1', 'update'),
-			).rejects.toThrow(/Agent not found/);
-			agentRepository.existsByIdAndProjectId.mockResolvedValue(true);
-		});
-	});
-
-	describe('validateAgentWriteLocks', () => {
-		it('skips the cache when no client id is given or the list is empty', async () => {
-			await service.validateAgentWriteLocks(userId, undefined, ['agent-1'], 'update');
-			await service.validateAgentWriteLocks(userId, 'client-1', [], 'update');
-
-			expect(state.getAgentWriteLocks).not.toHaveBeenCalled();
-			expect(agentRepository.existsByIdAndProjectId).not.toHaveBeenCalled();
-		});
-
-		it('reads all locks in one call and passes when none is held by another client', async () => {
-			state.getAgentWriteLocks.mockResolvedValue(
-				new Map([['agent-2', { clientId: 'client-1', userId: 'user-1' }]]),
-			);
-
-			await expect(
-				service.validateAgentWriteLocks(userId, 'client-1', ['agent-1', 'agent-2'], 'update'),
-			).resolves.toBeUndefined();
-
-			expect(state.getAgentWriteLocks).toHaveBeenCalledTimes(1);
-			expect(state.getAgentWriteLocks).toHaveBeenCalledWith(['agent-1', 'agent-2']);
-			// The caller already loaded the agents; no per-agent project query.
-			expect(agentRepository.existsByIdAndProjectId).not.toHaveBeenCalled();
-		});
-
-		it('throws a ConflictError when any agent is held by the same user from another tab', async () => {
-			state.getAgentWriteLocks.mockResolvedValue(
-				new Map([['agent-2', { clientId: 'other-client', userId: 'user-1' }]]),
-			);
-
-			await expect(
-				service.validateAgentWriteLocks(userId, 'client-1', ['agent-1', 'agent-2'], 'update'),
-			).rejects.toThrow(/another tab/);
-		});
-
-		it('throws a LockedError when any agent is held by a different user', async () => {
-			state.getAgentWriteLocks.mockResolvedValue(
-				new Map([['agent-1', { clientId: 'other-client', userId: 'other-user' }]]),
-			);
-
-			await expect(
-				service.validateAgentWriteLocks(userId, 'client-1', ['agent-1'], 'update'),
-			).rejects.toThrow(/another user/);
-		});
-	});
-
-	describe('ensureAgentEditable', () => {
-		it('passes when no lock exists', async () => {
-			state.getAgentWriteLock.mockResolvedValue(null);
-
-			await expect(service.ensureAgentEditable('agent-1')).resolves.toBeUndefined();
-		});
-
-		it('throws a LockedError when a lock exists', async () => {
-			state.getAgentWriteLock.mockResolvedValue({ clientId: 'other-client', userId: 'other-user' });
-
-			await expect(service.ensureAgentEditable('agent-1')).rejects.toThrow();
+			expect(errorReporter.error).not.toHaveBeenCalled();
 		});
 	});
 });

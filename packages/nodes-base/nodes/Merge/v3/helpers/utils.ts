@@ -1,5 +1,6 @@
 import assign from 'lodash/assign';
 import assignWith from 'lodash/assignWith';
+import cloneDeep from 'lodash/cloneDeep';
 import get from 'lodash/get';
 import merge from 'lodash/merge';
 import mergeWith from 'lodash/mergeWith';
@@ -12,7 +13,8 @@ import type {
 	INodeParameters,
 	IPairedItemData,
 } from 'n8n-workflow';
-import { NodeConnectionTypes, NodeHelpers, UserError } from 'n8n-workflow';
+import { NodeConnectionTypes, NodeHelpers } from 'n8n-workflow';
+import { UserError } from '@n8n/errors';
 
 import { fuzzyCompare, preparePairedItemDataArray } from '@utils/utilities';
 
@@ -196,10 +198,10 @@ export function selectMergeMethod(clashResolveOptions: ClashResolveOptions) {
 			}
 		}
 		if (mergeMode === 'deepMerge') {
-			return (target: IDataObject, ...source: IDataObject[]) => {
-				const targetCopy = Object.assign({}, target);
-				return mergeWith(targetCopy, ...source, customizer);
-			};
+			// Deep-copy first so the merge never writes into the input items. Object.assign keeps
+			// the previous top-level copy behaviour, so the output does not change.
+			return (target: IDataObject, ...source: IDataObject[]) =>
+				mergeWith(Object.assign({}, cloneDeep(target)), ...source, customizer);
 		}
 		if (mergeMode === 'shallowMerge') {
 			return (target: IDataObject, ...source: IDataObject[]) => {

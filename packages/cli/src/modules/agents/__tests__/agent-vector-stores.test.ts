@@ -60,7 +60,9 @@ const credentials = [
 		isResolvable: false,
 	}),
 ];
-const accessibleCredentials = credentials.map(({ id }) => mock<AccessibleCredential>({ id }));
+const accessibleCredentials = credentials.map(({ id, name, type }) =>
+	mock<AccessibleCredential>({ id, name, type }),
+);
 const user = mock<User>({ id: 'user-1' });
 const request = mock<AuthenticatedRequest<{ projectId: string }>>({
 	params: { projectId: 'project-1' },
@@ -84,8 +86,6 @@ beforeEach(() => {
 	vi.clearAllMocks();
 	// No Knowledge module init or entities: external vector stores must remain usable.
 	moduleRegistry.isActive.mockImplementation((name) => name !== 'knowledge');
-	credentialsService.findAllCredentialIdsForProject.mockResolvedValue(credentials);
-	credentialsService.findAllGlobalCredentialIds.mockResolvedValue([]);
 	credentialsService.getCredentialsAUserCanUseInAWorkflow.mockResolvedValue(accessibleCredentials);
 	credentialsHelper.getDecrypted.mockResolvedValue({ apiKey: 'test-key' });
 	getBase.mockResolvedValue(mock<IWorkflowExecuteAdditionalData>());
@@ -103,10 +103,8 @@ describe('Agent vector-store connection tests', () => {
 
 		expect(credentialsService.getCredentialsAUserCanUseInAWorkflow).toHaveBeenCalledWith(user, {
 			projectId: 'project-1',
-			excludePersonalRoute: true,
 			excludeResolvable: true,
 		});
-		expect(credentialsService.findAllCredentialIdsForProject).toHaveBeenCalledWith('project-1');
 		expect(getBase).toHaveBeenCalledWith({ projectId: 'project-1', userId: 'user-1' });
 		expect(credentialsHelper.getDecrypted).toHaveBeenCalledTimes(2);
 		expect(backend.query).toHaveBeenCalledWith([0, 0], { topK: 1 });
@@ -114,25 +112,17 @@ describe('Agent vector-store connection tests', () => {
 	});
 
 	it.each([
-		['postgres-cred', 'user'],
-		['postgres-cred', 'project'],
-		['embed-cred', 'user'],
-		['embed-cred', 'project'],
-	])('rejects %s outside the %s scope before decrypting it', async (credentialId, scope) => {
-		if (scope === 'user') {
-			credentialsService.getCredentialsAUserCanUseInAWorkflow.mockResolvedValue(
-				accessibleCredentials.filter(({ id }) => id !== credentialId),
-			);
-		} else {
-			credentialsService.findAllCredentialIdsForProject.mockResolvedValue(
-				credentials.filter(({ id }) => id !== credentialId),
-			);
-		}
+		['postgres-cred', 'credential'],
+		['embed-cred', 'embedding credential'],
+	])('rejects %s outside the user scope before decrypting it', async (credentialId, role) => {
+		credentialsService.getCredentialsAUserCanUseInAWorkflow.mockResolvedValue(
+			accessibleCredentials.filter(({ id }) => id !== credentialId),
+		);
 		const controller = Container.get(AgentVectorStoresController);
 
 		await expect(controller.testConnection(request, response, { vectorStore })).resolves.toEqual({
 			success: false,
-			message: `Credential "${credentialId}" not found or not accessible`,
+			message: `Could not resolve the ${role} of vector store "product_docs"`,
 		});
 
 		expect(credentialsHelper.getDecrypted).not.toHaveBeenCalledWith(
@@ -172,7 +162,7 @@ it('builds the existing search tool through Knowledge code while the module is i
 		tableName: 'documents',
 		connectionTimeoutMillis: 10_000,
 	});
-	expect(agent.snapshot.tools).toEqual(
+	expect(agent.snapshot.deferredTools).toEqual(
 		expect.arrayContaining([
 			expect.objectContaining({ name: 'search_product_docs', description: vectorStore.useWhen }),
 		]),

@@ -42,7 +42,12 @@ import {
 } from './execution-level-tracer.types';
 import { type CustomAttributePrefixes, OtelCustomAttributesConfig } from './otel.config';
 import { toBaggageHeader, toCallerBaggage } from './caller-baggage';
-import { ATTR, BUILT_IN_ATTRIBUTE_KEYS } from './otel.constants';
+import {
+	ATTR,
+	BUILT_IN_ATTRIBUTE_KEYS,
+	NODE_TERMINATION_REASON,
+	type NodeTerminationReason,
+} from './otel.constants';
 import { OtelConfigureHook } from './otel-configure-hook';
 import type { TracingContext } from './tracing-context';
 
@@ -57,7 +62,7 @@ function isError(status: ExecutionStatus): boolean {
 type TrackedSpan = { span: Span };
 type TrackedWorkflowSpan = TrackedSpan & {
 	context: Context;
-	projectCustomAttributes: Record<string, string>;
+	customAttributes: CustomAttributes;
 	baggage?: Baggage;
 };
 
@@ -65,6 +70,7 @@ type TrackedWorkflowSpan = TrackedSpan & {
 export class ExecutionLevelTracer {
 	private readonly activeWorkflowSpans = new Map<string, TrackedWorkflowSpan>();
 	private readonly activeNodeSpansByExecutionId = new Map<string, Map<string, TrackedSpan>>();
+	private readonly warnedDroppedKeys = new Set<string>();
 
 	constructor(
 		private readonly logger: Logger,
@@ -84,14 +90,13 @@ export class ExecutionLevelTracer {
 				identity,
 			);
 			const links = this.buildContinuationLinks(params.linkTo);
-			const projectCustomAttributes = this.buildCustomAttributes(
-				'project',
-				params.project?.customAttributes,
-			);
+			const customAttributes = {
+				...this.buildCustomAttributes('project', params.project?.customAttributes),
+				...this.buildCustomAttributes('workflow', params.workflow?.customAttributes),
+			};
 
 			const attributes = {
-				...projectCustomAttributes,
-				...this.buildCustomAttributes('workflow', params.workflow?.customAttributes),
+				...customAttributes,
 				[ATTR.WORKFLOW_NAME]: params.workflow.name,
 				[ATTR.WORKFLOW_VERSION_ID]: params.workflow.versionId ?? '',
 				[ATTR.WORKFLOW_NODE_COUNT]: params.workflow.nodeCount,
@@ -106,7 +111,7 @@ export class ExecutionLevelTracer {
 			this.activeWorkflowSpans.set(params.executionId, {
 				span,
 				context: workflowContext,
-				projectCustomAttributes,
+				customAttributes,
 				baggage,
 			});
 
@@ -180,7 +185,7 @@ export class ExecutionLevelTracer {
 			});
 			span.setStatus({ code: SpanStatusCode.ERROR });
 			span.recordException(new WorkflowCrashedError());
-			this.endDanglingNodeSpans(params.executionId, 'workflow_crashed');
+			this.endDanglingNodeSpans(params.executionId, NODE_TERMINATION_REASON.workflowCrashed);
 			span.end(params.stoppedAt);
 		} catch (error) {
 			this.logger.warn('Failed to end crashed workflow span', {
@@ -230,10 +235,14 @@ export class ExecutionLevelTracer {
 				[ATTR.NODE_NAME]: params.node.name,
 				[ATTR.NODE_TYPE]: params.node.type,
 				[ATTR.NODE_TYPE_VERSION]: params.node.typeVersion,
-				...tracked.projectCustomAttributes,
+				...tracked.customAttributes,
 			};
 
-			const span = this.tracer.startSpan('node.execute', { attributes }, tracked.context);
+			const parentContext = trace.setSpan(
+				tracked.context,
+				this.findMostSpecificSpan(params.executionId, params.callerNodeName) ?? tracked.span,
+			);
+			const span = this.tracer.startSpan('node.execute', { attributes }, parentContext);
 
 			if (params.emitStartSpan) {
 				this.emitStartMarker(
@@ -249,6 +258,15 @@ export class ExecutionLevelTracer {
 			if (!executionNodes) {
 				executionNodes = new Map();
 				this.activeNodeSpansByExecutionId.set(params.executionId, executionNodes);
+			}
+
+			const replaced = executionNodes.get(params.node.name);
+			if (replaced) {
+				replaced.span.setAttribute(
+					ATTR.NODE_TERMINATION_REASON,
+					NODE_TERMINATION_REASON.replacedByConcurrentRun,
+				);
+				replaced.span.end();
 			}
 
 			// Keyed by node name — names are unique within a workflow and this is what
@@ -384,7 +402,10 @@ export class ExecutionLevelTracer {
 		);
 	}
 
-	private endDanglingNodeSpans(executionId: string, reason = 'workflow_cancelled'): void {
+	private endDanglingNodeSpans(
+		executionId: string,
+		reason: NodeTerminationReason = NODE_TERMINATION_REASON.workflowCancelled,
+	): void {
 		const executionNodes = this.activeNodeSpansByExecutionId.get(executionId);
 		if (!executionNodes) return;
 
@@ -403,7 +424,21 @@ export class ExecutionLevelTracer {
 		return Object.fromEntries(
 			Object.entries(attributes)
 				.map(([key, value]): [string, string] => [`${prefix}${key}`, value])
-				.filter(([key]) => !BUILT_IN_ATTRIBUTE_KEYS.has(key)),
+				.filter(([key]) => {
+					if (!BUILT_IN_ATTRIBUTE_KEYS.has(key)) return true;
+					this.warnDroppedKeyOnce(level, key);
+					return false;
+				}),
+		);
+	}
+
+	private warnDroppedKeyOnce(level: keyof CustomAttributePrefixes, key: string): void {
+		const levelAndKey = `${level}:${key}`;
+		if (this.warnedDroppedKeys.has(levelAndKey)) return;
+		this.warnedDroppedKeys.add(levelAndKey);
+		this.logger.warn(
+			`Dropped the ${level} custom telemetry tag "${key}" because the key matches a built-in attribute key. n8n keeps the built-in value.`,
+			{ level, key },
 		);
 	}
 }
@@ -480,7 +515,7 @@ function getStartTime(span: Span | undefined): TimeInput {
 	return isTimeInputHrTime(startTime) ? startTime : new Date();
 }
 
-function terminateSpan(span: Span, reason: string): void {
+function terminateSpan(span: Span, reason: NodeTerminationReason): void {
 	span.setAttribute(ATTR.NODE_TERMINATION_REASON, reason);
 	span.setStatus({ code: SpanStatusCode.ERROR });
 	span.end();

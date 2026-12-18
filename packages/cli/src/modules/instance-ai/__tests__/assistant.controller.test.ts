@@ -7,8 +7,9 @@ import { ForbiddenError } from '@n8n/errors';
 import type { Response } from 'express';
 import { mock } from 'vitest-mock-extended';
 
-import type { Publisher } from '@/scaling/pubsub/publisher.service';
+import type { Publisher } from '@n8n/backend-services';
 
+import type { InstanceAiApprovalModeService } from '../approval-review/approval-mode.service';
 import { AssistantController } from '../assistant.controller';
 import type { InstanceAiBrowserSessionService } from '../browser/instance-ai-browser-session.service';
 import type { InstanceAiErrorReporterService } from '../instance-ai-error-reporter.service';
@@ -26,6 +27,7 @@ describe('AssistantController', () => {
 	const moduleRegistry = mock<ModuleRegistry>();
 	const publisher = mock<Publisher>();
 	const instanceAiErrorReporter = mock<InstanceAiErrorReporterService>();
+	const approvalModeService = mock<InstanceAiApprovalModeService>();
 
 	const controller = new AssistantController(
 		settingsService,
@@ -35,6 +37,7 @@ describe('AssistantController', () => {
 		moduleRegistry,
 		publisher,
 		instanceAiErrorReporter,
+		approvalModeService,
 	);
 
 	const req = mock<AuthenticatedRequest>({ user: { id: 'user-1' } });
@@ -68,6 +71,31 @@ describe('AssistantController', () => {
 		'listInstanceModelCredentials',
 	])('should require instanceAi:manage scope for %s', (handlerName) => {
 		expect(scopeOf(handlerName)).toEqual({ scope: 'instanceAi:manage', globalOnly: true });
+	});
+
+	describe('user preferences', () => {
+		it.each(['getUserPreferences', 'updateUserPreferences'])(
+			'should require instanceAi:message scope for %s',
+			(handler) => {
+				expect(scopeOf(handler)).toEqual({ scope: 'instanceAi:message', globalOnly: true });
+			},
+		);
+
+		it('should return the approval mode of the user', () => {
+			approvalModeService.getPreferences.mockReturnValue({ approvalMode: 'auto' });
+
+			expect(controller.getUserPreferences(req)).toEqual({ approvalMode: 'auto' });
+			expect(approvalModeService.getPreferences).toHaveBeenCalledWith(req.user);
+		});
+
+		it('should save the approval mode and return it', async () => {
+			approvalModeService.saveMode.mockResolvedValue({ approvalMode: 'manual' });
+
+			await expect(
+				controller.updateUserPreferences(req, res, { approvalMode: 'manual' }),
+			).resolves.toEqual({ approvalMode: 'manual' });
+			expect(approvalModeService.saveMode).toHaveBeenCalledWith(req.user, 'manual');
+		});
 	});
 
 	describe('getCredits', () => {
@@ -138,6 +166,7 @@ describe('AssistantController', () => {
 			});
 			expect(moduleRegistry.refreshModuleSettings).toHaveBeenCalledWith('instance-ai');
 			expect(moduleRegistry.refreshModuleSettings).toHaveBeenCalledWith('agents');
+			expect(moduleRegistry.refreshModuleSettings).toHaveBeenCalledWith('knowledge');
 		});
 
 		it('should publish and attempt every local side effect when one fails', async () => {
@@ -192,6 +221,7 @@ describe('AssistantController', () => {
 			expect(settingsService.reloadFromDb).toHaveBeenCalled();
 			expect(settingsService.getAdminSettings).not.toHaveBeenCalled();
 			expect(moduleRegistry.refreshModuleSettings).toHaveBeenCalledWith('instance-ai');
+			expect(moduleRegistry.refreshModuleSettings).toHaveBeenCalledWith('knowledge');
 			expect(browserSessionService.shutdown).toHaveBeenCalled();
 		});
 	});

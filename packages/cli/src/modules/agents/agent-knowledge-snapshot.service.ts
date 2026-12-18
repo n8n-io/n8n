@@ -1,16 +1,18 @@
 import { Service } from '@n8n/di';
 
 import { KnowledgeAvailabilityService } from '@/modules/knowledge/knowledge-availability.service';
-
 import {
-	AgentFileRepository,
-	type AgentKnowledgeTotals,
-} from './repositories/agent-file.repository';
+	KnowledgeFileRepository,
+	type KnowledgeFileTotals,
+} from '@/modules/knowledge/repositories/knowledge-file.repository';
+
 import { AgentRepository, type PublishedAgentVectorStores } from './repositories/agent.repository';
+import { pagesAfterId } from './utils/pages-after-id';
 
 const PAGE_SIZE = 500;
 
 export interface AgentKnowledgeSnapshot {
+	collections_enabled: boolean;
 	published_agent_count: number;
 	published_with_files_count: number;
 	published_with_vector_stores_count: number;
@@ -26,15 +28,21 @@ export interface AgentKnowledgeSnapshot {
 export class AgentKnowledgeSnapshotService {
 	constructor(
 		private readonly agentRepository: AgentRepository,
-		private readonly agentFileRepository: AgentFileRepository,
+		private readonly knowledgeFileRepository: KnowledgeFileRepository,
 		private readonly knowledgeAvailabilityService: KnowledgeAvailabilityService,
 	) {}
 
 	/** Stops reading pages once `signal` aborts. The counts are then incomplete. */
 	async collect(signal?: AbortSignal): Promise<AgentKnowledgeSnapshot> {
-		const snapshot = emptySnapshot();
+		const snapshot = emptySnapshot(await this.knowledgeAvailabilityService.isCollectionsEnabled());
 
-		for await (const page of this.publishedAgentPages(signal)) {
+		for await (const page of pagesAfterId(
+			async (afterId, limit) =>
+				await this.agentRepository.findPublishedVectorStoreProvidersPage(afterId, limit),
+			(agent) => agent.agentId,
+			PAGE_SIZE,
+			signal,
+		)) {
 			const agentIds = page.map((agent) => agent.agentId);
 			const totalsByAgentId = await this.readFileTotals(agentIds);
 
@@ -48,34 +56,18 @@ export class AgentKnowledgeSnapshotService {
 	}
 
 	/** With the knowledge module off no file is reachable, so the snapshot counts none. */
-	private async readFileTotals(agentIds: string[]): Promise<Map<string, AgentKnowledgeTotals>> {
+	private async readFileTotals(agentIds: string[]): Promise<Map<string, KnowledgeFileTotals>> {
 		if (!this.knowledgeAvailabilityService.isModuleActive()) {
 			return new Map();
 		}
 
-		return await this.agentFileRepository.getKnowledgeTotalsByAgentIds(agentIds, {});
-	}
-
-	/** A page with fewer than PAGE_SIZE agents is the last one. */
-	private async *publishedAgentPages(
-		signal?: AbortSignal,
-	): AsyncGenerator<PublishedAgentVectorStores[]> {
-		let afterId: string | null = null;
-		let page: PublishedAgentVectorStores[];
-
-		do {
-			page = await this.agentRepository.findPublishedVectorStoreProvidersPage(afterId, PAGE_SIZE);
-
-			if (page.length > 0) {
-				yield page;
-				afterId = page[page.length - 1].agentId;
-			}
-		} while (page.length === PAGE_SIZE && !signal?.aborted);
+		return await this.knowledgeFileRepository.getKnowledgeTotalsByAgentIds(agentIds, {});
 	}
 }
 
-function emptySnapshot(): AgentKnowledgeSnapshot {
+function emptySnapshot(collectionsEnabled: boolean): AgentKnowledgeSnapshot {
 	return {
+		collections_enabled: collectionsEnabled,
 		published_agent_count: 0,
 		published_with_files_count: 0,
 		published_with_vector_stores_count: 0,
@@ -90,7 +82,7 @@ function emptySnapshot(): AgentKnowledgeSnapshot {
 function addAgentDataToSnapshot(
 	snapshot: AgentKnowledgeSnapshot,
 	{ vectorStoreProviders }: PublishedAgentVectorStores,
-	fileTotals: AgentKnowledgeTotals | undefined,
+	fileTotals: KnowledgeFileTotals | undefined,
 ) {
 	const hasFiles = fileTotals !== undefined && fileTotals.fileCount > 0;
 	const hasVectorStores = vectorStoreProviders.length > 0;

@@ -1,5 +1,6 @@
 import type { EventService } from '@n8n/backend-services';
-import type { WorkflowEntity } from '@n8n/db';
+import type { OperationContext, WorkflowEntity } from '@n8n/db';
+import type { SecurityContext } from '@n8n/permissions';
 import { mock } from 'vitest-mock-extended';
 
 import type { RelayEventMap } from '@/events/maps/relay.event-map';
@@ -70,6 +71,7 @@ const scope = (input: {
 		user: mock(),
 		projectId: input.projectId,
 		folderId: input.folderId ?? null,
+		publicApi: false,
 	};
 	const dt = input.dataTable ?? { matched: 0, created: 0, requirements: 0 };
 	const vars = input.variables ?? { matched: 0, missing: 0, requirements: 0 };
@@ -490,6 +492,21 @@ describe('emitPackageImportedEvent', () => {
 		expect(payload.options.folderConflictPolicy).toBe('overwrite');
 	});
 
+	it('adds the login of the operation context of the request', () => {
+		const eventService = mock<EventService>();
+		const ctx: OperationContext = {
+			security: mock<SecurityContext>({ subIdentityId: 'login-1' }),
+		};
+
+		emitPackageImportedEvent(eventService, {
+			request: Object.assign(mock<ResolvedImportPackageRequest>(), { ...request, ctx }),
+			manifest,
+			scopes: [],
+		});
+
+		expect(lastImportedPayload(eventService).loginId).toBe('login-1');
+	});
+
 	it('preserves the folder id for a single-scope import', () => {
 		const eventService = mock<EventService>();
 
@@ -514,5 +531,31 @@ describe('emitPackageImportedEvent', () => {
 		});
 
 		expect(lastImportedPayload(eventService).folderId).toBe('F1');
+	});
+
+	it('carries the Skill counts of the import result, and omits them when there are none', () => {
+		const skills = { created: 2, updated: 1, unchanged: 3, skipped: 0, deleted: 0 };
+		const withSkills = mock<EventService>();
+		const withoutSkills = mock<EventService>();
+		const scopes = [
+			scope({
+				projectId: 'P1',
+				outcomes: [],
+				credentialResult: {
+					bindings: new Map(),
+					matched: [],
+					stubbed: [],
+					seeded: [],
+					incomplete: [],
+					updated: [],
+				},
+			}),
+		];
+
+		emitPackageImportedEvent(withSkills, { request, manifest, scopes, skills });
+		emitPackageImportedEvent(withoutSkills, { request, manifest, scopes });
+
+		expect(lastImportedPayload(withSkills).counts.skills).toEqual(skills);
+		expect(lastImportedPayload(withoutSkills).counts).not.toHaveProperty('skills');
 	});
 });

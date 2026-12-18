@@ -2,7 +2,10 @@ operationId: createProject
 tags:
   - Projects
 summary: Create a project
-description: Create a team project on your instance.
+description: |-
+  Create a team project on your instance.
+
+  Requires the `project:create` API key scope.
 x-required-scope: project:create
 parameters:
   - $ref: ../../../../shared/spec/parameters/idempotencyKey.yml
@@ -41,6 +44,10 @@ requestBody:
             required:
               - type
               - value
+            description: 'The icon of the project. For an emoji, use `{"type": "emoji", "value": "🚀"}`. For an icon, use `{"type": "icon", "value": "layers"}`. An icon can also have a `color`, for example `--node--icon--color--blue`.'
+            example:
+              type: emoji
+              value: 🚀
           description:
             type: string
             nullable: true
@@ -58,6 +65,10 @@ requestBody:
               required:
                 - key
                 - value
+            description: 'Custom attributes for the OpenTelemetry spans of the executions in this project. Each key must be unique and not empty. Example: `[{"key": "team", "value": "marketing"}]`.'
+            example:
+              - key: team
+                value: marketing
           type:
             type: string
             readOnly: true

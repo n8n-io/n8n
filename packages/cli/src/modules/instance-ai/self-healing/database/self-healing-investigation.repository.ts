@@ -23,12 +23,10 @@ export class SelfHealingInvestigationRepository extends BaseRepository<SelfHeali
 		});
 	}
 
-	async getUnfinishedThreadIdsForConfiguration(configurationId: number, ctx: OperationContext) {
-		const investigations = await this.managerFor(ctx).find(SelfHealingInvestigation, {
+	async getUnfinishedForConfiguration(configurationId: number, ctx: OperationContext) {
+		return await this.managerFor(ctx).find(SelfHealingInvestigation, {
 			where: { configurationId, finishedAt: IsNull() },
-			select: { threadId: true },
 		});
-		return investigations.map(({ threadId }) => threadId);
 	}
 
 	async getForExecution(workflowId: string, executionId: string, ctx: OperationContext = {}) {
@@ -63,12 +61,14 @@ export class SelfHealingInvestigationRepository extends BaseRepository<SelfHeali
 		);
 	}
 
+	/** Returns false when the investigation was already finished. */
 	async finishWithoutResult(id: string, ctx: OperationContext = {}) {
-		await this.managerFor(ctx).update(
+		const updated = await this.managerFor(ctx).update(
 			SelfHealingInvestigation,
 			{ id, finishedAt: IsNull() },
 			{ finishedAt: new Date() },
 		);
+		return updated.affected === 1;
 	}
 
 	async completeWithResult(id: string, resultId: string, ctx: OperationContext) {

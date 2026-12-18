@@ -4,6 +4,7 @@ import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { mock } from 'vitest-mock-extended';
 
+import type { CredentialTypes } from '@/credential-types';
 import type { NodeTypes } from '@/node-types';
 
 import {
@@ -24,7 +25,12 @@ import type { SerializedAgent } from '../../spec/serialized/agent.schema';
 import type { SerializedSkill } from '../../spec/serialized/skill.schema';
 import { N8nPackageParser } from '../n8n-package-parser';
 
-const parser = new N8nPackageParser(mock<Logger>(), mock<NodeTypes>(), mock<WorkflowSerializer>());
+const parser = new N8nPackageParser(
+	mock<Logger>(),
+	mock<NodeTypes>(),
+	mock<WorkflowSerializer>(),
+	mock<CredentialTypes>(),
+);
 const limits = new PackageImportConfig();
 const agentTarget = 'agents/support';
 const agentPath = `${agentTarget}/agent.json`;
@@ -69,6 +75,43 @@ describe('N8nPackageParser.getAgents', () => {
 		];
 	}
 
+	it.each(['2', '3'] as const)(
+		'validates unknown Skill reference fields for package format %s',
+		async (format) => {
+			fixture.manifest.packageFormatVersion = format;
+			agent.config!.skills = [{ type: 'skill', id: 'shared' }];
+			Object.assign(agent.config!.skills[0], { futureField: true });
+			const parsed = parser.getAgents(memoryReader(fixture));
+			if (format === '3')
+				await expect(parsed).rejects.toThrow(
+					`Package Agent file at ${agentPath} failed schema validation.`,
+				);
+			else expect((await parsed)[0].config?.skills).toEqual([{ type: 'skill', id: 'shared' }]);
+		},
+	);
+
+	it('rejects format-3 Agents outside the declared package projects', async () => {
+		const input = projectAgentsFixture();
+		input.manifest.packageFormatVersion = '3';
+		input.manifest.skills = [];
+		delete input.manifest.projects;
+		await expect(parser.getAgentsAndSkills(memoryReader(input), input.manifest)).rejects.toThrow(
+			'An Agent is outside the package project scopes.',
+		);
+	});
+
+	it('does not read folder files for loose Agents', async () => {
+		fixture.manifest.folders = [
+			{ id: 'unrelated', name: 'Unrelated', target: 'folders/unrelated' },
+		];
+		const reader = memoryReader(fixture);
+		const readFile = vi.spyOn(reader, 'readFile');
+
+		await parser.getAgents(reader);
+
+		expect(readFile.mock.calls.some(([file]) => file.endsWith('/folder.json'))).toBe(false);
+	});
+
 	it.each([
 		{ name: 'loose Agents', fixture: looseAgentsFixture, prefix: '' },
 		{ name: 'whole project', fixture: projectAgentsFixture, prefix: 'projects/operations/' },
@@ -108,6 +151,32 @@ describe('N8nPackageParser.getAgents', () => {
 				},
 			});
 		}
+	});
+
+	it('derives Agent placement from its folder path and rejects workflow folders', async () => {
+		const nestedTarget = 'folders/team/agents/support';
+		fixture.manifest.folders = [{ id: 'folder-1', name: 'Team', target: 'folders/team' }];
+		fixture.manifest.agents = [{ id: agent.id, name: agent.name, target: nestedTarget }];
+		fixture.files['folders/team/folder.json'] = {
+			id: 'folder-1',
+			name: 'Team',
+			parentFolderId: null,
+			resourceType: 'agent',
+		};
+		fixture.files[`${nestedTarget}/agent.json`] = agent;
+		fixture.files[`${nestedTarget}/agent-metadata.json`] =
+			fixture.files['agents/support/agent-metadata.json'];
+
+		const [parsed] = await parser.getAgents(memoryReader(fixture));
+
+		expect(parsed.parentFolderId).toBe('folder-1');
+		fixture.files['folders/team/folder.json'] = {
+			id: 'folder-1',
+			name: 'Team',
+			parentFolderId: null,
+		};
+
+		await expect(parser.getAgents(memoryReader(fixture))).rejects.toThrow('Agent folder');
 	});
 
 	it('scopes Agents by the requested package prefix', async () => {

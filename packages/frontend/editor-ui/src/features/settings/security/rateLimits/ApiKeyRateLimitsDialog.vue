@@ -33,7 +33,6 @@ import {
 
 const props = defineProps<{
 	open: boolean;
-	mode: 'enable' | 'edit';
 	settings: PublicApiRateLimitSettings;
 	defaults: PublicApiRateLimitSettingsResponse['defaults'];
 	envManagedFields: Array<keyof PublicApiRateLimitSettings>;
@@ -50,11 +49,14 @@ const i18n = useI18n();
 const inputs = ref<RateLimitInputs>(toInputs(props.settings));
 const touchedRows = ref(new Set<RateLimitRowKey>());
 const submitted = ref(false);
+// Read when the dialog opens, so the title and the buttons do not change while the dialog closes after a save.
+const wasEnabledOnOpen = ref(props.settings.enabled);
 
 watch(
 	() => props.open,
 	(open) => {
 		if (!open) return;
+		wasEnabledOnOpen.value = props.settings.enabled;
 		inputs.value = toInputs(props.settings);
 		touchedRows.value = new Set();
 		submitted.value = false;
@@ -98,17 +100,17 @@ const hasErrors = computed(() =>
 const isEmpty = computed(() => hasNoLimits(inputs.value));
 const showFixMessage = computed(() => submitted.value && hasErrors.value);
 const isEnabledLocked = computed(() => props.envManagedFields.includes('enabled'));
-const canDisable = computed(() => props.mode === 'edit' && !isEnabledLocked.value);
+const canDisable = computed(() => wasEnabledOnOpen.value && !isEnabledLocked.value);
 const willDisable = computed(() => canDisable.value && isEmpty.value && !hasErrors.value);
 
 const title = computed(() =>
-	props.mode === 'enable'
-		? i18n.baseText('settings.security.rateLimits.dialog.enable.title')
-		: i18n.baseText('settings.security.rateLimits.dialog.edit.title'),
+	wasEnabledOnOpen.value
+		? i18n.baseText('settings.security.rateLimits.dialog.edit.title')
+		: i18n.baseText('settings.security.rateLimits.dialog.enable.title'),
 );
 
 const primaryLabel = computed(() => {
-	if (props.mode === 'enable') {
+	if (!wasEnabledOnOpen.value) {
 		return i18n.baseText('settings.security.rateLimits.dialog.enable.button');
 	}
 	return willDisable.value
@@ -117,6 +119,12 @@ const primaryLabel = computed(() => {
 });
 
 const isPrimaryDisabled = computed(() => !canDisable.value && isEmpty.value && !hasErrors.value);
+// An environment variable keeps the limits on, so the save is blocked to stop the limits from being removed.
+const primaryDisabledReason = computed(() =>
+	wasEnabledOnOpen.value && isEnabledLocked.value
+		? i18n.baseText('settings.security.rateLimits.dialog.envLockedTooltip')
+		: i18n.baseText('settings.security.rateLimits.dialog.enableTooltip'),
+);
 
 function resetText(key: RateLimitRowKey) {
 	const limit = Number(
@@ -273,6 +281,7 @@ function save() {
 						v-if="RATE_LIMIT_ROW_KEYS.some(canReset)"
 						variant="ghost"
 						size="small"
+						icon="undo-2"
 						:label="i18n.baseText('settings.security.rateLimits.dialog.resetAll')"
 						data-test-id="rate-limits-reset-all"
 						@click="resetAll"
@@ -290,10 +299,7 @@ function save() {
 					data-test-id="rate-limits-cancel"
 					@click="emit('update:open', false)"
 				/>
-				<N8nTooltip
-					:disabled="!isPrimaryDisabled"
-					:content="i18n.baseText('settings.security.rateLimits.dialog.enableTooltip')"
-				>
+				<N8nTooltip :disabled="!isPrimaryDisabled" :content="primaryDisabledReason">
 					<N8nButton
 						:label="primaryLabel"
 						:disabled="isPrimaryDisabled"

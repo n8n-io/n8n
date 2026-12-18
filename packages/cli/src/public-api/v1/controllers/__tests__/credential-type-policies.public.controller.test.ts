@@ -1,13 +1,17 @@
 import type {
-	CredentialTypePolicyEffectiveWriteResultPublicDto,
+	CreateCredentialTypePolicyDocumentDto,
+	ReplaceAttachmentsDto,
+	UpdateCredentialTypePolicyDocumentDto,
 	PutCredentialTypeInstancePolicyDto,
 	PutCredentialTypeProjectPolicyDto,
+	CredentialTypePolicyEffectivePublicDto,
 } from '@n8n/api-types';
 import type { ModuleRegistry } from '@n8n/backend-common';
 import { LICENSE_FEATURES } from '@n8n/constants';
-import type { AuthenticatedRequest, User } from '@n8n/db';
+import type { AuthenticatedRequest, OperationContext, User } from '@n8n/db';
 import { ControllerRegistryMetadata } from '@n8n/decorators';
 import { Container } from '@n8n/di';
+import type { SecurityContext } from '@n8n/permissions';
 import type { Response } from 'express';
 import { mock } from 'vitest-mock-extended';
 
@@ -161,12 +165,18 @@ describe('CredentialTypePoliciesPublicController handler bodies', () => {
 		attachments: [],
 	};
 
+	const effectiveRead = {
+		...effectivePolicy,
+		warnings: [{ kind: 'blockedByInstance' as const, ruleId: 'r1' }],
+	};
+
 	const effectiveWrite = {
 		scopeId: 'scope-id',
 		defaultAction: 'deny' as const,
 		version: 4,
 		rules,
 		warnings: [{ kind: 'shadowed' as const, ruleId: 'r2', shadowedByRuleId: 'r1' }],
+		policy: effectivePolicy,
 	};
 
 	it('getCredentialTypePolicyAttachments reads the credential type scope with extends rules', async () => {
@@ -196,30 +206,41 @@ describe('CredentialTypePoliciesPublicController handler bodies', () => {
 	});
 
 	it('getCredentialTypeInstancePolicy reads the null-project scope and maps the response', async () => {
-		service.getEffectivePolicy.mockResolvedValue(effectivePolicy);
+		service.getEffectivePolicyWithWarnings.mockResolvedValue(effectiveRead);
 
 		const result = await controller.getCredentialTypeInstancePolicy();
 
-		expect(service.getEffectivePolicy).toHaveBeenCalledWith(CREDENTIAL_TYPES_KIND, null);
+		expect(service.getEffectivePolicyWithWarnings).toHaveBeenCalledWith(
+			CREDENTIAL_TYPES_KIND,
+			null,
+		);
 		expect(result).toEqual({
 			scopeId: effectivePolicy.scopeId,
 			rules: effectivePolicy.rules,
 			defaultAction: effectivePolicy.defaultAction,
 			version: effectivePolicy.version,
+			warnings: effectiveRead.warnings,
 		});
 	});
 
 	it('getCredentialTypeProjectPolicy reads the given project scope and maps the response', async () => {
-		service.getEffectivePolicy.mockResolvedValue({ ...effectivePolicy, projectId: 'project-id' });
+		service.getEffectivePolicyWithWarnings.mockResolvedValue({
+			...effectiveRead,
+			projectId: 'project-id',
+		});
 
 		const result = await controller.getCredentialTypeProjectPolicy(req, res, 'project-id');
 
-		expect(service.getEffectivePolicy).toHaveBeenCalledWith(CREDENTIAL_TYPES_KIND, 'project-id');
+		expect(service.getEffectivePolicyWithWarnings).toHaveBeenCalledWith(
+			CREDENTIAL_TYPES_KIND,
+			'project-id',
+		);
 		expect(result).toEqual({
 			scopeId: effectivePolicy.scopeId,
 			rules: effectivePolicy.rules,
 			defaultAction: effectivePolicy.defaultAction,
 			version: effectivePolicy.version,
+			warnings: effectiveRead.warnings,
 		});
 	});
 
@@ -227,7 +248,7 @@ describe('CredentialTypePoliciesPublicController handler bodies', () => {
 		service.setEffectivePolicy.mockResolvedValue(effectiveWrite);
 		const dto = { rules, defaultAction: 'deny', version: 3 } as PutCredentialTypeInstancePolicyDto;
 
-		const result: CredentialTypePolicyEffectiveWriteResultPublicDto =
+		const result: CredentialTypePolicyEffectivePublicDto =
 			await controller.putCredentialTypeInstancePolicy(req, res, dto);
 
 		expect(service.setEffectivePolicy).toHaveBeenCalledWith(
@@ -236,6 +257,7 @@ describe('CredentialTypePoliciesPublicController handler bodies', () => {
 			{ rules: dto.rules, defaultAction: dto.defaultAction },
 			dto.version,
 			'user-id',
+			req.ctx,
 		);
 		expect(result).toEqual({
 			scopeId: effectiveWrite.scopeId,
@@ -258,6 +280,7 @@ describe('CredentialTypePoliciesPublicController handler bodies', () => {
 			{ rules: dto.rules, defaultAction: dto.defaultAction },
 			dto.version,
 			'user-id',
+			req.ctx,
 		);
 		expect(result).toEqual({
 			scopeId: effectiveWrite.scopeId,
@@ -266,5 +289,122 @@ describe('CredentialTypePoliciesPublicController handler bodies', () => {
 			version: effectiveWrite.version,
 			warnings: effectiveWrite.warnings,
 		});
+	});
+});
+
+describe('CredentialTypePoliciesPublicController operation context on policy writes', () => {
+	const moduleRegistry = mock<ModuleRegistry>();
+	const service = mock<TypeAvailabilityPolicyService>();
+	const controller = new CredentialTypePoliciesPublicController(moduleRegistry);
+	const res = mock<Response>();
+	const stop = new Error('Stopping for test');
+
+	beforeEach(() => {
+		vi.clearAllMocks();
+		moduleRegistry.isActive.mockReturnValue(true);
+		Container.set(TypeAvailabilityPolicyService, service);
+	});
+
+	afterEach(() => {
+		Container.reset();
+	});
+
+	type Route = {
+		route: string;
+		call: (req: AuthenticatedRequest) => Promise<unknown>;
+		arrange: () => void;
+		ctxPassed: () => OperationContext | undefined;
+	};
+
+	const routes: Route[] = [
+		{
+			route: 'putCredentialTypeInstancePolicy',
+			call: async (req) =>
+				await controller.putCredentialTypeInstancePolicy(
+					req,
+					res,
+					{} as PutCredentialTypeInstancePolicyDto,
+				),
+			arrange: () => service.setEffectivePolicy.mockRejectedValue(stop),
+			ctxPassed: () => service.setEffectivePolicy.mock.calls[0][5],
+		},
+		{
+			route: 'putCredentialTypeProjectPolicy',
+			call: async (req) =>
+				await controller.putCredentialTypeProjectPolicy(
+					req,
+					res,
+					'project-id',
+					{} as PutCredentialTypeProjectPolicyDto,
+				),
+			arrange: () => service.setEffectivePolicy.mockRejectedValue(stop),
+			ctxPassed: () => service.setEffectivePolicy.mock.calls[0][5],
+		},
+		{
+			route: 'createCredentialTypePolicyDocument',
+			call: async (req) =>
+				await controller.createCredentialTypePolicyDocument(
+					req,
+					res,
+					{} as CreateCredentialTypePolicyDocumentDto,
+				),
+			arrange: () => service.createPolicyDocument.mockRejectedValue(stop),
+			ctxPassed: () => service.createPolicyDocument.mock.calls[0][3],
+		},
+		{
+			route: 'updateCredentialTypePolicyDocument',
+			call: async (req) =>
+				await controller.updateCredentialTypePolicyDocument(
+					req,
+					res,
+					'policy-id',
+					{} as UpdateCredentialTypePolicyDocumentDto,
+				),
+			arrange: () => service.updatePolicyDocument.mockRejectedValue(stop),
+			ctxPassed: () => service.updatePolicyDocument.mock.calls[0][5],
+		},
+		{
+			route: 'deleteCredentialTypePolicyDocument',
+			call: async (req) =>
+				await controller.deleteCredentialTypePolicyDocument(req, res, 'policy-id'),
+			arrange: () => service.deletePolicyDocument.mockRejectedValue(stop),
+			ctxPassed: () => service.deletePolicyDocument.mock.calls[0][3],
+		},
+		{
+			route: 'replaceCredentialTypePolicyAttachments',
+			call: async (req) =>
+				await controller.replaceCredentialTypePolicyAttachments(
+					req,
+					res,
+					'scope-id',
+					{} as ReplaceAttachmentsDto,
+				),
+			arrange: () => service.replaceAttachments.mockRejectedValue(stop),
+			ctxPassed: () => service.replaceAttachments.mock.calls[0][5],
+		},
+	];
+
+	const callRoute = async ({ call }: Route, ctx?: OperationContext) => {
+		const req = mock<AuthenticatedRequest>({ user: mock<User>({ id: 'user-id' }), ctx });
+		await call(req).catch((e: unknown) => {
+			if (e !== stop) throw e;
+		});
+		return req;
+	};
+
+	it.each(routes)('$route passes the request operation context to the service', async (route) => {
+		route.arrange();
+		const req = await callRoute(route, { security: mock<SecurityContext>() });
+
+		expect(req.ctx).toBeDefined();
+		expect(route.ctxPassed()).toBe(req.ctx);
+	});
+
+	it.each(routes)('$route passes no operation context when the request has none', async (route) => {
+		route.arrange();
+
+		await callRoute(route, undefined);
+
+		expect(route.ctxPassed()).toBeUndefined();
 	});
 });

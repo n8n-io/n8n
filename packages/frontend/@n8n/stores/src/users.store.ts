@@ -32,7 +32,7 @@ import { computed, ref } from 'vue';
 
 import { STORES } from './constants';
 import * as invitationsApi from './invitation.api';
-import type { ModalOpeners } from './modalOpeners';
+import { useModalsStore } from './modals.store';
 import * as onboardingApi from './onboarding.api';
 import { useSettingsStore } from './settings.store';
 import { useRootStore } from './useRootStore';
@@ -59,26 +59,6 @@ export const useUsersStore = defineStore(STORES.USERS, () => {
 	const loginHooks = ref<LoginHook[]>([]);
 	const logoutHooks = ref<LogoutHook[]>([]);
 
-	// Modal-open actions, registered at app bootstrap (see app/init.ts). Until then
-	// they no-op — warning in dev — so the store never reaches into `ui.store`. Shares
-	// the `ModalOpeners` contract with the other decoupled stores; this store currently
-	// uses only `openModal`.
-	const warnModalOpenerMissing = (action: string) => {
-		if (import.meta.env.DEV) {
-			console.warn(
-				`[users.store] ${action} called before modal openers were registered; ignoring. Call registerModalOpeners() at app bootstrap.`,
-			);
-		}
-	};
-	const modalOpeners = ref<ModalOpeners>({
-		openModal: (name) => warnModalOpenerMissing(`openModal(${String(name)})`),
-		openModalWithData: (payload) =>
-			warnModalOpenerMissing(`openModalWithData(${String(payload.name)})`),
-	});
-	const registerModalOpeners = (openers: ModalOpeners) => {
-		modalOpeners.value = openers;
-	};
-
 	// App-provided capabilities, registered at bootstrap (see app/init.ts) so the store
 	// carries no `@/app` dependency. Both fall back to safe no-ops before registration.
 
@@ -93,6 +73,7 @@ export const useUsersStore = defineStore(STORES.USERS, () => {
 
 	const rootStore = useRootStore();
 	const settingsStore = useSettingsStore();
+	const modalsStore = useModalsStore();
 
 	// Computed
 
@@ -437,12 +418,12 @@ export const useUsersStore = defineStore(STORES.USERS, () => {
 		setPersonalizationAnswers(results);
 	};
 
-	// Synchronous: after the `ui.store` modal decoupling this only fires the injected
-	// opener. All call sites invoke it fire-and-forget (`void ...`).
+	// Synchronous: it only opens a modal. All call sites invoke it fire-and-forget
+	// (`void ...`).
 	const showPersonalizationSurvey = () => {
 		const surveyEnabled = settingsStore.isPersonalizationSurveyEnabled;
 		if (surveyEnabled && currentUser.value && !currentUser.value.personalizationAnswers) {
-			modalOpeners.value.openModal(PERSONALIZATION_MODAL_KEY);
+			modalsStore.openModal(PERSONALIZATION_MODAL_KEY);
 		}
 	};
 
@@ -540,7 +521,6 @@ export const useUsersStore = defineStore(STORES.USERS, () => {
 		logout,
 		registerLoginHook,
 		registerLogoutHook,
-		registerModalOpeners,
 		setPermissionsResolvers,
 		createOwner,
 		validateSignupToken,

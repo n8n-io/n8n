@@ -5,14 +5,15 @@ import { useAiGatewayTopUp } from './useAiGatewayTopUp';
 import { computed } from 'vue';
 import type { IMenuSettingItem, SettingsSectionId } from '@n8n/frontend-module-sdk';
 import { useI18n } from '@n8n/i18n';
-import { VIEWS } from '../constants';
-import { isContextEnabled } from '@/features/settings/context/context.utils';
+import { VIEWS } from '@n8n/frontend-constants/views';
 import { useUIStore } from '../stores/ui.store';
 import { useSettingsStore } from '@n8n/stores/settings.store';
 import { hasPermission } from '../utils/rbac/permissions';
+import { formatAiGatewayBalanceRemaining } from '../utils/formatters/aiGatewayBalanceFormatter';
 import { MIGRATION_REPORT_TARGET_VERSION } from '@n8n/api-types';
-import { PROMOTIONS_SETTINGS_VIEW } from '@/features/integrations/promotions.ee/promotions.constants';
 import { usePromotionsEnabled } from '@/features/shared/promotions/usePromotionsEnabled';
+import { useBalanceBadgeVariant } from '@/experiments/gatewayCreditsTopUpNudges/composables/useBalanceBadgeVariant';
+import { GATEWAY_CREDITS_SETTINGS_ITEM_ID } from '../constants/navigation';
 
 type ShellSettingsItem = IMenuSettingItem & { order: number };
 
@@ -56,6 +57,7 @@ export function useSettingsItems() {
 	const { canUserAccessRouteByName } = useUserHelpers(router);
 	const { isEnabled: isPromotionsEnabled } = usePromotionsEnabled();
 	const { balance } = useAiGateway();
+	const { variant: balanceBadgeVariant } = useBalanceBadgeVariant();
 	const { openTopUp } = useAiGatewayTopUp();
 
 	const settingsItems = computed<IMenuSettingItem[]>(() => {
@@ -93,7 +95,6 @@ export function useSettingsItems() {
 				position: 'top',
 				available: canUserAccessRouteByName(VIEWS.ROLES_SETTINGS),
 				route: { to: { name: VIEWS.ROLES_SETTINGS } },
-				new: true,
 			},
 			{
 				// One entry for how people sign in; SSO and LDAP are rows on this page.
@@ -106,7 +107,7 @@ export function useSettingsItems() {
 				available: canUserAccessRouteByName(VIEWS.AUTHENTICATION_SETTINGS),
 				route: { to: { name: VIEWS.AUTHENTICATION_SETTINGS } },
 			},
-			// AI (modules add MCP at 10, Assistant at 20, Agents at 30 and Chat at 70).
+			// AI (modules add MCP at 10, Custom MCP servers at 15, Assistant at 20, Agents at 30 and Chat at 70).
 			// Features come first. Chat is last because it is on its way out.
 			{
 				// The AI usage controls live in the "Data sent to the model" section of the
@@ -126,14 +127,13 @@ export function useSettingsItems() {
 				route: { to: { name: VIEWS.AI_SETTINGS } },
 			},
 			{
-				// The flag is read here because the middleware check does not run route guards.
 				id: 'settings-context',
 				order: 40,
 				section: 'ai',
 				icon: 'brain',
 				label: i18n.baseText('settings.context.title'),
 				position: 'top',
-				available: isContextEnabled() && canUserAccessRouteByName(VIEWS.SETTINGS_CONTEXT),
+				available: canUserAccessRouteByName(VIEWS.SETTINGS_CONTEXT),
 				route: { to: { name: VIEWS.SETTINGS_CONTEXT } },
 				preview: true,
 			},
@@ -201,7 +201,7 @@ export function useSettingsItems() {
 					canUserAccessRouteByName(VIEWS.ENCRYPTION_KEYS_SETTINGS),
 				route: { to: { name: VIEWS.ENCRYPTION_KEYS_SETTINGS } },
 			},
-			// Operations (modules add Log streaming at 40 and OpenTelemetry at 50)
+			// Operations (modules add Promotions at 20, Log streaming at 40 and OpenTelemetry at 50)
 			{
 				id: 'settings-source-control',
 				order: 10,
@@ -211,17 +211,6 @@ export function useSettingsItems() {
 				position: 'top',
 				available: !isPromotionsEnabled.value && canUserAccessRouteByName(VIEWS.SOURCE_CONTROL),
 				route: { to: { name: VIEWS.SOURCE_CONTROL } },
-			},
-			{
-				id: 'settings-promotions',
-				order: 20,
-				section: 'operations',
-				icon: 'git-branch',
-				label: i18n.baseText('settings.promotions.title'),
-				position: 'top',
-				available: isPromotionsEnabled.value && canUserAccessRouteByName(PROMOTIONS_SETTINGS_VIEW),
-				route: { to: { name: PROMOTIONS_SETTINGS_VIEW } },
-				preview: true,
 			},
 			{
 				id: 'settings-workersview',
@@ -249,10 +238,10 @@ export function useSettingsItems() {
 			// Billing. Gateway credits is a wallet with a top-up flow, so it lives with
 			// the money pages, not with the AI feature controls.
 			{
-				id: 'settings-n8n-connect',
+				id: GATEWAY_CREDITS_SETTINGS_ITEM_ID,
 				order: 10,
 				section: 'billing',
-				icon: 'plug-zap',
+				icon: 'circles',
 				label: i18n.baseText(
 					settingsStore.isAiGatewayCloudUbbEnabled ? 'settings.n8nCredits' : 'settings.n8nConnect',
 				),
@@ -266,10 +255,9 @@ export function useSettingsItems() {
 					: { to: { name: VIEWS.AI_GATEWAY_SETTINGS } },
 				creditsTag:
 					balance.value !== undefined
-						? i18n.baseText('aiGateway.wallet.balanceRemaining', {
-								interpolate: { balance: `$${Number(balance.value).toFixed(2)}` },
-							})
+						? formatAiGatewayBalanceRemaining(balance.value, i18n)
 						: undefined,
+				creditsTagVariant: balanceBadgeVariant.value,
 			},
 			{
 				id: 'settings-usage-and-plan',
@@ -319,7 +307,7 @@ export function useSettingsItems() {
 	});
 
 	const handleSettingsItemSelect = async (itemId: string) => {
-		if (itemId === 'settings-n8n-connect' && settingsStore.isAiGatewayCloudUbbEnabled) {
+		if (itemId === GATEWAY_CREDITS_SETTINGS_ITEM_ID && settingsStore.isAiGatewayCloudUbbEnabled) {
 			await openTopUp({ source: 'settings_page' });
 		}
 	};

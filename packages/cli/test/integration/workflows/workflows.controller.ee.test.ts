@@ -15,6 +15,7 @@ import {
 } from '@n8n/backend-test-utils';
 import type {
 	CredentialsEntity,
+	Person,
 	Project,
 	User,
 	WorkflowEntity,
@@ -51,15 +52,21 @@ import {
 	shareCredentialWithUsers,
 } from '../shared/db/credentials';
 import { createTag } from '../shared/db/tags';
-import { createAdmin, createOwner, createUser, createUserShell } from '../shared/db/users';
+import {
+	createAdmin,
+	createOwner,
+	createServiceAccountWithProject,
+	createUser,
+	createUserShell,
+} from '../shared/db/users';
 import type { SaveCredentialFunction, SuperAgentTest } from '../shared/types';
 import * as utils from '../shared/utils/';
 import { makeWorkflow } from '../shared/utils/';
 
-let owner: User;
-let admin: User;
+let owner: Person;
+let admin: Person;
 let ownerPersonalProject: Project;
-let member: User;
+let member: Person;
 let memberPersonalProject: Project;
 let anotherMember: User;
 let anotherMemberPersonalProject: Project;
@@ -614,42 +621,6 @@ describe('GET /workflows/new', () => {
 	});
 });
 
-describe('GET /workflows/from-url', () => {
-	test('should return 403 when user does not have workflow:create permission in the project', async () => {
-		const teamProject = await createTeamProject();
-		await linkUserToProject(member, teamProject, 'project:viewer');
-
-		const response = await authMemberAgent
-			.get('/workflows/from-url')
-			.query({
-				url: 'https://example.com/workflow.json',
-				projectId: teamProject.id,
-			})
-			.expect(403);
-
-		expect(response.body).toMatchObject({
-			message: "You don't have the permissions to create a workflow in this project.",
-		});
-	});
-
-	test('should return 403 when user is not part of the project', async () => {
-		const teamProject = await createTeamProject();
-		await linkUserToProject(anotherMember, teamProject, 'project:admin');
-
-		const response = await authMemberAgent
-			.get('/workflows/from-url')
-			.query({
-				url: 'https://example.com/workflow.json',
-				projectId: teamProject.id,
-			})
-			.expect(403);
-
-		expect(response.body).toMatchObject({
-			message: "You don't have the permissions to create a workflow in this project.",
-		});
-	});
-});
-
 describe('GET /workflows/:workflowId', () => {
 	test('should fail with invalid id due to route rule', async () => {
 		const response = await authOwnerAgent.get('/workflows/potatoes');
@@ -696,6 +667,24 @@ describe('GET /workflows/:workflowId', () => {
 		expect(responseWorkflow.sharedWithProjects).toHaveLength(0);
 		// eslint-disable-next-line @typescript-eslint/no-explicit-any
 		expect((responseWorkflow as any).shared).toBeUndefined();
+	});
+
+	test('returns the account kind of each personal project in the sharing', async () => {
+		const serviceAccount = await createServiceAccountWithProject();
+		const serviceAccountProject = await getPersonalProject(serviceAccount);
+		const workflow = await createWorkflow({}, owner);
+		await shareWorkflowWithProjects(workflow, [{ project: serviceAccountProject }]);
+
+		const response = await authOwnerAgent.get(`/workflows/${workflow.id}`).expect(200);
+		const responseWorkflow: WorkflowWithSharingsMetaDataAndCredentials = response.body.data;
+
+		expect(responseWorkflow.homeProject).toMatchObject({
+			id: ownerPersonalProject.id,
+			accountKind: 'person',
+		});
+		expect(responseWorkflow.sharedWithProjects).toEqual([
+			expect.objectContaining({ id: serviceAccountProject.id, accountKind: 'service' }),
+		]);
 	});
 
 	test('should return tags', async () => {
@@ -1101,6 +1090,52 @@ describe('POST /workflows', () => {
 		expect(response.statusCode).toBe(200);
 	});
 
+	describe('in a team project', () => {
+		const workflowUsing = (credential: { id: string; name: string }, projectId: string) => ({
+			...makeWorkflow({ withPinData: false, withCredential: credential }),
+			projectId,
+		});
+
+		it('rejects the owner saving a personal credential of another user that the project does not hold', async () => {
+			const teamProject = await createTeamProject();
+			const credential = await saveCredential(randomCredentialPayload(), { user: member });
+
+			const response = await authOwnerAgent
+				.post('/workflows')
+				.send(workflowUsing(credential, teamProject.id));
+
+			expect(response.statusCode).toBe(400);
+			expect(response.body.message).toBe(
+				'The workflow you are trying to save contains credentials that are not shared with you',
+			);
+		});
+
+		it('lets the owner save a credential that a team project holds', async () => {
+			const teamProject = await createTeamProject();
+			const otherTeamProject = await createTeamProject();
+			const credential = await saveCredential(randomCredentialPayload(), { user: member });
+			await shareCredentialWithProjects(credential, [otherTeamProject]);
+
+			const response = await authOwnerAgent
+				.post('/workflows')
+				.send(workflowUsing(credential, teamProject.id));
+
+			expect(response.statusCode).toBe(200);
+		});
+
+		it('lets a project member save their own personal credential', async () => {
+			const teamProject = await createTeamProject();
+			await linkUserToProject(member, teamProject, 'project:editor');
+			const credential = await saveCredential(randomCredentialPayload(), { user: member });
+
+			const response = await authMemberAgent
+				.post('/workflows')
+				.send(workflowUsing(credential, teamProject.id));
+
+			expect(response.statusCode).toBe(200);
+		});
+	});
+
 	test('Should always create workflow history version', async () => {
 		const payload = {
 			name: 'testing',
@@ -1456,7 +1491,7 @@ describe('PATCH /workflows/:workflowId', () => {
 				expect(saved.nodes).toEqual([{ ...stored, name: 'Renamed' }]);
 			});
 
-			it('rejects a member changing a stored URL and leaves the node unchanged', async () => {
+			it('preserves a stored node when a member changes its removed URL parameter', async () => {
 				const workflow = await createWorkflow({ nodes: [remoteSubworkflowNode()] }, owner);
 				await shareWorkflowWithUsers(workflow, [member]);
 
@@ -1465,8 +1500,9 @@ describe('PATCH /workflows/:workflowId', () => {
 					nodes: [remoteSubworkflowNode('https://example.com/other.json')],
 				});
 
-				expect(changed.statusCode).toBe(400);
-				expect(changed.body.message).toBe(UNINSPECTABLE_SOURCE_MESSAGE);
+				// 3.x has no workflowUrl parameter. The save restores the stored read-only node.
+				expect(changed.statusCode).toBe(200);
+				expect(changed.body.data.nodes).toEqual([remoteSubworkflowNode()]);
 
 				const saved = await workflowRepository.findOneByOrFail({ id: workflow.id });
 				expect(saved.nodes).toEqual([remoteSubworkflowNode()]);
@@ -2238,9 +2274,9 @@ describe('PATCH /workflows/:workflowId', () => {
 					},
 					{
 						id: 'uuid-5678',
-						parameters: {},
-						name: 'Cron',
-						type: 'n8n-nodes-base.cron',
+						parameters: utils.SCHEDULE_TRIGGER_PARAMETERS,
+						name: 'Schedule Trigger',
+						type: 'n8n-nodes-base.scheduleTrigger',
 						typeVersion: 1,
 						position: [400, 300],
 					},
@@ -3115,8 +3151,8 @@ describe('PATCH /workflows/:workflowId as an editor who may not publish', () => 
 		const response = await authMemberAgent.patch(`/workflows/${workflow.id}`).send({
 			versionId: workflow.versionId,
 			nodes: workflow.nodes.map((node) =>
-				node.type === 'n8n-nodes-base.cron'
-					? { ...node, parameters: { triggerTimes: { item: [{ mode: 'everyMinute' }] } } }
+				node.type === 'n8n-nodes-base.scheduleTrigger'
+					? { ...node, parameters: { rule: { interval: [{ field: 'months' }] } } }
 					: node,
 			),
 			connections: workflow.connections,

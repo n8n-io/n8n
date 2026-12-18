@@ -2,7 +2,10 @@ operationId: createDataTable
 tags:
   - DataTable
 summary: Create a new data table
-description: Create a new data table in your personal project or a team project you have access to.
+description: |-
+  Create a new data table in your personal project or a team project you have access to.
+
+  Requires the `dataTable:create` API key scope.
 x-required-scope: dataTable:create
 parameters:
   - $ref: ../../../../shared/spec/parameters/idempotencyKey.yml
@@ -55,7 +58,7 @@ requestBody:
             description: ID of a CSV file that you uploaded in the n8n editor. If you set it, n8n fills the new table with the rows from that file. Only a session-authenticated caller can upload a file, so an API-key caller cannot use this field.
           hasHeaders:
             type: boolean
-            description: Set to true if the first row of the CSV file holds the column names. Applies only when you set `fileId`. The default is true.
+            description: Whether the first row of the CSV file holds the column names. Applies only when you set `fileId`. The default is true.
         required:
           - name
           - columns

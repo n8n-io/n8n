@@ -1,12 +1,12 @@
 import type { Tool } from '@langchain/classic/tools';
 import { createToolFromNode } from '@n8n/ai-utilities';
 import type { IExecuteFunctions, INode } from 'n8n-workflow';
-import { NodeOperationError } from 'n8n-workflow';
+import { NodeOperationError, requestPath } from 'n8n-workflow';
 import type { Mocked, MockedFunction } from 'vitest';
 import { mock, mockDeep } from 'vitest-mock-extended';
-import { z } from 'zod';
+import { z } from 'zod/v3';
 
-import { getConnectedTools } from '@utils/helpers';
+import { getConnectedTools, parseJsonParameter } from '@utils/helpers';
 
 import { pollUntilAvailable } from '../../../../helpers/polling';
 import { formatToOpenAIResponsesTool } from '../../../../helpers/utils';
@@ -113,7 +113,7 @@ describe('OpenAI Response Operation', () => {
 					pairedItem: { item: 0 },
 				},
 			]);
-			expect(mockApiRequest).toHaveBeenCalledWith('POST', '/responses', {
+			expect(mockApiRequest).toHaveBeenCalledWith('POST', requestPath`/responses`, {
 				body: expect.any(Object),
 			});
 		});
@@ -315,7 +315,7 @@ describe('OpenAI Response Operation', () => {
 				{ json: finalResponse, pairedItem: { item: 0 } },
 			]);
 			expect(mockApiRequest).toHaveBeenCalledTimes(2);
-			expect(mockApiRequest).toHaveBeenNthCalledWith(2, 'POST', '/responses', {
+			expect(mockApiRequest).toHaveBeenNthCalledWith(2, 'POST', requestPath`/responses`, {
 				body: expect.objectContaining({
 					input: expect.arrayContaining([
 						{ type: 'function_call_output', call_id: 'call_123', output: 'Matched document' },
@@ -644,7 +644,7 @@ describe('OpenAI Response Operation', () => {
 
 			expect(mockTool.invoke).toHaveBeenCalledWith('test input');
 			expect(mockApiRequest).toHaveBeenCalledTimes(2);
-			expect(mockApiRequest).toHaveBeenNthCalledWith(2, 'POST', '/responses', {
+			expect(mockApiRequest).toHaveBeenNthCalledWith(2, 'POST', requestPath`/responses`, {
 				body: {
 					model: 'gpt-4o',
 					input: [
@@ -732,7 +732,7 @@ describe('OpenAI Response Operation', () => {
 
 			expect(mockTool.invoke).toHaveBeenCalledWith('test input');
 			expect(mockApiRequest).toHaveBeenCalledTimes(2);
-			expect(mockApiRequest).toHaveBeenNthCalledWith(2, 'POST', '/responses', {
+			expect(mockApiRequest).toHaveBeenNthCalledWith(2, 'POST', requestPath`/responses`, {
 				body: {
 					model: 'gpt-4o',
 					input: [
@@ -826,6 +826,114 @@ describe('OpenAI Response Operation', () => {
 				},
 			]);
 		});
+
+		it.each([true, false])(
+			'should forward json_schema strict=%s and description through createRequest to /responses',
+			async (strict) => {
+				const actualHelpers = await vi.importActual<typeof helpers>(
+					'../../../../v2/actions/text/helpers/responses',
+				);
+				const actualUtilsHelpers =
+					await vi.importActual<typeof import('@utils/helpers')>('@utils/helpers');
+				vi.mocked(parseJsonParameter).mockImplementationOnce(actualUtilsHelpers.parseJsonParameter);
+				mockCreateRequest.mockImplementationOnce(actualHelpers.createRequest);
+
+				mockExecuteFunctions.getNodeParameter.mockImplementation(
+					(param: string, _itemIndex: number, defaultValue?: unknown) => {
+						const mockParams: Record<string, unknown> = {
+							modelId: 'gpt-5-mini',
+							'responses.values': [{ role: 'user', type: 'text', content: 'Name a city' }],
+							options: {
+								textFormat: {
+									textOptions: {
+										type: 'json_schema',
+										name: 'city_test',
+										schema:
+											'{"type":"object","properties":{"city":{"type":"string"},"country":{"type":"string"}},"required":["city","country"],"additionalProperties":false}',
+										description: 'Return a city and country',
+										strict,
+										verbosity: 'medium',
+									},
+								},
+							},
+							builtInTools: {},
+							simplify: false,
+							hideTools: 'show',
+							'options.maxToolsIterations': 15,
+						};
+						return (mockParams[param] ?? defaultValue) as any;
+					},
+				);
+
+				mockApiRequest.mockResolvedValue({
+					id: 'resp_123',
+					status: 'completed',
+					text: {
+						format: {
+							type: 'json_schema',
+							name: 'city_test',
+							description: 'Return a city and country',
+							strict,
+						},
+					},
+					output: [
+						{
+							type: 'message',
+							role: 'assistant',
+							content: [{ type: 'output_text', text: '{"city":"Paris","country":"France"}' }],
+						},
+					],
+				});
+				mockGetConnectedTools.mockResolvedValue([]);
+
+				const result = await execute.call(mockExecuteFunctions, 0);
+
+				expect(mockApiRequest).toHaveBeenCalledWith('POST', requestPath`/responses`, {
+					body: expect.objectContaining({
+						model: 'gpt-5-mini',
+						text: {
+							verbosity: 'medium',
+							format: {
+								type: 'json_schema',
+								name: 'city_test',
+								schema: {
+									type: 'object',
+									properties: { city: { type: 'string' }, country: { type: 'string' } },
+									required: ['city', 'country'],
+									additionalProperties: false,
+								},
+								description: 'Return a city and country',
+								strict,
+							},
+						},
+					}),
+				});
+				expect(result).toEqual([
+					{
+						json: {
+							id: 'resp_123',
+							status: 'completed',
+							text: {
+								format: {
+									type: 'json_schema',
+									name: 'city_test',
+									description: 'Return a city and country',
+									strict,
+								},
+							},
+							output: [
+								{
+									type: 'message',
+									role: 'assistant',
+									content: [{ type: 'output_text', text: { city: 'Paris', country: 'France' } }],
+								},
+							],
+						},
+						pairedItem: { item: 0 },
+					},
+				]);
+			},
+		);
 	});
 
 	describe('Edge Cases', () => {

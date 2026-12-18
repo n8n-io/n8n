@@ -1,6 +1,6 @@
 {
   "name": "@n8n/backend-module-apps",
-  "version": "0.3.0",
+  "version": "1.7.0",
   "main": "dist/index.js",
   "module": "dist/index.js",
   "types": "dist/index.d.ts",
@@ -22,7 +22,8 @@
     }
   },
   "files": [
-    "dist/**/*"
+    "dist/**/*",
+    "assets/**/*"
   ],
   "scripts": {
     "clean": "rimraf dist .turbo",
@@ -61,6 +62,7 @@
     "lru-cache": "catalog:",
     "mime-types": "catalog:",
     "n8n-core": "workspace:*",
+    "semver": "catalog:",
     "tar": "catalog:",
     "uuid": "catalog:"
   },
@@ -76,6 +78,7 @@
     "@types/express": "catalog:",
     "@types/jsdom": "catalog:",
     "@types/mime-types": "catalog:",
+    "@types/semver": "catalog:",
     "jsdom": "catalog:",
     "oxlint": "catalog:",
     "oxlint-tsgolint": "catalog:",

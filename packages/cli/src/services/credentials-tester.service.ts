@@ -4,8 +4,16 @@
 
 /* eslint-disable @typescript-eslint/no-unsafe-call */
 import { Logger, isObjectLiteral } from '@n8n/backend-common';
+import {
+	httpStatusFromError,
+	isDnsFailure,
+	isHttpRequestError,
+	isTransportFailure,
+} from '@n8n/backend-network';
 import type { User } from '@n8n/db';
 import { Service } from '@n8n/di';
+import { AuthError, UserError } from '@n8n/errors';
+import { isRecord } from '@n8n/utils/is-record';
 import get from 'lodash/get';
 import { CredentialTestContext, ErrorReporter, ExecuteContext, RoutingNode } from 'n8n-core';
 import type {
@@ -35,6 +43,44 @@ import { createMockNodeTypes } from '../credentials/mock-node-types';
 import { CredentialsHelper } from '../credentials-helper';
 
 const { OAUTH2_CREDENTIAL_TEST_SUCCEEDED, OAUTH2_CREDENTIAL_TEST_FAILED } = RESPONSE_ERROR_MESSAGES;
+
+// Covers TLS/SSL, protocol, and remaining network error codes not included in
+// @n8n/backend-network's isTransportFailure / isDnsFailure sets.
+const TLS_OR_PROTOCOL_ERROR_CODE_RE =
+	/^(CERT_|DEPTH_ZERO_|SELF_SIGNED_|UNABLE_TO_VERIFY_|ERR_(TLS|SSL|NETWORK|SOCKET|BAD_REQUEST|BAD_RESPONSE)|EPROTO|EAI_|EADDR|HPE_)/;
+
+function isPositiveStatusCode(value: unknown): boolean {
+	const code = Number(value);
+	return Number.isFinite(code) && code > 0;
+}
+
+function isExpectedRequestError(error: unknown): boolean {
+	return (
+		error instanceof UserError ||
+		error instanceof AuthError ||
+		isHttpRequestError(error) ||
+		httpStatusFromError(error) !== undefined ||
+		(isRecord(error) &&
+			typeof error.code === 'string' &&
+			TLS_OR_PROTOCOL_ERROR_CODE_RE.test(error.code))
+	);
+}
+
+function isExpectedCredentialTestError(error: unknown): boolean {
+	// The transport and DNS guards already follow causes.
+	if (isExpectedRequestError(error) || isTransportFailure(error) || isDnsFailure(error)) {
+		return true;
+	}
+	// Stryker disable next-line ConditionalExpression: Non-null primitives also fall through without a routing status.
+	if (!isRecord(error)) return false;
+
+	const { cause, context, httpCode } = error;
+	return (
+		isExpectedRequestError(cause) ||
+		isPositiveStatusCode(httpCode) ||
+		(isRecord(context) && isRecord(context.data) && isPositiveStatusCode(context.data.status))
+	);
+}
 
 /** Auth-probe green verdict: states what a 2xx proves without claiming the
  *  key was verified — some services answer 2xx regardless of the credential. */
@@ -74,6 +120,9 @@ export class CredentialsTester {
 	): ICredentialTestFunction | ICredentialTestRequestData | undefined {
 		// Check if test is defined on credentials
 		const type = this.credentialTypes.getByName(credentialType);
+		if (typeof type.test === 'function') {
+			return type.test;
+		}
 		if (type.test) {
 			return {
 				testRequest: type.test,
@@ -286,7 +335,7 @@ export class CredentialsTester {
 		}
 
 		if (typeof credentialTestFunction === 'function') {
-			// The credentials get tested via a function that is defined on the node.
+			// The credentials get tested via a function.
 			// Pass the base additional data so the test's HTTP requests honour the
 			// egress policy carried by its SSRF bridge.
 			const context = new CredentialTestContext(baseAdditionalData);
@@ -481,6 +530,12 @@ export class CredentialsTester {
 		// token write-back (it must keep persisting rotated refresh tokens).
 		// Raw reads come only from the OAuth2 refresh race check, which must see the stored token so
 		// a refresh already done by another process is reused rather than repeated.
+		// An expirable credential caches the token its `preAuthentication` minted. The test must
+		// prove the posted key still mints one, so it forces that exchange instead of sending the
+		// cached token: the generic refresh-and-resend only runs on a 401, and a service that
+		// answers an expired session with another status would fail a valid credential. The
+		// minted token serves the test request only. The helper gets a node without credentials,
+		// so the stored credential never receives a token minted from posted, unsaved values.
 		const storedCredentialsHelper = additionalData.credentialsHelper;
 		const getDecrypted: ICredentialsHelper['getDecrypted'] = async (
 			data,
@@ -502,9 +557,23 @@ export class CredentialsTester {
 						...rest,
 					)
 				: (credentialsDecrypted.data ?? {});
+		const preAuthentication: ICredentialsHelper['preAuthentication'] = async (
+			helpers,
+			credentials,
+			type,
+			testNode,
+		) =>
+			await storedCredentialsHelper.preAuthentication(
+				helpers,
+				credentials,
+				type,
+				{ ...testNode, credentials: undefined },
+				true,
+			);
 		additionalData.credentialsHelper = new Proxy(storedCredentialsHelper, {
 			get(target, prop) {
 				if (prop === 'getDecrypted') return getDecrypted;
+				if (prop === 'preAuthentication') return preAuthentication;
 				const value = Reflect.get(target, prop);
 				return typeof value === 'function' ? value.bind(target) : value;
 			},
@@ -530,7 +599,9 @@ export class CredentialsTester {
 			await workflow.expression.acquireIsolate();
 			response = await routingNode.runNode();
 		} catch (error) {
-			this.errorReporter.error(error);
+			if (!isExpectedCredentialTestError(error)) {
+				this.errorReporter.error(error);
+			}
 			if (verdict === 'authProbe') {
 				return this.resolveAuthProbeVerdict(error, acceptedStatusCodes);
 			}

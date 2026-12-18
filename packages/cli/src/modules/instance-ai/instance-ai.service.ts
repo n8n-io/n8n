@@ -1,15 +1,14 @@
+import { OutputLimitReachedError, settleAbandonedToolCallsInMemory } from '@n8n/agents';
 import type { Message, ScopedMemoryTaskEvent } from '@n8n/agents';
+import { enrichModelCallContext, runWithModelCallContext } from '@n8n/ai-utilities/model-usage';
 import {
-	mcpConnectRequestSchema,
-	credentialSetupHintSchema,
-	instanceAiBuildModeSchema,
-	TEMPLATED_CUSTOM_AUTH_CREDENTIAL_TYPE,
+	type InstanceAiApprovalMode,
 	type InstanceAiAttachment,
-	type InstanceAiBuildMode,
 	type InstanceAiHandoffContext,
 	type InstanceAiAgentAttachment,
 	type InstanceAiFileAttachment,
 	type InstanceAiElementAttachment,
+	type InstanceAiGatewayActionAttachment,
 	type InstanceAiNodesAttachment,
 	type InstanceAiResourceAttachment,
 	type InstanceAiWorkflowAttachment,
@@ -18,26 +17,25 @@ import {
 	type InstanceAiConfirmResponse,
 	type InstanceAiEvent,
 	type InstanceAiThreadStatusResponse,
-	type InstanceContextInjection,
 	type InstanceContextReach,
-	INSTANCE_CONTEXT_SURFACE_DEPTH,
 	type InstanceAiEvalThreadMemoryResponse,
 	type InstanceAiThreadArtifactsContext,
+	TOOL_CATALOG_CALL_TOOL_NAME,
 	resolveBuilderToolName,
 	WORKFLOW_BUILDER_TOOL_NAMES,
 } from '@n8n/api-types';
-import { Logger, ModuleRegistry } from '@n8n/backend-common';
-import { EventService } from '@n8n/backend-services';
+import { getN8nVersion, Logger, ModuleRegistry } from '@n8n/backend-common';
+import { EventService, Publisher, TelemetryProxy } from '@n8n/backend-services';
 import { GlobalConfig, type AiConfig, type InstanceAiConfig } from '@n8n/config';
 import { UserRepository, type User } from '@n8n/db';
-import { OnPubSubEvent } from '@n8n/decorators';
+import { OnPubSubEvent, type PubSubCommandMap } from '@n8n/decorators';
 import { Container, Service } from '@n8n/di';
 import {
-	SELF_HEALING_PROFILE_VERSION,
 	MAX_STEPS,
 	resolvePromptProfile,
 	setTracePromptVersion,
 	setTraceModelId,
+	setTraceApprovalMode,
 	modelConfigId,
 	modelIdTraceMetadata,
 	createInstanceAiTraceContext,
@@ -63,6 +61,7 @@ import {
 	patchThread,
 	createOrchestratorRunControl,
 	createOrchestratorRunControlForState,
+	createThreadApprovalContext,
 	orchestratorAgentId,
 	type ConfirmationData,
 	type DomainAccessTracker,
@@ -85,17 +84,18 @@ import {
 	mergeInstanceContextReach,
 	type RunTokenUsage,
 	type RunDebugRecord,
+	type BuilderUsageItem,
 	WorkflowLoopStorage,
 } from '@n8n/instance-ai';
 import { buildResumeData, toConfirmationData } from '@n8n/instance-ai/confirmation-payload';
-import { redactTelemetryText, TELEMETRY_EVENT } from '@n8n/telemetry';
+import { TELEMETRY_EVENT } from '@n8n/telemetry';
 import { getErrorMessage } from '@n8n/utils/errors/get-error-message';
 import { isRecord } from '@n8n/utils/is-record';
 import { lazyImport } from '@n8n/utils/lazy-import';
 import { ErrorReporter, InstanceSettings } from 'n8n-core';
 import { nanoid } from 'nanoid';
 
-import { N8N_VERSION, WORKFLOW_SDK_VERSION } from '@/constants';
+import { WORKFLOW_SDK_VERSION } from '@/constants';
 import {
 	BadRequestError,
 	ForbiddenError,
@@ -104,16 +104,27 @@ import {
 	UserError,
 } from '@n8n/errors';
 import { InstanceAiBuilderDelegateAdapterService } from './instance-ai-builder-delegate.adapter';
+import { trackBuilderAskedForInput } from './builder-input-telemetry';
 import { modelStreamStallOptions } from '@/utils/model-stream-stall-options';
-import { Publisher } from '@/scaling/pubsub/publisher.service';
-import type { PubSubCommandMap } from '@/scaling/pubsub/pubsub.event-map';
 import { AiService } from '@/services/ai.service';
-import { Telemetry } from '@/telemetry';
 import { assertNever } from '@/utils';
+import { toUserLike } from '@/utils/to-user-like';
 
 import { buildPreferencesAppliedTelemetry } from './ai-preferences-telemetry';
+import { approvalDecisionOf } from './assistant-audit';
 import { InstanceAiSkillTelemetry } from './instance-ai-skill-telemetry';
+import {
+	trackInstanceContextTurn,
+	type InstanceContextTurn,
+	type InstanceContextTurnSegment,
+} from './instance-context-turn-telemetry';
 import { InstanceAiBrowserSessionService } from './browser/instance-ai-browser-session.service';
+import { InstanceAiCloudBrowserTaskService } from './browser/instance-ai-cloud-browser-task.service';
+import { InstanceAiCloudBrowserService } from './browser/instance-ai-cloud-browser.service';
+import {
+	AssistantUsageService,
+	type AssistantUsageScope,
+} from './assistant-usage/assistant-usage.service';
 import { dropRejectedAttachmentsFromHistory } from './drop-rejected-attachments';
 import { EvalThreadCredentialAllowlistService } from './eval/thread-credential-allowlist.service';
 import { DurableEventLog } from './event-bus/durable-event-log';
@@ -136,6 +147,7 @@ import {
 import {
 	AUTO_FOLLOW_UP_MESSAGE,
 	cleanStoredUserMessage,
+	buildRunStoppedMessage,
 	extractStoredMessageText,
 } from './internal-messages';
 import { INSTANCE_AI_RUN_TIMEOUT_REASON, InstanceAiLivenessService } from './liveness';
@@ -150,12 +162,6 @@ import { InstanceAiObservationRepository } from './repositories/instance-ai-obse
 import { InstanceAiPendingConfirmationRepository } from './repositories/instance-ai-pending-confirmation.repository';
 import { InstanceAiThreadGrantRepository } from './repositories/instance-ai-thread-grant.repository';
 import { InstanceAiSandboxService } from './sandbox';
-import {
-	SelfHealingAgentService,
-	type SelfHealingRunInput,
-	type SelfHealingRunLifecycle,
-	type SelfHealingRunResult,
-} from './self-healing/self-healing-agent.service';
 import { TypeORMAgentCheckpointStore } from './storage/typeorm-agent-checkpoint-store';
 import { TypeORMAgentMemory } from './storage/typeorm-agent-memory';
 import {
@@ -201,7 +207,10 @@ import {
 	type OrchestratorResumeReason,
 } from './tracing';
 import { buildResumeTraceInput } from './tracing/resume-trace-input';
-import { buildSuspensionTraceOutputs } from './tracing/suspension-trace';
+import {
+	buildSuspensionTraceMetadata,
+	buildSuspensionTraceOutputs,
+} from './tracing/suspension-trace';
 import { WorkflowVerificationObligationService } from './workflow-verification-obligation-service';
 import { WorkflowVerificationTaskProjector } from './workflow-verification-task-projector';
 
@@ -215,8 +224,13 @@ function isTelemetryConfigurableAgent(
 	);
 }
 
-function toTelemetryInputType(inputType: string): string {
-	return inputType === 'app-blueprint' ? 'app_blueprint' : inputType;
+/** Log fields for a completed memory task, e.g. `{ outcome: 'skipped', reason: 'pending-tool-call' }`. */
+function describeMemoryTaskOutcome(value: unknown): { outcome?: string; reason?: string } {
+	if (!isRecord(value) || typeof value.status !== 'string') return {};
+	return {
+		outcome: value.status,
+		...(typeof value.reason === 'string' ? { reason: value.reason } : {}),
+	};
 }
 
 const WORKFLOW_SETUP_ROUTING_CLAIM_TTL_MS = 15 * 60 * 1000;
@@ -279,8 +293,6 @@ function getAbortReason(signal: AbortSignal): string {
 
 /** Error details for the 'Builder generation errored' telemetry event. */
 type RunFinishErrorInfo = {
-	/** Raw error message — the SSE run-finish payload carries the user-facing reason instead. */
-	errorMessage?: string;
 	/** 'stream' = the run reported an error but terminated cleanly; 'exception' = the run loop threw. */
 	errorSource?: 'stream' | 'exception';
 };
@@ -354,15 +366,7 @@ const MAX_CONSECUTIVE_FAILED_INTERNAL_FOLLOW_UPS = 3;
 const TITLE_REFINE_HISTORY_LIMIT = 50;
 
 /** Bind identity, gate results, and injection once for all segments of a turn. */
-type InstanceContextTurnBinding = {
-	skills?: InstanceAiSkillTelemetry;
-	userId: string;
-	threadId: string;
-	runId: string;
-	injection: InstanceContextInjection;
-	instanceContextEnabled: boolean;
-	nodeUsageEnabled: boolean;
-};
+type InstanceContextTurnBinding = Omit<InstanceContextTurn, 'runtime'>;
 
 @Service()
 export class InstanceAiService {
@@ -371,8 +375,6 @@ export class InstanceAiService {
 	private readonly aiConfig: AiConfig;
 
 	private readonly runState = new RunStateRegistry<User>((user) => user.id);
-
-	private readonly finalizingSelfHealingRuns = new Set<string>();
 
 	private readonly backgroundTasks: BackgroundTaskManager;
 
@@ -422,6 +424,8 @@ export class InstanceAiService {
 
 	private readonly terminalOutcome: InstanceAiTerminalOutcomeService;
 
+	private readonly cloudBrowserTaskService: InstanceAiCloudBrowserTaskService;
+
 	private readonly liveness: InstanceAiLivenessService<SuspendedRunState<User>>;
 
 	/** Owns DB persistence of suspended runs + orphan-confirmation restoration. */
@@ -467,6 +471,7 @@ export class InstanceAiService {
 		private readonly interruptedRunSweeper: InterruptedRunSweeper,
 		private readonly settingsService: InstanceAiSettingsService,
 		private readonly browserSessionService: InstanceAiBrowserSessionService,
+		private readonly cloudBrowserService: InstanceAiCloudBrowserService,
 		private readonly memoryService: InstanceAiMemoryService,
 		private readonly agentMemory: TypeORMAgentMemory,
 		private readonly checkpointStore: TypeORMAgentCheckpointStore,
@@ -476,7 +481,7 @@ export class InstanceAiService {
 		private readonly observationRepo: InstanceAiObservationRepository,
 		private readonly observationCursorRepo: InstanceAiObservationCursorRepository,
 		private readonly eventLogRepository: InstanceAiEventLogRepository,
-		private readonly telemetry: Telemetry,
+		private readonly telemetry: TelemetryProxy,
 		private readonly userRepository: UserRepository,
 		private readonly temporaryWorkflowService: InstanceAiTemporaryWorkflowService,
 		private readonly errorReporter: ErrorReporter,
@@ -488,10 +493,10 @@ export class InstanceAiService {
 		private readonly publisher: Publisher,
 		private readonly instanceAiErrorReporter: InstanceAiErrorReporterService,
 		private readonly threadTabsService: InstanceAiThreadTabsService,
-		private readonly selfHealingAgent: SelfHealingAgentService,
 		private readonly turnEnvironment: AssistantTurnEnvironmentFactory,
 		private readonly turnInput: AssistantTurnInputBuilder,
 		private readonly agentFactory: AssistantAgentFactory,
+		private readonly usageService: AssistantUsageService,
 	) {
 		this.logger = logger.scoped('instance-ai');
 		runProbe.registerActiveRunCountProvider(() => this.runState.activeRunCount());
@@ -537,6 +542,8 @@ export class InstanceAiService {
 			backgroundTaskIdleTimeoutMs: livenessPolicyConfig.backgroundTaskIdleTimeoutMs,
 			runState: this.runState,
 			backgroundTasks: this.backgroundTasks,
+			isTaskWaitingForUser: (taskId) =>
+				this.cloudBrowserService.findServer(taskId)?.isUserInControl() ?? false,
 			eventBus: this.eventBus,
 			logger: this.logger,
 			finalizeCancelledSuspendedRun: (suspended, reason) => {
@@ -565,12 +572,42 @@ export class InstanceAiService {
 			backgroundTasks: this.backgroundTasks,
 			settingsService: this.settingsService,
 			aiService: this.aiService,
-			getTemplatesService: () => this.adapterService.getTemplatesService(),
 			resolveTracingConfig: async (threadId, userId) => {
 				const ownerId = userId ?? (await this.memoryService.getThreadActorId(threadId));
 				if (!ownerId) return { userId: 'system' };
 				const { tracingProxyConfig } = await this.createProxyRunConfig({ id: ownerId });
 				return { userId: ownerId, proxyConfig: tracingProxyConfig };
+			},
+		});
+		this.cloudBrowserTaskService = new InstanceAiCloudBrowserTaskService({
+			logger: this.logger,
+			eventBus: this.eventBus,
+			backgroundTaskManager: this.backgroundTasks,
+			cloudBrowserService: this.cloudBrowserService,
+			maxOutputTokens: this.instanceAiConfig.maxOutputTokens,
+			creditService: this.cloudBrowserCredits(),
+			tracing: this.tracing,
+			resolveTracingProxyConfig: async (user) =>
+				(await this.createProxyRunConfig(user)).tracingProxyConfig,
+			createRunDebugStepHooks: ({ taskId, threadId, title }) => {
+				if (!this.isRunDebugEnabled()) return undefined;
+				this.runDebugBuffer.ensure(taskId, threadId, `cloud browser: ${title}`);
+				return createRunDebugStepHooks(this.runDebugBuffer, { runId: taskId, threadId });
+			},
+			agentMemory: this.agentMemory,
+			runState: this.runState,
+			suspendedThreads: this.suspendedThreads,
+			startFollowUpRun: async (user, threadId, message, messageGroupId) => {
+				// The task can end long after the user lost access. No run starts for that user.
+				const activeUser = await this.revalidateActiveUser(user.id);
+				if (!activeUser) return '';
+				return await this.startInternalFollowUpRun(
+					activeUser,
+					threadId,
+					message,
+					messageGroupId,
+					'background_task_completed',
+				);
 			},
 		});
 		this.terminalOutcome = new InstanceAiTerminalOutcomeService({
@@ -599,7 +636,7 @@ export class InstanceAiService {
 
 		// Runtime clients capture provider settings at creation, so rebuild them
 		// after admin settings change. In-flight sandbox users retain their entry.
-		this.eventService.on('instance-ai-settings-updated', ({ mcpSettingsChanged }) => {
+		this.eventService.on('assistant-settings-updated', ({ mcpSettingsChanged }) => {
 			this.sandboxService.invalidateCachedWorkspaces();
 			if (!mcpSettingsChanged) return;
 			this.agentFactory.disconnectMcpClients().catch((error: unknown) => {
@@ -755,16 +792,12 @@ export class InstanceAiService {
 		 */
 		turnHadAttachments: boolean;
 		producedNoOutput: boolean;
+		error: unknown;
 	}): boolean {
+		// The runtime names a reached output limit, so this failure is known not to
+		// come from the files.
+		if (args.error instanceof OutputLimitReachedError) return false;
 		return args.turnHadAttachments && args.producedNoOutput;
-	}
-
-	/**
-	 * Refuse a new run when the balance is already exhausted. A failed balance
-	 * read must not wall the user: the proxy still enforces the quota.
-	 */
-	private async assertAssistantCreditsAvailable(user: User): Promise<void> {
-		await this.turnEnvironment.assertAssistantCreditsAvailable(user);
 	}
 
 	private async reclassifyMaskedStreamFailure(
@@ -842,13 +875,7 @@ export class InstanceAiService {
 				pendingCount: pendingTasks.length,
 				...(event.type === 'skipped' ? { reason: event.reason } : {}),
 				...(event.type === 'failed' ? { error: getErrorMessage(event.error) } : {}),
-				...(event.type === 'completed' &&
-				event.value &&
-				typeof event.value === 'object' &&
-				'status' in event.value &&
-				typeof event.value.status === 'string'
-					? { outcome: event.value.status }
-					: {}),
+				...(event.type === 'completed' ? describeMemoryTaskOutcome(event.value) : {}),
 			};
 			this.logger.info(`Observational memory task ${event.type}`, logContext);
 		};
@@ -863,12 +890,16 @@ export class InstanceAiService {
 		threadId: string,
 		runId: string,
 		signal: AbortSignal,
+		context: InstanceAiContext | undefined,
 	): Record<string, unknown> {
 		if (this.isRunDebugEnabled()) {
 			this.runDebugBuffer.ensure(runId, threadId);
 		}
+		const approvalContext = context && createThreadApprovalContext(context);
 		return {
 			maxIterations: MAX_STEPS.ORCHESTRATOR,
+			// Lets the SDK approval gate read and save "Always allow" grants of the thread.
+			...(approvalContext ? { approvalContext } : {}),
 			abortSignal: signal,
 			// Recover token usage from raw provider events so a stopped/errored run
 			// is still billed for the tokens consumed before the stop.
@@ -881,7 +912,6 @@ export class InstanceAiService {
 				// sweep can match a crashed run's checkpoint exactly.
 				hostRunId: runId,
 				hostMetadata: {
-					buildMode: this.runState.getBuildMode(threadId) ?? null,
 					promptVersion: this.runState.getPromptVersion(threadId) ?? null,
 				},
 			},
@@ -901,12 +931,16 @@ export class InstanceAiService {
 		agentRunId: string,
 		toolCallId: string,
 		signal: AbortSignal,
+		context: InstanceAiContext | undefined,
 	): Record<string, unknown> {
 		if (this.isRunDebugEnabled()) {
 			this.runDebugBuffer.ensure(runId, threadId);
 		}
+		const approvalContext = context && createThreadApprovalContext(context);
 		return {
 			runId: agentRunId,
+			// Mirrors the stream options: a decision on an SDK approval card can save a grant.
+			...(approvalContext ? { approvalContext } : {}),
 			toolCallId,
 			abortSignal: signal,
 			// Keep billing stopped/errored resumed runs (see stream-options builder).
@@ -917,7 +951,6 @@ export class InstanceAiService {
 				threadId,
 				hostRunId: runId,
 				hostMetadata: {
-					buildMode: this.runState.getBuildMode(threadId) ?? null,
 					promptVersion: this.runState.getPromptVersion(threadId) ?? null,
 				},
 			},
@@ -947,7 +980,7 @@ export class InstanceAiService {
 		}
 		const [observations, cursor] = await Promise.all([
 			this.observationRepo.findActiveForThread(threadId),
-			this.observationCursorRepo.findForThread(threadId),
+			this.observationCursorRepo.findForThread(threadId, {}),
 		]);
 		return {
 			observations: observations.map(({ marker, text, tokenCount }) => ({
@@ -1050,81 +1083,6 @@ export class InstanceAiService {
 		}
 	}
 
-	/** Run one internal investigation under the normal host lifecycle. */
-	async startSelfHealingRun(
-		input: SelfHealingRunInput,
-		lifecycle: SelfHealingRunLifecycle,
-	): Promise<SelfHealingRunResult> {
-		this.selfHealingAgent.assertEnabled();
-		this.assertRunAdmissible(input.user);
-		const { threadId } = lifecycle;
-		this.liveness.clearThreadState(threadId);
-		const { runId, abortController, messageGroupId } = this.runState.startRun({
-			threadId,
-			runId: lifecycle.runId,
-			user: input.user,
-		});
-
-		const execution = this.selfHealingAgent
-			.execute(input, {
-				threadId,
-				runId,
-				messageGroupId,
-				signal: abortController.signal,
-				sandbox: this.sandboxService,
-				tracing: this.tracing,
-				createProxyRunConfig: async () => await this.createProxyRunConfig(input.user),
-				assertCreditsAvailable: async () => await this.assertAssistantCreditsAvailable(input.user),
-				onActivity: () => this.runState.touchActiveRun(threadId),
-				onFinalizing: () => {
-					this.finalizingSelfHealingRuns.add(runId);
-				},
-				onComplete: lifecycle.onComplete,
-				getAbortReason: () => {
-					if (this.liveness.consumeRunTimeout(runId).timedOut)
-						return INSTANCE_AI_RUN_TIMEOUT_REASON;
-					if (quotaExhaustedFromSignal(abortController.signal)) return 'quota_exhausted';
-
-					return getAbortReason(abortController.signal);
-				},
-				onFinish: (result, modelId, stream) => {
-					const status = result.status === 'suspended' ? 'errored' : result.status;
-
-					// Shutdown already published the final cancellation event.
-					if (abortController.signal.reason !== 'service_shutdown') {
-						this.publishRunFinish(
-							threadId,
-							runId,
-							status,
-							result.reason ?? result.finishReason,
-							undefined,
-							input.user.id,
-							{
-								modelId,
-								promptVersion: SELF_HEALING_PROFILE_VERSION,
-							},
-						);
-					}
-
-					this.emitRunMetrics(threadId, status, {
-						modelId,
-						workSummary: stream?.workSummary,
-						usage: stream?.usage,
-					});
-				},
-			})
-			.finally(() => {
-				this.finalizingSelfHealingRuns.delete(runId);
-				this.runState.clearActiveRun(threadId);
-				this.liveness.clearThreadState(threadId);
-			});
-
-		// The investigation caller awaits this promise and reports failures.
-		this.trackInFlightExecution(execution);
-
-		return await execution;
-	}
-
 	startRun(
 		user: User,
 		threadId: string,
@@ -1133,7 +1091,6 @@ export class InstanceAiService {
 		context?: InstanceAiHandoffContext,
 		timeZone?: string,
 		pushRef?: string,
-		mode?: InstanceAiBuildMode,
 		promptVersion?: string,
 		browserUseAvailable?: boolean,
 		threadArtifacts?: InstanceAiThreadArtifactsContext,
@@ -1162,9 +1119,8 @@ export class InstanceAiService {
 		// whether the client renders the Browser Use + menu entry.
 		this.runState.setBrowserUseAvailable(threadId, browserUseAvailable);
 
-		// A new user message resets selection. Explicit eval modes take precedence;
+		// A new user message resets selection. An explicit pin takes precedence;
 		// otherwise environment creation selects and stores the backend assignment.
-		this.runState.setBuildMode(threadId, mode);
 		this.runState.setPromptVersion(threadId, promptVersion);
 		this.runState.setObserverThresholdTokens(threadId, observerThresholdTokens);
 
@@ -1230,9 +1186,6 @@ export class InstanceAiService {
 			}
 		}
 		for (const threadId of threadIds) {
-			const runId = this.runState.getActiveRunId(threadId);
-			if (runId && this.finalizingSelfHealingRuns.has(runId)) continue;
-
 			try {
 				this.cancelRun(threadId, 'quota_exhausted');
 			} catch (error) {
@@ -1245,10 +1198,14 @@ export class InstanceAiService {
 		}
 	}
 
-	cancelRun(threadId: string, reason = 'user_cancelled'): void {
+	cancelRun(
+		threadId: string,
+		reason = 'user_cancelled',
+		options: { skipTasksDetachedFromTurn?: boolean } = {},
+	): void {
 		const quotaStop = reason === 'quota_exhausted';
 		const abortReason = quotaStop ? assistantCreditsExhaustedError() : undefined;
-		const cancelledTasks = this.backgroundTasks.cancelThread(threadId, abortReason);
+		const cancelledTasks = this.backgroundTasks.cancelThread(threadId, abortReason, options);
 		for (const task of cancelledTasks) {
 			void this.tracing.finalizeBackgroundTaskTracing(task, 'cancelled');
 			if (quotaStop) {
@@ -1266,6 +1223,7 @@ export class InstanceAiService {
 				type: 'agent-completed',
 				runId: task.runId,
 				agentId: task.agentId,
+				...(task.detachedFromTurn ? { detachedFromTurn: true } : {}),
 				payload: {
 					role: task.role,
 					result: '',
@@ -1279,6 +1237,7 @@ export class InstanceAiService {
 		const { active, suspended } = this.runState.cancelThread(threadId);
 		if (active) {
 			if (reason === INSTANCE_AI_RUN_TIMEOUT_REASON) this.liveness.markRunTimedOut(active.runId);
+			if (reason === 'user_cancelled') active.stoppedByUser = true;
 			active.abortController.abort(abortReason);
 			// inline-kind rows are dropped via the resolve-callback fired by
 			// runState.cancelThread; suspended-kind rows (no in-memory
@@ -1297,21 +1256,35 @@ export class InstanceAiService {
 					status: 'errored',
 					reason: QUOTA_EXHAUSTED_USER_MESSAGE,
 					errorCode: 'quota_exhausted',
-					errorInfo: {
-						errorMessage: abortReason.message,
-						errorSource: 'exception',
-					},
+					errorInfo: { errorSource: 'exception' },
 					messageGroupId: suspended.messageGroupId,
 					user: suspended.user,
 					...(suspended.modelId !== undefined ? { modelId: suspended.modelId } : {}),
 					promptVersion: suspended.orchestrationContext?.promptConfiguration?.version,
 				});
+				void this.settleCancelledSuspension(threadId, suspended.user.id);
 			} else {
 				void this.finalizeCancelledSuspendedRun(suspended, reason);
 			}
 		}
 
 		void this.suspendedThreads.dropPendingConfirmationsForThread(threadId);
+	}
+
+	/**
+	 * A cancelled suspension never resumes, but its tool call stays `pending` in stored
+	 * history. The Observer does not observe past a stored pending call, so persist the
+	 * settled form to keep compaction running for the thread.
+	 */
+	private async settleCancelledSuspension(threadId: string, resourceId: string): Promise<void> {
+		try {
+			await settleAbandonedToolCallsInMemory(this.agentMemory, { threadId, resourceId });
+		} catch (error) {
+			this.logger.warn('Failed to settle the tool call of a cancelled suspended run', {
+				threadId,
+				error: getErrorMessage(error),
+			});
+		}
 	}
 
 	/** Send a correction message to a running background task. */
@@ -1333,6 +1306,7 @@ export class InstanceAiService {
 			type: 'agent-completed',
 			runId: task.runId,
 			agentId: task.agentId,
+			...(task.detachedFromTurn ? { detachedFromTurn: true } : {}),
 			payload: { role: task.role, result: '', status: 'cancelled' },
 		});
 
@@ -1389,7 +1363,9 @@ export class InstanceAiService {
 			}
 			case 'cancel-thread':
 				// A thread's run + tasks can be spread across mains, so always fan out.
-				this.cancelRun(threadId);
+				// The user stopped the reply. A task detached from its turn runs next to the chat, and
+				// the user stops it from its own card.
+				this.cancelRun(threadId, 'user_cancelled', { skipTasksDetachedFromTurn: true });
 				return false;
 			case 'clear-thread':
 				await this.clearThreadState(threadId, userId);
@@ -1685,6 +1661,7 @@ export class InstanceAiService {
 
 	async shutdown(): Promise<void> {
 		this.liveness.shutdown();
+		this.cloudBrowserTaskService.shutdown();
 
 		const { activeRuns, suspendedRuns, pendingThreadIds } = this.runState.shutdown();
 		const threadsWithPendingHitl = new Set(pendingThreadIds);
@@ -1807,20 +1784,14 @@ export class InstanceAiService {
 	 */
 	private trackInFlightExecution(
 		promise: Promise<unknown>,
-		failureContext?: { threadId: string; runId: string },
+		failureContext: { threadId: string; runId: string },
 	): void {
 		const clear = () => {
 			this.inFlightExecutions.delete(tracked);
 		};
 		const tracked = promise.then(clear, (error: unknown) => {
 			try {
-				// Awaited callers report their own failures. Detached runs need this boundary.
-				if (failureContext) {
-					this.logger.error('Unexpected Instance AI execution failure', {
-						...failureContext,
-						error,
-					});
-				}
+				this.logger.error('Unexpected Instance AI execution failure', { ...failureContext, error });
 			} finally {
 				clear();
 			}
@@ -1834,16 +1805,43 @@ export class InstanceAiService {
 	 * wrapper rather than invoking `executeRun` directly.
 	 */
 	private startExecuteRun(...args: Parameters<InstanceAiService['executeRun']>): void {
-		const [, threadId, runId] = args;
-		this.trackInFlightExecution(this.executeRun(...args), { threadId, runId });
+		const [user, threadId, runId] = args;
+		const run = this.runInModelCallScope(
+			user,
+			threadId,
+			async () => await this.executeRun(...args),
+		);
+		this.trackInFlightExecution(run, { threadId, runId });
 	}
 
 	/** Same shutdown-drain contract as `startExecuteRun`, for the resume path. */
 	private startProcessResumedStream(
 		...args: Parameters<InstanceAiService['processResumedStream']>
 	): void {
-		const { threadId, runId } = args[2];
-		this.trackInFlightExecution(this.processResumedStream(...args), { threadId, runId });
+		const { threadId, runId, user, orchestrationContext } = args[2];
+		const run = this.runInModelCallScope(user, threadId, async () => {
+			// A resume skips the environment setup, where a new run adds its project.
+			// The context of the suspended run comes from that setup, so it has the project.
+			enrichModelCallContext({ projectId: orchestrationContext?.projectId });
+			return await this.processResumedStream(...args);
+		});
+		this.trackInFlightExecution(run, { threadId, runId });
+	}
+
+	/**
+	 * Records the model calls of a run for its thread and user. The project follows when it loads.
+	 * All calls of the Assistant carry `managedBy: 'assistant'`, however its model is set up.
+	 */
+	private runInModelCallScope<T>(user: User, threadId: string, run: () => T): T {
+		return runWithModelCallContext(
+			{
+				callerType: 'instance-ai',
+				credential: { managedBy: 'assistant' },
+				threadId,
+				userId: user.id,
+			},
+			run,
+		);
 	}
 
 	/**
@@ -1927,7 +1925,8 @@ export class InstanceAiService {
 	private async pruneExpiredThreads(signal?: AbortSignal): Promise<void> {
 		try {
 			await this.memoryService.cleanupExpiredThreads(
-				async (threadId) => await this.clearThreadState(threadId),
+				// The owner lets cleanup delete Daytona sandboxes through the proxy.
+				async (threadId, actorId) => await this.clearThreadState(threadId, actorId),
 				signal,
 			);
 		} catch (error: unknown) {
@@ -2008,6 +2007,99 @@ export class InstanceAiService {
 		);
 	}
 
+	/** Records a message that the user sent: a new run, or a correction to a running task. */
+	recordMessage(user: User, threadId: string, runId?: string): void {
+		this.recordUsage(user.id, threadId, async (scope) => {
+			this.eventService.emit('assistant-message-sent', {
+				user: toUserLike(user),
+				threadId,
+				...(runId ? { runId } : {}),
+				projectId: scope.projectId,
+			});
+			await this.usageService.recordAction(scope, { type: 'message-sent' });
+		});
+	}
+
+	/**
+	 * Records the answer to a card: Assistant usage when the card names its tool,
+	 * and an audit event when the card asked to approve an action.
+	 */
+	private recordCardAnswer(
+		user: User,
+		card: { threadId: string; runId?: string; toolName?: string; suspendPayload?: unknown },
+		data: ConfirmationData,
+	): void {
+		const { threadId, runId, toolName } = card;
+		const approval = approvalDecisionOf(data, card);
+		if (!toolName && !approval) return;
+		this.recordUsage(user.id, threadId, async (scope) => {
+			if (approval) {
+				this.eventService.emit('assistant-approval-decided', {
+					user: toUserLike(user),
+					threadId,
+					...(runId ? { runId } : {}),
+					projectId: scope.projectId,
+					...(toolName ? { toolName } : {}),
+					...approval,
+					decidedBy: 'user',
+				});
+			}
+			if (toolName) {
+				await this.usageService.recordAction(scope, {
+					type: 'card-answered',
+					data: { toolName, approved: data.approved },
+				});
+			}
+		});
+	}
+
+	/**
+	 * Records Assistant usage in the background. The record names the working
+	 * project of the thread. A failure is logged, and never affects the run.
+	 */
+	private recordUsage(
+		userId: string,
+		threadId: string,
+		record: (scope: AssistantUsageScope) => Promise<void>,
+	): void {
+		void (async () => {
+			try {
+				const projectId = (await this.agentMemory.getThreadProjectId(threadId)) ?? null;
+				await record({ userId, threadId, projectId });
+			} catch (error) {
+				this.logger.warn('Failed to record Assistant usage', {
+					threadId,
+					error: getErrorMessage(error),
+				});
+			}
+		})();
+	}
+
+	/** Records the tokens of model calls as Assistant usage, at the points that claim their credits. */
+	private recordTokens(userId: string, threadId: string, usage: BuilderUsageItem[]): void {
+		if (usage.length === 0) return;
+		this.recordUsage(userId, threadId, async (scope) => {
+			await this.usageService.recordTokens(scope, usage);
+		});
+	}
+
+	/** Claims the credits of a cloud browser task, and records its tokens as Assistant usage. */
+	private cloudBrowserCredits(): Pick<InstanceAiCreditService, 'claimRunUsage'> {
+		return {
+			claimRunUsage: async (user, threadId, dedupeId, usage, status, source) => {
+				this.recordTokens(user.id, threadId, usage);
+				return await this.creditService.claimRunUsage(
+					user,
+					threadId,
+					dedupeId,
+					usage,
+					status,
+					source,
+				);
+			},
+		};
+	}
+
 	/** Binds the state of this runtime to one run, for the shared turn setup. */
 	private createTurnRuntime(user: User, threadId: string, runId: string): AssistantTurnRuntime {
 		return {
@@ -2017,8 +2109,6 @@ export class InstanceAiService {
 			eventBus: this.eventBus,
 			checkpointStore: this.checkpointStore,
 			turnState: {
-				getBuildMode: () => this.runState.getBuildMode(threadId),
-				setBuildMode: (mode) => this.runState.setBuildMode(threadId, mode),
 				getPromptVersion: () => this.runState.getPromptVersion(threadId),
 				setPromptConfiguration: (configuration) =>
 					this.runState.setPromptConfiguration(threadId, configuration),
@@ -2052,6 +2142,25 @@ export class InstanceAiService {
 						error: getErrorMessage(error),
 					});
 				}
+				this.recordUsage(user.id, threadId, async (scope) => {
+					await this.usageService.recordArtifact(scope, artifact);
+				});
+			},
+			recordModelUsage: (usage) => this.recordTokens(user.id, threadId, usage),
+			recordAutoApproval: (approval) => {
+				this.recordUsage(user.id, threadId, async (scope) => {
+					this.eventService.emit('assistant-approval-decided', {
+						user: toUserLike(user),
+						threadId,
+						runId,
+						projectId: scope.projectId,
+						toolName: approval.toolName,
+						approved: true,
+						scope: 'once',
+						decidedBy: approval.decidedBy,
+					});
+					await this.usageService.recordAutoApproval(scope, approval);
+				});
 			},
 			recordWorkflowCodeSnapshot: this.isRunDebugEnabled()
 				? (snapshot) => {
@@ -2070,6 +2179,11 @@ export class InstanceAiService {
 			touchBackgroundTask: (taskId) => this.backgroundTasks.touchTask(threadId, taskId),
 			sendCorrectionToTask: (taskId, correction) =>
 				this.sendCorrectionToTask(threadId, taskId, correction),
+			cloudBrowser: {
+				isAvailable: async () => await this.cloudBrowserService.isAvailable(),
+				startTask: async (input, runOptions) =>
+					await this.cloudBrowserTaskService.startTask(input, runOptions),
+			},
 		};
 	}
 
@@ -2089,8 +2203,11 @@ export class InstanceAiService {
 	): string | undefined {
 		if (!toolName || !suspendPayload) return undefined;
 		// Only setup suspends with `setupRequests`, so a former multi-action call is a setup.
-		if (resolveBuilderToolName(toolName, 'setup') !== WORKFLOW_BUILDER_TOOL_NAMES.SETUP_WORKFLOW)
-			return undefined;
+		// A deferred `setup_workflow` suspends under the tool catalog's `call_tool` name.
+		const isSetupTool =
+			toolName === TOOL_CATALOG_CALL_TOOL_NAME ||
+			resolveBuilderToolName(toolName, 'setup') === WORKFLOW_BUILDER_TOOL_NAMES.SETUP_WORKFLOW;
+		if (!isSetupTool) return undefined;
 		if (!Array.isArray(suspendPayload.setupRequests)) return undefined;
 		return typeof suspendPayload.workflowId === 'string' ? suspendPayload.workflowId : undefined;
 	}
@@ -2168,6 +2285,25 @@ export class InstanceAiService {
 		}
 
 		return false;
+	}
+
+	/**
+	 * Delivers pending cloud browser task results to the thread's orchestrator after a run ends.
+	 * This handles tasks that finished while the run was active. Every run calls this method when
+	 * it ends, but the method skips delivery if the cloud browser is disabled or unavailable.
+	 * It logs errors without propagating them to the calling run.
+	 */
+	async maybeDeliverCloudBrowserTaskResults(user: User, threadId: string): Promise<void> {
+		try {
+			if (!this.settingsService.isCloudBrowserEnabled()) return;
+			if (!(await this.cloudBrowserService.isAvailable())) return;
+			await this.cloudBrowserTaskService.deliverPendingResults(user, threadId);
+		} catch (error) {
+			this.logger.error('Failed to deliver the cloud browser task results', {
+				threadId,
+				error: getErrorMessage(error),
+			});
+		}
 	}
 
 	/**
@@ -2383,13 +2519,43 @@ export class InstanceAiService {
 	}
 
 	/**
+	 * Tell later runs that the user stopped this one, so the run that reports a finished cloud
+	 * browser task does not resume the stopped work. Only for threads with such a task: no other
+	 * run starts after a stop. Runs after the SDK has saved the partial reply, so the note comes
+	 * after it.
+	 */
+	private async persistRunStoppedNote(threadId: string, userId: string): Promise<void> {
+		try {
+			if (!this.settingsService.isCloudBrowserEnabled()) return;
+			if (!(await this.cloudBrowserTaskService.hasPendingTasks(threadId))) return;
+			await this.agentMemory.saveMessages({
+				threadId,
+				resourceId: userId,
+				messages: [
+					{
+						id: nanoid(),
+						createdAt: new Date(),
+						type: 'llm',
+						role: 'user',
+						content: [{ type: 'text', text: buildRunStoppedMessage() }],
+					},
+				],
+			});
+		} catch (error) {
+			this.logger.warn('Failed to persist the run-stopped note', {
+				threadId,
+				error: getErrorMessage(error),
+			});
+		}
+	}
+
+	/**
 	 * Splits a message's attachments into the resource references that feed the
-	 * context block. The canvas node-context and Assistant mentions flags both
-	 * accept `nodes` attachments. Workflow and agent references always pass.
+	 * context block.
 	 */
 	private resolveContextAttachments(
 		attachments: InstanceAiAttachment[] | undefined,
-		nodeContextEnabled: boolean,
+		gatewayActionsEnabled = false,
 	): InstanceAiResourceAttachment[] {
 		const attachmentsOrEmpty = attachments ?? [];
 
@@ -2409,11 +2575,17 @@ export class InstanceAiService {
 			(attachment): attachment is InstanceAiElementAttachment => attachment.type === 'element',
 		);
 
+		const gatewayActionAttachments = attachmentsOrEmpty.filter(
+			(attachment): attachment is InstanceAiGatewayActionAttachment =>
+				gatewayActionsEnabled && attachment.type === 'gateway-action',
+		);
+
 		return [
 			...workflowAttachments,
 			...agentAttachments,
-			...(nodeContextEnabled ? nodeAttachments : []),
+			...nodeAttachments,
 			...elementAttachments,
+			...gatewayActionAttachments,
 		];
 	}
 
@@ -2463,9 +2635,12 @@ export class InstanceAiService {
 		);
 
 		const experimentGates = await this.adapterService.resolveExperimentGates(user);
+		// The post-run checks in `finally` read this flag, also when the run fails
+		// before the turn environment writes it.
+		this.runState.setSetupPanelEnabled(threadId, experimentGates.setupPanelEnabled);
 		const contextAttachments = this.resolveContextAttachments(
 			attachments,
-			experimentGates.nodeContextEnabled,
+			experimentGates.gatewayActionsEnabled,
 		);
 
 		const signal = abortController.signal;
@@ -2536,7 +2711,7 @@ export class InstanceAiService {
 					input: traceInput,
 					metadata: threadProvenance,
 					proxyConfig: proxyRunConfig.tracingProxyConfig,
-					n8nVersion: N8N_VERSION,
+					n8nVersion: getN8nVersion(),
 					workflowSdkVersion: WORKFLOW_SDK_VERSION,
 					browserExtension,
 				});
@@ -2596,6 +2771,9 @@ export class InstanceAiService {
 				undefined,
 				experimentGates,
 			);
+			// Recorded after the environment checks the thread, so a refused run counts nothing.
+			// An internal follow-up run has a resume reason, and no message of the user.
+			if (!resumeReason) this.recordMessage(user, threadId, runId);
 			const {
 				context,
 				modelId: resolvedModelId,
@@ -2604,11 +2782,7 @@ export class InstanceAiService {
 				nodeUsageEnabled,
 			} = environment;
 			skillTelemetry.bind(orchestrationContext.skills);
-			const contextEventBus = this.createRunEventBus(
-				observedContextWork,
-				orchestrationContext,
-				skillTelemetry,
-			);
+			const contextEventBus = this.createRunEventBus(observedContextWork, skillTelemetry);
 			modelId = resolvedModelId;
 			promptVersion = orchestrationContext.promptConfiguration?.version;
 			setTracePromptVersion(tracing, promptVersion);
@@ -2648,7 +2822,7 @@ export class InstanceAiService {
 			const turnInputRuntime: AssistantTurnInputRuntime = {
 				eventBus: this.eventBus,
 				resourceId: user.id,
-				getRunningBackgroundTasks: () => this.backgroundTasks.getRunningTasks(threadId),
+				getRunningBackgroundTasks: async () => this.backgroundTasks.getRunningTasks(threadId),
 			};
 			const turnInput = await this.turnInput.buildInput(environment, turnInputRuntime, {
 				user,
@@ -2746,7 +2920,13 @@ export class InstanceAiService {
 				tracing,
 			);
 
-			const streamOptions = this.buildOrchestratorAgentStreamOptions(user, threadId, runId, signal);
+			const streamOptions = this.buildOrchestratorAgentStreamOptions(
+				user,
+				threadId,
+				runId,
+				signal,
+				environment.context,
+			);
 
 			streamReached = true;
 			await this.turnInput.onInputAccepted(environment, turnInputRuntime, turnInput, {
@@ -2873,6 +3053,7 @@ export class InstanceAiService {
 						result.usage?.usage ?? [],
 						'suspended',
 					);
+					this.recordTokens(user.id, threadId, result.usage?.usage ?? []);
 				}
 
 				// Track intermediate message (text streamed before suspension)
@@ -2881,7 +3062,6 @@ export class InstanceAiService {
 					this.telemetry.track('Builder sent message', {
 						thread_id: threadId,
 						...(promptVersion ? { prompt_version: promptVersion } : {}),
-						message: redactTelemetryText(intermediateText),
 						is_intermediate: true,
 					});
 				}
@@ -2914,7 +3094,12 @@ export class InstanceAiService {
 				if (signal.aborted && !this.shouldPreserveHitlOnShutdown(runId)) return;
 
 				if (result.confirmationEvent) {
-					this.trackConfirmationRequest(user.id, threadId, result.confirmationEvent);
+					this.trackConfirmationRequest(
+						user.id,
+						threadId,
+						result.confirmationEvent,
+						context.approvalMode,
+					);
 					this.eventBus.publish(threadId, result.confirmationEvent);
 				}
 
@@ -2922,30 +3107,12 @@ export class InstanceAiService {
 				await this.tracing.finalizeRunTracing(runId, tracing, {
 					status: 'suspended',
 					outputs: suspensionOutputs,
-					metadata: {
-						completion_source: 'orchestrator',
-						...(result.suspension?.requestId ? { request_id: result.suspension.requestId } : {}),
-						...(result.suspension?.toolCallId
-							? { pending_tool_call_id: result.suspension.toolCallId }
-							: {}),
-						...(result.suspension?.toolName
-							? { pending_tool_name: result.suspension.toolName }
-							: {}),
-					},
+					metadata: buildSuspensionTraceMetadata(result.suspension),
 				});
 				messageTraceFinalization = {
 					status: 'suspended',
 					outputs: suspensionOutputs,
-					metadata: {
-						completion_source: 'orchestrator',
-						...(result.suspension?.requestId ? { request_id: result.suspension.requestId } : {}),
-						...(result.suspension?.toolCallId
-							? { pending_tool_call_id: result.suspension.toolCallId }
-							: {}),
-						...(result.suspension?.toolName
-							? { pending_tool_name: result.suspension.toolName }
-							: {}),
-					},
+					metadata: buildSuspensionTraceMetadata(result.suspension),
 				};
 				return;
 			}
@@ -2992,6 +3159,7 @@ export class InstanceAiService {
 			const attachmentRemoved = this.shouldDropTurnAttachments({
 				turnHadAttachments: turnHadFileAttachments,
 				producedNoOutput: result.status === 'errored' && outputText.length === 0,
+				error: terminalError,
 			})
 				? await this.dropTurnAttachments({ threadId, resourceId: user.id })
 				: undefined;
@@ -3050,12 +3218,7 @@ export class InstanceAiService {
 				errorReason: userFacingErrorMessage,
 				...(result.status === 'errored'
 					? {
-							errorInfo: {
-								errorMessage: terminalError
-									? getErrorMessage(terminalError)
-									: 'Instance AI stream errored',
-								errorSource: 'stream' as const,
-							},
+							errorInfo: { errorSource: 'stream' as const },
 						}
 					: {}),
 			});
@@ -3069,12 +3232,12 @@ export class InstanceAiService {
 				result.usage?.usage ?? [],
 				result.status,
 			);
+			this.recordTokens(user.id, threadId, result.usage?.usage ?? []);
 
 			if (result.status === 'completed') {
 				this.telemetry.track('Builder sent message', {
 					thread_id: threadId,
 					...(promptVersion ? { prompt_version: promptVersion } : {}),
-					message: redactTelemetryText(outputText),
 				});
 				this.telemetry.track('Builder satisfied user intent', {
 					thread_id: threadId,
@@ -3163,6 +3326,7 @@ export class InstanceAiService {
 			const attachmentRemoved = this.shouldDropTurnAttachments({
 				turnHadAttachments: turnHadFileAttachments,
 				producedNoOutput: true,
+				error: terminalError,
 			})
 				? await this.dropTurnAttachments({ threadId, resourceId: user.id })
 				: undefined;
@@ -3221,7 +3385,6 @@ export class InstanceAiService {
 				archivedWorkflowIds,
 				user.id,
 				{
-					errorMessage,
 					errorSource: 'exception',
 					promptVersion,
 					contextReach,
@@ -3229,6 +3392,9 @@ export class InstanceAiService {
 				},
 			);
 		} finally {
+			const active = this.runState.getActiveRun(threadId);
+			const stoppedByUser = active?.runId === runId && active.stoppedByUser === true;
+			if (stoppedByUser) await this.persistRunStoppedNote(threadId, user.id);
 			this.runState.clearActiveRun(threadId);
 			const segmentSuspended = messageTraceFinalization?.status === 'suspended';
 			// Note: don't delete threadPushRef here. Follow-up runs start later in
@@ -3254,12 +3420,15 @@ export class InstanceAiService {
 			// Post-run wiring (only when the run is actually ending, not when it
 			// merely suspended for HITL): project task states to the client even
 			// on a stop, and start a setup follow-up unless the run was stopped.
+			// Cloud browser results are delivered even on a stop, see below.
 			if (!segmentSuspended && !this.runState.hasSuspendedRun(threadId)) {
 				const reschedule = !signal.aborted && !blockedForQuota;
 				await this.taskProjector.syncFromWorkflowLoop(threadId, runId);
-				if (reschedule) {
-					await this.maybeStartWorkflowSetupFollowUp(user, threadId);
-				}
+				if (reschedule) await this.maybeStartWorkflowSetupFollowUp(user, threadId);
+				// Even after a stop: a stop does not stop cloud browser tasks, so their results
+				// still have to reach the user. The run-stopped note keeps the delivery run from
+				// resuming the stopped work.
+				if (!blockedForQuota) await this.maybeDeliverCloudBrowserTaskResults(user, threadId);
 			}
 			if (errorReporterExecutionToken) {
 				this.instanceAiErrorReporter.endRun(runId, errorReporterExecutionToken);
@@ -3312,6 +3481,12 @@ export class InstanceAiService {
 				approved: data.approved,
 			});
 			const runId = this.runState.getActiveRunId(pending.threadId);
+			// The card keeps the run that raised it: the user can answer after a newer run started.
+			this.recordCardAnswer(
+				freshUser,
+				{ threadId: pending.threadId, runId: pending.runId ?? runId },
+				data,
+			);
 			return {
 				ok: true,
 				...(runId ? { runId } : {}),
@@ -3355,6 +3530,7 @@ export class InstanceAiService {
 				eventBus: this.eventBus,
 				checkpointStore: this.checkpointStore,
 				onMemoryTaskEvent: this.memoryTaskObserverFor(threadId, tracing),
+				recordModelUsage: (usage) => this.recordTokens(user.id, threadId, usage),
 				turnState: {
 					getObserverThresholdTokens: () => this.runState.getObserverThresholdTokens(threadId),
 				},
@@ -3440,9 +3616,7 @@ export class InstanceAiService {
 				state.persistence?.hostMetadata?.instanceContext,
 			);
 			if (storedContext.success) instanceContext = storedContext.data;
-			// Restore before rebuilding the prompt and tools. Older checkpoints use control.
-			const mode = instanceAiBuildModeSchema.safeParse(state.persistence?.hostMetadata?.buildMode);
-			this.runState.setBuildMode(orphan.threadId, mode.success ? mode.data : 'default');
+			// Restore before rebuilding the prompt and tools.
 			const version = state.persistence?.hostMetadata?.promptVersion;
 			this.runState.setPromptVersion(
 				orphan.threadId,
@@ -3629,6 +3803,7 @@ export class InstanceAiService {
 		if (!this.runState.activateSuspendedRun(threadId, resumeExecutionToken)) {
 			return { ok: true, runId };
 		}
+		this.recordCardAnswer(activeUser, { threadId, runId, toolName, suspendPayload }, data);
 
 		// The in-memory `suspendedRuns` map carries no resolver callback, so
 		// the suspended-kind DB row has to be dropped explicitly here. The
@@ -3697,7 +3872,7 @@ export class InstanceAiService {
 					runId,
 					status: 'errored',
 					reason: OPERATIONAL_ERROR_USER_MESSAGE,
-					errorInfo: { errorMessage: rebuildFailure, errorSource: 'exception' },
+					errorInfo: { errorSource: 'exception' },
 					messageGroupId,
 					user: activeUser,
 					...(modelId !== undefined ? { modelId } : {}),
@@ -3773,6 +3948,9 @@ export class InstanceAiService {
 			this.runState.getPromptConfiguration(opts.threadId)?.version;
 		setTracePromptVersion(opts.tracing, promptVersion);
 		setTraceModelId(opts.tracing, opts.modelId);
+		// A resume that reuses the suspended agent does not create the agent again, so the mode
+		// is recorded here for the new trace.
+		setTraceApprovalMode(opts.tracing, opts.orchestrationContext?.domainContext?.approvalMode);
 		let completedSetupWorkflowId: string | undefined;
 		let skipPostRunCleanup = false;
 		let resumeClaimed = false;
@@ -3788,11 +3966,7 @@ export class InstanceAiService {
 		let contextSegmentReported = false;
 		let blockedForQuota = false;
 		const observedContextWork = new WorkSummaryAccumulator();
-		const contextEventBus = this.createRunEventBus(
-			observedContextWork,
-			opts.orchestrationContext,
-			skillTelemetry,
-		);
+		const contextEventBus = this.createRunEventBus(observedContextWork, skillTelemetry);
 		/**
 		 * Set once the model run has yielded output. The catch below also wraps
 		 * post-result finalization, so without this a finalization failure after a
@@ -3855,6 +4029,7 @@ export class InstanceAiService {
 					opts.agentRunId,
 					opts.toolCallId,
 					opts.signal,
+					opts.orchestrationContext?.domainContext,
 				),
 				onResumeClaimed,
 			};
@@ -3973,6 +4148,7 @@ export class InstanceAiService {
 						result.usage?.usage ?? [],
 						'suspended',
 					);
+					this.recordTokens(opts.user.id, opts.threadId, result.usage?.usage ?? []);
 				}
 
 				// Track intermediate message (text streamed before suspension)
@@ -3981,7 +4157,6 @@ export class InstanceAiService {
 					this.telemetry.track('Builder sent message', {
 						thread_id: opts.threadId,
 						...(promptVersion ? { prompt_version: promptVersion } : {}),
-						message: redactTelemetryText(intermediateText),
 						is_intermediate: true,
 					});
 				}
@@ -4012,7 +4187,12 @@ export class InstanceAiService {
 				if (opts.signal.aborted && !this.shouldPreserveHitlOnShutdown(opts.runId)) return;
 
 				if (result.confirmationEvent) {
-					this.trackConfirmationRequest(opts.user.id, opts.threadId, result.confirmationEvent);
+					this.trackConfirmationRequest(
+						opts.user.id,
+						opts.threadId,
+						result.confirmationEvent,
+						opts.orchestrationContext?.domainContext?.approvalMode,
+					);
 					this.eventBus.publish(opts.threadId, result.confirmationEvent);
 				}
 
@@ -4020,30 +4200,12 @@ export class InstanceAiService {
 				await this.tracing.finalizeRunTracing(opts.runId, opts.tracing, {
 					status: 'suspended',
 					outputs: suspensionOutputs,
-					metadata: {
-						completion_source: 'orchestrator',
-						...(result.suspension?.requestId ? { request_id: result.suspension.requestId } : {}),
-						...(result.suspension?.toolCallId
-							? { pending_tool_call_id: result.suspension.toolCallId }
-							: {}),
-						...(result.suspension?.toolName
-							? { pending_tool_name: result.suspension.toolName }
-							: {}),
-					},
+					metadata: buildSuspensionTraceMetadata(result.suspension),
 				});
 				messageTraceFinalization = {
 					status: 'suspended',
 					outputs: suspensionOutputs,
-					metadata: {
-						completion_source: 'orchestrator',
-						...(result.suspension?.requestId ? { request_id: result.suspension.requestId } : {}),
-						...(result.suspension?.toolCallId
-							? { pending_tool_call_id: result.suspension.toolCallId }
-							: {}),
-						...(result.suspension?.toolName
-							? { pending_tool_name: result.suspension.toolName }
-							: {}),
-					},
+					metadata: buildSuspensionTraceMetadata(result.suspension),
 				};
 
 				return;
@@ -4088,6 +4250,7 @@ export class InstanceAiService {
 			const attachmentRemoved = this.shouldDropTurnAttachments({
 				turnHadAttachments: true,
 				producedNoOutput: result.status === 'errored' && outputText.length === 0,
+				error: terminalError,
 			})
 				? await this.dropTurnAttachments({
 						threadId: opts.threadId,
@@ -4162,12 +4325,7 @@ export class InstanceAiService {
 				errorReason: userFacingErrorMessage,
 				...(result.status === 'errored'
 					? {
-							errorInfo: {
-								errorMessage: terminalError
-									? getErrorMessage(terminalError)
-									: 'Instance AI resumed stream errored',
-								errorSource: 'stream' as const,
-							},
+							errorInfo: { errorSource: 'stream' as const },
 						}
 					: {}),
 			});
@@ -4180,6 +4338,7 @@ export class InstanceAiService {
 				result.usage?.usage ?? [],
 				result.status,
 			);
+			this.recordTokens(opts.user.id, opts.threadId, result.usage?.usage ?? []);
 
 			if (result.status === 'completed') {
 				completedSetupWorkflowId = this.getWorkflowSetupSuspensionWorkflowId(
@@ -4189,7 +4348,6 @@ export class InstanceAiService {
 				this.telemetry.track('Builder sent message', {
 					thread_id: opts.threadId,
 					...(promptVersion ? { prompt_version: promptVersion } : {}),
-					message: redactTelemetryText(outputText),
 				});
 				this.telemetry.track('Builder satisfied user intent', {
 					thread_id: opts.threadId,
@@ -4292,6 +4450,7 @@ export class InstanceAiService {
 			const attachmentRemoved = this.shouldDropTurnAttachments({
 				turnHadAttachments: true,
 				producedNoOutput: !resumedRunProducedOutput,
+				error: terminalError,
 			})
 				? await this.dropTurnAttachments({
 						threadId: opts.threadId,
@@ -4352,7 +4511,6 @@ export class InstanceAiService {
 				archivedWorkflowIds,
 				opts.user.id,
 				{
-					errorMessage,
 					errorSource: 'exception',
 					promptVersion,
 					contextReach,
@@ -4360,6 +4518,11 @@ export class InstanceAiService {
 				},
 			);
 		} finally {
+			const active = this.runState.getActiveRun(opts.threadId);
+			const stoppedByUser = active?.runId === opts.runId && active.stoppedByUser === true;
+			if (stoppedByUser && !skipPostRunCleanup) {
+				await this.persistRunStoppedNote(opts.threadId, opts.user.id);
+			}
 			this.runState.clearActiveRun(opts.threadId, opts.resumeExecutionToken);
 			const segmentSuspended = messageTraceFinalization?.status === 'suspended';
 			// See note in executeRun's finally — keep threadPushRef alive for
@@ -4398,8 +4561,9 @@ export class InstanceAiService {
 					await this.markWorkflowSetupHandled(opts.threadId, completedSetupWorkflowId, opts.runId);
 				}
 				await this.taskProjector.syncFromWorkflowLoop(opts.threadId, opts.runId);
-				if (reschedule) {
-					await this.maybeStartWorkflowSetupFollowUp(opts.user, opts.threadId);
+				if (reschedule) await this.maybeStartWorkflowSetupFollowUp(opts.user, opts.threadId);
+				if (!blockedForQuota) {
+					await this.maybeDeliverCloudBrowserTaskResults(opts.user, opts.threadId);
 				}
 			}
 			if (errorReporterExecutionToken) {
@@ -4487,7 +4651,7 @@ export class InstanceAiService {
 					status: 'errored',
 					reason: outcome.reason,
 					errorCode: outcome.errorCode,
-					errorInfo: { errorMessage: outcome.errorMessage, errorSource },
+					errorInfo: { errorSource },
 					// The resume trace context is never registered before the claim, so the
 					// message group has to come from the suspended run, not the trace registry.
 					messageGroupId: opts.messageGroupId,
@@ -4599,87 +4763,30 @@ export class InstanceAiService {
 		userId: string,
 		threadId: string,
 		confirmationEvent: { payload: Record<string, unknown> },
+		approvalMode: InstanceAiApprovalMode | undefined,
 	): void {
 		const payload = confirmationEvent.payload;
 		const inputThreadId = nanoid();
 		payload.inputThreadId = inputThreadId;
-
-		const inputType = payload.inputType as string | undefined;
-		const mcpConnectServers = mcpConnectRequestSchema.safeParse(payload.mcpConnectRequest).data
-			?.servers;
-		let type: string;
-		if (inputType) {
-			type = toTelemetryInputType(inputType);
-		} else if (Array.isArray(payload.setupRequests) && payload.setupRequests.length > 0) {
-			type = 'setup';
-		} else if (Array.isArray(payload.credentialRequests) && payload.credentialRequests.length > 0) {
-			type = 'credential-setup';
-		} else if (mcpConnectServers) {
-			type = 'mcp-connect';
-		} else {
-			type = 'approval';
-		}
-
-		let numSteps = 1;
-		if (Array.isArray(payload.questions)) {
-			numSteps = payload.questions.length;
-		} else if (Array.isArray(payload.setupRequests)) {
-			numSteps = payload.setupRequests.length;
-		} else if (Array.isArray(payload.credentialRequests)) {
-			numSteps = payload.credentialRequests.length;
-		} else if (mcpConnectServers) {
-			numSteps = mcpConnectServers.length;
-		}
-
-		const credentialRequests = (
-			Array.isArray(payload.credentialRequests) ? payload.credentialRequests : []
-		).filter(
-			(request): request is { credentialType?: unknown; setupHint?: unknown } =>
-				typeof request === 'object' && request !== null,
-		);
-
-		// Whether any requested credential is a recipe-driven Templated Custom Auth
-		// one (recipe-seeded modal), to compare completion against plain types.
-		const containsTemplatedCred = credentialRequests.some(
-			(request) =>
-				request.credentialType === TEMPLATED_CUSTOM_AUTH_CREDENTIAL_TYPE ||
-				(request.setupHint !== null && request.setupHint !== undefined),
-		);
-
-		this.telemetry.track('Builder asked for input', {
-			user_id: userId,
-			thread_id: threadId,
-			input_thread_id: inputThreadId,
-			type,
-			num_steps: numSteps,
-			contains_templated_cred: containsTemplatedCred,
+		trackBuilderAskedForInput(this.telemetry, {
+			userId,
+			threadId,
+			inputThreadId,
+			payload,
+			runtime: 'instance-ai',
+			approvalMode,
 		});
-
-		// Recipe content at spec time — production visibility into template and
-		// link quality (the offline eval suite grades the same fields). One event
-		// per recipe; secret-free by construction: recipes are agent-authored
-		// before any user input.
-		for (const request of credentialRequests) {
-			const parsedHint = credentialSetupHintSchema.safeParse(request.setupHint);
-			if (!parsedHint.success) continue;
-			const hint = parsedHint.data;
-			this.telemetry.track(TELEMETRY_EVENT.INSTANCE_AI.BUILDER_SPECCED_TEMPLATED_CRED, {
-				thread_id: threadId,
-				input_thread_id: inputThreadId,
-				template: hint.template,
-				placeholders: hint.placeholders,
-				test_url: hint.testUrl,
-				docs_url: hint.docsUrl,
-				service_host: hint.serviceHost,
-				accepted_status_codes: hint.acceptedStatusCodes,
-			});
-		}
 	}
 
 	private async finalizeCancelledSuspendedRun(
 		suspended: SuspendedRunState<User>,
 		reason = 'user_cancelled',
 	): Promise<void> {
+		// Covers the stop button and the confirmation timeout of the liveness service.
+		void this.settleCancelledSuspension(suspended.threadId, suspended.user.id);
+		if (reason === 'user_cancelled') {
+			await this.persistRunStoppedNote(suspended.threadId, suspended.user.id);
+		}
 		const runTimeout =
 			reason === INSTANCE_AI_RUN_TIMEOUT_REASON
 				? this.liveness.consumeRunTimeout(suspended.runId)
@@ -4723,6 +4830,8 @@ export class InstanceAiService {
 		});
 
 		void this.suspendedThreads.dropPendingConfirmation(suspended.requestId);
+		// Results that came in while the run waited at its card. No run end delivers them.
+		await this.maybeDeliverCloudBrowserTaskResults(suspended.user, suspended.threadId);
 	}
 
 	private publishRunFinish(
@@ -4767,7 +4876,6 @@ export class InstanceAiService {
 				run_id: runId,
 				...(metadata?.promptVersion ? { prompt_version: metadata.promptVersion } : {}),
 				...this.telemetryModelId(metadata?.modelId),
-				error_message: redactTelemetryText(metadata?.errorMessage ?? reason ?? 'unknown'),
 				...(metadata?.errorSource ? { error_source: metadata.errorSource } : {}),
 				...(userId ? { user_id: userId } : {}),
 			});
@@ -4925,9 +5033,6 @@ export class InstanceAiService {
 		}
 	}
 
-	/** Use a fixed estimate to avoid loading a tokenizer on every turn. */
-	private static readonly BLOCK_CHARS_PER_TOKEN = 4;
-
 	/** Save the summary before the confirmation card is visible. */
 	private async persistSuspendedInstanceContext(
 		checkpointKey: string,
@@ -4973,14 +5078,13 @@ export class InstanceAiService {
 
 	private createRunEventBus(
 		workSummary: WorkSummaryAccumulator,
-		context?: OrchestrationContext,
 		skills?: InstanceAiSkillTelemetry,
 	): InstanceAiEventBus {
 		return {
 			publish: (threadId, event) => {
 				workSummary.observe(event);
 				skills?.observe(event);
-				this.eventBus.publish(threadId, context?.mapSkillEventForDisplay?.(event) ?? event);
+				this.eventBus.publish(threadId, event);
 			},
 			subscribe: (threadId, handler) => this.eventBus.subscribe(threadId, handler),
 		};
@@ -4988,62 +5092,10 @@ export class InstanceAiService {
 
 	private emitInstanceContextTurn(
 		turn: InstanceContextTurnBinding | undefined,
-		input: {
-			/** A turn can suspend more than once. Aggregate segments by run ID. */
-			segment: 'whole' | 'suspended' | 'resumed';
-			status: 'completed' | 'cancelled' | 'errored' | 'suspended';
-			reach: InstanceContextReach;
-			workSummary?: WorkSummary;
-			/** Measured usage for this segment, not the estimated block size. */
-			usage?: RunTokenUsage;
-		},
+		input: InstanceContextTurnSegment,
 	): void {
 		if (!turn) return;
-		const { injection } = turn;
-		this.telemetry.track(TELEMETRY_EVENT.INSTANCE_AI.INSTANCE_CONTEXT_TURN, {
-			...turn.skills?.snapshot(),
-			user_id: turn.userId,
-			thread_id: turn.threadId,
-			run_id: turn.runId,
-			surface: 'aia',
-			segment: input.segment,
-			instance_context_enabled: turn.instanceContextEnabled,
-			node_usage_enabled: turn.nodeUsageEnabled,
-			...(injection.state === 'absent'
-				? { block_state: injection.state, absence_reason: injection.reason }
-				: {
-						block_state: injection.state,
-						block_is_update: injection.isUpdate,
-						block_inventory_rows: injection.legs.inventory,
-						block_event_rows: injection.legs.events,
-						block_run_rows: injection.legs.runs,
-						block_chars: injection.chars,
-						// The block is not tokenized separately. Report an estimate beside its exact length.
-						block_tokens_estimated: Math.ceil(
-							injection.chars / InstanceAiService.BLOCK_CHARS_PER_TOKEN,
-						),
-					}),
-			// Derived here rather than shipped: the depth is a function of the surfaces, and
-			// the map that defines it is in scope at the only place that needs a number.
-			context_depth: input.reach.surfaces.reduce(
-				(deepest, surface) => Math.max(deepest, INSTANCE_CONTEXT_SURFACE_DEPTH[surface]),
-				0,
-			),
-			context_surfaces: input.reach.surfaces,
-			asked_clarifying_question: input.workSummary?.askedClarifyingQuestion ?? false,
-			tool_calls: input.workSummary?.totalToolCalls ?? 0,
-			// A suspended turn spends tokens in each segment, so these are per segment and
-			// sum over the shared `run_id`. Absent when the segment reported no usage.
-			...(input.usage
-				? {
-						turn_prompt_tokens: input.usage.promptTokens,
-						turn_completion_tokens: input.usage.completionTokens,
-						turn_total_tokens: input.usage.totalTokens,
-						turn_cost_usd: input.usage.costUsd,
-					}
-				: {}),
-			status: input.status,
-		});
+		trackInstanceContextTurn(this.telemetry, { ...turn, runtime: 'instance-ai' }, input);
 	}
 
 	/** Emit a typed event consumed by the Prometheus Instance AI metrics collector. */
@@ -5112,7 +5164,7 @@ export class InstanceAiService {
 				},
 				proxyConfig: baseTracing?.proxyConfig,
 				metadata: {
-					n8n_version: N8N_VERSION || undefined,
+					n8n_version: getN8nVersion() || undefined,
 					operation_name: 'thread_title',
 					trigger: 'run_completed',
 				},

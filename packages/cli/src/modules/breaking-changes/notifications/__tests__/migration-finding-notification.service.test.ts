@@ -1,6 +1,6 @@
 import type { UrlService } from '@n8n/backend-services';
 import { mockLogger } from '@n8n/backend-test-utils';
-import type { User, UserRepository } from '@n8n/db';
+import { Person, type UserRepository } from '@n8n/db';
 import { BadRequestError, NotFoundError } from '@n8n/errors';
 import type { MockProxy } from 'vitest-mock-extended';
 import { mock } from 'vitest-mock-extended';
@@ -21,15 +21,15 @@ import {
 } from '../migration-finding-notification.service';
 
 const RULE_ID = 'removed-nodes-v3';
-const notifier = {
+const notifier = Object.assign(new Person(), {
 	id: 'admin',
 	firstName: 'Ada',
 	lastName: 'Lovelace',
 	email: 'ada@n8n.io',
-} as User;
+});
 
-function user(id: string, email: string | null = `${id}@example.com`): User {
-	return { id, firstName: id, lastName: null, email } as unknown as User;
+function user(id: string, email: string | null = `${id}@example.com`): Person {
+	return Object.assign(new Person(), { id, firstName: id, lastName: null, email });
 }
 
 function finding(
@@ -170,6 +170,29 @@ describe('MigrationFindingNotificationService', () => {
 				]),
 			);
 			expect(result.skipped).toHaveLength(5);
+		});
+
+		it('deduplicates workflow ids before querying findings and recording no_finding skips', async () => {
+			findingRepository.listTriageableForRule.mockResolvedValue([finding(1, 'wf-1')]);
+			ownerRepository.findByWorkflowIds.mockResolvedValue([ownerRow('wf-1', 'alice')]);
+			userRepository.findManyByIds.mockResolvedValue([user('alice')]);
+
+			const result = await service.notifyOwners(
+				RULE_ID,
+				['wf-1', 'wf-1', 'wf-missing', 'wf-missing'],
+				notifier,
+			);
+
+			expect(findingRepository.listTriageableForRule).toHaveBeenCalledWith(
+				'v3',
+				RULE_ID,
+				['wf-1', 'wf-missing'],
+				expect.anything(),
+			);
+			expect(result).toEqual({
+				notifiedWorkflowIds: ['wf-1'],
+				skipped: [{ workflowId: 'wf-missing', reason: 'no_finding' }],
+			});
 		});
 
 		it('leaves the findings of an owner untouched when their email fails', async () => {

@@ -17,6 +17,7 @@ export const MODULE_NAMES = [
 	// EOF Experiment cleanup
 	'provisioning',
 	'breaking-changes',
+	'hardening-rules',
 	'source-control',
 	'promotions',
 	'dynamic-credentials',
@@ -32,6 +33,7 @@ export const MODULE_NAMES = [
 	'instance-registry',
 	'instance-ai',
 	'mcp-registry',
+	'mcp-guard',
 	'otel',
 	'token-exchange',
 	'instance-version-history',
@@ -45,11 +47,17 @@ export const MODULE_NAMES = [
 	'type-availability-policies',
 	'instance-reporting',
 	'inbound-auth-core',
+	'service-accounts',
 	'scim',
 	'skills',
 	'apps',
 	'knowledge',
 	'execution-limits',
+	'execution-ledger',
+	'mcp-servers',
+	'durable-leases',
+	'model-usage',
+	'model-catalog',
 ] as const;
 
 export type ModuleName = (typeof MODULE_NAMES)[number];

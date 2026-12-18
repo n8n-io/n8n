@@ -7,10 +7,16 @@ import type {
 	IWebhookFunctions,
 	IWebhookResponseData,
 	IDataObject,
-	INodeExecutionData,
 } from 'n8n-workflow';
 import { NodeApiError, NodeConnectionTypes } from 'n8n-workflow';
 
+import type { MessageFilters } from './v2/helpers/message-filters';
+import {
+	assertMentionsMeCredential,
+	errorText,
+	filterChangeNotifications,
+	getMessageFilters,
+} from './v2/helpers/message-filters';
 import type { SubscriptionResponse, WebhookNotification } from './v2/helpers/types';
 import {
 	createSubscriptions,
@@ -24,7 +30,9 @@ import {
 	listOwnSubscriptions,
 	logTrigger,
 	markPendingReconcile,
+	parseResourceIds,
 	reconcileSubscriptions,
+	renewSubscriptions,
 	storedSubscriptionsCover,
 	verifyWebhook,
 } from './v2/helpers/utils-trigger';
@@ -35,6 +43,7 @@ export class MicrosoftTeamsTrigger implements INodeType {
 	description: INodeTypeDescription = {
 		displayName: 'Microsoft Teams Trigger',
 		name: 'microsoftTeamsTrigger',
+		schemaPath: 'Microsoft/Teams',
 		icon: 'file:teams.svg',
 		group: ['trigger'],
 		version: 1,
@@ -347,6 +356,54 @@ export class MicrosoftTeamsTrigger implements INodeType {
 					},
 				},
 			},
+			{
+				displayName: 'Filters',
+				name: 'filters',
+				type: 'collection',
+				placeholder: 'Add Filter',
+				default: {},
+				description:
+					'Only trigger on messages that pass these filters. All filters share one Microsoft Graph read for each notification.',
+				displayOptions: {
+					show: {
+						event: ['newChannelMessage', 'newChatMessage'],
+					},
+				},
+				options: [
+					{
+						displayName: 'Keyword',
+						name: 'keyword',
+						type: 'string',
+						default: '',
+						description:
+							'Only trigger when the message text or subject contains this text. The match ignores case.',
+					},
+					{
+						displayName: 'Mentions Me',
+						name: 'mentionsMe',
+						type: 'boolean',
+						default: false,
+						// Not hidden under Service Principal: core drops a hidden value before the node runs,
+						// and then the publish check could not refuse it.
+						description:
+							'Whether to trigger only when the message mentions you by name. @channel, @team and tag mentions do not count. Needs an OAuth2 credential with the User.Read permission. Publishing refuses it with a Service Principal credential.',
+					},
+					{
+						displayName: 'Skip Bot Messages',
+						name: 'skipBotMessages',
+						type: 'boolean',
+						default: false,
+						description: 'Whether to ignore messages that a bot or app sent',
+					},
+					{
+						displayName: 'Skip System Messages',
+						name: 'skipSystemMessages',
+						type: 'boolean',
+						default: false,
+						description: 'Whether to ignore system messages, for example "member added"',
+					},
+				],
+			},
 		],
 	};
 
@@ -362,6 +419,7 @@ export class MicrosoftTeamsTrigger implements INodeType {
 				const webhookData = this.getWorkflowStaticData('node');
 				// `create()` owns the "Invalid Notification URL" error.
 				if (!webhookUrl?.startsWith('https://')) return false;
+				assertMentionsMeCredential.call(this);
 
 				const storedIds = getStoredIds(webhookData);
 				const clientState = getStoredSecret(webhookData);
@@ -372,19 +430,32 @@ export class MicrosoftTeamsTrigger implements INodeType {
 				// instance start fails, the legacy activation manager queues retries instead. So
 				// stored subscriptions that GET by id shows live stay: the listing allows only 40
 				// requests per 20 s for an app across all tenants, and the next listing reconciles.
+				// Where exactly one stored id on a required resource shows the stored secret, the node
+				// tries to renew it. A failure other than a 404 only warns, and the subscription keeps
+				// its expiry. A 404 means the subscription is gone: its id leaves the stored ids, and
+				// the stored subscriptions stay while another stored id still covers its resource. A
+				// throw here is costly: `delete()` also removes the stored secret, so the next attempt
+				// cannot keep anything without a listing.
 				let subscriptions: SubscriptionResponse[];
 				try {
 					subscriptions = await listOwnSubscriptions.call(this, webhookUrl);
 				} catch (error) {
-					if (
-						clientState !== undefined &&
-						(await storedSubscriptionsCover.call(this, webhookUrl, clientState, event))
-					) {
-						logTrigger.call(this, 'warn', 'failed to list subscriptions, kept the stored ones', {
-							error: ensureError(error).message,
-						});
-						markPendingReconcile(webhookData, true);
-						return true;
+					const cover =
+						clientState === undefined
+							? undefined
+							: await storedSubscriptionsCover.call(this, webhookUrl, clientState, event);
+					if (cover !== undefined) {
+						const { gone } = await renewSubscriptions.call(this, cover.renew);
+						if (cover.covering.every((ids) => ids.some((id) => !gone.has(id)))) {
+							if (gone.size > 0) {
+								webhookData.subscriptionIds = storedIds.filter((id) => !gone.has(id));
+							}
+							logTrigger.call(this, 'warn', 'failed to list subscriptions, kept the stored ones', {
+								error: ensureError(error).message,
+							});
+							markPendingReconcile(webhookData, true);
+							return true;
+						}
 					}
 					throw error;
 				}
@@ -413,6 +484,7 @@ export class MicrosoftTeamsTrigger implements INodeType {
 					subscriptions,
 					// An unproven leftover is replaced: a failed create here throws, and core retries.
 					holdUnproven: false,
+					renewKeepers: true,
 				});
 				// A resource without a live subscription is a dark trigger, so the activation
 				// fails with the Graph error. A failed removal only warns: the next reconcile
@@ -536,27 +608,78 @@ export class MicrosoftTeamsTrigger implements INodeType {
 		const changeNotifications = accepted.filter(
 			(item) => isRecord(item) && !isLifecycleNotification(item),
 		) as WebhookNotification[];
-		const workflowData = changeNotifications.map((event) => [
-			{
-				json: (event.resourceData as IDataObject) ?? event,
-			} as INodeExecutionData,
-		]);
+		// `clientState` is the stored secret. The items do not include it.
+		const toItem = ({ clientState, ...notification }: WebhookNotification) => {
+			// The added fields go first. On a name clash the resourceData (or notification) value wins.
+			const json: IDataObject = {
+				...(typeof notification.changeType === 'string' && {
+					changeType: notification.changeType,
+				}),
+				...(typeof notification.resource === 'string' && { resource: notification.resource }),
+				...parseResourceIds(notification.resource),
+				...(isRecord(notification.resourceData) ? notification.resourceData : notification),
+			};
+			return { json };
+		};
 
-		if (lifecycleNotifications.length === 0) {
-			return { workflowData };
+		let filters: MessageFilters | undefined;
+		let filtersError: unknown;
+		try {
+			filters = changeNotifications.length > 0 ? getMessageFilters.call(this) : undefined;
+		} catch (error) {
+			// A throw before the ack answers 5xx and Graph re-delivers, so it waits for the ack.
+			filtersError = error;
+		}
+		// `workflowData` has one array for each output. The node has one output, so all change
+		// notifications go in one array.
+		if (
+			lifecycleNotifications.length === 0 &&
+			filters === undefined &&
+			filtersError === undefined
+		) {
+			return { workflowData: [changeNotifications.map(toItem)] };
 		}
 
-		// Ack before any Graph call: a slow answer makes Graph re-deliver.
+		// Ack before any Graph call (lifecycle handling and message reads): a slow answer makes
+		// Graph re-deliver.
 		res.status(202).end();
 		// A test run would list by the production URL and write production ids into the
 		// test static data.
-		if (this.getMode() !== 'manual') {
+		const ranLifecycle = lifecycleNotifications.length > 0 && this.getMode() !== 'manual';
+		if (ranLifecycle) {
 			await handleLifecycleNotifications.call(this, lifecycleNotifications, rejected);
 		}
 
-		// A lifecycle-only batch must leave `workflowData` undefined: any value starts an execution.
-		return changeNotifications.length > 0
-			? { noWebhookResponse: true, workflowData }
+		// A throw after the ack is a failed execution, but it skips the static-data save. That would
+		// lose the subscription ids the lifecycle handler just wrote, so such a batch only warns.
+		if (filtersError !== undefined) {
+			if (!ranLifecycle) throw ensureError(filtersError);
+			logTrigger.call(this, 'warn', 'failed to read the filters, notifications skipped', {
+				error: errorText(filtersError),
+			});
+			return { noWebhookResponse: true };
+		}
+
+		let passed = changeNotifications;
+		if (filters) {
+			const result = await filterChangeNotifications.call(this, changeNotifications, filters);
+			passed = result.passed;
+			if (result.denied) {
+				// Fail the execution only when nothing passed: a throw drops the passed items, and Graph
+				// does not re-deliver after the 202. After the lifecycle handler ran, a throw would also
+				// lose its subscription ids. Otherwise the batch emits what passed and warns.
+				if (!ranLifecycle && passed.length === 0) throw result.denied;
+				const { message, description } = result.denied;
+				logTrigger.call(this, 'warn', description ? `${message}. ${description}` : message, {
+					count: result.deniedCount,
+				});
+			}
+		}
+
+		// A lifecycle-only or all-filtered batch must leave `workflowData` undefined: any value
+		// starts an execution.
+		return passed.length > 0
+			? { noWebhookResponse: true, workflowData: [passed.map(toItem)] }
 			: { noWebhookResponse: true };
 	}
 }

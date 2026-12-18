@@ -1,31 +1,40 @@
 import dagre from '@dagrejs/dagre';
 
-import { useVueFlow, type GraphNode, type XYPosition } from '@vue-flow/core';
+import { useVueFlow, useVueFlowStore, type InternalNode, type XYPosition } from '@xyflow/vue';
 import {
 	CanvasConnectionMode,
 	CanvasNodeRenderType,
 	isCanvasGroupNode,
+	isInternalCanvasGroupNode,
+	isInternalCanvasNode,
 	type BoundingBox,
-	type CanvasGroupNodeData,
+	type CanvasConnection,
+	type CanvasGroupNode,
 	type CanvasLayoutNode,
-	type CanvasLayoutNodeData,
+	type CanvasNode,
 	type CanvasNodeData,
+	type CanvasNodeOrGroup,
 } from '../canvas.types';
 import { isPresent } from '@/app/utils/typesUtils';
 import {
+	AI_X_SPACING,
+	AI_Y_SPACING,
 	DEFAULT_NODE_SIZE,
 	GRID_SIZE,
 	NODE_X_SPACING,
+	NODE_Y_SPACING,
 	snapToGrid,
 } from '@/app/utils/nodeViewUtils';
-import { AGENT_NODE_SIZE, getAgentNodeHandleOffset } from '@/features/agents/utils/agentNode';
+import { DEFAULT_AGENT_HEIGHT, DEFAULT_AGENT_WIDTH } from '@/features/agents/utils/agentNode';
 import {
 	GROUP_HEADER_HEIGHT,
 	GROUP_HEADER_WIDTH_COLLAPSED,
 } from '../stores/canvasNodeGroups.constants';
-import type { ComputedRef, Ref } from 'vue';
+import { computed, type ComputedRef, type Ref } from 'vue';
 import {
 	computeNodeDisplaySize,
+	getHandleEdgePosition,
+	getMainHandleOffset,
 	parseCanvasConnectionHandleString,
 	type CanvasRenderData,
 } from '../canvas.utils';
@@ -66,9 +75,8 @@ type CanvasLayoutNodeDictionary = Record<string, CanvasLayoutNode>;
 type LayoutConnection = {
 	source: string;
 	target: string;
-	targetX?: number;
-	targetY?: number;
 	sourceHandle?: string | null;
+	targetHandle?: string | null;
 };
 
 type CanvasLayoutTargetData = {
@@ -92,7 +100,7 @@ interface CanvasLayoutGroupContent {
 }
 
 interface CanvasLayoutGroupUnit {
-	node: GraphNode<CanvasGroupNodeData>;
+	node: InternalNode<CanvasGroupNode>;
 	memberIds: string[];
 	/** Stickies that cover the group and move with it. */
 	stickyIds: string[];
@@ -106,10 +114,7 @@ interface CanvasLayoutGroupUnit {
 	memberBoxesInFrame?: Map<string, BoundingBox>;
 }
 
-const NODE_Y_SPACING = GRID_SIZE * 6;
 const SUBGRAPH_SPACING = GRID_SIZE * 8;
-const AI_X_SPACING = GRID_SIZE * 3;
-const AI_Y_SPACING = GRID_SIZE * 8;
 const STICKY_BOTTOM_PADDING = GRID_SIZE * 4;
 
 /** Moves a box by an offset without changing its size. */
@@ -162,12 +167,33 @@ function snapAxisToContainTarget(
 	return { start: snappedStart, size: targetEnd - snappedStart };
 }
 
+/** Lays out the nodes of the Vue Flow store that the calling component gets from its context. */
 export function useCanvasLayout(
-	canvasId: string,
 	isEmbeddedNdvActive: ComputedRef<boolean>,
 	renderData: Ref<CanvasRenderData>,
 ) {
-	const { findNode, getSelectedNodes, edges: allEdges, nodes: allNodes } = useVueFlow(canvasId);
+	const { getInternalNode } = useVueFlow<CanvasNodeOrGroup, CanvasConnection>();
+	const vueFlowStore = useVueFlowStore<CanvasNodeOrGroup, CanvasConnection>();
+
+	/** Returns the measured node that Vue Flow holds for an id. */
+	function findNode(id: string): CanvasLayoutNode | undefined {
+		const node = getInternalNode(id);
+		if (!node) return undefined;
+		if (isInternalCanvasGroupNode(node)) return node;
+		if (isInternalCanvasNode(node)) return node;
+		return undefined;
+	}
+
+	function findCanvasNode(id: string): InternalNode<CanvasNode> | undefined {
+		const node = getInternalNode(id);
+		return node && isInternalCanvasNode(node) ? node : undefined;
+	}
+
+	const allNodes = computed(() =>
+		vueFlowStore.nodes.map((node) => findNode(node.id)).filter(isPresent),
+	);
+	const allEdges = computed(() => vueFlowStore.edges);
+	const getSelectedNodes = computed(() => allNodes.value.filter((node) => node.selected));
 
 	function getSourceNodes(target: CanvasLayoutTarget, options: CanvasLayoutOptions = {}) {
 		if (options.nodeIdsFilter && options.nodeIdsFilter.length > 0) {
@@ -188,13 +214,13 @@ export function useCanvasLayout(
 		// Dagre lays out each complete group as one box:
 		// collapsed groups use their chip, expanded groups use their frame.
 		const groupUnits = allNodes.value
-			.filter(isCanvasGroupNode)
+			.filter(isInternalCanvasGroupNode)
 			.map((groupNode) => getGroupUnitForTarget(groupNode, sourceNodeIds))
 			.filter(isPresent);
 		const groupedMemberIds = new Set(groupUnits.flatMap(({ memberIds }) => memberIds));
 		const allGroupMemberIds = new Set(
 			allNodes.value
-				.filter(isCanvasGroupNode)
+				.filter(isInternalCanvasGroupNode)
 				.flatMap((groupNode) => groupNode.data?.group.nodeIds ?? []),
 		);
 		const externalStickyCandidates = allNodes.value.filter(
@@ -203,7 +229,7 @@ export function useCanvasLayout(
 		const blockingNodes = allNodes.value.filter(
 			(node) => !isCanvasGroupNode(node) && !node.hidden && !groupedMemberIds.has(node.id),
 		);
-		const groupBoxes = allNodes.value.filter(isCanvasGroupNode).map(getCurrentGroupBox);
+		const groupBoxes = allNodes.value.filter(isInternalCanvasGroupNode).map(getCurrentGroupBox);
 
 		// Grouped members move with their group box after dagre runs.
 		const regularNodes = source.filter(
@@ -228,7 +254,7 @@ export function useCanvasLayout(
 		};
 	}
 
-	function getCurrentGroupBox(groupNode: GraphNode<CanvasGroupNodeData>): GroupBox {
+	function getCurrentGroupBox(groupNode: InternalNode<CanvasGroupNode>): GroupBox {
 		const frameRects = computeGroupFrameRects(groupNode.data.nodesRect);
 		return {
 			id: groupNode.id,
@@ -287,7 +313,7 @@ export function useCanvasLayout(
 
 	/** Returns a group as one layout unit when its full contents are in scope. */
 	function getGroupUnitForTarget(
-		groupNode: GraphNode<CanvasGroupNodeData>,
+		groupNode: InternalNode<CanvasGroupNode>,
 		sourceNodeIds: Set<string>,
 	): CanvasLayoutGroupUnit | undefined {
 		const groupData = groupNode.data;
@@ -295,9 +321,7 @@ export function useCanvasLayout(
 
 		const memberIds = groupData.group.nodeIds;
 
-		const members = memberIds
-			.map((memberId) => findNode<CanvasNodeData>(memberId))
-			.filter(isPresent);
+		const members = memberIds.map((memberId) => findCanvasNode(memberId)).filter(isPresent);
 		const hasAllMembersInScope = memberIds.every((memberId) => sourceNodeIds.has(memberId));
 
 		if (groupData.isCollapsed) {
@@ -357,10 +381,10 @@ export function useCanvasLayout(
 	 * yields undefined.
 	 */
 	function layoutGroupContent(
-		members: Array<GraphNode<CanvasNodeData>>,
+		members: Array<InternalNode<CanvasNode>>,
 	): CanvasLayoutGroupContent | undefined {
 		const memberIdSet = new Set(members.map(({ id }) => id));
-		const plainMembers: Array<GraphNode<CanvasNodeData>> = members.filter(
+		const plainMembers: Array<InternalNode<CanvasNode>> = members.filter(
 			(member) => !isStickyCanvasNode(member),
 		);
 		if (plainMembers.length === 0) return undefined;
@@ -417,7 +441,7 @@ export function useCanvasLayout(
 	}
 
 	function getGroupContentConnections(
-		members: Array<GraphNode<CanvasNodeData>>,
+		members: Array<InternalNode<CanvasNode>>,
 		memberIdSet: Set<string>,
 	): LayoutConnection[] {
 		const memberIdByName = new Map(members.map((member) => [member.data.name, member.id]));
@@ -490,8 +514,8 @@ export function useCanvasLayout(
 			emittedConnectionKeys.add(key);
 			const remappedConnection = { ...connection, source, target };
 			if (targetUnitId) {
-				delete remappedConnection.targetX;
-				delete remappedConnection.targetY;
+				// Order the connection by the position of the unit, not of a handle in it
+				delete remappedConnection.targetHandle;
 			}
 			result.push(remappedConnection);
 		}
@@ -520,7 +544,7 @@ export function useCanvasLayout(
 	function sortEdgesByPosition(edgeA: LayoutConnection, edgeB: LayoutConnection): number {
 		if (
 			edgeA.source === edgeB.source &&
-			findNode<CanvasNodeData>(edgeA.source)?.data.type === 'n8n-nodes-base.if'
+			findCanvasNode(edgeA.source)?.data.type === 'n8n-nodes-base.if'
 		) {
 			const indexA = parseCanvasConnectionHandleString(edgeA.sourceHandle).index;
 			const indexB = parseCanvasConnectionHandleString(edgeB.sourceHandle).index;
@@ -532,18 +556,17 @@ export function useCanvasLayout(
 
 	/** Returns the target position used to order layout connections. */
 	function positionFromEdge(edge: LayoutConnection): XYPosition {
-		if (typeof edge.targetX === 'number' && typeof edge.targetY === 'number') {
-			return { x: edge.targetX, y: edge.targetY };
-		}
-
-		return findNode<CanvasLayoutNodeData>(edge.target)?.position ?? { x: 0, y: 0 };
+		return (
+			getHandleEdgePosition(getInternalNode(edge.target), edge.targetHandle) ??
+			findNode(edge.target)?.position ?? { x: 0, y: 0 }
+		);
 	}
 
 	/** Returns measured node dimensions when VueFlow has a usable value. */
 	function getMeasuredDimensions(
 		node: CanvasLayoutNode,
 	): { width: number; height: number } | undefined {
-		return hasMeasuredDimensions(node.dimensions) ? node.dimensions : undefined;
+		return hasMeasuredDimensions(node.measured) ? node.measured : undefined;
 	}
 
 	/** Returns the size that dagre must reserve for a layout node. */
@@ -591,7 +614,7 @@ export function useCanvasLayout(
 		// The agent card is far larger than the default node — without this the
 		// unmeasured fallback below would feed dagre a 96x96 box for it
 		if (node.data.render?.type === CanvasNodeRenderType.Agent) {
-			return { width: AGENT_NODE_SIZE[0], height: AGENT_NODE_SIZE[1] };
+			return { width: DEFAULT_AGENT_WIDTH, height: DEFAULT_AGENT_HEIGHT };
 		}
 
 		// Fallback to default size
@@ -841,7 +864,7 @@ export function useCanvasLayout(
 	 * that cover nothing are left out; callers decide what to do with them.
 	 */
 	function placeStickies(
-		stickies: Array<GraphNode<CanvasNodeData>>,
+		stickies: Array<InternalNode<CanvasNode>>,
 		placementTargets: PositionedBox[],
 		getCoveredTargetIds: (stickyBox: BoundingBox) => Set<string>,
 		getPreferredX?: StickyPreferredXResolver,
@@ -1105,7 +1128,7 @@ export function useCanvasLayout(
 			});
 
 			for (const memberId of groupUnit.memberIds) {
-				const member = findNode<CanvasNodeData>(memberId);
+				const member = findCanvasNode(memberId);
 				if (!member) continue;
 				const box = boundingBoxFromCanvasNode(member);
 				boundingBoxBeforeById.set(memberId, box);
@@ -1116,7 +1139,7 @@ export function useCanvasLayout(
 			}
 
 			for (const stickyId of groupUnit.stickyIds) {
-				const sticky = findNode<CanvasNodeData>(stickyId);
+				const sticky = findCanvasNode(stickyId);
 				if (!sticky) continue;
 				const box = boundingBoxFromCanvasNode(sticky);
 				attachedStickies.push({ id: stickyId, boundingBox: translateBox(box, delta) });
@@ -1132,7 +1155,7 @@ export function useCanvasLayout(
 		const positionedStickyIds = new Set(
 			positionedNodes
 				.filter(({ id }) => {
-					const node = findNode<CanvasNodeData>(id);
+					const node = findCanvasNode(id);
 					return node ? isStickyCanvasNode(node) : false;
 				})
 				.map(({ id }) => id),
@@ -1149,7 +1172,7 @@ export function useCanvasLayout(
 
 		const stickies = nodes
 			.filter(isStickyCanvasNode)
-			.map((node) => findNode<CanvasNodeData>(node.id))
+			.map((node) => findCanvasNode(node.id))
 			.filter(isPresent);
 
 		// A sticky covers a group when it covers the group frame or chip. Use that
@@ -1186,10 +1209,10 @@ export function useCanvasLayout(
 		const finalNodes = positionedRegularNodes
 			.map(({ id, boundingBox }) => {
 				const handleX = boundingBox.width / 2;
-				const handleY =
-					findNode<CanvasNodeData>(id)?.data?.render?.type === CanvasNodeRenderType.Agent
-						? getAgentNodeHandleOffset(boundingBox.height)
-						: boundingBox.height / 2;
+				const handleY = getMainHandleOffset(
+					boundingBox.height,
+					findCanvasNode(id)?.data?.render?.type === CanvasNodeRenderType.Agent,
+				);
 				return {
 					id,
 					x: snapToGrid(boundingBox.x - anchor.x + handleX) - handleX,
@@ -1200,7 +1223,7 @@ export function useCanvasLayout(
 			// corner staying on the grid is the better-looking behavior.
 			.concat(
 				positionedStickies.map(({ id, boundingBox, coverageBox }) => {
-					const node = findNode<CanvasNodeData>(id);
+					const node = findCanvasNode(id);
 					const currentBox = node ? boundingBoxFromCanvasNode(node) : undefined;
 					let x = snapToGrid(boundingBox.x - anchor.x);
 					let y = snapToGrid(boundingBox.y - anchor.y);

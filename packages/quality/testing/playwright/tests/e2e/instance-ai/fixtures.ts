@@ -562,6 +562,8 @@ export const instanceAiTestConfig = {
 		services: ['proxy', 'sandbox'],
 		env: {
 			N8N_ENABLED_MODULES: 'instance-ai',
+			// Keep the legacy runtime until we migrate the proxy recordings and composer assertions.
+			N8N_INSTANCE_AI_ASSISTANT_AGENT_ENABLED: 'false',
 			N8N_INSTANCE_AI_MODEL: 'anthropic/claude-sonnet-4-6',
 			N8N_INSTANCE_AI_MODEL_API_KEY: ANTHROPIC_API_KEY,
 			N8N_INSTANCE_AI_SANDBOX_ENABLED: 'true',
@@ -595,7 +597,7 @@ export const test = base.extend<InstanceAiFixtures>({
 	},
 
 	instanceAiProxySetup: [
-		async ({ n8nContainer, backendUrl, api }, use, testInfo) => {
+		async ({ environment: { stack: n8nContainer }, backendUrl, api }, use, testInfo) => {
 			await api.updateInstanceAiSettings({ searchDisabled: true });
 			// Local-build mode (no Docker container) — skip all proxy setup.
 			// LLM calls go straight to Anthropic, no recording or replay.

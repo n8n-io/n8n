@@ -1,11 +1,18 @@
 import {
+	ImportBlockedErrorDto,
 	isWorkflowPublishBlockedDetails,
+	PROMOTIONS_PROJECT_HAS_OPEN_REVIEWS_CODE,
 	PROMOTIONS_WORKFLOWS_MOVED_CROSS_PROJECT_CODE,
 } from '@n8n/api-types';
 
 import { RestErrorKind, type RestErrorDescriptor } from './rest-error-classifier';
 
 const GENERIC_PUBLIC_MESSAGE = 'Internal server error';
+const packageImportFailureSchema = ImportBlockedErrorDto.schema.pick({
+	preferences: true,
+	skills: true,
+	counts: true,
+});
 
 export type InternalRestErrorBody = {
 	code: number;
@@ -29,6 +36,8 @@ export function serializePublicApiError(descriptor: RestErrorDescriptor): {
 			if (descriptor.meta?.issues !== undefined) {
 				body.issues = descriptor.meta.issues;
 			}
+			const partial = packageImportFailureSchema.safeParse(descriptor.meta);
+			if (partial.success) Object.assign(body, partial.data);
 			// Same reasoning for policy violations: the caller is the one who has to fix
 			// them, so the whole list travels with the response rather than the message alone.
 			if (descriptor.meta?.violations !== undefined) {
@@ -53,6 +62,9 @@ export function serializePublicApiError(descriptor: RestErrorDescriptor): {
 					code: PROMOTIONS_WORKFLOWS_MOVED_CROSS_PROJECT_CODE,
 					workflowIds: descriptor.meta.workflowIds,
 				};
+			}
+			if (descriptor.meta?.code === PROMOTIONS_PROJECT_HAS_OPEN_REVIEWS_CODE) {
+				body.meta = { code: PROMOTIONS_PROJECT_HAS_OPEN_REVIEWS_CODE };
 			}
 			return {
 				status: descriptor.status,

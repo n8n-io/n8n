@@ -38,6 +38,7 @@ export class AgentDefinitionService {
 		savedBy: User | string,
 		ctx: OperationContext,
 		source?: AgentActor,
+		skillPins?: Map<string, string>,
 	): Promise<AgentHistory> {
 		if (!agent.versionId) throw new ConflictError('Agent has no saved version');
 
@@ -50,7 +51,7 @@ export class AgentDefinitionService {
 		if (existing) return existing;
 
 		// Capture skill versions
-		const pins = await this.agentSkillRefs.versionSnapshot(agent, ctx);
+		const pins = skillPins ?? (await this.agentSkillRefs.versionSnapshot(agent, ctx));
 
 		// Insert a new history row
 		const history = await this.historyRepository.saveVersion(
@@ -111,9 +112,16 @@ export class AgentDefinitionService {
 		};
 	}
 
-	async readVersion(version: AgentHistory, ctx: OperationContext = {}): Promise<AgentDefinition> {
+	async readVersion(
+		version: AgentHistory,
+		ctx: OperationContext = {},
+		options: { skills?: 'content' | 'references' } = {},
+	): Promise<AgentDefinition> {
 		const tasks = await this.taskSnapshotRepository.findByVersionId(version.versionId, ctx);
-		const { skillRefs, skills } = await this.agentSkillRefs.readVersion(version, ctx);
+		const { skillRefs, skills } =
+			options.skills === 'references'
+				? { skillRefs: await this.agentSkillRefs.pinnedRefsForVersion(version, ctx), skills: {} }
+				: await this.agentSkillRefs.readVersion(version, ctx);
 		return {
 			...getAgentDefinitionContent(version, skillRefs, skills),
 			tasks: new Map(tasks.map((task) => [task.taskId, getAgentTaskBody(task)])),

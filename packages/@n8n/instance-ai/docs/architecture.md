@@ -82,15 +82,12 @@ graph TB
 
 ## Internal self-healing invocation
 
-`InstanceAiService.startSelfHealingRun` registers one internal run in the existing host lifecycle.
-The CLI `SelfHealingAgentService` prepares the captured workflow baseline and calls
-`createSelfHealingAgent` from this package. The dedicated factory selects its prompt, skill,
-restricted tools, and structured output schema together. It uses the shared SDK loop,
-storage, sandbox, tracing, and billing services.
-
-The producer uses `ia-self-healing:<actorId>` as its storage resource.
-The actor remains separate for authorization and billing.
-Existing resource ownership checks exclude the thread from public chat and conversation history.
+The self-healing producer queues one hidden turn with the internal system agent.
+The provider reloads the investigation and checks the actor and workflow baseline.
+The CLI service calls `createSelfHealingAgent` with Agents memory and checkpoints.
+The agent submits the report through a terminal tool. The provider saves the result
+before it releases the workspace. The actor authorizes the investigation. The proxy
+uses a separate billing identity. Internal threads do not appear in chat history.
 This factory is not a selectable chat profile. It requires a backend candidate verifier.
 See the [self-healing contract](../../../cli/src/modules/instance-ai/self-healing/README.md)
 for invocation input, output, cleanup, and result acceptance.
@@ -332,22 +329,25 @@ a terminal state to prevent infinite loops.
 
 To keep the orchestrator's context lean, tools are stratified into two tiers:
 
-- **Core tools** (always-loaded when registered, as selected by
-  `ALWAYS_LOADED_TOOL_NAMES` in `tools/tool-ids.ts`): `ask_user`, the workflow tools,
-  `workflow_builder_executions`, the credential tools, the data table tools, `search_nodes`, `get_node_types`, `get_node_parameter_options`, `execute_node`, `workflow_builder_build_workflow`,
-  `search_models`, `research`, and `n8n-docs`. `workflow_builder_verify_built_workflow`, `parse-file`, `agents`,
-  `agent_builder_build_agent`, and `mcp-servers` are also direct when their required runtime
-  context or feature is available.
-- **Deferred tools** (behind ToolSearchProcessor): everything else, including
-  the rest of the orchestration surface — discovered
-  on-demand via `search_tools` and activated via `load_tool`
+- **Harness tools** (always loaded when registered, as selected by
+  `ALWAYS_LOADED_TOOL_NAMES` in `tools/tool-ids.ts`): `ask_user`, `leave-onboarding`,
+  `parse-file`, `research`, `n8n-docs`, `web-search`, `fetch-url`, `agent-context`,
+  `mcp-servers`, `conversation-history`, `activity`, `save_user_preference`, and
+  `skills`. The `@n8n/agents` SDK adds its own tools (skills, memory, workspace
+  files, `find_tools`, `call_tool`).
+- **Deferred tools** (behind the `@n8n/agents` tool catalog): every n8n resource
+  tool. The prompt lists their names by tool group: `workflows`, `executions`,
+  `data_tables`, `credentials`, `nodes`, `agents`, `instance` (see
+  `getToolGroup`), and one tool group for each MCP server. The model reads
+  schemas with `find_tools` and runs a tool with `call_tool`, with no load step.
+  Skill tool dependencies stay in the tool catalog too
 
 Two entries in the always-loaded set are pinned for reasons worth knowing before
 changing the list. `n8n-docs` sits next to `research` because the research tool
-directs the model to n8n's own docs for n8n questions; deferring docs priced that
-route at `search_tools` + `load_tool` while web search stayed one call away.
+directs the model to n8n's own docs for n8n questions; deferring docs put that
+route behind tool discovery while web search stayed one call away.
 `mcp-servers` is pinned because it exists for the case where nothing is
-connected, which is exactly when `search_tools` surfaces no MCP tool and the
+connected, which is exactly when the tool catalog lists no MCP tool and the
 model concludes the integration is unavailable.
 
 This follows Anthropic's guidance on tool search for agents with large tool sets.

@@ -1,6 +1,6 @@
 import { Tool } from '@n8n/agents';
-import { UserError } from 'n8n-workflow';
-import { z } from 'zod';
+import { UserError } from '@n8n/errors';
+import { z } from 'zod/v3';
 
 import { sanitizeInputSchema } from '../agent/sanitize-mcp-schemas';
 import type { InstanceAiContext } from '../types';

@@ -28,9 +28,14 @@ const emptySummary: ProvisionSummary = {
 	removed: [],
 };
 
-type TaskOverrides = { schedule?: SystemTaskSchedule; scheduler?: Partial<SchedulerOptions> };
+type TaskOverrides = {
+	schedule?: SystemTaskSchedule;
+	scheduler?: Partial<SchedulerOptions>;
+	initialDelaySeconds?: number;
+};
 
-const task = ({ schedule, scheduler }: TaskOverrides = {}): SystemTask => ({
+const task = ({ schedule, scheduler, initialDelaySeconds }: TaskOverrides = {}): SystemTask => ({
+	initialDelaySeconds,
 	name: 'prune-executions',
 	schedule: schedule ?? { kind: 'interval', intervalSeconds: 60 },
 	target: { scope: 'cluster', scheduler: { retryOnFailure: true, ...scheduler } },
@@ -85,6 +90,12 @@ describe('systemTaskProvisionRequest', () => {
 
 	it('seeds an interval task at now', () => {
 		expect(request().desired[0]?.firstRunAt).toEqual(NOW);
+	});
+
+	it('seeds an interval task after its initial delay without changing the cadence', () => {
+		const { desired } = request({ initialDelaySeconds: 17 });
+		expect(desired[0]?.firstRunAt).toEqual(new Date(NOW.getTime() + 17_000));
+		expect(desired[0]?.schedule).toEqual({ kind: 'interval', intervalSeconds: 60 });
 	});
 
 	it('seeds a cron task at its next fire', () => {
@@ -283,54 +294,6 @@ describe('SystemTaskJobRegistrar', () => {
 				unchanged: 0,
 				removed: 0,
 			});
-		});
-	});
-
-	describe('isProvisioned', () => {
-		it('reports a task with a stored job as provisioned', async () => {
-			const { registrar, jobs, owner } = setup();
-			jobs.existsRunnableByOwner.mockResolvedValue(true);
-
-			await expect(registrar.isProvisioned('prune-executions')).resolves.toBe(true);
-			expect(jobs.existsRunnableByOwner).toHaveBeenCalledExactlyOnceWith(
-				owner.owner('prune-executions'),
-			);
-		});
-
-		it('reports a task without a stored job or with only a disabled or quarantined one as not provisioned', async () => {
-			const { registrar, jobs } = setup();
-			jobs.existsRunnableByOwner.mockResolvedValue(false);
-
-			await expect(registrar.isProvisioned('prune-executions')).resolves.toBe(false);
-		});
-
-		it('reports a task as not provisioned and warns when the store cannot be read', async () => {
-			const error = new Error('connection lost');
-			const { registrar, jobs, logger, errorReporter } = setup();
-			jobs.existsRunnableByOwner.mockRejectedValue(error);
-
-			await expect(registrar.isProvisioned('prune-executions')).resolves.toBe(false);
-			expect(logger.warn).toHaveBeenCalledWith(expect.stringContaining('durable job'), {
-				name: 'prune-executions',
-				error,
-			});
-			expect(errorReporter.error).not.toHaveBeenCalled();
-		});
-
-		it('emits a failed provision check when the store cannot be read, and nothing when it can', async () => {
-			const { registrar, jobs, eventService } = setup();
-
-			jobs.existsRunnableByOwner.mockResolvedValueOnce(false);
-			await registrar.isProvisioned('prune-executions');
-			expect(eventService.emit).not.toHaveBeenCalled();
-
-			jobs.existsRunnableByOwner.mockRejectedValueOnce(new Error('connection lost'));
-			await registrar.isProvisioned('prune-executions');
-
-			expect(eventService.emit).toHaveBeenCalledExactlyOnceWith(
-				'system-task-provision-check-failed',
-				{ name: 'prune-executions' },
-			);
 		});
 	});
 

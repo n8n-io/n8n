@@ -5,6 +5,7 @@ import { DataSource, In, Repository } from '@n8n/typeorm';
 import { BinaryDataFile } from '../entities';
 import type { SourceType } from '../entities';
 import { dbType } from '../entities/abstract-entity';
+import { chunkIds } from '../utils/chunk-ids';
 
 @Service()
 export class BinaryDataRepository extends Repository<BinaryDataFile> {
@@ -22,6 +23,21 @@ export class BinaryDataRepository extends Repository<BinaryDataFile> {
 		return file?.data ?? null;
 	}
 
+	/** The first `maxBytes` of the content, or null when the row is gone. The database cuts the content, so the rest never loads. */
+	async findContentHeadByFileId(fileId: string, maxBytes: number): Promise<Buffer | null> {
+		const tableName = this.getTableName('binary_data');
+		const data = this.getColumnName('data');
+		const fileIdColumn = this.getColumnName('fileId');
+		const [length, id] = dbType === 'postgresdb' ? ['$1', '$2'] : ['?', '?'];
+
+		const rows: Array<{ head: Buffer }> = await this.query(
+			`SELECT SUBSTR(${data}, 1, ${length}) AS head FROM ${tableName} WHERE ${fileIdColumn} = ${id}`,
+			[maxBytes, fileId],
+		);
+
+		return rows[0]?.head ?? null;
+	}
+
 	/** Source that a stored file belongs to, or null when the row is gone. */
 	async findSourceByFileId(
 		fileId: string,
@@ -29,6 +45,19 @@ export class BinaryDataRepository extends Repository<BinaryDataFile> {
 		const file = await this.findOne({ where: { fileId }, select: ['sourceType', 'sourceId'] });
 
 		return file ? { sourceType: file.sourceType, sourceId: file.sourceId } : null;
+	}
+
+	async moveExecutionFilesToSourceId(
+		fileIds: string[],
+		fromSourceId: string,
+		toSourceId: string,
+	): Promise<void> {
+		for (const batch of chunkIds(fileIds)) {
+			await this.update(
+				{ fileId: In(batch), sourceType: 'execution', sourceId: fromSourceId },
+				{ sourceId: toSourceId },
+			);
+		}
 	}
 
 	async deleteByFileIds(fileIds: string[]): Promise<void> {

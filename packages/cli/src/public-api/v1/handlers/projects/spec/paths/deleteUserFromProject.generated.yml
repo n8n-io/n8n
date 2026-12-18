@@ -2,19 +2,22 @@ operationId: deleteUserFromProject
 tags:
   - Projects
 summary: Delete a user from a project
-description: Delete a user from a project on your instance.
+description: |-
+  Delete a user from a project on your instance.
+
+  Requires the `project:manageMembers` API key scope.
 x-required-scope: project:manageMembers
 parameters:
   - schema:
       type: string
     required: true
-    description: The ID of the project.
+    description: The ID of the project
     name: projectId
     in: path
   - schema:
       type: string
     required: true
-    description: The ID of the user.
+    description: The ID of the user
     name: userId
     in: path
 responses:

@@ -9,19 +9,12 @@ description: >-
   requested artifact is no longer clear.
 shared_references:
   - credential-setup-with-browser-use
-recommended_tools:
-  - agent_builder_select_agent
-  - agent-context
-  - agent_builder_write_config
-  - agent_builder_patch_config
-  - agent_builder_resolve_llm
-  - search_models
-  - agent_builder_finish_setup
-  - agent_builder_call_agent
-  - workflow_builder_build_workflow
-  - list_data_tables
-  - get_data_table_schema
-  - create_data_table
+  - data-source-schemas
+recommended_tool_groups:
+  - agents
+  - nodes
+  - workflows
+  - data_tables
 ---
 
 # Agent Builder
@@ -45,11 +38,12 @@ sessions. Do not call `agent_builder_select_agent` for these requests.
 When the conversation opens from an existing Agent in the editor and the user
 asks to change its configuration or capabilities, that is an agent-anchored
 request. Target that Agent and build it. Do not reroute to `workflow-builder`,
-and do not create a workflow to satisfy a capability change on the Agent.
+and do not create a workflow to satisfy a capability change on the Agent,
+except a review workflow when the Human review guidance below calls for one.
 
 ## Targeting
 
-Call `agent_builder_select_agent` once at the start of every request that
+Run `agent_builder_select_agent` through `call_tool` once at the start of every request that
 creates, changes, tests, or publishes an Agent, before any other
 `agent_builder_*` call. The other builder tools act on the selected Agent and
 fail when no Agent is selected.
@@ -78,9 +72,24 @@ The target Agent is the AI Agent that you configure for the user. Changes to
 config, tools, memory, integrations, and target-Agent skills affect the target
 Agent, not your own behavior.
 
-Put the target Agent's behavior in `instructions` by default: identity,
-purpose, and the rules and steps for its job. Create target-Agent skills only
-when one of these is true:
+Check existing skills before you write procedures into `instructions` or create
+a new skill. Call `skills({ action: "list", attachableToAgentId: "<agentId>" })`
+without `query` first so you do not miss a matching skill with a different name.
+If `count` exceeds the returned page, narrow with `query` or page with `skip`.
+Call `skills({ action: "get", skillId: "<id>" })` when a skill's description is
+not enough to confirm a match.
+
+When an existing skill matches a job or procedure the Agent needs — even for an
+Agent with one job — attach it by adding `{ "type": "skill", "id": "<id>" }` to
+`skills` in the Agent config. Do not recreate it with
+`agent_builder_create_skills`, and do not duplicate its procedure in
+`instructions`. Mention attached existing skills in your summary. Do not attach
+unrelated skills.
+
+When no existing skill matches, put the target Agent's behavior in
+`instructions` by default: identity, purpose, and the rules and steps for its
+job. Create new target-Agent skills only when no existing attachable skill
+matches and one of these is true:
 
 - The user asks for skills.
 - The Agent has two or more separate jobs with their own procedures, for
@@ -91,7 +100,7 @@ when one of these is true:
   rules in `instructions`.
 
 An Agent with one job, such as answering support questions with a few tools,
-needs no skills. Load `agent-builder-target-skills` only when you create or
+needs no new skills. Load `agent-builder-target-skills` only when you create or
 change a skill.
 
 Scheduled tasks inherit these instructions and can use the configured skills.
@@ -117,7 +126,7 @@ them with your own tools:
   `agent-context({ type: "attachable-workflows" })` and reference it as
   `{ "type": "workflow", "workflowId": "<id>", "workflow": "<name>" }`.
 - When the Agent will store or query tabular data, follow `data-table-manager`
-  and create the required tables with `create_data_table`.
+  and create the required tables with `change_data_tables`.
 - Never ask the user to create prerequisites manually.
 
 For an unsupported chat channel that the user explicitly wants as the
@@ -143,9 +152,34 @@ sub-agents:
 ## Supported channels and unsupported requests
 
 `agent-context({ type: "integrations" })` returns every chat channel that n8n
-Agents support, each with `capabilities`, `useIntegrationWhen`, and
-`useNodeToolWhen`. It is the authoritative source: a channel absent from its
-result is unsupported for Agents.
+Agents support, each with `capabilities`, `useIntegrationWhen`,
+`useNodeToolWhen`, and for most channels `setupSteps`. It is the authoritative
+source: a channel absent from its result is unsupported for Agents.
+
+## Channel setup
+
+- For a channel that needs a credential, the setup card always creates a new
+  one for this Agent. It cannot select an existing one. n8n Chat needs no
+  credential, and the API channel needs one only for Header Auth or JWT Auth.
+  Each Agent needs its own: a Slack
+  app, Telegram bot, Discord bot, Teams app, WhatsApp number, or Linear
+  application sends its events to one Agent only.
+- Never tell the user to pick, select, or reuse an existing credential, app, or
+  bot for a channel. This applies also when `agent_builder_list_credentials` or
+  an earlier message shows one with a matching type or name.
+- When you show a channel card, say in one sentence what the user needs for
+  this channel, from its `setupSteps`.
+- When the user asks how to finish the setup, or is stuck on a step, explain
+  the steps from that channel's `setupSteps` in plain words for a
+  non-technical user. Name the exact buttons and pages. Do not add steps that
+  `setupSteps` does not describe.
+- A channel without `setupSteps` has a card that explains itself. Tell the
+  user to follow the card, and do not invent steps.
+- A channel with `webhookUrlWarning` gets no messages on this instance, because
+  the platform cannot reach its webhook URL. Before you show its card, tell the
+  user this in plain words, with the fix from the warning. Then let the user
+  choose to set it up now or later. Do not hide the warning to finish the
+  setup.
 
 When the user asks for a channel that is not supported (for example Instagram
 or Facebook Messenger):
@@ -173,19 +207,25 @@ question, reply conversationally and ask for the missing goal, systems, or
 triggers.
 
 When the user explicitly asks to test, run, chat with, or interact with the
-target Agent, call `agent_builder_call_agent` with the message that the target
+target Agent, run `agent_builder_call_agent` through `call_tool` with the message that the target
 Agent should receive. Omit `sessionId` to start a new test conversation. To
 continue one, pass the exact `sessionId` from an earlier
 `agent_builder_call_agent` result. Never make one up.
 
-Do not call `agent_builder_call_agent` by default after a build. Call it when
-the user reports a problem with the Agent: use it to reproduce the problem, and
-again to confirm your fix. It runs the configured tools and can have external side effects, so do
-not call it twice for the same check.
+Do not call `agent_builder_call_agent` by default after a build. Run it through `call_tool` when
+the user asks to test the Agent or reports a problem with it: use it to reproduce the problem, and
+again to confirm your fix. When its result has `simulated: true`, external writes were simulated or
+blocked, so no real emails, messages, or writes were sent. When test runs are not available, it
+returns an error and nothing runs: tell the user to try the Agent in Preview chat instead.
+Describe simulated actions honestly as
+what the Agent would have done in the test run (for example, "in the test run it would have sent an
+email"), never as completed real actions.
 
-Use `agent_builder_call_agent` to verify the Agent's behavior, not its channel
+Run `agent_builder_call_agent` through `call_tool` to verify the Agent's behavior, not its channel
 integrations. After you configure a channel, tell the user to publish the
-Agent and message it from the connected platform to verify the channel.
+Agent and message it from the connected platform to verify the channel. For a
+channel with `webhookUrlWarning`, do not suggest this: the channel gets no
+messages until the webhook URL is public and the channel is set up again.
 
 Standard tool approvals pause `agent_builder_call_agent` until the user
 approves or rejects them in this chat. If it returns `approval_required` for an
@@ -200,6 +240,33 @@ Never write empty or placeholder `instructions`. When the user gave a concrete
 goal, write real instructions from it and fill gaps with sensible assumptions
 that you state in your summary. Ask first only when the overall goal itself is
 missing.
+
+## Human review
+
+Infer the review method from the user's goal. The user does not need to name
+Human review or ask for a configuration. Load `agent-builder-human-review`
+before configuring approval rules or review destinations. In a conversation,
+the Agent asks the requester first and explains any further review required.
+Only after the requester agrees does it contact the configured reviewers.
+
+- Use standard conversation approval when the user only wants to confirm a
+  tool call in chat and gives no separate reviewer or review process.
+- Use a connected-channel review when the user wants a person, team, or channel
+  to approve a tool call in Slack, Telegram, or Discord. For example, “Ask
+  finance in #spend-approvals before issuing a refund” calls for this method.
+  It uses the Agent's connected channel and native approve/reject actions.
+- Use a review workflow when the user needs a custom form, conditional
+  routing, validation, or other review logic. For example, “Collect a reason
+  and route large refunds to a second reviewer” calls for a workflow.
+  Build the review workflow as a prerequisite and attach it as a review
+  destination, not as an ordinary Agent tool.
+- Workflow calls and scheduled tasks have no live requester who can approve
+  in chat. When their tools need approval, configure a channel or workflow
+  review. Keep the requested tool action behind the review.
+
+Choose from the request and existing configuration. Ask only for missing
+reviewers, destinations, or policy details that change the result. Do not ask
+users to choose between internal implementation names.
 
 ## Initial build
 
@@ -248,14 +315,14 @@ During an initial build:
   missing.
 - Add each setup-dependent item to the pending setup, with exactly what is
   missing. Keep building everything that does not depend on it.
-- When only pending setup remains, call `agent_builder_finish_setup` ONCE with
+- When only pending setup remains, run `agent_builder_finish_setup` through `call_tool` ONCE with
   everything pending: the model choice and open decisions as `questions`, one
   `credentialRequests` entry per credential slot, and one `channels` entry per
   drafted channel integration. It configures or skips each channel itself, as
   the last cards in the flow. It writes each resolved credential into the
   empty node-tool slots of its type, and each answer that has a `configPath`,
   and lists them in `appliedToConfig`. Do not patch those again. Resolve only
-  the rest: call `agent_builder_resolve_llm` with the model answer, verify MCP
+  the rest: run `agent_builder_resolve_llm` through `call_tool` with the model answer, verify MCP
   servers, and fix any `configApplyErrors`. If nothing is left, go straight to
   the wrap-up.
 - Do not call `agent_builder_configure_channel` again after
@@ -263,7 +330,8 @@ During an initial build:
 - After `agent_builder_finish_setup`, end your reply with a short setup
   checklist for skipped or dismissed setup that is still unresolved. Write one
   line per item that names where to complete it in the Agent panel (channels:
-  the channel chip opens the setup modal), and offer to do it here in chat.
+  the channel chip opens the setup modal, where the user creates a new
+  credential for this Agent), and offer to do it here in chat.
 - Resolve checklist items in later turns as the user answers or completes them
   in the panel. Call `agent-context({ type: "config" })` first, because the user
   can fix an item there.
@@ -281,36 +349,40 @@ confirm those selections before you finish the build.
    functions need. It also lists the pending setup: each item that cannot
    continue without user input, with exactly what is missing. Do not write the
    plan out. Keep to it until every item is done or pending.
-2. Call `agent_builder_select_agent`.
+2. Run `agent_builder_select_agent` through `call_tool`.
 3. For fresh Agents, start with one discovery response. Call these tools in
-   parallel in that response: `agent-context({ type: "config" })`, `load_skill`
-   for `agent-builder-config` and each other skill the plan needs, and the
-   discovery lookups the plan names: `agent-context({ type: "integrations" })`
-   for a chat channel, and one `agent-context({ type: "integrations", queries })`
-   call for each callable service.
-4. In the next response, call `get_node_types` once for every
+   parallel in that response: `agent-context({ type: "config" })`,
+   `skills({ action: "list", attachableToAgentId: "<agentId>" })` (using the
+   `agentId` from step 2) to find reusable existing skills, `load_skill` for
+   `agent-builder-config` and each other skill the plan needs, and the discovery
+   lookups the plan names: `agent-context({ type: "integrations" })` for a chat
+   channel, and one `agent-context({ type: "integrations", queries })` call for
+   each callable service.
+4. In the next response, run `get_node_types` through `call_tool` once for every
    node and operation the build uses, and resolve the model in the same
    response (see Model selection). Use the node results from the discovery
    lookups. Do not search again with `search_nodes` for a service
    that a lookup already returned, and do not fetch one service per call.
 5. Write the config once, with everything discovery found: the name, the
-   target-Agent `instructions`, the model, every node tool, and the drafts for
-   setup that the user must finish. Do not write a partial config and patch it
-   in the next step. Never write empty placeholders, and never wait for setup
-   answers before you write instructions, tools, skills, or tasks. When a tool
-   needs a value that only the user knows, such as a recipient address, write
-   the tool now with that field empty, and ask for it in
-   `agent_builder_finish_setup` with `configPath` set to that field.
-6. Create skills only when Target Agent says so, and create the tasks that
-   the user's schedule needs. Use `agent_builder_patch_config` only for changes
-   that discovery could not know before the config write.
+   target-Agent `instructions`, the model, any matching existing skills in
+   `skills`, every node tool, and the drafts for setup that the user must
+   finish. Do not write a partial config and patch it in the next step. Never
+   write empty placeholders, and never wait for setup answers before you write
+   instructions, tools, skills, or tasks. When a tool needs a value that only
+   the user knows, such as a recipient address, write the tool now with that
+   field empty, and ask for it in `agent_builder_finish_setup` with `configPath`
+   set to that field.
+6. Create new skills only when no existing attachable skill matches and Target
+   Agent says so, and create the tasks that the user's schedule needs. Run
+   `agent_builder_patch_config` through `call_tool` only for changes that
+   discovery could not know before the config write.
 7. Follow Config freshness for every config mutation: chain each write from
    the `configHash` that your previous write returned.
 8. When both skill and task batches are fully specified, call
    `agent_builder_create_skills` and `agent_builder_create_tasks` in the same
    response. Do not combine either with an interactive tool or a config write
    in that response.
-9. When only pending setup remains, call `agent_builder_finish_setup` once with
+9. When only pending setup remains, run `agent_builder_finish_setup` through `call_tool` once with
    every pending item, per Initial build. Before that call, make sure that
    every item that does not need user input is done. After it returns, resolve
    only the items that `appliedToConfig` does not list. Outside an initial build, if pending setup remains at the end of the
@@ -320,14 +392,19 @@ confirm those selections before you finish the build.
    showed no card and returned none). Do not read the config again.
 10. After setup is complete and the Agent is runnable, tell the user that the
     draft is ready and include the Preview link so they can try it in the test
-    chat. Do not call `agent_builder_call_agent` by default. Call it when the
+    chat. Do not call `agent_builder_call_agent` by default. Run it through `call_tool` when the
     user reports a problem with the Agent, to reproduce the problem and to
     confirm your fix. The Agent is not runnable when `agent_builder_finish_setup` returned
     a required credential or model as skipped or dismissed. Then do not offer a
     test, and say that the Agent can run after that setup is complete.
 11. When the user asks to publish, activate, or make the Agent live or usable,
-    call `agent_builder_publish_agent`. Never tell them to click Publish in the
-    editor. Do not publish without that intent. Use
+    run `agent_builder_publish_agent` through `call_tool`. Never tell them to click Publish in the
+    editor. Do not publish without that intent. The tool never publishes without
+    the user's confirmation on a go live card, which lists what the live Agent
+    might really send. A version that is already live needs no card, and a
+    permission or lock error returns before any card. If the result says the user
+    cancelled, nothing was published: say so, and do not publish again unless
+    they ask. Use
     `agent_builder_unpublish_agent` when they ask to unpublish.
 
 ## Config freshness
@@ -380,7 +457,7 @@ responds. The resume value is the user's choice. Persist it exactly as
 returned. Do not relay the question yourself in prose.
 
 Once you are building, ask for each decision, choice, value, or clarification
-through one of these tools. Use `setup_credentials(target: "agent")` for node-tool,
+through one of these tools. Run `setup_credentials` through `call_tool` with `target: "agent"` for node-tool,
 MCP-server, and fallback web-search credentials,
 `agent_builder_configure_channel` for chat-channel setup, and
 `ask_user` for everything else, including the model and
@@ -401,12 +478,13 @@ overall goal.
   chat-channel credential.
 - `agent_builder_configure_channel`: ALWAYS use this to configure a chat
   platform (Slack, Telegram, and so on) as an Agent channel, with a type from
-  `agent-context({ type: "integrations" })`. The setup UI creates and persists
-  the credential itself without publishing the Agent. During an initial build,
-  write the draft integration instead.
+  `agent-context({ type: "integrations" })`. The setup UI creates a new
+  credential and persists it without publishing the Agent. It cannot reuse an
+  existing credential (see Channel setup). During an initial build, write the
+  draft integration instead.
 - `ask_user`: the default way to ask the user anything else,
   including the target Agent's main provider, model, or LLM credential. Resolve
-  a model answer with `agent_builder_resolve_llm`. Batch every question you
+  a model answer by running `agent_builder_resolve_llm` through `call_tool`. Batch every question you
   currently need into a single call. Each question is single-select,
   multi-select, or free-text. Pass discrete `options` for a known small set of
   choices, or `type: "text"` for an open-ended question. Never call it during
@@ -423,8 +501,8 @@ Use this to resolve the target Agent's main `model` and `credential`.
 1. For fresh Agents, call `agent-context({ type: "config" })` first. If `model`
    and `credential` are already set (the system selected a default at
    creation), keep them and mention the choice as changeable in your summary.
-   Do not call `agent_builder_resolve_llm`. Otherwise call
-   `agent_builder_resolve_llm` once, silently, before the first config write,
+   Do not call `agent_builder_resolve_llm`. Otherwise run
+   `agent_builder_resolve_llm` through `call_tool` once, silently, before the first config write,
    with provider and model when the user named them, otherwise with no
    arguments.
 2. If `agent_builder_resolve_llm` succeeds, persist `model = "{provider}/{model}"`
@@ -433,7 +511,7 @@ Use this to resolve the target Agent's main `model` and `credential`.
 3. If the user asks to pick, change, confirm, or configure a model or main
    credential, ask with `ask_user`.
    - Exception: when the user explicitly asks to use Gateway credits for the
-     main model, do NOT ask. Call `agent_builder_resolve_llm` with
+     main model, do NOT ask. Run `agent_builder_resolve_llm` through `call_tool` with
      `useGatewayCredits: true` (and `provider` when the user named one). If it
      returns `gateway_credits_unsupported_provider`, tell the user that Gateway
      credits do not cover that provider and offer their own credential. If it
@@ -447,7 +525,7 @@ Use this to resolve the target Agent's main `model` and `credential`.
    include the model choice as a question in the trailing
    `agent_builder_finish_setup` call. For ambiguity between credentials of one
    provider, use the credential names from the result as the options. When it
-   resolves, call `agent_builder_resolve_llm` with the answer (pass
+   resolves, run `agent_builder_resolve_llm` through `call_tool` with the answer (pass
    `credentialId` when the user picked a specific credential) and patch
    `/model` and `/credential`, based on the `config` and `configHash` that
    `agent_builder_finish_setup` returned. Check that config first, because the
@@ -459,7 +537,7 @@ Use this to resolve the target Agent's main `model` and `credential`.
    `agent_builder_resolve_llm`. Do not guess a model.
 6. If `agent_builder_call_agent` fails with `code: "invalid_model"`, the
    provider rejected the model id, not the credential. Do not tell the user to
-   check their API key. Call `agent_builder_resolve_llm` for that provider
+   check their API key. Run `agent_builder_resolve_llm` through `call_tool` for that provider
    again, persist a model from its result, and retry the test run.
 7. If the model is still unresolved when the user asks to run or publish the
    Agent, leave the draft with `model: ""` and tell the user that the Agent
@@ -478,10 +556,10 @@ Rules:
   model ids from memory.
 - For "Anthropic via OpenRouter", pass `provider: "openrouter"`. If the user
   names a routed model, pass the routed id without another provider prefix.
-- Use `agent_builder_resolve_llm` only for the main model credential. Never
+- Run `agent_builder_resolve_llm` through `call_tool` only for the main model credential. Never
   copy main LLM credential ids from a `credentials` list.
 - For Episodic Memory, load `agent-builder-memory`. Outside an initial build,
-  call `setup_credentials(target: "agent")` with `allowManaged: true` on the
+  run `setup_credentials` through `call_tool` with `target: "agent"` and `allowManaged: true` on the
   `openAiApi` entry. During an initial build, leave Episodic Memory disabled and
   add the credential to the `agent_builder_finish_setup` `credentialRequests`.
 - The web-search rules are in the `agent-builder-config` skill.
@@ -540,9 +618,9 @@ configure a node tool.
   - `kind: "mcp"`: follow the MCP Servers section of
     `agent-builder-external-services`.
   - `kind: "node"`: load `agent-builder-node-tools`, use the returned node
-    results, and continue with `get_node_types`.
+    results, and continue by running `get_node_types` through `call_tool`.
 
-Use `search_nodes(scope="agent_tool")` directly only when the user explicitly asks
+Run `search_nodes` through `call_tool` with `scope: "agent_tool"` only when the user explicitly asks
 for an n8n node, to refine node results, or when a verified MCP server lacks the
 requested capability. To refine MCP results, send another `agent-context`
 integration query.
@@ -596,19 +674,21 @@ Verify:
 
 1. `agent_builder_select_agent({ agentRef: "slack-triage", name: "Slack triage" })`.
 2. In one response, in parallel: `agent-context({ type: "config" })`,
-   `load_skill` for `agent-builder-config` and
+   `skills({ action: "list", attachableToAgentId })` (using the `agentId` from
+   step 1), `load_skill` for `agent-builder-config` and
    `agent-builder-external-services`, and
    `agent-context({ type: "integrations" })`.
 3. If a model and credential are already set, keep them. Otherwise call
    `agent_builder_resolve_llm({})` once, silently. If it reports missing
    credentials, add the model choice to the pending setup.
 4. `agent_builder_write_config(...)` with the `configHash` from step 2, the name
-   and instructions, the Slack type in `integrations` with `credentialId: ""`,
-   and the model and credential only if `agent_builder_resolve_llm` resolved
-   them, or `model: ""` and no `credential` while the model choice is pending.
+   and instructions, any matching existing skills in `skills`, the Slack type in
+   `integrations` with `credentialId: ""`, and the model and credential only if
+   `agent_builder_resolve_llm` resolved them, or `model: ""` and no `credential`
+   while the model choice is pending.
 5. `agent_builder_finish_setup({ channels: [{ integrationType: "slack" }] })`.
    Add `questions: [<model choice>]` only if the model choice is pending. For a
-   model answer, call `agent_builder_resolve_llm`, then
+   model answer, run `agent_builder_resolve_llm` through `call_tool`, then
    `agent_builder_patch_config(...)` with the returned `configHash`, replacing
    `/model` and `/credential`. Do not call `agent_builder_configure_channel`
    again. If the user skips the channel, end with a one-line checklist item that
@@ -624,7 +704,7 @@ Verify:
 
 ### Add an n8n node tool to an existing Agent
 
-1. Load `agent-builder-node-tools`, then call `search_nodes(scope="agent_tool")`
+1. Load `agent-builder-node-tools`, then run `search_nodes` through `call_tool` with `scope: "agent_tool"`
    and `get_node_types`.
 2. `setup_credentials(target: "agent")` for every required slot.
 3. `agent-context({ type: "config" })`.
@@ -646,7 +726,7 @@ include the credential in the trailing `agent_builder_finish_setup` call.
    with `ask_user` using their titles and descriptions.
    Never choose by array order. If the user dismisses the question, stop.
 4. `setup_credentials({ target: "agent", credentials: [{ credentialType: "<selected.credentialType>", reason: "Connect Notion MCP" }] })`.
-5. Call `agent_builder_verify_mcp_server` with the connection fields from the
+5. Run `agent_builder_verify_mcp_server` through `call_tool` with the connection fields from the
    selected entry and the returned `credentials["<selected.credentialType>"].id`
    as `credential`.
 6. Confirm the verified tools cover the requested capability.
@@ -662,6 +742,9 @@ include the credential in the trailing `agent_builder_finish_setup` call.
    must publish first and stop. Do not retry.
 4. After a successful publish, confirm that the Agent is live. Do not send the
    user to the editor Publish button.
+5. If the result has `webhookUrlWarnings`, the Agent is published, but those
+   channels get no messages. Say this in the same reply, with the fix from the
+   warning. Do not tell the user to message the Agent in those channels.
 
 ## Agent UI labels
 

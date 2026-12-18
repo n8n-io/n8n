@@ -23,6 +23,8 @@ interface CalloutProps {
 	slim?: boolean;
 	roundCorners?: boolean;
 	onlyBottomBorder?: boolean;
+	/** Stretch the message to the full width, so content in it can align to the right edge */
+	stretchMessage?: boolean;
 }
 
 defineOptions({ name: 'N8nCallout' });
@@ -40,7 +42,12 @@ const classes = computed(() => [
 	props.slim ? $style.slim : '',
 	props.roundCorners ? $style.round : '',
 	props.onlyBottomBorder ? $style.onlyBottomBorder : '',
+	props.stretchMessage ? $style.stretchMessage : '',
 ]);
+
+// A stretched message with no actions has nothing after it to space from, so it gets no space.
+// Written as text, so a callout that is not stretched renders the same nodes as before.
+const NBSP = '\u00a0';
 
 const getIcon = computed(
 	() => props.icon ?? CALLOUT_DEFAULT_ICONS?.[props.theme] ?? CALLOUT_DEFAULT_ICONS.info,
@@ -66,10 +73,10 @@ const getIconSize = computed<IconSize>(() => {
 				</N8nTooltip>
 				<N8nIcon v-else :icon="getIcon" :size="getIconSize" />
 			</div>
-			<N8nText size="small">
+			<N8nText size="small" :class="$style.text">
 				<slot />
 			</N8nText>
-			&nbsp;
+			{{ !stretchMessage || $slots.actions ? NBSP : '' }}
 			<slot name="actions" />
 		</div>
 
@@ -120,6 +127,18 @@ const getIconSize = computed<IconSize>(() => {
 .messageSection {
 	display: flex;
 	align-items: center;
+}
+
+.stretchMessage {
+	.messageSection,
+	.text {
+		flex: 1;
+		min-width: 0;
+	}
+}
+
+.text {
+	--n8n-markdown--font-size--base: var(--font-size--2xs);
 }
 
 .info,

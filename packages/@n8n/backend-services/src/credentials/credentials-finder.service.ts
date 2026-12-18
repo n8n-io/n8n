@@ -7,7 +7,11 @@ import {
 	type User,
 } from '@n8n/db';
 import { Service } from '@n8n/di';
-import { hasGlobalScope, RESOURCES } from '@n8n/permissions';
+import {
+	hasGlobalScope,
+	IMPLICIT_TEAM_PROJECT_MEMBER_ROLE_SLUGS,
+	RESOURCES,
+} from '@n8n/permissions';
 import type { CredentialSharingRole, ProjectRole, Scope } from '@n8n/permissions';
 import { RoleService } from '../services/role.service';
 
@@ -37,6 +41,11 @@ export type UnusableCredential = {
 	exists: boolean;
 	/** The project that owns it, or `null` when it is gone or has no owner. */
 	ownerProject: Project | null;
+};
+
+export type CredentialUsabilityOptions = {
+	ignoreGlobalUseScope?: boolean;
+	excludeSeeOnlyRoles?: boolean;
 };
 
 @Service()
@@ -142,6 +151,16 @@ export class CredentialsFinderService {
 			includeInstanceCredentials: options.includeInstanceCredentials ?? false,
 			includeSharedProject: options.includeSharedProject ?? false,
 		});
+	}
+
+	async findProjectCredentialsByIds(
+		credentialIds: string[],
+		options: { includeSharedProject?: boolean } = {},
+	): Promise<CredentialsEntity[]> {
+		return await this.credentialAccessRepository.findProjectCredentialsByIds(
+			credentialIds,
+			options.includeSharedProject ?? false,
+		);
 	}
 
 	/**
@@ -283,15 +302,11 @@ export class CredentialsFinderService {
 	 * owner too, since nobody can use a row that is gone.
 	 *
 	 * A `null` user cannot use anything — every id comes back, described as it is.
-	 *
-	 * @param ignoreGlobalUseScope - answer for this user's own access only, as if
-	 * they held no instance-wide `credential:use`. Redaction asks this way: an
-	 * Owner must not see execution data through a grant nobody else has.
 	 */
 	async findUnusableCredentialsForUser(
 		user: User | null,
 		credentialIds: string[],
-		{ ignoreGlobalUseScope = false }: { ignoreGlobalUseScope?: boolean } = {},
+		{ ignoreGlobalUseScope = false, excludeSeeOnlyRoles = true }: CredentialUsabilityOptions = {},
 	): Promise<UnusableCredential[]> {
 		if (credentialIds.length === 0) return [];
 
@@ -314,7 +329,7 @@ export class CredentialsFinderService {
 			CREDENTIAL_USABILITY_SCOPES,
 			// Ask for this user's own access, ignoring an instance-wide grant, so the
 			// answer matches what a colleague with no elevated scopes would get.
-			ignoreGlobalUseScope ? { ignoreGlobalOverride: true } : {},
+			{ ignoreGlobalOverride: ignoreGlobalUseScope, excludeSeeOnlyRoles },
 		);
 
 		return await this.describeCredentials(credentialIds.filter((id) => !usableIds.has(id)));
@@ -368,22 +383,41 @@ export class CredentialsFinderService {
 			access,
 		);
 
-		// Also include global credentials if scopes allow read-only access.
-		if (!options.ignoreGlobalOverride) {
-			if (this.hasGlobalReadOnlyAccess(scopes)) {
-				const globalIds = await this.credentialAccessRepository.findGlobalProjectCredentialIds(
-					credentialIds,
-					false,
+		// The instance owner and admins are members of every team project through
+		// their instance role, with no project relation. Their own access therefore
+		// covers every credential shared with a team project, but not one that only
+		// a personal project holds.
+		if (
+			access &&
+			options.ignoreGlobalOverride &&
+			IMPLICIT_TEAM_PROJECT_MEMBER_ROLE_SLUGS.includes(user.role.slug)
+		) {
+			const remainingIds = credentialIds.filter((id) => !result.has(id));
+			if (remainingIds.length > 0) {
+				const teamIds = await this.credentialAccessRepository.findTeamProjectCredentialIds(
+					remainingIds,
+					access.credentialRoles,
 				);
-				for (const id of globalIds) result.add(id);
-			} else if (this.hasGlobalConnectAccess(scopes)) {
-				// Only end-user (resolvable) global credentials grant connect access.
-				const globalIds = await this.credentialAccessRepository.findGlobalProjectCredentialIds(
-					credentialIds,
-					true,
-				);
-				for (const id of globalIds) result.add(id);
+				for (const id of teamIds) result.add(id);
 			}
+		}
+
+		// Also include global credentials if scopes allow read-only access. Every user
+		// may use a global credential, so this applies even when the instance-wide
+		// override is ignored.
+		if (this.hasGlobalReadOnlyAccess(scopes)) {
+			const globalIds = await this.credentialAccessRepository.findGlobalProjectCredentialIds(
+				credentialIds,
+				false,
+			);
+			for (const id of globalIds) result.add(id);
+		} else if (this.hasGlobalConnectAccess(scopes)) {
+			// Only end-user (resolvable) global credentials grant connect access.
+			const globalIds = await this.credentialAccessRepository.findGlobalProjectCredentialIds(
+				credentialIds,
+				true,
+			);
+			for (const id of globalIds) result.add(id);
 		}
 
 		return result;

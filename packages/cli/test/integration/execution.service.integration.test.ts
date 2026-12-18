@@ -64,6 +64,10 @@ describe('ExecutionService', () => {
 			mock(),
 			mock(),
 			mock(),
+			mock(),
+			mock(),
+			mock(),
+			mock(),
 		);
 
 		owner = await createOwner();
@@ -117,6 +121,7 @@ describe('ExecutionService', () => {
 				jsonSizeBytes: 0,
 				binaryDataSizeBytes: 0,
 				usedPrivateCredentials: false,
+				startedById: null,
 				annotation: {
 					tags: expect.arrayContaining([]),
 					vote: null,
@@ -959,6 +964,7 @@ describe('ExecutionService', () => {
 			jsonSizeBytes: 0,
 			binaryDataSizeBytes: 0,
 			usedPrivateCredentials: false,
+			startedById: null,
 		};
 
 		afterEach(async () => {

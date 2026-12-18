@@ -2,13 +2,16 @@ operationId: changeRole
 tags:
   - User
 summary: Change a user's global role
-description: Change a user's global role
+description: |-
+  Change a user's global role
+
+  Requires the `user:changeRole` API key scope.
 x-required-scope: user:changeRole
 parameters:
   - schema:
       type: string
     required: true
-    description: The ID of the user.
+    description: The ID of the user
     name: userId
     in: path
 requestBody:

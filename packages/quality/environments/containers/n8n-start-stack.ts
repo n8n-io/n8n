@@ -7,6 +7,7 @@ import { createServiceStack, writeDevEnvFile } from './service-stack';
 import type { CloudflaredResult } from './services/cloudflared';
 import type { KentResult } from './services/kent';
 import type { KeycloakResult } from './services/keycloak';
+import type { LiteLlmResult } from './services/litellm';
 import type { MailpitResult } from './services/mailpit';
 import type { NgrokResult } from './services/ngrok';
 import { services as SERVICE_REGISTRY } from './services/registry';
@@ -37,6 +38,14 @@ const log = {
 	header: (msg: string) => console.log(`\n${colors.bright}${colors.cyan}${msg}${colors.reset}\n`),
 };
 
+function printLiteLlm(result: LiteLlmResult) {
+	log.header('AI Gateway (LiteLLM)');
+	log.info(`Models: ${result.meta.models.join(', ')}`);
+	for (const { method, baseUrl, login } of result.meta.logins) {
+		log.info(`${method.padEnd(18)} ${colors.cyan}${baseUrl}${colors.reset}  ${login}`);
+	}
+}
+
 function showHelp() {
 	console.log(`
 ${colors.bright}n8n Stack Manager${colors.reset}
@@ -51,6 +60,8 @@ ${colors.yellow}Options:${colors.reset}
   --services <list> Comma-separated services (e.g. postgres,redis,mailpit,proxy,kafka)
   --postgres        Use PostgreSQL instead of SQLite
   --engine          Run engine v2 in its own container (implies --postgres, not for --services-only)
+  --split-engine-roles
+                    Run each engine role in its own container (implies --engine)
   --queue           Enable queue mode (requires PostgreSQL)
   --source-control  Enable source control (Git) container for testing
   --oidc            Enable OIDC testing with Keycloak (requires PostgreSQL)
@@ -120,6 +131,7 @@ ${Object.keys(BASE_PERFORMANCE_PLANS)
   pnpm services --services postgres
   pnpm services --services postgres,redis
   pnpm services --services postgres,mailpit,proxy
+  pnpm services --services litellm
 
   ${colors.bright}# Parallel instances${colors.reset}
   npm run stack --name test-1
@@ -135,6 +147,19 @@ ${colors.yellow}Notes:${colors.reset}
 `);
 }
 
+export function parseStackEnv(values: string[]): Record<string, string> {
+	const env: Record<string, string> = {};
+	for (const entry of values) {
+		const separator = entry.indexOf('=');
+		if (separator < 1) {
+			log.warn('Invalid env format (expected KEY=VALUE)');
+			continue;
+		}
+		env[entry.slice(0, separator)] = entry.slice(separator + 1);
+	}
+	return env;
+}
+
 async function main() {
 	const { values } = parseArgs({
 		args: process.argv.slice(2),
@@ -143,6 +168,7 @@ async function main() {
 			'services-only': { type: 'boolean' },
 			postgres: { type: 'boolean' },
 			engine: { type: 'boolean' },
+			'split-engine-roles': { type: 'boolean' },
 			queue: { type: 'boolean' },
 			services: { type: 'string' },
 			'source-control': { type: 'boolean' },
@@ -171,6 +197,8 @@ async function main() {
 	}
 
 	const servicesOnly = values['services-only'] ?? false;
+	const splitEngineRoles = values['split-engine-roles'] ?? false;
+	const useEngine = Boolean(values.engine) || splitEngineRoles;
 
 	// Build services array from CLI flags
 	const validServiceNames = new Set(Object.keys(SERVICE_REGISTRY));
@@ -196,8 +224,8 @@ async function main() {
 
 	// Build configuration
 	const config: N8NConfig = {
-		postgres: Boolean(values.postgres || values.engine),
-		...(values.engine ? { engine: 'container' as const } : {}),
+		postgres: Boolean(values.postgres) || useEngine,
+		...(useEngine ? { engine: 'container' as const, splitEngineRoles } : {}),
 		services,
 		projectName:
 			values.name ??
@@ -237,13 +265,14 @@ async function main() {
 		if (values.queue || values.mains || values.workers) {
 			log.warn('Performance plans use SQLite only. Queue mode ignored.');
 		}
-		if (values.engine) {
+		if (useEngine) {
 			log.warn('Performance plans use SQLite only. Engine v2 ignored.');
 		}
 
 		config.resourceQuota = plan;
 		config.postgres = false; // Force SQLite for performance plans
 		delete config.engine; // Engine v2 needs Postgres
+		delete config.splitEngineRoles;
 		config.mains = 1; // Force single instance for performance plans
 		config.workers = 0;
 
@@ -252,21 +281,7 @@ async function main() {
 		);
 	}
 
-	// Parse environment variables
-	if (values.env && values.env.length > 0) {
-		config.env = {};
-
-		for (const envStr of values.env) {
-			const [key, ...valueParts] = envStr.split('=');
-			const value = valueParts.join('='); // Handle values with = in them
-
-			if (key && value) {
-				config.env[key] = value;
-			} else {
-				log.warn(`Invalid env format: ${envStr} (expected KEY=VALUE)`);
-			}
-		}
-	}
+	if (values.env?.length) config.env = parseStackEnv(values.env);
 
 	// Services-only mode: start containers, write .env, no n8n
 	if (servicesOnly) {
@@ -274,7 +289,7 @@ async function main() {
 			log.error('No services specified. Use flags like --postgres, --redis, --mailpit, etc.');
 			process.exit(1);
 		}
-		if (values.engine) {
+		if (useEngine) {
 			// TODO(CAT-4579): write the engine env into `.env` and make the flag work here.
 			log.warn('Services-only mode starts no n8n. Engine v2 ignored.');
 		}
@@ -319,6 +334,9 @@ async function main() {
 				log.info(`Mailpit UI: ${colors.cyan}${mailpitResult.meta.apiBaseUrl}${colors.reset}`);
 			}
 
+			const liteLlmResult = stack.serviceResults.litellm as LiteLlmResult | undefined;
+			if (liteLlmResult) printLiteLlm(liteLlmResult);
+
 			console.log('');
 			log.info('Containers are running in the background');
 			log.info(`Run ${colors.bright}pnpm dev${colors.reset} in another terminal to start n8n`);
@@ -354,6 +372,9 @@ async function main() {
 
 		console.log('');
 		log.info(`n8n URL: ${colors.bright}${colors.green}${stack.baseUrl}${colors.reset}`);
+
+		log.info(`N8N_BASE_URL=${stack.baseUrl}`);
+		log.info(`N8N_INTERNAL_URL=${stack.internalMainUrls[0]}`);
 
 		// Display OIDC configuration if enabled
 		const keycloakResult = stack.serviceResults.keycloak as KeycloakResult | undefined;
@@ -429,6 +450,9 @@ async function main() {
 			log.info(`Frontend DSN: ${colors.cyan}${kentResult.meta.frontendDsn}${colors.reset}`);
 		}
 
+		const liteLlmResult = stack.serviceResults.litellm as LiteLlmResult | undefined;
+		if (liteLlmResult) printLiteLlm(liteLlmResult);
+
 		console.log('');
 		log.info('Containers are running in the background');
 		log.info(
@@ -464,7 +488,10 @@ function displayConfig(config: N8NConfig) {
 	log.info(`Mode: ${modeStr}`);
 
 	const enabledFeatures: string[] = [];
-	if (config.engine) enabledFeatures.push(`Engine v2 (${config.engine})`);
+	if (config.engine) {
+		const roles = config.splitEngineRoles ? ', one container per role' : '';
+		enabledFeatures.push(`Engine v2 (${config.engine}${roles})`);
+	}
 	if (services.includes('gitea')) enabledFeatures.push('Source Control (Gitea)');
 	if (services.includes('keycloak')) enabledFeatures.push('OIDC (Keycloak)');
 	if (services.includes('victoriaLogs')) enabledFeatures.push('Observability');

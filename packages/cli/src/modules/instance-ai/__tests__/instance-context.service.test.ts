@@ -917,7 +917,9 @@ describe('InstanceContextService', () => {
 			expect(expansion?.entry.id).toBe(10);
 			// The entry itself is not repeated inside its own history.
 			expect(expansion?.resourceHistory.map((other) => other.id)).toEqual([4]);
-			expect(expansion?.liveRecordHint).toBe('get_workflow(workflowId="wf-1")');
+			expect(expansion?.liveRecordHint).toBe(
+				'call_tool({ tool: "get_workflow", arguments: { workflowId: "wf-1" } })',
+			);
 			expect(activityEventRepository.findByResource).toHaveBeenCalledWith(
 				expect.objectContaining({ projectIds: [PROJECT_ID] }),
 			);
@@ -950,7 +952,7 @@ describe('InstanceContextService', () => {
 			);
 		});
 
-		/** The scoped query returns team projects only, so a duplicate is possible for a global reader. */
+		/** The scoped query can already return the personal project, so it must not be added twice. */
 		it('does not read the personal project twice when it is already in scope', async () => {
 			const service = serviceWith();
 			projectService.getProjectIdsWithScope.mockResolvedValue(['team-a', PERSONAL_PROJECT_ID]);
@@ -1049,7 +1051,7 @@ describe('InstanceContextService', () => {
 			expect(entries.map((e) => e.id)).toEqual([2]);
 		});
 
-		/** The scoped query returns team projects only, so the personal project is added back. */
+		/** The personal project is added even when the scoped query leaves it out. */
 		it('reads runs from the personal project for a global reader without global execution:read', async () => {
 			const service = serviceWith();
 			projectService.getProjectIdsWithScope.mockImplementation(async (_user, scopes) =>

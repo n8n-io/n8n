@@ -183,7 +183,7 @@ describe('LDAP configuration in Public API', () => {
 
 			expect(response.status).toBe(400);
 			expect(response.body).toStrictEqual({
-				message: "request/body Unrecognized key(s) in object: 'unknownField'",
+				message: 'request/body Unrecognized key: "unknownField"',
 			});
 		});
 
@@ -215,7 +215,7 @@ describe('LDAP configuration in Public API', () => {
 
 			expect(response.status).toBe(400);
 			expect(response.body).toStrictEqual({
-				message: 'request/body/connectionPort Expected number, received string',
+				message: 'request/body/connectionPort Invalid input: expected number, received string',
 			});
 		});
 
@@ -510,8 +510,7 @@ describe('LDAP configuration in Public API', () => {
 
 			expect(response.status).toBe(400);
 			expect(response.body).toStrictEqual({
-				message:
-					"request/body/type Invalid enum value. Expected 'live' | 'dry', received 'invalid-mode'",
+				message: 'request/body/type Invalid option: expected one of "live"|"dry"',
 			});
 		});
 
@@ -525,7 +524,7 @@ describe('LDAP configuration in Public API', () => {
 
 			expect(response.status).toBe(400);
 			expect(response.body).toStrictEqual({
-				message: "request/body Unrecognized key(s) in object: 'unknownField'",
+				message: 'request/body Unrecognized key: "unknownField"',
 			});
 		});
 

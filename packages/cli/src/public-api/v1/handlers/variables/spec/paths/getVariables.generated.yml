@@ -2,7 +2,10 @@ operationId: getVariables
 tags:
   - Variables
 summary: Retrieve variables
-description: Retrieve variables from your instance.
+description: |-
+  Retrieve variables from your instance.
+
+  Requires the `variable:list` API key scope.
 x-required-scope: variable:list
 parameters:
   - $ref: ../../../../shared/spec/parameters/limit.yml
@@ -10,14 +13,18 @@ parameters:
   - schema:
       type: string
       example: VmwOO9HeTEj20kxM
+      description: Return only the variables of this project. Use `null` to return only global variables.
     required: false
+    description: Return only the variables of this project. Use `null` to return only global variables.
     name: projectId
     in: query
   - schema:
       type: string
       enum:
         - empty
+      description: Use `empty` to return only the variables that have no value
     required: false
+    description: Use `empty` to return only the variables that have no value
     name: state
     in: query
 responses:

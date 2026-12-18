@@ -1,4 +1,4 @@
-import { defineComponent } from 'vue';
+import { defineComponent, ref } from 'vue';
 import { createTestingPinia } from '@pinia/testing';
 import { screen, waitFor } from '@testing-library/vue';
 import userEvent from '@testing-library/user-event';
@@ -12,6 +12,21 @@ import SettingsUsersView from './SettingsUsersView.vue';
 import { createComponentRenderer } from '@/__tests__/render';
 import { useEmitters } from '@/__tests__/utils';
 import { mockedStore, type MockedStore } from '@/__tests__/utils';
+import { isModalPrefetchEnabled } from '@/__tests__/prefetchModals';
+
+vi.mock('@/app/composables/usePrefetchModals');
+
+const router = vi.hoisted(() => ({
+	query: {} as Record<string, string | undefined>,
+	replace: vi.fn(),
+}));
+vi.mock('vue-router', () => ({
+	useRoute: () => ({ query: router.query }),
+	useRouter: () => ({ replace: router.replace }),
+}));
+vi.mock('@/features/settings/users/components/ServiceAccountsTab.vue', () => ({
+	default: { template: '<div data-test-id="service-accounts-tab-stub" />' },
+}));
 import { useUsersStore } from '@n8n/stores/users.store';
 import { useUIStore } from '@/app/stores/ui.store';
 import { useSettingsStore } from '@n8n/stores/settings.store';
@@ -230,7 +245,7 @@ describe('SettingsUsersView', () => {
 		renderComponent();
 
 		const inviteButton = screen.getByTestId('settings-users-invite-button');
-		expect(inviteButton).toBeDisabled();
+		expect(inviteButton).toHaveAttribute('aria-disabled', 'true');
 	});
 
 	it('should disable invite button when OIDC SSO is enabled', () => {
@@ -239,7 +254,7 @@ describe('SettingsUsersView', () => {
 		renderComponent();
 
 		const inviteButton = screen.getByTestId('settings-users-invite-button');
-		expect(inviteButton).toBeDisabled();
+		expect(inviteButton).toHaveAttribute('aria-disabled', 'true');
 	});
 
 	it('should disable invite button when users limit is reached', () => {
@@ -1263,6 +1278,123 @@ describe('SettingsUsersView', () => {
 					},
 				});
 			});
+		});
+	});
+
+	describe('modal prefetch', () => {
+		it('prefetches the delete modal only with the user:delete scope', () => {
+			const spy = vi.spyOn(permissions, 'hasPermission').mockReturnValue(false);
+			renderComponent();
+			expect(isModalPrefetchEnabled(DELETE_USER_MODAL_KEY)).toBe(false);
+
+			spy.mockImplementation((_features, options) => options?.rbac?.scope === 'user:delete');
+			expect(isModalPrefetchEnabled(DELETE_USER_MODAL_KEY)).toBe(true);
+			spy.mockRestore();
+		});
+
+		it('prefetches the invite modal only when the user can invite', () => {
+			renderComponent();
+			expect(isModalPrefetchEnabled(INVITE_USER_MODAL_KEY)).toBe(true);
+
+			usersStore.usersLimitNotReached = false;
+			expect(isModalPrefetchEnabled(INVITE_USER_MODAL_KEY)).toBe(false);
+
+			usersStore.usersLimitNotReached = true;
+			ssoStore.isSamlLoginEnabled = true;
+			expect(isModalPrefetchEnabled(INVITE_USER_MODAL_KEY)).toBe(false);
+		});
+
+		it('waits for the provisioning config before it prefetches the invite modal', () => {
+			settingsStore.settings.enterprise[EnterpriseEditionFeature.Provisioning] = true;
+			// The store exposes the config as a readonly ref, so a getter stands in for the fetch.
+			const config = ref<{ scopesProvisionInstanceRole: boolean } | undefined>();
+			Object.defineProperty(mockedStore(useUserRoleProvisioningStore), 'provisioningConfig', {
+				configurable: true,
+				get: () => config.value,
+			});
+			renderComponent();
+			expect(isModalPrefetchEnabled(INVITE_USER_MODAL_KEY)).toBe(false);
+
+			config.value = { scopesProvisionInstanceRole: false };
+			expect(isModalPrefetchEnabled(INVITE_USER_MODAL_KEY)).toBe(true);
+
+			config.value = { scopesProvisionInstanceRole: true };
+			expect(isModalPrefetchEnabled(INVITE_USER_MODAL_KEY)).toBe(false);
+		});
+
+		it('does not prefetch the invite modal while user management is not set up', () => {
+			const spy = vi
+				.spyOn(permissions, 'hasPermission')
+				.mockImplementation((features) => features.includes('defaultUser'));
+			renderComponent();
+
+			expect(isModalPrefetchEnabled(INVITE_USER_MODAL_KEY)).toBe(false);
+			spy.mockRestore();
+		});
+	});
+
+	describe('service accounts tab', () => {
+		const allow = (scopes: string[]) =>
+			vi
+				.spyOn(permissions, 'hasPermission')
+				.mockImplementation(
+					(features, options) =>
+						features.includes('rbac') && scopes.includes(options?.rbac?.scope as string),
+				);
+
+		beforeEach(() => {
+			router.query = {};
+			settingsStore.settings.serviceAccounts = { enabled: true };
+		});
+
+		it('shows the tabs to a user who can list service accounts', () => {
+			allow(['serviceAccount:list']);
+			renderComponent();
+
+			expect(screen.getByTestId('settings-users-tabs')).toBeInTheDocument();
+			expect(screen.getByTestId('settings-users-table')).toBeInTheDocument();
+		});
+
+		it('does not show the tabs to a user who cannot list service accounts', () => {
+			allow([]);
+			renderComponent();
+
+			expect(screen.queryByTestId('settings-users-tabs')).not.toBeInTheDocument();
+		});
+
+		it('does not show the tabs with the feature flag off', () => {
+			settingsStore.settings.serviceAccounts = { enabled: false };
+			allow(['serviceAccount:list']);
+			renderComponent();
+
+			expect(screen.queryByTestId('settings-users-tabs')).not.toBeInTheDocument();
+		});
+
+		it('shows the service accounts, and not the users, on the service accounts tab', () => {
+			router.query = { tab: 'service' };
+			allow(['serviceAccount:list']);
+			renderComponent();
+
+			expect(screen.getByTestId('service-accounts-tab-stub')).toBeInTheDocument();
+			expect(screen.queryByTestId('settings-users-table')).not.toBeInTheDocument();
+		});
+
+		it('shows the users when a user without access opens the service accounts tab', () => {
+			router.query = { tab: 'service' };
+			allow([]);
+			renderComponent();
+
+			expect(screen.queryByTestId('service-accounts-tab-stub')).not.toBeInTheDocument();
+			expect(screen.getByTestId('settings-users-table')).toBeInTheDocument();
+		});
+
+		it('puts the tab in the URL', async () => {
+			allow(['serviceAccount:list']);
+			renderComponent();
+
+			await userEvent.click(screen.getByRole('tab', { name: 'Service accounts' }));
+
+			expect(router.replace).toHaveBeenCalledWith({ query: { tab: 'service' } });
 		});
 	});
 });

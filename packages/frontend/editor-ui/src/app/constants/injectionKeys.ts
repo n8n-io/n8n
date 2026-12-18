@@ -75,7 +75,7 @@ export const AiBuilderScrollToBottomKey: InjectionKey<() => void> = Symbol('Chat
  * it `false` to keep the legacy AI builder/assistant entry points for that
  * editor instead.
  */
-export type EditorFeature = 'aiAssistant' | 'aiBuilder' | 'askAi' | 'instanceAi';
+export type EditorFeature = 'aiAssistant' | 'aiBuilder' | 'instanceAi';
 /**
  * Per-editor host overrides. The AI features use enablement semantics
  * (`false` = superseded/off; omitted or `true` falls back to the editor's own
@@ -102,6 +102,12 @@ export type EditorEnabledFeatures = Partial<Record<EditorFeature, boolean>> & {
 	executionButtonType?: 'primary' | 'secondary';
 	/** Show missing credentials as setup warnings in hosts with a setup panel. */
 	credentialSetupWarnings?: boolean;
+	showNodeIssues?: boolean;
+	/** Hosts that show a past run set this. The listed types are the ones the run was blocked for. */
+	pastRun?: {
+		blockedNodeTypes: readonly string[];
+		blockedCredentialTypes: readonly string[];
+	};
 };
 export const EditorEnabledFeaturesKey: InjectionKey<Readonly<Ref<EditorEnabledFeatures>>> =
 	Symbol('EditorEnabledFeatures');
@@ -127,3 +133,48 @@ export const LogsPanelHostKey: InjectionKey<LogsPanelHost> = Symbol('LogsPanelHo
  */
 export const EmbeddedCanvasElementKey: InjectionKey<Readonly<Ref<HTMLElement | null>>> =
 	Symbol('EmbeddedCanvasElement');
+
+/**
+ * Where the node details view renders. By default it teleports to the app
+ * modals element with `APP_Z_INDEXES.NDV`. That element is inside the page
+ * content, which isolates its stacking. A host that renders a canvas inside a
+ * dialog (teleported to the body) provides the body and a z-index above the
+ * dialog, so that the node details view shows on top.
+ */
+export interface NdvLayer {
+	/** Teleport target selector. */
+	teleportTo: string;
+	zIndex: number;
+}
+export const NdvLayerKey: InjectionKey<NdvLayer> = Symbol('NdvLayer');
+
+/**
+ * The z-index of the canvas context menu. By default it is
+ * `APP_Z_INDEXES.CONTEXT_MENU`. A host that renders a canvas inside a dialog
+ * provides a z-index above the dialog, so that the menu shows on top.
+ *
+ * Temporary: https://github.com/n8n-io/n8n/pull/45992 and DS-656 remove this
+ * key. They move the menu to `N8nContextMenu` and `N8nDropdownMenu`, which
+ * stack it correctly.
+ */
+export const ContextMenuZIndexKey: InjectionKey<number> = Symbol('ContextMenuZIndex');
+
+/**
+ * Called after the canvas adds nodes to the chat composer. A host that shows
+ * the canvas in a dialog closes the dialog, so that the user sees the chat.
+ */
+export const CanvasNodesAddedToChatKey: InjectionKey<() => void> = Symbol('CanvasNodesAddedToChat');
+
+/**
+ * The number of canvas layers, such as dialogs, that a canvas renders in. The
+ * page canvas is at depth 0. A host that shows a canvas in a dialog provides
+ * its parent depth plus one, and covers the canvases below it while it is open.
+ */
+export const CanvasLayerDepthKey: InjectionKey<number> = Symbol('CanvasLayerDepth');
+
+/**
+ * Tells if a parameter path, such as `parameters.options.timeout`, is new
+ * in the node version that the user selected.
+ */
+export const NodeVersionNewParameterKey: InjectionKey<(path: string) => boolean> =
+	Symbol('NodeVersionNewParameter');

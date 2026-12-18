@@ -1,17 +1,21 @@
 import {
 	AgentIntegrationConfigSchema,
 	AgentIntegrationSchema,
+	hasChannelRuntime,
+	integrationNeedsCredential,
 	isCredentialAgentIntegration,
 	type AgentIntegrationConfig,
 	type AgentIntegrationDisconnectWarning,
 } from '@n8n/api-types';
 import { Logger } from '@n8n/backend-common';
+import { CredentialsFinderService } from '@n8n/backend-services';
 import type { User } from '@n8n/db';
 import { Service } from '@n8n/di';
 import { isRecord } from '@n8n/utils/is-record';
 import { runSerially } from '@n8n/utils/run-serially';
 
 import { CredentialsService } from '@/credentials/credentials.service';
+import { findUsableMcpCredential } from '@/modules/mcp-registry/mcp-credential-access';
 import { BadRequestError, NotFoundError } from '@n8n/errors';
 
 import {
@@ -56,6 +60,7 @@ export class AgentIntegrationManagementService {
 		private readonly logger: Logger,
 		private readonly agentRepository: AgentRepository,
 		private readonly agentUpdateBroadcaster: AgentUpdateBroadcaster,
+		private readonly credentialsFinderService: CredentialsFinderService,
 	) {}
 
 	async validateConfig(integration: unknown): Promise<AgentIntegrationConfig> {
@@ -84,8 +89,8 @@ export class AgentIntegrationManagementService {
 		const integration = await this.validateConfig(
 			withDraftValues(options.integration, options.agent.integrations ?? []),
 		);
-		// n8n Chat has no credential to look up or claim.
-		if (isCredentialAgentIntegration(integration)) {
+		// A channel without a credential has nothing to look up or claim.
+		if (integrationNeedsCredential(integration)) {
 			await this.assertUsableCredential(options.agent, options.user, integration);
 		}
 
@@ -165,13 +170,14 @@ export class AgentIntegrationManagementService {
 				options.pushRef,
 			);
 		}
-		// n8n Chat has no runtime to reconcile.
-		if (add && isCredentialAgentIntegration(add) && result.published !== undefined) {
+		// A channel without a platform runtime has nothing to reconcile.
+		if (add && hasChannelRuntime(add) && result.published !== undefined) {
 			connected = await this.reconcileRuntimeWithPublication(
 				agent,
 				add,
 				connected,
 				result.published,
+				options.user,
 			);
 		}
 		const warning = await this.cleanupRemovedIntegration(
@@ -235,12 +241,12 @@ export class AgentIntegrationManagementService {
 	}
 
 	private async startAddedRuntime(
-		{ agent, add }: IntegrationChangeOptions,
+		{ agent, add, user }: IntegrationChangeOptions,
 		previous: IntegrationRuntimeState,
 	): Promise<boolean> {
 		if (!add) return false;
 		try {
-			return await this.startRuntime(agent, add, previous.published);
+			return await this.startRuntime(agent, add, previous.published, user);
 		} catch (error) {
 			// A failed reconnect has already released the previous runtime.
 			if (previous.wasLive) await this.restorePersistedRuntime(agent, previous.persisted);
@@ -282,6 +288,7 @@ export class AgentIntegrationManagementService {
 		add: AgentIntegrationConfig,
 		connected: boolean,
 		published: boolean,
+		user: User,
 	): Promise<boolean> {
 		if (connected && !published) {
 			this.logger.info(
@@ -299,7 +306,7 @@ export class AgentIntegrationManagementService {
 				'[AgentIntegrationManagementService] Channel runtime went away while the mutation was in flight — restarting it',
 				{ agentId: agent.id, type: add.type },
 			);
-			return await this.startRuntimeQuietly(agent, add);
+			return await this.startRuntimeQuietly(agent, add, user);
 		}
 
 		if (!connected && published) {
@@ -309,7 +316,7 @@ export class AgentIntegrationManagementService {
 			);
 			// Already durable, so a failure here leaves it persisted-but-not-live —
 			// the same contract `publishAgent` runs under via `syncToConfig`.
-			return await this.startRuntimeQuietly(agent, add);
+			return await this.startRuntimeQuietly(agent, add, user);
 		}
 
 		return connected;
@@ -322,9 +329,10 @@ export class AgentIntegrationManagementService {
 	private async startRuntimeQuietly(
 		agent: ProjectAgent,
 		add: AgentIntegrationConfig,
+		user: User,
 	): Promise<boolean> {
 		try {
-			return await this.startRuntime(agent, add, true);
+			return await this.startRuntime(agent, add, true, user);
 		} catch (error) {
 			this.logger.warn('[AgentIntegrationManagementService] Could not start the channel runtime', {
 				agentId: agent.id,
@@ -348,16 +356,18 @@ export class AgentIntegrationManagementService {
 		agent: ProjectAgent,
 		add: AgentIntegrationConfig,
 		published: boolean,
+		user: User,
 	): Promise<boolean> {
-		// n8n Chat has no channel runtime; the persisted entry is all there is.
-		if (!isCredentialAgentIntegration(add)) return false;
+		// A channel without a platform runtime is the persisted entry alone.
+		if (!hasChannelRuntime(add)) return false;
 		if (!published) {
-			await this.chatService.validateBeforeConnect(agent.id, add, agent.projectId);
+			await this.chatService.validateBeforeConnect(agent.id, add, agent.projectId, user.id);
 			return false;
 		}
 
 		// `connect` runs the pre-connect hook itself; running it twice would repeat
-		// an external call for no benefit.
+		// an external call for no benefit. Live connects always resolve personal-route
+		// credentials against the agent's publisher so peer mains and restarts agree.
 		await this.chatService.connect(agent.id, add, agent.projectId);
 		return true;
 	}
@@ -450,16 +460,40 @@ export class AgentIntegrationManagementService {
 		integration: AgentIntegrationConfig,
 	): Promise<void> {
 		const implementation = this.registry.require(integration.type);
+		// On a published agent, runtimes and webhooks resolve personal-route
+		// credentials against `activeVersion.publishedById`, so another editor
+		// cannot attach a personal credential that the publisher cannot access.
+		const excludePersonalRoute =
+			agent.activeVersionId !== null && agent.activeVersion?.publishedById !== user.id;
 
 		const usableCredentials = await this.credentialsService.getCredentialsAUserCanUseInAWorkflow(
 			user,
-			{ projectId: agent.projectId, excludePersonalRoute: true, excludeResolvable: true },
+			{
+				projectId: agent.projectId,
+				excludeResolvable: true,
+				...(excludePersonalRoute ? { excludePersonalRoute: true } : {}),
+			},
 		);
 		const credential = usableCredentials.find((item) => item.id === integration.credentialId);
-		if (!credential) {
+		if (
+			!credential ||
+			!(await findUsableMcpCredential(this.credentialsFinderService, credential.id, user))
+		) {
+			if (!credential && excludePersonalRoute) {
+				const personalCredentials = await this.credentialsService.findPersonalRouteCredentials(
+					user.id,
+					agent.projectId,
+					[integration.credentialId],
+				);
+				if (personalCredentials.length > 0) {
+					throw new BadRequestError(
+						'Only the user who published this agent can connect a channel with a personal credential. Share the credential with the project or republish the agent.',
+					);
+				}
+			}
 			throw new NotFoundError(`Credential "${integration.credentialId}" not found`);
 		}
-		if (!implementation.credentialTypes.includes(credential.type)) {
+		if (!implementation.acceptedCredentialTypes(integration).includes(credential.type)) {
 			throw new BadRequestError(
 				`${implementation.displayLabel} integrations do not support ${credential.type} credentials`,
 			);

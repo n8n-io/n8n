@@ -10,16 +10,6 @@
 	}
 }
 
-.buttons {
-	display: flex;
-	justify-content: flex-start;
-	padding: var(--spacing--2xl) 0 var(--spacing--2xs);
-
-	button {
-		margin: 0 var(--spacing--sm) 0 0;
-	}
-}
-
 .group {
 	padding: var(--spacing--sm) 0;
 	border-bottom: var(--border-width) var(--border-style) var(--color--foreground--tint-1);
@@ -195,15 +185,6 @@
 .optional {
 	font-weight: var(--font-weight--regular);
 	color: var(--color--text--tint-1);
-}
-
-.greenDot {
-	display: inline-block;
-	width: 8px;
-	height: 8px;
-	border-radius: 50%;
-	background-color: var(--color--success);
-	margin-left: 4px;
 }
 
 .footer {

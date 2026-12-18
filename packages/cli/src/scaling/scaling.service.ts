@@ -3,7 +3,12 @@ import { EventService } from '@n8n/backend-services';
 import { GlobalConfig } from '@n8n/config';
 import { Time } from '@n8n/constants';
 import { ExecutionRepository } from '@n8n/db';
-import { OnLeaderStepdown, OnLeaderTakeover, OnShutdown } from '@n8n/decorators';
+import {
+	HIGHEST_SHUTDOWN_PRIORITY,
+	OnLeaderStepdown,
+	OnLeaderTakeover,
+	OnShutdown,
+} from '@n8n/decorators';
 import { Container, Service } from '@n8n/di';
 import { decodeBufferBody, ErrorReporter, InstanceSettings } from 'n8n-core';
 import { ensureError } from '@n8n/utils/errors/ensure-error';
@@ -14,15 +19,16 @@ import type { IRun } from 'n8n-workflow';
 import assert, { strict } from 'node:assert';
 
 import { ActiveExecutions } from '@/active-executions';
-import { HIGHEST_SHUTDOWN_PRIORITY } from '@/constants';
 import { ExecutionCrashService } from '@/executions/execution-crash.service';
 import { ExecutionPersistence } from '@/executions/execution-persistence';
 import { assertNever } from '@/utils';
 
 import { JOB_TYPE_NAME } from './constants';
+import { InProcessRunLeases } from './in-process-run-leases';
 import { JobOutcomeTracker } from './job-outcome-tracker';
 import { JobProcessor } from './job-processor';
 import { throwJobBackToQueue } from './job-return';
+import { getMcpServiceResponseHandler } from './mcp-service-response-handler';
 import { DEFAULT_QUEUE_NAME, resolveQueueName, resolveWorkerPoolName } from './queue-name';
 import type {
 	JobQueue,
@@ -35,6 +41,7 @@ import type {
 	QueueRecoveryContext,
 	JobMessage,
 	JobFailedMessage,
+	JobFinishedMessage,
 } from './scaling.types';
 import { WebhookResponseRelay } from './webhook-response-relay';
 
@@ -72,6 +79,7 @@ export class ScalingService {
 		private readonly webhookResponseRelay: WebhookResponseRelay,
 		private readonly executionCrashService: ExecutionCrashService,
 		private readonly jobOutcomeTracker: JobOutcomeTracker,
+		private readonly inProcessRunLeases: InProcessRunLeases,
 	) {
 		this.logger = this.logger.scoped('scaling');
 	}
@@ -145,7 +153,7 @@ export class ScalingService {
 		const { McpServer, QueuedExecutionStrategy, RedisSessionStore } = await import(
 			'@n8n/n8n-nodes-langchain/mcp/core'
 		);
-		const { Publisher } = await import('@/scaling/pubsub/publisher.service.js');
+		const { Publisher } = await import('@n8n/backend-services');
 
 		const publisher = Container.get(Publisher);
 
@@ -275,8 +283,9 @@ export class ScalingService {
 		const shutdownWindowMs =
 			this.globalConfig.generic.gracefulShutdownTimeout * Time.seconds.toMilliseconds;
 
-		// The budget bounds only the in-process wait. The queued-job wait stays
-		// unbounded, so a long queued execution still runs to completion.
+		// After 80% of the shutdown window, the worker cancels the in-process executions
+		// that still run. It does not cancel queued jobs. But a queued job that waits for
+		// a cancelled sub-workflow gets the cancellation as an error.
 		const drainTimeoutMs = shutdownWindowMs * 0.8;
 
 		const hasQueuedJobsToDrain = () => this.getRunningJobsCount() !== 0;
@@ -289,39 +298,34 @@ export class ScalingService {
 			this.jobProcessor.suspendRunningJobs();
 		}
 
-		let count = 0;
+		let hasWarnedOfDrainTimeout = false;
 
-		while (hasQueuedJobsToDrain() || (hasInProcessExecutionsToDrain() && isWithinDrainBudget())) {
-			if (count++ % 4 === 0) this.logExecutionsToDrain();
+		// Cancel the stragglers rather than leave them to run. A queued job can wait on an
+		// in-process sub-workflow, so this cannot wait for the queued jobs to finish.
+		const cancelInProcessExecutions = async () => {
+			if (drainTimeoutMs <= 0 || isWithinDrainBudget()) return;
 
-			// Cap the last sleep at what is left of the budget, so the tick cannot
-			// overshoot it and leave no time to cancel before the force-exit timer.
-			const remainingBudgetMs = drainTimeoutMs - (Date.now() - start);
-			const sleepMs = hasQueuedJobsToDrain()
-				? DRAIN_POLL_INTERVAL_MS
-				: Math.max(1, Math.min(DRAIN_POLL_INTERVAL_MS, remainingBudgetMs));
+			// A queued job that is still running can start a new sub-workflow, e.g. after an
+			// LLM call, or when an agent tool gets a cancellation back as text and tries again.
+			this.activeExecutions.refuseNewInProcessExecutions();
 
-			await sleep(sleepMs);
-		}
+			if (!hasInProcessExecutionsToDrain()) return;
 
-		await this.waitForCurrentQueueJobs(getRemainingWindowMs());
+			if (!hasWarnedOfDrainTimeout) {
+				const elapsed = Math.round((Date.now() - start) / Time.seconds.toMilliseconds);
 
-		// Cancel the stragglers rather than leave them to run. The task runner stops
-		// next, so they cannot make progress.
-		if (drainTimeoutMs > 0 && hasInProcessExecutionsToDrain() && !isWithinDrainBudget()) {
-			const elapsed = Math.round((Date.now() - start) / Time.seconds.toMilliseconds);
-
-			this.logger.warn(
-				`Drain timeout reached after ${elapsed}s, shutting down with executions still active...`,
-			);
-			this.logExecutionsToDrain();
+				this.logger.warn(
+					`Drain timeout reached after ${elapsed}s, shutting down with executions still active...`,
+				);
+				this.logExecutionsToDrain();
+				hasWarnedOfDrainTimeout = true;
+			}
 
 			// The force-exit timer is armed at the full window, so the write gets a share of
 			// what is left of it. The rest stays for the shutdown hooks that run after this one.
-			const remainingWindowMs = getRemainingWindowMs();
 			const writeDeadlineMs = Math.min(
 				MAX_CANCEL_WRITE_TIMEOUT_MS,
-				Math.round(remainingWindowMs * CANCEL_WRITE_BUDGET_SHARE),
+				Math.round(getRemainingWindowMs() * CANCEL_WRITE_BUDGET_SHARE),
 			);
 
 			const cancelledExecutionIds =
@@ -333,7 +337,31 @@ export class ScalingService {
 					{ executionIds: cancelledExecutionIds },
 				);
 			}
+		};
+
+		let count = 0;
+
+		while (hasQueuedJobsToDrain() || (hasInProcessExecutionsToDrain() && isWithinDrainBudget())) {
+			// Stryker disable next-line ArithmeticOperator,UpdateOperator: log cadence only
+			if (count++ % 4 === 0) this.logExecutionsToDrain();
+
+			await cancelInProcessExecutions();
+
+			// Before the deadline, cap the sleep at what is left of the budget, so the
+			// cancellation starts at the deadline and not up to one tick after it.
+			const remainingBudgetMs = drainTimeoutMs - (Date.now() - start);
+			const sleepMs =
+				remainingBudgetMs > 0
+					? Math.max(1, Math.min(DRAIN_POLL_INTERVAL_MS, remainingBudgetMs))
+					: DRAIN_POLL_INTERVAL_MS;
+
+			await sleep(sleepMs);
 		}
+
+		await this.waitForCurrentQueueJobs(getRemainingWindowMs());
+
+		// The task runner stops next, so the stragglers cannot make progress.
+		await cancelInProcessExecutions();
 	}
 
 	// Waits for fetches in flight at the pause, so a job that reaches the handler is returned to the queue before exit.
@@ -552,7 +580,12 @@ export class ScalingService {
 			if (!this.isJobMessage(msg)) return;
 
 			if (msg.kind === 'abort-job') this.jobProcessor.stopJob(jobId);
+			// A worker can also wait for a job it enqueued
+			else if (msg.kind === 'job-finished') this.recordJobFinished(queue.name, jobId, msg);
+			else if (msg.kind === 'job-failed') this.recordJobFailed(queue.name, jobId, msg);
 		});
+
+		this.registerBullOutcomeListeners(queue);
 
 		queue.on('error', (error: Error) => {
 			if ('code' in error && error.code === 'ECONNREFUSED') return; // handled by RedisClientService.retryStrategy
@@ -612,37 +645,7 @@ export class ScalingService {
 						});
 					}
 
-					/**
-					 * We track the result received via `job-finished` message,
-					 * because `removeOnComplete: true` prevents `job.finished()`
-					 * from returning a value that is no longer in Redis.
-					 *
-					 * A v1 message from an older worker carries no result, but it
-					 * still ends the wait for the job.
-					 */
-					this.jobOutcomeTracker.recordFinished(
-						queue.name,
-						jobId,
-						msg.executionId,
-						msg.version === 2
-							? {
-									success: msg.success,
-									error: msg.error,
-									status: msg.status,
-									lastNodeExecuted: msg.lastNodeExecuted,
-									usedDynamicCredentials: msg.usedDynamicCredentials,
-									metadata: msg.metadata,
-									...(msg.failedBeforeStart && { failedBeforeStart: true }),
-									startedAt: new Date(msg.startedAt),
-									stoppedAt: new Date(msg.stoppedAt),
-									// Dropping `waitTill` here makes main mistake a waiting execution
-									// for a finished one and delete it when the workflow does not
-									// save successful executions
-									waitTill: msg.waitTill ? new Date(msg.waitTill) : null,
-									nodeTimeSavedMinutes: msg.nodeTimeSavedMinutes,
-								}
-							: undefined,
-					);
+					this.recordJobFinished(queue.name, jobId, msg);
 
 					this.logger.info(`Execution ${msg.executionId} (job ${jobId}) finished`, {
 						workerId: msg.workerId,
@@ -665,13 +668,7 @@ export class ScalingService {
 						},
 					);
 
-					// The worker already reported the underlying error, so this copy is only a handled signal
-					this.jobOutcomeTracker.recordFailed(
-						queue.name,
-						jobId,
-						msg.executionId,
-						new OperationalError(msg.errorMsg),
-					);
+					this.recordJobFailed(queue.name, jobId, msg);
 					break;
 				case 'abort-job':
 					break; // only for worker
@@ -684,6 +681,7 @@ export class ScalingService {
 						msg.sessionId,
 						msg.messageId,
 						msg.response,
+						msg.toolName,
 					);
 					break;
 				default:
@@ -691,6 +689,56 @@ export class ScalingService {
 			}
 		});
 
+		this.registerBullOutcomeListeners(queue);
+
+		if (this.isQueueMetricsEnabled) {
+			queue.on('global:completed', () => this.jobCounters.completed++);
+			queue.on('global:failed', () => this.jobCounters.failed++);
+		}
+	}
+
+	/**
+	 * Record the outcome of a `job-finished` message. A v1 message from an
+	 * older worker carries no result, but it still ends the wait for the job.
+	 */
+	private recordJobFinished(queueName: string, jobId: JobId, msg: JobFinishedMessage) {
+		this.jobOutcomeTracker.recordFinished(
+			queueName,
+			jobId,
+			msg.executionId,
+			msg.version === 2
+				? {
+						success: msg.success,
+						error: msg.error,
+						status: msg.status,
+						lastNodeExecuted: msg.lastNodeExecuted,
+						usedDynamicCredentials: msg.usedDynamicCredentials,
+						metadata: msg.metadata,
+						triggerNodeType: msg.triggerNodeType,
+						...(msg.failedBeforeStart && { failedBeforeStart: msg.failedBeforeStart }),
+						startedAt: new Date(msg.startedAt),
+						stoppedAt: new Date(msg.stoppedAt),
+						// Dropping `waitTill` here makes the caller mistake a waiting execution
+						// for a finished one and delete it when the workflow does not
+						// save successful executions
+						waitTill: msg.waitTill ? new Date(msg.waitTill) : null,
+						nodeTimeSavedMinutes: msg.nodeTimeSavedMinutes,
+					}
+				: undefined,
+		);
+	}
+
+	private recordJobFailed(queueName: string, jobId: JobId, msg: JobFailedMessage) {
+		// The worker already reported the underlying error, so this copy is only a handled signal
+		this.jobOutcomeTracker.recordFailed(
+			queueName,
+			jobId,
+			msg.executionId,
+			new OperationalError(msg.errorMsg),
+		);
+	}
+
+	private registerBullOutcomeListeners(queue: JobQueue) {
 		// Failures such as a stall are reported only by Bull, not by the worker
 		queue.on('global:failed', (jobId: JobId, failedReason: string) => {
 			this.jobOutcomeTracker.settleByJobKey(queue.name, jobId, new OperationalError(failedReason));
@@ -698,11 +746,6 @@ export class ScalingService {
 		queue.on('global:completed', (jobId: JobId) => {
 			this.jobOutcomeTracker.settleByJobKey(queue.name, jobId);
 		});
-
-		if (this.isQueueMetricsEnabled) {
-			queue.on('global:completed', () => this.jobCounters.completed++);
-			queue.on('global:failed', () => this.jobCounters.failed++);
-		}
 	}
 
 	/** Whether the argument is a message sent via Bull's internal pubsub setup. */
@@ -721,9 +764,16 @@ export class ScalingService {
 		sessionId: string,
 		messageId: string,
 		response: unknown,
+		toolName?: string,
 	): Promise<void> {
 		try {
 			if (mcpType === 'service') {
+				const handler = getMcpServiceResponseHandler();
+				if (!handler) {
+					this.logger.debug('No MCP service response handler registered', { executionId });
+					return;
+				}
+
 				// For MCP Service, fetch execution data from DB
 				const executionData = await this.executionPersistence.findSingleExecution(executionId, {
 					includeData: true,
@@ -747,9 +797,7 @@ export class ScalingService {
 					storedAt: executionData.storedAt,
 				};
 
-				const { McpService } = await import('@/modules/mcp/mcp.service.js');
-				const mcpService = Container.get(McpService);
-				mcpService.handleWorkerResponse(executionId, runData);
+				handler(executionId, runData);
 			} else {
 				const { McpServer } = await import('@n8n/n8n-nodes-langchain/mcp/core');
 				const mcpServer = McpServer.instance(this.logger);
@@ -769,7 +817,7 @@ export class ScalingService {
 						context: { executionId },
 					});
 
-					mcpServer.handleWorkerResponse(sessionId, messageId, toolResult);
+					mcpServer.handleWorkerResponse(sessionId, messageId, toolResult, toolName);
 				}
 			}
 		} catch (error) {
@@ -880,7 +928,8 @@ export class ScalingService {
 
 	/**
 	 * Mark in-progress executions as `crashed` if stored in DB as `new` or `running`
-	 * but absent from the queue. Return time until next recovery cycle.
+	 * but absent from the queue and with no lease for a run in a main process.
+	 * Return time until next recovery cycle.
 	 */
 	async recoverFromQueue() {
 		const { waitMs, batchSize } = this.queueRecoveryContext;
@@ -893,24 +942,45 @@ export class ScalingService {
 		}
 
 		const runningJobs = await this.findJobsByStatus(['active', 'waiting']);
-		const queuedIds = new Set(runningJobs.map((job) => job.data.executionId));
+		const queuedIds = new Set(
+			runningJobs.flatMap((job) => [job.data.executionId, ...subExecutionIdsOf(job)]),
+		);
 
-		const danglingIds = storedIds.filter((id) => !queuedIds.has(id));
+		// Live runs can fill a whole page. Read older pages until the batch is full of
+		// dangling executions, else live runs can hide an older dangling execution forever.
+		const danglingIds: string[] = [];
+		let page = storedIds;
+		for (;;) {
+			danglingIds.push(...(await this.findDanglingIds(page, queuedIds)));
+			if (danglingIds.length >= batchSize || page.length < batchSize) break;
+			page = await this.executionRepository.getInProgressExecutionIds(batchSize, page.at(-1));
+		}
+
 		if (danglingIds.length === 0) {
 			this.logger.debug('Completed queue recovery check, no dangling executions');
 			return waitMs;
 		}
 
-		await this.executionCrashService.markAsCrashed(danglingIds, 'queue-recovery');
+		const recoveredIds = danglingIds.slice(0, batchSize);
+		await this.executionCrashService.markAsCrashed(recoveredIds, 'queue-recovery');
 
 		this.logger.info('Completed queue recovery check, recovered dangling executions', {
-			danglingIds,
+			danglingIds: recoveredIds,
 		});
 
 		// if this cycle used up the whole batch size, it is possible for there to be
 		// dangling executions outside this check, so speed up next cycle
 
-		return storedIds.length >= this.queueRecoveryContext.batchSize ? waitMs / 2 : waitMs;
+		return recoveredIds.length >= batchSize ? waitMs / 2 : waitMs;
+	}
+
+	/** Return the IDs that have no Bull job and no in-process lease. */
+	private async findDanglingIds(ids: string[], queuedIds: Set<string>) {
+		const unqueuedIds = ids.filter((id) => !queuedIds.has(id));
+		if (unqueuedIds.length === 0) return [];
+
+		const leasedIds = await this.inProcessRunLeases.findLeased(unqueuedIds);
+		return unqueuedIds.filter((id) => !leasedIds.has(id));
 	}
 
 	private toErrorMsg(error: unknown) {
@@ -924,4 +994,9 @@ export class ScalingService {
 	}
 
 	// #endregion
+}
+
+function subExecutionIdsOf(job: Job): string[] {
+	const ids = job.data.subExecutionIds;
+	return Array.isArray(ids) ? ids : [];
 }

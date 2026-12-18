@@ -18,6 +18,10 @@ export interface EventPayloadMcp extends AbstractEventPayload {
 	_firstName?: string;
 	_lastName?: string;
 	globalRole?: string;
+	/** Login of the service account that acted. Absent for people. */
+	loginId?: string;
+	/** Trusted source that issued the login. Absent when `loginId` is absent. */
+	loginSourceId?: string;
 	toolName?: string;
 	workflowId?: string;
 	status?: 'success' | 'error';

@@ -66,11 +66,12 @@ describe('Memory builder — observation log memory', () => {
 
 		expect(resolved).toMatchObject({
 			observerThresholdTokens: 50_000,
-			reflectorThresholdTokens: 60_000,
 			renderTokenBudget: 67_500,
 			observationLogTailLimit: 20,
 			lockTtlMs: DEFAULT_OBSERVATION_LOG_LOCK_TTL_MS,
 		});
+		// The default window shares set the reflect threshold.
+		expect(resolved.reflectorThresholdTokens).toBeUndefined();
 		expect(resolved.midRunObservation).toBeUndefined();
 		expect(typeof resolved.observe).toBe('function');
 		expect(typeof resolved.reflect).toBe('function');
@@ -103,6 +104,16 @@ describe('Memory builder — observation log memory', () => {
 		});
 		expect(resolved.observe).toBe(observe);
 		expect(resolved.reflect).toBe(reflect);
+	});
+
+	it('keeps a reflector threshold set without an observer threshold', () => {
+		const resolved = resolveObservationalMemoryConfig(
+			{ reflectorThresholdTokens: 456 },
+			{ defaultModel: 'openai/gpt-4o-mini' },
+		);
+
+		expect(resolved.windowShares).toBeDefined();
+		expect(resolved.reflectorThresholdTokens).toBe(456);
 	});
 
 	it('preserves explicit observation-log render budget when resolving defaults', () => {
@@ -149,11 +160,33 @@ describe('Memory builder — observation log memory', () => {
 		});
 		expect(runtimeConfig.observationalMemory).toMatchObject({
 			observerThresholdTokens: 50_000,
-			reflectorThresholdTokens: 60_000,
 		});
 		expect(runtimeConfig.observationalMemory?.midRunObservation).toBeUndefined();
 		expect(typeof runtimeConfig.observationalMemory?.observe).toBe('function');
 		expect(typeof runtimeConfig.observationalMemory?.reflect).toBe('function');
+	});
+
+	it('passes the memory clock into the runtime', async () => {
+		const clock = () => new Date('2025-03-01T09:00:00.000Z');
+		const agent = new Agent('a')
+			.model('openai/gpt-4o-mini')
+			.instructions('You are a test assistant.')
+			.memory(new Memory().observationalMemory().clock(clock));
+
+		const runtimeConfig = await (
+			agent as unknown as { build(): Promise<AgentRuntimeConfig> }
+		).build();
+
+		expect(runtimeConfig.memoryClock).toBe(clock);
+	});
+
+	it('dates the default in-process storage with the memory clock', async () => {
+		const pinned = new Date('2025-03-01T09:00:00.000Z');
+		const { memory } = new Memory().clock(() => pinned).build();
+
+		const thread = await memory.saveThread({ id: 'thread-1', resourceId: 'resource-1' });
+
+		expect(thread.createdAt).toEqual(pinned);
 	});
 
 	it('passes midRunObservation through agent build', async () => {
@@ -195,6 +228,16 @@ describe('Memory builder — observation log memory', () => {
 			/BuiltObservationLogStore/,
 		);
 	});
+
+	it.each(['getResumeState', 'saveResumeState', 'getCursor', 'getMessagesForObservationScope'])(
+		'rejects an observation-log backend without %s',
+		(method) => {
+			const backend = Object.assign(new InMemoryMemory(), { [method]: undefined });
+			expect(() => new Memory().storage(backend).observationalMemory().build()).toThrow(
+				/BuiltObservationResumeStore/,
+			);
+		},
+	);
 
 	describe('agent.snapshot.hasObservationalMemory', () => {
 		it('is false when no memory is configured', () => {

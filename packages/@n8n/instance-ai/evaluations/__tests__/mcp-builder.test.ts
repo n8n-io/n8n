@@ -123,12 +123,6 @@ describe('unsupportedMcpBuildSetupFields', () => {
 		]);
 	});
 
-	it.each(['default', 'progressive'] as const)(
-		'keeps explicit mode %s unsupported',
-		(buildMode) => {
-			expect(unsupportedMcpBuildSetupFields(testCase({ buildMode }))).toEqual(['buildMode']);
-		},
-	);
 	it('classifies every test-case schema key, so adding a field forces a decision', () => {
 		// MCP_BUILD_KEY_SUPPORT must stay in lockstep with the case schema: a new
 		// build-side setup field left unclassified would let --build-via-mcp build
@@ -272,6 +266,7 @@ describe('buildWorkflowViaMcp', () => {
 	});
 
 	afterEach(() => {
+		vi.unstubAllEnvs();
 		rmSync(logDir, { recursive: true, force: true });
 	});
 
@@ -296,6 +291,23 @@ describe('buildWorkflowViaMcp', () => {
 		expect(logged.trim()).toBe(
 			JSON.stringify({ subtype: 'spawn-error', error: 'spawn claude ENOENT' }),
 		);
+	});
+
+	it('retries a failed connection when building a standalone manifest', async () => {
+		let call = 0;
+		spawnReturning(() =>
+			++call === 1
+				? emitting([
+						{ ...initEvent('sess-1'), mcp_servers: [{ name: 'n8n-local', status: 'failed' }] },
+						resultEvent({ result: 'No tools.' }),
+					])
+				: emitting([initEvent('sess-2'), resultEvent({ result: 'WORKFLOW_ID=wf9' })]),
+		);
+
+		const result = await buildWorkflowViaMcp(buildOpts());
+
+		expect(result.workflowId).toBe('wf9');
+		expect(result.mcpConnectionFailed).toBeFalsy();
 	});
 
 	it('retries up to maxAttempts when claude exits without a WORKFLOW_ID', async () => {
@@ -513,7 +525,8 @@ describe('buildWorkflowViaMcp', () => {
 		expect(() => statSync(configDir)).toThrow();
 	});
 
-	it('keeps the host setup when a build cwd is given', async () => {
+	it('keeps the host setup when a build cwd is given, with auto-memory still disabled', async () => {
+		vi.stubEnv('CLAUDE_CODE_DISABLE_AUTO_MEMORY', '');
 		spawnReturning(() => emitting([resultEvent({ result: 'WORKFLOW_ID=wf1' })]));
 
 		await buildWorkflowViaMcp({ ...buildOpts(), settings: { ...settings, buildCwd: logDir } });
@@ -522,6 +535,7 @@ describe('buildWorkflowViaMcp', () => {
 		expect(args).not.toContain('--tools');
 		expect(options.cwd).toBe(logDir);
 		expect(options.env?.CLAUDE_CONFIG_DIR).toBe(process.env.CLAUDE_CONFIG_DIR);
+		expect(options.env?.CLAUDE_CODE_DISABLE_AUTO_MEMORY).toBe('1');
 	});
 
 	describe('with a simulated user', () => {
@@ -746,9 +760,56 @@ describe('buildWorkflowViaMcp', () => {
 			expect(result.timeout).toEqual({ kind: 'conversation', turn: 2, elapsedMs: 50 });
 		});
 
+		it('keeps the saved ID for cleanup when a follow-up cannot connect', async () => {
+			let call = 0;
+			spawnReturning(() =>
+				++call === 1
+					? emitting([initEvent('sess-1'), resultEvent({ result: 'WORKFLOW_ID=wf9' })])
+					: emitting([
+							{ ...initEvent('sess-1'), mcp_servers: [{ name: 'n8n-local', status: 'failed' }] },
+							resultEvent({ result: 'No tools.' }),
+						]),
+			);
+
+			const result = await buildWorkflowViaMcp({
+				...buildOpts(),
+				conversation: multiTurn,
+				createDriver: () => makeDriver([{ kind: 'followUp', message: 'Use #alerts' }]),
+			});
+
+			expect(result.workflowId).toBe('wf9');
+			expect(result.mcpConnectionFailed).toBe(true);
+			expect(result.finished).toBe(false);
+		});
+
+		it.each(['failed', 'needs-auth'])(
+			'does not credit a seeded workflow when the MCP server reports %s',
+			async (status) => {
+				spawnReturning(() =>
+					emitting([
+						{ ...initEvent('sess-1'), mcp_servers: [{ name: 'n8n-local', status }] },
+						resultEvent({ result: 'I cannot help.' }),
+					]),
+				);
+
+				const result = await buildWorkflowViaMcp({
+					...buildOpts(),
+					seededWorkflowIds: ['existing'],
+					createDriver: () => makeDriver([]),
+				});
+
+				expect(result.workflowId).toBeNull();
+				expect(result.finished).toBe(false);
+				expect(result.mcpConnectionFailed).toBe(true);
+			},
+		);
+
 		it('does not retry a conversation that ended without a workflow', async () => {
 			spawnReturning(() =>
-				emitting([initEvent('sess-1'), resultEvent({ result: 'I need more details.' })]),
+				emitting([
+					{ ...initEvent('sess-1'), mcp_servers: [{ name: 'other', status: 'failed' }] },
+					resultEvent({ result: 'I need more details.' }),
+				]),
 			);
 
 			const result = await buildWorkflowViaMcp({

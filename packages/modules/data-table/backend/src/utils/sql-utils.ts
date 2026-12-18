@@ -14,12 +14,15 @@ import type {
 	DataTableRowReturn,
 	DataTableRowsReturn,
 } from 'n8n-workflow';
-import { DATA_TABLE_SYSTEM_COLUMN_TYPE_MAP, UnexpectedError } from 'n8n-workflow';
+import { DATA_TABLE_SYSTEM_COLUMN_TYPE_MAP } from 'n8n-workflow';
 
-import { NotFoundError } from '@n8n/errors';
+import { NotFoundError, UnexpectedError } from '@n8n/errors';
 
 import type { DataTableColumn } from '../data-table-column.entity';
 import type { DataTableUserTableName } from '../data-table.types';
+
+export const POSTGRES_QUERY_CANCELED = '57014';
+export const POSTGRES_LOCK_NOT_AVAILABLE = '55P03';
 
 export function toDslColumns(columns: DataTableCreateColumnSchema[]): DslColumn[] {
 	return columns.map((col) => {
@@ -380,4 +383,9 @@ export function toTableName(dataTableId: string): DataTableUserTableName {
 
 export function toTableId(tableName: DataTableUserTableName) {
 	return tableName.replace(/.*data_table_user_/, '');
+}
+
+export function getPostgresErrorCode(error: unknown): string | undefined {
+	const driverError = (error as { driverError?: { code?: unknown } } | null)?.driverError;
+	return typeof driverError?.code === 'string' ? driverError.code : undefined;
 }

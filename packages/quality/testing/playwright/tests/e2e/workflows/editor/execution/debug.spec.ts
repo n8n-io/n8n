@@ -5,7 +5,7 @@ import type { n8nPage } from '../../../../../pages/n8nPage';
 test.describe(
 	'Debug mode',
 	{
-		annotation: [{ type: 'owner', description: 'Catalysts' }],
+		annotation: [{ type: 'owner', description: 'Core Execution' }],
 	},
 	() => {
 		// Manual Trigger -> `Error` Code node (disabled) -> `Code`. Toggling the `Error`
@@ -22,7 +22,6 @@ test.describe(
 			EXECUTION_IMPORTED: 'Execution data imported',
 			PROBLEM_IN_NODE: 'Problem in node',
 			SUCCESSFUL: 'Successful',
-			DATA_NOT_IMPORTED: "Some execution data wasn't imported",
 		};
 
 		test.beforeEach(async ({ n8n }) => {
@@ -76,10 +75,36 @@ test.describe(
 			await expect(n8n.canvas.getNodePinnedStatusIndicator(FAILING_WORKFLOW_TRIGGER)).toBeVisible();
 		});
 
-		// TODO(CET-332): the fixture runs Code nodes, and engine v2 does not support task runners yet.
-		test('should exit debug mode after successful execution @engine:v2-pending', async ({
+		test('should show the structured error of a failed step, live and after import @engine:v2', async ({
 			n8n,
 		}) => {
+			// Manual Trigger -> `Error` Set node whose expression names a node that does
+			// not exist. No Code node, so the run works on both engines.
+			await n8n.start.fromImportedWorkflow('Engine_v2_run_error_details.json');
+			await n8n.workflowComposer.executeWorkflowAndWaitForNotification(
+				NOTIFICATIONS.PROBLEM_IN_NODE,
+				{ timeout: 10_000 },
+			);
+
+			// Live, from the push messages of the run.
+			await n8n.canvas.openNode('Error');
+			await expectMissingNodeError(n8n);
+			await n8n.ndv.close();
+
+			// After a reload, from the stored execution.
+			await importLastExecutionForDebugging(n8n);
+			await n8n.canvas.openNode('Error');
+			await expectMissingNodeError(n8n);
+		});
+
+		async function expectMissingNodeError(n8n: n8nPage) {
+			await expect(n8n.ndv.getNodeRunErrorMessage()).toContainText("Referenced node doesn't exist");
+			await expect(n8n.ndv.getNodeRunErrorDescription()).toContainText(
+				"The node 'Missing' doesn't exist, but it's used in an expression here.",
+			);
+		}
+
+		test('should exit debug mode after successful execution @engine:v2', async ({ n8n }) => {
 			await n8n.start.fromImportedWorkflow(FAILING_WORKFLOW);
 			await n8n.canvas.toggleNodeEnabled('Error');
 			await expect(n8n.canvas.disabledNodes()).toHaveCount(0);
@@ -132,28 +157,5 @@ test.describe(
 			expect(pinnedNodeNames).not.toContain('HTTP Request');
 			expect(pinnedNodeNames).toContain('When clicking ‘Execute workflow’');
 		});
-
-		test.fixme('should show error for pinned data mismatch', async ({ n8n }) => {
-			// Create workflow, execute, and pin data
-			await createBasicWorkflow(n8n, URLS.SUCCESS);
-			await n8n.workflowComposer.executeWorkflowAndWaitForNotification(NOTIFICATIONS.SUCCESSFUL);
-
-			await n8n.canvasComposer.pinNodeData('HTTP Request');
-			await n8n.workflowComposer.executeWorkflowAndWaitForNotification(NOTIFICATIONS.SUCCESSFUL);
-
-			// Delete node to create mismatch
-			await n8n.canvas.deleteNodeByName('HTTP Request');
-
-			// Try to copy execution and verify error
-			await attemptCopyToEditor(n8n);
-			await n8n.notifications.waitForNotificationAndClose(NOTIFICATIONS.DATA_NOT_IMPORTED);
-			expect(n8n.page.url()).toContain('/debug');
-		});
-
-		async function attemptCopyToEditor(n8n: n8nPage) {
-			await n8n.canvas.clickExecutionsTab();
-			await n8n.executions.clickLastExecutionItem();
-			await n8n.executions.clickCopyToEditorButton();
-		}
 	},
 );

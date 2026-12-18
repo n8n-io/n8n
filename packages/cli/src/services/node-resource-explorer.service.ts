@@ -14,6 +14,7 @@ import {
 import { AI_GATEWAY_MANAGED_TAG } from '@n8n/api-types';
 import { ProjectRepository, type User } from '@n8n/db';
 import { Service } from '@n8n/di';
+import { UserError } from '@n8n/errors';
 import type {
 	ExploreResourcesParams,
 	ExploreResourcesResult,
@@ -32,6 +33,8 @@ import type {
 import { NodeHelpers } from 'n8n-workflow';
 
 import { CredentialsFinderService } from '@n8n/backend-services';
+import { CREDENTIAL_TO_MODEL_PROVIDER } from '@/utils/credential-model-provider';
+import { normalizeProviderModelId } from '@/modules/agents/utils/provider-model-id';
 import { NodeTypes } from '@/node-types';
 import { DynamicNodeParametersService } from '@/services/dynamic-node-parameters.service';
 import { getBase } from '@/workflow-execute-additional-data';
@@ -406,8 +409,15 @@ export class NodeResourceExplorerService {
 			['credential:read'],
 			{ excludeSeeOnlyRoles: true },
 		);
-		if (!credential || credential.type !== params.credentialType) {
-			throw new Error(`Credential ${params.credentialId} not found or not accessible`);
+		if (!credential) {
+			throw new UserError(`Credential ${params.credentialId} not found or not accessible`);
+		}
+		// The user can read this credential, so naming its type reveals nothing new.
+		if (credential.type !== params.credentialType) {
+			throw new UserError(
+				`Credential ${params.credentialId} has type "${credential.type}", not "${params.credentialType}". ` +
+					'Pass the type of the credential, or use a credential of the type the node needs.',
+			);
 		}
 
 		return {
@@ -478,7 +488,10 @@ export class NodeResourceExplorerService {
 			// (It also covers a credential that can reach no value of this kind at all,
 			// where reporting the parameter gives the caller nothing to act on.)
 			if (listing.options.length === 0) continue;
-			if (listing.options.some((o) => o.value === candidate.currentValue)) continue;
+			const provider = CREDENTIAL_TO_MODEL_PROVIDER[params.credentialType] ?? params.credentialType;
+			const currentValue = normalizeProviderModelId(provider, candidate.currentValue);
+			if (listing.options.some((o) => normalizeProviderModelId(provider, o.value) === currentValue))
+				continue;
 
 			unavailable.push({
 				name: candidate.name,

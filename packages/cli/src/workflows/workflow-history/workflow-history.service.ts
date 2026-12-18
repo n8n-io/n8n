@@ -12,8 +12,9 @@ import {
 import { Service } from '@n8n/di';
 import type { EntityManager } from '@n8n/typeorm';
 import { In } from '@n8n/typeorm';
-import type { IWorkflowBase } from 'n8n-workflow';
+import type { IWorkflowBase, IWorkflowSettings, StoredVersionedSettings } from 'n8n-workflow';
 import { ensureError } from '@n8n/utils/errors/ensure-error';
+import { pickVersionedSettings } from 'n8n-workflow';
 import { UnexpectedError } from '@n8n/errors';
 
 import { SharedWorkflowNotFoundError } from '@/errors/shared-workflow-not-found.error';
@@ -21,6 +22,7 @@ import { WorkflowHistoryVersionNotFoundError } from '@/errors/workflow-history-v
 import type { WorkflowActionSource } from '@/events/maps/relay.event-map';
 
 import { WorkflowFinderService } from '../workflow-finder.service';
+import { toUserLike } from '@/utils/to-user-like';
 
 type WorkflowHistoryVersionInput = {
 	user: User | string;
@@ -29,12 +31,19 @@ type WorkflowHistoryVersionInput = {
 		nodes: IWorkflowBase['nodes'];
 		connections: IWorkflowBase['connections'];
 		nodeGroups?: IWorkflowBase['nodeGroups'];
+		/** The row stores only the version-scoped settings. */
+		settings?: IWorkflowSettings;
 	};
 	workflowId: string;
 	autosaved?: boolean;
 	source?: WorkflowActionSource;
 	versionMetadata?: { name?: string; description?: string };
 };
+
+/** A source whose saves stay disposable when it names them, because it names every save. */
+export function savesDisposableVersions(source?: WorkflowActionSource): boolean {
+	return source === 'n8n-mcp';
+}
 
 @Service()
 export class WorkflowHistoryService {
@@ -76,6 +85,7 @@ export class WorkflowHistoryService {
 				'name',
 				'description',
 				'autosaved',
+				'settings',
 			],
 			order: { createdAt: 'DESC', versionId: 'ASC' },
 		});
@@ -143,6 +153,15 @@ export class WorkflowHistoryService {
 		});
 	}
 
+	/** Reads only the version-scoped settings of a version, not its nodes. */
+	async findVersionSettings(workflowId: string, versionId: string) {
+		const version = await this.workflowHistoryRepository.findOne({
+			where: { workflowId, versionId },
+			select: ['settings'],
+		});
+		return version?.settings;
+	}
+
 	/**
 	 * Ensure a {@link WorkflowHistory} row exists for the workflow's *current*
 	 * draft state and return its `versionId`. Used by the eval-collections
@@ -175,6 +194,7 @@ export class WorkflowHistoryService {
 				nodes: workflow.nodes,
 				connections: workflow.connections,
 				nodeGroups: workflow.nodeGroups,
+				settings: workflow.settings,
 			},
 			workflowId,
 		);
@@ -265,6 +285,8 @@ export class WorkflowHistoryService {
 			versionId: workflow.versionId,
 			workflowId,
 			autosaved,
+			settings: pickVersionedSettings(workflow.settings),
+			isDisposable: savesDisposableVersions(source),
 			...(versionMetadata?.name ? { name: versionMetadata.name } : {}),
 			...(versionMetadata?.description ? { description: versionMetadata.description } : {}),
 		};
@@ -275,6 +297,7 @@ export class WorkflowHistoryService {
 		workflowId: string,
 		versionId: string,
 		updateData: UpdateWorkflowHistoryVersionDto,
+		source?: WorkflowActionSource,
 	) {
 		// Check rights and ensure version exists
 		const workflow = await this.workflowFinderService.findWorkflowForUser(workflowId, user, [
@@ -295,22 +318,23 @@ export class WorkflowHistoryService {
 			throw new WorkflowHistoryVersionNotFoundError('');
 		}
 
-		await this.updateVersion(workflowId, versionId, updateData);
+		const namesVersion = updateData.name !== undefined || updateData.description !== undefined;
+		const keepsVersion = namesVersion && !savesDisposableVersions(source);
+		await this.updateVersion(
+			workflowId,
+			versionId,
+			keepsVersion ? { ...updateData, isDisposable: false } : updateData,
+		);
 
-		if (updateData.name !== undefined || updateData.description !== undefined) {
+		if (namesVersion) {
 			this.eventService.emit('workflow-version-updated', {
-				user: {
-					id: user.id,
-					email: user.email,
-					firstName: user.firstName,
-					lastName: user.lastName,
-					role: user.role,
-				},
+				user: toUserLike(user),
 				workflowId: workflow.id,
 				workflowName: workflow.name,
 				versionId,
 				versionName: updateData.name,
 				versionDescription: updateData.description,
+				source,
 			});
 		}
 	}
@@ -323,8 +347,8 @@ export class WorkflowHistoryService {
 		versionId: string,
 		updateData: Omit<
 			Partial<WorkflowHistory>,
-			'versionId' | 'workflowId' | 'createdAt' | 'updatedAt'
-		>,
+			'versionId' | 'workflowId' | 'createdAt' | 'updatedAt' | 'settings'
+		> & { settings?: StoredVersionedSettings },
 	) {
 		// Cast avoids a TypeORM `QueryDeepPartialEntity` deep-instantiation (TS2589);
 		// same workaround as workflow.service.ts / import.service.ts.
@@ -386,6 +410,7 @@ export class WorkflowHistoryService {
 			createdAt: e.createdAt,
 			user: e.user,
 			versionName: e.workflowHistory?.name ?? null,
+			settings: e.workflowHistory?.settings ?? null,
 		}));
 	}
 }

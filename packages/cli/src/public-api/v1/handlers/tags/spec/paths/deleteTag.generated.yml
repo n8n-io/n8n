@@ -2,13 +2,16 @@ operationId: deleteTag
 tags:
   - Tags
 summary: Delete a tag
-description: Deletes a tag.
+description: |-
+  Delete a tag.
+
+  Requires the `tag:delete` API key scope.
 x-required-scope: tag:delete
 parameters:
   - schema:
       type: string
     required: true
-    description: The ID of the tag.
+    description: The ID of the tag
     name: tagId
     in: path
 responses:

@@ -4,6 +4,7 @@ import {
 	BreakingChangeReportQueryDto,
 	BreakingChangeRuleDetailResult,
 	BreakingChangeVersion,
+	ExportRuleFindingsRequestDto,
 	MigrationNotifyResult,
 	MigrationOwnerCandidate,
 	MigrationWorkflowOwnerResponse,
@@ -37,13 +38,19 @@ import {
 	WORKFLOW_NOT_EDITABLE_MESSAGE,
 } from './breaking-changes.migration.service';
 import { RuleRegistry } from './breaking-changes.rule-registry.service';
-import { migrationReportCsvFilename, toMigrationReportCsv } from './migration-report-csv';
+import {
+	migrationReportCsvFilename,
+	ruleFindingsCsvFilename,
+	toMigrationReportCsv,
+	toRuleFindingsCsv,
+} from './migration-report-csv';
 import { MigrationFindingNotificationService } from './notifications/migration-finding-notification.service';
 import { MigrationOwnerAssignmentService } from './owners/migration-owner-assignment.service';
 import {
 	MigrationFindingQueryService,
 	type ReportScope,
 } from './query/migration-finding-query.service';
+import { resolveReportScope } from './query/report-scope';
 import { MigrationFindingSyncService } from './sync/migration-finding-sync.service';
 import { MigrationFindingTriageService } from './triage/migration-finding-triage.service';
 import { isWorkflowLevelRule } from './types';
@@ -65,16 +72,8 @@ export class BreakingChangesController {
 		private readonly workflowFinderService: WorkflowFinderService,
 	) {}
 
-	/**
-	 * A user who can edit every workflow reads the whole instance. Everyone else
-	 * reads the workflows they can edit, since those are the ones they can fix.
-	 */
 	private async scopeFor(user: User): Promise<ReportScope> {
-		if (hasGlobalScope(user, 'workflow:update')) return { kind: 'instance' };
-		const workflowIds = await this.workflowFinderService.findAllWorkflowIdsForUser(user, [
-			'workflow:update',
-		]);
-		return { kind: 'workflows', workflowIds };
+		return await resolveReportScope(user, this.workflowFinderService);
 	}
 
 	/** The given workflows that the user can edit. Editing a workflow allows triaging its findings. */
@@ -86,6 +85,34 @@ export class BreakingChangesController {
 			['workflow:update'],
 		);
 		return workflowIds.filter((workflowId) => editable.has(workflowId));
+	}
+
+	/**
+	 * The findings of one workflow rule in the user's scope. The page names the rule
+	 * but not the version, so the rule decides. Only workflow rules have a detail page;
+	 * an instance rule is rejected before the stale check, which can be a full scan.
+	 */
+	private async ruleFindingsFor(
+		user: User,
+		ruleId: string,
+	): Promise<BreakingChangeRuleDetailResult> {
+		const rule = this.ruleRegistry.getRule(ruleId);
+		if (!rule || !isWorkflowLevelRule(rule)) {
+			throw new NotFoundError(`Breaking change rule with ID '${ruleId}' not found.`);
+		}
+		const version = rule.getMetadata().version;
+		const scope = await this.scopeFor(user);
+		await this.syncService.syncIfStale(version);
+		return await this.queryService.getRuleFindings(version, ruleId, scope);
+	}
+
+	private sendCsv(res: Response, filename: string, csv: string): void {
+		res.setHeader('Content-Type', 'text/csv; charset=utf-8');
+		res.setHeader('Content-Disposition', `attachment; filename="${filename}"`);
+		// A cross-origin editor, as in local development, reads the file name only when exposed.
+		res.setHeader('Access-Control-Expose-Headers', 'Content-Disposition');
+		// A byte order mark makes Excel read the file as UTF-8, like the data table export.
+		res.send(`\uFEFF${csv}`);
 	}
 
 	private async assertCanEdit(user: User, workflowId: string): Promise<void> {
@@ -159,14 +186,11 @@ export class BreakingChangesController {
 		const scope = await this.scopeFor(req.user);
 		await this.syncService.syncIfStale(version);
 		const report = await this.queryService.getLightReport(version, scope);
-		res.setHeader('Content-Type', 'text/csv; charset=utf-8');
-		res.setHeader(
-			'Content-Disposition',
-			`attachment; filename="${migrationReportCsvFilename(version, new Date())}"`,
+		this.sendCsv(
+			res,
+			migrationReportCsvFilename(version, new Date()),
+			toMigrationReportCsv(report),
 		);
-		// A cross-origin editor, as in local development, reads the file name only when exposed.
-		res.setHeader('Access-Control-Expose-Headers', 'Content-Disposition');
-		res.send(toMigrationReportCsv(report));
 	}
 
 	/**
@@ -181,17 +205,34 @@ export class BreakingChangesController {
 		_res: Response,
 		@Param('ruleId') ruleId: string,
 	): Promise<BreakingChangeRuleDetailResult> {
-		// The page names the rule but not the version, so the rule decides. Only
-		// workflow rules have a detail page; an instance rule is rejected before the
-		// stale check, which can be a full scan.
-		const rule = this.ruleRegistry.getRule(ruleId);
-		if (!rule || !isWorkflowLevelRule(rule)) {
-			throw new NotFoundError(`Breaking change rule with ID '${ruleId}' not found.`);
-		}
-		const version = rule.getMetadata().version;
-		const scope = await this.scopeFor(req.user);
-		await this.syncService.syncIfStale(version);
-		return await this.queryService.getRuleFindings(version, ruleId, scope);
+		return await this.ruleFindingsFor(req.user, ruleId);
+	}
+
+	/**
+	 * The rows of a rule detail page as a CSV download, with each migration owner,
+	 * so an admin can contact the owners from another system. The page searches,
+	 * filters and sorts in the browser, so it sends the workflow ids it shows, in
+	 * its order. An id outside the user's findings for the rule is dropped. The ids
+	 * are matched in memory, so a long list adds no database parameters.
+	 */
+	@Post('/report/:ruleId/export')
+	@GlobalScope('breakingChanges:list')
+	async exportRuleReport(
+		req: AuthenticatedRequest,
+		res: Response,
+		@Param('ruleId') ruleId: string,
+		@Body body: ExportRuleFindingsRequestDto,
+	): Promise<void> {
+		const result = await this.ruleFindingsFor(req.user, ruleId);
+		const byId = new Map(result.affectedWorkflows.map((workflow) => [workflow.id, workflow]));
+		const affectedWorkflows = [...new Set(body.workflowIds)].flatMap(
+			(workflowId) => byId.get(workflowId) ?? [],
+		);
+		this.sendCsv(
+			res,
+			ruleFindingsCsvFilename(ruleId, new Date()),
+			toRuleFindingsCsv({ ...result, affectedWorkflows }),
+		);
 	}
 
 	/**

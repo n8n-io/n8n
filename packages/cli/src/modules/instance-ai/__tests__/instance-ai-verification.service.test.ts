@@ -1,6 +1,7 @@
 import type { InstanceAiVerificationFailure } from '@n8n/api-types';
 import type { Logger } from '@n8n/backend-common';
 import type { OutboundHttp } from '@n8n/backend-network';
+import type { TelemetryProxy } from '@n8n/backend-services';
 import type { GlobalConfig, InstanceAiConfig } from '@n8n/config';
 import type { User } from '@n8n/db';
 import { mock } from 'vitest-mock-extended';
@@ -26,8 +27,6 @@ import type { InstanceAiModelService } from '../instance-ai-model.service';
 import type { InstanceAiSettingsService } from '../instance-ai-settings.service';
 import { InstanceAiVerificationService } from '../instance-ai-verification.service';
 
-import type { Telemetry } from '@/telemetry';
-
 describe('InstanceAiVerificationService', () => {
 	const globalConfig = mock<GlobalConfig>({
 		instanceAi: {
@@ -41,11 +40,11 @@ describe('InstanceAiVerificationService', () => {
 		} as unknown as InstanceAiConfig,
 	});
 	const logger = mock<Logger>();
-	const telemetry = mock<Telemetry>();
+	const telemetry = mock<TelemetryProxy>();
 	const settingsService = mock<InstanceAiSettingsService>();
 	const modelService = mock<InstanceAiModelService>();
 	const outboundHttp = mock<OutboundHttp>();
-	const user = mock<User>();
+	const user = mock<User>({ role: { scopes: [{ slug: 'credential:manageInstance' }] } });
 	const createModelMock = vi.mocked(createModel);
 	const generateTextMock = vi.mocked(generateText);
 	const createSandboxMock = vi.mocked(createSandbox);
@@ -106,16 +105,39 @@ describe('InstanceAiVerificationService', () => {
 
 			expect(settingsService.resolveModelConnectionForVerification).toHaveBeenCalledWith(
 				connection,
+				user,
 			);
 			expect(settingsService.buildModelConfigForConnection).toHaveBeenCalledWith(
 				restored,
 				'gpt-5.4',
+				undefined,
 			);
 			expect(createModelMock).toHaveBeenCalledWith(modelConfig, expect.any(Function));
 			expect(generateTextMock).toHaveBeenCalledWith(
-				// OpenAI's Responses API rejects max_output_tokens below 16.
-				expect.objectContaining({ prompt: 'Reply with OK.', maxOutputTokens: 16 }),
+				expect.objectContaining({ prompt: 'Reply with OK.' }),
 			);
+		});
+
+		it('verifies an instance credential before it is assigned', async () => {
+			const modelConfig = {
+				kind: 'endpoint',
+				id: 'openai/gpt-5.4',
+				url: '',
+				apiKey: 'key',
+			} as const;
+			settingsService.buildModelConfigForCredential.mockResolvedValue(modelConfig);
+
+			await expect(
+				service.verifyModel(user, { credentialId: 'cred-1', modelName: 'gpt-5.4' }),
+			).resolves.toMatchObject({ ok: true });
+
+			expect(settingsService.buildModelConfigForCredential).toHaveBeenCalledWith(
+				user,
+				'cred-1',
+				'gpt-5.4',
+				undefined,
+			);
+			expect(createModelMock).toHaveBeenCalledWith(modelConfig, expect.any(Function));
 		});
 
 		it('uses the saved model configuration when no draft connection is provided', async () => {
@@ -324,6 +346,108 @@ describe('InstanceAiVerificationService', () => {
 			});
 		});
 
+		describe('credentials of a draft check', () => {
+			const draftConnection = { type: 'httpHeaderAuth', data: { value: '__redacted__' } };
+
+			beforeEach(() => {
+				settingsService.resolveN8nSandboxConfig.mockResolvedValue({
+					serviceUrl: 'https://saved.sandbox',
+					apiKey: 'saved-key',
+				});
+				settingsService.resolveDaytonaConfig.mockResolvedValue({
+					apiUrl: 'https://saved.daytona',
+					apiKey: 'saved-daytona-key',
+				});
+				createSandboxMock.mockRejectedValue(new Error('stop'));
+			});
+
+			it('uses no key for an n8n Sandbox draft URL without a connection', async () => {
+				await service.verifySandbox(user, { serviceUrl: 'https://draft.sandbox' });
+
+				expect(createSandboxMock).toHaveBeenCalledWith(
+					expect.objectContaining({ serviceUrl: 'https://draft.sandbox', apiKey: undefined }),
+				);
+			});
+
+			it('uses the key of the draft connection with a draft URL', async () => {
+				settingsService.resolveSandboxConnectionForVerification.mockResolvedValue({
+					type: 'httpHeaderAuth',
+					data: { value: 'draft-key' },
+				});
+
+				await service.verifySandbox(user, {
+					serviceUrl: 'https://draft.sandbox',
+					connection: draftConnection,
+				});
+
+				expect(createSandboxMock).toHaveBeenCalledWith(
+					expect.objectContaining({ serviceUrl: 'https://draft.sandbox', apiKey: 'draft-key' }),
+				);
+			});
+
+			it('uses no key for an n8n Sandbox draft connection without a key', async () => {
+				settingsService.resolveSandboxConnectionForVerification.mockResolvedValue({
+					type: 'httpHeaderAuth',
+					data: {},
+				});
+
+				await service.verifySandbox(user, {
+					serviceUrl: 'https://draft.sandbox',
+					connection: draftConnection,
+				});
+
+				expect(createSandboxMock).toHaveBeenCalledWith(
+					expect.objectContaining({ serviceUrl: 'https://draft.sandbox', apiKey: undefined }),
+				);
+			});
+
+			it('uses no key for a Daytona draft connection without a key', async () => {
+				settingsService.resolveSandboxConnectionForVerification.mockResolvedValue({
+					type: 'daytonaApi',
+					data: { apiUrl: 'https://draft.daytona' },
+				});
+
+				await service.verifySandbox(user, {
+					provider: 'daytona',
+					connection: { type: 'daytonaApi', data: {} },
+				});
+
+				expect(createSandboxMock).toHaveBeenCalledWith(
+					expect.objectContaining({
+						daytonaApiUrl: 'https://draft.daytona',
+						daytonaApiKey: undefined,
+					}),
+				);
+			});
+
+			it('uses the saved URL and key when the check has no draft', async () => {
+				await service.verifySandbox(user, { provider: 'n8n-sandbox' });
+				await service.verifySandbox(user, { provider: 'daytona' });
+
+				expect(createSandboxMock).toHaveBeenNthCalledWith(
+					1,
+					expect.objectContaining({ serviceUrl: 'https://saved.sandbox', apiKey: 'saved-key' }),
+				);
+				expect(createSandboxMock).toHaveBeenNthCalledWith(
+					2,
+					expect.objectContaining({
+						daytonaApiUrl: 'https://saved.daytona',
+						daytonaApiKey: 'saved-daytona-key',
+					}),
+				);
+			});
+
+			it('uses the environment URL and key when nothing is saved and the check has no draft', async () => {
+				settingsService.resolveN8nSandboxConfig.mockResolvedValue(undefined as never);
+
+				await service.verifySandbox(user, {});
+
+				expect(createSandboxMock).toHaveBeenCalledWith(
+					expect.objectContaining({ serviceUrl: 'https://env.sandbox', apiKey: 'env-sandbox-key' }),
+				);
+			});
+		});
+
 		it.each([
 			['missing sandbox', undefined, undefined],
 			['missing workspace', {}, undefined],
@@ -375,7 +499,7 @@ describe('InstanceAiVerificationService', () => {
 			});
 			braveSearchMock.mockResolvedValue({ results: [{}, {}] } as never);
 
-			await expect(service.verifySearch({ connection })).resolves.toEqual({
+			await expect(service.verifySearch(user, { connection })).resolves.toEqual({
 				ok: true,
 				resultCount: 2,
 			});
@@ -395,7 +519,7 @@ describe('InstanceAiVerificationService', () => {
 			});
 			searxngSearchMock.mockResolvedValue({ results: [{}] } as never);
 
-			await expect(service.verifySearch({})).resolves.toEqual({ ok: true, resultCount: 1 });
+			await expect(service.verifySearch(user, {})).resolves.toEqual({ ok: true, resultCount: 1 });
 
 			expect(searxngSearchMock).toHaveBeenCalledWith(
 				'https://saved.searxng',
@@ -408,7 +532,7 @@ describe('InstanceAiVerificationService', () => {
 		it('reports an unconfigured provider without exposing connection details', async () => {
 			settingsService.resolveSearchConfig.mockResolvedValue({});
 
-			await expect(service.verifySearch({})).resolves.toEqual({
+			await expect(service.verifySearch(user, {})).resolves.toEqual({
 				ok: false,
 				failure: 'provider_error',
 				error: expect.any(String),
@@ -419,7 +543,7 @@ describe('InstanceAiVerificationService', () => {
 			settingsService.resolveSearchConfig.mockResolvedValue({ braveApiKey: 'saved-key' });
 			braveSearchMock.mockRejectedValue(new Error('network request failed'));
 
-			await expect(service.verifySearch({})).resolves.toEqual({
+			await expect(service.verifySearch(user, {})).resolves.toEqual({
 				ok: false,
 				failure: 'unreachable',
 				error: expect.any(String),
@@ -428,6 +552,29 @@ describe('InstanceAiVerificationService', () => {
 				'Instance AI search verification failed',
 				expect.objectContaining({ error: expect.any(String), failure: 'unreachable' }),
 			);
+		});
+	});
+
+	describe('draft connections', () => {
+		const connection = { type: 'openAiApi', data: { apiKey: 'key' } };
+		const viewer = mock<User>({ role: { scopes: [] } });
+
+		it.each([
+			['model', async () => await service.verifyModel(viewer, { connection })],
+			['sandbox', async () => await service.verifySandbox(viewer, { connection })],
+			['search', async () => await service.verifySearch(viewer, { connection })],
+			[
+				'sandbox service URL',
+				async () => await service.verifySandbox(viewer, { serviceUrl: 'https://sandbox.test' }),
+			],
+		])('needs the permission to manage connections for the %s check', async (_kind, check) => {
+			await expect(check()).rejects.toThrow(
+				'You do not have permission to manage provider connections',
+			);
+
+			expect(settingsService.resolveModelConnectionForVerification).not.toHaveBeenCalled();
+			expect(settingsService.resolveSandboxConnectionForVerification).not.toHaveBeenCalled();
+			expect(settingsService.resolveSearchConnectionForVerification).not.toHaveBeenCalled();
 		});
 	});
 
@@ -518,7 +665,7 @@ describe('InstanceAiVerificationService', () => {
 			settingsService.resolveSearchConfig.mockResolvedValue({ braveApiKey: 'saved-key' });
 			braveSearchMock.mockRejectedValue(new Error('network request failed'));
 
-			await service.verifySearch({});
+			await service.verifySearch(user, {});
 
 			expect(telemetry.track).toHaveBeenCalledWith(
 				TELEMETRY_EVENT.INSTANCE_AI.AI_ASSISTANT_CONNECTION_FAILED,

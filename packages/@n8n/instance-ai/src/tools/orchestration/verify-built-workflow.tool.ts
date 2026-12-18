@@ -78,7 +78,7 @@ export const verifyBuiltWorkflowInputSchema = z.object({
 			'The work item ID from the build (wi_XXXXXXXX). Optional for follow-up verification; when omitted, the latest build outcome for workflowId in this thread is used.',
 		),
 	workflowId: z.string().describe('The workflow ID to verify'),
-	inputData: z.record(z.unknown()).optional().describe(TRIGGER_INPUT_DATA_DESCRIPTION),
+	inputData: z.record(z.string(), z.unknown()).optional().describe(TRIGGER_INPUT_DATA_DESCRIPTION),
 	triggerNodeName: z.string().min(1).optional().describe(TRIGGER_NODE_NAME_DESCRIPTION),
 	timeout: z
 		.number()
@@ -99,7 +99,7 @@ export const verifyBuiltWorkflowInputSchema = z.object({
 		.optional()
 		.describe('Max characters per node preview in the compact response (default 600).'),
 	fixtureOverrides: z
-		.record(z.array(z.record(z.unknown())))
+		.record(z.string(), z.array(z.record(z.string(), z.unknown())))
 		.optional()
 		.describe(
 			'Optional per-run output fixtures keyed by node name. Only nodes already classified as simulated in the build outcome may be overridden. Use this for alternate deterministic scenarios, not raw trigger input. ' +
@@ -182,7 +182,7 @@ const verifyBuiltWorkflowOutputSchema = z.object({
 	 */
 	liveStateNote: z.string().optional(),
 	claim: verificationClaimSchema.optional(),
-	data: z.record(z.unknown()).optional(),
+	data: z.record(z.string(), z.unknown()).optional(),
 	error: z.string().optional(),
 	remediation: remediationOutputSchema,
 	guidance: z.string().optional(),
@@ -196,7 +196,7 @@ export function createVerifyBuiltWorkflowTool(context: OrchestrationContext) {
 		.description(
 			'Standard post-build verifier: runs a built workflow with sidecar verification context from the build outcome ' +
 				'(pin data, mocked credentials, trigger-shaped inputData; all trigger types supported). ' +
-				'Use `run_workflow` only for ad hoc runs outside build verification. ' +
+				'Run `run_workflow` through `call_tool` only for ad hoc runs outside build verification. ' +
 				'CRITICAL: `inputData` shape depends on the trigger type (see the field description) — a wrong shape produces ' +
 				'null downstream values that look like an expression bug; re-run verify with the correct shape instead of patching the workflow.',
 		)
@@ -231,7 +231,7 @@ export function createVerifyBuiltWorkflowTool(context: OrchestrationContext) {
 				domainContext: target.domainContext,
 				workflowTaskService,
 				logger: context.logger,
-				fallbackModelConfig: context.modelId,
+				model: context.modelId,
 				modelFetch: context.modelFetch,
 			});
 
@@ -430,6 +430,19 @@ export function createVerifyBuiltWorkflowTool(context: OrchestrationContext) {
 				.filter((note): note is string => note !== undefined)
 				.join(' ');
 
+			// When the agent replies before setup, the host routes setup after that reply
+			// and the user gets a second closing reply. Ask for setup first, unless the
+			// result asks for a code fix.
+			const setupGuidance =
+				!analysis.remediation?.shouldEdit &&
+				buildOutcome.setupRequirement?.status === 'required' &&
+				!target.stateBefore?.setupRoutedAt
+					? `Setup is still open for this workflow. When verification is done, run \`setup_workflow\` through \`call_tool\` with workflowId "${workflowId}" before you reply, also when the user wants to connect accounts later: setup only lists what is open, and the user can skip it. Then write one reply that covers the test result and the setup state.`
+					: undefined;
+			const guidance = [analysis.remediation?.guidance, setupGuidance]
+				.filter((text): text is string => text !== undefined)
+				.join(' ');
+
 			const maxDataChars = resolvedInput.maxDataChars ?? DEFAULT_NODE_PREVIEW_CHARS;
 			const simulatedNames = new Set(analysis.reachedSimulatedNodes.map((n) => n.nodeName));
 			return {
@@ -464,7 +477,7 @@ export function createVerifyBuiltWorkflowTool(context: OrchestrationContext) {
 				...(resolvedInput.includeData ? { data: result.data } : {}),
 				error: analysis.errorMessage,
 				remediation: analysis.remediation,
-				guidance: analysis.remediation?.guidance,
+				guidance: guidance.length > 0 ? guidance : undefined,
 			};
 		})
 		.build();

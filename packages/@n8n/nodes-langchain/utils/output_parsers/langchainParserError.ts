@@ -1,7 +1,9 @@
 import { OutputParserException } from '@langchain/core/output_parsers';
+import { BaseError, type ErrorLevel } from '@n8n/errors';
+import { isRecord } from '@n8n/utils/is-record';
 import { sanitizeErrorDetail } from '@n8n/utils/redaction/sanitize-error-detail';
 import type { INode } from 'n8n-workflow';
-import { BaseError, NodeOperationError } from 'n8n-workflow';
+import { NodeOperationError, jsonParse } from 'n8n-workflow';
 
 export const MODEL_OUTPUT_PARSER_ERROR_MESSAGE = "Model output doesn't fit required format";
 export const MODEL_OUTPUT_PARSER_ERROR_DESCRIPTION =
@@ -12,6 +14,11 @@ const LANGCHAIN_PARSER_ERROR_MESSAGES = ['Failed to parse. Text:', 'Unable to pa
 const AGENT_FAILURE_FALLBACK_MESSAGE = 'Agent execution failed';
 
 const MAX_CAUSE_DETAIL_LENGTH = 500;
+
+// Treat provider outages, rate limits, and timeouts as warnings to keep them out of Sentry.
+const PROVIDER_OVERLOAD_STATUS_CODES = new Set([429, 503, 504, 524]);
+const EMPTY_CHAT_RESPONSE_PREFIX =
+	'Received empty response from chat model call (no choices). Response body: ';
 
 function getErrorProperty(error: unknown, property: 'message' | 'name' | 'description') {
 	if (typeof error !== 'object' || error === null || !(property in error)) return undefined;
@@ -90,6 +97,29 @@ function describeOriginalError(error: unknown, className: string | undefined) {
 	return original ? `${original}. ${cause}` : cause;
 }
 
+function isProviderOverloadStatus(status: unknown): boolean {
+	return typeof status === 'number' && PROVIDER_OVERLOAD_STATUS_CODES.has(status);
+}
+
+function hasProviderOverloadStatus(error: unknown): boolean {
+	if (!isRecord(error)) return false;
+	const { status, statusCode, message } = error;
+	if (isProviderOverloadStatus(status) || isProviderOverloadStatus(statusCode)) return true;
+
+	// LangChain puts the provider error in the message and can truncate the response body.
+	if (typeof message !== 'string' || !message.startsWith(EMPTY_CHAT_RESPONSE_PREFIX)) return false;
+	const body = jsonParse<unknown>(message.slice(EMPTY_CHAT_RESPONSE_PREFIX.length), {
+		fallbackValue: null,
+	});
+	return isRecord(body) && isRecord(body.error) && isProviderOverloadStatus(body.error.code);
+}
+
+function isProviderOverloadError(error: unknown): boolean {
+	if (hasProviderOverloadStatus(error)) return true;
+	const root = getRootCause(error);
+	return root !== error && hasProviderOverloadStatus(root);
+}
+
 function wrapAsNodeOperationError(
 	error: unknown,
 	node: INode,
@@ -102,11 +132,12 @@ function wrapAsNodeOperationError(
 	const message = isUselessMessage(candidateMessage, className)
 		? fallbackMessage
 		: (candidateMessage as string);
+	const level: ErrorLevel = isProviderOverloadError(error) ? 'warning' : 'error';
 
 	const options = {
 		message,
 		description: getErrorProperty(error, 'description') ?? describeOriginalError(error, className),
-		level: 'error' as const,
+		level,
 		...(itemIndex !== undefined ? { itemIndex } : {}),
 	};
 

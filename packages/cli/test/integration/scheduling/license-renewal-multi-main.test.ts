@@ -20,7 +20,7 @@ import { SETTINGS_LICENSE_CERT_KEY } from '@/constants';
 import { License } from '@/license';
 import { LicenseRenewalTask } from '@/license/license-renewal.task';
 import type { LicenseMetricsService } from '@/metrics/license-metrics.service';
-import { Publisher } from '@/scaling/pubsub/publisher.service';
+import { Publisher } from '@n8n/backend-services';
 import { DurableJobProvisioner } from '@/scheduling/durable-job-provisioner';
 import { buildMaterializerTransaction } from '@/scheduling/durable-scheduler';
 import { SystemTaskHandler } from '@/scheduling/system-tasks/system-task-handler';
@@ -126,10 +126,14 @@ const { fakeLicenseServer, FakeLicenseManager } = vi.hoisted(() => {
 	return { fakeLicenseServer: server, FakeLicenseManager };
 });
 
-vi.mock('@n8n_io/license-sdk', () => ({
-	AUTORENEWAL_INTERVAL: 900_000,
-	LicenseManager: FakeLicenseManager,
-}));
+vi.mock('@n8n_io/license-sdk', async (importOriginal) => {
+	const actual = await importOriginal<typeof import('@n8n_io/license-sdk')>();
+	return {
+		...actual,
+		AUTORENEWAL_INTERVAL: 900_000,
+		LicenseManager: FakeLicenseManager,
+	};
+});
 
 type Main = {
 	scheduler: Scheduler & SchedulerPasses;

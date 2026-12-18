@@ -1,4 +1,4 @@
-import type { StreamChunk } from '@n8n/agents';
+import { PromptCacheParamsError, type StreamChunk } from '@n8n/agents';
 import type { AgentSseEvent } from '@n8n/api-types';
 import { LoggerProxy } from 'n8n-workflow';
 import { EventEmitter } from 'node:events';
@@ -265,6 +265,25 @@ describe('agent-sse-stream — stringifyError (via error chunk)', () => {
 		]);
 	});
 
+	it('shows the prompt caching guidance instead of the provider body on its cause', async () => {
+		const responseBody = JSON.stringify({
+			error: { message: "bedrock does not support parameters: ['prompt_cache_key']" },
+		});
+		const error = new PromptCacheParamsError(
+			Object.assign(new Error('Bad Request'), { responseBody }),
+		);
+
+		const events = await collectEvents([{ type: 'error', error }]);
+
+		expect(events).toEqual([
+			{
+				type: 'error',
+				message:
+					"This model endpoint doesn't accept prompt caching parameters. Turn off Prompt caching in the agent's settings.",
+			},
+		]);
+	});
+
 	it('surfaces the gateway message when the ai-sdk error is wrapped in error.cause', async () => {
 		const responseBody = JSON.stringify({
 			error: { message: 'Switch to using your own credential to continue.', type: 'x' },
@@ -281,6 +300,22 @@ describe('agent-sse-stream — stringifyError (via error chunk)', () => {
 });
 
 describe('agent-sse-stream — stream completion', () => {
+	it('forwards model check lifecycle events', async () => {
+		const events = await collectEvents([
+			{ type: 'model-input-check-start' },
+			{ type: 'model-input-check-end' },
+			{ type: 'model-output-check-start' },
+			{ type: 'model-output-check-end' },
+		]);
+
+		expect(events).toEqual([
+			{ type: 'model-input-check-start' },
+			{ type: 'model-input-check-end' },
+			{ type: 'model-output-check-start' },
+			{ type: 'model-output-check-end' },
+		]);
+	});
+
 	it('forwards the reasoning lifecycle with block ids and deltas', async () => {
 		const events = await collectEvents([
 			{ type: 'reasoning-start', id: 'reasoning-1' },
@@ -609,5 +644,31 @@ describe('agent-sse-stream — subagent-chunk', () => {
 		]);
 
 		expect(events).toEqual([]);
+	});
+});
+
+describe('emitChunkEvents — test runs', () => {
+	it('sends the route of a simulated tool call with its result', () => {
+		const events: AgentSseEvent[] = [];
+
+		emitChunkEvents(
+			{
+				type: 'tool-result',
+				toolCallId: 'tc-1',
+				toolName: 'Send_Slack',
+				output: { ok: true },
+				simulation: { route: 'blocked', reason: 'unsupported_by_simulator', detail: 'No Slack' },
+			},
+			(event) => events.push(event),
+		);
+
+		expect(events).toEqual([
+			expect.objectContaining({
+				type: 'tool-result',
+				toolCallId: 'tc-1',
+				output: { ok: true },
+				simulation: { route: 'blocked', reason: 'unsupported_by_simulator', detail: 'No Slack' },
+			}),
+		]);
 	});
 });

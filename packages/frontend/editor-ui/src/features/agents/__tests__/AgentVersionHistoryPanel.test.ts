@@ -66,7 +66,6 @@ const STUBS = {
 		template: '<div />',
 		props: ['projectId', 'agentId'],
 	},
-	N8nHeading: { template: '<div><slot /></div>' },
 	N8nIconButton: {
 		template: '<button @click="$emit(\'click\')" />',
 		props: ['icon', 'type', 'size', 'title'],
@@ -101,7 +100,12 @@ describe('AgentVersionHistoryPanel — RBAC gating of row actions', () => {
 
 		const list = wrapper.findComponent({ name: 'AgentVersionList' });
 		const actions = list.props('actions') as Array<{ value: string }>;
-		expect(actions.map((a) => a.value)).toEqual(['edit', 'revert', 'publish']);
+		expect(actions.map((a) => a.value)).toEqual(['revert', 'publish', 'edit']);
+		expect(actions).toMatchObject([
+			{ label: 'agents.versionHistory.item.actions.revert' },
+			{ label: 'agents.versionHistory.item.actions.publish' },
+			{ label: 'agents.versionHistory.metadata.editTitle' },
+		]);
 	});
 
 	it('omits the revert action when the user cannot update', async () => {
@@ -121,7 +125,7 @@ describe('AgentVersionHistoryPanel — RBAC gating of row actions', () => {
 
 		const list = wrapper.findComponent({ name: 'AgentVersionList' });
 		const actions = list.props('actions') as Array<{ value: string }>;
-		expect(actions.map((a) => a.value)).toEqual(['edit', 'revert']);
+		expect(actions.map((a) => a.value)).toEqual(['revert', 'edit']);
 	});
 
 	it('exposes no row actions for a read-only viewer', async () => {
@@ -161,7 +165,7 @@ describe('AgentVersionHistoryPanel — published-row actions', () => {
 
 		const list = wrapper.findComponent({ name: 'AgentVersionList' });
 		const activeActions = list.props('activeActions') as Array<{ value: string }>;
-		expect(activeActions.map((a) => a.value)).toEqual(['edit', 'revert', 'unpublish']);
+		expect(activeActions.map((a) => a.value)).toEqual(['revert', 'unpublish', 'edit']);
 	});
 
 	it('disables Revert when the draft already matches the published version', async () => {
@@ -195,7 +199,7 @@ describe('AgentVersionHistoryPanel — published-row actions', () => {
 
 		const list = wrapper.findComponent({ name: 'AgentVersionList' });
 		const activeActions = list.props('activeActions') as Array<{ value: string }>;
-		expect(activeActions.map((a) => a.value)).toEqual(['edit', 'revert']);
+		expect(activeActions.map((a) => a.value)).toEqual(['revert', 'edit']);
 	});
 
 	it('omits Revert on the published row when the user cannot update', async () => {
@@ -287,6 +291,14 @@ describe('AgentVersionHistoryPanel — history loading', () => {
 		await flushPromises();
 		versionHistoryMock.refresh.mockClear();
 		await wrapper.setProps({ currentVersionId: 'v2' });
+		expect(versionHistoryMock.refresh).toHaveBeenCalledWith('project-1', 'agent-1');
+	});
+
+	it('refreshes history when a skill changes without a new agent version', async () => {
+		const wrapper = mountPanel({ currentVersionId: 'v1', hasUnpublishedChanges: false });
+		await flushPromises();
+		versionHistoryMock.refresh.mockClear();
+		await wrapper.setProps({ hasUnpublishedChanges: true });
 		expect(versionHistoryMock.refresh).toHaveBeenCalledWith('project-1', 'agent-1');
 	});
 

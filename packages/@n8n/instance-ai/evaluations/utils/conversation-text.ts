@@ -5,6 +5,7 @@ import {
 } from '@n8n/api-types';
 import { isRecord } from '@n8n/utils/is-record';
 
+import { agentUnderTestIndex, isDirectAgentRun, type AgentRun } from '../harness/agent-run-schema';
 import type { CaseSeed } from '../harness/schema';
 import type {
 	ConversationTurn,
@@ -62,9 +63,15 @@ function attachedResourceNote(
  * falls back to naming the attachment — otherwise it labels as '' in every report.
  */
 export function caseDisplayPrompt(
-	testCase: { conversation?: ConversationTurn[]; seed?: CaseSeed },
+	testCase: {
+		conversation?: ConversationTurn[];
+		seed?: CaseSeed;
+		description?: string;
+		agentRun?: AgentRun;
+	},
 	transcript?: TranscriptTurn[],
 ): string {
+	if (isDirectAgentRun(testCase)) return directRunLabel(testCase);
 	const authored = testCase.conversation?.[0]?.text;
 	if (authored) return authored;
 	const liveTurn = transcript?.find((t) => !t.seeded && t.userMessage)?.userMessage;
@@ -72,6 +79,18 @@ export function caseDisplayPrompt(
 	const { seed } = testCase;
 	if (seed?.mode === 'replay') return `[seeded] thread ${seed.threadId.slice(0, 8)}`;
 	return attachedResourceNote(testCase.conversation?.[0], seed);
+}
+
+/** A direct Agent run has no conversation: its description, else the Agent under test. */
+function directRunLabel(testCase: {
+	seed?: CaseSeed;
+	description?: string;
+	agentRun?: AgentRun;
+}): string {
+	if (testCase.description) return testCase.description;
+	const seedAgents = testCase.seed?.mode === 'inline' ? testCase.seed.agents : [];
+	const agent = seedAgents[agentUnderTestIndex(testCase.agentRun, seedAgents)];
+	return agent ? `[agent: ${agent.config.name}]` : '';
 }
 
 /**
@@ -203,16 +222,34 @@ function turnUsageSuffix(turn: TranscriptTurn, usageMap: Map<string, RunUsage>):
 	return ` (${String(steps)} ${stepWord}, ${String(input)} tokens in${cached}, ${String(output)} tokens out)`;
 }
 
+/**
+ * "Turn N" for each transcript turn. A background wake has no user message, so
+ * it keeps the number of the user turn it follows. Then "Turn 2" is always the
+ * second user message.
+ */
+function turnLabels(transcript: TranscriptTurn[]): string[] {
+	let userTurn = 0;
+	return transcript.map((turn) => {
+		if (turn.backgroundWake) return `Turn ${String(Math.max(userTurn, 1))}, background wake`;
+		userTurn++;
+		return `Turn ${String(userTurn)}`;
+	});
+}
+
 /** Transcript as plain text for LLM-judged checks; `runDebug` inlines per-turn usage. */
 export function transcriptAsText(
 	transcript: TranscriptTurn[],
 	runDebug?: InstanceAiRunDebugResponse[],
 ): string {
 	const usageMap = usageByRunId(runDebug);
+	const labels = turnLabels(transcript);
 	return transcript
 		.map((turn, i) => {
 			// No seeded label: the judge evaluates the whole conversation as one.
-			const lines: string[] = [`### Turn ${String(i + 1)}${turnUsageSuffix(turn, usageMap)}`];
+			const lines: string[] = [
+				...(turn.heading ? [turn.heading] : []),
+				`### ${labels[i]}${turnUsageSuffix(turn, usageMap)}`,
+			];
 			if (turn.userMessage) lines.push(`User: ${turn.userMessage}`);
 			for (const step of turn.steps) {
 				const line = describeStep(step);
@@ -234,13 +271,14 @@ export function agentTextOf(turn: TranscriptTurn): string {
  * by conversation turn so each claim aligns with the user turn that prompted it.
  */
 export function agentTurnsAsText(transcript: TranscriptTurn[]): string {
+	const labels = turnLabels(transcript);
 	const narrations = transcript
-		.map((turn, i) => ({ turn: i + 1, text: agentTextOf(turn) }))
+		.map((turn, i) => ({ label: labels[i], text: agentTextOf(turn) }))
 		.filter((n) => n.text.length > 0);
 
 	if (narrations.length === 0) return '';
 	if (narrations.length === 1) return narrations[0].text;
-	return narrations.map((n) => `Turn ${String(n.turn)}: ${n.text}`).join('\n\n');
+	return narrations.map((n) => `${n.label}: ${n.text}`).join('\n\n');
 }
 
 /** The most recent turn's agent narration — a finalText fallback for seeded
@@ -260,6 +298,7 @@ export const BUILD_WORKFLOW_TOOL_NAME = WORKFLOW_BUILDER_TOOL_NAMES.BUILD_WORKFL
 // every tool, every turn; lets it reason from the counts instead of recounting prose.
 export function perTurnToolCallCounts(transcript: TranscriptTurn[]): string {
 	const lines: string[] = [];
+	const labels = turnLabels(transcript);
 	transcript.forEach((turn, i) => {
 		const counts = new Map<string, number>();
 		for (const step of turn.steps) {
@@ -269,7 +308,7 @@ export function perTurnToolCallCounts(transcript: TranscriptTurn[]): string {
 		}
 		if (counts.size === 0) return;
 		const summary = [...counts.entries()].map(([name, n]) => `${name}×${String(n)}`).join(', ');
-		lines.push(`Turn ${String(i + 1)}: ${summary}`);
+		lines.push(`${labels[i]}: ${summary}`);
 	});
 	return lines.length > 0 ? lines.join('\n') : '(no tool calls in any turn)';
 }

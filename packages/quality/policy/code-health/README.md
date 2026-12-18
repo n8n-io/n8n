@@ -12,6 +12,9 @@ Scans repository files for structural and dependency-policy violations:
 - **Encryption boundary coverage** — every package that depends on `n8n-core` or `@n8n/db` composes the encryption-boundary ESLint config at `error` severity and contains no ESLint directive that silences it
 - **TypeORM persistence boundary** — business logic cannot import TypeORM directly or through guarded `@n8n/db` re-exports; entity and repository declarations can use any package layout
 - **Agents and Instance AI boundary** — Agents cannot depend on Instance AI. Instance AI uses a fixed set of Agent services and contracts, plus public SDK entry points for `@n8n/agents`. Repositories, entities, and runtime reconstruction services stay private.
+- **Migration conventions** — a migration file that the PR adds must not import app code as values, must use `escape.tableName(...)` for table names in raw SQL, must give each `.withEnumCheck(...)` column a `.comment(...)`, must add `ORDER BY` to each `runInBatches` query, must keep derived index names within the Postgres limit of 63 characters (with a table prefix of up to 16 characters), and must not chain `.notNull` with `.primary`. The rule only checks files in `CODE_HEALTH_ADDED_FILES`. A separate `migration-busy-table` warning rule finds rebuilds, indexes and bulk writes on large core tables. It is off by default, because the CLI fails on warnings too. Run it with `--rule=migration-busy-table`.
+- **Migration backports** — on a PR into a release branch (`release-candidate/*`, `release/*` or `1.x`), each migration that the PR adds or changes must be identical to the same file on `master`. CI sets `CODE_HEALTH_BASE_BRANCH` and `CODE_HEALTH_MASTER_REF`. Without a release base branch, the rule does nothing. On a release branch, `migration-timestamp` does not check the order of added migrations, because backports can merge in a different order than on `master`.
+- **Experimental isolation** — `scripts/experimental` stays removable. Code outside it cannot import its files or its packages.
 - **Skills module boundary** — code outside `packages/cli/src/modules/skills` imports only its public API (`@/modules/skills`, and `@/modules/skills/testing` from tests). The skills module imports only an allowlist from the rest of cli. The rule resolves relative and aliased imports to files, so a relative import cannot bypass it.
 
 ## Usage
@@ -71,19 +74,18 @@ Separate subcommands (not rules) verify that the curated single-instance librari
 # Verify an already-installed closure (e.g. a pruned production tree)
 pnpm --dir packages/quality/policy/code-health exec tsx src/cli.ts verify-closure <dir>
 
-# Reproduce the `npm install` graph of published tarballs and verify that
+# Verify the `npm install` graph of published tarballs
 pnpm --dir packages/quality/policy/code-health exec tsx src/cli.ts verify-npm-install <pkgName>...
 
 # Scopes CI uses: packages changed since a ref, or every publishable package.
-# `--report-only` downgrades a finding to a warning and exits 0 (what CI passes today, while the
-# curated-lib backlog is worked down).
+# `--report-only` downgrades a finding to a warning and exits 0. Release CI runs without it.
 pnpm --dir packages/quality/policy/code-health exec tsx src/cli.ts verify-npm-install --changed=origin/master
-pnpm --dir packages/quality/policy/code-health exec tsx src/cli.ts verify-npm-install --all --report-only
+pnpm --dir packages/quality/policy/code-health exec tsx src/cli.ts verify-npm-install --all
 ```
 
-`verify-npm-install` packs each target with `pnpm pack` and installs it with npm, because root
-`pnpm.overrides` — which hide duplication locally and in `pnpm deploy` — do not travel in a
-published tarball.
+`verify-npm-install` packs each target with `pnpm pack` and installs it with npm in a scratch
+directory. The scratch install copies the workspace's `form-data` pin so a new registry version
+does not change that check. It does not copy other pnpm overrides or change published tarballs.
 
 On a finding it prints every physical copy with the package that pulled it in, then the fix options
 that apply to those requirers: move the library to `peerDependencies` (`catalog:`) in one of our

@@ -2,7 +2,10 @@ operationId: getNodeTypePolicyDocument
 tags:
   - NodeTypePolicy
 summary: 'Preview: Retrieve a node type policy document'
-description: '**Preview** — breaking changes may still occur without major version bump.'
+description: |-
+  **Preview** — breaking changes may still occur without major version bump.
+
+  Requires the `nodeTypePolicy:manage` API key scope.
 x-required-scope: nodeTypePolicy:manage
 parameters:
   - schema:
@@ -39,30 +42,13 @@ responses:
                       - delegate
                   selector:
                     oneOf:
-                      - type: object
-                        properties:
-                          kind:
-                            type: string
-                            enum:
-                              - name
-                          value:
-                            type: string
-                            minLength: 1
-                        required:
-                          - kind
-                          - value
-                      - type: object
-                        properties:
-                          kind:
-                            type: string
-                            enum:
-                              - package
-                          value:
-                            type: string
-                            minLength: 1
-                        required:
-                          - kind
-                          - value
+                      - $ref: ../../../../shared/spec/schemas/policyNameSelector.generated.yml
+                      - $ref: ../../../../shared/spec/schemas/policyPackageSelector.generated.yml
+                    discriminator:
+                      propertyName: kind
+                      mapping:
+                        name: ../../../../shared/spec/schemas/policyNameSelector.generated.yml
+                        package: ../../../../shared/spec/schemas/policyPackageSelector.generated.yml
                     type: object
                 required:
                   - id
