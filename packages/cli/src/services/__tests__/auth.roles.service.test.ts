@@ -12,7 +12,6 @@ import {
 	PROJECT_EDITOR_ROLE_SLUG,
 	PERSONAL_SPACE_PUBLISHING_SETTING,
 	PERSONAL_SPACE_SHARING_SETTING,
-	PROMOTION_PROJECT_ACCESS_SETTING_KEYS,
 	GLOBAL_OWNER_ROLE_SLUG,
 	GLOBAL_ADMIN_ROLE_SLUG,
 	GLOBAL_MEMBER_ROLE_SLUG,
@@ -962,7 +961,7 @@ describe('AuthRolesService', () => {
 						.sort();
 				};
 
-				test('should give admin and editor roles promote, apply and readReviews without any setting', async () => {
+				test('should give admin and editor roles all promotion scopes without any setting', async () => {
 					setupDefaultMocks(createAllScopes());
 
 					await authRolesService.init();
@@ -970,6 +969,7 @@ describe('AuthRolesService', () => {
 					for (const slug of [PROJECT_ADMIN_ROLE_SLUG, PROJECT_EDITOR_ROLE_SLUG]) {
 						expect(promotionScopesOf(slug)).toEqual([
 							'promotions:apply',
+							'promotions:approveReviews',
 							'promotions:promote',
 							'promotions:readReviews',
 						]);
@@ -1004,6 +1004,7 @@ describe('AuthRolesService', () => {
 						).toEqual(
 							expect.arrayContaining([
 								'promotions:apply',
+								'promotions:approveReviews',
 								'promotions:promote',
 								'promotions:readReviews',
 							]),
@@ -1011,12 +1012,17 @@ describe('AuthRolesService', () => {
 					}
 				});
 
-				test('should ignore the rows of the removed promote and apply settings', async () => {
+				test('should ignore the rows of the removed who-can settings', async () => {
 					setupDefaultMocks(createAllScopes());
 					mockEntityManager.findBy.mockResolvedValue([
 						{
 							key: 'promotions.whoCanPromote',
 							value: 'projectAdminsAndEditors',
+							loadOnStartup: true,
+						},
+						{
+							key: 'promotions.whoCanApprove',
+							value: 'instanceAdmins',
 							loadOnStartup: true,
 						},
 						{
@@ -1031,28 +1037,11 @@ describe('AuthRolesService', () => {
 					for (const slug of [PROJECT_ADMIN_ROLE_SLUG, PROJECT_EDITOR_ROLE_SLUG]) {
 						expect(promotionScopesOf(slug)).toEqual([
 							'promotions:apply',
+							'promotions:approveReviews',
 							'promotions:promote',
 							'promotions:readReviews',
 						]);
 					}
-				});
-
-				test('should add approveReviews to the roles that the approve setting names', async () => {
-					setupDefaultMocks(createAllScopes());
-					mockEntityManager.findBy.mockResolvedValue([
-						{
-							key: PROMOTION_PROJECT_ACCESS_SETTING_KEYS.whoCanApprove,
-							value: 'projectAdmins',
-							loadOnStartup: true,
-						},
-					]);
-
-					await authRolesService.init();
-
-					expect(promotionScopesOf(PROJECT_ADMIN_ROLE_SLUG)).toContain('promotions:approveReviews');
-					expect(promotionScopesOf(PROJECT_EDITOR_ROLE_SLUG)).not.toContain(
-						'promotions:approveReviews',
-					);
 				});
 			});
 

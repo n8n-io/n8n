@@ -1962,7 +1962,6 @@ export class LogStreamingEventRelay extends EventRelay {
 				// Telemetry-only signal. The audit trail for redaction enforcement
 				// is emitted separately via 'redaction-enforcement-updated'.
 				break;
-			case 'promotions_who_can_approve':
 			case 'promotions_reviews_enabled':
 			case 'promotions_require_approval':
 			case 'promotions_project_environments':
