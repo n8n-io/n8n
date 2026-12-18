@@ -45,6 +45,7 @@ export const sourcePackages = [
  * The module tsconfig base holds that boundary.
  */
 export const modulePackages: Array<{ name: string; dir: string; entry?: boolean }> = [
+	{ name: '@n8n/frontend-module-model-usage', dir: 'modules/model-usage/frontend' },
 	{ name: '@n8n/frontend-module-log-streaming', dir: 'modules/log-streaming.ee/frontend' },
 	{ name: '@n8n/frontend-module-roles', dir: 'modules/roles/frontend' },
 	{ name: '@n8n/frontend-module-api-keys', dir: 'modules/api-keys/frontend' },
