@@ -99,6 +99,7 @@ Auto-generated from the SQLite migrations in @n8n/db. Do not edit by hand.
 | [execution_metadata](execution_metadata.md) | 4 |  | table |
 | [folder](folder.md) | 7 |  | table |
 | [folder_tag](folder_tag.md) | 2 |  | table |
+| [hardening_rule_state](hardening_rule_state.md) | 5 |  | table |
 | [idempotency_key](idempotency_key.md) | 9 |  | table |
 | [insights_by_period](insights_by_period.md) | 6 |  | table |
 | [insights_metadata](insights_metadata.md) | 5 |  | table |
@@ -1568,6 +1569,13 @@ erDiagram
 "folder_tag" {
   varchar_36_ folderId PK
   varchar_36_ tagId PK
+}
+"hardening_rule_state" {
+  datetime_3_ createdAt
+  datetime_3_ ranAt
+  varchar_128_ ruleId PK
+  TEXT scanResult
+  datetime_3_ updatedAt
 }
 "idempotency_key" {
   datetime_3_ createdAt

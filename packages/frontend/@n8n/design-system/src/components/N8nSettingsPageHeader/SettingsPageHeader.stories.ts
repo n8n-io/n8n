@@ -1,6 +1,8 @@
 import type { Meta, StoryObj } from '@storybook/vue3-vite';
 
+import N8nActionDropdown from '../N8nActionDropdown';
 import N8nExternalLink from '../N8nExternalLink';
+import N8nIcon from '../N8nIcon';
 import N8nText from '../N8nText';
 import N8nSettingsPageHeader from './SettingsPageHeader.vue';
 
@@ -123,5 +125,35 @@ export const LongDescription: Story = {
 		description:
 			'Description of the page explaining what it does, followed up by a link to full feature documentation as the next sentence. It should not be overly long, rather 1-2 sentences.',
 		docsUrl: 'https://docs.n8n.io',
+	},
+};
+
+/** A leading visual and page actions, for example the avatar and the menu of a resource. */
+export const WithLeading: Story = {
+	render: (args) => ({
+		components: { N8nSettingsPageHeader, N8nIcon, N8nActionDropdown },
+		setup: () => ({ args }),
+		template: frame(`
+			<N8nSettingsPageHeader v-bind="args">
+				<template #leading>
+					<span
+						style="display: flex; align-items: center; justify-content: center; width: var(--spacing--2xl); height: var(--spacing--2xl); border: var(--border); border-radius: 50%;"
+					>
+						<N8nIcon icon="key-round" size="large" color="text-base" />
+					</span>
+				</template>
+				<template #actions>
+					<N8nActionDropdown
+						:items="[{ id: 'disable', label: 'Disable' }, { id: 'delete', label: 'Delete', variant: 'destructive' }]"
+						aria-label="Actions for Deploy bot"
+					/>
+				</template>
+			</N8nSettingsPageHeader>
+		`),
+	}),
+	args: {
+		title: 'Deploy bot',
+		description: 'Deploys workflows from the release pipeline.',
+		showDocsLink: false,
 	},
 };

@@ -1649,6 +1649,7 @@ export class TelemetryEventRelay extends EventRelay {
 						? violation.subject
 						: null,
 				scope: violation.scope,
+				managed_by: violation.managedBy,
 				matched_rule: violation.matchedRuleId !== null,
 			})),
 			target_type: policedTargetType(event),
