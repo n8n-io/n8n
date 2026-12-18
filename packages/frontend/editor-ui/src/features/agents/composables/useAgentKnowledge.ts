@@ -1,4 +1,4 @@
-import { ref, type ComputedRef, type Ref } from 'vue';
+import { computed, ref, type ComputedRef, type Ref } from 'vue';
 import type {
 	AgentFileDto,
 	AgentKnowledgeCollectionDto,
@@ -10,6 +10,7 @@ import { useRootStore } from '@n8n/stores/useRootStore';
 import { useToast } from '@n8n/composables/useToast';
 import { MODAL_CONFIRM } from '@/app/constants';
 import { uploadRejectionReports } from '@/features/shared/knowledge/knowledgeUploadChecks';
+import { getKnowledgeStorageState } from '@/features/shared/knowledge/knowledgeStorage';
 import { useKnowledgeUploadChecks } from '@/features/shared/knowledge/useKnowledgeUploadChecks';
 import { fetchProjectCollections } from '@/features/shared/knowledge/collections.api';
 import { useAgentConfirmationModal } from './useAgentConfirmationModal';
@@ -72,7 +73,7 @@ export function useAgentKnowledge(deps: UseAgentKnowledgeDeps) {
 	const rootStore = useRootStore();
 	const { showError, showMessage } = useToast();
 	const { openAgentConfirmationModal } = useAgentConfirmationModal();
-	const { checkUpload } = useKnowledgeUploadChecks();
+	const { checkUpload, limits } = useKnowledgeUploadChecks();
 
 	const agentFiles = ref<AgentFileDto[]>([]);
 	const agentFilesLoading = ref(false);
@@ -187,15 +188,27 @@ export function useAgentKnowledge(deps: UseAgentKnowledgeDeps) {
 		}
 	}
 
+	const ownBytes = computed(() =>
+		agentFiles.value.reduce((total, file) => total + file.fileSizeBytes, 0),
+	);
+	// Retrieval ignores collections while they are off, so they do not count then.
+	const collectionsBytes = computed(() =>
+		deps.isCollectionsEnabled.value
+			? agentCollections.value
+					.filter(({ usedByAgent }) => usedByAgent)
+					.reduce((total, { totalSizeBytes }) => total + totalSizeBytes, 0)
+			: 0,
+	);
+	const usedBytes = computed(() => ownBytes.value + collectionsBytes.value);
+	const limitBytes = computed(() => limits.value.maxTotalSizeBytes);
+	const availableBytes = computed(() => Math.max(0, limitBytes.value - usedBytes.value));
+	const storageState = computed(() => getKnowledgeStorageState(usedBytes.value, limitBytes.value));
+
 	async function uploadFiles(files: File[]) {
 		if (files.length === 0) return;
 		deps.telemetry.trackStartedFileUpload(files.length);
 
-		const existingSizeBytes = agentFiles.value.reduce(
-			(total, file) => total + file.fileSizeBytes,
-			0,
-		);
-		const check = checkUpload(files, existingSizeBytes, {
+		const check = checkUpload(files, usedBytes.value, {
 			title: 'agents.builder.files.uploadTotalTooLarge.title',
 			message: 'agents.builder.files.uploadTotalTooLarge.message',
 		});
@@ -326,6 +339,12 @@ export function useAgentKnowledge(deps: UseAgentKnowledgeDeps) {
 		deletingAgentFileId,
 		agentCollections,
 		agentCollectionsLoading,
+		ownBytes,
+		collectionsBytes,
+		usedBytes,
+		limitBytes,
+		availableBytes,
+		storageState,
 		fetchAgentFiles,
 		fetchAgentCollections,
 		setCollectionMembership,
