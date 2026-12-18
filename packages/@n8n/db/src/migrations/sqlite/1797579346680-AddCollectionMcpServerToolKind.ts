@@ -1,9 +1,9 @@
 import { UnexpectedError } from '@n8n/errors';
 
-import { AddCollectionMcpServerToolKind1797489390597 as BaseMigration } from '../common/1797489390597-AddCollectionMcpServerToolKind';
+import { AddCollectionMcpServerToolKind1797579346680 as BaseMigration } from '../common/1797579346680-AddCollectionMcpServerToolKind';
 import type { MigrationContext } from '../migration-types';
 
-export class AddCollectionMcpServerToolKind1797489390597 extends BaseMigration {
+export class AddCollectionMcpServerToolKind1797579346680 extends BaseMigration {
 	// A rebuild of the tool table must not clear the tool IDs in the call log.
 	withFKsDisabled = true as const;
 

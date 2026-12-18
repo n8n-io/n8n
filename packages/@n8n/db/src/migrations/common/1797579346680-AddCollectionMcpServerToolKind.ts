@@ -4,7 +4,7 @@ const OLD_KINDS = ['workflow', 'node', 'agent', 'skill'];
 const NEW_KINDS = [...OLD_KINDS, 'collection'];
 
 /** Allow collection items and their call log entries in versioned MCP servers. */
-export class AddCollectionMcpServerToolKind1797489390597 implements ReversibleMigration {
+export class AddCollectionMcpServerToolKind1797579346680 implements ReversibleMigration {
 	async up(context: MigrationContext) {
 		await this.replaceKindCheck(context, 'mcp_server_tool', 'kind', NEW_KINDS);
 		await this.replaceKindCheck(context, 'mcp_server_tool_call', 'toolKind', NEW_KINDS);
