@@ -971,26 +971,6 @@ describe('workflow_step_execution table (integration)', () => {
 		expect(await store.loadFailedGraphSteps(executionId)).toEqual([]);
 	});
 
-	it('TypeOrmStepStore.failWaitingStep fails a waiting step and persists the error', async () => {
-		const executionId = await createExecution();
-		const store = new TypeOrmStepStore(dataSource.getRepository(WorkflowStepExecution));
-		const { id } = await seedStep({
-			executionId,
-			nodeId: 'a',
-			status: 'waiting',
-			waitDeclaration: { subExecutionId: 'exec-sub' },
-		});
-
-		const error = { name: 'Error', message: 'admittance rejected' };
-		expect(await store.failWaitingStep(id, error)).toBe(true);
-
-		const found = await dataSource
-			.getRepository(WorkflowStepExecution)
-			.findOneOrFail({ where: { id } });
-		expect(found.status).toBe('failed');
-		expect(found.error).toEqual(error);
-	});
-
 	it.each<[ExecutionStatus, StepStatus, boolean]>([
 		['running', 'failed', true],
 		['waiting', 'failed', true],
@@ -1010,14 +990,14 @@ describe('workflow_step_execution table (integration)', () => {
 				waitDeclaration: { subExecutionId: 'exec-sub' },
 			});
 
-			expect(await store.failWaitingStep(id, { name: 'Error', message: 'x' })).toBe(recorded);
+			const error = { name: 'Error', message: 'admittance rejected' };
+			expect(await store.failWaitingStep(id, error)).toBe(recorded);
 
 			const found = await dataSource
 				.getRepository(WorkflowStepExecution)
 				.findOneOrFail({ where: { id } });
 			expect(found.status).toBe(stepStatus);
-			// the error of an unrecorded failure is not written
-			expect(found.error !== null).toBe(recorded);
+			expect(found.error).toEqual(recorded ? error : null);
 		},
 	);
 
