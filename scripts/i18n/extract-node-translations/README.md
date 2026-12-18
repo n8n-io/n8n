@@ -99,8 +99,12 @@ The script writes these lines to stderr:
    - Each HTML tag with its attributes, for example `<a href="..." target="_blank">` and `</a>`.
 
    Translate all other text. This includes the text between an opening tag and its closing tag.
-4. An empty value shows the English text.
-5. A key that you delete shows the English text.
+4. An empty value shows the English text. This is also true for a key with a resource or an
+   operation, for example `messageId.resource.draft.displayName`. The text then stays in English,
+   also when the key `messageId.displayName` has a translation.
+5. A key that you delete shows the English text. There is one exception. A key with a resource or
+   an operation then uses the translation of the key without them. To keep the English text of
+   such a key, set its value to an empty string. Do not delete the key.
 
 The `header.defaultName` value is the name of a new node on the canvas. The key exists only when the
 default name is not the same as the node name.
