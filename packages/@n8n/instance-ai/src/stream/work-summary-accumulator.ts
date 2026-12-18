@@ -1,6 +1,6 @@
 import { resolveBuilderToolName, type InstanceAiEvent } from '@n8n/api-types';
 import { isRecord } from '@n8n/utils/is-record';
-import { z } from 'zod';
+import { z } from 'zod/v3';
 
 import { DOMAIN_TOOL_IDS } from '../tools/tool-ids';
 

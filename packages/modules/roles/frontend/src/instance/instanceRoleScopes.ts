@@ -66,6 +66,7 @@ export const INSTANCE_OPTION_LABEL_KEYS: Record<string, BaseTextKey> = {
 	'Mcp manage': 'instanceRoles.option.mcpManage',
 	'AiAssistant use': 'instanceRoles.option.aiAssistantUse',
 	'AiAssistant manage': 'instanceRoles.option.aiAssistantManage',
+	'Limits manage': 'instanceRoles.option.limitsManage',
 };
 
 /**
@@ -94,6 +95,7 @@ export const INSTANCE_OPTION_DESCRIPTION_KEYS: Partial<
 		'Mcp manage': 'instanceRoles.description.settings.mcpManage',
 		'AiAssistant use': 'instanceRoles.description.settings.aiAssistantUse',
 		'AiAssistant manage': 'instanceRoles.description.settings.aiAssistantManage',
+		'Limits manage': 'instanceRoles.description.settings.limitsManage',
 	},
 	user: {
 		View: 'instanceRoles.description.user.view',
@@ -142,6 +144,7 @@ export const INSTANCE_OPTION_ORDER: string[] = [
 	'Mcp manage',
 	'AiAssistant use',
 	'AiAssistant manage',
+	'Limits manage',
 	'Manage',
 	'Manage own',
 	'Manage all',

@@ -4,11 +4,13 @@ import type {
 	KnowledgeCollectionDto,
 	KnowledgeCollectionFileDto,
 	KnowledgeCollectionFileListResponse,
+	KnowledgeCollectionTransferPreviewDto,
 	KnowledgeFileContentDto,
 	UpdateKnowledgeCollectionDto,
 } from '@n8n/api-types';
 import { defineStore } from 'pinia';
 import { ref } from 'vue';
+import { useSettingsStore } from '@n8n/stores/settings.store';
 import { useRootStore } from '@n8n/stores/useRootStore';
 
 import * as api from './collections.api';
@@ -16,6 +18,7 @@ import * as api from './collections.api';
 /** The knowledge collections in Settings > Context > Collections. */
 export const useCollectionsStore = defineStore('contextCollections', () => {
 	const rootStore = useRootStore();
+	const settingsStore = useSettingsStore();
 
 	const collections = ref<KnowledgeCollectionDto[]>([]);
 	const count = ref(0);
@@ -68,6 +71,45 @@ export const useCollectionsStore = defineStore('contextCollections', () => {
 		await api.deleteCollection(rootStore.restApiContext, projectId, collectionId);
 	}
 
+	async function getMovePreview(
+		projectId: string,
+		collectionId: string,
+		destinationProjectId: string,
+	): Promise<KnowledgeCollectionTransferPreviewDto> {
+		return await api.getCollectionTransferPreview(
+			rootStore.restApiContext,
+			projectId,
+			collectionId,
+			destinationProjectId,
+		);
+	}
+
+	/** Puts the moved collection in the list in place, so its row shows the new project. */
+	async function moveCollection(
+		projectId: string,
+		collectionId: string,
+		destinationProjectId: string,
+	): Promise<KnowledgeCollectionDto> {
+		const moved = await api.transferCollection(
+			rootStore.restApiContext,
+			projectId,
+			collectionId,
+			destinationProjectId,
+		);
+		collections.value = collections.value.map((collection) =>
+			collection.id === moved.id ? moved : collection,
+		);
+
+		// A read that started before the move would put the old row back. A newer read drops it.
+		if (loading.value) {
+			void fetchCollections().catch(() => {
+				// The list already shows the moved row.
+			});
+		}
+
+		return moved;
+	}
+
 	async function getCollection(
 		projectId: string,
 		collectionId: string,
@@ -92,6 +134,21 @@ export const useCollectionsStore = defineStore('contextCollections', () => {
 			projectId,
 			collectionId,
 			files,
+		);
+	}
+
+	async function replaceCollectionFile(
+		projectId: string,
+		collectionId: string,
+		fileId: string,
+		file: File,
+	): Promise<KnowledgeCollectionFileDto> {
+		return await api.replaceCollectionFile(
+			rootStore.restApiContext,
+			projectId,
+			collectionId,
+			fileId,
+			file,
 		);
 	}
 
@@ -123,6 +180,13 @@ export const useCollectionsStore = defineStore('contextCollections', () => {
 		return await api.listCollectionAgents(rootStore.restApiContext, projectId, collectionId);
 	}
 
+	async function setCollectionsEnabled(enabled: boolean) {
+		const saved = await api.updateCollectionsSettings(rootStore.restApiContext, { enabled });
+		if (settingsStore.moduleSettings.knowledge) {
+			settingsStore.moduleSettings.knowledge.collectionsSwitchEnabled = saved.enabled;
+		}
+	}
+
 	return {
 		collections,
 		count,
@@ -131,11 +195,15 @@ export const useCollectionsStore = defineStore('contextCollections', () => {
 		createCollection,
 		updateCollection,
 		deleteCollection,
+		getMovePreview,
+		moveCollection,
 		getCollection,
 		listCollectionFiles,
 		uploadCollectionFiles,
+		replaceCollectionFile,
 		getCollectionFileContent,
 		deleteCollectionFile,
 		listCollectionAgents,
+		setCollectionsEnabled,
 	};
 });

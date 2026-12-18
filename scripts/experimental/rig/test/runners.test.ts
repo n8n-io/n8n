@@ -3,7 +3,7 @@ import { afterEach, describe, expect, it } from 'vitest';
 
 import { vscodeConfigurations } from '../src/commands/tools';
 import { parseTopology, saveTopology, type TopologyInput } from '../src/config/env-yaml';
-import { envsDir, EnvPaths } from '../src/config/paths';
+import { envsDir } from '../src/config/paths';
 import { PRESETS } from '../src/config/presets';
 import { resolveProcessEnv } from '../src/env/resolve';
 import { envPaths, RigEnv } from '../src/environment';
@@ -165,7 +165,7 @@ describe('engine TLS', () => {
 			...PRESETS['enginev2-remote'].topology,
 			engineTls: true,
 		});
-		const paths = new EnvPaths('/envs/t');
+		const paths = envPaths('t');
 		const processes = processComponents(topology);
 		const main = processes.find((p) => p.name === 'main-1')!;
 		const engine = processes.find((p) => p.name === 'engine')!;
@@ -174,24 +174,24 @@ describe('engine TLS', () => {
 
 		expect(mainEnv).toMatchObject({
 			N8N_ENGINE_BASE_URL: 'https://127.0.0.1:3000',
-			N8N_ENGINE_TLS_CERT_FILE: '/envs/t/engine-tls/main.crt',
-			N8N_ENGINE_TLS_CA_FILE: '/envs/t/engine-tls/ca.crt',
+			N8N_ENGINE_TLS_CERT_FILE: `${paths.root}/engine-tls/main.crt`,
+			N8N_ENGINE_TLS_CA_FILE: `${paths.root}/engine-tls/ca.crt`,
 		});
 		expect(engineEnv).toMatchObject({
 			N8N_ENGINE_CONTROL_PLANE_BASE_URL: 'https://127.0.0.1:5684',
-			N8N_ENGINE_TLS_KEY_FILE: '/envs/t/engine-tls/engine.key',
+			N8N_ENGINE_TLS_KEY_FILE: `${paths.root}/engine-tls/engine.key`,
 		});
 		expect(mainEnv.N8N_ENGINE_TLS_INSECURE_ALLOW_PLAIN_HTTP).toBeUndefined();
 		expect(readinessProbe(engine, engineEnv)).toEqual({
 			url: 'https://127.0.0.1:3000/healthz',
-			caFile: '/envs/t/engine-tls/ca.crt',
+			caFile: `${paths.root}/engine-tls/ca.crt`,
 		});
 	});
 
 	it('should allow plain HTTP without TLS', () => {
 		const topology = parseTopology({ name: 't', ...PRESETS['enginev2-remote'].topology });
 		const [main] = processComponents(topology);
-		const mainEnv = resolveProcessEnv({ topology, paths: new EnvPaths('/envs/t') }, main).env;
+		const mainEnv = resolveProcessEnv({ topology, paths: envPaths('t') }, main).env;
 		expect(mainEnv.N8N_ENGINE_TLS_INSECURE_ALLOW_PLAIN_HTTP).toBe('true');
 		expect(mainEnv.N8N_ENGINE_BASE_URL).toBe('http://127.0.0.1:3000');
 	});

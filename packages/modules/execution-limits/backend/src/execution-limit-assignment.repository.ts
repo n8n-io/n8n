@@ -16,8 +16,8 @@ import {
 } from './execution-limit-policy-scope-assignment.entity';
 import { ExecutionLimitPolicy } from './execution-limit-policy.entity';
 import type {
+	ExecutionLimitPolicyValues,
 	ExecutionLimits,
-	LimitPolicyRef,
 	Page,
 	PageRequest,
 	ProjectOfPolicy,
@@ -265,13 +265,23 @@ export class ExecutionLimitAssignmentRepository {
 	}
 
 	/** Reads a shared policy, or scoped limits (project or instance): a `null` name. */
-	async findPolicyRef(policyId: string, ctx: OperationContext): Promise<LimitPolicyRef | null> {
+	async findPolicyRef(
+		policyId: string,
+		ctx: OperationContext,
+	): Promise<(ExecutionLimitPolicyValues & { id: string }) | null> {
 		const row = await this.table.managerFor(ctx).findOne(ExecutionLimitPolicy, {
 			where: { id: policyId },
-			select: { id: true, name: true },
+			select: { id: true, name: true, periodUnit: true, maxExecutions: true },
 		});
 
-		return row && { id: row.id, name: row.name };
+		return (
+			row && {
+				id: row.id,
+				name: row.name,
+				periodUnit: row.periodUnit,
+				maxExecutions: row.maxExecutions,
+			}
+		);
 	}
 
 	async deleteScopeAssignment(

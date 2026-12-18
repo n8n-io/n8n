@@ -1,11 +1,12 @@
 import { UUID_V7_PATTERN } from '@n8n/constants';
 import { Router, type Router as RouterType } from 'express';
-import { z } from 'zod';
+import { z } from 'zod/v3';
 
 import {
 	createCancelExecutionHandler,
 	createFindLatestExecutionHandler,
 	createGetExecutionHandler,
+	createGetExecutionProgressHandler,
 	createSearchExecutionsHandler,
 } from './workflow-executions.handlers';
 import { AdmittanceRejectedError } from '../../admittance';
@@ -52,6 +53,8 @@ const StartExecutionBody = z.object({
 	executionId: z.string().regex(UUID_V7_PATTERN),
 	/** Whether a failure resolves an error workflow. The host decides. */
 	resolveErrorWorkflowOnFailure: z.boolean().optional(),
+	/** When the engine cancels the execution if it has not ended. The host decides. */
+	deadline: z.string().datetime({ offset: true }).optional(),
 });
 
 export function createWorkflowExecutionsRouter(deps: EngineServerDeps): RouterType {
@@ -87,6 +90,7 @@ export function createWorkflowExecutionsRouter(deps: EngineServerDeps): RouterTy
 	});
 
 	router.get('/:id', createGetExecutionHandler(deps.executionQuery));
+	router.get('/:id/progress', createGetExecutionProgressHandler(deps.executionQuery));
 	router.post('/:id/cancel', createCancelExecutionHandler(deps.cancelExecution));
 
 	return router;

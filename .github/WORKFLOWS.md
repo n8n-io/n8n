@@ -180,7 +180,7 @@ These only run if specific files changed:
 | `packages/cli/src/databases/**`, `*.entity.ts`, `*.repository.ts`      | `test-db.yml`               | any        |
 | `packages/frontend/@n8n/storybook/**`, design-system, chat             | `release-storybook.yml` | master     |
 | `docs/backend/**`, `packages/@n8n/backend-docs-site/**`                | `release-docs-backend.yml` (PR preview, master deploys to n8n-backend-docs.pages.dev) | master     |
-| `docker/docker-bake.hcl`, `docker/images/n8n-base/Dockerfile`, `docker/images/n8n-base/Dockerfile.debian`, `.github/scripts/docker/base-debian-smoke-check.mjs`, `.github/scripts/docker/bake-inputs-changed.mjs` | `build-base-image.yml` (a push builds only the bases whose inputs changed; a `workflow_dispatch` builds all bases, or only the bake `targets` that it names; publishes from master only) | any        |
+| `docker/docker-bake.hcl`, `docker/images/n8n-base/Dockerfile`, `.github/scripts/docker/base-smoke-check.sh`, `.github/scripts/docker/bake-inputs-changed.mjs` | `build-base-image.yml` (a push builds only the bases whose inputs changed; a `workflow_dispatch` builds all bases, or only the bake `targets` that it names; publishes from master only) | any        |
 | `docker/docker-bake.hcl`, `docker/images/node-pc/**`, `.github/scripts/docker/bake-inputs-changed.mjs` | `build-node-pc-image.yml` (builds `n8nio/node-pc` for pointer-compressed Node 26 and `n8nio/node-patched` for Node 24 and 26 on Alpine and Node 26 on Debian; builds each variant when its inputs change, independent of `RUNTIME_IMAGE`; publishes from master only; a `workflow_dispatch` on master with `push: true` builds and publishes all variants) | any        |
 | `**/package.json`, `**/turbo.json`                                     | `build-windows.yml`         | master     |
 | `packages/@n8n/ai-workflow-builder.ee/evaluations/programmatic/python/**` | `test-evals-python.yml`  | any        |
@@ -209,11 +209,18 @@ the base branch, as before.
 - The PR has the `force-full-ci` label. The script reads the label from the
   API, so a "Re-run all jobs" after you add the label tests the whole PR.
 
+### Type checks
+
+`Install & Build` uses its Git history to ask Turbo which packages need type checks.
+`Typecheck` runs the selected checks in one Turbo invocation with six workers on
+an 8-vCPU runner. Turbo reuses cached builds and checks. If no checks apply,
+the job reports success on `ubuntu-slim` without a checkout or install.
+
 ### Draft PRs and stacked PRs
 
 Per-job eligibility for `ci-pull-requests.yml` (events, forks, draft E2E gating,
 force labels, and path groups) is defined in `.github/ci-filters/pull-requests.yml`
-and evaluated by `.github/actions/ci-filter`; whole-workflow skipping for
+and evaluated by `n8n-io/github-actions/ci-filter`; whole-workflow skipping for
 upper-stack drafts lives on the `pr-policy` job `if:` in `ci-pull-requests.yml`.
 `ci-pull-requests.yml` scopes work on draft PRs to keep fast feedback without
 flooding runners on WIP stacks:
@@ -328,14 +335,33 @@ never deletes them. `PROTECTED` does not stop a write: a template
 that emitted one of these paths would overwrite it.
 ### Release volumes
 
+`release-publish.yml` has one build job and one upload job for each volume.
+The build jobs call `release-build-volumes-reusable.yml`, which builds the AMD64
+and ARM64 archives. The upload jobs call `release-upload-volumes-reusable.yml`
+after the GitHub Release exists. A failure in one volume does not stop the
+other volume. The two architectures of one volume ship together: if one build
+fails, the other archive waits until the failed jobs are retried.
+
 After npm and Docker publication, `release-build-volume-reusable.yml` stages
 the Assistant inputs from the published image digest for each architecture. It
 builds and smoke tests AMD64 and ARM64 archives on native runners.
-`release-upload-volume-reusable.yml` waits for the versioned release, attests
+`release-upload-volume-reusable.yml` attests
 each tested archive, and attaches both the archive and its `.sigstore.json`
 attestation bundle. Retry failed volume jobs without republishing npm packages
 or images. A retried upload reuses the same archive and never replaces an
 existing asset.
+
+The JS code runtime volume does not wait for npm or Docker publication. The
+`stage-code-runtime-js-volume` job builds `@n8n/code-runtime-js` from the release
+checkout one time. The two architecture builds use that build output. The
+release gets `n8n-code-runtime-js-<version>-<architecture>.tar.gz` and its
+`.sigstore.json` for `amd64` and `arm64`. n8n builds the download URL of this
+asset from its version and its CPU architecture, so the asset name is a public
+contract.
+
+Each upload job gives a `volume` name that is unique in the release. The name
+is part of the concurrency group of the upload. A shared group cancels a
+pending upload when a third upload starts.
 
 Volume failures turn the release workflow red and notify the release Slack
 channel, but they do not block release creation or promotion. The automatic
@@ -369,6 +395,7 @@ the comment does not send a new notification.
 | `codespace-preview`   | `util-codespace-preview.yml` | Runs the PR in a Codespace, comments the URL        |
 | `preview:enterprise`  | `util-codespace-preview.yml` | Re-serves the instance with an enterprise licence   |
 | `preview:debug`       | `util-codespace-preview.yml` | Re-serves the instance with `N8N_LOG_LEVEL=debug`   |
+| `visual:approved`     | `ci-pr-quality.yml`          | Approves the visual changes of the head commit, see [Visual tests](#visual-tests) |
 
 **Why:** A reviewer gets a running instance of the PR without a Docker build or a
 cloud deploy. The workflow calls `scripts/codespace-preview/preview.mjs`, which keeps one codespace
@@ -531,6 +558,71 @@ The job checks out the base branch, never the PR head, so a PR cannot supply the
 script that reads that token. A manual run checks out the branch chosen in the
 Run-workflow dropdown, which only a user with write access can pick.
 
+### Visual tests
+
+`Visual tests` (`test-visual-reusable.yml`, called by `ci-pull-requests.yml`)
+compares the screenshots of the design-system stories with the base branch tip.
+The `visual` filter in `.github/ci-filters/pull-requests.yml` decides when it
+runs. It is not in `Required Checks` yet.
+
+1. The `Render screenshots` job renders the base in a Git worktree, with the
+   base's own install, then renders the head (`compare-visual.mjs`). A base
+   render failure never fails the job: what the base cannot render shows as
+   new.
+2. It sorts each screenshot into changed, new or error, and writes the list to
+   the job summary. The `visual-test-diffs` artifact has `base.png`,
+   `head.png` and `diff.png` for each screenshot (14 days). An error fails the
+   job.
+3. The `Visual tests` job reads those counts. With no changed or new
+   screenshot, it passes. Otherwise it passes only when the `visual:approved`
+   label approves the head commit (`check-visual-approval.mjs`). This job runs
+   no package or story code.
+
+The label approves the head commit when both of these are true:
+
+- The person who added it has write access or more. The PR author can approve.
+- That person added it after the head commit was pushed to the PR branch.
+
+`handle-visual-approval-label` in `ci-pr-quality.yml` runs on the label events
+(`handle-visual-approval-label.mjs`):
+
+- When a valid person adds the label, it re-runs only the `Visual tests` job
+  of the newest CI run of the head commit. That job keeps the render job's
+  outputs, so the re-run takes seconds. GitHub re-runs a job only after its
+  whole CI run has ended, so the handler waits for that run to end (up to 40
+  minutes). It never re-runs an older run of the same commit, because the
+  re-run would cancel the newer run. If the PR gets a newer commit meanwhile,
+  it does nothing.
+- When someone without write access adds the label, it removes the label and
+  posts the reason as one PR comment.
+- When someone removes the label, it re-runs `Visual tests`.
+- A new push removes the label.
+- If `Visual tests` is still running when the label changes, the handler waits
+  and re-runs it too, because the job may have read the old label.
+
+These writes happen on same-repo PRs only. A push that changes no visual input
+after a green run skips `Visual tests` (incremental CI), so the check stays
+green: its screenshots are the ones already checked or approved.
+
+**Fork PRs:** the `visual` filter has `forks: true`, so the check runs. On
+`pull_request` events, a fork PR's token is read-only, so the handler cannot
+re-run the job, remove the label or post a comment. After each label change, a
+maintainer re-runs the `Visual tests / Visual tests` job from the Checks tab:
+until then it shows the result of the old label. An invalid label stays on the
+PR, and the check rejects it. A push does not remove the label either. The
+check rejects a label added before the last push, so after a push, a valid
+person removes the label and adds it again.
+
+**Merge queue:** the `visual` filter runs on `pull_request` only, so the check
+does not run in the merge queue.
+
+**Inputs:** the filter leaves out `i18n/src`, `stores/src` and `chat/src`,
+because no screenshot depends on them: only `.storybook/preview.ts` installs the
+i18n plugin, and the design system reads its own locale. The filter includes
+`ci-pull-requests.yml`, which calls the check. `visual/visual-imports.test.mjs` fails when a
+design-system file starts to import one of them. The `Render screenshots` job
+runs it, so it runs on each PR that changes the design system.
+
 ### Other Manual Workflows
 
 | Workflow                    | Purpose                                                 |
@@ -569,6 +661,11 @@ ci-master.yml
 release-publish.yml
     ├──────────────────────────▶  docker-build-push.yml
     │                                 └──────────▶  security-trivy-scan-callable.yml
+    ├──────────────────────────▶  test-release-smoke.yml
+    ├──────────────────────────▶  release-build-volumes-reusable.yml
+    │                                 └──────────▶  release-build-volume-reusable.yml
+    ├──────────────────────────▶  release-upload-volumes-reusable.yml
+    │                                 └──────────▶  release-upload-volume-reusable.yml
     └──────────────────────────▶  sbom-generation-callable.yml
 
 release-publish-post-release.yml
@@ -621,7 +718,9 @@ test-workflows-nightly.yml  (manual dispatch only — nightly schedule disabled,
 │  │   ├─ Build the application once on amd64                                │
 │  │   ├─ Build/push images on native amd64 + arm64 runners                  │
 │  │   └─ Merge manifests, then add release provenance                       │
-│  │       └─ Release VEX/SBOM attestations follow provenance                 │
+│  │       └─ Release VEX/SBOM attestations follow provenance                │
+│  ├─ test-release-smoke ───────────▶ test-release-smoke.yml                 │
+│  │   └─ Smoke-test published compose + cloud-runtime images by digest      │
 │  ├─ create-github-release                                                  │
 │  ├─ create-sentry-release (sourcemaps)                                     │
 │  ├─ generate-sbom ────────────────▶ sbom-generation-callable.yml           │
@@ -800,7 +899,6 @@ Push to master
 | Monday 06:00              | `test-link-check-weekly.yml`      | Broken links in `packages/` |
 | Wednesday 04:00           | `util-update-get-n8n-versions.yml` | get-n8n stable versions |
 | Saturday 22:00            | `test-evals-ai.yml`               | AI workflow evals        |
-| 1st of month 04:00        | `util-refresh-cubic-schema.yml`   | Refresh vendored cubic schema |
 
 ---
 
@@ -825,7 +923,7 @@ Composite actions in `.github/actions/`:
 |--------------------------|----------------------------------------------|--------------------|
 | `setup-nodejs`           | pnpm + Node.js + Turbo cache + Docker (opt)  | Most CI workflows  |
 | `run-workflow-script`    | Run a `.github/scripts` module with no setup or install | Owners and PR quality checks |
-| `docker-registry-login`  | GHCR + DockerHub + DHI authentication        | Docker workflows   |
+| `docker-registry-login`  | GHCR + DockerHub authentication              | Docker workflows   |
 
 ### setup-nodejs
 
@@ -897,7 +995,6 @@ from the tree. Cone mode always includes the root files, so `OWNERS` and
 inputs:
   login-ghcr:       # default: 'true'
   login-dockerhub:  # default: 'false'
-  login-dhi:        # default: 'false'
 ```
 
 ### External actions
@@ -933,7 +1030,10 @@ Workflows with `workflow_call` trigger:
 | `sbom-generation-callable.yml`     | `n8n_version`, `release_tag_ref`              | SBOM generation       |
 | `sbom-validation-callable.yml`     | `sha`                                         | Read-only SBOM validation |
 | `release-publish-new-package.yml`  | `package-path`                                | Set up npm trusted publishing for one package |
+| `release-build-volumes-reusable.yml` | `recipe`, `version`, `input-artifact`, `source-image` | Build the AMD64 and ARM64 archives of one volume |
+| `release-upload-volumes-reusable.yml` | `tag`, `volume`, `amd64-artifact`, `arm64-artifact` | Attach the archives of one volume to the release |
 | `test-single-instance-npm.yml`     | `scope`, `base-ref`, `base-branch`, `blocking`, `timeout-minutes` | Dependency duplication |
+| `test-visual-reusable.yml`         | `ref`, `base-ref`                             | Design-system visual tests |
 
 ---
 
@@ -965,15 +1065,16 @@ Scripts in `.github/scripts/`:
 | `docker/assert-manifest-format.mjs`| Assert a merged manifest is an OCI image index with the expected platforms | `docker-build-push.yml`|
 | `docker/get-manifest-digests.mjs`| Resolve multi-arch manifest digests for attestation and pinned deployment cells | `docker-build-push.yml`, `test-deployment-cells.yml`|
 | `docker/should-smoke-build.mjs`| Narrow the `pnpm-workspace.yaml` smoke trigger to native dependency pins | `docker-build-smoke.yml`|
-| `docker/base-debian-smoke-check.mjs`| Verify the Debian base image contract (tools, no package manager, fonts, global npm modules) on amd64 and arm64 | `build-base-image.yml`|
+| `docker/base-smoke-check.sh`| Check both OS bases before adding Node (tools, package inventory, fonts and libraries) on amd64 and arm64 | `build-base-image.yml`|
+| `docker/global-npm-smoke-check.mjs`| Check the Node executable and global npm modules in the final images | `docker-build-smoke.yml`|
 | `docker/bake-inputs-changed.mjs`| Decide whether an image must build: compare its resolved bake inputs and Dockerfile between two commits | `build-base-image.yml`, `build-node-pc-image.yml`|
-| `docker/base-image-candidates.mjs`| Find the newest digest of each upstream base image pin and keep it when a Trivy scan shows that it removes fixable OS findings of any severity. Each scan must read the OS packages. Trivy reads only the `ID` of `/etc/os-release`, and the DHI images set `ID="dhi"`. Trivy still detects DHI Debian from `/etc/debian_version`, but not DHI Alpine. When Trivy detects no OS, the scan runs again with `--distro` and the OS and version of the image (for example `alpine/3.24` or `debian/13`): from the name of its pin, or from the DHI pin of the commit that built `n8nio/base`. Without a known OS, or when the scan still reads no OS package, the scan fails the run, so 0 findings never come from a scan that read nothing. The report and the rebuild use the same scan. A candidate is ready when its publisher is verified and it is at least 24 hours old. A manual run skips the age check. When the newest digest is less than 24 hours old, fails the publisher check, or has no publish time, the newest earlier digest of the same tag that passed the publisher check and the gate takes its place. For a normal pin, that digest must also remove a fixable finding. For a Node update (minor or patch), the publisher check and the gate are sufficient. The candidates files of the last 5 runs on master list the earlier digests, and the script verifies the publisher of each one again. When a DHI signature has no Rekor entry, the script verifies it with the DHI key only and reads the publish time from the public [DHI log](https://github.com/docker-hardened-images/log). DHI controls that log, but the DHI key verifies the signature, so the refresh accepts this publish time and the pin can auto-merge. When the tag has no fix, the moving tag of its line shows whether a newer patch removes findings, and a person updates the version. A newer Node version of the pinned major on nodejs.org becomes a Node update when every Node pin (`DHI_REF`, `DEBIAN_DHI_REF`, `BUILDER_IMAGE`, `DEBIAN_BUILDER_IMAGE`) publishes it: the newest patch of a newer minor first (for example 26.13.1 to 26.14.2), or else a newer patch of the pinned minor. Each pin passes the publisher check and the 24-hour gate, or the whole update waits. A new major stays a manual change | `sec-base-image-refresh.yml`|
-| `docker/base-image-publisher.mjs`| Verify the publisher of a base image digest (cosign for DHI and distroless, SLSA provenance for Docker Official Images) and read its publication time | `sec-base-image-refresh.yml`|
-| `docker/base-image-pin-pr.mjs`| Update the pins of the ready candidates in `docker/docker-bake.hcl` and write the PR body: one daily PR, one review PR for digests that add a package or skipped the 24-hour gate, and one Node PR that updates `NODE_VERSION` and all Node pins, so the Alpine and the Debian images stay aligned. The `node-update` output and the PR body tell whether the Node update is a `minor` or a `patch`. The PR body and the `auto-merge` output tell whether the PR is ready for auto-merge, and `auto-merge-reason` tells why not: the daily PR is ready, the review PR is not, and the Node PR is ready when each pin passed the 24-hour gate (with a publish time from Rekor or from the DHI log) and adds no package. No step merges on this decision yet. A preview run shows the PRs in the job summary and opens none | `sec-base-image-refresh.yml`|
-| `docker/base-image-alerts.mjs`| Plan the Slack alerts of a refresh run: a failed publisher check, a publish time missing for 2 runs, a version update, a finding of any severity fixable for 7 days without a new digest, a manual run that skipped the 24-hour gate, a refresh PR with failed checks, a daily, review, Node or rebuild PR open for 48 hours ("waits for a review" when its body does not tell that it is ready for auto-merge), a Node patch check that fails for 2 runs (nodejs.org or a registry), a newer Node version that waits for 3 days (48 hours for a security release) because a Node pin does not publish its tag, a Node pin on another version than `NODE_VERSION` for 48 hours, and a chain that stops for 48 hours after master published its images. An artifact keeps the state from run to run, and an alert repeats every 7 days | `sec-base-image-refresh.yml`|
-| `docker/base-image-report.mjs`| Scan each variant of the `stable` and `beta` release images and the `master` nightly image for fixable OS findings of any severity. Give each finding the status of its fix: `fix-merged`, `pr-open`, `in-24h-gate`, `publisher-check-failed`, `no-publish-time`, `version-update`, `no-upstream-fix`, or `needs-rebuild`. Upload one public JSON for each image (14 days). | `sec-base-image-refresh.yml`|
+| `docker/base-image-candidates.mjs`| Find the newest digest of each upstream base image pin and keep it when a Trivy scan shows that it removes fixable OS findings of any severity. Each scan must read the OS packages. When Trivy detects no OS, the scan runs again with `--distro` and the OS and version of the image (for example `alpine/3.25` or `debian/13`): from the name of its pin, or from the upstream pin of the commit that built `n8nio/base`. Without a known OS, or when the scan still reads no OS package, the scan fails the run, so 0 findings never come from a scan that read nothing. The report and the rebuild use the same scan. A candidate is ready when its publisher is verified and it is at least 72 hours old. A manual run skips the age check. When the newest digest is less than 72 hours old, fails the publisher check, or has no publish time, the newest earlier digest of the same tag that passed the publisher check and the gate takes its place. For a normal pin, that digest must also remove a fixable finding. For a Node update (minor or patch), the publisher check and the gate are sufficient. The candidates files of the last 5 runs on master list the earlier digests, and the script verifies the publisher of each one again. When the tag has no fix, the moving tag of its line shows whether a newer patch removes findings, and a person updates the version. A newer Node version of the pinned major on nodejs.org becomes a Node update when every Node pin (`BUILDER_IMAGE`, `DEBIAN_BUILDER_IMAGE`) publishes it: the newest patch of a newer minor first (for example 26.13.1 to 26.14.2), or else a newer patch of the pinned minor. Each pin passes the publisher check and the 72-hour gate, or the whole update waits. A new major stays a manual change | `sec-base-image-refresh.yml`|
+| `docker/base-image-publisher.mjs`| Verify the publisher of a base image digest (cosign for distroless, SLSA provenance for Docker Official Images, official OCI manifests for `debian:<codename>-slim` without provenance) and read its publication time | `sec-base-image-refresh.yml`|
+| `docker/base-image-pin-pr.mjs`| Update the pins of the ready candidates in `docker/docker-bake.hcl` and write the PR body: one daily PR, one review PR for digests that add a package or skipped the 72-hour gate, and one Node PR that updates `NODE_VERSION` and all Node pins, so the Alpine and the Debian images stay aligned. The `node-update` output and the PR body tell whether the Node update is a `minor` or a `patch`. The PR body and the `auto-merge` output tell whether the PR is ready for auto-merge, and `auto-merge-reason` tells why not: the daily PR is ready, the review PR is not, and the Node PR is ready when each pin passed the 72-hour gate (with a publish time from Rekor or Docker Hub) and adds no package. No step merges on this decision yet. A preview run shows the PRs in the job summary and opens none | `sec-base-image-refresh.yml`|
+| `docker/base-image-alerts.mjs`| Plan the Slack alerts of a refresh run: a failed publisher check, a publish time missing for 2 runs, a version update, a finding of any severity fixable for 7 days without a new digest, a manual run that skipped the 72-hour gate, a refresh PR with failed checks, a daily, review, Node or rebuild PR open for 48 hours ("waits for a review" when its body does not tell that it is ready for auto-merge), a Node patch check that fails for 2 runs (nodejs.org or a registry), a newer Node version that waits for 3 days (48 hours for a security release) because a Node pin does not publish its tag, a Node pin on another version than `NODE_VERSION` for 48 hours, and a chain that stops for 48 hours after master published its images. An artifact keeps the state from run to run, and an alert repeats every 7 days | `sec-base-image-refresh.yml`|
+| `docker/base-image-report.mjs`| Scan each variant of the `stable` and `beta` release images and the `master` nightly image for fixable OS findings of any severity. Give each finding the status of its fix: `fix-merged`, `pr-open`, `in-72h-gate`, `publisher-check-failed`, `no-publish-time`, `version-update`, `no-upstream-fix`, or `needs-rebuild`. Upload one public JSON for each image (14 days). | `sec-base-image-refresh.yml`|
 | `docker/base-image-chain-pr.mjs`| After master publishes `n8nio/base`, `n8nio/node-pc` or `n8nio/node-patched` from the merge of a refresh PR or of the Node PR, pin the new images (the second PR of the chain in `docker/AGENTS.md`): one PR for the bases, one for the Node builder images. For the Node PR, one PR pins the images of both workflows when both published, so the Alpine and the Debian images move to the new Node together. A pin never moves back to an older master commit. A chain PR is ready for auto-merge (PR body and `auto-merge` output) | `sec-base-image-refresh.yml` (on `workflow_run` of `build-base-image.yml` and `build-node-pc-image.yml`)|
-| `docker/base-image-rebuild.mjs`| Build `n8nio/base` again when a package that it installs on top of the DHI image has a fix. A finding of the pinned base that the pinned DHI image does not have comes from such a package. The package manager of the DHI image checks that its repository has a version with the fix, and only then the script dispatches `build-base-image.yml` for that base. No rebuild while a refresh PR or a chain PR builds the base anyway, or for the same findings within 7 days. A later run scans the rebuilt base, and pins it in the rebuild PR when it has fewer findings and is at least 24 hours old. The rebuild PR is not ready for auto-merge (PR body and `auto-merge` output) when a manual run skipped the 24-hour gate or a rebuilt image adds a package. Alerts when the rebuild fails or does not reduce the findings | `sec-base-image-refresh.yml`|
+| `docker/base-image-rebuild.mjs`| Build `n8nio/base` again when a package that it installs or upgrades has a fix. The package manager of the pinned OS image checks that its repository has a version with the fix, and only then the script dispatches `build-base-image.yml` for that base. No rebuild while a refresh PR or a chain PR builds the base anyway, or for the same findings within 7 days. A later run scans the rebuilt base, and pins it in the rebuild PR when it has fewer findings and is at least 24 hours old. The rebuild PR is not ready for auto-merge (PR body and `auto-merge` output) when a manual run skipped the 24-hour gate or a rebuilt image adds a package. Alerts when the rebuild fails or does not reduce the findings | `sec-base-image-refresh.yml`|
 | `attest-image-sbom.mjs` | Generate, validate, and optionally attest image SBOMs | `docker-build-push.yml`, `test-sbom-nightly.yml` |
 
 ### Node CLI Scripts
@@ -994,9 +1095,11 @@ Scripts in `.github/scripts/`:
 | `db-test-matrix.mjs`    | DB test matrix from `postgres-versions.json` | `ci-pull-requests.yml` |
 | `find-last-green-commit.mjs` | Newest PR commit that passed the current workflow, for incremental PR runs | `ci-pull-requests.yml` |
 | `resolve-affected-base.mjs` | Resolve base, head, and lockfile-base commits for `turbo --affected` across `merge_group`, incremental PR, and full PR runs | `ci-pull-requests.yml` |
-| `quality/check-cubic-config.mjs` | Validate `cubic.yaml` against the vendored cubic schema; enforce its silent agent/character limits. `--refresh` re-pulls the schema | `test-workflow-scripts-reusable.yml`, `util-refresh-cubic-schema.yml` |
 | `glob.mjs`              | Builtin-only glob matcher for changed-file paths (`**`, `*`, dot segments) | `quality/check-pr-size.mjs` |
 | `probe-registry.mjs`    | Registry path throughput probe (temporary) | `util-probe-registry.yml` |
+| `visual/compare-visual.mjs` | Render base and head, sort the screenshots, build the diff artifact and summary | `test-visual-reusable.yml` |
+| `visual/check-visual-approval.mjs` | Check the `visual:approved` label of the head commit | `test-visual-reusable.yml`, `quality/handle-visual-approval-label.mjs` |
+| `quality/handle-visual-approval-label.mjs` | Re-run `Visual tests`, or remove an invalid or outdated `visual:approved` label | `ci-pr-quality.yml` |
 | `cancel-destroyed-merge-group.mjs` | Cancel active `merge_group` runs when GitHub invalidates or dequeues a merge group | `util-cancel-destroyed-merge-group.yml` |
 
 ### Preview Scripts
@@ -1179,7 +1282,8 @@ PR number.
 | `ubuntu-slim`                       | 1    | Gate jobs (required-checks) |
 | `ubuntu-latest`                     | 2    | Simple jobs, fork PR E2E    |
 | `blacksmith-2vcpu-ubuntu-2204`      | 2    | Standard builds, E2E shards |
-| `blacksmith-4vcpu-ubuntu-2204`      | 4    | Unit tests, typecheck, lint |
+| `blacksmith-4vcpu-ubuntu-2204`      | 4    | Unit tests, lint            |
+| `blacksmith-8vcpu-bmi-n8n`          | 8    | PR builds and type checks   |
 | `blacksmith-8vcpu-ubuntu-2204`      | 8    | Heavy parallel workloads    |
 | `blacksmith-8vcpu-ubuntu-2204-arm`  | 8    | ARM64 Docker builds         |
 
@@ -1191,7 +1295,7 @@ PR number.
 
 **`blacksmith-2vcpu-ubuntu-2204`** - Initial build/install (benefits from Blacksmith caching), database integration tests (I/O bound), Storybook builds
 
-**`blacksmith-4vcpu-ubuntu-2204`** - Unit tests (parallelized), linting (parallel file processing), typechecking (CPU-intensive), E2E test shards
+**`blacksmith-4vcpu-ubuntu-2204`** - Unit tests (parallelized), linting (parallel file processing), E2E test shards
 
 **`blacksmith-8vcpu-ubuntu-2204`** - Heavy parallel workloads. The PR `install-and-build` job uses an 8 vCPU BMI runner. Most PR jobs wait for that job, and a cold build keeps all 4 vCPUs of a smaller runner busy.
 

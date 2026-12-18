@@ -173,9 +173,9 @@ export class SelfHealingResultService {
 		if (readableIds.length === 0) return {};
 
 		const access = await this.getReviewerAccess(user);
-		const [covering, openCounts] = await Promise.all([
+		const [covering, openSummaries] = await Promise.all([
 			this.configurations.findCoveringByWorkflowIds(readableIds),
-			this.results.countOpenByWorkflowIds(access, readableIds),
+			this.results.findOpenSummaryByWorkflowIds(access, readableIds),
 		]);
 		const coveringByWorkflowId = new Map(covering.map((row) => [row.workflowId, row]));
 		const configurableProjects = await this.configurationService.canConfigureProjects(
@@ -189,10 +189,12 @@ export class SelfHealingResultService {
 			const covered = match?.enabled ?? false;
 			const configurationId =
 				match && configurableProjects.has(match.projectId) ? match.configurationId : null;
-			const openFixCount = openCounts.get(workflowId) ?? 0;
+			const openSummary = openSummaries.get(workflowId);
+			const openFixCount = openSummary?.openFixCount ?? 0;
+			const latestOpenFix = openSummary?.latestOpenFix ?? null;
 
 			if (covered || configurationId !== null || openFixCount > 0) {
-				entries.push([workflowId, { covered, configurationId, openFixCount }]);
+				entries.push([workflowId, { covered, configurationId, openFixCount, latestOpenFix }]);
 			}
 		}
 		// Imported workflow IDs are free-form, so plain key assignment could hit `__proto__`.

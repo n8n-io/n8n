@@ -120,7 +120,7 @@ import {
 	getAgentNodeHandleOffset,
 	isAgentNodeV2,
 } from '@/features/agents/utils/agentNode';
-import type { Rect } from '@vue-flow/core';
+import type { Rect } from '@xyflow/vue';
 import type {
 	IConnection,
 	IConnections,
@@ -1438,7 +1438,7 @@ export function useCanvasOperations() {
 		// so that re-centering cannot move it back onto the node it was pushed away from
 		if (isAgentNodeV2(nodeData) && !options.keepPristine && isAnchored) {
 			agentNodeCanvasGeometryStore.setPendingCenterY(
-				workflowDocumentStore.value.workflowId,
+				workflowDocumentStore.value.documentId,
 				nodeData.id,
 				nodeData.position[1] + DEFAULT_AGENT_HEIGHT / 2,
 			);
@@ -2124,7 +2124,7 @@ export function useCanvasOperations() {
 			return [
 				DEFAULT_AGENT_WIDTH,
 				agentNodeCanvasGeometryStore.getNodeHeight(
-					workflowDocumentStore.value.workflowId,
+					workflowDocumentStore.value.documentId,
 					node.id,
 				) ?? DEFAULT_AGENT_HEIGHT,
 			];
@@ -3112,9 +3112,11 @@ export function useCanvasOperations() {
 		nodeHelpers.credentialsUpdated.value = false;
 	}
 
-	async function initializeWorkspace(data: IWorkflowDb) {
-		const { workflowDocumentStore: initializedDocumentStore } =
-			await workflowHelpers.initState(data);
+	async function initializeWorkspace(data: IWorkflowDb, isSaved?: boolean) {
+		const { workflowDocumentStore: initializedDocumentStore } = await workflowHelpers.initState(
+			data,
+			isSaved,
+		);
 
 		const { nodes, connections } = normalizeWorkflowData(data);
 
@@ -4040,17 +4042,17 @@ export function useCanvasOperations() {
 
 		// A new agent card keeps its main handle on the line of the node it replaces
 		// once it is measured
-		const { workflowId } = workflowDocumentStore.value;
+		const { documentId } = workflowDocumentStore.value;
 		if (
 			isAgentNodeV2(newNode) &&
-			agentNodeCanvasGeometryStore.getNodeHeight(workflowId, newId) === undefined
+			agentNodeCanvasGeometryStore.getNodeHeight(documentId, newId) === undefined
 		) {
 			const previousHeight = getNodePlacementSize(previousNode)[1];
 			const previousHandleOffset = isAgentNodeV2(previousNode)
 				? getAgentNodeHandleOffset(previousHeight)
 				: previousHeight / 2;
 			agentNodeCanvasGeometryStore.setPendingCenterY(
-				workflowId,
+				documentId,
 				newId,
 				previousNode.position[1] + previousHandleOffset,
 			);

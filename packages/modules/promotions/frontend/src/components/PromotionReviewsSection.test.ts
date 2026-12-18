@@ -23,8 +23,7 @@ vi.mock('../promotionsSettings.api', () => settingsApi);
 const promoteEnvironment = (type: 'gitlab' | 'git'): PromotionEnvironmentSummary =>
 	({ direction: 'promote', provider: { type } }) as unknown as PromotionEnvironmentSummary;
 
-const GENERIC_GIT_NOTE =
-	"Generic Git doesn't support reviews. Environments that use a Generic Git repository can promote without a review, even when approval is always required.";
+const GENERIC_GIT_NOTE = 'Generic Git only pushes the branch.';
 
 const { showError, showToast } = vi.hoisted(() => ({
 	showError: vi.fn(),

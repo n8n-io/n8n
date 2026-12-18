@@ -22,9 +22,17 @@ export const SANDBOX_PROVIDER_LABELS = {
 export const INSTANCE_AI_SWITCH_ENV_VARS = {
 	enabled: 'N8N_INSTANCE_AI_ENABLED',
 	sandboxEnabled: 'N8N_INSTANCE_AI_SANDBOX_ENABLED',
+	sandboxEgressEnabled: 'N8N_INSTANCE_AI_SANDBOX_EGRESS_ENABLED',
 	browserUseEnabled: 'N8N_INSTANCE_AI_BROWSER_USE_ENABLED',
 	cloudBrowserEnabled: 'N8N_INSTANCE_AI_CLOUD_BROWSER_ENABLED',
+	mcpAccessEnabled: 'N8N_INSTANCE_AI_MCP_ACCESS_ENABLED',
 } as const;
+
+/** The env var that sets approval settings. A setting it lists wins over the saved value. */
+export const INSTANCE_AI_PERMISSIONS_ENV_VAR = 'N8N_INSTANCE_AI_PERMISSIONS';
+
+/** The env var that sets whether n8n can train models on Assistant traces. */
+export const MODEL_TRAINING_ENV_VAR = 'N8N_AI_ALLOW_MODEL_TRAINING';
 
 export type InstanceAiEnvManagedSwitch = keyof typeof INSTANCE_AI_SWITCH_ENV_VARS;
 

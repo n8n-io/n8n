@@ -408,6 +408,22 @@ describe('V1WorkflowConverter', () => {
 			expect(convert(undefined)).not.toHaveProperty('alwaysOutputData');
 		});
 
+		it('keeps Execute Once in the config only when it is on', () => {
+			const convert = (executeOnce?: boolean) =>
+				converter
+					.convert(
+						workflow({
+							nodes: [manualTrigger, node('noop-uuid', 'No Operation', { executeOnce })],
+							connections: { 'When clicking Execute': { main: [[main('No Operation')]] } },
+						}),
+					)
+					.nodes.find((n) => n.id === 'noop-uuid')?.config;
+
+			expect(convert(true)).toMatchObject({ executeOnce: true });
+			expect(convert(false)).not.toHaveProperty('executeOnce');
+			expect(convert(undefined)).not.toHaveProperty('executeOnce');
+		});
+
 		it('keeps the credential references of a node in its config', () => {
 			const credentials = { httpHeaderAuth: { id: 'cred-1', name: 'Header Auth account' } };
 			const graph = converter.convert(
@@ -497,7 +513,6 @@ describe('V1WorkflowConverter', () => {
 
 		it.each<{ setting: string; extra: Partial<INode>; error: string }>([
 			{ setting: 'Retry On Fail', extra: { retryOnFail: true }, error: 'Retry On Fail' },
-			{ setting: 'Execute Once', extra: { executeOnce: true }, error: 'Execute Once' },
 		])('rejects a node with $setting on', ({ extra, error }) => {
 			expect(convertNoOp(extra)).toThrow(UnsupportedWorkflowError);
 			expect(convertNoOp(extra)).toThrow(error);
@@ -517,6 +532,22 @@ describe('V1WorkflowConverter', () => {
 					}),
 				),
 			).toThrow('Split In Batches node with Always Output Data');
+		});
+
+		it('rejects a Split In Batches node with Execute Once on, which the engine runs itself', () => {
+			const loop = node('loop-uuid', 'Loop', {
+				type: 'n8n-nodes-base.splitInBatches',
+				typeVersion: 3,
+				executeOnce: true,
+			});
+			expect(() =>
+				converter.convert(
+					workflow({
+						nodes: [manualTrigger, loop],
+						connections: { 'When clicking Execute': { main: [[main('Loop')]] } },
+					}),
+				),
+			).toThrow('Split In Batches node with Execute Once');
 		});
 
 		it('accepts a node with the execution settings explicitly off', () => {
@@ -1185,7 +1216,11 @@ describe('V1WorkflowConverter', () => {
 			name: source.name,
 			connectionType,
 			connectionIndex,
-			config: { ...baseConfig(source), ...(subNodes && { subNodes }) },
+			config: {
+				...baseConfig(source),
+				continueOnFail: false,
+				...(subNodes && { subNodes }),
+			},
 		});
 
 		const idsOf = (graph: WorkflowGraph) => graph.nodes.map(({ id }) => id);
@@ -1357,11 +1392,16 @@ describe('V1WorkflowConverter', () => {
 			['continueOnFail', { continueOnFail: true }, true],
 			['no error setting', {}, false],
 		];
+		const hasErrorSetting = ([, settings]: (typeof errorSettings)[number]) =>
+			Object.keys(settings).length > 0;
+		const toolErrorSettings = errorSettings.filter((setting) => !hasErrorSetting(setting));
+		const toolSettingError = (name: string) =>
+			`Sub-node "${name}" has an explicit continueOnFail or onError setting, which is not supported.`;
 		const settingsCases = [
-			{ target: chatModel, places: 'tree entry' },
-			{ target: calculator, places: 'tree entry and graph node' },
-		].flatMap(({ target, places }) =>
-			errorSettings.map(([label, settings, continueOnFail]) => ({
+			{ target: chatModel, places: 'tree entry', settings: errorSettings },
+			{ target: calculator, places: 'tree entry and graph node', settings: toolErrorSettings },
+		].flatMap(({ target, places, settings: targetSettings }) =>
+			targetSettings.map(([label, settings, continueOnFail]) => ({
 				target,
 				places,
 				label,
@@ -1559,6 +1599,25 @@ describe('V1WorkflowConverter', () => {
 					if (target === calculator) expect(configOf(graph, target.name)).toStrictEqual(expected);
 				},
 			);
+
+			it.each(errorSettings.filter(hasErrorSetting))(
+				'refuses a tool with %s',
+				(_label, settings) => {
+					const convert = () => converter.convert(withSettings(calculator, settings));
+
+					expect(convert).toThrow(UnsupportedWorkflowError);
+					expect(convert).toThrow(toolSettingError(calculator.name));
+				},
+			);
+
+			it('refuses the tool of a nested agent that has an error setting', () => {
+				const convert = () =>
+					converter.convert(
+						change(nestedAgent(), { [researchTool.name]: { continueOnFail: true } }),
+					);
+
+				expect(convert).toThrow(toolSettingError(researchTool.name));
+			});
 
 			it('sets continueOnFail for a main-flow node with onError continueRegularOutput', () => {
 				const graph = converter.convert(

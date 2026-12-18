@@ -79,6 +79,18 @@ describe('instanceRoleScopes config', () => {
 		expect(INSTANCE_SCOPE_GROUP_LIST.map((g) => g.resource)).toEqual(INSTANCE_RESOURCE_ORDER);
 	});
 
+	it('orders settings options with "Limits manage" before "Manage"', () => {
+		const settingsGroup = INSTANCE_SCOPE_GROUP_LIST.find((g) => g.resource === 'settings')!;
+		expect(settingsGroup.options.map((o) => o.key)).toEqual([
+			'Mcp use',
+			'Mcp manage',
+			'AiAssistant use',
+			'AiAssistant manage',
+			'Limits manage',
+			'Manage',
+		]);
+	});
+
 	it('gives every permission option a tooltip description key', () => {
 		for (const group of INSTANCE_SCOPE_GROUP_LIST) {
 			for (const option of group.options) {
@@ -109,6 +121,7 @@ describe('instanceRoleScopes config', () => {
 				'Mcp manage',
 				'AiAssistant use',
 				'AiAssistant manage',
+				'Limits manage',
 			]);
 		});
 	});
@@ -569,12 +582,12 @@ describe('MCP and n8n Assistant use/manage tiering', () => {
 		).toEqual(new Set(aiAssistantUse.scopes));
 	});
 
-	it('lets "Manage all settings" cover the four MCP/n8n Assistant options without implying them', () => {
+	it('lets "Manage all settings" cover the MCP, n8n Assistant, and limits options without implying them', () => {
 		expect(
 			getCoveredOptions(manageAllSettings, settingsGroup.options)
 				.map((o) => o.key)
 				.sort(),
-		).toEqual(['AiAssistant manage', 'AiAssistant use', 'Mcp manage', 'Mcp use']);
+		).toEqual(['AiAssistant manage', 'AiAssistant use', 'Limits manage', 'Mcp manage', 'Mcp use']);
 		expect(isOptionImplied(mcpManage, settingsGroup.options, manageAllSettings.scopes)).toBe(false);
 		expect(
 			isOptionImplied(aiAssistantManage, settingsGroup.options, manageAllSettings.scopes),

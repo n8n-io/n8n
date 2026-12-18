@@ -1,6 +1,6 @@
 {
   "name": "@n8n/frontend-module-insights",
-  "version": "1.6.0",
+  "version": "1.7.0",
   "type": "module",
   "main": "src/index.ts",
   "exports": {
@@ -9,14 +9,14 @@
   },
   "scripts": {
     "clean": "rimraf .turbo",
-    "typecheck": "vue-tsc --noEmit && tsc --noEmit -p tsconfig.vite.json",
+    "typecheck": "vize check -c vize-check.config.mjs && tsc --noEmit -p tsconfig.vite.json",
     "test": "vitest run",
     "test:changed": "janitor test-scoped",
     "test:dev": "vitest",
     "lint": "oxlint src --quiet && vize lint -c vize-lint.config.mjs \"src/**/*.vue\"",
     "lint:fix": "oxlint src --fix && vize lint -c vize-lint.config.mjs \"src/**/*.vue\"",
-    "lint:styles": "stylelint \"src/**/*.{scss,sass,vue}\" --cache",
-    "lint:styles:fix": "stylelint \"src/**/*.{scss,sass,vue}\" --fix --cache",
+    "lint:styles": "stylelint \"src/**/*.{scss,sass,vue}\" --cache --allow-empty-input",
+    "lint:styles:fix": "stylelint \"src/**/*.{scss,sass,vue}\" --fix --cache --allow-empty-input",
     "format": "biome format --write . && prettier --write . --ignore-path ../../../../.prettierignore",
     "format:check": "biome ci . && prettier --check . --ignore-path ../../../../.prettierignore"
   },
@@ -58,13 +58,13 @@
     "oxlint": "catalog:",
     "oxlint-tsgolint": "catalog:",
     "stylelint": "catalog:",
+    "@typescript/native": "catalog:typescript-tooling",
     "typescript": "catalog:",
     "unplugin-icons": "catalog:frontend",
     "vite": "catalog:",
     "vite-svg-loader": "catalog:frontend",
     "vitest": "catalog:",
-    "vize": "catalog:",
-    "vue-tsc": "catalog:frontend"
+    "vize": "catalog:"
   },
   "license": "LicenseRef-n8n-sustainable-use"
 }

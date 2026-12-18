@@ -109,6 +109,7 @@ describe('WorkflowSettings self-healing row', () => {
 			covered: true,
 			configurationId: 7,
 			openFixCount: 0,
+			latestOpenFix: null,
 		});
 
 		const link = getByTestId('workflow-settings-self-healing-link');

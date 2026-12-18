@@ -62,6 +62,44 @@ describe('validate-workflow-code MCP tool', () => {
 	const createTool = (maxWorkflowCodeLength?: number) =>
 		createValidateWorkflowCodeTool(user, telemetry, nodeTypes, maxWorkflowCodeLength);
 
+	describe('HTTP Request credentials', () => {
+		it('warns without rejecting a workflow when the credential blocks HTTP Request', async () => {
+			mockParseAndValidate.mockResolvedValue({
+				workflow: {
+					nodes: [
+						{
+							name: 'Get title',
+							type: 'n8n-nodes-base.httpRequest',
+							typeVersion: 4.2,
+							parameters: {
+								authentication: 'predefinedCredentialType',
+								nodeCredentialType: 'googleSheetsOAuth2Api',
+								url: '={{ $json.url }}',
+							},
+							credentials: { googleSheetsOAuth2Api: { id: 'sheets', name: 'Sheets' } },
+						},
+					],
+					connections: {},
+				},
+				warnings: [],
+			});
+			const tool = createValidateWorkflowCodeTool(
+				user,
+				telemetry,
+				nodeTypes,
+				undefined,
+				async () => ({ mode: 'none' }),
+			);
+
+			const result = await tool.handler({ code: 'workflow' }, {} as never);
+
+			expect(parseResult(result)).toMatchObject({
+				valid: true,
+				warnings: [{ nodeName: 'Get title', code: 'HTTP_REQUEST_CREDENTIAL_BLOCKED' }],
+			});
+		});
+	});
+
 	describe('smoke tests', () => {
 		test('creates tool with correct name and readOnlyHint=true', () => {
 			const tool = createTool();
@@ -77,6 +115,20 @@ describe('validate-workflow-code MCP tool', () => {
 				}),
 			);
 			expect(typeof tool.handler).toBe('function');
+		});
+
+		test('describes itself as a check that create does not need', () => {
+			const { description } = createTool().config;
+
+			expect(description).toContain('Validate n8n Workflow SDK code without saving it.');
+			expect(description).toContain(
+				'create_workflow_from_code runs the same code checks before it saves, so do not call this before it.',
+			);
+			// Node groups are the one check that the two tools handle differently.
+			expect(description).toContain('skips them and lists them in skippedGroups');
+			expect(description).not.toContain('Required before creating');
+			// Still points at the reference for an agent that has not read it.
+			expect(description).toContain('get_workflow_sdk_reference');
 		});
 	});
 

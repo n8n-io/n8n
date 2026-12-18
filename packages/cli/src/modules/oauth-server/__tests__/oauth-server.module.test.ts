@@ -12,6 +12,8 @@ import { OAuthServerModule } from '../oauth-server.module';
 import { OAuthSigningJwksProvider } from '../oauth-signing-jwks.provider';
 import { OAuthSigningKeyService } from '../oauth-signing-key.service';
 import { OAuthTokenService } from '../oauth-token.service';
+import { ServiceAccountUsageTelemetryEventRelay } from '../service-account-usage-telemetry.event-relay';
+import { ServiceAccountUsageTelemetryService } from '../service-account-usage-telemetry.service';
 import {
 	JwksRegistry,
 	OAuth2FlowProxy,
@@ -66,6 +68,31 @@ describe('OAuthServerModule', () => {
 			{ error },
 		);
 		expect(verifier.registerProvider).toHaveBeenCalledOnce();
+	});
+
+	describe('service account usage telemetry', () => {
+		afterEach(() => {
+			vi.restoreAllMocks();
+		});
+
+		it.each(['main', 'webhook', 'worker'] as const)(
+			// Main and webhook instances admit requests at the public surfaces. A worker admits none.
+			'starts the usage telemetry only on main and webhook instances (%s)',
+			async (instanceType) => {
+				const relay = mockInstance(ServiceAccountUsageTelemetryEventRelay);
+				mockInstance(ServiceAccountUsageTelemetryService);
+				mockInstance(InstanceSettings, { instanceType });
+				const get = vi.spyOn(Container, 'get');
+
+				await new OAuthServerModule().init();
+
+				const admitsRequests = instanceType !== 'worker';
+				expect(relay.init).toHaveBeenCalledTimes(admitsRequests ? 1 : 0);
+				expect(get.mock.calls.some(([type]) => type === ServiceAccountUsageTelemetryService)).toBe(
+					admitsRequests,
+				);
+			},
+		);
 	});
 
 	it('initializes on main, webhook and worker instances so the token verifier is available wherever credentials resolve (incl. queue-mode workers)', () => {

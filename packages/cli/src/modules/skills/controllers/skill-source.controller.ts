@@ -25,32 +25,33 @@ import {
 	Query,
 	RestController,
 } from '@n8n/decorators';
-import type { NextFunction, Response } from 'express';
+import type { NextFunction, Request, Response } from 'express';
 
 import { SkillSourceService } from '../services/skill-source.service';
-import { SkillSyncFlagGate } from '../services/skill-sync-flag-gate';
+import { SkillSyncGate } from '../services/skill-sync-gate';
 import { SkillSyncService } from '../services/skill-sync.service';
+import { SkillsGate } from '../services/skills-gate';
 
 /**
- * Skill Sync: connect, import, check, review updates and stop syncing.
- * The services also check the per-user flag for callers outside this controller.
- * The source's scope decides access after the flag gate answers 404 when disabled.
+ * Skill Sync: connect, import, check, and review updates.
+ * The services also check the Skill Sync gate for callers outside this controller.
+ * The source's scope decides access after the gate answers 404 when disabled.
  */
 @RestController('/skill-sources')
 export class SkillSourceController {
 	constructor(
 		private readonly skillSourceService: SkillSourceService,
 		private readonly skillSyncService: SkillSyncService,
-		private readonly flagGate: SkillSyncFlagGate,
+		private readonly skillSyncGate: SkillSyncGate,
 	) {}
 
 	/**
 	 * Runs before the request is validated, so every request answers 404 while skills or the
-	 * Skill Sync flag of the user are off.
+	 * Skill Sync switch are off.
 	 */
 	@Middleware()
-	async requireSkillSyncEnabled(req: AuthenticatedRequest, res: Response, next: NextFunction) {
-		if (!(await this.flagGate.isEnabled(req.user))) {
+	requireSkillSyncEnabled(_req: AuthenticatedRequest, res: Response, next: NextFunction) {
+		if (!this.skillSyncGate.isEnabled) {
 			res.status(404).send('Not found');
 			return;
 		}
@@ -97,15 +98,6 @@ export class SkillSourceController {
 	@Post('/')
 	async connect(req: AuthenticatedRequest, _res: Response, @Body payload: ConnectSkillSourceDto) {
 		return await this.skillSourceService.connect(req.user, payload);
-	}
-
-	/**
-	 * Stop syncing one skill: it becomes a normal skill that n8n can edit and keeps its versions.
-	 */
-	@Post('/skills/:skillId/stop-syncing')
-	async stopSyncing(req: AuthenticatedRequest, _res: Response, @Param('skillId') skillId: string) {
-		await this.skillSyncService.stopSyncing(req.user, skillId);
-		return { ok: true };
 	}
 
 	/** The sources that the user can see, each with its counts, for its row in the skills table. */
@@ -213,16 +205,48 @@ export class SkillSourceController {
 	}
 }
 
+/**
+ * Unlinks one synced skill so it becomes a normal editable skill. Available while skills are on,
+ * even when Skill Sync is off for the instance, so synced skills are not stranded
+ * read-only without update review.
+ */
+@RestController('/skill-sources/skills')
+export class SyncedSkillController {
+	constructor(
+		private readonly skillSyncService: SkillSyncService,
+		private readonly skillsGate: SkillsGate,
+	) {}
+
+	/** Runs before the request is handled, so the route answers 404 while skills are off. */
+	@Middleware()
+	requireSkillsEnabled(_req: Request, res: Response, next: NextFunction) {
+		if (!this.skillsGate.isEnabled) {
+			res.status(404).send('Not found');
+			return;
+		}
+		next();
+	}
+
+	/**
+	 * Stop syncing one skill: it becomes a normal skill that n8n can edit and keeps its versions.
+	 */
+	@Post('/:skillId/stop-syncing')
+	async stopSyncing(req: AuthenticatedRequest, _res: Response, @Param('skillId') skillId: string) {
+		await this.skillSyncService.stopSyncing(req.user, skillId);
+		return { ok: true };
+	}
+}
+
 @RestController('/projects/:projectId/skill-sources')
 export class ProjectSkillSourceController {
 	constructor(
 		private readonly skillSourceService: SkillSourceService,
-		private readonly flagGate: SkillSyncFlagGate,
+		private readonly skillSyncGate: SkillSyncGate,
 	) {}
 
 	@Middleware()
-	async requireSkillSyncEnabled(req: AuthenticatedRequest, res: Response, next: NextFunction) {
-		if (!(await this.flagGate.isEnabled(req.user))) {
+	requireSkillSyncEnabled(_req: AuthenticatedRequest, res: Response, next: NextFunction) {
+		if (!this.skillSyncGate.isEnabled) {
 			res.status(404).send('Not found');
 			return;
 		}

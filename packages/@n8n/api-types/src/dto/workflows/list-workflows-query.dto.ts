@@ -1,5 +1,3 @@
-import '../../openapi-extend';
-
 import { z } from 'zod';
 
 import {
@@ -54,28 +52,25 @@ const sortByValidator = z
 		message: `sortBy must be one of: ${WORKFLOW_LIST_SORT_FIELDS.join(', ')}`,
 	})
 	.optional()
-	.openapi(workflowListSortByOpenApi);
+	.meta(workflowListSortByOpenApi);
 
 const sortOrderValidator = z
 	.enum(WORKFLOW_LIST_SORT_ORDERS, {
 		message: `sortOrder must be one of: ${WORKFLOW_LIST_SORT_ORDERS.join(', ')}`,
 	})
 	.optional()
-	.openapi(workflowListSortOrderOpenApi);
+	.meta(workflowListSortOrderOpenApi);
 
 export class ListWorkflowsQueryDto extends Z.class({
 	...publicApiPaginationSchema,
 	cursor: z.string().optional(),
 	active: booleanFromString.optional(),
-	isArchived: booleanFromString.optional().openapi(isArchivedFilterOpenApi),
+	isArchived: booleanFromString.optional().meta(isArchivedFilterOpenApi),
 	tags: z.string().optional(),
 	name: z.string().optional(),
 	projectId: z.string().optional(),
-	excludePinnedData: booleanFromString.optional().default('false'),
-	includeParentFolder: booleanFromString
-		.optional()
-		.default('false')
-		.openapi(includeParentFolderOpenApi),
+	excludePinnedData: booleanFromString.prefault('false'),
+	includeParentFolder: booleanFromString.prefault('false').meta(includeParentFolderOpenApi),
 	sortBy: sortByValidator,
 	sortOrder: sortOrderValidator,
 }) {}

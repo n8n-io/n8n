@@ -1,4 +1,3 @@
-import '../openapi-extend';
 import { z } from 'zod';
 
 /**
@@ -12,4 +11,4 @@ export const publicApiUploadedFileSchema = z
 		size: z.number(),
 		buffer: z.instanceof(Uint8Array),
 	})
-	.openapi({ type: 'string', format: 'binary' });
+	.meta({ type: 'string', format: 'binary' });

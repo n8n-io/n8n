@@ -1,7 +1,8 @@
 import { AGENT_BUILDER_STANDALONE_KEY } from '../components/agentBuilderInjectionKeys';
+import { AGENT_ATTACHMENT_URL_KEY } from '../components/agentChatInjectionKeys';
 import { flushPromises, mount } from '@vue/test-utils';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { h } from 'vue';
+import { computed, h } from 'vue';
 import AgentChatMessageList from '../components/AgentChatMessageList.vue';
 import type {
 	AgentsChatHostEvent,
@@ -9,7 +10,6 @@ import type {
 	ToolCall,
 } from '@/features/ai/shared/agentsChat/types';
 import { planMessage, planTask, planView } from './fixtures/agent-plan';
-import { computed } from 'vue';
 import { AGENTS_CHAT_INTERACTION_EXTENSIONS } from '@/features/ai/shared/agentsChat/interactionRegistry';
 import { createStoppedMessage } from '@/features/ai/shared/agentsChat/messageMappers';
 import { INTERACTION_EXTENSION_TOOL_NAME } from '@/features/ai/shared/agentsChat/constants';
@@ -176,6 +176,24 @@ vi.mock('@n8n/i18n', () => ({
 }));
 
 describe('AgentChatMessageList', () => {
+	it('shows the active model check stage', async () => {
+		const wrapper = mount(AgentChatMessageList, {
+			props: { messages: [], messagingState: 'checkingInput' },
+		});
+
+		expect(wrapper.get('[data-testid="agent-chat-model-check-status"]').text()).toContain(
+			'agents.chat.guardrails.checkingInput',
+		);
+
+		await wrapper.setProps({ messagingState: 'checkingOutput' });
+		expect(wrapper.get('[data-testid="agent-chat-model-check-status"]').text()).toContain(
+			'agents.chat.guardrails.checkingOutput',
+		);
+
+		await wrapper.setProps({ messagingState: 'idle' });
+		expect(wrapper.find('[data-testid="agent-chat-model-check-status"]').exists()).toBe(false);
+	});
+
 	it('shows the reply files as chips on the assistant message', () => {
 		const message: ChatMessage = {
 			id: 'reply',
@@ -564,6 +582,68 @@ describe('AgentChatMessageList', () => {
 		expect(bubble.text()).not.toContain('n8n-resource://');
 
 		wrapper.unmount();
+	});
+
+	it('shows inline thumbnails in image order and keeps unmatched markers as text', () => {
+		const wrapper = mount(AgentChatMessageList, {
+			global: {
+				provide: { [AGENT_ATTACHMENT_URL_KEY as symbol]: (id: string) => `/files/${id}` },
+			},
+			props: {
+				messages: [
+					{
+						id: 'u-1',
+						role: 'user',
+						content:
+							'Compare [Image 2] to [Image 1] for [@Foo](n8n-resource://workflow/1) [Image 3]',
+						attachments: [
+							{ fileId: 'a', fileName: 'a.png', mimeType: 'image/png', sizeBytes: 10 },
+							{ fileId: 'b', fileName: 'b.txt', mimeType: 'text/plain', sizeBytes: 20 },
+							{ fileId: 'c', fileName: 'c.jpg', mimeType: 'image/jpeg', sizeBytes: 30 },
+						],
+					},
+				],
+				messagingState: 'idle',
+			},
+		});
+
+		const bubble = wrapper.get('[data-testid="chat-message-shell"]');
+		expect(bubble.text()).toContain(
+			'Compare agents.chat.attachments.image 2 to agents.chat.attachments.image 1 for Foo [Image 3]',
+		);
+		expect(bubble.findAll('[thumbnail]').map((token) => token.attributes('thumbnail'))).toEqual([
+			'/files/c',
+			'/files/a',
+		]);
+		wrapper.unmount();
+	});
+
+	it('shows a local thumbnail before upload and releases it on unmount', ({ onTestFinished }) => {
+		const file = new File(['image'], 'local.png', { type: 'image/png' });
+		const revokeObjectURL = vi.fn();
+		vi.stubGlobal('URL', { ...URL, createObjectURL: () => 'blob:local', revokeObjectURL });
+		onTestFinished(() => {
+			vi.unstubAllGlobals();
+		});
+		const wrapper = mount(AgentChatMessageList, {
+			props: {
+				messages: [
+					{
+						id: 'u-1',
+						role: 'user',
+						content: 'See [Image 1]',
+						attachments: [{ file, fileName: file.name, mimeType: file.type }],
+					},
+				],
+				messagingState: 'idle',
+			},
+		});
+
+		expect(wrapper.get('[data-testid="agent-chat-message-token"]').attributes('thumbnail')).toBe(
+			'blob:local',
+		);
+		wrapper.unmount();
+		expect(revokeObjectURL).toHaveBeenCalledWith('blob:local');
 	});
 
 	it('uses shared message shells without merging consecutive assistant output', () => {
@@ -1482,6 +1562,49 @@ describe('AgentChatMessageList', () => {
 		expect(wrapper.find('[data-test-id="agent-chat-message-read-aloud"]').exists()).toBe(false);
 	});
 
+	it('renders the model guardrail callout when the stopped turn has only tool calls', () => {
+		const wrapper = mount(AgentChatMessageList, {
+			props: {
+				messages: [
+					{
+						id: 'assistant-tools',
+						role: 'assistant',
+						content: '',
+						toolCalls: [{ tool: 'search', toolCallId: 'tc-1', state: 'done' }],
+						status: 'success',
+						guardrailStopCode: 'guardrail.pii.pii_1',
+					} satisfies ChatMessage,
+				],
+				messagingState: 'idle',
+			},
+		});
+
+		const callout = wrapper.get('[data-test-id="agent-chat-guardrail-stop-callout"]');
+		expect(callout.text()).toContain('agents.chat.modelGuardrailStop.label');
+		expect(callout.text()).toContain('agents.builder.guardrails.kind.pii');
+		expect(wrapper.find('[data-testid="agent-budget-notice-card"]').exists()).toBe(false);
+	});
+
+	it('renders the model guardrail callout when the stopped turn has no text', () => {
+		const wrapper = mount(AgentChatMessageList, {
+			props: {
+				messages: [
+					{
+						id: 'assistant-stop',
+						role: 'assistant',
+						content: '',
+						status: 'success',
+						guardrailStopCode: 'guardrail.keywords.kw_1',
+					} satisfies ChatMessage,
+				],
+				messagingState: 'idle',
+			},
+		});
+
+		const callout = wrapper.get('[data-test-id="agent-chat-guardrail-stop-callout"]');
+		expect(callout.text()).toContain('agents.builder.guardrails.kind.keywords');
+	});
+
 	it('renders the budget stop card when the stopped turn has only tool calls', () => {
 		// A budget stop lands on the current message; when the run had only made
 		// tool calls, that message folds into a toolRun group with no finalMessage.
@@ -2138,7 +2261,7 @@ describe('AgentChatMessageList', () => {
 	describe('timestamp dividers', () => {
 		const T0 = Date.parse('2026-04-26T10:00:00Z');
 
-		it('renders a divider above the first user message', () => {
+		it('does not render a divider above the first user message', () => {
 			const wrapper = mount(AgentChatMessageList, {
 				props: {
 					messages: [
@@ -2148,10 +2271,10 @@ describe('AgentChatMessageList', () => {
 				},
 			});
 
-			expect(wrapper.findAll('[data-testid="agent-chat-timestamp-divider"]')).toHaveLength(1);
+			expect(wrapper.findAll('[data-testid="agent-chat-timestamp-divider"]')).toHaveLength(0);
 		});
 
-		it('renders a divider again only once the gap exceeds the window', () => {
+		it('renders a divider only when the gap since the previous user message exceeds the window', () => {
 			const wrapper = mount(AgentChatMessageList, {
 				props: {
 					messages: [
@@ -2175,7 +2298,9 @@ describe('AgentChatMessageList', () => {
 				},
 			});
 
-			expect(wrapper.findAll('[data-testid="agent-chat-timestamp-divider"]')).toHaveLength(2);
+			const dividers = wrapper.findAll('[data-testid="agent-chat-timestamp-divider"]');
+			expect(dividers).toHaveLength(1);
+			expect(dividers[0].element.nextElementSibling?.textContent).toContain('Later');
 		});
 
 		it('renders a divider across midnight even inside the window', () => {
@@ -2198,7 +2323,9 @@ describe('AgentChatMessageList', () => {
 				},
 			});
 
-			expect(wrapper.findAll('[data-testid="agent-chat-timestamp-divider"]')).toHaveLength(2);
+			const dividers = wrapper.findAll('[data-testid="agent-chat-timestamp-divider"]');
+			expect(dividers).toHaveLength(1);
+			expect(dividers[0].element.nextElementSibling?.textContent).toContain('Again');
 		});
 
 		it('renders no divider at all when createdAt is absent', () => {

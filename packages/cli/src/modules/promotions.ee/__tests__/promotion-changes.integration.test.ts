@@ -25,12 +25,12 @@ import {
 	WorkflowRepository,
 	WorkflowTagMappingRepository,
 } from '@n8n/db';
-import { GLOBAL_MEMBER_SCOPES } from '@n8n/permissions';
+import { GLOBAL_MEMBER_SCOPES, GLOBAL_OWNER_SCOPES } from '@n8n/permissions';
 import { Container } from '@n8n/di';
 import { DataSource } from '@n8n/typeorm';
 import type { InstanceSettings } from 'n8n-core';
 import { mkdtempSync } from 'node:fs';
-import { cp, mkdtemp, rm, writeFile } from 'node:fs/promises';
+import { cp, mkdir, mkdtemp, readdir, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { vi } from 'vitest';
@@ -48,8 +48,8 @@ import {
 	buildWorkflowReferencingVariables,
 	executeWorkflowNode,
 } from '@/modules/n8n-packages/__tests__/utils/test-builders';
+import { gitBlobSha } from '@/modules/n8n-packages';
 import { N8nPackagesService } from '@/modules/n8n-packages/n8n-packages.service';
-import { packageManifestSchema } from '@/modules/n8n-packages/spec/manifest.schema';
 import { TagService } from '@/services/tag.service';
 import { createAgent } from '@test-integration/db/agents';
 import { saveCredential } from '@test-integration/db/credentials';
@@ -65,7 +65,7 @@ import { createFolder } from '@test-integration/db/folders';
 import { createVariable } from '@test-integration/db/variables';
 import { initNodeTypes, setupTestServer } from '@test-integration/utils';
 
-import type { PromotionEnvironment } from '../database/entities/promotion-environment.entity';
+import { PromotionEnvironment } from '../database/entities/promotion-environment.entity';
 import { PromotionProvider } from '../database/entities/promotion-provider.entity';
 import { PromotionEnvironmentProjectRepository } from '../database/repositories/promotion-environment-project.repository';
 import { PromotionEnvironmentRepository } from '../database/repositories/promotion-environment.repository';
@@ -112,7 +112,7 @@ beforeAll(async () => {
 beforeEach(async () => {
 	await Container.get(PromotionEnvironmentProjectRepository).delete({});
 	await Container.get(AgentRepository).delete({});
-	await Container.get(PromotionEnvironmentRepository).delete({});
+	await Container.get(DataSource).getRepository(PromotionEnvironment).delete({});
 	await Container.get(DataSource).getRepository(PromotionProvider).delete({});
 	await testDb.truncate([
 		'WorkflowTagMapping',
@@ -153,18 +153,21 @@ async function createInstanceEnvironments(directions: PromotionDirection[] = ['p
 }
 
 async function addEnvironment(providerId: string, direction: PromotionDirection) {
-	const environment = await Container.get(PromotionEnvironmentRepository).insertEnvironment({
-		name: 'Preview',
-		scope: 'instance',
-		providerId,
-		remote: { schemaVersion: 1, remoteUrl: remoteFolder },
-		...(direction === 'promote'
-			? {
-					direction,
-					settings: { schemaVersion: 1, baseBranchName: 'main', createBranchOnPromotion: false },
-				}
-			: { direction, settings: { schemaVersion: 1, branchName: 'main' } }),
-	});
+	const environment = await Container.get(PromotionEnvironmentRepository).insertEnvironment(
+		{
+			name: 'Preview',
+			scope: 'instance',
+			providerId,
+			remote: { schemaVersion: 1, remoteUrl: remoteFolder },
+			...(direction === 'promote'
+				? {
+						direction,
+						settings: { schemaVersion: 1, baseBranchName: 'main', createBranchOnPromotion: false },
+					}
+				: { direction, settings: { schemaVersion: 1, branchName: 'main' } }),
+		},
+		{},
+	);
 	await Container.get(PromotionsService).clone(environment.id, { id: 'clone-actor' } as User);
 	return environment;
 }
@@ -275,12 +278,22 @@ it.each(['whole', 'selection'] as const)(
 			});
 		}
 
-		const manifest = packageManifestSchema.parse(
-			JSON.parse(await createFixtureGit(remoteFolder).raw(['show', 'main:n8n/manifest.json'])),
+		// The promote commits no manifest.json; the branch holds the entity files only.
+		const git = createFixtureGit(remoteFolder);
+		await expect(git.raw(['show', 'main:n8n/manifest.json'])).rejects.toThrow();
+		const committed = await git.raw(['ls-tree', '-r', '--name-only', 'main', '--', 'n8n/']);
+		// It promoted the workflow folder only, and no agents or agent folders.
+		const folderIds = await Promise.all(
+			committed
+				.split('\n')
+				.filter((filePath) => filePath.endsWith('/folder.json'))
+				.map(async (filePath) => {
+					const folder = JSON.parse(await git.raw(['show', `main:${filePath}`])) as { id: string };
+					return folder.id;
+				}),
 		);
-
-		expect(manifest.agents ?? []).toEqual([]);
-		expect(manifest.folders?.map(({ id }) => id)).toEqual([workflowFolder.id]);
+		expect(folderIds).toEqual([workflowFolder.id]);
+		expect(committed).not.toMatch(/\bagent\.json\b/);
 		const folders = Container.get(FolderRepository);
 		await folders.update(nested.id, { name: 'Local research' });
 		await agents.update('active-agent', { name: 'Local Agent' });
@@ -325,14 +338,17 @@ it("previews against the project's environment, not the instance one", async () 
 	const linked = await createTeamProject('Linked', owner);
 	const other = await createTeamProject('Other', owner);
 	const instance = await createInstanceEnvironments();
-	const projectPromote = await Container.get(PromotionEnvironmentRepository).insertEnvironment({
-		name: 'Project',
-		scope: 'projects',
-		providerId: instance.promote.providerId,
-		remote: { schemaVersion: 1, remoteUrl: remoteFolder },
-		direction: 'promote',
-		settings: { schemaVersion: 1, baseBranchName: 'production', createBranchOnPromotion: false },
-	});
+	const projectPromote = await Container.get(PromotionEnvironmentRepository).insertEnvironment(
+		{
+			name: 'Project',
+			scope: 'projects',
+			providerId: instance.promote.providerId,
+			remote: { schemaVersion: 1, remoteUrl: remoteFolder },
+			direction: 'promote',
+			settings: { schemaVersion: 1, baseBranchName: 'production', createBranchOnPromotion: false },
+		},
+		{},
+	);
 	vi.stubEnv('N8N_PROMOTIONS_PROJECT_ENVIRONMENTS_ENABLED', 'true');
 	onTestFinished(async () => {
 		vi.unstubAllEnvs();
@@ -523,7 +539,6 @@ it('marks a workflow that moved into a project that has no files on the branch y
 	);
 	const branch = await Container.get(PromotionsService).readBranchPackage(later.id, 'promote');
 	expect(branch.files).toEqual([]);
-	expect(branch.hasManifest).toBe(true);
 
 	const preview = (
 		await server
@@ -1562,6 +1577,61 @@ describe('resources in the preview', () => {
 		}
 	}, 60_000);
 
+	it('shows the credential that Apply writes in the Apply details, with the revision of the branch file', async () => {
+		const owner = await createOwner();
+		const project = await createTeamProject('Billing', owner);
+		const credential = await saveCredential(
+			{
+				name: 'Billing API',
+				type: 'httpHeaderAuth',
+				data: { name: 'Authorization', value: '={{ $json.token }}' },
+			},
+			{ project, role: 'credential:owner' },
+		);
+		await buildWorkflowReferencingCredential({ name: 'Charge customers', project, credential });
+		const environments = await createInstanceEnvironments(['apply']);
+		await exportPreviewBaseline(environments.apply, owner);
+		// The branch file holds a plain value that the credential type does not declare.
+		const { dir, git } = await (sourceFixture ??= createSourceFixture());
+		const [relativePath] = (await readdir(dir, { recursive: true })).filter((file) =>
+			file.endsWith(`-${credential.id}${path.sep}credential.json`),
+		);
+		const filePath = path.join(dir, relativePath);
+		const file = JSON.parse(await readFile(filePath, 'utf8'));
+		const branchContent = `${JSON.stringify(
+			{ ...file, data: { ...file.data, extra: 'plain-value' } },
+			null,
+			2,
+		)}\n`;
+		await writeFile(filePath, branchContent);
+		await git.add('--all').commit('Add a plain value to the credential');
+		await git.push('origin', 'HEAD:refs/heads/main');
+		const agent = server.publicApiAgentWithCookie(owner);
+		const key = `credential:${credential.id}`;
+
+		for (const endpoint of [
+			`/promotions/projects/${project.id}/changes/apply`,
+			`/promotions/environments/${environments.apply.id}/changes`,
+		]) {
+			const { commitSha } = (await agent.get(endpoint).expect(200)).body;
+			const { body } = await agent
+				.post(`${endpoint}/details`)
+				.send({ commitSha, keys: [key] })
+				.expect(200);
+
+			expect(body.details).toEqual([
+				expect.objectContaining({
+					key,
+					after: expect.objectContaining({
+						id: credential.id,
+						data: { value: '={{ $json.token }}' },
+					}),
+					revision: expect.objectContaining({ after: gitBlobSha(branchContent) }),
+				}),
+			]);
+		}
+	}, 30_000);
+
 	it('returns both sides of a project whose id has a colon', async () => {
 		const owner = await createOwner();
 		const projects = Container.get(ProjectRepository);
@@ -1592,6 +1662,48 @@ describe('resources in the preview', () => {
 		]);
 		expect(body.missingKeys).toEqual([]);
 	}, 30_000);
+
+	it("leaves out a credential on the branch that the user can't read, on the whole-instance Apply", async () => {
+		const owner = await createOwner();
+		const project = await createTeamProject('Billing', owner);
+		const payments = await createTeamProject('Payments', owner);
+		const credential = await saveCredential(
+			{
+				name: 'Payments API',
+				type: 'httpHeaderAuth',
+				data: { name: 'Authorization', value: '={{ $json.token }}' },
+			},
+			{ project: payments, role: 'credential:owner' },
+		);
+		const charge = await buildWorkflowReferencingCredential({
+			name: 'Charge customers',
+			project,
+			credential,
+		});
+		const environments = await createInstanceEnvironments(['promote', 'apply']);
+		await exportPreviewBaseline(environments.promote, owner);
+		// Only a custom instance role can apply the whole instance without reading every credential.
+		const instanceRole = await createCustomRoleWithScopeSlugs(
+			GLOBAL_OWNER_SCOPES.filter((scope) => scope !== 'credential:read'),
+			{ roleType: 'global' },
+		);
+		const applier = await createUser({ role: instanceRole });
+		const agent = server.publicApiAgentWithCookie(applier);
+		const endpoint = `/promotions/environments/${environments.apply.id}/changes`;
+		const credentialKey = `credential:${credential.id}`;
+		const workflowKey = `workflow:${charge.id}`;
+
+		const { commitSha } = (await agent.get(endpoint).expect(200)).body;
+		const { body } = await agent
+			.post(`${endpoint}/details`)
+			.send({ commitSha, keys: [credentialKey, workflowKey] })
+			.expect(200);
+
+		expect(body).toEqual({
+			missingKeys: [credentialKey],
+			details: [expect.objectContaining({ key: workflowKey })],
+		});
+	});
 
 	it('loads details before the first promotion when the repository holds only a README', async () => {
 		const owner = await createOwner();
@@ -1644,6 +1756,28 @@ describe('resources in the preview', () => {
 				after: expect.objectContaining({ name: 'Invoice' }),
 			}),
 		]);
+	}, 30_000);
+
+	it('fails with 400 and names the file when a file at the commit of the change list cannot be read', async () => {
+		const owner = await createOwner();
+		const project = await createTeamProject('Finance', owner);
+		const workflow = await createWorkflow({ name: 'Invoice', nodes: [], connections: {} }, project);
+		const environments = await createInstanceEnvironments(['apply']);
+		await exportPreviewBaseline(environments.apply, owner);
+		const { dir, git } = await (sourceFixture ??= createSourceFixture());
+		await mkdir(path.join(dir, 'n8n', 'tags', 'broken-t1'), { recursive: true });
+		await writeFile(path.join(dir, 'n8n', 'tags', 'broken-t1', 'tag.json'), 'not json');
+		await git.add('--all').commit('Add a broken tag file');
+		await git.push('origin', 'HEAD:refs/heads/main');
+		const commitSha = await remoteHead();
+
+		const { body } = await server
+			.publicApiAgentWithCookie(owner)
+			.post(`/promotions/projects/${project.id}/changes/apply/details`)
+			.send({ commitSha, keys: [`workflow:${workflow.id}`] })
+			.expect(400);
+
+		expect(body.message).toBe('Package tag file at tags/broken-t1/tag.json is not valid JSON.');
 	}, 30_000);
 
 	it('fails with 400 when the branch does not hold the commit of the change list', async () => {

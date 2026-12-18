@@ -6,7 +6,7 @@ import type {
 	ToolTestCapability,
 } from '@n8n/api-types';
 import { Logger, ModuleRegistry } from '@n8n/backend-common';
-import { OperationalError } from '@n8n/errors';
+import { OperationalError, UnexpectedError } from '@n8n/errors';
 import { Service } from '@n8n/di';
 import type { EvalLlmMockHandler } from 'n8n-core';
 import type { FetchFn } from '@n8n/agents';
@@ -55,11 +55,15 @@ const SERVED_KINDS = new Set<ToolTestCapability['kind']>(['node', 'workflow', 'm
 
 /**
  * Simulation backend on the agent eval LLM mock: every reply is `made_up`. A world is a scenario
- * seed from the chat's first message, so later replies stay coherent.
+ * seed from the chat's first message, so later replies stay coherent. A saved world holds the
+ * seed and the scenario hints, so another main restores the same scenario.
  */
 @Service()
 export class LlmMockSimulationBackend implements SimulationBackend {
 	readonly id = 'llm-mock' as const;
+
+	/** The scenario of each open world, by world ID. */
+	private readonly scenarios = new Map<string, SavedLlmMockWorld>();
 
 	constructor(
 		private readonly logger: Logger,
@@ -96,6 +100,34 @@ export class LlmMockSimulationBackend implements SimulationBackend {
 			scenarioHints,
 		});
 		return await this.buildWorld(mocks, `llm-mock-${randomUUID()}`, agent, seed, scenarioHints);
+	}
+
+	async saveWorld(worldId: string): Promise<string | undefined> {
+		const scenario = this.scenarios.get(worldId);
+		return await Promise.resolve(scenario ? JSON.stringify(scenario) : undefined);
+	}
+
+	/** Builds the world again from the saved seed and hints, not from the chat input of the turn. */
+	async restoreWorld(
+		worldId: string,
+		saved: unknown,
+		{ agent }: OpenWorldInput,
+	): Promise<SimulationWorld> {
+		if (!isSavedLlmMockWorld(saved)) {
+			throw new UnexpectedError(`The saved LLM mock world is not ${SAVED_WORLD_FORMAT} format.`);
+		}
+		return await this.buildWorld(
+			await loadMocks(),
+			worldId,
+			agent,
+			saved.seed,
+			saved.scenarioHints,
+		);
+	}
+
+	async closeWorld(worldId: string): Promise<void> {
+		this.scenarios.delete(worldId);
+		await Promise.resolve();
 	}
 
 	private async buildWorld(
@@ -159,6 +191,7 @@ export class LlmMockSimulationBackend implements SimulationBackend {
 			onSearch: () => {},
 		});
 
+		this.scenarios.set(worldId, { format: SAVED_WORLD_FORMAT, seed, scenarioHints });
 		return {
 			worldId,
 			backend: this.id,
@@ -259,6 +292,28 @@ export class LlmMockSimulationBackend implements SimulationBackend {
 			},
 		};
 	}
+}
+
+const SAVED_WORLD_FORMAT = 'n8n-llm-mock-world';
+
+interface SavedLlmMockWorld {
+	format: typeof SAVED_WORLD_FORMAT;
+	seed: InstanceAiEvalAgentScenarioSeed;
+	scenarioHints: string;
+}
+
+function isSavedLlmMockWorld(value: unknown): value is SavedLlmMockWorld {
+	if (typeof value !== 'object' || value === null) return false;
+	const { format, seed, scenarioHints } = value as Record<string, unknown>;
+	if (format !== SAVED_WORLD_FORMAT || typeof scenarioHints !== 'string') return false;
+	if (typeof seed !== 'object' || seed === null) return false;
+	const { globalContext, toolHints } = seed as Record<string, unknown>;
+	return (
+		typeof globalContext === 'string' &&
+		typeof toolHints === 'object' &&
+		toolHints !== null &&
+		Object.values(toolHints).every((hint) => typeof hint === 'string')
+	);
 }
 
 /** `world_write` for every reply of a call that n8n holds as a send or change. Reads get none. */

@@ -93,9 +93,9 @@ export class AgentsConfig {
 
 	/**
 	 * Whether users can share agent traces with the n8n team. When enabled, each
-	 * agent shows a setting to collect its traces. New agents start with collection
-	 * on, and existing agents start with it off. Only works when Gateway credits are
-	 * available on the instance.
+	 * agent shows a setting to collect its traces. Collection starts off, and users
+	 * turn it on for each agent. Only works when Gateway credits are available on
+	 * the instance.
 	 */
 	@Env('N8N_AGENTS_ALLOW_REPORTING_TRACES')
 	allowReportingTraces: boolean = false;
@@ -131,12 +131,13 @@ export class AgentsConfig {
 	serviceAccountsEnabled: boolean = false;
 
 	/**
-	 * Which simulator answers the tools of an agent test chat. `llm-mock` invents each reply.
-	 * `gym` serves it from the in-process AI Gym, so a later read sees an earlier write; it needs
-	 * a module that binds the Gym, and without one every simulated call is blocked.
+	 * Which simulator answers the tools of a new agent test chat. One of `llm-mock` or `gym`.
+	 * `llm-mock` invents each reply. `gym` serves it from the AI Gym in the n8n process, so a later
+	 * read sees an earlier write. When unset, n8n picks the simulator for each user and uses
+	 * `llm-mock` by default. A test chat keeps the simulator it started with.
 	 */
 	@Env('N8N_AGENTS_SIMULATION_BACKEND', simulationBackendSchema)
-	simulationBackend: 'llm-mock' | 'gym' = 'llm-mock';
+	simulationBackend?: 'llm-mock' | 'gym';
 
 	/** Enable sandbox-backed agent knowledge base operations. */
 	@Env('N8N_AGENTS_AI_SANDBOX_ENABLED')
@@ -149,9 +150,9 @@ export class AgentsConfig {
 	@Env('N8N_AGENTS_AI_SANDBOX_EGRESS_POLICY', agentSandboxEgressPolicySchema)
 	sandboxEgressPolicy: AgentSandboxEgressPolicy = 'opt-in';
 
-	/** Docker image for the Daytona sandbox (default: daytonaio/sandbox:0.5.0). */
+	/** Docker image for the Daytona sandbox. */
 	@Env('N8N_AGENTS_AI_SANDBOX_IMAGE')
-	sandboxImage: string = 'daytonaio/sandbox:0.5.0';
+	sandboxImage: string = 'daytonaio/sandbox:0.11.0';
 
 	/**
 	 * Daytona snapshot name for agent knowledge sandboxes. Falls back to image when unavailable,

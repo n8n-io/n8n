@@ -65,6 +65,7 @@ export type PubSubCommandMap = {
 	'reload-mcp-settings': never;
 	'reload-mcp-servers-settings': never;
 	'reload-skill-sync-settings': never;
+	'reload-knowledge-collections-settings': never;
 	'reload-ai-preference-settings': never;
 
 	// #region Community packages
@@ -492,6 +493,13 @@ export type PubSubCommandMap = {
 	 * The writing process reloads its own snapshot, so this is not a self-send command.
 	 */
 	'reload-type-availability-policies': never;
+
+	/**
+	 * Reload the soft-excluded nodes and rebuild the node registry. Published after a source of
+	 * soft-excluded nodes changed its data. The writing process reloads itself, so this is not a
+	 * self-send command.
+	 */
+	'reload-soft-excluded-nodes': never;
 
 	/**
 	 * Reload the execution limits held in memory. Published after a limit write commits.

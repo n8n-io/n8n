@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, ref, watch } from 'vue';
 import { useAgentApprovalDestinationsEnabled } from '@/features/agents/composables/useAgentApprovalDestinationsEnabled';
-import { N8nIcon, N8nSettingsRowGroup } from '@n8n/design-system';
+import { N8nIcon, N8nItemGroup } from '@n8n/design-system';
 import { generateNanoId } from '@n8n/utils/generate-nano-id';
 import { useI18n } from '@n8n/i18n';
 import type { AgentApprovalRoute, AgentHitlConfiguration } from '@n8n/api-types';
@@ -39,7 +39,7 @@ const label = computed(
 		),
 );
 const approvalDestinationsEnabled = useAgentApprovalDestinationsEnabled();
-const group = computed(() => (props.embedded ? 'div' : N8nSettingsRowGroup));
+const group = computed(() => (props.embedded ? 'div' : N8nItemGroup));
 const editing = ref<AgentHitlConfiguration>();
 const expanded = ref(false);
 const configurations = computed(() => props.context.getConfig()?.hitlConfigurations ?? []);
@@ -185,6 +185,8 @@ watch(
 
 <style module lang="scss">
 .group {
+	--n8n-item-group--shadow: none;
+
 	overflow: visible;
 	background: transparent;
 }

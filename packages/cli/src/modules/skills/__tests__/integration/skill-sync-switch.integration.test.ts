@@ -1,4 +1,4 @@
-import { SKILL_SYNC_FLAG } from '@n8n/api-types';
+import type { SkillDetail, SkillListItem } from '@n8n/api-types';
 import { LicenseState, ModuleRegistry } from '@n8n/backend-common';
 import { PostHogClient, Publisher } from '@n8n/backend-services';
 import { mockInstance, testModules } from '@n8n/backend-test-utils';
@@ -23,7 +23,7 @@ beforeAll(async () => {
 
 describe('Skill Sync switch', () => {
 	const server = setupTestServer({ endpointGroups: ['ai'] });
-	const postHog = mockInstance(PostHogClient);
+	mockInstance(PostHogClient);
 	const publisher = mockInstance(Publisher);
 	const loaderConfig = Container.get(InstanceSettingsLoaderConfig);
 	let ownerUser: User;
@@ -41,7 +41,6 @@ describe('Skill Sync switch', () => {
 	beforeEach(async () => {
 		await deleteAllSkills();
 		await Container.get(DataSource).manager.delete(SkillSourceConnection, {});
-		postHog.getFeatureFlags.mockResolvedValue({ [SKILL_SYNC_FLAG]: true });
 		loaderConfig.skillSyncManagedByEnv = false;
 		await Container.get(SkillSyncSettingsService).setEnabled(true);
 		await Container.get(ModuleRegistry).refreshModuleSettings('skills');
@@ -160,5 +159,113 @@ describe('Skill Sync switch', () => {
 			expect(settingsService().isEnabled()).toBe(false);
 			expect(await savedValue()).toBe('false');
 		});
+	});
+
+	// CONTEXT-613: a synced skill stays read-only when Skill Sync is turned off, while Stop syncing
+	// is hidden and answers 404 and update review answers 404, leaving no way to edit or unlock it.
+	describe('synced skills while Skill Sync is off', () => {
+		it('lets an authorized editor stop syncing and edit a synced skill while Skill Sync is on', async () => {
+			const skill = await createSkill({ source: 'github' });
+			await linkSkill(skill.id, { projectId: null, createdById: ownerUser.id });
+
+			const { body: detailBody } = await owner.get(`/skills/${skill.id}`).expect(200);
+			const detail = detailBody.data as SkillDetail;
+			expect(detail).toMatchObject({
+				canEdit: false,
+				canStopSyncing: true,
+				syncedFrom: expect.objectContaining({ canStopSyncing: true }),
+			});
+
+			await owner.post(`/skill-sources/skills/${skill.id}/stop-syncing`).send().expect(200);
+
+			const { body: saved } = await owner
+				.patch(`/skills/${skill.id}`)
+				.send({
+					instructions: 'Edited after stopping sync.',
+					baseSkillHash: detail.skillHash,
+				})
+				.expect(200);
+			expect(saved.data).toMatchObject({ created: true, version: 2 });
+		});
+
+		it.each([
+			{
+				reason: 'an admin turns the Skill Sync switch off',
+				disableSkillSync: async () => {
+					await owner.put('/skill-sync/settings').send({ enabled: false }).expect(200);
+				},
+			},
+			{
+				reason: 'env manages the Skill Sync switch off',
+				disableSkillSync: async () => {
+					loaderConfig.skillSyncManagedByEnv = true;
+					loaderConfig.skillSyncEnabled = false;
+					await Container.get(ModuleRegistry).refreshModuleSettings('skills');
+				},
+			},
+		])(
+			'lets an authorized editor stop syncing and edit a synced skill when $reason',
+			async ({ disableSkillSync }) => {
+				const skill = await createSkill({ source: 'github' });
+				const sourceId = await linkSkill(skill.id, { projectId: null, createdById: ownerUser.id });
+
+				await disableSkillSync();
+
+				// Other source routes stay hidden while Skill Sync is off.
+				await owner.get('/skill-sources').expect(404);
+				await owner.get(`/skill-sources/${sourceId}/updates`).expect(404);
+
+				const { body: detailBody } = await owner.get(`/skills/${skill.id}`).expect(200);
+				const { body: listBody } = await owner.get('/skills').expect(200);
+				const detail = detailBody.data as SkillDetail;
+				const listItem = (listBody.data.data as SkillListItem[]).find(
+					(item) => item.id === skill.id,
+				);
+
+				expect(detail).toMatchObject({
+					canEdit: false,
+					canStopSyncing: true,
+					syncedFrom: expect.objectContaining({ canStopSyncing: true }),
+				});
+				expect(listItem).toMatchObject({
+					canEdit: false,
+					canStopSyncing: true,
+				});
+
+				// While linked, direct edits stay refused and unauthorized users cannot stop syncing.
+				await owner
+					.patch(`/skills/${skill.id}`)
+					.send({
+						instructions: 'Direct edit before stop syncing.',
+						baseSkillHash: detail.skillHash,
+					})
+					.expect(400);
+				const { body: memberDetail } = await member.get(`/skills/${skill.id}`).expect(200);
+				expect(memberDetail.data).toMatchObject({
+					canEdit: false,
+					canStopSyncing: false,
+					syncedFrom: expect.objectContaining({ canStopSyncing: false }),
+				});
+				await member.post(`/skill-sources/skills/${skill.id}/stop-syncing`).send().expect(403);
+
+				// Authorized editors can unlock the skill via Stop syncing, then save edits.
+				await owner.post(`/skill-sources/skills/${skill.id}/stop-syncing`).send().expect(200);
+				const { body: unlocked } = await owner.get(`/skills/${skill.id}`).expect(200);
+				expect(unlocked.data).toMatchObject({
+					canEdit: true,
+					canStopSyncing: false,
+					syncedFrom: null,
+				});
+
+				const { body: saved } = await owner
+					.patch(`/skills/${skill.id}`)
+					.send({
+						instructions: 'Edited while Skill Sync is off.',
+						baseSkillHash: detail.skillHash,
+					})
+					.expect(200);
+				expect(saved.data).toMatchObject({ created: true, version: 2 });
+			},
+		);
 	});
 });

@@ -14,6 +14,7 @@ import type { DialogSize, TabOptions } from '@n8n/design-system';
 import { type BaseTextKey, useI18n } from '@n8n/i18n';
 import { useDebounceFn } from '@vueuse/core';
 import { partitionLast } from '@n8n/utils/sort/partition-last';
+import { matchesAllTerms } from '@n8n/utils/search/matches-all-terms';
 import { getDebounceTime } from '@n8n/composables/useDebounce';
 import { DEBOUNCE_TIME } from '@/app/constants/durations';
 import ToolRow from './ToolRow.vue';
@@ -205,12 +206,7 @@ const hasActiveSearch = computed(() => normalizedSearchQuery.value.length > 0);
 const isGroupedSearch = computed(() => props.groupSearchResults && hasActiveSearch.value);
 
 function matchesQuery(item: ToolConnectionItem): boolean {
-	if (!normalizedSearchQuery.value) return true;
-	const query = normalizedSearchQuery.value.toLowerCase();
-	return (
-		item.title.toLowerCase().includes(query) ||
-		(item.description ?? '').toLowerCase().includes(query)
-	);
+	return matchesAllTerms(normalizedSearchQuery.value, [item.title, item.description]);
 }
 
 const hasConnectedTab = computed(() => props.categories.includes('connected'));
@@ -425,6 +421,8 @@ const showCreateAction = computed(
 		(props.createAction.category === undefined ||
 			props.createAction.category === activeCategory.value),
 );
+const tabsShown = computed(() => tabsVisible.value && !isGroupedSearch.value);
+const createRowFollowsSearch = computed(() => showCreateAction.value && !tabsShown.value);
 
 function openDetail(item: ToolConnectionItem) {
 	emit('open-detail', item);
@@ -510,7 +508,7 @@ function handleOpenChange(value: boolean) {
 						:placeholder="searchPlaceholder"
 						clearable
 						data-test-id="tools-connection-search"
-						:class="$style.searchInput"
+						:class="[$style.searchInput, createRowFollowsSearch && $style.flushBelow]"
 					>
 						<template #prefix>
 							<N8nIcon icon="search" />
@@ -518,7 +516,7 @@ function handleOpenChange(value: boolean) {
 					</N8nInput>
 
 					<N8nTabs
-						v-if="tabsVisible && !isGroupedSearch"
+						v-if="tabsShown"
 						:model-value="activeCategory"
 						:options="tabOptions"
 						size="small"
@@ -532,7 +530,11 @@ function handleOpenChange(value: boolean) {
 					<button
 						v-if="showCreateAction && createAction"
 						type="button"
-						:class="[$style.createRow, iconlessRows && $style.createRowIconless]"
+						:class="[
+							$style.createRow,
+							iconlessRows && $style.createRowIconless,
+							createRowFollowsSearch && $style.flushAbove,
+						]"
 						:disabled="createActionLoading"
 						:aria-busy="createActionLoading"
 						:data-test-id="createAction.testId ?? 'tools-connection-create'"
@@ -710,6 +712,15 @@ function handleOpenChange(value: boolean) {
 	align-items: center;
 	justify-content: center;
 	color: var(--color--primary);
+}
+
+// Directly under the search field, the two margins together leave too large a gap.
+.searchInput.flushBelow {
+	margin-block-end: 0;
+}
+
+.createRow.flushAbove {
+	margin-top: var(--spacing--xs);
 }
 
 .createRowIconless {

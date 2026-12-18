@@ -76,7 +76,12 @@ export class ExecutionLimitPolicyService {
 				await this.policyRepository.updateSharedPolicy(current.id, next, ctx);
 			}
 
-			const policy = { id: current.id, ...next, projectCount: current.projectCount };
+			const policy = {
+				id: current.id,
+				...next,
+				projectCount: current.projectCount,
+				scopes: current.scopes,
+			};
 
 			return {
 				result: policy,
@@ -131,7 +136,7 @@ export class ExecutionLimitPolicyService {
 		const policy = { id: uuidv7(), ...values };
 		await this.policyRepository.insertSharedPolicy(policy, ctx);
 
-		return { ...policy, projectCount: 0 };
+		return { ...policy, projectCount: 0, scopes: [] };
 	}
 
 	// Use the returned id: Postgres accepts a uuid in any case and returns it in lower case.
@@ -145,7 +150,7 @@ export class ExecutionLimitPolicyService {
 		return policy;
 	}
 
-	// Each write holds the settings lock, so no other write can assign the policy after this.
+	// Each write holds the write lock, so no other write can assign the policy after this.
 	private async rejectUsedPolicy(policyId: string, ctx: OperationContext): Promise<void> {
 		const { projects, scopes } = await this.policyRepository.countPolicyUses(policyId, ctx);
 		if (projects === 0 && scopes === 0) return;
@@ -155,7 +160,7 @@ export class ExecutionLimitPolicyService {
 		);
 	}
 
-	// Each write holds the settings lock, so no other write can take the name after this.
+	// Each write holds the write lock, so no other write can take the name after this.
 	private async rejectUsedName(name: string, ctx: OperationContext): Promise<void> {
 		if (await this.policyRepository.isPolicyNameUsed(name, ctx)) {
 			throw new ConflictError(`An execution limit policy with the name "${name}" already exists`);

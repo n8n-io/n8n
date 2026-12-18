@@ -53,6 +53,9 @@ test.describe(
 			await modal.getTimeSavedInput().blur();
 			await modal.clickSave();
 			await expect(modal.getModal()).toBeHidden();
+			await expect(
+				n8n.notifications.getSuccessNotifications().filter({ hasText: 'Workflow settings saved' }),
+			).toBeVisible();
 
 			const stored = await n8n.api.workflows.getWorkflow(workflow.id);
 			expect(stored.settings).toMatchObject({

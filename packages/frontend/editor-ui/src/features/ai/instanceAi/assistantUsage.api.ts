@@ -1,4 +1,6 @@
 import type {
+	AssistantUsageProjectsResponse,
+	AssistantUsageProjectsSortBy,
 	AssistantUsageResponse,
 	AssistantUsageUsersResponse,
 	AssistantUsageUsersSortBy,
@@ -17,6 +19,12 @@ export type AssistantUsageUsersQuery = AssistantUsageFilter & {
 	skip: number;
 	take: number;
 	sortBy?: AssistantUsageUsersSortBy;
+};
+
+export type AssistantUsageProjectsQuery = Omit<AssistantUsageFilter, 'projectId'> & {
+	skip: number;
+	take: number;
+	sortBy?: AssistantUsageProjectsSortBy;
 };
 
 function toRangeQuery({ startDate, endDate, projectId }: AssistantUsageFilter) {
@@ -43,6 +51,18 @@ export async function fetchAssistantUsageUsers(
 	{ skip, take, sortBy, ...filter }: AssistantUsageUsersQuery,
 ): Promise<AssistantUsageUsersResponse> {
 	return await makeRestApiRequest(context, 'GET', '/assistant/usage/users', {
+		...toRangeQuery(filter),
+		skip,
+		take,
+		...(sortBy ? { sortBy } : {}),
+	});
+}
+
+export async function fetchAssistantUsageProjects(
+	context: IRestApiContext,
+	{ skip, take, sortBy, ...filter }: AssistantUsageProjectsQuery,
+): Promise<AssistantUsageProjectsResponse> {
+	return await makeRestApiRequest(context, 'GET', '/assistant/usage/projects', {
 		...toRangeQuery(filter),
 		skip,
 		take,

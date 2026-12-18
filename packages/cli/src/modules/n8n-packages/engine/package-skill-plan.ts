@@ -2,17 +2,22 @@ import { skillNameKey, type ImportedSkillSummary } from '@n8n/api-types';
 import { Container } from '@n8n/di';
 import { BadRequestError } from '@n8n/errors';
 
-import { countSkillOutcomes, type SkillSelectionPlan } from '../entities/skill/skill-import.types';
+import {
+	countSkillOutcomes,
+	type AppliedSkillSelection,
+	type SkillSelectionPlan,
+} from '../entities/skill/skill-import.types';
 import type { ImportRequest, ImportResult } from '../n8n-packages.types';
+import { SKILL_SNAPSHOT_FORMAT_VERSION } from '../spec/constants';
 import type { PackageManifest } from '../spec/manifest.schema';
-import type { SerializedSkill } from '../spec/serialized/skill.schema';
+import type { PackageSkill, SerializedSkill } from '../spec/serialized/skill.schema';
 import type { ImportPlan } from './import-orchestrator';
-import { SkillImportFailedError } from './import-blocked.error';
+import { throwWithSkillResults } from './import-blocked.error';
 
 export async function planSelectedSkills(
 	request: ImportRequest,
 	manifest: PackageManifest,
-	skills: SerializedSkill[],
+	skills: PackageSkill[],
 	plans: ImportPlan[],
 	options: { destinationProjectId?: string; pendingProjectIds?: Set<string> } = {},
 ): Promise<SkillSelectionPlan | undefined> {
@@ -24,14 +29,20 @@ export async function planSelectedSkills(
 			: (manifest.selectedSkillIds ?? (manifest.agents?.length ? [] : skills.map(({ id }) => id))));
 	const deletedIds = request.selection?.deletedSkillIds ?? request.deletedSkillIds ?? [];
 	const ids = explicit ?? requestedIds.filter((id) => !deletedIds.includes(id));
-	if (ids.length === 0 && deletedIds.length === 0) return undefined;
+	const versioned = manifest.packageFormatVersion === SKILL_SNAPSHOT_FORMAT_VERSION;
+	const hasDependencies =
+		versioned &&
+		plans.some(({ agentPlan }) =>
+			agentPlan?.items.some((item) => item.action !== 'skip' && item.config?.skills?.length),
+		);
+	if (ids.length === 0 && deletedIds.length === 0 && !hasDependencies) return undefined;
 	if (manifest.skills === undefined) {
 		throw new BadRequestError('This package has no Skills collection.');
 	}
 	const selectedProjectId = request.selection?.selectedProjectId;
 	const entries = new Map(manifest.skills.map((entry) => [entry.id, entry]));
 	const byId = new Map(skills.map((skill) => [skill.id, skill]));
-	const selected: { skill: SerializedSkill; projectId: string | null }[] = [];
+	const selected: { skill: PackageSkill; projectId: string | null }[] = [];
 	for (const id of new Set(ids)) {
 		const skill = byId.get(id);
 		const entry = entries.get(id);
@@ -51,21 +62,39 @@ export async function planSelectedSkills(
 		}
 		selected.push({ skill, projectId: project?.id ?? options.destinationProjectId ?? null });
 	}
+	const selectionOptions = {
+		pendingProjectIds: options.pendingProjectIds,
+		allowedProjectIds: new Set(
+			selectedProjectId
+				? [selectedProjectId]
+				: (manifest.projects?.map(({ id }) => id) ??
+						(options.destinationProjectId ? [options.destinationProjectId] : [])),
+		),
+	};
+	if (versioned) {
+		const { PackageSkillSnapshots } = await import('./package-skill-snapshots.js');
+		return await Container.get(PackageSkillSnapshots).plan(
+			request,
+			manifest,
+			skills,
+			selected,
+			deletedIds,
+			plans,
+			selectionOptions,
+		);
+	}
 	const { SkillImporter } = await import('../entities/skill/skill-importer.js');
 	const plan = await Container.get(SkillImporter).planSelected(
 		request.user,
-		selected,
+		// Stryker disable next-line MethodExpression: Only the legacy reader reaches this branch.
+		selected.filter(
+			(entry): entry is { skill: SerializedSkill; projectId: string | null } =>
+				// Stryker disable next-line StringLiteral: This predicate narrows the validated legacy Skill type.
+				!('snapshots' in entry.skill),
+		),
 		deletedIds,
 		request.conflictPolicy,
-		{
-			pendingProjectIds: options.pendingProjectIds,
-			allowedProjectIds: new Set(
-				selectedProjectId
-					? [selectedProjectId]
-					: (manifest.projects?.map(({ id }) => id) ??
-							(options.destinationProjectId ? [options.destinationProjectId] : [])),
-			),
-		},
+		selectionOptions,
 	);
 	const selectedIds = new Set(plan.outcomes.map(({ localId }) => localId));
 	const deleted = new Set(deletedIds);
@@ -118,10 +147,36 @@ export async function planSelectedSkills(
 
 export async function applySelectedSkills(
 	request: ImportRequest,
-	plan?: SkillSelectionPlan,
+	plan: SkillSelectionPlan | undefined,
+	plans: ImportPlan[],
 	phase: 'all' | 'writes' | 'removals' = 'all',
-): Promise<ImportedSkillSummary[]> {
-	if (!plan) return [];
+): Promise<AppliedSkillSelection> {
+	const agentSkillRefs: AppliedSkillSelection['agentSkillRefs'] = new Map(
+		plans.flatMap(
+			({ agentPlan }) =>
+				agentPlan?.items.flatMap((item) =>
+					item.action !== 'skip' && !item.config?.skills?.length
+						? [[item.sourceAgentId, []] as const]
+						: [],
+				) ?? [],
+		),
+	);
+	if (!plan) return { outcomes: [], agentSkillRefs };
+	if (plan.snapshots && phase !== 'removals') {
+		const { PackageSkillSnapshots } = await import('./package-skill-snapshots.js');
+		const applied = await Container.get(PackageSkillSnapshots).apply(
+			request,
+			plan.snapshots,
+			plans,
+		);
+		if (phase === 'writes') return applied;
+		try {
+			const removals = await applySelectedSkills(request, plan, [], 'removals');
+			return { ...applied, outcomes: [...applied.outcomes, ...removals.outcomes] };
+		} catch (error) {
+			throwWithSkillResults(error, applied.outcomes);
+		}
+	}
 	if (phase !== 'all') {
 		const outcomes = plan.outcomes.filter(({ status }) =>
 			phase === 'removals' ? status === 'deleted' : status !== 'deleted',
@@ -136,7 +191,10 @@ export async function applySelectedSkills(
 		};
 	}
 	const { SkillImporter } = await import('../entities/skill/skill-importer.js');
-	return await Container.get(SkillImporter).applySelected(request.user, plan);
+	return {
+		outcomes: await Container.get(SkillImporter).applySelected(request.user, plan),
+		agentSkillRefs,
+	};
 }
 
 export function addSkillResults(
@@ -147,9 +205,4 @@ export function addSkillResults(
 	return plan
 		? { ...result, skills, counts: { ...result.counts, skills: countSkillOutcomes(skills) } }
 		: result;
-}
-
-export function throwWithSkillResults(error: unknown, skills: ImportedSkillSummary[]): never {
-	if (!skills.some(({ status }) => ['created', 'updated', 'deleted'].includes(status))) throw error;
-	throw new SkillImportFailedError(error, skills);
 }

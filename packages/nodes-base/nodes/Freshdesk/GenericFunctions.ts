@@ -7,7 +7,7 @@ import type {
 	JsonObject,
 	RequestPath,
 } from 'n8n-workflow';
-import { BINARY_ENCODING, NodeApiError, requestUrl } from 'n8n-workflow';
+import { NodeApiError, requestUrl } from 'n8n-workflow';
 
 export async function freshdeskApiRequest(
 	this: IExecuteFunctions | ILoadOptionsFunctions,
@@ -46,22 +46,7 @@ export async function freshdeskApiRequest(
 				uri: requestUrl`https://${credentials.domain}.freshdesk.com/api/v2${resource}`,
 			};
 	try {
-		if (credentialType === 'freshdeskOAuth2Api') {
-			// Adds the Bearer token and refreshes it when it expires
-			return await this.helpers.requestWithAuthentication.call(
-				this,
-				credentialType,
-				requestOptions,
-			);
-		}
-
-		// Keep the existing API key header so current workflows send the same request
-		const apiKey = `${credentials.apiKey}:X`;
-		requestOptions.headers = {
-			...requestOptions.headers,
-			Authorization: Buffer.from(apiKey).toString(BINARY_ENCODING),
-		};
-		return await this.helpers.request(requestOptions);
+		return await this.helpers.requestWithAuthentication.call(this, credentialType, requestOptions);
 	} catch (error) {
 		throw new NodeApiError(this.getNode(), error as JsonObject);
 	}

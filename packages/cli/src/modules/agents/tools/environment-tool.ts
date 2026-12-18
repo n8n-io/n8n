@@ -3,15 +3,15 @@ import type { InstanceAiEvalAgentPinnedClock } from '@n8n/api-types';
 import { GlobalConfig } from '@n8n/config';
 import { Container } from '@n8n/di';
 import { DateTime } from 'luxon';
-import { z } from 'zod';
+import { z } from 'zod/v3';
+
+import { GET_ENVIRONMENT_TOOL_NAME } from './built-in-tool-names';
 
 // some models don't see difference between {} and null and try to pass null as input.
 const DESCRIPTION =
 	'Returns runtime info that the LLM cannot know on its own: ' +
 	'current ISO date/time, instance timezone (IANA), and day of week. ' +
 	'Call when reasoning about "today", deadlines, or scheduling. Tool always requires an empty object as input.';
-
-export const GET_ENVIRONMENT_TOOL_NAME = 'get_environment';
 
 /** The zone the Agent sees: the pinned one, else the instance's. */
 export function environmentTimeZone(pinnedClock?: InstanceAiEvalAgentPinnedClock): string {
