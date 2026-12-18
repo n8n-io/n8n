@@ -119,11 +119,16 @@ export class SimulationSessionService {
 
 	private readonly restoring = new Map<string, Promise<RestoreOutcome>>();
 
-	/** Chats that the user reset. Their next world is new on purpose, so it is not a lost world. */
-	private readonly resetChats = new TtlMap<string, true>(
+	/**
+	 * Chats that the user reset, with the number of the reset. Their next world is new on purpose,
+	 * so it is not a lost world.
+	 */
+	private readonly resetChats = new TtlMap<string, number>(
 		HELD_ACTIONS_MAX_SESSION_LIFETIME_MS,
 		5 * Time.minutes.toMilliseconds,
 	);
+
+	private resets = 0;
 
 	/** Set when several mains serve test chats. Without it a main keeps its worlds to itself. */
 	private worldStore: SimulationWorldStore | undefined;
@@ -359,6 +364,8 @@ export class SimulationSessionService {
 		/** A cached session without a world. It stays when the world fails to open again. */
 		worldless?: CachedSession,
 	): Promise<SimulationSession | undefined> {
+		// Read first: a reset after this point drops the world of this turn, so the next turn uses it.
+		const seenReset = this.resetChats.get(sessionKey(input));
 		// A test chat stays one, also with the flag off. A new chat is a test run only when asked for.
 		const thread = await this.threadRepository.findTestChatState(input.testChatId);
 		if (!thread?.testChat) {
@@ -389,11 +396,11 @@ export class SimulationSessionService {
 			// Another main can have run the earlier turns of this chat and saved its world.
 			const restored = await this.restore(input, input.message);
 			if (restored && 'session' in restored) {
-				this.resetChats.delete(sessionKey(input));
+				this.wasReset(input, seenReset);
 				return restored.session;
 			}
 			replaces = restored?.replaces;
-			lostWorld = await this.lostWorldReason(input, choice, restored, worldless);
+			lostWorld = await this.lostWorldReason(input, choice, restored, worldless, seenReset);
 		}
 		// After a restart or an expired cache, a test chat gets a new world.
 		return await this.createSession(
@@ -417,9 +424,10 @@ export class SimulationSessionService {
 		choice: TestChatSimulatorChoice,
 		restored: { lost: WorldLostReason } | undefined,
 		worldless: CachedSession | undefined,
+		seenReset: number | undefined,
 	): Promise<WorldLostReason | undefined> {
 		// A reset that the user asked for starts a new world on purpose.
-		if (this.resetChats.delete(sessionKey(owner))) return undefined;
+		if (this.wasReset(owner, seenReset)) return undefined;
 		if (worldless || !(await this.keepsWorldState(this.backendFor(choice)))) return undefined;
 		const reason = restored?.lost ?? 'world_missing';
 		this.logger.info('[SafeTesting] A test chat lost its world and starts a new one', {
@@ -428,6 +436,18 @@ export class SimulationSessionService {
 			reason,
 		});
 		return reason;
+	}
+
+	/**
+	 * True when the user reset the chat. Only a turn that started after the reset clears the
+	 * mark: the reset drops the world of an earlier turn, so the next turn needs the mark too.
+	 */
+	private wasReset(owner: SessionOwner, seenReset: number | undefined): boolean {
+		const key = sessionKey(owner);
+		const reset = this.resetChats.get(key);
+		if (reset === undefined) return false;
+		if (reset === seenReset) this.resetChats.delete(key);
+		return true;
 	}
 
 	/** A backend without state, as the LLM mock or a Gym that did not load, loses nothing. */
@@ -957,7 +977,7 @@ export class SimulationSessionService {
 		testChatId: string;
 	}): void {
 		const key = sessionKeyFromIds(input);
-		this.resetChats.set(key, true);
+		this.resetChats.set(key, ++this.resets);
 		const drop = () => {
 			const cached = this.sessions.get(key);
 			if (cached) this.dropSession(key, cached);

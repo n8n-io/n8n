@@ -243,6 +243,37 @@ describe('SimulationSessionService', () => {
 			);
 		});
 
+		it('reports no lost world on the turn after a reset that came during an earlier turn', async () => {
+			const backend = statefulBackend(true);
+			const { service, threadRepository } = setupSavedChat(backend);
+			let readThread!: () => void;
+			const threadRead = new Promise<void>((resolve) => (readThread = resolve));
+			const saved = await threadRepository.findTestChatState(openInput.testChatId);
+			threadRepository.findTestChatState.mockImplementationOnce(async () => {
+				await threadRead;
+				return saved;
+			});
+
+			// The earlier turn started before the reset and is still opening its world.
+			const earlier = service.openForDraftRun(openInput);
+			await vi.waitFor(() => expect(threadRepository.findTestChatState).toHaveBeenCalledTimes(2));
+			service.resetForTestChat({
+				userId: openInput.user.id,
+				projectId: openInput.projectId,
+				agentId: openInput.agentId,
+				testChatId: openInput.testChatId,
+			});
+			readThread();
+			await earlier;
+			// The reset dropped the world of the earlier turn, so the next turn opens a new one.
+			await service.openForDraftRun({ ...openInput, message: 'Start again' });
+
+			expect(backend.openWorld).toHaveBeenCalledTimes(2);
+			for (const [input] of vi.mocked(backend.openWorld).mock.calls) {
+				expect(input).not.toHaveProperty('lostWorld');
+			}
+		});
+
 		it.each([
 			['a backend whose worlds keep no state now', statefulBackend(false)],
 			['a backend that cannot save its worlds', llmBackend()],
