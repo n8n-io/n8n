@@ -51,6 +51,11 @@ const manualWorkflowRunsOnItsOwnSurface = z
 	.describe(
 		"'success_toast' = the toast after a manual workflow ran successfully on the canvas; 'assistant' = the offer in the Assistant after a workflow that it built ran successfully",
 	);
+const manualWorkflowRunsOnItsOwnThreadId = z
+	.string()
+	.describe(
+		'The Assistant thread, to join the Assistant events of the thread (for example "User sent builder message")',
+	);
 const manualWorkflowRunsOnItsOwnTreatmentProperties = {
 	variant: manualWorkflowRunsOnItsOwnTreatmentVariant,
 	// eslint-disable-next-line @typescript-eslint/naming-convention -- PostHog feature property
@@ -467,6 +472,11 @@ export const WORKFLOW_TELEMETRY = defineTelemetryEvents({
 				.describe(
 					'The user had a successful production run of a workflow before exposure (user setting `userActivated`, as the editor knows it). Lets the analysis keep only users who were not activated at exposure',
 				),
+			thread_id: manualWorkflowRunsOnItsOwnThreadId
+				.optional()
+				.describe(
+					"Only for surface 'assistant'. " + manualWorkflowRunsOnItsOwnThreadId.description,
+				),
 		}),
 	},
 	USER_CLICKED_MANUAL_WORKFLOW_RUNS_ON_ITS_OWN: {
@@ -480,6 +490,11 @@ export const WORKFLOW_TELEMETRY = defineTelemetryEvents({
 			destination: z
 				.enum(['assistant', 'editor'])
 				.describe("'editor' when n8n Assistant is not available on the instance"),
+			thread_id: manualWorkflowRunsOnItsOwnThreadId
+				.optional()
+				.describe(
+					"Only for surface 'assistant'. " + manualWorkflowRunsOnItsOwnThreadId.description,
+				),
 		}),
 	},
 	USER_DISMISSED_MANUAL_WORKFLOW_RUNS_ON_ITS_OWN: {
@@ -490,6 +505,7 @@ export const WORKFLOW_TELEMETRY = defineTelemetryEvents({
 			...manualWorkflowRunsOnItsOwnTreatmentProperties,
 			surface: z.literal('assistant'),
 			workflow_id: z.string(),
+			thread_id: manualWorkflowRunsOnItsOwnThreadId,
 		}),
 	},
 	MANUAL_WORKFLOW_RUNS_ON_ITS_OWN_PUBLISH_OFFER_SHOWN: {
@@ -502,6 +518,7 @@ export const WORKFLOW_TELEMETRY = defineTelemetryEvents({
 				'Where the user started the hand-off to the Assistant',
 			),
 			workflow_id: z.string(),
+			thread_id: manualWorkflowRunsOnItsOwnThreadId,
 		}),
 	},
 	USER_CLICKED_MANUAL_WORKFLOW_RUNS_ON_ITS_OWN_PUBLISH: {
@@ -514,6 +531,7 @@ export const WORKFLOW_TELEMETRY = defineTelemetryEvents({
 				'Where the user started the hand-off to the Assistant',
 			),
 			workflow_id: z.string(),
+			thread_id: manualWorkflowRunsOnItsOwnThreadId,
 			published: z
 				.boolean()
 				.describe('Whether the publish succeeded. A failed publish shows the usual error'),

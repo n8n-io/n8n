@@ -43,7 +43,7 @@ export function useManualWorkflowScheduleOffer(thread: ArtifactThread) {
 		}
 		if (workflow.activeVersionId || !hasOnlyManualTrigger(workflow.nodes)) return;
 
-		store.trackExposed('assistant', workflowId);
+		store.trackExposed('assistant', workflowId, thread.id);
 		if (!store.isTreatment || store.isAssistantOfferDismissed(workflowId)) return;
 		offeredWorkflow.value = { id: workflowId, name: workflow.name };
 	}
@@ -52,7 +52,7 @@ export function useManualWorkflowScheduleOffer(thread: ArtifactThread) {
 		const workflow = offeredWorkflow.value;
 		if (!workflow) return;
 		offeredWorkflow.value = null;
-		store.trackClicked('assistant', workflow.id, 'assistant');
+		store.trackClicked('assistant', workflow.id, 'assistant', thread.id);
 		store.rememberHandoff(workflow.id, 'assistant');
 		await thread.sendMessage(
 			i18n.baseText('experiments.manualWorkflowRunsOnItsOwn.assistant.prompt', {
@@ -75,7 +75,7 @@ export function useManualWorkflowScheduleOffer(thread: ArtifactThread) {
 		const workflow = offeredWorkflow.value;
 		if (!workflow) return;
 		offeredWorkflow.value = null;
-		store.dismissAssistantOffer(workflow.id);
+		store.dismissAssistantOffer(workflow.id, thread.id);
 	}
 
 	return { offer, onWorkflowSucceeded, accept, dismiss };

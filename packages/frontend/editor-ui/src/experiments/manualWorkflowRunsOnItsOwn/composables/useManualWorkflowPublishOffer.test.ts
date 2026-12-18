@@ -42,6 +42,7 @@ vi.mock('@/app/composables/useWorkflowActivate', () => ({
 
 function createThread(entry: 'toast' | 'assistant' | null = 'toast', workflowIds: string[] = []) {
 	return reactive({
+		id: 'thread-1',
 		artifactTurns: entry
 			? [
 					{
@@ -87,7 +88,7 @@ describe('useManualWorkflowPublishOffer', () => {
 			name: 'Weekly sales report',
 			surface: 'success_toast',
 		});
-		expect(store.trackPublishOfferShown).toHaveBeenCalledWith('success_toast', 'wf-1');
+		expect(store.trackPublishOfferShown).toHaveBeenCalledWith('success_toast', 'wf-1', 'thread-1');
 	});
 
 	it('offers from a hand-off that the browser remembers when the messages carry no context', async () => {
@@ -177,7 +178,12 @@ describe('useManualWorkflowPublishOffer', () => {
 		await publish();
 
 		expect(mockPublish).toHaveBeenCalledWith('wf-1', 'v-2');
-		expect(store.trackPublishClicked).toHaveBeenCalledWith('success_toast', 'wf-1', true);
+		expect(store.trackPublishClicked).toHaveBeenCalledWith(
+			'success_toast',
+			'wf-1',
+			true,
+			'thread-1',
+		);
 		expect(store.forgetHandoff).toHaveBeenCalledWith('wf-1');
 		expect(offer.value).toBeNull();
 	});
@@ -189,7 +195,12 @@ describe('useManualWorkflowPublishOffer', () => {
 
 		await publish();
 
-		expect(store.trackPublishClicked).toHaveBeenCalledWith('success_toast', 'wf-1', false);
+		expect(store.trackPublishClicked).toHaveBeenCalledWith(
+			'success_toast',
+			'wf-1',
+			false,
+			'thread-1',
+		);
 		expect(offer.value?.id).toBe('wf-1');
 	});
 });

@@ -81,7 +81,7 @@ export function useManualWorkflowPublishOffer(thread: ArtifactThread) {
 			return;
 		}
 		candidate.value = { id: workflow.id, name: workflow.name, surface: current.surface };
-		store.trackPublishOfferShown(current.surface, workflow.id);
+		store.trackPublishOfferShown(current.surface, workflow.id, thread.id);
 	}
 
 	// Check again each time the Assistant stops working, for example after it replaced the trigger.
@@ -119,7 +119,7 @@ export function useManualWorkflowPublishOffer(thread: ArtifactThread) {
 		} finally {
 			isPublishing.value = false;
 		}
-		store.trackPublishClicked(current.surface, current.id, published);
+		store.trackPublishClicked(current.surface, current.id, published, thread.id);
 		if (!published) return;
 		store.forgetHandoff(current.id);
 		if (candidate.value?.id === current.id) candidate.value = null;

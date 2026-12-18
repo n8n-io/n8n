@@ -210,14 +210,36 @@ describe('useManualWorkflowRunsOnItsOwnStore', () => {
 			const store = useManualWorkflowRunsOnItsOwnStore();
 			expect(store.isAssistantOfferDismissed('wf-1')).toBe(false);
 
-			store.dismissAssistantOffer('wf-1');
+			store.dismissAssistantOffer('wf-1', 'thread-1');
 
 			expect(store.isAssistantOfferDismissed('wf-1')).toBe(true);
 			expect(store.isAssistantOfferDismissed('wf-2')).toBe(false);
 			expect(mockTrack).toHaveBeenCalledWith(
 				TELEMETRY_EVENT.WORKFLOW.USER_DISMISSED_MANUAL_WORKFLOW_RUNS_ON_ITS_OWN,
-				expect.objectContaining({ surface: 'assistant', workflow_id: 'wf-1' }),
+				expect.objectContaining({
+					surface: 'assistant',
+					workflow_id: 'wf-1',
+					thread_id: 'thread-1',
+				}),
 			);
+		});
+
+		it('adds the thread to the Assistant events and leaves it out of the toast events', () => {
+			variant = MANUAL_WORKFLOW_RUNS_ON_ITS_OWN_EXPERIMENT.variant;
+			const store = useManualWorkflowRunsOnItsOwnStore();
+
+			store.trackExposed('assistant', 'wf-1', 'thread-1');
+			store.trackClicked('success_toast', 'wf-2', 'assistant');
+
+			expect(mockTrack).toHaveBeenCalledWith(
+				TELEMETRY_EVENT.WORKFLOW.MANUAL_WORKFLOW_RUNS_ON_ITS_OWN_EXPOSED,
+				expect.objectContaining({ surface: 'assistant', thread_id: 'thread-1' }),
+			);
+			const clicked = mockTrack.mock.calls.find(
+				([event]) =>
+					event === TELEMETRY_EVENT.WORKFLOW.USER_CLICKED_MANUAL_WORKFLOW_RUNS_ON_ITS_OWN,
+			);
+			expect(clicked?.[1]).not.toHaveProperty('thread_id');
 		});
 	});
 

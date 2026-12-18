@@ -69,6 +69,11 @@ export const useManualWorkflowRunsOnItsOwnStore = defineStore(
 		 * Telemetry
 		 */
 
+		/** The Assistant thread of an event, so the analysis can join the Assistant events. */
+		function threadProperty(threadId: string | undefined) {
+			return threadId ? { thread_id: threadId } : {};
+		}
+
 		/** `<surface>:<workflowId>` keys already exposed in this page load. */
 		const exposedKeys = new Set<string>();
 
@@ -76,7 +81,11 @@ export const useManualWorkflowRunsOnItsOwnStore = defineStore(
 		 * Exposure in both arms, when the surface shows or would show in control.
 		 * Once per surface and workflow in a page load.
 		 */
-		function trackExposed(surface: ManualWorkflowRunsOnItsOwnSurface, workflowId: string) {
+		function trackExposed(
+			surface: ManualWorkflowRunsOnItsOwnSurface,
+			workflowId: string,
+			threadId?: string,
+		) {
 			const variant = currentVariant.value;
 			if (!variant) return;
 			const key = `${surface}:${workflowId}`;
@@ -88,6 +97,7 @@ export const useManualWorkflowRunsOnItsOwnStore = defineStore(
 					surface,
 					workflow_id: workflowId,
 					user_activated: usersStore.userActivated,
+					...threadProperty(threadId),
 				}),
 			);
 		}
@@ -96,6 +106,7 @@ export const useManualWorkflowRunsOnItsOwnStore = defineStore(
 			surface: ManualWorkflowRunsOnItsOwnSurface,
 			workflowId: string,
 			destination: 'assistant' | 'editor',
+			threadId?: string,
 		) {
 			if (!isTreatment.value) return;
 			telemetry.track(
@@ -103,20 +114,20 @@ export const useManualWorkflowRunsOnItsOwnStore = defineStore(
 				getExperimentTelemetryPayload(
 					MANUAL_WORKFLOW_RUNS_ON_ITS_OWN_EXPERIMENT,
 					MANUAL_WORKFLOW_RUNS_ON_ITS_OWN_EXPERIMENT.variant,
-					{ surface, workflow_id: workflowId, destination },
+					{ surface, workflow_id: workflowId, destination, ...threadProperty(threadId) },
 				),
 			);
 		}
 
 		/** Only the Assistant offer can be dismissed. The toast has no close button. */
-		function trackDismissed(surface: 'assistant', workflowId: string) {
+		function trackDismissed(surface: 'assistant', workflowId: string, threadId?: string) {
 			if (!isTreatment.value) return;
 			telemetry.track(
 				TELEMETRY_EVENT.WORKFLOW.USER_DISMISSED_MANUAL_WORKFLOW_RUNS_ON_ITS_OWN,
 				getExperimentTelemetryPayload(
 					MANUAL_WORKFLOW_RUNS_ON_ITS_OWN_EXPERIMENT,
 					MANUAL_WORKFLOW_RUNS_ON_ITS_OWN_EXPERIMENT.variant,
-					{ surface, workflow_id: workflowId },
+					{ surface, workflow_id: workflowId, ...threadProperty(threadId) },
 				),
 			);
 		}
@@ -128,6 +139,7 @@ export const useManualWorkflowRunsOnItsOwnStore = defineStore(
 		function trackPublishOfferShown(
 			surface: ManualWorkflowRunsOnItsOwnSurface,
 			workflowId: string,
+			threadId: string,
 		) {
 			if (!isTreatment.value || publishOfferShownIds.has(workflowId)) return;
 			publishOfferShownIds.add(workflowId);
@@ -136,7 +148,7 @@ export const useManualWorkflowRunsOnItsOwnStore = defineStore(
 				getExperimentTelemetryPayload(
 					MANUAL_WORKFLOW_RUNS_ON_ITS_OWN_EXPERIMENT,
 					MANUAL_WORKFLOW_RUNS_ON_ITS_OWN_EXPERIMENT.variant,
-					{ surface, workflow_id: workflowId },
+					{ surface, workflow_id: workflowId, thread_id: threadId },
 				),
 			);
 		}
@@ -145,6 +157,7 @@ export const useManualWorkflowRunsOnItsOwnStore = defineStore(
 			surface: ManualWorkflowRunsOnItsOwnSurface,
 			workflowId: string,
 			published: boolean,
+			threadId: string,
 		) {
 			if (!isTreatment.value) return;
 			telemetry.track(
@@ -152,7 +165,7 @@ export const useManualWorkflowRunsOnItsOwnStore = defineStore(
 				getExperimentTelemetryPayload(
 					MANUAL_WORKFLOW_RUNS_ON_ITS_OWN_EXPERIMENT,
 					MANUAL_WORKFLOW_RUNS_ON_ITS_OWN_EXPERIMENT.variant,
-					{ surface, workflow_id: workflowId, published },
+					{ surface, workflow_id: workflowId, published, thread_id: threadId },
 				),
 			);
 		}
@@ -223,14 +236,14 @@ export const useManualWorkflowRunsOnItsOwnStore = defineStore(
 			);
 		}
 
-		function dismissAssistantOffer(workflowId: string) {
+		function dismissAssistantOffer(workflowId: string, threadId?: string) {
 			if (!userId.value) return;
 			dismissedAssistantStorage.value = addUserWorkflowId(
 				dismissedAssistantStorage.value,
 				userId.value,
 				workflowId,
 			);
-			trackDismissed('assistant', workflowId);
+			trackDismissed('assistant', workflowId, threadId);
 		}
 
 		/*
