@@ -10,7 +10,7 @@ ARG DISTROLESS_BASE_IMAGE
 FROM ${NODE_IMAGE} AS node-source
 FROM node-source AS pnpm-builder
 # pnpm deploy drops the packageManager field. Match the root package.json.
-ARG PNPM_VERSION=12.4.2
+ARG PNPM_VERSION=12.29.0
 RUN npm i -g "pnpm@${PNPM_VERSION}"
 
 FROM pnpm-builder AS javascript-runner-builder
