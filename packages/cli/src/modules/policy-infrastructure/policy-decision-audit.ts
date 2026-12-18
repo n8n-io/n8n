@@ -1,3 +1,11 @@
+<<<<<<< HEAD
+=======
+import {
+	POLICY_VIOLATION_MANAGED_BY,
+	type PolicyViolationManagedBy,
+	type ProjectType,
+} from '@n8n/api-types';
+>>>>>>> ae8007d47 (feat(core): Disable or block the Git node with node soft exclude (#47200))
 import type {
 	EnforcementPoint,
 	PolicedWorkflow,
@@ -25,6 +33,9 @@ type OptionalAuditedKey = 'subject' | 'subjectType' | 'scope' | 'matchedRuleId';
  */
 type AuditedViolation = Pick<PolicyViolation, 'checkId' | 'kind'> & {
 	[Key in OptionalAuditedKey]-?: Exclude<PolicyViolation[Key], undefined> | null;
+} & {
+	/** Never `null`: a violation without the field comes from an admin policy. */
+	managedBy: PolicyViolationManagedBy;
 };
 
 /**
@@ -71,6 +82,7 @@ const auditedViolation = (violation: PolicyViolation): AuditedViolation => ({
 	subject: violation.subject ?? null,
 	subjectType: violation.subjectType ?? null,
 	scope: violation.scope ?? null,
+	managedBy: violation.managedBy ?? POLICY_VIOLATION_MANAGED_BY.admin,
 	matchedRuleId: violation.matchedRuleId ?? null,
 });
 
