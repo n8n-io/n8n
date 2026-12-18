@@ -228,6 +228,7 @@ function renderModal({
 	existingSkillNames,
 	settings,
 	realMenu = false,
+	realEditor = false,
 	...skillRefOptions
 }: {
 	onConfirm?: AgentSkillModalData['onConfirm'];
@@ -236,6 +237,7 @@ function renderModal({
 	skillId?: string;
 	existingSkillNames?: string[];
 	realMenu?: boolean;
+	realEditor?: boolean;
 	/** Opens the modal as Settings > Context > Skills does: no agent, plus these fields. */
 	settings?: Pick<
 		AgentSkillModalData,
@@ -259,6 +261,9 @@ function renderModal({
 		| 'initialMethod'
 		| 'pickerTarget'
 		| 'listSkills'
+		| 'showOpenInHub'
+		| 'onRemove'
+		| 'removeLabel'
 	>;
 } & Pick<
 	AgentSkillModalData,
@@ -284,11 +289,13 @@ function renderModal({
 					props: ['keypath'],
 					template: '<span>{{ keypath }} <slot name="repo" /><slot name="source" /></span>',
 				},
-				MarkdownEditor: {
-					props: ['modelValue'],
-					emits: ['update:modelValue'],
-					template: `<textarea :value="modelValue" @input="$emit('update:modelValue', $event.target.value)" />`,
-				},
+				MarkdownEditor: realEditor
+					? false
+					: {
+							props: ['modelValue'],
+							emits: ['update:modelValue'],
+							template: `<textarea :value="modelValue" @input="$emit('update:modelValue', $event.target.value)" />`,
+						},
 				N8nButton: {
 					template:
 						'<button v-bind="$attrs" :disabled="disabled"><slot name="icon" /><slot /></button>',
@@ -318,6 +325,31 @@ function renderModal({
 			},
 		},
 	});
+}
+
+/** A row of the design-system version list. The id of a row is its version number. */
+function versionRow(version: number): HTMLElement {
+	const row = document.querySelector<HTMLElement>(
+		`[data-test-id="version-history-item"][data-version-id="${version}"]`,
+	);
+	if (!row) throw new Error(`No row for version ${version}`);
+	return row;
+}
+
+async function findVersionRow(version: number) {
+	return await waitFor(() => versionRow(version));
+}
+
+function versionCompare(version: number): HTMLElement {
+	const compare = versionRow(version).querySelector<HTMLElement>(
+		'[data-test-id="version-history-compare"]',
+	);
+	if (!compare) throw new Error(`No compare control for version ${version}`);
+	return compare;
+}
+
+async function findVersionCompare(version: number) {
+	return await waitFor(() => versionCompare(version));
 }
 
 // Every suite renders an open modal with fresh stores.
@@ -554,6 +586,121 @@ describe('AgentSkillModal', () => {
 		expect(getByTestId('agent-skill-instructions-editor')).toHaveValue('Run it.');
 	});
 
+	it('scrolls to the newly added workflow when adding from the sidebar', async () => {
+		const originalScrollIntoView = Element.prototype.scrollIntoView;
+		const scrolledTargets: Element[] = [];
+		Element.prototype.scrollIntoView = function (this: Element) {
+			scrolledTargets.push(this);
+		};
+
+		try {
+			mockedStore(usePostHog).isVariantEnabled = vi.fn(
+				(name: string, variant: string) =>
+					name === '152_workflows_in_skills' && variant === 'variant',
+			);
+			mockedStore(useWorkflowsListStore).searchWorkflows = vi
+				.fn()
+				.mockResolvedValue([{ id: 'wf2', name: 'Archive' }]);
+			const { getByTestId } = renderModal({
+				realMenu: true,
+				realEditor: true,
+				skillId: 'skill-1',
+				skill: {
+					name: 'Report',
+					description: 'Send the report',
+					instructions: 'Line 1\n\nLine 2\n\nLine 3',
+				},
+			});
+
+			await userEvent.click(getByTestId('skill-workflow-mention-button'));
+			await userEvent.click(await screen.findByRole('menuitem', { name: /Archive/ }));
+
+			await waitFor(() => {
+				expect(scrolledTargets.at(-1)?.getAttribute('href')).toBe('n8n://workflow/wf2');
+			});
+		} finally {
+			Element.prototype.scrollIntoView = originalScrollIntoView;
+		}
+	});
+
+	it('scrolls to the newly added workflow inside an open markdown reference file', async () => {
+		const originalScrollIntoView = Element.prototype.scrollIntoView;
+		const scrolledTargets: Element[] = [];
+		Element.prototype.scrollIntoView = function (this: Element) {
+			scrolledTargets.push(this);
+		};
+
+		try {
+			mockedStore(usePostHog).isVariantEnabled = vi.fn(
+				(name: string, variant: string) =>
+					name === '152_workflows_in_skills' && variant === 'variant',
+			);
+			mockedStore(useWorkflowsListStore).searchWorkflows = vi
+				.fn()
+				.mockResolvedValue([{ id: 'wf2', name: 'Archive' }]);
+			const { getByTestId } = renderModal({
+				realMenu: true,
+				realEditor: true,
+				skillId: 'skill-1',
+				skill: {
+					name: 'Report',
+					description: 'Send the report',
+					instructions: 'Run it.',
+					references: [{ path: 'references/steps.md', content: 'Step one.' }],
+				},
+			});
+
+			await userEvent.click(getByTestId('agent-skill-reference-nav-item-references-steps-md'));
+			await userEvent.click(getByTestId('skill-workflow-mention-button'));
+			await userEvent.click(await screen.findByRole('menuitem', { name: /Archive/ }));
+
+			await waitFor(() => {
+				expect(scrolledTargets.at(-1)?.getAttribute('href')).toBe('n8n://workflow/wf2');
+			});
+		} finally {
+			Element.prototype.scrollIntoView = originalScrollIntoView;
+		}
+	});
+
+	it('switches to SKILL.md and scrolls to the workflow when adding while a non-markdown file is open', async () => {
+		const originalScrollIntoView = Element.prototype.scrollIntoView;
+		const scrolledTargets: Element[] = [];
+		Element.prototype.scrollIntoView = function (this: Element) {
+			scrolledTargets.push(this);
+		};
+
+		try {
+			mockedStore(usePostHog).isVariantEnabled = vi.fn(
+				(name: string, variant: string) =>
+					name === '152_workflows_in_skills' && variant === 'variant',
+			);
+			mockedStore(useWorkflowsListStore).searchWorkflows = vi
+				.fn()
+				.mockResolvedValue([{ id: 'wf2', name: 'Archive' }]);
+			const { getByTestId } = renderModal({
+				realMenu: true,
+				realEditor: true,
+				skillId: 'skill-1',
+				skill: {
+					name: 'Report',
+					description: 'Send the report',
+					instructions: 'Run it.',
+					references: [{ path: 'scripts/run.py', content: 'print(1)' }],
+				},
+			});
+
+			await userEvent.click(getByTestId('agent-skill-reference-nav-item-scripts-run-py'));
+			await userEvent.click(getByTestId('skill-workflow-mention-button'));
+			await userEvent.click(await screen.findByRole('menuitem', { name: /Archive/ }));
+
+			await waitFor(() => {
+				expect(scrolledTargets.at(-1)?.getAttribute('href')).toBe('n8n://workflow/wf2');
+			});
+		} finally {
+			Element.prototype.scrollIntoView = originalScrollIntoView;
+		}
+	});
+
 	// The Agent Skills format allows descriptions of up to 1024 characters.
 	it.each([
 		{ length: 1024, saved: true },
@@ -616,7 +763,7 @@ describe('AgentSkillModal', () => {
 			container.querySelector(
 				'[data-testid="agent-skill-reference-nav-item-references-reference-md"]',
 			),
-		).toHaveTextContent('references/reference.md');
+		).toHaveTextContent('reference.md');
 		expect(
 			container.querySelector('[data-testid="agent-skill-reference-name-input"] input'),
 		).toHaveValue('reference');
@@ -2370,7 +2517,7 @@ describe('AgentSkillModal from Settings', () => {
 		expect(getByTestId('agent-skill-name-input').querySelector('input')!).toHaveValue('cold-email');
 		expect(
 			getByTestId('agent-skill-reference-nav-item-references-frameworks-md'),
-		).toHaveTextContent('references/frameworks.md');
+		).toHaveTextContent('frameworks.md');
 		await waitFor(() => expect(getByTestId('agent-skill-viewer')).toBeInTheDocument());
 		await fireEvent.click(getByTestId('agent-skill-create-save'));
 
@@ -2443,6 +2590,38 @@ describe('AgentSkillModal from Settings', () => {
 		open.mockRestore();
 		expect(queryByTestId('agent-skill-name-input')).not.toBeInTheDocument();
 		expect(queryByTestId('agent-skill-create-save')).not.toBeInTheDocument();
+	});
+
+	it('opens the skill in the Skills hub from the menu of a place outside the hub', async () => {
+		const open = vi.spyOn(window, 'open').mockImplementation(() => null);
+		const { getByTestId } = renderModal({
+			skillId: 's1',
+			skill: SAVED_SKILL,
+			settings: { readOnly: true, showOpenInHub: true },
+		});
+
+		await userEvent.click(getByTestId('agent-skill-open-in-hub'));
+
+		expect(resolveRoute).toHaveBeenCalledWith({
+			name: VIEWS.SETTINGS_CONTEXT_SKILLS,
+			query: { skillId: 's1' },
+		});
+		expect(open).toHaveBeenCalledWith('/settings/context/skills', '_blank', 'noopener');
+		open.mockRestore();
+	});
+
+	it('names the remove action with the label of the caller', async () => {
+		const onRemove = vi.fn();
+		const { getByTestId } = renderModal({
+			skillId: 's1',
+			skill: SAVED_SKILL,
+			settings: { readOnly: true, onRemove, removeLabel: 'Remove from server' },
+		});
+
+		expect(getByTestId('agent-skill-remove')).toHaveTextContent('Remove from server');
+		await fireEvent.click(getByTestId('agent-skill-remove'));
+
+		expect(onRemove).toHaveBeenCalledWith('s1');
 	});
 
 	it('offers Stop syncing on a synced skill the user may stop syncing', async () => {
@@ -3676,12 +3855,8 @@ describe('Versions panel', () => {
 
 		await userEvent.click(button);
 
-		expect(await findByTestId('skill-version-row-2')).toHaveTextContent(
-			'agents.builder.skills.versions.latest',
-		);
-		expect(await findByTestId('skill-version-row-1')).toHaveTextContent(
-			'agents.builder.skills.versions.unknownUser',
-		);
+		expect(await findVersionRow(2)).toHaveTextContent('agents.builder.skills.versions.latest');
+		expect(await findVersionRow(1)).toHaveTextContent('agents.builder.skills.versions.unknownUser');
 	});
 
 	it('opens an older version read-only and goes back with Done', async () => {
@@ -3691,7 +3866,7 @@ describe('Versions panel', () => {
 			settings: { ...settings, initialVersionsOpen: true },
 		});
 
-		await userEvent.click(await findByTestId('skill-version-row-1'));
+		await userEvent.click(await findVersionRow(1));
 
 		expect(await findByTestId('agent-skill-viewing-version')).toHaveTextContent('Ana Lima');
 		expect(getByTestId('agent-skill-description-text')).toHaveTextContent('Old style');
@@ -3720,7 +3895,7 @@ describe('Versions panel', () => {
 			settings: { ...settings, initialVersionsOpen: true },
 		});
 
-		await userEvent.click(await findByTestId('skill-version-row-1'));
+		await userEvent.click(await findVersionRow(1));
 		await userEvent.click(
 			await findByTestId('agent-skill-reference-nav-item-references-old-only-md'),
 		);
@@ -3741,7 +3916,7 @@ describe('Versions panel', () => {
 			settings: { ...settings, initialVersionsOpen: true },
 		});
 
-		await userEvent.click(await findByTestId('skill-version-row-1'));
+		await userEvent.click(await findVersionRow(1));
 		listSkillVersions.mockResolvedValue([
 			{ id: 'v3', version: 3, createdBy: author, createdAt: '2026-10-28T11:07:00.000Z' },
 			{ id: 'v2', version: 2, createdBy: author, createdAt: '2026-10-27T11:07:00.000Z' },
@@ -3752,9 +3927,7 @@ describe('Versions panel', () => {
 		await waitFor(() =>
 			expect(onConfirm).toHaveBeenCalledWith({ id: 'tone', skill: old, restoredFrom: 1 }),
 		);
-		expect(await findByTestId('skill-version-row-3')).toHaveTextContent(
-			'agents.builder.skills.versions.latest',
-		);
+		expect(await findVersionRow(3)).toHaveTextContent('agents.builder.skills.versions.latest');
 		expect(useUIStore().closeModal).not.toHaveBeenCalled();
 		expect(queryByTestId('agent-skill-viewing-version')).not.toBeInTheDocument();
 		expect(getByTestId('agent-skill-versions-button')).toHaveTextContent(
@@ -3782,7 +3955,7 @@ describe('Versions panel', () => {
 			settings: { ...settings, initialVersionsOpen: true },
 		});
 
-		await userEvent.click(await findByTestId('skill-version-row-1'));
+		await userEvent.click(await findVersionRow(1));
 		await userEvent.click(await findByTestId('agent-skill-reference-nav-item-references-guide-md'));
 		expect(await findByTestId('agent-skill-reference-text')).toBeInTheDocument();
 
@@ -3801,7 +3974,7 @@ describe('Versions panel', () => {
 			settings: { ...settings, initialVersionsOpen: true },
 		});
 
-		await userEvent.click(await findByTestId('skill-version-row-1'));
+		await userEvent.click(await findVersionRow(1));
 		await userEvent.click(await findByTestId('agent-skill-version-restore'));
 
 		await waitFor(() => expect(onConfirm).toHaveBeenCalled());
@@ -3817,7 +3990,7 @@ describe('Versions panel', () => {
 			settings: { ...settings, readOnly: true, initialVersionsOpen: true },
 		});
 
-		await userEvent.click(await findByTestId('skill-version-row-1'));
+		await userEvent.click(await findVersionRow(1));
 
 		expect(await findByTestId('agent-skill-viewing-version')).toBeInTheDocument();
 		expect(queryByTestId('agent-skill-version-restore')).not.toBeInTheDocument();
@@ -3895,7 +4068,7 @@ describe('Compare mode', () => {
 		expect(await findByTestId('agent-skill-workflow-warnings')).toBeInTheDocument();
 
 		await userEvent.click(getByTestId('agent-skill-versions-button'));
-		await userEvent.click(await findByTestId('skill-version-compare-1'));
+		await userEvent.click(await findVersionCompare(1));
 
 		expect(await findByTestId('skill-version-diff')).toBeInTheDocument();
 		expect(getByTestId('agent-skill-workflow-item')).toHaveTextContent('Archive');
@@ -3933,7 +4106,7 @@ describe('Compare mode', () => {
 		expect(await findByTestId('agent-skill-workflow-warnings')).toBeInTheDocument();
 
 		await userEvent.click(getByTestId('agent-skill-versions-button'));
-		await userEvent.click(await findByTestId('skill-version-row-1'));
+		await userEvent.click(await findVersionRow(1));
 
 		expect(await findByTestId('agent-skill-viewing-version')).toBeInTheDocument();
 		expect(queryByTestId('agent-skill-workflow-warnings')).not.toBeInTheDocument();
@@ -3950,7 +4123,7 @@ describe('Compare mode', () => {
 			settings: { ...settings, initialVersionsOpen: true },
 		});
 
-		await userEvent.click(await findByTestId('skill-version-compare-1'));
+		await userEvent.click(await findVersionCompare(1));
 
 		expect(await findByTestId('skill-version-diff')).toBeInTheDocument();
 		expect(getSkillVersion).toHaveBeenCalledWith(expect.anything(), 'tone', 1);
@@ -3974,9 +4147,9 @@ describe('Compare mode', () => {
 			settings: { ...settings, initialVersionsOpen: true },
 		});
 
-		await userEvent.click(await findByTestId('skill-version-row-1'));
+		await userEvent.click(await findVersionRow(1));
 		expect(await findByTestId('agent-skill-viewing-version')).toBeInTheDocument();
-		await userEvent.click(getByTestId('skill-version-compare-2'));
+		await userEvent.click(versionCompare(2));
 		await userEvent.click(await findByTestId('agent-skill-compare-done'));
 
 		expect(queryByTestId('agent-skill-viewing-version')).not.toBeInTheDocument();
@@ -3998,7 +4171,7 @@ describe('Compare mode', () => {
 			settings: { ...settings, initialVersionsOpen: true },
 		});
 
-		await userEvent.click(await findByTestId('skill-version-compare-1'));
+		await userEvent.click(await findVersionCompare(1));
 		expect(await findByTestId('skill-version-diff')).toBeInTheDocument();
 		await userEvent.click(
 			await findByTestId('agent-skill-reference-nav-item-references-old-only-md'),
@@ -4052,51 +4225,51 @@ describe('Versions in the agent builder', () => {
 	}
 
 	it('says the agent follows the latest version and marks the draft and published versions', async () => {
-		const { findByTestId, getByTestId } = renderBuilder({ draft: 3, published: 2, pinned: false });
+		const { findByTestId } = renderBuilder({ draft: 3, published: 2, pinned: false });
 
 		const button = await findByTestId('agent-skill-versions-button');
 		expect(button).toHaveTextContent('agents.builder.skills.versions.usingLatest 3');
 		await userEvent.click(button);
 
-		expect(await findByTestId('skill-version-row-2')).toHaveTextContent(
+		expect(await findVersionRow(2)).toHaveTextContent(
 			'agents.builder.skills.versions.inPublishedAgent',
 		);
-		expect(getByTestId('skill-version-row-3')).not.toHaveTextContent(
-			'agents.builder.skills.versions.inPublishedAgent',
-		);
+		expect(versionRow(3)).not.toHaveTextContent('agents.builder.skills.versions.inPublishedAgent');
 	});
 
-	it('gives one version both markers when the draft and the published agent run it', async () => {
-		const { findByTestId, getByTestId } = renderBuilder({ draft: 2, published: 2, pinned: true });
+	it('gives one version both notes when the pinned draft and the published agent run it', async () => {
+		const { findByTestId } = renderBuilder({ draft: 2, published: 2, pinned: true });
 
 		await userEvent.click(await findByTestId('agent-skill-versions-button'));
 
-		const dot = (await findByTestId('skill-version-row-2')).querySelector('[aria-hidden="true"]');
-		expect(dot?.className).toMatch(/draftDot/);
-		expect(dot?.className).toMatch(/publishedDot/);
-		expect(
-			getByTestId('skill-version-row-3').querySelector('[aria-hidden="true"]')?.className,
-		).not.toMatch(/draftDot|publishedDot/);
+		const row = await findVersionRow(2);
+		expect(row).toHaveTextContent('agents.builder.skills.versions.inPublishedAgent');
+		expect(row).toHaveTextContent('agents.builder.skills.versions.inAgentDraft');
+		expect(versionRow(3)).not.toHaveTextContent(
+			/agents\.builder\.skills\.versions\.(inPublishedAgent|inAgentDraft)/,
+		);
 	});
 
 	it('marks no version as published for an agent that is not published', async () => {
-		const { findByTestId, queryByTestId } = renderBuilder({
+		const { findByTestId, getByTestId } = renderBuilder({
 			draft: 3,
 			published: null,
 			pinned: false,
 		});
 
 		await userEvent.click(await findByTestId('agent-skill-versions-button'));
-		await findByTestId('skill-version-row-1');
+		await findVersionRow(1);
 
-		expect(queryByTestId('skill-version-published')).not.toBeInTheDocument();
+		expect(getByTestId('skill-version-timeline')).not.toHaveTextContent(
+			'agents.builder.skills.versions.inPublishedAgent',
+		);
 	});
 
 	it('pins the agent to a version from the row menu', async () => {
 		const { findByTestId, onUseVersion } = renderBuilder({ draft: 3, published: 2, pinned: false });
 
 		await userEvent.click(await findByTestId('agent-skill-versions-button'));
-		await findByTestId('skill-version-row-1');
+		await findVersionRow(1);
 		await userEvent.click(
 			[...document.querySelectorAll('button')].find(
 				(button) => button.textContent?.trim() === 'agents.builder.skills.versions.useIn Darwin',
@@ -4136,7 +4309,7 @@ describe('Versions in the agent builder', () => {
 		const { findByTestId, getByTestId } = renderBuilder({ draft: 1, published: 1, pinned: true });
 
 		await userEvent.click(await findByTestId('agent-skill-versions-button'));
-		await userEvent.click(await findByTestId('skill-version-row-3'));
+		await userEvent.click(await findVersionRow(3));
 
 		// The latest version is not the one on screen, so the row opens it.
 		expect(await findByTestId('agent-skill-viewing-version')).toHaveTextContent(
@@ -4148,7 +4321,7 @@ describe('Versions in the agent builder', () => {
 		expect(document.querySelector('[data-testid="agent-skill-version-restore"]')).toBeNull();
 
 		await userEvent.click(getByTestId('agent-skill-version-done'));
-		await userEvent.click(await findByTestId('skill-version-compare-2'));
+		await userEvent.click(await findVersionCompare(2));
 
 		// The second side of the compare is the pinned version on screen, not the latest.
 		await waitFor(() => expect(getSkillVersion).toHaveBeenCalledWith(expect.anything(), 'tone', 1));

@@ -92,6 +92,7 @@ export class ExecuteContext extends BaseExecuteContext implements IExecuteFuncti
 				additionalData,
 				runExecutionData,
 				connectionInputData,
+				mode,
 			),
 			...getBinaryHelperFunctions(additionalData, workflow.id, runExecutionData),
 			...getDataTableHelperFunctions(additionalData, workflow, node),

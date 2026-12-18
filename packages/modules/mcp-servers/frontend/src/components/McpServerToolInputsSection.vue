@@ -330,11 +330,7 @@ function fixedErrorId(index: number) {
 								data-test-id="mcp-tool-dialog-input-fixed-boolean"
 								@update:model-value="emit('update-fixed-boolean', field.name, $event)"
 							/>
-							<N8nText
-								size="small"
-								:class="$style.monoValue"
-								data-test-id="mcp-tool-dialog-input-fixed-boolean-value"
-							>
+							<N8nText size="small" data-test-id="mcp-tool-dialog-input-fixed-boolean-value">
 								{{ fixedBooleanLabel(field) }}
 							</N8nText>
 						</div>
@@ -348,7 +344,7 @@ function fixedErrorId(index: number) {
 							:disabled="drafting || busy"
 							:aria-invalid="inputErrors[field.name] ? 'true' : undefined"
 							:aria-describedby="inputErrors[field.name] ? fixedErrorId(index) : undefined"
-							:class="[$style.resizable, $style.monoInput]"
+							:class="$style.resizable"
 							data-test-id="mcp-tool-dialog-input-fixed-value"
 							@update:model-value="emit('update-fixed-raw', field, String($event))"
 						/>
@@ -381,7 +377,7 @@ function fixedErrorId(index: number) {
 						tag="p"
 						size="small"
 						:color="readonlyFixedText(field) !== null ? 'text-dark' : 'text-light'"
-						:class="[$style.readonlyValue, readonlyFixedText(field) !== null && $style.monoValue]"
+						:class="$style.readonlyValue"
 						data-test-id="mcp-tool-dialog-input-fixed-readonly"
 					>
 						{{
@@ -442,7 +438,6 @@ function fixedErrorId(index: number) {
 }
 
 .fieldName {
-	font-family: var(--font-family--monospace);
 	min-width: 0;
 	@include utils.utils-ellipsis;
 }
@@ -481,14 +476,6 @@ function fixedErrorId(index: number) {
 	display: flex;
 	align-items: center;
 	gap: var(--spacing--2xs);
-}
-
-.monoValue {
-	font-family: var(--font-family--monospace);
-}
-
-.monoInput {
-	font-family: var(--font-family--monospace);
 }
 
 .textareaSpinner {

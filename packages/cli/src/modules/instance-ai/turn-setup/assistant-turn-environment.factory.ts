@@ -100,6 +100,8 @@ export interface AssistantTurnEnvironmentParams {
 	instanceContextGates?: InstanceContextGates;
 	experimentGates?: InstanceAiFeatureFlags;
 	tracing?: InstanceAiTraceContext;
+	/** True when the chat shows the node version change list under the save step. */
+	nodeVersionChangesShownInChat?: boolean;
 }
 
 export type AssistantProxyRunConfig = Awaited<
@@ -264,6 +266,7 @@ export class AssistantTurnEnvironmentFactory {
 			instanceContextGates,
 			experimentGates,
 			tracing,
+			nodeVersionChangesShownInChat,
 		} = params;
 		const { memory } = runtime;
 		const thread = await memory.getThread(threadId);
@@ -369,6 +372,7 @@ export class AssistantTurnEnvironmentFactory {
 			conversationHistory,
 			folderExplorationEnabled,
 			nodeVersionChangesEnabled,
+			nodeVersionChangesShownInChat,
 			onboardingThread,
 			assistantSkillsEnabled,
 			skillSourcesEnabled,

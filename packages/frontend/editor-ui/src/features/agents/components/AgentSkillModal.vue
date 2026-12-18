@@ -10,8 +10,6 @@ import {
 	AGENT_SKILL_INSTRUCTIONS_MAX_LENGTH,
 	AGENT_SKILL_REFERENCE_CONTENT_MAX_LENGTH,
 	AGENT_SKILL_BINARY_CONTENT_MAX_LENGTH,
-	AGENT_SKILL_REFERENCE_MAX_COUNT,
-	formatSkillWorkflowMention,
 	MCP_SKILLS_EXTENSION_FLAG,
 	skillNameKey,
 	type AgentSkillAvailability,
@@ -23,14 +21,11 @@ import {
 	type SkillSyncedFrom,
 	type SkillUsedBy,
 	type SkillVersionDetail,
-	type SkillWorkflowMention,
 } from '@n8n/api-types';
 import { useToast } from '@n8n/composables/useToast';
 import {
 	N8nButton,
-	N8nCallout,
 	N8nDropdownMenu,
-	N8nFormInput,
 	N8nIcon,
 	N8nIconButton,
 	N8nSwitch,
@@ -38,7 +33,12 @@ import {
 	N8nTooltip,
 } from '@n8n/design-system';
 import { N8nOption, N8nSelect } from '@n8n/design-system/legacy';
-import type { DropdownMenuItemProps, IconName, IconOrEmoji } from '@n8n/design-system';
+import type {
+	CalloutTheme,
+	DropdownMenuItemProps,
+	IconName,
+	IconOrEmoji,
+} from '@n8n/design-system';
 import { useI18n, type BaseTextKey } from '@n8n/i18n';
 import { useRootStore } from '@n8n/stores/useRootStore';
 
@@ -91,12 +91,11 @@ import {
 	normalizeAgentSkillForSave,
 	type SkillMoveTarget,
 } from '../utils/agentSkill';
-import AgentSkillFileNav from './AgentSkillFileNav.vue';
 import AgentSkillInlineShell from './AgentSkillInlineShell.vue';
 import AgentSkillUpload from './AgentSkillUpload.vue';
-import AgentSkillViewer from './AgentSkillViewer.vue';
+import SkillEditor from '@/features/shared/skills/SkillEditor.vue';
+import SkillNoticeBar from '@/features/shared/skills/SkillNoticeBar.vue';
 import AgentModalMultiStep from './modals/AgentModalMultiStep.vue';
-import SkillVersionDiff from './skillVersions/SkillVersionDiff.vue';
 import SkillVersionTimeline from './skillVersions/SkillVersionTimeline.vue';
 
 const SKILL_FILE = 'SKILL.md';
@@ -229,6 +228,13 @@ export type AgentSkillModalData = {
 	onUseLatestVersion?: (id: string) => void;
 	onAttach?: (skill: AttachableSkill) => Promise<void>;
 	onRemove?: (id: string) => void;
+	/** The label of the remove action in the footer. Absent gives "Detach" or "Remove". */
+	removeLabel?: string;
+	/**
+	 * Adds "Open in Skills hub" to the header menu, for a place outside the hub. The hub has
+	 * the actions that this place does not show, such as a scope change.
+	 */
+	showOpenInHub?: boolean;
 	/**
 	 * Set when the picker adds skills to a custom MCP server and not to an agent. It sets the
 	 * text of the picker and the source in telemetry.
@@ -329,6 +335,8 @@ const step = ref<'select' | 'preview' | 'upload' | 'manual' | 'edit'>(
 );
 /** The form steps show the scope badge, the header menu and "Close" instead of "Cancel". */
 const isFormStep = computed(() => step.value === 'manual' || step.value === 'edit');
+/** The steps that show the files of a skill. They share one layout, so a skill looks the same in each. */
+const usesFileLayout = computed(() => isFormStep.value || step.value === 'preview');
 const isImporting = ref(false);
 const isSaving = ref(false);
 /** A name error from the server, such as a taken name. Typing a new name clears it. */
@@ -883,6 +891,15 @@ const headerMenuItems = computed<Array<DropdownMenuItemProps<string>>>(() => {
 			});
 		}
 	}
+	if (props.data.showOpenInHub && props.data.skillId) {
+		items.push({
+			id: 'openInHub',
+			label: i18n.baseText('agents.builder.skills.menu.openInHub'),
+			icon: { type: 'icon', value: 'external-link' },
+			class: $style.menuItem,
+			testId: 'agent-skill-open-in-hub',
+		});
+	}
 	if (isEditing.value && (props.data.onDelete || showAttachToggle.value)) {
 		items.push({
 			id: 'delete',
@@ -907,6 +924,17 @@ const menuSwitchTestIds: Record<string, string> = {
 function onHeaderMenuSelect(action: string) {
 	if (action === 'openInGithub' && syncedFrom.value) {
 		window.open(syncedFrom.value.webUrl, '_blank', 'noopener,noreferrer');
+		return;
+	}
+	if (action === 'openInHub' && props.data.skillId) {
+		window.open(
+			router.resolve({
+				name: VIEWS.SETTINGS_CONTEXT_SKILLS,
+				query: { skillId: props.data.skillId },
+			}).href,
+			'_blank',
+			'noopener',
+		);
 		return;
 	}
 	if (action === 'stopSyncing') {
@@ -970,10 +998,12 @@ const accessWarning = computed(() => {
 	const { target, destination, usage } = pendingMove.value;
 	return moveBlockedMessage(i18n, usage, target, destination, props.data.agentId);
 });
-const removeLabel = computed(() =>
-	props.data.skillRefsEnabled
-		? i18n.baseText('agents.builder.skills.detach')
-		: i18n.baseText('agents.builder.skills.remove'),
+const removeLabel = computed(
+	() =>
+		props.data.removeLabel ??
+		(props.data.skillRefsEnabled
+			? i18n.baseText('agents.builder.skills.detach')
+			: i18n.baseText('agents.builder.skills.remove')),
 );
 const footerHint = computed(() => {
 	const shownSkill = step.value === 'preview' ? previewSkill.value : skillAccess.value;
@@ -991,9 +1021,6 @@ const footerHint = computed(() => {
 	return i18n.baseText('agents.builder.skills.hint.addToEdit');
 });
 
-const canAddReference = computed(
-	() => (skill.value.references ?? []).length < AGENT_SKILL_REFERENCE_MAX_COUNT,
-);
 // A skill saved through this modal always has instructions (required below), so
 // empty instructions on an existing ref mean its stored content is gone — the
 // backend validation issue this modal opened from. Detected from the opening
@@ -1331,6 +1358,17 @@ const baseVersion = computed(() =>
 
 /** The warning strip of a pinned skill. Compare mode and an opened version have their own bars. */
 const showPinnedBar = computed(() => isPinned.value && !viewedVersion.value && !comparison.value);
+/**
+ * The theme of the first notice under the header. The header divider takes its color, so the
+ * two lines read as one.
+ */
+const topBarTheme = computed<CalloutTheme>(() => {
+	if ((syncedFrom.value && step.value === 'edit') || props.data.readOnly) return 'info';
+	if (openedWithMissingContent.value && !isReadOnly.value) return 'warning';
+	if (accessWarning.value) return 'danger';
+	if (comparison.value) return 'info';
+	return showPinnedBar.value && props.data.agentVersions ? 'warning' : 'info';
+});
 /** The Versions panel shows beside the editor once its list has loaded. Compare mode hides it. */
 const showVersionsPanel = computed(
 	() => isFormStep.value && versionsOpen.value && !!versions.value && !comparison.value,
@@ -1490,74 +1528,15 @@ function onBack() {
 	step.value = 'upload';
 }
 
-function onSkillUpdate(updates: Partial<AgentSkill>) {
+/** The editor sends the whole skill after each change. */
+function onSkillChange(next: AgentSkill) {
 	if (isReadOnly.value) return;
-	if (updates.name !== undefined && updates.name !== skill.value.name) serverNameError.value = '';
-	skill.value = normalizeSkill({ ...skill.value, ...updates });
-	if (
-		selectedPath.value !== SKILL_FILE &&
-		!skill.value.references?.some((reference) => reference.path === selectedPath.value)
-	) {
-		selectedPath.value = SKILL_FILE;
-	}
-}
-
-function appendOnNewLine(text: string, mention: SkillWorkflowMention) {
-	const trimmed = text.trimEnd();
-	return `${trimmed}${trimmed ? '\n\n' : ''}${formatSkillWorkflowMention(mention)}`;
-}
-
-function onAddWorkflow(mention: SkillWorkflowMention) {
-	const references = skill.value.references ?? [];
-	const openReference = references.find(({ path }) => path === selectedPath.value);
-	if (openReference && !openReference.isBinary && /\.(md|markdown)$/i.test(openReference.path)) {
-		onSkillUpdate({
-			references: references.map((reference) =>
-				reference === openReference
-					? { ...reference, content: appendOnNewLine(reference.content, mention) }
-					: reference,
-			),
-		});
-		return;
-	}
-	onSkillUpdate({ instructions: appendOnNewLine(skill.value.instructions, mention) });
-	selectedPath.value = SKILL_FILE;
+	if (next.name !== skill.value.name) serverNameError.value = '';
+	skill.value = next;
 }
 
 function normalizeSkill(skill: AgentSkill): AgentSkill {
 	return normalizeAgentSkillForSave(skill);
-}
-
-function onAddReference() {
-	if (!canAddReference.value) return;
-
-	const path = nextReferencePath(skill.value.references ?? []);
-	skill.value = {
-		...skill.value,
-		references: [...(skill.value.references ?? []), { path, content: '' }],
-	};
-	selectedPath.value = path;
-}
-
-function onRemoveReference(path: string) {
-	skill.value = {
-		...skill.value,
-		references: (skill.value.references ?? []).filter((reference) => reference.path !== path),
-	};
-	if (selectedPath.value === path) {
-		selectedPath.value = SKILL_FILE;
-	}
-}
-
-function nextReferencePath(references: NonNullable<AgentSkill['references']>): string {
-	const existingPaths = new Set(references.map((reference) => reference.path));
-	let index = 1;
-	let path = 'references/reference.md';
-	while (existingPaths.has(path)) {
-		index += 1;
-		path = `references/reference-${index}.md`;
-	}
-	return path;
 }
 
 function onValidUpdate(valid: boolean) {
@@ -1685,11 +1664,11 @@ async function submit(
 	return result?.saved ? { skillId: result.skillId } : {};
 }
 
-const nameField = useTemplateRef<HTMLElement>('nameField');
+const skillEditor = useTemplateRef<InstanceType<typeof SkillEditor>>('skillEditor');
 
 async function focusName() {
 	await nextTick();
-	nameField.value?.querySelector('input')?.focus();
+	skillEditor.value?.focusName();
 }
 
 // A new skill gets its name first, so the name takes the focus when it can be edited.
@@ -1754,10 +1733,10 @@ function onRemove() {
 		"
 		:show-cancel="step !== 'select' && !viewedVersion"
 		:cancel-label="isFormStep ? i18n.baseText('generic.close') : undefined"
-		:header-divider="isFormStep"
-		:header-divider-tone="showPinnedBar ? 'warning' : 'default'"
-		:body-flush="isFormStep"
-		:fixed-size="isFormStep"
+		:header-divider="usesFileLayout"
+		:header-divider-tone="topBarTheme === 'warning' ? 'warning' : 'default'"
+		:body-flush="usesFileLayout"
+		:fixed-size="usesFileLayout"
 		:busy="isImporting || previewLoading || isSaving"
 		size="fit"
 		data-testid="agent-skill-modal"
@@ -1920,75 +1899,50 @@ function onRemove() {
 		</div>
 		<div
 			v-if="step === 'preview' && previewSkill"
-			:class="$style.content"
+			:class="[$style.content, $style.contentFlush]"
 			data-testid="agent-skill-preview"
 		>
-			<AgentSkillFileNav
+			<SkillEditor
+				v-model:selected-path="previewPath"
+				mode="view"
 				:skill="previewSkill.skill"
-				:selected-path="previewPath"
 				:outside-project-workflow-ids="previewOutsideProjectWorkflowIds"
 				:agent-context="!!props.data.agentId"
-				read-only
-				@select="previewPath = $event"
-			/>
-			<AgentSkillViewer
-				:skill="previewSkill.skill"
-				:selected-path="previewPath"
-				read-only
-				@select:path="previewPath = $event"
 			/>
 		</div>
 		<template v-else-if="step !== 'select'">
-			<div
+			<SkillNoticeBar
 				v-if="syncedFrom && step === 'edit'"
-				:class="$style.syncedBar"
+				icon="git-branch"
 				data-testid="agent-skill-synced-banner"
 			>
-				<N8nText size="small" :class="$style.syncedInfo">
-					<N8nIcon icon="git-branch" :size="14" />
-					<I18nT :keypath="syncedBannerKey" scope="global" tag="span">
-						<template #repo>
-							<a
-								:href="syncedFrom.webUrl"
-								target="_blank"
-								rel="noopener noreferrer"
-								:class="$style.sourceLink"
-								data-testid="agent-skill-source-link"
-								>{{ sourceLineOf(syncedFrom) }}</a
-							>
-						</template>
-					</I18nT>
-				</N8nText>
-			</div>
-			<N8nCallout
-				v-else-if="data.readOnly"
-				theme="info"
-				:class="[$style.callout, isFormStep && $style.calloutInset]"
-				data-testid="agent-skill-read-only-callout"
-			>
+				<I18nT :keypath="syncedBannerKey" scope="global" tag="span">
+					<template #repo>
+						<a
+							:href="syncedFrom.webUrl"
+							target="_blank"
+							rel="noopener noreferrer"
+							data-testid="agent-skill-source-link"
+							>{{ sourceLineOf(syncedFrom) }}</a
+						>
+					</template>
+				</I18nT>
+			</SkillNoticeBar>
+			<SkillNoticeBar v-else-if="data.readOnly" data-testid="agent-skill-read-only-callout">
 				{{ i18n.baseText('settings.context.skills.readOnly') }}
-			</N8nCallout>
-			<N8nCallout
+			</SkillNoticeBar>
+			<SkillNoticeBar
 				v-if="openedWithMissingContent && !isReadOnly"
 				theme="warning"
-				:class="[$style.callout, isFormStep && $style.calloutInset]"
 				data-testid="agent-skill-missing-content-callout"
 			>
 				{{ i18n.baseText('agents.builder.skills.missingContent.callout' as BaseTextKey) }}
-			</N8nCallout>
-			<N8nCallout
-				v-if="accessWarning"
-				theme="danger"
-				:class="[$style.callout, isFormStep && $style.calloutInset]"
-				data-testid="agent-skill-access-warning"
-			>
+			</SkillNoticeBar>
+			<SkillNoticeBar v-if="accessWarning" theme="danger" data-testid="agent-skill-access-warning">
 				{{ accessWarning }}
-			</N8nCallout>
-			<div v-if="comparison" :class="$style.compareBar" data-testid="agent-skill-compare-bar">
-				<N8nIcon icon="file-diff" :size="14" />
-				<N8nText size="small">
-					{{ i18n.baseText('agents.builder.skills.versions.compare.from') }}
-				</N8nText>
+			</SkillNoticeBar>
+			<SkillNoticeBar v-if="comparison" icon="file-diff" data-testid="agent-skill-compare-bar">
+				{{ i18n.baseText('agents.builder.skills.versions.compare.from') }}
 				<N8nSelect
 					:model-value="comparison.from"
 					size="small"
@@ -2004,9 +1958,7 @@ function onRemove() {
 						:label="option.label"
 					/>
 				</N8nSelect>
-				<N8nText size="small">
-					{{ i18n.baseText('agents.builder.skills.versions.compare.to') }}
-				</N8nText>
+				{{ i18n.baseText('agents.builder.skills.versions.compare.to') }}
 				<N8nSelect
 					:model-value="comparison.to"
 					size="small"
@@ -2022,51 +1974,53 @@ function onRemove() {
 						:label="option.label"
 					/>
 				</N8nSelect>
-				<N8nButton
-					variant="outline"
-					size="small"
-					:class="$style.compareDone"
-					data-testid="agent-skill-compare-done"
-					@click="leaveCompare"
-				>
-					{{ i18n.baseText('agents.builder.skills.versions.done') }}
-				</N8nButton>
-			</div>
-			<div
+				<template #actions>
+					<N8nButton
+						variant="outline"
+						size="small"
+						data-testid="agent-skill-compare-done"
+						@click="leaveCompare"
+					>
+						{{ i18n.baseText('agents.builder.skills.versions.done') }}
+					</N8nButton>
+				</template>
+			</SkillNoticeBar>
+			<SkillNoticeBar
 				v-else-if="showPinnedBar && data.agentVersions"
-				:class="$style.pinnedBar"
+				theme="warning"
+				icon="pin"
 				data-testid="agent-skill-pinned-bar"
 			>
-				<N8nIcon icon="pin" :size="14" :class="$style.pinnedIcon" />
-				<N8nText size="small" :class="$style.pinnedText">
-					{{
-						i18n.baseText('agents.builder.skills.versions.pinned', {
-							interpolate: { agent: data.agentName ?? '', version: data.agentVersions.draft },
-						})
-					}}
-				</N8nText>
+				{{
+					i18n.baseText('agents.builder.skills.versions.pinned', {
+						interpolate: { agent: data.agentName ?? '', version: data.agentVersions.draft },
+					})
+				}}
 				<!-- With the panel open, its Use latest switch does the same. -->
-				<N8nButton
-					v-if="data.onUseLatestVersion && !versionsOpen"
-					variant="outline"
-					size="small"
-					:class="$style.barAction"
-					data-testid="agent-skill-pinned-use-latest"
-					@click="onUseLatestVersion"
-				>
-					{{ i18n.baseText('agents.builder.skills.versions.useLatest') }}
-				</N8nButton>
-			</div>
-			<div
+				<template v-if="data.onUseLatestVersion && !versionsOpen" #actions>
+					<N8nButton
+						variant="outline"
+						size="small"
+						data-testid="agent-skill-pinned-use-latest"
+						@click="onUseLatestVersion"
+					>
+						{{ i18n.baseText('agents.builder.skills.versions.useLatest') }}
+					</N8nButton>
+				</template>
+			</SkillNoticeBar>
+			<SkillNoticeBar
 				v-else-if="viewedVersion"
-				:class="$style.viewingBar"
+				icon="history"
 				data-testid="agent-skill-viewing-version"
 			>
-				<N8nIcon icon="history" :size="14" />
-				<N8nText size="small">{{ viewingText }}</N8nText>
-			</div>
+				{{ viewingText }}
+			</SkillNoticeBar>
 			<div
-				:class="[$style.content, isFormStep && $style.contentFlush, inline && $style.inlineContent]"
+				:class="[
+					$style.content,
+					isFormStep && $style.contentFlush,
+					comparison && $style.contentAtFrameEnd,
+				]"
 			>
 				<AgentSkillUpload
 					v-if="step === 'upload'"
@@ -2075,82 +2029,36 @@ function onRemove() {
 					@add-manually="onAddManually"
 					@import:skill="onImportSkill"
 				/>
-				<template v-else-if="comparison && comparedSkill">
-					<AgentSkillFileNav
-						:class="$style.fileColumn"
-						:skill="comparedSkill"
-						:selected-path="selectedPath"
-						:change-counts="diffCounts"
-						:available-to-mcp="mentionsAvailableToMcp"
-						:agent-context="!!props.data.agentId"
-						read-only
-						@select="selectedPath = $event"
-					/>
-					<SkillVersionDiff
-						:class="$style.formColumn"
-						:sections="diffSections"
-						:selected-path="selectedPath"
-					/>
-				</template>
-				<template v-else>
-					<AgentSkillFileNav
-						:class="isFormStep && $style.fileColumn"
-						:skill="displayedSkill"
-						:selected-path="selectedPath"
-						:add-reference-disabled="!canAddReference"
-						:read-only="editorLocked || !!viewedVersion"
-						:invalid-paths="visibleInvalidReferencePaths"
-						:mention-project-id="mentionProjectId"
-						:mention-project-name="mentionProjectName"
-						:available-to-mcp="mentionsAvailableToMcp"
-						:agent-context="!!props.data.agentId"
-						:outside-project-workflow-ids="displayedOutsideProjectWorkflowIds"
-						@add-workflow="onAddWorkflow"
-						@add-reference="onAddReference"
-						@remove-reference="onRemoveReference"
-						@select="selectedPath = $event"
-					/>
-					<AgentSkillViewer
-						:key="viewedVersion?.version ?? 'latest'"
-						:class="isFormStep && $style.formColumn"
-						:skill="displayedSkill"
-						:selected-path="selectedPath"
-						:disabled="editorLocked"
-						:read-only="cannotEdit || skillAccessFailed || !!viewedVersion"
-						:errors="visibleErrors"
-						:show-validation-warnings="submitted || openedWithMissingContent"
-						:mention-project-id="mentionProjectId"
-						:mention-project-name="mentionProjectName"
-						@select:path="selectedPath = $event"
-						@update:skill="onSkillUpdate"
-						@update:valid="onValidUpdate"
-					>
-						<template #fields-start>
-							<div ref="nameField">
-								<N8nFormInput
-									:model-value="skill.name"
-									:label="i18n.baseText('agents.builder.skills.name.label')"
-									name="skill-name"
-									required
-									label-size="small"
-									:maxlength="128"
-									:placeholder="i18n.baseText('agents.builder.skills.name.placeholder')"
-									:disabled="editorLocked"
-									data-testid="agent-skill-name-input"
-									@update:model-value="onSkillUpdate({ name: String($event ?? '') })"
-								/>
-								<N8nText
-									v-if="visibleNameError"
-									size="small"
-									color="danger"
-									data-testid="agent-skill-name-error"
-								>
-									{{ visibleNameError }}
-								</N8nText>
-							</div>
-						</template>
-					</AgentSkillViewer>
-				</template>
+				<SkillEditor
+					v-else-if="comparison && comparedSkill"
+					v-model:selected-path="selectedPath"
+					mode="view"
+					:skill="comparedSkill"
+					:diff="{ sections: diffSections, counts: diffCounts }"
+					:available-to-mcp="mentionsAvailableToMcp"
+					:agent-context="!!props.data.agentId"
+				/>
+				<SkillEditor
+					v-else
+					ref="skillEditor"
+					v-model:selected-path="selectedPath"
+					:key="viewedVersion?.version ?? 'latest'"
+					mode="edit"
+					:skill="displayedSkill"
+					:disabled="editorLocked"
+					:read-only="cannotEdit || skillAccessFailed || !!viewedVersion"
+					:errors="visibleErrors"
+					:name-error="visibleNameError"
+					:show-validation-warnings="submitted || openedWithMissingContent"
+					:invalid-paths="visibleInvalidReferencePaths"
+					:mention-project-id="mentionProjectId"
+					:mention-project-name="mentionProjectName"
+					:available-to-mcp="mentionsAvailableToMcp"
+					:agent-context="!!props.data.agentId"
+					:outside-project-workflow-ids="displayedOutsideProjectWorkflowIds"
+					@update:skill="onSkillChange"
+					@update:valid="onValidUpdate"
+				/>
 			</div>
 		</template>
 
@@ -2286,10 +2194,6 @@ function onRemove() {
 	height: 100%;
 }
 
-.callout {
-	margin-bottom: var(--spacing--md);
-}
-
 /* Keep normal menu icons neutral. Mark the modal's Delete label and icon in red. */
 .menuItem :global(svg) {
 	color: var(--color--text--tint-1);
@@ -2317,84 +2221,12 @@ function onRemove() {
 	margin-left: auto;
 }
 
-/* A pinned skill: a warning strip over the file list and the form, as the design does. */
-.pinnedBar {
-	display: flex;
-	align-items: center;
-	gap: var(--spacing--2xs);
-	padding: var(--spacing--2xs) var(--spacing--lg);
-	min-height: var(--spacing--xl);
-	border-bottom: var(--border-width) var(--border-style) var(--callout--border-color--warning);
-	background-color: var(--callout--color--background--warning);
-}
-
-.pinnedIcon {
-	flex-shrink: 0;
-	color: var(--callout--icon-color--warning);
-}
-
-.pinnedText {
-	color: var(--callout--color--text--warning);
-}
-
-.barAction {
-	margin-left: auto;
-}
-
-/* A full-width strip under the header, as the body of the form steps is flush. */
-.viewingBar {
-	display: flex;
-	align-items: center;
-	gap: var(--spacing--2xs);
-	padding: var(--spacing--xs) var(--spacing--lg);
-	border-bottom: var(--border);
-	background-color: var(--color--background--light-2);
-	color: var(--color--text--shade-1);
-}
-
-.compareBar,
-.syncedBar {
-	display: flex;
-	align-items: center;
-	gap: var(--spacing--2xs);
-	padding: var(--spacing--2xs) var(--spacing--lg);
-	border-bottom: var(--border);
-	background-color: var(--color--background--light-2);
-}
-
-.syncedBar {
-	flex-wrap: wrap;
-}
-
-.syncedInfo {
-	display: flex;
-	align-items: center;
-	gap: var(--spacing--2xs);
-	flex: 1;
-	min-width: 0;
-}
-
-.sourceLink {
-	color: var(--color--text--shade-1);
-	text-decoration: underline;
-	overflow-wrap: anywhere;
-}
-
 .compareSelect {
 	width: calc(var(--spacing--3xl) + var(--spacing--xs));
 }
 
-.compareDone {
-	margin-left: auto;
-}
-
 .versionsButtonActive {
 	background-color: var(--background--active);
-}
-
-/* The form steps have a flush body, so their callouts keep the body inset themselves. */
-.calloutInset {
-	margin: var(--spacing--md) var(--spacing--lg) 0;
 }
 
 /* The file list runs to the edges of the modal and each column keeps its own inset. The modal has
@@ -2403,33 +2235,19 @@ function onRemove() {
 	gap: 0;
 	align-items: stretch;
 	width: auto;
-	flex: 1;
+	/* Let the body scroll past notices before they squeeze the file panes out of view. */
+	flex: 1 1 0px;
+	min-height: min(16rem, 50dvh);
 }
 
-/* Nested, so it wins over the file list's own background. */
-.contentFlush .fileColumn {
-	background-color: var(--background--subtle);
-}
-
-.formColumn {
-	flex: 1;
-	padding: var(--spacing--md) var(--spacing--lg);
+/* Compare mode has no footer, so the file list sits on the bottom edge of the dialog. The dialog
+   does not clip its content, so the sidebar rounds the corner that sits on the frame. */
+.contentAtFrameEnd :global([data-test-id='sidebar']) {
+	border-end-start-radius: var(--radius--lg);
 }
 
 .footerHint {
 	text-align: right;
-}
-
-@container skill-editor (max-width: 480px) {
-	.inlineContent {
-		flex-direction: column;
-	}
-
-	.inlineContent .fileColumn {
-		width: 100%;
-		border-right: none;
-		border-bottom: var(--border);
-	}
 }
 
 .recommendedSkillSource {
@@ -2439,10 +2257,6 @@ function onRemove() {
 @media (max-width: 480px) {
 	.content {
 		flex-direction: column;
-	}
-
-	.syncedInfo {
-		flex-basis: 100%;
 	}
 }
 </style>

@@ -4,6 +4,8 @@ import { workflowIdLocator } from '../shared/WorkflowLocator';
 
 type Fields = Record<string, Partial<INodeProperties>>;
 
+const REQUEST_BODY = 'body';
+
 const projectRoleField: Partial<INodeProperties> = {
 	displayName: 'Role Name or ID',
 	type: 'options',
@@ -13,10 +15,32 @@ const projectRoleField: Partial<INodeProperties> = {
 		'Choose from the list, or specify an ID using an <a href="https://docs.n8n.io/code/expressions/">expression</a>',
 };
 
+const aiPreferenceWriteScope: Partial<INodeProperties> = {
+	default: 'user',
+	noDataExpression: true,
+};
+
+const globalRoleField: Partial<INodeProperties> = {
+	displayName: 'Role Name or ID',
+	type: 'options',
+	typeOptions: { loadOptionsMethod: 'getGlobalRoles' },
+	default: 'global:member',
+	description:
+		'Choose from the list, or specify an ID using an <a href="https://docs.n8n.io/code/expressions/">expression</a>',
+};
+
 interface Overrides {
 	'*'?: { fields: Fields };
 	[operationId: string]:
-		| { exclude?: string; flatten?: string; fields?: Fields; default?: true }
+		| {
+				exclude?: string;
+				summary?: string;
+				flatten?: string;
+				pagination?: 'offset';
+				eslintDisable?: string[];
+				fields?: Fields;
+				default?: true;
+		  }
 		| undefined;
 }
 
@@ -26,6 +50,7 @@ export const overrides = {
 	'*': {
 		fields: {
 			workflowId: workflowIdLocator,
+			aiPreferenceId: { displayName: 'AI Preference ID' },
 			idempotencyKey: {
 				hint: 'Use the same key only to retry the same request, for example {{ $execution.id }}-{{ $runIndex }}-{{ $itemIndex }}',
 			},
@@ -47,11 +72,9 @@ export const overrides = {
 	unpublishAgent: { exclude: 'Not reviewed yet' },
 	updateAgent: { exclude: 'Not reviewed yet' },
 
-	createAiPreference: { exclude: 'Not reviewed yet' },
-	deleteAiPreference: { exclude: 'Not reviewed yet' },
-	getAiPreference: { exclude: 'Not reviewed yet' },
-	listAiPreferences: { exclude: 'Not reviewed yet' },
-	updateAiPreference: { exclude: 'Not reviewed yet' },
+	createAiPreference: { fields: { scope: aiPreferenceWriteScope } },
+	listAiPreferences: { default: true, fields: { scope: { default: 'project' } } },
+	updateAiPreference: { fields: { scope: aiPreferenceWriteScope } },
 
 	generateAudit: {
 		default: true,
@@ -64,13 +87,15 @@ export const overrides = {
 	uninstallPackage: { exclude: 'Not reviewed yet' },
 	updatePackage: { exclude: 'Not reviewed yet' },
 
-	createCredential: { default: true },
-	getCredential: { exclude: 'Not reviewed yet' },
-	getCredentialDependencies: { exclude: 'Not reviewed yet' },
-	getCredentials: { exclude: 'Not reviewed yet' },
-	testCredential: { exclude: 'Not reviewed yet' },
-	transferCredential: { exclude: 'Not reviewed yet' },
-	updateCredential: { exclude: 'Not reviewed yet' },
+	getCredentials: { default: true },
+	updateCredential: {
+		fields: {
+			isPartialData: { default: true },
+			data: {
+				hint: 'Replaces all stored data. To change only some keys, add Is Partial Data and turn it on.',
+			},
+		},
+	},
 
 	createCredentialTypePolicyDocument: { exclude: 'Not reviewed yet' },
 	deleteCredentialTypePolicyDocument: { exclude: 'Not reviewed yet' },
@@ -103,26 +128,29 @@ export const overrides = {
 
 	getDiscover: { exclude: 'Not reviewed yet' },
 
-	cancelTestRun: { exclude: 'Not reviewed yet' },
-	createTestRun: { exclude: 'Not reviewed yet' },
-	getTestCases: { exclude: 'Not reviewed yet' },
-	getTestRun: { exclude: 'Not reviewed yet' },
-	getTestRuns: { exclude: 'Not reviewed yet' },
+	getTestRuns: {
+		default: true,
+		fields: { status: { default: 'completed' } },
+	},
 
 	getExecution: { fields: { redactExecutionData: { default: true } } },
-	getExecutionTags: { exclude: 'Not reviewed yet' },
 	getExecutions: {
 		default: true,
 		fields: { redactExecutionData: { default: true }, status: { default: 'success' } },
 	},
-	retryExecution: { exclude: 'Not reviewed yet' },
-	stopExecution: { exclude: 'Not reviewed yet' },
-	stopManyExecutions: { exclude: 'Not reviewed yet' },
-	updateExecutionTags: { exclude: 'Not reviewed yet' },
+	updateExecutionTags: {
+		fields: {
+			[REQUEST_BODY]: {
+				displayName: 'Tags',
+				hint: 'Replaces all tags of the execution, for example [{"id": "2tUt1wbLX592XDdX"}]',
+			},
+		},
+	},
 
 	assignExecutionLimitPolicyProjects: { exclude: 'Not reviewed yet' },
 	createExecutionLimitPolicy: { exclude: 'Not reviewed yet' },
 	deleteExecutionLimitPolicy: { exclude: 'Not reviewed yet' },
+	deleteExecutionLimitScopePolicy: { exclude: 'Not reviewed yet' },
 	deleteProjectExecutionLimit: { exclude: 'Not reviewed yet' },
 	duplicateExecutionLimitPolicy: { exclude: 'Not reviewed yet' },
 	getExecutionLimitPolicy: { exclude: 'Not reviewed yet' },
@@ -140,11 +168,15 @@ export const overrides = {
 	unassignExecutionLimitPolicyProjects: { exclude: 'Not reviewed yet' },
 	updateExecutionLimitPolicy: { exclude: 'Not reviewed yet' },
 
-	createFolder: { exclude: 'Not reviewed yet' },
-	deleteFolder: { exclude: 'Not reviewed yet' },
-	getFolder: { exclude: 'Not reviewed yet' },
-	listFolders: { exclude: 'Not reviewed yet' },
-	updateFolder: { exclude: 'Not reviewed yet' },
+	listFolders: {
+		default: true,
+		pagination: 'offset',
+		eslintDisable: ['n8n-nodes-base/node-param-description-miscased-id'],
+		fields: {
+			take: { default: 100 },
+			select: { placeholder: '["name","workflowCount"]' },
+		},
+	},
 
 	getInsightsSummary: { exclude: 'Not reviewed yet' },
 
@@ -172,14 +204,9 @@ export const overrides = {
 	replaceNodeTypePolicyAttachments: { exclude: 'Not reviewed yet' },
 	updateNodeTypePolicyDocument: { exclude: 'Not reviewed yet' },
 
-	addUsersToProject: { default: true, flatten: 'relations', fields: { role: projectRoleField } },
-	changeUserRoleInProject: { exclude: 'Not reviewed yet' },
-	createProject: { exclude: 'Not reviewed yet' },
-	deleteProject: { exclude: 'Not reviewed yet' },
-	deleteUserFromProject: { exclude: 'Not reviewed yet' },
-	getProjectUsers: { exclude: 'Not reviewed yet' },
-	getProjects: { exclude: 'Not reviewed yet' },
-	updateProject: { exclude: 'Not reviewed yet' },
+	addUsersToProject: { flatten: 'relations', fields: { role: projectRoleField } },
+	changeUserRoleInProject: { fields: { role: projectRoleField } },
+	getProjects: { default: true },
 
 	addProjectToPromotionEnvironment: { exclude: 'Not reviewed yet' },
 	applyPackage: { exclude: 'Not reviewed yet' },
@@ -200,6 +227,7 @@ export const overrides = {
 	getPromotionEnvironment: { exclude: 'Not reviewed yet' },
 	getPromotionEnvironmentMissingProjects: { exclude: 'Not reviewed yet' },
 	getPromotionEnvironmentProjects: { exclude: 'Not reviewed yet' },
+	getPromotionEnvironmentApplyPackageProjects: { exclude: 'Not reviewed yet' },
 	getPromotionEnvironments: { exclude: 'Not reviewed yet' },
 	getPromotionProvider: { exclude: 'Not reviewed yet' },
 	getPromotionProviderRepositories: { exclude: 'Not reviewed yet' },
@@ -260,24 +288,39 @@ export const overrides = {
 
 	getTags: { default: true },
 
-	changeRole: { exclude: 'Not reviewed yet' },
-	createUser: { exclude: 'Not reviewed yet' },
-	deleteUser: { exclude: 'Not reviewed yet' },
-	getUser: { default: true },
-	getUsers: { exclude: 'Not reviewed yet' },
+	changeRole: { fields: { newRoleName: globalRoleField } },
+	createUser: {
+		summary: 'Create a user',
+		flatten: REQUEST_BODY,
+		fields: {
+			email: {
+				placeholder: 'name@email.com',
+				hint: 'If a user with this email already exists, the node returns no item for it',
+			},
+			role: globalRoleField,
+		},
+	},
+	deleteUser: {
+		fields: {
+			userId: {
+				hint: 'Without a transfer ID in the options, n8n also deletes the workflows and credentials of the user',
+			},
+		},
+	},
+	getUsers: { default: true },
 
 	getVariables: { default: true, fields: { state: { default: 'empty' } } },
 
 	activateWorkflow: { exclude: 'Deprecated. publishWorkflow replaces it.' },
-	archiveWorkflow: { exclude: 'Not reviewed yet' },
 	deactivateWorkflow: { exclude: 'Deprecated. unpublishWorkflow replaces it.' },
 	getDeprecatedWorkflowVersion: { exclude: 'Deprecated. getWorkflowVersion replaces it.' },
-	getWorkflowDependencies: { exclude: 'Not reviewed yet' },
-	getWorkflowHistory: { exclude: 'Not reviewed yet' },
-	getWorkflowPublicationStatus: { exclude: 'Not reviewed yet' },
-	getWorkflowTags: { exclude: 'Not reviewed yet' },
 	getWorkflows: { default: true },
-	transferWorkflow: { exclude: 'Not reviewed yet' },
-	unarchiveWorkflow: { exclude: 'Not reviewed yet' },
-	updateWorkflowTags: { exclude: 'Not reviewed yet' },
+	updateWorkflowTags: {
+		fields: {
+			body: {
+				displayName: 'Tags',
+				hint: 'Replaces all tags of the workflow, for example [{"id": "2tUt1wbLX592XDdX"}]',
+			},
+		},
+	},
 } satisfies Overrides;

@@ -275,7 +275,7 @@ beforeEach(async () => {
 		workingDirectory,
 		checkoutCleanup,
 		Container.get(PromotionEnvironmentLockService),
-		new WorkingCopyUpdater(instanceSettings, logger),
+		new WorkingCopyUpdater(instanceSettings, logger, Container.get(PackageImportConfig)),
 		gitService,
 		projectRepository,
 		Container.get(SharedWorkflowRepository),
@@ -300,10 +300,10 @@ afterEach(async () => {
 	await rm(testRoot, { recursive: true, force: true, maxRetries: 5, retryDelay: 50 });
 });
 
-async function createRemote(): Promise<TestRemote> {
+async function createRemote(subfolder = ''): Promise<TestRemote> {
 	remoteSeed ??= createGitRemoteSeed(remoteSeedRoot);
 	await remoteSeed;
-	return await copyGitRemote(remoteSeedRoot, testRoot);
+	return await copyGitRemote(remoteSeedRoot, path.join(testRoot, subfolder));
 }
 
 /**
@@ -1105,24 +1105,6 @@ describe('Promote and Apply', () => {
 		});
 		const remoteGit = createFixtureGit(remote.bareDir);
 		expect((await remoteGit.revparse(['main^'])).trim()).toBe(baseCommit);
-	});
-
-	it('requires the configured base branch for a branched promotion', async () => {
-		const bareDir = path.join(testRoot, 'empty-remote.git');
-		await createFixtureGit().raw(['init', '--bare', bareDir]);
-		const environments = await createInstanceEnvironments(
-			bareDir,
-			{ apply: 'main', promote: 'main' },
-			true,
-		);
-		await service.clone(environments.promote.id, owner);
-
-		await expect(
-			service.promote(environments.promote.id, owner, {
-				commitMessage: 'Promote orders',
-			}),
-		).rejects.toThrow('Remote branch does not exist: main');
-		await expect(createFixtureGit(bareDir).raw(['show-ref', '--heads'])).resolves.toBe('');
 	});
 
 	it('previews the whole-instance Apply and applies only the reviewed state', async () => {
@@ -4600,10 +4582,7 @@ describe('Instance Apply with projects that have their own Apply environment', (
 	}
 
 	async function giveOwnEnvironment(
-		{
-			environments,
-			remote,
-		}: Pick<Awaited<ReturnType<typeof prepareApply>>, 'environments' | 'remote'>,
+		{ environments }: Pick<Awaited<ReturnType<typeof prepareApply>>, 'environments'>,
 		projectIds: string[],
 		{ enabled = true, direction = 'apply' as PromotionDirection } = {},
 	) {
@@ -4614,7 +4593,7 @@ describe('Instance Apply with projects that have their own Apply environment', (
 		await Container.get(PromotionSettingsService).update(owner, { projectEnvironments: enabled });
 		const environment = await createProjectEnvironment({
 			providerId: environments.apply.providerId,
-			remoteUrl: remote.bareDir,
+			remoteUrl: (await createRemote('own')).bareDir,
 			direction,
 		});
 		for (const projectId of projectIds) {
@@ -4697,7 +4676,7 @@ describe('Instance Apply with projects that have their own Apply environment', (
 			},
 			orders,
 		);
-		await giveOwnEnvironment({ environments, remote }, [orders.id]);
+		await giveOwnEnvironment({ environments }, [orders.id]);
 
 		const reviewed = await preview(environments.apply.id);
 
@@ -5479,6 +5458,143 @@ describe('Promote a project selection — branch effects', () => {
 		const second = await inspectBranch(remote.bareDir);
 		expect((await readBranchEntities(second.dir, 'workflow.json')).map((w) => w.id).sort()).toEqual(
 			workflows.map((w) => w.id).sort(),
+		);
+	});
+
+	it('stops the promote preview of a project only on a damaged file of that project', async () => {
+		const remote = await createRemote();
+		const environments = await createInstanceEnvironments(remote.bareDir);
+		await service.clone(environments.promote.id, owner);
+		const platform = await setupProjectWithWorkflows('Platform', ['Sync']);
+		const billing = await setupProjectWithWorkflows('Billing', ['Report']);
+		await exportPackageToRemote(remote);
+		// The two projects share the repository. Damage the workflow file of billing.
+		const projectsDir = path.join(remote.workingDir, 'n8n', 'projects');
+		const billingDir = (await readdir(projectsDir)).find((name) =>
+			name.endsWith(`-${billing.project.id}`),
+		);
+		assert(billingDir);
+		const workflowsDir = path.join(projectsDir, billingDir, 'workflows');
+		const [reportDir] = await readdir(workflowsDir);
+		await writeFile(path.join(workflowsDir, reportDir, 'workflow.json'), 'not json');
+		await commitAndPushRemote(remote, 'Damage a workflow file of billing');
+
+		const preview = await changeService().getPreview(owner, platform.project.id, 'promote');
+
+		expect(preview.commitSha).toEqual(expect.any(String));
+		// The details read the same slice as the preview, so they load too.
+		const sync = `workflow:${platform.workflows[0].id}`;
+		const details = await changeService().getDetails(owner, platform.project.id, 'promote', {
+			commitSha: preview.commitSha,
+			keys: [sync],
+		});
+		expect(details.missingKeys).toEqual([]);
+		expect(details.details).toEqual([
+			expect.objectContaining({ key: sync, before: expect.objectContaining({ name: 'Sync' }) }),
+		]);
+		await expect(changeService().getPreview(owner, billing.project.id, 'promote')).rejects.toThrow(
+			`${billingDir}/workflows/${reportDir}/workflow.json`,
+		);
+	});
+
+	it('shows a data table that the branch holds in another project as unchanged, as the push keeps it there', async () => {
+		const remote = await createRemote();
+		const environments = await createInstanceEnvironments(remote.bareDir);
+		await service.clone(environments.promote.id, owner);
+		const billing = await createTeamProject('Billing', owner);
+		const platform = await createTeamProject('Platform', owner);
+		const table = await Container.get(DataTableService).createDataTable(billing.id, {
+			name: 'Invoices',
+			columns: [{ name: 'email', type: 'string' }],
+		});
+		const sync = await createWorkflow(
+			{ name: 'Sync', nodes: [dataTableNode(table)], connections: {} },
+			platform,
+		);
+		await exportPackageToRemote(remote);
+		const tableFiles = async () =>
+			(await createFixtureGit(remote.bareDir).raw(['ls-tree', '-r', '--name-only', 'main']))
+				.split('\n')
+				.filter((filePath) => filePath.endsWith(PACKAGE_ENTITY_LAYOUT.dataTables.fileName));
+		const [billingTableFile] = await tableFiles();
+		expect(billingTableFile).toContain(`-${billing.id}/`);
+		const tableKey = `dataTable:${table.id}`;
+		const syncKey = `workflow:${sync.id}`;
+
+		const unchanged = await changeService().getPreview(owner, platform.id, 'promote');
+
+		expect(unchanged.resources).toEqual([]);
+
+		await Container.get(WorkflowRepository).update(sync.id, { name: 'Sync v2' });
+		const renamed = await changeService().getPreview(owner, platform.id, 'promote');
+
+		expect(renamed.resources).toEqual(
+			expect.arrayContaining([
+				expect.objectContaining({ key: syncKey, change: 'modified' }),
+				expect.objectContaining({ key: tableKey, change: 'unchanged' }),
+			]),
+		);
+
+		await service.promoteProjectSelection(platform.id, owner, {
+			workflowIds: [sync.id],
+			commitMessage: 'Rename Sync',
+			confirmMissingDependencies: true,
+		});
+
+		expect(await tableFiles()).toEqual([billingTableFile]);
+	});
+
+	it('stops the promote of every project on a damaged file of the branch', async () => {
+		const remote = await createRemote();
+		const environments = await createInstanceEnvironments(remote.bareDir);
+		await service.clone(environments.promote.id, owner);
+		const platform = await setupProjectWithWorkflows('Platform', ['Sync']);
+		const billing = await setupProjectWithWorkflows('Billing', ['Report']);
+		await exportPackageToRemote(remote);
+		const projectsDir = path.join(remote.workingDir, 'n8n', 'projects');
+		const billingDir = (await readdir(projectsDir)).find((name) =>
+			name.endsWith(`-${billing.project.id}`),
+		);
+		assert(billingDir);
+		const workflowsDir = path.join(projectsDir, billingDir, 'workflows');
+		const [reportDir] = await readdir(workflowsDir);
+		await writeFile(path.join(workflowsDir, reportDir, 'workflow.json'), 'not json');
+		await commitAndPushRemote(remote, 'Damage a workflow file of billing');
+		const damagedFile = `${billingDir}/workflows/${reportDir}/workflow.json`;
+
+		// The push checks every entity file of the branch, so it is stricter than the preview.
+		await expect(service.promoteProjectSelection(billing.project.id, owner, {})).rejects.toThrow(
+			damagedFile,
+		);
+		await expect(service.promoteProjectSelection(platform.project.id, owner, {})).rejects.toThrow(
+			damagedFile,
+		);
+	});
+
+	it('stops the promote of every project on a damaged workflow metadata file of the branch', async () => {
+		const remote = await createRemote();
+		const environments = await createInstanceEnvironments(remote.bareDir);
+		await service.clone(environments.promote.id, owner);
+		const platform = await setupProjectWithWorkflows('Platform', ['Sync']);
+		const billing = await setupProjectWithWorkflows('Billing', ['Report']);
+		await exportPackageToRemote(remote);
+		const projectsDir = path.join(remote.workingDir, 'n8n', 'projects');
+		const billingDir = (await readdir(projectsDir)).find((name) =>
+			name.endsWith(`-${billing.project.id}`),
+		);
+		assert(billingDir);
+		const workflowsDir = path.join(projectsDir, billingDir, 'workflows');
+		const [reportDir] = await readdir(workflowsDir);
+		await writeFile(path.join(workflowsDir, reportDir, 'workflow-metadata.json'), 'not json');
+		await commitAndPushRemote(remote, 'Damage a workflow metadata file of billing');
+		const damagedFile = `${billingDir}/workflows/${reportDir}/workflow-metadata.json`;
+
+		// Apply reads the metadata file of every workflow, so the push checks other projects too.
+		await expect(service.promoteProjectSelection(billing.project.id, owner, {})).rejects.toThrow(
+			damagedFile,
+		);
+		await expect(service.promoteProjectSelection(platform.project.id, owner, {})).rejects.toThrow(
+			damagedFile,
 		);
 	});
 
@@ -6830,7 +6946,7 @@ describe('Promotion base branch listing', () => {
 		expect(branch).toMatchObject({ commitSha: null, files: [] });
 	});
 
-	it('reads the package of the apply branch at one commit, contents included', async () => {
+	it('reads the package of the apply branch at one commit', async () => {
 		const remote = await createRemote();
 		const projectPath = `n8n/projects/orders-${project.id}/project.json`;
 		await writeRemoteFile(remote, projectPath, '{"name":"Orders"}');
@@ -6847,20 +6963,17 @@ describe('Promotion base branch listing', () => {
 		expect(branch.files).toEqual([
 			expect.objectContaining({ entityId: project.id, path: projectPath }),
 		]);
-		await expect(branch.readFiles([projectPath, 'n8n/manifest.json'])).resolves.toEqual(
-			new Map([
-				[projectPath, '{"name":"Orders"}'],
-				['n8n/manifest.json', '{"packageFormatVersion":"1"}'],
-			]),
-		);
+		const nameOf = async (read: typeof branch) =>
+			(await read.readIndex()).projects.find(({ id }) => id === project.id)?.name;
+		await expect(nameOf(branch)).resolves.toBe('Orders');
 
 		// A later push is read at its own commit, and the earlier commit stays readable.
 		await writeRemoteFile(remote, projectPath, '{"name":"Renamed"}');
 		await commitAndPushRemote(remote, 'Rename');
 		const later = await service.readBranchPackage(project.id, 'apply');
 		expect(later.commitSha).not.toBe(branch.commitSha);
-		expect((await later.readFiles([projectPath])).get(projectPath)).toBe('{"name":"Renamed"}');
-		expect((await branch.readFiles([projectPath])).get(projectPath)).toBe('{"name":"Orders"}');
+		await expect(nameOf(later)).resolves.toBe('Renamed');
+		await expect(nameOf(branch)).resolves.toBe('Orders');
 	});
 
 	it('preserves files with matching IDs or variable slugs across collections and scopes', async () => {

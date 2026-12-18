@@ -13,6 +13,11 @@ import type { IDataObject, ISupplyDataFunctions, ITaskMetadata, JsonObject } fro
 import { NodeConnectionTypes, NodeError, NodeOperationError } from 'n8n-workflow';
 
 import { buildChatGenAiAttributes, type GenAiProviderName } from '../gen-ai';
+import {
+	LangChainUsageTracker,
+	type LangChainUsageTarget,
+} from '../model-usage/langchain-usage-tracker';
+import { credentialFromNode, providerFromCredentials } from '../model-usage/providers';
 import { extractRespondingModel, toRunDataGeneration } from './extract-responding-model';
 import { logAiEvent } from './log-ai-event';
 import { redactHeaderValues } from './redact-headers';
@@ -187,6 +192,8 @@ export class N8nLlmTracing extends BaseCallbackHandler {
 
 	#parentRunIndex?: number;
 
+	private readonly usageTracker = new LangChainUsageTracker();
+
 	/**
 	 * A map to associate LLM run IDs to run details.
 	 * Key: Unique identifier for each LLM run (run ID)
@@ -243,7 +250,41 @@ export class N8nLlmTracing extends BaseCallbackHandler {
 		return await estimateTokensFromStringList(list, embeddingModel);
 	}
 
+	/**
+	 * Where this node reports its model calls, or `undefined` while capture is off. The provider
+	 * comes from the credential: nodes built on the OpenAI client, such as DeepSeek, report
+	 * `openai` to LangChain.
+	 */
+	private modelUsageTarget(): LangChainUsageTarget | undefined {
+		try {
+			const sink = this.executionFunctions.getModelUsageSink?.();
+			if (!sink) return undefined;
+			const { credentials } = this.executionFunctions.getNode();
+			return {
+				sink,
+				context: this.executionFunctions.getModelUsageContext?.() ?? { callerType: 'node' },
+				provider: providerFromCredentials(Object.keys(credentials ?? {})),
+				credential: credentialFromNode(credentials),
+			};
+		} catch {
+			// Capture must never break the node.
+			return undefined;
+		}
+	}
+
+	private hasModelUsageSink(): boolean {
+		try {
+			return this.executionFunctions.getModelUsageSink?.() !== undefined;
+		} catch {
+			return false;
+		}
+	}
+
 	async handleLLMEnd(output: LLMResult, runId: string) {
+		// Read model usage before the generations are reduced to their run-data shape below.
+		const usageTarget = this.modelUsageTarget();
+		if (usageTarget) this.usageTracker.end(output, runId, usageTarget);
+
 		// The fallback should never happen since handleLLMStart should always set the run details
 		// but just in case, we set the index to the length of the runsMap
 		const runDetails = this.runsMap[runId] ?? { index: Object.keys(this.runsMap).length };
@@ -340,6 +381,7 @@ export class N8nLlmTracing extends BaseCallbackHandler {
 		_tags?: string[],
 		metadata?: Record<string, unknown>,
 	) {
+		if (this.hasModelUsageSink()) this.usageTracker.start(runId, metadata);
 		const estimatedTokens = await this.estimateTokensFromStringList(prompts);
 		const sourceNodeRunIndex =
 			this.#parentRunIndex !== undefined
@@ -379,6 +421,7 @@ export class N8nLlmTracing extends BaseCallbackHandler {
 	}
 
 	async handleLLMError(error: IDataObject | Error, runId: string, parentRunId?: string) {
+		this.usageTracker.discard(runId);
 		const runDetails = this.runsMap[runId] ?? { index: Object.keys(this.runsMap).length };
 
 		stripNonXHeaders(error);
