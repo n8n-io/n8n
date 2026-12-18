@@ -327,6 +327,11 @@ export class DescriptionTranslator {
 		}
 
 		// A credential type has no resource and no operation, so a parameter has one key.
+		//
+		// The file of a credential type also holds the keys of the two domain restriction
+		// parameters (`DOMAIN_RESTRICTION_FIELDS`), which n8n adds to almost every credential type.
+		// So an operator repeats the same keys in each credential file. The ticket API-784 moves
+		// these keys to one shared file for each language.
 		return {
 			...credential,
 			properties: credential.properties.map((property) =>
