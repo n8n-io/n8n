@@ -304,10 +304,6 @@ export type SentryPluginOptions = {
 	router?: Router;
 };
 
-/**
- * The name of the current route, or of its closest named parent route.
- * Route names have few values and stay the same for each page, so they are good tag values.
- */
 function getRouteArea(route: RouteLocationNormalized): string | undefined {
 	for (let index = route.matched.length - 1; index >= 0; index--) {
 		const { name } = route.matched[index];
