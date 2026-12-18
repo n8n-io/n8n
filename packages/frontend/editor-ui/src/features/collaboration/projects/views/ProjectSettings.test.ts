@@ -1981,6 +1981,7 @@ describe('ProjectSettings', () => {
 		}
 
 		beforeEach(() => {
+			openPage('members');
 			restApi.getServiceAccounts.mockReset();
 			restApi.getServiceAccounts.mockResolvedValue({ items: [serviceAccount], count: 1 });
 		});

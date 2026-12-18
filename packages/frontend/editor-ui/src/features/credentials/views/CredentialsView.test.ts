@@ -61,6 +61,11 @@ const router = createRouter({
 			component: { template: '<div></div>' },
 		},
 		{
+			path: '/shared/credentials',
+			name: VIEWS.SHARED_CREDENTIALS,
+			component: { template: '<div></div>' },
+		},
+		{
 			path: '/entity-un-authorized',
 			name: VIEWS.ENTITY_UNAUTHORIZED,
 			component: { template: '<div></div>' },
