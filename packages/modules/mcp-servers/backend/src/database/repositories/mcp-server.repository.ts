@@ -11,8 +11,10 @@ import { UnexpectedError } from '@n8n/errors';
 import { DataSource, In, IsNull, type EntityManager } from '@n8n/typeorm';
 import { v7 as uuidv7 } from 'uuid';
 
+import { McpServerDraftChangedError } from '../../errors/mcp-server-draft-changed.error';
 import { McpServerUrlReservedError } from '../../errors/mcp-server-url-reserved.error';
 import { McpServerUrlTakenError } from '../../errors/mcp-server-url-taken.error';
+import { diffCapabilities } from '../../utils/mcp-server-changeset';
 import { McpServerPublishEvent } from '../entities/mcp-server-publish-event.entity';
 import { McpServerReservedSlug } from '../entities/mcp-server-reserved-slug.entity';
 import { McpServerTool } from '../entities/mcp-server-tool.entity';
@@ -38,10 +40,13 @@ export type McpServerRecord = {
 	deletedAt: Date | null;
 	draftVersionId: string;
 	publishedVersionId: string | null;
+	hasPendingChanges: boolean;
 	previewAccess: McpServerPreviewAccess;
 	pointer: McpServerPointer;
 	versionId: string;
 	versionNumber: number | null;
+	/** The number of the published version. `null` when the server is not published. */
+	publishedVersionNumber: number | null;
 	name: string;
 	slug: string;
 	description: string;
@@ -97,10 +102,12 @@ function toRecord(
 		deletedAt: server.deletedAt,
 		draftVersionId: server.draftVersionId,
 		publishedVersionId: server.publishedVersionId,
+		hasPendingChanges: server.draftVersionId !== server.publishedVersionId,
 		previewAccess: server.previewAccess,
 		pointer,
 		versionId: version.id,
 		versionNumber: version.number,
+		publishedVersionNumber: published?.number ?? null,
 		name: version.name,
 		slug: version.slug,
 		description: version.description,
@@ -176,7 +183,7 @@ export class McpServerRepository {
 		return record ?? null;
 	}
 
-	/** Reads a server row and locks it for update on Postgres, so that saves serialize. */
+	/** Reads a server row and locks it for update on Postgres. A row that another write locked answers 409. */
 	async lockInProject(
 		projectId: string,
 		serverId: string,
@@ -189,10 +196,16 @@ export class McpServerRepository {
 				'server.id = :serverId AND server.projectId = :projectId AND server.deletedAt IS NULL',
 				{ serverId, projectId },
 			);
-		if (manager.connection.options.type === 'postgres') {
-			query.setLock('pessimistic_write');
+		if (manager.connection.options.type !== 'postgres') return await query.getOne();
+		// A second write of the same server fails at once and does not wait. A wait holds a pool
+		// connection, and the first write can need another connection to finish.
+		query.setLock('pessimistic_write').setOnLocked('nowait');
+		try {
+			return await query.getOne();
+		} catch (error) {
+			if (isLockNotAvailable(error)) throw new McpServerDraftChangedError();
+			throw error;
 		}
-		return await query.getOne();
 	}
 
 	/**
@@ -203,12 +216,64 @@ export class McpServerRepository {
 		slug: string,
 		ctx: OperationContext = {},
 	): Promise<McpServerRecord | null> {
-		const manager = this.table.managerFor(ctx);
-		const server = await manager
+		return await this.findBySlug(slug, 'published', ctx);
+	}
+
+	/**
+	 * The server that the preview URL with this slug serves, with the fields of its draft. A URL
+	 * change in the draft moves the preview at once.
+	 */
+	async findByDraftSlug(slug: string, ctx: OperationContext = {}): Promise<McpServerRecord | null> {
+		return await this.findBySlug(slug, 'draft', ctx);
+	}
+
+	private async findBySlug(
+		slug: string,
+		pointer: McpServerPointer,
+		ctx: OperationContext,
+	): Promise<McpServerRecord | null> {
+		const column = pointer === 'draft' ? 'draftVersionId' : 'publishedVersionId';
+		const server = await this.table
+			.managerFor(ctx)
 			.createQueryBuilder(McpServer, 'server')
-			.innerJoin(McpServerVersion, 'version', 'version.id = server.publishedVersionId')
+			.innerJoin(McpServerVersion, 'version', `version.id = server.${column}`)
 			.where('version.slug = :slug AND server.deletedAt IS NULL', { slug })
 			.getOne();
+		if (!server) return null;
+		const [record] = await this.toRecords([server], pointer, ctx);
+		return record ?? null;
+	}
+
+	/** A share link can use the draft slug or the last live slug if the draft has a new URL. */
+	async hasUnpublishedSlug(slug: string): Promise<boolean> {
+		const query = this.table.manager.createQueryBuilder(McpServer, 'server');
+		const lastPublished = query
+			.subQuery()
+			.select('live.id')
+			.from(McpServerVersion, 'live')
+			.where('live.serverId = server.id AND live.number IS NOT NULL')
+			.orderBy('live.number', 'DESC')
+			.limit(1)
+			.getQuery();
+		return await query
+			.innerJoin(McpServerVersion, 'version', 'version.serverId = server.id')
+			.where(
+				'version.slug = :slug AND server.deletedAt IS NULL AND server.publishedVersionId IS NULL',
+				{ slug },
+			)
+			.andWhere(`(version.id = server.draftVersionId OR version.id = ${lastPublished})`)
+			.getExists();
+	}
+
+	/** The server with the fields of its published version. `null` when it is not published. */
+	async findPublishedInProject(
+		projectId: string,
+		serverId: string,
+		ctx: OperationContext = {},
+	): Promise<McpServerRecord | null> {
+		const server = await this.table
+			.managerFor(ctx)
+			.findOneBy(McpServer, { id: serverId, projectId, deletedAt: IsNull() });
 		if (!server) return null;
 		const [record] = await this.toRecords([server], 'published', ctx);
 		return record ?? null;
@@ -294,6 +359,17 @@ export class McpServerRepository {
 				name: version.name,
 				slug: version.slug,
 				description: version.description,
+				updatedAt: new Date(),
+			},
+		);
+	}
+
+	async clearPublished(serverId: string, ctx: OperationContext): Promise<void> {
+		await this.table.managerFor(ctx).update(
+			McpServer,
+			{ id: serverId },
+			{
+				publishedVersionId: null,
 				updatedAt: new Date(),
 			},
 		);
@@ -412,11 +488,41 @@ export class McpServerRepository {
 			.managerFor(ctx)
 			.findBy(McpServerVersion, { id: In([...new Set([...versionIds, ...publishedIds])]) });
 		const byId = new Map(versions.map((version) => [version.id, version]));
-		return servers.flatMap((server) => {
+		// A revert writes a new draft with the same contents. Compare tools only if the
+		// version ids differ and all the server fields match. Batch the reads for the list.
+		const compare: Array<{ draft: McpServerRecord; published: McpServerVersion }> = [];
+		const records = servers.flatMap((server) => {
 			const version = byId.get(pointerOf(server, pointer) ?? '');
+			if (!version) return [];
 			const published = byId.get(server.publishedVersionId ?? '');
-			return version ? [toRecord(server, pointer, version, published)] : [];
+			const record = toRecord(server, pointer, version, published);
+			if (
+				published &&
+				version.id !== published.id &&
+				version.slug === published.slug &&
+				version.name === published.name &&
+				version.description === published.description
+			) {
+				compare.push({ draft: record, published });
+			}
+			return [record];
 		});
+		if (compare.length === 0) return records;
+
+		const ids = compare.flatMap(({ draft, published }) => [draft.versionId, published.id]);
+		const tools = await this.table.managerFor(ctx).findBy(McpServerTool, { versionId: In(ids) });
+		const byVersion = new Map<string, McpServerTool[]>();
+		for (const tool of tools) {
+			const group = byVersion.get(tool.versionId) ?? [];
+			group.push(tool);
+			byVersion.set(tool.versionId, group);
+		}
+		for (const { draft, published } of compare) {
+			draft.hasPendingChanges =
+				diffCapabilities(byVersion.get(draft.versionId) ?? [], byVersion.get(published.id) ?? [])
+					.length > 0;
+		}
+		return records;
 	}
 
 	private async slugStatusIn(
@@ -458,4 +564,10 @@ export class McpServerRepository {
 	private slugError(status: Exclude<McpServerSlugStatus, 'free'>) {
 		return status === 'taken' ? new McpServerUrlTakenError() : new McpServerUrlReservedError();
 	}
+}
+
+/** Postgres code 55P03: a `NOWAIT` lock found the row locked. */
+function isLockNotAvailable(error: unknown): boolean {
+	const driverError = (error as { driverError?: { code?: unknown } } | null)?.driverError;
+	return driverError?.code === '55P03';
 }

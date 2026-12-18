@@ -12,6 +12,7 @@ import {
 	capabilities,
 	capabilityRegistry,
 	componentRegistry,
+	type CollectionPicker,
 	type SkillPicker,
 	type SkillViewer,
 	type SlotToolConnectionItem,
@@ -32,6 +33,8 @@ const api = vi.hoisted(() => ({
 	updateMcpServer: vi.fn(),
 	listToolCandidates: vi.fn(),
 	addWorkflowTools: vi.fn(),
+	listMcpServerFiles: vi.fn(),
+	addCollections: vi.fn(),
 	listSkillCandidates: vi.fn(),
 	addSkills: vi.fn(),
 	updateTool: vi.fn(),
@@ -54,7 +57,11 @@ vi.mock('../mcp-servers.permissions', () => ({
 	getMcpServerPermissions: () => ({ canList: true, canRead: true, ...permissions }),
 }));
 
-const settings = vi.hoisted(() => ({ isAgentsEnabled: true, isSkillsEnabled: true }));
+const settings = vi.hoisted(() => ({
+	isAgentsEnabled: true,
+	isSkillsEnabled: true,
+	moduleSettings: {},
+}));
 vi.mock('@n8n/stores/settings.store', () => ({ useSettingsStore: () => settings }));
 
 const toast = vi.hoisted(() => ({ showError: vi.fn(), showMessage: vi.fn() }));
@@ -219,6 +226,7 @@ function tool(overrides: Partial<McpServerToolResponse> = {}): McpServerToolResp
 		draftSource: 'defaults',
 		position: 0,
 		brokenReason: null,
+		unpublishedChange: null,
 		createdAt: '2026-11-24T10:00:00.000Z',
 		updatedAt: '2026-11-24T10:00:00.000Z',
 		...overrides,
@@ -264,10 +272,24 @@ async function editModalTitle(nextValue: string) {
 	await userEvent.type(input, `${nextValue}{Enter}`);
 }
 
+type ServerState = Pick<
+	McpServerDetailResponse['publishState'],
+	'status' | 'hasPendingChanges' | 'publishedVersionNumber'
+> &
+	Pick<McpServerDetailResponse, 'publishedSlug'>;
+
+const PUBLISHED_STATE: ServerState = {
+	status: 'published',
+	hasPendingChanges: false,
+	publishedVersionNumber: 1,
+	publishedSlug: 'marketing-tools',
+};
+
 function server(
 	tools: McpServerToolResponse[],
 	toolDraftsAvailable = true,
 	description = '',
+	{ publishedSlug, ...publishState }: ServerState = PUBLISHED_STATE,
 ): McpServerDetailResponse {
 	return {
 		id: SERVER_ID,
@@ -275,8 +297,10 @@ function server(
 		project: { name: 'Marketing', type: 'team' },
 		name: 'Marketing tools',
 		slug: 'marketing-tools',
+		publishedSlug,
 		description,
 		draftVersionId: '0198a7a4-0000-7000-8000-00000000d1af',
+		publishState: { ...publishState, draftVersionId: '0198a7a4-0000-7000-8000-00000000d1af' },
 		createdAt: '2026-11-24T10:00:00.000Z',
 		updatedAt: '2026-11-24T10:00:00.000Z',
 		tools,
@@ -368,6 +392,7 @@ beforeEach(() => {
 	permissions.canCreateAgent = true;
 	permissions.canAddAgents = true;
 	settings.isAgentsEnabled = true;
+	settings.moduleSettings = {};
 	settings.isSkillsEnabled = true;
 	componentRegistry.register('agent-modal-multi-step', AgentModalMultiStepStub);
 	componentRegistry.register('tools-connection-modal', ToolsConnectionModalStub);
@@ -400,7 +425,8 @@ describe('McpServerContentsTab', () => {
 			);
 
 			expect(queryByTestId('mcp-server-skills-panel')).not.toBeInTheDocument();
-			expect(queryByTestId('mcp-server-files-panel')).not.toBeInTheDocument();
+			expect(queryByTestId('mcp-server-row-files')).not.toBeInTheDocument();
+			expect(queryByTestId('mcp-server-row-collections')).not.toBeInTheDocument();
 
 			const capabilitiesPanel = await findByTestId('mcp-server-capabilities-panel');
 			const group = capabilitiesPanel.querySelector('[data-divider="between"]');
@@ -439,23 +465,174 @@ describe('McpServerContentsTab', () => {
 		});
 	});
 
+	it('offers uploads when the knowledge module is active but collections are off', async () => {
+		settings.moduleSettings = { knowledge: {} };
+		capabilityRegistry.provide(capabilities.knowledgeCollectionsEnabled, () => false);
+		api.getMcpServer.mockResolvedValue(server([]));
+		api.listMcpServerFiles.mockResolvedValue([]);
+		const { findByTestId } = await render();
+
+		const panel = within(await findByTestId('mcp-server-capabilities-panel'));
+		expect(panel.getByRole('button', { name: 'Upload file' })).toBeEnabled();
+		expect(panel.queryByTestId('mcp-server-row-collections')).not.toBeInTheDocument();
+	});
+
+	it('keeps uploaded files available when the builder links or removes a collection', async () => {
+		settings.moduleSettings = { knowledge: {} };
+		capabilityRegistry.provide(capabilities.knowledgeCollectionsEnabled, () => true);
+		const picker = { open: vi.fn<CollectionPicker['open']>() };
+		capabilityRegistry.provide(capabilities.collectionPicker, picker);
+		api.getMcpServer.mockResolvedValue(server([]));
+		api.listMcpServerFiles.mockResolvedValue([
+			{ id: 'f1', fileName: 'intro.md', mimeType: 'text/markdown', fileSizeBytes: 12 },
+		]);
+		api.addCollections.mockResolvedValue([
+			tool({ id: 'link1', kind: 'collection', targetId: 'c1', toolName: 'Handbook' }),
+		]);
+		api.removeTool.mockResolvedValue(undefined);
+		const { findByTestId, emitted } = await render();
+
+		const panel = within(await findByTestId('mcp-server-capabilities-panel'));
+		expect(await panel.findByRole('button', { name: 'intro.md' })).toBeVisible();
+		expect(panel.getByRole('button', { name: 'Upload file' })).toBeEnabled();
+		await userEvent.click(panel.getByRole('button', { name: 'Add collection' }));
+		const [options] = picker.open.mock.calls[0];
+		await options.onAttach('c1');
+		expect(await panel.findByRole('button', { name: 'Handbook' })).toBeVisible();
+		expect(api.addCollections).toHaveBeenCalledWith(expect.anything(), PROJECT_ID, SERVER_ID, [
+			'c1',
+		]);
+
+		await options.onDetach('c1');
+		expect(panel.queryByRole('button', { name: 'Handbook' })).not.toBeInTheDocument();
+		expect(api.removeTool).toHaveBeenCalledWith(expect.anything(), PROJECT_ID, SERVER_ID, 'link1');
+		expect(panel.getByRole('button', { name: 'intro.md' })).toBeVisible();
+		expect(emitted('draft-changed')).toHaveLength(2);
+	});
+
 	it('lets a read-only user open the collection page without offering to change the server', async () => {
 		capabilityRegistry.provide(capabilities.knowledgeCollectionsEnabled, () => true);
 		permissions.canUpdate = false;
 		const collection = tool({ kind: 'collection', targetId: 'c1', toolName: 'Handbook' });
 		api.getMcpServer.mockResolvedValue(server([collection]));
-		api.getToolDetail.mockResolvedValue(toolDetail(collection));
+		api.getToolDetail.mockResolvedValue(
+			toolDetail({
+				...collection,
+				collection: {
+					collectionId: 'c1',
+					name: 'Handbook',
+					description: null,
+					files: [
+						{
+							fileId: 'f1',
+							name: 'Hours.md',
+							mimeType: 'text/markdown',
+							fileSizeBytes: 12,
+							uri: 'collection://c1/f1',
+						},
+					],
+				},
+			}),
+		);
 		const { findByTestId } = await render();
 
-		const panel = await findByTestId('mcp-server-files-panel');
+		const panel = await findByTestId('mcp-server-row-collections');
 		expect(within(panel).queryByTestId('mcp-server-add-collection')).not.toBeInTheDocument();
 		await userEvent.click(within(panel).getByRole('button', { name: 'Handbook' }));
 
+		expect(await screen.findByText('Hours.md')).toBeVisible();
 		expect(await screen.findByTestId('mcp-collection-dialog-open')).toHaveAttribute(
 			'href',
 			'/settings/context/collections/project-1/c1',
 		);
 		expect(screen.queryByTestId('mcp-collection-dialog-remove')).not.toBeInTheDocument();
+	});
+
+	describe('server URL panel', () => {
+		const urlValue = async (findByTestId: (id: string) => Promise<HTMLElement>) =>
+			within(await findByTestId('mcp-server-url-value')).getByRole('textbox');
+
+		it('shows the test URL of a server that was never published, with Production URL off', async () => {
+			api.getMcpServer.mockResolvedValue(
+				server([], true, '', {
+					status: 'unpublished',
+					hasPendingChanges: true,
+					publishedVersionNumber: null,
+					publishedSlug: null,
+				}),
+			);
+			const { findByTestId } = await render();
+
+			expect(await findByTestId('mcp-server-url-panel')).toHaveTextContent('Server URL');
+			expect(await urlValue(findByTestId)).toHaveValue(
+				'http://localhost:5678/mcp-servers/marketing-tools/preview',
+			);
+			expect(screen.getByRole('radio', { name: 'Production URL' })).toBeDisabled();
+			expect(await findByTestId('mcp-server-url-production-off')).toBeInTheDocument();
+		});
+
+		it('shows the test URL by default while the draft has changes', async () => {
+			api.getMcpServer.mockResolvedValue(
+				server([], true, '', { ...PUBLISHED_STATE, hasPendingChanges: true }),
+			);
+			const { findByTestId } = await render();
+
+			expect(await urlValue(findByTestId)).toHaveValue(
+				'http://localhost:5678/mcp-servers/marketing-tools/preview',
+			);
+			expect(screen.getByRole('radio', { name: 'Test URL' })).toBeChecked();
+		});
+
+		it('shows the production URL with the published slug when the draft has no changes, and switches to the test URL', async () => {
+			api.getMcpServer.mockResolvedValue(
+				server([], true, '', { ...PUBLISHED_STATE, publishedSlug: 'old-tools' }),
+			);
+			const { findByTestId } = await render();
+
+			expect(await urlValue(findByTestId)).toHaveValue(
+				'http://localhost:5678/mcp-servers/old-tools',
+			);
+
+			await userEvent.click(screen.getByRole('radio', { name: 'Test URL' }));
+
+			expect(await urlValue(findByTestId)).toHaveValue(
+				'http://localhost:5678/mcp-servers/marketing-tools/preview',
+			);
+		});
+		it('switches to the test URL after a description save gives the draft changes', async () => {
+			api.getMcpServer.mockResolvedValue(server([], true, 'Pipeline numbers', PUBLISHED_STATE));
+			api.updateMcpServer.mockImplementation(async (_ctx, _projectId, _serverId, body) => ({
+				...server([], true, '', { ...PUBLISHED_STATE, hasPendingChanges: true }),
+				...body,
+			}));
+			const { findByTestId } = await render();
+			expect(await urlValue(findByTestId)).toHaveValue(
+				'http://localhost:5678/mcp-servers/marketing-tools',
+			);
+			expect(screen.getByRole('radio', { name: 'Production URL' })).toBeChecked();
+
+			const input = await findByTestId('mcp-server-description-input');
+			await userEvent.type(input, ' for sales');
+			await fireEvent.blur(input);
+
+			await waitFor(() => expect(screen.getByRole('radio', { name: 'Test URL' })).toBeChecked());
+			expect(await urlValue(findByTestId)).toHaveValue(
+				'http://localhost:5678/mcp-servers/marketing-tools/preview',
+			);
+		});
+
+		it('shows only the production URL to a project viewer, without the test URL choice', async () => {
+			permissions.canUpdate = false;
+			api.getMcpServer.mockResolvedValue(
+				server([], true, '', { ...PUBLISHED_STATE, hasPendingChanges: true }),
+			);
+			const { findByTestId } = await render();
+
+			expect(await urlValue(findByTestId)).toHaveValue(
+				'http://localhost:5678/mcp-servers/marketing-tools',
+			);
+			expect(screen.queryByTestId('mcp-server-url-target')).not.toBeInTheDocument();
+		});
 	});
 
 	describe('description panel', () => {
@@ -1134,7 +1311,7 @@ describe('McpServerContentsTab', () => {
 			await userEvent.clear(nameInput);
 			await userEvent.type(nameInput, 'list_skills');
 			expect(screen.getByTestId('mcp-workflow-add-name-error')).toHaveTextContent(
-				'The server uses this name to give its skills to AI clients. Use another name.',
+				'The server uses this name to give its skills or files to AI clients. Use another name.',
 			);
 			await userEvent.click(addButton);
 			expect(api.addWorkflowTools).not.toHaveBeenCalled();
@@ -1178,7 +1355,7 @@ describe('McpServerContentsTab', () => {
 
 			await userEvent.hover(chip);
 			expect(await screen.findByTestId('tooltip-content')).toHaveTextContent(
-				'The workflow is not published. Calls return an error until you publish it.',
+				'The workflow is not published. It works on the test URL. Publish it before you publish the server.',
 			);
 
 			await userEvent.click(chip);
@@ -1548,6 +1725,80 @@ describe('McpServerContentsTab', () => {
 					message: expect.objectContaining({ children: 'get_campaign_numbers' }),
 				}),
 			);
+		});
+	});
+
+	describe('unpublished changes', () => {
+		it('tells the page that the draft changed after a remove and after a save', async () => {
+			api.getMcpServer.mockResolvedValue(server([tool()]));
+			api.removeTool.mockResolvedValue(undefined);
+			// A save answers with no pencil. Only the list compares with the published version.
+			api.updateTool.mockImplementation(async (_ctx, _projectId, _serverId, _toolId, body) =>
+				tool({ ...body, unpublishedChange: null }),
+			);
+			const { findByTestId, emitted } = await render();
+
+			await userEvent.click(await findByTestId('mcp-tool-chip'));
+			await editModalTitle('get_numbers');
+			api.getMcpServer.mockResolvedValue(server([tool({ unpublishedChange: 'changed' })]));
+			await userEvent.click(await screen.findByTestId('mcp-tool-dialog-save'));
+			await waitFor(() => expect(emitted('draft-changed')).toHaveLength(1));
+			expect(await screen.findByTestId('mcp-tool-chip-unpublished')).toBeInTheDocument();
+
+			await userEvent.click(screen.getByTestId('mcp-tool-chip'));
+			await userEvent.click(await screen.findByTestId('mcp-tool-dialog-remove'));
+			await waitFor(() => expect(emitted('draft-changed')).toHaveLength(2));
+		});
+
+		it('ignores a late pencil update from a save before a revert', async () => {
+			const lateChanges = deferred<McpServerDetailResponse>();
+			api.getMcpServer
+				.mockResolvedValueOnce(server([tool()]))
+				.mockReturnValueOnce(lateChanges.promise);
+			api.updateTool.mockResolvedValueOnce(tool({ toolName: 'get_numbers' }));
+			const { rerender } = await render();
+			await userEvent.click(await screen.findByTestId('mcp-tool-chip'));
+			await editModalTitle('get_numbers');
+			await userEvent.click(await screen.findByTestId('mcp-tool-dialog-save'));
+			await screen.findByText('get_numbers');
+
+			api.getMcpServer.mockResolvedValueOnce(server([tool()]));
+			await rerender({ refreshKey: 1 });
+			await screen.findByText('get_campaign_numbers');
+			lateChanges.resolve(server([tool({ unpublishedChange: 'changed' })]));
+			await flushPromisesAndTicks();
+
+			expect(screen.queryByTestId('mcp-tool-chip-unpublished')).not.toBeInTheDocument();
+		});
+
+		it('drops the pencil of a chip after a reload when the tool is published', async () => {
+			api.getMcpServer.mockResolvedValueOnce(server([tool({ unpublishedChange: 'added' })]));
+			const { findByTestId, rerender } = await render();
+			await findByTestId('mcp-tool-chip-unpublished');
+
+			api.getMcpServer.mockResolvedValueOnce(server([tool()]));
+			await rerender({ refreshKey: 1 });
+
+			await waitFor(() =>
+				expect(screen.queryByTestId('mcp-tool-chip-unpublished')).not.toBeInTheDocument(),
+			);
+		});
+
+		it('shows only "Not published yet" on a chip of a server that was never published', async () => {
+			api.getMcpServer.mockResolvedValue({
+				...server([tool({ unpublishedChange: 'added' })]),
+				publishState: {
+					status: 'unpublished',
+					hasPendingChanges: true,
+					publishedVersionNumber: null,
+					draftVersionId: '0198a7a4-0000-7000-8000-00000000d1af',
+				},
+			});
+			const { findByTestId } = await render();
+
+			await userEvent.hover(await findByTestId('mcp-tool-chip'));
+			expect((await screen.findAllByText('Not published yet')).length).toBeGreaterThan(0);
+			expect(screen.queryByText('Added since the last publish')).not.toBeInTheDocument();
 		});
 	});
 
@@ -2746,7 +2997,8 @@ describe('McpServerContentsTab', () => {
 				{ id: 'skill-1', name: 'Brand voice' },
 				{ id: 'skill-3', name: 'Accessibility check' },
 			]);
-			expect(api.getMcpServer).toHaveBeenCalledTimes(1);
+			// The first load, and the read of the pencils after the save. The chip comes from the add.
+			await waitFor(() => expect(api.getMcpServer).toHaveBeenCalledTimes(2));
 		});
 
 		it('shows an error and keeps the skills when the server refuses a skill', async () => {
@@ -3178,7 +3430,7 @@ describe('McpServerContentsTab', () => {
 			await userEvent.type(nameInput, 'list_skills');
 
 			expect(screen.getByTestId('mcp-agent-add-name-error')).toHaveTextContent(
-				'The server uses this name to give its skills to AI clients. Use another name.',
+				'The server uses this name to give its skills or files to AI clients. Use another name.',
 			);
 		});
 
@@ -3370,7 +3622,7 @@ describe('McpServerContentsTab', () => {
 			await userEvent.click(await findByTestId('mcp-tool-chip'));
 
 			expect(await screen.findByTestId('mcp-tool-dialog-broken-callout')).toHaveTextContent(
-				'The agent is not published. Calls return an error until you publish it.',
+				'The agent is not published. It works on the test URL. Publish it before you publish the server.',
 			);
 		});
 	});

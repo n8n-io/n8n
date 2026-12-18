@@ -1,5 +1,5 @@
 import type { Logger } from '@n8n/backend-common';
-import type { EventService } from '@n8n/backend-services';
+import type { EventService, InstanceWriteAccessService } from '@n8n/backend-services';
 import {
 	SYSTEM_TRUSTED_SOURCE_ID,
 	type ProtectedResource,
@@ -17,6 +17,7 @@ import type { McpServerRunCap } from '../services/mcp-server-run-cap.service';
 import {
 	McpServerRuntimeService,
 	parseInitializeParams,
+	PREVIEW_READ_ONLY_MESSAGE,
 } from '../services/mcp-server-runtime.service';
 import type { WorkflowToolDescription } from '../ports/workflow-tool.port';
 import { mockMcpServerPorts } from './test-utils/ports';
@@ -30,6 +31,7 @@ function makeServer(overrides: Partial<McpServerRecord> = {}): McpServerRecord {
 	return mock<McpServerRecord>({
 		id: SERVER_ID,
 		versionId: PUBLISHED_VERSION_ID,
+		versionNumber: 3,
 		projectId: 'project-1',
 		name: 'Sales tools',
 		slug: 'sales-tools',
@@ -61,8 +63,10 @@ function setup() {
 	const runCap = mock<McpServerRunCap>();
 	const events = mock<EventService>();
 	const logger = mock<Logger>();
+	const instanceWriteAccess = mock<InstanceWriteAccessService>();
 	const ports = mockMcpServerPorts();
 
+	instanceWriteAccess.isReadOnly.mockReturnValue(false);
 	runCap.tryAcquire.mockReturnValue(vi.fn());
 	resources.forServer.mockReturnValue(mock<ProtectedResource>());
 	ports.clients.getName.mockResolvedValue('Claude Code');
@@ -82,9 +86,11 @@ function setup() {
 		ports.skills,
 		logger,
 		ports.clientUsage,
+		ports.files,
+		instanceWriteAccess,
 		ports.collections,
 	);
-	return { service, tools, toolCalls, runCap, events, ports };
+	return { service, tools, toolCalls, runCap, events, ports, instanceWriteAccess };
 }
 
 async function callViaServer(
@@ -93,16 +99,24 @@ async function callViaServer(
 	caller: { userId: string; clientId?: string },
 	toolName: string,
 	args: Record<string, unknown> = {},
+	target: 'published' | 'preview' = 'published',
 ) {
-	const mcp = await service.createServer(server, caller);
+	const mcp = await service.createServer({ server, target }, caller);
+	return await requestViaServer(mcp, 'tools/call', { name: toolName, arguments: args });
+}
+
+async function requestViaServer(
+	mcp: Awaited<ReturnType<McpServerRuntimeService['createServer']>>,
+	method: string,
+	params: Record<string, unknown> = {},
+) {
 	const handlers = (
 		mcp as unknown as {
 			_requestHandlers: Map<string, (req: unknown, extra: unknown) => Promise<unknown>>;
 		}
 	)._requestHandlers;
-	const callHandler = handlers.get('tools/call')!;
-	return await callHandler(
-		{ method: 'tools/call', params: { name: toolName, arguments: args } },
+	return await handlers.get(method)!(
+		{ method, params },
 		{ mcpReq: { envelope: {}, requestState: () => undefined } },
 	);
 }
@@ -141,6 +155,148 @@ describe('parseInitializeParams', () => {
 	});
 });
 
+describe('McpServerRuntimeService reference files', () => {
+	const upload = {
+		id: 'f1',
+		fileName: 'guide.pdf',
+		mimeType: 'application/pdf',
+		fileSizeBytes: 80,
+		createdAt: '2026-12-11T10:00:00.000Z',
+	};
+	const collectionFile = {
+		collectionId: 'c1',
+		fileId: 'f1',
+		name: 'policy.md',
+		mimeType: 'text/markdown',
+		fileSizeBytes: 20,
+	};
+
+	function setupResources() {
+		const { service, tools, ports, events, toolCalls } = setup();
+		const row = makeTool({ kind: 'collection', targetId: 'c1', toolName: 'collection:c1' });
+		tools.listByVersionAndKind.mockImplementation(async (versionId, kind) =>
+			versionId === PUBLISHED_VERSION_ID && kind === 'collection' ? [row] : [],
+		);
+		tools.listByVersion.mockResolvedValue([row]);
+		ports.files.isAvailable.mockReturnValue(true);
+		ports.files.list.mockResolvedValue([upload]);
+		ports.collections.check.mockResolvedValue(
+			new Map([['c1', { available: true, name: 'Policies', description: null }]]),
+		);
+		ports.collections.listFiles.mockResolvedValue([collectionFile]);
+		const create = async () =>
+			await service.createServer(
+				{ server: makeServer(), target: 'published' },
+				{ userId: 'user-1', clientId: 'c1' },
+			);
+		return { create, ports, events, toolCalls };
+	}
+
+	it('lists uploads and collection files once, with separate templates and one pair of tools', async () => {
+		const { create } = setupResources();
+		const mcp = await create();
+		const uploaded = { uri: 'n8n://files/f1', name: 'guide.pdf', mimeType: 'text/plain' };
+		const collected = { uri: 'collection://c1/f1', name: 'policy.md', mimeType: 'text/markdown' };
+		await expect(requestViaServer(mcp, 'resources/list')).resolves.toEqual({
+			resources: [uploaded, { ...collected, title: 'Policies / policy.md', size: 20 }],
+		});
+		await expect(requestViaServer(mcp, 'resources/templates/list')).resolves.toMatchObject({
+			resourceTemplates: [
+				{ uriTemplate: 'n8n://files/{fileId}' },
+				{ uriTemplate: 'collection://{collectionId}/{fileId}' },
+			],
+		});
+		await expect(requestViaServer(mcp, 'tools/list')).resolves.toMatchObject({
+			tools: [{ name: 'list_resources' }, { name: 'read_resource' }],
+		});
+		const list = {
+			files: [uploaded],
+			collections: [{ name: 'Policies', description: null, files: [collected] }],
+		};
+		const listed = (await requestViaServer(mcp, 'tools/call', { name: 'list_resources' })) as {
+			content: Array<{ text: string }>;
+			structuredContent: unknown;
+		};
+		expect(listed.structuredContent).toEqual(list);
+		expect(JSON.parse(listed.content[0].text)).toEqual(list);
+	});
+
+	it('uses one page cursor across uploads and collection files', async () => {
+		const { create, ports } = setupResources();
+		ports.files.list.mockResolvedValue(
+			Array.from({ length: 99 }, (_, i) => ({ ...upload, id: String(i) })),
+		);
+		ports.collections.listFiles.mockResolvedValue([
+			collectionFile,
+			{ ...collectionFile, fileId: 'f2' },
+		]);
+		const mcp = await create();
+		const first = (await requestViaServer(mcp, 'resources/list')) as {
+			resources: Array<{ uri: string }>;
+			nextCursor: string;
+		};
+		expect(first.resources).toHaveLength(100);
+		expect(first.resources.at(-1)?.uri).toBe('collection://c1/f1');
+		expect(first.nextCursor).toBe('100');
+		await expect(
+			requestViaServer(mcp, 'resources/list', { cursor: first.nextCursor }),
+		).resolves.toEqual({ resources: [expect.objectContaining({ uri: 'collection://c1/f2' })] });
+	});
+
+	it.each([
+		['n8n://files/f1', 'Uploaded text', 'text/plain', { fileId: 'f1' }],
+		['collection://c1/f1', 'Collection text', 'text/markdown', { collectionId: 'c1' }],
+	] as const)(
+		'reads %s through either interface and records its source',
+		async (uri, text, mimeType, source) => {
+			const { create, ports, events, toolCalls } = setupResources();
+			ports.files.read.mockImplementation(async ({ projectId, serverId, fileId }) =>
+				projectId === 'project-1' && serverId === SERVER_ID && fileId === 'f1'
+					? { file: upload, content: 'Uploaded text', truncated: false }
+					: null,
+			);
+			ports.collections.readFile.mockImplementation(async (projectId, ids, ref) =>
+				projectId === 'project-1' &&
+				ids.includes(ref.collectionId) &&
+				ref.collectionId === 'c1' &&
+				ref.fileId === 'f1'
+					? { ...collectionFile, text: 'Collection text' }
+					: null,
+			);
+			const mcp = await create();
+			await expect(requestViaServer(mcp, 'resources/read', { uri })).resolves.toEqual({
+				contents: [{ uri, mimeType, text }],
+			});
+			await expect(
+				requestViaServer(mcp, 'tools/call', { name: 'read_resource', arguments: { uri } }),
+			).resolves.toEqual({ content: [{ type: 'text', text }] });
+			const event = { serverId: SERVER_ID, userId: 'user-1', clientName: 'Claude Code', ...source };
+			expect(events.emit.mock.calls).toEqual([
+				['mcp-server-file-read', { ...event, via: 'resource' }],
+				['mcp-server-file-read', { ...event, via: 'tool' }],
+			]);
+			expect(toolCalls.insert).not.toHaveBeenCalled();
+		},
+	);
+
+	it('does not serve an unavailable collection when the server also has uploads', async () => {
+		const { create, ports, events } = setupResources();
+		ports.collections.check.mockResolvedValue(
+			new Map([['c1', { available: false, reason: 'moved' }]]),
+		);
+		const mcp = await create();
+		const uri = 'collection://c1/f1';
+		await expect(requestViaServer(mcp, 'resources/list')).resolves.toMatchObject({
+			resources: [{ uri: 'n8n://files/f1' }],
+		});
+		await expect(requestViaServer(mcp, 'resources/read', { uri })).rejects.toThrow();
+		await expect(
+			requestViaServer(mcp, 'tools/call', { name: 'read_resource', arguments: { uri } }),
+		).resolves.toMatchObject({ isError: true });
+		expect(events.emit).not.toHaveBeenCalled();
+	});
+});
+
 describe('McpServerRuntimeService telemetry', () => {
 	it('tracks initialize with clientInfo fallback to OAuth client name', async () => {
 		const { service, events } = setup();
@@ -168,6 +324,44 @@ describe('McpServerRuntimeService telemetry', () => {
 			capabilities: ['roots'],
 			extensions: [],
 		});
+	});
+
+	it('refuses a Test URL call on a protected instance without a run', async () => {
+		const { service, tools, ports, instanceWriteAccess } = setup();
+		instanceWriteAccess.isReadOnly.mockReturnValue(true);
+		tools.findByName.mockResolvedValue(makeTool());
+
+		const result = await callViaServer(
+			service,
+			makeServer(),
+			{ userId: 'creator-1', clientId: 'c1' },
+			'run_report',
+			{},
+			'preview',
+		);
+
+		expect(result).toEqual({
+			isError: true,
+			content: [{ type: 'text', text: PREVIEW_READ_ONLY_MESSAGE }],
+		});
+		expect(ports.workflows.run).not.toHaveBeenCalled();
+	});
+
+	it('runs a Production URL call on a protected instance', async () => {
+		const { service, tools, ports, instanceWriteAccess } = setup();
+		instanceWriteAccess.isReadOnly.mockReturnValue(true);
+		tools.findByName.mockResolvedValue(makeTool());
+		ports.workflows.run.mockResolvedValue({
+			status: 'success',
+			executionId: 'exec-1',
+			trigger: 'executeWorkflow',
+			output: [{ count: 42 }],
+			finished: Promise.resolve(),
+		});
+
+		await callViaServer(service, makeServer(), { userId: 'creator-1' }, 'run_report');
+
+		expect(ports.workflows.run).toHaveBeenCalledOnce();
 	});
 
 	it('tracks successful workflow call with toolId, isCreator, resultBytes, and no errorReason', async () => {
@@ -203,6 +397,8 @@ describe('McpServerRuntimeService telemetry', () => {
 			status: 'success',
 			durationMs: expect.any(Number),
 			resultBytes: textBytes,
+			versionNumber: 3,
+			isPreview: false,
 		});
 		const payload = events.emit.mock.calls[0][1] as Record<string, unknown>;
 		expect(payload.errorReason).toBeUndefined();
@@ -534,7 +730,7 @@ describe('McpServerRuntimeService JSON-RPC error signals', () => {
 		tools.findByName.mockResolvedValue(null);
 		const onUnknownTool = vi.fn();
 		const mcp = await service.createServer(
-			makeServer(),
+			{ server: makeServer(), target: 'published' },
 			{ userId: 'creator-1', clientId: 'c1' },
 			{ onUnknownTool },
 		);
@@ -573,7 +769,11 @@ describe('McpServerRuntimeService.recordClientUse', () => {
 	it('records the use of a token from the n8n sign-in', () => {
 		const { service, ports } = setup();
 
-		service.recordClientUse(makeServer(), request('Bearer the-token'), contextOf());
+		service.recordClientUse(
+			{ server: makeServer(), target: 'published' },
+			request('Bearer the-token'),
+			contextOf(),
+		);
 
 		expect(ports.clientUsage.recordUse).toHaveBeenCalledWith({
 			userId: 'user-1',
@@ -586,7 +786,7 @@ describe('McpServerRuntimeService.recordClientUse', () => {
 		const { service, ports } = setup();
 
 		service.recordClientUse(
-			makeServer(),
+			{ server: makeServer(), target: 'published' },
 			request('Bearer the-token'),
 			contextOf({ subjectClaim: { sourceId: 'external', issuer: 'idp', subject: 'user-1' } }),
 		);
@@ -598,7 +798,7 @@ describe('McpServerRuntimeService.recordClientUse', () => {
 		const { service, ports } = setup();
 
 		service.recordClientUse(
-			makeServer(),
+			{ server: makeServer(), target: 'published' },
 			request('Bearer the-token'),
 			contextOf({ clientId: undefined }),
 		);
@@ -609,7 +809,7 @@ describe('McpServerRuntimeService.recordClientUse', () => {
 	it('skips a request without a bearer token', () => {
 		const { service, ports } = setup();
 
-		service.recordClientUse(makeServer(), request(), contextOf());
+		service.recordClientUse({ server: makeServer(), target: 'published' }, request(), contextOf());
 
 		expect(ports.clientUsage.recordUse).not.toHaveBeenCalled();
 	});

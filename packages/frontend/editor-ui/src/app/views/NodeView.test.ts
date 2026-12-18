@@ -26,6 +26,7 @@ import AboutModal from '@/app/components/AboutModal.vue';
 import { useInstanceRegistryStore } from '@n8n/frontend-module-instance-registry';
 import NodeView from './NodeView.vue';
 import {
+	GOOGLE_GMAIL_NODE_TYPE,
 	NODE_CREATOR_OPEN_SOURCES,
 	NO_OP_NODE_TYPE,
 	SET_NODE_TYPE,
@@ -1673,6 +1674,44 @@ describe('NodeView', () => {
 					'Pasted',
 				]),
 			);
+		});
+
+		describe('pasting an unnamed node', () => {
+			const connections = {
+				Start: { main: [[{ node: 'Gmail', type: NodeConnectionTypes.Main, index: 0 }]] },
+				Gmail: { main: [[{ node: 'Gmail1', type: NodeConnectionTypes.Main, index: 0 }]] },
+			};
+
+			beforeEach(async () => {
+				workflowDocumentStore.setNodes([]);
+				useNodeTypesStore().setNodeTypes([
+					mockNodeTypeDescription({ name: MANUAL_TRIGGER_NODE_TYPE, group: ['trigger'] }),
+					mockNodeTypeDescription({ name: GOOGLE_GMAIL_NODE_TYPE, displayName: 'Gmail' }),
+				]);
+				const nodes = [
+					createTestNode({ type: GOOGLE_GMAIL_NODE_TYPE, name: '' }),
+					createTestNode({ type: MANUAL_TRIGGER_NODE_TYPE, name: 'Start' }),
+					createTestNode({ type: GOOGLE_GMAIL_NODE_TYPE, name: 'Gmail' }),
+				];
+				renderNodeView();
+				pasteText(JSON.stringify({ nodes, connections }));
+				await waitFor(() => expect(deferred).toBeDefined());
+				await deferred?.();
+			});
+
+			it('assigns a unique name and keeps the connection between named nodes', () => {
+				expect(workflowDocumentStore.allNodes.map((node) => node.name).sort()).toEqual([
+					'Gmail',
+					'Gmail1',
+					'Start',
+				]);
+				expect(workflowDocumentStore.connectionsBySourceNode.Start).toEqual(connections.Start);
+			});
+
+			// DEVP-337: Import filters connections before it assigns Gmail1. Remove .fails after the fix.
+			it.fails('keeps the connection to the generated name', () => {
+				expect(workflowDocumentStore.connectionsBySourceNode).toEqual(connections);
+			});
 		});
 
 		it('pastes a restricted node and warns that it is restricted', async () => {

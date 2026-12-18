@@ -197,7 +197,7 @@ async function openMenu() {
 	await userEvent.click(moreActionsButton());
 }
 
-async function pickAction(name: 'Rename' | 'Edit description' | 'Move' | 'Delete') {
+async function pickAction(name: 'Rename' | 'Move' | 'Delete') {
 	await openMenu();
 	await userEvent.click(await screen.findByRole('menuitem', { name }));
 }
@@ -215,8 +215,17 @@ async function tabsIntoTitle(maxSteps = 10) {
 	return false;
 }
 
-const descriptionField = () =>
-	screen.getByTestId('collection-description-input').querySelector('textarea')!;
+const descriptionInput = () => screen.getByRole('textbox', { name: 'Description' });
+
+/** Cmd or Ctrl+Enter leaves the text box, and the page saves. */
+const SAVE_KEYS = '{Control>}{Enter}{/Control}';
+
+/** Replaces the text of the description and presses the given keys. */
+async function typeDescription(text: string, keys = SAVE_KEYS) {
+	await userEvent.click(descriptionInput());
+	await userEvent.clear(descriptionInput());
+	await userEvent.type(descriptionInput(), `${text}${keys}`);
+}
 
 describe('CollectionView', () => {
 	beforeEach(() => {
@@ -261,14 +270,12 @@ describe('CollectionView', () => {
 		expect(within(heading).getByTestId('inline-edit-preview')).toHaveTextContent(
 			'Customer support',
 		);
-		expect(screen.getByTestId('collection-description')).toHaveTextContent(
-			'Customer support: refunds and pricing',
-		);
+		expect(descriptionInput()).toHaveValue('Customer support: refunds and pricing');
 		expect(document.title).toContain('Customer support');
 	});
 
-	it('shows no description when the collection has none', async () => {
-		await setup({ description: '' });
+	it('shows no description to a user without the scope when the collection has none', async () => {
+		await setup({ description: '', canEdit: false });
 
 		expect(screen.queryByTestId('collection-description')).not.toBeInTheDocument();
 	});
@@ -302,6 +309,25 @@ describe('CollectionView', () => {
 			expect(screen.getByRole('button', { name: 'Write text' })).toBeEnabled();
 		},
 	);
+
+	it('adds written text to the collection beside its uploaded files', async () => {
+		await setup({ files: [file('f1', 'Handbook.pdf')], sandboxConfigured: false });
+		collectionsStore.createCollectionTextFile.mockResolvedValue({
+			...file('f2', 'Hours.md'),
+			mimeType: 'text/markdown',
+		});
+		await userEvent.click(screen.getByRole('button', { name: 'Write text' }));
+		const dialog = within(await screen.findByRole('dialog'));
+		await userEvent.type(dialog.getByRole('textbox', { name: /File name/ }), 'Hours');
+		await userEvent.type(dialog.getByRole('textbox', { name: /Text/ }), 'Open at nine');
+		await userEvent.click(dialog.getByRole('button', { name: 'Save file' }));
+
+		expect(collectionsStore.createCollectionTextFile).toHaveBeenCalledWith('p1', 'c1', {
+			fileName: 'Hours.md',
+			content: 'Open at nine',
+		});
+		expect(fileNames()).toEqual(['Handbook.pdf', 'Hours.md']);
+	});
 
 	it('enables the upload while a sandbox is configured', async () => {
 		await setup();
@@ -896,13 +922,13 @@ describe('CollectionView', () => {
 	});
 
 	describe('actions menu', () => {
-		it('offers Rename, Edit description, Move and Delete to a user who can change the collection', async () => {
+		it('offers Rename, Move and Delete to a user who can change the collection', async () => {
 			await setup();
 
 			await openMenu();
 
 			await screen.findByRole('menuitem', { name: 'Rename' });
-			expect(menuLabels()).toEqual(['Rename', 'Edit description', 'Move', 'Delete']);
+			expect(menuLabels()).toEqual(['Rename', 'Move', 'Delete']);
 		});
 
 		it('starts the rename in the title from Rename in the menu', async () => {
@@ -1029,7 +1055,7 @@ describe('CollectionView', () => {
 			expect(screen.queryByRole('alert')).toBeNull();
 		});
 
-		it('disables the title and the menu until the rename request ends', async () => {
+		it('disables the title and the menu, but not the description, until the rename request ends', async () => {
 			await setup();
 			const rename = Promise.withResolvers<KnowledgeCollectionDto>();
 			collectionsStore.updateCollection.mockReturnValue(rename.promise);
@@ -1037,6 +1063,7 @@ describe('CollectionView', () => {
 			await typeTitle('Support handbook');
 
 			expect(titleInput()).toBeDisabled();
+			expect(descriptionInput()).toBeEnabled();
 			expect(moreActionsButton()).toBeDisabled();
 
 			rename.resolve(collectionDto({ name: 'Support handbook' }));
@@ -1044,6 +1071,22 @@ describe('CollectionView', () => {
 
 			expect(titleInput()).toBeEnabled();
 			expect(moreActionsButton()).toBeEnabled();
+		});
+
+		it('saves and closes an open name edit when the user starts the description edit', async () => {
+			await setup();
+			collectionsStore.updateCollection.mockResolvedValue(
+				collectionDto({ name: 'Support handbook' }),
+			);
+
+			await typeTitle('Support handbook', '');
+			await userEvent.click(descriptionInput());
+
+			expect(collectionsStore.updateCollection).toHaveBeenCalledExactlyOnceWith('p1', 'c1', {
+				name: 'Support handbook',
+			});
+			expect(descriptionInput()).toHaveFocus();
+			expect(titleInput()).not.toBeVisible();
 		});
 
 		it('does not change the document title when a rename ends after the page closes', async () => {
@@ -1083,70 +1126,164 @@ describe('CollectionView', () => {
 	});
 
 	describe('edit description', () => {
-		it('opens the dialog with the current description and shows the saved description on the page', async () => {
+		it('saves the new description with Cmd or Ctrl+Enter and shows it on the page', async () => {
 			await setup();
 			collectionsStore.updateCollection.mockResolvedValue(
 				collectionDto({ description: 'Refunds, pricing and shipping' }),
 			);
 
-			await pickAction('Edit description');
+			await typeDescription('Refunds, pricing and shipping');
 
-			await screen.findByTestId('collection-modal');
-			expect(descriptionField()).toHaveValue('Customer support: refunds and pricing');
-
-			await userEvent.clear(descriptionField());
-			await userEvent.type(descriptionField(), 'Refunds, pricing and shipping');
-			await userEvent.click(screen.getByTestId('collection-modal-submit'));
-
-			expect(collectionsStore.updateCollection).toHaveBeenCalledWith('p1', 'c1', {
+			expect(collectionsStore.updateCollection).toHaveBeenCalledExactlyOnceWith('p1', 'c1', {
 				description: 'Refunds, pricing and shipping',
 			});
-			await waitFor(() =>
-				expect(screen.getByTestId('collection-description')).toHaveTextContent(
-					'Refunds, pricing and shipping',
-				),
-			);
-			await waitFor(() => expect(screen.queryByTestId('collection-modal')).toBeNull());
+			await waitFor(() => expect(descriptionInput()).toHaveValue('Refunds, pricing and shipping'));
+			expect(showMessageMock).not.toHaveBeenCalled();
 		});
 
-		/** Saves a new description, then closes the dialog while the save still runs. */
-		async function startDescriptionSaveAndCancel(text: string) {
-			const save = Promise.withResolvers<KnowledgeCollectionDto>();
-			collectionsStore.updateCollection.mockReturnValueOnce(save.promise);
+		it('counts the typed characters against the limit, and a user without the scope sees no counter', async () => {
+			const rendered = await setup();
 
-			await pickAction('Edit description');
-			await screen.findByTestId('collection-modal');
-			await userEvent.clear(descriptionField());
-			await userEvent.type(descriptionField(), text);
-			await userEvent.click(screen.getByTestId('collection-modal-submit'));
-			await userEvent.click(screen.getByTestId('collection-modal-cancel'));
-			await waitFor(() => expect(screen.queryByTestId('collection-modal')).toBeNull());
+			expect(screen.getByTestId('collection-description-counter')).toHaveTextContent('37 / 512');
 
-			return save;
-		}
+			await typeDescription('Refunds', '');
 
-		it('keeps a newer description when a rename ends after a description save', async () => {
+			expect(screen.getByTestId('collection-description-counter')).toHaveTextContent('7 / 512');
+
+			rendered.unmount();
+			await setup({ canEdit: false });
+
+			expect(screen.queryByTestId('collection-description-counter')).toBeNull();
+		});
+
+		it('adds a line break with Enter and sends nothing until the user leaves the text box', async () => {
 			await setup();
-			const descriptionSave = await startDescriptionSaveAndCancel('Refunds, pricing and shipping');
-			const rename = Promise.withResolvers<KnowledgeCollectionDto>();
-			collectionsStore.updateCollection.mockReturnValueOnce(rename.promise);
-			await typeTitle('Support handbook');
 
-			descriptionSave.resolve(collectionDto({ description: 'Refunds, pricing and shipping' }));
-			await flushPromises();
-			// The rename request read the collection before the description write, so it has the old description.
-			rename.resolve(collectionDto({ name: 'Support handbook' }));
-			await flushPromises();
+			await typeDescription('Refunds{Enter}Pricing', '');
 
-			expect(titlePreview()).toHaveTextContent('Support handbook');
-			expect(screen.getByTestId('collection-description')).toHaveTextContent(
-				'Refunds, pricing and shipping',
+			expect(descriptionInput()).toHaveValue('Refunds\nPricing');
+			expect(collectionsStore.updateCollection).not.toHaveBeenCalled();
+		});
+
+		it('ignores Esc and Cmd or Ctrl+Enter while an IME keyboard composes a word', async () => {
+			await setup();
+			await typeDescription('Refunds', '');
+
+			await fireEvent.keyDown(descriptionInput(), { key: 'Escape', isComposing: true });
+			await fireEvent.keyDown(descriptionInput(), { key: 'Escape', keyCode: 229 });
+			await fireEvent.keyDown(descriptionInput(), {
+				key: 'Enter',
+				ctrlKey: true,
+				isComposing: true,
+			});
+
+			expect(descriptionInput()).toHaveValue('Refunds');
+			expect(descriptionInput()).toHaveFocus();
+			expect(collectionsStore.updateCollection).not.toHaveBeenCalled();
+		});
+
+		it.each([
+			['empties the text', ''],
+			['types the saved text again', 'Customer support: refunds and pricing'],
+			['adds only spaces around the saved text', '  Customer support: refunds and pricing  '],
+		])(
+			'sends nothing and shows the saved text when the user %s and leaves the text box',
+			async (_case, text) => {
+				await setup();
+
+				await typeDescription(text);
+
+				expect(collectionsStore.updateCollection).not.toHaveBeenCalled();
+				expect(descriptionInput()).toHaveValue('Customer support: refunds and pricing');
+			},
+		);
+
+		it('drops the changes and sends nothing when the user presses Esc', async () => {
+			await setup();
+
+			await typeDescription('Refunds only', '{Escape}');
+
+			expect(descriptionInput()).toHaveValue('Customer support: refunds and pricing');
+			expect(collectionsStore.updateCollection).not.toHaveBeenCalled();
+		});
+
+		it('saves the new description when the user clicks outside it', async () => {
+			await setup();
+			collectionsStore.updateCollection.mockResolvedValue(
+				collectionDto({ description: 'Refunds only' }),
 			);
+
+			await typeDescription('Refunds only', '');
+			await userEvent.click(screen.getByTestId('collection-used-by-empty'));
+
+			expect(collectionsStore.updateCollection).toHaveBeenCalledExactlyOnceWith('p1', 'c1', {
+				description: 'Refunds only',
+			});
+		});
+
+		it('limits the description to the length that the API accepts', async () => {
+			await setup();
+
+			expect(descriptionInput()).toHaveAttribute('maxlength', '512');
+		});
+
+		it('shows a failure in a toast and puts the saved description back', async () => {
+			await setup();
+			const failure = new Error('offline');
+			collectionsStore.updateCollection.mockRejectedValue(failure);
+
+			await typeDescription('Refunds only');
+
+			await waitFor(() =>
+				expect(showErrorMock).toHaveBeenCalledWith(failure, 'Could not save collection'),
+			);
+			expect(descriptionInput()).toHaveValue('Customer support: refunds and pricing');
+		});
+
+		it('disables the description and the menu, but not the title, until the description save ends', async () => {
+			await setup();
+			const save = Promise.withResolvers<KnowledgeCollectionDto>();
+			collectionsStore.updateCollection.mockReturnValue(save.promise);
+
+			await typeDescription('Refunds only');
+
+			expect(descriptionInput()).toBeDisabled();
+			expect(titleInput()).toBeEnabled();
+			expect(moreActionsButton()).toBeDisabled();
+
+			save.resolve(collectionDto({ description: 'Refunds only' }));
+			await flushPromises();
+
+			expect(descriptionInput()).toBeEnabled();
+			expect(moreActionsButton()).toBeEnabled();
+		});
+
+		it('offers a placeholder when the collection has no description', async () => {
+			await setup({ description: '' });
+			collectionsStore.updateCollection.mockResolvedValue(
+				collectionDto({ description: 'Refunds only' }),
+			);
+
+			expect(descriptionInput()).toHaveAttribute('placeholder', 'Add a description');
+
+			await typeDescription('Refunds only');
+
+			expect(collectionsStore.updateCollection).toHaveBeenCalledWith('p1', 'c1', {
+				description: 'Refunds only',
+			});
+		});
+
+		it('shows the description as plain text to a user without the scope', async () => {
+			await setup({ canEdit: false });
+
+			expect(screen.getByTestId('collection-description-text')).toHaveTextContent(
+				'Customer support: refunds and pricing',
+			);
+			expect(screen.queryByRole('textbox', { name: 'Description' })).toBeNull();
 		});
 
 		it('keeps a refused name and its error when a description save ends after it', async () => {
 			await setup();
-			const descriptionSave = await startDescriptionSaveAndCancel('Refunds, pricing and shipping');
 			collectionsStore.updateCollection.mockRejectedValueOnce(
 				new ResponseError('A collection with this name already exists in this project.', {
 					httpStatusCode: 409,
@@ -1155,37 +1292,36 @@ describe('CollectionView', () => {
 			await typeTitle('Product docs');
 			await waitFor(() => expect(screen.getByRole('alert')).toBeInTheDocument());
 
-			descriptionSave.resolve(collectionDto({ description: 'Refunds, pricing and shipping' }));
+			// The description request read the collection before the rename, so it has the old name.
+			collectionsStore.updateCollection.mockResolvedValueOnce(
+				collectionDto({ description: 'Refunds only' }),
+			);
+			await typeDescription('Refunds only');
 			await flushPromises();
 
 			expect(titlePreview()).toHaveTextContent('Product docs');
 			expect(screen.getByRole('alert')).toHaveTextContent(
 				'A collection with this name already exists. The name is not saved.',
 			);
-			expect(screen.getByTestId('collection-description')).toHaveTextContent(
-				'Refunds, pricing and shipping',
-			);
+			expect(descriptionInput()).toHaveValue('Refunds only');
 		});
 
-		it('keeps a newer name when a description save ends after a rename', async () => {
+		it('keeps the saved name when a description save returns an older name', async () => {
 			await setup();
-			const descriptionSave = await startDescriptionSaveAndCancel('Refunds, pricing and shipping');
-
 			collectionsStore.updateCollection.mockResolvedValueOnce(
 				collectionDto({ name: 'Support handbook' }),
 			);
 			await typeTitle('Support handbook');
 			await waitFor(() => expect(savedName()).toContain('Support handbook'));
 
-			// The description request read the collection before the rename, so it has the old name.
-			descriptionSave.resolve(collectionDto({ description: 'Refunds, pricing and shipping' }));
+			collectionsStore.updateCollection.mockResolvedValueOnce(
+				collectionDto({ description: 'Refunds only' }),
+			);
+			await typeDescription('Refunds only');
 			await flushPromises();
 
 			expect(titlePreview()).toHaveTextContent('Support handbook');
-			expect(savedName()).toContain('Support handbook');
-			expect(screen.getByTestId('collection-description')).toHaveTextContent(
-				'Refunds, pricing and shipping',
-			);
+			expect(descriptionInput()).toHaveValue('Refunds only');
 		});
 	});
 
@@ -1265,14 +1401,8 @@ describe('CollectionView', () => {
 		collectionsStore.updateCollection.mockResolvedValueOnce(
 			collectionDto({ name: 'Support handbook', description: 'Refunds only' }),
 		);
-		await pickAction('Edit description');
-		await screen.findByTestId('collection-modal');
-		await userEvent.clear(descriptionField());
-		await userEvent.type(descriptionField(), 'Refunds only');
-		await userEvent.click(screen.getByTestId('collection-modal-submit'));
-		await waitFor(() =>
-			expect(screen.getByTestId('collection-description')).toHaveTextContent('Refunds only'),
-		);
+		await typeDescription('Refunds only');
+		await waitFor(() => expect(descriptionInput()).toHaveValue('Refunds only'));
 
 		expect(collectionsStore.getCollection).toHaveBeenCalledTimes(1);
 		expect(collectionsStore.listCollectionFiles).toHaveBeenCalledTimes(1);
@@ -1288,22 +1418,47 @@ describe('CollectionView', () => {
 			await waitFor(() => expect(savedName()).toContain('Legal'));
 		};
 
-		it('closes the description dialog and ignores a late save of the old collection', async () => {
+		it('does not lock the edits of the new collection while a save of the old one runs', async () => {
+			const rendered = await setup();
+			collectionsStore.updateCollection.mockReturnValue(
+				Promise.withResolvers<KnowledgeCollectionDto>().promise,
+			);
+			await typeDescription('Late description');
+
+			await openLegal(rendered);
+
+			expect(titleInput()).toBeEnabled();
+			expect(descriptionInput()).toBeEnabled();
+			expect(moreActionsButton()).toBeEnabled();
+		});
+
+		it('ignores a late description save of the old collection', async () => {
 			const rendered = await setup();
 			const save = Promise.withResolvers<KnowledgeCollectionDto>();
 			collectionsStore.updateCollection.mockReturnValue(save.promise);
-			await pickAction('Edit description');
-			await screen.findByTestId('collection-modal');
-			await userEvent.type(descriptionField(), ' and shipping');
-			await userEvent.click(screen.getByTestId('collection-modal-submit'));
+			await typeDescription('Late description');
 
 			await openLegal(rendered);
-			await waitFor(() => expect(screen.queryByTestId('collection-modal')).toBeNull());
 			save.resolve(collectionDto({ description: 'Late description' }));
 			await flushPromises();
 
 			expect(titlePreview()).toHaveTextContent('Legal');
-			expect(screen.getByTestId('collection-description')).toHaveTextContent('Contracts');
+			expect(descriptionInput()).toHaveValue('Contracts');
+		});
+
+		it('reports a failed description save of the old collection in a toast', async () => {
+			const rendered = await setup();
+			const save = Promise.withResolvers<KnowledgeCollectionDto>();
+			collectionsStore.updateCollection.mockReturnValue(save.promise);
+			await typeDescription('Late description');
+
+			await openLegal(rendered);
+			const failure = new Error('offline');
+			save.reject(failure);
+			await flushPromises();
+
+			expect(showErrorMock).toHaveBeenCalledWith(failure, 'Could not save collection');
+			expect(descriptionInput()).toHaveValue('Contracts');
 		});
 
 		it('removes the delete dialog and does not navigate', async () => {

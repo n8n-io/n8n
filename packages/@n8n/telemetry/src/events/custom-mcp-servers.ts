@@ -43,6 +43,16 @@ const clientType = z
 	.enum(['cli', 'ide', 'editor', 'assistant'])
 	.nullable()
 	.describe('Client category matched from MCP_CLIENT_BRAND_MATCHERS in @n8n/api-types, or null');
+const fileRead = z.object({
+	server_id: serverId,
+	user_id: userId,
+	client_name: clientName,
+	client_brand: clientBrand,
+	client_type: clientType,
+	via: z
+		.enum(['resource', 'tool'])
+		.describe('How the client read the file: resources/read or the read_resource tool'),
+});
 const isCreator = z
 	.boolean()
 	.describe('True when the caller is the person who created the custom MCP server');
@@ -245,6 +255,11 @@ export const CUSTOM_MCP_SERVERS_TELEMETRY = defineTelemetryEvents({
 			client_brand: clientBrand,
 			client_type: clientType,
 			is_creator: isCreator,
+			target: z
+				.enum(['published', 'preview'])
+				.describe(
+					'The URL that the client connected to. published: the server URL ("Production URL"). preview: the preview URL ("Test URL"), which serves the draft. One client that connects to both URLs fires once for each',
+				),
 		}),
 	},
 	USER_CALLED_CUSTOM_MCP_SERVER_TOOL: {
@@ -259,6 +274,19 @@ export const CUSTOM_MCP_SERVERS_TELEMETRY = defineTelemetryEvents({
 			client_type: clientType,
 			is_creator: isCreator,
 			tool_kind: toolKind,
+			version_number: z
+				.number()
+				.int()
+				.positive()
+				.nullable()
+				.describe(
+					'Number of the published version that answered the call. Null for a call to the preview URL, which serves the draft',
+				),
+			is_preview: z
+				.boolean()
+				.describe(
+					'True when the call came to the preview URL ("Test URL"). Workflow tools then run the saved draft as a manual run, and agent tools call the agent draft',
+				),
 			workflow_trigger: workflowTrigger,
 			status: z
 				.enum(['success', 'error', 'unfinished'])
@@ -302,18 +330,11 @@ export const CUSTOM_MCP_SERVERS_TELEMETRY = defineTelemetryEvents({
 	USER_READ_CUSTOM_MCP_SERVER_FILE: {
 		name: 'User read custom MCP server file',
 		description:
-			'An AI client read a file of a knowledge collection of a custom MCP server, as a resource or through the read_resource tool. Fires once per read.',
-		properties: z.object({
-			server_id: serverId,
-			user_id: userId,
-			client_name: clientName,
-			client_brand: clientBrand,
-			client_type: clientType,
-			collection_id: z.string().describe('ID of the knowledge collection of the file'),
-			via: z
-				.enum(['resource', 'tool'])
-				.describe('How the client read the file: resources/read or the read_resource tool'),
-		}),
+			'An AI client read a file of a custom MCP server, as a resource or through the read_resource tool. Fires once per read.',
+		properties: z.union([
+			fileRead.extend({ file_id: z.string().describe('ID of the uploaded file') }),
+			fileRead.extend({ collection_id: z.string().describe('ID of the knowledge collection') }),
+		]),
 	},
 	CUSTOM_MCP_SERVER_AGENT_RUN_STOPPED: {
 		name: 'Custom MCP server agent run stopped',
@@ -448,6 +469,45 @@ export const CUSTOM_MCP_SERVERS_TELEMETRY = defineTelemetryEvents({
 				.int()
 				.min(0)
 				.describe('Number of active connections that ended when the URL changed'),
+			...builderSource,
+		}),
+	},
+	USER_PUBLISHED_CUSTOM_MCP_SERVER: {
+		name: 'User published custom MCP server',
+		description:
+			'A builder published the draft of a custom MCP server as its next version. The server URL serves this version from now on.',
+		properties: z.object({
+			server_id: serverId,
+			project_id: z.string().describe('Project ID that owns the custom MCP server'),
+			user_id: userId,
+			version_number: z.number().int().min(1).describe('Number of the published version: 1, 2, 3'),
+			capability_count: z
+				.number()
+				.int()
+				.min(0)
+				.describe('Number of capabilities (tools and skills) of the published version'),
+			changed_capability_count: z
+				.number()
+				.int()
+				.min(0)
+				.describe('Number of capabilities that the publish added, changed, or removed'),
+			first_publish: z.boolean().describe('Whether this is the first publish of the server'),
+			...builderSource,
+		}),
+	},
+	USER_UNPUBLISHED_CUSTOM_MCP_SERVER: {
+		name: 'User unpublished custom MCP server',
+		description:
+			'A builder unpublished a custom MCP server. The server URL no longer serves the published version.',
+		properties: z.object({
+			server_id: serverId,
+			project_id: z.string().describe('Project ID that owns the custom MCP server'),
+			user_id: userId,
+			version_number: z
+				.number()
+				.int()
+				.min(1)
+				.describe('Number of the version the builder unpublished'),
 			...builderSource,
 		}),
 	},

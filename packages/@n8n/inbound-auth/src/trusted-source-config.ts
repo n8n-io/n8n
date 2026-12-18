@@ -150,6 +150,11 @@ export const ClaimMappingSchema = z.object({
 	scopes: claimSource.default('scope'),
 	/** Tells the logins of one service account apart. The default is the token id. */
 	subIdentity: claimName.default('jti'),
+	/**
+	 * `person` or `service`. When absent, n8n detects a machine token from its claims. No default:
+	 * a stored document must not freeze the detection rules.
+	 */
+	kind: claimSource.optional(),
 });
 export type ClaimMapping = z.infer<typeof ClaimMappingSchema>;
 

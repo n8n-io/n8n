@@ -6,7 +6,6 @@ import {
 	clearMcpServerTables,
 	createMcpServer,
 	findMcpServerTools,
-	pointMcpServerUrlToVersion,
 } from '@n8n/backend-module-mcp-servers/testing';
 import {
 	CacheService,
@@ -58,17 +57,17 @@ let otherProject: Project;
 let serverSlug: string;
 let serverId: string;
 
-const runtimeUrl = (slug: string) => {
+const publishedUrl = () =>
+	`${Container.get(UrlService).getInstanceBaseUrl()}/mcp-servers/${serverSlug}`;
+
+const runtimeUrl = (resource: string) => {
 	const { port } = testServer.httpServer.address() as AddressInfo;
-	return new URL(`http://127.0.0.1:${port}/mcp-servers/${slug}`);
+	return new URL(`http://127.0.0.1:${port}${new URL(resource).pathname}`);
 };
 
-const resourceUrl = (slug: string) =>
-	`${Container.get(UrlService).getInstanceBaseUrl()}/mcp-servers/${slug}`;
-
-async function tokenFor(user: User, slug = serverSlug) {
+async function tokenFor(user: User, resource: string) {
 	const tokens = Container.get(OAuthTokenService);
-	const pair = tokens.generateTokenPair(user.id, CLIENT_ID, resourceUrl(slug), []);
+	const pair = tokens.generateTokenPair(user.id, CLIENT_ID, resource, []);
 	await tokens.saveTokenPair(
 		pair.accessToken,
 		pair.refreshToken,
@@ -80,10 +79,10 @@ async function tokenFor(user: User, slug = serverSlug) {
 	return pair.accessToken;
 }
 
-async function connect(user: User, slug = serverSlug) {
+async function connect(user: User, resource = publishedUrl()) {
 	const client = new Client({ name: 'collections-test', version: '1.0.0' });
-	const transport = new StreamableHTTPClientTransport(runtimeUrl(slug), {
-		requestInit: { headers: { Authorization: `Bearer ${await tokenFor(user, slug)}` } },
+	const transport = new StreamableHTTPClientTransport(runtimeUrl(resource), {
+		requestInit: { headers: { Authorization: `Bearer ${await tokenFor(user, resource)}` } },
 	});
 	await client.connect(transport);
 	return client;
@@ -122,6 +121,17 @@ async function addCollections(user: User, collectionIds: string[], draftVersionI
 		.authAgentFor(user)
 		.post(`${serverPath()}/collections`)
 		.send({ collectionIds, draftVersionId });
+}
+
+async function addCollectionAndPublish(collectionId: string) {
+	const added = await addCollections(editor, [collectionId]);
+	expect(added.status).toBe(200);
+	const draftVersionId = JSON.parse(added.headers.etag) as string;
+	await testServer
+		.authAgentFor(editor)
+		.post(`${serverPath()}/publish`)
+		.send({ draftVersionId, versionName: 'Add collection' })
+		.expect(200);
 }
 
 /** A one-page PDF with the text "Refunds within 30 days". */
@@ -192,9 +202,9 @@ beforeEach(async () => {
 	await linkUserToProject(viewer, project, 'project:viewer');
 	await linkUserToProject(chatUser, project, 'project:chatUser');
 	const postHog = Container.get(PostHogClient);
-	// The custom MCP servers flag answers `test`. The collections flag reads the config override.
+	// The MCP flag is on. Only the config override enables collections.
 	vi.mocked(postHog.getFeatureFlagForInstance).mockImplementation(async (flag) =>
-		flag === CUSTOM_MCP_SERVERS_FLAG ? CUSTOM_MCP_SERVERS_FLAG_VARIANT : false,
+		flag === CUSTOM_MCP_SERVERS_FLAG ? CUSTOM_MCP_SERVERS_FLAG_VARIANT : undefined,
 	);
 	vi.mocked(postHog.getFeatureFlags).mockResolvedValue({
 		[CUSTOM_MCP_SERVERS_FLAG]: CUSTOM_MCP_SERVERS_FLAG_VARIANT,
@@ -206,7 +216,7 @@ beforeEach(async () => {
 		projectId: project.id,
 		name: 'Sales tools',
 		slug: serverSlug,
-		description: '',
+		published: false,
 	});
 });
 
@@ -321,11 +331,15 @@ describe('Collection files with a real MCP client', () => {
 		const other = await insertCollection('Internal', project.id);
 		const policy = await writeTextFile(pricing, 'policy.md', '# Refunds\nWithin 30 days.');
 		const secret = await writeTextFile(other, 'secret.txt', 'not published');
-		const published = await addCollections(editor, [pricing]);
-		expect(published.status).toBe(200);
+		await addCollectionAndPublish(pricing);
 		expect((await addCollections(editor, [other])).status).toBe(200);
-		// The builder sees both collections. The published URL must serve only the first.
-		await pointMcpServerUrlToVersion(serverId, JSON.parse(published.headers.etag) as string);
+
+		const preview = await connect(editor, `${publishedUrl()}/preview`);
+		expect((await preview.listResources()).resources.map(({ uri }) => uri)).toEqual([
+			`collection://${pricing}/${policy.id}`,
+			`collection://${other}/${secret.id}`,
+		]);
+		await preview.close();
 
 		const client = await connect(viewer);
 		expect(client.getServerCapabilities()).toHaveProperty('resources');
@@ -362,36 +376,53 @@ describe('Collection files with a real MCP client', () => {
 		await client.close();
 	});
 
-	it('gives the model the same files through list_resources and read_resource', async () => {
+	it('lists and reads a collection file and a server upload with the same name', async () => {
 		const pricing = await insertCollection('Pricing', project.id);
 		const policy = await writeTextFile(pricing, 'policy.md', 'Within 30 days.');
-		await addCollections(editor, [pricing]);
+		await addCollectionAndPublish(pricing);
 
 		const client = await connect(viewer);
 		const { tools } = await client.listTools();
 		expect(tools.map((tool) => tool.name)).toEqual(['list_resources', 'read_resource']);
 
+		const collections = [
+			{
+				name: 'Pricing',
+				description: 'Use for pricing questions',
+				files: [
+					{
+						name: 'policy.md',
+						uri: `collection://${pricing}/${policy.id}`,
+						mimeType: 'text/markdown',
+					},
+				],
+			},
+		];
 		const listed = await client.callTool({ name: 'list_resources', arguments: {} });
-		expect(listed.structuredContent).toEqual({
-			collections: [
-				{
-					name: 'Pricing',
-					description: 'Use for pricing questions',
-					files: [
-						{
-							name: 'policy.md',
-							uri: `collection://${pricing}/${policy.id}`,
-							mimeType: 'text/markdown',
-						},
-					],
-				},
-			],
-		});
+		expect(listed.structuredContent).toEqual({ collections });
 		const read = await client.callTool({
 			name: 'read_resource',
 			arguments: { uri: `collection://${pricing}/${policy.id}` },
 		});
 		expect(read.content).toEqual([{ type: 'text', text: 'Within 30 days.' }]);
+
+		// A server upload is live without another publish.
+		const upload = await testServer
+			.authAgentFor(editor)
+			.post(`${serverPath()}/files`)
+			.attach('files', Buffer.from('Bulk orders only.'), 'policy.md')
+			.expect(200);
+		const [uploaded] = upload.body.data as { id: string }[];
+		const withUpload = await client.callTool({ name: 'list_resources', arguments: {} });
+		expect(withUpload.structuredContent).toEqual({
+			collections,
+			files: [{ name: 'policy.md', uri: `n8n://files/${uploaded.id}`, mimeType: 'text/markdown' }],
+		});
+		const readUpload = await client.callTool({
+			name: 'read_resource',
+			arguments: { uri: `n8n://files/${uploaded.id}` },
+		});
+		expect(readUpload.content).toEqual([{ type: 'text', text: 'Bulk orders only.' }]);
 		await client.close();
 	});
 
@@ -402,7 +433,7 @@ describe('Collection files with a real MCP client', () => {
 			.post(`/projects/${project.id}/knowledge/collections/${pricing}/files`)
 			.attach('files', minimalPdf(), { filename: 'guide.pdf', contentType: 'application/pdf' });
 		expect(upload.status).toBe(200);
-		await addCollections(editor, [pricing]);
+		await addCollectionAndPublish(pricing);
 
 		const client = await connect(viewer);
 		const [resource] = (await client.listResources()).resources;
@@ -416,7 +447,7 @@ describe('Collection files with a real MCP client', () => {
 
 	it('serves a new file of the collection without a change to the server', async () => {
 		const pricing = await insertCollection('Pricing', project.id);
-		await addCollections(editor, [pricing]);
+		await addCollectionAndPublish(pricing);
 		const client = await connect(viewer);
 		expect((await client.listResources()).resources).toEqual([]);
 
@@ -429,7 +460,7 @@ describe('Collection files with a real MCP client', () => {
 	it('lets a chat user read the files, although the chat user cannot open the collection', async () => {
 		const pricing = await insertCollection('Pricing', project.id);
 		const policy = await writeTextFile(pricing, 'policy.md', 'Within 30 days.');
-		await addCollections(editor, [pricing]);
+		await addCollectionAndPublish(pricing);
 		await testServer
 			.authAgentFor(chatUser)
 			.get(`/projects/${project.id}/knowledge/collections/${pricing}/files`)
@@ -438,14 +469,20 @@ describe('Collection files with a real MCP client', () => {
 		const client = await connect(chatUser);
 		const read = await client.readResource({ uri: `collection://${pricing}/${policy.id}` });
 
-		expect(read.contents).toHaveLength(1);
+		expect(read.contents).toEqual([
+			{
+				uri: `collection://${pricing}/${policy.id}`,
+				mimeType: 'text/markdown',
+				text: 'Within 30 days.',
+			},
+		]);
 		await client.close();
 	});
 
 	it('serves no file and no file tool when collections are off or the collection is gone', async () => {
 		const pricing = await insertCollection('Pricing', project.id);
 		const policy = await writeTextFile(pricing, 'policy.md', 'Within 30 days.');
-		await addCollections(editor, [pricing]);
+		await addCollectionAndPublish(pricing);
 
 		setCollectionsEnabled(false);
 		const offClient = await connect(viewer);

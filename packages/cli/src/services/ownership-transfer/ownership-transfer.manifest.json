@@ -62,7 +62,7 @@
 		{
 			"name": "Variables",
 			"path": "packages/@n8n/db/src/entities/variables.ts",
-			"reason": "Project-scoped variables are dropped via FK cascade; personal projects do not expose them."
+			"reason": "Project-scoped variables are dropped via FK cascade. Workflows refer to a variable by its key, so moving them would need a plan for key clashes in the destination."
 		},
 		{
 			"name": "Agent",
@@ -158,6 +158,11 @@
 			"name": "KnowledgeCollection",
 			"path": "packages/cli/src/modules/knowledge/entities/knowledge-collection.entity.ts",
 			"reason": "Dropped with its owner project through the foreign-key cascade until project deletion can transfer collections. Its files, vector stores, share rows and agent dependencies go with it. An agent collection has no project and goes with its agent."
+		},
+		{
+			"name": "KnowledgeMcpServerFile",
+			"path": "packages/cli/src/modules/knowledge/entities/knowledge-mcp-server-file.entity.ts",
+			"reason": "Custom MCP servers stay in their source project, so their files stay too. The project FK cascade deletes the rows with the project, and the knowledge step of the project delete deletes their stored content."
 		},
 		{
 			"name": "SharedKnowledgeCollection",

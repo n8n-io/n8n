@@ -1,10 +1,11 @@
+import type { McpServerUrlTarget } from '@n8n/api-types';
 import { DateTimeColumn, dbTxNowLiteral, dbType } from '@n8n/db';
 import { BaseEntity, Column, Entity, Index, PrimaryColumn } from '@n8n/typeorm';
 
 // The migration has the same default. Without it on the entity, TypeORM inserts NULL on SQLite.
 const DB_NOW = dbTxNowLiteral(dbType === 'postgresdb');
 
-export type McpServerConnectionTarget = 'published' | 'preview';
+export type McpServerConnectionTarget = McpServerUrlTarget;
 
 /** One AI client of one person on one URL of a server. */
 @Entity({ name: 'mcp_server_connection' })

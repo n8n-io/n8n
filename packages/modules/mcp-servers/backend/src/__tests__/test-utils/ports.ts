@@ -2,6 +2,7 @@ import { mock } from 'vitest-mock-extended';
 
 import type { AgentToolPort } from '../../ports/agent-tool.port';
 import type { CollectionPort } from '../../ports/collection.port';
+import type { McpServerFilePort } from '../../ports/file.port';
 import type { McpServerAdapters } from '../../ports/mcp-server-adapters';
 import type { NodeToolPort } from '../../ports/node-tool.port';
 import type { OAuthClientNamePort } from '../../ports/oauth-client-name.port';
@@ -25,5 +26,6 @@ export function mockMcpServerPorts() {
 		skills: mock<SkillPort>(),
 		collections: mock<CollectionPort>(),
 		oauthFlowSteps: mock<OAuthFlowStepsPort>(),
+		files: mock<McpServerFilePort>(),
 	} satisfies ReturnType<McpServerAdapters['resolve']>;
 }

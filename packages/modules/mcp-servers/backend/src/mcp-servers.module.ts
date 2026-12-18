@@ -23,6 +23,7 @@ export class McpServersModule implements ModuleInterface {
 		const { RefreshTokenPort } = await import('./ports/refresh-token.port.js');
 		const { SkillPort } = await import('./ports/skill.port.js');
 		const { CollectionPort } = await import('./ports/collection.port.js');
+		const { McpServerFilePort } = await import('./ports/file.port.js');
 		const adapters = Container.get(McpServerAdapters).resolve();
 		Container.set(WorkflowToolPort, adapters.workflows);
 		Container.set(AgentToolPort, adapters.agents);
@@ -33,12 +34,14 @@ export class McpServersModule implements ModuleInterface {
 		Container.set(RefreshTokenPort, adapters.refreshTokens);
 		Container.set(SkillPort, adapters.skills);
 		Container.set(CollectionPort, adapters.collections);
+		Container.set(McpServerFilePort, adapters.files);
 		await import('./controllers/mcp-servers.controller.js');
 		await import('./controllers/mcp-servers-list.controller.js');
 		const { McpServersSettingsController } = await import(
 			'./controllers/mcp-servers-settings.controller.js'
 		);
 		await import('./controllers/mcp-server-tools.controller.js');
+		await import('./controllers/mcp-server-files.controller.js');
 		await import('./controllers/mcp-server-share.controller.js');
 		await import('./controllers/mcp-server-access.controller.js');
 		await import('./controllers/mcp-server-tool-calls.controller.js');

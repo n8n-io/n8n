@@ -7,6 +7,8 @@ import { mock } from 'vitest-mock-extended';
 
 import { McpServersSettingsController } from '../controllers/mcp-servers-settings.controller';
 import { McpServersModule } from '../mcp-servers.module';
+import { CollectionPort } from '../ports/collection.port';
+import { McpServerFilePort } from '../ports/file.port';
 import { McpServerAdapters } from '../ports/mcp-server-adapters';
 import { NodeToolPort } from '../ports/node-tool.port';
 import { OAuthClientNamePort } from '../ports/oauth-client-name.port';
@@ -64,6 +66,8 @@ describe('McpServersModule', () => {
 		expect(Container.get(OAuthClientNamePort)).toBe(ports.clients);
 		expect(Container.get(RefreshTokenPort)).toBe(ports.refreshTokens);
 		expect(Container.get(SkillPort)).toBe(ports.skills);
+		expect(Container.get(CollectionPort)).toBe(ports.collections);
+		expect(Container.get(McpServerFilePort)).toBe(ports.files);
 		expect(settingsService.init).toHaveBeenCalledTimes(1);
 		expect(registry.registerResolver).toHaveBeenCalledWith(
 			Container.get(McpServerProtectedResource),

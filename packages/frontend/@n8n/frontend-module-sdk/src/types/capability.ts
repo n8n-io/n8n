@@ -340,6 +340,35 @@ export interface CollectionPicker {
 	open(options: CollectionPickerOptions): Promise<void>;
 }
 
+/** A stored knowledge file, as the file viewer shows it. */
+export interface KnowledgeFileViewerFile {
+	id: string;
+	fileName: string;
+	mimeType: string;
+	fileSizeBytes: number;
+}
+
+export interface KnowledgeFileViewerOptions {
+	/** Who owns the file. It sets the delete text and the telemetry source. */
+	source: 'mcp_server';
+	file: KnowledgeFileViewerFile;
+	/** The stored text of the file. A PDF is its extracted text. Each open and each retry calls it. */
+	loadContent(): Promise<{ content: string; truncated: boolean }>;
+	/**
+	 * Deletes the file after the user confirmed it in the viewer. Shows its own error and resolves
+	 * `false` when it fails. Without it, the viewer has no delete button.
+	 */
+	onDelete?(): Promise<boolean>;
+}
+
+/**
+ * Opens the knowledge file viewer of the agent builder, the viewer of agent files and collection
+ * files, for a file that a module owns.
+ */
+export interface KnowledgeFileViewer {
+	open(options: KnowledgeFileViewerOptions): Promise<void>;
+}
+
 export interface SkillViewerOptions {
 	/** The ID of the saved skill. */
 	skillId: string;

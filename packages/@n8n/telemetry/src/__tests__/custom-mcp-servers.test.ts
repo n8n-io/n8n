@@ -1,3 +1,5 @@
+import { z } from 'zod/v4';
+
 import { TELEMETRY_EVENT } from '../telemetry-events';
 import { getEventValidationError } from '../validate';
 
@@ -12,6 +14,8 @@ const builderEvents = [
 	events.USER_BLOCKED_PERSON_FROM_CUSTOM_MCP_SERVER,
 	events.USER_RESTORED_ACCESS_TO_CUSTOM_MCP_SERVER,
 	events.USER_CHANGED_CUSTOM_MCP_SERVER_URL,
+	events.USER_PUBLISHED_CUSTOM_MCP_SERVER,
+	events.USER_UNPUBLISHED_CUSTOM_MCP_SERVER,
 	events.USER_DELETED_CUSTOM_MCP_SERVER,
 	events.CUSTOM_MCP_SERVER_BUILDER_ACTION_FAILED,
 ];
@@ -72,11 +76,11 @@ describe('custom MCP server events', () => {
 	it.each(backendEvents.map((event) => [event.name, event]))(
 		'%s needs the user id, because PostHog drops a backend event without it',
 		(_name, event) => {
-			const shape = event.properties.shape as Record<
-				string,
-				{ safeParse(v: unknown): { success: boolean } }
-			>;
-			expect(shape.user_id.safeParse(undefined).success).toBe(false);
+			const schemas =
+				event.properties instanceof z.ZodUnion ? event.properties.options : [event.properties];
+			for (const schema of schemas) {
+				expect(schema.shape.user_id.safeParse(undefined).success).toBe(false);
+			}
 		},
 	);
 
@@ -103,7 +107,11 @@ describe('custom MCP server events', () => {
 	it.each(clientEvents.map((event) => [event.name, event]))(
 		'%s has no source, because an AI client starts it',
 		(_name, event) => {
-			expect(Object.keys(event.properties.shape)).not.toContain('source');
+			const schemas =
+				event.properties instanceof z.ZodUnion ? event.properties.options : [event.properties];
+			for (const schema of schemas) {
+				expect(Object.keys(schema.shape)).not.toContain('source');
+			}
 		},
 	);
 
@@ -219,7 +227,10 @@ describe('custom MCP server events', () => {
 		).not.toBeNull();
 	});
 
-	it('accepts tool call, connect, skill read, agent hard stop, and client initialize events', () => {
+	it.each([
+		{ target: 'published', version_number: 1, is_preview: false },
+		{ target: 'preview', version_number: null, is_preview: true },
+	])('accepts $target tool calls and connections', ({ target, version_number, is_preview }) => {
 		expect(
 			getEventValidationError(events.USER_CALLED_CUSTOM_MCP_SERVER_TOOL, {
 				server_id: 'server-1',
@@ -230,6 +241,8 @@ describe('custom MCP server events', () => {
 				client_type: 'cli',
 				is_creator: true,
 				tool_kind: 'agent',
+				version_number,
+				is_preview,
 				status: 'unfinished',
 				error_reason: 'still_running',
 				duration_ms: 50_000,
@@ -245,9 +258,29 @@ describe('custom MCP server events', () => {
 				client_brand: 'cursor',
 				client_type: 'ide',
 				is_creator: false,
+				target,
 			}),
 		).toBeNull();
+	});
 
+	it.each([{ file_id: 'file-1' }, { collection_id: 'collection-1' }])(
+		'accepts a file read from %o',
+		(source) => {
+			expect(
+				getEventValidationError(events.USER_READ_CUSTOM_MCP_SERVER_FILE, {
+					server_id: 'server-1',
+					user_id: 'user-1',
+					client_name: 'Claude Code',
+					client_brand: 'claude',
+					client_type: 'cli',
+					...source,
+					via: 'resource',
+				}),
+			).toBeNull();
+		},
+	);
+
+	it('accepts skill read, agent hard stop, and client initialize events', () => {
 		expect(
 			getEventValidationError(events.USER_READ_CUSTOM_MCP_SERVER_SKILL, {
 				server_id: 'server-1',
@@ -256,18 +289,6 @@ describe('custom MCP server events', () => {
 				client_brand: 'claude',
 				client_type: 'cli',
 				skill_id: 'skill-1',
-			}),
-		).toBeNull();
-
-		expect(
-			getEventValidationError(events.USER_READ_CUSTOM_MCP_SERVER_FILE, {
-				server_id: 'server-1',
-				user_id: 'user-1',
-				client_name: 'Claude Code',
-				client_brand: 'claude',
-				client_type: 'cli',
-				collection_id: 'collection-1',
-				via: 'resource',
 			}),
 		).toBeNull();
 
@@ -349,6 +370,47 @@ describe('custom MCP server events', () => {
 			getEventValidationError(events.USER_COPIED_CUSTOM_MCP_SERVER_URL, {
 				server_id: 'server-1',
 				source: 'somewhere',
+			}),
+		).not.toBeNull();
+	});
+
+	it('accepts a publish with the version number and the capability counts, and refuses version 0', () => {
+		const published = {
+			server_id: 'server-1',
+			project_id: 'project-1',
+			user_id: 'user-1',
+			version_number: 4,
+			capability_count: 6,
+			changed_capability_count: 2,
+			first_publish: false,
+			source: 'ui',
+		};
+
+		expect(getEventValidationError(events.USER_PUBLISHED_CUSTOM_MCP_SERVER, published)).toBeNull();
+		expect(
+			getEventValidationError(events.USER_PUBLISHED_CUSTOM_MCP_SERVER, {
+				...published,
+				version_number: 0,
+			}),
+		).not.toBeNull();
+	});
+
+	it('accepts an unpublish with the previous version number and rejects version 0', () => {
+		const unpublished = {
+			server_id: 'server-1',
+			project_id: 'project-1',
+			user_id: 'user-1',
+			version_number: 4,
+			source: 'ui',
+		};
+
+		expect(
+			getEventValidationError(events.USER_UNPUBLISHED_CUSTOM_MCP_SERVER, unpublished),
+		).toBeNull();
+		expect(
+			getEventValidationError(events.USER_UNPUBLISHED_CUSTOM_MCP_SERVER, {
+				...unpublished,
+				version_number: 0,
 			}),
 		).not.toBeNull();
 	});

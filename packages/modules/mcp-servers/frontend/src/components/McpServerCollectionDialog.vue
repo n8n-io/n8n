@@ -51,7 +51,7 @@ function onOpenChange(open: boolean) {
 	<N8nDialog
 		:open="collection !== null"
 		size="large"
-		:aria-description="i18n.baseText('mcpServers.files.dialog.ariaDescription')"
+		:aria-description="i18n.baseText('mcpServers.collections.dialog.ariaDescription')"
 		data-test-id="mcp-collection-dialog"
 		@update:open="onOpenChange"
 	>
@@ -71,14 +71,14 @@ function onOpenChange(open: boolean) {
 				>
 					{{
 						i18n.baseText(
-							`mcpServers.files.broken.${collection.brokenReason === 'moved' ? 'moved' : 'deleted'}`,
+							`mcpServers.collections.broken.${collection.brokenReason === 'moved' ? 'moved' : 'deleted'}`,
 						)
 					}}
 				</N8nCallout>
 				<N8nLoading2 v-else-if="detailLoading" :rows="3" />
 				<div v-else-if="detailError" :class="$style.row">
 					<N8nText color="text-light">{{
-						i18n.baseText('mcpServers.files.dialog.loadError')
+						i18n.baseText('mcpServers.collections.dialog.loadError')
 					}}</N8nText>
 					<N8nButton
 						variant="outline"
@@ -89,9 +89,11 @@ function onOpenChange(open: boolean) {
 				</div>
 				<template v-else-if="content">
 					<N8nText v-if="content.description" size="small">{{ content.description }}</N8nText>
-					<N8nText size="small" bold>{{ i18n.baseText('mcpServers.files.dialog.files') }}</N8nText>
+					<N8nText size="small" bold>{{
+						i18n.baseText('mcpServers.collections.dialog.files')
+					}}</N8nText>
 					<N8nText v-if="content.files.length === 0" size="small" color="text-light">
-						{{ i18n.baseText('mcpServers.files.dialog.noFiles') }}
+						{{ i18n.baseText('mcpServers.collections.dialog.noFiles') }}
 					</N8nText>
 					<ul v-else :class="$style.files" data-test-id="mcp-collection-dialog-files">
 						<li v-for="file in content.files" :key="file.fileId" :class="$style.row">
@@ -101,7 +103,7 @@ function onOpenChange(open: boolean) {
 					</ul>
 				</template>
 				<N8nText v-else-if="detail" size="small" color="text-light">
-					{{ i18n.baseText('mcpServers.files.dialog.loadError') }}
+					{{ i18n.baseText('mcpServers.collections.dialog.loadError') }}
 				</N8nText>
 			</N8nDialogBody>
 
@@ -112,7 +114,7 @@ function onOpenChange(open: boolean) {
 							v-if="canUpdate"
 							variant="ghost"
 							icon="trash-2"
-							:label="i18n.baseText('mcpServers.files.remove')"
+							:label="i18n.baseText('mcpServers.collections.remove')"
 							:loading="removing"
 							data-test-id="mcp-collection-dialog-remove"
 							@click="emit('remove')"
@@ -129,7 +131,7 @@ function onOpenChange(open: boolean) {
 							v-if="collectionHref"
 							variant="solid"
 							icon="external-link"
-							:label="i18n.baseText('mcpServers.files.dialog.open')"
+							:label="i18n.baseText('mcpServers.collections.dialog.open')"
 							:href="collectionHref"
 							target="_blank"
 							data-test-id="mcp-collection-dialog-open"

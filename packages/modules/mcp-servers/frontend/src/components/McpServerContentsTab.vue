@@ -7,11 +7,12 @@ import type {
 	McpServerToolDetailResponse,
 	McpServerToolDraftField,
 	McpServerToolResponse,
+	McpServerUrlTarget,
 	UpdateMcpServerToolDto,
 } from '@n8n/api-types';
 import { useLatestFetch } from '@n8n/composables/useLatestFetch';
 import { useToast } from '@n8n/composables/useToast';
-import { N8nButton, N8nText } from '@n8n/design-system';
+import { N8nButton } from '@n8n/design-system';
 import { N8nLoading } from '@n8n/design-system/legacy';
 import { capabilities, capabilityRegistry } from '@n8n/frontend-module-sdk';
 import { AGENT_BUILDER_VIEW } from '@n8n/frontend-constants/agents';
@@ -38,17 +39,19 @@ import {
 	updateTool,
 } from '../mcp-servers.api';
 import { getMcpServerPermissions } from '../mcp-servers.permissions';
+import { urlTargetFor } from '../utils/server-url-target';
 import { brokenReasonText } from '../utils/tool-broken-reason';
 import McpAgentAddModal from './McpAgentAddModal.vue';
 import McpNodeToolModal from './McpNodeToolModal.vue';
 import McpServerCapabilitySubSection from './McpServerCapabilitySubSection.vue';
-import McpServerChipRow from './McpServerChipRow.vue';
 import McpServerCollectionDialog from './McpServerCollectionDialog.vue';
 import McpServerDescriptionPanel from './McpServerDescriptionPanel.vue';
+import McpServerFilesSection from './McpServerFilesSection.vue';
 import McpServerPanel from './McpServerPanel.vue';
 import McpServerSkillDialog from './McpServerSkillDialog.vue';
 import McpServerToolChip from './McpServerToolChip.vue';
 import McpServerToolDialog from './McpServerToolDialog.vue';
+import McpServerUrlField from './McpServerUrlField.vue';
 import McpWorkflowAddModal from './McpWorkflowAddModal.vue';
 
 const PENDING_AGENT_ID_STATE = 'instanceAiPendingAgentId';
@@ -67,6 +70,8 @@ const emit = defineEmits<{
 	'server-updated': [server: McpServerResponse];
 	/** The number of shareable (non-broken) tools, after each load, add, edit, and remove. */
 	'tools-changed': [count: number];
+	/** A tool add, edit, or remove moved the draft, so the publish state of the server changed. */
+	'draft-changed': [];
 }>();
 
 const i18n = useI18n();
@@ -81,6 +86,7 @@ const latestFetch = useLatestFetch();
 const latestDetailFetch = useLatestFetch();
 /** Collection dialog detail fetches: only the newest response populates the open dialog. */
 const latestCollectionFetch = useLatestFetch();
+const latestChangesFetch = useLatestFetch();
 /** Skill dialog detail fetches: only the newest response populates the open dialog. */
 const latestSkillFetch = useLatestFetch();
 /** Monotonic sequence for description PATCHes. */
@@ -95,6 +101,14 @@ const style = useCssModule();
 
 const server = ref<McpServerDetailResponse | null>(null);
 const loading = ref(true);
+/** The URL that the user picked in the "Server URL" panel. Without a pick, the default of the server applies. */
+const pickedUrlTarget = ref<McpServerUrlTarget | null>(null);
+const urlTarget = computed<McpServerUrlTarget>({
+	get: () => (server.value ? urlTargetFor(server.value, pickedUrlTarget.value) : 'preview'),
+	set: (target) => {
+		pickedUrlTarget.value = target;
+	},
+});
 const descriptionRevision = ref(0);
 const savingDescription = ref(false);
 const pickerOpen = ref(false);
@@ -142,6 +156,7 @@ const handledSkill = ref('');
 const leftTab = new AbortController();
 
 const permissions = computed(() => getMcpServerPermissions(props.projectId));
+const serverPublished = computed(() => server.value?.publishState.status === 'published');
 const canUpdate = computed(() => permissions.value.canUpdate);
 const canCreateWorkflow = computed(() => permissions.value.canCreateWorkflow);
 const canCreateAgent = computed(() => permissions.value.canCreateAgent);
@@ -182,6 +197,8 @@ const collectionsEnabled = computed(
 );
 /** The backend serves no skill while skills are off, so the group is hidden. */
 const skillsEnabled = computed(() => settingsStore.isSkillsEnabled);
+/** Files need the knowledge module, which sends its settings only while it is active. */
+const filesEnabled = computed(() => settingsStore.moduleSettings.knowledge !== undefined);
 const selectedTool = computed(
 	() => visibleTools.value.find(({ id }) => id === selectedToolId.value) ?? null,
 );
@@ -409,7 +426,7 @@ function collectionWarningReasons(collection: McpServerToolResponse): string[] {
 	if (!collection.brokenReason) return [];
 	return [
 		i18n.baseText(
-			`mcpServers.files.broken.${collection.brokenReason === 'moved' ? 'moved' : 'deleted'}`,
+			`mcpServers.collections.broken.${collection.brokenReason === 'moved' ? 'moved' : 'deleted'}`,
 		),
 	];
 }
@@ -454,7 +471,7 @@ async function addCollection(collectionId: string): Promise<boolean> {
 		if (added) onToolAdded(added);
 		return true;
 	} catch (error) {
-		toast.showError(error, i18n.baseText('mcpServers.files.addError'));
+		toast.showError(error, i18n.baseText('mcpServers.collections.addError'));
 		return false;
 	}
 }
@@ -571,6 +588,34 @@ function replaceTool(updated: McpServerToolResponse) {
 	server.value.tools = server.value.tools.map((tool) => (tool.id === updated.id ? updated : tool));
 }
 
+/**
+ * Tells the page that the draft changed, and loads the pencil of each chip again. A save answers
+ * with the tool, but only the list compares the draft with the published version.
+ */
+function onDraftSaved() {
+	emit('draft-changed');
+	void refreshUnpublishedChanges();
+}
+
+async function refreshUnpublishedChanges() {
+	const isLatest = latestChangesFetch.next();
+	try {
+		const next = await getMcpServer(rootStore.restApiContext, props.projectId, props.serverId);
+		if (!isLatest() || !server.value) return;
+		// The publish state decides the default URL: a draft with changes shows the Test URL.
+		server.value.publishState = next.publishState;
+		const changes = new Map(next.tools.map((tool) => [tool.id, tool.unpublishedChange]));
+		server.value.tools = server.value.tools.map((tool) => {
+			const change = changes.get(tool.id);
+			return change === undefined || change === tool.unpublishedChange
+				? tool
+				: { ...tool, unpublishedChange: change };
+		});
+	} catch {
+		// The chips keep their pencils. The next load sets them again.
+	}
+}
+
 async function load() {
 	const isLatest = latestFetch.next();
 	loading.value = true;
@@ -588,6 +633,7 @@ async function load() {
 
 /** Loads the server again with no loading state, so the panels stay in place. */
 async function reload() {
+	latestChangesFetch.invalidate();
 	const isLatest = latestFetch.next();
 	try {
 		const next = await getMcpServer(rootStore.restApiContext, props.projectId, props.serverId);
@@ -607,7 +653,8 @@ async function reload() {
 				old.updatedAt === tool.updatedAt &&
 				old.brokenReason === tool.brokenReason &&
 				old.toolName === tool.toolName &&
-				old.description === tool.description
+				old.description === tool.description &&
+				old.unpublishedChange === tool.unpublishedChange
 				? old
 				: tool;
 		});
@@ -667,6 +714,7 @@ async function onDescription(description: string) {
 				...server.value,
 				description: updated.description,
 				updatedAt: updated.updatedAt,
+				publishState: updated.publishState,
 			};
 		}
 		emit('server-updated', updated);
@@ -744,8 +792,14 @@ function backToPicker() {
 	void (kind === 'agent' ? openAgentPicker() : openPicker());
 }
 
+function onNodeToolSaved(updated: McpServerToolResponse) {
+	replaceTool(updated);
+	onDraftSaved();
+}
+
 function onToolAdded(added: McpServerToolResponse) {
 	if (server.value) server.value.tools = [...server.value.tools, added];
+	onDraftSaved();
 }
 
 function onWorkflowCreated(candidate: McpServerToolCandidate) {
@@ -841,6 +895,7 @@ async function onSave(tool: McpServerToolResponse, changes: UpdateMcpServerToolD
 			changes,
 		);
 		replaceTool(updated);
+		onDraftSaved();
 		if (selectedToolId.value === tool.id) selectedToolId.value = null;
 	} catch (error) {
 		toast.showError(error, i18n.baseText('mcpServers.tools.saveError'));
@@ -856,6 +911,7 @@ async function onRemove(tool: McpServerToolResponse): Promise<boolean> {
 	try {
 		await removeTool(rootStore.restApiContext, props.projectId, props.serverId, tool.id);
 		if (server.value) server.value.tools = server.value.tools.filter(({ id }) => id !== tool.id);
+		onDraftSaved();
 		if (selectedToolId.value === tool.id) selectedToolId.value = null;
 		if (selectedSkillId.value === tool.id) selectedSkillId.value = null;
 		if (selectedCollectionId.value === tool.id) selectedCollectionId.value = null;
@@ -866,7 +922,7 @@ async function onRemove(tool: McpServerToolResponse): Promise<boolean> {
 				tool.kind === 'skill'
 					? 'mcpServers.skills.removed'
 					: tool.kind === 'collection'
-						? 'mcpServers.files.removed'
+						? 'mcpServers.collections.removed'
 						: 'mcpServers.tools.removed',
 			),
 			message: h('span', { class: style.toastToolName }, tool.toolName),
@@ -914,6 +970,17 @@ onBeforeUnmount(() => {
 				</template>
 			</McpServerPanel>
 
+			<McpServerPanel
+				:header="i18n.baseText('mcpServers.serverUrl.title')"
+				data-test-id="mcp-server-url-panel"
+			>
+				<McpServerUrlField
+					v-model:target="urlTarget"
+					:server="server"
+					:can-use-test-url="canUpdate"
+				/>
+			</McpServerPanel>
+
 			<McpServerDescriptionPanel
 				:model-value="server.description"
 				:can-update="canUpdate"
@@ -947,6 +1014,7 @@ onBeforeUnmount(() => {
 						:tool="tool"
 						:highlighted="highlightedIds.has(tool.id)"
 						:warning-reasons="toolWarningReasons(tool)"
+						:server-published="serverPublished"
 						@click="selectedToolId = tool.id"
 					/>
 				</McpServerCapabilitySubSection>
@@ -971,6 +1039,7 @@ onBeforeUnmount(() => {
 						:tool="skill"
 						:highlighted="highlightedIds.has(skill.id)"
 						:warning-reasons="skillWarningReasons(skill)"
+						:server-published="serverPublished"
 						@click="openSkill(skill)"
 					/>
 				</McpServerCapabilitySubSection>
@@ -994,6 +1063,7 @@ onBeforeUnmount(() => {
 						:tool="tool"
 						:highlighted="highlightedIds.has(tool.id)"
 						:warning-reasons="toolWarningReasons(tool)"
+						:server-published="serverPublished"
 						@click="selectedToolId = tool.id"
 					/>
 				</McpServerCapabilitySubSection>
@@ -1017,25 +1087,29 @@ onBeforeUnmount(() => {
 						:tool="tool"
 						:highlighted="highlightedIds.has(tool.id)"
 						:warning-reasons="toolWarningReasons(tool)"
+						:server-published="serverPublished"
 						@click="selectedToolId = tool.id"
 					/>
 				</McpServerCapabilitySubSection>
-			</McpServerPanel>
 
-			<McpServerPanel
-				v-if="collectionsEnabled"
-				:header="i18n.baseText('mcpServers.files.title')"
-				:description="i18n.baseText('mcpServers.files.hint')"
-				data-test-id="mcp-server-files-panel"
-			>
-				<McpServerChipRow
-					v-if="collectionTools.length > 0 || canUpdate"
-					:label="i18n.baseText('mcpServers.files.rowLabel')"
+				<McpServerFilesSection
+					v-if="filesEnabled"
+					:project-id="projectId"
+					:server-id="serverId"
+					:can-update="canUpdate"
+				/>
+
+				<McpServerCapabilitySubSection
+					v-if="collectionsEnabled"
+					:title="i18n.baseText('mcpServers.collections.title')"
+					:description="i18n.baseText('mcpServers.collections.hint')"
 					:item-count="collectionTools.length"
-					:add-label="i18n.baseText('mcpServers.files.add')"
+					:add-label="i18n.baseText('mcpServers.collections.add')"
 					add-button-test-id="mcp-server-add-collection"
 					add-button-attr="mcp-server-add-collection"
 					:hide-add="!canUpdate"
+					:empty-text="i18n.baseText('mcpServers.collections.empty')"
+					empty-test-id="mcp-server-empty-collections"
 					data-test-id="mcp-server-row-collections"
 					@add="openCollectionPicker"
 				>
@@ -1045,12 +1119,10 @@ onBeforeUnmount(() => {
 						:tool="collection"
 						:highlighted="highlightedIds.has(collection.id)"
 						:warning-reasons="collectionWarningReasons(collection)"
+						:server-published="serverPublished"
 						@click="selectedCollectionId = collection.id"
 					/>
-				</McpServerChipRow>
-				<N8nText v-else size="small" color="text-light" data-test-id="mcp-server-empty-files">
-					{{ i18n.baseText('mcpServers.files.empty') }}
-				</N8nText>
+				</McpServerCapabilitySubSection>
 			</McpServerPanel>
 
 			<McpServerCollectionDialog
@@ -1124,7 +1196,7 @@ onBeforeUnmount(() => {
 				:existing-node-names="otherNodeNames(selectedNodeTool?.id)"
 				:can-update="canUpdate"
 				:removing="selectedNodeTool ? removingToolId === selectedNodeTool.id : false"
-				@saved="replaceTool"
+				@saved="onNodeToolSaved"
 				@remove="selectedNodeTool && onRemove(selectedNodeTool)"
 			/>
 

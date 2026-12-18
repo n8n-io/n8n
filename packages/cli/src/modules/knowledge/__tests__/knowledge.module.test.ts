@@ -12,9 +12,11 @@ import {
 	AgentKnowledgeDependency,
 	KnowledgeCollection,
 	KnowledgeFile,
+	KnowledgeMcpServerFile,
 	KnowledgeVectorStore,
 	SharedKnowledgeCollection,
 } from '../entities';
+import { KnowledgeCollectionsSettingsService } from '../collections/knowledge-collections-settings.service';
 import { KnowledgeFileStore } from '../files/knowledge-file-store';
 import { SandboxSettingsService } from '@/services/sandbox-settings.service';
 
@@ -34,6 +36,13 @@ describe('KnowledgeModule', () => {
 	describe('settings()', () => {
 		beforeEach(() => {
 			Container.set(InstanceSettings, mock<InstanceSettings>({ instanceType: 'main' }));
+			Container.set(
+				KnowledgeCollectionsSettingsService,
+				mock<KnowledgeCollectionsSettingsService>({
+					isEnabled: async () => true,
+					isManagedByEnv: false,
+				}),
+			);
 		});
 
 		// The registry calls settings() during the init of the module, before it counts as active.
@@ -92,6 +101,8 @@ describe('KnowledgeModule', () => {
 					maxTotalSizeBytes: 500 * 1024 * 1024,
 				},
 				collectionsEnabled: true,
+				collectionsSwitchEnabled: true,
+				collectionsManagedByEnv: false,
 				sandboxConfigured: false,
 			});
 		});
@@ -104,12 +115,13 @@ describe('KnowledgeModule', () => {
 		expect(entry?.instanceTypes).toBeUndefined();
 	});
 
-	it('registers the agent file entity and the collection entities', async () => {
+	it('registers the agent file entity, the collection entities and the server file entity', async () => {
 		await expect(new KnowledgeModule().entities()).resolves.toEqual([
 			AgentFile,
 			KnowledgeCollection,
 			SharedKnowledgeCollection,
 			KnowledgeFile,
+			KnowledgeMcpServerFile,
 			KnowledgeVectorStore,
 			AgentKnowledgeDependency,
 		]);
@@ -123,6 +135,7 @@ describe('KnowledgeModule', () => {
 			mock<ExecutionDataJsonStore>({ hasLocation: (location: string) => location === 's3' }),
 		);
 		Container.set(ObjectStoreService, mock<ObjectStoreService>());
+		Container.set(KnowledgeCollectionsSettingsService, mock<KnowledgeCollectionsSettingsService>());
 
 		await new KnowledgeModule().init();
 

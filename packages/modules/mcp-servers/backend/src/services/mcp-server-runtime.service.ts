@@ -1,13 +1,14 @@
 import {
 	MCP_SERVER_RESOURCE_TOOL_NAMES,
 	MCP_SERVER_SKILL_TOOL_NAMES,
+	type McpServerFileDto,
 	type CustomMcpWorkflowTriggerKind,
 	type McpServerToolCallStatus,
 	type McpServerToolErrorReason,
 	type McpServerToolRefusalReason,
 } from '@n8n/api-types';
 import { Logger } from '@n8n/backend-common';
-import { EventService } from '@n8n/backend-services';
+import { EventService, InstanceWriteAccessService } from '@n8n/backend-services';
 import { ensureError } from '@n8n/utils/errors/ensure-error';
 import { isRecord } from '@n8n/utils/is-record';
 import { lazyImport } from '@n8n/utils/lazy-import';
@@ -29,10 +30,11 @@ import type { McpServerRecord } from '../database/repositories/mcp-server.reposi
 import { McpServerToolCallRepository } from '../database/repositories/mcp-server-tool-call.repository';
 import { McpServerToolRepository } from '../database/repositories/mcp-server-tool.repository';
 import { AgentToolPort, type AgentToolRefusal } from '../ports/agent-tool.port';
+import { CollectionPort, type CollectionCheck } from '../ports/collection.port';
+import { McpServerFilePort } from '../ports/file.port';
 import { NodeToolPort, type NodeToolRefusal } from '../ports/node-tool.port';
 import { OAuthClientNamePort } from '../ports/oauth-client-name.port';
 import { OAuthClientUsagePort } from '../ports/oauth-client-usage.port';
-import { CollectionPort, type CollectionCheck } from '../ports/collection.port';
 import { SkillPort } from '../ports/skill.port';
 import {
 	WorkflowToolPort,
@@ -54,15 +56,23 @@ import {
 	toSkillFileText,
 	toSkillList,
 } from '../utils/mcp-server-skill-tools';
-import { readNodeTool } from '../utils/mcp-server-node-tool';
 import { isContentItemKind, parseCollectionFileUri } from '../utils/mcp-server-collection-item';
+import { readNodeTool } from '../utils/mcp-server-node-tool';
 import {
 	RESOURCE_TOOLS,
+	parseFileUri,
 	readResourceArguments,
+	servedMimeType,
+	servedText,
+	toCollectionFileResource,
 	toFileResource,
+	toListCursor,
 } from '../utils/mcp-server-resource-tools';
 import { inputNamesOf } from '../utils/mcp-server-tool-draft';
-import { McpServerProtectedResource } from './mcp-server-protected-resource.service';
+import {
+	McpServerProtectedResource,
+	type McpServerServed,
+} from './mcp-server-protected-resource.service';
 import { McpServerRunCap } from './mcp-server-run-cap.service';
 
 // The type imports and `lazyImport` both resolve the CommonJS declarations of the SDK, so the
@@ -72,6 +82,10 @@ type CallToolResult = import('@modelcontextprotocol/server').CallToolResult;
 type ListToolsResult = import('@modelcontextprotocol/server').ListToolsResult;
 type JSONObject = import('@modelcontextprotocol/server').JSONObject;
 type JSONValue = import('@modelcontextprotocol/server').JSONValue;
+type ReferenceFiles = {
+	uploads: McpServerFileDto[];
+	collections: Map<string, Extract<CollectionCheck, { available: true }>>;
+};
 type ToolInputSchema = ListToolsResult['tools'][number]['inputSchema'];
 
 /**
@@ -98,6 +112,9 @@ const skillsGetParams = z.object({ uri: z.string() });
 const ANY_INPUT: WorkflowToolInputSchema = { type: 'object', additionalProperties: true };
 
 export const SERVER_BUSY_MESSAGE = 'The server is busy. Try again in a moment.';
+
+export const PREVIEW_READ_ONLY_MESSAGE =
+	'This n8n instance is protected (read-only), so the Test URL cannot run tools. Use the Production URL.';
 
 /** The only node whose error text is written for the users of a workflow, as in Apps. */
 const STOP_AND_ERROR_NODE_TYPE = 'n8n-nodes-base.stopAndError';
@@ -312,12 +329,17 @@ export class McpServerRuntimeService {
 		private readonly skills: SkillPort,
 		private readonly logger: Logger,
 		private readonly clientUsage: OAuthClientUsagePort,
+		private readonly files: McpServerFilePort,
+		private readonly instanceWriteAccess: InstanceWriteAccessService,
 		private readonly collections: CollectionPort,
 	) {}
 
-	/** Checks the token and the connect scope of the person, for this server only. */
-	async admit(server: McpServerRecord, req: RuntimeHttpRequest): Promise<AdmissionResult> {
-		const { resource, inbound } = this.inboundOf(server, req);
+	/**
+	 * Checks the token and the scope of the person, for this URL of this server only: the connect
+	 * scope for the server URL, the update scope for the preview URL.
+	 */
+	async admit(served: McpServerServed, req: RuntimeHttpRequest): Promise<AdmissionResult> {
+		const { resource, inbound } = this.inboundOf(served, req);
 		const extracted = extractBearer(inbound);
 		if (!extracted.ok) return this.admission.refuse(inbound, extracted.reason);
 		return await this.admission.admit(resource, extracted.value);
@@ -328,10 +350,10 @@ export class McpServerRuntimeService {
 	 * Only n8n's own authorization server keeps grants. An external trusted source can map
 	 * its client ID to a local one, so its requests are skipped.
 	 */
-	recordClientUse(server: McpServerRecord, req: RuntimeHttpRequest, context: SecurityContext) {
+	recordClientUse(served: McpServerServed, req: RuntimeHttpRequest, context: SecurityContext) {
 		if (context.subjectClaim?.sourceId !== SYSTEM_TRUSTED_SOURCE_ID) return;
 		if (context.clientId === undefined) return;
-		const extracted = extractBearer(this.inboundOf(server, req).inbound);
+		const extracted = extractBearer(this.inboundOf(served, req).inbound);
 		if (!extracted.ok) return;
 		this.clientUsage.recordUse({
 			userId: context.subject.id,
@@ -340,8 +362,8 @@ export class McpServerRuntimeService {
 		});
 	}
 
-	private inboundOf(server: McpServerRecord, req: RuntimeHttpRequest) {
-		const resource = this.resources.forServer(server);
+	private inboundOf(served: McpServerServed, req: RuntimeHttpRequest) {
+		const resource = this.resources.forServer(served);
 		const inbound = inboundFrom(resource, {
 			...inboundRequestOf(req),
 			url: resource.getResourceUrl(),
@@ -377,25 +399,33 @@ export class McpServerRuntimeService {
 		});
 	}
 
-	/** A new MCP server object for one request, as the instance MCP does. */
+	/**
+	 * A new MCP server object for one request, as the instance MCP does. The preview URL serves the
+	 * draft: its tools run the drafts of workflows and agents.
+	 */
 	async createServer(
-		server: McpServerRecord,
+		{ server, target }: McpServerServed,
 		caller: McpServerCaller,
 		signals: RuntimeSignals = {},
 	) {
+		const preview = target === 'preview';
 		const sdk = await lazyImport<typeof import('@modelcontextprotocol/server')>(
 			async () => await import('@modelcontextprotocol/server'),
 		);
 		const { Server, ProtocolError, ProtocolErrorCode, isJSONRPCErrorResponse } = sdk;
-		const skillIds = await this.workingSkillIds(server);
-		const collections = await this.workingCollections(server);
-		const collectionIds = [...collections.keys()];
+		const [skillIds, uploads, collections] = await Promise.all([
+			this.workingSkillIds(server),
+			this.listFiles(server),
+			this.workingCollections(server),
+		]);
+		const referenceFiles = { uploads, collections };
+		const hasFiles = uploads.length > 0 || collections.size > 0;
 		const mcp = new Server(
 			{ name: server.name, version: '1.0.0' },
 			{
 				capabilities: {
 					tools: { listChanged: false },
-					...((skillIds.length > 0 || collectionIds.length > 0) && { resources: {} }),
+					...((skillIds.length > 0 || hasFiles) && { resources: {} }),
 					...(skillIds.length > 0 && {
 						extensions: { [SKILLS_EXTENSION_ID]: {} },
 					}),
@@ -425,10 +455,10 @@ export class McpServerRuntimeService {
 			skillIds.length > 0 && !declaresSkillsExtension(envelope);
 
 		mcp.setRequestHandler('tools/list', async (_request, ctx) => {
-			const listed = await this.listTools(server);
+			const listed = await this.listTools(server, preview);
 			const extra = [
 				...(skillToolsFor(ctx.mcpReq.envelope) ? SKILL_TOOLS : []),
-				...(collectionIds.length > 0 ? RESOURCE_TOOLS : []),
+				...(hasFiles ? RESOURCE_TOOLS : []),
 			];
 			if (extra.length === 0) return listed;
 			// A tool that has the name from before the names were reserved keeps it.
@@ -439,16 +469,16 @@ export class McpServerRuntimeService {
 		});
 		mcp.setRequestHandler('tools/call', async (request, ctx) => {
 			const tool = await this.tools.findByName(server.versionId, request.params.name);
-			const isSkillTool = SKILL_TOOLS.some(({ name }) => name === request.params.name);
-			if ((!tool || tool.kind === 'skill') && isSkillTool && skillToolsFor(ctx.mcpReq.envelope)) {
-				return await this.callSkillTool(server, caller, skillIds, request);
-			}
-			const isResourceTool = RESOURCE_TOOLS.some(({ name }) => name === request.params.name);
-			if ((!tool || isContentItemKind(tool.kind)) && isResourceTool && collectionIds.length > 0) {
-				return await this.callResourceTool(server, caller, collections, request);
-			}
-			// A skill or collection row holds a key in the tool name column. It is not a tool.
+			// A skill or collection row is content, not a callable tool.
 			if (!tool || isContentItemKind(tool.kind)) {
+				const isSkillTool = SKILL_TOOLS.some(({ name }) => name === request.params.name);
+				if (isSkillTool && skillToolsFor(ctx.mcpReq.envelope)) {
+					return await this.callSkillTool(server, caller, skillIds, request);
+				}
+				const isResourceTool = RESOURCE_TOOLS.some(({ name }) => name === request.params.name);
+				if (hasFiles && isResourceTool) {
+					return await this.callResourceTool(server, caller, referenceFiles, request);
+				}
 				// Protocol-level InvalidParams errors have no tool or toolKind; skip logging so arbitrary client names do not pollute the log or filter list.
 				signals.onUnknownTool?.();
 				throw new ProtocolError(
@@ -456,35 +486,63 @@ export class McpServerRuntimeService {
 					`Unknown tool: ${request.params.name}`,
 				);
 			}
-			const outcome = await this.callTool(server, tool, request, caller);
+			const outcome = await this.callTool(server, tool, request, caller, preview);
 			if ('invalidInput' in outcome) {
 				throw new ProtocolError(ProtocolErrorCode.InvalidParams, outcome.invalidInput);
 			}
 			return outcome.result;
 		});
 		if (skillIds.length > 0) this.registerSkills(sdk, mcp, server, skillIds);
-		if (skillIds.length > 0 || collectionIds.length > 0) {
-			this.registerResources(sdk, mcp, server, caller, skillIds, collections);
+		if (skillIds.length > 0 || hasFiles) {
+			this.registerResources(sdk, mcp, server, caller, skillIds, referenceFiles);
 		}
 		return mcp;
 	}
 
-	/**
-	 * The collections that the server can serve now, in their order, with their name. A broken
-	 * collection is left out. With collections off, the server serves none.
-	 */
-	private async workingCollections(server: McpServerRecord): Promise<Map<string, CollectionCheck>> {
+	/** The files of the server. None while the knowledge module is off. */
+	private async listFiles(server: McpServerRecord): Promise<McpServerFileDto[]> {
+		if (!this.files.isAvailable()) return [];
+		return await this.files.list({ projectId: server.projectId, serverId: server.id });
+	}
+
+	/** Only collections on the served version that the project can still read. */
+	private async workingCollections(
+		server: McpServerRecord,
+	): Promise<ReferenceFiles['collections']> {
 		const rows = await this.tools.listByVersionAndKind(server.versionId, 'collection');
 		const ids = rows.flatMap((row) => (row.targetId ? [row.targetId] : []));
 		if (ids.length === 0) return new Map();
 		const checks = await this.collections.check(server.projectId, ids);
-		return new Map(ids.flatMap((id) => (checks.get(id)?.available ? [[id, checks.get(id)!]] : [])));
+		return new Map(
+			ids.flatMap((id) => {
+				const check = checks.get(id);
+				return check?.available ? [[id, check] as const] : [];
+			}),
+		);
 	}
 
-	/**
-	 * `resources/*` for the files of the skills (template only) and of the collections (listed).
-	 * Every read takes the skills and collections of this server, so a client cannot read others.
-	 */
+	/** Both list methods use upload order, then collection order on the served version. */
+	private async listReferenceFiles(
+		server: McpServerRecord,
+		{ uploads, collections }: ReferenceFiles,
+	) {
+		const files =
+			collections.size > 0
+				? await this.collections.listFiles(server.projectId, [...collections.keys()])
+				: [];
+		return {
+			files: uploads.map(toFileResource),
+			collections: [...collections].map(([id, collection]) => ({
+				name: collection.name,
+				description: collection.description,
+				files: files
+					.filter((file) => file.collectionId === id)
+					.map((file) => toCollectionFileResource(file, collection)),
+			})),
+		};
+	}
+
+	/** Uploads and collection files are listed. Skills have a template only. */
 	private registerResources(
 		sdk: typeof import('@modelcontextprotocol/server'),
 		// oxlint-disable-next-line typescript/no-deprecated
@@ -492,22 +550,16 @@ export class McpServerRuntimeService {
 		server: McpServerRecord,
 		caller: McpServerCaller,
 		skillIds: string[],
-		collections: Map<string, CollectionCheck>,
+		referenceFiles: ReferenceFiles,
 	) {
 		const { ResourceNotFoundError } = sdk;
-		const collectionIds = [...collections.keys()];
 		mcp.setRequestHandler('resources/list', async (request) => {
-			if (collectionIds.length === 0) return { resources: [] };
-			const files = await this.collections.listFiles(server.projectId, collectionIds);
-			const skip = Number(request.params?.cursor ?? 0) || 0;
+			const list = await this.listReferenceFiles(server, referenceFiles);
+			const files = [...list.files, ...list.collections.flatMap((collection) => collection.files)];
+			const skip = toListCursor(request.params?.cursor);
 			const page = files.slice(skip, skip + RESOURCES_PAGE_SIZE);
 			return {
-				resources: page.map((file) => {
-					const check = collections.get(file.collectionId);
-					const name = check?.available ? check.name : file.collectionId;
-					const description = check?.available ? check.description : null;
-					return toFileResource(file, name, description);
-				}),
+				resources: page,
 				...(skip + RESOURCES_PAGE_SIZE < files.length && {
 					nextCursor: String(skip + RESOURCES_PAGE_SIZE),
 				}),
@@ -524,7 +576,16 @@ export class McpServerRuntimeService {
 							},
 						]
 					: []),
-				...(collectionIds.length > 0
+				...(referenceFiles.uploads.length > 0
+					? [
+							{
+								name: 'server-file',
+								uriTemplate: 'n8n://files/{fileId}',
+								description: 'A reference file of this server',
+							},
+						]
+					: []),
+				...(referenceFiles.collections.size > 0
 					? [
 							{
 								name: 'collection-file',
@@ -537,44 +598,62 @@ export class McpServerRuntimeService {
 		}));
 		mcp.setRequestHandler('resources/read', async (request) => {
 			const { uri } = request.params;
-			const ref = parseCollectionFileUri(uri);
-			if (ref) {
-				const file = await this.collections.readFile(server.projectId, collectionIds, ref);
-				if (!file) throw new ResourceNotFoundError(uri);
-				this.trackFileRead(server, caller, file.collectionId, 'resource');
-				return { contents: [{ uri, mimeType: file.mimeType, text: file.text }] };
+			if (skillIds.length > 0 && uri.startsWith('skill://')) {
+				const read = await this.skills.readFile(server.projectId, skillIds, uri);
+				if (!read) throw new ResourceNotFoundError(uri);
+				if (read.isSkillMd) await this.trackSkillRead(server, caller, read.skillId);
+				return { contents: [read.contents] };
 			}
-			const read =
-				skillIds.length > 0 ? await this.skills.readFile(server.projectId, skillIds, uri) : null;
-			if (!read) throw new ResourceNotFoundError(uri);
-			if (read.isSkillMd) await this.trackSkillRead(server, caller, read.skillId);
-			return { contents: [read.contents] };
+			const file = await this.readReferenceFile(server, caller, referenceFiles, uri, 'resource');
+			if (!file) throw new ResourceNotFoundError(uri);
+			return { contents: [file] };
 		});
 	}
 
-	/** `list_resources` and `read_resource`: the same reads as `resources/list` and `resources/read`. */
+	private async readReferenceFile(
+		server: McpServerRecord,
+		caller: McpServerCaller,
+		{ uploads, collections }: ReferenceFiles,
+		uri: string,
+		via: 'resource' | 'tool',
+	) {
+		const fileId = parseFileUri(uri);
+		if (fileId) {
+			if (uploads.length === 0 || !this.files.isAvailable()) return null;
+			const read = await this.files.read({
+				projectId: server.projectId,
+				serverId: server.id,
+				fileId,
+			});
+			if (!read) return null;
+			this.trackFileRead(server, caller, { fileId }, via);
+			return { uri, mimeType: servedMimeType(read.file.fileName), text: servedText(read) };
+		}
+		const ref = parseCollectionFileUri(uri);
+		if (!ref || !collections.has(ref.collectionId)) return null;
+		const read = await this.collections.readFile(server.projectId, [...collections.keys()], ref);
+		if (!read) return null;
+		this.trackFileRead(server, caller, { collectionId: read.collectionId }, via);
+		return { uri, mimeType: read.mimeType, text: read.text };
+	}
+
+	/** `list_resources` and `read_resource` use the same files as the resource methods. */
 	private async callResourceTool(
 		server: McpServerRecord,
 		caller: McpServerCaller,
-		collections: Map<string, CollectionCheck>,
+		referenceFiles: ReferenceFiles,
 		request: CallToolRequest,
 	): Promise<CallToolResult> {
-		const collectionIds = [...collections.keys()];
 		if (request.params.name === MCP_SERVER_RESOURCE_TOOL_NAMES.list) {
-			const files = await this.collections.listFiles(server.projectId, collectionIds);
+			const { files, collections } = await this.listReferenceFiles(server, referenceFiles);
 			const list = {
-				collections: collectionIds.map((id) => {
-					const check = collections.get(id);
-					return {
-						name: check?.available ? check.name : id,
-						description: check?.available ? check.description : null,
-						files: files
-							.filter((file) => file.collectionId === id)
-							.map((file) => {
-								const resource = toFileResource(file, '', null);
-								return { name: file.name, uri: resource.uri, mimeType: file.mimeType };
-							}),
-					};
+				...(files.length > 0 && { files }),
+				...(collections.length > 0 && {
+					collections: collections.map(({ name, description, files: items }) => ({
+						name,
+						description,
+						files: items.map(({ name, uri, mimeType }) => ({ name, uri, mimeType })),
+					})),
 				}),
 			};
 			return {
@@ -584,12 +663,16 @@ export class McpServerRuntimeService {
 		}
 		const args = readResourceArguments.safeParse(request.params.arguments ?? {});
 		if (!args.success) return errorResult('Send the "uri" of a file from list_resources.');
-		const ref = parseCollectionFileUri(args.data.uri);
-		const file = ref ? await this.collections.readFile(server.projectId, collectionIds, ref) : null;
+		const file = await this.readReferenceFile(
+			server,
+			caller,
+			referenceFiles,
+			args.data.uri,
+			'tool',
+		);
 		if (!file) {
 			return errorResult(`This server has no file ${args.data.uri}. Call list_resources.`);
 		}
-		this.trackFileRead(server, caller, file.collectionId, 'tool');
 		return { content: [{ type: 'text', text: file.text }] };
 	}
 
@@ -597,7 +680,7 @@ export class McpServerRuntimeService {
 	private trackFileRead(
 		server: McpServerRecord,
 		caller: McpServerCaller,
-		collectionId: string,
+		source: { fileId: string } | { collectionId: string },
 		via: 'resource' | 'tool',
 	) {
 		void this.clientName(caller).then((clientName) =>
@@ -605,7 +688,7 @@ export class McpServerRuntimeService {
 				serverId: server.id,
 				userId: caller.userId,
 				clientName,
-				collectionId,
+				...source,
 				via,
 			}),
 		);
@@ -694,8 +777,8 @@ export class McpServerRuntimeService {
 	}
 
 	/** A broken tool stays in the list with its name, so the client sees it and gets the reason on a call. */
-	private async listTools(server: McpServerRecord): Promise<ListToolsResult> {
-		// A skill or collection row holds a key in the tool name column. It is not a tool.
+	private async listTools(server: McpServerRecord, preview: boolean): Promise<ListToolsResult> {
+		// Skill and collection rows hold content, not callable tools.
 		const tools = (await this.tools.listByVersion(server.versionId)).filter(
 			(tool) => !isContentItemKind(tool.kind),
 		);
@@ -704,7 +787,7 @@ export class McpServerRuntimeService {
 				tools.map(async (tool) => ({
 					name: tool.toolName,
 					...(tool.description && { description: tool.description }),
-					inputSchema: await this.inputSchema(server, tool),
+					inputSchema: await this.inputSchema(server, tool, preview),
 				})),
 			),
 		};
@@ -713,11 +796,12 @@ export class McpServerRuntimeService {
 	private async inputSchema(
 		server: McpServerRecord,
 		tool: McpServerTool,
+		preview: boolean,
 	): Promise<ToolInputSchema> {
 		switch (tool.kind) {
 			case 'workflow':
 				return tool.targetId
-					? await this.workflowInputSchema(server, tool, tool.targetId)
+					? await this.workflowInputSchema(server, tool, tool.targetId, preview)
 					: toToolInputSchema(ANY_INPUT);
 			case 'agent':
 				return AGENT_INPUT;
@@ -736,8 +820,13 @@ export class McpServerRuntimeService {
 		server: McpServerRecord,
 		tool: McpServerTool,
 		workflowId: string,
+		preview: boolean,
 	): Promise<ToolInputSchema> {
-		const described = await this.workflows.describe(server.projectId, workflowId);
+		const described = await this.workflows.describe(
+			server.projectId,
+			workflowId,
+			preview ? { draft: true } : undefined,
+		);
 		if (!described.callable) return toToolInputSchema(ANY_INPUT);
 		return toToolInputSchema(
 			applyInputSettings(described.inputSchema, readInputSettings(tool.toolData)),
@@ -749,13 +838,14 @@ export class McpServerRuntimeService {
 		tool: McpServerTool,
 		request: CallToolRequest,
 		caller: McpServerCaller,
+		preview: boolean,
 	): Promise<CallOutcome | { invalidInput: string }> {
 		const startedAt = new Date();
 		let outcome: CallOutcome | { invalidInput: string };
 		try {
-			outcome = await this.runTool(server, tool, request.params.arguments ?? {}, caller);
+			outcome = await this.runTool(server, tool, request.params.arguments ?? {}, caller, preview);
 		} catch (error) {
-			await this.recordAndTrackCall(server, tool, caller, {
+			await this.recordAndTrackCall(server, tool, caller, preview, {
 				status: 'error',
 				startedAt,
 				durationMs: Math.max(0, Date.now() - startedAt.getTime()),
@@ -786,7 +876,7 @@ export class McpServerRuntimeService {
 						workflowTrigger: outcome.workflowTrigger,
 						resultBytes: resultBytes(outcome.result),
 					};
-		await this.recordAndTrackCall(server, tool, caller, details);
+		await this.recordAndTrackCall(server, tool, caller, preview, details);
 		return outcome;
 	}
 
@@ -795,7 +885,17 @@ export class McpServerRuntimeService {
 		tool: McpServerTool,
 		input: unknown,
 		caller: McpServerCaller,
+		preview: boolean,
 	): Promise<CallOutcome | { invalidInput: string }> {
+		// The Test URL runs drafts as manual runs. A protected instance refuses manual runs.
+		if (preview && this.instanceWriteAccess.isReadOnly()) {
+			return {
+				status: 'error',
+				result: errorResult(PREVIEW_READ_ONLY_MESSAGE),
+				errorMessage: PREVIEW_READ_ONLY_MESSAGE,
+				errorReason: 'refused',
+			};
+		}
 		if (tool.kind === 'node') return await this.runNodeTool(server, tool, input);
 		if (!tool.targetId) {
 			return {
@@ -807,9 +907,9 @@ export class McpServerRuntimeService {
 		}
 		switch (tool.kind) {
 			case 'workflow':
-				return await this.runWorkflowTool(server, tool, tool.targetId, input);
+				return await this.runWorkflowTool(server, tool, tool.targetId, input, caller, preview);
 			case 'agent':
-				return await this.runAgentTool(server, tool, tool.targetId, input, caller);
+				return await this.runAgentTool(server, tool, tool.targetId, input, caller, preview);
 			default:
 				return {
 					status: 'error',
@@ -892,6 +992,7 @@ export class McpServerRuntimeService {
 		agentId: string,
 		input: unknown,
 		caller: McpServerCaller,
+		preview: boolean,
 	): Promise<CallOutcome | { invalidInput: string }> {
 		const { message, sessionId } = isRecord(input) ? input : {};
 		if (typeof message !== 'string' || message.trim() === '') {
@@ -911,6 +1012,7 @@ export class McpServerRuntimeService {
 					{
 						waitMs: RUN_WAIT_MS,
 						maxRunMs: AGENT_MAX_RUN_MS,
+						...(preview && { draft: true }),
 						onHardStop: (durationMs) => {
 							this.events.emit('mcp-server-agent-run-stopped', {
 								serverId: server.id,
@@ -980,8 +1082,10 @@ export class McpServerRuntimeService {
 		tool: McpServerTool,
 		workflowId: string,
 		input: unknown,
+		caller: McpServerCaller,
+		preview: boolean,
 	): Promise<CallOutcome | { invalidInput: string }> {
-		const prepared = await this.prepareInputs(server, tool, workflowId, input);
+		const prepared = await this.prepareInputs(server, tool, workflowId, input, preview);
 		if (!prepared.ok) {
 			return {
 				status: 'error',
@@ -997,6 +1101,7 @@ export class McpServerRuntimeService {
 			async () =>
 				await this.workflows.run(server.projectId, workflowId, prepared.input, {
 					waitMs: RUN_WAIT_MS,
+					...(preview && { draft: { userId: caller.userId } }),
 				}),
 		);
 		if (!run) {
@@ -1090,15 +1195,16 @@ export class McpServerRuntimeService {
 	}
 
 	/**
-	 * Validates fixed values against the published trigger, checks required AI inputs, and merges
-	 * fixed values into the call arguments. Only inputs that the published trigger still declares
-	 * count. Without a required or fixed input, the published version is not loaded.
+	 * Validates fixed values against the published trigger (the draft trigger for the preview),
+	 * checks required AI inputs, and merges fixed values into the call arguments. Only inputs that
+	 * the trigger still declares count. Without a required or fixed input, no version is loaded.
 	 */
 	private async prepareInputs(
 		server: McpServerRecord,
 		tool: McpServerTool,
 		workflowId: string,
 		input: unknown,
+		preview: boolean,
 	): Promise<
 		| { ok: true; input: unknown }
 		| {
@@ -1113,7 +1219,11 @@ export class McpServerRuntimeService {
 			(setting) => setting.mode === 'fixed' || setting.required,
 		);
 		if (!needsDescribe) return { ok: true, input };
-		const described = await this.workflows.describe(server.projectId, workflowId);
+		const described = await this.workflows.describe(
+			server.projectId,
+			workflowId,
+			preview ? { draft: true } : undefined,
+		);
 		// A broken tool goes on to the run, which returns the reason.
 		if (!described.callable) return { ok: true, input };
 		const invalidFixed = invalidFixedInputs(described.inputSchema, settings);
@@ -1137,6 +1247,7 @@ export class McpServerRuntimeService {
 		server: McpServerRecord,
 		tool: McpServerTool,
 		caller: McpServerCaller,
+		preview: boolean,
 		details: {
 			status: McpServerToolCallStatus;
 			startedAt: Date;
@@ -1159,7 +1270,7 @@ export class McpServerRuntimeService {
 			await this.toolCalls.insert({
 				serverId: server.id,
 				versionId: server.versionId,
-				isPreview: false,
+				isPreview: preview,
 				// The row of this version, so the log keeps the exact tool. Events use the stable key.
 				toolId: tool.id,
 				toolName: tool.toolName,
@@ -1189,6 +1300,9 @@ export class McpServerRuntimeService {
 			clientName: registered ?? 'unknown',
 			isCreator: typeof server.createdById === 'string' && server.createdById === caller.userId,
 			toolKind: tool.kind,
+			// The preview serves the draft, which has no number.
+			versionNumber: preview ? null : server.versionNumber,
+			isPreview: preview,
 			...(details.workflowTrigger && { workflowTrigger: details.workflowTrigger }),
 			status: details.status,
 			...(details.errorReason && { errorReason: details.errorReason }),

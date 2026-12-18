@@ -11,7 +11,12 @@ import {
 import { Service } from '@n8n/di';
 import { DataSource, type SelectQueryBuilder } from '@n8n/typeorm';
 
-import { restrictedTypeMatch, type RestrictedTypes } from './restricted-type-match';
+import {
+	bindStringList,
+	inBoundStringList,
+	restrictedTypeMatch,
+	type RestrictedTypes,
+} from './restricted-type-match';
 import { runningVersionRows } from './running-version-rows';
 
 class WorkflowDependencyTable extends BaseRepository<WorkflowDependency> {
@@ -43,15 +48,9 @@ export class RestrictedWorkflowRepository {
 	 * because there are fewer credentials than index rows that use them.
 	 */
 	async findRunningCredentialTypes(ctx: OperationContext): Promise<string[]> {
-		const usedIds = this.runningDependencies(ctx, 'usedCredential', 'credentialId').select(
-			'usedCredential.dependencyKey',
-		);
-		const rows = await this.table
-			.managerFor(ctx)
-			.createQueryBuilder(CredentialsEntity, 'credential')
+		const rows = await this.runningCredentials(ctx)
 			.select('credential.type', 'credentialType')
 			.distinct(true)
-			.where(`credential.id IN (${usedIds.getQuery()})`)
 			.getRawMany<{ credentialType: string }>();
 
 		return rows.map(({ credentialType }) => credentialType);
@@ -104,6 +103,42 @@ export class RestrictedWorkflowRepository {
 			.andWhere('missingCredentialEntity.id IS NULL');
 
 		return { query: subQuery.getQuery(), parameters: subQuery.getParameters() };
+	}
+
+	/** The credentials that the running version of a workflow uses, except private ones. */
+	async findRunningCredentials(ctx: OperationContext): Promise<CredentialsEntity[]> {
+		return await this.runningCredentials(ctx)
+			.select(['credential.id', 'credential.name', 'credential.type', 'credential.data'])
+			.andWhere('credential.isResolvable = :isResolvable', { isResolvable: false })
+			.getMany();
+	}
+
+	/** The workflows whose running version uses one of the credentials. */
+	credentialNeedsSetupWorkflowIdsQuery(
+		credentialIds: string[],
+		ctx: OperationContext,
+	): WorkflowIdsQuery {
+		const isPostgres = this.isPostgres(ctx);
+		const subQuery = this.runningDependencies(ctx, 'setupCredential', 'credentialId')
+			.select('setupCredential.workflowId')
+			.andWhere(
+				`setupCredential.dependencyKey ${inBoundStringList(isPostgres, 'setupCredentialIds')}`,
+				{ setupCredentialIds: bindStringList(isPostgres, credentialIds) },
+			);
+
+		return { query: subQuery.getQuery(), parameters: subQuery.getParameters() };
+	}
+
+	/** The credentials, as `credential`, that the running version of a workflow uses. */
+	private runningCredentials(ctx: OperationContext) {
+		const usedIds = this.runningDependencies(ctx, 'usedCredential', 'credentialId').select(
+			'usedCredential.dependencyKey',
+		);
+
+		return this.table
+			.managerFor(ctx)
+			.createQueryBuilder(CredentialsEntity, 'credential')
+			.where(`credential.id IN (${usedIds.getQuery()})`);
 	}
 
 	/**

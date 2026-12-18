@@ -4,13 +4,14 @@ import type {
 	McpServerToolCallStatus,
 	McpServerToolDraftSource,
 	McpServerToolKind,
+	McpServerUrlTarget,
 } from '@n8n/api-types';
 import { Container } from '@n8n/di';
 
 import { McpServerBlockRepository } from '../database/repositories/mcp-server-block.repository';
 import {
 	McpServerConnectionRepository,
-	type McpServerConnectionKey,
+	type McpServerConnectionFixtureKey,
 } from '../database/repositories/mcp-server-connection.repository';
 import { McpServerToolCallRepository } from '../database/repositories/mcp-server-tool-call.repository';
 import { McpServerToolRepository } from '../database/repositories/mcp-server-tool.repository';
@@ -47,6 +48,8 @@ export type McpServerConnectionFixture = {
 	serverId: string;
 	userId: string;
 	oauthClientId: string;
+	/** Defaults to `published`, the server URL. */
+	target?: McpServerUrlTarget;
 	clientName: string;
 	firstUsedAt?: Date;
 	lastUsedAt?: Date;
@@ -77,7 +80,7 @@ export type McpServerToolCallFixture = {
 	startedAt?: Date;
 };
 
-export type { McpServerConnectionKey };
+export type McpServerConnectionKey = McpServerConnectionFixtureKey;
 
 /**
  * Inserts a server with its first version and reserves its slug. The version is published unless
@@ -144,13 +147,6 @@ export async function publishMcpServerVersion(serverId: string, versionId: strin
 	return await Container.get(McpServerVersionRepository).assignNextNumber(serverId, versionId);
 }
 
-/** Points the server URL to a saved version without changing the draft. */
-export async function pointMcpServerUrlToVersion(serverId: string, versionId: string) {
-	const version = await Container.get(McpServerVersionRepository).findInServer(serverId, versionId);
-	if (!version) throw new Error(`MCP server version ${versionId} not found`);
-	await Container.get(McpServerRepository).setPublished(serverId, version);
-}
-
 /** The publish events of a server, oldest first. */
 export async function findMcpServerPublishEvents(serverId: string) {
 	return await Container.get(McpServerVersionRepository).listPublishEvents(serverId);
@@ -180,7 +176,7 @@ export async function createMcpServerConnection(fixture: McpServerConnectionFixt
 type McpServerConnectionLookup = Omit<McpServerConnectionKey, 'target'> &
 	Partial<Pick<McpServerConnectionKey, 'target'>>;
 
-/** Reads one connection row by server, user, OAuth client ID, and target. */
+/** Reads one connection row by server, user, OAuth client ID, and URL (the server URL by default). */
 export async function findMcpServerConnection(key: McpServerConnectionLookup) {
 	return await Container.get(McpServerConnectionRepository).findForClient({
 		target: 'published',

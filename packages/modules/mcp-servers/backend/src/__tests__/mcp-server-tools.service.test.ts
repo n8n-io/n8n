@@ -1,6 +1,6 @@
 import type { Logger } from '@n8n/backend-common';
 import type { EventService } from '@n8n/backend-services';
-import type { User } from '@n8n/db';
+import type { Transaction, User } from '@n8n/db';
 import { BadRequestError, ConflictError, ForbiddenError } from '@n8n/errors';
 import { mock } from 'vitest-mock-extended';
 
@@ -45,7 +45,7 @@ function workflow(workflowId: string, name: string, description: string | null =
 function setup(workflows: WorkflowToolListItem[], unusable: string[] = [], added: string[] = []) {
 	const servers = mock<McpServerRepository>();
 	const tools = mock<McpServerToolRepository>();
-	const { workflows: ports, textDrafts } = mockMcpServerPorts();
+	const { workflows: ports, textDrafts, collections } = mockMcpServerPorts();
 	servers.findInProject.mockResolvedValue(serverRecord());
 	tools.listByVersion.mockResolvedValue(
 		added.map((targetId) => mock<McpServerTool>({ targetId, kind: 'workflow' })),
@@ -66,10 +66,10 @@ function setup(workflows: WorkflowToolListItem[], unusable: string[] = [], added
 		mock<AgentToolPort>(),
 		mock<NodeToolPort>(),
 		mock<SkillPort>(),
-		mock<CollectionPort>(),
+		collections,
 		fakeMcpServerDrafts(),
 	);
-	return { service, ports };
+	return { service, ports, tools, collections };
 }
 
 describe('McpServerToolsService.findCandidates', () => {
@@ -181,6 +181,32 @@ describe('McpServerToolsService reads for an approval card', () => {
 });
 
 describe('McpServerToolsService.listTools', () => {
+	it('shows the collection name and change when the draft adds a collection', async () => {
+		const { service, tools, collections } = setup([]);
+		const collection = mock<McpServerTool>({
+			key: 'item-1',
+			kind: 'collection',
+			targetId: 'c1',
+			toolName: 'collection:c1',
+			createdAt: new Date(0),
+			updatedAt: new Date(0),
+		});
+		tools.listByVersion.mockImplementation(async (id) =>
+			id === SERVER_VERSION_ID ? [collection] : [],
+		);
+		collections.check.mockResolvedValue(
+			new Map([['c1', { available: true, name: 'Guides', description: null }]]),
+		);
+
+		await expect(service.listTools(PROJECT_ID, SERVER_ID)).resolves.toEqual([
+			expect.objectContaining({
+				toolName: 'Guides',
+				brokenReason: null,
+				unpublishedChange: 'added',
+			}),
+		]);
+	});
+
 	it('reports a moved workflow tool as broken with reason moved', async () => {
 		const servers = mock<McpServerRepository>();
 		const tools = mock<McpServerToolRepository>();
@@ -1948,5 +1974,72 @@ describe('McpServerToolsService builder action failure events', () => {
 			serverId: SERVER_ID,
 			toolKind: 'skill',
 		});
+	});
+});
+
+describe('McpServerToolsService restore permissions', () => {
+	it.each([
+		{ inDraft: false, readable: false, allowed: false },
+		{ inDraft: false, readable: true, allowed: true },
+		{ inDraft: true, readable: false, allowed: true },
+	])(
+		'restores a collection with inDraft=$inDraft and readable=$readable: $allowed',
+		async ({ inDraft, readable, allowed }) => {
+			const { service, tools, collections } = setup([]);
+			const collection = mock<McpServerTool>({
+				kind: 'collection',
+				serverId: SERVER_ID,
+				targetId: 'c1',
+			});
+			tools.listByVersionAndKind.mockImplementation(async (id, kind) =>
+				kind === 'collection' && (id === 'saved' || inDraft) ? [collection] : [],
+			);
+			collections.search.mockResolvedValue(
+				readable ? [{ collectionId: 'c1', name: 'Guides', description: null, fileCount: 1 }] : [],
+			);
+
+			const restore = service.assertCanRestoreTools(mock<User>(), {
+				projectId: PROJECT_ID,
+				serverId: SERVER_ID,
+				versionId: 'saved',
+				draftVersionId: 'draft',
+			});
+
+			if (allowed) await expect(restore).resolves.toBeUndefined();
+			else await expect(restore).rejects.toThrow(ForbiddenError);
+		},
+	);
+});
+
+describe('McpServerToolsService.liveDependencies', () => {
+	it('records the latest version of each skill, and null for a deleted skill', async () => {
+		const tools = mock<McpServerToolRepository>();
+		const skills = mock<SkillPort>();
+		const { workflows: ports, textDrafts } = mockMcpServerPorts();
+		tools.listByVersion.mockResolvedValue([
+			mock<McpServerTool>({ kind: 'skill', targetId: 'skill-1' }),
+			mock<McpServerTool>({ kind: 'skill', targetId: 'skill-gone' }),
+		]);
+		skills.liveVersionIds.mockResolvedValue(new Map([['skill-1', 'skill-version-3']]));
+		const service = new McpServerToolsService(
+			mock<McpServerRepository>(),
+			tools,
+			ports,
+			textDrafts,
+			mock<EventService>(),
+			mock<Logger>(),
+			mock<AgentToolPort>(),
+			mock<NodeToolPort>(),
+			skills,
+			mock<CollectionPort>(),
+			fakeMcpServerDrafts(),
+		);
+
+		const ctx = { trx: mock<Transaction>() };
+		await expect(service.liveDependencies(PROJECT_ID, 'version-1', ctx)).resolves.toEqual([
+			{ kind: 'skill', id: 'skill-1', versionId: 'skill-version-3' },
+			{ kind: 'skill', id: 'skill-gone', versionId: null },
+		]);
+		expect(skills.liveVersionIds).toHaveBeenCalledWith(['skill-1', 'skill-gone'], ctx);
 	});
 });
