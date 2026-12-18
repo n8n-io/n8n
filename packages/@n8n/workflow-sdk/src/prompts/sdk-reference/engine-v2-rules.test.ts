@@ -11,15 +11,11 @@ describe('getEngineV2BuildRules', () => {
 	const rules = getEngineV2BuildRules();
 
 	it('lists the node types that the engine check blocks', () => {
-		expect(rules).toContain('`n8n-nodes-base.formTrigger`');
-		expect(rules).toContain('every node whose type starts with `@n8n/n8n-nodes-langchain.`');
-		// The package prefix already covers these types.
-		expect(rules).not.toContain('`@n8n/n8n-nodes-langchain.chatTrigger`');
-		expect(rules).not.toContain('`@n8n/n8n-nodes-langchain.mcpTrigger`');
 		for (const entry of NODE_TYPE_DENYLIST) {
-			if (entry.type.startsWith('@n8n/n8n-nodes-langchain.')) continue;
 			expect(rules).toContain(`\`${entry.type}\``);
 		}
+		const line = rules.split('\n').find((text) => text.includes('does not run these nodes'));
+		expect(line).not.toContain('`@n8n/n8n-nodes-langchain.agent`');
 	});
 
 	it('names the AI Agent and the sub-nodes that engine v2 does not run', () => {

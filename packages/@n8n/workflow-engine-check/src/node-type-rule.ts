@@ -1,23 +1,13 @@
 import type { INode } from 'n8n-workflow';
 import { NodeConnectionTypes } from 'n8n-workflow';
 
-import { AI_AGENT_NODE_TYPE, findSubNodeDenial } from './ai-sub-node-denylist';
-import {
-	CORE_NODE_PACKAGES,
-	NODE_TYPE_DENYLIST,
-	type NodeTypeDenylistEntry,
-} from './node-type-denylist';
+import { findSubNodeDenial } from './ai-sub-node-denylist';
+import { CORE_NODE_PACKAGES, NODE_TYPE_DENYLIST } from './node-type-denylist';
 import { makeReason } from './reason';
 import type { EngineV2Reason, EngineV2ReasonCode } from './types';
 
-function matchesEntry(nodeType: string, entry: NodeTypeDenylistEntry): boolean {
-	return entry.type.endsWith('.') ? nodeType.startsWith(entry.type) : nodeType === entry.type;
-}
-
 function findDenialCode(nodeType: string): EngineV2ReasonCode | undefined {
-	// The sub-node rules check the version of the AI Agent and its sub-nodes.
-	if (nodeType === AI_AGENT_NODE_TYPE) return undefined;
-	const entry = NODE_TYPE_DENYLIST.find((candidate) => matchesEntry(nodeType, candidate));
+	const entry = NODE_TYPE_DENYLIST.find((candidate) => candidate.type === nodeType);
 	if (entry) return entry.code;
 	if (!CORE_NODE_PACKAGES.some((prefix) => nodeType.startsWith(prefix))) return 'COMMUNITY_NODE';
 	return undefined;
