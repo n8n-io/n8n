@@ -2062,6 +2062,25 @@ describe('AssistantAgentThreadView', () => {
 			});
 		});
 
+		it('hides More tools of the Gateway credits card while the composer is replaced', async () => {
+			gatewayActionsOffer.current = {
+				targetId: 'agent-1',
+				chips: [{ slug: 'n8n-connect-read-web-page', title: 'Read web page', tags: ['url'] }],
+			};
+			const user = userEvent.setup();
+			const { getByTestId, queryByTestId } = await renderPublished();
+
+			expect(getByTestId('instance-ai-post-publish-panel')).toBeInTheDocument();
+			expect(getByTestId('gateway-actions-add-all')).toBeInTheDocument();
+			expect(queryByTestId('gateway-actions-more-tools')).not.toBeInTheDocument();
+
+			await user.click(getByTestId('instance-ai-post-publish-continue'));
+			await flushPromises();
+
+			expect(getByTestId('gateway-actions-more-tools')).toBeInTheDocument();
+			expect(mentionPickerProps.current?.['model-value']).not.toBe(true);
+		});
+
 		it('replaces the composer, and Continue chatting brings the composer back', async () => {
 			const user = userEvent.setup();
 			const { getByTestId, queryByTestId } = await renderPublished();

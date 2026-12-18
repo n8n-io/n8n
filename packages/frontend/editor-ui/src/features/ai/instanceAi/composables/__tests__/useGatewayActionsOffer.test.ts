@@ -379,6 +379,30 @@ describe('useGatewayActionsOffer', () => {
 			expect(adoptionNudges.trackExposure).not.toHaveBeenCalled();
 		});
 
+		it('offers nothing when the test of the previous Agent failed', async () => {
+			const failedTest: ArtifactToolCall = {
+				toolCallId: 'agent-test',
+				toolName: 'agent_builder_call_agent',
+				args: {},
+				result: { status: 'error' },
+				isLoading: false,
+			};
+			const { offer, artifactTurns, requestText, isStreaming } = setup({ isStreaming: true });
+			artifactTurns.value = [
+				turn('user'),
+				turn('assistant', 'agent-reply', [agentChange(), failedTest]),
+				turn('user', 'question'),
+				turn('assistant', 'answer'),
+			];
+			requestText.value = 'What is the best way to get the news too?';
+			isStreaming.value = false;
+			await flushPromises();
+
+			expect(offer.value).toBeNull();
+			expect(getAgent).not.toHaveBeenCalled();
+			expect(adoptionNudges.trackExposure).not.toHaveBeenCalled();
+		});
+
 		it('loads nothing more when the question names no task', async () => {
 			const { offer, artifactTurns, requestText } = setup();
 			await flushPromises();

@@ -29,8 +29,11 @@ export interface UseGatewayActionsOfferOptions {
 	hiddenSlugs: MaybeRefOrGetter<readonly string[]>;
 }
 
-/** The Agent that the offered actions would be added to. `key` changes with each change. */
-type OfferTarget = { id: string; projectId: string; key: string };
+/**
+ * The Agent that the offered actions would be added to. `key` changes with each change.
+ * `turnIndex` is the turn that holds the change.
+ */
+type OfferTarget = { id: string; projectId: string; key: string; turnIndex: number };
 
 /** The Agent that the turns built or changed last. */
 function latestTargetIn(turns: readonly ArtifactTurn[]): OfferTarget | null {
@@ -44,7 +47,12 @@ function latestTargetIn(turns: readonly ArtifactTurn[]): OfferTarget | null {
 		for (let j = toolCalls.length - 1; j >= 0; j--) {
 			const agent = agentChangeOf(toolCalls[j]);
 			if (agent)
-				return { id: agent.agentId, projectId: agent.projectId, key: toolCalls[j].toolCallId };
+				return {
+					id: agent.agentId,
+					projectId: agent.projectId,
+					key: toolCalls[j].toolCallId,
+					turnIndex: i,
+				};
 		}
 	}
 	return null;
@@ -79,18 +87,27 @@ export function useGatewayActionsOffer(options: UseGatewayActionsOfferOptions) {
 	const builtNodes = ref<GatewayActionsOfferNode[] | undefined>();
 
 	// Only the reply to the latest user message counts, so a new message takes the offer away.
-	const replyTurns = computed(() => {
-		const turns = toValue(options.artifactTurns);
-		return turns.slice(turns.findLastIndex((turn) => turn.role === 'user') + 1);
-	});
-	const replyTarget = computed(() => latestTargetIn(replyTurns.value));
+	const replyStart = computed(
+		() => toValue(options.artifactTurns).findLastIndex((turn) => turn.role === 'user') + 1,
+	);
 	const target = computed(() => {
-		if (replyTurns.value.length === 0) return null;
-		return replyTarget.value ?? latestTargetIn(toValue(options.artifactTurns));
+		const turns = toValue(options.artifactTurns);
+		if (replyStart.value >= turns.length) return null;
+		return latestTargetIn(turns);
 	});
+	/** The latest reply built or changed the Agent, so it does not only refer back to one. */
+	const replyBuilt = computed(() => !!target.value && target.value.turnIndex >= replyStart.value);
 	// An Agent build has no run of its own, so it counts unless a test call of the
-	// Agent in the reply failed.
-	const targetWorks = computed(() => !!target.value && !hasFailedAgentCall(replyTurns.value));
+	// Agent failed. A text-only reply can refer back to an earlier change, so check
+	// every turn from the reply that made the change.
+	const targetWorks = computed(() => {
+		const current = target.value;
+		if (!current) return false;
+		const turns = toValue(options.artifactTurns);
+		const changeReplyStart =
+			turns.findLastIndex((turn, index) => index < current.turnIndex && turn.role === 'user') + 1;
+		return !hasFailedAgentCall(turns.slice(changeReplyStart));
+	});
 	const isCandidate = computed(
 		() =>
 			adoptionNudgesStore.isInExperiment &&
@@ -125,7 +142,7 @@ export function useGatewayActionsOffer(options: UseGatewayActionsOfferOptions) {
 			await loadActions();
 			if (current.key !== target.value?.key || !isCandidate.value) return;
 			// Skip the Agent request when the question names no task.
-			if (!replyTarget.value && matchGatewayActions(actions.value, requestText).length === 0) {
+			if (!replyBuilt.value && matchGatewayActions(actions.value, requestText).length === 0) {
 				return;
 			}
 			await loadBuiltNodes(current);
@@ -138,7 +155,7 @@ export function useGatewayActionsOffer(options: UseGatewayActionsOfferOptions) {
 		const offer = getGatewayActionsOffer({
 			isRunSettled: !toValue(options.isStreaming),
 			latestBuildId: target.value?.id ?? null,
-			replyBuilt: replyTarget.value !== null,
+			replyBuilt: replyBuilt.value,
 			lastRunSucceeded: targetWorks.value,
 			isAiGatewayEnabled: settingsStore.isAiGatewayEnabled,
 			balance: aiGatewayStore.balance,

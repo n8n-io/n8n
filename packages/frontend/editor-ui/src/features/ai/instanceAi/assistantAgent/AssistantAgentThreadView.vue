@@ -1473,7 +1473,7 @@ function updateStagedNodes(attachment: InstanceAiNodesAttachment): void {
 							<InstanceAiGatewayActionsOffer
 								v-if="activeGatewayActionsOffer"
 								:chips="activeGatewayActionsOffer.chips"
-								:show-more-tools="mentions.canUseMentions.value"
+								:show-more-tools="mentions.canUseMentions.value && !activePostPublishWorkflowId"
 								@add-all="addAllGatewayActions"
 								@dismiss="dismissGatewayActionsOffer"
 								@more-tools="openGatewayActionsMenu"
