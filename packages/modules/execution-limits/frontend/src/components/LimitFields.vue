@@ -135,7 +135,10 @@ function normalizeHardLimitInput(event: Event) {
 
 	const suffix = inputEvent?.inputType === 'insertText' && inputEvent.data;
 	const typed =
-		fractionContinuation && suffix && input.value === fractionContinuation.displayed + suffix
+		fractionContinuation &&
+		suffix &&
+		input.value === fractionContinuation.displayed + suffix &&
+		input.selectionStart === input.value.length
 			? fractionContinuation.typed + suffix
 			: input.value;
 	fractionContinuation = undefined;
@@ -283,7 +286,7 @@ defineExpose({ commit, focus });
 							</N8nTooltip>
 						</template>
 					</N8nInputNumber>
-					<div :id="hardLimitFeedbackId" role="status">
+					<div :id="hardLimitFeedbackId">
 						<N8nInfoTip
 							v-if="feedback"
 							:class="$style.feedback"

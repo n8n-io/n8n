@@ -159,6 +159,7 @@ describe('LimitPolicyForm', () => {
 			{ entry: 'type', text: '12.05', field: '12', note: ROUNDED },
 			{ entry: 'type', text: '12.9999999999999999', field: '12', note: ROUNDED },
 			{ entry: 'type', text: '12.9{Backspace}', field: '1', note: undefined },
+			{ entry: 'type', text: '12.9{ArrowLeft}2', field: '122', note: undefined },
 			{ entry: 'type', text: '2147483648', field: '2,147,483,647', note: MAXIMUM },
 			{ entry: 'type', text: '21474836480', field: '2,147,483,647', note: MAXIMUM },
 			{ entry: 'type', text: '2147483648{Backspace}', field: '2,147,483,64', note: undefined },
