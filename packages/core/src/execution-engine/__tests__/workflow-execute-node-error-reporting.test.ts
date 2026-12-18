@@ -166,7 +166,7 @@ describe('WorkflowExecute node error forwarding to ErrorReporter', () => {
 		expect(reported).toBeInstanceOf(Error);
 		expect(reported.message).not.toContain('raw error message');
 		expect(reported.message).toBe('Error');
-		expect(reported.stack).toContain('at '); // call frame
+		expect(reported.stack).toContain('at ');
 	});
 
 	it('should report an ApplicationError wrapping a raw Error', async () => {
