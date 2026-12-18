@@ -435,8 +435,8 @@ packageExtensions:
 overrides:
   # Memlab needs Puppeteer for tests. The runtime does not use LangChain's browser loader.
   '@langchain/community>puppeteer': '-'
-  # @xyflow/vue must share one d3-selection with d3-zoom: d3-zoom adds `interrupt` to that copy only
-  '@xyflow/system>d3-selection': 3.0.0
+  # XYFlow and d3-zoom must share the selection prototype that d3-transition extends.
+  d3-selection@3: 3.0.1
   libphonenumber-js: npm:empty-npm-package@1.0.0
   '@browserbasehq/stagehand': npm:empty-npm-package@1.0.0
   sharp: npm:empty-npm-package@1.0.0

@@ -1061,7 +1061,7 @@ catalogs:
 
 overrides:
   '@langchain/community>puppeteer': '-'
-  '@xyflow/system>d3-selection': 3.0.0
+  d3-selection@3: 3.0.1
   libphonenumber-js: npm:empty-npm-package@1.0.0
   '@browserbasehq/stagehand': npm:empty-npm-package@1.0.0
   sharp: npm:empty-npm-package@1.0.0
@@ -20385,10 +20385,6 @@ packages:
     resolution: {integrity: sha512-66cWobCNzcMvlfoaDHCxuIv9TBUWG1BLOWdv9kHHFuCr1JdqAWPvTmsaEYDD5NRMyWZ5+7u0GqiCDfMXMqh3hg==}
     engines: {node: '>=12'}
 
-  d3-selection@3.0.0:
-    resolution: {integrity: sha512-fmTRWbNMmsmWq6xJV8D19U/gw/bwrHfNXxrIN+HfZgnzqTHp9jOmKMhsTUjXOJnZOdZY9Q28y4yebKzqDKlxlQ==}
-    engines: {node: '>=12'}
-
   d3-selection@3.0.1:
     resolution: {integrity: sha512-ODSf35vqCrlCfp7hrm0eZjvOosSXSYLjqvIlhMBV9q9VOx7EBJG6pc+uXBswEZNJgCGJ+qnKYcWutbZDIxe/Xg==}
     engines: {node: '>=12'}
@@ -20416,7 +20412,7 @@ packages:
     resolution: {integrity: sha512-RcjCsdFgyFoDB+QXLC5m60ZkTN0k9zH+ovoLlTdJnDS1AbfbcuowiM4pCKSTOclNibS4f4J4cbv2m7O7y8NTOQ==}
     engines: {node: '>=12'}
     peerDependencies:
-      d3-selection: 2 - 3
+      d3-selection: 3.0.1
 
   d3-zoom@3.0.1:
     resolution: {integrity: sha512-kfjD3BDQu/FOatpZ6JdMSyIoDwTxIpI29ySTI2J5ZlDaH1WbuJGQJ2Q9oJkWTEZEW98j6idezoomSD3Cn2zwiw==}
@@ -36777,7 +36773,7 @@ snapshots:
       '@types/d3-zoom': 3.0.9
       d3-drag: 3.0.1
       d3-interpolate: 3.0.2
-      d3-selection: 3.0.0
+      d3-selection: 3.0.1
       d3-zoom: 3.0.1
 
   '@xyflow/vue@2.0.3(@vue/reactivity@3.5.47)(vue@3.5.47(typescript@6.0.2))':
@@ -38430,8 +38426,6 @@ snapshots:
       d3-interpolate: 3.0.2
       d3-time: 3.1.1
       d3-time-format: 4.1.1
-
-  d3-selection@3.0.0: {}
 
   d3-selection@3.0.1: {}
 
