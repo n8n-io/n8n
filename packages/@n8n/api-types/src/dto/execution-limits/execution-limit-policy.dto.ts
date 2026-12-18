@@ -113,9 +113,9 @@ export function toExecutionLimitScopePolicy(
 
 export class PutExecutionLimitScopePolicyDto extends Z.class(
 	{
-		policyId: executionLimitPolicyIdSchema.nullable().openapi({
+		policyId: executionLimitPolicyIdSchema.openapi({
 			format: 'uuid',
-			description: 'The ID of a named policy, or null to remove the policy of the scope.',
+			description: 'The ID of a named policy.',
 		}),
 	},
 	{ strict: true },

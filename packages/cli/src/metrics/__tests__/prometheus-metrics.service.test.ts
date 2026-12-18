@@ -31,6 +31,7 @@ import type { PrometheusExecutionLimitsMetricsService } from '../prometheus/exec
 import type { PrometheusLeaseMetricsService } from '../prometheus/lease-metrics.service';
 import type { PrometheusLicenseMetricsService } from '../prometheus/license-metrics.service';
 import type { PrometheusSsoLoginMetricsService } from '../prometheus/sso-login-metrics.service';
+import type { PrometheusModelUsageMetricsService } from '../prometheus/model-usage-metrics.service';
 import type { PrometheusMemoryGuardMetricsService } from '../prometheus/memory-guard-metrics.service';
 import type { PrometheusSystemTaskMetricsService } from '../prometheus/system-task-metrics.service';
 import type { PrometheusTokenExchangeMetricsService } from '../prometheus/token-exchange-metrics.service';
@@ -81,6 +82,7 @@ describe('PrometheusMetricsService', () => {
 	let lease: Mocked<PrometheusLeaseMetricsService>;
 	let license: Mocked<PrometheusLicenseMetricsService>;
 	let ssoLogin: Mocked<PrometheusSsoLoginMetricsService>;
+	let modelUsage: Mocked<PrometheusModelUsageMetricsService>;
 	const databaseIndependentRoutes = mock<DatabaseIndependentRoutes>();
 
 	let service: PrometheusMetricsService;
@@ -121,6 +123,7 @@ describe('PrometheusMetricsService', () => {
 			lease,
 			license,
 			ssoLogin,
+			modelUsage,
 			databaseIndependentRoutes,
 		);
 
@@ -168,6 +171,7 @@ describe('PrometheusMetricsService', () => {
 		lease = mock<PrometheusLeaseMetricsService>({ enabled: true });
 		license = mock<PrometheusLicenseMetricsService>({ enabled: true });
 		ssoLogin = mock<PrometheusSsoLoginMetricsService>({ enabled: true });
+		modelUsage = mock<PrometheusModelUsageMetricsService>({ enabled: true });
 
 		service = buildService();
 	});
@@ -213,6 +217,7 @@ describe('PrometheusMetricsService', () => {
 			expect(lease.init).toHaveBeenCalledWith(app);
 			expect(license.init).toHaveBeenCalledWith(app);
 			expect(ssoLogin.init).toHaveBeenCalledWith(app);
+			expect(modelUsage.init).toHaveBeenCalledWith(app);
 		});
 
 		it('should NOT call init on disabled collectors', () => {

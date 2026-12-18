@@ -24,8 +24,33 @@ export interface AgentSimulationGym {
 	 */
 	vendorForHost(host: string, nodeType?: string, providers?: string[]): Promise<string | undefined>;
 
+	/**
+	 * The fields of an n8n credential type that the test world fills, as the provider of its vendor
+	 * declares them. `undefined` when no vendor, of `providers` when given, serves the type.
+	 */
+	credentialFields(
+		credentialType: string,
+		providers?: string[],
+	): Promise<GymCredentialFields | undefined>;
+
 	/** Opens an empty tenant. Each test chat world gets its own. */
 	openTenant(id: string): Promise<AgentSimulationGymTenant>;
+
+	/**
+	 * Opens a tenant from the parsed value of `AgentSimulationGymTenant.export`, also of another
+	 * process.
+	 * Optional: a Gym without it cannot restore a saved world.
+	 */
+	importTenant?(id: string, exported: unknown): Promise<AgentSimulationGymTenant>;
+}
+
+export interface GymCredentialFields {
+	/** The Gym vendor that stands in for the credential. */
+	vendor: string;
+	/** The field that gets the secret the tenant signs the events of the vendor with. */
+	signingSecretField?: string;
+	/** The fields that the node builds its URL from, with their values in the test world. */
+	urlFields?: Record<string, string>;
 }
 
 /**
@@ -72,6 +97,12 @@ export interface AgentSimulationGymTenant {
 	 * `undefined` when the vendor has none.
 	 */
 	signingSecret(vendor: string): Promise<string | undefined>;
+
+	/**
+	 * The state of the tenant as JSON text. `AgentSimulationGym.importTenant` takes its parsed
+	 * value. `undefined`, or no method, when the tenant cannot be saved.
+	 */
+	export?(): Promise<string | undefined>;
 
 	/** Frees the tenant. Safe to call more than once. */
 	close(): Promise<void>;

@@ -61,6 +61,7 @@ describe('CredentialsController', () => {
 		mock(), // userRepository
 		mock(), // credentialsFinderService
 		mock(), // credentialsHelper
+		mock(), // credentialsOverwrites
 		mock(), // externalSecretsConfig
 		mock(), // externalSecretsProviderAccessCheckService
 		mock(), // connectionStatusProxy
