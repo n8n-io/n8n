@@ -218,9 +218,13 @@ const created = computed(() => {
 					:description="roleDescription(role) ?? undefined"
 				>
 					<template #action>
+						<!-- The menu is as wide as its labels, so long role names fit. -->
 						<N8nSelect2
 							:model-value="role"
 							:items="roleOptions"
+							variant="ghost"
+							menu-width="content"
+							align="end"
 							:disabled="!canUpdate"
 							:aria-label="i18n.baseText('settings.serviceAccounts.identity.role')"
 							data-test-id="service-account-identity-role"
