@@ -5,7 +5,7 @@ import { N8nButton, N8nCallout, N8nIcon, N8nText, N8nTooltip } from '@n8n/design
 import { useI18n, type BaseTextKey } from '@n8n/i18n';
 import { AGENT_CHAT_ERROR_CODES } from '@n8n/api-types';
 import { TIME } from '@/app/constants/durations';
-import type { AgentServerBusyNotice } from '../composables/useAgentChatStream';
+import type { AgentServerBusyNotice } from '@/features/agents/composables/useAgentChatStream';
 
 const props = defineProps<{ notice: AgentServerBusyNotice }>();
 const emit = defineEmits<{ dismiss: [] }>();
