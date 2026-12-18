@@ -250,6 +250,9 @@ export class EngineTestRuntime {
 	 * returns them. This reads the database, because the API shows only the
 	 * steps of graph nodes, not the spawned steps of a round, such as a tool
 	 * behind an approval node.
+	 *
+	 * TODO: When CET-1302 and CET-1303 are merged, the API shows the spawned steps.
+	 * Then use the API and remove this database read.
 	 */
 	async waitForWaitingSteps(
 		executionId: string,
