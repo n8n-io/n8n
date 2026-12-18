@@ -26,7 +26,7 @@ import {
 import { ProjectScopeService, TelemetryProxy, UrlService } from '@n8n/backend-services';
 import { ProjectRepository, type User } from '@n8n/db';
 import { Container, Service } from '@n8n/di';
-import { ForbiddenError, UserError } from '@n8n/errors';
+import { ForbiddenError, ResponseError, UserError } from '@n8n/errors';
 import type { Scope } from '@n8n/permissions';
 import { z } from 'zod';
 
@@ -1030,10 +1030,18 @@ export class McpCustomServerToolsService {
 			this.telemetry.track(USER_CALLED_MCP_TOOL_EVENT, telemetryPayload);
 			return toolResult(data, data.ok === false);
 		} catch (error) {
+			const meta =
+				toolName === MCP_PUBLISH_CUSTOM_MCP_SERVER_TOOL_NAME &&
+				error instanceof ResponseError &&
+				!error.metaIsInternal
+					? error.meta
+					: undefined;
 			return trackAndReturnToolError(this.telemetry, telemetryPayload, error, (message) => ({
 				ok: false,
 				code: 'custom_mcp_server_tool_error',
 				error: message,
+				...(meta?.blockers !== undefined && { blockers: meta.blockers }),
+				...(meta?.changeset !== undefined && { changeset: meta.changeset }),
 			}));
 		}
 	}

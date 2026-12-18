@@ -15,7 +15,7 @@ import {
 import type { ProjectScopeService, TelemetryProxy, UrlService } from '@n8n/backend-services';
 import { Project, type ProjectRepository, User } from '@n8n/db';
 import { Container } from '@n8n/di';
-import { NotFoundError } from '@n8n/errors';
+import { ConflictError, NotFoundError, UnprocessableRequestError } from '@n8n/errors';
 import { mock } from 'vitest-mock-extended';
 
 import { CUSTOM_MCP_SERVER_TOOLS } from '../mcp-scopes';
@@ -453,6 +453,35 @@ describe('McpCustomServerToolsService', () => {
 			expect(result.structuredContent).toMatchObject({
 				ok: true,
 				server: { publishState: { status: 'published', publishedVersionNumber: 1 } },
+			});
+		});
+
+		it.each([
+			{
+				ErrorType: UnprocessableRequestError,
+				details: { blockers: [{ targetName: 'Pipeline summary', reason: 'not_published' }] },
+			},
+			{
+				ErrorType: ConflictError,
+				details: { changeset: { draftVersionId: 'new-draft', blockers: [] } },
+			},
+		])('returns the current publish details on $ErrorType.name', async ({ ErrorType, details }) => {
+			servers.publish.mockRejectedValueOnce(
+				new ErrorType('Review the draft', undefined, { ...details, unrelated: 'omit' }),
+			);
+
+			const result = await callTool('publish_custom_mcp_server', {
+				serverId: SERVER_ID,
+				draftVersionId: serverResponse.draftVersionId,
+				versionName: 'Sales v1',
+			});
+
+			expect(result.isError).toBe(true);
+			expect(result.structuredContent).toEqual({
+				ok: false,
+				code: 'custom_mcp_server_tool_error',
+				error: 'Review the draft',
+				...details,
 			});
 		});
 

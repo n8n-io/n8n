@@ -132,17 +132,21 @@ export class McpServersService {
 
 	/** The Assistant and n8n MCP need the same draft review and connection URLs. */
 	async getWithChangeset(projectId: string, serverId: string) {
-		const [server, changeset] = await Promise.all([
-			this.get(projectId, serverId),
-			this.publishing.changeset(projectId, serverId),
-		]);
-		if (server.draftVersionId !== changeset.draftVersionId) throw new McpServerDraftChangedError();
-		return {
-			...server,
-			serverUrl: this.resources.serverUrl({ slug: server.publishedSlug ?? server.slug }),
-			previewUrl: this.resources.previewUrl(server),
-			changeset,
-		};
+		// A save can change the draft between the two reads. Retry the pair once.
+		for (let attempt = 0; attempt < 2; attempt++) {
+			const [server, changeset] = await Promise.all([
+				this.get(projectId, serverId),
+				this.publishing.changeset(projectId, serverId),
+			]);
+			if (server.draftVersionId !== changeset.draftVersionId) continue;
+			return {
+				...server,
+				serverUrl: this.resources.serverUrl({ slug: server.publishedSlug ?? server.slug }),
+				previewUrl: this.resources.previewUrl(server),
+				changeset,
+			};
+		}
+		throw new McpServerDraftChangedError();
 	}
 
 	/** Publishes the draft that the dialog showed. See `McpServerPublishService.publish`. */

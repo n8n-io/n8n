@@ -115,6 +115,20 @@ it('keeps the production URL on the published slug while the Test URL follows th
 	});
 });
 
+it('returns the new draft when a save separates the server and changeset reads', async () => {
+	const { service, servers, publishing } = setup();
+	servers.findInProject
+		.mockResolvedValueOnce(serverRow())
+		.mockResolvedValue(serverRow({ draftVersionId: 'new-draft', slug: 'new-tools' }));
+	publishing.changeset.mockResolvedValue(mock({ draftVersionId: 'new-draft' }));
+
+	await expect(service.getWithChangeset(PROJECT_ID, SERVER_ID)).resolves.toMatchObject({
+		draftVersionId: 'new-draft',
+		previewUrl: 'https://n8n.test/mcp-servers/new-tools/preview',
+		changeset: { draftVersionId: 'new-draft' },
+	});
+});
+
 it('refuses to show a review for a different draft', async () => {
 	const { service, publishing } = setup();
 	publishing.changeset.mockResolvedValue(mock({ draftVersionId: 'later-draft' }));
