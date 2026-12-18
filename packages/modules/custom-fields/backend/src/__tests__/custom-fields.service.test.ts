@@ -41,6 +41,22 @@ describe('CustomFieldsService', () => {
 		).rejects.toThrow(ConflictError);
 	});
 
+	it('refuses with ConflictError when an update at the same time adds the same option label', async () => {
+		definitions.findByIdWithOptions.mockResolvedValue({
+			id: 'def-1',
+			type: 'single-select',
+			options: [],
+		} as unknown as Awaited<ReturnType<CustomFieldDefinitionRepository['findByIdWithOptions']>>);
+		options.findMaxPosition.mockResolvedValue(-1);
+		options.insertRows.mockRejectedValue(
+			new QueryFailedError('INSERT', [], Object.assign(new Error('duplicate'), { code: '23505' })),
+		);
+
+		await expect(
+			service.update({ id: 'user-1' }, 'def-1', { options: [{ label: 'Legal' }] }, {}),
+		).rejects.toThrow(ConflictError);
+	});
+
 	it('throws when the insert of a missing option fails without an error', async () => {
 		definitions.findById.mockResolvedValue({
 			id: 'def-1',
