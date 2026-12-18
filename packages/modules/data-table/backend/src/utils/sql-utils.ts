@@ -21,6 +21,9 @@ import { NotFoundError, UnexpectedError } from '@n8n/errors';
 import type { DataTableColumn } from '../data-table-column.entity';
 import type { DataTableUserTableName } from '../data-table.types';
 
+export const POSTGRES_QUERY_CANCELED = '57014';
+export const POSTGRES_LOCK_NOT_AVAILABLE = '55P03';
+
 export function toDslColumns(columns: DataTableCreateColumnSchema[]): DslColumn[] {
 	return columns.map((col) => {
 		const name = new DslColumn(col.name.trim());
@@ -381,9 +384,6 @@ export function toTableName(dataTableId: string): DataTableUserTableName {
 export function toTableId(tableName: DataTableUserTableName) {
 	return tableName.replace(/.*data_table_user_/, '');
 }
-
-export const POSTGRES_QUERY_CANCELED = '57014';
-export const POSTGRES_LOCK_NOT_AVAILABLE = '55P03';
 
 export function getPostgresErrorCode(error: unknown): string | undefined {
 	const driverError = (error as { driverError?: { code?: unknown } } | null)?.driverError;

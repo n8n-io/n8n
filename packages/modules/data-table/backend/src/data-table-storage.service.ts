@@ -90,7 +90,7 @@ export class DataTableStorageService {
 			return await this.transactionRunner.run(
 				{},
 				async (ctx) =>
-					await this.dataTableRowsRepository.measureUsedStorage(
+					await this.dataTableRowsRepository.measurePostgresUsedStorage(
 						dataTableIds,
 						{
 							statementMs: USED_STORAGE_SCAN_TIMEOUT_MS,

@@ -26,7 +26,8 @@ export class DataTableSizeValidator {
 	private shouldRefresh(now: Date): boolean {
 		if (!this.lastCheck || !this.cachedSizeData) return true;
 
-		// Keeps slow used storage scans to at most 5% of the time of each process.
+		// Keeps slow used storage scans to at most 5% of the time of each process. The 2 s scan
+		// timeout limits this to 40 s, and only an instance with a scan near that timeout gets it.
 		const cacheDuration = Math.max(
 			this.globalConfig.dataTable.sizeCheckCacheDuration,
 			20 * (this.cachedSizeData.scanDurationMs ?? 0),

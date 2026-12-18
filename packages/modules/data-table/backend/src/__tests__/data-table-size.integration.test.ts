@@ -553,7 +553,7 @@ describe('Data Table Size Tests', () => {
 
 			it('uses allocated storage under the warning threshold', async () => {
 				await createTableWithRows('under-threshold');
-				const scan = vi.spyOn(Container.get(DataTableRowsRepository), 'measureUsedStorage');
+				const scan = vi.spyOn(Container.get(DataTableRowsRepository), 'measurePostgresUsedStorage');
 
 				const result = await measure(NEVER_SCAN);
 
@@ -566,7 +566,7 @@ describe('Data Table Size Tests', () => {
 				// Starts at the epoch, so the pause has ended for the tests that follow.
 				const now = vi.spyOn(Date, 'now').mockReturnValue(0);
 				const scan = vi
-					.spyOn(Container.get(DataTableRowsRepository), 'measureUsedStorage')
+					.spyOn(Container.get(DataTableRowsRepository), 'measurePostgresUsedStorage')
 					.mockRejectedValueOnce(
 						Object.assign(new Error('canceling statement due to statement timeout'), {
 							driverError: { code: '57014' },
@@ -663,7 +663,7 @@ describe('Data Table Size Tests', () => {
 				await createTableWithRows('scan-failure');
 				vi.spyOn(
 					Container.get(DataTableRowsRepository),
-					'measureUsedStorage',
+					'measurePostgresUsedStorage',
 				).mockRejectedValueOnce(Object.assign(new Error('scan failed'), { driverError: { code } }));
 
 				expect((await measure(ALWAYS_SCAN)).measurement).toBe('allocated');
@@ -712,7 +712,7 @@ describe('Data Table Size Tests', () => {
 					const now = vi.spyOn(Date, 'now').mockReturnValue(0);
 					vi.spyOn(
 						Container.get(DataTableRowsRepository),
-						'measureUsedStorage',
+						'measurePostgresUsedStorage',
 					).mockRejectedValueOnce(timeout);
 					expect((await measure(ALWAYS_SCAN)).measurement).toBe('allocated');
 
