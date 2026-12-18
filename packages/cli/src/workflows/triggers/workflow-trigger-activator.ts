@@ -546,7 +546,9 @@ export class WorkflowTriggerActivator {
 	 * `Workflow` can be built around these nodes. External webhook
 	 * deregistration needs the node type and is left behind, as an abandoned
 	 * teardown would be. Nodes that the `AsyncTriggerRegistrar` handles, matched
-	 * by type and version alone, are also deregistered there.
+	 * by type and version alone, are also deregistered there. Both teardowns are
+	 * needed: a listed poll type is armed on the leader, and counts as leased only
+	 * once its type fails to load.
 	 */
 	async deregisterUnresolvableNodes(
 		workflowId: WorkflowId,
