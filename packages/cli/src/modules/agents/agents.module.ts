@@ -53,6 +53,7 @@ export class AgentsModule implements ModuleInterface {
 		await import('./agents-catalog.controller.js');
 		await import('./agent-threads.controller.js');
 		await import('./agent-attention-flags.controller.js');
+		await import('./agent-wakeups.controller.js');
 		await import('./agents.controller.js');
 		await import('./agents-settings.controller.js');
 		await import('./agents-config.controller.js');
