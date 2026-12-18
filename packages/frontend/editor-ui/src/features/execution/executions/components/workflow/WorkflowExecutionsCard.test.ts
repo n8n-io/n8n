@@ -3,6 +3,13 @@ import WorkflowExecutionsCard from './WorkflowExecutionsCard.vue';
 import { setActivePinia } from 'pinia';
 import { createTestingPinia } from '@pinia/testing';
 import { STORES } from '@n8n/stores';
+import { DEFAULT_AGENT_PERSONALISATION } from '@n8n/api-types';
+import {
+	createExecutionDataId,
+	hasExecutionDataStore,
+	useExecutionDataStore,
+} from '@/app/stores/executionData.store';
+import type { IExecutionResponse } from '../../executions.types';
 import type { ComponentProps } from 'vue-component-type-helpers';
 import type { ExecutionSummary } from 'n8n-workflow';
 import { WorkflowIdKey } from '@/app/constants/injectionKeys';
@@ -452,6 +459,35 @@ describe('WorkflowExecutionsCard', () => {
 			expect(getByTestId('execution-run-by-avatar')).toHaveAttribute(
 				'aria-label',
 				'Started by a deleted agent',
+			);
+		});
+
+		test('adds the requester to the sidebar avatar when execution details load', async () => {
+			setActivePinia(createTestingPinia({ initialState, stubActions: false }));
+			const agent = {
+				status: 'found' as const,
+				agentId: 'agent-1',
+				projectId: 'project-1',
+				name: 'Support Agent',
+				canOpen: true,
+				personalisation: DEFAULT_AGENT_PERSONALISATION,
+			};
+			const { getByTestId, findByText } = renderWithRunBy({ kind: 'agent', agent }, 'integrated');
+			const id = createExecutionDataId('1');
+			expect(hasExecutionDataStore(id)).toBe(false);
+			expect(getByTestId('execution-run-by-avatar')).toHaveAttribute(
+				'aria-label',
+				'Started by Support Agent',
+			);
+			useExecutionDataStore(id).setExecution({
+				id,
+				data: { resultData: { runData: {} } },
+				runBy: { kind: 'agent', agent: { ...agent, requestedBy: { name: 'Alex Morgan' } } },
+			} as unknown as IExecutionResponse);
+			expect(await findByText('AM')).toBeInTheDocument();
+			expect(getByTestId('execution-run-by-avatar')).toHaveAttribute(
+				'aria-label',
+				'Started by Support Agent for Alex Morgan',
 			);
 		});
 
