@@ -107,7 +107,7 @@ export class LocalesService {
 				uiCatalog && canWriteCopies ? await this.writeCopy(code, uiCatalog) : undefined;
 
 			this.locales.set(code, uiCatalogUrl ? { code, uiCatalogUrl } : { code });
-			await this.nodeTranslationsService.loadLocale(code, folder, realLocalesDir);
+			this.nodeTranslationsService.addLocale(code, folder, realLocalesDir);
 		}
 
 		this.logger.debug(`Loaded locales from "${localesDir}"`, { codes: [...this.locales.keys()] });

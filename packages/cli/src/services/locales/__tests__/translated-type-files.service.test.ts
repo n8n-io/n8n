@@ -220,11 +220,11 @@ describe('TranslatedTypeFilesService', () => {
 		]);
 	});
 
-	it('uses the files of the latest load of the locales folder', async () => {
+	it('reads the files of a language again at each write', async () => {
 		writeLocaleFile('es/nodes/n8n-nodes-base.gmail.json', { header: { displayName: 'Correo' } });
 		await localesService.loadFromDir(localesDir);
+		await service.write(TYPES);
 		rmSync(path.join(localesDir, 'es/nodes'), { recursive: true });
-		await localesService.loadFromDir(localesDir);
 
 		await service.write(TYPES);
 

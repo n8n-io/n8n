@@ -82,8 +82,7 @@ export class NodeTypesController {
 	): Promise<INodeTypeDescription> {
 		// A language of the locales folder gets its text from the files of the operator. Each
 		// other language uses the translation files of the node package.
-		const translator = this.nodeTranslationsService.createTranslator(locale);
-		if (!translator) {
+		if (!this.nodeTranslationsService.hasLocale(locale)) {
 			return await this.nodeTypes.getDescriptionWithTranslation(name, version, locale);
 		}
 
@@ -91,6 +90,6 @@ export class NodeTypesController {
 		// A tool variant of a node stays English.
 		return this.nodeTypes.resolveBaseName(name).isSyntheticTool
 			? description
-			: translator.translateNode(description);
+			: await this.nodeTranslationsService.translateNode(locale, description);
 	}
 }

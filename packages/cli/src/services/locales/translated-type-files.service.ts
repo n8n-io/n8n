@@ -46,7 +46,8 @@ export class TranslatedTypeFilesService {
 		await this.removeStaleFiles(codes);
 
 		for (const code of codes) {
-			const translator = this.nodeTranslationsService.createTranslator(code);
+			// The translator holds the files of one language, and only until the end of this pass.
+			const translator = await this.nodeTranslationsService.loadTranslator(code);
 			if (!translator) continue;
 
 			try {
